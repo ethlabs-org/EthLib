@@ -1462,6 +1462,10 @@ Not yet released.
 
 ### Changes that break callers
 
+- The gossip clock checks no longer convert a future message slot to milliseconds.
+  For example, block gossip can now return `IGNORE` instead of an overflow when the start time of the block's slot does not fit in 64 bits.
+  `Store.isFutureEpoch` returns true instead of an underflow when the clock plus the maximum gossip disparity is before genesis.
+
 - In Lean, `XmssSecurity.Bridge.lift_hash_romImpl` is `XmssSecurity.lift_hash_romImpl`, next to the random-oracle semantics in `Cryptography/Proofs/Xmss/Security/XmssSecurity/Proof/RandomizedStatement.lean`.
   The proofs of the bounded signing loops now rewrite a lifted sign attempt with it.
   A caller inside `XmssSecurity.Bridge` still finds it by its short name.
