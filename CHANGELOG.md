@@ -9,6 +9,9 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `EthLib.Execution.Evm.haltWithOutput_eq_ok` (`Execution/Proofs/Evm/Instructions/Return.lean`) identifies the two stack pops, the memory charge and the frame returned by a successful halt with output.
+  `EthLib.Execution.Evm.revertStep_eq_ok` in the same module identifies the successful RETURN frame on which REVERT sets the revert error.
+
 - In Lean, `Base.foldlM_ok_rel` (`Base/Proofs/MapM.lean`) relates the start and end of a successful fold when each successful step respects a reflexive, transitive relation.
 
 - In Lean, `XmssSecurity.lift_sample_romImpl` (`Cryptography/Proofs/Xmss/Security/XmssSecurity/Proof/RandomizedStatement.lean`) shows that the random oracle runs a lifted sampling computation as that computation runs, and leaves the hash cache unchanged.
@@ -1468,6 +1471,21 @@ Not yet released.
   `rel_foldlM_applyAuthorization._f`, `nonceLe_foldlM_applyAuthorization._f`,
   `createdAccounts_foldlM_applyAuthorization._f`, and `supply_foldlM_applyAuthorization._f`.
   Use the corresponding endpoint theorem without `._f`. Each takes a successful authorization fold and gives the relation between its initial and final states.
+
+- In Lean, proofs that unfold `intrinsicGas`, `baseCost`, `dataCost`, `createCost` or `accessListCost` to their old formulas, by `rfl`, `unfold` or `simp`, now rewrite with `intrinsicGas_eq`, `baseCost_eq`, `dataCost_eq`, `createCost_eq` or `accessListCost_eq_sum` from `EthLib.Execution.Proofs.Transactions.Validity`.
+
+- In Lean, `Store.isFutureSlot`, `Store.isWithinSlotRange` and `Store.isPastSlot` now compare the message slot with the slot of the adjusted clock before converting any slot to milliseconds.
+  For example, block gossip can now return `IGNORE` instead of an overflow when the start time of the block's slot does not fit in 64 bits.
+  `Store.isFutureEpoch` returns true instead of an underflow when the clock plus the maximum gossip disparity is before genesis.
+
+- In Lean, `EthLib.Cryptography.HashSig.le_snd_of_mem_support_run_romImpl` moves to `Cryptography/Proofs/RandomOracleWithCoins.lean` from `Cryptography/Proofs/HashSig/Interchange.lean`, as `EthLib.Cryptography.le_snd_of_mem_support_run_romImpl`, with its statement.
+  A caller imports that module, and inside `EthLib.Cryptography` it finds the theorem by its short name.
+
+- In Lean, `XmssSecurity.xmssRom_cache_le` (`Cryptography/Proofs/Xmss/Security/XmssSecurity/Proof/Execution.lean`) is removed.
+  It stated the same fact as `EthLib.Cryptography.le_snd_of_mem_support_run_romImpl` (`Cryptography/Proofs/RandomOracleWithCoins.lean`) at `HashSpec`, which takes only the computation and the membership; call that theorem instead.
+
+- In Lean, `XmssSecurity.romImpl_query_cache_le` (`Cryptography/Proofs/Xmss/Security/XmssSecurity/Proof/Execution.lean`) is removed.
+  The same fact follows from `EthLib.Cryptography.le_snd_of_mem_support_run_romImpl` at the computation `liftM (OracleWorld.query input)`, once `simulateQ_spec_query` rewrites the membership.
 
 - In Lean, `XmssSecurity.Bridge.lift_hash_romImpl` is `XmssSecurity.lift_hash_romImpl`, next to the random-oracle semantics in `Cryptography/Proofs/Xmss/Security/XmssSecurity/Proof/RandomizedStatement.lean`.
   The proofs of the bounded signing loops now rewrite a lifted sign attempt with it.
