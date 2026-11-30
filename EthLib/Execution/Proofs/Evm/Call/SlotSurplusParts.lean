@@ -473,9 +473,9 @@ theorem surplusKept_returnOpStep {op : Op}
   · split at hf
     · simp only [Option.some.injEq] at hf
       subst hf
-      obtain ⟨_, h1, rfl⟩ := revertStep_eq_ok h
+      obtain ⟨mid, h1, rfl⟩ := revertStep_eq_ok h
       -- REVERT stops the frame with the revert error.
-      exact .inr ⟨running_haltWithOutput h1, by simp, .inl rfl⟩
+      exact .inr ⟨running_haltWithOutput (after := mid) h1, by simp, .inl rfl⟩
     · cases hf
 
 /-! ## The instructions that read the environment -/
