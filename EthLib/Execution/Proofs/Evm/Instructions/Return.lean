@@ -50,7 +50,7 @@ theorem revertStep_eq (evm : Evm fork Meter) :
   rcases haltWithOutput evm with _ | _ <;> rfl
 
 /-- A successful halt pops the range, pays for memory growth and returns the range. -/
-private theorem haltWithOutput_eq_ok {evm after : Evm fork Meter}
+theorem haltWithOutput_eq_ok {evm after : Evm fork Meter}
     (h : haltWithOutput evm = .ok after) :
     ∃ start size e1 e2 charged, popWord evm = .ok (start, e1) ∧ popWord e1 = .ok (size, e2) ∧
       chargeGasAndMemory e2 0 [(start, size)] = .ok charged ∧
@@ -62,7 +62,7 @@ private theorem haltWithOutput_eq_ok {evm after : Evm fork Meter}
   exact ⟨_, _, _, _, _, h1, h2, hc, Except.ok.inj h⟩
 
 /-- A successful REVERT sets the revert error on the frame returned by RETURN. -/
-private theorem revertStep_eq_ok {evm after : Evm fork Meter} (h : revertStep evm = .ok after) :
+theorem revertStep_eq_ok {evm after : Evm fork Meter} (h : revertStep evm = .ok after) :
     ∃ mid, returnStep evm = .ok mid ∧ { mid with error := some .revert } = after :=
   Base.map_ok_iff.mp ((revertStep_eq evm).symm.trans h)
 
@@ -82,7 +82,7 @@ theorem revertStep_sameContext {evm after : Evm fork Meter} (h : revertStep evm 
   exact ⟨this.message, this.state, this.substate, this.code⟩
 
 /-- With aligned memory, a successful halt returns the requested number of bytes from memory. -/
-private theorem output_haltWithOutput_eq_ok {evm after : Evm fork Meter} {start size : U256}
+private theorem output_haltWithOutput {evm after : Evm fork Meter} {start size : U256}
     {rest : List U256} (hstack : evm.stack.val = start :: size :: rest)
     (hmod : evm.memory.size % 32 = 0) (h : haltWithOutput evm = .ok after) :
     after.output.size = size.toNat ∧ ∀ i, byteAtOrZero after.output i =
@@ -105,7 +105,7 @@ theorem size_output_haltWithOutput {evm after : Evm fork Meter} {start size : U2
     {rest : List U256} (hstack : evm.stack.val = start :: size :: rest)
     (hmod : evm.memory.size % 32 = 0)
     (h : haltWithOutput evm = .ok after) : after.output.size = size.toNat :=
-  (output_haltWithOutput_eq_ok hstack hmod h).1
+  (output_haltWithOutput hstack hmod h).1
 
 /-- RETURN and REVERT output the bytes of memory from their start, with zero past the size.
 
@@ -116,7 +116,7 @@ theorem byteAtOrZero_output_haltWithOutput {evm after : Evm fork Meter} {start s
     (h : haltWithOutput evm = .ok after) (i : Nat) :
     byteAtOrZero after.output i =
       if i < size.toNat then byteAtOrZero evm.memory (start.toNat + i) else 0 :=
-  (output_haltWithOutput_eq_ok hstack hmod h).2 i
+  (output_haltWithOutput hstack hmod h).2 i
 
 /-- RETURN outputs as many bytes as its size.
 
