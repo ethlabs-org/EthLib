@@ -1467,10 +1467,10 @@ Not yet released.
 
 ### Changes that break callers
 
-- In Lean, four generated recursion helpers in `EthLib.Execution.Transactions` are no longer available:
-  `rel_foldlM_applyAuthorization._f`, `nonceLe_foldlM_applyAuthorization._f`,
-  `createdAccounts_foldlM_applyAuthorization._f`, and `supply_foldlM_applyAuthorization._f`.
-  Use the corresponding endpoint theorem without `._f`. Each takes a successful authorization fold and gives the relation between its initial and final states.
+- In Lean, four generated recursion helpers in `EthLib.Execution.Transactions` are no longer available: `rel_foldlM_applyAuthorization._f`, `nonceLe_foldlM_applyAuthorization._f`, `createdAccounts_foldlM_applyAuthorization._f` and `supply_foldlM_applyAuthorization._f`.
+  The block helper `EthLib.Execution.Blocks.keepsAt_foldlM_createEther._f` is also no longer available.
+  Use the corresponding endpoint theorem without `._f`.
+  Each takes a successful authorization or ether-credit fold and gives the relation between its initial and final states.
 
 - In Lean, proofs that unfold `intrinsicGas`, `baseCost`, `dataCost`, `createCost` or `accessListCost` to their old formulas, by `rfl`, `unfold` or `simp`, now rewrite with `intrinsicGas_eq`, `baseCost_eq`, `dataCost_eq`, `createCost_eq` or `accessListCost_eq_sum` from `EthLib.Execution.Proofs.Transactions.Validity`.
 
