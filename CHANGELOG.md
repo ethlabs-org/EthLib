@@ -1464,6 +1464,11 @@ Not yet released.
 
 ### Changes that break callers
 
+- In Lean, four generated recursion helpers in `EthLib.Execution.Transactions` are no longer available:
+  `rel_foldlM_applyAuthorization._f`, `nonceLe_foldlM_applyAuthorization._f`,
+  `createdAccounts_foldlM_applyAuthorization._f`, and `supply_foldlM_applyAuthorization._f`.
+  Use the corresponding endpoint theorem without `._f`. Each takes a successful authorization fold and gives the relation between its initial and final states.
+
 - In Lean, `XmssSecurity.Bridge.lift_hash_romImpl` is `XmssSecurity.lift_hash_romImpl`, next to the random-oracle semantics in `Cryptography/Proofs/Xmss/Security/XmssSecurity/Proof/RandomizedStatement.lean`.
   The proofs of the bounded signing loops now rewrite a lifted sign attempt with it.
   A caller inside `XmssSecurity.Bridge` still finds it by its short name.
