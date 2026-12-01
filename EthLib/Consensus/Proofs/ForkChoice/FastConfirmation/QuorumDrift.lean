@@ -839,7 +839,7 @@ theorem Execution.quorumDriftWithin
   -- The counting state ends a run from the anchor within the horizon, so its registry fits.
   have within := Run.registryWithinLimit_of_room (toMiddle.append toState) inside room
   rw [← pulledEpoch] at counted later near
-  exact quorumDrift_le_quorumReserve genesis toBoundary edge tail toState within electra bands
+  exact quorumDrift_le_quorumReserve genesis toBoundary edge tail toState within bands
     withdrawDelay caps maxLookahead banded single counted queue
     (middleEpoch.trans boundaryEpoch.symm) (pulledEpoch.trans boundaryEpoch.symm) later near
     voting totalOk pulledTotalOk
