@@ -9,6 +9,12 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `preElectraCrossing` (`Consensus/Proofs/Transition/PreElectraCrossing.lean`) reads a slot that ends an epoch before Electra, without an upgrade, at each validator (part of [#2056](https://github.com/ethereum/EthLib/issues/2056)).
+  It names the states of the first ten epoch stages, and keeps each effective balance up to the update.
+  After the rewards only the slashings lower a balance, and only the balance of a slashed validator.
+  The update keeps an effective balance or raises it within the balance and the cap.
+  Otherwise it lowers it by at most the fall allowed below the balance after the rewards.
+
 - In Lean, `EthLib.Execution.Evm.haltWithOutput_eq_ok` (`Execution/Proofs/Evm/Instructions/Return.lean`) identifies the two stack pops, the memory charge and the frame returned by a successful halt with output.
   `EthLib.Execution.Evm.revertStep_eq_ok` in the same module identifies the successful RETURN frame on which REVERT sets the revert error.
 
