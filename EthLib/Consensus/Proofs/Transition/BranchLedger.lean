@@ -20,6 +20,7 @@ import EthLib.Consensus.Proofs.Transition.Committees
 import EthLib.Consensus.Proofs.Transition.ForkBoundary
 import EthLib.Consensus.Proofs.Transition.PayloadInputs
 import EthLib.Consensus.Proofs.Transition.Requests
+import EthLib.Consensus.Proofs.Transition.RootLinks
 import EthLib.Consensus.Proofs.Transition.SyncCommitteeProvenance
 import EthLib.Consensus.Proofs.Transition.WithdrawalAmounts
 import EthLib.Consensus.Proofs.Transition.Withdrawals
@@ -49,6 +50,90 @@ open Base Cryptography.Bls Uint64
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 open BlockLedger BlockCredits
+
+/-- A block of the run reads this proposer after its RANDAO reveal and before its operations. -/
+def Run.ReadsBlockProposer {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    (slot : Nat) (v : ValidatorIndex) : Prop :=
+  ∃ (f : Fork) (s t : BeaconState preset f), ∃ engine signed due ok o,
+    run.Contains (Step.block (before := s) (after := t) engine signed due ok) ∧
+      signed.message.slot.toNat = slot ∧
+      stateBeforeOperations config checks engine s signed.message = .ok o ∧
+      getBeaconProposerIndex o = .ok v
+
+/-- A read on either side of a cut belongs to the whole branch. -/
+theorem Run.readsBlockProposer_append {x m y : ForkedBeaconState preset}
+    (pre : Run config checks x m) (tail : Run config checks m y) {slot : Nat} {v : ValidatorIndex} :
+    (pre.append tail).ReadsBlockProposer slot v ↔
+      pre.ReadsBlockProposer slot v ∨ tail.ReadsBlockProposer slot v := by
+  simp only [ReadsBlockProposer, Run.contains_append, or_and_right, exists_or]
+
+/-- A read at a slot already used by the run cannot come from a later block. -/
+private theorem proposerRead_le_header {x y : ForkedBeaconState preset} {slot : Nat}
+    {v : ValidatorIndex} {run : Run config checks x y} (read : run.ReadsBlockProposer slot v) :
+    slot ≤ y.state.latestBlockHeader.slot.toNat := by
+  obtain ⟨_, _, _, _, _, _, ok, _, member, rfl, -⟩ := read
+  obtain ⟨_, post, -⟩ := run.contains_split _ member
+  clear member run
+  induction post with
+  | nil =>
+    obtain ⟨_, _, header⟩ := latestBlockHeader_processBlock (applySignedBlock_ok ok).2.1
+    rw [header]
+  | snoc _ next ih =>
+    cases next with
+    | slot ok =>
+      obtain ⟨_, _, _, _, _, header⟩ := advanceSlotAcross_cases ok
+      rw [header]; split <;> exact ih
+    | block engine signed due ok =>
+      have processed := (applySignedBlock_ok ok).2.1
+      obtain ⟨_, _, header⟩ := latestBlockHeader_processBlock processed
+      rw [header]
+      exact ih.trans (Nat.le_of_lt
+        (UInt64.lt_iff_toNat_lt.mp (processBlock_parentRoot processed).2.1))
+
+private def Step.readsProposer {x y : ForkedBeaconState preset} (step : Step config checks x y)
+    (slot : Nat) (v : ValidatorIndex) : Prop :=
+  match step with
+  | .slot _ => False
+  | .block (before := s) engine signed _ _ => signed.message.slot.toNat = slot ∧
+    ∃ o, stateBeforeOperations config checks engine s signed.message = .ok o ∧
+      getBeaconProposerIndex o = .ok v
+
+private theorem splitProposerRead {x m y : ForkedBeaconState preset} {slot : Nat}
+    {v : ValidatorIndex} {pre : Run config checks x m} {step : Step config checks m y}
+    (read : (pre.snoc step).ReadsBlockProposer slot v) :
+    pre.ReadsBlockProposer slot v ∨ step.readsProposer slot v := by
+  obtain ⟨_, _, _, _, _, _, _, o, member, atSlot, opened, found⟩ := read
+  cases member with
+  | last => exact .inr ⟨atSlot, o, opened, found⟩
+  | earlier member => exact .inl ⟨_, _, _, _, _, _, _, o, member, atSlot, opened, found⟩
+
+/-- Two successful proposer reads at the same slot of a branch name the same validator. -/
+theorem Run.readsBlockProposer_unique {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    {slot : Nat} {v w : ValidatorIndex} (one : run.ReadsBlockProposer slot v)
+    (two : run.ReadsBlockProposer slot w) : v = w := by
+  induction run with
+  | nil => obtain ⟨_, _, _, _, _, _, _, _, member, _⟩ := one; cases member
+  | snoc pre step ih =>
+    have disjoint {a b} (earlier : pre.ReadsBlockProposer slot a)
+        (last : step.readsProposer slot b) : False := by
+      cases step with
+      | slot => exact last
+      | block engine signed due ok =>
+        have bound := proposerRead_le_header earlier
+        have newer := UInt64.lt_iff_toNat_lt.mp
+          (processBlock_parentRoot (applySignedBlock_ok ok).2.1).2.1
+        exact (Nat.not_lt_of_ge bound) (last.1 ▸ newer)
+    rcases splitProposerRead one with one | one <;> rcases splitProposerRead two with two | two
+    · exact ih one two
+    · exact (disjoint one two).elim
+    · exact (disjoint two one).elim
+    · cases step with
+      | slot => exact one.elim
+      | block =>
+        obtain ⟨_, o, opened, found⟩ := one
+        obtain ⟨_, p, opened', found'⟩ := two
+        cases Except.ok.inj (opened.symm.trans opened')
+        exact Except.ok.inj (found.symm.trans found')
 
 /-! ### The blocks of one epoch -/
 
