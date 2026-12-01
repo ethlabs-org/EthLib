@@ -13,16 +13,21 @@ Not yet released.
   It takes only the slot step, the next epoch, an unchanged fork and a fork before Electra.
   It names the states of the first ten epoch stages, and keeps each effective balance up to the update.
   After the rewards only the slashings lower a balance, and only the balance of a slashed validator.
-  The effective balance does not rise, which includes a fall, or rises above the upward band within the balance and the cap.
-  Take an unslashed validator within the cap, with the increment within the upward band.
-  Its effective balance falls by at most the gap below its balance after the rewards.
+  The effective balance does not rise, which includes a fall.
+  Otherwise it rises only if the balance read exceeds the old effective balance plus the upward band.
+  The result is at most the balance read and the cap.
+  Take an unslashed validator within the cap, with the increment positive and at most the upward band.
+  Its effective balance falls by at most the gap computed from its balance after the rewards.
 
 - In Lean, `processEffectiveBalanceUpdates_rise` (`Consensus/Proofs/Transition/BalanceDrift.lean`) reads the update of the effective balances at one validator, at every fork (part of [#2056](https://github.com/ethereum/EthLib/issues/2056)).
-  The update keeps or lowers its effective balance, or raises it only above the upward band, to at most its balance and its largest.
+  The update keeps or lowers its effective balance.
+  Otherwise it rises only if the balance read exceeds the old effective balance plus the upward band.
+  The result is at most the balance read and its largest.
   It was private in `EffectiveRise.lean`; `preElectraCrossing` and the rise of one validator in `EffectiveRise.lean` read it.
 
 - In Lean, `fallGap` and `updatedEffectiveBalance_fall` (`Consensus/Proofs/Transition/EpochUpdates.lean`) bound how far one update lowers an effective balance within its largest (part of [#2056](https://github.com/ethereum/EthLib/issues/2056)).
-  The bound reads the balance that the update reads, and holds at every fork.
+  The bound needs the increment positive and at most the upward band, and the old effective balance within the largest.
+  It reads the balance that the update reads, and holds at every fork.
   They were private in `EffectiveFall.lean`; `preElectraCrossing` and the voter falls of `EffectiveFall.lean` read them.
 
 - In Lean, `EthLib.Execution.Evm.haltWithOutput_eq_ok` (`Execution/Proofs/Evm/Instructions/Return.lean`) identifies the two stack pops, the memory charge and the frame returned by a successful halt with output.

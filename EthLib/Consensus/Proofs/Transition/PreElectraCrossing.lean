@@ -7,15 +7,15 @@ public import EthLib.Consensus.Proofs.Transition.EpochDecomposition
 /-!
 # Proofs: before Electra, a slot that ends an epoch in the same fork, read at each validator
 
-Before Electra, the epoch transition has no pending deposits, consolidations or builder payments.
-
-Up to the update of the effective balances, it keeps each effective balance.
-
 Only the slashings lower a balance after the rewards, and only for a slashed validator.
 
-The update keeps or lowers an effective balance, or raises it only above the upward band.
+An effective balance rises only if the balance read exceeds the old one plus the upward band.
 
-For an unslashed validator within the cap, its fall is bounded below the balance after the rewards.
+The result is then at most the balance read and the cap.
+
+Take an unslashed validator within the cap, and an increment positive and at most the upward band.
+
+Its fall is then at most the gap computed from its balance after the rewards.
 -/
 
 @[expose] public section
@@ -58,12 +58,11 @@ private theorem justifiedPending {f : Fork} {s cached j : BeaconState preset f}
 
 /-- Before Electra, a slot that ends an epoch in the same fork, with its first ten epoch stages.
 
-At each validator, only a slashing lowers a balance after the rewards.
+An effective balance rises only if the balance read exceeds the old one plus the upward band.
 
-The effective balance stays or falls, or rises above the band within the balance and the cap.
+The result is at most the balance read and the cap.
 
-An unslashed validator within the cap falls by at most the gap below its balance after the rewards.
--/
+With the increment positive and at most the upward band, the gap from `W` bounds the fall. -/
 theorem preElectraCrossing {z z' : ForkedBeaconState preset}
     -- The slot crosses into the next epoch, without an upgrade, before Electra.
     (edge : advanceSlotAcross config checks z = .ok z')
@@ -95,9 +94,17 @@ theorem preElectraCrossing {z z' : ForkedBeaconState preset}
         let capMax := preset.MAX_EFFECTIVE_BALANCE.toNat
         effectiveAt ⟨z.fork, settled⟩ i = EB ∧ effectiveAt ⟨z.fork, updated⟩ i = later ∧
         bal ≤ rewarded ∧ (v.slashed = false → bal = rewarded) ∧
-        -- Either it does not rise, which includes a fall, or it rises above the upward band.
+        -- It does not rise, which includes a fall.
+        --
+        -- Or it rises: the balance read exceeds the old effective balance plus the upward band.
+        --
+        -- The result is then at most the balance read and the cap.
         (later ≤ EB ∨ (EB + preset.upwardBand < bal ∧ later ≤ bal ∧ later ≤ capMax)) ∧
-        -- The fall needs the validator unslashed, within the cap and the bands, and reads `W`.
+        -- The fall needs the validator unslashed and within the cap.
+        --
+        -- It also needs the increment positive and at most the upward band.
+        --
+        -- The gap is computed from the balance in `W`.
         (v.slashed = false → EB ≤ capMax → preset.IncrementWithinUpwardBand → EB ≤ later +
             (if EB ≤ rewarded + preset.downwardBand then 0 else
               EB - (rewarded - rewarded % preset.EFFECTIVE_BALANCE_INCREMENT.toNat))) := by

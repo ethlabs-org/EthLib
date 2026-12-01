@@ -57,8 +57,9 @@ def actualBalanceAt (s : ForkedBeaconState preset) (i : Nat) : Nat :=
 
 /-- The update of the effective balances keeps or lowers an effective balance, or raises it.
 
-It raises it only above the upward band, to at most the balance and the largest of the validator.
--/
+It raises it only if the balance read exceeds the old effective balance plus the upward band.
+
+The result is then at most the balance read and the largest of the validator. -/
 theorem processEffectiveBalanceUpdates_rise {f : Fork} {s t : BeaconState preset f}
     (ok : processEffectiveBalanceUpdates s = .ok t) {i : ℕ} {v : Validator}
     (found : s.validators.data[i]? = some v) :
