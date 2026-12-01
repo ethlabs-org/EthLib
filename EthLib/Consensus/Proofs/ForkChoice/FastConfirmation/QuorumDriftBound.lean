@@ -105,7 +105,7 @@ theorem quorumDrift_le_quorumReserve
     (middleEpoch : getCurrentEpoch middle = getCurrentEpoch boundary)
     -- The call's state is in the epoch of a boundary state.
     --
-    -- The boundary state is right after its epoch transition.
+    -- The boundary, middle, pulled, ancestor and counting states share one fork.
     (callEpoch : getCurrentEpoch pulled = getCurrentEpoch boundary)
     -- The later state is in the call's epoch or the next one.
     (later : getCurrentEpoch pulled ≤ getCurrentEpoch state)
@@ -234,7 +234,7 @@ theorem quorumDrift_le_quorumReserve
         (edge.append tailP).balanceCorrections_beforeElectra early callEpoch invR.balancesMatch
           invR.exitsOrdered
       exact effectiveRise_le_beforeElectra genesis history (edge.append tailP) (edge.append tailS)
-        caps maxLookahead hysteresis.up bands.1 early rfl callEpoch next pulledOk (n := nP) keys
+        caps maxLookahead hysteresis.up early rfl callEpoch next pulledOk (n := nP) keys
         (card.trans (Nat.mul_le_mul_left _ blocksLe)) (fun v h => (off v h).trans
           (Nat.add_le_add_left (Nat.mul_le_mul_right _ blocksLe) _))
   have split : ∑ i ∈ positions with upcoming i = true, effectiveAt ⟨fork, state⟩ i ≤
@@ -285,7 +285,6 @@ theorem quorumDrift_le_quorumReserve
            else inc + 2 * preset.downwardBand + syncP v.toNat +
              min (pc v + deposit v) (below v)) := by
     have creditBound (v : ValidatorIndex) := lossSide v
-    simp only [Nat.add_assoc] at creditBound
     by_cases electra : .pectra ≤ fork
     · exact effectiveFall_le genesis history edge tailP tailS caps bands withdrawDelay hysteresis
         within electra middleEpoch callEpoch next single counted (fun v => pc v + deposit v)

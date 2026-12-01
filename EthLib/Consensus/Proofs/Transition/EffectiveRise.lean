@@ -2088,19 +2088,9 @@ theorem effectiveRise_le
     intro i inside
     exact UInt64.toNat_ofNat_of_lt' (Nat.lt_of_lt_of_le inside
       (Nat.le_trans withinR (Nat.le_of_lt preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt)))
-  have slotsPos : 0 < slots := by
-    by_contra zero
-    have zero : slots = 0 := by omega
-    have epochY := getCurrentEpoch_toNat y.state
-    have epochR := getCurrentEpoch_toNat r
-    simp only [slots] at zero
-    rw [zero, Nat.div_zero] at epochY epochR
-    rw [he] at epochR
-    omega
   -- The blocks of the epoch fit its slots.
-  have blocksLe : toZ.blockCount ≤ slots := by
-    simpa only [epochZ, ← he, Nat.add_sub_cancel_left, Nat.one_mul] using
-      toZ.blockCount_le_epochs slotsPos
+  have blocksLe : toZ.blockCount ≤ slots :=
+    toZ.blocksWithinEpoch zEpoch (slotsPerEpoch_pos_of_next next)
   -- The largest effective balances are at most the largest of the fork.
   have capLe : ∀ v : Validator, (withdrawalMaxEffectiveBalance preset F v).toNat ≤ capMax := by
     intro v
@@ -2394,7 +2384,7 @@ theorem effectiveRise_le_beforeElectra {g R P y : ForkedBeaconState preset}
       R.state.balances.data[i]? = some b →
       v.effectiveBalance < withdrawalMaxEffectiveBalance preset R.fork v →
       b.toNat ≤ v.effectiveBalance.toNat + preset.upwardBand)
-    (_increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat) (early : P.fork < .pectra)
+    (early : P.fork < .pectra)
     (fixed : y.fork = P.fork) (callEpoch : getCurrentEpoch P.state = getCurrentEpoch R.state)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
     {t : Gwei} (pulled : getTotalActiveBalance P.state = .ok t)
@@ -2500,14 +2490,8 @@ theorem effectiveRise_le_beforeElectra {g R P y : ForkedBeaconState preset}
     slashedFacts, paid, _, _, propCard, depCard, pcOff, depOff, _, _, _, _, phase⟩ := bc
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, wdP, _⟩ :=
     tailP.balanceCorrections_beforeElectra early callEpoch ir.balancesMatch ir.exitsOrdered
-  have slotsPos : 0 < slots := by
-    by_contra! h
-    have a := getCurrentEpoch_toNat y.state
-    have b := getCurrentEpoch_toNat R.state
-    dsimp only [slots] at h
-    rw [Nat.eq_zero_of_le_zero h, Nat.div_zero] at a b; omega
-  have blockCap : blocksZ ≤ slots := by
-    simpa only [ez, Nat.add_sub_cancel_left, Nat.one_mul] using toZ.blockCount_le_epochs slotsPos
+  have slotsPos := slotsPerEpoch_pos_of_next next
+  have blockCap : blocksZ ≤ slots := toZ.blocksWithinEpoch ez slotsPos
   have far : getCurrentEpoch R.state < FAR_FUTURE_EPOCH := by
     apply UInt64.lt_iff_toNat_lt.mpr
     have small := (getCurrentEpoch y.state).toNat_lt

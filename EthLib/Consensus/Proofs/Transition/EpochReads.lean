@@ -38,6 +38,23 @@ open Base Uint64
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
+/-- Different epochs witness a positive slot count: division by zero would give epoch zero. -/
+theorem slotsPerEpoch_pos_of_next {f g : Fork} {s : BeaconState preset f} {t : BeaconState preset g}
+    (next : (getCurrentEpoch t).toNat = (getCurrentEpoch s).toNat + 1) :
+    0 < preset.SLOTS_PER_EPOCH.toNat := by
+  by_contra! h
+  have a := getCurrentEpoch_toNat t
+  have b := getCurrentEpoch_toNat s
+  rw [Nat.eq_zero_of_le_zero h, Nat.div_zero] at a b
+  omega
+
+/-- A run inside one epoch contains at most one block per slot. -/
+theorem Run.blocksWithinEpoch {x z : ForkedBeaconState preset} (run : Run config checks x z)
+    (same : getCurrentEpoch z.state = getCurrentEpoch x.state)
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) :
+    run.blockCount ≤ preset.SLOTS_PER_EPOCH.toNat := by
+  simpa only [same, Nat.add_sub_cancel_left, Nat.one_mul] using run.blockCount_le_epochs positive
+
 /-- A run inside one epoch preserves the active balance read, including its errors. -/
 theorem Run.totalActiveBalance_of_same_epoch {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (same : getCurrentEpoch y.state = getCurrentEpoch x.state) :

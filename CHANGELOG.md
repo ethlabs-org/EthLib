@@ -9,7 +9,7 @@ Not yet released.
 
 ### Proof additions
 
-- `Run.ReadsBlockProposer` records the successful proposer read at the operations input of an actual block.
+- In Lean, `Run.ReadsBlockProposer` (`Consensus/Proofs/Transition/BranchLedger.lean`) records the successful proposer read at the operations input of an actual block.
   `Run.readsBlockProposer_append` lifts the read from either side of a run; `Run.readsBlockProposer_unique` identifies two reads at one slot.
   `processBlock_pendingTrace` locates the two slashing folds before the votes, and `blockPendingReads` identifies each appended vote's proposer and slot.
   `Run.pendingProvenance` traces either pending array back to such a block on the run from genesis, including after epoch rotation.
@@ -18,7 +18,7 @@ Not yet released.
   `Run.slot_le` keeps its type and is available from `Transition/ChainRoots.lean` to both the rise proof and the direct-safety header proof.
   `BeaconApi.stateBeforeOperations_ok_iff` and `BeaconApi.processBlock_stateBeforeOperations` moved unchanged from `BeaconApi/Rewards.lean` to `Transition/Invariants.lean`.
 
-- `BlockLedger.lives_processDeposit_anyFork` keeps validator lifecycle facts through a deposit.
+- In Lean, `BlockLedger.lives_processDeposit_anyFork` (`Consensus/Proofs/Transition/BlockLedger.lean`) keeps validator lifecycle facts through a deposit.
   `BlockLedger.ledger_legacyDeposits` counts every consumed deposit index but charges only the recipients actually credited.
   `BlockCredits.block_balances_beforeElectra` gives one ledger for a block's debits, proposer credits and deposits.
   `Run.balanceCorrections_beforeElectra` gives the corresponding bounds over one epoch and identifies the blocks that paid Phase 0 proposers.
@@ -27,14 +27,16 @@ Not yet released.
   `keptOf_processBlockExecution` preserves `keptOf` for the deposit index proof and the honest block input proof.
   `processAttestation_shape` gives the deposit index and honest block proofs the fields an attestation changes from Altair until Gloas.
 
-- `Run.totalActiveBalance_of_same_epoch` preserves the active total, including an error, and `baseRewardAtJustification` transports a successful base reward to the other branch at an old index.
+- In Lean, `Run.totalActiveBalance_of_same_epoch` (`Consensus/Proofs/Transition/EpochReads.lean`) preserves the active total, including an error.
+  `baseRewardAtJustification` transports a successful base reward to the other branch at an old index.
   The Phase 0 fall proof uses these reads to price epoch penalties at the pulled state.
+  The rise and fall proofs read `slotsPerEpoch_pos_of_next` and `Run.blocksWithinEpoch` to bound the block count within one epoch.
   `isActiveAt_of_getPendingAttestingIndices` places each paid signer in its committee epoch.
   `getTotalBalance_increments_le` bounds a component's attesting weight by the previous active balance in increments.
   The Phase 0 rise reader uses `mem_of_getMatchingTargetAttestations` and `mem_of_getMatchingHeadAttestations` to trace each vote to the source array.
   `mem_getUnslashedAttestingIndices_of_subset` then places its signers among the source signers.
 
-- The pre-Electra block floor uses `capped_processBlockExecution` for payload withdrawals and `BlockCredits.legacyOperations_balance` for the operations of an unslashed validator.
+- In Lean, the pre-Electra block floor (`Consensus/Proofs/Transition/EffectiveFall.lean`) uses `capped_processBlockExecution` for payload withdrawals and `BlockCredits.legacyOperations_balance` for the operations of an unslashed validator.
   The only other debit is the sync penalty for that validator's committee seats.
   `effectiveFall_le_beforeElectra` bounds a current unslashed voter's drop from the pulled state to the next epoch on the other branch at the same pre-Electra fork.
   It assumes the increment fits the upward band, downward hysteresis at the boundary, and a bound on credits on the pulled branch.
@@ -42,11 +44,8 @@ Not yet released.
   It reads the sync price at the call and counts the blocks of the boundary run without a one-block limit.
   The queued withdrawal amount is zero and the set of its recipients is empty.
 
-- `effectiveRise_le_beforeElectra` bounds the rise of upcoming active stake across one epoch at the same pre-Electra fork.
+- In Lean, `effectiveRise_le_beforeElectra` (`Consensus/Proofs/Transition/EffectiveRise.lean`) bounds the rise of upcoming active stake across one epoch at the same pre-Electra fork.
   The rise and fall proofs use `syncPriceAcross` to price the sync committee seats of an old validator on either branch.
-
-- `quorumDrift_le_quorumReserve` no longer requires the fork to be Electra or later.
-  Drop the fork lower bound after the registry limit when calling the theorem.
 
 - In Lean, `preElectraCrossing` (`Consensus/Proofs/Transition/PreElectraCrossing.lean`) reads a slot that ends an epoch before Electra, in the same fork, at each validator (part of [#2056](https://github.com/ethereum/EthLib/issues/2056)).
   It takes only the slot step, the next epoch, an unchanged fork and a fork before Electra.
@@ -54,14 +53,14 @@ Not yet released.
   After the rewards only the slashings lower a balance, and only the balance of a slashed validator.
   The effective balance does not rise, which includes a fall.
   Otherwise it rises only if the balance read exceeds the old effective balance plus the upward band.
-  The result is at most the balance read and the cap.
+  On a rise the result is at most the balance read and the cap.
   Take an unslashed validator within the cap, with the increment positive and at most the upward band.
   Its effective balance falls by at most the gap computed from its balance after the rewards.
 
 - In Lean, `processEffectiveBalanceUpdates_rise` (`Consensus/Proofs/Transition/BalanceDrift.lean`) reads the update of the effective balances at one validator, at every fork (part of [#2056](https://github.com/ethereum/EthLib/issues/2056)).
   The update keeps or lowers its effective balance.
   Otherwise it rises only if the balance read exceeds the old effective balance plus the upward band.
-  The result is at most the balance read and its largest.
+  On a rise the result is at most the balance read and its largest.
   It was private in `EffectiveRise.lean`; `preElectraCrossing` and the rise of one validator in `EffectiveRise.lean` read it.
 
 - In Lean, `fallGap` and `updatedEffectiveBalance_fall` (`Consensus/Proofs/Transition/EpochUpdates.lean`) bound how far one update lowers an effective balance within its largest (part of [#2056](https://github.com/ethereum/EthLib/issues/2056)).
@@ -1526,6 +1525,9 @@ Not yet released.
   No statement changes.
 
 ### Changes that break callers
+
+- In Lean, `quorumDrift_le_quorumReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumDriftBound.lean`) no longer requires the fork to be Electra or later.
+  Drop the Electra argument after the registry limit when calling it; `Execution.quorumDriftWithin` still requires Electra.
 
 - In Lean, proofs that unfold `intrinsicGas`, `baseCost`, `dataCost`, `createCost` or `accessListCost` to their old formulas, by `rfl`, `unfold` or `simp`, now rewrite with `intrinsicGas_eq`, `baseCost_eq`, `dataCost_eq`, `createCost_eq` or `accessListCost_eq_sum` from `EthLib.Execution.Proofs.Transactions.Validity`.
 

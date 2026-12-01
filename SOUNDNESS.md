@@ -4746,6 +4746,8 @@ The obligations of later calls are not read, so a caller may end the run at the 
 Three premises of this endpoint lack a proof on some fork it covers.
 No theorem derives `CallObligations`.
 The walk assumes `JustifiedPinned`; `justifiedPinned_of_setting` proves it from Electra up to Gloas under the setting's hypotheses.
+`quorumDrift_le_quorumReserve` bounds drift between states of the same fork, including before Electra.
+The network theorem `Execution.quorumDriftWithin` still requires Electra or later.
 No theorem derives `QuorumDriftWithin` before Electra.
 
 `Consensus/Proofs/ForkChoice/FastConfirmation/ConfirmedRoot.lean` states where the confirmed block of a slot comes from.

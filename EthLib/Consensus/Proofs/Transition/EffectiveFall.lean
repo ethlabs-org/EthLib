@@ -2343,18 +2343,6 @@ private theorem fall_credit_arith {EB after gRewarded gTrue gSub gLow c credit q
 
 /-! ## The fall of a voter -/
 
-/-- An epoch crossing witnesses a positive slot count, so a same-epoch run fits in those slots. -/
-private theorem blocksWithinEpoch {x z y : ForkedBeaconState preset} (run : Run config checks x z)
-    (same : getCurrentEpoch z.state = getCurrentEpoch x.state)
-    (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch x.state).toNat + 1) :
-    run.blockCount ≤ preset.SLOTS_PER_EPOCH.toNat := by
-  have pos : 0 < preset.SLOTS_PER_EPOCH.toNat := by
-    by_contra! h
-    have a := getCurrentEpoch_toNat y.state
-    have b := getCurrentEpoch_toNat x.state
-    rw [Nat.eq_zero_of_le_zero h, Nat.div_zero] at a b; omega
-  simpa only [same, Nat.add_sub_cancel_left, Nat.one_mul] using run.blockCount_le_epochs pos
-
 /-- The fall of the effective balance of a voter that is never slashed, over the end of an epoch.
 
 Such a voter falls by at most a computed bound, plus a term when it was credited more.
@@ -2628,7 +2616,8 @@ theorem effectiveFall_le
       simp only [partials, electraT, dite_true, epoch, state, callEpoch, ← boundaryEpoch]
       exact bound
     -- The blocks of the epoch fit its slots.
-    have blocksTZ : toZ.blockCount ≤ slots := blocksWithinEpoch (y := y) toZ zEpoch nextT
+    have blocksTZ : toZ.blockCount ≤ slots :=
+      toZ.blocksWithinEpoch zEpoch (slotsPerEpoch_pos_of_next nextT)
     -- The validator at the last state of the epoch on the branch of `y`.
     have zEpochR : getCurrentEpoch z.state = getCurrentEpoch R.state := zEpoch.trans boundaryEpoch
     obtain ⟨keptZ, activeZs⟩ := readsAt (boundary.append toZ) zEpochR
@@ -2914,7 +2903,7 @@ theorem effectiveFall_le_beforeElectra {g R T P y : ForkedBeaconState preset}
   have hys := down _ _ _ readR readB
   have band : effectiveAt R i.toNat ≤ actualBalanceAt R i.toNat + preset.downwardBand := by
     simpa [effectiveAt, actualBalanceAt, readB, readR] using hys
-  have blocks : toZ.blockCount ≤ slots := blocksWithinEpoch (y := y) toZ ez (boundaryEpoch ▸ next)
+  have blocks : toZ.blockCount ≤ slots := toZ.blocksWithinEpoch ez (slotsPerEpoch_pos_of_next next)
   have budget := Nat.mul_le_mul_right (sync i.toNat) blocks
   have pulled := Nat.mul_le_mul_right (sync i.toNat) counted
   rw [Nat.add_mul] at pulled
