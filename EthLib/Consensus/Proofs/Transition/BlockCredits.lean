@@ -26,7 +26,6 @@ public import EthLib.Consensus.Proofs.Transition.WithdrawalAmounts
 public import EthLib.Consensus.Proofs.Transition.Withdrawals
 public import EthLib.Consensus.Proofs.Transition.BalanceNotRaisedBlock
 public import EthLib.Consensus.Proofs.Participation
-import EthLib.Consensus.Proofs.BeaconApi.Rewards
 
 /-!
 # The credits of a block

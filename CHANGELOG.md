@@ -9,6 +9,19 @@ Not yet released.
 
 ### Proof additions
 
+- `Run.ReadsBlockProposer` records the successful proposer read at the operations input of an actual block.
+  `Run.readsBlockProposer_append` lifts the read from either side of a run; `Run.readsBlockProposer_unique` identifies two reads at one slot.
+  `processBlock_pendingTrace` locates the two slashing folds before the votes, and `blockPendingReads` identifies each appended vote's proposer and slot.
+  `Run.pendingProvenance` traces either pending array back to such a block on the run from genesis, including after epoch rotation.
+
+- `BlockLedger.lives_processDeposit_anyFork` keeps validator lifecycle facts through a deposit.
+  `BlockLedger.ledger_legacyDeposits` counts every consumed deposit index but charges only the recipients actually credited.
+  `BlockCredits.block_balances_beforeElectra` gives one ledger for a block's debits, proposer credits and deposits.
+  `Run.balanceCorrections_beforeElectra` gives the corresponding bounds over one epoch and identifies the blocks that paid Phase 0 proposers.
+
+- `Run.totalActiveBalance_of_same_epoch` preserves the active total, including an error, and `baseRewardAtJustification` transports a successful base reward to the other branch at an old index.
+  The Phase 0 fall proof uses these reads to price epoch penalties at the pulled state.
+
 - In Lean, `preElectraCrossing` (`Consensus/Proofs/Transition/PreElectraCrossing.lean`) reads a slot that ends an epoch before Electra, in the same fork, at each validator (part of [#2056](https://github.com/ethereum/EthLib/issues/2056)).
   It takes only the slot step, the next epoch, an unchanged fork and a fork before Electra.
   It names the states of the first ten epoch stages, and keeps each effective balance up to the update.
