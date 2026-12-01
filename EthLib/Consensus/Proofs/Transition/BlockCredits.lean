@@ -948,6 +948,22 @@ private theorem credited_legacyOperations {body : BeaconBlockBody preset fork} {
     have four := index_fold (fun _ _ _ ok => index_exit (processVoluntaryExit_initiates ok)) exits
     rw [index_changes changes, four, indexed, three, two, one, Array.length_toList]
 
+/-- Before Electra, operations never debit a validator that remains unslashed. -/
+theorem legacyOperations_balance {body : BeaconBlockBody preset fork} {parent : Slot}
+    (early : fork < .pectra) (matched : BalancesMatch s)
+    (computed : processOperations config checks s body parent = .ok t) {v : ValidatorIndex}
+    (clear : ∀ w, t.validators.data[v.toNat]? = some w → w.slashed = false) :
+    actualBalanceAt ⟨fork, s⟩ v.toNat ≤ actualBalanceAt ⟨fork, t⟩ v.toNat := by
+  obtain ⟨_, _, sl, _, _, _, _, ledger, _⟩ :=
+    credited_legacyOperations early (Nat.lt_trans early (by decide)) matched computed
+  have absent : v ∉ sl := fun mem => by
+    obtain ⟨w, found, flag⟩ := (ledger.newly v mem).2
+    exact Bool.false_ne_true ((clear w found).symm.trans flag)
+  have bound := ledger.ledger.down v (by simp) (by simp)
+  have zero := ledger.penalized v
+  simp only [absent, ↓reduceIte, Nat.le_zero] at zero
+  simpa [zero] using bound
+
 /-- From Electra and before Heze, the operations before the requests credit like operations.
 
 They convert no validator. -/

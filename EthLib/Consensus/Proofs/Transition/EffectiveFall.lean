@@ -7,6 +7,7 @@ public import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 public import EthLib.Consensus.Proofs.Transition.FfgStake
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaised
+import EthLib.Consensus.Proofs.Transition.BalanceCappedBlock
 import EthLib.Consensus.Proofs.Transition.BalanceCappedWithdrawals
 import EthLib.Consensus.Proofs.Transition.BuilderPayments
 import EthLib.Consensus.Proofs.Transition.EpochDecomposition
@@ -913,7 +914,78 @@ private theorem syncAggregate_floor {f : Fork} {s t : BeaconState preset f}
     rw [List.filter_map, List.length_map] at sub
     exact sub.trans counted
 
+/-- The state after a sync aggregate reads the same reward and seats as the aggregate. -/
+private theorem syncFloorAfter {f : Fork} {s t : BeaconState preset f}
+    {altair : .altair ≤ f} {aggregate : SyncAggregate preset}
+    (computed : processSyncAggregate config checks s altair aggregate = .ok t)
+    {i : Nat} {w : Validator} (found : s.validators.data[i]? = some w) :
+    actualBalanceAt ⟨f, s⟩ i ≤ actualBalanceAt ⟨f, t⟩ i +
+      syncSeats t altair i * ((syncParticipantReward t).toOption.getD 0).toNat := by
+  obtain ⟨reward, ok, bound⟩ := syncAggregate_floor computed found
+  obtain ⟨_, eq⟩ := processSyncAggregate_eq computed
+  have same : syncParticipantReward t = syncParticipantReward s := by rw [eq]; rfl
+  have seats : syncSeats t altair i = ((s.currentSyncCommittee altair).value.pubkeys.toList.filter
+      fun key => w.pubkey == key).length := by simp only [eq, syncSeats, found, Option.any_some]
+  rw [seats, same, ok]
+  exact bound
+
 /-! ## The floor of a balance under a block -/
+
+/-- Before Electra, only withdrawals and sync penalties can debit an unslashed voter. -/
+private theorem legacyBlockFloor {f : Fork} {s t : BeaconState preset f}
+    {engine : ExecutionEngine preset f} {block : BeaconBlock preset f} (early : f < .pectra)
+    (matched : BalancesMatch s) (ran : processBlock config checks engine s block = .ok t)
+    {v : ValidatorIndex} {val : Validator} (found : s.validators.data[v.toNat]? = some val)
+    (later : getCurrentEpoch s < val.withdrawableEpoch)
+    (capped : val.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset f val)
+    (clear : ∀ w, t.validators.data[v.toNat]? = some w → w.slashed = false) :
+    min (actualBalanceAt ⟨f, s⟩ v.toNat) val.effectiveBalance.toNat ≤
+      actualBalanceAt ⟨f, t⟩ v.toNat + (if a : .altair ≤ f then syncSeats t a v.toNat *
+        ((syncParticipantReward t).toOption.getD 0).toNat else 0) := by
+  obtain ⟨input, last, started, ops, _, synced⟩ := processBlock_operationsInput ran
+  have noGloas : f < .glamsterdam := Nat.lt_trans early (by decide)
+  have registry := started.validators_eq noGloas
+  have inputMatch := (frame_operationsInput started).balancesMatch matched
+  obtain ⟨_, headed, executed, _, parent, header, execution, reveal, vote⟩ := started
+  have parentOff : ¬ .glamsterdam ≤ f := Nat.not_le_of_lt noGloas
+  simp only [parentOff, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at parent
+  subst parent
+  obtain ⟨_, _, rfl⟩ := processBlockHeader_eq header
+  obtain ⟨_, rfl⟩ := processRandao_eq reveal
+  have eth1 : f < .hegota := Nat.lt_trans early (by decide)
+  simp only [eth1, ↓reduceDIte] at vote
+  obtain ⟨_, _, voted⟩ := processEth1Data_eq vote
+  have bal := congrArg (fun (x : BeaconState preset f) => actualBalanceAt ⟨f, x⟩ v.toNat) voted
+  change actualBalanceAt ⟨f, input⟩ v.toNat = actualBalanceAt ⟨f, executed⟩ v.toNat at bal
+  have floor : min (actualBalanceAt ⟨f, s⟩ v.toNat) val.effectiveBalance.toNat ≤
+      actualBalanceAt ⟨f, executed⟩ v.toNat := by
+    split at execution
+    · have kept := capped_processBlockExecution execution found later
+        (fun electra => False.elim (Nat.not_le_of_lt early electra))
+      cases read : s.balances.data[v.toNat]? with
+      | none => simp [actualBalanceAt, read]
+      | some b =>
+        obtain ⟨b', read', keep⟩ := kept b read
+        rw [UInt64.le_iff_toNat_le, UInt64.toNat_min, UInt64.toNat_min] at keep
+        simp only [actualBalanceAt, read, read', Option.map_some, Option.getD_some]
+        exact (min_le_min_left _ (UInt64.le_iff_toNat_le.mp capped)).trans
+          (keep.trans (Nat.min_le_left _ _))
+    · cases execution
+      exact Nat.min_le_left _ _
+  rw [← bal] at floor
+  split at synced
+  · rename_i altair
+    obtain ⟨_, eq⟩ := processSyncAggregate_eq synced
+    have held := BlockCredits.legacyOperations_balance early inputMatch ops
+      (fun w h => clear w (by rw [eq]; exact h))
+    obtain ⟨w, lastFound, _⟩ := validators_getElem?_of_validatorKeys_prefix
+      (frame_processOperations ops).pubkeysPrefix (registry ▸ found)
+    rw [dite_eq_left altair]
+    exact (floor.trans held).trans (syncFloorAfter synced lastFound)
+  · rename_i before
+    cases synced
+    rw [dite_eq_right before, Nat.add_zero]
+    exact floor.trans (BlockCredits.legacyOperations_balance early inputMatch ops clear)
 
 /-- What the queued partial withdrawals of a block pay a validator, from Electra.
 
@@ -1116,18 +1188,8 @@ private theorem block_floor {f : Fork}
     operatedOk inputFound cappedP lastClear
   obtain ⟨w, lastFound, samePubkey⟩ := validators_getElem?_of_validatorKeys_prefix
     (frame_processOperations operatedOk).pubkeysPrefix inputFound
-  obtain ⟨reward, rewardOk, syncFloor⟩ := syncAggregate_floor synced lastFound
-  have seats : syncSeats t altair v.toNat =
-      ((last.currentSyncCommittee altair).value.pubkeys.toList.filter fun key =>
-        w.pubkey == key).length := by
-    subst syncedEq
-    simp only [syncSeats, lastFound, Option.any_some]
-  have rewardValue : reward.toNat = ((syncParticipantReward t).toOption.getD 0).toNat := by
-    have same : syncParticipantReward t = syncParticipantReward last := by
-      rw [syncedEq]
-      rfl
-    simp only [same, rewardOk, Except.toOption, Option.getD_some]
-  rw [seats, ← rewardValue, queue]
+  have syncFloor := syncFloorAfter synced lastFound
+  rw [queue]
   have inputBalance : actualBalanceAt ⟨f, input⟩ v.toNat =
       actualBalanceAt ⟨f, executed⟩ v.toNat := by
     simp only [actualBalanceAt, inputSame.2]

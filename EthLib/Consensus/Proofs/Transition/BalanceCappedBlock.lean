@@ -630,7 +630,7 @@ private theorem still_processParentExecutionPayload {gloas : .glamsterdam ≤ fo
 /-- The execution part of a block keeps the capped balance of a validator that may not yet withdraw.
 
 No queued partial withdrawal may name it. -/
-private theorem capped_processBlockExecution {body : BeaconBlockBody preset fork}
+theorem capped_processBlockExecution {body : BeaconBlockBody preset fork}
     {bellatrix : .bellatrix ≤ fork}
     (computed : processBlockExecution config checks engine state body bellatrix = .ok after)
     {index : Nat} {validator : Validator} (found : state.validators.data[index]? = some validator)

@@ -24,6 +24,9 @@ Not yet released.
   `isActiveAt_of_getPendingAttestingIndices` places each paid signer in its committee epoch.
   `getTotalBalance_increments_le` bounds a component's attesting weight by the previous active balance in increments.
 
+- The pre-Electra block floor uses `capped_processBlockExecution` for payload withdrawals and `BlockCredits.legacyOperations_balance` for the operations of an unslashed validator.
+  The only other debit is the sync penalty for that validator's committee seats.
+
 - In Lean, `preElectraCrossing` (`Consensus/Proofs/Transition/PreElectraCrossing.lean`) reads a slot that ends an epoch before Electra, in the same fork, at each validator (part of [#2056](https://github.com/ethereum/EthLib/issues/2056)).
   It takes only the slot step, the next epoch, an unchanged fork and a fork before Electra.
   It names the states of the first ten epoch stages, and keeps each effective balance up to the update.
