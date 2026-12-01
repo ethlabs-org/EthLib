@@ -436,6 +436,16 @@ private theorem Step.slot_cases {middle last : ForkedBeaconState preset}
   | block engine signed due applied =>
     exact .inr (processBlock_slot (applySignedBlock_ok applied).2.1)
 
+/-- The slot never decreases along a run. -/
+theorem Run.slot_le {a b : ForkedBeaconState preset} (run : Run config checks a b) :
+    a.state.slot.toNat ≤ b.state.slot.toNat := by
+  induction run with
+  | nil => exact Nat.le_refl _
+  | snoc _ edge ih =>
+    rcases edge.slot_cases with next | same
+    · omega
+    · rwa [same]
+
 /-- Each state of a run is at or below the slot of the last state. -/
 private theorem Run.slot_le_last {first last : ForkedBeaconState preset}
     (run : Run config checks first last) :

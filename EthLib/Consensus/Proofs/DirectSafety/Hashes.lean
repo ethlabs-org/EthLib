@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.DirectSafety.Execution
+public import EthLib.Consensus.Proofs.Transition.ChainRoots
 public import EthLib.Serialization.Proofs.Ssz.Typed.Root
 import EthLib.Consensus.Proofs.Containers.Misc
 import EthLib.Consensus.Proofs.Transition.BlockRoots
@@ -128,16 +129,10 @@ private theorem step_slots {before after : ForkedBeaconState preset}
     (step : Step config checks before after) :
     before.state.slot.toNat ≤ after.state.slot.toNat ∧
       ∀ header ∈ step.headers, header.slot = before.state.slot := by
+  refine ⟨(Run.nil.snoc step).slot_le, ?_⟩
   cases step with
-  | slot ok =>
-    obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
-    obtain ⟨-, -, -, -, -, -, -, next⟩ := advanceSlot_cachedRoots advancedOk
-    have kept : after.state.slot.toNat = advanced.slot.toNat :=
-      congrArg UInt64.toNat (processUpgrades_slot upgraded)
-    exact ⟨by omega, by simp [Step.headers]⟩
+  | slot ok => simp [Step.headers]
   | block engine signed due ok =>
-    have same := (frame_processBlock (applySignedBlock_ok ok).2.1).slot
-    refine ⟨by rw [same], ?_⟩
     intro header member
     simp only [Step.headers, Option.mem_toList] at member
     unfold blockHeader at member
@@ -145,14 +140,6 @@ private theorem step_slots {before after : ForkedBeaconState preset}
       simp [body] at member
     subst header
     exact (processBlock_parentRoot (applySignedBlock_ok ok).2.1).1
-
-/-- The slot never decreases along a run. -/
-theorem _root_.EthLib.Consensus.Run.slot_le {a b : ForkedBeaconState preset}
-    (run : Run config checks a b) :
-    a.state.slot.toNat ≤ b.state.slot.toNat := by
-  induction run with
-  | nil => exact Nat.le_refl _
-  | snoc _ edge ih => exact ih.trans (step_slots edge).1
 
 private theorem path_append_stable {g a b : ForkedBeaconState preset}
     (pre : Run config checks g a) (tail : Run config checks a b) (epoch : Epoch)
