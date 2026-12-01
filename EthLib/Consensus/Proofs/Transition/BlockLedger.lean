@@ -502,9 +502,9 @@ theorem lives_processDeposit_anyFork {before : fork < .hegota} {deposit : Deposi
 
 /-- From Electra a deposit keeps the old validators and leaves a new one inactive. -/
 theorem lives_processDeposit {before : fork < .hegota} {deposit : Deposit}
-    (_electra : .pectra ≤ fork)
-    (computed : processDeposit config checks before s deposit = .ok t) : Lives s t :=
-  lives_processDeposit_anyFork computed
+    : (electra : .pectra ≤ fork) →
+      (computed : processDeposit config checks before s deposit = .ok t) → Lives s t :=
+  fun _ computed => lives_processDeposit_anyFork computed
 
 theorem lives_processVoluntaryExit {signed : SignedVoluntaryExit}
     (computed : processVoluntaryExit config checks s signed = .ok t) : Lives s t := by

@@ -2482,14 +2482,14 @@ theorem effectiveRise_le_beforeElectra {g R P y : ForkedBeaconState preset}
     rw [ey, ez]; exact next
   have within := R.state.registryWithinLimit_of_lt (rp ▸ Nat.lt_trans early (by decide))
   have ir := history.invariant genesis.invariant
-  have bc := toZ.balanceCorrections_beforeElectra earlyZ ez ir.balancesMatch ir.exitsOrdered
+  have bc := toZ.balanceCorrections_beforeElectra ez ir.balancesMatch ir.exitsOrdered
   extract_lets sz pz positionsZ validatorZ effectiveZ currentZ beforeZ recentZ slashedZ totalZ
     baseZ seatRewardZ seatsZ syncZ syncProposerZ proposerCreditZ whistleblowerZ slashBackZ
     blocksZ debitedZ blockDepositsZ creditedZ at bc
   obtain ⟨_, credited, pc, dep, marked, propKeys, depKeys, _, _, _, branch, zeroOff, _, _,
     slashedFacts, paid, _, _, propCard, depCard, pcOff, depOff, _, _, _, _, phase⟩ := bc
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, wdP, _⟩ :=
-    tailP.balanceCorrections_beforeElectra early callEpoch ir.balancesMatch ir.exitsOrdered
+    tailP.balanceCorrections_beforeElectra callEpoch ir.balancesMatch ir.exitsOrdered
   have slotsPos := slotsPerEpoch_pos_of_next next
   have blockCap : blocksZ ≤ slots := toZ.blocksWithinEpoch ez slotsPos
   have far : getCurrentEpoch R.state < FAR_FUTURE_EPOCH := by

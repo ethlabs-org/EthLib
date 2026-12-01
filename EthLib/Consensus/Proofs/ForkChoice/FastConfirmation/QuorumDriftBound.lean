@@ -231,7 +231,7 @@ theorem quorumDrift_le_quorumReserve
           (Nat.add_le_add_left (Nat.mul_le_mul_right _ blocksLe) _)) kept
     · have early := Nat.lt_of_not_le electra
       obtain ⟨keys, _, _, _, _, _, _, card, _, off, _⟩ :=
-        (edge.append tailP).balanceCorrections_beforeElectra early callEpoch invR.balancesMatch
+        (edge.append tailP).balanceCorrections_beforeElectra callEpoch invR.balancesMatch
           invR.exitsOrdered
       exact effectiveRise_le_beforeElectra genesis history (edge.append tailP) (edge.append tailS)
         caps maxLookahead hysteresis.up early rfl callEpoch next pulledOk (n := nP) keys
@@ -268,8 +268,7 @@ theorem quorumDrift_le_quorumReserve
       exact ⟨keys, pc, dep, card.trans (credited_mono count (blockDeposits_mono count)),
         bound, off, zero, paid⟩
     · obtain ⟨_, keys, pc, dep, _, _, _, _, card, _, bound, off, zero, paid, _⟩ :=
-        tailP.balanceCorrections_beforeElectra (Nat.lt_of_not_le electra) same invM.balancesMatch
-          invM.exitsOrdered
+        tailP.balanceCorrections_beforeElectra same invM.balancesMatch invM.exitsOrdered
       exact ⟨keys, pc, dep, card.trans (credited_mono count (blockDeposits_mono count)),
         bound, off, zero, paid⟩
   obtain ⟨below, owed, belowOff, belowSum, falls⟩ : ∃ (below : ValidatorIndex → ℕ)

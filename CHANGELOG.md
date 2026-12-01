@@ -21,7 +21,7 @@ Not yet released.
 - In Lean, `BlockLedger.lives_processDeposit_anyFork` (`Consensus/Proofs/Transition/BlockLedger.lean`) keeps validator lifecycle facts through a deposit.
   `BlockLedger.ledger_legacyDeposits` counts every consumed deposit index but charges only the recipients actually credited.
   `BlockCredits.block_balances_beforeElectra` gives one ledger for a block's debits, proposer credits and deposits.
-  `Run.balanceCorrections_beforeElectra` gives the corresponding bounds over one epoch and identifies the blocks that paid Phase 0 proposers.
+  `Run.balanceCorrections_beforeElectra` bounds balance corrections within one epoch at every fork and identifies the blocks that paid Phase 0 proposers.
   `BlockCredits.Credited` has a new final parameter `total` that defaults to `other`.
   Its constructor takes a ledger for `total`, including deposit credits; `credited` bounds only `other`, the proposer credits.
   `keptOf_processBlockExecution` preserves `keptOf` for the deposit index proof and the honest block input proof.

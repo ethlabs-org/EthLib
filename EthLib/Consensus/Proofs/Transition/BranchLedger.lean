@@ -1169,10 +1169,9 @@ private theorem Run.balanceCorrections_all {x y : ForkedBeaconState preset}
     rw [c, sh, zero_add, zero_add] at bound
     exact bound.trans whistleLe
 
-/-- Balance corrections before Electra retain the deposit and block proposer witnesses. -/
+/-- At every fork the balance corrections retain the deposit and block proposer witnesses. -/
 theorem Run.balanceCorrections_beforeElectra {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
-    (_early : y.fork < .pectra)
     (same : getCurrentEpoch y.state = getCurrentEpoch x.state)
     (matched : BalancesMatch x.state) (exits : ExitsOrdered x.state) :
     let state := y.state

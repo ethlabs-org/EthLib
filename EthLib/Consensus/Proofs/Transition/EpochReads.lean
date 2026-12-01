@@ -48,7 +48,7 @@ theorem slotsPerEpoch_pos_of_next {f g : Fork} {s : BeaconState preset f} {t : B
   rw [Nat.eq_zero_of_le_zero h, Nat.div_zero] at a b
   omega
 
-/-- A run inside one epoch contains at most one block per slot. -/
+/-- A run inside one epoch has at most as many blocks as the epoch has slots. -/
 theorem Run.blocksWithinEpoch {x z : ForkedBeaconState preset} (run : Run config checks x z)
     (same : getCurrentEpoch z.state = getCurrentEpoch x.state)
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) :
