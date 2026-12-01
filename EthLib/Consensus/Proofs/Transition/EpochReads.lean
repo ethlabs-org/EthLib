@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.Transition.BalanceDrift
 public import EthLib.Consensus.Proofs.Participation
 public import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 import EthLib.Consensus.Proofs.Transition.ActiveKept
+import EthLib.Consensus.Proofs.Transition.ValidatorKeys
 import EthLib.Consensus.Proofs.Transition.BlockRewards
 public import EthLib.Consensus.BeaconApi.Duties
 import EthLib.Consensus.Proofs.Transition.EpochParticipation
@@ -36,6 +37,13 @@ namespace EthLib.Consensus
 open Base Uint64
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
+
+/-- A run inside one epoch preserves the active balance read, including its errors. -/
+theorem Run.totalActiveBalance_of_same_epoch {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (same : getCurrentEpoch y.state = getCurrentEpoch x.state) :
+    getTotalActiveBalance y.state = getTotalActiveBalance x.state :=
+  DirectSafety.total_active_congr ((activeKept_of_chainSteps tail.chainSteps).mono
+    (getCurrentEpoch_le_activityFixedEpoch _)) same (tail.effectiveKept_of_same_epoch same)
 
 /-- The active effective balances of a state as a natural number, at least one increment.
 
@@ -169,7 +177,7 @@ private theorem foldlM_deltas_bounds {j : Nat} :
 It is at most the effective balance of all validators active then, in whole increments, and one.
 
 A balance below one increment is read as one increment. -/
-private theorem getTotalBalance_increments_le {fork : Fork} {state : BeaconState preset fork}
+theorem getTotalBalance_increments_le {fork : Fork} {state : BeaconState preset fork}
     (within : state.RegistryWithinLimit)
     {indices : List ValidatorIndex} {balance : Gwei}
     (weighed : getTotalBalance state indices = .ok balance)
@@ -534,6 +542,37 @@ theorem Run.fork_eq_of_same_epoch {x y : ForkedBeaconState preset}
       obtain ⟨cached, next, -, rfl⟩ := advanceSlotAcross_of_same_epoch ok (same.trans midEpoch.symm)
       exact prior
 
+/-- Old validators have the same base reward after justification as on the other branch. -/
+theorem baseRewardAtJustification {R z P : ForkedBeaconState preset} {J : BeaconState preset z.fork}
+    (toZ : Run config checks R z) (toP : Run config checks R P)
+    (epochZ : getCurrentEpoch z.state = getCurrentEpoch R.state)
+    (epochP : getCurrentEpoch P.state = getCurrentEpoch R.state)
+    (epochJ : getCurrentEpoch J = getCurrentEpoch z.state)
+    (registry : J.validators = z.state.validators)
+    {v : ValidatorIndex} (old : v.toNat < R.state.validators.data.size) {t b : Gwei}
+    (total : getTotalActiveBalance J = .ok t) (read : getBaseReward J t v = .ok b) :
+    getBaseReward P.state ((getTotalActiveBalance P.state).toOption.getD 0) v = .ok b := by
+  have totalJ : getTotalActiveBalance J = getTotalActiveBalance z.state := by
+    unfold getTotalActiveBalance getActiveValidatorIndicesChecked getTotalBalance
+    rw [epochJ]
+    simp only [registry]
+  rw [totalJ, toZ.totalActiveBalance_of_same_epoch epochZ,
+    ← toP.totalActiveBalance_of_same_epoch epochP] at total
+  rw [total]
+  have iz := Nat.lt_of_lt_of_le old toZ.registryLifecycle.size_le
+  have ip := Nat.lt_of_lt_of_le old toP.registryLifecycle.size_le
+  have eff := (toP.effectiveKept_of_same_epoch epochP _ old).trans
+    (toZ.effectiveKept_of_same_epoch epochZ _ old).symm
+  have keys : (P.state.validators.data[v.toNat]?).map (·.effectiveBalance) =
+      (J.validators.data[v.toNat]?).map (·.effectiveBalance) := by
+    simp only [effectiveAt, Array.getElem?_eq_getElem ip, Array.getElem?_eq_getElem iz,
+      Option.map_some, Option.getD_some] at eff
+    simp only [registry, Array.getElem?_eq_getElem ip, Array.getElem?_eq_getElem iz,
+      Option.map_some]
+    exact congrArg some (UInt64.toNat_inj.mp eff)
+  have forks := (toP.fork_eq_of_same_epoch epochP).trans (toZ.fork_eq_of_same_epoch epochZ).symm
+  exact (getBaseReward_congr ip keys (by rw [forks])).trans read
+
 /-- Inside one epoch, from Altair, the keys of the current sync committee stay.
 
 Blocks keep the committee, and slots inside the epoch only cache the slot. -/
@@ -597,5 +636,23 @@ theorem seats_eq {f h : Fork} {a : BeaconState preset f} {b : BeaconState preset
   congr 1
   refine List.filter_congr fun key _ => ?_
   rw [any, any, pub]
+
+/-- Same-epoch branches agree on an old validator's sync seats and the reward per seat. -/
+theorem syncPriceAcross {R P w : ForkedBeaconState preset} (rp : Run config checks R P)
+    (r : Run config checks R w) (ep : getCurrentEpoch P.state = getCurrentEpoch R.state)
+    (ew : getCurrentEpoch w.state = getCurrentEpoch R.state) (aw : .altair ≤ w.fork)
+    (ap : .altair ≤ P.fork) {i : Nat} {v : Validator}
+    (read : R.state.validators.data[i]? = some v) :
+    syncSeats w.state aw i * ((syncParticipantReward w.state).toOption.getD 0).toNat =
+      syncSeats P.state ap i * ((syncParticipantReward P.state).toOption.getD 0).toNat := by
+  have ar : .altair ≤ R.fork := r.fork_eq_of_same_epoch ew ▸ aw
+  obtain ⟨_, readW, keyW⟩ := validators_getElem?_of_validatorKeys_prefix
+    (validatorKeys_prefix_and_distinct_of_chainSteps r.chainSteps).1 read
+  obtain ⟨_, readP, keyP⟩ := validators_getElem?_of_validatorKeys_prefix
+    (validatorKeys_prefix_and_distinct_of_chainSteps rp.chainSteps).1 read
+  rw [seats_eq aw ap ((r.currentSyncCommittee_eq_of_same_epoch ew aw ar).trans
+    (rp.currentSyncCommittee_eq_of_same_epoch ep ap ar).symm) (by simp [readW, readP, keyW, keyP])]
+  unfold syncParticipantReward
+  rw [r.totalActiveBalance_of_same_epoch ew, rp.totalActiveBalance_of_same_epoch ep]
 
 end EthLib.Consensus

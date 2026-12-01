@@ -83,11 +83,7 @@ theorem quorumDrift_le_quorumReserve
     -- The counting state's registry is within the limit.
     --
     -- From Gloas the type of the registry does not give it.
-    --
-    -- An assumption on the run: its fork is Electra or later.
-    --
-    -- The bounds read the epoch transition from Electra on.
-    (within : state.RegistryWithinLimit) (electra : .pectra ≤ fork)
+    (within : state.RegistryWithinLimit)
     (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- The seed lookahead covers at least one epoch.
@@ -181,17 +177,6 @@ theorem quorumDrift_le_quorumReserve
   have invG : Invariant g.state := genesis.invariant
   have invR := Run.invariant invG history
   have invM := Run.invariant invG (history.append edge)
-  -- Inside the epoch, the balances at the call differ from those at its start.
-  --
-  -- Bounded corrections cover the difference.
-  --
-  -- The branch corrections from the boundary state, and from the middle state.
-  obtain ⟨debitedKeys, -, -, -, debitedCard, -, gainSide, -, -, -, -, -, -, -, capsKept, -, -⟩ :=
-    (edge.append tailP).balanceCorrections_of_same_epoch electra callEpoch invR.balancesMatch
-      invR.exitsOrdered
-  obtain ⟨-, creditedKeys, pc, deposit, -, creditedCard, -, lossSide, zeroOff, electraZero, budget,
-    -, -, -, -, -, -⟩ := tailP.balanceCorrections_of_same_epoch electra
-      (callEpoch.trans middleEpoch.symm) invM.balancesMatch invM.exitsOrdered
   have blocksLe : (edge.append tailP).blockCount ≤
       pulled.slot.toNat - currentEpochStart pulled + 1 := by
     rw [Run.blockCount_append]; exact counted
@@ -235,14 +220,23 @@ theorem quorumDrift_le_quorumReserve
     simp only [total', totalGwei', pulledOk, Except.toOption, Option.getD_some]
   have rise : ∑ i ∈ positions with upcoming i = true, (effectiveAt ⟨fork, state⟩ i - effective i) ≤
       min headroom (crossing + (recipients + debited) * preset.upwardBand + debited * creditMax +
-        transfers + depositGain) :=
-    effectiveRise_le genesis history (edge.append tailP) (edge.append tailS) caps withdrawDelay
-      bands maxLookahead hysteresis within electra callEpoch next
-      (n := nP) debitedKeys
-      (debitedCard.trans (Nat.mul_le_mul_left _ blocksLe))
-      (fun v off => (gainSide v off).trans
-        (Nat.add_le_add_left (Nat.mul_le_mul_right _ blocksLe) _))
-      capsKept
+        transfers + depositGain) := by
+    by_cases electra : .pectra ≤ fork
+    · obtain ⟨keys, -, -, -, card, -, off, -, -, -, -, -, -, -, kept, -⟩ :=
+        (edge.append tailP).balanceCorrections_of_same_epoch electra callEpoch invR.balancesMatch
+          invR.exitsOrdered
+      exact effectiveRise_le genesis history (edge.append tailP) (edge.append tailS) caps
+        withdrawDelay bands maxLookahead hysteresis within electra callEpoch next (n := nP) keys
+        (card.trans (Nat.mul_le_mul_left _ blocksLe)) (fun v h => (off v h).trans
+          (Nat.add_le_add_left (Nat.mul_le_mul_right _ blocksLe) _)) kept
+    · have early := Nat.lt_of_not_le electra
+      obtain ⟨keys, _, _, _, _, _, _, card, _, off, _⟩ :=
+        (edge.append tailP).balanceCorrections_beforeElectra early callEpoch invR.balancesMatch
+          invR.exitsOrdered
+      exact effectiveRise_le_beforeElectra genesis history (edge.append tailP) (edge.append tailS)
+        caps maxLookahead hysteresis.up bands.1 early rfl callEpoch next pulledOk (n := nP) keys
+        (card.trans (Nat.mul_le_mul_left _ blocksLe)) (fun v h => (off v h).trans
+          (Nat.add_le_add_left (Nat.mul_le_mul_right _ blocksLe) _))
   have split : ∑ i ∈ positions with upcoming i = true, effectiveAt ⟨fork, state⟩ i ≤
       ∑ i ∈ positions with upcoming i = true, effective i +
         ∑ i ∈ positions with upcoming i = true, (effectiveAt ⟨fork, state⟩ i - effective i) := by
@@ -259,6 +253,25 @@ theorem quorumDrift_le_quorumReserve
   -- Across it the voters' stake falls by at most the reserve's loss.
   --
   -- The fall of the voters.
+  obtain ⟨creditedKeys, pc, deposit, creditedLe, lossSide, zeroOff, electraZero, budget⟩ :
+      ∃ (credited : Finset ValidatorIndex) (pc dep : ValidatorIndex → Nat),
+        credited.card ≤ creditedP ∧ (∀ v, actualBalanceAt ⟨fork, pulled⟩ v.toNat ≤
+          actualBalanceAt ⟨fork, middle⟩ v.toNat + tailP.blockCount * sync v.toNat + pc v + dep v) ∧
+        (∀ v, v ∉ credited → pc v = 0 ∧ dep v = 0) ∧
+        (.pectra ≤ fork → ∀ v, dep v = 0) ∧
+        (∑ v ∈ credited, pc v) ≤ proposerCredit + whistleblowerP := by
+    have same := callEpoch.trans middleEpoch.symm
+    have count : tailP.blockCount ≤ nP := (Nat.le_add_left _ _).trans nPLe
+    by_cases electra : .pectra ≤ fork
+    · obtain ⟨_, keys, pc, dep, _, card, _, bound, off, zero, paid, _⟩ :=
+        tailP.balanceCorrections_of_same_epoch electra same invM.balancesMatch invM.exitsOrdered
+      exact ⟨keys, pc, dep, card.trans (credited_mono count (blockDeposits_mono count)),
+        bound, off, zero, paid⟩
+    · obtain ⟨_, keys, pc, dep, _, _, _, _, card, _, bound, off, zero, paid, _⟩ :=
+        tailP.balanceCorrections_beforeElectra (Nat.lt_of_not_le electra) same invM.balancesMatch
+          invM.exitsOrdered
+      exact ⟨keys, pc, dep, card.trans (credited_mono count (blockDeposits_mono count)),
+        bound, off, zero, paid⟩
   obtain ⟨below, owed, belowOff, belowSum, falls⟩ : ∃ (below : ValidatorIndex → ℕ)
       (owed : Finset ValidatorIndex), (∀ v, v ∉ owed → below v = 0) ∧
       ∑ v ∈ owed, below v ≤ (if Fork.pectra ≤ fork then
@@ -270,11 +283,17 @@ theorem quorumDrift_le_quorumReserve
         effective v.toNat - effectiveAt ⟨fork, state⟩ v.toNat ≤ fall v.toNat +
           (if pc v + deposit v = 0 then 0
            else inc + 2 * preset.downwardBand + syncP v.toNat +
-             min (pc v + deposit v) (below v)) :=
-    effectiveFall_le genesis history edge tailP tailS caps bands withdrawDelay hysteresis within
-      electra
-      middleEpoch callEpoch next single counted (fun v => pc v + deposit v)
-      (fun v => (lossSide v).trans (by rw [Nat.add_assoc]; exact Nat.le_refl _))
+             min (pc v + deposit v) (below v)) := by
+    have creditBound (v : ValidatorIndex) := lossSide v
+    simp only [Nat.add_assoc] at creditBound
+    by_cases electra : .pectra ≤ fork
+    · exact effectiveFall_le genesis history edge tailP tailS caps bands withdrawDelay hysteresis
+        within electra middleEpoch callEpoch next single counted (fun v => pc v + deposit v)
+        (fun v => by simpa only [Nat.add_assoc] using creditBound v)
+    · exact effectiveFall_le_beforeElectra genesis history edge tailP tailS caps bands
+        hysteresis.down (Nat.lt_of_not_le electra) rfl middleEpoch callEpoch next counted
+        (fun v => pc v + deposit v)
+        (fun v => by simpa only [Nat.add_assoc] using creditBound v)
   -- Each voter loses at most its computed fall, and a band and its share if it was credited.
   have each : ∀ v ∈ voters, balanceAt pulled v.toNat ≤ balanceAt state v.toNat + fall v.toNat +
       ((if v ∈ creditedKeys then inc + 2 * preset.downwardBand + syncPMax else 0) +
@@ -310,9 +329,6 @@ theorem quorumDrift_le_quorumReserve
       exact Finset.mem_filter.mpr
         ⟨Finset.mem_range.mpr (Array.getElem?_eq_some_iff.mp found).1, active⟩
   -- The credited voters number at most the credited validators of the branch.
-  have creditedLe : creditedKeys.card ≤ creditedP :=
-    creditedCard.trans (credited_mono ((Nat.le_add_left _ _).trans nPLe)
-      (blockDeposits_mono ((Nat.le_add_left _ _).trans nPLe)))
   have bandSum : ∑ v ∈ voters, (if v ∈ creditedKeys then
       inc + 2 * preset.downwardBand + syncPMax else 0) ≤
       creditedP * (inc + 2 * preset.downwardBand + syncPMax) := by

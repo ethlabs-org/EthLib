@@ -1850,6 +1850,38 @@ theorem processBlock_operationsInput {block : BeaconBlock preset fork}
     simp only [altair, ↓reduceDIte]
     rfl
 
+namespace BeaconApi
+
+/-- The state that the operations of a block read, as the steps before them give it. -/
+theorem stateBeforeOperations_ok_iff {config : Config} {checks : SignatureChecks}
+    {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
+    {input : BeaconState preset fork} :
+    stateBeforeOperations config checks engine state block = .ok input ↔
+      OperationsInput config checks engine state block input := by
+  simp only [stateBeforeOperations, OperationsInput, bind_ok_iff]
+  constructor
+  · rintro ⟨parented, paid, headed, header, executed, execution, revealed, randao, eth1⟩
+    exact ⟨parented, headed, executed, revealed, paid, header, execution, randao, eth1⟩
+  · rintro ⟨parented, headed, executed, revealed, paid, header, execution, randao, eth1⟩
+    exact ⟨parented, paid, headed, header, executed, execution, revealed, randao, eth1⟩
+
+/-- A block runs its operations on the state that the block rewards start from. -/
+theorem processBlock_stateBeforeOperations {config : Config} {checks : SignatureChecks}
+    {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
+    {after : BeaconState preset fork}
+    (applied : processBlock config checks engine state block = .ok after) :
+    ∃ start operated, stateBeforeOperations config checks engine state block = .ok start ∧
+      processOperations config checks start block.body state.latestBlockHeader.slot =
+        .ok operated ∧
+      (if altair : .altair ≤ fork then
+          processSyncAggregate config checks operated altair (block.body.syncAggregate altair)
+        else pure operated) = .ok after := by
+  obtain ⟨start, operated, started, operatedOk, -, synced⟩ :=
+    processBlock_operationsInput applied
+  exact ⟨start, operated, stateBeforeOperations_ok_iff.mpr started, operatedOk, synced⟩
+
+end BeaconApi
+
 /-- A block runs the steps of its operations input, then three folds, then a block frame.
 
 The folds are the proposer slashings, the attester slashings and the attestations.

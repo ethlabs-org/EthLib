@@ -109,40 +109,6 @@ structure AttestationReadsKept (state input : BeaconState preset fork) : Prop wh
   budget : ∀ budget scoreBound, WithinBudget budget scoreBound state →
     WithinBudget budget scoreBound input
 
-/-! ## The fields that the steps before the operations keep -/
-
-/-- The fields of a state that the header and the execution part of a block keep. -/
-private def keptOf (state : BeaconState preset fork) :=
-  (state.slot, state.validators, state.previousJustifiedCheckpoint,
-    state.currentJustifiedCheckpoint, state.blockRoots, state.previousEpochParticipation,
-    state.currentEpochParticipation, state.forkVersions, state.genesisValidatorsRoot,
-    state.currentSyncCommittee, state.randaoMixes, state.proposerLookahead, state.eth1Data,
-    state.eth1DataVotes, state.eth1DepositIndex, state.depositRequestsStartIndex,
-    state.pendingDeposits, state.slashings, state.inactivityScores,
-    state.depositBalanceToConsume, state.exitBalanceToConsume)
-
-/-- The execution part of a block keeps those fields. -/
-private theorem keptOf_processBlockExecution {checks : SignatureChecks}
-    {engine : ExecutionEngine preset fork} {state after : BeaconState preset fork}
-    {body : BeaconBlockBody preset fork} {bellatrix : .bellatrix ≤ fork}
-    (computed : processBlockExecution config checks engine state body bellatrix = .ok after) :
-    keptOf after = keptOf state := by
-  refine processBlockExecution_of (fun s t => keptOf t = keptOf s) (fun _ => rfl)
-    (fun one two => two.trans one) (fun ok => ?_) (fun ok => ?_) (fun ok => ?_) computed
-  -- The payload writes only the header of the latest payload.
-  · obtain ⟨_, _, _, rfl⟩ := processExecutionPayload_ok ok
-    rfl
-  -- The bid writes only the payments of builders and the latest bid.
-  · obtain ⟨_, rfl⟩ := processExecutionPayloadBid_eq ok
-    rfl
-  -- The withdrawals write only balances, builders and the bookkeeping of withdrawals.
-  · refine processWithdrawals_of (fun s t => keptOf t = keptOf s) rfl (fun _ applied => ?_) ok
-    refine applyExpectedWithdrawals_of_setters (fun s t => keptOf t = keptOf s) (fun _ => rfl)
-      (fun one two => two.trans one) (fun withdrawn => ?_) (fun _ _ => rfl) (fun _ _ => rfl)
-      (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) applied
-    rw [applyWithdrawal_eq withdrawn]
-    rfl
-
 /-! ## Each step passes -/
 
 /-- The header of an honest block passes, when the proposer is not slashed. -/

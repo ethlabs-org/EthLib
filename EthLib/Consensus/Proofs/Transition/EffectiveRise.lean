@@ -13,6 +13,13 @@ public import Mathlib.Algebra.Order.BigOperators.Group.Finset
 public import Mathlib.Algebra.BigOperators.Group.Finset.Piecewise
 public import EthLib.Consensus.Proofs.Transition.EpochReads
 public import EthLib.Consensus.Proofs.Transition.BranchLedger
+import EthLib.Consensus.Proofs.Transition.PreElectraCrossing
+import EthLib.Consensus.Proofs.DirectSafety.Hashes
+import EthLib.Consensus.Proofs.Containers.State
+import EthLib.Consensus.Proofs.Transition.Totality.FlagsActive
+import EthLib.Consensus.Proofs.Transition.Totality.SupplyBeforeAltair
+import EthLib.Base.Proofs.Forall2
+import Mathlib.Order.Interval.Finset.Nat
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaised
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.ChainRoots
@@ -42,6 +49,549 @@ open Base Cryptography.Bls Uint64
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 /-! ## The rise of an effective balance over the end of an epoch -/
+
+/-- Each priced inclusion names a previous signer and the block that recorded its vote. -/
+private theorem inclusionRead {g z : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    (history : Run config checks g z) {J : BeaconState preset z.fork} (early : z.fork < .altair)
+    (later : getCurrentEpoch J ≠ GENESIS_EPOCH)
+    (epoch : getCurrentEpoch J = getCurrentEpoch z.state)
+    (kept : recentPending J early false = recentPending z.state early false)
+    {votes : Array (PendingAttestation preset)} {signers : List (List ValidatorIndex)}
+    (source : getMatchingSourceAttestations J early (getPreviousEpoch J) = .ok votes)
+    (mapped : votes.toList.mapM (getPendingAttestingIndices J) = .ok signers)
+    {v : ValidatorIndex} {u : PendingAttestation preset} (inside : v.toNat < J.validators.data.size)
+    (chosen : (earliestInclusions J.validators.data.size (votes.zip signers.toArray)).getD
+      v.toNat none = some u) :
+    let k := u.data.slot.toNat + u.inclusionDelay.toNat
+    isActiveAt J (getPreviousEpoch J) v.toNat = true ∧
+      (getPreviousEpoch J).toNat * preset.SLOTS_PER_EPOCH.toNat ≤ k ∧ k ≤ z.state.slot.toNat ∧
+      history.ReadsBlockProposer k u.proposerIndex := by
+  obtain ⟨k, _, selected, _, _⟩ := (earliestInclusions_getD inside).2 u chosen
+  have listed := List.getElem_mem (l := attestationsListing (votes.zip signers.toArray).toList
+    v.toNat) (n := k) (by assumption)
+  rw [selected] at listed
+  obtain ⟨⟨vote, indices⟩, included, rfl⟩ := List.mem_map.mp listed
+  obtain ⟨pair, signed⟩ := List.mem_filter.mp included
+  have paired : (vote, indices) ∈ votes.toList.zip signers := by simpa using pair
+  obtain ⟨member, read⟩ := List.forall₂_zip (forall₂_mem_of_mapM_ok mapped) paired
+  obtain ⟨idx, signer, eq⟩ := List.any_eq_true.mp signed
+  obtain rfl : idx = v := UInt64.toNat_inj.mp (beq_iff_eq.mp eq)
+  have active := isActiveAt_of_getPendingAttestingIndices read signer
+  have different : getPreviousEpoch J ≠ getCurrentEpoch J := by
+    intro same
+    have prev := getPreviousEpoch_toNat J
+    rw [same] at prev
+    exact later (UInt64.toNat_inj.mp (by change (getCurrentEpoch J).toNat = 0; omega))
+  rw [getMatchingSourceAttestations_eq_ok early (.inl rfl), ite_eq_right different,
+    Except.ok.injEq] at source
+  have pending : vote ∈ recentPending z.state early false := by
+    rw [← kept]
+    simpa [recentPending, ← source] using member
+  obtain ⟨slot, target, low, high, block⟩ :=
+    history.pendingProvenance genesis early false vote pending
+  have prev : getPreviousEpoch J = getPreviousEpoch z.state := congrArg (saturatingSub · 1) epoch
+  simp only [Bool.false_eq_true, ↓reduceIte] at target
+  rw [← slot, target, ← prev] at active
+  exact ⟨active, by rwa [target, ← prev] at low, high, block⟩
+
+/-- Positive recipients of either kind share the block slots of at most two epochs. -/
+private theorem recipientWindow {g z : ForkedBeaconState preset} (history : Run config checks g z)
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) (A : Finset ValidatorIndex)
+    (seen : ∀ v ∈ A, ∃ k, (getPreviousEpoch z.state).toNat * preset.SLOTS_PER_EPOCH.toNat ≤ k ∧
+      k ≤ z.state.slot.toNat ∧ history.ReadsBlockProposer k v) :
+    A.card ≤ 2 * preset.SLOTS_PER_EPOCH.toNat := by
+  classical
+  let first := (getPreviousEpoch z.state).toNat * preset.SLOTS_PER_EPOCH.toNat
+  let slot (v : ValidatorIndex) := if member : v ∈ A then (seen v member).choose else 0
+  have hit {v} (member : v ∈ A) : first ≤ slot v ∧ slot v ≤ z.state.slot.toNat ∧
+      history.ReadsBlockProposer (slot v) v := by
+    simpa only [slot, dite_eq_left member] using (seen v member).choose_spec
+  have counted := Finset.card_le_card_of_injOn (s := A) (t := Finset.Icc first z.state.slot.toNat)
+    slot (fun v mem => Finset.mem_Icc.mpr ⟨(hit mem).1, (hit mem).2.1⟩)
+    (fun v mem w other eq => history.readsBlockProposer_unique (hit mem).2.2 (eq ▸ (hit other).2.2))
+  have previous := getPreviousEpoch_toNat z.state
+  have epochLe : (getCurrentEpoch z.state).toNat ≤ (getPreviousEpoch z.state).toNat + 1 := by omega
+  have bound := Nat.mul_le_mul_right preset.SLOTS_PER_EPOCH.toNat epochLe
+  rw [Nat.add_mul, Nat.one_mul] at bound
+  have last := Nat.lt_div_mul_add (a := z.state.slot.toNat) positive
+  rw [← getCurrentEpoch_toNat z.state] at last
+  simp only [Nat.card_Icc, first] at counted
+  omega
+
+/-- A proposer share spends at most the base of its signer, counted once across all recipients. -/
+private theorem inclusionBudget (shares : List (ValidatorIndex × PendingAttestation preset × Gwei))
+    (recipients : Finset ValidatorIndex) (previous : Finset Nat) (base : Nat → Nat)
+    (distinct : (shares.map fun s => s.1.toNat).Nodup)
+    (priced : ∀ s ∈ shares, s.1.toNat ∈ previous ∧ s.2.2.toNat ≤ base s.1.toNat) :
+    ∑ w ∈ recipients, (shares.map fun s => if s.2.1.proposerIndex = w then
+        s.2.2.toNat / preset.PROPOSER_REWARD_QUOTIENT.toNat else 0).sum ≤
+      ∑ i ∈ previous, base i := by
+  classical
+  induction shares generalizing previous with
+  | nil => simp
+  | cons s rest ih =>
+    obtain ⟨unused, tail⟩ := List.nodup_cons.mp distinct
+    obtain ⟨inside, weight⟩ := priced s List.mem_cons_self
+    have later := ih (previous.erase s.1.toNat) tail fun t mem => by
+      have ne : t.1.toNat ≠ s.1.toNat := fun eq => unused (List.mem_map.mpr ⟨t, mem, eq⟩)
+      exact ⟨Finset.mem_erase.mpr ⟨ne, (priced t (List.mem_cons_of_mem _ mem)).1⟩,
+        (priced t (List.mem_cons_of_mem _ mem)).2⟩
+    -- Only the actual proposer can receive the first signer's share.
+    simp only [List.map_cons, List.sum_cons, Finset.sum_add_distrib, Finset.sum_ite_eq]
+    rw [← Finset.add_sum_erase _ _ inside]
+    exact Nat.add_le_add (by split <;> first | exact (Nat.div_le_self _ _).trans weight | omega)
+      later
+
+/-- A validator newly slashed on one branch is still eligible for the other branch's budget. -/
+private theorem slashableBudget {R z P : ForkedBeaconState preset} (toZ : Run config checks R z)
+    (toP : Run config checks R P) (ez : getCurrentEpoch z.state = getCurrentEpoch R.state)
+    (ep : getCurrentEpoch P.state = getCurrentEpoch R.state)
+    (far : getCurrentEpoch R.state < FAR_FUTURE_EPOCH) (ordered : ExitsOrdered P.state)
+    (kept : WithdrawableKept R.state P.state) (keys : Finset ValidatorIndex)
+    (eligible : ∀ i ∈ keys, ∃ v, R.state.validators.data[i.toNat]? = some v ∧
+      v.activationEpoch ≤ getCurrentEpoch R.state ∧ getCurrentEpoch R.state < v.withdrawableEpoch) :
+    ∑ i ∈ keys, effectiveAt z i.toNat ≤ ∑ j ∈ (Finset.range P.state.validators.data.size).filter
+      (fun j => (P.state.validators.data[j]?).any (fun v =>
+        v.activationEpoch ≤ getCurrentEpoch P.state &&
+          getCurrentEpoch P.state < v.withdrawableEpoch)),
+      effectiveAt P j := by
+  calc ∑ i ∈ keys, effectiveAt z i.toNat = ∑ i ∈ keys, effectiveAt P i.toNat := by
+        apply Finset.sum_congr rfl
+        intro i mem
+        obtain ⟨_, read, _⟩ := eligible i mem
+        have old := (Array.getElem?_eq_some_iff.mp read).1
+        exact (toZ.effectiveKept_of_same_epoch ez _ old).trans
+          (toP.effectiveKept_of_same_epoch ep _ old).symm
+    _ = ∑ j ∈ keys.image UInt64.toNat, effectiveAt P j :=
+        (Finset.sum_image fun _ _ _ _ eq => UInt64.toNat_inj.mp eq).symm
+    _ ≤ _ := by
+        apply Finset.sum_le_sum_of_subset
+        intro j mem
+        obtain ⟨i, m, rfl⟩ := Finset.mem_image.mp mem
+        obtain ⟨v, read, activated, live⟩ := eligible i m
+        obtain ⟨w, found, life⟩ := toP.registryLifecycle.validators _ v read
+        have activation := life.activationEpoch (fun eq => by
+          rw [eq] at activated
+          exact (Nat.not_le_of_lt (UInt64.lt_iff_toNat_lt.mp far))
+            (UInt64.le_iff_toNat_le.mp activated))
+        have wd : getCurrentEpoch R.state < w.withdrawableEpoch := by
+          by_cases exited : v.exitEpoch = FAR_FUTURE_EPOCH
+          · have active : isActiveAt R.state (getCurrentEpoch R.state) i.toNat = true :=
+              isActiveAt_eq_true_iff.mpr ⟨v, read, by
+                simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, exited]
+                exact ⟨activated, far⟩⟩
+            have same := activeKept_of_chainSteps toP.chainSteps _
+              (getCurrentEpoch_le_activityFixedEpoch _) i.toNat
+            rw [← same] at active
+            obtain ⟨u, found', active'⟩ := isActiveAt_eq_true_iff.mp active
+            rw [found, Option.some.injEq] at found'; subst u
+            simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active'
+            exact UInt64.lt_of_lt_of_le active'.2 (ordered w (Array.mem_of_getElem? found))
+          · exact UInt64.lt_of_lt_of_le live (kept _ v w read found exited).1
+        simp only [Finset.mem_filter, Finset.mem_range, found, Option.any_some,
+          Bool.and_eq_true, decide_eq_true_eq, ep, activation]
+        exact ⟨(Array.getElem?_eq_some_iff.mp found).1, activated, wd⟩
+
+/-- Positive block and inclusion credits share one slot window and one proposer budget. -/
+private theorem phase0RecipientBudget {g R z : ForkedBeaconState preset}
+    (history : Run config checks g R)
+    (toZ : Run config checks R z) (same : getCurrentEpoch z.state = getCurrentEpoch R.state)
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) (credited : Finset ValidatorIndex)
+    (pc : ValidatorIndex → Nat) (off : ∀ w ∉ credited, pc w = 0) {whistle : Nat}
+    (paid : ∑ w ∈ credited, pc w ≤ whistle)
+    (shares : List (ValidatorIndex × PendingAttestation preset × Gwei))
+    (previous : Finset Nat) (base : Nat → Nat) (distinct : (shares.map fun s => s.1.toNat).Nodup)
+    (priced : ∀ s ∈ shares, s.1.toNat ∈ previous ∧ s.2.2.toNat ≤ base s.1.toNat) :
+    let seen w := ∃ k, (getPreviousEpoch z.state).toNat * preset.SLOTS_PER_EPOCH.toNat ≤ k ∧
+      k ≤ z.state.slot.toNat ∧ (history.append toZ).ReadsBlockProposer k w
+    let incl w := (shares.map fun s => if s.2.1.proposerIndex = w then
+      s.2.2.toNat / preset.PROPOSER_REWARD_QUOTIENT.toNat else 0).sum
+    (∀ w, 0 < pc w → ∃ k, toZ.ReadsBlockProposer k w) → (∀ s ∈ shares, seen s.2.1.proposerIndex) →
+    ∃ A : Finset ValidatorIndex, (∀ w, w ∈ A ↔ 0 < pc w + incl w) ∧
+      A.card ≤ 2 * preset.SLOTS_PER_EPOCH.toNat ∧
+      ∑ w ∈ A, (pc w + incl w) ≤ (∑ i ∈ previous, base i) + whistle := by
+  classical
+  intro seen incl blocks votes
+  let proposers := (shares.map fun s => s.2.1.proposerIndex).toFinset
+  have zero {w} (absent : w ∉ proposers) : incl w = 0 := by
+    apply List.sum_eq_zero_iff.mpr
+    intro a member
+    obtain ⟨s, mem, rfl⟩ := List.mem_map.mp member
+    exact ite_eq_right fun eq => absent (List.mem_toFinset.mpr (List.mem_map.mpr ⟨s, mem, eq⟩))
+  let A := (credited ∪ proposers).filter fun w => 0 < pc w + incl w
+  have members (w) : w ∈ A ↔ 0 < pc w + incl w := by
+    refine ⟨fun mem => (Finset.mem_filter.mp mem).2, fun pos => Finset.mem_filter.mpr ⟨?_, pos⟩⟩
+    by_contra absent
+    rw [Finset.mem_union, not_or] at absent
+    simp [off w absent.1, zero absent.2] at pos
+  refine ⟨A, members, recipientWindow (history.append toZ) positive A ?_, ?_⟩
+  · intro w mem
+    by_cases nonzero : 0 < pc w
+    · obtain ⟨k, read⟩ := blocks w nonzero
+      refine ⟨k, ?_, ?_, (history.readsBlockProposer_append toZ).mpr (.inr read)⟩
+      all_goals
+        obtain ⟨_, s, t, _, _, _, ok, _, member, rfl, _⟩ := read
+        obtain ⟨pre, post, _⟩ := toZ.contains_split _ member
+        rw [(processBlock_parentRoot (applySignedBlock_ok ok).2.1).1]
+      · -- The suffix starts in the current epoch, after the start of the previous epoch.
+        apply Nat.le_trans _ pre.slot_le
+        apply Nat.le_trans (Nat.mul_le_mul_right _
+          (UInt64.le_iff_toNat_le.mp (getPreviousEpoch_le _)))
+        rw [same, getCurrentEpoch_toNat]
+        exact Nat.div_mul_le_self _ _
+      · simpa only [(frame_processBlock (applySignedBlock_ok ok).2.1).slot] using post.slot_le
+    have inVotes : w ∈ proposers := by
+      by_contra absent
+      have pos := (members w).mp mem
+      rw [zero absent] at pos
+      omega
+    obtain ⟨s, listed, rfl⟩ := List.mem_map.mp (List.mem_toFinset.mp inVotes)
+    exact votes s listed
+  · have one : ∑ w ∈ A, pc w ≤ ∑ w ∈ credited, pc w := by
+      calc ∑ w ∈ A, pc w = ∑ w ∈ A ∩ credited, pc w := by
+            exact (Finset.sum_subset Finset.inter_subset_left fun w mem missed =>
+              off w fun inside => missed (Finset.mem_inter.mpr ⟨mem, inside⟩)).symm
+        _ ≤ _ := Finset.sum_le_sum_of_subset Finset.inter_subset_right
+    have two := inclusionBudget shares A previous base distinct priced
+    change ∑ w ∈ A, incl w ≤ _ at two
+    rw [Finset.sum_add_distrib]
+    omega
+
+/-- A Phase 0 vote component pays at most the scaled base, including in an inactivity leak. -/
+private theorem componentRise {f : Fork} {J : BeaconState preset f}
+    {votes : Array (PendingAttestation preset)} {r p : Array Gwei}
+    (ran : getAttestationComponentDeltas J votes = .ok (r, p)) (within : J.RegistryWithinLimit)
+    {j : Nat} (inside : j < J.validators.data.size) {base : Nat}
+    (price : ∀ t b, getTotalActiveBalance J = .ok t → getBaseReward J t j.toUInt64 = .ok b →
+      b.toNat ≤ base)
+    (active : ∀ signers, getUnslashedAttestingIndices J votes = .ok signers →
+      ∀ v ∈ signers, isActiveAt J (getPreviousEpoch J) v.toNat = true) :
+    let inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+    let num := max 1 ((∑ i ∈ (Finset.range J.validators.data.size).filter
+      (fun i => isActiveAt J (getPreviousEpoch J) i = true), effectiveAt ⟨f, J⟩ i) / inc)
+    let den := max 1 (activeBalanceTotal J / inc)
+    (r.getD j 0).toNat ≤ base * max num den / den := by
+  intro inc num den
+  obtain ⟨total, signers, weight, current, listed, sum, entries⟩ :=
+    getAttestationComponentDeltas_getD within ran
+  have top : weight.toNat / inc ≤ num := getTotalBalance_increments_le within sum fun v mem =>
+    (mem_getActiveValidatorIndices within).mpr (isActiveAt_eq_true_iff.mp (active _ listed v mem))
+  have dpos : 0 < den := Nat.lt_of_lt_of_le Nat.zero_lt_one (Nat.le_max_left _ _)
+  obtain ⟨eligible, _, zero, pays⟩ := entries j inside
+  cases eligible with
+  | false => simp [(zero rfl).1]
+  | true =>
+    obtain ⟨b, found, signed, missed⟩ := pays rfl
+    by_cases hit : j.toUInt64 ∈ signers
+    · obtain ⟨leak, _, value, _⟩ := signed hit
+      rw [value, getTotalActiveBalance_toNat current]
+      have bp := price _ _ current found
+      cases leak with
+      | true =>
+        refine bp.trans ((Nat.le_div_iff_mul_le dpos).mpr ?_)
+        exact Nat.mul_le_mul_left _ (Nat.le_max_right _ _)
+      | false =>
+        rcases Nat.eq_zero_or_pos (activeBalanceTotal J / inc) with empty | pos
+        · simp [show activeBalanceTotal J / preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 from empty]
+        · have eq : den = activeBalanceTotal J / inc := Nat.max_eq_right pos
+          rw [eq]
+          exact Nat.div_le_div_right (Nat.mul_le_mul bp (top.trans (Nat.le_max_left _ _)))
+    · simp [(missed hit).1]
+
+/-- A signer receives at most one attester share, even when it also proposed inclusions. -/
+private theorem signerShare_le (shares : List (ValidatorIndex × PendingAttestation preset × Gwei))
+    (distinct : (shares.map fun s => s.1.toNat).Nodup) (j base : Nat)
+    (priced : ∀ s ∈ shares, s.1.toNat = j → s.2.2.toNat ≤ base) :
+    (shares.map fun s => if s.1.toNat = j then
+      (s.2.2.toNat - s.2.2.toNat / preset.PROPOSER_REWARD_QUOTIENT.toNat) /
+        s.2.1.inclusionDelay.toNat else 0).sum ≤ base := by
+  let indices := shares.map fun s => s.1.toNat
+  calc _ ≤ (indices.map fun i => if i = j then base else 0).sum := by
+          unfold indices
+          rw [List.map_map]
+          apply sum_map_le_sum_map
+          intro s member
+          dsimp
+          split
+          · rename_i eq
+            exact (Nat.div_le_self _ _).trans
+              ((Nat.sub_le _ _).trans (priced s member eq))
+          · rfl
+    _ = ∑ i ∈ indices.toFinset, (if i = j then base else 0) := by
+          rw [List.sum_toFinset _ distinct]
+    _ ≤ base := by simp only [Finset.sum_ite_eq']; split <;> omega
+
+/-- Source, target and head each pay at most one scaled base, besides inclusion rewards. -/
+private theorem phase0Reward {f : Fork} {J W : BeaconState preset f} (early : f < .altair)
+    (later : getCurrentEpoch J ≠ GENESIS_EPOCH) (ran : processRewardsAndPenalties config J = .ok W)
+    {votes : Array (PendingAttestation preset)} {signers : List ValidatorIndex}
+    (source : getMatchingSourceAttestations J early (getPreviousEpoch J) = .ok votes)
+    (listed : getUnslashedAttestingIndices J votes = .ok signers)
+    (active : ∀ v ∈ signers, isActiveAt J (getPreviousEpoch J) v.toNat = true)
+    {incl : Array Gwei × Array Gwei} (inclusions : getInclusionDelayDeltas J early = .ok incl)
+    {j base : Nat} (inside : j < J.validators.data.size)
+    (price : ∀ t b, getTotalActiveBalance J = .ok t → getBaseReward J t j.toUInt64 = .ok b →
+      b.toNat ≤ base) :
+    let inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+    let num := max 1 ((∑ i ∈ (Finset.range J.validators.data.size).filter
+      (fun i => isActiveAt J (getPreviousEpoch J) i = true), effectiveAt ⟨f, J⟩ i) / inc)
+    let den := max 1 (activeBalanceTotal J / inc)
+    actualBalanceAt ⟨f, W⟩ j ≤ actualBalanceAt ⟨f, J⟩ j + 3 * (base * max num den / den) +
+      (incl.1.getD j 0).toNat := by
+  intro inc num den
+  obtain ⟨r, p, deltas, balances⟩ :=
+    processRewardsAndPenalties_balances_of_lt_altair early later ran
+  obtain ⟨s, t, h, _, _, src, tgt, hd, inclOk, _, entries⟩ := getAttestationDeltas_getD early deltas
+  cases Except.ok.inj (inclusions.symm.trans inclOk)
+  obtain ⟨_, srcRead, srcRun⟩ := bind_ok_iff.mp src
+  cases Except.ok.inj (source.symm.trans srcRead)
+  obtain ⟨target, targetRead, tgtRun⟩ := bind_ok_iff.mp tgt
+  obtain ⟨head, headRead, hdRun⟩ := bind_ok_iff.mp hd
+  have tgtSub := mem_of_getMatchingTargetAttestations early source targetRead
+  have hdSub := mem_of_getMatchingHeadAttestations early targetRead headRead
+  have component {a : Array (PendingAttestation preset)} {d : Array Gwei × Array Gwei}
+      (sub : ∀ u ∈ a, u ∈ votes) (read : getAttestationComponentDeltas J a = .ok d) :
+      (d.1.getD j 0).toNat ≤ base * max num den / den :=
+    componentRise read (J.registryWithinLimit_of_lt (Nat.lt_trans early (by decide))) inside price
+      fun _ found v mem => active v
+        (mem_getUnslashedAttestingIndices_of_subset sub found listed v mem)
+  have sLe := component (fun _ m => m) srcRun
+  have tLe := component tgtSub tgtRun
+  have hLe := component (fun u m => tgtSub u (hdSub u m)) hdRun
+  have sum := (entries j inside).1
+  obtain ⟨b, found, fits, result⟩ := (balances j).1 inside
+  simp only [actualBalanceAt, found, result, Option.map_some, Option.getD_some,
+    toNat_saturatingSub, toNat_add_of_lt fits]
+  omega
+
+/-- At a Phase 0 crossing after genesis, each inclusion is priced at the other branch's base.
+
+Its proposer read belongs to the branch that counted the vote. -/
+private theorem crossingInclusions {g R P z z' : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g R)
+    (toZ : Run config checks R z) (toP : Run config checks R P)
+    (epochZ : getCurrentEpoch z.state = getCurrentEpoch R.state)
+    (epochP : getCurrentEpoch P.state = getCurrentEpoch R.state)
+    (edge : advanceSlotAcross config checks z = .ok z')
+    (next : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch z.state).toNat + 1)
+    (fixed : z'.fork = z.fork) (early : z.fork < .altair)
+    (later : getCurrentEpoch z.state ≠ GENESIS_EPOCH) (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    (credited : Finset ValidatorIndex) (pc : ValidatorIndex → Nat) (off : ∀ w ∉ credited, pc w = 0)
+    {whistle : Nat} (paid : ∑ w ∈ credited, pc w ≤ whistle)
+    (blocks : ∀ w, 0 < pc w → ∃ k, toZ.ReadsBlockProposer k w) :
+    ∃ (W : BeaconState preset z.fork) (extra : ValidatorIndex → Nat) (A : Finset ValidatorIndex),
+      (∀ w, w ∈ A ↔ 0 < pc w + extra w) ∧ A.card ≤ 2 * preset.SLOTS_PER_EPOCH.toNat ∧
+      (∑ w ∈ A, (pc w + extra w)) ≤ (∑ i ∈ (Finset.range P.state.validators.data.size).filter
+        (fun i => isActiveAt P.state (getPreviousEpoch P.state) i = true),
+        ((getBaseReward P.state ((getTotalActiveBalance P.state).toOption.getD 0)
+          i.toUInt64).toOption.getD 0).toNat) + whistle ∧
+      (∀ j, j < R.state.validators.data.size →
+        let total := (getTotalActiveBalance P.state).toOption.getD 0
+        let base := ((getBaseReward P.state total j.toUInt64).toOption.getD 0).toNat
+        let inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+        let num := max 1 ((∑ i ∈ (Finset.range P.state.validators.data.size).filter
+          (fun i => isActiveAt P.state (getPreviousEpoch P.state) i = true), effectiveAt P i) / inc)
+        let den := max 1 (total.toNat / inc)
+        actualBalanceAt ⟨z.fork, W⟩ j ≤ actualBalanceAt z j +
+          3 * (base * max num den / den) + base + extra j.toUInt64) ∧
+      (∀ i v, z.state.validators.data[i]? = some v → effectiveAt z' i ≤ effectiveAt z i ∨
+        (effectiveAt z i + preset.upwardBand < actualBalanceAt ⟨z.fork, W⟩ i ∧
+          effectiveAt z' i ≤ actualBalanceAt ⟨z.fork, W⟩ i ∧
+          effectiveAt z' i ≤ preset.MAX_EFFECTIVE_BALANCE.toNat)) := by
+  obtain ⟨_, cached, J, _, W, _, _, _, _, _, _, _, _, _, cache, _, _, just, _, rewards,
+    _, _, _, _, _, _, _, _, registry, balances, phase, point⟩ :=
+    preElectraCrossing edge next fixed (Nat.lt_trans early (by decide))
+  rw [(phase early).1] at rewards
+  have ran : processRewardsAndPenalties config J = .ok W := EpochStage.action_cases.mp rewards
+  have ej : getCurrentEpoch J = getCurrentEpoch z.state := congrArg (computeEpochAtSlot preset)
+    ((processJustificationAndFinalization_slot (EpochStage.action_cases.mp just)).trans
+      (frame_processSlot cache).slot)
+  have nj : getCurrentEpoch J ≠ GENESIS_EPOCH := ej.trans_ne later
+  obtain ⟨_, _, deltas, _⟩ := processRewardsAndPenalties_balances_of_lt_altair early nj ran
+  obtain ⟨_, _, _, incl, _, _, _, _, inclOk, _, _⟩ := getAttestationDeltas_getD early deltas
+  obtain ⟨_, votes, signers, attesters, t, source, mapped, among, total, shares,
+    named, facts, entries⟩ :=
+    getInclusionDelayDeltas_getD early inclOk
+  have distinct := unslashedAmong_nodup among
+  rw [← named, List.map_map] at distinct
+  have reach (s) (mem : s ∈ shares) :
+      let k := s.2.1.data.slot.toNat + s.2.1.inclusionDelay.toNat
+      isActiveAt J (getPreviousEpoch J) s.1.toNat = true ∧
+        (getPreviousEpoch J).toNat * preset.SLOTS_PER_EPOCH.toNat ≤ k ∧ k ≤ z.state.slot.toNat ∧
+        (history.append toZ).ReadsBlockProposer k s.2.1.proposerIndex := by
+    obtain ⟨chosen, read, _⟩ := facts s mem
+    obtain ⟨_, found, _⟩ := bind_ok_iff.mp (by simpa only [getBaseReward] using read)
+    exact inclusionRead genesis (history.append toZ) early nj ej ((phase early).2 false)
+      source mapped (Array.getElem?_eq_some_iff.mp (getValidator_eq_ok_iff.mp found)).1 chosen
+  let baseP (i : Nat) := ((getBaseReward P.state ((getTotalActiveBalance P.state).toOption.getD 0)
+    i.toUInt64).toOption.getD 0).toNat
+  let previous := (Finset.range P.state.validators.data.size).filter
+    (fun i => isActiveAt P.state (getPreviousEpoch P.state) i = true)
+  have priced : ∀ s ∈ shares, s.1.toNat ∈ previous ∧ s.2.2.toNat ≤ baseP s.1.toNat := by
+    intro s mem
+    have read := (facts s mem).2.1
+    have active := (reach s mem).1
+    have pr := congrArg (saturatingSub · 1) (ej.trans epochZ)
+    change getPreviousEpoch J = getPreviousEpoch R.state at pr
+    have p := congrArg (saturatingSub · 1) epochP
+    change getPreviousEpoch P.state = getPreviousEpoch R.state at p
+    have fixedPrev := UInt64.le_trans (getPreviousEpoch_le R.state)
+      (getCurrentEpoch_le_activityFixedEpoch _)
+    rw [pr] at active
+    simp only [isActiveAt, registry] at active
+    have oldActive := ((activeKept_of_chainSteps toZ.chainSteps) _ fixedPrev s.1.toNat).symm.trans
+      active
+    obtain ⟨_, old, _⟩ := isActiveAt_eq_true_iff.mp oldActive
+    have inside := (Array.getElem?_eq_some_iff.mp old).1
+    refine ⟨Finset.mem_filter.mpr ⟨Finset.mem_range.mpr
+      (inside.trans_le toP.registryLifecycle.size_le),
+      p ▸ ((activeKept_of_chainSteps toP.chainSteps) _ fixedPrev s.1.toNat).trans oldActive⟩, ?_⟩
+    dsimp only [baseP]
+    rw [Nat.toUInt64_eq, UInt64.ofNat_toNat,
+      baseRewardAtJustification toZ toP epochZ epochP ej registry inside total read]
+    exact le_rfl
+  obtain ⟨A, members, card, budget⟩ := phase0RecipientBudget history toZ epochZ positive credited pc
+    off paid shares previous baseP distinct priced blocks fun s mem =>
+      ⟨_, by simpa only [getPreviousEpoch, ej] using (reach s mem).2⟩
+  refine ⟨W, _, A, members, card, budget, ?_, ?_⟩
+  · intro j old tot base inc num den
+    have beforeGloas : z.fork < .glamsterdam := Nat.lt_trans early (by decide)
+    have within := R.state.registryWithinLimit_of_lt
+      ((toZ.fork_eq_of_same_epoch epochZ) ▸ beforeGloas)
+    have cast := toNat_toUInt64_of_lt within old
+    have price (u b) (read : getTotalActiveBalance J = .ok u)
+        (priced : getBaseReward J u j.toUInt64 = .ok b) : b.toNat ≤ base := by
+      dsimp only [base, tot]
+      rw [baseRewardAtJustification toZ toP epochZ epochP ej registry (v := j.toUInt64)
+        (by rwa [cast])
+        read priced]
+      exact le_rfl
+    have listed : getUnslashedAttestingIndices J votes = .ok attesters := by
+      rw [getUnslashedAttestingIndices, mapped]; exact among
+    have active v (mem : v ∈ attesters) : isActiveAt J (getPreviousEpoch J) v.toNat = true := by
+      rw [← named] at mem
+      obtain ⟨s, m, rfl⟩ := List.mem_map.mp mem
+      exact (reach s m).1
+    have bound := phase0Reward early nj ran source listed active inclOk
+      (registry ▸ Nat.lt_of_lt_of_le old toZ.registryLifecycle.size_le) price
+    have signer := signerShare_le shares distinct j base fun s m eq => by
+      have key : s.1 = j.toUInt64 := UInt64.toNat_inj.mp (eq.trans cast.symm)
+      exact price t _ total (key ▸ (facts s m).2.1)
+    have sum := entries j
+    rw [List.sum_map_add] at sum
+    have fixedPrev := UInt64.le_trans (getPreviousEpoch_le R.state)
+      (getCurrentEpoch_le_activityFixedEpoch _)
+    have sumZ := activeSum_eq ((activeKept_of_chainSteps toZ.chainSteps) _ fixedPrev)
+      (toZ.effectiveKept_of_same_epoch epochZ) toZ.registryLifecycle.size_le
+    have sumP := activeSum_eq ((activeKept_of_chainSteps toP.chainSteps) _ fixedPrev)
+      (toP.effectiveKept_of_same_epoch epochP) toP.registryLifecycle.size_le
+    have previousJ := congrArg (saturatingSub · 1) (ej.trans epochZ)
+    have previousP := congrArg (saturatingSub · 1) epochP
+    change getPreviousEpoch J = getPreviousEpoch R.state at previousJ
+    change getPreviousEpoch P.state = getPreviousEpoch R.state at previousP
+    have totalJ : getTotalActiveBalance J = getTotalActiveBalance z.state := by
+      unfold getTotalActiveBalance getActiveValidatorIndicesChecked getTotalBalance
+      rw [ej]; simp only [registry]
+    have denEq : tot.toNat = activeBalanceTotal J := by
+      dsimp only [tot]
+      rw [toP.totalActiveBalance_of_same_epoch epochP,
+        ← toZ.totalActiveBalance_of_same_epoch epochZ,
+        ← totalJ, total]
+      exact getTotalActiveBalance_toNat total
+    dsimp only [num, den, inc]
+    simp only [effectiveAt, isActiveAt, registry, previousJ] at bound
+    simp only [effectiveAt, previousP, denEq, sumP, ← sumZ]
+    simp only [isActiveAt]
+    simp only [actualBalanceAt, balances] at bound ⊢
+    have idx (w : ValidatorIndex) : (w = j.toUInt64) ↔ w.toNat = j := by
+      rw [← UInt64.toNat_inj, cast]
+    simp only [idx]
+    apply bound.trans
+    let proposer := (shares.map fun s => if s.2.1.proposerIndex.toNat = j then
+      s.2.2.toNat / preset.PROPOSER_REWARD_QUOTIENT.toNat else 0).sum
+    change _ = proposer + _ at sum
+    rw [sum, Nat.add_assoc _ base proposer, Nat.add_comm proposer]
+    exact Nat.add_le_add_left (Nat.add_le_add_right signer _) _
+  · intro i v found
+    obtain ⟨_, _, below, _, low | ⟨crossed, balance, cap⟩, _⟩ := point i v found
+    · exact .inl low
+    · exact .inr ⟨crossed.trans_le below, balance.trans below, cap⟩
+
+/-- From Altair there are no delayed inclusion credits; at genesis there are no epoch rewards. -/
+private theorem crossingWithoutInclusions {R z z' P : ForkedBeaconState preset}
+    (toZ : Run config checks R z) (toP : Run config checks R P)
+    (ez : getCurrentEpoch z.state = getCurrentEpoch R.state)
+    (ep : getCurrentEpoch P.state = getCurrentEpoch R.state)
+    (edge : advanceSlotAcross config checks z = .ok z')
+    (next : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch z.state).toNat + 1)
+    (fixed : z'.fork = z.fork) (early : z.fork < .pectra)
+    (empty : .altair ≤ z.fork ∨ getCurrentEpoch z.state = GENESIS_EPOCH)
+    {t : Gwei} (pulled : getTotalActiveBalance P.state = .ok t) :
+    ∃ W : BeaconState preset z.fork, (∀ j, j < R.state.validators.data.size →
+      let base := ((getBaseReward P.state t j.toUInt64).toOption.getD 0).toNat
+      let inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+      let num := max 1 ((∑ i ∈ (Finset.range P.state.validators.data.size).filter
+        (fun i => isActiveAt P.state (getPreviousEpoch P.state) i = true), effectiveAt P i) / inc)
+      let den := max 1 (t.toNat / inc)
+      actualBalanceAt ⟨z.fork, W⟩ j ≤ actualBalanceAt z j + (if .altair ≤ P.fork then
+        base * (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum * num /
+          (WEIGHT_DENOMINATOR.toNat * den)
+        else 3 * (base * max num den / den) + base)) ∧
+      (∀ i v, z.state.validators.data[i]? = some v → effectiveAt z' i ≤ effectiveAt z i ∨
+        (effectiveAt z i + preset.upwardBand < actualBalanceAt ⟨z.fork, W⟩ i ∧
+          effectiveAt z' i ≤ actualBalanceAt ⟨z.fork, W⟩ i ∧
+          effectiveAt z' i ≤ preset.MAX_EFFECTIVE_BALANCE.toNat)) := by
+  obtain ⟨_, cached, J, scored, W, _, _, _, _, _, _, _, _, _, cache, _, _, just, updated, rewards,
+    _, _, _, _, _, _, _, _, registry, balances, phase, point⟩ :=
+    preElectraCrossing edge next fixed early
+  refine ⟨W, ?_, fun i v read => ?_⟩
+  · intro j old base inc num den
+    have ej : getCurrentEpoch J = getCurrentEpoch z.state := congrArg (computeEpochAtSlot preset)
+      ((processJustificationAndFinalization_slot (EpochStage.action_cases.mp just)).trans
+        (frame_processSlot cache).slot)
+    have same := (toP.fork_eq_of_same_epoch ep).trans (toZ.fork_eq_of_same_epoch ez).symm
+    by_cases az : .altair ≤ z.fork
+    · have ap : .altair ≤ P.fork := same ▸ az
+      have cast := toNat_toUInt64_of_lt (R.state.registryWithinLimit_of_lt
+        ((toZ.fork_eq_of_same_epoch ez) ▸ Nat.lt_trans early (by decide))) old
+      have bound := (processRewardsAndPenalties_balance_le_of_inactivityUpdates az
+        (J.registryWithinLimit_of_lt (Nat.lt_trans early (by decide)))
+        (by simpa only [EpochStage.action, az, ↓reduceDIte] using updated)
+        (EpochStage.action_cases.mp rewards) j
+        (registry ▸ old.trans_le toZ.registryLifecycle.size_le)
+        (base := base) fun u b total read => by
+          have atP := baseRewardAtJustification toZ toP ez ep ej registry (v := j.toUInt64)
+            (by rwa [cast]) total read
+          rw [pulled] at atP
+          simp only [Except.toOption, Option.getD_some] at atP
+          simp only [base, atP, Except.toOption, Option.getD_some, le_refl]).1
+      have agree (e) (fixed : e ≤ activityFixedEpoch R.state) :=
+        (activeSum_eq (activeKept_of_chainSteps toP.chainSteps e fixed)
+          (toP.effectiveKept_of_same_epoch ep) toP.registryLifecycle.size_le).trans
+        (activeSum_eq (activeKept_of_chainSteps toZ.chainSteps e fixed)
+          (toZ.effectiveKept_of_same_epoch ez) toZ.registryLifecycle.size_le).symm
+      have before := agree _ (UInt64.le_trans (getPreviousEpoch_le R.state)
+        (getCurrentEpoch_le_activityFixedEpoch _))
+      have now := agree _ (getCurrentEpoch_le_activityFixedEpoch R.state)
+      have pj : getPreviousEpoch J = getPreviousEpoch R.state :=
+        congrArg (saturatingSub · 1) (ej.trans ez)
+      have pp : getPreviousEpoch P.state = getPreviousEpoch R.state :=
+        congrArg (saturatingSub · 1) ep
+      dsimp only at bound
+      simp only [actualBalanceAt, ap, ↓reduceIte, num, den, inc, effectiveAt, pp, ep,
+        getTotalActiveBalance_toNat pulled, activeBalanceTotal, before, now]
+      simp only [isActiveAt, pj, ej.trans ez, registry, balances] at bound ⊢
+      convert bound using 1
+      congr 12
+    · have genesis := empty.resolve_left az
+      rw [(phase (Nat.lt_of_not_le az)).1] at rewards
+      have ran : processRewardsAndPenalties config J = .ok W := EpochStage.action_cases.mp rewards
+      rw [processRewardsAndPenalties_genesis config (ej.trans genesis), Except.ok.injEq] at ran
+      subst W
+      simp only [actualBalanceAt, balances]; exact Nat.le_add_right _ _
+  · obtain ⟨_, _, below, _, low | ⟨crossed, balance, cap⟩, _⟩ := point i v read
+    · exact .inl low
+    · exact .inr ⟨crossed.trans_le below, balance.trans below, cap⟩
 
 open ConsolidationQueueRise in
 /-- Inside one epoch from Altair, the queue keeps its property. -/
@@ -463,36 +1013,6 @@ private theorem effectiveUpdates_others {f : Fork} {s t : BeaconState preset f}
     rfl
   · exact prior
 
-private theorem rise_update {f : Fork} {s t : BeaconState preset f}
-    (ok : processEffectiveBalanceUpdates s = .ok t) {i : ℕ} {v : Validator}
-    (found : s.validators.data[i]? = some v) :
-    effectiveAt ⟨f, t⟩ i ≤ v.effectiveBalance.toNat ∨
-      (v.effectiveBalance.toNat + preset.upwardBand < actualBalanceAt ⟨f, s⟩ i ∧
-        effectiveAt ⟨f, t⟩ i ≤ actualBalanceAt ⟨f, s⟩ i ∧
-        effectiveAt ⟨f, t⟩ i ≤ (withdrawalMaxEffectiveBalance preset f v).toNat) := by
-  obtain ⟨balance, balanceRead⟩ := processEffectiveBalanceUpdates_owned ok found
-  obtain ⟨next, read, updated⟩ :=
-    processEffectiveBalanceUpdates_effectiveBalance_eq ok found balanceRead
-  have balanceValue : balance.toNat = actualBalanceAt ⟨f, s⟩ i := by
-    simp [actualBalanceAt, balanceRead]
-  have eff : effectiveAt ⟨f, t⟩ i = next.toNat := by
-    simp [effectiveAt, read]
-  rw [eff, ← balanceValue]
-  rcases updatedEffectiveBalance_split updated with ⟨rfl, -, -⟩ | ⟨rfl, crossed⟩
-  · exact .inl (Nat.le_refl _)
-  · have value : (min (balance - balance % preset.EFFECTIVE_BALANCE_INCREMENT)
-        (withdrawalMaxEffectiveBalance preset f v)).toNat =
-        min (balance.toNat - balance.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
-          (withdrawalMaxEffectiveBalance preset f v).toNat := by
-      rw [UInt64.toNat_min, Base.Uint64.toNat_sub_mod]
-    rw [value]
-    have := Nat.mod_le balance.toNat preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-    have low := Nat.min_le_left (balance.toNat - balance.toNat %
-      preset.EFFECTIVE_BALANCE_INCREMENT.toNat) (withdrawalMaxEffectiveBalance preset f v).toNat
-    rcases crossed with down | up
-    · exact .inl (by omega)
-    · exact .inr ⟨up, by omega, Nat.min_le_right _ _⟩
-
 /-- The pending balances keep every existing validator. -/
 private theorem pendingBalances_validators {f : Fork} {s t : BeaconState preset f}
     (ok : processPendingBalances config checks s = .ok t) (i : ℕ)
@@ -808,7 +1328,8 @@ private theorem rise_edge {z z' : ForkedBeaconState preset}
     unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance hasCompoundingWithdrawalCredential
     rw [sameKeys]
   rw [← effective, ← capSame]
-  rcases rise_update updated readPaid with low | ⟨crossed, belowBalance, belowCap⟩
+  rcases processEffectiveBalanceUpdates_rise updated readPaid with
+    low | ⟨crossed, belowBalance, belowCap⟩
   · exact .inl (by omega)
   · rw [paidBalance] at crossed belowBalance
     exact .inr ⟨crossed, by omega, by omega⟩
@@ -1720,53 +2241,8 @@ theorem effectiveRise_le
   have wbLe : (∑ v ∈ slashedNow, effectiveZ v.toNat) / pZ.WHISTLEBLOWER_REWARD_QUOTIENT.toNat ≤
       whistleblower := by
     apply Nat.div_le_div_right
-    have inR : ∀ v ∈ slashedNow, v.toNat < r.validators.data.size := by
-      intro v member
-      obtain ⟨-, -, vR, readR, -⟩ := slashedFacts v member
-      exact (Array.getElem?_eq_some_iff.mp readR).1
-    calc ∑ v ∈ slashedNow, effectiveZ v.toNat = ∑ v ∈ slashedNow, effective v.toNat := by
-          refine Finset.sum_congr rfl fun v member => ?_
-          simp only [effectiveZ, stateZ]
-          rw [show balanceAt zs v.toNat = effectiveAt ⟨F, zs⟩ v.toNat from rfl,
-            effZR _ (inR v member), ← effPR _ (inR v member)]
-      _ = ∑ i ∈ slashedNow.image UInt64.toNat, effective i :=
-          (Finset.sum_image fun a _ b _ same => UInt64.toNat_inj.mp same).symm
-      _ ≤ _ := by
-          apply Finset.sum_le_sum_of_subset
-          intro i member
-          obtain ⟨v, vMem, rfl⟩ := Finset.mem_image.mp member
-          obtain ⟨-, -, vR, readR, activated, live⟩ := slashedFacts v vMem
-          have insideR := (Array.getElem?_eq_some_iff.mp readR).1
-          obtain ⟨wq, readQ, life⟩ := tailP.registryLifecycle.validators _ vR readR
-          have activatedNat := UInt64.le_iff_toNat_le.mp activated
-          rw [he] at activatedNat
-          have activationSame : wq.activationEpoch = vR.activationEpoch :=
-            life.activationEpoch (fun far => by
-              rw [far] at activatedNat
-              omega)
-          have wdLater : e < wq.withdrawableEpoch := by
-            rw [he] at live
-            by_cases exited : vR.exitEpoch = FAR_FUTURE_EPOCH
-            · have activeR : isActiveAt r e v.toNat = true := by
-                apply isActiveAt_eq_true_iff.mpr
-                refine ⟨vR, readR, ?_⟩
-                simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq]
-                refine ⟨by rw [← he]; exact activated, ?_⟩
-                rw [exited]
-                exact UInt64.lt_iff_toNat_lt.mpr farE
-              rw [← activeP e fixedNow] at activeR
-              obtain ⟨w', read', active'⟩ := isActiveAt_eq_true_iff.mp activeR
-              rw [readQ, Option.some.injEq] at read'
-              subst w'
-              simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active'
-              exact UInt64.lt_of_lt_of_le active'.2
-                (invP.exitsOrdered wq (Array.mem_of_getElem? readQ))
-            · exact UInt64.lt_of_lt_of_le live (wdP _ vR wq readR readQ exited).1
-          simp only [Finset.mem_filter, positions, Finset.mem_range, validator, state, readQ,
-            Option.any_some, Bool.and_eq_true, decide_eq_true_eq, epoch, epochP]
-          refine ⟨Nat.lt_of_lt_of_le insideR growsP, ?_, wdLater⟩
-          rw [activationSame, ← he]
-          exact activated
+    exact slashableBudget toZ tailP zEpoch callEpoch (he ▸ UInt64.lt_iff_toNat_lt.mpr farE)
+      invP.exitsOrdered wdP slashedNow fun v mem => (slashedFacts v mem).2.2
   -- The proposer credits of the upcoming validators are among those of the credited keys.
   have pcSum : ∑ i ∈ positions with upcoming i, pc (UInt64.ofNat i) ≤
       ∑ v ∈ creditedKeys, pc v := by
@@ -1863,5 +2339,385 @@ theorem effectiveRise_le
     simp only [Finset.inter_empty, Finset.card_empty, Nat.zero_mul, Nat.add_zero]
     rw [Nat.mul_add, Nat.add_mul]
     omega
+
+/-- Price the base rewards of the previous and current active validators on either branch. -/
+private theorem recentBaseAcross {R P z : ForkedBeaconState preset} (toZ : Run config checks R z)
+    (toP : Run config checks R P) (ez : getCurrentEpoch z.state = getCurrentEpoch R.state)
+    (ep : getCurrentEpoch P.state = getCurrentEpoch R.state) (within : R.state.RegistryWithinLimit)
+    {t : Gwei} (total : getTotalActiveBalance P.state = .ok t) :
+    let budget (x : ForkedBeaconState preset) := ∑ i ∈ (Finset.range x.state.validators.data.size)
+      with (isActiveAt x.state (getPreviousEpoch x.state) i ||
+        isActiveAt x.state (getCurrentEpoch x.state) i),
+      ((getBaseReward x.state ((getTotalActiveBalance x.state).toOption.getD 0)
+        i.toUInt64).toOption.getD 0).toNat
+    budget z ≤ budget P := by
+  intro budget
+  have sets {x} (run : Run config checks R x)
+      (ex : getCurrentEpoch x.state = getCurrentEpoch R.state) :
+      ((Finset.range x.state.validators.data.size).filter (fun i =>
+        (isActiveAt x.state (getPreviousEpoch x.state) i ||
+          isActiveAt x.state (getCurrentEpoch x.state) i) = true)) =
+      ((Finset.range R.state.validators.data.size).filter (fun i =>
+        (isActiveAt R.state (getPreviousEpoch R.state) i ||
+          isActiveAt R.state (getCurrentEpoch R.state) i) = true)) := by
+    have prev : getPreviousEpoch x.state = getPreviousEpoch R.state :=
+      congrArg (saturatingSub · 1) ex
+    simp only [Bool.or_eq_true, Finset.filter_or, ex, prev]
+    rw [activeFilter_eq (activeKept_of_chainSteps run.chainSteps _
+      (UInt64.le_trans (getPreviousEpoch_le _) (getCurrentEpoch_le_activityFixedEpoch _)))
+      run.registryLifecycle.size_le, activeFilter_eq (activeKept_of_chainSteps run.chainSteps _
+        (getCurrentEpoch_le_activityFixedEpoch _)) run.registryLifecycle.size_le]
+  have tz := (toZ.totalActiveBalance_of_same_epoch ez).trans
+    ((toP.totalActiveBalance_of_same_epoch ep).symm.trans total)
+  dsimp only [budget]
+  rw [sets toZ ez, sets toP ep]
+  apply Finset.sum_le_sum
+  intro i mem
+  have old := Finset.mem_range.mp (Finset.mem_filter.mp mem).1
+  have cast := toNat_toUInt64_of_lt within old
+  simp only [tz, Except.toOption, Option.getD_some]
+  cases read : getBaseReward z.state t i.toUInt64 with
+  | error err => exact Nat.zero_le _
+  | ok b =>
+    change b.toNat ≤ ((getBaseReward P.state ((getTotalActiveBalance P.state).toOption.getD 0)
+      i.toUInt64).toOption.getD 0).toNat
+    rw [baseRewardAtJustification toZ toP ez ep rfl rfl (v := i.toUInt64) (by rwa [cast]) tz read]
+    exact le_rfl
+
+/-- Bound the rise of next-epoch active validators from `P` to the other branch at the same fork.
+
+A legacy deposit can exceed the cap; only the recipient's effective rise is capped. -/
+theorem effectiveRise_le_beforeElectra {g R P y : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g R)
+    (tailP : Run config checks R P) (tailS : Run config checks R y) (caps : CapOrder preset)
+    (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (up : ∀ (i : Nat) (v : Validator) (b : Gwei), R.state.validators.data[i]? = some v →
+      R.state.balances.data[i]? = some b →
+      v.effectiveBalance < withdrawalMaxEffectiveBalance preset R.fork v →
+      b.toNat ≤ v.effectiveBalance.toNat + preset.upwardBand)
+    (_increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat) (early : P.fork < .pectra)
+    (fixed : y.fork = P.fork) (callEpoch : getCurrentEpoch P.state = getCurrentEpoch R.state)
+    (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
+    {t : Gwei} (pulled : getTotalActiveBalance P.state = .ok t)
+    {n : Nat} (debitedKeys : Finset ValidatorIndex) :
+    let state := P.state
+    let epoch := getCurrentEpoch state
+    let inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+    let slots := preset.SLOTS_PER_EPOCH.toNat
+    let p := parameters preset P.fork
+    let positions := Finset.range state.validators.data.size
+    let validator (i : ℕ) := state.validators.data[i]?
+    let effective (i : ℕ) := balanceAt state i
+    let actual (i : ℕ) := ((state.balances.data[i]?).map (·.toNat)).getD 0
+    let cap (i : ℕ) :=
+      ((validator i).map fun v => (withdrawalMaxEffectiveBalance preset P.fork v).toNat).getD 0
+    let capMax := if .pectra ≤ P.fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+      else preset.MAX_EFFECTIVE_BALANCE.toNat
+    let current (i : ℕ) := isActiveAt state epoch i
+    let upcoming (i : ℕ) := isActiveAt state (epoch + 1) i
+    let before (i : ℕ) := isActiveAt state (getPreviousEpoch state) i
+    let recent (i : ℕ) := before i || current i
+    let slashed (i : ℕ) := ((validator i).map (·.slashed)).getD false
+    let totalGwei := (getTotalActiveBalance state).toOption.getD 0
+    let total := totalGwei.toNat
+    let base (i : ℕ) := ((getBaseReward state totalGwei (UInt64.ofNat i)).toOption.getD 0).toNat
+    let num := max 1 ((∑ i ∈ positions with before i, effective i) / inc)
+    let den := max 1 (total / inc)
+    let flagWeight := (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum
+    let seatReward := if .altair ≤ P.fork then ((syncParticipantReward state).toOption.getD 0).toNat
+      else 0
+    let seats (i : ℕ) := if altair : .altair ≤ P.fork then
+        ((state.currentSyncCommittee altair).value.pubkeys.toList.filter fun key =>
+          (validator i).any (·.pubkey == key)).length
+      else 0
+    let sync (i : ℕ) := seats i * seatReward
+    let depositChurn := ((depositChurnLimit config state).toOption.getD 0).toNat
+    let credit (i : ℕ) :=
+      (if .altair ≤ P.fork then base i * flagWeight * num / (WEIGHT_DENOMINATOR.toNat * den)
+       else 3 * (base i * max num den / den) + base i) + slots * sync i
+    let syncProposer := if .altair ≤ P.fork then
+        slots * preset.SYNC_COMMITTEE_SIZE.toNat *
+          ((syncProposerReward (UInt64.ofNat seatReward)).toOption.getD 0).toNat
+      else 0
+    let proposerCredit := (∑ i ∈ positions with recent i, base i) + syncProposer
+    let whistleblower := (∑ i ∈ positions with (validator i).any (fun v =>
+        v.activationEpoch ≤ epoch && epoch < v.withdrawableEpoch), effective i) /
+      p.WHISTLEBLOWER_REWARD_QUOTIENT.toNat
+    let depositCredit := if electra : .pectra ≤ P.fork then
+        (state.depositBalanceToConsume electra).toNat + depositChurn else 0
+    let due := if electra : .pectra ≤ P.fork then
+        (state.pendingConsolidations electra).data.toList.filter fun c =>
+          ((validator c.sourceIndex.toNat).map fun v =>
+            v.slashed || decide (v.withdrawableEpoch ≤ epoch + 1)).getD false
+      else []
+    let dueStake := (due.map fun c => effective c.sourceIndex.toNat).sum
+    let proposers := if .altair ≤ P.fork then slots else 2 * slots
+    let depositRecipients := if .pectra ≤ P.fork then preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat
+      else slots * preset.MAX_DEPOSITS.toNat
+    let recipients := (if .pectra ≤ P.fork then depositRecipients else 0) + due.length + proposers
+    let debited := ((if .shapella ≤ P.fork then preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat else 0) +
+      (if .pectra ≤ P.fork then preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat else 0)) * n
+    let transfers := depositCredit + dueStake + proposerCredit + whistleblower
+    let depositGain := if .pectra ≤ P.fork then 0 else depositRecipients * capMax
+    let slashBack (i : ℕ) :=
+      if slashed i then effective i / p.MIN_SLASHING_PENALTY_QUOTIENT.toNat else 0
+    let syncP (i : ℕ) := n * sync i
+    let creditMax := positions.sup fun i => if upcoming i then credit i else 0
+    let crossing := ∑ i ∈ positions with upcoming i,
+      if effective i < cap i then
+        (let top := actual i + slashBack i + syncP i + credit i
+         if effective i + preset.upwardBand < top then top - effective i else 0)
+      -- A validator at its cap rises only after a conversion, and then by at most its credits.
+      --
+      -- A conversion is a change of credentials.
+      else (if preset.upwardBand < credit i then credit i else 0)
+    let headroom := ∑ i ∈ positions with upcoming i, (capMax - effective i)
+    debitedKeys.card ≤ debited →
+    (∀ v, v ∉ debitedKeys → actualBalanceAt R v.toNat ≤
+      actualBalanceAt P v.toNat + slashBack v.toNat + syncP v.toNat) →
+    ∑ i ∈ positions with upcoming i, (effectiveAt y i - effective i) ≤
+      min headroom (crossing + (recipients + debited) * preset.upwardBand +
+        debited * creditMax + transfers + depositGain) := by
+  intro state epoch inc slots p positions validator effective actual cap capMax current upcoming
+    before recent slashed totalGwei total base num den flagWeight seatReward seats sync
+    depositChurn credit syncProposer proposerCredit whistleblower depositCredit due dueStake
+    proposers depositRecipients recipients debited transfers depositGain slashBack syncP creditMax
+    crossing headroom debitedCard offDebited
+  obtain ⟨z, z', toZ, edge, post, ez, ey⟩ := tailS.split_next next
+  have rp := tailP.fork_eq_of_same_epoch callEpoch
+  have rz := toZ.fork_eq_of_same_epoch ez
+  have zp := rz.trans rp.symm
+  have earlyZ := zp ▸ early
+  have fz := (post.fork_eq_of_same_epoch ey.symm).symm.trans (fixed.trans zp.symm)
+  have nz : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch z.state).toNat + 1 := by
+    rw [ey, ez]; exact next
+  have within := R.state.registryWithinLimit_of_lt (rp ▸ Nat.lt_trans early (by decide))
+  have ir := history.invariant genesis.invariant
+  have bc := toZ.balanceCorrections_beforeElectra earlyZ ez ir.balancesMatch ir.exitsOrdered
+  extract_lets sz pz positionsZ validatorZ effectiveZ currentZ beforeZ recentZ slashedZ totalZ
+    baseZ seatRewardZ seatsZ syncZ syncProposerZ proposerCreditZ whistleblowerZ slashBackZ
+    blocksZ debitedZ blockDepositsZ creditedZ at bc
+  obtain ⟨_, credited, pc, dep, marked, propKeys, depKeys, _, _, _, branch, zeroOff, _, _,
+    slashedFacts, paid, _, _, propCard, depCard, pcOff, depOff, _, _, _, _, phase⟩ := bc
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, wdP, _⟩ :=
+    tailP.balanceCorrections_beforeElectra early callEpoch ir.balancesMatch ir.exitsOrdered
+  have slotsPos : 0 < slots := by
+    by_contra! h
+    have a := getCurrentEpoch_toNat y.state
+    have b := getCurrentEpoch_toNat R.state
+    dsimp only [slots] at h
+    rw [Nat.eq_zero_of_le_zero h, Nat.div_zero] at a b; omega
+  have blockCap : blocksZ ≤ slots := by
+    simpa only [ez, Nat.add_sub_cancel_left, Nat.one_mul] using toZ.blockCount_le_epochs slotsPos
+  have far : getCurrentEpoch R.state < FAR_FUTURE_EPOCH := by
+    apply UInt64.lt_iff_toNat_lt.mpr
+    have small := (getCurrentEpoch y.state).toNat_lt
+    change _ < 18446744073709551615; omega
+  have wb : (∑ i ∈ marked, effectiveZ i.toNat) / pz.WHISTLEBLOWER_REWARD_QUOTIENT.toNat ≤
+      whistleblower := by
+    have budget := slashableBudget toZ tailP ez callEpoch far
+      ((history.append tailP).invariant genesis.invariant).exitsOrdered wdP marked
+      (fun i m => (slashedFacts i m).2.2)
+    dsimp only [pz]; rw [zp]; exact Nat.div_le_div_right budget
+  let flag i := if .altair ≤ P.fork then
+    base i * flagWeight * num / (WEIGHT_DENOMINATOR.toNat * den)
+    else 3 * (base i * max num den / den) + base i
+  have syncReward : syncParticipantReward z.state = syncParticipantReward P.state := by
+    unfold syncParticipantReward
+    rw [toZ.totalActiveBalance_of_same_epoch ez, tailP.totalActiveBalance_of_same_epoch callEpoch]
+  have syncPay : syncProposerZ = syncProposer := by
+    simp only [syncProposerZ, syncProposer, seatRewardZ, sz, seatReward, state, syncReward, zp]
+  obtain ⟨W, extra, A, members, card, budget, balance, update⟩ : ∃ (W : BeaconState preset z.fork)
+      (extra : ValidatorIndex → Nat) (A : Finset ValidatorIndex),
+      (∀ w, w ∈ A ↔ 0 < pc w + extra w) ∧ A.card ≤ proposers ∧
+      (∑ w ∈ A, (pc w + extra w)) ≤ proposerCredit + whistleblower ∧
+      (∀ j, j < R.state.validators.data.size → actualBalanceAt ⟨z.fork, W⟩ j ≤
+        actualBalanceAt z j + flag j + extra j.toUInt64) ∧
+      ∀ i v, z.state.validators.data[i]? = some v → effectiveAt z' i ≤ effectiveAt z i ∨
+        (effectiveAt z i + preset.upwardBand < actualBalanceAt ⟨z.fork, W⟩ i ∧
+          effectiveAt z' i ≤ actualBalanceAt ⟨z.fork, W⟩ i ∧
+          effectiveAt z' i ≤ preset.MAX_EFFECTIVE_BALANCE.toNat) := by
+    by_cases empty : .altair ≤ z.fork ∨ getCurrentEpoch z.state = GENESIS_EPOCH
+    · obtain ⟨W, balance, update⟩ := crossingWithoutInclusions toZ tailP ez callEpoch edge nz fz
+        earlyZ empty pulled
+      let A := propKeys.filter (fun w => 0 < pc w)
+      refine ⟨W, 0, A, ?_, ?_, ?_, ?_, update⟩
+      · intro w
+        simp only [A, Finset.mem_filter, Pi.zero_apply, Nat.add_zero, and_iff_right_iff_imp]
+        intro pos; by_contra h; rw [pcOff w h] at pos; omega
+      · have count : propKeys.card ≤ blocksZ := propCard.trans (by split <;> omega)
+        apply (Finset.card_filter_le _ _).trans (count.trans (blockCap.trans ?_))
+        dsimp only [proposers]; split <;> omega
+      · have le : ∑ w ∈ A, pc w ≤ ∑ w ∈ credited, pc w :=
+          Finset.sum_le_sum_of_ne_zero fun w _ nonzero => by
+            by_contra h; exact nonzero (zeroOff w h).1
+        have recentBound : ∑ i ∈ positionsZ with recentZ i, baseZ i ≤
+            ∑ i ∈ positions with recent i, base i :=
+          recentBaseAcross toZ tailP ez callEpoch within pulled
+        simp only [Pi.zero_apply, Nat.add_zero, proposerCredit]
+        rw [syncPay] at paid; omega
+      · intro j old
+        simpa only [Pi.zero_apply, Nat.add_zero, flag, base, total, den, num, totalGwei,
+          before, positions, state, inc, flagWeight, effective, balanceAt, effectiveAt,
+          Nat.toUInt64_eq, pulled, Except.toOption, Option.getD_some] using balance j old
+    · have a : ¬ .altair ≤ P.fork := zp ▸ fun h => empty (.inl h)
+      have h := Nat.lt_of_not_le (fun h => empty (.inl h))
+      obtain ⟨W, extra, A, members, card, budget, balance, update⟩ :=
+        crossingInclusions genesis history toZ tailP ez callEpoch edge nz fz h
+          (fun eq => empty (.inr eq)) slotsPos credited pc (fun w off => (zeroOff w off).1)
+          ((phase h).2.trans wb) (phase h).1
+      refine ⟨W, extra, A, members, by simpa only [proposers, a, ↓reduceIte] using card,
+        budget.trans ?_, ?_, update⟩
+      · have sub : positions.filter (fun i => before i = true) ⊆
+            positions.filter (fun i => recent i = true) := by
+          intro i mem
+          exact Finset.mem_filter.mpr ⟨(Finset.mem_filter.mp mem).1,
+            by simp only [recent, (Finset.mem_filter.mp mem).2, Bool.true_or]⟩
+        exact Nat.add_le_add_right
+          ((Finset.sum_le_sum_of_subset sub).trans (Nat.le_add_right _ _)) _
+      · intro j old
+        simpa only [flag, a, ↓reduceIte, base, total, den, num, totalGwei, before, positions,
+          state, inc, effective, balanceAt, effectiveAt, Nat.toUInt64_eq, Nat.add_assoc]
+          using balance j old
+
+  -- Only old validators can already be active in the next epoch on the pulled branch.
+  have nextFixed : epoch + 1 ≤ activityFixedEpoch R.state := by
+    have small := (getCurrentEpoch y.state).toNat_lt
+    change getCurrentEpoch P.state + 1 ≤ _
+    rw [callEpoch, UInt64.le_iff_toNat_le, activityFixedEpoch_toNat, UInt64.toNat_add,
+      UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
+    exact Nat.le_min.mpr ⟨by omega, by omega⟩
+  let U := positions.filter (fun i => upcoming i = true)
+  have old {i} (mem : i ∈ U) : i < R.state.validators.data.size := by
+    have a : isActiveAt P.state (epoch + 1) i = true := (Finset.mem_filter.mp mem).2
+    rw [activeKept_of_chainSteps tailP.chainSteps _ nextFixed] at a
+    obtain ⟨_, read, _⟩ := isActiveAt_eq_true_iff.mp a
+    exact (Array.getElem?_eq_some_iff.mp read).1
+  let cross i := if effective i < cap i then
+    (if effective i + preset.upwardBand < actual i + slashBack i + syncP i + credit i then
+      actual i + slashBack i + syncP i + credit i - effective i else 0)
+    else (if preset.upwardBand < credit i then credit i else 0)
+  let transfer i := pc (Nat.toUInt64 i) + extra i.toUInt64
+  have notP : ¬ .pectra ≤ P.fork := Nat.not_le_of_lt early
+  have each {i} (mem : i ∈ U) : effectiveAt y i - effective i ≤ capMax - effective i ∧
+      (i ∉ depKeys.image UInt64.toNat → effectiveAt y i - effective i ≤ cross i +
+        (if i ∈ A.image UInt64.toNat then preset.upwardBand else 0) +
+        (if i ∈ debitedKeys.image UInt64.toNat then preset.upwardBand + creditMax else 0) +
+        transfer i) := by
+    have inside := old mem
+    have cast := toNat_toUInt64_of_lt within inside
+    have iz := inside.trans_le toZ.registryLifecycle.size_le
+    have ip := inside.trans_le tailP.registryLifecycle.size_le
+    have readR := Array.getElem?_eq_getElem (xs := R.state.validators.data) inside
+    have readZ := Array.getElem?_eq_getElem (xs := z.state.validators.data) iz
+    have readP := Array.getElem?_eq_getElem (xs := P.state.validators.data) ip
+    have eff : effective i = effectiveAt R i := tailP.effectiveKept_of_same_epoch callEpoch i inside
+    have ezp : effectiveAt z i = effective i :=
+      (toZ.effectiveKept_of_same_epoch ez i inside).trans eff.symm
+    have eyp := post.effectiveKept_of_same_epoch ey.symm i
+      (iz.trans_le (Run.nil.snoc (.slot edge)).registryLifecycle.size_le)
+    have upd := update i _ readZ
+    rw [← eyp, ezp] at upd
+    have maxR := history.effectiveBalance_capped genesis caps _ (Array.mem_of_getElem? readR)
+    have capE : effective i ≤ capMax := by
+      simpa only [eff, effectiveAt, readR, Option.map_some, Option.getD_some, capMax, notP,
+        ↓reduceIte, withdrawalMaxEffectiveBalance, ← rp] using UInt64.le_iff_toNat_le.mp maxR
+    have capI : cap i = capMax := by
+      simp only [cap, capMax, validator, state, readP, Option.map_some, Option.getD_some,
+        withdrawalMaxEffectiveBalance, notP, ↓reduceIte]
+    have capM : capMax = preset.MAX_EFFECTIVE_BALANCE.toNat := ite_eq_right notP
+    refine ⟨Nat.sub_le_sub_right ((upd.elim (fun h => h.trans capE) fun h => capM ▸ h.2.2)) _, ?_⟩
+    intro absent
+    have noDep : dep i.toUInt64 = 0 :=
+      depOff _ (fun h => absent (Finset.mem_image.mpr ⟨_, h, cast⟩))
+    have bought := branch i.toUInt64
+    rw [cast, noDep, Nat.add_zero] at bought
+    have syncEq : syncZ i = sync i := by
+      by_cases a : .altair ≤ P.fork
+      · have az : .altair ≤ z.fork := zp ▸ a
+        simpa only [syncZ, sync, seatsZ, seats, seatRewardZ, seatReward, sz, state, validator,
+          a, az, ↓reduceDIte, ↓reduceIte, syncSeats] using
+          syncPriceAcross tailP toZ callEpoch ez az a readR
+      · have az : ¬ .altair ≤ z.fork := zp ▸ a
+        simp only [syncZ, sync, seatsZ, seats, az, a, ↓reduceDIte, Nat.zero_mul]
+    rw [syncEq] at bought
+    have bounds := rise_one (aP := actual i) (capR := capMax) (capP := cap i) (capZ := capMax)
+      (dep := 0) (minAct := 0) (slashBack := slashBack i) (nSync := syncP i)
+      (capM ▸ upd) (balance i inside) (by simpa only [Nat.add_zero] using bought)
+      (Nat.mul_le_mul_right (sync i) blockCap) (fun ne => (ne rfl).elim) (fun _ _ => Nat.zero_le _)
+    have onOrOff (S : Finset ValidatorIndex) : i ∈ S.image UInt64.toNat ↔ i.toUInt64 ∈ S := by
+      refine ⟨fun h => ?_, fun h => Finset.mem_image.mpr ⟨_, h, cast⟩⟩
+      obtain ⟨w, m, eq⟩ := Finset.mem_image.mp h
+      exact (UInt64.toNat_inj.mp (eq.trans cast.symm)) ▸ m
+    have cEq : credit i = flag i + slots * sync i := rfl
+    by_cases debit : i.toUInt64 ∈ debitedKeys
+    · have hys : effective i < capMax → actualBalanceAt R i ≤ effective i + preset.upwardBand := by
+        intro below
+        have readB := Array.getElem?_eq_getElem (xs := R.state.balances.data) (i := i)
+          (by rw [ir.balancesMatch]; exact inside)
+        rw [eff] at below ⊢
+        simp only [effectiveAt, readR, Option.map_some, Option.getD_some] at below ⊢
+        have h := up _ _ _ readR readB (UInt64.lt_iff_toNat_lt.mpr
+          (by simpa only [withdrawalMaxEffectiveBalance, ← rp, notP, ↓reduceIte, capM] using below))
+        simpa only [actualBalanceAt, readB, Option.map_some, Option.getD_some] using h
+      have h := bounds.2 hys
+      have creditLe := Finset.le_sup (f := fun i => if upcoming i then credit i else 0)
+        (Finset.mem_filter.mp mem).1
+      rw [ite_eq_left (Finset.mem_filter.mp mem).2] at creditLe
+      change credit i ≤ creditMax at creditLe
+      simp only [Nat.add_zero, ← cEq] at h
+      rw [ite_eq_left ((onOrOff debitedKeys).mpr debit)]
+      change _ ≤ preset.upwardBand + credit i + transfer i at h
+      exact h.trans (Nat.add_le_add_right ((Nat.add_le_add_left creditLe _).trans
+        (Nat.le_add_left _ _)) _)
+    · have off := offDebited _ debit
+      rw [cast] at off
+      have h := bounds.1 off capI.symm
+      change _ ≤ cross i + (if transfer i + 0 = 0 then 0 else preset.upwardBand) +
+        transfer i + 0 at h
+      rw [ite_eq_right (fun m => debit ((onOrOff _).mp m)), Nat.add_zero]
+      simp only [Nat.add_zero] at h
+      by_cases zero : transfer i = 0
+      · rw [ite_eq_left zero, Nat.add_zero] at h
+        exact h.trans (Nat.add_le_add_right (Nat.le_add_right _ _) _)
+      · have m := (members _).mpr (Nat.pos_of_ne_zero zero)
+        rw [ite_eq_left ((onOrOff A).mpr m)]
+        rwa [ite_eq_right zero] at h
+  have head : ∑ i ∈ U, (effectiveAt y i - effective i) ≤ headroom :=
+    Finset.sum_le_sum fun i m => (each m).1
+  refine le_min head ?_
+  have sum := rise_sum (band := preset.upwardBand) (capMax := capMax)
+    (fun i (m : i ∈ U) => (each m).2) (fun i m _ => ((each m).1.trans (Nat.sub_le _ _)))
+  have cA := (Finset.card_le_card (Finset.inter_subset_right (s₁ := U)
+    (s₂ := A.image UInt64.toNat))).trans (Finset.card_image_le.trans card)
+  have cD := (Finset.card_le_card (Finset.inter_subset_right (s₁ := U)
+    (s₂ := debitedKeys.image UInt64.toNat))).trans (Finset.card_image_le.trans debitedCard)
+  have capB : depKeys.card ≤ depositRecipients := by
+    have bg : z.fork < .hegota := Nat.lt_trans earlyZ (by decide)
+    have nz : ¬ .pectra ≤ z.fork := Nat.not_le_of_lt earlyZ
+    simp only [blockDepositsZ, bg, ↓reduceDIte, nz, ↓reduceIte] at depCard
+    simp only [depositRecipients, notP, ↓reduceIte]
+    exact (depCard.trans (Nat.min_le_left _ _)).trans
+      ((Nat.mul_le_mul_left _ blockCap).trans_eq (Nat.mul_comm _ _))
+  have cB := (Finset.card_le_card (Finset.inter_subset_right (s₁ := U)
+    (s₂ := depKeys.image UInt64.toNat))).trans (Finset.card_image_le.trans capB)
+  have paidU : ∑ i ∈ U, transfer i ≤ ∑ w ∈ A, (pc w + extra w) := by
+    rw [← Finset.sum_image (f := fun w => pc w + extra w) (g := Nat.toUInt64)
+      (fun a ma b mb eq => by
+        rw [← toNat_toUInt64_of_lt within (old ma), ← toNat_toUInt64_of_lt within (old mb), eq])]
+    apply Finset.sum_le_sum_of_ne_zero
+    intro w _ pos; exact (members w).mpr (Nat.pos_of_ne_zero pos)
+  have cover : proposerCredit + whistleblower ≤ transfers := by dsimp only [transfers]; omega
+  have c := paidU.trans (budget.trans cover)
+  have count : proposers ≤ recipients := by dsimp only [recipients]; omega
+  have a := Nat.mul_le_mul_right preset.upwardBand (cA.trans count)
+  have b := Nat.mul_le_mul_right preset.upwardBand cD
+  have d := Nat.mul_le_mul_right creditMax cD
+  have e := Nat.mul_le_mul_right capMax cB
+  apply sum.trans
+  have crossEq : crossing = ∑ i ∈ U, cross i := rfl
+  rw [crossEq]
+  simp only [depositGain, notP, ↓reduceIte, Nat.add_mul, Nat.mul_add]
+  omega
 
 end EthLib.Consensus
