@@ -14,6 +14,7 @@ public import Mathlib.Algebra.BigOperators.Group.Finset.Piecewise
 public import EthLib.Consensus.Proofs.Transition.EpochReads
 public import EthLib.Consensus.Proofs.Transition.BranchLedger
 import EthLib.Consensus.Proofs.Transition.PreElectraCrossing
+import EthLib.Consensus.Proofs.DirectSafety.Hashes
 import EthLib.Consensus.Proofs.Containers.State
 import EthLib.Consensus.Proofs.Transition.Totality.FlagsActive
 import EthLib.Consensus.Proofs.Transition.Totality.SupplyBeforeAltair
@@ -142,7 +143,9 @@ private theorem inclusionBudget (shares : List (ValidatorIndex × PendingAttesta
       later
 
 /-- Positive block and inclusion credits share one slot window and one proposer budget. -/
-private theorem phase0RecipientBudget {g z : ForkedBeaconState preset} (h : Run config checks g z)
+private theorem phase0RecipientBudget {g R z : ForkedBeaconState preset}
+    (history : Run config checks g R)
+    (toZ : Run config checks R z) (same : getCurrentEpoch z.state = getCurrentEpoch R.state)
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) (credited : Finset ValidatorIndex)
     (pc : ValidatorIndex → Nat) (off : ∀ w ∉ credited, pc w = 0) {whistle : Nat}
     (paid : ∑ w ∈ credited, pc w ≤ whistle)
@@ -150,10 +153,10 @@ private theorem phase0RecipientBudget {g z : ForkedBeaconState preset} (h : Run 
     (previous : Finset Nat) (base : Nat → Nat) (distinct : (shares.map fun s => s.1.toNat).Nodup)
     (priced : ∀ s ∈ shares, s.1.toNat ∈ previous ∧ s.2.2.toNat ≤ base s.1.toNat) :
     let seen w := ∃ k, (getPreviousEpoch z.state).toNat * preset.SLOTS_PER_EPOCH.toNat ≤ k ∧
-      k ≤ z.state.slot.toNat ∧ h.ReadsBlockProposer k w
+      k ≤ z.state.slot.toNat ∧ (history.append toZ).ReadsBlockProposer k w
     let incl w := (shares.map fun s => if s.2.1.proposerIndex = w then
       s.2.2.toNat / preset.PROPOSER_REWARD_QUOTIENT.toNat else 0).sum
-    (∀ w, 0 < pc w → seen w) → (∀ s ∈ shares, seen s.2.1.proposerIndex) →
+    (∀ w, 0 < pc w → ∃ k, toZ.ReadsBlockProposer k w) → (∀ s ∈ shares, seen s.2.1.proposerIndex) →
     ∃ A : Finset ValidatorIndex, (∀ w, w ∈ A ↔ 0 < pc w + incl w) ∧
       A.card ≤ 2 * preset.SLOTS_PER_EPOCH.toNat ∧
       ∑ w ∈ A, (pc w + incl w) ≤ (∑ i ∈ previous, base i) + whistle := by
@@ -171,10 +174,22 @@ private theorem phase0RecipientBudget {g z : ForkedBeaconState preset} (h : Run 
     by_contra absent
     rw [Finset.mem_union, not_or] at absent
     simp [off w absent.1, zero absent.2] at pos
-  refine ⟨A, members, recipientWindow h positive A ?_, ?_⟩
+  refine ⟨A, members, recipientWindow (history.append toZ) positive A ?_, ?_⟩
   · intro w mem
     by_cases nonzero : 0 < pc w
-    · exact blocks w nonzero
+    · obtain ⟨k, read⟩ := blocks w nonzero
+      refine ⟨k, ?_, ?_, (history.readsBlockProposer_append toZ).mpr (.inr read)⟩
+      all_goals
+        obtain ⟨_, s, t, _, _, _, ok, _, member, rfl, _⟩ := read
+        obtain ⟨pre, post, _⟩ := toZ.contains_split _ member
+        rw [(processBlock_parentRoot (applySignedBlock_ok ok).2.1).1]
+      · -- The suffix starts in the current epoch, after the start of the previous epoch.
+        apply Nat.le_trans _ pre.slot_le
+        apply Nat.le_trans (Nat.mul_le_mul_right _
+          (UInt64.le_iff_toNat_le.mp (getPreviousEpoch_le _)))
+        rw [same, getCurrentEpoch_toNat]
+        exact Nat.div_mul_le_self _ _
+      · simpa only [(frame_processBlock (applySignedBlock_ok ok).2.1).slot] using post.slot_le
     have inVotes : w ∈ proposers := by
       by_contra absent
       have pos := (members w).mp mem
@@ -310,10 +325,16 @@ private theorem crossingInclusions {g R P z z' : ForkedBeaconState preset}
     (edge : advanceSlotAcross config checks z = .ok z')
     (next : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch z.state).toNat + 1)
     (fixed : z'.fork = z.fork) (early : z.fork < .altair)
-    (later : getCurrentEpoch z.state ≠ GENESIS_EPOCH) :
-    ∃ (J W : BeaconState preset z.fork) (incl : Array Gwei × Array Gwei)
-      (shares : List (ValidatorIndex × PendingAttestation preset × Gwei)),
-      processRewardsAndPenalties config J = .ok W ∧ getInclusionDelayDeltas J early = .ok incl ∧
+    (later : getCurrentEpoch z.state ≠ GENESIS_EPOCH) (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    (credited : Finset ValidatorIndex) (pc : ValidatorIndex → Nat) (off : ∀ w ∉ credited, pc w = 0)
+    {whistle : Nat} (paid : ∑ w ∈ credited, pc w ≤ whistle)
+    (blocks : ∀ w, 0 < pc w → ∃ k, toZ.ReadsBlockProposer k w) :
+    ∃ (W : BeaconState preset z.fork) (extra : ValidatorIndex → Nat) (A : Finset ValidatorIndex),
+      (∀ w, w ∈ A ↔ 0 < pc w + extra w) ∧ A.card ≤ 2 * preset.SLOTS_PER_EPOCH.toNat ∧
+      (∑ w ∈ A, (pc w + extra w)) ≤ (∑ i ∈ (Finset.range P.state.validators.data.size).filter
+        (fun i => isActiveAt P.state (getPreviousEpoch P.state) i = true),
+        ((getBaseReward P.state ((getTotalActiveBalance P.state).toOption.getD 0)
+          i.toUInt64).toOption.getD 0).toNat) + whistle ∧
       (∀ j, j < R.state.validators.data.size →
         let total := (getTotalActiveBalance P.state).toOption.getD 0
         let base := ((getBaseReward P.state total j.toUInt64).toOption.getD 0).toNat
@@ -321,25 +342,12 @@ private theorem crossingInclusions {g R P z z' : ForkedBeaconState preset}
         let num := max 1 ((∑ i ∈ (Finset.range P.state.validators.data.size).filter
           (fun i => isActiveAt P.state (getPreviousEpoch P.state) i = true), effectiveAt P i) / inc)
         let den := max 1 (total.toNat / inc)
-        let extra := (shares.map fun s => if s.2.1.proposerIndex.toNat = j then
-          s.2.2.toNat / preset.PROPOSER_REWARD_QUOTIENT.toNat else 0).sum
         actualBalanceAt ⟨z.fork, W⟩ j ≤ actualBalanceAt z j +
-          3 * (base * max num den / den) + base + extra) ∧
+          3 * (base * max num den / den) + base + extra j.toUInt64) ∧
       (∀ i v, z.state.validators.data[i]? = some v → effectiveAt z' i ≤ effectiveAt z i ∨
         (effectiveAt z i + preset.upwardBand < actualBalanceAt ⟨z.fork, W⟩ i ∧
           effectiveAt z' i ≤ actualBalanceAt ⟨z.fork, W⟩ i ∧
-          effectiveAt z' i ≤ preset.MAX_EFFECTIVE_BALANCE.toNat)) ∧
-      (shares.map fun s => s.1.toNat).Nodup ∧
-      (∀ s ∈ shares, isActiveAt P.state (getPreviousEpoch P.state) s.1.toNat = true ∧
-        getBaseReward P.state ((getTotalActiveBalance P.state).toOption.getD 0) s.1 = .ok s.2.2 ∧
-        let k := s.2.1.data.slot.toNat + s.2.1.inclusionDelay.toNat
-        (getPreviousEpoch z.state).toNat * preset.SLOTS_PER_EPOCH.toNat ≤ k ∧
-        k ≤ z.state.slot.toNat ∧ (history.append toZ).ReadsBlockProposer k s.2.1.proposerIndex) ∧
-      ∀ j, (incl.1.getD j 0).toNat = (shares.map fun s =>
-        (if s.2.1.proposerIndex.toNat = j then s.2.2.toNat / preset.PROPOSER_REWARD_QUOTIENT.toNat
-          else 0) + if s.1.toNat = j then
-          (s.2.2.toNat - s.2.2.toNat / preset.PROPOSER_REWARD_QUOTIENT.toNat) /
-            s.2.1.inclusionDelay.toNat else 0).sum := by
+          effectiveAt z' i ≤ preset.MAX_EFFECTIVE_BALANCE.toNat)) := by
   obtain ⟨_, cached, J, _, W, _, _, _, _, _, _, _, _, _, cache, _, _, just, _, rewards,
     _, _, _, _, _, _, _, _, registry, balances, phase, point⟩ :=
     preElectraCrossing edge next fixed (Nat.lt_trans early (by decide))
@@ -365,8 +373,38 @@ private theorem crossingInclusions {g R P z z' : ForkedBeaconState preset}
     obtain ⟨_, found, _⟩ := bind_ok_iff.mp (by simpa only [getBaseReward] using read)
     exact inclusionRead genesis (history.append toZ) early nj ej ((phase early).2 false)
       source mapped (Array.getElem?_eq_some_iff.mp (getValidator_eq_ok_iff.mp found)).1 chosen
-  refine ⟨J, W, incl, shares, ran, inclOk, ?_, ?_, distinct, ?_, entries⟩
-  · intro j old tot base inc num den extra
+  let baseP (i : Nat) := ((getBaseReward P.state ((getTotalActiveBalance P.state).toOption.getD 0)
+    i.toUInt64).toOption.getD 0).toNat
+  let previous := (Finset.range P.state.validators.data.size).filter
+    (fun i => isActiveAt P.state (getPreviousEpoch P.state) i = true)
+  have priced : ∀ s ∈ shares, s.1.toNat ∈ previous ∧ s.2.2.toNat ≤ baseP s.1.toNat := by
+    intro s mem
+    have read := (facts s mem).2.1
+    have active := (reach s mem).1
+    have pr := congrArg (saturatingSub · 1) (ej.trans epochZ)
+    change getPreviousEpoch J = getPreviousEpoch R.state at pr
+    have p := congrArg (saturatingSub · 1) epochP
+    change getPreviousEpoch P.state = getPreviousEpoch R.state at p
+    have fixedPrev := UInt64.le_trans (getPreviousEpoch_le R.state)
+      (getCurrentEpoch_le_activityFixedEpoch _)
+    rw [pr] at active
+    simp only [isActiveAt, registry] at active
+    have oldActive := ((activeKept_of_chainSteps toZ.chainSteps) _ fixedPrev s.1.toNat).symm.trans
+      active
+    obtain ⟨_, old, _⟩ := isActiveAt_eq_true_iff.mp oldActive
+    have inside := (Array.getElem?_eq_some_iff.mp old).1
+    refine ⟨Finset.mem_filter.mpr ⟨Finset.mem_range.mpr
+      (inside.trans_le toP.registryLifecycle.size_le),
+      p ▸ ((activeKept_of_chainSteps toP.chainSteps) _ fixedPrev s.1.toNat).trans oldActive⟩, ?_⟩
+    dsimp only [baseP]
+    rw [Nat.toUInt64_eq, UInt64.ofNat_toNat,
+      baseRewardAtJustification toZ toP epochZ epochP ej registry inside total read]
+    exact le_rfl
+  obtain ⟨A, members, card, budget⟩ := phase0RecipientBudget history toZ epochZ positive credited pc
+    off paid shares previous baseP distinct priced blocks fun s mem =>
+      ⟨_, by simpa only [getPreviousEpoch, ej] using (reach s mem).2⟩
+  refine ⟨W, _, A, members, card, budget, ?_, ?_⟩
+  · intro j old tot base inc num den
     have beforeGloas : z.fork < .glamsterdam := Nat.lt_trans early (by decide)
     have within := R.state.registryWithinLimit_of_lt
       ((toZ.fork_eq_of_same_epoch epochZ) ▸ beforeGloas)
@@ -415,32 +453,19 @@ private theorem crossingInclusions {g R P z z' : ForkedBeaconState preset}
     simp only [effectiveAt, previousP, denEq, sumP, ← sumZ]
     simp only [isActiveAt]
     simp only [actualBalanceAt, balances] at bound ⊢
-    change _ = extra + _ at sum
+    have idx (w : ValidatorIndex) : (w = j.toUInt64) ↔ w.toNat = j := by
+      rw [← UInt64.toNat_inj, cast]
+    simp only [idx]
     apply bound.trans
-    rw [sum, Nat.add_assoc _ base extra, Nat.add_comm extra]
+    let proposer := (shares.map fun s => if s.2.1.proposerIndex.toNat = j then
+      s.2.2.toNat / preset.PROPOSER_REWARD_QUOTIENT.toNat else 0).sum
+    change _ = proposer + _ at sum
+    rw [sum, Nat.add_assoc _ base proposer, Nat.add_comm proposer]
     exact Nat.add_le_add_left (Nat.add_le_add_right signer _) _
   · intro i v found
     obtain ⟨_, _, below, _, low | ⟨crossed, balance, cap⟩, _⟩ := point i v found
     · exact .inl low
     · exact .inr ⟨crossed.trans_le below, balance.trans below, cap⟩
-  intro s mem
-  have read := (facts s mem).2.1
-  obtain ⟨active, low, high, block⟩ := reach s mem
-  have pr := congrArg (saturatingSub · 1) (ej.trans epochZ)
-  change getPreviousEpoch J = getPreviousEpoch R.state at pr
-  have p := congrArg (saturatingSub · 1) epochP
-  change getPreviousEpoch P.state = getPreviousEpoch R.state at p
-  have fixedPrev := UInt64.le_trans (getPreviousEpoch_le R.state)
-    (getCurrentEpoch_le_activityFixedEpoch _)
-  rw [pr] at active
-  simp only [isActiveAt, registry] at active
-  have oldActive := ((activeKept_of_chainSteps toZ.chainSteps) _ fixedPrev s.1.toNat).symm.trans
-    active
-  obtain ⟨_, old, _⟩ := isActiveAt_eq_true_iff.mp oldActive
-  refine ⟨p ▸ ((activeKept_of_chainSteps toP.chainSteps) _ fixedPrev s.1.toNat).trans oldActive,
-    baseRewardAtJustification toZ toP epochZ epochP ej registry
-      (Array.getElem?_eq_some_iff.mp old).1 total read, ?_, high, block⟩
-  simpa only [getPreviousEpoch, ej] using low
 
 open ConsolidationQueueRise in
 /-- Inside one epoch from Altair, the queue keeps its property. -/
