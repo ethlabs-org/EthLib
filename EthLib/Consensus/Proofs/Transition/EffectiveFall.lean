@@ -2206,6 +2206,68 @@ private theorem scores_of_same_epoch {x y : ForkedBeaconState preset}
       exact ih aw)
     tail same ay
 
+/-- From Altair to Deneb, the fall gap reads the same rewarded balance as the epoch penalty. -/
+private theorem crossingFallFromAltair {R P z z' : ForkedBeaconState preset}
+    (toZ : Run config checks R z) (toP : Run config checks R P)
+    (epochZ : getCurrentEpoch z.state = getCurrentEpoch R.state)
+    (epochP : getCurrentEpoch P.state = getCurrentEpoch R.state)
+    (edge : advanceSlotAcross config checks z = .ok z')
+    (next : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch z.state).toNat + 1)
+    (fixed : z'.fork = z.fork) (early : z.fork < .pectra) (altair : .altair ≤ P.fork)
+    (bands : preset.IncrementWithinUpwardBand) {i : ValidatorIndex} {v : Validator}
+    (old : i.toNat < R.state.validators.data.size)
+    (found : z.state.validators.data[i.toNat]? = some v)
+    (clear : v.slashed = false)
+    (capped : effectiveAt z i.toNat ≤ preset.MAX_EFFECTIVE_BALANCE.toNat) :
+    let b := ((getBaseReward P.state
+      ((getTotalActiveBalance P.state).toOption.getD 0) i).toOption.getD 0).toNat
+    let score := (((P.state.inactivityScores altair).data[i.toNat]?).map (·.toNat)).getD 0
+    let bias := config.INACTIVITY_SCORE_BIAS.toNat
+    let idle := effectiveAt P i.toNat * (score + bias) /
+      (bias * (parameters preset P.fork).INACTIVITY_PENALTY_QUOTIENT.toNat)
+    ∃ W : BeaconState preset z.fork, actualBalanceAt z i.toNat ≤
+        actualBalanceAt ⟨z.fork, W⟩ i.toNat + b + idle ∧ effectiveAt z i.toNat ≤
+        effectiveAt z' i.toNat + fallGap preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+          preset.downwardBand (effectiveAt z i.toNat) (actualBalanceAt ⟨z.fork, W⟩ i.toNat) := by
+  intro b score bias idle
+  obtain ⟨_, cached, J, scored, W, _, _, _, _, _, _, _, _, _, cache, _, _, just, updated, rewards,
+    _, _, _, _, _, _, _, _, registry, balances, _, point⟩ :=
+    preElectraCrossing edge next fixed early
+  refine ⟨W, ?_, (point i.toNat v found).2.2.2.2.2 clear capped bands⟩
+  have rp := toP.fork_eq_of_same_epoch epochP
+  have rz := toZ.fork_eq_of_same_epoch epochZ
+  have ar : .altair ≤ R.fork := rp ▸ altair
+  have az : .altair ≤ z.fork := rz.symm ▸ ar
+  have same := justification_same (EpochStage.action_cases.mp just)
+  obtain ⟨_, cacheEq⟩ := processSlot_ok cache
+  have ej : getCurrentEpoch J = getCurrentEpoch z.state := by
+    simp only [getCurrentEpoch, same.2.2.1, cacheEq]
+  have price t r (total : getTotalActiveBalance J = .ok t)
+      (read : getBaseReward J t i.toNat.toUInt64 = .ok r) : r.toNat ≤ b := by
+    simp only [Nat.toUInt64_eq, UInt64.ofNat_toNat] at read
+    dsimp only [b]
+    rw [baseRewardAtJustification toZ toP epochZ epochP ej registry old total read]
+    exact le_rfl
+  have bound := (processRewardsAndPenalties_balance_le_of_inactivityUpdates az
+    (J.registryWithinLimit_of_lt (Nat.lt_trans early (by decide)))
+    (by simpa only [EpochStage.action, az, ↓reduceDIte] using updated)
+    (EpochStage.action_cases.mp rewards) i.toNat
+    (registry ▸ (Array.getElem?_eq_some_iff.mp found).1)
+    price).2
+  have eff := (toP.effectiveKept_of_same_epoch epochP _ old).trans
+    (toZ.effectiveKept_of_same_epoch epochZ _ old).symm
+  have scoreEq := (scores_of_same_epoch toZ epochZ old ar az).trans
+    (scores_of_same_epoch toP epochP old ar altair).symm
+  have jScore : (J.inactivityScores az).data[i.toNat]? =
+      (P.state.inactivityScores altair).data[i.toNat]? := by
+    rw [same.2.2.2, cacheEq]; exact scoreEq
+  have quotient := congrArg (fun f => (parameters preset f).INACTIVITY_PENALTY_QUOTIENT.toNat)
+    (rz.trans rp.symm)
+  dsimp only [idle]
+  rw [show effectiveAt P i.toNat = effectiveAt z i.toNat from eff]
+  simpa only [actualBalanceAt, bias, score, effectiveAt, registry, balances, jScore,
+    quotient] using bound
+
 /-- The arithmetic that closes the fall of a credited voter. -/
 private theorem fall_credit_arith {EB after gRewarded gTrue gSub gLow c credit q down inc nS : ℕ}
     (fallZ : EB ≤ after + gRewarded) (gapTrue : gRewarded ≤ gTrue) (one : gTrue ≤ gSub)
