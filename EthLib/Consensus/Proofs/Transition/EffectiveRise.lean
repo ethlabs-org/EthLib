@@ -13,6 +13,9 @@ public import Mathlib.Algebra.Order.BigOperators.Group.Finset
 public import Mathlib.Algebra.BigOperators.Group.Finset.Piecewise
 public import EthLib.Consensus.Proofs.Transition.EpochReads
 public import EthLib.Consensus.Proofs.Transition.BranchLedger
+import EthLib.Consensus.Proofs.Transition.PreElectraCrossing
+import EthLib.Consensus.Proofs.Transition.Totality.FlagsActive
+import EthLib.Base.Proofs.Forall2
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaised
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.ChainRoots
@@ -42,6 +45,50 @@ open Base Cryptography.Bls Uint64
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 /-! ## The rise of an effective balance over the end of an epoch -/
+
+/-- Each priced inclusion names a previous signer and the block that recorded its vote. -/
+private theorem inclusionRead {g z : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    (history : Run config checks g z) {J : BeaconState preset z.fork} (early : z.fork < .altair)
+    (later : getCurrentEpoch J ≠ GENESIS_EPOCH)
+    (epoch : getCurrentEpoch J = getCurrentEpoch z.state)
+    (kept : recentPending J early false = recentPending z.state early false)
+    {votes : Array (PendingAttestation preset)} {signers : List (List ValidatorIndex)}
+    (source : getMatchingSourceAttestations J early (getPreviousEpoch J) = .ok votes)
+    (mapped : votes.toList.mapM (getPendingAttestingIndices J) = .ok signers)
+    {v : ValidatorIndex} {u : PendingAttestation preset} (inside : v.toNat < J.validators.data.size)
+    (chosen : (earliestInclusions J.validators.data.size (votes.zip signers.toArray)).getD
+      v.toNat none = some u) :
+    let k := u.data.slot.toNat + u.inclusionDelay.toNat
+    isActiveAt J (getPreviousEpoch J) v.toNat = true ∧
+      (getPreviousEpoch J).toNat * preset.SLOTS_PER_EPOCH.toNat ≤ k ∧ k ≤ z.state.slot.toNat ∧
+      history.ReadsBlockProposer k u.proposerIndex := by
+  obtain ⟨k, _, selected, _, _⟩ := (earliestInclusions_getD inside).2 u chosen
+  have listed := List.getElem_mem (l := attestationsListing (votes.zip signers.toArray).toList
+    v.toNat) (n := k) (by assumption)
+  rw [selected] at listed
+  obtain ⟨⟨vote, indices⟩, included, rfl⟩ := List.mem_map.mp listed
+  obtain ⟨pair, signed⟩ := List.mem_filter.mp included
+  have paired : (vote, indices) ∈ votes.toList.zip signers := by simpa using pair
+  obtain ⟨member, read⟩ := List.forall₂_zip (forall₂_mem_of_mapM_ok mapped) paired
+  obtain ⟨idx, signer, eq⟩ := List.any_eq_true.mp signed
+  obtain rfl : idx = v := UInt64.toNat_inj.mp (beq_iff_eq.mp eq)
+  have active := isActiveAt_of_getPendingAttestingIndices read signer
+  have different : getPreviousEpoch J ≠ getCurrentEpoch J := by
+    intro same
+    have prev := getPreviousEpoch_toNat J
+    rw [same] at prev
+    exact later (UInt64.toNat_inj.mp (by change (getCurrentEpoch J).toNat = 0; omega))
+  rw [getMatchingSourceAttestations_eq_ok early (.inl rfl), ite_eq_right different,
+    Except.ok.injEq] at source
+  have pending : vote ∈ recentPending z.state early false := by
+    rw [← kept]
+    simpa [recentPending, ← source] using member
+  obtain ⟨slot, target, low, high, block⟩ :=
+    history.pendingProvenance genesis early false vote pending
+  have prev : getPreviousEpoch J = getPreviousEpoch z.state := congrArg (saturatingSub · 1) epoch
+  simp only [Bool.false_eq_true, ↓reduceIte] at target
+  rw [← slot, target, ← prev] at active
+  exact ⟨active, by rwa [target, ← prev] at low, high, block⟩
 
 open ConsolidationQueueRise in
 /-- Inside one epoch from Altair, the queue keeps its property. -/

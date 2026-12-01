@@ -29,6 +29,9 @@ import EthLib.Consensus.Proofs.Transition.Genesis
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaisedBlock
 import EthLib.Consensus.Proofs.Transition.BranchLedger
+import EthLib.Consensus.Proofs.Transition.PreElectraCrossing
+import EthLib.Consensus.Proofs.Containers.State
+import EthLib.Consensus.Proofs.Transition.Totality.Inactivity
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import EthLib.Base.Proofs.Nat
 import Batteries.Data.UInt
@@ -75,6 +78,125 @@ private theorem fallGap_sub {inc : ℕ} (positive : 0 < inc) (down effective low
   split <;> split <;> omega
 
 /-! ## The epoch transition of a voter -/
+
+/-- Before Altair, each matching vote component charges at most the signer's base reward. -/
+private theorem componentPenalty {f : Fork} {s : BeaconState preset f}
+    {votes : Array (PendingAttestation preset)} {deltas : Array Gwei × Array Gwei}
+    (computed : getAttestationComponentDeltas s votes = .ok deltas) (within : s.RegistryWithinLimit)
+    {j base : Nat} (inside : j < s.validators.data.size)
+    (price : ∀ t b, getTotalActiveBalance s = .ok t → getBaseReward s t j.toUInt64 = .ok b →
+      b.toNat ≤ base) : (deltas.2.getD j 0).toNat ≤ base := by
+  obtain ⟨t, signers, _, read, _, _, entries⟩ := getAttestationComponentDeltas_getD within computed
+  obtain ⟨eligible, _, empty, paying⟩ := entries j inside
+  cases eligible with
+  | false => simp [(empty rfl).2]
+  | true =>
+    obtain ⟨b, found, hit, miss⟩ := paying rfl
+    by_cases signed : j.toUInt64 ∈ signers
+    · obtain ⟨_, _, _, zero⟩ := hit signed
+      simp [zero]
+    · rw [(miss signed).2]
+      exact price t b read found
+
+/-- The rewards before Altair debit the three vote penalties and, only in a leak, inactivity. -/
+private theorem phase0Penalty {f : Fork} {J W : BeaconState preset f} (early : f < .altair)
+    (rewarded : processRewardsAndPenalties config J = .ok W) {j base delay : Nat}
+    (inside : j < J.validators.data.size)
+    (price : ∀ t b, getTotalActiveBalance J = .ok t → getBaseReward J t j.toUInt64 = .ok b →
+      b.toNat ≤ base) (delayLe : ∀ d, getFinalityDelay J = .ok d → d.toNat ≤ delay) :
+    actualBalanceAt ⟨f, J⟩ j ≤ actualBalanceAt ⟨f, W⟩ j + 3 * base +
+      (if preset.MIN_EPOCHS_TO_INACTIVITY_PENALTY.toNat < delay then
+        4 * base + J.validators.data[j].effectiveBalance.toNat * delay /
+          (parameters preset f).INACTIVITY_PENALTY_QUOTIENT.toNat else 0) := by
+  by_cases genesis : getCurrentEpoch J = GENESIS_EPOCH
+  · rw [processRewardsAndPenalties_genesis config genesis] at rewarded
+    cases rewarded
+    omega
+  have within := J.registryWithinLimit_of_lt (Nat.lt_trans early (by decide))
+  obtain ⟨rewards, penalties, deltas, balances⟩ :=
+    processRewardsAndPenalties_balances_of_lt_altair early genesis rewarded
+  obtain ⟨src, tgt, hd, _, idle, srcOk, tgtOk, hdOk, _, idleOk, sums⟩ :=
+    getAttestationDeltas_getD early deltas
+  obtain ⟨_, _, sc⟩ := bind_ok_iff.mp srcOk
+  obtain ⟨_, _, tc⟩ := bind_ok_iff.mp tgtOk
+  obtain ⟨_, _, hc⟩ := bind_ok_iff.mp hdOk
+  have s := componentPenalty sc within inside price
+  have t := componentPenalty tc within inside price
+  have h := componentPenalty hc within inside price
+  have sum := (sums j inside).2
+  obtain ⟨balance, found, fits, result⟩ := (balances j).1 inside
+  simp only [actualBalanceAt, found, result, Option.map_some, Option.getD_some,
+    toNat_saturatingSub, toNat_add_of_lt fits]
+  obtain ⟨_, leaking, leakOk, quiet, charged⟩ := getInactivityPenaltyDeltas_getD_of_lt_altair
+    early within idleOk
+  cases leaking with
+  | false => rw [quiet rfl j, UInt64.toNat_zero] at sum; omega
+  | true =>
+    obtain ⟨_, signers, total, d, _, _, totalOk, delayOk, entries⟩ := charged rfl
+    obtain ⟨d', read, test⟩ := isInInactivityLeak_ok_iff.mp leakOk
+    have eq := Except.ok.inj (read.symm.trans delayOk)
+    rw [eq] at test
+    have window := UInt64.lt_iff_toNat_lt.mp (test.mp rfl)
+    have le := delayLe d delayOk
+    rw [ite_eq_left (Nat.lt_of_lt_of_le window le)]
+    obtain ⟨eligible, _, zero, pays⟩ := entries j inside
+    cases eligible with
+    | false =>
+      rw [zero rfl, UInt64.toNat_zero] at sum
+      exact (show balance.toNat ≤ _ + 3 * base by omega).trans (Nat.le_add_right _ _)
+    | true =>
+      obtain ⟨b, readB, entry⟩ := pays rfl
+      have bp := price total b totalOk readB
+      have dp := Nat.div_le_div_right (c := (parameters preset f).INACTIVITY_PENALTY_QUOTIENT.toNat)
+        (Nat.mul_le_mul_left J.validators.data[j].effectiveBalance.toNat le)
+      change (idle.2.getD j 0).toNat = 4 * b.toNat - _ + _ at entry
+      have _ := Nat.zero_le (b.toNat / preset.PROPOSER_REWARD_QUOTIENT.toNat)
+      have _ := Nat.zero_le (J.validators.data[j].effectiveBalance.toNat * d.toNat /
+        (parameters preset f).INACTIVITY_PENALTY_QUOTIENT.toNat)
+      split at entry <;> omega
+
+/-- Neither a block nor an interior slot changes the finalized checkpoint. -/
+private theorem finalizedWithin {x y : ForkedBeaconState preset} (tail : Run config checks x y)
+    (same : getCurrentEpoch y.state = getCurrentEpoch x.state) :
+    y.state.finalizedCheckpoint = x.state.finalizedCheckpoint :=
+  Run.induction_of_same_epoch (fun z _ => z.state.finalizedCheckpoint = x.state.finalizedCheckpoint)
+    rfl (fun _ _ _ ok _ ih => (frame_processBlock (applySignedBlock_ok ok).2.1).finalized.trans ih)
+    (fun _ _ eq cache _ ih => eq ▸ (frame_processSlot cache).finalized.trans ih) tail same
+
+/-- Justification at the end of one branch cannot give a longer delay than the other branch. -/
+private theorem delayAtJustification {R z P : ForkedBeaconState preset}
+    (toZ : Run config checks R z) (toP : Run config checks R P)
+    (epochZ : getCurrentEpoch z.state = getCurrentEpoch R.state)
+    (epochP : getCurrentEpoch P.state = getCurrentEpoch R.state) (inv : Invariant z.state)
+    {cached J : BeaconState preset z.fork} (cache : processSlot z.state = .ok cached)
+    (computed : processJustificationAndFinalization cached = .ok J) :
+    ∀ d, getFinalityDelay J = .ok d →
+      d.toNat ≤ ((getFinalityDelay P.state).toOption.getD 0).toNat := by
+  have frame := frame_processSlot cache
+  have holds := frame.invariant inv
+  have kept := (finalizedWithin toZ epochZ).trans (finalizedWithin toP epochP).symm
+  have start : cached.finalizedCheckpoint = P.state.finalizedCheckpoint :=
+    frame.finalized.trans kept
+  have later := (processJustificationAndFinalization_ordered holds.ordered holds.settled computed).2
+  rw [start] at later
+  have epochs : getPreviousEpoch J = getPreviousEpoch P.state := by
+    unfold getPreviousEpoch
+    congr 1
+    exact (congrArg (computeEpochAtSlot preset)
+      ((processJustificationAndFinalization_slot computed).trans frame.slot)).trans
+      (epochZ.trans epochP.symm)
+  have settled := processJustificationAndFinalization_finalizedSettled holds.ordered holds.settled
+    computed
+  have settledP : FinalizedSettled P.state := by
+    unfold FinalizedSettled
+    rw [← epochs]
+    exact UInt64.le_trans later settled
+  intro d read
+  rw [getFinalityDelay_eq_ok settled, Except.ok.injEq] at read
+  rw [← read, getFinalityDelay_eq_ok settledP]
+  simp only [Except.toOption, Option.getD_some]
+  rw [UInt64.toNat_sub_of_le _ _ settled, UInt64.toNat_sub_of_le _ _ settledP, epochs]
+  exact Nat.sub_le_sub_left (UInt64.le_iff_toNat_le.mp later) _
 
 /-- From Altair, take an epoch transition from a registry within its limit.
 

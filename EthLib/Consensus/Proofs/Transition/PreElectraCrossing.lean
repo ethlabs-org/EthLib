@@ -58,9 +58,7 @@ private theorem justifiedPending {f : Fork} {s cached j : BeaconState preset f}
 
 /-- Before Electra, a slot that ends an epoch in the same fork, with its first ten epoch stages.
 
-An effective balance rises only if the balance read exceeds the old one plus the upward band.
-
-On a rise, the result is at most the balance read and the cap.
+On a rise past the upward band, the result is at most the balance read and the cap.
 
 Take an unslashed validator whose old effective balance is within the cap.
 
