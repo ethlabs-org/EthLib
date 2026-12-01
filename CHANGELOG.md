@@ -12,6 +12,7 @@ Not yet released.
 - In Lean, `EthLib.Consensus.foldlM_activateAtGenesis` (`Consensus/Proofs/Transition/Totality/Genesis.lean`) is now public.
   Before Gloas, the activation at genesis keeps the balances, the slashings and the registry size.
   It sets each effective balance to its balance rounded down to an increment and capped.
+
 - In Lean, `EthLib.Execution.Evm.haltWithOutput_eq_ok` (`Execution/Proofs/Evm/Instructions/Return.lean`) identifies the two stack pops, the memory charge and the frame returned by a successful halt with output.
   `EthLib.Execution.Evm.revertStep_eq_ok` in the same module identifies the successful RETURN frame on which REVERT sets the revert error.
 
