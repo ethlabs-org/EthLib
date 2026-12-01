@@ -840,10 +840,6 @@ theorem Execution.quorumDriftWithin
     --
     -- Before Gloas it says nothing.
     (room : .glamsterdam ≤ fork → AnchorRegistryRoom preset anchorState horizon)
-    -- An assumption on the run: its fork is Electra or later.
-    --
-    -- The bounds read the epoch transition from Electra on.
-    (electra : .pectra ≤ fork)
     -- An assumption on the run: the stores stay before the next fork through the horizon.
     --
     -- It keeps every run inside one fork, and says nothing about a run that crosses a fork.
