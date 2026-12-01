@@ -27,6 +27,8 @@ Not yet released.
   The Phase 0 fall proof uses these reads to price epoch penalties at the pulled state.
   `isActiveAt_of_getPendingAttestingIndices` places each paid signer in its committee epoch.
   `getTotalBalance_increments_le` bounds a component's attesting weight by the previous active balance in increments.
+  The Phase 0 rise reader uses `mem_of_getMatchingTargetAttestations` and `mem_of_getMatchingHeadAttestations` to trace each vote to the source array.
+  `mem_getUnslashedAttestingIndices_of_subset` then places its signers among the source signers.
 
 - The pre-Electra block floor uses `capped_processBlockExecution` for payload withdrawals and `BlockCredits.legacyOperations_balance` for the operations of an unslashed validator.
   The only other debit is the sync penalty for that validator's committee seats.

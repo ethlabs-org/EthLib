@@ -150,7 +150,7 @@ private theorem getTotalBalance_le_of_subset {few many : List ValidatorIndex}
   exact max_le_max (le_refl _) marked
 
 /-- The unslashed signers of some attestations are among those of attestations that include them. -/
-private theorem mem_getUnslashedAttestingIndices_of_subset
+theorem mem_getUnslashedAttestingIndices_of_subset
     {fewer more : Array (PendingAttestation preset)}
     (sub : ∀ attestation ∈ fewer, attestation ∈ more)
     {few many : List ValidatorIndex}
@@ -174,7 +174,7 @@ private theorem mem_getUnslashedAttestingIndices_of_subset
   exact List.mem_flatten.mpr ⟨signers, listed', signed⟩
 
 /-- Before Altair, the votes that match the target are among those that match the source. -/
-private theorem mem_of_getMatchingTargetAttestations (before : fork < .altair) {epoch : Epoch}
+theorem mem_of_getMatchingTargetAttestations (before : fork < .altair) {epoch : Epoch}
     {source target : Array (PendingAttestation preset)}
     (sourceOk : getMatchingSourceAttestations state before epoch = .ok source)
     (targetOk : getMatchingTargetAttestations state before epoch = .ok target) :
@@ -193,7 +193,7 @@ private theorem mem_of_getMatchingTargetAttestations (before : fork < .altair) {
     exact fun attestation member => (Array.mem_filter.mp member).1
 
 /-- Before Altair, the votes that match the head are among those that match the target. -/
-private theorem mem_of_getMatchingHeadAttestations (before : fork < .altair) {epoch : Epoch}
+theorem mem_of_getMatchingHeadAttestations (before : fork < .altair) {epoch : Epoch}
     {target head : Array (PendingAttestation preset)}
     (targetOk : getMatchingTargetAttestations state before epoch = .ok target)
     (headOk : getMatchingHeadAttestations state before epoch = .ok head) :
