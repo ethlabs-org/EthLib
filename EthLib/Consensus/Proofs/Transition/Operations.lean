@@ -803,6 +803,22 @@ theorem processAttestationAltair_reads_of_lt_gloas {attestation : Attestation pr
   exact ⟨checked, earned, indexed, total, attesters, updated, numerator, proposer, earnedOk,
     indexedOk, validOk, totalOk, attestersOk, folded, proposerOk, raisedOk⟩
 
+/-- From Altair until Gloas, an attestation step changes only balances and flags. -/
+theorem processAttestation_shape {checks : SignatureChecks} {parentSlot : Slot}
+    {state after : BeaconState preset fork} {attestation : Attestation preset fork}
+    (altair : .altair ≤ fork) (beforeGloas : fork < .glamsterdam)
+    (computed : processAttestation config checks state parentSlot attestation = .ok after) :
+    ∃ balances previous current, after = { state with
+      balances := balances, previousEpochParticipation := previous,
+      currentEpochParticipation := current } := by
+  rw [processAttestation_of_altair altair] at computed
+  -- Before Gloas the step ends with the proposer reward.
+  obtain ⟨-, _, _, _, _, _, _, _, -, -, -, -, -, -, -, raisedOk⟩ :=
+    processAttestationAltair_reads_of_lt_gloas beforeGloas computed
+  obtain ⟨inside, -, rfl⟩ := increaseBalance_eq_ok_iff.mp raisedOk
+  unfold setEpochParticipation
+  split <;> exact ⟨_, _, _, rfl⟩
+
 /-- From Altair, an attestation keeps the sizes of the registry and the balances. -/
 theorem sameSizes_processAttestationAltair {attestation : Attestation preset fork}
     {altair : .altair ≤ fork}

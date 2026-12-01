@@ -278,22 +278,6 @@ private theorem processSyncAggregate_none [NeZero preset.SYNC_COMMITTEE_SIZE.toN
 
 /-! ## The operations of an honest block -/
 
-/-- From Altair until Gloas, an attestation step changes only balances and flags. -/
-private theorem processAttestation_shape {checks : SignatureChecks} {parentSlot : Slot}
-    {state after : BeaconState preset fork} {attestation : Attestation preset fork}
-    (altair : .altair ≤ fork) (beforeGloas : fork < .glamsterdam)
-    (computed : processAttestation config checks state parentSlot attestation = .ok after) :
-    ∃ balances previous current, after = { state with
-      balances := balances, previousEpochParticipation := previous,
-      currentEpochParticipation := current } := by
-  rw [processAttestation_of_altair altair] at computed
-  -- Before Gloas the step ends with the proposer reward.
-  obtain ⟨-, _, _, _, _, _, _, _, -, -, -, -, -, -, -, raisedOk⟩ :=
-    processAttestationAltair_reads_of_lt_gloas beforeGloas computed
-  obtain ⟨inside, -, rfl⟩ := increaseBalance_eq_ok_iff.mp raisedOk
-  unfold setEpochParticipation
-  split <;> exact ⟨_, _, _, rfl⟩
-
 /-- From Altair until Gloas, the attestation steps change only balances and flags. -/
 private theorem foldlM_processAttestation_shape {checks : SignatureChecks} {parentSlot : Slot}
     {state after : BeaconState preset fork} {attestations : List (Attestation preset fork)}

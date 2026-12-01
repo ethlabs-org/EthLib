@@ -453,9 +453,9 @@ structure Credited {fork : Fork} (o t : BeaconState preset fork)
   kept : Kept o t
   grow : FlagKeeps o t
   read : 0 < credit ∨ slashed.Nonempty → getBeaconProposerIndex o = .ok proposer
-  -- The credits other than sync go to the proposer of the slot, from attestations and slashings.
+  -- Attestation and slashing credits go to the proposer of the slot.
   --
-  -- Before Electra, they also go to the recipients of deposits.
+  -- The ledger uses total, which can also include deposits to other validators.
   credited : ∀ v, other v ≤ if v = proposer then
     credit + ∑ x ∈ slashed, effectiveAt ⟨fork, t⟩ x.toNat /
       (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat else 0
@@ -478,7 +478,7 @@ section Credited
 
 variable {fork : Fork} {o u t : BeaconState preset fork}
 
-/-- A kept step that moves no balance credits nothing. -/
+/-- A kept step with only deposit credits pays no proposer reward. -/
 private theorem Credited.of_ledger {dep : ValidatorIndex → ℕ} (ledger : Ledger o t ∅ ∅ 0 dep 0)
     (kept : Kept o t) (grow : FlagKeeps o t) : Credited o t 0 0 ∅ ∅ 0 0 dep where
   ledger := ledger
@@ -876,14 +876,11 @@ private theorem index_attesterSlashing {p : AttesterSlashing preset fork}
     exact prior
 
 private theorem index_attestation {a : Attestation preset fork} {parent : Slot}
+    (beforeGloas : fork < .glamsterdam)
     (ok : processAttestation config checks s parent a = .ok t) : IndexKept s t := by
   by_cases altair : Fork.altair ≤ fork
-  · rw [processAttestation_of_altair altair] at ok
-    obtain ⟨_, _, _, _, paid, written⟩ := processAttestationAltair_writes ok
-    obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp paid
-    rw [IndexKept, written]
-    unfold setEpochParticipation
-    split <;> rfl
+  · obtain ⟨_, _, _, rfl⟩ := processAttestation_shape altair beforeGloas ok
+    rfl
   · obtain ⟨_, _, _, _, _, recorded, _⟩ := processAttestation_records (Nat.lt_of_not_le altair) ok
     have kept := recordPendingAttestation_ok recorded
     split at kept <;> obtain ⟨_, rest⟩ := kept <;> rw [IndexKept, ← rest]
@@ -944,7 +941,8 @@ private theorem credited_legacyOperations {body : BeaconBlockBody preset fork} {
     simpa using h
   · have one := index_fold (fun _ _ _ ok => index_proposerSlashing ok) proposers
     have two := index_fold (fun _ _ _ ok => index_attesterSlashing ok) attesters
-    have three := index_fold (fun _ _ _ ok => index_attestation ok) votes
+    have three := index_fold
+      (fun _ _ _ ok => index_attestation (Nat.lt_of_not_le notGloas) ok) votes
     have four := index_fold (fun _ _ _ ok => index_exit (processVoluntaryExit_initiates ok)) exits
     rw [index_changes changes, four, indexed, three, two, one, Array.length_toList]
 
@@ -1205,17 +1203,9 @@ private theorem syncSuffix {body : BeaconBlockBody preset fork}
 
 private theorem index_execution {engine : ExecutionEngine preset fork} {body bellatrix}
     (ok : processBlockExecution config checks engine s body bellatrix = .ok t) : IndexKept s t := by
-  refine processBlockExecution_of IndexKept (fun _ => rfl) (fun a b => b.trans a)
-    (fun step => ?_) (fun step => ?_) (fun step => ?_) ok
-  · obtain ⟨_, _, _, rfl⟩ := processExecutionPayload_ok step
-    rfl
-  · obtain ⟨_, rfl⟩ := processExecutionPayloadBid_eq step
-    rfl
-  · refine processWithdrawals_of IndexKept rfl (fun _ applied => ?_) step
-    refine applyExpectedWithdrawals_of_setters IndexKept (fun _ => rfl) (fun a b => b.trans a)
-      (fun pay => ?_) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
-      (fun _ _ => rfl) (fun _ _ => rfl) applied
-    rw [IndexKept, applyWithdrawal_eq pay]
+  have kept := keptOf_processBlockExecution ok
+  simp only [keptOf, Prod.mk.injEq] at kept
+  exact kept.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
 
 /-- Before Electra, the only balance changes before operations are payload withdrawals. -/
 private theorem legacyOperationsInput {engine : ExecutionEngine preset fork}
@@ -1553,9 +1543,7 @@ private theorem pendingReads_attestations (before : fork < .altair) {parent : Sl
     obtain ⟨middle, step, tail⟩ := ok
     exact (pendingReads_attestation before step).trans (ih tail)
       (frame_processAttestation step).slot
-      (getBeaconProposerIndex_of_kept (stepKeeps_processAttestation step)
-        (payloadInputs_processAttestation step)
-        (effectiveKept_data (by rw [(processAttestation_registry step).1])))
+      (BlockCredits.kept_processAttestation step).proposer
 
 /-- The pending entries appended by a block name its operations-input proposer. -/
 theorem blockPendingReads {engine block}
@@ -1573,16 +1561,10 @@ theorem blockPendingReads {engine block}
   obtain ⟨extra, lists, fresh⟩ := pendingReads_attestations before votes c
   refine ⟨input, extra, readInput, ?_, ?_⟩
   · rw [recentPending_pendingFrame tail, lists, recentPending_pendingFrame head]
-  have proposer := foldlM_ok_rel (fun x y : BeaconState preset fork =>
-      getBeaconProposerIndex y = getBeaconProposerIndex x) (fun _ => rfl)
-      (fun a b => b.trans a) (fun _ _ _ ok => getBeaconProposerIndex_of_kept
-        (stepKeeps_processProposerSlashing ok) (payloadInputs_processProposerSlashing ok)
-        (effectiveKept_proposerSlashing ok)) props
-  have attester := foldlM_ok_rel (fun x y : BeaconState preset fork =>
-      getBeaconProposerIndex y = getBeaconProposerIndex x) (fun _ => rfl)
-      (fun a b => b.trans a) (fun _ _ _ ok => getBeaconProposerIndex_of_kept
-        (stepKeeps_processAttesterSlashing ok) (payloadInputs_processAttesterSlashing ok)
-        (effectiveKept_attesterSlashing ok)) atts
+  have proposer := (BlockCredits.Kept.foldlM
+    (fun _ _ _ ok => BlockCredits.kept_processProposerSlashing ok) props).proposer
+  have attester := (BlockCredits.Kept.foldlM
+    (fun _ _ _ ok => BlockCredits.kept_processAttesterSlashing ok) atts).proposer
   intro u mem
   simpa only [attester, proposer, head.slot, (frame_processBlock computed).slot,
     (processBlock_parentRoot computed).1, getPreviousEpoch, getCurrentEpoch] using fresh u mem

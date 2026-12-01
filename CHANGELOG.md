@@ -18,6 +18,10 @@ Not yet released.
   `BlockLedger.ledger_legacyDeposits` counts every consumed deposit index but charges only the recipients actually credited.
   `BlockCredits.block_balances_beforeElectra` gives one ledger for a block's debits, proposer credits and deposits.
   `Run.balanceCorrections_beforeElectra` gives the corresponding bounds over one epoch and identifies the blocks that paid Phase 0 proposers.
+  `BlockCredits.Credited` has a new final parameter `total` that defaults to `other`.
+  Its constructor takes a ledger for `total`, including deposit credits; `credited` bounds only `other`, the proposer credits.
+  `keptOf_processBlockExecution` preserves `keptOf` for the deposit index proof and the honest block input proof.
+  `processAttestation_shape` gives the deposit index and honest block proofs the fields an attestation changes from Altair until Gloas.
 
 - `Run.totalActiveBalance_of_same_epoch` preserves the active total, including an error, and `baseRewardAtJustification` transports a successful base reward to the other branch at an old index.
   The Phase 0 fall proof uses these reads to price epoch penalties at the pulled state.
