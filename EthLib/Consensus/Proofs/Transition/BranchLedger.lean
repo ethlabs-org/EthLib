@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Consensus.Proofs.Transition.TargetUpgrades
 public import EthLib.Consensus.Proofs.Transition.BlockCredits
 public import EthLib.Consensus.Proofs.Transition.BalanceDrift
 public import EthLib.Consensus.Proofs.Transition.Trace
@@ -134,6 +135,67 @@ theorem Run.readsBlockProposer_unique {x y : ForkedBeaconState preset} (run : Ru
         obtain ⟨_, p, opened', found'⟩ := two
         cases Except.ok.inj (opened.symm.trans opened')
         exact Except.ok.inj (found.symm.trans found')
+
+/-- Each pending attestation at a reachable state names the proposer read by its block. -/
+theorem Run.pendingProvenance {g z : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (h : Run config checks g z)
+    (early : z.fork < .altair) (c : Bool) (u : PendingAttestation preset)
+    (mem : u ∈ recentPending z.state early c) :
+    u.data.target.epoch = computeEpochAtSlot preset u.data.slot ∧
+    u.data.target.epoch = (if c then getCurrentEpoch z.state else getPreviousEpoch z.state) ∧
+    u.data.target.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat ≤
+      u.data.slot.toNat + u.inclusionDelay.toNat ∧
+    u.data.slot.toNat + u.inclusionDelay.toNat ≤ z.state.slot.toNat ∧
+    h.ReadsBlockProposer (u.data.slot.toNat + u.inclusionDelay.toNat) u.proposerIndex := by
+  induction h generalizing c with
+  | nil =>
+    obtain ⟨_, _, _, _, built⟩ := genesis
+    rw [initializeBeaconStateFromEth1_pending built] at mem
+    simp at mem
+  | @snoc x y pre step ih =>
+    have lift {k v} (read : pre.ReadsBlockProposer k v) :
+        (pre.snoc step).ReadsBlockProposer k v :=
+      (pre.readsBlockProposer_append (Run.nil.snoc step)).mpr (.inl read)
+    cases step with
+    | block engine signed due ok =>
+      have processed := (applySignedBlock_ok ok).2.1
+      obtain ⟨o, extra, opened, lists, fresh⟩ := blockPendingReads early processed c
+      have member := Array.mem_toList_iff.mpr mem
+      rw [lists, List.mem_append] at member
+      have slot := (frame_processBlock processed).slot
+      rcases member with old | new
+      · obtain ⟨a, b, low, high, read⟩ := ih early c (Array.mem_toList_iff.mp old)
+        exact ⟨a, by simpa only [getCurrentEpoch, getPreviousEpoch, slot] using b,
+          low, by simpa only [slot] using high, lift read⟩
+      · obtain ⟨read, delay, a, b⟩ := fresh u new
+        refine ⟨a, b, ?_, ?_, _, _, _, engine, signed, due, ok, o, .last _ _,
+          delay.symm, opened, read⟩
+        · rw [a, computeEpochAtSlot, UInt64.toNat_div]
+          exact (Nat.div_mul_le_self _ _).trans (Nat.le_add_right _ _)
+        · rw [delay, (processBlock_parentRoot processed).1, slot]
+    | slot ok =>
+      obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
+      have same : y = ⟨x.fork, advanced⟩ := by
+        unfold processUpgrades at upgraded
+        split at upgraded
+        · obtain ⟨mid, stepOk, rest⟩ := bind_ok_iff.mp upgraded
+          exact absurd ((upgradeNext_altair stepOk).1.trans (processUpgrades_fork_le rest))
+            (Nat.not_le_of_lt early)
+        · exact (Except.ok.inj upgraded).symm
+      subst y
+      obtain ⟨d, epochs, member⟩ : ∃ d : Bool,
+          (if c then getCurrentEpoch advanced else getPreviousEpoch advanced) =
+            (if d then getCurrentEpoch x.state else getPreviousEpoch x.state) ∧
+          u ∈ recentPending x.state early d := by
+        rcases recentPending_advanceSlot early advancedOk with ⟨epoch, -, prev, cur⟩ |
+          ⟨cur, prev, -, -, arrays⟩
+        · cases c
+          · exact ⟨true, epoch, prev ▸ mem⟩
+          · rw [cur] at mem; simp at mem
+        · exact ⟨c, by rw [cur, prev], arrays c ▸ mem⟩
+      obtain ⟨a, b, low, high, read⟩ := ih early d member
+      exact ⟨a, b.trans epochs.symm, low, high.trans (show _ ≤ advanced.slot.toNat by
+        rw [advanceSlot_slot advancedOk]; omega), lift read⟩
 
 /-! ### The blocks of one epoch -/
 

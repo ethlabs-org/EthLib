@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Consensus.Proofs.Transition.TargetPending
 public import EthLib.Consensus.Proofs.Transition.BlockLedger
 public import EthLib.Consensus.Proofs.Transition.BalanceDrift
 public import EthLib.Consensus.Proofs.Transition.Trace
@@ -447,8 +448,8 @@ abbrev proposerDenominator : ℕ :=
 - The proposer reward of the attestations is bounded by the flags they set. -/
 structure Credited {fork : Fork} (o t : BeaconState preset fork)
     (proposer : ValidatorIndex) (credit : ℕ) (slashed conv : Finset ValidatorIndex)
-    (other slash : ValidatorIndex → ℕ) : Prop where
-  ledger : Ledger o t ∅ conv 0 other slash
+    (other slash : ValidatorIndex → ℕ) (total : ValidatorIndex → ℕ := other) : Prop where
+  ledger : Ledger o t ∅ conv 0 total slash
   kept : Kept o t
   grow : FlagKeeps o t
   read : 0 < credit ∨ slashed.Nonempty → getBeaconProposerIndex o = .ok proposer
@@ -478,8 +479,8 @@ section Credited
 variable {fork : Fork} {o u t : BeaconState preset fork}
 
 /-- A kept step that moves no balance credits nothing. -/
-private theorem Credited.of_ledger (ledger : Ledger o t ∅ ∅ 0 0 0) (kept : Kept o t)
-    (grow : FlagKeeps o t) : Credited o t 0 0 ∅ ∅ 0 0 where
+private theorem Credited.of_ledger {dep : ValidatorIndex → ℕ} (ledger : Ledger o t ∅ ∅ 0 dep 0)
+    (kept : Kept o t) (grow : FlagKeeps o t) : Credited o t 0 0 ∅ ∅ 0 0 dep where
   ledger := ledger
   kept := kept
   grow := grow
@@ -499,12 +500,12 @@ private theorem effectiveAt_of_kept (kept : Kept u t) {v : ValidatorIndex} {vali
 
 private theorem Credited.trans {proposer proposer' : ValidatorIndex} {credit credit' : ℕ}
     {slashed slashed' conv conv' : Finset ValidatorIndex}
-    {other other' slash slash' : ValidatorIndex → ℕ}
-    (one : Credited o u proposer credit slashed conv other slash)
-    (two : Credited u t proposer' credit' slashed' conv' other' slash') :
+    {other other' slash slash' total total' : ValidatorIndex → ℕ}
+    (one : Credited o u proposer credit slashed conv other slash total)
+    (two : Credited u t proposer' credit' slashed' conv' other' slash' total') :
     Credited o t (if 0 < credit' ∨ slashed'.Nonempty then proposer' else proposer)
       (credit + credit') (slashed ∪ slashed') (conv ∪ conv')
-      (other + other') (slash + slash') := by
+      (other + other') (slash + slash') (total + total') := by
   -- No validator is slashed in both parts.
   have apart : ∀ v ∈ slashed, v ∉ slashed' := by
     intro v first second
@@ -812,9 +813,51 @@ private theorem credited_beforeDeposits {a b t : BeaconState preset fork} {paren
     exact ⟨_, _, _, _, _, joined, fun early => absurd altair (Nat.not_le_of_lt early)⟩
   · have next := foldlM_ok_rel (fun x y : BeaconState preset fork => Credited x y 0 0 ∅ ∅ 0 0)
       (fun x => Credited.of_ledger (Ledger.refl x) (Kept.refl x) (FlagKeeps.refl x))
-      (fun one two => by simpa using one.trans two)
+      (fun one two => by
+        have h := one.trans two
+        rw [show (0 : ValidatorIndex → ℕ) + 0 = 0 from add_zero _] at h
+        simpa using h)
       (fun _ _ _ ok => credited_pending (Nat.lt_of_not_le altair) ok) voted
-    exact ⟨p, 0, sl, o, sh, by simpa using first.trans next, fun _ => rfl⟩
+    have h := first.trans next
+    rw [add_zero o] at h
+    exact ⟨p, 0, sl, o, sh, by simpa using h, fun _ => rfl⟩
+
+/-- Before Electra, a legacy deposit is not part of the block proposer's reward. -/
+private theorem credited_legacyOperations {body : BeaconBlockBody preset fork} {parent : Slot}
+    (early : fork < .pectra) (before : fork < .hegota) (matched : BalancesMatch s)
+    (computed : processOperations config checks s body parent = .ok t) :
+    ∃ p c sl pc sh, ∃ (D : Finset ValidatorIndex) (dep : ValidatorIndex → ℕ),
+      Credited s t p c sl ∅ pc sh (pc + dep) ∧ (fork < .altair → c = 0) ∧
+      D.card ≤ (body.deposits before).data.size ∧ ∀ v, v ∉ D → dep v = 0 := by
+  have notGloas : ¬Fork.glamsterdam ≤ fork := Nat.not_le.mpr (early.trans (by decide))
+  have notElectra : ¬Fork.pectra ≤ fork := Nat.not_le.mpr early
+  unfold processOperations at computed
+  simp only [notGloas, notElectra, ↓reduceDIte, bind_ok_iff, ensure_ok_iff,
+    ← Array.foldlM_toList, pure, Except.pure, Except.ok.injEq] at computed
+  obtain ⟨_, _, _, _, _, proposers, _, attesters, _, votes, deposited, deposits, exited, exits,
+    _, changes, rfl⟩ := computed
+  obtain ⟨p, c, sl, pc, sh, voted, phase⟩ :=
+    credited_beforeDeposits matched proposers attesters votes
+  obtain ⟨D, dep, ledger, card, off, -⟩ := ledger_legacyDeposits early
+    (voted.kept.frame.balancesMatch matched) deposits
+  have kept := Kept.foldlM (fun _ _ _ ok => kept_processDeposit ok) deposits
+  have grow := FlagKeeps.foldlM (fun _ _ _ ok => FlagKeeps.of_below
+    (frame_processDeposit ok).registryGrows (flagsBelow_deposit ok)) deposits
+  have paid := Credited.of_ledger ledger kept grow
+  have afterExits := foldlM_ok_rel (fun x y : BeaconState preset fork => Ledger x y ∅ ∅ 0 0 0)
+    Ledger.refl (fun a b => by simpa using a.trans b)
+    (fun _ _ _ ok => ledger_processVoluntaryExit ok) exits
+  have suffix := Credited.of_ledger
+    (afterExits.zero_right (ledger_processBlsToExecutionChanges changes))
+    ((Kept.foldlM (fun _ _ _ ok => kept_processVoluntaryExit ok) exits).trans
+      (kept_processBlsToExecutionChanges changes))
+    ((FlagKeeps.foldlM (fun _ _ _ ok => growsLaws.processVoluntaryExit ok) exits).trans
+      (by obtain ⟨_, _, _, _, _, held⟩ := credited_processBlsToExecutionChanges changes
+          exact held.grow))
+  refine ⟨p, c, sl, pc, sh, D, dep, ?_, phase, by simpa using card, off⟩
+  have h := (voted.trans paid).trans suffix
+  rw [add_zero pc, add_zero pc] at h
+  simpa using h
 
 /-- From Electra and before Heze, the operations before the requests credit like operations.
 
@@ -1028,6 +1071,64 @@ private theorem kept_processSyncAggregate {altair : .altair ≤ fork}
     effectiveKept_data (congrArg (·.data) (processSyncAggregate_kept computed).1),
     .of_data (by rw [(processSyncAggregate_kept computed).1]),
     Lives.of_data (by rw [(processSyncAggregate_kept computed).1])⟩
+
+/-- From Altair the last block step pays sync rewards; in Phase 0 there is no such step. -/
+private theorem syncSuffix {body : BeaconBlockBody preset fork}
+    (computed : (if h : .altair ≤ fork then
+        processSyncAggregate config checks s h (body.syncAggregate h) else pure s) = .ok t) :
+    ∃ (q : ValidatorIndex) (share : ℕ) (sync : ValidatorIndex → ℕ),
+      Ledger s t ∅ ∅ sync (fun v => if v = q then share else 0) 0 ∧ Kept s t ∧ FlagKeeps s t ∧
+      (0 < share → getBeaconProposerIndex s = .ok q) ∧
+      (∀ h : .altair ≤ fork, SyncRewardRead s ∧
+        (∀ v, sync v ≤ syncSeats t h v.toNat * syncRewardAt s) ∧
+        share ≤ preset.SYNC_COMMITTEE_SIZE.toNat * (syncRewardAt s * PROPOSER_WEIGHT.toNat /
+          (WEIGHT_DENOMINATOR.toNat - PROPOSER_WEIGHT.toNat))) ∧
+      (fork < .altair → share = 0 ∧ sync = 0) := by
+  split at computed
+  · rename_i altair
+    obtain ⟨q, r, share, sync, reward, read, bound, seats, ledger⟩ :=
+      ledger_processSyncAggregate computed
+    obtain ⟨eq, ok⟩ := syncRewardRead_of_ok reward
+    exact ⟨q, share, sync, ledger, kept_processSyncAggregate computed,
+      growsLaws.processSyncAggregate computed, read, fun _ => ⟨ok, eq ▸ seats, eq ▸ bound⟩,
+      fun early => absurd altair (Nat.not_le_of_lt early)⟩
+  · rename_i before
+    cases computed
+    exact ⟨0, 0, 0, by simp only [ite_self]; exact Ledger.refl s, Kept.refl s, FlagKeeps.refl s,
+      fun positive => absurd positive (Nat.lt_irrefl 0), fun h => absurd h before,
+      fun _ => ⟨rfl, rfl⟩⟩
+
+/-- Before Electra, the only balance changes before operations are payload withdrawals. -/
+private theorem legacyOperationsInput {engine : ExecutionEngine preset fork}
+    {block : BeaconBlock preset fork} (early : fork < .pectra)
+    (started : OperationsInput config checks engine s block t) :
+    ∃ paid : Finset ValidatorIndex, Ledger s t paid ∅ 0 0 0 ∧
+      paid.card ≤ (if .shapella ≤ fork then preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat else 0) ∧
+      t.validators = s.validators := by
+  obtain ⟨_, headed, executed, revealed, parent, header, execution, reveal, vote⟩ := started
+  have noParent : ¬Fork.glamsterdam ≤ fork := Nat.not_le.mpr (early.trans (by decide))
+  have eth1 : fork < .hegota := Nat.lt_trans early (by decide : Fork.pectra < .hegota)
+  simp only [noParent, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at parent
+  subst parent
+  simp only [eth1, ↓reduceDIte] at vote
+  obtain ⟨paid, ledger, count, registry⟩ : ∃ paid : Finset ValidatorIndex,
+      Ledger headed executed paid ∅ 0 0 0 ∧ paid.card ≤
+        (if .shapella ≤ fork then preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat else 0) ∧
+      executed.validators = headed.validators := by
+    split at execution
+    · obtain ⟨paid, ledger, count⟩ := ledger_processBlockExecution execution
+      exact ⟨paid, ledger, count, processBlockExecution_validators execution⟩
+    · cases execution
+      exact ⟨∅, Ledger.refl _, Nat.zero_le _, rfl⟩
+  refine ⟨paid, ?_, count, ?_⟩
+  · simpa only [Finset.empty_union, Finset.union_empty, add_zero, zero_add] using
+      (((ledger_processBlockHeader header).trans ledger).zero_right
+        (ledger_processRandao reveal)).zero_right (ledger_processEth1Data vote)
+  · obtain ⟨_, _, rest⟩ := processEth1Data_eq vote
+    have same := congrArg BeaconState.validators rest
+    obtain ⟨_, rfl⟩ := processRandao_eq reveal
+    obtain ⟨_, _, rfl⟩ := processBlockHeader_eq header
+    exact same.trans registry
 
 /-- The balances of a block from Electra, read at each validator.
 
@@ -1257,5 +1358,101 @@ theorem block_balances {engine : ExecutionEngine preset fork}
 end Block
 
 end BlockCredits
+
+variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureChecks}
+  {s t : BeaconState preset fork}
+
+private def PendingReads (s t : BeaconState preset fork) (before : fork < .altair) : Prop :=
+  ∀ c : Bool, ∃ extra : List (PendingAttestation preset),
+    (recentPending t before c).toList = (recentPending s before c).toList ++ extra ∧
+      ∀ u ∈ extra, getBeaconProposerIndex s = .ok u.proposerIndex ∧
+        u.data.slot.toNat + u.inclusionDelay.toNat = s.slot.toNat ∧
+        u.data.target.epoch = computeEpochAtSlot preset u.data.slot ∧
+        u.data.target.epoch = (if c then getCurrentEpoch s else getPreviousEpoch s)
+
+private theorem PendingReads.of_frame {before : fork < .altair} (frame : PendingFrame s t) :
+    PendingReads s t before := fun c =>
+  ⟨[], by simp [recentPending_pendingFrame frame], fun u mem => by simp at mem⟩
+
+private theorem PendingReads.trans {u : BeaconState preset fork} {before : fork < .altair}
+    (one : PendingReads s u before) (two : PendingReads u t before)
+    (slot : u.slot = s.slot) (read : getBeaconProposerIndex u = getBeaconProposerIndex s) :
+    PendingReads s t before := by
+  intro c
+  obtain ⟨a, first, ha⟩ := one c
+  obtain ⟨b, second, hb⟩ := two c
+  refine ⟨a ++ b, by rw [second, first, List.append_assoc], ?_⟩
+  intro p mem
+  rcases List.mem_append.mp mem with left | right
+  · exact ha p left
+  · simpa only [getPreviousEpoch, getCurrentEpoch, read, slot] using hb p right
+
+private theorem pendingReads_attestation (before : fork < .altair) {parent : Slot}
+    {a : Attestation preset fork} (ok : processAttestation config checks s parent a = .ok t) :
+    PendingReads s t before := by
+  obtain ⟨p, -, dataEq, delayEq, read, recorded, -⟩ := processAttestation_records before ok
+  obtain ⟨recent, slotEpoch, earliest, -⟩ := processAttestation_checks before ok
+  obtain ⟨added, other⟩ := recordPendingAttestation_lists recorded
+  generalize chosen : (a.data.target.epoch == getCurrentEpoch s) = target at added other
+  intro c
+  by_cases same : c = target
+  · subst c
+    refine ⟨[p], by rw [added, Array.toList_push], ?_⟩
+    intro u mem
+    obtain rfl := List.mem_singleton.mp mem
+    rw [dataEq, delayEq]
+    refine ⟨read, ?_, slotEpoch, ?_⟩
+    · rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega))]; omega
+    · cases target
+      · exact recent.resolve_right (ne_of_beq_false chosen)
+      · exact beq_iff_eq.mp chosen
+  · have eq : c = !target := by cases c <;> cases target <;> simp_all
+    refine ⟨[], ?_, fun _ mem => by simp at mem⟩
+    rw [eq, other, List.append_nil]
+
+private theorem pendingReads_attestations (before : fork < .altair) {parent : Slot}
+    {items : List (Attestation preset fork)}
+    (ok : items.foldlM (processAttestation config checks · parent ·) s = .ok t) :
+    PendingReads s t before := by
+  induction items generalizing s with
+  | nil => cases ok; exact PendingReads.of_frame (.refl _)
+  | cons a rest ih =>
+    rw [List.foldlM_cons, bind_ok_iff] at ok
+    obtain ⟨middle, step, tail⟩ := ok
+    exact (pendingReads_attestation before step).trans (ih tail)
+      (frame_processAttestation step).slot
+      (getBeaconProposerIndex_of_kept (stepKeeps_processAttestation step)
+        (payloadInputs_processAttestation step)
+        (effectiveKept_data (by rw [(processAttestation_registry step).1])))
+
+/-- The pending entries appended by a block name its operations-input proposer. -/
+theorem blockPendingReads {engine block}
+    (before : fork < .altair)
+    (computed : processBlock config checks engine s block = .ok t)
+    (c : Bool) : ∃ (o : BeaconState preset fork) (extra : List (PendingAttestation preset)),
+      stateBeforeOperations config checks engine s block = .ok o ∧
+      (recentPending t before c).toList = (recentPending s before c).toList ++ extra ∧
+      ∀ u ∈ extra, getBeaconProposerIndex o = .ok u.proposerIndex ∧
+        u.data.slot.toNat + u.inclusionDelay.toNat = block.slot.toNat ∧
+        u.data.target.epoch = computeEpochAtSlot preset u.data.slot ∧
+        u.data.target.epoch = (if c then getCurrentEpoch t else getPreviousEpoch t) := by
+  obtain ⟨input, _, _, _, readInput, props, atts, head, votes, tail⟩ :=
+    processBlock_pendingTrace before computed
+  obtain ⟨extra, lists, fresh⟩ := pendingReads_attestations before votes c
+  refine ⟨input, extra, readInput, ?_, ?_⟩
+  · rw [recentPending_pendingFrame tail, lists, recentPending_pendingFrame head]
+  have proposer := foldlM_ok_rel (fun x y : BeaconState preset fork =>
+      getBeaconProposerIndex y = getBeaconProposerIndex x) (fun _ => rfl)
+      (fun a b => b.trans a) (fun _ _ _ ok => getBeaconProposerIndex_of_kept
+        (stepKeeps_processProposerSlashing ok) (payloadInputs_processProposerSlashing ok)
+        (effectiveKept_proposerSlashing ok)) props
+  have attester := foldlM_ok_rel (fun x y : BeaconState preset fork =>
+      getBeaconProposerIndex y = getBeaconProposerIndex x) (fun _ => rfl)
+      (fun a b => b.trans a) (fun _ _ _ ok => getBeaconProposerIndex_of_kept
+        (stepKeeps_processAttesterSlashing ok) (payloadInputs_processAttesterSlashing ok)
+        (effectiveKept_attesterSlashing ok)) atts
+  intro u mem
+  simpa only [attester, proposer, head.slot, (frame_processBlock computed).slot,
+    (processBlock_parentRoot computed).1, getPreviousEpoch, getCurrentEpoch] using fresh u mem
 
 end EthLib.Consensus
