@@ -4,10 +4,8 @@ public import EthLib.Consensus.Proofs.Transition.TargetPending
 public import EthLib.Consensus.Proofs.Transition.BranchLedger
 public import EthLib.Consensus.Proofs.Transition.EpochDecomposition
 
-import Batteries.Data.UInt
-
 /-!
-# Proofs: before Electra, a slot that ends an epoch, read at each validator
+# Proofs: before Electra, a slot that ends an epoch in the same fork, read at each validator
 
 Before Electra, the epoch transition has no pending deposits, consolidations or builder payments.
 
@@ -15,7 +13,9 @@ Up to the update of the effective balances, it keeps each effective balance.
 
 Only the slashings lower a balance after the rewards, and only for a slashed validator.
 
-The update then raises an effective balance only above its band, or lowers it by a bounded fall.
+The update keeps or lowers an effective balance, or raises it only above the upward band.
+
+For an unslashed validator within the cap, its fall is bounded below the balance after the rewards.
 -/
 
 @[expose] public section
@@ -56,16 +56,15 @@ private theorem justifiedPending {f : Fork} {s cached j : BeaconState preset f}
   rw [written]
   exact ⟨rfl, rfl, fun _ _ => rfl⟩
 
-/-- Before Electra, a slot that ends an epoch, with the states of its first ten epoch stages.
+/-- Before Electra, a slot that ends an epoch in the same fork, with its first ten epoch stages.
 
-At each validator it keeps the effective balance up to the update.
+At each validator, only a slashing lowers a balance after the rewards.
 
-After the rewards only a slashing lowers a balance.
+The effective balance stays or falls, or rises above the band within the balance and the cap.
 
-The update raises an effective balance within the balance and the cap, or bounds its fall. -/
-theorem preElectraCrossing {g z z' : ForkedBeaconState preset}
-    -- The run starts at genesis.
-    (_genesis : Genesis config checks g) (_run : Run config checks g z)
+An unslashed validator within the cap falls by at most the gap below its balance after the rewards.
+-/
+theorem preElectraCrossing {z z' : ForkedBeaconState preset}
     -- The slot crosses into the next epoch, without an upgrade, before Electra.
     (edge : advanceSlotAcross config checks z = .ok z')
     (next : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch z.state).toNat + 1)
@@ -96,9 +95,10 @@ theorem preElectraCrossing {g z z' : ForkedBeaconState preset}
         let capMax := preset.MAX_EFFECTIVE_BALANCE.toNat
         effectiveAt ⟨z.fork, settled⟩ i = EB ∧ effectiveAt ⟨z.fork, updated⟩ i = later ∧
         bal ≤ rewarded ∧ (v.slashed = false → bal = rewarded) ∧
+        -- Either it does not rise, which includes a fall, or it rises above the upward band.
         (later ≤ EB ∨ (EB + preset.upwardBand < bal ∧ later ≤ bal ∧ later ≤ capMax)) ∧
-        (isActiveValidator v (getCurrentEpoch z.state) = true → v.slashed = false → EB ≤ capMax →
-          preset.IncrementWithinUpwardBand → EB ≤ later +
+        -- The fall needs the validator unslashed, within the cap and the bands, and reads `W`.
+        (v.slashed = false → EB ≤ capMax → preset.IncrementWithinUpwardBand → EB ≤ later +
             (if EB ≤ rewarded + preset.downwardBand then 0 else
               EB - (rewarded - rewarded % preset.EFFECTIVE_BALANCE_INCREMENT.toNat))) := by
   obtain ⟨s, cached, after, sum, cache, epoch, written⟩ := crossingEpoch edge fixed next
@@ -138,22 +138,7 @@ theorem preElectraCrossing {g z z' : ForkedBeaconState preset}
   have resetBalances := resetEdge.balances_eq ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
   have updatedEq : processEffectiveBalanceUpdates reset = .ok updated := action_cases.mp updatedOk
   -- The stages after the update keep the registry.
-  have tailValidators : after.validators = updated.validators := by
-    obtain _ | ⟨one, tail⟩ := tail
-    obtain _ | ⟨two, tail⟩ := tail
-    obtain _ | ⟨three, tail⟩ := tail
-    obtain _ | ⟨four, tail⟩ := tail
-    obtain _ | ⟨five, tail⟩ := tail
-    obtain _ | ⟨six, tail⟩ := tail
-    obtain _ | ⟨seven, tail⟩ := tail
-    cases tail
-    exact ((action_cases.mp seven).validators_eq ⟨nofun, nofun, nofun⟩).trans <|
-      ((action_cases.mp six).validators_eq ⟨nofun, nofun, nofun⟩).trans <|
-      ((action_cases.mp five).validators_eq ⟨nofun, nofun, nofun⟩).trans <|
-      ((action_cases.mp four).validators_eq ⟨nofun, nofun, nofun⟩).trans <|
-      ((action_cases.mp three).validators_eq ⟨nofun, nofun, nofun⟩).trans <|
-      ((action_cases.mp two).validators_eq ⟨nofun, nofun, nofun⟩).trans
-      ((action_cases.mp one).validators_eq ⟨nofun, nofun, nofun⟩)
+  have tailValidators : after.validators = updated.validators := (balanceDrift_late tail).1
   intro i v found
   dsimp only
   -- The validator reaches the update with its effective balance, credentials and flag.
@@ -208,29 +193,16 @@ theorem preElectraCrossing {g z z' : ForkedBeaconState preset}
       rw [same.2.2.2, unslashed] at flag
       exact absurd flag Bool.false_ne_true
     · rfl
+  -- The update reads the balance after the slashings.
+  have rise := processEffectiveBalanceUpdates_rise updatedEq atReset
+  simp only [withdrawalMaxEffectiveBalance, noElectra, ↓reduceIte, same.2.1] at rise
   rw [effectiveBefore, effectiveReset, effectiveUpdated, effectiveAfter, balanceReset,
     rewardedValue]
-  refine ⟨rfl, rfl, lowered, unchanged, ?_, fun _ unslashed capped bands => ?_⟩
-  · -- The update keeps the effective balance or rounds the balance down within the cap.
-    rcases updatedEffectiveBalance_split computed with ⟨rfl, -, -⟩ | ⟨rfl, crossed⟩
-    · exact .inl (Nat.le_refl _)
-    · rw [UInt64.toNat_min, toNat_rounded]
-      have := Nat.mod_le balance.toNat preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-      have := Nat.min_le_left (balance.toNat - balance.toNat %
-        preset.EFFECTIVE_BALANCE_INCREMENT.toNat) preset.MAX_EFFECTIVE_BALANCE.toNat
-      rcases crossed with down | up
-      · exact .inl (by omega)
-      · exact .inr ⟨up, by omega, Nat.min_le_right _ _⟩
-  · -- An unslashed validator updates from its balance after the rewards.
-    rw [← unchanged unslashed]
-    have increment := bands.1
-    have band := bands.2
-    rcases updatedEffectiveBalance_split computed with ⟨rfl, -, -⟩ | ⟨rfl, crossed⟩
-    · exact Nat.le_add_right _ _
-    · rw [UInt64.toNat_min, toNat_rounded]
-      have := Nat.mod_lt balance.toNat increment
-      have := Nat.mod_le balance.toNat preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-      generalize balance.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = r at *
-      split <;> omega
+  rw [effectiveUpdated, balanceReset] at rise
+  refine ⟨rfl, rfl, lowered, unchanged, rise, fun unslashed capped bands => ?_⟩
+  -- An unslashed validator falls by at most the gap below its balance after the rewards.
+  have fall := updatedEffectiveBalance_fall bands (UInt64.le_iff_toNat_le.mpr capped) computed
+  rw [unchanged unslashed] at fall
+  exact fall
 
 end EthLib.Consensus
