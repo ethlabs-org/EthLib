@@ -37,6 +37,13 @@ open Base Uint64
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
+/-- A run inside one epoch preserves the active balance read, including its errors. -/
+theorem Run.totalActiveBalance_of_same_epoch {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (same : getCurrentEpoch y.state = getCurrentEpoch x.state) :
+    getTotalActiveBalance y.state = getTotalActiveBalance x.state :=
+  DirectSafety.total_active_congr ((activeKept_of_chainSteps tail.chainSteps).mono
+    (getCurrentEpoch_le_activityFixedEpoch _)) same (tail.effectiveKept_of_same_epoch same)
+
 /-- The active effective balances of a state as a natural number, at least one increment.
 
 It sums over the positions of the registry that are active in the current epoch.
@@ -533,6 +540,37 @@ theorem Run.fork_eq_of_same_epoch {x y : ForkedBeaconState preset}
     | slot ok =>
       obtain ⟨cached, next, -, rfl⟩ := advanceSlotAcross_of_same_epoch ok (same.trans midEpoch.symm)
       exact prior
+
+/-- Old validators have the same base reward after justification as on the other branch. -/
+theorem baseRewardAtJustification {R z P : ForkedBeaconState preset} {J : BeaconState preset z.fork}
+    (toZ : Run config checks R z) (toP : Run config checks R P)
+    (epochZ : getCurrentEpoch z.state = getCurrentEpoch R.state)
+    (epochP : getCurrentEpoch P.state = getCurrentEpoch R.state)
+    (epochJ : getCurrentEpoch J = getCurrentEpoch z.state)
+    (registry : J.validators = z.state.validators)
+    {v : ValidatorIndex} (old : v.toNat < R.state.validators.data.size) {t b : Gwei}
+    (total : getTotalActiveBalance J = .ok t) (read : getBaseReward J t v = .ok b) :
+    getBaseReward P.state ((getTotalActiveBalance P.state).toOption.getD 0) v = .ok b := by
+  have totalJ : getTotalActiveBalance J = getTotalActiveBalance z.state := by
+    unfold getTotalActiveBalance getActiveValidatorIndicesChecked getTotalBalance
+    rw [epochJ]
+    simp only [registry]
+  rw [totalJ, toZ.totalActiveBalance_of_same_epoch epochZ,
+    ← toP.totalActiveBalance_of_same_epoch epochP] at total
+  rw [total]
+  have iz := Nat.lt_of_lt_of_le old toZ.registryLifecycle.size_le
+  have ip := Nat.lt_of_lt_of_le old toP.registryLifecycle.size_le
+  have eff := (toP.effectiveKept_of_same_epoch epochP _ old).trans
+    (toZ.effectiveKept_of_same_epoch epochZ _ old).symm
+  have keys : (P.state.validators.data[v.toNat]?).map (·.effectiveBalance) =
+      (J.validators.data[v.toNat]?).map (·.effectiveBalance) := by
+    simp only [effectiveAt, Array.getElem?_eq_getElem ip, Array.getElem?_eq_getElem iz,
+      Option.map_some, Option.getD_some] at eff
+    simp only [registry, Array.getElem?_eq_getElem ip, Array.getElem?_eq_getElem iz,
+      Option.map_some]
+    exact congrArg some (UInt64.toNat_inj.mp eff)
+  have forks := (toP.fork_eq_of_same_epoch epochP).trans (toZ.fork_eq_of_same_epoch epochZ).symm
+  exact (getBaseReward_congr ip keys (by rw [forks])).trans read
 
 /-- Inside one epoch, from Altair, the keys of the current sync committee stay.
 

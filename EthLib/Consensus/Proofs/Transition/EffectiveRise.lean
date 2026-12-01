@@ -16,6 +16,7 @@ public import EthLib.Consensus.Proofs.Transition.BranchLedger
 import EthLib.Consensus.Proofs.Transition.PreElectraCrossing
 import EthLib.Consensus.Proofs.Transition.Totality.FlagsActive
 import EthLib.Base.Proofs.Forall2
+import Mathlib.Order.Interval.Finset.Nat
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaised
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.ChainRoots
@@ -89,6 +90,54 @@ private theorem inclusionRead {g z : ForkedBeaconState preset} (genesis : Genesi
   simp only [Bool.false_eq_true, ↓reduceIte] at target
   rw [← slot, target, ← prev] at active
   exact ⟨active, by rwa [target, ← prev] at low, high, block⟩
+
+/-- Positive recipients of either kind share the block slots of at most two epochs. -/
+private theorem recipientWindow {g z : ForkedBeaconState preset} (history : Run config checks g z)
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) (A : Finset ValidatorIndex)
+    (seen : ∀ v ∈ A, ∃ k, (getPreviousEpoch z.state).toNat * preset.SLOTS_PER_EPOCH.toNat ≤ k ∧
+      k ≤ z.state.slot.toNat ∧ history.ReadsBlockProposer k v) :
+    A.card ≤ 2 * preset.SLOTS_PER_EPOCH.toNat := by
+  classical
+  let first := (getPreviousEpoch z.state).toNat * preset.SLOTS_PER_EPOCH.toNat
+  let slot (v : ValidatorIndex) := if member : v ∈ A then (seen v member).choose else 0
+  have hit {v} (member : v ∈ A) : first ≤ slot v ∧ slot v ≤ z.state.slot.toNat ∧
+      history.ReadsBlockProposer (slot v) v := by
+    simpa only [slot, dite_eq_left member] using (seen v member).choose_spec
+  have counted := Finset.card_le_card_of_injOn (s := A) (t := Finset.Icc first z.state.slot.toNat)
+    slot (fun v mem => Finset.mem_Icc.mpr ⟨(hit mem).1, (hit mem).2.1⟩)
+    (fun v mem w other eq => history.readsBlockProposer_unique (hit mem).2.2 (eq ▸ (hit other).2.2))
+  have previous := getPreviousEpoch_toNat z.state
+  have epochLe : (getCurrentEpoch z.state).toNat ≤ (getPreviousEpoch z.state).toNat + 1 := by omega
+  have bound := Nat.mul_le_mul_right preset.SLOTS_PER_EPOCH.toNat epochLe
+  rw [Nat.add_mul, Nat.one_mul] at bound
+  have last := Nat.lt_div_mul_add (a := z.state.slot.toNat) positive
+  rw [← getCurrentEpoch_toNat z.state] at last
+  simp only [Nat.card_Icc, first] at counted
+  omega
+
+/-- A proposer share spends at most the base of its signer, counted once across all recipients. -/
+private theorem inclusionBudget (shares : List (ValidatorIndex × PendingAttestation preset × Gwei))
+    (recipients : Finset ValidatorIndex) (previous : Finset Nat) (base : Nat → Nat)
+    (distinct : (shares.map fun s => s.1.toNat).Nodup)
+    (priced : ∀ s ∈ shares, s.1.toNat ∈ previous ∧ s.2.2.toNat ≤ base s.1.toNat) :
+    ∑ w ∈ recipients, (shares.map fun s => if s.2.1.proposerIndex = w then
+        s.2.2.toNat / preset.PROPOSER_REWARD_QUOTIENT.toNat else 0).sum ≤
+      ∑ i ∈ previous, base i := by
+  classical
+  induction shares generalizing previous with
+  | nil => simp
+  | cons s rest ih =>
+    obtain ⟨unused, tail⟩ := List.nodup_cons.mp distinct
+    obtain ⟨inside, weight⟩ := priced s List.mem_cons_self
+    have later := ih (previous.erase s.1.toNat) tail fun t mem => by
+      have ne : t.1.toNat ≠ s.1.toNat := fun eq => unused (List.mem_map.mpr ⟨t, mem, eq⟩)
+      exact ⟨Finset.mem_erase.mpr ⟨ne, (priced t (List.mem_cons_of_mem _ mem)).1⟩,
+        (priced t (List.mem_cons_of_mem _ mem)).2⟩
+    -- Only the actual proposer can receive the first signer's share.
+    simp only [List.map_cons, List.sum_cons, Finset.sum_add_distrib, Finset.sum_ite_eq]
+    rw [← Finset.add_sum_erase _ _ inside]
+    exact Nat.add_le_add (by split <;> first | exact (Nat.div_le_self _ _).trans weight | omega)
+      later
 
 open ConsolidationQueueRise in
 /-- Inside one epoch from Altair, the queue keeps its property. -/

@@ -198,6 +198,52 @@ private theorem delayAtJustification {R z P : ForkedBeaconState preset}
   rw [UInt64.toNat_sub_of_le _ _ settled, UInt64.toNat_sub_of_le _ _ settledP, epochs]
   exact Nat.sub_le_sub_left (UInt64.le_iff_toNat_le.mp later) _
 
+/-- Before Altair the crossing reads its fall gap after charging only the epoch penalties. -/
+private theorem crossingFallBeforeAltair {R z z' P : ForkedBeaconState preset}
+    (toZ : Run config checks R z) (toP : Run config checks R P)
+    (epochZ : getCurrentEpoch z.state = getCurrentEpoch R.state)
+    (epochP : getCurrentEpoch P.state = getCurrentEpoch R.state) (inv : Invariant z.state)
+    (edge : advanceSlotAcross config checks z = .ok z')
+    (next : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch z.state).toNat + 1)
+    (fixed : z'.fork = z.fork) (early : z.fork < .altair) (bands : preset.IncrementWithinUpwardBand)
+    {i : ValidatorIndex} (old : i.toNat < R.state.validators.data.size) {v : Validator}
+    (found : z.state.validators.data[i.toNat]? = some v) (clear : v.slashed = false)
+    (capped : effectiveAt z i.toNat ≤ preset.MAX_EFFECTIVE_BALANCE.toNat) :
+    let b := ((getBaseReward P.state
+      ((getTotalActiveBalance P.state).toOption.getD 0) i).toOption.getD 0).toNat
+    let d := ((getFinalityDelay P.state).toOption.getD 0).toNat
+    let idle := if preset.MIN_EPOCHS_TO_INACTIVITY_PENALTY.toNat < d then
+        4 * b + effectiveAt P i.toNat * d /
+          (parameters preset P.fork).INACTIVITY_PENALTY_QUOTIENT.toNat else 0
+    ∃ W : BeaconState preset z.fork, actualBalanceAt z i.toNat ≤
+        actualBalanceAt ⟨z.fork, W⟩ i.toNat + 3 * b + idle ∧ effectiveAt z i.toNat ≤
+        effectiveAt z' i.toNat + fallGap preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+          preset.downwardBand (effectiveAt z i.toNat) (actualBalanceAt ⟨z.fork, W⟩ i.toNat) := by
+  intro b d idle
+  obtain ⟨_, cached, J, scored, W, _, _, _, _, _, _, _, _, _, cache, _, _, just, _, rewards,
+    _, _, _, _, _, _, _, _, registry, balances, phase, point⟩ :=
+    preElectraCrossing edge next fixed (Nat.lt_trans early (by decide))
+  refine ⟨W, ?_, (point i.toNat v found).2.2.2.2.2 clear capped bands⟩
+  rw [(phase early).1] at rewards
+  have justOk : processJustificationAndFinalization cached = .ok J :=
+    EpochStage.action_cases.mp just
+  have ej : getCurrentEpoch J = getCurrentEpoch z.state := congrArg (computeEpochAtSlot preset)
+    ((processJustificationAndFinalization_slot justOk).trans (frame_processSlot cache).slot)
+  have atJ : J.validators.data[i.toNat]? = some v := registry ▸ found
+  obtain ⟨inside, val⟩ := Array.getElem?_eq_some_iff.mp atJ
+  have bound := phase0Penalty early (EpochStage.action_cases.mp rewards) inside (base := b)
+    (fun t r h read => by
+      simp only [Nat.toUInt64_eq, UInt64.ofNat_toNat] at read
+      dsimp only [b]
+      rw [baseRewardAtJustification toZ toP epochZ epochP ej registry old h read]
+      exact Nat.le_refl _) (delayAtJustification toZ toP epochZ epochP inv cache justOk)
+  have ef : effectiveAt P i.toNat = v.effectiveBalance.toNat := calc
+    _ = effectiveAt z i.toNat := (toP.effectiveKept_of_same_epoch epochP _ old).trans
+      (toZ.effectiveKept_of_same_epoch epochZ _ old).symm
+    _ = _ := by simp [effectiveAt, found]
+  have forks := (toP.fork_eq_of_same_epoch epochP).trans (toZ.fork_eq_of_same_epoch epochZ).symm
+  simpa only [actualBalanceAt, balances, idle, val, ef, forks, d] using bound
+
 /-- From Altair, take an epoch transition from a registry within its limit.
 
 Take a validator active in its epoch and not slashed, with its effective balance within its largest.
@@ -2255,10 +2301,7 @@ theorem effectiveFall_le
   have totalAt : ∀ {w : ForkedBeaconState preset} (run : Run config checks R w),
       getCurrentEpoch w.state = getCurrentEpoch R.state →
       getTotalActiveBalance w.state = getTotalActiveBalance R.state :=
-    fun run same => DirectSafety.total_active_congr
-      ((activeKept_of_chainSteps run.chainSteps).mono
-        (getCurrentEpoch_le_activityFixedEpoch _)) same
-      (run.effectiveKept_of_same_epoch same)
+    fun run => run.totalActiveBalance_of_same_epoch
   have totalP : getTotalActiveBalance state = getTotalActiveBalance R.state :=
     totalAt (boundary.append tailP) callEpoch
   -- The validators that the boundary block pays from the queue.
