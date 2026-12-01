@@ -1775,6 +1775,19 @@ private def runQueuePaid {x : ForkedBeaconState preset} :
   | _, .nil, _ => 0
   | _, .snoc pre step, v => runQueuePaid pre v + stepQueuePaid step v
 
+/-- No block before Electra can pay from the partial-withdrawal queue. -/
+private theorem runQueuePaid_legacy {x y : ForkedBeaconState preset} (r : Run config checks x y)
+    (early : y.fork < .pectra) (v : ValidatorIndex) : runQueuePaid r v = 0 := by
+  induction r with
+  | nil => rfl
+  | snoc pre step ih =>
+    have zero := ih (Nat.lt_of_le_of_lt step.chainStep.fork_le early)
+    cases step with
+    | slot => simpa only [runQueuePaid, stepQueuePaid, Nat.add_zero] using zero
+    | block =>
+      simp only [runQueuePaid, zero, stepQueuePaid, blockQueuePaid, Nat.zero_add]
+      exact dite_eq_right (Nat.not_le_of_lt early)
+
 /-- Inside one epoch from Electra, take a run.
 
 The queue of its last state is the queue of its first state, less a prefix. -/
@@ -2174,6 +2187,52 @@ private theorem reach_invariant {g x : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (run : Run config checks g x) :
     Invariant x.state :=
   run.invariant genesis.invariant
+
+/-- Within one legacy epoch only the sync penalties can debit an unslashed voter's floor. -/
+private theorem legacyRunFloor {g x y : ForkedBeaconState preset}
+    (genesis : Genesis config checks g)
+    (history : Run config checks g x) (tail : Run config checks x y) (early : y.fork < .pectra)
+    (same : getCurrentEpoch y.state = getCurrentEpoch x.state) (caps : CapOrder preset)
+    {i : ValidatorIndex} (active : isActiveAt x.state (getCurrentEpoch x.state) i.toNat = true)
+    (clear : ∀ w, y.state.validators.data[i.toNat]? = some w → w.slashed = false) {sync : Nat}
+    (price : ∀ {w : ForkedBeaconState preset}, Run config checks x w →
+      getCurrentEpoch w.state = getCurrentEpoch x.state → ∀ a : .altair ≤ w.fork,
+      syncSeats w.state a i.toNat * ((syncParticipantReward w.state).toOption.getD 0).toNat ≤
+        sync) :
+    min (actualBalanceAt x i.toNat) (effectiveAt x i.toNat) ≤
+      actualBalanceAt y i.toNat + tail.blockCount * sync := by
+  have within := y.state.registryWithinLimit_of_lt (Nat.lt_trans early (by decide))
+  obtain ⟨v, atX, _⟩ := isActiveAt_eq_true_iff.mp active
+  have inside := (Array.getElem?_eq_some_iff.mp atX).1
+  have earlyX : x.fork < .pectra := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early
+  obtain ⟨extra, floor, paid, _⟩ := run_floor tail within same (EB := effectiveAt x i.toNat)
+    (S := sync) clear (by
+      intro f s t engine signed ok pre post _ epochS clean
+      have forkEq : f = x.fork := pre.fork_eq_of_same_epoch epochS
+      have earlyF : f < .pectra := forkEq.symm ▸ earlyX
+      have isActive := ((activeKept_of_chainSteps pre.chainSteps) _
+        (getCurrentEpoch_le_activityFixedEpoch _) i.toNat).trans active
+      obtain ⟨w, atS, activeS⟩ := isActiveAt_eq_true_iff.mp isActive
+      have inv := (history.append pre).invariant genesis.invariant
+      have ordered := inv.exitsOrdered w (Array.mem_of_getElem? atS)
+      simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at activeS
+      have block := (applySignedBlock_ok ok).2.1
+      have bound := legacyBlockFloor earlyF inv.balancesMatch block atS
+        (epochS ▸ UInt64.lt_of_lt_of_le activeS.2 ordered)
+        ((history.append pre).effectiveBalance_capped genesis caps w (Array.mem_of_getElem? atS))
+        clean
+      have eff := pre.effectiveKept_of_same_epoch epochS i.toNat inside
+      simp only [effectiveAt, atS, Option.map_some, Option.getD_some] at eff
+      rw [eff] at bound
+      apply bound.trans
+      apply Nat.le_trans _ (Nat.le_add_right _ _)
+      apply Nat.add_le_add_left
+      split
+      · next a => exact price post (by simpa only [getCurrentEpoch, processBlock_slot block]
+          using epochS) a
+      · exact Nat.zero_le _)
+  rw [runQueuePaid_legacy tail early i] at paid
+  omega
 
 /-- Justification and finalization keep the registry, the balances, the slot and the scores. -/
 private theorem justification_same {f : Fork} {s t : BeaconState preset f}
@@ -2743,5 +2802,198 @@ theorem effectiveFall_le
         fallGap_anti preset.EFFECTIVE_BALANCE_INCREMENT.toNat preset.downwardBand EB covered
       have two := fallGap_sub increment preset.downwardBand EB low c
       exact fall_credit_arith fallZ gapTrue one two (by rw [effV]; exact hc)
+
+/-- Before Electra the two branches bound the voter's fall without a queued withdrawal. -/
+theorem effectiveFall_le_beforeElectra {g R T P y : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g R)
+    (boundary : Run config checks R T) (tailP : Run config checks T P)
+    (tailS : Run config checks T y) (caps : CapOrder preset)
+    (bands : preset.IncrementWithinUpwardBand)
+    (down : ∀ (i : Nat) (v : Validator) (b : Gwei),
+      R.state.validators.data[i]? = some v → R.state.balances.data[i]? = some b →
+      v.effectiveBalance.toNat ≤ b.toNat + preset.downwardBand)
+    (early : P.fork < .pectra) (fixed : y.fork = P.fork)
+    (boundaryEpoch : getCurrentEpoch T.state = getCurrentEpoch R.state)
+    (callEpoch : getCurrentEpoch P.state = getCurrentEpoch R.state)
+    (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
+    {m n : Nat} (counted : boundary.blockCount + m ≤ n) (credit : ValidatorIndex → Nat) :
+    let state := P.state
+    let epoch := getCurrentEpoch state
+    let inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+    let slots := preset.SLOTS_PER_EPOCH.toNat
+    let p := parameters preset P.fork
+    let validator (i : ℕ) := state.validators.data[i]?
+    let effective (i : ℕ) := balanceAt state i
+    let actual (i : ℕ) := ((state.balances.data[i]?).map (·.toNat)).getD 0
+    let current (i : ℕ) := isActiveAt state epoch i
+    let totalGwei := (getTotalActiveBalance state).toOption.getD 0
+    let base (i : ℕ) := ((getBaseReward state totalGwei (UInt64.ofNat i)).toOption.getD 0).toNat
+    let seatReward := if .altair ≤ P.fork then ((syncParticipantReward state).toOption.getD 0).toNat
+      else 0
+    let seats (i : ℕ) := if altair : .altair ≤ P.fork then
+        ((state.currentSyncCommittee altair).value.pubkeys.toList.filter fun key =>
+          (validator i).any (·.pubkey == key)).length
+      else 0
+    let sync (i : ℕ) := seats i * seatReward
+    let score (i : ℕ) := if altair : .altair ≤ P.fork then
+        (((state.inactivityScores altair).data[i]?).map (·.toNat)).getD 0 else 0
+    let delay := ((getFinalityDelay state).toOption.getD 0).toNat
+    let inactivity (i : ℕ) := if .altair ≤ P.fork then
+        effective i * (score i + config.INACTIVITY_SCORE_BIAS.toNat) /
+          (config.INACTIVITY_SCORE_BIAS.toNat * p.INACTIVITY_PENALTY_QUOTIENT.toNat)
+      else if preset.MIN_EPOCHS_TO_INACTIVITY_PENALTY.toNat < delay then
+        4 * base i + effective i * delay / p.INACTIVITY_PENALTY_QUOTIENT.toNat
+      else 0
+    let penalty (i : ℕ) :=
+      (if .altair ≤ P.fork then base i else 3 * base i) + inactivity i + slots * sync i
+    let syncP (i : ℕ) := n * sync i
+    let partials (i : ℕ) := if electra : .pectra ≤ T.fork then
+        (((T.state.pendingPartialWithdrawals electra).data.toList.filter fun w =>
+          w.validatorIndex.toNat = i ∧ w.withdrawableEpoch ≤ epoch).map (·.amount.toNat)).sum
+      else 0
+    let fall (i : ℕ) :=
+      let low := min (actual i - syncP i) (effective i) - (partials i + penalty i)
+      if effective i ≤ low + preset.downwardBand then 0 else effective i - (low - low % inc)
+    let maskCap := if .pectra ≤ P.fork then
+        preset.MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP.toNat *
+          (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat - preset.MIN_ACTIVATION_BALANCE.toNat)
+      else 0
+    (∀ v : ValidatorIndex,
+      actualBalanceAt P v.toNat ≤ actualBalanceAt T v.toNat + m * sync v.toNat + credit v) →
+    ∃ (below : ValidatorIndex → ℕ) (owed : Finset ValidatorIndex),
+      (∀ v, v ∉ owed → below v = 0) ∧ ∑ v ∈ owed, below v ≤ maskCap ∧
+      ∀ v : ValidatorIndex, current v.toNat = true →
+        ((y.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false →
+        effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat +
+          (if credit v = 0 then 0
+           else inc + 2 * preset.downwardBand + syncP v.toNat + min (credit v) (below v)) := by
+  intro state epoch inc slots p validator effective actual current totalGwei base seatReward seats
+    sync score delay inactivity penalty syncP partials fall maskCap creditBound
+  refine ⟨0, ∅, fun _ _ => rfl, by simp, ?_⟩
+  intro i active clear
+  have tp := callEpoch.trans boundaryEpoch.symm
+  obtain ⟨z, z', toZ, edge, post, ez, ey⟩ := tailS.split_next (by rwa [boundaryEpoch])
+  have tz := toZ.fork_eq_of_same_epoch ez
+  have pt := tailP.fork_eq_of_same_epoch tp
+  have zf := (post.fork_eq_of_same_epoch ey.symm).symm.trans (fixed.trans (pt.trans tz.symm))
+  have earlyZ : z.fork < .pectra := by rw [tz, ← pt]; exact early
+  have earlyT : T.fork < .pectra := pt ▸ early
+  have ezR := ez.trans boundaryEpoch
+  have nz : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch z.state).toNat + 1 := by
+    rw [ey, ezR]; exact next
+  have clearY : ∀ v, y.state.validators.data[i.toNat]? = some v → v.slashed = false := by
+    intro v read; simpa [read] using clear
+  have clearZ := unslashed_before (Step.slot edge).slashedPersistence
+    (unslashed_before post.slashedPersistence clearY)
+  have activeR : isActiveAt R.state (getCurrentEpoch R.state) i.toNat = true := by
+    rw [← (activeKept_of_chainSteps (boundary.append tailP).chainSteps) _
+      (getCurrentEpoch_le_activityFixedEpoch _) i.toNat, ← callEpoch]; exact active
+  obtain ⟨vR, readR, _⟩ := isActiveAt_eq_true_iff.mp activeR
+  have old := (Array.getElem?_eq_some_iff.mp readR).1
+  have activity {w : ForkedBeaconState preset} (r : Run config checks R w)
+      (e : getCurrentEpoch w.state = getCurrentEpoch R.state) :
+      isActiveAt w.state (getCurrentEpoch w.state) i.toNat = true := by
+    rw [e]; exact ((activeKept_of_chainSteps r.chainSteps) _
+      (getCurrentEpoch_le_activityFixedEpoch _) _).trans activeR
+  obtain ⟨vZ, readZ, _⟩ := isActiveAt_eq_true_iff.mp (activity (boundary.append toZ) ezR)
+  have effectiveP : effective i.toNat = effectiveAt R i.toNat :=
+    (boundary.append tailP).effectiveKept_of_same_epoch callEpoch _ old
+  have effectiveT := boundary.effectiveKept_of_same_epoch boundaryEpoch _ old
+  have effectiveZ := (boundary.append toZ).effectiveKept_of_same_epoch ezR _ old
+  have atZ' := Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp readZ).1
+    (Run.nil.snoc (.slot edge)).registryLifecycle.size_le
+  have effectiveY := post.effectiveKept_of_same_epoch ey.symm i.toNat atZ'
+  have histZ := (history.append boundary).append toZ
+  have cap := histZ.effectiveBalance_capped genesis caps vZ (Array.mem_of_getElem? readZ)
+  have capped : effectiveAt z i.toNat ≤ preset.MAX_EFFECTIVE_BALANCE.toNat := by
+    have off : ¬ .pectra ≤ z.fork := Nat.not_le_of_lt earlyZ
+    simpa [effectiveAt, readZ, withdrawalMaxEffectiveBalance, off] using
+      UInt64.le_iff_toNat_le.mp cap
+  let ep := (if .altair ≤ P.fork then base i.toNat else 3 * base i.toNat) + inactivity i.toNat
+  obtain ⟨W, charged, gap⟩ : ∃ W : BeaconState preset z.fork, actualBalanceAt z i.toNat ≤
+      actualBalanceAt ⟨z.fork, W⟩ i.toNat + ep ∧ effectiveAt z i.toNat ≤ effectiveAt z' i.toNat +
+        fallGap inc preset.downwardBand (effectiveAt z i.toNat)
+          (actualBalanceAt ⟨z.fork, W⟩ i.toNat) := by
+    by_cases a : .altair ≤ P.fork
+    · simpa only [ep, a, ↓reduceIte, inactivity, score, ↓reduceDIte, state, p, base, totalGwei,
+        effective, balanceAt, effectiveAt, Nat.add_assoc, UInt64.ofNat_toNat] using
+        crossingFallFromAltair toZ tailP ez tp edge nz zf earlyZ a bands
+          (Nat.lt_of_lt_of_le old boundary.registryLifecycle.size_le) readZ (clearZ _ readZ) capped
+    · have h : z.fork < .altair := by rw [tz, ← pt]; exact Nat.lt_of_not_le a
+      simpa only [ep, a, ↓reduceIte, inactivity, delay, state, p, base, totalGwei,
+        effective, balanceAt, effectiveAt, Nat.add_assoc, UInt64.ofNat_toNat] using
+        crossingFallBeforeAltair toZ tailP ez tp (histZ.invariant genesis.invariant) edge nz zf h
+          bands (Nat.lt_of_lt_of_le old boundary.registryLifecycle.size_le) readZ
+          (clearZ _ readZ) capped
+  have price {w : ForkedBeaconState preset} (r : Run config checks R w)
+      (ew : getCurrentEpoch w.state = getCurrentEpoch R.state) (aw : .altair ≤ w.fork) :
+      syncSeats w.state aw i.toNat * ((syncParticipantReward w.state).toOption.getD 0).toNat ≤
+        sync i.toNat := by
+    have ar : .altair ≤ R.fork := r.fork_eq_of_same_epoch ew ▸ aw
+    have rp := boundary.append tailP
+    have ap : .altair ≤ P.fork := (rp.fork_eq_of_same_epoch callEpoch).symm ▸ ar
+    obtain ⟨_, readW, keyW⟩ := validators_getElem?_of_validatorKeys_prefix
+      (validatorKeys_prefix_and_distinct_of_chainSteps r.chainSteps).1 readR
+    obtain ⟨_, readP, keyP⟩ := validators_getElem?_of_validatorKeys_prefix
+      (validatorKeys_prefix_and_distinct_of_chainSteps rp.chainSteps).1 readR
+    have seatEq := seats_eq (i := i.toNat) aw ap
+      ((r.currentSyncCommittee_eq_of_same_epoch ew aw ar).trans
+        (rp.currentSyncCommittee_eq_of_same_epoch callEpoch ap ar).symm)
+      (by simp [readW, readP, keyW, keyP])
+    have rewardEq : syncParticipantReward w.state = syncParticipantReward P.state := by
+      unfold syncParticipantReward
+      rw [r.totalActiveBalance_of_same_epoch ew, rp.totalActiveBalance_of_same_epoch callEpoch]
+    rw [rewardEq, seatEq]
+    simp only [sync, seats, validator, seatReward, state, ap, ↓reduceDIte, ↓reduceIte]
+    rfl
+  have fr := legacyRunFloor genesis history boundary earlyT boundaryEpoch caps activeR
+    (unslashed_before tailS.slashedPersistence clearY) (fun r ew aw => price r ew aw)
+  have ft := legacyRunFloor genesis (history.append boundary) toZ earlyZ ez caps
+    (activity boundary boundaryEpoch) clearZ
+    (fun r ew aw => price (boundary.append r) (ew.trans boundaryEpoch) aw)
+  have inv := history.invariant genesis.invariant
+  have readB := Array.getElem?_eq_getElem (xs := R.state.balances.data) (i := i.toNat)
+    (by rw [inv.balancesMatch]; exact old)
+  have hys := down _ _ _ readR readB
+  have band : effectiveAt R i.toNat ≤ actualBalanceAt R i.toNat + preset.downwardBand := by
+    simpa [effectiveAt, actualBalanceAt, readB, readR] using hys
+  have slotsPos : 0 < slots := by
+    by_contra! h
+    have zero : preset.SLOTS_PER_EPOCH.toNat = 0 := Nat.eq_zero_of_le_zero h
+    have a := getCurrentEpoch_toNat y.state
+    have b := getCurrentEpoch_toNat R.state
+    rw [zero, Nat.div_zero] at a b; omega
+  have blocks : toZ.blockCount ≤ slots := by
+    simpa only [ez, Nat.add_sub_cancel_left, Nat.one_mul] using toZ.blockCount_le_epochs slotsPos
+  have budget := Nat.mul_le_mul_right (sync i.toNat) blocks
+  have pulled := Nat.mul_le_mul_right (sync i.toNat) counted
+  rw [Nat.add_mul] at pulled
+  have cb := creditBound i
+  have part : partials i.toNat = 0 := dite_eq_right (Nat.not_le_of_lt earlyT)
+  change effective i.toNat - effectiveAt y i.toNat ≤ fallGap inc preset.downwardBand
+    (effective i.toNat) (min (actualBalanceAt P i.toNat - n * sync i.toNat) (effective i.toNat) -
+      (partials i.toNat + (ep + slots * sync i.toNat))) + _
+  rw [effectiveP, effectiveY, part, Nat.zero_add]
+  simp only [effectiveT] at ft
+  rw [effectiveZ] at gap
+  generalize he : effectiveAt R i.toNat = eb at *
+  let low := min (actualBalanceAt P i.toNat - n * sync i.toNat) eb - (ep + slots * sync i.toNat)
+  let ref := min (actualBalanceAt T i.toNat) eb - (ep + slots * sync i.toNat)
+  have enough : ref ≤ actualBalanceAt ⟨z.fork, W⟩ i.toNat := by dsimp [ref]; omega
+  have anti := fallGap_anti inc preset.downwardBand eb enough
+  change eb - effectiveAt z' i.toNat ≤ fallGap inc preset.downwardBand eb low + _
+  by_cases zero : credit i = 0
+  · simp only [zero, ↓reduceIte, Nat.add_zero]
+    have cover : low ≤ ref := by dsimp [low, ref]; omega
+    have := fallGap_anti inc preset.downwardBand eb cover
+    omega
+  · simp only [zero, ↓reduceIte, Pi.zero_apply, Nat.min_zero, Nat.add_zero, syncP]
+    let c := min (credit i) (preset.downwardBand + n * sync i.toNat)
+    have cover : low - c ≤ ref := by dsimp [low, c, ref]; omega
+    have one := fallGap_anti inc preset.downwardBand eb cover
+    have two := fallGap_sub bands.1 preset.downwardBand eb low c
+    have result := fall_credit_arith (q := 0) gap anti one two
+      (show min (credit i) (preset.downwardBand + 0 + n * sync i.toNat) = c by simp [c])
+    simpa only [Nat.min_zero, Nat.add_zero] using result
 
 end EthLib.Consensus

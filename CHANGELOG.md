@@ -32,6 +32,9 @@ Not yet released.
 
 - The pre-Electra block floor uses `capped_processBlockExecution` for payload withdrawals and `BlockCredits.legacyOperations_balance` for the operations of an unslashed validator.
   The only other debit is the sync penalty for that validator's committee seats.
+  `effectiveFall_le_beforeElectra` bounds a current unslashed voter's fall across either legacy branch.
+  It reads the sync price at the call and counts the blocks of the boundary run without a one-block limit.
+  The queued withdrawal amount is zero and the set of its recipients is empty.
 
 - In Lean, `preElectraCrossing` (`Consensus/Proofs/Transition/PreElectraCrossing.lean`) reads a slot that ends an epoch before Electra, in the same fork, at each validator (part of [#2056](https://github.com/ethereum/EthLib/issues/2056)).
   It takes only the slot step, the next epoch, an unchanged fork and a fork before Electra.
