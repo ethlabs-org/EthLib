@@ -13,6 +13,9 @@ Not yet released.
   `Run.readsBlockProposer_append` lifts the read from either side of a run; `Run.readsBlockProposer_unique` identifies two reads at one slot.
   `processBlock_pendingTrace` locates the two slashing folds before the votes, and `blockPendingReads` identifies each appended vote's proposer and slot.
   `Run.pendingProvenance` traces either pending array back to such a block on the run from genesis, including after epoch rotation.
+  `Run.balanceCorrections_beforeElectra` uses the append lemma to carry block reads through the run.
+  The Phase 0 rise in `EffectiveRise.lean` uses the append, uniqueness and pending-provenance lemmas to count both kinds of proposer credit once per slot.
+  `BeaconApi.stateBeforeOperations_ok_iff` and `BeaconApi.processBlock_stateBeforeOperations` moved unchanged from `BeaconApi/Rewards.lean` to `Transition/Invariants.lean`.
 
 - `BlockLedger.lives_processDeposit_anyFork` keeps validator lifecycle facts through a deposit.
   `BlockLedger.ledger_legacyDeposits` counts every consumed deposit index but charges only the recipients actually credited.
