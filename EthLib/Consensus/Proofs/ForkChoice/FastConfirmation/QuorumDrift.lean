@@ -39,11 +39,69 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
   {e : Execution (honestForkChoice config checks sources anchorState anchorBlock assignment
     genesisTimeMs) J}
 
+/-- A genesis state built from deposits lies within the bands of hysteresis.
+
+Each effective balance is its balance rounded down to an increment and capped. -/
+private theorem hysteresis_of_genesis {g : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (bands : preset.IncrementWithinUpwardBand) :
+    Hysteresis g.state := by
+  obtain ⟨_, _, _, phase0, computed⟩ := genesis
+  have before := lt_altair_of_phase0 phase0
+  obtain ⟨_, _, deposited, activated, _, -, activatedOk, stateEq⟩ :=
+    initializeBeaconStateFromEth1_ok computed
+  obtain ⟨balances, -, size, effective⟩ :=
+    foldlM_activateAtGenesis (Nat.lt_trans before (by decide)) activatedOk
+  -- At each position the effective balance is the balance rounded down and capped.
+  have rounded : ∀ (position : Nat) (validator : Validator) (balance : Gwei),
+      g.state.validators.data[position]? = some validator →
+      g.state.balances.data[position]? = some balance →
+      validator.effectiveBalance.toNat =
+        min (balance.toNat - balance.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+          preset.MAX_EFFECTIVE_BALANCE.toNat := by
+    intro position validator balance found read
+    rw [stateEq] at found read
+    change activated.validators.data[position]? = some validator at found
+    change activated.balances.data[position]? = some balance at read
+    have inside : position < deposited.validators.data.size := by
+      have := (Array.getElem?_eq_some_iff.mp found).1
+      omega
+    have value := effective position inside
+    rw [balances] at read
+    rw [found, read, Option.map_some, Option.map_some, Option.some.injEq] at value
+    rw [value, UInt64.min_def]
+    split
+    · rename_i atMost
+      have := UInt64.le_iff_toNat_le.mp atMost
+      rw [toNat_sub_mod] at this ⊢
+      omega
+    · rename_i above
+      have := UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp above)
+      rw [toNat_sub_mod] at this
+      omega
+  -- Before Electra the largest effective balance is the same for every validator.
+  have largest : ∀ validator,
+      withdrawalMaxEffectiveBalance preset g.fork validator = preset.MAX_EFFECTIVE_BALANCE := by
+    intro validator
+    simp only [withdrawalMaxEffectiveBalance, phase0]
+    rfl
+  refine ⟨fun position validator balance found read below => ?_,
+    fun position validator balance found read => ?_⟩
+  · have value := rounded position validator balance found read
+    rw [largest] at below
+    have small := UInt64.lt_iff_toNat_lt.mp below
+    have := Nat.mod_lt balance.toNat bands.1
+    have := Nat.mod_le balance.toNat preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+    have := bands.2
+    omega
+  · have value := rounded position validator balance found read
+    have := Nat.mod_le balance.toNat preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+    omega
+
 /-- A run from genesis passes a boundary state at the start of the epoch of its last state. -/
 private theorem run_boundaryEpoch {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (bands : preset.IncrementWithinUpwardBand)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset) :
-    ∀ {x : ForkedBeaconState preset}, Run config checks g x → .pectra ≤ x.fork →
+    ∀ {x : ForkedBeaconState preset}, Run config checks g x →
       -- The boundary state is after the epoch transition of the first slot of that epoch.
       --
       -- It is also after the upgrades of that slot.
@@ -56,13 +114,10 @@ private theorem run_boundaryEpoch {g : ForkedBeaconState preset}
         -- Only blocks at that slot lead from the boundary state to the last state.
         Nonempty (Run config checks ⟨x.fork, boundary⟩ x) := by
   intro x run
-  -- Genesis is before Altair and the last state is at Electra or later, so the run has a slot step.
   induction run with
-  | nil =>
-    intro electra
-    exact absurd (Nat.lt_of_le_of_lt electra genesis.before) (by decide)
+  -- The genesis state is its own boundary state, within the bands from its deposits.
+  | nil => exact ⟨g.state, fun _ => rfl, rfl, hysteresis_of_genesis genesis bands, ⟨.nil⟩, ⟨.nil⟩⟩
   | @snoc middle last pre step ih =>
-    intro electra
     cases step with
     | slot ok =>
       by_cases first : last.state.slot % preset.SLOTS_PER_EPOCH = 0
@@ -84,7 +139,7 @@ private theorem run_boundaryEpoch {g : ForkedBeaconState preset}
           simp [notFirst]
         obtain ⟨_, _, -, kept⟩ := advanceSlotAcross_of_same_epoch ok same
         have keptFork : last.fork = middle.fork := by rw [kept]
-        obtain ⟨boundary, -, epoch, banded, toBoundary, ⟨rest⟩⟩ := ih (keptFork ▸ electra)
+        obtain ⟨boundary, -, epoch, banded, toBoundary, ⟨rest⟩⟩ := ih
         have extended := rest.snoc (.slot ok)
         have epochLast := epoch.trans same.symm
         subst kept
@@ -92,7 +147,7 @@ private theorem run_boundaryEpoch {g : ForkedBeaconState preset}
           ⟨extended⟩⟩
     | block engine signed due ok =>
       have kept := processBlock_slot (applySignedBlock_ok ok).2.1
-      obtain ⟨boundary, atSlot, epoch, banded, first, ⟨rest⟩⟩ := ih electra
+      obtain ⟨boundary, atSlot, epoch, banded, first, ⟨rest⟩⟩ := ih
       exact ⟨boundary, fun atStart => (atSlot (kept ▸ atStart)).trans kept.symm,
         epoch.trans (by simp only [getCurrentEpoch, kept]), banded, first,
         ⟨rest.snoc (.block engine signed due ok)⟩⟩
@@ -101,7 +156,7 @@ private theorem run_boundaryEpoch {g : ForkedBeaconState preset}
 private theorem run_boundaryState {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (bands : preset.IncrementWithinUpwardBand)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset) :
-    ∀ {x : ForkedBeaconState preset}, Run config checks g x → .pectra ≤ x.fork →
+    ∀ {x : ForkedBeaconState preset}, Run config checks g x →
       x.state.slot % preset.SLOTS_PER_EPOCH = 0 →
       -- The boundary state is at the same slot.
       --
@@ -111,14 +166,10 @@ private theorem run_boundaryState {g : ForkedBeaconState preset}
         Hysteresis boundary ∧ Nonempty (Run config checks g ⟨x.fork, boundary⟩) ∧
         -- Only blocks at that slot lead from the boundary state to the last state.
         Nonempty (Run config checks ⟨x.fork, boundary⟩ x) := by
-  intro x run electra atStart
-  -- Genesis is before Altair and the last state is at Electra or later, so the run has a slot step.
-  --
-  -- The epoch transition of that step sets the bands.
-  --
-  -- An upgrade keeps them, since every effective balance is at most its cap.
+  intro x run atStart
+  -- The genesis state is its own boundary state, and any other state has one at its epoch start.
   obtain ⟨boundary, atSlot, -, banded, toBoundary, fromBoundary⟩ :=
-    run_boundaryEpoch genesis bands caps activation run electra
+    run_boundaryEpoch genesis bands caps activation run
   exact ⟨boundary, atSlot atStart, banded, toBoundary, fromBoundary⟩
 
 /-! ## Runs along the chains of a store -/
@@ -334,7 +385,6 @@ private theorem lookahead_runsTo (anchorSlot : anchorBlock.slot = anchorState.sl
 /-- The lookahead of a held state to the start of an epoch follows a boundary state there. -/
 private theorem boundary_of_lookahead {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g ⟨fork, anchorState⟩)
-    (electra : .pectra ≤ fork)
     (bands : preset.IncrementWithinUpwardBand)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
     {start : Slot} {base middle : BeaconState preset fork}
@@ -362,13 +412,13 @@ private theorem boundary_of_lookahead {g : ForkedBeaconState preset}
     obtain ⟨slotRun⟩ := run_of_processSlots processed startBefore
     exact ⟨atSlot, middle, atSlot, hysteresis_of_processSlots bands processed atStart,
       ⟨(history.append baseRun).append slotRun⟩, .nil, Nat.zero_le _,
-      processSlots_pendingPartialWithdrawals
-        (Nat.le_trans (show Fork.altair ≤ Fork.pectra by decide) electra) processed⟩
+      fun electra => processSlots_pendingPartialWithdrawals
+        (Nat.le_trans (show Fork.altair ≤ Fork.pectra by decide) electra) processed electra⟩
   · -- The held state is at the start, after its own block; the boundary state is before it.
     obtain rfl : base = middle := by
       simpa [lookaheadState, same, UInt64.lt_irrefl, pure, Except.pure] using lookOk
     obtain ⟨boundary, atSlot, banded, first, ⟨edge⟩⟩ :=
-      run_boundaryState genesis bands caps activation (history.append baseRun) electra
+      run_boundaryState genesis bands caps activation (history.append baseRun)
         (show base.slot % preset.SLOTS_PER_EPOCH = 0 from same ▸ atStart)
     have counted := edge.blocks_le_slots (a := start.toNat) (b := start.toNat)
       (by rw [atSlot, same]) (by rw [same])
@@ -477,7 +527,6 @@ private theorem call_runs
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     {g : ForkedBeaconState preset} (genesis : Genesis config .bls g)
     (history : Run config .bls g ⟨fork, anchorState⟩)
-    (electra : .pectra ≤ fork)
     (window : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (bands : preset.IncrementWithinUpwardBand)
@@ -513,7 +562,7 @@ private theorem call_runs
   have boundaryBefore :=
     epochBoundaryOk boundary (by rw [boundaryNat, Nat.mul_div_cancel _ positive])
   obtain ⟨middleBoundary, start, startSlot, banded, first, edge, single, queue⟩ :=
-    boundary_of_lookahead genesis history electra bands caps activation atStart
+    boundary_of_lookahead genesis history bands caps activation atStart
       boundaryBefore ancRun ancLe lookOk
   have counted := (edge.append tail).blocks_le_slots (a := boundary.toNat)
     (b := pulled.slot.toNat) (by rw [startSlot]) (Nat.le_refl _)
@@ -532,7 +581,6 @@ private theorem runs_of_call
     (slots : 0 < config.SLOT_DURATION_MS) (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     {g : ForkedBeaconState preset} (genesis : Genesis config .bls g)
     (history : Run config .bls g ⟨fork, anchorState⟩)
-    (electra : .pectra ≤ fork)
     (window : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (agree : ∀ a ∈ J, ∀ b ∈ J, ∀ i j, (e.world i).time ≤ limit → (e.world j).time ≤ limit →
@@ -583,7 +631,7 @@ private theorem runs_of_call
           Nonempty (Run config .bls ⟨fork, anchorState⟩ ⟨fork, middle⟩) := by
   obtain ⟨pulledEpoch, epochBefore, start', startOk, -, boundary, middle, lookOk, middleSlot,
     boundarySlot, banded, first, queue, edge, tail, single, counted⟩ :=
-    call_runs anchored start anchorSlot positive genesis history electra window bounded
+    call_runs anchored start anchorSlot positive genesis history window bounded
       bands caps activation caller callTime pulledOk targetOk held
   have startNat := (computeStartSlotAtEpoch_ok_iff.mp startOk).2
   have epochAt {s : BeaconState preset fork} (atSlot : s.slot = start') :
@@ -833,7 +881,7 @@ theorem Execution.quorumDriftWithin
   left
   obtain ⟨pulledEpoch, boundary, middle, boundaryEpoch, middleEpoch, banded, ⟨toBoundary⟩,
     queue, edge, tail, single, counted, ⟨toState⟩, ⟨toMiddle⟩⟩ :=
-    runs_of_call anchored start anchorSlot slots positive genesis history electra
+    runs_of_call anchored start anchorSlot slots positive genesis history
       forkWindow bounded agree bands caps activation caller callTime pulledOk targetOk held
       receiver receiveTime stored read reach later inside
   -- The counting state ends a run from the anchor within the horizon, so its registry fits.

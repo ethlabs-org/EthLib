@@ -298,7 +298,7 @@ private theorem foldlM_activateAtGenesis_decomposition {state after : BeaconStat
 /-- Before Gloas, genesis activation keeps balances, slashings and registry size.
 
 Each effective balance is its balance rounded down to an increment and capped. -/
-private theorem foldlM_activateAtGenesis {state after : BeaconState preset fork}
+theorem foldlM_activateAtGenesis {state after : BeaconState preset fork}
     (_before : fork < .glamsterdam)
     (computed : (List.range state.validators.data.size).foldlM activateAtGenesis state =
       .ok after) :
