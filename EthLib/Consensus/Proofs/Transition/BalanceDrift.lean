@@ -55,6 +55,41 @@ def effectiveAt (s : ForkedBeaconState preset) (i : Nat) : Nat :=
 def actualBalanceAt (s : ForkedBeaconState preset) (i : Nat) : Nat :=
   ((s.state.balances.data[i]?).map (·.toNat)).getD 0
 
+/-- The update of the effective balances keeps or lowers an effective balance, or raises it.
+
+It raises it only if the balance read exceeds the old effective balance plus the upward band.
+
+The result is then at most the balance read and the largest of the validator. -/
+theorem processEffectiveBalanceUpdates_rise {f : Fork} {s t : BeaconState preset f}
+    (ok : processEffectiveBalanceUpdates s = .ok t) {i : ℕ} {v : Validator}
+    (found : s.validators.data[i]? = some v) :
+    effectiveAt ⟨f, t⟩ i ≤ v.effectiveBalance.toNat ∨
+      (v.effectiveBalance.toNat + preset.upwardBand < actualBalanceAt ⟨f, s⟩ i ∧
+        effectiveAt ⟨f, t⟩ i ≤ actualBalanceAt ⟨f, s⟩ i ∧
+        effectiveAt ⟨f, t⟩ i ≤ (withdrawalMaxEffectiveBalance preset f v).toNat) := by
+  obtain ⟨balance, balanceRead⟩ := processEffectiveBalanceUpdates_owned ok found
+  obtain ⟨next, read, updated⟩ :=
+    processEffectiveBalanceUpdates_effectiveBalance_eq ok found balanceRead
+  have balanceValue : balance.toNat = actualBalanceAt ⟨f, s⟩ i := by
+    simp [actualBalanceAt, balanceRead]
+  have eff : effectiveAt ⟨f, t⟩ i = next.toNat := by
+    simp [effectiveAt, read]
+  rw [eff, ← balanceValue]
+  rcases updatedEffectiveBalance_split updated with ⟨rfl, -, -⟩ | ⟨rfl, crossed⟩
+  · exact .inl (Nat.le_refl _)
+  · have value : (min (balance - balance % preset.EFFECTIVE_BALANCE_INCREMENT)
+        (withdrawalMaxEffectiveBalance preset f v)).toNat =
+        min (balance.toNat - balance.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+          (withdrawalMaxEffectiveBalance preset f v).toNat := by
+      rw [UInt64.toNat_min, Base.Uint64.toNat_sub_mod]
+    rw [value]
+    have := Nat.mod_le balance.toNat preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+    have low := Nat.min_le_left (balance.toNat - balance.toNat %
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat) (withdrawalMaxEffectiveBalance preset f v).toNat
+    rcases crossed with down | up
+    · exact .inl (by omega)
+    · exact .inr ⟨up, by omega, Nat.min_le_right _ _⟩
+
 /-- A balance increase adds its amount at its own index and keeps every other balance. -/
 theorem actualBalanceAt_increaseBalance {fork : Fork} {u w : BeaconState preset fork}
     {index : ValidatorIndex} {delta : Gwei} (computed : increaseBalance u index delta = .ok w)

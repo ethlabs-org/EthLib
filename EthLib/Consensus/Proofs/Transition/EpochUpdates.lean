@@ -159,6 +159,36 @@ abbrev Preset.IncrementWithinUpwardBand (preset : Preset) : Prop :=
   0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat ∧
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ preset.upwardBand
 
+/-- How far an effective balance can fall when the update reads a balance of at least `low`. -/
+def fallGap (inc down effective low : Nat) : Nat :=
+  if effective ≤ low + down then 0 else effective - (low - low % inc)
+
+/-- An update of one effective balance within its largest lowers it by at most the allowed fall.
+
+The fall is read below the balance that the update reads. -/
+theorem updatedEffectiveBalance_fall {largest balance effective result : Gwei}
+    (bands : preset.IncrementWithinUpwardBand)
+    (capped : effective ≤ largest)
+    (computed : updatedEffectiveBalance preset largest balance effective = .ok result) :
+    effective.toNat ≤ result.toNat +
+      fallGap preset.EFFECTIVE_BALANCE_INCREMENT.toNat preset.downwardBand
+        effective.toNat balance.toNat := by
+  have cap := UInt64.le_iff_toNat_le.mp capped
+  have increment := bands.1
+  have band := bands.2
+  rcases updatedEffectiveBalance_split computed with ⟨rfl, -, -⟩ | ⟨rfl, crossed⟩
+  · exact Nat.le_add_right _ _
+  · have value : (min (balance - balance % preset.EFFECTIVE_BALANCE_INCREMENT) largest).toNat =
+        min (balance.toNat - balance.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+          largest.toNat := by
+      rw [UInt64.toNat_min, toNat_rounded]
+    rw [value]
+    have remainder := Nat.mod_lt balance.toNat increment
+    have remainderLe := Nat.mod_le balance.toNat preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+    unfold fallGap
+    generalize balance.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = r at *
+    split <;> omega
+
 /-- An updated effective balance is at most the balance plus the downward band. -/
 theorem updatedEffectiveBalance_le_add {largest balance effectiveBalance result : Gwei}
     (computed : updatedEffectiveBalance preset largest balance effectiveBalance = .ok result) :
