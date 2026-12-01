@@ -67,7 +67,7 @@ theorem Run.readsBlockProposer_append {x m y : ForkedBeaconState preset}
       pre.ReadsBlockProposer slot v ∨ tail.ReadsBlockProposer slot v := by
   simp only [ReadsBlockProposer, Run.contains_append, or_and_right, exists_or]
 
-/-- A read at a slot already used by the run cannot come from a later block. -/
+/-- The slot of a block read on a run is at most the slot of the run's latest block header. -/
 private theorem proposerRead_le_header {x y : ForkedBeaconState preset} {slot : Nat}
     {v : ValidatorIndex} {run : Run config checks x y} (read : run.ReadsBlockProposer slot v) :
     slot ≤ y.state.latestBlockHeader.slot.toNat := by

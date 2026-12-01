@@ -475,11 +475,10 @@ theorem lives_processAttesterSlashing {slashing : AttesterSlashing preset fork}
     (show Lives s (s, false).1 ∧ RegistryLifecycle s (s, false).1 from
       ⟨Lives.refl s, .refl s⟩) folded).1
 
-/-- From Electra a deposit keeps every old validator.
+/-- A deposit keeps every old validator.
 
 The new one keeps both of its epochs unassigned. -/
-theorem lives_processDeposit {before : fork < .hegota} {deposit : Deposit}
-    (electra : .pectra ≤ fork)
+theorem lives_processDeposit_anyFork {before : fork < .hegota} {deposit : Deposit}
     (computed : processDeposit config checks before s deposit = .ok t) : Lives s t := by
   refine Lives.of_prefix ?_ fun index w none read =>
     (UnassignedKept.processDeposit computed s.validators.data.size (unassignedFrom_size s) index w
@@ -493,7 +492,19 @@ theorem lives_processDeposit {before : fork < .hegota} {deposit : Deposit}
   · have inside := (Array.getElem?_eq_some_iff.mp found).1
     simpa [addValidatorToRegistry_validators_eq_push added, Array.getElem?_push,
       Nat.ne_of_lt inside] using found
-  · exact absurd electra (Nat.not_le_of_lt early)
+  · rename_i pending
+    rcases applyPendingDeposit_cases pending with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+    · exact found
+    · rw [increaseBalance_validators raised]; exact found
+    · have inside := (Array.getElem?_eq_some_iff.mp found).1
+      simpa [addValidatorToRegistry_validators_eq_push added, Array.getElem?_push,
+        Nat.ne_of_lt inside] using found
+
+/-- From Electra a deposit keeps the old validators and leaves a new one inactive. -/
+theorem lives_processDeposit {before : fork < .hegota} {deposit : Deposit}
+    (electra : .pectra ≤ fork)
+    (computed : processDeposit config checks before s deposit = .ok t) : Lives s t :=
+  (fun _ : .pectra ≤ fork => lives_processDeposit_anyFork computed) electra
 
 theorem lives_processVoluntaryExit {signed : SignedVoluntaryExit}
     (computed : processVoluntaryExit config checks s signed = .ok t) : Lives s t := by
@@ -1263,6 +1274,77 @@ theorem ledger_processDeposit {before : fork < .hegota} {deposit : Deposit}
       · rfl
     exact ⟨by simp [zero], by omega⟩
   · exact absurd electra (Nat.not_le_of_lt early)
+
+/-- Before Electra a deposit credits at most one validator, and never debits a balance. -/
+private theorem legacyDeposit {before : fork < .hegota} {deposit : Deposit}
+    (early : fork < .pectra) (matched : BalancesMatch s)
+    (computed : processDeposit config checks before s deposit = .ok t) :
+    ∃ (keys : Finset ValidatorIndex) (credit : ValidatorIndex → ℕ),
+      Ledger s t ∅ ∅ 0 credit 0 ∧ keys.card ≤ 1 ∧ ∀ v, v ∉ keys → credit v = 0 := by
+  obtain ⟨-, -, next, -, applied⟩ := processDeposit_ok computed
+  let indexed := { s with eth1DepositIndex := fun _ => next }
+  have pending : applyPendingDeposit config checks indexed
+      ⟨deposit.data.pubkey, deposit.data.withdrawalCredentials, deposit.data.amount,
+        deposit.data.signature, GENESIS_SLOT⟩ = .ok t := by
+    have notElectra : ¬Fork.pectra ≤ fork := Nat.not_le.mpr early
+    simpa only [applyDeposit, notElectra, ↓reduceDIte] using applied
+  rcases applyPendingDeposit_cases pending with rfl | ⟨key, raised⟩ | ⟨-, added⟩
+  · exact ⟨∅, 0, Ledger.of_rise rfl (fun _ => by simp [indexed, actualBalanceAt]),
+      by simp, fun _ _ => rfl⟩
+  · refine ⟨{key}, fun v => if key = v then deposit.data.amount.toNat else 0,
+      Ledger.of_rise (congrArg (·.data) (increaseBalance_validators raised)) ?_, by simp, ?_⟩
+    · intro v
+      simp only [actualBalanceAt_increaseBalance raised, UInt64.toNat_inj]
+      exact ⟨Nat.le_add_right _ _, le_rfl⟩
+    · intro v off
+      exact ite_eq_right (fun same => off (by simp [same]))
+  · obtain ⟨pushed, balances⟩ := addValidatorToRegistry_push added
+      (show BalancesMatch indexed from matched)
+    let key := UInt64.ofNat s.balances.data.size
+    have keyNat : key.toNat = s.balances.data.size := by
+      apply Nat.mod_eq_of_lt
+      exact (matched ▸ s.validators.bound (Nat.lt_trans early (by decide))).trans_lt
+        preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt
+    refine ⟨{key}, fun v => if key = v then deposit.data.amount.toNat else 0,
+      Ledger.of_append (.inr ⟨_, pushed⟩) ?_, by simp, ?_⟩
+    · intro v
+      rw [actualBalanceAt_push balances]
+      change (if v.toNat = s.balances.data.size then _ else _) ≤ _ ∧ _
+      by_cases same : key = v
+      · subst v
+        simp [keyNat, actualBalanceAt, indexed]
+      · have other : v.toNat ≠ s.balances.data.size := fun eq =>
+          same (UInt64.toNat_inj.mp (keyNat.trans eq.symm))
+        simp [actualBalanceAt, indexed, other, same]
+    · intro v off
+      exact ite_eq_right (fun same => off (by simp [same]))
+
+/-- Each deposit consumes one index even if it credits no balance. -/
+theorem ledger_legacyDeposits {before : fork < .hegota} {ds : List Deposit}
+    (early : fork < .pectra) (matched : BalancesMatch s)
+    (computed : ds.foldlM (processDeposit config checks before) s = .ok t) :
+    ∃ (keys : Finset ValidatorIndex) (credit : ValidatorIndex → ℕ),
+      Ledger s t ∅ ∅ 0 credit 0 ∧ keys.card ≤ ds.length ∧ (∀ v, v ∉ keys → credit v = 0) ∧
+      (t.eth1DepositIndex before).toNat = (s.eth1DepositIndex before).toNat + ds.length := by
+  induction ds generalizing s with
+  | nil =>
+    cases computed
+    exact ⟨∅, 0, Ledger.refl _, le_rfl, fun _ _ => rfl, rfl⟩
+  | cons d rest ih =>
+    rw [List.foldlM_cons, bind_ok_iff] at computed
+    obtain ⟨mid, step, tail⟩ := computed
+    obtain ⟨seen, paid, headLedger, headCard, headOff⟩ := legacyDeposit early matched step
+    obtain ⟨keys, credit, ledger, card, off, count⟩ :=
+      ih (balancesMatch_processDeposit step matched) tail
+    refine ⟨seen ∪ keys, paid + credit, ?_, ?_, ?_, ?_⟩
+    · simpa only [Finset.empty_union, add_zero] using headLedger.trans ledger
+    · have := Finset.card_union_le seen keys
+      simp only [List.length_cons]; omega
+    · intro v outside
+      obtain ⟨h, r⟩ := Finset.notMem_union.mp outside
+      simp [Pi.add_apply, headOff v h, off v r]
+    · rw [count, (processDeposit_ok step).2.1, List.length_cons]
+      omega
 
 /-- Writing a validator that compounds exactly when the old one did moves no balance. -/
 private theorem Ledger.setValidator {i : ValidatorIndex} {old new : Validator}

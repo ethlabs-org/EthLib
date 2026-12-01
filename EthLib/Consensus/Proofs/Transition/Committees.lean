@@ -820,12 +820,14 @@ private theorem pendingFrame_processVoluntaryExit {signed : SignedVoluntaryExit}
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, exited⟩ := computed
   exact PendingFrame.of_keeps frame (keeps_initiateValidatorExit exited)
 
-/-- Before Altair, a block is a pending frame, its attestations in order, then a pending frame.
-
-The attestations read the parent slot from the latest block header before the block. -/
-theorem processBlock_pendingSplit (before : fork < .altair) {block : BeaconBlock preset fork}
+/-- Before Altair, only the two slashing lists separate the operations input from the votes. -/
+theorem processBlock_pendingTrace (before : fork < .altair) {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
-    ∃ first last, PendingFrame state first ∧
+    ∃ input proposed first last,
+      stateBeforeOperations config checks engine state block = .ok input ∧
+      block.body.proposerSlashings.data.toList.foldlM (processProposerSlashing config checks)
+        input = .ok proposed ∧ block.body.attesterSlashings.data.toList.foldlM
+        (processAttesterSlashing config checks) proposed = .ok first ∧ PendingFrame state first ∧
       block.body.attestations.data.toList.foldlM
         (processAttestation config checks · state.latestBlockHeader.slot ·) first = .ok last ∧
       PendingFrame last after := by
@@ -840,9 +842,12 @@ theorem processBlock_pendingSplit (before : fork < .altair) {block : BeaconBlock
     Nat.not_le_of_lt (Nat.lt_trans before (by decide : Fork.altair < Fork.bellatrix))
   have early : fork < .hegota := Nat.lt_trans before (by decide)
   unfold processBlock at computed
-  simp only [notAltair, ↓reduceDIte, stateBeforeOperations, notGloas, notBellatrix, early,
-    pure_bind, bind_assoc, bind_ok_iff] at computed
-  obtain ⟨headed, headerOk, revealed, randaoOk, voted, eth1Ok, operationsOk⟩ := computed
+  simp only [notAltair, ↓reduceDIte, bind_ok_iff] at computed
+  obtain ⟨voted, opened, operationsOk⟩ := computed
+  have trace := opened
+  simp only [stateBeforeOperations, notGloas, notBellatrix, early, ↓reduceDIte, pure_bind,
+    bind_ok_iff] at trace
+  obtain ⟨headed, headerOk, revealed, randaoOk, eth1Ok⟩ := trace
   unfold processOperations at operationsOk
   simp only [notGloas, notElectra, ↓reduceDIte, bind_ok_iff, ensure_ok_iff,
     ← Array.foldlM_toList] at operationsOk
@@ -860,9 +865,23 @@ theorem processBlock_pendingSplit (before : fork < .altair) {block : BeaconBlock
     (fun _ _ _ ok => pendingFrame_processDeposit before ok) depositedOk
   have exits := foldlM_ok_invariant (PendingFrame attested)
     (fun _ _ _ holds ok => holds.trans (pendingFrame_processVoluntaryExit ok)) deposits exitsOk
-  exact ⟨_, attested, (pendingFrame_processBlockHeader headerOk).trans <|
+  exact ⟨voted, _, _, attested, opened, proposersOk, attestersOk,
+    (pendingFrame_processBlockHeader headerOk).trans <|
     (pendingFrame_processRandao randaoOk).trans <| (pendingFrame_processEth1Data eth1Ok).trans
       attesters, attestedOk, exits⟩
+
+/-- Before Altair, a block is a pending frame, its attestations in order, then a pending frame.
+
+The attestations read the parent slot from the latest block header before the block. -/
+theorem processBlock_pendingSplit (before : fork < .altair) {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state block = .ok after) :
+    ∃ first last, PendingFrame state first ∧
+      block.body.attestations.data.toList.foldlM
+        (processAttestation config checks · state.latestBlockHeader.slot ·) first = .ok last ∧
+      PendingFrame last after := by
+  obtain ⟨_, _, first, last, -, -, -, frame, votes, rest⟩ :=
+    processBlock_pendingTrace before computed
+  exact ⟨first, last, frame, votes, rest⟩
 
 /-- An attestation keeps the registry and the RANDAO mixes, at every fork. -/
 theorem processAttestation_registry {parentSlot : Slot} {attestation : Attestation preset fork}
