@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.Transition.BalanceDrift
 public import EthLib.Consensus.Proofs.Participation
 public import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 import EthLib.Consensus.Proofs.Transition.ActiveKept
+import EthLib.Consensus.Proofs.Transition.ValidatorKeys
 import EthLib.Consensus.Proofs.Transition.BlockRewards
 public import EthLib.Consensus.BeaconApi.Duties
 import EthLib.Consensus.Proofs.Transition.EpochParticipation
@@ -635,5 +636,23 @@ theorem seats_eq {f h : Fork} {a : BeaconState preset f} {b : BeaconState preset
   congr 1
   refine List.filter_congr fun key _ => ?_
   rw [any, any, pub]
+
+/-- Same-epoch branches agree on an old validator's sync seats and the reward per seat. -/
+theorem syncPriceAcross {R P w : ForkedBeaconState preset} (rp : Run config checks R P)
+    (r : Run config checks R w) (ep : getCurrentEpoch P.state = getCurrentEpoch R.state)
+    (ew : getCurrentEpoch w.state = getCurrentEpoch R.state) (aw : .altair ≤ w.fork)
+    (ap : .altair ≤ P.fork) {i : Nat} {v : Validator}
+    (read : R.state.validators.data[i]? = some v) :
+    syncSeats w.state aw i * ((syncParticipantReward w.state).toOption.getD 0).toNat =
+      syncSeats P.state ap i * ((syncParticipantReward P.state).toOption.getD 0).toNat := by
+  have ar : .altair ≤ R.fork := r.fork_eq_of_same_epoch ew ▸ aw
+  obtain ⟨_, readW, keyW⟩ := validators_getElem?_of_validatorKeys_prefix
+    (validatorKeys_prefix_and_distinct_of_chainSteps r.chainSteps).1 read
+  obtain ⟨_, readP, keyP⟩ := validators_getElem?_of_validatorKeys_prefix
+    (validatorKeys_prefix_and_distinct_of_chainSteps rp.chainSteps).1 read
+  rw [seats_eq aw ap ((r.currentSyncCommittee_eq_of_same_epoch ew aw ar).trans
+    (rp.currentSyncCommittee_eq_of_same_epoch ep ap ar).symm) (by simp [readW, readP, keyW, keyP])]
+  unfold syncParticipantReward
+  rw [r.totalActiveBalance_of_same_epoch ew, rp.totalActiveBalance_of_same_epoch ep]
 
 end EthLib.Consensus

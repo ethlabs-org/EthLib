@@ -2343,24 +2343,6 @@ private theorem fall_credit_arith {EB after gRewarded gTrue gSub gLow c credit q
 
 /-! ## The fall of a voter -/
 
-/-- Same-epoch branches agree on an old validator's sync seats and the reward per seat. -/
-private theorem syncPriceAcross {R P w : ForkedBeaconState preset} (rp : Run config checks R P)
-    (r : Run config checks R w) (ep : getCurrentEpoch P.state = getCurrentEpoch R.state)
-    (ew : getCurrentEpoch w.state = getCurrentEpoch R.state) (aw : .altair ≤ w.fork)
-    (ap : .altair ≤ P.fork) {i : Nat} {v : Validator}
-    (read : R.state.validators.data[i]? = some v) :
-    syncSeats w.state aw i * ((syncParticipantReward w.state).toOption.getD 0).toNat =
-      syncSeats P.state ap i * ((syncParticipantReward P.state).toOption.getD 0).toNat := by
-  have ar : .altair ≤ R.fork := r.fork_eq_of_same_epoch ew ▸ aw
-  obtain ⟨_, readW, keyW⟩ := validators_getElem?_of_validatorKeys_prefix
-    (validatorKeys_prefix_and_distinct_of_chainSteps r.chainSteps).1 read
-  obtain ⟨_, readP, keyP⟩ := validators_getElem?_of_validatorKeys_prefix
-    (validatorKeys_prefix_and_distinct_of_chainSteps rp.chainSteps).1 read
-  rw [seats_eq aw ap ((r.currentSyncCommittee_eq_of_same_epoch ew aw ar).trans
-    (rp.currentSyncCommittee_eq_of_same_epoch ep ap ar).symm) (by simp [readW, readP, keyW, keyP])]
-  unfold syncParticipantReward
-  rw [r.totalActiveBalance_of_same_epoch ew, rp.totalActiveBalance_of_same_epoch ep]
-
 /-- An epoch crossing witnesses a positive slot count, so a same-epoch run fits in those slots. -/
 private theorem blocksWithinEpoch {x z y : ForkedBeaconState preset} (run : Run config checks x z)
     (same : getCurrentEpoch z.state = getCurrentEpoch x.state)

@@ -41,6 +41,9 @@ Not yet released.
   It reads the sync price at the call and counts the blocks of the boundary run without a one-block limit.
   The queued withdrawal amount is zero and the set of its recipients is empty.
 
+- `effectiveRise_le_beforeElectra` bounds the rise of upcoming active stake across one epoch at the same pre-Electra fork.
+  The rise and fall proofs use `syncPriceAcross` to price the sync committee seats of an old validator on either branch.
+
 - In Lean, `preElectraCrossing` (`Consensus/Proofs/Transition/PreElectraCrossing.lean`) reads a slot that ends an epoch before Electra, in the same fork, at each validator (part of [#2056](https://github.com/ethereum/EthLib/issues/2056)).
   It takes only the slot step, the next epoch, an unchanged fork and a fork before Electra.
   It names the states of the first ten epoch stages, and keeps each effective balance up to the update.
