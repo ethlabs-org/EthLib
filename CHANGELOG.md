@@ -21,6 +21,8 @@ Not yet released.
 
 - `Run.totalActiveBalance_of_same_epoch` preserves the active total, including an error, and `baseRewardAtJustification` transports a successful base reward to the other branch at an old index.
   The Phase 0 fall proof uses these reads to price epoch penalties at the pulled state.
+  `isActiveAt_of_getPendingAttestingIndices` places each paid signer in its committee epoch.
+  `getTotalBalance_increments_le` bounds a component's attesting weight by the previous active balance in increments.
 
 - In Lean, `preElectraCrossing` (`Consensus/Proofs/Transition/PreElectraCrossing.lean`) reads a slot that ends an epoch before Electra, in the same fork, at each validator (part of [#2056](https://github.com/ethereum/EthLib/issues/2056)).
   It takes only the slot step, the next epoch, an unchanged fork and a fork before Electra.

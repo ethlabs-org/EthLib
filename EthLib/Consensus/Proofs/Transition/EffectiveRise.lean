@@ -211,6 +211,98 @@ private theorem crossingInclusions {g R P z z' : ForkedBeaconState preset}
       (Array.getElem?_eq_some_iff.mp old).1 total read, ?_, high, block⟩
   simpa only [getPreviousEpoch, ej] using low
 
+/-- Positive block and inclusion credits share one slot window and one proposer budget. -/
+private theorem phase0RecipientBudget {g z : ForkedBeaconState preset} (h : Run config checks g z)
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) (credited : Finset ValidatorIndex)
+    (pc : ValidatorIndex → Nat) (off : ∀ w ∉ credited, pc w = 0) {whistle : Nat}
+    (paid : ∑ w ∈ credited, pc w ≤ whistle)
+    (shares : List (ValidatorIndex × PendingAttestation preset × Gwei))
+    (previous : Finset Nat) (base : Nat → Nat) (distinct : (shares.map fun s => s.1.toNat).Nodup)
+    (priced : ∀ s ∈ shares, s.1.toNat ∈ previous ∧ s.2.2.toNat ≤ base s.1.toNat) :
+    let seen w := ∃ k, (getPreviousEpoch z.state).toNat * preset.SLOTS_PER_EPOCH.toNat ≤ k ∧
+      k ≤ z.state.slot.toNat ∧ h.ReadsBlockProposer k w
+    let incl w := (shares.map fun s => if s.2.1.proposerIndex = w then
+      s.2.2.toNat / preset.PROPOSER_REWARD_QUOTIENT.toNat else 0).sum
+    (∀ w, 0 < pc w → seen w) → (∀ s ∈ shares, seen s.2.1.proposerIndex) →
+    ∃ A : Finset ValidatorIndex, (∀ w, w ∈ A ↔ 0 < pc w + incl w) ∧
+      A.card ≤ 2 * preset.SLOTS_PER_EPOCH.toNat ∧
+      ∑ w ∈ A, (pc w + incl w) ≤ (∑ i ∈ previous, base i) + whistle := by
+  classical
+  intro seen incl blocks votes
+  let proposers := (shares.map fun s => s.2.1.proposerIndex).toFinset
+  have zero {w} (absent : w ∉ proposers) : incl w = 0 := by
+    apply List.sum_eq_zero_iff.mpr
+    intro a member
+    obtain ⟨s, mem, rfl⟩ := List.mem_map.mp member
+    exact ite_eq_right fun eq => absent (List.mem_toFinset.mpr (List.mem_map.mpr ⟨s, mem, eq⟩))
+  let A := (credited ∪ proposers).filter fun w => 0 < pc w + incl w
+  have members (w) : w ∈ A ↔ 0 < pc w + incl w := by
+    refine ⟨fun mem => (Finset.mem_filter.mp mem).2, fun pos => Finset.mem_filter.mpr ⟨?_, pos⟩⟩
+    by_contra absent
+    rw [Finset.mem_union, not_or] at absent
+    simp [off w absent.1, zero absent.2] at pos
+  refine ⟨A, members, recipientWindow h positive A ?_, ?_⟩
+  · intro w mem
+    by_cases nonzero : 0 < pc w
+    · exact blocks w nonzero
+    have inVotes : w ∈ proposers := by
+      by_contra absent
+      have pos := (members w).mp mem
+      rw [zero absent] at pos
+      omega
+    obtain ⟨s, listed, rfl⟩ := List.mem_map.mp (List.mem_toFinset.mp inVotes)
+    exact votes s listed
+  · have one : ∑ w ∈ A, pc w ≤ ∑ w ∈ credited, pc w := by
+      calc ∑ w ∈ A, pc w = ∑ w ∈ A ∩ credited, pc w := by
+            exact (Finset.sum_subset Finset.inter_subset_left fun w mem missed =>
+              off w fun inside => missed (Finset.mem_inter.mpr ⟨mem, inside⟩)).symm
+        _ ≤ _ := Finset.sum_le_sum_of_subset Finset.inter_subset_right
+    have two := inclusionBudget shares A previous base distinct priced
+    change ∑ w ∈ A, incl w ≤ _ at two
+    rw [Finset.sum_add_distrib]
+    omega
+
+/-- A Phase 0 vote component pays at most the scaled base, including in an inactivity leak. -/
+private theorem componentRise {f : Fork} {J : BeaconState preset f}
+    {votes : Array (PendingAttestation preset)} {r p : Array Gwei}
+    (ran : getAttestationComponentDeltas J votes = .ok (r, p)) (within : J.RegistryWithinLimit)
+    {j : Nat} (inside : j < J.validators.data.size) {base : Nat}
+    (price : ∀ t b, getTotalActiveBalance J = .ok t → getBaseReward J t j.toUInt64 = .ok b →
+      b.toNat ≤ base)
+    (active : ∀ signers, getUnslashedAttestingIndices J votes = .ok signers →
+      ∀ v ∈ signers, isActiveAt J (getPreviousEpoch J) v.toNat = true) :
+    let inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+    let num := max 1 ((∑ i ∈ (Finset.range J.validators.data.size).filter
+      (fun i => isActiveAt J (getPreviousEpoch J) i = true), effectiveAt ⟨f, J⟩ i) / inc)
+    let den := max 1 (activeBalanceTotal J / inc)
+    (r.getD j 0).toNat ≤ base * max num den / den := by
+  intro inc num den
+  obtain ⟨total, signers, weight, current, listed, sum, entries⟩ :=
+    getAttestationComponentDeltas_getD within ran
+  have top : weight.toNat / inc ≤ num := getTotalBalance_increments_le within sum fun v mem =>
+    (mem_getActiveValidatorIndices within).mpr (isActiveAt_eq_true_iff.mp (active _ listed v mem))
+  have dpos : 0 < den := Nat.lt_of_lt_of_le Nat.zero_lt_one (Nat.le_max_left _ _)
+  obtain ⟨eligible, _, zero, pays⟩ := entries j inside
+  cases eligible with
+  | false => simp [(zero rfl).1]
+  | true =>
+    obtain ⟨b, found, signed, missed⟩ := pays rfl
+    by_cases hit : j.toUInt64 ∈ signers
+    · obtain ⟨leak, _, value, _⟩ := signed hit
+      rw [value, getTotalActiveBalance_toNat current]
+      have bp := price _ _ current found
+      cases leak with
+      | true =>
+        refine bp.trans ((Nat.le_div_iff_mul_le dpos).mpr ?_)
+        exact Nat.mul_le_mul_left _ (Nat.le_max_right _ _)
+      | false =>
+        rcases Nat.eq_zero_or_pos (activeBalanceTotal J / inc) with empty | pos
+        · simp [show activeBalanceTotal J / preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 from empty]
+        · have eq : den = activeBalanceTotal J / inc := Nat.max_eq_right pos
+          rw [eq]
+          exact Nat.div_le_div_right (Nat.mul_le_mul bp (top.trans (Nat.le_max_left _ _)))
+    · simp [(missed hit).1]
+
 open ConsolidationQueueRise in
 /-- Inside one epoch from Altair, the queue keeps its property. -/
 private theorem run_queueFrom {x y : ForkedBeaconState preset} (tail : Run config checks x y)
