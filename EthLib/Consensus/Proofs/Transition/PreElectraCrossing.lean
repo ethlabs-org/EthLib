@@ -60,9 +60,11 @@ private theorem justifiedPending {f : Fork} {s cached j : BeaconState preset f}
 
 An effective balance rises only if the balance read exceeds the old one plus the upward band.
 
-The result is at most the balance read and the cap.
+On a rise, the result is at most the balance read and the cap.
 
-With the increment positive and at most the upward band, the gap from `W` bounds the fall. -/
+Take an unslashed validator whose old effective balance is within the cap.
+
+If the increment is positive and at most the upward band, the gap from `W` bounds its fall. -/
 theorem preElectraCrossing {z z' : ForkedBeaconState preset}
     -- The slot crosses into the next epoch, without an upgrade, before Electra.
     (edge : advanceSlotAcross config checks z = .ok z')
