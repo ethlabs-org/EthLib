@@ -114,7 +114,7 @@ theorem toNat_rounded {balance : Gwei} :
   Base.Uint64.toNat_sub_mod _ _
 
 /-- The rounded balance capped at the largest is either the rounded balance or the largest. -/
-private theorem toNat_min_rounded {balance largest : Gwei} :
+theorem toNat_min_rounded {balance largest : Gwei} :
     (min (balance - balance % preset.EFFECTIVE_BALANCE_INCREMENT) largest).toNat =
       min (balance.toNat - balance.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
         largest.toNat := by

@@ -68,16 +68,7 @@ private theorem hysteresis_of_genesis {g : ForkedBeaconState preset}
     have value := effective position inside
     rw [balances] at read
     rw [found, read, Option.map_some, Option.map_some, Option.some.injEq] at value
-    rw [value, UInt64.min_def]
-    split
-    · rename_i atMost
-      have := UInt64.le_iff_toNat_le.mp atMost
-      rw [toNat_sub_mod] at this ⊢
-      omega
-    · rename_i above
-      have := UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp above)
-      rw [toNat_sub_mod] at this
-      omega
+    rw [value, toNat_min_rounded]
   -- Before Electra the largest effective balance is the same for every validator.
   have largest : ∀ validator,
       withdrawalMaxEffectiveBalance preset g.fork validator = preset.MAX_EFFECTIVE_BALANCE := by
