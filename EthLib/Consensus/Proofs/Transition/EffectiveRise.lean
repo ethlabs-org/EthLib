@@ -463,36 +463,6 @@ private theorem effectiveUpdates_others {f : Fork} {s t : BeaconState preset f}
     rfl
   · exact prior
 
-private theorem rise_update {f : Fork} {s t : BeaconState preset f}
-    (ok : processEffectiveBalanceUpdates s = .ok t) {i : ℕ} {v : Validator}
-    (found : s.validators.data[i]? = some v) :
-    effectiveAt ⟨f, t⟩ i ≤ v.effectiveBalance.toNat ∨
-      (v.effectiveBalance.toNat + preset.upwardBand < actualBalanceAt ⟨f, s⟩ i ∧
-        effectiveAt ⟨f, t⟩ i ≤ actualBalanceAt ⟨f, s⟩ i ∧
-        effectiveAt ⟨f, t⟩ i ≤ (withdrawalMaxEffectiveBalance preset f v).toNat) := by
-  obtain ⟨balance, balanceRead⟩ := processEffectiveBalanceUpdates_owned ok found
-  obtain ⟨next, read, updated⟩ :=
-    processEffectiveBalanceUpdates_effectiveBalance_eq ok found balanceRead
-  have balanceValue : balance.toNat = actualBalanceAt ⟨f, s⟩ i := by
-    simp [actualBalanceAt, balanceRead]
-  have eff : effectiveAt ⟨f, t⟩ i = next.toNat := by
-    simp [effectiveAt, read]
-  rw [eff, ← balanceValue]
-  rcases updatedEffectiveBalance_split updated with ⟨rfl, -, -⟩ | ⟨rfl, crossed⟩
-  · exact .inl (Nat.le_refl _)
-  · have value : (min (balance - balance % preset.EFFECTIVE_BALANCE_INCREMENT)
-        (withdrawalMaxEffectiveBalance preset f v)).toNat =
-        min (balance.toNat - balance.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
-          (withdrawalMaxEffectiveBalance preset f v).toNat := by
-      rw [UInt64.toNat_min, Base.Uint64.toNat_sub_mod]
-    rw [value]
-    have := Nat.mod_le balance.toNat preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-    have low := Nat.min_le_left (balance.toNat - balance.toNat %
-      preset.EFFECTIVE_BALANCE_INCREMENT.toNat) (withdrawalMaxEffectiveBalance preset f v).toNat
-    rcases crossed with down | up
-    · exact .inl (by omega)
-    · exact .inr ⟨up, by omega, Nat.min_le_right _ _⟩
-
 /-- The pending balances keep every existing validator. -/
 private theorem pendingBalances_validators {f : Fork} {s t : BeaconState preset f}
     (ok : processPendingBalances config checks s = .ok t) (i : ℕ)
@@ -808,7 +778,8 @@ private theorem rise_edge {z z' : ForkedBeaconState preset}
     unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance hasCompoundingWithdrawalCredential
     rw [sameKeys]
   rw [← effective, ← capSame]
-  rcases rise_update updated readPaid with low | ⟨crossed, belowBalance, belowCap⟩
+  rcases processEffectiveBalanceUpdates_rise updated readPaid with
+    low | ⟨crossed, belowBalance, belowCap⟩
   · exact .inl (by omega)
   · rw [paidBalance] at crossed belowBalance
     exact .inr ⟨crossed, by omega, by omega⟩
