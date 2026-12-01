@@ -32,7 +32,9 @@ Not yet released.
 
 - The pre-Electra block floor uses `capped_processBlockExecution` for payload withdrawals and `BlockCredits.legacyOperations_balance` for the operations of an unslashed validator.
   The only other debit is the sync penalty for that validator's committee seats.
-  `effectiveFall_le_beforeElectra` bounds a current unslashed voter's fall across either legacy branch.
+  `effectiveFall_le_beforeElectra` bounds a current unslashed voter's drop from the pulled state to the next epoch on the other branch at the same pre-Electra fork.
+  It assumes the increment fits the upward band, downward hysteresis at the boundary, and a bound on credits on the pulled branch.
+  This epoch crossing does not cover a fork upgrade.
   It reads the sync price at the call and counts the blocks of the boundary run without a one-block limit.
   The queued withdrawal amount is zero and the set of its recipients is empty.
 
