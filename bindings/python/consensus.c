@@ -108,6 +108,11 @@ eth_consensus_submit_blinded_block_status(
 );
 
 extern lean_object*
+eth_consensus_submit_signed_block_status(
+  lean_object* args
+);
+
+extern lean_object*
 eth_consensus_verify_builder_request_auth_signature(
   lean_object* args
 );
@@ -374,6 +379,17 @@ py_consensus_api_sync_committee_contribution(
   PyObject* args
 ) {
   return call_pyvalue_export(eth_consensus_api_sync_committee_contribution, args, 8, CONSENSUS_ERROR);
+}
+
+extern lean_object*
+eth_consensus_api_liveness(lean_object* args);
+
+PyObject*
+py_consensus_api_liveness(
+  PyObject* self,
+  PyObject* args
+) {
+  return call_pyvalue_export(eth_consensus_api_liveness, args, 3, CONSENSUS_ERROR);
 }
 
 extern lean_object*
@@ -1274,6 +1290,14 @@ py_consensus_submit_blinded_block_status(
   PyObject* args
 ) {
   return call_pyvalue_export(eth_consensus_submit_blinded_block_status, args, 6, SSZ_ERROR);
+}
+
+PyObject*
+py_consensus_submit_signed_block_status(
+  PyObject* self,
+  PyObject* args
+) {
+  return call_pyvalue_export(eth_consensus_submit_signed_block_status, args, 4, SSZ_ERROR);
 }
 
 PyObject*

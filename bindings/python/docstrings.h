@@ -575,6 +575,9 @@
 #define DOC_consensus_api_sync_committee_contribution \
   "The JSON response of the contribution endpoint, as a `dict`."
 
+#define DOC_consensus_api_liveness \
+  "The JSON response of the liveness endpoint, as a `dict`."
+
 #define DOC_consensus_api_attestation_rewards \
   "The JSON response of the attestation rewards endpoint, as a `dict`."
 
@@ -649,6 +652,9 @@
 
 #define DOC_consensus_submit_blinded_block_status \
   "The status of a request that submits a signed blinded block: 200 or 202 when valid, else 400."
+
+#define DOC_consensus_submit_signed_block_status \
+  "The status of a request that submits a full signed beacon block: 202 when valid, else 400."
 
 #define DOC_consensus_verify_builder_request_auth_signature \
   "Whether a proposer key signed a Gloas request authentication given in SSZ."

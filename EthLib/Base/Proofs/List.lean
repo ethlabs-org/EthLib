@@ -11,6 +11,8 @@ Facts about lists that Lean core does not prove and that several layers use.
 
 They cover duplicates, sums and their bounds, the front of a list, searches in arrays and maxima.
 
+They also split a list at the first element that fails a test, and join the two parts back.
+
 They also invert the readers of a prefix and of a suffix.
 
 The prefix reader is also a test of the prefix, then a drop of its length.
@@ -398,6 +400,39 @@ theorem _root_.List.takeWhile_eq_take {α : Type} (p : α → Bool) :
     · simp only [List.takeWhile_cons, h, ↓reduceIte, List.length_cons, List.take_succ_cons]
       exact congrArg _ (List.takeWhile_eq_take p l)
 
+/-- The loop of a split adds the elements that pass, then stops at the first that fails. -/
+private theorem span_loop_append_cons {α : Type} {p : α → Bool} {c : α} {r : List α}
+    (hc : p c = false) : ∀ (l acc : List α), (∀ a ∈ l, p a = true) →
+      List.span.loop p (l ++ c :: r) acc = (acc.reverse ++ l, c :: r)
+  | [], acc, _ => by simp [List.span.loop, hc]
+  | a :: l, acc, h => by
+    simp only [List.cons_append, List.span.loop, h a List.mem_cons_self]
+    rw [span_loop_append_cons hc l (a :: acc) fun b hb => h b (List.mem_cons_of_mem _ hb)]
+    simp
+
+/-- The loop of a split keeps every element, the passed ones first in their order. -/
+private theorem span_loop_append {α : Type} (p : α → Bool) :
+    ∀ (l acc : List α), (List.span.loop p l acc).1 ++ (List.span.loop p l acc).2 =
+      acc.reverse ++ l
+  | [], acc => by simp [List.span.loop]
+  | a :: l, acc => by
+    cases h : p a
+    · simp [List.span.loop, h]
+    · simp [List.span.loop, h, span_loop_append p l (a :: acc)]
+
+/-- The two parts of a split, put back together, give the list. -/
+theorem _root_.List.span_fst_append_snd {α : Type} (p : α → Bool) (l : List α) :
+    (l.span p).1 ++ (l.span p).2 = l := by
+  unfold List.span
+  simpa using span_loop_append p l []
+
+/-- A list splits at the first element that fails a predicate. -/
+theorem _root_.List.span_append_cons {α : Type} {p : α → Bool} {l r : List α} {c : α}
+    (hl : ∀ a ∈ l, p a = true) (hc : p c = false) : (l ++ c :: r).span p = (l, c :: r) := by
+  unfold List.span
+  rw [span_loop_append_cons hc l [] hl]
+  simp
+
 /-- What a predicate drops from the front is the rest after the prefix it keeps. -/
 theorem _root_.List.dropWhile_eq_drop {α : Type} (p : α → Bool) :
     ∀ l : List α, l.dropWhile p = l.drop (l.takeWhile p).length
@@ -408,6 +443,16 @@ theorem _root_.List.dropWhile_eq_drop {α : Type} (p : α → Bool) :
     · simp only [List.takeWhile_cons, List.dropWhile_cons, h, ↓reduceIte, List.length_cons,
         List.drop_succ_cons]
       exact List.dropWhile_eq_drop p l
+
+/-- A key is found in a list with one more pair when it is the new key or it was found before. -/
+theorem _root_.List.isSome_lookup_cons {α β : Type} [DecidableEq α] (a : α) (b : β)
+    (l : List (α × β)) (k : α) :
+    (((a, b) :: l).lookup k).isSome = (decide (k = a) || (l.lookup k).isSome) := by
+  by_cases h : k = a
+  · subst h
+    simp [List.lookup]
+  · simp only [List.lookup, h, decide_false, Bool.false_or]
+    split <;> simp_all
 
 /-- In a list without repeats, the first index of the element at `j` is `j`. -/
 theorem _root_.List.findIdx?_eq_of_nodup {α : Type} [DecidableEq α] {l : List α}
@@ -741,5 +786,26 @@ theorem nodup_of_map {α β : Type} (f : α → β) {l : List α} (h : (l.map f)
 theorem nodup_map_of_injective {α β : Type} {f : α → β} (hinjective : Function.Injective f)
     {l : List α} (h : l.Nodup) : (l.map f).Nodup :=
   List.Pairwise.map f (fun _ _ hne heq => hne (hinjective heq)) h
+
+/-- When the values of `f` along a list have no repeats, two entries with one value are equal. -/
+theorem _root_.List.inj_on_of_nodup_filterMap {α β : Type} {f : α → Option β} :
+    {l : List α} → (l.filterMap f).Nodup → ∀ {a b : α}, a ∈ l → b ∈ l → ∀ {c : β},
+      f a = some c → f b = some c → a = b
+  | [], _, _, _, ha, _, _, _, _ => absurd ha List.not_mem_nil
+  | x :: l, d, a, b, ha, hb, c, hfa, hfb => by
+    -- An entry of the tail with the value of the head would repeat it.
+    have hhead : ∀ {y}, f x = some c → y ∈ l → f y = some c → False := fun hx hy hfy => by
+      rw [List.filterMap_cons, hx] at d
+      exact (List.nodup_cons.1 d).1 (List.mem_filterMap.2 ⟨_, hy, hfy⟩)
+    rcases List.mem_cons.1 ha with rfl | ha' <;> rcases List.mem_cons.1 hb with rfl | hb'
+    · rfl
+    · exact (hhead hfa hb' hfb).elim
+    · exact (hhead hfb ha' hfa).elim
+    · have d' : (l.filterMap f).Nodup := by
+        rw [List.filterMap_cons] at d
+        split at d
+        · exact d
+        · exact (List.nodup_cons.1 d).2
+      exact List.inj_on_of_nodup_filterMap d' ha' hb' hfa hfb
 
 end EthLib.Base

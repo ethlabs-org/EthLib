@@ -89,9 +89,8 @@ theorem payloadInputs_exitQueue {exitBalance : Gwei} {exitEpoch : Epoch}
     PayloadInputs state after := by
   unfold exitQueue at computed
   split at computed
-  · simp only [computeExitEpochAndUpdateChurn, bind_ok_iff, pure, Except.pure,
-      Except.ok.injEq, Prod.mk.injEq] at computed
-    obtain ⟨_, _, _, _, _, _, rfl, _⟩ := computed
+  · -- The result is a pair, so the equation is taken apart by its components.
+    obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps computed
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
     obtain ⟨_, _, rfl, _⟩ := computed
@@ -128,11 +127,8 @@ theorem payloadInputs_slashValidator {slashedIndex : ValidatorIndex}
   obtain ⟨run, done⟩ := slashValidator_ok computed
   -- The last step changes at most the builder payments, which are not an input of a payload.
   have cancelled : PayloadInputs run.last after := by
-    subst done
-    unfold SlashValidatorRun.result
-    split
-    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    · exact PayloadInputs.refl _
+    rw [done, run.result_writes]
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   refine (payloadInputs_initiateValidatorExit run.exitedOk).trans <|
     ((payloadInputs_setValidator run.markedOk).trans ?_).trans <|
     (payloadInputs_decreaseBalance run.loweredOk).trans <|
@@ -171,6 +167,48 @@ theorem PayloadInputs.foldlM {α ε : Type}
     (computed : items.foldlM step state = .ok after) : PayloadInputs state after :=
   payloadInputsLaws.foldlM kept computed
 
+/-- An epoch stage keeps the inputs of a payload.
+
+The exceptions are the reset of a RANDAO mix and the move of the lookahead. -/
+theorem EpochStage.Edge.payloadInputs {config : Config} {checks : SignatureChecks}
+    {stage : EpochStage} {s t : BeaconState preset fork}
+    (edge : EpochStage.Edge config checks stage s t)
+    (other : stage ≠ .randaoReset ∧ stage ≠ .proposerLookahead) : PayloadInputs s t := by
+  cases stage <;> simp only [EpochStage.Edge] at edge
+  case randaoReset | proposerLookahead => simp at other
+  case justification =>
+    rw [processJustificationAndFinalization_eq edge]
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  case rewards => exact payloadInputsLaws.processRewardsAndPenalties edge
+  case registry => exact payloadInputsLaws.processRegistryUpdates edge
+  case slashings => exact payloadInputsLaws.processSlashings edge
+  case effectiveBalances => exact payloadInputsLaws.processEffectiveBalanceUpdates edge
+  case slashingsReset => exact payloadInputsLaws.processSlashingsReset edge
+  case payments =>
+    split at edge
+    · rw [processBuilderPendingPayments_eq edge]
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · exact edge ▸ PayloadInputs.refl _
+  case history =>
+    split at edge
+    · exact payloadInputsLaws.processHistoricalSummariesUpdate edge
+    · exact payloadInputsLaws.processHistoricalRootsUpdate edge
+  case participation =>
+    split at edge
+    · subst edge
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · exact payloadInputsLaws.processParticipationRecordUpdates edge
+  all_goals
+    split at edge
+    · first
+        | exact payloadInputsLaws.processInactivityUpdates edge
+        | exact payloadInputsLaws.processEth1DataReset edge
+        | exact payloadInputsLaws.processPendingDeposits edge
+        | exact payloadInputsLaws.processPendingConsolidations edge
+        | exact payloadInputsLaws.processSyncCommitteeUpdates edge
+        | exact payloadInputsLaws.processPtcWindow edge
+    · exact edge ▸ PayloadInputs.refl _
+
 /-- The stages of an epoch before the RANDAO reset keep the inputs of a payload. -/
 theorem payloadInputs_epochPrefix {config : Config} {checks : SignatureChecks}
     {state cleared : BeaconState preset fork}
@@ -179,32 +217,8 @@ theorem payloadInputs_epochPrefix {config : Config} {checks : SignatureChecks}
     PayloadInputs state cleared := by
   apply trace.transport PayloadInputs PayloadInputs.refl (fun one two => one.trans two)
   intro k member a b ok
-  have edge := EpochStage.action_cases.mp ok
-  cases k <;> simp only [EpochStage.Edge] at edge
-  · rw [processJustificationAndFinalization_eq edge]
-    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  · split at edge
-    · exact payloadInputsLaws.processInactivityUpdates edge
-    · exact edge ▸ PayloadInputs.refl _
-  · exact payloadInputsLaws.processRewardsAndPenalties edge
-  · exact payloadInputsLaws.processRegistryUpdates edge
-  · exact payloadInputsLaws.processSlashings edge
-  · split at edge
-    · exact payloadInputsLaws.processEth1DataReset edge
-    · exact edge ▸ PayloadInputs.refl _
-  · split at edge
-    · exact payloadInputsLaws.processPendingDeposits edge
-    · exact edge ▸ PayloadInputs.refl _
-  · split at edge
-    · exact payloadInputsLaws.processPendingConsolidations edge
-    · exact edge ▸ PayloadInputs.refl _
-  · split at edge
-    · rw [processBuilderPendingPayments_eq edge]
-      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    · exact edge ▸ PayloadInputs.refl _
-  · exact payloadInputsLaws.processEffectiveBalanceUpdates edge
-  · exact payloadInputsLaws.processSlashingsReset edge
-  all_goals simp [EpochStage.prefixStages] at member
+  exact (EpochStage.action_cases.mp ok).payloadInputs
+    ⟨ne_of_mem_of_not_mem member (by decide), ne_of_mem_of_not_mem member (by decide)⟩
 
 /-! ## The requests of a parent payload -/
 
@@ -225,10 +239,7 @@ theorem payloadInputs_requestPartialWithdrawal {electra : .pectra ≤ fork}
   split at computed
   · simp only [bind_ok_iff, liftAccessor_ok, Except.ok.injEq] at computed
     obtain ⟨⟨_, _⟩, churned, _, _, _, _, rfl⟩ := computed
-    simp only [computeExitEpochAndUpdateChurn, bind_ok_iff, pure, Except.pure,
-      Except.ok.injEq] at churned
-    obtain ⟨_, _, _, _, _, _, churned⟩ := churned
-    cases churned
+    obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps churned
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   · cases computed
     exact PayloadInputs.refl _
@@ -428,29 +439,21 @@ theorem payloadInputs_processWithdrawals {capella : .shapella ≤ fork}
 theorem payloadInputs_processProposerSlashing {slashing : ProposerSlashing}
     (computed : processProposerSlashing config checks state slashing = .ok after) :
     PayloadInputs state after := by
-  simp only [processProposerSlashing, bind_ok_iff, ensure_ok_iff, liftAccessor_ok] at computed
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, slashed⟩ := computed
+  have slashed := slashValidator_of_processProposerSlashing computed
   exact payloadInputs_slashValidator slashed
 
 theorem payloadInputs_slashIfSlashable {step next : BeaconState preset fork × Bool}
     {index : ValidatorIndex} (computed : slashIfSlashable config step index = .ok next) :
     PayloadInputs step.1 next.1 := by
   obtain ⟨state, slashedAny⟩ := step
-  simp only [slashIfSlashable, bind_ok_iff, liftAccessor_ok] at computed
-  obtain ⟨_, _, computed⟩ := computed
-  split at computed
-  · simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, slashed, rfl⟩ := computed
-    exact payloadInputs_slashValidator slashed
-  · simp only [pure, Except.pure, Except.ok.injEq] at computed
-    exact computed ▸ PayloadInputs.refl _
+  obtain ⟨run, rfl⟩ := slashIfSlashable_steps computed
+  exact run.result_of slashedAny (PayloadInputs.refl _) fun _ _ slashed =>
+    payloadInputs_slashValidator slashed
 
 theorem payloadInputs_processAttesterSlashing {slashing : AttesterSlashing preset fork}
     (computed : processAttesterSlashing config checks state slashing = .ok after) :
     PayloadInputs state after := by
-  simp only [processAttesterSlashing, bind_ok_iff, ensure_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at computed
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, folded, _, _, rfl⟩ := computed
+  have folded := foldlM_slashIfSlashable_of_processAttesterSlashing computed
   exact foldlM_ok_invariant (fun step => PayloadInputs state step.1)
     (fun _ _ _ before ok => before.trans (payloadInputs_slashIfSlashable ok))
     (show PayloadInputs state (state, false).1 from PayloadInputs.refl state) folded
@@ -486,7 +489,7 @@ theorem payloadInputs_processDeposit {before : fork < .hegota} {deposit : Deposi
   obtain ⟨_, _, next, _, applied⟩ := processDeposit_ok computed
   refine PayloadInputs.trans (second := { state with eth1DepositIndex := fun _ => next })
     ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ ?_
-  rcases applyDeposit_cases applied with rfl | ⟨_, _, _, rfl | added, rfl⟩ | ⟨_, applied⟩
+  rcases applyDeposit_cases applied with rfl | ⟨_, _, _, rfl | ⟨-, added⟩, -, rfl⟩ | ⟨_, applied⟩
   · exact PayloadInputs.refl _
   · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   · exact (payloadInputs_addValidatorToRegistry added).trans
@@ -502,10 +505,7 @@ theorem payloadInputs_processOperations {body : BeaconBlockBody preset fork} {pa
       (fun ok => payloadInputs_processDeposit ok)
       (fun ok => payloadInputsLaws.processVoluntaryExit ok)
       (fun ok => payloadInputsLaws.processBlsToExecutionChange ok)
-      (fun ok => payloadInputs_processExecutionRequests ok)
-      (fun ok => by
-        rw [processPayloadAttestation_eq ok]
-        exact PayloadInputs.refl _) computed
+      (fun ok => payloadInputs_processExecutionRequests ok) computed
   exact (PayloadInputs.foldlM (fun _ _ _ ok => payloadInputs_processProposerSlashing ok)
       proposersOk).trans <|
     (PayloadInputs.foldlM (fun _ _ _ ok => payloadInputs_processAttesterSlashing ok)
@@ -565,15 +565,18 @@ theorem processBlock_steps_of_lt_gloas (capella : .shapella ≤ fork) (before : 
         .ok withdrawn ∧
       processExecutionPayload config engine withdrawn block.body
         ⟨Nat.le_trans (by decide) capella, before⟩ = .ok paid := by
-  have altair : .altair ≤ fork := Nat.le_trans (by decide) capella
   have bellatrix : .bellatrix ≤ fork := Nat.le_trans (by decide) capella
   have notGloas : ¬ .glamsterdam ≤ fork := Nat.not_le_of_lt before
-  simp only [processBlock, altair, ↓reduceDIte, processBlockAltair, stateBeforeOperations,
-    notGloas, bellatrix, processBlockExecution, capella, pure_bind, bind_assoc,
-    bind_ok_iff] at computed
-  -- Before Gloas no parent step comes first, and from Capella the withdrawals precede the payload.
-  obtain ⟨headed, headedOk, withdrawn, withdrawnOk, paid, paidOk, -⟩ := computed
-  exact ⟨headed, withdrawn, paid, headedOk, withdrawnOk, paidOk⟩
+  obtain ⟨_, _, ⟨parented, headed, _, _, parentedOk, headedOk, executedOk, -⟩, -⟩ :=
+    processBlock_operationsInput computed
+  -- Before Gloas no parent step comes first.
+  simp only [notGloas, bellatrix, ↓reduceDIte, pure, Except.pure, Except.ok.injEq]
+    at parentedOk executedOk
+  subst parentedOk
+  -- From Capella the withdrawals precede the payload.
+  obtain ⟨run, -⟩ := processBlockExecution_ok executedOk
+  exact ⟨headed, run.withdrawn, run.result, headedOk, run.withdrawnOk capella,
+    run.payloadOk _ (.inl capella)⟩
 
 /-! ## A block from Gloas -/
 
@@ -605,35 +608,14 @@ theorem payloadInputs_processExecutionPayloadBid {signed : SignedExecutionPayloa
     subst recordedOk
     exact PayloadInputs.refl _
 
-/-- A payload before Gloas keeps the RANDAO mixes. -/
-theorem randaoMixes_processExecutionPayload {body : BeaconBlockBody preset fork}
-    {bellatrix : .bellatrix ≤ fork ∧ fork < .glamsterdam}
-    (computed : processExecutionPayload config engine state body bellatrix = .ok after) :
-    after.randaoMixes = state.randaoMixes := by
-  obtain ⟨_, _, _, rfl⟩ := processExecutionPayload_ok computed
-  rfl
-
 /-- The execution part of a block keeps the mixes. -/
 theorem randaoMixes_processBlockExecution {body : BeaconBlockBody preset fork}
     {bellatrix : .bellatrix ≤ fork}
     (computed : processBlockExecution config checks engine state body bellatrix = .ok after) :
-    after.randaoMixes = state.randaoMixes := by
-  unfold processBlockExecution at computed
-  split at computed
-  · simp only [bind_ok_iff] at computed
-    obtain ⟨_, withdrawnOk, bid⟩ := computed
-    exact (payloadInputs_processExecutionPayloadBid bid).randaoMixes.trans
-      (payloadInputs_processWithdrawals withdrawnOk).randaoMixes
-  split at computed
-  · simp only [bind_ok_iff] at computed
-    obtain ⟨_, withdrawnOk, paid⟩ := computed
-    exact (randaoMixes_processExecutionPayload paid).trans
-      (payloadInputs_processWithdrawals withdrawnOk).randaoMixes
-  · dsimp only at computed
-    split at computed
-    · exact randaoMixes_processExecutionPayload computed
-    · cases computed
-      rfl
+    after.randaoMixes = state.randaoMixes :=
+  processBlockExecution_of_writes (fun s t => t.randaoMixes = s.randaoMixes) rfl
+    (fun one two => two.trans one) (fun ok => (payloadInputs_processWithdrawals ok).randaoMixes)
+    (fun _ _ => rfl) computed
 
 /-- From Gloas, a block that succeeds runs each of its steps, each on the state of the last one.
 
@@ -660,12 +642,15 @@ theorem processBlock_gloas_ok (gloas : .glamsterdam ≤ fork) {block : BeaconBlo
         (block.body.syncAggregate (Nat.le_trans (by decide) gloas)) = .ok after := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) gloas
   have bellatrix : .bellatrix ≤ fork := Nat.le_trans (by decide) gloas
-  simp only [processBlock, altair, ↓reduceDIte, processBlockAltair, stateBeforeOperations,
-    gloas, bellatrix, processBlockExecution, bind_assoc, bind_ok_iff] at computed
-  obtain ⟨parented, parentOk, headed, headedOk, withdrawn, withdrawnOk, bidded, biddedOk,
-    revealed, revealedOk, voted, votedOk, operated, operatedOk, synced⟩ := computed
-  refine ⟨parented, headed, withdrawn, bidded, revealed, voted, operated, _, parentOk, headedOk,
-    withdrawnOk, biddedOk, revealedOk, fun before => ?_, fun heze => ?_, operatedOk, synced⟩
+  obtain ⟨voted, operated, ⟨parented, headed, executed, revealed, parentOk, headedOk, executedOk,
+    revealedOk, votedOk⟩, operatedOk, -, synced⟩ := processBlock_operationsInput computed
+  -- From Gloas the parent payload, the execution part and the sync aggregate run.
+  simp only [gloas, bellatrix, altair, ↓reduceDIte] at parentOk executedOk synced
+  -- The execution part runs the withdrawals, then the bid step, which gives its result.
+  obtain ⟨run, rfl⟩ := processBlockExecution_ok executedOk
+  refine ⟨parented, headed, run.withdrawn, run.result, revealed, voted, operated, _, parentOk,
+    headedOk, run.withdrawnOk _, run.bidOk gloas, revealedOk, fun before => ?_, fun heze => ?_,
+    operatedOk, synced⟩
   · simpa only [before, ↓reduceDIte] using votedOk
   · have dropped : ¬fork < .hegota := Nat.not_lt_of_le heze
     simp only [dropped, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at votedOk
@@ -739,26 +724,10 @@ theorem latestBlockHash_processBlock (gloas : .glamsterdam ≤ fork)
 private theorem latestBlockHeader_processBlockExecution {body : BeaconBlockBody preset fork}
     {bellatrix : .bellatrix ≤ fork}
     (computed : processBlockExecution config checks engine state body bellatrix = .ok after) :
-    after.latestBlockHeader = state.latestBlockHeader := by
-  have payload {before after : BeaconState preset fork}
-      {during : .bellatrix ≤ fork ∧ fork < .glamsterdam}
-      (ok : processExecutionPayload config engine before body during = .ok after) :
-      after.latestBlockHeader = before.latestBlockHeader := by
-    obtain ⟨_, _, _, rfl⟩ := processExecutionPayload_ok ok
-    rfl
-  unfold processBlockExecution at computed
-  split at computed
-  · obtain ⟨_, withdrawn, bid⟩ := bind_ok_iff.mp computed
-    exact (payloadInputs_processExecutionPayloadBid bid).latestBlockHeader.trans
-      (payloadInputs_processWithdrawals withdrawn).latestBlockHeader
-  · split at computed
-    · obtain ⟨_, withdrawn, executed⟩ := bind_ok_iff.mp computed
-      exact (payload executed).trans (payloadInputs_processWithdrawals withdrawn).latestBlockHeader
-    · dsimp only at computed
-      split at computed
-      · exact payload computed
-      · cases computed
-        rfl
+    after.latestBlockHeader = state.latestBlockHeader :=
+  processBlockExecution_of_writes (fun s t => t.latestBlockHeader = s.latestBlockHeader) rfl
+    (fun one two => two.trans one)
+    (fun ok => (payloadInputs_processWithdrawals ok).latestBlockHeader) (fun _ _ => rfl) computed
 
 /-- A block runs its header step on a state with the slot and latest header of the state before it.
 
@@ -857,14 +826,9 @@ theorem keptOf_processBlockExecution {checks : SignatureChecks}
     {body : BeaconBlockBody preset fork} {bellatrix : .bellatrix ≤ fork}
     (computed : processBlockExecution config checks engine state body bellatrix = .ok after) :
     keptOf after = keptOf state := by
-  refine processBlockExecution_of (fun s t => keptOf t = keptOf s) (fun _ => rfl)
-    (fun one two => two.trans one) (fun ok => ?_) (fun ok => ?_) (fun ok => ?_) computed
-  -- The payload writes only the header of the latest payload.
-  · obtain ⟨_, _, _, rfl⟩ := processExecutionPayload_ok ok
-    rfl
-  -- The bid writes only the payments of builders and the latest bid.
-  · obtain ⟨_, rfl⟩ := processExecutionPayloadBid_eq ok
-    rfl
+  -- The fields written after the withdrawals are none of the kept fields.
+  refine processBlockExecution_of_writes (fun s t => keptOf t = keptOf s) rfl
+    (fun one two => two.trans one) (fun ok => ?_) (fun _ _ => rfl) computed
   -- The withdrawals write only balances, builders and the bookkeeping of withdrawals.
   · refine processWithdrawals_of (fun s t => keptOf t = keptOf s) rfl (fun _ applied => ?_) ok
     refine applyExpectedWithdrawals_of_setters (fun s t => keptOf t = keptOf s) (fun _ => rfl)

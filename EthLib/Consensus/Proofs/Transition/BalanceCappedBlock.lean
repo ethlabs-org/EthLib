@@ -2,12 +2,9 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.BalanceNotRaisedBlock
 public import EthLib.Consensus.Proofs.Transition.InactivityLeakBetween
-import EthLib.Consensus.Proofs.PayloadTimeliness
 import EthLib.Consensus.Proofs.Transition.BalanceCappedWithdrawals
 import EthLib.Consensus.Proofs.Transition.BalanceDrift
 import EthLib.Consensus.Proofs.Transition.BuilderRequests
-import EthLib.Consensus.Proofs.Transition.Execution
-import EthLib.Consensus.Proofs.Transition.Payload
 import EthLib.Consensus.Proofs.Transition.ValidatorKeys
 import EthLib.Consensus.Proofs.Transition.Withdrawals
 import Batteries.Data.UInt
@@ -245,11 +242,8 @@ private theorem rise_slashValidator {slashedIndex : ValidatorIndex}
     {index : Nat} (other : slashedIndex.toNat ≠ index) : Rise index state after := by
   obtain ⟨run, done⟩ := slashValidator_ok computed
   have cancelled : Rise index run.last after := by
-    subst done
-    unfold SlashValidatorRun.result
-    split
-    · exact Rise.of_eq rfl rfl index
-    · exact Rise.refl _ _
+    rw [done, run.result_writes]
+    exact Rise.of_eq rfl rfl index
   exact (rise_initiateValidatorExit run.exitedOk index).trans <|
     ((rise_setValidator_of_get run.validatorOk run.markedOk rfl rfl index).trans
       (Rise.of_eq rfl rfl index)).trans <|
@@ -262,8 +256,7 @@ private theorem rise_processProposerSlashing {slashing : ProposerSlashing}
     (computed : processProposerSlashing config checks state slashing = .ok after) {index : Nat}
     (other : slashing.signedHeader1.message.proposerIndex.toNat ≠ index) :
     Rise index state after := by
-  simp only [processProposerSlashing, bind_ok_iff, ensure_ok_iff, liftAccessor_ok] at computed
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, slashed⟩ := computed
+  have slashed := slashValidator_of_processProposerSlashing computed
   exact rise_slashValidator slashed other
 
 /-- An attester slashing of other validators keeps the balance of this one from falling. -/
@@ -271,21 +264,14 @@ private theorem rise_processAttesterSlashing {slashing : AttesterSlashing preset
     (computed : processAttesterSlashing config checks state slashing = .ok after) {index : Nat}
     (other : ∀ slashed ∈ slashingIndices slashing, slashed.toNat ≠ index) :
     Rise index state after := by
-  simp only [processAttesterSlashing, bind_ok_iff, ensure_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at computed
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, folded, _, _, rfl⟩ := computed
+  have folded := foldlM_slashIfSlashable_of_processAttesterSlashing computed
   refine foldlM_ok_invariant_of_mem (fun step => Rise index state step.1)
     (fun step slashed next member held ok => ?_)
     (show Rise index state (state, false).1 from Rise.refl index state) folded
   obtain ⟨middle, slashedAny⟩ := step
-  simp only [slashIfSlashable, bind_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨_, _, ok⟩ := ok
-  split at ok
-  · simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at ok
-    obtain ⟨_, slashedOk, rfl⟩ := ok
-    exact held.trans (rise_slashValidator slashedOk (other slashed member))
-  · simp only [pure, Except.pure, Except.ok.injEq] at ok
-    exact ok ▸ held
+  obtain ⟨run, rfl⟩ := slashIfSlashable_steps ok
+  exact run.result_of slashedAny held fun _ _ slashedOk =>
+    held.trans (rise_slashValidator slashedOk (other slashed member))
 
 /-- An attestation keeps every balance from falling, and the registry. -/
 private theorem rise_processAttestation {attestation : Attestation preset fork}
@@ -329,7 +315,7 @@ private theorem rise_applyDeposit {pubkey : Cryptography.Bls.BLSPubkey}
     (computed : applyDeposit config checks state pubkey withdrawalCredentials amount signature =
       .ok after)
     {index : Nat} (inside : index < state.validators.data.size) : Rise index state after := by
-  rcases applyDeposit_cases computed with rfl | ⟨_, _, _, rfl | added, rfl⟩ | ⟨_, computed⟩
+  rcases applyDeposit_cases computed with rfl | ⟨_, _, _, rfl | ⟨-, added⟩, -, rfl⟩ | ⟨_, computed⟩
   · exact Rise.refl _ _
   · exact Rise.of_eq rfl rfl index
   · exact (rise_addValidatorToRegistry added inside).trans (Rise.of_eq rfl rfl index)
@@ -362,7 +348,10 @@ Neither BLS credentials nor credentials with an address are compounding. -/
 private theorem rise_processBlsToExecutionChange {signed : SignedBLSToExecutionChange}
     (computed : processBlsToExecutionChange config checks state signed = .ok after)
     (index : Nat) : Rise index state after := by
-  obtain ⟨validator, found, bls, _, _, set⟩ := processBlsToExecutionChange_ok computed
+  obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok computed
+  have found := run.validatorOk
+  have bls := run.blsPrefix
+  have set := run.nextOk
   refine rise_setValidator set fun here current atCurrent => ?_
   have read := getValidator_eq_ok_iff.mp found
   rw [here, atCurrent, Option.some.injEq] at read
@@ -480,10 +469,8 @@ private theorem still_requestPartialWithdrawal {electra : .pectra ≤ fork}
     rcases inside with old | rfl
     · -- The churn keeps the queue of partial withdrawals.
       have queue : churnedState.pendingPartialWithdrawals = state.pendingPartialWithdrawals := by
-        simp only [computeExitEpochAndUpdateChurn, bind_ok_iff, pure, Except.pure,
-          Except.ok.injEq] at churned
-        obtain ⟨_, _, _, _, _, _, churned⟩ := churned
-        cases churned
+        -- The result is a pair, so the equation is taken apart by its components.
+        obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps churned
         rfl
       rw [queue] at old
       exact quiet electra member old
@@ -645,27 +632,10 @@ theorem capped_processBlockExecution {body : BeaconBlockBody preset fork}
       CappedNotLowered index (withdrawalMaxEffectiveBalance preset fork validator) state t :=
     -- The sweep takes only the part of a balance above the largest effective balance.
     processWithdrawals_capped ok found unwithdrawable unqueued
-  have payload {s t : BeaconState preset fork}
-      {execution : .bellatrix ≤ fork ∧ fork < .glamsterdam}
-      (ok : processExecutionPayload config engine s body execution = .ok t) :
-      CappedNotLowered index (withdrawalMaxEffectiveBalance preset fork validator) s t := by
-    obtain ⟨_, _, _, rfl⟩ := processExecutionPayload_ok ok
-    exact CappedNotLowered.of_balances rfl _ _
-  unfold processBlockExecution at computed
-  split at computed
-  · simp only [bind_ok_iff] at computed
-    obtain ⟨_, withdrawnOk, bid⟩ := computed
-    obtain ⟨_, rfl⟩ := processExecutionPayloadBid_eq bid
-    exact (withdrawals withdrawnOk).trans (CappedNotLowered.of_balances rfl _ _)
-  split at computed
-  · simp only [bind_ok_iff] at computed
-    obtain ⟨_, withdrawnOk, paid⟩ := computed
-    exact (withdrawals withdrawnOk).trans (payload paid)
-  · dsimp only at computed
-    split at computed
-    · exact payload computed
-    · cases computed
-      exact CappedNotLowered.refl _ _ _
+  exact processBlockExecution_of_writes
+    (CappedNotLowered index (withdrawalMaxEffectiveBalance preset fork validator))
+    (CappedNotLowered.refl _ _ _) (fun one two => one.trans two) withdrawals
+    (fun _ _ => CappedNotLowered.of_balances rfl _ _) computed
 
 /-- The operations keep the balance of a validator from falling, and its key and cap.
 
@@ -708,15 +678,10 @@ private theorem rise_processOperations {body : BeaconBlockBody preset fork} {par
     Rise.foldlM (fun _ _ _ _ _ ok => rise_processBlsToExecutionChange ok index) held ok
   unfold processOperations at computed
   split at computed
-  · unfold processOperationsGloas at computed
-    simp only [bind_ok_iff, ← Array.foldlM_toList] at computed
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, proposersOk, _, attestersOk, _,
-      attestedOk, _, exitsOk, _, changesOk, paid⟩ := computed
-    refine Rise.foldlM (fun _ _ _ _ _ ok => ?_) (changes (exits (attestations (attesters
-      (proposers (Rise.refl index state) proposersOk) attestersOk) attestedOk) exitsOk) changesOk)
-      paid
-    rw [processPayloadAttestation_eq ok]
-    exact Rise.refl _ _
+  · obtain ⟨run, rfl⟩ := processOperationsGloas_steps computed
+    rw [run.result_eq_changed]
+    exact changes (exits (attestations (attesters (proposers (Rise.refl index state)
+      run.proposerSlashedOk) run.attesterSlashedOk) run.attestedOk) run.exitedOk) run.changedOk
   rename_i notGloas
   simp only [bind_ok_iff, ensure_ok_iff, ← Array.foldlM_toList] at computed
   obtain ⟨_, _, _, _, _, proposersOk, _, attestersOk, _, attestedOk, _, depositedOk, exited,

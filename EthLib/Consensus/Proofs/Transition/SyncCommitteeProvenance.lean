@@ -161,7 +161,7 @@ private theorem applyDeposit {key : BLSPubkey} {credentials : Bytes32} {amount :
     {signature : BLSSignature}
     (ok : Consensus.applyDeposit config checks state key credentials amount signature =
       .ok after) : SameSyncCommittees state after := by
-  rcases applyDeposit_cases ok with rfl | ⟨_, _, _, rfl | added, rfl⟩ | ⟨_, ok⟩
+  rcases applyDeposit_cases ok with rfl | ⟨_, _, _, rfl | ⟨-, added⟩, -, rfl⟩ | ⟨_, ok⟩
   · exact .refl _
   · exact ⟨rfl, rfl, rfl⟩
   · exact (addValidatorToRegistry added).trans ⟨rfl, rfl, rfl⟩
@@ -184,8 +184,8 @@ private theorem slashValidator {index : ValidatorIndex} {whistleblower : Option 
       (increaseBalance run.lastOk))
     exact kept
   have kept := first.trans second
-  unfold SlashValidatorRun.result
-  split <;> exact kept
+  rw [run.result_writes]
+  exact kept
 
 private theorem processDepositRequest {electra : .pectra ≤ fork} {request : DepositRequest}
     (ok : Consensus.processDepositRequest state electra request = .ok after) :
@@ -203,10 +203,8 @@ private theorem requestPartialWithdrawal {electra : .pectra ≤ fork} {index : V
   split at ok
   · simp only [bind_ok_iff, liftAccessor_ok, Except.ok.injEq] at ok
     obtain ⟨⟨_, _⟩, churned, _, _, _, _, rfl⟩ := ok
-    simp only [computeExitEpochAndUpdateChurn, bind_ok_iff, pure, Except.pure,
-      Except.ok.injEq] at churned
-    obtain ⟨_, _, _, _, _, _, churned⟩ := churned
-    cases churned
+    -- The result is a pair, so the equation is taken apart by its components.
+    obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps churned
     exact ⟨rfl, rfl, rfl⟩
   · cases ok; exact .refl _
 
@@ -322,28 +320,20 @@ private theorem processWithdrawals {capella : .shapella ≤ fork}
 private theorem processProposerSlashing {slashing : ProposerSlashing}
     (ok : Consensus.processProposerSlashing config checks state slashing = .ok after) :
     SameSyncCommittees state after := by
-  simp only [Consensus.processProposerSlashing, bind_ok_iff, ensure_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, slashed⟩ := ok
+  have slashed := slashValidator_of_processProposerSlashing ok
   exact slashValidator slashed
 
 private theorem slashIfSlashable {step next : BeaconState preset fork × Bool}
     {index : ValidatorIndex} (ok : Consensus.slashIfSlashable config step index = .ok next) :
     SameSyncCommittees step.1 next.1 := by
   obtain ⟨state, slashedAny⟩ := step
-  simp only [Consensus.slashIfSlashable, bind_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨_, _, ok⟩ := ok
-  split at ok
-  · simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at ok
-    obtain ⟨_, slashed, rfl⟩ := ok
-    exact slashValidator slashed
-  · cases ok; exact .refl _
+  obtain ⟨run, rfl⟩ := slashIfSlashable_steps ok
+  exact run.result_of slashedAny (.refl _) fun _ _ slashed => slashValidator slashed
 
 private theorem processAttesterSlashing {slashing : AttesterSlashing preset fork}
     (ok : Consensus.processAttesterSlashing config checks state slashing = .ok after) :
     SameSyncCommittees state after := by
-  simp only [Consensus.processAttesterSlashing, bind_ok_iff, ensure_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, folded, _, _, rfl⟩ := ok
+  have folded := foldlM_slashIfSlashable_of_processAttesterSlashing ok
   exact foldlM_ok_invariant (fun step => SameSyncCommittees state step.1)
     (fun _ _ _ before ok => before.trans (slashIfSlashable ok))
     (show SameSyncCommittees state (state, false).1 from .refl state) folded
@@ -373,7 +363,8 @@ private theorem processAttestation {attestation : Attestation preset fork} {pare
 private theorem processBlsToExecutionChange {signed : SignedBLSToExecutionChange}
     (ok : Consensus.processBlsToExecutionChange config checks state signed = .ok after) :
     SameSyncCommittees state after := by
-  obtain ⟨_, _, _, _, _, set⟩ := processBlsToExecutionChange_ok ok
+  obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok ok
+  have set := run.nextOk
   exact setValidator set
 
 /-- Block operations keep both committees, one fold of the operations at a time. -/
@@ -395,8 +386,7 @@ private theorem processOperations {body : BeaconBlockBody preset fork} {parentSl
       (fun exited => ⟨initiateValidatorExit (processVoluntaryExit_initiates exited),
         registryLifecycle_processVoluntaryExit exited⟩)
       (fun ok => ⟨processBlsToExecutionChange ok, registryLifecycle_processBlsToExecutionChange ok⟩)
-      (fun ok => ⟨processExecutionRequests ok, registryLifecycle_processExecutionRequests ok⟩)
-      (fun paid => by rw [processPayloadAttestation_eq paid]; exact refl _) ok
+      (fun ok => ⟨processExecutionRequests ok, registryLifecycle_processExecutionRequests ok⟩) ok
   exact trans (fold (fun _ _ _ ok =>
     ⟨processProposerSlashing ok, registryLifecycle_processProposerSlashing ok⟩) proposersOk) <|
     trans (fold (fun _ _ _ ok =>
@@ -404,43 +394,12 @@ private theorem processOperations {body : BeaconBlockBody preset fork} {parentSl
     trans (fold (fun _ _ _ ok =>
       ⟨processAttestation ok, registryLifecycle_processAttestation ok⟩) attestedOk) rest
 
-private theorem processExecutionPayload {body : BeaconBlockBody preset fork}
-    {engine : ExecutionEngine preset fork}
-    {bellatrix : .bellatrix ≤ fork ∧ fork < .glamsterdam}
-    (ok : Consensus.processExecutionPayload config engine state body bellatrix = .ok after) :
-    SameSyncCommittees state after := by
-  obtain ⟨_, _, _, rfl⟩ := processExecutionPayload_ok ok
-  exact ⟨rfl, rfl, rfl⟩
-
-private theorem processExecutionPayloadBid {gloas : .glamsterdam ≤ fork}
-    {signed : SignedExecutionPayloadBid preset fork}
-    (ok : Consensus.processExecutionPayloadBid config checks state gloas signed = .ok after) :
-    SameSyncCommittees state after := by
-  obtain ⟨_, recorded, recordedOk, rfl⟩ := processExecutionPayloadBid_ok ok
-  by_cases paid : 0 < signed.message.value
-  · obtain ⟨_, _, _, _, rfl⟩ := recordBidPayment_of_pos paid recordedOk
-    exact ⟨rfl, rfl, rfl⟩
-  · simp only [recordBidPayment, paid, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at recordedOk
-    subst recordedOk
-    exact ⟨rfl, rfl, rfl⟩
-
 private theorem processBlockExecution {body : BeaconBlockBody preset fork}
     {engine : ExecutionEngine preset fork} {bellatrix : .bellatrix ≤ fork}
     (ok : Consensus.processBlockExecution config checks engine state body bellatrix = .ok after) :
-    SameSyncCommittees state after := by
-  unfold Consensus.processBlockExecution at ok
-  split at ok
-  · simp only [bind_ok_iff] at ok
-    obtain ⟨_, withdrawn, bid⟩ := ok
-    exact (processWithdrawals withdrawn).trans (processExecutionPayloadBid bid)
-  split at ok
-  · simp only [bind_ok_iff] at ok
-    obtain ⟨_, withdrawn, paid⟩ := ok
-    exact (processWithdrawals withdrawn).trans (processExecutionPayload paid)
-  · dsimp only at ok
-    split at ok
-    · exact processExecutionPayload ok
-    · cases ok; exact .refl _
+    SameSyncCommittees state after :=
+  processBlockExecution_of_writes SameSyncCommittees (.refl _) (fun one two => one.trans two)
+    processWithdrawals (fun _ _ => ⟨rfl, rfl, rfl⟩) ok
 
 private theorem processBlockHeader {block : BeaconBlock preset fork}
     (ok : Consensus.processBlockHeader state block = .ok after) :
@@ -601,15 +560,6 @@ private theorem processEffectiveBalanceUpdates
   obtain ⟨_, _, _, _, _, _, set⟩ := ok
   exact setValidatorAt set
 
-private theorem passPendingDeposits {stop : PendingDeposit → Bool} {nextEpoch : Epoch}
-    {available : Gwei} :
-    ∀ {deposits : List PendingDeposit} {state : BeaconState preset fork} {processed : Gwei}
-      {count : Nat} {postponed : Array PendingDeposit} {pass},
-      Consensus.passPendingDeposits config checks stop nextEpoch available state processed count
-        postponed deposits = .ok pass → SameSyncCommittees state pass.1.state
-  := fun ok => passPendingDeposits_of SameSyncCommittees .refl (fun one two => one.trans two)
-    (fun step => applyPendingDeposit step) ok
-
 private theorem passPendingConsolidations {nextEpoch : Epoch} :
     ∀ {consolidations : List PendingConsolidation} {state : BeaconState preset fork}
       {result : BeaconState preset fork × Nat},
@@ -635,10 +585,10 @@ private theorem passPendingConsolidations {nextEpoch : Epoch} :
 private theorem processPendingDeposits {electra : .pectra ≤ fork}
     (ok : Consensus.processPendingDeposits config checks state electra = .ok after) :
     SameSyncCommittees state after := by
-  unfold Consensus.processPendingDeposits at ok
-  simp only [bind, Except.bind, pure, Except.pure] at ok
-  repeat' (split at ok <;> try cases ok)
-  all_goals exact passPendingDeposits ‹_›
+  obtain ⟨run, rfl⟩ := processPendingDeposits_applied ok
+  -- Each deposit applied keeps the sync committees, and the writes after them touch neither.
+  exact (foldlM_ok_invariant (SameSyncCommittees state)
+    (fun _ _ _ prior step => prior.trans (applyPendingDeposit step)) (.refl _) run.applies :)
 
 private theorem processPendingConsolidations {electra : .pectra ≤ fork}
     (ok : Consensus.processPendingConsolidations state electra = .ok after) :
@@ -1089,23 +1039,16 @@ private theorem processEpoch_boundary (altair : .altair ≤ fork)
     (boundary : (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0)
     (ok : Consensus.processEpoch config checks state = .ok after) :
     after.currentSyncCommittee altair = state.nextSyncCommittee altair := by
-  have trace := processEpoch_trace ok
-  have shape : EpochStage.epochStages = (EpochStage.prefixStages ++ EpochStage.middleStages ++
-      [.participation]) ++ (.syncCommittees :: [.proposerLookahead, .ptcWindow]) := rfl
-  rw [shape] at trace
-  obtain ⟨mid, early, rest⟩ := EpochTrace.append_iff.mp trace
-  cases rest with
-  | cons update later =>
-    have first := stages_keep altair (by simp [EpochStage.prefixStages, EpochStage.middleStages])
-      early
-    have last := stages_keep altair (by simp) later
-    have edge := EpochStage.action_cases.mp update
-    simp only [EpochStage.Edge, altair, ↓reduceDIte] at edge
-    have epoch : getCurrentEpoch mid = getCurrentEpoch state := by
-      simp only [getCurrentEpoch, first.1]
-    have rotated := processSyncCommitteeUpdates_current (processSyncCommitteeUpdates_epoch edge)
-      (by rw [epoch]; exact boundary) edge
-    exact (congrFun last.2.1 altair).trans (rotated.trans (congrFun first.2.2 altair))
+  obtain ⟨mid, _, early, update, later⟩ := processEpoch_cut .syncCommittees ok
+  have first := stages_keep altair (by decide) early
+  have last := stages_keep altair (by decide) later
+  have edge := EpochStage.action_cases.mp update
+  simp only [EpochStage.Edge, altair, ↓reduceDIte] at edge
+  have epoch : getCurrentEpoch mid = getCurrentEpoch state := by
+    simp only [getCurrentEpoch, first.1]
+  have rotated := processSyncCommitteeUpdates_current (processSyncCommitteeUpdates_epoch edge)
+    (by rw [epoch]; exact boundary) edge
+  exact (congrFun last.2.1 altair).trans (rotated.trans (congrFun first.2.2 altair))
 
 /-- A slot updates committees only through the epoch transition.
 
@@ -1132,36 +1075,19 @@ private theorem advanceSlotStep (ok : Consensus.advanceSlot config checks state 
   have cachedKeeps : KeepsCommittees state cached := by
     rw [cachedEq]
     exact ⟨rfl, rfl⟩
-  refine ⟨fun holds => ?_, ?_⟩
-  · have cachedKeys : SyncCommitteeKeys cached := by rw [cachedEq]; exact holds
-    have epochKeys : SyncCommitteeKeys epoched := by
-      unfold epochIfLast at epochedOk
-      split at epochedOk
-      · exact processEpoch cachedKeys epochedOk
-      · cases epochedOk; exact cachedKeys
-    apply epochKeys.transfer (after := { epoched with slot := next })
-      ⟨rfl, rfl⟩ (List.prefix_refl _) (.of_data rfl) ?_
-    have epochedSlot : epoched.slot = state.slot := by
-      unfold epochIfLast at epochedOk
-      split at epochedOk
-      · obtain ⟨justified, justifiedOk, frame⟩ := processEpoch_frame epochedOk
-        rw [frame.slot, processJustificationAndFinalization_slot justifiedOk, cachedEq]
-      · cases epochedOk; rw [cachedEq]
-    simpa only [getCurrentEpoch, epochedSlot, UInt64.le_iff_toNat_le] using later
-  · have stateEpoch := getCurrentEpoch_toNat state
-    unfold epochIfLast at epochedOk
-    split at epochedOk
-    · rename_i last
-      have divides := Nat.dvd_of_mod_eq_zero ((epoch_mod_iff _ _).mp last)
-      have nextEpoch : (getCurrentEpoch
-          ({ epoched with slot := next } : BeaconState preset fork)).toNat =
-            (getCurrentEpoch state).toNat + 1 := by
-        rw [getCurrentEpoch_toNat, stateEpoch]
-        show next.toNat / _ = _
-        rw [nextVal]
-        rw [nextVal] at divides
-        exact Nat.succ_div_of_dvd divides
-      have bound := (getCurrentEpoch
+  have cachedKeys : SyncCommitteeKeys state → SyncCommitteeKeys cached := by rw [cachedEq]; exact id
+  obtain ⟨last, epochOk⟩ | ⟨inside, rfl⟩ := epochIfLast_cases epochedOk
+  · have step := processEpochStep epochOk
+    have nextEpoch : (getCurrentEpoch
+        ({ epoched with slot := next } : BeaconState preset fork)).toNat =
+          (getCurrentEpoch state).toNat + 1 := by
+      rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat]
+      exact nextSlot_epoch_of_boundary nextVal last
+    refine ⟨fun holds => ?_, ?_⟩
+    · apply (processEpoch (cachedKeys holds) epochOk).transfer
+        (after := { epoched with slot := next }) ⟨rfl, rfl⟩ (List.prefix_refl _) (.of_data rfl) ?_
+      simpa only [getCurrentEpoch, step.2.1, cachedEq, UInt64.le_iff_toNat_le] using later
+    · have bound := (getCurrentEpoch
         ({ epoched with slot := next } : BeaconState preset fork)).toNat_lt
       have plus : getCurrentEpoch cached + 1 =
           getCurrentEpoch ({ epoched with slot := next } : BeaconState preset fork) := by
@@ -1172,20 +1098,20 @@ private theorem advanceSlotStep (ok : Consensus.advanceSlot config checks state 
       refine .inr ⟨nextEpoch, fun inside => ?_, fun boundary altair => ?_⟩
       · rw [← plus] at inside
         exact cachedKeeps.trans
-          ((processEpochStep epochedOk).2.2 fun zero => inside ((epoch_mod_iff _ _).mp zero))
+          (step.2.2 fun zero => inside ((epoch_mod_iff _ _).mp zero))
       · rw [← plus] at boundary
-        exact (processEpoch_boundary altair ((epoch_mod_iff _ _).mpr boundary) epochedOk).trans
+        exact (processEpoch_boundary altair ((epoch_mod_iff _ _).mpr boundary) epochOk).trans
           (congrFun cachedKeeps.2 altair)
-    · rename_i notLast
-      cases epochedOk
-      refine .inl ⟨?_, cachedKeeps⟩
-      have indivisible : ¬ preset.SLOTS_PER_EPOCH.toNat ∣ next.toNat := fun divides =>
-        notLast ((epoch_mod_iff _ _).mpr (Nat.mod_eq_zero_of_dvd divides))
-      rw [getCurrentEpoch_toNat, stateEpoch]
-      show next.toNat / _ = _
-      rw [nextVal]
-      rw [nextVal] at indivisible
-      exact Nat.succ_div_of_not_dvd indivisible
+  · have sameEpoch : (getCurrentEpoch
+        ({ epoched with slot := next } : BeaconState preset fork)).toNat =
+          (getCurrentEpoch state).toNat := by
+      rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat]
+      exact nextSlot_epoch_of_inside nextVal inside
+    refine ⟨fun holds => ?_, .inl ⟨sameEpoch, cachedKeeps⟩⟩
+    apply (cachedKeys holds).transfer (after := { epoched with slot := next })
+      ⟨rfl, rfl⟩ (List.prefix_refl _) (.of_data rfl) ?_
+    rw [sameEpoch, cachedEpoch]
+    exact Nat.le_refl _
 
 /-- A slot updates committees only through the epoch transition. -/
 private theorem advanceSlot (holds : SyncCommitteeKeys state)
@@ -1392,31 +1318,19 @@ theorem processEpoch_lookahead_cut (fulu : .fusaka ≤ fork)
       after.validators.data = m.validators.data ∧
       after.proposerLookahead = looked.proposerLookahead ∧ after.slot = state.slot := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) fulu
-  have trace := processEpoch_trace ok
-  have shape : EpochStage.epochStages = (EpochStage.prefixStages ++ EpochStage.middleStages ++
-      [.participation, .syncCommittees]) ++ [.proposerLookahead, .ptcWindow] := rfl
-  rw [shape] at trace
-  obtain ⟨m, early, rest⟩ := EpochTrace.append_iff.mp trace
-  have kept := stages_lookahead altair
-    (by simp [EpochStage.prefixStages, EpochStage.middleStages]) early
-  obtain _ | ⟨draw, rest⟩ := rest
-  obtain _ | ⟨window, done⟩ := rest
-  cases done
+  obtain ⟨m, _, early, draw, rest⟩ := processEpoch_cut .proposerLookahead ok
+  have kept := stages_lookahead altair (by decide) early
+  have last := stages_lookahead altair (by decide) rest
+  -- The stages after the lookahead keep the registry.
+  have registry := (EpochTrace.records (by decide) rest).1
   have drawEdge := EpochStage.action_cases.mp draw
-  have windowEdge := EpochStage.action_cases.mp window
-  have slot := windowEdge.slot_eq.trans (drawEdge.slot_eq.trans kept.1)
+  have slot := last.1.trans (drawEdge.slot_eq.trans kept.1)
   simp only [EpochStage.Edge, fulu, ↓reduceDIte] at drawEdge
   refine ⟨m, _, kept.1, kept.2, drawEdge, ?_⟩
   have shape := drawEdge
   simp only [processProposerLookahead, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at shape
   obtain ⟨_, _, _, _, rfl⟩ := shape
-  simp only [EpochStage.Edge] at windowEdge
-  split at windowEdge
-  · simp only [processPtcWindow, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at windowEdge
-    obtain ⟨_, _, _, _, rfl⟩ := windowEdge
-    exact ⟨rfl, rfl, slot⟩
-  · subst windowEdge
-    exact ⟨rfl, rfl, slot⟩
+  exact ⟨by rw [registry], last.2, slot⟩
 
 /-- Block execution leaves the proposer lookahead unchanged. -/
 theorem processBlockExecution_proposerLookahead {body : BeaconBlockBody preset fork}

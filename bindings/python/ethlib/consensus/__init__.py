@@ -4,24 +4,24 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 
 from ethlib.consensus._types import (
-    ApiAnswer as ApiAnswer,
-    ApiQuery as ApiQuery,
-    ApiRead as ApiRead,
-    CheckpointRead as CheckpointRead,
-    DepositSubtree as DepositSubtree,
-    DepositTree as DepositTree,
-    DepositTreeSnapshot as DepositTreeSnapshot,
-    Eth1Data as Eth1Data,
-    FastConfirmationRead as FastConfirmationRead,
-    ForkChoiceStep as ForkChoiceStep,
-    GossipOutcome as GossipOutcome,
-    HeadRead as HeadRead,
-    KnownUpdate as KnownUpdate,
-    LeafRead as LeafRead,
-    StepRead as StepRead,
-    StoreRead as StoreRead,
-    SyncHeader as SyncHeader,
-    UpdateType as UpdateType,
+    ApiAnswer,
+    ApiQuery,
+    ApiRead,
+    CheckpointRead,
+    DepositSubtree,
+    DepositTree,
+    DepositTreeSnapshot,
+    Eth1Data,
+    FastConfirmationRead,
+    ForkChoiceStep,
+    GossipOutcome,
+    HeadRead,
+    KnownUpdate,
+    LeafRead,
+    StepRead,
+    StoreRead,
+    SyncHeader,
+    UpdateType,
 )
 
 # Every domain links into one extension module.
@@ -212,6 +212,13 @@ def submit_blinded_block_status(
     return _native.consensus_submit_blinded_block_status(
         name, fork, state, blinded, payload, version
     )
+
+
+def submit_signed_block_status(name: str, fork: str, state: bytes, signed: bytes) -> int:
+    """The status of a Gloas Builder API request that submits a full signed block: 202 or 400."""
+    # The block is valid when it passes the state transition from the builder's state.
+    # A fork before Gloas raises SszError with code 0.
+    return _native.consensus_submit_signed_block_status(name, fork, state, signed)
 
 
 def verify_builder_request_auth_signature(
@@ -1558,6 +1565,18 @@ def api_sync_committee_contribution(
     )
 
 
+def api_liveness(
+    epoch: int,
+    indices: Sequence[int],
+    *,
+    observed: Sequence[tuple[int, int]] = (),
+) -> dict[str, Any]:
+    """The Beacon API liveness of validators in an epoch, or ConsensusError."""
+    # The node gives the (epoch, index) pairs it observed live; liveness is best effort.
+    # An empty list of indices raises code 400.
+    return _native.consensus_api_liveness(list(observed), epoch, list(indices))
+
+
 def api_attestation_rewards(
     name: str,
     fork: str,
@@ -2460,6 +2479,7 @@ __all__ = [
     "api_chain_events",
     "api_fast_confirmation_event",
     "api_aggregate_attestation",
+    "api_liveness",
     "api_sync_committee_contribution",
     "api_attestation_rewards",
     "api_sync_committee_rewards",
@@ -2485,6 +2505,7 @@ __all__ = [
     "validate_bid",
     "unblind_signed_blinded_block",
     "submit_blinded_block_status",
+    "submit_signed_block_status",
     "verify_builder_request_auth_signature",
     "builder_request_auth_failures",
     "builder_preferences_failures",

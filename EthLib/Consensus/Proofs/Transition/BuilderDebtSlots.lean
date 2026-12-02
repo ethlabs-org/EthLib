@@ -65,9 +65,8 @@ theorem builderFrame_initiateValidatorExit {index : ValidatorIndex}
   refine BuilderFrame.trans ?_ (builderFrame_setValidator set)
   unfold exitQueue at queue
   split at queue
-  · simp only [computeExitEpochAndUpdateChurn, bind_ok_iff, pure, Except.pure,
-      Except.ok.injEq, Prod.mk.injEq] at queue
-    obtain ⟨_, _, _, _, _, _, rfl, _⟩ := queue
+  · -- The result is a pair, so the equation is taken apart by its components.
+    obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps queue
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
   · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at queue
     obtain ⟨_, _, rfl, _⟩ := queue
@@ -126,8 +125,7 @@ theorem processEpoch_builderSplit {gloas : .glamsterdam ≤ fork}
       BuilderFrame state pending ∧
       processBuilderPendingPayments pending gloas = .ok paid ∧ BuilderFrame paid after := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) gloas
-  unfold processEpoch at computed
-  simp only [altair, ↓reduceDIte] at computed
+  rw [processEpoch_of_altair altair] at computed
   obtain ⟨pending, paid, rooted, pendingOk, paidOk, middle, tail⟩ :=
     builderEpochFrameLaws.processEpochAltair_paymentSplit computed
   obtain ⟨justified, justifiedOk, head⟩ := builderEpochFrameLaws.epochBeforePayments_split pendingOk

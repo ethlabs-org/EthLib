@@ -105,7 +105,7 @@ theorem quorumDrift_le_quorumReserve
     (middleEpoch : getCurrentEpoch middle = getCurrentEpoch boundary)
     -- The call's state is in the epoch of a boundary state.
     --
-    -- The boundary state is right after its epoch transition.
+    -- The boundary, middle, pulled, ancestor and counting states share one fork.
     (callEpoch : getCurrentEpoch pulled = getCurrentEpoch boundary)
     -- The later state is in the call's epoch or the next one.
     (later : getCurrentEpoch pulled ≤ getCurrentEpoch state)
@@ -231,10 +231,10 @@ theorem quorumDrift_le_quorumReserve
           (Nat.add_le_add_left (Nat.mul_le_mul_right _ blocksLe) _)) kept
     · have early := Nat.lt_of_not_le electra
       obtain ⟨keys, _, _, _, _, _, _, card, _, off, _⟩ :=
-        (edge.append tailP).balanceCorrections_beforeElectra early callEpoch invR.balancesMatch
+        (edge.append tailP).balanceCorrections_beforeElectra callEpoch invR.balancesMatch
           invR.exitsOrdered
       exact effectiveRise_le_beforeElectra genesis history (edge.append tailP) (edge.append tailS)
-        caps maxLookahead hysteresis.up bands.1 early rfl callEpoch next pulledOk (n := nP) keys
+        caps maxLookahead hysteresis.up early rfl callEpoch next pulledOk (n := nP) keys
         (card.trans (Nat.mul_le_mul_left _ blocksLe)) (fun v h => (off v h).trans
           (Nat.add_le_add_left (Nat.mul_le_mul_right _ blocksLe) _))
   have split : ∑ i ∈ positions with upcoming i = true, effectiveAt ⟨fork, state⟩ i ≤
@@ -268,8 +268,7 @@ theorem quorumDrift_le_quorumReserve
       exact ⟨keys, pc, dep, card.trans (credited_mono count (blockDeposits_mono count)),
         bound, off, zero, paid⟩
     · obtain ⟨_, keys, pc, dep, _, _, _, _, card, _, bound, off, zero, paid, _⟩ :=
-        tailP.balanceCorrections_beforeElectra (Nat.lt_of_not_le electra) same invM.balancesMatch
-          invM.exitsOrdered
+        tailP.balanceCorrections_beforeElectra same invM.balancesMatch invM.exitsOrdered
       exact ⟨keys, pc, dep, card.trans (credited_mono count (blockDeposits_mono count)),
         bound, off, zero, paid⟩
   obtain ⟨below, owed, belowOff, belowSum, falls⟩ : ∃ (below : ValidatorIndex → ℕ)
@@ -285,7 +284,6 @@ theorem quorumDrift_le_quorumReserve
            else inc + 2 * preset.downwardBand + syncP v.toNat +
              min (pc v + deposit v) (below v)) := by
     have creditBound (v : ValidatorIndex) := lossSide v
-    simp only [Nat.add_assoc] at creditBound
     by_cases electra : .pectra ≤ fork
     · exact effectiveFall_le genesis history edge tailP tailS caps bands withdrawDelay hysteresis
         within electra middleEpoch callEpoch next single counted (fun v => pc v + deposit v)

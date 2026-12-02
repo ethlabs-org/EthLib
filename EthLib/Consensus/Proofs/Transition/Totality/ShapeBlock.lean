@@ -2,11 +2,9 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.Totality.Shape
 import EthLib.Consensus.Proofs.Mutators
-import EthLib.Consensus.Proofs.PayloadTimeliness
 import EthLib.Consensus.Proofs.Transition.Block
 import EthLib.Consensus.Proofs.Transition.BuilderRequests
 import EthLib.Consensus.Proofs.Transition.EpochPending
-import EthLib.Consensus.Proofs.Transition.Execution
 import EthLib.Consensus.Proofs.Transition.ForkBoundary
 import EthLib.Consensus.Proofs.Transition.Invariants
 import EthLib.Consensus.Proofs.Transition.Operations
@@ -150,49 +148,32 @@ private theorem Kept.slash {i : ValidatorIndex} {whistleblower : Option Validato
       ((Kept.decrease run.loweredOk).trans
         ((Kept.increase run.raisedOk).trans (Kept.increase run.lastOk)))
   refine (first.trans second).trans ?_
-  unfold SlashValidatorRun.result
-  split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  rw [run.result_writes]
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 private theorem Kept.proposerSlashing {slashing : ProposerSlashing}
     (ok : processProposerSlashing config checks s slashing = .ok t) : Kept s t := by
-  simp only [processProposerSlashing, bind_ok_iff, ensure_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, slashed⟩ := ok
+  have slashed := slashValidator_of_processProposerSlashing ok
   exact Kept.slash slashed
 
 private theorem Kept.attesterSlashing {slashing : AttesterSlashing preset fork}
     (ok : processAttesterSlashing config checks s slashing = .ok t) : Kept s t := by
-  simp only [processAttesterSlashing, bind_ok_iff, ensure_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, folded, _, _, rfl⟩ := ok
-  refine foldlM_ok_invariant (fun step : BeaconState preset fork × Bool => Kept s step.1)
-    (fun step _ _ before ok => ?_) (Kept.refl s) folded
-  obtain ⟨middle, slashedAny⟩ := step
-  simp only [slashIfSlashable, bind_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨_, _, ok⟩ := ok
-  split at ok
-  · simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at ok
-    obtain ⟨_, slashed, rfl⟩ := ok
-    exact before.trans (Kept.slash slashed)
-  · cases ok
-    exact before
+  have folded := foldlM_slashIfSlashable_of_processAttesterSlashing ok
+  exact foldlM_slashIfSlashable_rel Kept Kept.refl .trans
+    (fun _ _ slashed => Kept.slash slashed) folded
 
 private theorem Kept.exitChurn {electra : .pectra ≤ fork} {balance : Gwei} {epoch : Epoch}
     (ok : computeExitEpochAndUpdateChurn config s electra balance = .ok (t, epoch)) :
     Kept s t := by
-  simp only [computeExitEpochAndUpdateChurn, bind_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨_, _, _, _, _, _, ok⟩ := ok
-  cases ok
+  -- The result is a pair, so the equation is taken apart by its components.
+  obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps ok
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 private theorem Kept.consolidationChurn {electra : .pectra ≤ fork} {balance : Gwei}
     {epoch : Epoch}
     (ok : computeConsolidationEpochAndUpdateChurn config s electra balance = .ok (t, epoch)) :
     Kept s t := by
-  simp only [computeConsolidationEpochAndUpdateChurn, bind_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨_, _, _, _, _, _, ok⟩ := ok
-  cases ok
+  obtain ⟨_, ⟨⟩⟩ := computeConsolidationEpochAndUpdateChurn_steps ok
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 private theorem Kept.partialWithdrawal {electra : .pectra ≤ fork} {index : ValidatorIndex}
@@ -252,27 +233,9 @@ private theorem Kept.withdrawals {capella : .shapella ≤ fork}
 
 private theorem Kept.blockExecution {body : BeaconBlockBody preset fork}
     {bellatrix : .bellatrix ≤ fork}
-    (ok : processBlockExecution config checks engine s body bellatrix = .ok t) : Kept s t := by
-  have payload {a b : BeaconState preset fork}
-      {execution : .bellatrix ≤ fork ∧ fork < .glamsterdam}
-      (paid : processExecutionPayload config engine a body execution = .ok b) : Kept a b := by
-    obtain ⟨_, _, _, rfl⟩ := processExecutionPayload_ok paid
-    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  unfold processBlockExecution at ok
-  split at ok
-  · simp only [bind_ok_iff] at ok
-    obtain ⟨_, withdrawn, bid⟩ := ok
-    obtain ⟨_, rfl⟩ := processExecutionPayloadBid_eq bid
-    exact (Kept.withdrawals withdrawn).trans ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  split at ok
-  · simp only [bind_ok_iff] at ok
-    obtain ⟨_, withdrawn, paid⟩ := ok
-    exact (Kept.withdrawals withdrawn).trans (payload paid)
-  · dsimp only at ok
-    split at ok
-    · exact payload ok
-    · cases ok
-      exact Kept.refl _
+    (ok : processBlockExecution config checks engine s body bellatrix = .ok t) : Kept s t :=
+  processBlockExecution_of_writes Kept (Kept.refl _) (fun one two => one.trans two)
+    Kept.withdrawals (fun _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩) ok
 
 /-! ### Steps that grow the registry, set flags or queue a consolidation -/
 
@@ -297,7 +260,7 @@ private theorem listed_deposit {before : fork < .hegota} {deposit : Deposit}
     Listed t := by
   obtain ⟨_, _, next, _, applied⟩ := processDeposit_ok ok
   have start : Listed { s with eth1DepositIndex := fun _ => next } := listed
-  rcases applyDeposit_cases applied with rfl | ⟨_, _, _, rfl | added, rfl⟩ | ⟨_, pending⟩
+  rcases applyDeposit_cases applied with rfl | ⟨_, _, _, rfl | ⟨-, added⟩, -, rfl⟩ | ⟨_, pending⟩
   · exact start
   · exact start
   · have grown := listed_add added start
@@ -432,10 +395,10 @@ private theorem processBlock_listed {block : BeaconBlock preset fork}
       (fun one two => two ∘ one) (fun deposited => listed_deposit deposited)
       (fun exited => (Kept.exit (processVoluntaryExit_initiates exited)).listed)
       (fun changed => by
-        obtain ⟨_, _, _, _, _, set⟩ := processBlsToExecutionChange_ok changed
+        obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok changed
+        have set := run.nextOk
         exact (Kept.setValidator set).listed)
-      (fun requested => listed_executionRequests requested)
-      (fun attested => by rw [processPayloadAttestation_eq attested]; exact id) operated
+      (fun requested => listed_executionRequests requested) operated
   have operatedListed := rest <|
     listed_foldlM (fun _ _ _ ok => listed_attestation ok) attestedOk <|
     (Kept.foldlM (fun _ _ _ => Kept.attesterSlashing) slashingsOk).listed <|
@@ -574,7 +537,7 @@ private theorem kept_deposit {before : fork < .hegota} {deposit : Deposit}
     (ok : processDeposit config checks before s deposit = .ok t) : BlockKept s t := by
   obtain ⟨_, _, next, _, applied⟩ := processDeposit_ok ok
   have start : BlockKept s { s with eth1DepositIndex := fun _ => next } := BlockKept.of_eq
-  rcases applyDeposit_cases applied with rfl | ⟨_, _, _, rfl | added, rfl⟩ | ⟨_, pending⟩
+  rcases applyDeposit_cases applied with rfl | ⟨_, _, _, rfl | ⟨-, added⟩, -, rfl⟩ | ⟨_, pending⟩
   · exact start
   · exact start.trans BlockKept.of_eq
   · exact start.trans ((kept_addValidator added).trans BlockKept.of_eq)
@@ -608,12 +571,10 @@ theorem processBlock_blockKept {block : BeaconBlock preset fork}
       (fun deposited => kept_deposit deposited)
       (fun exited => (Kept.exit (processVoluntaryExit_initiates exited)).kept)
       (fun changed => by
-        obtain ⟨_, _, _, _, _, set⟩ := processBlsToExecutionChange_ok changed
+        obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok changed
+        have set := run.nextOk
         exact (Kept.setValidator set).kept)
-      (fun requested => kept_executionRequests requested)
-      (fun attested => by
-        rw [processPayloadAttestation_eq attested]
-        exact BlockKept.refl _) operated
+      (fun requested => kept_executionRequests requested) operated
   have operatedKept := (head.trans
     ((BlockKept.foldlM (fun _ _ _ ok => (Kept.proposerSlashing ok).kept) proposersOk).trans
       ((BlockKept.foldlM (fun _ _ _ ok => (Kept.attesterSlashing ok).kept) slashingsOk).trans

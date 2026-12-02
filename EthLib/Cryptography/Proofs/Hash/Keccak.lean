@@ -11,6 +11,7 @@ public import EthLib.Cryptography.Proofs.Hash.Keccak.Permutation
 public import EthLib.Cryptography.Proofs.Hash.Keccak.Rounds
 public import EthLib.Cryptography.Proofs.Hash.Keccak.BitsPermutation
 public import EthLib.Cryptography.Proofs.Hash.Keccak.BitsSponge
+public import EthLib.Cryptography.Proofs.Hash.Keccak.StateSpace
 public import EthLib.Cryptography.Proofs.Hash.Keccak.OneBlock
 public import EthLib.Cryptography.Proofs.Hash.Keccak.Overwrite
 public import EthLib.Cryptography.Proofs.Hash.Keccak.Duplex
@@ -20,6 +21,7 @@ public import EthLib.Cryptography.Proofs.Hash.Keccak.QueryBound
 public import EthLib.Cryptography.Proofs.Hash.Keccak.Unfold
 public import EthLib.Cryptography.Proofs.Hash.Keccak.Unpad
 public import EthLib.Cryptography.Proofs.Hash.Keccak.Transcript
+public import EthLib.Cryptography.Proofs.Hash.Keccak.Extract
 public import EthLib.Cryptography.Proofs.Hash.Keccak.Verifier
 
 /-!

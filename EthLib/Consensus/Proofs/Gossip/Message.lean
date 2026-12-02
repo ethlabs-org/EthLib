@@ -40,7 +40,7 @@ theorem validateGossipMessage_outcome {outcome : ValidationResult} {after : Seen
   | ok o =>
     simp only [h, bind, Except.bind] at dispatched
     split at dispatched
-    · cases r : message.record config store seen <;>
+    · cases r : message.record config checks store seen <;>
         simp_all [pure, Except.pure]
     · simp_all [pure, Except.pure]
 
@@ -60,7 +60,7 @@ theorem validateGossipMessage_of_accept {after : Seen}
     (validated : message.validate config checks setup blockHashOf seen store statuses currentTimeMs
         =
       .ok .accept)
-    (recorded : message.record config store seen = .ok after) :
+    (recorded : message.record config checks store seen = .ok after) :
     validateGossipMessage config checks setup blockHashOf seen store statuses currentTimeMs message
         =
       .ok (.accept, after) := by
@@ -82,16 +82,16 @@ theorem GossipMessage.record_of_accept
     (validated : message.validate config checks setup blockHashOf seen store statuses currentTimeMs
         =
       .ok .accept) :
-    ∃ after, message.record config store seen = .ok after := by
+    ∃ after, message.record config checks store seen = .ok after := by
   cases message with
   | beaconAttestation early attestation subnetId =>
     simp only [GossipMessage.validate, validateBeaconAttestation] at validated
     have h1 := next_of_andThenM validated
-    obtain ⟨state, head, h2⟩ := bind_ok_iff.mp h1
-    obtain ⟨_, -, h3⟩ := bind_ok_iff.mp (next_of_andThenM h2)
-    obtain ⟨_, -, h4⟩ := bind_ok_iff.mp (next_of_andThenM h3)
-    obtain ⟨committee, committeeOf, h5⟩ := bind_ok_iff.mp (next_of_andThenM
-      (next_of_andThenM (next_of_andThenM h4)))
+    obtain ⟨time, -, hA⟩ := bind_ok_iff.mp h1
+    obtain ⟨state, head, h2⟩ := bind_ok_iff.mp (next_of_andThenM (next_of_andThenM hA))
+    obtain ⟨subnet, -, h3⟩ := bind_ok_iff.mp (next_of_andThenM h2)
+    obtain ⟨committee, committeeOf, h5⟩ :=
+      bind_ok_iff.mp (next_of_andThenM (next_of_andThenM h3))
     have h6 := next_of_andThenM h5
     cases attesterOf : firstAttester committee attestation.aggregationBits.bits with
     | none => rw [attesterOf] at h6; cases h6

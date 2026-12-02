@@ -341,37 +341,30 @@ private theorem slashValidator {i : ValidatorIndex} {v : Validator}
     ((decreaseBalance run.loweredOk).trans
       ((increaseBalance run.raisedOk).trans (increaseBalance run.lastOk)))
   apply (first.trans second).trans
-  unfold SlashValidatorRun.result
-  split <;> exact of_data
+  rw [run.result_writes]
+  exact of_data
 
 private theorem processProposerSlashing {slashing : ProposerSlashing}
     (ok : Consensus.processProposerSlashing config checks state slashing = .ok after) :
     Kept config state after := by
-  simp only [Consensus.processProposerSlashing, bind_ok_iff, ensure_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨_, _, _, _, _, _, v, found, _, slashable, _, _, _, _, slashed⟩ := ok
-  exact slashValidator found (activationLe_of_slashable slashable) slashed
+  obtain ⟨run, -⟩ := processProposerSlashing_steps ok
+  exact slashValidator run.proposerOk (activationLe_of_slashable run.slashable)
+    (slashValidator_of_processProposerSlashing ok)
 
 private theorem slashIfSlashable {step next : BeaconState preset fork × Bool}
     {index : ValidatorIndex} (ok : Consensus.slashIfSlashable config step index = .ok next) :
     Kept config step.1 next.1 := by
   obtain ⟨state, slashedAny⟩ := step
-  simp only [Consensus.slashIfSlashable, bind_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨v, found, ok⟩ := ok
-  split at ok
-  · rename_i slashable
-    simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at ok
-    obtain ⟨_, slashed, rfl⟩ := ok
-    apply slashValidator found ?_ slashed
-    simp only [isSlashableValidator, Bool.and_eq_true, decide_eq_true_eq] at slashable
-    exact slashable.1.2
-  · cases ok; exact refl _
+  obtain ⟨run, rfl⟩ := slashIfSlashable_steps ok
+  refine run.result_of slashedAny (refl _) fun _ slashable slashed => ?_
+  apply slashValidator run.validatorOk ?_ slashed
+  simp only [isSlashableValidator, Bool.and_eq_true, decide_eq_true_eq] at slashable
+  exact slashable.1.2
 
 private theorem processAttesterSlashing {slashing : AttesterSlashing preset fork}
     (ok : Consensus.processAttesterSlashing config checks state slashing = .ok after) :
     Kept config state after := by
-  simp only [Consensus.processAttesterSlashing, bind_ok_iff, ensure_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, folded, _, _, rfl⟩ := ok
+  have folded := foldlM_slashIfSlashable_of_processAttesterSlashing ok
   exact foldlM_ok_invariant (fun step => Kept config state step.1)
     (fun _ _ _ before ok => before.trans (slashIfSlashable ok))
     (show Kept config state (state, false).1 from refl state) folded
@@ -397,7 +390,7 @@ private theorem applyDeposit {pubkey : BLSPubkey} {credentials : Bytes32} {amoun
     {signature : BLSSignature}
     (ok : Consensus.applyDeposit config checks state pubkey credentials amount signature =
       .ok after) : Kept config state after := by
-  rcases applyDeposit_cases ok with rfl | ⟨_, _, _, rfl | added, rfl⟩ | ⟨_, ok⟩
+  rcases applyDeposit_cases ok with rfl | ⟨_, _, _, rfl | ⟨-, added⟩, -, rfl⟩ | ⟨_, ok⟩
   · exact refl _
   · exact of_data
   · exact (append (addValidatorToRegistry_validators_eq_push added) rfl rfl
@@ -414,7 +407,9 @@ private theorem processDeposit {before : fork < .hegota} {deposit : Deposit}
 private theorem processBlsToExecutionChange {signed : SignedBLSToExecutionChange}
     (ok : Consensus.processBlsToExecutionChange config checks state signed = .ok after) :
     Kept config state after := by
-  obtain ⟨_, found, _, _, _, set⟩ := processBlsToExecutionChange_ok ok
+  obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok ok
+  have found := run.validatorOk
+  have set := run.nextOk
   exact setValidator (config := config) found set id (by unfold Delayed; exact id)
     (by unfold Gap; exact id) (fun held => held)
 
@@ -464,18 +459,11 @@ private theorem queueConsolidation {electra : .pectra ≤ fork}
       earliestConsolidationEpoch := fun _ => run.epoch }) rfl).trans <|
     (setValidator (config := config) (old := source)
       (getValidator_eq_ok_iff.mpr (by simpa using found)) run.writtenOk (fun _ => by
-      cases first : computeActivationExitEpoch preset (getCurrentEpoch state) with
-      | error =>
-        simp [computeConsolidationEpochAndUpdateChurn, first, liftArith, Except.mapError,
-          bind, Except.bind] at churn
-      | ok firstEpoch =>
-        have early := UInt64.le_iff_toNat_le.mp
-          (computeConsolidationEpochAndUpdateChurn_first first churn).1
-        have eq := (computeActivationExitEpoch_ok_iff.mp first).2
-        have bound := UInt64.le_iff_toNat_le.mp assigned
-        change source.activationEpoch.toNat ≤ UInt64.toNat _
-        dsimp only at *
-        omega)
+      have early := (computeConsolidationEpochAndUpdateChurn_first churn).1
+      have bound := UInt64.le_iff_toNat_le.mp assigned
+      change source.activationEpoch.toNat ≤ UInt64.toNat _
+      dsimp only at *
+      omega)
       -- The source's new exit waits exactly the withdrawal delay.
       (fun _ _ => by
         have sum := (Uint64.addChecked_ok_iff.mp run.withdrawalOk).2
@@ -483,19 +471,12 @@ private theorem queueConsolidation {electra : .pectra ≤ fork}
         omega)
       -- The source's new exit is beyond the seed lookahead of the current epoch.
       (fun _ _ => by
-        cases first : computeActivationExitEpoch preset (getCurrentEpoch state) with
-        | error =>
-          simp [computeConsolidationEpochAndUpdateChurn, first, liftArith, Except.mapError,
-            bind, Except.bind] at churn
-        | ok firstEpoch =>
-          have early := UInt64.le_iff_toNat_le.mp
-            (computeConsolidationEpochAndUpdateChurn_first first churn).1
-          have eq := (computeActivationExitEpoch_ok_iff.mp first).2
-          have bound := UInt64.le_iff_toNat_le.mp assigned
-          change source.activationEpoch.toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
-            UInt64.toNat _
-          dsimp only at *
-          omega)
+        have early := (computeConsolidationEpochAndUpdateChurn_first churn).1
+        have bound := UInt64.le_iff_toNat_le.mp assigned
+        change source.activationEpoch.toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
+          UInt64.toNat _
+        dsimp only at *
+        omega)
       (fun held => held)
       -- The source's new exit leaves the withdrawable epoch exactly the delay after it.
       (fun _ => by
@@ -863,18 +844,13 @@ private theorem advanceSlot (valid : Invariant state)
   obtain ⟨_, cachedEq⟩ := processSlot_ok cachedOk
   have frame := frame_processSlot cachedOk
   have first : Kept config state cached := of_data (by rw [cachedEq]) frame.finalized frame.slot
-  have second : Kept config cached epoched := by
-    unfold epochIfLast at epochedOk
-    split at epochedOk
-    · exact processEpoch (frame.invariant valid) epochedOk
-    · cases epochedOk; exact refl _
-  -- The epoch step keeps the slot, and then the slot moves on by one.
-  have kept : epoched.slot = state.slot := by
-    unfold epochIfLast at epochedOk
-    split at epochedOk
+  -- The epoch step keeps the invariant and the slot; the last step moves the slot on by one.
+  obtain ⟨second, kept⟩ : Kept config cached epoched ∧ epoched.slot = state.slot := by
+    obtain ⟨_, epochedOk⟩ | ⟨_, rfl⟩ := epochIfLast_cases epochedOk
     · obtain ⟨_, justifiedOk, later⟩ := processEpoch_frame epochedOk
+      refine ⟨processEpoch (frame.invariant valid) epochedOk, ?_⟩
       rw [later.toFrame.slot, processJustificationAndFinalization_slot justifiedOk, frame.slot]
-    · cases epochedOk; exact frame.slot
+    · exact ⟨refl _, frame.slot⟩
   exact first.trans (second.trans (of_data_le (t := { epoched with slot := next }) rfl
     (UInt64.le_refl _) (by
       rw [UInt64.le_iff_toNat_le, getCurrentEpoch_toNat, getCurrentEpoch_toNat]
@@ -917,8 +893,7 @@ private theorem processBlock {block : BeaconBlock preset fork}
       randao (fun _ voted => eth1Data voted) started
   obtain ⟨_, _, _, proposersOk, slashingsOk, attestedOk, rest⟩ :=
     processOperations_folds_of (Kept config) refl (fun one two => one.trans two) processDeposit
-      processVoluntaryExit processBlsToExecutionChange processExecutionRequests
-      (fun paid => by rw [processPayloadAttestation_eq paid]; exact refl _) operated
+      processVoluntaryExit processBlsToExecutionChange processExecutionRequests operated
   have tail : Kept config last after := by
     split at synced
     · obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced

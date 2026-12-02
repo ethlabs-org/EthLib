@@ -103,35 +103,25 @@ theorem settledLe_modifyState_of_keeps {tx tx' : TransactionState} {address : Ad
     · exact .inl (by omega)
     · exact .inr (hc ▸ h0)) h
 
-/-- A debit keeps the nonce and the code. -/
-private theorem debit_keeps {address : Address} {amount : U256} {account account' : Account}
-    (h : Account.debit address amount account = .ok account') :
-    account.nonce ≤ account'.nonce ∧ account'.codeHash = account.codeHash := by
-  unfold Account.debit at h
-  split at h <;> cases h
-  exact ⟨Nat.le_refl _, rfl⟩
-
-/-- A credit keeps the nonce and the code. -/
-private theorem credit_keeps {address : Address} {amount : U256} {account account' : Account}
-    (h : Account.credit address amount account = .ok account') :
-    account.nonce ≤ account'.nonce ∧ account'.codeHash = account.codeHash := by
-  unfold Account.credit at h
-  split at h <;> cases h
-  exact ⟨Nat.le_refl _, rfl⟩
-
 /-- A move of ether keeps every settled account. -/
 theorem settledLe_moveEther {tx tx' : TransactionState} {sender recipient : Address}
     {amount : U256} (h : tx.moveEther fork sender recipient amount = .ok tx') :
     SettledLe fork tx tx' := by
   unfold TransactionState.moveEther at h
   obtain ⟨mid, h1, h2⟩ := Base.bind_ok_iff.mp h
-  exact (settledLe_modifyState_of_keeps (fun _ _ => debit_keeps) h1).trans
-    (settledLe_modifyState_of_keeps (fun _ _ => credit_keeps) h2)
+  exact (settledLe_modifyState_of_keeps (fun _ _ hf => by
+      rw [Account.debit_frame hf]
+      exact ⟨Nat.le_refl _, rfl⟩) h1).trans
+    (settledLe_modifyState_of_keeps (fun _ _ hf => by
+      rw [Account.credit_frame hf]
+      exact ⟨Nat.le_refl _, rfl⟩) h2)
 
 /-- A creation of ether keeps every settled account. -/
 theorem settledLe_createEther {tx tx' : TransactionState} {address : Address} {amount : U256}
     (h : tx.createEther fork address amount = .ok tx') : SettledLe fork tx tx' :=
-  settledLe_modifyState_of_keeps (fun _ _ => credit_keeps) h
+  settledLe_modifyState_of_keeps (fun _ _ hf => by
+    rw [Account.credit_frame hf]
+    exact ⟨Nat.le_refl _, rfl⟩) h
 
 /-- A new balance keeps every settled account. -/
 theorem settledLe_setAccountBalance {tx tx' : TransactionState} {address : Address}
@@ -220,12 +210,8 @@ omit [GasMeter Meter] in
 theorem settledLe_finishSelfdestruct {beneficiary : Address} {refund : Nat}
     {evm after : Evm fork Meter} (h : finishSelfdestruct fork beneficiary refund evm = .ok after) :
     SettledLe fork evm.state after.state := by
-  unfold finishSelfdestruct at h
-  split at h
-  · cases h
-  · obtain ⟨st, hst, h⟩ := Base.bind_ok_iff.mp h
-    cases h
-    exact settledLe_selfdestructTransfer (Base.mapError_ok_iff.mp hst)
+  obtain ⟨-, st, hst, rfl⟩ := finishSelfdestruct_eq_ok h
+  exact settledLe_selfdestructTransfer hst
 
 /-! ## A step -/
 

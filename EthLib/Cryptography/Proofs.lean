@@ -10,6 +10,7 @@ public import EthLib.Cryptography.Proofs.Ecdsa.Curve
 public import EthLib.Cryptography.Proofs.Sec1
 public import EthLib.Cryptography.Proofs.Ecdsa.Encoding
 public import EthLib.Cryptography.Proofs.Unicode
+public import EthLib.Cryptography.Proofs.Aggregation
 public import EthLib.Cryptography.Proofs.EvalDistEq
 public import EthLib.Cryptography.Proofs.SupportBind
 public import EthLib.Cryptography.Proofs.ChargeBound
@@ -25,7 +26,6 @@ public import EthLib.Cryptography.Proofs.HashSig
 public import EthLib.Cryptography.Proofs.HashSig.Oracle
 public import EthLib.Cryptography.Proofs.HashSig.Bytes
 public import EthLib.Cryptography.Proofs.HashSig.Lanes
-public import EthLib.Cryptography.Proofs.HashSig.Commute
 public import EthLib.Cryptography.Proofs.HashSig.Interchange
 public import EthLib.Cryptography.Proofs.HashSig.Calls
 public import EthLib.Cryptography.Proofs.HashSig.FailedSearch
@@ -37,6 +37,7 @@ public import EthLib.Cryptography.Proofs.HashSig.CachedReads
 public import EthLib.Cryptography.Proofs.AllPathsSatisfy
 public import EthLib.Cryptography.Proofs.SupportSim
 public import EthLib.Cryptography.Proofs.Wots
+public import EthLib.Cryptography.Proofs.Wots.AcceptedScan
 public import EthLib.Cryptography.Proofs.Wots.Binding
 public import EthLib.Cryptography.Proofs.Wots.TargetSum
 public import EthLib.Cryptography.Proofs.QueryAvoidance
@@ -50,8 +51,11 @@ public import EthLib.Cryptography.Proofs.IndependentAnswers
 public import EthLib.Cryptography.Proofs.IndependentOutside
 public import EthLib.Cryptography.Proofs.OneCallPermutation
 public import EthLib.Cryptography.Proofs.Indifferentiability
+public import EthLib.Cryptography.Proofs.Sponge.Graph
 public import EthLib.Cryptography.Proofs.Sponge.Simulator
 public import EthLib.Cryptography.Proofs.Sponge.Replay
+public import EthLib.Cryptography.Proofs.Sponge.MapGraph
+public import EthLib.Cryptography.Proofs.Sponge.MapGraphReplay
 public import EthLib.Cryptography.Proofs.Sponge.Absorb
 public import EthLib.Cryptography.Proofs.Sponge.Games
 public import EthLib.Cryptography.Proofs.Sponge.Support

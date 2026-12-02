@@ -284,26 +284,11 @@ theorem getAncestor_climbs {node ancestor : ForkChoiceNode} {slot : Slot}
       ∀ a, (blockTree lower).Ancestor (some ancestor.root) a →
         (blockTree lower).Ancestor a (some node.root) → a ≠ some ancestor.root →
         ∃ root block, a = some root ∧ store.blocks[root]? = some block ∧ slot < block.slot := by
-  induction node using getAncestor.induct (store := store) (slot := slot) with
-  | case1 node found =>
-    rw [getAncestor] at walk
-    split at walk <;> simp_all [throw, throwThe, MonadExceptOf.throw]
-  | case2 node block found le =>
-    rw [getAncestor_of_le found le] at walk
-    cases walk
+  induction walk using getAncestor_ok_induction with
+  | stop node block found le =>
     refine ⟨.refl _, .inl rfl, fun a below above ne => absurd (below.antisymm above).symm ne⟩
-  | case3 node block found above parentFound =>
-    rw [getAncestor] at walk
-    split at walk
-    · simp_all
-    · rename_i b same
-      rw [found, Option.some.injEq] at same
-      subst same
-      simp only [above, ↓reduceIte] at walk
-      split at walk <;> simp_all [throw, throwThe, MonadExceptOf.throw]
-  | case4 node block found above parent parentFound parentLower ih =>
-    rw [getAncestor_step found above parentFound parentLower] at walk
-    obtain ⟨chain, origin, between⟩ := ih walk
+  | step node ancestor block parent found above parentFound parentLower walk ih =>
+    obtain ⟨chain, origin, between⟩ := ih
     have step : (blockTree lower).parent (some node.root) = some block.parentRoot :=
       blockTree_parent_of found
     refine ⟨chain.trans ⟨1, step⟩, .inr ?_, ?_⟩
@@ -317,8 +302,6 @@ theorem getAncestor_climbs {node ancestor : ForkChoiceNode} {slot : Slot}
     · exact ⟨node.root, block, same, found, Nat.lt_of_not_le above⟩
     · rw [step] at aboveParent
       exact between a below aboveParent ne
-  | case5 node block found above parent parentFound notLower =>
-    exact absurd (lower _ block parent found parentFound) notLower
 
 /-- The walk to the slot of a known block reaches that block when the block is in its chain. -/
 theorem getAncestor_root_eq {start node ancestor : ForkChoiceNode}
@@ -699,39 +682,30 @@ private theorem isAncestor_parentRoot_of_ne {root ancestor : Root}
     cases walk
     exact absurd reachedRoot ne
   -- The walk steps to the parent, which the store holds at an earlier slot.
-  rw [getAncestor] at walk
-  split at walk
-  · simp_all
-  rename_i same sameFound
+  obtain ⟨same, sameFound, stepped⟩ := getAncestor_ok_cases walk
   obtain rfl : block = same := Option.some.inj (found.symm.trans sameFound)
-  simp only [le, ↓reduceIte] at walk
-  split at walk
-  · simp [throw, throwThe, MonadExceptOf.throw] at walk
-  rename_i parent parentFound
-  split at walk
-  · rename_i lower
-    refine ⟨parent, parentFound, lower, ?_⟩
-    by_cases gloas : .glamsterdam ≤ fork
-    · -- From Gloas the parent's pending node walks to the root that the stepped walk reaches.
-      have same := getAncestor_root (store := store)
-        ⟨block.parentRoot, parentPayloadStatus block parent⟩ .pending ancestorBlock.slot
-      rw [walk] at same
-      cases pendingWalk : store.getAncestor ⟨block.parentRoot, .pending⟩ ancestorBlock.slot with
-      | error e => simp [pendingWalk, Functor.map, Except.map] at same
-      | ok r =>
-        simp only [pendingWalk, Functor.map, Except.map, Except.ok.injEq] at same
-        simp [isAncestor, gloas, block_ok_iff.mpr ancestorFound, pendingWalk, ← same, reachedRoot,
-          bind, Except.bind, pure, Except.pure]
-    · -- Before Gloas the walk stays pending, so it reaches the ancestor's pending node.
-      have before := Nat.lt_of_not_le gloas
-      rw [parentPayloadStatus_of_lt before] at walk
-      have status := getAncestor_pending_of_lt before rfl walk
-      obtain ⟨reachedRoot', reachedStatus⟩ := reached
-      simp only at status reachedRoot
-      subst status reachedRoot
-      simp [isAncestor, gloas, block_ok_iff.mpr ancestorFound, walk, bind, Except.bind, pure,
-        Except.pure]
-  · simp [throw, throwThe, MonadExceptOf.throw] at walk
+  obtain ⟨-, parent, parentFound, lower, walk⟩ := stepped.resolve_left le
+  refine ⟨parent, parentFound, lower, ?_⟩
+  by_cases gloas : .glamsterdam ≤ fork
+  · -- From Gloas the parent's pending node walks to the root that the stepped walk reaches.
+    have same := getAncestor_root (store := store)
+      ⟨block.parentRoot, parentPayloadStatus block parent⟩ .pending ancestorBlock.slot
+    rw [walk] at same
+    cases pendingWalk : store.getAncestor ⟨block.parentRoot, .pending⟩ ancestorBlock.slot with
+    | error e => simp [pendingWalk, Functor.map, Except.map] at same
+    | ok r =>
+      simp only [pendingWalk, Functor.map, Except.map, Except.ok.injEq] at same
+      simp [isAncestor, gloas, block_ok_iff.mpr ancestorFound, pendingWalk, ← same, reachedRoot,
+        bind, Except.bind, pure, Except.pure]
+  · -- Before Gloas the walk stays pending, so it reaches the ancestor's pending node.
+    have before := Nat.lt_of_not_le gloas
+    rw [parentPayloadStatus_of_lt before] at walk
+    have status := getAncestor_pending_of_lt before rfl walk
+    obtain ⟨reachedRoot', reachedStatus⟩ := reached
+    simp only at status reachedRoot
+    subst status reachedRoot
+    simp [isAncestor, gloas, block_ok_iff.mpr ancestorFound, walk, bind, Except.bind, pure,
+      Except.pure]
 
 /-- Viability passes from a root to each of its ancestors, at every fork.
 

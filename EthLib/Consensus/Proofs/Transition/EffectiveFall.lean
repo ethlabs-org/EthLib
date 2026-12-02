@@ -19,7 +19,6 @@ import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.Totality.EffectiveBalances
 import EthLib.Consensus.Proofs.Transition.WithdrawalAmounts
 import EthLib.Consensus.Proofs.Transition.Withdrawals
-import EthLib.Consensus.Proofs.Transition.Execution
 import EthLib.Consensus.Proofs.Transition.BlockRewards
 import EthLib.Consensus.Proofs.Transition.Block
 import EthLib.Consensus.Proofs.Transition.ValidatorKeys
@@ -273,10 +272,12 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f} (altair : .al
       old.effectiveBalance.toNat ≤ effectiveAt ⟨f, t⟩ i +
         fallGap preset.EFFECTIVE_BALANCE_INCREMENT.toNat preset.downwardBand
           old.effectiveBalance.toNat (actualBalanceAt ⟨f, rewarded⟩ i) := by
-  obtain ⟨justified, scored, rewarded, registered, slashed, reset, deposited, consolidated, settled,
-    updated, justifiedOk, scoredOk, rewardedOk, registeredOk, slashedOk, resetOk, depositedOk,
-    consolidatedOk, settledOk, updatedOk, trace⟩ :=
-    (processEpoch_trace ok).through_effectiveBalances
+  obtain ⟨run⟩ := (processEpoch_trace ok).through_payments
+  match run with
+  | { justified, justifiedOk, scored, scoredOk, rewarded, rewardedOk, registered,
+      registeredOk, slashed, slashedOk, reset, resetOk, deposited, depositedOk, consolidated,
+      consolidatedOk, paid, paidOk, settled, settledOk := between, updated, updatedOk,
+      laterOk := trace, .. } => ?_
   have justifiedEdge := EpochStage.action_cases.mp justifiedOk
   have scoredEdge := EpochStage.action_cases.mp scoredOk
   have rewardedEq : processRewardsAndPenalties config scored = .ok rewarded :=
@@ -365,9 +366,10 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f} (altair : .al
     · subst edge; rfl
   have settledSame : settled.validators = consolidated.validators ∧
       settled.balances = consolidated.balances := by
-    have edge := EpochStage.action_cases.mp settledOk
-    exact ⟨edge.validators_eq ⟨nofun, nofun, nofun⟩,
-      edge.balances_eq ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩⟩
+    have edge := EpochStage.action_cases.mp paidOk
+    have later := sameBalancesRegistryScores_between between
+    exact ⟨later.2.1.trans (edge.validators_eq ⟨nofun, nofun, nofun⟩),
+      later.1.trans (edge.balances_eq ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩)⟩
   have keptAll : ValidatorsKept rewarded deposited :=
     registryKept.trans <|
       (ValidatorsKept.of_eq (congrArg BeaconState.validators slashedFrame)).trans <|
@@ -518,11 +520,9 @@ private theorem crossing_fall {z z' : ForkedBeaconState preset} (altair : .altai
   have slotAfter : z'.state.slot = nextSlot := by
     rw [processUpgrades_slot upgraded, advancedEq]
   obtain ⟨_, cachedEq⟩ := processSlot_ok cachedOk
-  unfold epochIfLast at epochedOk
-  split at epochedOk
+  obtain ⟨_, epochedOk⟩ | ⟨inside, _⟩ := epochIfLast_cases epochedOk
   swap
-  · rename_i inside
-    have same := nextSlot_epoch_of_inside sum inside
+  · have same := nextSlot_epoch_of_inside sum inside
     rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat, slotAfter] at next
     omega
   -- The slot runs the epoch transition from the cached state, which keeps the registry.
@@ -806,16 +806,10 @@ private theorem execution_floor {f : Fork} {s t : BeaconState preset f}
         min (queuePaidAt s electra v)
           (val.effectiveBalance.toNat - preset.MIN_ACTIVATION_BALANCE.toNat) := by
   have capella : .shapella ≤ f := Nat.le_trans (by decide) electra
-  unfold processBlockExecution at computed
-  split at computed
-  · simp only [bind_ok_iff] at computed
-    obtain ⟨middle, withdrawnOk, bidOk⟩ := computed
-    obtain ⟨_, rfl⟩ := processExecutionPayloadBid_eq bidOk
-    simpa [actualBalanceAt] using withdrawals_floor electra within withdrawnOk found later
-  · simp only [bind_ok_iff] at computed
-    obtain ⟨middle, withdrawnOk, paidOk⟩ := computed
-    obtain ⟨-, header, -, rfl⟩ := processExecutionPayload_ok paidOk
-    simpa [actualBalanceAt] using withdrawals_floor electra within withdrawnOk found later
+  obtain ⟨run, rfl⟩ := processBlockExecution_ok computed
+  -- The fields written after the withdrawals keep the balances.
+  simpa [actualBalanceAt] using
+    withdrawals_floor electra within (run.withdrawnOk capella) found later
 
 /-! ## The sync aggregate of a block -/
 
@@ -1226,9 +1220,8 @@ private theorem partialsSame_initiateValidatorExit {index : ValidatorIndex}
   refine PartialsSame.trans ?_ (.of_frame fun e => departureQueues_setValidator e set)
   unfold exitQueue at queue
   split at queue
-  · simp only [computeExitEpochAndUpdateChurn, bind_ok_iff, pure, Except.pure,
-      Except.ok.injEq, Prod.mk.injEq] at queue
-    obtain ⟨_, _, _, _, _, _, rfl, _⟩ := queue
+  · -- The result is a pair, so the equation is taken apart by its components.
+    obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps queue
     exact fun _ => rfl
   · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at queue
     obtain ⟨_, _, rfl, _⟩ := queue
@@ -1273,8 +1266,7 @@ private theorem partialsEpochFrameLaws : EpochFrameLaws (@PartialsSame preset fo
 /-- From Altair, the epoch transition keeps the queue. -/
 private theorem partialsSame_processEpoch (altair : .altair ≤ fork)
     (computed : processEpoch config checks state = .ok after) : PartialsSame state after := by
-  unfold processEpoch at computed
-  simp only [altair, ↓reduceDIte] at computed
+  rw [processEpoch_of_altair altair] at computed
   obtain ⟨justified, rooted, justifiedOk, head, tail⟩ :=
     partialsEpochFrameLaws.processEpochAltair_rotationSplit
       (fun _ ok => by rw [processBuilderPendingPayments_eq ok]; exact fun _ => rfl) computed
@@ -1289,12 +1281,9 @@ private theorem partialsSame_advanceSlot (altair : .altair ≤ fork)
   intro electra
   obtain ⟨next, cached, epoched, -, cachedOk, epochedOk, rfl⟩ := advanceSlot_ok computed
   obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
-  unfold epochIfLast at epochedOk
-  split at epochedOk
+  obtain ⟨_, epochedOk⟩ | ⟨_, rfl⟩ := epochIfLast_cases epochedOk
   · exact partialsSame_processEpoch altair epochedOk electra
-  · simp only [pure, Except.pure, Except.ok.injEq] at epochedOk
-    subst epochedOk
-    rfl
+  · rfl
 
 /-- From Altair, advancing to a later slot keeps the queue of pending partial withdrawals. -/
 theorem processSlots_pendingPartialWithdrawals (altair : .altair ≤ fork) {slot : Slot}
@@ -1457,20 +1446,10 @@ private theorem partialWithdrawal_queueAppend {fork : Fork} {s t : BeaconState p
     obtain ⟨⟨queued, epoch⟩, called, withdrawable, delayed, pending, appended, rfl⟩ := ok
     have queue : queued.pendingPartialWithdrawals electra =
         s.pendingPartialWithdrawals electra := by
-      unfold computeExitEpochAndUpdateChurn at called
-      simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at called
-      obtain ⟨_, _, _, _, _, _, rfl, _⟩ := called
+      obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps called
       rfl
     have late : getCurrentEpoch s < withdrawable := by
-      obtain ⟨first, firstOk⟩ : ∃ first,
-          computeActivationExitEpoch preset (getCurrentEpoch s) = .ok first := by
-        unfold computeExitEpochAndUpdateChurn at called
-        simp only [bind_ok_iff] at called
-        obtain ⟨first, firstOk, _⟩ := called
-        exact ⟨first, by simpa only [liftArith, mapError_ok_iff] using firstOk⟩
-      have placed := UInt64.le_iff_toNat_le.mp
-        (computeExitEpochAndUpdateChurn_first firstOk called).1
-      have starts := (computeActivationExitEpoch_ok_iff.mp firstOk).2
+      have placed := (computeExitEpochAndUpdateChurn_first called).1
       have sum := (Uint64.addChecked_ok_iff.mp (mapError_ok_iff.mp delayed)).2
       dsimp only at sum
       simp only [UInt64.lt_iff_toNat_lt]
@@ -1505,27 +1484,15 @@ private theorem slashValidator_partialsSame {fork : Fork} {s t : BeaconState pre
 private theorem proposerSlashing_partialsSame {fork : Fork} {s t : BeaconState preset fork}
     {slashing : ProposerSlashing}
     (ok : processProposerSlashing config checks s slashing = .ok t) : PartialsSame s t := by
-  simp only [processProposerSlashing, bind_ok_iff, ensure_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, slashed⟩ := ok
+  have slashed := slashValidator_of_processProposerSlashing ok
   exact slashValidator_partialsSame slashed
 
 private theorem attesterSlashing_partialsSame {fork : Fork} {s t : BeaconState preset fork}
     {slashing : AttesterSlashing preset fork}
     (ok : processAttesterSlashing config checks s slashing = .ok t) : PartialsSame s t := by
-  simp only [processAttesterSlashing, bind_ok_iff, ensure_ok_iff] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, ⟨folded, flag⟩, foldedOk, ok⟩ := ok
-  simp only [pure, Except.pure, Except.ok.injEq] at ok
-  obtain ⟨_, _, rfl⟩ := ok
-  refine foldlM_ok_invariant (fun step => PartialsSame s step.1) ?_
-    (PartialsSame.refl s) foldedOk
-  intro ⟨state, _⟩ index next kept stepped
-  simp only [slashIfSlashable, bind_ok_iff, liftAccessor_ok] at stepped
-  obtain ⟨_, _, stepped⟩ := stepped
-  split at stepped
-  · simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at stepped
-    obtain ⟨_, slashed, rfl⟩ := stepped
-    exact kept.trans (slashValidator_partialsSame slashed)
-  · cases stepped; exact kept
+  have foldedOk := foldlM_slashIfSlashable_of_processAttesterSlashing ok
+  exact foldlM_slashIfSlashable_rel PartialsSame PartialsSame.refl .trans
+    (fun _ _ slashed => slashValidator_partialsSame slashed) foldedOk
 
 private theorem consolidationRequest_partialsSame {fork : Fork} {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {request : ConsolidationRequest}
@@ -1579,10 +1546,7 @@ private theorem operations_queueAppend {fork : Fork} {s t : BeaconState preset f
       (fun called => same (.of_frame fun e => credentials_departureQueues e called)
         (frame_processBlsToExecutionChange called).slot)
       (fun called => ⟨executionRequests_queueAppend called,
-        (frame_processExecutionRequests called).slot⟩)
-      (fun called => by
-        rw [processPayloadAttestation_eq called]
-        exact same (.refl _) rfl) ok
+        (frame_processExecutionRequests called).slot⟩) ok
   have first := PartialsSame.foldlM
     (fun _ _ _ called => proposerSlashing_partialsSame called) proposers
   have second := PartialsSame.foldlM
@@ -1985,21 +1949,6 @@ private theorem runQueuePaid_le {x y : ForkedBeaconState preset}
         (by intro j member; exact Finset.mem_range.mpr (Finset.mem_filter.mp member).2)
         (by intros; exact Nat.zero_le _)
 
-/-- From Electra, one block pays at most the partial withdrawals that one sweep may process. -/
-private theorem partials_size_le {f : Fork} {s : BeaconState preset f} {electra : .pectra ≤ f}
-    {start : WithdrawalIndex} {prior partials : Array Withdrawal} {next : WithdrawalIndex}
-    {count : ℕ}
-    (computed : getPendingPartialWithdrawals s electra start prior = .ok (partials, next, count)) :
-    partials.size ≤ preset.MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP.toNat := by
-  unfold getPendingPartialWithdrawals at computed
-  simp only [bind_ok_iff, ensure_ok_iff] at computed
-  obtain ⟨room, roomOk, _, fits, loopOk⟩ := computed
-  have run := (getPendingPartialWithdrawals_loop_run _ _ _ _ (loopRun_start fits) loopOk).1
-  have := Nat.min_le_left (prior.size + preset.MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP.toNat)
-    room.toNat
-  dsimp only at run
-  omega
-
 /-- From Electra, the read of the queue pays at most the partial withdrawals of one sweep. -/
 private theorem queueRead_size {f : Fork} {s : BeaconState preset f} {electra : .pectra ≤ f}
     {partials : Array Withdrawal} {count : ℕ}
@@ -2012,7 +1961,7 @@ private theorem queueRead_size {f : Fork} {s : BeaconState preset f} {electra : 
       obtain ⟨⟨builders, index, _⟩, -, ⟨partials', next, count'⟩, read, same⟩ := computed
       simp only [Prod.mk.injEq] at same
       obtain ⟨rfl, rfl⟩ := same
-      exact partials_size_le read
+      exact getPendingPartialWithdrawals_size_le read
     · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
       obtain ⟨rfl, rfl⟩ := computed
       exact Nat.zero_le _
@@ -2020,7 +1969,7 @@ private theorem queueRead_size {f : Fork} {s : BeaconState preset f} {electra : 
     obtain ⟨⟨partials', next, count'⟩, read, same⟩ := computed
     simp only [Prod.mk.injEq] at same
     obtain ⟨rfl, rfl⟩ := same
-    exact partials_size_le read
+    exact getPendingPartialWithdrawals_size_le read
 
 /-- The queued partial withdrawals of one block pay at most the validators that one sweep may pay.
 -/
@@ -2343,18 +2292,6 @@ private theorem fall_credit_arith {EB after gRewarded gTrue gSub gLow c credit q
 
 /-! ## The fall of a voter -/
 
-/-- An epoch crossing witnesses a positive slot count, so a same-epoch run fits in those slots. -/
-private theorem blocksWithinEpoch {x z y : ForkedBeaconState preset} (run : Run config checks x z)
-    (same : getCurrentEpoch z.state = getCurrentEpoch x.state)
-    (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch x.state).toNat + 1) :
-    run.blockCount ≤ preset.SLOTS_PER_EPOCH.toNat := by
-  have pos : 0 < preset.SLOTS_PER_EPOCH.toNat := by
-    by_contra! h
-    have a := getCurrentEpoch_toNat y.state
-    have b := getCurrentEpoch_toNat x.state
-    rw [Nat.eq_zero_of_le_zero h, Nat.div_zero] at a b; omega
-  simpa only [same, Nat.add_sub_cancel_left, Nat.one_mul] using run.blockCount_le_epochs pos
-
 /-- The fall of the effective balance of a voter that is never slashed, over the end of an epoch.
 
 Such a voter falls by at most a computed bound, plus a term when it was credited more.
@@ -2628,7 +2565,8 @@ theorem effectiveFall_le
       simp only [partials, electraT, dite_true, epoch, state, callEpoch, ← boundaryEpoch]
       exact bound
     -- The blocks of the epoch fit its slots.
-    have blocksTZ : toZ.blockCount ≤ slots := blocksWithinEpoch (y := y) toZ zEpoch nextT
+    have blocksTZ : toZ.blockCount ≤ slots :=
+      toZ.blocksWithinEpoch zEpoch (slotsPerEpoch_pos_of_next nextT)
     -- The validator at the last state of the epoch on the branch of `y`.
     have zEpochR : getCurrentEpoch z.state = getCurrentEpoch R.state := zEpoch.trans boundaryEpoch
     obtain ⟨keptZ, activeZs⟩ := readsAt (boundary.append toZ) zEpochR
@@ -2914,7 +2852,7 @@ theorem effectiveFall_le_beforeElectra {g R T P y : ForkedBeaconState preset}
   have hys := down _ _ _ readR readB
   have band : effectiveAt R i.toNat ≤ actualBalanceAt R i.toNat + preset.downwardBand := by
     simpa [effectiveAt, actualBalanceAt, readB, readR] using hys
-  have blocks : toZ.blockCount ≤ slots := blocksWithinEpoch (y := y) toZ ez (boundaryEpoch ▸ next)
+  have blocks : toZ.blockCount ≤ slots := toZ.blocksWithinEpoch ez (slotsPerEpoch_pos_of_next next)
   have budget := Nat.mul_le_mul_right (sync i.toNat) blocks
   have pulled := Nat.mul_le_mul_right (sync i.toNat) counted
   rw [Nat.add_mul] at pulled

@@ -587,21 +587,18 @@ theorem epochBalanceReplay_result_before {fork : Fork} (s t : BeaconState preset
       updated.validators = t.validators ∧ middle.balances = t.balances ∧
       epochBeforePayments config checks s = .ok middle := by
   have gloas : ¬ .glamsterdam ≤ fork := Nat.not_le_of_lt early
-  have trace := processEpoch_trace ok
-  change EpochTrace _ (EpochStage.prefixStages ++ [.payments, .effectiveBalances,
-    .slashingsReset, .randaoReset, .history, .participation, .syncCommittees,
-    .proposerLookahead, .ptcWindow]) _ _ at trace
-  obtain ⟨middle, head, tail⟩ := EpochTrace.append_iff.mp trace
+  obtain ⟨middle, paid, head, paidOk, tail⟩ := processEpoch_cut .payments ok
+  rw [stagesBefore_payments] at head
   obtain ⟨events, replay⟩ := epochReplay_of_trace head (fun _ member => member) []
-  cases tail
-  rename_i paid paidOk tail
-  cases tail
-  rename_i updated updatedOk tail
+  obtain ⟨ready, updated, between, updatedOk, rest⟩ :=
+    tail.cut_after (last := .effectiveBalances) (by decide)
   have paidEdge := EpochStage.action_cases.mp paidOk
   simp only [EpochStage.Edge, gloas, ↓reduceDIte] at paidEdge
-  subst paidEdge
+  -- Before Gloas, the payments and the stages between them and the update keep the state.
+  have readyEq : ready = middle := (between.eq_of_lt_startsAt early (by decide)).trans paidEdge.symm
+  rw [readyEq] at updatedOk
   have updatedEdge := EpochStage.action_cases.mp updatedOk
-  have kept := balanceDrift_late tail
+  have kept := balanceDrift_late rest
   exact ⟨middle, updated, events, EpochTrace.run_ok_iff.mpr replay, updatedEdge, kept.1.symm,
     ((kept.2).trans (processEffectiveBalanceUpdates_balances updatedEdge)).symm,
     (epochBeforePayments_eq_run config checks s).trans (EpochTrace.run_ok_iff.mpr head)⟩
@@ -628,12 +625,11 @@ private theorem slashingLimits_result {fork : Fork} (s : BeaconState preset fork
 private theorem proposerLimits_result {fork : Fork} {s t : BeaconState preset fork}
     {sl : ProposerSlashing} (ok : processProposerSlashing config checks s sl = .ok t) :
     ∃ limit, slashingLimits [sl.signedHeader1.message.proposerIndex] s = .ok limit := by
-  simp only [processProposerSlashing, bind_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨_, _, _, _, _, _, proposer, found, _⟩ := ok
+  obtain ⟨run, -⟩ := processProposerSlashing_steps ok
   apply slashingLimits_result
   intro i member
   simp only [List.mem_singleton] at member
-  exact member ▸ ⟨proposer, found⟩
+  exact member ▸ ⟨run.proposer, run.proposerOk⟩
 
 private theorem attesterLimits_result {fork : Fork} {s t : BeaconState preset fork}
     {sl : AttesterSlashing preset fork}
@@ -670,19 +666,6 @@ private theorem attestationCredit_result {fork : Fork} {s t : BeaconState preset
   · simp only [attestationCredit, altair, ↓reduceDIte]
     exact ⟨0, rfl⟩
 
-private theorem syncLimits_result {fork : Fork} {s t : BeaconState preset fork}
-    {altair : .altair ≤ fork} {aggregate : SyncAggregate preset}
-    (ok : processSyncAggregate config checks s altair aggregate = .ok t) :
-    ∃ reward proposer,
-      syncParticipantReward s = .ok reward ∧
-      liftAccessor (liftArith (do
-        Uint64.divChecked (← Uint64.mulChecked reward PROPOSER_WEIGHT)
-          (WEIGHT_DENOMINATOR - PROPOSER_WEIGHT))) =
-        (Except.ok proposer : Except TransitionError Gwei) := by
-  simp only [processSyncAggregate, bind_ok_iff] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, reward, rewardOk, proposer, proposerOk, _⟩ := ok
-  exact ⟨reward, proposer, rewardOk, proposerOk⟩
-
 private theorem execution_bounds {fork : Fork} {s t : BeaconState preset fork}
     (early : fork < .glamsterdam) (engine : ExecutionEngine preset fork)
     (body : BeaconBlockBody preset fork) (bellatrix : .bellatrix ≤ fork)
@@ -692,26 +675,24 @@ private theorem execution_bounds {fork : Fork} {s t : BeaconState preset fork}
           fun w => w.amount.toNat).sum)
       else pure (0, 0)) = Except.ok (0, debit) ∧
       balanceCredits s t ≤ 0 ∧ balanceDebits s t ≤ debit := by
-  have notGloas : ¬ .glamsterdam ≤ fork := Nat.not_le.mpr early
-  simp only [processBlockExecution, notGloas, ↓reduceDIte] at ok
-  split at ok
-  · rename_i capella
-    obtain ⟨u, withdrawals, payload⟩ := bind_ok_iff.mp ok
-    obtain ⟨_, header, _, rfl⟩ := processExecutionPayload_ok payload
-    obtain ⟨expected, expectedOk, _, applied⟩ := processWithdrawals_expected early withdrawals
+  obtain ⟨run, rfl⟩ := processBlockExecution_ok ok
+  -- The fields written after the withdrawals keep the balances.
+  have credits : balanceCredits s run.result = balanceCredits s run.withdrawn := rfl
+  have debits : balanceDebits s run.result = balanceDebits s run.withdrawn := rfl
+  rw [credits, debits]
+  by_cases capella : .shapella ≤ fork
+  · obtain ⟨expected, expectedOk, _, applied⟩ :=
+      processWithdrawals_expected early (run.withdrawnOk capella)
     obtain ⟨v, applied, balances, _⟩ := applyExpectedWithdrawals_balances applied
     have bounds := withdrawal_debit_bound s v expected.withdrawals applied
     refine ⟨(expected.withdrawals.toList.map fun w => w.amount.toNat).sum, ?_, ?_, ?_⟩
     · simp [capella, expectedOk, bind, Except.bind, pure, Except.pure]
     · simpa only [balanceCredits, actualBalanceAt, balances] using bounds.1.le
     · simpa only [balanceDebits, actualBalanceAt, balances] using bounds.2
-  · rename_i notCapella
-    refine ⟨0, by simp [notCapella, pure, Except.pure], ?_⟩
-    split at ok
-    · obtain ⟨_, header, _, rfl⟩ := processExecutionPayload_ok ok
-      simp [balanceCredits, balanceDebits, actualBalanceAt]
-    · cases ok
-      simp [balanceCredits, balanceDebits]
+  · refine ⟨0, by simp [capella, pure, Except.pure], ?_⟩
+    -- Before Capella no withdrawals run.
+    rw [run.withdrawnBefore (Nat.lt_of_not_le capella)]
+    simp [balanceCredits, balanceDebits]
 
 /-- Every real pre-Gloas block has the exact endpoint of the instrumented passes. -/
 theorem blockBalanceReplay_result {fork : Fork} (s t : BeaconState preset fork)
@@ -830,9 +811,10 @@ theorem blockBalanceReplay_result {fork : Fork} (s t : BeaconState preset fork)
     split at syncOk <;> rename_i h
     · simp only [h, ↓reduceDIte]
       apply recordBalance_result syncOk
-      obtain ⟨reward, proposer, rewardOk, proposerOk⟩ := syncLimits_result syncOk
-      simp only [bind, Except.bind] at proposerOk
-      simp only [rewardOk, proposerOk, bind, Except.bind, pure, Except.pure]
+      obtain ⟨run, -⟩ := processSyncAggregate_ok syncOk
+      have proposerOk := run.proposerRewardOk
+      simp only [syncProposerReward, bind, Except.bind] at proposerOk
+      simp only [run.rewardOk, proposerOk, bind, Except.bind, pure, Except.pure]
       exact ⟨_, rfl⟩
     · simp only [pure, Except.pure, Except.ok.injEq] at syncOk
       exact ⟨requestEvents, by simp only [h, ↓reduceDIte, syncOk]; rfl⟩
@@ -1189,12 +1171,12 @@ private theorem deposit_bounds {fork : Fork} {s t : BeaconState preset fork}
   have matchedSite : BalancesMatch site := matched
   change applyDeposit config checks site _ _ _ _ = .ok t at applied
   rcases applyDeposit_cases applied with
-    unchanged | ⟨electra, u, _, added, rfl⟩ | ⟨early, applied⟩
+    unchanged | ⟨electra, u, _, added, -, rfl⟩ | ⟨early, applied⟩
   · subst unchanged
     simp [balanceCredits, balanceDebits, actualBalanceAt, site]
   · have notEarly : ¬ fork < .pectra := Nat.not_lt.mpr electra
     simp only [notEarly, ↓reduceIte]
-    rcases added with rfl | add
+    rcases added with rfl | ⟨-, add⟩
     · simp [balanceCredits, balanceDebits, actualBalanceAt, site]
     have balances := (addValidatorToRegistry_push add matchedSite).2
     have point (j : Nat) : actualBalanceAt ⟨fork, u⟩ j = actualBalanceAt ⟨fork, s⟩ j := by
@@ -1222,36 +1204,31 @@ theorem sync_bounds_combined {fork : Fork} {s t : BeaconState preset fork}
       balanceDebits s t ≤ preset.SYNC_COMMITTEE_SIZE.toNat * reward.toNat ∧
       balanceCredits s t + balanceDebits s t ≤
         preset.SYNC_COMMITTEE_SIZE.toNat * (reward.toNat + proposer.toNat) := by
-  simp only [processSyncAggregate, bind_ok_iff] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, reward, rewardOk, proposer, proposerOk,
-    members, membersOk, folded⟩ := ok
-  refine ⟨reward, proposer, rewardOk, proposerOk, ?_⟩
+  obtain ⟨run, rfl⟩ := processSyncAggregate_ok ok
+  have folded := run.nextOk
+  refine ⟨run.reward, run.proposerReward, run.rewardOk, run.proposerRewardOk, ?_⟩
   have fold (xs : List (ValidatorIndex × Bool)) (s t : BeaconState preset fork)
       (proposerIndex : Except AccessorError ValidatorIndex)
-      (ok : xs.foldlM (applySyncReward reward proposer proposerIndex) s = .ok t) :
+      (ok : xs.foldlM (applySyncReward run.reward run.proposerReward proposerIndex) s = .ok t) :
       t.balances.data.size = s.balances.data.size ∧
-      balanceCredits s t ≤ xs.length * (reward.toNat + proposer.toNat) ∧
-      balanceDebits s t ≤ xs.length * reward.toNat ∧
-      balanceCredits s t + balanceDebits s t ≤ xs.length * (reward.toNat + proposer.toNat) := by
+      balanceCredits s t ≤ xs.length * (run.reward.toNat + run.proposerReward.toNat) ∧
+      balanceDebits s t ≤ xs.length * run.reward.toNat ∧
+      balanceCredits s t + balanceDebits s t ≤
+        xs.length * (run.reward.toNat + run.proposerReward.toNat) := by
     induction xs generalizing s with
     | nil => cases ok; simp [balanceCredits, balanceDebits]
     | cons x xs ih =>
       obtain ⟨u, one, rest⟩ := bind_ok_iff.mp ok
-      have bounds := sync_reward_bounds s u reward proposer proposerIndex x one
-      have sizes : u.balances.data.size = s.balances.data.size := by
-        unfold applySyncReward at one
-        split at one
-        · simp only [bind_ok_iff, liftAccessor_ok] at one
-          obtain ⟨v, first, _, _, last⟩ := one
-          exact (sameSizes_increaseBalance last).2.trans (sameSizes_increaseBalance first).2
-        · exact (sameSizes_decreaseBalance (liftAccessor_ok.mp one)).2
+      have bounds := sync_reward_bounds s u run.reward run.proposerReward proposerIndex x one
+      have sizes : u.balances.data.size = s.balances.data.size :=
+        (sameSizes_applySyncReward one).2
       have tail := ih u rest
       have triangle := And.intro (credits_triangle s u t tail.1) (debits_triangle s u t sizes.symm)
       refine ⟨tail.1.trans sizes, ?_, ?_, ?_⟩ <;>
         simp only [List.length_cons, Nat.add_mul, Nat.one_mul] <;>
         split_ifs at bounds <;> omega
-  have bounds := fold _ s t _ (by simpa only [← Array.foldlM_toList] using folded)
-  have length : (members.zip aggregate.syncCommitteeBits.bits.toArray).toList.length ≤
+  have bounds := fold _ s run.next _ (by simpa only [← Array.foldlM_toList] using folded)
+  have length : (run.members.zip aggregate.syncCommitteeBits.bits.toArray).toList.length ≤
       preset.SYNC_COMMITTEE_SIZE.toNat := by
     simp only [Array.length_toList, Array.size_zip]
     exact (Nat.min_le_right _ _).trans (by simp)
@@ -1265,11 +1242,11 @@ theorem proposer_slashing_bounds {fork : Fork} {s t : BeaconState preset fork}
     ∃ credit debit,
       slashingLimits [sl.signedHeader1.message.proposerIndex] s = .ok (credit, debit) ∧
       balanceCredits s t ≤ credit ∧ balanceDebits s t ≤ debit := by
-  simp only [processProposerSlashing, bind_ok_iff, ensure_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨_, _, _, _, _, _, v, found, _, slashable, _, _, _, _, slashed⟩ := ok
-  have bounds := initial_slashing_bounds s t _ none v found slashed
+  obtain ⟨run, -⟩ := processProposerSlashing_steps ok
+  have slashed := slashValidator_of_processProposerSlashing ok
+  have bounds := initial_slashing_bounds s t _ none _ run.proposerOk slashed
   refine ⟨_, _, ?_, bounds.2, bounds.1⟩
-  simp [slashingLimits, found, slashable, List.mapM_cons, List.mapM_nil, liftAccessor,
+  simp [slashingLimits, run.proposerOk, run.slashable, List.mapM_cons, List.mapM_nil, liftAccessor,
     Except.mapError, bind, Except.bind, pure, Except.pure]
 
 /-- Slashing a validator keeps the record of every other validator. -/
@@ -1280,10 +1257,8 @@ private theorem getValidator_slashValidator_of_ne {fork : Fork} {s t : BeaconSta
   obtain ⟨run, done⟩ := slashValidator_ok ok
   -- The balance steps and the last step keep the registry in which the validator is marked.
   have same : t.validators = run.marked.validators := by
-    rw [(slashValidator_last (last := run.last) (after := t) (index := index)
-        (by subst done; rfl)).1,
-      increaseBalance_validators run.lastOk, increaseBalance_validators run.raisedOk,
-      decreaseBalance_validators run.loweredOk]
+    rw [done, run.validators_result, increaseBalance_validators run.lastOk,
+      increaseBalance_validators run.raisedOk, decreaseBalance_validators run.loweredOk]
   rw [getValidator_of_validators_eq same, getValidator_setValidator_of_ne run.markedOk distinct]
   obtain ⟨_, _, ⟨_, exited⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok run.exitedOk
   · rw [exited]
@@ -1353,28 +1328,25 @@ theorem attester_slashing_bounds {fork : Fork} {s t : BeaconState preset fork}
     | cons i indices ih =>
       obtain ⟨absent, distinct⟩ := List.nodup_cons.mp distinct
       obtain ⟨⟨u, flag'⟩, one, rest⟩ := bind_ok_iff.mp ok
-      simp only [slashIfSlashable, bind_ok_iff, liftAccessor_ok] at one
-      obtain ⟨v, read, one⟩ := one
+      obtain ⟨run, cases⟩ := slashIfSlashable_cases one
+      have read := run.validatorOk
       -- One step pays at most the limits of its index, and keeps the other records.
       have oneFacts :
-          balanceCredits s u ≤ (if isSlashableValidator v (getCurrentEpoch s) then
-            v.effectiveBalance.toNat /
+          balanceCredits s u ≤ (if isSlashableValidator run.validator (getCurrentEpoch s) then
+            run.validator.effectiveBalance.toNat /
               (EthLib.Consensus.parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat
             else 0) ∧
-          balanceDebits s u ≤ (if isSlashableValidator v (getCurrentEpoch s) then
-            v.effectiveBalance.toNat /
+          balanceDebits s u ≤ (if isSlashableValidator run.validator (getCurrentEpoch s) then
+            run.validator.effectiveBalance.toNat /
               (EthLib.Consensus.parameters preset fork).MIN_SLASHING_PENALTY_QUOTIENT.toNat
             else 0) ∧
           u.balances.data.size = s.balances.data.size ∧
           (∀ j ∈ indices, getValidator u j = getValidator s j) ∧
           getCurrentEpoch u = getCurrentEpoch s ∧
-          (isSlashableValidator v (getCurrentEpoch s) = true → slashedFlag u i = .ok true) := by
-        split at one
-        · rename_i slashable
-          simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure,
-            Except.ok.injEq, Prod.mk.injEq] at one
-          obtain ⟨u', slashed, rfl, rfl⟩ := one
-          have bounds := initial_slashing_bounds s u' i none v read slashed
+          (isSlashableValidator run.validator (getCurrentEpoch s) = true →
+            slashedFlag u i = .ok true) := by
+        rcases cases with ⟨slashable, slashed, -⟩ | ⟨unslashable, rfl, -⟩
+        · have bounds := initial_slashing_bounds s _ i none _ read slashed
           simp only [slashable, ↓reduceIte]
           refine ⟨bounds.2, bounds.1, (sameSizes_slashValidator slashed).2,
             fun j member => getValidator_slashValidator_of_ne slashed
@@ -1382,9 +1354,8 @@ theorem attester_slashing_bounds {fork : Fork} {s t : BeaconState preset fork}
                 (slashValidator_slashedFlag slashed).1⟩
           unfold getCurrentEpoch
           rw [(frame_slashValidator slashed).slot]
-        · cases one
-          exact ⟨by simp [balanceCredits], by simp [balanceDebits], rfl, fun _ _ => rfl,
-            rfl, by simp_all⟩
+        · exact ⟨by simp [balanceCredits], by simp [balanceDebits], rfl, fun _ _ => rfl,
+            rfl, by simp [unslashable]⟩
       obtain ⟨credits₁, debits₁, sizes₁, same, epoch, marked⟩ := oneFacts
       obtain ⟨credit, debit, limits, credits, debits, sizes, support⟩ := ih distinct u flag' rest
       rw [slashingLimits_congr same epoch] at limits
@@ -1396,13 +1367,11 @@ theorem attester_slashing_bounds {fork : Fork} {s t : BeaconState preset fork}
       · cases Except.ok.inj (read.symm.trans found)
         exact (foldlM_slashIfSlashable indices rest).2.1 j (marked slashable)
       · exact support j member w ((same j member).trans found) (by rwa [epoch])
-  simp only [processAttesterSlashing, bind_ok_iff, ensure_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, ⟨u, flag⟩, folded, _, _, rfl⟩ := ok
+  have folded := foldlM_slashIfSlashable_of_processAttesterSlashing ok
   have distinct : (slashingIndices sl).Nodup :=
     (sortedSet_sorted _).imp fun less => UInt64.ne_of_lt less
   obtain ⟨credit, debit, limits, credits, debits, _, support⟩ :=
-    fold _ distinct s u false flag folded
+    fold _ distinct s t false true folded
   exact ⟨credit, debit, limits, credits, debits, support⟩
 
 private theorem slashingLimits_supported {fork : Fork} {s t : BeaconState preset fork}
@@ -1789,9 +1758,8 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_slot {x y : ForkedBeaconState
   simp only [advanceSlot, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at advanceCopy
   obtain ⟨next, nextOk, cached, cachedOk, epoched, epochOk, afterEq⟩ := advanceCopy
   refine ⟨advanced, cached, crossings, advanceOk, upgrades, cachedOk, crossingOk, ?_⟩
-  by_cases last : next % preset.SLOTS_PER_EPOCH = 0
-  · simp only [epochIfLast, last, ↓reduceIte] at epochOk
-    obtain ⟨middle, updated, recorded, recordOk, updatedOk, validators, balances, cutOk⟩ :=
+  obtain ⟨last, epochOk⟩ | ⟨last, rfl⟩ := epochIfLast_cases epochOk
+  · obtain ⟨middle, updated, recorded, recordOk, updatedOk, validators, balances, cutOk⟩ :=
       epochBalanceReplay_result_before cached epoched before epochOk
     refine .inr ⟨middle, updated, recorded, recordOk, updatedOk, ?_, ?_, Except.ok.inj
       (replayed.symm.trans (Step.balanceEvents_epoch_slot ok cachedOk nextOk last recordOk
@@ -1803,8 +1771,7 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_slot {x y : ForkedBeaconState
     · exact (Uint64.addChecked_ok_iff.mp (mapError_ok_iff.mp
         (liftAccessor_ok.mp nextOk))).2
     · rw [← afterEq]
-  · simp only [epochIfLast, last, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at epochOk
-    refine .inl ⟨by rw [← afterEq, ← epochOk], ?_⟩
+  · refine .inl ⟨by rw [← afterEq], ?_⟩
     simpa [Step.balanceEvents, cachedOk, nextOk, last, advanceOk, crossingOk,
       pure, Except.pure, bind, Except.bind] using replayed.symm
 
@@ -1826,9 +1793,8 @@ private theorem stepBalanceEvents_bounded {x y : ForkedBeaconState preset}
     simp only [advanceSlot, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at advanceCopy
     obtain ⟨next, nextOk, cached, cachedOk, epoched, epochOk, _⟩ := advanceCopy
     have cachedMatch := (frame_processSlot cachedOk).balancesMatch matched
-    by_cases last : next % preset.SLOTS_PER_EPOCH = 0
-    · simp only [epochIfLast, last, ↓reduceIte] at epochOk
-      obtain ⟨middle, updated, events, replay, _⟩ :=
+    obtain ⟨last, epochOk⟩ | ⟨last, _⟩ := epochIfLast_cases epochOk
+    · obtain ⟨middle, updated, events, replay, _⟩ :=
         epochBalanceReplay_result cached epoched before epochOk
       refine ⟨events ++ crossings, ?_,
         eventsBounded_append (epochBalanceReplay_bounded cachedMatch before replay) crossingBound⟩
@@ -1876,9 +1842,8 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_ok {x y : ForkedBeaconState p
     have advanceCopy := advanceOk
     simp only [advanceSlot, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at advanceCopy
     obtain ⟨next, nextOk, cached, cachedOk, epoched, epochOk, _⟩ := advanceCopy
-    by_cases last : next % preset.SLOTS_PER_EPOCH = 0
-    · simp only [epochIfLast, last, ↓reduceIte] at epochOk
-      obtain ⟨_, _, added, replay, _⟩ := epochBalanceReplay_result cached epoched before epochOk
+    obtain ⟨last, epochOk⟩ | ⟨last, _⟩ := epochIfLast_cases epochOk
+    · obtain ⟨_, _, added, replay, _⟩ := epochBalanceReplay_result cached epoched before epochOk
       exact ⟨added ++ crossings, by simp only [Step.balanceEvents, cachedOk, nextOk, last,
         ↓reduceIte, replay, advanceOk, crossingOk, bind, Except.bind, pure, Except.pure]⟩
     · exact ⟨[] ++ crossings, by simp only [Step.balanceEvents, cachedOk, nextOk, last,
@@ -2099,9 +2064,7 @@ theorem coverage_bls {fork : Fork} {s t : BeaconState preset fork}
     {signed : SignedBLSToExecutionChange}
     (ok : processBlsToExecutionChange config checks s signed = .ok t) :
     t.balances = s.balances := by
-  obtain ⟨_, _, _, _, _, set⟩ := processBlsToExecutionChange_ok ok
-  obtain ⟨_, rfl⟩ := setValidator_ok set
-  rfl
+  rw [processBlsToExecutionChange_frame ok]
 
 /-- A withdrawal request keeps the balances. -/
 theorem coverage_withdrawal_request {fork : Fork} {s t : BeaconState preset fork}
@@ -4185,9 +4148,8 @@ private theorem funding_step_capacity_rate {x y : ForkedBeaconState preset}
       rw [carryUpgrade]
       subst advanced
       rfl
-    by_cases last : next % preset.SLOTS_PER_EPOCH = 0
-    · simp only [epochIfLast, last, ↓reduceIte] at epochOk
-      obtain ⟨middle, updated, added, replay, _⟩ :=
+    obtain ⟨last, epochOk⟩ | ⟨last, rfl⟩ := epochIfLast_cases epochOk
+    · obtain ⟨middle, updated, added, replay, _⟩ :=
         epochBalanceReplay_result cached epoched before epochOk
       simp only [Step.balanceEvents, cachedOk, nextOk, last, ↓reduceIte,
         replay, advanceOk, crossingOk, bind, Except.bind, pure, Except.pure,
@@ -4217,9 +4179,7 @@ private theorem funding_step_capacity_rate {x y : ForkedBeaconState preset}
       · have zero := funding_epoch_early (Nat.lt_of_not_le electra) cachedMatch replay
         simp only [fundingCarry, electra, ↓reduceDIte, zero, Nat.zero_add]
         exact Nat.zero_le _
-    · simp only [epochIfLast, last, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at epochOk
-      subst epoched
-      simp only [Step.balanceEvents, cachedOk, nextOk, last, ↓reduceIte,
+    · simp only [Step.balanceEvents, cachedOk, nextOk, last, ↓reduceIte,
         advanceOk, crossingOk, bind, Except.bind, pure, Except.pure,
         List.nil_append, Except.ok.injEq] at replayed
       subst events

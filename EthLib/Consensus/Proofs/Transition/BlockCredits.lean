@@ -418,8 +418,9 @@ private theorem kept_processBlsToExecutionChanges {body : BeaconBlockBody preset
     exact Kept.foldlM (fun _ _ _ ok => ⟨(frame_processBlsToExecutionChange ok).toFrame,
       payloadInputsLaws.processBlsToExecutionChange ok, stepKeeps_processBlsToExecutionChange ok,
       effectiveKept_blsChange ok, registryLifecycle_processBlsToExecutionChange ok,
-      (by obtain ⟨validator, found, _, _, _, set⟩ := processBlsToExecutionChange_ok ok
-          exact Lives.setValidator found set ⟨rfl, fun _ => ⟨UInt64.le_refl _, .inr rfl⟩⟩)⟩)
+      (by obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok ok
+          exact Lives.setValidator run.validatorOk run.nextOk
+            ⟨rfl, fun _ => ⟨UInt64.le_refl _, .inr rfl⟩⟩)⟩)
       computed
   · cases computed; exact Kept.refl _
 
@@ -896,8 +897,9 @@ private theorem index_changes {body : BeaconBlockBody preset fork}
   split at ok
   · rw [← Array.foldlM_toList] at ok
     refine index_fold (fun _ _ _ step => ?_) ok
-    obtain ⟨_, _, _, _, _, set⟩ := processBlsToExecutionChange_ok step
-    obtain ⟨_, rfl⟩ := setValidator_ok set
+    obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok step
+    obtain ⟨_, next⟩ := setValidator_ok run.nextOk
+    rw [IndexKept, BlsToExecutionChangeRun.result, next]
     rfl
   · cases ok; rfl
 
@@ -1014,29 +1016,23 @@ private theorem credited_processOperations {body : BeaconBlockBody preset fork} 
   unfold processOperations at computed
   split at computed
   · rename_i gloas
-    unfold processOperationsGloas at computed
-    simp only [bind_ok_iff, ← Array.foldlM_toList] at computed
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, proposersOk, _, attestersOk, _,
-      attestationsOk, exited, exitsOk, changed, changesOk, paidOk⟩ := computed
-    obtain ⟨_, _, _, _, upTwo⟩ := credited_slashings proposersOk attestersOk
+    obtain ⟨run, rfl⟩ := processOperationsGloas_steps computed
+    rw [run.result_eq_changed]
+    obtain ⟨_, _, _, _, upTwo⟩ := credited_slashings run.proposerSlashedOk run.attesterSlashedOk
     obtain ⟨_, _, _, _, _, three⟩ := Credited.foldlM
-      (fun _ _ _ _ ok => credited_processAttestation altair ok) (matchedAt upTwo) attestationsOk
+      (fun _ _ _ _ ok => credited_processAttestation altair ok) (matchedAt upTwo) run.attestedOk
     obtain ⟨_, _, _, _, _, upThree⟩ := credited_join upTwo three
     obtain ⟨_, _, _, _, _, four⟩ := Credited.foldlM
-      (fun _ _ _ _ ok => credited_processVoluntaryExit ok) (matchedAt upThree) exitsOk
+      (fun _ _ _ _ ok => credited_processVoluntaryExit ok) (matchedAt upThree) run.exitedOk
     obtain ⟨_, _, _, _, _, upFour⟩ := credited_join upThree four
     -- The changes of credentials run as in a block before Gloas.
-    have changes : processBlsToExecutionChanges config checks exited body = .ok changed := by
+    have changes :
+        processBlsToExecutionChanges config checks run.exited body = .ok run.changed := by
       unfold processBlsToExecutionChanges
       simp only [capella, ↓reduceDIte, ← Array.foldlM_toList]
-      exact changesOk
+      exact run.changedOk
     obtain ⟨_, _, _, _, _, five⟩ := credited_processBlsToExecutionChanges changes
     obtain ⟨_, _, _, _, _, upFive⟩ := credited_join upFour five
-    -- The payload attestations keep the state.
-    have same := foldlM_ok_rel (fun a b : BeaconState preset fork => b = a)
-      (fun _ => rfl) (fun one two => two.trans one)
-      (fun _ _ _ ok => processPayloadAttestation_eq ok) paidOk
-    subst same
     exact ⟨_, _, _, _, _, _, upFive, by simp [gloas]⟩
   rename_i notGloas
   simp only [bind_ok_iff, ensure_ok_iff, ← Array.foldlM_toList] at computed

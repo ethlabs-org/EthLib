@@ -620,11 +620,10 @@ private theorem exitQueueCall_of_computed {fork : Fork} {s t : BeaconState prese
       call.left = t.exitBalanceToConsume electra ∧
       exitChurnLimit config s = .ok call.rate ∧
       computeActivationExitEpoch preset (getCurrentEpoch s) = .ok call.first := by
-  simp only [computeExitEpochAndUpdateChurn, bind_ok_iff, liftArith,
-    mapError_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
-  obtain ⟨first, firstOk, rate, rateOk, ⟨placed, left⟩, queued, rfl, rfl⟩ := ok
-  exact ⟨⟨_, _, first, rate, amount, placed, left, queued⟩,
-    rfl, rfl, rfl, rfl, rfl, rateOk, firstOk⟩
+  -- The result is a pair, so the equation is taken apart by its components.
+  obtain ⟨run, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps ok
+  exact ⟨⟨_, _, run.firstEpoch, run.perEpochChurn, amount, run.epoch, run.left, run.placed⟩,
+    rfl, rfl, rfl, rfl, rfl, run.perEpochChurnOk, run.firstEpochOk⟩
 
 /-- A consolidation scheduling operation supplies its exact balance-queue call. -/
 private theorem consolidationQueueCall_of_computed {fork : Fork} {s t : BeaconState preset fork}
@@ -637,11 +636,9 @@ private theorem consolidationQueueCall_of_computed {fork : Fork} {s t : BeaconSt
       call.left = t.consolidationBalanceToConsume electra ∧
       getConsolidationChurnLimit config s = .ok call.rate ∧
       computeActivationExitEpoch preset (getCurrentEpoch s) = .ok call.first := by
-  simp only [computeConsolidationEpochAndUpdateChurn, bind_ok_iff, liftArith,
-    mapError_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
-  obtain ⟨first, firstOk, rate, rateOk, ⟨placed, left⟩, queued, rfl, rfl⟩ := ok
-  exact ⟨⟨_, _, first, rate, amount, placed, left, queued⟩,
-    rfl, rfl, rfl, rfl, rfl, rateOk, firstOk⟩
+  obtain ⟨run, ⟨⟩⟩ := computeConsolidationEpochAndUpdateChurn_steps ok
+  exact ⟨⟨_, _, run.firstEpoch, run.perEpochChurn, amount, run.epoch, run.left, run.placed⟩,
+    rfl, rfl, rfl, rfl, rfl, run.perEpochChurnOk, run.firstEpochOk⟩
 
 /-- An initiated exit spends its old effective balance and retains the assigned queue epoch. -/
 private theorem initiateExit_call {fork : Fork} {s t : BeaconState preset fork}
@@ -744,9 +741,7 @@ private theorem partialWithdrawal_call {fork : Fork} {s t : BeaconState preset f
     obtain ⟨queuedEpoch, registry, _⟩ := computeExitEpochAndUpdateChurn_earliest called
     -- The churn call changes only the exit queue, so the request appends to the old queue.
     have queue : queued.pendingPartialWithdrawals = s.pendingPartialWithdrawals := by
-      simp only [computeExitEpochAndUpdateChurn, bind_ok_iff, liftArith, mapError_ok_iff, pure,
-        Except.pure, Except.ok.injEq, Prod.mk.injEq] at called
-      obtain ⟨_, _, _, _, _, _, rfl, -⟩ := called
+      obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps called
       rfl
     have sum := (Uint64.addChecked_ok_iff.mp (mapError_ok_iff.mp delayed)).2
     refine ⟨registry, .inr ⟨call, earliest, available, placed.trans queuedEpoch.symm,
@@ -863,7 +858,7 @@ private theorem deposit_coverage {fork : Fork} {s t : BeaconState preset fork}
   have applyCoverage {a b : BeaconState preset fork} {key credentials amount signature}
       (applied : applyDeposit config checks a key credentials amount signature = .ok b) :
       DepartureCoverage (config := config) a b [] := by
-    rcases applyDeposit_cases applied with rfl | ⟨_, _, _, rfl | admitted, rfl⟩ | ⟨early, _⟩
+    rcases applyDeposit_cases applied with rfl | ⟨_, _, _, rfl | ⟨-, admitted⟩, -, rfl⟩ | ⟨early, _⟩
     · exact DepartureCoverage.of_data rfl
     · exact DepartureCoverage.of_data rfl
     · apply DepartureCoverage.of_append
@@ -876,7 +871,9 @@ private theorem credentials_coverage {fork : Fork} {s t : BeaconState preset for
     {signed : SignedBLSToExecutionChange}
     (ok : processBlsToExecutionChange config checks s signed = .ok t) :
     DepartureCoverage (config := config) s t [] := by
-  obtain ⟨_, found, _, _, _, set⟩ := processBlsToExecutionChange_ok ok
+  obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok ok
+  have found := run.validatorOk
+  have set := run.nextOk
   rw [getValidator_eq_getValidatorAt] at found
   rw [setValidator_eq_setValidatorAt] at set
   exact DepartureCoverage.setValidatorAt found set rfl
@@ -911,23 +908,15 @@ private theorem pendingDeposits_coverage {fork : Fork} {s t : BeaconState preset
     {electra : .pectra ≤ fork}
     (ok : processPendingDeposits config checks s electra = .ok t) :
     DepartureCoverage (config := config) s t [] := by
-  have pass {stop : PendingDeposit → Bool} {nextEpoch : Epoch} {available : Gwei} :
-      ∀ {deposits : List PendingDeposit} {state : BeaconState preset fork} {processed : Gwei}
-        {count : Nat} {postponed : Array PendingDeposit} {result},
-        passPendingDeposits config checks stop nextEpoch available state processed count
-          postponed deposits = .ok result →
-            DepartureCoverage (config := config) state result.1.state [] := fun ok =>
-    -- The lifecycle of the registry carries the empty coverage across each deposit.
-    (passPendingDeposits_of
-      (fun s t => DepartureCoverage (config := config) s t [] ∧ RegistryLifecycle s t)
-      (fun _ => ⟨.of_data rfl, .refl _⟩)
-      (fun one two => ⟨one.1.suffix_of_empty two.1 one.2 two.2, one.2.trans two.2⟩)
-      (fun credited => ⟨pendingDeposit_coverage credited,
-        registryLifecycle_applyPendingDeposit credited⟩) ok).1
-  unfold processPendingDeposits at ok
-  simp only [bind, Except.bind, pure, Except.pure] at ok
-  repeat' (split at ok <;> try cases ok)
-  all_goals exact (pass ‹_› :)
+  obtain ⟨run, rfl⟩ := processPendingDeposits_applied ok
+  -- The lifecycle of the registry carries the empty coverage across each deposit applied.
+  exact ((foldlM_ok_invariant
+    (fun t => DepartureCoverage (config := config) s t [] ∧ RegistryLifecycle s t)
+    (fun _ _ _ one credited =>
+      ⟨one.1.suffix_of_empty (pendingDeposit_coverage credited) one.2
+        (registryLifecycle_applyPendingDeposit credited),
+        one.2.trans (registryLifecycle_applyPendingDeposit credited)⟩)
+    ⟨.of_data rfl, .refl _⟩ run.applies).1 :)
 
 private theorem preActivation_departureQueues {fork : Fork} {s t : BeaconState preset fork}
     (electra : .pectra ≤ fork) {index : ValidatorIndex}
@@ -1153,9 +1142,7 @@ private theorem exitUpdate_consolidationFrame {fork : Fork} {s t : BeaconState p
     (electra : .pectra ≤ fork) {amount : Gwei} {epoch : Epoch}
     (ok : computeExitEpochAndUpdateChurn config s electra amount = .ok (t, epoch)) :
     (departureQueues electra t).2.2 = (departureQueues electra s).2.2 := by
-  simp only [computeExitEpochAndUpdateChurn, bind_ok_iff, pure, Except.pure,
-    Except.ok.injEq, Prod.mk.injEq] at ok
-  obtain ⟨_, _, _, _, ⟨_, _⟩, _, rfl, _⟩ := ok
+  obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps ok
   rfl
 
 private theorem initiateExit_consolidationFrame {fork : Fork} {s t : BeaconState preset fork}
@@ -1289,8 +1276,7 @@ private theorem slashing_exit_site {fork : Fork} {s t : BeaconState preset fork}
         computeActivationExitEpoch preset (getCurrentEpoch s) = .ok called.call.first := by
   obtain ⟨run, done⟩ := slashValidator_ok ok
   obtain ⟨calls, trace, appended, sites, covered⟩ := initiate_exit_site electra run.exitedOk
-  have notGloas : ¬ .glamsterdam ≤ fork := Nat.not_le_of_lt early
-  simp only [SlashValidatorRun.result, notGloas, ↓reduceDIte] at done
+  rw [run.result_eq_last_of_lt_gloas early] at done
   subst t
   have registry := (increaseBalance_validators run.lastOk).trans
     ((increaseBalance_validators run.raisedOk).trans (decreaseBalance_validators run.loweredOk))
@@ -1508,8 +1494,7 @@ private theorem proposer_exit_site {fork : Fork} {s t : BeaconState preset fork}
       DepartureCoverage s t calls ∧ PartialsAppended electra s t calls ∧
       ∀ called ∈ calls, exitChurnLimit config s = .ok called.call.rate ∧
         computeActivationExitEpoch preset (getCurrentEpoch s) = .ok called.call.first := by
-  simp only [processProposerSlashing, bind_ok_iff, ensure_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, slashed⟩ := ok
+  have slashed := slashValidator_of_processProposerSlashing ok
   exact slashing_exit_site electra early slashed
 private theorem voluntary_exit_site {fork : Fork} {s t : BeaconState preset fork}
     (electra : .pectra ≤ fork) (early : fork < .glamsterdam) {signed : SignedVoluntaryExit}
@@ -1584,13 +1569,8 @@ private theorem slashable_fold_exit_sites {fork : Fork}
       exact foldlM_ok_invariant (fun pair => RegistryLifecycle middle pair.1)
         (fun _ _ _ before step => before.trans (registryLifecycle_slashIfSlashable step))
         (.refl middle) remaining
-    simp only [slashIfSlashable, bind_ok_iff] at stepped
-    obtain ⟨_, _, stepped⟩ := stepped
-    split at stepped
-    · simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure,
-        Except.ok.injEq, Prod.mk.injEq] at stepped
-      obtain ⟨_, slashed, rfl, _⟩ := stepped
-      obtain ⟨first, head, firstCoverage, firstAppended, firstSites⟩ :=
+    obtain ⟨run, ⟨-, slashed, -⟩ | ⟨-, rfl, -⟩⟩ := slashIfSlashable_cases stepped
+    · obtain ⟨first, head, firstCoverage, firstAppended, firstSites⟩ :=
         slashing_exit_site electra early slashed
       have framed := frame_slashValidator slashed
       have kept : SitePrefix s _ := ⟨framed.registryGrows,
@@ -1604,8 +1584,7 @@ private theorem slashable_fold_exit_sites {fork : Fork}
         · exact ⟨s, .refl _, rfl, firstSites called member⟩
         · obtain ⟨site, beforeSite, slot, rate, first⟩ := laterSites called member
           exact ⟨site, kept.trans beforeSite, slot.trans framed.slot, rate, first⟩
-    · cases stepped
-      exact ⟨later, tail, laterCoverage, laterAppended, laterSites⟩
+    · exact ⟨later, tail, laterCoverage, laterAppended, laterSites⟩
 private theorem attester_exit_sites {fork : Fork} {s t : BeaconState preset fork}
     (electra : .pectra ≤ fork) (early : fork < .glamsterdam)
     {slashing : AttesterSlashing preset fork}
@@ -1618,10 +1597,7 @@ private theorem attester_exit_sites {fork : Fork} {s t : BeaconState preset fork
         SitePrefix s site ∧ site.slot = s.slot ∧
         exitChurnLimit config site = .ok called.call.rate ∧
         computeActivationExitEpoch preset (getCurrentEpoch site) = .ok called.call.first := by
-  simp only [processAttesterSlashing, bind_ok_iff, ensure_ok_iff] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, ⟨folded, flag⟩, foldedOk, ok⟩ := ok
-  simp only [pure, Except.pure, Except.ok.injEq] at ok
-  obtain ⟨_, _, rfl⟩ := ok
+  have foldedOk := foldlM_slashIfSlashable_of_processAttesterSlashing ok
   exact slashable_fold_exit_sites electra early foldedOk
 private theorem withdrawal_request_exit_site {fork : Fork} {s t : BeaconState preset fork}
     (electra : .pectra ≤ fork) (early : fork < .glamsterdam) {request : WithdrawalRequest}
@@ -1845,14 +1821,12 @@ private theorem slot_indexedTrace {fork : Fork} {s t : BeaconState preset fork}
   simp only [advanceSlot, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
   obtain ⟨_, _, cached, cache, advanced, advance, rfl⟩ := ok
   obtain ⟨_, rfl⟩ := processSlot_ok cache
-  unfold epochIfLast at advance
-  split at advance
+  obtain ⟨_, advance⟩ | ⟨_, rfl⟩ := epochIfLast_cases advance
   · obtain ⟨calls, firsts, trace, covered, rates, appended⟩ :=
       epoch_indexedTrace electra early exitCap
         (ExitRateBelow.of_validators early (by rfl) (by rfl) below) advance
     exact ⟨calls, firsts, trace, covered, rates, appended⟩
-  · cases advance
-    exact ⟨[], by simp [DepartureCallsFrom], .nil _ _, .of_data rfl, by simp, .of_kept rfl⟩
+  · exact ⟨[], by simp [DepartureCallsFrom], .nil _ _, .of_data rfl, by simp, .of_kept rfl⟩
 
 /-- After Electra and before Gloas, upgrades carry both departure queues and the registry.
 
@@ -2649,8 +2623,7 @@ private theorem proposerSlashing_consolidationFrame {fork : Fork}
     {slashing : ProposerSlashing}
     (ok : processProposerSlashing config checks s slashing = .ok t) :
     (departureQueues electra t).2.2 = (departureQueues electra s).2.2 := by
-  simp only [processProposerSlashing, bind_ok_iff, ensure_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, slashed⟩ := ok
+  have slashed := slashValidator_of_processProposerSlashing ok
   exact slashing_consolidationFrame electra slashed
 
 private theorem attesterSlashing_consolidationFrame {fork : Fork}
@@ -2658,22 +2631,11 @@ private theorem attesterSlashing_consolidationFrame {fork : Fork}
     {slashing : AttesterSlashing preset fork}
     (ok : processAttesterSlashing config checks s slashing = .ok t) :
     (departureQueues electra t).2.2 = (departureQueues electra s).2.2 := by
-  simp only [processAttesterSlashing, bind_ok_iff, ensure_ok_iff] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, ⟨folded, flag⟩, foldedOk, ok⟩ := ok
-  simp only [pure, Except.pure, Except.ok.injEq] at ok
-  obtain ⟨_, _, rfl⟩ := ok
-  refine foldlM_ok_invariant
-    (fun pair => (departureQueues electra pair.1).2.2 = (departureQueues electra s).2.2)
-    ?_ rfl foldedOk
-  intro ⟨a, firstFlag⟩ index ⟨b, lastFlag⟩ kept stepped
-  simp only [slashIfSlashable, bind_ok_iff] at stepped
-  obtain ⟨_, _, stepped⟩ := stepped
-  split at stepped
-  · simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure,
-      Except.ok.injEq, Prod.mk.injEq] at stepped
-    obtain ⟨_, slashed, rfl, _⟩ := stepped
-    exact (slashing_consolidationFrame electra slashed).trans kept
-  · cases stepped; exact kept
+  have foldedOk := foldlM_slashIfSlashable_of_processAttesterSlashing ok
+  exact foldlM_slashIfSlashable_rel
+    (fun a b => (departureQueues electra b).2.2 = (departureQueues electra a).2.2)
+    (fun _ => rfl) (fun one two => two.trans one)
+    (fun _ _ slashed => slashing_consolidationFrame electra slashed) foldedOk
 
 /-- A withdrawal request keeps the consolidation queue, and may add a partial withdrawal. -/
 private theorem withdrawalRequest_consolidationFrame {fork : Fork}
@@ -3019,10 +2981,9 @@ private theorem slot_consolidationFrame {fork : Fork} {s t : BeaconState preset 
     obtain ⟨_, rfl⟩ := processSlot_ok cache
     rfl
   change (departureQueues electra stepped).2.2 = (departureQueues electra s).2.2
-  unfold epochIfLast at advance
-  split at advance
+  obtain ⟨_, advance⟩ | ⟨_, rfl⟩ := epochIfLast_cases advance
   · exact (epoch_consolidationFrame electra early advance).trans cachedFrame
-  · cases advance; exact cachedFrame
+  · exact cachedFrame
 
 /-- A request that grows the pending consolidations records its input state as a site. -/
 private theorem consolidationRequestsSites_mem {fork : Fork} (electra : .pectra ≤ fork)
@@ -3864,10 +3825,8 @@ private theorem CountCohortStep.slash {f : Fork} {s t : BeaconState preset f}
       (CountCohortStep.increase bound run.lastOk))
   have total := first.trans ((CountCohortStep.data bound (s := run.marked)
     (t := { run.marked with slashings := run.slashings })).trans second)
-  unfold SlashValidatorRun.result
-  split
-  · exact total.trans (.data bound rfl)
-  · exact total
+  rw [run.result_writes]
+  exact total.trans (.data bound rfl)
 
 private theorem CountCohortStep.add {f : Fork} {s t : BeaconState preset f}
     (bound : Nat) {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
@@ -3949,34 +3908,25 @@ private theorem CountCohortStep.proposerSlashing {f : Fork} {s t : BeaconState p
     (early : f < .pectra) (bound : Nat) {slashing : ProposerSlashing}
     (ok : processProposerSlashing config checks s slashing = .ok t)
     (counted : activeCount s ≤ bound) : CountCohortStep config bound s t := by
-  simp only [processProposerSlashing, bind_ok_iff, ensure_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, slashed⟩ := ok
+  have slashed := slashValidator_of_processProposerSlashing ok
   exact .slash early bound slashed counted
 
 private theorem CountCohortStep.attesterSlashing {f : Fork} {s t : BeaconState preset f}
     (early : f < .pectra) (bound : Nat) {slashing : AttesterSlashing preset f}
     (ok : processAttesterSlashing config checks s slashing = .ok t)
     (counted : activeCount s ≤ bound) : CountCohortStep config bound s t := by
-  simp only [processAttesterSlashing, bind_ok_iff, ensure_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, folded, _, _, rfl⟩ := ok
-  refine (foldlM_ok_invariant (fun step => CountedStep config bound s step.1)
-    ?_ (.refl _ bound) folded).2 counted
-  intro step i next previous computed
-  obtain ⟨middle, slashedAny⟩ := step
-  simp only [slashIfSlashable, bind_ok_iff, liftAccessor_ok] at computed
-  obtain ⟨_, _, computed⟩ := computed
-  split at computed
-  · simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, slashed, rfl⟩ := computed
-    exact previous.trans ⟨activeStep_slashValidator slashed, .slash early bound slashed⟩
-  · cases computed; exact previous
+  have folded := foldlM_slashIfSlashable_of_processAttesterSlashing ok
+  refine (foldlM_slashIfSlashable_rel (CountedStep config bound) (.refl · bound) .trans
+    (fun _ _ slashed => ⟨activeStep_slashValidator slashed, .slash early bound slashed⟩)
+    folded).2 counted
 
 private theorem CountCohortStep.blsChange {f : Fork} {s t : BeaconState preset f}
     (bound : Nat) {signed : SignedBLSToExecutionChange}
     (ok : processBlsToExecutionChange config checks s signed = .ok t) :
     CountCohortStep config bound s t := by
-  obtain ⟨_, found, _, _, _, set⟩ := processBlsToExecutionChange_ok ok
+  obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok ok
+  have found := run.validatorOk
+  have set := run.nextOk
   rw [getValidator_eq_getValidatorAt] at found
   rw [setValidator_eq_setValidatorAt] at set
   exact .setExitUnchanged bound found set rfl
@@ -4015,7 +3965,6 @@ private theorem CountedStep.block {f : Fork} {s t : BeaconState preset f}
     {block : BeaconBlock preset f} (ok : processBlock config checks engine s block = .ok t) :
     CountedStep config bound s t := by
   have notElectra : ¬ .pectra ≤ f := Nat.not_le_of_lt early
-  have notGloas : ¬ .glamsterdam ≤ f := Nat.not_le_of_lt (early.trans (by decide))
   obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput ok
   have head : CountedStep config bound s input :=
     .of_validators bound (started.validators_eq (Nat.lt_trans early (by decide)))
@@ -4029,8 +3978,7 @@ private theorem CountedStep.block {f : Fork} {s t : BeaconState preset f}
         .exit early bound (processVoluntaryExit_initiates exited)⟩)
       (fun changed => ⟨activeStep_processBlsToExecutionChange changed,
         fun _ => CountCohortStep.blsChange bound changed⟩)
-      (fun {_ _ _ electra} _ => absurd electra.1 notElectra)
-      (fun {_ _ gloas _} _ => absurd gloas notGloas) operated
+      (fun {_ _ _ electra} _ => absurd electra.1 notElectra) operated
   have tail : CountedStep config bound last t := by
     split at synced
     · obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
@@ -4058,15 +4006,14 @@ private theorem CountCohortStep.slot {f : Fork} {s t : BeaconState preset f}
     .data bound (congrArg (·.data) cachedSame)
       (by simp only [getCurrentEpoch, cachedSlot]; exact Nat.le_refl _)
   have middle : CountCohortStep config bound cached epoched ∧ epoched.slot = cached.slot := by
-    unfold epochIfLast at advanced
-    split at advanced
+    obtain ⟨_, advanced⟩ | ⟨_, rfl⟩ := epochIfLast_cases advanced
     · obtain ⟨justified, justifiedOk, frame⟩ := processEpoch_frame advanced
       -- The epoch pass runs at the cached state, which has the registry and slot of `s`.
       have cachedCount : activeCount cached = activeCount s := activeCount_eq_of_activeStep
         (ActiveStep.of_validators (congrArg (·.data) cachedSame) cachedSlot)
       exact ⟨(CountedStep.epoch early bound advanced).2 (cachedCount ▸ counted),
         frame.slot.trans (activeStep_processJustificationAndFinalization justifiedOk).1⟩
-    · cases advanced; exact ⟨.refl _ bound, rfl⟩
+    · exact ⟨.refl _ bound, rfl⟩
   apply (head.trans middle.1).trans
   refine CountCohortStep.data bound (s := epoched) (t := { epoched with slot := next }) rfl ?_
   rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat]
@@ -6596,13 +6543,11 @@ private theorem slot_exit_rates
   simp only [advanceSlot, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
   obtain ⟨_, _, cached, cache, advanced, advance, rfl⟩ := ok
   obtain ⟨_, rfl⟩ := processSlot_ok cache
-  unfold epochIfLast at advance
-  split at advance
+  obtain ⟨_, advance⟩ | ⟨_, rfl⟩ := epochIfLast_cases advance
   · obtain ⟨calls, trace, covered, appended, firsts, rates⟩ :=
       epoch_exit_rates (callRate := callRate)  electra early advance ceiling
     exact ⟨calls, trace, covered, appended, firsts, rates⟩
-  · cases advance
-    exact ⟨[], .nil _ _, .of_data rfl, .of_kept rfl, by simp [DepartureCallsFrom], by simp⟩
+  · exact ⟨[], .nil _ _, .of_data rfl, .of_kept rfl, by simp [DepartureCallsFrom], by simp⟩
 include callRate consRate in
 private theorem step_exit_rates
     {u v : ForkedBeaconState preset}
@@ -6855,6 +6800,351 @@ theorem run_partial_queue_net {cost : BalanceEvent preset → Nat}
   have spent := called.call.epoch_ge.2
   have first := firsts called present
   omega
+
+end
+
+section
+
+variable {preset : Preset} {config : Config} {checks : SignatureChecks}
+
+/-- Every call in a trace completes at or after the starting queue epoch. -/
+private theorem DepartureQueueTrace.earliest_le {earliest epoch : Epoch} {available left : Gwei}
+    {calls : List DepartureQueueCall}
+    (trace : DepartureQueueTrace earliest available calls epoch left) :
+    ∀ call ∈ calls, earliest.toNat ≤ call.epoch.toNat := by
+  induction trace with
+  | nil => simp
+  | cons call tail ih =>
+    intro c member
+    rcases List.mem_cons.mp member with rfl | later
+    · exact DepartureQueueCall.epoch_mono c
+    · exact Nat.le_trans (DepartureQueueCall.epoch_mono call) (ih c later)
+
+/-- The number of block steps of a run whose starting epoch is at or after a cutoff. -/
+private def blocksFrom (cutoff : Nat) {x : ForkedBeaconState preset} :
+    {y : ForkedBeaconState preset} → Run config checks x y → Nat
+  | _, .nil => 0
+  | _, .snoc pre (.slot _) => blocksFrom cutoff pre
+  | _, @Run.snoc _ _ _ _ middle _ pre (.block ..) =>
+      blocksFrom cutoff pre + if cutoff ≤ (getCurrentEpoch middle.state).toNat then 1 else 0
+
+/-- Either no block of the run starts at or after the cutoff, or a suffix holds all of them. -/
+private theorem blocksFrom_split {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (cutoff : Nat) :
+    blocksFrom cutoff tail = 0 ∨
+      ∃ (z : ForkedBeaconState preset) (suffix : Run config checks z y),
+        cutoff ≤ (getCurrentEpoch z.state).toNat ∧ blocksFrom cutoff tail ≤ suffix.blockCount := by
+  induction tail with
+  | nil => exact .inl rfl
+  | @snoc middle last pre step ih =>
+    rcases ih with zero | ⟨z, suffix, atCutoff, bounded⟩
+    · cases step with
+      | slot ok =>
+        left
+        exact zero
+      | @block fork before after engine signed due applied =>
+        by_cases reached : cutoff ≤ (getCurrentEpoch before).toNat
+        · right
+          refine ⟨⟨fork, before⟩, Run.nil.snoc (.block engine signed due applied), reached, ?_⟩
+          change blocksFrom cutoff pre +
+            (if cutoff ≤ (getCurrentEpoch before).toNat then 1 else 0) ≤ 0 + 1
+          rw [zero, ite_eq_left reached]
+        · left
+          change blocksFrom cutoff pre +
+            (if cutoff ≤ (getCurrentEpoch before).toNat then 1 else 0) = 0
+          rw [zero, ite_eq_right reached]
+    · right
+      refine ⟨z, suffix.snoc step, atCutoff, ?_⟩
+      cases step with
+      | slot ok =>
+        exact bounded
+      | @block fork before after engine signed due applied =>
+        change blocksFrom cutoff pre +
+          (if cutoff ≤ (getCurrentEpoch before).toNat then 1 else 0) ≤ suffix.blockCount + 1
+        split <;> omega
+
+/-- Blocks starting at or after the cutoff number at most one per slot through the horizon. -/
+private theorem blocksFrom_le {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (cutoff horizon : Nat)
+    (endpoint : (getCurrentEpoch y.state).toNat ≤ horizon)
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) :
+    blocksFrom cutoff tail ≤
+      if cutoff ≤ horizon then (horizon + 1 - cutoff) * preset.SLOTS_PER_EPOCH.toNat else 0 := by
+  rcases blocksFrom_split tail cutoff with zero | ⟨z, suffix, atCutoff, bounded⟩
+  · rw [zero]
+    exact Nat.zero_le _
+  · have ordered := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps suffix.chainSteps)
+    have within : cutoff ≤ horizon := by omega
+    rw [ite_eq_left within]
+    have span : (getCurrentEpoch y.state).toNat + 1 - (getCurrentEpoch z.state).toNat ≤
+        horizon + 1 - cutoff := by omega
+    exact bounded.trans ((suffix.blockCount_le_epochs positive).trans
+      (Nat.mul_le_mul_right preset.SLOTS_PER_EPOCH.toNat span))
+
+/-- Every validator paid a partial withdrawal comes from an early removed entry or a late sweep. -/
+private theorem run_partial_paid_split
+    {partialDebit : ValidatorIndex → BalanceEvent preset → Nat}
+    (partialDebit_eq : partialDebit = fun i event =>
+      if event.source = .withdrawals then
+        if electra : .pectra ≤ event.before.fork then
+          match getPendingPartialWithdrawals event.before.state electra
+              (event.before.state.nextWithdrawalIndex (Nat.le_trans (by decide) electra)) #[] with
+          | .ok (partials, _, _) => withdrawnFrom partials i
+          | .error _ => 0
+        else 0
+      else 0)
+    (slot_no_withdrawals : ∀ {u v : ForkedBeaconState preset}
+      (ok : advanceSlotAcross config checks u = .ok v) (_early : v.fork < .glamsterdam)
+      {events : List (BalanceEvent preset)},
+      (Step.slot ok).balanceEvents = .ok events → ∀ e ∈ events, e.source ≠ .withdrawals)
+    (high cutoff horizon : Nat) {x y : ForkedBeaconState preset}
+    (electra : .pectra ≤ x.fork) (tail : Run config checks x y) (early : y.fork < .glamsterdam)
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
+    (endpoint : (getCurrentEpoch y.state).toNat ≤ horizon) :
+    ∃ latePaid : Finset ValidatorIndex,
+      latePaid.card ≤
+        blocksFrom cutoff tail * preset.MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP.toNat ∧
+      ∀ e ∈ events, ∀ i : ValidatorIndex, 0 < partialDebit i e →
+        (∃ entry ∈ tail.partialsRemoved,
+          entry.withdrawableEpoch.toNat ≤ horizon ∧
+          entry.withdrawableEpoch.toNat < cutoff ∧
+          entry.validatorIndex = i) ∨ i ∈ latePaid := by
+  induction tail generalizing events with
+  | nil =>
+    cases replayed
+    exact ⟨∅, by exact Nat.zero_le _, by simp⟩
+  | @snoc middle last pre step ih =>
+    have middleElectra := Nat.le_trans electra (fork_le_of_chainSteps pre.chainSteps)
+    have middleEarly := Nat.lt_of_le_of_lt step.chainStep.fork_le early
+    have middleEpoch : (getCurrentEpoch middle.state).toNat ≤ horizon :=
+      (UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le).trans endpoint
+    simp only [Run.balanceEvents, bind_ok_iff] at replayed
+    obtain ⟨prior, priorOk, rest⟩ := replayed
+    obtain ⟨latePrior, cardPrior, coverPrior⟩ := ih middleEarly priorOk middleEpoch
+    have coverPriorLift : ∀ e ∈ prior, ∀ i : ValidatorIndex, 0 < partialDebit i e →
+        (∃ entry ∈ (pre.snoc step).partialsRemoved,
+          entry.withdrawableEpoch.toNat ≤ horizon ∧
+          entry.withdrawableEpoch.toNat < cutoff ∧
+          entry.validatorIndex = i) ∨ i ∈ latePrior := by
+      intro e member i positive
+      rcases coverPrior e member i positive with ⟨entry, removed, due, before, same⟩ | late
+      · exact .inl ⟨entry, List.mem_append_left _ removed, due, before, same⟩
+      · exact .inr late
+    split at rest
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+      obtain ⟨added, addedOk, rfl⟩ := rest
+      cases step with
+      | slot ok =>
+        refine ⟨latePrior, cardPrior, ?_⟩
+        intro e member i positive
+        rcases List.mem_append.mp member with old | fresh
+        · exact coverPriorLift e old i positive
+        · have quiet := slot_no_withdrawals ok early addedOk e fresh
+          simp [partialDebit_eq, quiet] at positive
+      | @block fork before after engine signed due applied =>
+        obtain ⟨headed, executed, credit, debit, header, execution, filtered⟩ :=
+          block_withdrawal_filter early engine signed.message middleElectra
+            (Step.balanceEvents_block early addedOk)
+        obtain ⟨expected, expectedOk, _⟩ :=
+          ((blockExecution_departureQueues middleElectra execution).resolve_right
+            fun ⟨g, _⟩ => Nat.not_le_of_lt early g).2
+        obtain ⟨partials, next, partialsOk⟩ :=
+          expected_partial_pass (electra := middleElectra) early expectedOk
+        have removed := block_partial_removal (due := due) (applied := applied)
+          middleElectra header expectedOk
+        have taken := getPendingPartialWithdrawals_taken partialsOk
+        have addedPositive : ∀ e ∈ added, ∀ i : ValidatorIndex, 0 < partialDebit i e →
+            0 < withdrawnFrom partials i := by
+          intro e member i positive
+          have source : e.source = .withdrawals := by
+            by_contra different
+            simp [partialDebit_eq, different] at positive
+          have inFiltered : e ∈ added.filter (fun ev => ev.source == .withdrawals) :=
+            List.mem_filter.mpr ⟨member, by simp [source]⟩
+          rw [filtered, List.mem_singleton] at inFiltered
+          subst inFiltered
+          have electraFork : .pectra ≤ fork := middleElectra
+          simpa only [partialDebit_eq, electraFork, ↓reduceIte, ↓reduceDIte, partialsOk]
+            using positive
+        by_cases reached : cutoff ≤ (getCurrentEpoch before).toNat
+        · let stepPaid : Finset ValidatorIndex := (partials.toList.map (·.validatorIndex)).toFinset
+          refine ⟨latePrior ∪ stepPaid, ?_, ?_⟩
+          · have stepCard : stepPaid.card ≤
+                preset.MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP.toNat := by
+              calc
+                stepPaid.card ≤ (partials.toList.map (·.validatorIndex)).length :=
+                  List.toFinset_card_le _
+                _ = partials.size := by simp
+                _ ≤ preset.MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP.toNat :=
+                  getPendingPartialWithdrawals_size_le partialsOk
+            calc
+              (latePrior ∪ stepPaid).card ≤ latePrior.card + stepPaid.card :=
+                Finset.card_union_le _ _
+              _ ≤ blocksFrom cutoff pre *
+                    preset.MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP.toNat +
+                  preset.MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP.toNat :=
+                Nat.add_le_add cardPrior stepCard
+              _ = (blocksFrom cutoff pre + 1) *
+                    preset.MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP.toNat := by
+                rw [Nat.add_mul, Nat.one_mul]
+              _ = blocksFrom cutoff (pre.snoc (.block engine signed due applied)) *
+                    preset.MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP.toNat := by
+                change (blocksFrom cutoff pre + 1) * _ =
+                  (blocksFrom cutoff pre +
+                    if cutoff ≤ (getCurrentEpoch before).toNat then 1 else 0) * _
+                rw [ite_eq_left reached]
+          · intro e member i positive
+            rcases List.mem_append.mp member with old | fresh
+            · rcases coverPriorLift e old i positive with earlyHit | lateHit
+              · exact .inl earlyHit
+              · exact .inr (Finset.mem_union_left _ lateHit)
+            · right
+              apply Finset.mem_union_right
+              have paid := addedPositive e fresh i positive
+              by_contra absent
+              have apart : ∀ w ∈ partials.toList, w.validatorIndex ≠ i := by
+                intro w wMem same
+                exact absent (List.mem_toFinset.mpr (List.mem_map.mpr ⟨w, wMem, same⟩))
+              have zero := withdrawnFrom_eq_zero apart
+              omega
+        · refine ⟨latePrior, ?_, ?_⟩
+          · change latePrior.card ≤
+              (blocksFrom cutoff pre +
+                if cutoff ≤ (getCurrentEpoch before).toNat then 1 else 0) * _
+            rw [ite_eq_right reached, Nat.add_zero]
+            exact cardPrior
+          intro e member i positive
+          rcases List.mem_append.mp member with old | fresh
+          · exact coverPriorLift e old i positive
+          · left
+            have paid := addedPositive e fresh i positive
+            have sumPos : 0 <
+                (((Step.block engine signed due applied).partialsRemoved.filter
+                  (·.validatorIndex = i)).map (·.amount.toNat)).sum := by
+              rw [removed]
+              exact Nat.lt_of_lt_of_le paid (taken.2 i)
+            have nonempty :
+                ((Step.block engine signed due applied).partialsRemoved.filter
+                  (·.validatorIndex = i)) ≠ [] := by
+              intro empty
+              simp [empty] at sumPos
+            obtain ⟨entry, entryMem⟩ := List.exists_mem_of_ne_nil _ nonempty
+            obtain ⟨inStep, sameIndex⟩ := List.mem_filter.mp entryMem
+            have dueHead := taken.1 entry (removed ▸ inStep)
+            have sameEpoch : getCurrentEpoch headed = getCurrentEpoch before := by
+              obtain ⟨_, _, rfl⟩ := processBlockHeader_eq header
+              rfl
+            have dueMiddle : entry.withdrawableEpoch.toNat ≤ (getCurrentEpoch before).toNat :=
+              UInt64.le_iff_toNat_le.mp (sameEpoch ▸ dueHead)
+            refine ⟨entry, List.mem_append_right _ inStep, ?_, ?_, of_decide_eq_true sameIndex⟩
+            · exact dueMiddle.trans middleEpoch
+            · omega
+    · cases rest
+      refine ⟨latePrior, ?_, coverPriorLift⟩
+      have mono : blocksFrom cutoff pre ≤ blocksFrom cutoff (pre.snoc step) := by
+        cases step with
+        | slot _ => exact Nat.le_refl _
+        | block _ _ _ _ => exact Nat.le_add_right _ _
+      exact cardPrior.trans (Nat.mul_le_mul_right _ mono)
+
+/-- Validators paid a pending partial withdrawal number at most early due entries plus late sweeps.
+
+The cutoff is the start of the exit queue plus the withdrawal delay, before any new request matures.
+
+From the cutoff through the horizon, each slot pays at most one sweep. -/
+theorem run_partial_paid_card_le
+    -- The debit and the slot fact of the a priori bound, which is defined downstream.
+    {partialDebit : ValidatorIndex → BalanceEvent preset → Nat}
+    (partialDebit_eq : partialDebit = fun i event =>
+      if event.source = .withdrawals then
+        if electra : .pectra ≤ event.before.fork then
+          match getPendingPartialWithdrawals event.before.state electra
+              (event.before.state.nextWithdrawalIndex (Nat.le_trans (by decide) electra)) #[] with
+          | .ok (partials, _, _) => withdrawnFrom partials i
+          | .error _ => 0
+        else 0
+      else 0)
+    (slot_no_withdrawals : ∀ {u v : ForkedBeaconState preset}
+      (ok : advanceSlotAcross config checks u = .ok v) (_early : v.fork < .glamsterdam)
+      {events : List (BalanceEvent preset)},
+      (Step.slot ok).balanceEvents = .ok events → ∀ e ∈ events, e.source ≠ .withdrawals)
+    (high horizon : Nat) {x y : ForkedBeaconState preset}
+    (electra : .pectra ≤ x.fork) (tail : Run config checks x y) (early : y.fork < .glamsterdam)
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
+    (endpoint : (getCurrentEpoch y.state).toNat ≤ horizon)
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) :
+    let cutoff :=
+      max ((getCurrentEpoch x.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat)
+        (x.state.earliestExitEpoch electra).toNat +
+      config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
+    ∃ paid : Finset ValidatorIndex,
+      (∀ e ∈ events, ∀ i : ValidatorIndex, 0 < partialDebit i e → i ∈ paid) ∧
+      paid.card ≤
+        (x.state.pendingPartialWithdrawals electra).data.toList.countP (fun w =>
+          decide (w.withdrawableEpoch.toNat ≤ horizon) &&
+            decide (w.withdrawableEpoch.toNat < cutoff)) +
+        if cutoff ≤ horizon then
+          (horizon + 1 - cutoff) * preset.SLOTS_PER_EPOCH.toNat *
+            preset.MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP.toNat
+        else 0 := by
+  dsimp only
+  let cutoff :=
+    max ((getCurrentEpoch x.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat)
+      (x.state.earliestExitEpoch electra).toNat +
+    config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
+  let keep : PendingPartialWithdrawal → Bool := fun w =>
+    decide (w.withdrawableEpoch.toNat ≤ horizon) && decide (w.withdrawableEpoch.toNat < cutoff)
+  obtain ⟨latePaid, lateCard, cover⟩ := run_partial_paid_split (partialDebit_eq := partialDebit_eq)
+    slot_no_withdrawals high cutoff horizon electra tail early replayed endpoint
+  let earlyPaid : Finset ValidatorIndex :=
+    ((tail.partialsRemoved.filter keep).map (·.validatorIndex)).toFinset
+  refine ⟨earlyPaid ∪ latePaid, ?_, ?_⟩
+  · intro e member i positiveDebit
+    rcases cover e member i positiveDebit with ⟨entry, removed, due, before, same⟩ | late
+    · apply Finset.mem_union_left
+      apply List.mem_toFinset.mpr
+      exact List.mem_map.mpr ⟨entry, List.mem_filter.mpr
+        ⟨removed, by simp [keep, due, before]⟩, same⟩
+    · exact Finset.mem_union_right _ late
+  · have targetElectra := Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)
+    obtain ⟨exits, _, firsts, _, trace, _, _, _, _, _, _, queue⟩ :=
+      run_indexedTrace_sites tail electra early targetElectra (2 ^ 64)
+        (fun _ _ _ rate _ => (UInt64.toNat_lt rate).le)
+    have addedAfter : ∀ entry ∈ exits.filterMap (·.entry), keep entry = false := by
+      intro entry member
+      obtain ⟨called, present, found⟩ := List.mem_filterMap.mp member
+      have pushed := (called.pushed entry found).2
+      have afterFirst := called.call.epoch_ge.2
+      have firstBound := firsts called (List.mem_append_left _ present)
+      have queueBound := trace.earliest_le called.call (List.mem_map.mpr ⟨called, present, rfl⟩)
+      have afterCutoff : ¬ entry.withdrawableEpoch.toNat < cutoff := by omega
+      simp [keep, afterCutoff]
+    have filteredQueue := congrArg (fun l => (l.filter keep).length) queue
+    simp only [List.filter_append, List.length_append] at filteredQueue
+    have addedNil : (exits.filterMap (·.entry)).filter keep = [] :=
+      List.filter_eq_nil_iff.mpr fun entry member => by simp [addedAfter entry member]
+    rw [addedNil, List.length_nil, Nat.add_zero] at filteredQueue
+    have earlyCard : earlyPaid.card ≤
+        (x.state.pendingPartialWithdrawals electra).data.toList.countP keep := by
+      calc
+        earlyPaid.card ≤ ((tail.partialsRemoved.filter keep).map (·.validatorIndex)).length :=
+          List.toFinset_card_le _
+        _ = (tail.partialsRemoved.filter keep).length := by simp
+        _ ≤ ((x.state.pendingPartialWithdrawals electra).data.toList.filter keep).length := by
+          omega
+        _ = (x.state.pendingPartialWithdrawals electra).data.toList.countP keep :=
+          (List.countP_eq_length_filter ..).symm
+    have lateBound : latePaid.card ≤
+        if cutoff ≤ horizon then
+          (horizon + 1 - cutoff) * preset.SLOTS_PER_EPOCH.toNat *
+            preset.MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP.toNat
+        else 0 := by
+      have blocks := blocksFrom_le tail cutoff horizon endpoint positive
+      have scaled := lateCard.trans (Nat.mul_le_mul_right _ blocks)
+      by_cases reached : cutoff ≤ horizon
+      · simpa [reached] using scaled
+      · simpa [reached] using scaled
+    exact (Finset.card_union_le _ _).trans (Nat.add_le_add earlyCard lateBound)
 
 end
 end EthLib.Consensus.DirectSafety

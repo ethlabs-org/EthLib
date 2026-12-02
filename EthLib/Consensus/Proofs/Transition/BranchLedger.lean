@@ -847,7 +847,6 @@ theorem Run.withdrawableKept_of_same_epoch {x y : ForkedBeaconState preset}
 The two public statements below read them. -/
 private theorem Run.balanceCorrections_all {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
-    (era : .pectra ≤ x.fork ∨ x.fork < .pectra)
     (same : getCurrentEpoch y.state = getCurrentEpoch x.state)
     -- The exits of the first state must be ordered.
     (matched : BalancesMatch x.state) (exits : ExitsOrdered x.state) :
@@ -952,13 +951,13 @@ private theorem Run.balanceCorrections_all {x y : ForkedBeaconState preset}
         (∀ v, v ∉ D → dep v = 0) ∧ (.pectra ≤ F → ∀ v, dep v = 0) ∧
         (F < .altair → credits = 0 ∧ shares = 0 ∧
           ∀ v, 0 < pc v → ∃ k, tail.ReadsBlockProposer k v) := by
-    rcases era with electra | early
+    by_cases electra : Fork.pectra ≤ F
     · obtain ⟨b, eq, tallied⟩ := Run.tally tail same matched
       obtain ⟨_, _, _, _, _, _, _, tally⟩ := tallied electra
       exact ⟨b, eq, _, _, _, _, ∅, _, 0, _, _, tally, Nat.zero_le _, fun _ _ => rfl,
         fun _ _ => rfl, fun h => absurd (Nat.le_trans (by decide : Fork.altair ≤ .pectra) electra)
           (Nat.not_le_of_lt h)⟩
-    · have electra : ¬ Fork.pectra ≤ F := Nat.not_le_of_lt early
+    · have early := Nat.lt_of_not_le electra
       obtain ⟨b, eq, _, _, _, D, _, _, _, _, tally, card, index, off, phase⟩ :=
         tail.legacyTally early same matched
       have before : F < .hegota := Nat.lt_trans early (by decide : Fork.pectra < .hegota)
@@ -1170,10 +1169,9 @@ private theorem Run.balanceCorrections_all {x y : ForkedBeaconState preset}
     rw [c, sh, zero_add, zero_add] at bound
     exact bound.trans whistleLe
 
-/-- Balance corrections before Electra retain the deposit and block proposer witnesses. -/
+/-- At every fork the balance corrections retain the deposit and block proposer witnesses. -/
 theorem Run.balanceCorrections_beforeElectra {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
-    (early : y.fork < .pectra)
     (same : getCurrentEpoch y.state = getCurrentEpoch x.state)
     (matched : BalancesMatch x.state) (exits : ExitsOrdered x.state) :
     let state := y.state
@@ -1248,7 +1246,7 @@ theorem Run.balanceCorrections_beforeElectra {x y : ForkedBeaconState preset}
       (y.fork < .altair → (∀ v, 0 < pc v → ∃ k, tail.ReadsBlockProposer k v) ∧
         ∑ v ∈ creditedKeys, pc v ≤ (∑ j ∈ slashedNow, effective j.toNat) /
           p.WHISTLEBLOWER_REWARD_QUOTIENT.toNat) :=
-  tail.balanceCorrections_all (.inr (tail.fork_eq_of_same_epoch same ▸ early)) same matched exits
+  tail.balanceCorrections_all same matched exits
 
 /-- Along a run inside one epoch, from Electra, balances move by bounded amounts.
 
@@ -1364,9 +1362,8 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
       x.fork = y.fork ∧ EffectiveKept x.state y.state := by
   obtain ⟨deb, credited, pc, dep, sl, props, D, dCard, cCard, down, up, off, zero, budget,
     eligible, localBudget, converted, union, pCard, depCard, noPc, noDep, kept, fork, effective,
-    _, _⟩ := tail.balanceCorrections_all (.inl (tail.fork_eq_of_same_epoch same ▸ electra))
-      same matched exits
-  exact ⟨deb, credited, pc, dep, dCard, cCard, down, up, off, zero, budget,
+    _, _⟩ := tail.balanceCorrections_all same matched exits
+  exact ⟨deb, credited, pc, dep, dCard, cCard, down, up, off, fun _ => zero electra, budget,
     ⟨sl, eligible, localBudget⟩, converted, ⟨props, D, union, pCard, depCard, noPc, noDep⟩,
     kept, fork, effective⟩
 

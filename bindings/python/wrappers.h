@@ -452,6 +452,7 @@ PyObject* py_consensus_api_chain_events          (PyObject* self, PyObject* args
 PyObject* py_consensus_api_fast_confirmation_event(PyObject* self, PyObject* args);
 PyObject* py_consensus_api_aggregate_attestation (PyObject* self, PyObject* args);
 PyObject* py_consensus_api_sync_committee_contribution(PyObject* self, PyObject* args);
+PyObject* py_consensus_api_liveness                      (PyObject* self, PyObject* args);
 PyObject* py_consensus_api_attestation_rewards(PyObject* self, PyObject* args);
 PyObject* py_consensus_api_sync_committee_rewards(PyObject* self, PyObject* args);
 PyObject* py_consensus_api_block_rewards(PyObject* self, PyObject* args);
@@ -474,6 +475,7 @@ PyObject* py_consensus_is_eligible_for_bid_gloas (PyObject* self, PyObject* args
 PyObject* py_consensus_validate_bid (PyObject* self, PyObject* args);
 PyObject* py_consensus_unblind_signed_blinded_block (PyObject* self, PyObject* args);
 PyObject* py_consensus_submit_blinded_block_status (PyObject* self, PyObject* args);
+PyObject* py_consensus_submit_signed_block_status  (PyObject* self, PyObject* args);
 PyObject* py_consensus_verify_builder_request_auth_signature (PyObject* self, PyObject* args);
 PyObject* py_consensus_builder_request_auth_failures (PyObject* self, PyObject* args);
 PyObject* py_consensus_builder_preferences_failures (PyObject* self, PyObject* args);

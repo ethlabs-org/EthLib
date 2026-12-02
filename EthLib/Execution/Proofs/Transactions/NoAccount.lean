@@ -39,17 +39,6 @@ private theorem codeHash_ne_of_getCode {state : TransactionState} {codeHash : Ha
   subst h
   exact size rfl
 
-/-- A delegation indicator is not empty. -/
-private theorem size_ne_zero_of_delegatedAddress {code : ByteArray} {delegate : Address}
-    (h : delegatedAddress code = some delegate) : code.size ≠ 0 := by
-  unfold delegatedAddress at h
-  split at h
-  · rename_i hv
-    simp only [isValidDelegation, Bool.and_eq_true, decide_eq_true_eq] at hv
-    rw [hv.1, DELEGATION_SIZE]
-    omega
-  · cases h
-
 /-- A call that runs at the address it calls starts any code at a settled address. -/
 private theorem hosts_prepareFirstFrame {chainId : Nat} {message : Message fork}
     {state : TransactionState} {substate : Substate} {auths : List Authorization}
@@ -58,40 +47,19 @@ private theorem hosts_prepareFirstFrame {chainId : Nat} {message : Message fork}
     (h : prepareFirstFrame (Meter := Meter) chainId message state substate auths paid =
       .ok first) :
     Hosts fork first.message first.state := by
-  unfold prepareFirstFrame at h
-  split at h
-  · rename_i hnone
-    rw [hnone] at target
-    cases target
-  rename_i to hto
-  rw [hto, Option.some.injEq] at target
-  subst target
-  dsimp only at h
-  obtain ⟨done, -, h⟩ := Base.bind_ok_iff.mp h
-  generalize (if message.value ≠ 0 then done.state.recordAccountRead message.currentTarget
-    else done.state) = read0 at h
-  split at h <;>
-  · obtain ⟨m, -, h⟩ := Base.bind_ok_iff.mp h
-    obtain ⟨code, hcode, h⟩ := Base.bind_ok_iff.mp h
-    have hcode := Base.mapError_ok_iff.mp hcode
-    -- The first message of a call runs the code of its target, or of the delegate of its target.
-    generalize hd : (if fork ≥ .pectra then delegatedAddress code else none) = delegate at h
-    -- When that code is not empty, the target holds code: its own, or a delegation indicator.
-    --
-    -- So the target is settled.
-    rcases delegate with _ | delegate
-    · cases h
-      exact fun size => settled_of_getAccount (.inr (codeHash_ne_of_getCode hcode size))
-    · have size : code.size ≠ 0 := by
-        split at hd
-        · exact size_ne_zero_of_delegatedAddress hd
-        · cases hd
-      dsimp only at h
-      split at h <;>
-      · obtain ⟨m', -, h⟩ := Base.bind_ok_iff.mp h
-        obtain ⟨code', -, h⟩ := Base.bind_ok_iff.mp h
-        cases h
-        exact fun _ => settled_of_getAccount (.inr (codeHash_ne_of_getCode hcode size))
+  obtain ⟨_, -, _, _, code, -, -, hcode, hframe⟩ := prepareFirstFrame_call_eq_ok target h
+  -- The first message of a call runs the code of its target, or of the delegate of its target.
+  --
+  -- When that code is not empty, the target holds code: its own, or a delegation indicator.
+  --
+  -- So the target is settled.
+  rcases hframe with ⟨-, rfl⟩ | ⟨_, _, _, hd, -, -, rfl⟩
+  · exact fun size => settled_of_getAccount (.inr (codeHash_ne_of_getCode hcode size))
+  · have size : code.size ≠ 0 := by
+      split at hd
+      · exact size_ne_zero_of_delegatedAddress hd
+      · cases hd
+    exact fun _ => settled_of_getAccount (.inr (codeHash_ne_of_getCode hcode size))
 
 /-- A message that runs at the address it calls never fails for a storage write with no account.
 

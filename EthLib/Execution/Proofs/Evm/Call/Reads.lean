@@ -56,21 +56,6 @@ theorem state_accessDelegation {evm after : Evm fork Meter} {address : Address} 
     change (accessAddress evm delegate).2.state.recordAccountRead delegate = _
     rw [state_accessAddress]
 
-omit [GasMeter Meter] in
-/-- A failed read of an account's code aborts the whole execution. -/
-theorem aborts_of_accountCode {evm : Evm fork Meter} {address : Address} {e : EvmError}
-    (h : accountCode evm address = .error e) : e.aborts = true := by
-  unfold accountCode at h
-  revert h
-  cases evm.state.getCode (evm.state.getAccount address).codeHash with
-  | error x =>
-    intro h
-    cases h
-    rfl
-  | ok code =>
-    intro h
-    cases h
-
 /-- Resolving a delegation halts its frame only from Glamsterdam, when the frame lacks the gas.
 
 That gas is the price known before and the price of the access to the delegate.
@@ -112,7 +97,7 @@ theorem state_payCall {kind : CallKind} {call : CallOperands}
     {memoryCost extraGas newAccount subCall : Nat} {evm after : Evm fork Meter}
     (h : payCall kind call memoryCost extraGas newAccount evm = .ok (subCall, after)) :
     after.state = evm.state := by
-  unfold payCall at h
+  rw [payCall_eq] at h
   split at h
   · obtain ⟨e1, h1, h⟩ := Base.bind_ok_iff.mp h
     obtain ⟨e2, h2, h⟩ := Base.bind_ok_iff.mp h
@@ -151,7 +136,7 @@ theorem state_finishCall {kind : CallKind} {call : CallOperands} {callee : Calle
     match (generalizing := false) result with
     | .next after | .child after _ _ =>
       after.state = evm.state.recordAccountRead evm.message.currentTarget := by
-  unfold finishCall at h
+  unfold finishCall finishCallUsing at h
   split at h
   · cases h
   dsimp only at h
@@ -221,7 +206,7 @@ theorem state_callStep {kind : CallKind} {evm popped : Evm fork Meter} {call : C
     simp only [accountCode, read, recordAccountRead,
       State.TransactionState.getAccount_recordAccountRead,
       State.TransactionState.getCode_recordAccountRead, accessedState]
-  unfold callStep at h
+  rw [callStep_eq] at h
   simp only [pop, bind, Except.bind] at h
   split at h
   · simp only [throw, throwThe, MonadExceptOf.throw] at h

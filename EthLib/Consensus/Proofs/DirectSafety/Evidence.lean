@@ -231,7 +231,7 @@ private theorem processJustificationAndFinalization
 private theorem processEpoch (ok : Consensus.processEpoch config checks state = .ok after) :
     SlashedKept state after := by
   by_cases altair : Fork.altair ≤ fork
-  · simp only [Consensus.processEpoch, altair, ↓reduceDIte] at ok
+  · rw [processEpoch_of_altair altair] at ok
     obtain ⟨justified, rooted, justifiedOk, head, tail⟩ :=
       slashedKeptLaws.processEpochAltair_rotationSplit
         (fun _ paid => by rw [processBuilderPendingPayments_eq paid]; exact of_validators) ok
@@ -278,30 +278,21 @@ private theorem slashedKept_operationsInput {fork : Fork}
     {block : BeaconBlock preset fork}
     (started : OperationsInput config checks engine state block input) :
     SlashedKept state input ∧ input.validators.data.size = state.validators.data.size := by
-  let Sized (s t : BeaconState preset fork) :=
-    SlashedKept s t ∧ t.validators.data.size = s.validators.data.size
-  have refl (s : BeaconState preset fork) : Sized s s := ⟨.refl _, rfl⟩
-  have trans {s t u : BeaconState preset fork} (one : Sized s t) (two : Sized t u) : Sized s u :=
-    ⟨one.1.trans two.1, two.2.trans one.2⟩
-  have keep {s t : BeaconState preset fork} (frame : BlockFrame s t)
-      (same : t.validators = s.validators) : Sized s t :=
-    ⟨SlashedKept.keep frame same, congrArg (·.data.size) same⟩
   have laws := SlashedKept.slashedKeptLaws (preset := preset) (fork := fork)
-  refine started.step_of Sized refl trans
-    (fun _ ok => ⟨processParentExecutionPayload_step_of SlashedKept .refl (·.trans ·)
+  refine ⟨started.step_of SlashedKept .refl (·.trans ·)
+    (fun _ ok => processParentExecutionPayload_step_of SlashedKept .refl (·.trans ·)
       SlashedKept.keep (laws.processWithdrawalRequest SlashedKept.keep)
-      (laws.processConsolidationRequest SlashedKept.keep) ok, (effectiveKept_parentPayload ok).2⟩)
+      (laws.processConsolidationRequest SlashedKept.keep) ok)
     (fun ok => ?_)
-    (fun _ ok => processBlockExecution_step_of Sized refl trans keep
-      (fun ok => ⟨laws.processWithdrawals SlashedKept.keep ok, (sameSizes_processWithdrawals ok).1⟩)
-      ok)
-    (fun ok => ?_) (fun _ ok => ?_)
+    (fun _ ok => processBlockExecution_step_of SlashedKept .refl (·.trans ·) SlashedKept.keep
+      (laws.processWithdrawals SlashedKept.keep) ok)
+    (fun ok => ?_) (fun _ ok => ?_), started.validators_size_eq⟩
   · obtain ⟨_, _, rfl⟩ := processBlockHeader_eq ok
-    exact keep (frame_processBlockHeader ok) rfl
+    exact SlashedKept.keep (frame_processBlockHeader ok) rfl
   · obtain ⟨_, rfl⟩ := processRandao_eq ok
-    exact keep (frame_processRandao ok) rfl
+    exact SlashedKept.keep (frame_processRandao ok) rfl
   · obtain ⟨_, _, rest⟩ := processEth1Data_eq ok
-    exact keep (frame_processEth1Data ok) (by rw [← rest])
+    exact SlashedKept.keep (frame_processEth1Data ok) (by rw [← rest])
 
 private theorem block_backed {fork : Fork} {state after : BeaconState preset fork}
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
@@ -322,8 +313,7 @@ private theorem block_backed {fork : Fork} {state after : BeaconState preset for
       (fun one two => one.trans two) (SlashedKept.slashedKeptLaws.processDeposit SlashedKept.keep)
       SlashedKept.slashedKeptLaws.processVoluntaryExit
       SlashedKept.slashedKeptLaws.processBlsToExecutionChange
-      (SlashedKept.slashedKeptLaws.processExecutionRequests SlashedKept.keep)
-      (fun ok => by rw [processPayloadAttestation_eq ok]; exact SlashedKept.of_validators) operated
+      (SlashedKept.slashedKeptLaws.processExecutionRequests SlashedKept.keep) operated
   -- The slashings of the block change flags only at the positions that they name.
   let Named (position : Nat) : Prop :=
     (∃ sl ∈ block.body.proposerSlashings.data.toList,
@@ -487,15 +477,16 @@ theorem _root_.EthLib.Consensus.Run.headerCheck_of_proposerSlashing
       (BlockFrame.foldlM (fun _ _ _ ok => frame_processProposerSlashing ok) earlier).toFrame
   obtain ⟨current, foundCurrent, currentKey⟩ :=
     validators_getElem?_of_validatorKeys_prefix frame.pubkeysPrefix found
-  obtain ⟨slotEq, indexEq, differ, proposer, proposerOk, -, oneOk, twoOk⟩ :=
-    processProposerSlashing_checks processedP
+  obtain ⟨steps, -⟩ := processProposerSlashing_steps processedP
+  have oneOk := steps.firstSigned
+  have twoOk := steps.secondSigned
   -- The validator that the check reads is the one that the key reaches.
-  have same : proposer = current := Option.some.inj
-    ((getValidator_eq_ok_iff.mp proposerOk).symm.trans foundCurrent)
-  have key : proposer.pubkey = v.pubkey := same ▸ currentKey
+  have same : steps.proposer = current := Option.some.inj
+    ((getValidator_eq_ok_iff.mp steps.proposerOk).symm.trans foundCurrent)
+  have key : steps.proposer.pubkey = v.pubkey := same ▸ currentKey
   rw [key] at oneOk twoOk
   exact ⟨⟨⟨fork, before, after, engine, signed, due, applied, member, input, started⟩, pre, post,
     slashing, checked, next, split, earlier, processedP, ⟨current, foundCurrent, currentKey⟩,
-    oneOk, twoOk⟩, rfl, slotEq, indexEq, differ⟩
+    oneOk, twoOk⟩, rfl, steps.sameSlot, steps.sameProposer, steps.distinct⟩
 
 end EthLib.Consensus.DirectSafety

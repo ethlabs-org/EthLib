@@ -842,6 +842,10 @@ def consensus_api_sync_committee_contribution(name: str, fork: str, state: bytes
     """The JSON response of the contribution endpoint, as a `dict`."""
     ...
 
+def consensus_api_liveness(observed: list[tuple[int, int]] | tuple[tuple[int, int], ...], epoch: int, indices: list[int] | tuple[int, ...], /) -> dict[str, Any]:
+    """The JSON response of the liveness endpoint, as a `dict`."""
+    ...
+
 def consensus_api_attestation_rewards(name: str, fork: str, state: bytes, replacements: dict[str, Any] | None, epoch: int, ids: list[str] | tuple[str, ...], /) -> dict[str, Any]:
     """The JSON response of the attestation rewards endpoint, as a `dict`."""
     ...
@@ -940,6 +944,10 @@ def consensus_unblind_signed_blinded_block(name: str, fork: str, blinded: bytes,
 
 def consensus_submit_blinded_block_status(name: str, fork: str, state: bytes, blinded: bytes, payload: bytes, version: str, /) -> int:
     """The status of a request that submits a signed blinded block: 200 or 202 when valid, else 400."""
+    ...
+
+def consensus_submit_signed_block_status(name: str, fork: str, state: bytes, signed: bytes, /) -> int:
+    """The status of a request that submits a full signed beacon block: 202 when valid, else 400."""
     ...
 
 def consensus_verify_builder_request_auth_signature(name: str, fork: str, config: dict[str, Any] | None, pubkey: bytes, data: bytes, /) -> bool:

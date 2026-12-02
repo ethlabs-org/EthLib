@@ -794,8 +794,7 @@ private theorem ScoresBelowAt.step_all {m l : ForkedBeaconState preset}
     · -- The last slot of an epoch updates the scores once, and moves the epoch on by one.
       rw [nextSlot_epoch_of_boundary sum last, Nat.add_sub_cancel_left, Nat.mul_one]
       have epochRun : processEpochAltair config checks cached altair = .ok epoched := by
-        unfold processEpoch at epochedOk
-        simpa only [altair, ↓reduceDIte] using epochedOk
+        rwa [← processEpoch_of_altair altair]
       intro later i member score found
       obtain ⟨just, pass, justified, scored, -, kept⟩ := scoresKept_processEpochAltair epochRun
       rcases kept i score found with old | zero
@@ -1324,7 +1323,7 @@ theorem previousStake_le_ceiling {g z w : ForkedBeaconState preset}
     rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat, wSlot] at later
     exact nextSlot_boundary_of_crossing sum later
   have epochs := nextSlot_epoch_of_boundary sum last
-  simp only [epochIfLast, last, ↓reduceIte] at epochOk
+  rw [epochIfLast_of_boundary last] at epochOk
   obtain ⟨_, justifiedZ, frame⟩ := processEpoch_frame epochOk
   have eSlot : e.slot = z.state.slot := by
     rw [frame.slot, (EpochStage.Edge.records (config := config) (checks := checks)

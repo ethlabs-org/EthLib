@@ -3,6 +3,7 @@ module
 public import EthLib.Execution.Proofs.Transactions.Unfold
 public import EthLib.Base.Proofs.MapM
 public import EthLib.Execution.Proofs.Transactions.Authorization
+public import EthLib.Execution.Proofs.Transactions.FirstFrame
 public import EthLib.Execution.Proofs.Transactions.Settlement
 public import EthLib.Execution.Transactions.Process
 
@@ -322,24 +323,32 @@ theorem meter_prepareFirstFrame (commit : ∀ meter : Meter, Q meter (GasMeter.c
     {first : FirstFrame fork Meter}
     (h : prepareFirstFrame chainId message state substate auths paid = .ok first) :
     Q (GasMeter.start message.gas message.reservoir) first.meter := by
-  unfold prepareFirstFrame at h
-  dsimp only [bind, Except.bind, pure, Except.pure] at h
-  repeat' split at h
-  all_goals first | (cases h; done) | skip
-  all_goals
-    simp only [Except.ok.injEq] at h
-    subst h
-    try have hA := meter_applyAuthorizations refl trans charge chargeState
-          ‹applyAuthorizations _ _ _ _ _ _ _ = .ok _›
-    try (have hB := trans hA (commit _))
-    first
-    | exact refl _
-    | exact chargeState (mapError_ok_iff.mp (by assumption))
-    | exact hB
-    | exact trans hB (chargeState (mapError_ok_iff.mp (by assumption)))
-    | exact trans hB (charge (mapError_ok_iff.mp (by assumption)))
-    | exact trans (trans hB (chargeState (mapError_ok_iff.mp (by assumption))))
-        (charge (mapError_ok_iff.mp (by assumption)))
+  cases htarget : message.target with
+  | none =>
+    -- A creation pays at most the state gas of a new account.
+    obtain ⟨-, meter, hmeter, rfl⟩ := prepareFirstFrame_create_eq_ok htarget h
+    split at hmeter
+    · exact chargeState hmeter
+    · rw [hmeter]
+      exact refl _
+  | some target =>
+    obtain ⟨done, hdone, _, meter, _, -, hmeter, -, hframe⟩ :=
+      prepareFirstFrame_call_eq_ok htarget h
+    -- The authorizations charge the meter, which is then committed.
+    have hdone := trans (meter_applyAuthorizations refl trans charge chargeState hdone) (commit _)
+    -- A call that moves ether can pay the state gas of a new account.
+    have hcharged : Q (GasMeter.start message.gas message.reservoir) meter := by
+      split at hmeter
+      · exact trans hdone (chargeState hmeter)
+      · rw [hmeter]
+        exact hdone
+    rcases hframe with ⟨-, rfl⟩ | ⟨_, meter', _, -, hmeter', -, rfl⟩
+    · exact hcharged
+    -- The access to a delegate can be charged.
+    · split at hmeter'
+      · exact trans hcharged (charge hmeter')
+      · rw [hmeter']
+        exact hcharged
 
 omit [LawfulGasMeter Meter] refl trans charge chargeState in
 /-- The message of the first frame holds exactly the gas that its meter holds. -/
@@ -348,14 +357,13 @@ theorem gas_prepareFirstFrame {chainId : Nat} {message : Message fork}
     {paid : Std.ExtTreeSet Address} {first : FirstFrame fork Meter}
     (h : prepareFirstFrame chainId message state substate auths paid = .ok first) :
     first.message.gas = GasMeter.gasHeld first.meter := by
-  unfold prepareFirstFrame at h
-  dsimp only [bind, Except.bind, pure, Except.pure] at h
-  repeat' split at h
-  all_goals first | (cases h; done) | skip
-  all_goals
-    simp only [Except.ok.injEq] at h
-    subst h
+  cases htarget : message.target with
+  | none =>
+    obtain ⟨-, -, -, rfl⟩ := prepareFirstFrame_create_eq_ok htarget h
     rfl
+  | some _ =>
+    obtain ⟨_, -, _, _, _, -, -, -, ⟨-, rfl⟩ | ⟨_, _, _, -, -, -, rfl⟩⟩ :=
+      prepareFirstFrame_call_eq_ok htarget h <;> rfl
 
 omit [LawfulGasMeter Meter] refl trans charge chargeState in
 /-- The state of the first frame has read the address that the message runs at.
@@ -369,24 +377,15 @@ theorem currentRead_prepareFirstFrame {chainId : Nat} {message : Message fork}
     (recipient : ∀ target, message.target = some target → target = message.currentTarget)
     (h : prepareFirstFrame chainId message state substate auths paid = .ok first) :
     message.currentTarget ∈ first.state.accountReads := by
-  unfold prepareFirstFrame at h
-  dsimp only [bind, Except.bind, pure, Except.pure] at h
-  split at h
-  · repeat' split at h
-    all_goals first | (cases h; done) | skip
-    all_goals
-      simp only [Except.ok.injEq] at h
-      subst h
-      exact Std.ExtTreeSet.mem_insert_self
-  · rename_i target htarget
+  cases htarget : message.target with
+  | none =>
+    obtain ⟨-, -, -, rfl⟩ := prepareFirstFrame_create_eq_ok htarget h
+    exact Std.ExtTreeSet.mem_insert_self
+  | some target =>
     obtain rfl := recipient target htarget
-    repeat' split at h
-    all_goals first | (cases h; done) | skip
-    all_goals
-      simp only [Except.ok.injEq] at h
-      subst h
-      simp [FirstFrame.ofMeter, State.TransactionState.recordAccountRead,
-        Std.ExtTreeSet.mem_insert]
+    obtain ⟨_, -, _, _, _, -, -, -, ⟨-, rfl⟩ | ⟨_, _, _, -, -, -, rfl⟩⟩ :=
+      prepareFirstFrame_call_eq_ok htarget h <;>
+    simp [FirstFrame.ofMeter, State.TransactionState.recordAccountRead, Std.ExtTreeSet.mem_insert]
 
 end Meter
 
@@ -615,8 +614,8 @@ theorem processTransaction_gasUsed_of_lt_london {env : BlockEnvironment fork}
   have hUsed : out.gasUsed = gasUsed fork included.sender tx output.gasLeft output.refund :=
     settleGas_gasUsed hSettle
   refine ⟨target, bought, message, output, hTarget, hBought, hMessage, hOutput, ?_, ?_⟩
-  · simpa only [gasUsed, gasRefund, maxRefundQuotient, gasSchedule, hLondon, hPectra, ↓reduceIte]
-      using hUsed
+  · simpa only [gasUsed, gasRefund_eq_min, maxRefundQuotient, gasSchedule,
+      hLondon, hPectra, ↓reduceIte] using hUsed
   · rw [hBlock, transactionBlockGas_of_lt hGlam, hUsed]
 
 /-- From London to Dencun, the gas used of a transaction that runs follows from its message.
@@ -656,8 +655,8 @@ theorem processTransaction_gasUsed_of_london_of_lt_pectra {env : BlockEnvironmen
   have hUsed : out.gasUsed = gasUsed fork included.sender tx output.gasLeft output.refund :=
     settleGas_gasUsed hSettle
   refine ⟨target, bought, message, output, hTarget, hBought, hMessage, hOutput, ?_, ?_⟩
-  · simpa only [gasUsed, gasRefund, maxRefundQuotient, gasSchedule, hLondon, hPectra, ↓reduceIte,
-      GE.ge] using hUsed
+  · simpa only [gasUsed, gasRefund_eq_min, maxRefundQuotient, gasSchedule,
+      hLondon, hPectra, ↓reduceIte, GE.ge] using hUsed
   · rw [hBlock, transactionBlockGas_of_lt hGlam, hUsed]
 
 /-- From Pectra to BPO5, the gas used of a transaction that runs follows from its message.
@@ -701,8 +700,8 @@ theorem processTransaction_gasUsed {env : BlockEnvironment fork} {block : State.
   have hUsed : out.gasUsed = gasUsed fork included.sender tx output.gasLeft output.refund :=
     settleGas_gasUsed hSettle
   refine ⟨target, bought, message, output, hTarget, hBought, hMessage, hOutput, ?_, ?_⟩
-  · simpa only [gasUsed, gasRefund, maxRefundQuotient, gasSchedule, hLondon, hPectra, ↓reduceIte]
-      using hUsed
+  · simpa only [gasUsed, gasRefund_eq_min, maxRefundQuotient, gasSchedule,
+      hLondon, hPectra, ↓reduceIte] using hUsed
   · rw [hBlock, transactionBlockGas_of_lt hlt, hUsed]
 
 /-- At Glamsterdam, the gas used and the block gas of a run follow from its message.
@@ -763,8 +762,8 @@ theorem processTransaction_gasUsed_of_glamsterdam {env : BlockEnvironment fork}
   have hLondon : fork ≥ .london := Nat.le_trans (by decide) hGlam
   have hPectra : fork ≥ .pectra := Nat.le_trans (by decide) hGlam
   refine ⟨target, bought, message, output, hTarget, hBought, hMessage, hOutput, ?_, ?_⟩
-  · simp only [settleGas_gasUsed hSettle, gasUsed, gasRefund, maxRefundQuotient, gasSchedule,
-      hLondon, hPectra, ↓reduceIte, GE.ge]
+  · simp only [settleGas_gasUsed hSettle, gasUsed, gasRefund_eq_min,
+      maxRefundQuotient, gasSchedule, hLondon, hPectra, ↓reduceIte, GE.ge]
   · simp only [hBlock, transactionBlockGas, hGlam, ↓reduceIte, GE.ge]
 
 /-! ## The counts of the block -/
@@ -841,8 +840,7 @@ theorem processTransaction_gasUsed_le_add {env : BlockEnvironment fork}
 theorem gasUsed_le_gasUsed_zero (fork : Fork) (sender : Address) (tx : Transaction)
     (gasLeft refundCounter : Nat) :
     gasUsed fork sender tx gasLeft refundCounter ≤ gasUsed fork sender tx gasLeft 0 := by
-  unfold gasUsed gasRefund
-  simp only [Nat.min_zero, Nat.sub_zero]
+  simp only [gasUsed, gasRefund_eq_min, Nat.min_zero, Nat.sub_zero]
   split
   · exact Nat.max_le.mpr ⟨Nat.le_trans (Nat.sub_le _ _) (Nat.le_max_left _ _), Nat.le_max_right _ _⟩
   · exact Nat.sub_le _ _

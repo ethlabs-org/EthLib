@@ -176,33 +176,25 @@ private theorem slash {i : ValidatorIndex} {whistleblower : Option ValidatorInde
     (show QueueKept run.marked { run.marked with slashings := run.slashings } from rfl).trans
       ((decrease run.loweredOk).trans ((increase run.raisedOk).trans (increase run.lastOk)))
   apply (first.trans second).trans
-  unfold SlashValidatorRun.result
-  split <;> rfl
+  rw [run.result_writes]
+  rfl
 
 private theorem proposer {slashing : ProposerSlashing}
     (ok : processProposerSlashing config checks state slashing = .ok after) :
     QueueKept state after := by
-  simp only [processProposerSlashing, bind_ok_iff, ensure_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, slashed⟩ := ok
+  have slashed := slashValidator_of_processProposerSlashing ok
   exact slash slashed
 
 private theorem slashIf {step next : BeaconState preset fork × Bool} {index : ValidatorIndex}
     (ok : slashIfSlashable config step index = .ok next) : QueueKept step.1 next.1 := by
   obtain ⟨state, slashedAny⟩ := step
-  simp only [slashIfSlashable, bind_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨_, _, ok⟩ := ok
-  split at ok
-  · simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at ok
-    obtain ⟨_, slashed, rfl⟩ := ok
-    exact slash slashed
-  · cases ok; rfl
+  obtain ⟨run, rfl⟩ := slashIfSlashable_steps ok
+  exact run.result_of slashedAny rfl fun _ _ slashed => slash slashed
 
 private theorem attester {slashing : AttesterSlashing preset fork}
     (ok : processAttesterSlashing config checks state slashing = .ok after) :
     QueueKept state after := by
-  simp only [processAttesterSlashing, bind_ok_iff, ensure_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, folded, _, _, rfl⟩ := ok
+  have folded := foldlM_slashIfSlashable_of_processAttesterSlashing ok
   exact foldlM_ok_invariant (fun step : BeaconState preset fork × Bool =>
     QueueKept state step.1)
     (fun _ _ _ prior ok => prior.trans (slashIf ok))
@@ -216,7 +208,8 @@ private theorem voluntary {signed : SignedVoluntaryExit}
 private theorem bls {signed : SignedBLSToExecutionChange}
     (ok : processBlsToExecutionChange config checks state signed = .ok after) :
     QueueKept state after := by
-  obtain ⟨_, _, _, _, _, set⟩ := processBlsToExecutionChange_ok ok
+  obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok ok
+  have set := run.nextOk
   exact setValidator set
 
 private theorem deposit {before : fork < .hegota} {deposit : Deposit}
@@ -224,7 +217,7 @@ private theorem deposit {before : fork < .hegota} {deposit : Deposit}
     (ok : processDeposit config checks before state deposit = .ok after) :
     QueueKept state after := by
   obtain ⟨_, _, next, _, applied⟩ := processDeposit_ok ok
-  rcases applyDeposit_cases applied with rfl | ⟨_, _, _, rfl | added, rfl⟩ | ⟨early, _⟩
+  rcases applyDeposit_cases applied with rfl | ⟨_, _, _, rfl | ⟨-, added⟩, -, rfl⟩ | ⟨early, _⟩
   · rfl
   · rfl
   · exact (addValidator added :)
@@ -246,10 +239,8 @@ private theorem partialWithdrawal {electra : .pectra ≤ fork} {index : Validato
   split at ok
   · simp only [bind_ok_iff, liftAccessor_ok, Except.ok.injEq] at ok
     obtain ⟨⟨_, _⟩, churned, _, _, _, _, rfl⟩ := ok
-    simp only [computeExitEpochAndUpdateChurn, bind_ok_iff, pure, Except.pure,
-      Except.ok.injEq] at churned
-    obtain ⟨_, _, _, _, _, _, final⟩ := churned
-    cases final
+    -- The result is a pair, so the equation is taken apart by its components.
+    obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps churned
     rfl
   · cases ok
     rfl
@@ -291,25 +282,9 @@ private theorem withdrawals {capella : .shapella ≤ fork}
 
 private theorem blockExecution {body : BeaconBlockBody preset fork} {bellatrix : .bellatrix ≤ fork}
     (ok : processBlockExecution config checks engine state body bellatrix = .ok after) :
-    QueueKept state after := by
-  unfold processBlockExecution at ok
-  split at ok
-  · simp only [bind_ok_iff] at ok
-    obtain ⟨_, withdrawn, bid⟩ := ok
-    apply (withdrawals withdrawn).trans
-    obtain ⟨_, rfl⟩ := processExecutionPayloadBid_eq bid
-    rfl
-  split at ok
-  · simp only [bind_ok_iff] at ok
-    obtain ⟨_, withdrawn, paid⟩ := ok
-    apply (withdrawals withdrawn).trans
-    obtain ⟨_, _, _, rfl⟩ := processExecutionPayload_ok paid
-    rfl
-  · dsimp only at ok
-    split at ok
-    · obtain ⟨_, _, _, rfl⟩ := processExecutionPayload_ok ok
-      rfl
-    · cases ok; rfl
+    QueueKept state after :=
+  processBlockExecution_of_writes QueueKept rfl (fun one two => one.trans two) withdrawals
+    (fun _ _ => rfl) ok
 
 /-- From Gloas, the payload of the parent is a step of a relation that each request is.
 
@@ -658,8 +633,8 @@ private theorem slash {i : ValidatorIndex} {whistleblower : Option ValidatorInde
     (ok : slashValidator config state i whistleblower = .ok after) :
     WithdrawalKept state after := by
   obtain ⟨run, done⟩ := slashValidator_ok ok
-  have same := (slashValidator_last (last := run.last) (after := after) (index := i)
-    (by subst done; rfl)).1.trans ((increaseBalance_validators run.lastOk).trans
+  have kept : after.validators = run.last.validators := by rw [done, run.validators_result]
+  have same := kept.trans ((increaseBalance_validators run.lastOk).trans
     ((increaseBalance_validators run.raisedOk).trans (decreaseBalance_validators run.loweredOk)))
   exact (exit run.exitedOk).trans
     ((set run.validatorOk run.markedOk (fun _ => ⟨by
@@ -871,8 +846,7 @@ private theorem pendingDeposits {electra : .pectra ≤ fork}
 private theorem proposer {slashing : ProposerSlashing}
     (ok : processProposerSlashing config checks state slashing = .ok after) :
     WithdrawalKept state after := by
-  simp only [processProposerSlashing, bind_ok_iff, ensure_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, slashed⟩ := ok
+  have slashed := slashValidator_of_processProposerSlashing ok
   exact slash slashed
 
 /-- An attester slashing moves the withdrawable epochs only of the validators it slashes. -/
@@ -882,16 +856,9 @@ private theorem attester {slashing : AttesterSlashing preset fork}
   have one {a b : BeaconState preset fork × Bool} {i : ValidatorIndex}
       (ok : slashIfSlashable config a i = .ok b) : WithdrawalKept a.1 b.1 := by
     obtain ⟨s, flag⟩ := a
-    simp only [slashIfSlashable, bind_ok_iff, liftAccessor_ok] at ok
-    obtain ⟨_, _, ok⟩ := ok
-    split at ok
-    · simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at ok
-      obtain ⟨_, slashed, rfl⟩ := ok
-      exact slash slashed
-    · cases ok; exact of_data
-  simp only [processAttesterSlashing, bind_ok_iff, ensure_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, folded, _, _, rfl⟩ := ok
+    obtain ⟨run, rfl⟩ := slashIfSlashable_steps ok
+    exact run.result_of flag of_data fun _ _ slashed => slash slashed
+  have folded := foldlM_slashIfSlashable_of_processAttesterSlashing ok
   have both := foldlM_ok_invariant
     (fun s : BeaconState preset fork × Bool =>
       WithdrawalKept state s.1 ∧ RegistryLifecycle state s.1)
@@ -905,7 +872,9 @@ private theorem attester {slashing : AttesterSlashing preset fork}
 private theorem bls {signed : SignedBLSToExecutionChange}
     (ok : processBlsToExecutionChange config checks state signed = .ok after) :
     WithdrawalKept state after := by
-  obtain ⟨_, found, _, _, _, written⟩ := processBlsToExecutionChange_ok ok
+  obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok ok
+  have found := run.validatorOk
+  have written := run.nextOk
   exact set found written (kept_of_same rfl rfl)
 
 /-- An attestation keeps the validators. -/
@@ -920,7 +889,7 @@ private theorem blockDeposit {before : fork < .hegota} {deposit : Deposit}
     (ok : processDeposit config checks before state deposit = .ok after) :
     WithdrawalKept state after := by
   obtain ⟨_, _, next, _, applied⟩ := processDeposit_ok ok
-  rcases applyDeposit_cases applied with rfl | ⟨_, _, _, rfl | added, rfl⟩ | ⟨early, _⟩
+  rcases applyDeposit_cases applied with rfl | ⟨_, _, _, rfl | ⟨-, added⟩, -, rfl⟩ | ⟨early, _⟩
   · exact of_data
   · exact of_data
   · have data := addValidatorToRegistry_validators_eq_push added
@@ -982,15 +951,8 @@ theorem queueConsolidation_queued {electra : .pectra ≤ fork}
   -- The churn places the exit no earlier than the first epoch an exit may take.
   have later : getCurrentEpoch state < run.epoch := by
     apply UInt64.lt_iff_toNat_lt.mpr
-    cases first : computeActivationExitEpoch preset (getCurrentEpoch state) with
-    | error =>
-      simp [computeConsolidationEpochAndUpdateChurn, first, liftArith, Except.mapError, bind,
-        Except.bind] at churnOk
-    | ok firstEpoch =>
-      have early := UInt64.le_iff_toNat_le.mp
-        (computeConsolidationEpochAndUpdateChurn_first first churnOk).1
-      have firstEq := (computeActivationExitEpoch_ok_iff.mp first).2
-      omega
+    have early := (computeConsolidationEpochAndUpdateChurn_first churnOk).1
+    omega
   refine ⟨_, run.written, run.epoch, run.withdrawal, churnOk, fun eq => ?_, later, sum,
     run.writtenOk, rfl, ?_⟩
   · have bound := run.withdrawal.toNat_lt
@@ -1387,15 +1349,7 @@ private theorem queue {electra : .pectra ≤ fork} {sourceIndex targetIndex : Va
   obtain ⟨churnEarliest, churnRegistry, -⟩ :=
     computeConsolidationEpochAndUpdateChurn_earliest churnOk
   -- The churn call opens no earlier than the queue, and no earlier than the first exit epoch.
-  obtain ⟨first, firstOk⟩ : ∃ first,
-      computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first := by
-    simp only [computeConsolidationEpochAndUpdateChurn, bind_ok_iff, liftArith,
-      mapError_ok_iff] at churnOk
-    obtain ⟨first, firstOk, -⟩ := churnOk
-    exact ⟨first, firstOk⟩
-  obtain ⟨firstLe, earliestLe⟩ := computeConsolidationEpochAndUpdateChurn_first firstOk churnOk
-  have firstNat := (computeActivationExitEpoch_ok_iff.mp firstOk).2
-  have firstLeNat := UInt64.le_iff_toNat_le.mp firstLe
+  obtain ⟨firstLeNat, earliestLe⟩ := computeConsolidationEpochAndUpdateChurn_first churnOk
   have writtenKept := QueueKept.setValidator run.writtenOk
   have queueEq := writtenKept.queue
   change run.written.pendingConsolidations = state.pendingConsolidations at queueEq
@@ -1665,8 +1619,7 @@ private theorem block
         (registryLifecycle_processBlsToExecutionChange changed) (WithdrawalKept.bls changed)
         (frame_processBlsToExecutionChange changed).slot,
         h.2.kept (QueueKept.bls changed) (registryLifecycle_processBlsToExecutionChange changed)⟩)
-      (fun requested h => executionRequests h delay requested)
-      (fun paid => by rw [processPayloadAttestation_eq paid]; exact id) operated
+      (fun requested h => executionRequests h delay requested) operated
   have tail : Kept last after := by
     split at synced
     · obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
@@ -1712,33 +1665,16 @@ private theorem advance
   have second : ∃ bound, PendingConsolidationsOrdered config bound epoched ∧
       epoched.slot = state.slot ∧
       (getCurrentEpoch { epoched with slot := next }).toNat ≤ bound ∧ PendingApart epoched := by
-    unfold epochIfLast at epochedOk
-    split at epochedOk
-    · rename_i last
-      refine ⟨_, (epoch first epochedOk).1, ?_, ?_, (epoch first epochedOk).2⟩
+    obtain ⟨last, epochedOk⟩ | ⟨inside, rfl⟩ := epochIfLast_cases epochedOk
+    · refine ⟨_, (epoch first epochedOk).1, ?_, ?_, (epoch first epochedOk).2⟩
       · obtain ⟨justified, justifiedOk, frame⟩ := processEpoch_frame epochedOk
-        have same : justified.slot = cached.slot := by
-          obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok justifiedOk
-          · rfl
-          · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
-            rw [← rest]
-        exact frame.slot.trans (same.trans (by rw [cachedEq]))
-      · have divides : preset.SLOTS_PER_EPOCH.toNat ∣ state.slot.toNat + 1 := by
-          rw [← sum]
-          exact Nat.dvd_of_mod_eq_zero (by simpa using congrArg UInt64.toNat last)
-        rw [nextEpoch, sum, Nat.succ_div_of_dvd divides, cachedEpoch, UInt64.toNat_add,
+        rw [frame.slot, processJustificationAndFinalization_slot justifiedOk, cachedEq]
+      · rw [nextEpoch, nextSlot_epoch_of_boundary sum last, cachedEpoch, UInt64.toNat_add,
           slotEpoch]
         simp only [UInt64.toNat_one]
         omega
-    · rename_i last
-      cases epochedOk
-      refine ⟨_, first.1, by rw [cachedEq], ?_, first.2⟩
-      have apart : ¬ preset.SLOTS_PER_EPOCH.toNat ∣ state.slot.toNat + 1 := fun divides =>
-        last (by
-          apply UInt64.toNat_inj.mp
-          rw [UInt64.toNat_mod, sum]
-          simpa using Nat.mod_eq_zero_of_dvd divides)
-      rw [nextEpoch, sum, Nat.succ_div_of_not_dvd apart, cachedEpoch, slotEpoch]
+    · refine ⟨_, first.1, by rw [cachedEq], ?_, first.2⟩
+      rw [nextEpoch, nextSlot_epoch_of_inside sum inside, cachedEpoch, slotEpoch]
       exact Nat.le_refl _
   obtain ⟨bound, held, slot, le, apart⟩ := second
   refine ⟨(held.kept (t := { epoched with slot := next }) rfl (.of_data rfl)
@@ -2175,8 +2111,7 @@ private theorem appendStep_processOperations {body : BeaconBlockBody preset f} {
     processOperations_folds_of AppendStep AppendStep.refl (fun one two => one.trans two)
       (fun ok => appendStep_processDeposit ok) (fun ok => appendStep_processVoluntaryExit ok)
       (fun ok => appendStep_processBlsToExecutionChange ok)
-      (fun ok => appendStep_processExecutionRequests delay ok)
-      (fun ok => by rw [processPayloadAttestation_eq ok]; exact AppendStep.refl _) ok
+      (fun ok => appendStep_processExecutionRequests delay ok) ok
   exact (AppendStep.fold (fun _ _ _ ok => appendStep_processProposerSlashing ok) proposers).trans <|
     (AppendStep.fold (fun _ _ _ ok => appendStep_processAttesterSlashing ok) attesters).trans <|
     (AppendStep.fold (fun _ _ _ ok => appendStep_processAttestation ok) attested).trans rest

@@ -77,11 +77,11 @@ class Case:
         return on_time(self.slots[index])
 
     def full_node(
-        self, messages: list[tuple[str, int, bytes, bytes | None]]
+        self, messages: list[tuple[str, int, bytes, bytes | None]], *, genesis: int = 0
     ) -> list[consensus.GossipOutcome]:
         """The outcomes of messages at a full node."""
         return consensus.light_client_gossip_full_node(
-            "minimal", "altair", 0, messages, self.config
+            "minimal", "altair", genesis, messages, self.config
         )
 
     def light_client(self, messages: list[tuple[str, int, bytes]]) -> list[consensus.GossipOutcome]:
@@ -135,6 +135,42 @@ def test_full_node_waits_for_the_sync_message_deadline(case):
             (FINALITY, on_time(slot), finality(first), first),
         ]
     ) == [EARLY, VALID]
+
+
+@pytest.mark.parametrize(
+    "offset,expected",
+    [
+        pytest.param(1, EARLY, id="slot-start-past-64-bits"),
+        pytest.param(1 - DUE_MS, EARLY, id="deadline-past-64-bits"),
+        pytest.param(-DUE_MS, VALID, id="deadline-at-64-bit-limit"),
+    ],
+)
+def test_full_node_signature_slot_at_clock_limit(case, offset, expected):
+    first = case.updates[0]
+    limit = 2**64 - 1
+    # Shift genesis so the signature slot starts at the given offset from the largest 64-bit time.
+    genesis = limit + offset - case.slots[0] * SLOT_MS
+    # The clock plus the disparity is that largest time, so the checked addition still succeeds.
+    messages = [(FINALITY, limit - DISPARITY_MS, finality(first), first)]
+    assert case.full_node(messages, genesis=genesis) == [expected]
+
+
+@pytest.mark.parametrize(
+    "topic,project,expected",
+    [
+        (FINALITY, finality, EARLY),
+        (
+            OPTIMISTIC,
+            optimistic,
+            ("ignore", "optimistic update arrived before the sync messages were due"),
+        ),
+    ],
+)
+def test_far_future_signature_slot(case, topic, project, expected):
+    # In both Altair updates the last eight bytes encode the signature slot.
+    update = project(case.updates[0])[:-8] + (2**64 - 1).to_bytes(8, "little")
+    assert case.full_node([(topic, case.time(0), update, None)]) == [expected]
+    assert case.light_client([(topic, case.time(0), update)]) == [expected]
 
 
 def test_full_node_supermajority_at_the_same_finalized_slot(case):

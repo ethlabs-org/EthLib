@@ -1043,10 +1043,8 @@ private theorem finalized_advance_bound {state after : BeaconState preset fork} 
       after.finalizedCheckpoint.epoch.toNat + 2 ≤ (getCurrentEpoch after).toNat := by
   obtain ⟨next, cached, epoched, sum, cachedOk, epochedOk, rfl⟩ := advanceSlot_ok advanced
   have frame := frame_processSlot cachedOk
-  unfold epochIfLast at epochedOk
-  split at epochedOk
-  · rename_i boundary
-    -- Crossing the boundary adds the second epoch of age to the pull-up bound.
+  obtain ⟨boundary, epochedOk⟩ | ⟨inside, rfl⟩ := epochIfLast_cases epochedOk
+  · -- Crossing the boundary adds the second epoch of age to the pull-up bound.
     obtain ⟨justified, pulled, rest⟩ := processEpoch_frame epochedOk
     have cachedBound : cached.finalizedCheckpoint.epoch.toNat ≤ base ∨
         cached.finalizedCheckpoint.epoch.toNat + 2 ≤ (getCurrentEpoch cached).toNat := by
@@ -1056,9 +1054,7 @@ private theorem finalized_advance_bound {state after : BeaconState preset fork} 
     rw [rest.toFrame.finalized]
     simp only [getCurrentEpoch_toNat, frame.slot] at bound' ⊢
     omega
-  · rename_i inside
-    cases Except.ok.inj epochedOk
-    have step := nextSlot_epoch_of_inside sum inside
+  · have step := nextSlot_epoch_of_inside sum inside
     simp only [getCurrentEpoch_toNat] at bound ⊢
     rw [frame.finalized, step]
     exact bound
@@ -1124,17 +1120,25 @@ private theorem resetAge_update {anchor : ℕ} {j f : Checkpoint} {s : Store pre
     {epoch : Epoch} (h : ResetAge anchor s epoch)
     (bound : f.epoch.toNat ≤ anchor ∨ f.epoch.toNat + 2 ≤ epoch.toNat) :
     ResetAge anchor (s.updateCheckpoints j f) epoch := by
-  unfold Store.updateCheckpoints
-  split <;> dsimp only <;> split
-  all_goals first | exact ⟨bound, h.2⟩ | exact h
+  -- Only the finalized comparison matters.
+  unfold ResetAge at h ⊢
+  rw [Store.updateCheckpoints_eq]
+  dsimp only
+  split
+  · exact ⟨bound, h.2⟩
+  · exact h
 
 private theorem resetAge_update_unrealized {anchor : ℕ} {j f : Checkpoint}
     {s : Store preset fork} {epoch : Epoch} (h : ResetAge anchor s epoch)
     (bound : f.epoch.toNat ≤ anchor ∨ f.epoch.toNat + 1 ≤ epoch.toNat) :
     ResetAge anchor (s.updateUnrealizedCheckpoints j f) epoch := by
-  unfold Store.updateUnrealizedCheckpoints
-  split <;> dsimp only <;> split
-  all_goals first | exact ⟨h.1, bound⟩ | exact h
+  -- Only the unrealized finalized comparison matters.
+  unfold ResetAge at h ⊢
+  rw [Store.updateUnrealizedCheckpoints_eq]
+  dsimp only
+  split
+  · exact ⟨h.1, bound⟩
+  · exact h
 
 private theorem resetAge_realize {anchor : ℕ} {s : Store preset fork} {a b : Epoch}
     (h : ResetAge anchor s a) (lt : a < b) :
@@ -1241,10 +1245,9 @@ private theorem resetAge_block {sources : BlockSources preset fork} {s t : Store
     subst block
     have epochEq : epoch = computeEpochAtSlot preset current := by
       unfold Store.getCurrentSlot at boostedClock
-      simp only [Store.getCurrentStoreEpoch, Store.updateCheckpoints,
-        Store.updateUnrealizedCheckpoints] at epochOk
-      repeat' split at epochOk
-      all_goals simpa only [Store.getCurrentSlot, boostedClock,
+      simp only [Store.getCurrentStoreEpoch, Store.updateCheckpoints_eq,
+        Store.updateUnrealizedCheckpoints_eq] at epochOk
+      simpa only [Store.getCurrentSlot, boostedClock,
         bind, Except.bind, pure, Except.pure, Except.ok.injEq] using epochOk.symm
     subst epoch
     have pulledBound := finalized_pull_bound stateBound (mapError_ok_iff.mp endOk)
@@ -1520,9 +1523,11 @@ private theorem updateUnrealized_cases (s : Store preset fork) (j f : Checkpoint
     (s.updateUnrealizedCheckpoints j f).unrealizedJustifiedCheckpoint =
         s.unrealizedJustifiedCheckpoint ∨
       (s.updateUnrealizedCheckpoints j f).unrealizedJustifiedCheckpoint = j := by
-  unfold Store.updateUnrealizedCheckpoints
-  split <;> dsimp only <;> split
-  all_goals first | exact .inl rfl | exact .inr rfl
+  rw [Store.updateUnrealizedCheckpoints_eq]
+  dsimp only
+  split
+  · exact .inr rfl
+  · exact .inl rfl
 
 /-- Importing a block keeps the origins.
 

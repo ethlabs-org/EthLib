@@ -525,11 +525,8 @@ theorem RebuildState.moveEther {block : BlockState} {tx tx' : TransactionState}
       account.nonce = (tx.getAccount sender).nonce ∧
         account.codeHash = (tx.getAccount sender).codeHash := by
     intro account hf
-    unfold Account.debit at hf
-    split at hf
-    · cases hf
-    · cases hf
-      exact ⟨rfl, rfl⟩
+    rw [Account.debit_frame hf]
+    exact ⟨rfl, rfl⟩
   have v1 := valid.modifyState_of_hasNonceOrCode hdeb
     (fun account hf => by rw [(hdebit account hf).1]; exact Nat.le_refl _)
     (fun account hf => by
@@ -951,16 +948,12 @@ private theorem rebuildStep_selfdestructStep {block : BlockState} {evm after : E
     RebuildStep.of_sameWrites sw hp hpaid_static.message hpaid_static.code
       (by rw [hpaid_state]; rfl)
   rcases hend with ⟨refund, finished⟩ | ⟨error, rfl⟩
-  · unfold finishSelfdestruct at finished
-    split at finished
-    · cases finished
-    · obtain ⟨state, hst, finished⟩ := Base.bind_ok_iff.mp finished
-      cases finished
-      refine ⟨fun vevm => ?_, hpaid.2.1, hpaid.2.2⟩
-      -- So it keeps each nonce or code, and the originator still has one.
-      have hcur : HasNonceOrCode paid.state paid.message.currentTarget :=
-        (sw.keepsNonceOrCode hp).2 _ (hpaid.2.1.symm ▸ hnc vevm)
-      exact ((hpaid.1 vevm).selfdestructTransfer hcur (Base.mapError_ok_iff.mp hst)).1
+  · obtain ⟨-, state, hst, rfl⟩ := finishSelfdestruct_eq_ok finished
+    refine ⟨fun vevm => ?_, hpaid.2.1, hpaid.2.2⟩
+    -- So it keeps each nonce or code, and the originator still has one.
+    have hcur : HasNonceOrCode paid.state paid.message.currentTarget :=
+      (sw.keepsNonceOrCode hp).2 _ (hpaid.2.1.symm ▸ hnc vevm)
+    exact ((hpaid.1 vevm).selfdestructTransfer hcur hst).1
   · exact hpaid.trans (rebuildStep_exceptionalHalt paid error)
 
 private theorem rebuildStep_instruction {block : BlockState} {op : Op}
@@ -1018,7 +1011,7 @@ private theorem rebuildStep_payCall {block : BlockState} {kind : CallKind} {call
     {memoryCost extraGas newAccount subCall : Nat} {evm after : Evm fork Meter}
     (h : payCall kind call memoryCost extraGas newAccount evm = .ok (subCall, after)) :
     RebuildStep block evm after := by
-  unfold payCall at h
+  rw [payCall_eq] at h
   split at h
   · obtain ⟨e1, h1, h⟩ := Base.bind_ok_iff.mp h
     obtain ⟨e2, h2, h⟩ := Base.bind_ok_iff.mp h
@@ -1058,7 +1051,7 @@ private theorem rebuildStep_finishCall {block : BlockState} {kind : CallKind} {c
     {result : StepResult fork Meter}
     (h : finishCall kind call callee subCall newAccount expandBy evm = .ok result) :
     result.Keeps (RebuildStep block) (RebuildChild block) evm := by
-  unfold Evm.finishCall at h
+  unfold Evm.finishCall finishCallUsing at h
   split at h
   · cases h
   dsimp only at h
@@ -1092,7 +1085,7 @@ private theorem rebuildStep_finishCall {block : BlockState} {kind : CallKind} {c
 private theorem rebuildStep_callStep {block : BlockState} {kind : CallKind} {evm : Evm fork Meter}
     {result : StepResult fork Meter} (h : callStep kind evm = .ok result) :
     result.Keeps (RebuildStep block) (RebuildChild block) evm := by
-  unfold Evm.callStep at h
+  rw [Evm.callStep_eq] at h
   obtain ⟨⟨call, e1⟩, h1, h⟩ := Base.bind_ok_iff.mp h
   have c1 : RebuildStep block evm e1 := rebuildStep_popCallOperands h1
   dsimp only at h
@@ -1173,7 +1166,8 @@ private theorem rebuildStep_messageInstruction {block : BlockState} {op : Op}
   | some call =>
     simp only [hc, HOrElse.hOrElse, OrElse.orElse, Option.orElse, Option.some.injEq] at hrun
     subst hrun
-    cases op <;> simp only [callInstruction, Option.some.injEq, reduceCtorEq] at hc
+    cases op <;> simp only [callInstruction, callInstructionFor,
+      Option.some.injEq, reduceCtorEq] at hc
     all_goals first
       | (subst hc; exact rebuildStep_callStep h)
       | (split at hc
@@ -1200,7 +1194,8 @@ private theorem rebuildStep_step {block : BlockState} {evm : Evm fork Meter}
     result.Keeps (RebuildStep block) (RebuildChild block) evm ∧
       (∀ caller message resume, result = .child caller message resume →
         evm.code.size ≠ 0) := by
-  unfold Evm.step at h
+  unfold Evm.step Evm.stepWith at h
+  dsimp (config := { zeta := false }) only [id] at h
   split at h
   · rename_i within
     have hsize : evm.code.size ≠ 0 := by omega
@@ -1239,7 +1234,8 @@ theorem accountDeployable_of_create_step {evm caller : Evm fork Meter}
       HasNonceOrCode caller.state message.caller := by
   have hdep : evm.state.accountDeployable message.currentTarget = true :=
     step_eq_child_deployable h ht
-  unfold Evm.step at h
+  unfold Evm.step Evm.stepWith at h
+  dsimp (config := { zeta := false }) only [id] at h
   split at h
   · dsimp only at h
     split at h
@@ -1256,7 +1252,8 @@ theorem accountDeployable_of_create_step {evm caller : Evm fork Meter}
             simp only [hc, HOrElse.hOrElse, OrElse.orElse, Option.orElse, Option.some.injEq] at hm
             subst hm
             have hcall_some : message.target ≠ none := by
-              cases op <;> simp only [callInstruction, Option.some.injEq, reduceCtorEq] at hc
+              cases op <;> simp only [callInstruction, callInstructionFor,
+                Option.some.injEq, reduceCtorEq] at hc
               all_goals first
                 | (subst hc; exact absurd ht (callStep_target_ne h))
                 | (split at hc

@@ -110,26 +110,19 @@ theorem createdAccounts_applyAuthorization {chainId : Nat} {done done' : Delegat
 theorem nonceLe_foldlM_applyAuthorization {chainId : Nat} :
     ∀ {auths : List Authorization} {start done : Delegations Meter},
       auths.foldlM (applyAuthorization fork chainId) start = .ok done →
-      NonceLe start.state done.state
-  | [], _, _, h => by
-    cases h
-    exact NonceLe.refl _
-  | _ :: _, _, _, h => by
-    obtain ⟨next, hnext, h⟩ := bind_ok_iff.mp h
-    exact (nonceLe_applyAuthorization hnext).trans (nonceLe_foldlM_applyAuthorization h)
+      NonceLe start.state done.state :=
+  fun {_ _ _} => foldlM_ok_rel (fun a b : Delegations Meter => NonceLe a.state b.state)
+    (fun _ => NonceLe.refl _) NonceLe.trans (fun _ _ _ h => nonceLe_applyAuthorization h)
 
 /-- Authorizations that succeed keep the created accounts. -/
 theorem createdAccounts_foldlM_applyAuthorization {chainId : Nat} :
     ∀ {auths : List Authorization} {start done : Delegations Meter},
       auths.foldlM (applyAuthorization fork chainId) start = .ok done →
-      done.state.createdAccounts = start.state.createdAccounts
-  | [], _, _, h => by
-    cases h
-    rfl
-  | _ :: _, _, _, h => by
-    obtain ⟨next, hnext, h⟩ := bind_ok_iff.mp h
-    exact (createdAccounts_foldlM_applyAuthorization h).trans
-      (createdAccounts_applyAuthorization hnext)
+      done.state.createdAccounts = start.state.createdAccounts :=
+  fun {_ _ _} => foldlM_ok_rel (fun a b : Delegations Meter =>
+      b.state.createdAccounts = a.state.createdAccounts)
+    (fun _ => rfl) (fun one two => two.trans one)
+    (fun _ _ _ h => createdAccounts_applyAuthorization h)
 
 /-! ## The frame -/
 
@@ -207,54 +200,29 @@ theorem prepareFirstFrame_sameOutside {chainId : Nat} {message : Message fork}
     (h : prepareFirstFrame (Meter := Meter) chainId message state substate auths paid =
       .ok first) :
     SameOutside (auths.filterMap recoverAuthority) state first.state := by
-  unfold prepareFirstFrame at h
-  split at h
-  · have read : SameOutside (auths.filterMap recoverAuthority) state
-        (state.recordAccountRead message.currentTarget) :=
-      (State.TransactionState.sameOutside_recordAccountRead _ _).mono (List.nil_subset _)
-    dsimp only at h
-    split at h
-    · split at h
-      · obtain ⟨m, -, h⟩ := bind_ok_iff.mp h
-        cases h
-        exact read
-      · obtain ⟨m, -, h⟩ := bind_ok_iff.mp h
-        cases h
-        exact read
-    · obtain ⟨m, h, -⟩ := bind_ok_iff.mp h
-      cases h
-  · rename_i target _
+  cases htarget : message.target with
+  | none =>
+    obtain ⟨-, -, -, rfl⟩ := prepareFirstFrame_create_eq_ok htarget h
+    exact (State.TransactionState.sameOutside_recordAccountRead _ _).mono (List.nil_subset _)
+  | some target =>
     have read : ∀ {s : State.TransactionState} (address : Address),
         SameOutside (auths.filterMap recoverAuthority) state s →
         SameOutside (auths.filterMap recoverAuthority) state (s.recordAccountRead address) :=
       fun address hs =>
         (hs.trans (State.TransactionState.sameOutside_recordAccountRead _ address)).mono
           (by simp)
-    dsimp only at h
-    obtain ⟨done, hdone, h⟩ := bind_ok_iff.mp h
+    obtain ⟨done, hdone, read0, _, _, hread, -, -, hframe⟩ := prepareFirstFrame_call_eq_ok htarget h
     have hauth : SameOutside (auths.filterMap recoverAuthority) state done.state :=
       sameOutside_foldlM_applyAuthorization hdone
     -- After the authorizations, the first frame only records reads.
-    generalize hread : (if message.value ≠ 0 then done.state.recordAccountRead target
-      else done.state) = read0 at h
     have base : SameOutside (auths.filterMap recoverAuthority) state read0 := by
-      subst hread
+      rw [hread]
       split
       · exact read _ hauth
       · exact hauth
-    split at h <;>
-    · obtain ⟨m, -, h⟩ := bind_ok_iff.mp h
-      obtain ⟨code, -, h⟩ := bind_ok_iff.mp h
-      generalize (if fork ≥ .pectra then delegatedAddress code else none) = delegate at h
-      rcases delegate with _ | delegate
-      · cases h
-        exact read _ base
-      · dsimp only at h
-        split at h <;>
-        · obtain ⟨m', -, h⟩ := bind_ok_iff.mp h
-          obtain ⟨code', -, h⟩ := bind_ok_iff.mp h
-          cases h
-          exact read _ (read _ base)
+    rcases hframe with ⟨-, rfl⟩ | ⟨_, _, _, -, -, -, rfl⟩
+    · exact read _ base
+    · exact read _ (read _ base)
 
 /-- The state after a message that fails reads as the state before it, but at the authorities.
 
@@ -608,50 +576,24 @@ theorem prepareFirstFrame_reads {chainId : Nat} {message : Message fork}
         (GasMeter.start message.gas message.reservoir) paid auths = .ok done ∧
         first.refund = done.refund ∧ SameOutside [] done.state first.state ∧
         ∀ codeHash, first.state.getCode codeHash = done.state.getCode codeHash := by
-  unfold prepareFirstFrame at h
   cases htarget : message.target with
   | none =>
-    rw [htarget] at h
-    dsimp only at h
-    split at h
-    · split at h <;>
-      · obtain ⟨m, -, h⟩ := bind_ok_iff.mp h
-        cases h
-        exact ⟨sameOutside_recordAccountRead _ _, fun _ => rfl⟩
-    · obtain ⟨m, h, -⟩ := bind_ok_iff.mp h
-      cases h
+    obtain ⟨-, -, -, rfl⟩ := prepareFirstFrame_create_eq_ok htarget h
+    exact ⟨sameOutside_recordAccountRead _ _, fun _ => rfl⟩
   | some target =>
-    rw [htarget] at h
-    dsimp only at h
-    obtain ⟨done, hdone, h⟩ := bind_ok_iff.mp h
+    obtain ⟨done, hdone, read0, _, _, hread, -, -, hframe⟩ := prepareFirstFrame_call_eq_ok htarget h
     have read : ∀ {s : State.TransactionState} (address : Address),
         SameOutside [] done.state s → SameOutside [] done.state (s.recordAccountRead address) :=
       fun address hs => (hs.trans (sameOutside_recordAccountRead _ address)).mono (by simp)
-    generalize hread : (if message.value ≠ 0 then done.state.recordAccountRead target
-      else done.state) = read0 at h
     have base : SameOutside [] done.state read0 ∧
         ∀ codeHash, read0.getCode codeHash = done.state.getCode codeHash := by
-      subst hread
+      rw [hread]
       split
       · exact ⟨sameOutside_recordAccountRead _ _, fun _ => rfl⟩
       · exact ⟨SameOutside.refl _ _, fun _ => rfl⟩
-    split at h <;>
-    · obtain ⟨m, -, h⟩ := bind_ok_iff.mp h
-      obtain ⟨code, -, h⟩ := bind_ok_iff.mp h
-      generalize (if fork ≥ .pectra then delegatedAddress code else none) = delegate at h
-      rcases delegate with _ | delegate
-      · cases h
-        exact ⟨done, hdone, rfl, read _ base.1, fun codeHash => by
-          change read0.getCode codeHash = done.state.getCode codeHash
-          exact base.2 codeHash⟩
-      · dsimp only at h
-        split at h <;>
-        · obtain ⟨m', -, h⟩ := bind_ok_iff.mp h
-          obtain ⟨code', -, h⟩ := bind_ok_iff.mp h
-          cases h
-          exact ⟨done, hdone, rfl, read _ (read _ base.1), fun codeHash => by
-            change read0.getCode codeHash = done.state.getCode codeHash
-            exact base.2 codeHash⟩
+    rcases hframe with ⟨-, rfl⟩ | ⟨_, _, _, -, -, -, rfl⟩
+    · exact ⟨done, hdone, rfl, read _ base.1, base.2⟩
+    · exact ⟨done, hdone, rfl, read _ (read _ base.1), base.2⟩
 
 /-- The first frame of a transaction lowers no nonce. -/
 theorem nonceLe_prepareFirstFrame {chainId : Nat} {message : Message fork}
@@ -677,38 +619,18 @@ theorem createdAccounts_prepareFirstFrame {chainId : Nat} {message : Message for
     (h : prepareFirstFrame (Meter := Meter) chainId message state substate auths paid =
       .ok first) :
     first.state.createdAccounts = state.createdAccounts := by
-  unfold prepareFirstFrame at h
-  split at h
-  · dsimp only at h
-    split at h
-    · split at h <;>
-      · obtain ⟨m, -, h⟩ := bind_ok_iff.mp h
-        cases h
-        rfl
-    · obtain ⟨m, h, -⟩ := bind_ok_iff.mp h
-      cases h
-  · rename_i target _
-    dsimp only at h
-    obtain ⟨done, hdone, h⟩ := bind_ok_iff.mp h
+  cases htarget : message.target with
+  | none =>
+    obtain ⟨-, -, -, rfl⟩ := prepareFirstFrame_create_eq_ok htarget h
+    rfl
+  | some target =>
+    obtain ⟨done, hdone, read0, _, _, hread, -, -, hframe⟩ := prepareFirstFrame_call_eq_ok htarget h
     have hcreated := createdAccounts_foldlM_applyAuthorization hdone
-    generalize hread : (if message.value ≠ 0 then done.state.recordAccountRead target
-      else done.state) = read0 at h
     have base : read0.createdAccounts = state.createdAccounts := by
-      subst hread
+      rw [hread]
       split <;> exact hcreated
-    split at h <;>
-    · obtain ⟨m, -, h⟩ := bind_ok_iff.mp h
-      obtain ⟨code, -, h⟩ := bind_ok_iff.mp h
-      generalize (if fork ≥ .pectra then delegatedAddress code else none) = delegate at h
-      rcases delegate with _ | delegate
-      · cases h
-        exact base
-      · dsimp only at h
-        split at h <;>
-        · obtain ⟨m', -, h⟩ := bind_ok_iff.mp h
-          obtain ⟨code', -, h⟩ := bind_ok_iff.mp h
-          cases h
-          exact base
+    rcases hframe with ⟨-, rfl⟩ | ⟨_, _, _, -, -, -, rfl⟩ <;>
+    exact base
 
 end Meter
 

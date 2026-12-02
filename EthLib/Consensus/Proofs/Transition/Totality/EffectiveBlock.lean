@@ -10,7 +10,6 @@ import EthLib.Consensus.Proofs.Transition.Operations
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.Withdrawals
-import EthLib.Consensus.Proofs.PayloadTimeliness
 import Batteries.Data.UInt
 
 /-!
@@ -101,7 +100,7 @@ private theorem joined_processDeposit {before : fork < .hegota} {deposit : Depos
     (computed : processDeposit config checks before s deposit = .ok t) :
     Joined preset.MAX_EFFECTIVE_BALANCE.toNat s t := by
   obtain ⟨_, _, next, _, applied⟩ := processDeposit_ok computed
-  rcases applyDeposit_cases applied with rfl | ⟨_, middle, _, rfl | added, rfl⟩ |
+  rcases applyDeposit_cases applied with rfl | ⟨_, middle, _, rfl | ⟨-, added⟩, -, rfl⟩ |
     ⟨early, applied⟩
   · exact Joined.of_validators rfl
   · exact Joined.of_validators rfl
@@ -157,9 +156,7 @@ private theorem joined_processBlock {engine : ExecutionEngine preset fork}
       (fun changed => Joined.of_sameSizes (effectiveKept_blsChange changed)
         (sameSizes_processBlsToExecutionChange changed))
       (fun requested => Joined.of_sameSizes (effectiveKept_requests requested)
-        (sameSizes_processExecutionRequests requested))
-      (fun attested => Joined.of_validators (by rw [processPayloadAttestation_eq attested]))
-      operated
+        (sameSizes_processExecutionRequests requested)) operated
   have tail : Joined preset.MAX_EFFECTIVE_BALANCE.toNat last after := by
     split at synced
     · obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
