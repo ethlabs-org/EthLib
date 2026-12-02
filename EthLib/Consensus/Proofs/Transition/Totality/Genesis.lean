@@ -299,7 +299,7 @@ private theorem foldlM_activateAtGenesis_decomposition {state after : BeaconStat
 
 Each effective balance is its balance rounded down to an increment and capped. -/
 theorem foldlM_activateAtGenesis {state after : BeaconState preset fork}
-    (_before : fork < .glamsterdam)
+    (before : fork < .glamsterdam)
     (computed : (List.range state.validators.data.size).foldlM activateAtGenesis state =
       .ok after) :
     after.balances = state.balances ∧ after.slashings = state.slashings ∧
@@ -309,7 +309,7 @@ theorem foldlM_activateAtGenesis {state after : BeaconState preset fork}
           min (balance - balance % preset.EFFECTIVE_BALANCE_INCREMENT)
             preset.MAX_EFFECTIVE_BALANCE := by
   obtain ⟨balances, slashings, size, effective, _⟩ :=
-    foldlM_activateAtGenesis_decomposition _before computed
+    foldlM_activateAtGenesis_decomposition before computed
   exact ⟨balances, slashings, size, effective⟩
 
 /-- A validator left unassigned by genesis activation keeps its input eligibility epoch. -/
