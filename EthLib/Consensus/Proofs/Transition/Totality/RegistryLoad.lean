@@ -141,7 +141,7 @@ theorem processPendingDeposits_registryLoad_le {electra : .pectra ≤ fork}
   omega
 
 /-- Justification and finalization keep the registry size and the queue. -/
-private theorem loadKept_justification
+theorem loadKept_justification
     (computed : processJustificationAndFinalization state = .ok after) : LoadKept state after := by
   obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok computed
   · exact ⟨rfl, rfl⟩
@@ -149,7 +149,7 @@ private theorem loadKept_justification
     exact ⟨by rw [← rest], by rw [← rest]⟩
 
 /-- The builder payments keep the registry size and the queue. -/
-private theorem loadKept_builderPayments {gloas : .glamsterdam ≤ fork}
+theorem loadKept_builderPayments {gloas : .glamsterdam ≤ fork}
     (computed : processBuilderPendingPayments state gloas = .ok after) : LoadKept state after := by
   rw [processBuilderPendingPayments_eq computed]
   exact ⟨rfl, rfl⟩
@@ -196,7 +196,7 @@ private theorem epochBeforePayments_registryLoad_le
 theorem processEpoch_registryLoad_le (computed : processEpoch config checks state = .ok after) :
     registryLoad after ≤ registryLoad state := by
   by_cases altair : Fork.altair ≤ fork
-  · simp only [processEpoch, altair, ↓reduceDIte] at computed
+  · rw [processEpoch_of_altair altair] at computed
     obtain ⟨pending, paid, rooted, pendingOk, paidOk, middle, tail⟩ :=
       loadKeptLaws.processEpochAltair_paymentSplit computed
     have paidKept : LoadKept pending paid := by

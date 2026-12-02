@@ -23,13 +23,6 @@ namespace EthLib.Serialization.Proofs.Der
 open EthLib.Serialization.Der
 open EthLib.Base
 
-/-- Cutting a byte array past its end gives the same bytes as cutting at its end. -/
-private theorem extract_min_size (a : ByteArray) (i j : Nat) :
-    a.extract i (min j a.size) = a.extract i j := by
-  ext1
-  simp [Array.extract_eq_extract_right]
-  omega
-
 /-- A header moved `a` octets later. -/
 private def shift (a : Nat) (h : Header) : Header :=
   ⟨h.tag, h.offset + a, h.start + a, h.stop + a⟩
@@ -1779,6 +1772,16 @@ private theorem ascending_iff {input : ByteArray} : ∀ hs : List Header,
     · rintro ⟨⟨hab, -⟩, hb', hp⟩
       exact ⟨hab, hb', hp⟩
 
+/-- The siblings read from an input come in order exactly when their encodings do. -/
+theorem ascending_eq_true_iff {input : ByteArray} {found : List Header}
+    (read : headers input 0 input.size = .ok found) :
+    ascending input found = true ↔
+      ((found.map (·.value input)).map (·.encoded.data.toList)).Pairwise (· ≤ ·) := by
+  simp only [headers, Nat.sub_zero] at read
+  obtain ⟨w, -⟩ := headers_go_within _ _ _ read
+  rw [List.map_map]
+  exact ascending_iff found (fun g hg => (w g hg).2.2.2)
+
 /-- Components that read have read their headers. -/
 private theorem headers_of_components {input : ByteArray} {tag : UInt8} {start stop : Nat}
     {found : List Header} (h : components input tag start stop = .ok found) :
@@ -1926,13 +1929,9 @@ private theorem validate_constructed_ok_iff {value : Value}
   | error e => simp [Functor.map, Except.map, bind, Except.bind]
   | ok found =>
     obtain ⟨w, sp⟩ := headers_go_within _ _ _ hr
-    have hasc := ascending_iff (input := value.content) found
-      (fun g hg => (w g hg).2.2.2)
     have hwalk := walk_ok_iff (value.content.size + 1) value.content found w (by omega)
-    have hasc' : ascending value.content found = true ↔
-        ((found.map (·.value value.content)).map (·.encoded.data.toList)).Pairwise (· ≤ ·) := by
-      rw [List.map_map]
-      exact hasc
+    have hasc' := ascending_eq_true_iff (input := value.content) (found := found)
+      (by simpa [headers] using hr)
     simp only [Functor.map, Except.map, bind, Except.bind, pure, Except.pure, Except.ok.injEq,
       exists_eq_left', List.forall_mem_map]
     by_cases hc : value.tag = 49 ∧ ascending value.content found = false

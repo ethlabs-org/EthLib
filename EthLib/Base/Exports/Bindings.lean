@@ -1292,6 +1292,9 @@ def bindings : List Binding := [
       "optimistic_roots: list[bytes], slot: int, subcommittee_index: int, " ++
       "root: bytes) -> dict[str, Any]",
     [], some "ConsensusError"⟩,
+  ⟨"consensus_api_liveness", `EthLib.Consensus.Exports.apiLivenessExport,
+    "(observed: list[tuple[int, int]], epoch: int, indices: list[int]) -> dict[str, Any]",
+    [], some "ConsensusError"⟩,
   ⟨"consensus_api_attestation_rewards", `EthLib.Consensus.Exports.apiAttestationRewardsExport,
     "(name: str, fork: str, state: bytes, replacements: dict[str, Any] | None, epoch: int, " ++
       "ids: list[str]) -> dict[str, Any]",
@@ -1384,6 +1387,10 @@ def bindings : List Binding := [
   ⟨"consensus_submit_blinded_block_status",
     `EthLib.Consensus.Exports.submitBlindedBlockStatusExport,
     "(name: str, fork: str, state: bytes, blinded: bytes, payload: bytes, version: str) -> int",
+    [`EthLib.Serialization.Ssz.Err], some "SszError"⟩,
+  ⟨"consensus_submit_signed_block_status",
+    `EthLib.Consensus.Exports.submitSignedBlockStatusExport,
+    "(name: str, fork: str, state: bytes, signed: bytes) -> int",
     [`EthLib.Serialization.Ssz.Err], some "SszError"⟩,
   ⟨"consensus_verify_builder_request_auth_signature",
     `EthLib.Consensus.Exports.verifyBuilderRequestAuthSignatureExport,

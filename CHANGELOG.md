@@ -68,6 +68,85 @@ Not yet released.
   It reads the balance that the update reads, and holds at every fork.
   They were private in `EffectiveFall.lean`; `preElectraCrossing` and the voter falls of `EffectiveFall.lean` read them.
 
+- In Lean, `EthLib.Cryptography.Bls.Security.Deposit.forgeAdvantage_le` (`Cryptography/Proofs/Bls/Security/DepositBound.lean`) bounds BLS aggregate forgeries when keys are registered by deposit signatures on `(key, extra)` pairs, under one random oracle whose input is tagged as a message or a deposit pair (part of [#3433](https://github.com/ethereum/EthLib/issues/3433)).
+  The tag stands for the deposit domain and lets the reduction read the key, a stronger idealisation than Ethereum's hash of a deposit signing root.
+  The game (`Cryptography/Proofs/Bls/Security/DepositGame.lean`) allows any number of distinct deposits per key, and the honest key signs regular messages and deposit pairs for its own key only.
+  The reduction scales each proof-of-possession key hash by a fresh scalar per deposit pair, so one honest proof signs every deposit.
+  The bound is `q` times the co-CDH advantage plus `(q + 4 * qD + 1) / |F|`, for at most `q >= 1` message hash calls, at most `qD` deposit hash calls, and `2 * qD + 1 <= ringChar F`.
+  `Deposit.multiForgeAdvantage_le_coCdhAdvantage` (`Cryptography/Proofs/Bls/Security/MultiDeposit.lean`) extends the bound to `n` honest keys with a factor `n`, reusing `Security.hash_mk` and `Security.prEvent_update_uniform` (now public in `Cryptography/Proofs/Bls/Security/MultiKey.lean`).
+  `Deposit.multiByteForgeAdvantage_le_coCdhAdvantage` (`Cryptography/Proofs/Bls/Security/MultiDepositBytes.lean`) carries the multi-key bound to EthLib's byte checks of keys, deposit signatures and fast aggregates, with the deposit oracle still on the pair of key bytes and extra data.
+  `Deposit.prEvent_multiRunAt_le` extends it to forgers with any output.
+
+- In Lean, `verifyCellKzgProofBatch_empty` (`Cryptography/Proofs/Kzg/CellVerifier.lean`) states that the batch check of cells returns true on the empty batch, for every setup.
+  It is the analogue of `verifyBlobKzgProofBatch_empty` for blobs.
+
+- In Lean, `EthLib.Consensus.Run.depositsWitnessed` (`Consensus/Proofs/Transition/RegisteredDeposits.lean`) states for a run from a Phase 0 genesis built from deposits, through each later fork up to Hegotá, that each key of the registry is the key of a deposit that the run took in.
+  Those deposits are the ones of the genesis, and those that `Run.Deposit` names: the deposits of a block, its deposit requests from Electra before Gloas, and the deposit requests of its parent payload from Gloas (`BlockDeposit`).
+  `isValidDepositSignature` accepts the deposit of each key, with the signature that the deposit carries.
+  `DepositsWitnessed` is that statement, and from Electra it also says that each queued deposit is one of those deposits or is for a key of the registry.
+  `DirectSafety.aggregateCalls_deposited` and `DirectSafety.verifyCalls_deposited` (`Consensus/Proofs/DirectSafety/Signatures.lean`) give that deposit for each key of an accepted aggregate check of an indexed attestation and of an accepted check of a slashed header (part of [#3433](https://github.com/ethereum/EthLib/issues/3433)).
+  New shared lemmas support it.
+  `validatorKeys_eq_of_prefix_size` and `addValidatorToRegistry_pendingDeposits` sit in `Consensus/Proofs/Transition/Operations.lean`.
+  `OperationsInput.validators_size_eq`, `EpochStepLaws.and`, `processOperations_cut_of`, `validatorKeys_setValidatorAt` and `validatorKeys_setValidator` sit in `Consensus/Proofs/Transition/Invariants.lean`.
+  `upgradeNext_validators_size_eq` sits in `Consensus/Proofs/Transition/ForkBoundary.lean`, and `AttestationSite.sameSizes` in `Consensus/Proofs/Transition/FfgSlackChain.lean`.
+  Several lemmas of `Consensus/Proofs/Transition/Totality/RegistryLoad.lean` and `RegistryLoadBlock.lean` that keep the registry size and the queue in a step are now public.
+
+- In Lean, `DirectSafety.isValidDepositSignature_bls_oracle` (`Consensus/Proofs/DirectSafety/DepositProofOfPossession.lean`) reads Ethereum's deposit-signature check as a proof of possession in the random oracle model.
+  It models the hash to `G2` as the oracle.
+  Then the deposit check is the test that a signature verifies under the key on the hash of the deposit signing root, which embeds the key.
+  `DirectSafety.isValidDepositMessageSignature_bls_oracle` states it for any deposit domain type, and `DirectSafety.isValidDepositMessageSignature_bls_eq` for the verification before the oracle step.
+  `DirectSafety.exists_sign_isValidDepositSignature` shows an honest key's deposit signature exists and passes the check, so the test is not vacuous.
+
+- In Lean, `EthLib.Consensus.BuilderSweepStartInside` (`Consensus/Proofs/Transition/Invariants.lean`) says that from Gloas the next sweep of builders starts at a builder of the registry, or at index zero.
+  `Invariant` holds it as the field `builderSweepStartInside`.
+  So each slot, each valid block and each upgrade keep it, and each state of a run from genesis has it.
+  `BuilderSweepStartInside.lt` gives the bound when the registry holds a builder.
+  `reachable_builderSweepStart_lt` (`Consensus/Proofs/Transition/ChainRoots.lean`) states that bound for a state of a run from genesis.
+  `processEpoch_builderSweepStartInside` carries the property through an epoch transition.
+  `BuilderSweepStartInside.of_kept` carries the property through a step that keeps the start and does not shrink the registry of builders.
+  `frame_setBuilderSweepStart`, `frame_setBuilders` and `frame_putBuilder` give the block frames of the writes that keep it.
+  `processBuilderDepositRequest_buildersGrow` and `processBuilderExitRequest_buildersGrow` (`Consensus/Proofs/Transition/BuilderRequests.lean`) show that a request of a builder never shrinks the registry of builders.
+  `Frame.of_validators`, `EpochFrame.of_validators` and `BlockFrame.of_validators` take two last arguments, that the step keeps `builders` and `nextWithdrawalBuilderIndex`, with `rfl` as their default.
+
+- In Lean, `EthLib.Consensus.SweepStartInside` (`Consensus/Proofs/Transition/Invariants.lean`) says that from Capella the next sweep of withdrawals starts at a validator of the registry, or at index zero.
+  `Invariant` holds it as the field `sweepStartInside`.
+  So each slot, each valid block and each upgrade keep it, and each state of a run from genesis has it.
+  `SweepStartInside.lt` gives the bound when the registry holds a validator.
+  `reachable_sweepStart_lt` (`Consensus/Proofs/Transition/ChainRoots.lean`) states that bound for a state of a run from genesis.
+  `processEpoch_sweepStartInside` carries the property through an epoch transition.
+  `frame_setSweepStart` shows that a write of a start inside the registry forms a block frame.
+  `SweepStartInside.of_kept` carries the property through a step that keeps the start and does not shrink the registry.
+  `Frame.of_registry` gives the frame of a step that keeps the registry, given that the step keeps `SweepStartInside`.
+  `Frame.of_validators`, `EpochFrame.of_validators` and `BlockFrame.of_validators` take a last argument, that the step keeps `nextWithdrawalValidatorIndex`, with `rfl` as its default.
+
+- In Lean, `DirectSafety.run_partial_paid_card_le` (`Consensus/Proofs/DirectSafety/DepartureQueue.lean`) bounds the number of validators that pending partial withdrawals can pay over a pre-Gloas run from Electra on.
+  Entries already queued at the start count if due by the end of the window and before new requests can mature.
+  From that cutoff on, each slot of the window pays at most `MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP` validators.
+  `DirectSafety.Apriori.Internal.carrier_sweep_count_le` (`Consensus/Proofs/DirectSafety/Apriori/Contracts/Ledger.lean`) bounds a rounding carrier by splitting validators with no partial withdrawal debit from those covered by that paid set.
+  `getPendingPartialWithdrawals_size_le` (`Consensus/Proofs/Transition/Withdrawals.lean`) bounds one read of the queue by one sweep, and replaces a private copy of the same proof in `Consensus/Proofs/Transition/EffectiveFall.lean`.
+
+- In Lean, `EthLib.Consensus.epochIfLast_of_boundary` and `EthLib.Consensus.epochIfLast_of_inside` (`Consensus/Proofs/Transition/StateTransition.lean`) rewrite the two known branches of `epochIfLast`.
+  `epochIfLast` is `processEpoch` when the next slot is a multiple of `SLOTS_PER_EPOCH`, and returns the state unchanged otherwise.
+  Public readers, which rewrite with them instead of unfolding `epochIfLast` or splitting on `epochIfLast_cases`:
+  `hysteresis_of_advanceSlot`, `advanceSlotAcross_of_same_epoch`, `voterEpoch_advanceSlot`, `leakEpoch_advanceSlot`, `advanceSlot_quiet`, `advanceSlot_justifies`, `advanceSlot_total_of_last`, `advanceSlot_flagsKept`, `advanceSlot_exists_ok`, `previousStake_le_ceiling`, `reservedFrame_advanceSlot_inside` and `Store.ForwardReachableWith.countedRun_enoughStake`.
+
+- In Lean, `EthLib.Execution.Evm.callStepWithCharges` gives the step of a CALL-family instruction with its charges as an `EthLib.Execution.Evm.CallCharge`, and `EthLib.Execution.Evm.stepWithCharges` gives the step of a frame with them.
+  `callStepWithCharges_ok` (`Execution/Proofs/Evm/Call/Charges.lean`) ties each field to the accesses, payment and finish of the step, and a halting call gives no charges.
+  `stepWithCharges_charge` (`Execution/Proofs/Evm/Interpreter.lean`) shows that charges come only from a CALL-family opcode, through its charged call step.
+  `stepWithCharges_result` in the same module as the charges shows that dropping them gives the plain step.
+  `callStep_eq` and `payCall_eq` state the plain call step and its payment directly.
+
+- In Lean, `EthLib.Consensus.Store.getAncestor_ok_induction` (`Consensus/Proofs/ForkChoice/Store.lean`) is an eliminator over successful ancestor walks, with only the two successful steps as cases.
+  The eight inductions over a successful walk in `Store.lean`, `Ghost.lean`, `SharedAncestry.lean` and `BlockRuns.lean` now use it.
+
+- In Lean, `EthLib.Consensus.Store.updateUnrealizedCheckpoints_eq` (`Consensus/Proofs/ForkChoice/Handlers.lean`) states the store after an update of the unrealized checkpoints as one record update.
+  Each unrealized checkpoint is the given one when its epoch is greater than the store's, else the store's; every other field stays.
+  `EthLib.Consensus.Store.updateCheckpoints_eq` moves unchanged from `Consensus/Proofs/ForkChoice/Checkpoints.lean` to the same module, beside it.
+
+- In Lean, `EthLib.Consensus.Store.getAncestor_ok_cases` (`Consensus/Proofs/ForkChoice/Store.lean`) shows that a successful ancestor walk starts at a known block.
+  That block is at or below the slot, or it is above the slot with a known parent at a lower slot.
+  In that second case, the walk from the parent's node reaches the same ancestor.
+
 - In Lean, `EthLib.Execution.Evm.haltWithOutput_eq_ok` (`Execution/Proofs/Evm/Instructions/Return.lean`) identifies the two stack pops, the memory charge and the frame returned by a successful halt with output.
   `EthLib.Execution.Evm.revertStep_eq_ok` in the same module identifies the successful RETURN frame on which REVERT sets the revert error.
 
@@ -1524,10 +1603,394 @@ Not yet released.
   It no longer adds a branch to them ([#4594](https://github.com/ethereum/EthLib/issues/4594)).
   No statement changes.
 
+- In Lean, `processEpoch_cut` (`Consensus/Proofs/Transition/EpochDecomposition.lean`) cuts a successful epoch at any of its stages.
+  It gives a trace of the stages before that stage, the result of that stage and a trace of the stages after it.
+  `EpochStage.stagesBefore`, `EpochStage.stagesAfter` and `EpochStage.stagesBetween` name these parts of the schedule, so a proof does not list the stages.
+  `EpochStage` derives `DecidableEq`, so `decide` checks which stages each part holds.
+  `EpochTrace.cut_after` cuts the stages after a stage at a later stage, and `processEpoch_of_cut` joins the three parts into a successful epoch.
+  `EpochTrace.through_payments` gives an `EpochPaymentsRun`, a named run with the state after each stage up to the builder payments.
+  `EpochStage.startsAt` gives the lower fork bound of a stage, before which the stage keeps the state, and `EpochTrace.eq_of_lt_startsAt` and `EpochTrace.of_lt_startsAt` apply it to a trace.
+  `processEpoch_of_altair` says that from Altair the epoch transition is the one of Altair and later forks.
+  The same file also adds `EpochStage.epochStages_eq_cut`, `EpochStage.stagesAfter_eq_cut`, `EpochStage.action_of_lt_startsAt`, `EpochTrace.cut`, `EpochTrace.snoc`, `EpochTrace.eq_of_forall_ok_self`, `EpochTrace.of_forall_ok_self` and `stagesBefore_payments`.
+  `EpochTrace.records` (`Transition/RegistryLifecycle.lean`) says that a trace of stages other than the six that write the records keeps the validators, the balances, the pending consolidations, the deposit carry and the slot.
+  `EpochStage.records_other_of_mem` says that a stage of a list that holds none of those six is none of them.
+  `EpochStage.Edge.payloadInputs` (`Transition/PayloadInputs.lean`) says which stages keep the inputs of a payload.
+  `sameBalancesRegistryScores_between` (`Transition/BalanceNotRaised.lean`) says that the stages between the payments and the effective balance updates keep the balances, the registry and the scores.
+  `supply_le_of_mem_stagesBetween` (`Transition/Totality/Supply.lean`) says that a stage between the rewards and the effective balance updates raises no supply.
+  `balanceDrift_late` and `sameBalancesRegistryScores_tail` take the stages after the effective balance updates by name, as a list equal by definition to the one that they took.
+  51 proofs outside the proof file of the epoch transition now cite these theorems instead of reading its body or listing its stages ([#4594](https://github.com/ethereum/EthLib/issues/4594)).
+  In an experiment, a Heze step at the end of the epoch that writes one more field broke 15 proofs outside that file, against 38 before.
+  Each of them proves a property or the success of the epoch stage by stage, so the new step must have that property.
+  The same step just after the builder payments broke 20 proofs outside that file, against 36 before.
+
+- In Lean, 15 proofs outside `Consensus/Proofs/Transition/EpochPending.lean` and `Transition/Totality/PendingDeposits.lean` unfolded `processPendingDeposits` ([#4594](https://github.com/ethereum/EthLib/issues/4594)).
+  They now cite theorems about it instead.
+  Thirteen carry their property across the deposits that the step applies, in order, as `processPendingDeposits_applied` states, then to its result.
+  The other two read the churn and the pass from `processPendingDeposits_pass`.
+  `passPendingDeposits_balanceNotLowered` keeps its statement, and now folds over the deposits that the pass applies.
+  Five private lemmas on the pass go, since only those proofs used them.
+  In an experiment, a Heze step was added at the end of the pending deposits, as its own function.
+  It could fail, and it wrote the churn of exits left over.
+  Before this change it broke 16 proofs outside those two files, and after it 4.
+  Those 4 read that field, or take apart `processPendingDeposits_postponed_epochs`, which states the full result as a tuple.
+
+- In Lean, `Consensus/Proofs/Transition/Block.lean` states the slashing rules of a block over two named runs and two equations.
+  `processProposerSlashing_steps` states a successful proposer slashing over a named run, `ProposerSlashingRun`.
+  The run holds the checks of the slashing, the record of the proposer and the state after the slashing, each with its fact.
+  `slashValidator_of_processProposerSlashing` says that a valid proposer slashing gives the state that slashing its proposer gives.
+  `slashIfSlashable_steps` states a successful step of an attester slashing over a named run, `SlashIfSlashableRun`.
+  `foldlM_slashIfSlashable_of_processAttesterSlashing` says that a valid attester slashing gives the result of its steps over the indices in both attestations.
+  84 of the 85 proofs outside the proof files of the proposer slashing, the attester slashing and its step that read their bodies now cite these theorems ([#4594](https://github.com/ethereum/EthLib/issues/4594)).
+  `processAttesterSlashing_eq_slashValidator_of_single` in `Transition/AttesterSlashingAccepted.lean` still reads them, since it states the error case too.
+  The proofs outside that took `processProposerSlashing_checks` apart by position now read the run by name.
+  Two proofs that read the body of `slashValidator` now read its named run.
+  In an experiment, a fork adds to the proposer slashing a check that always passes.
+  It then breaks no proof outside the proof files of the rules, against 35 before.
+  A check that also adds a fact to the run and to `processProposerSlashing_checks` breaks none, against 36 before.
+  A check in the attester slashing breaks 1, the proof that still reads its body, against 36 before.
+
+- In Lean, `SlashValidatorRun.result_writes` (`Consensus/Proofs/Mutators.lean`) states what the result of a successful slashing keeps of the last state of its run.
+  The result is `SlashValidatorWrites.apply` of the write-set `SlashValidatorRun.writes` to that state, whose fields take their values in the result.
+  From Gloas the write-set holds the pending builder payments, which EIP-7732 cancels for the blocks of the slashed validator.
+  `SlashValidatorRun.result_eq_last_of_lt_gloas` states that before Gloas the result is that last state.
+  32 proofs outside the proof files of `slashValidator`, `Mutators.lean`, `Transition/Block.lean` and `Transition/Totality/SlashValidator.lean` under `Consensus/Proofs`, that read `SlashValidatorRun.result` through its definition now cite these theorems ([#4594](https://github.com/ethereum/EthLib/issues/4594)).
+  Among them, `slashValidator_eq_cancelProposerPayments` keeps its statement and is now proved from `SlashValidatorRun.result_writes` and `slashValidator_payments`.
+  In an experiment, a fork adds at the end of `slashValidator` a step that writes the historical roots, and the write-set gains that field.
+  It then breaks 3 proofs outside those files, against 34 before.
+  No existing statement changes.
+
+- In Lean, `Consensus/Proofs/Transition/SyncAggregate.lean` states the sync aggregate of a block over two named runs and one equivalence.
+  `processSyncAggregate_ok` states a successful sync aggregate step over a named run, `SyncAggregateRun`.
+  The run holds the keys, the domain, the roots, the reward, the share of the proposer, the member indices and the state after the rewards.
+  Each value comes with its fact, and the run also holds the fact that the wrapper of the configured check accepted the signature.
+  `processSyncAggregate_eq_result` gives the step back from a run.
+  `applySyncReward_ok_of_signed` states the step of a member that signed over a named run, `SignedSyncRewardRun`.
+  `applySyncReward_ok_iff_of_unsigned` says that the step of a member that did not sign succeeds exactly when the lowering of its balance does, with the same state.
+  19 proofs outside that file that read the body of the sync aggregate step or of the step of a member now cite these theorems ([#4594](https://github.com/ethereum/EthLib/issues/4594)).
+  In an experiment, a fork adds to the sync aggregate step a check that always passes.
+  It then breaks no proof outside that file, against 13 before.
+  In another, a fork adds to the step of a member a step that changes no field, and it breaks none outside, against 12 before.
+  A step there that can fail and writes a field still breaks 11 outside, against 12 before.
+  No existing statement changes.
+
+- In Lean, `processBlockExecution_ok` (`Consensus/Proofs/Transition/StateTransition.lean`) gives a named run of the execution part of a block, `BlockExecutionRun`, whose `BlockExecutionRun.result` is the state after it.
+  The run holds the state after the withdrawals: from Capella the withdrawals give it, and before Capella it is the state itself.
+  It also holds a `BlockExecutionWrites`, the fields that the payload, or from Gloas the bid, writes after the withdrawals, and `BlockExecutionWrites.apply` writes them.
+  From Gloas, the bid step returns the state after the withdrawals with those writes.
+  From Bellatrix to Fulu, the payload step does, whenever it runs.
+  `processBlockExecution_of_writes` says that a relation holds across the execution part when it holds across the withdrawals and across any such write.
+  17 of the 20 proofs outside that file that unfolded the body of `processBlockExecution`, and all 7 that used `processBlockExecution_of`, now cite these theorems ([#4594](https://github.com/ethereum/EthLib/issues/4594)).
+  Of the other 3, `processBlockExecution_of` is removed.
+  `processBlock_gloas_ok` names each step, and `processBlockExecution_eq_error_of_prepareExecutionPayload` reads the failure of the payload step, so they still unfold it.
+  In an experiment, a fork adds a step at the end of the execution part from Gloas, as its own function.
+  A step that changes no field then breaks 1 proof outside that file, against 15 before.
+  A step that writes one more field breaks 4, against 22 before, and 3 of those 4 read that field.
+  These counts leave out `processBlockExecution_of`, which broke in each experiment and is now removed.
+  No other existing statement changes.
+
+- In Lean, `Consensus/Proofs/Churn.lean` states the churn rules of exits and of consolidations over two named runs ([#4594](https://github.com/ethereum/EthLib/issues/4594)).
+  `computeExitEpochAndUpdateChurn_steps` states that a successful exit returns `run.result` for a run `ExitChurnRun`.
+  The run holds the first epoch of the exit and the churn of exits of one epoch, each with its fact.
+  It also holds the epoch and the churn left that the queue gives, with the fact of the queue.
+  `ExitChurnRun.result` is the state with the churn left and the earliest exit epoch written, and the epoch of the exit.
+  `computeExitEpochAndUpdateChurn_eq_result` states the converse, that each such run is the result of a successful exit.
+  `ConsolidationChurnRun` and `ConsolidationChurnRun.result` do the same for a consolidation, and `computeConsolidationEpochAndUpdateChurn_steps` states only the forward direction.
+  The 52 proofs that read the bodies of the two rules now cite these theorems.
+  Of these, 46 sit outside `Consensus/Proofs/Churn.lean` and `Consensus/Proofs/ChurnReservations.lean`.
+  In an experiment, a fork adds at the start of the exit rule a Heze step, as its own function, that returns the state.
+  The build failed in 31 proofs outside those files, and now fails in none.
+  In a second experiment, the step sets the churn of consolidations left over to zero, and can fail.
+  With it, the build failed in 31 proofs and now fails in 5.
+  Each of the 5 states that the exit keeps that churn, or states the full result of the exit.
+  No public statement changes.
+
+- In Lean, `SlashIfSlashableRun.result_of` and `SlashIfSlashableRun.result_cases` (`Consensus/Proofs/Transition/Block.lean`) read the result of a successful step of an attester slashing.
+  `SlashIfSlashableRun.result_of` carries a property of the state through the step.
+  The property must hold of the state before the step.
+  It must also hold of the state that slashing the validator of the step gives, when that validator is slashable in the current epoch.
+  `SlashIfSlashableRun.result_cases` states the two cases of the step.
+  If the validator is slashable, the step slashes it and sets the flag.
+  Otherwise the step keeps the state and the flag.
+  The 35 proofs outside that file that split on the `if` of `SlashIfSlashableRun.result` now cite one of these theorems instead ([#4594](https://github.com/ethereum/EthLib/issues/4594)).
+  31 of them cite `SlashIfSlashableRun.result_of`.
+  The other 4 take `SlashIfSlashableRun.result_cases` apart.
+  Three of those are inductions over the indices of the steps.
+  Each of them passes the state after one step to the steps that follow.
+  The fourth states bounds that depend on whether the validator is slashable.
+  Now only the proofs of the two theorems unfold the result.
+  No existing statement changes.
+
+- In Lean, `processOperationsGloas_steps` (`Consensus/Proofs/Transition/Operations.lean`) states the operations of a block from Gloas over a named run, `OperationsGloasRun`.
+  The run holds the state after each list of operations, each with its fold, and the checks of the block.
+  The checks are that the block holds no deposit before Heze, and at most the limit of each list.
+  `OperationsGloasRun.result` is the state after the payload attestations.
+  `OperationsGloasRun.result_eq_changed` says that it is the state after the changes of BLS credentials, since a payload attestation keeps the state.
+  `processOperations_steps_of_gloas` gives the same run from a successful `processOperations` at a fork from Gloas.
+  The 13 proofs outside that file that read the body of the operations from Gloas now cite these theorems ([#4594](https://github.com/ethereum/EthLib/issues/4594)).
+  `checkBlockBodyLimits_of_onBlock` (`Consensus/Proofs/Gossip/BlockHandler.lean`) reads the limits and the absence of deposits from the run by name.
+  `processOperations_no_deposit` keeps its statement, and only its Gloas branch is proved from the run.
+  The hypothesis of `processOperations_folds_of` for a payload attestation is now named `_payload`, since the proof no longer uses it, and its type is unchanged.
+  In an experiment, a fork adds a fold at the end of the operations from Gloas, as its own function.
+  The fold checks each payload attestation and writes nothing.
+  It then breaks no proof outside that file, against 13 before.
+  A step that returns the state, or a check that always passes, breaks none, against 13 before.
+  A check whose fact the run states breaks none either.
+  A step that writes a field still breaks each of the 13, since each of them must cover the new step.
+
+- In Lean, `slashIfSlashable_cases` (`Consensus/Proofs/Transition/Block.lean`) states the two cases of a successful step of an attester slashing, read from the step itself.
+  It gives a run `SlashIfSlashableRun` of the step.
+  If the validator of the run is slashable in the current epoch, slashing it gives the state after the step, and the step sets the flag.
+  Otherwise the step returns the state and the flag that it was given.
+  The 4 inductions over the indices of the steps that took `SlashIfSlashableRun.result_cases` apart now cite it ([#4594](https://github.com/ethereum/EthLib/issues/4594)).
+  They are in `Consensus/Proofs/Transition/BlockLedger.lean` and in `IntervalBounds.lean`, `IntervalFunding.lean` and `DepartureQueue.lean` of `Consensus/Proofs/DirectSafety`.
+  They no longer rewrite the state after the step with `congrArg Prod.fst`, or take the pair of the kept case apart.
+
+- In Lean, `processBlock_gloas_ok` (`Consensus/Proofs/Transition/PayloadInputs.lean`) no longer unfolds `processBlockExecution` or `processBlock` ([#4594](https://github.com/ethereum/EthLib/issues/4594)).
+  It reads the execution part of the block from the run that `processBlockExecution_ok` (`Transition/StateTransition.lean`) gives.
+  The withdrawals and the bid step that it names are the fields `withdrawnOk` and `bidOk` of that run.
+  It reads the steps before the operations, the operations and the sync aggregate from `processBlock_operationsInput` (`Transition/Invariants.lean`).
+  No existing statement changes.
+
+- In Lean, three named runs gain the converse of the theorem that gives them ([#4594](https://github.com/ethereum/EthLib/issues/4594)).
+  Each converse takes a given run and states that the step succeeds and returns `run.result`.
+  `applySyncReward_eq_result_of_signed` (`Consensus/Proofs/Transition/SyncAggregate.lean`) does this for the sync reward step of a member that signed and `SignedSyncRewardRun`.
+  `processBlsToExecutionChange_eq_result` (`Consensus/Proofs/Transition/Withdrawals.lean`) does this for a change of BLS credentials and `BlsToExecutionChangeRun`.
+  `computeConsolidationEpochAndUpdateChurn_eq_result` (`Consensus/Proofs/Churn.lean`) does this for a consolidation and `ConsolidationChurnRun`.
+  No existing statement changes.
+
+- In Lean, two named runs of a block gain the converse of the theorem that gives them ([#4594](https://github.com/ethereum/EthLib/issues/4594)).
+  Each converse takes a given run and states that the step succeeds and returns `run.result`.
+  `processBlockExecution_eq_result` (`Consensus/Proofs/Transition/StateTransition.lean`) does this from Bellatrix for the execution part of a block and `BlockExecutionRun`.
+  `processOperationsGloas_eq_result` (`Consensus/Proofs/Transition/Operations.lean`) does this from Gloas for the operations of a block and `OperationsGloasRun`.
+  With the forward theorems, the results of these runs are exactly the results of the successful steps.
+
+- In Lean, `foldlM_slashIfSlashable_rel` (`Consensus/Proofs/Transition/Block.lean`) carries a relation across the steps of an attester slashing.
+  The relation must be reflexive and transitive.
+  Each slashing of a validator slashable in the current epoch must keep it, given the record of that validator.
+  14 proofs that folded the steps and split each step with `SlashIfSlashableRun.result_of` now cite it ([#4594](https://github.com/ethereum/EthLib/issues/4594)).
+  Two are in `Consensus/Proofs/DirectSafety/DepartureQueue.lean`.
+  Six are in `ActiveKept.lean`, `BalanceDrift.lean`, `BalanceNotRaisedBlock.lean`, `BuilderDebtOperations.lean`, `EffectiveFall.lean` and `ValidatorStep.lean` of `Consensus/Proofs/Transition`.
+  Six are in `ExitsBlock.lean`, `RegistryLoadBlock.lean`, `ShapeBlock.lean`, `SlashedBlock.lean` and `SupplyBlock.lean` (two) of `Consensus/Proofs/Transition/Totality`.
+  No existing statement changes.
+
+- In Lean, `increaseBalance_frame` (`Consensus/Proofs/Mutators.lean`) states that a successful raise of a balance changes only the balances.
+  `processSyncAggregate_kept` (`Consensus/Proofs/Transition/BlockLedger.lean`) and `processSyncAggregate_eq` (`Consensus/Proofs/Transition/RegistryLifecycle.lean`) cite it for the two raises of a member that signed, in place of a local lemma each ([#4594](https://github.com/ethereum/EthLib/issues/4594)).
+  `frame_increaseBalance` (`Consensus/Proofs/Transition/Invariants.lean`) is now proved from it.
+  The private `syncLimits_result` in `Consensus/Proofs/DirectSafety/IntervalFunding.lean` is removed, and its one caller reads the two rewards from the run of the sync aggregate step.
+  No existing statement changes.
+
+- In Lean, `processBlsToExecutionChange_frame` (`Consensus/Proofs/Transition/Withdrawals.lean`) states that a successful change of BLS credentials changes only the registry.
+  Four proofs cite it in place of one repeated block ([#4594](https://github.com/ethereum/EthLib/issues/4594)).
+  That block took the run of the change apart to read the write of the validator.
+  They are `coverage_bls` in `Consensus/Proofs/DirectSafety/IntervalFunding.lean`, `credentials_departureQueues` in `Consensus/Proofs/Transition/PartialWithdrawalQueue.lean`, and one private proof each in `Consensus/Proofs/Transition/BalanceDrift.lean` and `Consensus/Proofs/Transition/ProposerBalance.lean`.
+  Three of them read the balances, and `credentials_departureQueues` reads the departure queues, so the theorem states every field that the change keeps.
+  No existing statement changes.
+
+- In Lean, `Account.debit_frame` and `Account.credit_frame` (`Execution/Proofs/State/Tracker.lean`) state that a successful debit or credit of an account changes only its balance.
+  21 proofs about the transaction state, calls and transactions cite them, in place of a walk through the definition or a private lemma.
+  The private lemmas that only took the nonce or the code hash out of a debit or a credit are removed from `CodeAvailability.lean`, `CodeOrigin.lean`, `NoncesFit.lean`, `NonceOrCodeFreshSlots.lean` and `Settled.lean`.
+  No existing statement changes.
+
+- In Lean, `SlashValidatorRun.validators_result` and `SlashValidatorRun.balances_result` (`Consensus/Proofs/Mutators.lean`) read the result of a successful slashing.
+  It has the registry and the balances of the last state of its run.
+  `SlashValidatorRun.writes_of_gloas` states the value of the write-set `SlashValidatorRun.writes` from Gloas.
+  It holds the payments of that last state, with each payment for a block of the slashed validator cancelled.
+  12 proofs read the registry or the balances of the result through `SlashValidatorRun.result_writes`, and now cite the first two theorems ([#4594](https://github.com/ethereum/EthLib/issues/4594)).
+  `slashValidator_payments` cites the third.
+  21 other proofs named `SlashValidatorRun.result_writes` in a `have` before a rewrite, and now rewrite with it directly.
+  No existing statement changes.
+
+- In Lean, `finishSelfdestruct_eq_ok` (`Execution/Proofs/Evm/Instructions/SelfDestruct.lean`) states what a successful end of SELFDESTRUCT gives.
+  The frame is not static, the move of the balance succeeds with a state, and the frame after is the frame before with that state, halted, with the substate that the step writes.
+  36 proofs in 28 files that unfolded the end of SELFDESTRUCT now cite it.
+  20 of them no longer take the move of the balance out of its error map with `Base.mapError_ok_iff`.
+  No existing statement changes.
+
 ### Changes that break callers
 
 - In Lean, `quorumDrift_le_quorumReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumDriftBound.lean`) no longer requires the fork to be Electra or later.
   Drop the Electra argument after the registry limit when calling it; `Execution.quorumDriftWithin` still requires Electra.
+
+- The message expansion of RFC 9380 §5.3.1 rejects an empty domain separation tag, since [RFC 9380 §3.1](https://www.rfc-editor.org/rfc/rfc9380#section-3.1) requires a tag of nonzero length.
+  `bls.expand_message_xmd` and `bls.hash_to_g2` raise `BlsError` with the message `expand_message_xmd empty DST` and the new code 17.
+  In Lean, `HashToCurve.expandMessageXmd` returns the new error `BlsError.expandMessageEmptyDst`, and `expandMessageXmd_of_size_eq_zero` and `hashToG2_of_size_eq_zero` (`Cryptography/Proofs/Bls/HashToCurveValidity.lean`) state the rejection.
+  The model `Spec.expandMessageXmd` (`Cryptography/Proofs/Bls/ExpandMessage.lean`) rejects the empty tag too.
+  With an empty tag, `Signatures.coreSign` fails, and `coreVerify` and `coreAggregateVerify` return `false`.
+  The theorems that the hash to `G2` succeeds take the hypothesis `dst.size ≠ 0`: `hashToFieldFp2_two_ok`, `hashToG2_total`, `hashToG2_total_inSubgroup`, `hashToG2_eq_affine`, `hashToG2_toAffine_eq_affine`, `coreSign_ok` and `coreVerify_coreSign`.
+  `hashRepWith`, `hashRepWith_spec`, `hashPointWith` and `byteVerify_hashPointWith` (`Cryptography/Proofs/Bls/Security/Refinement.lean`) take it after the tag.
+  `Signatures.DST_size_ne_zero` and `Signatures.POP_DST_size_ne_zero` (`Cryptography/Proofs/Bls/Signatures.lean`) discharge it for the two tags of the ciphersuite.
+  Migration: pass `DST_size_ne_zero` or `POP_DST_size_ne_zero` after the tag, or a proof that your tag is not empty.
+
+- An error of the execution JSON-RPC API carries `data` only where execution-apis declares it, as its error groups require at `32fae20` ([execution-apis#967](https://github.com/ethereum/execution-apis/pull/967)).
+  Only the revert, code 3, keeps its data, the output of the revert.
+  Every other error puts its detail in its message, after the message of its code, such as `Invalid params: missing parameter`.
+  The Engine API keeps its `null` data.
+  In Lean, `ErrorCode.toRpcError` (`Execution/Rpc/Errors.lean`) takes the detail as a string, where it took the data as JSON.
+  The errors of the Python readers keep the reason alone as their message.
+
+- In Lean, the bounds on the number of points of the curves and twists of BLS12-381, alt_bn128 and secp256k1 now come from one bound for every short Weierstrass curve over a finite field (`ShortWeierstrass.natCard_point_le`, in `Cryptography/Proofs/ShortWeierstrass.lean`).
+  The bound over `ZMod p` follows from it, so `ShortWeierstrass.card_point_le` no longer takes the hypothesis that `p` is odd.
+  The instance that the points over a finite field are finite replaces the one over `ZMod p`.
+  The point codes that only those proofs read are removed: `chosenY`, `pointCode` and `pointCode_injective` of `Bls.G1` and of `Bls.G2`, and `Fp2.sign`, `Fp2.sign_neg`, `Point2.pointCode` and `Point2.pointCode_injective` of `AltBn128`.
+
+- The opcode trace of the debug methods and the lines of EIP-3155 follow `opcode-tracer.yaml` of execution-apis at `32fae20` ([execution-apis#986](https://github.com/ethereum/execution-apis/pull/986)).
+  A step that halts its frame exceptionally has a `gasCost` of 0, where it had all the gas left.
+  A CREATE or CREATE2 leaves out of its `gasCost` the gas that it passes on to its initcode.
+  A call that starts no message, for its value or its depth, counts in its `gasCost` the gas that it would pass on, without the stipend.
+  A byte that is no opcode at the fork is named `opcode 0x<byte> not defined`, and only `0xfe` is `INVALID`.
+  In Lean, `mnemonicOf` (`Execution/Rpc/Trace.lean`) takes the byte of the opcode after the fork.
+
+- In Lean, `accountCode_error` (`Execution/Proofs/Evm/OpTables/FailsState.lean`) is removed.
+  It stated that a failed read of the code of an account aborts the run, as `aborts_of_accountCode` did in `Execution/Proofs/Evm/Call/Reads.lean`.
+  `aborts_of_accountCode` keeps its statement and now sits in `Execution/Proofs/Evm/Instructions/AccountData.lean`, which `FailsState.lean` now imports.
+  Migration: cite `aborts_of_accountCode` in place of `accountCode_error`.
+
+- In Lean, two theorems that no proof calls are removed ([#4594](https://github.com/ethereum/EthLib/issues/4594)).
+  `frame_processExecutionPayload` (`Consensus/Proofs/Transition/Invariants.lean`) and `randaoMixes_processExecutionPayload` (`Transition/PayloadInputs.lean`) each stated a fact of the payload step before Gloas.
+  `processExecutionPayload_ok` (`Consensus/Proofs/Transition/Execution.lean`) states the state after that step as the state before with a new latest payload header.
+  Migration: for the payload step, substitute the state after it with `obtain ⟨_, _, _, rfl⟩ := processExecutionPayload_ok computed`.
+  Then cite `BlockFrame.of_validators ⟨rfl, rfl⟩` (`Invariants.lean`) for the frame, or `rfl` for the RANDAO mixes.
+  For the whole execution part of a block, cite `frame_processBlockExecution` (`Invariants.lean`) or `randaoMixes_processBlockExecution` (`PayloadInputs.lean`).
+  `Invariants.lean` no longer imports `Consensus/Proofs/Transition/Execution.lean`, so a caller that used the lemmas of `Execution.lean` through it imports that file directly.
+
+- In Lean, `computeExitEpochAndUpdateChurn_first` and `computeConsolidationEpochAndUpdateChurn_first` (`Consensus/Proofs/Churn.lean`) no longer take the first epoch of the exit and its fact as arguments.
+  Each one reads the bound from the successful step alone.
+  Its first conjunct now states that bound on natural numbers.
+  The bound is that the current epoch plus one plus the seed lookahead is at most the epoch that the step returns.
+  Its second conjunct is unchanged.
+  7 proofs, at 8 call sites, obtained a run of the churn only to pass its first epoch to these theorems.
+  They now cite them on the step alone ([#4594](https://github.com/ethereum/EthLib/issues/4594)).
+  Migration: drop the first argument.
+  A caller that needs `firstEpoch ≤ epoch` gets it from `UInt64.le_iff_toNat_le`, the new first conjunct, the value that `computeActivationExitEpoch_ok_iff` (`Consensus/Proofs/Time.lean`) gives to `firstEpoch`, and `omega`.
+
+- In Lean, `processOperations_folds_of` (`Consensus/Proofs/Transition/Invariants.lean`) no longer takes the hypothesis `_payload` for a payload attestation ([#4594](https://github.com/ethereum/EthLib/issues/4594)).
+  A payload attestation keeps the state, so the proof does not use that hypothesis.
+  Migration: delete the argument for a payload attestation, the last one before the hypothesis that the operations succeed.
+  A caller that passes it by name as `_payload` deletes that named argument.
+
+- In Lean, `applyPendingDeposit_cases` (`Consensus/Proofs/Transition/Operations.lean`) also gives, when the deposit adds a validator, that the deposit check accepts it.
+  That case is now `(fresh ∧ accepted) ∧ added`, so a caller that names the fresh key matches `⟨⟨fresh, -⟩, added⟩`.
+  `applyDeposit_cases` gives, from Electra, the proof of Electra as a witness, the accepted check when the deposit adds a validator, and the queue with the deposit at its end.
+  A caller that matched `⟨_, _, _, rfl | added, rfl⟩` matches `⟨_, _, _, rfl | ⟨-, added⟩, -, rfl⟩`.
+
+- In Lean, `Frame`, `Invariant` (`Consensus/Proofs/Transition/Invariants.lean`) and `UpgradeFrame` (`Consensus/Proofs/Transition/Upgrade.lean`) gain the field `builderSweepStartInside`.
+  A caller that builds one with the anonymous constructor adds it as the last field.
+  A write of an arbitrary `nextWithdrawalBuilderIndex`, or of a shorter registry of builders, no longer forms a frame.
+  A step that writes the builders cites `frame_setBuilders` or `frame_putBuilder`.
+  `Frame.of_registry` takes the fact that the step keeps `BuilderSweepStartInside` after the one for `SweepStartInside`.
+  `UpgradeFrame.of_carried` takes a last argument for the sweep of builders from Gloas.
+  It says that the sweep starts at zero, or carries its start from a fork before that is Gloas or later.
+  In the second case, the registry of builders does not shrink.
+  `applyExpectedWithdrawals_of_updates` needs the write of the start of the sweep of builders only for a start inside their registry.
+  Its argument `setBuilderIndex` now takes the proof of Gloas and the new start as a `BuilderIndex`.
+  It then takes the proof that the start is below the number of builders.
+  Migration: a caller whose relation holds for every start writes `fun s _ _ _ => ...` where it wrote `fun s _ => ...`.
+  `applyExpectedWithdrawals_of_setters` and `applyExpectedWithdrawals_of` keep their statements.
+
+- In Lean, `Frame`, `Invariant` (`Consensus/Proofs/Transition/Invariants.lean`) and `UpgradeFrame` (`Consensus/Proofs/Transition/Upgrade.lean`) gain the field `sweepStartInside`.
+  A caller that builds one with the anonymous constructor adds it as the last field.
+  A write of an arbitrary `nextWithdrawalValidatorIndex` no longer forms a frame: `frame_setSweepStart` gives the frame of a write inside the registry.
+  `UpgradeFrame.of_carried` takes a last argument: from Capella the upgrade carries `nextWithdrawalValidatorIndex`, and it sets zero when the fork before is earlier.
+  `applyExpectedWithdrawals_of_updates` needs the write of the start of the sweep only for a start inside the registry.
+  Its argument `setValidatorIndex` now takes the new start as a `ValidatorIndex`, then the proof that it is below the size of the registry.
+  Migration: a caller whose relation holds for every start writes `fun s _ _ => ...` where it wrote `fun s _ => ...`.
+  `applyExpectedWithdrawals_of_setters` and `applyExpectedWithdrawals_of` keep their statements.
+
+- In Lean, `Xmss.Unforgeability.trialInput` and `Xmss.Unforgeability.codeword_messageDigest_queryH` move to `Cryptography/Proofs/Xmss/CodewordSearch.lean` and become `Xmss.trialInput` and `Xmss.codeword_messageDigest_queryH`.
+  Code outside the `Xmss` namespace names them in full, or opens `Xmss`.
+
+- In Lean, `processOperationsGloas_counts` (`Consensus/Proofs/Transition/Operations.lean`) is removed, since the run of the operations from Gloas states each of its bounds.
+  Migration: obtain the run with `obtain ⟨run, -⟩ := processOperationsGloas_steps computed`, or with `processOperations_steps_of_gloas gloas computed` from `processOperations`.
+  Then read the six bounds by name, in the order of the old conjuncts: `run.proposerSlashingsBounded`, `run.attesterSlashingsBounded`, `run.attestationsBounded`, `run.voluntaryExitsBounded`, `run.blsToExecutionChangesBounded` and `run.payloadAttestationsBounded`.
+  A caller that passes the payload attestation hypothesis of `processOperations_folds_of` by name now names it `_payload`.
+
+- In Lean, `processBlsToExecutionChange_ok` (`Consensus/Proofs/Transition/Withdrawals.lean`) now states the result of a change of BLS credentials as `run.result`, for some `run : BlsToExecutionChangeRun config checks state signed`.
+  `BlsToExecutionChangeRun` holds four values, each with the fact that gives it, and the three checks of the change.
+  The values are the record of the validator, the domain, the signing root and the state after the change.
+  `run.result` is the state with the new credentials of the validator.
+  A fork that adds a check with a fact to the change adds that fact to `BlsToExecutionChangeRun`.
+  A proof outside `Withdrawals.lean` that reads the contract by field name then keeps working ([#4594](https://github.com/ethereum/EthLib/issues/4594)).
+  In an experiment, such a check breaks no proof outside `Withdrawals.lean`, against 32 before.
+  A step at the end that writes a field still breaks the same 32 proofs.
+  Each of them reads `run.nextOk` as a fact about the state after.
+  Migration: destructure the contract as `obtain ⟨run, h⟩ := processBlsToExecutionChange_ok computed`, where it had three witnesses and seven facts, and read each fact by name, as `run.nextOk`.
+
+- In Lean, `DirectSafety.Apriori.roundingBudget` (`Consensus/Proofs/DirectSafety/Apriori/Bound.lean`) adds a fourth bound in its minimum, using the new `DirectSafety.Apriori.partialSweepBudget` (part of [#2707](https://github.com/ethereum/EthLib/issues/2707)).
+  That bound divides the slack and penalties by `downwardBand` and adds the validators that pending partial withdrawals can pay.
+  From Electra, that count adds the entries already queued at `x` that are due by `horizonEnd x high` and before new requests can mature.
+  It also adds at most `MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP` validators per slot from that cutoff through `horizonEnd x high`.
+  Before Electra, that count is zero.
+  `roundingBudget`, `gainBudget` and `drift` are each at most their former value, so `accountable_safety_apriori` keeps its statement and implies the former one.
+  `DirectSafety.Apriori.AccountableDriftBound` and `DirectSafety.Apriori.AccountableWindowBound` conclude with the smaller `drift`, so a proof of either by another route must show the stronger bound.
+  `stakeMargin` (`Consensus/Proofs/StakeMovement.lean`) is twice that `drift` plus a term that does not change, so it is at most its former value.
+  The theorems that take a premise on `stakeMargin` take a weaker one, but a proof that unfolds `stakeMargin` may need the new `roundingBudget`.
+  Nine declarations of `DirectSafety.Apriori.Internal` bound a quantity by `roundingBudget`, `gainBudget` or `drift` in a premise or a field.
+  A caller outside this repository that builds or proves one must show the stronger bound; the builders in this repository needed no change.
+  The theorems that take these as premises also conclude the stronger bound, so a caller that only reads one gains.
+  Migration: show the bound at the new budget, using `DirectSafety.run_partial_paid_card_le` (`Consensus/Proofs/DirectSafety/DepartureQueue.lean`) and `DirectSafety.Apriori.Internal.carrier_sweep_count_le` (`Consensus/Proofs/DirectSafety/Apriori/Contracts/Ledger.lean`) as `LedgerCuts.roundLedger_regime` does.
+  The nine declarations:
+  - The structure `RoundLedger` (`Consensus/Proofs/DirectSafety/Apriori/Contracts/Ledger.lean`), by `roundingBudget` in its rounding fields.
+  - The structure `NewCohortAllocation` (`Consensus/Proofs/DirectSafety/Apriori/Contracts/Cohorts.lean`), by `roundingBudget` in its field `debitBudget`.
+  - `StateProducer`, `DerivedProducer` and `CommonLedger` (`Consensus/Proofs/DirectSafety/Apriori/Contracts/Producers.lean`), by `drift`.
+  - `SelectedReleaseProducer` (`Consensus/Proofs/DirectSafety/Apriori/Contracts/Producers.lean`), by `gainBudget` and `roundingBudget`.
+  - `CumulativeFunding` (`Consensus/Proofs/DirectSafety/Apriori/Ownership.lean`), by `roundingBudget`.
+  - `nonreference_boundary_le` (`Consensus/Proofs/DirectSafety/Apriori/Common.lean`), by `gainBudget` in its premise `funded`.
+  - `composition_conditional_of_call_ledger` (`Consensus/Proofs/DirectSafety/Apriori/Common.lean`), by `drift` in its premise `callLedger`.
+
+- In Lean, `Networking.Discv5.portItem` and `Networking.Discv5.portOfItem` (`Networking/Discv5/Message.lean`) are removed: they repeated the RLP codec of `UInt16`.
+  The PONG encoder and the message decoder call `Codec.toItem` and `Codec.ofItem` at `UInt16` instead, with the same bytes and the same accepted and refused ports.
+  `Networking.Proofs.Discv5.Message.portOfItem_portItem` and `Networking.Proofs.Discv5.Message.portOfItem_eq_ok_iff` (`Networking/Proofs/Discv5/Message.lean`) are removed with them.
+  Migration: write `Codec.toItem port` for `portItem port` and `Codec.ofItem item` for `portOfItem item`.
+  Cite `LawfulCodec.ofItem_toItem port` for `portOfItem_portItem port`, and `Codec.ofItem_eq_ok_iff` at `UInt16` for `portOfItem_eq_ok_iff` (`Serialization/Proofs/Rlp/Codec.lean`).
+
+- In Lean, the step of a frame and the step of a call now run through shared cores that also give the charges of a call.
+  A proof that unfolds `EthLib.Execution.Evm.step` also unfolds `EthLib.Execution.Evm.stepWith`.
+  A proof that unfolds `callStep`, `payCall` or `finishCall` rewrites with `callStep_eq` or `payCall_eq`, or also unfolds `finishCallUsing`.
+  A proof that unfolds `messageCallGas`, `callInstruction` or `accessDelegation` also unfolds `messageCallGasUsing`, `callInstructionFor` or `bindDelegation`.
+  `callExtraGas` now names `callNewAccountExecutionGas`.
+
+- In Lean, `Transactions.TransactionOutput` records how the refund counter compares with its cap, before the call data floor, as a `Transactions.Refund`.
+  Supply the new `refund` field when constructing it.
+  `Transactions.gasRefund` is now the amount of `Transactions.refundOf`, so unfolding it no longer gives the minimum of the cap and the counter.
+  Proofs that need that minimum rewrite with `Transactions.gasRefund_eq_min` from `EthLib.Execution.Proofs.Transactions.Settlement`.
+
+- In Lean, three theorems that no proof calls are removed ([#4594](https://github.com/ethereum/EthLib/issues/4594)).
+  `registryLifecycle_passPendingDeposits` (`Consensus/Proofs/Transition/RegistryLifecycle.lean`) and `passPendingDeposits_departureQueues` (`Transition/PartialWithdrawalQueue.lean`) each stated a fact of one pass over the pending deposits.
+  That pass runs only inside `processPendingDeposits`, and `registryLifecycle_processPendingDeposits` and `pendingDeposits_departureQueues` state the same facts for the whole step.
+  `processProposerSlashing_checks` (`Transition/Block.lean`) listed the checks of a valid proposer slashing, which are fields of the run that `processProposerSlashing_steps` gives.
+  Migration: for the pending deposits of an epoch, cite `registryLifecycle_processPendingDeposits` or `pendingDeposits_departureQueues`.
+  For one pass, apply `passPendingDeposits_of` (`Transition/EpochPending.lean`), with the relation, its `refl` and `trans`, to `registryLifecycle_applyPendingDeposit` or to `pendingDeposit_departureQueues`.
+  For a proposer slashing, take the run from `processProposerSlashing_steps` and read its fields `sameSlot`, `sameProposer`, `distinct`, `proposer`, `proposerOk`, `slashable`, `firstSigned` and `secondSigned`.
+
+- In Lean, `SourceWindowReads` (`Consensus/Proofs/ForkChoice/FastConfirmation/HistoricalStatements.lean`) requires only the committee weight in the caller's source state.
+  A proof of the premise now returns `⟨weight, weightOk⟩` for each later window, instead of `⟨weight, score, weightOk, scoreOk⟩`.
+  The safety threshold of the confirming call already reads the source proposer score.
+  The surplus case of the conclusion still gives that score and its successful read.
+  This weakens the source-read premise of `Execution.source_surplus_or_historical_evidence_with`, `Execution.source_surplus_or_historical_evidence`, `Execution.isAncestor_getHead_of_historical_anchor_with`, `Execution.isAncestor_getHead_of_historical_anchor`, `Execution.honestHeadsCover_of_viableAt`, `Execution.honestHeadsCover_of_historical_anchor`, `Execution.honestHeadsCover_of_signed_justification`, `Execution.honestHeadsCover_of_byzantine_bound`, `Execution.honestHeadsCover_of_checked_call` and `Execution.rootViable_of_checked_call`.
+  The same change to the first conjunct of `CallObligations` weakens the premise of `ConfirmedCalls.walk_inputs`, `ConfirmedCalls.walk_holds`, `ConfirmedCalls.walkMembers_cover`, `Execution.callInvariant_of_run`, `Execution.confirmedRoot_covers` and `Execution.confirmedWalk_end_on_honest_heads`.
+
+- In Lean, `isSyncMessageDue` returns `.ok false` when the slot starts after the clock plus the maximum gossip disparity, where it could return an arithmetic error.
+  For example, light client finality and optimistic update gossip of an update whose signature slot is `2^64 - 1` now return the too-early IGNORE instead of an overflow.
+  It compares the slots with `isFutureSlotAt` (`Consensus/Gossip/Clock.lean`), the check that `Store.isFutureSlot` now runs from the genesis time of the store, and `isSyncMessageDue_of_isFutureSlotAt` states the result.
+  Its deadline compares as natural numbers, so it no longer overflows, and a zero slot duration is a division error, as for `Store.isFutureSlot`.
+
+- In Lean, `processBlockExecution_of` (`Consensus/Proofs/Transition/Invariants.lean`) is removed, since `processBlockExecution_ok` and `processBlockExecution_of_writes` (`Consensus/Proofs/Transition/StateTransition.lean`) supersede it ([#4594](https://github.com/ethereum/EthLib/issues/4594)).
+  It took one hypothesis for each step of the execution part, so a step that a fork adds changed its statement.
+  Migration: carry a relation across the execution part with `processBlockExecution_of_writes`, from the withdrawals and from any write of a `BlockExecutionWrites`.
+  For a relation that holds only across the payload step or the bid step, take those steps from the run that `processBlockExecution_ok` gives, as `run.payloadOk` and `run.bidOk`.
+  Such a proof splits on the fork and on `isExecutionEnabled`, and before Capella uses `run.withdrawnBefore` and `run.payloadSkipped`.
+
+- In Lean, `frame_slashValidatorLast` (`Consensus/Proofs/Transition/Invariants.lean`) is removed, since it had no caller left.
+  A proof of the frame of the last step of a slashing cites `SlashValidatorRun.result_writes` instead.
+
+- In Lean, `slashValidator_last` (`Consensus/Proofs/Mutators.lean`) is removed, since its hypothesis restated the last step of a slashing.
+  The five proofs that cited it, in `Mutators.lean`, `DirectSafety/Cohorts.lean` and `Transition/RegistryLifecycle.lean` under `Consensus/Proofs`, now cite `SlashValidatorRun.result_writes` ([#4594](https://github.com/ethereum/EthLib/issues/4594)).
+  Migration: from a successful slashing, take the run and the equation of `after` with `slashValidator_ok`, rewrite `after` with that equation and `SlashValidatorRun.result_writes`, then read the registry and the balances by `rfl`.
+  From the hypothesis of the old theorem alone, simplify `pure` away, substitute `after`, split on the fork and close each case by `rfl`.
+
+- In Lean, `SlashValidatorRun.result_writes` (`Consensus/Proofs/Mutators.lean`, added earlier in 0.4.0) names its write-set, `SlashValidatorRun.writes`, in place of an existential.
+  It now states `run.result = run.writes.apply run.last`, where each field of the write-set takes its value in the result.
+  Migration: replace `obtain ⟨writes, written⟩ := run.result_writes` by `have written := run.result_writes`, and write `run.writes` for `writes`.
 
 - In Lean, proofs that unfold `intrinsicGas`, `baseCost`, `dataCost`, `createCost` or `accessListCost` to their old formulas, by `rfl`, `unfold` or `simp`, now rewrite with `intrinsicGas_eq`, `baseCost_eq`, `dataCost_eq`, `createCost_eq` or `accessListCost_eq_sum` from `EthLib.Execution.Proofs.Transactions.Validity`.
 
@@ -1658,6 +2121,10 @@ Not yet released.
 
 - In Lean, `OracleComp.prEvent_bind_le_add_of_forall_le_of_support` (`Cryptography/Proofs/EvalDistEq.lean`) is removed.
   VCVio now has `prEvent_bind_le_add_of_forall_le_of_support`, which states the same fact for every monad with a distribution semantics and takes the same arguments in the same order; call that theorem instead.
+
+- In Lean, `HashSig.evalDist_simulateQ_run_bind_swap` and its module `Cryptography/Proofs/HashSig/Commute.lean` are removed.
+  VCVio now has `randomOracle.evalDist_simulateQ_run_bind_simulateQ_run_swap`, which has the same statement and takes the same arguments in the same order; call that theorem instead.
+  `HashSig.evalDist_simulateQ_run_bind_discard` moves to `Cryptography/Proofs/HashSig/Interchange.lean` with the same statement; import that module instead.
 
 - In Lean, `OracleComp.isChargeBound_run_simulateQ` (`Cryptography/Proofs/ChargeBound.lean`) is renamed `OracleComp.isChargeBound_run_run_simulateQ`.
   VCVio now declares `OracleComp.isChargeBound_run_simulateQ` for a handler with a state and no log, so a file that imported both would not build.

@@ -79,16 +79,16 @@ private theorem keepsCodeRules_foldlM_applyAuthorization {chainId : Nat} :
     ∀ {auths : List Authorization} {start done : Delegations Meter},
       (auths = [] ∨ .pectra ≤ fork) →
       auths.foldlM (applyAuthorization fork chainId) start = .ok done →
-      KeepsCodeRules (TxCodeRules fork) start.state done.state
-  | [], _, _, _, h => by
-    cases h
+      KeepsCodeRules (TxCodeRules fork) start.state done.state := by
+  intro auths start done allowed computed
+  -- An empty list leaves the state; any other list needs Pectra.
+  rcases allowed with rfl | hp
+  · cases computed
     exact .refl _
-  | _ :: _, _, _, hp, h => by
-    -- A list that is not empty needs Pectra.
-    have hp : .pectra ≤ fork := hp.resolve_left nofun
-    obtain ⟨next, hnext, h⟩ := Base.bind_ok_iff.mp h
-    exact (keepsCodeRules_applyAuthorization hp hnext).trans
-      (keepsCodeRules_foldlM_applyAuthorization (.inr hp) h)
+  · exact Base.foldlM_ok_rel (fun a b : Delegations Meter =>
+      KeepsCodeRules (TxCodeRules fork) a.state b.state)
+      (fun _ => .refl _) KeepsCodeRules.trans
+      (fun _ _ _ ok => keepsCodeRules_applyAuthorization hp ok) computed
 
 /-! ## The message -/
 
@@ -100,49 +100,25 @@ private theorem keepsCodeRules_prepareFirstFrame {chainId : Nat} {message : Mess
     (h : prepareFirstFrame (Meter := Meter) chainId message state substate auths paid =
       .ok first) :
     KeepsCodeRules (TxCodeRules fork) state first.state := by
-  unfold prepareFirstFrame at h
-  split at h
-  · dsimp only at h
-    split at h
-    · have hfin : first.state = state.recordAccountRead message.currentTarget := by
-        split at h <;>
-        · obtain ⟨m, -, h⟩ := Base.bind_ok_iff.mp h
-          cases h
-          rfl
-      rw [hfin]
-      exact .of_codeWrites rfl
-    · obtain ⟨m, h, -⟩ := Base.bind_ok_iff.mp h
-      cases h
-  · rename_i target htgt
-    obtain ⟨done, hdone, h⟩ := Base.bind_ok_iff.mp h
+  cases htarget : message.target with
+  | none =>
+    obtain ⟨-, -, -, rfl⟩ := prepareFirstFrame_create_eq_ok htarget h
+    exact .of_codeWrites rfl
+  | some target =>
+    obtain ⟨done, hdone, s1, _, _, hs1, -, -, hframe⟩ := prepareFirstFrame_call_eq_ok htarget h
     have vdone : KeepsCodeRules (TxCodeRules fork) state done.state :=
       keepsCodeRules_foldlM_applyAuthorization hauth hdone
-    dsimp only at h
     -- Every later step only records reads, which keep the written codes.
-    generalize hs1 : (if message.value ≠ 0 then done.state.recordAccountRead target
-      else done.state) = s1 at h
     have v1 : KeepsCodeRules (TxCodeRules fork) state s1 := by
-      rw [← hs1]
+      rw [hs1]
       split
       · exact vdone.trans (.of_codeWrites rfl)
       · exact vdone
     have v2 : KeepsCodeRules (TxCodeRules fork) state (s1.recordAccountRead target) :=
       v1.trans (.of_codeWrites rfl)
-    split at h
-    all_goals
-      obtain ⟨m, -, h⟩ := Base.bind_ok_iff.mp h
-      obtain ⟨code, -, h⟩ := Base.bind_ok_iff.mp h
-      generalize (if fork ≥ .pectra then delegatedAddress code else none) = delegate at h
-      rcases delegate with _ | delegate
-      · cases h
-        exact v2
-      · dsimp only at h
-        split at h
-        all_goals
-          obtain ⟨m', -, h⟩ := Base.bind_ok_iff.mp h
-          obtain ⟨code', -, h⟩ := Base.bind_ok_iff.mp h
-          cases h
-          exact v2.trans (.of_codeWrites rfl)
+    rcases hframe with ⟨-, rfl⟩ | ⟨_, _, _, -, -, -, rfl⟩
+    · exact v2
+    · exact v2.trans (.of_codeWrites rfl)
 
 /-- The message of a transaction keeps the rules.
 

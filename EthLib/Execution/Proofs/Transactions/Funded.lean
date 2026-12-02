@@ -84,14 +84,11 @@ private theorem balance_applyAuthorization {chainId : Nat} {done done' : Delegat
 private theorem balance_foldlM_applyAuthorization {chainId : Nat} (address : Address) :
     ∀ {auths : List Authorization} {start done : Delegations Meter},
       auths.foldlM (applyAuthorization fork chainId) start = .ok done →
-      (done.state.getAccount address).balance = (start.state.getAccount address).balance
-  | [], _, _, h => by
-    cases h
-    rfl
-  | _ :: _, _, _, h => by
-    obtain ⟨next, hnext, h⟩ := Base.bind_ok_iff.mp h
-    exact (balance_foldlM_applyAuthorization address h).trans
-      (balance_applyAuthorization hnext address)
+      (done.state.getAccount address).balance = (start.state.getAccount address).balance :=
+  fun {_ _ _} => Base.foldlM_ok_rel (fun a b : Delegations Meter =>
+      (b.state.getAccount address).balance = (a.state.getAccount address).balance)
+    (fun _ => rfl) (fun one two => two.trans one)
+    (fun _ _ _ h => balance_applyAuthorization h address)
 
 /-- A message that keeps the caller, the value and the move stays funded on equal balances. -/
 private theorem Funded.of_balance {message message' : Message fork}
@@ -115,45 +112,22 @@ private theorem funded_prepareFirstFrame {chainId : Nat} {message : Message fork
   have read : ∀ (s : TransactionState) (address other : Address),
       ((s.recordAccountRead address).getAccount other).balance = (s.getAccount other).balance :=
     fun _ _ _ => by simp
-  unfold prepareFirstFrame at h
-  split at h
-  · dsimp only at h
-    split at h
-    · split at h
-      · obtain ⟨m, -, h⟩ := Base.bind_ok_iff.mp h
-        cases h
-        exact Funded.of_balance funded rfl rfl rfl (read _ _ _)
-      · obtain ⟨m, -, h⟩ := Base.bind_ok_iff.mp h
-        cases h
-        exact Funded.of_balance funded rfl rfl rfl (read _ _ _)
-    · obtain ⟨m, h, -⟩ := Base.bind_ok_iff.mp h
-      cases h
-  · rename_i target _
-    dsimp only at h
-    obtain ⟨done, hdone, h⟩ := Base.bind_ok_iff.mp h
+  cases htarget : message.target with
+  | none =>
+    obtain ⟨-, -, -, rfl⟩ := prepareFirstFrame_create_eq_ok htarget h
+    exact Funded.of_balance funded rfl rfl rfl (read _ _ _)
+  | some target =>
+    obtain ⟨done, hdone, read0, _, _, hread, -, -, hframe⟩ := prepareFirstFrame_call_eq_ok htarget h
     have hauth := balance_foldlM_applyAuthorization message.caller hdone
-    generalize hread : (if message.value ≠ 0 then done.state.recordAccountRead target
-      else done.state) = read0 at h
     have base : (read0.getAccount message.caller).balance =
         (state.getAccount message.caller).balance := by
-      subst hread
+      rw [hread]
       split
       · exact (read _ _ _).trans hauth
       · exact hauth
-    split at h <;>
-    · obtain ⟨m, -, h⟩ := Base.bind_ok_iff.mp h
-      obtain ⟨code, -, h⟩ := Base.bind_ok_iff.mp h
-      generalize (if fork ≥ .pectra then delegatedAddress code else none) = delegate at h
-      rcases delegate with _ | delegate
-      · cases h
-        exact Funded.of_balance funded rfl rfl rfl ((read _ _ _).trans base)
-      · dsimp only at h
-        split at h <;>
-        · obtain ⟨m', -, h⟩ := Base.bind_ok_iff.mp h
-          obtain ⟨code', -, h⟩ := Base.bind_ok_iff.mp h
-          cases h
-          exact Funded.of_balance funded rfl rfl rfl
-            ((read _ _ _).trans ((read _ _ _).trans base))
+    rcases hframe with ⟨-, rfl⟩ | ⟨_, _, _, -, -, -, rfl⟩
+    · exact Funded.of_balance funded rfl rfl rfl ((read _ _ _).trans base)
+    · exact Funded.of_balance funded rfl rfl rfl ((read _ _ _).trans ((read _ _ _).trans base))
 
 /-- A message whose caller holds its value never fails for a balance below an amount. -/
 theorem processMessageCall_ne_insufficientBalance [LawfulGasMeter Meter]

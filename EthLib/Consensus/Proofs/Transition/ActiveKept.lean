@@ -332,9 +332,8 @@ private theorem blockKeeps_slashValidator {slashedIndex : ValidatorIndex}
     (blockKeeps_decreaseBalance run.loweredOk).trans <|
     (blockKeeps_increaseBalance run.raisedOk).trans <|
     (blockKeeps_increaseBalance run.lastOk).trans ?_
-  subst done
-  unfold SlashValidatorRun.result
-  split <;> exact BlockKeeps.refl _
+  rw [done, run.result_writes]
+  exact BlockKeeps.refl _
 
 /-! ## Deposits -/
 
@@ -465,15 +464,8 @@ private theorem consolidationEpoch_lt {electra : .pectra ≤ fork} {balance : Gw
   -- The consolidation queue of [EIP-7251] gives no epoch before the first one of an activation.
   --
   -- [EIP-7251]: https://eips.ethereum.org/EIPS/eip-7251#specification
-  cases first : computeActivationExitEpoch preset (getCurrentEpoch state) with
-  | error =>
-    simp [computeConsolidationEpochAndUpdateChurn, first, liftArith, Except.mapError, bind,
-      Except.bind] at computed
-  | ok firstEpoch =>
-    have early := UInt64.le_iff_toNat_le.mp
-      (computeConsolidationEpochAndUpdateChurn_first first computed).1
-    have firstEq := (computeActivationExitEpoch_ok_iff.mp first).2
-    omega
+  have early := (computeConsolidationEpochAndUpdateChurn_first computed).1
+  omega
 
 /-- The source of a consolidation had not started to exit, and exits after the fixed epoch.
 
@@ -553,7 +545,9 @@ private theorem blockKeeps_processWithdrawals {capella : .shapella ≤ fork}
 private theorem blockKeeps_processBlsToExecutionChange {signed : SignedBLSToExecutionChange}
     (computed : processBlsToExecutionChange config checks state signed = .ok after) :
     BlockKeeps state after := by
-  obtain ⟨_, found, _, _, _, set⟩ := processBlsToExecutionChange_ok computed
+  obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok computed
+  have found := run.validatorOk
+  have set := run.nextOk
   exact blockKeeps_setValidator found set (fun _ _ => by simp only [isActiveValidator])
     (fun far assigned => absurd far assigned)
 
@@ -561,13 +555,6 @@ theorem stepKeeps_processBlsToExecutionChange {signed : SignedBLSToExecutionChan
     (computed : processBlsToExecutionChange config checks state signed = .ok after) :
     StepKeeps state after :=
   (blockKeeps_processBlsToExecutionChange computed).1
-
-private theorem blockKeeps_processExecutionPayload {body : BeaconBlockBody preset fork}
-    {bellatrix : .bellatrix ≤ fork ∧ fork < .glamsterdam}
-    (computed : processExecutionPayload config engine state body bellatrix = .ok after) :
-    BlockKeeps state after := by
-  obtain ⟨_, _, _, rfl⟩ := processExecutionPayload_ok computed
-  exact BlockKeeps.of_validators
 
 private theorem blockKeeps_processBuilderDepositRequest {gloas : .glamsterdam ≤ fork}
     {request : BuilderDepositRequest}
@@ -613,39 +600,12 @@ private theorem blockKeeps_processParentExecutionPayload {gloas : .glamsterdam �
       (BlockKeeps.foldlM (fun _ _ _ ok => blockKeeps_processBuilderExitRequest ok) exitsOk).trans
         BlockKeeps.of_validators
 
-private theorem blockKeeps_processExecutionPayloadBid {gloas : .glamsterdam ≤ fork}
-    {signed : SignedExecutionPayloadBid preset fork}
-    (computed : processExecutionPayloadBid config checks state gloas signed = .ok after) :
-    BlockKeeps state after := by
-  obtain ⟨_, recorded, recordedOk, rfl⟩ := processExecutionPayloadBid_ok computed
-  by_cases paid : 0 < signed.message.value
-  · obtain ⟨_, _, _, _, rfl⟩ := recordBidPayment_of_pos paid recordedOk
-    exact BlockKeeps.of_validators
-  · simp only [recordBidPayment, paid, ↓reduceIte, pure, Except.pure, Except.ok.injEq]
-      at recordedOk
-    subst recordedOk
-    exact BlockKeeps.of_validators
-
 private theorem blockKeeps_processBlockExecution {body : BeaconBlockBody preset fork}
     {bellatrix : .bellatrix ≤ fork}
     (computed : processBlockExecution config checks engine state body bellatrix = .ok after) :
-    BlockKeeps state after := by
-  unfold processBlockExecution at computed
-  split at computed
-  · simp only [bind_ok_iff] at computed
-    obtain ⟨_, withdrawnOk, bid⟩ := computed
-    exact (blockKeeps_processWithdrawals withdrawnOk).trans
-      (blockKeeps_processExecutionPayloadBid bid)
-  split at computed
-  · simp only [bind_ok_iff] at computed
-    obtain ⟨_, withdrawnOk, paid⟩ := computed
-    exact (blockKeeps_processWithdrawals withdrawnOk).trans
-      (blockKeeps_processExecutionPayload paid)
-  · dsimp only at computed
-    split at computed
-    · exact blockKeeps_processExecutionPayload computed
-    · cases computed
-      exact BlockKeeps.refl _
+    BlockKeeps state after :=
+  processBlockExecution_of_writes BlockKeeps (BlockKeeps.refl _) (fun one two => one.trans two)
+    blockKeeps_processWithdrawals (fun _ _ => BlockKeeps.of_validators) computed
 
 theorem stepKeeps_processBlockExecution {body : BeaconBlockBody preset fork}
     {bellatrix : .bellatrix ≤ fork}
@@ -657,17 +617,14 @@ private theorem blockKeeps_processSyncAggregate {altair : .altair ≤ fork}
     {aggregate : SyncAggregate preset}
     (computed : processSyncAggregate config checks state altair aggregate = .ok after) :
     BlockKeeps state after := by
-  unfold processSyncAggregate at computed
-  simp only [bind_ok_iff] at computed
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, folded⟩ := computed
+  obtain ⟨run, rfl⟩ := processSyncAggregate_ok computed
+  have folded := run.nextOk
   rw [← Array.foldlM_toList] at folded
-  refine BlockKeeps.foldlM (fun _ _ _ ok => ?_) folded
-  unfold applySyncReward at ok
-  split at ok
-  · simp only [bind_ok_iff, liftAccessor_ok] at ok
-    obtain ⟨_, raised, _, _, paid⟩ := ok
-    exact (blockKeeps_increaseBalance raised).trans (blockKeeps_increaseBalance paid)
-  · exact blockKeeps_decreaseBalance (liftAccessor_ok.mp ok)
+  refine BlockKeeps.foldlM (fun _ member _ ok => ?_) folded
+  cases signed : member.2
+  · exact blockKeeps_decreaseBalance ((applySyncReward_ok_iff_of_unsigned signed).mp ok)
+  · obtain ⟨step, rfl⟩ := applySyncReward_ok_of_signed signed ok
+    exact (blockKeeps_increaseBalance step.raisedOk).trans (blockKeeps_increaseBalance step.paidOk)
 
 theorem stepKeeps_processSyncAggregate {altair : .altair ≤ fork}
     {aggregate : SyncAggregate preset}
@@ -702,11 +659,11 @@ theorem stepKeeps_processEth1Data {before : fork < .hegota}
 private theorem blockKeeps_processProposerSlashing {slashing : ProposerSlashing}
     (computed : processProposerSlashing config checks state slashing = .ok after) :
     BlockKeeps state after := by
-  simp only [processProposerSlashing, bind_ok_iff, ensure_ok_iff, liftAccessor_ok] at computed
-  obtain ⟨_, _, _, _, _, _, v, found, _, slashable, _, _, _, _, slashed⟩ := computed
+  obtain ⟨run, -⟩ := processProposerSlashing_steps computed
+  have slashed := slashValidator_of_processProposerSlashing computed
   exact blockKeeps_slashValidator (fun _ read _ => by
-    obtain rfl := Except.ok.inj (found.symm.trans read)
-    exact activationLe_of_slashable slashable) slashed
+    obtain rfl := Except.ok.inj (run.proposerOk.symm.trans read)
+    exact activationLe_of_slashable run.slashable) slashed
 
 theorem stepKeeps_processProposerSlashing {slashing : ProposerSlashing}
     (computed : processProposerSlashing config checks state slashing = .ok after) :
@@ -716,24 +673,11 @@ theorem stepKeeps_processProposerSlashing {slashing : ProposerSlashing}
 private theorem blockKeeps_processAttesterSlashing {slashing : AttesterSlashing preset fork}
     (computed : processAttesterSlashing config checks state slashing = .ok after) :
     BlockKeeps state after := by
-  simp only [processAttesterSlashing, bind_ok_iff, ensure_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at computed
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, folded, _, _, rfl⟩ := computed
-  refine foldlM_ok_invariant (fun step => BlockKeeps state step.1)
-    (fun step _ next before ok => before.trans ?_)
-    (show BlockKeeps state (state, false).1 from BlockKeeps.refl state) folded
-  obtain ⟨middle, slashedAny⟩ := step
-  simp only [slashIfSlashable, bind_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨v, found, ok⟩ := ok
-  split at ok
-  · rename_i slashable
-    simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at ok
-    obtain ⟨_, slashed, rfl⟩ := ok
-    exact blockKeeps_slashValidator (fun _ read _ => by
+  have folded := foldlM_slashIfSlashable_of_processAttesterSlashing computed
+  exact foldlM_slashIfSlashable_rel BlockKeeps BlockKeeps.refl .trans
+    (fun found slashable slashed => blockKeeps_slashValidator (fun _ read _ => by
       obtain rfl := Except.ok.inj (found.symm.trans read)
-      exact activationLe_of_slashable slashable) slashed
-  · simp only [pure, Except.pure, Except.ok.injEq] at ok
-    exact ok ▸ BlockKeeps.refl _
+      exact activationLe_of_slashable slashable) slashed) folded
 
 theorem stepKeeps_processAttesterSlashing {slashing : AttesterSlashing preset fork}
     (computed : processAttesterSlashing config checks state slashing = .ok after) :
@@ -776,21 +720,17 @@ private theorem blockKeeps_processOperations {body : BeaconBlockBody preset fork
     BlockKeeps state after := by
   unfold processOperations at computed
   split at computed
-  · unfold processOperationsGloas at computed
-    simp only [bind_ok_iff, ← Array.foldlM_toList] at computed
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, proposersOk, _, attestersOk, _,
-      attestedOk, _, exitsOk, _, changesOk, paid⟩ := computed
+  · obtain ⟨run, rfl⟩ := processOperationsGloas_steps computed
+    rw [run.result_eq_changed]
     exact (BlockKeeps.foldlM (fun _ _ _ ok => blockKeeps_processProposerSlashing ok)
-      proposersOk).trans <|
+      run.proposerSlashedOk).trans <|
       (BlockKeeps.foldlM (fun _ _ _ ok => blockKeeps_processAttesterSlashing ok)
-        attestersOk).trans <|
-      (BlockKeeps.foldlM (fun _ _ _ ok => blockKeeps_processAttestation ok) attestedOk).trans <|
-      (BlockKeeps.foldlM (fun _ _ _ ok => blockKeeps_processVoluntaryExit ok) exitsOk).trans <|
-      (BlockKeeps.foldlM (fun _ _ _ ok => blockKeeps_processBlsToExecutionChange ok)
-        changesOk).trans <|
-      BlockKeeps.foldlM (fun _ _ _ ok => by
-        rw [processPayloadAttestation_eq ok]
-        exact BlockKeeps.refl _) paid
+        run.attesterSlashedOk).trans <|
+      (BlockKeeps.foldlM (fun _ _ _ ok => blockKeeps_processAttestation ok)
+        run.attestedOk).trans <|
+      (BlockKeeps.foldlM (fun _ _ _ ok => blockKeeps_processVoluntaryExit ok)
+        run.exitedOk).trans <|
+      BlockKeeps.foldlM (fun _ _ _ ok => blockKeeps_processBlsToExecutionChange ok) run.changedOk
   simp only [bind_ok_iff, ensure_ok_iff, ← Array.foldlM_toList] at computed
   obtain ⟨_, _, _, _, _, proposersOk, _, attestersOk, _, attestedOk, _, depositedOk, exited,
     exitsOk, changed, changesOk, requestsOk⟩ := computed
@@ -992,16 +932,6 @@ private theorem blockKeeps_processEffectiveBalanceUpdates
     (activeStep_processEffectiveBalanceUpdates computed),
     fun _ => ExitsStart.of_same (exitsSame_processEffectiveBalanceUpdates computed)⟩
 
-private theorem blockKeeps_passPendingDeposits {stop : PendingDeposit → Bool} {nextEpoch : Epoch}
-    {available : Gwei} :
-    ∀ {deposits : List PendingDeposit} {state : BeaconState preset fork} {processed : Gwei}
-      {count : Nat} {postponed : Array PendingDeposit} {pass},
-      passPendingDeposits config checks stop nextEpoch available state processed count postponed
-        deposits = .ok pass →
-      BlockKeeps state pass.1.state
-  := fun computed => passPendingDeposits_of BlockKeeps BlockKeeps.refl
-    (fun one two => one.trans two) (fun ok => blockKeeps_applyPendingDeposit ok) computed
-
 private theorem blockKeeps_processEpochAltair {altair : .altair ≤ fork}
     (computed : processEpochAltair config checks state altair = .ok after) :
     BlockKeeps state after := by
@@ -1026,10 +956,11 @@ private theorem blockKeeps_processEpochAltair {altair : .altair ≤ fork}
         (congrArg (·.validators.data) (processEth1DataReset_frame edge))
     · exact edge ▸ BlockKeeps.refl _
   · split at edge
-    · unfold processPendingDeposits at edge
-      simp only [bind, Except.bind, pure, Except.pure] at edge
-      repeat' (split at edge <;> try cases edge)
-      all_goals exact (blockKeeps_passPendingDeposits ‹_›).trans BlockKeeps.of_validators
+    · obtain ⟨run, rfl⟩ := processPendingDeposits_applied edge
+      -- Each deposit applied keeps the slot and the activity, and so do the writes after them.
+      exact (foldlM_ok_invariant (BlockKeeps a)
+        (fun _ _ _ prior applied => prior.trans (blockKeeps_applyPendingDeposit applied))
+        (BlockKeeps.refl _) run.applies).trans BlockKeeps.of_validators
     · exact edge ▸ BlockKeeps.refl _
   · split at edge
     · exact BlockKeeps.of_validators
@@ -1079,7 +1010,7 @@ theorem activeKept_processEpoch
     (computed : processEpoch config checks state = .ok after) :
     ActiveKept (activityFixedEpoch state) state after := by
   by_cases altair : Fork.altair ≤ fork
-  · simp only [processEpoch, altair, ↓reduceDIte] at computed
+  · rw [processEpoch_of_altair altair] at computed
     exact (blockKeeps_processEpochAltair computed).1.2.2
   · exact activeKept_processEpoch_of_lt_altair (Nat.lt_of_not_le altair) computed
 
@@ -1111,12 +1042,9 @@ private theorem advanceSlot_kept (computed : advanceSlot config checks state = .
       ActiveKept (activityFixedEpoch cached) cached epoched by
     refine ⟨validators ▸ kept.1, first.trans ?_⟩
     exact (epoch ▸ kept.2).trans (ActiveKept.of_validators rfl _)
-  unfold epochIfLast at epochedOk
-  split at epochedOk
+  obtain ⟨_, epochedOk⟩ | ⟨_, rfl⟩ := epochIfLast_cases epochedOk
   · exact ⟨processEpoch_registryGrows epochedOk, activeKept_processEpoch epochedOk⟩
-  · simp only [pure, Except.pure, Except.ok.injEq] at epochedOk
-    subst epochedOk
-    exact ⟨Nat.le_refl _, ActiveKept.refl _ _⟩
+  · exact ⟨Nat.le_refl _, ActiveKept.refl _ _⟩
 
 /-- One slot never shrinks the registry. -/
 theorem advanceSlot_registryGrows (computed : advanceSlot config checks state = .ok after) :
@@ -1502,15 +1430,12 @@ private theorem exitsStart_advanceSlot (electra : .pectra ≤ fork)
   obtain ⟨_, cachedEq⟩ := processSlot_ok cachedOk
   have first : BlockKeeps state cached :=
     BlockKeeps.of_validators (by rw [cachedEq]) (by rw [cachedEq])
-  unfold epochIfLast at epochedOk
-  split at epochedOk
+  obtain ⟨_, epochedOk⟩ | ⟨_, rfl⟩ := epochIfLast_cases epochedOk
   · have altair : .altair ≤ fork := Nat.le_trans (by decide) electra
-    simp only [processEpoch, altair, ↓reduceDIte] at epochedOk
+    rw [processEpoch_of_altair altair] at epochedOk
     exact ExitsStart.of_data_right
       ((first.trans (blockKeeps_processEpochAltair epochedOk)).2 electra)
-  · simp only [pure, Except.pure, Except.ok.injEq] at epochedOk
-    subst epochedOk
-    exact ExitsStart.of_data_right (first.2 electra)
+  · exact ExitsStart.of_data_right (first.2 electra)
 
 /-- From Electra, an upgrade keeps the validators as the same sequence. -/
 theorem upgradeNext_validators_of_electra {pre : ForkedBeaconState preset}

@@ -2,6 +2,7 @@ module
 
 public import EthLib.Execution.Proofs.Evm.Call.CodeOrigin
 public import EthLib.Execution.Proofs.Transactions.Authorization
+public import EthLib.Execution.Proofs.Transactions.FirstFrame
 public import EthLib.Execution.Proofs.Transactions.Settlement
 public import EthLib.Execution.Transactions.Process
 
@@ -77,14 +78,9 @@ theorem keepsCodeOrigin_applyAuthorization {chainId : Nat}
 private theorem keepsCodeOrigin_foldlM_applyAuthorization {chainId : Nat} :
     ∀ {auths : List Authorization} {start done : Delegations Meter},
       auths.foldlM (applyAuthorization fork chainId) start = .ok done →
-      KeepsCodeOrigin start.state done.state
-  | [], _, _, h => by
-    cases h
-    exact .refl _
-  | _ :: _, _, _, h => by
-    obtain ⟨next, hnext, h⟩ := bind_ok_iff.mp h
-    exact (keepsCodeOrigin_applyAuthorization hnext).trans
-      (keepsCodeOrigin_foldlM_applyAuthorization h)
+      KeepsCodeOrigin start.state done.state :=
+  fun {_ _ _} => foldlM_ok_rel (fun a b : Delegations Meter => KeepsCodeOrigin a.state b.state)
+    (fun _ => .refl _) KeepsCodeOrigin.trans (fun _ _ _ h => keepsCodeOrigin_applyAuthorization h)
 
 /-- The authorizations of a transaction keep the origin of the code hashes. -/
 theorem keepsCodeOrigin_applyAuthorizations {chainId : Nat}
@@ -101,46 +97,22 @@ theorem keepsCodeOrigin_prepareFirstFrame {chainId : Nat}
     (h : prepareFirstFrame (Meter := Meter) chainId message state substate auths paid =
       .ok first) :
     KeepsCodeOrigin state first.state := by
-  unfold prepareFirstFrame at h
-  split at h
-  · dsimp only at h
-    split at h
-    · have hfin : first.state = state.recordAccountRead message.currentTarget := by
-        split at h <;>
-        · obtain ⟨m, -, h⟩ := bind_ok_iff.mp h
-          cases h
-          rfl
-      rw [hfin]
-      exact keepsCodeOrigin_recordAccountRead _ _
-    · obtain ⟨m, h, -⟩ := bind_ok_iff.mp h
-      cases h
-  · rename_i target htgt
-    obtain ⟨done, hdone, h⟩ := bind_ok_iff.mp h
+  cases htarget : message.target with
+  | none =>
+    obtain ⟨-, -, -, rfl⟩ := prepareFirstFrame_create_eq_ok htarget h
+    exact keepsCodeOrigin_recordAccountRead _ _
+  | some target =>
+    obtain ⟨done, hdone, s1, _, _, hs1, -, -, hframe⟩ := prepareFirstFrame_call_eq_ok htarget h
     have vdone := keepsCodeOrigin_applyAuthorizations hdone
-    dsimp only at h
-    generalize hs1 : (if message.value ≠ 0 then done.state.recordAccountRead target
-      else done.state) = s1 at h
     have v1 : KeepsCodeOrigin state s1 := by
-      rw [← hs1]
+      rw [hs1]
       split
       · exact vdone.trans (keepsCodeOrigin_recordAccountRead _ _)
       · exact vdone
     have v2 : KeepsCodeOrigin state (s1.recordAccountRead target) :=
       v1.trans (keepsCodeOrigin_recordAccountRead _ _)
-    split at h
-    all_goals
-      obtain ⟨m, -, h⟩ := bind_ok_iff.mp h
-      obtain ⟨code, -, h⟩ := bind_ok_iff.mp h
-      generalize (if fork ≥ .pectra then delegatedAddress code else none) = delegate at h
-      rcases delegate with _ | delegate
-      · cases h
-        exact v2
-      · dsimp only at h
-        split at h
-        all_goals
-          obtain ⟨m', -, h⟩ := bind_ok_iff.mp h
-          obtain ⟨code', -, h⟩ := bind_ok_iff.mp h
-          cases h
-          exact v2.trans (keepsCodeOrigin_recordAccountRead _ _)
+    rcases hframe with ⟨-, rfl⟩ | ⟨_, _, _, -, -, -, rfl⟩
+    · exact v2
+    · exact v2.trans (keepsCodeOrigin_recordAccountRead _ _)
 
 end EthLib.Execution.Transactions

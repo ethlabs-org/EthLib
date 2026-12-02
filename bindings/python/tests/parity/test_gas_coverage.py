@@ -15,8 +15,9 @@ from typing import NoReturn, TypeAlias
 import pytest
 
 from ethlib import JsonValue
+from ethlib.execution import transactions
 from ethlib.serialization import rlp
-from json_values import as_int, as_list as as_list_json, as_object
+from json_values import as_int, as_list as as_list_json, as_object, as_str, load, parse
 from raising import raises
 from rlp_items import as_list
 
@@ -37,6 +38,10 @@ SLOAD = (
 SSTORE_RESTORATION = (
     "fixtures/state_tests/for_amsterdam/amsterdam/eip8037_state_creation_gas_cost_increase/"
     "state_gas_sstore/sstore_restoration_refund.json"
+)
+SSTORE_REFUND_CAP_EQUALITY = (
+    "fixtures/state_tests/for_amsterdam/amsterdam/eip8038_state_access_gas_cost_increase/"
+    "sstore_refunds/sstore_refund_cap_exact_equality.json"
 )
 CALLDATA_FLOOR_REFUNDS = (
     "fixtures/state_tests/for_prague/prague/eip7623_increase_calldata_cost/"
@@ -74,10 +79,29 @@ BERLIN_CALL = (
     "fixtures/state_tests/for_berlin/berlin/eip2929_gas_cost_increases/call/"
     "call_insufficient_balance.json"
 )
-AMSTERDAM_CALL = (
-    "fixtures/state_tests/for_amsterdam/amsterdam/eip8037_state_creation_gas_cost_increase/"
-    "state_gas_call/call_insufficient_balance_returns_reservoir.json"
+BERLIN_CALL_NEW_ACCOUNT = (
+    "fixtures/state_tests/for_berlin/spurious_dragon/eip161_state_trie_clearing/"
+    "touched_account_emptiness/call_new_account_charge_after_precompile_touch.json"
 )
+PRAGUE_DEPTH_CALL = (
+    "fixtures/state_tests/for_prague/ported_static/stCallCreateCallCodeTest/"
+    "call1024_balance_too_low/call1024_balance_too_low.json"
+)
+DELEGATED_CALLS = (
+    "prague/eip7702_set_code_tx/set_code_txs/"
+    "set_code_address_and_authority_warm_state_call_types.json"
+)
+PRAGUE_DELEGATED_CALLS = f"fixtures/state_tests/for_prague/{DELEGATED_CALLS}"
+AMSTERDAM_DELEGATED_CALLS = f"fixtures/state_tests/for_amsterdam/{DELEGATED_CALLS}"
+PRAGUE_SELF_DELEGATED_CALL = (
+    "fixtures/state_tests/for_prague/prague/eip7702_set_code_tx/gas/self_set_code_cost.json"
+)
+AMSTERDAM_CALLS = (
+    "fixtures/state_tests/for_amsterdam/amsterdam/eip8037_state_creation_gas_cost_increase/"
+    "state_gas_call"
+)
+AMSTERDAM_CALL = f"{AMSTERDAM_CALLS}/call_insufficient_balance_returns_reservoir.json"
+AMSTERDAM_CALL_BOUNDARY = f"{AMSTERDAM_CALLS}/call_new_account_state_gas_boundary.json"
 AMSTERDAM_JUMPDEST = (
     "fixtures/state_tests/for_amsterdam/amsterdam/eip8024_dupn_swapn_exchange/"
     "eip_vectors/vector_dupn_followed_by_jumpdest.json"
@@ -948,6 +972,26 @@ def test_pinned_calldata_floor_refunds(
     } == expected
 
 
+@pytest.mark.archive(catalogue.EXECUTION, SSTORE_REFUND_CAP_EQUALITY)
+def test_pinned_refund_equals_cap(archive: Path, observer: gas_coverage.Request) -> None:
+    name = (
+        "tests/amsterdam/eip8038_state_access_gas_cost_increase/test_sstore_refunds.py::"
+        "test_sstore_refund_cap_exact_equality[fork_Amsterdam-state_test]"
+    )
+    case = Case(
+        "execution-spec-tests", "", "Amsterdam", "state_test", name, SSTORE_REFUND_CAP_EQUALITY
+    )
+    rules = gas_coverage.replay_state(archive, case, observer)["glamsterdam"].gas_rules
+    # The refund counter and the cap are both 11,616 gas.
+    # The pinned receipt uses 46,464 gas, above the calldata floor of 15,000 gas.
+    # With no data, the floor is the EIP-2780 base cost of a call to another account.
+    assert {
+        rule: count
+        for rule, count in rules.items()
+        if rule.startswith(("transaction.calldata-floor.", "transaction.refund."))
+    } == {"transaction.calldata-floor.above-floor": 1, "transaction.refund.at-cap": 1}
+
+
 @pytest.mark.archive(catalogue.EXECUTION, SSTORE_RESTORATION)
 def test_pinned_sstore_restores_a_new_slot(archive: Path, observer: gas_coverage.Request) -> None:
     (name,) = json.loads((archive / SSTORE_RESTORATION).read_text())
@@ -1007,6 +1051,7 @@ def test_pinned_legacy_gas_branches(archive: Path, observer: gas_coverage.Reques
     ("network", "fork", "name", "path", "expected"),
     [
         # The child sends its balance to its caller, the warm transaction destination.
+        # The refund counter of 144,000 exceeds the cap of 67,581.
         pytest.param(
             "Berlin",
             "berlin",
@@ -1017,10 +1062,12 @@ def test_pinned_legacy_gas_branches(archive: Path, observer: gas_coverage.Reques
             {
                 "opcode.selfdestruct.warm-beneficiary": 1,
                 "opcode.selfdestruct.refund-credit": 1,
+                "transaction.refund.capped": 1,
             },
             id="berlin-warm",
         ),
         # The beneficiary is absent from the pre-state and has not been accessed.
+        # The refund of 24,000 stays below the cap of 26,801.
         pytest.param(
             "Berlin",
             "berlin",
@@ -1031,6 +1078,7 @@ def test_pinned_legacy_gas_branches(archive: Path, observer: gas_coverage.Reques
                 "opcode.selfdestruct.cold-beneficiary-surcharge": 1,
                 "opcode.selfdestruct.new-account-execution-charge": 1,
                 "opcode.selfdestruct.refund-credit": 1,
+                "transaction.refund.below-cap": 1,
             },
             id="berlin-cold-new-account",
         ),
@@ -1046,6 +1094,8 @@ def test_pinned_legacy_gas_branches(archive: Path, observer: gas_coverage.Reques
                 "opcode.selfdestruct.cold-beneficiary-surcharge": 1,
                 "opcode.selfdestruct.new-account-execution-charge": 1,
                 "opcode.selfdestruct.new-account-state-charge": 1,
+                "transaction.calldata-floor.above-floor": 1,
+                "transaction.refund.none": 1,
             },
             id="amsterdam-cold-new-account",
         ),
@@ -1057,7 +1107,11 @@ def test_pinned_legacy_gas_branches(archive: Path, observer: gas_coverage.Reques
             "test_state_gas_selfdestruct.py::test_selfdestruct_existing_beneficiary_no_state_gas"
             "[fork_Amsterdam-blockchain_test_from_state_test]",
             AMSTERDAM_SELFDESTRUCT_EXISTING,
-            {"opcode.selfdestruct.cold-beneficiary-surcharge": 1},
+            {
+                "opcode.selfdestruct.cold-beneficiary-surcharge": 1,
+                "transaction.calldata-floor.above-floor": 1,
+                "transaction.refund.none": 1,
+            },
             id="amsterdam-cold-existing-account",
         ),
     ],
@@ -1074,10 +1128,10 @@ def test_pinned_selfdestruct_branches(
     case = Case("execution-spec-tests", "", network, "blockchain_test", name, path)
     counts = gas_coverage.replay_blockchain(archive, case, observer)[fork]
     assert counts.blocks == 1
+    # The refund label is recorded only above the calldata floor, so the floor label is pinned too.
+    prefixes = ("opcode.selfdestruct.", "transaction.calldata-floor.", "transaction.refund.")
     assert {
-        rule: count
-        for rule, count in counts.gas_rules.items()
-        if rule.startswith("opcode.selfdestruct.")
+        rule: count for rule, count in counts.gas_rules.items() if rule.startswith(prefixes)
     } == expected
 
 
@@ -1129,6 +1183,7 @@ def test_complete_inventory_at_each_execution_fork(observer: gas_coverage.Reques
         opcode.create.skipped-before-grant opcode.selfdestruct.refund-credit
         transaction.base.fixed transaction.data.zero-byte transaction.data.nonzero-byte
         transaction.refund.none transaction.refund.below-cap transaction.refund.at-cap
+        transaction.refund.capped
     """.split()
     )
     phases = [
@@ -1213,23 +1268,185 @@ def test_complete_inventory_at_each_execution_fork(observer: gas_coverage.Reques
         index = rank
 
 
-@pytest.mark.archive(catalogue.EXECUTION, BERLIN_CALL, AMSTERDAM_CALL)
-def test_skipped_calls_report_the_paid_grant(archive: Path, observer: gas_coverage.Request) -> None:
-    # The Berlin caller requests GAS. The Amsterdam caller first requests zero, then 12106.
-    # Each CALL has empty input and output ranges, so it grows no memory.
-    # The Amsterdam caller makes two CALLs, so it counts two accesses within the size.
-    for network, fork, path, requested, capped, within_size in (
-        ("Berlin", "berlin", BERLIN_CALL, 0, 1, 1),
-        ("Amsterdam", "glamsterdam", AMSTERDAM_CALL, 2, 0, 2),
+@pytest.mark.archive(catalogue.EXECUTION, BERLIN_CALL)
+def test_berlin_skipped_call_returns_capped_grant(
+    archive: Path, observer: gas_coverage.Request
+) -> None:
+    # The caller requests GAS for a one-wei transfer its balance cannot fund.
+    (name,) = as_object(load(archive / BERLIN_CALL))
+    case = Case("execution-spec-tests", "", "Berlin", "state_test", name, BERLIN_CALL)
+    rules = gas_coverage.replay_state(archive, case, observer)["berlin"].gas_rules
+    assert {
+        rule: count
+        for rule, count in rules.items()
+        if rule.startswith(("opcode.call.", "opcode.memory."))
+    } == {
+        "opcode.call.cold-target": 1,
+        "opcode.call.value-charge": 1,
+        "opcode.call.value-stipend": 1,
+        "opcode.call.capped-gas-grant": 1,
+        "opcode.call.grant-returned-without-child": 1,
+        "opcode.memory.within-size": 1,
+    }
+
+
+@pytest.mark.archive(catalogue.EXECUTION, BERLIN_CALL_NEW_ACCOUNT)
+def test_berlin_call_pays_new_account_execution_gas(
+    archive: Path, observer: gas_coverage.Request
+) -> None:
+    # Both value CALLs target the initially absent and warm ECRECOVER account.
+    # The first child gets only the stipend and runs out of gas, so the value transfer rolls back.
+    name = (
+        "tests/spurious_dragon/eip161_state_trie_clearing/test_touched_account_emptiness.py"
+        "::test_call_new_account_charge_after_precompile_touch"
+        "[fork_Berlin-state_test-touch_none-ecrecover]"
+    )
+    case = Case("execution-spec-tests", "", "Berlin", "state_test", name, BERLIN_CALL_NEW_ACCOUNT)
+    rules = gas_coverage.replay_state(archive, case, observer)["berlin"].gas_rules
+    assert {rule: count for rule, count in rules.items() if rule.startswith("opcode.call.")} == {
+        "opcode.call.warm-target": 2,
+        "opcode.call.value-charge": 2,
+        "opcode.call.value-stipend": 2,
+        "opcode.call.new-account-execution-charge": 2,
+        "opcode.call.requested-gas-grant": 2,
+    }
+
+
+@pytest.mark.archive(catalogue.EXECUTION, AMSTERDAM_CALL)
+def test_amsterdam_skipped_call_returns_reservoir(
+    archive: Path, observer: gas_coverage.Request
+) -> None:
+    # The unfunded transfer requests zero gas.
+    # The next call requests 12106 and writes a slot.
+    (name,) = as_object(load(archive / AMSTERDAM_CALL))
+    case = Case("execution-spec-tests", "", "Amsterdam", "state_test", name, AMSTERDAM_CALL)
+    rules = gas_coverage.replay_state(archive, case, observer)["glamsterdam"].gas_rules
+    assert {
+        rule: count
+        for rule, count in rules.items()
+        if rule.startswith(("opcode.call.", "opcode.memory."))
+    } == {
+        "opcode.call.cold-target": 2,
+        "opcode.call.value-charge": 1,
+        "opcode.call.value-stipend": 1,
+        "opcode.call.requested-gas-grant": 2,
+        "opcode.call.grant-returned-without-child": 1,
+        "opcode.memory.within-size": 2,
+    }
+
+
+@pytest.mark.archive(catalogue.EXECUTION, PRAGUE_DEPTH_CALL)
+def test_call_at_depth_limit_returns_grant(archive: Path, observer: gas_coverage.Request) -> None:
+    # The account holds 1034 wei and calls itself with values from 1 through 1025 wei.
+    # The call at depth 1024 returns its grant.
+    (name,) = as_object(load(archive / PRAGUE_DEPTH_CALL))
+    case = Case("execution-spec-tests", "", "Prague", "state_test", name, PRAGUE_DEPTH_CALL)
+    rules = gas_coverage.replay_state(archive, case, observer)["pectra"].gas_rules
+    assert {rule: count for rule, count in rules.items() if rule.startswith("opcode.call.")} == {
+        "opcode.call.warm-target": 1025,
+        "opcode.call.value-charge": 1025,
+        "opcode.call.value-stipend": 1025,
+        "opcode.call.capped-gas-grant": 1025,
+        "opcode.call.grant-returned-without-child": 1,
+    }
+
+
+@pytest.mark.archive(catalogue.EXECUTION, PRAGUE_DELEGATED_CALLS, AMSTERDAM_DELEGATED_CALLS)
+@pytest.mark.parametrize("opcode", ["CALL", "CALLCODE", "DELEGATECALL", "STATICCALL"])
+def test_calls_report_delegate_access(
+    archive: Path, observer: gas_coverage.Request, opcode: str
+) -> None:
+    for network, fork, path in (
+        ("Prague", "pectra", PRAGUE_DELEGATED_CALLS),
+        ("Amsterdam", "glamsterdam", AMSTERDAM_DELEGATED_CALLS),
     ):
-        (name,) = json.loads((archive / path).read_text())
-        case = Case("execution-spec-tests", "", network, "state_test", name, path)
-        rules = gas_coverage.replay_state(archive, case, observer)[fork].gas_rules
-        assert rules["opcode.call.grant-returned-without-child"] == 1
-        assert rules["opcode.call.requested-gas-grant"] == requested
-        assert rules["opcode.call.capped-gas-grant"] == capped
-        assert rules["opcode.memory.expand"] == 0
-        assert rules["opcode.memory.within-size"] == within_size
+        prefix = (
+            "tests/prague/eip7702_set_code_tx/test_set_code_txs.py"
+            "::test_set_code_address_and_authority_warm_state_call_types"
+            f"[fork_{network}-call_opcode_{opcode}-state_test-"
+        )
+        # Authorization warms the authority.
+        # The first call or delegate access warms the delegate.
+        for order, access in (
+            (
+                "call_authority_first_then_set_code_address",
+                {"opcode.call.warm-target": 2, "opcode.call.cold-delegate": 1},
+            ),
+            (
+                "call_set_code_address_first_then_authority",
+                {
+                    "opcode.call.cold-target": 1,
+                    "opcode.call.warm-target": 1,
+                    "opcode.call.warm-delegate": 1,
+                },
+            ),
+        ):
+            name = f"{prefix}{order}]"
+            case = Case("execution-spec-tests", "", network, "state_test", name, path)
+            rules = gas_coverage.replay_state(archive, case, observer)[fork].gas_rules
+            assert {
+                rule: count for rule, count in rules.items() if rule.startswith("opcode.call.")
+            } == {**access, "opcode.call.capped-gas-grant": 2}, name
+
+
+@pytest.mark.archive(catalogue.EXECUTION, PRAGUE_SELF_DELEGATED_CALL)
+def test_call_warms_target_before_self_delegation(
+    archive: Path, observer: gas_coverage.Request
+) -> None:
+    # The target already delegates to itself and is cold when the CALL starts.
+    name = (
+        "tests/prague/eip7702_set_code_tx/test_gas.py"
+        "::test_self_set_code_cost[fork_Prague-state_test-pre_authorized_True]"
+    )
+    case = Case(
+        "execution-spec-tests", "", "Prague", "state_test", name, PRAGUE_SELF_DELEGATED_CALL
+    )
+    rules = gas_coverage.replay_state(archive, case, observer)["pectra"].gas_rules
+    assert {rule: count for rule, count in rules.items() if rule.startswith("opcode.call.")} == {
+        "opcode.call.cold-target": 1,
+        "opcode.call.warm-delegate": 1,
+        "opcode.call.requested-gas-grant": 1,
+    }
+
+
+@pytest.mark.archive(catalogue.EXECUTION, AMSTERDAM_CALL_BOUNDARY)
+@pytest.mark.parametrize(("coinbase", "access"), [(False, "cold"), (True, "warm")])
+@pytest.mark.parametrize("budget", ["exact_fit", "one_short"])
+def test_call_new_account_charge_boundary(
+    archive: Path, observer: gas_coverage.Request, coinbase: bool, access: str, budget: str
+) -> None:
+    name = (
+        "tests/amsterdam/eip8037_state_creation_gas_cost_increase/test_state_gas_call.py"
+        f"::test_call_new_account_state_gas_boundary[fork_Amsterdam-state_test-"
+        f"recipient_is_coinbase_{coinbase}-{budget}]"
+    )
+    case = Case(
+        "execution-spec-tests", "", "Amsterdam", "state_test", name, AMSTERDAM_CALL_BOUNDARY
+    )
+    counts = gas_coverage.replay_state(archive, case, observer)["glamsterdam"]
+    assert counts.state_transactions == 1
+    rules = {
+        rule: count
+        for rule, count in counts.gas_rules.items()
+        if rule.startswith(("opcode.call.", "opcode.memory."))
+    }
+    if budget == "exact_fit":
+        # The CALL grants the stipend to an empty child and transfers one wei.
+        assert rules == {
+            f"opcode.call.{access}-target": 1,
+            "opcode.call.value-charge": 1,
+            "opcode.call.new-account-state-charge": 1,
+            "opcode.call.value-stipend": 1,
+            "opcode.call.requested-gas-grant": 1,
+            "opcode.memory.within-size": 1,
+        }
+    else:
+        # The caller is one gas short of completing the charge and halts at the CALL.
+        args, _ = runners.state_test_input(archive, case)
+        call = as_object(parse(transactions.trace_eip3155(*args)[-2]))
+        assert (as_int(call, "depth"), as_int(call, "pc"), as_int(call, "op")) == (1, 33, 0xF1)
+        assert as_str(call, "error") == "out of gas"
+        assert rules == {}
 
 
 @pytest.mark.archive(catalogue.EXECUTION, AMSTERDAM_JUMPDEST, DENCUN_TLOAD)

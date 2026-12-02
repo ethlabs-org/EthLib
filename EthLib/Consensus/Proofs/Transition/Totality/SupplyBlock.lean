@@ -5,19 +5,16 @@ public import EthLib.Consensus.Proofs.Transition.Totality.Bound
 public import EthLib.Consensus.Transition.StateTransition
 import EthLib.Consensus.Proofs.Accessors
 import EthLib.Consensus.Proofs.Mutators
-import EthLib.Consensus.Proofs.PayloadTimeliness
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.Block
 import EthLib.Consensus.Proofs.Transition.BlockRewards
 import EthLib.Consensus.Proofs.Transition.BuilderRequests
 import EthLib.Consensus.Proofs.Transition.Committees
-import EthLib.Consensus.Proofs.Transition.Execution
 import EthLib.Consensus.Proofs.Transition.FfgStake
 public import EthLib.Consensus.Proofs.Transition.Invariants
 public import EthLib.Consensus.Proofs.Transition.ParticipationFrames
 import EthLib.Consensus.Proofs.Transition.Operations
 import EthLib.Consensus.Proofs.Transition.ParentPayload
-import EthLib.Consensus.Proofs.Transition.Payload
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.Totality.EpochBeforeAltair
@@ -275,20 +272,15 @@ private theorem fixed_exitChurn {s t : BeaconState preset fork} {electra : .pect
     {balance : Gwei} {epoch : Epoch}
     (ok : computeExitEpochAndUpdateChurn config s electra balance = .ok (t, epoch)) :
     Fixed s t := by
-  simp only [computeExitEpochAndUpdateChurn, bind_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨_, _, _, _, _, _, ok⟩ := ok
-  cases ok
+  -- The result is a pair, so the equation is taken apart by its components.
+  obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps ok
   exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 private theorem fixed_consolidationChurn {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {balance : Gwei} {epoch : Epoch}
     (ok : computeConsolidationEpochAndUpdateChurn config s electra balance = .ok (t, epoch)) :
     Fixed s t := by
-  simp only [computeConsolidationEpochAndUpdateChurn, bind_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨_, _, _, _, _, _, ok⟩ := ok
-  cases ok
+  obtain ⟨_, ⟨⟩⟩ := computeConsolidationEpochAndUpdateChurn_steps ok
   exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 private theorem fixed_partialWithdrawal {s t : BeaconState preset fork}
@@ -328,7 +320,8 @@ private theorem fixed_voluntaryExit {s t : BeaconState preset fork}
 private theorem fixed_blsChange {s t : BeaconState preset fork}
     {signed : SignedBLSToExecutionChange}
     (ok : processBlsToExecutionChange config checks s signed = .ok t) : Fixed s t := by
-  obtain ⟨_, _, _, _, _, set⟩ := processBlsToExecutionChange_ok ok
+  obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok ok
+  have set := run.nextOk
   exact fixed_setValidator set
 
 private theorem fixed_header {s t : BeaconState preset fork} {block : BeaconBlock preset fork}
@@ -346,12 +339,6 @@ private theorem fixed_eth1 {s t : BeaconState preset fork} {before : fork < .heg
     Fixed s t := by
   obtain ⟨_, _, rest⟩ := processEth1Data_eq ok
   exact ⟨by rw [← rest], by rw [← rest], by rw [← rest], by rw [← rest], by rw [← rest]⟩
-
-private theorem fixed_payloadAttestation {s t : BeaconState preset fork}
-    {gloas : .glamsterdam ≤ fork} {attestation : PayloadAttestation preset}
-    (ok : processPayloadAttestation config checks s gloas attestation = .ok t) : Fixed s t := by
-  rw [processPayloadAttestation_eq ok]
-  exact Fixed.refl _
 
 end Fixed
 
@@ -476,27 +463,9 @@ private theorem rise_withdrawals {s t : BeaconState preset fork} {capella : .sha
 private theorem rise_blockExecution {engine : ExecutionEngine preset fork}
     {s t : BeaconState preset fork} {body : BeaconBlockBody preset fork}
     {bellatrix : .bellatrix ≤ fork}
-    (ok : processBlockExecution config checks engine s body bellatrix = .ok t) : Rise 0 s t := by
-  have payload {a b : BeaconState preset fork}
-      {execution : .bellatrix ≤ fork ∧ fork < .glamsterdam}
-      (paid : processExecutionPayload config engine a body execution = .ok b) : Rise 0 a b := by
-    obtain ⟨_, _, _, rfl⟩ := processExecutionPayload_ok paid
-    exact Fixed.rise ⟨rfl, rfl, rfl, rfl, rfl⟩
-  unfold processBlockExecution at ok
-  split at ok
-  · simp only [bind_ok_iff] at ok
-    obtain ⟨_, withdrawn, bid⟩ := ok
-    obtain ⟨_, rfl⟩ := processExecutionPayloadBid_eq bid
-    exact (rise_withdrawals withdrawn).trans (Fixed.rise ⟨rfl, rfl, rfl, rfl, rfl⟩)
-  split at ok
-  · simp only [bind_ok_iff] at ok
-    obtain ⟨_, withdrawn, paid⟩ := ok
-    exact (rise_withdrawals withdrawn).trans (payload paid)
-  · dsimp only at ok
-    split at ok
-    · exact payload ok
-    · cases ok
-      exact Rise.refl _
+    (ok : processBlockExecution config checks engine s body bellatrix = .ok t) : Rise 0 s t :=
+  processBlockExecution_of_writes (Rise 0) (Rise.refl _) (fun one two => one.trans two)
+    rise_withdrawals (fun _ _ => Fixed.rise ⟨rfl, rfl, rfl, rfl, rfl⟩) ok
 
 /-- The payload of the parent brings the amounts of its deposit requests. -/
 private theorem rise_parentPayload {s t : BeaconState preset fork}
@@ -565,11 +534,8 @@ private theorem rise_slashValidator {a b : BeaconState preset fork} {i : Validat
   have second := increase_facts run.lastOk
   -- Cancelling the payments of builders keeps the supply and the slashed balances.
   have cancelled : b.slashings = run.last.slashings ∧ supply b = supply run.last := by
-    subst done
-    unfold SlashValidatorRun.result
-    split
-    · exact ⟨rfl, rfl⟩
-    · exact ⟨rfl, rfl⟩
+    rw [done, run.result_writes]
+    exact ⟨rfl, rfl⟩
   have share := proposerShare_le run.rewardOk
   -- The slashed balances rise by the effective balance of the validator.
   have readOk := run.slashedOk
@@ -716,27 +682,15 @@ private theorem rise_deposit {s t : BeaconState preset fork} {before : fork < .h
 private theorem rise_proposerSlashing {a b : BeaconState preset fork}
     {slashing : ProposerSlashing}
     (ok : processProposerSlashing config checks a slashing = .ok b) : Rise 0 a b := by
-  simp only [processProposerSlashing, bind_ok_iff, ensure_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, slashed⟩ := ok
+  have slashed := slashValidator_of_processProposerSlashing ok
   exact rise_slashValidator slashed
 
 private theorem rise_attesterSlashing {a b : BeaconState preset fork}
     {slashing : AttesterSlashing preset fork}
     (ok : processAttesterSlashing config checks a slashing = .ok b) : Rise 0 a b := by
-  simp only [processAttesterSlashing, bind_ok_iff, ensure_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, folded, _, _, rfl⟩ := ok
-  refine foldlM_ok_invariant (fun step : BeaconState preset fork × Bool => Rise 0 a step.1)
-    (fun step _ _ before ok => ?_) (Rise.refl a) folded
-  obtain ⟨middle, slashedAny⟩ := step
-  simp only [slashIfSlashable, bind_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨_, found, ok⟩ := ok
-  split at ok
-  · simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at ok
-    obtain ⟨_, slashed, rfl⟩ := ok
-    exact before.trans (rise_slashValidator slashed)
-  · cases ok
-    exact before
+  have folded := foldlM_slashIfSlashable_of_processAttesterSlashing ok
+  exact foldlM_slashIfSlashable_rel (Rise 0) Rise.refl .trans
+    (fun _ _ slashed => rise_slashValidator slashed) folded
 
 end Moves
 
@@ -816,28 +770,9 @@ private theorem flags_blockExecution {engine : ExecutionEngine preset fork}
     {s t : BeaconState preset fork} {body : BeaconBlockBody preset fork}
     {bellatrix : .bellatrix ≤ fork}
     (ok : processBlockExecution config checks engine s body bellatrix = .ok t) :
-    ParticipationKept s t := by
-  have payload {a b : BeaconState preset fork}
-      {execution : .bellatrix ≤ fork ∧ fork < .glamsterdam}
-      (paid : processExecutionPayload config engine a body execution = .ok b) :
-      ParticipationKept a b := by
-    obtain ⟨_, _, _, rfl⟩ := processExecutionPayload_ok paid
-    exact ⟨rfl, rfl⟩
-  unfold processBlockExecution at ok
-  split at ok
-  · simp only [bind_ok_iff] at ok
-    obtain ⟨_, withdrawn, bid⟩ := ok
-    obtain ⟨_, rfl⟩ := processExecutionPayloadBid_eq bid
-    exact (flags_withdrawals withdrawn).trans ⟨rfl, rfl⟩
-  split at ok
-  · simp only [bind_ok_iff] at ok
-    obtain ⟨_, withdrawn, paid⟩ := ok
-    exact (flags_withdrawals withdrawn).trans (payload paid)
-  · dsimp only at ok
-    split at ok
-    · exact payload ok
-    · cases ok
-      exact ParticipationKept.refl _
+    ParticipationKept s t :=
+  processBlockExecution_of_writes ParticipationKept (ParticipationKept.refl _)
+    (fun one two => one.trans two) flags_withdrawals (fun _ _ => ⟨rfl, rfl⟩) ok
 
 private theorem flags_parentPayload {s t : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
@@ -881,39 +816,23 @@ private theorem flags_slashValidator {a b : BeaconState preset fork} {i : Valida
   have earlier := (fixed_exit run.exitedOk).trans (fixed_setValidator run.markedOk)
   refine earlier.flags.trans <| (flags_decrease run.loweredOk).trans <|
     (flags_increase run.raisedOk).trans <| (flags_increase run.lastOk).trans ?_
-  subst done
-  unfold SlashValidatorRun.result
-  split
-  · exact ⟨rfl, rfl⟩
-  · exact ParticipationKept.refl _
+  rw [done, run.result_writes]
+  exact ⟨rfl, rfl⟩
 
 /-- A proposer slashing keeps both lists of flags. -/
 theorem flags_proposerSlashing {a b : BeaconState preset fork}
     {slashing : ProposerSlashing}
     (ok : processProposerSlashing config checks a slashing = .ok b) : ParticipationKept a b := by
-  simp only [processProposerSlashing, bind_ok_iff, ensure_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, slashed⟩ := ok
+  have slashed := slashValidator_of_processProposerSlashing ok
   exact flags_slashValidator slashed
 
 /-- An attester slashing keeps both lists of flags. -/
 theorem flags_attesterSlashing {a b : BeaconState preset fork}
     {slashing : AttesterSlashing preset fork}
     (ok : processAttesterSlashing config checks a slashing = .ok b) : ParticipationKept a b := by
-  simp only [processAttesterSlashing, bind_ok_iff, ensure_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, folded, _, _, rfl⟩ := ok
-  refine foldlM_ok_invariant
-    (fun step : BeaconState preset fork × Bool => ParticipationKept a step.1)
-    (fun step _ _ before ok => ?_) (ParticipationKept.refl a) folded
-  obtain ⟨middle, slashedAny⟩ := step
-  simp only [slashIfSlashable, bind_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨_, found, ok⟩ := ok
-  split at ok
-  · simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at ok
-    obtain ⟨_, slashed, rfl⟩ := ok
-    exact before.trans (flags_slashValidator slashed)
-  · cases ok
-    exact before
+  have folded := foldlM_slashIfSlashable_of_processAttesterSlashing ok
+  exact foldlM_slashIfSlashable_rel ParticipationKept ParticipationKept.refl .trans
+    (fun _ _ slashed => flags_slashValidator slashed) folded
 
 /-- The steps before the operations keep the participation flags. -/
 theorem flags_operationsInput {engine : ExecutionEngine preset fork}
@@ -986,7 +905,7 @@ theorem flagsBelow_deposit {s t : BeaconState preset fork} {before : fork < .heg
     have below' : i < u.validators.data.size := by rw [validators]; exact below
     have step := flagsBelow_add addedOk altair i below'
     exact ⟨by rw [later.1, step.1, flags.1], by rw [later.2, step.2, flags.2]⟩
-  rcases applyDeposit_cases applied with rfl | ⟨_, _, _, rfl | addedOk, rfl⟩ | ⟨_, applied⟩
+  rcases applyDeposit_cases applied with rfl | ⟨_, _, _, rfl | ⟨-, addedOk⟩, -, rfl⟩ | ⟨_, applied⟩
   · exact kept (ParticipationKept.refl _) altair j inside
   · exact kept ⟨rfl, rfl⟩ altair j inside
   · exact added addedOk ⟨rfl, rfl⟩ altair j inside
@@ -1550,21 +1469,16 @@ private theorem rise_operations {input last : BeaconState preset fork}
   unfold processOperations at computed
   split at computed
   · rename_i gloas
-    unfold processOperationsGloas at computed
-    simp only [bind_ok_iff, ← Array.foldlM_toList] at computed
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, proposersOk, _, attestersOk, _,
-      attestedOk, _, exitsOk, _, changesOk, paid⟩ := computed
-    refine ⟨_, _, _, proposersOk, attestersOk, attestedOk,
-      rise_slashings proposersOk attestersOk, ?_⟩
+    obtain ⟨run, rfl⟩ := processOperationsGloas_steps computed
+    rw [run.result_eq_changed]
+    refine ⟨_, _, _, run.proposerSlashedOk, run.attesterSlashedOk, run.attestedOk,
+      rise_slashings run.proposerSlashedOk run.attesterSlashedOk, ?_⟩
     have whole :=
-      (Rise.foldlM_zero (fun _ _ _ ok => (fixed_voluntaryExit ok).rise) exitsOk).trans <|
-      (Rise.foldlM_zero (fun _ _ _ ok => (fixed_blsChange ok).rise) changesOk).trans
-        (Rise.foldlM_zero (fun _ _ _ ok => (fixed_payloadAttestation ok).rise) paid)
+      (Rise.foldlM_zero (fun _ _ _ ok => (fixed_voluntaryExit ok).rise) run.exitedOk).trans
+        (Rise.foldlM_zero (fun _ _ _ ok => (fixed_blsChange ok).rise) run.changedOk)
     refine ⟨whole.mono (Nat.zero_le _), ?_⟩
-    exact (Tail.foldlM (fun _ _ _ ok => exitTail ok) exitsOk).trans <|
-      (Tail.foldlM (fun _ _ _ ok => changeTail ok) changesOk).trans
-        (Tail.foldlM (fun _ _ _ ok => by rw [processPayloadAttestation_eq ok]; exact Tail.refl _)
-          paid)
+    exact (Tail.foldlM (fun _ _ _ ok => exitTail ok) run.exitedOk).trans
+      (Tail.foldlM (fun _ _ _ ok => changeTail ok) run.changedOk)
   rename_i gloas
   simp only [bind_ok_iff, ensure_ok_iff, ← Array.foldlM_toList] at computed
   obtain ⟨_, _, _, _, _, proposersOk, _, attestersOk, _, attestedOk, _, depositedOk, exited,
@@ -1702,49 +1616,52 @@ private theorem rise_syncAggregate {altair : .altair ≤ fork} {aggregate : Sync
       Rise (preset.SYNC_COMMITTEE_SIZE.toNat * (participantReward preset total perIncrement +
         participantReward preset total perIncrement * PROPOSER_WEIGHT.toNat /
           (WEIGHT_DENOMINATOR.toNat - PROPOSER_WEIGHT.toNat))) last after := by
-  unfold processSyncAggregate at computed
+  obtain ⟨run, rfl⟩ := processSyncAggregate_ok computed
+  have shareOk := run.proposerRewardOk
   simp only [syncProposerReward, bind_ok_iff, liftAccessor_ok, liftArith,
-    mapError_ok_iff] at computed
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, reward, rewardOk, proposerReward, proposerRewardOk,
-    members, membersOk, folded⟩ := computed
-  obtain ⟨scaled, scaledOk, proposerRewardOk⟩ := proposerRewardOk
+    mapError_ok_iff] at shareOk
+  obtain ⟨scaled, scaledOk, proposerRewardOk⟩ := shareOk
   rw [Uint64.mulChecked_ok_iff] at scaledOk
   rw [Uint64.divChecked_ok_iff] at proposerRewardOk
   obtain ⟨total, perIncrement, totalOk, perIncrementOk, -, rewardValue⟩ :=
-    syncParticipantReward_ok rewardOk
+    syncParticipantReward_ok run.rewardOk
   refine ⟨total, perIncrement, totalOk, perIncrementOk, ?_⟩
+  have folded := run.nextOk
   rw [← Array.foldlM_toList] at folded
   -- Each member pays at most the reward to itself and the share to the proposer.
-  have each : ∀ (a : BeaconState preset fork) member b, applySyncReward reward proposerReward
-      (getBeaconProposerIndex last) a member = .ok b →
-        Rise (reward.toNat + proposerReward.toNat) a b := by
+  have each : ∀ (a : BeaconState preset fork) member b,
+      applySyncReward run.reward run.proposerReward (getBeaconProposerIndex last) a member =
+        .ok b →
+        Rise (run.reward.toNat + run.proposerReward.toNat) a b := by
     intro a member b ok
-    unfold applySyncReward at ok
-    split at ok
-    · simp only [bind_ok_iff, liftAccessor_ok] at ok
-      obtain ⟨raised, raisedOk, _, _, paid⟩ := ok
-      have one := increase_facts raisedOk
-      have two := increase_facts paid
-      exact Rise.of_le (two.1.trans one.1) (by omega)
-    · have low := decrease_facts (liftAccessor_ok.mp ok)
+    cases signed : member.2
+    · have low := decrease_facts ((applySyncReward_ok_iff_of_unsigned signed).mp ok)
       exact Rise.of_le low.1 (by omega)
-  have whole := Rise.foldlM (amount := fun _ => reward.toNat + proposerReward.toNat) each folded
+    · obtain ⟨step, rfl⟩ := applySyncReward_ok_of_signed signed ok
+      -- The arithmetic must see the result and the state after the share as one term.
+      unfold SignedSyncRewardRun.result
+      have one := increase_facts step.raisedOk
+      have two := increase_facts step.paidOk
+      exact Rise.of_le (two.1.trans one.1) (by omega)
+  have whole :=
+    Rise.foldlM (amount := fun _ => run.reward.toNat + run.proposerReward.toNat) each folded
   refine whole.mono ?_
   -- The members are the keys of the committee, one for each of its seats.
   have onList : (last.currentSyncCommittee altair).value.pubkeys.toArray.toList.mapM
-      (validatorIndexOfPubkey last) = .ok members.toList := by
-    rw [← Array.toList_mapM, membersOk]
+      (validatorIndexOfPubkey last) = .ok run.members.toList := by
+    rw [← Array.toList_mapM, run.membersOk]
     rfl
   have length := mapM_ok_length onList
-  have seats : (members.zip aggregate.syncCommitteeBits.bits.toArray).toList.length ≤
+  have seats : (run.members.zip aggregate.syncCommitteeBits.bits.toArray).toList.length ≤
       preset.SYNC_COMMITTEE_SIZE.toNat := by
     simp only [Array.toList_zip, List.length_zip, Array.length_toList] at length ⊢
     simp only [Vector.size_toArray] at length
     omega
-  have shares : reward.toNat + proposerReward.toNat = participantReward preset total perIncrement +
-      participantReward preset total perIncrement * PROPOSER_WEIGHT.toNat /
-        (WEIGHT_DENOMINATOR.toNat - PROPOSER_WEIGHT.toNat) := by
-    have participant : reward.toNat = participantReward preset total perIncrement := by
+  have shares : run.reward.toNat + run.proposerReward.toNat =
+      participantReward preset total perIncrement +
+        participantReward preset total perIncrement * PROPOSER_WEIGHT.toNat /
+          (WEIGHT_DENOMINATOR.toNat - PROPOSER_WEIGHT.toNat) := by
+    have participant : run.reward.toNat = participantReward preset total perIncrement := by
       rw [rewardValue, participantReward, Nat.mul_comm perIncrement.toNat]
     rw [proposerRewardOk.2, scaledOk.2, participant]
     rfl
@@ -2165,24 +2082,22 @@ private theorem slashed_requestsStart {input last changed : BeaconState preset f
   by_cases gloas : .glamsterdam ≤ fork
   · obtain ⟨_, _, _, _, _, proposersOk, attestersOk, attestedOk, depositedOk, exitsOk,
       changesOk⟩ := reached
-    unfold processOperations processOperationsGloas at computed
-    simp only [gloas, before, ↓reduceDIte, bind_ok_iff, ensure_ok_iff, ← Array.foldlM_toList]
-      at computed
-    obtain ⟨_, empty, _, _, _, _, _, _, _, _, _, _, _, _, _, proposers, _, attesters, _, attested,
-      _, exits, _, changes, paid⟩ := computed
+    obtain ⟨run, rfl⟩ := processOperations_steps_of_gloas gloas computed
     -- From Gloas the block holds no deposit, so the requests start after the changes.
-    rw [Array.toList_eq_nil_iff.mpr (Array.size_eq_zero_iff.mp empty)] at depositedOk
+    rw [Array.toList_eq_nil_iff.mpr (Array.size_eq_zero_iff.mp (run.noDeposit before))]
+      at depositedOk
     simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at depositedOk
     subst depositedOk
     unfold processBlsToExecutionChanges at changesOk
     have capella : .shapella ≤ fork := Nat.le_trans (by decide) gloas
     simp only [capella, ↓reduceDIte, ← Array.foldlM_toList] at changesOk
-    cases proposers.symm.trans proposersOk
-    cases attesters.symm.trans attestersOk
-    cases attested.symm.trans attestedOk
-    cases exits.symm.trans exitsOk
-    cases changes.symm.trans changesOk
-    exact (Rise.foldlM_zero (fun _ _ _ ok => (fixed_payloadAttestation ok).rise) paid).1
+    cases run.proposerSlashedOk.symm.trans proposersOk
+    cases run.attesterSlashedOk.symm.trans attestersOk
+    cases run.attestedOk.symm.trans attestedOk
+    cases run.exitedOk.symm.trans exitsOk
+    cases run.changedOk.symm.trans changesOk
+    -- The operations end in the state after the changes, where the requests start.
+    exact (congrArg slashedBalanceSum run.result_eq_changed).ge
   by_cases electra : .pectra ≤ fork
   · obtain ⟨_, reached', requested⟩ := processOperations_requestsStart electra gloas computed
     cases requestsStart_unique reached' reached

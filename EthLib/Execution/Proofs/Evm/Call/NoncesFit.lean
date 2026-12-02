@@ -64,30 +64,16 @@ private theorem nonceLe_modifyState_rev {tx tx' : TransactionState} {address : A
   · rw [hother other hne]
     exact Nat.le_refl _
 
-/-- A debit keeps the nonce. -/
-private theorem nonce_debit_le {address : Address} {amount : U256} {account account' : Account}
-    (h : Account.debit address amount account = .ok account') :
-    account'.nonce ≤ account.nonce := by
-  unfold Account.debit at h
-  split at h <;> cases h
-  exact Nat.le_refl _
-
-/-- A credit keeps the nonce. -/
-private theorem nonce_credit_le {address : Address} {amount : U256} {account account' : Account}
-    (h : Account.credit address amount account = .ok account') :
-    account'.nonce ≤ account.nonce := by
-  unfold Account.credit at h
-  split at h <;> cases h
-  exact Nat.le_refl _
-
 /-- A move of ether raises no nonce. -/
 private theorem nonceLe_moveEther_rev {tx tx' : TransactionState} {sender recipient : Address}
     {amount : U256} (h : tx.moveEther fork sender recipient amount = .ok tx') :
     NonceLe tx' tx := by
   unfold TransactionState.moveEther at h
   obtain ⟨mid, h1, h2⟩ := Base.bind_ok_iff.mp h
-  exact (nonceLe_modifyState_rev (fun _ _ => nonce_credit_le) h2).trans
-    (nonceLe_modifyState_rev (fun _ _ => nonce_debit_le) h1)
+  exact (nonceLe_modifyState_rev
+    (fun _ _ hf => by rw [Account.credit_frame hf]; exact Nat.le_refl _) h2).trans
+    (nonceLe_modifyState_rev
+      (fun _ _ hf => by rw [Account.debit_frame hf]; exact Nat.le_refl _) h1)
 
 /-- A new balance raises no nonce. -/
 private theorem nonceLe_setAccountBalance_rev {tx tx' : TransactionState} {address : Address}
@@ -107,19 +93,16 @@ private theorem nonceLe_selfdestructTransfer_rev {tx tx' : TransactionState}
       exact nonceLe_moveEther_rev h1
   · obtain ⟨mid, h1, h⟩ := Base.bind_ok_iff.mp h
     exact (nonceLe_setAccountBalance_rev h).trans
-      (nonceLe_modifyState_rev (fun _ _ => nonce_credit_le) h1)
+      (nonceLe_modifyState_rev
+        (fun _ _ hf => by rw [Account.credit_frame hf]; exact Nat.le_refl _) h1)
 
 omit [GasMeter Meter] in
 /-- The end of a successful SELFDESTRUCT raises no nonce. -/
 private theorem nonceLe_finishSelfdestruct_rev {beneficiary : Address} {refund : Nat}
     {evm after : Evm fork Meter} (h : finishSelfdestruct fork beneficiary refund evm = .ok after) :
     NonceLe after.state evm.state := by
-  unfold finishSelfdestruct at h
-  split at h
-  · cases h
-  · obtain ⟨st, hst, h⟩ := Base.bind_ok_iff.mp h
-    cases h
-    exact nonceLe_selfdestructTransfer_rev (Base.mapError_ok_iff.mp hst)
+  obtain ⟨-, st, hst, rfl⟩ := finishSelfdestruct_eq_ok h
+  exact nonceLe_selfdestructTransfer_rev hst
 
 /-- A new code raises no nonce. -/
 private theorem nonceLe_setCode_rev {tx tx' : TransactionState} {address : Address}
@@ -216,7 +199,8 @@ theorem step_eq_child_create_nonce_le {evm caller : Evm fork Meter} {message : M
     {resume : Evm fork Meter → Except EvmError (Evm fork Meter)}
     (h : step fork evm = .ok (.child caller message resume)) (create : message.target = none) :
     (caller.state.getAccount message.currentTarget).nonce ≤ 1 := by
-  unfold Evm.step at h
+  unfold Evm.step Evm.stepWith at h
+  dsimp (config := { zeta := false }) only [id] at h
   split at h
   · dsimp only at h
     split at h
@@ -232,7 +216,8 @@ theorem step_eq_child_create_nonce_le {evm caller : Evm fork Meter} {message : M
           | some call =>
             simp only [hc, HOrElse.hOrElse, OrElse.orElse, Option.orElse, Option.some.injEq] at hm
             subst hm
-            cases op <;> simp only [callInstruction, Option.some.injEq, reduceCtorEq] at hc
+            cases op <;> simp only [callInstruction, callInstructionFor,
+              Option.some.injEq, reduceCtorEq] at hc
             all_goals first
               | (subst hc; exact absurd create (callStep_target_ne h))
               | (split at hc

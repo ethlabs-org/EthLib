@@ -2,6 +2,8 @@ module
 
 public import EthLib.Consensus.BuilderApi.AuthData
 public import EthLib.Base.Proofs.Bytes
+public import EthLib.Base.Proofs.Digits
+import EthLib.Base.Proofs.List
 
 /-!
 # Proofs: the default data of a builder from its URL
@@ -9,6 +11,8 @@ public import EthLib.Base.Proofs.Bytes
 Two URLs whose hosts are IPv6 literals give the same data exactly when they name the same address.
 
 More generally, two URLs that give the same data have the same host.
+
+A URL reads past its scheme exactly when it starts with an RFC 3986 §3.1 scheme and `://`.
 -/
 
 @[expose] public section
@@ -99,6 +103,74 @@ theorem parseHexGroup_hexGroup (g : UInt16) : parseHexGroup (hexGroup g) = some 
   simp only [parseHexGroup, hc, ite_false]
   rw [hexGroup, foldlM_toDigits]
   simp
+
+/-! ## Decimal octets -/
+
+/-- The reader of a decimal octet accepts exactly the decimal form of a number up to 255. -/
+theorem parseDecOctet_eq_some_iff (cs : List Char) (n : Nat) :
+    parseDecOctet cs = some n ↔ n ≤ 255 ∧ Nat.toDigits 10 n = cs := by
+  constructor
+  · intro h
+    simp only [parseDecOctet] at h
+    split at h
+    · cases h
+    rename_i hlen
+    rcases hall : cs.all Char.isDigit with _ | _
+    · simp [hall] at h
+    simp only [hall, ite_true] at h
+    split at h
+    rotate_left
+    · cases h
+    rename_i hv
+    cases h
+    refine ⟨hv, ?_⟩
+    simp only [List.all_eq_true] at hall
+    obtain _ | ⟨a, _ | ⟨b, _ | ⟨c, _ | ⟨d, rest⟩⟩⟩⟩ := cs
+    · simp at hlen
+    · obtain ⟨x, hx, rfl⟩ := Base.exists_digitChar (hall a (by simp))
+      simp [Nat.toNat_digitChar_sub_48_of_lt_ten hx, Nat.toDigits_of_lt_base hx]
+    · obtain ⟨x, hx, rfl⟩ := Base.exists_digitChar (hall a (by simp))
+      obtain ⟨y, hy, rfl⟩ := Base.exists_digitChar (hall b (by simp))
+      simp at hlen
+      simp only [List.foldl_cons, List.foldl_nil, Char.reduceToNat,
+        Nat.toNat_digitChar_sub_48_of_lt_ten hx, Nat.toNat_digitChar_sub_48_of_lt_ten hy]
+      rw [Nat.toDigits_of_base_le (by decide) (by omega), Nat.toDigits_of_lt_base (by omega)]
+      rw [show (0 * 10 + x) * 10 + y = x * 10 + y by omega,
+        show (x * 10 + y) / 10 = x by omega, show (x * 10 + y) % 10 = y by omega]
+      rfl
+    · obtain ⟨x, hx, rfl⟩ := Base.exists_digitChar (hall a (by simp))
+      obtain ⟨y, hy, rfl⟩ := Base.exists_digitChar (hall b (by simp))
+      obtain ⟨z, hz, rfl⟩ := Base.exists_digitChar (hall c (by simp))
+      simp at hlen
+      simp only [List.foldl_cons, List.foldl_nil, Char.reduceToNat,
+        Nat.toNat_digitChar_sub_48_of_lt_ten hx, Nat.toNat_digitChar_sub_48_of_lt_ten hy,
+        Nat.toNat_digitChar_sub_48_of_lt_ten hz] at hv ⊢
+      rw [Nat.toDigits_of_base_le (by decide) (by omega),
+        Nat.toDigits_of_base_le (by decide) (by omega), Nat.toDigits_of_lt_base (by omega)]
+      rw [show ((0 * 10 + x) * 10 + y) * 10 + z = (x * 10 + y) * 10 + z by omega,
+        show ((x * 10 + y) * 10 + z) / 10 / 10 = x by omega,
+        show ((x * 10 + y) * 10 + z) / 10 % 10 = y by omega,
+        show ((x * 10 + y) * 10 + z) % 10 = z by omega]
+      rfl
+    · simp at hlen
+  · rintro ⟨hn, rfl⟩
+    have hall : (Nat.toDigits 10 n).all Char.isDigit = true :=
+      List.all_eq_true.2 fun c hc => Nat.isDigit_of_mem_toDigits (by decide) (by decide) hc
+    have hlen : (Nat.toDigits 10 n).length ≤ 3 :=
+      (Nat.length_toDigits_le_iff (by decide) (by decide)).2 (by omega)
+    have hhead : ¬(1 < (Nat.toDigits 10 n).length ∧ (Nat.toDigits 10 n).head? = some '0') := by
+      rintro ⟨hl, hz⟩
+      rcases Nat.eq_zero_or_pos n with rfl | hpos
+      · simp at hl
+      · exact Base.head?_toDigits_ne_zero n hpos hz
+    have hval :
+        (Nat.toDigits 10 n).foldl (fun acc c => acc * 10 + (c.toNat - '0'.toNat)) 0 = n := by
+      rw [Base.foldl_decimal, Nat.ofDigitChars_ten_toDigits]
+    have hrej : ¬(Nat.toDigits 10 n = [] ∨ 3 < (Nat.toDigits 10 n).length ∨
+        (1 < (Nat.toDigits 10 n).length ∧ (Nat.toDigits 10 n).head? = some '0')) := by
+      simp only [Nat.toDigits_ne_nil, false_or, not_or]
+      exact ⟨by omega, hhead⟩
+    simp only [parseDecOctet, hrej, hall, hval, hn, ite_true, ite_false]
 
 /-! ## Splitting at a double colon -/
 
@@ -277,6 +349,52 @@ theorem compressIpv6_injective : Function.Injective compressIpv6 := by
   have hb := parseIpv6_compressIpv6 b
   rw [← h, parseIpv6_compressIpv6] at hb
   injection hb
+
+/-! ## The scheme of a URL -/
+
+/-- A scheme character is never a colon. -/
+private theorem ne_colon_of_scheme {x : Char}
+    (hx : x.isAlphanum = true ∨ x = '+' ∨ x = '-' ∨ x = '.') : x ≠ ':' := by
+  rintro rfl
+  revert hx
+  decide
+
+/-- A URL reads past its scheme exactly when it starts with an RFC 3986 §3.1 scheme and `://`. -/
+theorem afterScheme_eq_some_iff (cs rest : List Char) :
+    afterScheme cs = some rest ↔ ∃ c scheme, c.isAlpha = true ∧
+      (∀ x ∈ scheme, x.isAlphanum = true ∨ x = '+' ∨ x = '-' ∨ x = '.') ∧
+      cs = c :: scheme ++ ':' :: '/' :: '/' :: rest := by
+  constructor
+  · intro h
+    unfold afterScheme at h
+    split at h
+    · rename_i c scheme rest' hspan
+      have hcs := List.span_fst_append_snd (fun x => decide (x ≠ ':')) cs
+      rw [hspan] at hcs
+      split at h
+      · rename_i hok
+        cases h
+        simp only [Bool.and_eq_true, List.all_eq_true, isSchemeChar, Bool.or_eq_true,
+          decide_eq_true_eq] at hok
+        refine ⟨c, scheme, hok.1, fun x hx => ?_, hcs.symm⟩
+        rcases hok.2 x hx with ((h | h) | h) | h <;> simp [h]
+      · cases h
+    · cases h
+  · rintro ⟨c, scheme, hc, hs, rfl⟩
+    have hne : ∀ x ∈ c :: scheme, x ≠ ':' := by
+      intro x hx
+      rcases List.mem_cons.1 hx with rfl | hx
+      · rintro rfl; revert hc; decide
+      · exact ne_colon_of_scheme (hs x hx)
+    unfold afterScheme
+    rw [show c :: scheme ++ ':' :: '/' :: '/' :: rest =
+      (c :: scheme) ++ ':' :: ('/' :: '/' :: rest) from rfl,
+      List.span_append_cons (by simpa using hne) (by decide)]
+    have hall : scheme.all isSchemeChar = true := by
+      simp only [List.all_eq_true, isSchemeChar, Bool.or_eq_true, decide_eq_true_eq]
+      intro x hx
+      rcases hs x hx with h | h | h | h <;> simp [h]
+    simp [hc, hall]
 
 /-! ## The bytes of the default data -/
 

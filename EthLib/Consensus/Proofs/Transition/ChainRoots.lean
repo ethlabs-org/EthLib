@@ -126,8 +126,7 @@ private theorem advanceSlot_finalized {state after : BeaconState preset fork}
       after.finalizedCheckpoint = state.currentJustifiedCheckpoint := by
   obtain ⟨next, cached, epoched, sum, cachedOk, epochedOk, rfl⟩ := advanceSlot_ok computed
   have cachedFrame := frame_processSlot cachedOk
-  unfold epochIfLast at epochedOk
-  split at epochedOk
+  obtain ⟨_, epochedOk⟩ | ⟨_, rfl⟩ := epochIfLast_cases epochedOk
   · obtain ⟨justified, justifiedOk, frame⟩ := processEpoch_frame epochedOk
     dsimp only
     rw [frame.finalized]
@@ -137,9 +136,7 @@ private theorem advanceSlot_finalized {state after : BeaconState preset fork}
     · rw [← cachedFrame.finalized, ← cachedFrame.previousJustified,
         ← cachedFrame.currentJustified]
       exact (weighJustificationAndFinalization_checkpoints weighed).2.2.1
-  · simp only [pure, Except.pure, Except.ok.injEq] at epochedOk
-    subst epochedOk
-    exact .inl cachedFrame.finalized
+  · exact .inl cachedFrame.finalized
 
 /-- After one slot, each checkpoint is a checkpoint before it, or names a recorded root.
 
@@ -526,6 +523,24 @@ theorem reachable_balancesMatch {g x : ForkedBeaconState preset}
     (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g) :
     BalancesMatch x.state :=
   (run.invariant genesis.invariant).balancesMatch
+
+/-- From Capella, a state reached from genesis starts its next sweep of withdrawals at a validator.
+
+The registry of the state must hold a validator. -/
+theorem reachable_sweepStart_lt {g x : ForkedBeaconState preset}
+    (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
+    (capella : .shapella ≤ x.fork) (nonempty : 0 < x.state.validators.data.size) :
+    (x.state.nextWithdrawalValidatorIndex capella).toNat < x.state.validators.data.size :=
+  (run.invariant genesis.invariant).sweepStartInside.lt capella nonempty
+
+/-- From Gloas, a state reached from genesis starts its next sweep of builders at a builder.
+
+The registry of builders of the state must hold a builder. -/
+theorem reachable_builderSweepStart_lt {g x : ForkedBeaconState preset}
+    (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
+    (gloas : .glamsterdam ≤ x.fork) (nonempty : 0 < (x.state.builders gloas).data.size) :
+    (x.state.nextWithdrawalBuilderIndex gloas).toNat < (x.state.builders gloas).data.size :=
+  (run.invariant genesis.invariant).builderSweepStartInside.lt gloas nonempty
 
 /-- The last state of a run agrees with the roots that the run records, above its first slot.
 

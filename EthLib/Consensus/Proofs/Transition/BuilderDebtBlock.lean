@@ -90,48 +90,6 @@ theorem BuilderDebtCovered.upgradeToHeze {pre : BeaconState preset .glamsterdam}
 
 /-! ## Blocks -/
 
-/-- A builder deposit never shrinks the registry of builders. -/
-private theorem builders_size_processBuilderDepositRequest {gloas : .glamsterdam ≤ fork}
-    {request : BuilderDepositRequest}
-    (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
-    (state.builders gloas).data.size ≤ (after.builders gloas).data.size := by
-  unfold Consensus.processBuilderDepositRequest at computed
-  split at computed
-  · simp only [pure, Except.pure, Except.ok.injEq] at computed
-    exact computed ▸ Nat.le_refl _
-  split at computed
-  · simp only [bind_ok_iff] at computed
-    obtain ⟨_, _, computed⟩ := computed
-    split at computed
-    · simp only [addBuilderToRegistry, bind_ok_iff] at computed
-      obtain ⟨_, _, computed⟩ := computed
-      split at computed
-      all_goals
-        cases computed
-        simp [BeaconState.putBuilder]
-    · simp only [pure, Except.pure, Except.ok.injEq] at computed
-      exact computed ▸ Nat.le_refl _
-  · dsimp only at computed
-    obtain ⟨_, _, computed⟩ := bind_ok_iff.mp computed
-    split at computed
-    all_goals
-      obtain ⟨_, _, computed⟩ := bind_ok_iff.mp computed
-      obtain ⟨_, _, computed⟩ := bind_ok_iff.mp computed
-      cases computed
-      simp [BeaconState.putBuilder]
-
-/-- A builder exit request never shrinks the registry of builders. -/
-private theorem builders_size_processBuilderExitRequest {gloas : .glamsterdam ≤ fork}
-    {request : BuilderExitRequest}
-    (computed : processBuilderExitRequest config state gloas request = .ok after) :
-    (state.builders gloas).data.size ≤ (after.builders gloas).data.size := by
-  rcases processBuilderExitRequest_cases computed with rfl | ⟨_, _, _, _, _, exited⟩
-  · exact Nat.le_refl _
-  simp only [initiateBuilderExit, bind_ok_iff] at exited
-  obtain ⟨_, _, _, _, set⟩ := exited
-  obtain ⟨_, rfl⟩ := setBuilder_ok set
-  simp [BeaconState.putBuilder]
-
 /-- The parent payload never shrinks the registry of builders. -/
 private theorem builders_size_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
@@ -146,11 +104,11 @@ private theorem builders_size_processParentExecutionPayload {gloas : .glamsterda
   have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
   have deposited := foldlM_ok_invariant
     (fun s => (state.builders gloas).data.size ≤ (s.builders gloas).data.size)
-    (fun _ _ _ before ok => Nat.le_trans before (builders_size_processBuilderDepositRequest ok))
+    (fun _ _ _ before ok => Nat.le_trans before (processBuilderDepositRequest_buildersGrow ok))
     (Nat.le_of_eq (by rw [frame.builders, paid])) buildersOk
   exact foldlM_ok_invariant
     (fun s => (state.builders gloas).data.size ≤ (s.builders gloas).data.size)
-    (fun _ _ _ before ok => Nat.le_trans before (builders_size_processBuilderExitRequest ok))
+    (fun _ _ _ before ok => Nat.le_trans before (processBuilderExitRequest_buildersGrow ok))
     deposited exitsOk
 
 /-- The sync aggregate keeps the builder fields, the slot and the slot of the latest block. -/
@@ -158,17 +116,15 @@ private theorem builderFrame_processSyncAggregate {altair : .altair ≤ fork}
     {aggregate : SyncAggregate preset}
     (computed : processSyncAggregate config checks state altair aggregate = .ok after) :
     BuilderFrame state after := by
-  unfold processSyncAggregate at computed
-  simp only [bind_ok_iff] at computed
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, folded⟩ := computed
+  obtain ⟨run, rfl⟩ := processSyncAggregate_ok computed
+  have folded := run.nextOk
   rw [← Array.foldlM_toList] at folded
-  refine BuilderFrame.foldlM (fun _ _ _ ok => ?_) folded
-  unfold applySyncReward at ok
-  split at ok
-  · simp only [bind_ok_iff, liftAccessor_ok] at ok
-    obtain ⟨_, raised, _, _, paid⟩ := ok
-    exact (builderFrame_increaseBalance raised).trans (builderFrame_increaseBalance paid)
-  · exact builderFrame_decreaseBalance (liftAccessor_ok.mp ok)
+  refine BuilderFrame.foldlM (fun _ member _ ok => ?_) folded
+  cases signed : member.2
+  · exact builderFrame_decreaseBalance ((applySyncReward_ok_iff_of_unsigned signed).mp ok)
+  · obtain ⟨step, rfl⟩ := applySyncReward_ok_of_signed signed ok
+    exact (builderFrame_increaseBalance step.raisedOk).trans
+      (builderFrame_increaseBalance step.paidOk)
 
 /-- From Gloas, a block runs its parent, header, withdrawal and bid steps, then the rest. -/
 theorem processBlock_gloas_steps (gloas : .glamsterdam ≤ fork)

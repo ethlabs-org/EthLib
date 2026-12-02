@@ -70,13 +70,9 @@ theorem supply_applyAuthorization {chainId : Nat} {done done' : Delegations Mete
 theorem supply_foldlM_applyAuthorization {chainId : Nat} :
     ∀ {auths : List Authorization} {start done : Delegations Meter},
       auths.foldlM (applyAuthorization fork chainId) start = .ok done →
-      done.state.supply = start.state.supply
-  | [], _, _, h => by
-    cases h
-    rfl
-  | _ :: _, _, _, h => by
-    obtain ⟨next, hnext, h⟩ := bind_ok_iff.mp h
-    exact (supply_foldlM_applyAuthorization h).trans (supply_applyAuthorization hnext)
+      done.state.supply = start.state.supply :=
+  fun {_ _ _} => foldlM_ok_rel (fun a b : Delegations Meter => b.state.supply = a.state.supply)
+    (fun _ => rfl) (fun one two => two.trans one) (fun _ _ _ h => supply_applyAuthorization h)
 
 /-- The first frame of a transaction starts with the supply of the state before it. -/
 theorem supply_prepareFirstFrame {chainId : Nat} {message : Message fork}
@@ -88,44 +84,22 @@ theorem supply_prepareFirstFrame {chainId : Nat} {message : Message fork}
   have read : ∀ (s : State.TransactionState) (address : Address),
       (s.recordAccountRead address).supply = s.supply :=
     State.TransactionState.supply_recordAccountRead
-  unfold prepareFirstFrame at h
-  split at h
-  · dsimp only at h
-    split at h
-    · split at h
-      · obtain ⟨m, -, h⟩ := bind_ok_iff.mp h
-        cases h
-        exact read _ _
-      · obtain ⟨m, -, h⟩ := bind_ok_iff.mp h
-        cases h
-        exact read _ _
-    · obtain ⟨m, h, -⟩ := bind_ok_iff.mp h
-      cases h
-  · rename_i target _
-    dsimp only at h
-    obtain ⟨done, hdone, h⟩ := bind_ok_iff.mp h
+  cases htarget : message.target with
+  | none =>
+    obtain ⟨-, -, -, rfl⟩ := prepareFirstFrame_create_eq_ok htarget h
+    exact read _ _
+  | some target =>
+    obtain ⟨done, hdone, read0, _, _, hread, -, -, hframe⟩ := prepareFirstFrame_call_eq_ok htarget h
     have hauth : done.state.supply = state.supply := supply_foldlM_applyAuthorization hdone
     -- After the authorizations, the first frame only records reads.
-    generalize hread : (if message.value ≠ 0 then done.state.recordAccountRead target
-      else done.state) = read0 at h
     have base : read0.supply = state.supply := by
-      subst hread
+      rw [hread]
       split
       · exact (read _ _).trans hauth
       · exact hauth
-    split at h <;>
-    · obtain ⟨m, -, h⟩ := bind_ok_iff.mp h
-      obtain ⟨code, -, h⟩ := bind_ok_iff.mp h
-      generalize (if fork ≥ .pectra then delegatedAddress code else none) = delegate at h
-      rcases delegate with _ | delegate
-      · cases h
-        exact (read _ _).trans base
-      · dsimp only at h
-        split at h <;>
-        · obtain ⟨m', -, h⟩ := bind_ok_iff.mp h
-          obtain ⟨code', -, h⟩ := bind_ok_iff.mp h
-          cases h
-          exact (read _ _).trans ((read _ _).trans base)
+    rcases hframe with ⟨-, rfl⟩ | ⟨_, _, _, -, -, -, rfl⟩
+    · exact (read _ _).trans base
+    · exact (read _ _).trans ((read _ _).trans base)
 
 /-- The message of a transaction keeps or lowers the supply, at every fork.
 

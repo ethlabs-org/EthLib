@@ -448,21 +448,18 @@ private theorem exitChurn_bound (rates : Rates preset config) {a b : BeaconState
         exitBalanceToConsume := fun _ => left, earliestExitEpoch := fun _ => epoch } ∧
       epoch.toNat ≤ r + (amount.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1) ∧
       left.toNat ≤ max (start.exitBalanceToConsume electra).toNat (exitChurnCeiling config a) := by
-  simp only [computeExitEpochAndUpdateChurn, bind_ok_iff, liftArith, mapError_ok_iff, pure,
-    Except.pure, Except.ok.injEq] at computed
-  obtain ⟨first, firstOk, churn, churnOk, ⟨queued, left⟩, queueOk, final⟩ := computed
-  simp only [Prod.mk.injEq] at final
-  obtain ⟨rfl, rfl⟩ := final
-  have firstLe := (computeActivationExitEpoch_ok_iff.mp firstOk).2
+  -- The result is a pair, so the equation is taken apart by its components.
+  obtain ⟨run, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps computed
+  have firstLe := (computeActivationExitEpoch_ok_iff.mp run.firstEpochOk).2
   have opens := holds.opens
   obtain ⟨lower, upper⟩ :=
-    exitChurnLimit_bounds rates.increment rates.minimum rates.maximum churnOk
+    exitChurnLimit_bounds rates.increment rates.minimum rates.maximum run.perEpochChurnOk
   have positive : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
     UInt64.lt_iff_toNat_lt.mp rates.increment
-  obtain ⟨epochLe, leftLe⟩ := churnQueue_bound queueOk positive lower (holds.exitQueue electra)
-    (by omega)
+  obtain ⟨epochLe, leftLe⟩ := churnQueue_bound run.placed positive lower
+    (holds.exitQueue electra) (by omega)
   have carried := holds.churn electra
-  exact ⟨left, rfl, epochLe, by omega⟩
+  exact ⟨run.left, rfl, epochLe, by omega⟩
 
 /-- The latest exit epoch that is set stays within a bound that covers its start and each one. -/
 private theorem foldl_latest_le {r : Nat} :
@@ -710,26 +707,19 @@ private theorem consolidationChurn_bound (increment : 0 < preset.EFFECTIVE_BALAN
     (above : preset.MIN_ACTIVATION_BALANCE < churn)
     (computed :
       computeConsolidationEpochAndUpdateChurn config a electra amount = .ok (b, epoch)) :
-    ∃ left, b = { a with
-        consolidationBalanceToConsume := fun _ => left,
-        earliestConsolidationEpoch := fun _ => epoch } ∧
-      epoch.toNat ≤ r + (amount.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1) := by
-  simp only [computeConsolidationEpochAndUpdateChurn, bind_ok_iff, liftArith, mapError_ok_iff,
-    pure, Except.pure, Except.ok.injEq] at computed
-  obtain ⟨first, firstOk, used, usedOk, ⟨queued, left⟩, queueOk, final⟩ := computed
-  simp only [Prod.mk.injEq] at final
-  obtain ⟨rfl, rfl⟩ := final
-  obtain rfl : used = churn := Except.ok.inj (usedOk.symm.trans churnOk)
-  have firstLe := (computeActivationExitEpoch_ok_iff.mp firstOk).2
+    epoch.toNat ≤ r + (amount.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1) := by
+  obtain ⟨run, ⟨⟩⟩ := computeConsolidationEpochAndUpdateChurn_steps computed
+  -- The churn of the run is the one given.
+  have used : run.perEpochChurn = churn := Except.ok.inj (run.perEpochChurnOk.symm.trans churnOk)
+  have firstLe := (computeActivationExitEpoch_ok_iff.mp run.firstEpochOk).2
   have positive : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
     UInt64.lt_iff_toNat_lt.mp increment
-  have lower : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ used.toNat := by
+  have lower : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ run.perEpochChurn.toNat := by
     have := UInt64.le_iff_toNat_le.mp activation
     have := UInt64.lt_iff_toNat_lt.mp above
+    rw [used]
     omega
-  obtain ⟨epochLe, -⟩ := churnQueue_bound queueOk positive lower
-    queue (by omega)
-  exact ⟨left, rfl, epochLe⟩
+  exact (churnQueue_bound run.placed positive lower queue (by omega)).1
 
 /-- A consolidation that is accepted exits its source, which pays for the move of the queue. -/
 private theorem moves_queueConsolidation (rates : Rates preset config)
@@ -744,7 +734,7 @@ private theorem moves_queueConsolidation (rates : Rates preset config)
   obtain ⟨run, rfl⟩ := queueConsolidation_steps computed
   have fits := (Uint64.addChecked_ok_iff.mp run.withdrawalOk).1
   intro r u holds
-  obtain ⟨-, -, epochLe⟩ := consolidationChurn_bound rates.increment rates.activation
+  have epochLe := consolidationChurn_bound rates.increment rates.activation
     holds.opens (holds.consolidationQueue _) churnOk above run.churned
   have set := run.writtenOk
   rw [setValidator_eq_setValidatorAt] at set
@@ -810,7 +800,7 @@ private theorem Plain.deposit {a b : BeaconState preset fork} {before : fork < .
     Plain a b := by
   obtain ⟨_, _, next, _, applied⟩ := processDeposit_ok ok
   refine (Plain.of_validators : Plain a { a with eth1DepositIndex := fun _ => next }).trans ?_
-  rcases applyDeposit_cases applied with rfl | ⟨_, _, _, rfl | added, rfl⟩ | ⟨_, pending⟩
+  rcases applyDeposit_cases applied with rfl | ⟨_, _, _, rfl | ⟨-, added⟩, -, rfl⟩ | ⟨_, pending⟩
   · exact Plain.refl _
   · exact Plain.of_validators
   · exact (Plain.add added).trans Plain.of_validators
@@ -840,12 +830,8 @@ private theorem Plain.blockExecution {a b : BeaconState preset fork}
     {engine : ExecutionEngine preset fork} {body : BeaconBlockBody preset fork}
     {bellatrix : .bellatrix ≤ fork}
     (ok : processBlockExecution config checks engine a body bellatrix = .ok b) : Plain a b :=
-  processBlockExecution_of Plain Plain.refl Plain.trans
-    (fun paid => by
-      obtain ⟨_, _, _, rfl⟩ := processExecutionPayload_ok paid
-      exact Plain.of_validators)
-    (fun bid => by obtain ⟨_, rfl⟩ := processExecutionPayloadBid_eq bid; exact Plain.of_validators)
-    Plain.withdrawals ok
+  processBlockExecution_of_writes Plain (Plain.refl _) Plain.trans Plain.withdrawals
+    (fun _ _ => Plain.of_validators) ok
 
 private theorem Plain.attestation {a b : BeaconState preset fork}
     {attestation : Attestation preset fork} {parentSlot : Slot}
@@ -882,11 +868,8 @@ private theorem moves_slash (rates : Rates preset config) {a b : BeaconState pre
       Plain run.marked { run.marked with slashings := run.slashings }).trans
       (Plain.decrease run.loweredOk)).trans
       ((Plain.increase run.raisedOk).trans (Plain.increase run.lastOk))
-    subst done
-    unfold SlashValidatorRun.result
-    split
-    · exact chain.trans Plain.of_validators
-    · exact chain
+    rw [done, run.result_writes]
+    exact chain.trans Plain.of_validators
   exact (moves_exit rates run.exitedOk).trans₀
     ((Plain.of_setValidator run.validatorOk run.markedOk rfl rfl).trans tail).moves
 
@@ -894,29 +877,16 @@ private theorem moves_proposerSlashing (rates : Rates preset config)
     {a b : BeaconState preset fork} {slashing : ProposerSlashing}
     (ok : processProposerSlashing config checks a slashing = .ok b) :
     Moves config start ceiling 0 a b := by
-  simp only [processProposerSlashing, bind_ok_iff, ensure_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, slashed⟩ := ok
+  have slashed := slashValidator_of_processProposerSlashing ok
   exact moves_slash rates slashed
 
 private theorem moves_attesterSlashing (rates : Rates preset config)
     {a b : BeaconState preset fork} {slashing : AttesterSlashing preset fork}
     (ok : processAttesterSlashing config checks a slashing = .ok b) :
     Moves config start ceiling 0 a b := by
-  simp only [processAttesterSlashing, bind_ok_iff, ensure_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, folded, _, _, rfl⟩ := ok
-  refine foldlM_ok_invariant
-    (fun step : BeaconState preset fork × Bool => Moves config start ceiling 0 a step.1)
-    (fun step _ _ before ok => ?_) (Moves.refl a) folded
-  obtain ⟨middle, slashedAny⟩ := step
-  simp only [slashIfSlashable, bind_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨_, _, ok⟩ := ok
-  split at ok
-  · simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at ok
-    obtain ⟨_, slashed, rfl⟩ := ok
-    exact before.trans₀ (moves_slash rates slashed)
-  · cases ok
-    exact before
+  have folded := foldlM_slashIfSlashable_of_processAttesterSlashing ok
+  exact foldlM_slashIfSlashable_rel (Moves config start ceiling 0) Moves.refl .trans₀
+    (fun _ _ slashed => moves_slash rates slashed) folded
 
 /-- The requests of a block before Gloas spend the cost of its withdrawal requests.
 
@@ -1013,21 +983,19 @@ private theorem moves_operations (rates : Rates preset config)
   have change {a b : BeaconState preset fork} {signed : SignedBLSToExecutionChange}
       (ok : processBlsToExecutionChange config checks a signed = .ok b) :
       Moves config start ceiling 0 a b := by
-    obtain ⟨_, found, _, _, _, set⟩ := processBlsToExecutionChange_ok ok
+    obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok ok
+    have found := run.validatorOk
+    have set := run.nextOk
     exact (Plain.of_setValidator found set rfl rfl).moves
   unfold processOperations at ok
   split at ok
   · rename_i gloas
     simp only [gloas, ↓reduceIte]
-    unfold processOperationsGloas at ok
-    simp only [bind_ok_iff, ← Array.foldlM_toList] at ok
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, proposersOk, _, attestersOk, _,
-      attestedOk, _, exitsOk, _, changesOk, paid⟩ := ok
-    exact (moves_slashings rates proposersOk attestersOk).trans₀ <|
-      (attestations attestedOk).trans₀ <| (exits exitsOk).trans₀ <|
-      (Moves.foldlM (fun _ _ _ ok => change ok) changesOk).trans₀
-      (Moves.foldlM (fun _ _ _ ok => by rw [processPayloadAttestation_eq ok]; exact Moves.refl _)
-        paid)
+    obtain ⟨run, rfl⟩ := processOperationsGloas_steps ok
+    rw [run.result_eq_changed]
+    exact (moves_slashings rates run.proposerSlashedOk run.attesterSlashedOk).trans₀ <|
+      (attestations run.attestedOk).trans₀ <| (exits run.exitedOk).trans₀ <|
+      Moves.foldlM (fun _ _ _ ok => change ok) run.changedOk
   · rename_i gloas
     simp only [gloas, ↓reduceIte]
     simp only [bind_ok_iff, ensure_ok_iff, ← Array.foldlM_toList] at ok

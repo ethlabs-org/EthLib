@@ -391,8 +391,7 @@ private theorem ChainStep.insideKept
       apply inside
       rw [← sum]
       simpa only [UInt64.toNat_mod, UInt64.toNat_zero] using congrArg UInt64.toNat zero
-    rcases epochIfLast_cases epochedOk with ⟨first, -⟩ | ⟨-, kept⟩
-    · exact absurd first notFirst
+    have kept := Except.ok.inj ((epochIfLast_of_inside notFirst).symm.trans epochedOk)
     have due : upgradeDue config ⟨m.fork, advanced⟩ = false := by
       apply upgradeDue_of_not_first
       rw [advancedEq]
@@ -658,8 +657,7 @@ private theorem of_processBlock {fork : Fork} {state after : BeaconState preset 
   obtain ⟨proposed, slashed, attested, proposersOk, attestersOk, attestations, tail⟩ :=
     processOperations_folds_of (fun s t => FlagsBack s t) refl (fun one two => one.trans two)
       (laws.processDeposit keep) laws.processVoluntaryExit laws.processBlsToExecutionChange
-      (laws.processExecutionRequests keep)
-      (fun ok => by rw [processPayloadAttestation_eq ok]; exact of_validators) operated
+      (laws.processExecutionRequests keep) operated
   rw [noProposer] at proposersOk
   rw [noAttester] at attestersOk
   cases proposersOk

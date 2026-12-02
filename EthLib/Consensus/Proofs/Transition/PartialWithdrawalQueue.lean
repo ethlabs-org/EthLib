@@ -181,7 +181,7 @@ theorem applyDeposit_departureQueues {fork : Fork} {s t : BeaconState preset for
     {credentials : Bytes32} {amount : Gwei} {signature : Cryptography.Bls.BLSSignature}
     (ok : applyDeposit config checks s key credentials amount signature = .ok t) :
     departureQueues electra t = departureQueues electra s := by
-  rcases applyDeposit_cases ok with rfl | ⟨_, _, _, rfl | added, rfl⟩ | ⟨early, _⟩
+  rcases applyDeposit_cases ok with rfl | ⟨_, _, _, rfl | ⟨-, added⟩, -, rfl⟩ | ⟨early, _⟩
   · rfl
   · rfl
   · exact (addValidator_departureQueues electra added :)
@@ -226,8 +226,7 @@ theorem credentials_departureQueues {fork : Fork} {s t : BeaconState preset fork
     (electra : .pectra ≤ fork) {signed : SignedBLSToExecutionChange}
     (ok : processBlsToExecutionChange config checks s signed = .ok t) :
     departureQueues electra t = departureQueues electra s := by
-  obtain ⟨_, _, _, _, _, set⟩ := processBlsToExecutionChange_ok ok
-  obtain ⟨_, rfl⟩ := setValidator_ok set
+  rw [processBlsToExecutionChange_frame ok]
   rfl
 
 /-- Applying a pending deposit keeps both departure queues. -/
@@ -240,28 +239,16 @@ theorem pendingDeposit_departureQueues {fork : Fork} {s t : BeaconState preset f
   · exact departureQueues_increase electra raised
   · exact addValidator_departureQueues electra added
 
-/-- A pass over pending deposits keeps both departure queues. -/
-theorem passPendingDeposits_departureQueues {fork : Fork}
-    (electra : .pectra ≤ fork) {stop : PendingDeposit → Bool} {nextEpoch : Epoch}
-    {available : Gwei} :
-    ∀ {deposits : List PendingDeposit} {s : BeaconState preset fork} {processed : Gwei}
-      {count : Nat} {postponed : Array PendingDeposit} {pass},
-      passPendingDeposits config checks stop nextEpoch available s processed count postponed
-        deposits = .ok pass → departureQueues electra pass.1.state = departureQueues electra s :=
-  fun ok =>
-    passPendingDeposits_of (fun s t => departureQueues electra t = departureQueues electra s)
-      (fun _ => rfl) (fun one two => two.trans one)
-      (fun credited => pendingDeposit_departureQueues electra credited) ok
-
 /-- Crediting pending deposits preserves both departure queues. -/
 theorem pendingDeposits_departureQueues {fork : Fork} {s t : BeaconState preset fork}
     (electra : .pectra ≤ fork)
     (ok : processPendingDeposits config checks s electra = .ok t) :
     departureQueues electra t = departureQueues electra s := by
-  unfold processPendingDeposits at ok
-  simp only [bind, Except.bind, pure, Except.pure] at ok
-  repeat' (split at ok <;> try cases ok)
-  all_goals exact passPendingDeposits_departureQueues electra ‹_›
+  obtain ⟨run, rfl⟩ := processPendingDeposits_applied ok
+  -- Each deposit applied keeps both queues, and the writes after them touch neither.
+  exact (foldlM_ok_invariant (fun t => departureQueues electra t = departureQueues electra s)
+    (fun _ _ _ prior credited => (pendingDeposit_departureQueues electra credited).trans prior)
+    rfl run.applies :)
 
 /-- Debiting withdrawals keeps both departure queues. -/
 theorem applyWithdrawals_departureQueues {fork : Fork} {s t : BeaconState preset fork}
@@ -396,25 +383,14 @@ theorem blockExecution_departureQueues {fork : Fork}
       ∃ gloas : .glamsterdam ≤ fork, isParentBlockFull s gloas = false ∧
         departureQueues electra t = departureQueues electra s := by
   have capella : .shapella ≤ fork := Nat.le_trans (by decide) electra
-  unfold processBlockExecution at ok
-  split at ok
-  · simp only [bind_ok_iff] at ok
-    obtain ⟨middle, withdrawn, bid⟩ := ok
-    have offered : departureQueues electra t = departureQueues electra middle := by
-      obtain ⟨_, rfl⟩ := processExecutionPayloadBid_eq bid
-      rfl
-    rcases withdrawals_departureQueues electra withdrawn with ⟨full, expected, expectedOk, frame⟩ |
-      ⟨gloas, empty, rfl⟩
-    · exact .inl ⟨full, expected, expectedOk, offered.trans frame⟩
-    · exact .inr ⟨gloas, empty, offered⟩
-  · rename_i notGloas
-    simp only [bind_ok_iff] at ok
-    obtain ⟨middle, withdrawn, payload⟩ := ok
-    obtain ⟨_, _, _, rfl⟩ := processExecutionPayload_ok payload
-    rcases withdrawals_departureQueues electra withdrawn with
-      ⟨full, expected, expectedOk, frame⟩ | ⟨gloas, _, _⟩
-    · exact .inl ⟨full, expected, expectedOk, frame⟩
-    · exact absurd gloas notGloas
+  obtain ⟨run, rfl⟩ := processBlockExecution_ok ok
+  have withdrawnOk := run.withdrawnOk capella
+  -- The fields written after the withdrawals keep the departure queues.
+  have written : departureQueues electra run.result = departureQueues electra run.withdrawn := rfl
+  rcases withdrawals_departureQueues electra withdrawnOk with ⟨full, expected, expectedOk, frame⟩ |
+    ⟨gloas, empty, same⟩
+  · exact .inl ⟨full, expected, expectedOk, written.trans frame⟩
+  · exact .inr ⟨gloas, empty, written.trans (congrArg (departureQueues electra) same)⟩
 
 /-- The head of a block moves only the partial withdrawals among the departure queues. -/
 theorem blockHead_departureQueues {fork : Fork} (electra : .pectra ≤ fork)
@@ -445,9 +421,8 @@ theorem slashValidator_departureQueues {fork : Fork} {s t : BeaconState preset f
       departureQueues electra t = departureQueues electra exited := by
   obtain ⟨run, done⟩ := slashValidator_ok ok
   have cancelled : departureQueues electra t = departureQueues electra run.last := by
-    subst done
-    unfold SlashValidatorRun.result
-    split <;> rfl
+    rw [done, run.result_writes]
+    rfl
   refine ⟨run.exited, run.exitedOk, ?_⟩
   rw [cancelled, departureQueues_increase electra run.lastOk,
     departureQueues_increase electra run.raisedOk, departureQueues_decrease electra run.loweredOk]

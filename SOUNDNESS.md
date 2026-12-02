@@ -88,16 +88,141 @@ The report itself also prints the number of rules at each fork.
 <!-- generated: proof-coverage -->
 | Fork | Rules touched | Rules characterized |
 |------|------|------|
-| phase0 | 1336 | 11 |
-| altair | 1353 | 11 |
-| bellatrix | 1354 | 11 |
-| shapella | 1365 | 11 |
-| dencun | 1374 | 11 |
-| pectra | 1394 | 11 |
-| fusaka | 1400 | 11 |
-| glamsterdam | 1524 | 13 |
-| hegota | 1513 | 13 |
+| phase0 | 1342 | 11 |
+| altair | 1359 | 11 |
+| bellatrix | 1360 | 11 |
+| shapella | 1371 | 11 |
+| dencun | 1380 | 11 |
+| pectra | 1400 | 11 |
+| fusaka | 1406 | 11 |
+| glamsterdam | 1531 | 13 |
+| hegota | 1519 | 13 |
 <!-- end generated -->
+
+### Budgets of the hash-based signature theorems
+
+The eleven theorems in the table below bound the probability of a strong forgery against leanXMSS or leanSPHINCS by a number over `2^127`.
+They differ in which calls their budget `q` counts, and in what the bound adds for the rest.
+Two of them count every hash call of the game in `q`: key generation, each signing request, the adversary's queries and the final verification.
+The other nine count in `q` only the adversary's own calls.
+For each theorem, the table gives what `q` counts and how the bound pays for the other calls.
+The sections [XMSS](#xmss) and [leanSPHINCS](#leansphincs) give the proofs.
+It leaves out the corollaries `advantage_le_lifetime` and `stronglyUnforgeable_randomPermutationModel_two_pow_ten` of leanXMSS, and `stronglyUnforgeable_randomPermutationModel_two_pow_nineteen` of leanSPHINCS.
+It also leaves out `advantage_le_capped`, the general form for every cap `T` with `1 <= T <= 2^32`.
+`unforgeable_capped` is its case `T = 2^22`, and the paragraph on `unforgeable_capped` below says when its final `1` pays for the searches longer than `2^22`.
+It also leaves out `reasonForgeAdvantage_le_exp`, the bound for the leanXMSS game whose signer replies with its error.
+
+In each row, `q` is the budget of the theorem and `r` bounds the number of signing requests.
+Each column of calls says how the bound pays for that part of the game:
+
+- A number is a charge that the bound adds to `q`: `K` once, `S` for each request and `V` once.
+- "In `q`" means that `q` itself counts those calls.
+- "In the slack" means that the constant of the bound covers them.
+- "In the slack, under the cap" means that the constant covers them because the cap on requests, `2^32` or `2^30`, bounds them.
+- "None" means that the bound charges nothing for them.
+
+Every bound counts classical queries only, and [A4](#a4-idealisations) lists the model of each oracle.
+
+The theorems also differ in what a caller must prove about the adversary to apply them:
+
+- Bounds over the runs of the game.
+  They hold on every run that the game can produce against the random oracle from its empty cache, so a count may depend on the oracle's answers.
+  `Xmss.Unforgeability.unforgeable` and `Sphincs.Unforgeability.Bridge.unforgeable` take one bound `q` on all the hash calls of each run, the scheme's included (`SufCma.IsGameQueryBound`).
+  `Xmss.Unforgeability.advantage_le_afterKeygen` and `Xmss.Unforgeability.advantage_le_afterKeygen_terms` take the same bound `q` and deduct the calls of key generation from it.
+  `unforgeable_adversary` and `unforgeable_capped` of leanSPHINCS take, on each run, at most `q` hash calls of the adversary and at most `r` requests (`Bridge.HasAdversaryQueryBound`).
+- Caps on the adversary's program.
+  The other theorems take two separate caps, at every public key, and at every vector of `N` public keys for `multiAdvantage_le`.
+  On every path of its program, the adversary makes at most `q` of the calls in its column of the table (`IsQueryBoundP`).
+  On every path, it also makes at most `r` requests, or the cap of its row.
+  A path may follow any answer of the oracle, not only the answers that some run gives.
+
+A cap on every path bounds every run.
+`Xmss.Unforgeability.isGameQueryBound_of_budget` turns the two caps into the all-calls budget `K + q + r S + V` of leanXMSS.
+`Sphincs.Unforgeability.Bridge.isGameQueryBound_of_adversary` turns the bounds of `unforgeable_adversary` into the all-calls budget `q + K + r S + V` of leanSPHINCS.
+
+| Theorem | Scheme and oracle | Keys and requests | Adversary's calls | Key generation `K` | Each request `S` | Verification `V` | Forgery probability at most |
+|----|----|----|----|----|----|----|----|
+| [`Xmss.Unforgeability.unforgeable`](EthLib/Cryptography/Proofs/Xmss/Unforgeability/Game.lean) | leanXMSS, random oracle | One key, any number of requests | In `q` | In `q` | In `q` | In `q` | `q / 2^127`, for `q >= 1` |
+| [`Xmss.Unforgeability.advantage_le_afterKeygen`](EthLib/Cryptography/Proofs/Xmss/Unforgeability/AfterKeygen.lean) | leanXMSS, random oracle | One key, any number of requests | In `q` | `205 * 2^16 + 1`, deducted from `q` | In `q` | In `q` | `(q - K + 146) / 2^127` |
+| [`Xmss.Unforgeability.advantage_le_adversaryBudget`](EthLib/Cryptography/Proofs/Xmss/Unforgeability/AdversaryBudget.lean) | leanXMSS, random oracle | One key, `r` requests | `q` calls of `H` | `205 * 2^16 + 1` | `2^33 + 205 * 2^16 + 407` | `172` | `(q + K + r S + V) / 2^127` |
+| [`Xmss.Unforgeability.stronglyUnforgeable`](EthLib/Cryptography/Proofs/Xmss/Unforgeability/AdversaryBudget.lean) | leanXMSS, random oracle | One key, at most `2^32` requests | `q` calls of `H` | In the slack, under the cap | In the slack, under the cap | In the slack | `(q + 318) / 2^127` |
+| [`Xmss.Unforgeability.stronglyUnforgeable_randomPermutationModel`](EthLib/Cryptography/Proofs/Xmss/Unforgeability/Permutation.lean) | leanXMSS, Keccak-256 over a uniform permutation | One key, at most `2^32` requests | `q` calls of the permutation or its inverse | In the slack, under the cap | In the slack, under the cap | In the slack | `(q + 319) / 2^127` |
+| [`Xmss.Unforgeability.stronglyUnforgeable_randomPermutationModel_stateless`](EthLib/Cryptography/Proofs/Xmss/Unforgeability/Stateless.lean) | leanXMSS with a stateless signer, Keccak-256 over a uniform permutation | One key, at most `2^32` requests | `q` calls of the permutation or its inverse | In the slack, under the cap | In the slack, under the cap | In the slack | `(q + 319) / 2^127` |
+| [`Xmss.Unforgeability.multiAdvantage_le`](EthLib/Cryptography/Proofs/Xmss/Unforgeability/MultiKey.lean) | leanXMSS, random oracle | `N` keys, `r` requests in all | `q` calls of `H` | `N (205 * 2^16 + 1)` | `2^33 + 205 * 2^16 + 407` | `172` | `N (q + K + r S + V) / 2^127` |
+| [`Sphincs.Unforgeability.Bridge.unforgeable`](EthLib/Cryptography/Proofs/Sphincs/Unforgeability.lean) | leanSPHINCS, random oracle | One key, and a run past `2^30` requests loses | In `q` | In `q` | In `q` | In `q` | `q / 2^127`, for `q >= 1` |
+| [`Sphincs.Unforgeability.Bridge.unforgeable_adversary`](EthLib/Cryptography/Proofs/Sphincs/Unforgeability.lean) | leanSPHINCS, random oracle | One key, `r` requests, and a run past `2^30` loses | `q` calls of `H` | `264193` | `470595 + 3 * 2^32` | `491` | `(q + K + r S + V) / 2^127` |
+| [`Sphincs.Unforgeability.Bridge.unforgeable_capped`](EthLib/Cryptography/Proofs/Sphincs/Unforgeability.lean) | leanSPHINCS, random oracle | One key, `r` requests, and a run past `2^30` loses | `q` calls of `H` | `264193` | `470595 + 3 * 2^22`, plus `3 * 2^32` once | `491` | `(q + K + r S + 3 * 2^32 + V + 1) / 2^127` |
+| [`Sphincs.Unforgeability.Bridge.stronglyUnforgeable`](EthLib/Cryptography/Proofs/Sphincs/Unforgeability.lean) | leanSPHINCS, random oracle | One key, at most `2^30` requests | `q` calls of `H` | In the slack | None | In the slack | `(q + 264684) / 2^127` |
+| [`Sphincs.Unforgeability.Bridge.stronglyUnforgeable_randomPermutationModel`](EthLib/Cryptography/Proofs/Sphincs/Unforgeability/Permutation.lean) | leanSPHINCS, Keccak-256 over a uniform permutation | One key, at most `2^30` requests | `q` calls of the permutation or its inverse | In the slack | In the slack, under the cap | In the slack | `(q + 264685) / 2^127` |
+
+The rule of use of leanXMSS forbids a second request at one leaf index of a key.
+The rule of use of leanSPHINCS allows at most `2^30` requests.
+A run that breaks the rule loses, so it adds nothing to the probability of a forgery.
+In the theorem for `N` keys, the rule applies to the requests to the key of the forgery.
+
+In the slack theorems of leanXMSS, the limit of `2^32` requests is instead a hypothesis on the adversary.
+It holds on every path of the adversary's program and at every public key.
+That cap keeps the scheme's calls at most `2^128`.
+The two guesses of the seed need that in the random oracle model, and the indifferentiability term needs it over the permutation.
+
+The slack theorems of leanSPHINCS take a limit of `2^30` requests in the same way.
+The random-oracle theorem does not use it, since its model charges the signer nothing.
+The permutation theorem uses it to keep the scheme's calls of the permutation at most `2^128`.
+
+The slack `318` comes from the verification's `172` calls, the `290` probes of the forgery and the two guesses of the seed, as [XMSS](#xmss) explains.
+The slack `319` adds one unit `2^-127` for the step from the random oracle to Keccak-256 over a uniform permutation (`keccakOutput_indifferentiable`).
+That permutation stands for Keccak-f[1600], and the adversary evaluates it in both directions.
+Keccak-256 of an input of `b` blocks makes at most `b` calls of the permutation (`HashSig.isChargeBound_keccak256LanesWith_forward`), so an adversary that hashes pays for each block.
+The two leanXMSS theorems over the permutation differ only in the signer, as [XMSS](#xmss) explains.
+
+The slack `264684` of leanSPHINCS is key generation's `264193` calls and verification's `491`, and `264685` adds the same unit for the permutation.
+
+At the full lifetime of a key, for an adversary that makes no hash call of its own, the bounds take these values:
+
+| Theorem | Requests | Bound | Kind of value |
+|----|----|----|----|
+| `Xmss.Unforgeability.unforgeable` | `2^32` | About `2^-62.0`, at a budget of about `2^65` | Sufficient budget |
+| `Xmss.Unforgeability.advantage_le_adversaryBudget` | `2^32` | Just above `2^-62`, by `advantage_le_lifetime` | Floor |
+| `Xmss.Unforgeability.stronglyUnforgeable` | At most `2^32` | About `2^-118.7` | Floor |
+| `Xmss.Unforgeability.stronglyUnforgeable_randomPermutationModel` | At most `2^32` | About `2^-118.7` | Floor |
+| `Xmss.Unforgeability.stronglyUnforgeable_randomPermutationModel_stateless` | At most `2^32` | About `2^-118.7` | Floor |
+| `Xmss.Unforgeability.multiAdvantage_le`, `N = 2^20` | No request, `2^32` in all, or `2^32` per key | About `2^-63.3`, `2^-42.0` or `2^-22.0` | Floor |
+| `Sphincs.Unforgeability.Bridge.unforgeable` | `2^30` | About `2^-63.4`, at a budget `q > 2^30 * 3 * 2^32` | Sufficient budget |
+| `Sphincs.Unforgeability.Bridge.unforgeable_adversary` | `2^30` | About `2^-63.4` | Floor |
+| `Sphincs.Unforgeability.Bridge.unforgeable_capped` | `2^30` | About `2^-73.4` | Floor |
+| `Sphincs.Unforgeability.Bridge.stronglyUnforgeable` | At most `2^30` | About `2^-109.0` | Floor |
+| `Sphincs.Unforgeability.Bridge.stronglyUnforgeable_randomPermutationModel` | At most `2^30` | About `2^-109.0` | Floor |
+
+A floor is a value below which the theorem's bound does not go.
+Its charges for key generation, requests and verification do not depend on the run, and its `r` covers every request that the adversary makes.
+
+A sufficient budget is one value of `q` with which an all-calls theorem applies.
+It charges each request its calls on every path, as `isGameQueryBound_of_budget` and `isGameQueryBound_of_adversary` do.
+On some path, every codeword search of a request tries all its `2^32` trials.
+So that budget is about `2^65` for `2^32` leanXMSS requests, and it exceeds `2^30 * 3 * 2^32` for `2^30` leanSPHINCS requests.
+It bounds every run, so the theorem holds with it.
+A search whose trial inputs are fresh tries all its trials with positive probability.
+Take an adversary that makes all its requests.
+Some run of its game then makes calls of the order of that budget, so no budget of a smaller order applies.
+Only an adversary that may stop early, as the wrapper of `unforgeable_capped` does, has a smaller worst run.
+Key generation sets a floor for the bound `q / 2^127` of `Xmss.Unforgeability.unforgeable` and `Sphincs.Unforgeability.Bridge.unforgeable`.
+It makes `13434881` calls in leanXMSS and `264193` in leanSPHINCS on every run, so their bounds are never below about `2^-103.3` and `2^-109.0`.
+`Xmss.Unforgeability.advantage_le_afterKeygen` deducts those calls, which lowers that floor to about `2^-119.8`, but at a budget of about `2^65` it still gives about `2^-62.0`.
+
+The per-request charges are upper estimates of the signer's calls, not costs of an attack.
+A search stops at its first codeword, after about `2^20` trials on average for leanXMSS and `2^13.84` counters for leanSPHINCS.
+These averages assume fresh trial inputs, whose answers the oracle draws uniformly.
+If the oracle's cache already holds an answer for the first trial input, and that answer gives a codeword, the search stops after one trial.
+At the full lifetime of a key, the estimate charges about `2^65` calls for leanXMSS and `2^63.6` for leanSPHINCS.
+No theorem bounds the probability of a forgery from below.
+
+`unforgeable_capped` charges each request its searches up to `2^22` counters, and one request all `2^32`.
+So its floor, about `2^-73.4`, is lower than that of `unforgeable_adversary`.
+Let `p` be the chance that one counter gives a codeword, and `schemeCalls r` the `K + r S + V` of `unforgeable_adversary`.
+With `T = 2^22`, the second term of `advantage_le_capped` is `(q + schemeCalls r) * (1 - p)^(2^22)`, for the searches that run past `2^22` counters.
+`wp_failedSearch_game_le` bounds the probability that some search runs past `2^22` counters by that term.
+If `q + schemeCalls r <= 2^200`, that term is at most `2^-127` (`longSearches_le`), and the final `1` of `unforgeable_capped` pays for it.
+If `q + schemeCalls r > 2^200`, the bound of `unforgeable_capped` is at least 1, so it holds without that estimate.
 
 ### XMSS
 
@@ -130,7 +255,7 @@ So this theorem does not bound the failure of a later signature, or of signing i
 Signing inside the game, later signatures included, has its own bound, `Unforgeability.signingFailure_le_pow` (`Proofs/Xmss/Unforgeability/SearchFailure.lean`).
 `signingFailure` (`Proofs/Xmss/Unforgeability/Reasons.lean`) is the probability that some signing request fails in the game whose signer replies with its error.
 It runs that game against the random oracle from an empty cache, and reads the log of its signing requests.
-Take an adversary that makes at most `qH` calls of `H` and `r` signing requests on every public key and every run.
+Take an adversary that makes at most `qH` calls of `H` and `r` signing requests, on every path of its program at every public key.
 Some request of its game fails with probability at most `Q (1 - p)^(2^31)`.
 Here `Q = 205 * 2^16 + 1 + qH + r (2^33 + 205 * 2^16 + 407) + 172` bounds the game's hash calls (`isQueryBoundP_reasonRun`).
 `p = |C| / 2^128` is the chance that one trial gives a codeword, about `2^-20.0045`.
@@ -160,7 +285,7 @@ Its game runs EthLib's `keyGenWith`, `signWith` and `verifyWith`, with the hash 
 
 The budget `q` bounds the calls of that game on every run, key generation, signing and the final verification included.
 `Unforgeability.advantage_le_adversaryBudget` (`Proofs/Xmss/Unforgeability/AdversaryBudget.lean`) counts only the adversary's own calls instead.
-Take an adversary that makes at most `qH` calls of `H` and `r` signing requests on every public key and every run.
+Take an adversary that makes at most `qH` calls of `H` and `r` signing requests, on every path of its program at every public key.
 It forges with probability at most `Q / 2^127`, where `Q = 205 * 2^16 + 1 + qH + r (2^33 + 205 * 2^16 + 407) + 172`.
 The constants are proved upper bounds on the calls of key generation, of one signing request, and of the verification.
 With `r <= 2^32`, `Unforgeability.advantage_le_lifetime` gives `(qH + 2^65 + 205 * 2^48 + 407 * 2^32 + 205 * 2^16 + 173) / 2^127`.
@@ -175,23 +300,54 @@ Over `2^128`, lane 1 charges `qH + 462`: the verification's `172` calls and the 
 Lane 2 charges `qH + 172`, since the verification's encoding queries and structural queries are disjoint and together at most its `172` calls.
 With one unit for each seed guess, the sum is `2 qH + 636` over `2^128`, that is `(qH + 318) / 2^127`.
 
+`Unforgeability.stronglyUnforgeable_randomPermutationModel` (`Proofs/Xmss/Unforgeability/Permutation.lean`) states a bound of the same form with `H` computed as Keccak-256 over a uniform permutation of the Keccak state.
+The adversary calls the permutation and its inverse, and the budget `qH` counts both kinds of call.
+EthLib proves that Keccak-256 over a uniform permutation is indifferentiable from a random oracle (`keccak256_indifferentiable`, `Proofs/Hash/Keccak/Sponge.lean`).
+Its bound is weaker than Theorem 2 of [Bertoni, Daemen, Peeters and Van Assche](https://keccak.team/files/SpongeIndifferentiability.pdf), §4.3, as [Keccak](#keccak) explains.
+Up to `2^129` permutation calls, it is at most `2^-128` (`spongeIndiffBound_le`, `Proofs/Hash/Keccak/Sponge.lean`).
+`HashSig.stronglyUnforgeable_randomPermutationModel_of_randomOracleModel` (`Proofs/HashSig/Permutation.lean`) uses it to carry a random-oracle bound over to the permutation, with one more unit of slack, so the bound is `(qH + 319) / 2^127`.
+The step needs the scheme's own calls of the permutation to be at most `2^128`.
+Key generation makes at most `13893633` of them, a request at most `8603828495` and the verification at most `186`, so `2^32` requests make about `2^65.0`.
+
+`Unforgeability.stronglyUnforgeable_randomPermutationModel_stateless` (`Proofs/Xmss/Unforgeability/Stateless.lean`) states the same bound for a signer that signs every request with the key of key generation.
+An adversary forges against that signer exactly as often as against the signer that keeps its trees (`advantage_schemeRpmStateless`).
+
+`Unforgeability.multiAdvantage_le` (`Proofs/Xmss/Unforgeability/MultiKey.lean`) covers `N` keys, with the game of `Proofs/SufCmaMultiKey.lean`.
+The adversary requests signatures under any key, and forges under one key of its choice.
+The forgery wins when the requests to that key keep the rule of use.
+With at most `qH` calls of `H` and `r` requests in all, it forges with probability at most `N Q_N / 2^127`.
+Here `Q_N = N (205 * 2^16 + 1) + qH + r (2^33 + 205 * 2^16 + 407) + 172` bounds the calls of a one-key game that makes the other `N - 1` keys itself.
+The proof sums that one-key bound over the `N` keys, so the key-generation term grows as `N^2`.
+With `N = 2^20` keys, the bound is about `2^-63.3` with no request, `2^-42.0` with `2^32` requests in all and `2^-22.0` with `2^32` requests for each key.
+
 The proof is adapted from leanerVM's, and `Proofs/Xmss/Security/README.md` lists what changed here.
 It reasons over EthLib's algorithms.
 Its model of the scheme with precomputed keys is a step of the proof, not a second statement.
 
 The game follows the note's section "Security".
-The adversary gets the public key, queries `H`, and requests signatures, never at the same leaf index twice.
+The adversary gets the public key, queries `H` and requests signatures.
+The game counts a run as a loss if two signing requests use the same leaf index, even when the first request failed.
 It wins when its forgery verifies and no request for the forged message returned the forged signature.
 
 The budget `q` counts every hash call of the game, including those of key generation, signing and the final verification.
 It bounds every run, including the unlucky ones, so the bound is weaker than `2^-127` per adversary call:
 
-- Key generation alone makes `K = 13,434,881` calls, about `2^23.7`, so the bound is never below about `2^-103.3`.
+- Key generation alone makes `K = 13,434,881` calls, about `2^23.7`, so `q / 2^127` is never below about `2^-103.3`.
 - A signing request can try up to `2^32` randomizers on each layer before one gives a codeword.
-  So each signing request adds more than `2^32` to `q`, and more than `2^33` when it builds a bottom tree.
-  An adversary with `n >= 1` requests gets a bound above `n * 2^-95`.
-- An adversary that requests a signature at each of the `2^32` leaf indices has `q > 2^64`.
-  So over the key's lifetime, the bound is above `2^-63`, about 63 bits, not 127.
+  Take a budget that charges each request its calls on every path.
+  It adds more than `2^32` for each request, and more than `2^33` for one that builds a bottom tree.
+  With such a budget, `n >= 1` requests give a bound above `n * 2^-95`.
+- With such a budget, signatures at all `2^32` leaf indices give `q > 2^64`, so over the key's lifetime the bound is above `2^-63`, about 63 bits, not 127.
+- Such a budget bounds every run, so the theorem holds with it.
+  A run of positive probability makes every search try all its trials, so an adversary that makes all its requests needs a budget of that order, as [Budgets](#budgets-of-the-hash-based-signature-theorems) explains.
+
+Two more theorems in [`AfterKeygen.lean`](EthLib/Cryptography/Proofs/Xmss/Unforgeability/AfterKeygen.lean) take the same budget `q` and deduct the fixed cost of key generation.
+Write `b = q - 13,434,881` for the calls left, with natural-number subtraction; every budget that holds has `q >= 13,434,881`.
+`advantage_le_afterKeygen_terms` bounds the probability of a forgery by `(2b + 290) / 2^128 + b / 2^256 + (q - 1) / 2^256`.
+The first term is the model's, with the `290` probes of the forgery.
+The other two pay for replacing the two seeds of the key with uniform values, one guess per call.
+`advantage_le_afterKeygen` bounds each guess term by `2^-128` and gives `(b + 146) / 2^127`.
+The caveats above apply to `b` as they do to `q`, except the floor of key generation.
 
 The bound is classical: the adversary queries the oracle as a classical algorithm.
 The statement is written with VCVio's oracle computations and probabilities, so their definitions are part of what it says.
@@ -661,6 +817,15 @@ In the random oracle model, it forges a signature with probability at most `q / 
 Its game runs EthLib's `keyGenWith`, `signWith` and `verifyWith`, with the hash `H` a query to the random oracle.
 `keyGen`, `sign` and `verify` are the same definitions with Keccak-256 as `H`.
 
+The budget `q` bounds every run, so key generation alone, with its `264193` calls, keeps the bound above about `2^-109.0`.
+On some path, each of the three counter searches of a request finds its codeword only at its last counter.
+Take a budget that charges each request its calls on every path.
+At `2^30` requests it exceeds `2^30 * 3 * 2^32`, and the bound is about `2^-63.4`, as for the second theorem below.
+That budget bounds every run, so the theorem holds with it, and a run of positive probability makes calls of its order.
+An adversary can instead stop requesting after an answer with a search past `2^22` counters.
+With at most `2^30` requests and no hash call of its own, its worst run then makes at most about `2^53.6` calls.
+The third theorem below wraps every adversary that way (`capSearches`), which gives its bound of about `2^-73.4`.
+
 The proof is a port of leanVM's model of the scheme, and `Proofs/Sphincs/Security/README.md` lists what changed here.
 The model comes from the commit that merged [leanVM#662](https://github.com/leanEthereum/leanVM/pull/662), which moves the scheme to the hash layout of FIPS 205.
 The model signs the layers of the hypertree from the bottom up, as EthLib does.
@@ -706,11 +871,12 @@ Take an adversary that makes at most `q` calls of the permutation or its inverse
 Both are counted on every path of its run.
 It forges with probability at most `(q + 264685) / 2^127`, and `stronglyUnforgeable_randomPermutationModel_two_pow_nineteen` rounds the slack up to `2^19`.
 The generic transfer `HashSig.stronglyUnforgeable_randomPermutationModel_of_randomOracleModel` adds the one unit `2^-127`.
-It covers the sponge's distance from a random oracle, `Sponge.spongeIndiffBound`, EthLib's version of Theorem 2 of [Bertoni, Daemen, Peeters and Van Assche](https://keccak.team/files/SpongeIndifferentiability.pdf), §4.3.
+It covers the sponge's distance from a random oracle, `Sponge.spongeIndiffBound`, EthLib's weaker version of Theorem 2 of [Bertoni, Daemen, Peeters and Van Assche](https://keccak.team/files/SpongeIndifferentiability.pdf), §4.3.
 That distance is at most `2^-128` up to `2^129` permutation calls (`spongeIndiffBound_le`, `Proofs/Hash/Keccak/Sponge.lean`).
 The transfer needs a bound on the scheme's own permutation calls on every path, from `Proofs/Sphincs/QueryBound.lean`.
 These are 271361 for key generation, `481350 + 3 * 2^32` for a request and 515 for verification.
 Carrying the bound over to Keccak-f[1600] is an idealisation of A4, not a theorem.
+[Budgets of the hash-based signature theorems](#budgets-of-the-hash-based-signature-theorems) compares these bounds with those of leanXMSS.
 
 ### VRF tree
 
@@ -948,11 +1114,13 @@ This evidence tests the compiled code against the published value.
 `keyValidatePoint_eq_ok_iff` (`Proofs/Bls/KeyValidate.lean`) proves that key validation accepts exactly the encodings of the nonzero points of order `r` in G1.
 The G1 and G2 subgroup checks accept exactly the valid points that represent a multiple of the generator.
 Every output of the maps to G1 and G2 is a valid point of that subgroup (`Proofs/Bls/MapToCurve.lean`).
-`hashToG2_total_inSubgroup` (`Proofs/Bls/CofactorSubgroupLanding.lean`) proves that the hash to G2 succeeds on every input and returns a valid point of that subgroup.
+`hashToG2_total_inSubgroup` (`Proofs/Bls/CofactorSubgroupLanding.lean`) proves that the hash to G2 succeeds on every message and nonempty tag, and returns a valid point of that subgroup.
+`hashToG2_of_size_eq_zero` (`Proofs/Bls/HashToCurveValidity.lean`) proves that it rejects an empty tag, as RFC 9380 §3.1 requires.
 `toPoint_clearCofactor_eq_hEff` (`Proofs/Bls/CofactorEffective.lean`) proves that the cofactor clearing of RFC 9380 Appendix G.3 is the multiplication by the `h_eff` of §8.8.2, on every valid point of the twist.
 `hashToG2_eq_hEff_smul` proves that each output of the hash to G2 is `h_eff` times a valid point of the twist.
 `expandMessageXmd_eq_spec` (`Proofs/Bls/ExpandMessage.lean`) proves that the message expansion is `expand_message_xmd` of RFC 9380 §5.3.1 with the FIPS 180-4 model of SHA-256.
 It covers the shortened DST of §5.3.3.
+Like the code, the model rejects an empty DST, which §3.1 forbids.
 It assumes a message shorter than 2^61 - 323 bytes and a DST shorter than 2^61 - 17 bytes.
 `hashToFieldFp2_eq_spec` proves that the hash to `Fp2` is `hash_to_field` of §5.2 under the same bounds, with each coordinate read in `ZMod p`.
 `hashToG2_eq_affine` and `mapToG2_eq_affine` (`Proofs/Bls/HashToCurveAffine.lean`) prove that the maps to the curve in Jacobian coordinates give the points of the SSWU map of §6.6.2 and the isogeny of Appendix E.3 as written.
@@ -1011,6 +1179,7 @@ For the relation of real signatures, that assumption says that this one call is 
 The game requires a proof of possession that passes PopVerify, §3.3.3, under the key tag.
 Ethereum registers a validator key with a deposit signature instead, a signature on a message that holds the key, under the message tag and the deposit domain.
 The bound does not cover that form of proof.
+The deposit game below models it, under a stronger idealisation of the hash.
 
 `Security.byteForgeAdvantage_le` (`Proofs/Bls/Security/Refinement.lean`) turns a forger on byte encodings into a named group-element forger with at least the same advantage.
 The byte forger receives a compressed key and compressed hash and signing answers, and returns arbitrary message and signature bytes.
@@ -1041,7 +1210,19 @@ A forgery under one key may be on a message that another key signed.
 A reduction that derives every key from one co-CDH challenge cannot sign that message, so this proof guesses the key and loses the factor `n`.
 This game covers single signatures only.
 `DirectSafety.twoRunsForgeAdvantage_le_coCdhAdvantage` applies it to the header calls of two runs.
-No theorem yet bounds aggregates registered by deposit signatures.
+
+Aggregates need proofs of possession, which Ethereum registers as deposit signatures, not as the key-tag proof of the BLS draft.
+`DirectSafety.isValidDepositSignature_bls_oracle` (`Consensus/Proofs/DirectSafety/DepositProofOfPossession.lean`) reads the deposit check in the random oracle model.
+It models the hash to `G2` as the oracle.
+Then the deposit check is a proof-of-possession test: the signature verifies under the key on the hash of the deposit signing root.
+That root embeds the key.
+`DirectSafety.exists_sign_isValidDepositSignature` shows the test has content: an honest key's deposit signature exists and passes it.
+The deposit domain separates this hash from those of attestations, blocks and sync messages, by `computeSigningRoot_ne_or_collision_of_domainType_ne`.
+So no deposit signing root is the signing root of such a message, unless SHA-256 collides.
+The aggregate game takes the deposit's extra data with the key, with any number of deposit signatures per key.
+Its random oracle is on the key and the extra data, not on the signing root that hides them.
+`Deposit.forgeAdvantage_le` (`Proofs/Bls/Security/DepositBound.lean`) bounds that game by co-CDH.
+`Deposit.multiByteForgeAdvantage_le_coCdhAdvantage` (`Proofs/Bls/Security/MultiDepositBytes.lean`) carries the bound to `n` honest keys and to EthLib's byte checks.
 
 ### SEC 1 point encoding
 
@@ -1383,6 +1564,9 @@ A read takes one identifier octet with a low tag number, other than 0, the lengt
 `integer_ok_iff` states that an INTEGER reads as `i` exactly when its content is `i` in two's complement on the fewest octets (X.690 §8.3).
 `natural_ok_iff` states the nonnegative case.
 `content_eq_of_integer_ok` derives that an integer has a single content.
+`readAlgorithm_eq_ok_iff` states exactly which AlgorithmIdentifiers read (RFC 5280 §4.1.1.2): a SEQUENCE of an OID and at most one parameter, which is valid DER and reads as its encoding.
+`readAlgorithm_isEmpty_iff` derives that read parameters are empty exactly when they are absent.
+So the check of authentication that ecdsa-with-SHA256 has empty parameters is the rule of RFC 5758 §3.2 that they are omitted.
 `readTime_eq_ok_iff` states exactly which certificate times read, and their value (RFC 5280 §4.1.2.5).
 A UTCTime is accepted for a year from 1950 to 2049, and a GeneralizedTime for a year from 1 to 9999.
 Both must hold a valid proleptic Gregorian date, a time of day without a leap second, and `Z`.
@@ -1391,11 +1575,17 @@ The days are counted in a calendar model of year and month lengths, not in the r
 `readValidity_eq_ok_iff` says that a validity reads as two such times in order.
 `readCertificate_validity` says that the endpoints of a parsed certificate are what its own validity field reads as.
 That field is located in the signed part that the input bytes encode.
+`readCertificate_eq_ok_iff` states exactly which certificates read (RFC 5280 §4.1): a SEQUENCE of the signed part, an algorithm and a BIT STRING, then the fields of the signed part in their order, each read by its own reader.
+A present version is v2 or v3, because DER omits a value equal to its default v1 (X.690 §11.5).
+The algorithm in the signed part must have the same DER encoding as the outer one, parameters included (RFC 5280 §4.1.2.3).
 `readP256_eq_ok_iff` states exactly which SubjectPublicKeyInfo reads as a P-256 key, octet by octet (RFC 5480 §§2.1.1, 2.1.1.1, 2.2).
 It is 26 fixed octets, then the octets that the uncompressed P-256 point decoder accepts.
 The fixed octets are a SEQUENCE header, the DER of id-ecPublicKey with the parameter secp256r1, then the header of a BIT STRING without unused bits.
 So another key type such as id-ecDH (RFC 5480 §2.1.2), another curve, another parameter form, a long length form, an unused bit and a trailing octet are each rejected.
 `size_of_readP256_eq_ok` derives that such a SubjectPublicKeyInfo has 91 octets, the length that the host key check of authentication requires of an ECDSA key.
+`readTail_eq_ok_iff` states exactly which fields after the public key read (RFC 5280 §4.1): an optional issuer and an optional subject unique identifier, then optional extensions, in that order.
+A unique identifier is a valid BIT STRING under its own tag and needs v2 or later (§4.1.2.8).
+The extensions are a nonempty SEQUENCE in the explicit tag 3, need v3 (§4.1.2.9) and never repeat an OID (§4.2).
 `readExtension_eq_ok_iff` states exactly which extensions read (RFC 5280 §4.1): a SEQUENCE of an OID, then a TRUE BOOLEAN when critical, then an OCTET STRING.
 The result is the OID content, whether the TRUE is present, and the octets of the OCTET STRING.
 An explicit FALSE is rejected, because DER omits a value equal to its default (X.690 §11.5).
@@ -1403,6 +1593,10 @@ The octets of the OCTET STRING are not read here; the reader of each extension r
 `readSignedKey_eq_ok_iff` states that the value of the libp2p extension reads exactly when it is the DER of a SEQUENCE of two OCTET STRINGs, the SignedKey of libp2p TLS.
 The key is the content of the first string, and the signature the content of the second.
 Another outer or field tag, another number of fields and a trailing octet are each rejected.
+`readName_eq_ok_iff` states exactly which issuer and subject names read (RFC 5280 §§4.1.2.4, 4.1.2.6): a SEQUENCE of nonempty SETs.
+Each member of a SET is a SEQUENCE of an OID and one valid DER value.
+The members of a SET are in the ascending order of their encodings that DER requires (X.690 §11.6), so a SET out of order is rejected.
+An empty issuer name reads, though RFC 5280 §4.1.2.4 requires a nonempty one, because the same reader checks subjects.
 `boolean_ok_iff` states that a BOOLEAN is one octet, FF for TRUE and 00 for FALSE (X.690 §§8.2, 11.1).
 `bitString_ok_iff` states that the BIT STRING reader accepts exactly the octet 0, then the octets it returns.
 `validBits_ok_iff` states that BIT STRING contents count at most 7 unused bits, all zero (X.690 §§8.6.2, 11.2.1).
@@ -1835,6 +2029,7 @@ It is the Keccak-256 instance of `indifferentiable_spongeHash` (`Proofs/Sponge/I
 Its proof is for pad10*1 itself.
 The distinguisher here asks only for 256-bit outputs of byte strings.
 The definition bounds no running time, so only random-oracle bounds that count queries alone carry over.
+`keccakOutput_indifferentiable` (`Proofs/HashSig/Permutation.lean`) states the same bound on byte strings, and the leanXMSS and leanSPHINCS theorems over a permutation rest on it.
 
 `prEvent_duplexRealRun_le` and `prEvent_duplexIdealRun_le` (`Proofs/Sponge/Duplex/Indifferentiability.lean`) add direct calls of the permutation, in a duplex.
 In the ideal world, the hash and those calls are two independent random oracles, with the bound `spongeIndiffBound` plus `N^2 / |C|`.
@@ -4277,7 +4472,8 @@ The slot floor persists at later events.
 The receiver must be up to date at the next slot and at least a delay after the deadline.
 They give a floor on the slot of the latest vote, not that the latest vote is the duty vote.
 They hold before and from Gloas, including votes for a full payload from Gloas.
-`Execution.latest_signed_of_duty` starts from an up-to-date receiver at the next slot boundary, not from its first up-to-date event later in the window.
+`VoteAt.latest_signed_at_slot` and `Execution.latest_signed_in_window` take the receiver up to date at any event in the two epochs of the duty and the one after it, not only at the next slot boundary.
+The current slot there must be past the duty slot, and its epoch the duty's epoch or the one after it, so the attestation handler still accepts the vote.
 `BlocksAdmitted` assumes that the block handler succeeds, so they do not derive the provenance of the voted block.
 
 `Execution.isAncestor_getHead_of_historical_anchor` in `Consensus/Proofs/ForkChoice/FastConfirmation/HistoricalAnchor.lean` derives later head ancestry from a guarded historical margin.
@@ -4365,13 +4561,12 @@ Each such occurrence leaves out at most that voter's balance.
 Let the maximum seed lookahead be at least two epochs, as on mainnet.
 Then the parent's state already sets that activation epoch, so the head's branch activates the voter too.
 
-`SourceWindowReads` assumes two reads in the caller's source state.
-Each later window weight that a receiver computes with its own balances must also compute with the source state's.
-The source state's proposer score must also compute.
+`SourceWindowReads` assumes that each later window weight a receiver computes with its own balances also computes with the caller's source balances.
+The source state's proposer score is not assumed: the confirming call computes its safety threshold, and that computation reads it on the same source state.
 A window that holds no whole epoch reads the validator record of each member in the source state.
 It sums the balances of the members active there.
 One way the premise fails is such a member that the source state does not hold, such as a validator deposited after it.
-The reads also fail on Gwei overflow, in the window's total or in the proposer score.
+The weight read also fails on Gwei overflow in the window's total.
 With positive `SLOTS_PER_EPOCH`, it holds, barring overflow, when every member of each such window is in the source state.
 
 `ReceiverWindowExitsNear` asks the exit bound only of receivers within two epochs of the parent, where every step reads it.
@@ -6252,13 +6447,11 @@ The decoder of its parameters reads back the state, and the JSON of the attribut
 From version 4 this holds whatever custody columns follow, and the custody columns read back too (`custodyColumnsOfJson_json`).
 The theorems run the other way: a value that is written reads back.
 The Python tests check the converse on examples: a request that decodes is written back as the same JSON.
-They do it for the 239 requests of `tests/engine/new_payload.json` that decode, and for 22 request examples of the OpenRPC method files.
+They do it for the 239 requests of `tests/engine/new_payload.json` that decode, and for 26 request examples of the OpenRPC method files.
 They also do it for a forkchoice state with each payload of `tests/engine/forkchoice.json` as the head, and no attributes.
 The other 11 are among the 75 whose fixtures expect invalid parameters, and the decoder rejects them.
 The 64 others of those 75 decode, and a later check rejects them.
-At the commit that `tests/sources.toml` pins, one OpenRPC request example does not follow the specification, and the tests check that the decoder rejects it.
-The block access list of the example of `engine_newPayloadV5` has an odd number of hex digits ([ethereum/execution-apis#1026](https://github.com/ethereum/execution-apis/pull/1026)).
-Two other examples are of methods that EthLib does not specify, and the tests check that they fail as unknown methods.
+The two other examples are of methods that EthLib does not specify, and the tests check that they fail as unknown methods.
 
 The answers have a JSON form too, written and read back.
 The decoder of a payload status reads back what its writer writes, for every status and validation error (`payloadStatusOfJson_json`, `Proofs/Json.lean`).
@@ -6289,6 +6482,7 @@ They hash the same bytes only for the same head and the same attributes at the s
 So two distinct builds of such calls get distinct IDs, unless the Keccak-256 hashes of their inputs share their first 8 bytes.
 No theorem bounds the chance of such a collision.
 The Python tests read the status examples of `engine_newPayload` and the response examples of `engine_forkchoiceUpdated` in the OpenRPC method files.
+They leave out the examples of `engine_newPayloadV6` and `engine_forkchoiceUpdatedV5`, whose status has version 2, which the bindings do not read.
 They also read back the status that EthLib answers to each request of `new_payload.json` that expects no error, and each response to the chains of `forkchoice.json`.
 
 The result of `engine_getPayload` is read at a version of the method and the fork of its payload.
@@ -6303,8 +6497,7 @@ It holds the payload and each field of its version: the block value, the bundle,
 The method returns no payload with more than 32 bytes of extra data, the bound of the Engine API.
 So `getPayloadResultOfJson_json` needs no hypothesis other than a successful call.
 Hence what the execution layer writes is what the consensus layer reads.
-The Python tests read back the result examples of versions 1 to 5 in the OpenRPC method files, and check each length rule.
-At the commit that `tests/sources.toml` pins, the blob of the example of version 6 has 2914 bytes instead of 131072, so the decoder rejects it.
+The Python tests read back the result examples of versions 1 to 6 in the OpenRPC method files, and check each length rule.
 The tests read back a result of version 6 built from the example of version 5 with an access list and a slot.
 
 The results of `engine_getPayloadBodies` and `engine_getBlobs` are written and read in the specification (`Engine/PayloadBodies.lean`, `Engine/GetBlobs.lean`).
@@ -6318,7 +6511,8 @@ A blob with its cell proofs holds exactly `CELLS_PER_EXT_BLOB` proofs, by its ty
 The selected cells decode only from two arrays of one length, with `null` at the same positions (`blobCellsOfJson_nulls`).
 Step 4 of `engine_getBlobsV4` asks only that a `null` cell have a `null` proof; the reader also rejects a cell without its proof.
 The writer keeps the rule by its type, which pairs each cell with its proof.
-The Engine API does not give the size of a cell, so EthLib takes 2048 bytes, the size of the cells of its KZG cell proofs.
+A cell has `BYTES_PER_CELL`, 2048 bytes, as [`BlobCellsAndProofsV1`](https://github.com/ethereum/execution-apis/blob/32fae20be73cdecc8881559682f533ec371e17d3/src/engine/amsterdam.md#blobcellsandproofsv1) states: `FIELD_ELEMENTS_PER_CELL * BYTES_PER_FIELD_ELEMENT = 64 * 32`.
+The reader and the writer take that size from the type of a cell, which the KZG cell proofs share.
 The Python tests read back every result example of `engine_getPayloadBodiesByHash` and `engine_getPayloadBodiesByRange`, versions 1 and 2, and of `engine_getBlobsV1` to `V4` in the OpenRPC method files.
 
 `engine_exchangeTransitionConfigurationV1` of Paris exchanges the three settings of EIP-3675 that end proof of work (`Engine/TransitionConfiguration.lean`).
@@ -6576,8 +6770,13 @@ The reader takes a reading where its sources leave a choice:
 ### Execution JSON-RPC API
 
 The execution JSON-RPC API is the interface through which wallets, indexers and test suites read an execution node.
-EthLib follows commit [`166e334`](https://github.com/ethereum/execution-apis/tree/166e334c73d96ffce916ea84e97addbcd8b3727a) of `ethereum/execution-apis`, which is ahead of release `v1.0.0-beta.7`.
+EthLib follows commit [`32fae20`](https://github.com/ethereum/execution-apis/tree/32fae20be73cdecc8881559682f533ec371e17d3) of `ethereum/execution-apis`, which is ahead of release `v1.0.0-beta.7`.
 The definitions are in `Execution/Rpc/`, and the theorems in `Execution/Proofs/Rpc/`.
+
+An error carries `data` only where the source declares a schema for it, as the [error groups](https://github.com/ethereum/execution-apis/blob/32fae20be73cdecc8881559682f533ec371e17d3/src/error-groups/README.md#error-data) require.
+The only such error is the revert, code 3, of `eth_call`, `eth_estimateGas` and the call results of `eth_simulateV1`, whose data is the output of the revert, `0x` when empty.
+Every other error puts its detail in its message, after the message of its code, and has no data (`ErrorCode.toRpcError_data`, `invalidParams_data`, `invalidRequest_data`, `Execution/Proofs/Rpc/Errors.lean`).
+The Engine API keeps its own rule, a `null` data.
 
 Each reader of a base type reads back what its writer writes.
 A number of any size reads back from its quantity, and that quantity is the only text that reads as it (`uint_quantityJson`, `uint_eq_ok_iff`, `Serialization/Proofs/JsonRpc.lean`).
@@ -6663,7 +6862,10 @@ A lookup by hash returns only that object for a transaction of that hash, at its
 It finds nothing only when no canonical block has one (`transactionByHash_none`).
 The search under it reads the canonical blocks alone (`findTransaction_some`, `findTransaction_eq_none`, `findTransaction_side`).
 So a transaction that only a block off the canonical chain holds has no object and no receipt.
-The method text of execution-apis does not say which blocks the lookup reads; [ethereum/execution-apis#1008](https://github.com/ethereum/execution-apis/pull/1008) proposes this rule.
+The [method text](https://github.com/ethereum/execution-apis/blob/32fae20be73cdecc8881559682f533ec371e17d3/src/eth/transaction.yaml#L1-L8) at the pinned commit states the canonical part of this rule.
+When a canonical block includes the transaction, the result names that block, and it never names a block off the canonical chain.
+When no canonical block includes it, the method answers the pending transaction from the transaction pool, if the pool holds one, and `null` otherwise.
+The view holds no transaction pool, and EthLib defines no `PendingTransactionInfo` object, so the lookup answers `null` in that case.
 A lookup by block and index returns the object of the transaction at that index of the block that the parameter names (`transactionByBlockAndIndex_some`), and finds nothing exactly when that block is unknown or too short (`transactionByBlockAndIndex_none`).
 In a valid view, take a canonical block after the lowest.
 Its run started from the state of the block before, reached each of its transactions after those before it, and the inclusion check passed there.
@@ -7004,7 +7206,7 @@ Where the source is silent or conflicts with itself for the blocks, EthLib follo
 - before London, a call without a type or a fee cap is legacy, or type 1 with an access list from Berlin;
 - before Paris, the fee recipient gets the block reward, as in a real block;
 - `maxUsedGas` is the gas used with no refund, so from Pectra it is at least the call data floor, as the fixtures show;
-- a failed call returns no data, and a revert puts its output in the `data` of its error, as the fixtures show, though the schema lists only a code and a message;
+- a failed call returns no data, and a revert puts its output in the `data` of its error, which the schema of a failed call now requires;
 - a failure other than a revert gets `-32015` with a message of EthLib's choice, which the source leaves to the client;
 - with `traceTransfers`, a transfer of 0 wei or from an account to itself gets no `0xeeee…eeee` log, as [EIP-7708](https://eips.ethereum.org/EIPS/eip-7708#specification) rules, which the notes leave open; this covers CALLCODE with value and SELFDESTRUCT to itself;
 - no fixture of the pin covers the `0xeeee…eeee` logs, since every simulated block of the fixtures is from Glamsterdam, so hand-built tests check them;
@@ -7106,7 +7308,7 @@ The code 802 names a minimum that the node configures.
 The codes 805, 807 and 808 name values that the decoder already rejects.
 The code 1000 names a transaction that the node already knows, and the codes `-32000` to `-32006` name no single condition.
 
-`debug_traceTransaction`, `debug_traceBlockByNumber` and `debug_traceBlockByHash` of [`trace.yaml`](https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/debug/trace.yaml) return the trace of the opcode logger, whose shape [`opcode-tracer.yaml`](https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/schemas/opcode-tracer.yaml) fixes (`Execution/Rpc/Trace.lean`, `Execution/Rpc/TraceView.lean`).
+`debug_traceTransaction`, `debug_traceBlockByNumber` and `debug_traceBlockByHash` of [`trace.yaml`](https://github.com/ethereum/execution-apis/blob/32fae20be73cdecc8881559682f533ec371e17d3/src/debug/trace.yaml) return the trace of the opcode logger, whose shape [`opcode-tracer.yaml`](https://github.com/ethereum/execution-apis/blob/32fae20be73cdecc8881559682f533ec371e17d3/src/schemas/opcode-tracer.yaml) fixes (`Execution/Rpc/Trace.lean`, `Execution/Rpc/TraceView.lean`).
 The trace is an observer of the one interpreter: the frame loop, the message runs and the transaction runs take an observer of the steps, and the runs of the rest of EthLib are the instances with no observer (`processMessageCall_unfold`, `runTransaction_unfold`, `processTransaction_unfold`, `Proofs/Transactions/Unfold.lean`).
 An observer that only records in a state leaves the run unchanged once the state is dropped (`processTransactionWith_modify`, `Proofs/Transactions/Observe.lean`), so the traced run gives what the run gives, for every configuration and bound (`traceRun_output`, `Proofs/Rpc/Trace.lean`).
 Two recording observers related by a map of their states give related runs (`runFrameWith_map`, `processTransactionWith_map`).
@@ -7119,24 +7321,33 @@ A block whose transactions run after the start of its body has a trace (`traceBl
 So a block that passes its transition has a trace with one entry per receipt, and from Byzantium each entry failed exactly when its receipt says so (`stateTransition_traceBlock`).
 Before it traces, a method runs the transactions once more with the observer `hashGuard`.
 When BLOCKHASH there reads a hash of its window that the view lacks, the method answers `4444`, as `eth_call` does.
-The Python suite runs the 13 vendored fixtures under `bindings/python/tests/rpc/fixtures/debug_trace*`; each success fixture is `speconly`, and EthLib matches it field for field.
-The [schema of an entry](https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/schemas/opcode-tracer.yaml#L144-L199) gives `refund` only when it is not zero, and `storage` only at an SLOAD or SSTORE step that does not halt with an error.
+The Python suite runs the 15 vendored fixtures under `bindings/python/tests/rpc/fixtures/debug_trace*`, and EthLib matches each success fixture field for field, `speconly` or not, apart from the text of an error.
+The [schema of an entry](https://github.com/ethereum/execution-apis/blob/32fae20be73cdecc8881559682f533ec371e17d3/src/schemas/opcode-tracer.yaml#L112-L259) gives `refund` only when it is not zero, and `storage` only at an SLOAD or SSTORE step that does not halt with an error.
 `record_storage` (`Proofs/Rpc/Trace.lean`) shows that an entry holds storage only at a step that read or wrote a slot, and `record_slots_of_stepError` that a step that fails changes the slots of no account.
+The schema fixes `gasCost` as the execution gas that the step charges.
+A call counts the gas that it passes on, without the stipend, also when it starts no message.
+A creation leaves out the gas that it passes on to its initcode, and a step that halts its frame exceptionally counts 0.
+A byte that is no opcode at the fork is named `opcode 0x<byte> not defined`, in lowercase hex without leading zeros, and `0xfe` is `INVALID`, as EIP-141 names it.
+`0x44` is `DIFFICULTY` before Paris and `PREVRANDAO` from it, by EIP-4399.
 
 The source leaves these points open, and EthLib picks:
 - `failed` counts every exceptional halt, while the schema names a revert and a lack of gas.
-- `gasCost` is the gas that the step removes from its frame; a step that starts a message counts the gas that it passes, and a call that starts none counts only its price.
-- A step that fails counts all the gas left, which its halt burns: the schema asks for the price on success, which a failed step does not give.
 - From Glamsterdam, `gas` and `gasCost` count execution gas only, without the reservoir of EIP-8037.
+  State gas that spills into the gas left counts in `gasCost` when the step keeps it, and not when the step refills it, as a call that starts no message does.
+- A CREATE or CREATE2 whose address collides burns the gas that it took for the message, and its `gasCost` counts that gas.
+  The source leaves it out, since EIP-684 treats a collision as an initcode that fails at once; the step does not expose that gas yet ([#5340](https://github.com/ethereum/EthLib/issues/5340)).
 - `refund` adds the counters of the frame and of its callers; it leaves out the refund of EIP-7702 authorizations, which no step shows, and a negative total counts as 0.
+  The source now asks for the counter of the transaction, which holds that refund ([#5341](https://github.com/ethereum/EthLib/issues/5341)).
 - `stack`, `memory` and `returnData` are those before the step; empty memory and empty return data are left out, as the fixtures do.
 - `storage` holds every slot of the current account that the trace has seen, with its value after the last step that read or wrote it.
-- A byte that is no opcode at the fork is `INVALID`, the name that EIP-141 gives to `0xfe`, and `0x44` is `DIFFICULTY` before Paris, by EIP-4399.
 - The text of `error` is EthLib's own; the source fixes none.
 - `gas` of the trace is the gas used after the refund.
 - Block 0 fails with `-32000`, the code of the fixture `trace-genesis.io`; a block whose parent is not a canonical block of the view, and a number below its lowest block, fail with `4444`; an unknown block or transaction fails with `-32000`.
-- A named tracer fails as an invalid parameter, since the source puts named tracers out of its scope; `timeout`, `debug` and `tracerConfig` change no answer.
+- A named tracer other than `callTracer` fails as an invalid parameter, since the source puts its output out of its scope; `timeout`, `debug` and `tracerConfig` change no answer.
 - The traced block replays the start of the body, then each transaction twice, once traced and once plain.
+
+The source also specifies the call tracer and `debug_traceCall` ([`call-tracer.yaml`](https://github.com/ethereum/execution-apis/blob/32fae20be73cdecc8881559682f533ec371e17d3/src/schemas/call-tracer.yaml)), which EthLib does not serve yet ([#5347](https://github.com/ethereum/EthLib/issues/5347)).
+A request for `callTracer` fails as an invalid parameter, and `debug_traceCall` is an unknown method.
 
 The same entries also give the lines of [EIP-3155](https://github.com/ethereum/EIPs/blob/b055feec322fbc37e9d77a393a50b3ff56b31c92/EIPS/eip-3155.md#specification) (`Execution/Rpc/Eip3155.lean`).
 The line of a step has the required fields in the order of the EIP, then the optional ones that the logger recorded (`eip3155Fields_keys`, `Proofs/Rpc/Eip3155.lean`).
@@ -7158,7 +7369,7 @@ That chain mines its blocks before the merge with a zero mix hash and a zero non
 
 ### Beacon API
 
-The Beacon API is the HTTP interface of a consensus client, as commit `09256e1` of `ethereum/beacon-APIs` defines it.
+The Beacon API is the HTTP interface of a consensus client, as commit `cd011c6` of `ethereum/beacon-APIs` defines it.
 EthLib specifies the consensus version that its responses carry and their JSON encodings; it leaves out the transport.
 
 A response names the fork of its data by a consensus version, one name for each fork of the consensus layer.
@@ -7189,6 +7400,13 @@ The patterns of the source allow either case.
 `valueOf_sameUpToCase` holds for every spelling that writes no text, since the case of a URL is part of the URL.
 `ofApiJson_uppercase` lifts it to the reader of the API, and `fieldSpelling_hasText` shows that every container spelled from its field marks, with no text mark among them, meets its hypothesis.
 The error bodies read back as written (`ErrorMessage.ofJson_toJson`, `IndexedErrorMessage.ofJson_toJson`).
+
+`readNat_eq_ok_iff` (`Serialization/Proofs/Ssz/Codec/JsonLaws.lean`) shows which documents read as a natural number.
+One is its decimal digits in a string, with no sign, separator or leading zero.
+The other is a bare JSON number that is not negative and that Lean parses with exponent zero.
+That second form is a leniency of EthLib beyond the JSON mapping of SSZ.
+The exponent follows the spelling, not the value.
+So `1e2` reads as 100 and `-0` as 0, while `1.0`, `10e-1` and `1.50e1` are refused.
 
 Each container declares its spelling in `Consensus/BeaconApi/Spelling.lean`, and none falls back to a default.
 Before Gloas, participation flags have the SSZ type of a byte list, and their spelling writes them as a list of decimal strings, as the API does.
@@ -7363,7 +7581,7 @@ The same module gives the headers, the data column sidecars and the payload enve
 The Python suite builds the store of a Gloas fork choice case with one block and its envelope.
 It checks the header and headers answers of that block and of the anchor, with each filter, against headers that it builds from the JSON of the blocks.
 It checks the envelope answer against the pinned envelope, and code 404 for the anchor and for another message.
-The [endpoint that gives a proposer its envelope](https://github.com/ethereum/beacon-APIs/blob/09256e18f0a575e0aef546e06ec773a35fc52938/apis/validator/execution_payload_envelope.yaml) reads the envelope that the node built for the current slot.
+The [endpoint that gives a proposer its envelope](https://github.com/ethereum/beacon-APIs/blob/cd011c6125a6c06573a49da95e0737e54b96d0e1/apis/validator/execution_payload_envelope.yaml) reads the envelope that the node built for the current slot.
 That cache is an input of at most one entry, since the source says the node keeps only that one.
 `cachedEnvelopeOf_ok` shows that an answer is the cached envelope, cached for the slot of the request and naming its block root.
 So a client never gets an envelope of another slot, or one committed to a block that a reorg replaced.
@@ -7392,11 +7610,11 @@ The mixes must also still hold the seed of the epoch.
 In the window a repeated index gets code 400.
 Distinct indices run the duty of each requested validator in turn, in request order, and the first index that fails ends the answer.
 The PTC of the Gloas fork epoch is computed at the fork, from balances of the epoch before, so blocks of the epoch before the fork can still change it.
-So its dependent root is the block root at the last slot before the fork epoch, and every later epoch keeps a lag of one epoch, as [`ptc.yaml`](https://github.com/ethereum/beacon-APIs/blob/09256e18f0a575e0aef546e06ec773a35fc52938/apis/validator/duties/ptc.yaml#L19-L27) requires (`dutiesResponse_ptc_root`).
+So its dependent root is the block root at the last slot before the fork epoch, and every later epoch keeps a lag of one epoch, as [`ptc.yaml`](https://github.com/ethereum/beacon-APIs/blob/cd011c6125a6c06573a49da95e0737e54b96d0e1/apis/validator/duties/ptc.yaml#L19-L27) requires (`dutiesResponse_ptc_root`).
 The upgrade to Fulu computes the proposers of the Fulu fork epoch in the same way, after the epoch processing of the epoch before.
 So up to the Fulu fork epoch, the second proposer answer gives the block root at the last slot before the epoch (`dutiesResponse_proposerV2_of_le_fulu`).
 After it, the root keeps a lag of one epoch (`dutiesResponse_proposerV2_of_fulu_lt`).
-The pinned [`proposer.v2.yaml`](https://github.com/ethereum/beacon-APIs/blob/09256e18f0a575e0aef546e06ec773a35fc52938/apis/validator/duties/proposer.v2.yaml) asks for the lag of one at every epoch, which is wrong at the fork epoch; [beacon-APIs#687](https://github.com/ethereum/beacon-APIs/pull/687) proposes the fix.
+The pinned [`proposer.v2.yaml`](https://github.com/ethereum/beacon-APIs/blob/cd011c6125a6c06573a49da95e0737e54b96d0e1/apis/validator/duties/proposer.v2.yaml) asks for the lag of one at every epoch, which is wrong at the fork epoch; [beacon-APIs#687](https://github.com/ethereum/beacon-APIs/pull/687) proposes the fix.
 `proposerDuties_beaconProposer` shows that in the current epoch each proposer duty names the proposer of the state advanced to its slot.
 `proposerDuties_current_slot` shows the same at the slot of the state itself.
 `syncDuties_seats` shows that each seat of a sync duty holds the key of the validator, in the committee of the period, and that a duty has a seat.
@@ -7796,8 +8014,8 @@ Both assume that the balance covers the participant reward once per seat of the 
 The Python suite (`bindings/python/tests/consensus/test_beacon_api_sync_rewards.py`) checks each reward against the balances of the pinned sync aggregate vectors, the proposer with its share.
 It checks the selection of named members once each, by index or key, and code 400 for an invalid identifier and for a state before Altair.
 
-The [response types](https://github.com/ethereum/beacon-APIs/blob/09256e18f0a575e0aef546e06ec773a35fc52938/types/rewards.yaml) give each signed amount of the attestation and sync committee rewards the type `Int64`.
-The [schema of `Int64`](https://github.com/ethereum/beacon-APIs/blob/09256e18f0a575e0aef546e06ec773a35fc52938/types/primitive.yaml) is a decimal string with no stated range, and EthLib reads its name as the signed 64-bit range, from `-2^63` to `2^63 - 1`.
+The [response types](https://github.com/ethereum/beacon-APIs/blob/cd011c6125a6c06573a49da95e0737e54b96d0e1/types/rewards.yaml) give each signed amount of the attestation and sync committee rewards the type `Int64`.
+The [schema of `Int64`](https://github.com/ethereum/beacon-APIs/blob/cd011c6125a6c06573a49da95e0737e54b96d0e1/types/primitive.yaml) is a decimal string with no stated range, and EthLib reads its name as the signed 64-bit range, from `-2^63` to `2^63 - 1`.
 EthLib computes these amounts as unbounded integers.
 Before Altair, the reward of a matched vote can fall outside that range.
 Rather than a 64-bit signed field, which would wrap or need a check at each part, the response checks every amount once, before it writes the answer.
@@ -7968,7 +8186,6 @@ The source leaves these points open, decided here:
 - The source does not say whether an object gives two events when it arrives twice. Each acceptance by gossip gives one gossip event; the rules of a topic ignore a copy whose keys they have seen. A block that the store already holds gives no block event, since the block handler then leaves the store as it was; an envelope whose payload the store already holds gives no payload event.
 - An object that passes gossip at a publish endpoint gives its gossip event even when a later check of its level refuses it, since the source names only the rules of the topic.
 - The example of the `attestation` event has the form of Electra, with committee bits, but from Electra the attestation subnets carry single attestations. Turning one into an attestation needs its committee, which the source does not specify for the event. So the `attestation` event comes before Electra, and the `single_attestation` event from Electra.
-- The source lists only the network as the origin of the payload attestation event, unlike the other gossip events. Here a payload vote submitted through the API gives it too, since it passes the same rules.
 - The aggregate, sync committee message and inclusion list topics have no event in the source, so they give none. The release removed the blob sidecar event, so blob sidecars give none at Deneb and Electra.
 - The slot of a payload event is the slot number of its payload, which gossip and the envelope handler check to equal the slot of its block.
 - The bid, payload vote and proposer preferences events name the consensus version of the fork, as their examples do. The source names no version for Heze, so from Heze these events carry none.
@@ -8421,6 +8638,10 @@ For a zone identifier in brackets, `urlsplit` gives the host, but the source doe
 In the other direction, recent versions of `urlsplit` raise an error on brackets in the userinfo, or on userinfo whose NFKC form holds `/`, `?`, `#`, `@` or `:`, while EthLib drops that userinfo and signs the host.
 The default data has no bound of its own, but a request carries at most 4096 bytes of data, so a longer host can never authenticate.
 `parseIpv6_compressIpv6` (`Consensus/Proofs/BuilderApi/AuthData.lean`) shows that the compressed text of an address reads back as that address.
+`parseDecOctet_eq_some_iff` shows that each number of the IPv4 tail of an IPv6 address reads exactly when it is the decimal form of a number up to 255 (RFC 3986 §3.2.2).
+So a letter, a sign, a space or a leading zero is refused, and each number has one spelling.
+`afterScheme_eq_some_iff` shows that a URL reads past its scheme exactly when it starts with an ASCII letter, then ASCII letters, digits, `+`, `-` or `.`, then `://` (RFC 3986 §3.1 for the scheme).
+So a URL such as `ht_tp://host/`, for which `urlsplit` gives no host, is refused.
 `defaultAuthData_eq_iff_of_ipv6` shows that two URLs whose hosts are IPv6 literals give the same data exactly when they name the same address, so every spelling that EthLib reads as an address signs the same bytes.
 `urlHost_eq_of_defaultAuthData_eq` shows that two URLs that give the same data have the same host.
 `defaultAuthData_nonempty` and `defaultAuthData_ascii` show that the default data is never empty, so it never fails the rule against empty data, and that each of its bytes is ASCII.
@@ -9264,12 +9485,17 @@ Each such theorem of EthLib rests on the idealisations listed below, and on any 
 The two theorems of Casper FFG share one bullet, as do the signature theorems of the light client.
 The codeword searches of each scheme share the bullet of that scheme:
 
-- leanXMSS: the hash `H`, Keccak-256, is a random oracle on byte strings.
-  The theorem says nothing about an attack that uses the structure of Keccak.
+- leanXMSS: in the random-oracle theorems, the hash `H`, Keccak-256, is a random oracle on byte strings.
+  These theorems say nothing about an attack that uses the structure of Keccak.
   The failure bounds of the codeword searches of leanXMSS rest on the same oracle.
+- leanXMSS over a permutation: Keccak-f[1600] is a uniform permutation of the `2^1600` states, drawn once before the run.
+  The adversary evaluates it in both directions.
+  Every Keccak-256 call of key generation, of the signer and of the verification uses that permutation in place of Keccak-f[1600].
+  `stronglyUnforgeable_randomPermutationModel` and `stronglyUnforgeable_randomPermutationModel_stateless` rest on this model.
+  They count classical queries only, and they say nothing about an attack that uses the structure of Keccak-f[1600].
 - leanSPHINCS: the hash `H`, Keccak-256, is a random oracle on byte strings, as for leanXMSS.
-  The unforgeability theorem says nothing about an attack that uses the structure of Keccak.
-  It counts classical queries only, so it says nothing about a quantum adversary.
+  The unforgeability theorems in the random oracle model say nothing about an attack that uses the structure of Keccak.
+  They count classical queries only, so they say nothing about a quantum adversary.
   The failure bounds of the codeword searches of leanSPHINCS rest on the same oracle.
 - leanSPHINCS over a permutation: Keccak-f[1600] is a uniform permutation of the `2^1600` states, drawn once.
   The adversary evaluates it in both directions, and every Keccak-256 call of key generation, signing and verification uses it.
@@ -9403,14 +9629,29 @@ The codeword searches of each scheme share the bullet of that scheme:
   It hashes under the message tag in the deposit domain, so it shares the oracle of the other signatures.
   `computeSigningRoot_ne_or_collision_of_domainType_ne` (`Consensus/Proofs/Signing.lean`) shows the part that domains give: a signing root in one domain type is never one in another, unless the node hash collides on the signing data.
   So no honest signature on an attestation, a block or a sync message signs the signing root of a deposit, unless SHA-256 collides.
-  Three steps remain.
-  First, a game with proofs over the key and extra data, any number per key, under the one message oracle.
-  Its reduction must embed the challenge in the point of every adversarial deposit and not in any point the honest key signs.
+  `Run.depositsWitnessed` (`Consensus/Proofs/Transition/RegisteredDeposits.lean`) proves an invariant of the transition for a run from a Phase 0 genesis built from deposits, through each later fork up to Hegotá.
+  Each key of the registry is the key of a deposit that the run took in: a deposit of the genesis, a deposit that a block carries, or a deposit request of a block through Fulu or of the parent payload from Gloas.
+  `isValidDepositSignature` accepts that deposit, with the signature that the deposit carries.
+  From Electra each queued deposit is one of those deposits, or it is for a key of the registry, as the upgrade to Electra and a switch to compounding credentials queue it.
+  `DirectSafety.aggregateCalls_deposited` and `DirectSafety.verifyCalls_deposited` (`Consensus/Proofs/DirectSafety/Signatures.lean`) apply it to each key of an accepted aggregate check of an indexed attestation, in an attestation or an attester slashing, and of an accepted check of a slashed header, in a run from genesis.
+  So a reduction can read the deposit of each adversarial key, with its signature, off the run.
+  The aggregates of sync committees and of payload attestations are not among those checks, so for them this step stays open.
+  The aggregate game itself is proved only in a stronger model than Ethereum's hash.
+  A reduction on that hash must embed the challenge in the point of every adversarial deposit and not in any point the honest key signs.
   A signing root hides both its domain and its key, so a guess per point loses a factor exponential in the number of adversarial keys of the forgery.
-  The alternative models the hash as an oracle on the deposit message and domain, so that the reduction sees the key, a stronger idealisation.
-  Second, an invariant of the transition: every key of an accepted aggregate call entered the registry after its deposit signature was checked, which needs a genesis built from checked deposits.
-  Third, the assumption that an honest key signs a deposit message only for its own key, builder keys included, since builder deposits use the deposit domain too, and signs nothing but signing roots of Ethereum domain types.
-  Then the bound would cover the aggregate assumption, with the factor `n` of the guess; no theorem states it.
+  The deposit game instead has one random oracle whose input is tagged as a message or as a deposit pair `(key, extra)`, so the deposit pairs are domain separated and the reduction sees the key.
+  `Deposit.forgeAdvantage_le` (`Cryptography/Proofs/Bls/Security/DepositBound.lean`) bounds a forger in that game by `q` times the co-CDH advantage plus `(q + 4 * qD + 1) / |F|`.
+  It assumes at most `q >= 1` message hash calls, at most `qD` deposit hash calls, and `2 * qD + 1 <= ringChar F`.
+  Its reduction multiplies the key hash of the proof-of-possession game by a fresh scalar per deposit pair.
+  So one honest proof signs every deposit of the honest key, and the bound stays linear in the query counts.
+  `Deposit.multiForgeAdvantage_le_coCdhAdvantage` (`Cryptography/Proofs/Bls/Security/MultiDeposit.lean`) extends the bound to `n` honest keys by guessing which honest key is unsigned in the aggregate, at a factor `n`.
+  `Deposit.multiByteForgeAdvantage_le_coCdhAdvantage` (`Cryptography/Proofs/Bls/Security/MultiDepositBytes.lean`) carries it to EthLib's byte checks of keys, deposit signatures and fast aggregates.
+  Its deposit oracle still takes the pair of key bytes and extra data, and its honest scalars include zero, which EthLib's secret keys exclude.
+  Two steps remain, and no theorem states the bound on the aggregate calls of two runs.
+  First, a reduction must map those calls to the byte game, reading each adversarial deposit off the run with `DirectSafety.aggregateCalls_deposited`.
+  It needs the assumption that an honest key signs a deposit message only for its own key, and signs nothing but signing roots of Ethereum domain types.
+  That assumption covers both deposit domains: the deposit messages of validators, and of the builders that the Gloas upgrade takes from the queue, are signed under `DOMAIN_DEPOSIT`, while a builder deposit request after the upgrade is signed under `DOMAIN_BUILDER_DEPOSIT`.
+  Second, applying the bound treats the hash to `G2` of a deposit signing root as the oracle on its tagged pair, an idealisation that no theorem justifies.
   Reading any such probability as the absence of forgery in one pair of runs also stays informal, since the runs use the concrete hash and the bound the random oracle.
 - ECDSA: the bijection in the middle of the conversion `x_R mod n` is a uniform permutation, which the adversary evaluates in both directions.
   In ECDSA that bijection is the identity on integers below `2^256`, so the model idealises the conversion, as §4 of [Fersch, Kiltz and Poettering](https://doi.org/10.1145/2976749.2978413) does.
@@ -9523,12 +9764,12 @@ A proof is unaffected unless it uses one of the tactics of C2.
 Between the Lean exports and Python sits a layer of hand-written C.
 
 <!-- generated: exports -->
-Lean exports 569 operations and 50 size constants.
-The Python extension calls 569 of the operations and 50 of the constants.
+Lean exports 571 operations and 50 size constants.
+The Python extension calls 571 of the operations and 50 of the constants.
 <!-- end generated -->
 
 <!-- generated: c-lines -->
-12746 lines of hand-written C sit between them and Python: `aes.c` (119), `blocks.c` (360), `bls.c` (515), `chacha20_poly1305.c` (75), `chain.c` (97), `consensus.c` (2771), `crc32.c` (34), `crc32c.c` (34), `deposit_tree.c` (84), `devp2p.c` (79), `discv4.c` (104), `discv5.c` (368), `dnsdisc.c` (86), `engine.c` (234), `enr.c` (190), `era.c` (12), `era1.c` (12), `eth.c` (263), `ethash.c` (65), `evm.c` (114), `fees.c` (56), `forkid.c` (101), `gossip.c` (161), `hmac.c` (122), `keccak.c` (85), `keystore.c` (39), `kzg.c` (511), `libp2p.c` (187), `module.c` (1651), `noise.c` (111), `password_kdf.c` (105), `pow.c` (73), `precompile.c` (85), `pyvalue.c` (430), `quic.c` (271), `reqresp.c` (132), `rlp.c` (209), `rlpx.c` (184), `rpc.c` (84), `secp256k1.c` (169), `secp256r1.c` (42), `sha256.c` (38), `snap.c` (159), `snappy.c` (146), `sphincs.c` (85), `ssz.c` (86), `state.c` (108), `transactions.c` (207), `trie.c` (115), `vrf.c` (141), `wrappers.h` (872), `x25519.c` (21), `xmss.c` (344).
+12776 lines of hand-written C sit between them and Python: `aes.c` (119), `blocks.c` (360), `bls.c` (515), `chacha20_poly1305.c` (75), `chain.c` (97), `consensus.c` (2795), `crc32.c` (34), `crc32c.c` (34), `deposit_tree.c` (84), `devp2p.c` (79), `discv4.c` (104), `discv5.c` (368), `dnsdisc.c` (86), `engine.c` (234), `enr.c` (190), `era.c` (12), `era1.c` (12), `eth.c` (263), `ethash.c` (65), `evm.c` (114), `fees.c` (56), `forkid.c` (101), `gossip.c` (161), `hmac.c` (122), `keccak.c` (85), `keystore.c` (39), `kzg.c` (511), `libp2p.c` (187), `module.c` (1655), `noise.c` (111), `password_kdf.c` (105), `pow.c` (73), `precompile.c` (85), `pyvalue.c` (430), `quic.c` (271), `reqresp.c` (132), `rlp.c` (209), `rlpx.c` (184), `rpc.c` (84), `secp256k1.c` (169), `secp256r1.c` (42), `sha256.c` (38), `snap.c` (159), `snappy.c` (146), `sphincs.c` (85), `ssz.c` (86), `state.c` (108), `transactions.c` (207), `trie.c` (115), `vrf.c` (141), `wrappers.h` (874), `x25519.c` (21), `xmss.c` (344).
 <!-- end generated -->
 
 That C converts arguments, owns and frees Lean objects, and turns errors into Python exceptions.
@@ -9669,6 +9910,7 @@ The files named `Proofs.lean` are roots that gather the proofs of a domain, so t
 - `EthLib/Consensus/Proofs/LightClient/`
 - `EthLib/Consensus/Proofs/SigningRandomOracle.lean`
 - `EthLib/Cryptography/Proofs/Aes/`
+- `EthLib/Cryptography/Proofs/Aggregation/`
 - `EthLib/Cryptography/Proofs/AllPathsSatisfy.lean`
 - `EthLib/Cryptography/Proofs/BadOnBudget.lean`
 - `EthLib/Cryptography/Proofs/BadOnGrowth.lean`

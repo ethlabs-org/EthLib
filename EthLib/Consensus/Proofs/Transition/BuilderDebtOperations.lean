@@ -192,7 +192,7 @@ theorem slashValidator_eq_cancelProposerPayments {gloas : .glamsterdam ≤ fork}
     (computed : slashValidator config state slashedIndex whistleblowerIndex = .ok after) :
     ∃ last proposer, BuilderFrame state last ∧
       after = Consensus.cancelProposerPayments last gloas proposer := by
-  obtain ⟨run, rfl⟩ := slashValidator_ok computed
+  obtain ⟨run, done⟩ := slashValidator_ok computed
   have loweredFrame : BuilderFrame run.marked run.lowered := by
     refine BuilderFrame.trans ?_ (builderFrame_decreaseBalance run.loweredOk)
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
@@ -201,8 +201,18 @@ theorem slashValidator_eq_cancelProposerPayments {gloas : .glamsterdam ≤ fork}
       (builderFrame_setValidator run.markedOk).trans <|
       loweredFrame.trans <|
       (builderFrame_increaseBalance run.raisedOk).trans (builderFrame_increaseBalance run.lastOk)
-  rw [SlashValidatorRun.result, dite_eq_left gloas]
-  exact ⟨run.last, _, frame, rfl⟩
+  -- The witness is the result with the payments from before the slashing.
+  refine ⟨{ after with builderPendingPayments := state.builderPendingPayments }, slashedIndex,
+    ?_, ?_⟩
+  · -- The writes after the whistleblower is paid keep the builder fields other than the payments.
+    rw [done, run.result_writes]
+    exact ⟨frame.slot, frame.headerSlot, frame.builders, rfl, frame.withdrawals, frame.bid⟩
+  -- The result cancels the payments of the state for the blocks of the slashed validator.
+  · have cancelled : after.builderPendingPayments = fun _ => .ofVector
+        ((state.builderPendingPayments gloas).elements.map fun payment =>
+          if payment.proposerIndex = slashedIndex then .empty else payment) :=
+      funext fun _ => slashValidator_payments gloas computed
+    simp only [Consensus.cancelProposerPayments, ← cancelled]
 
 /-- From Gloas, slashing a validator keeps the builder debt invariant. -/
 theorem BuilderDebtCovered.slashValidator {gloas : .glamsterdam ≤ fork}
@@ -467,14 +477,8 @@ private theorem BuilderDebtCovered.slashIfSlashable {gloas : .glamsterdam ≤ fo
     (computed : slashIfSlashable config step index = .ok next) :
     BuilderDebtCovered next.1 gloas := by
   obtain ⟨state, slashedAny⟩ := step
-  simp only [Consensus.slashIfSlashable, bind_ok_iff, liftAccessor_ok] at computed
-  obtain ⟨_, _, computed⟩ := computed
-  split at computed
-  · simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, slashed, rfl⟩ := computed
-    exact holds.slashValidator slashed
-  · simp only [pure, Except.pure, Except.ok.injEq] at computed
-    exact computed ▸ holds
+  obtain ⟨run, rfl⟩ := slashIfSlashable_steps computed
+  exact run.result_of slashedAny holds fun _ _ slashed => holds.slashValidator slashed
 
 /-- From Gloas, a relation that each step of the operations keeps holds across them.
 
@@ -497,52 +501,37 @@ theorem processOperations_of_steps {gloas : .glamsterdam ≤ fork}
         keeps first second)
     (computed : processOperations config checks state body parentSlot = .ok after) :
     keeps state after := by
-  simp only [Consensus.processOperations, gloas, ↓reduceDIte, processOperationsGloas,
-    bind_ok_iff, ← Array.foldlM_toList] at computed
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, proposersOk, _, attestersOk, _,
-    attestedOk, _, exitsOk, _, changesOk, paid⟩ := computed
+  obtain ⟨opsRun, rfl⟩ := processOperations_steps_of_gloas gloas computed
+  rw [opsRun.result_eq_changed]
   have proposers := foldlM_ok_invariant (fun s => keeps state s)
     (fun _ _ _ kept ok => by
-      simp only [processProposerSlashing, bind_ok_iff, ensure_ok_iff, liftAccessor_ok] at ok
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, slashed⟩ := ok
-      exact trans kept (slash slashed)) (frame (BuilderFrame.refl state)) proposersOk
+      have slashed := slashValidator_of_processProposerSlashing ok
+      exact trans kept (slash slashed)) (frame (BuilderFrame.refl state))
+      opsRun.proposerSlashedOk
   have attesters := foldlM_ok_invariant (fun s => keeps state s)
     (fun s _ _ kept ok => by
-      simp only [processAttesterSlashing, bind_ok_iff, ensure_ok_iff, pure, Except.pure,
-        Except.ok.injEq] at ok
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, folded, _, _, rfl⟩ := ok
-      exact trans kept (foldlM_ok_invariant (fun step => keeps s step.1)
-        (fun step _ index before ok => by
-          obtain ⟨current, slashedAny⟩ := step
-          simp only [Consensus.slashIfSlashable, bind_ok_iff, liftAccessor_ok] at ok
-          obtain ⟨_, _, ok⟩ := ok
-          split at ok
-          · simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at ok
-            obtain ⟨_, slashed, rfl⟩ := ok
-            exact trans before (slash slashed)
-          · simp only [pure, Except.pure, Except.ok.injEq] at ok
-            exact ok ▸ before)
-        (show keeps s (s, false).1 from frame (BuilderFrame.refl s)) folded))
-      proposers attestersOk
+      have folded := foldlM_slashIfSlashable_of_processAttesterSlashing ok
+      exact trans kept (foldlM_slashIfSlashable_rel keeps (fun _ => frame (BuilderFrame.refl _))
+        trans (fun _ _ slashed => slash slashed) folded))
+      proposers opsRun.attesterSlashedOk
   have attested := foldlM_ok_invariant (fun s => keeps state s)
     (fun _ _ _ kept ok => by
       obtain ⟨_, _, _, _, _, _, framed, recorded⟩ :=
         processAttestation_eq_recordPaymentWeight (gloas := gloas) ok
-      exact trans kept (trans (frame framed) (weigh recorded))) attesters attestedOk
+      exact trans kept (trans (frame framed) (weigh recorded))) attesters
+    opsRun.attestedOk
   have exited := foldlM_ok_invariant (fun s => keeps state s)
     (fun _ _ _ kept ok => by
       unfold processVoluntaryExit at ok
       simp only [bind_ok_iff, ensure_ok_iff, liftAccessor_ok, liftSsz_ok] at ok
       obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, exited⟩ := ok
-      exact trans kept (frame (builderFrame_initiateValidatorExit exited))) attested exitsOk
-  have changed := foldlM_ok_invariant (fun s => keeps state s)
-    (fun _ _ _ kept ok => by
-      obtain ⟨_, _, _, _, _, set⟩ := processBlsToExecutionChange_ok ok
-      exact trans kept (frame (builderFrame_setValidator set))) exited changesOk
+      exact trans kept (frame (builderFrame_initiateValidatorExit exited))) attested
+      opsRun.exitedOk
   exact foldlM_ok_invariant (fun s => keeps state s)
     (fun _ _ _ kept ok => by
-      rw [processPayloadAttestation_eq ok]
-      exact kept) changed paid
+      obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok ok
+      have set := run.nextOk
+      exact trans kept (frame (builderFrame_setValidator set))) exited opsRun.changedOk
 
 /-- From Gloas, the operations of a block keep the builder debt invariant.
 
@@ -560,10 +549,8 @@ theorem BuilderDebtCovered.processOperations (positive : preset.PaymentQuorumPos
   -- The latest block is then the block itself, at the slot of the state.
   --
   -- So the payment of the parent, in the sense of the invariant, is the payment of the block's bid.
-  simp only [Consensus.processOperations, gloas, ↓reduceDIte, processOperationsGloas,
-    bind_ok_iff, ← Array.foldlM_toList] at computed
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, proposersOk, _, attestersOk, _,
-    attestedOk, _, exitsOk, _, changesOk, paid⟩ := computed
+  obtain ⟨opsRun, rfl⟩ := processOperations_steps_of_gloas gloas computed
+  rw [opsRun.result_eq_changed]
   -- A slashing of a proposer cancels the payments of its blocks.
   --
   -- The value of a cancelled payment of the block moves from the debt to the late-path reserve.
@@ -571,22 +558,21 @@ theorem BuilderDebtCovered.processOperations (positive : preset.PaymentQuorumPos
   -- Any other cancelled payment only lowers the debt.
   have proposers := foldlM_ok_invariant (fun s => BuilderDebtCovered s gloas)
     (fun _ _ _ kept ok => by
-      simp only [processProposerSlashing, bind_ok_iff, ensure_ok_iff, liftAccessor_ok] at ok
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, slashed⟩ := ok
-      exact kept.slashValidator slashed) holds proposersOk
+      have slashed := slashValidator_of_processProposerSlashing ok
+      exact kept.slashValidator slashed) holds opsRun.proposerSlashedOk
   have attesters := foldlM_ok_invariant (fun s => BuilderDebtCovered s gloas)
     (fun s _ _ kept ok => by
-      simp only [processAttesterSlashing, bind_ok_iff, ensure_ok_iff, pure, Except.pure,
-        Except.ok.injEq] at ok
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, folded, _, _, rfl⟩ := ok
+      have folded := foldlM_slashIfSlashable_of_processAttesterSlashing ok
       exact foldlM_ok_invariant (fun step => BuilderDebtCovered step.1 gloas)
         (fun _ _ _ before ok => before.slashIfSlashable ok)
-        (show BuilderDebtCovered (s, false).1 gloas from kept) folded) proposers attestersOk
+        (show BuilderDebtCovered (s, false).1 gloas from kept) folded) proposers
+      opsRun.attesterSlashedOk
   -- The slashings keep the slot and the latest block header, which the attestations read.
   have slashed :=
     (PayloadInputs.foldlM (fun _ _ _ ok => payloadInputs_processProposerSlashing ok)
-      proposersOk).trans <|
-    PayloadInputs.foldlM (fun _ _ _ ok => payloadInputs_processAttesterSlashing ok) attestersOk
+      opsRun.proposerSlashedOk).trans <|
+    PayloadInputs.foldlM (fun _ _ _ ok => payloadInputs_processAttesterSlashing ok)
+      opsRun.attesterSlashedOk
   have attested := foldlM_ok_invariant
     (fun s => BuilderDebtCovered s gloas ∧ PayloadInputs state s)
     (fun _ _ _ ⟨kept, inputs⟩ ok =>
@@ -594,22 +580,20 @@ theorem BuilderDebtCovered.processOperations (positive : preset.PaymentQuorumPos
           (by rw [inputs.latestBlockHeader, inputs.slot]; exact header)
           (by rw [inputs.slot]; exact started) ok,
         inputs.trans (payloadInputs_processAttestation ok)⟩)
-    ⟨attesters, slashed⟩ attestedOk
+    ⟨attesters, slashed⟩ opsRun.attestedOk
   -- The other operations keep the builders, their payments, their withdrawals and the latest bid.
   have exited := foldlM_ok_invariant (fun s => BuilderDebtCovered s gloas)
     (fun _ _ _ kept ok => by
       unfold processVoluntaryExit at ok
       simp only [bind_ok_iff, ensure_ok_iff, liftAccessor_ok, liftSsz_ok] at ok
       obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, exited⟩ := ok
-      exact kept.of_frame (builderFrame_initiateValidatorExit exited)) attested.1 exitsOk
-  have changed := foldlM_ok_invariant (fun s => BuilderDebtCovered s gloas)
-    (fun _ _ _ kept ok => by
-      obtain ⟨_, _, _, _, _, set⟩ := processBlsToExecutionChange_ok ok
-      exact kept.of_frame (builderFrame_setValidator set)) exited changesOk
+      exact kept.of_frame (builderFrame_initiateValidatorExit exited)) attested.1
+      opsRun.exitedOk
   exact foldlM_ok_invariant (fun s => BuilderDebtCovered s gloas)
     (fun _ _ _ kept ok => by
-      rw [processPayloadAttestation_eq ok]
-      exact kept) changed paid
+      obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok ok
+      have set := run.nextOk
+      exact kept.of_frame (builderFrame_setValidator set)) exited opsRun.changedOk
 
 /-- From Gloas, the operations of a block keep the builders. -/
 theorem processOperations_builders (gloas : .glamsterdam ≤ fork)

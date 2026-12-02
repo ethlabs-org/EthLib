@@ -106,8 +106,7 @@ theorem leakEpoch_processEpoch (altair : .altair ≤ fork)
             (config.INACTIVITY_SCORE_BIAS.toNat *
               (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat)) := by
   have altairRun : processEpochAltair config checks state altair = .ok after := by
-    unfold processEpoch at computed
-    simpa only [altair, ↓reduceDIte] using computed
+    rwa [← processEpoch_of_altair altair]
   obtain ⟨justified, scored, rewarded, settledState, updated, kept, justifiedOk, sameBalances,
     sameValidators, scoredOk, rewardedOk, raised, atKept, keptEffective, keptCredentials,
     updatedOk, afterBalances, afterValidators, scoreKept⟩ :=
@@ -272,8 +271,7 @@ theorem leakEpoch_advanceSlot (altair : .altair ≤ fork)
     rw [sum, UInt64.toNat_add, UInt64.toNat_one]
     simp only [UInt64.size] at bound
     omega
-  unfold epochIfLast at epochedOk
-  simp only [same, ends, ↓reduceIte] at epochedOk
+  rw [same, epochIfLast_of_boundary ends] at epochedOk
   -- The other steps of the slot keep these facts.
   obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
   exact leakEpoch_processEpoch altair epochedOk within leak stalled found unnamed untargeted

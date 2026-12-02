@@ -449,8 +449,8 @@ theorem effectiveKept_slash {f : Fork} {s t : BeaconState preset f}
   have total := effectiveKept_trans first middle
     (Nat.le_trans (frame_initiateValidatorExit run.exitedOk).registryGrows
       (Nat.le_of_eq (sameSizes_setValidator run.markedOk).1.symm))
-  unfold SlashValidatorRun.result
-  split <;> exact total
+  rw [run.result_writes]
+  exact total
 
 theorem effectiveKept_fold {f : Fork} {s t : BeaconState preset f}
     {α ε : Type} {step : BeaconState preset f → α → Except ε _} {xs : List α}
@@ -485,7 +485,7 @@ private theorem effectiveKept_applyDeposit {f : Fork} {s t : BeaconState preset 
     {signature : Cryptography.Bls.BLSSignature}
     (ok : applyDeposit config checks s key credentials amount signature = .ok t) :
     EffectiveKept s t := by
-  rcases applyDeposit_cases ok with rfl | ⟨_, _, _, rfl | added, rfl⟩ | ⟨_, ok⟩
+  rcases applyDeposit_cases ok with rfl | ⟨_, _, _, rfl | ⟨-, added⟩, -, rfl⟩ | ⟨_, ok⟩
   · exact effectiveKept_refl _
   · exact effectiveKept_refl _
   · exact effectiveKept_trans (effectiveKept_add added) (effectiveKept_data rfl)
@@ -628,31 +628,21 @@ theorem effectiveKept_requests {f : Fork} {s t : BeaconState preset f}
 theorem effectiveKept_proposerSlashing {f : Fork} {s t : BeaconState preset f}
     {slashing : ProposerSlashing}
     (ok : processProposerSlashing config checks s slashing = .ok t) : EffectiveKept s t := by
-  simp only [processProposerSlashing, bind_ok_iff, ensure_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, slashed⟩ := ok
+  have slashed := slashValidator_of_processProposerSlashing ok
   exact effectiveKept_slash slashed
 
 theorem effectiveKept_attesterSlashing {f : Fork} {s t : BeaconState preset f}
     {slashing : AttesterSlashing preset f}
     (ok : processAttesterSlashing config checks s slashing = .ok t) : EffectiveKept s t := by
-  simp only [processAttesterSlashing, bind_ok_iff, ensure_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, folded, _, _, rfl⟩ := ok
-  have result := foldlM_ok_invariant
-    (fun step => EffectiveKept s step.1 ∧ s.validators.data.size ≤ step.1.validators.data.size)
-    (fun step _ next before ok => ?_)
-    (show EffectiveKept s (s, false).1 ∧ s.validators.data.size ≤ (s, false).1.validators.data.size
-      from ⟨effectiveKept_refl _, Nat.le_refl _⟩) folded
-  · exact result.1
-  · obtain ⟨middle, slashedAny⟩ := step
-    simp only [slashIfSlashable, bind_ok_iff, liftAccessor_ok] at ok
-    obtain ⟨_, _, ok⟩ := ok
-    split at ok
-    · simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at ok
-      obtain ⟨_, slashed, rfl⟩ := ok
-      exact ⟨effectiveKept_trans before.1 (effectiveKept_slash slashed) before.2,
-        Nat.le_trans before.2 (frame_slashValidator slashed).registryGrows⟩
-    · cases ok; exact before
+  have folded := foldlM_slashIfSlashable_of_processAttesterSlashing ok
+  -- The registry only grows, which the transitivity of the kept balances needs.
+  exact (foldlM_slashIfSlashable_rel
+    (fun a b => EffectiveKept a b ∧ a.validators.data.size ≤ b.validators.data.size)
+    (fun _ => ⟨effectiveKept_refl _, Nat.le_refl _⟩)
+    (fun one two => ⟨effectiveKept_trans one.1 two.1 one.2, Nat.le_trans one.2 two.2⟩)
+    (fun _ _ slashed =>
+      ⟨effectiveKept_slash slashed, (frame_slashValidator slashed).registryGrows⟩)
+    folded).1
 
 theorem effectiveKept_voluntaryExit {f : Fork} {s t : BeaconState preset f}
     {signed : SignedVoluntaryExit}
@@ -662,7 +652,9 @@ theorem effectiveKept_voluntaryExit {f : Fork} {s t : BeaconState preset f}
 theorem effectiveKept_blsChange {f : Fork} {s t : BeaconState preset f}
     {signed : SignedBLSToExecutionChange}
     (ok : processBlsToExecutionChange config checks s signed = .ok t) : EffectiveKept s t := by
-  obtain ⟨_, found, _, _, _, set⟩ := processBlsToExecutionChange_ok ok
+  obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok ok
+  have found := run.validatorOk
+  have set := run.nextOk
   exact effectiveKept_setValidator found set rfl
 
 /-- A block keeps the effective balance of every existing validator, at every fork.
@@ -711,8 +703,7 @@ theorem effectiveKept_processBlock {f : Fork} {s t : BeaconState preset f}
       (fun changed => ⟨effectiveKept_blsChange changed,
         (frame_processBlsToExecutionChange changed).registryGrows⟩)
       (fun requested => ⟨effectiveKept_requests requested,
-        (registryLifecycle_processExecutionRequests requested).size_le⟩)
-      (fun attested => same (by rw [processPayloadAttestation_eq attested])) operated
+        (registryLifecycle_processExecutionRequests requested).size_le⟩) operated
   have tail : Kept last t := by
     split at synced
     · obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
@@ -731,8 +722,7 @@ theorem effectiveKept_processBlock {f : Fork} {s t : BeaconState preset f}
 /-- The stages after the effective-balance update keep the validators and the balances. -/
 theorem balanceDrift_late {f : Fork} {s t : BeaconState preset f}
     (trace : EpochTrace (EpochStage.action config checks)
-      [.slashingsReset, .randaoReset, .history, .participation, .syncCommittees,
-        .proposerLookahead, .ptcWindow] s t) :
+      (EpochStage.stagesAfter .effectiveBalances) s t) :
     t.validators = s.validators ∧ t.balances = s.balances := by
   refine EpochTrace.transport
     (R := fun a b : BeaconState preset f => b.validators = a.validators ∧ b.balances = a.balances)
@@ -741,7 +731,7 @@ theorem balanceDrift_late {f : Fork} {s t : BeaconState preset f}
   have edge := EpochStage.action_cases.mp computed
   cases k
   case rewards | registry | slashings | pendingDeposits | pendingConsolidations
-    | effectiveBalances => simp at member
+    | effectiveBalances => exact absurd member (by decide)
   all_goals
     have kept := edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
     exact ⟨kept.1, kept.2.1⟩
@@ -761,13 +751,7 @@ The later stages of the epoch keep the validators and the balances.
 The increment must be positive and at most the upward band. -/
 private theorem hysteresis_of_epochTransition (bands : preset.IncrementWithinUpwardBand)
     (computed : processEpoch config checks state = .ok after) : Hysteresis after := by
-  have trace := processEpoch_trace computed
-  change EpochTrace _ ((EpochStage.prefixStages ++ [.payments]) ++
-    [.effectiveBalances, .slashingsReset, .randaoReset, .history, .participation,
-      .syncCommittees, .proposerLookahead, .ptcWindow]) _ _ at trace
-  obtain ⟨_, -, tail⟩ := EpochTrace.append_iff.mp trace
-  cases tail
-  rename_i updated tail
+  obtain ⟨_, _, -, updated, tail⟩ := processEpoch_cut .effectiveBalances computed
   have last := balanceDrift_late tail
   exact (processEffectiveBalanceUpdates_hysteresis bands
     (EpochStage.action_cases.mp updated)).of_data (congrArg (·.data) last.1)
@@ -778,8 +762,7 @@ theorem hysteresis_of_advanceSlot (bands : preset.IncrementWithinUpwardBand)
     (computed : advanceSlot config checks state = .ok after)
     (boundary : after.slot % preset.SLOTS_PER_EPOCH = 0) : Hysteresis after := by
   obtain ⟨next, cached, epoched, -, -, epochOk, rfl⟩ := advanceSlot_ok computed
-  simp only [epochIfLast, show next % preset.SLOTS_PER_EPOCH = 0 from boundary, ↓reduceIte]
-    at epochOk
+  rw [epochIfLast_of_boundary (show next % preset.SLOTS_PER_EPOCH = 0 from boundary)] at epochOk
   exact (hysteresis_of_epochTransition bands epochOk).of_data rfl rfl fun _ => rfl
 
 /-- A slot step of a run from genesis to an epoch's first slot ends within the bands of hysteresis.
@@ -863,24 +846,15 @@ theorem processEffectiveBalanceUpdates_max_le {fork : Fork} {s t : BeaconState p
 private theorem effectiveKept_pendingDeposits {f : Fork} {s t : BeaconState preset f}
     {electra : .pectra ≤ f}
     (ok : processPendingDeposits config checks s electra = .ok t) : EffectiveKept s t := by
-  have pass {stop : PendingDeposit → Bool} {nextEpoch : Epoch} {available : Gwei} :
-      ∀ {deposits : List PendingDeposit} {state : BeaconState preset f} {processed : Gwei}
-        {count : Nat} {postponed : Array PendingDeposit} {result},
-        passPendingDeposits config checks stop nextEpoch available state processed count
-          postponed deposits = .ok result → EffectiveKept state result.1.state := fun ok =>
-    -- The registry only grows, which the transitivity of `EffectiveKept` needs.
-    (passPendingDeposits_of
-      (fun s t => EffectiveKept s t ∧ s.validators.data.size ≤ t.validators.data.size)
-      (fun _ => ⟨effectiveKept_refl _, Nat.le_refl _⟩)
-      (fun one two => ⟨effectiveKept_trans one.1 two.1 one.2, Nat.le_trans one.2 two.2⟩)
-      (fun credited => ⟨effectiveKept_deposit credited,
-        (registryLifecycle_applyPendingDeposit credited).size_le⟩) ok).1
-  unfold processPendingDeposits at ok
-  simp only [bind, Except.bind, pure, Except.pure] at ok
-  repeat' (split at ok <;> try cases ok)
-  all_goals
-    intro i inside
-    exact pass ‹_› i inside
+  obtain ⟨run, rfl⟩ := processPendingDeposits_applied ok
+  -- The registry only grows, which the transitivity of the kept effective balances needs.
+  have kept := foldlM_ok_invariant
+    (fun t => EffectiveKept s t ∧ s.validators.data.size ≤ t.validators.data.size)
+    (fun _ _ _ one credited => ⟨effectiveKept_trans one.1 (effectiveKept_deposit credited) one.2,
+      Nat.le_trans one.2 (registryLifecycle_applyPendingDeposit credited).size_le⟩)
+    ⟨effectiveKept_refl _, Nat.le_refl _⟩ run.applies
+  intro i inside
+  exact kept.1 i inside
 
 /-- The epoch stages before payments keep every existing validator's effective balance. -/
 theorem effectiveKept_epochBeforePayments
@@ -935,11 +909,7 @@ theorem balanceDrift_epoch {f : Fork} {s t : BeaconState preset f}
     ∃ before after, EffectiveKept s before ∧
       processEffectiveBalanceUpdates before = .ok after ∧
       t.validators = after.validators ∧ t.balances = before.balances := by
-  have trace := processEpoch_trace ok
-  change EpochTrace _ ((EpochStage.prefixStages ++ [.payments]) ++
-    [.effectiveBalances, .slashingsReset, .randaoReset, .history, .participation,
-      .syncCommittees, .proposerLookahead, .ptcWindow]) _ _ at trace
-  obtain ⟨before, head, tail⟩ := EpochTrace.append_iff.mp trace
+  obtain ⟨before, after, head, updated, tail⟩ := processEpoch_cut .effectiveBalances ok
   have kept : EffectiveKept s before ∧
       s.validators.data.size ≤ before.validators.data.size := by
     refine head.transport
@@ -957,13 +927,11 @@ theorem balanceDrift_epoch {f : Fork} {s t : BeaconState preset f}
       · exact ⟨effectiveKept_pendingDeposits edge,
           (registryLifecycle_processPendingDeposits edge).size_le⟩
       · exact edge ▸ ⟨effectiveKept_refl _, Nat.le_refl _⟩
-    case effectiveBalances => simp [EpochStage.prefixStages] at member
+    case effectiveBalances => exact absurd member (by decide)
     all_goals
       have same := edge.validators_eq ⟨nofun, nofun, nofun⟩
       exact ⟨effectiveKept_data (congrArg (·.data) same),
         Nat.le_of_eq (congrArg (·.data.size) same).symm⟩
-  cases tail
-  rename_i after updated tail
   have last := balanceDrift_late tail
   have updated := EpochStage.action_cases.mp updated
   exact ⟨before, after, kept.1, updated, last.1,
@@ -1006,14 +974,7 @@ private theorem effective_origin_slot {f : Fork} {s t : BeaconState preset f}
   have life := (registryLifecycle_advanceSlot ok).size_le
   obtain ⟨next, cached, epoched, sum, cache, edge, rfl⟩ := advanceSlot_ok ok
   obtain ⟨_, rfl⟩ := processSlot_ok cache
-  have cases : ∀ c : BeaconState preset f, epochIfLast config checks next c = .ok epoched →
-      processEpoch config checks c = .ok epoched ∨ epoched = c := by
-    intro c edge
-    unfold epochIfLast at edge
-    split at edge
-    · exact .inl edge
-    · exact .inr (Except.ok.inj edge).symm
-  rcases cases _ edge with epoch | rfl
+  obtain ⟨_, epoch⟩ | ⟨_, rfl⟩ := epochIfLast_cases edge
   · obtain ⟨before, after, kept, updated, validators, balances⟩ := balanceDrift_epoch epoch
     have sizes := (sameSizes_processEffectiveBalanceUpdates updated).1
     have insideTail : i < epoched.validators.data.size := by
@@ -1146,7 +1107,7 @@ theorem advanceSlotAcross_of_same_epoch {middle last : ForkedBeaconState preset}
     omega
   rw [processUpgrades_of_not_due (upgradeDue_of_not_first notFirst)] at upgraded
   cases upgraded
-  simp only [epochIfLast, ite_eq_right notFirst, pure, Except.pure, Except.ok.injEq] at epochOk
+  rw [epochIfLast_of_inside notFirst, Except.ok.injEq] at epochOk
   subst epoched
   exact ⟨cached, slot, cachedOk, rfl⟩
 
@@ -1326,11 +1287,9 @@ private theorem balanceDrift_reference_slot {f : Fork} {s t : BeaconState preset
   simp only [advanceSlot, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
   obtain ⟨next, _, cached, cache, advanced, advance, rfl⟩ := ok
   obtain ⟨_, rfl⟩ := processSlot_ok cache
-  unfold epochIfLast at advance
-  split at advance
+  obtain ⟨_, advance⟩ | ⟨_, rfl⟩ := epochIfLast_cases advance
   · exact balanceDrift_reference_epoch advance i v found reference aligned funded previous cap
-  · cases advance
-    exact previous
+  · exact previous
 
 private theorem balanceDrift_preActivation_excludes {f : Fork} {s : BeaconState preset f}
     (early : f < .glamsterdam) (i : Nat) (v : Validator)
@@ -1603,13 +1562,11 @@ private theorem admissionFunded_syncRewards {f : Fork} {s t : BeaconState preset
   | cons member rest ih =>
     obtain ⟨middle, stepped, folded⟩ := bind_ok_iff.mp ok
     apply ih (s := middle) ?_ (fun item mem => old item (List.mem_cons_of_mem _ mem)) folded
-    unfold applySyncReward at stepped
-    split at stepped
-    · simp only [bind_ok_iff, liftAccessor_ok] at stepped
-      obtain ⟨_, raised, _, _, paid⟩ := stepped
-      exact admissionFunded_increase (admissionFunded_increase holds raised) paid
+    cases signed : member.2
     · exact admissionFunded_decrease holds (old member (List.mem_cons_self))
-        (liftAccessor_ok.mp stepped)
+        ((applySyncReward_ok_iff_of_unsigned signed).mp stepped)
+    · obtain ⟨run, rfl⟩ := applySyncReward_ok_of_signed signed stepped
+      exact admissionFunded_increase (admissionFunded_increase holds run.raisedOk) run.paidOk
 
 private theorem balanceDrift_indexOfPubkey_lt {f : Fork} {s : BeaconState preset f}
     {key : Cryptography.Bls.BLSPubkey} {index : ValidatorIndex} {n : Nat}
@@ -1651,14 +1608,13 @@ private theorem admissionFunded_sync {f : Fork} {s t : BeaconState preset f}
       ∀ index, validatorIndexOfPubkey s key = .ok index → index.toNat < n)
     (ok : processSyncAggregate config checks s altair aggregate = .ok t) :
     AdmissionFunded n t := by
-  unfold processSyncAggregate at ok
-  simp only [bind_ok_iff] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, members, mapped, folded⟩ := ok
+  obtain ⟨run, rfl⟩ := processSyncAggregate_ok ok
+  have folded := run.nextOk
   rw [← Array.foldlM_toList] at folded
   apply admissionFunded_syncRewards holds ?_ folded
   intro member mem
   have memberIn := Array.mem_toList_iff.mp mem
-  obtain ⟨key, keyIn, indexed⟩ := array_mapM_ok_mem mapped member.1
+  obtain ⟨key, keyIn, indexed⟩ := array_mapM_ok_mem run.membersOk member.1
     (Array.of_mem_zip memberIn).1
   exact old key keyIn member.1 indexed
 
@@ -1697,7 +1653,7 @@ private theorem admissionFunded_applyDeposit {f : Fork} {s t : BeaconState prese
     (matched : BalancesMatch s)
     (ok : applyDeposit config checks s key credentials amount signature = .ok t) :
     AdmissionFunded n t := by
-  rcases applyDeposit_cases ok with rfl | ⟨_, _, _, rfl | added, rfl⟩ | ⟨_, ok⟩
+  rcases applyDeposit_cases ok with rfl | ⟨_, _, _, rfl | ⟨-, added⟩, -, rfl⟩ | ⟨_, ok⟩
   · exact holds
   · exact holds
   · simpa only [AdmissionFunded, effectiveAt, actualBalanceAt] using
@@ -1739,11 +1695,11 @@ private theorem admissionFunded_blsChange {f : Fork} {s t : BeaconState preset f
     {n : Nat} {signed : SignedBLSToExecutionChange} (holds : AdmissionFunded n s)
     (ok : processBlsToExecutionChange config checks s signed = .ok t) : AdmissionFunded n t := by
   have balances : t.balances = s.balances := by
-    obtain ⟨_, _, _, _, _, set⟩ := processBlsToExecutionChange_ok ok
-    obtain ⟨_, rfl⟩ := setValidator_ok set
-    rfl
+    rw [processBlsToExecutionChange_frame ok]
   apply admissionFunded_kept holds ?_ (sameSizes_processBlsToExecutionChange ok).1 balances
-  obtain ⟨_, found, _, _, _, set⟩ := processBlsToExecutionChange_ok ok
+  obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok ok
+  have found := run.validatorOk
+  have set := run.nextOk
   exact effectiveKept_setValidator found set rfl
 
 private theorem admissionFunded_partial {f : Fork} {s t : BeaconState preset f}
@@ -1877,7 +1833,7 @@ After them each step funds new entries if the entries of its end state are still
 
 The end state of the operations has all new entries unassigned. -/
 private theorem admissionFunded_operations {f : Fork} {s t : BeaconState preset f}
-    (early : f < .glamsterdam) {body : BeaconBlockBody preset f} {parentSlot : Slot}
+    {body : BeaconBlockBody preset f} {parentSlot : Slot}
     (matched : BalancesMatch s)
     (ok : processOperations config checks s body parentSlot = .ok t) :
     AdmissionFunded s.validators.data.size t := by
@@ -1905,8 +1861,7 @@ private theorem admissionFunded_operations {f : Fork} {s t : BeaconState preset 
       (fun requested => ⟨registryLifecycle_processExecutionRequests requested,
         fun pending funded m => ⟨admissionFunded_requests funded (balanceDrift_unassigned_before
           (registryLifecycle_processExecutionRequests requested) pending) requested,
-          (frame_processExecutionRequests requested).toFrame.balancesMatch m⟩⟩)
-      (fun {_ _ gloas} _ => absurd gloas (Nat.not_le_of_lt early)) ok
+          (frame_processExecutionRequests requested).toFrame.balancesMatch m⟩⟩) ok
   have sizes {α : Type} {step : BeaconState preset f → α → Except TransitionError _}
       (keeps : ∀ a b c, step a b = .ok c → SameSizes a c) {xs : List α}
       {a b : BeaconState preset f} (ok : xs.foldlM step a = .ok b) : SameSizes a b :=
@@ -1949,7 +1904,7 @@ private theorem admissionFunded_block {f : Fork} {s t : BeaconState preset f}
       (fun _ voted => by obtain ⟨_, _, rest⟩ := processEth1Data_eq voted; rw [← rest])
       started
   have frame := frame_operationsInput started
-  have funded := admissionFunded_operations early (frame.balancesMatch matched) operated
+  have funded := admissionFunded_operations (frame.balancesMatch matched) operated
   rw [OperationsInput.validators_eq early started] at funded
   split at synced
   · rename_i altair
@@ -1969,25 +1924,12 @@ private theorem admissionFunded_pendingDeposits {f : Fork} {s t : BeaconState pr
     {n : Nat} {electra : .pectra ≤ f} (holds : AdmissionFunded n s)
     (matched : BalancesMatch s)
     (ok : processPendingDeposits config checks s electra = .ok t) : AdmissionFunded n t := by
-  have pass {stop : PendingDeposit → Bool} {nextEpoch : Epoch} {available : Gwei} :
-      ∀ {deposits : List PendingDeposit} {state : BeaconState preset f} {processed : Gwei}
-        {count : Nat} {postponed : Array PendingDeposit} {result},
-        passPendingDeposits config checks stop nextEpoch available state processed count
-          postponed deposits = .ok result → AdmissionFunded n state → BalancesMatch state →
-          AdmissionFunded n result.1.state := fun ok =>
-    -- Each deposit keeps the balances matched, which the next deposit needs.
-    (passPendingDeposits_of
-      (fun s t => (AdmissionFunded n s → BalancesMatch s → AdmissionFunded n t) ∧
-        (BalancesMatch s → BalancesMatch t))
-      (fun _ => ⟨fun holds _ => holds, id⟩)
-      (fun one two => ⟨fun holds matched => two.1 (one.1 holds matched) (one.2 matched),
-        two.2 ∘ one.2⟩)
-      (fun credited => ⟨fun holds matched => admissionFunded_deposit holds matched credited,
-        (frame_applyPendingDeposit credited).balancesMatch⟩) ok).1
-  unfold processPendingDeposits at ok
-  simp only [bind, Except.bind, pure, Except.pure] at ok
-  repeat' (split at ok <;> try cases ok)
-  all_goals exact pass ‹_› holds matched
+  obtain ⟨run, rfl⟩ := processPendingDeposits_applied ok
+  -- Each deposit keeps the balances matched, which the next deposit needs.
+  exact (foldlM_ok_invariant (fun t => AdmissionFunded n t ∧ BalancesMatch t)
+    (fun _ _ _ one credited => ⟨admissionFunded_deposit one.1 one.2 credited,
+      (frame_applyPendingDeposit credited).balancesMatch one.2⟩)
+    ⟨holds, matched⟩ run.applies).1
 
 private theorem admissionFunded_passConsolidations {f : Fork} {n : Nat} {nextEpoch : Epoch}
     {entries : List PendingConsolidation} {s : BeaconState preset f} {result}
@@ -2052,12 +1994,7 @@ private theorem admissionFunded_epoch {f : Fork} {s t : BeaconState preset f}
       (same : b.validators = a.validators ∧ b.balances = a.balances) : AdmissionFunded n b := by
     intro i large
     simpa only [effectiveAt, actualBalanceAt, same.1, same.2] using funded i large
-  have trace := processEpoch_trace ok
-  change EpochTrace _ ([.justification, .inactivity, .rewards, .registry, .slashings,
-    .eth1Reset] ++ [.pendingDeposits, .pendingConsolidations, .payments, .effectiveBalances,
-      .slashingsReset, .randaoReset, .history, .participation, .syncCommittees,
-      .proposerLookahead, .ptcWindow]) _ _ at trace
-  obtain ⟨reset, head, tail⟩ := EpochTrace.append_iff.mp trace
+  obtain ⟨reset, deposited, head, depositedOk, tail⟩ := processEpoch_cut .pendingDeposits ok
   have start : SameSizes s reset ∧ reset.pendingConsolidations = s.pendingConsolidations := by
     refine head.transport
       (fun a b => SameSizes a b ∧ b.pendingConsolidations = a.pendingConsolidations)
@@ -2072,16 +2009,16 @@ private theorem admissionFunded_epoch {f : Fork} {s t : BeaconState preset f}
     case justification | inactivity | eth1Reset =>
       have kept := edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
       exact ⟨⟨congrArg (·.data.size) kept.1, congrArg (·.data.size) kept.2.1⟩, kept.2.2.1⟩
-    all_goals simp at member
+    all_goals exact absurd member (by decide)
   have size := start.1.1
-  cases tail
-  rename_i deposited depositedOk tail
-  cases tail
-  rename_i consolidated consolidatedOk tail
-  cases tail
-  rename_i paid paidOk tail
-  cases tail
-  rename_i balanced balancedOk tail
+  obtain ⟨settled, consolidated, early, consolidatedOk, tail⟩ :=
+    tail.cut_after (last := .pendingConsolidations) (by decide)
+  obtain ⟨cleared, paid, late, paidOk, tail⟩ := tail.cut_after (last := .payments) (by decide)
+  obtain ⟨ready, balanced, between, balancedOk, tail⟩ :=
+    tail.cut_after (last := .effectiveBalances) (by decide)
+  -- The stages around the consolidations keep the registry, the balances and the queue.
+  have earlySame := EpochTrace.records (by decide) early
+  have lateSame := EpochTrace.records (by decide) late
   -- Before pending deposits the registry has its old size, so no entry needs funding yet.
   have pending : AdmissionFunded s.validators.data.size consolidated := by
     have depositEdge := EpochStage.action_cases.mp depositedOk
@@ -2090,24 +2027,28 @@ private theorem admissionFunded_epoch {f : Fork} {s t : BeaconState preset f}
     rw [← size]
     by_cases electra : Fork.pectra ≤ f
     · simp only [electra, ↓reduceDIte] at depositEdge consolidationEdge
-      apply admissionFunded_consolidations (admissionFunded_pendingDeposits
-        (admissionFunded_empty reset) (balancesMatch_of_sameSizes start.1 matched) depositEdge)
-        ?_ consolidationEdge
-      simpa only [processPendingDeposits_pendingConsolidations depositEdge, start.2, size] using
-        sources electra
+      have atDeposited := admissionFunded_pendingDeposits (admissionFunded_empty reset)
+        (balancesMatch_of_sameSizes start.1 matched) depositEdge
+      apply admissionFunded_consolidations
+        (transport atDeposited ⟨earlySame.1, earlySame.2.1⟩) ?_ consolidationEdge
+      simpa only [earlySame.2.2.1, processPendingDeposits_pendingConsolidations depositEdge,
+        start.2, size] using sources electra
     · simp only [electra, ↓reduceDIte] at depositEdge consolidationEdge
       subst depositEdge consolidationEdge
-      exact admissionFunded_empty reset
+      exact transport (admissionFunded_empty _) ⟨earlySame.1, earlySame.2.1⟩
   have paidEdge := EpochStage.action_cases.mp paidOk
-  have atPaid := transport pending ⟨paidEdge.validators_eq ⟨nofun, nofun, nofun⟩,
-    paidEdge.balances_eq ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩⟩
+  have atPaid := transport (transport pending ⟨lateSame.1, lateSame.2.1⟩)
+    ⟨paidEdge.validators_eq ⟨nofun, nofun, nofun⟩,
+      paidEdge.balances_eq ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩⟩
+  have betweenSame := sameBalancesRegistryScores_between between
+  have atReady := transport atPaid ⟨betweenSame.2.1, betweenSame.1⟩
   have updated := EpochStage.action_cases.mp balancedOk
-  change processEffectiveBalanceUpdates paid = .ok balanced at updated
+  change processEffectiveBalanceUpdates ready = .ok balanced at updated
   have atBalanced : AdmissionFunded s.validators.data.size balanced := by
     intro i large
     have bound := balanceDrift_update_upper updated i
     simpa only [actualBalanceAt, processEffectiveBalanceUpdates_balances updated] using
-      bound.trans (max_le (atPaid i large) (Nat.le_refl _))
+      bound.trans (max_le (atReady i large) (Nat.le_refl _))
   exact transport atBalanced (balanceDrift_late tail)
 
 private theorem admissionFunded_slot {f : Fork} {s t : BeaconState preset f}
@@ -2116,13 +2057,11 @@ private theorem admissionFunded_slot {f : Fork} {s t : BeaconState preset f}
   simp only [advanceSlot, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
   obtain ⟨next, _, cached, cache, advanced, advance, rfl⟩ := ok
   obtain ⟨_, rfl⟩ := processSlot_ok cache
-  unfold epochIfLast at advance
-  split at advance
+  obtain ⟨_, advance⟩ | ⟨_, rfl⟩ := epochIfLast_cases advance
   · have funded := admissionFunded_epoch (s := _) (t := advanced) (by exact matched)
       (by exact sources) advance
     exact funded
-  · cases advance
-    exact admissionFunded_empty s
+  · exact admissionFunded_empty s
 
 private theorem balanceDrift_join_of_admission {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y)

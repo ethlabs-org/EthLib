@@ -2,6 +2,8 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.Block
 public import EthLib.Consensus.Transition.StateTransition
+import EthLib.Consensus.Proofs.Transition.Execution
+import EthLib.Consensus.Proofs.Transition.Payload
 
 /-!
 # Proofs: the beacon state transition
@@ -9,6 +11,10 @@ public import EthLib.Consensus.Transition.StateTransition
 The caching of a slot keeps the slot.
 
 Each slot step moves it on by exactly one.
+
+From Capella the execution part of a block runs its withdrawals.
+
+Then the payload, or from Gloas the bid, writes its fields.
 
 A valid block ran on the state at its slot.
 -/
@@ -149,6 +155,16 @@ theorem epochIfLast_cases {next : Slot}
   · exact .inl ⟨‹_›, computed⟩
   · exact .inr ⟨‹_›, (Except.ok.inj computed).symm⟩
 
+/-- When the next slot starts an epoch, the epoch step is the epoch transition. -/
+theorem epochIfLast_of_boundary {next : Slot} (boundary : next % preset.SLOTS_PER_EPOCH = 0) :
+    epochIfLast config checks next state = processEpoch config checks state := by
+  simp only [epochIfLast, boundary, ↓reduceIte]
+
+/-- When the next slot does not start an epoch, the epoch step keeps the state. -/
+theorem epochIfLast_of_inside {next : Slot} (inside : next % preset.SLOTS_PER_EPOCH ≠ 0) :
+    epochIfLast config checks next state = .ok state := by
+  simp only [epochIfLast, inside, ↓reduceIte, pure, Except.pure]
+
 /-- One slot step moves the slot on by exactly one. -/
 theorem advanceSlot_slot (computed : advanceSlot config checks state = .ok after) :
     after.slot.toNat = state.slot.toNat + 1 := by
@@ -188,6 +204,180 @@ theorem processSlots_slot {slot : Slot}
   rw [advanceSlots_slot _ advanced]
   have := UInt64.lt_iff_toNat_lt.mp later
   omega
+
+/-- The fields that the payload, or from Gloas the bid, writes in the execution part of a block. -/
+structure BlockExecutionWrites (preset : Preset) (fork : Base.Fork) where
+  /-- From Bellatrix to Fulu, the header of the latest execution payload. -/
+  latestExecutionPayloadHeader :
+    During .bellatrix .glamsterdam fork (ExecutionPayloadHeader preset fork)
+  /-- From Gloas, the pending payments of the bids, from builders to proposers. -/
+  builderPendingPayments : Since .glamsterdam fork (BuilderPendingPayments preset)
+  /-- From Gloas, the latest bid for a payload. -/
+  latestExecutionPayloadBid : Since .glamsterdam fork (ExecutionPayloadBid preset fork)
+
+/-- The state with the fields of the execution part of a block taken from the writes. -/
+abbrev BlockExecutionWrites.apply (writes : BlockExecutionWrites preset fork)
+    (state : BeaconState preset fork) : BeaconState preset fork :=
+  { state with
+    latestExecutionPayloadHeader := writes.latestExecutionPayloadHeader
+    builderPendingPayments := writes.builderPendingPayments
+    latestExecutionPayloadBid := writes.latestExecutionPayloadBid }
+
+/-- The state after the withdrawals of a block and the fields written after them.
+
+Each comes with the step that gives it. -/
+structure BlockExecutionRun (config : Config) (checks : SignatureChecks)
+    (engine : ExecutionEngine preset fork) (state : BeaconState preset fork)
+    (body : BeaconBlockBody preset fork) (bellatrix : .bellatrix ≤ fork) where
+  /-- The state after the withdrawals. -/
+  withdrawn : BeaconState preset fork
+  /-- From Capella, the withdrawals give it, with the payload of the body as their argument. -/
+  withdrawnOk : ∀ capella : .shapella ≤ fork,
+    processWithdrawals state capella (fun before => body.executionPayload ⟨bellatrix, before⟩) =
+      .ok withdrawn
+  /-- Before Capella, the state after the withdrawals is the state itself. -/
+  withdrawnBefore : fork < .shapella → withdrawn = state
+  /-- The fields written after the withdrawals. -/
+  writes : BlockExecutionWrites preset fork
+  /-- From Gloas, the bid step on the state after the withdrawals writes them. -/
+  bidOk : ∀ gloas : .glamsterdam ≤ fork,
+    processExecutionPayloadBid config checks withdrawn gloas
+      (body.signedExecutionPayloadBid gloas) = .ok (writes.apply withdrawn)
+  /-- From Bellatrix to Fulu, the payload step writes them whenever it runs. -/
+  payloadOk : ∀ execution : .bellatrix ≤ fork ∧ fork < .glamsterdam,
+    .shapella ≤ fork ∨ isExecutionEnabled state body execution = true →
+    processExecutionPayload config engine withdrawn body execution = .ok (writes.apply withdrawn)
+  /-- Before Capella, when execution is not enabled, the writes change nothing. -/
+  payloadSkipped : ∀ execution : .bellatrix ≤ fork ∧ fork < .glamsterdam, fork < .shapella →
+    isExecutionEnabled state body execution = false → writes.apply withdrawn = withdrawn
+
+/-- The state after the withdrawals with the fields written after them. -/
+abbrev BlockExecutionRun.result {body : BeaconBlockBody preset fork}
+    {bellatrix : .bellatrix ≤ fork}
+    (run : BlockExecutionRun config checks engine state body bellatrix) : BeaconState preset fork :=
+  run.writes.apply run.withdrawn
+
+/-- A successful execution part of a block runs its withdrawals, then the payload or the bid.
+
+Before Capella no withdrawals run, and the payload runs only once execution is enabled. -/
+theorem processBlockExecution_ok {body : BeaconBlockBody preset fork}
+    {bellatrix : .bellatrix ≤ fork}
+    (computed : processBlockExecution config checks engine state body bellatrix = .ok after) :
+    ∃ run : BlockExecutionRun config checks engine state body bellatrix, after = run.result := by
+  unfold processBlockExecution at computed
+  split at computed
+  · -- From Gloas the withdrawals run, then the bid step writes the payments and the latest bid.
+    rename_i gloas
+    obtain ⟨withdrawn, withdrawnOk, bid⟩ := bind_ok_iff.mp computed
+    -- No payload exists from Gloas, so the function given to the withdrawals is the body's.
+    have noPayload : (fun before => body.executionPayload ⟨bellatrix, before⟩) =
+        fun before => absurd gloas (Nat.not_le_of_lt before) :=
+      funext fun before => absurd gloas (Nat.not_le_of_lt before)
+    obtain ⟨payments, rfl⟩ := processExecutionPayloadBid_eq bid
+    -- The header keeps its value, and the payments and the bid take theirs from the bid step.
+    exact ⟨⟨withdrawn, fun _ => noPayload ▸ withdrawnOk,
+      fun before => absurd (Nat.le_trans (by decide) gloas) (Nat.not_le_of_lt before),
+      ⟨withdrawn.latestExecutionPayloadHeader, payments,
+        fun _ => (body.signedExecutionPayloadBid gloas).message⟩, fun _ => bid,
+      fun execution => absurd gloas (Nat.not_le_of_lt execution.2),
+      fun execution => absurd gloas (Nat.not_le_of_lt execution.2)⟩, rfl⟩
+  split at computed
+  · -- From Capella to Fulu the withdrawals run, then the payload writes its header.
+    rename_i notGloas capella
+    obtain ⟨withdrawn, withdrawnOk, paid⟩ := bind_ok_iff.mp computed
+    obtain ⟨_, header, _, rfl⟩ := processExecutionPayload_ok paid
+    -- The header takes its value from the payload, and the payments and the bid keep theirs.
+    exact ⟨⟨withdrawn, fun _ => withdrawnOk,
+      fun before => absurd capella (Nat.not_le_of_lt before),
+      ⟨fun _ => header, withdrawn.builderPendingPayments, withdrawn.latestExecutionPayloadBid⟩,
+      fun gloas => absurd gloas notGloas, fun _ _ => paid,
+      fun _ before => absurd capella (Nat.not_le_of_lt before)⟩, rfl⟩
+  · -- Before Capella no withdrawals run, and the payload runs once execution is enabled.
+    rename_i notGloas notCapella
+    dsimp only at computed
+    split at computed
+    · rename_i enabled
+      obtain ⟨_, header, _, rfl⟩ := processExecutionPayload_ok computed
+      exact ⟨⟨state, fun capella => absurd capella notCapella, fun _ => rfl,
+        ⟨fun _ => header, state.builderPendingPayments, state.latestExecutionPayloadBid⟩,
+        fun gloas => absurd gloas notGloas, fun _ _ => computed,
+        fun _ _ disabled => absurd enabled (by simp [disabled])⟩, rfl⟩
+    · rename_i disabled
+      cases computed
+      -- Every written field keeps its value.
+      exact ⟨⟨state, fun capella => absurd capella notCapella, fun _ => rfl,
+        ⟨state.latestExecutionPayloadHeader, state.builderPendingPayments,
+          state.latestExecutionPayloadBid⟩, fun gloas => absurd gloas notGloas,
+        fun _ ran => ran.elim (fun capella => absurd capella notCapella)
+          (fun enabled => absurd enabled disabled),
+        fun _ _ _ => rfl⟩, rfl⟩
+
+/-- From Bellatrix: given a run, the execution part of a block succeeds and returns its result. -/
+theorem processBlockExecution_eq_result {body : BeaconBlockBody preset fork}
+    {bellatrix : .bellatrix ≤ fork}
+    (run : BlockExecutionRun config checks engine state body bellatrix) :
+    processBlockExecution config checks engine state body bellatrix = .ok run.result := by
+  unfold processBlockExecution
+  -- The result is the state after the withdrawals with the writes of the run.
+  show _ = Except.ok (run.writes.apply run.withdrawn)
+  split
+  · -- From Gloas the withdrawals run, then the bid step writes the fields.
+    rename_i gloas
+    -- No payload exists from Gloas, so the function given to the withdrawals is the body's.
+    have noPayload : (fun before => absurd gloas (Nat.not_le_of_lt before) :
+          Until .glamsterdam fork (ExecutionPayload preset fork)) =
+        fun before => body.executionPayload ⟨bellatrix, before⟩ :=
+      funext fun before => absurd gloas (Nat.not_le_of_lt before)
+    simp only [noPayload, run.withdrawnOk (Nat.le_trans (by decide) gloas), bind, Except.bind]
+    exact run.bidOk gloas
+  split
+  · -- From Capella to Fulu the withdrawals run, then the payload writes the fields.
+    rename_i notGloas capella
+    simp only [run.withdrawnOk capella, bind, Except.bind]
+    exact run.payloadOk _ (.inl capella)
+  · -- Before Capella no withdrawals run, so the state after them is the state itself.
+    rename_i notGloas notCapella
+    have unchanged := run.withdrawnBefore (Nat.lt_of_not_le notCapella)
+    dsimp only
+    rw [unchanged]
+    split
+    · -- Once execution is enabled, the payload writes the fields.
+      rename_i enabled
+      have paid := run.payloadOk _ (.inr enabled)
+      rw [unchanged] at paid
+      exact paid
+    · -- Otherwise the writes change nothing.
+      rename_i disabled
+      have skipped := run.payloadSkipped _ (Nat.lt_of_not_le notCapella)
+        (Bool.eq_false_iff.mpr disabled)
+      rw [unchanged] at skipped
+      rw [skipped]
+      rfl
+
+/-- A successful execution part of a block keeps a relation that its withdrawals keep.
+
+The relation must hold from the state to itself and be transitive.
+
+It must also hold across any write of the fields written after the withdrawals. -/
+theorem processBlockExecution_of_writes
+    (step : BeaconState preset fork → BeaconState preset fork → Prop) (refl : step state state)
+    (trans : ∀ {first second third}, step first second → step second third → step first third)
+    (withdrawals : ∀ {withdrawn} {capella : .shapella ≤ fork}
+      {payload : Until .glamsterdam fork (ExecutionPayload preset fork)},
+      processWithdrawals state capella payload = .ok withdrawn → step state withdrawn)
+    (writes : ∀ (middle : BeaconState preset fork) (written : BlockExecutionWrites preset fork),
+      step middle (written.apply middle))
+    {body : BeaconBlockBody preset fork} {bellatrix : .bellatrix ≤ fork}
+    (computed : processBlockExecution config checks engine state body bellatrix = .ok after) :
+    step state after := by
+  obtain ⟨run, rfl⟩ := processBlockExecution_ok computed
+  -- Before Capella no withdrawals run, so the state they leave is the state itself.
+  have first : step state run.withdrawn := by
+    by_cases capella : .shapella ≤ fork
+    · exact withdrawals (run.withdrawnOk capella)
+    · rw [run.withdrawnBefore (Nat.lt_of_not_le capella)]
+      exact refl
+  exact trans first (writes _ _)
 
 /-- A valid signed block ran on the state at its slot.
 

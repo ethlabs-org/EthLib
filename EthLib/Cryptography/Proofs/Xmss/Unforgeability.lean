@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Cryptography.Proofs.Xmss.Unforgeability.Game
+public import EthLib.Cryptography.Proofs.Xmss.Unforgeability.AfterKeygen
 public import EthLib.Cryptography.Proofs.Xmss.Unforgeability.Reasons
 public import EthLib.Cryptography.Proofs.Xmss.Unforgeability.SeedHops
 public import EthLib.Cryptography.Proofs.Xmss.Unforgeability.IdealFailure
@@ -32,11 +33,21 @@ A signing request can make more than `2^32` calls, when its randomizer trials ke
 
 It can make more than `2^33` when it builds a bottom tree, which runs a second search.
 
-So the bound is never below about `2^-103.3`, and each signing request adds at least `2^-95`.
+Key generation alone keeps the bound `q / 2^127` at about `2^-103.3` or higher.
 
-With all `2^32` leaf indices signed, `q` exceeds `2^64`, and the bound exceeds `2^-63`.
+Subtracting the 13,434,881 calls of key generation first gives `(q - 13,434,881 + 146) / 2^127`.
+
+A budget charging each request its calls on every path adds over `2^-95` to the bound per request.
+
+At all `2^32` leaf indices that budget exceeds `2^64`, and the bound it gives exceeds `2^-63`.
+
+A run of positive probability makes every search try all its trials.
+
+So the least budget is of that order.
 
 A second form counts only the adversary's own calls: `qH` calls of `H` and `r` requests.
+
+Both caps hold on every path of the adversary's program, at every public key.
 
 Its bound is `Q / 2^127`, with `Q = 205 * 2^16 + 1 + qH + r (2^33 + 205 * 2^16 + 407) + 172`.
 
@@ -71,9 +82,11 @@ There the bound gains the probability that some signing request fails.
 
 Two hidden-seed hops move that probability to a game whose derivations come from a lazy table.
 
-Take an adversary that makes at most `qH` hash queries and `r` signing requests on every run.
+Take an adversary that makes at most `qH` hash queries and `r` signing requests.
 
-The hops cost at most `2 Q / 2^256`, where `Q` bounds the hash calls of the game on every run.
+Both caps hold on every path of its program, at every public key.
+
+The hops cost at most `2 Q / 2^256`, where `Q` bounds the hash calls of the game on every path.
 
 Here `Q = 205 * 2^16 + 1 + qH + r (2^33 + 205 * 2^16 + 407) + 172`.
 

@@ -10,13 +10,13 @@ public import EthLib.Execution.Rpc.TransactionInfo
 
 The debug methods that trace transactions with the opcode logger, and the JSON of their answers.
 
-Sources, at commit `1ca0818` of execution-apis:
+Sources, at commit `32fae20` of execution-apis:
 
 - [`trace.yaml`][methods]: the methods, and the error for block 0
 - [`opcode-tracer.yaml`][schema]: the answers
 
-[methods]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/debug/trace.yaml
-[schema]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/schemas/opcode-tracer.yaml
+[methods]: https://github.com/ethereum/execution-apis/blob/32fae20be73cdecc8881559682f533ec371e17d3/src/debug/trace.yaml
+[schema]: https://github.com/ethereum/execution-apis/blob/32fae20be73cdecc8881559682f533ec371e17d3/src/schemas/opcode-tracer.yaml
 -/
 
 @[expose] public section
@@ -33,7 +33,7 @@ open EthLib.Serialization.JsonRpc
 
 /-- The configuration of the opcode logger in a request.
 
-A named tracer is out of the scope of the source, so a request for one fails. -/
+A request for a named tracer fails, the call tracer included, which this library lacks. -/
 def traceConfig (j : Json) : Read TraceConfig := do
   let fs ← fields "trace config" j
   let flag (name : String) : Read Bool :=
@@ -42,9 +42,13 @@ def traceConfig (j : Json) : Read TraceConfig := do
     | none => pure false
   -- An absent or empty tracer name runs the opcode logger.
   --
-  -- A named tracer fails, since its output is out of the scope of the source.
+  -- The source specifies the output of the call tracer only, which this library lacks.
+  --
+  -- So every named tracer fails.
   if let some t := fs.lookup "tracer" then
-    unless (← string "tracer" t).isEmpty do reject "tracer: named tracers are not supported"
+    let name ← string "tracer" t
+    if name = "callTracer" then reject "tracer: the call tracer is not supported"
+    unless name.isEmpty do reject "tracer: named tracers are not supported"
   -- The timeout, the debug flag and the configuration of a named tracer are read and left aside.
   if let some t := fs.lookup "timeout" then discard <| string "timeout" t
   if let some d := fs.lookup "debug" then discard <| bool "debug" d
@@ -99,7 +103,7 @@ Empty memory and empty return data are left out.
 
 The schema requires that.
 
-[schema]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/schemas/opcode-tracer.yaml#L144-L199
+[schema]: https://github.com/ethereum/execution-apis/blob/32fae20be73cdecc8881559682f533ec371e17d3/src/schemas/opcode-tracer.yaml#L112-L259
 -/
 def structLogJson (e : StructLog) : Json :=
   Json.mkObj <|
@@ -146,7 +150,7 @@ def parentChain (v : ChainView) (r : BlockRecord) : Option BlockChain :=
 
 /-- The error for block 0, with the code and the message of the official genesis fixture. -/
 def genesisNotTraceable : RpcError :=
-  invalidInput.toRpcError (some (.str "genesis is not traceable"))
+  invalidInput.toRpcError (some "genesis is not traceable")
 
 /-- The chain that a block runs on, or the error when it cannot be traced.
 
@@ -167,7 +171,7 @@ def traceChain (v : ChainView) (r : BlockRecord) : Except RpcError BlockChain :=
 
 A valid view never gives it for a canonical block. -/
 def runFailed : RpcError :=
-  internalError.toRpcError (some (.str "the block fails to run"))
+  internalError.toRpcError (some "the block fails to run")
 
 /-- The error when the first `count` transactions of a block read a block hash that the node lacks.
 
@@ -197,7 +201,7 @@ def traceBlockRecord (v : ChainView) (config : TraceConfig) (r : BlockRecord) :
 
 /-- The error for a block that the node does not hold. -/
 def blockNotFound : RpcError :=
-  invalidInput.toRpcError (some (.str "block not found"))
+  invalidInput.toRpcError (some "block not found")
 
 /-- The traces of the block that a parameter names.
 
@@ -219,7 +223,7 @@ def traceBlockByParam (v : ChainView) (config : TraceConfig) (p : BlockParam) :
 def traceTransactionByHash (v : ChainView) (config : TraceConfig) (hash : Hash32) :
     Except RpcError TransactionTrace := do
   match v.findTransaction hash with
-  | none => .error (invalidInput.toRpcError (some (.str "transaction not found")))
+  | none => .error (invalidInput.toRpcError (some "transaction not found"))
   | some (r, _, index) =>
     let chain ← v.traceChain r
     checkHashes chain r.block (index + 1)

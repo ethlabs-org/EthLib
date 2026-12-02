@@ -93,7 +93,7 @@ private theorem registry_deposit_bound {fork : Fork} {s t : BeaconState preset f
     (ok : processDeposit config checks before s deposit = .ok t) :
     t.validators.data.size ≤ s.validators.data.size + 1 := by
   obtain ⟨_, _, next, _, applied⟩ := processDeposit_ok ok
-  rcases applyDeposit_cases applied with rfl | ⟨_, _, _, rfl | added, rfl⟩ | ⟨_, applied⟩
+  rcases applyDeposit_cases applied with rfl | ⟨_, _, _, rfl | ⟨-, added⟩, -, rfl⟩ | ⟨_, applied⟩
   · exact Nat.le_succ _
   · exact Nat.le_succ _
   · rw [show _ = _ from addValidatorToRegistry_validators_eq_push added]
@@ -157,35 +157,12 @@ private theorem registry_block_bound {fork : Fork} {s t : BeaconState preset for
   rw [head] at bound
   omega
 
-private theorem registry_upgrade_size {s : ForkedBeaconState preset}
-    {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
-    (ok : upgradeNext config checks s = .ok t) :
-    t.val.state.validators.data.size = s.state.validators.data.size := by
-  obtain ⟨fork, state⟩ := s
-  cases fork <;>
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
-      throwThe, MonadExceptOf.throw, reduceCtorEq] at ok
-  · obtain ⟨_, upgraded, rfl⟩ := ok
-    exact congrArg Array.size (upgradeToAltair_spec upgraded).1
-  · subst ok; rfl
-  · subst ok; rfl
-  · subst ok; rfl
-  · obtain ⟨_, upgraded, rfl⟩ := ok
-    exact (upgradeToElectra_spec upgraded).1
-  · obtain ⟨_, upgraded, rfl⟩ := ok
-    exact congrArg Array.size (upgradeToFulu_spec upgraded).1
-  · obtain ⟨_, upgraded, rfl⟩ := ok
-    exact congrArg Array.size (upgradeToGloas_spec upgraded).1
-  · obtain ⟨_, upgraded, rfl⟩ := ok
-    obtain rfl := upgradeToHeze_ok_iff.mp upgraded
-    rfl
-
 private theorem registry_upgrades_size {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t) :
     t.state.validators.data.size = s.state.validators.data.size :=
   processUpgrades_induction
     (property := fun t => t.state.validators.data.size = s.state.validators.data.size)
-    (fun prior ok => (registry_upgrade_size ok).trans prior) rfl ok
+    (fun prior ok => (upgradeNext_validators_size_eq ok).trans prior) rfl ok
 
 private theorem registry_slot_bound {s t : ForkedBeaconState preset}
     (ok : advanceSlotAcross config checks s = .ok t) :
@@ -1872,9 +1849,8 @@ private theorem intervalLoss_step_deposit_epoch {x y : ForkedBeaconState preset}
     have advanceCopy := advanceOk
     simp only [advanceSlot, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at advanceCopy
     obtain ⟨next, nextOk, cached, cachedOk, epoched, epochOk, afterEq⟩ := advanceCopy
-    by_cases boundary : next % preset.SLOTS_PER_EPOCH = 0
-    · simp only [epochIfLast, boundary, ↓reduceIte] at epochOk
-      obtain ⟨middle, updated, recorded, recordOk, _⟩ :=
+    obtain ⟨boundary, epochOk⟩ | ⟨boundary, _⟩ := epochIfLast_cases epochOk
+    · obtain ⟨middle, updated, recorded, recordOk, _⟩ :=
         epochBalanceReplay_result cached epoched before epochOk
       have eventEq := Except.ok.inj (replayed.symm.trans
         (Step.balanceEvents_epoch_slot ok cachedOk nextOk boundary recordOk advanceOk crossingOk))
@@ -2398,8 +2374,7 @@ private theorem slashValidator_balance_le {fork : Fork} {s t : BeaconState prese
     simp [lowered, actualBalanceAt, BeaconState.putBalance, different, first]
   have one := intervalLoss_increase run.raisedOk i
   have two := intervalLoss_increase run.lastOk i
-  have notGloas : ¬ .glamsterdam ≤ fork := Nat.not_le_of_lt early
-  simp only [SlashValidatorRun.result, notGloas, ↓reduceDIte] at final
+  rw [run.result_eq_last_of_lt_gloas early] at final
   subst t
   omega
 
@@ -2423,13 +2398,8 @@ private theorem slashIfSlashable_balance_le {fork : Fork} {s t : BeaconState pre
     obtain ⟨⟨middle, nextFlag⟩, first, tail⟩ := bind_ok_iff.mp ok
     have later := ih nextFlag tail
     have persists := (foldlM_slashIfSlashable rest tail).2.1 i
-    simp only [slashIfSlashable, bind_ok_iff, liftAccessor_ok] at first
-    obtain ⟨v, found, first⟩ := first
-    split at first
-    · rename_i slashable
-      simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq,
-        Prod.mk.injEq] at first
-      obtain ⟨next, slashed, rfl, rfl⟩ := first
+    obtain ⟨run, ⟨slashable, slashed, -⟩ | ⟨-, rfl, -⟩⟩ := slashIfSlashable_cases first
+    · have found := run.validatorOk
       have step := slashValidator_balance_le early slashed i.toNat
       by_cases same : index = i
       · subst same
@@ -2441,10 +2411,11 @@ private theorem slashIfSlashable_balance_le {fork : Fork} {s t : BeaconState pre
           false_and, and_self, ↓reduceIte] at later step ⊢
         omega
       · have different : index.toNat ≠ i.toNat := fun equal => same (UInt64.toNat_inj.mp equal)
-        have flagged : slashedFlag next i = slashedFlag s i := by
+        have flagged : slashedFlag middle i = slashedFlag s i := by
           exact slashedFlag_eq_of_slashed
             ((slashValidator_slashedFlag slashed).2 i.toNat (Ne.symm different))
-        have effective : effectiveAt ⟨fork, next⟩ i.toNat = effectiveAt ⟨fork, s⟩ i.toNat := by
+        have effective :
+            effectiveAt ⟨fork, middle⟩ i.toNat = effectiveAt ⟨fork, s⟩ i.toNat := by
           by_cases inside : i.toNat < s.validators.data.size
           · exact effectiveKept_slash slashed i.toNat inside
           · have sizes := (sameSizes_slashValidator slashed).1
@@ -2452,8 +2423,7 @@ private theorem slashIfSlashable_balance_le {fork : Fork} {s t : BeaconState pre
         rw [flagged, effective] at later
         simp only [different, ↓reduceIte, Nat.add_zero] at step
         omega
-    · cases first
-      exact later
+    · exact later
 
 /-- Initial slashings charge only keys that they newly slash. -/
 private theorem intervalLoss_initial_slashing_balance {fork : Fork}
@@ -2467,8 +2437,11 @@ private theorem intervalLoss_initial_slashing_balance {fork : Fork}
         (EthLib.Consensus.parameters preset fork).MIN_SLASHING_PENALTY_QUOTIENT.toNat
       else 0 := by
   rcases site with ⟨_, ok⟩ | ⟨_, ok⟩
-  · simp only [processProposerSlashing, bind_ok_iff, ensure_ok_iff, liftAccessor_ok] at ok
-    obtain ⟨_, _, _, _, _, _, named, read, _, slashable, _, _, _, _, slashed⟩ := ok
+  · obtain ⟨run, -⟩ := processProposerSlashing_steps ok
+    have slashed := slashValidator_of_processProposerSlashing ok
+    have read := run.proposerOk
+    have slashable := run.slashable
+    generalize run.proposer = named at read slashable
     have bound := slashValidator_balance_le early slashed i.toNat
     split at bound
     · rename_i same
@@ -2479,12 +2452,10 @@ private theorem intervalLoss_initial_slashing_balance {fork : Fork}
       · simpa [flag, (slashValidator_slashedFlag slashed).1] using bound
       · simp [isSlashableValidator, flag] at slashable
     · omega
-  · simp only [processAttesterSlashing, bind_ok_iff, ensure_ok_iff, pure, Except.pure,
-      Except.ok.injEq] at ok
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, ⟨u, flag⟩, folded, _, _, rfl⟩ := ok
+  · have folded := foldlM_slashIfSlashable_of_processAttesterSlashing ok
     have read : slashedFlag s i = .ok v.slashed := by
       simp [slashedFlag, getValidator, found, Except.map]
-    have bound := slashIfSlashable_balance_le early i _ false flag folded
+    have bound := slashIfSlashable_balance_le early i _ false true folded
     rw [read] at bound
     cases slashedV : v.slashed <;> simpa [slashedV] using bound
 
@@ -2595,31 +2566,29 @@ private theorem intervalLoss_execution_balance {fork : Fork} {s t : BeaconState 
         getExpectedWithdrawals s capella = .ok expected ∧
         ∀ i : ValidatorIndex, actualBalanceAt ⟨fork, t⟩ i.toNat =
           actualBalanceAt ⟨fork, s⟩ i.toNat - withdrawnFrom expected.withdrawals i := by
-  have notGloas : ¬ .glamsterdam ≤ fork := Nat.not_le_of_lt early
-  simp only [processBlockExecution, notGloas, ↓reduceDIte] at ok
-  split at ok
-  · rename_i capella
-    obtain ⟨middle, withdrawn, payload⟩ := bind_ok_iff.mp ok
-    obtain ⟨_, _, _, rfl⟩ := processExecutionPayload_ok payload
-    obtain ⟨expected, found, carried, _⟩ := processWithdrawals_expected early withdrawn
+  obtain ⟨run, rfl⟩ := processBlockExecution_ok ok
+  by_cases capella : .shapella ≤ fork
+  · have withdrawnOk := run.withdrawnOk capella
+    obtain ⟨expected, found, carried, _⟩ := processWithdrawals_expected early withdrawnOk
     refine .inr ⟨capella, expected, found, fun i => ?_⟩
+    -- The fields written after the withdrawals keep the balances.
+    change ((run.withdrawn.balances.data[i.toNat]?).map UInt64.toNat).getD 0 = _
     cases read : s.balances.data[i.toNat]? with
     | none =>
-      have sizes := (sameSizes_processWithdrawals withdrawn).2
+      have sizes := (sameSizes_processWithdrawals withdrawnOk).2
       have outside := Array.getElem?_eq_none_iff.mp read
-      have gone : middle.balances.data[i.toNat]? = none :=
+      have gone : run.withdrawn.balances.data[i.toNat]? = none :=
         Array.getElem?_eq_none_iff.mpr (by omega)
       simp [actualBalanceAt, read, gone]
     | some balance =>
-      have paid := processWithdrawals_balance early withdrawn read
+      have paid := processWithdrawals_balance early withdrawnOk read
       rw [carried] at paid
-      change ((middle.balances.data[i.toNat]?).map UInt64.toNat).getD 0 = _
       simp [paid, actualBalanceAt, read]
-  · split at ok
-    · obtain ⟨_, _, _, rfl⟩ := processExecutionPayload_ok ok
-      exact .inl fun _ => rfl
-    · cases ok
-      exact .inl fun _ => rfl
+  · -- Before Capella no withdrawals run, and the fields written after them keep the balances.
+    have same := run.withdrawnBefore (Nat.lt_of_not_le capella)
+    refine .inl fun i => ?_
+    have kept := congrArg (fun x => actualBalanceAt ⟨fork, x⟩ i) same
+    exact kept
 
 /-- A consolidation request leaves each balance, or caps one at the activation balance.
 

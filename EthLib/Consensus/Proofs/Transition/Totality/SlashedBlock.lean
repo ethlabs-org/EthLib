@@ -6,16 +6,13 @@ public import EthLib.Consensus.Proofs.Transition.Totality.Rewards
 public import EthLib.Consensus.Transition.StateTransition
 import EthLib.Consensus.Proofs.Accessors
 import EthLib.Consensus.Proofs.Mutators
-import EthLib.Consensus.Proofs.PayloadTimeliness
 import EthLib.Consensus.Proofs.Transition.Block
 import EthLib.Consensus.Proofs.Transition.BuilderRequests
 import EthLib.Consensus.Proofs.Transition.Committees
 import EthLib.Consensus.Proofs.Transition.EpochPending
-import EthLib.Consensus.Proofs.Transition.Execution
 import EthLib.Consensus.Proofs.Transition.Invariants
 import EthLib.Consensus.Proofs.Transition.Operations
 import EthLib.Consensus.Proofs.Transition.ParentPayload
-import EthLib.Consensus.Proofs.Transition.Payload
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.Withdrawals
@@ -75,20 +72,15 @@ private theorem same_exitChurn {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {balance : Gwei} {epoch : Epoch}
     (ok : computeExitEpochAndUpdateChurn config s electra balance = .ok (t, epoch)) :
     t.slashings = s.slashings := by
-  simp only [computeExitEpochAndUpdateChurn, bind_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨_, _, _, _, _, _, ok⟩ := ok
-  cases ok
+  -- The result is a pair, so the equation is taken apart by its components.
+  obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps ok
   rfl
 
 private theorem same_consolidationChurn {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {balance : Gwei} {epoch : Epoch}
     (ok : computeConsolidationEpochAndUpdateChurn config s electra balance = .ok (t, epoch)) :
     t.slashings = s.slashings := by
-  simp only [computeConsolidationEpochAndUpdateChurn, bind_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨_, _, _, _, _, _, ok⟩ := ok
-  cases ok
+  obtain ⟨_, ⟨⟩⟩ := computeConsolidationEpochAndUpdateChurn_steps ok
   rfl
 
 private theorem same_partialWithdrawal {s t : BeaconState preset fork}
@@ -174,10 +166,8 @@ private theorem same_blockExecution {s t : BeaconState preset fork}
     {bellatrix : .bellatrix ≤ fork}
     (ok : processBlockExecution config checks engine s body bellatrix = .ok t) :
     t.slashings = s.slashings :=
-  processBlockExecution_of (fun a b => b.slashings = a.slashings) (fun _ => rfl)
-    (fun one two => two.trans one)
-    (fun paid => by obtain ⟨_, _, _, rfl⟩ := processExecutionPayload_ok paid; rfl)
-    (fun bid => by obtain ⟨_, rfl⟩ := processExecutionPayloadBid_eq bid; rfl) same_withdrawals ok
+  processBlockExecution_of_writes (fun a b => b.slashings = a.slashings) rfl
+    (fun one two => two.trans one) same_withdrawals (fun _ _ => rfl) ok
 
 /-- A fold whose every step keeps the slashed balances keeps them. -/
 private theorem same_foldlM {α ε : Type} {step : BeaconState preset fork → α → Except ε _}
@@ -225,7 +215,7 @@ private theorem same_deposit {s t : BeaconState preset fork} {before : fork < .h
     {deposit : Deposit} (ok : processDeposit config checks before s deposit = .ok t) :
     t.slashings = s.slashings := by
   obtain ⟨_, _, next, _, applied⟩ := processDeposit_ok ok
-  rcases applyDeposit_cases applied with rfl | ⟨_, _, _, rfl | added, rfl⟩ | ⟨_, pending⟩
+  rcases applyDeposit_cases applied with rfl | ⟨_, _, _, rfl | ⟨-, added⟩, -, rfl⟩ | ⟨_, pending⟩
   · rfl
   · rfl
   · have kept := same_add added
@@ -329,9 +319,8 @@ private theorem slashedBalanceSum_slash {a b : BeaconState preset fork} {i : Val
         ((increaseBalance_validators run.raisedOk).trans lowerValidators)
     have written : run.last.slashings = run.slashings :=
       (same_increase run.lastOk).trans ((same_increase run.raisedOk).trans lowerSlashings)
-    subst done
-    unfold SlashValidatorRun.result
-    split <;> exact ⟨validators, written⟩
+    rw [done, run.result_writes]
+    exact ⟨validators, written⟩
   have earlier : run.marked.slashings = a.slashings :=
     (same_setValidator run.markedOk).trans (slashings_initiateValidatorExit run.exitedOk)
   -- The slashed balances rise by the effective balance of the validator.
@@ -412,8 +401,8 @@ private theorem Kept.foldlM {α ε : Type} {step : BeaconState preset fork → �
 /-- A step that keeps the registry and the slashed balances, in a frame, is kept. -/
 private theorem Kept.of_validators {a b : BeaconState preset fork}
     (validators : b.validators = a.validators) (slashings : b.slashings = a.slashings)
-    (frame : Frame a b) : Kept a b ∧ b.validators.data.size = a.validators.data.size :=
-  ⟨⟨slashings, effectiveKept_data (congrArg (·.data) validators), frame⟩, by rw [validators]⟩
+    (frame : Frame a b) : Kept a b :=
+  ⟨slashings, effectiveKept_data (congrArg (·.data) validators), frame⟩
 
 private theorem Kept.executionRequests {a b : BeaconState preset fork}
     {body : BeaconBlockBody preset fork} {electra : .pectra ≤ fork ∧ fork < .glamsterdam}
@@ -435,15 +424,11 @@ private theorem Kept.operationsInput {engine : ExecutionEngine preset fork}
     {a input : BeaconState preset fork} {block : BeaconBlock preset fork}
     (started : OperationsInput config checks engine a block input) :
     Kept a input ∧ input.validators.data.size = a.validators.data.size := by
-  refine started.step_of
-    (fun a b => Kept a b ∧ b.validators.data.size = a.validators.data.size)
-    (fun a => ⟨Kept.refl a, rfl⟩) (fun one two => ⟨one.1.trans two.1, two.2.trans one.2⟩)
-    (fun _ paid => ?_) (fun headed => ?_) (fun _ executed => ?_) (fun revealed => ?_)
-    (fun _ voted => ?_)
+  refine ⟨started.step_of Kept Kept.refl Kept.trans (fun _ paid => ?_) (fun headed => ?_)
+    (fun _ executed => ?_) (fun revealed => ?_) (fun _ voted => ?_), started.validators_size_eq⟩
   · -- The payload of the parent exits and consolidates validators, but adds none.
-    have registry := effectiveKept_parentPayload paid
-    exact ⟨⟨same_parentPayload paid, registry.1,
-      (frame_processParentExecutionPayload paid).toFrame⟩, registry.2⟩
+    exact ⟨same_parentPayload paid, (effectiveKept_parentPayload paid).1,
+      (frame_processParentExecutionPayload paid).toFrame⟩
   · have frame := (frame_processBlockHeader headed).toFrame
     obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed
     exact Kept.of_validators rfl rfl frame
@@ -485,27 +470,15 @@ private theorem Lowers.slash {count : Nat} {a b : BeaconState preset fork} {i : 
 private theorem Lowers.proposerSlashing {count : Nat} {a b : BeaconState preset fork}
     {slashing : ProposerSlashing}
     (ok : processProposerSlashing config checks a slashing = .ok b) : Lowers count a b := by
-  simp only [processProposerSlashing, bind_ok_iff, ensure_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨_, _, _, _, _, _, _, found, _, slashable, _, _, _, _, slashed⟩ := ok
-  exact Lowers.slash found slashable slashed
+  obtain ⟨run, -⟩ := processProposerSlashing_steps ok
+  exact Lowers.slash run.proposerOk run.slashable (slashValidator_of_processProposerSlashing ok)
 
 private theorem Lowers.attesterSlashing {count : Nat} {a b : BeaconState preset fork}
     {slashing : AttesterSlashing preset fork}
     (ok : processAttesterSlashing config checks a slashing = .ok b) : Lowers count a b := by
-  simp only [processAttesterSlashing, bind_ok_iff, ensure_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, folded, _, _, rfl⟩ := ok
-  refine foldlM_ok_invariant (fun step : BeaconState preset fork × Bool => Lowers count a step.1)
-    (fun step _ _ before ok => ?_) (Lowers.refl count a) folded
-  obtain ⟨middle, slashedAny⟩ := step
-  simp only [slashIfSlashable, bind_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨_, found, ok⟩ := ok
-  split at ok
-  · simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at ok
-    obtain ⟨_, slashed, rfl⟩ := ok
-    exact before.trans (Lowers.slash found ‹_› slashed)
-  · cases ok
-    exact before
+  have folded := foldlM_slashIfSlashable_of_processAttesterSlashing ok
+  exact foldlM_slashIfSlashable_rel (Lowers count) (Lowers.refl count) .trans
+    (fun found slashable slashed => Lowers.slash found slashable slashed) folded
 
 /-- The proposer slashings of a body, then attester slashings, keep the size of the registry.
 
@@ -517,10 +490,10 @@ private theorem lowers_slashings {count : Nat} {body : BeaconBlockBody preset fo
     (attestersOk : attesters.foldlM (processAttesterSlashing config checks) proposed = .ok b) :
     Lowers count a b :=
   Lowers.trans
-    (foldlM_ok_steps (Lowers count) (Lowers.refl _) Lowers.trans
-      (fun _ _ _ ok => Lowers.proposerSlashing ok) proposersOk).1
-    (foldlM_ok_steps (Lowers count) (Lowers.refl _) Lowers.trans
-      (fun _ _ _ ok => Lowers.attesterSlashing ok) attestersOk).1
+    (foldlM_ok_rel (Lowers count) (Lowers.refl _) Lowers.trans
+      (fun _ _ _ ok => Lowers.proposerSlashing ok) proposersOk)
+    (foldlM_ok_rel (Lowers count) (Lowers.refl _) Lowers.trans
+      (fun _ _ _ ok => Lowers.attesterSlashing ok) attestersOk)
 
 end Potential
 
@@ -548,11 +521,11 @@ private theorem processBlock_slashings {engine : ExecutionEngine preset fork}
       (fun exited => ⟨slashings_initiateValidatorExit (processVoluntaryExit_initiates exited),
         effectiveKept_voluntaryExit exited, (frame_processVoluntaryExit exited).toFrame⟩)
       (fun changed => by
-        obtain ⟨_, _, _, _, _, set⟩ := processBlsToExecutionChange_ok changed
+        obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok changed
+        have set := run.nextOk
         exact ⟨same_setValidator set, effectiveKept_blsChange changed,
           (frame_processBlsToExecutionChange changed).toFrame⟩)
-      (fun requested => Kept.executionRequests requested)
-      (fun attested => by rw [processPayloadAttestation_eq attested]; exact Kept.refl _) operated
+      (fun requested => Kept.executionRequests requested) operated
   have tail : Kept last after := by
     split at synced
     · have frame := (frame_processSyncAggregate synced).toFrame
@@ -676,8 +649,7 @@ private theorem Bounded.proposerSlashing {a b : BeaconState preset fork}
     {slashing : ProposerSlashing}
     (ok : processProposerSlashing config checks a slashing = .ok b) (bounded : Bounded a) :
     Bounded b ∧ slashedBalanceSum b ≤ slashedBalanceSum a + 1 * preset.largestEffectiveBalance := by
-  simp only [processProposerSlashing, bind_ok_iff, ensure_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, slashed⟩ := ok
+  have slashed := slashValidator_of_processProposerSlashing ok
   exact Bounded.slash slashed bounded
 
 /-- An attester slashing raises the slashed balances by at most the largest cap per signer.
@@ -690,21 +662,15 @@ private theorem Bounded.attesterSlashing {a b : BeaconState preset fork}
     (ok : processAttesterSlashing config checks a slashing = .ok b) (bounded : Bounded a) :
     Bounded b ∧ slashedBalanceSum b ≤ slashedBalanceSum a +
       slashing.attestation1.attestingIndices.data.size * preset.largestEffectiveBalance := by
-  simp only [processAttesterSlashing, bind_ok_iff, ensure_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, folded, _, _, rfl⟩ := ok
+  have folded := foldlM_slashIfSlashable_of_processAttesterSlashing ok
   have counted := foldlM_counted (fun step : BeaconState preset fork × Bool => Bounded step.1)
     (fun step => slashedBalanceSum step.1) (fun _ => 1) preset.largestEffectiveBalance
     (fun step _ _ ok before => by
       obtain ⟨middle, slashedAny⟩ := step
-      simp only [slashIfSlashable, bind_ok_iff, liftAccessor_ok] at ok
-      obtain ⟨_, _, ok⟩ := ok
-      split at ok
-      · simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at ok
-        obtain ⟨_, slashed, rfl⟩ := ok
-        exact Bounded.slash slashed before
-      · cases ok
-        exact ⟨before, Nat.le_add_right _ _⟩) folded bounded
+      obtain ⟨run, rfl⟩ := slashIfSlashable_steps ok
+      exact run.result_of slashedAny ⟨before, Nat.le_add_right _ _⟩ fun _ _ slashed =>
+        Bounded.slash slashed before)
+      folded bounded
   refine ⟨counted.1, counted.2.trans (Nat.add_le_add_left ?_ _)⟩
   simp only [List.map_const', List.sum_replicate, Nat.nsmul_eq_mul, Nat.mul_one]
   refine Nat.mul_le_mul_right _ ((length_sortedSet_le _).trans ?_)
@@ -788,12 +754,12 @@ theorem slashingTurn_slashed_le {engine : ExecutionEngine preset fork}
   have refl (a : BeaconState preset fork) : Grows a a := ⟨effectiveKept_refl a, Nat.le_refl _⟩
   have trans {a b c : BeaconState preset fork} (one : Grows a b) (two : Grows b c) : Grows a c :=
     ⟨effectiveKept_trans one.1 two.1 one.2, one.2.trans two.2⟩
-  have proposedGrows := (foldlM_ok_steps Grows refl trans (fun _ _ _ ok =>
+  have proposedGrows := foldlM_ok_rel Grows refl trans (fun _ _ _ ok =>
     ⟨effectiveKept_proposerSlashing ok, (frame_processProposerSlashing ok).registryGrows⟩)
-    proposersOk).1
-  have turnGrows := (foldlM_ok_steps Grows refl trans (fun _ _ _ ok =>
+    proposersOk
+  have turnGrows := foldlM_ok_rel Grows refl trans (fun _ _ _ ok =>
     ⟨effectiveKept_attesterSlashing ok, (frame_processAttesterSlashing ok).registryGrows⟩)
-    attestersOk).1
+    attestersOk
   -- They keep the size of the registry.
   have turnSize := (lowers_slashings (count := input.validators.data.size) proposersOk
     attestersOk rfl).1

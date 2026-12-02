@@ -11,6 +11,7 @@ public import EthLib.Consensus.BeaconApi.Encoding
 public import EthLib.Consensus.BeaconApi.Events
 public import EthLib.Consensus.BeaconApi.Identifiers
 public import EthLib.Consensus.BeaconApi.LightClient
+public import EthLib.Consensus.BeaconApi.Liveness
 public import EthLib.Consensus.BeaconApi.ObjectEvents
 public import EthLib.Consensus.BeaconApi.Produce
 public import EthLib.Consensus.BeaconApi.Publish
@@ -80,6 +81,7 @@ public import EthLib.Consensus.Gossip.InclusionList
 public import EthLib.Consensus.Gossip.LightClient
 public import EthLib.Consensus.Gossip.Message
 public import EthLib.Consensus.Gossip.Bounds
+public import EthLib.Consensus.Gossip.Clock
 public import EthLib.Consensus.Gossip.Decode
 public import EthLib.Consensus.Gossip.Operations
 public import EthLib.Consensus.Gossip.Payload

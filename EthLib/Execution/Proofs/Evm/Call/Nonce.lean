@@ -78,16 +78,14 @@ theorem nonceLe_modifyState {tx tx' : TransactionState} {address : Address}
 theorem nonce_le_debit {address : Address} {amount : U256} {account account' : Account}
     (h : Account.debit address amount account = .ok account') :
     account.nonce ≤ account'.nonce := by
-  unfold Account.debit at h
-  split at h <;> cases h
+  rw [Account.debit_frame h]
   exact Nat.le_refl _
 
 /-- A credit keeps the nonce. -/
 theorem nonce_le_credit {address : Address} {amount : U256} {account account' : Account}
     (h : Account.credit address amount account = .ok account') :
     account.nonce ≤ account'.nonce := by
-  unfold Account.credit at h
-  split at h <;> cases h
+  rw [Account.credit_frame h]
   exact Nat.le_refl _
 
 /-- A move of ether lowers no nonce. -/
@@ -174,12 +172,8 @@ omit [GasMeter Meter] in
 theorem nonceLe_finishSelfdestruct {beneficiary : Address} {refund : Nat}
     {evm after : Evm fork Meter} (h : finishSelfdestruct fork beneficiary refund evm = .ok after) :
     NonceLe evm.state after.state := by
-  unfold finishSelfdestruct at h
-  split at h
-  · cases h
-  · obtain ⟨st, hst, h⟩ := Base.bind_ok_iff.mp h
-    cases h
-    exact nonceLe_selfdestructTransfer (Base.mapError_ok_iff.mp hst)
+  obtain ⟨-, st, hst, rfl⟩ := finishSelfdestruct_eq_ok h
+  exact nonceLe_selfdestructTransfer hst
 
 /-! ## A step -/
 

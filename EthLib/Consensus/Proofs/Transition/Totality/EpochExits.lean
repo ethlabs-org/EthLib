@@ -70,9 +70,8 @@ private theorem consolidationKept_exitQueue {config : Config} {s t : BeaconState
     ConsolidationKept s t := by
   unfold exitQueue at ok
   split at ok
-  · simp only [computeExitEpochAndUpdateChurn, bind_ok_iff, pure, Except.pure,
-      Except.ok.injEq, Prod.mk.injEq] at ok
-    obtain ⟨_, _, _, _, _, _, rfl, _⟩ := ok
+  · -- The result is a pair, so the equation is taken apart by its components.
+    obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps ok
     rfl
   · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
     obtain ⟨_, _, rfl, _⟩ := ok
@@ -315,9 +314,8 @@ theorem processEpoch_exits_of_electra {config : Config} {checks : SignatureCheck
     obtain _ | ⟨_, rest⟩ := tail
     obtain _ | ⟨_, rest⟩ := rest
     obtain _ | ⟨deposits, -⟩ := rest
-    simp only [action, electra, ↓reduceDIte, processPendingDeposits, bind_ok_iff,
-      liftAccessor_ok] at deposits
-    obtain ⟨_, -, _, churnOk, -⟩ := deposits
+    simp only [action, electra, ↓reduceDIte] at deposits
+    obtain ⟨_, _, _, _, _, _, churnOk, -⟩ := processPendingDeposits_pass deposits
     exact churnQuotient_ne_zero_of_depositChurnLimit churnOk
   have costSame : exitCost preset before = exitCost preset state := by
     unfold exitCost

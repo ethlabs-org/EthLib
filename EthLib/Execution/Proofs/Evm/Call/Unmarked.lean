@@ -65,18 +65,14 @@ theorem stepRules_unmarked (address : Address) :
   -- SELFDESTRUCT marks for deletion at most the account that runs it.
   selfdestruct _ _ h := by
     refine ⟨fun hne => message_finishSelfdestruct h ▸ hne, fun hne hx => ?_⟩
-    unfold finishSelfdestruct at h
-    split at h
-    · cases h
-    · obtain ⟨st, -, h⟩ := Base.bind_ok_iff.mp h
-      cases h
-      dsimp only
-      split
-      · rw [Std.ExtTreeSet.mem_insert]
-        rintro (heq | hin)
-        · exact hne (Std.LawfulEqCmp.eq_of_compare heq)
-        · exact hx hin
-      · exact hx
+    obtain ⟨-, st, -, rfl⟩ := finishSelfdestruct_eq_ok h
+    dsimp only
+    split
+    · rw [Std.ExtTreeSet.mem_insert]
+      rintro (heq | hin)
+      · exact hne (Std.LawfulEqCmp.eq_of_compare heq)
+      · exact hx hin
+    · exact hx
   incrementNonce _ _ _ _ := ⟨id, fun _ hx => hx⟩
   incorporate h := ⟨fun hne => by rw [message_incorporateChild]; exact hne,
     fun hne hx => unmarked_incorporateChild hx (h.2 hne hx)⟩
@@ -134,7 +130,8 @@ theorem unmarked_processMessage_induction [LawfulGasMeter Meter] (address : Addr
     -- A call to the account runs its code, which is empty, so that frame stops at once.
     by_cases hstop : evm.message.currentTarget = address ∧ evm.code.size = 0
     · have h' := h
-      unfold step at h'
+      unfold step stepWith at h'
+      dsimp (config := { zeta := false }) only [id] at h'
       simp only [hstop.2, Nat.not_lt_zero, ↓reduceDIte, stopStep, Functor.map, Except.map,
         Except.ok.injEq] at h'
       subst h'

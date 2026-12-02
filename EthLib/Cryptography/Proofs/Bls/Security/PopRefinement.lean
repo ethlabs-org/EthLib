@@ -24,9 +24,11 @@ open EthLib.Base EthLib.Cryptography.Bls EthLib.Cryptography.Bls.Signatures
 
 /-- With the hash of the key under the key tag, the check is EthLib's proof verification, §3.3.3. -/
 theorem byteVerify_eq_popVerify (pk : BLSPubkey) (proof : BLSSignature) :
-    byteVerify (packBytes pk.bytes) (packBytes proof) (hashPointWith POP_DST (packBytes pk.bytes)) =
+    byteVerify (packBytes pk.bytes) (packBytes proof)
+        (hashPointWith POP_DST POP_DST_size_ne_zero (packBytes pk.bytes)) =
       popVerify pk proof :=
-  byteVerify_hashPointWith POP_DST (packBytes pk.bytes) (packBytes pk.bytes) (packBytes proof)
+  byteVerify_hashPointWith POP_DST POP_DST_size_ne_zero (packBytes pk.bytes) (packBytes pk.bytes)
+    (packBytes proof)
 
 /-- EthLib's proof of possession compresses a point of `sk • H'(pk)`.
 
@@ -34,10 +36,12 @@ Here `pk` is the public key of `sk`, and `H'` the hash under the key tag. -/
 theorem popProve_eq (sk : SecretKey) :
     ∃ proof, popProve sk = .ok proof ∧
       (⟨proof.toArray⟩ : ByteArray) =
-        G2Sub.encode (Scalar.ofFr sk.val • hashPointWith POP_DST (pkBytes sk)) := by
-  obtain ⟨hQ, hv, -⟩ := hashRepWith_spec POP_DST (pkBytes sk)
+        G2Sub.encode
+          (Scalar.ofFr sk.val • hashPointWith POP_DST POP_DST_size_ne_zero (pkBytes sk)) := by
+  obtain ⟨hQ, hv, -⟩ := hashRepWith_spec POP_DST POP_DST_size_ne_zero (pkBytes sk)
   have hs : popProve sk =
-      .ok (pointToSignature (G2.mul (hashRepWith POP_DST (pkBytes sk)) sk.val)) :=
+      .ok (pointToSignature
+        (G2.mul (hashRepWith POP_DST POP_DST_size_ne_zero (pkBytes sk)) sk.val)) :=
     coreSign_eq hQ sk
   refine ⟨_, hs, ?_⟩
   rw [pointToSignature_bytes]
@@ -177,5 +181,40 @@ theorem isDh_of_byteFastAggregateVerify {pubkeys : Array ByteArray} {sig : ByteA
     rw [h1, ← h2, decodeKey_encode] at h3
     rw [Option.some.inj h3]
     exact hdh
+
+/-- If every key decodes, entries built from the decoded keys decode with the same keys first. -/
+theorem exists_mapM_decodeKey_map {κ β : Type} (key : κ → ByteArray) (f : G1Sub → κ → β)
+    (fst : β → G1Sub) (hfst : ∀ x k, fst (f x k) = x) :
+    ∀ (keys : List κ) (xs : List G1Sub), (keys.map key).mapM decodeKey = some xs →
+      ∃ ys, (keys.mapM fun k => (decodeKey (key k)).map fun x => f x k) = some ys ∧
+        ys.map fst = xs
+  | [], xs, h => by
+    simp only [List.map_nil, List.mapM_nil, pure, Option.some.injEq] at h
+    exact ⟨[], rfl, h⟩
+  | k :: keys, xs, h => by
+    simp only [List.map_cons, List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff, pure,
+      Option.some.injEq] at h ⊢
+    obtain ⟨x, hx, xs', hxs', rfl⟩ := h
+    obtain ⟨ys, hys, rfl⟩ := exists_mapM_decodeKey_map key f fst hfst keys xs' hxs'
+    exact ⟨_, ⟨_, by rw [hx]; rfl, ys, hys, rfl⟩, by rw [List.map_cons, hfst]⟩
+
+/-- Entries whose key and signature bytes pass the byte check pass the group test once decoded. -/
+theorem all_isDh_of_forall₂_decodeKey {κ β : Type} (key sig : κ → ByteArray)
+    (f : G1Sub → κ → β) (fst : β → G1Sub) (snd : β → G2Sub) (hfst : ∀ x k, fst (f x k) = x)
+    (hsnd : ∀ x k, snd (f x k) = (decodeSignature (sig k)).getD 0) {keys : List κ} {ys : List β}
+    (h : List.Forall₂ (fun k y => ((decodeKey (key k)).map fun x => f x k) = some y) keys ys) :
+    ∀ hs : List G2Sub, (keys.zip hs).all (fun (k, h') => byteVerify (key k) (sig k) h') = true →
+      (ys.zip hs).all (fun (k, h') => blsScheme.isDh (fst k) h' (snd k)) = true := by
+  induction h with
+  | nil => intro hs _; rfl
+  | @cons k y keys ys hk _ ih =>
+    rintro (_ | ⟨h', hs⟩) hv
+    · rfl
+    simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at hv ⊢
+    obtain ⟨x, hx, hd⟩ := exists_decodeKey_isDh_of_byteVerify hv.1
+    rw [hx, Option.map_some, Option.some.injEq] at hk
+    subst hk
+    rw [hfst, hsnd]
+    exact ⟨hd, ih hs hv.2⟩
 
 end EthLib.Cryptography.Bls.Security
