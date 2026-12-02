@@ -196,9 +196,8 @@ Not yet released.
   It lies on every up-to-date honest head from the start of the following slot through the inclusive time limit.
   Otherwise two honest stores collide or accountable-safety evidence holds.
   `Execution.confirmedWalk_end_on_honest_heads` (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) assumes the obligations of each call of the run.
-  It assumes a quorum drift within each call's reserve only before Electra, and derives it from Electra.
-  That premise is itself a disjunction: the bound, or a collision of two honest stores.
-  No endpoint yet derives the call obligations or the drift premise before Electra.
+  It derives the quorum drift within each call's reserve at every fork.
+  No endpoint yet derives the call obligations.
   The walk assumes `JustifiedPinned`; from Electra to before Gloas the pin follows under the setting's hypotheses.
   `Execution.callInvariant_of_run` (`Consensus/Proofs/ForkChoice/FastConfirmation/ConfirmedCallStep.lean`) gives the call invariant at each call by the limit, or that evidence; `Execution.confirmedRoot_covers` reads it.
 
@@ -988,7 +987,7 @@ Not yet released.
   The preset keeps the bands of hysteresis, its seed lookahead covers at least one epoch, and the withdrawal delay is at least one epoch.
   The preset meets `CapOrder` and the new `ActivationWithinMaxEffective`, which together make `MAX_EFFECTIVE_BALANCE` equal `MIN_ACTIVATION_BALANCE`.
   `ActivationWithinMaxEffective.mainnet` and `ActivationWithinMaxEffective.minimal` show that it holds on both presets.
-  No separate headline discharges `QuorumDriftWithin`: from Electra a caller with BLS checks composes `Execution.quorumDriftWithin` with `Execution.rootViable_of_checked_call` or `Execution.honestHeadsCover_of_checked_call`, passing the anchor's registry room from Gloas.
+  No separate headline discharges `QuorumDriftWithin`: a caller with BLS checks composes `Execution.quorumDriftWithin` with `Execution.rootViable_of_checked_call` or `Execution.honestHeadsCover_of_checked_call`, passing the anchor's registry room from Gloas.
   `Execution.heldStatesBeforeUpgrade_of_bounded` derives their premise `HeldStatesBeforeUpgrade` from the horizon and `HonestStoreEpochsBounded`.
   `effectiveRise_le` bounds the rise of the active effective balances over an epoch end, and `effectiveFall_le` the fall of a voter's.
   `Run.balanceCorrections_of_same_epoch` bounds the balances along a branch inside one epoch.
@@ -2288,15 +2287,16 @@ Not yet released.
   `Bls.Fp12.compressedPow_eq_pow` (`Proofs/Bls/FinalExponentiation.lean`) and `Bls.Fp12.map_compressedPow` (`Proofs/Bls/BaseFieldMap.lean`) are new.
 
 - In Lean, the quorum drift bound and the effective-balance bounds that it reads hold from Electra, not only from Fulu (part of [#2056](https://github.com/ethereum/EthLib/issues/2056)).
-  Eight theorems take `(electra : .pectra ≤ _)` in place of `(fulu : .fusaka ≤ _)`, with the same position, other premises and conclusion.
+  Six theorems take `(electra : .pectra ≤ _)` in place of `(fulu : .fusaka ≤ _)`, with the same position, other premises and conclusion.
   They are `block_balances` and `processOperations_floor` (`Consensus/Proofs/Transition/BlockCredits.lean`), and `Run.withdrawableKept_of_same_epoch` and `Run.balanceCorrections_of_same_epoch` (`BranchLedger.lean`).
-  They are also `effectiveFall_le` (`EffectiveFall.lean`), `effectiveRise_le` (`EffectiveRise.lean`), `quorumDrift_le_quorumReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumDriftBound.lean`) and `Execution.quorumDriftWithin` (`QuorumDrift.lean`).
-  `Execution.confirmedRoot_covers` (`ConfirmedCallStep.lean`) takes `(beforeElectra : fork < .pectra → QuorumDriftWithin (e := e) horizon limit)` in place of `(fusaka : .fusaka ≤ fork)`.
-  It derives quorum drift from Electra, and before Electra takes it as an assumption that no theorem discharges.
+  They are also `effectiveFall_le` (`EffectiveFall.lean`) and `effectiveRise_le` (`EffectiveRise.lean`).
+  `quorumDrift_le_quorumReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumDriftBound.lean`) and `Execution.quorumDriftWithin` (`QuorumDrift.lean`) drop `(fulu : .fusaka ≤ _)` with no replacement.
+  `Execution.confirmedRoot_covers` (`ConfirmedCallStep.lean`) drops `(fusaka : .fusaka ≤ fork)` with no replacement.
   `ConfirmedCalls.StepCtx` drops its field `fusaka`.
   `BlockCredits.compoundingKept_beforeConsolidations` (`BlockCredits.lean`) drops its unused binder `(fulu : .fusaka ≤ fork)` and holds from Electra and before Gloas.
-  Migration: with `fulu` the former proof of `.fusaka ≤ _`, pass `Nat.le_trans (by decide : Fork.pectra ≤ .fusaka) fulu` to each of the eight.
-  For `Execution.confirmedRoot_covers`, pass `beforeElectra := fun h => absurd h (Nat.not_lt_of_ge (Nat.le_trans (by decide : Fork.pectra ≤ .fusaka) fulu))`, build a `StepCtx` without `fusaka`, and delete the `fulu` argument of `compoundingKept_beforeConsolidations`.
+  Migration: with `fulu` the former proof of `.fusaka ≤ _`, pass `Nat.le_trans (by decide : Fork.pectra ≤ .fusaka) fulu` to each of the six.
+  For `quorumDrift_le_quorumReserve`, `Execution.quorumDriftWithin` and `Execution.confirmedRoot_covers`, delete the `fulu` or `fusaka` argument.
+  Build a `StepCtx` without `fusaka`, and delete the `fulu` argument of `compoundingKept_beforeConsolidations`.
 
 - In Lean, the rebuild property of a transaction state no longer speaks of storage words ([#4989](https://github.com/ethereum/EthLib/issues/4989)).
   `Evm.RebuildEnd` (`Execution/Proofs/Evm/Call/Rebuild.lean`) loses `emptyStorage`; its `plain` field, moved from `Evm.RebuildState`, loses the balance, and its `clears`, like `RebuildState.created`, now says that the account had no nonce or code in the block state.
