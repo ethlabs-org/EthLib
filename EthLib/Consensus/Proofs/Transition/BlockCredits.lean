@@ -897,8 +897,9 @@ private theorem index_changes {body : BeaconBlockBody preset fork}
   split at ok
   · rw [← Array.foldlM_toList] at ok
     refine index_fold (fun _ _ _ step => ?_) ok
-    obtain ⟨_, _, _, _, _, set⟩ := processBlsToExecutionChange_ok step
-    obtain ⟨_, rfl⟩ := setValidator_ok set
+    obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok step
+    obtain ⟨_, next⟩ := setValidator_ok run.nextOk
+    rw [IndexKept, BlsToExecutionChangeRun.result, next]
     rfl
   · cases ok; rfl
 
@@ -1017,12 +1018,7 @@ private theorem credited_processOperations {body : BeaconBlockBody preset fork} 
   · rename_i gloas
     obtain ⟨run, rfl⟩ := processOperationsGloas_steps computed
     rw [run.result_eq_changed]
-    obtain ⟨_, _, _, _, _, one⟩ := Credited.foldlM
-      (fun _ _ _ _ ok => credited_processProposerSlashing ok) matched run.proposerSlashedOk
-    obtain ⟨_, _, _, _, _, two⟩ := Credited.foldlM
-      (fun _ _ _ _ ok => credited_processAttesterSlashing ok) (matchedAt one)
-      run.attesterSlashedOk
-    obtain ⟨_, _, _, _, _, upTwo⟩ := credited_join one two
+    obtain ⟨_, _, _, _, upTwo⟩ := credited_slashings run.proposerSlashedOk run.attesterSlashedOk
     obtain ⟨_, _, _, _, _, three⟩ := Credited.foldlM
       (fun _ _ _ _ ok => credited_processAttestation altair ok) (matchedAt upTwo) run.attestedOk
     obtain ⟨_, _, _, _, _, upThree⟩ := credited_join upTwo three
