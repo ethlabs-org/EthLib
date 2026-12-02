@@ -1815,6 +1815,13 @@ Not yet released.
 
 ### Changes that break callers
 
+- In Lean, the quorum drift bound of fast confirmation holds at every fork, and the confirmation endpoints no longer assume it before Electra (part of [#2056](https://github.com/ethereum/EthLib/issues/2056)).
+  `Execution.quorumDriftWithin` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumDrift.lean`) loses `(electra : .pectra ≤ fork)`.
+  `Execution.callInvariant_of_run` and `Execution.confirmedRoot_covers` (`Consensus/Proofs/ForkChoice/FastConfirmation/ConfirmedCallStep.lean`) lose `(beforeElectra : fork < .pectra → QuorumDriftWithin (e := e) horizon limit)`.
+  `Execution.confirmedWalk_end_on_honest_heads` (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) loses `(drift : fork < .pectra → QuorumDriftWithin (e := e) horizon limit)`.
+  Each keeps its other premises in the same order, and its conclusion.
+  Migration: drop the argument at each call.
+
 - In Lean, `quorumDrift_le_quorumReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumDriftBound.lean`) no longer requires the fork to be Electra or later.
   Drop the Electra argument after the registry limit when calling it; `Execution.quorumDriftWithin` still requires Electra.
 
