@@ -4938,12 +4938,11 @@ It writes the BLS checks and the anchor epoch `anchor.justifiedCheckpoint.epoch`
 The invariant at earlier calls and the start facts of each call are derived, not assumed.
 The obligations of later calls are not read, so a caller may end the run at the call.
 
-Three premises of this endpoint lack a proof on some fork it covers.
+Two premises of this endpoint lack a proof on some fork it covers.
 No theorem derives `CallObligations`.
 The walk assumes `JustifiedPinned`; `justifiedPinned_of_setting` proves it from Electra up to Gloas under the setting's hypotheses.
 `quorumDrift_le_quorumReserve` bounds drift between states of the same fork, including before Electra.
-The network theorem `Execution.quorumDriftWithin` still requires Electra or later.
-No theorem derives `QuorumDriftWithin` before Electra.
+`Execution.quorumDriftWithin` derives `QuorumDriftWithin` from it at every fork, so the endpoint takes no drift premise.
 
 `Consensus/Proofs/ForkChoice/FastConfirmation/ConfirmedRoot.lean` states where the confirmed block of a slot comes from.
 `Store.onFastConfirmation_confirmedRoot` shows that the rule starts from the block stored before, the finalized block or the observed justified block.
