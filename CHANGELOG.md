@@ -1823,7 +1823,7 @@ Not yet released.
   Migration: drop the argument at each call.
 
 - In Lean, `quorumDrift_le_quorumReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumDriftBound.lean`) no longer requires the fork to be Electra or later.
-  Drop the Electra argument after the registry limit when calling it; `Execution.quorumDriftWithin` still requires Electra.
+  Drop the Electra argument after the registry limit when calling it.
 
 - The message expansion of RFC 9380 §5.3.1 rejects an empty domain separation tag, since [RFC 9380 §3.1](https://www.rfc-editor.org/rfc/rfc9380#section-3.1) requires a tag of nonzero length.
   `bls.expand_message_xmd` and `bls.hash_to_g2` raise `BlsError` with the message `expand_message_xmd empty DST` and the new code 17.
