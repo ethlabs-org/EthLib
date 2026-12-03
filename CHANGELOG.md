@@ -2286,7 +2286,7 @@ Not yet released.
   `Bls.finalExponentiation` unfolds to it; `Bls.finalExponentiation_eq_pow` keeps its statement.
   `Bls.Fp12.compressedPow_eq_pow` (`Proofs/Bls/FinalExponentiation.lean`) and `Bls.Fp12.map_compressedPow` (`Proofs/Bls/BaseFieldMap.lean`) are new.
 
-- In Lean, the quorum drift bound and the effective-balance bounds that it reads hold from Electra, not only from Fulu (part of [#2056](https://github.com/ethereum/EthLib/issues/2056)).
+- In Lean, the effective-balance bounds that the quorum drift bound reads hold from Electra, not only from Fulu, and the quorum drift bound holds at every fork (part of [#2056](https://github.com/ethereum/EthLib/issues/2056)).
   Six theorems take `(electra : .pectra ≤ _)` in place of `(fulu : .fusaka ≤ _)`, with the same position, other premises and conclusion.
   They are `block_balances` and `processOperations_floor` (`Consensus/Proofs/Transition/BlockCredits.lean`), and `Run.withdrawableKept_of_same_epoch` and `Run.balanceCorrections_of_same_epoch` (`BranchLedger.lean`).
   They are also `effectiveFall_le` (`EffectiveFall.lean`) and `effectiveRise_le` (`EffectiveRise.lean`).
