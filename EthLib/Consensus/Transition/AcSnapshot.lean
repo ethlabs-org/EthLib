@@ -1,5 +1,7 @@
 module
 
+public import EthLib.Base.Uint64
+
 /-!
 # `Consensus.Transition.AcSnapshot`
 
@@ -37,5 +39,25 @@ def countSnapshotSeats (cycleLength : {n : UInt64 // 2 ≤ n}) (dynasty committe
     (oldIndices newIndices : List UInt64) : Nat :=
   let boundary := snapshotBoundaryIndex cycleLength dynasty committeeSize
   oldIndices.countP (· ≥ boundary) + newIndices.countP (· < boundary)
+
+/-- Choose the newest eligible logical snapshot number for a proposer's epoch.
+
+Finality must pass the seed epoch, and the proposer must wait eight epochs from the seed.
+If neither newer snapshot qualifies, the cycle's own snapshot supplies the proposer.
+-/
+def getProposerSnapshotNumber (cycleLength : {n : UInt64 // 2 ≤ n})
+    (dynasty epoch finalizedEpoch : UInt64) (seedEpochs : Vector UInt64 3) :
+    Except Base.ArithError UInt64 := do
+  let cycle := dynasty / cycleLength.val
+  let eligible (number : UInt64) : Except Base.ArithError Bool := do
+    let seed := seedEpochs[Fin.ofNat 3 number.toNat]
+    -- Check finality first: an unfinalized seed never needs a delay calculation.
+    if finalizedEpoch ≤ seed then return false
+    return epoch ≥ (← Base.Uint64.addChecked seed 8)
+  -- The cycle length is at least two, so adding two to the quotient cannot overflow.
+  if isLastAcSnapshotDynasty cycleLength dynasty then
+    if ← eligible (cycle + 2) then return cycle + 2
+  if ← eligible (cycle + 1) then return cycle + 1
+  return cycle
 
 end EthLib.Consensus
