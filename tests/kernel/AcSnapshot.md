@@ -11,5 +11,9 @@ for spec in (minimal, mainnet):
     c = int(spec.AC_SNAPSHOT_CYCLE_LENGTH)
     for d in (0, c - 2, c - 1, c, 2 * c - 1, 2 * c, 3 * c, 2**64 - 1):
         dynasty = spec.Dynasty(d)
-        print(d, spec.is_last_ac_snapshot_dynasty(dynasty), spec.compute_next_ac_snapshot_index(dynasty))
+        print(
+            d,
+            spec.is_last_ac_snapshot_dynasty(dynasty),
+            spec.compute_next_ac_snapshot_index(dynasty),
+        )
 ```
