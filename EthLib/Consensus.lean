@@ -134,6 +134,7 @@ public import EthLib.Consensus.SlashingProtection
 public import EthLib.Consensus.Signing
 public import EthLib.Consensus.SyncCommittee
 public import EthLib.Consensus.Time
+public import EthLib.Consensus.Transition.AcSnapshot
 public import EthLib.Consensus.Transition.Basic
 public import EthLib.Consensus.Transition.Block
 public import EthLib.Consensus.Transition.BuilderPayments

@@ -42,6 +42,9 @@ directories = [
   "tests/cryptography/bls",
 ]
 
+[repositories."ethlabs-org/consensus-specs"]
+commit = "77982fa70703c4b7d712ba92990bb3e4c9e8f656"
+
 [repositories."ethereum/beacon-APIs"]
 commit = "2178c8426a92d514d179a8c5ef7e00e948da3a50"
 directories = ["tests/consensus/beacon_api"]
