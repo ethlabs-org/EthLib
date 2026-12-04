@@ -139,6 +139,32 @@ def proposerSnapshots (root : System.FilePath) : IO Tally := do
     tally := tally.add row ok
   return tally
 
+/-- Compare captured weights in registry order, including rejection of an oversized weight. -/
+def snapshotWeights (root : System.FilePath) : IO Tally := do
+  let validator (text : String) : Option Consensus.Validator := do
+    let [a, x, b, s] ← (text.splitOn ",").mapM String.toNat? | none
+    guard ([a, x, b].all (· < UInt64.size) && s ≤ 1)
+    return ⟨default, default, b.toUInt64, s == 1, 0, a.toUInt64, x.toUInt64, 0⟩
+  let mut tally : Tally := {}
+  for row in ← IO.FS.lines (root / "tests/consensus/ac_snapshot/weights.txt") do
+    let ok : Option Bool := do
+      let [name, epoch, entries, expected] := row.splitOn " " | none
+      let preset ← match name with
+        | "minimal" => some Consensus.Preset.minimal
+        | "mainnet" => some Consensus.Preset.mainnet
+        | _ => none
+      let e ← epoch.toNat?
+      guard (e < UInt64.size)
+      let vs ← if entries == "-" then some [] else (entries.splitOn ";").mapM validator
+      match Consensus.getAcWeights preset vs.toArray e.toUInt64 with
+      | .ok ws =>
+        let out := String.intercalate "," (ws.data.toList.map toString)
+        return expected == (if out.isEmpty then "-" else out)
+      | .error (.ssz (.overLimit 65535 _)) => return expected == "overflow"
+      | .error _ => return false
+    tally := tally.add row (ok == some true)
+  return tally
+
 /-- The shuffling vectors of consensus-specs: each case gives a seed, a count and a list.
 
 The list holds the shuffled index of every index below the count.
@@ -243,4 +269,5 @@ public def main (args : List String) : IO UInt32 := do
   let d ← KnownAnswers.report "ac-snapshots" (KnownAnswers.acSnapshots root)
   let e ← KnownAnswers.report "snapshot-seats" (KnownAnswers.snapshotSeats root)
   let f ← KnownAnswers.report "proposer-snapshots" (KnownAnswers.proposerSnapshots root)
-  return if a && b && c && d && e && f then 0 else 1
+  let g ← KnownAnswers.report "snapshot-weights" (KnownAnswers.snapshotWeights root)
+  return if a && b && c && d && e && f && g then 0 else 1
