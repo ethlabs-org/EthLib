@@ -235,6 +235,7 @@ public import EthLib.Consensus.Proofs.SigningRandomOracle
 public import EthLib.Consensus.Proofs.SlotCommitteeStake
 public import EthLib.Consensus.Proofs.StakeMovement
 public import EthLib.Consensus.Proofs.Time
+public import EthLib.Consensus.Proofs.Transition.AcSnapshot
 public import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
 public import EthLib.Consensus.Proofs.Transition.ActivationReserve
 public import EthLib.Consensus.Proofs.Transition.ActiveKept

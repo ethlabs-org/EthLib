@@ -1,0 +1,190 @@
+module
+
+public import EthLib.Consensus.Transition.AcSnapshot
+public import Mathlib.Data.Finset.Card
+public import Mathlib.Data.Finset.Range
+import Mathlib.Order.Interval.Finset.Nat
+
+/-!
+# Proofs: the snapshot ring of the available chain, EIP-8453
+
+Logical snapshot number `n` is stored at position `n % 3` of the ring.
+
+It is captured on entry to the last dynasty of the cycle two before it.
+
+Every lookup of it happens before the capture that reuses its position.
+
+These statements are about the dynasty arithmetic only; none of them names a run.
+-/
+
+@[expose] public section
+
+namespace EthLib.Consensus
+
+/-- The capture index is the ring position of the number two ahead of the current one. -/
+theorem computeNextAcSnapshotIndex_val (C : {n : UInt64 // 2 ≤ n}) (d : UInt64) :
+    (computeNextAcSnapshotIndex C d).val = (d.toNat / C.val.toNat + 2) % 3 := by
+  simp [computeNextAcSnapshotIndex]
+
+/-- The last-dynasty test, in natural numbers. -/
+theorem isLastAcSnapshotDynasty_iff (C : {n : UInt64 // 2 ≤ n}) (d : UInt64) :
+    isLastAcSnapshotDynasty C d = true ↔ d.toNat % C.val.toNat = C.val.toNat - 1 := by
+  have one : (1 : UInt64) ≤ C.val := UInt64.le_trans (by decide) C.property
+  rw [isLastAcSnapshotDynasty, beq_iff_eq, ← UInt64.toNat_inj, UInt64.toNat_mod,
+    UInt64.toNat_sub_of_le _ _ one, UInt64.toNat_one]
+
+namespace AcSnapshot
+
+/-- The cycle length of the snapshot ring, at least two dynasties. -/
+abbrev Cycle := {n : UInt64 // 2 ≤ n}
+
+/-- The cycle length as a natural number. -/
+abbrev Cycle.c (C : Cycle) : ℕ := C.val.toNat
+
+/-- The logical snapshot numbers that some lookup reads at dynasty `d`.
+
+Seats read the old and the new number of `d` and, through the previous dynasty, of `d - 1`.
+
+In the last dynasty of a cycle the proposer also reads the number captured on entry. -/
+def Read (C : Cycle) (d n : ℕ) : Prop :=
+  n = d / C.c ∨ n = d / C.c + 1 ∨ (d % C.c = C.c - 1 ∧ n = d / C.c + 2) ∨
+    (1 ≤ d ∧ (n = (d - 1) / C.c ∨ n = (d - 1) / C.c + 1))
+
+/-- The number whose snapshot a seat index `i` reads at dynasty `d`, with `s` seats per dynasty.
+
+Indices below the boundary `(d % c) * s` read the newer number. -/
+def seatNumber (C : Cycle) (s d i : ℕ) : ℕ :=
+  if i < d % C.c * s then d / C.c + 1 else d / C.c
+
+/-- A cycle has at least two dynasties. -/
+private theorem two_le (C : Cycle) : 2 ≤ C.c := by
+  have := UInt64.le_iff_toNat_le.mp C.property
+  simpa using this
+
+/-- The next dynasty is in the same cycle, one further, or the first of the next cycle. -/
+private theorem succ_div_mod {c : ℕ} (positive : 0 < c) (d : ℕ) :
+    (d % c + 1 < c ∧ (d + 1) / c = d / c ∧ (d + 1) % c = d % c + 1) ∨
+      (d % c = c - 1 ∧ (d + 1) / c = d / c + 1 ∧ (d + 1) % c = 0) := by
+  have lt := Nat.mod_lt d positive
+  have sum := Nat.div_add_mod d c
+  by_cases inside : d % c + 1 < c
+  · exact .inl ⟨inside, (Nat.div_mod_unique positive).mpr ⟨by omega, inside⟩⟩
+  · refine .inr ⟨by omega, (Nat.div_mod_unique positive).mpr ⟨?_, positive⟩⟩
+    rw [Nat.mul_add, Nat.mul_one]
+    omega
+
+/-- Every number read at `d` is at least the current number of `d - 1`. -/
+private theorem previous_le (C : Cycle) {d n : ℕ} (read : Read C d n) : (d - 1) / C.c ≤ n := by
+  have down : (d - 1) / C.c ≤ d / C.c := Nat.div_le_div_right (by omega)
+  rcases read with rfl | rfl | ⟨-, rfl⟩ | ⟨-, rfl | rfl⟩ <;> omega
+
+/-- A capture never overwrites the ring position of another number read at its dynasty.
+
+This is the case `e = d`, which `capture_before_read` leaves out. -/
+theorem capture_ne_read (C : Cycle) (d : UInt64) (n : ℕ) (last : isLastAcSnapshotDynasty C d = true)
+    (read : Read C d.toNat n) (other : n ≠ d.toNat / C.c + 2) :
+    n % 3 ≠ (computeNextAcSnapshotIndex C d).val := by
+  have remainder : d.toNat % C.c = C.c - 1 := (isLastAcSnapshotDynasty_iff C d).mp last
+  have index : (computeNextAcSnapshotIndex C d).val = (d.toNat / C.c + 2) % 3 :=
+    computeNextAcSnapshotIndex_val C d
+  rw [index]
+  have two := two_le C
+  have positive : 0 < C.c := by omega
+  have sum := Nat.div_add_mod d.toNat C.c
+  -- The previous dynasty is in the same cycle, since `d` is the last of its cycle.
+  have previous : (d.toNat - 1) / C.c = d.toNat / C.c :=
+    ((Nat.div_mod_unique positive).mpr
+      ⟨(by omega : d.toNat % C.c - 1 + C.c * (d.toNat / C.c) = d.toNat - 1), by omega⟩).1
+  unfold Read at read
+  rw [previous] at read
+  generalize d.toNat / C.c = q at *
+  omega
+
+/-- A capture before `d` into the position of a number read at `d` holds that number or earlier. -/
+theorem capture_before_read (C : Cycle) (d e : UInt64) (n : ℕ) (read : Read C d.toNat n)
+    (before : e.toNat < d.toNat) (last : isLastAcSnapshotDynasty C e = true)
+    (capture : (computeNextAcSnapshotIndex C e).val = n % 3) : e.toNat / C.c + 2 ≤ n := by
+  have remainder : e.toNat % C.c = C.c - 1 := (isLastAcSnapshotDynasty_iff C e).mp last
+  have index : (computeNextAcSnapshotIndex C e).val = (e.toNat / C.c + 2) % 3 :=
+    computeNextAcSnapshotIndex_val C e
+  rw [index] at capture
+  have positive : 0 < C.c := by have := two_le C; omega
+  have sum := Nat.div_add_mod e.toNat C.c
+  -- `d - 1` is at or after the last dynasty `e`, so its cycle is at least that of `e`.
+  have cycle : e.toNat / C.c ≤ (d.toNat - 1) / C.c :=
+    Nat.div_le_div_right (by omega)
+  have floor := previous_le C read
+  generalize e.toNat / C.c = k at *
+  omega
+
+/-- A number from two on is read only at or after the dynasty that captures it. -/
+theorem read_after_capture (C : Cycle) (d n : ℕ) (read : Read C d n) (two : 2 ≤ n) :
+    (n - 1) * C.c - 1 ≤ d := by
+  have positive : 0 < C.c := by have := two_le C; omega
+  have sum := Nat.div_add_mod d C.c
+  have up : (d - 1) / C.c ≤ d / C.c := Nat.div_le_div_right (by omega)
+  -- Every number read is at most one past the current number, except the captured one.
+  have bound : n ≤ d / C.c + 1 ∨ (d % C.c = C.c - 1 ∧ n = d / C.c + 2) := by
+    rcases read with rfl | rfl | captured | ⟨-, rfl | rfl⟩
+    · omega
+    · omega
+    · exact .inr captured
+    · omega
+    · omega
+  rcases bound with bound | ⟨remainder, rfl⟩
+  · have := Nat.mul_le_mul_right C.c (show n - 1 ≤ d / C.c by omega)
+    rw [Nat.mul_comm (d / C.c)] at this
+    omega
+  · rw [show d / C.c + 2 - 1 = d / C.c + 1 by omega, Nat.add_mul, Nat.one_mul,
+      Nat.mul_comm (d / C.c)]
+    omega
+
+/-- From one dynasty to the next, a seat index keeps its number or moves to the next one. -/
+theorem seatNumber_succ (C : Cycle) (s d i : ℕ) :
+    seatNumber C s (d + 1) i = seatNumber C s d i ∨
+      seatNumber C s (d + 1) i = seatNumber C s d i + 1 := by
+  have positive : 0 < C.c := by have := two_le C; omega
+  unfold seatNumber
+  rcases succ_div_mod positive d with ⟨-, div, mod⟩ | ⟨-, div, mod⟩
+  · rw [div, mod, Nat.succ_mul]
+    split_ifs <;> omega
+  · rw [div, mod, Nat.zero_mul]
+    split_ifs <;> omega
+
+/-- With committee size `c * s`, each dynasty moves exactly `s` seat indices. -/
+theorem card_seatNumber_changed (C : Cycle) (s d : ℕ) :
+    ((Finset.range (C.c * s)).filter fun i => seatNumber C s (d + 1) i ≠ seatNumber C s d i).card =
+      s := by
+  have positive : 0 < C.c := by have := two_le C; omega
+  have top : d % C.c * s + s ≤ C.c * s := by
+    rw [← Nat.succ_mul]
+    exact Nat.mul_le_mul_right s (Nat.mod_lt d positive)
+  -- The moved indices run from the old boundary for one dynasty's worth of seats.
+  have moved : ((Finset.range (C.c * s)).filter fun i =>
+      seatNumber C s (d + 1) i ≠ seatNumber C s d i) =
+        Finset.Ico (d % C.c * s) (d % C.c * s + s) := by
+    ext i
+    rw [Finset.mem_filter, Finset.mem_range, Finset.mem_Ico]
+    unfold seatNumber
+    rcases succ_div_mod positive d with ⟨-, div, mod⟩ | ⟨remainder, div, mod⟩
+    · rw [div, mod, Nat.succ_mul]
+      split_ifs <;> omega
+    · -- The rollover moves the top indices, which end at the committee size.
+      have whole : d % C.c * s + s = C.c * s := by
+        rw [remainder, ← Nat.succ_mul, Nat.succ_eq_add_one, Nat.sub_add_cancel positive]
+      rw [div, mod, Nat.zero_mul]
+      split_ifs <;> omega
+  rw [moved, Nat.card_Ico]
+  omega
+
+/-- After dynasty `n₀ * c`, every number read is at least `n₀`. -/
+theorem read_retired (C : Cycle) (d n n₀ : ℕ) (read : Read C d n) (after : n₀ * C.c < d) :
+    n₀ ≤ n := by
+  have positive : 0 < C.c := by have := two_le C; omega
+  have floor := previous_le C read
+  have cycle : n₀ ≤ (d - 1) / C.c := (Nat.le_div_iff_mul_le positive).mpr (by omega)
+  omega
+
+end AcSnapshot
+
+end EthLib.Consensus
