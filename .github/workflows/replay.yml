@@ -7,7 +7,7 @@ name: replay
 
 on:
   push:
-    branches: [master]
+    branches: [master, eip8453]
   schedule:
     - cron: "0 4 * * 1"
   workflow_dispatch:
