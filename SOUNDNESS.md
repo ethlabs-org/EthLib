@@ -88,15 +88,15 @@ The report itself also prints the number of rules at each fork.
 <!-- generated: proof-coverage -->
 | Fork | Rules touched | Rules characterized |
 |------|------|------|
-| phase0 | 1387 | 14 |
-| altair | 1404 | 14 |
-| bellatrix | 1405 | 14 |
-| shapella | 1416 | 14 |
-| dencun | 1425 | 14 |
-| pectra | 1447 | 14 |
-| fusaka | 1454 | 14 |
-| glamsterdam | 1580 | 16 |
-| hegota | 1568 | 16 |
+| phase0 | 1389 | 14 |
+| altair | 1406 | 14 |
+| bellatrix | 1407 | 14 |
+| shapella | 1418 | 14 |
+| dencun | 1427 | 14 |
+| pectra | 1449 | 14 |
+| fusaka | 1456 | 14 |
+| glamsterdam | 1582 | 16 |
+| hegota | 1570 | 16 |
 <!-- end generated -->
 
 ### Budgets of the hash-based signature theorems
@@ -4471,6 +4471,13 @@ So a block within that limit also fits its list of commitments.
 The configuration readers of the exports refuse a configuration whose schedule breaks a rule.
 The mainnet and minimal configurations pass both checks, by `Config.blobScheduleValid_mainnet` and its three companions.
 `bindings/python/tests/consensus/test_parameters.py` runs the reader of a `dict` on schedules at and past each bound.
+
+### Snapshot seat counts
+
+`AcSnapshot.SeatsPerDynasty` (`Proofs/Transition/AcSnapshot.lean`) names a committee of `T` seats with `s` seat indices per dynasty of the snapshot cycle.
+The seat-boundary bridge and the seat count take it as a premise.
+It is not proved for any preset.
+The committee-parameter port still owes the mainnet and minimal instances.
 
 ### The consensus fork in force
 
