@@ -23,4 +23,19 @@ def computeNextAcSnapshotIndex (cycleLength : {n : UInt64 // 2 ≤ n}) (dynasty 
   -- The quotient is the current logical snapshot number.
   Fin.ofNat 3 (dynasty.toNat / cycleLength.val.toNat + 2)
 
+/-- Seat indices below this boundary use the new snapshot. -/
+def snapshotBoundaryIndex (cycleLength : {n : UInt64 // 2 ≤ n})
+    (dynasty committeeSize : UInt64) : UInt64 :=
+  -- The product fits because the cycle offset is smaller than the cycle length.
+  (dynasty % cycleLength.val) * (committeeSize / cycleLength.val)
+
+/-- Count the seats retained from the old draw and those taken from the new draw.
+
+Each occurrence is a seat, even when two draws give the same index.
+-/
+def countSnapshotSeats (cycleLength : {n : UInt64 // 2 ≤ n}) (dynasty committeeSize : UInt64)
+    (oldIndices newIndices : List UInt64) : Nat :=
+  let boundary := snapshotBoundaryIndex cycleLength dynasty committeeSize
+  oldIndices.countP (· ≥ boundary) + newIndices.countP (· < boundary)
+
 end EthLib.Consensus

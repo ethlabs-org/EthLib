@@ -343,7 +343,7 @@ cases = ["**"]
 generator = "pyspec v1.7.0-beta.5"
 
 [[directories."tests/consensus/ac_snapshot"]]
-cases = ["cases.txt"]
+cases = ["cases.txt", "seats.txt"]
 generator = "eip8453 pyspec"
 
 [[directories."tests/consensus/shuffling"]]
