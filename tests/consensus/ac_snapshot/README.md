@@ -86,30 +86,52 @@ for spec in (minimal, mainnet):
 
 `weights.txt` records the activation epoch, exit epoch, effective balance and slashing bit of each validator.
 The result preserves registry order; `-` denotes an empty registry or result.
+Each row names the preset, then the increment and registry limit overrides (`-` keeps the preset value).
+Both standard presets have a positive increment and a registry limit of 2^40.
+The synthetic parameter cases run the same pinned function with a zero increment or a one-entry limit.
 
 ```python
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from eth_consensus_specs.eip8453 import mainnet, minimal
+from pydantic import ValidationError
 from ssz.exceptions import SSZValueError
 
 for name, spec in (("minimal", minimal), ("mainnet", mainnet)):
     i = int(spec.EFFECTIVE_BALANCE_INCREMENT)
-    for entries in (
-        [],
-        [(5, 6, 3 * i + 1, 0), (4, 5, 9 * i, 0), (6, 7, 9 * i, 0), (0, 8, 7 * i, 1)],
-        [(4, 6, 65536 * i - 1, 0)],
-        [(0, 6, 65536 * i, 0)],
-        [(6, 8, 65536 * i, 0), (0, 8, 65536 * i, 1)],
+    cap = int(spec.VALIDATOR_REGISTRY_LIMIT)
+    active = (4, 6, 3 * i, 0)
+    for increment, limit, entries in (
+        (i, cap, []),
+        (i, cap, [(5, 6, 3 * i + 1, 0), (4, 5, 9 * i, 0), (6, 7, 9 * i, 0), (0, 8, 7 * i, 1)]),
+        (i, cap, [(4, 6, 65536 * i - 1, 0)]),
+        (i, cap, [(0, 6, 65536 * i, 0)]),
+        (i, cap, [(6, 8, 65536 * i, 0), (0, 8, 65536 * i, 1)]),
+        (0, cap, [active]),
+        (0, cap, [(4, 6, i, 1), (6, 8, i, 0)]),
+        (i, 1, [active]),
+        (i, 1, [active, active]),
+        (i, 1, [active, (4, 6, 65536 * i, 0)]),
     ):
         vs = [
             spec.Validator(activation_epoch=a, exit_epoch=x, effective_balance=b, slashed=bool(s))
             for a, x, b, s in entries
         ]
-        try:
-            weights = spec.get_ac_weights(SimpleNamespace(validators=vs), spec.Epoch(5))
-            result = ",".join(map(str, weights)) or "-"
-        except SSZValueError:
-            result = "overflow"
-        print(name, 5, ";".join(",".join(map(str, v)) for v in entries) or "-", result)
+        with (
+            patch.object(spec, "EFFECTIVE_BALANCE_INCREMENT", spec.Gwei(increment)),
+            patch.object(spec.ACWeights, "LIMIT", limit),
+        ):
+            try:
+                weights = spec.get_ac_weights(SimpleNamespace(validators=vs), spec.Epoch(5))
+                result = ",".join(map(str, weights)) or "-"
+            except SSZValueError:
+                result = "overflow"
+            except ZeroDivisionError:
+                result = "zero-increment"
+            except ValidationError as error:
+                assert f"ACWeights holds at most {limit} elements, got {len(vs)}" in str(error)
+                result = "registry-limit"
+        registry = ";".join(",".join(map(str, v)) for v in entries) or "-"
+        print(name, "-" if increment == i else increment, "-" if limit == cap else limit, 5, registry, result)
 ```

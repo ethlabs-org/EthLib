@@ -74,7 +74,7 @@ def getAcWeights (preset : Preset) (validators : Array Validator) (epoch : Epoch
     let w ← (Base.Uint64.divChecked v.effectiveBalance preset.EFFECTIVE_BALANCE_INCREMENT).mapError
       AccessorError.arith
     -- Narrow only after checking that the increment count fits in a snapshot weight.
-    if w.toNat ≥ UInt16.size then throw (.ssz (.overLimit (UInt16.size - 1) w.toNat))
+    if w.toNat ≥ UInt16.size then throw (.arith .overflow)
     return w.toUInt16
   if h : weights.size ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat then return ⟨weights, h⟩
   throw (.ssz (.overLimit preset.VALIDATOR_REGISTRY_LIMIT.toNat weights.size))

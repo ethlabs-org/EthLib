@@ -148,19 +148,28 @@ def snapshotWeights (root : System.FilePath) : IO Tally := do
   let mut tally : Tally := {}
   for row in ← IO.FS.lines (root / "tests/consensus/ac_snapshot/weights.txt") do
     let ok : Option Bool := do
-      let [name, epoch, entries, expected] := row.splitOn " " | none
+      let [name, increment, limit, epoch, entries, expected] := row.splitOn " " | none
       let preset ← match name with
         | "minimal" => some Consensus.Preset.minimal
         | "mainnet" => some Consensus.Preset.mainnet
         | _ => none
       let e ← epoch.toNat?
-      guard (e < UInt64.size)
+      let i ← if increment == "-" then some preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+        else increment.toNat?
+      let l ← if limit == "-" then some preset.VALIDATOR_REGISTRY_LIMIT.toNat else limit.toNat?
+      guard ([e, i, l].all (· < UInt64.size))
+      let preset := { preset with
+        EFFECTIVE_BALANCE_INCREMENT := i.toUInt64
+        VALIDATOR_REGISTRY_LIMIT := l.toUInt64 }
       let vs ← if entries == "-" then some [] else (entries.splitOn ";").mapM validator
       match Consensus.getAcWeights preset vs.toArray e.toUInt64 with
       | .ok ws =>
         let out := String.intercalate "," (ws.data.toList.map toString)
         return expected == (if out.isEmpty then "-" else out)
-      | .error (.ssz (.overLimit 65535 _)) => return expected == "overflow"
+      | .error (.arith .overflow) => return expected == "overflow"
+      | .error (.arith .divisionByZero) => return expected == "zero-increment"
+      | .error (.ssz (.overLimit cap actual)) =>
+        return expected == "registry-limit" && cap == l && actual == vs.length
       | .error _ => return false
     tally := tally.add row (ok == some true)
   return tally
