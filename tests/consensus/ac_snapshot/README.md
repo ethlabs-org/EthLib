@@ -1,6 +1,7 @@
 # Snapshot cycle vectors
 
-`KernelVectors/AcSnapshot.lean` checks both values returned by the snapshot arithmetic at the same dynasty.
+`lake exe known-answers` checks the last-dynasty bit and capture index in `cases.txt` against the compiled specification.
+The inputs cover the last dynasty of a cycle, the next cycle, wraparound of the three-entry ring and the largest dynasty.
 Its expected values come from [ethlabs-org/consensus-specs at 77982fa70703c4b7d712ba92990bb3e4c9e8f656](https://github.com/ethlabs-org/consensus-specs/tree/77982fa70703c4b7d712ba92990bb3e4c9e8f656).
 To reproduce them, generate the pyspec from that checkout with `python -m pysetup.generate_specs --all-forks` and run the following in its environment.
 
@@ -12,8 +13,9 @@ for spec in (minimal, mainnet):
     for d in (0, c - 2, c - 1, c, 2 * c - 1, 2 * c, 3 * c, 2**64 - 1):
         dynasty = spec.Dynasty(d)
         print(
+            c,
             d,
-            spec.is_last_ac_snapshot_dynasty(dynasty),
+            str(bool(spec.is_last_ac_snapshot_dynasty(dynasty))).lower(),
             spec.compute_next_ac_snapshot_index(dynasty),
         )
 ```

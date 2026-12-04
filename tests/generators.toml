@@ -37,6 +37,11 @@
 
 # The Python specification of the consensus layer and the test vectors of its releases.
 
+[generators."eip8453 pyspec"]
+computes = "the pinned EIP-8453 Python specification on locally chosen snapshot cycle boundaries"
+version = "ethlabs-org/consensus-specs at 77982fa70703c4b7d712ba92990bb3e4c9e8f656"
+source = "tests/consensus/ac_snapshot/README.md"
+
 [generators."pyspec v1.7.0-beta.5"]
 computes = "the consensus-specs Python specification, run by its reference-test plugin, with SSZ in eth-ssz-specs, BLS in py_arkworks_bls12381, KZG in ckzg and Snappy in python-snappy"
 version = "consensus-specs v1.7.0-beta.5 (36888ee8), eth-ssz-specs 0.1.0, py_arkworks_bls12381 0.5.0, ckzg 2.1.8, python-snappy 0.7.3 on cramjam 2.11.0"
@@ -336,6 +341,10 @@ generator = "consensus-specs config files"
 [[directories."tests/consensus/rewards"]]
 cases = ["**"]
 generator = "pyspec v1.7.0-beta.5"
+
+[[directories."tests/consensus/ac_snapshot"]]
+cases = ["cases.txt"]
+generator = "eip8453 pyspec"
 
 [[directories."tests/consensus/shuffling"]]
 cases = ["**"]
