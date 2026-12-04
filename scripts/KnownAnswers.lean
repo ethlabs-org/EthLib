@@ -101,6 +101,26 @@ def acSnapshots (root : System.FilePath) : IO Tally := do
     tally := tally.add row ok
   return tally
 
+/-- Count the pinned tickets from both snapshots, keeping repeated indices. -/
+def snapshotSeats (root : System.FilePath) : IO Tally := do
+  let uint64? (s : String) : Option UInt64 := do
+    let n ← s.toNat?
+    guard (n < UInt64.size)
+    return n.toUInt64
+  let mut tally : Tally := {}
+  for row in ← IO.FS.lines (root / "tests/consensus/ac_snapshot/seats.txt") do
+    let actual : Option Nat := do
+      let [c, d, k, old, new, expected] := row.splitOn " " | none
+      let c ← uint64? c
+      if h : 2 ≤ c then
+        let count := Consensus.countSnapshotSeats ⟨c, h⟩ (← uint64? d) (← uint64? k)
+          (← (old.splitOn ",").mapM uint64?) (← (new.splitOn ",").mapM uint64?)
+        guard (some count == expected.toNat?)
+        return count
+      else none
+    tally := tally.add row actual.isSome
+  return tally
+
 /-- The shuffling vectors of consensus-specs: each case gives a seed, a count and a list.
 
 The list holds the shuffled index of every index below the count.
@@ -203,4 +223,5 @@ public def main (args : List String) : IO UInt32 := do
   let b ← KnownAnswers.report "sha256" (KnownAnswers.sha256 root)
   let c ← KnownAnswers.report "kzg-trusted-setup" KnownAnswers.kzgTrustedSetup
   let d ← KnownAnswers.report "ac-snapshots" (KnownAnswers.acSnapshots root)
-  return if a && b && c && d then 0 else 1
+  let e ← KnownAnswers.report "snapshot-seats" (KnownAnswers.snapshotSeats root)
+  return if a && b && c && d && e then 0 else 1

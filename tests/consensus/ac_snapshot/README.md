@@ -19,3 +19,35 @@ for spec in (minimal, mainnet):
             spec.compute_next_ac_snapshot_index(dynasty),
         )
 ```
+
+`seats.txt` isolates the count from the draw by supplying two fixed lists of tickets.
+The lists have repeated indices on both sides of the boundary, including the boundary itself.
+The last dynasty and the first dynasty of the next cycle use different boundaries.
+
+```python
+from unittest.mock import patch
+
+from eth_consensus_specs.eip8453 import minimal as spec
+
+for rate in (1, 2):
+    size = spec.HEAD_VOTE_COMMITTEE_SIZE
+    c = size // rate
+    for d in (c - 1, c):
+        edge = int(size - rate)
+        old = [0, edge, edge, edge - 1]
+        new = [edge - 1, edge - 1, edge, 0, 0]
+        with (
+            patch.object(spec, "AC_SNAPSHOT_CYCLE_LENGTH", c),
+            patch.object(spec, "compute_ac_snapshot_seat_indices", side_effect=[old, new]),
+        ):
+            count = spec.compute_snapshot_seat_count(
+                spec.ACSnapshots(),
+                spec.Dynasty(d),
+                spec.Slot(0),
+                spec.ValidatorIndex(0),
+                spec.Bytes32(),
+                spec.DomainType(),
+                size,
+            )
+        print(c, d, size, ",".join(map(str, old)), ",".join(map(str, new)), count)
+```
