@@ -251,6 +251,51 @@ theorem countSnapshotSeats_eq (C : Cycle) (d T : UInt64) (s : ℕ)
     simp only [decide_eq_true_eq]
     exact (snapshotBoundaryIndex_le_iff C d T s i seats).2
 
+/-- The selector returns the current number, the next, or in a last dynasty the one after. -/
+private theorem getProposerSnapshotNumber_cases {C : Cycle} {dynasty epoch finalizedEpoch : UInt64}
+    {seedEpochs : Vector UInt64 3} {n : UInt64}
+    (selected : getProposerSnapshotNumber C dynasty epoch finalizedEpoch seedEpochs = .ok n) :
+    n = dynasty / C.val ∨ n = dynasty / C.val + 1 ∨
+      (isLastAcSnapshotDynasty C dynasty = true ∧ n = dynasty / C.val + 2) := by
+  unfold getProposerSnapshotNumber at selected
+  simp only [bind, Except.bind, pure, Except.pure] at selected
+  -- Each eligibility test either fails, which returns no number, or gives a Boolean.
+  generalize (if finalizedEpoch ≤ seedEpochs[Fin.ofNat 3 (dynasty / C.val + 1).toNat] then
+      Except.ok false else _ : Except Base.ArithError Bool) = second at selected
+  generalize (if finalizedEpoch ≤ seedEpochs[Fin.ofNat 3 (dynasty / C.val + 2).toNat] then
+      Except.ok false else _ : Except Base.ArithError Bool) = first at selected
+  rcases second with _ | (_ | _) <;> rcases first with _ | (_ | _) <;>
+    cases last : isLastAcSnapshotDynasty C dynasty <;>
+    simp only [last, Bool.false_eq_true, ↓reduceIte, Except.ok.injEq, reduceCtorEq] at selected <;>
+    first
+      | exact .inl selected.symm
+      | exact .inr (.inl selected.symm)
+      | exact .inr (.inr ⟨rfl, selected.symm⟩)
+
+/-- A snapshot number that the proposer selector returns at a dynasty is read there.
+
+Its reader is the proposer agreement H1, which is not built yet.
+
+An upstream change that carries this theorem must also carry that reader. -/
+theorem getProposerSnapshotNumber_read (C : Cycle) (dynasty epoch finalizedEpoch : UInt64)
+    (seedEpochs : Vector UInt64 3) (n : UInt64)
+    (selected : getProposerSnapshotNumber C dynasty epoch finalizedEpoch seedEpochs = .ok n) :
+    Read C dynasty.toNat n.toNat := by
+  have positive : 0 < C.c := by have := two_le C; omega
+  have quotient : (dynasty / C.val).toNat = dynasty.toNat / C.c := UInt64.toNat_div _ _
+  -- The quotient is at most half the word, so adding two to it does not wrap.
+  have half : dynasty.toNat / C.c + 2 < 2 ^ 64 := by
+    have := Nat.div_le_div_left (two_le C) (by omega : 0 < 2) (a := dynasty.toNat)
+    have := dynasty.toNat_lt
+    omega
+  rcases getProposerSnapshotNumber_cases selected with rfl | rfl | ⟨last, rfl⟩
+  · exact .inl quotient
+  · refine .inr (.inl ?_)
+    rw [UInt64.toNat_add, quotient, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
+  · refine .inr (.inr (.inl ⟨(isLastAcSnapshotDynasty_iff C dynasty).mp last, ?_⟩))
+    rw [UInt64.toNat_add, quotient, Nat.mod_eq_of_lt (by simpa using half)]
+    rfl
+
 end AcSnapshot
 
 end EthLib.Consensus
