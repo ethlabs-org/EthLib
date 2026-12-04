@@ -43,6 +43,7 @@ def countSnapshotSeats (cycleLength : {n : UInt64 // 2 ≤ n}) (dynasty committe
 /-- Choose the newest eligible logical snapshot number for a proposer's epoch.
 
 Finality must pass the seed epoch, and the proposer must wait eight epochs from the seed.
+
 If neither newer snapshot qualifies, the cycle's own snapshot supplies the proposer.
 -/
 def getProposerSnapshotNumber (cycleLength : {n : UInt64 // 2 ≤ n})

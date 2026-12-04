@@ -51,3 +51,35 @@ for rate in (1, 2):
             )
         print(c, d, size, ",".join(map(str, old)), ",".join(map(str, new)), count)
 ```
+
+`proposers.txt` checks priority, strict finality, the delay boundary and ring wrap.
+Only the dynasty and three seed epochs are read from the state.
+
+```python
+from types import SimpleNamespace
+
+from eth_consensus_specs.eip8453 import mainnet, minimal
+from ssz.exceptions import SSZValueError
+
+for spec in (minimal, mainnet):
+    c = int(spec.AC_SNAPSHOT_CYCLE_LENGTH)
+    m = 2**64 - 1
+    for d, e, f, seeds in (
+        (0, 19, 18, [17, 11, 9]),
+        (c - 1, 19, 18, [17, 11, 9]),
+        (c - 1, 19, 9, [1, 3, 9]),
+        (c - 1, 16, 18, [17, 11, 9]),
+        (2 * c - 1, 25, 18, [17, 11, 9]),
+        (m, m, m, [m - 1] * 3),
+        (m, m, m, [m] * 3),
+    ):
+        state = SimpleNamespace(
+            dynasty=spec.Dynasty(d),
+            ac_snapshots=[SimpleNamespace(seed_epoch=spec.Epoch(x)) for x in seeds],
+        )
+        try:
+            result = spec.get_proposer_snapshot_number(state, spec.Epoch(e), spec.Epoch(f))
+        except SSZValueError:
+            result = "overflow"
+        print(c, d, e, f, *seeds, result)
+```

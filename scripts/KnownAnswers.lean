@@ -121,6 +121,24 @@ def snapshotSeats (root : System.FilePath) : IO Tally := do
     tally := tally.add row actual.isSome
   return tally
 
+/-- Compare the selected logical number or delay overflow with the pinned result. -/
+def proposerSnapshots (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  for row in ← IO.FS.lines (root / "tests/consensus/ac_snapshot/proposers.txt") do
+    let ok := Id.run do
+      let expected :: inputs := (row.splitOn " ").reverse | return false
+      let some [c, d, e, f, a, b, z] := inputs.reverse.mapM String.toNat? | return false
+      if [c, d, e, f, a, b, z].any (· ≥ UInt64.size) then return false
+      if h : 2 ≤ c.toUInt64 then
+        match Consensus.getProposerSnapshotNumber ⟨c.toUInt64, h⟩ d.toUInt64 e.toUInt64
+            f.toUInt64 #v[a.toUInt64, b.toUInt64, z.toUInt64] with
+        | .ok n => return expected == toString n
+        | .error .overflow => return expected == "overflow"
+        | .error _ => return false
+      else return false
+    tally := tally.add row ok
+  return tally
+
 /-- The shuffling vectors of consensus-specs: each case gives a seed, a count and a list.
 
 The list holds the shuffled index of every index below the count.
@@ -224,4 +242,5 @@ public def main (args : List String) : IO UInt32 := do
   let c ← KnownAnswers.report "kzg-trusted-setup" KnownAnswers.kzgTrustedSetup
   let d ← KnownAnswers.report "ac-snapshots" (KnownAnswers.acSnapshots root)
   let e ← KnownAnswers.report "snapshot-seats" (KnownAnswers.snapshotSeats root)
-  return if a && b && c && d && e then 0 else 1
+  let f ← KnownAnswers.report "proposer-snapshots" (KnownAnswers.proposerSnapshots root)
+  return if a && b && c && d && e && f then 0 else 1
