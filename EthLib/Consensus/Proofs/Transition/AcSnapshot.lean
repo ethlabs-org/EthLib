@@ -15,6 +15,8 @@ It is captured on entry to the last dynasty of the cycle two before it.
 Every lookup of it happens before the capture that reuses its position.
 
 These statements are about the dynasty arithmetic only; none of them names a run.
+
+The last ones tie the spec's seat boundary and seat count to the seat numbers.
 -/
 
 @[expose] public section
@@ -151,6 +153,20 @@ theorem seatNumber_succ (C : Cycle) (s d i : ℕ) :
   · rw [div, mod, Nat.zero_mul]
     split_ifs <;> omega
 
+/-- The indices of the committee that move to the newer number are the `s` from the boundary. -/
+theorem seatNumber_succ_ne_iff (C : Cycle) (s d i : ℕ) (inside : i < C.c * s) :
+    seatNumber C s (d + 1) i ≠ seatNumber C s d i ↔ d % C.c * s ≤ i ∧ i < d % C.c * s + s := by
+  have positive : 0 < C.c := by have := two_le C; omega
+  unfold seatNumber
+  rcases succ_div_mod positive d with ⟨-, div, mod⟩ | ⟨remainder, div, mod⟩
+  · rw [div, mod, Nat.succ_mul]
+    split_ifs <;> omega
+  · -- The rollover moves the top indices, which end at the committee size.
+    have whole : d % C.c * s + s = C.c * s := by
+      rw [remainder, ← Nat.succ_mul, Nat.succ_eq_add_one, Nat.sub_add_cancel positive]
+    rw [div, mod, Nat.zero_mul]
+    split_ifs <;> omega
+
 /-- With committee size `c * s`, each dynasty moves exactly `s` seat indices. -/
 theorem card_seatNumber_changed (C : Cycle) (s d : ℕ) :
     ((Finset.range (C.c * s)).filter fun i => seatNumber C s (d + 1) i ≠ seatNumber C s d i).card =
@@ -159,21 +175,15 @@ theorem card_seatNumber_changed (C : Cycle) (s d : ℕ) :
   have top : d % C.c * s + s ≤ C.c * s := by
     rw [← Nat.succ_mul]
     exact Nat.mul_le_mul_right s (Nat.mod_lt d positive)
-  -- The moved indices run from the old boundary for one dynasty's worth of seats.
   have moved : ((Finset.range (C.c * s)).filter fun i =>
       seatNumber C s (d + 1) i ≠ seatNumber C s d i) =
         Finset.Ico (d % C.c * s) (d % C.c * s + s) := by
     ext i
     rw [Finset.mem_filter, Finset.mem_range, Finset.mem_Ico]
-    unfold seatNumber
-    rcases succ_div_mod positive d with ⟨-, div, mod⟩ | ⟨remainder, div, mod⟩
-    · rw [div, mod, Nat.succ_mul]
-      split_ifs <;> omega
-    · -- The rollover moves the top indices, which end at the committee size.
-      have whole : d % C.c * s + s = C.c * s := by
-        rw [remainder, ← Nat.succ_mul, Nat.succ_eq_add_one, Nat.sub_add_cancel positive]
-      rw [div, mod, Nat.zero_mul]
-      split_ifs <;> omega
+    constructor
+    · exact fun ⟨inside, changed⟩ => (seatNumber_succ_ne_iff C s d i inside).mp changed
+    · intro range
+      exact ⟨by omega, (seatNumber_succ_ne_iff C s d i (by omega)).mpr range⟩
   rw [moved, Nat.card_Ico]
   omega
 
@@ -184,6 +194,62 @@ theorem read_retired (C : Cycle) (d n n₀ : ℕ) (read : Read C d n) (after : n
   have floor := previous_le C read
   have cycle : n₀ ≤ (d - 1) / C.c := (Nat.le_div_iff_mul_le positive).mpr (by omega)
   omega
+
+/-- A committee of `T` seats gives each dynasty of the snapshot cycle `s` seat indices.
+
+It is not yet proved for any preset; the mainnet and minimal instances await the port. -/
+structure SeatsPerDynasty (C : Cycle) (T : UInt64) (s : ℕ) : Prop where
+  -- The presets' divisibility rule for the head-vote and payload timeliness committees.
+  --
+  -- The presets have no committee parameters of the snapshot ring yet.
+  committee : T.toNat = C.c * s
+
+/-- For every committee size, the boundary index is the cycle offset times the seats per dynasty. -/
+theorem snapshotBoundaryIndex_toNat (C : Cycle) (d T : UInt64) :
+    (snapshotBoundaryIndex C d T).toNat = d.toNat % C.c * (T.toNat / C.c) := by
+  have positive : 0 < C.c := by have := two_le C; omega
+  have offset : d.toNat % C.c < C.c := Nat.mod_lt _ positive
+  have share : C.c * (T.toNat / C.c) ≤ T.toNat := Nat.mul_div_le T.toNat C.c
+  -- The product is at most the committee size, so it stays below the word size.
+  have fits : d.toNat % C.c * (T.toNat / C.c) < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.le_trans (Nat.mul_le_mul_right _ offset.le) share) T.toNat_lt
+  rw [snapshotBoundaryIndex, UInt64.toNat_mul, UInt64.toNat_mod, UInt64.toNat_div,
+    Nat.mod_eq_of_lt fits]
+
+/-- An index at or above the boundary reads the old number, and one below it the new number.
+
+It reads only the quotient: the committee gives each dynasty `s` indices. -/
+theorem snapshotBoundaryIndex_le_iff (C : Cycle) (d T : UInt64) (s : ℕ) (i : UInt64)
+    (seats : SeatsPerDynasty C T s) :
+    (snapshotBoundaryIndex C d T ≤ i ↔ seatNumber C s d.toNat i.toNat = d.toNat / C.c) ∧
+      (i < snapshotBoundaryIndex C d T ↔
+        seatNumber C s d.toNat i.toNat = d.toNat / C.c + 1) := by
+  have positive : 0 < C.c := by have := two_le C; omega
+  have share : T.toNat / C.c = s := by
+    rw [seats.committee, Nat.mul_div_cancel_left _ positive]
+  have boundary := snapshotBoundaryIndex_toNat C d T
+  rw [share] at boundary
+  rw [UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt, boundary]
+  unfold seatNumber
+  constructor <;> split_ifs <;> omega
+
+/-- For one dynasty, the seat count is the old draws at the old number and new at the new.
+
+It reads only the quotient: the committee gives each dynasty `s` indices. -/
+theorem countSnapshotSeats_eq (C : Cycle) (d T : UInt64) (s : ℕ)
+    (oldIndices newIndices : List UInt64) (seats : SeatsPerDynasty C T s) :
+    countSnapshotSeats C d T oldIndices newIndices =
+      oldIndices.countP (fun i => seatNumber C s d.toNat i.toNat = d.toNat / C.c) +
+        newIndices.countP (fun i => seatNumber C s d.toNat i.toNat = d.toNat / C.c + 1) := by
+  unfold countSnapshotSeats
+  dsimp only
+  congr 1
+  · refine List.countP_congr fun i _ => ?_
+    simp only [ge_iff_le, decide_eq_true_eq]
+    exact (snapshotBoundaryIndex_le_iff C d T s i seats).1
+  · refine List.countP_congr fun i _ => ?_
+    simp only [decide_eq_true_eq]
+    exact (snapshotBoundaryIndex_le_iff C d T s i seats).2
 
 end AcSnapshot
 
