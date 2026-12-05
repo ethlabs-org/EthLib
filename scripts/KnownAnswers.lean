@@ -174,6 +174,35 @@ def snapshotWeights (root : System.FilePath) : IO Tally := do
     tally := tally.add row (ok == some true)
   return tally
 
+/-- Compare the typed descriptor and its SSZ bytes and root with the pinned snapshot. -/
+def snapshotDescriptors (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  for row in ← IO.FS.lines (root / "tests/consensus/ac_snapshot/descriptors.txt") do
+    let ok : Option Bool := do
+      let [name, weights, seed, epoch, wire, digest] := row.splitOn " " | none
+      let preset ← match name with
+        | "minimal" => some Consensus.Preset.minimal
+        | "mainnet" => some Consensus.Preset.mainnet
+        | _ => none
+      let ws ← if weights == "-" then some [] else (weights.splitOn ",").mapM String.toNat?
+      let e ← epoch.toNat?
+      let s ← hexBytes seed
+      let bytes ← hexBytes wire
+      let expectedRoot ← hexBytes digest
+      guard (e < UInt64.size && ws.all (· < UInt16.size))
+      let data := (ws.map Nat.toUInt16).toArray
+      if hs : s.data.size = 32 then
+        if hw : data.size ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat then
+          let value : Consensus.AcSnapshot preset := ⟨⟨data, hw⟩, ⟨s.data, hs⟩, e.toUInt64⟩
+          let encoded ← (Serialization.Ssz.SszType.serialize value).toOption
+          let decoded ← (Serialization.Ssz.SszType.deserialize
+            (Consensus.AcSnapshot preset) bytes).toOption
+          let hash ← (Serialization.Ssz.SszType.hashTreeRoot value).toOption
+          return encoded == bytes && decide (decoded = value) && hash.toArray == expectedRoot.data
+      none
+    tally := tally.add row (ok == some true)
+  return tally
+
 /-- The shuffling vectors of consensus-specs: each case gives a seed, a count and a list.
 
 The list holds the shuffled index of every index below the count.
@@ -279,4 +308,5 @@ public def main (args : List String) : IO UInt32 := do
   let e ← KnownAnswers.report "snapshot-seats" (KnownAnswers.snapshotSeats root)
   let f ← KnownAnswers.report "proposer-snapshots" (KnownAnswers.proposerSnapshots root)
   let g ← KnownAnswers.report "snapshot-weights" (KnownAnswers.snapshotWeights root)
-  return if a && b && c && d && e && f && g then 0 else 1
+  let h ← KnownAnswers.report "snapshot-descriptors" (KnownAnswers.snapshotDescriptors root)
+  return if a && b && c && d && e && f && g && h then 0 else 1

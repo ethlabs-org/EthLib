@@ -38,7 +38,7 @@
 # The Python specification of the consensus layer and the test vectors of its releases.
 
 [generators."eip8453 pyspec"]
-computes = "snapshot captures, seats, proposer choices and validator weights from the pinned EIP-8453 Python specification, with scoped overrides for selected cases"
+computes = "snapshot captures, seats, proposer choices, validator weights, and descriptor SSZ bytes and roots from the pinned EIP-8453 Python specification, with scoped overrides for selected cases"
 version = "ethlabs-org/consensus-specs at 77982fa70703c4b7d712ba92990bb3e4c9e8f656"
 source = "tests/consensus/ac_snapshot/README.md"
 
@@ -343,7 +343,7 @@ cases = ["**"]
 generator = "pyspec v1.7.0-beta.5"
 
 [[directories."tests/consensus/ac_snapshot"]]
-cases = ["cases.txt", "seats.txt", "proposers.txt", "weights.txt"]
+cases = ["cases.txt", "seats.txt", "proposers.txt", "weights.txt", "descriptors.txt"]
 generator = "eip8453 pyspec"
 
 [[directories."tests/consensus/shuffling"]]
