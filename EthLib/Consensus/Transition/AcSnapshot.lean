@@ -108,4 +108,19 @@ def processAcSnapshotSeedUpdate (preset : Preset) (cycleLength : {n : UInt64 // 
   let seed ← readCircular mixes snapshot.seedEpoch
   return snapshots.set index { snapshot with seed }
 
+/-- A dynasty can advance once it contains a finalized block.
+
+At rollover the newer proposer snapshot must be due, and finality must pass the next seed epoch.
+-/
+def isDynastyReadyToAdvance (preset : Preset) (cycleLength : {n : UInt64 // 2 ≤ n})
+    (dynasty finalizedHeight : UInt64) (slot finalizedSlot dynastyStartSlot : Slot)
+    (seedEpochs : Vector Epoch 3) : Except Base.ArithError Bool := do
+  if finalizedHeight == 0 || finalizedSlot < dynastyStartSlot then return false
+  unless isLastAcSnapshotDynasty cycleLength dynasty do return true
+  let newer := dynasty / cycleLength.val + 1
+  let due ← Base.Uint64.addChecked seedEpochs[Fin.ofNat 3 newer.toNat] 8
+  if computeEpochAtSlot preset slot < due then return false
+  return computeEpochAtSlot preset finalizedSlot > seedEpochs[computeNextAcSnapshotIndex
+    cycleLength dynasty]
+
 end EthLib.Consensus
