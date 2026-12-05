@@ -200,3 +200,29 @@ for name, spec in (("minimal", minimal), ("mainnet", mainnet)):
         spec.update_ac_snapshots(state)
         print(name, c, d, epoch, before, ring.encode_bytes().hex())
 ```
+
+`seals.txt` compares the whole ring after both no-op guards and after sealing each position.
+The seed epoch wraps the RANDAO history once, and only its position contains the expected mix.
+
+```python
+from types import SimpleNamespace
+
+from eth_consensus_specs.eip8453 import mainnet, minimal
+
+for name, spec in (("minimal", minimal), ("mainnet", mainnet)):
+    c = int(spec.AC_SNAPSHOT_CYCLE_LENGTH)
+    e = int(spec.EPOCHS_PER_HISTORICAL_VECTOR) + 3
+    mixes = [spec.Bytes32()] * int(spec.EPOCHS_PER_HISTORICAL_VECTOR)
+    mixes[3] = spec.Bytes32(bytes(range(32)))
+    for k in (1, 2, 3):
+        for dynasty, epoch in ((k * c - 2, e), (k * c - 1, e - 1), (k * c - 1, e)):
+            ring = spec.ACSnapshots(data=[
+                spec.ACSnapshot(weights=spec.ACWeights(data=[i]), seed=spec.Bytes32(bytes([i]) * 32), seed_epoch=e)
+                for i in (1, 2, 3)
+            ])
+            state = SimpleNamespace(dynasty=spec.Dynasty(dynasty), slot=spec.Slot(epoch * spec.SLOTS_PER_EPOCH),
+                                    ac_snapshots=ring, randao_mixes=mixes)
+            before = ring.encode_bytes().hex()
+            spec.process_ac_snapshot_seed_update(state)
+            print(name, c, dynasty, epoch, before, ring.encode_bytes().hex())
+```

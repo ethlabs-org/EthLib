@@ -93,4 +93,19 @@ def updateAcSnapshots (preset : Preset) (cycleLength : {n : UInt64 // 2 ≤ n})
   return snapshots.set (computeNextAcSnapshotIndex cycleLength dynasty)
     ⟨weights, Vector.replicate 32 0, seedEpoch⟩
 
+/-- Seal the next snapshot with its seed epoch's RANDAO mix.
+
+Outside the last dynasty or the seed epoch, the ring stays unchanged.
+-/
+def processAcSnapshotSeedUpdate (preset : Preset) (cycleLength : {n : UInt64 // 2 ≤ n})
+    (dynasty : UInt64) (epoch : Epoch) (mixes : Vector Base.Bytes32
+      preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) (snapshots : Vector (AcSnapshot preset) 3) :
+    Except AccessorError (Vector (AcSnapshot preset) 3) := do
+  unless isLastAcSnapshotDynasty cycleLength dynasty do return snapshots
+  let index := computeNextAcSnapshotIndex cycleLength dynasty
+  let snapshot := snapshots[index]
+  unless epoch == snapshot.seedEpoch do return snapshots
+  let seed ← readCircular mixes snapshot.seedEpoch
+  return snapshots.set index { snapshot with seed }
+
 end EthLib.Consensus
