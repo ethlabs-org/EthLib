@@ -139,6 +139,29 @@ def proposerSnapshots (root : System.FilePath) : IO Tally := do
     tally := tally.add row ok
   return tally
 
+/-- Compare dynasty readiness at the entry slot, delay and finality boundaries. -/
+def dynastyReadiness (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  for row in ← IO.FS.lines (root / "tests/consensus/ac_snapshot/readiness.txt") do
+    let ok : Option Bool := do
+      let name :: inputs ← pure (row.splitOn " ") | none
+      let p ← match name with
+        | "minimal" => some Consensus.Preset.minimal
+        | "mainnet" => some Consensus.Preset.mainnet
+        | _ => none
+      let expected :: nums ← pure inputs.reverse | none
+      let values ← nums.reverse.mapM String.toNat?
+      guard (values.all (· < UInt64.size))
+      let [c, d, h, slot, final, entry, a, b, z] := values.map Nat.toUInt64 | none
+      if hc : 2 ≤ c then
+        match Consensus.isDynastyReadyToAdvance p ⟨c, hc⟩ d h slot final entry #v[a, b, z] with
+        | .ok ready => return expected == toString ready
+        | .error .overflow => return expected == "overflow"
+        | .error _ => return false
+      none
+    tally := tally.add row (ok == some true)
+  return tally
+
 /-- Compare captured weights in registry order, including rejection of an oversized weight. -/
 def snapshotWeights (root : System.FilePath) : IO Tally := do
   let validator (text : String) : Option Consensus.Validator := do
@@ -346,4 +369,5 @@ public def main (args : List String) : IO UInt32 := do
       let mix : Base.Bytes32 := Vector.ofFn fun i => i.val.toUInt8
       let mixes := Vector.ofFn fun i => if i.val == 3 then mix else Vector.replicate 32 0
       Consensus.processAcSnapshotSeedUpdate p c d e mixes ring
-  return if a && b && c && d && e && f && g && h && i && j then 0 else 1
+  let k ← KnownAnswers.report "dynasty-readiness" (KnownAnswers.dynastyReadiness root)
+  return if a && b && c && d && e && f && g && h && i && j && k then 0 else 1

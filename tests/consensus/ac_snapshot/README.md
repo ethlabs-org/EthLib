@@ -236,3 +236,45 @@ for name, spec in (("minimal", minimal), ("mainnet", mainnet)):
             spec.process_ac_snapshot_seed_update(state)
             print(name, c, dynasty, epoch, before, ring.encode_bytes().hex())
 ```
+
+`readiness.txt` pins the finality, entry-slot and proposer-delay boundaries.
+The newer and next snapshots have different seed epochs at every ring rotation.
+A seed at the maximum epoch distinguishes an overflowing delay from an earlier return.
+
+```python
+from types import SimpleNamespace as NS
+
+from eth_consensus_specs.eip8453 import mainnet, minimal
+from ssz.exceptions import SSZValueError
+
+for name, s in (("minimal", minimal), ("mainnet", mainnet)):
+    c, slots = int(s.AC_SNAPSHOT_CYCLE_LENGTH), int(s.SLOTS_PER_EPOCH)
+    for k in range(3):
+        d = (k + 1) * c - 1
+        for dynasty, height, slot, final, entry, newer in [
+            (d, 1, 18 * slots - 1, 11 * slots, 11 * slots, 10),
+            (d, 1, 18 * slots, 11 * slots, 11 * slots, 10),
+            (d, 1, 18 * slots, 9 * slots, 0, 10),
+            (d, 1, 18 * slots, 10 * slots, 0, 10),
+            (d, 1, 18 * slots, 11 * slots - 1, 11 * slots, 2**64 - 1),
+            (d, 0, 18 * slots, 11 * slots, 0, 2**64 - 1),
+            (d - 1, 1, 18 * slots, 11 * slots, 0, 2**64 - 1),
+            (d, 1, 18 * slots, 11 * slots, 0, 2**64 - 1),
+        ]:
+            seeds = [99] * 3
+            seeds[(k + 1) % 3] = newer
+            seeds[(k + 2) % 3] = 9
+            state = NS(
+                dynasty=s.Dynasty(dynasty),
+                finalized_checkpoint=NS(height=height),
+                slot=s.Slot(slot),
+                finalized_slot=s.Slot(final),
+                dynasty_start_slot=s.Slot(entry),
+                ac_snapshots=[NS(seed_epoch=s.Epoch(x)) for x in seeds],
+            )
+            try:
+                out = str(s.is_dynasty_ready_to_advance(state)).lower()
+            except SSZValueError:
+                out = "overflow"
+            print(name, c, dynasty, height, slot, final, entry, *seeds, out)
+```
