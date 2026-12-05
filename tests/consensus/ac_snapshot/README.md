@@ -278,3 +278,38 @@ for name, s in (("minimal", minimal), ("mainnet", mainnet)):
                 out = "overflow"
             print(name, c, dynasty, height, slot, final, entry, *seeds, out)
 ```
+
+`advances.txt` pins the new dynasty, previous start and current start, or overflow.
+Distinct slot values distinguish a rotation from retaining either old field.
+The step reads no preset parameters.
+
+```python
+from types import SimpleNamespace
+
+from eth_consensus_specs.eip8453 import minimal as spec
+from ssz.exceptions import SSZValueError
+
+for d, previous, start, slot in (
+    (0, 0, 0, 4),
+    (7, 3, 11, 19),
+    (2**64 - 2, 1, 2, 3),
+    (2**64 - 1, 4, 5, 6),
+):
+    state = SimpleNamespace(
+        dynasty=spec.Dynasty(d),
+        previous_dynasty_start_slot=spec.Slot(previous),
+        dynasty_start_slot=spec.Slot(start),
+        slot=spec.Slot(slot),
+    )
+    try:
+        spec.advance_dynasty(state)
+        result = f"{state.dynasty},{state.previous_dynasty_start_slot},{state.dynasty_start_slot}"
+    except SSZValueError:
+        assert (state.dynasty, state.previous_dynasty_start_slot, state.dynasty_start_slot) == (
+            d,
+            previous,
+            start,
+        )
+        result = "overflow"
+    print(d, start, slot, result)
+```

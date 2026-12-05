@@ -162,6 +162,22 @@ def dynastyReadiness (root : System.FilePath) : IO Tally := do
     tally := tally.add row (ok == some true)
   return tally
 
+/-- Compare the dynasty number and both rotated slots with the pinned step. -/
+def dynastyAdvances (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  for row in ← IO.FS.lines (root / "tests/consensus/ac_snapshot/advances.txt") do
+    let ok : Option Bool := do
+      let [d, start, slot, expected] := row.splitOn " " | none
+      let values ← [d, start, slot].mapM String.toNat?
+      guard (values.all (· < UInt64.size))
+      let [d, start, slot] := values.map Nat.toUInt64 | none
+      match Consensus.advanceDynasty d start slot with
+      | .ok (n, prev, curr) => return expected == s!"{n},{prev},{curr}"
+      | .error .overflow => return expected == "overflow"
+      | .error _ => return false
+    tally := tally.add row (ok == some true)
+  return tally
+
 /-- Compare captured weights in registry order, including rejection of an oversized weight. -/
 def snapshotWeights (root : System.FilePath) : IO Tally := do
   let validator (text : String) : Option Consensus.Validator := do
@@ -370,4 +386,5 @@ public def main (args : List String) : IO UInt32 := do
       let mixes := Vector.ofFn fun i => if i.val == 3 then mix else Vector.replicate 32 0
       Consensus.processAcSnapshotSeedUpdate p c d e mixes ring
   let k ← KnownAnswers.report "dynasty-readiness" (KnownAnswers.dynastyReadiness root)
-  return if a && b && c && d && e && f && g && h && i && j && k then 0 else 1
+  let l ← KnownAnswers.report "dynasty-advances" (KnownAnswers.dynastyAdvances root)
+  return if a && b && c && d && e && f && g && h && i && j && k && l then 0 else 1
