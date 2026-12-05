@@ -115,12 +115,24 @@ At rollover the newer proposer snapshot must be due, and finality must pass the 
 def isDynastyReadyToAdvance (preset : Preset) (cycleLength : {n : UInt64 // 2 ≤ n})
     (dynasty finalizedHeight : UInt64) (slot finalizedSlot dynastyStartSlot : Slot)
     (seedEpochs : Vector Epoch 3) : Except Base.ArithError Bool := do
+  -- Only a rollover with a finalized block in this dynasty needs to evaluate the delay.
   if finalizedHeight == 0 || finalizedSlot < dynastyStartSlot then return false
   unless isLastAcSnapshotDynasty cycleLength dynasty do return true
+  -- The newer proposer snapshot is one ahead. Adding one fits since the divisor is at least two.
   let newer := dynasty / cycleLength.val + 1
   let due ← Base.Uint64.addChecked seedEpochs[Fin.ofNat 3 newer.toNat] 8
   if computeEpochAtSlot preset slot < due then return false
+  -- The next capture is two ahead. Its seed epoch must precede the finalized epoch.
   return computeEpochAtSlot preset finalizedSlot > seedEpochs[computeNextAcSnapshotIndex
     cycleLength dynasty]
+
+/-- Advance the dynasty and return its number, previous start slot and new start slot.
+
+The caller checks readiness before taking this step.
+-/
+def advanceDynasty (dynasty : UInt64) (dynastyStartSlot slot : Slot) :
+    Except Base.ArithError (UInt64 × Slot × Slot) := do
+  let next ← Base.Uint64.addChecked dynasty 1
+  return (next, dynastyStartSlot, slot)
 
 end EthLib.Consensus
