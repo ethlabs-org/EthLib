@@ -41,6 +41,7 @@ public import EthLib.Consensus.PayloadTimeliness
 public import EthLib.Consensus.Config
 public import EthLib.Consensus.ConsensusVersion
 public import EthLib.Consensus.Constants
+public import EthLib.Consensus.Containers.AcSnapshot
 public import EthLib.Consensus.Containers.Attestation
 public import EthLib.Consensus.Containers.Bid
 public import EthLib.Consensus.Containers.Block
