@@ -203,10 +203,14 @@ def snapshotDescriptors (root : System.FilePath) : IO Tally := do
     tally := tally.add row (ok == some true)
   return tally
 
-/-- Compare the complete ring before and after the pinned capture. -/
-def snapshotCaptures (root : System.FilePath) : IO Tally := do
+/-- Compare complete ring transitions with the pinned output bytes. -/
+def snapshotTransitions (root : System.FilePath) (file : String)
+    (step : (p : Consensus.Preset) → {n : UInt64 // 2 ≤ n} → UInt64 → UInt64 →
+      Vector (Consensus.AcSnapshot p) 3 →
+      Except Consensus.AccessorError (Vector (Consensus.AcSnapshot p) 3)) :
+    IO Tally := do
   let mut tally : Tally := {}
-  for row in ← IO.FS.lines (root / "tests/consensus/ac_snapshot/captures.txt") do
+  for row in ← IO.FS.lines (root / "tests/consensus/ac_snapshot" / file) do
     let ok : Option Bool := do
       let [name, c, d, e, pre, post] := row.splitOn " " | none
       let preset ← match name with
@@ -219,11 +223,8 @@ def snapshotCaptures (root : System.FilePath) : IO Tally := do
       let post ← hexBytes post
       let ring ← (Serialization.Ssz.SszType.deserialize (Vector (Consensus.AcSnapshot preset) 3)
         pre).toOption
-      let v : Consensus.Validator :=
-        ⟨default, default, 7 * preset.EFFECTIVE_BALANCE_INCREMENT, false, 0, 5, 6, 0⟩
       if h : 2 ≤ c.toUInt64 then
-        let out ← (Consensus.updateAcSnapshots preset ⟨_, h⟩ d.toUInt64 e.toUInt64
-          #[v] ring).toOption
+        let out ← (step preset ⟨_, h⟩ d.toUInt64 e.toUInt64 ring).toOption
         return (← (Serialization.Ssz.SszType.serialize out).toOption) == post
       none
     tally := tally.add row (ok == some true)
@@ -335,5 +336,14 @@ public def main (args : List String) : IO UInt32 := do
   let f ← KnownAnswers.report "proposer-snapshots" (KnownAnswers.proposerSnapshots root)
   let g ← KnownAnswers.report "snapshot-weights" (KnownAnswers.snapshotWeights root)
   let h ← KnownAnswers.report "snapshot-descriptors" (KnownAnswers.snapshotDescriptors root)
-  let i ← KnownAnswers.report "snapshot-captures" (KnownAnswers.snapshotCaptures root)
-  return if a && b && c && d && e && f && g && h && i then 0 else 1
+  let i ← KnownAnswers.report "snapshot-captures" <|
+    KnownAnswers.snapshotTransitions root "captures.txt" fun p c d e ring =>
+      let v : Consensus.Validator :=
+        ⟨default, default, 7 * p.EFFECTIVE_BALANCE_INCREMENT, false, 0, 5, 6, 0⟩
+      Consensus.updateAcSnapshots p c d e #[v] ring
+  let j ← KnownAnswers.report "snapshot-seals" <|
+    KnownAnswers.snapshotTransitions root "seals.txt" fun p c d e ring =>
+      let mix : Base.Bytes32 := Vector.ofFn fun i => i.val.toUInt8
+      let mixes := Vector.ofFn fun i => if i.val == 3 then mix else Vector.replicate 32 0
+      Consensus.processAcSnapshotSeedUpdate p c d e mixes ring
+  return if a && b && c && d && e && f && g && h && i && j then 0 else 1
