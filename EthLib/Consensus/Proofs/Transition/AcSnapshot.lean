@@ -4,6 +4,7 @@ public import EthLib.Consensus.Transition.AcSnapshot
 public import Mathlib.Data.Finset.Card
 public import Mathlib.Data.Finset.Range
 import Mathlib.Order.Interval.Finset.Nat
+import EthLib.Base.Proofs.Uint64
 
 /-!
 # Proofs: the snapshot ring of the available chain, EIP-8453
@@ -295,6 +296,36 @@ theorem getProposerSnapshotNumber_read (C : Cycle) (dynasty epoch finalizedEpoch
   · refine .inr (.inr (.inl ⟨(isLastAcSnapshotDynasty_iff C dynasty).mp last, ?_⟩))
     rw [UInt64.toNat_add, quotient, Nat.mod_eq_of_lt (by simpa using half)]
     rfl
+
+/-- A successful capture writes only the next ring entry.
+
+That entry has the weights at the epoch, a zero seed, and the next epoch as its seed epoch.
+
+Its reader is A0, which adds the caller's last-dynasty guard and is not built yet.
+
+An upstream change that carries this theorem must also carry that reader. -/
+theorem updateAcSnapshots_frame {preset : Preset} (C : Cycle) (dynasty : UInt64) (epoch : Epoch)
+    (validators : Array Validator) (snapshots r : Vector (AcSnapshot preset) 3)
+    (captured : updateAcSnapshots preset C dynasty epoch validators snapshots = .ok r) :
+    (∀ j : Fin 3, j ≠ computeNextAcSnapshotIndex C dynasty → r[j] = snapshots[j]) ∧
+      ∃ weights, getAcWeights preset validators epoch = .ok weights ∧
+        r[computeNextAcSnapshotIndex C dynasty].weights = weights ∧
+        r[computeNextAcSnapshotIndex C dynasty].seed = Vector.replicate 32 0 ∧
+        r[computeNextAcSnapshotIndex C dynasty].seedEpoch.toNat = epoch.toNat + 1 := by
+  unfold updateAcSnapshots at captured
+  cases weighed : getAcWeights preset validators epoch with
+  | error _ => simp [weighed, bind, Except.bind] at captured
+  | ok weights =>
+    cases next : Base.Uint64.addChecked epoch 1 with
+    | error _ => simp [weighed, next, bind, Except.bind, Except.mapError] at captured
+    | ok seedEpoch =>
+      simp only [weighed, next, bind, Except.bind, Except.mapError, pure, Except.pure,
+        Except.ok.injEq] at captured
+      subst captured
+      have sum := (Base.Uint64.addChecked_ok_iff.mp next).2
+      refine ⟨fun j other => ?_, weights, rfl, ?_, ?_, ?_⟩
+      · exact Vector.getElem_set_ne _ _ fun same => other (Fin.ext same.symm)
+      all_goals simp [sum]
 
 end AcSnapshot
 
