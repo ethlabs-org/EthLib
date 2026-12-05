@@ -3,6 +3,7 @@ module
 import EthLib.Base.Hex
 import EthLib.Consensus.Shuffle
 import EthLib.Consensus.Transition.AcSnapshot
+import EthLib.Consensus.Transition.Height
 import EthLib.Cryptography.Hash.Sha256
 import EthLib.Cryptography.Kzg.Polynomials
 import EthLib.Cryptography.Kzg.TrustedSetup
@@ -173,6 +174,22 @@ def dynastyAdvances (root : System.FilePath) : IO Tally := do
       let [d, start, slot] := values.map Nat.toUInt64 | none
       match Consensus.advanceDynasty d start slot with
       | .ok (n, prev, curr) => return expected == s!"{n},{prev},{curr}"
+      | .error .overflow => return expected == "overflow"
+      | .error _ => return false
+    tally := tally.add row (ok == some true)
+  return tally
+
+/-- Compare the predecessor check with the pinned height-event cases. -/
+def previousHeights (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  for row in ← IO.FS.lines (root / "tests/consensus/height/previous.txt") do
+    let ok : Option Bool := do
+      let [j, t, expected] := row.splitOn " " | none
+      let j ← j.toNat?
+      let t ← t.toNat?
+      guard (j < UInt64.size && t < UInt64.size)
+      match Consensus.isPreviousHeightJustified j.toUInt64 t.toUInt64 with
+      | .ok result => return expected == toString result
       | .error .overflow => return expected == "overflow"
       | .error _ => return false
     tally := tally.add row (ok == some true)
@@ -387,4 +404,5 @@ public def main (args : List String) : IO UInt32 := do
       Consensus.processAcSnapshotSeedUpdate p c d e mixes ring
   let k ← KnownAnswers.report "dynasty-readiness" (KnownAnswers.dynastyReadiness root)
   let l ← KnownAnswers.report "dynasty-advances" (KnownAnswers.dynastyAdvances root)
-  return if a && b && c && d && e && f && g && h && i && j && k && l then 0 else 1
+  let m ← KnownAnswers.report "previous-heights" (KnownAnswers.previousHeights root)
+  return if a && b && c && d && e && f && g && h && i && j && k && l && m then 0 else 1

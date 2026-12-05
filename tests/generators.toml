@@ -350,6 +350,15 @@ generator = "eip8453 pyspec"
 cases = ["**"]
 generator = "pyspec v1.7.0-beta.5"
 
+[[directories."tests/consensus/height"]]
+cases = ["previous.txt"]
+generator = "EIP-8453 height events"
+
+[generators."EIP-8453 height events"]
+computes = "previous-height justification from checkpoint heights"
+version = "ethlabs-org/consensus-specs at 77982fa70703c4b7d712ba92990bb3e4c9e8f656"
+source = "tests/consensus/height/README.md"
+
 [[directories."tests/consensus/snappy"]]
 cases = ["**"]
 subset = "the compressed bytes, and the SSZ data inside them"
