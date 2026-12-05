@@ -327,6 +327,39 @@ theorem updateAcSnapshots_frame {preset : Preset} (C : Cycle) (dynasty : UInt64)
       · exact Vector.getElem_set_ne _ _ fun same => other (Fin.ext same.symm)
       all_goals simp [sum]
 
+/-- A successful seal update changes at most the seed of the next ring entry.
+
+Work in progress, preserved at the pause; its reader A0 is not built. -/
+theorem processAcSnapshotSeedUpdate_frame (preset : Preset) (C : Cycle) (dynasty : UInt64) (epoch : Epoch)
+    (mixes : Vector Base.Bytes32 preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (snapshots r : Vector (AcSnapshot preset) 3)
+    (h : processAcSnapshotSeedUpdate preset C dynasty epoch mixes snapshots = .ok r) :
+      (∀ j : Fin 3, j ≠ computeNextAcSnapshotIndex C dynasty → r[j] = snapshots[j]) ∧
+        (r[computeNextAcSnapshotIndex C dynasty] = snapshots[computeNextAcSnapshotIndex C dynasty] ∨
+          (isLastAcSnapshotDynasty C dynasty = true ∧
+            epoch = snapshots[computeNextAcSnapshotIndex C dynasty].seedEpoch ∧
+            ∃ seed, readCircular mixes snapshots[computeNextAcSnapshotIndex C dynasty].seedEpoch =
+                .ok seed ∧
+              r[computeNextAcSnapshotIndex C dynasty] =
+                { snapshots[computeNextAcSnapshotIndex C dynasty] with seed })) := by
+  unfold processAcSnapshotSeedUpdate at h
+  cases last : isLastAcSnapshotDynasty C dynasty
+  · simp [last, pure, Except.pure] at h
+    subst h; exact ⟨fun _ _ => rfl, .inl rfl⟩
+  · by_cases same : epoch = snapshots[computeNextAcSnapshotIndex C dynasty].seedEpoch
+    · cases read : readCircular mixes snapshots[computeNextAcSnapshotIndex C dynasty].seedEpoch with
+      | error _ =>
+        simp only [Fin.getElem_fin] at read
+        simp [last, same, read, bind, Except.bind] at h
+      | ok seed =>
+        simp only [Fin.getElem_fin] at read
+        simp [last, same, read, bind, Except.bind, pure, Except.pure] at h
+        subst h
+        refine ⟨fun j other => Vector.getElem_set_ne _ _ fun e => other (Fin.ext e.symm), .inr ⟨rfl, same, seed, rfl, by simp⟩⟩
+    · simp only [Fin.getElem_fin] at same
+      simp [last, same, pure, Except.pure, bind, Except.bind] at h
+      subst h; exact ⟨fun _ _ => rfl, .inl rfl⟩
+
 end AcSnapshot
 
 end EthLib.Consensus
