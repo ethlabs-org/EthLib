@@ -142,3 +142,24 @@ for name, spec in (("minimal", minimal), ("mainnet", mainnet)):
             result,
         )
 ```
+
+`descriptors.txt` pins the bytes and Merkle root of an available-chain snapshot on each preset.
+The empty descriptor and the nonempty list cross the offset between fixed and variable fields.
+
+```python
+from eth_consensus_specs.eip8453 import mainnet, minimal
+
+for name, spec in (("minimal", minimal), ("mainnet", mainnet)):
+    for ws, seed, epoch in (([], bytes(32), 0), ([1, 256, 65535], bytes(range(32)), 257)):
+        s = spec.ACSnapshot(
+            weights=spec.ACWeights(data=ws), seed=spec.Bytes32(seed), seed_epoch=spec.Epoch(epoch)
+        )
+        print(
+            name,
+            ",".join(map(str, ws)) or "-",
+            seed.hex(),
+            epoch,
+            s.encode_bytes().hex(),
+            bytes(spec.hash_tree_root(s)).hex(),
+        )
+```

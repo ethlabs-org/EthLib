@@ -2,6 +2,7 @@ module
 
 public import EthLib.Base.Uint64
 public import EthLib.Consensus.Accessors
+public import EthLib.Consensus.Containers.AcSnapshot
 
 /-!
 # `Consensus.Transition.AcSnapshot`
@@ -67,8 +68,7 @@ def getProposerSnapshotNumber (cycleLength : {n : UInt64 // 2 ≤ n})
 Inactive or slashed validators retain their position with weight zero.
 -/
 def getAcWeights (preset : Preset) (validators : Array Validator) (epoch : Epoch) :
-    Except AccessorError
-      (Serialization.Ssz.SszList UInt16 preset.VALIDATOR_REGISTRY_LIMIT.toNat) := do
+    Except AccessorError (AcWeights preset) := do
   let weights ← validators.mapM fun v => do
     if !isActiveValidator v epoch || v.slashed then return (0 : UInt16)
     let w ← (Base.Uint64.divChecked v.effectiveBalance preset.EFFECTIVE_BALANCE_INCREMENT).mapError
