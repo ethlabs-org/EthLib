@@ -10253,6 +10253,15 @@ touched pectra EthLib.Consensus.getProposerReorgCutoffMs
 touched fusaka EthLib.Consensus.getProposerReorgCutoffMs
 touched glamsterdam EthLib.Consensus.getProposerReorgCutoffMs
 touched hegota EthLib.Consensus.getProposerReorgCutoffMs
+touched phase0 EthLib.Consensus.getProposerSnapshotNumber
+touched altair EthLib.Consensus.getProposerSnapshotNumber
+touched bellatrix EthLib.Consensus.getProposerSnapshotNumber
+touched shapella EthLib.Consensus.getProposerSnapshotNumber
+touched dencun EthLib.Consensus.getProposerSnapshotNumber
+touched pectra EthLib.Consensus.getProposerSnapshotNumber
+touched fusaka EthLib.Consensus.getProposerSnapshotNumber
+touched glamsterdam EthLib.Consensus.getProposerSnapshotNumber
+touched hegota EthLib.Consensus.getProposerSnapshotNumber
 touched glamsterdam EthLib.Consensus.getPtc
 touched hegota EthLib.Consensus.getPtc
 touched glamsterdam EthLib.Consensus.getPtcAssignment
