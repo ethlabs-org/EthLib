@@ -133,5 +133,12 @@ for name, spec in (("minimal", minimal), ("mainnet", mainnet)):
                 assert f"ACWeights holds at most {limit} elements, got {len(vs)}" in str(error)
                 result = "registry-limit"
         registry = ";".join(",".join(map(str, v)) for v in entries) or "-"
-        print(name, "-" if increment == i else increment, "-" if limit == cap else limit, 5, registry, result)
+        print(
+            name,
+            "-" if increment == i else increment,
+            "-" if limit == cap else limit,
+            5,
+            registry,
+            result,
+        )
 ```
