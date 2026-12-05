@@ -16,6 +16,10 @@ The values of Gloas come from EIP-7732 and EIP-8282, in Last Call on 2026-11-03,
 
 EIP-7688 was in Review then, and it asks for the three message size bounds without fixing them.
 
+The values of Heze come from [EIP-8483], a Draft on 2026-12-06.
+
+
+[EIP-8483]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8483.md#consensus-layer
 -/
 
 @[expose] public section
@@ -194,6 +198,10 @@ structure Preset where
   MAX_ATTESTER_SLASHING_SIZE : UInt64
   /-- From Gloas: the most bytes of a signed execution payload bid, before compression. -/
   MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE : UInt64
+  /-- From Heze: the most validator PQ registration requests in one execution payload. -/
+  MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD : UInt64
+  /-- From Heze: the most builder PQ registration requests in one execution payload. -/
+  MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD : UInt64
   deriving DecidableEq, Repr
 
 namespace Preset
@@ -292,6 +300,8 @@ def mainnet : Preset where
   MAX_SIGNED_AGGREGATE_AND_PROOF_SIZE := 16829
   MAX_ATTESTER_SLASHING_SIZE := 2097616
   MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE := 196932
+  MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD := 2 ^ 10
+  MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD := 2 ^ 10
 
 /-- The minimal preset, which shrinks the mainnet preset for tests. -/
 def minimal : Preset :=

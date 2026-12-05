@@ -27,6 +27,12 @@ FORKS = ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu",
 # Heze dropped EIP-7805 after that release, so EthLib holds none of them.
 PRESET_FORKS = tuple(fork for fork in FORKS if fork != "heze")
 
+# The Heze preset values of EIP-8483, the same in both presets, which the pinned release lacks.
+HEZE_PRESET: dict[str, JsonValue] = {
+    "MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD": "1024",
+    "MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD": "1024",
+}
+
 # Each fork of the shared timeline from Phase 0 on, with the fork of the beacon chain in force.
 TIMELINE = {
     "phase0": "phase0",
@@ -124,6 +130,7 @@ def test_preset(name: str) -> None:
     expected = {}
     for values in _preset_files(name).values():
         expected.update(values)
+    expected.update(HEZE_PRESET)
     assert consensus.preset(name) == _canonical(expected)
 
 
