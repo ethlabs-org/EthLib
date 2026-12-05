@@ -216,12 +216,22 @@ for name, spec in (("minimal", minimal), ("mainnet", mainnet)):
     mixes[3] = spec.Bytes32(bytes(range(32)))
     for k in (1, 2, 3):
         for dynasty, epoch in ((k * c - 2, e), (k * c - 1, e - 1), (k * c - 1, e)):
-            ring = spec.ACSnapshots(data=[
-                spec.ACSnapshot(weights=spec.ACWeights(data=[i]), seed=spec.Bytes32(bytes([i]) * 32), seed_epoch=e)
-                for i in (1, 2, 3)
-            ])
-            state = SimpleNamespace(dynasty=spec.Dynasty(dynasty), slot=spec.Slot(epoch * spec.SLOTS_PER_EPOCH),
-                                    ac_snapshots=ring, randao_mixes=mixes)
+            ring = spec.ACSnapshots(
+                data=[
+                    spec.ACSnapshot(
+                        weights=spec.ACWeights(data=[i]),
+                        seed=spec.Bytes32(bytes([i]) * 32),
+                        seed_epoch=e,
+                    )
+                    for i in (1, 2, 3)
+                ]
+            )
+            state = SimpleNamespace(
+                dynasty=spec.Dynasty(dynasty),
+                slot=spec.Slot(epoch * spec.SLOTS_PER_EPOCH),
+                ac_snapshots=ring,
+                randao_mixes=mixes,
+            )
             before = ring.encode_bytes().hex()
             spec.process_ac_snapshot_seed_update(state)
             print(name, c, dynasty, epoch, before, ring.encode_bytes().hex())
