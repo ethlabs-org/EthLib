@@ -79,4 +79,18 @@ def getAcWeights (preset : Preset) (validators : Array Validator) (epoch : Epoch
   if h : weights.size ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat then return ⟨weights, h⟩
   throw (.ssz (.overLimit preset.VALIDATOR_REGISTRY_LIMIT.toNat weights.size))
 
+/-- Replace the retired ring entry with a capture for the next epoch's seed.
+
+The caller captures on entry to the last dynasty of a cycle.
+-/
+def updateAcSnapshots (preset : Preset) (cycleLength : {n : UInt64 // 2 ≤ n})
+    (dynasty : UInt64) (epoch : Epoch) (validators : Array Validator)
+    (snapshots : Vector (AcSnapshot preset) 3) :
+    Except AccessorError (Vector (AcSnapshot preset) 3) := do
+  let weights ← getAcWeights preset validators epoch
+  let seedEpoch ← (Base.Uint64.addChecked epoch 1).mapError AccessorError.arith
+  -- The seed stays zero until the end of its seed epoch.
+  return snapshots.set (computeNextAcSnapshotIndex cycleLength dynasty)
+    ⟨weights, Vector.replicate 32 0, seedEpoch⟩
+
 end EthLib.Consensus

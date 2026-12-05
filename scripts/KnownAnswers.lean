@@ -203,6 +203,32 @@ def snapshotDescriptors (root : System.FilePath) : IO Tally := do
     tally := tally.add row (ok == some true)
   return tally
 
+/-- Compare the complete ring before and after the pinned capture. -/
+def snapshotCaptures (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  for row in ← IO.FS.lines (root / "tests/consensus/ac_snapshot/captures.txt") do
+    let ok : Option Bool := do
+      let [name, c, d, e, pre, post] := row.splitOn " " | none
+      let preset ← match name with
+        | "minimal" => some Consensus.Preset.minimal
+        | "mainnet" => some Consensus.Preset.mainnet
+        | _ => none
+      let [c, d, e] ← [c, d, e].mapM String.toNat? | none
+      guard ([c, d, e].all (· < UInt64.size))
+      let pre ← hexBytes pre
+      let post ← hexBytes post
+      let ring ← (Serialization.Ssz.SszType.deserialize (Vector (Consensus.AcSnapshot preset) 3)
+        pre).toOption
+      let v : Consensus.Validator :=
+        ⟨default, default, 7 * preset.EFFECTIVE_BALANCE_INCREMENT, false, 0, 5, 6, 0⟩
+      if h : 2 ≤ c.toUInt64 then
+        let out ← (Consensus.updateAcSnapshots preset ⟨_, h⟩ d.toUInt64 e.toUInt64
+          #[v] ring).toOption
+        return (← (Serialization.Ssz.SszType.serialize out).toOption) == post
+      none
+    tally := tally.add row (ok == some true)
+  return tally
+
 /-- The shuffling vectors of consensus-specs: each case gives a seed, a count and a list.
 
 The list holds the shuffled index of every index below the count.
@@ -309,4 +335,5 @@ public def main (args : List String) : IO UInt32 := do
   let f ← KnownAnswers.report "proposer-snapshots" (KnownAnswers.proposerSnapshots root)
   let g ← KnownAnswers.report "snapshot-weights" (KnownAnswers.snapshotWeights root)
   let h ← KnownAnswers.report "snapshot-descriptors" (KnownAnswers.snapshotDescriptors root)
-  return if a && b && c && d && e && f && g && h then 0 else 1
+  let i ← KnownAnswers.report "snapshot-captures" (KnownAnswers.snapshotCaptures root)
+  return if a && b && c && d && e && f && g && h && i then 0 else 1

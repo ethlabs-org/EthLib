@@ -163,3 +163,40 @@ for name, spec in (("minimal", minimal), ("mainnet", mainnet)):
             bytes(spec.hash_tree_root(s)).hex(),
         )
 ```
+
+`captures.txt` compares the whole ring before and after a capture, including both untouched entries.
+Each preset runs three successive captures at different ring positions.
+The validator becomes active at epoch five and exits at epoch six.
+
+```python
+from types import SimpleNamespace
+
+from eth_consensus_specs.eip8453 import mainnet, minimal
+
+for name, spec in (("minimal", minimal), ("mainnet", mainnet)):
+    c = int(spec.AC_SNAPSHOT_CYCLE_LENGTH)
+    ring = spec.ACSnapshots(
+        data=[
+            spec.ACSnapshot(
+                weights=spec.ACWeights(data=[i]),
+                seed=spec.Bytes32(bytes([i]) * 32),
+                seed_epoch=20 + i,
+            )
+            for i in (1, 2, 3)
+        ]
+    )
+    validator = spec.Validator(
+        activation_epoch=5, exit_epoch=6, effective_balance=7 * spec.EFFECTIVE_BALANCE_INCREMENT
+    )
+    for k, epoch in enumerate((4, 5, 6), 1):
+        d = k * c - 1
+        state = SimpleNamespace(
+            dynasty=spec.Dynasty(d),
+            slot=spec.Slot(epoch * spec.SLOTS_PER_EPOCH),
+            validators=[validator],
+            ac_snapshots=ring,
+        )
+        before = ring.encode_bytes().hex()
+        spec.update_ac_snapshots(state)
+        print(name, c, d, epoch, before, ring.encode_bytes().hex())
+```
