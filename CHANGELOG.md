@@ -12,6 +12,10 @@ Not yet released.
 - `pq_le_of_usePreregistration_eq_none` (`Consensus/Proofs/Transition/Preregistrations.lean`) shows that a preregistration can reject a deposit request only from PQ onward.
   `processDepositRequest_ok` uses this fork bound in its rejection branch, where the pending deposits stay unchanged.
 
+- In Lean, `PqUncrossed first last` (`Consensus/Proofs/Transition/ForkBoundary.lean`) names a span of forks that does not cross into PQ: it ends before PQ, or it starts at PQ.
+  `PqUncrossed.of_lt_pq`, `PqUncrossed.of_pq_le` and `PqUncrossed.refl` give it, `PqUncrossed.suffix` and `PqUncrossed.prefix` keep it on the end and the start of a span, and `Run.pqUncrossed_suffix` and `Run.pqUncrossed_prefix` do so for runs.
+  The hypotheses `last.fork < .pq ∨ .pq ≤ first.fork` of the run lemmas now read `PqUncrossed first.fork last.fork`, which is the same proposition, so callers are unchanged.
+
 - In Lean, `upgradeToPq_builders` (`Consensus/Proofs/Transition/UpgradePq/Builders.lean`) states the builder registry after a successful upgrade to PQ, by the key migration rule of EIP-8530 (part of [#5566](https://github.com/ethereum/EthLib/issues/5566)).
   The registry keeps its length, and each builder keeps its position, version, execution address, balance and deposit epoch.
   A registration is eligible unless its data is the legacy key of a builder of the state.
@@ -30,6 +34,9 @@ Not yet released.
 - In Lean, `validatorPqData_getElem?` (`Consensus/Proofs/Transition/UpgradePq/Validators.lean`) gives the PQ data that each validator index takes at the upgrade to PQ (part of [#5566](https://github.com/ethereum/EthLib/issues/5566)).
   It is the data of the last registration for that index whose key is not the legacy key of a validator of the Heze state.
   With `upgradeToPq_validator`, it gives each validator after a successful upgrade from the registrations alone.
+
+- In Lean, `Execution/Proofs/Network/Pool.lean` adds `blobHashes_of_mayBroadcastWhole`: no transaction that a node may send whole carries blobs.
+  `Execution/Proofs/Transactions/Network.lean` adds the round trips of `BlobCarrier`, `checkCarriesBlobs_eq_ok_iff`, `hasNetworkForm_iff`, `validateNetwork_of_frame_nil` and `validateElided_of_frame_nil`, and `Execution/Proofs/Rpc/Submit.lean` shows that a frame transaction in the form of a block is never read as a network form (`startsWithList_of_decodeTransaction_frame`).
 
 - `Transactions/FrameFees.lean` adds `frameDisbursement_burned_le`, which shows that the escrow of a frame transaction covers its burn once its gas used is at most its maximum gas, and `frameDisbursement_sum_of_burned_le`, which splits such an escrow into the burn, the tip and the refund.
 
@@ -2166,6 +2173,14 @@ Not yet released.
   `BuilderKeysOfFork` (`Consensus/Proofs/Builders.lean`) says each builder fits the layout of its fork; `Frame`, `UpgradeFrame` and `Invariant` gain the field `builderKeysOfFork`, `Frame.of_registry` and `UpgradeFrame.of_carried` take it as a last argument, and `frame_setBuilders` and `frame_putBuilder` take a proof that the new builders fit.
   `reachable_builderKeysOfFork` gives the property for each state of a run from genesis, `upgradeToPq_builderKeysOfFork` across the upgrade to PQ, and `BeaconState.ofValue_toValue_of_keys` and `BeaconState.deserialize_serialize_of_keys` take it as a second hypothesis.
   `ProgressiveList.lawfulProjection` and `ProgressiveList.ofValue_toValue_of` give a progressive list of projection elements its laws.
+
+- A frame transaction of EIP-8141 with blobs travels in the network form of EIP-7594 from Hegotá, as a blob transaction does.
+  In Lean, `NetworkBlobTransaction.tx` is now a `BlobCarrier`, a blob transaction or a frame transaction; `NetworkBlobTransaction.ofItem` takes the type byte; `decodeNetwork` reads the type 6 from Hegotá (`hasNetworkForm`); `validateNetwork` and `validateElided` first run `checkCarriesBlobs`, which rejects a frame transaction without versioned hashes (new error `frameWithoutBlobs`, code 107).
+  `eth_sendRawTransaction` reads a frame transaction whose payload starts with a list as its network form, and rejects a frame transaction with blobs in the form of a block (new error `frameWithoutSidecar`, code 108).
+  `wireHash` hashes the network form of a frame transaction as the transaction without its blobs, and `mayBroadcastWhole` and `mayBroadcastWire` hold back a frame transaction with blobs.
+  `decodeNetwork_encodeNetwork` takes `hasNetworkForm fork w.tx.type`, `decodeNetwork_eq_ok_iff` states it, `getElem?_zero_of_decodeNetwork` gives the type of the transaction, `validateNetwork_eq_ok_iff` and `validateElided_eq_ok_iff` add `checkCarriesBlobs`, and the three `validateElided_of_*` lemmas take it; `wireHash_networkForm` takes the type 3 or 6; `decodeRawTransaction_eq_ok_iff` asks a plain transaction to carry no blobs, and `ChainView.sendRawTransaction_keccak` also excludes a first byte 6 followed by a list whose first item is a list (`startsWithList`, now shared with `wireHash`).
+  The Python `network_check` and `elided_check` accept the forks up to Hegotá.
+
 - In Lean, the PQ execution requests carry the validator and builder preregistrations of EIP-8205 and the voluntary exits, with request types `0x07`, `0x08` and `0x09`.
   `ExecutionRequests` has three new fields (`validatorPreregistrations`, `builderPreregistrations`, `voluntaryExits`), ten active SSZ fields from PQ, and the parser of the honest proposer and the gossip limits read them.
   The parent payload checks their counts, runs the preregistrations before the deposits (as consensus-specs#5942 proposes), and the voluntary exits last (`processVoluntaryExitRequest`); the new module `Transition/Preregistrations.lean` holds the preregistration rules, `usePreregistration` and `processPreregistrationExpiry`.
@@ -2183,6 +2198,12 @@ Not yet released.
   `applyTransactions_covers`, `applyBody_covers_transaction` and the transaction clause of `stateTransition_accessList_covers` (`Blocks/AccessListComplete.lean`) no longer ask for blocks with no frame transaction.
   They state the coverage of the transaction at each index with the new `RunCovered`: through `checkInclusion` and `processTransaction` before Hegotá or for a transaction other than a frame transaction, and through `checkFrameInclusion` and `processFrameTransaction` for a frame transaction.
   New: `applyFrameTransaction_covers`, `applyBodyTransaction_extends`, `applyBodyTransaction_runCovered` and `RunCovered.mono`.
+
+- In Lean, the nonce theorems of a block, its body and a run of blocks now cover the frame transactions of EIP-8141.
+  `applyTransactions_keepsNonces`, `applyTransactions_nonce_gt`, `applyTransactions_sender_nonceAbove`, `applyTransactions_nonce_lt`, `applyBody_keepsNonces`, `applyBody_nonce_gt`, `applyBody_sender_nonceAbove`, `applyBody_nonce_lt`, `ChainRun.nonce_lt` and `ChainRun.eq_of_nonce_eq` (`Blocks/Replay.lean`) no longer ask for blocks with no frame transaction.
+  A frame transaction lowers no nonce (`Transactions.processFrameTransaction_nonceLe`, new `Transactions/FrameNonceLe.lean`, with `Transactions.FrameNonceLe` and `Transactions.frameSteps_nonceLe`), and a transaction whose signature names a sender is no frame transaction (`recoverSender_not_frame`).
+  New: `applyFrameTransaction_keepsNonces` and `applyBodyTransaction_keepsNonces`.
+  `applyBody_exists_recoverSender` and `ChainRun.eq_of_transactionAt` keep the condition (`RunRegular` for a run): a frame transaction has no signature that names a sender.
 
 - In Lean, `stateTransition_eq_error_invalid` (`Blocks/NeverAborts.lean`) now covers the frame transactions of EIP-8141.
   It no longer asks for a block with no frame transaction; from Hegotá, a block with a frame transaction with nonce keys needs the nonce manager of EIP-8250 in the state before it (`nonceManager`, as for `stateTransition_ne_noAccount`).
