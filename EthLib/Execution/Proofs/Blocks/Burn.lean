@@ -331,33 +331,6 @@ theorem StartSystemCallsBurns.total_eq_zero_of_glamsterdam {env : BlockEnvironme
 
 /-! ## Frame transactions -/
 
-/-- The checks of a frame transaction compute its fees at the base fees of the block. -/
-private theorem checkFrameInclusion_frameFees {chainId : UInt64} {env : BlockEnvironment fork}
-    {used : BlockGas} {state : TransactionState} {tx : FrameTransactions.FrameTransaction}
-    {included : FrameIncluded fork}
-    (h : checkFrameInclusion chainId env used state tx = .ok included) :
-    frameFees tx included.validation.maxGas (baseFeeOf env) (blobGasPriceOf env) =
-      .ok included.fees := by
-  unfold checkFrameInclusion at h
-  split at h
-  · obtain ⟨validation, -, h⟩ := bind_ok_iff.mp h
-    obtain ⟨_, -, h⟩ := bind_ok_iff.mp h
-    obtain ⟨fees, hfees, h⟩ := bind_ok_iff.mp h
-    obtain ⟨_, -, h⟩ := bind_ok_iff.mp h
-    cases h
-    exact mapError_ok_iff.mp hfees
-  · cases h
-
-/-- A frame transaction that passes its checks has a maximum fee below `2^256`. -/
-private theorem checkFrameTransaction_maxFee_lt {chainId : UInt64}
-    {tx : FrameTransactions.FrameTransaction} {validation : FrameValidation}
-    (h : checkFrameTransaction fork chainId tx = .ok validation) :
-    tx.fees.maxFee < 2 ^ 256 := by
-  unfold checkFrameTransaction at h
-  split at h
-  · exact (validateFrameTransaction_ok (mapError_ok_iff.mp h)).2.2.2.1
-  · cases h
-
 /-- A frame transaction that enters the body lowers the supply by exactly the fees it burns.
 
 The fees are the growth of the burned wei of the body.
@@ -379,12 +352,9 @@ theorem applyFrameTransaction_supply {env : BlockEnvironment fork} {index : Nat}
   have hused : out.settlement.gasUsed ≤ included.validation.maxGas := by
     rw [checkFrameTransaction_maxGas valid]
     exact Transactions.processFrameTransaction_gasUsed_le run
-  have hreq := requiredMaxFee_le_maxCost fees
   have hcap := Nat.lt_of_le_of_lt (maxCost_le_maxFee fees) (checkFrameTransaction_maxFee_lt valid)
-  have hmul := Nat.mul_le_mul_right (baseFeeOf env) hused
-  have supply := processFrameTransaction_supply hfork run hcap (by
-    simp only [frameDisbursement, requiredMaxFee] at hreq ⊢
-    exact Nat.le_trans (Nat.add_le_add_right hmul _) hreq)
+  have supply := processFrameTransaction_supply hfork run hcap
+    (frameDisbursement_burned_le fees hused)
   -- The checks only add reads, so they keep the supply.
   have checked : included.state.supply = (TransactionState.ofBlock before.block).supply :=
     TransactionState.supply_eq_of_getAccountOptional

@@ -1,7 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.DirectSafety.Indices
-public import EthLib.Consensus.Proofs.DirectSafety.Signatures
+public import EthLib.Consensus.Proofs.DirectSafety.SignedSafety
 
 /-!
 # Accountable safety counted by index
@@ -21,7 +21,7 @@ open Base Cryptography.Bls
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 /-- The unslashed active indices of `x` whose key at `x` signed two different roots of conflicting
-objects, or whose headers carry two leanXMSS signatures.
+objects.
 
 They are the indices whose key at `x` is among the signers of conflicting objects. -/
 noncomputable def signedConflictIndices (config : Config) (genesisRoot : Root)
@@ -63,10 +63,11 @@ plus twice the larger drift of the two tails.
 
 Otherwise SHA-256 collides in the root of a header of the runs, or a header or state has root zero.
 
-The hypotheses are those of the form keyed by BLS key. -/
+The hypotheses are those of the form keyed by BLS key; both runs end before PQ. -/
 theorem accountable_safety_indices {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
+    (earlyA : a.fork < .pq) (earlyB : b.fork < .pq)
     (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
     (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
     (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
@@ -78,8 +79,10 @@ theorem accountable_safety_indices {g x a b : ForkedBeaconState preset}
           (derivedDrift b.state.finalizedCheckpoint.epoch.toNat right) ∨
       HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects) := by
   have unique := shared.pubkeysDistinct genesis
-  rw [← stake_unslashedKeys unique, ← stake_accountableKeys shared left right unique]
-  exact accountable_safety shared left right parameters genesis enoughA enoughB ordered conflict
+    (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) earlyA)
+  rw [← stake_unslashedKeys unique, ← stake_accountableKeys shared left right earlyA earlyB unique]
+  exact accountable_safety shared left right parameters genesis earlyA earlyB enoughA enoughB
+    ordered conflict
 
 /-- Direct accountable safety in its one-third form, counted by index.
 
@@ -87,10 +90,12 @@ The accountable indices hold at least a third of the unslashed active stake at `
 
 Otherwise SHA-256 collides in the root of a header of the runs, or a header or state has root zero.
 
-The hypotheses are those of the one-third form keyed by BLS key. -/
+The hypotheses are those of the one-third form keyed by BLS key; both runs end before PQ.
+-/
 theorem accountable_safety_third_indices {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
+    (earlyA : a.fork < .pq) (earlyB : b.fork < .pq)
     (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
     (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
     (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
@@ -108,9 +113,10 @@ theorem accountable_safety_third_indices {g x a b : ForkedBeaconState preset}
         3 * Models.stake (indexWeight x.state) (accountableIndices shared left right) ∨
       HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects) := by
   have unique := shared.pubkeysDistinct genesis
-  rw [← stake_unslashedKeys unique, ← stake_accountableKeys shared left right unique]
-  exact accountable_safety_third shared left right parameters genesis enoughA enoughB ordered
-    conflict stableA stableB
+    (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) earlyA)
+  rw [← stake_unslashedKeys unique, ← stake_accountableKeys shared left right earlyA earlyB unique]
+  exact accountable_safety_third shared left right parameters genesis earlyA earlyB enoughA
+    enoughB ordered conflict stableA stableB
 
 /-- Direct accountable safety for the signers of conflicting objects, counted by index.
 
@@ -143,6 +149,7 @@ theorem accountable_safety_signed_indices {g x a b : ForkedBeaconState preset}
       HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects) ∨
       SigningEvidence (shared.append left) (shared.append right) := by
   have unique := shared.pubkeysDistinct genesis
+    (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) beforeA)
   rw [← stake_unslashedKeys unique, ← stake_signedConflictKeys unique]
   exact accountable_safety_signed shared left right parameters genesis enoughA enoughB ordered
     conflict beforeA beforeB aggregate single
@@ -184,6 +191,7 @@ theorem accountable_safety_signed_third_indices {g x a b : ForkedBeaconState pre
       HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects) ∨
       SigningEvidence (shared.append left) (shared.append right) := by
   have unique := shared.pubkeysDistinct genesis
+    (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) beforeA)
   rw [← stake_unslashedKeys unique, ← stake_signedConflictKeys unique]
   exact accountable_safety_signed_third shared left right parameters genesis enoughA enoughB
     ordered conflict beforeA beforeB aggregate single stableA stableB

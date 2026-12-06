@@ -1203,6 +1203,7 @@ private theorem partialsEpochFrameLaws : EpochFrameLaws (@PartialsSame preset fo
   proposerLookahead _ _ := fun _ => rfl
   ptcWindow _ _ := fun _ => rfl
   aggregationWindow _ _ := fun _ => rfl
+  preregistrations _ _ _ := fun _ => rfl
 
 /-- From Altair, the epoch transition keeps the queue. -/
 private theorem partialsSame_processEpoch (altair : .altair ≤ fork)
@@ -1510,12 +1511,16 @@ private theorem parent_queueAppend {fork : Fork} {s t : BeaconState preset fork}
     (ok : processParentExecutionPayload config checks s gloas body = .ok t) :
     QueueAppend s t := by
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
-    ⟨-, settled, deposited, withdrawn, consolidated, builderDeposited, exited, _, _, bits,
-      settledOk,
-      depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, settled, validatorRecords, builderRecords, deposited, withdrawn, consolidated,
+      builderDeposited, exited, validatorRegistrations, builderRegistrations, requested, bits,
+      settledOk, -, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, -,
+      requestedOk, -, rfl⟩
   · exact .of_same (PartialsSame.refl _)
   have settledEq := settleParentPayment_eq settledOk
-  have settledSame : PartialsSame s settled := fun _ => by rw [settledEq]
+  -- The preregistrations change only their records.
+  have settledSame : PartialsSame s { settled with
+      validatorPreregistrations := validatorRecords
+      builderPreregistrations := builderRecords } := fun _ => by rw [settledEq]
   have settledSlot : settled.slot = s.slot := by rw [settledEq]
   have deposits := PartialsSame.foldlM (fun _ _ _ called =>
     .of_frame fun e => depositRequest_departureQueues e called) depositsOk
@@ -1534,11 +1539,21 @@ private theorem parent_queueAppend {fork : Fork} {s t : BeaconState preset fork}
     PartialsSame.foldlM (fun _ _ _ called => by
       obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders called
       exact PartialsSame.refl _) exitsOk
+  -- From PQ a voluntary exit request starts an exit, which keeps the queue.
+  have voluntary : PartialsSame exited requested :=
+    PartialsSame.trans (fun _ => rfl) <| processParentVoluntaryExits_rel (state := { exited with
+      validatorPqRegistrations := validatorRegistrations
+      builderPqRegistrations := builderRegistrations }) PartialsSame PartialsSame.refl
+      (fun one two => one.trans two) (fun called => by
+        rcases voluntaryExitRequest_cases called with rfl | ⟨_, _, _, exitOk⟩
+        · exact PartialsSame.refl _
+        · exact partialsSame_initiateValidatorExit exitOk) requestedOk
   have withdrawnSlot := (BlockFrame.foldlM
     (fun _ _ _ called => frame_processWithdrawalRequest called) withdrawalsOk).slot
   exact ((QueueAppend.of_same (settledSame.trans deposits)).trans withdrawals (by
     simp only [getCurrentEpoch, depositedSlot, settledSlot]; exact UInt64.le_refl _)).trans
-    (.of_same (consolidations.trans (builders.trans (exits.trans fun _ => rfl)))) (by
+    (.of_same (consolidations.trans (builders.trans (exits.trans
+      (voluntary.trans fun _ => rfl))))) (by
       simp only [getCurrentEpoch, withdrawnSlot, depositedSlot, settledSlot]
       exact UInt64.le_refl _)
 
@@ -2049,7 +2064,7 @@ private theorem run_floor {x y : ForkedBeaconState preset} (tail : Run config ch
       clearLast
     have clearMiddle := unslashed_before (Step.slot ok).slashedPersistence clearLast
     have withinMiddle : middle.state.RegistryWithinLimit :=
-      Nat.le_trans (Run.nil.snoc (.slot ok)).registryLifecycle.size_le withinLast
+      Nat.le_trans (Run.nil.snoc (.slot ok)).validators_size_le withinLast
     subst lastEq
     obtain ⟨extra, floor, paid, single⟩ :=
       ih withinMiddle (epochNext.symm.trans epochLast) clearMiddle
@@ -2089,7 +2104,7 @@ private theorem scores_of_same_epoch {x y : ForkedBeaconState preset}
       (w.state.inactivityScores aw).data[i]? = (x.state.inactivityScores ax).data[i]?)
     (fun _ => rfl)
     (fun _ _ _ ok pre ih aw => by
-      have grows := Nat.lt_of_lt_of_le inside pre.registryLifecycle.size_le
+      have grows := Nat.lt_of_lt_of_le inside pre.validators_size_le
       rw [scoreKept_processBlock (applySignedBlock_ok ok).2.1 grows aw]
       exact ih aw)
     (fun _ _ lastEq cachedOk _ ih aw => by
@@ -2250,7 +2265,9 @@ private theorem fall_credit_arith {EB after gRewarded gTrue gSub gLow c credit q
 
 /-- The fall of the effective balance of a voter that is never slashed, over the end of an epoch.
 
-Such a voter falls by at most a computed bound, plus a term when it was credited more. -/
+Such a voter falls by at most a computed bound, plus a term when it was credited more.
+
+The epoch must be before PQ, whose upgrade lowers the exit epochs of unregistered validators. -/
 theorem effectiveFall_le
     -- The epoch starts at `R`, right after its epoch transition.
     --
@@ -2273,7 +2290,9 @@ theorem effectiveFall_le
     (callEpoch : getCurrentEpoch P.state = getCurrentEpoch R.state)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
     (single : boundary.blockCount ≤ 1) {m n : ℕ} (counted : boundary.blockCount + m ≤ n)
-    (credit : ValidatorIndex → ℕ) :
+    (credit : ValidatorIndex → ℕ)
+    -- The epoch is before PQ, whose upgrade lowers the exit epochs of unregistered validators.
+    (early : P.fork < .pq) :
     -- Every read is at `P`, except the queue of partial withdrawals, which is read at `T`.
     let state := P.state
     let epoch := getCurrentEpoch state
@@ -2363,10 +2382,10 @@ theorem effectiveFall_le
     Run.fork_eq_of_same_epoch tailP (callEpoch.trans boundaryEpoch.symm)
   have ZT : z.fork = T.fork := Run.fork_eq_of_same_epoch toZ zEpoch
   -- The registries on the branch of `y` are within the limit.
-  have withinT : T.state.RegistryWithinLimit := Nat.le_trans tailS.registryLifecycle.size_le within
+  have withinT : T.state.RegistryWithinLimit := Nat.le_trans tailS.validators_size_le within
   have withinZ : z.state.RegistryWithinLimit :=
-    Nat.le_trans (Run.nil.snoc (.slot edge)).registryLifecycle.size_le
-      (Nat.le_trans fromZ'.registryLifecycle.size_le within)
+    Nat.le_trans (Run.nil.snoc (.slot edge)).validators_size_le
+      (Nat.le_trans fromZ'.validators_size_le within)
   -- What every state of the epoch reads like the state `R`.
   have readsAt : ∀ {w : ForkedBeaconState preset} (run : Run config checks R w),
       getCurrentEpoch w.state = getCurrentEpoch R.state →
@@ -2379,11 +2398,12 @@ theorem effectiveFall_le
       ∀ i, isActiveAt w.state (getCurrentEpoch R.state) i =
         isActiveAt R.state (getCurrentEpoch R.state) i :=
     fun run same => ⟨⟨Run.fork_eq_of_same_epoch run same,
-        (validatorKeys_prefix_and_distinct_of_chainSteps run.chainSteps).1,
+        (validatorKeys_prefix_and_distinct_of_chainSteps run.chainSteps
+          (run.within_of_same_epoch same)).1,
         fun altair altair' => Run.currentSyncCommittee_eq_of_same_epoch run same altair.1
           altair'.1 altair.2⟩,
-      run.effectiveKept_of_same_epoch same, run.registryLifecycle.size_le,
-      fun i => activeKept_of_chainSteps run.chainSteps _
+      run.effectiveKept_of_same_epoch same, run.validators_size_le,
+      fun i => activeKept_of_chainSteps run.chainSteps (run.within_of_same_epoch same) _
         (getCurrentEpoch_le_activityFixedEpoch _) i⟩
   obtain ⟨⟨-, keysP, committeeP⟩, keptP, growsP, activeP⟩ :=
     readsAt (boundary.append tailP) callEpoch
@@ -2392,7 +2412,7 @@ theorem effectiveFall_le
       getCurrentEpoch w.state = getCurrentEpoch R.state →
       getTotalActiveBalance w.state = getTotalActiveBalance R.state :=
     fun run same => DirectSafety.total_active_congr
-      ((activeKept_of_chainSteps run.chainSteps).mono
+      ((activeKept_of_chainSteps run.chainSteps (run.within_of_same_epoch same)).mono
         (getCurrentEpoch_le_activityFixedEpoch _)) same
       (run.effectiveKept_of_same_epoch same)
   have totalP : getTotalActiveBalance state = getTotalActiveBalance R.state :=
@@ -2596,13 +2616,14 @@ theorem effectiveFall_le
       rw [z'Epoch, zEpochR]; exact next
     have holdsZ : PendingConsolidationInvariant config z.state :=
       fun electra => Run.pendingConsolidation_invariant histZ genesis electra delayPos
+        (by rw [ZT, ← PT]; exact early)
     obtain ⟨cached, justified, scored, rewarded, cachedOk, justifiedOk, scoredOk, rewardedOk,
       fallZ⟩ := crossing_fall edge withinZ nextZ bands holdsZ invZ.balancesMatch delayPos
         foundZ activeZ (clearZ valZ foundZ) capZ
     rw [effZ] at fallZ
     -- The effective balance stays through the next epoch.
     have insideZ' : v.toNat < z'.state.validators.data.size :=
-      Nat.lt_of_lt_of_le insideZ (Run.nil.snoc (.slot edge)).registryLifecycle.size_le
+      Nat.lt_of_lt_of_le insideZ (Run.nil.snoc (.slot edge)).validators_size_le
     have yEff : effectiveAt y v.toNat = effectiveAt z' v.toNat :=
       fromZ'.effectiveKept_of_same_epoch z'Epoch.symm v.toNat insideZ'
     -- The state that the rewards read is the last state of the epoch, after justification.
@@ -2679,7 +2700,7 @@ theorem effectiveFall_le
         have scoreJ :
             (((justified.inactivityScores altairZ).data[v.toNat]?).map (·.toNat)).getD 0 =
               score v.toNat := by
-          have insideT := Nat.lt_of_lt_of_le insideR boundary.registryLifecycle.size_le
+          have insideT := Nat.lt_of_lt_of_le insideR boundary.validators_size_le
           have zScore := scores_of_same_epoch toZ zEpoch insideT altairT altairZ
           have pScore := scores_of_same_epoch tailP (callEpoch.trans boundaryEpoch.symm)
             insideT altairT altairP

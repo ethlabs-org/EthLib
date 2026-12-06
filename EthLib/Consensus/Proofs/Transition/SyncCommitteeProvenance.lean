@@ -132,13 +132,17 @@ private theorem processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     (ok : Consensus.processParentExecutionPayload config checks state gloas body = .ok after) :
     SameSyncCommittees state after := by
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, settled, validatorRecords, builderRecords, _, _, _, _, exited, validatorRegistrations,
+      builderRegistrations, _, _, settledOk, -, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, -, requestedOk, -, rfl⟩
   · exact .refl _
   · have first : SameSyncCommittees state settled := by
       rw [settleParentPayment_eq settledOk]
       exact ⟨rfl, rfl, rfl⟩
     have kept := first.trans <|
+      (show SameSyncCommittees settled { settled with
+        validatorPreregistrations := validatorRecords
+        builderPreregistrations := builderRecords } from ⟨rfl, rfl, rfl⟩).trans <|
       (of_writes <| (WritesRegistry.laws.foldlM
         (fun _ _ _ ok => writesRegistry_processDepositRequest ok) depositsOk).trans <|
         (WritesRegistry.laws.foldlM
@@ -146,7 +150,12 @@ private theorem processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
         WritesRegistry.laws.foldlM
           (fun _ _ _ ok => writesRegistry_processConsolidationRequest ok) consolidationsOk).trans <|
       (foldlM (fun _ _ _ ok => processBuilderDepositRequest ok) buildersOk).trans <|
-      foldlM (fun _ _ _ ok => processBuilderExitRequest ok) exitsOk
+      (foldlM (fun _ _ _ ok => processBuilderExitRequest ok) exitsOk).trans <|
+      (show SameSyncCommittees exited { exited with
+        validatorPqRegistrations := validatorRegistrations
+        builderPqRegistrations := builderRegistrations } from ⟨rfl, rfl, rfl⟩).trans <|
+      processParentVoluntaryExits_rel SameSyncCommittees .refl (fun one two => one.trans two)
+        (fun ok => of_writes (writesRegistry_processVoluntaryExitRequest ok)) requestedOk
     exact kept
 
 private theorem applyExpectedWithdrawals {capella : .shapella ≤ fork}
@@ -706,6 +715,9 @@ private theorem stage_same (altair : .altair ≤ fork) {k : EpochStage}
       exact ⟨rfl, rfl, rfl⟩
     · subst edge
       exact ⟨rfl, rfl, rfl⟩
+  case preregistrationExpiry =>
+    obtain ⟨_, _, rfl⟩ := EpochStage.edge_preregistrationExpiry edge
+    exact ⟨rfl, rfl, rfl⟩
 
 /-- Every epoch stage but the committee update keeps both committees. -/
 private theorem stage_keeps (altair : .altair ≤ fork) {k : EpochStage}
@@ -880,6 +892,10 @@ private theorem processEpochStep
         fun _ => keeps nofun⟩
     · subst edge
       exact CommitteeStep.refl _
+  case preregistrationExpiry =>
+    obtain ⟨_, _, rfl⟩ := EpochStage.edge_preregistrationExpiry edge
+    exact ⟨fun held => held.transfer ⟨rfl, rfl⟩ (List.prefix_refl _) life, slot,
+      fun _ => keeps nofun⟩
 
 /-- An epoch keeps committee provenance through registry changes, rotation and the new draw.
 
@@ -990,7 +1006,6 @@ private theorem advanceSlotStep (ok : Consensus.advanceSlot config checks state 
     apply (cachedKeys holds).transfer (after := { epoched with slot := next })
       ⟨rfl, rfl⟩ (List.prefix_refl _) (.of_data rfl) ?_
     rw [sameEpoch, cachedEpoch]
-    exact Nat.le_refl _
 
 /-- A slot updates committees only through the epoch transition. -/
 private theorem advanceSlot (holds : SyncCommitteeKeys state)
@@ -1040,6 +1055,7 @@ private theorem upgradeToElectra {checks : SignatureChecks} {pre : BeaconState p
     (config := config) (checks := checks)
     (post := ⟨⟨.pectra, post⟩, by change Fork.dencun < Fork.pectra; decide⟩)
     (by simp [Consensus.upgradeNext, ok, Functor.map, Except.map])
+    (show Fork.pectra < .pq by decide)
   simp only [Consensus.upgradeToElectra, bind_ok_iff] at ok
   obtain ⟨_, _, _, _, _, _, _, _, _, queued, compounded⟩ := ok
   have same := (SameSyncCommittees.foldlM
@@ -1111,6 +1127,12 @@ private theorem upgradeNextStep {pre : ForkedBeaconState preset}
     obtain ⟨_, upgraded, rfl⟩ := ok
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact ⟨fun holds _ => holds (by dsimp; decide), fun _ _ => ⟨rfl, rfl⟩⟩
+  case hegota =>
+    simp only [Consensus.upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+    obtain ⟨_, -, rfl⟩ := ok
+    -- PQ has no sync committees.
+    exact ⟨fun _ altair => absurd altair.2 (Nat.lt_irrefl _),
+      fun altair _ => absurd altair.2 (Nat.lt_irrefl _)⟩
   all_goals simp only [Consensus.upgradeNext] at ok; cases ok
 
 /-- Each upgrade either samples the first committees or carries their keys into the new registry. -/

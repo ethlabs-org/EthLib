@@ -283,6 +283,9 @@ private theorem Sized.of_action {stage : EpochStage} {s t : BeaconState preset f
       exact shaped.of_eq
     · subst edge
       exact shaped
+  case preregistrationExpiry =>
+    obtain ⟨_, _, rfl⟩ := EpochStage.edge_preregistrationExpiry edge
+    exact shaped.of_eq
 
 /-- One epoch keeps the facts of the shape other than the caps. -/
 private theorem processEpoch_sized (computed : processEpoch config checks state = .ok after)
@@ -470,6 +473,12 @@ theorem upgradeNext_shaped {pre : ForkedBeaconState preset}
     dsimp only at shaped capped matched ⊢
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact shaped.of_carried capped matched (by decide) (by decide) rfl rfl rfl rfl
+      (fun _ c member => ⟨by decide, member⟩)
+  · obtain ⟨_, upgraded, rfl⟩ := computed
+    dsimp only at shaped capped matched ⊢
+    have size := upgradeToPq_validators_size upgraded
+    obtain ⟨_, _, _, _, -, -, -, -, rfl⟩ := upgradeToPq_ok_iff.mp upgraded
+    exact shaped.of_carried capped matched (by decide) (by decide) size rfl rfl rfl
       (fun _ c member => ⟨by decide, member⟩)
 
 /-- The upgrades due at a slot keep the shape of the state, under the same conditions. -/
