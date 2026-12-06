@@ -7,11 +7,13 @@ public import EthLib.Consensus.Transition.UpgradePq
 
 The builders of the PQ state that the upgrade of a Heze state returns, position by position.
 
-[EIP-8530] states the rule: a builder that registered takes its leanXMSS key.
+[EIP-8530] states the rule: a builder with an eligible registration takes its leanXMSS key.
 
-A builder that did not register takes the key derived from its BLS key.
+A registration is eligible unless its data is the legacy key of a builder of the state.
 
-Its withdrawable epoch is capped at the current epoch of the state being upgraded.
+A builder without an eligible registration takes the key derived from its BLS key.
+
+Its withdrawable epoch is then capped at the current epoch of the state being upgraded.
 
 [EIP-8530]: https://github.com/ethereum/EIPs/blob/94433ac718cc93de3a0cc1ce674c019ccd4d1d5f/EIPS/eip-8530.md#key-migration
 -/
@@ -83,11 +85,13 @@ private theorem upgradeToPq_builders_eq {config : Config} {pre : BeaconState pre
 
 Each builder keeps its position, version, execution address, balance and deposit epoch.
 
-A registration for its key counts unless its data is the legacy key of a builder of the state.
+A registration for its key is eligible unless its data is the legacy key of a builder of the state.
 
-With one, it takes the request form of the last one's key, and keeps its withdrawable epoch.
+The builder takes the request form of its last eligible registration's key.
 
-Otherwise it takes the request form of the key derived from its BLS key.
+It then keeps its withdrawable epoch.
+
+Without an eligible registration, it takes the request form of the key derived from its BLS key.
 
 Its withdrawable epoch is then capped at the current epoch of the state being upgraded.
 
