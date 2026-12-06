@@ -425,6 +425,7 @@ public import EthLib.Consensus.Proofs.Transition.UpgradePq
 public import EthLib.Consensus.Proofs.Transition.UpgradePq.BuilderPayments
 public import EthLib.Consensus.Proofs.Transition.UpgradePq.Builders
 public import EthLib.Consensus.Proofs.Transition.UpgradePq.PendingDeposits
+public import EthLib.Consensus.Proofs.Transition.UpgradePq.Validators
 public import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 public import EthLib.Consensus.Proofs.Transition.ValidatorKeys
 public import EthLib.Consensus.Proofs.Transition.ValidatorStep

@@ -15,6 +15,9 @@ Not yet released.
   A builder with an eligible registration takes the key of its last one.
   A builder without an eligible registration takes the key derived from its BLS key.
   Its withdrawable epoch is then capped at the current epoch of the state being upgraded.
+- In Lean, `validatorPqData_getElem?` (`Consensus/Proofs/Transition/UpgradePq/Validators.lean`) gives the PQ data that each validator index takes at the upgrade to PQ (part of [#5566](https://github.com/ethereum/EthLib/issues/5566)).
+  It is the data of the last registration for that index whose key is not the legacy key of a validator of the Heze state.
+  With `upgradeToPq_validator`, it gives each validator after a successful upgrade from the registrations alone.
 
 - `Transactions/FrameFees.lean` adds `frameDisbursement_burned_le`, which shows that the escrow of a frame transaction covers its burn once its gas used is at most its maximum gas, and `frameDisbursement_sum_of_burned_le`, which splits such an escrow into the burn, the tip and the refund.
 
@@ -2125,6 +2128,15 @@ Not yet released.
 
 ### Changes that break callers
 
+- In Lean, PQ stops serving the four light client protocols and drops the sync committee subnets from the metadata and the node record, since EIP-8530 removes the sync committees and the light client protocol built on them.
+  `ReqRespProtocol.removedAt?` names the fork that removes a protocol, and `ReqRespProtocol.versions` lists the light client protocols from Altair until PQ; `mem_protocolIds_of_le` takes the hypothesis that the later fork keeps the protocol, and `not_mem_protocolIds_of_removed` shows that no fork from the removal has an ID of it.
+  PQ adds version 4 of the metadata protocol (`metadataFork 4 = some .pq`), and the `syncnets` field of `MetaData` becomes `During .altair .pq`.
+  A response chunk whose digest names PQ or a later fork fails for a light client protocol: `ReqRespProtocol.typedAt` replaces the first-fork check in `decodeChunkAtFork`, `decodeChunkAtFork_eq_ok` and `decodeChunkAtFork_response`.
+  `ConsensusKey.removedAt?` names the fork that removes a node record entry, and `ConsensusKey.existsAt` tells whether an entry exists at a fork.
+  `keysAt` lists `syncnets` from Altair until PQ, `readAt` reads it and `consensusPairs` writes it in the same range, and `readEntries_consensusPairs` states it.
+  `keysAt_mono` takes the hypothesis that the later fork keeps the key, and `readAt_absent`, `readAt_removed`, `readEntries_syncnets_of_pq` and `lookup_syncnets_of_consensusPairs` are new.
+  From PQ, the gossip size limits of aggregates, attester slashings and bids are their PQ preset values (`sizeLimit_beaconAggregateAndProof_of_pq`, `sizeLimit_attesterSlashing_of_pq`, `sizeLimit_executionPayloadBid_of_pq`).
+
 - In Lean, the PQ execution requests carry the validator and builder preregistrations of EIP-8205 and the voluntary exits, with request types `0x07`, `0x08` and `0x09`.
   `ExecutionRequests` has three new fields (`validatorPreregistrations`, `builderPreregistrations`, `voluntaryExits`), ten active SSZ fields from PQ, and the parser of the honest proposer and the gossip limits read them.
   The parent payload checks their counts, runs the preregistrations before the deposits (as consensus-specs#5942 proposes), and the voluntary exits last (`processVoluntaryExitRequest`); the new module `Transition/Preregistrations.lean` holds the preregistration rules, `usePreregistration` and `processPreregistrationExpiry`.
@@ -2134,6 +2146,14 @@ Not yet released.
   `processDepositRequest_ok` now says the deposit is queued or, from PQ, the queue is unchanged, and its result may also write the validator preregistrations; `processDepositRequest_pendingDeposits_of_lt_pq` keeps the plain push before PQ, and `processDepositRequest_of_fusaka` matches on `usePreregistration`.
   `processEpoch_randaoCut`, `EpochTrace.through_effectiveBalances` and `processEpochAltair_eq_epochBeforePayments_bind` have the expiry stage (new constructor `EpochStage.preregistrationExpiry`, last of `tailStages`), `EpochBaseLaws` a `preregistrations` law, `ExecutionRequests.NoneFrom` and `VoterStep.of_plain` also cover voluntary exit requests, and `RegistryWrites` records the validator preregistrations.
   `Proofs/Transition/RequestKeys.lean` proves that, from PQ, a legacy request key matches no validator and any other key finds the validator whose leanXMSS key is its last 32 bytes, as the legacy-key early return of the rules requires; `parentRequestsRoot_toFork_pq` proves that the requests of a Heze parent, converted to PQ, meet the root of the parent bid.
+
+- In Lean, the no-account theorems of a block and its body now cover the frame transactions of EIP-8141.
+  `applyBody_ne_noAccount` and `stateTransition_ne_noAccount` (`Blocks/NoAccount.lean`) no longer ask for blocks with no frame transaction.
+  From Hegotá, a block with a frame transaction with nonce keys needs a nonce or code at the nonce manager of EIP-8250 in the state before it (`nonceManager`, as for the rebuild); `applyBody_ne_noAccount` now takes the start state before that hypothesis.
+  Without it the theorem is false: an approval with nonce keys writes the slots of the nonce manager, and aborts for no account when it has none.
+  `Evm.processMessage_ne_noAccount` and `Evm.processCreateMessage_ne_noAccount` take `Evm.ApproveHosted` in place of a message of no frame transaction: keyed nonces find the nonce manager settled.
+  `Transactions.FrameSteps.FrameAborts` records that an approval aborts only for nonce keys, on a state of the property where the nonce manager has no account.
+  New: `Evm.ApproveHosted` (with `of_none` and `mono`), `Evm.ApproveAbsent`, `Evm.step_eq_error_state_of_ready`, `Evm.attemptApproval_aborted_absent`, `Evm.foldlM_setStorage_absent`, `Transactions.FrameSteps.defaultVerifyCode_aborted_absent`, `Transactions.FrameHasNonceOrCode`, `Transactions.processFrameTransaction_ne_noAccount` and the theorems that a transaction, a frame transaction and each step of a body before the withdrawals keep each nonce or code (`Transactions/KeepsNonceOrCode.lean`, `Transactions/FrameNoAccount.lean`, `Blocks/KeepsNonceOrCode.lean`); `Transactions.hosts_prepareFirstFrame` and `Transactions.hasNonceOrCode_prepareFirstFrame` are now public.
 
 - In Lean, six error theorems of a block and its body now cover the frame transactions of EIP-8141, and take no new hypothesis.
   `stateTransition_systemCallFailed` and `stateTransition_ne_systemCallFailed_state` (`Blocks/Halts.lean`), `applyBody_ne_insufficientBalance` and `stateTransition_ne_insufficientBalance` (`Blocks/Funded.lean`), and `applyBody_aborted` and `stateTransition_aborted` (`Blocks/StateAborts.lean`) no longer ask for blocks with no frame transaction.
