@@ -36,7 +36,8 @@ private theorem size_of_mapIdxM_ok {α β ε : Type} (xs : Array α) (f : Nat �
     simp only [Array.size_push] at length
     omega
 
-private theorem migratedQueue {pre : BeaconState preset .hegota} {validators : Array Validator}
+private theorem mapM_migrated_eq_computePendingDeposits {pre : BeaconState preset .hegota}
+    {validators : Array Validator}
     (sameSize : pre.validators.data.size = validators.size) :
     (pre.pendingDeposits (by decide)).data.mapM (m := Option) (fun deposit =>
       match pre.validators.data.findIdx? (fun v => v.pubkey == deposit.pubkey) with
@@ -70,8 +71,9 @@ private theorem migratedQueue {pre : BeaconState preset .hegota} {validators : A
 
 /-- After a successful PQ upgrade, each pending deposit keeps its position and non-key fields.
 
-A matching old key selects the first validator with that key. The deposit then names the
-corresponding post-state XMSS key after 16 zero bytes. An unmatched deposit stays unchanged. -/
+A matching old key selects the first validator with that key.
+The deposit then names the corresponding post-state XMSS key after 16 zero bytes.
+An unmatched deposit stays unchanged. -/
 theorem upgradeToPq_pendingDeposits (config : Config) (pre : BeaconState preset .hegota)
     (post : BeaconState preset .pq) (upgraded : upgradeToPq config pre = .ok post) :
     (pre.pendingDeposits (by decide)).data.mapM (m := Option) (fun deposit =>
@@ -88,6 +90,7 @@ theorem upgradeToPq_pendingDeposits (config : Config) (pre : BeaconState preset 
   obtain ⟨withdrawals, _, rest⟩ := Base.bind_ok_iff.mp rest
   obtain ⟨window, _, done⟩ := Base.bind_ok_iff.mp rest
   cases done
-  exact migratedQueue (pre := pre) (validators := validators) (size_of_mapIdxM_ok _ _ made)
+  exact mapM_migrated_eq_computePendingDeposits (pre := pre) (validators := validators)
+    (size_of_mapIdxM_ok _ _ made)
 
 end EthLib.Consensus
