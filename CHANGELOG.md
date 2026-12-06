@@ -9,6 +9,10 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `upgradeToPq_pendingDeposits` gives the pending deposit queue after a successful PQ upgrade.
+  A deposit for an existing key takes the prefixed XMSS key of the first matching validator; other deposits keep their keys.
+  The queue order, withdrawal credentials, amounts, signatures and slots stay unchanged.
+
 - In Lean, `computeAggregationCommitteeOf_first_at_cap` (`Consensus/Proofs/AggregationCommittee.lean`) concerns the aggregation committees of EIP-8530 (part of [#5566](https://github.com/ethereum/EthLib/issues/5566)).
   A first member of a beacon committee at the cap of the draw is the first member of a computed aggregation committee, for every seed.
   The cap is `MAX_EFFECTIVE_BALANCE_ELECTRA` from Electra, so a validator at the 32 ETH cap of its credential does not qualify.
