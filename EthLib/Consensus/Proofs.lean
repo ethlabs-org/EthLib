@@ -208,6 +208,7 @@ public import EthLib.Consensus.Proofs.HonestContributionSignatures
 public import EthLib.Consensus.Proofs.HonestSlotAggregate
 public import EthLib.Consensus.Proofs.HonestValidator
 public import EthLib.Consensus.Proofs.HonestProposer
+public import EthLib.Consensus.Proofs.HonestVrf
 public import EthLib.Consensus.Proofs.LightClient.Accountable
 public import EthLib.Consensus.Proofs.LightClient.Authenticate
 public import EthLib.Consensus.Proofs.LightClient.BestUpdates
@@ -329,6 +330,8 @@ public import EthLib.Consensus.Proofs.Transition.PaymentReleaseWithdrawals
 public import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 public import EthLib.Consensus.Proofs.Transition.PendingTail
 public import EthLib.Consensus.Proofs.Transition.PqRegistrations
+public import EthLib.Consensus.Proofs.Transition.Preregistrations
+public import EthLib.Consensus.Proofs.Transition.RequestKeys
 public import EthLib.Consensus.Proofs.Transition.ProposerBalance
 public import EthLib.Consensus.Proofs.Transition.ProposerLookahead
 public import EthLib.Consensus.Proofs.Transition.RegisteredDeposits
@@ -417,6 +420,8 @@ public import EthLib.Consensus.Proofs.Transition.Totality.SyncCommittee
 public import EthLib.Consensus.Proofs.Transition.Totality.UpgradeNext
 public import EthLib.Consensus.Proofs.Transition.Totality.Upgrades
 public import EthLib.Consensus.Proofs.Transition.Upgrade
+public import EthLib.Consensus.Proofs.Transition.UpgradeHysteresis
+public import EthLib.Consensus.Proofs.Transition.UpgradePq
 public import EthLib.Consensus.Proofs.Transition.UpgradePq.BuilderPayments
 public import EthLib.Consensus.Proofs.Transition.UpgradePq.Validators
 public import EthLib.Consensus.Proofs.Transition.ValidatorCaps

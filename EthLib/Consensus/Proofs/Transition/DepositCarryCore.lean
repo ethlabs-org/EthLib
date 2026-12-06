@@ -92,6 +92,7 @@ theorem depositCarryLaws : EpochStepLaws (fork := fork) (preset := preset)
   proposerLookahead _ _ := rfl
   ptcWindow _ _ := rfl
   aggregationWindow _ _ := rfl
+  preregistrations _ _ _ := rfl
 
 /-- Every epoch stage other than the pending deposits keeps the deposit balance to consume. -/
 theorem EpochStage.Edge.depositCarry {stage : EpochStage}
@@ -158,6 +159,8 @@ private theorem kept_upgradeNext {s : ForkedBeaconState preset}
     exact False.elim (Nat.lt_irrefl _ early)
   · obtain ⟨_, _, rfl⟩ := ok
     exact False.elim ((by decide : ¬Fork.hegota < Fork.glamsterdam) early)
+  · obtain ⟨_, _, rfl⟩ := ok
+    exact False.elim ((by decide : ¬Fork.pq < Fork.glamsterdam) early)
 
 theorem depositCarry_processUpgrades {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t) (early : t.fork < .glamsterdam) :

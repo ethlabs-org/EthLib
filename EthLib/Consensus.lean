@@ -101,6 +101,7 @@ public import EthLib.Consensus.HonestBuilder
 public import EthLib.Consensus.HonestAggregation
 public import EthLib.Consensus.HonestValidator
 public import EthLib.Consensus.HonestProposer
+public import EthLib.Consensus.HonestVrf
 public import EthLib.Consensus.KeymanagerApi.BuilderConfig
 public import EthLib.Consensus.KeymanagerApi.Client
 public import EthLib.Consensus.KeymanagerApi.DeleteKeys
@@ -150,6 +151,7 @@ public import EthLib.Consensus.Transition.Operations
 public import EthLib.Consensus.Transition.ParentPayload
 public import EthLib.Consensus.Transition.Payload
 public import EthLib.Consensus.Transition.PqRegistrations
+public import EthLib.Consensus.Transition.Preregistrations
 public import EthLib.Consensus.Transition.Requests
 public import EthLib.Consensus.Transition.StateTransition
 public import EthLib.Consensus.Transition.SyncAggregate

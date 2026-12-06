@@ -86,15 +86,15 @@ The report itself also prints the number of rules at each fork.
 <!-- generated: proof-coverage -->
 | Fork | Rules touched | Rules characterized |
 |------|------|------|
-| phase0 | 1432 | 15 |
-| altair | 1451 | 15 |
-| bellatrix | 1462 | 15 |
-| shapella | 1472 | 15 |
-| dencun | 1486 | 15 |
-| pectra | 1511 | 15 |
-| fusaka | 1516 | 15 |
-| glamsterdam | 1639 | 17 |
-| hegota | 1626 | 17 |
+| phase0 | 1446 | 15 |
+| altair | 1465 | 15 |
+| bellatrix | 1476 | 15 |
+| shapella | 1486 | 15 |
+| dencun | 1500 | 15 |
+| pectra | 1525 | 15 |
+| fusaka | 1530 | 15 |
+| glamsterdam | 1653 | 17 |
+| hegota | 1646 | 17 |
 <!-- end generated -->
 
 The table has no column for PQ.
@@ -104,8 +104,7 @@ So a theorem that holds from Heze on also holds at PQ, but it says nothing yet a
 The registry encodes each validator in the layout of its fork, and a layout omits some fields of a validator.
 Before PQ the layout omits the leanXMSS key and the VRF root; from PQ it omits the 48-byte key field.
 `Invariant` (`Consensus/Proofs/Transition/Invariants.lean`) holds `KeysOfFork`: each validator holds in the fields that its layout omits what the decoding gives back, zero before PQ.
-Genesis has it, each step keeps it at every fork, and each upgrade before PQ keeps it.
-At the upgrade to PQ, `upgradeToPq_validators` shows that each validator's 48-byte field holds the request form of its leanXMSS key, as `Validator.KeysAt .pq` requires.
+Genesis has it, each step keeps it at every fork, and each upgrade before PQ keeps it; the upgrade to PQ writes the request form, but no theorem states it yet.
 So each state of a run from genesis has it (`reachable_keysOfFork`).
 That is the hypothesis under which a state reads back from its encoding (`BeaconState.ofValue_toValue_of_keys`).
 From PQ that field holds the request form of the leanXMSS key, which a deposit of PQ writes.

@@ -50,30 +50,6 @@ def TARGET_AGGREGATORS_PER_COMMITTEE : UInt64 := 16
 /-- From PQ: the most members of the aggregation committee of a beacon committee. -/
 def AGGREGATORS_PER_COMMITTEE : UInt64 := 4
 
-/-- From PQ: the leaves at the start of a leanXMSS tree, for messages with no leaf of their own. -/
-def XMSS_RESERVED_LEAVES : UInt64 := 2 ^ 15
-
-/-- From PQ: the leaves of a leanXMSS tree for attestations, one for each target epoch. -/
-def XMSS_ATTESTATION_LEAVES : UInt64 := 2 ^ 29
-
-/-- From PQ: the leaves of a leanXMSS tree for the bids of a builder. -/
-def XMSS_BUILDER_BID_LEAVES : UInt64 := 2 ^ 30
-
-/-- From PQ: the leaves of a leanXMSS tree for each slot; a kind of message takes one by offset. -/
-def XMSS_LEAVES_PER_SLOT : UInt64 := 2 ^ 3
-
-/-- From PQ: the leaf of a slot at which a validator signs a block. -/
-def LEAF_OFFSET_BEACON_PROPOSER : UInt64 := 0
-
-/-- From PQ: the leaf of a slot at which a validator signs an aggregate and proof. -/
-def LEAF_OFFSET_AGGREGATE_AND_PROOF : UInt64 := 1
-
-/-- From PQ: the leaf of a slot at which a validator signs a payload attestation message. -/
-def LEAF_OFFSET_PTC_ATTESTER : UInt64 := 2
-
-/-- From PQ: the leaf of a proposal slot at which a validator signs its proposer preferences. -/
-def LEAF_OFFSET_PROPOSER_PREFERENCES : UInt64 := 3
-
 /-- The most requests that a node sends at once under one request and response protocol. -/
 def MAX_CONCURRENT_REQUESTS : UInt64 := 2
 
@@ -294,5 +270,22 @@ def VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE : Vector UInt8 1 := #v[0x05]
 
 [EIP-8483]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8483.md#consensus-layer -/
 def BUILDER_PQ_REGISTRATION_REQUEST_TYPE : Vector UInt8 1 := #v[0x06]
+
+/-- From PQ: the type of a validator preregistration request.
+
+[EIP-8205] leaves the value to be decided, and PQ fixes `0x07`.
+
+[EIP-8205]: https://github.com/ethereum/EIPs/blob/26eb9245919439fad389fc6802a34f9589aa1929/EIPS/eip-8205.md#execution-layer -/
+def VALIDATOR_PREREGISTRATION_REQUEST_TYPE : Vector UInt8 1 := #v[0x07]
+
+/-- From PQ: the type of a builder preregistration request.
+
+[EIP-8205] has one type for validators only, and PQ fixes `0x08` for builders.
+
+[EIP-8205]: https://github.com/ethereum/EIPs/blob/26eb9245919439fad389fc6802a34f9589aa1929/EIPS/eip-8205.md#execution-layer -/
+def BUILDER_PREREGISTRATION_REQUEST_TYPE : Vector UInt8 1 := #v[0x08]
+
+/-- From PQ: the type of a voluntary exit request, which has no EIP of its own yet. -/
+def VOLUNTARY_EXIT_REQUEST_TYPE : Vector UInt8 1 := #v[0x09]
 
 end EthLib.Consensus

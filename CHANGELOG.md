@@ -36,10 +36,23 @@ Not yet released.
   With distinct BLS keys at the last common state, `accountableKeys_eq_image` gives the accountable keys as the keys of the accountable indices, and `stake_accountableKeys` and `stake_unslashedKeys` give equal stakes, weighed by index with `indexWeight`.
   `PqInSharedPrefix` names the hypothesis that the PQ upgrade lies in the shared prefix, so that the leanXMSS key of an index is the same on both branches.
 
-- In Lean, `Consensus/Proofs/XmssLeaves.lean` shows that the honest duties of a validator never share a leanXMSS leaf.
-  `XmssDuty.eq_of_leafIndex_eq` gives that two duties at one leaf are the same duty, when each attestation leaf stays among the leaves of attestations (`XmssDuty.Disjoint`).
-  `XmssDuty.exists_leafIndex_of_inRange` gives each duty a leaf after the reserved leaves and inside the tree of 2^32 leaves, for the first 335,540,224 slots and the first 2^29 target epochs.
-  Each duty function signs the signing root of its object, under its domain, at the leaf of its duty (`getBlockXmssSignature_signsAt` and the others).
+- In Lean, `Consensus/Proofs/XmssLeaves.lean` shows that an honest signer whose counter of leaves only moves forward never draws one leanXMSS leaf twice, so its signatures at two draws use two leaves.
+  `XmssLeafHistory` lists the leaves drawn with `getNextXmssLeafIndex`, where the counter may also move on between draws, never back, as after a restore.
+  `XmssLeafHistory.increasing` shows that the leaves drawn strictly increase, `XmssLeafHistory.nodup` and `XmssLeafHistory.getElem_ne` that no leaf is drawn twice, `XmssLeafHistory.bounds` that each lies between the first counter and the last, and `XmssLeafHistory.append` joins two histories.
+  `XmssLeafHistory.signs_ne` gives two signatures made at two draws two different leaves.
+  `getNextXmssLeafIndex_ok_iff` and `getNextXmssLeafIndex_ok_of_lt` state a draw, which fails only when the counter is at the last 64-bit leaf, `2^64 - 1`.
+  Each duty function signs the signing root of its object, under its domain, at the leaf given (`getBlockXmssSignature_signsAt` and the others).
+
+- In Lean, `Consensus/HonestVrf.lean` derives the tree of secrets of a validator from its VRF seed, for the VRF root and the reveals that EIP-8530 adds: `computeVrfSecret`, `computeVrfNode`, `computeVrfRoot` and `computeVrfProof`.
+  `isValidVrfProof_computeVrfProof` (`Consensus/Proofs/HonestVrf.lean`) shows that the honest reveal of a slot below `2^31` is valid under the VRF root of the seed.
+  `computeVrfNode_zero` and `computeVrfNode_succ` give the recursion of a node, `computeVrfProof_zero` the secret of a reveal, and `computeVrfNode_branch` that entry `h + 1` of its branch is the sibling of the ancestor of the leaf at height `h`.
+  `hashVrfChildren` names the hash of two children, which `isValidVrfProof` now reads; its behaviour is the same.
+
+- In Lean, from PQ the aggregators of a committee are staggered by their position in its aggregation committee.
+  `getAggregationCutoffMs` gives when the aggregator at a position stops collecting votes, and `getAggregationCutoffMs_le_getAggregateDueMs` that this is no later than its aggregate is due.
+  `getAggregateDueMs_of_lt_pq` shows that the position plays no part before PQ, and `getAggregateDueMs_of_pq_le` unfolds the time from PQ.
+  `isAggregatorOf` decides whether a validator aggregates for a committee: by its selection proof before PQ, by membership of the aggregation committee from PQ (`isAggregatorOf_of_pq_le`).
+  `shouldBroadcastAggregate` decides whether an aggregator broadcasts its aggregate, and `shouldBroadcastAggregate_eq_false_iff` shows that it keeps it exactly when one received aggregate of the same data and committee covers its bits.
 - In Lean, `getAggregateStark` proves the signatures of the attesters of an aggregate, and `verifyAggregates_getAggregateStark` (`Consensus/Proofs/HonestAggregation.lean`) shows that the proof passes the check of its one statement when the prover proves what it is given (`XMSSProver.ProveCompleteOn`).
   From PQ, `verifyAggregates_constructAggregateOfSingleAttestations` (`Consensus/Proofs/HonestAggregateSignatures.lean`) shows that the proof of an aggregate of honest single attestations passes the check of its statements, when each signer's leanXMSS key accepts its signatures at the leaf used and the prover of the aggregator proves what it is given (`XMSSProver.ProveCompleteOn`).
   `getAggregateXmssSignatures_ok` gives those signatures in committee order, and `committeeAttesters_ofFn` gives the attesters of bits that test each seat, in order.
@@ -2105,7 +2118,25 @@ Not yet released.
 
 ### Changes that break callers
 
-- In Lean, the signed theorems of direct accountable safety now hold at every fork, assuming that the PQ upgrade lies in the shared prefix when a run reaches PQ.
+- In Lean, the PQ execution requests carry the validator and builder preregistrations of EIP-8205 and the voluntary exits, with request types `0x07`, `0x08` and `0x09`.
+  `ExecutionRequests` has three new fields (`validatorPreregistrations`, `builderPreregistrations`, `voluntaryExits`), ten active SSZ fields from PQ, and the parser of the honest proposer and the gossip limits read them.
+  The parent payload checks their counts, runs the preregistrations before the deposits (as consensus-specs#5942 proposes), and the voluntary exits last (`processVoluntaryExitRequest`); the new module `Transition/Preregistrations.lean` holds the preregistration rules, `usePreregistration` and `processPreregistrationExpiry`.
+  `processDepositRequest` first meets the preregistration of its key from PQ, and `processEpochAltair` ends with the expiry of preregistrations.
+  `ExecutionRequests.toGloas` is replaced by `ExecutionRequests.toFork`, which converts requests to any fork from Gloas on; `parentRequestsRoot` loses its Gloas argument and, from PQ, checks a parent before the fork against its Heze form (new error `preForkParentPqRequests`, code 92).
+  `applyParentExecutionPayload_ok` and `processParentExecutionPayload_ok` expose the preregistration and voluntary exit steps (12 witnesses), `processParentExecutionPayload_counts`, `checkExecutionRequestsLimits_eq_accept` and `mem_requestTypes` add the PQ cases, `parentRequestsRoot_of_before` takes `fork < .pq` (the new `parentRequestsRoot_of_before_pq` covers PQ), and `processParentExecutionPayload_step_of` takes a voluntary exit handler.
+  `processDepositRequest_ok` now says the deposit is queued or, from PQ, the queue is unchanged, and its result may also write the validator preregistrations; `processDepositRequest_pendingDeposits_of_lt_pq` keeps the plain push before PQ, and `processDepositRequest_of_fusaka` matches on `usePreregistration`.
+  `processEpoch_randaoCut`, `EpochTrace.through_effectiveBalances` and `processEpochAltair_eq_epochBeforePayments_bind` have the expiry stage (new constructor `EpochStage.preregistrationExpiry`, last of `tailStages`), `EpochBaseLaws` a `preregistrations` law, `ExecutionRequests.NoneFrom` and `VoterStep.of_plain` also cover voluntary exit requests, and `RegistryWrites` records the validator preregistrations.
+  `Proofs/Transition/RequestKeys.lean` proves that, from PQ, a legacy request key matches no validator and any other key finds the validator whose leanXMSS key is its last 32 bytes, as the legacy-key early return of the rules requires; `parentRequestsRoot_toFork_pq` proves that the requests of a Heze parent, converted to PQ, meet the root of the parent bid.
+
+- In Lean, six error theorems of a block and its body now cover the frame transactions of EIP-8141, and take no new hypothesis.
+  `stateTransition_systemCallFailed` and `stateTransition_ne_systemCallFailed_state` (`Blocks/Halts.lean`), `applyBody_ne_insufficientBalance` and `stateTransition_ne_insufficientBalance` (`Blocks/Funded.lean`), and `applyBody_aborted` and `stateTransition_aborted` (`Blocks/StateAborts.lean`) no longer ask for blocks with no frame transaction.
+  `Transactions.FrameSteps.FrameAborts` also records that a frame that sends value calls only once its caller holds that value, and `Transactions.FrameSteps.always` proves the steps for the property that always holds.
+  `Transactions.processFrameTransaction_eq_error` shows that a frame transaction aborts only with an error of the state, and `Transactions.frameFees_gasPrice_lt` that its price per unit of gas fits a word.
+  `checkFrameInclusion_frameFees` and `checkFrameTransaction_maxFee_lt` move from `Blocks/Burn.lean` (namespace `Blocks`) to `Transactions/FrameGasBound.lean` (namespace `Transactions`) and are now public; `Transactions.funded_prepareFirstFrame` is now public.
+  `stateTransition_ne_noAccount`, `stateTransition_ne_balanceOverflow` and `stateTransition_eq_error_invalid` keep the condition for now.
+
+- In Lean, the signed theorems of direct accountable safety now count leanXMSS signers, through `VoteSignedIn` and `voteSignings`.
+  Once the fork boundary runs the upgrade to PQ (the entry below), they take again that both runs end before PQ, and the hypotheses listed here are discharged inside their proofs.
   `signedConflict_of_accountable`, `accountableKeys_subset_signedConflictKeys`, `accountable_safety_signed`, `accountable_safety_signed_third`, `accountable_safety_signed_indices` and `accountable_safety_signed_third_indices` no longer ask that both runs end before PQ.
   They take the hypothesis that the PQ upgrade lies in the shared prefix when a run reaches PQ, and three leanXMSS soundness assumptions: on the proof checks of blocks (`starkCalls`), on the proof checks of attester slashings (the new `xmssAggregateCalls`), and on the leanXMSS header checks (`xmssVerifyCalls`).
   `accountable_safety_signed_of_lt_pq` and `accountable_safety_signed_third_of_lt_pq` keep the old hypotheses, and count the signers with no leanXMSS signature at all; `xmssSoundOn_of_lt_pq` and `pqInSharedPrefix_of_lt_pq` discharge the new hypotheses for runs that end before PQ.
@@ -2114,6 +2145,28 @@ Not yet released.
   `SigningEvidence` reads the vote signings through the new `voteSignings`, which adds `starkSignings` to `attestationSignings`; `voteSignings_eq_of_lt_pq` shows that nothing is added for a run that ends before PQ.
   These definitions and theorems move from `DirectSafety/Signatures.lean` to the new `DirectSafety/SignedSafety.lean`, with `AttestationCheck.voteSignedIn` and `Run.voteSignedIn_of_accepted`.
   `AttestationCheck.xmssSignedIn`, `Run.attestationCheck_of_step_accepted`, `attestationSignings_subset_voteSignings`, `starkCalls_eq_empty`, `starkSignings_eq_empty`, `xmssAggregateCalls_eq_empty` and `Validator.xmssPubkey_eq_of_keysAt` are new.
+
+- In Lean, the fork boundary runs the upgrade to PQ of EIP-8530: `upgradeNext` takes a Heze state to `upgradeToPq`, in place of an error.
+  - `Consensus/Proofs/Transition/UpgradePq.lean` proves the upgrade: `upgradeToPq_ok_iff` reads it from its four computed parts, `PqMigrated` and `upgradeToPq_validator` give each validator after it, `upgradeToPq_validators_size`, `upgradeToPq_keysOfFork`, `upgradeToPq_exit_of_unregistered`, `upgradeFrame_upgradeToPq` and `upgradeToPq_getAggregationCommittee`.
+    `upgradeToPq_isActiveAt` states activity after it exactly: a position is active when it was active before and either the epoch is before the fork epoch or a PQ registration names it.
+    `validatorPqData` names the map of registrations that `computeValidators` reads.
+    The builder payment theorems of `UpgradePq/BuilderPayments.lean` now read the upgrade through `upgradeToPq_ok_iff`.
+  - `UpgradeFrame` drops its field `beforePq`; its fields `pubkeysPrefix` and `pubkeysDistinct` take that the fork after it is before PQ, since that upgrade rewrites the key field of each validator.
+  - The bands of hysteresis across the upgrades (`Hysteresis.upgrade`) move to `Consensus/Proofs/Transition/UpgradeHysteresis.lean`, and cover the upgrade to PQ.
+  - New helpers of the fork boundary: `fork_lt_pq_of_upgradeNext`, `within_pq_split` and `processUpgrades_induction_within`.
+    A span of a run "does not cross into PQ" when its last state is before PQ or its first state is at PQ.
+  - Facts that fail across the upgrade to PQ take that the span does not cross into PQ, or that the last state is before PQ.
+    Each validator without a PQ registration exits by the fork epoch, each key field changes, and each unregistered builder becomes withdrawable.
+    Per-upgrade lemmas take that the fork after it is before PQ: `activeKept_upgradeNext`, `upgradeNext_validators_of_electra`, `registryLifecycle_upgradeNext`, `FlagsActive.of_upgradeNext`, `upgradeNext_supplyPotential_le`, `RunBounded.of_upgradeNext`, `CapStep.upgrade`.
+    Step and run lemmas take the span condition: `validatorKeys_prefix_and_distinct_of_chainSteps` (the genesis form takes that the chain ends before PQ), `ChainStep.activeKept`, `activeKept_of_chainSteps`, `ChainStep.exit_assigned_activated`, `RegistryLifecycle.chainStep`, `Run.registryLifecycle`, `Run.registryKept`, `ForkedBuilderDebtCovered.processUpgrades`, `.advanceSlotAcross`, `.advanceSlotsAcross`, `.processSlotsAcross` and `.stateTransitionAcross`, `PendingConsolidationsSound.processUpgrades`, `ChainStep.flagsActive`, `flagsActive_of_chainSteps`, `CapStep.run`, the slashed-exit, departure-charge and retired-validator run theorems, and `SlackStepHypotheses.of_activeSetAt`.
+    Theorems that end a run before PQ take that: the `Run.pendingConsolidations*` family, `Run.pubkeysDistinct`, `selected_vote_key`, the quorum theorems of direct safety, the slack-finality theorems, `Run.lookaheadActive`, `exited_not_proposer`, `effectiveFall_le`.
+    Accountable safety (`accountable_safety*`, `accountable_justified_unique*`, `conflicting_fields_quorums` and their views) takes that both runs end before PQ, and so do `accountableAt_iff`, `accountableKeys_eq_image`, `stake_accountableKeys`, `accountable_safety_indices` and `accountable_safety_third_indices`.
+    The signed theorems of accountable safety (`signedConflict_of_accountable`, `accountableKeys_subset_signedConflictKeys`, `accountable_safety_signed`, `accountable_safety_signed_third` and their index forms) now take that both runs end before PQ, in place of the hypothesis that the PQ upgrade lies in the shared prefix and the three leanXMSS soundness assumptions: their PQ case was only vacuous while the upgrade failed, and distinct keys across the upgrade are not proved yet, which would need an invariant that registrations hold distinct PQ keys and that legacy keys do not collide.
+    `HeaderCheck.proposerIndex_eq` takes that the tail ends before PQ, and `accountable_safety_signed_of_lt_pq` and `accountable_safety_signed_third_of_lt_pq` are now instances of the signed theorems.
+    The key lemmas of a tail from a state (`validatorKeys_prefix_of_contains_start`, `slashingEvidence_keyAt_of_at`, `slashingEvidenceAt_of_keyAt`) take the span condition, so a tail from a state at PQ still uses them.
+    The fork-choice store and fast-confirmation execution theorems take that the fork is before PQ.
+  - New facts that hold at every fork: `Run.validators_size_le`, `Run.activationKept`, `Run.within_of_same_epoch`, `upgradeNext_validatorCap_mono`.
+  - `Base/Proofs/MapM.lean` gains `mapIdxM_go_ok` and `mapIdxM_ok_getElem`.
 
 - In Lean, the gas bounds of a block body now cover the frame transactions of EIP-8141.
   `applyTransactions_execution_le_of_glamsterdam`, `applyTransactions_state_le_of_glamsterdam` and `applyTransactions_gas_le` no longer ask for a body with no frame transaction, and take no new hypothesis.
@@ -2156,8 +2209,8 @@ Not yet released.
   `GoodAt.of_attemptApproval` is new.
   `executeFrame` builds the call of a frame with the new `frameCall`, `frameOrigin` and `frameWarm`, and `processFrameTransaction` starts the loop at `FrameLoop.start`; the behaviour is the same.
 
-- In Lean, the honest PQ duties sign with leanXMSS at the leaves of EIP-8530.
-  - `constructSingleAttestation` and `getSignedProposerPreferences` take an `XMSSProver`, the BLS key as `Until .pq fork Signatures.SecretKey` and the leanXMSS key as `Since .pq fork Bytes32`; from PQ they sign with the leanXMSS key.
+- In Lean, the honest PQ duties sign with leanXMSS, at a leaf that the signer gives.
+  - `constructSingleAttestation` and `getSignedProposerPreferences` take an `XMSSProver`, the BLS key as `Until .pq fork Signatures.SecretKey`, the leanXMSS key as `Since .pq fork Bytes32`, and the leaf as `leafIndex : Since .pq fork UInt64`; from PQ they sign with the leanXMSS key.
   - `XMSSProver` gains the field `proveAggregates`, which `getAggregateStark` calls.
   - `ValidatorDutyError` gains `transition error`, with code 15, and `proofTooLarge size limit`, with code 16.
   - From PQ `constructAggregateOfSingleAttestations` builds the aggregate, with no signature, and `getAggregateXmssSignatures` gives the leanXMSS signatures of its attesters in committee order, which `getAggregateStark` proves.
@@ -2172,13 +2225,15 @@ Not yet released.
     There they take the leanXMSS key pairs of the signers, `XMSSProver.ProveCompleteOn` for the prover of the aggregator, and that the proof is `getAggregateStark` of `getAggregateXmssSignatures`.
   - `honestAttestation_spec` keeps its statement, and now also holds from PQ, where the honest attestation is built.
   - `honestAttestation_exists_ok` no longer takes `fork < .pq`.
-    From PQ it takes that the target epoch of the data has a leanXMSS leaf (`computeXmssAttestationLeafIndex`), and its hypothesis `apart` on the BLS signatures takes `fork < .pq`.
+    Its hypothesis `apart` on the BLS signatures takes `fork < .pq`.
   - `committeeSingles` names the single attestations of a committee that vote for given data, which `constructAggregateOfSingleAttestations` and `getAggregateXmssSignatures` both select.
     The statements that spelled out that filter now read `committeeSingles`, and `mem_filter_data_committee_of_find?_singleMatchesRequest` is now `mem_committeeSingles_of_find?_singleMatchesRequest`.
   - `lt_pq_of_constructSingleAttestation` is removed, as a single attestation now exists at PQ, and `constructSingleAttestation_spec` gives the signature of each fork.
   - `getSignedProposerPreferences_ok` is now `getSignedProposerPreferences_ok_of_lt_pq`, with `getSignedProposerPreferences_ok_of_pq_le` beside it.
   - `Store.onAttestation_steps` also gives that the attestation passes `validateBlockShuffling`, after `validateOnAttestation`.
   - The export of a single attestation refuses PQ, where it has no prover.
+
+- In Lean, `getAggregateDueMs` takes the position of the aggregator in its aggregation committee, which counts only from PQ; `getAggregateDueMs_of_lt` takes it too.
 
 - In Lean, `processMessageCall_stateGasUsed_nonneg` takes `Evm.SenderStorageReady` of the message and its state instead of `message.txEnv.frame = none`.
   `Evm.senderStorageReady_of_plain` gives that condition for a message in no frame transaction, so no caller loses a case.
@@ -2211,9 +2266,9 @@ Not yet released.
   - `RunHolds` and `ChainHolds` gain the field `beforePq`: the upgrades keep it while the run ends before the PQ fork epoch.
     `RunBounded.of_processEpoch`, `RunBounded.of_processEpoch_of_run` and `processEpoch_exists_ok_of_run` take that the fork is before PQ.
   - `Run.syncCommittee_activation_bounded`, `Run.syncCommittee_activation_assigned` and `Run.syncCommittee_keys` take that the fork of the last state is from Altair to Heze, in place of from Altair.
-  - `Run.activationExitOrder`, `Run.exit_activation_gap`, `Run.exit_withdrawable_delay`, `Run.withdrawable_eq_exit_delay`, `Run.exit_activated`, `Run.eligibility_le_finalized`, `BeaconApi.validatorStatus_unique_of_run` and `BeaconApi.stateValidators_status_unique_of_run` take that the last state is before PQ, since at the upgrade to PQ a validator without a PQ registration exits.
+  - `Run.activationExitOrder`, `Run.exit_activation_gap`, `Run.exit_withdrawable_delay`, `Run.withdrawable_eq_exit_delay`, `Run.exit_activated`, `BeaconApi.validatorStatus_unique_of_run` and `BeaconApi.stateValidators_status_unique_of_run` take that the last state is before PQ, since at the upgrade to PQ a validator without a PQ registration exits.
     Its withdrawal delay is then the delay for unregistered validators, which a configuration may set below the withdrawal delay.
-    `Run.eligibility_le_finalized` takes it too, since its proof goes through the epoch transition before PQ.
+    `Run.eligibility_le_finalized` no longer takes that the last state is before PQ.
     `Run.exitWithdrawableOrder` still holds at every fork.
   - `effectiveRise_le`, `quorumDrift_le_quorumReserve`, `Execution.quorumDriftWithin`, `Execution.callInvariant_of_run` and `Execution.confirmedRoot_covers` take that the fork is before PQ (`PinDrift.Internal.Setting.beforePq` gives it in the setting of the pin).
   - The theorems of direct safety with signatures take that both runs end before PQ, since from PQ attestations and their slashings carry no BLS signature: `signedConflict_of_accountable`, `accountableKeys_subset_signedConflictKeys`, `accountable_safety_signed` and `accountable_safety_signed_third`.
