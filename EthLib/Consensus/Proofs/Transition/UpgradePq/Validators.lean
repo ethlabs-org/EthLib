@@ -1,6 +1,6 @@
 module
 
-public import EthLib.Consensus.Transition.UpgradePq
+public import EthLib.Consensus.Proofs.Transition.UpgradePq
 import EthLib.Base.Proofs.Uint64
 import Std.Data.TreeMap.Lemmas
 
@@ -19,31 +19,6 @@ The last eligible registration for an index supplies the keys of that validator.
 namespace EthLib.Consensus
 
 open Base Uint64
-
-private theorem mapIdxM_ok_entries {α β ε : Type} {xs : Array α} {ys : Array β}
-    {f : Nat → α → Except ε β} (mapped : xs.mapIdxM f = .ok ys) :
-    ys.size = xs.size ∧ ∀ i : Fin xs.size,
-      ∃ y, f i xs[i] = .ok y ∧ ys[i.val]? = some y := by
-  -- The accumulator contains the successful result at each position already read.
-  suffices loop : ∀ n j (inv : n + j = xs.size) (acc : Array β), acc.size = j →
-      (∀ i : Fin xs.size, i.val < j → ∃ y, f i xs[i] = .ok y ∧ acc[i.val]? = some y) →
-      Array.mapFinIdxM.map xs (fun i a _ => f i a) n j inv acc = .ok ys → _ by
-    exact loop xs.size 0 rfl _ rfl (by intro i h; omega) mapped
-  intro n
-  induction n with
-  | zero =>
-    intro j inv acc size prior done
-    cases done
-    exact ⟨by omega, fun i => prior i (by have := i.isLt; omega)⟩
-  | succ n ih =>
-    intro j inv acc size prior done
-    rw [Array.mapFinIdxM.map] at done
-    obtain ⟨y, step, rest⟩ := bind_ok_iff.mp done
-    refine ih (j + 1) _ (acc.push y) (by simp [size]) (fun i before => ?_) rest
-    by_cases atEnd : i.val = j
-    · exact ⟨y, by simpa [atEnd] using step, by rw [atEnd, ← size, Array.getElem?_push_size]⟩
-    · obtain ⟨z, made, read⟩ := prior i (by omega)
-      exact ⟨z, made, by simpa [Array.getElem?_push, size, atEnd] using read⟩
 
 private theorem lookup_eq_last_eligible (rs : Array ValidatorPQRegistration)
     (eligible : ValidatorPQRegistration → Bool) (k : ValidatorIndex) :
@@ -117,37 +92,18 @@ theorem upgradeToPq_validators (config : Config) (pre : BeaconState preset .hego
           exitEpoch := min old.exitEpoch epoch,
           withdrawableEpoch := if old.slashed then old.withdrawableEpoch
             else min old.withdrawableEpoch (epoch + delay) } := by
-  unfold upgradeToPq at upgraded
-  obtain ⟨validators, made, rest⟩ := bind_ok_iff.mp upgraded
-  obtain ⟨payments, _, rest⟩ := bind_ok_iff.mp rest
-  obtain ⟨withdrawals, _, rest⟩ := bind_ok_iff.mp rest
-  obtain ⟨window, _, done⟩ := bind_ok_iff.mp rest
-  cases done
-  clear upgraded
-  unfold computeValidators at made
-  obtain ⟨size, entries⟩ := mapIdxM_ok_entries made
-  refine ⟨size, fun i => ?_⟩
-  obtain ⟨y, step, read⟩ := entries i
-  obtain ⟨k, converted, step⟩ := bind_ok_iff.mp step
-  simp only [liftAccessor, liftArith, mapError_ok_iff, ofNatChecked_ok_iff] at converted
-  rw [lookup_registration, converted.2] at step
+  obtain ⟨vs, _, _, _, made, _, _, _, _⟩ := upgradeToPq_ok_iff.mp upgraded
+  have limit := (computeValidators_ok made).choose_spec.1
+  refine ⟨upgradeToPq_validators_size upgraded, fun i => ?_⟩
+  have inside : i.val < 2 ^ 64 := lt_of_lt_of_le i.isLt limit
+  have idNat : i.val.toUInt64.toNat = i.val := UInt64.toNat_ofNat_of_lt' inside
+  obtain ⟨v, read, migrated⟩ := upgradeToPq_validator upgraded (Array.getElem?_eq_getElem i.isLt)
+  unfold PqMigrated validatorPqData at migrated
+  rw [lookup_registration, idNat] at migrated
   dsimp only
-  split <;> rename_i selected
-  · simp only [selected, Option.map_some, pure, Except.pure, Except.ok.injEq] at step
-    exact read.trans (congrArg some step.symm)
-  · simp only [selected, Option.map_none] at step
-    cases slashed : pre.validators.data[i].slashed with
-    | true =>
-      simp only [slashed, ↓reduceIte] at step ⊢
-      simp only [pure, Except.pure, bind, Except.bind, Except.ok.injEq] at step
-      exact ⟨by simp, read.trans (congrArg some step.symm)⟩
-    | false =>
-      simp only [slashed, Bool.false_eq_true, ↓reduceIte] at step ⊢
-      obtain ⟨late, added, capped⟩ := bind_ok_iff.mp step
-      simp only [liftAccessor, liftArith, mapError_ok_iff, addChecked_ok_iff] at added
-      have sum := UInt64.toNat_inj.mp (added.2.trans (toNat_add_of_lt added.1).symm)
-      subst late
-      simp only [pure, Except.pure, bind, Except.bind, Except.ok.injEq] at capped
-      exact ⟨fun _ => added.1, read.trans (congrArg some capped.symm)⟩
+  split <;> rename_i selected <;> simp only [selected, Option.map_some, Option.map_none] at migrated
+  · exact read.trans (congrArg some migrated)
+  · exact ⟨fun h => migrated.1 (fun t => Bool.noConfusion (h.symm.trans t)),
+      read.trans (congrArg some migrated.2)⟩
 
 end EthLib.Consensus
