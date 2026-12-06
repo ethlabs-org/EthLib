@@ -10,6 +10,7 @@ public import EthLib.Execution.Proofs.Transactions.Deletion
 public import EthLib.Execution.Proofs.Transactions.Envelope
 public import EthLib.Execution.Proofs.Transactions.Failed
 public import EthLib.Execution.Proofs.Transactions.FirstFrame
+public import EthLib.Execution.Proofs.Transactions.FirstFrameRel
 public import EthLib.Execution.Proofs.Transactions.FrameCodes
 public import EthLib.Execution.Proofs.Transactions.FrameFees
 public import EthLib.Execution.Proofs.Transactions.FrameGasBound
@@ -18,6 +19,7 @@ public import EthLib.Execution.Proofs.Transactions.FrameNoAccount
 public import EthLib.Execution.Proofs.Transactions.FrameOverflow
 public import EthLib.Execution.Proofs.Transactions.FrameNonceLe
 public import EthLib.Execution.Proofs.Transactions.FrameNoncesFit
+public import EthLib.Execution.Proofs.Transactions.FrameNoninterference
 public import EthLib.Execution.Proofs.Transactions.FrameRebuild
 public import EthLib.Execution.Proofs.Transactions.FrameSteps
 public import EthLib.Execution.Proofs.Transactions.FrameSupply

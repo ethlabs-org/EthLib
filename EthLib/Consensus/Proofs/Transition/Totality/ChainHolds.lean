@@ -1016,11 +1016,12 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
     by rw [slotEq]; exact holds.counted, ?_, ⟨whistled, raised, fresh.charge⟩,
     (Internal.CapStep.processUpgrades run.caps computed (.inl beforePq)).slashed_exit_assigned
       run.withdrawable holds.exiting, holds.queued.processUpgrades computed (.inl beforePq),
-    holds.flagged.of_processUpgrades holds.wellFormed computed (.inl beforePq)⟩
+    holds.flagged.of_processUpgrades holds.wellFormed computed
+      fun _ late => absurd late (Nat.not_le_of_lt beforePq)⟩
   · rw [epochEq]
     exact holds.started
   · rw [epochEq]
-    exact bounded.of_processUpgrades budgeted firstLe computed (.inl beforePq)
+    exact bounded.of_processUpgrades budgeted firstLe computed
 
 /-- One slot of a chain keeps its facts, with the upgrades on the way.
 
@@ -1150,19 +1151,11 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
       obtain ⟨next, nextOk⟩ := upgradeNext_exists_ok (config := config) (checks := checks)
         (fun _ => advancedRun.configPositive.churn) ready
       have altair := (upgradeNext_altair nextOk).1
-      -- The upgrade to PQ runs only at the PQ fork epoch, after the last epoch of the chain.
-      have nextEarly : next.val.fork < .pq := by
-        refine Nat.lt_of_not_le fun late => ?_
-        have reachedEpoch : (getCurrentEpoch advanced).toNat = config.PQ_FORK_EPOCH.toNat := by
-          rw [← epochEq]
-          exact congrArg UInt64.toNat (upgradeNext_epoch_of_pq due nextOk late)
-        have := conditions.run.beforePq
-        omega
       refine ⟨next, nextOk, passes.snoc due nextOk,
         (upgradeFrame_upgradeNext nextOk).slot.trans slotEq,
         bounded.of_upgradeNext (bounded.effective_le advancedRun (by omega))
           (by rw [epochEq]; exact advancedRun.first_le_ceilingAt fits advancedHolds.started)
-          nextOk nextEarly,
+          nextOk,
         upgradeNext_shaped advancedRun.caps nextOk shaped,
         PendingResolved.of_altair altair _, PendingVoted.of_altair altair _⟩)
   exact ⟨after, by simp only [advanceSlotAcross, advancedOk, bind, Except.bind]; exact afterOk⟩

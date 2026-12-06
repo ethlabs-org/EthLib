@@ -16,6 +16,10 @@ Not yet released.
   The exit epoch never rises and a set one stays set, a slashed validator keeps its withdrawable epoch, and a retired validator keeps both epochs.
   `ExitStep.refl` and `ExitStep.trans` compose it, and `CapStep.toExitStep`, `upgradeToPq_exitStep`, `upgradeNext_exitStep`, `processUpgrades_exitStep`, `Step.exitStep` and `Run.exitStep` give it.
 
+- In Lean, from PQ an honest builder signs a bid and an envelope with leanXMSS at the leaf given, as the honest builder of EIP-8530 does: `getExecutionPayloadBidXmssSignature` and `getExecutionPayloadEnvelopeXmssSignature` (`Consensus/HonestBuilder.lean`).
+  `getExecutionPayloadBidXmssSignature_signsAt` and `getExecutionPayloadEnvelopeXmssSignature_signsAt` give the root signed, so the leaf counter of `Consensus/Proofs/XmssLeaves.lean` applies to them.
+  `verifyExecutionPayloadBidSignature_of_xmssSign` and `verifyExecutionPayloadEnvelopeSignature_of_xmssSign` show that such a signature passes its check when the signer's leanXMSS key accepts the signatures of its secret key at that leaf.
+
 - In Lean, `Consensus/Proofs/PayloadTimeliness.lean` shows that a balance-weighted selection of fewer validators draws the first ones that a selection of more draws, from the same candidates and seed: `balanceWeightedSearch_take` and `computeBalanceWeightedSelection_take`.
   `computeBalanceWeightedSelection_cutPtc` applies it to the payload committee: cut to its size at PQ, a committee is the selection that the same draw makes at that size, from the same state, fork, candidates and seed.
   So each committee that the upgrade cuts keeps the members that the draw of its Heze state selects at the PQ size; the draw on the PQ state is not compared.
@@ -2155,8 +2159,26 @@ Not yet released.
 
 ### Changes that break callers
 
+- In Lean, `RunBounded.of_upgradeNext` and `RunBounded.of_processUpgrades` hold across the upgrade to PQ, and drop their arguments `early` and `within`.
+  The upgrade to PQ sets the exit epoch of a validator without a PQ registration to the fork epoch at the latest, which the exit ceiling covers by the condition on the current epoch that the upgrade to Electra already needs.
+
+- In Lean, the lemmas that read an exit epoch along a run hold at every fork, through `Run.exitStep`.
+  `Internal.inactive_from_exit`, `Internal.inactive_of_exited`, `Internal.Stop.selected_prefix_exit_gt` and `Internal.prefix_exit_gt_of_endpoint` take `caps : CapOrder preset` in place of their argument `within`, and `Internal.retained_local_replay` takes it in place of `early`.
+  They now need `CapOrder preset`, which mainnet and minimal satisfy; `Run.registryLifecycle` still gives the facts before PQ without it.
+
+- In Lean, `FlagsActive.of_upgradeNext`, `FlagsActive.of_processUpgrades`, `ChainStep.flagsActive` and `flagsActive_of_chainSteps` hold across the upgrade to PQ.
+  The upgrade to PQ exits each validator without a PQ registration by the current epoch, so a flag of the previous epoch stays at a validator active then.
+  It runs at the first slot of an epoch, where no flag of the current epoch is set.
+  So the two upgrade lemmas take, in place of `early` and `within`, that no current flag is set and the epoch is not the first when the upgrades reach PQ; the step and run lemmas drop `within`.
+  `upgradeNext_quiet` is public.
+
 - In Lean, the run lemmas on slashed and retired validators hold at every fork, through `Run.exitStep`.
   `run_slashed_exit_assigned` drops its argument `early`, and `Run.newly_slashed_initial_exited_unwithdrawable`, `Run.newly_slashed_withdrawableEpoch`, `Run.slashed_withdrawableEpoch_mono_epoch`, `Run.slashed_withdrawable_eq`, `Run.compounding_of_exit_assigned`, `Run.retired_validator`, `epochPrefix_slashedSpan` and `newly_slashed_unwithdrawable` drop their argument `within`.
+
+- In Lean, `HonestBlock` takes the seed of the proposer's VRF tree after its BLS secret key, and its new field `vrfReveal` says that from PQ the block reveals the slot of the state from that seed (`computeVrfProof`).
+  `ProposalConditions`, `ContinuationConditions`, `Step.Honest` and `Run.Honest` take a seed for each validator after the keys, and the honest-block and liveness theorems thread it.
+  Before PQ the field is vacuous; from PQ an honest run also reveals from the seed of each proposer, which the run lemmas of `LivenessVotes.lean` and `PlausibleLivenessSteps.lean` now assume at every fork.
+  The new `processRandao_ok_of_honestReveal` shows that the RANDAO step of an honest proposer passes at every fork: before PQ by its BLS signature of the epoch, under checks that verify BLS signatures, from PQ by its VRF reveal under a VRF root that commits to the seed, for a slot below `2^31`.
 
 - In Lean, from PQ the payload timeliness committee of a slot has `PTC_SIZE_PQ` members (a new preset field: 128 on mainnet, 8 on minimal) in place of `PTC_SIZE`.
   `ptcSize preset fork` gives the size at a fork (`ptcSize_of_lt_pq`, `ptcSize_of_pq`), and `PayloadTimelinessCommittee`, `PayloadTimelinessCommitteeWindow` and `PtcResponse` take the fork; `computePtc` draws `ptcSize` members.
@@ -2230,6 +2252,19 @@ Not yet released.
   `applyTransactions_covers`, `applyBody_covers_transaction` and the transaction clause of `stateTransition_accessList_covers` (`Blocks/AccessListComplete.lean`) no longer ask for blocks with no frame transaction.
   They state the coverage of the transaction at each index with the new `RunCovered`: through `checkInclusion` and `processTransaction` before Hegotá or for a transaction other than a frame transaction, and through `checkFrameInclusion` and `processFrameTransaction` for a frame transaction.
   New: `applyFrameTransaction_covers`, `applyBodyTransaction_extends`, `applyBodyTransaction_runCovered` and `RunCovered.mono`.
+
+- In Lean, the noninterference theorems of a message cover the frame transactions of EIP-8141.
+  `processMessage_agrees`, `processCreateMessage_agrees` (`Evm/Call/NoninterferenceRun.lean`), `processMessageCall_agrees` (`Transactions/Noninterference.lean`), `step_agrees` and `instruction_agrees` no longer ask for a message of no frame transaction.
+  They take `FrameReadsIn` instead (new `Evm/FrameAgreement.lean`: the sets hold the sender, its nonce slots and, with nonce keys, the nonce manager), and, in an assertion frame, `WritesRead` (new `Evm/Call/WritesRead.lean`: from Paris, every write is read) or `WritesIn` for one step; a message of no frame transaction meets both.
+  The rule `FrameStepRules.sstore` (`Evm/Call/StepRules.lean`) takes the read of the key as a new premise.
+  `rel_applyAuthorization`, `rel_foldlM_applyAuthorization` and `rel_prepareFirstFrame` move from `Transactions/StorageAt.lean` to the new `Transactions/FirstFrameRel.lean`.
+
+- In Lean, each transaction of a block that passes depends only on what its block access list names, frame transactions of EIP-8141 included.
+  `stateTransition_transaction_agrees` (`Blocks/AccessListAgrees.lean`) drops its hypothesis `regular`, and states the transaction at each index with the new `RunAgrees`.
+  Before Hegotá, or for a transaction other than a frame transaction, its clause is the old conclusion.
+  For a frame transaction, `checkFrameInclusion` on an agreeing block state accepts it with a state that agrees, from which `processFrameTransaction` gives the same output up to an agreeing state.
+  The new `Transactions/FrameNoninterference.lean` proves it: `checkFrameInclusion_agrees` for any sets that hold the reads of the checks; `executeFrame_agrees`, `runFrames_agrees`, `processFrameTransaction_agrees` and `frameTransaction_agrees` for sets that also cover the block and hold the reads of the run.
+  These four take the nonce manager in the sets when the transaction has nonce keys; a block access list names it, since it names one of its slots.
 
 - In Lean, the nonce theorems of a block, its body and a run of blocks now cover the frame transactions of EIP-8141.
   `applyTransactions_keepsNonces`, `applyTransactions_nonce_gt`, `applyTransactions_sender_nonceAbove`, `applyTransactions_nonce_lt`, `applyBody_keepsNonces`, `applyBody_nonce_gt`, `applyBody_sender_nonceAbove`, `applyBody_nonce_lt`, `ChainRun.nonce_lt` and `ChainRun.eq_of_nonce_eq` (`Blocks/Replay.lean`) no longer ask for blocks with no frame transaction.
