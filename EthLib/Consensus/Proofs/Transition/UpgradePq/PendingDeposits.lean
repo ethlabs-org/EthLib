@@ -72,7 +72,9 @@ private theorem mapM_migrated_eq_computePendingDeposits {pre : BeaconState prese
 /-- After a successful PQ upgrade, each pending deposit keeps its position and non-key fields.
 
 A matching old key selects the first validator with that key.
+
 The deposit then names the corresponding post-state XMSS key after 16 zero bytes.
+
 An unmatched deposit stays unchanged. -/
 theorem upgradeToPq_pendingDeposits (config : Config) (pre : BeaconState preset .hegota)
     (post : BeaconState preset .pq) (upgraded : upgradeToPq config pre = .ok post) :
