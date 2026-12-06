@@ -86,15 +86,15 @@ The report itself also prints the number of rules at each fork.
 <!-- generated: proof-coverage -->
 | Fork | Rules touched | Rules characterized |
 |------|------|------|
-| phase0 | 1418 | 15 |
-| altair | 1437 | 15 |
-| bellatrix | 1448 | 15 |
-| shapella | 1458 | 15 |
-| dencun | 1472 | 15 |
-| pectra | 1497 | 15 |
-| fusaka | 1502 | 15 |
-| glamsterdam | 1622 | 17 |
-| hegota | 1610 | 17 |
+| phase0 | 1429 | 15 |
+| altair | 1448 | 15 |
+| bellatrix | 1459 | 15 |
+| shapella | 1469 | 15 |
+| dencun | 1483 | 15 |
+| pectra | 1508 | 15 |
+| fusaka | 1513 | 15 |
+| glamsterdam | 1633 | 17 |
+| hegota | 1621 | 17 |
 <!-- end generated -->
 
 The table has no column for PQ.
@@ -2451,11 +2451,13 @@ The assumption under the state gas meter must give the one under one counter, fo
 Each call that runs that code at the account must keep the invariant, as a proof about the contract shows.
 The message must start where the account holds the code and its storage meets the invariant, run the code if it goes there, and return a frame.
 The protocol also writes the keyed-nonce slots of the nonce manager outside its code: APPROVE of EIP-8141 consumes the keyed nonces of EIP-8250.
-For an invariant of the nonce manager, a message of a frame transaction also needs it to survive each write of such a slot (`ApproveSafe`).
-The message of a transaction that is no frame transaction, and of a system call, meets that hypothesis with no condition.
+For an invariant of the nonce manager, a message of a frame transaction with nonce keys also needs it to survive each write of such a slot (`ApproveSafe`).
+A message of a frame transaction with no nonce keys, of any other transaction and of a system call meets that hypothesis with no condition.
 `Execution/Proofs/Transactions/StorageInvariant.lean` and `Execution/Proofs/Blocks/StorageInvariant.lean` carry it to transactions, system calls, blocks and chains.
+`Execution/Proofs/Transactions/FrameStorageInvariant.lean` carries it to the frame transactions of EIP-8141, whose frames run with their own gas meter.
 The theorems over transactions, blocks and chains also need Cancun or later, where SELFDESTRUCT deletes only accounts that the transaction created.
-From Hegotá the theorems over blocks and chains also need blocks with no frame transaction.
+From Hegotá, the theorems over blocks and chains need the invariant to survive the writes of keyed-nonce slots when a block holds a frame transaction with nonce keys.
+A contract at the nonce manager whose invariant reads those slots breaks without that hypothesis: an approval writes them outside its code.
 The state keeps each code under its hash.
 So a code with the Keccak-256 hash of that code, stored by the run, would change the code that a later call to the account runs.
 Each theorem assumes that the runs it covers output and set no such code.
@@ -2463,6 +2465,8 @@ A code that a run stores is the output of a frame of a creation, or the delegati
 `NoCollision` says that no frame that the run reaches outputs a code other than that code with its hash (`Collides`).
 `CallApart`, `TransactionApart`, `SystemCallApart`, `BodyApart` and `BlockApart` add that no authorization sets such a code, for a transaction, a system call, a block and a block on a chain.
 For a block that passes its transition, each of these hypotheses names the runs that it performs, from the states where it performs them, and the authorizations that its transactions list.
+For a frame transaction of EIP-8141, `FrameCallApart` and `FrameTransactionApart` read the call of each frame that the frame loop reaches, as the frame would send it, from the loop state where it is reached; `BodyApart` holds them for each frame transaction of the body.
+A frame that the loop reaches may still not run, so these two name a few calls more than the run performs, each from a state that the run reaches.
 So it fails only if a frame of one of those runs outputs, or an authorization sets, a code other than that code with its hash: an explicit collision.
 When the code is fixed before the chain, as the code of EIP-2935 is, falsifying the hypothesis means finding a second preimage of its hash.
 No theorem bounds the probability of that; the theorems turn each failure into an explicit pair.
@@ -10012,13 +10016,12 @@ The two theorems of Casper FFG share one bullet, as do the signature theorems of
   The form over every input would hold, with the BLS checks, only for a relation that relates every valid key to every message (`verify_sign`, `fastAggregateVerify_sign`), so the theorems take the form on one call.
 - Direct accountable safety, signed form: the accepted aggregate checks that blocks of the two runs made accept only if every key of the call signed its message (`SignatureChecks.AggregateSoundOn`, `Consensus/Proofs/SignatureChecks.lean`).
   The accepted header checks of their proposer slashings accept only if the key signed the header (`SignatureChecks.VerifySoundOn`).
-  From PQ those header checks are leanXMSS checks under the leanXMSS key of the proposer, as EIP-8530 specifies.
-  A third assumption says that the accepted leanXMSS header checks of the runs accept only roots that their leanXMSS key signed (`XMSSChecks.VerifySoundOn` on `xmssVerifyCalls`, `Consensus/Proofs/Xmss.lean`), under a relation `xmssSigned` on leanXMSS keys.
-  That relation must exclude forgeries, as a log of a signing oracle does; one that holds when some signature verifies makes the assumption say nothing.
-  EthLib gives no bound for it; the checks that accept every signature fail it (`XMSSChecks.not_verifySoundOn_acceptAll`), and the checks of the BLS scheme reject every leanXMSS signature, so they meet it (`XMSSChecks.rejectAll_verifySoundOn`).
-  The upgrade to PQ is not yet specified and throws, so two runs from a genesis of deposits make no leanXMSS header call and meet it for any checks (`xmssVerifySoundOn_of_genesis`, `Consensus/Proofs/DirectSafety/Signatures.lean`).
   For the relation of real signatures, these say that none of those calls accepted a forgery.
   That relation relates a key held by the adversary to every message the adversary chose to sign with it.
+  From PQ those header checks are leanXMSS checks under the leanXMSS key of the proposer, as EIP-8530 specifies.
+  The theorems take that both runs end before PQ, since from PQ attestations and their slashings carry no BLS signature.
+  So the runs make no leanXMSS header call, and the theorems hold for any relation `xmssSigned` on leanXMSS keys (`xmssVerifySoundOn_of_lt_pq`, `Consensus/Proofs/DirectSafety/Signatures.lean`).
+  For runs from PQ, the leanXMSS header checks would need an assumption of their own (`XMSSChecks.VerifySoundOn` on `xmssVerifyCalls`, `Consensus/Proofs/Xmss.lean`); the checks of the BLS scheme meet it (`XMSSChecks.rejectAll_verifySoundOn`), and the checks that accept every signature fail it (`XMSSChecks.not_verifySoundOn_acceptAll`).
   `Security.byteForgeAdvantage_le_coCdhAdvantage_of_byteHashCallBound` (`Cryptography/Proofs/Bls/Security/Refinement.lean`) bounds a forger of one signature of one honest key on EthLib's bytes, under chosen messages, in the random oracle model.
   Its bound is `q` times the advantage of a named co-Diffie-Hellman solver, where `q` counts hash calls.
   `DirectSafety.twoRunsForgeAdvantage_le_coCdhAdvantage` (`Consensus/Proofs/DirectSafety/SignedForgery.lean`) extends it to `n` honest keys and to the BLS header calls of two runs, those before PQ.
@@ -10044,7 +10047,7 @@ The two theorems of Casper FFG share one bullet, as do the signature theorems of
   It hashes under the message tag in the deposit domain, so it shares the oracle of the other signatures.
   `computeSigningRoot_ne_or_collision_of_domainType_ne` (`Consensus/Proofs/Signing.lean`) shows the part that domains give: a signing root in one domain type is never one in another, unless the node hash collides on the signing data.
   So no honest signature on an attestation, a block or a sync message signs the signing root of a deposit, unless SHA-256 collides.
-  `Run.depositsWitnessed` (`Consensus/Proofs/Transition/RegisteredDeposits.lean`) proves an invariant of the transition for a run from a Phase 0 genesis built from deposits, through each later fork up to Hegotá.
+  `Run.depositsWitnessed` (`Consensus/Proofs/Transition/RegisteredDeposits.lean`) proves an invariant of the transition for a run from a Phase 0 genesis built from deposits, through each later fork up to Hegotá, for a run that ends before PQ.
   Each key of the registry is the key of a deposit that the run took in: a deposit of the genesis, a deposit that a block carries, or a deposit request of a block through Fulu or of the parent payload from Gloas.
   `isValidDepositSignature` accepts that deposit, with the signature that the deposit carries.
   From Electra each queued deposit is one of those deposits, or it is for a key of the registry, as the upgrade to Electra and a switch to compounding credentials queue it.

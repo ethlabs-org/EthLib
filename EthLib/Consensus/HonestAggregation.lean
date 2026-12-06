@@ -162,20 +162,24 @@ def constructAttestation (config : Config) (state : BeaconState preset fork)
 
 It fails when the signature fails.
 
-From PQ the attestation carries a leanXMSS signature, which a BLS key does not make: an error. -/
+The signature is BLS before PQ, by the BLS key, and leanXMSS from PQ, by the leanXMSS key. -/
 def constructSingleAttestation (config : Config) (state : BeaconState preset fork)
-    (data : AttestationData) (committeeIndex : CommitteeIndex) (validatorIndex : ValidatorIndex)
-    (key : Signatures.SecretKey) : Except ValidatorDutyError (SingleAttestation fork) := do
-  -- From PQ, a BLS key does not sign the attestation.
-  if later : .pq ≤ fork then throw .noBlsSignatureFromPq else
-  -- The signature of the data at its target epoch.
-  let signature ← getAttestationSignature config state data key
-  -- The single attestation names the committee and the attester beside the data.
-  --
-  -- Its signature is BLS, and it has no leanXMSS signature before PQ.
-  return {
-    committeeIndex, attesterIndex := validatorIndex, data, signature := fun _ => signature
-    xmssSignature := fun pq => absurd pq later }
+    (prover : XMSSProver) (data : AttestationData) (committeeIndex : CommitteeIndex)
+    (validatorIndex : ValidatorIndex) (key : Until .pq fork Signatures.SecretKey)
+    (xmssKey : Since .pq fork Bytes32) : Except ValidatorDutyError (SingleAttestation fork) :=
+  if before : fork < .pq then do
+    -- Before PQ: the BLS signature of the data at its target epoch, and no leanXMSS signature.
+    let signature ← getAttestationSignature config state data (key before)
+    return {
+      committeeIndex, attesterIndex := validatorIndex, data, signature := fun _ => signature
+      xmssSignature := fun pq => absurd before (Nat.not_lt_of_le pq) }
+  else do
+    -- From PQ: the leanXMSS signature of the data at the leaf of its target epoch, and no BLS one.
+    let pq := Nat.le_of_not_lt before
+    let xmssSignature ← getAttestationXmssSignature config state prover data (xmssKey pq)
+    return {
+      committeeIndex, attesterIndex := validatorIndex, data
+      signature := fun early => absurd early before, xmssSignature := fun _ => xmssSignature }
 
 /-- Before Electra: the aggregate of the attestations that vote for some data.
 
@@ -286,6 +290,29 @@ def constructAggregateOfSingleAttestations (config : Config) (state : BeaconStat
         else throw (.tooManyBits bits.size (maxAttesters preset fork))
   -- An index of that many or more is an error.
   else throw (.indexOutOfRange committeeIndex (maxCommitteesPerSlot preset fork))
+
+/-- From PQ: the STARK proof of the signatures of the attesters of an aggregate.
+
+The signatures come in the order of the committee of the aggregate.
+
+A network aggregate covers one committee, so they are the signatures of its one statement.
+
+A proof past the limit of a proof is an error.
+
+[EIP-8530][eip-8530] replaces the aggregate signature by this proof.
+
+[eip-8530]: https://github.com/ethereum/EIPs/blob/94433ac718cc93de3a0cc1ce674c019ccd4d1d5f/EIPS/eip-8530.md#attestation-proofs
+-/
+def getAggregateStark (config : Config) (state : BeaconState preset fork) (pq : .pq ≤ fork)
+    (prover : XMSSProver) (aggregate : Attestation preset fork)
+    (signatures : Array XMSSSignature) : Except ValidatorDutyError (AttestationProof preset) := do
+  -- The statements that the signatures of the attesters of the aggregate prove.
+  let statements ← (getAttestationStatements config state pq aggregate).mapError .transition
+  -- One proof of the signatures, as those of one statement.
+  let proof := prover.proveAggregates statements #[signatures]
+  -- It fits in the limit of a proof.
+  if fits : proof.data.size ≤ preset.MAX_STARK_PROOF_SIZE.toNat then return ⟨proof.data, fits⟩
+  else throw (.proofTooLarge proof.data.size preset.MAX_STARK_PROOF_SIZE.toNat)
 
 /-! ## Sync committee contributions -/
 
