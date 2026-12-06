@@ -9,6 +9,11 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `upgradeToPq_builderPendingWithdrawals` and `upgradeToPq_builderPendingPayments` (`Consensus/Proofs/Transition/UpgradePq/BuilderPayments.lean`) state what a successful upgrade to PQ does to the builder payments, as EIP-8530 rules (part of [#5566](https://github.com/ethereum/EthLib/issues/5566)).
+  The withdrawals keep the existing ones in order.
+  Then each payment slot that holds a bid, whose builder did not register and whose weight reaches the payment quorum, adds its withdrawal, in slot order.
+  A payment slot without a bid stays, and a slot with a bid stays if its builder registered and becomes empty otherwise, whatever its weight.
+
 - In Lean, `computeAggregationCommitteeOf_first_at_cap` (`Consensus/Proofs/AggregationCommittee.lean`) concerns the aggregation committees of EIP-8530 (part of [#5566](https://github.com/ethereum/EthLib/issues/5566)).
   A first member of a beacon committee at the cap of the draw is the first member of a computed aggregation committee, for every seed.
   The cap is `MAX_EFFECTIVE_BALANCE_ELECTRA` from Electra, so a validator at the 32 ETH cap of its credential does not qualify.
