@@ -9,6 +9,10 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `upgradeToPq_validators` gives the validator at each old index after a successful PQ upgrade.
+  The last registration for that index whose key does not match a legacy key supplies the keys; otherwise the validator takes its legacy keys and exits by the current epoch of the pre-state.
+  Only an unslashed validator in that latter case requires the epoch plus the withdrawability delay to fit in 64 bits.
+
 - `Transactions/FrameFees.lean` adds `frameDisbursement_burned_le`, which shows that the escrow of a frame transaction covers its burn once its gas used is at most its maximum gas, and `frameDisbursement_sum_of_burned_le`, which splits such an escrow into the burn, the tip and the refund.
 
 - In Lean, `Consensus/Proofs/DirectSafety/StarkSite.lean` adds the check site of accountable safety at PQ, where one STARK proof shows the signatures of all the attestations of a block.
