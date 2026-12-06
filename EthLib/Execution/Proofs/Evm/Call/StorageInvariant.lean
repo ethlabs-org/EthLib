@@ -365,11 +365,21 @@ theorem NonceSafe.of_ne {Inv : (Bytes32 → U256) → Prop} {address : Address}
     (h : address ≠ FrameTransactions.NONCE_MANAGER) : NonceSafe address Inv :=
   fun heq => absurd heq h
 
-/-- APPROVE keeps `Inv` through its keyed-nonce writes, or the message is in no frame transaction.
+/-- APPROVE keeps `Inv` through its keyed-nonce writes, in each frame transaction of the message.
 
-Only a frame transaction runs APPROVE with success, by EIP-8141. -/
+Only a frame transaction runs APPROVE with success, by EIP-8141.
+
+Only one with nonce keys writes keyed-nonce slots, by EIP-8250. -/
 def ApproveSafe (Inv : (Bytes32 → U256) → Prop) (message : Message fork) : Prop :=
-  message.txEnv.frame = none ∨ NonceSafe address Inv
+  ∀ view, message.txEnv.frame = some view → view.env.tx.nonceKeys = [] ∨ NonceSafe address Inv
+
+/-- A message in no frame transaction is safe. -/
+theorem ApproveSafe.of_none {address : Address} {Inv : (Bytes32 → U256) → Prop}
+    {message : Message fork}
+    (h : message.txEnv.frame = none) : ApproveSafe address Inv message :=
+  fun _ hview => by
+    rw [h] at hview
+    cases hview
 
 /-- A message at `address` is a call that runs `code`. -/
 def RunsCode (message : Message fork) : Prop :=
@@ -454,34 +464,30 @@ theorem GoodAt.of_setStorage_nonceSlot {Inv : (Bytes32 → U256) → Prop}
     exact getStorage_setStorage_of_ne h (.inr hk)
   · exact good.of_keepsAt (keepsAt_setStorage h hat)
 
-/-- A successful APPROVE keeps the invariant, when it is safe at the nonce manager.
+/-- An approval keeps the invariant, when keyed nonces are safe at the nonce manager.
 
-It raises a nonce, sets a balance and writes keyed-nonce slots, by EIP-8141 and EIP-8250. -/
-theorem GoodAt.of_approveStep {Inv : (Bytes32 → U256) → Prop} (hyp : CodeHyp code)
-    {evm after : Evm fork Meter} (approveSafe : ApproveSafe address Inv evm.message)
-    (h : approveStep evm = .ok after) (good : GoodAt address code Inv evm.state) :
-    GoodAt address code Inv after.state := by
-  -- APPROVE succeeds only in a frame transaction.
-  have safe : NonceSafe address Inv := approveSafe.resolve_left fun hnone => by
-    obtain ⟨view, hview⟩ := (approveStep_eq_ok h).2.2.2.2
-    rw [hnone] at hview
-    cases hview
-  rcases (approveStep_writes h).2 with hs | ⟨view, _, _, _, ha⟩
-  · rw [hs]
-    exact good
-  rcases attemptApproval_approved ha with hs | ⟨mid, target, value, hc, hb, -, -⟩
+It consumes the nonce domain by EIP-8250, then sets the balance of the payer by EIP-8141. -/
+theorem GoodAt.of_attemptApproval {Inv : (Bytes32 → U256) → Prop} (hyp : CodeHyp code)
+    {state state' : TransactionState} {view : FrameView} {pool pool' : Nat}
+    {st st' : FrameTxState} {scope : Nat}
+    (safe : view.env.tx.nonceKeys = [] ∨ NonceSafe address Inv)
+    (h : attemptApproval fork state view pool st scope = .approved state' pool' st')
+    (good : GoodAt address code Inv state) : GoodAt address code Inv state' := by
+  rcases attemptApproval_approved h with hs | ⟨mid, target, value, hc, hb, -, -⟩
   · rw [hs]
     exact good
   refine GoodAt.of_keepsAt ?_ (keepsAt_setAccountBalance hyp hb)
   unfold FrameTransactions.consumeNonceSet at hc
   split at hc
   · exact good.of_keepsAt (keepsAt_incrementNonce hyp hc)
-  · -- Each key of the nonce domain writes one keyed-nonce slot.
-    clear hb ha
+  · -- With nonce keys, each key of the nonce domain writes one keyed-nonce slot.
+    rename_i hkeys
+    have safe' : NonceSafe address Inv := safe.resolve_left fun he => hkeys (by simp [he])
+    clear hb h
     dsimp only at hc
-    generalize evm.state = st at hc good
+    generalize state = s at hc good
     generalize view.env.tx.nonceKeys = keys at hc
-    induction keys generalizing st with
+    induction keys generalizing s with
     | nil =>
       simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at hc
       subst hc
@@ -489,8 +495,21 @@ theorem GoodAt.of_approveStep {Inv : (Bytes32 → U256) → Prop} (hyp : CodeHyp
     | cons key keys ih =>
       rw [List.foldlM_cons] at hc
       obtain ⟨_, hs, hc⟩ := Base.bind_ok_iff.mp hc
-      have good' := good.of_setStorage_nonceSlot safe hs
+      have good' := good.of_setStorage_nonceSlot safe' hs
       first | exact ih _ hc good' | exact ih _ good' hc
+
+/-- A successful APPROVE keeps the invariant, when it is safe at the nonce manager.
+
+It raises a nonce, sets a balance and writes keyed-nonce slots, by EIP-8141 and EIP-8250. -/
+theorem GoodAt.of_approveStep {Inv : (Bytes32 → U256) → Prop} (hyp : CodeHyp code)
+    {evm after : Evm fork Meter} (approveSafe : ApproveSafe address Inv evm.message)
+    (h : approveStep evm = .ok after) (good : GoodAt address code Inv evm.state) :
+    GoodAt address code Inv after.state := by
+  -- APPROVE writes only in the frame transaction of its message.
+  rcases (approveStep_writes_view h).2 with hs | ⟨view, _, _, _, hview, ha⟩
+  · rw [hs]
+    exact good
+  exact good.of_attemptApproval hyp (approveSafe view hview) ha
 
 variable [LawfulGasMeter Meter] {Inv : (Bytes32 → U256) → Prop}
 
@@ -512,7 +531,7 @@ Its runner must keep them over each message that it runs.
 
 No frame that the run reaches may output a code that collides with `code`.
 
-In a frame transaction, `Inv` must survive the writes of keyed-nonce slots by APPROVE. -/
+In a frame transaction with nonce keys, `Inv` must survive the writes of keyed-nonce slots. -/
 theorem goodAt_runFrame (hyp : CodeHyp code) {bound : Nat}
     {runChild : MessageRunner fork Meter bound}
     (runs : RunnerEnsures (ChildRelByKind (CallGood address code Inv)
@@ -654,7 +673,7 @@ Each frame that runs `code` at `address` must keep them.
 
 No frame of the run may output a code that collides with `code`.
 
-In a frame transaction, `Inv` must survive the writes of keyed-nonce slots by APPROVE. -/
+In a frame transaction with nonce keys, `Inv` must survive the writes of keyed-nonce slots. -/
 theorem goodAt_processMessage_induction (hyp : CodeHyp code)
     (frames : FramesKeepCode address code fork Meter Inv) (n : Nat) :
     (∀ (message : Message fork) (state : TransactionState) (substate : Substate) (meter : Meter)
@@ -742,7 +761,7 @@ The call must start where the account holds `code`, and run it if it goes there.
 
 No frame of its run may output a code that collides with `code`.
 
-In a frame transaction, `Inv` must survive the writes of keyed-nonce slots by APPROVE. -/
+In a frame transaction with nonce keys, `Inv` must survive the writes of keyed-nonce slots. -/
 theorem goodAt_processMessage (hyp : CodeHyp code)
     (frames : FramesKeepCode address code fork Meter Inv) {message : Message fork}
     {state : TransactionState} {substate : Substate} {meter : Meter}
@@ -763,7 +782,7 @@ It must run the code of no account, and no frame of its run may output a code th
 
 It holds at every fork, whether or not the frame of the creation halts with an error.
 
-In a frame transaction, `Inv` must survive the writes of keyed-nonce slots by APPROVE. -/
+In a frame transaction with nonce keys, `Inv` must survive the writes of keyed-nonce slots. -/
 theorem goodAt_processCreateMessage (hyp : CodeHyp code)
     (frames : FramesKeepCode address code fork Meter Inv) {message : Message fork}
     {state : TransactionState} {substate : Substate} {meter : Meter}

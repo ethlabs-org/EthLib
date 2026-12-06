@@ -68,6 +68,7 @@ public import EthLib.Consensus.Proofs.DirectSafety.FundingBlock
 public import EthLib.Consensus.Proofs.DirectSafety.FundingEpoch
 public import EthLib.Consensus.Proofs.DirectSafety.FundingSlot
 public import EthLib.Consensus.Proofs.DirectSafety.Includable
+public import EthLib.Consensus.Proofs.DirectSafety.Indices
 public import EthLib.Consensus.Proofs.DirectSafety.IntervalBounds
 public import EthLib.Consensus.Proofs.DirectSafety.LeakBudget
 public import EthLib.Consensus.Proofs.DirectSafety.LeakFloor
@@ -412,6 +413,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.SyncCommittee
 public import EthLib.Consensus.Proofs.Transition.Totality.UpgradeNext
 public import EthLib.Consensus.Proofs.Transition.Totality.Upgrades
 public import EthLib.Consensus.Proofs.Transition.Upgrade
+public import EthLib.Consensus.Proofs.Transition.UpgradePq.BuilderPayments
 public import EthLib.Consensus.Proofs.Transition.UpgradePq.PendingDeposits
 public import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 public import EthLib.Consensus.Proofs.Transition.ValidatorKeys
@@ -423,6 +425,8 @@ public import EthLib.Consensus.Proofs.Transition.Withdrawals
 public import EthLib.Consensus.Proofs.WeakSubjectivity
 public import EthLib.Consensus.Proofs.WeakSubjectivitySync
 public import EthLib.Consensus.Proofs.Xmss
+public import EthLib.Consensus.Proofs.XmssClaimSet
+public import EthLib.Consensus.Proofs.XmssLeaves
 
 /-!
 # `EthLib.Consensus.Proofs`

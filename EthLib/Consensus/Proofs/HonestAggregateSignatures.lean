@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.HonestAggregation
 public import EthLib.Consensus.Transition.Block
 import EthLib.Cryptography.Proofs.Bls.AggregatePerm
 import EthLib.Consensus.Proofs.Gossip.Attestation
+import EthLib.Consensus.Proofs.HonestValidator
 import EthLib.Base.Proofs.Forall2
 import Mathlib.Data.List.Sort
 
@@ -230,58 +231,343 @@ theorem isValidIndexedAttestation_constructAggregate {config : Config}
 
 /-- A single attestation holds its signer's index, committee, data and signature.
 
-The fork is before PQ, where the signature is BLS. -/
+The signature is BLS before PQ, and leanXMSS from PQ. -/
 theorem constructSingleAttestation_spec {config : Config} {state : BeaconState preset fork}
-    {data : AttestationData} {committeeIndex : CommitteeIndex} {index : ValidatorIndex}
-    {key : Signatures.SecretKey} {single : SingleAttestation fork}
-    (made : constructSingleAttestation config state data committeeIndex index key = .ok single) :
+    {prover : XMSSProver} {data : AttestationData} {committeeIndex : CommitteeIndex}
+    {index : ValidatorIndex} {key : Until .pq fork Signatures.SecretKey}
+    {xmssKey : Since .pq fork Bytes32} {single : SingleAttestation fork}
+    (made : constructSingleAttestation config state prover data committeeIndex index key xmssKey =
+      .ok single) :
     single.attesterIndex = index ∧ single.data = data ∧
       single.committeeIndex = committeeIndex ∧
-      ∃ before : fork < .pq,
-        getAttestationSignature config state data key = .ok (single.signature before) := by
+      (∀ before : fork < .pq,
+        getAttestationSignature config state data (key before) = .ok (single.signature before)) ∧
+      ∀ pq : .pq ≤ fork, getAttestationXmssSignature config state prover data (xmssKey pq) =
+        .ok (single.xmssSignature pq) := by
   unfold constructSingleAttestation at made
-  by_cases later : Fork.pq ≤ fork
-  · simp [later, throw, throwThe, MonadExceptOf.throw] at made
-  rw [dite_eq_right later] at made
-  obtain ⟨signature, signed, made⟩ := bind_ok_iff.mp made
-  simp only [pure, Except.pure, Except.ok.injEq] at made
-  subst made
-  exact ⟨rfl, rfl, rfl, Nat.lt_of_not_le later, signed⟩
+  split at made
+  · rename_i before
+    obtain ⟨signature, signed, made⟩ := bind_ok_iff.mp made
+    simp only [pure, Except.pure, Except.ok.injEq] at made
+    subst made
+    exact ⟨rfl, rfl, rfl, fun _ => signed, fun pq => absurd before (Nat.not_lt_of_le pq)⟩
+  · rename_i later
+    obtain ⟨signature, signed, made⟩ := bind_ok_iff.mp made
+    simp only [pure, Except.pure, Except.ok.injEq] at made
+    subst made
+    exact ⟨rfl, rfl, rfl, fun before => absurd before later, fun _ => signed⟩
 
-/-- An honest single attestation is made only before PQ, since its signer has a BLS key. -/
-theorem lt_pq_of_constructSingleAttestation {config : Config} {state : BeaconState preset fork}
+/-- From PQ a single attestation that its attester makes passes the check of its signature.
+
+The attester's leanXMSS key must accept the signatures of the secret key at the leaf used. -/
+theorem isValidForkSignatureAtEpoch_constructSingleAttestation_of_pq_le
+    {state : BeaconState preset fork} {checks : SignatureChecks} {prover : XMSSProver}
     {data : AttestationData} {committeeIndex : CommitteeIndex} {index : ValidatorIndex}
-    {key : Signatures.SecretKey} {single : SingleAttestation fork}
-    (made : constructSingleAttestation config state data committeeIndex index key = .ok single) :
-    fork < .pq :=
-  (constructSingleAttestation_spec made).2.2.2.1
+    {key : Until .pq fork Signatures.SecretKey} {xmssKey : Since .pq fork Bytes32}
+    {single : SingleAttestation fork} {pubkey : BLSPubkey} {xmssPubkey : XMSSPubkey}
+    {leaf : UInt64} (pq : .pq ≤ fork)
+    (leafOk : computeXmssAttestationLeafIndex data.target.epoch = .ok leaf)
+    (keyPair : ∀ root,
+      checks.xmss.verify xmssPubkey root (prover.sign (xmssKey pq) leaf root) = true)
+    (made : constructSingleAttestation config state prover data committeeIndex index key xmssKey =
+      .ok single) :
+    isValidForkSignatureAtEpoch config checks state DOMAIN_BEACON_ATTESTER data.target.epoch data
+      pubkey xmssPubkey single.signature single.xmssSignature = .ok true :=
+  isValidForkSignatureAtEpoch_of_xmssSignAtEpoch pq leafOk keyPair
+    ((constructSingleAttestation_spec made).2.2.2.2 pq)
 
-/-- From Electra, an aggregate of distinct honest single attesters passes its indexed check.
+/-- Before PQ a single attestation that its attester makes passes the BLS check of its signature.
 
-The registry must hold each signer's public key, and their secret keys must not sum to zero.
+The checks are the BLS checks. -/
+theorem isValidForkSignatureAtEpoch_constructSingleAttestation_of_lt_pq
+    {state : BeaconState preset fork} {prover : XMSSProver} {data : AttestationData}
+    {committeeIndex : CommitteeIndex} {index : ValidatorIndex}
+    {key : Until .pq fork Signatures.SecretKey} {xmssKey : Since .pq fork Bytes32}
+    {single : SingleAttestation fork} {xmssPubkey : XMSSPubkey} (before : fork < .pq)
+    (made : constructSingleAttestation config state prover data committeeIndex index key xmssKey =
+      .ok single) :
+    isValidForkSignatureAtEpoch config .bls state DOMAIN_BEACON_ATTESTER data.target.epoch data
+      (Signatures.skToPk (key before)) xmssPubkey single.signature single.xmssSignature =
+        .ok true := by
+  have valid := isValidSignatureAtEpoch_of_signAtEpoch
+    ((constructSingleAttestation_spec made).2.2.2.1 before)
+  simp only [isValidSignatureAtEpoch, bind_ok_iff] at valid
+  obtain ⟨root, rooted, verified⟩ := valid
+  simp only [isValidForkSignatureAtEpoch, rooted, bind, Except.bind]
+  exact (congrArg (fun valid => (pure valid : Except ForkChoiceError Bool))
+    (SignatureChecks.bls.verifyAt_of_lt_pq before _ _ _ _ _)).trans verified
 
-From Gloas, the number of signers must fit the bound of the check. -/
+/-! ## From PQ: the STARK proof of an honest aggregate -/
+
+/-- Two lists in relation with one list are in the relation that passes through it. -/
+private theorem forall₂_through {α β γ : Type} {first : α → β → Prop} {second : α → γ → Prop} :
+    ∀ {middle : List α} {left : List β} {right : List γ}, List.Forall₂ first middle left →
+      List.Forall₂ second middle right →
+        List.Forall₂ (fun b c => ∃ a, first a b ∧ second a c) left right
+  | _, _, _, .nil, .nil => .nil
+  | _, _, _, .cons here rest, .cons there others =>
+    .cons ⟨_, here, there⟩ (forall₂_through rest others)
+
+/-- The members that pass a test are in relation with the values of a partial map that agrees.
+
+The map has a value exactly at the members that pass, and each of its values is in relation. -/
+private theorem forall₂_filter_filterMap {α β : Type} {test : α → Bool} {pick : α → Option β}
+    {related : α → β → Prop} (agrees : ∀ a, test a = (pick a).isSome)
+    (values : ∀ a b, pick a = some b → related a b) :
+    ∀ list : List α, List.Forall₂ related (list.filter test) (list.filterMap pick)
+  | [] => .nil
+  | head :: tail => by
+    rw [List.filter_cons, List.filterMap_cons]
+    cases picked : pick head with
+    | none =>
+      rw [agrees head, picked]
+      exact forall₂_filter_filterMap agrees values tail
+    | some value =>
+      rw [agrees head, picked]
+      exact .cons (values head value picked) (forall₂_filter_filterMap agrees values tail)
+
+/-- A map over the array of a list that succeeds relates each entry to its image. -/
+private theorem forall₂_of_array_mapM_ok {α β ε : Type} {f : α → Except ε β} {xs : List α}
+    {ys : Array β} (mapped : xs.toArray.mapM f = .ok ys) :
+    List.Forall₂ (fun x y => f x = .ok y) xs ys.toList := by
+  rw [Array.mapM_eq_mapM_toList, List.toList_toArray] at mapped
+  cases listed : xs.mapM f with
+  | error error => simp [listed, Functor.map, Except.map] at mapped
+  | ok zs =>
+    simp only [listed, Functor.map, Except.map, Except.ok.injEq] at mapped
+    subst mapped
+    simpa using List.mapM_eq_ok_iff_forall₂.mp listed
+
+/-- From PQ the statements of an attestation are those cut from the shuffle of its epoch. -/
+theorem getAttestationStatements_of_attesterShuffle {state : BeaconState preset fork}
+    {attestation : Attestation preset fork} {active : Array ValidatorIndex}
+    {shuffled : Array UInt64} (pq : .pq ≤ fork)
+    (shuffleOk : attesterShuffle state (computeEpochAtSlot preset attestation.data.slot) =
+      .ok (active, shuffled)) :
+    getAttestationStatements config state pq attestation =
+      attestationStatementsOf config state pq attestation
+        (getCommitteeCountPerSlot config state (computeEpochAtSlot preset attestation.data.slot))
+        active shuffled := by
+  simp only [getAttestationStatements, shuffleOk, liftAccessor, Except.mapError, bind,
+    Except.bind]
+
+/-- From PQ an aggregate of single attestations has one statement, for the members that attest.
+
+Its keys are the leanXMSS keys of the members of the committee that attest, in committee order.
+
+Its message is the signing root of the data, under the attester domain at the target epoch. -/
+theorem getAttestationStatements_constructAggregateOfSingleAttestations
+    {state : BeaconState preset fork} {data : AttestationData} {committeeIndex : CommitteeIndex}
+    {singles : List (SingleAttestation fork)} {aggregate : Attestation preset fork}
+    {statements : Array XMSSAggregateStatement} (pq : .pq ≤ fork)
+    (built : constructAggregateOfSingleAttestations config state data committeeIndex singles =
+      .ok aggregate)
+    (stated : getAttestationStatements config state pq aggregate = .ok statements) :
+    ∃ committee domain root statement,
+      getBeaconCommittee config state data.slot committeeIndex = .ok committee ∧
+      getDomain config state DOMAIN_BEACON_ATTESTER (some data.target.epoch) = .ok domain ∧
+      computeSigningRoot data domain = .ok root ∧
+      statements = #[statement] ∧ statement.message = root ∧
+      List.Forall₂ (fun index pubkey => ∃ validator,
+          getValidator state index = .ok validator ∧ validator.xmssPubkey = pubkey)
+        (committee.toList.filter fun member => (committeeSingles data committeeIndex singles).any
+            (·.attesterIndex = member))
+        statement.pubkeys.toList := by
+  have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
+  obtain ⟨-, committee, committeeOk, -, bits, sameData, -, -⟩ :=
+    constructAggregateOfSingleAttestations_spec built
+  obtain ⟨active, shuffled, shuffleOk⟩ := attesterShuffle_ok_of_getBeaconCommittee committeeOk
+  have committeeOf := committeeOk
+  rw [getBeaconCommittee_eq, shuffleOk] at committeeOf
+  simp only [bind, Except.bind] at committeeOf
+  rw [getAttestationStatements_of_attesterShuffle pq (by rw [sameData]; exact shuffleOk)]
+    at stated
+  unfold attestationStatementsOf at stated
+  rw [getCommitteeIndices_constructAggregateOfSingleAttestations electra built, sameData]
+    at stated
+  simp only [committeesAttesterGroupsOf, committeeOf, bits, liftAccessor,
+    liftSsz, bind, Except.bind, pure, Except.pure, Except.mapError] at stated
+  have attesters := committeeAttesters_ofFn committee fun member =>
+    (committeeSingles data committeeIndex singles).any
+      (·.attesterIndex = member)
+  simp only [attesters] at stated
+  cases domained : getDomain config state DOMAIN_BEACON_ATTESTER (some data.target.epoch) with
+  | error error => simp [domained] at stated
+  | ok domain =>
+  cases rooted : computeSigningRoot data domain with
+  | error error => simp [domained, rooted] at stated
+  | ok root =>
+  simp only [domained, rooted] at stated
+  rw [Array.mapM_eq_mapM_toList] at stated
+  simp only [List.mapM_cons, List.mapM_nil, Functor.map, Except.map, bind,
+    Except.bind, pure, Except.pure] at stated
+  generalize keyedEq : Array.mapM (m := Except TransitionError) _ _ = keyed at stated
+  cases keyed with
+  | error error => simp at stated
+  | ok pubkeys =>
+  simp only [Except.ok.injEq] at stated
+  subst stated
+  refine ⟨committee, domain, root, { pubkeys, message := root }, committeeOk, rfl, rooted, rfl, rfl,
+    ?_⟩
+  refine (forall₂_of_array_mapM_ok keyedEq).imp fun index pubkey read => ?_
+  cases validatorOk : getValidator state index with
+  | error error => simp [validatorOk] at read
+  | ok validator =>
+    simp only [validatorOk, Except.ok.injEq] at read
+    exact ⟨validator, rfl, read⟩
+
+/-- From PQ the signatures of an aggregate are those of the members that attest, in order.
+
+Each is the signature of the first single attestation of the committee with the data of its member.
+-/
+theorem getAggregateXmssSignatures_ok {state : BeaconState preset fork} {pq : .pq ≤ fork}
+    {data : AttestationData} {committeeIndex : CommitteeIndex}
+    {singles : List (SingleAttestation fork)} {signatures : Array XMSSSignature}
+    (signed : getAggregateXmssSignatures config state pq data committeeIndex singles =
+      .ok signatures) :
+    ∃ committee, getBeaconCommittee config state data.slot committeeIndex = .ok committee ∧
+      signatures.toList = committee.toList.filterMap fun member =>
+        ((committeeSingles data committeeIndex singles).find?
+            (·.attesterIndex = member)).map (·.xmssSignature pq) := by
+  unfold getAggregateXmssSignatures at signed
+  obtain ⟨committee, committeeOk, signed⟩ := bind_ok_iff.mp signed
+  simp only [pure, Except.pure, Except.ok.injEq] at signed
+  subst signed
+  exact ⟨committee, mapError_ok_iff.mp committeeOk, by simp⟩
+
+/-- From PQ the STARK proof of an aggregate of honest single attesters passes its statement check.
+
+Each attester's leanXMSS key must accept the signatures of its secret key at the leaf used.
+
+The prover of the aggregator must prove the signatures it is given. -/
+theorem verifyAggregates_constructAggregateOfSingleAttestations {state : BeaconState preset fork}
+    {data : AttestationData} {committeeIndex : CommitteeIndex} {signers : List ValidatorIndex}
+    {key : ValidatorIndex → Signatures.SecretKey} {prover aggregator : XMSSProver}
+    {checks : XMSSChecks} {xmssKey : ValidatorIndex → Since .pq fork Bytes32}
+    {singles : List (SingleAttestation fork)} {aggregate : Attestation preset fork}
+    {signatures : Array XMSSSignature} {proof : AttestationProof preset} (pq : .pq ≤ fork)
+    (honest : List.Forall₂ (fun index single =>
+      constructSingleAttestation config state prover data committeeIndex index (fun _ => key index)
+        (xmssKey index) = .ok single)
+        signers (committeeSingles data committeeIndex singles))
+    (keyPairs : ∀ index ∈ signers, ∃ validator, getValidator state index = .ok validator ∧
+      ∀ leaf, computeXmssAttestationLeafIndex data.target.epoch = .ok leaf → ∀ root,
+        checks.verify validator.xmssPubkey root (prover.sign (xmssKey index pq) leaf root) = true)
+    (proves : aggregator.ProveCompleteOn checks)
+    (built : constructAggregateOfSingleAttestations config state data committeeIndex singles =
+      .ok aggregate)
+    (signed : getAggregateXmssSignatures config state pq data committeeIndex singles =
+      .ok signatures)
+    (proved : getAggregateStark config state pq aggregator aggregate signatures = .ok proof) :
+    ∃ statements, getAttestationStatements config state pq aggregate = .ok statements ∧
+      checks.verifyAggregates statements ⟨proof.data⟩ = true := by
+  have stated : ∃ statements, getAttestationStatements config state pq aggregate =
+      .ok statements := by
+    unfold getAggregateStark at proved
+    cases statementsOk : getAttestationStatements config state pq aggregate with
+    | error error => simp [statementsOk, Except.mapError, bind, Except.bind] at proved
+    | ok statements => exact ⟨statements, rfl⟩
+  obtain ⟨statements, stated⟩ := stated
+  obtain ⟨committee, domain, root, statement, committeeOk, domained, rooted, rfl, message, keys⟩ :=
+    getAttestationStatements_constructAggregateOfSingleAttestations pq built stated
+  obtain ⟨other, otherOk, listed⟩ := getAggregateXmssSignatures_ok signed
+  rw [committeeOk, Except.ok.injEq] at otherOk
+  subst otherOk
+  refine ⟨_, stated, verifyAggregates_getAggregateStark pq proves stated ?_ proved⟩
+  rw [listed]
+  -- Each member that attests has the signature of its first single attestation.
+  have picked := forall₂_filter_filterMap
+    (test := fun member =>
+      (committeeSingles data committeeIndex singles).any (·.attesterIndex = member))
+    (pick := fun member => ((committeeSingles data committeeIndex singles).find?
+        (·.attesterIndex = member)).map (·.xmssSignature pq))
+    (related := fun member signature => ∃ single ∈ committeeSingles data committeeIndex singles,
+        single.attesterIndex = member ∧ single.xmssSignature pq = signature)
+    (fun member => Bool.eq_iff_iff.mpr (by rw [Option.isSome_map, List.find?_isSome,
+      List.any_eq_true]))
+    (fun member signature found => by
+      obtain ⟨single, foundSingle, rfl⟩ := Option.map_eq_some_iff.mp found
+      exact ⟨single, List.mem_of_find?_eq_some foundSingle,
+        by simpa using List.find?_some foundSingle, rfl⟩)
+    committee.toList
+  refine (forall₂_through keys picked).imp ?_
+  rintro pubkey signature ⟨index, ⟨validator, validatorOk, rfl⟩, single, member, attester, rfl⟩
+  -- The single attestation is that of an honest signer, which is its attester.
+  obtain ⟨signer, signerMember, made⟩ := exists_mem_of_forall₂ honest.flip member
+  obtain ⟨sameIndex, -, -, -, xmss⟩ := constructSingleAttestation_spec made
+  obtain rfl : index = signer := attester.symm.trans sameIndex
+  obtain ⟨owner, ownerOk, pairs⟩ := keyPairs index signerMember
+  rw [validatorOk, Except.ok.injEq] at ownerOk
+  subst ownerOk
+  -- It signs the signing root of the statement, at the leaf of the target epoch.
+  obtain ⟨domain', root', leaf, domained', rooted', leafOk, signs⟩ := xmssSignAtEpoch_ok (xmss pq)
+  rw [domained, Except.ok.injEq] at domained'
+  subst domained'
+  rw [rooted, Except.ok.injEq] at rooted'
+  subst rooted'
+  rw [message, signs]
+  exact pairs leaf leafOk root
+
+/-- From Electra, an aggregate of distinct honest single attesters passes the check of its fork.
+
+Before PQ its indexed form passes the BLS check of the indexed attestation.
+
+There the registry must hold each signer's public key, and their secret keys must not sum to zero.
+
+From Gloas, the number of signers must fit the bound of the check.
+
+From PQ its STARK proof passes the check of its statements, which gossip runs.
+
+Blocks check the same statements against the merged proof of the block.
+
+There each signer's leanXMSS key must accept the signatures of its secret key at the leaf used.
+
+The prover of the aggregator must then prove the signatures it is given. -/
 theorem isValidIndexedAttestation_constructAggregateOfSingleAttestations {config : Config}
     {state : BeaconState preset fork} (electra : .pectra ≤ fork) {data : AttestationData}
     {committeeIndex : CommitteeIndex} {signers : List ValidatorIndex}
-    {key : ValidatorIndex → Signatures.SecretKey} {singles : List (SingleAttestation fork)}
-    {aggregate : Attestation preset fork}
+    {key : ValidatorIndex → Signatures.SecretKey} {prover aggregator : XMSSProver}
+    {checks : XMSSChecks} {xmssKey : ValidatorIndex → Since .pq fork Bytes32}
+    {singles : List (SingleAttestation fork)} {aggregate : Attestation preset fork}
+    {proof : Since .pq fork (AttestationProof preset)}
     (honest : List.Forall₂ (fun index single =>
-      constructSingleAttestation config state data committeeIndex index (key index) = .ok single)
-        signers (singles.filter fun single =>
-          single.data = data ∧ single.committeeIndex = committeeIndex))
-    (distinct : signers.Nodup)
-    (registered : ∀ index ∈ signers, ∃ validator,
+      constructSingleAttestation config state prover data committeeIndex index (fun _ => key index)
+        (xmssKey index) = .ok single)
+        signers (committeeSingles data committeeIndex singles))
+    (distinct : fork < .pq → signers.Nodup)
+    (registered : fork < .pq → ∀ index ∈ signers, ∃ validator,
       getValidator state index = .ok validator ∧ validator.pubkey = Signatures.skToPk (key index))
-    (sum : ((signers.map key).map (·.val)).sum ≠ 0)
-    (bounded : .glamsterdam ≤ fork → signers.length ≤ maxAttesters preset fork)
+    (sum : fork < .pq → ((signers.map key).map (·.val)).sum ≠ 0)
+    (bounded : fork < .pq → .glamsterdam ≤ fork → signers.length ≤ maxAttesters preset fork)
+    (keyPairs : ∀ pq : .pq ≤ fork, ∀ index ∈ signers, ∃ validator,
+      getValidator state index = .ok validator ∧
+        ∀ leaf, computeXmssAttestationLeafIndex data.target.epoch = .ok leaf → ∀ root,
+          checks.verify validator.xmssPubkey root (prover.sign (xmssKey index pq) leaf root) = true)
+    (proves : .pq ≤ fork → aggregator.ProveCompleteOn checks)
     (built : constructAggregateOfSingleAttestations config state data committeeIndex singles =
-      .ok aggregate) :
-    ∃ indexed, getIndexedAttestation config state aggregate
-        (.absent (lt_pq_of_constructAggregateOfSingleAttestations built)) = .ok indexed ∧
-      isValidIndexedAttestation config .bls state indexed = .ok true := by
-  obtain ⟨_, _, _, _, _, sameData, _, before, aggregateSignature⟩ :=
+      .ok aggregate)
+    (proved : ∀ pq : .pq ≤ fork, ∃ signatures,
+      getAggregateXmssSignatures config state pq data committeeIndex singles = .ok signatures ∧
+        getAggregateStark config state pq aggregator aggregate signatures = .ok (proof pq)) :
+    (∀ _ : fork < .pq, ∃ indexed, getIndexedAttestation config state aggregate proof =
+        .ok indexed ∧ isValidIndexedAttestation config .bls state indexed = .ok true) ∧
+      ∀ pq : .pq ≤ fork, ∃ statements,
+        getAttestationStatements config state pq aggregate = .ok statements ∧
+          checks.verifyAggregates statements ⟨(proof pq).data⟩ = true := by
+  refine ⟨fun before => ?_, fun pq => ?_⟩
+  swap
+  · obtain ⟨signatures, signed, made⟩ := proved pq
+    exact verifyAggregates_constructAggregateOfSingleAttestations pq honest (keyPairs pq)
+      (proves pq) built signed made
+  have registered := registered before
+  have sum := sum before
+  have distinct := distinct before
+  have bounded := bounded before
+  -- Before PQ the proof is absent.
+  obtain rfl : proof = .absent before := funext fun pq => absurd before (Nat.not_lt_of_le pq)
+  obtain ⟨_, _, _, _, _, sameData, _, aggregateSignature⟩ :=
     constructAggregateOfSingleAttestations_spec built
+  have aggregateSignature := aggregateSignature before
   obtain ⟨indices, computed, members⟩ :=
     mem_getAttestingIndices_constructAggregateOfSingleAttestations electra built
   have indexMembers : ∀ index, index ∈ indices ↔ index ∈ signers := by
@@ -305,16 +591,15 @@ theorem isValidIndexedAttestation_constructAggregateOfSingleAttestations {config
     simp [empty] at sum
   obtain ⟨signer, signerMember⟩ := List.exists_mem_of_ne_nil signers nonempty
   obtain ⟨single, _, made⟩ := exists_mem_of_forall₂ honest signerMember
-  obtain ⟨_, _, _, signedOne⟩ := constructSingleAttestation_spec made
-  obtain ⟨domain, root, domained, rooted⟩ := attestation_signing_root signedOne.2
+  obtain ⟨_, _, _, signedOne, -⟩ := constructSingleAttestation_spec made
+  obtain ⟨domain, root, domained, rooted⟩ := attestation_signing_root (signedOne before)
   have signed : List.Forall₂ (fun secret signature =>
       Signatures.sign secret (Base.packBytes root) = .ok signature)
-      (signers.map key) ((singles.filter fun single =>
-        single.data = data ∧ single.committeeIndex = committeeIndex).map
+      (signers.map key) ((committeeSingles data committeeIndex singles).map
           (·.signature before)) := by
     rw [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
     exact honest.imp fun _ _ made => sign_of_getAttestationSignature domained rooted
-      (constructSingleAttestation_spec made).2.2.2.2
+      ((constructSingleAttestation_spec made).2.2.2.1 before)
   apply indexed_attestation_of_aggregate before computed sameData permuted nonempty bounded
     registered domained rooted signed sum
   simpa only [List.map_map, Function.comp_def] using aggregateSignature
@@ -396,16 +681,17 @@ theorem validateAggregateInCommittee_constructAggregateOfSingleAttestations_eq_a
     {config : Config} {state : BeaconState preset fork} (electra : .pectra ≤ fork)
     (bls : fork < .pq)
     {data : AttestationData} {committeeIndex : CommitteeIndex} {signers : List ValidatorIndex}
-    {key : ValidatorIndex → Signatures.SecretKey} {singles : List (SingleAttestation fork)}
+    {key : ValidatorIndex → Signatures.SecretKey} {prover : XMSSProver}
+    {xmssKey : ValidatorIndex → Since .pq fork Bytes32} {singles : List (SingleAttestation fork)}
     {seen : Seen} {store : Store preset fork} {statuses : PayloadStatuses}
     {signed : SignedAggregateAndProof preset fork} {index : CommitteeIndex}
     {currentTimeMs : UInt64} {root : Root} {committee : Array ValidatorIndex}
     {participants : List ValidatorIndex} {aggregator : Validator} {selected byAggregator : Bool}
     {time ancestry : ValidationResult}
     (honest : List.Forall₂ (fun validatorIndex single =>
-      constructSingleAttestation config state data committeeIndex validatorIndex
-        (key validatorIndex) = .ok single) signers (singles.filter fun single =>
-          single.data = data ∧ single.committeeIndex = committeeIndex))
+      constructSingleAttestation config state prover data committeeIndex validatorIndex
+        (fun _ => key validatorIndex) (xmssKey validatorIndex) = .ok single) signers
+        (committeeSingles data committeeIndex singles))
     (distinct : signers.Nodup)
     (registered : ∀ validatorIndex ∈ signers, ∃ validator,
       getValidator state validatorIndex = .ok validator ∧
@@ -448,10 +734,95 @@ theorem validateAggregateInCommittee_constructAggregateOfSingleAttestations_eq_a
           isAggregator committee.size (signed.message.selectionProof bls) = true ∧
         signed.message.aggregatorIndex ∈ committee ∧ selected = true ∧ byAggregator = true ∧
         ancestry = accept := by
+  have never : ∀ pq : .pq ≤ fork, False := fun pq => Nat.not_lt_of_le pq bls
   obtain ⟨indexed, indexedOf, signature⟩ :=
-    isValidIndexedAttestation_constructAggregateOfSingleAttestations electra honest distinct
-      registered sum bounded built
+    (isValidIndexedAttestation_constructAggregateOfSingleAttestations (aggregator := .zero)
+      (checks := .rejectAll) (proof := .absent bls) electra honest (fun _ => distinct)
+      (fun _ => registered) (fun _ => sum) (fun _ => bounded) (fun pq => (never pq).elim) (fun pq => (never pq).elim) built
+      (fun pq => (never pq).elim)).1 bls
   simpa using validateAggregateInCommittee_eq_accept bls rootOf head clock committeeOf
     participantsOf found selectedOf signedOf indexedOf signature ancestryOf
+
+/-- From PQ gossip accepts the aggregator and the STARK proof of an honest aggregate.
+
+The aggregate joins single attestations of honest signers, and its proof proves their signatures.
+
+The checks read the state of the construction, with the shuffle of the epoch of the slot.
+
+The aggregator is in the aggregation committee, and signs at the leaf of aggregates of the slot.
+
+The target epoch of the data is the epoch of its slot.
+
+Each leanXMSS key must accept the signatures of its secret key at the leaf used.
+
+The prover of the aggregator must prove the signatures it is given.
+
+The checks that follow then decide the outcome. -/
+theorem aggregateSignaturesOutcome_constructAggregateOfSingleAttestations
+    {state : BeaconState preset fork} {checks : SignatureChecks} {data : AttestationData}
+    {committeeIndex : CommitteeIndex} {signers : List ValidatorIndex}
+    {key : ValidatorIndex → Signatures.SecretKey} {prover aggregator : XMSSProver}
+    {xmssKey : ValidatorIndex → Since .pq fork Bytes32} {singles : List (SingleAttestation fork)}
+    {aggregate : Attestation preset fork} {signatures : Array XMSSSignature}
+    {proof : AttestationProof preset} {aggregatorIndex : ValidatorIndex}
+    {aggregatorKey : Signatures.SecretKey} {blsKey : Until .pq fork Signatures.SecretKey}
+    {aggregatorXmssKey : Since .pq fork Bytes32} {message : AggregateAndProof preset fork}
+    {signed : SignedAggregateAndProof preset fork} {index : CommitteeIndex}
+    {committee : Array ValidatorIndex} {participants : List ValidatorIndex}
+    {active : Array ValidatorIndex} {shuffled : Array UInt64} {members : AggregationCommittee}
+    {owner : Validator} {aggregatorLeaf : UInt64} {next : Unit → Except ForkChoiceError ValidationResult}
+    (pq : .pq ≤ fork)
+    (honest : List.Forall₂ (fun index single =>
+      constructSingleAttestation config state prover data committeeIndex index (fun _ => key index)
+        (xmssKey index) = .ok single)
+        signers (committeeSingles data committeeIndex singles))
+    (keyPairs : ∀ index ∈ signers, ∃ validator, getValidator state index = .ok validator ∧
+      ∀ leaf, computeXmssAttestationLeafIndex data.target.epoch = .ok leaf → ∀ root,
+        checks.xmss.verify validator.xmssPubkey root (prover.sign (xmssKey index pq) leaf root) =
+          true)
+    (proves : aggregator.ProveCompleteOn checks.xmss)
+    (built : constructAggregateOfSingleAttestations config state data committeeIndex singles =
+      .ok aggregate)
+    (signaturesOf : getAggregateXmssSignatures config state pq data committeeIndex singles =
+      .ok signatures)
+    (proved : getAggregateStark config state pq aggregator aggregate signatures = .ok proof)
+    (messageOf : getAggregateAndProof config state aggregatorIndex aggregate (fun _ => proof)
+      aggregatorKey = .ok message)
+    (signedOf : getSignedAggregateAndProof config state aggregator message blsKey
+      aggregatorXmssKey = .ok signed)
+    (shuffleOk : attesterShuffle state (computeEpochAtSlot preset data.slot) =
+      .ok (active, shuffled))
+    (membersOk : getAggregationCommittee state pq data.slot index = .ok members)
+    (selected : members.data.contains aggregatorIndex = true)
+    (ownerOk : getValidator state aggregatorIndex = .ok owner)
+    (leafOk : computeXmssLeafIndex data.slot LEAF_OFFSET_AGGREGATE_AND_PROOF =
+      .ok aggregatorLeaf)
+    (ownerPair : ∀ root, checks.xmss.verify owner.xmssPubkey root
+      (aggregator.sign (aggregatorXmssKey pq) aggregatorLeaf root) = true)
+    (sameEpoch : data.target.epoch = computeEpochAtSlot preset data.slot) :
+    aggregateSignaturesOutcome config checks state signed index committee participants
+        (getCommitteeCountPerSlot config state (computeEpochAtSlot preset data.slot)) active
+        shuffled next =
+      next () := by
+  obtain ⟨-, -, -, -, -, sameData, -, -⟩ := constructAggregateOfSingleAttestations_spec built
+  -- The message holds the aggregator, the aggregate and its proof.
+  have notBefore : ¬fork < .pq := Nat.not_lt_of_le pq
+  simp only [getAggregateAndProof, notBefore, ↓reduceDIte, bind, Except.bind, pure, Except.pure,
+    Except.ok.injEq] at messageOf
+  subst messageOf
+  -- The aggregator signed the message, and the proof passes the check of its statements.
+  obtain ⟨sameMessage, signedByAggregator⟩ :=
+    isValidForkSignatureAtEpoch_getSignedAggregateAndProof_of_pq_le (checks := checks)
+      (pubkey := owner.pubkey) (xmssPubkey := owner.xmssPubkey) pq (by rw [sameData]; exact leafOk)
+      ownerPair (by rw [sameData]; exact sameEpoch) signedOf
+  obtain ⟨statements, stated, verified⟩ :=
+    verifyAggregates_constructAggregateOfSingleAttestations pq honest keyPairs proves built
+      signaturesOf proved
+  rw [getAttestationStatements_of_attesterShuffle pq (by rw [sameData]; exact shuffleOk)] at stated
+  rw [sameData] at stated signedByAggregator
+  unfold aggregateSignaturesOutcome
+  rw [dite_eq_left pq]
+  simp only [sameMessage, sameData, membersOk, selected, ownerOk, signedByAggregator, stated,
+    verified, Except.mapError, rejectUnless_andThenM, bind, Except.bind, ↓reduceIte]
 
 end EthLib.Consensus

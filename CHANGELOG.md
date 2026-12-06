@@ -9,6 +9,29 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `Consensus/Proofs/DirectSafety/Indices.lean` names a validator of accountable safety by its index in the registry of the shared prefix, the first step toward accountable safety at PQ, where the upgrade rewrites each validator key from the registrations of its own chain.
+  `AccountableAt` and `accountableIndices` are the index forms of `Accountable` and `accountableKeys`; an index past the registry of the last common state is never accountable, since each branch appends its own validators.
+  With distinct BLS keys at the last common state, `accountableKeys_eq_image` gives the accountable keys as the keys of the accountable indices, and `stake_accountableKeys` and `stake_unslashedKeys` give equal stakes, weighed by index with `indexWeight`.
+  `PqInSharedPrefix` names the hypothesis that the PQ upgrade lies in the shared prefix, so that the leanXMSS key of an index is the same on both branches.
+
+- In Lean, `Consensus/Proofs/XmssLeaves.lean` shows that the honest duties of a validator never share a leanXMSS leaf.
+  `XmssDuty.eq_of_leafIndex_eq` gives that two duties at one leaf are the same duty, when each attestation leaf stays among the leaves of attestations (`XmssDuty.Disjoint`).
+  `XmssDuty.exists_leafIndex_of_inRange` gives each duty a leaf after the reserved leaves and inside the tree of 2^32 leaves, for the first 335,540,224 slots and the first 2^29 target epochs.
+  Each duty function signs the signing root of its object, under its domain, at the leaf of its duty (`getBlockXmssSignature_signsAt` and the others).
+- In Lean, `getAggregateStark` proves the signatures of the attesters of an aggregate, and `verifyAggregates_getAggregateStark` (`Consensus/Proofs/HonestAggregation.lean`) shows that the proof passes the check of its one statement when the prover proves what it is given (`XMSSProver.ProveCompleteOn`).
+  From PQ, `verifyAggregates_constructAggregateOfSingleAttestations` (`Consensus/Proofs/HonestAggregateSignatures.lean`) shows that the proof of an aggregate of honest single attestations passes the check of its statements, when each signer's leanXMSS key accepts its signatures at the leaf used and the prover of the aggregator proves what it is given (`XMSSProver.ProveCompleteOn`).
+  `getAggregateXmssSignatures_ok` gives those signatures in committee order, and `committeeAttesters_ofFn` gives the attesters of bits that test each seat, in order.
+  `getAttestationStatements_constructAggregateOfSingleAttestations` gives the one statement of such an aggregate: the leanXMSS keys of the members that attest, in committee order, on the signing root of the data.
+  `getAttestationStatements_of_attesterShuffle` reads the statements from the shuffle of the epoch, as gossip does.
+  `aggregateSignaturesOutcome_constructAggregateOfSingleAttestations` closes the loop on gossip: from PQ the topic of aggregates accepts the aggregator and the STARK proof of an honest aggregate, so that the checks after them decide the outcome.
+  `Consensus/Proofs/XmssClaimSet.lean` gives checks and a prover of the claim-set kind, from any check and signer of one signature, that meet both `XMSSProver.ProveCompleteOn` and `XMSSProver.MergeSoundOn` (`claimSet_proveCompleteOn`, `claimSet_mergeSoundOn`) and reject a proof with no entry.
+
+- In Lean, `upgradeToPq_builderPendingWithdrawals` and `upgradeToPq_builderPendingPayments` (`Consensus/Proofs/Transition/UpgradePq/BuilderPayments.lean`) state what a successful upgrade to PQ does to the builder payments, by the key migration rule of EIP-8530 (part of [#5566](https://github.com/ethereum/EthLib/issues/5566)).
+  The withdrawals keep the existing ones in order.
+  Then each payment slot that settles adds its withdrawal, in slot order.
+  A slot settles if it holds a bid, its builder did not register, and it reaches the payment quorum.
+  A payment slot without a bid stays, and a slot with a bid stays if its builder registered and becomes empty otherwise, whatever its weight.
+
 - In Lean, `upgradeToPq_pendingDeposits` gives the pending deposit queue after a successful PQ upgrade.
   A deposit for an existing key takes the prefixed XMSS key of the first matching validator; other deposits keep their keys.
   The queue order, withdrawal credentials, amounts, signatures and slots stay unchanged.
@@ -2064,6 +2087,55 @@ Not yet released.
 
 ### Changes that break callers
 
+- In Lean, the storage invariant of a contract (`Blocks/StorageInvariant.lean`) now covers the frame transactions of EIP-8141.
+  `goodAt_applyBody`, `goodAt_stateTransition` and `BlockChain.Reaches.goodAt` no longer ask for blocks with no frame transaction.
+  From Hegotá they take `FramesKeepCode` with `FrameGasMeter`, the gas meter of frames, when a block holds a frame transaction, and `NonceSafe` when it holds one with nonce keys.
+  `BodyApart` reads the transactions of the body through `applyBodyTransaction`, and gains a clause for frame transactions (`FrameTransactionApart`); before Hegotá that clause says nothing.
+  The new module `Transactions/FrameStorageInvariant.lean` proves `executeFrame_goodAt`, `runFrames_goodAt` and `processFrameTransaction_goodAt`.
+  `Evm.ApproveSafe` asks `NonceSafe` only in a frame transaction with nonce keys, and `ApproveSafe.of_none` gives it for a message in no frame transaction.
+  `GoodAt.of_attemptApproval` is new.
+  `executeFrame` builds the call of a frame with the new `frameCall`, `frameOrigin` and `frameWarm`, and `processFrameTransaction` starts the loop at `FrameLoop.start`; the behaviour is the same.
+
+- In Lean, the honest PQ duties sign with leanXMSS at the leaves of EIP-8530.
+  - `constructSingleAttestation` and `getSignedProposerPreferences` take an `XMSSProver`, the BLS key as `Until .pq fork Signatures.SecretKey` and the leanXMSS key as `Since .pq fork Bytes32`; from PQ they sign with the leanXMSS key.
+  - `XMSSProver` gains the field `proveAggregates`, which `getAggregateStark` calls.
+  - `ValidatorDutyError` gains `transition error`, with code 15, and `proofTooLarge size limit`, with code 16.
+  - From PQ `constructAggregateOfSingleAttestations` builds the aggregate, with no signature, and `getAggregateXmssSignatures` gives the leanXMSS signatures of its attesters in committee order, which `getAggregateStark` proves.
+    `lt_pq_of_constructAggregateOfSingleAttestations` is removed, as the aggregate now exists at PQ.
+    `constructAggregateOfSingleAttestations_spec` ends with `∀ before : fork < .pq` before the BLS signature fact.
+    `exists_constructAggregateOfSingleAttestations_eq_error_iff` gains the fault that no single attestation of the committee has the data, and its signature faults carry that the fork is before PQ.
+    `aggregateAttestation_internal_iff_faults_of_electra` has five faults, and its signature faults carry that the fork is before PQ.
+  - `isValidIndexedAttestation_constructAggregateOfSingleAttestations` and `aggregateAttestation_valid_of_electra` hold at every fork with a conclusion split by fork.
+    They take the proof of the aggregate, `proof : Since .pq fork (AttestationProof preset)`.
+    Before PQ they conclude the BLS check of the indexed form, under the hypotheses `distinct`, `registered`, `sum` and `bounded`, which now take `fork < .pq`.
+    From PQ they conclude that the proof passes the check of the statements of the aggregate, which gossip runs.
+    There they take the leanXMSS key pairs of the signers, `XMSSProver.ProveCompleteOn` for the prover of the aggregator, and that the proof is `getAggregateStark` of `getAggregateXmssSignatures`.
+  - `honestAttestation_spec` keeps its statement, and now also holds from PQ, where the honest attestation is built.
+  - `honestAttestation_exists_ok` no longer takes `fork < .pq`.
+    From PQ it takes that the target epoch of the data has a leanXMSS leaf (`computeXmssAttestationLeafIndex`), and its hypothesis `apart` on the BLS signatures takes `fork < .pq`.
+  - `committeeSingles` names the single attestations of a committee that vote for given data, which `constructAggregateOfSingleAttestations` and `getAggregateXmssSignatures` both select.
+    The statements that spelled out that filter now read `committeeSingles`, and `mem_filter_data_committee_of_find?_singleMatchesRequest` is now `mem_committeeSingles_of_find?_singleMatchesRequest`.
+  - `lt_pq_of_constructSingleAttestation` is removed, as a single attestation now exists at PQ, and `constructSingleAttestation_spec` gives the signature of each fork.
+  - `getSignedProposerPreferences_ok` is now `getSignedProposerPreferences_ok_of_lt_pq`, with `getSignedProposerPreferences_ok_of_pq_le` beside it.
+  - `Store.onAttestation_steps` also gives that the attestation passes `validateBlockShuffling`, after `validateOnAttestation`.
+  - The export of a single attestation refuses PQ, where it has no prover.
+
+- In Lean, `processMessageCall_stateGasUsed_nonneg` takes `Evm.SenderStorageReady` of the message and its state instead of `message.txEnv.frame = none`.
+  `Evm.senderStorageReady_of_plain` gives that condition for a message in no frame transaction, so no caller loses a case.
+  The frames of EIP-8141 run their messages with `FrameGasMeter` and not through `processMessageCall`, so the theorem still says nothing about the state gas of a frame.
+  `Evm.Keyless` and `Evm.SenderStorageReady.of_kept` are now public.
+
+- In Lean, the statements on frame transactions of EIP-8141 say "no nonce keys" one way, `nonceKeys = []`: `Evm.SenderStorageReady` and `Evm.attemptApproval_approved` read it so instead of `nonceKeys.isEmpty = true`.
+  `Blocks.nonceManager_of_regular` asks only that no frame transaction of the block have nonce keys, instead of no frame transaction at all.
+
+- In Lean, the bridge from one counter of gas to the state gas meter of EIP-8037 accepts TXPARAM of EIP-8141 right after a PUSH of its parameter, for every parameter but `0x0C`.
+  Parameter `0x0C` pushes the state gas pool, which is zero under one counter and the reservoir under the state gas meter, so a later JUMPI can branch apart.
+  `Evm.Logic.SupportedCode` checks that TXPARAM at an opcode position follows only such a PUSH (`Evm.Logic.FixesParam`) and that the code does not start with it.
+  `Evm.Logic.meterSupported_of_supportedCode` gains the case of TXPARAM.
+  `Evm.Logic.MeterReady` gains `Evm.Logic.PoolUnread`: a running frame at TXPARAM has no `0x0C` on top of its stack.
+  `Reaches.meterCovers`, `Reaches.followsMeter`, `Reaches.followsMeter_revert` and the `ready` hypotheses of `Spec.covered`, `Costs.covered`, `HoareUnder.meterCovers`, `SpecUnder.covered` and `HoareUnder.runsAsMeter` ask for it of the first frame.
+  `At.ready` takes a position whose byte is no TXPARAM: `start_of_supportedCode` gives it at the start of checked code, and `decode_ne_txparam` at a known byte.
+
 - In Python, `transactions.check` and `transactions.intrinsic_gas` take a frame transaction of EIP-8141 from Hegotá: the check passes the chain and the static rules, and returns the sender that the transaction names with its intrinsic gas.
   `transactions.run` runs a frame transaction as a block runs it, and `Run` gains the field `receipt`, the typed encoding of the receipt.
   `Run.succeeded` is `None` for a frame transaction, whose frames each have a status.
@@ -2085,6 +2157,14 @@ Not yet released.
     `Run.eligibility_le_finalized` takes it too, since its proof goes through the epoch transition before PQ.
     `Run.exitWithdrawableOrder` still holds at every fork.
   - `effectiveRise_le`, `quorumDrift_le_quorumReserve`, `Execution.quorumDriftWithin`, `Execution.callInvariant_of_run` and `Execution.confirmedRoot_covers` take that the fork is before PQ (`PinDrift.Internal.Setting.beforePq` gives it in the setting of the pin).
+  - The theorems of direct safety with signatures take that both runs end before PQ, since from PQ attestations and their slashings carry no BLS signature: `signedConflict_of_accountable`, `accountableKeys_subset_signedConflictKeys`, `accountable_safety_signed` and `accountable_safety_signed_third`.
+    Such runs make no leanXMSS header call, so these four theorems drop their assumption on those calls and conclude for any relation `xmssSigned`.
+    `verifiedConflict_of_accountable` and `Run.attestationCheck_of_accepted` take that the runs end before PQ, in place of that the genesis is before PQ.
+    `xmssVerifyCalls_eq_empty` takes that the run ends before PQ, and `CheckSite.fork_lt_pq` takes it in place of the genesis.
+    `xmssVerifySoundOn_of_genesis` becomes `xmssVerifySoundOn_of_lt_pq`, for two runs that end before PQ.
+    `Run.depositsWitnessed` takes that the run ends before PQ, since from PQ the registry holds keys that the upgrade writes, not deposits.
+    `Run.fork_le_of_contains` bounds the fork of a step of a run by the fork of its last state.
+    `fork_lt_pq_chainStep`, `fork_lt_pq_chainSteps`, `upgradeNext_fork_lt_pq`, `processUpgrades_fork_lt_pq` and `advanceSlotAcross_fork_lt_pq` are removed, since they rest on the upgrade to PQ throwing.
 - In Lean, from PQ a pending deposit names a leanXMSS key and carries no signature, as EIP-8530 specifies.
   - From PQ the 48-byte key field of a validator holds the request form of its leanXMSS key, 16 zero bytes then the key (`requestPubkey`, `Consensus/DepositPubkey.lean`).
     The layout of PQ reads that field back from the leanXMSS key, and `Validator.KeysAt` asks for it from PQ, in place of a zero key.
@@ -2149,10 +2229,7 @@ Not yet released.
   - Gossip checks the signature of each through `SignatureChecks.verifyAt` with the leanXMSS key of the validator from PQ: `validateSingleAttestation` and `validatePayloadAttestationMessage` through `isValidForkSignatureAtEpoch` and `isValidForkSignatureAtSlot`, and `isValidProposerPreferencesSignature` directly.
     The theorems `validateSingleAttestation_eq`, `_eq_accept`, `_ignored` and `validatePayloadAttestationMessage_eq`, `_ignored`, `_eq_accept` take the result of that fork check in place of the BLS check.
   - The fork choice checks a payload attestation message from the wire as an indexed vote before PQ, and with `SignatureChecks.verifyAt` under the leanXMSS key of the validator from PQ, where blocks carry no payload attestations (`Store.validatePtcMessage`).
-  - `ValidatorDutyError.noBlsSignatureFromPq` (code 15): from PQ, `constructSingleAttestation` and `getSignedProposerPreferences` fail with it, since a BLS key makes no leanXMSS signature, and `constructAggregateOfSingleAttestations` fails with it at its signature step, since the BLS aggregate of an attestation has no source from PQ.
-    `constructSingleAttestation_spec` and `constructAggregateOfSingleAttestations_spec` end with `∃ before : fork < .pq` before the BLS signature fact, and `lt_pq_of_constructSingleAttestation` and `lt_pq_of_constructAggregateOfSingleAttestations` extract it.
-    `exists_constructAggregateOfSingleAttestations_eq_error_iff` and `aggregateAttestation_internal_iff_faults_of_electra` gain the fault `Fork.pq ≤ fork`, and their signature faults carry that the fork is before PQ.
-  - `honestAttestation_exists_ok`, `honestSlotAggregate_exists_ok`, `validatePtcMessage_getPayloadAttestationMessageSignature` and `isValidProposerPreferencesSignature_of_sign` take `fork < .pq`: their honest signer is BLS.
+  - `honestSlotAggregate_exists_ok`, `validatePtcMessage_getPayloadAttestationMessageSignature` and `isValidProposerPreferencesSignature_of_sign` take `fork < .pq`: their honest signer is BLS.
 
 - In Lean, from PQ the signed beacon block and the signed block header carry a leanXMSS signature in place of the BLS one, as EIP-8530 specifies.
   - `SignedBeaconBlock` and `SignedBeaconBlockHeader fork` hold `signature : Until .pq fork BLSSignature` and `xmssSignature : Since .pq fork XMSSSignature`, under the one SSZ name `signature`; `SszFields.descs_signed_length` counts their fields.
@@ -2164,8 +2241,8 @@ Not yet released.
   - `DirectSafety.HeaderCheck` records the leanXMSS key of the proposer; `verifyCalls` holds the BLS header calls before PQ, and `xmssVerifyCalls run` the leanXMSS header calls from PQ.
     `HeaderCheck.signedIn` concludes per fork: a BLS signature by the key before PQ, a leanXMSS signature by the leanXMSS key from PQ.
     `SignedConflict` and `signedConflictKeys` take a relation `xmssSigned` on leanXMSS keys, and their header evidence is two BLS signatures by the key or two leanXMSS signatures by one leanXMSS key.
-    `signedConflict_of_accountable`, `accountableKeys_subset_signedConflictKeys`, `accountable_safety_signed` and `accountable_safety_signed_third` take a third assumption, `XMSSChecks.VerifySoundOn` on those leanXMSS calls with `xmssSigned` (`Consensus/Proofs/Xmss.lean`).
-    The checks of the BLS scheme meet it (`XMSSChecks.rejectAll_verifySoundOn`), the checks that accept everything fail it (`XMSSChecks.not_verifySoundOn_acceptAll`), and two runs from a genesis of deposits meet it since the upgrade to PQ throws (`xmssVerifySoundOn_of_genesis`, from `upgradeNext_fork_lt_pq`).
+    `XMSSChecks.VerifySoundOn` (`Consensus/Proofs/Xmss.lean`) states the assumption on those leanXMSS calls, with `xmssSigned`.
+    The checks of the BLS scheme meet it (`XMSSChecks.rejectAll_verifySoundOn`), the checks that accept everything fail it (`XMSSChecks.not_verifySoundOn_acceptAll`), and two runs that end before PQ meet it (`xmssVerifySoundOn_of_lt_pq`).
     `Run.headerCheck_of_proposerSlashing` states the slashing of the check up to a proof that the two forks are equal.
   - `verifyBlockSignature_of_getBlockSignature` and `applySignedBlock_of_processBlock` hold before PQ, a hypothesis they now carry: their honest proposer signs with BLS, and from PQ `SignatureChecks.bls` rejects every block signature.
 
