@@ -92,7 +92,7 @@ private theorem lookup_registration (pre : BeaconState preset .hegota) (k : Vali
 
 Without one, the validator takes legacy keys and exits by the current epoch of the pre-state.
 
-Only an unslashed validator without a registration needs the withdrawability delay to fit. -/
+Only for an unslashed validator without one must the current epoch plus the delay fit in 64 bits. -/
 theorem upgradeToPq_validators (config : Config) (pre : BeaconState preset .hegota)
     (post : BeaconState preset .pq) (upgraded : upgradeToPq config pre = .ok post) :
     post.validators.data.size = pre.validators.data.size ∧
