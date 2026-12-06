@@ -9,6 +9,11 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `upgradeToPq_builders` (`Consensus/Proofs/Transition/UpgradePq/Builders.lean`) states the builder registry after a successful upgrade to PQ, as EIP-8530 rules (part of [#5566](https://github.com/ethereum/EthLib/issues/5566)).
+  The registry keeps its length, and each builder keeps its position and every field but its key and, if it did not register, its withdrawable epoch.
+  A builder takes the key of its last registration whose data is not the legacy key of a builder.
+  Otherwise it takes the key derived from its BLS key, and its withdrawable epoch is capped at the current epoch of the state being upgraded.
+
 - In Lean, `Consensus/Proofs/DirectSafety/StarkSite.lean` adds the check site of accountable safety at PQ, where one STARK proof shows the signatures of all the attestations of a block.
   `StarkSite` is a block step of a run at PQ whose proof check passed on the state after its attestations, `starkCalls` collects the statements and proof bytes of those accepted checks, and `starkSignings` the data of their attestations with the attester domain.
   `Run.xmssSignedIn_of_vote` shows that, under `AggregateSoundOn` for those calls and from a genesis built from deposits, each vote that a block of the run casts at PQ is a leanXMSS signature of the signing root of its data, in the attester domain of the run and among `starkSignings`, by the leanXMSS key of its validator in the state before the block.
