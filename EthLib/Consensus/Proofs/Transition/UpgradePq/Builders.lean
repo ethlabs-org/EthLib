@@ -87,7 +87,7 @@ Each builder keeps its position, version, execution address, balance and deposit
 
 A registration for its key is eligible unless its data is the legacy key of a builder of the state.
 
-The builder takes the request form of its last eligible registration's key.
+A builder with an eligible registration takes its last eligible registration's key in request form.
 
 It then keeps its withdrawable epoch.
 
