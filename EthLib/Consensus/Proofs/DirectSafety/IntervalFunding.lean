@@ -1660,7 +1660,7 @@ private theorem getValidator_slashValidator_of_ne {fork : Fork} {s t : BeaconSta
   obtain ⟨_, _, ⟨_, exited⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok run.exitedOk
   · rw [exited]
   · rw [getValidator_setValidator_of_ne set distinct,
-      getValidator_of_validators_eq (exitQueue_validators queue).1]
+      getValidator_of_validators_eq (exitQueue_validators_removed queue).1]
 
 /-- The limits of a slashing read only the records of its indices and the current epoch. -/
 private theorem slashingLimits_congr {fork : Fork} {s t : BeaconState preset fork}
@@ -2730,7 +2730,7 @@ theorem coverage_exit {fork : Fork} {s t : BeaconState preset fork}
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok ok
   · rfl
   · obtain ⟨_, rfl⟩ := setValidator_ok set
-    exact (exitQueue_validators queue).2
+    exact (exitQueue_validators_removed queue).2
 
 private theorem coverage_fold_keeps {fork : Fork} {α ε : Type}
     {action : BeaconState preset fork → α → Except ε (BeaconState preset fork)}
