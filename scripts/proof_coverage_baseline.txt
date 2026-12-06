@@ -13054,6 +13054,7 @@ touched fusaka EthLib.Consensus.upgradeToGloas
 touched glamsterdam EthLib.Consensus.upgradeToGloas
 touched glamsterdam EthLib.Consensus.upgradeToHeze
 touched hegota EthLib.Consensus.upgradeToHeze
+touched hegota EthLib.Consensus.upgradeToPq
 touched phase0 EthLib.Consensus.useBuilderPreregistration
 touched altair EthLib.Consensus.useBuilderPreregistration
 touched bellatrix EthLib.Consensus.useBuilderPreregistration
