@@ -1,0 +1,24 @@
+# PQ top-N specification pins
+
+The reference transition is `ethlabs-org/consensus-specs` at `225c0a0bb`, on the concatenation layer at `c7b5adfea`.
+The Lean base is `ethereum/EthLib` at `18c1f8263f2d`.
+
+## Signature width
+
+The pinned `specs/_features/pq/beacon-chain.md` defines `XMSS_SIGNATURE_SIZE` as 2404 bytes.
+Its pyspec calls `py-lean-pq==0.19.0` to verify one signature.
+`stark_verify_aggregates` reads one such signature per public key, in statement order and then key order.
+The keys are not part of the proof bytes.
+
+EthLib's `EthLib/Consensus/Xmss.lean` defines `XMSS_SIGNATURE_SIZE` as 1556 bytes.
+`XMSS_SIGNATURE_SIZE_toNat_eq_signatureByteCount` proves equality to the pinned leanVM codec's byte count.
+The mismatch also affects single signatures and the SSZ containers that carry them.
+Changing only the aggregate byte limit cannot give wire parity.
+
+## Fork cap
+
+The pinned `compute_validators` sorts registered active validators by exit status, then decreasing effective balance, then increasing registry index.
+It takes at most `MAX_ACTIVE_VALIDATORS` indices from that order.
+Its deactivation guard requires the pre-fork exit epoch to be `FAR_FUTURE_EPOCH` and execution withdrawal credentials.
+An already-exiting validator outside the selected prefix therefore keeps its scheduled exit rather than being made inactive.
+The prefix bound alone does not establish a bound on all validators active immediately after upgrade.
