@@ -9,6 +9,9 @@ Not yet released.
 
 ### Proof additions
 
+- `pq_le_of_usePreregistration_eq_none` (`Consensus/Proofs/Transition/Preregistrations.lean`) shows that a preregistration can reject a deposit request only from PQ onward.
+  `processDepositRequest_ok` uses this fork bound in its rejection branch, where the pending deposits stay unchanged.
+
 - In Lean, `upgradeToPq_builders` (`Consensus/Proofs/Transition/UpgradePq/Builders.lean`) states the builder registry after a successful upgrade to PQ, by the key migration rule of EIP-8530 (part of [#5566](https://github.com/ethereum/EthLib/issues/5566)).
   The registry keeps its length, and each builder keeps its position, version, execution address, balance and deposit epoch.
   A registration is eligible unless its data is the legacy key of a builder of the state.
