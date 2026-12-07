@@ -63,6 +63,11 @@ def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
   let validators ← computeValidators config.MAX_ACTIVE_VALIDATORS
     config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre
   let bid := pre.latestExecutionPayloadBid (by decide)
+  let window := pre.ptcWindow (by decide)
+  let n := preset.PTC_SIZE_PQ.toNat
+  let committees ← if fits : n ≤ preset.PTC_SIZE.toNat then
+    pure (window.elements.map fun committee => (committee.take n).cast (Nat.min_eq_left fits))
+  else liftSsz (.error (.count n preset.PTC_SIZE.toNat))
   return {
     genesisTime := pre.genesisTime
     genesisValidatorsRoot := pre.genesisValidatorsRoot
@@ -112,7 +117,7 @@ def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
     builderPendingWithdrawals := fun _ => pre.builderPendingWithdrawals (by decide)
     latestExecutionPayloadBid := fun _ => { bid with blobKzgCommitments := carryList (by decide) bid.blobKzgCommitments }
     payloadExpectedWithdrawals := fun _ => carryList (by decide) (pre.payloadExpectedWithdrawals (by decide))
-    ptcWindow := fun _ => pre.ptcWindow (by decide)
+    ptcWindow := fun _ => .ofVector committees
     validatorPqRegistrations := fun _ => pre.validatorPqRegistrations (by decide)
     builderPqRegistrations := fun _ => pre.builderPqRegistrations (by decide)
     validatorPreregistrations := fun _ => ⟨#[]⟩ }

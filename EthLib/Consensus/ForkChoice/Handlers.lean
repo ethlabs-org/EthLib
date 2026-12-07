@@ -240,16 +240,16 @@ def recordVote (equivocating : List ValidatorIndex) (message : LatestMessage for
 /-- The positions of a validator in a payload committee, in committee order.
 
 A validator may hold several positions, since the committee may draw it more than once. -/
-def ptcPositions (committee : PayloadTimelinessCommittee preset)
-    (validator : ValidatorIndex) : List (Fin preset.PTC_SIZE.toNat) :=
+def ptcPositions (committee : PayloadTimelinessCommittee preset fork)
+    (validator : ValidatorIndex) : List (Fin (ptcSize preset fork).toNat) :=
   -- Each position whose member is the validator.
   (List.finRange _).filter (committee[·] = validator)
 
 /-- The votes of a payload committee on one payload, with a value at the given positions. -/
-def setPtcVotes {n : Nat} (votes : Vector (Option Bool) n) (positions : List (Fin n))
-    (value : Bool) : Vector (Option Bool) n :=
+def setPtcVotes {n : Nat} (votes : Array (Option Bool)) (positions : List (Fin n))
+    (value : Bool) : Array (Option Bool) :=
   -- The vote at each position becomes the value.
-  positions.foldl (fun votes position => votes.set position.val (some value) position.isLt) votes
+  positions.foldl (fun votes position => votes.setIfInBounds position.val (some value)) votes
 
 /-- The state of a dependent block at the first slot of a lookahead.
 
@@ -523,7 +523,7 @@ def validatePtcMessage (checks : SignatureChecks) (state : BeaconState preset fo
 
 The store must hold votes for that block. -/
 def recordPtcVotes (gloas : .glamsterdam ≤ fork) (data : PayloadAttestationData)
-    (positions : List (Fin preset.PTC_SIZE.toNat)) :
+    (positions : List (Fin (ptcSize preset fork).toNat)) :
     Except ForkChoiceError (Store preset fork) := do
   -- The votes on the timeliness and the data availability of the payload of the block.
   --
@@ -555,10 +555,11 @@ def onPayloadAttestationMessage (checks : SignatureChecks) (gloas : .glamsterdam
   -- The validator holds at least one position in the committee of that slot.
   let ptc ← (getPtc config state gloas message.data.slot).mapError .accessor
   let positions := ptcPositions ptc message.validatorIndex
-  let first ← positions.head?.elim (throw (.notInPtc message.validatorIndex)) pure
+  if positions.isEmpty then throw (.notInPtc message.validatorIndex)
   -- A vote from the wire is for the current slot, with a valid signature.
   let () ← if isFromBlock then pure () else
-    store.validatePtcMessage config checks state message first.pos
+    if bound : 0 < preset.PTC_SIZE.toNat then store.validatePtcMessage config checks state message bound
+    else throw (.invalidPayloadAttestation message.validatorIndex message.data.slot)
   -- The vote sets both votes of the validator, at each of its positions.
   store.recordPtcVotes gloas message.data positions
 
@@ -687,7 +688,7 @@ def recordBlockPtcVotes (checks : SignatureChecks) (signed : SignedBeaconBlock p
     Except ForkChoiceError (Store preset fork) :=
   if gloas : .glamsterdam ≤ fork then
     -- `PTC_SIZE` empty votes on the timeliness and on the data availability of the new block.
-    let noVotes := Vector.replicate preset.PTC_SIZE.toNat none
+    let noVotes := emptyPtcVotes preset fork
     let timelinessVotes := (store.payloadTimelinessVote gloas).insert blockRoot noVotes
     let availabilityVotes := (store.payloadDataAvailabilityVote gloas).insert blockRoot noVotes
     let store := { store with
