@@ -5,6 +5,9 @@ A full exit from the inactive set is effective and withdrawable at the next epoc
 A delayed withdrawal does not qualify as an inactive-set exit.
 The Lean base is `ethereum/EthLib` at `18c1f8263f2d`.
 
+The combined `pq-fast/top-n-v2` pin is `3c2db7e4d`.
+It includes the payload vote margin of `a8d15caa7` and reference vector tests for fork selection, rewards, and refill.
+
 `pq-fast/concat-aggregation-v2` at `b1aaa954e` replays the concatenation layer on `3105519e7`.
 That base uses a client-chosen XMSS leaf and a PQ payload committee of 128 members on mainnet and 8 on minimal.
 The Lean base already implements both, including truncating the committee window and using half the vote-list length as the threshold.

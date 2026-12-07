@@ -215,6 +215,9 @@ def runEpochStep {preset : Preset} {fork : Fork} (config : Config) (handler : St
     if altair : .altair ≤ fork then toResult none (processInactivityUpdates config state altair)
     else rejectArgument none s!"no epoch step inactivity_updates at {fork.name}"
   | "rewards_and_penalties" => toResult none (processRewardsAndPenalties config state)
+  | "inactive_set_rewards" =>
+    if pq : .pq ≤ fork then toResult none (processInactiveSetRewards config state pq)
+    else rejectArgument none s!"no epoch step inactive_set_rewards at {fork.name}"
   | "registry_updates" => toResult none (processRegistryUpdates config state)
   | "slashings" => toResult none (processSlashings state)
   | "eth1_data_reset" =>
