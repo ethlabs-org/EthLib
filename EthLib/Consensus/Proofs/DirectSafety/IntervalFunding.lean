@@ -845,22 +845,15 @@ private theorem attesterLimits_result {fork : Fork} {s t : BeaconState preset fo
     {sl : AttesterSlashing preset fork}
     (ok : processAttesterSlashing config checks s sl = .ok t) :
     ∃ limit, slashingLimits (slashingIndices sl) s = .ok limit := by
-  obtain ⟨_, first, _⟩ := processAttesterSlashing_checks ok
-  obtain ⟨_, _, _, pubkeys, _⟩ := isValidIndexedAttestation_signature first
   apply slashingLimits_result
   intro i member
-  rw [slashingIndices, mem_sortedSet, List.mem_filter, decide_eq_true_iff] at member
-  rw [Array.mapM_eq_mapM_toList] at pubkeys
-  change (do
-    let keys ← sl.attestation1.attestingIndices.data.toList.mapM
-      (fun index => do return (← liftAccessor (getValidator s index)).pubkey)
-    pure keys.toArray) = .ok _ at pubkeys
-  rw [bind_ok_iff] at pubkeys
-  obtain ⟨keys, mapped, _⟩ := pubkeys
-  obtain ⟨key, computed⟩ := mapM_ok_of_mem mapped i (by simpa using member.1)
-  simp only [bind_ok_iff, liftAccessor_ok] at computed
-  obtain ⟨v, found, _⟩ := computed
-  exact ⟨v, found⟩
+  -- The slashing loop reads every candidate, and earlier steps keep the registry size.
+  obtain ⟨visited, _, ⟨before, flag⟩, after, _, earlier, step⟩ :=
+    foldlM_ok_of_mem member (foldlM_slashIfSlashable_of_processAttesterSlashing ok)
+  obtain ⟨run, _⟩ := slashIfSlashable_steps step
+  have inside := (Array.getElem?_eq_some_iff.mp (getValidator_eq_ok_iff.mp run.validatorOk)).1
+  rw [(foldlM_slashIfSlashable visited earlier).1.1] at inside
+  exact ⟨_, getValidator_eq_ok_iff.mpr (Array.getElem?_eq_getElem inside)⟩
 
 private theorem attestationCredit_result {fork : Fork} {s t : BeaconState preset fork}
     {att : Attestation preset fork} {parent : Slot}
