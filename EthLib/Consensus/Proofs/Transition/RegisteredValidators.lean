@@ -405,4 +405,43 @@ theorem Run.registeredValidator {g : ForkedBeaconState preset} {pre : BeaconStat
   obtain ⟨v, found, stays, compound⟩ := run.registeredEligible genesis (Nat.le_refl _) r mem
   exact ⟨v, found, stays, (run.unassignedExit genesis caps delay found stays).2, compound⟩
 
+/-- Every compounding validator in a reachable Heze state is within the Electra cap. -/
+theorem Run.heze_compounding_balance_le {g : ForkedBeaconState preset}
+    {pre : BeaconState preset .hegota} {checks : SignatureChecks}
+    (run : Run config checks g ⟨.hegota, pre⟩) (genesis : Genesis config checks g)
+    (caps : CapOrder preset) {v : Validator} (mem : v ∈ pre.validators.data)
+    (compound : hasCompoundingWithdrawalCredential v = true) :
+    v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
+  have bound := (Internal.CapStep.run run caps).1.capped genesis.effectiveBalance_capped v mem
+  simpa [withdrawalMaxEffectiveBalance, show Fork.pectra ≤ .hegota by decide,
+    getMaxEffectiveBalance, compound] using bound
+
+/-- Registrations retain their validator guarantees between the slot advance and fork upgrade. -/
+theorem Run.registeredValidator_afterSlot {g : ForkedBeaconState preset}
+    {pre next : BeaconState preset .hegota} {checks : SignatureChecks}
+    (run : Run config checks g ⟨.hegota, pre⟩) (genesis : Genesis config checks g)
+    (caps : CapOrder preset) (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (slot : advanceSlot config checks pre = .ok next) (r : ValidatorPQRegistration)
+    (mem : r ∈ (next.validatorPqRegistrations (by decide)).data) :
+    ∃ v, next.validators.data[r.validatorIndex.toNat]? = some v ∧ v.exitEpoch = FAR_FUTURE_EPOCH ∧
+      v.slashed = false ∧ hasCompoundingWithdrawalCredential v = true ∧
+      v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
+  obtain ⟨v, found, stays, compound⟩ := eligible_slot slot
+    (run.registeredEligible genesis (Nat.le_refl _)) r mem
+  have kept := (Internal.CapStep.run run caps).1.trans (Internal.CapStep.slot slot).1
+  have bound := kept.capped genesis.effectiveBalance_capped v (Array.mem_of_getElem? found)
+  refine ⟨v, found, stays, ?_, compound, ?_⟩
+  · cases flag : v.slashed with
+    | false => rfl
+    | true =>
+      obtain ⟨_, _, _, _, initialized⟩ := genesis
+      have clean := initializeBeaconStateFromEth1_unslashed initialized
+      cases old : g.state.validators.data[r.validatorIndex.toNat]? with
+      | none =>
+        exact (kept.appended delay _ v (Array.getElem?_eq_none_iff.mp old) found flag stays).elim
+      | some w => exact (((kept.withdrawal _ w v old found).2 delay
+          (clean _ (Array.mem_of_getElem? old)) flag).1 stays).elim
+  · simpa [withdrawalMaxEffectiveBalance, show Fork.pectra ≤ .hegota by decide,
+      getMaxEffectiveBalance, compound] using bound
+
 end EthLib.Consensus
