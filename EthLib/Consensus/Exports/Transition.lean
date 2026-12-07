@@ -347,6 +347,7 @@ def forkBefore : Fork → Result Fork
   | .fusaka => pure .pectra
   | .glamsterdam => pure .fusaka
   | .hegota => pure .glamsterdam
+  | .pq => pure .hegota
   | fork => rejectArgument none s!"no upgrade to {fork.name}"
 
 /-- The state that the upgrade to a fork makes of a state of the fork before, as SSZ bytes. -/
@@ -356,7 +357,7 @@ def upgradeStateOf
   let (name, fork, pre, replacements, verify) := args
   let preset ← presetOf name
   -- The name is read as it is: a fork that is not a consensus fork, such as BPO2, has no upgrade.
-  let previous ← forkBefore (← forkUpTo .hegota fork.toUTF8)
+  let previous ← forkBefore (← forkUpTo .pq fork.toUTF8)
   let config ← configWithValue name replacements
   let checks := if verify then SignatureChecks.bls else SignatureChecks.acceptAll
   let state ← decodeInput (BeaconState preset previous) pre
@@ -368,7 +369,7 @@ def upgradeStateOf
 
 The preset, the configuration and the target fork are named by `str`.
 
-The upgrades are those from Altair to Heze, each from the consensus fork before it.
+The upgrades are those from Altair through PQ, each from the consensus fork before it.
 
 The signature checks of the deposits at the upgrade to Gloas run unless the last argument is false.
 -/
