@@ -1206,6 +1206,39 @@ private theorem pqReplace {pq : .pq ≤ fork} {index : ValidatorIndex}
 
 end EpochBaseLaws
 
+/-- A replacement preserves the exit epoch at every existing registry index. -/
+theorem PqDeposits.replaceSmallest_exitEpoch {pq : .pq ≤ fork} {index : ValidatorIndex}
+    {rate amount forkEpoch : UInt64} {path : PqDeposits.Admission} {won : Bool}
+    (run : PqDeposits.replaceSmallest rate state (Nat.le_trans (by decide) pq) index amount path
+      forkEpoch = .ok (after, won)) (j : Nat) (v : Validator)
+    (read : state.validators.data[j]? = some v) :
+    ∃ w, after.validators.data[j]? = some w ∧ w.exitEpoch = v.exitEpoch := by
+  unfold PqDeposits.replaceSmallest at run
+  split at run
+  · cases run; exact ⟨_, read, rfl⟩
+  split at run
+  · rename_i old i chosen
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
+    obtain ⟨⟨mid, a⟩, scheduled, _, set, rfl, _⟩ := run
+    have fields := (mutatorEpochFrameLaws.toEpochBaseLaws.pqSchedule (pq := pq)
+      (UInt64.not_le.mp ‹_›) scheduled).2
+    obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
+    by_cases hit : i = j
+    · subst j
+      have atOld := (PqDeposits.replacementTarget_best chosen).1
+      rw [read] at atOld
+      cases atOld
+      exact ⟨{ v with activationEligibilityEpoch := a }, by simp [BeaconState.putValidator, inside], rfl⟩
+    · have h := congrArg (·[j]?) fields
+      simp only [Array.getElem?_map, read, Option.map_some] at h
+      cases atMid : mid.validators.data[j]? with
+      | none => simp [atMid] at h
+      | some w =>
+        simp only [atMid, Option.map_some, Option.some.injEq, EpochBaseLaws.depositFields,
+          Prod.mk.injEq] at h
+        exact ⟨w, by simpa [BeaconState.putValidator, hit] using atMid, h.2.2.1⟩
+  · cases run; exact ⟨_, read, rfl⟩
+
 namespace EpochFrameBaseLaws
 
 variable {R : BeaconState preset fork → BeaconState preset fork → Prop}
