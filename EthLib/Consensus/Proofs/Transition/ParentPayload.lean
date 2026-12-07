@@ -232,7 +232,8 @@ theorem applyParentExecutionPayload_ok {requests : ExecutionRequests preset fork
         validatorPreregistrations := validatorRecords
         builderPreregistrations := builderRecords } ∧
       -- The deposits run next, then the withdrawals and the consolidations.
-      requests.deposits.data.toList.foldlM
+      (if .pq ≤ fork && config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset settled.latestBlockHeader.slot
+        then #[] else requests.deposits.data).toList.foldlM
         (processDepositRequest · (Nat.le_trans (by decide) gloas) ·)
         { settled with
           validatorPreregistrations := validatorRecords
@@ -302,7 +303,8 @@ theorem processParentExecutionPayload_ok {body : BeaconBlockBody preset fork}
             validatorPreregistrations := validatorRecords
             builderPreregistrations := builderRecords } ∧
         -- The deposits run next, then the withdrawals and the consolidations.
-        (body.parentExecutionRequests gloas).deposits.data.toList.foldlM
+        (if .pq ≤ fork && config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset settled.latestBlockHeader.slot
+          then #[] else (body.parentExecutionRequests gloas).deposits.data).toList.foldlM
           (processDepositRequest · (Nat.le_trans (by decide) gloas) ·)
           { settled with
             validatorPreregistrations := validatorRecords
