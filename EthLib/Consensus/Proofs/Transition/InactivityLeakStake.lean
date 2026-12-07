@@ -67,7 +67,7 @@ theorem twoThirds_of_effectiveBalance_le {voters : List ValidatorIndex} {absents
     have same : index.toNat.toUInt64 = index := by simp
     rw [Array.getElem?_eq_getElem lt, Option.some.injEq] at found
     subst found
-    rcases covered index.toNat lt isActive with voter | absent
+    rcases covered index.toNat lt (isActiveValidator_of_atFork isActive) with voter | absent
     · rw [same] at voter
       exact Finset.mem_union_left _ (List.mem_toFinset.mpr voter)
     · refine Finset.mem_union_right _ (Finset.mem_image.mpr ⟨index.toNat, ?_, same⟩)
