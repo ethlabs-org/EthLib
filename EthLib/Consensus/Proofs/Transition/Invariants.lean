@@ -889,6 +889,8 @@ structure EpochStepLaws (R : BeaconState preset fork → BeaconState preset fork
     extends EpochBaseLaws R where
   randaoMixes : ∀ state randaoMixes, R state { state with randaoMixes }
   proposerLookahead : ∀ state lookahead, R state { state with proposerLookahead := lookahead }
+  -- PQ expiry only removes registrations due at the parent bid epoch.
+  preregistrationExpiry : ∀ state (pq : .pq ≤ fork), R state (processPreregistrationExpiry state pq)
 
 /-- The base laws of the epoch steps, with new validators and the queue of pending deposits.
 
@@ -935,6 +937,7 @@ theorem mutatorEpochFrameLaws : EpochFrameLaws (@MutatorFrame preset fork) where
   syncCommittees _ _ _ := ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
   proposerLookahead _ _ := ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
   ptcWindow _ _ := ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
+  preregistrationExpiry _ _ := ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
 
 /-- The block frame satisfies the frame laws of the epoch steps, since each mutator frame is one. -/
 theorem blockEpochFrameLaws : EpochFrameLaws (@BlockFrame preset fork) where
@@ -964,6 +967,7 @@ theorem blockEpochFrameLaws : EpochFrameLaws (@BlockFrame preset fork) where
   proposerLookahead state lookahead :=
     (mutatorEpochFrameLaws.proposerLookahead state lookahead).toBlockFrame
   ptcWindow state window := (mutatorEpochFrameLaws.ptcWindow state window).toBlockFrame
+  preregistrationExpiry state pq := (mutatorEpochFrameLaws.preregistrationExpiry state pq).toBlockFrame
 
 /-- Two relations that satisfy the laws of the steps satisfy them together. -/
 theorem EpochStepLaws.and {R S : BeaconState preset fork → BeaconState preset fork → Prop}
@@ -995,6 +999,7 @@ theorem EpochStepLaws.and {R S : BeaconState preset fork → BeaconState preset 
   randaoMixes state mixes := ⟨one.randaoMixes state mixes, two.randaoMixes state mixes⟩
   proposerLookahead state lookahead :=
     ⟨one.proposerLookahead state lookahead, two.proposerLookahead state lookahead⟩
+  preregistrationExpiry state pq := ⟨one.preregistrationExpiry state pq, two.preregistrationExpiry state pq⟩
 
 namespace EpochBaseLaws
 
@@ -2707,6 +2712,7 @@ theorem epochEdge {stage : EpochStage}
          | exact laws.processSyncCommitteeUpdates edge
          | exact laws.processProposerLookahead edge
          | exact laws.processPtcWindow edge
+         | exact edge ▸ laws.preregistrationExpiry _ _
        · first
          | exact laws.processHistoricalRootsUpdate edge
          | exact edge ▸ laws.refl _)
