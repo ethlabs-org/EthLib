@@ -287,12 +287,12 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
     -- The rewards read the registry of the state, which justification and the scores keep.
     --
     -- So the room at PQ is at most the increment plus the sum of the effective balances.
-    (fun _ => by
+    (fun pq => BaseRewardRoom.of_deficit pq (by
       have same : effectiveBalanceSum inactive = effectiveBalanceSum state := by
         unfold effectiveBalanceSum
         rw [frame2, frame1]
       rw [same]
-      omega)
+      omega))
   have frame3 := processRewardsAndPenalties_frame rewardedOk
   have matched3 : BalancesMatch rewarded :=
     (frame_processRewardsAndPenalties rewardedOk).balancesMatch
