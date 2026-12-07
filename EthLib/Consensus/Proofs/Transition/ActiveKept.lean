@@ -2359,12 +2359,19 @@ private theorem blockExits_processBlock (electra : .pectra ≤ fork) {block : Be
   exact head.trans <| (BlockExits.of_blockKeeps electra (blockKeeps_processOperations operatedOk)
     (marksKept_processOperations operatedOk)).trans tail
 
+/-- A prefix of the upgrades due at a slot, including the empty prefix. -/
+def DueUpgradePrefix (config : Config) (checks : SignatureChecks) :
+    ForkedBeaconState preset → ForkedBeaconState preset → Prop :=
+  Relation.ReflTransGen fun a b => upgradeDue config a = true ∧
+    ∃ h : a.fork < b.fork, upgradeNext config checks a = .ok ⟨b, h⟩
+
 /-- From Electra, a chain step assigns an exit to a validator in one of three ways.
 
 The validator is activated by the start epoch of the step.
 
-Or the step upgrades to PQ, and the upgrade gives the exit to a validator that neither signs nor
-registers. The record is that of the Heze state that enters the upgrade, which has no exit.
+Or the slot advances and its due upgrades reach Heze. At the same index, the PQ upgrade assigns
+the exiting role, not the signer, registered, or reserve role. Its exit is the earlier of the
+old exit and the upgrade epoch.
 
 Or from PQ the validator has no activation epoch, as a full exit of a reserve validator needs.
 
@@ -2375,39 +2382,50 @@ theorem ChainStep.exit_assigned_activated {forked after : ForkedBeaconState pres
     (later : after.state.validators.data[i]? = some w) (unset : v.exitEpoch = FAR_FUTURE_EPOCH)
     (set : w.exitEpoch ≠ FAR_FUTURE_EPOCH) :
     v.activationEpoch ≤ getCurrentEpoch forked.state ∨
-      (∃ (heze : BeaconState preset .hegota) (upgraded : BeaconState preset .pq) (u : Validator),
-        forked.fork < .pq ∧ after = ⟨.pq, upgraded⟩ ∧ upgradeToPq config heze = .ok upgraded ∧
+      (∃ (advanced : BeaconState preset forked.fork) (heze : BeaconState preset .hegota)
+          (upgraded : BeaconState preset .pq) (u : Validator),
+        advanceSlot config checks forked.state = .ok advanced ∧
+          DueUpgradePrefix config checks ⟨forked.fork, advanced⟩ ⟨.hegota, heze⟩ ∧
+          upgradeDue config ⟨.hegota, heze⟩ = true ∧
+          forked.fork < .pq ∧ after = ⟨.pq, upgraded⟩ ∧ upgradeToPq config heze = .ok upgraded ∧
           heze.validators.data[i]? = some u ∧ u.exitEpoch = FAR_FUTURE_EPOCH ∧
           (pqRegisteredIndices heze).contains i = false ∧
           (pqSignerIndices config.MAX_ACTIVE_VALIDATORS heze
-            (pqRegisteredIndices heze)).contains i = false) ∨
+            (pqRegisteredIndices heze)).contains i = false ∧
+          (isActiveValidator u (getCurrentEpoch heze) && u.exitEpoch == FAR_FUTURE_EPOCH &&
+            hasExecutionWithdrawalCredential u) = false ∧
+          w.exitEpoch = min u.exitEpoch (getCurrentEpoch heze)) ∨
       (.pq ≤ forked.fork ∧ v.activationEpoch = FAR_FUTURE_EPOCH) := by
   cases step with
   | slot computed =>
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
     have starts := exitsStart_advanceSlot electra advancedOk
     -- Before PQ the upgrades keep the registry; the upgrade to PQ is the last one.
-    have reached := processUpgrades_induction
+    have reached := processUpgrades_induction_due
       (property := fun upgraded =>
         (forked.fork ≤ upgraded.fork ∧ .pectra ≤ upgraded.fork ∧
-          upgraded.state.validators.data = advanced.validators.data) ∨
+          upgraded.state.validators.data = advanced.validators.data ∧
+          DueUpgradePrefix config checks ⟨forked.fork, advanced⟩ upgraded) ∨
         ∃ (heze : BeaconState preset .hegota) (post : BeaconState preset .pq),
           forked.fork ≤ .hegota ∧ upgraded = ⟨.pq, post⟩ ∧ upgradeToPq config heze = .ok post ∧
-            heze.validators.data = advanced.validators.data)
-      (fun {pre post} holds stepOk => by
-        rcases holds with ⟨grows, kept, validators⟩ | ⟨_, _, _, rfl, -, -⟩
+            heze.validators.data = advanced.validators.data ∧
+            DueUpgradePrefix config checks ⟨forked.fork, advanced⟩ ⟨.hegota, heze⟩ ∧
+            upgradeDue config ⟨.hegota, heze⟩ = true)
+      (fun {pre post} due holds stepOk => by
+        rcases holds with ⟨grows, kept, validators, path⟩ | ⟨_, _, _, rfl, -, -⟩
         · by_cases beforePq : post.val.fork < .pq
           · exact .inl ⟨Nat.le_trans grows (Nat.le_of_lt post.2),
               Nat.le_trans kept (Nat.le_of_lt post.2),
-              (upgradeNext_validators_of_electra kept stepOk beforePq).trans validators⟩
+              (upgradeNext_validators_of_electra kept stepOk beforePq).trans validators,
+              Relation.ReflTransGen.tail path ⟨due, post.property, stepOk⟩⟩
           · obtain ⟨heze, done, rfl, reachedEq, ok⟩ :=
               upgradeNext_pq_cases stepOk (Nat.le_of_not_lt beforePq)
-            exact .inr ⟨heze, done, grows, reachedEq, ok, validators⟩
+            exact .inr ⟨heze, done, grows, reachedEq, ok, validators, path, due⟩
         · simp only [upgradeNext] at stepOk
           cases stepOk)
       (forked := (⟨_, advanced⟩ : ForkedBeaconState preset))
-      (.inl ⟨Nat.le_refl _, electra, rfl⟩) upgraded
-    rcases reached with ⟨-, -, validators⟩ | ⟨heze, post, early, rfl, ok, validators⟩
+      (.inl ⟨Nat.le_refl _, electra, rfl, Relation.ReflTransGen.refl⟩) upgraded
+    rcases reached with ⟨-, -, validators, -⟩ | ⟨heze, post, early, rfl, ok, validators, path, due⟩
     · -- The registry is that of the advanced state, whose exits start from activity.
       rw [validators] at later
       exact .inl (starts i v w before later unset set)
@@ -2426,25 +2444,17 @@ theorem ChainStep.exit_assigned_activated {forked after : ForkedBeaconState pres
     · -- Only an unregistered validator that does not sign gets an exit.
       have written := upgradePqValidator_eq role
       rw [wEq] at written
-      refine .inr (.inl ⟨heze, post, _, Nat.lt_of_le_of_lt early (by decide), rfl, ok,
-        Array.getElem?_eq_getElem inside, still, ?_, ?_⟩)
-      all_goals
-        revert written
-        split
-        · intro written
-          exact absurd (written ▸ still) set
-        split
-        · intro written
-          exact absurd (written ▸ still) set
-        split
-        · intro written
-          exact absurd (written ▸ still) set
-      · rename_i _ registered _
-        intro _
-        simpa using registered
-      · rename_i signer _ _
-        intro _
-        simpa using signer
+      refine .inr (.inl ⟨advanced, heze, post, _, advancedOk, path, due,
+        Nat.lt_of_le_of_lt early (by decide), rfl, ok, Array.getElem?_eq_getElem inside, still, ?_⟩)
+      split at written
+      · exact absurd (written ▸ still) set
+      split at written
+      · exact absurd (written ▸ still) set
+      split at written
+      · exact absurd (written ▸ still) set
+      rename_i signer registered reserve
+      exact ⟨by simpa using registered, by simpa using signer, by simpa using reserve,
+        congrArg Validator.exitEpoch written⟩
     · exact .inl (starts i v _ before read unset still)
   | block engine signed validateResult computed =>
     obtain ⟨run, rfl⟩ := applySignedBlock_steps computed
