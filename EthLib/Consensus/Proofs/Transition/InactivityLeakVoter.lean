@@ -97,14 +97,14 @@ This holds when the read of the participants succeeds.
 
 The previous epoch must not be the current one.
 
-The validator is active in the previous epoch and unslashed, at a position below `2^64`. -/
+The validator is active by the test of the fork, unslashed, at a position below `2^64`. -/
 theorem mem_getUnslashedParticipatingIndices_of_flag {altair : .altair ≤ fork}
     {flagIndex : UInt64} {result : List ValidatorIndex}
     (computed : getUnslashedParticipatingIndices state altair flagIndex (getPreviousEpoch state) =
       .ok result)
     (differ : getPreviousEpoch state ≠ getCurrentEpoch state) {index : Nat} (small : index < 2 ^ 64)
     {validator : Validator} (found : state.validators.data[index]? = some validator)
-    (active : isActiveValidator validator (getPreviousEpoch state) = true)
+    (active : isActiveValidatorAtFork fork validator (getPreviousEpoch state) = true)
     (unslashed : validator.slashed = false) {flags : ParticipationFlags}
     (flagged : (state.previousEpochParticipation altair).data[index]? = some flags)
     (set : hasFlag flags flagIndex = true) :
@@ -112,8 +112,7 @@ theorem mem_getUnslashedParticipatingIndices_of_flag {altair : .altair ≤ fork}
   have fits : index.toUInt64.toNat = index := by
     rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' small]
   refine mem_getUnslashedParticipatingIndices_of_recent_flag false computed differ
-    (mem_getActiveValidatorIndices_of_isActiveAt
-      (isActiveAt_eq_true_iff.mpr ⟨validator, by rw [fits]; exact found, active⟩))
+    (mem_getActiveValidatorIndices_of_atFork (by rw [fits]; exact found) active)
     (getValidator_eq_ok_iff.mpr (by rw [fits]; exact found)) unslashed ?_ set
   rw [fits]
   exact flagged
@@ -157,6 +156,161 @@ private theorem PendingDepositVoterKept.trans {s m t : BeaconState preset fork} 
   obtain ⟨second, raised', same'⟩ := two (Array.getElem?_eq_some_iff.mp atMiddle).1
   exact ⟨first.trans second, raised.trans raised', same'.trans same⟩
 
+/-- A step keeps each validator and the consolidations, and lowers no balance at a position. -/
+private def VoterFrame (index : Nat) (s t : BeaconState preset fork) : Prop :=
+  ValidatorsKept s t ∧ BalanceNotLowered index s t ∧
+    t.pendingConsolidations = s.pendingConsolidations
+
+private theorem VoterFrame.of_eq {s t : BeaconState preset fork} (index : Nat)
+    (validators : t.validators = s.validators) (balances : t.balances = s.balances)
+    (consolidations : t.pendingConsolidations = s.pendingConsolidations) :
+    VoterFrame index s t :=
+  ⟨.of_eq validators, .of_balances balances index, consolidations⟩
+
+private theorem VoterFrame.trans {s m t : BeaconState preset fork} {index : Nat}
+    (one : VoterFrame index s m) (two : VoterFrame index m t) : VoterFrame index s t :=
+  ⟨one.1.trans two.1, one.2.1.trans two.2.1, two.2.2.trans one.2.2⟩
+
+/-- A write of a validator with the same key, effective balance, credentials and flag is a frame. -/
+private theorem voterFrame_setValidator {s t : BeaconState preset fork} {at' : ValidatorIndex}
+    {old validator : Validator} (found : getValidator s at' = .ok old)
+    (set : s.setValidator at' validator = .ok t) (same : ValidatorSame old validator)
+    (index : Nat) : VoterFrame index s t := by
+  obtain ⟨inside, rfl⟩ := setValidator_ok set
+  have read := getValidator_eq_ok_iff.mp found
+  refine ⟨fun i earlier atI => ?_, .of_balances rfl index, rfl⟩
+  simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+    Array.getElem?_set]
+  by_cases here : at'.toNat = i
+  · subst here
+    rw [read, Option.some.injEq] at atI
+    subst atI
+    exact ⟨validator, by simp, same⟩
+  · simp only [here, ↓reduceIte]
+    exact ⟨earlier, atI, rfl, rfl, rfl, rfl⟩
+
+/-- A balance increase is a frame. -/
+private theorem voterFrame_increaseBalance {s t : BeaconState preset fork} {at' : ValidatorIndex}
+    {amount : Gwei} (raised : increaseBalance s at' amount = .ok t) (index : Nat) :
+    VoterFrame index s t := by
+  refine ⟨.of_eq (increaseBalance_validators raised), fun earlier found => ?_, ?_⟩
+  · obtain ⟨later, atLater, grown⟩ := balance_increaseBalance raised found
+    refine ⟨later, atLater, UInt64.le_iff_toNat_le.mpr ?_⟩
+    rw [grown]
+    exact Nat.le_add_right _ _
+  · obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
+    rfl
+
+/-- From PQ, the move of a validator to the active set books churn and sets its activation. -/
+private theorem voterFrame_moveToActiveValidator {electra : .pectra ≤ fork}
+    {at' : ValidatorIndex} {rate amount epoch forkEpoch : UInt64}
+    (run : PqDeposits.moveToActiveValidator rate state electra at' amount forkEpoch =
+      .ok (after, epoch)) (index : Nat) : VoterFrame index state after := by
+  simp only [PqDeposits.moveToActiveValidator, bind_ok_iff, liftArith, mapError_ok_iff,
+    pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
+  obtain ⟨_, -, ⟨_, _⟩, -, old, found, _, set, rfl, -⟩ := run
+  exact (VoterFrame.of_eq index rfl rfl rfl).trans
+    (voterFrame_setValidator found set ⟨rfl, rfl, rfl, rfl⟩ index)
+
+/-- From PQ, the admission of a validator sets only activation fields. -/
+private theorem voterFrame_schedule {electra : .pectra ≤ fork} {at' : ValidatorIndex}
+    {rate amount epoch forkEpoch : UInt64} {path : PqDeposits.Admission}
+    (run : PqDeposits.schedule rate state electra at' amount path forkEpoch = .ok (after, epoch))
+    (index : Nat) : VoterFrame index state after := by
+  obtain ⟨⟨_, _⟩, moved, rest⟩ := bind_ok_iff.mp run
+  have step := voterFrame_moveToActiveValidator moved index
+  cases path with
+  | fromReserve => cases rest; exact step
+  | newValidator =>
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at rest
+    obtain ⟨old, found, _, _, _, set, rfl, _⟩ := rest
+    exact step.trans (voterFrame_setValidator found set ⟨rfl, rfl, rfl, rfl⟩ index)
+
+/-- From PQ, the replacement of the smallest validator sets only activation fields. -/
+private theorem voterFrame_replaceSmallest {electra : .pectra ≤ fork} {at' : ValidatorIndex}
+    {rate amount forkEpoch : UInt64} {path : PqDeposits.Admission} {won : Bool}
+    (run : PqDeposits.replaceSmallest rate state electra at' amount path forkEpoch =
+      .ok (after, won)) (index : Nat) : VoterFrame index state after := by
+  unfold PqDeposits.replaceSmallest at run
+  split at run
+  · cases run; exact VoterFrame.of_eq index rfl rfl rfl
+  split at run
+  · rename_i old i chosen
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
+    obtain ⟨⟨_, epoch⟩, scheduled, _, set, rfl, _⟩ := run
+    have step := voterFrame_schedule scheduled index
+    -- The validator to replace keeps its key, effective balance, credentials and flag.
+    obtain ⟨now, atNow, same⟩ := step.1 i old (PqDeposits.replacementTarget_best chosen).1
+    obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
+    refine step.trans ⟨fun j earlier atJ => ?_, .of_balances rfl index, rfl⟩
+    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      Array.getElem?_set]
+    by_cases here : i = j
+    · subst here
+      rw [atNow, Option.some.injEq] at atJ
+      subst atJ
+      exact ⟨{ old with activationEligibilityEpoch := epoch }, by simp,
+        same.1.symm, same.2.1.symm, same.2.2.1.symm, same.2.2.2.symm⟩
+    · simp only [here, ↓reduceIte]
+      exact ⟨earlier, atJ, rfl, rfl, rfl, rfl⟩
+  · cases run; exact VoterFrame.of_eq index rfl rfl rfl
+
+/-- From PQ, a pending deposit keeps each validator and the consolidations.
+
+It lowers no balance at a position that holds a validator. -/
+private theorem applyPendingDepositPq_voterKept {pq : .pq ≤ fork} {deposit : PendingDeposit}
+    (computed : applyPendingDepositPq config checks state pq deposit = .ok after) (index : Nat) :
+    PendingDepositVoterKept index state after := by
+  intro inside
+  unfold applyPendingDepositPq at computed
+  dsimp only at computed
+  split at computed
+  · -- A deposit to a known key credits its balance, and may then replace the smallest validator.
+    simp only [bind_ok_iff, liftAccessor_ok] at computed
+    obtain ⟨_, _, top⟩ := computed
+    unfold PqDeposits.applyTopUp at top
+    obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp top
+    obtain ⟨_, _, rest⟩ := bind_ok_iff.mp rest
+    dsimp only at rest
+    split at rest
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+      obtain ⟨_, _, _, _, ⟨_, _⟩, replace, rfl⟩ := rest
+      exact (voterFrame_increaseBalance credit index).trans
+        (voterFrame_replaceSmallest replace index)
+    · cases rest
+      exact voterFrame_increaseBalance credit index
+  · -- A deposit to a new key adds a validator after the others, then admits or exits it.
+    obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp computed
+    cases creates
+    · cases rest
+      exact VoterFrame.of_eq index rfl rfl rfl
+    simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
+    obtain ⟨fresh, -, added, add, v, found, branch⟩ := rest
+    obtain ⟨kept, balance, consolidations, -⟩ :=
+      addValidatorToRegistry_kept (Nat.le_trans (by decide) pq) add inside
+    have first : VoterFrame index state added :=
+      ⟨kept, fun earlier read => ⟨earlier, by rw [balance]; exact read, UInt64.le_refl _⟩,
+        consolidations⟩
+    refine first.trans ?_
+    have fastExit {t} (exit : (do
+        let w ← liftAccessor (liftArith (Uint64.addChecked (getCurrentEpoch state)
+          config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
+        liftAccessor (added.setValidator fresh
+          { v with exitEpoch := getCurrentEpoch state, withdrawableEpoch := w })) = .ok t) :
+        VoterFrame index added t := by
+      simp only [bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff] at exit
+      obtain ⟨_, -, set⟩ := exit
+      exact voterFrame_setValidator found set ⟨rfl, rfl, rfl, rfl⟩ index
+    split at branch
+    · simp only [bind_ok_iff, liftAccessor_ok] at branch
+      obtain ⟨_, _, ⟨scheduled, won⟩, replace, finish⟩ := branch
+      cases won
+      · exact fastExit finish
+      cases finish
+      -- The registration of the new key writes neither the registry nor the balances.
+      exact (voterFrame_replaceSmallest replace index).trans (VoterFrame.of_eq index rfl rfl rfl)
+    · exact fastExit branch
+
 /-- A pass over pending deposits keeps each validator and the consolidations.
 
 It lowers no balance at a position that holds a validator. -/
@@ -186,6 +340,24 @@ theorem processPendingDeposits_balanceNotLowered {electra : .pectra ≤ fork}
     (fun one two => .trans one two) (fun credited =>
       applyPendingDeposit_balanceNotLowered altair credited)
     (fun s _ _ _ => ⟨ValidatorsKept.refl s, BalanceNotLowered.refl index s, rfl⟩) computed) inside
+
+/-- From Electra, the pending deposits with the rules of the fork keep each validator and the
+consolidations.
+
+They lower no balance at a position that holds a validator. -/
+theorem processPendingDepositsAtFork_balanceNotLowered {electra : .pectra ≤ fork}
+    (computed : processPendingDepositsAtFork config checks state electra = .ok after) {index : Nat}
+    (inside : index < state.validators.data.size) :
+    ValidatorsKept state after ∧ BalanceNotLowered index state after ∧
+      after.pendingConsolidations = state.pendingConsolidations := by
+  unfold processPendingDepositsAtFork at computed
+  split at computed
+  · -- From PQ each deposit follows the PQ admission rules.
+    exact (processPendingDeposits_of (PendingDepositVoterKept index) (fun s => .refl s index)
+      (fun one two => .trans one two)
+      (fun credited => applyPendingDepositPq_voterKept credited index)
+      (fun s _ _ _ => ⟨ValidatorsKept.refl s, BalanceNotLowered.refl index s, rfl⟩) computed) inside
+  · exact processPendingDeposits_balanceNotLowered computed inside
 
 /-- A pass over pending consolidations lowers no balance of a validator that cannot yet leave.
 
@@ -293,7 +465,7 @@ theorem voterEpoch_processEpoch (altair : .altair ≤ fork)
     -- The validator is unslashed.
     (unslashed : validator.slashed = false)
     -- If it is eligible, its flags of the previous epoch have the timely source and target.
-    (voted : isEligibleValidator (getPreviousEpoch state) validator = .ok true →
+    (voted : isEligibleValidator fork (getPreviousEpoch state) validator = .ok true →
       ∃ flags, (state.previousEpochParticipation altair).data[index]? = some flags ∧
         hasFlag flags TIMELY_SOURCE_FLAG_INDEX = true ∧
         hasFlag flags TIMELY_TARGET_FLAG_INDEX = true)
@@ -307,9 +479,12 @@ theorem voterEpoch_processEpoch (altair : .altair ≤ fork)
       after.balances.data[index]? = some settled ∧ balance ≤ settled ∧
       -- Its new effective balance is the update of the old one from that balance.
       --
-      -- The update uses the largest effective balance of the validator before the epoch.
-      updatedEffectiveBalance preset (withdrawalMaxEffectiveBalance preset fork validator) settled
-        validator.effectiveBalance = .ok effective ∧
+      -- The cap of the update is the one of the sweep, read from the validator at the update.
+      --
+      -- That validator is the one after the epoch, with its effective balance from before.
+      updatedEffectiveBalance preset (sweepMaxEffectiveBalance preset fork
+          { now with effectiveBalance := validator.effectiveBalance })
+        settled validator.effectiveBalance = .ok effective ∧
       after.validators.data[index]? = some now ∧ now.effectiveBalance = effective ∧
       -- It keeps its key and its withdrawal credentials.
       now.pubkey = validator.pubkey ∧
@@ -324,8 +499,8 @@ theorem voterEpoch_processEpoch (altair : .altair ≤ fork)
   -- - From Electra, a pending consolidation moves the balance of its source.
   obtain ⟨run⟩ := (EpochTrace.run_ok_iff.mp altairRun).through_payments
   match run with
-  | { justified, justifiedOk, scored, scoredOk, rewarded, rewardedOk, registered,
-      registeredOk, slashed, slashedOk, reset, resetOk, deposited, depositedOk, consolidated,
+  | { justified, justifiedOk, scored, scoredOk, rewarded, rewardedOk, reserved, reservedOk,
+      registered, registeredOk, slashed, slashedOk, reset, resetOk, deposited, depositedOk, consolidated,
       consolidatedOk, paid, paidOk, settled, settledOk := between, updated, updatedOk,
       laterOk := trace, .. } => ?_
   have justifiedEq : processJustificationAndFinalization state = .ok justified :=
@@ -334,7 +509,7 @@ theorem voterEpoch_processEpoch (altair : .altair ≤ fork)
   simp only [EpochStage.Edge, altair, ↓reduceDIte] at scoredEq
   have rewardedEq : processRewardsAndPenalties config scored = .ok rewarded :=
     EpochStage.action_cases.mp rewardedOk
-  have registeredEq : processRegistryUpdates config rewarded = .ok registered :=
+  have registeredEq : processRegistryUpdates config reserved = .ok registered :=
     EpochStage.action_cases.mp registeredOk
   have slashedEq : processSlashings registered = .ok slashed :=
     EpochStage.action_cases.mp slashedOk
@@ -408,9 +583,10 @@ theorem voterEpoch_processEpoch (altair : .altair ≤ fork)
     | false => exact (notEligible rfl).1
     | true =>
       obtain ⟨flags, flagged, sourceSet, targetSet⟩ := voted eligibleOk
-      have active : isActiveValidator validator (getPreviousEpoch justified) = true := by
+      have active :
+          isActiveValidatorAtFork fork validator (getPreviousEpoch justified) = true := by
         rw [previousEq]
-        cases isActive : isActiveValidator validator (getPreviousEpoch state)
+        cases isActive : isActiveValidatorAtFork fork validator (getPreviousEpoch state)
         · simp [isEligibleValidator, isActive, unslashed, pure, Except.pure] at eligibleOk
         · rfl
       have small : index < 2 ^ 64 := by
@@ -435,13 +611,29 @@ theorem voterEpoch_processEpoch (altair : .altair ≤ fork)
           unslashed flaggedJustified sourceSet)
         (mem_getUnslashedParticipatingIndices_of_flag targetOk differ small foundJustified active
           unslashed flaggedJustified targetSet)
+  -- From PQ the rewards of the reserve only raise balances.
+  have reservedSame : reserved.validators = rewarded.validators ∧
+      reserved.pendingConsolidations = rewarded.pendingConsolidations ∧
+      BalanceNotLowered index rewarded reserved := by
+    have edge := EpochStage.action_cases.mp reservedOk
+    simp only [EpochStage.Edge] at edge
+    split at edge
+    · refine processReserveRewards_rel (fun s t => t.validators = s.validators ∧
+        t.pendingConsolidations = s.pendingConsolidations ∧ BalanceNotLowered index s t)
+        (fun s => ⟨rfl, rfl, .refl index s⟩)
+        (fun one two => ⟨two.1.trans one.1, two.2.1.trans one.2.1, one.2.2.trans two.2.2⟩)
+        (fun raised => ?_) edge
+      obtain ⟨-, lowered, consolidations⟩ := voterFrame_increaseBalance raised index
+      exact ⟨increaseBalance_validators raised, consolidations, lowered⟩
+    · subst edge
+      exact ⟨rfl, rfl, .refl index _⟩
   -- The registry updates keep the validator unslashed, and keep the balances.
   obtain ⟨registryKept, registryConsolidations⟩ := processRegistryUpdates_kept registeredEq
-  have foundRewarded : rewarded.validators.data[index]? = some validator := by
-    rw [rewardedValidators]
+  have foundReserved : reserved.validators.data[index]? = some validator := by
+    rw [reservedSame.1, rewardedValidators]
     exact found
   obtain ⟨atRegistered, foundRegistered, sameRegistered⟩ :=
-    registryKept index validator foundRewarded
+    registryKept index validator foundReserved
   have insideRegistered : index < registered.validators.data.size :=
     (Array.getElem?_eq_some_iff.mp foundRegistered).1
   -- The slashings charge only slashed validators.
@@ -454,7 +646,7 @@ theorem voterEpoch_processEpoch (altair : .altair ≤ fork)
     by_cases electra : .pectra ≤ fork
     · have withinRegistered : registered.RegistryWithinLimit := by
         unfold BeaconState.RegistryWithinLimit
-        rw [(sameSizes_processRegistryUpdates registeredEq).1, rewardedValidators]
+        rw [(sameSizes_processRegistryUpdates registeredEq).1, reservedSame.1, rewardedValidators]
         exact within
       obtain ⟨_, _, _, _, each⟩ :=
         processSlashings_balances_of_electra electra withinRegistered.indexable slashedEq
@@ -489,7 +681,7 @@ theorem voterEpoch_processEpoch (altair : .altair ≤ fork)
     have edge := EpochStage.action_cases.mp depositedOk
     simp only [EpochStage.Edge] at edge
     split at edge
-    · exact processPendingDeposits_balanceNotLowered edge insideReset
+    · exact processPendingDepositsAtFork_balanceNotLowered edge insideReset
     · subst edge
       exact ⟨ValidatorsKept.refl _, BalanceNotLowered.refl index _, rfl⟩
   -- From Electra, a pending consolidation moves the balance of its source.
@@ -506,7 +698,7 @@ theorem voterEpoch_processEpoch (altair : .altair ≤ fork)
       refine ⟨(processPendingConsolidations_kept edge).1,
         processPendingConsolidations_balanceNotLowered edge ?_⟩
       rw [depositedStep.2.2, resetSame.2.2, congrArg BeaconState.pendingConsolidations slashedFrame,
-        registryConsolidations, rewardedConsolidations]
+        registryConsolidations, reservedSame.2.1, rewardedConsolidations]
       exact unsourced electra
     · subst edge
       exact ⟨rfl, BalanceNotLowered.refl index _⟩
@@ -528,27 +720,34 @@ theorem voterEpoch_processEpoch (altair : .altair ≤ fork)
   have toSlashed : BalanceNotLowered index registered slashed := fun earlier atEarlier =>
     ⟨earlier, by rw [slashedBalance]; exact atEarlier, UInt64.le_refl _⟩
   have notLowered : BalanceNotLowered index state settled :=
-    toRewarded.trans <| (BalanceNotLowered.of_balances
+    toRewarded.trans <| reservedSame.2.2.trans <| (BalanceNotLowered.of_balances
       (processRegistryUpdates_balances registeredEq) index).trans <| toSlashed.trans <|
       (BalanceNotLowered.of_balances resetSame.2.1 index).trans <| depositedStep.2.1.trans <|
       consolidatedStep.2.trans (BalanceNotLowered.of_balances settledSame.2 index)
   obtain ⟨settledBalance, owned, low⟩ := notLowered balance atBalance
   -- The validator keeps its effective balance and its credentials until the update.
-  have keptAll : ValidatorsKept rewarded settled :=
+  have keptAll : ValidatorsKept reserved settled :=
     registryKept.trans <|
       (ValidatorsKept.of_eq (congrArg BeaconState.validators slashedFrame)).trans <|
       (ValidatorsKept.of_eq resetSame.1).trans <| depositedStep.1.trans <|
       ValidatorsKept.of_eq (settledSame.1.trans consolidatedStep.1)
-  obtain ⟨kept, atKept, sameKept⟩ := keptAll index validator foundRewarded
+  obtain ⟨kept, atKept, sameKept⟩ := keptAll index validator foundReserved
+  -- The update caps the effective balance with the sweep cap of the validator it reads.
   obtain ⟨effective, atUpdated, effectiveOk⟩ :=
-    processEffectiveBalanceUpdates_effectiveBalance_eq updatedEq atKept owned
-  rw [sameKept.2.1, withdrawalMaxEffectiveBalance_of_credentials sameKept.2.2.1] at effectiveOk
+    processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap updatedEq atKept owned
+  rw [sameKept.2.1] at effectiveOk
   -- The steps after the effective balances keep the balances.
   have tail := sameBalancesRegistryScores_tail altair trace
   refine ⟨balance, settledBalance, effective, { kept with effectiveBalance := effective },
-    atBalance, ?_, low, effectiveOk, ?_, rfl, sameKept.1, sameKept.2.2.1⟩
+    atBalance, ?_, low, ?_, ?_, rfl, sameKept.1, sameKept.2.2.1⟩
   · rw [tail.1, processEffectiveBalanceUpdates_balances updatedEq]
     exact owned
+  · -- Restoring the old effective balance gives back the validator that entered the update.
+    have entry : ({ { kept with effectiveBalance := effective } with
+        effectiveBalance := validator.effectiveBalance } : Validator) = kept := by
+      rw [← sameKept.2.1]
+    rw [entry]
+    exact effectiveOk
   · rw [tail.2.1]
     exact atUpdated
 
@@ -564,7 +763,7 @@ theorem voterEpoch_advanceSlot (altair : .altair ≤ fork)
     (stalled : after.finalizedCheckpoint.epoch ≤ state.finalizedCheckpoint.epoch)
     {index : Nat} {validator : Validator} (found : state.validators.data[index]? = some validator)
     (unslashed : validator.slashed = false)
-    (voted : isEligibleValidator (getPreviousEpoch state) validator = .ok true →
+    (voted : isEligibleValidator fork (getPreviousEpoch state) validator = .ok true →
       ∃ flags, (state.previousEpochParticipation altair).data[index]? = some flags ∧
         hasFlag flags TIMELY_SOURCE_FLAG_INDEX = true ∧
         hasFlag flags TIMELY_TARGET_FLAG_INDEX = true)
@@ -574,8 +773,9 @@ theorem voterEpoch_advanceSlot (altair : .altair ≤ fork)
     ∃ balance settled effective now,
       state.balances.data[index]? = some balance ∧
       after.balances.data[index]? = some settled ∧ balance ≤ settled ∧
-      updatedEffectiveBalance preset (withdrawalMaxEffectiveBalance preset fork validator) settled
-        validator.effectiveBalance = .ok effective ∧
+      updatedEffectiveBalance preset (sweepMaxEffectiveBalance preset fork
+          { now with effectiveBalance := validator.effectiveBalance })
+        settled validator.effectiveBalance = .ok effective ∧
       after.validators.data[index]? = some now ∧ now.effectiveBalance = effective ∧
       now.pubkey = validator.pubkey ∧
       now.withdrawalCredentials = validator.withdrawalCredentials := by
