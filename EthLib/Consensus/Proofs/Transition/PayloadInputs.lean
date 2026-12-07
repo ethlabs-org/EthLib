@@ -177,10 +177,15 @@ theorem EpochStage.Edge.payloadInputs {config : Config} {checks : SignatureCheck
     · first
         | exact payloadInputsLaws.processInactivityUpdates edge
         | exact payloadInputsLaws.processEth1DataReset edge
-        | exact payloadInputsLaws.processPendingDeposits edge
+        | exact payloadInputsLaws.processPendingDepositsAtFork edge
         | exact payloadInputsLaws.processPendingConsolidations edge
         | exact payloadInputsLaws.processSyncCommitteeUpdates edge
         | exact payloadInputsLaws.processPtcWindow edge
+        -- From PQ the expiry of preregistrations writes only that list.
+        | (subst edge; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
+        -- From PQ the reserve rewards only raise balances.
+        | exact processReserveRewards_rel PayloadInputs PayloadInputs.refl
+            (fun one two => one.trans two) payloadInputs_increaseBalance edge
     · exact edge ▸ PayloadInputs.refl _
 
 /-- The stages of an epoch before the RANDAO reset keep the inputs of a payload. -/
