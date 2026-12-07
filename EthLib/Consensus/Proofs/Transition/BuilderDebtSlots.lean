@@ -111,6 +111,12 @@ private theorem builderEpochFrameLaws : EpochFrameLaws (@BuilderFrame preset for
   syncCommittees _ _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
   proposerLookahead _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
   ptcWindow _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  -- From PQ, booking churn writes only the two consolidation fields.
+  bookConsolidation _ _ _ _ _ _ _ _ _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  -- From PQ, the expiry writes only the preregistrations.
+  preregistrationExpiry _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  -- From PQ, registering the key of a deposit writes only the PQ registrations.
+  registerDepositIdentity _ _ _ _ _ _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- Applying a pending deposit keeps the builder fields and the two slots. -/
 theorem builderFrame_applyPendingDeposit {deposit : PendingDeposit}
