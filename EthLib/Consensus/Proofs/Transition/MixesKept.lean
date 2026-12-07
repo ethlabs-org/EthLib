@@ -185,11 +185,12 @@ theorem committeesKept_processBlock
     CommitteesKept epoch state after := by
   have previous := getPreviousEpoch_toNat state
   have lowNat := UInt64.le_iff_toNat_le.mp low
+  -- The block keeps membership in the active indices, at every fork, up to the fixed epoch.
+  have active := forkActiveKept_processBlock computed epoch
+    (UInt64.le_trans high (getCurrentEpoch_le_activityFixedEpoch state))
   -- The block writes at most the mix of the current epoch, which the seed never reads.
-  exact CommitteesKept.of_activeKept apart
-    ((activeKept_processBlock computed).mono
-      (UInt64.le_trans high (getCurrentEpoch_le_activityFixedEpoch state)))
-    (mixesKeptBut_processBlock computed) high (by omega)
+  exact CommitteesKept.of_forkActiveAt apart active (mixesKeptBut_processBlock computed) high
+    (by omega)
 
 /-- One slot keeps the committees of each epoch that both states see as recent, at every fork.
 
