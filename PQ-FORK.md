@@ -241,6 +241,23 @@ The Opus proof owners and independent Astra reviewer agree on these changes; agr
 Affected readers include `EpochDraws.proposers`, `EpochDrawsEnd.ptc`, their draw-totality consumers in `Totality/RunHypotheses`, and the two transports at `Totality/Upgrades:73,249`.
 The caller stack is for dependency testing, not evidence that these modules build.
 
+`EpochDrawsEnd.ptc` uses `(ptcSize preset fork).toNat * moved.validators.data.size < 2 ^ 64` as its callback antecedent, replacing `preset.PTC_SIZE.toNat` as the first factor.
+`processEpoch_total_of_electra.ptcEnd` makes the same substitution.
+Its `ptcRoom` uses the actual count times `registryLoad state`, which bounds the size of the moved registry.
+These are sufficient bounds on the number of draws, not necessary conditions for termination.
+Neither `EpochDraws.drawsEnd` nor `DrawsAtCap.drawsEnd` needs the draft `ptcSmall` premise or `ptcSize_le_presets`.
+
+`RunConditions.loadRoom` replaces `preset.PTC_SIZE.toNat * start.load < 2 ^ 64` with `∀ fork, (ptcSize preset fork).toNat * start.load < 2 ^ 64`.
+Its sync and geometry conditions do not change.
+This certificate covers every fork, so it strengthens the old generic starting condition even for a run that ends before PQ.
+Mainnet and minimal recover it from the registry load bound of `2^40`.
+For a PQ count of `2^63`, load 2 exhausts the arithmetic room despite the old bound; load 1 fits even when `ptcSmall` fails.
+
+An independent OpenAI reviewer approved the Anthropic-authored contracts at `d58c6f455` and checked the arithmetic controls at `3b5c3a08`.
+The changes affect `RunStep`, `ChainHolds` and their mainnet instances; `Run`, `AltairWitness` and the two `Upgrades` transports need proof changes only.
+An explicit nine-target build on the merge of `d58c6f455` and `6ae9f3f17` stopped in dependencies before it checked any of the nine target modules.
+That run did not test the separate PQ proposer redraw.
+
 ### Epoch-stage expiry obligation
 
 `EpochStepLaws` has no expiry field on the integration base.
