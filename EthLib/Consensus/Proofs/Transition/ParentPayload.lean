@@ -78,7 +78,7 @@ theorem processParentExecutionPayload_counts {body : BeaconBlockBody preset fork
     refine ⟨withdrawals, consolidations, builderDeposits, exits, fun heze => ?_⟩
     simp only [ExecutionRequests.checkPqCounts, heze, ↓reduceDIte, bind_ok_iff, checkCount,
       ensure_ok_iff] at registrations
-    obtain ⟨_, validators, builders⟩ := registrations
+    obtain ⟨_, validators, _, builders, _⟩ := registrations
     exact ⟨validators, builders⟩
 
 /-- From Heze, the requests for a full parent of a slot before the fork take the Gloas root.
