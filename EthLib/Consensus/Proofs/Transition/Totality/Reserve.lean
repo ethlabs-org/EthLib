@@ -33,7 +33,8 @@ theorem getReserveValidatorIndices_exists_ok (within : state.RegistryWithinLimit
   have limit := preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt
   have bound : state.validators.data.size ≤ _ := within
   -- Each position of the registry fits 64 bits.
-  have fits : ∀ entry ∈ state.validators.data.toList.zipIdx, entry.2 < 2 ^ 64 := fun entry member => by
+  have fits : ∀ entry ∈ state.validators.data.toList.zipIdx, entry.2 < 2 ^ 64 := by
+    intro entry member
     have inside : entry.2 < state.validators.data.size := by
       simpa using (List.mem_zipIdx' member).1
     omega
@@ -152,21 +153,19 @@ theorem getTotalReserveBalance_le (within : state.RegistryWithinLimit) (pqForkEp
 
 /-- The total that the base reward curve reads succeeds, at least one increment.
 
-From PQ it adds the reserve to the active total, so it is at most one increment or the budget, plus
-the budget.
+From PQ it adds the reserve to the active total, so it is at most one increment or the sum of the
+effective balances, plus that sum.
 
-The sum of the effective balances must be at most the budget, and that bound must fit. -/
-theorem getBaseRewardTotal_le {config : Config} {budget : Nat} (within : state.RegistryWithinLimit)
-    (summed : effectiveBalanceSum state ≤ budget)
-    (fits : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget + budget < 2 ^ 64) :
+That bound must fit 64 bits. -/
+theorem getBaseRewardTotal_le_sum {config : Config} (within : state.RegistryWithinLimit)
+    (fits : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) +
+      effectiveBalanceSum state < 2 ^ 64) :
     ∃ total, getBaseRewardTotal config state = .ok total ∧
       preset.EFFECTIVE_BALANCE_INCREMENT ≤ total ∧
-      total.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget + budget := by
+      total.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) +
+        effectiveBalanceSum state := by
   obtain ⟨active, activeOk, low, -⟩ := getTotalActiveBalance_exists_ok within (by omega)
-  have high := (getTotalActiveBalance_bounds activeOk).2
-  have activeLe : active.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget := by
-    have := max_le_max_left preset.EFFECTIVE_BALANCE_INCREMENT.toNat summed
-    omega
+  have activeLe := (getTotalActiveBalance_bounds activeOk).2
   by_cases pq : Fork.pq ≤ fork
   · obtain ⟨reserve, reserveOk, reserveLe⟩ :=
       getTotalReserveBalance_le within config.PQ_FORK_EPOCH (by omega)
@@ -180,5 +179,21 @@ theorem getBaseRewardTotal_le {config : Config} {budget : Nat} (within : state.R
       omega
   · refine ⟨active, ?_, low, by omega⟩
     simp only [getBaseRewardTotal, activeOk, pq, ↓reduceIte, bind, Except.bind, pure, Except.pure]
+
+/-- The total that the base reward curve reads succeeds, at least one increment.
+
+From PQ it adds the reserve to the active total, so it is at most one increment or the budget, plus
+the budget.
+
+The sum of the effective balances must be at most the budget, and that bound must fit. -/
+theorem getBaseRewardTotal_le {config : Config} {budget : Nat} (within : state.RegistryWithinLimit)
+    (summed : effectiveBalanceSum state ≤ budget)
+    (fits : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget + budget < 2 ^ 64) :
+    ∃ total, getBaseRewardTotal config state = .ok total ∧
+      preset.EFFECTIVE_BALANCE_INCREMENT ≤ total ∧
+      total.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget + budget := by
+  have wider := max_le_max_left preset.EFFECTIVE_BALANCE_INCREMENT.toNat summed
+  obtain ⟨total, ok, low, high⟩ := getBaseRewardTotal_le_sum (config := config) within (by omega)
+  exact ⟨total, ok, low, by omega⟩
 
 end EthLib.Consensus
