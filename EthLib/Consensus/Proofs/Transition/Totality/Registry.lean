@@ -333,7 +333,8 @@ theorem processRegistryUpdates_total_of_lt_electra {config : Config}
     (by simpa using bounds) (by omega)
   refine ⟨after, ?_, lastBounds⟩
   have notElectra : ¬Fork.pectra ≤ fork := Nat.not_le_of_lt before
-  simp only [processRegistryUpdates, notElectra, ↓reduceIte, registeredOk, liftAccessor, limitOk,
+  have notPq : ¬Fork.pq ≤ fork := fun pq => notElectra (Nat.le_trans (by decide) pq)
+  simp only [processRegistryUpdates, notPq, ↓reduceDIte, notElectra, ↓reduceIte, registeredOk, liftAccessor, limitOk,
     Except.mapError, bind, Except.bind]
   exact activated
 
