@@ -202,6 +202,14 @@ structure Preset where
   MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD : UInt64
   /-- From Heze: the most builder PQ registration requests in one execution payload. -/
   MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD : UInt64
+  /-- From PQ: the number of members of each payload timeliness committee. -/
+  PTC_SIZE_PQ : UInt64
+  /-- From PQ: the most attestation signatures carried by one block. -/
+  MAX_ATTESTATION_SIGNATURES_PER_BLOCK : UInt64
+  /-- From PQ: the most voluntary exit requests in one execution payload. -/
+  MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD : UInt64
+  /-- From PQ: the most bytes of a signed execution payload bid, before compression. -/
+  MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE_PQ : UInt64
   deriving DecidableEq, Repr
 
 namespace Preset
@@ -302,6 +310,10 @@ def mainnet : Preset where
   MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE := 196932
   MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD := 2 ^ 10
   MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD := 2 ^ 10
+  PTC_SIZE_PQ := 2 ^ 7
+  MAX_ATTESTATION_SIGNATURES_PER_BLOCK := 2 ^ 10
+  MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD := 2 ^ 4
+  MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE_PQ := 199240
 
 /-- The minimal preset, which shrinks the mainnet preset for tests. -/
 def minimal : Preset :=
@@ -325,6 +337,8 @@ def minimal : Preset :=
     PENDING_CONSOLIDATIONS_LIMIT := 2 ^ 6
     MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP := 2 ^ 1
     PTC_SIZE := 2 ^ 4
+    PTC_SIZE_PQ := 2 ^ 3
+    MAX_ATTESTATION_SIGNATURES_PER_BLOCK := 2 ^ 7
     MAX_BUILDERS_PER_WITHDRAWALS_SWEEP := 2 ^ 4
     MAX_SIGNED_AGGREGATE_AND_PROOF_SIZE := 1462
     MAX_ATTESTER_SLASHING_SIZE := 131536 }

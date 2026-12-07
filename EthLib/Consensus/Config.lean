@@ -94,6 +94,16 @@ structure Config extends Networking.Gossip.SubnetParameters where
   HEZE_FORK_VERSION : Version
   /-- The first epoch of Heze. -/
   HEZE_FORK_EPOCH : Epoch
+  /-- The version of PQ. -/
+  PQ_FORK_VERSION : Version
+  /-- The first epoch of PQ. -/
+  PQ_FORK_EPOCH : Epoch
+  /-- The withdrawal delay for an unregistered validator exited at the PQ upgrade. -/
+  UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY : Epoch
+  /-- The maximum number of active validators from PQ. -/
+  MAX_ACTIVE_VALIDATORS : UInt64
+  /-- The reciprocal of the share deducted from a reserve validator's attestation reward. -/
+  RESERVE_REWARD_QUOTIENT : UInt64
   /-- The length of a slot, in milliseconds. -/
   SLOT_DURATION_MS : UInt64
   /-- The expected time between two blocks of the deposit chain, in seconds. -/
@@ -255,6 +265,11 @@ def mainnet : Config where
   GLOAS_FORK_EPOCH := FAR_FUTURE_EPOCH
   HEZE_FORK_VERSION := #v[0x08, 0x00, 0x00, 0x00]
   HEZE_FORK_EPOCH := FAR_FUTURE_EPOCH
+  PQ_FORK_VERSION := #v[0xef, 0x00, 0x00, 0x00]
+  PQ_FORK_EPOCH := FAR_FUTURE_EPOCH
+  UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY := 2 ^ 14
+  MAX_ACTIVE_VALIDATORS := 2 ^ 14
+  RESERVE_REWARD_QUOTIENT := 10
   SLOT_DURATION_MS := 12000
   SECONDS_PER_ETH1_BLOCK := 14
   MIN_VALIDATOR_WITHDRAWABILITY_DELAY := 2 ^ 8
@@ -344,6 +359,7 @@ def minimal : Config :=
     FULU_FORK_EPOCH := FAR_FUTURE_EPOCH
     GLOAS_FORK_VERSION := #v[0x07, 0x00, 0x00, 0x01]
     HEZE_FORK_VERSION := #v[0x08, 0x00, 0x00, 0x01]
+    PQ_FORK_VERSION := #v[0xef, 0x00, 0x00, 0x01]
     SLOT_DURATION_MS := 6000
     MIN_BUILDER_WITHDRAWABILITY_DELAY := 2
     SHARD_COMMITTEE_PERIOD := 64
