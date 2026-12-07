@@ -311,16 +311,19 @@ private theorem Stays.trans {a b c : Validator} (one : Stays a b) (two : Stays b
   withdrawable := withdrawable_trans one.withdrawable two.withdrawable one.exit slashed
   exit far := (two.exit (by rw [one.exit far]; exact far)).trans (one.exit far)
 
-/-- From PQ, a validator after a reserve exit at its index.
+/-- From PQ, what a reserve exit at its index leaves of a validator.
 
-The exit writes `E + 1` into both its exit and withdrawable epochs, for an epoch `E` before its
-activation epoch, and later steps keep them unless it is slashed.
+The reserve guard passes only for a validator with no activation epoch.
 
-So its exit is set, and not after its activation epoch: the validator is never active. -/
+The exit writes `E + 1` into both its exit and withdrawable epochs, and later steps keep them
+unless it is slashed.
+
+This is the state after, not a witness that a request authorized the exit. -/
 structure Retired (old w : Validator) : Prop where
   activation : w.activationEpoch = old.activationEpoch
+  -- The guard holds only for a validator never activated, and the steps keep that.
+  unassigned : old.activationEpoch = FAR_FUTURE_EPOCH
   assigned : w.exitEpoch ≠ FAR_FUTURE_EPOCH
-  inactive : w.exitEpoch ≤ w.activationEpoch
   -- Unslashed, it withdraws at its exit epoch.
   withdrawable : w.slashed = false → w.withdrawableEpoch = w.exitEpoch
 
@@ -329,7 +332,7 @@ private theorem Retired.later {a b c : Validator} (one : Retired a b) (two : Sta
     (slashed : b.slashed = true → c.slashed = true) : Retired a c where
   activation := two.activation.trans one.activation
   assigned := by rw [two.exit one.assigned]; exact one.assigned
-  inactive := by rw [two.exit one.assigned, two.activation]; exact one.inactive
+  unassigned := one.unassigned
   withdrawable unslashed := by
     have kept : b.slashed = false := by
       cases flag : b.slashed
@@ -364,25 +367,30 @@ theorem Lives.later_of_beforePq (lives : Lives s t) (beforePq : fork < .pq) {ind
   (lives.later index old w found read).resolve_right fun ⟨pq, _⟩ =>
     absurd pq (Nat.not_le_of_lt beforePq)
 
-/-- An old validator whose exit is after its activation epoch is later, at every fork. -/
-theorem Lives.later_of_exit (lives : Lives s t) {index : ℕ} {old w : Validator}
-    (found : s.validators.data[index]? = some old) (read : t.validators.data[index]? = some w)
-    (alive : w.activationEpoch < w.exitEpoch) : Stays old w :=
-  (lives.later index old w found read).resolve_right fun ⟨_, retired⟩ =>
-    absurd (UInt64.lt_of_lt_of_le alive retired.inactive) (UInt64.lt_irrefl _)
+/-- An old validator with an activation epoch is later, at every fork.
 
-/-- An unslashed old validator that withdraws after its activation epoch is later, at every fork. -/
-theorem Lives.later_of_withdrawable (lives : Lives s t) {index : ℕ} {old w : Validator}
+Only a validator with no activation epoch can retire. -/
+theorem Lives.later_of_activation (lives : Lives s t) {index : ℕ} {old w : Validator}
     (found : s.validators.data[index]? = some old) (read : t.validators.data[index]? = some w)
-    (unslashed : w.slashed = false) (alive : w.activationEpoch < w.withdrawableEpoch) :
-    Stays old w :=
-  (lives.later index old w found read).resolve_right fun ⟨_, retired⟩ => by
-    rw [retired.withdrawable unslashed] at alive
-    exact absurd (UInt64.lt_of_lt_of_le alive retired.inactive) (UInt64.lt_irrefl _)
+    (assigned : old.activationEpoch ≠ FAR_FUTURE_EPOCH) : Stays old w :=
+  (lives.later index old w found read).resolve_right fun ⟨_, retired⟩ =>
+    assigned retired.unassigned
+
+/-- At every fork, the withdrawable epoch of an old validator with an activation epoch.
+
+Once its exit is set, its withdrawable epoch only rises, and moves only when it is slashed. -/
+theorem Lives.withdrawable_of_activation (lives : Lives s t) {index : ℕ} {old w : Validator}
+    (found : s.validators.data[index]? = some old) (read : t.validators.data[index]? = some w)
+    (assigned : old.activationEpoch ≠ FAR_FUTURE_EPOCH) (far : old.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    old.withdrawableEpoch ≤ w.withdrawableEpoch ∧
+      (w.slashed = true ∨ w.withdrawableEpoch = old.withdrawableEpoch) :=
+  (lives.later_of_activation found read assigned).withdrawable far
 
 /-- Before PQ, the withdrawable epochs of a later registry.
 
-From PQ a reserve exit can lower an assigned withdrawable epoch. -/
+From PQ a reserve exit can lower an assigned withdrawable epoch.
+
+`Lives.withdrawable_of_activation` holds at every fork. -/
 theorem Lives.withdrawableKept (lives : Lives s t) (beforePq : fork < .pq) :
     WithdrawableKept s t :=
   fun _ _ _ found read far => (lives.later_of_beforePq beforePq found read).withdrawable far
@@ -410,9 +418,11 @@ theorem Lives.trans (one : Lives s u) (two : Lives u t) (slashed : SlashedPersis
     rcases one.later index old _ found middleFound with first | ⟨pq, first⟩ <;>
       rcases two.later index _ w middleFound read with second | ⟨pq', second⟩
     · exact .inl (first.trans second keeps)
-    · exact .inr ⟨pq', { second with activation := second.activation.trans first.activation }⟩
+    · exact .inr ⟨pq', ⟨second.activation.trans first.activation,
+        first.activation.symm.trans second.unassigned, second.assigned, second.withdrawable⟩⟩
     · exact .inr ⟨pq, first.later second keeps⟩
-    · exact .inr ⟨pq, { second with activation := second.activation.trans first.activation }⟩
+    · exact .inr ⟨pq, ⟨second.activation.trans first.activation, first.unassigned,
+        second.assigned, second.withdrawable⟩⟩
   fresh index w none found := by
     cases middle : u.validators.data[index]? with
     | none => exact two.fresh index w middle found
@@ -587,13 +597,18 @@ theorem lives_processVoluntaryExit {signed : SignedVoluntaryExit}
     (computed : processVoluntaryExit config checks s signed = .ok t) : Lives s t :=
   lives_initiateValidatorExit (processVoluntaryExit_initiates computed)
 
-/-- A reserve guard that passes at an epoch is before both the activation and the exit. -/
+/-- A reserve guard that passes at an epoch is before the exit, and finds no activation epoch.
+
+The exit and the withdrawable epochs are the same.
+
+The validator is not replaced and holds no seat, so before its exit its activation is unset. -/
 private theorem reserveGuard_lt {forkEpoch epoch : Epoch} {v : Validator}
     (guard : (PqDeposits.reserve forkEpoch v epoch && !PqDeposits.hasSeatValidator v epoch &&
       !PqDeposits.replaced v) = true) :
-    epoch < v.activationEpoch ∧ epoch < v.exitEpoch := by
+    epoch < v.activationEpoch ∧ epoch < v.exitEpoch ∧ v.withdrawableEpoch = v.exitEpoch ∧
+      v.activationEpoch = FAR_FUTURE_EPOCH := by
   simp only [Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at guard
-  obtain ⟨⟨reserve, -⟩, kept⟩ := guard
+  obtain ⟨⟨reserve, seat⟩, kept⟩ := guard
   simp only [PqDeposits.replaced, decide_eq_false_iff_not] at kept
   simp only [PqDeposits.reserve, isReserveValidator, kept, ↓reduceIte] at reserve
   split at reserve
@@ -601,8 +616,11 @@ private theorem reserveGuard_lt {forkEpoch epoch : Epoch} {v : Validator}
   rename_i inactive
   split at reserve
   · cases reserve
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at reserve
-  exact ⟨UInt64.not_le.mp inactive, reserve.1⟩
+  simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at reserve
+  have exiting := reserve.1
+  simp only [PqDeposits.hasSeatValidator, hasSeatValidator, kept, ↓reduceIte,
+    UInt64.not_le.mpr exiting, bne_eq_false_iff_eq] at seat
+  exact ⟨UInt64.not_le.mp inactive, exiting, reserve.2.symm, seat⟩
 
 /-- From PQ, a reserve exit retires the validator at its index, and keeps every other.
 
@@ -622,7 +640,7 @@ private theorem Lives.reserveExit (pq : .pq ≤ fork) {forkEpoch : Epoch} {i : V
     obtain ⟨next, nextOk, _, set, rfl, -⟩ := step
     have slashed := SlashedPersistence.of_frame
       (frame_setValidator set found rfl id fun _ => UInt64.le_refl _).toBlockFrame.toFrame
-    obtain ⟨active, exiting⟩ := reserveGuard_lt guard
+    obtain ⟨active, exiting, same, unset⟩ := reserveGuard_lt guard
     obtain ⟨-, value⟩ := addChecked_ok_iff.mp nextOk
     rw [UInt64.lt_iff_toNat_lt] at active exiting
     have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
@@ -635,22 +653,9 @@ private theorem Lives.reserveExit (pq : .pq ≤ fork) {forkEpoch : Epoch} {i : V
         apply UInt64.toNat_inj.mp
         rw [last] at value
         omega
-      have same : v.withdrawableEpoch = v.exitEpoch := by
-        simp only [Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at guard
-        have reserve := guard.1.1
-        simp only [PqDeposits.reserve, isReserveValidator] at reserve
-        repeat' split at reserve
-        all_goals first
-          | cases reserve
-          | simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at reserve
-            exact reserve.2.symm
-          | exact absurd ‹_› (by simp_all [PqDeposits.replaced])
       refine .inl ⟨⟨rfl, fun _ => ⟨?_, .inr ?_⟩⟩, fun _ => ?_⟩ <;>
         simp only [last, same, exitFar, UInt64.le_refl]
-    · refine .inr ⟨pq, rfl, last, ?_, fun _ => rfl⟩
-      rw [UInt64.le_iff_toNat_le]
-      dsimp only
-      omega
+    · exact .inr ⟨pq, rfl, unset, last, fun _ => rfl⟩
   · cases step
 
 /-- From PQ, a PQ exit request keeps the state, retires a reserve validator, or starts an exit. -/
@@ -821,12 +826,9 @@ private theorem eligible_of_slashable {E : Epoch} {w : Validator}
 /-- A retired validator is eligible at no epoch. -/
 theorem Retired.not_eligible {old w : Validator} (retired : Retired old w) {E : Epoch} :
     ¬ Eligible E w := by
-  rintro ⟨unslashed, active, -, window⟩
-  rcases window with far | early
-  · exact retired.assigned far
-  · rw [retired.withdrawable unslashed] at early
-    exact UInt64.lt_irrefl _
-      (UInt64.lt_of_lt_of_le early (UInt64.le_trans retired.inactive active))
+  rintro ⟨-, active, below, -⟩
+  rw [retired.activation, retired.unassigned] at active
+  exact UInt64.lt_irrefl _ (UInt64.lt_of_le_of_lt active below)
 
 /-- An eligible validator of a later registry was eligible before.
 
@@ -1316,7 +1318,7 @@ private theorem ledger_foldSlashIfSlashable {r : BeaconState preset fork}
           rw [← epoch]
           exact eligible_of_slashable slashable
         · obtain ⟨entry, entryRead, entryEligible⟩ := eligibles v inside
-          exact (lives_slashValidator slashed).back (registryLifecycle_slashValidator slashed)
+          exact (lives_slashValidator slashed).back
             (.of_frame (frame_slashValidator slashed).toFrame) entryRead entryEligible
       · have both := one.trans two
         rw [add_zero] at both
