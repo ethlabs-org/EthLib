@@ -275,23 +275,24 @@ The last argument is the answer of the execution layer to a payload. -/
 @[export eth_consensus_process_operation]
 def processOperationExport (args : PyValue) : Result PyValue := pyExport processOperationOf args
 
-/-- The state after one step of the epoch transition of a handler of the vectors, as SSZ bytes. -/
+/-- The SSZ state after one epoch step, or the whole transition for the PQ `epoch` handler. -/
 def processEpochOf
     (args : String × String × String × ByteArray × Option PyValue) :
     Result ByteArray := do
   let (name, fork, handler, pre, replacements) := args
-  -- Only the two reward steps opt in to PQ; the other steps stay gated by the fork parser.
-  let (preset, fork) ← if handler ∈ ["reserve_rewards", "rewards_and_penalties"] ∧
+  -- PQ exposes the two reward steps and the transition that runs them in order.
+  let (preset, fork) ← if handler ∈ ["reserve_rewards", "rewards_and_penalties", "epoch"] ∧
       fork = Fork.pq.name then
     pure (← presetOf (← nameOf name.toUTF8), .pq)
   else transitionPresetAndFork name.toUTF8 fork.toUTF8
   let config ← configWithValue name replacements
   let state ← decodeInput (BeaconState preset fork) pre
-  let after ← runEpochStep config handler state
+  let after ← if fork = .pq ∧ handler = "epoch" then toResult none (processEpoch config .bls state)
+    else runEpochStep config handler state
   toResult none ((SszType.serialize after).mapError fun e =>
     UnreadArgument.mk s!"state rejected: {reprStr e}")
 
-/-- The state after one step of the epoch transition of a handler of the vectors, as SSZ bytes.
+/-- The SSZ state after one epoch step, or the whole transition for the PQ `epoch` handler.
 
 The preset, the configuration and the fork are named by `str`, and the handler too.
 
