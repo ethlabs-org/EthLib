@@ -229,16 +229,28 @@ theorem BeaconBlockBody.sized_of_lt [LawfulSszType (BeaconBlockBody preset fork)
     split
     · exact product _ _
     · exact bound _
+  -- Before PQ the descriptor is the fixed BLS signature, not a byte list with a preset limit.
+  have signature : (SszType.desc (AttestationSignature preset fork)).countsBounded = true := by
+    have chosen : ∀ (d : Decidable (Fork.pq ≤ fork)),
+        Desc.countsBounded (@SszType.desc _
+          (@instSszTypeIte _ d (XMSSSignatures preset) Cryptography.Bls.BLSSignature _ _)) =
+            true := by
+      intro d
+      cases d
+      · change (SszType.desc Cryptography.Bls.BLSSignature).countsBounded = true
+        decide
+      · exact (noPq ‹Fork.pq ≤ fork›).elim
+    exact chosen _
   -- The nested containers whose limits the preset sets.
   have attestation : (SszType.desc (Attestation preset fork)).countsBounded = true := by
     unfold SszType.desc Attestation.instSszType SszType.forkContainer
     by_cases electra : Fork.pectra ≤ fork <;>
       simp [gloas, electra, SszType.container, SszFields.descs, Desc.countsBounded,
-        Desc.allCountsBounded, forkBitlist, attesters] <;> decide
+        Desc.allCountsBounded, forkBitlist, attesters, signature] <;> decide
   have indexed : (SszType.desc (IndexedAttestation preset fork)).countsBounded = true := by
     unfold SszType.desc instSszTypeIndexedAttestation SszType.forkContainer
     simp [gloas, SszType.container, SszFields.descs, Desc.countsBounded,
-      Desc.allCountsBounded, forkList, attesters]
+      Desc.allCountsBounded, forkList, attesters, signature]
     decide
   have requests : (SszType.desc (ExecutionRequests preset fork)).countsBounded = true := by
     unfold SszType.desc ExecutionRequests.instSszType SszType.forkContainer
