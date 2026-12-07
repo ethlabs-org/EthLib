@@ -160,19 +160,38 @@ theorem xmssVoteSoundOn_before {g a b : ForkedBeaconState preset} (left : Run co
     XmssVoteSoundOn checks (xmssVoteCalls left ∪ xmssVoteCalls right) signed := by
   simp [XmssVoteSoundOn, xmssVoteCalls_before left ha, xmssVoteCalls_before right hb]
 
-/-- The calls of the accepted checks of slashed headers that blocks of the run made.
+/-- The BLS calls of the accepted checks of slashed headers that blocks of the run made.
 
 Each call holds the key of the proposer, the signing root of a header as bytes, and its signature.
 
 Each proposer slashing gives two calls, one for each of its headers. -/
 def verifyCalls {g a : ForkedBeaconState preset} (run : Run config checks g a) :
     Set (BLSPubkey × ByteArray × BLSSignature) :=
-  {call | ∃ key, ∃ c : HeaderCheck run key,
+  {call | ∃ key, ∃ c : HeaderCheck run key, ∃ before : c.fork < .pq,
     ∃ header ∈ [c.slashing.signedHeader1, c.slashing.signedHeader2], ∃ domain root,
       getDomain config c.checked DOMAIN_BEACON_PROPOSER
           (some (computeEpochAtSlot preset header.message.slot)) = .ok domain ∧
         computeSigningRoot header.message domain = .ok root ∧
-        call = (key, packBytes root, header.signature)}
+        call = (key, packBytes root, header.signature before)}
+
+/-- The PQ checks of both headers of each accepted proposer slashing, at the checked state. -/
+def xmssHeaderCalls {g a : ForkedBeaconState preset} (run : Run config checks g a) :
+    Set XmssVoteCall :=
+  {call | ∃ identity, ∃ c : HeaderCheck run identity, ∃ pq : .pq ≤ c.fork,
+    ∃ header ∈ [c.slashing.signedHeader1, c.slashing.signedHeader2], ∃ domain root,
+      getDomain config c.checked DOMAIN_BEACON_PROPOSER
+        (some (computeEpochAtSlot preset header.message.slot)) = .ok domain ∧
+      computeSigningRoot header.message domain = .ok root ∧
+      call = ⟨some identity, getValidatorXmssPubkey c.checked (Nat.le_trans (by decide) pq)
+        header.message.proposerIndex, root, header.xmssSignature pq⟩}
+
+/-- A run ending before PQ has no XMSS header checks. -/
+theorem xmssHeaderCalls_before {g a : ForkedBeaconState preset} (run : Run config checks g a)
+    (early : a.fork < .pq) : xmssHeaderCalls run = ∅ := by
+  apply Set.eq_empty_iff_forall_notMem.mpr
+  rintro call ⟨_, c, pq, _⟩
+  obtain ⟨_, tail, _⟩ := run.contains_split _ c.member
+  exact Nat.not_le_of_lt early (Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps))
 
 /-- `key` signed `root`, the signing root of `object` in a domain of the given type and version.
 
@@ -325,7 +344,8 @@ theorem AttestationCheck.signedIn {g a : ForkedBeaconState preset} {run : Run co
 This needs the assumption on the header calls of the run. -/
 theorem HeaderCheck.signedIn {g a : ForkedBeaconState preset} {run : Run config checks g a}
     {key : BLSPubkey} (c : HeaderCheck run key) {signed : BLSPubkey → ByteArray → Prop}
-    (sound : checks.VerifySoundOn (· ∈ verifyCalls run) signed) :
+    (sound : checks.VerifySoundOn (· ∈ verifyCalls run) signed)
+    (xmss : XmssVoteSoundOn checks (xmssHeaderCalls run) signed) :
     ∀ header ∈ [c.slashing.signedHeader1, c.slashing.signedHeader2],
       -- Each header and the domain of its check are a signing of the run.
       --
@@ -351,9 +371,18 @@ theorem HeaderCheck.signedIn {g a : ForkedBeaconState preset} {run : Run config 
     · exact c.first
     · exact c.second
   obtain ⟨domain, root, domainOk, rootOk, verified⟩ := checkHeaderSignature_ok checked
-  -- The call is one of the header calls of the run.
-  have call : (key, packBytes root, header.signature) ∈ verifyCalls run :=
-    ⟨key, c, header, member, domain, root, domainOk, rootOk, rfl⟩
+  have authenticated : signed key (packBytes root) := by
+    by_cases pq : .pq ≤ c.fork
+    · let call : XmssVoteCall := ⟨some key, getValidatorXmssPubkey c.checked
+        (Nat.le_trans (by decide) pq) header.message.proposerIndex, root, header.xmssSignature pq⟩
+      have site : call ∈ xmssHeaderCalls run :=
+        ⟨key, c, pq, header, member, domain, root, domainOk, rootOk, rfl⟩
+      obtain ⟨identity, same, signs⟩ := xmss call site (by simpa [call, pq] using verified)
+      exact (Option.some.inj same).symm ▸ signs
+    · have before := Nat.lt_of_not_ge pq
+      have site : (key, packBytes root, header.signature before) ∈ verifyCalls run :=
+        ⟨key, c, before, header, member, domain, root, domainOk, rootOk, rfl⟩
+      exact sound _ _ _ site (by simpa [pq] using verified)
   -- The header and its domain are one of the header signings of the run.
   have signing : (header.message, domain) ∈ headerSignings run :=
     ⟨key, c, header, member, rfl, domainOk⟩
@@ -363,7 +392,7 @@ theorem HeaderCheck.signedIn {g a : ForkedBeaconState preset} {run : Run config 
       c.earlier).forkVersions.trans (frame_operationsInput c.started).forkVersions
   -- The domain is that of the genesis root of the checked state and of one of its versions.
   simp only [getDomain, Option.getD_some, mapError_ok_iff, rooted, versions] at domainOk
-  exact ⟨domain, root, signing, rootOk, domain, domainOk, rootOk, sound _ _ _ call verified⟩
+  exact ⟨domain, root, signing, rootOk, domain, domainOk, rootOk, authenticated⟩
 
 /-- The state before a block of a run from a genesis of deposits reads a version of the config.
 
@@ -478,6 +507,8 @@ theorem signedConflict_of_accountable {g x a b : ForkedBeaconState preset}
       (xmssVoteCalls (shared.append left) ∪ xmssVoteCalls (shared.append right)) signed)
     (single : checks.VerifySoundOn
       (· ∈ verifyCalls (shared.append left) ∪ verifyCalls (shared.append right)) signed)
+    (pqHeaders : XmssVoteSoundOn checks
+      (xmssHeaderCalls (shared.append left) ∪ xmssHeaderCalls (shared.append right)) signed)
     {key : BLSPubkey} (member : key ∈ accountableKeys shared left right) :
     -- The objects are two attestation data that the test of slashable votes flags.
     --
@@ -506,6 +537,7 @@ theorem signedConflict_of_accountable {g x a b : ForkedBeaconState preset}
       (votes : checks.AggregateSoundOn (· ∈ aggregateCalls (shared.append tail)) signed)
       (pqVotes : XmssVoteSoundOn checks (xmssVoteCalls (shared.append tail)) signed)
       (headers : checks.VerifySoundOn (· ∈ verifyCalls (shared.append tail)) signed)
+      (pqHeader : XmssVoteSoundOn checks (xmssHeaderCalls (shared.append tail)) signed)
       (votesIn : attestationSignings (shared.append tail) ⊆
         attestationSignings (shared.append left) ∪ attestationSignings (shared.append right))
       (headersIn : headerSignings (shared.append tail) ⊆
@@ -530,9 +562,9 @@ theorem signedConflict_of_accountable {g x a b : ForkedBeaconState preset}
       obtain ⟨f, read⟩ := (c.lift shared).versionAt genesis
         (computeEpochAtSlot preset c.slashing.signedHeader1.message.slot)
       obtain ⟨domain₁, r₁, signing₁, rooted₁, first⟩ :=
-        (c.lift shared).signedIn headers c.slashing.signedHeader1 (by simp [HeaderCheck.lift])
+        (c.lift shared).signedIn headers pqHeader c.slashing.signedHeader1 (by simp [HeaderCheck.lift])
       obtain ⟨domain₂, r₂, signing₂, rooted₂, second⟩ :=
-        (c.lift shared).signedIn headers c.slashing.signedHeader2 (by simp [HeaderCheck.lift])
+        (c.lift shared).signedIn headers pqHeader c.slashing.signedHeader2 (by simp [HeaderCheck.lift])
       simp only [HeaderCheck.lift, CheckSite.lift] at first second read
       rw [read] at first
       rw [← conflict.1, read] at second
@@ -576,11 +608,11 @@ theorem signedConflict_of_accountable {g x a b : ForkedBeaconState preset}
     · exact .inr collides
   · exact fromTail left evidence (fun _ _ _ call => aggregate _ _ _ (.inl call))
       (fun v mem => xmss v (.inl mem))
-      (fun _ _ _ call => single _ _ _ (.inl call)) Set.subset_union_left
+      (fun _ _ _ call => single _ _ _ (.inl call)) (fun v mem => pqHeaders v (.inl mem)) Set.subset_union_left
       Set.subset_union_left
   · exact fromTail right evidence (fun _ _ _ call => aggregate _ _ _ (.inr call))
       (fun v mem => xmss v (.inr mem))
-      (fun _ _ _ call => single _ _ _ (.inr call)) Set.subset_union_right
+      (fun _ _ _ call => single _ _ _ (.inr call)) (fun v mem => pqHeaders v (.inr mem)) Set.subset_union_right
       Set.subset_union_right
 
 /-- The unslashed active keys at `x` that signed two different roots of two conflicting objects. -/
@@ -609,7 +641,9 @@ theorem accountableKeys_subset_signedConflictKeys {g x a b : ForkedBeaconState p
     (xmss : XmssVoteSoundOn checks
       (xmssVoteCalls (shared.append left) ∪ xmssVoteCalls (shared.append right)) signed)
     (single : checks.VerifySoundOn
-      (· ∈ verifyCalls (shared.append left) ∪ verifyCalls (shared.append right)) signed) :
+      (· ∈ verifyCalls (shared.append left) ∪ verifyCalls (shared.append right)) signed)
+    (pqHeaders : XmssVoteSoundOn checks
+      (xmssHeaderCalls (shared.append left) ∪ xmssHeaderCalls (shared.append right)) signed) :
     accountableKeys shared left right ⊆
         signedConflictKeys config g.state.genesisValidatorsRoot signed x ∨
       SigningEvidence (shared.append left) (shared.append right) := by
@@ -618,7 +652,7 @@ theorem accountableKeys_subset_signedConflictKeys {g x a b : ForkedBeaconState p
   · exact .inr evidence
   · -- Without evidence, every accountable key signed two conflicting objects.
     refine .inl fun key member => Finset.mem_filter.mpr ⟨(Finset.mem_filter.mp member).1, ?_⟩
-    exact (signedConflict_of_accountable shared left right genesis lookahead aggregate xmss single
+    exact (signedConflict_of_accountable shared left right genesis lookahead aggregate xmss single pqHeaders
       member).resolve_right evidence
 
 /-- Direct accountable safety, for the keys that signed conflicting objects.
@@ -640,7 +674,9 @@ theorem accountable_safety_signed {g x a b : ForkedBeaconState preset}
     (xmss : XmssVoteSoundOn checks
       (xmssVoteCalls (shared.append left) ∪ xmssVoteCalls (shared.append right)) signed)
     (single : checks.VerifySoundOn
-      (· ∈ verifyCalls (shared.append left) ∪ verifyCalls (shared.append right)) signed) :
+      (· ∈ verifyCalls (shared.append left) ∪ verifyCalls (shared.append right)) signed)
+    (pqHeaders : XmssVoteSoundOn checks
+      (xmssHeaderCalls (shared.append left) ∪ xmssHeaderCalls (shared.append right)) signed) :
     -- The unslashed active stake at `x` is at most three times the stake of those keys at `x`.
     --
     -- Twice the larger drift of the two tails is added.
@@ -661,7 +697,7 @@ theorem accountable_safety_signed {g x a b : ForkedBeaconState preset}
       SigningEvidence (shared.append left) (shared.append right) := by
   classical
   rcases accountableKeys_subset_signedConflictKeys shared left right genesis parameters.lookahead
-    aggregate xmss single with subset | collides
+    aggregate xmss single pqHeaders with subset | collides
   · rcases accountable_safety shared left right parameters genesis enoughA enoughB ordered
       conflict with bound | hashes
     · -- Each accountable key signed conflicting objects, so the signers hold at least its stake.
@@ -694,6 +730,7 @@ theorem accountable_safety_signed_of_beforePq {g x a b : ForkedBeaconState prese
       SigningEvidence (shared.append left) (shared.append right) :=
   accountable_safety_signed shared left right parameters genesis enoughA enoughB ordered conflict
     aggregate (xmssVoteSoundOn_before (shared.append left) (shared.append right) ha hb signed) single
+    (by simp [XmssVoteSoundOn, xmssHeaderCalls_before _ ha, xmssHeaderCalls_before _ hb])
 
 /-- Direct accountable safety, for the keys that signed conflicting objects, in its one-third form.
 
@@ -718,6 +755,8 @@ theorem accountable_safety_signed_third {g x a b : ForkedBeaconState preset}
       (xmssVoteCalls (shared.append left) ∪ xmssVoteCalls (shared.append right)) signed)
     (single : checks.VerifySoundOn
       (· ∈ verifyCalls (shared.append left) ∪ verifyCalls (shared.append right)) signed)
+    (pqHeaders : XmssVoteSoundOn checks
+      (xmssHeaderCalls (shared.append left) ∪ xmssHeaderCalls (shared.append right)) signed)
     -- Stability holds up to one epoch past the later finalized epoch, as for the one-third form.
     (stableA : ∀ {u : ForkedBeaconState preset} (pre : Run config checks x u)
       (post : Run config checks u a), pre.append post = left →
@@ -738,7 +777,7 @@ theorem accountable_safety_signed_third {g x a b : ForkedBeaconState preset}
       SigningEvidence (shared.append left) (shared.append right) := by
   classical
   rcases accountableKeys_subset_signedConflictKeys shared left right genesis parameters.lookahead
-    aggregate xmss single with subset | collides
+    aggregate xmss single pqHeaders with subset | collides
   · rcases accountable_safety_third shared left right parameters genesis enoughA enoughB ordered
       conflict stableA stableB with bound | hashes
     · -- Each accountable key signed conflicting objects, so the signers hold at least its stake.
@@ -775,7 +814,7 @@ theorem accountable_safety_signed_third_of_beforePq {g x a b : ForkedBeaconState
       SigningEvidence (shared.append left) (shared.append right) :=
   accountable_safety_signed_third shared left right parameters genesis enoughA enoughB ordered conflict
     aggregate (xmssVoteSoundOn_before (shared.append left) (shared.append right) ha hb signed) single
-    stableA stableB
+    (by simp [XmssVoteSoundOn, xmssHeaderCalls_before _ ha, xmssHeaderCalls_before _ hb]) stableA stableB
 
 /-! ## The deposits of the keys of accepted calls -/
 
@@ -851,7 +890,7 @@ theorem verifyCalls_deposited {g a : ForkedBeaconState preset} {eth1BlockHash : 
       data.pubkey = call.1 ∧
       isValidDepositSignature config checks data.pubkey data.withdrawalCredentials data.amount
         data.signature = .ok true := by
-  obtain ⟨_, c, _, _, _, _, _, _, rfl⟩ := hcall
+  obtain ⟨_, c, _, _, _, _, _, _, _, rfl⟩ := hcall
   -- The key is the one of the proposer in the registry of the state that the check reads.
   obtain ⟨validator, found, rfl⟩ := c.proposer
   have member : validator.pubkey ∈ validatorKeys c.checked :=
