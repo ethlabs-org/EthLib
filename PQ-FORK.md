@@ -83,6 +83,11 @@ These revisions are not a single passing build.
   The all-fork replacements are `processDepositRequest_success_iff`, `processDepositRequest_fields` and `processDepositRequest_registry_balances`.
   Readers such as `RegisteredDeposits` need the queue case split, while `FundingBlock` and `BlockLedger` can still use unchanged validators and balances without a new fork premise.
   `Invariants` and `Totality.ShapeBlock` also destructure the whole-state equality; at PQ they must allow the preregistration write.
+- `writesRegistry_processDepositRequest`: success implied `WritesRegistry state after` from Electra onward; the candidate at `20ca840a` adds only `fork < .pq`.
+  The matching slot-7 request above changes `validatorPreregistrations`, a field that `RegistryWrites.apply` always preserves.
+  The shared frame is unchanged; `writesRegistry_processExecutionRequests` already assumes a fork before Gloas.
+  `PayloadInputs` and `SyncCommitteeProvenance` use `processDepositRequest_fields` instead to retain their all-fork deposit cases.
+  The migration build stopped in dependencies before checking these proofs.
 
 ### Parent request roots
 
