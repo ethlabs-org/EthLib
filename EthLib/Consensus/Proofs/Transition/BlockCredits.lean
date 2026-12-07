@@ -174,6 +174,8 @@ private theorem growsLaws : EpochFrameLaws (@FlagKeeps preset fork) where
   syncCommittees _ _ _ := FlagKeeps.of_flags (Nat.le_refl _) ⟨rfl, rfl⟩
   proposerLookahead _ _ := FlagKeeps.of_flags (Nat.le_refl _) ⟨rfl, rfl⟩
   ptcWindow _ _ := FlagKeeps.of_flags (Nat.le_refl _) ⟨rfl, rfl⟩
+  preregistrationExpiry _ _ := FlagKeeps.of_flags (Nat.le_refl _) ⟨rfl, rfl⟩
+  bookConsolidation _ _ _ _ _ _ _ _ _ _ := FlagKeeps.of_flags (Nat.le_refl _) ⟨rfl, rfl⟩
 
 /-- From Altair an attestation credits the proposer of the slot its reward, and nothing else.
 
@@ -1104,6 +1106,47 @@ private theorem kept_processSyncAggregate {altair : .altair ≤ fork}
     .of_data (by rw [(processSyncAggregate_kept computed).1]),
     Lives.of_data (by rw [(processSyncAggregate_kept computed).1])⟩
 
+/-- From PQ an exit request by a registered key keeps the slot and activity up to the fixed epoch.
+
+A reserve validator that exits at once has no activation epoch, so its activity stays the same. -/
+private theorem activeStep_processVoluntaryExitRequest {fork : Fork}
+    {s t : BeaconState preset fork} {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
+    (computed : processVoluntaryExitRequest config s pq request = .ok t) : ActiveStep s t := by
+  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, fast⟩ | ⟨_, exit⟩
+  · exact ActiveStep.refl _
+  · unfold PqDeposits.initiateReserveExit at fast
+    obtain ⟨v, found, fast⟩ := bind_ok_iff.mp fast
+    dsimp only at fast
+    split at fast
+    · rename_i guard
+      simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
+        Prod.mk.injEq] at fast
+      obtain ⟨next, -, _, set, rfl, -⟩ := fast
+      -- The guard leaves the activation epoch unset.
+      have unset : v.activationEpoch = FAR_FUTURE_EPOCH := by
+        simp only [PqDeposits.reserve, PqDeposits.replaced, isReserveValidator,
+          PqDeposits.hasSeatValidator, hasSeatValidator] at guard
+        by_cases r : v.activationEpoch < v.activationEligibilityEpoch <;>
+          by_cases e : v.exitEpoch ≤ getCurrentEpoch s <;>
+          by_cases a : v.activationEpoch ≤ getCurrentEpoch s <;>
+          simp [r, e, a] at guard ⊢
+        all_goals first
+          | simpa using guard.2
+          | exact absurd e (UInt64.not_le.mpr guard.1)
+      -- So the validator is active in no epoch, before and after its exit epoch moves.
+      refine activeStep_setValidator found (fun epoch _ => ?_) set
+      have never : ¬ FAR_FUTURE_EPOCH ≤ epoch ∨ ¬ epoch < next ∧ ¬ epoch < v.exitEpoch := by
+        by_cases far : FAR_FUTURE_EPOCH ≤ epoch
+        · have top := UInt64.le_iff_toNat_le.mp far
+          have := next.toNat_lt
+          have := v.exitEpoch.toNat_lt
+          refine .inr ⟨fun lt => ?_, fun lt => ?_⟩ <;>
+            have := UInt64.lt_iff_toNat_lt.mp lt <;> simp [FAR_FUTURE_EPOCH] at top <;> omega
+        · exact .inl far
+      rcases never with early | ⟨one, two⟩ <;> simp [isActiveValidator, *]
+    · cases fast
+  · exact activeStep_initiateValidatorExit exit
+
 /-- The balances of a block, read at each validator.
 
 - From Capella, withdrawals pay at most the preset's `MAX_WITHDRAWALS_PER_PAYLOAD` validators.
@@ -1194,7 +1237,8 @@ theorem block_balances {engine : ExecutionEngine preset fork}
       · exact processParentExecutionPayload_step_of ActiveStep ActiveStep.refl ActiveStep.trans
           (fun frame validators =>
             ActiveStep.of_validators (congrArg (·.data) validators) frame.slot)
-          activeStep_processWithdrawalRequest activeStep_processConsolidationRequest paidOk
+          activeStep_processWithdrawalRequest activeStep_processConsolidationRequest
+          activeStep_processVoluntaryExitRequest paidOk
       · exact registryLifecycle_processParentExecutionPayload paidOk
     · rw [run.parentedBefore (Nat.lt_of_not_le gloas)]
       exact ⟨∅, Ledger.refl s, Nat.zero_le _, steady_of_validators rfl rfl, Lives.refl s,
