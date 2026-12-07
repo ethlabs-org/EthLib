@@ -3,6 +3,7 @@ module
 public import EthLib.Base.Except
 public import EthLib.Consensus.Mutators
 public import EthLib.Cryptography.Bls.Signatures
+public import EthLib.Cryptography.Xmss
 
 /-!
 # `Consensus.Transition.Basic`
@@ -404,20 +405,38 @@ def liftAccessor {α : Type} (result : Except AccessorError α) : Except Transit
 def liftSsz {α : Type} (result : Except Err α) : Except TransitionError α :=
   result.mapError .ssz
 
-/-- The BLS signature checks that the transition runs.
+/-- The signature checks that the transition runs.
 
-Each takes the public keys, the message as bytes, and the signature. -/
+Each takes the public keys, the message, and the signature. -/
 structure SignatureChecks where
   /-- The check of one signature by one key. -/
   verify : Cryptography.Bls.BLSPubkey → ByteArray → Cryptography.Bls.BLSSignature → Bool
   /-- The check of one signature by several keys on one message. -/
   fastAggregateVerify :
     Array Cryptography.Bls.BLSPubkey → ByteArray → Cryptography.Bls.BLSSignature → Bool
+  /-- From PQ: `xmss_verify`, the check of one leanXMSS signature by one key on 32 bytes.
 
-/-- The checks of the BLS signature scheme, which the transition runs on a real chain. -/
+  By default it rejects every signature, so checks that omit it accept no PQ signature. -/
+  xmssVerify : XMSSPubkey → Bytes32 → XMSSSignature → Bool := fun _ _ _ => false
+
+/-- PQ `xmss_verify` with leanXMSS: whether a signature signs a message under a key.
+
+Every 32-byte key and every 2404-byte signature decodes, so only the verification can fail. -/
+def leanXmssVerify (pubkey : XMSSPubkey) (message : Bytes32) (signature : XMSSSignature) : Bool :=
+  match Cryptography.Xmss.decodePublicKey (packBytes pubkey),
+      Cryptography.Xmss.decodeSignature (packBytes signature) with
+  | .ok pubkey, .ok signature =>
+    Cryptography.Xmss.verify pubkey (Cryptography.Hash.Keccak.Lanes4.read (packBytes message) 0)
+      signature
+  | _, _ => false
+
+/-- The checks of the signature schemes, which the transition runs on a real chain.
+
+They are BLS before PQ, and leanXMSS from PQ. -/
 def SignatureChecks.bls : SignatureChecks where
   verify := Cryptography.Bls.Signatures.verify
   fastAggregateVerify := Cryptography.Bls.Signatures.fastAggregateVerify
+  xmssVerify := leanXmssVerify
 
 /-- Checks that accept every signature.
 
@@ -425,6 +444,7 @@ The consensus test vectors use them for the cases that carry placeholder signatu
 def SignatureChecks.acceptAll : SignatureChecks where
   verify _ _ _ := true
   fastAggregateVerify _ _ _ := true
+  xmssVerify _ _ _ := true
 
 /-- From Gloas: the check that a list holds no more entries than the most allowed.
 
