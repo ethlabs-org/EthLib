@@ -520,6 +520,25 @@ OpenAI approved the Anthropic stage and reserve changes (`1338991d6`, documentat
 Four targets passed `--wfail` at `13a03f1ab` (2091 jobs); the checked trace and reserve theorems use only standard axioms, not a build of every caller.
 The reserve-only review at `e4c2815c1` also covers the additive `Preset.reserveRewardCeiling`, `rewardsCeiling_eq`, `reserveRewardCeiling_le_rewardsCeiling` and `reserveFlagReward_le`.
 
+### A paying reserve stage changes balances
+
+- Declarations: `EpochStage.Edge.records`, `EpochTrace.records` and `EpochStage.records_other_of_mem`.
+- Before: excluding six stages implies equality of validators, balances, pending consolidations, deposit carry and slot.
+- After (approved scope): exclude `reserveRewards` as well for the five-field conjunction.
+  The reserve stage still preserves the four fields other than balances.
+  Before PQ, at genesis and during a leak its successful edge preserves the whole state.
+- Counterexample: in the executable PQ replay at `b62c4125a`, slot 23, validator 12 goes from 32000000000 to 32002173441 Gwei across reserve rewards.
+  This is not a kernel proof of that numeric payment.
+- Callers: stages such as justification discharge the seventh exclusion by constructor disjointness, as does the ordinary stage in `DepositCarryCore`.
+  `FundingEpoch.funding_stage` must account for the actual payment when its prefix contains reserve rewards.
+- Checks: the four unchanged fields and the three identity cases were kernel-checked with standard axioms only.
+  A full build of the repaired producer and its callers is outstanding.
+- Review: Claude identified the missing exclusion at `d36e45f8a`; independent GPT source review approved the narrower records claim, not a weakening of `validators_eq`.
+
+The invariant laws at `6ae9f3f17` and `d36e45f8a` compose with standard axioms only.
+Neither consensus-specs pin `9b5bf5750` nor `2de2179fd` contains preregistration expiry.
+The expiry law was checked against the Lean definition only, not for agreement with either pin.
+
 ### A parent request can shorten an assigned reserve exit
 
 `lives_processParentExecutionPayload` claims `Lives s t` after every successful parent payload from Gloas onward.
