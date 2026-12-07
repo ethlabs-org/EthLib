@@ -689,9 +689,9 @@ private theorem sameSizes_refill {config : Config} {churn : Gwei} {electra : .pe
   rcases entry with ⟨v, i⟩
   simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
   obtain ⟨_, _, ⟨_, _⟩, scheduled, rfl⟩ := step
-  simp only [PqDeposits.schedule, bind_ok_iff, pure, Except.pure, Except.ok.injEq,
+  simp only [PqDeposits.moveToActiveValidator, bind_ok_iff, pure, Except.pure, Except.ok.injEq,
     Prod.mk.injEq] at scheduled
-  obtain ⟨_, _, _, _, _, _, _, _, _, set, rfl, _⟩ := scheduled
+  obtain ⟨_, _, _, _, _, _, _, set, rfl, _⟩ := scheduled
   have sizes := sameSizes_setValidator set
   exact ⟨sizes.1, sizes.2⟩
 
