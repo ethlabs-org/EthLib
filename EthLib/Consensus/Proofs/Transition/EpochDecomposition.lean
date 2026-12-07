@@ -80,7 +80,9 @@ def action (config : Config) (checks : SignatureChecks) (stage : EpochStage)
   | .justification => processJustificationAndFinalization config state
   | .inactivity =>
     if altair : .altair ≤ fork then processInactivityUpdates config state altair else pure state
-  | .rewards => processRewardsAndPenalties config state
+  | .rewards => do
+    let rewarded ← processRewardsAndPenalties config state
+    if pq : .pq ≤ fork then processInactiveSetRewards config rewarded pq else pure rewarded
   | .registry => processRegistryUpdates config state
   | .slashings => processSlashings state
   | .eth1Reset =>
@@ -124,7 +126,7 @@ def Edge (config : Config) (checks : SignatureChecks) (stage : EpochStage)
   | .justification => processJustificationAndFinalization config s = .ok t
   | .inactivity =>
     if h : .altair ≤ fork then processInactivityUpdates config s h = .ok t else s = t
-  | .rewards => processRewardsAndPenalties config s = .ok t
+  | .rewards => action config checks .rewards s = .ok t
   | .registry => processRegistryUpdates config s = .ok t
   | .slashings => processSlashings s = .ok t
   | .eth1Reset =>
@@ -307,7 +309,7 @@ def epochBeforePayments (config : Config) (checks : SignatureChecks)
   let state ← processJustificationAndFinalization config state
   let state ← (if altair : .altair ≤ fork then processInactivityUpdates config state altair
     else pure state)
-  let state ← processRewardsAndPenalties config state
+  let state ← action config checks .rewards state
   let state ← processRegistryUpdates config state
   let state ← processSlashings state
   let state ← (if before : fork < .hegota then processEth1DataReset before state else pure state)
@@ -443,7 +445,7 @@ structure EpochPrefix (config : Config) (checks : SignatureChecks)
   slashed : BeaconState preset fork
   justifiedOk : Edge config checks .justification s justified
   scoredOk : Edge config checks .inactivity justified scored
-  rewardedOk : processRewardsAndPenalties config scored = .ok rewarded
+  rewardedOk : Edge config checks .rewards scored rewarded
   registeredOk : processRegistryUpdates config rewarded = .ok registered
   slashedOk : processSlashings registered = .ok slashed
   -- The reset of the votes on the deposit contract, before Heze.
