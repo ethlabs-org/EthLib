@@ -9,3 +9,132 @@ A full pre-PQ parent uses the Heze request root, including its two registration 
 This assumes Heze starts before PQ and at least one Heze block replaces the cached Gloas bid before PQ.
 Without that block a PQ child can treat the Gloas parent as empty but cannot apply its full payload.
 Heze itself still checks a pre-Heze parent against the five Gloas request lists.
+
+## Theorem changes at PQ
+
+This record covers the [canonical transition](https://github.com/ethlabs-org/consensus-specs/tree/e50ac96959bb7833b6728eaf10df9f14a3592026/specs/_features/pq) and distinguishes checked component proofs from changes not yet integrated.
+`FAR` means `FAR_FUTURE_EPOCH`.
+A counterexample at a single transition need not be reachable from genesis.
+Do not use it as a counterexample to a theorem quantified over runs without also checking reachability.
+
+Revision guide: `6f16c01c` contains the upgrade role and field proofs.
+Candidate `77aec851` contains the registry split, legacy hysteresis bound, guarded eligibility, successful deposit outcomes and independent start-index proof.
+The append cutoff was checked separately at `75ab0a83` and the actual-cap transports at `68f7aa3a`.
+These revisions are not a single passing build.
+
+### Upgrade, lookahead and registration
+
+- `upgradeNext_validators_of_electra`: full validator-array equality after every successful upgrade starting at Electra or later is valid only outside Heze to PQ.
+  A registered validator with activation epoch 0 outside the signer cut becomes a reserve with activation epoch `FAR`.
+  The checked PQ replacements are `computeValidators_spec`, `upgradePqValidator_eq` and `computeValidators_kept`: length and indices survive, the four roles determine the epochs, and pubkey, credentials, effective balance and slashing flag are unchanged.
+  The proposed equality premise is `post.val.fork < .pq`, on the **output** of the upgrade; it is not present at `77aec851`.
+  Readers include `ActiveKept`, `LookaheadActive`, `RegistryKept`, `RegistryLifecycle` and `PinDriftBound.Keys`; the replacement proofs alone do not repair those readers.
+- `Run.lookaheadActive`: the old conclusion is `LookaheadActive x.state` for a run ending at any fork; the proposed bound is `x.fork < .pq`, with that same conclusion.
+  A carried Heze proposer slot can name a registered validator outside the signer cut whose PQ activation is `FAR`.
+  This is a boundary scenario, not a checked genesis-to-PQ run witness; the cutoff is not recorded as landed.
+  Of the two `CreditBudgets` readers, one already implies pre-PQ; `exited_not_proposer` needs exclusion of an already exited validator, not activity of every cached proposer.
+- `Run.registeredEligible`: the old result gives `RegisteredValidatorsEligible x.state heze` whenever `.hegota ≤ x.fork`; the approved result also requires `x.fork < .pq`.
+  A registered validator with compounding credentials that exits at PQ can remain in the registration list with a finite exit epoch, contradicting the required `exitEpoch = FAR`.
+  The direct callers `Run.registeredValidator` and `Run.registeredValidator_afterSlot` read a Heze run and still meet the new bound.
+  The approved bound is in the return type of the draft, before `∀ heze`; it is not a checked combined proof or a concrete run witness.
+- `slashValidator_registeredEligible`: the draft adds `fork < .pq` to registration-eligibility preservation after successful slashing; check that a slashing actually initiates the registered validator's exit at PQ.
+- `processBlock_registeredEligible`: the draft adds the same bound to block preservation; a successful whole-block witness is not established by showing a single exit operation.
+- `processRegistryUpdates_registeredEligible`: the draft adds the same bound to registry preservation; check an actual ejection assigning a registered validator's exit at PQ.
+  All three helpers are read inside `RegisteredValidators`; none of these draft restrictions is recorded as independently checked.
+- `initiateValidatorExit_registeredEligible`: the old implication from eligible registrations before a successful exit to eligible registrations afterwards now requires `fork < .pq`.
+  An exiting registered validator can keep its registration with a finite exit epoch at PQ.
+  The slashing, voluntary-exit, withdrawal-request and registry-update proofs in `RegisteredValidators` use this implication.
+- `queueConsolidation_registeredEligible`: the same preservation conclusion for successful consolidation now requires `fork < .pq`.
+  PQ can retain the source registration while assigning the source a finite exit epoch; `eligible_consolidationRequest` must distinguish the forks.
+
+### Epoch and deposit transitions
+
+- `processRegistryUpdates_ok_of_electra`: from Electra onward, success used to imply exactly the Electra per-index fold; now that equation also requires `fork < .pq`.
+  PQ first folds `updateRegistryEntryElectra config 0`, then reads consolidation churn from the resulting state and runs refill.
+  With an open seat, a finalized 32 ETH reserve and churn above `MIN_ACTIVATION_BALANCE`, refill can book an activation after that fold; this example is source reasoning, not an executed witness.
+  `processRegistryUpdates_ok_of_pq` describes the PQ branch and `sameSizes_processRegistryUpdates` retains its cross-fork conclusion.
+- `processRegistryUpdates_invariant_of_electra`: the same new bound restricts the old implication from preservation by each Electra step to `P after`.
+  For example, take `P` to say the consolidation booking fields retain their input values: the Electra fold preserves them, but a successful refill can consume available churn.
+  Readers of the two registry lemmas include `PartialFunding` (already pre-PQ), `ActiveKept`, `ActivationExitOrder`, `BalanceNotRaised`, `Invariants`, `PendingConsolidations`, `PendingTail`, `RegistryLifecycle`, `SyncCommitteeProvenance`, `ValidatorStep`, `DepartureQueue.Frames`, `DepartureQueue.Sites` and `RegisteredValidators`.
+  The latter twelve require analysis of what each reads, not a common pre-PQ premise.
+- `processEffectiveBalanceUpdates_hysteresis`: success under `IncrementWithinUpwardBand` implies the same `Hysteresis after` only with the added `fork < .pq` premise.
+  A compounding reserve at 32 ETH effective and 40 ETH actual stays at 32 ETH; the old upper bound would require `40 <= 33.25` ETH.
+  `processEffectiveBalanceUpdates_updateHysteresisAt` uses the actual update cap for every fork.
+  `UpdateHysteresisAt.epochTail`, `.setSlot` and `.upgradeToPq` preserve those bounds given them at input.
+  In `EffectiveKept`, `hysteresis_of_epochTransition` feeds `hysteresis_of_advanceSlot`, `hysteresis_of_run_slot`, `hysteresis_of_crossing_slot` and `hysteresis_of_processSlots`; the transport check does not verify these callers.
+- `scheduled_eligibility`: the conclusion still assigns the booked activation and finite eligibility, with eligibility after the fork possible only for a new validator.
+  The revised helper additionally reads the input validator and requires `path = .fromReserve` to imply `refillCandidate forkEpoch s v = true`.
+  Without that guard, a non-replaced input with eligibility `FAR` retains `FAR` when moved to active.
+  `moveToActiveValidator_entry` gives the unconditional field update: reset eligibility for a replaced validator, otherwise preserve it.
+  This is a helper-contract change, not a pre-PQ cutoff; there is no external Lean caller of `scheduled_eligibility` on the checked candidate.
+- `processDepositRequest_of_fusaka`: unconditional equality with `addPendingDeposit` from `.fusaka ≤ fork` now also requires `fork < .pq`; the equation is unchanged.
+  At PQ, an XMSS request for a preregistered key with mismatching credentials returns the input state, even with room in the pending queue.
+  `processDepositRequest_success_iff` distinguishes that no-op from a successful bounded append, including removal of matching preregistrations before append.
+  The start-index reader no longer uses the append equation; there are no remaining direct Lean callers on the repaired candidate.
+- `processDepositRequest_ok`: the old successful-result theorem gives an appended queue, unchanged validators and balances, and an update to only the start index and pending queue.
+  The checked pre-PQ theorem at `57ae316d` adds only `fork < .pq` and keeps those conclusions.
+  At minimal PQ slot 7, start with an empty queue and one zero XMSS key with repeated `01` credential bytes, a zero VRF root and expiry 99.
+  A request of amount 17 and index 3 with repeated `02` credential bytes returns the identical state; changing only those bytes to `01` leaves zero preregistrations and one pending deposit.
+  Both results were checked by Lean reduction.
+  The all-fork replacements are `processDepositRequest_success_iff`, `processDepositRequest_fields` and `processDepositRequest_registry_balances`.
+  Readers such as `RegisteredDeposits` need the queue case split, while `FundingBlock` and `BlockLedger` can still use unchanged validators and balances without a new fork premise.
+  `Invariants` and `Totality.ShapeBlock` also destructure the whole-state equality; at PQ they must allow the preregistration write.
+
+### Active indices and fork-indexed data
+
+`isActiveValidator` checks the activation and exit epochs; the PQ index list also excludes a replaced signer from its replacement epoch onward.
+For example, at epoch 5 a validator with activation 0, eligibility 5 and exit `FAR` passes the old test but not `isActiveValidatorAtFork .pq`.
+This example explains each predicate substitution below in `Proofs.Accessors`.
+
+- `mem_getActiveValidatorIndices_of_isActiveAt`: ordinary activity implies membership only with the added `fork < .pq` premise; `mem_getActiveValidatorIndices_of_atFork` takes fork-aware activity instead.
+  Readers to migrate include fast-confirmation indicators, sets, receiver exits, historical transport, margin drift, balance bounds, whistleblower and exit charges; also committee agreement, head totality, sibling cap and the inactivity-leak voter.
+- `getActiveValidatorIndicesChecked_eq_ok_iff`: success with the pure list is equivalent to every fork-active position fitting in 64 bits, instead of every ordinarily active position.
+- `getActiveValidatorIndicesChecked_error`: the statement is unchanged (the only error is overflow); its proof filters by fork-aware activity.
+- `getActiveValidatorIndicesChecked_eq_error`: an out-of-range fork-active position now implies overflow, in place of an out-of-range ordinarily active position.
+- `lt_of_getActiveValidatorIndicesChecked_ok`: proving an active position fits the index now takes fork-aware activity.
+- `mem_iff_of_getActiveValidatorIndicesChecked_ok`: membership is equivalent to an indexed validator satisfying fork-aware activity.
+- `mem_getActiveValidatorIndices_of_indexable`: the membership characterization under indexability uses fork-aware activity.
+- `mem_getActiveValidatorIndices`: the membership characterization under the registry size bound uses fork-aware activity.
+
+Before PQ, `isActiveValidatorAtFork_before_pq` recovers the old test; in every fork `isActiveValidator_of_atFork` recovers ordinary activity in the forward direction.
+
+The following statements track fork schedules and wire types, rather than weakening a consensus invariant:
+
+- `forkAtEpoch_eq_glamsterdam_iff`: the former Gloas interval also requires `epoch < PQ_FORK_EPOCH`, since PQ takes precedence even for an unordered configuration.
+- `forkAtEpoch_eq_hegota_iff`: `HEZE_FORK_EPOCH ≤ epoch` becomes `HEZE_FORK_EPOCH ≤ epoch ∧ epoch < PQ_FORK_EPOCH`; at the PQ epoch the selected fork is PQ.
+- `ForkEpochsOrdered`: the ordered schedule now also requires `HEZE_FORK_EPOCH ≤ PQ_FORK_EPOCH`.
+- `Fork.pairwise_lt_timeline`: the ordered list now ends in PQ after Heze.
+- `Fork.mem_timeline`: the list containing every fork now includes PQ.
+- `Enr.forkAtEpoch_nextDigestEpoch`: an epoch assumed not to be a fork must also differ from the PQ epoch.
+- `nextForkVersion_of_nextDigestEpoch`: the same exclusion applies to the next-version reader.
+- `forkEpochs_mem_digestEpochs`: the membership conjunction also includes the PQ epoch.
+- `length_digestEpochs_le`: the upper bound changes from nine to ten fork epochs plus the blob schedule length; a distinct PQ epoch can contribute one element.
+- `length_ptcAttesters_le`: the payload-timeliness committee type gains a fork index; PQ and Heze no longer share a single committee length.
+- `mem_of_ptcAttesters`: the same fork index now selects the committee type for the attester membership proof.
+
+### Sync aggregate proof domains
+
+PQ blocks have no sync aggregate and PQ states have no sync committees.
+There is no PQ aggregate-processing call to instantiate the old Altair-onward equations; this is a change to the typed operation's domain, not a failing signature check.
+Each of the following checked component proofs now takes `.altair ≤ fork ∧ fork < .pq` instead of `.altair ≤ fork`:
+
+- `processSyncAggregate_ok`: success still gives a `SyncAggregateRun` whose result is the output; the following size and balance-frame proofs read it.
+- `processSyncAggregate_eq_result`: a `SyncAggregateRun` still suffices for successful processing with that result; `HonestBlock` reads it.
+- `processSyncAggregate_signed`: successful processing still implies its signature check; no external direct caller on the checked candidate.
+- `sameSizes_processSyncAggregate`: successful processing still preserves registry and balance lengths; readers include `FundingBlock`, `PinDriftBound.Setting` and `BlockLedger`.
+- `processSyncAggregate_eq`: successful processing still changes only balances; readers include `EffectiveKept` and `DepartureQueue.Frames`.
+
+Consumers that handle blocks across forks must split on the presence of the aggregate; this domain change does not provide a PQ light-client replacement.
+
+### Properties retained and limits of the checks
+
+- `depositRequestsStartIndex_processDepositRequest_of_fusaka` still covers PQ without a new premise: from Heze onward the state has no start-index field.
+- `getBeaconProposerIndices_active` still establishes ordinary activity for a freshly drawn proposer; it is not a statement about every entry in an inherited lookahead.
+- `refill_candidate_at_visit` preserves the selected input record through earlier refill visits; successful moves keep registry size and all exit epochs.
+- The `DepartureCoverage` conjunct of `epochStage_coverage` concerns original indices, so a failed admission appending an immediately exited validator is not a counterexample.
+  Its separate `RegistryLifecycle` conjunct cannot assume assigned activation is immutable: re-entry at an original index can move activation from 0 to 16 while its exit stays `FAR`.
+  The original-index exit claim is retained, but a checked refill or top-up step is not a full deposit-batch or whole-stage proof.
+  Successful re-entry can also change the consolidation queue; it refutes the unchanged-queue frame, not exit coverage.
+
+Before recording a new pre-PQ restriction as checked, identify the concrete failing PQ case, have a reviewer confirm it and list the affected readers.
+A weaker conclusion, a different new premise or a theorem that still holds at PQ needs separate approval.
