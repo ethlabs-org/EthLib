@@ -2871,7 +2871,7 @@ private theorem coverage_block {fork : Fork} {s : BeaconState preset fork}
         requested, consolidations, rest⟩ := rest
       have depositsCover := balanceChain_carry (fun _ _ ok =>
         coverage_fold_keeps (action := fun a req => processDepositRequest a electra req)
-          (fun _ _ _ action => (processDepositRequest_ok action).2.2.1)
+          (fun _ _ _ action => (processDepositRequest_registry_balances action).2)
           (by simpa only [← Array.foldlM_toList] using ok)) changedCover depositRequestOk
       have withdrawalsCover := balanceChain_carry (fun _ _ ok =>
         coverage_fold_keeps (fun _ _ _ => coverage_withdrawal_request)
