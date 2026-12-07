@@ -1357,4 +1357,40 @@ theorem processRewardsAndPenalties_balanceSum_le_of_participating_le {config : C
   processRewardsAndPenalties_measure_le_of_participating_le deltasRaise_balanceSum altair
     indexable computed active based per weighed kept increment
 
+/-- From PQ, the rewards of the reserve keep any reflexive, transitive relation that each
+successful balance increase keeps.
+
+The genesis epoch and a leak return the state, a slashed reserve validator is skipped, and each
+other reserve validator gets one balance increase, in order. -/
+theorem processReserveRewards_rel {config : Config} {pq : .pq ≤ fork}
+    (R : BeaconState preset fork → BeaconState preset fork → Prop) (refl : ∀ s, R s s)
+    (trans : ∀ {a b c}, R a b → R b c → R a c)
+    (increase : ∀ {s t : BeaconState preset fork} {index : ValidatorIndex} {amount : Gwei},
+      increaseBalance s index amount = .ok t → R s t)
+    (computed : processReserveRewards config state pq = .ok after) : R state after := by
+  unfold processReserveRewards at computed
+  -- The genesis epoch returns the state.
+  split at computed
+  · simp only [pure, Except.pure, Except.ok.injEq] at computed
+    exact computed ▸ refl _
+  rw [bind_ok_iff] at computed
+  obtain ⟨leak, -, computed⟩ := computed
+  -- A leak returns the state.
+  split at computed
+  · simp only [pure, Except.pure, Except.ok.injEq] at computed
+    exact computed ▸ refl _
+  simp only [bind_ok_iff] at computed
+  obtain ⟨_, -, _, -, _, -, indices, -, fold⟩ := computed
+  -- Each step of the fold over the reserve keeps the state or increases one balance.
+  refine Base.foldlM_ok_invariant (fun s => R state s) ?_ (refl state) fold
+  intro s index t holds stepped
+  simp only [bind_ok_iff] at stepped
+  obtain ⟨validator, -, stepped⟩ := stepped
+  split at stepped
+  · simp only [pure, Except.pure, Except.ok.injEq] at stepped
+    exact stepped ▸ holds
+  simp only [bind_ok_iff] at stepped
+  obtain ⟨_, -, _, -, _, -, raised⟩ := stepped
+  exact trans holds (increase (liftAccessor_ok.mp raised))
+
 end EthLib.Consensus
