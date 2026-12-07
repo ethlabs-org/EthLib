@@ -33,9 +33,11 @@ variable {preset : Preset} {fork : Fork}
 
 /-- A fork that the schedule gives at an epoch has started by that epoch.
 
-This holds for Capella, Deneb and Gloas, on a schedule in fork order. -/
+This holds for Capella, Deneb and Gloas, on a schedule in fork order up to Heze.
+
+The fork comes before PQ, which the schedule does not order after Heze. -/
 theorem forkAtEpoch_started {config : Config} {epoch : Epoch}
-    (scheduled : config.forkAtEpoch epoch = fork)
+    (scheduled : config.forkAtEpoch epoch = fork) (beforePq : fork < .pq)
     (ordered : config.CAPELLA_FORK_EPOCH ≤ config.DENEB_FORK_EPOCH ∧
       config.DENEB_FORK_EPOCH ≤ config.ELECTRA_FORK_EPOCH ∧
       config.ELECTRA_FORK_EPOCH ≤ config.FULU_FORK_EPOCH ∧
@@ -46,8 +48,9 @@ theorem forkAtEpoch_started {config : Config} {epoch : Epoch}
       (.shapella ≤ fork → config.CAPELLA_FORK_EPOCH ≤ epoch) := by
   unfold Config.forkAtEpoch at scheduled
   have order : ∀ a b : Fork, (a ≤ b) = (a.ctorIdx ≤ b.ctorIdx) := fun _ _ => rfl
+  have strict : ∀ a b : Fork, (a < b) = (a.ctorIdx < b.ctorIdx) := fun _ _ => rfl
   split_ifs at scheduled <;> subst scheduled <;>
-    simp only [order, Fork.ctorIdx, UInt64.le_iff_toNat_le, Nat.not_le] at * <;>
+    simp only [order, strict, Fork.ctorIdx, UInt64.le_iff_toNat_le, Nat.not_le] at * <;>
     omega
 
 /-- A branch that a full node builds for a node below the root has one node per level. -/
@@ -87,9 +90,10 @@ theorem blockToLightClientHeader_valid [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat
       config.FULU_FORK_EPOCH ≤ config.GLOAS_FORK_EPOCH ∧
       config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH) :
     isValidLightClientHeader config header = .ok true := by
-  obtain ⟨gloasStarted, denebStarted, capellaStarted⟩ := forkAtEpoch_started scheduled ordered
   unfold blockToLightClientHeader at made
   obtain ⟨⟨altair⟩, -, rest⟩ := bind_ok_iff.mp made
+  obtain ⟨gloasStarted, denebStarted, capellaStarted⟩ :=
+    forkAtEpoch_started scheduled altair.2 ordered
   obtain ⟨bodyRoot, bodyRooted, rest⟩ := bind_ok_iff.mp rest
   replace bodyRooted := LightClientError.liftRoot_ok.mp bodyRooted
   clear made
@@ -108,7 +112,7 @@ theorem blockToLightClientHeader_valid [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat
     rw [proved, Except.ok.injEq] at proved'
     subst rooted' proved'
     unfold isValidLightClientHeader
-    simp only [LightClientError.requireFork, altair, ↓reduceIte, gloas, dite_true,
+    simp only [LightClientError.requireFork, altair, and_self, ↓reduceIte, gloas, dite_true,
       gloasStarted gloas, branchVector_toList fits, valid, bind, Except.bind,
       LightClientError.liftRoot, Except.mapError]
   · rw [dite_eq_right gloas] at rest
@@ -165,9 +169,9 @@ theorem blockToLightClientHeader_valid [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat
           Except.bind, pure, Except.pure]
       unfold isValidLightClientHeader
       rw [executionRoot]
-      simp only [LightClientError.requireFork, altair, ↓reduceIte, gloas, capella, dite_false,
-        dite_true, UInt64.not_lt.mpr started, below, bind, Except.bind, pure, Except.pure,
-        LightClientError.liftRoot, Except.mapError, branchVector_toList fits]
+      simp only [LightClientError.requireFork, altair, and_self, ↓reduceIte, gloas, capella,
+        dite_false, dite_true, UInt64.not_lt.mpr started, below, bind, Except.bind, pure,
+        Except.pure, LightClientError.liftRoot, Except.mapError, branchVector_toList fits]
       split_ifs with deneb early
       · exact absurd early.1 (UInt64.not_lt.mpr (denebStarted deneb))
       · simp [climbs]
@@ -199,7 +203,7 @@ theorem blockToLightClientHeader_beacon {config : Config} {block : SignedBeaconB
     | (obtain ⟨_, -, _, -, rfl⟩ := rest; rfl)
     | (obtain ⟨_, -, _, -, _, -, rfl⟩ := rest; rfl)
 
-/-- A block of a fork from Altair has a light client header, under any schedule.
+/-- A block of a fork from Altair to before PQ has a light client header, under any schedule.
 
 It needs the sizes of the preset in the block to be nonzero.
 
@@ -207,7 +211,8 @@ From Gloas the body must be sized, so that it has a root. -/
 theorem blockToLightClientHeader_exists [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
     [NeZero preset.SYNC_COMMITTEE_SIZE.toNat] [NeZero preset.MAX_COMMITTEES_PER_SLOT.toNat]
     [NeZero preset.PTC_SIZE.toNat]
-    {config : Config} (altair : .altair ≤ fork) (block : SignedBeaconBlock preset fork)
+    {config : Config} (altair : .altair ≤ fork ∧ fork < .pq)
+    (block : SignedBeaconBlock preset fork)
     (sized : .glamsterdam ≤ fork → SszType.Sized block.message.body) :
     ∃ header, blockToLightClientHeader config block = .ok header := by
   -- Before Gloas the preset bounds every count of the body.
@@ -257,8 +262,8 @@ theorem createLightClientBootstrap_exists [NeZero preset.BYTES_PER_LOGS_BLOOM.to
     [NeZero preset.PTC_SIZE.toNat]
     [LawfulSszType (BeaconState preset fork)] {config : Config} {state : BeaconState preset fork}
     {block : SignedBeaconBlock preset fork} {header : BeaconBlockHeader}
-    -- It needs the fork to be from Altair.
-    (altair : .altair ≤ fork)
+    -- It needs the fork to be from Altair to before PQ, which has no light client.
+    (altair : .altair ≤ fork ∧ fork < .pq)
     -- It needs the state to be from the Altair fork epoch on.
     (fromAltair : config.ALTAIR_FORK_EPOCH ≤ computeEpochAtSlot preset state.slot)
     -- It needs the state to sit at the slot of its latest block header.
@@ -363,7 +368,7 @@ theorem bootstrapFor_valid [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
   have layout : currentSyncCommitteeGindexAtSlot (preset := preset) (fork := fork) config
       header.beacon.slot = .ok (currentSyncCommitteeGindex fork) := by
     rw [beacon]
-    exact (stateForkAtSlot_gindices altair (Nat.le_refl _) scheduled ordered.2.2.1
+    exact (stateForkAtSlot_gindices altair.1 (Nat.le_refl _) altair.2 scheduled ordered.2.2.1
       ordered.2.2.2.2).2.1
   -- The node built the branch at an index of the same depth, so at that same index.
   have sameIndex : gindex = currentSyncCommitteeGindex fork := by
@@ -392,9 +397,9 @@ theorem bootstrapFor_valid [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
   rw [hashTreeRoot_rooted] at nodeRooted
   have stateRoot : header.beacon.stateRoot = block.stateRoot := by rw [beacon]
   unfold initializeLightClientStore
-  simp only [LightClientError.requireFork, altair, ↓reduceIte, valid, trusted, nodeRooted, layout,
-    stateRoot, branchVector_toList fits, climbs, LightClientError.liftRoot, Except.mapError,
-    Base.ensure, bind, Except.bind, pure, Except.pure]
+  simp only [LightClientError.requireFork, altair, and_self, ↓reduceIte, valid, trusted,
+    nodeRooted, layout, stateRoot, branchVector_toList fits, climbs, LightClientError.liftRoot,
+    Except.mapError, Base.ensure, bind, Except.bind, pure, Except.pure]
   exact ⟨_, rfl⟩
 
 /-- Each refusal of the bootstrap is the error that names the root. -/
@@ -475,9 +480,11 @@ theorem bootstrapFor_of_lt_altair {config : Config} {store : Store preset fork}
       UInt64.not_le.mpr early
     by_cases scheduled : config.forkAtEpoch (computeEpochAtSlot preset block.slot) = fork
     · by_cases altair : .altair ≤ fork
-      · simp [bootstrapFor, held, heldState, scheduled, createLightClientBootstrap,
-          LightClientError.specifiedFork, altair, Base.ensure, notStarted, bind,
-          Except.bind, Except.mapError]
+      · -- Either the fork has no light client, or the state is before Altair: both refuse.
+        by_cases beforePq : fork < .pq <;>
+          simp [bootstrapFor, held, heldState, scheduled, createLightClientBootstrap,
+            LightClientError.specifiedFork, altair, beforePq, Base.ensure, notStarted, bind,
+            Except.bind, Except.mapError]
       · simp [bootstrapFor, held, heldState, scheduled, createLightClientBootstrap,
           LightClientError.specifiedFork, altair, bind, Except.bind, Except.mapError]
     · simp [bootstrapFor, held, heldState, scheduled]
