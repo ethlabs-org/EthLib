@@ -5076,12 +5076,22 @@ The lookahead condition holds on mainnet and minimal, where `MAX_SEED_LOOKAHEAD`
 It assumes the same guard and run from genesis as `runFallWithin_of_drift`.
 The gain budget also counts the activations of the window, which `activationReserveWithin source 4` charges again, so joins are paid twice.
 `runDriftReserve_of_guard` in the same file joins it with `runFallWithin_of_drift`, so `RunSlashedRiseWithin` is the only assumption left in the reserve before Gloas.
-No theorem derives `RunBalanceFallWithin` or `RunSlashedRiseWithin` from the source state yet.
+`runSlashedRiseWithin_of_room` in `Consensus/Proofs/ForkChoice/FastConfirmation/MarginSlashedRise.lean` derives that assumption from a run from genesis, the cap order of the preset and a seed lookahead of at least four epochs.
+It charges `slashedRiseBudget` (`DirectSafety/SlashedRise.lean`), the room below the largest effective balance of the source's fork, for each validator not exited at the source that activates within four epochs of it.
+`runDriftReserve_of_guard_of_room` in the same file then gives the reserve before Gloas with no assumption on the run beyond the premises of `runDriftReserve_of_guard`.
+From Electra that room is nearly the compounding cap per validator, far above the active stake, so the reserve is useful only before Electra.
 The gain budget counts only unslashed keys, so slashed validators that stay active need their own charge.
 The rise has several sources: deposits, pending consolidations, whistleblower rewards to proposers and hysteresis.
 Before Electra a top-up deposit escapes the churn limit; only the deposits per block and the cap on each effective balance bound it.
 Before Electra the pin reserve charges the block deposits of the window as one budget: `MAX_DEPOSITS` deposits in each slot, from the finalized block's epoch through the epoch after the call's, each raising one key's effective balance by at most `MAX_EFFECTIVE_BALANCE`.
 A deposit's amount itself has no bound, so a proof must bound the rise of each recipient's effective balance, not the amounts.
+The credit scans of the call's branch read each key's block deposits cut at `MAX_EFFECTIVE_BALANCE` (`topUpC`, `PinDriftBound/Setting.lean`); from Electra and before Gloas a block deposit credits no key, so the cut is zero there.
+The cut holds for the rise of an effective balance from the start of a run to its end, which the cap bounds before Electra.
+It does not bound a rise of actual balances: one 64 ether top-up raises the balance by 64 ether, while the cut is 32.
+It is also not additive over parts of a run: the cut of the whole run can be smaller than the sum of the cuts of its parts, so a proof that charges the whole run's cut must bound the whole run's rise at once.
+`topUpC_sum_le_window_pre` bounds the cut deposits of a run before Electra by `MAX_DEPOSITS` times `MAX_EFFECTIVE_BALANCE` for each slot of its epochs.
+For C's run from the split to the counted state, and for a run from the finalized state to the pulled or counted state, those epochs are at most `depthFin`, so each such bound fits the reserve's deposit budget on its own.
+No theorem yet joins the two before Electra: the setting of the proof holds from Altair, but the lemmas that would join them still take Electra as their own premise.
 The reserve also charges each key whose exit the call reads, or that exits and can be slashed, at least its cap, since a deposit can top it up on another branch.
 No theorem yet shows that these charges bound the drift before Electra.
 The run needs the justified epoch before the next fork.
@@ -5118,6 +5128,14 @@ The guard can fail where the pin holds, so the endpoints keep the pin as the oth
 On minimal, half the slashings vector is 32 epochs.
 So `PinGuarded` fails at a head whose pulled-up epoch is more than 27 epochs past its target's finalized state, within the withdrawal delay.
 There only the alternative with `JustifiedPinned` remains.
+Before Electra the a priori guard asks no ratio of the stake ceiling to the floor, so `pinGuardAt` in `Consensus/Proofs/ForkChoice/FastConfirmation/PinDriftBound/Band.lean` adds one.
+Twice the sum of the window's last ceiling and the stake active only at the previous epoch of the finalized state must be at most three times its last floor.
+Before Electra, the bound that `DirectSafety.ceilingFloor` gives on the previous-epoch stake of a later state adds that term to the ceiling.
+`total_within_guard` under the a priori guard, and `total_band_of_guard` and the previous-epoch band of `ExitCharges.lean` under `pinGuardAt`, hold at every fork before Gloas.
+Before Altair, and for a state before Electra whose epoch has reached the Electra fork epoch, the a priori guard never holds, so these lemmas say nothing there.
+The setting (`PinDrift.Setting`) holds from Altair and takes `pinGuardAt` as its guard.
+Most lemmas under it still take Electra as their own premise, `PinDrift.le_pinReserve` among them, so the drift bound itself still needs Electra.
+`PinGuarded` still takes the a priori guard, and `justifiedPinned_of_setting` still takes Electra; moving them to Altair needs the pre-Electra deposit and exit charges of the reserve, which no theorem proves yet.
 
 `Execution.confirmedWalk_end_on_honest_heads` in `Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean` gives a bounded form of the confirming walk of [#2056](https://github.com/ethereum/EthLib/issues/2056) at every fork before Gloas, Phase 0 included.
 It is conditional on the premises below, and #2056 stays open.
@@ -5162,6 +5180,8 @@ The rise bound of a Phase 0 epoch needs two facts on the pending attestations th
 The segment is the blocks of the call's head chain above a base block `a`, up to a block `b`, and each passes the call's one-confirmation test with the call's balance source.
 Every up-to-date honest head then descends from each member from the call to the horizon, or one of the five alternatives of the call step holds.
 `ConfirmedCalls.walkMembers_cover` is that theorem for the call's walk, with the call's start as the base.
+`Execution.segmentMembers_cover_of_run` in `Consensus/Proofs/ForkChoice/FastConfirmation/ConfirmedCallStep.lean` states it from the premises of the run of calls that the call invariant reads, except the calls' obligations, and the segment's premises.
+Of obligations it reads only `MemberObligations` for the segment's members.
 The segment form assumes more than [#2056](https://github.com/ethereum/EthLib/issues/2056) states, since its induction step reads each of these premises:
 
 - The base covers honest heads from the start of the call's slot, not from the next slot, since the step of the first member reads the coverage of its parent from the call on.
@@ -5243,7 +5263,35 @@ It also assumes that honest stores agree on blocks and read each other's finalit
 
 For `Execution.observedRestart_covers_or_evidence` and `Execution.finalized_ancestor_of_heads_or_evidence`, the evidence counts drift from the anchor, so on a long execution with enough churn since the anchor it holds with no accountable key.
 Neither theorem shows that the evidence is one third of slashable stake, and neither covers honest stores that hold states past the next scheduled fork.
+Before Gloas, `Execution.finalized_ancestor_of_heads_or_apriori` and `Execution.observedRestart_covers_or_apriori` in `Consensus/Proofs/ForkChoice/FastConfirmation/AnchorApriori.lean` end instead in a collision or `AnchorAprioriEvidence`.
+They add `CapOrder`, `MaxEffectiveBalancesAligned` and a fork before Gloas.
+The first also adds two slots per epoch; the second states its `1 < SLOTS_PER_EPOCH` as `2 <= SLOTS_PER_EPOCH.toNat`.
+That form reads `U <= 3 * A + 2 * drift anchor (max epoch (anchorEpoch - 1))` at the anchor, with its limits stated below.
+The drift term stays explicit by decision on [#2059](https://github.com/ethereum/EthLib/issues/2059).
+"At least one third of the stake is slashable", with no drift term, is not proved.
+The mainnet partition of the weak subjectivity section finalizes conflicting checkpoints with only 22% slashable.
+These theorems assume synchrony among the honest stores, so that example does not refute them; it shows that churn bounds alone do not give one third.
+With empty runs, `AnchorAprioriEvidence` itself has no accountable key, so its drift-free form fails whenever `U > 0`.
 The fact-form core has no evidence alternative and no fork-boundary hypothesis.
+
+`Consensus/Proofs/ForkChoice/FastConfirmation/AnchorApriori.lean` reads each of the four evidence alternatives through the a priori drift of the anchor, before Gloas.
+`CrossStoreDirectSafetyEvidence.apriori`, `CrossStoreJustifiedEvidence.apriori`, `HistoricalDirectSafetyEvidence.apriori` and `HeldStateFinalityEvidence.apriori` each give `AnchorAprioriEvidence`.
+`AnchorAprioriEvidence` keeps the two runs from the anchor to states held by honest stores by the time.
+Write `U` for the unslashed active stake at the anchor and `A` for the stake of the keys that the runs make accountable.
+It states `U <= 3 * A + 2 * drift anchor (max epoch (anchorEpoch - 1))`, or hash evidence on the runs.
+Here `anchorEpoch` is the anchor state's epoch.
+`epoch` is an honest justified epoch by the time (`HonestJustifiedEpoch`), at most the horizon.
+The conversions take the epoch of the conflicting justified checkpoint, but the definition does not tie the epoch to the conflict.
+The conversions also drop the conflict between the checkpoints and keep the runs and the held states.
+The drift term stays explicit: nothing assumes it small against `U`.
+When the guard of the drift fails at an epoch, the drift is `U` and the inequality holds with no accountable key, even with empty runs.
+So the alternative is informative only when the guard holds at the later of `anchorEpoch - 1` and each honest justified epoch up to the horizon.
+Even then, it is informative only when `2 * drift < U` at that epoch.
+No theorem shows that the a priori drift grows with the epoch; one would let the epoch be the horizon itself.
+No theorem shows that the guard fails only from some epoch on; one would reduce the condition to the guard at the horizon.
+The conversions assume the run from genesis to the anchor, the anchor store, a slot shared by the anchor block and state, and a positive slot duration.
+They also assume the direct-safety parameters, `CapOrder`, `MaxEffectiveBalancesAligned`, two slots per epoch and a fork before Gloas.
+`Execution.heldJustified_epoch_le_horizon` in the same file bounds the current justified epoch of a held state by the horizon.
 
 `Execution.carrier_delivered` in the same file delivers a held block and its state; a private lemma orders the epochs for the fallback.
 Both assume synchrony, delayed block admission from time zero through the limit, nonempty epochs and at least two epochs of block-root history.
@@ -6609,6 +6657,12 @@ It holds the validators waiting for activation, the deposit balance left and the
 It also holds the non-slashing losses beyond their headroom and the credits of other sources, such as rewards.
 It adds the consolidation charge beyond the consolidation rate of each epoch, and twice the largest exit cohort.
 The excess takes that charge as an argument, as it takes the losses and the exit carry.
+No theorem bounds the consolidation charge from `x` alone, so every margin below still reads it from the events.
+A bound of the pool read at `x` would charge each source its whole balance at `x`, plus its other credits, which can be far above what the consolidations move.
+For example, take a compounding source of 2048 ether at `x` and its only consolidation.
+After `x` it drains to 32 ether through partial withdrawals, which spend the exit churn, and then consolidates.
+The pool counts its 2048 ether, while the charge is only its effective balance of 32 ether, which bounds what the consolidation moves.
+Such a bound was judged too costly for the margin, so the theorems keep the charge of the events.
 Last, it adds three times, per epoch, the envelope rate above `c`.
 When the window from `x` to one epoch past the later finalized epoch fits in the period less the withdrawal delay, the theorem gives `100 U <= 300 A + 3 SAFETY_DECAY T + 200 E`.
 Here `U` is the unslashed active stake at `x` and `A` the accountable stake.
@@ -6670,6 +6724,10 @@ Like the envelope, `drift` is an upper bound, and nothing says that a run attain
 `AccountableOrHashEvidence.apriori` reads direct-safety evidence from `x` up to any epoch `high` through that bound.
 So evidence measured from an anchor gets a drift computed from the anchor and `high` alone.
 It takes no guard, since the bound is trivial when the guard fails.
+It needs the epoch of `x` to be at most `high + 1`.
+`AccountableOrHashEvidence.apriori_of_any` drops that premise: it reads the drift at the later of `high` and the epoch before that of `x` (zero at epoch zero).
+That is `high` itself whenever the premise holds.
+It rests on `derivedDrift_mono`: a later horizon reads more states of a tail, so the observed drift grows with it.
 
 To check what `accountable_safety_apriori` says, read four layers in `DirectSafety/Apriori/Bound.lean`, each in terms of the next.
 
@@ -8630,10 +8688,15 @@ The event writes each name in snake case and each integer as decimal text, where
 `payloadAttributesEvent_prepareExecutionPayloadGloas` shows the same from Gloas, for the event of the state that the attributes read: it names the parent on which the proposer builds, the safe and finalized blocks given, the parent root of the attributes, and their slot number, which gives their timestamp.
 Until Gloas, the number of the parent execution block is that of the latest payload header of the state.
 Before the merge the parent is a block of proof of work, which the state does not describe, so the caller gives its number.
+The event of a head first advances the state of the head to the slot of the proposal, with the upgrades on the way.
+It fails when the fork reached is not the fork of the event, or is no consensus fork.
+It is then the event of the proposer on that state, with the attributes of the forkchoice update of the proposer.
+`payloadAttributesEventOfHead_withdrawals_of_last` shows that, from Capella to Fulu, on a head at the last slot of an epoch, the withdrawals of the event are those that the state expects after the epoch transition.
+`payloadAttributesEventOfHeadGloas_withdrawals` shows that from Gloas they are those expected after the payload of the parent on the full parent, and those that the state records on the empty parent.
 The event covers Bellatrix to Gloas (the forks before Heze), and these gaps remain:
 
 - From Heze, the pinned Beacon API names no consensus version, so the event is not defined there.
-- The parent root is the root of the latest block header of the state, which is right only for a state at the slot of the proposal, after its empty slots; the event takes that state as given.
+- At the first slot of Gloas the head block is of Fulu, and the guide of the Gloas proposer gives no rule for its parent payload, so the event follows the Gloas rule as written there.
 - How often the event is sent may depend on the node, so only its content is specified.
 
 The Python suite (`bindings/python/tests/consensus/test_beacon_api_chain_events.py`) compares the events between two checks of the head in five pinned fork choice cases, from Capella to Gloas, with the events that the checks call for.
@@ -8642,6 +8705,7 @@ It works out the dependent roots, the reorganization depth and the state roots f
 It also checks the event of each run of the fast confirmation rule in three pinned cases against the confirmed root and the clock of the checks, also when the clock moves on after the run.
 The Python suite (`bindings/python/tests/engine/test_payload_attributes_event.py`) checks the event of the payload attributes from Bellatrix to Fulu, before and after the merge, and at Gloas on the full and the empty parent of a pinned fork choice case.
 It compares each event with the forkchoice update of the same proposer, spelled again in Python with snake case keys and decimal integers, and with the proposer and the parent root that the state gives.
+It gives the state of the proposal slot, so it does not run the advance from the head.
 The light client events and the event of an available payload depend on what the node has received, and are not defined here.
 
 The events of received objects are in `Consensus/BeaconApi/ObjectEvents.lean` (#2090).

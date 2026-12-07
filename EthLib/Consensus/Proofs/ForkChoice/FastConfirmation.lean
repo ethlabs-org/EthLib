@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.AnchorApriori
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.Basic
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.Committees
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CheckpointConsistency
@@ -20,6 +21,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.Indicators
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.MarginDrift
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.MarginFall
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.MarginRise
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.MarginSlashedRise
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDriftBound
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJustified
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDrift

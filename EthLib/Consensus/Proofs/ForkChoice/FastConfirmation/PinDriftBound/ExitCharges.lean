@@ -216,6 +216,7 @@ theorem unslashed_of_run {x y : ForkedBeaconState preset} (run : Run config chec
 
 It is the part of the floor of a key, on R's run and on C's, that does not read the key. -/
 private theorem floor_guards (h : Setting config checks g split fin pulled anc counted V)
+    (electra : .pectra ≤ fork)
     {zs y : BeaconState preset fork} (pre : Run config checks ⟨fork, fin⟩ ⟨fork, zs⟩)
     -- The run ends at any state `y` that is at most one epoch after `pulled`.
     (endpoint : (getCurrentEpoch y).toNat ≤ (getCurrentEpoch pulled).toNat + 1) :
@@ -235,7 +236,6 @@ private theorem floor_guards (h : Setting config checks g split fin pulled anc c
       -- From Electra no step records a crossing event.
       ∀ events, step.balanceEvents = .ok events → ∀ e ∈ events, e.source ≠ .crossing := by
   obtain ⟨toFin⟩ := h.toFin
-  have electra : .pectra ≤ fork := h.electra
   have finZ : (getCurrentEpoch fin).toNat ≤ (getCurrentEpoch zs).toNat :=
     UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
   have atFin := DirectSafety.Apriori.Internal.slashing_quotient_of_electra (config := config)
@@ -245,10 +245,10 @@ private theorem floor_guards (h : Setting config checks g split fin pulled anc c
     (checks := checks) (high := (getCurrentEpoch pulled).toNat)
     (Run.nil : Run config checks ⟨fork, zs⟩ ⟨fork, zs⟩) electra
   refine ⟨?_, fun before step after => ⟨?_, ?_, ?_⟩⟩
-  · obtain ⟨_, _, _, _, _, _, _, quotient, _⟩ := h.guard
+  · obtain ⟨_, _, _, _, _, _, _, quotient, _⟩ := h.guard.1
     rw [atZ, ← atFin]
     exact quotient
-  · have window := DirectSafety.Apriori.Internal.short_window_of_guard h.guard endpoint
+  · have window := DirectSafety.Apriori.Internal.short_window_of_guard h.guard.1 endpoint
       ((Run.nil.snoc step).append after)
     simp only at window ⊢
     omega
@@ -263,6 +263,7 @@ private theorem floor_guards (h : Setting config checks g split fin pulled anc c
 
 The key may exit in the window if it becomes withdrawable after it. -/
 theorem key_floorR_from (h : Setting config checks g split fin pulled anc counted V)
+    (electra : .pectra ≤ fork)
     -- The state `zs` lies on R's run from the finalized block.
     --
     -- The rest of the run leads to `pulled`.
@@ -291,7 +292,7 @@ theorem key_floorR_from (h : Setting config checks g split fin pulled anc counte
   -- The window of the slashing vector and the slashing quotient are the guard's.
   --
   -- From Electra no step records a crossing event.
-  obtain ⟨positive, guards⟩ := floor_guards h pre (y := pulled) (Nat.le_succ _)
+  obtain ⟨positive, guards⟩ := floor_guards h electra pre (y := pulled) (Nat.le_succ _)
   refine Internal.Run.balanceFloor_events_of_route (toFin.append pre) rest h.genesis h.caps
     (Internal.Setting.delay h)
     h.early high endEpoch i val initial (.inr (Nat.le_refl _)) _ positive ?_ stays replayed
@@ -334,6 +335,7 @@ private theorem prefix_debit_le (i : ValidatorIndex) (before rest : List (Balanc
 
 Nothing in the statement needs the key to be slashed, so it holds for a key that stays unslashed. -/
 theorem slashed_floor (h : Setting config checks g split fin pulled anc counted V)
+    (electra : .pectra ≤ fork)
     {zs e : BeaconState preset fork}
     -- The run starts at a state `zs` of R's run from the finalized block.
     (toZ : Run config checks ⟨fork, fin⟩ ⟨fork, zs⟩)
@@ -377,11 +379,10 @@ theorem slashed_floor (h : Setting config checks g split fin pulled anc counted 
         (if val.slashed = true then 0 else
           top / (parameters preset fork).MIN_SLASHING_PENALTY_QUOTIENT.toNat) := by
   obtain ⟨toFin⟩ := h.toFin
-  have electra : .pectra ≤ fork := h.electra
   -- The guard at the finalized block supplies the conditions for the floor along the branch.
   --
   -- From Electra no step records a crossing event.
-  obtain ⟨positive, guards⟩ := floor_guards h toZ (y := e) near
+  obtain ⟨positive, guards⟩ := floor_guards h electra toZ (y := e) near
   have member : ∀ {m n : ForkedBeaconState preset} (pre : Run config checks ⟨fork, zs⟩ m)
       (step : Step config checks m n) (post : Run config checks n ⟨fork, e⟩),
       (pre.snoc step).append post = tail → m ∈ tail.balancePath := by
@@ -404,7 +405,7 @@ theorem slashed_floor (h : Setting config checks g split fin pulled anc counted 
       (fun pre step post cut w found =>
         ⟨retained pre step post cut w found,
           ⟨fun _ => (guards pre step post).1, fun s => by
-            have window := DirectSafety.Apriori.Internal.short_window_of_guard h.guard near
+            have window := DirectSafety.Apriori.Internal.short_window_of_guard h.guard.1 near
               ((Run.nil.snoc step).append post)
             have late := slashedLate s
             simp only [UInt64.toNat_div, UInt64.reduceToNat] at window ⊢
@@ -476,6 +477,7 @@ The floor also requires the key to stay within the segment's exit guard.
 
 The slashing quotient is the fork's, and the segment ends by the call's cutoff. -/
 private theorem segment_guards (h : Setting config checks g split fin pulled anc counted V)
+    (electra : .pectra ≤ fork)
     {e : BeaconState preset fork}
     (near : (getCurrentEpoch e).toNat ≤ (getCurrentEpoch pulled).toNat + 1) (i : ValidatorIndex)
     {wS pS : BeaconState preset fork} (pre : Run config checks ⟨fork, fin⟩ ⟨fork, wS⟩)
@@ -506,10 +508,10 @@ private theorem segment_guards (h : Setting config checks g split fin pulled anc
   have order := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)
   simp only at order
   have endEpoch : (getCurrentEpoch pS).toNat ≤ (getCurrentEpoch pulled).toNat + 1 := by omega
-  obtain ⟨positive, guards⟩ := floor_guards h (zs := wS) (y := pS) pre endEpoch
+  obtain ⟨positive, guards⟩ := floor_guards h electra (zs := wS) (y := pS) pre endEpoch
   exact ⟨endEpoch, _, positive,
     slashing_quotient_of_electra (high := (getCurrentEpoch pulled).toNat)
-      (Run.nil : Run config checks ⟨fork, wS⟩ ⟨fork, wS⟩) h.electra,
+      (Run.nil : Run config checks ⟨fork, wS⟩ ⟨fork, wS⟩) electra,
     fun before step after cut w found =>
       ⟨retained before step after cut w found, guards before step after⟩⟩
 
@@ -518,6 +520,7 @@ open DirectSafety.Apriori DirectSafety.Apriori.Internal in
 
 The closed form reads the balance and the cap of the key at the start of the segment. -/
 theorem segment_potential (h : Setting config checks g split fin pulled anc counted V)
+    (electra : .pectra ≤ fork)
     {e : BeaconState preset fork}
     (near : (getCurrentEpoch e).toNat ≤ (getCurrentEpoch pulled).toNat + 1) (i : ValidatorIndex)
     -- The key is unslashed at the end.
@@ -560,7 +563,7 @@ theorem segment_potential (h : Setting config checks g split fin pulled anc coun
   have early : (⟨fork, pS⟩ : ForkedBeaconState preset).fork < .glamsterdam :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps rest.chainSteps) h.early
   obtain ⟨endEpoch, quotient, positive, -, guards⟩ :=
-    segment_guards h near i pre seg rest retained
+    segment_guards h electra near i pre seg rest retained
   exact FloorTrace.run_potential_floor_once (toFin.append pre) seg h.genesis h.caps
     (Internal.Setting.delay h) early
     (.inr (Nat.le_refl _)) h.bands (getCurrentEpoch pulled).toNat endEpoch i valW initialW
@@ -575,6 +578,7 @@ For a key still unslashed at the end, the floor needs no slashing deduction.
 
 The slash form cannot give that one, so the lemmas stay apart. -/
 private theorem segment_potential_slash (h : Setting config checks g split fin pulled anc counted V)
+    (electra : .pectra ≤ fork)
     {e : BeaconState preset fork}
     (near : (getCurrentEpoch e).toNat ≤ (getCurrentEpoch pulled).toNat + 1) (i : ValidatorIndex)
     {wS pS : BeaconState preset fork} (pre : Run config checks ⟨fork, fin⟩ ⟨fork, wS⟩)
@@ -615,11 +619,8 @@ private theorem segment_potential_slash (h : Setting config checks g split fin p
   have early : (⟨fork, pS⟩ : ForkedBeaconState preset).fork < .glamsterdam :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps rest.chainSteps) h.early
   obtain ⟨endEpoch, quotient, -, same, guards⟩ :=
-    segment_guards h near i pre seg rest retained
-  have two : 2 ≤ quotient := by
-    rw [same, minSlashingPenaltyQuotient_of_electra h.electra]
-    simpa only [minSlashingPenaltyQuotient_of_electra (by decide : Fork.pectra ≤ .fusaka)]
-      using h.facts.quotient .fusaka
+    segment_guards h electra near i pre seg rest retained
+  have two : 2 ≤ quotient := same ▸ h.facts.quotient fork
   rw [← same]
   exact FloorTrace.run_potential_floor_slash (toFin.append pre) seg h.genesis h.caps
     (Internal.Setting.delay h) early
@@ -640,6 +641,7 @@ theorem fork_eq_of_run {x m y : ForkedBeaconState preset} (r1 : Run config check
 open DirectSafety.Apriori DirectSafety.Apriori.Internal in
 /-- The balance of a key at every prefix end of C's run is above `floor`. -/
 theorem cfloor_balance (h : Setting config checks g split fin pulled anc counted V)
+    (electra : .pectra ≤ fork)
     -- The run is C's from the finalized block, and `floor` is below what the potential floor gives.
     (e : BeaconState preset fork) (wholeRun : Run config checks ⟨fork, fin⟩ ⟨fork, e⟩)
     (near : (getCurrentEpoch e).toNat ≤ (getCurrentEpoch pulled).toNat + 1)
@@ -688,7 +690,8 @@ theorem cfloor_balance (h : Setting config checks g split fin pulled anc counted
   simp only at order
   obtain ⟨before, beforeOk, isPrefix⟩ := Run.balanceEvents_prefix r1 r2
     (getCurrentEpoch pulled).toNat events (by rw [whole]; exact replayed)
-  obtain ⟨D, split, closed⟩ := Internal.segment_potential h near i clean Run.nil r1 r2 val initial
+  obtain ⟨D, split, closed⟩ := Internal.segment_potential h electra near i clean Run.nil r1 r2 val
+      initial
     (fun before' step after cut' w found => retained before' step (after.append r2)
       (by rw [Run.append_assoc, cut', whole]) w found)
     slack ρn ρd start
@@ -708,6 +711,7 @@ If the key stays unslashed, the closed form can use one fewer epoch.
 
 Setting the slashing loss to zero does not recover that sharper epoch bound. -/
 private theorem cfloor_balance_slash (h : Setting config checks g split fin pulled anc counted V)
+    (electra : .pectra ≤ fork)
     (e : BeaconState preset fork) (wholeRun : Run config checks ⟨fork, fin⟩ ⟨fork, e⟩)
     (near : (getCurrentEpoch e).toNat ≤ (getCurrentEpoch pulled).toNat + 1)
     {events : List (BalanceEvent preset)}
@@ -756,7 +760,8 @@ private theorem cfloor_balance_slash (h : Setting config checks g split fin pull
   simp only at order
   obtain ⟨before, beforeOk, isPrefix⟩ := Run.balanceEvents_prefix r1 r2
     (getCurrentEpoch pulled).toNat events (by rw [whole]; exact replayed)
-  obtain ⟨D, split, closed⟩ := segment_potential_slash h near i Run.nil r1 r2 val initial unslashed
+  obtain ⟨D, split, closed⟩ := segment_potential_slash h electra near i Run.nil r1 r2 val initial
+      unslashed
     (fun before' step after cut' w found => retained before' step (after.append r2)
       (by rw [Run.append_assoc, cut', whole]) w found)
     slack ρn ρd start
@@ -778,6 +783,7 @@ That value is the least of its effective balance and its cap at the finalized bl
 
 And of `floor` rounded down to an increment. -/
 private theorem cfloor_endpoint_of (h : Setting config checks g split fin pulled anc counted V)
+    (electra : .pectra ≤ fork)
     (e : BeaconState preset fork) (wholeRun : Run config checks ⟨fork, fin⟩ ⟨fork, e⟩)
     (i : ValidatorIndex) (val : Validator) (initial : fin.validators.data[i.toNat]? = some val)
     (floor : ℕ)
@@ -799,7 +805,7 @@ private theorem cfloor_endpoint_of (h : Setting config checks g split fin pulled
     obtain ⟨r1, r2, whole⟩ := Internal.balancePath_endpoint rp rest (Nat.le_refl _) member
     exact ⟨r1, r2, whole.trans cut⟩
   have inside : i.toNat < fin.validators.data.size := (Array.getElem?_eq_some_iff.mp initial).1
-  refine Internal.Run.effective_floor_rounded rp (forkEnd rest) h.electra i.toNat inside floor
+  refine Internal.Run.effective_floor_rounded rp (forkEnd rest) electra i.toNat inside floor
     (withdrawalMaxEffectiveBalance preset fork val).toNat ?_ ?_
   · intro p member
     obtain ⟨r1, r2, whole⟩ := pathEndpoint member
@@ -813,6 +819,7 @@ private theorem cfloor_endpoint_of (h : Setting config checks g split fin pulled
 open DirectSafety.Apriori DirectSafety.Apriori.Internal in
 /-- The effective balance of a key at a state of C's run is above a least value. -/
 theorem cfloor_endpoint (h : Setting config checks g split fin pulled anc counted V)
+    (electra : .pectra ≤ fork)
     (e : BeaconState preset fork) (wholeRun : Run config checks ⟨fork, fin⟩ ⟨fork, e⟩)
     (near : (getCurrentEpoch e).toNat ≤ (getCurrentEpoch pulled).toNat + 1)
     {events : List (BalanceEvent preset)}
@@ -856,8 +863,9 @@ theorem cfloor_endpoint (h : Setting config checks g split fin pulled anc counte
           (floor - floor % preset.EFFECTIVE_BALANCE_INCREMENT.toNat)) ≤
       effectiveAt z i.toNat := by
   -- The key's actual balance stays at least `floor` at every prefix end.
-  exact cfloor_endpoint_of h e wholeRun i val initial floor
-    (fun r1 r2 whole => Internal.cfloor_balance h e wholeRun near replayed i val initial clean
+  exact cfloor_endpoint_of h electra e wholeRun i val initial floor
+    (fun r1 r2 whole => Internal.cfloor_balance h electra e wholeRun near replayed i val initial
+        clean
       retained
       slack ρn ρd floor start pass arith r1 r2 whole) rp rest cut
 
@@ -868,6 +876,7 @@ The key's actual balance stays at least `floor - loss` at every prefix end.
 
 The effective-balance floor uses that lower value before rounding to an increment. -/
 theorem cfloor_endpoint_slash (h : Setting config checks g split fin pulled anc counted V)
+    (electra : .pectra ≤ fork)
     (e : BeaconState preset fork) (wholeRun : Run config checks ⟨fork, fin⟩ ⟨fork, e⟩)
     (near : (getCurrentEpoch e).toNat ≤ (getCurrentEpoch pulled).toNat + 1)
     {events : List (BalanceEvent preset)}
@@ -907,9 +916,11 @@ theorem cfloor_endpoint_slash (h : Setting config checks g split fin pulled anc 
         (min (withdrawalMaxEffectiveBalance preset fork val).toNat
           ((floor - loss) - (floor - loss) % preset.EFFECTIVE_BALANCE_INCREMENT.toNat)) ≤
       effectiveAt z i.toNat := by
-  refine cfloor_endpoint_of h e wholeRun i val initial (floor - loss) (fun r1 r2 whole => ?_)
+  refine cfloor_endpoint_of h electra e wholeRun i val initial (floor - loss)
+      (fun r1 r2 whole => ?_)
     rp rest cut
-  have := cfloor_balance_slash h e wholeRun near replayed i val initial unslashed retained slack
+  have := cfloor_balance_slash h electra e wholeRun near replayed i val initial unslashed retained
+      slack
     ρn ρd floor loss start pass arithS r1 r2 whole
   omega
 
@@ -918,6 +929,7 @@ open DirectSafety.Apriori DirectSafety.Apriori.Internal in
 
 It is above that floor less the key's sync debits and their band. -/
 theorem floorC_at (h : Setting config checks g split fin pulled anc counted V)
+    (electra : .pectra ≤ fork)
     (fromFin : Run config checks ⟨fork, fin⟩ ⟨fork, split⟩)
     (tailC : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩)
     {events : List (BalanceEvent preset)}
@@ -967,7 +979,8 @@ theorem floorC_at (h : Setting config checks g split fin pulled anc counted V)
     floorC ≤ effectiveAt z i.toNat + (events.map (Internal.syncDebit i.toNat)).sum +
       Internal.bandR events i.toNat := by
   obtain ⟨slack, ρn, ρd, start, pass, arith⟩ := margin
-  have eff := Internal.cfloor_endpoint h counted (fromFin.append tailC) h.near replayed i val
+  have eff := Internal.cfloor_endpoint h electra counted (fromFin.append tailC) h.near replayed i
+      val
     initial clean
     retained slack ρn ρd
     (low - (events.map (Internal.syncDebit i.toNat)).sum) start pass arith rp rest cut
@@ -1204,32 +1217,39 @@ private theorem rate_arith {I c M T S : ℕ} (scale : 2 ^ 35 ≤ I * c) (size : 
     exact (Nat.lt_mul_div_succ (I * c) bpos).trans_eq (Nat.mul_comm _ _)
 
 open DirectSafety.Apriori DirectSafety.Apriori.Internal in
-/-- From Electra and before Gloas, take a state reached from a guarded state in its window.
+/-- Under the pin's guard, the previous-epoch stake of a state in the window is within the band.
 
-Its previous epoch's active stake is within three halves of its total. -/
+Twice it is at most three times the state's total, before Gloas.
+
+The guard never holds before Altair, so the bound says nothing there. -/
 private theorem prevStake_band_of_guard {g x z : ForkedBeaconState preset} {high : ℕ}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
     (parameters : DirectSafety.Parameters preset) (caps : CapOrder preset)
     (aligned : MaxEffectiveBalancesAligned preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    (electra : .pectra ≤ x.fork) (guard : aprioriGuardAt config x high)
+    (guard : pinGuardAt config x high)
     (toZ : Run config checks x z) (zEarly : z.fork < .glamsterdam)
     (zWithin : (getCurrentEpoch z.state).toNat ≤ high + 1) {total : Gwei}
     (totalOk : getTotalActiveBalance z.state = .ok total) :
     2 * ∑ i ∈ (getActiveValidatorIndices z.state (getPreviousEpoch z.state)).toFinset,
         effectiveAt z i.toNat ≤ 3 * total.toNat := by
-  have ratio := Internal.ratio_of_guard electra guard
+  have ratio := Internal.ratio_of_pinGuard guard
   obtain ⟨low, -⟩ := Internal.total_within_guard shared genesis parameters caps aligned twoSlots
-    electra
-    guard toZ zEarly zWithin totalOk
-  obtain ⟨-, previous, -⟩ := ceilingFloor_electra shared toZ high
-    ⟨genesis, parameters, caps, aligned, zEarly, zWithin, guard⟩ twoSlots electra
+    guard.1 toZ zEarly zWithin totalOk
   have index : ix x z ≤ high + 1 - (getCurrentEpoch x.state).toNat := by
     simp only [ix]
     omega
-  have mono := Internal.stakeCeilingAt_mono (config := config) (x := x) (high := high) electra index
+  have mono := Internal.stakeCeilingAt_mono (config := config) (x := x) (high := high) index
   have anti := Internal.stakeFloorAt_anti (config := config) (x := x) (high := high) index
-  simp only [stakeCeilingAt, stakeFloorAt] at low previous mono anti ratio ⊢
-  omega
+  by_cases electra : .pectra ≤ x.fork
+  · -- From Electra the previous-epoch stake fits the ceiling alone.
+    obtain ⟨-, previous, -⟩ := ceilingFloor_electra shared toZ high
+      ⟨genesis, parameters, caps, aligned, zEarly, zWithin, guard.1⟩ twoSlots electra
+    omega
+  · -- Before Electra it also counts the stake active only at the previous epoch of `x`.
+    obtain ⟨-, previous, -⟩ := DirectSafety.ceilingFloor shared toZ high
+      ⟨genesis, parameters, caps, aligned, zEarly, zWithin, guard.1⟩ twoSlots
+    have before := guard.2 (Nat.lt_of_not_le electra)
+    omega
 
 private theorem quarter_toNat (T : Gwei) :
     ((if 18 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ T.toNat then T / 4
@@ -1263,14 +1283,13 @@ theorem rate_of_guard
   intro total perIncrement totalOk perOk
   obtain ⟨T, pulledOk⟩ := h.pulledTotal
   obtain ⟨shared⟩ := h.toFin
-  have electra : .pectra ≤ fork := h.electra
   have band := (total_band_of_setting h toM h.early inside totalOk pulledOk).1
   obtain ⟨-, -, value⟩ := getTotalBalance_ok_iff_stake.mp (getTotalActiveBalance_ok totalOk)
   have stake : 2 * ∑ i ∈ (getActiveValidatorIndices m epoch).toFinset,
       effectiveAt (⟨fork, m⟩ : ForkedBeaconState preset) i.toNat ≤ 3 * total.toNat := by
     rcases which with rfl | rfl
     · exact prevStake_band_of_guard shared h.genesis h.parameters h.caps h.aligned h.twoSlots
-        electra h.guard toM h.early inside totalOk
+        h.guard toM h.early inside totalOk
     · have current := le_max_right preset.EFFECTIVE_BALANCE_INCREMENT.toNat
         (stake (fun index => balanceAt m index.toNat)
           (getActiveValidatorIndices m (getCurrentEpoch m)).toFinset)
@@ -1449,14 +1468,16 @@ theorem cap_values_aligned (aligned : MaxEffectiveBalancesAligned preset) :
   ⟨by simpa [UInt64.toNat_mod] using congrArg UInt64.toNat aligned.2.1,
     by simpa [UInt64.toNat_mod] using congrArg UInt64.toNat aligned.2.2⟩
 
-/-- A key's cap is a whole number of increments. -/
+/-- A key's cap is a whole number of increments, at every fork. -/
 theorem capAt_aligned (aligned : MaxEffectiveBalancesAligned preset)
-    {z : ForkedBeaconState preset} (electra : .pectra ≤ z.fork) {i : ℕ} {w : Validator}
-    (found : z.state.validators.data[i]? = some w) :
+    {z : ForkedBeaconState preset} (i : ℕ) :
     PinTerms.capAt z i % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 := by
-  rw [Internal.capAt_of_found electra found]
-  have values := Internal.cap_values_aligned aligned
-  split <;> first | exact values.1 | exact values.2
+  unfold PinTerms.capAt
+  cases z.state.validators.data[i]? with
+  | none => simp
+  | some w =>
+    simpa [UInt64.toNat_mod] using
+      congrArg UInt64.toNat (withdrawalMaxEffectiveBalance_aligned (fork := z.fork) aligned w)
 
 /-- From Electra, a slot keeps whether each validator of its first state compounds.
 
@@ -1818,6 +1839,7 @@ theorem Run.flip_split {x y : ForkedBeaconState preset} (tail : Run config check
 
 It is at most the pin's leak rate at the key's effective balance there. -/
 theorem passRate_le_leakAt (h : Setting config checks g split fin pulled anc counted V)
+    (electra : .pectra ≤ fork)
     {m : BeaconState preset fork} (toM : Run config checks ⟨fork, fin⟩ ⟨fork, m⟩)
     (inside : (getCurrentEpoch m).toNat ≤ (getCurrentEpoch pulled).toNat + 1)
     {total : Gwei} (totalOk : getTotalActiveBalance m = .ok total)
@@ -1831,8 +1853,7 @@ theorem passRate_le_leakAt (h : Setting config checks g split fin pulled anc cou
         v := by
   obtain ⟨T, pulledOk⟩ := h.pulledTotal
   obtain ⟨shared⟩ := h.toFin
-  have altair : .altair ≤ fork := Nat.le_trans (by decide) h.electra
-  have electra : .pectra ≤ fork := h.electra
+  have altair : .altair ≤ fork := h.altair
   have aligned : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ∣
       effectiveAt (⟨fork, m⟩ : ForkedBeaconState preset) v :=
     Nat.dvd_of_mod_eq_zero
@@ -1862,7 +1883,7 @@ theorem passRate_le_leakAt (h : Setting config checks g split fin pulled anc cou
       rw [Nat.add_mul, Nat.one_mul] at times
       omega
     | some score =>
-      have grown := DirectSafety.Apriori.Internal.runScore_le_start toM altair h.early
+      have grown := DirectSafety.Apriori.Internal.runScore_le_start toM altair
         (.inl electra) altair (i := v) read
       simp only [Option.map_some, Option.getD_some]
       rw [Nat.add_mul, Nat.one_mul] at times
@@ -2026,7 +2047,7 @@ private theorem joinedKeys_exit_late {g : ForkedBeaconState preset}
 The charge would be on C's tail. -/
 theorem no_charge_of_settled {g : ForkedBeaconState preset}
     {split fin pulled anc counted : BeaconState preset fork} {V : Finset ValidatorIndex}
-    (h : Setting config checks g split fin pulled anc counted V)
+    (h : Setting config checks g split fin pulled anc counted V) (electra : .pectra ≤ fork)
     (tailC : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩) {i : ℕ} {w : Validator}
     (inside : i < split.validators.data.size) (found : pulled.validators.data[i]? = some w)
     (settled : w.withdrawableEpoch.toNat ≤ anc.finalizedCheckpoint.epoch.toNat) :
@@ -2056,7 +2077,7 @@ theorem no_charge_of_settled {g : ForkedBeaconState preset}
     obtain ⟨c, member, -, epoch⟩ := rp.departure_charge_of_assigned i _ w oldFound found unset
       wAssigned
     have late : (getCurrentEpoch split).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ c.epoch :=
-      DirectSafety.Run.departureCharges_epoch_ge_start rp h.electra
+      DirectSafety.Run.departureCharges_epoch_ge_start rp electra
         h.early c member
     omega
   intro c member
@@ -2347,6 +2368,7 @@ The key is active at R's epoch or the one before it, if R's record has the exit 
 
 The charge is on C's run, if the exit is not inherited from the split. -/
 theorem exit_charged (h : Setting config checks g split fin pulled anc counted V)
+    (electra : .pectra ≤ fork)
     (tailC : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩) {v : ValidatorIndex}
     {u : Validator} (foundU : counted.validators.data[v.toNat]? = some u)
     (assignedC : u.exitEpoch ≠ FAR_FUTURE_EPOCH)
@@ -2360,7 +2382,6 @@ theorem exit_charged (h : Setting config checks g split fin pulled anc counted V
   obtain ⟨toPulled⟩ := h.toPulled
   obtain ⟨shared⟩ := h.toFin
   obtain ⟨fromFin⟩ := h.fromFin
-  have electra : .pectra ≤ fork := h.electra
   by_cases inherited : ∃ old, split.validators.data[v.toNat]? = some old ∧
       old.exitEpoch ≠ FAR_FUTURE_EPOCH
   · exfalso
@@ -2436,6 +2457,7 @@ theorem previousOnlyKeys_previous_only (h : Setting config checks g split fin pu
 /-- A previous-only key that R does not read as exiting has a departure charge on C's run.
 -/
 theorem previousOnlyKeys_charged (h : Setting config checks g split fin pulled anc counted V)
+    (electra : .pectra ≤ fork)
     (tailC : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩) {v : ValidatorIndex}
     (member : v ∈ previousOnlyKeys counted V) (flag : (pinTerms config pulled anc fin).exitingB
         v.toNat =
@@ -2450,7 +2472,7 @@ theorem previousOnlyKeys_charged (h : Setting config checks g split fin pulled a
   have notFar := getCurrentEpoch_ne_farFuture h.twoSlots counted
   have assignedC : u.exitEpoch ≠ FAR_FUTURE_EPOCH := fun far =>
     notFar (UInt64.toNat_inj.mp (by rw [← exitC.2, far]))
-  refine Internal.exit_charged h tailC foundU assignedC (Nat.le_of_eq exitC.2) unslashedC
+  refine Internal.exit_charged h electra tailC foundU assignedC (Nat.le_of_eq exitC.2) unslashedC
     (fun w foundW sameExit => ?_) flag
   have gap := ((shared.append fromFin).append toPulled).exit_activation_gap h.genesis v.toNat w
     foundW (sameExit ▸ assignedC)
@@ -2474,19 +2496,20 @@ theorem previousOnlyKeys_charged (h : Setting config checks g split fin pulled a
 
 /-- A previous-only key without a departure charge on C's run is one whose exit R reads. -/
 theorem previousOnlyKeys_exiting_of_not_charged
-    (h : Setting config checks g split fin pulled anc counted V)
+    (h : Setting config checks g split fin pulled anc counted V) (electra : .pectra ≤ fork)
     (tailC : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩) {v : ValidatorIndex}
     (member : v ∈ previousOnlyKeys counted V) (none : ¬ ∃ c ∈ tailC.departureCharges, c.index =
         v.toNat)
       :
     (pinTerms config pulled anc fin).exitingB v.toNat = true := by
   by_contra flag
-  exact none (previousOnlyKeys_charged h tailC member (by simpa using flag))
+  exact none (previousOnlyKeys_charged h electra tailC member (by simpa using flag))
 
 /-- The scheduled-exit budget covers the stake of keys whose exits R can see.
 
 The sum over previous-only keys takes only those without a departure charge on C's run. -/
 theorem budget_exiting (h : Setting config checks g split fin pulled anc counted V)
+    (electra : .pectra ≤ fork)
     (tailC : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩) :
     (∑ v ∈ (countedInactiveVoters counted V) with
         (pinTerms config pulled anc fin).exitingB v.toNat = true,
@@ -2518,7 +2541,8 @@ theorem budget_exiting (h : Setting config checks g split fin pulled anc counted
     rcases Finset.mem_union.mp member with member | member
     · rcases Finset.mem_union.mp member with member | member
       · exact (Finset.mem_filter.mp member).2
-      · exact previousOnlyKeys_exiting_of_not_charged h tailC (Finset.mem_filter.mp member).1
+      · exact previousOnlyKeys_exiting_of_not_charged h electra tailC
+          (Finset.mem_filter.mp member).1
           (Finset.mem_filter.mp member).2
     · exact (Finset.mem_filter.mp member).2
 
@@ -2683,7 +2707,9 @@ theorem charges_le_queueWindow_pre {g : ForkedBeaconState preset}
 
 They are the charges with an epoch up to the run's last epoch.
 
-The bound is the churn of the window and the two carries. -/
+From Electra the bound is the churn of the window and the two carries.
+
+Before Electra it is the count churn of the window, each exit at the cap. -/
 private theorem charges_le_queueWindow (h : Setting config checks g split fin pulled anc counted V)
     (tailC : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩) :
     ((tailC.departureCharges.filter fun c =>
@@ -2694,7 +2720,10 @@ private theorem charges_le_queueWindow (h : Setting config checks g split fin pu
   obtain ⟨fromFin⟩ := h.fromFin
   obtain ⟨_, pulledOk⟩ := h.pulledTotal
   obtain ⟨finalized, called, later, near, -⟩ := Internal.setting_epochs h
-  have electra : .pectra ≤ fork := h.electra
+  by_cases electra : .pectra ≤ fork
+  swap
+  · exact charges_le_queueWindow_pre (Nat.lt_of_not_le electra) h.genesis h.caps shared fromFin
+      tailC finalized near
   -- the exit and consolidation churn of every state on the runs from the finalized state
   have band : ∀ (u : ForkedBeaconState preset) (run : Run config checks ⟨fork, fin⟩ u),
       u.fork < .glamsterdam →
@@ -2804,13 +2833,13 @@ theorem card_big_charges_le (h : Setting config checks g split fin pulled anc co
 
 There are none in the tight window. -/
 theorem budget_queues (h : Setting config checks g split fin pulled anc counted V)
+    (electra : .pectra ≤ fork)
     (tailC : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩) :
     3 * ((∑ v ∈ (countedInactiveVoters counted V), Internal.exitQ tailC v.toNat) +
       (∑ v ∈ (previousOnlyKeys counted V) with ∃ c ∈ tailC.departureCharges, c.index = v.toNat,
         Internal.exitQ tailC v.toNat)) ≤
       (pinTerms config pulled anc fin).queueExit := by
   classical
-  have electra : .pectra ≤ fork := h.electra
   have early := h.early
   obtain ⟨finalized, -, -, near, -⟩ := Internal.setting_epochs h
   -- the two sets are disjoint
@@ -2906,6 +2935,7 @@ The run ends within one epoch of R's, and its events are read at any horizon tha
 
 The window is the carry of the finalized block and a churn for each epoch from it. -/
 private theorem deposit_events_le (h : Setting config checks g split fin pulled anc counted V)
+    (electra : .pectra ≤ fork)
     {e : BeaconState preset fork} (tail : Run config checks ⟨fork, split⟩ ⟨fork, e⟩)
     (within : (getCurrentEpoch e).toNat ≤ (getCurrentEpoch pulled).toNat + 1) (high : ℕ)
     (endEpoch : (getCurrentEpoch e).toNat ≤ high + 1)
@@ -2929,8 +2959,8 @@ private theorem deposit_events_le (h : Setting config checks g split fin pulled 
         ((getCurrentEpoch pulled).toNat + 2 - (getCurrentEpoch fin).toNat) *
           config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat := capacity
   rw [List.map_append, List.sum_append] at bound
-  simp only [h.electra, ↓reduceDIte] at bound
-  rw [queueDep_eq config pulled anc fin h.electra]
+  simp only [electra, ↓reduceDIte] at bound
+  rw [queueDep_eq config pulled anc fin electra]
   omega
 
 /-- A deposit event credits a set of keys at most its funding credit, when none is withdrawable.
@@ -2962,6 +2992,7 @@ The second set's are the deposits of events whose before-state does not hold the
 
 Each deposit event credits both sets together at most its funding credit. -/
 private theorem deposits_scan_le (h : Setting config checks g split fin pulled anc counted V)
+    (electra : .pectra ≤ fork)
     (tailC : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩) (highC : ℕ)
     (endEpochC : (getCurrentEpoch counted).toNat ≤ highC + 1)
     {eventsC : List (BalanceEvent preset)} (replayedC : tailC.balanceEvents highC = .ok eventsC)
@@ -2986,7 +3017,7 @@ private theorem deposits_scan_le (h : Setting config checks g split fin pulled a
       omega
   have pre := deposits_sum_le P eventsC (fun e i => ¬ slashedFlagAt e.before.state i = some true)
     (fun e => if e.source = .deposits then X e else 0) fun e _ dep => by simp [dep, hX e]
-  have capacity := deposit_events_le h tailC h.near highC endEpochC replayedC
+  have capacity := deposit_events_le h electra tailC h.near highC endEpochC replayedC
   have chain : (eventsC.map fun e => if (false = true ∨ decide (e.source = .deposits) = true)
         then DirectSafety.funding_deposit_credit e - X e else 0).sum +
       (eventsC.map fun e => if e.source = .deposits then X e else 0).sum ≤
@@ -3032,6 +3063,7 @@ At the step that slashes it, the key is slashable, so it is not yet withdrawable
 
 Until then its withdrawable epoch is the one it has at the event's start, or its exit is far off. -/
 private theorem slashed_deposit_held (h : Setting config checks g split fin pulled anc counted V)
+    (electra : .pectra ≤ fork)
     (tailC : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩)
     {u w : ForkedBeaconState preset} (ok : advanceSlotAcross config checks u = .ok w)
     (contained : tailC.Contains (Step.slot ok)) {es : List (BalanceEvent preset)}
@@ -3047,7 +3079,7 @@ private theorem slashed_deposit_held (h : Setting config checks g split fin pull
   obtain ⟨pre, post, rfl⟩ := Run.contains_split tailC (Step.slot ok) contained
   have earlyW : w.fork < .glamsterdam :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) h.early
-  have electraU : .pectra ≤ u.fork := Nat.le_trans h.electra (fork_le_of_chainSteps pre.chainSteps)
+  have electraU : .pectra ≤ u.fork := Nat.le_trans electra (fork_le_of_chainSteps pre.chainSteps)
   have toU := (toFin.append fromFin).append pre
   obtain ⟨-, wdKept, -, size, persist, sameEpoch⟩ := Internal.Run.events_kept
     (toU.invariant h.genesis.invariant) (Run.nil.snoc (Step.slot ok))
@@ -3118,6 +3150,7 @@ private theorem slashed_deposit_held (h : Setting config checks g split fin pull
 
 /-- The deposits credited to keys active at C's end, and to keys slashed there, fit the churn. -/
 theorem deposits_active_le (h : Setting config checks g split fin pulled anc counted V)
+    (electra : .pectra ≤ fork)
     (tailC : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩) (highC : ℕ)
     (endEpochC : (getCurrentEpoch counted).toNat ≤ highC + 1)
     {eventsC : List (BalanceEvent preset)} (replayedC : tailC.balanceEvents highC = .ok eventsC)
@@ -3135,9 +3168,9 @@ theorem deposits_active_le (h : Setting config checks g split fin pulled anc cou
         := by
   obtain ⟨toFin⟩ := h.toFin
   obtain ⟨fromFin⟩ := h.fromFin
-  have located := (Internal.run_located tailC h.electra h.early highC
+  have located := (Internal.run_located tailC electra h.early highC
     replayedC).1
-  refine deposits_scan_le h tailC highC endEpochC replayedC S P fun e member dep => ?_
+  refine deposits_scan_le h electra tailC highC endEpochC replayedC S P fun e member dep => ?_
   rcases located e member dep with unconditional | ⟨u, w, ok, es, contained, replayedEs, inStep, -⟩
   -- An event that raises no balance credits nothing.
   · have zero (i : ℕ) : Internal.keyCredit i e = 0 := by
@@ -3151,7 +3184,7 @@ theorem deposits_active_le (h : Setting config checks g split fin pulled anc cou
     (toFin.append fromFin) tailC h.genesis h.early highC endEpochC _ replayedC e member
   have union := deposit_each_le e
     (S ∪ P.filter fun v => ¬ slashedFlagAt e.before.state v.toNat = some true) dep
-    (Nat.le_trans h.electra forkLe) matched fun v inUnion a found => ?_
+    (Nat.le_trans electra forkLe) matched fun v inUnion a found => ?_
   · rwa [Finset.sum_union (Finset.disjoint_of_subset_right (Finset.filter_subset _ _) apart)]
       at union
   rcases Finset.mem_union.mp inUnion with inS | inP
@@ -3169,7 +3202,7 @@ theorem deposits_active_le (h : Setting config checks g split fin pulled anc cou
   · obtain ⟨inP, clean⟩ := Finset.mem_filter.mp inP
     simp only [slashedFlagAt, found, Option.map_some, Option.some.injEq,
       Bool.not_eq_true] at clean
-    exact slashed_deposit_held h tailC ok contained replayedEs inStep dep ordered
+    exact slashed_deposit_held h electra tailC ok contained replayedEs inStep dep ordered
       (life.trans life') (slashedC v inP) found clean
 
 /-- A step with a key that has no exit at its start and one at its end charges that key. -/
@@ -3220,7 +3253,7 @@ theorem slashing_charge (h : Setting config checks g split fin pulled anc counte
           env i / (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat else cr i) := by
   classical
   obtain ⟨shared⟩ := h.toFin
-  refine slashing_credits_le (shared.append fromFin) tailC h.genesis h.early h.caps.compounding
+  refine slashing_credits_le (shared.append fromFin) tailC h.genesis h.caps.compounding
     highC endEpochC _ _ ?_ replayedC
   intro a b step member i inside flag
   obtain ⟨pre, post, -, -, -⟩ :=

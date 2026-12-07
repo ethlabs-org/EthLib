@@ -129,24 +129,24 @@ theorem creditScan_bounds {ι : Type} (S : Finset ι) (key : ι → ℕ)
         if blockP e.source = true ∨ slotP e.source = true then T e else 0).sum) ∧
     -- The credits of a key from a source set `src` over the events are at most its scan.
     --
-    -- Each kind of step either counts all of `src`, or records no credit from `src`.
+    -- From the fork `lo` on, each kind of step counts all of `src` or records no credit from it.
     --
-    -- That holds for a run from Electra to before Glamsterdam.
-    (∀ src : BalanceSource → Bool,
+    -- That holds for a run from the fork `lo` to before Glamsterdam.
+    (∀ (lo : Fork) (src : BalanceSource → Bool),
       ((∀ s, src s = true → blockP s = true) ∨
         ∀ {f : Fork} {u w : BeaconState preset f} {engine : ExecutionEngine preset f}
           {signed : SignedBeaconBlock preset f} {due : upgradeDue config ⟨f, u⟩ = false}
           {ok : applySignedBlock config checks engine u signed true = .ok w}
-          {es : List (BalanceEvent preset)}, .pectra ≤ f → f < .glamsterdam →
+          {es : List (BalanceEvent preset)}, lo ≤ f → f < .glamsterdam →
           (Step.block engine signed due ok : Step config checks ⟨f, u⟩ ⟨f, w⟩).balanceEvents =
             .ok es → ∀ i, ((es.filter (src ·.source)).map (PinDrift.Internal.keyCredit i)).sum = 0)
               →
       ((∀ s, src s = true → slotP s = true) ∨
         ∀ {u w : ForkedBeaconState preset} (ok : advanceSlotAcross config checks u = .ok w)
-          {es : List (BalanceEvent preset)}, .pectra ≤ u.fork → w.fork < .glamsterdam →
+          {es : List (BalanceEvent preset)}, lo ≤ u.fork → w.fork < .glamsterdam →
           (Step.slot ok : Step config checks u w).balanceEvents = .ok es →
             ∀ i, ((es.filter (src ·.source)).map (PinDrift.Internal.keyCredit i)).sum = 0) →
-      .pectra ≤ x.fork → y.fork < .glamsterdam →
+      lo ≤ x.fork → y.fork < .glamsterdam →
       ∀ v, ((events.filter (src ·.source)).map (PinDrift.Internal.keyCredit v)).sum ≤
         (PinDrift.Internal.creditScan blockP slotP v high tail)) := by
   induction tail generalizing events with
@@ -197,15 +197,15 @@ theorem creditScan_bounds {ι : Type} (S : Finset ι) (key : ι → ℕ)
         | block engine signed due ok =>
           simp only [PinDrift.Internal.stepCredit, addedOk, Except.toOption, Option.getD_some]
           exact part blockP fun _ h => Or.inl h
-      refine ⟨?_, fun src blockKind slotKind electra early v => ?_⟩
+      refine ⟨?_, fun lo src blockKind slotKind start early v => ?_⟩
       · simp only [PinDrift.Internal.creditScan_snoc, selected, ↓reduceIte, Finset.sum_add_distrib,
           List.map_append, List.sum_append]
         omega
-      · have prior := previousSrc src blockKind slotKind electra
+      · have prior := previousSrc lo src blockKind slotKind start
           (Nat.lt_of_le_of_lt step.chainStep.fork_le early) v
         have stepSrc : ((added.filter (src ·.source)).map (PinDrift.Internal.keyCredit v)).sum ≤
             PinDrift.Internal.stepCredit blockP slotP v step := by
-          have inRun := Nat.le_trans electra (fork_le_of_chainSteps pre.chainSteps)
+          have inRun := Nat.le_trans start (fork_le_of_chainSteps pre.chainSteps)
           cases step with
           | slot ok =>
             simp only [PinDrift.Internal.stepCredit, addedOk, Except.toOption, Option.getD_some]
@@ -226,11 +226,11 @@ theorem creditScan_bounds {ι : Type} (S : Finset ι) (key : ι → ℕ)
     · simp only [selected, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at rest
       obtain rfl := rest
       obtain ⟨previous, previousSrc⟩ := ih priorOk each
-      refine ⟨?_, fun src blockKind slotKind electra early v => ?_⟩
+      refine ⟨?_, fun lo src blockKind slotKind start early v => ?_⟩
       · simp only [PinDrift.Internal.creditScan_snoc, selected, ↓reduceIte]
         exact previous
       · simp only [PinDrift.Internal.creditScan_snoc, selected, ↓reduceIte]
-        exact previousSrc src blockKind slotKind electra
+        exact previousSrc lo src blockKind slotKind start
           (Nat.lt_of_le_of_lt step.chainStep.fork_le early) v
 
 /-- The credits of a set of keys over a run, read as a scan, fit one bound for each replayed event.
@@ -3421,7 +3421,7 @@ private theorem Ctx.ratio {g x : ForkedBeaconState preset} {high : ℕ}
       stakeFloorAt config x high s := PinDrift.Internal.stakeFloorAt_anti inside
   have mono : stakeCeilingAt config x high 0 ≤
       stakeCeilingAt config x high (high + 1 - (getCurrentEpoch x.state).toNat) :=
-    PinDrift.Internal.stakeCeilingAt_mono c.electra (Nat.zero_le _)
+    PinDrift.Internal.stakeCeilingAt_mono (Nat.zero_le _)
   omega
 
 /-- The debits of key `i` in a list of events: its sync debits and its partial payments. -/
@@ -3582,8 +3582,7 @@ private theorem Ctx.cross {g x m n z : ForkedBeaconState preset} {high : ℕ}
         UInt64.lt_iff_toNat_lt.mpr (by omega)
       rw [ite_eq_left ⟨lt, total, totalOk⟩]
       have bounds := PinDrift.Internal.total_within_guard c.shared c.genesis c.parameters c.caps
-        c.aligned c.twoSlots
-        c.electra c.guard z'x z'Early (by omega) totalOk
+        c.aligned c.twoSlots c.guard z'x z'Early (by omega) totalOk
       have ixeq : ix x z' = (getCurrentEpoch m.state).toNat - (getCurrentEpoch x.state).toNat := by
         simp only [ix]
         omega
@@ -3606,7 +3605,7 @@ private theorem Ctx.cross {g x m n z : ForkedBeaconState preset} {high : ℕ}
           simp only [Option.map_none, Option.getD_none]
           omega
         | some score =>
-          have := runScores_le z'x altairX z'Early (Or.inl c.electra) altairZ found'
+          have := runScores_le z'x altairX (Or.inl c.electra) altairZ found'
           simp only [Option.map_some, Option.getD_some]
           have e : (getCurrentEpoch z'.state).toNat - (getCurrentEpoch x.state).toNat =
               (getCurrentEpoch m.state).toNat - (getCurrentEpoch x.state).toNat := by omega
@@ -4357,7 +4356,7 @@ Its effective balance is at most its balance and the downward band, and it is un
 theorem Run.funded_at_start {g x z : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
     (caps : CapOrder preset) (aligned : MaxEffectiveBalancesAligned preset)
-    (electra : .pectra ≤ x.fork) (pre : Run config checks x z) (zEarly : z.fork < .glamsterdam)
+    (electra : .pectra ≤ x.fork) (pre : Run config checks x z)
     (i : ℕ) {v0 : Validator} (found0 : z.state.validators.data[i]? = some v0)
     (actNeFar : v0.activationEpoch ≠ FAR_FUTURE_EPOCH)
     (act : (getCurrentEpoch z.state).toNat + 2 = v0.activationEpoch.toNat) :
@@ -4379,7 +4378,7 @@ theorem Run.funded_at_start {g x z : ForkedBeaconState preset}
   have lessAct : getCurrentEpoch z.state + 1 < v0.activationEpoch :=
     UInt64.lt_iff_toNat_lt.mpr (by rw [plusOne]; omega)
   obtain ⟨funded, maxLe, unslashed⟩ := (Internal.run_eligible_balance (shared.append pre) genesis
-    caps aligned zEarly finite).2 electraZ i v0 found0
+    caps aligned finite).2 electraZ i v0 found0
     (Or.inl actNeFar)
     (UInt64.lt_iff_toNat_lt.mpr (by have := UInt64.lt_iff_toNat_lt.mp lessAct; omega))
   obtain ⟨bal, hbal, effLe⟩ := funded (by
@@ -4447,8 +4446,6 @@ theorem Run.new_key_effective_floor {g x y : ForkedBeaconState preset}
   have exitBound := vy.exitEpoch.toNat_lt
   have xz := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
   have zy := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps post.chainSteps)
-  have zEarly : z.fork < .glamsterdam :=
-    Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) early
   have electraZ : .pectra ≤ z.fork := Nat.le_trans electra (fork_le_of_chainSteps pre.chainSteps)
   have actNeFar : v0.activationEpoch ≠ FAR_FUTURE_EPOCH := by
     intro h
@@ -4459,7 +4456,7 @@ theorem Run.new_key_effective_floor {g x y : ForkedBeaconState preset}
     rw [sameAct]
     exact actEq
   obtain ⟨unslashed, bal0, hystZ, effZ⟩ :=
-    PinDrift.Internal.Run.funded_at_start shared genesis caps aligned electra pre zEarly i found0
+    PinDrift.Internal.Run.funded_at_start shared genesis caps aligned electra pre i found0
       actNeFar actZ
   have exitLate : ∀ (n : ForkedBeaconState preset) (_rest : Run config checks n y)
       (w : Validator), n.state.validators.data[i]? = some w →
