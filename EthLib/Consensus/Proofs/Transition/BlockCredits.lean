@@ -162,6 +162,7 @@ private theorem growsLaws : EpochFrameLaws (@FlagKeeps preset fork) where
     FlagKeeps.of_flags (frame_initiateValidatorExit ok).registryGrows (flags_exit ok)
   addValidatorToRegistry ok fresh :=
     FlagKeeps.of_below (frame_addValidatorToRegistry ok fresh).registryGrows (flagsBelow_add ok)
+  registerDepositIdentity _ _ _ _ _ _ _ := FlagKeeps.of_flags (Nat.le_refl _) ⟨rfl, rfl⟩
   eth1DataVotes _ _ := FlagKeeps.of_flags (Nat.le_refl _) ⟨rfl, rfl⟩
   inactivityScores _ _ := FlagKeeps.of_flags (Nat.le_refl _) ⟨rfl, rfl⟩
   slashings _ _ := FlagKeeps.of_flags (Nat.le_refl _) ⟨rfl, rfl⟩
