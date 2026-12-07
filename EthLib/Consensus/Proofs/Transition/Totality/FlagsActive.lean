@@ -156,6 +156,10 @@ private theorem flagsFrameLaws : EpochFrameLaws (@FlagsFrame preset fork) where
   syncCommittees _ _ _ := .refl _
   proposerLookahead _ _ := .refl _
   ptcWindow _ _ := .refl _
+  -- From PQ these steps write neither the registry nor the flags.
+  preregistrationExpiry _ _ := .refl _
+  bookConsolidation _ _ _ _ _ _ _ _ _ _ := .refl _
+  registerDepositIdentity _ _ _ _ _ _ _ := .refl _
 
 /-! ## Attestations -/
 
@@ -347,6 +351,67 @@ private theorem processEpoch_flags (altair : .altair ≤ fork)
 
 /-! ## Blocks -/
 
+/-- From PQ an exit request by an XMSS key is a frame of the flags. -/
+private theorem flagsFrame_processVoluntaryExitRequest {pq : .pq ≤ fork}
+    {request : VoluntaryExitRequest}
+    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
+    FlagsFrame state after := by
+  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, fast⟩ | ⟨_, exit⟩
+  · exact .refl _
+  · obtain ⟨_, _, found, _, set⟩ := PqDeposits.initiateReserveExit_success fast
+    exact .of_sizes (frame_setValidator set found rfl id fun _ => UInt64.le_refl _).flags
+      (sameSizes_setValidator set)
+  · exact .of_sizes (frame_initiateValidatorExit exit).flags (sameSizes_initiateValidatorExit exit)
+
+/-- A fast exit from the reserve is open only to a validator with no activation epoch. -/
+private theorem activationEpoch_of_initiateReserveExit {forkEpoch : Epoch} {index : ValidatorIndex}
+    {validator : Validator} (found : getValidator state index = .ok validator)
+    (fast : PqDeposits.initiateReserveExit forkEpoch state index = .ok (after, true)) :
+    validator.activationEpoch = FAR_FUTURE_EPOCH := by
+  -- A replaced validator and a validator with a future activation keep their state.
+  have kept (same : PqDeposits.initiateReserveExit forkEpoch state index = .ok (state, false)) :
+      False := by
+    rw [same] at fast
+    cases fast
+  by_cases old : PqDeposits.replaced validator = true
+  · exact (kept (PqDeposits.initiateReserveExit_replaced found old)).elim
+  by_cases far : validator.activationEpoch = FAR_FUTURE_EPOCH
+  · exact far
+  have assigned : validator.activationEpoch < FAR_FUTURE_EPOCH := by
+    have bounded : validator.activationEpoch.toNat < 2 ^ 64 := UInt64.toNat_lt_size _
+    have differs : validator.activationEpoch.toNat ≠ 2 ^ 64 - 1 :=
+      fun same => far (UInt64.toNat_inj.mp same)
+    rw [UInt64.lt_iff_toNat_lt]
+    change _ < 2 ^ 64 - 1
+    omega
+  by_cases future : getCurrentEpoch state < validator.activationEpoch
+  · exact (kept (PqDeposits.initiateReserveExit_scheduled found future assigned)).elim
+  -- An activation in the current epoch or earlier leaves the reserve.
+  have unreplaced : ¬ validator.activationEpoch < validator.activationEligibilityEpoch := by
+    simpa [PqDeposits.replaced] using old
+  simp [PqDeposits.initiateReserveExit, found, PqDeposits.reserve, isReserveValidator,
+    unreplaced, old, UInt64.not_lt.mp future, bind, Except.bind, pure, Except.pure] at fast
+
+/-- From PQ an exit request by an XMSS key keeps the slot and activity. -/
+private theorem activeStep_processVoluntaryExitRequest {pq : .pq ≤ fork}
+    {request : VoluntaryExitRequest}
+    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
+    ActiveStep state after := by
+  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, fast⟩ | ⟨_, exit⟩
+  · exact ActiveStep.refl _
+  · obtain ⟨validator, _, found, _, set⟩ := PqDeposits.initiateReserveExit_success fast
+    have far := activationEpoch_of_initiateReserveExit found fast
+    -- With no activation epoch the validator is active at no epoch, before and after the exit.
+    refine activeStep_setValidator found (fun epoch _ => ?_) set
+    have never (exit : Epoch) : (FAR_FUTURE_EPOCH ≤ epoch && epoch < exit) = false := by
+      have bounded : exit.toNat < 2 ^ 64 := UInt64.toNat_lt_size _
+      simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not, UInt64.lt_iff_toNat_lt,
+        UInt64.le_iff_toNat_le]
+      change ¬ 2 ^ 64 - 1 ≤ _ ∨ _
+      omega
+    simp only [isActiveValidator, far, never]
+  · exact activeStep_initiateValidatorExit exit
+
 /-- A block frame that keeps the registry keeps the slot and activity. -/
 private theorem activeStep_keep {state after : BeaconState preset fork}
     (frame : BlockFrame state after) (validators : after.validators = state.validators) :
@@ -361,7 +426,8 @@ private theorem flagsFrame_operationsInput {block : BeaconBlock preset fork}
   started.step_of FlagsFrame FlagsFrame.refl FlagsFrame.trans
     (fun _ ok => processParentExecutionPayload_step_of FlagsFrame FlagsFrame.refl
       FlagsFrame.trans FlagsFrame.keep (flagsFrameLaws.processWithdrawalRequest FlagsFrame.keep)
-      (flagsFrameLaws.processConsolidationRequest FlagsFrame.keep) ok)
+      (flagsFrameLaws.processConsolidationRequest FlagsFrame.keep)
+      flagsFrame_processVoluntaryExitRequest ok)
     (fun ok => .of_sizes (frame_processBlockHeader ok).flags (sameSizes_processBlockHeader ok))
     (fun _ ok => processBlockExecution_step_of FlagsFrame FlagsFrame.refl FlagsFrame.trans
       FlagsFrame.keep (flagsFrameLaws.processWithdrawals FlagsFrame.keep) ok)
@@ -376,7 +442,7 @@ theorem activeStep_operationsInput {block : BeaconBlock preset fork}
   started.step_of ActiveStep ActiveStep.refl ActiveStep.trans
     (fun _ ok => processParentExecutionPayload_step_of ActiveStep ActiveStep.refl
       ActiveStep.trans activeStep_keep activeStep_processWithdrawalRequest
-      activeStep_processConsolidationRequest ok)
+      activeStep_processConsolidationRequest activeStep_processVoluntaryExitRequest ok)
     activeStep_processBlockHeader (fun _ ok => activeStep_processBlockExecution ok)
     activeStep_processRandao (fun _ ok => activeStep_processEth1Data ok)
 
