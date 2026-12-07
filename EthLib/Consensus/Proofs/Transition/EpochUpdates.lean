@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Containers.Misc
+import EthLib.Consensus.Proofs.Churn
 public import EthLib.Consensus.Proofs.Transition.EpochRewards
 public import EthLib.Consensus.Transition.EpochParticipation
 public import EthLib.Consensus.Transition.EpochUpdates
@@ -516,7 +517,7 @@ theorem processRegistryUpdates_ok_of_lt_electra {config : Config} (before : fork
       ((activationQueue updated).take limit.toNat).foldlM activateValidator updated =
         .ok after := by
   have notElectra : ¬Fork.pectra ≤ fork := Nat.not_le_of_lt before
-  simp only [processRegistryUpdates, notElectra, ↓reduceIte, bind_ok_iff, liftAccessor_ok]
+  simp only [processRegistryUpdates, notElectra, ↓reduceDIte, bind_ok_iff, liftAccessor_ok]
     at computed
   obtain ⟨updated, first, limit, limitOk, last⟩ := computed
   exact ⟨updated, limit, first, limitOk, last⟩
@@ -661,14 +662,16 @@ theorem sameSizes_updateRegistryEntryElectra {config : Config} {activationEpoch 
 
 /-- From Electra, the registry updates are a pass over the validators. -/
 private theorem registryUpdates_ok_of_electra {config : Config} (electra : .pectra ≤ fork)
+    (early : fork < .pq)
     (computed : processRegistryUpdates config state = .ok after) :
     ∃ activationEpoch,
       computeActivationExitEpoch preset (getCurrentEpoch state) = .ok activationEpoch ∧
       (List.range state.validators.data.size).foldlM
         (updateRegistryEntryElectra config activationEpoch) state = .ok after := by
-  simp only [processRegistryUpdates, electra, ↓reduceIte, bind_ok_iff, liftAccessor_ok,
-    liftArith, mapError_ok_iff] at computed
-  exact computed
+  simp only [processRegistryUpdates, electra, early, ↓reduceDIte, ↓reduceIte, bind_ok_iff, liftAccessor_ok,
+    liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+  obtain ⟨epoch, atEpoch, _, folded, rfl⟩ := computed
+  exact ⟨epoch, atEpoch, folded⟩
 
 /-- From Electra and before Gloas, the registry updates are a pass over the validators.
 
@@ -684,7 +687,7 @@ theorem processRegistryUpdates_ok_of_electra {config : Config} (electra : .pectr
       computeActivationExitEpoch preset (getCurrentEpoch state) = .ok activationEpoch ∧
       (List.range state.validators.data.size).foldlM
         (updateRegistryEntryElectra config activationEpoch) state = .ok after :=
-  registryUpdates_ok_of_electra electra computed
+  registryUpdates_ok_of_electra electra (Nat.lt_trans _early (by decide)) computed
 
 /-- From Electra, the registry updates keep each property that every update of one entry keeps.
 
@@ -695,17 +698,36 @@ theorem processRegistryUpdates_invariant_of_electra {config : Config} (electra :
       computeActivationExitEpoch preset (getCurrentEpoch state) = .ok activationEpoch →
       ∀ current index next, P current →
         updateRegistryEntryElectra config activationEpoch current index = .ok next → P next)
+    (refill : .pq ≤ fork → ∀ current (v : Validator) i (placed : BeaconState preset fork × Epoch) next, P current →
+      computeConsolidationEpochAndUpdateChurn config current electra v.effectiveBalance = .ok placed →
+      placed.1.setValidatorAt i { v with activationEpoch := placed.2 } = .ok next → P next)
     (holds : P state) (computed : processRegistryUpdates config state = .ok after) : P after := by
-  obtain ⟨activationEpoch, epochOk, folded⟩ := registryUpdates_ok_of_electra electra computed
-  exact foldlM_ok_invariant P (step activationEpoch epochOk) holds folded
+  simp only [processRegistryUpdates, electra, ↓reduceDIte, bind_ok_iff, liftAccessor_ok,
+    liftArith, mapError_ok_iff] at computed
+  obtain ⟨epoch, epochOk, updated, folded, rest⟩ := computed
+  have kept := foldlM_ok_invariant P (step epoch epochOk) holds folded
+  split at rest
+  · cases rest; exact kept
+  · rename_i late
+    obtain ⟨_, _, rest⟩ := bind_ok_iff.mp rest
+    split at rest
+    · cases rest; exact kept
+    · refine foldlM_ok_invariant P (fun current entry next h written => ?_) kept rest
+      obtain ⟨⟨placed, activation⟩, churn, set⟩ := bind_ok_iff.mp written
+      exact refill (Nat.le_of_not_lt late) current entry.1 entry.2 (_, _) next h
+        (liftAccessor_ok.mp churn) (liftAccessor_ok.mp set)
 
 /-- The registry updates keep the sizes. -/
 theorem sameSizes_processRegistryUpdates {config : Config}
     (computed : processRegistryUpdates config state = .ok after) : SameSizes state after := by
   by_cases electra : .pectra ≤ fork
-  · exact processRegistryUpdates_invariant_of_electra electra (SameSizes state)
+  · refine processRegistryUpdates_invariant_of_electra electra (SameSizes state)
       (fun _ _ _ _ _ sizes step => sizes.trans (sameSizes_updateRegistryEntryElectra step))
-      (SameSizes.refl state) computed
+      ?_ (SameSizes.refl state) computed
+    intro _ current v i placed next sizes churn set
+    obtain ⟨run, rfl⟩ := computeConsolidationEpochAndUpdateChurn_steps churn
+    have written := sameSizes_setValidatorAt set
+    exact sizes.trans written
   obtain ⟨updated, _, updatedOk, _, activated⟩ :=
     processRegistryUpdates_ok_of_lt_electra (Nat.lt_of_not_le electra) computed
   have first := foldlM_ok_rel SameSizes SameSizes.refl SameSizes.trans
