@@ -670,6 +670,31 @@ theorem accountable_safety_signed {g x a b : ForkedBeaconState preset}
     · exact .inr (.inl hashes)
   · exact .inr (.inr collides)
 
+/-- When both runs end before PQ, signed accountable safety needs only the BLS assumptions. -/
+theorem accountable_safety_signed_of_beforePq {g x a b : ForkedBeaconState preset}
+    (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
+    (ha : a.fork < .pq) (hb : b.fork < .pq)
+    (parameters : Parameters preset) (genesis : Genesis config checks g)
+    (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
+    (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
+    (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
+    (conflict : Conflict (shared.append left) (shared.append right)
+      a.state.finalizedCheckpoint b.state.finalizedCheckpoint)
+    {signed : BLSPubkey → ByteArray → Prop}
+    (aggregate : checks.AggregateSoundOn
+      (· ∈ aggregateCalls (shared.append left) ∪ aggregateCalls (shared.append right)) signed)
+    (single : checks.VerifySoundOn
+      (· ∈ verifyCalls (shared.append left) ∪ verifyCalls (shared.append right)) signed) :
+    Models.stake (effectiveWeight x.state) (unslashedKeys x.state) ≤
+        3 * Models.stake (effectiveWeight x.state)
+          (signedConflictKeys config g.state.genesisValidatorsRoot signed x) +
+        2 * max (derivedDrift b.state.finalizedCheckpoint.epoch.toNat left)
+          (derivedDrift b.state.finalizedCheckpoint.epoch.toNat right) ∨
+      HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects) ∨
+      SigningEvidence (shared.append left) (shared.append right) :=
+  accountable_safety_signed shared left right parameters genesis enoughA enoughB ordered conflict
+    aggregate (xmssVoteSoundOn_before (shared.append left) (shared.append right) ha hb signed) single
+
 /-- Direct accountable safety, for the keys that signed conflicting objects, in its one-third form.
 
 The signers of conflicting objects hold at least a third of the unslashed active stake at `x`.
