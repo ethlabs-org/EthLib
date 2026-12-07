@@ -233,10 +233,11 @@ def attestation_data(slot: int, block_root: bytes, target_epoch: int) -> bytes:
 
 
 def indexed_attestation(indices: tuple[int, ...], data: bytes) -> bytes:
-    """A PQ indexed attestation with an empty proof."""
+    """A PQ indexed attestation with one zero signature per signer."""
     return container(
         [("attesting_indices", None), ("data", 128), ("proof", None)],
-        {"attesting_indices": b"".join(struct.pack("<Q", i) for i in indices), "data": data},
+        {"attesting_indices": b"".join(struct.pack("<Q", i) for i in indices),
+         "data": data, "proof": bytes(1556 * len(indices))},
     )
 
 
@@ -316,7 +317,7 @@ def test_double_vote_at_target_epoch(pq_state: bytes, target_epoch: int) -> None
     # The proposer is not slashed, so it pays no penalty.
     assert proposer not in INDICES
     slashing = attester_slashing(pre.slot, target_epoch, (b"\x01" * 32, b"\x02" * 32))
-    # The suite makes no STARK proof, so the checks accept every proof.
+    # Disabling signature checks still requires one signature per index.
     post = read_state(
         consensus.process_operation(
             PRESET, "pq", "attester_slashing", pre_bytes, slashing, verify=False
@@ -359,7 +360,7 @@ def test_double_vote_at_target_epoch(pq_state: bytes, target_epoch: int) -> None
 
 
 def test_double_vote_with_the_checks_on(pq_state: bytes) -> None:
-    # The BLS checks reject every STARK proof, so the first attestation is invalid.
+    # The zero XMSS signatures do not authenticate the first attestation.
     slashing = attester_slashing(read_state(pq_state).slot, 0, (b"\x01" * 32, b"\x02" * 32))
     with raises(
         consensus.TransitionError, "EthLib.Consensus.TransitionError.invalidIndexedAttestation 1"
