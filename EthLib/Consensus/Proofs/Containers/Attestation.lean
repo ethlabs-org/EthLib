@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Containers.Attestation
 public import EthLib.Consensus.Proofs.Containers.Misc
+public import EthLib.Serialization.Proofs.Ssz.Typed.Choice
 public import EthLib.Serialization.Proofs.Ssz.Typed.ForkKind
 public import EthLib.Serialization.Proofs.Ssz.Typed.Since
 public import EthLib.Serialization.Proofs.Ssz.Type.Legality
@@ -40,6 +41,10 @@ theorem Attestation.names_nodup : (Attestation.names fork).Nodup := by
   have all : (["aggregation_bits", "data", "signature", "committee_bits"] : List String).Nodup :=
     by decide
   exact all.sublist ((List.Sublist.refl _).append (sinceNames_sublist _))
+
+-- Before PQ the signature is a BLS signature, and from PQ a byte list; both are lawful.
+instance : LawfulSszType (AttestationSignature preset fork) :=
+  inferInstanceAs (LawfulSszType (if .pq ≤ fork then _ else _))
 
 -- The bit vector of committees needs at least one committee in a slot.
 --
@@ -108,11 +113,12 @@ theorem IndexedAttestation.upgradeToGloas_spec (pre : IndexedAttestation preset 
 theorem IndexedAttestation.upgradeToGloas_injective :
     Function.Injective (IndexedAttestation.upgradeToGloas (preset := preset)) := by
   intro a b same
+  have indices := congrArg (fun x => x.attestingIndices.data) same
+  have data := congrArg IndexedAttestation.data same
+  have signature := congrArg IndexedAttestation.signature same
   obtain ⟨⟨indicesA, boundA⟩, dataA, signatureA⟩ := a
   obtain ⟨⟨indicesB, boundB⟩, dataB, signatureB⟩ := b
-  simp only [IndexedAttestation.upgradeToGloas, IndexedAttestation.mk.injEq,
-    ForkList.mk.injEq] at same
-  obtain ⟨indices, data, signature⟩ := same
+  simp only [IndexedAttestation.upgradeToGloas] at indices data signature
   subst indices data signature
   rfl
 

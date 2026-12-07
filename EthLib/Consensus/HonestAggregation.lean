@@ -127,11 +127,13 @@ def getAttestationData (state : BeaconState preset fork) (headRoot : Root) (head
 
 A validator does not broadcast an aggregate without a signature.
 
-It fails on an empty list, and on a signature that does not decode. -/
-def getAggregateSignature (attestations : List (Attestation preset fork)) :
+It fails on an empty list, and on a signature that does not decode.
+
+Only before PQ, since XMSS signatures do not aggregate. -/
+def getAggregateSignature (before : fork < .pq) (attestations : List (Attestation preset fork)) :
     Except BlsError (Option BLSSignature) :=
   -- The aggregate of their signatures, in order, or none at the point at infinity.
-  blsAggregateSignatures (attestations.map (·.signature)).toArray
+  blsAggregateSignatures (attestations.map (·.signature.bls before)).toArray
 
 /-- Before Electra: the attestation of a validator, with the one bit of its seat in its committee.
 
@@ -153,7 +155,8 @@ def constructAttestation (config : Config) (state : BeaconState preset fork)
     -- The signature of the data at its target epoch.
     let signature ← getAttestationSignature config state data key
     return {
-      aggregationBits := ⟨bits, fun _ => bound⟩, data, signature
+      aggregationBits := ⟨bits, fun _ => bound⟩, data
+      signature := .ofBls (Nat.lt_trans before (by decide)) signature
       committeeBits := fun electra => absurd electra (Nat.not_le_of_lt before) }
   -- More bits than the limit are an error.
   else throw (.tooManyBits bits.size (maxAttesters preset fork))
@@ -206,10 +209,11 @@ def constructAggregate (state : BeaconState preset fork) (before : fork < .pectr
       -- The signature is the aggregate of the signatures of `A`, in order.
       --
       -- At the point at infinity there is no aggregate.
-      let some signature ← (getAggregateSignature (first :: rest)).mapError .bls
+      have beforePq : fork < .pq := Nat.lt_trans before (by decide)
+      let some signature ← (getAggregateSignature beforePq (first :: rest)).mapError .bls
         | throw .aggregateAtInfinity
       return {
-        aggregationBits := ⟨bits, fun _ => bound⟩, data, signature
+        aggregationBits := ⟨bits, fun _ => bound⟩, data, signature := .ofBls beforePq signature
         committeeBits := fun electra => absurd electra (Nat.not_le_of_lt before) }
 
 /-- From Electra: the aggregate of the single attestations of a committee that vote for some data.
@@ -226,8 +230,10 @@ It fails when an attester holds no seat in the committee.
 
 Before Gloas it fails when the committee exceeds the limit of an attestation.
 
-It fails when the aggregate signature is the point at infinity. -/
-def constructAggregateOfSingleAttestations (state : BeaconState preset fork)
+It fails when the aggregate signature is the point at infinity.
+
+Only before PQ, since XMSS signatures do not aggregate. -/
+def constructAggregateOfSingleAttestations (state : BeaconState preset fork) (before : fork < .pq)
     (data : AttestationData) (committeeIndex : CommitteeIndex)
     (singles : List SingleAttestation) : Except ValidatorDutyError (Attestation preset fork) := do
   -- The committee index `i` is below `MAX_COMMITTEES_PER_SLOT`.
@@ -256,7 +262,7 @@ def constructAggregateOfSingleAttestations (state : BeaconState preset fork)
             (same.map (·.signature)).toArray).mapError .bls | throw .aggregateAtInfinity
           -- The committee bits set only bit `i`.
           return {
-            aggregationBits := ⟨bits, bound⟩, data, signature
+            aggregationBits := ⟨bits, bound⟩, data, signature := .ofBls before signature
             committeeBits := fun _ =>
               ⟨Vector.ofFn fun index : Fin preset.MAX_COMMITTEES_PER_SLOT.toNat =>
                 index.val.toUInt64 == committeeIndex⟩ }
