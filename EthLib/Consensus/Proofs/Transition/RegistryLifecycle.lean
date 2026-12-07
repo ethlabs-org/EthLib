@@ -1768,6 +1768,32 @@ theorem registryLifecycle_upgradeNext {pre : ForkedBeaconState preset}
   · obtain ⟨_, _, rfl⟩ := computed
     exact (Nat.lt_irrefl _ beforePq).elim
 
+/-- The successful upgrade to PQ keeps the size of the registry and each selected signer whole.
+
+It starts from Heze.
+
+Each other validator may get new epochs from `upgradePqValidator`. -/
+theorem upgradeNext_pq_selected {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (computed : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork) :
+    ∃ heze : BeaconState preset .hegota, pre = ⟨.hegota, heze⟩ ∧
+      post.val.state.validators.data.size = heze.validators.data.size ∧
+      ∀ (i : Nat) (v : Validator), heze.validators.data[i]? = some v →
+        (pqSignerIndices config.MAX_ACTIVE_VALIDATORS heze (pqRegisteredIndices heze)).contains i =
+          true →
+        post.val.state.validators.data[i]? = some v := by
+  obtain ⟨heze, rfl, ok⟩ := upgradeNext_validators_of_pq computed pq
+  obtain ⟨size, role⟩ := computeValidators_spec ok
+  refine ⟨heze, rfl, size, fun i v found selected => ?_⟩
+  obtain ⟨hi, read⟩ := Array.getElem?_eq_some_iff.mp found
+  have ho : i < post.val.state.validators.data.size := size ▸ hi
+  have step := role i hi ho
+  dsimp only at step
+  rw [selected] at step
+  have same := upgradePqValidator_eq step
+  simp only [ite_true] at same
+  rw [Array.getElem?_eq_getElem ho, same, read]
+
 /-- Every step of a chain that ends before PQ keeps the lifecycle of the validators. -/
 theorem RegistryLifecycle.chainStep {first last : ForkedBeaconState preset}
     (step : ChainStep config checks first last) (beforePq : last.fork < .pq) :
