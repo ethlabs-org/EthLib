@@ -44,3 +44,33 @@ From PQ, `getActiveValidatorIndices` and `getActiveValidatorIndicesChecked` use 
 - **Callers:** `SyncCommitteesReachable:34` passes the key hypothesis and must state it for the narrowed guard.
 - **Checks:** as above.
 - **Review:** pending an independent review.
+
+## Epoch records without the reserve rewards
+
+- **Declarations:** `EpochStage.Edge.records`, `EpochStage.records_other_of_mem` and `EpochTrace.records`, in `Proofs/Transition/RegistryLifecycle`.
+- **Before:** the three excluded six stages: the rewards, the registry, slashings, both pending stages and effective balances.
+- **After:** they also exclude `.reserveRewards`, as the seventh stage. The conclusion is unchanged: the validators, balances, pending consolidations, deposit carry and slot are kept.
+- **Reason:** at PQ the reserve rewards raise balances, so a stage claim that keeps the balances is false for that stage. The other four fields are still kept by the reserve rewards at every fork.
+- **Callers:** each caller now proves a seventh `stage ≠ .reserveRewards` conjunct. The private `retained_stage` in `Apriori/Penalties` keeps its six-conjunct premise, which `funding_before_of` and `funding_epoch_of` require; it takes `fork < .pq` and reads the reserve rewards as the identity before PQ. The other external callers of the three declarations are not yet migrated.
+- **Checks:** the three declarations elaborate; `RegistryLifecycle` still fails later at its PQ lifecycle sites, so no importer is checked.
+- **Review:** box review approved the seventh exclusion for the five-field records only; this commit awaits review.
+
+## Registry lifecycle before PQ
+
+- **Declarations:** `registryLifecycle_processWithdrawalRequest`, `registryLifecycle_processParentExecutionPayload`, `registryLifecycle_processBlock`, `registryLifecycle_processRegistryUpdates`, `EpochStage.Edge.registryLifecycle`, `registryLifecycle_processEpoch`, `registryLifecycle_advanceSlot`, `registryLifecycle_upgradeNext`, `RegistryLifecycle.chainStep`, `Run.registryLifecycle` and `processWithdrawalRequest_epochs_unassigned`, in `Proofs/Transition/RegistryLifecycle`.
+- **Before:** each held at every fork, and `registryLifecycle_upgradeNext` covered every upgrade.
+- **After:** each takes `fork < .pq`; the upgrade, chain step and run forms take it of their last state. `EpochStage.Edge.exitQueue` keeps its statement at every fork.
+- **Counterexample:** at PQ the registry refill and a top-up readmit a replaced validator, whose assigned activation `moveToActiveValidator` overwrites; a reserve exit rewrites an exit equal to its withdrawable epoch; and `upgradePqValidator` clears an assigned activation or moves an assigned exit. The kernel controls are in workbench#2 comment 7495618102.
+- **Callers:** a caller before PQ passes its `fork < .pq`, for example from `fork < .glamsterdam`. A caller at PQ needs a PQ relation; for the epoch stages it is the finite-exit relation, which is not part of this entry.
+- **Checks:** `lake build EthLib.Consensus.Proofs.Transition.RegistryLifecycle` passes; the callers in other modules are not migrated.
+- **Review:** pending.
+
+## Validators with an assigned exit at every fork
+
+- **Declarations:** new `FiniteExitLifecycle` (with `refl` and `trans`), `RegistryLifecycle.finiteExit` and `EpochStage.Edge.finiteExitLifecycle`, in `Proofs/Transition/RegistryLifecycle`.
+- **Before:** an epoch stage kept the assigned epochs of every validator through `EpochStage.Edge.registryLifecycle`, which now holds only before PQ.
+- **After:** every epoch stage, at every fork, keeps the registry size and both assigned epochs of each validator whose exit is assigned.
+- **Reason:** at PQ the refill and the admissions of the pending deposits write activations only of validators with no exit: a refill candidate has no exit, and an admission writes the activation of its entrant, which is a new validator or such a candidate, and only the eligibility of the outgoing signer.
+- **Callers:** an epoch reader that needs only validators with an assigned exit, such as the sources of the pending consolidations, can read this relation at PQ.
+- **Checks:** `lake build --wfail EthLib.Consensus.Proofs.Transition.RegistryLifecycle` passes.
+- **Review:** pending.

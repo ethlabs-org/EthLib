@@ -355,7 +355,7 @@ theorem processEpoch_trace {config : Config} {checks : SignatureChecks}
     EpochTrace (action config checks) epochStages state after :=
   run_ok_iff.mp ((processEpoch_eq_run config checks state).symm.trans computed)
 
-/-- The stages before the builder payments are the first eight stages of the schedule. -/
+/-- The stages before the builder payments are the first nine stages of the schedule. -/
 theorem stagesBefore_payments : stagesBefore .payments = prefixStages := rfl
 
 /-- Before a fork, a trace of stages that all start at that fork or later ends where it starts. -/
