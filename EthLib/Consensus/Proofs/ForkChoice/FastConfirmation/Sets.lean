@@ -29,11 +29,14 @@ variable {preset : Preset} {fork : Fork}
 
 namespace Store
 
-/-- The members of some committees that are active in a source of balances. -/
+/-- The members of some committees that are active in a source of balances.
+
+Activity is that of the fork of the source, as the store reads it. -/
 def activeMembers (balanceSource : BeaconState preset fork)
     (participants : Std.TreeSet ValidatorIndex) : Finset ValidatorIndex :=
-  participants.toList.toFinset.filter
-    (isActiveAt balanceSource (getCurrentEpoch balanceSource) ·.toNat)
+  participants.toList.toFinset.filter fun v =>
+    (balanceSource.validators.data[v.toNat]?.map
+      (isActiveValidatorAtFork fork · (getCurrentEpoch balanceSource))).getD false
 
 /-- A validator is an active member of some committees when it is one of them, held by the source.
 
@@ -42,10 +45,22 @@ theorem mem_activeMembers {balanceSource : BeaconState preset fork}
     {participants : Std.TreeSet ValidatorIndex} {v : ValidatorIndex} :
     v ∈ activeMembers balanceSource participants ↔ v ∈ participants ∧ ∃ validator,
       balanceSource.validators.data[v.toNat]? = some validator ∧
-        isActiveValidator validator (getCurrentEpoch balanceSource) = true := by
+        isActiveValidatorAtFork fork validator (getCurrentEpoch balanceSource) = true := by
   rw [activeMembers, Finset.mem_filter, List.mem_toFinset, Std.TreeSet.mem_toList]
   refine and_congr_right fun _ => ?_
-  cases found : balanceSource.validators.data[v.toNat]? <;> simp [isActiveAt, found]
+  cases found : balanceSource.validators.data[v.toNat]? <;> simp
+
+/-- A supporter of a node is held by the state, active there at its fork. -/
+private theorem activeAtFork_of_mem_supportersOf {store : Store preset fork}
+    {state : BeaconState preset fork} {node : ForkChoiceNode} {v : ValidatorIndex}
+    (within : state.RegistryWithinLimit) (member : v ∈ store.supportersOf state node) :
+    ∃ validator, state.validators.data[v.toNat]? = some validator ∧
+      isActiveValidatorAtFork fork validator (getCurrentEpoch state) = true := by
+  simp only [supportersOf, List.mem_toFinset, List.mem_map, List.mem_filter] at member
+  obtain ⟨⟨index, gwei⟩, ⟨inside, -⟩, rfl⟩ := member
+  obtain ⟨validator, found, active, -⟩ :=
+    (mem_unslashedActiveBalances_iff within).mp (List.mem_map.mpr ⟨_, inside, rfl⟩)
+  exact ⟨validator, found, active⟩
 
 variable (store : Store preset fork)
 
@@ -285,9 +300,8 @@ theorem lt_two_mul_honest_supportersOf_of_isOneConfirmed {J : Set ValidatorIndex
         {v ∈ store.supportersOf balanceSource ⟨root, .pending⟩ | v ∈ J} := by
   refine lt_two_mul_honest_supportersOf_of_weighed within slotOk blockOk parentOk boostOk firstOk
     lastOk maximumOk discountOk adversaryOk rangeOk confirmed
-    (fun v member => Finset.mem_filter.mpr ⟨List.mem_toFinset.mpr
-      (Std.TreeSet.mem_toList.mpr (supportersIn v member)),
-        isActiveAt_of_mem_supportersOf within member⟩)
+    (fun v member => mem_activeMembers.mpr
+      ⟨supportersIn v member, activeAtFork_of_mem_supportersOf within member⟩)
     (fun found foundOk => ?_)
     (fun weight weightOk => stake_le_computeCommitteeWeightBetweenSlots participantsOk weightOk
       fun v member => mem_activeMembers.mp member) aligned increment dishonest byzantine
@@ -357,10 +371,12 @@ theorem lt_two_mul_honest_supportersOf_of_covered {J : Set ValidatorIndex}
         {v ∈ store.supportersOf balanceSource ⟨root, .pending⟩ | v ∈ J} :=
   lt_two_mul_honest_supportersOf_of_weighed within slotOk blockOk parentOk boostOk firstOk lastOk
     maximumOk discountOk adversaryOk rangeOk confirmed
-    (fun _ member => List.mem_toFinset.mpr (mem_getActiveValidatorIndices_of_isActiveAt
-      (isActiveAt_of_mem_supportersOf within member)))
-    (fun _ _ _ member => List.mem_toFinset.mpr (mem_getActiveValidatorIndices_of_isActiveAt
-      (Finset.mem_filter.mp member).2))
+    (fun _ member => List.mem_toFinset.mpr (by
+      obtain ⟨_, found, active⟩ := activeAtFork_of_mem_supportersOf within member
+      exact mem_getActiveValidatorIndices_of_atFork found active))
+    (fun _ _ _ member => List.mem_toFinset.mpr (by
+      obtain ⟨-, _, found, active⟩ := mem_activeMembers.mp member
+      exact mem_getActiveValidatorIndices_of_atFork found active))
     (fun _ weightOk => stake_le_computeCommitteeWeightBetweenSlots_of_covered covered weightOk)
     aligned increment dishonest byzantine
 
@@ -404,7 +420,7 @@ theorem mem_parentVotersOf {balanceSource : BeaconState preset fork}
       -- The source holds it, not slashed and active in the epoch of that source.
       (∃ validator, balanceSource.validators.data[v.toNat]? = some validator ∧
         validator.slashed = false ∧
-        isActiveValidator validator (getCurrentEpoch balanceSource) = true) ∧
+        isActiveValidatorAtFork fork validator (getCurrentEpoch balanceSource) = true) ∧
       -- The store does not know it to equivocate.
       v ∉ store.equivocatingIndices ∧
       -- Its latest message supports the parent's pending node, or the node the block builds on.

@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.Transition.StateTransition
 public import EthLib.Consensus.Proofs.Transition.Upgrade
 public import EthLib.Consensus.Transition.ForkBoundary
+import EthLib.Consensus.Proofs.Transition.UpgradePq
 
 /-!
 # Proofs: the state transition across a fork boundary
@@ -197,6 +198,142 @@ theorem stateTransitionAcross_of_before {fork : Fork} {engine : ExecutionEngine 
 
 /-! ## The invariant across fork boundaries -/
 
+/-- The PQ assignment of one validator keeps its exit no later than its withdrawability. -/
+private theorem upgradePqValidator_exitsOrdered {epoch delay : Epoch} {signer registered : Bool}
+    {v w : Validator} (ok : upgradePqValidator epoch delay signer registered v = .ok w)
+    (holds : v.exitEpoch ≤ v.withdrawableEpoch) : w.exitEpoch ≤ w.withdrawableEpoch := by
+  cases signer <;> cases registered <;>
+    simp only [upgradePqValidator, Bool.false_eq_true, ite_false, ite_true, pure, Except.pure,
+      Except.ok.injEq] at ok <;> try (subst ok; exact holds)
+  cases active : (isActiveValidator v epoch && v.exitEpoch == FAR_FUTURE_EPOCH &&
+      hasExecutionWithdrawalCredential v) <;>
+    simp only [active, Bool.false_eq_true, ite_false, ite_true, Except.ok.injEq] at ok
+  · -- An exiting validator exits by the fork epoch and becomes withdrawable no earlier.
+    have := UInt64.le_iff_toNat_le.mp holds
+    cases slashed : v.slashed
+    · by_cases fit : epoch.toNat + delay.toNat < 2 ^ 64 <;>
+        simp [slashed, liftAccessor, liftArith, Uint64.addChecked, fit, Except.mapError, bind,
+          Except.bind] at ok
+      subst ok
+      have sum := Uint64.toNat_add_of_lt fit
+      simp only [UInt64.min_def]
+      split <;> split <;>
+        simp_all only [UInt64.le_iff_toNat_le, Nat.not_le] <;> omega
+    · simp [slashed, bind, Except.bind] at ok
+      subst ok
+      simp only [UInt64.min_def]
+      split <;> simp_all only [UInt64.le_iff_toNat_le, Nat.not_le] <;> omega
+  · subst ok
+    exact holds
+
+/-- A successful upgrade to PQ keeps the fields of the state that an upgrade frame reads.
+
+The fork version moves to PQ at the current epoch. -/
+private theorem upgradeToPq_kept {pre : BeaconState preset .hegota}
+    {after : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok after) :
+    after.slot = pre.slot ∧ after.finalizedCheckpoint = pre.finalizedCheckpoint ∧
+      after.previousJustifiedCheckpoint = pre.previousJustifiedCheckpoint ∧
+      after.currentJustifiedCheckpoint = pre.currentJustifiedCheckpoint ∧
+      after.justificationBits = pre.justificationBits ∧ after.blockRoots = pre.blockRoots ∧
+      after.genesisValidatorsRoot = pre.genesisValidatorsRoot ∧
+      after.forkVersions =
+        ⟨pre.forkVersions.currentVersion, config.PQ_FORK_VERSION, getCurrentEpoch pre⟩ ∧
+      (after.previousEpochParticipation (by decide)).data =
+        (pre.previousEpochParticipation (by decide)).data ∧
+      (after.currentEpochParticipation (by decide)).data =
+        (pre.currentEpochParticipation (by decide)).data ∧
+      after.nextWithdrawalValidatorIndex (by decide) =
+        pre.nextWithdrawalValidatorIndex (by decide) ∧
+      after.nextWithdrawalBuilderIndex (by decide) = pre.nextWithdrawalBuilderIndex (by decide) ∧
+      (after.builders (by decide)).data = (pre.builders (by decide)).data ∧
+      (after.pendingPartialWithdrawals (by decide)).data =
+        (pre.pendingPartialWithdrawals (by decide)).data := by
+  unfold upgradeToPq at computed
+  rw [bind_ok_iff] at computed
+  obtain ⟨validators, -, computed⟩ := computed
+  dsimp only at computed
+  split at computed
+  · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure,
+      Except.ok.injEq] at computed
+    obtain ⟨_, -, _, -, rfl⟩ := computed
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  · simp [liftSsz, Except.mapError, bind, Except.bind] at computed
+
+/-- The upgrade from Heze to PQ is an upgrade frame.
+
+It changes only the epochs of each validator, and carries the balances and the queues. -/
+private theorem upgradeFrame_upgradeToPq {pre : BeaconState preset .hegota}
+    {after : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok after) :
+    UpgradeFrame config pre after := by
+  have assigned := upgradeToPq_validators computed
+  obtain ⟨size, each⟩ := computeValidators_spec assigned
+  have kept := computeValidators_kept assigned
+  obtain ⟨slot, finalized, previousJustified, currentJustified, bits, blockRoots, root, versions,
+    previousFlags, currentFlags, sweep, builderSweep, builders, partials⟩ :=
+    upgradeToPq_kept computed
+  -- The public keys stay at their positions.
+  have keys : validatorKeys after = validatorKeys pre :=
+    List.ext_getElem (by simp [validatorKeys, size]) fun position inNew inOld => by
+      simp only [validatorKeys, List.getElem_map, Array.getElem_toList]
+      exact (kept position (by simpa [validatorKeys] using inOld)
+        (by simpa [validatorKeys] using inNew)).1
+  exact {
+    forward := by decide
+    slot := slot
+    finalized := finalized
+    previousJustified := previousJustified
+    currentJustified := currentJustified
+    justificationBits := bits
+    blockRoots := blockRoots
+    genesisValidatorsRoot := root
+    previousVersion := by rw [versions]
+    currentVersion := by rw [versions]; rfl
+    registryGrows := Nat.le_of_eq size.symm
+    pubkeysPrefix := keys ▸ List.prefix_refl _
+    pubkeysDistinct := by
+      unfold PubkeysDistinct
+      exact fun distinct => keys ▸ distinct
+    balancesMatch := by
+      unfold BalancesMatch
+      rw [upgradeToPq_balances computed, size]
+      exact id
+    exitsOrdered := fun holds validator member => by
+      obtain ⟨position, inNew, rfl⟩ := Array.mem_iff_getElem.mp member
+      exact upgradePqValidator_exitsOrdered (each position (size ▸ inNew) inNew)
+        (holds _ (Array.getElem_mem _))
+    aligned := fun _ holds validator member => by
+      obtain ⟨position, inNew, rfl⟩ := Array.mem_iff_getElem.mp member
+      rw [(kept position (size ▸ inNew) inNew).2.2.1]
+      exact holds _ (Array.getElem_mem _)
+    -- Both lists of flags carry over as the same sequences.
+    flags := fun _ current position flagged => by
+      obtain ⟨flags, found, set⟩ := flagged
+      refine ⟨flags, ?_, set⟩
+      cases current <;>
+        simp only [recentParticipation, Bool.false_eq_true, ↓reduceIte, previousFlags,
+          currentFlags] at found ⊢ <;> exact found
+    slashed := fun position => by
+      unfold slashedFlagAt
+      by_cases inOld : position < pre.validators.data.size
+      · have inNew : position < after.validators.data.size := size ▸ inOld
+        rw [Array.getElem?_eq_getElem inNew, Array.getElem?_eq_getElem inOld]
+        simp [(kept position inOld inNew).2.2.2]
+      · rw [Array.getElem?_eq_none (by omega), Array.getElem?_eq_none (by omega)]
+    sweepStartInside := fun holds _ => by
+      rw [sweep, size]
+      exact holds (by decide)
+    builderSweepStartInside := fun holds _ => by
+      rw [builderSweep, builders]
+      exact holds (by decide)
+    partialWithdrawalsInside := fun holds _ entry member => by
+      rw [partials] at member
+      rw [size]
+      exact holds (by decide) entry member
+    registryIndexable := fun holds => by
+      unfold BeaconState.RegistryIndexable at holds ⊢
+      rw [size]
+      exact holds }
+
 /-- Each upgrade is an upgrade frame. -/
 theorem upgradeFrame_upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
@@ -228,6 +365,10 @@ theorem upgradeFrame_upgradeNext {pre : ForkedBeaconState preset}
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
     exact upgradeFrame_upgradeToHeze upgraded
+  case hegota =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    exact upgradeFrame_upgradeToPq upgraded
   all_goals
     simp only [upgradeNext] at computed
     cases computed
@@ -255,6 +396,9 @@ theorem upgradeNext_validators_size_eq {s : ForkedBeaconState preset}
   · obtain ⟨_, upgraded, rfl⟩ := ok
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     rfl
+  · obtain ⟨_, upgraded, rfl⟩ := ok
+    -- The PQ upgrade assigns one validator to each position of the old registry.
+    exact (computeValidators_spec (upgradeToPq_validators upgraded)).1
 
 /-- An upgrade keeps the invariant and the finalized checkpoint. -/
 theorem upgradeNext_invariant {pre : ForkedBeaconState preset}
@@ -426,7 +570,9 @@ theorem processUpgrades_eq_of_window {z z' : ForkedBeaconState preset}
                    | done
                    | (obtain ⟨_, -, rfl⟩ := nextOk; exact Nat.le_refl _)
                    | (obtain ⟨_, -, rfl⟩ := nextOk
-                      exact Nat.le_of_lt (by decide : Fork.glamsterdam < Fork.hegota)))
+                      exact Nat.le_of_lt (by decide : Fork.glamsterdam < Fork.hegota))
+                   | (obtain ⟨_, -, rfl⟩ := nextOk
+                      exact Nat.le_of_lt (by decide : Fork.glamsterdam < Fork.pq)))
         exact absurd (Nat.lt_of_le_of_lt (Nat.le_trans reached later) early) (Nat.lt_irrefl _)
       · cases ok
         exact Nat.le_refl _
