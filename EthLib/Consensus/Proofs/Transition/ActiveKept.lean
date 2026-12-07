@@ -1396,6 +1396,148 @@ private theorem forkActiveKept_of_marks {bound : Epoch} (active : ActiveKept bou
     rw [a, e, same]
 
 
+private theorem marksKept_processBlockHeader {block : BeaconBlock preset fork}
+    (computed : processBlockHeader state block = .ok after) : MarksKept state after := by
+  obtain ⟨_, _, rfl⟩ := processBlockHeader_eq computed
+  exact MarksKept.of_data
+
+private theorem marksKept_processRandao {body : BeaconBlockBody preset fork}
+    (computed : processRandao config checks state body = .ok after) : MarksKept state after := by
+  obtain ⟨_, rfl⟩ := processRandao_eq computed
+  exact MarksKept.of_data
+
+private theorem marksKept_processEth1Data {before : fork < .hegota}
+    {body : BeaconBlockBody preset fork}
+    (computed : processEth1Data before state body = .ok after) : MarksKept state after := by
+  obtain ⟨_, _, rest⟩ := processEth1Data_eq computed
+  rw [← rest]
+  exact MarksKept.of_data
+
+private theorem marksKept_processAttestation {attestation : Attestation preset fork}
+    {parentSlot : Slot}
+    (computed : processAttestation config checks state parentSlot attestation = .ok after) :
+    MarksKept state after :=
+  MarksKept.of_data (by rw [(processAttestation_registry computed).1])
+
+private theorem marksKept_processVoluntaryExit {signed : SignedVoluntaryExit}
+    (computed : processVoluntaryExit config checks state signed = .ok after) :
+    MarksKept state after :=
+  marksKept_initiateValidatorExit (processVoluntaryExit_initiates computed)
+
+private theorem marksKept_processBlsToExecutionChange {signed : SignedBLSToExecutionChange}
+    (computed : processBlsToExecutionChange config checks state signed = .ok after) :
+    MarksKept state after := by
+  obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok computed
+  exact MarksKept.setValidator run.validatorOk run.nextOk rfl rfl
+
+private theorem marksKept_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubkey}
+    {withdrawalCredentials : Bytes32} {amount : Gwei}
+    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount = .ok after) :
+    MarksKept state after :=
+  MarksKept.push (addValidatorToRegistry_validators_eq_push computed)
+
+private theorem marksKept_processDeposit {before : fork < .hegota} {deposit : Deposit}
+    (computed : processDeposit config checks before state deposit = .ok after) :
+    MarksKept state after := by
+  obtain ⟨_, _, next, _, applied⟩ := processDeposit_ok computed
+  refine (MarksKept.of_data (state := state)
+    (after := { state with eth1DepositIndex := fun _ => next })).trans ?_
+  unfold applyDeposit at applied
+  split at applied
+  · unfold applyDepositElectra at applied
+    split at applied
+    · simp only [bind_ok_iff] at applied
+      obtain ⟨_, _, applied⟩ := applied
+      split at applied
+      · simp only [bind_ok_iff, liftAccessor_ok] at applied
+        obtain ⟨_, added, pushed⟩ := applied
+        obtain ⟨_, rfl⟩ := addPendingDeposit_eq pushed
+        exact (marksKept_addValidatorToRegistry added).trans MarksKept.of_data
+      · cases applied
+        exact MarksKept.refl _
+    · obtain ⟨_, rfl⟩ := addPendingDeposit_eq (liftAccessor_ok.mp applied)
+      exact MarksKept.of_data
+  · rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+    · exact MarksKept.refl _
+    · exact marksKept_increaseBalance raised
+    · exact marksKept_addValidatorToRegistry added
+
+private theorem marksKept_processExecutionRequests {body : BeaconBlockBody preset fork}
+    {electra : .pectra ≤ fork ∧ fork < .glamsterdam}
+    (computed : processExecutionRequests config state body electra = .ok after) :
+    MarksKept state after := by
+  simp only [processExecutionRequests, bind_ok_iff, ← Array.foldlM_toList] at computed
+  obtain ⟨_, depositsOk, _, withdrawalsOk, consolidationsOk⟩ := computed
+  exact (MarksKept.foldlM (fun _ _ _ ok => marksKept_processDepositRequest ok) depositsOk).trans <|
+    (MarksKept.foldlM (fun _ _ _ ok => marksKept_processWithdrawalRequest ok) withdrawalsOk).trans <|
+    MarksKept.foldlM (fun _ _ _ ok => marksKept_processConsolidationRequest ok) consolidationsOk
+
+private theorem marksKept_processOperations {body : BeaconBlockBody preset fork}
+    {parentSlot : Slot}
+    (computed : processOperations config checks state body parentSlot = .ok after) :
+    MarksKept state after := by
+  unfold processOperations at computed
+  split at computed
+  · obtain ⟨run, rfl⟩ := processOperationsGloas_steps computed
+    rw [run.result_eq_changed]
+    exact (MarksKept.foldlM (fun _ _ _ ok => marksKept_processProposerSlashing ok)
+      run.proposerSlashedOk).trans <|
+      (MarksKept.foldlM (fun _ _ _ ok => marksKept_processAttesterSlashing ok)
+        run.attesterSlashedOk).trans <|
+      (MarksKept.foldlM (fun _ _ _ ok => marksKept_processAttestation ok)
+        run.attestedOk).trans <|
+      (MarksKept.foldlM (fun _ _ _ ok => marksKept_processVoluntaryExit ok)
+        run.exitedOk).trans <|
+      MarksKept.foldlM (fun _ _ _ ok => marksKept_processBlsToExecutionChange ok) run.changedOk
+  simp only [bind_ok_iff, ensure_ok_iff, ← Array.foldlM_toList] at computed
+  obtain ⟨_, _, _, _, _, proposersOk, _, attestersOk, _, attestedOk, _, depositedOk, exited,
+    exitsOk, changed, changesOk, requestsOk⟩ := computed
+  have changes : MarksKept exited changed := by
+    unfold processBlsToExecutionChanges at changesOk
+    split at changesOk
+    · rw [← Array.foldlM_toList] at changesOk
+      exact MarksKept.foldlM (fun _ _ _ ok => marksKept_processBlsToExecutionChange ok) changesOk
+    · simp only [pure, Except.pure, Except.ok.injEq] at changesOk
+      exact changesOk ▸ MarksKept.refl _
+  have requests : MarksKept changed after := by
+    split at requestsOk
+    · exact marksKept_processExecutionRequests requestsOk
+    · simp only [pure, Except.pure, Except.ok.injEq] at requestsOk
+      exact requestsOk ▸ MarksKept.refl _
+  exact (MarksKept.foldlM (fun _ _ _ ok => marksKept_processProposerSlashing ok)
+    proposersOk).trans <|
+    (MarksKept.foldlM (fun _ _ _ ok => marksKept_processAttesterSlashing ok) attestersOk).trans <|
+    (MarksKept.foldlM (fun _ _ _ ok => marksKept_processAttestation ok) attestedOk).trans <|
+    (MarksKept.foldlM (fun _ _ _ ok => marksKept_processDeposit ok) depositedOk).trans <|
+    (MarksKept.foldlM (fun _ _ _ ok => marksKept_processVoluntaryExit ok) exitsOk).trans <|
+    changes.trans requests
+
+private theorem marksKept_processBlock {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state block = .ok after) :
+    MarksKept state after := by
+  obtain ⟨_, last, started, operatedOk, -, synced⟩ := processBlock_operationsInput computed
+  have head := started.step_of MarksKept MarksKept.refl (fun one two => one.trans two)
+    (fun _ ok => marksKept_processParentExecutionPayload ok)
+    (fun ok => marksKept_processBlockHeader ok) (fun _ ok => marksKept_processBlockExecution ok)
+    (fun ok => marksKept_processRandao ok) (fun _ ok => marksKept_processEth1Data ok)
+  have tail : MarksKept last after := by
+    split at synced
+    · obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
+      exact MarksKept.of_data
+    · cases synced
+      exact MarksKept.refl _
+  exact head.trans <| (marksKept_processOperations operatedOk).trans tail
+
+/-- At every fork, a block keeps membership in the active indices, in each epoch up to the current
+epoch plus `MAX_SEED_LOOKAHEAD`.
+
+A block keeps the activation and eligibility epochs of each validator it had, and its ordinary
+activity. -/
+theorem forkActiveKept_processBlock {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state block = .ok after) :
+    ForkActiveKept (activityFixedEpoch state) state after :=
+  forkActiveKept_of_marks (stepKeeps_processBlock computed).2.2 (marksKept_processBlock computed)
+
 /-- A step of a block before its attestations.
 
 It is a block frame, and it never shrinks the registry.
@@ -1741,7 +1883,7 @@ private theorem chainSteps_kept {first last : ForkedBeaconState preset}
 
 At PQ the upgrade assigns new epochs, as `upgradeNext_validators_of_pq` states, and a refill gives a
 replaced signer a later activation. -/
-theorem ChainStep.activeKept {forked after : ForkedBeaconState preset}
+theorem ChainStep.activeKept_of_beforePq {forked after : ForkedBeaconState preset}
     (step : ChainStep config checks forked after) (beforePq : after.fork < .pq) :
     ActiveKept (activityFixedEpoch forked.state) forked.state after.state :=
   (chainStep_kept step).2.1 beforePq
@@ -1750,7 +1892,7 @@ theorem ChainStep.activeKept {forked after : ForkedBeaconState preset}
 start.
 
 That is the current epoch of its start plus `MAX_SEED_LOOKAHEAD`. -/
-theorem activeKept_of_chainSteps {first last : ForkedBeaconState preset}
+theorem activeKept_of_chainSteps_of_beforePq {first last : ForkedBeaconState preset}
     (steps : Relation.ReflTransGen (ChainStep config checks) first last)
     (beforePq : last.fork < .pq) :
     ActiveKept (activityFixedEpoch first.state) first.state last.state :=
