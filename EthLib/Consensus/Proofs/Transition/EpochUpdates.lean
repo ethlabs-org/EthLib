@@ -219,6 +219,28 @@ theorem updatedEffectiveBalance_band {largest balance effectiveBalance result : 
       have := Nat.min_eq_left le
       omega
 
+/-- An update capped at the effective balance keeps it, when the balance is at least that much.
+
+From PQ the cap of an unscheduled reserve validator is its effective balance, and so is the cap of a
+replaced validator that is not exiting.
+
+The effective balance need not be a whole number of increments. -/
+theorem updatedEffectiveBalance_frozen (bands : preset.IncrementWithinUpwardBand)
+    {balance effective result : Gwei} (above : effective ≤ balance)
+    (computed : updatedEffectiveBalance preset effective balance effective = .ok result) :
+    result = effective := by
+  obtain ⟨positive, narrow⟩ := bands
+  have aboveNat := UInt64.le_iff_toNat_le.mp above
+  rcases updatedEffectiveBalance_split computed with ⟨rfl, -, -⟩ | ⟨rfl, below | over⟩
+  · rfl
+  · omega
+  · -- The balance leaves the band above, so its rounded value is above the effective balance.
+    apply UInt64.toNat_inj.mp
+    rw [toNat_min_rounded (preset := preset)]
+    have := Nat.mod_lt balance.toNat positive
+    have := Nat.mod_le balance.toNat preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+    omega
+
 /-- The increment of the mainnet preset is positive and at most its upward band. -/
 theorem Preset.incrementWithinUpwardBand_mainnet : Preset.mainnet.IncrementWithinUpwardBand := by
   decide
