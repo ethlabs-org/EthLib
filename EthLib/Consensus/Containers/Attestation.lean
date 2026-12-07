@@ -207,4 +207,17 @@ instance : SszType SingleAttestation :=
     (fun (committeeIndex, attesterIndex, data, signature) =>
       ⟨committeeIndex, attesterIndex, data, signature⟩)
 
+/-- From PQ: a subnet vote carries one XMSS signature. -/
+structure SingleAttestationPq where
+  committeeIndex : CommitteeIndex
+  attesterIndex : ValidatorIndex
+  data : AttestationData
+  signature : XMSSSignature
+
+instance : SszType SingleAttestationPq :=
+  .container ["committee_index", "attester_index", "data", "signature"]
+    (fun a => (a.committeeIndex, a.attesterIndex, a.data, a.signature))
+    (fun (committeeIndex, attesterIndex, data, signature) =>
+      ⟨committeeIndex, attesterIndex, data, signature⟩)
+
 end EthLib.Consensus

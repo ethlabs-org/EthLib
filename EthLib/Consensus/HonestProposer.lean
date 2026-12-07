@@ -321,6 +321,48 @@ def computeOnChainAggregate (electra : .pectra ≤ fork ∧ fork < .pq)
           committees.contains index.val.toUInt64⟩ }
   else throw (.tooManyBits bits.size (maxAttesters preset fork))
 
+/-- PQ `compute_block_attestations`. The caller supplies includable singles in priority order.
+
+The signature limit here counts singles only; the block check also counts slashing evidence. -/
+def computeBlockAttestations (config : Config) (checks : SignatureChecks)
+    (state : BeaconState preset .pq) (singles : List SingleAttestationPq) :
+    Except ProposerError (Array (Attestation preset .pq)) := do
+  let mut groups : Array (Root × AttestationData × List SingleAttestationPq) := #[]
+  let mut count := 0
+  for s in singles do
+    if count == preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat then break
+    let epoch := computeEpochAtSlot preset s.data.slot
+    if s.committeeIndex ≥ getCommitteeCountPerSlot state epoch then continue
+    let committee ← (getBeaconCommittee state s.data.slot s.committeeIndex).mapError .accessor
+    if !committee.contains s.attesterIndex then continue
+    let domain ← (getDomain config state DOMAIN_BEACON_ATTESTER (some s.data.target.epoch)).mapError
+      .accessor
+    let root ← (computeSigningRoot s.data domain).mapError .ssz
+    if !checks.xmssVerify (getValidatorXmssPubkey state (by decide) s.attesterIndex)
+        root s.signature then continue
+    let dataRoot ← (SszType.hashTreeRoot s.data).mapError .ssz
+    if let some i := groups.findFinIdx? (fun g => g.1 == dataRoot) then
+      let (key, data, members) := groups[i]
+      if members.any (fun m => m.attesterIndex == s.attesterIndex) then continue
+      groups := groups.set i (key, data, s :: members)
+    else
+      if groups.size == preset.MAX_ATTESTATIONS_ELECTRA.toNat then continue
+      groups := groups.push (dataRoot, s.data, [s])
+    count := count + 1
+  groups.mapM fun (_, data, members) => do
+    let committees := sortedSet (members.map (·.committeeIndex))
+    let mut bits := #[]
+    for i in committees do
+      let committee ← (getBeaconCommittee state data.slot i).mapError .accessor
+      bits := bits ++ committee.map (fun v => members.any (fun m => m.attesterIndex == v))
+    let ordered := members.mergeSort fun a b => a.attesterIndex ≤ b.attesterIndex
+    let bytes := ordered.foldl (fun acc s => acc ++ s.signature.toArray) #[]
+    if h : bytes.size ≤ preset.MAX_VALIDATORS_PER_COMMITTEE.toNat *
+        preset.MAX_COMMITTEES_PER_SLOT.toNat * XMSS_SIGNATURE_SIZE.toNat then
+      return ⟨⟨bits, nofun⟩, data, (⟨bytes, h⟩ : XMSSSignatures preset),
+        fun _ => ⟨Vector.ofFn fun i => committees.contains i.val.toUInt64⟩⟩
+    else throw (.tooManyBits members.length (maxAttesters preset .pq))
+
 /-! ## The sync aggregate -/
 
 /-- From Altair: the sync aggregate of a block, from the contributions of some subcommittees.
