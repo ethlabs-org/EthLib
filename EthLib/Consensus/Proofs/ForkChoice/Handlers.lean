@@ -1823,12 +1823,65 @@ theorem onPayloadAttestationMessage_from_block {checks checks' : SignatureChecks
 
 The validator holds at least one position in the committee of that slot.
 
-At each of its positions, the store then holds both values of the vote for that block.
+At each of its positions inside the votes that the store holds for that block, each map then holds
+its value of the vote.
 
-The votes that the store held for that block must have a seat for each member of the committee.
-
-A vote at a position past their end changes nothing. -/
+A position past the end of the votes of a map is not written there. -/
 theorem onPayloadAttestationMessage_votes {checks : SignatureChecks}
+    {gloas : .glamsterdam ≤ fork} {message : PayloadAttestationMessage} {isFromBlock : Bool}
+    {state : BeaconState preset fork} {after : Store preset fork}
+    (found : store.blockStates[message.data.beaconBlockRoot]? = some state)
+    (same : message.data.slot = state.slot)
+    (accepted : store.onPayloadAttestationMessage config checks gloas message isFromBlock =
+      .ok after) :
+    ∃ ptc timeliness availability, getPtc config state gloas message.data.slot = .ok ptc ∧
+      ptcPositions ptc message.validatorIndex ≠ [] ∧
+      (after.payloadTimelinessVote gloas)[message.data.beaconBlockRoot]? = some timeliness ∧
+      (after.payloadDataAvailabilityVote gloas)[message.data.beaconBlockRoot]? =
+        some availability ∧
+      ∀ position ∈ ptcPositions ptc message.validatorIndex,
+        (position.val < timeliness.size →
+          timeliness[position.val]? = some (some message.data.payloadPresent)) ∧
+        (position.val < availability.size →
+          availability[position.val]? = some (some message.data.blobDataAvailable)) := by
+  unfold onPayloadAttestationMessage at accepted
+  rw [bind_ok_iff] at accepted
+  obtain ⟨_, stateOk, accepted⟩ := accepted
+  rw [blockState_ok_iff, found, Option.some.injEq] at stateOk
+  subst stateOk
+  simp only [same, ne_eq, not_true_eq_false, ↓reduceIte, bind_ok_iff, mapError_ok_iff] at accepted
+  obtain ⟨ptc, ptcOk, accepted⟩ := accepted
+  -- A validator without a position fails.
+  split at accepted
+  · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at accepted
+  rename_i notEmpty
+  have nonempty : ptcPositions ptc message.validatorIndex ≠ [] := by
+    intro empty
+    simp [empty] at notEmpty
+  -- Both kinds of vote end with the same record of the votes.
+  replace accepted :
+      store.recordPtcVotes gloas message.data (ptcPositions ptc message.validatorIndex) =
+        .ok after := by
+    split at accepted
+    · exact accepted
+    · split at accepted
+      · simp only [bind_ok_iff] at accepted
+        obtain ⟨_, -, accepted⟩ := accepted
+        exact accepted
+      · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at accepted
+  unfold recordPtcVotes at accepted
+  simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at accepted
+  obtain ⟨timeliness, -, availability, -, rfl⟩ := accepted
+  refine ⟨ptc, setPtcVotes timeliness (ptcPositions ptc message.validatorIndex)
+    message.data.payloadPresent, setPtcVotes availability
+    (ptcPositions ptc message.validatorIndex) message.data.blobDataAvailable,
+    same ▸ ptcOk, nonempty, by simp, by simp, fun position mem =>
+    ⟨fun inside => setPtcVotes_get_of_mem mem (by rwa [size_setPtcVotes] at inside),
+      fun inside => setPtcVotes_get_of_mem mem (by rwa [size_setPtcVotes] at inside)⟩⟩
+
+/-- An accepted vote sets its values at each of its positions, when the store held a seat for each
+member of the committee in both maps. -/
+theorem onPayloadAttestationMessage_votes_of_sized {checks : SignatureChecks}
     {gloas : .glamsterdam ≤ fork} {message : PayloadAttestationMessage} {isFromBlock : Bool}
     {state : BeaconState preset fork} {after : Store preset fork}
     (found : store.blockStates[message.data.beaconBlockRoot]? = some state)
