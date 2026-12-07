@@ -125,8 +125,9 @@ With reward readers `fa1ba951e`, the full Totality `EffectiveBalances` and `Regi
 At `84a2b0922`, `processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap` exposes the fold equation with the cap on the validator entering the pass.
 `updatedEffectiveBalance_frozen` proves a successful update leaves the effective balance unchanged when it equals the cap, the balance is at least that cap, and the preset satisfies `IncrementWithinUpwardBand`.
 Neither lemma needs a change to the voter or block theorem.
-Both passed isolated Lean checks using only standard axioms; neither enclosing module passed on this ref.
-The build stopped in `EpochRewards` for the first lemma and `PayloadTimeliness` for the second.
+On the local test merge `c4de195f9` with reward readers `fa1ba951e`, the owner built the full Totality `EffectiveBalances` and `Registry` targets with `--wfail`.
+Both `_eq_sweepCap` and `_eq` use only the three standard axioms.
+The frozen-cap lemma passed only an isolated Lean check; its enclosing `EpochUpdates` build stopped in `PayloadTimeliness`.
 
 The 23 caller sites on the review base are:
 
@@ -139,6 +140,17 @@ All four `EffectiveKept` callers quantify over arbitrary forks.
 `effective_origin_slot` and `balanceDrift_band_update` need the split of the actual update, not the legacy cap.
 For `balanceDrift_reference_update` and `balanceDrift_escape_update`, the reference bound against the withdrawal cap does not imply the same bound against the reserve cap.
 This is a proof gap, not a counterexample to either caller.
+
+### Registry totality for generic configurations
+
+`processRegistryUpdates_total_of_electra` gains `fork < .pq` after its Electra lower bound; its success and post-state conclusions stay unchanged.
+The old premises require a nonzero exit churn quotient, not a nonzero consolidation churn quotient.
+At slot 0 with an empty mainnet-preset PQ registry and ceiling 5, every old premise holds when only `CONSOLIDATION_CHURN_LIMIT_QUOTIENT` is changed to zero.
+The PQ update cannot return a state because computing consolidation churn divides by zero.
+The [Lean witness](https://ampcode.com/artifacts/pq-registryelectra-totality-concrete-counterexample-lean-d228ccee-cff1-4358-9ea5-14bd9b00effd) also proves the same state succeeds under the unmodified mainnet configuration.
+Both standard configurations have nonzero consolidation quotients; no PQ totality theorem for them follows from this control.
+No replacement PQ refill theorem is checked.
+The callers are `Totality/EpochElectra:310` and `Totality/EpochExits:345`; the restriction does not establish that either caller must change its statement.
 
 ### Active indices and fork-indexed data
 
@@ -186,6 +198,18 @@ Each of the following checked component proofs now takes `.altair ≤ fork ∧ f
 
 Consumers that handle blocks across forks must split on the presence of the aggregate; this domain change does not provide a PQ light-client replacement.
 
+The following readers replace `.altair ≤ fork` with `.altair ≤ fork ∧ fork < .pq` to match their operations; their conclusions otherwise stay unchanged:
+
+- `EpochBaseLaws.processSyncAggregate` and `frame_processSyncAggregate` describe successful aggregate processing.
+- `EpochBaseLaws.processSyncCommitteeUpdates`, `frame_processSyncCommitteeUpdates`, `processSyncCommitteeUpdates_inside`, `processSyncCommitteeUpdates_current`, `processSyncCommitteeUpdates_next` and `sameSizes_processSyncCommitteeUpdates` describe the sync committee update.
+  The two `SyncCommitteeProvenance` readers at lines 654 and 910 have not been checked in their module.
+
+`processBlock_operationsInput` remains all-fork: its last conjunct tests `.altair ≤ fork ∧ fork < .pq` rather than `.altair ≤ fork` and returns the state after operations when there is no aggregate.
+Readers include `RegisteredValidators`, `EffectiveKept`, `Totality.EffectiveBlock`, `Totality.ExitsBlock`, `RegistryLifecycle`, `LivenessVotes`, `PinDriftBound.Keys` and `HonestBlock`.
+The four `EpochParticipation` declarations at `11b4abfe7` passed their full module check on `1b5cfee6f` with only standard axioms.
+The five `Invariants` changes at `0873eeb9e` removed the sync diagnostics, but the module did not build.
+The Opus author's independent cross-family review is pending.
+
 ### Properties retained and limits of the checks
 
 - `depositRequestsStartIndex_processDepositRequest_of_fusaka` still covers PQ without a new premise: from Heze onward the state has no start-index field.
@@ -196,5 +220,31 @@ Consumers that handle blocks across forks must split on the presence of the aggr
   The original-index exit claim is retained, but a checked refill or top-up step is not a full deposit-batch or whole-stage proof.
   Successful re-entry can also change the consolidation queue; it refutes the unchanged-queue frame, not exit coverage.
 
-Before recording a new pre-PQ restriction as checked, identify the concrete failing PQ case, have a reviewer confirm it and list the affected readers.
-A weaker conclusion, a different new premise or a theorem that still holds at PQ needs separate approval.
+### Fork-aware draw contracts
+
+The [sync witnesses](https://ampcode.com/artifacts/pq-synccommittee-totality-unconditional-counterexamples-lean-968c9f13-26e1-44de-bda0-f2359105e8eb) and [proposer and PTC witnesses](https://ampcode.com/artifacts/pq-lookahead-ptc-totality-decision-record-lean-witnesses-16a02612-9329-4584-b4d6-aa3ebf435a4d) distinguish empty candidates from arithmetic room.
+An unslashed validator at the draw cap, activated at 0 and replaced at 3, passes ordinary activity at epoch 5 but cannot sign at PQ.
+The Opus proof owners and independent Astra reviewer agree on these changes; agreement does not imply a downstream build.
+
+- `mem_getEligibleValidatorIndices_of_active`, `SyncDrawEnds.of_atCap` and `ProposersDrawEnd.of_atCap`: the activity witness changes from `isActiveValidator v epoch` to `isActiveValidatorAtFork fork v epoch`.
+  The new theorem covers PQ; the before-PQ activity equivalence recovers the old premise for earlier forks.
+- `getActiveValidatorIndices_eq_of_eq`, `SyncDrawEnds.of_eq`, `ProposersDrawEnd.of_eq`, `ProposersDrawable.of_eq`, `slotCommitteeMembers_eq_of_eq`, `PtcDrawsEnd.of_eq` and `PtcDrawable.of_eq`: the comparison now requires `.pq ≤ fork' ↔ .pq ≤ fork` in addition to the prior hypotheses.
+  Equal registries need not select equal indices or preserve draw success across the PQ boundary; the witnesses include successful Heze controls.
+- `PtcDrawsEnd`: the selection count is `ptcSize preset fork` instead of `preset.PTC_SIZE`, as in the actual committee draw.
+- `PtcDrawsEnd.of_atCap`: the sufficient room bound uses `(ptcSize preset fork).toNat * registrySize < 2^64` instead of `preset.PTC_SIZE.toNat * registrySize < 2^64`.
+  The old bound suffices on mainnet and minimal, not for arbitrary preset sizes; this does not refute termination when the new bound fails.
+
+Affected readers include `EpochDraws.proposers`, `EpochDrawsEnd.ptc`, their draw-totality consumers in `Totality/RunHypotheses`, and the two transports at `Totality/Upgrades:73,249`.
+The caller stack is for dependency testing, not evidence that these modules build.
+
+### Epoch-stage expiry obligation under review
+
+`EpochStepLaws` has no expiry field on the integration base.
+The proposed additional obligation is `∀ state (pq : .pq ≤ fork), R state (processPreregistrationExpiry state pq)`.
+The old fields allow equality of the preregistration lists as the relation; expiry can remove expired entries.
+The proposal preserves `epochEdge` at PQ without requiring preservation across arbitrary list writes.
+It affects the mutator and block frames, the conjunction constructor, and the step or frame laws in `PendingConsolidations`, `BlockCredits`, `EpochExits`, `RegistryLoad`, `FlagsActive`, `RegisteredDeposits`, `DepositCarryCore`, `BlockLedger`, `BuilderDebtSlots` and `EffectiveFall`.
+Independent review and downstream checks are pending.
+
+Each public statement change requires a checked counterexample or a clear reason and agreement from an independent reviewer of the other model family.
+Record the old and new statement, reason, replacement and affected callers; prefer retaining PQ coverage and using existing laws.
