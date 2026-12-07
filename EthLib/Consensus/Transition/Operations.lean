@@ -682,8 +682,8 @@ def processBlsToExecutionChanges (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (body : BeaconBlockBody preset fork) :
     Except TransitionError (BeaconState preset fork) :=
   -- From Capella each change of the block, in order.
-  if capella : .shapella ≤ fork then
-    (body.blsToExecutionChanges capella).data.foldlM (processBlsToExecutionChange config checks)
+  if during : .shapella ≤ fork ∧ fork < .pq then
+    (body.blsToExecutionChanges during).data.foldlM (processBlsToExecutionChange config checks)
       state
   else pure state
 
@@ -709,26 +709,29 @@ def processOperationsGloas (config : Config) (checks : SignatureChecks)
         (.wrongDepositCount (body.deposits before).data.size 0)
     else pure ())
   have capella : .shapella ≤ fork := Nat.le_trans (by decide) gloas
-  let changes := (body.blsToExecutionChanges capella).data
-  let payloadAttestations := (body.payloadAttestations gloas).data
   -- Each list holds at most its limit per block, a check that EIP-7688 asks of a progressive list.
   checkCount body.proposerSlashings.data.size preset.MAX_PROPOSER_SLASHINGS
   checkCount body.attesterSlashings.data.size preset.MAX_ATTESTER_SLASHINGS_ELECTRA
   checkCount body.attestations.data.size preset.MAX_ATTESTATIONS_ELECTRA
   if .pq ≤ fork then
     checkCount (getAttestationSignatureCount body) preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK
-  checkCount body.voluntaryExits.data.size preset.MAX_VOLUNTARY_EXITS
-  checkCount changes.size preset.MAX_BLS_TO_EXECUTION_CHANGES
-  checkCount payloadAttestations.size preset.MAX_PAYLOAD_ATTESTATIONS
+  if before : fork < .pq then
+    checkCount (body.voluntaryExits before).data.size preset.MAX_VOLUNTARY_EXITS
+    checkCount (body.blsToExecutionChanges ⟨capella, before⟩).data.size preset.MAX_BLS_TO_EXECUTION_CHANGES
+    checkCount (body.payloadAttestations ⟨gloas, before⟩).data.size preset.MAX_PAYLOAD_ATTESTATIONS
   -- The proposer slashings, the attester slashings, then the attestations.
   let state ← body.proposerSlashings.data.foldlM (processProposerSlashing config checks) state
   let state ← body.attesterSlashings.data.foldlM (processAttesterSlashing config checks) state
   -- The attestations read the slot of the parent block, for their payload vote.
   let state ← body.attestations.data.foldlM (processAttestation config checks · parentSlot ·) state
   -- The voluntary exits and the changes of credentials follow, and the payload attestations last.
-  let state ← body.voluntaryExits.data.foldlM (processVoluntaryExit config checks) state
-  let state ← changes.foldlM (processBlsToExecutionChange config checks) state
-  payloadAttestations.foldlM (processPayloadAttestation config checks · gloas ·) state
+  if before : fork < .pq then
+    let state ← (body.voluntaryExits before).data.foldlM (processVoluntaryExit config checks) state
+    let state ← (body.blsToExecutionChanges ⟨capella, before⟩).data.foldlM
+      (processBlsToExecutionChange config checks) state
+    (body.payloadAttestations ⟨gloas, before⟩).data.foldlM
+      (processPayloadAttestation config checks · gloas ·) state
+  else pure state
 
 /-- The state after the operations of a block. -/
 def processOperations (config : Config) (checks : SignatureChecks)
@@ -749,7 +752,8 @@ def processOperations (config : Config) (checks : SignatureChecks)
     let state ←
       body.attestations.data.foldlM (processAttestation config checks · parentSlot ·) state
     let state ← deposits.foldlM (processDeposit config checks before) state
-    let state ← body.voluntaryExits.data.foldlM (processVoluntaryExit config checks) state
+    let state ← (body.voluntaryExits (Nat.lt_trans before (by decide))).data.foldlM
+      (processVoluntaryExit config checks) state
     -- From Capella the changes of BLS credentials follow.
     let state ← processBlsToExecutionChanges config checks state body
     -- From Electra the requests of the execution layer run last.

@@ -4,6 +4,7 @@ public import EthLib.Consensus.Builders
 public import EthLib.Consensus.Containers.Bid
 public import EthLib.Consensus.Transition.Basic
 public import EthLib.Consensus.Transition.Execution
+public import EthLib.Consensus.Xmss
 
 /-!
 # `Consensus.Transition.Payload`
@@ -55,10 +56,14 @@ def verifyExecutionPayloadBidSignature (config : Config) (checks : SignatureChec
     (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
     (signed : SignedExecutionPayloadBid preset fork) : Except TransitionError Bool := do
   -- The signature verifies under the key of the builder of the bid.
-  let builder ← liftAccessor (getBuilder state gloas signed.message.builderIndex)
   let signingRoot ← builderSigningRoot config state signed.message
-  return checks.verify builder.pubkey (packBytes signingRoot)
-    signed.signature
+  if pq : .pq ≤ fork then
+    let key ← liftAccessor (getBuilderXmssPubkey state (Nat.le_trans (by decide) pq)
+      signed.message.builderIndex)
+    return checks.xmssVerify key signingRoot (signed.xmssSignature pq)
+  else
+    let builder ← liftAccessor (getBuilder state gloas signed.message.builderIndex)
+    return checks.verify builder.pubkey (packBytes signingRoot) (signed.signature (Nat.lt_of_not_le pq))
 
 /-- The key that signs an envelope. -/
 def envelopeSignerKey (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
@@ -166,17 +171,27 @@ def bidPaymentPosition (preset : Preset) (slot : Slot) :
     return ⟨preset.SLOTS_PER_EPOCH.toNat + (slot % preset.SLOTS_PER_EPOCH).toNat, by
       have := toNat_mod_lt (i := slot) nonzero; omega⟩
 
+/-- Whether a bid carries the empty signature of a self-build.
+
+Before PQ it is the point at infinity, from PQ the leanXMSS signature of zero bytes only. -/
+def SignedExecutionPayloadBid.signatureEmpty (signed : SignedExecutionPayloadBid preset fork) :
+    Bool :=
+  -- Before PQ: the BLS point at infinity, as EIP-7732 specifies.
+  if before : fork < .pq then signed.signature before == Signatures.G2_POINT_AT_INFINITY
+  -- From PQ: the leanXMSS signature of zero bytes only.
+  else signed.xmssSignature (Nat.le_of_not_lt before) == Vector.replicate _ 0
+
 /-- The checks of the builder of a bid. -/
 def checkBidBuilder (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
     (signed : SignedExecutionPayloadBid preset fork) : Except TransitionError Unit := do
   let bid := signed.message
   let builder := bid.builderIndex
-  -- A self-built bid has a value of 0 and the point at infinity as its signature.
+  -- A self-built bid has a value of 0 and the empty signature.
   --
   -- EIP-7732 specifies it.
   if builder = BUILDER_INDEX_SELF_BUILD then
-    ensure (bid.value = 0 ∧ signed.signature = Signatures.G2_POINT_AT_INFINITY)
+    ensure (bid.value = 0 ∧ signed.signatureEmpty = true)
       (.selfBuildBidPaid bid.value)
   else
     -- Otherwise the builder is active.
