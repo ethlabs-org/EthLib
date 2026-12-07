@@ -34,14 +34,11 @@ def getTotalReserveBalance (state : BeaconState preset fork) : Except AccessorEr
     let some validator := state.validators.data[index.toNat]? | throw (.indexOutOfRange index)
     liftArith (Base.Uint64.addChecked sum validator.effectiveBalance)) 0
 
-/-- PQ `is_scheduled_validator`: activation is assigned, but has not arrived. -/
-def isScheduledValidator (validator : Validator) (epoch : Epoch) : Bool :=
-  epoch < validator.activationEpoch && validator.activationEpoch < FAR_FUTURE_EPOCH
-
-/-- Active and scheduled validators occupy seats until their exit epoch. -/
+/-- Before exit, a validator holds a seat if it was not replaced and its activation is set. -/
 def hasSeatValidator (validator : Validator) (epoch : Epoch) : Bool :=
   if validator.exitEpoch ≤ epoch then false
-  else isActiveValidator validator epoch || isScheduledValidator validator epoch
+  else if validator.activationEpoch < validator.activationEligibilityEpoch then false
+  else validator.activationEpoch != FAR_FUTURE_EPOCH
 
 /-- The name of `hasSeatValidator` before the PQ deposit changes. -/
 abbrev holdsPlace := hasSeatValidator
