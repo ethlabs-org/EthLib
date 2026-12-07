@@ -264,16 +264,24 @@ variable {fork : Fork} {s u t : BeaconState preset fork}
 
 Once its exit is set, its withdrawable epoch only rises, and moves only when it is slashed.
 
-Its slashed flag and its exit epoch are read from the frame and the registry lifecycle. -/
+Its slashed flag is read from the frame. -/
 structure Later (old w : Validator) : Prop where
   activation : w.activationEpoch = old.activationEpoch
   withdrawable : old.exitEpoch ≠ FAR_FUTURE_EPOCH →
     old.withdrawableEpoch ≤ w.withdrawableEpoch ∧
       (w.slashed = true ∨ w.withdrawableEpoch = old.withdrawableEpoch)
 
+/-- One validator later inside an epoch, which also keeps its exit epoch once set. -/
+structure Stays (old w : Validator) : Prop extends Later old w where
+  exit : old.exitEpoch ≠ FAR_FUTURE_EPOCH → w.exitEpoch = old.exitEpoch
+
 /-- Every validator is later than itself. -/
 private theorem Later.refl (v : Validator) : Later v v :=
   ⟨rfl, fun _ => ⟨UInt64.le_refl _, .inr rfl⟩⟩
+
+/-- Every validator stays itself. -/
+private theorem Stays.refl (v : Validator) : Stays v v :=
+  ⟨.refl v, fun _ => rfl⟩
 
 /-- The withdrawable epoch of one validator over two steps.
 
@@ -296,50 +304,130 @@ private theorem withdrawable_trans {a b c : Validator}
     · exact .inl (slashed flag)
     · exact .inr (same'.trans same)
 
-/-- Two later steps make one, given the exit kept by the first and the slash kept by the second. -/
-private theorem Later.trans {a b c : Validator} (one : Later a b) (two : Later b c)
-    (exit : a.exitEpoch ≠ FAR_FUTURE_EPOCH → b.exitEpoch = a.exitEpoch)
-    (slashed : b.slashed = true → c.slashed = true) : Later a c where
+/-- Two steps that stay make one, given the slash kept by the second. -/
+private theorem Stays.trans {a b c : Validator} (one : Stays a b) (two : Stays b c)
+    (slashed : b.slashed = true → c.slashed = true) : Stays a c where
   activation := two.activation.trans one.activation
-  withdrawable := withdrawable_trans one.withdrawable two.withdrawable exit slashed
+  withdrawable := withdrawable_trans one.withdrawable two.withdrawable one.exit slashed
+  exit far := (two.exit (by rw [one.exit far]; exact far)).trans (one.exit far)
 
-/-- A later registry inside an epoch keeps each old validator later.
+/-- From PQ, what a reserve exit at its index leaves of a validator.
 
-Its new validators are not activated. -/
+The reserve guard passes only for a validator with no activation epoch.
+
+The exit writes `E + 1` into both its exit and withdrawable epochs, and later steps keep them
+unless it is slashed.
+
+This is the state after, not a witness that a request authorized the exit. -/
+structure Retired (old w : Validator) : Prop where
+  activation : w.activationEpoch = old.activationEpoch
+  -- The guard holds only for a validator never activated, and the steps keep that.
+  unassigned : old.activationEpoch = FAR_FUTURE_EPOCH
+  assigned : w.exitEpoch ≠ FAR_FUTURE_EPOCH
+  -- Unslashed, it withdraws at its exit epoch.
+  withdrawable : w.slashed = false → w.withdrawableEpoch = w.exitEpoch
+
+/-- A retired validator after a later step, which keeps the slash, stays retired. -/
+private theorem Retired.later {a b c : Validator} (one : Retired a b) (two : Stays b c)
+    (slashed : b.slashed = true → c.slashed = true) : Retired a c where
+  activation := two.activation.trans one.activation
+  assigned := by rw [two.exit one.assigned]; exact one.assigned
+  unassigned := one.unassigned
+  withdrawable unslashed := by
+    have kept : b.slashed = false := by
+      cases flag : b.slashed
+      · rfl
+      · rw [slashed flag] at unslashed; cases unslashed
+    rcases (two.withdrawable one.assigned).2 with flag | same
+    · rw [flag] at unslashed; cases unslashed
+    · rw [same, one.withdrawable kept, two.exit one.assigned]
+
+/-- A step from one validator to another: later, or retired from PQ. -/
+private theorem activation_of_step {a b : Validator} {pq : Prop}
+    (step : Stays a b ∨ (pq ∧ Retired a b)) : b.activationEpoch = a.activationEpoch := by
+  rcases step with stays | ⟨-, retired⟩
+  · exact stays.activation
+  · exact retired.activation
+
+/-- A later registry inside an epoch keeps each old validator later with its exit, or from PQ
+retires it.
+
+It keeps each old position, and its new validators are not activated. -/
 structure Lives (s t : BeaconState preset fork) : Prop where
+  size_le : s.validators.data.size ≤ t.validators.data.size
   later : ∀ (index : ℕ) old w, s.validators.data[index]? = some old →
-    t.validators.data[index]? = some w → Later old w
+    t.validators.data[index]? = some w → Stays old w ∨ (.pq ≤ fork ∧ Retired old w)
   fresh : ∀ (index : ℕ) w, s.validators.data[index]? = none →
     t.validators.data[index]? = some w → w.activationEpoch = FAR_FUTURE_EPOCH
 
-/-- The withdrawable epochs of a later registry. -/
-theorem Lives.withdrawableKept (lives : Lives s t) : WithdrawableKept s t :=
-  fun i v w found read far => (lives.later i v w found read).withdrawable far
+/-- Before PQ every old validator is later. -/
+theorem Lives.later_of_beforePq (lives : Lives s t) (beforePq : fork < .pq) {index : ℕ}
+    {old w : Validator} (found : s.validators.data[index]? = some old)
+    (read : t.validators.data[index]? = some w) : Stays old w :=
+  (lives.later index old w found read).resolve_right fun ⟨pq, _⟩ =>
+    absurd pq (Nat.not_le_of_lt beforePq)
+
+/-- An old validator with an activation epoch is later, at every fork.
+
+Only a validator with no activation epoch can retire. -/
+theorem Lives.later_of_activation (lives : Lives s t) {index : ℕ} {old w : Validator}
+    (found : s.validators.data[index]? = some old) (read : t.validators.data[index]? = some w)
+    (assigned : old.activationEpoch ≠ FAR_FUTURE_EPOCH) : Stays old w :=
+  (lives.later index old w found read).resolve_right fun ⟨_, retired⟩ =>
+    assigned retired.unassigned
+
+/-- At every fork, the withdrawable epoch of an old validator with an activation epoch.
+
+Once its exit is set, its withdrawable epoch only rises, and moves only when it is slashed. -/
+theorem Lives.withdrawable_of_activation (lives : Lives s t) {index : ℕ} {old w : Validator}
+    (found : s.validators.data[index]? = some old) (read : t.validators.data[index]? = some w)
+    (assigned : old.activationEpoch ≠ FAR_FUTURE_EPOCH) (far : old.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    old.withdrawableEpoch ≤ w.withdrawableEpoch ∧
+      (w.slashed = true ∨ w.withdrawableEpoch = old.withdrawableEpoch) :=
+  (lives.later_of_activation found read assigned).withdrawable far
+
+/-- Before PQ, the withdrawable epochs of a later registry.
+
+From PQ a reserve exit can lower an assigned withdrawable epoch.
+
+`Lives.withdrawable_of_activation` holds at every fork. -/
+theorem Lives.withdrawableKept (lives : Lives s t) (beforePq : fork < .pq) :
+    WithdrawableKept s t :=
+  fun _ _ _ found read far => (lives.later_of_beforePq beforePq found read).withdrawable far
 
 /-- Every state lives on in itself. -/
 theorem Lives.refl (s : BeaconState preset fork) : Lives s s :=
-  ⟨fun _ old w found read => by rw [found, Option.some.injEq] at read; exact read ▸ .refl old,
+  ⟨Nat.le_refl _, fun _ old w found read => by
+    rw [found, Option.some.injEq] at read; exact .inl (read ▸ Stays.refl old),
     fun _ _ none found => by rw [none] at found; cases found⟩
 
 /-- Two later registries make one.
 
-The exits of the first come from the registry lifecycle.
-
 The slashes of the second come from its frame. -/
-theorem Lives.trans (one : Lives s u) (two : Lives u t) (life : RegistryLifecycle s u)
-    (slashed : SlashedPersistence u t) : Lives s t where
+theorem Lives.trans (one : Lives s u) (two : Lives u t) (slashed : SlashedPersistence u t) :
+    Lives s t where
+  size_le := Nat.le_trans one.size_le two.size_le
   later index old w found read := by
-    obtain ⟨middle, middleFound, kept⟩ := life.validators index old found
-    exact (one.later index old middle found middleFound).trans
-      (two.later index middle w middleFound read) kept.exitEpoch fun flag => by
-        obtain ⟨w', read', marked⟩ := slashed index middle middleFound flag
-        rw [read, Option.some.injEq] at read'
-        exact read' ▸ marked
+    have inside := Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp found).1 one.size_le
+    have middleFound := Array.getElem?_eq_getElem inside
+    -- The second step keeps each slash of the middle validator.
+    have keeps : u.validators.data[index].slashed = true → w.slashed = true := fun flag => by
+      obtain ⟨w', read', marked⟩ := slashed index _ middleFound flag
+      rw [read, Option.some.injEq] at read'
+      exact read' ▸ marked
+    rcases one.later index old _ found middleFound with first | ⟨pq, first⟩ <;>
+      rcases two.later index _ w middleFound read with second | ⟨pq', second⟩
+    · exact .inl (first.trans second keeps)
+    · exact .inr ⟨pq', ⟨second.activation.trans first.activation,
+        first.activation.symm.trans second.unassigned, second.assigned, second.withdrawable⟩⟩
+    · exact .inr ⟨pq, first.later second keeps⟩
+    · exact .inr ⟨pq, ⟨second.activation.trans first.activation, first.unassigned,
+        second.assigned, second.withdrawable⟩⟩
   fresh index w none found := by
     cases middle : u.validators.data[index]? with
     | none => exact two.fresh index w middle found
     | some m =>
-      rw [(two.later index m w middle found).activation]
+      rw [activation_of_step (two.later index m w middle found)]
       exact one.fresh index m none middle
 
 /-- A registry that keeps every old position lives on, when its new validators are not active. -/
@@ -347,9 +435,13 @@ private theorem Lives.of_prefix
     (same : ∀ (index : ℕ) old, s.validators.data[index]? = some old →
       t.validators.data[index]? = some old)
     (fresh : ∀ (index : ℕ) w, s.validators.data[index]? = none →
-      t.validators.data[index]? = some w → w.activationEpoch = FAR_FUTURE_EPOCH) : Lives s t :=
-  ⟨fun index old w found read => by
-    rw [same index old found, Option.some.injEq] at read; exact read ▸ .refl old, fresh⟩
+      t.validators.data[index]? = some w → w.activationEpoch = FAR_FUTURE_EPOCH) : Lives s t where
+  size_le := Nat.le_of_not_lt fun short => by
+    have kept := same _ _ (Array.getElem?_eq_getElem short)
+    simp at kept
+  later index old w found read := by
+    rw [same index old found, Option.some.injEq] at read; exact .inl (read ▸ Stays.refl old)
+  fresh := fresh
 
 /-- A state with the same validators lives on. -/
 theorem Lives.of_data (same : t.validators.data = s.validators.data) : Lives s t :=
@@ -359,33 +451,35 @@ theorem Lives.of_data (same : t.validators.data = s.validators.data) : Lives s t
 /-- A step before a state with the same validators. -/
 theorem Lives.of_data_left (same : u.validators.data = s.validators.data)
     (two : Lives u t) : Lives s t :=
-  ⟨fun index old w found => two.later index old w (by rw [same]; exact found),
+  ⟨by rw [← same]; exact two.size_le,
+    fun index old w found => two.later index old w (by rw [same]; exact found),
     fun index w none => two.fresh index w (by rw [same]; exact none)⟩
 
 /-- A step after a state with the same validators. -/
 theorem Lives.of_data_right (one : Lives s u)
     (same : t.validators.data = u.validators.data) : Lives s t :=
-  ⟨fun index old w found read => one.later index old w found (by rw [← same]; exact read),
+  ⟨by rw [same]; exact one.size_le,
+    fun index old w found read => one.later index old w found (by rw [← same]; exact read),
     fun index w none read => one.fresh index w none (by rw [← same]; exact read)⟩
 
-/-- A fold whose steps live on, keep the lifecycle and keep each slash, does all three. -/
+/-- A fold whose steps live on and keep each slash does both. -/
 private theorem Lives.foldlM {α ε : Type} {step : BeaconState preset fork → α → Except ε _}
-    (each : ∀ a x b, step a x = .ok b →
-      Lives a b ∧ RegistryLifecycle a b ∧ SlashedPersistence a b) {items : List α}
-    (computed : items.foldlM step s = .ok t) : Lives s t :=
-  (foldlM_ok_invariant (fun b => Lives s b ∧ RegistryLifecycle s b)
+    (each : ∀ a x b, step a x = .ok b → Lives a b ∧ SlashedPersistence a b) {items : List α}
+    (computed : items.foldlM step s = .ok t) : Lives s t ∧ SlashedPersistence s t :=
+  foldlM_ok_invariant (fun b => Lives s b ∧ SlashedPersistence s b)
     (fun _ _ _ before ok => by
-      obtain ⟨lives, life, slashed⟩ := each _ _ _ ok
-      exact ⟨before.1.trans lives before.2 slashed, before.2.trans life⟩)
-    ⟨Lives.refl s, .refl s⟩ computed).1
+      obtain ⟨lives, slashed⟩ := each _ _ _ ok
+      exact ⟨before.1.trans lives slashed, before.2.trans slashed⟩)
+    ⟨Lives.refl s, .refl s⟩ computed
 
-/-- Replacing a validator, read by its index, by one later than it. -/
-theorem Lives.setValidator {index : ValidatorIndex} {old validator : Validator}
+/-- Replacing a validator, read by its index, by one later than it or retired from it. -/
+private theorem Lives.setValidatorOr {index : ValidatorIndex} {old validator : Validator}
     (found : getValidator s index = .ok old) (set : s.setValidator index validator = .ok t)
-    (step : Later old validator) : Lives s t := by
+    (step : Stays old validator ∨ (.pq ≤ fork ∧ Retired old validator)) : Lives s t := by
   obtain ⟨inside, rfl⟩ := setValidator_ok set
   have read : s.validators.data[index.toNat]? = some old := getValidator_eq_ok_iff.mp found
-  refine ⟨fun other v w found' read' => ?_, fun other w none read' => ?_⟩
+  refine ⟨by simp [BeaconState.putValidator], fun other v w found' read' => ?_,
+    fun other w none read' => ?_⟩
   · simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
       Array.getElem?_set] at read'
     split at read'
@@ -395,7 +489,7 @@ theorem Lives.setValidator {index : ValidatorIndex} {old validator : Validator}
       cases Option.some.inj read'
       exact found' ▸ step
     · rw [found', Option.some.injEq] at read'
-      exact read' ▸ .refl v
+      exact .inl (read' ▸ .refl v)
   · simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
       Array.getElem?_set] at read'
     split at read'
@@ -406,6 +500,16 @@ theorem Lives.setValidator {index : ValidatorIndex} {old validator : Validator}
     · rw [none] at read'
       cases read'
 
+/-- Replacing a validator, read by its index, by one later than it with the same exit epoch.
+
+A write that copies the exit epoch proves that by `rfl`. -/
+theorem Lives.setValidator {index : ValidatorIndex} {old validator : Validator}
+    (found : getValidator s index = .ok old) (set : s.setValidator index validator = .ok t)
+    (step : Later old validator)
+    (exit : old.exitEpoch ≠ FAR_FUTURE_EPOCH → validator.exitEpoch = old.exitEpoch := by
+      intro; rfl) : Lives s t :=
+  Lives.setValidatorOr found set (.inl ⟨step, exit⟩)
+
 private theorem lives_initiateValidatorExit {index : ValidatorIndex}
     (computed : initiateValidatorExit config s index = .ok t) : Lives s t := by
   obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨far, queued, _, _, queue, _, set⟩⟩ :=
@@ -414,7 +518,7 @@ private theorem lives_initiateValidatorExit {index : ValidatorIndex}
   · have same := (exitQueue_validators_removed queue).1
     exact Lives.of_data_left (by rw [same]) <|
       Lives.setValidator ((getValidator_of_validators_eq same index).trans found) set
-        ⟨rfl, fun set => absurd far set⟩
+        ⟨rfl, fun set => absurd far set⟩ fun set => absurd far set
 
 private theorem lives_slashValidator {slashedIndex : ValidatorIndex}
     {whistleblowerIndex : Option ValidatorIndex}
@@ -441,8 +545,7 @@ private theorem lives_slashValidator {slashedIndex : ValidatorIndex}
     · exact ⟨x, read, flag⟩
   exact ((lives_initiateValidatorExit run.exitedOk).trans
     (Lives.setValidator run.validatorOk run.markedOk ⟨rfl, fun _ => ⟨later, .inl rfl⟩⟩)
-    (registryLifecycle_initiateValidatorExit run.exitedOk) slashed).of_data_right
-      (congrArg (·.data) same)
+    slashed).of_data_right (congrArg (·.data) same)
 
 theorem lives_processProposerSlashing {slashing : ProposerSlashing}
     (computed : processProposerSlashing config checks s slashing = .ok t) : Lives s t := by
@@ -459,12 +562,10 @@ private theorem lives_slashIfSlashable {step next : BeaconState preset fork × B
 theorem lives_processAttesterSlashing {slashing : AttesterSlashing preset fork}
     (computed : processAttesterSlashing config checks s slashing = .ok t) : Lives s t := by
   have folded := foldlM_slashIfSlashable_of_processAttesterSlashing computed
-  exact (foldlM_ok_invariant (fun step => Lives s step.1 ∧ RegistryLifecycle s step.1)
-    (fun _ _ _ before ok => ⟨before.1.trans (lives_slashIfSlashable ok) before.2
-        (.of_frame (frame_slashIfSlashable ok).toFrame),
-      before.2.trans (registryLifecycle_slashIfSlashable ok)⟩)
-    (show Lives s (s, false).1 ∧ RegistryLifecycle s (s, false).1 from
-      ⟨Lives.refl s, .refl s⟩) folded).1
+  exact foldlM_ok_invariant (fun step => Lives s step.1)
+    (fun _ _ _ before ok => before.trans (lives_slashIfSlashable ok)
+      (.of_frame (frame_slashIfSlashable ok).toFrame))
+    (show Lives s (s, false).1 from Lives.refl s) folded
 
 /-- A deposit keeps every old validator.
 
@@ -496,13 +597,100 @@ theorem lives_processVoluntaryExit {signed : SignedVoluntaryExit}
     (computed : processVoluntaryExit config checks s signed = .ok t) : Lives s t :=
   lives_initiateValidatorExit (processVoluntaryExit_initiates computed)
 
+/-- A reserve guard that passes at an epoch is before the exit, and finds no activation epoch.
+
+The exit and the withdrawable epochs are the same.
+
+The validator is not replaced and holds no seat, so before its exit its activation is unset. -/
+private theorem reserveGuard_lt {forkEpoch epoch : Epoch} {v : Validator}
+    (guard : (PqDeposits.reserve forkEpoch v epoch && !PqDeposits.hasSeatValidator v epoch &&
+      !PqDeposits.replaced v) = true) :
+    epoch < v.activationEpoch ∧ epoch < v.exitEpoch ∧ v.withdrawableEpoch = v.exitEpoch ∧
+      v.activationEpoch = FAR_FUTURE_EPOCH := by
+  simp only [Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at guard
+  obtain ⟨⟨reserve, seat⟩, kept⟩ := guard
+  simp only [PqDeposits.replaced, decide_eq_false_iff_not] at kept
+  simp only [PqDeposits.reserve, isReserveValidator, kept, ↓reduceIte] at reserve
+  split at reserve
+  · cases reserve
+  rename_i inactive
+  split at reserve
+  · cases reserve
+  simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at reserve
+  have exiting := reserve.1
+  simp only [PqDeposits.hasSeatValidator, hasSeatValidator, kept, ↓reduceIte,
+    UInt64.not_le.mpr exiting, bne_eq_false_iff_eq] at seat
+  exact ⟨UInt64.not_le.mp inactive, exiting, reserve.2.symm, seat⟩
+
+/-- From PQ, a reserve exit retires the validator at its index, and keeps every other.
+
+Its record writes the epoch after the current one into both its exit and withdrawable epochs.
+
+When that epoch is the far future, the record stays as it was. -/
+private theorem Lives.reserveExit (pq : .pq ≤ fork) {forkEpoch : Epoch} {i : ValidatorIndex}
+    (computed : PqDeposits.initiateReserveExit forkEpoch s i = .ok (t, true)) :
+    Lives s t ∧ SlashedPersistence s t := by
+  unfold PqDeposits.initiateReserveExit at computed
+  obtain ⟨v, found, step⟩ := bind_ok_iff.mp computed
+  dsimp only at step
+  split at step
+  · rename_i guard
+    simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
+      Prod.mk.injEq] at step
+    obtain ⟨next, nextOk, _, set, rfl, -⟩ := step
+    have slashed := SlashedPersistence.of_frame
+      (frame_setValidator set found rfl id fun _ => UInt64.le_refl _).toBlockFrame.toFrame
+    obtain ⟨active, exiting, same, unset⟩ := reserveGuard_lt guard
+    obtain ⟨-, value⟩ := addChecked_ok_iff.mp nextOk
+    rw [UInt64.lt_iff_toNat_lt] at active exiting
+    have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+    have bound := v.exitEpoch.toNat_lt
+    have one : (1 : UInt64).toNat = 1 := rfl
+    refine ⟨Lives.setValidatorOr found set ?_, slashed⟩
+    by_cases last : next = FAR_FUTURE_EPOCH
+    · -- At the end of the epochs the exit and the withdrawable epochs are already the far future.
+      have exitFar : v.exitEpoch = FAR_FUTURE_EPOCH := by
+        apply UInt64.toNat_inj.mp
+        rw [last] at value
+        omega
+      refine .inl ⟨⟨rfl, fun _ => ⟨?_, .inr ?_⟩⟩, fun _ => ?_⟩ <;>
+        simp only [last, same, exitFar, UInt64.le_refl]
+    · exact .inr ⟨pq, rfl, unset, last, fun _ => rfl⟩
+  · cases step
+
+/-- From PQ, a PQ exit request keeps the state, retires a reserve validator, or starts an exit. -/
+private theorem lives_processVoluntaryExitRequest {pq : .pq ≤ fork}
+    {request : VoluntaryExitRequest}
+    (computed : processVoluntaryExitRequest config s pq request = .ok t) :
+    Lives s t ∧ SlashedPersistence s t := by
+  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, fast⟩ | ⟨_, exit⟩
+  · exact ⟨Lives.refl _, .refl _⟩
+  · exact Lives.reserveExit pq fast
+  · exact ⟨lives_initiateValidatorExit exit,
+      .of_frame (frame_initiateValidatorExit exit).toBlockFrame.toFrame⟩
+
+/-- A withdrawal request keeps each old validator later, or from PQ retires a reserve validator. -/
 private theorem lives_processWithdrawalRequest {electra : .pectra ≤ fork}
     {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config s electra request = .ok t) : Lives s t := by
-  rcases withdrawalRequest_cases computed with rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, requested⟩
-  · exact Lives.refl _
-  · exact lives_initiateValidatorExit exited
-  · exact Lives.of_data (congrArg (·.data) (requestPartialWithdrawal_kept requested).1)
+  unfold processWithdrawalRequest at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  repeat' split at computed
+  all_goals first
+    | (cases computed; done)
+    | (cases computed; exact Lives.refl _)
+    | exact lives_initiateValidatorExit (liftAccessor_ok.mp computed)
+    | exact Lives.of_data (congrArg (·.data) (requestPartialWithdrawal_kept computed).1)
+    | cases computed
+      -- From PQ a full exit first tries the reserve exit, which returns its state on success.
+      rename_i pqFull _ pair ran exited
+      obtain ⟨after, flag⟩ := pair
+      dsimp only at exited
+      subst exited
+      have pq : .pq ≤ fork := by
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at pqFull
+        exact pqFull.1
+      exact (Lives.reserveExit pq (liftAccessor_ok.mp ran)).1
 
 private theorem lives_switchToCompoundingValidator {electra : .pectra ≤ fork}
     {index : ValidatorIndex}
@@ -520,7 +708,7 @@ private theorem lives_queueConsolidation {electra : .pectra ≤ fork} {sourceInd
     Lives s t := by
   obtain ⟨run, rfl⟩ := queueConsolidation_steps computed
   have step := Lives.setValidator (old := source) (by simp [getValidator, found]) run.writtenOk
-    ⟨rfl, fun set => absurd far set⟩
+    ⟨rfl, fun set => absurd far set⟩ fun set => absurd far set
   exact (Lives.of_data_left (s := s) (by rfl) step).of_data_right rfl
 
 private theorem lives_processConsolidationRequest {electra : .pectra ≤ fork}
@@ -534,7 +722,9 @@ private theorem lives_processConsolidationRequest {electra : .pectra ≤ fork}
 
 /-- Deposit, withdrawal and consolidation requests, in turn, keep each old validator later.
 
-They activate no new validator. -/
+From PQ a full withdrawal request can retire a reserve validator instead.
+
+They activate no new validator, and keep each slash. -/
 private theorem lives_requests {electra : .pectra ≤ fork} {deposits : List DepositRequest}
     {withdrawals : List WithdrawalRequest} {consolidations : List ConsolidationRequest}
     {deposited withdrawn : BeaconState preset fork}
@@ -542,42 +732,43 @@ private theorem lives_requests {electra : .pectra ≤ fork} {deposits : List Dep
     (withdrawalsOk :
       withdrawals.foldlM (processWithdrawalRequest config · electra ·) deposited = .ok withdrawn)
     (consolidationsOk : consolidations.foldlM (processConsolidationRequest config · electra ·)
-      withdrawn = .ok t) : Lives s t := by
+      withdrawn = .ok t) : Lives s t ∧ SlashedPersistence s t := by
   -- The deposit requests only queue, so they keep the registry.
   have deposits := foldlM_ok_rel (fun a b : BeaconState preset fork => b.validators = a.validators)
     (fun _ => rfl) (fun one two => two.trans one)
     (fun _ _ _ ok => (processDepositRequest_registry_balances ok).1) depositsOk
   have withdrawals := Lives.foldlM (fun _ _ _ ok => ⟨lives_processWithdrawalRequest ok,
-    registryLifecycle_processWithdrawalRequest ok,
-    .of_frame (frame_processWithdrawalRequest ok).toFrame⟩)
-    withdrawalsOk
+    .of_frame (frame_processWithdrawalRequest ok).toFrame⟩) withdrawalsOk
   have consolidations := Lives.foldlM (fun _ _ _ ok => ⟨lives_processConsolidationRequest ok,
-    registryLifecycle_processConsolidationRequest ok,
     .of_frame (frame_processConsolidationRequest ok).toFrame⟩) consolidationsOk
-  exact Lives.of_data_left (congrArg (·.data) deposits) <| withdrawals.trans consolidations
-    (RegistryLifecycle.foldlM (fun _ _ _ ok => registryLifecycle_processWithdrawalRequest ok)
-      withdrawalsOk)
-    (.of_frame (Frame.foldlM (fun _ _ _ ok => (frame_processConsolidationRequest ok).toFrame)
-      consolidationsOk))
+  have same := congrArg (·.data) deposits
+  exact ⟨Lives.of_data_left same (withdrawals.1.trans consolidations.1 consolidations.2),
+    (SlashedPersistence.of_data same).trans (withdrawals.2.trans consolidations.2)⟩
 
 theorem lives_processExecutionRequests {body : BeaconBlockBody preset fork}
     {electra : .pectra ≤ fork ∧ fork < .glamsterdam}
     (computed : processExecutionRequests config s body electra = .ok t) : Lives s t := by
   simp only [processExecutionRequests, bind_ok_iff, ← Array.foldlM_toList] at computed
   obtain ⟨_, depositsOk, _, withdrawalsOk, consolidationsOk⟩ := computed
-  exact lives_requests depositsOk withdrawalsOk consolidationsOk
+  exact (lives_requests depositsOk withdrawalsOk consolidationsOk).1
 
-/-- From Gloas, after the payload of the parent, an old validator read at both ends is later.
+/-- From Gloas, the payload of the parent keeps each old validator later.
+
+From PQ a reserve exit, by a full withdrawal request or a PQ exit request, retires its validator
+instead.
 
 A new validator is not activated. -/
 theorem lives_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks s gloas body = .ok t) :
     Lives s t := by
-  rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, consolidated, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk,
-      consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩
+  rcases processParentExecutionPayload_cases computed with rfl | applied
   · exact Lives.refl _
+  obtain ⟨settled, requested, _, settledOk, ran, _, rfl⟩ :=
+    applyParentExecutionPayload_writes applied
+  simp only [processParentRequests, bind_ok_iff, ← Array.foldlM_toList] at ran
+  obtain ⟨_, depositsOk, _, withdrawalsOk, consolidated, consolidationsOk, _, buildersOk, exited,
+    exitsOk, last⟩ := ran
   -- Settling the payment and the requests of builders keeps the registry of validators.
   have builders := foldlM_ok_invariant
     (fun u : BeaconState preset fork => u.validators = consolidated.validators)
@@ -589,9 +780,31 @@ theorem lives_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     (fun _ _ _ before ok => by
       obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
       exact before) builders exitsOk
+  -- From PQ the preregistrations and the exit requests follow, and before PQ the registrations.
+  have registered : Lives exited requested ∧ SlashedPersistence exited requested := by
+    split at last
+    · obtain ⟨preregistered, pre, voluntary⟩ := bind_ok_iff.mp last
+      -- A preregistration writes only the list of preregistrations.
+      have same := foldlM_ok_invariant
+        (fun u : BeaconState preset fork => u.validators = exited.validators)
+        (fun _ _ _ before ok => by
+          unfold processValidatorPreregistrationRequest at ok
+          dsimp only at ok
+          repeat' split at ok
+          all_goals first
+            | cases ok; exact before
+            | obtain ⟨_, _, eq⟩ := bind_ok_iff.mp ok
+              cases eq
+              exact before) rfl pre
+      have exits := Lives.foldlM (fun _ _ _ ok => lives_processVoluntaryExitRequest ok) voluntary
+      have data := congrArg (·.data) same
+      exact ⟨Lives.of_data_left data exits.1, (SlashedPersistence.of_data data).trans exits.2⟩
+    · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
+      exact ⟨Lives.of_data rfl, .of_data rfl⟩
+  have requests := lives_requests depositsOk withdrawalsOk consolidationsOk
   exact Lives.of_data_left (u := settled) (by rw [settleParentPayment_eq settledOk])
-    ((lives_requests depositsOk withdrawalsOk consolidationsOk).of_data_right
-      (congrArg (·.data) exits))
+    (((requests.1.of_data_right (congrArg (·.data) exits)).trans registered.1
+      registered.2).of_data_right rfl)
 
 /-- An unslashed validator, active by an epoch, whose exit is unset or not yet withdrawable. -/
 def Eligible (E : Epoch) (w : Validator) : Prop :=
@@ -610,39 +823,44 @@ private theorem eligible_of_slashable {E : Epoch} {w : Validator}
   rw [UInt64.lt_iff_toNat_lt] at before ⊢
   omega
 
+/-- A retired validator is eligible at no epoch. -/
+theorem Retired.not_eligible {old w : Validator} (retired : Retired old w) {E : Epoch} :
+    ¬ Eligible E w := by
+  rintro ⟨-, active, below, -⟩
+  rw [retired.activation, retired.unassigned] at active
+  exact UInt64.lt_irrefl _ (UInt64.lt_of_le_of_lt active below)
+
 /-- An eligible validator of a later registry was eligible before.
 
-Its slashed flag comes from the frame and its exit epoch from the registry lifecycle. -/
-theorem Lives.back (lives : Lives s t) (life : RegistryLifecycle s t)
-    (slashed : SlashedPersistence s t) {E : Epoch} {i : ℕ} {w : Validator}
-    (found : t.validators.data[i]? = some w) (eligible : Eligible E w) :
+Its slashed flag comes from the frame. -/
+theorem Lives.back (lives : Lives s t) (slashed : SlashedPersistence s t) {E : Epoch} {i : ℕ}
+    {w : Validator} (found : t.validators.data[i]? = some w) (eligible : Eligible E w) :
     ∃ old, s.validators.data[i]? = some old ∧ Eligible E old := by
-  obtain ⟨unslashed, active, below, window⟩ := eligible
   cases read : s.validators.data[i]? with
   | none =>
+    obtain ⟨-, active, below, -⟩ := eligible
     have pending := lives.fresh i w read found
     rw [pending] at active
     exact absurd (UInt64.lt_of_le_of_lt active below) (UInt64.lt_irrefl _)
   | some old =>
-    have step := lives.later i old w read found
-    obtain ⟨later, laterFound, kept⟩ := life.validators i old read
-    rw [found] at laterFound
-    cases laterFound
-    refine ⟨old, rfl, ?_, step.activation ▸ active, below, ?_⟩
-    · cases flag : old.slashed
-      · rfl
-      · obtain ⟨w', read', marked⟩ := slashed i old read flag
-        rw [found, Option.some.injEq] at read'
-        rw [read', marked] at unslashed; cases unslashed
-    · by_cases far : old.exitEpoch = FAR_FUTURE_EPOCH
-      · exact Or.inl far
-      · right
-        rcases window with exitFar | early
-        · exact absurd ((kept.exitEpoch far).symm.trans exitFar) far
-        · obtain ⟨-, moved⟩ := step.withdrawable far
-          rcases moved with flag | same
-          · rw [flag] at unslashed; cases unslashed
-          · rw [← same]; exact early
+    rcases lives.later i old w read found with step | ⟨-, retired⟩
+    · obtain ⟨unslashed, active, below, window⟩ := eligible
+      refine ⟨old, rfl, ?_, step.activation ▸ active, below, ?_⟩
+      · cases flag : old.slashed
+        · rfl
+        · obtain ⟨w', read', marked⟩ := slashed i old read flag
+          rw [found, Option.some.injEq] at read'
+          rw [read', marked] at unslashed; cases unslashed
+      · by_cases far : old.exitEpoch = FAR_FUTURE_EPOCH
+        · exact Or.inl far
+        · right
+          rcases window with exitFar | early
+          · exact absurd ((step.exit far).symm.trans exitFar) far
+          · obtain ⟨-, moved⟩ := step.withdrawable far
+            rcases moved with flag | same
+            · rw [flag] at unslashed; cases unslashed
+            · rw [← same]; exact early
+    · exact absurd eligible retired.not_eligible
 
 end Lives
 
@@ -1100,7 +1318,7 @@ private theorem ledger_foldSlashIfSlashable {r : BeaconState preset fork}
           rw [← epoch]
           exact eligible_of_slashable slashable
         · obtain ⟨entry, entryRead, entryEligible⟩ := eligibles v inside
-          exact (lives_slashValidator slashed).back (registryLifecycle_slashValidator slashed)
+          exact (lives_slashValidator slashed).back
             (.of_frame (frame_slashValidator slashed).toFrame) entryRead entryEligible
       · have both := one.trans two
         rw [add_zero] at both
@@ -1433,6 +1651,55 @@ theorem ledger_processConsolidationRequest {electra : .pectra ≤ fork}
       (Finset.card_singleton _).le⟩
   · exact ⟨∅, Ledger.consolidate accepted.sourceAt queued, by simp⟩
 
+/-- A reserve exit moves no balance, and keeps the credentials of the validator at its index. -/
+private theorem Ledger.reserveExit {forkEpoch : Epoch} {i : ValidatorIndex}
+    (computed : PqDeposits.initiateReserveExit forkEpoch s i = .ok (t, true)) :
+    Ledger s t ∅ ∅ 0 0 0 := by
+  obtain ⟨_, _, found, _, set⟩ := PqDeposits.initiateReserveExit_success computed
+  exact Ledger.setValidator found (by rfl) set
+
+/-- A withdrawal request moves no balance, and keeps the credentials, at every fork.
+
+From PQ a full exit of a reserve validator writes only its two epochs. -/
+private theorem ledger_processWithdrawalRequest {electra : .pectra ≤ fork}
+    {request : WithdrawalRequest}
+    (computed : processWithdrawalRequest config s electra request = .ok t) :
+    Ledger s t ∅ ∅ 0 0 0 := by
+  unfold processWithdrawalRequest at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  repeat' split at computed
+  all_goals first
+    | (cases computed; done)
+    | (cases computed; exact Ledger.refl _)
+    | exact Ledger.exit (liftAccessor_ok.mp computed)
+    -- A partial withdrawal keeps the registry and the balances.
+    | have kept := requestPartialWithdrawal_kept computed
+      exact Ledger.of_eq (congrArg (·.data) kept.2.1) (congrArg (·.data) kept.1)
+    | cases computed
+      have step := liftAccessor_ok.mp
+        (show liftAccessor (PqDeposits.initiateReserveExit _ _ _) = .ok _ from ‹_›)
+      unfold PqDeposits.initiateReserveExit at step
+      obtain ⟨_, found, step⟩ := bind_ok_iff.mp step
+      dsimp only at step
+      split at step
+      · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
+        obtain ⟨_, _, _, set, rfl⟩ := step
+        exact Ledger.setValidator found (by rfl) set
+      · cases step
+        exact Ledger.refl _
+
+/-- A PQ exit request moves no balance, and keeps the credentials.
+
+It keeps the state, exits a reserve validator at its index, or starts an ordinary exit there. -/
+private theorem ledger_processVoluntaryExitRequest {pq : .pq ≤ fork}
+    {request : VoluntaryExitRequest}
+    (computed : processVoluntaryExitRequest config s pq request = .ok t) :
+    Ledger s t ∅ ∅ 0 0 0 := by
+  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, fast⟩ | ⟨_, exit⟩
+  · exact Ledger.refl _
+  · exact Ledger.reserveExit fast
+  · exact Ledger.exit exit
+
 /-- The deposit requests and then the withdrawal requests of a payload move no balance.
 
 They keep the credentials. -/
@@ -1446,14 +1713,8 @@ theorem ledger_depositWithdrawalRequests {electra : .pectra ≤ fork}
   have one : Ledger s deposited ∅ ∅ 0 0 0 := Ledger.foldlM (fun _ _ _ ok =>
     Ledger.of_eq (by rw [(processDepositRequest_registry_balances ok).2])
       (by rw [(processDepositRequest_registry_balances ok).1])) depositsOk
-  have two : Ledger deposited withdrawn ∅ ∅ 0 0 0 := by
-    refine Ledger.foldlM (fun _ _ _ ok => ?_) withdrawalsOk
-    rcases withdrawalRequest_cases ok with rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, requested⟩
-    · exact Ledger.refl _
-    · exact Ledger.exit exited
-    -- A partial withdrawal keeps the registry and the balances.
-    · have kept := requestPartialWithdrawal_kept requested
-      exact Ledger.of_eq (congrArg (·.data) kept.2.1) (congrArg (·.data) kept.1)
+  have two : Ledger deposited withdrawn ∅ ∅ 0 0 0 :=
+    Ledger.foldlM (fun _ _ _ ok => ledger_processWithdrawalRequest ok) withdrawalsOk
   simpa only [Finset.empty_union, add_zero] using one.trans two
 
 /-- Deposit, withdrawal and consolidation requests, run in turn, move no balance but conversions.
@@ -1526,10 +1787,13 @@ theorem ledger_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     ∃ conv : Finset ValidatorIndex, Ledger s t ∅ conv 0 0 0 ∧
       conv.card ≤ preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat := by
   have bound := (processParentExecutionPayload_counts computed).2.1
-  rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
+  rcases processParentExecutionPayload_cases computed with rfl | applied
   · exact ⟨∅, Ledger.refl _, Nat.zero_le _⟩
+  obtain ⟨settled, requested, _, settledOk, ran, _, rfl⟩ :=
+    applyParentExecutionPayload_writes applied
+  simp only [processParentRequests, bind_ok_iff, ← Array.foldlM_toList] at ran
+  obtain ⟨_, depositsOk, _, withdrawalsOk, _, consolidationsOk, _, buildersOk, exited, exitsOk,
+    last⟩ := ran
   -- Settling the payment and the requests of builders keeps the balances and the validators.
   have settledEq := settleParentPayment_eq settledOk
   have settle := Ledger.of_eq (s := s) (t := settled) (by rw [settledEq]) (by rw [settledEq])
@@ -1539,10 +1803,28 @@ theorem ledger_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
   have exits := Ledger.foldlM (fun _ _ _ ok => by
     obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
     exact Ledger.of_eq rfl rfl) exitsOk
+  -- From PQ the preregistrations and the exit requests follow, and before PQ the registrations.
+  have registered : Ledger exited requested ∅ ∅ 0 0 0 := by
+    split at last
+    · obtain ⟨_, pre, voluntary⟩ := bind_ok_iff.mp last
+      -- A preregistration writes only the list of preregistrations.
+      have pre := Ledger.foldlM (fun _ _ _ ok => by
+        unfold processValidatorPreregistrationRequest at ok
+        dsimp only at ok
+        repeat' split at ok
+        all_goals first
+          | cases ok; exact Ledger.refl _
+          | obtain ⟨_, _, eq⟩ := bind_ok_iff.mp ok
+            cases eq
+            exact Ledger.of_eq rfl rfl) pre
+      simpa only [Finset.empty_union, add_zero] using pre.trans
+        (Ledger.foldlM (fun _ _ _ ok => ledger_processVoluntaryExitRequest ok) voluntary)
+    · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
+      exact Ledger.of_eq rfl rfl
   obtain ⟨conv, requests, card⟩ := ledger_requests depositsOk withdrawalsOk consolidationsOk
   refine ⟨conv, ?_, ?_⟩
-  · exact ((settle.zero_left requests).zero_right builders).zero_right exits |>.zero_right
-      (Ledger.of_eq rfl rfl)
+  · exact ((((settle.zero_left requests).zero_right builders).zero_right exits).zero_right
+      registered).zero_right (Ledger.of_eq rfl rfl)
   · simp only [Array.length_toList] at card
     omega
 
@@ -1805,27 +2087,23 @@ private theorem indexKept_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSP
     IndexKept s t :=
   (addValidatorToRegistry_eth1 computed).1
 
-/-- Every step of an epoch that the frame laws name keeps the index of the next deposit. -/
-theorem indexKeptLaws : EpochFrameLaws (@IndexKept preset fork) where
-  refl := IndexKept.refl
-  trans one two := one.trans two
-  setValidatorAt set _ _ _ _ _ := indexKept_setValidatorAt set
-  increaseBalance := indexKept_increaseBalance
-  decreaseBalance := indexKept_decreaseBalance
-  initiateValidatorExit := indexKept_initiateValidatorExit
-  addValidatorToRegistry added _ := indexKept_addValidatorToRegistry added
-  eth1DataVotes _ _ := rfl
-  inactivityScores _ _ := rfl
-  slashings _ _ := rfl
-  randaoMixes _ _ := rfl
-  historicalRoots _ _ := rfl
-  historicalSummaries _ _ := rfl
-  participationRecords _ := rfl
-  pendingDeposits _ _ _ := rfl
-  pendingConsolidations _ _ := rfl
-  syncCommittees _ _ _ := rfl
-  proposerLookahead _ _ := rfl
-  ptcWindow _ _ := rfl
+/-- Every step of an epoch that the frame laws name keeps the index of the next deposit.
+
+The steps that can fail are proved one by one.
+
+The other laws write fields other than the index, so `rfl` proves each of them.
+
+They include the PQ laws, and from the deposit work the law of deposit identities. -/
+theorem indexKeptLaws : EpochFrameLaws (@IndexKept preset fork) := by
+  refine' { refl := IndexKept.refl
+            trans := fun one two => one.trans two
+            setValidatorAt := fun set _ _ _ _ _ => indexKept_setValidatorAt set
+            increaseBalance := indexKept_increaseBalance
+            decreaseBalance := indexKept_decreaseBalance
+            initiateValidatorExit := indexKept_initiateValidatorExit
+            addValidatorToRegistry := fun added _ => indexKept_addValidatorToRegistry added
+            .. }
+  all_goals intros; rfl
 
 private theorem indexKept_slashValidator {slashedIndex : ValidatorIndex}
     {whistleblowerIndex : Option ValidatorIndex}
