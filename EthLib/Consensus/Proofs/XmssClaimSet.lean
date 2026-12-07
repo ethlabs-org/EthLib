@@ -14,13 +14,15 @@ That is what leanVM's [recursive aggregation][leanvm] says.
 
 Checks of this kind accept a proof for statements when it proves exactly their claims.
 
-The order and the repeats of the statements do not matter.
+The order and the repeats of the statements do not matter in this model.
+
+PQ top-N uses ordered concatenation instead, so the model's proofs do not apply to its wire format.
 
 This module gives such checks and such a prover, from any check and any signer of one signature.
 
 A proof here lists each claim with its signature, and a merge joins the lists.
 
-Each entry takes 1,620 bytes, so a proof of more than 647 signatures exceeds the limit of a proof.
+Each model entry takes 1,620 bytes.
 
 The model meets the assumptions on the merge and on the proof of an aggregator.
 
@@ -78,9 +80,8 @@ decreasing_by
 They accept a proof for statements when its entries hold exactly the claims of the statements.
 
 Each entry must also carry a signature of its claim that the check of one signature accepts. -/
-def XMSSChecks.claimSet (verify : XMSSPubkey → Bytes32 → XMSSSignature → Bool) : XMSSChecks where
-  verify := verify
-  verifyAggregates statements proof :=
+def verifyClaimSet (verify : XMSSPubkey → Bytes32 → XMSSSignature → Bool)
+    (statements : Array XMSSAggregateStatement) (proof : ByteArray) : Bool :=
     match decodeClaimEntries proof.data.toList with
     | none => false
     | some entries =>
@@ -208,12 +209,12 @@ private theorem decodeClaimEntries_encode (entries : List (XMSSClaim × XMSSSign
 private theorem claimSet_verifyAggregates_iff
     (verify : XMSSPubkey → Bytes32 → XMSSSignature → Bool)
     (statements : Array XMSSAggregateStatement) (proof : ByteArray) :
-    (XMSSChecks.claimSet verify).verifyAggregates statements proof = true ↔
+    verifyClaimSet verify statements proof = true ↔
       ∃ entries, decodeClaimEntries proof.data.toList = some entries ∧
         (∀ entry ∈ entries, entry.1 ∈ XMSSAggregateStatement.claims statements ∧
           verify entry.1.1 entry.1.2 entry.2 = true) ∧
         ∀ claim ∈ XMSSAggregateStatement.claims statements, ∃ entry ∈ entries, entry.1 = claim := by
-  unfold XMSSChecks.claimSet
+  unfold verifyClaimSet
   dsimp only
   split
   next decoded => simp [decoded]
@@ -294,7 +295,7 @@ So they are not the checks that accept every proof. -/
 theorem XMSSChecks.claimSet_verifyAggregates_empty
     (verify : XMSSPubkey → Bytes32 → XMSSSignature → Bool) (pubkey : XMSSPubkey)
     (message : Bytes32) :
-    (XMSSChecks.claimSet verify).verifyAggregates #[⟨#[pubkey], message⟩] .empty = false := by
+    verifyClaimSet verify #[⟨#[pubkey], message⟩] .empty = false := by
   rw [Bool.eq_false_iff]
   intro accepted
   obtain ⟨entries, decoded, -, complete⟩ :=
@@ -311,7 +312,10 @@ This holds for every check and every signer of one signature. -/
 theorem XMSSProver.claimSet_mergeSoundOn
     (verify : XMSSPubkey → Bytes32 → XMSSSignature → Bool)
     (sign : Bytes32 → UInt64 → Bytes32 → XMSSSignature) :
-    (XMSSProver.claimSet sign).MergeSoundOn (XMSSChecks.claimSet verify) := by
+    ∀ parts : Array (Array XMSSAggregateStatement × ByteArray),
+      (∀ part ∈ parts, verifyClaimSet verify part.1 part.2 = true) →
+      verifyClaimSet verify (parts.flatMap (·.1)) ((XMSSProver.claimSet sign).mergeProofs
+        (parts.map (·.2))) = true := by
   intro parts valid
   -- The proof of each part decodes.
   have each : ∀ part ∈ parts.toList, decodeClaimEntries part.2.data.toList =
@@ -350,7 +354,11 @@ This holds for every check and every signer of one signature. -/
 theorem XMSSProver.claimSet_proveCompleteOn
     (verify : XMSSPubkey → Bytes32 → XMSSSignature → Bool)
     (sign : Bytes32 → UInt64 → Bytes32 → XMSSSignature) :
-    (XMSSProver.claimSet sign).ProveCompleteOn (XMSSChecks.claimSet verify) := by
+    ∀ (statements : Array XMSSAggregateStatement) (signatures : Array (Array XMSSSignature)),
+      List.Forall₂ (fun statement signed => List.Forall₂
+          (fun key signature => verify key statement.message signature = true)
+          statement.pubkeys.toList signed.toList) statements.toList signatures.toList →
+      verifyClaimSet verify statements ((XMSSProver.claimSet sign).proveAggregates statements signatures) = true := by
   intro statements signatures signed
   obtain ⟨statements⟩ := statements
   obtain ⟨signatures⟩ := signatures

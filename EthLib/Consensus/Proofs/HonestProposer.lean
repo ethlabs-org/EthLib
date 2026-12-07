@@ -1693,11 +1693,50 @@ def XMSSProver.MergeSoundOn (checks : XMSSChecks) (prover : XMSSProver) : Prop :
     (∀ part ∈ parts, checks.verifyAggregates part.1 part.2 = true) →
       checks.verifyAggregates (parts.flatMap (·.1)) (prover.mergeProofs (parts.map (·.2))) = true
 
-/-- The assumption has content: checks that reject every proof fail it. -/
-theorem XMSSProver.not_mergeSoundOn_rejectAll (prover : XMSSProver) :
-    ¬prover.MergeSoundOn .rejectAll :=
-  -- With no part, the checks must accept the merge of no proof.
-  fun merges => Bool.false_ne_true (merges #[] (by simp))
+/-- Consuming an accepted prefix leaves the remaining signature bytes untouched. -/
+private theorem chunks_append (checks : XMSSChecks) {claims : List (XMSSPubkey × Bytes32)}
+    {bytes : List UInt8} (accepted : verifySignatureChunks checks.verify claims bytes = true)
+    (rest : List (XMSSPubkey × Bytes32)) (tail : List UInt8) :
+    verifySignatureChunks checks.verify (claims ++ rest) (bytes ++ tail) =
+      verifySignatureChunks checks.verify rest tail := by
+  induction claims generalizing bytes with
+  | nil =>
+    cases bytes <;> simp_all [verifySignatureChunks]
+  | cons claim claims ih =>
+    rcases claim with ⟨key, msg⟩
+    unfold verifySignatureChunks at accepted
+    dsimp only at accepted
+    split at accepted
+    · rename_i size
+      have enough : XMSS_SIGNATURE_SIZE.toNat ≤ bytes.length := by simpa using size
+      simp only [Bool.and_eq_true] at accepted
+      obtain ⟨signed, valid⟩ := accepted
+      simp only [List.cons_append, verifySignatureChunks, List.take_append_of_le_length enough,
+        List.drop_append_of_le_length enough, size, ↓reduceDIte, signed, Bool.true_and]
+      exact ih valid
+    · cases accepted
+
+/-- Ordered concatenation preserves verification, including repeated statements and empty parts. -/
+theorem verifyAggregates_mergeConcatenatedProofs (checks : XMSSChecks)
+    (parts : Array (Array XMSSAggregateStatement × ByteArray))
+    (valid : ∀ part ∈ parts, checks.verifyAggregates part.1 part.2 = true) :
+    checks.verifyAggregates (parts.flatMap (·.1)) (mergeConcatenatedProofs (parts.map (·.2))) = true := by
+  have bytes (xs : List ByteArray) (acc : ByteArray) :
+      (xs.foldl (· ++ ·) acc).data.toList = acc.data.toList ++ xs.flatMap (·.data.toList) := by
+    induction xs generalizing acc with
+    | nil => simp
+    | cons x xs ih => simp [ih, List.append_assoc]
+  unfold XMSSChecks.verifyAggregates verifyConcatenatedSignatures at *
+  simp only [← Array.mem_toList_iff] at valid
+  simp only [mergeConcatenatedProofs, ← Array.foldl_toList, bytes, Array.toList_map,
+    Array.toList_flatMap, List.flatMap_map, List.flatMap_assoc]
+  generalize parts.toList = xs at *
+  induction xs with
+  | nil => rfl
+  | cons p ps ih =>
+    simp only [List.flatMap_cons] at *
+    apply (chunks_append checks (valid p (by simp)) _ _).trans
+    exact ih fun p hp => valid p (by simp [hp])
 
 /-- From PQ a block whose proof merges proofs of its statements passes the check of its proof.
 
@@ -1706,14 +1745,15 @@ The proof of each part proves its statements, and the merge proves the claims of
 The statements of the attestations of the block are those of the parts, one after another. -/
 theorem processStark_ok_of_getBlockProof {config : Config} {checks : SignatureChecks}
     {prover : XMSSProver} {state : BeaconState preset fork} {body : BeaconBlockBody preset fork}
-    (pq : .pq ≤ fork) (merges : prover.MergeSoundOn checks.xmss)
+    (pq : .pq ≤ fork)
     (parts : Array (Array XMSSAggregateStatement × AttestationProof preset))
     (proved : ∀ part ∈ parts, checks.xmss.verifyAggregates part.1 ⟨part.2.data⟩ = true)
     (statements : getBlockStatements config state body pq = .ok (parts.flatMap (·.1)))
     (merged : getBlockProof prover (parts.map (·.2)) = .ok (body.proof pq)) :
     processStark config checks state body pq = .ok () := by
   -- The merge of the parts, as bytes, proves their statements one after another.
-  have accepted := merges (parts.map fun part => (part.1, ⟨part.2.data⟩)) (by
+  have accepted := verifyAggregates_mergeConcatenatedProofs checks.xmss
+    (parts.map fun part => (part.1, ⟨part.2.data⟩)) (by
     intro part member
     obtain ⟨original, inParts, rfl⟩ := Array.mem_map.mp member
     exact proved original inParts)
