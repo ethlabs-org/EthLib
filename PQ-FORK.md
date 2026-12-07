@@ -44,3 +44,15 @@ From PQ, `getActiveValidatorIndices` and `getActiveValidatorIndicesChecked` use 
 - **Callers:** `SyncCommitteesReachable:34` passes the key hypothesis and must state it for the narrowed guard.
 - **Checks:** as above.
 - **Review:** pending an independent review.
+
+## Sync committee provenance at PQ
+
+- **Declarations:** `processOperations_currentSyncCommittee`, `processOperations_syncCommittee_activation_assigned`, `processBlockExecution_currentSyncCommittee`, `processParentExecutionPayload_currentSyncCommittee`, `processBlock_currentSyncCommittee`, `Run.syncCommittee_activation_bounded`, `Run.syncCommittee_activation_assigned`, `Run.syncCommittee_keys`, `Run.currentSyncCommittee_eq_of_same_period` and `Run.currentSyncCommittee_eq_nextSyncCommittee_of_next_period`, in `Proofs/Transition/SyncCommitteeProvenance`.
+- **Before:** each took `.altair ≤ fork`, or `.altair ≤ x.fork` and `.altair ≤ y.fork` for a run.
+- **After:** each takes the guard of the sync committee fields, `.altair ≤ fork ∧ fork < .pq`, for every state it reads; the conclusions are unchanged.
+- **Reason:** the sync committee fields exist only from Altair to before PQ, so the old statements no longer type-check.
+  Kernel-checked controls: the guard holds at Altair and Heze and has no proof at PQ; every lookup on a PQ state refuses with code 400; at Heze the epoch of the state selects the current committee.
+- **Callers:** `SyncCommitteesReachable:34` passes the narrowed guard, and `syncCommitteesResponse_error_code_of_run` keeps its statement.
+  Readers to migrate are in `EffectiveKept`, `ValidatorStep`, `HonestBlock`, `BranchLedger`, `EpochReads` and the fast-confirmation `PinDriftBound` files.
+- **Checks:** both modules elaborate with `lake build` against local stand-ins for `ActiveKept`, `MixesKept`, `RegistryLifecycle` and `RunKept`, with no warning in either module; they are not checked against built imports yet.
+- **Review:** pending an independent review.
