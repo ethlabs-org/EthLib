@@ -52,7 +52,8 @@ def ExecutionRequests.pqCount (requests : ExecutionRequests preset fork) : Nat :
   -- The sum of the lengths of the two lists.
   if heze : .hegota ≤ fork then
     (requests.validatorPqRegistrations heze).data.size +
-      (requests.builderPqRegistrations heze).data.size
+      (requests.builderPqRegistrations heze).data.size +
+      (if pq : .pq ≤ fork then (requests.voluntaryExits pq).data.size else 0)
   else 0
 
 /-- From Gloas: whether the requests of a payload hold no request of any type. -/
@@ -81,6 +82,7 @@ def ExecutionRequests.toGloas (requests : ExecutionRequests preset fork)
   builderExits := fun _ => requests.builderExits gloas
   validatorPqRegistrations := fun heze => absurd heze (by decide)
   builderPqRegistrations := fun heze => absurd heze (by decide)
+  voluntaryExits := fun pq => absurd pq (by decide)
 
 /-- From Gloas: the position of the pending payment of the block at a slot, if it has one.
 
@@ -154,7 +156,9 @@ def processParentRequests (config : Config) (checks : SignatureChecks)
     (processBuilderDepositRequest config checks · gloas ·) state
   let state ←
     (requests.builderExits gloas).data.foldlM (processBuilderExitRequest config · gloas ·) state
-  -- From Heze the PQ registrations follow.
+  -- PQ keeps the Heze request lists in the commitment, but processes voluntary exits instead.
+  if pq : .pq ≤ fork then
+    return ← (requests.voluntaryExits pq).data.foldlM (processVoluntaryExitRequest config · pq ·) state
   processParentPqRegistrations state requests
 
 /-- From Heze: the checks of the counts of the PQ registration requests, each against its limit.
@@ -167,6 +171,8 @@ def ExecutionRequests.checkPqCounts (requests : ExecutionRequests preset fork) :
       preset.MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD
     checkCount (requests.builderPqRegistrations heze).data.size
       preset.MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD
+    if pq : .pq ≤ fork then
+      checkCount (requests.voluntaryExits pq).data.size preset.MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD
   else pure ()
 
 /-- From Gloas: the state after the payload of a full parent, given its requests.

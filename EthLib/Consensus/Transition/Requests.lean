@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Credentials
+public import EthLib.Consensus.Transition.PqDeposits
 public import EthLib.Consensus.Transition.BuilderRequests
 
 /-!
@@ -49,7 +50,8 @@ def canRequest (config : Config) (state : BeaconState preset fork) (validator : 
     Except TransitionError Bool := do
   -- The validator is active in the current epoch, and its exit epoch is `FAR_FUTURE_EPOCH`.
   let epoch := getCurrentEpoch state
-  if !isActiveValidator validator epoch || validator.exitEpoch != FAR_FUTURE_EPOCH then
+  let canExit := isActiveValidatorAtFork fork validator epoch || (.pq ≤ fork && PqDeposits.replaced validator)
+  if !canExit || validator.exitEpoch != FAR_FUTURE_EPOCH then
     return false
   -- It has been active for `SHARD_COMMITTEE_PERIOD` epochs at least.
   let eligible ←
@@ -103,6 +105,9 @@ def processWithdrawalRequest (config : Config) (state : BeaconState preset fork)
   unless hasExecutionWithdrawalCredential validator &&
       credentialAddress validator.withdrawalCredentials == request.sourceAddress do
     return state
+  if .pq ≤ fork && fullExit then
+    let (after, exited) ← liftAccessor (PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH state index)
+    if exited then return after
   -- It is active, its exit epoch is `FAR_FUTURE_EPOCH`, and it has been active long enough.
   unless ← canRequest config state validator do return state
   -- The amount `p` of its partial withdrawals that already wait.

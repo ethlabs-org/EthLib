@@ -87,4 +87,17 @@ def processBuilderPqRegistrationRequest (state : BeaconState preset fork)
     | none => registrations.push registration
   return { state with builderPqRegistrations := fun _ => ⟨registrations⟩ }
 
+/-- From PQ: request an exit by the registered XMSS key, without changing an unknown key. -/
+def processVoluntaryExitRequest (config : Config) (state : BeaconState preset fork)
+    (pq : .pq ≤ fork) (request : VoluntaryExitRequest) : Except TransitionError (BeaconState preset fork) := do
+  let regs := (state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data
+  let some reg := regs.find? (fun r => pqKey r.pqData == request.pubkey) | return state
+  let v ← liftAccessor (getValidator state reg.validatorIndex)
+  let (after, exited) ← liftAccessor (PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH state reg.validatorIndex)
+  if exited then return after
+  unless ← canRequest config state v do return state
+  let owed ← liftAccessor (getPendingBalanceToWithdraw state (Nat.le_trans (by decide) pq) reg.validatorIndex)
+  if owed != 0 then return state
+  liftAccessor (initiateValidatorExit config state reg.validatorIndex)
+
 end EthLib.Consensus

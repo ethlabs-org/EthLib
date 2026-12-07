@@ -153,9 +153,9 @@ structure BeaconState (preset : Preset) (fork : Fork) where
   /-- From Altair: the inactivity score of each validator. -/
   inactivityScores : Since .altair fork (InactivityScores preset fork)
   /-- From Altair: the sync committee of the current period, with its root. -/
-  currentSyncCommittee : Since .altair fork (Rooted (SyncCommittee preset))
+  currentSyncCommittee : During .altair .pq fork (Rooted (SyncCommittee preset))
   /-- From Altair: the sync committee of the next period, with its root. -/
-  nextSyncCommittee : Since .altair fork (Rooted (SyncCommittee preset))
+  nextSyncCommittee : During .altair .pq fork (Rooted (SyncCommittee preset))
   /-- From Bellatrix to Fulu: the header of the latest execution payload. -/
   latestExecutionPayloadHeader :
     During .bellatrix .glamsterdam fork (ExecutionPayloadHeader preset fork)
@@ -223,7 +223,8 @@ def names (fork : Fork) : List String :=
   sinceNames .altair fork ["previous_epoch_participation", "current_epoch_participation"] ++
   ["justification_bits", "previous_justified_checkpoint", "current_justified_checkpoint",
     "finalized_checkpoint"] ++
-  sinceNames .altair fork ["inactivity_scores", "current_sync_committee", "next_sync_committee"] ++
+  sinceNames .altair fork ["inactivity_scores"] ++
+  duringNames .altair .pq fork ["current_sync_committee", "next_sync_committee"] ++
   duringNames .bellatrix .glamsterdam fork ["latest_execution_payload_header"] ++
   sinceNames .glamsterdam fork ["latest_block_hash"] ++
   sinceNames .shapella fork
@@ -244,7 +245,10 @@ def names (fork : Fork) : List String :=
 
 From Heze the places of the four removed fields stay empty, and two places for PQ data follow. -/
 def activeFields (fork : Fork) : List Bool :=
-  if .hegota ≤ fork then
+  if .pq ≤ fork then
+    List.replicate 8 true ++ List.replicate 3 false ++ List.replicate 11 true ++ [false, false] ++
+      List.replicate 4 true ++ [false] ++ List.replicate 19 true
+  else if .hegota ≤ fork then
     List.replicate 8 true ++ List.replicate 3 false ++ List.replicate 17 true ++ [false] ++
       List.replicate 19 true
   else List.replicate 46 true
