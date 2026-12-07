@@ -196,4 +196,52 @@ theorem getBaseRewardTotal_le {config : Config} {budget : Nat} (within : state.R
   obtain ⟨total, ok, low, high⟩ := getBaseRewardTotal_le_sum (config := config) within (by omega)
   exact ⟨total, ok, low, by omega⟩
 
+/-- From PQ, an active validator is not in the reserve, at any epoch.
+
+A replaced validator leaves the active set at its handover epoch, which is when it joins the
+reserve. Any other reserve validator is not yet activated. -/
+theorem isReserveValidator_eq_false_of_active (pq : .pq ≤ fork) (pqForkEpoch : Epoch)
+    {validator : Validator} {epoch : Epoch}
+    (active : isActiveValidatorAtFork fork validator epoch = true) :
+    isReserveValidator pqForkEpoch validator epoch = false := by
+  simp only [isActiveValidatorAtFork, pq, ↓reduceIte, isActiveValidator, Bool.and_eq_true,
+    Bool.not_eq_true', decide_eq_true_eq] at active
+  obtain ⟨notHandedOver, activated, _⟩ := active
+  unfold isReserveValidator
+  split
+  · rename_i replaced
+    have before : ¬ validator.activationEligibilityEpoch ≤ epoch := fun handedOver => by
+      simp [replaced, handedOver] at notHandedOver
+    simp [before]
+  · simp
+
+/-- Two disjoint filters of a list sum to at most the whole list. -/
+private theorem sum_filter_add_sum_filter_le {α : Type} (f : α → Nat) (p q : α → Bool)
+    (apart : ∀ a, p a = true → q a = false) :
+    ∀ l : List α, ((l.filter p).map f).sum + ((l.filter q).map f).sum ≤ (l.map f).sum
+  | [] => by simp
+  | a :: rest => by
+    have ih := sum_filter_add_sum_filter_le f p q apart rest
+    by_cases first : p a = true
+    · simp [first, apart a first]
+      omega
+    · by_cases second : q a = true
+      · simp [first, second]
+        omega
+      · simp [first, second]
+        omega
+
+/-- From PQ, the effective balances of the active set and of the reserve at an epoch sum to at most
+the sum of all the effective balances.
+
+These are the plain sums, without the floor of one increment that the total active balance adds. -/
+theorem activeSum_add_reserveSum_le (pq : .pq ≤ fork) (pqForkEpoch epoch : Epoch) :
+    ((state.validators.data.toList.filter fun validator =>
+        isActiveValidatorAtFork fork validator epoch).map (·.effectiveBalance.toNat)).sum +
+      ((state.validators.data.toList.filter fun validator =>
+        isReserveValidator pqForkEpoch validator epoch).map (·.effectiveBalance.toNat)).sum ≤
+      effectiveBalanceSum state :=
+  sum_filter_add_sum_filter_le _ _ _
+    (fun _ active => isReserveValidator_eq_false_of_active pq pqForkEpoch active) _
+
 end EthLib.Consensus
