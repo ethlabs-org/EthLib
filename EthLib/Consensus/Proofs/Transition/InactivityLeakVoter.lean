@@ -481,11 +481,10 @@ theorem voterEpoch_processEpoch (altair : .altair ≤ fork)
       --
       -- The cap of the update is the one of the sweep, read from the validator at the update.
       --
-      -- That validator has the effective balance and the credentials it had before the epoch.
-      (∃ entry : Validator, entry.effectiveBalance = validator.effectiveBalance ∧
-        entry.withdrawalCredentials = validator.withdrawalCredentials ∧
-        updatedEffectiveBalance preset (sweepMaxEffectiveBalance preset fork entry) settled
-          validator.effectiveBalance = .ok effective) ∧
+      -- That validator is the one after the epoch, with its effective balance from before.
+      updatedEffectiveBalance preset (sweepMaxEffectiveBalance preset fork
+          { now with effectiveBalance := validator.effectiveBalance })
+        settled validator.effectiveBalance = .ok effective ∧
       after.validators.data[index]? = some now ∧ now.effectiveBalance = effective ∧
       -- It keeps its key and its withdrawal credentials.
       now.pubkey = validator.pubkey ∧
@@ -740,10 +739,15 @@ theorem voterEpoch_processEpoch (altair : .altair ≤ fork)
   -- The steps after the effective balances keep the balances.
   have tail := sameBalancesRegistryScores_tail altair trace
   refine ⟨balance, settledBalance, effective, { kept with effectiveBalance := effective },
-    atBalance, ?_, low, ⟨kept, sameKept.2.1, sameKept.2.2.1, effectiveOk⟩, ?_, rfl, sameKept.1,
-    sameKept.2.2.1⟩
+    atBalance, ?_, low, ?_, ?_, rfl, sameKept.1, sameKept.2.2.1⟩
   · rw [tail.1, processEffectiveBalanceUpdates_balances updatedEq]
     exact owned
+  · -- Restoring the old effective balance gives back the validator that entered the update.
+    have entry : ({ { kept with effectiveBalance := effective } with
+        effectiveBalance := validator.effectiveBalance } : Validator) = kept := by
+      rw [← sameKept.2.1]
+    rw [entry]
+    exact effectiveOk
   · rw [tail.2.1]
     exact atUpdated
 
@@ -769,10 +773,9 @@ theorem voterEpoch_advanceSlot (altair : .altair ≤ fork)
     ∃ balance settled effective now,
       state.balances.data[index]? = some balance ∧
       after.balances.data[index]? = some settled ∧ balance ≤ settled ∧
-      (∃ entry : Validator, entry.effectiveBalance = validator.effectiveBalance ∧
-        entry.withdrawalCredentials = validator.withdrawalCredentials ∧
-        updatedEffectiveBalance preset (sweepMaxEffectiveBalance preset fork entry) settled
-          validator.effectiveBalance = .ok effective) ∧
+      updatedEffectiveBalance preset (sweepMaxEffectiveBalance preset fork
+          { now with effectiveBalance := validator.effectiveBalance })
+        settled validator.effectiveBalance = .ok effective ∧
       after.validators.data[index]? = some now ∧ now.effectiveBalance = effective ∧
       now.pubkey = validator.pubkey ∧
       now.withdrawalCredentials = validator.withdrawalCredentials := by

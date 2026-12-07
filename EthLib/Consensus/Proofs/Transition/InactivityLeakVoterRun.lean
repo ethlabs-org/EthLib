@@ -397,10 +397,15 @@ theorem effectiveBalance_ge_of_voterRun_of_bands (altair : .altair ≤ fork)
   -- Before PQ the steps between epochs keep the capped balance itself, so no band is needed.
   effectiveBalance_ge_of_voterBounds (early := fork < .pq)
     (fun notEarly => bands (Nat.not_lt.mp notEarly))
-    (fun t during current atCurrent => voterEpoch_advanceSlot altair (epochSlot t during)
-      (ends t during) (within t during) (leak t during) (stalled t during) atCurrent
-      (unslashed t during current atCurrent) (voted t during current atCurrent)
-      (unsourced t during))
+    (fun t during current atCurrent => by
+      obtain ⟨before, settled, effective, now, atBefore, atSettled, raised, effectiveOk, atNow,
+        nowEffective, nowKey, nowCredentials⟩ := voterEpoch_advanceSlot altair (epochSlot t during)
+          (ends t during) (within t during) (leak t during) (stalled t during) atCurrent
+          (unslashed t during current atCurrent) (voted t during current atCurrent)
+          (unsourced t during)
+      -- The update reads the validator after the slot, with its effective balance from before.
+      exact ⟨before, settled, effective, now, atBefore, atSettled, raised,
+        ⟨_, rfl, nowCredentials, effectiveOk⟩, atNow, nowEffective, nowKey, nowCredentials⟩)
     (fun t during now atNow nowKey => by
       obtain ⟨final, atFinal, finalKey, finalEffective, finalCap, capped⟩ :=
         voterSteps_kept (steps t during) atNow nowKey
@@ -433,11 +438,11 @@ theorem twoThirds_of_leakRun_start (altair : .altair ≤ fork)
     (untargeted : ∀ t < epochs, ∀ electra : .pectra ≤ fork,
       ∀ consolidation ∈ ((states t).pendingConsolidations electra).data,
         consolidation.targetIndex.toNat ∉ absents)
-    (capped : ∀ j ∈ absents, ∀ t < epochs, ∀ validator,
+    (capped : ∀ j ∈ absents, ∀ t < epochs, ∀ validator now,
       (states t).validators.data[j]? = some validator →
-        ∀ entry : Validator, entry.effectiveBalance = validator.effectiveBalance →
-          entry.withdrawalCredentials = validator.withdrawalCredentials →
-          sweepMaxEffectiveBalance preset fork entry = largest j)
+      (slotted t).validators.data[j]? = some now →
+        sweepMaxEffectiveBalance preset fork
+          { now with effectiveBalance := validator.effectiveBalance } = largest j)
     -- On mainnet a validator that exits is no longer eligible.
     --
     -- So the threshold must be at least the effective balance of an absent validator when it exits.
