@@ -672,15 +672,22 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
           exact capped10)
       exact ⟨windowed, action_cases.mpr (by simp only [Edge, gloas, ↓reduceDIte]; exact ok)⟩
     · exact ⟨moved, action_cases.mpr (by simp only [Edge, gloas, ↓reduceDIte])⟩
-  refine ⟨windowed, ?_⟩
-  have whole : epochStages = readyStages ++ [.syncCommittees, .proposerLookahead, .ptcWindow] :=
-    rfl
+  -- From PQ the expired preregistrations are dropped; before PQ the stage keeps the state.
+  obtain ⟨expired, expiredOk⟩ : ∃ expired,
+      action config checks .preregistrationExpiry windowed = .ok expired := by
+    by_cases pq : Fork.pq ≤ fork
+    · exact ⟨processPreregistrationExpiry windowed pq,
+        action_cases.mpr (by simp only [Edge, pq, ↓reduceDIte])⟩
+    · exact ⟨windowed, action_cases.mpr (by simp only [Edge, pq, ↓reduceDIte])⟩
+  refine ⟨expired, ?_⟩
+  have whole : epochStages = readyStages ++
+      [.syncCommittees, .proposerLookahead, .ptcWindow, .preregistrationExpiry] := rfl
   rw [processEpoch_eq_run, whole]
   obtain ⟨middle, ready, last⟩ := append_iff.mp movedTrace
   obtain _ | ⟨first, rest⟩ := last
   obtain _ | ⟨second, rest⟩ := rest
   cases rest
   exact run_ok_iff.mpr (append_iff.mpr ⟨middle, ready,
-    .cons first (.cons second (.cons windowedOk .nil))⟩)
+    .cons first (.cons second (.cons windowedOk (.cons expiredOk .nil)))⟩)
 
 end EthLib.Consensus
