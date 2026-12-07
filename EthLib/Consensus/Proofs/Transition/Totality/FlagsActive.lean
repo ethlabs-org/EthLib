@@ -104,7 +104,7 @@ private theorem FlagsFrame.of_sizes (flags : FlagsKeptOrZero state after)
 /-- A block frame that keeps the registry is a frame of the flags. -/
 private theorem FlagsFrame.keep (frame : BlockFrame state after)
     (validators : after.validators = state.validators) : FlagsFrame state after :=
-  .of_kept frame.flags (by rw [validators])
+  .of_kept frame.flags (Nat.le_of_eq (by rw [validators]))
 
 /-- A new validator gets no flag, and keeps the flags at the other positions. -/
 private theorem flagsFrame_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubkey}
@@ -174,8 +174,14 @@ private theorem isActiveAt_of_getBeaconCommittee {slot : Slot} {index : Committe
   obtain ⟨_, _, indices, indicesOk, _⟩ := shuffleOk
   have listed := mem_getActiveValidatorIndices_of_getBeaconCommittee computed mem
   rw [← getActiveValidatorIndicesChecked_ok indicesOk] at listed
-  exact isActiveAt_eq_true_iff.mpr
-    ((mem_iff_of_getActiveValidatorIndicesChecked_ok indicesOk).mp listed)
+  -- From PQ the active indices also leave out replaced signers, which are still active.
+  obtain ⟨validator, present, active⟩ :=
+    (mem_iff_of_getActiveValidatorIndicesChecked_ok indicesOk).mp listed
+  refine isActiveAt_eq_true_iff.mpr ⟨validator, present, ?_⟩
+  unfold isActiveValidatorAtFork at active
+  split at active
+  · exact (Bool.and_eq_true_iff.mp active).2
+  · exact active
 
 /-- Setting the flags of attesters changes only the positions of the attesters. -/
 private theorem foldlM_addAttesterFlags_positions {total : Gwei} {earned : List UInt64}
@@ -454,16 +460,78 @@ theorem FlagsWithinActive.of_flagsActive (holds : FlagsActive state) : FlagsWith
     (fun altair j flags found nonzero validator present =>
       (holds altair j flags validator present nonzero).2 found)
 
-/-- One slot keeps the flags set only at active validators.
+/-! ## Exceptions from PQ -/
+
+/-- Flags set only at active validators, outside the positions excepted in each epoch.
+
+`skipPrevious` excepts positions in the previous epoch, and `skipCurrent` in the current one. -/
+def FlagsActiveExcept (skipPrevious skipCurrent : Nat → Prop)
+    (state : BeaconState preset fork) : Prop :=
+  ∀ altair : .altair ≤ fork, ∀ (j : Nat) (flags : ParticipationFlags) (validator : Validator),
+    state.validators.data[j]? = some validator → flags ≠ 0 →
+      (¬ skipPrevious j → (state.previousEpochParticipation altair).data[j]? = some flags →
+        isActiveValidator validator (getPreviousEpoch state)) ∧
+      (¬ skipCurrent j → (state.currentEpochParticipation altair).data[j]? = some flags →
+        isActiveValidator validator (getCurrentEpoch state))
+
+/-- Flags set only at active validators hold outside any exceptions. -/
+theorem FlagsActive.except (holds : FlagsActive state) (skipPrevious skipCurrent : Nat → Prop) :
+    FlagsActiveExcept skipPrevious skipCurrent state :=
+  fun altair j flags validator present nonzero =>
+    ⟨fun _ => (holds altair j flags validator present nonzero).1,
+      fun _ => (holds altair j flags validator present nonzero).2⟩
+
+/-- With no position excepted, the flags are set only at active validators. -/
+theorem FlagsActiveExcept.flagsActive {skipPrevious skipCurrent : Nat → Prop}
+    (holds : FlagsActiveExcept skipPrevious skipCurrent state)
+    (previous : ∀ j, ¬ skipPrevious j) (current : ∀ j, ¬ skipCurrent j) : FlagsActive state :=
+  fun altair j flags validator present nonzero =>
+    ⟨(holds altair j flags validator present nonzero).1 (previous j),
+      (holds altair j flags validator present nonzero).2 (current j)⟩
+
+/-- A replaced signer at its handover epoch or later.
+
+From PQ an epoch may refill such a signer with a later activation epoch. -/
+def HandedOver (state : BeaconState preset fork) (j : Nat) : Prop :=
+  ∃ validator, state.validators.data[j]? = some validator ∧
+    PqDeposits.replaced validator = true ∧
+    validator.activationEligibilityEpoch ≤ getCurrentEpoch state
+
+/-- The positions that a slot excepts in the previous epoch.
+
+From PQ, when the slot ends an epoch, they are the handed-over signers with a current flag. -/
+def SlotExcepted (state after : BeaconState preset fork) (j : Nat) : Prop :=
+  .pq ≤ fork ∧ getCurrentEpoch after ≠ getCurrentEpoch state ∧ HandedOver state j ∧
+    ∃ (altair : .altair ≤ fork) (flags : ParticipationFlags), flags ≠ 0 ∧
+      (state.currentEpochParticipation altair).data[j]? = some flags
+
+/-- A slot keeps activity in the current epoch at each position but a handed-over signer from PQ.
+
+Before PQ, `slotActivityKept_of_beforePq` proves it.
+
+From PQ its producer is not published, so the slot theorems take it as a premise. -/
+def SlotActivityKept (state after : BeaconState preset fork) : Prop :=
+  ∀ j, ¬ (.pq ≤ fork ∧ HandedOver state j) →
+    isActiveAt after (getCurrentEpoch state) j = isActiveAt state (getCurrentEpoch state) j
+
+/-- Before PQ, a slot keeps activity in the current epoch at every position. -/
+theorem slotActivityKept_of_beforePq (beforePq : fork < .pq)
+    (computed : advanceSlot config checks state = .ok after) : SlotActivityKept state after :=
+  fun j _ => activeKept_advanceSlot_of_beforePq beforePq computed _
+    (getCurrentEpoch_le_activityFixedEpoch state) j
+
+/-- One slot keeps the flags set only at active validators, at every fork, with one exception.
 
 At the end of an epoch the current flags become the previous ones, and the current ones start unset.
 
-The validators active at the epoch that ends stay active at it, before PQ.
+The validators active at the epoch that ends stay active at it, except that from PQ a refill may
+move a handed-over signer.
 
-From PQ an epoch may refill a replaced signer with a later activation epoch. -/
-theorem FlagsActive.of_advanceSlot (beforePq : fork < .pq) (holds : FlagsActive state)
-    (computed : advanceSlot config checks state = .ok after) : FlagsActive after := by
-  have kept := activeKept_advanceSlot_of_beforePq beforePq computed
+A slot that does not end an epoch keeps every flag and every validator. -/
+theorem FlagsActive.of_advanceSlot_except (holds : FlagsActive state)
+    (kept : SlotActivityKept state after)
+    (computed : advanceSlot config checks state = .ok after) :
+    FlagsActiveExcept (SlotExcepted state after) (fun _ => False) after := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
   obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
   have epochOk := run.epochedOk
@@ -477,12 +545,21 @@ theorem FlagsActive.of_advanceSlot (beforePq : fork < .pq) (holds : FlagsActive 
       rw [getPreviousEpoch_toNat, getCurrentEpoch_toNat, getCurrentEpoch_toNat]
       exact (congrArg (· - 1) (nextSlot_epoch_of_boundary run.next_toNat boundary)).trans
         (Nat.add_sub_cancel _ _)
+    have changed : getCurrentEpoch run.result ≠ getCurrentEpoch state := fun eq => by
+      have epochs := congrArg UInt64.toNat eq
+      rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat] at epochs
+      exact Nat.succ_ne_self _
+        ((nextSlot_epoch_of_boundary run.next_toNat boundary).symm.trans epochs)
     obtain ⟨moved, unset⟩ := processEpoch_flags altair epochOk nonzero inside
-    refine ⟨fun found => ?_, fun found => absurd found unset⟩
+    refine ⟨fun outside found => ?_, fun _ found => absurd found unset⟩
     obtain ⟨old, inside'⟩ := moved found
+    have active := holds.current_at old nonzero inside'
+    -- Outside the exception the slot keeps activity at this position.
+    have activity := kept j fun ⟨pq, handed⟩ =>
+      outside ⟨pq, changed, handed, altair, flags, nonzero, old⟩
+    rw [← activity] at active
     rw [previous]
-    exact isActiveValidator_of_activeKept kept (UInt64.le_refl _)
-      (holds.current_at old nonzero inside') present
+    simpa [isActiveAt, present] using active
   · rw [AdvanceSlotRun.result, same] at present ⊢
     have epoch : computeEpochAtSlot preset run.next = computeEpochAtSlot preset state.slot := by
       unfold computeEpochAtSlot
@@ -491,7 +568,27 @@ theorem FlagsActive.of_advanceSlot (beforePq : fork < .pq) (holds : FlagsActive 
     have := holds altair j flags validator present nonzero
     simp only [getPreviousEpoch, getCurrentEpoch] at this ⊢
     rw [epoch]
-    exact this
+    exact ⟨fun _ => this.1, fun _ => this.2⟩
+
+/-- Before PQ, one slot keeps the flags set only at active validators. -/
+theorem FlagsActive.of_advanceSlot (beforePq : fork < .pq) (holds : FlagsActive state)
+    (computed : advanceSlot config checks state = .ok after) : FlagsActive after :=
+  (holds.of_advanceSlot_except (slotActivityKept_of_beforePq beforePq computed)
+    computed).flagsActive (fun _ excepted => Nat.not_le_of_lt beforePq excepted.1) (fun _ => id)
+
+/-- One slot keeps the flags set only at active validators when no handed-over signer has a
+current flag, at every fork. -/
+theorem FlagsActive.of_advanceSlot_of_unflagged (holds : FlagsActive state)
+    (kept : SlotActivityKept state after)
+    (unflagged : ∀ (_ : .pq ≤ fork) (altair : .altair ≤ fork) (j : Nat)
+      (flags : ParticipationFlags), HandedOver state j →
+        (state.currentEpochParticipation altair).data[j]? = some flags →
+        flags = 0)
+    (computed : advanceSlot config checks state = .ok after) : FlagsActive after :=
+  (holds.of_advanceSlot_except kept computed).flagsActive
+    (fun _ ⟨pq, _, handed, altair, flags, nonzero, found⟩ =>
+      nonzero (unflagged pq altair _ flags handed found))
+    (fun _ => id)
 
 /-- A block keeps the flags set only at active validators.
 
@@ -772,8 +869,135 @@ theorem FlagsActive.of_upgradeNext {pre : ForkedBeaconState preset}
   | hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, -, rfl⟩ := computed
-    exact absurd beforePq (by decide)
+    exact absurd beforePq (by dsimp only; decide)
   | _ => cases computed
+
+/-- At the upgrade from Heze to PQ, a position whose finite activation epoch becomes
+`FAR_FUTURE_EPOCH`. -/
+def PqDeactivated {f g : Fork} (pre : BeaconState preset f) (post : BeaconState preset g)
+    (j : Nat) : Prop :=
+  f = .hegota ∧ g = .pq ∧ ∃ v w, pre.validators.data[j]? = some v ∧
+    post.validators.data[j]? = some w ∧ v.activationEpoch ≠ FAR_FUTURE_EPOCH ∧
+    w.activationEpoch = FAR_FUTURE_EPOCH
+
+/-- At the upgrade from Heze to PQ, a position whose exit epoch moves from after an epoch to it or
+before. -/
+def PqExitCapped {f g : Fork} (epoch : Epoch) (pre : BeaconState preset f)
+    (post : BeaconState preset g) (j : Nat) : Prop :=
+  f = .hegota ∧ g = .pq ∧ ∃ v w, pre.validators.data[j]? = some v ∧
+    post.validators.data[j]? = some w ∧ epoch < v.exitEpoch ∧ w.exitEpoch ≤ epoch
+
+/-- The upgrade to PQ carries both lists of flags. -/
+private theorem upgradeToPq_participation {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    (post.previousEpochParticipation (by decide)).data =
+        (pre.previousEpochParticipation (by decide)).data ∧
+      (post.currentEpochParticipation (by decide)).data =
+        (pre.currentEpochParticipation (by decide)).data := by
+  unfold upgradeToPq at ok
+  rw [bind_ok_iff] at ok
+  obtain ⟨validators, -, ok⟩ := ok
+  dsimp only at ok
+  split at ok
+  · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+    obtain ⟨_, -, _, -, rfl⟩ := ok
+    exact ⟨rfl, rfl⟩
+  · simp [liftSsz, Except.mapError, bind, Except.bind] at ok
+
+/-- The upgrade to PQ keeps the flags active, except where it ends a flagged activity. -/
+private theorem flagsActiveExcept_upgradeToPq {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (holds : FlagsActive pre)
+    (computed : upgradeToPq config pre = .ok post) (slot : post.slot = pre.slot) :
+    FlagsActiveExcept
+      (fun j => PqDeactivated pre post j ∨ PqExitCapped (getPreviousEpoch pre) pre post j)
+      (fun j => PqDeactivated pre post j ∨ PqExitCapped (getCurrentEpoch pre) pre post j)
+      post := by
+  have lists := upgradeToPq_participation computed
+  obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators computed)
+  have currentEq : getCurrentEpoch post = getCurrentEpoch pre := by
+    simp only [getCurrentEpoch, slot]
+  have previousEq : getPreviousEpoch post = getPreviousEpoch pre := by
+    simp only [getPreviousEpoch, currentEq]
+  -- An epoch at which the old validator is active stays active outside the exceptions.
+  have keep (epoch : Epoch) (j : Nat) (v w : Validator)
+      (old : pre.validators.data[j]? = some v) (found : post.validators.data[j]? = some w)
+      (active : isActiveValidator v epoch = true)
+      (outside : ¬ (PqDeactivated pre post j ∨ PqExitCapped epoch pre post j)) :
+      isActiveValidator w epoch = true := by
+    obtain ⟨inside, rfl⟩ := Array.getElem?_eq_some_iff.mp old
+    obtain ⟨insideNew, rfl⟩ := Array.getElem?_eq_some_iff.mp found
+    -- The upgrade keeps the activation epoch or sets it to `FAR_FUTURE_EPOCH`.
+    have activation : post.validators.data[j].activationEpoch =
+        pre.validators.data[j].activationEpoch ∨
+          post.validators.data[j].activationEpoch = FAR_FUTURE_EPOCH := by
+      rw [upgradePqValidator_eq (spec j inside insideNew)]
+      split <;> (try split) <;> (try split) <;> simp
+    simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active ⊢
+    obtain ⟨started, ending⟩ := active
+    refine ⟨?_, ?_⟩
+    · rcases activation with same | far
+      · exact same ▸ started
+      · -- A validator with no activation epoch is active at no epoch.
+        refine (outside (.inl ⟨rfl, rfl, _, _, old, found, fun unset => ?_, far⟩)).elim
+        have bounded := UInt64.toNat_lt_size pre.validators.data[j].exitEpoch
+        have started' := UInt64.le_iff_toNat_le.mp started
+        have ending' := UInt64.lt_iff_toNat_lt.mp ending
+        rw [unset] at started'
+        change 2 ^ 64 - 1 ≤ _ at started'
+        change _ < 2 ^ 64 at bounded
+        omega
+    · by_cases capped : post.validators.data[j].exitEpoch ≤ epoch
+      · exact (outside (.inr ⟨rfl, rfl, _, _, old, found, ending, capped⟩)).elim
+      · exact UInt64.not_le.mp capped
+  intro altair j flags w found nonzero
+  have inside : j < pre.validators.data.size := by
+    rw [← size]
+    exact (Array.getElem?_eq_some_iff.mp found).1
+  have old := Array.getElem?_eq_getElem inside
+  refine ⟨fun outside flagged => ?_, fun outside flagged => ?_⟩
+  · rw [show (post.previousEpochParticipation altair).data = _ from lists.1] at flagged
+    rw [previousEq]
+    exact keep _ j _ w old found ((holds (by decide) j flags _ old nonzero).1 flagged) outside
+  · rw [show (post.currentEpochParticipation altair).data = _ from lists.2] at flagged
+    rw [currentEq]
+    exact keep _ j _ w old found ((holds (by decide) j flags _ old nonzero).2 flagged) outside
+
+/-- An upgrade keeps the flags set only at active validators, at every fork, with one exception.
+
+At the upgrade from Heze to PQ the exceptions are the positions where the upgrade ends the activity
+of a flag: a finite activation epoch set to `FAR_FUTURE_EPOCH`, or an exit epoch moved to the epoch
+of the flag or before.
+
+Every other upgrade has no exception. -/
+theorem FlagsActive.of_upgradeNext_except {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (holds : FlagsActive pre.state) (wellFormed : PendingWellFormed pre.state)
+    (computed : upgradeNext config checks pre = .ok post) :
+    FlagsActiveExcept
+      (fun j => PqDeactivated pre.state post.val.state j ∨
+        PqExitCapped (getPreviousEpoch pre.state) pre.state post.val.state j)
+      (fun j => PqDeactivated pre.state post.val.state j ∨
+        PqExitCapped (getCurrentEpoch pre.state) pre.state post.val.state j)
+      post.val.state := by
+  by_cases beforePq : post.val.fork < .pq
+  · exact (holds.of_upgradeNext beforePq wellFormed computed).except _ _
+  have slot := (upgradeFrame_upgradeNext computed).slot
+  obtain ⟨fork, pre⟩ := pre
+  cases fork
+  case hegota =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    exact flagsActiveExcept_upgradeToPq holds upgraded slot
+  -- Every other upgrade ends before PQ.
+  case phase0 | dencun | pectra | fusaka | glamsterdam =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, _, rfl⟩ := computed
+    exact absurd beforePq (by dsimp only; decide)
+  case altair | bellatrix | shapella =>
+    simp only [upgradeNext, pure, Except.pure, Except.ok.injEq] at computed
+    subst computed
+    exact absurd beforePq (by dsimp only; decide)
+  all_goals cases computed
 
 /-- The upgrades due at a slot keep the flags set only at active validators.
 
