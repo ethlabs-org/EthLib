@@ -41,6 +41,12 @@ def ptcMajority {n : Nat} (votes : Vector (Option Bool) n) (value : Bool) : Bool
   -- For `n` entries, the number of entries that hold the value exceeds `floor(n / 2)`.
   n / 2 < votes.toList.countP (· == some value)
 
+/-- PQ `has_payload_vote_margin`: missing votes affect the threshold but neither vote count. -/
+def hasPayloadVoteMargin (config : Config) {n : Nat} (votes : Vector (Option Bool) n) : Bool :=
+  let yes := votes.toList.countP (· == some true)
+  let no := votes.toList.countP (· == some false)
+  no + n * config.PROPOSER_SCORE_BOOST.toNat / 100 < yes
+
 variable {preset : Preset} {fork : Fork}
 
 namespace Store
@@ -127,7 +133,12 @@ def shouldExtendPayload (gloas : .glamsterdam ≤ fork) (root : Root) :
   -- A payload that the committee finds on time and with its data available is extended.
   let payloadIsTimely ← store.payloadTimeliness gloas root true
   let payloadDataIsAvailable ← store.payloadDataAvailability gloas root true
-  if payloadIsTimely && payloadDataIsAvailable then return true
+  if payloadIsTimely && payloadDataIsAvailable then
+    if fork < .pq then return true
+    -- Both majorities must overcome the boost before overriding the proposer's empty choice.
+    let timely ← ptcVotes (store.payloadTimelinessVote gloas) root
+    let available ← ptcVotes (store.payloadDataAvailabilityVote gloas) root
+    if hasPayloadVoteMargin config timely && hasPayloadVoteMargin config available then return true
   -- Otherwise it is extended when no block is boosted.
   if proposerRoot = Vector.replicate 32 0 then return true
   -- Or when the boosted block does not build on this block.
