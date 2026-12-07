@@ -870,6 +870,14 @@ structure EpochBaseLaws (R : BeaconState preset fork → BeaconState preset fork
     decreaseBalance state index delta = .ok after → R state after
   initiateValidatorExit : ∀ {config state after index},
     initiateValidatorExit config state index = .ok after → R state after
+  -- PQ refill and deposit admission book churn before updating the selected validator.
+  bookConsolidation : ∀ (state : BeaconState preset fork) (pq : .pq ≤ fork)
+    {first perEpoch amount epoch left}, preset.MIN_ACTIVATION_BALANCE < perEpoch →
+    computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first →
+    churnQueue (state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first perEpoch
+      (state.consolidationBalanceToConsume (Nat.le_trans (by decide) pq)) amount = .ok (epoch, left) →
+    R state { state with earliestConsolidationEpoch := fun _ => epoch,
+                         consolidationBalanceToConsume := fun _ => left }
   eth1DataVotes : ∀ state votes, R state { state with eth1DataVotes := votes }
   inactivityScores : ∀ state scores, R state { state with inactivityScores := scores }
   slashings : ∀ state slashings, R state { state with slashings }
@@ -938,6 +946,7 @@ theorem mutatorEpochFrameLaws : EpochFrameLaws (@MutatorFrame preset fork) where
   proposerLookahead _ _ := ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
   ptcWindow _ _ := ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
   preregistrationExpiry _ _ := ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
+  bookConsolidation _ _ _ _ _ _ _ _ _ _ := ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
 
 /-- The block frame satisfies the frame laws of the epoch steps, since each mutator frame is one. -/
 theorem blockEpochFrameLaws : EpochFrameLaws (@BlockFrame preset fork) where
@@ -968,6 +977,8 @@ theorem blockEpochFrameLaws : EpochFrameLaws (@BlockFrame preset fork) where
     (mutatorEpochFrameLaws.proposerLookahead state lookahead).toBlockFrame
   ptcWindow state window := (mutatorEpochFrameLaws.ptcWindow state window).toBlockFrame
   preregistrationExpiry state pq := (mutatorEpochFrameLaws.preregistrationExpiry state pq).toBlockFrame
+  bookConsolidation s pq _ _ _ _ _ guard first booked :=
+    (mutatorEpochFrameLaws.bookConsolidation s pq guard first booked).toBlockFrame
 
 /-- Two relations that satisfy the laws of the steps satisfy them together. -/
 theorem EpochStepLaws.and {R S : BeaconState preset fork → BeaconState preset fork → Prop}
@@ -1000,6 +1011,8 @@ theorem EpochStepLaws.and {R S : BeaconState preset fork → BeaconState preset 
   proposerLookahead state lookahead :=
     ⟨one.proposerLookahead state lookahead, two.proposerLookahead state lookahead⟩
   preregistrationExpiry state pq := ⟨one.preregistrationExpiry state pq, two.preregistrationExpiry state pq⟩
+  bookConsolidation s pq _ _ _ _ _ guard first booked :=
+    ⟨one.bookConsolidation s pq guard first booked, two.bookConsolidation s pq guard first booked⟩
 
 namespace EpochBaseLaws
 
@@ -2507,8 +2520,28 @@ theorem updateRegistryEntryElectra {activationEpoch : Epoch} {index : Nat}
 
 theorem processRegistryUpdates
     (computed : Consensus.processRegistryUpdates config state = .ok after) : R state after := by
+  by_cases pq : .pq ≤ fork
+  · obtain ⟨updated, churn, pass, _, refill⟩ := processRegistryUpdates_ok_of_pq pq computed
+    refine laws.trans (laws.foldlM (fun _ _ _ ok => laws.updateRegistryEntryElectra ok) pass) ?_
+    unfold PqDeposits.refill at refill
+    split at refill
+    · cases refill
+      exact laws.refl _
+    apply laws.foldlM _ refill
+    intro s entry next step
+    rcases entry with ⟨v, i⟩
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
+    obtain ⟨_, _, ⟨_, _⟩, scheduled, rfl⟩ := step
+    simp only [PqDeposits.moveToActiveValidator, bind_ok_iff, liftArith, mapError_ok_iff,
+      pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at scheduled
+    obtain ⟨_, first, ⟨_, _⟩, booked, old, found, _, set, rfl, _⟩ := scheduled
+    have positive : preset.MIN_ACTIVATION_BALANCE < churn := UInt64.lt_iff_toNat_lt.mpr
+      (Nat.lt_of_not_le fun h => (show ¬ churn ≤ preset.MIN_ACTIVATION_BALANCE from ‹_›)
+        (UInt64.le_iff_toNat_le.mpr h))
+    exact laws.trans (laws.bookConsolidation s pq positive first booked)
+      (laws.setValidator_of_sameBalance set found rfl rfl fun ordered => ordered old (mem_of_getValidator found))
   by_cases electra : .pectra ≤ fork
-  · exact processRegistryUpdates_invariant_of_electra electra (R state)
+  · exact processRegistryUpdates_invariant_of_electra electra (Nat.lt_of_not_le pq) (R state)
       (fun _ _ _ _ _ before ok => laws.trans before (laws.updateRegistryEntryElectra ok))
       (laws.refl state) computed
   obtain ⟨updated, _, updatedOk, _, activated⟩ :=
