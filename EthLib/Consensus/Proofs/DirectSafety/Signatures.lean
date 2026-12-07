@@ -747,6 +747,36 @@ theorem accountable_safety_signed_third {g x a b : ForkedBeaconState preset}
     · exact .inr (.inl hashes)
   · exact .inr (.inr collides)
 
+/-- Before PQ, the one-third bound on stable tails needs only the BLS signature assumptions. -/
+theorem accountable_safety_signed_third_of_beforePq {g x a b : ForkedBeaconState preset}
+    (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
+    (ha : a.fork < .pq) (hb : b.fork < .pq)
+    (parameters : Parameters preset) (genesis : Genesis config checks g)
+    (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
+    (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
+    (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
+    (conflict : Conflict (shared.append left) (shared.append right)
+      a.state.finalizedCheckpoint b.state.finalizedCheckpoint)
+    {signed : BLSPubkey → ByteArray → Prop}
+    (aggregate : checks.AggregateSoundOn
+      (· ∈ aggregateCalls (shared.append left) ∪ aggregateCalls (shared.append right)) signed)
+    (single : checks.VerifySoundOn
+      (· ∈ verifyCalls (shared.append left) ∪ verifyCalls (shared.append right)) signed)
+    (stableA : ∀ {u : ForkedBeaconState preset} (pre : Run config checks x u)
+      (post : Run config checks u a), pre.append post = left →
+        (getCurrentEpoch u.state).toNat ≤ b.state.finalizedCheckpoint.epoch.toNat + 1 → StableKeys x u)
+    (stableB : ∀ {u : ForkedBeaconState preset} (pre : Run config checks x u)
+      (post : Run config checks u b), pre.append post = right →
+        (getCurrentEpoch u.state).toNat ≤ b.state.finalizedCheckpoint.epoch.toNat + 1 → StableKeys x u) :
+    Models.stake (effectiveWeight x.state) (unslashedKeys x.state) ≤
+        3 * Models.stake (effectiveWeight x.state)
+          (signedConflictKeys config g.state.genesisValidatorsRoot signed x) ∨
+      HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects) ∨
+      SigningEvidence (shared.append left) (shared.append right) :=
+  accountable_safety_signed_third shared left right parameters genesis enoughA enoughB ordered conflict
+    aggregate (xmssVoteSoundOn_before (shared.append left) (shared.append right) ha hb signed) single
+    stableA stableB
+
 /-! ## The deposits of the keys of accepted calls -/
 
 /-- A key of the registry before a block of a run from genesis is the key of a deposit of the run.
