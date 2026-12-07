@@ -33,7 +33,7 @@ theorem getEligibleValidatorIndices_exists_ok (within : state.RegistryWithinLimi
     simpa [Array.getElem?_eq_some_iff] using (Array.getElem?_eq_some_iff.mp (by simpa using this)).1
   have bound : state.validators.data.size ≤ _ := within
   have limit := preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt
-  obtain ⟨decided, ok⟩ : ∃ decided, isEligibleValidator (getPreviousEpoch state) validator =
+  obtain ⟨decided, ok⟩ : ∃ decided, isEligibleValidator fork (getPreviousEpoch state) validator =
       .ok decided := ⟨_, isEligibleValidator_getPreviousEpoch validator⟩
   simp only [bind_ok_iff, ok]
   cases decided
