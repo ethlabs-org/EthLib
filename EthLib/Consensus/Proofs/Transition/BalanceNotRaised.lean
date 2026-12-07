@@ -705,6 +705,35 @@ private theorem applyPendingDepositPq_cases {config : Config} {checks : Signatur
     · obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
       exact exits computed
 
+/-- Admission can change epochs after crediting a deposit, but not its balance effect. -/
+theorem applyPendingDepositPq_balances {pq : .pq ≤ fork} {deposit : PendingDeposit}
+    (computed : applyPendingDepositPq config checks state pq deposit = .ok after) :
+    after.balances = state.balances ∨
+      (∃ i u, increaseBalance state i deposit.amount = .ok u ∧ after.balances = u.balances) ∨
+      ∃ u, addValidatorToRegistry state deposit.pubkey deposit.withdrawalCredentials deposit.amount =
+        .ok u ∧ after.balances = u.balances := by
+  rcases applyPendingDepositPq_cases computed with kept | ⟨_, i, u, _, _, raised, kept⟩ |
+    ⟨u, added, kept⟩
+  · exact .inl kept.2.1
+  · exact .inr (.inl ⟨i, u, raised, kept.2.1⟩)
+  · exact .inr (.inr ⟨u, added, kept.2.1⟩)
+
+/-- Booking or rejecting a PQ deposit does not change the consolidation queue. -/
+theorem processPendingDepositsAtFork_pendingConsolidations {electra : .pectra ≤ fork}
+    (computed : processPendingDepositsAtFork config checks state electra = .ok after) :
+    after.pendingConsolidations = state.pendingConsolidations := by
+  unfold processPendingDepositsAtFork at computed
+  split at computed
+  · refine processPendingDeposits_of (fun s t => t.pendingConsolidations = s.pendingConsolidations)
+      (fun _ => rfl) (fun a b => b.trans a) ?_ (fun _ _ _ => rfl) computed
+    intro s t d ok
+    rcases applyPendingDepositPq_cases ok with kept | ⟨_, _, u, _, _, raised, kept⟩ | ⟨_, added, kept⟩
+    · exact kept.2.2.2.1
+    · obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
+      exact kept.2.2.2.1
+    · exact kept.2.2.2.1.trans (addValidatorToRegistry_pendingConsolidations added)
+  · exact processPendingDeposits_pendingConsolidations computed
+
 /-- From PQ, a deposit keeps each validator and the score at the position of a validator.
 
 A deposit to another key raises no balance there. -/

@@ -1581,7 +1581,7 @@ private theorem epochBalanceReplay_bounded {fork : Fork} {s : BeaconState preset
     · rename_i electra
       simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
       obtain ⟨deposited, depositedOk, rfl⟩ := step
-      have bounds := pending_deposit_bound pre.1 deposited held.1 electra depositedOk
+      have bounds := pending_deposit_bound_atFork pre.1 deposited held.1 electra depositedOk
       exact ⟨(mutatorEpochFrameLaws.processPendingDepositsAtFork depositedOk).balancesMatch held.1,
         eventsBounded_append held.2.1 (single _ bounds.2 bounds.1.le),
         (mutatorEpochFrameLaws.processPendingDepositsAtFork depositedOk).registryIndexable held.2.2⟩
@@ -4505,8 +4505,10 @@ theorem funding_pending_balances {fork : Fork} {s t : BeaconState preset fork}
   obtain ⟨deposited, depositedOk, consolidatedOk⟩ := ok
   have deposit := funding_pending_funded electra gloas flag matched ordered activation
     depositedOk
+  have edge : EpochStage.Edge config checks .pendingDeposits s deposited := by
+    simpa only [EpochStage.Edge, electra, ↓reduceDIte] using depositedOk
   have consolidate := funding_consolidations_invariant electra delay
-    (pending.pendingDeposits depositedOk) consolidatedOk
+    (edge.pendingConsolidationInvariant pending) consolidatedOk
   have carry := depositCarryLaws.processPendingConsolidations consolidatedOk
   refine ⟨deposited, depositedOk, consolidatedOk, ?_⟩
   rw [carry]
@@ -4650,7 +4652,7 @@ private theorem funding_pending_capacity_le {fork : Fork} {s t : BeaconState pre
 
 private theorem funding_pending_capacity {fork : Fork} {s t : BeaconState preset fork}
     (electra : .pectra ≤ fork) (early : fork < .glamsterdam)
-    (ok : processPendingDeposits config checks s electra = .ok t)
+    (ok : processPendingDepositsAtFork config checks s electra = .ok t)
     (matched : BalancesMatch s) :
     (∑ i ∈ Finset.range t.validators.data.size,
       if (s.validators.data[i]?.map (fun v =>
@@ -4659,7 +4661,8 @@ private theorem funding_pending_capacity {fork : Fork} {s t : BeaconState preset
       (t.depositBalanceToConsume electra).toNat ≤
         (s.depositBalanceToConsume electra).toNat +
           config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat :=
-  funding_pending_capacity_le electra ok matched _
+  funding_pending_capacity_le electra
+    ((processPendingDepositsAtFork_of_before config checks s electra (Nat.lt_trans early (by decide))) ▸ ok) matched _
     (fun _ churnOk => depositChurnLimit_le_max early churnOk)
 
 /-- Assignment charges and remaining resources consume one initial pot and deposit allowance. -/
@@ -4697,7 +4700,9 @@ theorem _root_.EthLib.Consensus.Run.unassigned_assignment_resources
   apply shared.unassigned_assignment_resources_of_pending_law genesis head caps aligned electra
     early
   · intro f a b e before ok matched
-    simpa only [actualBalanceAt] using funding_pending_capacity e before ok matched
+    have pass : processPendingDepositsAtFork config checks a e = .ok b := by
+      rwa [processPendingDepositsAtFork_of_before _ _ _ _ (Nat.lt_trans before (by decide))]
+    simpa only [actualBalanceAt] using funding_pending_capacity e before pass matched
   · intro f a b engine block before ok
     exact depositCarry_processBlock ok
 

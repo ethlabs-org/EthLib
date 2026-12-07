@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.Transition.EffectiveKept
 public import EthLib.Consensus.Proofs.Transition.EpochUpdates
 public import EthLib.Consensus.Proofs.Transition.EpochPending
+import EthLib.Consensus.Proofs.Transition.BalanceNotRaised
 public import EthLib.Consensus.Proofs.Transition.Requests
 public import Mathlib.Algebra.Order.BigOperators.Group.Finset
 public import Mathlib.Algebra.BigOperators.Group.Finset.Piecewise
@@ -410,6 +411,29 @@ theorem deposit_credit_bound {fork : Fork} (s t : BeaconState preset fork)
     exact ⟨bounds.2, bounds.1.le⟩
   · exact append (addValidatorToRegistry_push ok «matches»).2
 
+private theorem pq_deposit_credits {fork : Fork} {s t : BeaconState preset fork}
+    {pq : .pq ≤ fork} {d : PendingDeposit} (matched : BalancesMatch s)
+    (ok : applyPendingDepositPq config checks s pq d = .ok t) :
+    balanceDebits s t = 0 ∧ balanceCredits s t ≤ d.amount.toNat := by
+  rcases applyPendingDepositPq_balances ok with same | ⟨i, u, raised, same⟩ | ⟨u, added, same⟩
+  · simp [balanceDebits, balanceCredits, actualBalanceAt, same]
+  · have h := credits_increase raised
+    simpa only [balanceDebits, balanceCredits, actualBalanceAt, same] using And.intro h.2 h.1.le
+  · have balances := congrArg (·.data) same |>.trans (addValidatorToRegistry_push added matched).2
+    constructor
+    · apply Finset.sum_eq_zero
+      intro i hi
+      simp [actualBalanceAt, balances, Array.getElem?_push, Nat.ne_of_lt (Finset.mem_range.mp hi)]
+    · unfold balanceCredits
+      rw [balances, Array.size_push, Finset.sum_range_succ]
+      have zero : (∑ i ∈ Finset.range s.balances.data.size,
+          (actualBalanceAt ⟨fork, t⟩ i - actualBalanceAt ⟨fork, s⟩ i)) = 0 := by
+        apply Finset.sum_eq_zero
+        intro i hi
+        simp [actualBalanceAt, balances, Array.getElem?_push, Nat.ne_of_lt (Finset.mem_range.mp hi)]
+      rw [zero]
+      simp [actualBalanceAt, balances]
+
 /-- Deposits retained or postponed by the real pass are not charged in this interval. -/
 def consumedDeposits {fork : Fork} (s t : BeaconState preset fork) (electra : .pectra ≤ fork) :
     Nat :=
@@ -503,6 +527,85 @@ theorem pending_deposit_bound {fork : Fork} (s t : BeaconState preset fork)
     balanceDebits s t = 0 ∧ balanceCredits s t ≤ consumedDeposits s t electra :=
   ⟨(pending_deposit_rises s t «matches» electra ok).1,
     (pending_deposit_rises s t «matches» electra ok).2.1⟩
+
+private theorem pq_pass_credits {fork : Fork} {pq : .pq ≤ fork} {stop : PendingDeposit → Bool}
+    {next : Epoch} {available : Gwei} :
+    ∀ {ds : List PendingDeposit} {s : BeaconState preset fork} {used : Gwei} {n : Nat}
+      {moved : Array PendingDeposit} {p}, BalancesMatch s →
+      passPendingDeposits config checks stop next available s used n moved ds
+        (fun a => applyPendingDepositPq config checks a pq) = .ok p →
+      balanceDebits s p.1.state = 0 ∧ s.balances.data.size ≤ p.1.state.balances.data.size ∧
+      balanceCredits s p.1.state + pendingAmount p.1.rest + pendingAmount p.1.postponed.toList ≤
+        pendingAmount ds + pendingAmount moved.toList := by
+  intro ds
+  induction ds with
+  | nil => intro s _ _ _ _ _ ok; cases ok; simp [balanceDebits, balanceCredits, pendingAmount]
+  | cons d ds ih =>
+    intro s used n moved p matched ok
+    have advance {u : BeaconState preset fork} {used' : Gwei} {r}
+        (one : applyPendingDepositPq config checks s pq d = .ok u)
+        (rest : passPendingDeposits config checks stop next available u used' (n+1) moved ds
+          (fun a => applyPendingDepositPq config checks a pq) = .ok r) := by
+      have frame := mutatorEpochFrameLaws.applyPendingDepositPq one
+      have mu := frame.balancesMatch matched
+      have size : s.balances.data.size ≤ u.balances.data.size := by
+        rw [matched, mu]; exact frame.registryGrows
+      obtain ⟨deb, grows, cred⟩ := ih mu rest
+      obtain ⟨zero, bound⟩ := pq_deposit_credits matched one
+      have a := debits_triangle_growing s u r.1.state size
+      have b := credits_triangle_growing s u r.1.state grows
+      exact And.intro (show balanceDebits s r.1.state = 0 by omega) (And.intro (size.trans grows)
+        (show balanceCredits s r.1.state + pendingAmount r.1.rest + pendingAmount r.1.postponed.toList ≤
+          pendingAmount (d :: ds) + pendingAmount moved.toList by simp only [pendingAmount, List.map_cons, List.sum_cons] at *; omega))
+    unfold passPendingDeposits at ok
+    simp only [bind, Except.bind, pure, Except.pure] at ok
+    split at ok
+    · cases ok; simp [balanceDebits, balanceCredits]
+    split at ok
+    · cases ok
+    split at ok
+    · split at ok
+      · cases ok
+      rename_i u one
+      split at ok
+      · cases ok
+      rename_i r rest
+      cases ok; exact advance one rest
+    split at ok
+    · split at ok
+      · cases ok
+      rename_i r rest
+      cases ok
+      obtain ⟨a, b, c⟩ := ih matched rest
+      refine ⟨a, b, ?_⟩
+      simpa [pendingAmount, Nat.add_assoc, Nat.add_left_comm, Nat.add_comm] using c
+    split at ok
+    · cases ok
+    split at ok
+    · cases ok; simp [balanceDebits, balanceCredits]
+    split at ok
+    · cases ok
+    rename_i u one
+    split at ok
+    · cases ok
+    rename_i r rest
+    cases ok; exact advance one rest
+
+theorem pending_deposit_bound_atFork {fork : Fork} (s t : BeaconState preset fork)
+    (matched : BalancesMatch s) (electra : .pectra ≤ fork)
+    (ok : processPendingDepositsAtFork config checks s electra = .ok t) :
+    balanceDebits s t = 0 ∧ balanceCredits s t ≤ consumedDeposits s t electra := by
+  unfold processPendingDepositsAtFork at ok
+  split at ok
+  · obtain ⟨_, _, _, _, pass, _, _, _, _, walk, _, bal, queue, _⟩ := processPendingDeposits_pass ok
+    obtain ⟨zero, _, bound⟩ := pq_pass_credits matched walk
+    refine ⟨by simpa only [balanceDebits, actualBalanceAt, bal] using zero, ?_⟩
+    simp only [consumedDeposits, queue, Array.toList_append, List.map_append,
+      List.sum_append, balanceCredits, actualBalanceAt, bal]
+    simp only [pendingAmount, List.map_nil, List.sum_nil, Nat.add_zero,
+      balanceCredits, actualBalanceAt] at bound
+    omega
+  · exact pending_deposit_bound s t matched electra ok
 
 /-- The real pass removes a prefix; slashed entries are dropped without a transfer. -/
 def consumedConsolidations {fork : Fork} (s t : BeaconState preset fork)

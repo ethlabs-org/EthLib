@@ -1221,7 +1221,7 @@ theorem applyPendingDeposit {deposit : PendingDeposit}
   · exact laws.increaseBalance raised
   · exact laws.addValidatorToRegistry added fresh
 
-private theorem applyPendingDepositPq {pq : .pq ≤ fork} {d : PendingDeposit}
+theorem applyPendingDepositPq {pq : .pq ≤ fork} {d : PendingDeposit}
     (run : Consensus.applyPendingDepositPq config checks state pq d = .ok after) :
     R state after := by
   unfold Consensus.applyPendingDepositPq at run
