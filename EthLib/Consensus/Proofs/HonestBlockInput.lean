@@ -569,14 +569,14 @@ They need these facts:
 
 - The proposer must hold the public key of the secret key, and must not be slashed.
 - The state must hold no block at its slot yet.
+- From PQ the slot must be a leaf of the VRF tree, below `2 ^ VRF_TREE_DEPTH`.
+  The honest reveal of a later slot opens no leaf, so it cannot pass.
 - Before Heze the votes on the deposit contract must leave room for one more in the period.
 - Before Gloas the execution part of the block must pass after its header, an assumption.
 - From Gloas the body must be sized, so that it has a root.
 - From Gloas the parent payload carries no request, a restriction of the model.
 - From Gloas the withdrawals must pass after the parent payload and the header, an assumption.
 - The mixes must span more than the seed lookahead plus two epochs.
-- From PQ the slot must be a leaf of the VRF tree, below `2 ^ VRF_TREE_DEPTH`.
-  The honest reveal of a later slot opens no leaf, so it cannot pass.
 - The encoding of a block body must be lawful, so that the body has a root.
 
 The state they reach then has these properties:
@@ -594,12 +594,12 @@ theorem stateBeforeOperations_honestBlock_deposits [LawfulSszType (BeaconBlockBo
     (owned : ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
       validator.pubkey = Signatures.skToPk key ∧ validator.slashed = false)
     (fresh : state.latestBlockHeader.slot < state.slot)
+    (inTree : .pq ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
     (votesRoom : ∀ before : fork < .hegota, (state.eth1DataVotes before).data.size <
       preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat)
     (periodFits :
       preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     (sized : .glamsterdam ≤ fork → SszType.Sized block.body)
-    (inTree : .pq ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
     (executes : fork < .glamsterdam → ∀ headed, processBlockHeader state block = .ok headed →
       ∀ bellatrix : .bellatrix ≤ fork, ∃ executed,
         processBlockExecution config .bls engine headed block.body bellatrix = .ok executed)
@@ -856,6 +856,8 @@ They need these facts:
 
 - The proposer must hold the public key of the secret key, and must not be slashed.
 - The state must hold no block at its slot yet.
+- From PQ the slot must be a leaf of the VRF tree, below `2 ^ VRF_TREE_DEPTH`.
+  The honest reveal of a later slot opens no leaf, so it cannot pass.
 - Before Heze the votes on the deposit contract must leave room for one more in the period.
   That holds on every state reached from genesis, since the votes restart with each period.
 - Before Gloas the execution part of the block must pass after its header, an assumption.
@@ -868,8 +870,6 @@ They need these facts:
   A parent with no payload skips them, so the assumption holds then.
   Conditions on the state before the block give it, by a proved lemma; some are assumptions.
 - The mixes must span more than the seed lookahead plus two epochs.
-- From PQ the slot must be a leaf of the VRF tree, below `2 ^ VRF_TREE_DEPTH`.
-  The honest reveal of a later slot opens no leaf, so it cannot pass.
 - The encoding of a block body must be lawful, so that the body has a root.
   It is lawful for every preset whose sizes of lists and vectors are not zero.
 
@@ -885,12 +885,12 @@ theorem stateBeforeOperations_honestBlock [LawfulSszType (BeaconBlockBody preset
     (owned : ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
       validator.pubkey = Signatures.skToPk key ∧ validator.slashed = false)
     (fresh : state.latestBlockHeader.slot < state.slot)
+    (inTree : .pq ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
     (votesRoom : ∀ before : fork < .hegota, (state.eth1DataVotes before).data.size <
       preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat)
     (periodFits :
       preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     (sized : .glamsterdam ≤ fork → SszType.Sized block.body)
-    (inTree : .pq ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
     (executes : fork < .glamsterdam → ∀ headed, processBlockHeader state block = .ok headed →
       ∀ bellatrix : .bellatrix ≤ fork, ∃ executed,
         processBlockExecution config .bls engine headed block.body bellatrix = .ok executed)
@@ -903,7 +903,7 @@ theorem stateBeforeOperations_honestBlock [LawfulSszType (BeaconBlockBody preset
       getBeaconProposerIndex input = .ok block.proposerIndex ∧
       AttestationReadsKept state input := by
   obtain ⟨input, computed, proposer, kept, -⟩ := stateBeforeOperations_honestBlock_deposits
-    apart honest owned fresh votesRoom periodFits sized inTree executes withdraws
+    apart honest owned fresh inTree votesRoom periodFits sized executes withdraws
   exact ⟨input, computed, proposer, kept⟩
 
 end EthLib.Consensus
