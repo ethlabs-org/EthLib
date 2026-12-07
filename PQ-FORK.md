@@ -484,3 +484,38 @@ These are not full-store support, weight or confirmation witnesses.
 OpenAI approved the six Anthropic-authored contracts at `9efd10d1e`, unchanged on composite `6ea4bbe17`.
 The reviewer built `Basic`, `Indicators`, `Sets`, `Supporters`, `ConfirmedRoot` and `TargetVotes` with `--wfail` (5021 jobs); the five theorems use only standard axioms.
 `ActiveKept` and `RegistryLoad` block the broader build; `SiblingCap`, `TargetCount`, `HistoricalTransport` and `SourceWindowMargin` still need caller verification.
+
+### Eligibility and fork-choice readers
+
+Seven reward conclusions now call `isEligibleValidator fork (getPreviousEpoch state) v` instead of omitting `fork`: `getEligibleValidatorIndices_ok`, `getFlagIndexDeltas_getD`, `getInactivityPenaltyDeltas_getD_of_altair`, `getAttestationComponentDeltas_getD`, `getInactivityPenaltyDeltas_getD_of_lt_altair`, `penaltyEntries_le` and `processRewardsAndPenalties_of_leak`.
+The old call no longer elaborates; before PQ the activity test reduces to the old one, while at PQ a replaced validator past handover need not be active.
+Consumers include Beacon API rewards, epoch participation, ceiling and issuance bounds, validator steps, epoch reads and the leak trace and voter proofs.
+
+`ptcMajority_not_both`, both verified and unverified cases of `payloadTimeliness` and `payloadDataAvailability`, and `shouldExtendPayload_of_unknown_availability`, `shouldExtendPayload_of_votes` and `shouldExtendPayload_of_votes_or_no_boost` read arrays rather than fixed vectors.
+The threshold uses the actual array length; at PQ the vote-based extension case also needs margin on both arrays, as in the empty-parent control above.
+Before PQ the margin is not required; handlers allocate the legacy committee length, but an arbitrary store need not have that length.
+`getForkchoiceStore_fields` initializes votes with `emptyPtcVotes preset fork`; `mem_unslashedActiveBalances_of_found` and `mem_unslashedActiveBalances_iff` use activity at the fork, which agrees with plain activity before PQ.
+Consumers include `PayloadReveal`, store initialization and vote origins, `Ghost`, historical transport and margin bounds.
+OpenAI approved these Anthropic-authored reader changes at `482d3152c` (reward edits `bba1a6b0d` and `f59ed72f8`).
+Five targets passed `--wfail` (2241 jobs); the 31-caller build stopped in `Ghost`, `Handlers`, `Invariants`, `RegistryElectra` and `SyncCommittee`.
+
+### Reserve membership and the epoch trace
+
+At `cf8063ec4` the reserve predicate takes the configured PQ fork epoch; its indices and balance sum include replaced validators from handover until exit but exclude post-upgrade deposit entrants scheduled for activation.
+This follows `is_reserve_validator` in consensus-specs `e50ac9695`.
+`getBaseRewardTotal` adds reserve stake only at PQ; before PQ it returns the active total.
+At `13a03f1ab`, `activeEffectiveSum` and `reserveEffectiveSum` give the unfloored components.
+`isReserveValidator_eq_false_of_active` and `activeSum_add_reserveSum_le` establish disjointness at PQ, not before it.
+For handover 2 and exit 4, the reviewer checked active only at 1, reserve only at 2, neither at 4; at Heze both tests can hold at 2.
+`sumMarked_active_eq`, `getTotalActiveBalance_toNat`, `sum_getReserveValidatorIndices` and `getTotalReserveBalance_eq` connect the sums to checked reads.
+`getReserveValidatorIndices_exists_ok`, `getTotalReserveBalance_le`, `getBaseRewardTotal_le_sum`, `getBaseRewardTotal_le`, `getBaseRewardTotal_le_deficit` and `getBaseRewardTotal_le_of_lt_pq` give sufficient room and bounds for those reads.
+The asymmetric control has active 19, reserve 7 and registry sum 31; the checked totals are `max(I,19)` and 7.
+
+`EpochStage.action`, `Edge`, `startsAt` and `epochBeforePayments` insert `reserveRewards` between rewards and registry, as in `process_reserve_rewards` at `e50ac9695`.
+`EpochPrefix` and `EpochPaymentsRun` insert `reserved` and `reservedOk`; registry processing starts at `reserved`.
+`EpochPrefix.trace`, `of_trace`, `depositTrace`, `EpochTrace.through_effectiveBalances`, `through_payments` and `processEpoch_registryCut` carry that stage; before PQ it contributes an equal state.
+`processReserveRewards_rel` transports relations preserved by the balance writes.
+Callers include funding and payment traces, registry load, effective-balance bounds and `Invariants`; the deposit and reward-frame changes meet in `d36e45f8a`.
+OpenAI approved the Anthropic stage and reserve changes (`1338991d6`, documentation `0bf566ca8`, and `13a03f1ab` against `0561ee4cb`).
+Four targets passed `--wfail` at `13a03f1ab` (2091 jobs); the checked trace and reserve theorems use only standard axioms, not a build of every caller.
+The reserve-only review at `e4c2815c1` also covers the additive `Preset.reserveRewardCeiling`, `rewardsCeiling_eq`, `reserveRewardCeiling_le_rewardsCeiling` and `reserveFlagReward_le`.
