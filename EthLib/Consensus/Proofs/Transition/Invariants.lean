@@ -2935,6 +2935,7 @@ theorem epochEdge {stage : EpochStage}
     | (split at edge
        · first
          | exact laws.processInactivityUpdates edge
+         | exact processReserveRewards_rel R laws.refl laws.trans laws.increaseBalance edge
          | exact laws.processEth1DataReset edge
          | exact laws.processPendingConsolidations edge
          | exact laws.processHistoricalSummariesUpdate edge
