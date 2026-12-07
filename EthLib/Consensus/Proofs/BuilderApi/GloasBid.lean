@@ -89,18 +89,17 @@ theorem isEligibleForBidGloas_proposer {store : Store preset fork}
       isActiveValidator proposer (getCurrentEpoch state) = true :=
   (isEligibleForBidGloas_ok_true_iff.1 served).2.1
 
-/-- A proposer accepts a fetched bid exactly when thirteen rules hold and its signature verifies.
+/-- A fetched bid either fails before the funds of its builder are read, with another error,
+or meets every rule before them.
 
-The builder's funds count only for a bid of positive value.
-
-The exit requests of the parent payload count only for a bid on the parent with its payload. -/
-theorem validateBid_ok_iff {config : Config} {checks : SignatureChecks}
-    {store : Store preset fork} {state : BeaconState preset fork} {gloas : .glamsterdam ≤ fork}
-    {parentHash : Hash32} {preferences : Slot × Root → Option ProposerPreferences}
-    {parentGasLimit : UInt64} {parentRequests : ExecutionRequests preset fork}
-    {signed : SignedExecutionPayloadBid preset fork} :
-    validateBid config checks store state gloas parentHash preferences parentGasLimit
-        parentRequests signed = .ok () ↔
+The proofs of acceptance and of a bid of value zero share this walk through the rules. -/
+private theorem validateBid_early_or_prefix (config : Config) (checks : SignatureChecks)
+    (store : Store preset fork) (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
+    (parentHash : Hash32) (preferences : Slot × Root → Option ProposerPreferences)
+    (parentGasLimit : UInt64) (parentRequests : ExecutionRequests preset fork)
+    (signed : SignedExecutionPayloadBid preset fork) :
+    (∃ e, validateBid config checks store state gloas parentHash preferences parentGasLimit
+        parentRequests signed = .error e ∧ ∀ index value, e ≠ .cannotCoverBid index value) ∨
       isActiveBuilder state gloas signed.message.builderIndex = .ok true ∧
       ∃ builder, getBuilder state gloas signed.message.builderIndex = .ok builder ∧
       builder.version = PAYLOAD_BUILDER_VERSION ∧
@@ -114,15 +113,11 @@ theorem validateBid_ok_iff {config : Config} {checks : SignatureChecks}
       signed.message.parentBlockHash = parentHash ∧
       signed.message.blockHash ≠ signed.message.parentBlockHash ∧
       SszType.hashTreeRoot state.latestBlockHeader = .ok signed.message.parentBlockRoot ∧
-      (signed.message.parentBlockHash = (state.latestExecutionPayloadBid gloas).blockHash →
-        parentRequests.exitsBuilder gloas builder = false) ∧
+      ¬(signed.message.parentBlockHash = (state.latestExecutionPayloadBid gloas).blockHash ∧
+        parentRequests.exitsBuilder gloas builder = true) ∧
       getRandaoMix state (getCurrentEpoch state) = .ok signed.message.prevRandao ∧
       isGasLimitTargetCompatible parentGasLimit signed.message.gasLimit
-        known.targetGasLimit = .ok true ∧
-      (0 < signed.message.value →
-        canBuilderCoverBid state gloas signed.message.builderIndex signed.message.value =
-          .ok true) ∧
-      verifyExecutionPayloadBidSignature config checks state gloas signed = .ok true := by
+        known.targetGasLimit = .ok true := by
   unfold validateBid
   rcases ha : isActiveBuilder state gloas signed.message.builderIndex with e | _ | _
   · vsimp
@@ -161,8 +156,6 @@ theorem validateBid_ok_iff {config : Config} {checks : SignatureChecks}
   · obtain ⟨hfull, hexit⟩ := hx
     rw [hfull] at hbh
     vsimp
-  have hstay : signed.message.parentBlockHash = (state.latestExecutionPayloadBid gloas).blockHash →
-      parentRequests.exitsBuilder gloas builder = false := fun h => by simpa [h] using hx
   rcases hm : getRandaoMix state (getCurrentEpoch state) with e | randao
   · vsimp
   by_cases hmix : signed.message.prevRandao = randao
@@ -174,17 +167,77 @@ theorem validateBid_ok_iff {config : Config} {checks : SignatureChecks}
     known.targetGasLimit with e | _ | _
   · vsimp
   · vsimp
-  by_cases hpos : 0 < signed.message.value
-  · rcases hc : canBuilderCoverBid state gloas signed.message.builderIndex signed.message.value
-      with e | _ | _
+  -- Every rule before the funds holds.
+  exact .inr (by simp [*]; simpa using hx)
+
+/-- A proposer accepts a fetched bid exactly when thirteen rules hold and its signature verifies.
+
+The builder's funds count only for a bid of positive value.
+
+The exit requests of the parent payload count only for a bid on the parent with its payload. -/
+theorem validateBid_ok_iff {config : Config} {checks : SignatureChecks}
+    {store : Store preset fork} {state : BeaconState preset fork} {gloas : .glamsterdam ≤ fork}
+    {parentHash : Hash32} {preferences : Slot × Root → Option ProposerPreferences}
+    {parentGasLimit : UInt64} {parentRequests : ExecutionRequests preset fork}
+    {signed : SignedExecutionPayloadBid preset fork} :
+    validateBid config checks store state gloas parentHash preferences parentGasLimit
+        parentRequests signed = .ok () ↔
+      isActiveBuilder state gloas signed.message.builderIndex = .ok true ∧
+      ∃ builder, getBuilder state gloas signed.message.builderIndex = .ok builder ∧
+      builder.version = PAYLOAD_BUILDER_VERSION ∧
+      signed.message.blobKzgCommitments.data.size ≤
+        (config.getBlobParameters (getCurrentEpoch state)).maxBlobsPerBlock.toNat ∧
+      signed.message.slot = state.slot ∧
+      ∃ dependentRoot known, store.getShufflingDependentRoot signed.message.parentBlockRoot
+          (computeEpochAtSlot preset signed.message.slot) = .ok dependentRoot ∧
+      preferences (signed.message.slot, dependentRoot) = some known ∧
+      signed.message.feeRecipient = known.feeRecipient ∧
+      signed.message.parentBlockHash = parentHash ∧
+      signed.message.blockHash ≠ signed.message.parentBlockHash ∧
+      SszType.hashTreeRoot state.latestBlockHeader = .ok signed.message.parentBlockRoot ∧
+      (signed.message.parentBlockHash = (state.latestExecutionPayloadBid gloas).blockHash →
+        parentRequests.exitsBuilder gloas builder = false) ∧
+      getRandaoMix state (getCurrentEpoch state) = .ok signed.message.prevRandao ∧
+      isGasLimitTargetCompatible parentGasLimit signed.message.gasLimit
+        known.targetGasLimit = .ok true ∧
+      (0 < signed.message.value →
+        canBuilderCoverBid state gloas signed.message.builderIndex signed.message.value =
+          .ok true) ∧
+      verifyExecutionPayloadBidSignature config checks state gloas signed = .ok true := by
+  constructor
+  · intro accepted
+    rcases validateBid_early_or_prefix config checks store state gloas parentHash
+        preferences parentGasLimit parentRequests signed
+      with ⟨e, early, -⟩ | ⟨ha, builder, hb, hv, hblob, hs, dependentRoot, known, hd, hp, hf, hh,
+        hbh, hr, hx, hm, hg⟩
+    · simp [early] at accepted
+    -- Every rule before the funds holds, so only the funds and the signature are left to read.
+    refine ⟨ha, builder, hb, hv, hblob, hs, dependentRoot, known, hd, hp, hf, hh, hbh, hr,
+      fun full => by simpa [full] using hx, hm, hg, ?_⟩
+    subst hh
+    rw [hs] at hd hp
+    revert accepted
+    unfold validateBid
+    by_cases hpos : 0 < signed.message.value
+    · rcases hc : canBuilderCoverBid state gloas signed.message.builderIndex signed.message.value
+        with e | _ | _ <;> rcases hsig : verifyExecutionPayloadBidSignature config checks state
+          gloas signed with e | _ | _ <;> vsimp
+    · rcases hsig : verifyExecutionPayloadBidSignature config checks state gloas signed
+        with e | _ | _ <;> vsimp
+  · rintro ⟨ha, builder, hb, hv, hblob, hs, dependentRoot, known, hd, hp, hf, hh, hbh, hr, hstay,
+      hm, hg, hcover, hsig⟩
+    subst hh
+    rw [hs] at hd hp
+    -- The parent payload does not ask the builder to exit, whichever parent the bid builds on.
+    have hx : ¬(signed.message.parentBlockHash =
+        (state.latestExecutionPayloadBid gloas).blockHash ∧
+        parentRequests.exitsBuilder gloas builder = true) :=
+      fun ⟨full, exits⟩ => by simp [hstay full] at exits
+    unfold validateBid
+    by_cases hpos : 0 < signed.message.value
+    · have hc := hcover hpos
+      vsimp
     · vsimp
-    · vsimp
-    rcases hsig : verifyExecutionPayloadBidSignature config checks state gloas signed
-      with e | _ | _ <;> vsimp
-    exact hstay
-  · rcases hsig : verifyExecutionPayloadBidSignature config checks state gloas signed
-      with e | _ | _ <;> vsimp
-    exact hstay
 
 /-- A bid from an active builder that is not a payload builder is refused with its version. -/
 theorem validateBid_notPayloadBuilder {config : Config} {checks : SignatureChecks}
@@ -360,52 +413,17 @@ theorem validateBid_zero_value {config : Config} {checks : SignatureChecks}
     (zero : signed.message.value = 0) (builderIndex : BuilderIndex) (value : Gwei) :
     validateBid config checks store state gloas parentHash preferences parentGasLimit
         parentRequests signed ≠ .error (.cannotCoverBid builderIndex value) := by
+  rcases validateBid_early_or_prefix config checks store state gloas parentHash
+        preferences parentGasLimit parentRequests signed with
+    ⟨e, early, other⟩ | ⟨ha, builder, hb, hv, hblob, hs, dependentRoot, known, hd, hp, hf, hh, hbh,
+      hr, hx, hm, hg⟩
+  · rw [early]
+    simpa using other builderIndex value
+  -- Every rule before the funds holds, and a bid of value zero skips them.
   have hpos : ¬0 < signed.message.value := by simp [zero]
-  unfold validateBid
-  rcases ha : isActiveBuilder state gloas signed.message.builderIndex with e | _ | _
-  · vsimp
-  · vsimp
-  rcases hb : getBuilder state gloas signed.message.builderIndex with e | builder
-  · vsimp
-  by_cases hv : builder.version = PAYLOAD_BUILDER_VERSION
-  case neg => vsimp
-  by_cases hblob : signed.message.blobKzgCommitments.data.size ≤
-    (config.getBlobParameters (getCurrentEpoch state)).maxBlobsPerBlock.toNat
-  case neg => vsimp
-  by_cases hs : signed.message.slot = state.slot
-  case neg => vsimp
-  simp only [hs]
-  rcases hd : store.getShufflingDependentRoot signed.message.parentBlockRoot
-    (computeEpochAtSlot preset state.slot) with e | dependentRoot
-  · vsimp
-  rcases hp : preferences (state.slot, dependentRoot) with _ | known
-  · vsimp
-  by_cases hf : signed.message.feeRecipient = known.feeRecipient
-  case neg => vsimp
-  by_cases hh : signed.message.parentBlockHash = parentHash
-  case neg => vsimp
   subst hh
-  by_cases hbh : signed.message.blockHash = signed.message.parentBlockHash
-  · vsimp
-  rcases hr : SszType.hashTreeRoot state.latestBlockHeader with e | root
-  · vsimp
-  by_cases hroot : signed.message.parentBlockRoot = root
-  case neg => vsimp
-  subst hroot
-  by_cases hx : signed.message.parentBlockHash = (state.latestExecutionPayloadBid gloas).blockHash ∧
-    parentRequests.exitsBuilder gloas builder = true
-  · obtain ⟨hfull, hexit⟩ := hx
-    rw [hfull] at hbh
-    vsimp
-  rcases hm : getRandaoMix state (getCurrentEpoch state) with e | randao
-  · vsimp
-  by_cases hmix : signed.message.prevRandao = randao
-  case neg => vsimp
-  subst hmix
-  rcases hg : isGasLimitTargetCompatible parentGasLimit signed.message.gasLimit
-    known.targetGasLimit with e | _ | _
-  · vsimp
-  · vsimp
+  rw [hs] at hd hp
+  unfold validateBid
   rcases hsig : verifyExecutionPayloadBidSignature config checks state gloas signed
     with e | _ | _ <;> vsimp
 
