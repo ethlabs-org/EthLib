@@ -222,14 +222,14 @@ theorem addFlagDelta_penalty {flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length}
 This holds in a leak and outside one. -/
 theorem getFlagIndexDeltas_absent {altair : .altair ≤ fork}
     {flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length} {rewards penalties : Array Gwei}
-    (computed : getFlagIndexDeltas state altair flagIndex = .ok (rewards, penalties))
+    (computed : getFlagIndexDeltas config state altair flagIndex = .ok (rewards, penalties))
     {participating : List ValidatorIndex}
     (flagged : getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
       (getPreviousEpoch state) = .ok participating)
     {index : Nat} (absent : ∀ participant ∈ participating, participant.toNat ≠ index) :
     rewards.getD index 0 = 0 := by
   simp only [getFlagIndexDeltas, bind_ok_iff, liftAccessor_ok, flagged] at computed
-  obtain ⟨_, found, _, _, _, _, _, _, folded⟩ := computed
+  obtain ⟨_, found, _, _, _, _, _, _, _, _, folded⟩ := computed
   cases found
   have unset : (markIndices state.validators.data.size participating).getD index false = false := by
     rw [Array.getD_eq_getD_getElem?, getElem?_markIndices]
@@ -243,7 +243,7 @@ theorem getFlagIndexDeltas_absent {altair : .altair ≤ fork}
 /-- From Altair, a validator that set a flag in the previous epoch pays no penalty for it. -/
 theorem getFlagIndexDeltas_present {altair : .altair ≤ fork}
     {flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length} {rewards penalties : Array Gwei}
-    (computed : getFlagIndexDeltas state altair flagIndex = .ok (rewards, penalties))
+    (computed : getFlagIndexDeltas config state altair flagIndex = .ok (rewards, penalties))
     {participating : List ValidatorIndex}
     (flagged : getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
       (getPreviousEpoch state) = .ok participating)
@@ -251,7 +251,7 @@ theorem getFlagIndexDeltas_present {altair : .altair ≤ fork}
     (inside : index.toNat < state.validators.data.size) :
     penalties.getD index.toNat 0 = 0 := by
   simp only [getFlagIndexDeltas, bind_ok_iff, liftAccessor_ok, flagged] at computed
-  obtain ⟨_, found, _, _, _, _, _, _, folded⟩ := computed
+  obtain ⟨_, found, _, _, _, _, _, _, _, _, folded⟩ := computed
   cases found
   have set : (markIndices state.validators.data.size participating).getD index.toNat false =
       true := by
@@ -263,11 +263,11 @@ theorem getFlagIndexDeltas_present {altair : .altair ≤ fork}
 /-- From Altair, the head flag has no penalties. -/
 theorem getFlagIndexDeltas_head {altair : .altair ≤ fork}
     {flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length} {rewards penalties : Array Gwei}
-    (computed : getFlagIndexDeltas state altair flagIndex = .ok (rewards, penalties))
+    (computed : getFlagIndexDeltas config state altair flagIndex = .ok (rewards, penalties))
     (head : flagIndex.val.toUInt64 = TIMELY_HEAD_FLAG_INDEX) (j : Nat) :
     penalties.getD j 0 = 0 := by
   simp only [getFlagIndexDeltas, bind_ok_iff, liftAccessor_ok] at computed
-  obtain ⟨_, _, _, _, _, _, _, _, folded⟩ := computed
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, folded⟩ := computed
   exact foldlM_getD_zero Prod.snd (fun _ _ _ step => addFlagDelta_penalty step (.inr head))
     (replicate_getD_zero _ _) folded
 
@@ -527,15 +527,16 @@ That needs each position of the registry to fit 64 bits. -/
 theorem getFlagIndexDeltas_reward {altair : .altair ≤ fork}
     {flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length} {rewards penalties : Array Gwei}
     (indexable : state.RegistryIndexable)
-    (computed : getFlagIndexDeltas state altair flagIndex = .ok (rewards, penalties))
+    (computed : getFlagIndexDeltas config state altair flagIndex = .ok (rewards, penalties))
     {participating : List ValidatorIndex}
     (flagged : getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
       (getPreviousEpoch state) = .ok participating)
     {participatingBalance total : Gwei}
     (weighed : getTotalBalance state participating = .ok participatingBalance)
     (active : getTotalActiveBalance state = .ok total)
+    {baseTotal : Gwei} (based : getBaseRewardTotal config state = .ok baseTotal)
     {index : ValidatorIndex} (present : index ∈ participating) :
-    ∃ base leak, getBaseReward state total index = .ok base ∧
+    ∃ base leak, getBaseReward state baseTotal index = .ok base ∧
       isInInactivityLeak state = .ok leak ∧
       -- Otherwise it earns the flag's weight in its base reward, scaled by the share that set it.
       --
@@ -545,10 +546,12 @@ theorem getFlagIndexDeltas_reward {altair : .altair ≤ fork}
           (participatingBalance.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) /
           (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * WEIGHT_DENOMINATOR.toNat) := by
   simp only [getFlagIndexDeltas, bind_ok_iff, liftAccessor_ok, flagged] at computed
-  obtain ⟨_, found, balance, balanced, sum, summed, eligible, listed, folded⟩ := computed
+  obtain ⟨_, found, balance, balanced, sum, summed, bt, btOk, eligible, listed, folded⟩ :=
+    computed
   cases found
   obtain rfl : balance = participatingBalance := Except.ok.inj (balanced.symm.trans weighed)
   obtain rfl : sum = total := Except.ok.inj (summed.symm.trans active)
+  obtain rfl : bt = baseTotal := Except.ok.inj (btOk.symm.trans based)
   -- The validator is active in the previous epoch, so the fold reaches it once.
   obtain ⟨activeBefore, -, -⟩ := mem_getUnslashedParticipatingIndices flagged index present
   obtain ⟨validator, read, isActive⟩ :=
@@ -979,7 +982,8 @@ theorem processRewardsAndPenalties_balances_of_altair {config : Config}
     (altair : .altair ≤ fork) (later : getCurrentEpoch state ≠ GENESIS_EPOCH)
     (computed : processRewardsAndPenalties config state = .ok after) :
     ∃ flagDeltas inactivityDeltas,
-      (List.finRange PARTICIPATION_FLAG_WEIGHTS.length).mapM (getFlagIndexDeltas state altair) =
+      (List.finRange PARTICIPATION_FLAG_WEIGHTS.length).mapM
+        (getFlagIndexDeltas config state altair) =
         .ok flagDeltas ∧
       getInactivityPenaltyDeltas config state = .ok inactivityDeltas ∧
       -- Each set of deltas adds a validator's reward to its balance, then subtracts its penalty.
@@ -1023,14 +1027,15 @@ That needs each position of the registry to fit 64 bits. -/
 theorem getFlagIndexDeltas_rewards_le {altair : .altair ≤ fork}
     {flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length} {rewards penalties : Array Gwei}
     (indexable : state.RegistryIndexable)
-    (computed : getFlagIndexDeltas state altair flagIndex = .ok (rewards, penalties))
+    (computed : getFlagIndexDeltas config state altair flagIndex = .ok (rewards, penalties))
     {participating : List ValidatorIndex}
     (flagged : getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
       (getPreviousEpoch state) = .ok participating)
     {participatingBalance total perIncrement : Gwei}
     (weighed : getTotalBalance state participating = .ok participatingBalance)
     (active : getTotalActiveBalance state = .ok total)
-    (per : getBaseRewardPerIncrement preset total = .ok perIncrement) :
+    {baseTotal : Gwei} (based : getBaseRewardTotal config state = .ok baseTotal)
+    (per : getBaseRewardPerIncrement preset baseTotal = .ok perIncrement) :
     -- Both sides are multiplied by 64 per active increment, so with none the bound says nothing.
     ((List.range state.validators.data.size).map fun index =>
         (rewards.getD index 0).toNat).sum *
@@ -1056,7 +1061,7 @@ theorem getFlagIndexDeltas_rewards_le {altair : .altair ≤ fork}
     by_cases present : ∃ participant ∈ participating, participant.toNat = j
     · obtain ⟨participant, member, rfl⟩ := present
       obtain ⟨base, leak, based, -, reward⟩ :=
-        getFlagIndexDeltas_reward indexable computed flagged weighed active member
+        getFlagIndexDeltas_reward indexable computed flagged weighed active based member
       obtain ⟨validator, found, value⟩ := getBaseReward_eq_mul_of_altair altair per based
       have mark :
           ((markIndices state.validators.data.size participating)[participant.toNat]?).getD false =
@@ -1176,7 +1181,8 @@ theorem processRewardsAndPenalties_measure_le {config : Config}
     (altair : .altair ≤ fork) (indexable : state.RegistryIndexable)
     (computed : processRewardsAndPenalties config state = .ok after)
     {total perIncrement : Gwei} (active : getTotalActiveBalance state = .ok total)
-    (per : getBaseRewardPerIncrement preset total = .ok perIncrement)
+    {baseTotal : Gwei} (based : getBaseRewardTotal config state = .ok baseTotal)
+    (per : getBaseRewardPerIncrement preset baseTotal = .ok perIncrement)
     {participatingBalance : Fin PARTICIPATION_FLAG_WEIGHTS.length → Gwei}
     (weighed : ∀ flagIndex, ∃ indices,
       getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
@@ -1218,7 +1224,7 @@ theorem processRewardsAndPenalties_measure_le {config : Config}
     refine sum_map_le_sum_map_of_mapM_ok ?_ flagged
     rintro flagIndex ⟨rewards, penalties⟩ step
     obtain ⟨indices, listed, weighs⟩ := weighed flagIndex
-    exact getFlagIndexDeltas_rewards_le indexable step listed weighs active per
+    exact getFlagIndexDeltas_rewards_le indexable step listed weighs active based per
   have scaled := Nat.mul_le_mul_right
     (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * WEIGHT_DENOMINATOR.toNat) raised
   rw [Nat.add_mul, ← sum_map_mul_right _ _ flagDeltas] at scaled
@@ -1233,7 +1239,8 @@ theorem processRewardsAndPenalties_balanceSum_le {config : Config}
     (altair : .altair ≤ fork) (indexable : state.RegistryIndexable)
     (computed : processRewardsAndPenalties config state = .ok after)
     {total perIncrement : Gwei} (active : getTotalActiveBalance state = .ok total)
-    (per : getBaseRewardPerIncrement preset total = .ok perIncrement)
+    {baseTotal : Gwei} (based : getBaseRewardTotal config state = .ok baseTotal)
+    (per : getBaseRewardPerIncrement preset baseTotal = .ok perIncrement)
     {participatingBalance : Fin PARTICIPATION_FLAG_WEIGHTS.length → Gwei}
     (weighed : ∀ flagIndex, ∃ indices,
       getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
@@ -1252,7 +1259,7 @@ theorem processRewardsAndPenalties_balanceSum_le {config : Config}
             ((participatingBalance flagIndex).toNat /
               preset.EFFECTIVE_BALANCE_INCREMENT.toNat) ^ 2).sum :=
   processRewardsAndPenalties_measure_le deltasRaise_balanceSum altair indexable computed active
-    per weighed
+    based per weighed
 
 /-- The weights of the three flags add up to 54. -/
 private theorem sum_flag_weights :
@@ -1274,7 +1281,8 @@ theorem processRewardsAndPenalties_measure_le_of_participating_le {config : Conf
     (altair : .altair ≤ fork) (indexable : state.RegistryIndexable)
     (computed : processRewardsAndPenalties config state = .ok after)
     {total perIncrement : Gwei} (active : getTotalActiveBalance state = .ok total)
-    (per : getBaseRewardPerIncrement preset total = .ok perIncrement)
+    {baseTotal : Gwei} (based : getBaseRewardTotal config state = .ok baseTotal)
+    (per : getBaseRewardPerIncrement preset baseTotal = .ok perIncrement)
     {participatingBalance : Fin PARTICIPATION_FLAG_WEIGHTS.length → Gwei}
     (weighed : ∀ flagIndex, ∃ indices,
       getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
@@ -1285,7 +1293,7 @@ theorem processRewardsAndPenalties_measure_le_of_participating_le {config : Conf
     measure after ≤ measure state +
       total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * perIncrement.toNat * 54 / 64 := by
   have bound :=
-    processRewardsAndPenalties_measure_le raise altair indexable computed active per weighed
+    processRewardsAndPenalties_measure_le raise altair indexable computed active based per weighed
   have denominator : WEIGHT_DENOMINATOR.toNat = 64 := by decide
   rw [denominator] at bound
   have positive : 0 < total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
@@ -1335,7 +1343,8 @@ theorem processRewardsAndPenalties_balanceSum_le_of_participating_le {config : C
     (altair : .altair ≤ fork) (indexable : state.RegistryIndexable)
     (computed : processRewardsAndPenalties config state = .ok after)
     {total perIncrement : Gwei} (active : getTotalActiveBalance state = .ok total)
-    (per : getBaseRewardPerIncrement preset total = .ok perIncrement)
+    {baseTotal : Gwei} (based : getBaseRewardTotal config state = .ok baseTotal)
+    (per : getBaseRewardPerIncrement preset baseTotal = .ok perIncrement)
     {participatingBalance : Fin PARTICIPATION_FLAG_WEIGHTS.length → Gwei}
     (weighed : ∀ flagIndex, ∃ indices,
       getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
@@ -1346,6 +1355,42 @@ theorem processRewardsAndPenalties_balanceSum_le_of_participating_le {config : C
     balanceSum after ≤ balanceSum state +
       total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * perIncrement.toNat * 54 / 64 :=
   processRewardsAndPenalties_measure_le_of_participating_le deltasRaise_balanceSum altair
-    indexable computed active per weighed kept increment
+    indexable computed active based per weighed kept increment
+
+/-- From PQ, the rewards of the reserve keep any reflexive, transitive relation that each
+successful balance increase keeps.
+
+The genesis epoch and a leak return the state, a slashed reserve validator is skipped, and each
+other reserve validator gets one balance increase, in order. -/
+theorem processReserveRewards_rel {config : Config} {pq : .pq ≤ fork}
+    (R : BeaconState preset fork → BeaconState preset fork → Prop) (refl : ∀ s, R s s)
+    (trans : ∀ {a b c}, R a b → R b c → R a c)
+    (increase : ∀ {s t : BeaconState preset fork} {index : ValidatorIndex} {amount : Gwei},
+      increaseBalance s index amount = .ok t → R s t)
+    (computed : processReserveRewards config state pq = .ok after) : R state after := by
+  unfold processReserveRewards at computed
+  -- The genesis epoch returns the state.
+  split at computed
+  · simp only [pure, Except.pure, Except.ok.injEq] at computed
+    exact computed ▸ refl _
+  rw [bind_ok_iff] at computed
+  obtain ⟨leak, -, computed⟩ := computed
+  -- A leak returns the state.
+  split at computed
+  · simp only [pure, Except.pure, Except.ok.injEq] at computed
+    exact computed ▸ refl _
+  simp only [bind_ok_iff] at computed
+  obtain ⟨_, -, _, -, _, -, indices, -, fold⟩ := computed
+  -- Each step of the fold over the reserve keeps the state or increases one balance.
+  refine Base.foldlM_ok_invariant (fun s => R state s) ?_ (refl state) fold
+  intro s index t holds stepped
+  simp only [bind_ok_iff] at stepped
+  obtain ⟨validator, -, stepped⟩ := stepped
+  split at stepped
+  · simp only [pure, Except.pure, Except.ok.injEq] at stepped
+    exact stepped ▸ holds
+  simp only [bind_ok_iff] at stepped
+  obtain ⟨_, -, _, -, _, -, raised⟩ := stepped
+  exact trans holds (increase (liftAccessor_ok.mp raised))
 
 end EthLib.Consensus
