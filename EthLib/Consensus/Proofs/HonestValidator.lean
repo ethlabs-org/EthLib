@@ -698,7 +698,8 @@ The next period must not overflow, and the validator must exist.
 
 The answer says whether its key is in the current committee, or in the next one. -/
 theorem isAssignedToSyncCommittee_ok_iff {state : BeaconState preset fork}
-    {altair : .altair ≤ fork ∧ fork < .pq} {epoch : Epoch} {validatorIndex : ValidatorIndex} {b : Bool} :
+    {altair : .altair ≤ fork ∧ fork < .pq} {epoch : Epoch} {validatorIndex : ValidatorIndex}
+    {b : Bool} :
     isAssignedToSyncCommittee state altair epoch validatorIndex = .ok b ↔
       (computeSyncCommitteePeriod preset (getCurrentEpoch state)).toNat + 1 < 2 ^ 64 ∧
       ∃ validator, getValidator state validatorIndex = .ok validator ∧
