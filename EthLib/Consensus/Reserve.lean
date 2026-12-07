@@ -8,7 +8,7 @@ public import EthLib.Consensus.Accessors
 The [PQ beacon chain] distinguishes reserve membership from holding a place in the active set.
 A validator scheduled to fill a place is in the reserve until activation but already holds its place.
 
-[PQ beacon chain]: https://github.com/ethlabs-org/consensus-specs/blob/0a35e0554a0b18d2493e06ba67e2b83f7816ce6e/specs/_features/pq/beacon-chain.md#new-is_reserve_validator
+[PQ beacon chain]: https://github.com/ethlabs-org/consensus-specs/blob/d55eeb051a82df83171bd34c51260711545e30a4/specs/_features/pq/beacon-chain.md#new-is_reserve_validator
 -/
 
 @[expose] public section
@@ -18,9 +18,7 @@ namespace EthLib.Consensus
 /-- PQ `is_reserve_validator`: activation ends reserve membership. -/
 def isReserveValidator (validator : Validator) (epoch : Epoch) : Bool :=
   if validator.activationEpoch ≤ epoch then false
-  else if validator.exitEpoch == FAR_FUTURE_EPOCH &&
-      validator.withdrawableEpoch == FAR_FUTURE_EPOCH then true
-  -- A full exit leaves the validator in the reserve until the assigned epoch.
+  -- The epochs are both unassigned until a full reserve exit sets them to the same epoch.
   else epoch < validator.exitEpoch && validator.exitEpoch == validator.withdrawableEpoch
 
 /-- PQ `is_scheduled_validator`: activation is assigned, but has not arrived. -/
