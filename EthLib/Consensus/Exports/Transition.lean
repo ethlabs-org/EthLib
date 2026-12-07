@@ -251,7 +251,7 @@ def processOperationOf
     Result ByteArray := do
   let (name, fork, handler, pre, operation, replacements, verify, executionValid) := args
   let preset ← presetOf name
-  let fork ← if handler = "withdrawals" then forkUpTo .pq fork.toUTF8 else forkOf fork.toUTF8
+  let fork ← if handler = "withdrawals" ∧ fork = Fork.pq.name then pure .pq else forkOf fork.toUTF8
   let config ← configWithValue name replacements
   let checks := if verify then SignatureChecks.bls else SignatureChecks.acceptAll
   if .glamsterdam ≤ fork ∧ handler ∉ gloasOperations then
