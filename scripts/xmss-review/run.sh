@@ -25,3 +25,5 @@ lake env lean --run "$harness/Check.lean" "$out/indexed"
 lake env lean --run "$harness/Layout.lean" "$out"
 "$py" "$harness/layout.py" "$out" read
 "$py" "$harness/export.py" "$out"
+"$py" "$harness/coverage.py" "$out"
+lake env lean --run "$harness/Floor.lean" "$out"
