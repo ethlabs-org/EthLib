@@ -55,7 +55,7 @@ def emptyBody (before : fork < .altair) : BeaconBlockBody preset fork where
   attestations := ⟨#[], fun _ => by simp⟩
   deposits := fun _ => ⟨#[], fun _ => by simp⟩
   voluntaryExits := ⟨#[], fun _ => by simp⟩
-  syncAggregate := fun since => (not_since_of_before_altair before (by decide) since).elim
+  syncAggregate := fun during => (not_since_of_before_altair before (by decide) during.1).elim
   executionPayload := fun during =>
     (not_since_of_before_altair before (by decide) during.1).elim
   blsToExecutionChanges := fun since =>
@@ -151,6 +151,7 @@ def emptyGenesisState (config : Config) (before : fork < .altair) (genesisTime :
   validatorPqRegistrations := fun since =>
     (not_since_of_before_altair before (by decide) since).elim
   builderPqRegistrations := fun since => (not_since_of_before_altair before (by decide) since).elim
+  validatorPreregistrations := fun since => (not_since_of_before_altair before (by decide) since).elim
 
 /-- The largest number of deposits that the deposit contract holds: two to the depth of its tree.
 -/

@@ -87,6 +87,29 @@ def processBuilderPqRegistrationRequest (state : BeaconState preset fork)
     | none => registrations.push registration
   return { state with builderPqRegistrations := fun _ => ⟨registrations⟩ }
 
+/-- Store a binding only for a new XMSS key not already named by the pending deposits. -/
+def processValidatorPreregistrationRequest (state : BeaconState preset fork) (pq : .pq ≤ fork)
+    (request : ValidatorPreregistrationRequest) : Except TransitionError (BeaconState preset fork) := do
+  let entries := (state.validatorPreregistrations pq).data
+  if entries.size ≥ preset.VALIDATOR_PREREGISTRATIONS_LIMIT.toNat ||
+      entries.any (·.pubkey == request.pubkey) then return state
+  let regs := (state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data
+  if regs.any (pqKey ·.pqData == request.pubkey) then return state
+  let key : Cryptography.Bls.BLSPubkey := ⟨Vector.replicate 16 (0 : UInt8) ++ request.pubkey⟩
+  if state.validators.data.any (·.pubkey == key) ||
+      (state.pendingDeposits (Nat.le_trans (by decide) pq)).data.any (·.pubkey == key) then
+    return state
+  let expiry ← liftAccessor (liftArith (addChecked (getCurrentEpoch state) preset.PREREGISTRATION_EXPIRY_EPOCHS))
+  return { state with validatorPreregistrations := fun _ => ⟨entries.push ⟨request, expiry⟩⟩ }
+
+/-- Expire bindings against the latest payload bid, which can lag behind the beacon state. -/
+def processPreregistrationExpiry (state : BeaconState preset fork) (pq : .pq ≤ fork) :
+    BeaconState preset fork :=
+  let bid := state.latestExecutionPayloadBid (Nat.le_trans (by decide) pq)
+  let epoch := computeEpochAtSlot preset bid.slot
+  { state with validatorPreregistrations := fun _ =>
+      ⟨(state.validatorPreregistrations pq).data.filter (epoch < ·.expiryEpoch)⟩ }
+
 /-- From PQ: request an exit by the registered XMSS key, without changing an unknown key. -/
 def processVoluntaryExitRequest (config : Config) (state : BeaconState preset fork)
     (pq : .pq ≤ fork) (request : VoluntaryExitRequest) : Except TransitionError (BeaconState preset fork) := do

@@ -126,7 +126,7 @@ def isValidSwitchToCompoundingRequest (state : BeaconState preset fork)
   -- The validator is active, and its exit epoch is `FAR_FUTURE_EPOCH`.
   credentialAddress validator.withdrawalCredentials == request.sourceAddress &&
     hasEth1WithdrawalCredential validator &&
-    isActiveValidator validator (getCurrentEpoch state) &&
+    isActiveValidatorAtFork fork validator (getCurrentEpoch state) &&
     validator.exitEpoch == FAR_FUTURE_EPOCH
 
 /-- From Electra: the state in which a source validator exits to consolidate into a target. -/
@@ -189,7 +189,7 @@ def processConsolidationRequest (config : Config) (state : BeaconState preset fo
     unless hasCompoundingWithdrawalCredential target do return state
     -- Both are active in the current epoch, and the exit epoch of each is `FAR_FUTURE_EPOCH`.
     let epoch := getCurrentEpoch state
-    unless isActiveValidator source epoch && isActiveValidator target epoch do return state
+    unless isActiveValidatorAtFork fork source epoch && isActiveValidatorAtFork fork target epoch do return state
     unless source.exitEpoch == FAR_FUTURE_EPOCH && target.exitEpoch == FAR_FUTURE_EPOCH do
       return state
     -- The source has been active for `SHARD_COMMITTEE_PERIOD` epochs at least.

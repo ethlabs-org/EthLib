@@ -4,6 +4,7 @@ public import EthLib.Consensus.Participation
 public import EthLib.Consensus.PayloadTimeliness
 public import EthLib.Consensus.Transition.Block
 public import EthLib.Consensus.Transition.BuilderRequests
+public import EthLib.Consensus.Transition.PqDepositIdentity
 public import EthLib.Consensus.Transition.Requests
 public import EthLib.Consensus.Transition.Withdrawals
 public import EthLib.Serialization.Ssz.Merkle.Branch
@@ -537,16 +538,29 @@ def recordDepositRequestsStart (state : BeaconState preset fork) (index : UInt64
     else state
   else state
 
+/-- Whether the deposit supplies both values bound by the preregistration of its XMSS key. -/
+def preregistrationMatches (entry : ValidatorPreregistration) (request : DepositRequest) : Bool :=
+  request.withdrawalCredentials == entry.withdrawalCredentials &&
+    (Vector.ofFn fun i : Fin 32 => request.signature[i.val]) == entry.vrfRoot
+
 /-- From Electra: the state after a deposit that the execution layer requests, as [EIP-6110] adds.
 
 [EIP-6110]: https://eips.ethereum.org/EIPS/eip-6110#consensus-layer
 -/
 def processDepositRequest (state : BeaconState preset fork) (electra : .pectra ≤ fork)
-    (request : DepositRequest) : Except TransitionError (BeaconState preset fork) :=
+    (request : DepositRequest) : Except TransitionError (BeaconState preset fork) := do
+  let mut state := state
+  if pq : .pq ≤ fork then
+    if PqDepositIdentity.isXmssPubkey request.pubkey then
+      let key := PqDepositIdentity.xmssPubkeyOf request.pubkey
+      let entries := (state.validatorPreregistrations pq).data
+      if let some entry := entries.find? (·.pubkey == key) then
+        unless preregistrationMatches entry request do return state
+        state := { state with validatorPreregistrations := fun _ => ⟨entries.filter (·.pubkey != key)⟩ }
   -- In Electra the first request records its index as the start of the requests.
   --
   -- From Fulu nothing is recorded.
-  let state := recordDepositRequestsStart state request.index
+  state := recordDepositRequestsStart state request.index
   -- The deposit joins the pending deposits, at the current slot.
   liftAccessor (addPendingDeposit state electra
     ⟨request.pubkey, request.withdrawalCredentials, request.amount, request.signature, state.slot⟩)

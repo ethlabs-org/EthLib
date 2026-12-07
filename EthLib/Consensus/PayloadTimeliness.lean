@@ -123,7 +123,7 @@ The beacon committees of the slot are cut from the given active validators and s
 The count of those committees in the slot is given. -/
 def computePtcOf (state : BeaconState preset fork) (slot : Slot) (epochSeed : Bytes32)
     (perSlot : UInt64) (active : Array ValidatorIndex) (shuffled : Array UInt64) :
-    Except AccessorError (PayloadTimelinessCommittee preset) := do
+    Except AccessorError (PayloadTimelinessCommittee preset fork) := do
   -- The seed `SHA-256(epoch seed || s as 8 bytes, little-endian)`, for the slot `s`.
   let seed :=
     Cryptography.Hash.Sha256.hash32 ⟨epochSeed.toArray ++ (ByteOrder.toLE 8 slot.toNat).toArray⟩
@@ -133,11 +133,11 @@ def computePtcOf (state : BeaconState preset fork) (slot : Slot) (epochSeed : By
   --
   -- The members are read in committee order, not shuffled.
   let members ← slotCommitteeMembersOf preset slot perSlot active shuffled
-  computeBalanceWeightedSelection state members seed preset.PTC_SIZE false
+  computeBalanceWeightedSelection state members seed (ptcSize preset fork) false
 
 /-- The payload timeliness committee of a slot, which may hold a validator more than once. -/
 def computePtc (state : BeaconState preset fork) (slot : Slot) :
-    Except AccessorError (PayloadTimelinessCommittee preset) := do
+    Except AccessorError (PayloadTimelinessCommittee preset fork) := do
   -- The seed of the epoch of the slot for this duty, and its shuffle of attesters.
   let epoch := computeEpochAtSlot preset slot
   let epochSeed ← getSeed state epoch DOMAIN_PTC_ATTESTER
@@ -172,7 +172,7 @@ def ptcWindowPosition (config : Config) (state : BeaconState preset fork) (slot 
 
 /-- The payload timeliness committee of a slot, as the window of the state keeps it. -/
 def getPtc (config : Config) (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
-    (slot : Slot) : Except AccessorError (PayloadTimelinessCommittee preset) := do
+    (slot : Slot) : Except AccessorError (PayloadTimelinessCommittee preset fork) := do
   -- The committee at the position of the slot in the window.
   let position ← ptcWindowPosition config state slot
   match (state.ptcWindow gloas).elements[position.toNat]? with
@@ -180,17 +180,17 @@ def getPtc (config : Config) (state : BeaconState preset fork) (gloas : .glamste
   | none => throw (.ptcSlotOutOfRange slot state.slot)
 
 /-- The members of a committee whose bit is set, in committee order. -/
-def ptcAttesters (committee : PayloadTimelinessCommittee preset)
+def ptcAttesters (committee : PayloadTimelinessCommittee preset fork)
     (bits : PayloadTimelinessCommitteeBits preset) : List ValidatorIndex :=
   -- Member `j` attests when bit `j` is set.
   (committee.toList.zip bits.bits.toList).filterMap fun (member, bit) =>
     if bit then some member else none
 
 /-- A committee has at most as many attesters as members. -/
-theorem length_ptcAttesters_le (committee : PayloadTimelinessCommittee preset)
+theorem length_ptcAttesters_le (committee : PayloadTimelinessCommittee preset fork)
     (bits : PayloadTimelinessCommitteeBits preset) :
     (ptcAttesters committee bits).length ≤ preset.PTC_SIZE.toNat :=
-  Nat.le_trans (List.length_filterMap_le _ _) (by simp)
+  Nat.le_trans (List.length_filterMap_le _ _) (by simpa using Nat.min_le_right _ _)
 
 /-- A vote of the committee with the sorted indices of its signers in place of its bits.
 
@@ -262,7 +262,7 @@ The previous epoch holds committees whose every seat is validator 0.
 The other epochs hold their computed committees.
 -/
 def initializePtcWindow (state : BeaconState preset fork) :
-    Except AccessorError (PayloadTimelinessCommitteeWindow preset) :=
+    Except AccessorError (PayloadTimelinessCommitteeWindow preset fork) :=
   let perEpoch := preset.SLOTS_PER_EPOCH.toNat
   let current := getCurrentEpoch state
   -- The committees of an epoch read the same two seeds, shuffle and count of committees per slot.

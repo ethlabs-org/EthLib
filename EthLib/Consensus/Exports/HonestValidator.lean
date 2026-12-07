@@ -39,8 +39,8 @@ instance : ExportError ValidatorDutyError where
   message := toString
 
 /-- The proof that a fork is at least Altair, or code 0. -/
-def altairOf (fork : Fork) : Result (PLift (.altair ≤ fork)) :=
-  if altair : .altair ≤ fork then return ⟨altair⟩
+def altairOf (fork : Fork) : Result (PLift (.altair ≤ fork ∧ fork < .pq)) :=
+  if altair : .altair ≤ fork ∧ fork < .pq then return ⟨altair⟩
   else rejectArgument none s!"no sync committee at {fork.name}"
 
 /-- The proof that a fork is at least Gloas, or code 0. -/
@@ -110,7 +110,7 @@ def computeSubnetsForSyncCommitteeOf
   let _ ← configWithValue name replacements
   let ⟨altair⟩ ← altairOf fork
   let state ← decodeInput (BeaconState preset fork) state
-  toResult none (computeSubnetsForSyncCommittee state altair slot validatorIndex)
+  toResult none (computeSubnetsForSyncCommittee state altair.1 slot validatorIndex)
 
 /-- From Altair: the sync committee subnets of a validator for its messages of a slot, as a list.
 
