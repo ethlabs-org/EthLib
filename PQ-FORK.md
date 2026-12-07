@@ -64,3 +64,13 @@ From PQ, `getActiveValidatorIndices` and `getActiveValidatorIndicesChecked` use 
 - **Callers:** a caller before PQ passes its `fork < .pq`, for example from `fork < .glamsterdam`. A caller at PQ needs a PQ relation; for the epoch stages it is the finite-exit relation, which is not part of this entry.
 - **Checks:** `lake build EthLib.Consensus.Proofs.Transition.RegistryLifecycle` passes; the callers in other modules are not migrated.
 - **Review:** pending.
+
+## Validators with an assigned exit at every fork
+
+- **Declarations:** new `FiniteExitLifecycle` (with `refl` and `trans`), `RegistryLifecycle.finiteExit` and `EpochStage.Edge.finiteExitLifecycle`, in `Proofs/Transition/RegistryLifecycle`.
+- **Before:** an epoch stage kept the assigned epochs of every validator through `EpochStage.Edge.registryLifecycle`, which now holds only before PQ.
+- **After:** every epoch stage, at every fork, keeps the registry size and both assigned epochs of each validator whose exit is assigned.
+- **Reason:** at PQ the refill and the admissions of the pending deposits write activations only of validators with no exit: a refill candidate has no exit, and an admission writes the activation of its entrant, which is a new validator or such a candidate, and only the eligibility of the outgoing signer.
+- **Callers:** an epoch reader that needs only validators with an assigned exit, such as the sources of the pending consolidations, can read this relation at PQ.
+- **Checks:** `lake build --wfail EthLib.Consensus.Proofs.Transition.RegistryLifecycle` passes.
+- **Review:** pending.
