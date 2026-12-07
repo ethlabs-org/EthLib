@@ -565,3 +565,44 @@ It must compose across requests; before PQ only the ordinary cases apply.
 `BlockCredits.block_balances` passes `Lives` and `RegistryLifecycle` to `BranchLedger`; `DirectSafety/Includable` uses `Ages` to reason about slashability of assigned active validators.
 Neither caller supplies a global invariant about assigned reserve exits.
 The exact `BlockLedger` build stopped in `Invariants`, `EpochParticipation` and `Totality.SyncCommittee` before elaborating this theorem; no replacement proof or caller build is approved yet.
+
+### The honest proposer opens a leaf of its registered VRF tree
+
+**Old claim.** The two `stateBeforeOperations_honestBlock` success results do not limit the current slot.
+Their BLS reveal argument and the `HonestBlock.syncBits` projection do not cover the PQ API at `eb2e09a34`.
+
+**Rule.** The PQ case of `processRandao` checks the slot and the registered root.
+The honest construction uses the same seed for `computeVrfProof` and `computeVrfRoot`.
+`isValidVrfProof_computeVrfProof` proves the opening for indices below `2^VRF_TREE_DEPTH`.
+
+**Control.** Slot `2^31 - 1` is the last index of the committed tree.
+At slot `2^31`, a header at the preceding slot is fresh and adding 8192 still fits in 64 bits.
+The path then ends at node `(31, 1)`, not the root position `(31, 0)`.
+This separates the slot hypotheses; it proves neither hash inequality nor reachability.
+
+**Replacement.** Give the two prefix success results `inTree : .pq ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat`.
+Earlier forks discharge it by contradiction; PQ keeps every slot of the tree.
+
+**Scope.** Do not put this premise in `HonestBlock` or `Step.Honest`.
+Unrelated readers do not need a successful opening, and assuming the check succeeds would obscure what the construction proves.
+
+**Callers.** The plain wrapper forwards `inTree` to the deposits result.
+`processBlock_honestBlock_of_attested` passes it to the same result on the actual operations path.
+Both public honest-block success callers pass it to that helper; the budget owner has prepared these edits locally.
+Their two `LivenessBlock` readers must supply it from proposal-success conditions unless a stronger bound is available there.
+
+**Review and verification.** Independent Claude source review agreed with the local premise and traced both liveness callers.
+The [owner ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7497464461) also distinguishes the pre-PQ BLS aggregation readers from the PQ XMSS path.
+The changed prefix and downstream calls still require a combined Lean build.
+
+### Canonical PQ body wire and signature coverage
+
+The [independent wire review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7497376996) compares `e0a80393e` with pyspec `01c5c8943`.
+Its direct Lean full transition matches the post-state bytes, including a signed bid and a two-header slashing.
+PQ and Heze reject each other's block, slashing and bid encodings.
+These are execution checks, not universal theorems or tests through the installed bindings.
+
+For signed safety, require evidence of the registered key, domain and signing root for each slashing header from successful processing.
+The signed wrappers still have to elaborate; an outer block signature is not a substitute for either header.
+No headline result here claims bid authenticity, outer-block authenticity or a universal byte-layout correspondence to pyspec.
+Do not treat the wire examples or the container descriptor proofs as those results.
