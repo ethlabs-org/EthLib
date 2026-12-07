@@ -73,6 +73,8 @@ def computeValidators (config : Config) (pre : BeaconState preset .hegota) :
       (registered.contains index || isActiveValidator validator epoch)
     let staying := if inactive then
         { validator with
+          activationEligibilityEpoch := if registered.contains index then epoch
+            else validator.activationEligibilityEpoch
           activationEpoch := FAR_FUTURE_EPOCH
           exitEpoch := FAR_FUTURE_EPOCH
           withdrawableEpoch := FAR_FUTURE_EPOCH }

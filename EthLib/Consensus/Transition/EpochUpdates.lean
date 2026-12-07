@@ -123,12 +123,29 @@ def processRegistryUpdates (config : Config) (state : BeaconState preset fork) :
   -- From Electra one pass over the validators also activates the eligible ones, with no limit.
   --
   -- That pass is the rule of EIP-7251.
-  if .pectra ≤ fork then do
+  if electra : .pectra ≤ fork then do
     -- They are activated at the first epoch an activation may take.
     let activationEpoch ←
       liftAccessor (liftArith (computeActivationExitEpoch preset (getCurrentEpoch state)))
-    (List.range state.validators.data.size).foldlM
+    let updated ← (List.range state.validators.data.size).foldlM
       (updateRegistryEntryElectra config activationEpoch) state
+    if fork < .pq then return updated
+    -- PQ refill: an activation uses the same queue and minimum churn as a consolidation.
+    if (← liftAccessor (getConsolidationChurnLimit config updated)) ≤ preset.MIN_ACTIVATION_BALANCE then
+      return updated
+    let epoch := getCurrentEpoch updated
+    let taken := updated.validators.data.toList.countP fun v =>
+      v.activationEpoch < FAR_FUTURE_EPOCH && epoch < v.exitEpoch
+    let candidates := updated.validators.data.toList.zipIdx.filter fun (v, _) =>
+      isEligibleForActivation updated v && updated.forkVersions.epoch < v.activationEligibilityEpoch &&
+      v.exitEpoch == FAR_FUTURE_EPOCH
+    let ranked := candidates.mergeSort fun (a, i) (b, j) =>
+      if a.effectiveBalance == b.effectiveBalance then i ≤ j else a.effectiveBalance > b.effectiveBalance
+    -- Saturating subtraction assigns no new place if scheduled exits take the count above the cap.
+    (ranked.take (config.MAX_ACTIVE_VALIDATORS.toNat - taken)).foldlM (fun s (v, i) => do
+      let (s, activation) ← liftAccessor
+        (computeConsolidationEpochAndUpdateChurn config s electra v.effectiveBalance)
+      liftAccessor (s.setValidatorAt i { v with activationEpoch := activation })) updated
   else do
     -- Before Electra, each validator in turn may join the activation queue, and may be ejected.
     let state ← (List.range state.validators.data.size).foldlM (updateRegistryEntry config) state

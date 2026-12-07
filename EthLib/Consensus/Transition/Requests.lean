@@ -188,6 +188,15 @@ def processConsolidationRequest (config : Config) (state : BeaconState preset fo
     let index ← liftAccessor (liftArith (ofNatChecked position.val))
     if isValidSwitchToCompoundingRequest state request state.validators.data[position] then
       liftAccessor (switchToCompoundingValidator state electra index)
+    else if .pq ≤ fork then
+      let validator := state.validators.data[position]
+      let epoch := getCurrentEpoch state
+      -- Only the registered inactive validators start with the fork epoch as their marker.
+      if credentialAddress validator.withdrawalCredentials == request.sourceAddress &&
+          isInInactiveSet validator epoch &&
+          validator.activationEligibilityEpoch == state.forkVersions.epoch then
+        liftAccessor (state.setValidator index { validator with activationEligibilityEpoch := epoch })
+      else return state
     else return state
   else
     -- The request is ignored while the pending consolidations are at their limit.

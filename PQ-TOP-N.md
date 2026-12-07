@@ -25,3 +25,25 @@ It takes at most `MAX_ACTIVE_VALIDATORS` indices from that order.
 Its deactivation guard requires the pre-fork exit epoch to be `FAR_FUTURE_EPOCH` and execution withdrawal credentials.
 An already-exiting validator outside the selected prefix therefore keeps its scheduled exit rather than being made inactive.
 The prefix bound alone does not establish a bound on all validators active immediately after upgrade.
+
+## Refill
+
+The refill transition follows `ethlabs-org/consensus-specs` at `df387c873`.
+Only a registered inactive validator starts with its eligibility epoch set to the fork epoch.
+A request from its withdrawal address naming itself as both consolidation source and target moves that marker to the current epoch.
+An ask during the fork epoch leaves the marker unchanged.
+Partial withdrawal requests do not ask for a place.
+Scheduling uses finalized asks and consolidation churn, and a scheduled validator takes a place immediately but earns inactive rewards until activation.
+
+## Proof obligations
+
+`Run.assignedProposers` cannot promise finite activation epochs for every entry copied into the PQ lookahead.
+A copied proposer can move to the inactive set in the same upgrade.
+Its index still names a validator.
+
+`FlagsActive.of_upgradeToPq` cannot preserve previous-epoch activity for a demoted validator with a nonzero previous-epoch flag.
+The flag is copied, but the validator no longer counts as active in that epoch.
+`getUnslashedParticipatingIndices` filters by activity before reading the flag.
+
+The generic slot-totality theorem needs a positive `INACTIVE_SET_REWARD_QUOTIENT` whenever inactive rewards divide by it.
+The pinned mainnet and minimal configurations both use 10.
