@@ -518,7 +518,8 @@ def SlotActivityKept (state after : BeaconState preset fork) : Prop :=
     isActiveAt state (getCurrentEpoch state) j = true →
     isActiveAt after (getCurrentEpoch state) j = true
 
-/-- Before PQ, a slot keeps activity in the current epoch at every position. -/
+/-- Before PQ, an active index carrying a nonzero current flag across an epoch boundary
+remains active at the epoch that ended. -/
 theorem slotActivityKept_of_beforePq (beforePq : fork < .pq)
     (computed : advanceSlot config checks state = .ok after) : SlotActivityKept state after :=
   fun _ j _ _ _ _ _ active => (activeKept_advanceSlot_of_beforePq beforePq computed _
