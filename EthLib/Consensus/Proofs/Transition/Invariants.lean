@@ -1337,11 +1337,32 @@ theorem requestPartialWithdrawal {electra : .pectra ≤ fork} {index : Validator
 theorem processWithdrawalRequest {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (computed : Consensus.processWithdrawalRequest config state electra request = .ok after) :
     R state after := by
-  rcases withdrawalRequest_cases computed with
-    rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, accepted, withdrawn⟩
-  · exact laws.refl _
-  · exact laws.initiateValidatorExit exited
-  · exact laws.requestPartialWithdrawal keep accepted.lt_size withdrawn
+  have inside {p : Fin state.validators.data.size} {index : ValidatorIndex}
+      (checked : liftAccessor (liftArith (ofNatChecked p.val)) = .ok index) :
+      index.toNat < state.validators.data.size := by
+    have eq := (ofNatChecked_ok_iff.mp (mapError_ok_iff.mp (liftAccessor_ok.mp checked))).2
+    omega
+  unfold Consensus.processWithdrawalRequest at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  repeat' split at computed
+  all_goals first
+    | (cases computed; done)
+    | (cases computed; exact laws.refl _)
+    | exact laws.initiateValidatorExit (liftAccessor_ok.mp computed)
+    | exact laws.requestPartialWithdrawal keep (inside ‹_›) computed
+    | cases computed
+      -- A reserve exit writes the same next epoch in both fields and keeps the balance.
+      have step := liftAccessor_ok.mp
+        (show liftAccessor (PqDeposits.initiateReserveExit _ _ _) = .ok _ from ‹_›)
+      unfold PqDeposits.initiateReserveExit at step
+      obtain ⟨v, found, step⟩ := bind_ok_iff.mp step
+      dsimp only at step
+      split at step
+      · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
+        obtain ⟨_, _, _, set, rfl⟩ := step
+        exact laws.setValidator_of_sameBalance set found rfl rfl (fun _ => Nat.le_refl _)
+      · cases step
+        exact laws.refl _
 
 theorem queueExcessActiveBalance {electra : .pectra ≤ fork} {index : ValidatorIndex}
     (computed : Consensus.queueExcessActiveBalance state electra index = .ok after) :
@@ -2546,8 +2567,15 @@ theorem updateEffectiveBalance {index : Nat}
   obtain ⟨validator, found, _, _, _, updated, set⟩ := computed
   refine laws.setValidatorAt set found rfl rfl
     (fun ordered => ordered validator (mem_of_getValidatorAt found)) fun maxAligned holds => ?_
-  exact updatedEffectiveBalance_aligned (withdrawalMaxEffectiveBalance_aligned maxAligned validator)
-    (holds validator (mem_of_getValidatorAt found)) updated
+  have old := holds validator (mem_of_getValidatorAt found)
+  refine updatedEffectiveBalance_aligned ?_ old updated
+  split
+  · unfold PqDeposits.effectiveBalanceCap
+    split
+    · exact old
+    · unfold getMaxEffectiveBalance
+      split <;> first | exact maxAligned.2.2 | exact maxAligned.2.1
+  · exact withdrawalMaxEffectiveBalance_aligned maxAligned validator
 
 theorem processEffectiveBalanceUpdates
     (computed : Consensus.processEffectiveBalanceUpdates state = .ok after) : R state after := by
