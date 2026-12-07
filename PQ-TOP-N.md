@@ -1,7 +1,8 @@
 # PQ top-N specification pins
 
-The reference transition is `ethlabs-org/consensus-specs` at `80410538a` on `pq-fast/inactive-queue-v2`.
-It replays the Q0 rules of `225c0a0bb` on the updated concatenation layer.
+The reference transition is `ethlabs-org/consensus-specs` at `44fdb1cb4` on `pq-fast/inactive-queue-v2`.
+A full exit from the inactive set is effective and withdrawable at the next epoch boundary.
+A delayed withdrawal does not qualify as an inactive-set exit.
 The Lean base is `ethereum/EthLib` at `18c1f8263f2d`.
 
 `pq-fast/concat-aggregation-v2` at `b1aaa954e` replays the concatenation layer on `3105519e7`.

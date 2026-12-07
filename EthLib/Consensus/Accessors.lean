@@ -104,9 +104,10 @@ def isActiveValidator (validator : Validator) (epoch : Epoch) : Bool :=
   -- `activation ≤ e < exit`, for the epoch `e`.
   validator.activationEpoch ≤ epoch && epoch < validator.exitEpoch
 
-/-- PQ top-N `is_in_inactive_set`: the validator is not yet active and has no exit. -/
+/-- PQ top-N `is_in_inactive_set`: delayed withdrawals identify exits outside this set. -/
 def isInInactiveSet (validator : Validator) (epoch : Epoch) : Bool :=
-  epoch < validator.activationEpoch && validator.exitEpoch == FAR_FUTURE_EPOCH
+  epoch < validator.activationEpoch && epoch < validator.exitEpoch &&
+    validator.exitEpoch == validator.withdrawableEpoch
 
 variable {preset : Preset} {fork : Base.Fork}
 

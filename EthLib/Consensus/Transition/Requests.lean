@@ -109,8 +109,10 @@ def processWithdrawalRequest (config : Config) (state : BeaconState preset fork)
   let epoch := getCurrentEpoch state
   if .pq ≤ fork && isInInactiveSet validator epoch then
     if fullExit then
+      -- Keep the validator in the reward set through the epoch of the request.
+      let next ← liftAccessor (liftArith (addChecked epoch 1))
       return ← liftAccessor (state.setValidator index { validator with
-        exitEpoch := epoch, withdrawableEpoch := epoch })
+        exitEpoch := next, withdrawableEpoch := next })
     return state
   -- It is active, its exit epoch is `FAR_FUTURE_EPOCH`, and it has been active long enough.
   unless ← canRequest config state validator do return state
