@@ -1,6 +1,7 @@
 # PQ top-N specification pins
 
-The reference transition is `ethlabs-org/consensus-specs` at `225c0a0bb`, on the concatenation layer at `c7b5adfea`.
+The reference transition is `ethlabs-org/consensus-specs` at `80410538a` on `pq-fast/inactive-queue-v2`.
+It replays the Q0 rules of `225c0a0bb` on the updated concatenation layer.
 The Lean base is `ethereum/EthLib` at `18c1f8263f2d`.
 
 `pq-fast/concat-aggregation-v2` at `b1aaa954e` replays the concatenation layer on `3105519e7`.
