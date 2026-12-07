@@ -1336,16 +1336,13 @@ private theorem banded_upgradeNext {forked : ForkedBeaconState preset}
     exact banded_carry validators balances (by decide) holds
   · obtain ⟨_, upgraded, rfl⟩ := computed
     -- The PQ upgrade changes only the epochs of each validator and carries the balances.
-    unfold upgradeToPq at upgraded
-    obtain ⟨validators, assigned, rest⟩ := bind_ok_iff.mp upgraded
-    dsimp only at rest
+    have assigned := upgradeToPq_validators upgraded
     obtain ⟨size, -⟩ := computeValidators_spec assigned
-    split at rest <;> cases rest
     exact banded_keep size
       (fun position inNext inState =>
         have kept := computeValidators_kept assigned position inState inNext
         ⟨kept.2.2.1, kept.2.1⟩)
-      rfl (by decide) holds
+      (upgradeToPq_balances upgraded) (by decide) holds
 
 private theorem banded_processUpgrades {forked after : ForkedBeaconState preset}
     (electraFloor : preset.MAX_EFFECTIVE_BALANCE = preset.MIN_ACTIVATION_BALANCE)
