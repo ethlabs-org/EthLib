@@ -1146,11 +1146,11 @@ private theorem advanceSlot (holds : SyncCommitteeKeys state)
 private theorem processBlock {block : BeaconBlock preset fork}
     {engine : ExecutionEngine preset fork} (holds : SyncCommitteeKeys state)
     (ok : Consensus.processBlock config checks engine state block = .ok after) :
-    SyncCommitteeKeys after :=
+    SyncCommitteeKeys after := fun guard =>
   holds.transfer ((SameSyncCommittees.processBlock ok).imp_right And.left)
     (frame_processBlock ok).pubkeysPrefix
-    (registryLifecycle_processBlock ok)
-    (by simp only [getCurrentEpoch, (frame_processBlock ok).slot, Nat.le_refl])
+    (registryLifecycle_processBlock guard.2 ok)
+    (by simp only [getCurrentEpoch, (frame_processBlock ok).slot, Nat.le_refl]) guard
 
 private theorem carryFields {post : Fork} (upgrade : fork < post)
     (before : post < .glamsterdam) (altair : .altair ≤ fork)
