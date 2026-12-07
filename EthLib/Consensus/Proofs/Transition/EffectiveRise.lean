@@ -54,33 +54,45 @@ private theorem run_queueFrom {x y : ForkedBeaconState preset} (tail : Run confi
     ∀ L, QueueFrom L (getCurrentEpoch x.state) x.state →
       QueueFrom L (getCurrentEpoch x.state) y.state := by
   revert altair
+  -- Each state of the run is in the epoch of `x`, which the induction carries.
   refine Run.induction_of_same_epoch
-    (fun w _ => .altair ≤ w.fork →
+    (fun w _ => getCurrentEpoch w.state = getCurrentEpoch x.state → .altair ≤ w.fork →
       ∀ L, QueueFrom L (getCurrentEpoch x.state) x.state →
         QueueFrom L (getCurrentEpoch x.state) w.state)
     (fun _ _ h => h)
-    (fun _ _ _ ok pre prior altair => ?_)
-    (fun _ _ lastEq cachedOk _ prior altair => ?_) tail same
+    (fun _ _ _ ok pre prior sameT altair => ?_)
+    (fun _ _ lastEq cachedOk kept prior sameLast altair => ?_) tail same same
   · obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
-    have step := riseStep_processBlock altair delay run.processedOk
+    have step := ConsolidationQueueRise.grows_processBlock delay run.processedOk
     have le := currentEpoch_le_of_chainSteps pre.chainSteps
+    have sameS : getCurrentEpoch _ = getCurrentEpoch x.state := by
+      rw [← sameT]
+      simp only [getCurrentEpoch, processBlock_slot run.processedOk]
     intro L start electra
     -- An entry queued before the block keeps its source exit, which the invariant assigns.
-    obtain ⟨old, new⟩ := prior altair L start electra
+    obtain ⟨old, new⟩ := prior sameS altair L start electra
     obtain ⟨grows, added⟩ := step.2.2 electra
     refine ⟨fun c member => grows c (old c member), fun c member => ?_⟩
     rcases added c member with before | ⟨w, read, later, -⟩
     · rcases new c before with listed | ⟨w, read, later⟩
       · exact .inl listed
-      · obtain ⟨v, found, -, -, assigned⟩ := (holds pre electra).2 c before
+      · obtain ⟨v, found, activated, -, assigned⟩ := (holds pre electra).2 c before
         rw [read, Option.some.injEq] at found
         subst found
+        -- The invariant activates the source by the epoch of `x`, which is below its exit.
+        have active : w.activationEpoch ≠ FAR_FUTURE_EPOCH := fun far => by
+          rw [far, sameS] at activated
+          have low := UInt64.le_iff_toNat_le.mp activated
+          have high := UInt64.lt_iff_toNat_lt.mp later
+          have top := w.exitEpoch.toNat_lt
+          have value : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+          omega
         obtain ⟨w', read', kept⟩ := step.2.1.validators _ w read
-        exact .inr ⟨w', read', by rw [kept.exitEpoch assigned]; exact later⟩
+        exact .inr ⟨w', read', by rw [(kept active).exitEpoch assigned]; exact later⟩
     · exact .inr ⟨w, read, UInt64.lt_of_le_of_lt le later⟩
   · subst lastEq
     obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
-    exact prior altair
+    exact prior (kept.symm.trans sameLast) altair
 
 /-! ### What the epoch keeps up to the update of the effective balances -/
 
