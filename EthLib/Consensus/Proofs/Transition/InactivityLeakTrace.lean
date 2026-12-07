@@ -80,15 +80,14 @@ theorem leakEpoch_processEpoch (altair : .altair ≤ fork)
       --
       -- The update uses the cap of the validator as it enters the update.
       --
-      -- That validator keeps the effective balance and the credentials it had before the epoch.
+      -- That validator is the one after the epoch, with its effective balance from before.
       --
-      -- Before PQ the cap is the largest effective balance of those credentials.
+      -- Before PQ the cap is the largest effective balance of its credentials.
       --
-      -- From PQ it also reads the activation and exit epochs there.
-      (∃ entry, entry.effectiveBalance = validator.effectiveBalance ∧
-        entry.withdrawalCredentials = validator.withdrawalCredentials ∧
-        updatedEffectiveBalance preset (sweepMaxEffectiveBalance preset fork entry) settled
-          validator.effectiveBalance = .ok effective) ∧
+      -- From PQ it also reads its activation and exit epochs.
+      updatedEffectiveBalance preset (sweepMaxEffectiveBalance preset fork
+          { now with effectiveBalance := validator.effectiveBalance })
+        settled validator.effectiveBalance = .ok effective ∧
       after.validators.data[index]? = some now ∧ now.effectiveBalance = effective ∧
       -- It keeps its key and its withdrawal credentials.
       now.pubkey = validator.pubkey ∧
@@ -197,12 +196,17 @@ theorem leakEpoch_processEpoch (altair : .altair ≤ fork)
   rw [afterValidators, atUpdated, Option.some.injEq] at atCurrent
   subst atCurrent
   refine ⟨balance, settled, effective, { kept with effectiveBalance := effective }, ?_, ?_,
-    UInt64.le_trans lower earlierLower, ⟨kept, keptEffective, keptCredentials, effectiveOk⟩, ?_,
-    rfl, currentKey, keptCredentials, ?_⟩
+    UInt64.le_trans lower earlierLower, ?_, ?_, rfl, currentKey, keptCredentials, ?_⟩
   · rw [← sameBalances]
     exact atBalance
   · rw [afterBalances, processEffectiveBalanceUpdates_balances updatedOk]
     exact owned
+  · -- Restoring the old effective balance gives back the validator that entered the update.
+    have entry : ({ { kept with effectiveBalance := effective } with
+        effectiveBalance := validator.effectiveBalance } : Validator) = kept := by
+      rw [← keptEffective]
+    rw [entry]
+    exact effectiveOk
   · rw [afterValidators]
     exact atUpdated
   intro eligible untimely
@@ -270,10 +274,9 @@ theorem leakEpoch_advanceSlot (altair : .altair ≤ fork)
     ∃ balance settled effective now,
       state.balances.data[index]? = some balance ∧
       after.balances.data[index]? = some settled ∧ settled ≤ balance ∧
-      (∃ entry, entry.effectiveBalance = validator.effectiveBalance ∧
-        entry.withdrawalCredentials = validator.withdrawalCredentials ∧
-        updatedEffectiveBalance preset (sweepMaxEffectiveBalance preset fork entry) settled
-          validator.effectiveBalance = .ok effective) ∧
+      updatedEffectiveBalance preset (sweepMaxEffectiveBalance preset fork
+          { now with effectiveBalance := validator.effectiveBalance })
+        settled validator.effectiveBalance = .ok effective ∧
       after.validators.data[index]? = some now ∧ now.effectiveBalance = effective ∧
       now.pubkey = validator.pubkey ∧
       now.withdrawalCredentials = validator.withdrawalCredentials ∧
