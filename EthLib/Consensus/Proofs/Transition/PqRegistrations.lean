@@ -2,6 +2,8 @@ module
 
 public import EthLib.Consensus.Transition.ParentPayload
 import EthLib.Base.Proofs.MapM
+import EthLib.Base.Proofs.Uint64
+import EthLib.Consensus.Proofs.Mutators
 import Mathlib.Data.List.Nodup
 
 /-!
@@ -258,5 +260,70 @@ theorem processParentPqRegistrations_distinct {requests : ExecutionRequests pres
     exact ⟨keys, indices, processBuilderPqRegistrationRequest_data_nodup step data,
       processBuilderPqRegistrationRequest_pubkeys_nodup step pubkeys⟩) builders
   exact second (first distinct)
+
+/-- Each registration names a validator with compounding credentials and no assigned exit. -/
+def RegisteredValidatorsEligible (state : BeaconState preset fork) (heze : .hegota ≤ fork) : Prop :=
+  ∀ r ∈ (state.validatorPqRegistrations heze).data, ∃ v,
+    state.validators.data[r.validatorIndex.toNat]? = some v ∧
+    v.exitEpoch = FAR_FUTURE_EPOCH ∧ hasCompoundingWithdrawalCredential v = true
+
+private theorem registeredAt {pos : Fin state.validators.data.size} {idx : UInt64}
+    (checked : liftAccessor (liftArith (Uint64.ofNatChecked pos.val)) = .ok idx)
+    (stays : (state.validators.data[pos].exitEpoch == FAR_FUTURE_EPOCH) = true)
+    (compound : hasCompoundingWithdrawalCredential state.validators.data[pos] = true) :
+    ∃ v, state.validators.data[idx.toNat]? = some v ∧ v.exitEpoch = FAR_FUTURE_EPOCH ∧
+      hasCompoundingWithdrawalCredential v = true := by
+  have same := (Uint64.ofNatChecked_ok_iff.mp (mapError_ok_iff.mp (mapError_ok_iff.mp checked))).2
+  rw [same]
+  exact ⟨_, Array.getElem?_eq_getElem pos.isLt, eq_of_beq stays, compound⟩
+
+/-- Both a new registration and a replacement name the validator checked by the request. -/
+theorem processValidatorPqRegistrationRequest_eligible {heze : .hegota ≤ fork}
+    {request : ValidatorPQRegistrationRequest}
+    (computed : processValidatorPqRegistrationRequest state heze request = .ok after)
+    (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
+  unfold processValidatorPqRegistrationRequest at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  repeat' split at computed
+  all_goals cases computed
+  all_goals try exact held
+  all_goals
+    intro r member
+    dsimp only at member ⊢
+    first | obtain old | rfl := Array.mem_or_eq_of_mem_set member
+          | obtain old | rfl := Array.mem_push.mp member
+    · exact held _ old
+    · apply registeredAt <;> with_reducible assumption
+
+/-- A payload can replace several registrations before processing its builder registrations. -/
+theorem processParentPqRegistrations_eligible {heze : .hegota ≤ fork}
+    {requests : ExecutionRequests preset fork}
+    (computed : processParentPqRegistrations state requests = .ok after)
+    (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
+  unfold processParentPqRegistrations at computed
+  simp only [heze, ↓reduceDIte, bind_ok_iff] at computed
+  obtain ⟨mid, validators, builders⟩ := computed
+  rw [← Array.foldlM_toList] at validators builders
+  have first : RegisteredValidatorsEligible mid heze := foldlM_ok_invariant
+    (RegisteredValidatorsEligible · heze)
+    (fun _ _ _ old ok => processValidatorPqRegistrationRequest_eligible ok old) held validators
+  exact foldlM_ok_invariant (RegisteredValidatorsEligible · heze) (fun _ _ _ old ok => by
+    obtain ⟨_, rfl⟩ := processBuilderPqRegistrationRequest_eq ok
+    exact old) first builders
+
+/-- A Heze exit removes the registration before writing the validator's exit epoch. -/
+theorem initiateValidatorExit_registeredEligible {heze : .hegota ≤ fork} {index : ValidatorIndex}
+    {config : Config} (computed : initiateValidatorExit config state index = .ok after)
+    (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
+  obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
+  · exact held
+  obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+  obtain ⟨inside, rfl⟩ := setValidator_ok set
+  intro r member
+  obtain ⟨old, other⟩ := Array.mem_filter.mp member
+  obtain ⟨v, found, stays, compound⟩ := held r old
+  refine ⟨v, getValidator_eq_ok_iff.mp ?_, stays, compound⟩
+  rw [getValidator_putValidator_of_ne inside (by simpa using other)]
+  exact getValidator_eq_ok_iff.mpr found
 
 end EthLib.Consensus
