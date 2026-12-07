@@ -519,3 +519,21 @@ Callers include funding and payment traces, registry load, effective-balance bou
 OpenAI approved the Anthropic stage and reserve changes (`1338991d6`, documentation `0bf566ca8`, and `13a03f1ab` against `0561ee4cb`).
 Four targets passed `--wfail` at `13a03f1ab` (2091 jobs); the checked trace and reserve theorems use only standard axioms, not a build of every caller.
 The reserve-only review at `e4c2815c1` also covers the additive `Preset.reserveRewardCeiling`, `rewardsCeiling_eq`, `reserveRewardCeiling_le_rewardsCeiling` and `reserveFlagReward_le`.
+
+### A parent request can shorten an assigned reserve exit
+
+`lives_processParentExecutionPayload` claims `Lives s t` after every successful parent payload from Gloas onward.
+In Pari's `6e768fdbb`, it also requires `fork < .pq`.
+Independent OpenAI review rejected this restriction: one index can violate monotonicity without invalidating the ordinary guarantee for the others.
+
+The kernel witness runs `processParentExecutionPayload` with the mainnet preset, at PQ epoch 5 with the fork configured at epoch 0.
+A matching parent bid and registered XMSS key authorize a request for validator 0; the payload succeeds through settlement and the final availability update.
+Its assigned exit and withdrawable epochs both change from 10 to 6.
+A full withdrawal request with matching credentials and address makes the same write.
+Both controls use only standard axioms; neither establishes genesis reachability, a successful whole block or an invariant of every reserve validator.
+
+The replacement must keep the ordinary per-index `Later` and fresh cases at every fork and identify the exceptional index by the successful authorized request and its two checked next-epoch writes.
+It must compose across requests; before PQ only the ordinary cases apply.
+`BlockCredits.block_balances` passes `Lives` and `RegistryLifecycle` to `BranchLedger`; `DirectSafety/Includable` uses `Ages` to reason about slashability of assigned active validators.
+Neither caller supplies a global invariant about assigned reserve exits.
+The exact `BlockLedger` build stopped in `Invariants`, `EpochParticipation` and `Totality.SyncCommittee` before elaborating this theorem; no replacement proof or caller build is approved yet.
