@@ -9,3 +9,26 @@ A full pre-PQ parent uses the Heze request root, including its two registration 
 This assumes Heze starts before PQ and at least one Heze block replaces the cached Gloas bid before PQ.
 Without that block a PQ child can treat the Gloas parent as empty but cannot apply its full payload.
 Heze itself still checks a pre-Heze parent against the five Gloas request lists.
+
+## Signed accountable safety
+
+`accountable_safety_signed` and `accountable_safety_signed_third` keep their stake bounds,
+collision alternatives and fork domains. Write `L = shared.append left` and `R = shared.append right`.
+Their signature premises change as follows:
+
+```text
+Old: checks.AggregateSoundOn (· ∈ aggregateCalls L ∪ aggregateCalls R) signed
+     checks.VerifySoundOn (· ∈ verifyCalls L ∪ verifyCalls R) signed
+New: checks.AggregateSoundOn (· ∈ aggregateCalls L ∪ aggregateCalls R) signed
+     XmssVoteSoundOn checks (xmssVoteCalls L ∪ xmssVoteCalls R) signed
+     checks.VerifySoundOn (· ∈ verifyCalls L ∪ verifyCalls R) signed
+```
+
+`aggregateCalls` now records only pre-PQ aggregate checks. The new premise covers every signer
+position at an accepted PQ vote site, even when the lookup returns the zero key. If the check accepts
+that position's signature bytes, its registry identity must exist and must have signed that root.
+This is an assumption on actual calls, not a proof of registration or of XMSS unforgeability.
+`AttestationCheck.signedIn` needs this premise on one run; `signedConflict_of_accountable` and
+`accountableKeys_subset_signedConflictKeys` need it on both. When both runs end before PQ,
+`xmssVoteSoundOn_before` discharges it from the empty call sets. Unsigned accountable safety and
+header verification do not change.
