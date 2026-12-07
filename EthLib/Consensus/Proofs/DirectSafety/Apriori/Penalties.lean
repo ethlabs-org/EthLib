@@ -1050,7 +1050,7 @@ private theorem retained_pending_balances {fork : Fork} {s t : BeaconState prese
     (oldSize : x.state.validators.data.size ≤ s.validators.data.size) {next : Epoch}
     (nextEq : next.toNat = (getCurrentEpoch s).toNat + 1)
     (ok : processPendingBalances config checks s = .ok t) :
-    ∃ deposited, processPendingDeposits config checks s electra = .ok deposited ∧
+    ∃ deposited, processPendingDepositsAtFork config checks s electra = .ok deposited ∧
       processPendingConsolidations deposited electra = .ok t ∧
       retainedFundingPotential x t (fundingSources t) next +
           (t.depositBalanceToConsume electra).toNat ≤
@@ -1059,9 +1059,10 @@ private theorem retained_pending_balances {fork : Fork} {s t : BeaconState prese
           config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat +
           withdrawnConsolidationCredit ⟨.deposits, ⟨fork, s⟩, ⟨fork, deposited⟩, 0, 0⟩ := by
   have before : fork < .pq := Nat.lt_trans early (by decide)
-  simp only [processPendingBalances, electra, ↓reduceDIte,
-    processPendingDepositsAtFork_of_before _ _ _ _ before, bind_ok_iff] at ok
-  obtain ⟨deposited, depositedOk, consolidatedOk⟩ := ok
+  simp only [processPendingBalances, electra, ↓reduceDIte, bind_ok_iff] at ok
+  obtain ⟨deposited, dispatched, consolidatedOk⟩ := ok
+  have depositedOk := dispatched
+  rw [processPendingDepositsAtFork_of_before _ _ _ _ before] at depositedOk
   have deposit := retained_pending_funded x nextEq electra early matched ordered activation
     oldSize depositedOk
   have depositedNext : next.toNat = (getCurrentEpoch deposited).toNat + 1 := by
@@ -1070,7 +1071,7 @@ private theorem retained_pending_balances {fork : Fork} {s t : BeaconState prese
     (BeaconState.RegistryWithinLimit.indexable (deposited.validators.bound early)) delay
     (pending.pendingDeposits depositedOk) depositedNext consolidatedOk
   have carry := depositCarryLaws.processPendingConsolidations consolidatedOk
-  refine ⟨deposited, depositedOk, consolidatedOk, ?_⟩
+  refine ⟨deposited, dispatched, consolidatedOk, ?_⟩
   rw [carry]
   omega
 
