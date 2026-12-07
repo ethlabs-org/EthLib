@@ -82,7 +82,7 @@ def runOperation {preset : Preset} {fork : Fork} (config : Config) (checks : Sig
     toResult none (processBlockHeader state (← decodeInput (BeaconBlock preset fork) operation))
   | "proposer_slashing" => do
     toResult none (processProposerSlashing config checks state
-      (← decodeInput ProposerSlashing operation))
+      (← decodeInput (ProposerSlashing fork) operation))
   | "attester_slashing" => do
     toResult none (processAttesterSlashing config checks state
       (← decodeInput (AttesterSlashing preset fork) operation))
@@ -118,7 +118,8 @@ def runOperation {preset : Preset} {fork : Fork} (config : Config) (checks : Sig
         toResult none (processWithdrawals state capella fun _ => payload)
     else rejectArgument none s!"no operation withdrawals at {fork.name}"
   | "bls_to_execution_change" =>
-    if .shapella ≤ fork then do
+    -- From PQ a block holds no change of credentials.
+    if .shapella ≤ fork ∧ fork < .pq then do
       toResult none (processBlsToExecutionChange config checks state
         (← decodeInput SignedBLSToExecutionChange operation))
     else rejectArgument none s!"no operation bls_to_execution_change at {fork.name}"
@@ -137,8 +138,9 @@ def runOperation {preset : Preset} {fork : Fork} (config : Config) (checks : Sig
         (← decodeInput ConsolidationRequest operation))
     else rejectArgument none s!"no operation consolidation_request at {fork.name}"
   | "payload_attestation" =>
-    if gloas : .glamsterdam ≤ fork then do
-      toResult none (processPayloadAttestation config checks state gloas
+    -- From PQ a block holds no payload vote.
+    if gloas : .glamsterdam ≤ fork ∧ fork < .pq then do
+      toResult none (processPayloadAttestation config checks state gloas.1
         (← decodeInput (PayloadAttestation preset) operation))
     else rejectArgument none s!"no operation payload_attestation at {fork.name}"
   | "execution_payload_bid" =>
