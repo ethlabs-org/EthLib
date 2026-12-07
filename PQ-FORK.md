@@ -624,6 +624,17 @@ Their list, state-preservation and proposal-success readers need a PQ path where
 Do not treat the already pre-Gloas plausible-liveness instance as proof of liveness at PQ.
 
 **Status.** The [owner ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7497544123) specifies a model, not an implemented signer or a checked PQ liveness theorem.
+Independent [source review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7497593582) confirms the witness must refer to the intended inputs, not the aggregate already chosen.
+The proof must transport the registered-key lookup to the attestation check and match the ordered signature slices to the indexed attesters.
+
+For proposal construction, `applySignedBlock_of_processBlock` needs a different witness.
+`getBlockSignature` constructs BLS signatures; neither that key nor an attestation signature supplies a PQ block signature.
+At PQ, supply one signature on the block with its computed post-state root under the pre-state proposer's registered key and current-epoch proposer domain.
+At the same slot a different state root gives a different signing input; availability for the unrooted template is insufficient.
+The construction still has to prove `verifyBlockSignature` and `applySignedBlock` succeed.
+`exists_signed_of_processBlock` consumes the result; before PQ keep the BLS corollary, and at its pre-Gloas caller discharge the PQ condition by fork order.
+This proposal-success assumption is not evidence for signed safety or a new `Step.Honest` field.
+The caller has not yet been checked on a combined build.
 
 ### Canonical PQ body wire and signature coverage
 
