@@ -90,3 +90,9 @@ The PQ body has 13 positions, with gaps at 1, 6, 7, 8, 9 and 11. Its RANDAO reve
 At PQ the signatures on the block, each slashed header and the execution payload bid are 2,404-byte XMSS signatures. A proposer slashing encodes two signed headers in 5,032 bytes. Earlier forks retain BLS signatures; a Heze proposer slashing is 416 bytes. Signed envelopes are outside this change.
 
 Lean callers supply the fork to `SignedBeaconBlockHeader` and `ProposerSlashing`. On signed blocks, headers and bids, `signature` takes a pre-PQ proof and `xmssSignature` takes a PQ proof. Both encode under the same wire name, `signature`. A derived header retains the signature of its block. Each slashed header is checked under its own signing root and slot epoch, with the key registered for the common proposer index in the checked state.
+
+## The signature limit of a successful operations run
+
+`OperationsGloasRun` previously bounded the number of attestations but not their signatures. It now also requires, from PQ, that `getAttestationSignatureCount body ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat`. The count includes every set aggregation bit and both lists of indices in each attester slashing. On the minimal preset, five attestations with no slashings and 129 set bits pass the eight-attestation limit but fail the 128-signature limit. With 128 set bits they pass both count checks; the operations must still succeed.
+
+`processOperationsGloas_steps` extracts the bound from a successful computation. `processOperationsGloas_eq_result` uses it to reconstruct success. Before PQ there is no signature-count check, so a pre-PQ run needs no bound on signatures. The honest operations caller needs the PQ bound alongside its attestation-count bound; header checks do not read either premise.
