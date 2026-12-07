@@ -1923,11 +1923,13 @@ theorem processBlock_attestationSplit
     fun _ member => getAttestingIndices_attestationsStart apart started proposers slashings
       attested (Array.mem_toList_iff.mpr member), attested, tail⟩
 
-/-- One slot keeps activity up to the current epoch plus `MAX_SEED_LOOKAHEAD`, at every fork. -/
-theorem activeKept_advanceSlot
+/-- Before PQ, one slot keeps activity up to the current epoch plus `MAX_SEED_LOOKAHEAD`.
+
+At PQ an epoch may refill a replaced signer with a later activation epoch. -/
+theorem activeKept_advanceSlot_of_beforePq (beforePq : fork < .pq)
     (computed : advanceSlot config checks state = .ok after) :
     ActiveKept (activityFixedEpoch state) state after :=
-  (advanceSlot_kept computed).2
+  (advanceSlot_kept computed).2 beforePq
 
 /-- An upgrade that ends before PQ keeps activity in each epoch up to the current epoch plus
 `MAX_SEED_LOOKAHEAD`.
@@ -2053,7 +2055,9 @@ private theorem chainStep_kept {forked after : ForkedBeaconState preset}
     have epoch : getCurrentEpoch after.state = getCurrentEpoch advanced := by
       simp only [getCurrentEpoch, slot]
     exact ⟨Nat.le_trans advancedGrows grows,
-      fun beforePq => advancedActive.trans ((active beforePq).mono
+      fun beforePq => (advancedActive (Nat.lt_of_le_of_lt
+        (processUpgrades_fork_le (forked := ⟨_, advanced⟩) upgraded)
+        beforePq)).trans ((active beforePq).mono
         (activityFixedEpoch_mono later)), epoch ▸ later⟩
   | @block _ blockState _ engine signed validateResult computed =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps computed
