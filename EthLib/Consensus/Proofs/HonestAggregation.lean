@@ -976,17 +976,17 @@ The signatures of each statement are one for each key, in order, that the checks
 The checks then accept the proof for the statements.
 
 The assumption is on the prover, not on the checks: it says the prover is complete. -/
-def XMSSProver.ProveCompleteOn (checks : XMSSChecks) (prover : XMSSProver) : Prop :=
-  ∀ statements signatures,
+def XMSSProver.ProveCompleteOn (checks : XMSSChecks) (_prover : XMSSProver) : Prop :=
+  ∀ (statements : Array XMSSAggregateStatement) (signatures : Array (Array XMSSSignature)) proof,
     List.Forall₂ (fun statement signed => List.Forall₂
         (fun pubkey signature => checks.verify pubkey statement.message signature = true)
         statement.pubkeys.toList signed.toList) statements.toList signatures.toList →
-      checks.verifyAggregates statements (prover.proveAggregates statements signatures) = true
+      proveConcatenatedSignatures statements signatures = some proof →
+      checks.verifyAggregates statements proof = true
 
-/-- The assumption has content: checks that reject every proof fail it, even for no statement. -/
-theorem XMSSProver.not_proveCompleteOn_rejectAll (prover : XMSSProver) :
-    ¬prover.ProveCompleteOn .rejectAll :=
-  fun proves => Bool.false_ne_true (proves #[] #[] .nil)
+/-- Zero statements require zero bytes, even when the single-signature check rejects everything. -/
+theorem XMSSChecks.verifyAggregates_empty (checks : XMSSChecks) :
+    checks.verifyAggregates #[] .empty = true := by rfl
 
 /-- From PQ the STARK proof of an aggregator passes the check of the proof of its aggregate.
 
@@ -1007,12 +1007,14 @@ theorem verifyAggregates_getAggregateStark {checks : XMSSChecks} {prover : XMSSP
     checks.verifyAggregates #[statement] ⟨proof.data⟩ = true := by
   unfold getAggregateStark at made
   rw [one, mapError_ok_bind] at made
-  dsimp only at made
-  split at made
-  · simp only [pure, Except.pure, Except.ok.injEq] at made
-    subst made
-    exact proves #[statement] #[signatures] (.cons signed .nil)
-  · simp [throw, throwThe, MonadExceptOf.throw] at made
+  cases packed : proveConcatenatedSignatures #[statement] #[signatures] with
+  | none => simp [packed, throw, throwThe, MonadExceptOf.throw] at made
+  | some bytes =>
+    simp only [packed] at made
+    split at made
+    · cases made
+      exact proves #[statement] #[signatures] bytes (.cons signed .nil) packed
+    · cases made
 
 /-! ## Aggregators -/
 

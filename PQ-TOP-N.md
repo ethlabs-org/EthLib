@@ -45,6 +45,9 @@ A scheduled validator takes a place immediately but earns inactive rewards until
 
 ## Proof obligations
 
+An empty concatenation verifies against zero statements without calling the single-signature check.
+The upstream counterexample using a verifier that rejects every signature therefore no longer applies.
+
 `Run.assignedProposers` cannot promise finite activation epochs for every entry copied into the PQ lookahead.
 A copied proposer can move to the inactive set in the same upgrade.
 Its index still names a validator.
