@@ -22,6 +22,7 @@ Old: checks.AggregateSoundOn (· ∈ aggregateCalls L ∪ aggregateCalls R) sign
 New: checks.AggregateSoundOn (· ∈ aggregateCalls L ∪ aggregateCalls R) signed
      XmssVoteSoundOn checks (xmssVoteCalls L ∪ xmssVoteCalls R) signed
      checks.VerifySoundOn (· ∈ verifyCalls L ∪ verifyCalls R) signed
+     XmssVoteSoundOn checks (xmssHeaderCalls L ∪ xmssHeaderCalls R) signed
 ```
 
 `aggregateCalls` now records only pre-PQ aggregate checks. The new premise covers every signer
@@ -30,9 +31,9 @@ that position's signature bytes, its registry identity must exist and must have 
 This is an assumption on actual calls, not a proof of registration or of XMSS unforgeability.
 `AttestationCheck.signedIn` needs this premise on one run; `signedConflict_of_accountable` and
 `accountableKeys_subset_signedConflictKeys` need it on both. When both runs end before PQ,
-`accountable_safety_signed_of_beforePq` gives the old BLS interface: `xmssVoteSoundOn_before`
-discharges the XMSS premise from the empty call sets. Unsigned accountable safety and
-header verification do not change.
+`accountable_safety_signed_of_beforePq` and `accountable_safety_signed_third_of_beforePq` give the
+old BLS interfaces: both XMSS call sets are empty on these runs. Unsigned accountable safety does
+not change.
 
 A caller discharging `XmssVoteSoundOn` from registered keys must show that each registered XMSS key
 belongs to at most one validator index in each checked state. This is not lifetime uniqueness:
@@ -42,10 +43,16 @@ the same bytes for both. If either call succeeds, the caller must establish that
 that call's own index signed its root. Neither zero-key rejection nor BLS proof of possession
 follows from registration.
 
-`verifyCalls` includes accepted slashed-header checks after PQ as well as before it. To discharge
-the header signature premise from key origin, a caller needs origin evidence that authenticates
-the key at the executed check, including keys admitted under PQ rules, or another proof of
-signature soundness for that call. Restricting `verifyCalls` to pre-PQ sites would omit real checks.
+`verifyCalls` records BLS header calls before PQ. From PQ, the [proposer slashing rule](https://github.com/ethlabs-org/consensus-specs/blob/01c5c8943/specs/_features/pq/beacon-chain.md#L1981-L2004)
+checks both headers with XMSS. `xmssHeaderCalls` records each header's signature and signing root
+in the proposer domain at its slot epoch. Both indices equal the first header's proposer index;
+`HeaderCheck.proposer` identifies the validator there in the checked state. A successful check
+must authenticate that validator even if its XMSS lookup returns zero. The BLS premise alone says
+nothing about an accepted XMSS header signature.
+
+`HeaderCheck.signedIn` consumes the premise at the selected header. `signedConflict_of_accountable`
+uses it once for each conflicting header, and the two signed safety theorems use the resulting
+conflict. Neither a deposit's key prefix nor its presence in a registry proves who signed a header.
 
 ## PQ blocks and proposer slashings
 
