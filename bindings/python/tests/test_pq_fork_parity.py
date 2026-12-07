@@ -5,7 +5,7 @@
 # `ETHLIB_PQ_PYSPEC` names a checkout of ethlabs-org/consensus-specs at `PIN`, with its specs built.
 # Build them with `uv sync --all-extras` and `uv run python -m pysetup.generate_specs --all-forks`.
 # Without it, every test of this module is skipped.
-# EthLib has no PQ dispatch yet, so its side of each state comparison is pending.
+# EthLib's side is pending for the voluntary exit requests, transitions and reserve accessors.
 # The configuration and the preset compare now, and so does the withdrawal sweep at Heze.
 # Until EthLib has the preregistrations of EIP-8205, the preset comparison fails.
 
@@ -20,6 +20,7 @@ import pytest
 
 from ethlib import consensus
 from ethlib.errors import TransitionError
+from raising import raises
 
 # The consensus-specs commit whose PQ fork EthLib follows, the head of `pq-fast/gloas-min`.
 # It adds the validator preregistrations of EIP-8205 to the PQ state.
@@ -28,11 +29,11 @@ PIN = "01c5c89433cd1c4602b5d08104ece6adb996987a"
 PYSPEC = "ETHLIB_PQ_PYSPEC"
 # The rejection of every EthLib export at PQ, while `forkOf` stops at Heze.
 NO_PQ = "no fork named pq"
-# Why the EthLib side of each state comparison is pending.
-PENDING_UPGRADE = (
-    "pending dispatch: upgrade_state rejects fork 'pq' ('no fork named pq'); "
-    "Base.Fork has no pq, upgradeNext no Heze case, forkOf and forkBefore stop at Heze"
+# The error of an EthLib upgrade that draws no proposer, since no registered validator is active.
+NO_CANDIDATES = (
+    "EthLib.Consensus.TransitionError.accessor (EthLib.Consensus.AccessorError.noCandidates)"
 )
+# Why the EthLib side of each state comparison is pending.
 PENDING_TRANSITION = (
     "pending dispatch: no export runs slots across the PQ fork epoch; "
     "process_slots keeps the fork of its input, and state_transition_across rejects 'pq'"
@@ -233,6 +234,39 @@ CASES: dict[str, dict[str, Any]] = {
         "signers": [0, *range(6, 6 + SLOTS)],
         "reserve": [5],
     },
+    # The upgrade draws the proposers of its epoch and the next on the upgraded registry.
+    # Indices 0 to 7 did not register and have 0x00 credentials, so the upgrade exits them.
+    # Only 8 to 15 sign.
+    # The Heze lookahead was drawn over all 16, so a copy of it names validators that exit.
+    "drawn_lookahead": {
+        "max_active": 16,
+        "validators": [
+            *[{"registered": False, "balance": 32, "credentials": "00"}] * SLOTS,
+            *[SIGNER] * SLOTS,
+        ],
+        "expected": [*[(-FORK_EPOCH, -FORK_EPOCH, 0, DELAY)] * SLOTS, *[SIGNER_AFTER] * SLOTS],
+        "signers": list(range(SLOTS, 2 * SLOTS)),
+        "reserve": [],
+    },
+}
+
+# The cases whose upgrade cannot draw a proposer, since no registered validator is active.
+# Index 0 registered but is pending, so it joins the reserve; the others did not register.
+# The upgrade then fails, in the pyspec and in EthLib.
+FAILING: dict[str, dict[str, Any]] = {
+    "no_active_registered": {
+        "max_active": 16,
+        "validators": [
+            {
+                "registered": True,
+                "balance": 32,
+                "credentials": "02",
+                "eligibility": FAR,
+                "activation": FAR,
+            },
+            *[{"registered": False, "balance": 32, "credentials": "01"}] * SLOTS,
+        ],
+    },
 }
 
 # The voluntary exit requests (0x09) run on the upgraded state of a case.
@@ -399,8 +433,21 @@ for name, case in request["cases"].items():
     out["cases"][name] = {
         "pre": pre.encode_bytes().hex(),
         "post": post.encode_bytes().hex(),
+        "pre_lookahead": [int(i) for i in pre.proposer_lookahead],
+        "lookahead": [int(i) for i in post.proposer_lookahead],
         **facts(post_spec, post),
     }
+
+out["failing"] = {}
+for name, case in request["failing"].items():
+    pre_spec, post_spec = specs(case)
+    pre = build(pre_spec, case, fork_epoch * pre_spec.SLOTS_PER_EPOCH)
+    try:
+        post_spec.upgrade_to_pq(pre.copy())
+        error = None
+    except Exception as exception:
+        error = type(exception).__name__
+    out["failing"][name] = {"pre": pre.encode_bytes().hex(), "error": error}
 
 for name, entry in request["exits"].items():
     spec, upgraded_state = upgraded[entry["case"]]
@@ -510,6 +557,7 @@ def run_pyspec(path: Path) -> dict[str, Any]:
             name: {key: case[key] for key in case if key not in ("expected", "signers", "reserve")}
             for name, case in CASES.items()
         },
+        "failing": FAILING,
         "exits": {
             name: {key: entry[key] for key in entry if key != "expected"}
             for name, entry in EXITS.items()
@@ -602,6 +650,27 @@ def test_pyspec_upgrade(name: str, pyspec: dict[str, Any]) -> None:
     assert result["reserve"] == case["reserve"]
 
 
+@pytest.mark.parametrize("name", list(CASES))
+def test_pyspec_lookahead(name: str, pyspec: dict[str, Any]) -> None:
+    result = pyspec["cases"][name]
+    # The lookahead covers the upgrade epoch and the next, and each proposer in it signs.
+    assert len(result["lookahead"]) == 2 * SLOTS
+    assert set(result["lookahead"]) <= set(result["signers"])
+
+
+def test_pyspec_lookahead_not_copied(pyspec: dict[str, Any]) -> None:
+    result = pyspec["cases"]["drawn_lookahead"]
+    # The Heze lookahead names a validator that the upgrade exits, so a copy of it would differ.
+    assert not set(result["pre_lookahead"]) <= set(result["signers"])
+    assert result["lookahead"] != result["pre_lookahead"]
+
+
+@pytest.mark.parametrize("name", list(FAILING))
+def test_pyspec_upgrade_fails(name: str, pyspec: dict[str, Any]) -> None:
+    # The draw of the proposers asserts that it has a candidate.
+    assert pyspec["failing"][name]["error"] == "AssertionError"
+
+
 @pytest.mark.parametrize("name", list(EXITS))
 def test_pyspec_voluntary_exit_request(name: str, pyspec: dict[str, Any]) -> None:
     assert pyspec["exits"][name]["epochs"] == list(EXITS[name]["expected"])
@@ -654,17 +723,23 @@ def test_preset(pyspec: dict[str, Any]) -> None:
 def test_upgrade(name: str, pyspec: dict[str, Any]) -> None:
     case = CASES[name]
     result = pyspec["cases"][name]
-    # EthLib upgrades the same Heze state to the same PQ state, once it dispatches PQ.
+    # EthLib upgrades the same Heze state to the same PQ state.
     pre = bytes.fromhex(result["pre"])
-    try:
-        post = consensus.upgrade_state(
-            "minimal", "pq", pre, verify=False, config=ethlib_config(case)
-        )
-    except TransitionError as error:
-        if str(error) != NO_PQ:
-            raise
-        pytest.skip(PENDING_UPGRADE)
+    post = consensus.upgrade_state("minimal", "pq", pre, verify=False, config=ethlib_config(case))
     assert post.hex() == result["post"]
+
+
+@pytest.mark.parametrize("name", list(FAILING))
+def test_upgrade_fails(name: str, pyspec: dict[str, Any]) -> None:
+    # With no active registered validator, EthLib fails to upgrade, as the pyspec does.
+    # The draw of the proposers finds no candidate.
+    result = pyspec["failing"][name]
+    assert result["error"] == "AssertionError"
+    pre = bytes.fromhex(result["pre"])
+    with raises(TransitionError, NO_CANDIDATES):
+        consensus.upgrade_state(
+            "minimal", "pq", pre, verify=False, config=ethlib_config(FAILING[name])
+        )
 
 
 @pytest.mark.parametrize("name", list(EXITS))
