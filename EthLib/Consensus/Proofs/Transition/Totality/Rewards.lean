@@ -111,12 +111,6 @@ structure RewardsFit (preset : Preset) (config : Config) (budget scoreBound : Na
   -- So must the score bias times the inactivity penalty quotient of each fork.
   penaltyQuotient : ∀ fork : Base.Fork, config.INACTIVITY_SCORE_BIAS.toNat *
     (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat < 2 ^ 64
-  -- From PQ the base reward reads the active and reserve balances together.
-  --
-  -- The active total is at least one increment, and the reserve is at most the budget.
-  --
-  -- So their sum must fit.
-  baseTotal : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget + budget < 2 ^ 64
 
 /-- Under the bounds, the budget is below 2^64. -/
 theorem RewardsFit.budget_lt {preset : Preset} {config : Config} {budget scoreBound : Nat}
@@ -144,7 +138,6 @@ theorem rewardsFit_mainnet : RewardsFit Preset.mainnet Config.mainnet (2 ^ 57) (
   · intro fork
     simp only [parameters]
     split_ifs <;> decide
-  · decide
 
 /-- On mainnet, the ceiling on the balances after the rewards is below 2^63.
 
@@ -181,7 +174,6 @@ theorem rewardsFit_minimal : RewardsFit Preset.minimal Config.minimal (2 ^ 57) (
   · intro fork
     simp only [parameters]
     split_ifs <;> decide
-  · decide
 
 variable {preset : Preset} {fork : Base.Fork} {state : BeaconState preset fork}
 
@@ -443,6 +435,57 @@ theorem toNat_div_le_budgetIncrements {amount : Gwei} {budget : Nat}
   rw [UInt64.toNat_div]
   exact Nat.div_le_div_right bounded
 
+/-- From PQ, the room the base reward curve needs at the current epoch.
+
+The active total is floored at one increment, and the reserve is added to it. -/
+def BaseRewardRoom (config : Config) (state : BeaconState preset fork) : Prop :=
+  max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (activeEffectiveSum state (getCurrentEpoch state)) +
+    reserveEffectiveSum config.PQ_FORK_EPOCH state (getCurrentEpoch state) < 2 ^ 64
+
+/-- From PQ, the total of the base reward curve succeeds exactly when it has room.
+
+It is then at least one increment.
+
+The registry must stay within its limit, and its effective balances must fit 64 bits. -/
+theorem getBaseRewardTotal_ok_iff_room {config : Config} (pq : .pq ≤ fork)
+    (within : state.RegistryWithinLimit) (summed : effectiveBalanceSum state < 2 ^ 64) :
+    (∃ total, getBaseRewardTotal config state = .ok total ∧
+      preset.EFFECTIVE_BALANCE_INCREMENT ≤ total) ↔ BaseRewardRoom config state := by
+  obtain ⟨active, activeOk, low, -⟩ := getTotalActiveBalance_exists_ok within summed
+  have activeValue := getTotalActiveBalance_toNat within activeOk
+  obtain ⟨reserve, reserveOk, reserveValue⟩ :=
+    getTotalReserveBalance_eq within config.PQ_FORK_EPOCH summed
+  unfold BaseRewardRoom
+  rw [← activeValue, ← reserveValue]
+  constructor
+  · -- A total that succeeds is a checked sum, so the sum fits.
+    rintro ⟨total, ok, -⟩
+    simp only [getBaseRewardTotal, activeOk, pq, ↓reduceIte, reserveOk, liftArith,
+      Except.mapError, bind, Except.bind] at ok
+    split at ok
+    · cases ok
+    · rename_i sum summed'
+      exact (addChecked_ok_iff.mp summed').1
+  · intro sum
+    refine ⟨active + reserve, ?_, ?_⟩
+    · simp only [getBaseRewardTotal, activeOk, pq, ↓reduceIte, reserveOk, liftArith,
+        addChecked_of_lt sum, Except.mapError, bind, Except.bind]
+    · rw [UInt64.le_iff_toNat_le, toNat_add_of_lt sum]
+      exact Nat.le_trans (UInt64.le_iff_toNat_le.mp low) (Nat.le_add_right _ _)
+
+/-- From PQ, the effective balances plus the floor deficit of the active total give the room.
+
+The active and reserve validators are disjoint, so their sum is at most the effective balances. -/
+theorem BaseRewardRoom.of_deficit {config : Config} (pq : .pq ≤ fork)
+    (guard : effectiveBalanceSum state + (preset.EFFECTIVE_BALANCE_INCREMENT.toNat -
+      activeEffectiveSum state (getCurrentEpoch state)) < 2 ^ 64) :
+    BaseRewardRoom config state := by
+  have apart := activeSum_add_reserveSum_le (state := state) pq config.PQ_FORK_EPOCH
+    (getCurrentEpoch state)
+  rw [← activeEffectiveSum, ← reserveEffectiveSum] at apart
+  unfold BaseRewardRoom
+  omega
+
 /-- From Altair, the deltas of a flag succeed under bounds.
 
 The total active balance must be at least one increment and at most the budget or one increment.
@@ -682,7 +725,11 @@ theorem processRewardsAndPenalties_total {config : Config} {budget scoreBound : 
     -- The list of scores must have one entry for each validator.
     (finalized : FinalizedSettled state) (scoresMatch : InactivityScoresMatch state)
     -- So must each list of flags.
-    (sized : ParticipationMatches state) :
+    (sized : ParticipationMatches state)
+    -- From PQ the base reward reads the active total, floored at one increment, plus the reserve.
+    --
+    -- That sum must fit, exactly when the read of the total succeeds.
+    (pqRoom : .pq ≤ fork → BaseRewardRoom config state) :
     ∃ after, processRewardsAndPenalties config state = .ok after ∧
       ∀ balance ∈ after.balances.data, balance.toNat ≤ preset.rewardsCeiling budget := by
   by_cases genesis : getCurrentEpoch state = GENESIS_EPOCH
@@ -698,8 +745,16 @@ theorem processRewardsAndPenalties_total {config : Config} {budget scoreBound : 
     · rw [same]
       exact Nat.le_max_left _ _
     · omega
-  -- From PQ the base reward reads the active and reserve balances, at least one increment.
-  obtain ⟨baseTotal, baseTotalOk, baseLow, -⟩ := getBaseRewardTotal_le within summed fit.baseTotal
+  -- The base reward reads a total of at least one increment, from PQ with the reserve.
+  obtain ⟨baseTotal, baseTotalOk, baseLow⟩ : ∃ baseTotal,
+      getBaseRewardTotal config state = .ok baseTotal ∧
+        preset.EFFECTIVE_BALANCE_INCREMENT ≤ baseTotal := by
+    by_cases pq : Fork.pq ≤ fork
+    · exact (getBaseRewardTotal_ok_iff_room pq within
+        (Nat.lt_of_le_of_lt summed budgetLt)).mpr (pqRoom pq)
+    · obtain ⟨baseTotal, ok, low, -⟩ := getBaseRewardTotal_le_of_lt_pq (Nat.lt_of_not_le pq)
+        within (Nat.lt_of_le_of_lt summed budgetLt)
+      exact ⟨baseTotal, ok, low⟩
   obtain ⟨per, perOk, perLe⟩ :=
     getBaseRewardPerIncrement_le positive.increment fit.perIncrement baseLow
   have one := one_le_budgetIncrements positive.increment budget
