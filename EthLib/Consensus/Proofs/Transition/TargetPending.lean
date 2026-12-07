@@ -130,7 +130,10 @@ theorem PendingVoted.of_pendingFrame {votes : Set (ValidatorIndex × Attestation
     unfold getPreviousEpoch
     rw [currentEq]
   obtain ⟨low, high⟩ := recent_bounds state current
+  -- Before Altair, both states are before PQ.
+  have beforePq : fork < .pq := Nat.lt_trans before (by decide)
   have committees := CommitteesKept.of_activeKept apart (frame.active.mono low) frame.mixes low high
+    beforePq beforePq
   rw [← epoch] at committees
   exact ⟨by rw [currentEq, previousEq]; exact epoch, slot,
     by rw [frame.currentJustified, frame.previousJustified]; exact source,

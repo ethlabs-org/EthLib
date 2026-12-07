@@ -5506,7 +5506,9 @@ theorem depositChurn_le_activationExitChurn {a : ForkedBeaconState preset}
     have edge := EpochStage.action_cases.mp computed
     by_cases registry : k = .registry
     · subst registry
-      have keeps := stepKeeps_processRegistryUpdates
+      -- The fork is before Gloas, so before PQ.
+      have keeps := stepKeeps_processRegistryUpdates_of_beforePq
+        (Nat.lt_trans aEarly (by decide : Fork.glamsterdam < Fork.pq))
         (show processRegistryUpdates config s = .ok t from edge)
       exact ⟨keeps.2, effectiveKept_registry edge, keeps.1⟩
     · have same := edge.validators_eq ⟨registry, by rintro rfl; simp at member,
