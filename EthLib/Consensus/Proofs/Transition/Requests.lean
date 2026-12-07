@@ -416,6 +416,7 @@ theorem sameSizes_processWithdrawalRequest {electra : .pectra ≤ fork} {request
   all_goals first
     | (cases computed; done)
     | (cases computed; exact SameSizes.refl _)
+    | exact sameSizes_setValidator (liftAccessor_ok.mp computed)
     | exact sameSizes_initiateValidatorExit (liftAccessor_ok.mp computed)
     | exact sameSizes_requestPartialWithdrawal computed
 
@@ -822,14 +823,18 @@ theorem isActiveValidator_of_canRequest {validator : Validator}
     have both := (not_or.mp (by simpa only [Bool.or_eq_true] using active)).1
     simpa using both
 
-/-- Withdrawal requests do nothing, exit an accepted validator, or run its partial withdrawal. -/
+/-- A withdrawal can also exit a PQ inactive validator at the next epoch boundary. -/
 theorem withdrawalRequest_cases {fork : Fork} {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) :
     t = s ∨ (∃ index validator, WithdrawalAccepted config s request index validator ∧
         initiateValidatorExit config s index = .ok t) ∨
-      ∃ index validator owed, WithdrawalAccepted config s request index validator ∧
-        requestPartialWithdrawal config s electra index validator request.amount owed = .ok t := by
+      (∃ index validator owed, WithdrawalAccepted config s request index validator ∧
+        requestPartialWithdrawal config s electra index validator request.amount owed = .ok t) ∨
+      ∃ index validator next, .pq ≤ fork ∧ isInInactiveSet validator (getCurrentEpoch s) = true ∧
+        request.amount = FULL_EXIT_REQUEST_AMOUNT ∧ s.validators.data[index.toNat]? = some validator ∧
+        addChecked (getCurrentEpoch s) 1 = .ok next ∧
+        s.setValidator index { validator with exitEpoch := next, withdrawableEpoch := next } = .ok t := by
   have accepted {position : Fin s.validators.data.size} {index : ValidatorIndex}
       (located : findValidatorByPubkey s request.validatorPubkey = some position)
       (checked : liftAccessor (liftArith (ofNatChecked position.val)) = .ok index)
@@ -849,8 +854,11 @@ theorem withdrawalRequest_cases {fork : Fork} {s t : BeaconState preset fork}
     | (cases ok; exact .inl rfl)
     | (cases ok; done)
   all_goals subst_vars
+  · refine .inr (.inr (.inr ⟨_, _, _, ?_, ?_, ?_, getElem?_toNat_of_ofNatChecked ‹_›,
+      mapError_ok_iff.mp (liftAccessor_ok.mp ‹_›), liftAccessor_ok.mp ok⟩))
+    all_goals simp_all
   · exact .inr (.inl ⟨_, _, accepted ‹_› ‹_› ‹_› ‹_›, liftAccessor_ok.mp ok⟩)
-  · exact .inr (.inr ⟨_, _, _, accepted ‹_› ‹_› ‹_› ‹_›, ok⟩)
+  · exact .inr (.inr (.inl ⟨_, _, _, accepted ‹_› ‹_› ‹_› ‹_›, ok⟩))
 
 /-- From PQ: the validator that a voluntary exit request makes exit.
 
