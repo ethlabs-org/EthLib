@@ -147,6 +147,7 @@ public import EthLib.Consensus.Transition.Genesis
 public import EthLib.Consensus.Transition.Operations
 public import EthLib.Consensus.Transition.ParentPayload
 public import EthLib.Consensus.Transition.Payload
+public import EthLib.Consensus.Transition.PqDepositIdentity
 public import EthLib.Consensus.Transition.PqDeposits
 public import EthLib.Consensus.Transition.PqRegistrations
 public import EthLib.Consensus.Transition.Requests
