@@ -95,15 +95,18 @@ theorem effectiveBalance_le_of_leakRun (altair : .altair ≤ fork)
     --
     -- A consolidation request can switch its credentials to compounding and raise that cap.
     --
-    -- The cap is read on any validator with the same effective balance and credentials.
+    -- The cap is that of the validator entering the update of each epoch slot.
     --
-    -- Before PQ that is the largest effective balance of the credentials.
+    -- It is the validator after the slot, with its effective balance from before the slot.
     --
-    -- From PQ the cap also reads the activation and exit epochs.
-    (capped : ∀ t < epochs, ∀ validator, (states t).validators.data[index]? = some validator →
-      ∀ entry : Validator, entry.effectiveBalance = validator.effectiveBalance →
-        entry.withdrawalCredentials = validator.withdrawalCredentials →
-        sweepMaxEffectiveBalance preset fork entry = largest)
+    -- Before PQ that is the largest effective balance of its credentials.
+    --
+    -- From PQ the cap also reads its activation and exit epochs.
+    (capped : ∀ t < epochs, ∀ validator now,
+      (states t).validators.data[index]? = some validator →
+      (slotted t).validators.data[index]? = some now →
+        sweepMaxEffectiveBalance preset fork
+          { now with effectiveBalance := validator.effectiveBalance } = largest)
     -- While its effective balance is above the threshold, it is eligible.
     --
     -- Its flags then lack the timely target.
@@ -209,9 +212,8 @@ theorem effectiveBalance_le_of_leakRun (altair : .altair ≤ fork)
       obtain ⟨score, score', atScore, -, scoreEq, paid⟩ := guarded eligible untimely
       simp only [scoreAt, atScore, Option.map_some, Option.getD_some, ← scoreEq]
       exact paid
-    · obtain ⟨entry, entryEffective, entryCredentials, updated⟩ := effectiveOk
-      rw [← capped t during current atCurrent entry entryEffective entryCredentials]
-      exact updated
+    · rw [← capped t during current now atCurrent atNow]
+      exact effectiveOk
     · obtain ⟨next, atNext⟩ : ∃ next, (states (t + 1)).balances.data[index]? = some next :=
         ⟨_, Array.getElem?_eq_getElem laterHeld⟩
       obtain ⟨earlier, atEarlier, nextLower⟩ := raised next atNext
@@ -283,11 +285,11 @@ theorem twoThirds_of_leakRun (altair : .altair ≤ fork)
       ∀ consolidation ∈ ((states t).pendingConsolidations electra).data,
         consolidation.targetIndex.toNat ∉ absents)
     -- Each absent validator keeps its own key and its own largest effective balance over the run.
-    (capped : ∀ j ∈ absents, ∀ t < epochs, ∀ validator,
+    (capped : ∀ j ∈ absents, ∀ t < epochs, ∀ validator now,
       (states t).validators.data[j]? = some validator →
-        ∀ entry : Validator, entry.effectiveBalance = validator.effectiveBalance →
-          entry.withdrawalCredentials = validator.withdrawalCredentials →
-          sweepMaxEffectiveBalance preset fork entry = largest j)
+      (slotted t).validators.data[j]? = some now →
+        sweepMaxEffectiveBalance preset fork
+          { now with effectiveBalance := validator.effectiveBalance } = largest j)
     -- While the effective balance of one is above the threshold, it is eligible.
     --
     -- It then misses the target.
