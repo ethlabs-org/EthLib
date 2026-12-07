@@ -200,6 +200,9 @@ def runEpochStep {preset : Preset} {fork : Fork} (config : Config) (handler : St
     if altair : .altair ≤ fork then toResult none (processInactivityUpdates config state altair)
     else rejectArgument none s!"no epoch step inactivity_updates at {fork.name}"
   | "rewards_and_penalties" => toResult none (processRewardsAndPenalties config state)
+  | "reserve_rewards" =>
+    if pq : .pq ≤ fork then toResult none (processReserveRewards config state pq)
+    else rejectArgument none s!"no epoch step reserve_rewards at {fork.name}"
   | "registry_updates" => toResult none (processRegistryUpdates config state)
   | "slashings" => toResult none (processSlashings state)
   | "eth1_data_reset" =>
@@ -276,7 +279,11 @@ def processEpochOf
     (args : String × String × String × ByteArray × Option PyValue) :
     Result ByteArray := do
   let (name, fork, handler, pre, replacements) := args
-  let (preset, fork) ← transitionPresetAndFork name.toUTF8 fork.toUTF8
+  -- Only the two reward steps opt in to PQ; the other steps stay gated by the fork parser.
+  let (preset, fork) ← if handler ∈ ["reserve_rewards", "rewards_and_penalties"] ∧
+      fork = Fork.pq.name then
+    pure (← presetOf (← nameOf name.toUTF8), .pq)
+  else transitionPresetAndFork name.toUTF8 fork.toUTF8
   let config ← configWithValue name replacements
   let state ← decodeInput (BeaconState preset fork) pre
   let after ← runEpochStep config handler state

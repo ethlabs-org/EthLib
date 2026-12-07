@@ -188,19 +188,20 @@ theorem EpochStage.Edge.slot_eq {stage : EpochStage} {s t : BeaconState preset f
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · exact (frame_processPendingDeposits edge).slot
+    · exact (mutatorEpochFrameLaws.processPendingDepositsAtFork edge).toFrame.slot
     · cases edge; rfl
   all_goals simp at ordinary
 
-/-- An epoch stage keeps five fields, unless it is one of six stages.
+/-- An epoch stage keeps five fields, unless it is one of seven stages.
 
-Those are rewards, registry updates, slashings, the two pending stages and effective balances.
+Those are both reward stages, the registry, slashings, both pending stages and effective balances.
 
 The fields are the validators, balances, pending consolidations, deposit carry and slot. -/
 theorem EpochStage.Edge.records {stage : EpochStage} {s t : BeaconState preset fork}
     (edge : EpochStage.Edge config checks stage s t)
-    (other : stage ≠ .rewards ∧ stage ≠ .registry ∧ stage ≠ .slashings ∧
-      stage ≠ .pendingDeposits ∧ stage ≠ .pendingConsolidations ∧ stage ≠ .effectiveBalances) :
+    (other : stage ≠ .rewards ∧ stage ≠ .reserveRewards ∧ stage ≠ .registry ∧
+      stage ≠ .slashings ∧ stage ≠ .pendingDeposits ∧ stage ≠ .pendingConsolidations ∧
+      stage ≠ .effectiveBalances) :
     t.validators = s.validators ∧ t.balances = s.balances ∧
       t.pendingConsolidations = s.pendingConsolidations ∧
       t.depositBalanceToConsume = s.depositBalanceToConsume ∧ t.slot = s.slot := by
@@ -277,29 +278,35 @@ theorem EpochStage.Edge.records {stage : EpochStage} {s t : BeaconState preset f
       obtain ⟨_, _, _, _, rfl⟩ := edge
       exact ⟨rfl, rfl, rfl, rfl, rfl⟩
     · exact edge ▸ ⟨rfl, rfl, rfl, rfl, rfl⟩
+  case preregistrationExpiry =>
+    split at edge
+    · subst edge
+      exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+    · exact edge ▸ ⟨rfl, rfl, rfl, rfl, rfl⟩
   all_goals simp at other
 
-/-- A stage of a list that holds none of six stages is none of them.
+/-- A stage of a list that holds none of seven stages is none of them.
 
-They are rewards, registry updates, slashings, the two pending stages and effective balances. -/
+They are both reward stages, the registry, slashings, both pending stages and effective balances. -/
 theorem EpochStage.records_other_of_mem {stage : EpochStage} {stages : List EpochStage}
-    (outside : ∀ k ∈ stages, k ∉ [.rewards, .registry, .slashings, .pendingDeposits,
-      .pendingConsolidations, .effectiveBalances])
+    (outside : ∀ k ∈ stages, k ∉ [.rewards, .reserveRewards, .registry, .slashings,
+      .pendingDeposits, .pendingConsolidations, .effectiveBalances])
     (member : stage ∈ stages) :
-    stage ≠ .rewards ∧ stage ≠ .registry ∧ stage ≠ .slashings ∧ stage ≠ .pendingDeposits ∧
-      stage ≠ .pendingConsolidations ∧ stage ≠ .effectiveBalances := by
+    stage ≠ .rewards ∧ stage ≠ .reserveRewards ∧ stage ≠ .registry ∧ stage ≠ .slashings ∧
+      stage ≠ .pendingDeposits ∧ stage ≠ .pendingConsolidations ∧
+      stage ≠ .effectiveBalances := by
   have away := outside stage member
   simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at away
   exact away
 
-/-- A trace of stages other than six keeps five fields.
+/-- A trace of stages other than seven keeps five fields.
 
-The six are rewards, registry updates, slashings, the two pending stages and effective balances.
+The seven: both reward stages, the registry, slashings, both pending stages and effective balances.
 
 The fields are the validators, balances, pending consolidations, deposit carry and slot. -/
 theorem EpochTrace.records {stages : List EpochStage} {s t : BeaconState preset fork}
-    (outside : ∀ k ∈ stages, k ∉ [.rewards, .registry, .slashings, .pendingDeposits,
-      .pendingConsolidations, .effectiveBalances])
+    (outside : ∀ k ∈ stages, k ∉ [.rewards, .reserveRewards, .registry, .slashings,
+      .pendingDeposits, .pendingConsolidations, .effectiveBalances])
     (trace : EpochTrace (EpochStage.action config checks) stages s t) :
     t.validators = s.validators ∧ t.balances = s.balances ∧
       t.pendingConsolidations = s.pendingConsolidations ∧
@@ -328,8 +335,14 @@ theorem EpochStage.Edge.validators_eq {stage : EpochStage} {s t : BeaconState pr
     split at edge
     · exact (processPendingConsolidations_kept edge).1
     · exact edge ▸ rfl
+  case reserveRewards =>
+    simp only [EpochStage.Edge] at edge
+    split at edge
+    · exact processReserveRewards_rel (fun a b => b.validators = a.validators) (fun _ => rfl)
+        (fun one two => two.trans one) increaseBalance_validators edge
+    · exact edge ▸ rfl
   case registry | pendingDeposits | effectiveBalances => simp at other
-  all_goals exact (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).1
+  all_goals exact (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩).1
 
 /-- Every epoch stage other than the registry updates keeps the end of the exit queue.
 

@@ -94,6 +94,8 @@ theorem loadKeptLaws : EpochStepLaws (@LoadKept preset fork) where
     · obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
       obtain ⟨inside, rfl⟩ := setValidator_ok set
       exact ⟨(sameSizes_putValidator _ inside _).1, rfl⟩
+  -- From PQ the churn booking writes only the consolidation churn.
+  bookConsolidation _ _ _ _ _ _ _ _ _ _ := ⟨rfl, rfl⟩
   eth1DataVotes _ _ := ⟨rfl, rfl⟩
   inactivityScores _ _ := ⟨rfl, rfl⟩
   slashings _ _ := ⟨rfl, rfl⟩
@@ -105,6 +107,8 @@ theorem loadKeptLaws : EpochStepLaws (@LoadKept preset fork) where
   syncCommittees _ _ _ := ⟨rfl, rfl⟩
   proposerLookahead _ _ := ⟨rfl, rfl⟩
   ptcWindow _ _ := ⟨rfl, rfl⟩
+  -- From PQ the expiry writes only the preregistrations.
+  preregistrationExpiry _ _ := ⟨rfl, rfl⟩
 
 /-- A fold whose steps each add at most one validator adds at most one for each item. -/
 theorem foldlM_validators_size_le {α ε : Type}
@@ -140,6 +144,127 @@ theorem processPendingDeposits_registryLoad_le {electra : .pectra ≤ fork}
   simp only [electra, ↓reduceDIte]
   omega
 
+/-- A pass over the pending deposits never raises the validators plus the deposits it holds.
+
+Each deposit that it applies adds at most one validator and leaves the queue. -/
+private theorem passPendingDeposits_load_le
+    {applyOne : BeaconState preset fork → PendingDeposit →
+      Except TransitionError (BeaconState preset fork)}
+    (grow : ∀ {s t} {d : PendingDeposit}, applyOne s d = .ok t →
+      t.validators.data.size ≤ s.validators.data.size + 1)
+    {stop : PendingDeposit → Bool} {nextEpoch : Epoch} {available : Gwei}
+    {deposits : List PendingDeposit} {state : BeaconState preset fork} {processed : Gwei}
+    {count : Nat} {postponed : Array PendingDeposit} {pass}
+    (computed : passPendingDeposits config checks stop nextEpoch available state processed count
+      postponed deposits applyOne = .ok pass) :
+    pass.1.state.validators.data.size + pass.1.rest.length + pass.1.postponed.size ≤
+      state.validators.data.size + deposits.length + postponed.size := by
+  induction deposits generalizing state processed count postponed with
+  | nil => cases computed; simp
+  | cons d rest ih =>
+    unfold passPendingDeposits at computed
+    simp only [bind, Except.bind, pure, Except.pure] at computed
+    repeat' (split at computed <;> try cases computed)
+    all_goals first
+      | (have later := ih ‹_›
+         have added := grow ‹_›
+         simp only [List.length_cons] at later ⊢
+         omega)
+      | (have later := ih ‹_›
+         simp only [List.length_cons, Array.size_push] at later ⊢
+         omega)
+      | simp
+
+/-- The pending deposits of an epoch never raise the validators plus the pending deposits,
+when each deposit that they apply adds at most one validator. -/
+private theorem processPendingDeposits_load_le
+    {applyOne : BeaconState preset fork → PendingDeposit →
+      Except TransitionError (BeaconState preset fork)}
+    (grow : ∀ {s t} {d : PendingDeposit}, applyOne s d = .ok t →
+      t.validators.data.size ≤ s.validators.data.size + 1)
+    {electra : .pectra ≤ fork}
+    (computed : processPendingDeposits config checks state electra applyOne = .ok after) :
+    registryLoad after ≤ registryLoad state := by
+  unfold processPendingDeposits at computed
+  simp only [bind_ok_iff, pure, Except.pure] at computed
+  obtain ⟨_, _, _, _, _, _, _, _, pass, passOk, last⟩ := computed
+  have bound := passPendingDeposits_load_le grow passOk
+  simp only [Array.length_toList, Array.size_empty, Nat.add_zero] at bound
+  -- The new queue holds the deposits that the pass did not reach, then those it postponed.
+  split at last <;>
+  · obtain ⟨_, _, written⟩ := bind_ok_iff.mp last
+    cases written
+    unfold registryLoad
+    simp only [electra, ↓reduceDIte, Array.size_append, List.size_toArray]
+    omega
+
+/-- A booking of the PQ churn keeps the size of the registry. -/
+private theorem replaceSmallest_validators_size {perEpoch amount : Gwei} {electra : .pectra ≤ fork}
+    {index : ValidatorIndex} {path : PqDeposits.Admission} {forkEpoch : Epoch} {won : Bool}
+    (computed : PqDeposits.replaceSmallest perEpoch state electra index amount path forkEpoch =
+      .ok (after, won)) :
+    after.validators.data.size = state.validators.data.size := by
+  unfold PqDeposits.replaceSmallest at computed
+  split at computed
+  · cases computed; rfl
+  split at computed
+  · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+    obtain ⟨⟨mid, _⟩, scheduled, _, set, rfl, _⟩ := computed
+    rw [(sameSizes_setValidatorAt set).1]
+    obtain ⟨⟨moved, _⟩, moveOk, rest⟩ := bind_ok_iff.mp scheduled
+    have movedSize := (PqDeposits.moveToActiveValidator_frame moveOk).1
+    cases path with
+    | fromReserve => cases rest; exact movedSize
+    | newValidator =>
+      simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at rest
+      obtain ⟨_, _, _, _, _, entered, rfl, _⟩ := rest
+      exact (sameSizes_setValidator entered).1.trans movedSize
+  · cases computed; rfl
+
+/-- From PQ a pending deposit adds at most one validator. -/
+private theorem applyPendingDepositPq_validators_size_le {pq : .pq ≤ fork}
+    {deposit : PendingDeposit}
+    (computed : applyPendingDepositPq config checks state pq deposit = .ok after) :
+    after.validators.data.size ≤ state.validators.data.size + 1 := by
+  unfold applyPendingDepositPq at computed
+  dsimp only at computed
+  split at computed
+  -- A top-up keeps the size of the registry.
+  · simp only [bind_ok_iff, liftAccessor_ok] at computed
+    obtain ⟨_, _, topUp⟩ := computed
+    exact Nat.le_succ_of_le (Nat.le_of_eq (PqDeposits.applyTopUp_frame topUp).1)
+  · obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp computed
+    cases creates
+    · cases rest; exact Nat.le_succ _
+    simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
+    obtain ⟨_, _, added, add, _, _, branch⟩ := rest
+    -- A new key adds one validator, and the steps after it keep the size of the registry.
+    have pushed : added.validators.data.size = state.validators.data.size + 1 := by
+      rw [addValidatorToRegistry_validators_eq_push add, Array.size_push]
+    rw [← pushed]
+    split at branch
+    · simp only [bind_ok_iff, liftAccessor_ok] at branch
+      obtain ⟨_, _, ⟨scheduled, won⟩, replace, finish⟩ := branch
+      cases won
+      · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok_iff, liftAccessor_ok] at finish
+        obtain ⟨_, _, set⟩ := finish
+        exact Nat.le_of_eq ((sameSizes_setValidator set).1.trans (by rfl))
+      · cases finish
+        exact Nat.le_of_eq (replaceSmallest_validators_size (after := scheduled) replace)
+    · simp only [bind_ok_iff, liftAccessor_ok] at branch
+      obtain ⟨_, _, set⟩ := branch
+      exact Nat.le_of_eq (sameSizes_setValidator set).1
+
+/-- The pending deposits of an epoch never raise the validators plus the pending deposits,
+at every fork from Electra. -/
+theorem processPendingDepositsAtFork_registryLoad_le {electra : .pectra ≤ fork}
+    (computed : processPendingDepositsAtFork config checks state electra = .ok after) :
+    registryLoad after ≤ registryLoad state := by
+  unfold processPendingDepositsAtFork at computed
+  split at computed
+  · exact processPendingDeposits_load_le applyPendingDepositPq_validators_size_le computed
+  · exact processPendingDeposits_registryLoad_le computed
+
 /-- Justification and finalization keep the registry size and the queue. -/
 theorem loadKept_justification
     (computed : processJustificationAndFinalization state = .ok after) : LoadKept state after := by
@@ -154,64 +279,35 @@ theorem loadKept_builderPayments {gloas : .glamsterdam ≤ fork}
   rw [processBuilderPendingPayments_eq computed]
   exact ⟨rfl, rfl⟩
 
-/-- The pending balances never raise the validators plus the pending deposits. -/
-private theorem processPendingBalances_registryLoad_le
-    (computed : processPendingBalances config checks state = .ok after) :
-    registryLoad after ≤ registryLoad state := by
-  unfold processPendingBalances at computed
-  split at computed
-  · simp only [bind_ok_iff] at computed
-    obtain ⟨_, deposited, consolidated⟩ := computed
-    rw [LoadKept.registryLoad_eq (loadKeptLaws.processPendingConsolidations consolidated)]
-    exact processPendingDeposits_registryLoad_le deposited
-  · simp only [pure, Except.pure, Except.ok.injEq] at computed
-    exact computed ▸ Nat.le_refl _
-
-/-- The epoch steps before the payments never raise the validators plus the pending deposits. -/
-private theorem epochBeforePayments_registryLoad_le
-    (computed : epochBeforePayments config checks state = .ok after) :
-    registryLoad after ≤ registryLoad state := by
-  simp only [epochBeforePayments, bind_ok_iff] at computed
-  obtain ⟨justified, justifiedOk, scored, scoredOk, rewarded, rewardedOk, registered,
-    registeredOk, slashed, slashedOk, reset, resetOk, pendingOk⟩ := computed
-  have scoredKept : LoadKept justified scored := by
-    split at scoredOk
-    · exact loadKeptLaws.processInactivityUpdates scoredOk
-    · simp only [pure, Except.pure, Except.ok.injEq] at scoredOk
-      exact scoredOk ▸ ⟨rfl, rfl⟩
-  have resetKept : LoadKept slashed reset := by
-    split at resetOk
-    · exact loadKeptLaws.processEth1DataReset resetOk
-    · simp only [pure, Except.pure, Except.ok.injEq] at resetOk
-      exact resetOk ▸ ⟨rfl, rfl⟩
-  refine Nat.le_trans (processPendingBalances_registryLoad_le pendingOk) (Nat.le_of_eq ?_)
-  rw [LoadKept.registryLoad_eq resetKept,
-    LoadKept.registryLoad_eq (loadKeptLaws.processSlashings slashedOk),
-    LoadKept.registryLoad_eq (loadKeptLaws.processRegistryUpdates registeredOk),
-    LoadKept.registryLoad_eq (loadKeptLaws.processRewardsAndPenalties rewardedOk),
-    LoadKept.registryLoad_eq scoredKept,
-    LoadKept.registryLoad_eq (loadKept_justification justifiedOk)]
-
 /-- The epoch transition never raises the validators plus the pending deposits, at every fork. -/
 theorem processEpoch_registryLoad_le (computed : processEpoch config checks state = .ok after) :
     registryLoad after ≤ registryLoad state := by
-  by_cases altair : Fork.altair ≤ fork
-  · rw [processEpoch_of_altair altair] at computed
-    obtain ⟨pending, paid, rooted, pendingOk, paidOk, middle, tail⟩ :=
-      loadKeptLaws.processEpochAltair_paymentSplit computed
-    have paidKept : LoadKept pending paid := by
-      split at paidOk
-      · exact loadKept_builderPayments (liftAccessor_ok.mp paidOk)
-      · simp only [pure, Except.pure, Except.ok.injEq] at paidOk
-        exact paidOk ▸ ⟨rfl, rfl⟩
-    have rotated : LoadKept rooted (processParticipationFlagUpdates rooted altair) := ⟨rfl, rfl⟩
-    refine Nat.le_trans (Nat.le_of_eq ?_) (epochBeforePayments_registryLoad_le pendingOk)
-    rw [LoadKept.registryLoad_eq tail, LoadKept.registryLoad_eq rotated,
-      LoadKept.registryLoad_eq middle, LoadKept.registryLoad_eq paidKept]
-  · obtain ⟨justified, justifiedOk, rest⟩ :=
-      loadKeptLaws.processEpoch_split_of_lt_altair (Nat.lt_of_not_le altair) computed
-    exact Nat.le_of_eq ((LoadKept.registryLoad_eq rest).trans
-      (LoadKept.registryLoad_eq (loadKept_justification justifiedOk)))
+  -- Each stage of the epoch other than the pending deposits keeps the registry size and the queue.
+  refine (processEpoch_trace computed).transport (fun a b => registryLoad b ≤ registryLoad a)
+    (fun _ => Nat.le_refl _) (fun one two => Nat.le_trans two one) fun stage _ a b ok => ?_
+  have edge := EpochStage.action_cases.mp ok
+  by_cases deposits : stage = .pendingDeposits
+  · subst stage
+    simp only [EpochStage.Edge] at edge
+    split at edge
+    · exact processPendingDepositsAtFork_registryLoad_le edge
+    · exact edge ▸ Nat.le_refl _
+  refine Nat.le_of_eq (LoadKept.registryLoad_eq ?_)
+  cases stage
+  case justification => exact loadKept_justification edge
+  case payments =>
+    simp only [EpochStage.Edge] at edge
+    split at edge
+    · exact loadKept_builderPayments edge
+    · exact edge ▸ LoadKept.refl _
+  case participation =>
+    simp only [EpochStage.Edge] at edge
+    split at edge
+    · subst edge
+      exact ⟨rfl, rfl⟩
+    · exact loadKeptLaws.processParticipationRecordUpdates edge
+  case pendingDeposits => exact absurd rfl deposits
+  all_goals exact loadKeptLaws.epochEdge (by simp) ok
 
 /-- A slot never raises the validators plus the pending deposits, at every fork.
 

@@ -37,7 +37,7 @@ def PtcDrawsEnd (state : BeaconState preset fork) (epoch : Epoch) : Prop :=
       slotCommitteeMembers state slot = .ok members →
         ∃ committee, computeBalanceWeightedSelection state members
           (Cryptography.Hash.Sha256.hash32 ⟨seed.toArray ++ (ByteOrder.toLE 8 slot.toNat).toArray⟩)
-          preset.PTC_SIZE false = .ok committee
+          (ptcSize preset fork) false = .ok committee
 
 /-- The assumptions under which the payload timeliness committees of an epoch can be drawn.
 
@@ -53,41 +53,51 @@ structure PtcDrawable (state : BeaconState preset fork) (epoch : Epoch) : Prop w
   committeeRoom : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
     preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64
 
-/-- Two states with the same registry and mixes have the same beacon committee members in a slot. -/
+/-- Two states with the same registry and mixes have the same beacon committee members in a slot.
+
+The two forks must be on the same side of PQ. -/
 theorem slotCommitteeMembers_eq_of_eq {fork' : Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'}
     (validators : other.validators.data = state.validators.data)
-    (mixes : other.randaoMixes.elements = state.randaoMixes.elements) (slot : Slot) :
+    (mixes : other.randaoMixes.elements = state.randaoMixes.elements)
+    (pq : .pq ≤ fork' ↔ .pq ≤ fork) (slot : Slot) :
     slotCommitteeMembers other slot = slotCommitteeMembers state slot := by
+  -- On the same side of PQ, the two forks test activity alike.
+  have same : isActiveValidatorAtFork fork' = isActiveValidatorAtFork fork := by
+    funext validator epoch
+    unfold isActiveValidatorAtFork
+    by_cases late : .pq ≤ fork <;> simp [late, pq]
   unfold slotCommitteeMembers attesterShuffle getCommitteeCountPerSlot getActiveValidatorIndices
     getActiveValidatorIndicesChecked getSeed getRandaoMix
-  simp only [validators, mixes]
+  simp only [validators, mixes, same]
 
 /-- The draws of the committees of an epoch still end on a state with the same registry and mixes.
 
-The two forks must be on the same side of Electra. -/
+The two forks must be on the same side of Electra, and on the same side of PQ. -/
 theorem PtcDrawsEnd.of_eq {fork' : Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'} {epoch : Epoch}
     (validators : other.validators.data = state.validators.data)
     (mixes : other.randaoMixes.elements = state.randaoMixes.elements)
-    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork)
+    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (pq : .pq ≤ fork' ↔ .pq ≤ fork)
     (ends : PtcDrawsEnd state epoch) : PtcDrawsEnd other epoch := by
   intro seed seedOk slot inEpoch members found
   rw [getSeed_eq_of_eq mixes] at seedOk
-  rw [slotCommitteeMembers_eq_of_eq validators mixes] at found
-  rw [computeBalanceWeightedSelection_eq_of_eq validators electra]
+  rw [slotCommitteeMembers_eq_of_eq validators mixes pq] at found
+  -- On the same side of PQ, the two forks draw committees of the same size.
+  have size : ptcSize preset fork' = ptcSize preset fork := by simp only [ptcSize, pq]
+  rw [size, computeBalanceWeightedSelection_eq_of_eq validators electra]
   exact ends seed seedOk slot inEpoch members found
 
 /-- The committees of an epoch stay drawable on a state with the same registry and mixes.
 
-The two forks must be on the same side of Electra. -/
+The two forks must be on the same side of Electra, and on the same side of PQ. -/
 theorem PtcDrawable.of_eq {fork' : Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'} {epoch : Epoch}
     (validators : other.validators.data = state.validators.data)
     (mixes : other.randaoMixes.elements = state.randaoMixes.elements)
-    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork)
+    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (pq : .pq ≤ fork' ↔ .pq ≤ fork)
     (drawable : PtcDrawable state epoch) : PtcDrawable other epoch :=
-  ⟨drawable.ends.of_eq validators mixes electra, validators ▸ drawable.few,
+  ⟨drawable.ends.of_eq validators mixes electra pq, validators ▸ drawable.few,
     validators ▸ drawable.committeeRoom⟩
 
 /-- A beacon committee that is cut has the size of its range of positions in the epoch. -/
@@ -182,7 +192,7 @@ theorem size_slotCommitteeMembers_le {state : BeaconState preset fork} {slot : S
 
 No effective balance is above the cap, and the registry holds at most `2^40` validators.
 
-The size of a committee times the number of validators is below `2^64`.
+The size of a committee at the fork times the number of validators is below `2^64`.
 
 The products of the draw fit in 64 bits. -/
 theorem PtcDrawsEnd.of_atCap {state : BeaconState preset fork} {epoch : Epoch}
@@ -194,7 +204,7 @@ theorem PtcDrawsEnd.of_atCap {state : BeaconState preset fork} {epoch : Epoch}
       ∃ index ∈ members, ∃ validator, getValidator state index = .ok validator ∧
         validator.effectiveBalance.toNat = drawCap preset fork)
     (few : state.validators.data.size ≤ 2 ^ 40)
-    (room : preset.PTC_SIZE.toNat * state.validators.data.size < 2 ^ 64) :
+    (room : (ptcSize preset fork).toNat * state.validators.data.size < 2 ^ 64) :
     PtcDrawsEnd state epoch := by
   intro seed _ slot inEpoch members found
   have checked := getActiveValidatorIndicesChecked_of_size_le (state := state) (by omega)
@@ -354,12 +364,12 @@ theorem processPtcWindow_ok (gloas : .glamsterdam ≤ fork) {state : BeaconState
       (fun offset => (do
         computePtc state
           (← ptcWindowSlot preset (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1) offset) :
-        Except AccessorError (PayloadTimelinessCommittee preset))) = .ok fresh := by
+        Except AccessorError (PayloadTimelinessCommittee preset fork))) = .ok fresh := by
     have each : ∀ offset ∈ (Vector.range preset.SLOTS_PER_EPOCH.toNat).toList, ∃ y,
         (do
           computePtc state
             (← ptcWindowSlot preset (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)
-              offset) : Except AccessorError (PayloadTimelinessCommittee preset)) = .ok y := by
+              offset) : Except AccessorError (PayloadTimelinessCommittee preset fork)) = .ok y := by
       intro offset member
       have lt : offset < preset.SLOTS_PER_EPOCH.toNat := by simpa using member
       obtain ⟨slot, slotEq⟩ := slotOk offset lt
@@ -435,7 +445,7 @@ theorem PtcDrawable.full_of_active_atCap {state : BeaconState preset fork} {epoc
   obtain ⟨validator, read, active⟩ := (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mp
     (mem_getActiveValidatorIndices_of_getBeaconCommittee got mem)
   exact ⟨members[0], memberMem, validator, by unfold getValidator; rw [read],
-    atCap validator (Array.mem_of_getElem? read) active⟩
+    atCap validator (Array.mem_of_getElem? read) (isActiveValidator_of_atFork active)⟩
 
 /-- The bounds on the registry size beside the `2^40` bound follow from it on mainnet and minimal.
 -/
@@ -535,7 +545,7 @@ theorem initializePtcWindow_ok {state : BeaconState preset fork}
         if position < preset.SLOTS_PER_EPOCH.toNat then return Vector.replicate _ 0
         computePtc state (← ptcWindowSlot preset (getCurrentEpoch state)
           (position - preset.SLOTS_PER_EPOCH.toNat)) :
-        Except AccessorError (PayloadTimelinessCommittee preset)) = .ok y := by
+        Except AccessorError (PayloadTimelinessCommittee preset fork)) = .ok y := by
     intro position member
     have lt : position < (preset.MIN_SEED_LOOKAHEAD.toNat + 2) * preset.SLOTS_PER_EPOCH.toNat :=
       by simpa using member

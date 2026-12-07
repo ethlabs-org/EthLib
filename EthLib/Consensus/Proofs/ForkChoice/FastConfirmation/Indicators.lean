@@ -398,7 +398,7 @@ theorem stake_le_computeCommitteeWeightBetweenSlots_of_reads {head : Root}
       store.getCommitteesBetweenSlots head startSlot endSlot = .ok participants →
         v ∈ participants) ∧ ∃ validator,
       balanceSource.validators.data[v.toNat]? = some validator ∧
-        isActiveValidator validator (getCurrentEpoch balanceSource) = true) :
+        isActiveValidatorAtFork fork validator (getCurrentEpoch balanceSource) = true) :
     stake (fun v => balanceAt balanceSource v.toNat) W ≤ weight.toNat := by
   by_cases empty : endSlot < startSlot
   · have : W = ∅ := Finset.eq_empty_of_forall_notMem fun v member => by
@@ -410,8 +410,7 @@ theorem stake_le_computeCommitteeWeightBetweenSlots_of_reads {head : Root}
   · refine (stake_mono fun v member => List.mem_toFinset.mpr ?_).trans
       (stake_le_computeCommitteeWeightBetweenSlots_of_covered whole weightOk)
     obtain ⟨-, validator, atIndex, isActive⟩ := inside v member
-    exact mem_getActiveValidatorIndices_of_isActiveAt
-      (isActiveAt_eq_true_iff.mpr ⟨validator, atIndex, isActive⟩)
+    exact mem_getActiveValidatorIndices_of_atFork atIndex isActive
   have notGt : ¬startSlot > endSlot := empty
   simp only [computeCommitteeWeightBetweenSlots, bind_ok_iff, pure, Except.pure,
     Except.ok.injEq] at weightOk
@@ -445,7 +444,7 @@ theorem stake_le_computeCommitteeWeightBetweenSlots {head : Root}
       .ok weight)
     (inside : ∀ v ∈ W, v ∈ participants ∧ ∃ validator,
       balanceSource.validators.data[v.toNat]? = some validator ∧
-        isActiveValidator validator (getCurrentEpoch balanceSource) = true) :
+        isActiveValidatorAtFork fork validator (getCurrentEpoch balanceSource) = true) :
     -- The store weighs the committees of a range exactly.
     --
     -- It reads the effective balances of their active members.
@@ -472,7 +471,7 @@ theorem exists_stake_of_getNodeSupportBetweenSlots {head : Root}
         -- The source of balances holds a voter, not slashed and active in the epoch of that source.
         (∃ validator, balanceSource.validators.data[v.toNat]? = some validator ∧
           validator.slashed = false ∧
-          isActiveValidator validator (getCurrentEpoch balanceSource) = true) ∧
+          isActiveValidatorAtFork fork validator (getCurrentEpoch balanceSource) = true) ∧
         -- The store does not know a voter to equivocate.
         v ∉ store.equivocatingIndices ∧
         -- The latest message of a voter supports one of the nodes, not a descendant of one.
@@ -487,7 +486,7 @@ theorem exists_stake_of_getNodeSupportBetweenSlots {head : Root}
   have kept : ∀ v, v ∈ counted ↔ v ∈ participants ∧
       ∃ validator, balanceSource.validators.data[v.toNat]? = some validator ∧
         validator.slashed = false ∧
-        isActiveValidator validator (getCurrentEpoch balanceSource) = true := by
+        isActiveValidatorAtFork fork validator (getCurrentEpoch balanceSource) = true := by
     intro v
     constructor
     · intro member

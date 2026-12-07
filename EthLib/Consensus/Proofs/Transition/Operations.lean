@@ -642,7 +642,7 @@ theorem processAttestationAltair_eq_ok_iff {attestation : Attestation preset for
         -- Its indexed form passes the signature check.
         getIndexedAttestation state attestation = .ok indexed ∧
         isValidIndexedAttestation config checks state indexed = .ok true ∧
-        getTotalActiveBalance state = .ok total ∧
+        getBaseRewardTotal config state = .ok total ∧
         getAttestingIndices state attestation = .ok attesters ∧
         -- Each attester gets the flags it earned in the epoch of the target.
         --
@@ -709,6 +709,12 @@ theorem processAttestationAltair_eq_ok_iff {attestation : Attestation preset for
         simp only [gloas, ↓reduceDIte] at final
         simp [final, pure, Except.pure]
 
+/-- Before PQ the total that the base reward reads is the total active balance. -/
+theorem getBaseRewardTotal_of_lt_pq {config : Config} (early : fork < .pq) :
+    getBaseRewardTotal config state = getTotalActiveBalance state := by
+  unfold getBaseRewardTotal
+  simp only [show ¬Fork.pq ≤ fork from Nat.not_le_of_lt early, ↓reduceIte, bind_pure]
+
 /-- From Altair, an attestation that passes meets its checks, and each of its reads succeeds.
 
 After the proposer reward it writes only the pending payments of the builders. -/
@@ -729,7 +735,7 @@ theorem processAttestationAltair_reads {attestation : Attestation preset fork}
         (state.slot - attestation.data.slot) parentSlot = .ok earned ∧
       getIndexedAttestation state attestation = .ok indexed ∧
       isValidIndexedAttestation config checks state indexed = .ok true ∧
-      getTotalActiveBalance state = .ok total ∧
+      getBaseRewardTotal config state = .ok total ∧
       getAttestingIndices state attestation = .ok attesters ∧
       attesters.foldlM (addAttesterFlags state total earned)
         ((if attestation.data.target.epoch == getCurrentEpoch state then
@@ -809,6 +815,8 @@ theorem processAttestationAltair_reads_of_lt_gloas {attestation : Attestation pr
   have notGloas : ¬.glamsterdam ≤ fork := Nat.not_le_of_lt early
   rw [dite_eq_right notGloas] at final
   subst final
+  -- Before PQ the base reward reads the total active balance.
+  rw [getBaseRewardTotal_of_lt_pq (Nat.lt_trans early (by decide))] at totalOk
   exact ⟨checked, earned, indexed, total, attesters, updated, numerator, proposer, earnedOk,
     indexedOk, validOk, totalOk, attestersOk, folded, proposerOk, raisedOk⟩
 

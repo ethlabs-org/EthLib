@@ -9,3 +9,48 @@ A full pre-PQ parent uses the Heze request root, including its two registration 
 This assumes Heze starts before PQ and at least one Heze block replaces the cached Gloas bid before PQ.
 Without that block a PQ child can treat the Gloas parent as empty but cannot apply its full payload.
 Heze itself still checks a pre-Heze parent against the five Gloas request lists.
+
+## Committee transports at PQ
+
+From PQ, `getActiveValidatorIndices` and `getActiveValidatorIndicesChecked` use `isActiveValidatorAtFork`, which also excludes a replaced signer.
+`ActiveKept` compares only `isActiveAt`, the ordinary activity, so it cannot fix the PQ index list; its meaning is unchanged.
+
+- **Declarations:** new `isActiveAtFork`, `ForkActiveAt`, `ForkActiveKept` (with `refl`, `trans`, `mono`) and `ActiveKept.toForkActiveKept`.
+  New transports: `ForkActiveAt.getActiveValidatorIndices_eq`, `ForkActiveAt.getActiveValidatorIndicesChecked_eq`, their `ForkActiveKept` forms, `CommitteesKept.of_forkActiveAt` and `getAttestingIndices_eq_of_forkActiveAt`.
+  Changed: `ActiveKept.getActiveValidatorIndices_eq`, `ActiveKept.getActiveValidatorIndicesChecked_eq`, `CommitteesKept.of_activeKept`, `getAttestingIndices_eq_of_activeKept` and `CommitteesKept.of_eq`, in `Proofs/Transition/Committees`.
+- **Before:** the four `ActiveKept` transports and `CommitteesKept.of_eq` held for any forks of the two states.
+- **After:** `ForkActiveAt` asks that at one epoch each position gives the same answer to each state's own active-index test, with an absent position inactive.
+  Its transports hold at every fork, including the overflow error of the checked list, and keep the existing mix and seed hypotheses.
+  The four `ActiveKept` transports are compatibility corollaries for callers known to be before PQ.
+  They take `fork < .pq`, and for two states also `post < .pq`, each defaulting to `by decide`.
+  `CommitteesKept.of_eq` takes `.pq ≤ post ↔ .pq ≤ fork`, defaulting to `Iff.rfl` for one fork.
+- **Counterexample:** at epoch 5 a validator with activation 0, eligibility 5 and exit `FAR` is active by `isActiveAt` but not by `isActiveValidatorAtFork .pq`.
+  Kernel-checked controls: for any two PQ states whose registries are that validator and its unreplaced copy, `ActiveKept` holds, `ForkActiveKept` fails and the active indices differ.
+  The same holds for a Heze and a PQ state with the replaced registry.
+  With the unreplaced registry, `ForkActiveKept` holds across Heze to PQ and the indices agree.
+- **Callers:** a reader at a generic fork should derive `ForkActiveAt` from its own evidence, not take the `fork < .pq` premises.
+  Readers include `RunKept`, `MixesKept`, `TargetPending`, `PendingBlock`, `HonestBlockInput`, `ActiveKept:1150`, the fast-confirmation readers and `DirectSafety`; none builds on this base yet.
+- **Checks:** `lake build --wfail` passes for `Proofs.Transition.Committees` and `Proofs.BeaconApi.Committees`, `check-decls` on both reports no findings, and the changed and new theorems use only `propext`, `Classical.choice` and `Quot.sound`.
+- **Review:** the OpenAI and Astra reviews of fb4aedba5 approve `CommitteesKept.of_eq` and accept the four `ActiveKept` transports as compatibility corollaries only; the fork-aware transports await review.
+
+## Beacon API sync and PTC answers at PQ
+
+- **Declarations:** `syncCommitteeOf_ok`, `syncCommitteesResponse_error_code_of_keys`, `statePtc_ok_iff`, the `LawfulSszType (PtcResponse preset fork)` instance, `ptcResponse_eq_error_iff`, `ptcResponse_error_code`, `ptcSsz_eq_error_iff` and `ptcSsz_error_code`, in `Proofs/BeaconApi/Committees`.
+- **Before:** `syncCommitteeOf_ok` named `state.currentSyncCommittee altair`, and the PTC answer had one type for every fork, sized by `PTC_SIZE`.
+- **After:** `syncCommitteeOf_ok` also gives `fork < .pq`, since only then does the state hold sync committees; the key hypothesis of `syncCommitteesResponse_error_code_of_keys` ranges over `.altair ≤ fork ∧ fork < .pq`.
+  The PTC theorems take `PtcResponse preset fork`, `NeZero (ptcSize preset fork).toNat` and `8 + (ptcSize preset fork).toNat * 8 < 2 ^ 32`.
+- **Reason:** the sync committee fields now exist only from Altair to before PQ, and the committee type has `ptcSize preset fork` members, which is `PTC_SIZE_PQ` from PQ.
+  A PQ lookup refuses with code 400, so the error-code conclusion still holds there.
+- **Callers:** `SyncCommitteesReachable:34` passes the key hypothesis and must state it for the narrowed guard.
+- **Checks:** as above.
+- **Review:** pending an independent review.
+
+## Epoch records without the reserve rewards
+
+- **Declarations:** `EpochStage.Edge.records`, `EpochStage.records_other_of_mem` and `EpochTrace.records`, in `Proofs/Transition/RegistryLifecycle`.
+- **Before:** the three excluded six stages: the rewards, the registry, slashings, both pending stages and effective balances.
+- **After:** they also exclude `.reserveRewards`, as the seventh stage. The conclusion is unchanged: the validators, balances, pending consolidations, deposit carry and slot are kept.
+- **Reason:** at PQ the reserve rewards raise balances, so a stage claim that keeps the balances is false for that stage. The other four fields are still kept by the reserve rewards at every fork.
+- **Callers:** each caller now proves a seventh `stage ≠ .reserveRewards` conjunct. The private `retained_stage` in `Apriori/Penalties` keeps its six-conjunct premise, which `funding_before_of` and `funding_epoch_of` require; it takes `fork < .pq` and reads the reserve rewards as the identity before PQ. The other external callers of the three declarations are not yet migrated.
+- **Checks:** the three declarations elaborate; `RegistryLifecycle` still fails later at its PQ lifecycle sites, so no importer is checked.
+- **Review:** box review approved the seventh exclusion for the five-field records only; this commit awaits review.

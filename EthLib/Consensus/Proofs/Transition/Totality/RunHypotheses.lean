@@ -65,14 +65,15 @@ structure EpochDraws (config : Config) (checks : SignatureChecks)
     -- The state that the draw reads must hold that validator.
     ∀ ready, run (action config checks) readyStages state = .ok ready →
       ∃ validator ∈ ready.validators.data,
-        isActiveValidator validator (getCurrentEpoch state + 1) ∧
+        isActiveValidatorAtFork fork validator (getCurrentEpoch state + 1) ∧
           validator.effectiveBalance.toNat = drawCap preset fork
   /-- From Fulu, a validator at the cap is active one epoch past the seed lookahead. -/
   proposers : .fusaka ≤ fork → ∀ synced,
     -- The proposers of the epoch one past the seed lookahead are drawn from this state.
     run (action config checks) (readyStages ++ [.syncCommittees]) state = .ok synced →
       ∃ validator ∈ synced.validators.data,
-        isActiveValidator validator (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1) ∧
+        isActiveValidatorAtFork fork validator
+          (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1) ∧
           -- From Gloas, that validator must also be unslashed.
           (.glamsterdam ≤ fork → validator.slashed = false) ∧
           validator.effectiveBalance.toNat = drawCap preset fork
@@ -196,11 +197,11 @@ structure EpochDrawsEnd (config : Config) (checks : SignatureChecks)
       --
       -- The registry holds at most `2^40` validators.
       --
-      -- The size of a payload committee, times the validators, is below `2^64`.
+      -- The size of a payload committee of the fork, times the validators, is below `2^64`.
       (∀ validator ∈ moved.validators.data,
         validator.effectiveBalance.toNat ≤ drawCap preset fork) →
       moved.validators.data.size ≤ 2 ^ 40 →
-      preset.PTC_SIZE.toNat * moved.validators.data.size < 2 ^ 64 →
+      (ptcSize preset fork).toNat * moved.validators.data.size < 2 ^ 64 →
       PtcDrawsEnd moved (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)
 
 /-- The draws of the upgrade from the fork of a state end, under the bounds that it reads.
@@ -317,17 +318,27 @@ theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
   cases fork with
   | phase0 =>
     obtain ⟨keys, full⟩ := draws
-    exact ⟨keys, fun capped few room => SyncDrawEnds.of_atCap (fits _) capped full few room⟩
+    -- Before PQ, activity at the fork is plain activity.
+    obtain ⟨validator, member, active, atCap⟩ := full
+    exact ⟨keys, fun capped few room => SyncDrawEnds.of_atCap (fits _) capped
+      ⟨validator, member, (by rw [isActiveValidatorAtFork_before_pq (by decide)]; exact active),
+        atCap⟩ few room⟩
   | pectra =>
     -- Before Gloas no candidate is dropped for being slashed.
     exact fun offset le capped few => ProposersDrawEnd.of_atCap (fits _) capped
       (by
         obtain ⟨validator, member, active, atCap⟩ := draws offset le
-        exact ⟨validator, member, active, fun gloas => absurd gloas (by decide), atCap⟩)
+        -- Before PQ, activity at the fork is plain activity.
+        exact ⟨validator, member,
+          (by rw [isActiveValidatorAtFork_before_pq (by decide)]; exact active),
+          fun gloas => absurd gloas (by decide), atCap⟩)
       few
   | fusaka =>
     exact fun offset le capped few room =>
-      PtcDrawsEnd.of_atCap (fits _) capped (draws offset le) few room
+      -- Before PQ, a payload timeliness committee has `PTC_SIZE` members.
+      PtcDrawsEnd.of_atCap (fits _) capped (draws offset le) few (by
+        have early : ¬ Fork.pq ≤ Fork.fusaka := by decide
+        simpa [ptcSize, early] using room)
   | glamsterdam => exact draws
   | _ => trivial
 

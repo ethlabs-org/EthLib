@@ -1031,13 +1031,20 @@ private theorem retained_consolidations {fork : Fork} {s t : BeaconState preset 
   congr 3
 
 private theorem retained_stage {fork : Fork} {k : EpochStage} {s t : BeaconState preset fork}
-    (x : ForkedBeaconState preset) (cutoff : Epoch)
+    (x : ForkedBeaconState preset) (cutoff : Epoch) (beforePq : fork < .pq)
     (edge : EpochStage.Edge config checks k s t)
     (other : k ≠ .rewards ∧ k ≠ .registry ∧ k ≠ .slashings ∧ k ≠ .pendingDeposits ∧
       k ≠ .pendingConsolidations ∧ k ≠ .effectiveBalances) :
     retainedFundingPotential x t (fundingSources t) cutoff =
       retainedFundingPotential x s (fundingSources s) cutoff := by
-  obtain ⟨registry, balances, queue, _, slot⟩ := edge.records other
+  -- Before PQ the reserve rewards change nothing; the records cover every other stage.
+  by_cases reserve : k = .reserveRewards
+  · subst reserve
+    have same : s = t := by
+      simpa [EpochStage.Edge, Nat.not_le_of_lt beforePq] using edge
+    rw [same]
+  obtain ⟨registry, balances, queue, _, slot⟩ :=
+    edge.records ⟨other.1, reserve, other.2⟩
   simp only [retainedFundingPotential, fundingSources, registry, balances,
     effectiveAt, actualBalanceAt, getCurrentEpoch, slot, queue]
   rfl
@@ -1090,7 +1097,7 @@ private theorem retained_before {fork : Fork} {s t : BeaconState preset fork}
         config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat +
         (events.map fundingCredit).sum := by
   apply funding_before_of (fun a => retainedFundingPotential x a (fundingSources a) next)
-    (retained_stage x next) (fun {a b events} ok replayed => ?_)
+    (retained_stage x next (Nat.lt_trans early (by decide))) (fun {a b events} ok replayed => ?_)
     (fun {a b} slot ok => ?_) (fun {a b} _ ok => ?_)
     (fun electra slot size matched ordered activation pending ok => ?_)
     matched ordered activation pending ok events replayed
@@ -1127,7 +1134,7 @@ private theorem retained_epoch {fork : Fork} {s t middle : BeaconState preset fo
         config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat +
         (events.map fundingCredit).sum := by
   apply funding_epoch_of (fun a => retainedFundingPotential x a (fundingSources a) next)
-    (retained_stage x next)
+    (retained_stage x next (Nat.lt_trans early (by decide)))
     (fun events ok replayed => retained_before x electra early delay matched ordered activation
       pending oldSize finite nextEq ok events replayed)
     (fun {a b} matched ok => ?_) matched ok events replayed

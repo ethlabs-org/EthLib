@@ -51,19 +51,19 @@ theorem sameSizes_processParticipationFlagUpdates (altair : .altair ≤ fork) :
   SameSizes.refl state
 
 /-- Outside the last epoch of a period, the sync committee update changes nothing. -/
-theorem processSyncCommitteeUpdates_inside {altair : .altair ≤ fork} {next : Epoch}
+theorem processSyncCommitteeUpdates_inside {during : .altair ≤ fork ∧ fork < .pq} {next : Epoch}
     (nextOk : addChecked (getCurrentEpoch state) 1 = .ok next)
     (inside : next % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD ≠ 0) :
-    processSyncCommitteeUpdates state altair = .ok state := by
+    processSyncCommitteeUpdates state during = .ok state := by
   simp [processSyncCommitteeUpdates, liftAccessor, liftArith, nextOk, inside, bind, Except.bind,
     Except.mapError, pure, Except.pure]
 
 /-- After a successful sync committee update at a period's end, the next committee is current. -/
-theorem processSyncCommitteeUpdates_current {altair : .altair ≤ fork} {next : Epoch}
+theorem processSyncCommitteeUpdates_current {during : .altair ≤ fork ∧ fork < .pq} {next : Epoch}
     (nextOk : addChecked (getCurrentEpoch state) 1 = .ok next)
     (boundary : next % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0)
-    (computed : processSyncCommitteeUpdates state altair = .ok after) :
-    after.currentSyncCommittee altair = state.nextSyncCommittee altair := by
+    (computed : processSyncCommitteeUpdates state during = .ok after) :
+    after.currentSyncCommittee during = state.nextSyncCommittee during := by
   simp only [processSyncCommitteeUpdates, liftAccessor, liftArith, nextOk, boundary, bind,
     Except.bind, Except.mapError, ↓reduceIte] at computed
   split at computed
@@ -74,12 +74,12 @@ theorem processSyncCommitteeUpdates_current {altair : .altair ≤ fork} {next : 
 /-- After a successful sync committee update at a period's end, the next committee is a new draw.
 
 The draw reads the state whose current committee is already the old next committee. -/
-theorem processSyncCommitteeUpdates_next {altair : .altair ≤ fork}
+theorem processSyncCommitteeUpdates_next {during : .altair ≤ fork ∧ fork < .pq}
     (boundary : (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0)
-    (computed : processSyncCommitteeUpdates state altair = .ok after) :
+    (computed : processSyncCommitteeUpdates state during = .ok after) :
     getNextSyncCommittee
-        { state with currentSyncCommittee := fun _ => state.nextSyncCommittee altair } =
-      .ok (after.nextSyncCommittee altair).value := by
+        { state with currentSyncCommittee := fun _ => state.nextSyncCommittee during } =
+      .ok (after.nextSyncCommittee during).value := by
   unfold processSyncCommitteeUpdates at computed
   simp only [bind_ok_iff, liftAccessor_ok] at computed
   obtain ⟨epoch, epochOk, computed⟩ := computed
@@ -95,8 +95,8 @@ theorem processSyncCommitteeUpdates_next {altair : .altair ≤ fork}
   exact drawnOk
 
 /-- The sync committee update keeps the sizes of the registry and the balances. -/
-theorem sameSizes_processSyncCommitteeUpdates {altair : .altair ≤ fork}
-    (computed : processSyncCommitteeUpdates state altair = .ok after) : SameSizes state after := by
+theorem sameSizes_processSyncCommitteeUpdates {during : .altair ≤ fork ∧ fork < .pq}
+    (computed : processSyncCommitteeUpdates state during = .ok after) : SameSizes state after := by
   unfold processSyncCommitteeUpdates at computed
   simp only [bind_ok_iff, liftAccessor_ok] at computed
   obtain ⟨_, _, computed⟩ := computed

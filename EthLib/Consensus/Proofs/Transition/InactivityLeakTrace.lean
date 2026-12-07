@@ -78,15 +78,22 @@ theorem leakEpoch_processEpoch (altair : .altair ≤ fork)
       after.balances.data[index]? = some settled ∧ settled ≤ balance ∧
       -- Its new effective balance is the update of the old one from that balance.
       --
-      -- The update uses the largest effective balance of the validator before the epoch.
-      updatedEffectiveBalance preset (withdrawalMaxEffectiveBalance preset fork validator) settled
-        validator.effectiveBalance = .ok effective ∧
+      -- The update uses the cap of the validator as it enters the update.
+      --
+      -- That validator is the one after the epoch, with its effective balance from before.
+      --
+      -- Before PQ the cap is the largest effective balance of its credentials.
+      --
+      -- From PQ it also reads its activation and exit epochs.
+      updatedEffectiveBalance preset (sweepMaxEffectiveBalance preset fork
+          { now with effectiveBalance := validator.effectiveBalance })
+        settled validator.effectiveBalance = .ok effective ∧
       after.validators.data[index]? = some now ∧ now.effectiveBalance = effective ∧
       -- It keeps its key and its withdrawal credentials.
       now.pubkey = validator.pubkey ∧
       now.withdrawalCredentials = validator.withdrawalCredentials ∧
       -- Suppose also that it is eligible.
-      (isEligibleValidator (getPreviousEpoch state) validator = .ok true →
+      (isEligibleValidator fork (getPreviousEpoch state) validator = .ok true →
         -- Suppose also that its flags of the previous epoch lack the timely target.
         (∀ flags, (state.previousEpochParticipation altair).data[index]? = some flags →
           hasFlag flags TIMELY_TARGET_FLAG_INDEX = false) →
@@ -107,9 +114,9 @@ theorem leakEpoch_processEpoch (altair : .altair ≤ fork)
               (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat)) := by
   have altairRun : processEpochAltair config checks state altair = .ok after := by
     rwa [← processEpoch_of_altair altair]
-  obtain ⟨justified, scored, rewarded, settledState, updated, kept, justifiedOk, sameBalances,
-    sameValidators, scoredOk, rewardedOk, raised, atKept, keptEffective, keptCredentials,
-    updatedOk, afterBalances, afterValidators, scoreKept⟩ :=
+  obtain ⟨justified, scored, rewarded, reserved, settledState, updated, kept, justifiedOk,
+    sameBalances, sameValidators, scoredOk, rewardedOk, reservedOk, raised, atKept, keptEffective,
+    keptCredentials, updatedOk, afterBalances, afterValidators, scoreKept⟩ :=
     balanceNotRaised_processEpochAltair altairRun found unnamed untargeted
   -- Finality does not advance, so the state after justification leaks.
   obtain ⟨justified', justifiedOk', advanced⟩ :=
@@ -119,6 +126,18 @@ theorem leakEpoch_processEpoch (altair : .altair ≤ fork)
   rw [sameJustified] at advanced
   have leaking : isInInactivityLeak justified = .ok true :=
     advanced.resolve_left fun lt => absurd stalled (UInt64.not_le.mpr lt)
+  -- In a leak the reserve rewards pay nothing, so they keep the state.
+  have reservedSame : reserved = rewarded := by
+    simp only [EpochStage.Edge] at reservedOk
+    split at reservedOk
+    · have leakRewarded : isInInactivityLeak rewarded = .ok true := by
+        rw [processRewardsAndPenalties_frame rewardedOk, processInactivityUpdates_frame scoredOk]
+        exact leaking
+      unfold processReserveRewards at reservedOk
+      simp only [bind, Except.bind, pure, Except.pure, leakRewarded] at reservedOk
+      split at reservedOk <;> simp_all
+    · exact reservedOk.symm
+  subst reservedSame
   -- The state after justification has the same slot, registry, balances and flags.
   have keeps := processJustificationAndFinalization_keeps justifiedOk
   have previousEq : getPreviousEpoch justified = getPreviousEpoch state := by
@@ -161,10 +180,10 @@ theorem leakEpoch_processEpoch (altair : .altair ≤ fork)
       rw [UInt64.le_iff_toNat_le, balanceEq]
       exact Nat.sub_le _ _
   obtain ⟨balance, atBalance, earlierLower⟩ := rewardsLower
+  -- The update reads the cap of the validator as it enters the pass.
   obtain ⟨effective, atUpdated, effectiveOk⟩ :=
-    processEffectiveBalanceUpdates_effectiveBalance_eq updatedOk atKept owned
-  rw [keptEffective, withdrawalMaxEffectiveBalance_of_credentials keptCredentials]
-    at effectiveOk
+    processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap updatedOk atKept owned
+  rw [keptEffective] at effectiveOk
   -- The key of the validator stays at its position through the epoch.
   obtain ⟨justified'', justifiedOk'', frame⟩ := processEpoch_frame computed
   have sameJustified' : justified'' = justified :=
@@ -177,11 +196,17 @@ theorem leakEpoch_processEpoch (altair : .altair ≤ fork)
   rw [afterValidators, atUpdated, Option.some.injEq] at atCurrent
   subst atCurrent
   refine ⟨balance, settled, effective, { kept with effectiveBalance := effective }, ?_, ?_,
-    UInt64.le_trans lower earlierLower, effectiveOk, ?_, rfl, currentKey, keptCredentials, ?_⟩
+    UInt64.le_trans lower earlierLower, ?_, ?_, rfl, currentKey, keptCredentials, ?_⟩
   · rw [← sameBalances]
     exact atBalance
   · rw [afterBalances, processEffectiveBalanceUpdates_balances updatedOk]
     exact owned
+  · -- Restoring the old effective balance gives back the validator that entered the update.
+    have entry : ({ { kept with effectiveBalance := effective } with
+        effectiveBalance := validator.effectiveBalance } : Validator) = kept := by
+      rw [← keptEffective]
+    rw [entry]
+    exact effectiveOk
   · rw [afterValidators]
     exact atUpdated
   intro eligible untimely
@@ -249,12 +274,13 @@ theorem leakEpoch_advanceSlot (altair : .altair ≤ fork)
     ∃ balance settled effective now,
       state.balances.data[index]? = some balance ∧
       after.balances.data[index]? = some settled ∧ settled ≤ balance ∧
-      updatedEffectiveBalance preset (withdrawalMaxEffectiveBalance preset fork validator) settled
-        validator.effectiveBalance = .ok effective ∧
+      updatedEffectiveBalance preset (sweepMaxEffectiveBalance preset fork
+          { now with effectiveBalance := validator.effectiveBalance })
+        settled validator.effectiveBalance = .ok effective ∧
       after.validators.data[index]? = some now ∧ now.effectiveBalance = effective ∧
       now.pubkey = validator.pubkey ∧
       now.withdrawalCredentials = validator.withdrawalCredentials ∧
-      (isEligibleValidator (getPreviousEpoch state) validator = .ok true →
+      (isEligibleValidator fork (getPreviousEpoch state) validator = .ok true →
         (∀ flags, (state.previousEpochParticipation altair).data[index]? = some flags →
           hasFlag flags TIMELY_TARGET_FLAG_INDEX = false) →
         ∃ score score',
