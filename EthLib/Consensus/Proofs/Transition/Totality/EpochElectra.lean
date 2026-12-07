@@ -587,33 +587,40 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
         .nil)))))))))))))
   -- The sync committee is drawn at the end of a period, from the state the steps reach.
   have validatorsFlagged : flagged.validators = updated.validators := validators13
-  obtain ⟨synced, syncedOk⟩ := processSyncCommitteeUpdates_ok altair
-    (by rw [currentEpochFlagged]; omega) lookahead members
-    (fun boundary => by
-      have boundary : (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 :=
-        by rw [← currentEpochFlagged]; exact boundary
-      have ran := run_ok_iff.mpr readyTrace
-      have fewFlagged : flagged.validators.data.size ≤ 2 ^ 40 := by
-        rw [validatorsFlagged]
-        omega
-      refine ⟨keys boundary flagged ran, fewFlagged, ?_⟩
-      rw [currentEpochFlagged]
-      exact syncEnds boundary flagged ran (by rw [validatorsFlagged]; exact capped10) fewFlagged
-        (by
-          rw [validatorsFlagged]
-          exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ size10) syncRoom))
+  -- Before PQ the sync committee is drawn at the end of a period; from PQ the step is skipped.
+  obtain ⟨synced, syncedOk, validatorsSyncedFlagged, slotSynced⟩ : ∃ synced,
+      action config checks .syncCommittees flagged = .ok synced ∧
+        synced.validators = flagged.validators ∧ synced.slot = flagged.slot := by
+    by_cases during : .altair ≤ fork ∧ fork < .pq
+    · obtain ⟨synced, ok⟩ := processSyncCommitteeUpdates_ok during
+        (by rw [currentEpochFlagged]; omega) lookahead members
+        (fun boundary => by
+          have boundary :
+              (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 := by
+            rw [← currentEpochFlagged]; exact boundary
+          have ran := run_ok_iff.mpr readyTrace
+          have fewFlagged : flagged.validators.data.size ≤ 2 ^ 40 := by
+            rw [validatorsFlagged]
+            omega
+          refine ⟨keys boundary flagged ran, fewFlagged, ?_⟩
+          rw [currentEpochFlagged]
+          exact syncEnds boundary flagged ran (by rw [validatorsFlagged]; exact capped10) fewFlagged
+            (by
+              rw [validatorsFlagged]
+              exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ size10) syncRoom))
+      refine ⟨synced, action_cases.mpr (by simp only [Edge]; rw [dif_pos during]; exact ok), ?_⟩
+      unfold processSyncCommitteeUpdates at ok
+      simp only [bind, Except.bind, pure, Except.pure] at ok
+      repeat' (split at ok <;> try cases ok)
+      all_goals exact ⟨rfl, rfl⟩
+    · exact ⟨flagged, action_cases.mpr (by simp only [Edge]; rw [dif_neg during]), rfl, rfl⟩
   have validatorsSynced : synced.validators = updated.validators := by
-    rw [← validatorsFlagged]
-    unfold processSyncCommitteeUpdates at syncedOk
-    simp only [bind, Except.bind, pure, Except.pure] at syncedOk
-    repeat' (split at syncedOk <;> try cases syncedOk)
-    all_goals rfl
+    rw [validatorsSyncedFlagged, validatorsFlagged]
   have syncedTrace : EpochTrace (action config checks) (readyStages ++ [.syncCommittees])
       state synced :=
-    append_iff.mpr ⟨flagged, readyTrace,
-      .cons (action_cases.mpr (by simp only [Edge, altair, ↓reduceDIte]; exact syncedOk)) .nil⟩
+    append_iff.mpr ⟨flagged, readyTrace, .cons syncedOk .nil⟩
   have currentEpochSynced : getCurrentEpoch synced = getCurrentEpoch state := by
-    simp only [getCurrentEpoch, (frame_processSyncCommitteeUpdates syncedOk).slot]
+    simp only [getCurrentEpoch, slotSynced]
     exact currentEpochFlagged
   -- From Fulu the lookahead of the proposers moves by one epoch.
   obtain ⟨moved, movedOk, slotMoved, validatorsMoved⟩ : ∃ moved,
