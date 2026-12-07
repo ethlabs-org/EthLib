@@ -1653,6 +1653,25 @@ theorem processDepositRequest_registry_balances {electra : .pectra ≤ fork}
   obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields computed
   exact ⟨rfl, rfl⟩
 
+/-- A successful deposit request leaves the state unchanged or appends its deposit. -/
+theorem processDepositRequest_unchanged_or_push {electra : .pectra ≤ fork}
+    {request : DepositRequest}
+    (computed : processDepositRequest state electra request = .ok after) :
+    after = state ∨ (after.pendingDeposits electra).data = (state.pendingDeposits electra).data.push
+      ⟨request.pubkey, request.withdrawalCredentials, request.amount, request.signature,
+        state.slot⟩ := by
+  have kept (s : BeaconState preset fork) :
+      (recordDepositRequestsStart s request.index).pendingDeposits = s.pendingDeposits := by
+    obtain ⟨_, eq⟩ := recordDepositRequestsStart_eq (state := s) (index := request.index)
+    rw [eq]
+  have run := (processDepositRequest_success_iff electra request).mp computed
+  dsimp only at run
+  repeat' split at run
+  all_goals first
+    | exact .inl run.symm
+    | obtain ⟨_, appended, rfl⟩ := run
+      exact .inr (by simpa only [kept] using appendWithinLimit_data appended)
+
 /-- From Electra through Heze, a deposit request appends a pending deposit at the current slot.
 
 The registry and the balances stay.
