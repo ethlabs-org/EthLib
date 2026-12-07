@@ -409,8 +409,9 @@ theorem effectiveBalance_ge_of_voterRun_of_bands (altair : .altair ≤ fork)
     (fun t during now atNow nowKey => by
       obtain ⟨final, atFinal, finalKey, finalEffective, finalCap, capped⟩ :=
         voterSteps_kept (steps t during) atNow nowKey
-      exact ⟨final, atFinal, finalKey, finalEffective, finalCap, capped, fun before =>
-        (voterSteps_kept_of_lt_pq before (steps t during) atNow nowKey).2.2.2.2⟩)
+      refine ⟨final, atFinal, finalKey, finalEffective, finalCap, capped, fun before => ?_⟩
+      obtain ⟨-, -, -, -, -, oldCap⟩ := voterSteps_kept_of_lt_pq before (steps t during) atNow nowKey
+      exact oldCap)
     found keyed held
 
 /-- A leak returns two thirds of the active stake to the voters, with stakes read at the start.
