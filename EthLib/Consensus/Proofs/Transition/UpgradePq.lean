@@ -75,4 +75,50 @@ theorem computeValidators_kept {pre : BeaconState preset .hegota} {out : Array V
   rw [upgradePqValidator_eq ((computeValidators_spec ok).2 i hi ho)]
   split <;> (try split) <;> (try split) <;> simp
 
+/-- A successful upgrade to PQ assigns the validators that `computeValidators` gives. -/
+theorem upgradeToPq_validators {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    computeValidators config.MAX_ACTIVE_VALIDATORS
+      config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre = .ok post.validators.data := by
+  unfold upgradeToPq at ok
+  rw [bind_ok_iff] at ok
+  obtain ⟨validators, computed, ok⟩ := ok
+  dsimp only at ok
+  split at ok
+  · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+    obtain ⟨_, -, _, -, rfl⟩ := ok
+    exact computed
+  · simp [liftSsz, Except.mapError, bind, Except.bind] at ok
+
+/-- A successful upgrade to PQ carries the balances. -/
+theorem upgradeToPq_balances {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    post.balances.data = pre.balances.data := by
+  unfold upgradeToPq at ok
+  rw [bind_ok_iff] at ok
+  obtain ⟨validators, -, ok⟩ := ok
+  dsimp only at ok
+  split at ok
+  · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+    obtain ⟨_, -, _, -, rfl⟩ := ok
+    rfl
+  · simp [liftSsz, Except.mapError, bind, Except.bind] at ok
+
+/-- A successful upgrade to PQ draws its lookahead on the upgraded state.
+
+The draw reads the registry, the mixes and the slot, which the upgrade has set, not the lookahead.
+-/
+theorem upgradeToPq_proposerLookahead {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    initializeProposerLookahead post = .ok (post.proposerLookahead (by decide)) := by
+  unfold upgradeToPq at ok
+  rw [bind_ok_iff] at ok
+  obtain ⟨validators, -, ok⟩ := ok
+  dsimp only at ok
+  split at ok
+  · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+    obtain ⟨_, -, _, drawn, rfl⟩ := ok
+    exact drawn
+  · simp [liftSsz, Except.mapError, bind, Except.bind] at ok
+
 end EthLib.Consensus

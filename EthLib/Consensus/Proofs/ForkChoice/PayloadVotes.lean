@@ -25,8 +25,9 @@ open Base Uint64
 variable {preset : Preset} {fork : Fork}
 
 /-- No vote has two winning sides when the threshold is half of the committee. -/
-theorem ptcMajority_not_both {n : Nat} (votes : Vector (Option Bool) n) :
-    ¬ (ptcMajority (n / 2) votes true = true ∧ ptcMajority (n / 2) votes false = true) := by
+theorem ptcMajority_not_both (votes : Array (Option Bool)) :
+    ¬ (ptcMajority (votes.size / 2) votes true = true ∧
+      ptcMajority (votes.size / 2) votes false = true) := by
   rintro ⟨yes, no⟩
   simp only [ptcMajority, decide_eq_true_eq] at yes no
   -- The members that vote false are among those that do not vote true.
@@ -36,7 +37,7 @@ theorem ptcMajority_not_both {n : Nat} (votes : Vector (Option Bool) n) :
     List.countP_mono_left fun vote _ isFalse => by
       simp only [beq_iff_eq] at isFalse
       simp [isFalse]
-  simp only [Vector.length_toList] at total
+  simp only [Array.length_toList] at total
   omega
 
 namespace Store
@@ -52,7 +53,7 @@ theorem payloadTimeliness_of_unknown {gloas : .glamsterdam ≤ fork} {root : Roo
 
 /-- A payload that the store has not verified is late, whatever the votes. -/
 theorem payloadTimeliness_of_not_verified {gloas : .glamsterdam ≤ fork} {root : Root}
-    {timely : Bool} {votes : Vector (Option Bool) preset.PTC_SIZE.toNat}
+    {timely : Bool} {votes : Array (Option Bool)}
     (found : (store.payloadTimelinessVote gloas)[root]? = some votes)
     (unverified : store.isPayloadVerified gloas root = false) :
     store.payloadTimeliness gloas root timely = .ok !timely := by
@@ -60,11 +61,11 @@ theorem payloadTimeliness_of_not_verified {gloas : .glamsterdam ≤ fork} {root 
 
 /-- For a verified payload, the side of the vote with more than half of the committee wins. -/
 theorem payloadTimeliness_of_verified {gloas : .glamsterdam ≤ fork} {root : Root}
-    {timely : Bool} {votes : Vector (Option Bool) preset.PTC_SIZE.toNat}
+    {timely : Bool} {votes : Array (Option Bool)}
     (found : (store.payloadTimelinessVote gloas)[root]? = some votes)
     (verified : store.isPayloadVerified gloas root = true) :
     store.payloadTimeliness gloas root timely =
-      .ok (ptcMajority (ptcThreshold preset) votes timely) := by
+      .ok (ptcMajority (votes.size / 2) votes timely) := by
   simp [payloadTimeliness, ptcVotes, found, verified, bind, Except.bind, pure, Except.pure]
 
 /-- No payload is both on time and late. -/
@@ -90,7 +91,7 @@ theorem payloadDataAvailability_of_unknown {gloas : .glamsterdam ≤ fork} {root
 
 /-- The data of a payload that the store has not verified is missing, whatever the votes. -/
 theorem payloadDataAvailability_of_not_verified {gloas : .glamsterdam ≤ fork} {root : Root}
-    {available : Bool} {votes : Vector (Option Bool) preset.PTC_SIZE.toNat}
+    {available : Bool} {votes : Array (Option Bool)}
     (found : (store.payloadDataAvailabilityVote gloas)[root]? = some votes)
     (unverified : store.isPayloadVerified gloas root = false) :
     store.payloadDataAvailability gloas root available = .ok !available := by
@@ -99,11 +100,11 @@ theorem payloadDataAvailability_of_not_verified {gloas : .glamsterdam ≤ fork} 
 
 /-- For a verified payload, the side of the data vote with more than half of the committee wins. -/
 theorem payloadDataAvailability_of_verified {gloas : .glamsterdam ≤ fork} {root : Root}
-    {available : Bool} {votes : Vector (Option Bool) preset.PTC_SIZE.toNat}
+    {available : Bool} {votes : Array (Option Bool)}
     (found : (store.payloadDataAvailabilityVote gloas)[root]? = some votes)
     (verified : store.isPayloadVerified gloas root = true) :
     store.payloadDataAvailability gloas root available =
-      .ok (ptcMajority (ptcThreshold preset) votes available) := by
+      .ok (ptcMajority (votes.size / 2) votes available) := by
   simp [payloadDataAvailability, ptcVotes, found, verified, bind, Except.bind, pure, Except.pure]
 
 /-- No blob data is both available and missing. -/
@@ -189,7 +190,7 @@ theorem shouldExtendPayload_of_unknown_timeliness {gloas : .glamsterdam ≤ fork
 /-- A payload that passes the first checks but has no availability votes is an error. -/
 theorem shouldExtendPayload_of_unknown_availability {gloas : .glamsterdam ≤ fork} {root : Root}
     {block : BeaconBlock preset fork} {next : Slot}
-    {timelyVotes : Vector (Option Bool) preset.PTC_SIZE.toNat}
+    {timelyVotes : Array (Option Bool)}
     (found : store.blocks[root]? = some block) (nextOk : addChecked block.slot 1 = .ok next)
     (current : store.getCurrentSlot config = .ok next)
     (verified : store.isPayloadVerified gloas root = true)
@@ -203,7 +204,9 @@ theorem shouldExtendPayload_of_unknown_availability {gloas : .glamsterdam ≤ fo
 
 /-- Once the votes are read, the rule is the votes, then the boosted block.
 
-The answers `timely` and `available` are those of the two votes of the committee. -/
+The answers `timely` and `available` are those of the two votes of the committee.
+
+From PQ, votes that pass extend the payload only with the margin of both votes. -/
 theorem shouldExtendPayload_of_votes {gloas : .glamsterdam ≤ fork} {root : Root}
     {block : BeaconBlock preset fork} {next : Slot} {timely available : Bool}
     (found : store.blocks[root]? = some block) (nextOk : addChecked block.slot 1 = .ok next)
@@ -212,8 +215,12 @@ theorem shouldExtendPayload_of_votes {gloas : .glamsterdam ≤ fork} {root : Roo
     (timelyOk : store.payloadTimeliness gloas root true = .ok timely)
     (availableOk : store.payloadDataAvailability gloas root true = .ok available) :
     store.shouldExtendPayload config gloas root =
-      -- Votes that both pass, or no boosted block, extend the payload.
-      if (timely && available) = true ∨ store.proposerBoostRoot = Vector.replicate 32 0 then
+      -- Votes that both pass, with the margin from PQ, or no boosted block, extend the payload.
+      if ((timely && available) && (decide (fork < .pq) ||
+          ((store.payloadTimelinessVote gloas)[root]?.any (hasPayloadVoteMargin config) &&
+            (store.payloadDataAvailabilityVote gloas)[root]?.any
+              (hasPayloadVoteMargin config)))) = true ∨
+          store.proposerBoostRoot = Vector.replicate 32 0 then
         .ok true
       else (do
         -- So does a boosted block that does not build on this block.
@@ -221,9 +228,20 @@ theorem shouldExtendPayload_of_votes {gloas : .glamsterdam ≤ fork} {root : Roo
         if proposerBlock.parentRoot ≠ root then return true
         -- Else the boosted block decides, by whether it builds on the full node.
         store.isParentNodeFull proposerBlock) := by
-  by_cases votes : (timely && available) = true <;>
-    simp [shouldExtendPayload, Store.block, found, nextOk, current, verified,
-      timelyOk, availableOk, votes, Except.mapError, bind, Except.bind, pure, Except.pure]
+  -- Both votes succeeded, so the store holds both vote lists.
+  cases timelyFound : (store.payloadTimelinessVote gloas)[root]? with
+  | none => simp [payloadTimeliness_of_unknown timelyFound] at timelyOk
+  | some timelyVotes =>
+  cases availableFound : (store.payloadDataAvailabilityVote gloas)[root]? with
+  | none => simp [payloadDataAvailability_of_unknown availableFound] at availableOk
+  | some availableVotes =>
+  cases timely <;> cases available <;>
+    by_cases early : fork < .pq <;>
+    by_cases margin : (hasPayloadVoteMargin config timelyVotes &&
+      hasPayloadVoteMargin config availableVotes) = true <;>
+    by_cases boost : store.proposerBoostRoot = Vector.replicate 32 0 <;>
+    simp_all [shouldExtendPayload, Store.block, ptcVotes, Except.mapError, bind, Except.bind, pure,
+      Except.pure]
 
 /-- Votes that both pass, or no boosted block, extend a payload that passes the first checks. -/
 theorem shouldExtendPayload_of_votes_or_no_boost {gloas : .glamsterdam ≤ fork} {root : Root}
@@ -233,7 +251,11 @@ theorem shouldExtendPayload_of_votes_or_no_boost {gloas : .glamsterdam ≤ fork}
     (verified : store.isPayloadVerified gloas root = true)
     (timelyOk : store.payloadTimeliness gloas root true = .ok timely)
     (availableOk : store.payloadDataAvailability gloas root true = .ok available)
-    (passed : (timely && available) = true ∨ store.proposerBoostRoot = Vector.replicate 32 0) :
+    (passed : ((timely && available) && (decide (fork < .pq) ||
+        ((store.payloadTimelinessVote gloas)[root]?.any (hasPayloadVoteMargin config) &&
+          (store.payloadDataAvailabilityVote gloas)[root]?.any
+            (hasPayloadVoteMargin config)))) = true ∨
+        store.proposerBoostRoot = Vector.replicate 32 0) :
     store.shouldExtendPayload config gloas root = .ok true := by
   rw [shouldExtendPayload_of_votes found nextOk current verified timelyOk availableOk,
     ite_eq_left_of_eq_true _ _ (eq_true passed)]

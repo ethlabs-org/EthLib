@@ -288,12 +288,20 @@ theorem getSeed_eq_of_eq {fork' : Base.Fork}
     getSeed other epoch domain = getSeed state epoch domain := by
   simp only [getSeed, getRandaoMix, mixes]
 
-/-- Two states with the same validators have the same active validators in each epoch. -/
+/-- Two states with the same validators have the same active validators in each epoch.
+
+The two forks must be on the same side of PQ. -/
 theorem getActiveValidatorIndices_eq_of_eq {fork' : Base.Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'}
-    (validators : other.validators.data = state.validators.data) (epoch : Epoch) :
+    (validators : other.validators.data = state.validators.data)
+    (pq : .pq ≤ fork' ↔ .pq ≤ fork) (epoch : Epoch) :
     getActiveValidatorIndices other epoch = getActiveValidatorIndices state epoch := by
-  simp only [getActiveValidatorIndices, validators]
+  -- On the same side of PQ, the two forks test activity alike.
+  have same : isActiveValidatorAtFork fork' = isActiveValidatorAtFork fork := by
+    funext validator epoch
+    unfold isActiveValidatorAtFork
+    by_cases late : .pq ≤ fork <;> simp [late, pq]
+  simp only [getActiveValidatorIndices, validators, same]
 
 /-! ## The draw of a sync committee ends -/
 
@@ -322,7 +330,7 @@ theorem SyncDrawEnds.of_atCap {state : BeaconState preset fork} {epoch : Epoch}
     (fits : DrawFits preset fork)
     (capped : ∀ validator ∈ state.validators.data,
       validator.effectiveBalance.toNat ≤ drawCap preset fork)
-    (full : ∃ validator ∈ state.validators.data, isActiveValidator validator epoch ∧
+    (full : ∃ validator ∈ state.validators.data, isActiveValidatorAtFork fork validator epoch ∧
       validator.effectiveBalance.toNat = drawCap preset fork)
     (few : state.validators.data.size ≤ 2 ^ 40)
     (room : preset.SYNC_COMMITTEE_SIZE.toNat * state.validators.data.size < 2 ^ 64) :
@@ -356,16 +364,17 @@ theorem SyncDrawEnds.of_atCap {state : BeaconState preset fork} {epoch : Epoch}
 
 /-- The draw of a sync committee still ends on a state with the same validators and mixes.
 
-The two forks must be on the same side of Electra. -/
+The two forks must be on the same side of Electra, and on the same side of PQ. -/
 theorem SyncDrawEnds.of_eq {fork' : Base.Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'} {epoch : Epoch}
     (validators : other.validators.data = state.validators.data)
     (mixes : other.randaoMixes.elements = state.randaoMixes.elements)
-    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (ends : SyncDrawEnds state epoch) :
+    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (pq : .pq ≤ fork' ↔ .pq ≤ fork)
+    (ends : SyncDrawEnds state epoch) :
     SyncDrawEnds other epoch := by
   intro seed seedOk
   rw [getSeed_eq_of_eq mixes] at seedOk
-  rw [getActiveValidatorIndices_eq_of_eq validators,
+  rw [getActiveValidatorIndices_eq_of_eq validators pq,
     computeBalanceWeightedSelection_eq_of_eq validators electra]
   exact ends seed seedOk
 
@@ -476,10 +485,11 @@ structure SyncDrawable (state : BeaconState preset fork) : Prop where
   /-- The draw for the next epoch ends. -/
   ends : SyncDrawEnds state (getCurrentEpoch state + 1)
 
-/-- From Altair, the sync committee update succeeds under bounds on the state.
+/-- From Altair and before PQ, the sync committee update succeeds under bounds on the state.
 
 The state must allow the draw only when the next epoch starts a period, the only time it draws. -/
-theorem processSyncCommitteeUpdates_ok (altair : .altair ≤ fork) {state : BeaconState preset fork}
+theorem processSyncCommitteeUpdates_ok (altair : .altair ≤ fork ∧ fork < .pq)
+    {state : BeaconState preset fork}
     -- The epoch after the current one, plus the length of the history of mixes, stays below `2^64`.
     --
     -- That room is asked at every epoch, though only a draw reads the history.
@@ -504,7 +514,7 @@ theorem processSyncCommitteeUpdates_ok (altair : .altair ≤ fork) {state : Beac
     -- The committee is drawn from a state that differs only in its current committee.
     obtain ⟨committee, drawn⟩ := getNextSyncCommittee_ok
       (state := { state with currentSyncCommittee := fun _ => state.nextSyncCommittee altair })
-      epochRoom lookahead keys few (ends.of_eq rfl rfl Iff.rfl) members
+      epochRoom lookahead keys few (ends.of_eq rfl rfl Iff.rfl Iff.rfl) members
     simp only [drawn]
     exact ⟨_, rfl⟩
   · exact ⟨_, rfl⟩

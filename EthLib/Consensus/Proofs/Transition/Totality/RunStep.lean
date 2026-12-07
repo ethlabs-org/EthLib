@@ -114,9 +114,14 @@ structure RunConditions (preset : Preset) (config : Config) (start : RunStart)
   /-- The registry load is within the registry limit, the deposit queue limit and `2^40`. -/
   load : start.load ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat ∧
     start.load ≤ preset.PENDING_DEPOSITS_LIMIT.toNat ∧ start.load ≤ 2 ^ 40
-  /-- The draws of committees fit in 64 bits for the registry load. -/
+  /-- The draws of committees fit in 64 bits for the registry load.
+
+  The payload committee draws select the committee size of their fork.
+
+  These conditions hold for the whole run, whatever forks it reaches, so they ask for the room of
+  that size at every fork. A run that never reaches PQ still needs room for the PQ size. -/
   loadRoom : preset.SYNC_COMMITTEE_SIZE.toNat * start.load < 2 ^ 64 ∧
-    preset.PTC_SIZE.toNat * start.load < 2 ^ 64 ∧
+    (∀ fork, (ptcSize preset fork).toNat * start.load < 2 ^ 64) ∧
     start.load * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat <
       2 ^ 64
   /-- The slots up to the last epoch, with the lookahead and the buffer of roots, fit in 64 bits. -/
@@ -449,7 +454,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
         (by have := holds.summaries capella; omega) (fun _ => conditions.slots)
         conditions.caps.compounding (loadLe.trans load.2.2)
         (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ loadLe) loadRoom.1)
-        (fun _ => ⟨Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ loadLe) loadRoom.2.1,
+        (fun _ => ⟨Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ loadLe) (loadRoom.2.1 _),
           Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ loadLe))
             loadRoom.2.2⟩)
         (draws.keys altair) (draws.sync altair) draws.proposers draws.ptc
@@ -667,7 +672,10 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
     refine ⟨by omega, conditions.lookahead, by omega, conditions.positive.slotsPerEpoch,
       fun offset within => ⟨draws offset within
         (shaped.le_drawCap_of_electra (by decide) conditions.caps.compounding)
-        (sizeLe.trans load.2.2) (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ sizeLe) loadRoom.2.1),
+        (sizeLe.trans load.2.2)
+        -- Before PQ, a payload timeliness committee has `PTC_SIZE` members.
+        (by simpa [ptcSize, (by decide : ¬ Fork.pq ≤ Fork.fusaka)] using
+          Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ sizeLe) (loadRoom.2.1 .fusaka)),
         sizeLe.trans load.2.2,
         Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ sizeLe))
           loadRoom.2.2⟩, by omega⟩
@@ -754,7 +762,9 @@ theorem runConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40)
     slashed := fun fork => by dsimp only [RunStart.mainnet]; cases fork <;> decide
     history := by dsimp only [RunStart.mainnet]; decide
     load := by dsimp only [RunStart.mainnet]; decide
-    loadRoom := by dsimp only [RunStart.mainnet]; decide
+    loadRoom := by
+      dsimp only [RunStart.mainnet]
+      exact ⟨by decide, fun fork => by cases fork <;> decide, by decide⟩
     slotRoom := by
       have a : Preset.mainnet.MIN_SEED_LOOKAHEAD.toNat = 1 := by decide
       have b : Preset.mainnet.SLOTS_PER_EPOCH.toNat = 32 := by decide

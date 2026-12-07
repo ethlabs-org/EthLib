@@ -57,7 +57,11 @@ def computeValidators (maxActive : UInt64) (withdrawabilityDelay : Epoch)
     upgradePqValidator (getCurrentEpoch pre) withdrawabilityDelay
       (signers.contains i) (registered.contains i) v
 
-/-- Upgrade a Heze state at the PQ boundary, applying the validator assignments in registry order. -/
+/-- Upgrade a Heze state at the PQ boundary, applying the validator assignments in registry order.
+
+The proposers of the upgrade epoch and of the lookahead are drawn again on the upgraded state.
+
+So each of them signs, and the upgrade fails when no registered validator is active. -/
 def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
     Except TransitionError (BeaconState preset .pq) := do
   let validators ← computeValidators config.MAX_ACTIVE_VALIDATORS
@@ -68,7 +72,7 @@ def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
   let committees ← if fits : n ≤ preset.PTC_SIZE.toNat then
     pure (window.elements.map fun committee => (committee.take n).cast (Nat.min_eq_left fits))
   else liftSsz (.error (.count n preset.PTC_SIZE.toNat))
-  return {
+  let post : BeaconState preset .pq := {
     genesisTime := pre.genesisTime
     genesisValidatorsRoot := pre.genesisValidatorsRoot
     slot := pre.slot
@@ -109,7 +113,8 @@ def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
     pendingDeposits := fun _ => carryList (by decide) (pre.pendingDeposits (by decide))
     pendingPartialWithdrawals := fun _ => carryList (by decide) (pre.pendingPartialWithdrawals (by decide))
     pendingConsolidations := fun _ => carryList (by decide) (pre.pendingConsolidations (by decide))
-    proposerLookahead := fun _ => pre.proposerLookahead (by decide)
+    -- The lookahead is drawn below, on the upgraded registry.
+    proposerLookahead := fun _ => Vector.replicate _ 0
     builders := fun _ => pre.builders (by decide)
     nextWithdrawalBuilderIndex := fun _ => pre.nextWithdrawalBuilderIndex (by decide)
     executionPayloadAvailability := fun _ => pre.executionPayloadAvailability (by decide)
@@ -121,5 +126,8 @@ def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
     validatorPqRegistrations := fun _ => pre.validatorPqRegistrations (by decide)
     builderPqRegistrations := fun _ => pre.builderPqRegistrations (by decide)
     validatorPreregistrations := fun _ => ⟨#[]⟩ }
+  -- The proposers of the upgrade epoch and of the lookahead, with the seeds of the Heze state.
+  let lookahead ← liftAccessor (initializeProposerLookahead post)
+  return { post with proposerLookahead := fun _ => lookahead }
 
 end EthLib.Consensus

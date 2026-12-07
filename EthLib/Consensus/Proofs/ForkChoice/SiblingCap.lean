@@ -326,7 +326,7 @@ theorem Store.active_of_mem_voters {state : BeaconState preset fork} {i : ℕ}
   | none => simp [atIndex] at countsOk
   | some validator =>
     simp only [atIndex, Bool.and_eq_true] at countsOk
-    exact ⟨lt, validator, rfl, countsOk.1⟩
+    exact ⟨lt, validator, rfl, isActiveValidator_of_atFork countsOk.1⟩
 
 /-- Two siblings and a set supporting neither weigh at most a finite window, plus one boost.
 
