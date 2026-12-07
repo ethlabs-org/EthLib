@@ -409,7 +409,8 @@ It computes one past the epoch only for a validator that is inactive and slashed
 The validator is eligible when it is active in the epoch.
 
 It is also eligible when it is slashed and not yet withdrawable in the epoch that follows. -/
-theorem isEligibleValidator_eq_ok_iff {epoch : Epoch} {validator : Validator} {decided : Bool} :
+private theorem isEligibleValidator_eq_ok_iff_atFork {epoch : Epoch} {validator : Validator}
+    {decided : Bool} :
     isEligibleValidator fork epoch validator = .ok decided ↔
       (isActiveValidatorAtFork fork validator epoch = true ∨ validator.slashed = false ∨
           epoch.toNat + 1 < 2 ^ 64) ∧
@@ -436,12 +437,51 @@ theorem isEligibleValidator_eq_ok_iff {epoch : Epoch} {validator : Validator} {d
       Except.ok.injEq, Bool.false_or, Bool.false_and, or_true, true_or, true_and]
     exact eq_comm
 
+/-- An active validator has an epoch below its exit epoch, so one past that epoch fits 64 bits. -/
+private theorem succ_lt_of_isActiveValidator {epoch : Epoch} {validator : Validator}
+    (active : isActiveValidator validator epoch = true) : epoch.toNat + 1 < 2 ^ 64 := by
+  have below : epoch < validator.exitEpoch := by
+    simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
+    exact active.2
+  have := validator.exitEpoch.toNat_lt
+  have := UInt64.lt_iff_toNat_lt.mp below
+  omega
+
+/-- The eligibility of a validator for an epoch is decided unless the computation overflows.
+
+It computes one past the epoch only for a validator that is inactive and slashed.
+
+The validator is eligible when it is active at its fork in the epoch.
+
+It is also eligible when it is slashed and not yet withdrawable in the epoch that follows. -/
+theorem isEligibleValidator_eq_ok_iff {epoch : Epoch} {validator : Validator} {decided : Bool} :
+    isEligibleValidator fork epoch validator = .ok decided ↔
+      (isActiveValidator validator epoch = true ∨ validator.slashed = false ∨
+          epoch.toNat + 1 < 2 ^ 64) ∧
+        decided = (isActiveValidatorAtFork fork validator epoch || (validator.slashed &&
+          decide (epoch.toNat + 1 < validator.withdrawableEpoch.toNat))) := by
+  rw [isEligibleValidator_eq_ok_iff_atFork]
+  -- Either guard holds exactly when the slashing or the room for one more epoch does.
+  --
+  -- Activity at the fork implies plain activity, which leaves room for one more epoch.
+  have guard : (isActiveValidatorAtFork fork validator epoch = true ∨ validator.slashed = false ∨
+      epoch.toNat + 1 < 2 ^ 64) ↔ (isActiveValidator validator epoch = true ∨
+      validator.slashed = false ∨ epoch.toNat + 1 < 2 ^ 64) := by
+    constructor
+    · rintro (active | rest)
+      · exact .inl (isActiveValidator_of_atFork active)
+      · exact .inr rest
+    · rintro (active | rest)
+      · exact .inr (.inr (succ_lt_of_isActiveValidator active))
+      · exact .inr rest
+  rw [guard]
+
 /-- The eligibility of a validator fails only for the epoch `2^64 - 1`.
 
 It fails there exactly when the validator is inactive and slashed.
 
 It then fails with an overflow. -/
-theorem isEligibleValidator_eq_error_iff {epoch : Epoch} {validator : Validator}
+private theorem isEligibleValidator_eq_error_iff_atFork {epoch : Epoch} {validator : Validator}
     {error : TransitionError} :
     isEligibleValidator fork epoch validator = .error error ↔
       isActiveValidatorAtFork fork validator epoch = false ∧ validator.slashed = true ∧
@@ -461,6 +501,28 @@ theorem isEligibleValidator_eq_error_iff {epoch : Epoch} {validator : Validator}
       simp [active, slashed, liftArith, addChecked, liftAccessor, Except.mapError, bind,
         Except.bind, top, eq_comm]
   · simp [active, slashed, pure, Except.pure]
+
+/-- The eligibility of a validator fails only for the epoch `2^64 - 1`.
+
+It fails there exactly when the validator is inactive and slashed.
+
+It then fails with an overflow. -/
+theorem isEligibleValidator_eq_error_iff {epoch : Epoch} {validator : Validator}
+    {error : TransitionError} :
+    isEligibleValidator fork epoch validator = .error error ↔
+      isActiveValidator validator epoch = false ∧ validator.slashed = true ∧
+        epoch.toNat = 2 ^ 64 - 1 ∧ error = .accessor (.arith .overflow) := by
+  rw [isEligibleValidator_eq_error_iff_atFork]
+  -- At the epoch `2^64 - 1` no validator is active, plainly or at its fork.
+  constructor
+  · rintro ⟨-, slashed, top, rfl⟩
+    refine ⟨Bool.eq_false_iff.mpr fun active => ?_, slashed, top, rfl⟩
+    have := succ_lt_of_isActiveValidator active
+    omega
+  · rintro ⟨inactive, slashed, top, rfl⟩
+    refine ⟨Bool.eq_false_iff.mpr fun active => ?_, slashed, top, rfl⟩
+    rw [isActiveValidator_of_atFork active] at inactive
+    exact Bool.noConfusion inactive
 
 /-- In the previous epoch of a state, the eligibility of a validator is decided without an error.
 
