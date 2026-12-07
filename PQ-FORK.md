@@ -265,5 +265,26 @@ The review does not cover the separate PQ deposit registration write or establis
 At `59e3335fa` the epoch transition does not implement `process_reserve_rewards`, which the pinned PQ specification places between ordinary rewards and registry updates.
 Its genesis and leak exclusions, per-flag rounding and reserve payments require a separate implementation and parity check.
 
+### Parent voluntary exit requests
+
+At `cad976dda`, `processParentExecutionPayload_step_of` retains its conclusion `step state after` at every fork from Gloas onward.
+Relative to `7e22b8f1e`, it adds one premise after `consolidation`:
+
+```lean
+(voluntary : ∀ {state after} {pq : .pq ≤ fork} {request : VoluntaryExitRequest},
+  processVoluntaryExitRequest config state pq request = .ok after → step state after)
+```
+
+Before PQ the premise is vacuous.
+At PQ, preregistration preserves the validator registry, so the existing `keep` premise suffices.
+`processVoluntaryExitRequest_cases` instead gives three outcomes: no change, a reserve exit or an ordinary validator exit.
+The two exits can change the registry without the execution credentials and matching source address needed to reproduce a withdrawal request.
+
+OpenAI authored the change; the independent Anthropic reviewer agreed with its exact statement and proof at `cad976dda`.
+The frame and registry-size callers in `Invariants` cover all three cases.
+The reviewer found 13 other call sites: `LivenessVotes`, `DirectSafety/Evidence`, `DirectSafety/IntervalBounds`, `RegistryLifecycle`, `BlockCredits`, `EffectiveKept`, `PendingTail`, `ActivationExitOrder`, `DepartureQueue/Sites`, `Totality/FlagsActive` (two), `Totality/SupplyBlock` and `ValidatorStep`.
+The review did not establish these callers' relations or a whole-tree build.
+The six declarations inspected in isolation used only the standard axioms; the three module errors at that revision were in pending deposits.
+
 Each public statement change requires a checked counterexample or a clear reason and agreement from an independent reviewer of the other model family.
 Record the old and new statement, reason, replacement and affected callers; prefer retaining PQ coverage and using existing laws.
