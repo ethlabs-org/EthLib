@@ -96,6 +96,7 @@ public import EthLib.Consensus.History.Era
 public import EthLib.Consensus.HonestBuilder
 public import EthLib.Consensus.HonestAggregation
 public import EthLib.Consensus.HonestValidator
+public import EthLib.Consensus.HonestVrf
 public import EthLib.Consensus.HonestProposer
 public import EthLib.Consensus.KeymanagerApi.BuilderConfig
 public import EthLib.Consensus.KeymanagerApi.Client
@@ -150,9 +151,11 @@ public import EthLib.Consensus.Transition.Requests
 public import EthLib.Consensus.Transition.StateTransition
 public import EthLib.Consensus.Transition.SyncAggregate
 public import EthLib.Consensus.Transition.Upgrade
+public import EthLib.Consensus.Transition.UpgradePq
 public import EthLib.Consensus.Transition.Withdrawals
 public import EthLib.Consensus.Types
 public import EthLib.Consensus.WeakSubjectivity
+public import EthLib.Consensus.Xmss
 
 /-!
 # `EthLib.Consensus`
