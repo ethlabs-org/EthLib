@@ -23,7 +23,7 @@ from ethlib.errors import TransitionError
 
 # The consensus-specs commit whose PQ fork EthLib follows, the head of `pq-fast/gloas-min`.
 # It adds the validator preregistrations of EIP-8205 to the PQ state.
-PIN = "e50ac96959bb7833b6728eaf10df9f14a3592026"
+PIN = "01c5c89433cd1c4602b5d08104ece6adb996987a"
 # The environment variable that names the checkout of the pinned specification.
 PYSPEC = "ETHLIB_PQ_PYSPEC"
 # The rejection of every EthLib export at PQ, while `forkOf` stops at Heze.
