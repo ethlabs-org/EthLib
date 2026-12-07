@@ -1,0 +1,128 @@
+module
+
+public import EthLib.Consensus.Transition.PqDeposits
+import Batteries.Data.UInt
+import EthLib.Consensus.Proofs.Mutators
+import EthLib.Consensus.Proofs.Accessors
+import EthLib.Consensus.Proofs.Time
+
+/-! # PQ admission and handover properties
+
+These are local transition laws. Reachability also requires every other operation of the fork
+to preserve the epoch and registration invariants. -/
+
+public section
+
+namespace EthLib.Consensus.PqDeposits
+
+open Base Uint64
+
+variable {s t : BeaconState preset fork} {electra : .pectra ≤ fork} {index : ValidatorIndex}
+  {amount perEpoch : Gwei} {forkEpoch epoch marker : Epoch} {path : Admission} {v : Validator}
+
+/-- Neither admission path leaves eligibility unassigned under the preset's epoch bound. -/
+theorem marker_lt_far (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (live : forkEpoch < FAR_FUTURE_EPOCH)
+    (set : path.marker forkEpoch (getCurrentEpoch s) = .ok marker) : marker < FAR_FUTURE_EPOCH := by
+  cases path with
+  | newValidator => exact nextEpoch_lt_farFuture twoSlots set
+  | fromReserve => cases set; exact live
+
+/-- A marker after the fork cannot have been written by a reserve admission. -/
+theorem marker_after_fork (set : path.marker forkEpoch epoch = .ok marker) (later : forkEpoch < marker) :
+    path = .newValidator := by
+  cases path with
+  | newValidator => rfl
+  | fromReserve => cases set; exact False.elim ((UInt64.lt_irrefl _) later)
+
+/-- D5: exit-withdrawable order supplies the missing withdrawable epoch for an unscheduled validator. -/
+theorem reserve_of_unscheduled (current : epoch < FAR_FUTURE_EPOCH)
+    (eligible : v.activationEligibilityEpoch < FAR_FUTURE_EPOCH) (pending : v.activationEpoch = FAR_FUTURE_EPOCH)
+    (unexiting : v.exitEpoch = FAR_FUTURE_EPOCH) (ordered : v.exitEpoch ≤ v.withdrawableEpoch) :
+    reserve forkEpoch v epoch = true := by
+  have far : v.withdrawableEpoch = FAR_FUTURE_EPOCH := by
+    rw [unexiting, UInt64.le_iff_toNat_le] at ordered
+    apply UInt64.toNat_inj.mp
+    have := v.withdrawableEpoch.toNat_lt
+    change 2 ^ 64 - 1 ≤ _ at ordered
+    change _ = 2 ^ 64 - 1
+    omega
+  simp [reserve, replaced, pending, isScheduledValidator, isReserveValidator, unexiting, far,
+    current, UInt64.not_le.mpr current, UInt64.not_lt.mpr (UInt64.le_of_lt eligible)]
+
+/-- A validator with an assigned exit cannot return, so D4 excludes slashed validators from refill. -/
+theorem no_refill_of_exit (exited : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    refillCandidate forkEpoch s v = false := by
+  simp [refillCandidate, isRefillCandidate, exited]
+
+/-- No target means no churn is booked and the registry is unchanged. -/
+theorem replaceSmallest_no_target (empty : replacementTarget s.validators.data (getCurrentEpoch s) amount = none) :
+    replaceSmallest perEpoch s electra index amount path forkEpoch = .ok (s, false) := by
+  simp [replaceSmallest, empty, pure, Except.pure]
+
+/-- The handover is strictly after the fork, including when a replacement is booked in the fork epoch. -/
+theorem schedule_after_fork (started : forkEpoch ≤ getCurrentEpoch s)
+    (booked : schedule perEpoch s electra index amount path forkEpoch = .ok (t, epoch)) : forkEpoch < epoch := by
+  simp only [schedule, bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
+    Prod.mk.injEq] at booked
+  obtain ⟨first, firstOk, ⟨atEpoch, left⟩, queued, _, _, _, _, _, _, _, rfl⟩ := booked
+  have firstValue := (computeActivationExitEpoch_ok_iff.mp firstOk).2
+  have later := (churnQueue_spend queued).1
+  change forkEpoch < atEpoch
+  rw [UInt64.lt_iff_toNat_lt]
+  rw [UInt64.le_iff_toNat_le] at started later
+  rw [UInt64.toNat_max] at later
+  omega
+
+/- Read back the validator written by the scheduler. -/
+private theorem schedule_entry (booked : schedule perEpoch s electra index amount path forkEpoch = .ok (t, epoch)) :
+    ∃ entered, getValidator t index = .ok entered ∧ entered.activationEpoch = epoch ∧
+      path.marker forkEpoch (getCurrentEpoch s) = .ok entered.activationEligibilityEpoch := by
+  simp only [schedule, bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
+    Prod.mk.injEq] at booked
+  obtain ⟨_, _, ⟨_, _⟩, _, _, _, _, marked, _, set, rfl, rfl⟩ := booked
+  exact ⟨_, getValidator_setValidator_self set, rfl, marked⟩
+
+/-- The scheduled entrant has assigned eligibility. A marker after the fork identifies a new
+validator, rather than a reserve top-up or refill. -/
+theorem scheduled_eligibility (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (live : forkEpoch < FAR_FUTURE_EPOCH)
+    (booked : schedule perEpoch s electra index amount path forkEpoch = .ok (t, epoch)) :
+    ∃ entered, getValidator t index = .ok entered ∧ entered.activationEpoch = epoch ∧
+      entered.activationEligibilityEpoch < FAR_FUTURE_EPOCH ∧
+      (forkEpoch < entered.activationEligibilityEpoch → path = .newValidator) := by
+  obtain ⟨v, found, assigned, marked⟩ := schedule_entry booked
+  exact ⟨v, found, assigned, marker_lt_far twoSlots live marked, marker_after_fork marked⟩
+
+/-- Neither scheduling path writes registrations. -/
+theorem schedule_registrations (booked : schedule perEpoch s electra index amount path forkEpoch = .ok (t, epoch)) :
+    t.validatorPqRegistrations = s.validatorPqRegistrations := by
+  simp only [schedule, bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at booked
+  obtain ⟨_, _, ⟨_, _⟩, _, _, _, _, _, _, set, rfl, _⟩ := booked
+  obtain ⟨_, rfl⟩ := setValidator_ok set
+  rfl
+
+/-- Replacement preserves registration key uniqueness because the entire list is unchanged. -/
+theorem replaceSmallest_registrations {won : Bool}
+    (step : replaceSmallest perEpoch s electra index amount path forkEpoch = .ok (t, won)) :
+    t.validatorPqRegistrations = s.validatorPqRegistrations := by
+  unfold replaceSmallest at step
+  split at step
+  · cases step; rfl
+  split at step
+  · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at step
+    obtain ⟨⟨mid, atEpoch⟩, booked, _, set, rfl, _⟩ := step
+    obtain ⟨_, rfl⟩ := setValidatorAt_ok set
+    exact schedule_registrations (t := mid) booked
+  · cases step; rfl
+
+/-- Replaced validators bypass the reserve exit even during their reserve interval. -/
+theorem initiateReserveExit_replaced (found : getValidator s index = .ok v) (old : replaced v = true) :
+    initiateReserveExit forkEpoch s index = .ok (s, false) := by
+  simp [initiateReserveExit, found, old, bind, Except.bind, pure, Except.pure]
+
+/-- Any finite future activation rejects the fast exit, regardless of how far ahead it is. -/
+theorem initiateReserveExit_scheduled (found : getValidator s index = .ok v)
+    (future : getCurrentEpoch s < v.activationEpoch) (assigned : v.activationEpoch < FAR_FUTURE_EPOCH) :
+    initiateReserveExit forkEpoch s index = .ok (s, false) := by
+  simp [initiateReserveExit, found, isScheduledValidator, future, assigned, bind, Except.bind, pure, Except.pure]
+
+end EthLib.Consensus.PqDeposits
