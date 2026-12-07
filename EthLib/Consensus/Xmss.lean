@@ -64,32 +64,26 @@ structure XMSSAggregateStatement where
   message : Bytes32
   deriving DecidableEq, Repr
 
-/-- PQ `stark_verify_aggregates` at c7b5adfea: read signatures in statement and key order. -/
+/-- Read one fixed-width signature per claim, rejecting short chunks and trailing bytes. -/
+def verifySignatureChunks (verify : XMSSPubkey → Bytes32 → XMSSSignature → Bool) :
+    List (XMSSPubkey × Bytes32) → List UInt8 → Bool
+  | [], bytes => bytes.isEmpty
+  | (key, message) :: rest, bytes =>
+    let chunk := (bytes.take XMSS_SIGNATURE_SIZE.toNat).toArray
+    if h : chunk.size = XMSS_SIGNATURE_SIZE.toNat then
+      verify key message ⟨chunk, h⟩ && verifySignatureChunks verify rest (bytes.drop XMSS_SIGNATURE_SIZE.toNat)
+    else false
+
+/-- PQ `stark_verify_aggregates`: read signatures in statement and key order. -/
 def verifyConcatenatedSignatures (verify : XMSSPubkey → Bytes32 → XMSSSignature → Bool)
-    (statements : Array XMSSAggregateStatement) (proof : ByteArray) : Bool := Id.run do
-  let width := XMSS_SIGNATURE_SIZE.toNat
-  let count := statements.foldl (fun n s => n + s.pubkeys.size) 0
-  if proof.size != count * width then return false
-  let mut offset := 0
-  for statement in statements do
-    for key in statement.pubkeys do
-      let bytes := proof.data.extract offset (offset + width)
-      if h : bytes.size = XMSS_SIGNATURE_SIZE.toNat then
-        unless verify key statement.message ⟨bytes, h⟩ do return false
-      else return false
-      offset := offset + width
-  return true
+    (statements : Array XMSSAggregateStatement) (proof : ByteArray) : Bool :=
+  verifySignatureChunks verify (statements.toList.flatMap fun s => s.pubkeys.toList.map (·, s.message)) proof.data.toList
 
 /-- PQ `stark_prove_aggregates`: reject a missing or surplus signature group or signature. -/
 def proveConcatenatedSignatures (statements : Array XMSSAggregateStatement)
     (signatures : Array (Array XMSSSignature)) : Option ByteArray := do
-  guard (statements.size == signatures.size)
-  let mut proof := ByteArray.empty
-  for statement in statements, group in signatures do
-    guard (statement.pubkeys.size == group.size)
-    for signature in group do
-      proof := proof ++ ⟨signature.toArray⟩
-  return proof
+  guard (statements.toList.map (·.pubkeys.size) == signatures.toList.map (·.size))
+  return ⟨(signatures.toList.flatMap fun group => group.toList.flatMap (·.toList)).toArray⟩
 
 /-- PQ `stark_merge_proofs`: keep the order and multiplicity of the input proofs. -/
 def mergeConcatenatedProofs (proofs : Array ByteArray) : ByteArray :=

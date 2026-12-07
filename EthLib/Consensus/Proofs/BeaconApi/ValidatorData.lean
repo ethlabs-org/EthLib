@@ -588,7 +588,6 @@ theorem aggregateAttestation_valid_of_electra {config : Config}
         ∀ root,
           checks.verify validator.xmssPubkey root
             (prover.sign (xmssKey index pq) (leafIndex index pq) root) = true)
-    (proves : .pq ≤ fork → aggregator.ProveCompleteOn checks)
     (proved : ∀ pq : .pq ≤ fork, ∃ signatures,
       getAggregateXmssSignatures config state pq aggregate.data committeeIndex singles =
         .ok signatures ∧
@@ -599,7 +598,7 @@ theorem aggregateAttestation_valid_of_electra {config : Config}
         getAttestationStatements config state pq aggregate = .ok statements ∧
           checks.verifyAggregates statements ⟨(proof pq).data⟩ = true :=
   isValidIndexedAttestation_constructAggregateOfSingleAttestations electra honest distinct
-    registered sum bounded keyPairs proves (aggregateAttestation_construct_of_electra electra built)
+    registered sum bounded keyPairs (aggregateAttestation_construct_of_electra electra built)
     proved
 
 /-- Before Electra, the construction of an aggregate never fails for an index out of range. -/

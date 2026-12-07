@@ -969,13 +969,21 @@ theorem constructSyncCommitteeContribution_spec {state : BeaconState preset fork
 
 /-! ## The STARK proof of an aggregator -/
 
-/-- The assumption on the proofs of a prover: it proves the signatures that it is given.
+private theorem verifyGroup (checks : XMSSChecks) (msg : Bytes32)
+    {keys : List XMSSPubkey} {sigs : List XMSSSignature}
+    (signed : List.Forall₂ (fun k s => checks.verify k msg s = true) keys sigs)
+    (rest : List (XMSSPubkey × Bytes32)) (tail : List UInt8) :
+    verifySignatureChunks checks.verify (keys.map (·, msg) ++ rest)
+      (sigs.flatMap (·.toList) ++ tail) = verifySignatureChunks checks.verify rest tail := by
+  induction signed with
+  | nil => rfl
+  | @cons key sig ks ss valid _ ih =>
+    simp only [List.map_cons, List.flatMap_cons, List.cons_append, List.append_assoc,
+      verifySignatureChunks, List.take_left' sig.length_toList, List.drop_left' sig.length_toList]
+    cases sig with
+    | mk data size => simpa [size, valid] using ih
 
-The signatures of each statement are one for each key, in order, that the checks accept.
-
-The checks then accept the proof for the statements.
-
-The assumption is on the prover, not on the checks: it says the prover is complete. -/
+/-- Completeness of the fixed-width encoding for any single-signature verifier. -/
 def XMSSProver.ProveCompleteOn (checks : XMSSChecks) (_prover : XMSSProver) : Prop :=
   ∀ (statements : Array XMSSAggregateStatement) (signatures : Array (Array XMSSSignature)) proof,
     List.Forall₂ (fun statement signed => List.Forall₂
@@ -983,6 +991,23 @@ def XMSSProver.ProveCompleteOn (checks : XMSSChecks) (_prover : XMSSProver) : Pr
         statement.pubkeys.toList signed.toList) statements.toList signatures.toList →
       proveConcatenatedSignatures statements signatures = some proof →
       checks.verifyAggregates statements proof = true
+
+theorem XMSSProver.proveCompleteOn (checks : XMSSChecks) (prover : XMSSProver) :
+    prover.ProveCompleteOn checks := by
+  intro statements signatures proof signed packed
+  unfold proveConcatenatedSignatures at packed
+  simp only [guard, bind, Option.bind] at packed
+  split at packed <;> simp_all only [pure, Option.some.injEq, reduceCtorEq]
+  subst proof
+  unfold XMSSChecks.verifyAggregates verifyConcatenatedSignatures
+  generalize statements.toList = groups at signed ⊢
+  generalize signatures.toList = sigs at signed ⊢
+  change verifySignatureChunks _ (groups.flatMap _) (sigs.flatMap _) = true
+  induction signed with
+  | nil => rfl
+  | cons valid _ ih =>
+    simp only [List.flatMap_cons, verifyGroup checks _ valid]
+    exact ih
 
 /-- Zero statements require zero bytes, even when the single-signature check rejects everything. -/
 theorem XMSSChecks.verifyAggregates_empty (checks : XMSSChecks) :
@@ -998,7 +1023,7 @@ The prover must prove the signatures it is given. -/
 theorem verifyAggregates_getAggregateStark {checks : XMSSChecks} {prover : XMSSProver}
     {state : BeaconState preset fork} {aggregate : Attestation preset fork}
     {signatures : Array XMSSSignature} {statement : XMSSAggregateStatement}
-    {proof : AttestationProof preset} (pq : .pq ≤ fork) (proves : prover.ProveCompleteOn checks)
+    {proof : AttestationProof preset} (pq : .pq ≤ fork)
     (one : getAttestationStatements config state pq aggregate = .ok #[statement])
     (signed : List.Forall₂
       (fun pubkey signature => checks.verify pubkey statement.message signature = true)
@@ -1013,7 +1038,7 @@ theorem verifyAggregates_getAggregateStark {checks : XMSSChecks} {prover : XMSSP
     simp only [packed] at made
     split at made
     · cases made
-      exact proves #[statement] #[signatures] bytes (.cons signed .nil) packed
+      exact prover.proveCompleteOn checks #[statement] #[signatures] bytes (.cons signed .nil) packed
     · cases made
 
 /-! ## Aggregators -/

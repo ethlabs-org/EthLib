@@ -445,7 +445,6 @@ theorem verifyAggregates_constructAggregateOfSingleAttestations {state : BeaconS
       ∀ root,
         checks.verify validator.xmssPubkey root
           (prover.sign (xmssKey index pq) (leafIndex index pq) root) = true)
-    (proves : aggregator.ProveCompleteOn checks)
     (built : constructAggregateOfSingleAttestations config state data committeeIndex singles =
       .ok aggregate)
     (signed : getAggregateXmssSignatures config state pq data committeeIndex singles =
@@ -465,7 +464,7 @@ theorem verifyAggregates_constructAggregateOfSingleAttestations {state : BeaconS
   obtain ⟨other, otherOk, listed⟩ := getAggregateXmssSignatures_ok signed
   rw [committeeOk, Except.ok.injEq] at otherOk
   subst otherOk
-  refine ⟨_, stated, verifyAggregates_getAggregateStark pq proves stated ?_ proved⟩
+  refine ⟨_, stated, verifyAggregates_getAggregateStark pq stated ?_ proved⟩
   rw [listed]
   -- Each member that attests has the signature of its first single attestation.
   have picked := forall₂_filter_filterMap
@@ -537,7 +536,6 @@ theorem isValidIndexedAttestation_constructAggregateOfSingleAttestations {config
         ∀ root,
           checks.verify validator.xmssPubkey root
             (prover.sign (xmssKey index pq) (leafIndex index pq) root) = true)
-    (proves : .pq ≤ fork → aggregator.ProveCompleteOn checks)
     (built : constructAggregateOfSingleAttestations config state data committeeIndex singles =
       .ok aggregate)
     (proved : ∀ pq : .pq ≤ fork, ∃ signatures,
@@ -552,7 +550,7 @@ theorem isValidIndexedAttestation_constructAggregateOfSingleAttestations {config
   swap
   · obtain ⟨signatures, signed, made⟩ := proved pq
     exact verifyAggregates_constructAggregateOfSingleAttestations pq honest (keyPairs pq)
-      (proves pq) built signed made
+      built signed made
   have registered := registered before
   have sum := sum before
   have distinct := distinct before
@@ -779,7 +777,6 @@ theorem aggregateSignaturesOutcome_constructAggregateOfSingleAttestations
       ∀ root,
         checks.xmss.verify validator.xmssPubkey root
           (prover.sign (xmssKey index pq) (leafIndex index pq) root) = true)
-    (proves : aggregator.ProveCompleteOn checks.xmss)
     (built : constructAggregateOfSingleAttestations config state data committeeIndex singles =
       .ok aggregate)
     (signaturesOf : getAggregateXmssSignatures config state pq data committeeIndex singles =
@@ -813,7 +810,7 @@ theorem aggregateSignaturesOutcome_constructAggregateOfSingleAttestations
       (pubkey := owner.pubkey) (xmssPubkey := owner.xmssPubkey) pq ownerPair
       (by rw [sameData]; exact sameEpoch) signedOf
   obtain ⟨statements, stated, verified⟩ :=
-    verifyAggregates_constructAggregateOfSingleAttestations pq honest keyPairs proves built
+    verifyAggregates_constructAggregateOfSingleAttestations pq honest keyPairs built
       signaturesOf proved
   rw [getAttestationStatements_of_attesterShuffle pq (by rw [sameData]; exact shuffleOk)] at stated
   rw [sameData] at stated signedByAggregator
