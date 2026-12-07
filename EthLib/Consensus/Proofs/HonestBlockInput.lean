@@ -122,11 +122,12 @@ structure HonestBlock (config : Config) (state : BeaconState preset fork)
       (config.getBlobParameters (getCurrentEpoch state)).maxBlobsPerBlock.toNat
   /-- From Gloas it carries the requests that the parent bid commits to, when it builds on them.
 
-  Those are the requests of the parent payload. -/
+  A pre-Heze parent commits to the five Gloas lists, even in a Heze block. -/
   parentRequestsRoot : ∀ gloas : .glamsterdam ≤ fork,
     (block.body.signedExecutionPayloadBid gloas).message.parentBlockHash =
         (state.latestExecutionPayloadBid gloas).blockHash →
-      hashTreeRoot (block.body.parentExecutionRequests gloas) =
+      Consensus.parentRequestsRoot config (state.latestExecutionPayloadBid gloas) gloas
+        (block.body.parentExecutionRequests gloas) =
         .ok (state.latestExecutionPayloadBid gloas).executionRequestsRoot
   /-- From Gloas it carries no request of the parent payload, a restriction of the model.
 
@@ -296,7 +297,13 @@ private theorem processParentExecutionPayload_honest (gloas : .glamsterdam ≤ f
   obtain ⟨settled, settledOk⟩ := settleParentPayment_exists (state := state) (gloas := gloas) spe
   have requests := honest.parentRequests gloas
   simp only [ExecutionRequests.isEmpty, Bool.and_eq_true, Array.isEmpty_iff] at requests
-  obtain ⟨⟨⟨⟨deposits, withdrawals⟩, consolidations⟩, builderDeposits⟩, exits⟩ := requests
+  obtain ⟨⟨⟨⟨⟨deposits, withdrawals⟩, consolidations⟩, builderDeposits⟩, exits⟩, pq⟩ := requests
+  -- The empty payload passes both count checks and neither registration fold changes the state.
+  have pqEmpty (heze : .hegota ≤ fork) :
+      (((block.body.parentExecutionRequests gloas).validatorPqRegistrations heze).data = #[]) ∧
+      (((block.body.parentExecutionRequests gloas).builderPqRegistrations heze).data = #[]) := by
+    simp only [beq_iff_eq, ExecutionRequests.pqCount, heze, ↓reduceDIte, Nat.add_eq_zero_iff] at pq
+    exact ⟨Array.eq_empty_of_size_eq_zero pq.1, Array.eq_empty_of_size_eq_zero pq.2⟩
   have settledEq := settleParentPayment_eq settledOk
   have settledInputs := payloadInputs_settleParentPayment settledOk
   refine ⟨{ settled with
@@ -309,10 +316,12 @@ private theorem processParentExecutionPayload_honest (gloas : .glamsterdam ≤ f
     full.symm⟩
   -- A full parent checks the root of its requests, which are empty, then settles its payment.
   · unfold processParentExecutionPayload applyParentExecutionPayload processParentRequests
-    simp only [full, ne_eq, not_true_eq_false, ↓reduceIte, honest.parentRequestsRoot gloas full,
-      liftSsz, ensure, deposits, withdrawals, consolidations, builderDeposits, exits,
-      Array.foldlM_empty, checkCount, Array.size_empty, settledOk, liftAccessor, writeCircular,
-      sphr, ↓reduceDIte, Nat.zero_le, Except.mapError, bind, Except.bind, pure, Except.pure]
+    by_cases heze : .hegota ≤ fork <;>
+      simp [full, honest.parentRequestsRoot gloas full, ExecutionRequests.checkPqCounts,
+        processParentPqRegistrations, heze, (fun h => (pqEmpty h).1), (fun h => (pqEmpty h).2),
+        ensure, deposits, withdrawals, consolidations, builderDeposits, exits, checkCount,
+        settledOk, liftAccessor, writeCircular, sphr, ↓reduceDIte, Except.mapError, bind,
+        Except.bind, pure, Except.pure]
   · show keptOf settled = keptOf state
     rw [settledEq]
     rfl

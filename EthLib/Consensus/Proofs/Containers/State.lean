@@ -214,7 +214,7 @@ theorem BeaconState.sized_of_lt [LawfulSszType (BeaconState preset fork)]
     by_cases capella : Fork.shapella ≤ fork <;> by_cases electra : Fork.pectra ≤ fork <;>
     by_cases fulu : Fork.fusaka ≤ fork <;>
     simp [SszType.desc, SszType.container, SszFields.descs, Desc.countsBounded,
-      Desc.allCountsBounded, altair, bellatrix, capella, electra, fulu, gloas, before, beforeHeze,
+      Desc.allCountsBounded, altair, bellatrix, capella, electra, fulu, gloas, heze, before, beforeHeze,
       bound, product, Desc.uint64, not_lt_of_switch, lt_of_not_switch]
   -- The blob gas fields of the header of the latest payload are integers.
   all_goals by_cases deneb : Fork.dencun ≤ fork <;>

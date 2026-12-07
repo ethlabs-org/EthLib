@@ -256,6 +256,7 @@ def parentBalanceReplay {fork : Fork} (gloas : .glamsterdam ≤ fork)
       (processBuilderDepositRequest config checks · gloas ·) s
     let s ← (requests.builderExits gloas).data.toList.foldlM
       (processBuilderExitRequest config · gloas ·) s
+    let s ← processParentPqRegistrations s requests
     let bits ← liftAccessor
       (writeCircular (s.executionPayloadAvailability gloas).bits parentSlot true)
     return { s with
@@ -607,8 +608,8 @@ theorem parentBalanceReplay_parent {fork : Fork} {gloas : .glamsterdam ≤ fork}
   -- A full parent: the stages are the pieces of the real step.
   rename_i full
   obtain ⟨empty, -, -⟩ | ⟨-, settled, deposited, withdrawn, consolidated, builderDeposited,
-    exited, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk,
-    bitsOk, rfl⟩ := processParentExecutionPayload_ok parentedOk
+    exited, _, _, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk,
+    registeredOk, bitsOk, rfl⟩ := processParentExecutionPayload_ok parentedOk
   · exact absurd empty full
   obtain ⟨carried, carriedOk, rest⟩ := bind_ok_iff.mp ok
   obtain ⟨recorded, recordedOk, last⟩ := bind_ok_iff.mp rest
@@ -617,7 +618,7 @@ theorem parentBalanceReplay_parent {fork : Fork} {gloas : .glamsterdam ≤ fork}
   subst carriedOk
   have folded := record_fold_state _ _ _ _ _ _ recordedOk
   rw [consolidationsOk, Except.ok.injEq] at folded
-  simp only [carryBalance, ← folded, buildersOk, exitsOk, liftAccessor, bitsOk, Except.mapError,
+  simp only [carryBalance, ← folded, buildersOk, exitsOk, registeredOk, liftAccessor, bitsOk, Except.mapError,
     bind, Except.bind, pure, Except.pure, Except.ok.injEq] at last
   subst last
   rfl
@@ -630,8 +631,8 @@ theorem parentBalanceReplay_result {fork : Fork} {gloas : .glamsterdam ≤ fork}
     ∃ events, parentBalanceReplay (config := config) (checks := checks) gloas body (s, prior) =
       .ok (t, events) := by
   obtain ⟨empty, -, rfl⟩ | ⟨full, settled, deposited, withdrawn, consolidated, builderDeposited,
-    exited, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk,
-    bitsOk, tEq⟩ := processParentExecutionPayload_ok ok
+    exited, _, _, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk,
+    registeredOk, bitsOk, tEq⟩ := processParentExecutionPayload_ok ok
   · refine ⟨prior, ?_⟩
     simp only [parentBalanceReplay, ok, bind, Except.bind, empty, ne_eq, not_false_eq_true,
       ↓reduceIte, pure, Except.pure]
@@ -648,7 +649,7 @@ theorem parentBalanceReplay_result {fork : Fork} {gloas : .glamsterdam ≤ fork}
   refine ⟨recorded, ?_⟩
   simp only [pure, Except.pure] at recordedOk
   simp only [parentBalanceReplay, ok, full, ne_eq, not_true_eq_false, ↓reduceIte, carryBalance,
-    settledOk, depositsOk, withdrawalsOk, recordedOk, buildersOk, exitsOk, liftAccessor, bitsOk,
+    settledOk, depositsOk, withdrawalsOk, recordedOk, buildersOk, exitsOk, registeredOk, liftAccessor, bitsOk,
     Except.mapError, tEq, bind, Except.bind, pure, Except.pure]
 
 /-- From Gloas, the replay of a parent payload adds only events of the excess source. -/

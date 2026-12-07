@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.DirectSafety.IntervalFunding
 public import EthLib.Consensus.Proofs.Transition.SyncAggregate
+import EthLib.Consensus.Proofs.Transition.PqRegistrations
 import Batteries.Data.UInt
 
 /-!
@@ -634,13 +635,15 @@ private theorem funding_parent_replay {fork : Fork} {s : BeaconState preset fork
   apply funding_block_carry _ recordedBound last
   intro a b matched step
   simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
-  obtain ⟨builderDeposited, buildersOk, exited, exitsOk, bits, -, rfl⟩ := step
+  obtain ⟨builderDeposited, buildersOk, exited, exitsOk, registered, registeredOk, bits, -, rfl⟩ := step
+  -- The registration requests do not touch balances or the funding queues.
+  obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq registeredOk
   -- The requests of builders write only the registry of builders.
   have buildersBound := funding_block_fold (extra := extra) (fun a _ b h ok => by
       obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
       exact ⟨h, (fundingPotential_same rfl rfl rfl rfl).le⟩) matched buildersOk
   have exitsBound := funding_block_fold (extra := extra) (fun a _ b h ok => by
-      obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
+      obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
       exact ⟨h, (fundingPotential_same rfl rfl rfl rfl).le⟩) buildersBound.1 exitsOk
   -- The record of the payload writes only its bit and the latest block hash.
   exact ⟨exitsBound.1, (fundingPotential_same rfl rfl rfl rfl).le.trans

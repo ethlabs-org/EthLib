@@ -1471,8 +1471,8 @@ private theorem parentPayload_sites {fork : Fork} (electra : .pectra ≤ fork)
         exitChurnLimit config site = .ok called.call.rate ∧
         computeActivationExitEpoch preset (getCurrentEpoch site) = .ok called.call.first := by
   rcases processParentExecutionPayload_ok ok with ⟨empty, _, rfl⟩ |
-    ⟨full, settled, deposited, withdrawn, consolidated, builderDeposited, exited, bits,
-      settledOk, depositedOk, withdrawnOk, consolidatedOk, buildersOk, exitsOk, -, parentedEq⟩
+    ⟨full, settled, deposited, withdrawn, consolidated, builderDeposited, exited, _, _, bits,
+      settledOk, depositedOk, withdrawnOk, consolidatedOk, buildersOk, exitsOk, -, -, parentedEq⟩
   -- An empty parent runs no request.
   · refine ⟨[], ?_, [], [], .of_data rfl, .nil _ _, .nil _ _, .of_kept rfl, by simp,
       by simp [ConsolidationCallSites], by simp, by simp⟩
@@ -1502,7 +1502,7 @@ private theorem parentPayload_sites {fork : Fork} (electra : .pectra ≤ fork)
       (fun u => departureQueues electra u = departureQueues electra consolidated ∧
         u.validators = consolidated.validators)
       (fun _ _ _ kept ok => by
-        obtain ⟨_, rfl⟩ := processBuilderExitRequest_eq ok
+        obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
         exact kept) deposits exitsOk
   have parentQueues : departureQueues electra parented = departureQueues electra consolidated := by
     rw [parentedEq]

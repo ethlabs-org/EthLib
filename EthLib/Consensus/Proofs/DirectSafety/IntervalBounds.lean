@@ -1785,13 +1785,14 @@ private theorem intervalLoss_sites_parent {fork : Fork} {start : BeaconState pre
   -- The requests of builders and the record of the payload keep the registry.
   refine intervalLoss_block_carry (fun a b step => ?_) recordedSites last
   simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
-  obtain ⟨builderDeposited, buildersOk, exited, exitsOk, bits, -, recordedState⟩ := step
+  obtain ⟨builderDeposited, buildersOk, exited, exitsOk, registered, registeredOk, bits, -, recordedState⟩ := step
+  obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq registeredOk
   have one := intervalLoss_sites_fold _ (fun _ _ _ ok => keep
     (frame_processBuilderDepositRequest ok)
     (by obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok; rfl)) _ buildersOk
   have two := intervalLoss_sites_fold _ (fun _ _ _ ok => keep
     (frame_processBuilderExitRequest ok)
-    (by obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok; rfl)) _ exitsOk
+    (by obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok; rfl)) _ exitsOk
   have three := keep (a := exited) (b := b)
     (by subst recordedState; exact BlockFrame.of_validators ⟨rfl, rfl⟩)
     (by subst recordedState; rfl)
