@@ -256,7 +256,8 @@ def processOperationOf
     Result ByteArray := do
   let (name, fork, handler, pre, operation, replacements, verify, executionValid) := args
   let preset ← presetOf name
-  let fork ← if (handler = "withdrawals" ∨ handler = "attestation") ∧ fork = Fork.pq.name then
+  let fork ← if fork = Fork.pq.name ∧ handler ∈ ["withdrawals", "attestation", "block_header",
+      "proposer_slashing", "execution_payload_bid"] then
     pure .pq else forkOf fork.toUTF8
   let config ← configWithValue name replacements
   let checks := if verify then SignatureChecks.bls else SignatureChecks.acceptAll
@@ -330,7 +331,8 @@ def stateTransitionOf
     (args : String × String × ByteArray × ByteArray × Option PyValue × Bool) :
     Result ByteArray := do
   let (name, fork, pre, block, replacements, verify) := args
-  let (preset, fork) ← transitionPresetAndFork name.toUTF8 fork.toUTF8
+  let preset ← presetOf name
+  let fork ← if fork = Fork.pq.name then pure .pq else forkOf fork.toUTF8
   let config ← configWithValue name replacements
   let checks := if verify then SignatureChecks.bls else SignatureChecks.acceptAll
   let state ← decodeInput (BeaconState preset fork) pre

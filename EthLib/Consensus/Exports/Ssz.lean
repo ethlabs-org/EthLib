@@ -285,7 +285,9 @@ def presetAndFork (name fork : ByteArray) : Result (Preset × Fork) := do
 def sszStaticOf (args : String × String × String × ByteArray) : Result (Root × ByteArray) := do
   let (name, fork, type, data) := args
   let preset ← presetOf name
-  let fork ← forkOf fork.toUTF8
+  let fork ← if fork = Fork.pq.name ∧ type ∈ ["BeaconState", "BeaconBlockBody", "BeaconBlock",
+      "SignedBeaconBlock", "BeaconBlockHeader", "SignedBeaconBlockHeader", "ProposerSlashing",
+      "ExecutionPayloadBid", "SignedExecutionPayloadBid"] then pure .pq else forkOf fork.toUTF8
   -- A name with no container at the fork comes back as code 0, since no error type covers it.
   let some container := containerOf preset fork type
     | rejectArgument none s!"no container {type} at {fork.name}"
