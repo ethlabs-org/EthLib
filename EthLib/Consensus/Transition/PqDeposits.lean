@@ -21,22 +21,21 @@ def replaced (v : Validator) : Bool := v.activationEpoch < v.activationEligibili
 def active (v : Validator) (epoch : Epoch) : Bool :=
   !(replaced v && v.activationEligibilityEpoch ≤ epoch) && isActiveValidator v epoch
 
+/-- Once replaced, a signer no longer holds a seat, even before the handover. -/
+abbrev hasSeatValidator := EthLib.Consensus.hasSeatValidator
+
 /-- A scheduled deposit entrant is not a reserve validator before activation. -/
 def reserve (forkEpoch : Epoch) (v : Validator) (epoch : Epoch) : Bool :=
   if replaced v then v.activationEligibilityEpoch ≤ epoch && epoch < v.exitEpoch
-  else !(isScheduledValidator v epoch && forkEpoch < v.activationEligibilityEpoch) &&
+  else !(hasSeatValidator v epoch && forkEpoch < v.activationEligibilityEpoch) &&
     isReserveValidator v epoch
-
-/-- Once replaced, a signer no longer holds a seat, even before the handover. -/
-def hasSeatValidator (v : Validator) (epoch : Epoch) : Bool :=
-  !replaced v && EthLib.Consensus.hasSeatValidator v epoch
 
 /-- Exit an unscheduled reserve validator without churn unless it was replaced. -/
 def initiateReserveExit (forkEpoch : Epoch) (s : BeaconState preset fork) (index : ValidatorIndex) :
     Except AccessorError (BeaconState preset fork × Bool) := do
   let v ← getValidator s index
   let epoch := getCurrentEpoch s
-  unless reserve forkEpoch v epoch && !isScheduledValidator v epoch && !replaced v do
+  unless reserve forkEpoch v epoch && !hasSeatValidator v epoch && !replaced v do
     return (s, false)
   let next ← liftArith (addChecked epoch 1)
   return (← s.setValidator index { v with exitEpoch := next, withdrawableEpoch := next }, true)

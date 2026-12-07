@@ -50,8 +50,9 @@ theorem reserve_of_unscheduled (current : epoch < FAR_FUTURE_EPOCH)
     change 2 ^ 64 - 1 ≤ _ at ordered
     change _ = 2 ^ 64 - 1
     omega
-  simp [reserve, replaced, pending, isScheduledValidator, isReserveValidator, unexiting, far,
-    current, UInt64.not_le.mpr current, UInt64.not_lt.mpr (UInt64.le_of_lt eligible)]
+  simp [reserve, replaced, pending, EthLib.Consensus.hasSeatValidator, isReserveValidator,
+    unexiting, far, current, UInt64.not_le.mpr current,
+    UInt64.not_lt.mpr (UInt64.le_of_lt eligible)]
 
 /-- A validator with an assigned exit cannot return through refill. -/
 theorem no_refill_of_exit (exited : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
@@ -133,8 +134,16 @@ theorem initiateReserveExit_scheduled (found : getValidator s index = .ok v)
     (future : getCurrentEpoch s < v.activationEpoch)
     (assigned : v.activationEpoch < FAR_FUTURE_EPOCH) :
     initiateReserveExit forkEpoch s index = .ok (s, false) := by
-  simp [initiateReserveExit, found, isScheduledValidator, future, assigned, bind, Except.bind,
-    pure, Except.pure]
+  by_cases old : replaced v = true
+  · exact initiateReserveExit_replaced found old
+  have kept : ¬ v.activationEpoch < v.activationEligibilityEpoch := by simpa [replaced] using old
+  by_cases exited : v.exitEpoch ≤ getCurrentEpoch s
+  · simp only [initiateReserveExit, found, reserve, old, isReserveValidator,
+      UInt64.not_le.mpr future, UInt64.not_lt.mpr exited,
+      bind, Except.bind, pure, Except.pure]
+    simp
+  · simp [initiateReserveExit, found, hasSeatValidator, EthLib.Consensus.hasSeatValidator,
+      exited, kept, UInt64.ne_of_lt assigned, bind, Except.bind, pure, Except.pure]
 
 private theorem booked_gt_target {validators : Array Validator} {i : Nat}
     (chosen : replacementTarget validators epoch amount = some (v, i)) :
@@ -246,11 +255,11 @@ theorem entrant_update_budget {preset : Preset} {initial cap current old limit r
 /-- The fast exit succeeds when its three guards pass and the next epoch is representable. -/
 theorem initiateReserveExit_of_guards (found : getValidator s index = .ok v)
     (member : reserve forkEpoch v (getCurrentEpoch s) = true)
-    (unscheduled : isScheduledValidator v (getCurrentEpoch s) = false) (old : replaced v = false)
+    (noSeat : hasSeatValidator v (getCurrentEpoch s) = false) (old : replaced v = false)
     (nextOk : addChecked (getCurrentEpoch s) 1 = .ok epoch) :
     ∃ t, initiateReserveExit forkEpoch s index = .ok (t, true) := by
   have inside := (Array.getElem?_eq_some_iff.mp (getValidator_eq_ok_iff.mp found)).1
-  simp [initiateReserveExit, found, member, unscheduled, old, liftArith, nextOk,
+  simp [initiateReserveExit, found, member, noSeat, old, liftArith, nextOk,
     Except.mapError, bind, Except.bind, BeaconState.setValidator, inside, pure, Except.pure]
 
 /-- Refill selects exactly as many candidates as there are open seats, or all if fewer exist. -/
