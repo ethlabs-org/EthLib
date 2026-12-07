@@ -54,6 +54,13 @@ A scheduled validator takes a place immediately but earns inactive rewards until
 
 ## Proof obligations
 
+`Reachable.isAncestor_full_getHead_of_timely` requires simple majorities for timeliness and availability before PQ.
+From PQ each vote also needs `yes > no + floor(n * PROPOSER_SCORE_BOOST / 100)` to override a boosted empty child.
+This is the vote branch of `should_extend_payload` at `a8d15caa7`, not a necessary condition when the proposer builds on full.
+With 8 positions and 40 percent boost, 5 yes and 3 no gives a majority but a margin of only 2 against a threshold of 3.
+The threshold uses the stored vote list length, even for the last pre-fork parent evaluated under PQ rules.
+EthLib's single-fork store cannot hold a pre-fork vote list at PQ, so the theorem does not cover that boundary case.
+
 An empty concatenation verifies against zero statements without calling the single-signature check.
 The upstream counterexample using a verifier that rejects every signature therefore no longer applies.
 

@@ -41,7 +41,9 @@ theorem shouldExtendPayload_of_timely {gloas : .glamsterdam ≤ fork} {root : Ro
     -- The committee also votes on whether the blob data of the payload is available.
     (availableFound : (store.payloadDataAvailabilityVote gloas)[root]? = some availableVotes)
     -- More than half must also vote that its blob data is available.
-    (available : (ptcSize preset fork).toNat / 2 < availableVotes.toList.countP (· == some true)) :
+    (available : (ptcSize preset fork).toNat / 2 < availableVotes.toList.countP (· == some true))
+    (margins : .pq ≤ fork → hasPayloadVoteMargin config timelyVotes ∧
+      hasPayloadVoteMargin config availableVotes) :
     store.shouldExtendPayload config gloas root = .ok true := by
   have onTime : store.payloadTimeliness gloas root true = .ok true := by
     rw [payloadTimeliness_of_verified timelyFound verified]
@@ -50,7 +52,7 @@ theorem shouldExtendPayload_of_timely {gloas : .glamsterdam ≤ fork} {root : Ro
     rw [payloadDataAvailability_of_verified availableFound verified]
     simpa [ptcMajority] using available
   exact shouldExtendPayload_of_votes_or_no_boost found nextOk current verified onTime
-    present (.inl rfl)
+    present (.inl ⟨rfl, fun pq => by simpa [timelyFound, availableFound] using margins pq⟩)
 
 /-- From Gloas the walk from a node above the pending node of a block reaches that node.
 
@@ -245,6 +247,8 @@ theorem isAncestor_full_getHead_of_timely (lower : store.ParentsBelow)
     (availableFound : (store.payloadDataAvailabilityVote gloas)[root]? = some availableVotes)
     -- More than half voted that its blob data is available.
     (available : (ptcSize preset fork).toNat / 2 < availableVotes.toList.countP (· == some true))
+    (margins : .pq ≤ fork → hasPayloadVoteMargin config timelyVotes ∧
+      hasPayloadVoteMargin config availableVotes)
     -- Its full node is among the viable nodes.
     (tree : store.getFilteredNodeTree config = .ok nodes) (fullIn : ⟨root, .full⟩ ∈ nodes)
     (headOk : store.getHead config = .ok head)
@@ -254,7 +258,7 @@ theorem isAncestor_full_getHead_of_timely (lower : store.ParentsBelow)
     store.isAncestor head ⟨root, .full⟩ = .ok true :=
   isAncestor_full_getHead_of_shouldExtendPayload lower found nextOk current verified
     (shouldExtendPayload_of_timely found nextOk current verified timelyFound timely
-      availableFound available) tree fullIn headOk through
+      availableFound available margins) tree fullIn headOk through
 
 /-- A timely and available payload is extended by the next head, in a store the handlers build.
 
@@ -262,7 +266,9 @@ That needs the anchor block at or before the slot of the anchor state.
 
 It also needs the parent root of the anchor to name no known block.
 
-The payload, its votes and the head are as in the theorem for any such store above. -/
+Before PQ both simple majorities suffice.
+From PQ each vote also needs `yes > no + floor(n * PROPOSER_SCORE_BOOST / 100)`.
+Here `n` counts every committee position, including those without a vote. -/
 theorem Reachable.isAncestor_full_getHead_of_timely {anchorState : BeaconState preset fork}
     {anchorBlock : BeaconBlock preset fork}
     (reachable : Reachable config anchorState anchorBlock store)
@@ -279,12 +285,14 @@ theorem Reachable.isAncestor_full_getHead_of_timely {anchorState : BeaconState p
     (timely : (ptcSize preset fork).toNat / 2 < timelyVotes.toList.countP (· == some true))
     (availableFound : (store.payloadDataAvailabilityVote gloas)[root]? = some availableVotes)
     (available : (ptcSize preset fork).toNat / 2 < availableVotes.toList.countP (· == some true))
+    (margins : .pq ≤ fork → hasPayloadVoteMargin config timelyVotes ∧
+      hasPayloadVoteMargin config availableVotes)
     (tree : store.getFilteredNodeTree config = .ok nodes) (fullIn : ⟨root, .full⟩ ∈ nodes)
     (headOk : store.getHead config = .ok head)
     (through : store.isAncestor head ⟨root, .pending⟩ = .ok true) :
     store.isAncestor head ⟨root, .full⟩ = .ok true :=
   Store.isAncestor_full_getHead_of_timely (reachable.parentsBelow anchorSlot unknown) found nextOk
-    current verified timelyFound timely availableFound available tree fullIn headOk
+    current verified timelyFound timely availableFound available margins tree fullIn headOk
     through
 
 end Store
