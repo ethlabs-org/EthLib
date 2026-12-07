@@ -74,3 +74,23 @@ From PQ, `getActiveValidatorIndices` and `getActiveValidatorIndicesChecked` use 
 - **Callers:** an epoch reader that needs only validators with an assigned exit, such as the sources of the pending consolidations, can read this relation at PQ.
 - **Checks:** `lake build --wfail EthLib.Consensus.Proofs.Transition.RegistryLifecycle` passes.
 - **Review:** pending.
+
+## Pending consolidations across the PQ upgrade
+
+- **Declarations:** `PendingConsolidationsSound.processUpgrades`, `Run.pendingConsolidationsOrdered` and `Run.pendingConsolidation_invariant`, in `Proofs/Transition/PendingConsolidations`.
+- **Before:** each held at every fork. The upgrade form had premises `holds` and `ok`, and the run forms had `run`, `genesis` and `delay`, with `electra` also for the invariant.
+- **After:** each takes one more premise, `fork < .pq` of its last state: `upgraded.fork < .pq` for the upgrade form and `x.fork < .pq` for the run forms. The conclusions are unchanged.
+- **Counterexample:** `upgradeToPq` rewrites each validator through `upgradePqValidator`. A registered validator that does not sign gets `activationEpoch := FAR_FUTURE_EPOCH`; if it is a pending source, the invariant's `activationEpoch ≤ getCurrentEpoch` fails. An unregistered, unslashed validator that does not sign gets `exitEpoch := min exitEpoch epoch` and `withdrawableEpoch := min (epoch + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY) withdrawableEpoch`, which breaks `exitEpoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY ≤ withdrawableEpoch` when the unregistered delay is the smaller one. No kernel control is built, and whether a reachable run meets either case is not proved.
+- **Callers:** `PendingConsolidationsSound.processUpgrades` has no caller outside its file. The run forms are read in `DirectSafety/IntervalBounds`, `Apriori/{Assembly,SlotReplay,Penalties,Branch,Whistleblower}`, `PinDriftBound/Keys`, `EffectiveRise` and `EffectiveFall`; none is migrated. `Run.pendingConsolidations_apart`, `Run.pendingConsolidation_targets` and `Run.pendingConsolidation_sources` keep their statements at every fork, through an induction that crosses the upgrade.
+- **Checks:** `lake build --wfail EthLib.Consensus.Proofs.Transition.PendingConsolidations` passes (job pq-pc-19); no importer is rebuilt.
+- **Review:** pending.
+
+## Consolidation queue rise before PQ
+
+- **Declarations:** `ConsolidationQueueRise.appendStep_processBlock` and `ConsolidationQueueRise.riseStep_processBlock`, in `Proofs/Transition/PendingConsolidations`.
+- **Before:** `(altair : .altair ≤ f) (delay) (ok : processBlock …)`, with the conclusion `Frame s t ∧ RegistryLifecycle s t ∧ Appends s t`, or `RiseStep s t`.
+- **After:** `(altair : .altair ≤ f) (beforePq : f < .pq) (delay) (ok)`, with the same conclusions.
+- **Counterexample:** both conclusions contain `RegistryLifecycle`. At PQ a block can make a reserve exit, which writes `exitEpoch := withdrawableEpoch := epoch + 1` over an exit that already equals the withdrawable epoch. This is why `registryLifecycle_processBlock` takes `fork < .pq` (entry "Registry lifecycle before PQ").
+- **Callers:** `PinDriftBound/Keys` (at line 2405) and `Transition/EffectiveRise` (at line 65); neither is migrated. A PQ form could weaken the lifecycle conjunct to the all-fork `ActivatedLifecycle` of the lifecycle review branch; it is not done here.
+- **Checks:** as above, job pq-pc-19.
+- **Review:** pending.
