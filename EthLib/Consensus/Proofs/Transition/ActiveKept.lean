@@ -407,18 +407,147 @@ private theorem blockKeeps_requestPartialWithdrawal {electra : .pectra ≤ fork}
   · cases computed
     exact BlockKeeps.refl _
 
-private theorem blockKeeps_processWithdrawalRequest {electra : .pectra ≤ fork}
+/-- A validator that may make a request was activated by the current epoch.
+
+The check needs `SHARD_COMMITTEE_PERIOD` epochs since activation, at every fork. -/
+private theorem activationLe_of_canRequest {validator : Validator}
+    (allowed : canRequest config state validator = .ok true) :
+    validator.activationEpoch ≤ getCurrentEpoch state := by
+  unfold canRequest at allowed
+  simp only [bind, Except.bind, pure, Except.pure] at allowed
+  split at allowed
+  · cases allowed
+  · split at allowed
+    · cases allowed
+    · rename_i eligible checked
+      have sum := addChecked_ok_iff.mp (mapError_ok_iff.mp (liftAccessor_ok.mp checked))
+      have le := UInt64.le_iff_toNat_le.mp (by simpa using allowed)
+      exact UInt64.le_iff_toNat_le.mpr (by omega)
+
+/-- From PQ, a full exit of a reserve validator writes a validator that has no activation epoch.
+
+So it is active in no epoch, before and after. -/
+private theorem stepKeeps_initiateReserveExit {forkEpoch : Epoch} {index : ValidatorIndex}
+    (computed : PqDeposits.initiateReserveExit forkEpoch state index = .ok (after, true)) :
+    StepKeeps state after := by
+  unfold PqDeposits.initiateReserveExit at computed
+  obtain ⟨v, found, computed⟩ := bind_ok_iff.mp computed
+  dsimp only at computed
+  split at computed
+  · rename_i guard
+    simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
+      Prod.mk.injEq] at computed
+    obtain ⟨_, _, _, set, rfl, _⟩ := computed
+    -- An exit before the current epoch, or a seat, would put the validator out of the reserve.
+    have far : v.activationEpoch = FAR_FUTURE_EPOCH := by
+      simp only [PqDeposits.reserve, isReserveValidator, PqDeposits.hasSeatValidator,
+        hasSeatValidator, PqDeposits.replaced, Bool.and_eq_true, Bool.not_eq_true',
+        decide_eq_false_iff_not] at guard
+      obtain ⟨⟨reserve, seat⟩, notReplaced⟩ := guard
+      simp only [notReplaced, ↓reduceIte] at reserve seat
+      split at seat <;> simp_all
+      simp only [UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le, ← UInt64.toNat_inj] at *
+      omega
+    -- A validator with no activation epoch is active in no epoch: `FAR ≤ e < exit` is empty.
+    have inactive (w : Validator) (unset : w.activationEpoch = FAR_FUTURE_EPOCH) (e : Epoch) :
+        isActiveValidator w e = false := by
+      have high := w.exitEpoch.toNat_lt
+      have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+      simp only [isActiveValidator, unset, Bool.and_eq_false_iff, decide_eq_false_iff_not,
+        UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt]
+      omega
+    exact stepKeeps_setValidator found (fun epoch _ => by
+      rw [inactive v far]
+      apply inactive
+      exact far) set
+  · cases computed
+
+/-- A withdrawal request keeps the state, exits a reserve validator, or runs an accepted request.
+
+The reserve exit happens only from PQ. -/
+private theorem withdrawalRequest_cases_atFork {s t : BeaconState preset fork}
+    {electra : .pectra ≤ fork} {request : WithdrawalRequest}
+    (ok : processWithdrawalRequest config s electra request = .ok t) :
+    t = s ∨ (.pq ≤ fork ∧
+        ∃ i, PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH s i = .ok (t, true)) ∨
+      (∃ index validator, WithdrawalAccepted config s request index validator ∧
+        initiateValidatorExit config s index = .ok t) ∨
+      ∃ index validator owed, WithdrawalAccepted config s request index validator ∧
+        requestPartialWithdrawal config s electra index validator request.amount owed = .ok t := by
+  have accepted {position : Fin s.validators.data.size} {index : ValidatorIndex}
+      (located : findValidatorByPubkey s request.validatorPubkey = some position)
+      (checked : liftAccessor (liftArith (ofNatChecked position.val)) = .ok index)
+      (credentials : (hasExecutionWithdrawalCredential s.validators.data[position] &&
+        credentialAddress s.validators.data[position].withdrawalCredentials ==
+          request.sourceAddress) = true)
+      (allowed : canRequest config s s.validators.data[position] = .ok true) :
+      WithdrawalAccepted config s request index s.validators.data[position] := by
+    have value := (ofNatChecked_ok_iff.mp (mapError_ok_iff.mp (liftAccessor_ok.mp checked))).2
+    simp only [Bool.and_eq_true, beq_iff_eq] at credentials
+    exact ⟨by simp [located, value], getElem?_toNat_of_ofNatChecked checked, credentials.1,
+      credentials.2, allowed⟩
+  -- Before PQ the cases are those of the request rules.
+  by_cases before : fork < .pq
+  · rcases withdrawalRequest_cases before ok with rfl | exit | withdrawal
+    · exact .inl rfl
+    · exact .inr (.inr (.inl exit))
+    · exact .inr (.inr (.inr withdrawal))
+  have pq : .pq ≤ fork := Nat.le_of_not_lt before
+  unfold processWithdrawalRequest at ok
+  simp only [pq, decide_true, Bool.true_and, bind, Except.bind, pure, Except.pure] at ok
+  repeat' split at ok
+  all_goals try first
+    | (cases ok; exact .inl rfl)
+    | (cases ok; done)
+  -- From PQ, a full exit request of a reserve validator exits it at once.
+  · cases ok
+    rename_i ran exited
+    exact .inr (.inl ⟨pq, _, (liftAccessor_ok.mp ran).trans
+      (congrArg Except.ok (Prod.ext rfl exited))⟩)
+  all_goals
+    subst_vars
+    have acceptedHere := accepted ‹findValidatorByPubkey _ _ = some _›
+      ‹liftAccessor (liftArith (ofNatChecked _)) = _›
+      (by assumption) (by assumption)
+    first
+      | guard_hyp ok : liftAccessor (initiateValidatorExit _ _ _) = _
+        exact .inr (.inr (.inl ⟨_, _, acceptedHere, liftAccessor_ok.mp ok⟩))
+      | exact .inr (.inr (.inr ⟨_, _, _, acceptedHere, ok⟩))
+
+/-- A withdrawal request keeps activity, at every fork. -/
+private theorem stepKeeps_processWithdrawalRequest {electra : .pectra ≤ fork}
     {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config state electra request = .ok after) :
+    StepKeeps state after := by
+  rcases withdrawalRequest_cases_atFork computed with rfl | ⟨-, _, reserve⟩ |
+    ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
+  · exact StepKeeps.refl _
+  · exact stepKeeps_initiateReserveExit reserve
+  · exact stepKeeps_initiateValidatorExit exited
+  · exact (blockKeeps_requestPartialWithdrawal withdrawn).1
+
+/-- From PQ, a full exit of a reserve validator assigns an exit to a validator never activated.
+
+This is the obligation that an exit starts from activity, for that step. -/
+private def ReserveExitsStart (config : Config) (preset : Preset) (fork : Base.Fork) : Prop :=
+  ∀ {s t : BeaconState preset fork} {index : ValidatorIndex},
+    PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH s index = .ok (t, true) → ExitsStart s t
+
+private theorem blockKeeps_processWithdrawalRequest {electra : .pectra ≤ fork}
+    {request : WithdrawalRequest}
+    (reserveStarts : .pq ≤ fork → ReserveExitsStart config preset fork)
+    (computed : processWithdrawalRequest config state electra request = .ok after) :
     BlockKeeps state after := by
-  rcases withdrawalRequest_cases computed with rfl | ⟨_, _, accepted, exited⟩ |
-    ⟨_, _, _, _, withdrawn⟩
+  rcases withdrawalRequest_cases_atFork computed with rfl | ⟨pq, _, reserve⟩ |
+    ⟨_, _, accepted, exited⟩ | ⟨_, _, _, _, withdrawn⟩
   · exact BlockKeeps.refl _
+  · -- A reserve exit happens only from PQ, where its start is the named obligation.
+    exact ⟨stepKeeps_initiateReserveExit reserve, fun _ => reserveStarts pq reserve⟩
   · refine blockKeeps_initiateValidatorExit (fun v read _ => ?_) exited
     rw [getValidator_eq_ok_iff.mpr accepted.found] at read
     obtain rfl := Except.ok.inj read
-    -- The request is accepted only for a validator that is active.
-    exact activationLe_of_active (isActiveValidator_of_canRequest accepted.allowed)
+    -- The request is accepted only for a validator activated `SHARD_COMMITTEE_PERIOD` ago.
+    exact activationLe_of_canRequest accepted.allowed
   · exact blockKeeps_requestPartialWithdrawal withdrawn
 
 private theorem blockKeeps_queueExcessActiveBalance {electra : .pectra ≤ fork}
@@ -488,7 +617,9 @@ private theorem blockKeeps_processExecutionRequests {body : BeaconBlockBody pres
   obtain ⟨_, depositsOk, _, withdrawalsOk, consolidationsOk⟩ := computed
   exact (BlockKeeps.foldlM (fun _ _ _ ok => blockKeeps_processDepositRequest ok)
     depositsOk).trans <|
-    (BlockKeeps.foldlM (fun _ _ _ ok => blockKeeps_processWithdrawalRequest ok)
+    -- Before Gloas there is no reserve exit.
+    (BlockKeeps.foldlM (fun _ _ _ ok => blockKeeps_processWithdrawalRequest (fun pq => absurd
+      (Nat.lt_of_lt_of_le electra.2 (Nat.le_trans (by decide) pq)) (Nat.lt_irrefl _)) ok)
       withdrawalsOk).trans <|
     BlockKeeps.foldlM (fun _ _ _ ok => blockKeeps_processConsolidationRequest ok) consolidationsOk
 
@@ -557,27 +688,63 @@ private theorem blockKeeps_processBuilderExitRequest {gloas : .glamsterdam ≤ f
     obtain ⟨_, rfl⟩ := setBuilder_ok set
     exact BlockKeeps.of_validators
 
-private theorem blockKeeps_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
+/-- From PQ, an exit request keeps the state, exits a reserve validator, or exits another one.
+
+The other one is a validator that may make a request. -/
+private theorem voluntaryExitRequest_cases_atFork {pq : .pq ≤ fork}
+    {request : VoluntaryExitRequest}
+    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
+    after = state ∨
+      (∃ i, PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH state i = .ok (after, true)) ∨
+      ∃ i v, getValidator state i = .ok v ∧ canRequest config state v = .ok true ∧
+        initiateValidatorExit config state i = .ok after := by
+  unfold processVoluntaryExitRequest at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  repeat' split at computed
+  all_goals try first
+    | (cases computed; done)
+    | (cases computed; exact .inl rfl)
+  · cases computed
+    rename_i ran exited
+    exact .inr (.inl ⟨_, (liftAccessor_ok.mp ran).trans
+      (congrArg Except.ok (Prod.ext rfl exited))⟩)
+  subst_vars
+  exact .inr (.inr ⟨_, _, liftAccessor_ok.mp ‹liftAccessor (getValidator _ _) = _›,
+    ‹canRequest _ _ _ = _›, liftAccessor_ok.mp computed⟩)
+
+/-- A step of the payload of a parent keeps activity, at every fork. -/
+private theorem stepKeeps_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
-    BlockKeeps state after := by
-  rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
-  · exact BlockKeeps.refl _
-  · have settledStep : BlockKeeps state settled := by
-      rw [settleParentPayment_eq settledOk]
-      exact BlockKeeps.of_validators
-    exact settledStep.trans <|
-      (BlockKeeps.foldlM (fun _ _ _ ok => blockKeeps_processDepositRequest ok) depositsOk).trans <|
-      (BlockKeeps.foldlM (fun _ _ _ ok => blockKeeps_processWithdrawalRequest ok)
-        withdrawalsOk).trans <|
-      (BlockKeeps.foldlM (fun _ _ _ ok => blockKeeps_processConsolidationRequest ok)
-        consolidationsOk).trans <|
-      (BlockKeeps.foldlM (fun _ _ _ ok => blockKeeps_processBuilderDepositRequest ok)
-        buildersOk).trans <|
-      (BlockKeeps.foldlM (fun _ _ _ ok => blockKeeps_processBuilderExitRequest ok) exitsOk).trans
-        BlockKeeps.of_validators
+    StepKeeps state after :=
+  processParentExecutionPayload_step_of StepKeeps StepKeeps.refl (fun one two => one.trans two)
+    (fun frame same => StepKeeps.of_validators (by rw [same]) frame.slot)
+    (fun ok => stepKeeps_processWithdrawalRequest ok)
+    (fun ok => (blockKeeps_processConsolidationRequest ok).1)
+    (fun ok => by
+      rcases voluntaryExitRequest_cases_atFork ok with rfl | ⟨_, reserve⟩ | ⟨_, _, _, _, exited⟩
+      · exact StepKeeps.refl _
+      · exact stepKeeps_initiateReserveExit reserve
+      · exact stepKeeps_initiateValidatorExit exited) computed
+
+private theorem blockKeeps_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
+    {body : BeaconBlockBody preset fork}
+    (reserveStarts : .pq ≤ fork → ReserveExitsStart config preset fork)
+    (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
+    BlockKeeps state after :=
+  processParentExecutionPayload_step_of BlockKeeps BlockKeeps.refl (fun one two => one.trans two)
+    (fun frame same => BlockKeeps.of_validators (by rw [same]) frame.slot)
+    (fun ok => blockKeeps_processWithdrawalRequest reserveStarts ok)
+    (fun ok => blockKeeps_processConsolidationRequest ok)
+    (fun {_ _} {pq} {_} ok => by
+      rcases voluntaryExitRequest_cases_atFork ok with rfl | ⟨_, reserve⟩ |
+        ⟨_, _, read, allowed, exited⟩
+      · exact BlockKeeps.refl _
+      · exact ⟨stepKeeps_initiateReserveExit reserve, fun _ => reserveStarts pq reserve⟩
+      · refine blockKeeps_initiateValidatorExit (fun v found _ => ?_) exited
+        obtain rfl := Except.ok.inj (found.symm.trans read)
+        -- An ordinary exit needs a request, so `SHARD_COMMITTEE_PERIOD` epochs of activation.
+        exact activationLe_of_canRequest allowed) computed
 
 private theorem blockKeeps_processBlockExecution {body : BeaconBlockBody preset fork}
     {bellatrix : .bellatrix ≤ fork}
@@ -726,12 +893,13 @@ private theorem blockKeeps_processOperations {body : BeaconBlockBody preset fork
     changes.trans requests
 
 private theorem blockKeeps_processBlock {block : BeaconBlock preset fork}
+    (reserveStarts : .pq ≤ fork → ReserveExitsStart config preset fork)
     (computed : processBlock config checks engine state block = .ok after) :
     BlockKeeps state after := by
   obtain ⟨_, last, started, operatedOk, -, synced⟩ := processBlock_operationsInput computed
   -- The steps before the operations, each of which keeps the relation.
   have head := started.step_of BlockKeeps BlockKeeps.refl (fun one two => one.trans two)
-    (fun _ ok => blockKeeps_processParentExecutionPayload ok)
+    (fun _ ok => blockKeeps_processParentExecutionPayload reserveStarts ok)
     (fun ok => blockKeeps_processBlockHeader ok) (fun _ ok => blockKeeps_processBlockExecution ok)
     (fun ok => blockKeeps_processRandao ok) (fun _ ok => blockKeeps_processEth1Data ok)
   -- From Altair the sync aggregate comes last.
@@ -746,8 +914,20 @@ private theorem blockKeeps_processBlock {block : BeaconBlock preset fork}
 
 theorem stepKeeps_processBlock {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
-    StepKeeps state after :=
-  (blockKeeps_processBlock computed).1
+    StepKeeps state after := by
+  obtain ⟨_, last, started, operatedOk, -, synced⟩ := processBlock_operationsInput computed
+  -- Activity needs no fact about the exits, so a reserve exit at PQ keeps it too.
+  have head := started.step_of StepKeeps StepKeeps.refl (fun one two => one.trans two)
+    (fun _ ok => stepKeeps_processParentExecutionPayload ok)
+    (fun ok => (blockKeeps_processBlockHeader ok).1)
+    (fun _ ok => (blockKeeps_processBlockExecution ok).1)
+    (fun ok => (blockKeeps_processRandao ok).1) (fun _ ok => (blockKeeps_processEth1Data ok).1)
+  have tail : StepKeeps last after := by
+    split at synced
+    · exact (blockKeeps_processSyncAggregate synced).1
+    · cases synced
+      exact StepKeeps.refl _
+  exact head.trans <| (blockKeeps_processOperations operatedOk).1.trans tail
 
 /-! ## The steps of an epoch -/
 
@@ -774,7 +954,7 @@ private theorem blockKeeps_processInactivityUpdates {altair : .altair ≤ fork}
 
 An activation goes to an epoch after the fixed epoch, and only from the far future. -/
 private theorem blockKeeps_updateRegistryEntryElectra {activationEpoch : Epoch} {index : Nat}
-    (later :
+    (later : fork < .pq →
       (getCurrentEpoch state).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < activationEpoch.toNat)
     (computed : updateRegistryEntryElectra config activationEpoch state index = .ok after) :
     BlockKeeps state after := by
@@ -795,27 +975,30 @@ private theorem blockKeeps_updateRegistryEntryElectra {activationEpoch : Epoch} 
       simpa [getValidator_eq_getValidatorAt, indexEq] using found
     obtain rfl := Except.ok.inj (read.symm.trans same)
     simp only [Bool.and_eq_true] at active
-    exact activationLe_of_active active.1
+    exact activationLe_of_active (isActiveValidator_of_atFork active.1)
   split at computed
   · rename_i eligible
-    simp only [isEligibleForActivation, Bool.and_eq_true, beq_iff_eq] at eligible
+    simp only [isEligibleForActivation, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at eligible
     -- Neither the far-future epoch nor the new one is at or before the fixed epoch.
     exact blockKeeps_setValidatorAt found (liftAccessor_ok.mp computed)
       (fun _ le => isActiveValidator_eq_of_activation
-        (.inl eligible.2) (activityFixedEpoch_lt_of_toNat_lt later) le)
+        (.inl eligible.2.2) (activityFixedEpoch_lt_of_toNat_lt (later eligible.1)) le)
       (fun far assigned => absurd far assigned)
   · simp only [pure, Except.pure, Except.ok.injEq] at computed
     exact computed ▸ BlockKeeps.refl _
 
-private theorem blockKeeps_processRegistryUpdates
+/-- Before PQ, registry updates keep the slot, activity through the fixed epoch, and exit starts.
+
+From PQ the refill can move a replaced signer's activation into the future, so they need not. -/
+private theorem blockKeeps_processRegistryUpdates (beforePq : fork < .pq)
     (computed : processRegistryUpdates config state = .ok after) : BlockKeeps state after := by
   have grows := (frame_processRegistryUpdates computed).registryGrows
   by_cases electra : Fork.pectra ≤ fork
   · -- Each step keeps the slot, so the activation epoch stays after the fixed epoch.
-    refine (processRegistryUpdates_invariant_of_electra electra
+    refine (processRegistryUpdates_invariant_of_electra electra beforePq
       (fun middle => BlockKeeps state middle ∧ middle.slot = state.slot)
       (fun _ activationOk middle _ next before ok => ⟨before.1.trans
-        (blockKeeps_updateRegistryEntryElectra ?_ ok),
+        (blockKeeps_updateRegistryEntryElectra (fun _ => ?_) ok),
         (frame_updateRegistryEntryElectra ok).slot.trans before.2⟩)
       ⟨BlockKeeps.refl state, rfl⟩ computed).1
     -- An activation lands at the first epoch it may take, `MAX_SEED_LOOKAHEAD + 1` epochs on.
@@ -828,12 +1011,12 @@ private theorem blockKeeps_processRegistryUpdates
       (activeStep_processRegistryUpdates (Nat.lt_of_not_le electra) computed),
       fun h => absurd h electra⟩
 
-/-- Registry updates keep the slot and activity through the fixed epoch.
+/-- Before PQ, registry updates keep the slot and activity through the fixed epoch.
 
 They do not shrink the registry. -/
-theorem stepKeeps_processRegistryUpdates
+theorem stepKeeps_processRegistryUpdates_of_beforePq (beforePq : fork < .pq)
     (computed : processRegistryUpdates config state = .ok after) : StepKeeps state after :=
-  (blockKeeps_processRegistryUpdates computed).1
+  (blockKeeps_processRegistryUpdates beforePq computed).1
 
 /-- Each validator of the later state has the exit epoch of the one at its index before. -/
 private def ExitsSame {f g : Fork} (state : BeaconState preset f) (after : BeaconState preset g) :
@@ -882,21 +1065,27 @@ private theorem blockKeeps_processEffectiveBalanceUpdates
     (activeStep_processEffectiveBalanceUpdates computed),
     fun _ => ExitsStart.of_same (exitsSame_processEffectiveBalanceUpdates computed)⟩
 
-private theorem blockKeeps_processEpochAltair {altair : .altair ≤ fork}
+/-- Before PQ, the epoch step from Altair keeps activity through the fixed epoch and exit starts.
+
+From PQ its registry updates can move a replaced signer's activation into the future. -/
+private theorem blockKeeps_processEpochAltair {altair : .altair ≤ fork} (beforePq : fork < .pq)
     (computed : processEpochAltair config checks state altair = .ok after) :
     BlockKeeps state after := by
+  have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt beforePq
   rw [processEpochAltair_eq_run] at computed
   apply (EpochTrace.run_ok_iff.mp computed).transport BlockKeeps BlockKeeps.refl
     (fun a b => a.trans b)
   intro k _ a b ok
   have edge := EpochStage.action_cases.mp ok
-  cases k <;> simp only [EpochStage.Edge, altair, ↓reduceDIte] at edge
+  cases k <;> simp only [EpochStage.Edge, altair, beforePq, notPq, and_self, ↓reduceDIte] at edge
   · exact blockKeeps_processJustificationAndFinalization edge
   · exact blockKeeps_processInactivityUpdates edge
   · exact BlockKeeps.of_step (frame_processRewardsAndPenalties edge).registryGrows
       (activeStep_processRewardsAndPenalties edge)
       (congrArg (·.validators.data) (processRewardsAndPenalties_frame edge))
-  · exact blockKeeps_processRegistryUpdates edge
+  -- The reserve rewards run only from PQ.
+  · exact edge ▸ BlockKeeps.refl _
+  · exact blockKeeps_processRegistryUpdates beforePq edge
   · exact BlockKeeps.of_step (frame_processSlashings edge).registryGrows
       (activeStep_processSlashings edge)
       (congrArg (·.validators.data) (processSlashings_frame edge))
@@ -906,7 +1095,8 @@ private theorem blockKeeps_processEpochAltair {altair : .altair ≤ fork}
         (congrArg (·.validators.data) (processEth1DataReset_frame edge))
     · exact edge ▸ BlockKeeps.refl _
   · split at edge
-    · exact processPendingDeposits_of BlockKeeps BlockKeeps.refl (fun one two => one.trans two)
+    · rw [processPendingDepositsAtFork_of_before _ _ _ _ beforePq] at edge
+      exact processPendingDeposits_of BlockKeeps BlockKeeps.refl (fun one two => one.trans two)
         (fun applied => blockKeeps_applyPendingDeposit applied)
         (fun _ _ _ => BlockKeeps.of_validators) edge
     · exact edge ▸ BlockKeeps.refl _
@@ -950,16 +1140,18 @@ private theorem blockKeeps_processEpochAltair {altair : .altair ≤ fork}
       obtain ⟨_, _, _, _, rfl⟩ := edge
       exact BlockKeeps.of_validators
     · exact edge ▸ BlockKeeps.refl _
+  -- The expiry of preregistrations runs only from PQ.
+  · exact edge ▸ BlockKeeps.refl _
 
-/-- The epoch step keeps activity up to the current epoch plus `MAX_SEED_LOOKAHEAD`.
+/-- Before PQ, the epoch step keeps activity up to the current epoch plus `MAX_SEED_LOOKAHEAD`.
 
-That holds at every fork. -/
-theorem activeKept_processEpoch
+From PQ the refill can move a replaced signer's activation into the future. -/
+theorem activeKept_processEpoch_of_beforePq (beforePq : fork < .pq)
     (computed : processEpoch config checks state = .ok after) :
     ActiveKept (activityFixedEpoch state) state after := by
   by_cases altair : Fork.altair ≤ fork
   · rw [processEpoch_of_altair altair] at computed
-    exact (blockKeeps_processEpochAltair computed).1.2.2
+    exact (blockKeeps_processEpochAltair beforePq computed).1.2.2
   · exact activeKept_processEpoch_of_lt_altair (Nat.lt_of_not_le altair) computed
 
 /-- The epoch step never shrinks the registry. -/
@@ -977,7 +1169,7 @@ private theorem processEpoch_registryGrows
 It keeps activity. -/
 private theorem advanceSlot_kept (computed : advanceSlot config checks state = .ok after) :
     state.validators.data.size ≤ after.validators.data.size ∧
-      ActiveKept (activityFixedEpoch state) state after := by
+      (fork < .pq → ActiveKept (activityFixedEpoch state) state after) := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
   obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
   -- The slot step writes neither the registry nor the slot.
@@ -987,13 +1179,14 @@ private theorem advanceSlot_kept (computed : advanceSlot config checks state = .
   have first : ActiveKept (activityFixedEpoch state) state run.cached :=
     ActiveKept.of_validators (by rw [validators]) _
   suffices kept : run.cached.validators.data.size ≤ run.epoched.validators.data.size ∧
-      ActiveKept (activityFixedEpoch run.cached) run.cached run.epoched by
-    refine ⟨validators ▸ kept.1, first.trans ?_⟩
-    exact (epoch ▸ kept.2).trans (ActiveKept.of_validators rfl _)
+      (fork < .pq → ActiveKept (activityFixedEpoch run.cached) run.cached run.epoched) by
+    refine ⟨validators ▸ kept.1, fun beforePq => first.trans ?_⟩
+    exact (epoch ▸ kept.2 beforePq).trans (ActiveKept.of_validators rfl _)
   obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
-  · exact ⟨processEpoch_registryGrows epochedOk, activeKept_processEpoch epochedOk⟩
+  · exact ⟨processEpoch_registryGrows epochedOk,
+      fun beforePq => activeKept_processEpoch_of_beforePq beforePq epochedOk⟩
   · rw [same]
-    exact ⟨Nat.le_refl _, ActiveKept.refl _ _⟩
+    exact ⟨Nat.le_refl _, fun _ => ActiveKept.refl _ _⟩
 
 /-- One slot never shrinks the registry. -/
 theorem advanceSlot_registryGrows (computed : advanceSlot config checks state = .ok after) :
@@ -1668,7 +1861,7 @@ private theorem beforeVotes_attestationsStart {engine : ExecutionEngine preset f
     BeforeVotes state first :=
   (started.step_of BeforeVotes BeforeVotes.refl BeforeVotes.trans
     (fun _ ok => BeforeVotes.of_mixes (frame_processParentExecutionPayload ok)
-      ((blockKeeps_processParentExecutionPayload ok).1)
+      (stepKeeps_processParentExecutionPayload ok)
       (payloadInputs_processParentExecutionPayload ok).randaoMixes
       (marksKept_processParentExecutionPayload ok))
     beforeVotes_processBlockHeader
@@ -1730,11 +1923,13 @@ theorem processBlock_attestationSplit
     fun _ member => getAttestingIndices_attestationsStart apart started proposers slashings
       attested (Array.mem_toList_iff.mpr member), attested, tail⟩
 
-/-- One slot keeps activity up to the current epoch plus `MAX_SEED_LOOKAHEAD`, at every fork. -/
-theorem activeKept_advanceSlot
+/-- Before PQ, one slot keeps activity up to the current epoch plus `MAX_SEED_LOOKAHEAD`.
+
+At PQ an epoch may refill a replaced signer with a later activation epoch. -/
+theorem activeKept_advanceSlot_of_beforePq (beforePq : fork < .pq)
     (computed : advanceSlot config checks state = .ok after) :
     ActiveKept (activityFixedEpoch state) state after :=
-  (advanceSlot_kept computed).2
+  (advanceSlot_kept computed).2 beforePq
 
 /-- An upgrade that ends before PQ keeps activity in each epoch up to the current epoch plus
 `MAX_SEED_LOOKAHEAD`.
@@ -1780,6 +1975,28 @@ theorem activeKept_upgradeNext {pre : ForkedBeaconState preset}
     simp only [upgradeNext] at computed
     cases computed
 
+/-- An upgrade that reaches PQ is the upgrade to PQ of a Heze state. -/
+private theorem upgradeNext_pq_cases {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (computed : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork) :
+    ∃ (state : BeaconState preset .hegota) (upgraded : BeaconState preset .pq),
+      pre = ⟨.hegota, state⟩ ∧ post.val = ⟨.pq, upgraded⟩ ∧
+        upgradeToPq config state = .ok upgraded := by
+  obtain ⟨fork, state⟩ := pre
+  cases fork
+  case hegota =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    exact ⟨state, _, rfl, rfl, upgraded⟩
+  case pq =>
+    simp only [upgradeNext] at computed
+    cases computed
+  all_goals
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    first
+      | (obtain ⟨_, -, rfl⟩ := computed; exact absurd pq (by dsimp only; decide))
+      | cases computed
+
 /-- The upgrade to PQ starts from Heze, and gives each validator the epochs of its role.
 
 At each index, `upgradePqValidator` keeps a signer, and makes a registered validator that does not
@@ -1794,20 +2011,10 @@ theorem upgradeNext_validators_of_pq {pre : ForkedBeaconState preset}
       computeValidators config.MAX_ACTIVE_VALIDATORS
         config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY state =
         .ok post.val.state.validators.data := by
-  obtain ⟨fork, state⟩ := pre
-  cases fork
-  case hegota =>
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, upgraded, rfl⟩ := computed
-    exact ⟨state, rfl, upgradeToPq_validators upgraded⟩
-  case pq =>
-    simp only [upgradeNext] at computed
-    cases computed
-  all_goals
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-    first
-      | (obtain ⟨_, -, rfl⟩ := computed; exact absurd pq (by dsimp only; decide))
-      | cases computed
+  obtain ⟨state, upgraded, rfl, reached, ok⟩ := upgradeNext_pq_cases computed pq
+  refine ⟨state, rfl, ?_⟩
+  rw [reached]
+  exact upgradeToPq_validators ok
 
 /-- One step of a chain never shrinks the registry, nor moves the current epoch back.
 
@@ -1848,7 +2055,9 @@ private theorem chainStep_kept {forked after : ForkedBeaconState preset}
     have epoch : getCurrentEpoch after.state = getCurrentEpoch advanced := by
       simp only [getCurrentEpoch, slot]
     exact ⟨Nat.le_trans advancedGrows grows,
-      fun beforePq => advancedActive.trans ((active beforePq).mono
+      fun beforePq => (advancedActive (Nat.lt_of_le_of_lt
+        (processUpgrades_fork_le (forked := ⟨_, advanced⟩) upgraded)
+        beforePq)).trans ((active beforePq).mono
         (activityFixedEpoch_mono later)), epoch ▸ later⟩
   | @block _ blockState _ engine signed validateResult computed =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps computed
@@ -1982,29 +2191,267 @@ theorem upgradeNext_validators_of_electra {pre : ForkedBeaconState preset}
     simp only [upgradeNext] at computed
     cases computed
 
-/-- From Electra, a chain step assigns an exit only to a validator activated by its start epoch. -/
+/-! ## Exits through a block at every fork -/
+
+/-- Each exit that a step of one fork assigns is of a validator activated by its start.
+
+From PQ it may also be of a validator with no activation epoch, which a reserve exit assigns. -/
+private def ExitsOr (state after : BeaconState preset fork) : Prop :=
+  ∀ (i : Nat) (v w : Validator), state.validators.data[i]? = some v →
+    after.validators.data[i]? = some w → v.exitEpoch = FAR_FUTURE_EPOCH →
+      w.exitEpoch ≠ FAR_FUTURE_EPOCH →
+        v.activationEpoch ≤ getCurrentEpoch state ∨
+          (Fork.pq ≤ fork ∧ v.activationEpoch = FAR_FUTURE_EPOCH)
+
+/-- A step of a block keeps the slot and the activation epochs, and assigns exits as `ExitsOr`
+states. -/
+private structure BlockExits (state after : BeaconState preset fork) : Prop where
+  slot : after.slot = state.slot
+  marks : MarksKept state after
+  exits : ExitsOr state after
+
+private theorem BlockExits.refl (state : BeaconState preset fork) : BlockExits state state :=
+  ⟨rfl, MarksKept.refl state, fun _ _ _ found read far assigned => by
+    obtain rfl := Option.some.inj (found.symm.trans read)
+    exact absurd far assigned⟩
+
+private theorem BlockExits.trans {first second third : BeaconState preset fork}
+    (one : BlockExits first second) (two : BlockExits second third) : BlockExits first third := by
+  refine ⟨two.slot.trans one.slot, one.marks.trans two.marks,
+    fun i v w found read far assigned => ?_⟩
+  obtain ⟨z, middle, activation, -⟩ := one.marks i v found
+  by_cases still : z.exitEpoch = FAR_FUTURE_EPOCH
+  · have epoch : getCurrentEpoch second = getCurrentEpoch first := by
+      simp only [getCurrentEpoch, one.slot]
+    -- The middle record has the activation epoch of the first.
+    rcases two.exits i z w middle read still assigned with le | ⟨pq, unset⟩
+    · exact .inl (activation ▸ epoch ▸ le)
+    · exact .inr ⟨pq, activation ▸ unset⟩
+  · exact one.exits i v z found middle far still
+
+private theorem BlockExits.foldlM {α ε : Type} {step : BeaconState preset fork → α → Except ε _}
+    (keeps : ∀ s x s', step s x = .ok s' → BlockExits s s') {items : List α}
+    {state after : BeaconState preset fork}
+    (computed : items.foldlM step state = .ok after) : BlockExits state after :=
+  foldlM_ok_invariant (BlockExits state) (fun _ _ _ before ok => before.trans (keeps _ _ _ ok))
+    (BlockExits.refl state) computed
+
+/-- From Electra, a step that keeps activity and starts exits only of activated validators assigns
+exits as `ExitsOr` states. -/
+private theorem BlockExits.of_blockKeeps (electra : .pectra ≤ fork) (keeps : BlockKeeps state after)
+    (marks : MarksKept state after) : BlockExits state after :=
+  ⟨keeps.1.2.1, marks, fun i v w found read far assigned =>
+    .inl (keeps.2 electra i v w found read far assigned)⟩
+
+/-- From PQ, a full exit of a reserve validator assigns an exit to a validator with no activation
+epoch. -/
+private theorem blockExits_initiateReserveExit (pq : .pq ≤ fork) {forkEpoch : Epoch}
+    {index : ValidatorIndex}
+    (computed : PqDeposits.initiateReserveExit forkEpoch state index = .ok (after, true)) :
+    BlockExits state after := by
+  have slot := (stepKeeps_initiateReserveExit computed).2.1
+  unfold PqDeposits.initiateReserveExit at computed
+  obtain ⟨old, found, computed⟩ := bind_ok_iff.mp computed
+  dsimp only at computed
+  split at computed
+  · rename_i guard
+    simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
+      Prod.mk.injEq] at computed
+    obtain ⟨_, _, _, set, rfl, _⟩ := computed
+    -- An exit before the current epoch, or a seat, would put the validator out of the reserve.
+    have far : old.activationEpoch = FAR_FUTURE_EPOCH := by
+      simp only [PqDeposits.reserve, isReserveValidator, PqDeposits.hasSeatValidator,
+        hasSeatValidator, PqDeposits.replaced, Bool.and_eq_true, Bool.not_eq_true',
+        decide_eq_false_iff_not] at guard
+      obtain ⟨⟨reserve, seat⟩, notReplaced⟩ := guard
+      simp only [notReplaced, ↓reduceIte] at reserve seat
+      split at seat <;> simp_all
+      simp only [UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le, ← UInt64.toNat_inj] at *
+      omega
+    refine ⟨slot, MarksKept.setValidator found set rfl rfl, ?_⟩
+    rw [setValidator_eq_setValidatorAt] at set
+    rw [getValidator_eq_getValidatorAt] at found
+    obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
+    have oldEq : state.validators.data[index.toNat] = old := by
+      simpa [getValidatorAt, inside] using found
+    intro j v w read later unset assigned
+    by_cases same : j = index.toNat
+    · subst same
+      obtain rfl : v = old := by simpa [Array.getElem?_eq_getElem inside, oldEq] using read.symm
+      exact .inr ⟨pq, far⟩
+    · have kept : w = v := by
+        simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+          Array.getElem?_set, Ne.symm same, ↓reduceIte] at later
+        exact Option.some.inj (later.symm.trans read)
+      exact absurd (kept ▸ unset) assigned
+  · cases computed
+
+private theorem blockExits_processWithdrawalRequest {electra : .pectra ≤ fork}
+    {request : WithdrawalRequest}
+    (computed : processWithdrawalRequest config state electra request = .ok after) :
+    BlockExits state after := by
+  rcases withdrawalRequest_cases_atFork computed with rfl | ⟨pq, _, reserve⟩ |
+    ⟨_, _, accepted, exited⟩ | ⟨_, _, _, _, withdrawn⟩
+  · exact BlockExits.refl _
+  · exact blockExits_initiateReserveExit pq reserve
+  · refine BlockExits.of_blockKeeps electra
+      (blockKeeps_initiateValidatorExit (fun v read _ => ?_) exited)
+      (marksKept_initiateValidatorExit exited)
+    rw [getValidator_eq_ok_iff.mpr accepted.found] at read
+    obtain rfl := Except.ok.inj read
+    exact activationLe_of_canRequest accepted.allowed
+  · exact BlockExits.of_blockKeeps electra (blockKeeps_requestPartialWithdrawal withdrawn)
+      (marksKept_requestPartialWithdrawal withdrawn)
+
+private theorem blockExits_processVoluntaryExitRequest {pq : .pq ≤ fork}
+    {request : VoluntaryExitRequest}
+    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
+    BlockExits state after := by
+  have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
+  rcases voluntaryExitRequest_cases_atFork computed with rfl | ⟨_, reserve⟩ |
+    ⟨_, _, read, allowed, exited⟩
+  · exact BlockExits.refl _
+  · exact blockExits_initiateReserveExit pq reserve
+  · refine BlockExits.of_blockKeeps electra
+      (blockKeeps_initiateValidatorExit (fun v found _ => ?_) exited)
+      (marksKept_initiateValidatorExit exited)
+    obtain rfl := Except.ok.inj (found.symm.trans read)
+    exact activationLe_of_canRequest allowed
+
+private theorem blockExits_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
+    {body : BeaconBlockBody preset fork}
+    (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
+    BlockExits state after :=
+  have electra : .pectra ≤ fork := Nat.le_trans (by decide) gloas
+  processParentExecutionPayload_step_of BlockExits BlockExits.refl (fun one two => one.trans two)
+    (fun frame same => ⟨frame.slot, MarksKept.of_data (by rw [same]),
+      fun _ _ _ found read far assigned => by
+        rw [same] at read
+        obtain rfl := Option.some.inj (found.symm.trans read)
+        exact absurd far assigned⟩)
+    (fun ok => blockExits_processWithdrawalRequest ok)
+    (fun ok => BlockExits.of_blockKeeps electra (blockKeeps_processConsolidationRequest ok)
+      (marksKept_processConsolidationRequest ok))
+    (fun ok => blockExits_processVoluntaryExitRequest ok) computed
+
+/-- From Electra, a block assigns exits as `ExitsOr` states, at every fork. -/
+private theorem blockExits_processBlock (electra : .pectra ≤ fork) {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state block = .ok after) :
+    BlockExits state after := by
+  obtain ⟨_, last, started, operatedOk, -, synced⟩ := processBlock_operationsInput computed
+  -- Only the parent payload runs requests that may exit a reserve validator.
+  have head := started.step_of BlockExits BlockExits.refl (fun one two => one.trans two)
+    (fun _ ok => blockExits_processParentExecutionPayload ok)
+    (fun ok => BlockExits.of_blockKeeps electra (blockKeeps_processBlockHeader ok)
+      (marksKept_processBlockHeader ok))
+    (fun _ ok => BlockExits.of_blockKeeps electra (blockKeeps_processBlockExecution ok)
+      (marksKept_processBlockExecution ok))
+    (fun ok => BlockExits.of_blockKeeps electra (blockKeeps_processRandao ok)
+      (marksKept_processRandao ok))
+    (fun _ ok => BlockExits.of_blockKeeps electra (blockKeeps_processEth1Data ok)
+      (marksKept_processEth1Data ok))
+  have tail : BlockExits last after := by
+    split at synced
+    · exact BlockExits.of_blockKeeps electra (blockKeeps_processSyncAggregate synced)
+        (by obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced; exact MarksKept.of_data)
+    · cases synced
+      exact BlockExits.refl _
+  exact head.trans <| (BlockExits.of_blockKeeps electra (blockKeeps_processOperations operatedOk)
+    (marksKept_processOperations operatedOk)).trans tail
+
+/-- From Electra, a chain step assigns an exit to a validator in one of three ways.
+
+The validator is activated by the start epoch of the step.
+
+Or the step upgrades to PQ, and the upgrade gives the exit to a validator that neither signs nor
+registers. The record is that of the Heze state that enters the upgrade, which has no exit.
+
+Or from PQ the validator has no activation epoch, as a full exit of a reserve validator needs.
+
+A validator not activated by the start epoch may still have an activation scheduled later. -/
 theorem ChainStep.exit_assigned_activated {forked after : ForkedBeaconState preset}
     (electra : .pectra ≤ forked.fork) (step : ChainStep config checks forked after)
     {i : Nat} {v w : Validator} (before : forked.state.validators.data[i]? = some v)
     (later : after.state.validators.data[i]? = some w) (unset : v.exitEpoch = FAR_FUTURE_EPOCH)
     (set : w.exitEpoch ≠ FAR_FUTURE_EPOCH) :
-    v.activationEpoch ≤ getCurrentEpoch forked.state := by
-  have starts : ExitsStart forked.state after.state := by
-    cases step with
-    | slot computed =>
-      obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
-      have same := processUpgrades_induction
-        (property := fun upgraded => .pectra ≤ upgraded.fork ∧
-          upgraded.state.validators.data = advanced.validators.data)
-        (fun {pre post} ⟨kept, validators⟩ stepOk => ⟨Nat.le_trans kept (Nat.le_of_lt post.2),
-          (upgradeNext_validators_of_electra kept stepOk).trans validators⟩)
-        (forked := (⟨_, advanced⟩ : ForkedBeaconState preset)) ⟨electra, rfl⟩ upgraded
-      exact ExitsStart.of_data_right (exitsStart_advanceSlot electra advancedOk) same.2
-    | block engine signed validateResult computed =>
-      obtain ⟨run, rfl⟩ := applySignedBlock_steps computed
-      have blockOk := run.processedOk
-      exact (blockKeeps_processBlock blockOk).2 electra
-  exact starts i v w before later unset set
+    v.activationEpoch ≤ getCurrentEpoch forked.state ∨
+      (∃ (heze : BeaconState preset .hegota) (upgraded : BeaconState preset .pq) (u : Validator),
+        forked.fork < .pq ∧ after = ⟨.pq, upgraded⟩ ∧ upgradeToPq config heze = .ok upgraded ∧
+          heze.validators.data[i]? = some u ∧ u.exitEpoch = FAR_FUTURE_EPOCH ∧
+          (pqRegisteredIndices heze).contains i = false ∧
+          (pqSignerIndices config.MAX_ACTIVE_VALIDATORS heze
+            (pqRegisteredIndices heze)).contains i = false) ∨
+      (.pq ≤ forked.fork ∧ v.activationEpoch = FAR_FUTURE_EPOCH) := by
+  cases step with
+  | slot computed =>
+    obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
+    have starts := exitsStart_advanceSlot electra advancedOk
+    -- Before PQ the upgrades keep the registry; the upgrade to PQ is the last one.
+    have reached := processUpgrades_induction
+      (property := fun upgraded =>
+        (forked.fork ≤ upgraded.fork ∧ .pectra ≤ upgraded.fork ∧
+          upgraded.state.validators.data = advanced.validators.data) ∨
+        ∃ (heze : BeaconState preset .hegota) (post : BeaconState preset .pq),
+          forked.fork ≤ .hegota ∧ upgraded = ⟨.pq, post⟩ ∧ upgradeToPq config heze = .ok post ∧
+            heze.validators.data = advanced.validators.data)
+      (fun {pre post} holds stepOk => by
+        rcases holds with ⟨grows, kept, validators⟩ | ⟨_, _, _, rfl, -, -⟩
+        · by_cases beforePq : post.val.fork < .pq
+          · exact .inl ⟨Nat.le_trans grows (Nat.le_of_lt post.2),
+              Nat.le_trans kept (Nat.le_of_lt post.2),
+              (upgradeNext_validators_of_electra kept stepOk beforePq).trans validators⟩
+          · obtain ⟨heze, done, rfl, reachedEq, ok⟩ :=
+              upgradeNext_pq_cases stepOk (Nat.le_of_not_lt beforePq)
+            exact .inr ⟨heze, done, grows, reachedEq, ok, validators⟩
+        · simp only [upgradeNext] at stepOk
+          cases stepOk)
+      (forked := (⟨_, advanced⟩ : ForkedBeaconState preset))
+      (.inl ⟨Nat.le_refl _, electra, rfl⟩) upgraded
+    rcases reached with ⟨-, -, validators⟩ | ⟨heze, post, early, rfl, ok, validators⟩
+    · -- The registry is that of the advanced state, whose exits start from activity.
+      rw [validators] at later
+      exact .inl (starts i v w before later unset set)
+    -- The upgrade to PQ gives each index the record of its role.
+    have computedOk := upgradeToPq_validators ok
+    obtain ⟨size, roles⟩ := computeValidators_spec computedOk
+    have outside : i < post.validators.data.size := (Array.getElem?_eq_some_iff.mp later).1
+    have inside : i < heze.validators.data.size := size ▸ outside
+    have wEq : post.validators.data[i] = w := (Array.getElem?_eq_some_iff.mp later).2
+    have role := roles i inside (by simpa using outside)
+    dsimp only at role
+    have read : advanced.validators.data[i]? = some heze.validators.data[i] := by
+      rw [← validators]
+      exact Array.getElem?_eq_getElem inside
+    by_cases still : heze.validators.data[i].exitEpoch = FAR_FUTURE_EPOCH
+    · -- Only an unregistered validator that does not sign gets an exit.
+      have written := upgradePqValidator_eq role
+      rw [wEq] at written
+      refine .inr (.inl ⟨heze, post, _, Nat.lt_of_le_of_lt early (by decide), rfl, ok,
+        Array.getElem?_eq_getElem inside, still, ?_, ?_⟩)
+      all_goals
+        revert written
+        split
+        · intro written
+          exact absurd (written ▸ still) set
+        split
+        · intro written
+          exact absurd (written ▸ still) set
+        split
+        · intro written
+          exact absurd (written ▸ still) set
+      · rename_i _ registered _
+        intro _
+        simpa using registered
+      · rename_i signer _ _
+        intro _
+        simpa using signer
+    · exact .inl (starts i v _ before read unset still)
+  | block engine signed validateResult computed =>
+    obtain ⟨run, rfl⟩ := applySignedBlock_steps computed
+    rcases (blockExits_processBlock electra run.processedOk).exits i v w before later unset set
+      with le | ⟨pq, far⟩
+    · exact .inl le
+    · exact .inr (.inr ⟨pq, far⟩)
 
 /-! ## Activity through block operations -/
 
@@ -2080,7 +2527,7 @@ theorem activeStep_processWithdrawalRequest {electra : .pectra ≤ fork}
     {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config state electra request = .ok after) :
     ActiveStep state after :=
-  (blockKeeps_processWithdrawalRequest computed).1.2
+  (stepKeeps_processWithdrawalRequest computed).2
 
 /-- A consolidation request keeps the slot and activity. -/
 theorem activeStep_processConsolidationRequest {electra : .pectra ≤ fork}
