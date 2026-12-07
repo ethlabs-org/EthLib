@@ -46,11 +46,14 @@ def runDeltas {preset : Preset} {fork : Fork} (config : Config) (component : Str
   if altair : .altair ≤ fork then
     match component with
     | "source_deltas" =>
-      toResult none (getFlagIndexDeltas state altair ⟨TIMELY_SOURCE_FLAG_INDEX.toNat, by decide⟩)
+      toResult none
+        (getFlagIndexDeltas config state altair ⟨TIMELY_SOURCE_FLAG_INDEX.toNat, by decide⟩)
     | "target_deltas" =>
-      toResult none (getFlagIndexDeltas state altair ⟨TIMELY_TARGET_FLAG_INDEX.toNat, by decide⟩)
+      toResult none
+        (getFlagIndexDeltas config state altair ⟨TIMELY_TARGET_FLAG_INDEX.toNat, by decide⟩)
     | "head_deltas" =>
-      toResult none (getFlagIndexDeltas state altair ⟨TIMELY_HEAD_FLAG_INDEX.toNat, by decide⟩)
+      toResult none
+        (getFlagIndexDeltas config state altair ⟨TIMELY_HEAD_FLAG_INDEX.toNat, by decide⟩)
     | "inactivity_penalty_deltas" => toResult none (getInactivityPenaltyDeltas config state)
     | component => rejectArgument none s!"no deltas {component} at {fork.name}"
   else

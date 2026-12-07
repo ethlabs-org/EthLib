@@ -229,17 +229,19 @@ The increments are the balances divided by the effective balance increment, roun
 theorem getFlagIndexDeltas_getD {altair : .altair ≤ fork}
     {flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length} {rewards penalties : Array Gwei}
     (indexable : state.RegistryIndexable)
-    (computed : getFlagIndexDeltas state altair flagIndex = .ok (rewards, penalties)) :
-    ∃ participating participatingBalance total,
+    (computed : getFlagIndexDeltas config state altair flagIndex = .ok (rewards, penalties)) :
+    ∃ participating participatingBalance total baseTotal,
       getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
         (getPreviousEpoch state) = .ok participating ∧
       getTotalBalance state participating = .ok participatingBalance ∧
       getTotalActiveBalance state = .ok total ∧
+      -- From PQ the base reward reads the active and reserve balances together.
+      getBaseRewardTotal config state = .ok baseTotal ∧
       ∀ j (inside : j < state.validators.data.size), ∃ eligible,
         isEligibleValidator fork (getPreviousEpoch state) state.validators.data[j] = .ok eligible ∧
         -- A validator that is not eligible has no reward and no penalty.
         (eligible = false → rewards.getD j 0 = 0 ∧ penalties.getD j 0 = 0) ∧
-        (eligible = true → ∃ base, getBaseReward state total j.toUInt64 = .ok base ∧
+        (eligible = true → ∃ base, getBaseReward state baseTotal j.toUInt64 = .ok base ∧
           -- An eligible validator among the unslashed participants pays no penalty.
           --
           -- Its reward depends on the leak.
@@ -273,10 +275,10 @@ theorem getFlagIndexDeltas_getD {altair : .altair ≤ fork}
   have whole := computed
   simp only [getFlagIndexDeltas, bind_ok_iff, liftAccessor_ok] at computed
   obtain ⟨participating, participatingOk, participatingBalance, balanceOk, total, totalOk,
-    eligible, eligibleOk, folded⟩ := computed
+    baseTotal, baseTotalOk, eligible, eligibleOk, folded⟩ := computed
   obtain ⟨distinct, decided⟩ := getEligibleValidatorIndices_ok eligibleOk
-  refine ⟨participating, participatingBalance, total, participatingOk, balanceOk, totalOk,
-    fun j inside => ?_⟩
+  refine ⟨participating, participatingBalance, total, baseTotal, participatingOk, balanceOk,
+    totalOk, baseTotalOk, fun j inside => ?_⟩
   obtain ⟨isEligible, eligibleJ, named⟩ := decided j inside
   have small := toNat_toUInt64_of_indexable indexable inside
   -- Only the step of the validator itself changes its entries, and they start at zero.
@@ -299,8 +301,9 @@ theorem getFlagIndexDeltas_getD {altair : .altair ≤ fork}
     simp only [Array.getD_eq_getD_getElem?, small] at unset
     refine ⟨base, baseOk, fun present => ?_, fun absent => ?_⟩
     -- A participant's reward and penalty are the merged theorems on the set flag.
-    · obtain ⟨base', leak, baseOk', leakOk, reward⟩ :=
+    · obtain ⟨baseTotal', base', leak, baseTotalOk', baseOk', leakOk, reward⟩ :=
         getFlagIndexDeltas_reward indexable whole participatingOk balanceOk totalOk present
+      obtain rfl : baseTotal' = baseTotal := Except.ok.inj (baseTotalOk'.symm.trans baseTotalOk)
       obtain rfl : base' = base := Except.ok.inj (baseOk'.symm.trans baseOk)
       have penalty := getFlagIndexDeltas_present whole participatingOk present
         (by rw [small]; exact inside)
@@ -375,10 +378,11 @@ theorem addFlagDelta_getD_self_lt {flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.le
 /-- Each reward and each penalty of the flag deltas from Altair is below `2^58`. -/
 theorem getFlagIndexDeltas_getD_lt {altair : .altair ≤ fork}
     {flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length} {rewards penalties : Array Gwei}
-    (computed : getFlagIndexDeltas state altair flagIndex = .ok (rewards, penalties)) (j : Nat) :
+    (computed : getFlagIndexDeltas config state altair flagIndex = .ok (rewards, penalties))
+    (j : Nat) :
     (rewards.getD j 0).toNat < 2 ^ 58 ∧ (penalties.getD j 0).toNat < 2 ^ 58 := by
   simp only [getFlagIndexDeltas, bind_ok_iff, liftAccessor_ok] at computed
-  obtain ⟨_, -, _, -, _, -, eligible, eligibleOk, folded⟩ := computed
+  obtain ⟨_, -, _, -, _, -, _, -, eligible, eligibleOk, folded⟩ := computed
   -- Only the step of the validator at the position changes its entries, and they start at zero.
   have entry := foldlM_entry (entry := fun deltas : Array Gwei × Array Gwei =>
       (deltas.1.getD j 0, deltas.2.getD j 0)) (j := j)
@@ -1321,11 +1325,12 @@ Either they are all zero, or their sum is at most a bound.
 
 That bound comes from its base reward and its inactivity score. -/
 theorem penaltyEntries_le (altair : .altair ≤ fork) (indexable : state.RegistryIndexable)
-    (active : getTotalActiveBalance state = .ok total)
+    -- From PQ the base reward reads the active and reserve balances together.
+    (based : getBaseRewardTotal config state = .ok total)
     {source target head inactivity : Array Gwei × Array Gwei}
-    (sourceOk : getFlagIndexDeltas state altair ⟨0, by decide⟩ = .ok source)
-    (targetOk : getFlagIndexDeltas state altair ⟨1, by decide⟩ = .ok target)
-    (headOk : getFlagIndexDeltas state altair ⟨2, by decide⟩ = .ok head)
+    (sourceOk : getFlagIndexDeltas config state altair ⟨0, by decide⟩ = .ok source)
+    (targetOk : getFlagIndexDeltas config state altair ⟨1, by decide⟩ = .ok target)
+    (headOk : getFlagIndexDeltas config state altair ⟨2, by decide⟩ = .ok head)
     (inactivityOk : getInactivityPenaltyDeltas config state = .ok inactivity)
     {j : Nat} (inside : j < state.validators.data.size) :
     -- Either they are all zero, or the key is eligible and has a base reward at the total `T`.
@@ -1354,15 +1359,15 @@ theorem penaltyEntries_le (altair : .altair ≤ fork) (indexable : state.Registr
   obtain ⟨headRewards, headPenalties⟩ := head
   obtain ⟨inactivityRewards, inactivityPenalties⟩ := inactivity
   dsimp only
-  obtain ⟨sourced, _, total', -, -, totalOk, sourceFacts⟩ :=
+  obtain ⟨sourced, _, _, total', -, -, -, totalOk, sourceFacts⟩ :=
     getFlagIndexDeltas_getD (by exact indexable) sourceOk
-  obtain ⟨targeted, _, total'', -, -, totalOk', targetFacts⟩ :=
+  obtain ⟨targeted, _, _, total'', -, -, -, totalOk', targetFacts⟩ :=
     getFlagIndexDeltas_getD (by exact indexable) targetOk
-  obtain ⟨headed, _, total''', -, -, totalOk'', headFacts⟩ :=
+  obtain ⟨headed, _, _, total''', -, -, -, totalOk'', headFacts⟩ :=
     getFlagIndexDeltas_getD (by exact indexable) headOk
-  obtain rfl : total' = total := Except.ok.inj (totalOk.symm.trans active)
-  obtain rfl : total'' = total' := Except.ok.inj (totalOk'.symm.trans active)
-  obtain rfl : total''' = total'' := Except.ok.inj (totalOk''.symm.trans active)
+  obtain rfl : total' = total := Except.ok.inj (totalOk.symm.trans based)
+  obtain rfl : total'' = total' := Except.ok.inj (totalOk'.symm.trans based)
+  obtain rfl : total''' = total'' := Except.ok.inj (totalOk''.symm.trans based)
   obtain ⟨matching, matchingOk, inactivityFacts⟩ :=
     getInactivityPenaltyDeltas_getD_of_altair altair (by exact indexable) inactivityOk
   obtain ⟨eligible, eligibleOk, sourceNo, sourceYes⟩ := sourceFacts j inside

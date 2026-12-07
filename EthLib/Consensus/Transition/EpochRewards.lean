@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Participation
+public import EthLib.Consensus.Reserve
 public import EthLib.Consensus.Transition.EpochJustification
 public import EthLib.Consensus.Reserve
 
@@ -316,7 +317,7 @@ def addFlagDelta (state : BeaconState preset fork)
 /-- From Altair: the rewards and penalties of each validator for one participation flag.
 
 The flag is the one that the votes of the previous epoch set. -/
-def getFlagIndexDeltas (state : BeaconState preset fork) (altair : .altair ≤ fork)
+def getFlagIndexDeltas (config : Config) (state : BeaconState preset fork) (altair : .altair ≤ fork)
     (flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length) :
     Except TransitionError (Array Gwei × Array Gwei) := do
   let size := state.validators.data.size
@@ -325,11 +326,15 @@ def getFlagIndexDeltas (state : BeaconState preset fork) (altair : .altair ≤ f
     flagIndex.val.toUInt64 (getPreviousEpoch state))
   let participatingBalance ← liftAccessor (getTotalBalance state participating)
   let total ← liftAccessor (getTotalActiveBalance state)
+  -- From PQ the base reward reads the active and reserve balances together.
+  --
+  -- The share that set the flag stays over the active balance alone.
+  let baseTotal ← liftAccessor (getBaseRewardTotal config state)
   let increment := preset.EFFECTIVE_BALANCE_INCREMENT
   let zeros : Array Gwei := Array.replicate size 0
   -- Each eligible validator gets its reward or its penalty, with balances in whole increments.
   (← getEligibleValidatorIndices state).foldlM
-    (addFlagDelta state flagIndex (markIndices size participating) total
+    (addFlagDelta state flagIndex (markIndices size participating) baseTotal
       (participatingBalance / increment) (total / increment)) (zeros, zeros)
 
 /-- The sums of four lists of deltas, index by index, from left to right. -/
@@ -382,7 +387,7 @@ def processRewardsAndPenalties (config : Config) (state : BeaconState preset for
   -- From Altair the deltas of each flag, then those of inactivity, are applied in turn.
   else if altair : .altair ≤ fork then do
     let flagDeltas ← (List.finRange PARTICIPATION_FLAG_WEIGHTS.length).mapM
-      (getFlagIndexDeltas state altair)
+      (getFlagIndexDeltas config state altair)
     let inactivityDeltas ← getInactivityPenaltyDeltas config state
     (flagDeltas ++ [inactivityDeltas]).foldlM applyAllDeltas state
   -- Before Altair the deltas of each kind of vote are summed, then applied once.
