@@ -6,7 +6,7 @@
 # Build them with `uv sync --all-extras` and `uv run python -m pysetup.generate_specs --all-forks`.
 # Without it, every test of this module is skipped.
 # EthLib has no PQ dispatch yet, so its side of each state comparison is pending.
-# The configuration and the preset compare now.
+# The configuration and the preset compare now, and so does the withdrawal sweep at Heze.
 # Until EthLib has the preregistrations of EIP-8205, the preset comparison fails.
 
 import json
@@ -40,6 +40,10 @@ PENDING_TRANSITION = (
 PENDING_EXIT = (
     "pending dispatch: no export runs a PQ voluntary exit request (0x09); "
     "process_operation rejects fork 'pq' and has no voluntary_exit_request handler"
+)
+PENDING_SWEEP = (
+    "pending dispatch: process_operation rejects fork 'pq' ('no fork named pq'), "
+    "so the withdrawals step does not run on a PQ state"
 )
 PENDING_RESERVE = (
     "pending dispatch: getReserveValidatorIndices and getTotalReserveBalance "
@@ -260,6 +264,51 @@ EXITS: dict[str, dict[str, Any]] = {
 # Each has a signer for every slot, so the payload committees of PQ are filled.
 TRANSITIONS = ("inactive", "forced_exits")
 
+# The withdrawal sweep runs on one state of ten validators, at the upgrade epoch.
+# Each validator gives whether it registered, its credentials, effective balance and balance.
+# All start active from genesis, so the cap of 4 leaves 4 to 8 in the reserve and 9 frozen.
+# The effective balance caps the sweep at PQ, so a reserve validator above it has an excess.
+# Validator 6 is above its effective balance by exactly 1 gwei.
+GWEI = 10**9
+SWEEP_VALIDATORS = [
+    (True, "02", 64 * GWEI, 65 * GWEI),
+    (True, "01", 32 * GWEI, 33 * GWEI),
+    (True, "02", 64 * GWEI, 65 * GWEI),
+    (True, "02", 64 * GWEI, 64 * GWEI),
+    (True, "02", 32 * GWEI, 33 * GWEI),
+    (True, "02", 32 * GWEI, 32 * GWEI),
+    (True, "02", 32 * GWEI, 32 * GWEI + 1),
+    (True, "02", 31 * GWEI, 31 * GWEI + GWEI // 2),
+    (True, "01", 32 * GWEI, 33 * GWEI),
+    (False, "02", 32 * GWEI, 33 * GWEI),
+]
+SWEEP_MAX_ACTIVE = 4
+# Each window gives its fork, the validator index that the sweep starts from and the withdrawals.
+# Each expected withdrawal gives its validator index and amount.
+# The minimal preset sweeps at most 4 withdrawals, so a second window starts at 5.
+# The Heze windows are the control: there, no compounding validator withdraws below 2048 ETH.
+# "replaced" marks validator 2 as replaced after the upgrade, by a later eligibility epoch.
+SWEEP_WINDOWS: dict[str, dict[str, Any]] = {
+    "heze": {"fork": "hegota", "start": 0, "expected": [[1, GWEI], [8, GWEI]]},
+    "heze_from5": {"fork": "hegota", "start": 5, "expected": [[8, GWEI], [1, GWEI]]},
+    "pq": {
+        "fork": "pq",
+        "start": 0,
+        "expected": [[1, GWEI], [4, GWEI], [6, 1], [7, GWEI // 2]],
+    },
+    "pq_from5": {
+        "fork": "pq",
+        "start": 5,
+        "expected": [[6, 1], [7, GWEI // 2], [8, GWEI], [9, GWEI]],
+    },
+    "replaced": {
+        "fork": "pq",
+        "start": 0,
+        "replaced": 2,
+        "expected": [[1, GWEI], [2, GWEI], [4, GWEI], [6, 1]],
+    },
+}
+
 # The script that runs in the environment of the pinned specification.
 # It reads the cases as JSON on standard input, and writes the states and facts as JSON.
 DRIVER = r"""
@@ -384,6 +433,46 @@ for name in request["transitions"]:
         **facts(post_spec, state),
     }
 
+
+def entries(withdrawals):
+    return [
+        [int(w.index), int(w.validator_index), bytes(w.address).hex(), int(w.amount)]
+        for w in withdrawals
+    ]
+
+
+sweep = request["sweep"]
+pre_spec, post_spec = specs({"max_active": sweep["max_active"]})
+heze_state = create_genesis_state(pre_spec, [32 * GWEI] * len(sweep["validators"]), 32 * GWEI)
+for index, (_, credentials, effective, balance) in enumerate(sweep["validators"]):
+    validator = heze_state.validators[index]
+    validator.effective_balance = effective
+    heze_state.balances[index] = balance
+    prefix = bytes.fromhex(credentials)
+    validator.withdrawal_credentials = prefix + bytes(validator.withdrawal_credentials)[1:]
+registered = [i for i, entry in enumerate(sweep["validators"]) if entry[0]]
+register_xmss_pubkeys(pre_spec, heze_state, registered)
+heze_state.slot = fork_epoch * pre_spec.SLOTS_PER_EPOCH
+# The parent block is full, or process_withdrawals returns before it sweeps.
+heze_state.latest_block_hash = heze_state.latest_execution_payload_bid.block_hash
+pq_state = post_spec.upgrade_to_pq(heze_state.copy())
+out["sweep"] = {}
+for name, window in sweep["windows"].items():
+    spec, state = (pre_spec, heze_state) if window["fork"] == "hegota" else (post_spec, pq_state)
+    state = state.copy()
+    state.next_withdrawal_validator_index = window["start"]
+    if "replaced" in window:
+        state.validators[window["replaced"]].activation_eligibility_epoch = fork_epoch + 5
+    pre = state.copy()
+    expected = entries(spec.get_expected_withdrawals(state).withdrawals)
+    spec.process_withdrawals(state)
+    out["sweep"][name] = {
+        "pre": pre.encode_bytes().hex(),
+        "post": state.encode_bytes().hex(),
+        "expected": expected,
+        "applied": entries(state.payload_expected_withdrawals),
+    }
+
 config = pq.config._asdict()
 out["config"] = {
     key: (config[key].hex() if isinstance(config[key], bytes) else int(config[key]))
@@ -426,6 +515,11 @@ def run_pyspec(path: Path) -> dict[str, Any]:
             for name, entry in EXITS.items()
         },
         "transitions": list(TRANSITIONS),
+        "sweep": {
+            "max_active": SWEEP_MAX_ACTIVE,
+            "validators": SWEEP_VALIDATORS,
+            "windows": SWEEP_WINDOWS,
+        },
         "config_keys": list(CONFIG_KEYS),
         "preset_keys": list(PRESET_KEYS),
     }
@@ -445,6 +539,42 @@ def run_pyspec(path: Path) -> dict[str, Any]:
 def pyspec() -> dict[str, Any]:
     """The output of the pinned specification for this module's cases."""
     return run_pyspec(checkout())
+
+
+# The script that reads the withdrawals that a state stores for its payload, with the pinned types.
+DECODE = r"""
+import json
+import sys
+
+from eth_consensus_specs.heze import minimal as heze
+from eth_consensus_specs.pq import minimal as pq
+
+request = json.load(sys.stdin)
+spec = heze if request["fork"] == "hegota" else pq
+state = spec.BeaconState.decode_bytes(bytes.fromhex(request["state"]))
+json.dump(
+    [
+        [int(w.index), int(w.validator_index), bytes(w.address).hex(), int(w.amount)]
+        for w in state.payload_expected_withdrawals
+    ],
+    sys.stdout,
+)
+"""
+
+
+def stored_withdrawals(fork: str, state: bytes) -> list[list[Any]]:
+    """The withdrawals that a state stores for its payload, read by the pinned specification."""
+    path = checkout()
+    done = subprocess.run(
+        [str(path / ".venv" / "bin" / "python"), "-c", DECODE],
+        input=json.dumps({"fork": fork, "state": state.hex()}),
+        capture_output=True,
+        text=True,
+        cwd=path,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
 
 
 def ethlib_config(case: dict[str, Any]) -> dict[str, int]:
@@ -496,6 +626,15 @@ def test_pyspec_reserve_balance(name: str, pyspec: dict[str, Any]) -> None:
     assert result["reserve_balance"] == sum(balances[index] for index in result["reserve"])
 
 
+@pytest.mark.parametrize("name", list(SWEEP_WINDOWS))
+def test_pyspec_withdrawal_sweep(name: str, pyspec: dict[str, Any]) -> None:
+    result = pyspec["sweep"][name]
+    swept = [[entry[1], entry[3]] for entry in result["expected"]]
+    assert swept == SWEEP_WINDOWS[name]["expected"]
+    # The sweep ran: the state stores exactly the withdrawals it expected.
+    assert result["applied"] == result["expected"]
+
+
 def test_config(pyspec: dict[str, Any]) -> None:
     config = consensus.config("minimal")
     ethlib_config_values = {
@@ -544,3 +683,27 @@ def test_transition(name: str, pyspec: dict[str, Any]) -> None:
 def test_reserve_accessors(name: str, pyspec: dict[str, Any]) -> None:
     assert name in pyspec["cases"]
     pytest.skip(PENDING_RESERVE)
+
+
+@pytest.mark.parametrize("name", list(SWEEP_WINDOWS))
+def test_withdrawal_sweep(name: str, pyspec: dict[str, Any]) -> None:
+    window = SWEEP_WINDOWS[name]
+    result = pyspec["sweep"][name]
+    # From Gloas the withdrawals step reads no operation bytes.
+    try:
+        post = consensus.process_operation(
+            "minimal",
+            window["fork"],
+            "withdrawals",
+            bytes.fromhex(result["pre"]),
+            b"",
+            verify=False,
+            config=ethlib_config({"max_active": SWEEP_MAX_ACTIVE}),
+        )
+    except TransitionError as error:
+        if str(error) != NO_PQ:
+            raise
+        pytest.skip(PENDING_SWEEP)
+    # The withdrawals first, by index, validator index, address and amount, then the whole state.
+    assert stored_withdrawals(window["fork"], post) == result["applied"]
+    assert post.hex() == result["post"]
