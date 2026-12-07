@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Transition.PqDeposits
 public import EthLib.Consensus.Proofs.Transition.EpochUpdates
 import Batteries.Data.UInt
+import Mathlib.Data.List.Induction
 import EthLib.Consensus.Proofs.Mutators
 import EthLib.Consensus.Proofs.Accessors
 import EthLib.Consensus.Proofs.Time
@@ -241,5 +242,132 @@ theorem entrant_update_budget {preset : Preset} {initial cap current old limit r
     omega
   · have := UInt64.le_iff_toNat_le.mp byCap
     omega
+
+/-- The fast exit succeeds when its three guards pass and the next epoch is representable. -/
+theorem initiateReserveExit_of_guards (found : getValidator s index = .ok v)
+    (member : reserve forkEpoch v (getCurrentEpoch s) = true)
+    (unscheduled : isScheduledValidator v (getCurrentEpoch s) = false) (old : replaced v = false)
+    (nextOk : addChecked (getCurrentEpoch s) 1 = .ok epoch) :
+    ∃ t, initiateReserveExit forkEpoch s index = .ok (t, true) := by
+  have inside := (Array.getElem?_eq_some_iff.mp (getValidator_eq_ok_iff.mp found)).1
+  simp [initiateReserveExit, found, member, unscheduled, old, liftArith, nextOk,
+    Except.mapError, bind, Except.bind, BeaconState.setValidator, inside, pure, Except.pure]
+
+/-- Refill selects exactly as many candidates as there are open seats, or all if fewer exist. -/
+theorem refillEntries_length (config : Config) :
+    let entries := s.validators.data.toList.zipIdx
+    let seats := entries.countP fun e => hasSeatValidator e.1 (getCurrentEpoch s)
+    let candidates := entries.filter fun e => refillCandidate config.PQ_FORK_EPOCH s e.1 &&
+      preset.MIN_ACTIVATION_BALANCE ≤ e.1.effectiveBalance
+    (refillEntries config s).length = min (config.MAX_ACTIVE_VALIDATORS.toNat - seats)
+      candidates.length := by simp [refillEntries]
+
+/-- Refill processes larger balances first, with lower indices first for equal balances. -/
+theorem refillEntries_order (config : Config) : (refillEntries config s).Pairwise fun a b =>
+    b.1.effectiveBalance < a.1.effectiveBalance ∨
+      a.1.effectiveBalance = b.1.effectiveBalance ∧ a.2 ≤ b.2 := by
+  let cmp (a b : Validator × Nat) : Bool := if a.1.effectiveBalance == b.1.effectiveBalance
+    then decide (a.2 ≤ b.2) else decide (b.1.effectiveBalance < a.1.effectiveBalance)
+  have iff (a b : Validator × Nat) : cmp a b = true ↔ b.1.effectiveBalance < a.1.effectiveBalance ∨
+      a.1.effectiveBalance = b.1.effectiveBalance ∧ a.2 ≤ b.2 := by
+    by_cases h : a.1.effectiveBalance = b.1.effectiveBalance <;> simp [cmp, h]
+  unfold refillEntries
+  apply List.Pairwise.sublist (List.take_sublist ..)
+  apply List.Pairwise.imp (fun h => (iff _ _).mp h)
+  apply List.pairwise_mergeSort (le := cmp)
+  · intro a b c ab bc
+    simp only [iff] at *
+    rcases ab with ab | ⟨ab, ij⟩ <;> rcases bc with bc | ⟨bc, jk⟩ <;> grind
+  · intro a b
+    simp only [Bool.or_eq_true, iff]
+    grind
+
+/-- The selected signer is eligible, has minimum balance, and wins equal balances by index. -/
+theorem replacementTarget_best {vs : Array Validator} {i : Nat}
+    (chosen : replacementTarget vs epoch amount = some (v, i)) :
+    vs[i]? = some v ∧ replaceable epoch v = true ∧
+      ∀ w j, vs[j]? = some w → replaceable epoch w = true →
+        v.effectiveBalance < w.effectiveBalance ∨
+          v.effectiveBalance = w.effectiveBalance ∧ j ≤ i := by
+  unfold replacementTarget at chosen
+  let step (best : Option (Validator × Nat)) (entry : Validator × Nat) :=
+    if replaceable epoch entry.1 then match best with
+      | none => some entry
+      | some (old, _) =>
+        if entry.1.effectiveBalance ≤ old.effectiveBalance then some entry else best
+    else best
+  have inv (xs : List Validator) : match xs.zipIdx.foldl step none with
+    | none => ∀ w j, (w, j) ∈ xs.zipIdx → replaceable epoch w ≠ true
+    | some (a, k) => (a, k) ∈ xs.zipIdx ∧ replaceable epoch a = true ∧
+        ∀ w j, (w, j) ∈ xs.zipIdx → replaceable epoch w = true →
+          a.effectiveBalance < w.effectiveBalance ∨
+            a.effectiveBalance = w.effectiveBalance ∧ j ≤ k := by
+    induction xs using List.reverseRecOn with
+    | nil => simp
+    | append_singleton xs b ih =>
+      simp only [List.zipIdx_append, Nat.zero_add, List.zipIdx_singleton, List.foldl_append,
+        List.foldl_cons, List.foldl_nil, List.mem_append, List.mem_singleton]
+      have bound {w j} (h : (w, j) ∈ xs.zipIdx) : j < xs.length :=
+        List.getElem?_eq_some_iff.mp (List.mk_mem_zipIdx_iff_getElem?.mp h) |>.1
+      cases h : xs.zipIdx.foldl step none with
+      | none =>
+        rw [h] at ih
+        dsimp only at ih
+        by_cases eligible : replaceable epoch b = true <;> simp [step, eligible] <;> grind only
+      | some p =>
+        obtain ⟨a, k⟩ := p
+        rw [h] at ih
+        dsimp only at ih
+        obtain ⟨mem, ok, optimal⟩ := ih
+        by_cases eligible : replaceable epoch b = true <;>
+          by_cases cheaper : b.effectiveBalance ≤ a.effectiveBalance <;>
+          simp only [step, eligible, cheaper, ite_true, ite_false] <;> grind only
+  have best := inv vs.toList
+  change ((vs.toList.zipIdx.foldl step none).bind fun p =>
+    if p.1.effectiveBalance < amount then some p else none) = some (v, i) at chosen
+  cases h : vs.toList.zipIdx.foldl step none with
+  | none => rw [show vs.toList.zipIdx.foldl _ none = none from h] at chosen; cases chosen
+  | some p =>
+    obtain ⟨a, k⟩ := p
+    rw [show vs.toList.zipIdx.foldl _ none = some (a, k) from h] at chosen
+    change (if a.effectiveBalance < amount then some (a, k) else none) = some (v, i) at chosen
+    split at chosen <;> cases chosen
+    rw [h] at best
+    simpa [List.mk_mem_zipIdx_iff_getElem?] using best
+
+/-- Neither a fresh validator nor a returning refill candidate is an eligible target. -/
+theorem entrant_not_replaceable (live : getCurrentEpoch s < FAR_FUTURE_EPOCH)
+    (caller : v.activationEpoch = FAR_FUTURE_EPOCH ∨ refillCandidate forkEpoch s v = true) :
+    replaceable (getCurrentEpoch s) v = false := by
+  by_cases old : replaced v = true
+  · simp [replaceable, old]
+  have fresh : v.activationEpoch = FAR_FUTURE_EPOCH := by
+    rcases caller with h | h
+    · exact h
+    · simp [refillCandidate, old, isRefillCandidate, isEligibleForActivation] at h
+      grind
+  have late : ¬ FAR_FUTURE_EPOCH ≤ getCurrentEpoch s := by grind
+  simp [replaceable, active, isActiveValidator, fresh, late]
+
+/-- The outgoing write leaves the entrant activated at the booked epoch. -/
+theorem replaceSmallest_entrant_final (found : getValidator s index = .ok v)
+    (live : getCurrentEpoch s < FAR_FUTURE_EPOCH)
+    (caller : v.activationEpoch = FAR_FUTURE_EPOCH ∨ refillCandidate forkEpoch s v = true)
+    (won : replaceSmallest perEpoch s electra index amount path forkEpoch = .ok (t, true)) :
+    ∃ mid activation entrant,
+      schedule perEpoch s electra index amount path forkEpoch = .ok (mid, activation) ∧
+      getValidator t index = .ok entrant ∧ entrant.activationEpoch = activation := by
+  obtain ⟨old, i, mid, activation, entrant, chosen, _, scheduled, atIndex, assigned, set⟩ :=
+    replaceSmallest_handover won
+  obtain ⟨target, eligible, _⟩ := replacementTarget_best chosen
+  have distinct : i ≠ index.toNat := by
+    rintro rfl
+    rw [getValidator_eq_ok_iff.mp found] at target
+    cases target
+    rw [entrant_not_replaceable live caller] at eligible
+    cases eligible
+  obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
+  refine ⟨mid, activation, entrant, scheduled, ?_, assigned⟩
+  simpa [getValidator, BeaconState.putValidator, distinct, Ne.symm distinct] using atIndex
 
 end EthLib.Consensus.PqDeposits

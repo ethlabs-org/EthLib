@@ -28,7 +28,8 @@ def reserve (forkEpoch : Epoch) (v : Validator) (epoch : Epoch) : Bool :=
     isReserveValidator v epoch
 
 /-- Once replaced, a signer no longer holds a seat, even before the handover. -/
-def hasSeatValidator (v : Validator) (epoch : Epoch) : Bool := !replaced v && holdsPlace v epoch
+def hasSeatValidator (v : Validator) (epoch : Epoch) : Bool :=
+  !replaced v && EthLib.Consensus.hasSeatValidator v epoch
 
 /-- Exit an unscheduled reserve validator without churn unless it was replaced. -/
 def initiateReserveExit (forkEpoch : Epoch) (s : BeaconState preset fork) (index : ValidatorIndex) :
@@ -52,14 +53,19 @@ def effectiveBalanceCap (preset : Preset) (v : Validator) : Gwei :=
       (v.activationEligibilityEpoch < FAR_FUTURE_EPOCH && v.activationEpoch == FAR_FUTURE_EPOCH))
   then v.effectiveBalance else getMaxEffectiveBalance preset v
 
+/-- Only an active signer with neither a queued exit nor a replacement can give up its seat. -/
+def replaceable (epoch : Epoch) (v : Validator) : Bool :=
+  active v epoch && v.exitEpoch == FAR_FUTURE_EPOCH && !replaced v
+
 /-- Choose the smallest eligible signer below the bid, breaking ties by highest index. -/
 def replacementTarget (validators : Array Validator) (epoch : Epoch) (amount : Gwei) :
     Option (Validator × Nat) := do
-  let smallest ← validators.toList.zipIdx.foldl (init := none) fun best (v, i) =>
-    if active v epoch && v.exitEpoch == FAR_FUTURE_EPOCH && !replaced v then
+  let smallest ← validators.toList.zipIdx.foldl (init := none) fun best entry =>
+    if replaceable epoch entry.1 then
       match best with
-      | none => some (v, i)
-      | some (old, _) => if v.effectiveBalance ≤ old.effectiveBalance then some (v, i) else best
+      | none => some entry
+      | some (old, _) =>
+        if entry.1.effectiveBalance ≤ old.effectiveBalance then some entry else best
     else best
   if smallest.1.effectiveBalance < amount then some smallest else none
 
@@ -90,10 +96,8 @@ def schedule (perEpoch : Gwei) (state : BeaconState preset fork) (electra : .pec
     activationEpoch := epoch, activationEligibilityEpoch := marker }
   return (entered, epoch)
 
-/-- Fill open seats by decreasing effective balance, breaking ties by increasing registry index. -/
-def refill (config : Config) (perEpoch : Gwei) (state : BeaconState preset fork)
-    (electra : .pectra ≤ fork) : Except AccessorError (BeaconState preset fork) := do
-  if perEpoch ≤ preset.MIN_ACTIVATION_BALANCE then return state
+/-- Refill selects a ranked prefix no longer than the number of open seats. -/
+def refillEntries (config : Config) (state : BeaconState preset fork) : List (Validator × Nat) :=
   let epoch := getCurrentEpoch state
   let entries := state.validators.data.toList.zipIdx
   let occupied := entries.countP fun (v, _) => hasSeatValidator v epoch
@@ -102,8 +106,13 @@ def refill (config : Config) (perEpoch : Gwei) (state : BeaconState preset fork)
   let ranked := candidates.mergeSort fun (v, i) (w, j) =>
     if v.effectiveBalance == w.effectiveBalance then i ≤ j
     else w.effectiveBalance < v.effectiveBalance
-  let entering := ranked.take (config.MAX_ACTIVE_VALIDATORS.toNat - occupied)
-  entering.foldlM (init := state) fun s (v, i) => do
+  ranked.take (config.MAX_ACTIVE_VALIDATORS.toNat - occupied)
+
+/-- Fill open seats by decreasing effective balance, breaking ties by increasing registry index. -/
+def refill (config : Config) (perEpoch : Gwei) (state : BeaconState preset fork)
+    (electra : .pectra ≤ fork) : Except AccessorError (BeaconState preset fork) := do
+  if perEpoch ≤ preset.MIN_ACTIVATION_BALANCE then return state
+  (refillEntries config state).foldlM (init := state) fun s (v, i) => do
     let index ← liftArith (ofNatChecked i)
     return (← schedule perEpoch s electra index v.effectiveBalance .fromReserve
       config.PQ_FORK_EPOCH).1
