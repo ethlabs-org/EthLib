@@ -174,54 +174,144 @@ private theorem filterMap_zipIdx_eq_range {α : Type} (test : α → Bool) (list
       · rw [more ge, List.range_succ, List.filterMap_append]
         simp [List.getElem?_eq_none ge]
 
+/-- Whether the validator at a position passes the active-index test of the state's fork.
+
+A position past the registry holds no validator, so it is not active. -/
+def isActiveAtFork {post : Base.Fork} (state : BeaconState preset post) (epoch : Epoch)
+    (position : Nat) : Bool :=
+  (state.validators.data[position]?.map (isActiveValidatorAtFork post · epoch)).getD false
+
+/-- Two states agree on membership in the active indices of one epoch, at every position.
+
+Each state reads the active-index test of its own fork, so from PQ the replacement marks count.
+
+`ActiveKept` compares ordinary activity instead, which agrees with this test only before PQ. -/
+def ForkActiveAt {post : Base.Fork} (epoch : Epoch) (state : BeaconState preset fork)
+    (after : BeaconState preset post) : Prop :=
+  ∀ position, isActiveAtFork after epoch position = isActiveAtFork state epoch position
+
+/-- Two states agree on membership in the active indices, at each epoch up to a bound. -/
+def ForkActiveKept {post : Base.Fork} (bound : Epoch) (state : BeaconState preset fork)
+    (after : BeaconState preset post) : Prop :=
+  ∀ epoch ≤ bound, ForkActiveAt epoch state after
+
+theorem ForkActiveKept.refl (bound : Epoch) (state : BeaconState preset fork) :
+    ForkActiveKept bound state state :=
+  fun _ _ _ => rfl
+
+theorem ForkActiveKept.trans {middle last : Base.Fork} {bound : Epoch}
+    {first : BeaconState preset fork} {second : BeaconState preset middle}
+    {third : BeaconState preset last} (one : ForkActiveKept bound first second)
+    (two : ForkActiveKept bound second third) : ForkActiveKept bound first third :=
+  fun epoch le position => (two epoch le position).trans (one epoch le position)
+
+theorem ForkActiveKept.mono {post : Base.Fork} {low high : Epoch}
+    {other : BeaconState preset post} (kept : ForkActiveKept high state other) (le : low ≤ high) :
+    ForkActiveKept low state other :=
+  fun epoch below position => kept epoch (UInt64.le_trans below le) position
+
+/-- Before PQ at both forks, ordinary activity is the active-index test. -/
+theorem ActiveKept.toForkActiveKept {post : Base.Fork} {bound : Epoch}
+    {other : BeaconState preset post} (kept : ActiveKept bound state other) (early : fork < .pq)
+    (postEarly : post < .pq) : ForkActiveKept bound state other := by
+  intro epoch le position
+  have same := kept epoch le position
+  simp only [isActiveAt] at same
+  simpa only [isActiveAtFork, isActiveValidatorAtFork_before_pq early,
+    isActiveValidatorAtFork_before_pq postEarly] using same
+
 /-- The active indices of an epoch, read over the first `n` positions of the registry. -/
 private theorem getActiveValidatorIndices_eq_range {post : Base.Fork}
     (other : BeaconState preset post) (epoch : Epoch) {n : Nat}
     (le : other.validators.data.size ≤ n) :
     getActiveValidatorIndices other epoch = (List.range n).filterMap fun index =>
-      if isActiveAt other epoch index then some index.toUInt64 else none := by
+      if isActiveAtFork other epoch index then some index.toUInt64 else none := by
   unfold getActiveValidatorIndices
-  rw [filterMap_zipIdx_eq_range (isActiveValidator · epoch) _ (by simpa using le)]
-  simp [isActiveAt]
+  rw [filterMap_zipIdx_eq_range (isActiveValidatorAtFork post · epoch) _ (by simpa using le)]
+  simp [isActiveAtFork]
 
-/-- Two states with the same activity in an epoch have the same active indices in it. -/
-theorem ActiveKept.getActiveValidatorIndices_eq {post : Base.Fork} {bound epoch : Epoch}
-    {other : BeaconState preset post} (kept : ActiveKept bound state other) (le : epoch ≤ bound) :
+/-- At every fork, two states with the same membership in an epoch have the same active indices.
+-/
+theorem ForkActiveAt.getActiveValidatorIndices_eq {post : Base.Fork} {epoch : Epoch}
+    {other : BeaconState preset post} (same : ForkActiveAt epoch state other) :
     getActiveValidatorIndices other epoch = getActiveValidatorIndices state epoch := by
-  rw [getActiveValidatorIndices_eq_range other epoch (Nat.le_max_left _ state.validators.data.size),
-    getActiveValidatorIndices_eq_range state epoch (Nat.le_max_right other.validators.data.size _)]
-  exact filterMap_congr fun index _ => by rw [kept epoch le index]
+  rw [getActiveValidatorIndices_eq_range other epoch
+      (Nat.le_max_left _ state.validators.data.size),
+    getActiveValidatorIndices_eq_range state epoch
+      (Nat.le_max_right other.validators.data.size _)]
+  exact filterMap_congr fun index _ => by rw [same index]
 
-/-- Every active position of a registry fits in 64 bits, read by position or by activity. -/
+theorem ForkActiveKept.getActiveValidatorIndices_eq {post : Base.Fork} {bound epoch : Epoch}
+    {other : BeaconState preset post} (kept : ForkActiveKept bound state other)
+    (le : epoch ≤ bound) :
+    getActiveValidatorIndices other epoch = getActiveValidatorIndices state epoch :=
+  (kept epoch le).getActiveValidatorIndices_eq
+
+/-- Before PQ, two states with the same activity in an epoch have the same active indices in it.
+
+From PQ the active indices also read the replacement marks, which `ActiveKept` does not keep. -/
+theorem ActiveKept.getActiveValidatorIndices_eq {post : Base.Fork} {bound epoch : Epoch}
+    {other : BeaconState preset post} (kept : ActiveKept bound state other) (le : epoch ≤ bound)
+    (early : fork < .pq := by decide) (postEarly : post < .pq := by decide) :
+    getActiveValidatorIndices other epoch = getActiveValidatorIndices state epoch :=
+  (kept.toForkActiveKept early postEarly).getActiveValidatorIndices_eq le
+
+/-- Every active position of a registry fits in 64 bits, read by position or by membership. -/
 private theorem activePositionsFit_iff {post : Base.Fork} (state : BeaconState preset post)
     (epoch : Epoch) :
     (∀ position (inside : position < state.validators.data.size),
-      isActiveValidator state.validators.data[position] epoch = true → position < 2 ^ 64) ↔
-      ∀ position, isActiveAt state epoch position = true → position < 2 ^ 64 := by
+      isActiveValidatorAtFork post state.validators.data[position] epoch = true →
+        position < 2 ^ 64) ↔
+      ∀ position, isActiveAtFork state epoch position = true → position < 2 ^ 64 := by
   constructor
   · intro fits position active
-    obtain ⟨_, found, active⟩ := isActiveAt_eq_true_iff.mp active
-    obtain ⟨inside, rfl⟩ := Array.getElem?_eq_some_iff.mp found
-    exact fits position inside active
+    unfold isActiveAtFork at active
+    cases found : state.validators.data[position]? with
+    | none => simp [found] at active
+    | some validator =>
+      obtain ⟨inside, rfl⟩ := Array.getElem?_eq_some_iff.mp found
+      simp only [found, Option.map_some, Option.getD_some] at active
+      exact fits position inside active
   · intro fits position inside active
-    exact fits position (isActiveAt_eq_true_iff.mpr ⟨_, by simp [inside], active⟩)
+    exact fits position (by simp [isActiveAtFork, inside, active])
 
-/-- Two states with the same activity have the same checked active indices, including errors. -/
-theorem ActiveKept.getActiveValidatorIndicesChecked_eq {post : Base.Fork} {bound epoch : Epoch}
-    {other : BeaconState preset post} (kept : ActiveKept bound state other) (le : epoch ≤ bound) :
+/-- At every fork, two states with the same membership have the same checked active indices.
+
+That includes their errors. -/
+theorem ForkActiveAt.getActiveValidatorIndicesChecked_eq {post : Base.Fork} {epoch : Epoch}
+    {other : BeaconState preset post} (kept : ForkActiveAt epoch state other) :
     getActiveValidatorIndicesChecked other epoch =
       getActiveValidatorIndicesChecked state epoch := by
-  have same : (∀ position, isActiveAt other epoch position = true → position < 2 ^ 64) ↔
-      ∀ position, isActiveAt state epoch position = true → position < 2 ^ 64 := by
-    simp only [kept epoch le]
-  by_cases small : ∀ position, isActiveAt state epoch position = true → position < 2 ^ 64
+  have same : (∀ position, isActiveAtFork other epoch position = true → position < 2 ^ 64) ↔
+      ∀ position, isActiveAtFork state epoch position = true → position < 2 ^ 64 := by
+    have pointwise : ∀ position,
+        isActiveAtFork other epoch position = isActiveAtFork state epoch position := kept
+    simp only [pointwise]
+  by_cases small : ∀ position, isActiveAtFork state epoch position = true → position < 2 ^ 64
   · rw [getActiveValidatorIndicesChecked_eq_ok_iff.mpr ((activePositionsFit_iff _ _).mpr small),
       getActiveValidatorIndicesChecked_eq_ok_iff.mpr
         ((activePositionsFit_iff _ _).mpr (same.mpr small)),
-      kept.getActiveValidatorIndices_eq le]
+      kept.getActiveValidatorIndices_eq]
   · rw [getActiveValidatorIndicesChecked_eq_error (mt (activePositionsFit_iff _ _).mp small),
       getActiveValidatorIndicesChecked_eq_error
         (mt (activePositionsFit_iff _ _).mp (mt same.mp small))]
+
+theorem ForkActiveKept.getActiveValidatorIndicesChecked_eq {post : Base.Fork}
+    {bound epoch : Epoch} {other : BeaconState preset post}
+    (kept : ForkActiveKept bound state other) (le : epoch ≤ bound) :
+    getActiveValidatorIndicesChecked other epoch =
+      getActiveValidatorIndicesChecked state epoch :=
+  (kept epoch le).getActiveValidatorIndicesChecked_eq
+
+/-- Before PQ, two states with the same activity have the same checked active indices.
+
+That includes their errors. -/
+theorem ActiveKept.getActiveValidatorIndicesChecked_eq {post : Base.Fork} {bound epoch : Epoch}
+    {other : BeaconState preset post} (kept : ActiveKept bound state other) (le : epoch ≤ bound)
+    (early : fork < .pq := by decide) (postEarly : post < .pq := by decide) :
+    getActiveValidatorIndicesChecked other epoch =
+      getActiveValidatorIndicesChecked state epoch :=
+  (kept.toForkActiveKept early postEarly).getActiveValidatorIndicesChecked_eq le
 
 /-- The RANDAO mixes of two states agree, except perhaps at the position of one epoch. -/
 def MixesKeptBut {post : Base.Fork} (written : Epoch) (state : BeaconState preset fork)
@@ -261,13 +351,29 @@ theorem CommitteesKept.of_seed {post : Base.Fork} {other : BeaconState preset po
   subst inside
   simp only [active, checked, seed]
 
-/-- Two states with the same registry and the same RANDAO mixes have the same committees. -/
+/-- Two forks on the same side of PQ have the same active-index test. -/
+private theorem isActiveValidatorAtFork_congr {first second : Base.Fork}
+    (same : Fork.pq ≤ first ↔ Fork.pq ≤ second) :
+    isActiveValidatorAtFork first = isActiveValidatorAtFork second := by
+  funext v epoch
+  unfold isActiveValidatorAtFork
+  by_cases one : Fork.pq ≤ first <;> by_cases two : Fork.pq ≤ second <;> simp_all
+
+/-- Two states with the same registry and the same RANDAO mixes have the same committees.
+
+Their forks must be on the same side of PQ, which reads replacement marks in the active indices. -/
 theorem CommitteesKept.of_eq {post : Base.Fork} {other : BeaconState preset post}
     (validators : other.validators.data = state.validators.data)
-    (mixes : other.randaoMixes.elements = state.randaoMixes.elements) (epoch : Epoch) :
+    (mixes : other.randaoMixes.elements = state.randaoMixes.elements) (epoch : Epoch)
+    (sameTest : Fork.pq ≤ post ↔ Fork.pq ≤ fork := by first | exact Iff.rfl | decide) :
     CommitteesKept epoch state other :=
-  CommitteesKept.of_seed (by unfold getActiveValidatorIndices; rw [validators])
-    (by unfold getActiveValidatorIndicesChecked; rw [validators])
+  CommitteesKept.of_seed
+    (by
+      unfold getActiveValidatorIndices
+      simp only [validators, isActiveValidatorAtFork_congr sameTest])
+    (by
+      unfold getActiveValidatorIndicesChecked
+      simp only [validators, isActiveValidatorAtFork_congr sameTest])
     (by unfold getSeed getRandaoMix; rw [mixes])
 
 /-- The seed of an epoch is the same in two states with the same mix at the position it reads.
@@ -323,6 +429,23 @@ private theorem getSeed_eq_of_mixesKeptBut {post : Base.Fork} {other : BeaconSta
   exact Nat.mod_ne_of_sub_lt (low := written.toNat) (high := shifted.toNat)
     (length := preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) (by omega) (by omega) same
 
+/-- At every fork, two states agree on the committees of an epoch, when two facts hold.
+
+They agree on membership in the active indices of that epoch.
+
+Their RANDAO mixes differ at most at one position, of that epoch or of the next one.
+
+There must be more than `MIN_SEED_LOOKAHEAD + 2` epochs of mixes. -/
+theorem CommitteesKept.of_forkActiveAt {post : Base.Fork} {other : BeaconState preset post}
+    {epoch written : Epoch}
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (active : ForkActiveAt epoch state other) (mixes : MixesKeptBut written state other)
+    (low : epoch ≤ written) (high : written.toNat ≤ epoch.toNat + 1) :
+    CommitteesKept epoch state other :=
+  CommitteesKept.of_seed active.getActiveValidatorIndices_eq
+    active.getActiveValidatorIndicesChecked_eq
+    (getSeed_eq_of_mixesKeptBut apart mixes low high _)
+
 /-- Two states agree on the committees of an epoch, when two facts hold.
 
 They agree on activity in each epoch up to that one.
@@ -334,10 +457,11 @@ theorem CommitteesKept.of_activeKept {post : Base.Fork} {other : BeaconState pre
     {epoch written : Epoch}
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (active : ActiveKept epoch state other) (mixes : MixesKeptBut written state other)
-    (low : epoch ≤ written) (high : written.toNat ≤ epoch.toNat + 1) :
+    (low : epoch ≤ written) (high : written.toNat ≤ epoch.toNat + 1)
+    (early : fork < .pq := by decide) (postEarly : post < .pq := by decide) :
     CommitteesKept epoch state other :=
-  CommitteesKept.of_seed (active.getActiveValidatorIndices_eq (UInt64.le_refl _))
-    (active.getActiveValidatorIndicesChecked_eq (UInt64.le_refl _))
+  CommitteesKept.of_seed (active.getActiveValidatorIndices_eq (UInt64.le_refl _) early postEarly)
+    (active.getActiveValidatorIndicesChecked_eq (UInt64.le_refl _) early postEarly)
     (getSeed_eq_of_mixesKeptBut apart mixes low high _)
 
 /-- Two states agree on the attesters of an attestation, given the same active indices and seed.
@@ -368,6 +492,25 @@ theorem getAttestingIndices_eq_of_eq {other : BeaconState preset fork}
     (by unfold getActiveValidatorIndicesChecked; rw [validators])
     (by unfold getSeed getRandaoMix; rw [mixes])
 
+/-- At every fork, two states agree on the attesters of an attestation, when two facts hold.
+
+They agree on membership in the active indices of the epoch of its slot.
+
+Their RANDAO mixes differ at most at one position, of that epoch or of the next one.
+
+There must be more than `MIN_SEED_LOOKAHEAD + 2` epochs of mixes. -/
+theorem getAttestingIndices_eq_of_forkActiveAt {other : BeaconState preset fork}
+    {attestation : Attestation preset fork} {written : Epoch}
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (active : ForkActiveAt (computeEpochAtSlot preset attestation.data.slot) state other)
+    (mixes : MixesKeptBut written state other)
+    (low : computeEpochAtSlot preset attestation.data.slot ≤ written)
+    (high : written.toNat ≤ (computeEpochAtSlot preset attestation.data.slot).toNat + 1) :
+    getAttestingIndices other attestation = getAttestingIndices state attestation :=
+  getAttestingIndices_eq_of_seed active.getActiveValidatorIndices_eq
+    active.getActiveValidatorIndicesChecked_eq
+    (getSeed_eq_of_mixesKeptBut apart mixes low high _)
+
 /-- Two states agree on the attesters of an attestation, when two facts hold.
 
 They agree on activity in each epoch up to the epoch of its slot.
@@ -381,10 +524,12 @@ theorem getAttestingIndices_eq_of_activeKept {other : BeaconState preset fork}
     (active : ActiveKept (computeEpochAtSlot preset attestation.data.slot) state other)
     (mixes : MixesKeptBut written state other)
     (low : computeEpochAtSlot preset attestation.data.slot ≤ written)
-    (high : written.toNat ≤ (computeEpochAtSlot preset attestation.data.slot).toNat + 1) :
+    (high : written.toNat ≤ (computeEpochAtSlot preset attestation.data.slot).toNat + 1)
+    (early : fork < .pq := by decide) :
     getAttestingIndices other attestation = getAttestingIndices state attestation :=
-  getAttestingIndices_eq_of_seed (active.getActiveValidatorIndices_eq (UInt64.le_refl _))
-    (active.getActiveValidatorIndicesChecked_eq (UInt64.le_refl _))
+  getAttestingIndices_eq_of_seed
+    (active.getActiveValidatorIndices_eq (UInt64.le_refl _) early early)
+    (active.getActiveValidatorIndicesChecked_eq (UInt64.le_refl _) early early)
     (getSeed_eq_of_mixesKeptBut apart mixes low high _)
 
 /-! ## Exits and slashings -/
@@ -817,7 +962,7 @@ theorem processBlock_pendingSplit (before : fork < .altair) {block : BeaconBlock
     Nat.not_le_of_lt (Nat.lt_trans before (by decide : Fork.altair < Fork.glamsterdam))
   have early : fork < .hegota := Nat.lt_trans before (by decide)
   obtain ⟨_, _, started, operationsOk, -, synced⟩ := processBlock_operationsInput computed
-  simp only [notAltair, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at synced
+  simp only [notAltair, false_and, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at synced
   subst synced
   obtain ⟨run, rfl⟩ := started.exists_run
   -- Before Altair no parent payload and no execution part run.

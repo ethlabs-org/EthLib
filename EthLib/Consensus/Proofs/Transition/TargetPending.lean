@@ -225,7 +225,9 @@ theorem PendingVoted.of_processBlock {votes : Set (ValidatorIndex × Attestation
     (computed : processBlock config checks engine state block = .ok after) :
     PendingVoted (votes ∪ blockVotes state block) after := by
   obtain ⟨first, last, head, attested, tail⟩ := processBlock_pendingSplit before computed
-  have same := getAttestingIndices_eq_of_foldlM apart head.slot head.active head.mixes attested
+  have early : fork < .pq := Nat.lt_trans before (by decide)
+  have same := getAttestingIndices_eq_of_foldlM apart head.slot
+    (head.active.toForkActiveKept early early) head.mixes attested
   have middle := foldlM_processAttestation_votes PendingVoted (fun holds sub => holds.mono sub)
     (fun holds ok => holds.of_processAttestation before ok) (holds.of_pendingFrame apart head)
     attested
