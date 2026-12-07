@@ -1799,6 +1799,123 @@ theorem Run.registryLifecycle {first last : ForkedBeaconState preset}
     have middle := Nat.lt_of_le_of_lt step.chainStep.fork_le beforePq
     exact (ih middle).trans (RegistryLifecycle.chainStep step.chainStep beforePq)
 
+/-! ## Validators with both epochs assigned, at every fork -/
+
+/-- The registry of a later state, for the validators with both epochs assigned.
+
+It is at least as long.
+
+Each existing validator with an assigned activation and an assigned exit keeps both.
+
+It holds for each epoch stage and each block at PQ, where `RegistryLifecycle` fails.
+
+A refill readmits a replaced validator with no exit, and a reserve exit needs no activation.
+-/
+structure AssignedLifecycle {fork' : Base.Fork} (state : BeaconState preset fork)
+    (after : BeaconState preset fork') : Prop where
+  size_le : state.validators.data.size ≤ after.validators.data.size
+  validators : ∀ (index : Nat) (validator : Validator),
+    state.validators.data[index]? = some validator →
+      validator.activationEpoch ≠ FAR_FUTURE_EPOCH → validator.exitEpoch ≠ FAR_FUTURE_EPOCH →
+        ∃ later, after.validators.data[index]? = some later ∧ ValidatorLifecycle validator later
+
+namespace AssignedLifecycle
+
+theorem refl (state : BeaconState preset fork) : AssignedLifecycle state state :=
+  ⟨Nat.le_refl _, fun _ validator found _ _ => ⟨validator, found, .refl validator⟩⟩
+
+theorem trans {fork' fork'' : Base.Fork} {first : BeaconState preset fork}
+    {second : BeaconState preset fork'} {third : BeaconState preset fork''}
+    (one : AssignedLifecycle first second) (two : AssignedLifecycle second third) :
+    AssignedLifecycle first third where
+  size_le := Nat.le_trans one.size_le two.size_le
+  validators index validator found activated exited := by
+    obtain ⟨middle, middleFound, oneStep⟩ := one.validators index validator found activated exited
+    obtain ⟨later, laterFound, twoStep⟩ := two.validators index middle middleFound
+      (by rw [oneStep.activationEpoch activated]; exact activated)
+      (by rw [oneStep.exitEpoch exited]; exact exited)
+    exact ⟨later, laterFound, oneStep.trans twoStep⟩
+
+end AssignedLifecycle
+
+theorem FiniteExitLifecycle.assigned {fork' : Base.Fork} {after : BeaconState preset fork'}
+    (life : FiniteExitLifecycle state after) : AssignedLifecycle state after :=
+  ⟨life.size_le, fun index validator found _ exited => life.validators index validator found exited⟩
+
+theorem ActivatedLifecycle.assigned {fork' : Base.Fork} {after : BeaconState preset fork'}
+    (life : ActivatedLifecycle state after) : AssignedLifecycle state after :=
+  ⟨life.size_le, fun index validator found activated _ => by
+    obtain ⟨later, laterFound, kept⟩ := life.validators index validator found
+    exact ⟨later, laterFound, kept activated⟩⟩
+
+theorem RegistryLifecycle.assigned {fork' : Base.Fork} {after : BeaconState preset fork'}
+    (life : RegistryLifecycle state after) : AssignedLifecycle state after :=
+  life.finiteExit.assigned
+
+/-- An epoch keeps each validator with both epochs assigned, at every fork. -/
+theorem assignedLifecycle_processEpoch
+    (computed : processEpoch config checks state = .ok after) : AssignedLifecycle state after := by
+  apply (processEpoch_trace computed).transport AssignedLifecycle .refl (fun a b => a.trans b)
+  intro k _ a b ok
+  exact (EpochStage.action_cases.mp ok).finiteExitLifecycle.assigned
+
+theorem assignedLifecycle_advanceSlot
+    (computed : advanceSlot config checks state = .ok after) : AssignedLifecycle state after := by
+  obtain ⟨run, rfl⟩ := advanceSlot_steps computed
+  have cachedKept : AssignedLifecycle state run.cached := by
+    obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
+    rw [cachedEq]
+    exact RegistryLifecycle.assigned (by exact .of_data rfl)
+  have epochedKept : AssignedLifecycle run.cached run.epoched := by
+    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    · exact assignedLifecycle_processEpoch epochedOk
+    · rw [same]
+      exact .refl _
+  exact cachedKept.trans (epochedKept.trans (RegistryLifecycle.assigned (by exact .of_data rfl)))
+
+/-- No upgrade starts at PQ, the last fork. -/
+private theorem processUpgrades_of_pq {forked after : ForkedBeaconState preset}
+    (pq : .pq ≤ forked.fork) (computed : processUpgrades config checks forked = .ok after) :
+    after = forked :=
+  processUpgrades_induction (property := fun post => post = forked)
+    (fun {pre post} same _ => by
+      subst same
+      exact absurd (Nat.lt_of_le_of_lt pq post.2) (Nat.not_lt_of_le (Base.Fork.le_last _)))
+    rfl computed
+
+/-- Every step of a chain keeps each validator with both epochs assigned.
+
+The step must not cross into PQ: it starts at PQ or ends before it.
+
+The crossing upgrade gives an unregistered validator an exit by the upgrade epoch. -/
+theorem AssignedLifecycle.chainStep {first last : ForkedBeaconState preset}
+    (step : ChainStep config checks first last) (noCrossing : .pq ≤ first.fork ∨ last.fork < .pq) :
+    AssignedLifecycle first.state last.state := by
+  rcases noCrossing with pq | beforePq
+  · cases step with
+    | slot ok =>
+      obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
+      obtain rfl := processUpgrades_of_pq (forked := ⟨first.fork, advanced⟩) pq upgrades
+      exact assignedLifecycle_advanceSlot slotOk
+    | block engine signed validate ok =>
+      obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+      exact (activatedLifecycle_processBlock blockRun.processedOk).assigned
+  · exact (RegistryLifecycle.chainStep step beforePq).assigned
+
+/-- A run that starts at PQ or ends before it keeps each validator with both epochs assigned. -/
+theorem Run.assignedLifecycle {first last : ForkedBeaconState preset}
+    (run : Run config checks first last) (noCrossing : .pq ≤ first.fork ∨ last.fork < .pq) :
+    AssignedLifecycle first.state last.state := by
+  rcases noCrossing with pq | beforePq
+  · -- Every state of the run is at PQ, so no step crosses into it.
+    suffices both : AssignedLifecycle first.state last.state ∧ .pq ≤ last.fork from both.1
+    induction run with
+    | nil => exact ⟨.refl _, pq⟩
+    | snoc _ step ih =>
+      exact ⟨ih.1.trans (AssignedLifecycle.chainStep step.chainStep (.inl ih.2)),
+        Nat.le_trans ih.2 step.chainStep.fork_le⟩
+  · exact (run.registryLifecycle beforePq).assigned
+
 /-! ## Admissions within one step -/
 
 /-- A validator with neither an activation epoch nor an exit epoch assigned.
