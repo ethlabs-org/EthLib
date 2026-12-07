@@ -36,4 +36,13 @@ header verification do not change.
 
 A caller discharging `XmssVoteSoundOn` from registered keys must show that each registered XMSS key
 belongs to at most one validator index in each checked state. This is not lifetime uniqueness:
-re-registering an index frees its old key. Registration does not establish BLS proof of possession.
+re-registering an index frees its old key. Uniqueness among registrations does not distinguish an
+index registered with the all-zero key from an unregistered index: `getValidatorXmssPubkey` returns
+the same bytes for both. If either call succeeds, the caller must establish that the identity at
+that call's own index signed its root. Neither zero-key rejection nor BLS proof of possession
+follows from registration.
+
+`verifyCalls` includes accepted slashed-header checks after PQ as well as before it. To discharge
+the header signature premise from key origin, a caller needs origin evidence that authenticates
+the key at the executed check, including keys admitted under PQ rules, or another proof of
+signature soundness for that call. Restricting `verifyCalls` to pre-PQ sites would omit real checks.
