@@ -418,6 +418,17 @@ theorem sameSizes_processWithdrawalRequest {electra : .pectra ≤ fork} {request
     | (cases computed; exact SameSizes.refl _)
     | exact sameSizes_initiateValidatorExit (liftAccessor_ok.mp computed)
     | exact sameSizes_requestPartialWithdrawal computed
+    | cases computed
+      have step := liftAccessor_ok.mp (show liftAccessor (PqDeposits.initiateReserveExit _ _ _) = .ok _ from ‹_›)
+      unfold PqDeposits.initiateReserveExit at step
+      obtain ⟨_, _, step⟩ := bind_ok_iff.mp step
+      dsimp only at step
+      split at step
+      · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
+        obtain ⟨_, _, _, set, rfl⟩ := step
+        exact sameSizes_setValidator set
+      · cases step
+        exact SameSizes.refl _
 
 /-- The checked index of a position of the registry names the validator at that position. -/
 theorem getElem?_toNat_of_ofNatChecked {position : Fin state.validators.data.size}
@@ -663,7 +674,8 @@ theorem eq_or_queueConsolidation_of_processConsolidationRequest {electra : .pect
     ⟨different, by simpa using room, ⟨churn, liftAccessor_ok.mp churnOk, UInt64.not_le.mp above⟩,
       by simp [sourceFound, sourceValue], getElem?_toNat_of_ofNatChecked sourceChecked,
       by simp [targetFound, targetValue], getElem?_toNat_of_ofNatChecked targetChecked,
-      credentials.1, credentials.2, compounding, active.1, active.2, stays.1, stays.2, served,
+      credentials.1, credentials.2, compounding, isActiveValidator_of_atFork active.1,
+      isActiveValidator_of_atFork active.2, stays.1, stays.2, served,
       none ▸ liftAccessor_ok.mp owedOk⟩, computed⟩
 
 /-- From Electra, a request with two different keys returns its state while the churn is too small.
@@ -696,8 +708,8 @@ theorem sameSizes_processExecutionRequests {body : BeaconBlockBody preset fork}
     foldlM_ok_invariant (SameSizes start) (fun _ _ _ same ok => same.trans (sizes _ _ _ ok))
       (SameSizes.refl _) folded
   have requested := keep (fun _ _ _ ok =>
-    ⟨congrArg (·.data.size) (processDepositRequest_ok ok).2.1,
-      congrArg (·.data.size) (processDepositRequest_ok ok).2.2.1⟩) depositedOk
+    ⟨congrArg (·.data.size) (processDepositRequest_registry_balances ok).1,
+      congrArg (·.data.size) (processDepositRequest_registry_balances ok).2⟩) depositedOk
   exact requested.trans <|
     (keep (fun _ _ _ ok => sameSizes_processWithdrawalRequest ok) withdrawnOk).trans
       (keep (fun _ _ _ ok => sameSizes_processConsolidationRequest ok) consolidated)
