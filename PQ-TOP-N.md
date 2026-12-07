@@ -61,6 +61,9 @@ With 8 positions and 40 percent boost, 5 yes and 3 no gives a majority but a mar
 The threshold uses the stored vote list length, even for the last pre-fork parent evaluated under PQ rules.
 EthLib's single-fork store cannot hold a pre-fork vote list at PQ, so the theorem does not cover that boundary case.
 
+The [EthLib Space ruling](https://ampcode.com/threads/T-01a24dc1-aceb-77e5-8db6-01ca18a2d39d#:~:text=This%20is%20settled) treats the fork-gated margin as the specification's vote override, not an independent assumption about voters.
+At 06:50 UTC on 2026-12-07, fradamt answered "Yes" to publishing this PQ-only premise on `work/pq-top-n`.
+
 An empty concatenation verifies against zero statements without calling the single-signature check.
 The upstream counterexample using a verifier that rejects every signature therefore no longer applies.
 
