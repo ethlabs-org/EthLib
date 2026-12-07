@@ -311,9 +311,9 @@ def nextForkEntry (config : Config) (fork : Fork) : Option ForkVersions :=
       currentVersion := config.forkVersion next
       epoch }
 
-/-- The consensus forks before Heze, in order: those that have a next fork. -/
-def forksBeforeHeze : List Fork :=
-  [.phase0, .altair, .bellatrix, .shapella, .dencun, .pectra, .fusaka, .glamsterdam]
+/-- The consensus forks before PQ, in order: those that have a next fork. -/
+def forksBeforePq : List Fork :=
+  [.phase0, .altair, .bellatrix, .shapella, .dencun, .pectra, .fusaka, .glamsterdam, .hegota]
 
 /-- The fork schedule of a configuration, Phase 0 first. -/
 def forkSchedule (config : Config) : List ForkVersions :=
@@ -321,12 +321,12 @@ def forkSchedule (config : Config) : List ForkVersions :=
   --
   -- Phase 0 has the genesis version as both versions, and epoch 0.
   --
-  -- Each later consensus fork up to Heze follows, with the version before it and its fork epoch.
+  -- Each later consensus fork up to PQ follows, with the version before it and its fork epoch.
   --
   -- A fork at the farthest epoch, which is not yet scheduled, is listed too.
   { previousVersion := config.GENESIS_FORK_VERSION
     currentVersion := config.GENESIS_FORK_VERSION
-    epoch := 0 } :: forksBeforeHeze.filterMap (nextForkEntry config)
+    epoch := 0 } :: forksBeforePq.filterMap (nextForkEntry config)
 
 /-! ## The deposit contract and the genesis -/
 
