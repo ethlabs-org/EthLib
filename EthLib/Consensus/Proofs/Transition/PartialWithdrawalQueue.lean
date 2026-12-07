@@ -200,7 +200,7 @@ theorem depositRequest_departureQueues {fork : Fork} {s t : BeaconState preset f
     (electra : .pectra ≤ fork) {request : DepositRequest}
     (ok : processDepositRequest s electra request = .ok t) :
     departureQueues electra t = departureQueues electra s := by
-  obtain ⟨-, -, -, _, _, rfl⟩ := processDepositRequest_ok ok
+  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields ok
   rfl
 
 /-- From Electra, attestation processing preserves departure queues.
