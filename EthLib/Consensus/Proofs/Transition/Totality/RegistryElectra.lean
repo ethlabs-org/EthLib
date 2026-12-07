@@ -373,6 +373,33 @@ private def exitCostOf (preset : Preset) (validator : Validator) : Nat :=
     validator.effectiveBalance.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1
   else 0
 
+/-- Sorting the eligible entries and filling only the free places cannot spend more
+than the cost already budgeted for the validators with no exit. -/
+theorem pqRefillCost_le (state : BeaconState preset fork) (eligible : Validator × Nat → Bool)
+    (order : Validator × Nat → Validator × Nat → Bool) (places : Nat)
+    (staying : ∀ entry, eligible entry = true → entry.1.exitEpoch = FAR_FUTURE_EPOCH) :
+    (((state.validators.data.toList.zipIdx.filter eligible).mergeSort order |>.take places).map
+      (fun entry => entry.1.effectiveBalance.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1)).sum ≤
+        exitCost preset state := by
+  let entries := state.validators.data.toList.zipIdx
+  let cost := fun entry : Validator × Nat => exitCostOf preset entry.1
+  let ranked := (entries.filter eligible).mergeSort order
+  have same : ((ranked.take places).map fun entry =>
+      entry.1.effectiveBalance.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1) =
+      (ranked.take places).map cost := by
+    refine List.map_congr_left fun entry member => ?_
+    have filtered := (List.mergeSort_perm _ order).mem_iff.mp (List.mem_of_mem_take member)
+    simp [cost, exitCostOf, staying entry (List.mem_filter.mp filtered).2]
+  rw [same]
+  calc
+    _ ≤ (ranked.map cost).sum := ((List.take_sublist _ _).map cost).sum_le_sum fun _ _ => Nat.zero_le _
+    _ = ((entries.filter eligible).map cost).sum := ((List.mergeSort_perm _ order).map cost).sum_eq
+    _ ≤ (entries.map cost).sum := (List.filter_sublist.map cost).sum_le_sum fun _ _ => Nat.zero_le _
+    _ = _ := by
+      change ((entries.map (exitCostOf preset ∘ Prod.fst)).sum) = _
+      rw [← List.map_map, List.zipIdx_map_fst]
+      exact Base.sum_map_ite_eq_sum_filter _ _ _
+
 /-- The cost of the exits not yet started at some positions of the registry. -/
 private def exitCostAt (state : BeaconState preset fork) (indices : List Nat) : Nat :=
   (indices.map fun index => ((state.validators.data[index]?).map (exitCostOf preset)).getD 0).sum
