@@ -43,7 +43,7 @@ theorem getEligibleValidatorIndices_ok {eligible : List ValidatorIndex}
     -- So a fold over them touches its entry once.
     (eligible.map UInt64.toNat).Nodup ∧
       ∀ j (inside : j < state.validators.data.size), ∃ decided,
-        isEligibleValidator (getPreviousEpoch state) state.validators.data[j] = .ok decided ∧
+        isEligibleValidator fork (getPreviousEpoch state) state.validators.data[j] = .ok decided ∧
           ((∃ index ∈ eligible, index.toNat = j) ↔ decided = true) := by
   -- The indices increase strictly, so no position repeats.
   refine ⟨List.pairwise_map.mpr ((getEligibleValidatorIndices_sorted computed).imp
@@ -236,7 +236,7 @@ theorem getFlagIndexDeltas_getD {altair : .altair ≤ fork}
       getTotalBalance state participating = .ok participatingBalance ∧
       getTotalActiveBalance state = .ok total ∧
       ∀ j (inside : j < state.validators.data.size), ∃ eligible,
-        isEligibleValidator (getPreviousEpoch state) state.validators.data[j] = .ok eligible ∧
+        isEligibleValidator fork (getPreviousEpoch state) state.validators.data[j] = .ok eligible ∧
         -- A validator that is not eligible has no reward and no penalty.
         (eligible = false → rewards.getD j 0 = 0 ∧ penalties.getD j 0 = 0) ∧
         (eligible = true → ∃ base, getBaseReward state total j.toUInt64 = .ok base ∧
@@ -463,7 +463,7 @@ theorem getInactivityPenaltyDeltas_getD_of_altair {config : Config} (altair : .a
     ∃ matching, getUnslashedParticipatingIndices state altair TIMELY_TARGET_FLAG_INDEX
         (getPreviousEpoch state) = .ok matching ∧
       ∀ j (inside : j < state.validators.data.size), ∃ eligible,
-        isEligibleValidator (getPreviousEpoch state) state.validators.data[j] = .ok eligible ∧
+        isEligibleValidator fork (getPreviousEpoch state) state.validators.data[j] = .ok eligible ∧
         -- The deltas hold no reward.
         rewards.getD j 0 = 0 ∧
         -- A validator pays no inactivity penalty if it is not eligible.
@@ -619,7 +619,7 @@ theorem getAttestationComponentDeltas_getD {attestations : Array (PendingAttesta
       getUnslashedAttestingIndices state attestations = .ok attesters ∧
       getTotalBalance state attesters = .ok attestingBalance ∧
       ∀ j (inside : j < state.validators.data.size), ∃ eligible,
-        isEligibleValidator (getPreviousEpoch state) state.validators.data[j] = .ok eligible ∧
+        isEligibleValidator fork (getPreviousEpoch state) state.validators.data[j] = .ok eligible ∧
         -- A validator that is not eligible has no reward and no penalty.
         (eligible = false → rewards.getD j 0 = 0 ∧ penalties.getD j 0 = 0) ∧
         (eligible = true → ∃ base, getBaseReward state total j.toUInt64 = .ok base ∧
@@ -769,7 +769,8 @@ theorem getInactivityPenaltyDeltas_getD_of_lt_altair {config : Config} (before :
         getUnslashedAttestingIndices state attestations = .ok attesters ∧
         getTotalActiveBalance state = .ok total ∧ getFinalityDelay state = .ok delay ∧
         ∀ j (inside : j < state.validators.data.size), ∃ eligible,
-          isEligibleValidator (getPreviousEpoch state) state.validators.data[j] = .ok eligible ∧
+          isEligibleValidator fork (getPreviousEpoch state) state.validators.data[j] =
+            .ok eligible ∧
           -- In a leak, a validator that is not eligible pays nothing.
           (eligible = false → penalties.getD j 0 = 0) ∧
           (eligible = true → ∃ base, getBaseReward state total j.toUInt64 = .ok base ∧
@@ -1330,7 +1331,8 @@ theorem penaltyEntries_le (altair : .altair ≤ fork) (indexable : state.Registr
     -- Either they are all zero, or the key is eligible and has a base reward at the total `T`.
     (source.2.getD j 0).toNat + (target.2.getD j 0).toNat + (head.2.getD j 0).toNat +
         (inactivity.2.getD j 0).toNat = 0 ∨
-      ∃ base, isEligibleValidator (getPreviousEpoch state) state.validators.data[j] = .ok true ∧
+      ∃ base,
+        isEligibleValidator fork (getPreviousEpoch state) state.validators.data[j] = .ok true ∧
         getBaseReward state total j.toUInt64 = .ok base ∧
         -- Their sum is then at most the weights of the source and target flags in that base reward.
         --
