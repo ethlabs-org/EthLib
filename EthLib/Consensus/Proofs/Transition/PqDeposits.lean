@@ -50,7 +50,7 @@ theorem reserve_of_unscheduled (current : epoch < FAR_FUTURE_EPOCH)
     change 2 ^ 64 - 1 ≤ _ at ordered
     change _ = 2 ^ 64 - 1
     omega
-  simp [reserve, replaced, pending, EthLib.Consensus.hasSeatValidator, isReserveValidator,
+  simp [reserve, pending, EthLib.Consensus.hasSeatValidator, isReserveValidator,
     unexiting, far, current, UInt64.not_le.mpr current,
     UInt64.not_lt.mpr (UInt64.le_of_lt eligible)]
 
