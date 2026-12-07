@@ -3,6 +3,11 @@
 The reference transition is `ethlabs-org/consensus-specs` at `225c0a0bb`, on the concatenation layer at `c7b5adfea`.
 The Lean base is `ethereum/EthLib` at `18c1f8263f2d`.
 
+`pq-fast/concat-aggregation-v2` at `b1aaa954e` replays the concatenation layer on `3105519e7`.
+That base uses a client-chosen XMSS leaf and a PQ payload committee of 128 members on mainnet and 8 on minimal.
+The Lean base already implements both, including truncating the committee window and using half the vote-list length as the threshold.
+The concatenation layer allows 640 signatures; the top-N layer raises that bound to 1024.
+
 ## Signature width
 
 The pinned `specs/_features/pq/beacon-chain.md` defines `XMSS_SIGNATURE_SIZE` as 2404 bytes.
@@ -29,7 +34,11 @@ The prefix bound alone does not establish a bound on all validators active immed
 ## Refill
 
 The refill transition follows `ethlabs-org/consensus-specs` at `7aed68086`.
-Only a registered inactive validator starts with its eligibility epoch set to the fork epoch.
+The fork writes its epoch into the eligibility field only for registered validators moved to the inactive set.
+An unregistered validator keeps its old eligibility epoch.
+If that epoch precedes the fork, the validator cannot match the refill marker.
+The marker is an epoch, not a registration bit: this exclusion does not hold for arbitrary input states.
+
 Refill starts once the fork epoch is finalized and consolidation churn exceeds the minimum activation balance.
 No request is needed, and scheduling leaves the eligibility epoch unchanged.
 A scheduled validator takes a place immediately but earns inactive rewards until activation.
