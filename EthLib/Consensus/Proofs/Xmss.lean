@@ -313,7 +313,8 @@ theorem XMSSChecks.not_aggregateSoundOn_acceptAll (signed : XMSSPubkey → Bytes
   -- The checks accept a proof of the one statement that this key signed this message.
   fun sound =>
     unsigned (sound #[⟨#[key], message⟩] ⟨Array.replicate XMSS_SIGNATURE_SIZE.toNat 0⟩
-      trivial (by rfl) ⟨#[key], message⟩ (by simp) key
+      trivial (by simp [verifyAggregates, verifyConcatenatedSignatures, verifySignatureChunks,
+        XMSSChecks.acceptAll]) ⟨#[key], message⟩ (by simp) key
       (by simp))
 
 /-! ## The assumption on the check of signatures -/
