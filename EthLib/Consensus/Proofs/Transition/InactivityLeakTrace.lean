@@ -107,9 +107,9 @@ theorem leakEpoch_processEpoch (altair : .altair ≤ fork)
               (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat)) := by
   have altairRun : processEpochAltair config checks state altair = .ok after := by
     rwa [← processEpoch_of_altair altair]
-  obtain ⟨justified, scored, rewarded, settledState, updated, kept, justifiedOk, sameBalances,
-    sameValidators, scoredOk, rewardedOk, raised, atKept, keptEffective, keptCredentials,
-    updatedOk, afterBalances, afterValidators, scoreKept⟩ :=
+  obtain ⟨justified, scored, rewarded, reserved, settledState, updated, kept, justifiedOk,
+    sameBalances, sameValidators, scoredOk, rewardedOk, reservedOk, raised, atKept, keptEffective,
+    keptCredentials, updatedOk, afterBalances, afterValidators, scoreKept⟩ :=
     balanceNotRaised_processEpochAltair altairRun found unnamed untargeted
   -- Finality does not advance, so the state after justification leaks.
   obtain ⟨justified', justifiedOk', advanced⟩ :=
@@ -119,6 +119,18 @@ theorem leakEpoch_processEpoch (altair : .altair ≤ fork)
   rw [sameJustified] at advanced
   have leaking : isInInactivityLeak justified = .ok true :=
     advanced.resolve_left fun lt => absurd stalled (UInt64.not_le.mpr lt)
+  -- In a leak the reserve rewards pay nothing, so they keep the state.
+  have reservedSame : reserved = rewarded := by
+    simp only [EpochStage.Edge] at reservedOk
+    split at reservedOk
+    · have leakRewarded : isInInactivityLeak rewarded = .ok true := by
+        rw [processRewardsAndPenalties_frame rewardedOk, processInactivityUpdates_frame scoredOk]
+        exact leaking
+      unfold processReserveRewards at reservedOk
+      simp only [bind, Except.bind, pure, Except.pure, leakRewarded] at reservedOk
+      split at reservedOk <;> simp_all
+    · exact reservedOk.symm
+  subst reservedSame
   -- The state after justification has the same slot, registry, balances and flags.
   have keeps := processJustificationAndFinalization_keeps justifiedOk
   have previousEq : getPreviousEpoch justified = getPreviousEpoch state := by
