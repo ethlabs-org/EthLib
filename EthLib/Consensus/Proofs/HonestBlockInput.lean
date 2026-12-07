@@ -1,11 +1,13 @@
 module
 
+public import EthLib.Consensus.HonestVrf
 public import EthLib.Consensus.Proofs.HonestValidator
 public import EthLib.Consensus.Proofs.Transition.Committees
 public import EthLib.Consensus.Proofs.Transition.Totality.Bound
 public import EthLib.Consensus.Transition.StateTransition
 public import EthLib.Serialization.Proofs.Ssz.Typed.Root
 import EthLib.Consensus.Proofs.Containers.Block
+import EthLib.Consensus.Proofs.HonestVrf
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaisedBlock
 import EthLib.Consensus.Proofs.Transition.Block
@@ -53,7 +55,13 @@ The restrictions are these, both from Gloas:
 - The proposer builds its own payload, so a bid of another builder is not covered.
 - The block carries no request of the parent payload.
   On a full parent, that parent payload must then have had no request.
-  A full parent with requests is not covered. -/
+  A full parent with requests is not covered.
+
+From PQ the RANDAO reveal is a VRF reveal, not a BLS signature, as EIP-8530 asks.
+
+From PQ the body has no place for exits, changes of credentials, the sync aggregate or
+payload votes.
+-/
 structure HonestBlock (config : Config) (state : BeaconState preset fork)
     (key : Signatures.SecretKey) (block : BeaconBlock preset fork) : Prop where
   /-- The block is at the slot of the state. -/
@@ -62,8 +70,16 @@ structure HonestBlock (config : Config) (state : BeaconState preset fork)
   proposer : getBeaconProposerIndex state = .ok block.proposerIndex
   /-- Its parent is the latest block header of the state. -/
   parent : hashTreeRoot state.latestBlockHeader = .ok block.parentRoot
-  /-- Its RANDAO reveal is the signature of the epoch of its slot by the key. -/
-  reveal : getEpochSignature config state block key = .ok block.body.randaoReveal
+  /-- Before PQ its RANDAO reveal is the signature of the epoch of its slot by the key. -/
+  reveal : ∀ before : fork < .pq,
+    getEpochSignature config state block key = .ok (block.body.randaoReveal before)
+  /-- From PQ its reveal is the honest VRF reveal of its slot, from a seed.
+
+  The proposer's registration commits to the VRF root of that seed. -/
+  vrfReveal : ∀ pq : .pq ≤ fork, ∃ seed,
+    getValidatorVrfRoot state (Nat.le_trans (by decide) pq) block.proposerIndex =
+        computeVrfRoot seed ∧
+      block.body.vrfReveal pq = computeVrfProof seed block.slot
   /-- Before Heze it repeats the vote on the deposit contract that the state already holds. -/
   eth1 : ∀ before : fork < .hegota, block.body.eth1Data before = state.eth1Data before
   /-- It carries no proposer slashing. -/
@@ -73,28 +89,30 @@ structure HonestBlock (config : Config) (state : BeaconState preset fork)
   /-- Before Heze it carries as many deposits as the state expects. -/
   deposits : ∀ before : fork < .hegota,
     expectedDepositCount state before = .ok (block.body.deposits before).data.size
-  /-- It carries no voluntary exit. -/
-  voluntaryExits : block.body.voluntaryExits.data = #[]
-  /-- From Capella it carries no change of withdrawal credentials. -/
-  changes : ∀ capella : .shapella ≤ fork, (block.body.blsToExecutionChanges capella).data = #[]
+  /-- It carries no voluntary exit; from PQ its body has no place for one. -/
+  voluntaryExits : block.body.exits = #[]
+  /-- It carries no change of withdrawal credentials; only Capella to Heze have a place. -/
+  changes : block.body.credentialChanges = #[]
   /-- From Electra to Fulu it carries no request of the execution layer. -/
   requests : ∀ electra : .pectra ≤ fork ∧ fork < .glamsterdam,
     (block.body.executionRequests electra).deposits.data = #[] ∧
       (block.body.executionRequests electra).withdrawals.data = #[] ∧
       (block.body.executionRequests electra).consolidations.data = #[]
-  /-- From Altair its sync aggregate sets no bit. -/
-  syncBits : ∀ altair : .altair ≤ fork,
+  /-- From Altair to Heze its sync aggregate sets no bit. -/
+  syncBits : ∀ altair : .altair ≤ fork ∧ fork < .pq,
     ∀ bit ∈ (block.body.syncAggregate altair).syncCommitteeBits.bits.toList, bit = false
-  /-- From Altair its sync aggregate carries the signature of the point at infinity. -/
-  syncSignature : ∀ altair : .altair ≤ fork,
+  /-- From Altair to Heze its sync aggregate carries the signature of the point at infinity. -/
+  syncSignature : ∀ altair : .altair ≤ fork ∧ fork < .pq,
     (block.body.syncAggregate altair).syncCommitteeSignature = Signatures.G2_POINT_AT_INFINITY
   /-- From Gloas the proposer builds its own payload: its bid names the reserved builder index.
 
-  It has no value, and its signature is the point at infinity. -/
+  It has no value, and the empty signature of a self-build.
+
+  That is the BLS point at infinity before PQ, and the leanXMSS signature of zero bytes from PQ. -/
   selfBuilt : ∀ gloas : .glamsterdam ≤ fork,
     (block.body.signedExecutionPayloadBid gloas).message.builderIndex = BUILDER_INDEX_SELF_BUILD ∧
       (block.body.signedExecutionPayloadBid gloas).message.value = 0 ∧
-      (block.body.signedExecutionPayloadBid gloas).signature = Signatures.G2_POINT_AT_INFINITY
+      (block.body.signedExecutionPayloadBid gloas).signatureEmpty = true
   /-- From Gloas its bid is for the slot of the state. -/
   bidSlot : ∀ gloas : .glamsterdam ≤ fork,
     (block.body.signedExecutionPayloadBid gloas).message.slot = state.slot
@@ -134,9 +152,8 @@ structure HonestBlock (config : Config) (state : BeaconState preset fork)
   With the root above, a full parent must then have a payload with no request. -/
   parentRequests : ∀ gloas : .glamsterdam ≤ fork,
     (block.body.parentExecutionRequests gloas).isEmpty gloas = true
-  /-- From Gloas it carries no payload attestation. -/
-  payloadAttestations : ∀ gloas : .glamsterdam ≤ fork,
-    (block.body.payloadAttestations gloas).data = #[]
+  /-- It carries no payload attestation; only Gloas to Heze have a place. -/
+  payloadAttestations : block.body.payloadVotes = #[]
 
 /-- Two states agree on what the attestations of a block read from Altair, and on its deposits.
 
@@ -179,7 +196,9 @@ structure AttestationReadsKept (state input : BeaconState preset fork) : Prop wh
 
 /-! ## The fields that the steps before the operations keep -/
 
-/-- The fields of a state that the header and the execution part of a block keep. -/
+/-- The fields of a state that the header and the execution part of a block keep.
+
+From Heze they include the PQ registrations, whose VRF roots the reveal reads from PQ. -/
 private def keptOf (state : BeaconState preset fork) :=
   (state.slot, state.validators, state.previousJustifiedCheckpoint,
     state.currentJustifiedCheckpoint, state.blockRoots, state.previousEpochParticipation,
@@ -187,7 +206,7 @@ private def keptOf (state : BeaconState preset fork) :=
     state.currentSyncCommittee, state.randaoMixes, state.proposerLookahead, state.eth1Data,
     state.eth1DataVotes, state.eth1DepositIndex, state.depositRequestsStartIndex,
     state.pendingDeposits, state.slashings, state.inactivityScores,
-    state.depositBalanceToConsume, state.exitBalanceToConsume)
+    state.depositBalanceToConsume, state.exitBalanceToConsume, state.validatorPqRegistrations)
 
 /-- The execution part of a block keeps those fields. -/
 private theorem keptOf_processBlockExecution {checks : SignatureChecks}
@@ -297,13 +316,22 @@ private theorem processParentExecutionPayload_honest (gloas : .glamsterdam ≤ f
   obtain ⟨settled, settledOk⟩ := settleParentPayment_exists (state := state) (gloas := gloas) spe
   have requests := honest.parentRequests gloas
   simp only [ExecutionRequests.isEmpty, Bool.and_eq_true, Array.isEmpty_iff] at requests
-  obtain ⟨⟨⟨⟨⟨deposits, withdrawals⟩, consolidations⟩, builderDeposits⟩, exits⟩, pq⟩ := requests
-  -- The empty payload passes both count checks and neither registration fold changes the state.
+  obtain ⟨⟨⟨⟨⟨deposits, withdrawals⟩, consolidations⟩, builderDeposits⟩, exits⟩, counted⟩ :=
+    requests
+  -- The empty payload passes the count checks, and no PQ fold changes the state.
+  --
+  -- From Heze the two registration lists are empty, and from PQ the exits and preregistrations.
   have pqEmpty (heze : .hegota ≤ fork) :
-      (((block.body.parentExecutionRequests gloas).validatorPqRegistrations heze).data = #[]) ∧
-      (((block.body.parentExecutionRequests gloas).builderPqRegistrations heze).data = #[]) := by
-    simp only [beq_iff_eq, ExecutionRequests.pqCount, heze, ↓reduceDIte, Nat.add_eq_zero_iff] at pq
-    exact ⟨Array.eq_empty_of_size_eq_zero pq.1, Array.eq_empty_of_size_eq_zero pq.2⟩
+      ((block.body.parentExecutionRequests gloas).validatorPqRegistrations heze).data = #[] ∧
+      ((block.body.parentExecutionRequests gloas).builderPqRegistrations heze).data = #[] ∧
+      ∀ pq : .pq ≤ fork,
+        ((block.body.parentExecutionRequests gloas).voluntaryExits pq).data = #[] ∧
+        ((block.body.parentExecutionRequests gloas).validatorPreregistrations pq).data = #[] := by
+    simp only [beq_iff_eq, ExecutionRequests.pqCount, heze, ↓reduceDIte] at counted
+    refine ⟨Array.eq_empty_of_size_eq_zero (by omega), Array.eq_empty_of_size_eq_zero (by omega),
+      fun pq => ?_⟩
+    simp only [pq, ↓reduceDIte] at counted
+    exact ⟨Array.eq_empty_of_size_eq_zero (by omega), Array.eq_empty_of_size_eq_zero (by omega)⟩
   have settledEq := settleParentPayment_eq settledOk
   have settledInputs := payloadInputs_settleParentPayment settledOk
   refine ⟨{ settled with
@@ -316,12 +344,22 @@ private theorem processParentExecutionPayload_honest (gloas : .glamsterdam ≤ f
     full.symm⟩
   -- A full parent checks the root of its requests, which are empty, then settles its payment.
   · unfold processParentExecutionPayload applyParentExecutionPayload processParentRequests
-    by_cases heze : .hegota ≤ fork <;>
+    by_cases pq : .pq ≤ fork
+    · -- From PQ the preregistrations and the exits run, both on empty lists.
+      have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
+      obtain ⟨validators, builders, later⟩ := pqEmpty heze
+      obtain ⟨exitRequests, preregistrations⟩ := later pq
       simp [full, honest.parentRequestsRoot gloas full, ExecutionRequests.checkPqCounts,
-        processParentPqRegistrations, heze, (fun h => (pqEmpty h).1), (fun h => (pqEmpty h).2),
+        heze, pq, validators, builders, exitRequests, preregistrations,
         ensure, deposits, withdrawals, consolidations, builderDeposits, exits, checkCount,
         settledOk, liftAccessor, writeCircular, sphr, ↓reduceDIte, Except.mapError, bind,
         Except.bind, pure, Except.pure]
+    · by_cases heze : .hegota ≤ fork <;>
+        simp [full, honest.parentRequestsRoot gloas full, ExecutionRequests.checkPqCounts,
+          processParentPqRegistrations, heze, pq, (fun h => (pqEmpty h).1),
+          (fun h => (pqEmpty h).2.1), ensure, deposits, withdrawals, consolidations,
+          builderDeposits, exits, checkCount, settledOk, liftAccessor, writeCircular, sphr,
+          ↓reduceDIte, Except.mapError, bind, Except.bind, pure, Except.pure]
   · show keptOf settled = keptOf state
     rw [settledEq]
     rfl
@@ -391,29 +429,53 @@ private theorem processExecutionPayloadBid_honest (gloas : .glamsterdam ≤ fork
     Except.bind, pure, Except.pure]
   exact ⟨_, rfl⟩
 
-/-- The RANDAO reveal of the proposer passes, when the ring of mixes is not empty.
-
-The block must be for a slot of the current epoch, and the proposer must have the public key. -/
+/-- The RANDAO reveal of the proposer passes, when it is valid and the ring of mixes is not empty.
+-/
 private theorem processRandao_honest {state : BeaconState preset fork}
-    {block : BeaconBlock preset fork} {key : Signatures.SecretKey}
-    {proposerIndex : ValidatorIndex} {proposer : Validator}
+    {body : BeaconBlockBody preset fork} {proposerIndex : ValidatorIndex} {proposer : Validator}
     (nonzero : preset.EPOCHS_PER_HISTORICAL_VECTOR ≠ 0)
     (proposes : getBeaconProposerIndex state = .ok proposerIndex)
     (registered : getValidator state proposerIndex = .ok proposer)
+    (valid : randaoRevealValid config .bls state body proposerIndex proposer = .ok true) :
+    ∃ after, processRandao config .bls state body = .ok after := by
+  unfold processRandao getRandaoMix readCircular writeCircularRooted
+  simp only [liftAccessor, proposes, registered, valid, Except.mapError, bind, Except.bind, pure,
+    Except.pure, ensure, ↓reduceIte, nonzero, ↓reduceDIte]
+  exact ⟨_, rfl⟩
+
+/-- Before PQ the reveal of an honest proposer is valid: its BLS signature of the current epoch.
+
+The block must be for a slot of the current epoch, and the proposer must have the public key. -/
+private theorem randaoRevealValid_honest_bls (before : fork < .pq)
+    {state : BeaconState preset fork} {block : BeaconBlock preset fork}
+    {key : Signatures.SecretKey} {proposerIndex : ValidatorIndex} {proposer : Validator}
     (owned : proposer.pubkey = Signatures.skToPk key)
     (current : computeEpochAtSlot preset block.slot = getCurrentEpoch state)
-    (signedBy : getEpochSignature config state block key = .ok block.body.randaoReveal) :
-    ∃ after, processRandao config .bls state block.body = .ok after := by
+    (signedBy : getEpochSignature config state block key = .ok (block.body.randaoReveal before)) :
+    randaoRevealValid config .bls state block.body proposerIndex proposer = .ok true := by
   unfold getEpochSignature at signedBy
   simp only [current] at signedBy
   -- Split the signature with its lemma, so the kernel never evaluates it.
   obtain ⟨domain, root, domained, rooted, verifies⟩ := signAtEpoch_verifies signedBy
   have domainDefault : getDomain config state DOMAIN_RANDAO = .ok domain := domained
-  unfold processRandao getRandaoMix readCircular writeCircularRooted
-  simp only [liftAccessor, liftSsz, proposes, registered, domainDefault, rooted, Except.mapError,
-    bind, Except.bind, pure, Except.pure, owned, SignatureChecks.bls, verifies, ensure,
-    ↓reduceIte, nonzero, ↓reduceDIte]
-  exact ⟨_, rfl⟩
+  rw [randaoRevealValid_of_lt_pq before]
+  simp only [liftAccessor, liftSsz, domainDefault, rooted, Except.mapError, bind, Except.bind,
+    pure, Except.pure, owned, SignatureChecks.bls, verifies]
+
+/-- From PQ the reveal of an honest proposer is valid: the reveal of its slot from its seed.
+
+The registration of the proposer must commit to the VRF root of the seed.
+
+The slot must be a leaf of the tree, below `2 ^ VRF_TREE_DEPTH`. -/
+private theorem randaoRevealValid_honest_vrf (pq : .pq ≤ fork)
+    {state : BeaconState preset fork} {body : BeaconBlockBody preset fork}
+    {proposerIndex : ValidatorIndex} {proposer : Validator} {seed : Bytes32}
+    (root : getValidatorVrfRoot state (Nat.le_trans (by decide) pq) proposerIndex =
+      computeVrfRoot seed)
+    (reveal : body.vrfReveal pq = computeVrfProof seed state.slot)
+    (inTree : state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat) :
+    randaoRevealValid config .bls state body proposerIndex proposer = .ok true := by
+  rw [randaoRevealValid_of_pq_le pq, root, reveal, isValidVrfProof_computeVrfProof seed inTree]
 
 /-- The vote on the deposit contract passes when the votes leave room for one more. -/
 private theorem processEth1Data_room (before : fork < .hegota) {state : BeaconState preset fork}
@@ -513,6 +575,8 @@ They need these facts:
 - From Gloas the parent payload carries no request, a restriction of the model.
 - From Gloas the withdrawals must pass after the parent payload and the header, an assumption.
 - The mixes must span more than the seed lookahead plus two epochs.
+- From PQ the slot must be a leaf of the VRF tree, below `2 ^ VRF_TREE_DEPTH`.
+  The honest reveal of a later slot opens no leaf, so it cannot pass.
 - The encoding of a block body must be lawful, so that the body has a root.
 
 The state they reach then has these properties:
@@ -535,6 +599,7 @@ theorem stateBeforeOperations_honestBlock_deposits [LawfulSszType (BeaconBlockBo
     (periodFits :
       preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     (sized : .glamsterdam ≤ fork → SszType.Sized block.body)
+    (inTree : .pq ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
     (executes : fork < .glamsterdam → ∀ headed, processBlockHeader state block = .ok headed →
       ∀ bellatrix : .bellatrix ≤ fork, ∃ executed,
         processBlockExecution config .bls engine headed block.body bellatrix = .ok executed)
@@ -654,8 +719,8 @@ theorem stateBeforeOperations_honestBlock_deposits [LawfulSszType (BeaconBlockBo
   obtain ⟨executed, executionOk, executedKept, executedPayments⟩ := executedExists
   simp only [keptOf, Prod.mk.injEq] at executedKept
   obtain ⟨slotE, validatorsE, -, -, -, previousE, currentE, versionsE, rootE, -, mixesE, lookE,
-    eth1E, votesE, indexE, startE, pendingE, slashingsE, scoresE, depositE, exitE⟩ :=
-    executedKept
+    eth1E, votesE, indexE, startE, pendingE, slashingsE, scoresE, depositE, exitE,
+    registrationsE⟩ := executedKept
   -- The RANDAO reveal passes, since the execution part keeps what it reads.
   have proposes : getBeaconProposerIndex executed = .ok block.proposerIndex := by
     rw [getBeaconProposerIndex_congr slotE mixesE (fun _ => by rw [lookE])
@@ -672,12 +737,26 @@ theorem stateBeforeOperations_honestBlock_deposits [LawfulSszType (BeaconBlockBo
   have current : computeEpochAtSlot preset block.slot = getCurrentEpoch executed := by
     rw [epochE, honest.slot]
     rfl
-  have signed : getEpochSignature config executed block key = .ok block.body.randaoReveal := by
-    rw [← honest.reveal]
-    unfold getEpochSignature signAtEpoch getDomain
-    rw [versionsE, rootE, epochE]
-  obtain ⟨revealed, randaoOk⟩ :=
-    processRandao_honest nonzero proposes registered pubkey current signed
+  -- Before PQ the reveal is the BLS signature of the epoch, from PQ the VRF reveal of the slot.
+  have valid : randaoRevealValid config .bls executed block.body block.proposerIndex validator =
+      .ok true := by
+    by_cases before : fork < .pq
+    · have signed : getEpochSignature config executed block key =
+          .ok (block.body.randaoReveal before) := by
+        rw [← honest.reveal before]
+        unfold getEpochSignature signAtEpoch getDomain
+        rw [versionsE, rootE, epochE]
+      exact randaoRevealValid_honest_bls before pubkey current signed
+    · have pq : .pq ≤ fork := Nat.le_of_not_lt before
+      obtain ⟨seed, root, reveal⟩ := honest.vrfReveal pq
+      refine randaoRevealValid_honest_vrf pq (seed := seed) ?_ ?_ ?_
+      · unfold getValidatorVrfRoot
+        rw [congrFun registrationsE _]
+        exact root
+      · rw [reveal, slotE, honest.slot]
+      · rw [slotE]
+        exact inTree pq
+  obtain ⟨revealed, randaoOk⟩ := processRandao_honest nonzero proposes registered valid
   have written := mixesKeptBut_processRandao randaoOk
   obtain ⟨_, revealedEq⟩ := processRandao_eq randaoOk
   have revealedPayments : revealed.builderPendingPayments = executed.builderPendingPayments := by
@@ -789,6 +868,8 @@ They need these facts:
   A parent with no payload skips them, so the assumption holds then.
   Conditions on the state before the block give it, by a proved lemma; some are assumptions.
 - The mixes must span more than the seed lookahead plus two epochs.
+- From PQ the slot must be a leaf of the VRF tree, below `2 ^ VRF_TREE_DEPTH`.
+  The honest reveal of a later slot opens no leaf, so it cannot pass.
 - The encoding of a block body must be lawful, so that the body has a root.
   It is lawful for every preset whose sizes of lists and vectors are not zero.
 
@@ -809,6 +890,7 @@ theorem stateBeforeOperations_honestBlock [LawfulSszType (BeaconBlockBody preset
     (periodFits :
       preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     (sized : .glamsterdam ≤ fork → SszType.Sized block.body)
+    (inTree : .pq ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
     (executes : fork < .glamsterdam → ∀ headed, processBlockHeader state block = .ok headed →
       ∀ bellatrix : .bellatrix ≤ fork, ∃ executed,
         processBlockExecution config .bls engine headed block.body bellatrix = .ok executed)
@@ -821,7 +903,7 @@ theorem stateBeforeOperations_honestBlock [LawfulSszType (BeaconBlockBody preset
       getBeaconProposerIndex input = .ok block.proposerIndex ∧
       AttestationReadsKept state input := by
   obtain ⟨input, computed, proposer, kept, -⟩ := stateBeforeOperations_honestBlock_deposits
-    apart honest owned fresh votesRoom periodFits sized executes withdraws
+    apart honest owned fresh votesRoom periodFits sized inTree executes withdraws
   exact ⟨input, computed, proposer, kept⟩
 
 end EthLib.Consensus
