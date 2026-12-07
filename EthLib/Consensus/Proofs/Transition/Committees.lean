@@ -834,8 +834,7 @@ theorem mixesKeptBut_processRandao {body : BeaconBlockBody preset fork}
   obtain ⟨run, rfl⟩ := processRandao_eq computed
   intro other apart
   have plain := writeCircularRooted_elements state.randaoMixes (getCurrentEpoch state)
-    (Vector.zipWith (· ^^^ ·) run.mix
-      (Cryptography.Hash.Sha256.hash32 (Base.packBytes body.randaoReveal)))
+    (body.mixReveal run.mix)
   rw [run.randaoMixesOk] at plain
   exact readCircular_writeCircular_of_ne plain.symm (Ne.symm apart)
 
@@ -846,7 +845,7 @@ private theorem pendingFrame_processRandao {body : BeaconBlockBody preset fork}
   obtain ⟨_, rfl⟩ := processRandao_eq computed
   exact ⟨frame, ActiveKept.of_validators rfl _, mixes, fun _ => rfl, fun _ => rfl⟩
 
-private theorem pendingFrame_processProposerSlashing {slashing : ProposerSlashing}
+private theorem pendingFrame_processProposerSlashing {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks state slashing = .ok after) :
     PendingFrame state after := by
   have frame := frame_processProposerSlashing computed
@@ -976,7 +975,7 @@ theorem processBlock_pendingSplit (before : fork < .altair) {block : BeaconBlock
     ← Array.foldlM_toList] at operationsOk
   obtain ⟨_, _, _, _, _, proposersOk, _, attestersOk, attested, attestedOk, _, depositedOk, _,
     exitsOk, changed, changesOk, requestsOk⟩ := operationsOk
-  simp only [processBlsToExecutionChanges, notCapella, ↓reduceDIte, pure, Except.pure,
+  simp only [processBlsToExecutionChanges, notCapella, false_and, ↓reduceDIte, pure, Except.pure,
     Except.ok.injEq] at changesOk requestsOk
   subst changesOk requestsOk
   have proposers := foldlM_ok_rel PendingFrame PendingFrame.refl PendingFrame.trans
