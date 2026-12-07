@@ -2,7 +2,7 @@
 
 The validator selection at the fork follows [2de2179fd](https://github.com/ethlabs-org/consensus-specs/tree/2de2179fd22d56d18ed8d7c6bc4cd2abdef66c14/specs/_features/pq).
 The mainnet and minimal parameters match [9b5bf5750](https://github.com/ethlabs-org/consensus-specs/tree/9b5bf5750816cf64f62f4810deeefbf4e21a5369).
-That revision is the target for the PQ state transition; the parameter maps alone do not enable the fork.
+The parameter maps alone do not enable the fork.
 The [parent-bid clarification](https://github.com/ethlabs-org/consensus-specs/commit/adc4e06fe3e8179efabee2b7418ed08439f9a54e) changes no executable rule.
 
 A full pre-PQ parent uses the Heze request root, including its two registration lists but no voluntary exit list.
@@ -12,7 +12,7 @@ Heze itself still checks a pre-Heze parent against the five Gloas request lists.
 
 ## Theorem changes at PQ
 
-This record covers the [canonical transition](https://github.com/ethlabs-org/consensus-specs/tree/e50ac96959bb7833b6728eaf10df9f14a3592026/specs/_features/pq) and distinguishes checked component proofs from changes not yet integrated.
+This record targets the [canonical transition](https://github.com/ethlabs-org/consensus-specs/tree/01c5c89433cd1c4602b5d08104ece6adb996987a/specs/_features/pq) and distinguishes checked component proofs from changes not yet integrated.
 `FAR` means `FAR_FUTURE_EPOCH`.
 A counterexample at a single transition need not be reachable from genesis.
 Do not use it as a counterexample to a theorem quantified over runs without also checking reachability.
@@ -29,9 +29,10 @@ These revisions are not a single passing build.
   The checked PQ replacements are `computeValidators_spec`, `upgradePqValidator_eq` and `computeValidators_kept`: length and indices survive, the four roles determine the epochs, and pubkey, credentials, effective balance and slashing flag are unchanged.
   The proposed equality premise is `post.val.fork < .pq`, on the **output** of the upgrade; it is not present at `77aec851`.
   Readers include `ActiveKept`, `LookaheadActive`, `RegistryKept`, `RegistryLifecycle` and `PinDriftBound.Keys`; the replacement proofs alone do not repair those readers.
-- `Run.lookaheadActive`: the old conclusion is `LookaheadActive x.state` for a run ending at any fork; the proposed bound is `x.fork < .pq`, with that same conclusion.
-  A carried Heze proposer slot can name a registered validator outside the signer cut whose PQ activation is `FAR`.
-  This is a boundary scenario, not a checked genesis-to-PQ run witness; the cutoff is not recorded as landed.
+- `Run.lookaheadActive`: retain `LookaheadActive x.state` for every fork; do not introduce a PQ exception for the upgrade.
+  At `01c5c8943` the specification draws the upgrade lookahead from the post-upgrade signers with the same seeds instead of copying the Heze lookahead.
+  This requires a nonempty signer draw and does not change the PTC window rule.
+  The all-fork run proof and upgrade parity have not yet been checked on a combined implementation.
   Of the two `CreditBudgets` readers, one already implies pre-PQ; `exited_not_proposer` needs exclusion of an already exited validator, not activity of every cached proposer.
 - `Run.registeredEligible`: the old result gives `RegisteredValidatorsEligible x.state heze` whenever `.hegota ≤ x.fork`; the approved result also requires `x.fork < .pq`.
   A registered validator with compounding credentials that exits at PQ can remain in the registration list with a finite exit epoch, contradicting the required `exitEpoch = FAR`.
@@ -55,7 +56,9 @@ These revisions are not a single passing build.
 
 - `processRegistryUpdates_ok_of_electra`: from Electra onward, success used to imply exactly the Electra per-index fold; now that equation also requires `fork < .pq`.
   PQ first folds `updateRegistryEntryElectra config 0`, then reads consolidation churn from the resulting state and runs refill.
-  With an open seat, a finalized 32 ETH reserve and churn above `MIN_ACTIVATION_BALANCE`, refill can book an activation after that fold; this example is source reasoning, not an executed witness.
+  On proof candidate `35659128482`, Lean execution of the full registry stage at minimal PQ slot 80 with one active and one reserve validator of 64 ETH each and consolidation quotient 1 advanced the earliest consolidation epoch from 0 to 15 with two seats.
+  With one seat and otherwise identical inputs the stage succeeded and kept 0.
+  These are executable stage checks, not kernel-certified equalities or whole-epoch witnesses.
   `processRegistryUpdates_ok_of_pq` describes the PQ branch and `sameSizes_processRegistryUpdates` retains its cross-fork conclusion.
 - `processRegistryUpdates_invariant_of_electra`: the same new bound restricts the old implication from preservation by each Electra step to `P after`.
   For example, take `P` to say the consolidation booking fields retain their input values: the Electra fold preserves them, but a successful refill can consume available churn.
@@ -127,7 +130,8 @@ At `84a2b0922`, `processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap` ex
 Neither lemma needs a change to the voter or block theorem.
 On the local test merge `c4de195f9` with reward readers `fa1ba951e`, the owner built the full Totality `EffectiveBalances` and `Registry` targets with `--wfail`.
 Both `_eq_sweepCap` and `_eq` use only the three standard axioms.
-The frozen-cap lemma passed only an isolated Lean check; its enclosing `EpochUpdates` build stopped in `PayloadTimeliness`.
+On the combined test base `f59ed72f8`, the sweep owner built the full `EpochUpdates` module containing the frozen-cap lemma and the full `EffectiveBalances` module containing `_eq_sweepCap` with `--wfail`.
+The withdrawal transition and proof modules, `WithdrawalAmounts` and `BalanceCappedWithdrawals` passed there too; this does not verify the voter or block readers.
 
 The 23 caller sites on the review base are:
 
@@ -237,14 +241,29 @@ The Opus proof owners and independent Astra reviewer agree on these changes; agr
 Affected readers include `EpochDraws.proposers`, `EpochDrawsEnd.ptc`, their draw-totality consumers in `Totality/RunHypotheses`, and the two transports at `Totality/Upgrades:73,249`.
 The caller stack is for dependency testing, not evidence that these modules build.
 
-### Epoch-stage expiry obligation under review
+### Epoch-stage expiry obligation
 
 `EpochStepLaws` has no expiry field on the integration base.
 The proposed additional obligation is `∀ state (pq : .pq ≤ fork), R state (processPreregistrationExpiry state pq)`.
 The old fields allow equality of the preregistration lists as the relation; expiry can remove expired entries.
 The proposal preserves `epochEdge` at PQ without requiring preservation across arbitrary list writes.
 It affects the mutator and block frames, the conjunction constructor, and the step or frame laws in `PendingConsolidations`, `BlockCredits`, `EpochExits`, `RegistryLoad`, `FlagsActive`, `RegisteredDeposits`, `DepositCarryCore`, `BlockLedger`, `BuilderDebtSlots` and `EffectiveFall`.
-Independent review and downstream checks are pending.
+Independent Anthropic review of the OpenAI-authored field agreed with its scope and checked the mutator frame, block frame and conjunction cases by elaboration.
+Additional affected constructors include `SlashedFlags`, `LivenessVotes.FlagsBack` and `DirectSafety/Evidence.SlashedKept`; downstream instances have not all built.
+At `7e22b8f1e` the same reviewer checked the exact expiry and booking laws and their three constructors.
+The six declarations inspected in isolation used only `propext`, `Classical.choice` and `Quot.sound`.
+The module still failed in parent transport and three deposit callers; this was not a `check-decls` pass.
+
+`EpochBaseLaws.processRegistryUpdates` keeps its all-fork conclusion `R state after`.
+Its input laws now also require `bookConsolidation` at PQ: a successful `computeActivationExitEpoch` and exact `churnQueue` booking above the refill threshold must relate the two states differing only in `earliestConsolidationEpoch` and `consolidationBalanceToConsume`.
+This adds no pre-PQ obligation and assumes no upper bound on the entrant's effective balance.
+The open-seat witness and full-seat control above distinguish the booking from the Electra per-index fold.
+OpenAI authored the law and an Anthropic reviewer agreed with the exact implementation at `7e22b8f1e`.
+Of the affected instances, `earliestLaws` and `consolidationLaws` require exact queue equality and cannot discharge the PQ obligation.
+The `RunBounds` caller needs a bound on the sum of bookings across registry updates and pending deposits, not a bound for one successful booking.
+The review does not cover the separate PQ deposit registration write or establish whole-epoch totality.
+At `59e3335fa` the epoch transition does not implement `process_reserve_rewards`, which the pinned PQ specification places between ordinary rewards and registry updates.
+Its genesis and leak exclusions, per-flag rounding and reserve payments require a separate implementation and parity check.
 
 Each public statement change requires a checked counterexample or a clear reason and agreement from an independent reviewer of the other model family.
 Record the old and new statement, reason, replacement and affected callers; prefer retaining PQ coverage and using existing laws.
