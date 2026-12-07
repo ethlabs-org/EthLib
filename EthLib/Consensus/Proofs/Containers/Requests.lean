@@ -114,7 +114,7 @@ theorem sized_empty : SszType.Sized (empty preset fork) := by
           | refine .progressiveList ?_ ?_ <;> simp
           | refine .list ?_ ?_ <;> simp
 
-/-- The types of the request lists, in their order: three, from Gloas five, from Heze seven. -/
+/-- The request types in wire order: three at Electra, five at Gloas, seven at Heze and nine at PQ. -/
 theorem typedLists_types (requests : ExecutionRequests preset fork) :
     requests.typedLists.map (·.type) =
       [DEPOSIT_REQUEST_TYPE, WITHDRAWAL_REQUEST_TYPE, CONSOLIDATION_REQUEST_TYPE] ++
@@ -324,13 +324,12 @@ theorem getExecutionRequestsList_glamsterdam {preset : Preset}
     (by decide : ¬Fork.hegota ≤ Fork.pectra), (by decide : ¬Fork.pq ≤ Fork.glamsterdam),
     (by decide : ¬Fork.pq ≤ Fork.pectra)]
 
-/-- The seven request types are seven distinct bytes.
-
-So a request list names its type without doubt. -/
+/-- The nine request types through PQ have distinct type bytes. -/
 theorem requestTypes_nodup :
     [DEPOSIT_REQUEST_TYPE, WITHDRAWAL_REQUEST_TYPE, CONSOLIDATION_REQUEST_TYPE,
       BUILDER_DEPOSIT_REQUEST_TYPE, BUILDER_EXIT_REQUEST_TYPE,
-      VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE, BUILDER_PQ_REGISTRATION_REQUEST_TYPE].Nodup := by
+      VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE, BUILDER_PQ_REGISTRATION_REQUEST_TYPE,
+      VALIDATOR_PREREGISTRATION_REQUEST_TYPE, VOLUNTARY_EXIT_REQUEST_TYPE].Nodup := by
   decide
 
 namespace NewPayloadRequest
