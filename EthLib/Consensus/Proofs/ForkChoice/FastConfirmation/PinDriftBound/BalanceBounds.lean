@@ -2242,9 +2242,9 @@ theorem lowB_intro (config : Config)
 
 The hypothesis `site` is the split of the run at the step that assigns the charged exit.
 
-The transition can assign an exit only after activation has been assigned. -/
+Before PQ the transition can assign an exit only after activation has been assigned. -/
 theorem charge_activated {x y : ForkedBeaconState preset} (electra : .pectra ≤ x.fork)
-    (tail : Run config checks x y) (charge : DepartureCharge)
+    (tail : Run config checks x y) (beforePq : y.fork < .pq) (charge : DepartureCharge)
     (site : ∃ a b, ∃ pre : Run config checks x a, ∃ step : Step config checks a b,
       ∃ post : Run config checks b y, (pre.snoc step).append post = tail ∧
         ∃ v w, a.state.validators.data[charge.index]? = some v ∧
@@ -2258,10 +2258,17 @@ theorem charge_activated {x y : ForkedBeaconState preset} (electra : .pectra ≤
           w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ v.activationEpoch ≤ getCurrentEpoch a.state ∧
           charge.amount = v.effectiveBalance.toNat ∧ charge.epoch = w.exitEpoch.toNat := by
   obtain ⟨a, b, pre, step, post, split, v, w, found, later, unset, set, amount, epoch⟩ := site
-  exact ⟨a, b, pre, step, post, split, v, w, found, later, unset, set,
-    step.chainStep.exit_assigned_activated
+  have bLate : b.fork ≤ y.fork := fork_le_of_chainSteps post.chainSteps
+  refine ⟨a, b, pre, step, post, split, v, w, found, later, unset, set, ?_, amount, epoch⟩
+  rcases step.chainStep.exit_assigned_activated
       (Nat.le_trans electra (fork_le_of_chainSteps pre.chainSteps))
-      found later unset set, amount, epoch⟩
+      found later unset set with activated | ⟨-, -, -, -, -, -, -, -, upgraded, -⟩ | ⟨pq, -⟩
+  · exact activated
+  -- The other two ways reach PQ, which the run does not.
+  · rw [upgraded] at bLate
+    exact absurd (Nat.lt_of_le_of_lt bLate beforePq) (Nat.lt_irrefl _)
+  · exact absurd (Nat.lt_of_le_of_lt (Nat.le_trans pq (Nat.le_trans step.chainStep.fork_le bLate))
+      beforePq) (Nat.lt_irrefl _)
 
 /-- A charged key activated at the finalized state, and by R's epoch at C, is active at R.
 
