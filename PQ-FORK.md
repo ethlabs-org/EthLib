@@ -229,6 +229,35 @@ On tree `3dc3d9cbd`, an independent OpenAI reviewer approved the eight Anthropic
 `RegisteredValidators` must split the guard, and `EffectiveKept` must carry the two-sided fork condition where the committee API requires it.
 The review did not certify the callers.
 
+At `3089436fc`, `processBlock_parts_of` changes the sync callback and its final guard from `.altair ≤ fork` to `.altair ≤ fork ∧ fork < .pq`.
+`BlockOperationLaws.processBlock` changes only its sync callback; the conclusion `R state after` is unchanged.
+The old statements no longer typecheck against `processSyncAggregate`.
+An independent OpenAI reviewer approved both Anthropic-authored statements, checked equivalence before PQ and checked that the guard returns `.ok last` at PQ.
+`BlockStep` built with `--wfail` and both declarations used only the standard axioms.
+The builds for `EffectiveKept`, `DepartureQueue/Frames`, `DepartureQueue/PreElectra`, `DepartureQueue/Sites` and `ValidatorStep` stopped in imports before checking their callers.
+
+### Recording votes in maps of different lengths
+
+`setPtcVotes_get_of_not_mem` preserves an optional array lookup instead of a vector element.
+`setPtcVotes_get_of_mem` guarantees `some (some value)` only when the position fits the stored array: writing to an empty array returns no element.
+`size_setPtcVotes` proves the size is unchanged.
+`mem_ptcPositions` and `Store.recordPtcVotes_onlyPtcVotes` index positions by `Fin (ptcSize preset fork).toNat` rather than the preset's fixed PTC size.
+The membership and store-frame conclusions are unchanged, as is the statement of `Store.onPayloadAttestationMessage_onlyPtcVotes`.
+Before PQ the position types have the same size.
+
+At `8dc900a6`, `Store.onPayloadAttestationMessage_votes` drops both full-array size premises.
+Its unconditional lookup conclusions become separate implications: if the position fits the timeliness array its timeliness lookup returns the vote, and likewise for the availability array.
+The write preserves each array's size.
+`onPayloadAttestationMessage_votes_of_sized` recovers the unconditional lookups when both input arrays have the expected size, as the old vectors did.
+An independent OpenAI reviewer approved both Anthropic-authored statements at that revision, checked the vector-to-array bridge and tested empty, short and unequal arrays with distinct vote values.
+Both declarations used only the standard axioms; no direct callers were found.
+This check did not build the later `HistoricalTransport` and `SiblingCap` caller repairs at `3cd8e984e`.
+
+`Store.counts` uses `isActiveValidatorAtFork fork` in place of `isActiveValidator` to match `unslashedActiveBalances`.
+A replaced PQ signer can still have a supporting vote but contributes no weight to the attestation score; before PQ the predicates agree.
+The reviewer accepted the caller audit: `HistoricalTransport` needs fork-aware activity for its private membership premise, and `SiblingCap` projects it to ordinary activity.
+`PayloadGhost`, `Optimistic` and `Reachable` built on the author's combined check `8a232ed4`; `FastConfirmation.Supporters`, `HistoricalTransport` and `SiblingCap` were not reached.
+
 ### Payload reveal from committee votes
 
 At `84be2867a`, `Store.shouldExtendPayload_of_timely`, `Store.isAncestor_full_getHead_of_timely` and `Store.Reachable.isAncestor_full_getHead_of_timely` retain their conclusions.
