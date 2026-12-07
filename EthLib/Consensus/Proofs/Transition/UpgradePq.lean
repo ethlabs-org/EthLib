@@ -15,6 +15,19 @@ namespace EthLib.Consensus
 
 open Base Uint64
 
+/-- When the same boundary upgrades Gloas through Heze to PQ, no validator has registered. -/
+theorem pqSignerIndices_of_upgradeToHeze {pre : BeaconState preset .glamsterdam}
+    {post : BeaconState preset .hegota} (ok : upgradeToHeze config pre = .ok post) (cap : UInt64) :
+    pqSignerIndices cap post (pqRegisteredIndices post) = ∅ := by
+  change Except.ok (upgradeHezeFields config pre) = Except.ok post at ok
+  cases ok
+  have empty : pqRegisteredIndices (upgradeHezeFields config pre) = ∅ := rfl
+  rw [empty]
+  have absent (i : Nat) : (∅ : Std.TreeSet Nat).contains i = false := rfl
+  have noCandidates (xs : List (Validator × Nat)) : xs.filter (fun _ => false) = [] := by
+    simp
+  simp [pqSignerIndices, absent, noCandidates]
+
 /-- Each index of the old registry maps to the validator assigned that index's role. -/
 theorem computeValidators_spec {pre : BeaconState preset .hegota} {out : Array Validator}
     (ok : computeValidators cap delay pre = .ok out) :
