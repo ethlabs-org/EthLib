@@ -99,6 +99,47 @@ These revisions are not a single passing build.
   Both theorems and the counterexample passed a prefix check at `41ec304f`; this does not establish a full `ParentPayload` build.
   No direct Lean caller of the restricted theorem was found at that revision.
 
+### Parent payload and registry writes
+
+At `c86c9c342`, `ParentPayload` builds with `--wfail` on the checked `Requests` dependency `ca846275d`.
+The legacy `parentRequestsRoot_of_not_before`, `applyParentExecutionPayload_ok` and `processParentExecutionPayload_ok` gain `fork < .pq`; their conclusions stay unchanged.
+They have 0, 1 and 29 external matching lines, respectively, on that base.
+One validator preregistration on an otherwise empty request changes its count from 0 to 1 in both successful PQ parent transitions, but the old record updates preserve 0.
+With Heze at epoch 0, PQ at epoch 1 and parent slot 0, the full request hash succeeds, but `parentRequestsRoot` returns `tooManyOperations 1 0`.
+`parentRequestsRoot_of_pq` describes the PQ root, `processParentExecutionPayload_cases` separates no change from successful application, and `applyParentExecutionPayload_writes` identifies the writes after settlement and requests.
+The hash and availability projections remain fork-general.
+
+At `d6fe940ab` with `ca846275d`, the full `RegistryWrites` module passes `--wfail`.
+The withdrawal-request frame stays fork-general because initiating a reserve exit either leaves the state unchanged or writes a validator.
+This check does not cover the other 24 migration modules.
+
+### Effective balance cap and callers
+
+At `db6010b0e`, `processEffectiveBalanceUpdates_effectiveBalance_eq` and `processEffectiveBalanceUpdates_effectiveBalance` gain only `fork < .pq`.
+Their conclusions still use `withdrawalMaxEffectiveBalance`.
+The first computes the effective balance with that cap; the second says the result is unchanged or at most that cap.
+The owner's kernel check uses mainnet, PQ, default credentials, 40 ETH effective, eligibility epoch 5, and activation, exit and withdrawable epochs all `FAR`.
+At a balance of 35 ETH the reserve cap is 40 ETH and the update returns 35 ETH; the withdrawal cap is 32 ETH and predicts 32 ETH.
+Thus neither the equality nor the disjunction holds at PQ.
+With reward readers `fa1ba951e`, the full Totality `EffectiveBalances` and `Registry` targets at `db6010b0e` pass `--wfail`; their downstream callers are not covered.
+At `84a2b0922`, `processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap` exposes the fold equation with the cap on the validator entering the pass.
+`updatedEffectiveBalance_frozen` proves a successful update leaves the effective balance unchanged when it equals the cap, the balance is at least that cap, and the preset satisfies `IncrementWithinUpwardBand`.
+Neither lemma needs a change to the voter or block theorem.
+Both passed isolated Lean checks using only standard axioms; neither enclosing module passed on this ref.
+The build stopped in `EpochRewards` for the first lemma and `PayloadTimeliness` for the second.
+
+The 23 caller sites on the review base are:
+
+- `RegistryKept:96`, `BalanceNotRaised:1013`, `EffectiveFall:326`, `EffectiveKept:934,1181,1436,1545`, `InactivityLeakVoter:544`, `InactivityLeakTrace:165`, `EffectiveRise:454`.
+- `Totality/PotentialEpochSteps:171`, `EpochAltair:41`, `AtCap:486`, `Supply:145`, `EpochElectra:530` (all under `Totality`).
+- `FastConfirmation/PinDriftBound/EventsKept:272` and `Keys:329`.
+- `DirectSafety/Apriori/Whistleblower:1035`, `Contracts/FirstDrop:1800`, `Contracts/Producers:402`, `Reserved/Epoch:202,832`, `Baseline:103`.
+
+All four `EffectiveKept` callers quantify over arbitrary forks.
+`effective_origin_slot` and `balanceDrift_band_update` need the split of the actual update, not the legacy cap.
+For `balanceDrift_reference_update` and `balanceDrift_escape_update`, the reference bound against the withdrawal cap does not imply the same bound against the reserve cap.
+This is a proof gap, not a counterexample to either caller.
+
 ### Active indices and fork-indexed data
 
 `isActiveValidator` checks the activation and exit epochs; the PQ index list also excludes a replaced signer from its replacement epoch onward.
