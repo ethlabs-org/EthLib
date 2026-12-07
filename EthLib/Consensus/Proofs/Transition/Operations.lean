@@ -1601,15 +1601,16 @@ theorem recordDepositRequestsStart_of_fusaka (fulu : .fusaka ≤ fork) {index : 
   unfold recordDepositRequestsStart
   rw [dite_eq_right fun electra => Nat.lt_irrefl _ (Nat.lt_of_lt_of_le electra.2 fulu)]
 
-/-- From Fulu, a deposit request only joins its deposit to the pending deposits.
+/-- From Fulu through Heze, a deposit request only joins its deposit to the pending deposits.
 
 The deposit takes the current slot. -/
 theorem processDepositRequest_of_fusaka {electra : .pectra ≤ fork} (fulu : .fusaka ≤ fork)
-    {request : DepositRequest} :
+    (before : fork < .pq) {request : DepositRequest} :
     processDepositRequest state electra request =
       liftAccessor (addPendingDeposit state electra ⟨request.pubkey,
         request.withdrawalCredentials, request.amount, request.signature, state.slot⟩) := by
-  rw [processDepositRequest, recordDepositRequestsStart_of_fusaka fulu]
+  simp only [processDepositRequest, dite_eq_right (not_switch_of_lt before),
+    recordDepositRequestsStart_of_fusaka fulu]
 
 /-- From Fulu, a deposit request keeps the start index of the deposit requests.
 
