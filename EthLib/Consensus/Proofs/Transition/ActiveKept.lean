@@ -1018,6 +1018,139 @@ theorem stepKeeps_processRegistryUpdates_of_beforePq (beforePq : fork < .pq)
     (computed : processRegistryUpdates config state = .ok after) : StepKeeps state after :=
   (blockKeeps_processRegistryUpdates beforePq computed).1
 
+/-! ## Registry updates from PQ, at the epochs of the committees -/
+
+/-- A validator whose activation epoch is after an epoch is not active in it, at any fork. -/
+private theorem isActiveValidatorAtFork_of_lt_activation {v : Validator} {epoch : Epoch}
+    (later : epoch < v.activationEpoch) : isActiveValidatorAtFork fork v epoch = false := by
+  cases active : isActiveValidatorAtFork fork v epoch
+  · rfl
+  · have ordinary := isActiveValidator_of_atFork active
+    simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at ordinary
+    exact absurd (UInt64.lt_of_lt_of_le later ordinary.1) (UInt64.lt_irrefl _)
+
+/-- From PQ, moving a validator inactive in an epoch to active keeps membership in that epoch.
+
+The epoch is at most the current one, and the new activation epoch is after it. -/
+private theorem forkActiveAt_moveToActiveValidator {perEpoch amount forkEpoch epoch : Epoch}
+    {electra : .pectra ≤ fork} {index : ValidatorIndex} {booked : Epoch}
+    (moved : PqDeposits.moveToActiveValidator perEpoch state electra index amount forkEpoch =
+      .ok (after, booked))
+    (le : epoch ≤ getCurrentEpoch state) (inactive : isActiveAtFork state epoch index.toNat = false) :
+    ForkActiveAt epoch state after := by
+  intro position
+  by_cases same : position = index.toNat
+  · subst same
+    rw [inactive]
+    obtain ⟨_, entered, -, read, assigned, -⟩ := PqDeposits.moveToActiveValidator_entry moved
+    -- The new activation epoch is at least `MAX_SEED_LOOKAHEAD + 1` epochs after the current one.
+    have later : epoch < booked := by
+      simp only [PqDeposits.moveToActiveValidator, bind_ok_iff, liftArith, mapError_ok_iff, pure,
+        Except.pure, Except.ok.injEq, Prod.mk.injEq] at moved
+      obtain ⟨first, firstOk, ⟨atEpoch, _⟩, queued, -, -, -, -, -, rfl⟩ := moved
+      have firstValue := (computeActivationExitEpoch_ok_iff.mp firstOk).2
+      have bound := UInt64.le_iff_toNat_le.mp (churnQueue_spend queued).1
+      have atLeast : first.toNat ≤ (max (state.earliestConsolidationEpoch electra) first).toNat := by
+        rw [UInt64.max_def]
+        split
+        · exact Nat.le_refl _
+        · rename_i above
+          exact Nat.le_of_lt (Nat.lt_of_not_le (fun h => above (UInt64.le_iff_toNat_le.mpr h)))
+      rw [UInt64.le_iff_toNat_le] at le
+      show epoch.toNat < atEpoch.toNat
+      omega
+    simp only [isActiveAtFork, getValidator_eq_ok_iff.mp read, Option.map_some, Option.getD_some]
+    exact isActiveValidatorAtFork_of_lt_activation (assigned ▸ later)
+  · simp only [isActiveAtFork, (PqDeposits.moveToActiveValidator_other same moved).1]
+
+/-- From PQ, a refill candidate is not active in the previous or the current epoch.
+
+A replaced signer handed over its seat before the current epoch, and any other candidate has no
+activation epoch. -/
+private theorem isActiveValidatorAtFork_of_refillCandidate (pq : .pq ≤ fork) {forkEpoch : Epoch}
+    {v : Validator} (candidate : PqDeposits.refillCandidate forkEpoch state v = true)
+    {epoch : Epoch} (recent : getPreviousEpoch state ≤ epoch) :
+    isActiveValidatorAtFork fork v epoch = false := by
+  have bounded := v.exitEpoch.toNat_lt
+  have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  unfold PqDeposits.refillCandidate at candidate
+  unfold isActiveValidatorAtFork
+  simp only [pq, ↓reduceIte]
+  split at candidate
+  · rename_i replacedNow
+    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at candidate
+    simp only [PqDeposits.replaced, decide_eq_true_eq] at replacedNow
+    simp only [getPreviousEpoch, saturatingSub, UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt]
+      at recent candidate
+    simp only [Bool.and_eq_false_iff, Bool.not_eq_false', Bool.and_eq_true, decide_eq_true_eq,
+      UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le]
+    left
+    refine ⟨UInt64.lt_iff_toNat_lt.mp replacedNow, ?_⟩
+    -- The handover is before the current epoch, so at or before the previous one.
+    have one : (1 : UInt64).toNat = 1 := rfl
+    have zero : (0 : UInt64).toNat = 0 := rfl
+    split at recent
+    · rename_i positive
+      have sub := UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt positive)
+      omega
+    · omega
+  · have unset : v.activationEpoch = FAR_FUTURE_EPOCH := by
+      simp only [isRefillCandidate, isEligibleForActivation] at candidate
+      split at candidate <;> simp_all
+    simp only [isActiveValidator, unset, Bool.and_eq_false_iff, decide_eq_false_iff_not,
+      UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt, Bool.not_eq_false']
+    omega
+
+private theorem moveToActiveValidator_slot {perEpoch amount forkEpoch : Epoch}
+    {electra : .pectra ≤ fork} {index : ValidatorIndex} {booked : Epoch}
+    (moved : PqDeposits.moveToActiveValidator perEpoch state electra index amount forkEpoch =
+      .ok (after, booked)) : after.slot = state.slot := by
+  simp only [PqDeposits.moveToActiveValidator, bind_ok_iff, pure, Except.pure, Except.ok.injEq,
+    Prod.mk.injEq] at moved
+  obtain ⟨_, _, ⟨_, _⟩, _, _, _, _, set, rfl, rfl⟩ := moved
+  obtain ⟨_, rfl⟩ := setValidator_ok set
+  rfl
+
+/-- From PQ, the refill keeps membership in the active indices of the previous and current epoch.
+
+Each entrant is inactive there before, and its new activation epoch is after the current one. -/
+private theorem forkActiveAt_refill (pq : .pq ≤ fork) {churn : Gwei} {electra : .pectra ≤ fork}
+    (refilled : PqDeposits.refill config churn state electra = .ok after) {epoch : Epoch}
+    (recent : getPreviousEpoch state ≤ epoch) (le : epoch ≤ getCurrentEpoch state) :
+    ForkActiveAt epoch state after := by
+  unfold PqDeposits.refill at refilled
+  split at refilled
+  · cases refilled
+    exact fun _ => rfl
+  -- Each selected entrant is a refill candidate at its own index.
+  have initial : ∀ x ∈ PqDeposits.refillEntries config state,
+      isActiveAtFork state epoch x.2 = false := by
+    rintro ⟨v, i⟩ member
+    dsimp only [PqDeposits.refillEntries] at member
+    split at member
+    · cases member
+    have chosen := List.mem_filter.mp (List.mem_mergeSort.mp (List.mem_of_mem_take member))
+    have found : state.validators.data[i]? = some v := by
+      simpa using List.mk_mem_zipIdx_iff_getElem?.mp chosen.1
+    simp only [isActiveAtFork, found, Option.map_some, Option.getD_some]
+    exact isActiveValidatorAtFork_of_refillCandidate pq (Bool.and_eq_true_iff.mp chosen.2).1 recent
+  refine (foldlM_ok_invariant_of_mem (fun s : BeaconState preset fork =>
+      ForkActiveAt epoch state s ∧ s.slot = state.slot ∧
+        ∀ x ∈ PqDeposits.refillEntries config state, isActiveAtFork s epoch x.2 = false)
+    ?_ ⟨fun _ => rfl, rfl, initial⟩ refilled).1
+  rintro s ⟨v, i⟩ next member ⟨kept, slot, inactive⟩ step
+  simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at step
+  obtain ⟨index, checked, ⟨moved, booked⟩, movedOk, rfl⟩ := step
+  have indexEq : index.toNat = i := (ofNatChecked_ok_iff.mp checked).2
+  have epochEq : getCurrentEpoch s = getCurrentEpoch state := by
+    simp only [getCurrentEpoch, slot]
+  -- The move keeps every membership in the epoch, so the entrants stay inactive too.
+  have one := forkActiveAt_moveToActiveValidator movedOk (epochEq ▸ le)
+    (indexEq ▸ inactive _ member)
+  exact ⟨fun position => (one position).trans (kept position),
+    (moveToActiveValidator_slot movedOk).trans slot,
+    fun x mem => (one x.2).trans (inactive x mem)⟩
+
 /-- Each validator of the later state has the exit epoch of the one at its index before. -/
 private def ExitsSame {f g : Fork} (state : BeaconState preset f) (after : BeaconState preset g) :
     Prop :=
