@@ -1,0 +1,79 @@
+module
+
+public import EthLib.Consensus.Xmss
+
+/-!
+# `Consensus.Transition.PqDepositIdentity`
+
+PQ: the XMSS identity of a new validator that a deposit names, and whether it may enter.
+
+[EIP-8530] gives the format: 16 zero bytes and the XMSS public key, and the VRF root.
+
+[EIP-8530]: https://github.com/ethereum/EIPs/blob/94433ac718cc93de3a0cc1ce674c019ccd4d1d5f/EIPS/eip-8530.md#execution-requests
+-/
+
+@[expose] public section
+
+namespace EthLib.Consensus.PqDepositIdentity
+
+open Base
+
+variable {preset : Preset} {fork : Base.Fork}
+
+/-- PQ `XMSS_DEPOSIT_PREFIX`: 16 zero bytes, which start no compressed BLS public key. -/
+def XMSS_DEPOSIT_PREFIX : Vector UInt8 16 := Vector.replicate 16 0
+
+/-- Whether the first 16 bytes of the key of the deposit are the XMSS deposit prefix. -/
+def isXmssDeposit (deposit : PendingDeposit) : Bool :=
+  -- Byte `i` of the prefix is byte `i` of the key.
+  (Vector.ofFn fun i : Fin 16 => deposit.pubkey.bytes[i.val]) == XMSS_DEPOSIT_PREFIX
+
+/-- The PQ data that a deposit names: the XMSS public key, then the VRF root. -/
+def depositPqData (deposit : PendingDeposit) : Vector UInt8 64 :=
+  Vector.ofFn fun i : Fin 64 =>
+    -- Bytes 0 to 31 are bytes 16 to 47 of the key: the XMSS public key.
+    if h : i.val < 32 then deposit.pubkey.bytes[16 + i.val]
+    -- Bytes 32 to 63 are bytes 0 to 31 of the signature field: the VRF root.
+    else deposit.signature[i.val - 32]
+
+/-- Whether a validator PQ registration already holds the XMSS public key. -/
+def isRegisteredXmssPubkey (state : BeaconState preset fork) (heze : .hegota ≤ fork)
+    (key : XMSSPubkey) : Bool :=
+  -- The key is the first 32 bytes of the PQ data of a registration.
+  (state.validatorPqRegistrations heze).data.any (pqKey ·.pqData == key)
+
+/-- Whether a deposit to a key that no validator has creates a validator.
+
+An XMSS deposit is not verified, and any other deposit needs its BLS deposit signature. -/
+def createsValidator (config : Config) (checks : SignatureChecks) (deposit : PendingDeposit) :
+    Except TransitionError Bool := do
+  -- BLS withdrawal credentials create no validator.
+  if deposit.withdrawalCredentials[0] == BLS_WITHDRAWAL_PREFIX[0] then return false
+  -- An XMSS deposit carries no signature, so it creates a validator.
+  if isXmssDeposit deposit then return true
+  -- Any other key needs a valid deposit signature, its proof of possession.
+  isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
+    deposit.amount deposit.signature
+
+/-- Whether the new validator of a deposit, with the effective balance, may try to enter.
+
+It enters if it also replaces the smallest active validator, and otherwise exits at once. -/
+def mayEnter (state : BeaconState preset fork) (heze : .hegota ≤ fork) (deposit : PendingDeposit)
+    (effectiveBalance : Gwei) : Bool :=
+  -- The deposit names an XMSS public key.
+  isXmssDeposit deposit &&
+    -- No registration holds that key.
+    !isRegisteredXmssPubkey state heze (pqKey (depositPqData deposit)) &&
+    -- The effective balance is at least the activation balance.
+    preset.MIN_ACTIVATION_BALANCE ≤ effectiveBalance
+
+/-- The state with a registration of the PQ data of the deposit for the validator at the index.
+
+The registration joins the end of the list. -/
+def registerDepositIdentity (state : BeaconState preset fork) (heze : .hegota ≤ fork)
+    (index : ValidatorIndex) (deposit : PendingDeposit) : BeaconState preset fork :=
+  let registration : ValidatorPQRegistration := ⟨index, depositPqData deposit⟩
+  { state with validatorPqRegistrations :=
+      fun _ => ⟨(state.validatorPqRegistrations heze).data.push registration⟩ }
+
+end EthLib.Consensus.PqDepositIdentity
