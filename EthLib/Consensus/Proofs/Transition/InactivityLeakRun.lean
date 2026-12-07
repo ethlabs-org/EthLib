@@ -94,8 +94,16 @@ theorem effectiveBalance_le_of_leakRun (altair : .altair ≤ fork)
     -- This is an assumption of the run.
     --
     -- A consolidation request can switch its credentials to compounding and raise that cap.
+    --
+    -- The cap is read on any validator with the same effective balance and credentials.
+    --
+    -- Before PQ that is the largest effective balance of the credentials.
+    --
+    -- From PQ the cap also reads the activation and exit epochs.
     (capped : ∀ t < epochs, ∀ validator, (states t).validators.data[index]? = some validator →
-      withdrawalMaxEffectiveBalance preset fork validator = largest)
+      ∀ entry : Validator, entry.effectiveBalance = validator.effectiveBalance →
+        entry.withdrawalCredentials = validator.withdrawalCredentials →
+        sweepMaxEffectiveBalance preset fork entry = largest)
     -- While its effective balance is above the threshold, it is eligible.
     --
     -- Its flags then lack the timely target.
@@ -106,7 +114,7 @@ theorem effectiveBalance_le_of_leakRun (altair : .altair ≤ fork)
     (absent : ∀ t < epochs, ∀ validator,
       (states t).validators.data[index]? = some validator →
         threshold < validator.effectiveBalance.toNat →
-        isEligibleValidator (getPreviousEpoch (states t)) validator = .ok true ∧
+        isEligibleValidator fork (getPreviousEpoch (states t)) validator = .ok true ∧
           ∀ flags, ((states t).previousEpochParticipation altair).data[index]? = some flags →
             hasFlag flags TIMELY_TARGET_FLAG_INDEX = false)
     {validator : Validator} (found : (states 0).validators.data[index]? = some validator)
@@ -201,8 +209,9 @@ theorem effectiveBalance_le_of_leakRun (altair : .altair ≤ fork)
       obtain ⟨score, score', atScore, -, scoreEq, paid⟩ := guarded eligible untimely
       simp only [scoreAt, atScore, Option.map_some, Option.getD_some, ← scoreEq]
       exact paid
-    · rw [← capped t during current atCurrent]
-      exact effectiveOk
+    · obtain ⟨entry, entryEffective, entryCredentials, updated⟩ := effectiveOk
+      rw [← capped t during current atCurrent entry entryEffective entryCredentials]
+      exact updated
     · obtain ⟨next, atNext⟩ : ∃ next, (states (t + 1)).balances.data[index]? = some next :=
         ⟨_, Array.getElem?_eq_getElem laterHeld⟩
       obtain ⟨earlier, atEarlier, nextLower⟩ := raised next atNext
@@ -276,14 +285,16 @@ theorem twoThirds_of_leakRun (altair : .altair ≤ fork)
     -- Each absent validator keeps its own key and its own largest effective balance over the run.
     (capped : ∀ j ∈ absents, ∀ t < epochs, ∀ validator,
       (states t).validators.data[j]? = some validator →
-        withdrawalMaxEffectiveBalance preset fork validator = largest j)
+        ∀ entry : Validator, entry.effectiveBalance = validator.effectiveBalance →
+          entry.withdrawalCredentials = validator.withdrawalCredentials →
+          sweepMaxEffectiveBalance preset fork entry = largest j)
     -- While the effective balance of one is above the threshold, it is eligible.
     --
     -- It then misses the target.
     (absent : ∀ j ∈ absents, ∀ t < epochs, ∀ validator,
       (states t).validators.data[j]? = some validator →
         threshold < validator.effectiveBalance.toNat →
-        isEligibleValidator (getPreviousEpoch (states t)) validator = .ok true ∧
+        isEligibleValidator fork (getPreviousEpoch (states t)) validator = .ok true ∧
           ∀ flags, ((states t).previousEpochParticipation altair).data[j]? = some flags →
             hasFlag flags TIMELY_TARGET_FLAG_INDEX = false)
     -- Each one is in the registry at the start, with its key and a balance at most a common limit.
