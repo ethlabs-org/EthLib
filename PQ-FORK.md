@@ -539,6 +539,15 @@ The invariant laws at `6ae9f3f17` and `d36e45f8a` compose with standard axioms o
 Neither consensus-specs pin `9b5bf5750` nor `2de2179fd` contains preregistration expiry.
 The expiry law was checked against the Lean definition only, not for agreement with either pin.
 
+### The folded PQ state includes preregistrations
+
+The wire format follows `pq-fast/gloas-min` at `01c5c8943`, `specs/_features/pq/beacon-chain.md`, not the standalone EIP-8205 feature.
+`BeaconState` ends with `validator_pq_registrations`, `builder_pq_registrations` and `validator_preregistrations`, in that order.
+The last field is a `ProgressiveList[ValidatorPreregistration]`.
+Each entry contains `pubkey: XMSSPubkey`, `withdrawal_credentials: Bytes32`, `vrf_root: Root` and `expiry_epoch: Epoch`, in that order.
+The 43-versus-42 field mismatch from the older comparison does not justify removing the field on this pin.
+Test the complete state in both decoding directions, including a nonempty entry, and compare the SSZ bytes and hash-tree root.
+
 ### A parent request can shorten an assigned reserve exit
 
 `lives_processParentExecutionPayload` claims `Lives s t` after every successful parent payload from Gloas onward.
