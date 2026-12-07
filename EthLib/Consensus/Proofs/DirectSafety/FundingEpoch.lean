@@ -195,7 +195,7 @@ theorem funding_before_of {fork : Fork} {s t : BeaconState preset fork}
       s.validators.data.size ≤ a.validators.data.size → BalancesMatch a → ExitsOrdered a →
       ActivationExitOrder a → PendingConsolidationInvariant config a →
       processPendingBalances config checks a = .ok b →
-      ∃ deposited, processPendingDeposits config checks a electra = .ok deposited ∧
+      ∃ deposited, processPendingDepositsAtFork config checks a electra = .ok deposited ∧
         processPendingConsolidations deposited electra = .ok b ∧
         potential b + (b.depositBalanceToConsume electra).toNat ≤
           potential a + (a.depositBalanceToConsume electra).toNat + cap +
