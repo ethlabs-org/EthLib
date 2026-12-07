@@ -200,6 +200,8 @@ theorem processEpoch_total_of_altair_of_lt_electra {config : Config} {checks : S
     (by rw [frame2, balances1]; exact funded) scored2 (by rw [frame2]; exact finalized1)
     (fun altair => by rw [scoresSize2, frame2]; exact scoresMatch1 altair)
     (by rw [frame2]; exact sized1)
+    -- Before Electra the fork is before PQ, so the room at PQ is not needed.
+    (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans before (by decide))))
   have frame3 := processRewardsAndPenalties_frame rewardedOk
   have validators3 : rewarded.validators = state.validators := by rw [frame3]; exact validators2
   have slot3 : rewarded.slot = state.slot := by rw [frame3]; exact slot2

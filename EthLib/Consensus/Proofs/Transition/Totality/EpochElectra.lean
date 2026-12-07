@@ -284,6 +284,15 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
     (by rw [frame2, frame1]; exact funded) scored2 (by rw [frame2]; exact finalized1)
     (fun altair => by rw [scoresSize2, frame2, frame1]; exact scoresMatch altair)
     (by rw [frame2, frame1]; exact sized)
+    -- The rewards read the registry of the state, which justification and the scores keep.
+    --
+    -- So the room at PQ is at most the increment plus the sum of the effective balances.
+    (fun _ => by
+      have same : effectiveBalanceSum inactive = effectiveBalanceSum state := by
+        unfold effectiveBalanceSum
+        rw [frame2, frame1]
+      rw [same]
+      omega)
   have frame3 := processRewardsAndPenalties_frame rewardedOk
   have matched3 : BalancesMatch rewarded :=
     (frame_processRewardsAndPenalties rewardedOk).balancesMatch
