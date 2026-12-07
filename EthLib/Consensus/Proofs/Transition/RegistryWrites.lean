@@ -90,10 +90,27 @@ theorem writesRegistry_processWithdrawalRequest {electra : .pectra ≤ fork}
     {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config state electra request = .ok after) :
     WritesRegistry state after := by
-  rcases withdrawalRequest_cases computed with rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
-  · exact .refl _
-  · exact writesRegistry_initiateValidatorExit exited
-  · exact writesRegistry_requestPartialWithdrawal withdrawn
+  unfold processWithdrawalRequest at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  repeat' split at computed
+  all_goals first
+    | (cases computed; done)
+    | (cases computed; exact .refl _)
+    | exact writesRegistry_initiateValidatorExit (liftAccessor_ok.mp computed)
+    | exact writesRegistry_requestPartialWithdrawal computed
+    | cases computed
+      -- From PQ a full exit of a reserve validator writes only that validator.
+      have step := liftAccessor_ok.mp
+        (show liftAccessor (PqDeposits.initiateReserveExit _ _ _) = .ok _ from ‹_›)
+      unfold PqDeposits.initiateReserveExit at step
+      obtain ⟨_, _, step⟩ := bind_ok_iff.mp step
+      dsimp only at step
+      split at step
+      · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
+        obtain ⟨_, _, _, set, rfl⟩ := step
+        exact writesRegistry_setValidator set
+      · cases step
+        exact .refl _
 
 theorem writesRegistry_queueConsolidation {electra : .pectra ≤ fork}
     {sourceIndex targetIndex : ValidatorIndex} {source : Validator}
@@ -121,7 +138,7 @@ theorem writesRegistry_processExecutionRequests {body : BeaconBlockBody preset f
   obtain ⟨_, deposits, _, withdrawals, consolidations⟩ := computed
   have laws := WritesRegistry.laws (preset := preset) (fork := fork)
   exact (laws.foldlM
-    (fun _ _ _ ok => writesRegistry_processDepositRequest (lt_trans electra.2 (by decide)) ok)
+    (fun _ _ _ ok => writesRegistry_processDepositRequest (Nat.lt_trans electra.2 (by decide)) ok)
     deposits).trans
     ((laws.foldlM (fun _ _ _ ok => writesRegistry_processWithdrawalRequest ok) withdrawals).trans
       (laws.foldlM (fun _ _ _ ok => writesRegistry_processConsolidationRequest ok)
