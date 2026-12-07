@@ -954,7 +954,7 @@ private theorem blockKeeps_processInactivityUpdates {altair : .altair ≤ fork}
 
 An activation goes to an epoch after the fixed epoch, and only from the far future. -/
 private theorem blockKeeps_updateRegistryEntryElectra {activationEpoch : Epoch} {index : Nat}
-    (later :
+    (later : fork < .pq →
       (getCurrentEpoch state).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < activationEpoch.toNat)
     (computed : updateRegistryEntryElectra config activationEpoch state index = .ok after) :
     BlockKeeps state after := by
@@ -975,27 +975,30 @@ private theorem blockKeeps_updateRegistryEntryElectra {activationEpoch : Epoch} 
       simpa [getValidator_eq_getValidatorAt, indexEq] using found
     obtain rfl := Except.ok.inj (read.symm.trans same)
     simp only [Bool.and_eq_true] at active
-    exact activationLe_of_active active.1
+    exact activationLe_of_active (isActiveValidator_of_atFork active.1)
   split at computed
   · rename_i eligible
-    simp only [isEligibleForActivation, Bool.and_eq_true, beq_iff_eq] at eligible
+    simp only [isEligibleForActivation, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at eligible
     -- Neither the far-future epoch nor the new one is at or before the fixed epoch.
     exact blockKeeps_setValidatorAt found (liftAccessor_ok.mp computed)
       (fun _ le => isActiveValidator_eq_of_activation
-        (.inl eligible.2) (activityFixedEpoch_lt_of_toNat_lt later) le)
+        (.inl eligible.2.2) (activityFixedEpoch_lt_of_toNat_lt (later eligible.1)) le)
       (fun far assigned => absurd far assigned)
   · simp only [pure, Except.pure, Except.ok.injEq] at computed
     exact computed ▸ BlockKeeps.refl _
 
-private theorem blockKeeps_processRegistryUpdates
+/-- Before PQ, registry updates keep the slot, activity through the fixed epoch, and exit starts.
+
+From PQ the refill can move a replaced signer's activation into the future, so they need not. -/
+private theorem blockKeeps_processRegistryUpdates (beforePq : fork < .pq)
     (computed : processRegistryUpdates config state = .ok after) : BlockKeeps state after := by
   have grows := (frame_processRegistryUpdates computed).registryGrows
   by_cases electra : Fork.pectra ≤ fork
   · -- Each step keeps the slot, so the activation epoch stays after the fixed epoch.
-    refine (processRegistryUpdates_invariant_of_electra electra
+    refine (processRegistryUpdates_invariant_of_electra electra beforePq
       (fun middle => BlockKeeps state middle ∧ middle.slot = state.slot)
       (fun _ activationOk middle _ next before ok => ⟨before.1.trans
-        (blockKeeps_updateRegistryEntryElectra ?_ ok),
+        (blockKeeps_updateRegistryEntryElectra (fun _ => ?_) ok),
         (frame_updateRegistryEntryElectra ok).slot.trans before.2⟩)
       ⟨BlockKeeps.refl state, rfl⟩ computed).1
     -- An activation lands at the first epoch it may take, `MAX_SEED_LOOKAHEAD + 1` epochs on.
@@ -1008,12 +1011,12 @@ private theorem blockKeeps_processRegistryUpdates
       (activeStep_processRegistryUpdates (Nat.lt_of_not_le electra) computed),
       fun h => absurd h electra⟩
 
-/-- Registry updates keep the slot and activity through the fixed epoch.
+/-- Before PQ, registry updates keep the slot and activity through the fixed epoch.
 
 They do not shrink the registry. -/
-theorem stepKeeps_processRegistryUpdates
+theorem stepKeeps_processRegistryUpdates_of_beforePq (beforePq : fork < .pq)
     (computed : processRegistryUpdates config state = .ok after) : StepKeeps state after :=
-  (blockKeeps_processRegistryUpdates computed).1
+  (blockKeeps_processRegistryUpdates beforePq computed).1
 
 /-- Each validator of the later state has the exit epoch of the one at its index before. -/
 private def ExitsSame {f g : Fork} (state : BeaconState preset f) (after : BeaconState preset g) :
@@ -1062,21 +1065,27 @@ private theorem blockKeeps_processEffectiveBalanceUpdates
     (activeStep_processEffectiveBalanceUpdates computed),
     fun _ => ExitsStart.of_same (exitsSame_processEffectiveBalanceUpdates computed)⟩
 
-private theorem blockKeeps_processEpochAltair {altair : .altair ≤ fork}
+/-- Before PQ, the epoch step from Altair keeps activity through the fixed epoch and exit starts.
+
+From PQ its registry updates can move a replaced signer's activation into the future. -/
+private theorem blockKeeps_processEpochAltair {altair : .altair ≤ fork} (beforePq : fork < .pq)
     (computed : processEpochAltair config checks state altair = .ok after) :
     BlockKeeps state after := by
+  have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt beforePq
   rw [processEpochAltair_eq_run] at computed
   apply (EpochTrace.run_ok_iff.mp computed).transport BlockKeeps BlockKeeps.refl
     (fun a b => a.trans b)
   intro k _ a b ok
   have edge := EpochStage.action_cases.mp ok
-  cases k <;> simp only [EpochStage.Edge, altair, ↓reduceDIte] at edge
+  cases k <;> simp only [EpochStage.Edge, altair, beforePq, notPq, and_self, ↓reduceDIte] at edge
   · exact blockKeeps_processJustificationAndFinalization edge
   · exact blockKeeps_processInactivityUpdates edge
   · exact BlockKeeps.of_step (frame_processRewardsAndPenalties edge).registryGrows
       (activeStep_processRewardsAndPenalties edge)
       (congrArg (·.validators.data) (processRewardsAndPenalties_frame edge))
-  · exact blockKeeps_processRegistryUpdates edge
+  -- The reserve rewards run only from PQ.
+  · exact edge ▸ BlockKeeps.refl _
+  · exact blockKeeps_processRegistryUpdates beforePq edge
   · exact BlockKeeps.of_step (frame_processSlashings edge).registryGrows
       (activeStep_processSlashings edge)
       (congrArg (·.validators.data) (processSlashings_frame edge))
@@ -1086,7 +1095,8 @@ private theorem blockKeeps_processEpochAltair {altair : .altair ≤ fork}
         (congrArg (·.validators.data) (processEth1DataReset_frame edge))
     · exact edge ▸ BlockKeeps.refl _
   · split at edge
-    · exact processPendingDeposits_of BlockKeeps BlockKeeps.refl (fun one two => one.trans two)
+    · rw [processPendingDepositsAtFork_of_before _ _ _ _ beforePq] at edge
+      exact processPendingDeposits_of BlockKeeps BlockKeeps.refl (fun one two => one.trans two)
         (fun applied => blockKeeps_applyPendingDeposit applied)
         (fun _ _ _ => BlockKeeps.of_validators) edge
     · exact edge ▸ BlockKeeps.refl _
@@ -1130,16 +1140,18 @@ private theorem blockKeeps_processEpochAltair {altair : .altair ≤ fork}
       obtain ⟨_, _, _, _, rfl⟩ := edge
       exact BlockKeeps.of_validators
     · exact edge ▸ BlockKeeps.refl _
+  -- The expiry of preregistrations runs only from PQ.
+  · exact edge ▸ BlockKeeps.refl _
 
-/-- The epoch step keeps activity up to the current epoch plus `MAX_SEED_LOOKAHEAD`.
+/-- Before PQ, the epoch step keeps activity up to the current epoch plus `MAX_SEED_LOOKAHEAD`.
 
-That holds at every fork. -/
-theorem activeKept_processEpoch
+From PQ the refill can move a replaced signer's activation into the future. -/
+theorem activeKept_processEpoch_of_beforePq (beforePq : fork < .pq)
     (computed : processEpoch config checks state = .ok after) :
     ActiveKept (activityFixedEpoch state) state after := by
   by_cases altair : Fork.altair ≤ fork
   · rw [processEpoch_of_altair altair] at computed
-    exact (blockKeeps_processEpochAltair computed).1.2.2
+    exact (blockKeeps_processEpochAltair beforePq computed).1.2.2
   · exact activeKept_processEpoch_of_lt_altair (Nat.lt_of_not_le altair) computed
 
 /-- The epoch step never shrinks the registry. -/
@@ -1157,7 +1169,7 @@ private theorem processEpoch_registryGrows
 It keeps activity. -/
 private theorem advanceSlot_kept (computed : advanceSlot config checks state = .ok after) :
     state.validators.data.size ≤ after.validators.data.size ∧
-      ActiveKept (activityFixedEpoch state) state after := by
+      (fork < .pq → ActiveKept (activityFixedEpoch state) state after) := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
   obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
   -- The slot step writes neither the registry nor the slot.
@@ -1167,13 +1179,14 @@ private theorem advanceSlot_kept (computed : advanceSlot config checks state = .
   have first : ActiveKept (activityFixedEpoch state) state run.cached :=
     ActiveKept.of_validators (by rw [validators]) _
   suffices kept : run.cached.validators.data.size ≤ run.epoched.validators.data.size ∧
-      ActiveKept (activityFixedEpoch run.cached) run.cached run.epoched by
-    refine ⟨validators ▸ kept.1, first.trans ?_⟩
-    exact (epoch ▸ kept.2).trans (ActiveKept.of_validators rfl _)
+      (fork < .pq → ActiveKept (activityFixedEpoch run.cached) run.cached run.epoched) by
+    refine ⟨validators ▸ kept.1, fun beforePq => first.trans ?_⟩
+    exact (epoch ▸ kept.2 beforePq).trans (ActiveKept.of_validators rfl _)
   obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
-  · exact ⟨processEpoch_registryGrows epochedOk, activeKept_processEpoch epochedOk⟩
+  · exact ⟨processEpoch_registryGrows epochedOk,
+      fun beforePq => activeKept_processEpoch_of_beforePq beforePq epochedOk⟩
   · rw [same]
-    exact ⟨Nat.le_refl _, ActiveKept.refl _ _⟩
+    exact ⟨Nat.le_refl _, fun _ => ActiveKept.refl _ _⟩
 
 /-- One slot never shrinks the registry. -/
 theorem advanceSlot_registryGrows (computed : advanceSlot config checks state = .ok after) :
