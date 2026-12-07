@@ -8637,7 +8637,10 @@ The debug answers show the tree of the fork choice and its leaves (`Consensus/Be
 `chainHeads_head` shows that when some leaf below the justified block is viable, the block of the head is among the chain heads.
 `mem_chainHeads_iff` describes the list exactly: a root is listed exactly when one of its nodes is a leaf of the tree, and `chainHeads_nodup` that each root is listed once.
 `nodeView_ptcCounts` shows that the three counts of the payload committee in a view are those of its block, so every node of one block has the same counts.
-`ptcCounts_le` bounds each count by the size of the committee, and puts the votes for on time among the recorded votes; `ptcCounts_preGloas` gives zero before Gloas.
+`ptcCounts_le_size` bounds each count from Gloas by the length of the vote list that it reads, where a missing list reads as one empty vote per position of the committee at the fork.
+`ptcCounts_le` bounds each count by the size of the committee at the fork, and puts the votes for on time among the recorded votes, when each list stored for the block has at most that many entries.
+The store type does not bound those lengths, and no theorem shows that the handlers keep them.
+`ptcCounts_preGloas` gives zero before Gloas.
 `forkChoiceResponse_exists_ok` (`Consensus/Proofs/BeaconApi/DebugReachable.lean`) shows that before Gloas the fork choice answer never gets code 500 on a store that the handlers build with a forward clock.
 It takes the hypotheses of `getHead_exists` except the viable nodes.
 They are the state of the justified checkpoint, the bounds on its stake and on the boost, an epoch of at least one slot, and the two facts on the anchor block and the blocks of the store.
