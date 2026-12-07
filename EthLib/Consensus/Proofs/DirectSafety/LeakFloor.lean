@@ -353,7 +353,9 @@ private theorem step_recent {g x m n : ForkedBeaconState preset}
   · -- A key active at an epoch up to the start stays active there through the step.
     rintro ⟨u', atM', recent⟩
     obtain rfl : u = u' := Option.some.inj (atM.symm.trans atM')
-    have kept := step.chainStep.activeKept
+    -- The step ends before Gloas, so before PQ.
+    have kept := step.chainStep.activeKept_of_beforePq
+      (Nat.lt_trans early (by decide : Fork.glamsterdam < Fork.pq))
     have lift (epoch : Epoch) (within : epoch.toNat ≤ (getCurrentEpoch m.state).toNat)
         (on : isActiveValidator u epoch = true) : isActiveValidator w epoch = true := by
       have atStart : isActiveAt m.state epoch i = true :=
