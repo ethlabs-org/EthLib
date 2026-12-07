@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Containers.Block
 public import EthLib.Consensus.Transition.Basic
+public import EthLib.Consensus.Xmss
 
 /-!
 # `Consensus.Transition.Block`
@@ -120,9 +121,17 @@ def isSlashableAttestationData (data1 data2 : AttestationData) : Bool :=
   (data1 != data2 && data1.target.epoch == data2.target.epoch) ||
     (data1.source.epoch < data2.source.epoch && data2.target.epoch < data1.target.epoch)
 
+/-- From PQ: the bound that the signature of attester `i` of `n` stays within signatures of `n`. -/
+theorem xmssSignatureByte_lt {i j n : Nat} (hi : i < n) (hj : j < XMSS_SIGNATURE_SIZE.toNat) :
+    i * XMSS_SIGNATURE_SIZE.toNat + j < n * XMSS_SIGNATURE_SIZE.toNat :=
+  Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj _)
+    (by rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right _ hi)
+
 /-- Whether an indexed attestation is valid.
 
-An index that names no validator is an error. -/
+Before PQ an index that names no validator is an error.
+
+From PQ such an index has the zero key, which no signature verifies against. -/
 def isValidIndexedAttestation (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (attestation : IndexedAttestation preset fork) :
     Except TransitionError Bool := do
@@ -135,6 +144,22 @@ def isValidIndexedAttestation (config : Config) (checks : SignatureChecks)
   if indices = [] ∨ indices ≠ sortedSet indices ∨
       (.glamsterdam ≤ fork ∧ maxAttesters preset fork < indices.length) then
     return false
+  else if pq : .pq ≤ fork then
+    -- From PQ: one XMSS signature of `XMSS_SIGNATURE_SIZE` bytes for each index, and nothing else.
+    let signatures := (attestation.signature.xmss pq).data
+    if size : signatures.size = indices.length * XMSS_SIGNATURE_SIZE.toNat then
+      -- The domain of attesters at the target epoch of the data.
+      let domain ← liftAccessor
+        (getDomain config state DOMAIN_BEACON_ATTESTER (some attestation.data.target.epoch))
+      let signingRoot ← liftSsz (computeSigningRoot attestation.data domain)
+      -- Signature `i` is bytes `i * XMSS_SIGNATURE_SIZE` to `(i + 1) * XMSS_SIGNATURE_SIZE`.
+      --
+      -- It verifies under the XMSS key that validator `indices[i]` registered.
+      return (List.finRange indices.length).all fun i =>
+        checks.xmssVerify (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) indices[i])
+          signingRoot (Vector.ofFn fun j => signatures[i.val * XMSS_SIGNATURE_SIZE.toNat + j.val]'
+            (Nat.lt_of_lt_of_eq (xmssSignatureByte_lt i.isLt j.isLt) size.symm))
+    else return false
   else
     -- The public keys of the validators at the indices, in order.
     let pubkeys ← indices.toArray.mapM fun index => do
@@ -145,7 +170,7 @@ def isValidIndexedAttestation (config : Config) (checks : SignatureChecks)
     -- The signature is their aggregate signature of the data, which FastAggregateVerify checks.
     let signingRoot ← liftSsz (computeSigningRoot attestation.data domain)
     return checks.fastAggregateVerify pubkeys (packBytes signingRoot)
-      attestation.signature
+      (attestation.signature.bls (Nat.lt_of_not_le pq))
 
 /-- The check that a signed header is signed by a key, in the epoch of its slot. -/
 def checkHeaderSignature (config : Config) (checks : SignatureChecks)
