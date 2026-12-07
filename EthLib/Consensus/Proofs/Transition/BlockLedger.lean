@@ -609,18 +609,27 @@ private theorem reserveGuard_lt {forkEpoch epoch : Epoch} {v : Validator}
       v.activationEpoch = FAR_FUTURE_EPOCH := by
   simp only [Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at guard
   obtain ⟨⟨reserve, seat⟩, kept⟩ := guard
-  simp only [PqDeposits.replaced, decide_eq_false_iff_not] at kept
-  simp only [PqDeposits.reserve, isReserveValidator, kept, ↓reduceIte] at reserve
-  split at reserve
-  · cases reserve
-  rename_i inactive
-  split at reserve
-  · cases reserve
-  simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at reserve
-  have exiting := reserve.1
-  simp only [PqDeposits.hasSeatValidator, hasSeatValidator, kept, ↓reduceIte,
-    UInt64.not_le.mpr exiting, bne_eq_false_iff_eq] at seat
-  exact ⟨UInt64.not_le.mp inactive, exiting, reserve.2.symm, seat⟩
+  have notReplaced : ¬ v.activationEpoch < v.activationEligibilityEpoch := fun replaced => by
+    simp [PqDeposits.replaced, replaced] at kept
+  -- Every branch of the reserve test but the last fails for a validator that is not replaced.
+  unfold PqDeposits.reserve isReserveValidator at reserve
+  repeat' split at reserve
+  all_goals first
+    | (cases reserve; done)
+    | (simp at reserve; done)
+    | exact absurd ‹v.activationEpoch < v.activationEligibilityEpoch› notReplaced
+    | exact absurd kept (by rw [‹PqDeposits.replaced v = true›]; decide)
+    | skip
+  all_goals
+    -- The last branch: the exit is later than the epoch and equals the withdrawable epoch.
+    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at reserve
+    have last : epoch < v.exitEpoch ∧ v.exitEpoch = v.withdrawableEpoch := by
+      first | exact reserve.2 | exact reserve
+    have activated : ¬ v.activationEpoch ≤ epoch := ‹_›
+    -- Then the validator holds no seat only when its activation epoch is the far future.
+    simp only [PqDeposits.hasSeatValidator, hasSeatValidator, UInt64.not_le.mpr last.1,
+      notReplaced, ↓reduceIte, bne_eq_false_iff_eq] at seat
+    exact ⟨UInt64.not_le.mp activated, last.1, last.2.symm, seat⟩
 
 /-- From PQ, a reserve exit retires the validator at its index, and keeps every other.
 
