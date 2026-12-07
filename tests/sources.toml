@@ -33,7 +33,6 @@ directories = [
   "tests/consensus/large_amounts",
   "tests/consensus/light_client",
   "tests/consensus/merkle_proof", "tests/consensus/networking", "tests/consensus/operations",
-  "tests/consensus/parameters",
   "tests/consensus/rewards",
   "tests/consensus/shuffling",
   "tests/consensus/transition",
@@ -41,6 +40,10 @@ directories = [
   "tests/consensus/ssz_static",
   "tests/cryptography/bls",
 ]
+
+[repositories."ethlabs-org/consensus-specs"]
+commit = "01c5c89433cd1c4602b5d08104ece6adb996987a"
+directories = ["tests/consensus/parameters"]
 
 [repositories."ethereum/beacon-APIs"]
 commit = "2178c8426a92d514d179a8c5ef7e00e948da3a50"

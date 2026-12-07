@@ -8,15 +8,7 @@ from ethlib import consensus
 from json_values import as_str
 from raising import raises
 
-from .test_parameters import (
-    HEZE_PRESET,
-    NOT_IN_CONFIG,
-    PRESET_FORKS,
-    PRESETS,
-    _load,
-    pq_config,
-    pq_preset,
-)
+from .test_parameters import NOT_IN_CONFIG, PRESET_FORKS, PRESETS, _load
 
 # The version and epoch names of each fork from Altair, in the order of the schedule.
 SCHEDULED = ("ALTAIR", "BELLATRIX", "CAPELLA", "DENEB", "ELECTRA", "FULU", "GLOAS", "HEZE", "PQ")
@@ -36,11 +28,8 @@ def test_spec_map_is_the_files(name: str) -> None:
     expected = {}
     for fork in PRESET_FORKS:
         expected.update(_load(f"presets/{name}/{fork}.yaml"))
-    expected.update(HEZE_PRESET)
-    expected.update(pq_preset(name))
     source = _load(f"configs/{name}.yaml")
     expected.update({key: value for key, value in source.items() if key not in NOT_IN_CONFIG})
-    expected.update(pq_config(name))
     assert consensus.api_spec(name) == _api_form(expected)
 
 
@@ -65,7 +54,7 @@ def test_spec_map_follows_replacements() -> None:
 
 @pytest.mark.parametrize("name", PRESETS)
 def test_fork_schedule_is_the_configuration(name: str) -> None:
-    config = {**_load(f"configs/{name}.yaml"), **pq_config(name)}
+    config = _load(f"configs/{name}.yaml")
     genesis = as_str(config, "GENESIS_FORK_VERSION").lower()
     expected = [{"previous_version": genesis, "current_version": genesis, "epoch": "0"}]
     for fork in SCHEDULED:
