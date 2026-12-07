@@ -504,4 +504,59 @@ theorem refill_candidate_at_visit (config : Config) {i : Nat} {before : BeaconSt
   obtain ⟨read, guard⟩ := moveToActiveValidator_other distinct moved
   exact ⟨read.trans held.1, (guard v).trans held.2⟩
 
+/-- A top-up that changes an assigned activation has an actual booking at the credited index.
+It preserves every original exit epoch, including unassigned exits. -/
+theorem applyTopUp_frame {churn} (ok : applyTopUp forkEpoch churn s electra index amount = .ok t) :
+    t.validators.data.size = s.validators.data.size ∧
+      ∀ i old, s.validators.data[i]? = some old → ∃ next, t.validators.data[i]? = some next ∧
+        next.exitEpoch = old.exitEpoch ∧ (old.activationEpoch ≠ FAR_FUTURE_EPOCH →
+          next.activationEpoch ≠ old.activationEpoch → i = index.toNat ∧ replaced old = true ∧
+            ∃ credited rate mid bid, increaseBalance s index amount = .ok credited ∧
+              churn credited = .ok rate ∧ refillCandidate forkEpoch credited old = true ∧
+              moveToActiveValidator rate credited electra index bid forkEpoch =
+                .ok (mid, next.activationEpoch)) := by
+  unfold applyTopUp at ok
+  obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp ok
+  obtain ⟨entrant, found, rest⟩ := bind_ok_iff.mp rest
+  have same : credited.validators = s.validators := by
+    obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp credit
+    rfl
+  dsimp only at rest
+  split at rest
+  · rename_i candidate
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+    obtain ⟨balance, _, rate, rateOk, ⟨_, won⟩, replacedOk, rfl⟩ := rest
+    unfold replaceSmallest at replacedOk
+    split at replacedOk
+    · cases replacedOk; simp [same]; exact fun _ v h => ⟨v, h, rfl, by simp⟩
+    split at replacedOk
+    · rename_i target chosen
+      simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at replacedOk
+      obtain ⟨⟨mid, a⟩, booked, _, write, rfl, _⟩ := replacedOk
+      unfold schedule at booked
+      obtain ⟨⟨_, _⟩, moved, eq⟩ := bind_ok_iff.mp booked
+      cases eq
+      obtain ⟨size, entries⟩ := moveToActiveValidator_frame moved
+      obtain ⟨targetRead, targetOk, _⟩ := replacementTarget_best chosen
+      obtain ⟨_, rfl⟩ := setValidatorAt_ok write
+      constructor
+      · simpa [BeaconState.putValidator, same] using size
+      intro i old read
+      rw [← same] at read
+      obtain ⟨next, nextRead, exitEq, activation⟩ := entries i old read
+      by_cases hit : target = i
+      · subst i
+        rw [read] at targetRead
+        cases targetRead
+        simp [BeaconState.putValidator]
+      · refine ⟨next, ?_, exitEq, ?_⟩
+        · simpa [BeaconState.putValidator, hit] using nextRead
+        intro assigned changed
+        obtain ⟨rfl, e, returned⟩ := activation changed
+        rw [getValidator_eq_ok_iff.mp found] at read
+        cases read
+        exact ⟨rfl, returned candidate assigned, _, _, _, _, credit, rateOk, candidate, e.symm ▸ moved⟩
+    · cases replacedOk; simp [same]; exact fun _ v h => ⟨v, h, rfl, by simp⟩
+  · cases rest; simp [same]; exact fun _ v h => ⟨v, h, rfl, by simp⟩
+
 end EthLib.Consensus.PqDeposits
