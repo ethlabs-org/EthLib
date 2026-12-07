@@ -405,14 +405,14 @@ theorem entrant_not_replaceable (live : getCurrentEpoch s < FAR_FUTURE_EPOCH)
   have late : ¬ FAR_FUTURE_EPOCH ≤ getCurrentEpoch s := by grind
   simp [replaceable, active, isActiveValidator, fresh, late]
 
-/-- The outgoing write leaves the entrant activated at the booked epoch. -/
-theorem replaceSmallest_entrant_final (found : getValidator s index = .ok v)
+private theorem replacement_entry (found : getValidator s index = .ok v)
     (live : getCurrentEpoch s < FAR_FUTURE_EPOCH)
     (caller : v.activationEpoch = FAR_FUTURE_EPOCH ∨ refillCandidate forkEpoch s v = true)
     (won : replaceSmallest perEpoch s electra index amount path forkEpoch = .ok (t, true)) :
     ∃ mid activation entrant,
       schedule perEpoch s electra index amount path forkEpoch = .ok (mid, activation) ∧
-      getValidator t index = .ok entrant ∧ entrant.activationEpoch = activation := by
+      getValidator t index = .ok entrant ∧ getValidator mid index = .ok entrant ∧
+      entrant.activationEpoch = activation := by
   obtain ⟨old, i, mid, activation, entrant, chosen, _, scheduled, atIndex, assigned, set⟩ :=
     replaceSmallest_handover won
   obtain ⟨target, eligible, _⟩ := replacementTarget_best chosen
@@ -423,8 +423,31 @@ theorem replaceSmallest_entrant_final (found : getValidator s index = .ok v)
     rw [entrant_not_replaceable live caller] at eligible
     cases eligible
   obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
-  refine ⟨mid, activation, entrant, scheduled, ?_, assigned⟩
+  refine ⟨mid, activation, entrant, scheduled, ?_, atIndex, assigned⟩
   simpa [getValidator, BeaconState.putValidator, distinct, Ne.symm distinct] using atIndex
+
+/-- The outgoing write leaves the entrant activated at the booked epoch. -/
+theorem replaceSmallest_entrant_final (found : getValidator s index = .ok v)
+    (live : getCurrentEpoch s < FAR_FUTURE_EPOCH)
+    (caller : v.activationEpoch = FAR_FUTURE_EPOCH ∨ refillCandidate forkEpoch s v = true)
+    (won : replaceSmallest perEpoch s electra index amount path forkEpoch = .ok (t, true)) :
+    ∃ mid activation entrant,
+      schedule perEpoch s electra index amount path forkEpoch = .ok (mid, activation) ∧
+      getValidator t index = .ok entrant ∧ entrant.activationEpoch = activation := by
+  obtain ⟨m, a, w, booked, final, _, epochEq⟩ := replacement_entry found live caller won
+  exact ⟨m, a, w, booked, final, epochEq⟩
+
+/-- Admission of a newly appended validator leaves its next-epoch marker in the final registry. -/
+theorem replaceSmallest_new_marker (found : getValidator s index = .ok v)
+    (fresh : v.activationEpoch = FAR_FUTURE_EPOCH) (live : getCurrentEpoch s < FAR_FUTURE_EPOCH)
+    (won : replaceSmallest perEpoch s electra index amount .newValidator forkEpoch = .ok (t, true)) :
+    ∃ entered, getValidator t index = .ok entered ∧
+      addChecked (getCurrentEpoch s) 1 = .ok entered.activationEligibilityEpoch := by
+  obtain ⟨_, _, entered, booked, final, read, _⟩ := replacement_entry found live (.inl fresh) won
+  obtain ⟨_, _, _, read', _, _, _, marker⟩ := schedule_entry booked
+  rw [read] at read'
+  cases read'
+  exact ⟨entered, final, marker nofun⟩
 
 /-- Moving one validator to active preserves every index and exit epoch. Only the moved index
 can change activation, and a returning candidate with assigned activation must be replaced. -/
