@@ -7,12 +7,14 @@ from itertools import accumulate
 from typing import NamedTuple
 
 import pytest
+from ruamel.yaml import YAML
 
 from ethlib import consensus
 from ethlib.networking import snappy
 from raising import raises
 
 from .ssz_bytes import container, uint
+from .test_data_column import replacements
 from .test_fork import FILES
 from .test_honest_validator import gloas_state
 from .test_parameters import PRESETS
@@ -20,6 +22,29 @@ from .test_parameters import PRESETS
 PRESET = "minimal"
 FAR_FUTURE_EPOCH = 2**64 - 1
 UINT64_MAX = 2**64 - 1
+
+
+@pytest.mark.parametrize("case", [
+    "fork/fork/pyspec_tests/fork_rank_cut_with_ties",
+    "epoch_processing/registry_updates/pyspec_tests/refill_counts_scheduled_validators",
+    "epoch_processing/inactive_set_rewards/pyspec_tests/inactive_set_paid_nine_tenths",
+    "operations/withdrawal_request/pyspec_tests/inactive_set_full_exit_at_next_epoch",
+])
+def test_pinned_top_n_transition(case: str) -> None:
+    """The post-state bytes emitted by consensus-specs at 16a2062cd."""
+    path = FILES.parent / "pq_top_n" / case
+    stage, handler = case.split("/")[:2]
+    config = replacements(YAML(typ="safe").load((path / "config.yaml").read_text()), PRESET)
+    pre = snappy.decompress((path / "pre.ssz_snappy").read_bytes())
+    if stage == "fork":
+        post = consensus.upgrade_state(PRESET, "pq", pre, config=config)
+    elif stage == "epoch_processing":
+        post = consensus.process_epoch(PRESET, "pq", handler, pre, config)
+    else:
+        operation = snappy.decompress((path / f"{handler}.ssz_snappy").read_bytes())
+        post = consensus.process_operation(PRESET, "pq", handler, pre, operation, config=config)
+    assert post == snappy.decompress((path / "post.ssz_snappy").read_bytes())
+
 
 # The values of the minimal preset and configuration that the tests read.
 SLOTS_PER_EPOCH = 8
