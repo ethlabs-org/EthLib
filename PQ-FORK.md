@@ -430,3 +430,29 @@ Before PQ the withdrawal-cap equation follows from preserved credentials.
 The 40/35/32 control distinguishes the cap at the update, not at a whole epoch or run.
 OpenAI approved the two Anthropic-authored epoch statements at `3ea4bcb17`, replayed the controls and built the same file with `--wfail` on the `f6561df7` dependency tree (1593 jobs).
 The direct caller in `InactivityLeakRun` has no build or statement approval from this review.
+
+### Fast confirmation uses activity at the balance source's fork
+
+`ForkChoice/FastConfirmation.lean` uses `isActiveValidatorAtFork fork` at the balance source's current epoch for partial committee weight (line 187), support (227) and equivocation (247).
+A covered weight range reads total active balance; an empty range contributes zero.
+Support also requires an unslashed validator.
+A failed store lookup is not evidence that a validator is inactive.
+
+The six reviewed contracts are in `EthLib.Consensus`:
+
+- `Store.activeMembers` replaces the `isActiveAt` filter with `(balanceSource.validators.data[v.toNat]?.map (isActiveValidatorAtFork fork · (getCurrentEpoch balanceSource))).getD false`.
+  `equivocatorsOf` and `parentVotersOf` use it in `Sets`.
+- `Store.mem_activeMembers` replaces plain `isActiveValidator` with `isActiveValidatorAtFork fork` in its membership equivalence, used in `Sets` (85, 296, 365).
+- `Store.mem_parentVotersOf` makes the same replacement in the unslashed-and-active conjunct of its equivalence, used in `Sets`.
+- `stake_le_computeCommitteeWeightBetweenSlots_of_reads` makes the replacement in `inside`, strengthening the premise used by `Indicators` (453, 558) and `SiblingCap` (134).
+- `stake_le_computeCommitteeWeightBetweenSlots` strengthens `inside` the same way for `TargetCount` (564), `SourceWindowMargin` (582, 2274), `Sets` (292, 585) and `HistoricalTransport` (1334).
+- `exists_stake_of_getNodeSupportBetweenSlots` makes the replacement in the conclusion's voter equivalence, used by `Sets` (504) and `Indicators` (556).
+
+Before PQ fork-aware activity reduces to ordinary activity, with no extra premise or fork restriction.
+At slot 160 (epoch 5), validator 0 activated at epoch 0 with handover at epoch 3 and far-future exit is plain-active but not PQ-active.
+The author's kernel control compared plain, Heze and PQ activity; the reviewer also checked that `activeMembers` on singleton participants includes 0 at Heze and excludes it at PQ.
+These are not full-store support, weight or confirmation witnesses.
+
+OpenAI approved the six Anthropic-authored contracts at `9efd10d1e`, unchanged on composite `6ea4bbe17`.
+The reviewer built `Basic`, `Indicators`, `Sets`, `Supporters`, `ConfirmedRoot` and `TargetVotes` with `--wfail` (5021 jobs); the five theorems use only standard axioms.
+`ActiveKept` and `RegistryLoad` block the broader build; `SiblingCap`, `TargetCount`, `HistoricalTransport` and `SourceWindowMargin` still need caller verification.
