@@ -154,11 +154,11 @@ theorem syncParticipantReward_mul_lt {reward : Gwei}
   simp only [UInt64.size] at wide
   omega
 
-/-- The sync aggregate step, from Altair, at each balance.
+/-- The sync aggregate step, from Altair and before PQ, at each balance.
 
 No addition overflows. -/
 theorem processSyncAggregate_balance {config : Config} {checks : SignatureChecks}
-    {altair : .altair ≤ fork} {aggregate : SyncAggregate preset}
+    {altair : .altair ≤ fork ∧ fork < .pq} {aggregate : SyncAggregate preset}
     (computed : processSyncAggregate config checks state altair aggregate = .ok after) :
     ∃ (reward proposerReward : Gwei) (members : Array ValidatorIndex) (chosen : ValidatorIndex),
       -- The participant reward is the total base reward of a slot, weighted.

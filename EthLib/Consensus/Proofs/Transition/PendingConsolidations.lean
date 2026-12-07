@@ -220,7 +220,7 @@ private theorem deposit {before : fork < .hegota} {deposit : Deposit}
 private theorem depositRequest {electra : .pectra ≤ fork} {request : DepositRequest}
     (ok : processDepositRequest state electra request = .ok after) :
     QueueKept state after := by
-  obtain ⟨-, -, -, _, _, rfl⟩ := processDepositRequest_ok ok
+  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields ok
   rfl
 
 /-- A partial withdrawal writes the exit churn and the pending partial withdrawals only. -/
@@ -310,7 +310,7 @@ private theorem parentPayload_of (step : BeaconState preset fork → BeaconState
   refine trans (keep (by rw [settled]; rfl) (frame_settleParentPayment settledOk)
       (by rw [settled])) <|
     trans (folds (fun _ _ _ ok => keep (depositRequest ok) (frame_processDepositRequest ok)
-      (processDepositRequest_ok ok).2.1) depositsOk) <|
+      (processDepositRequest_registry_balances ok).1) depositsOk) <|
     trans (folds (fun _ _ _ ok => withdrawal ok) withdrawalsOk) <|
     trans (folds (fun _ _ _ ok => consolidation ok) consolidationsOk) <|
     trans (folds (fun _ _ _ ok => by
@@ -878,7 +878,7 @@ private theorem blockDeposit {before : fork < .hegota} {deposit : Deposit}
 private theorem depositRequest {electra : .pectra ≤ fork} {request : DepositRequest}
     (ok : processDepositRequest state electra request = .ok after) :
     WithdrawalKept state after := by
-  obtain ⟨-, -, -, _, _, rfl⟩ := processDepositRequest_ok ok
+  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields ok
   exact of_data
 
 /-- A withdrawal request starts an exit or queues a partial withdrawal. -/
@@ -2129,7 +2129,7 @@ private theorem appendStep_processBlsToExecutionChange {signed : SignedBLSToExec
 private theorem appendStep_processDepositRequest {electra : .pectra ≤ f} {request : DepositRequest}
     (ok : processDepositRequest s electra request = .ok t) : AppendStep s t :=
   AppendStep.of_data (frame_processDepositRequest ok).toFrame
-    (congrArg (·.data) (processDepositRequest_ok ok).2.1)
+    (congrArg (·.data) (processDepositRequest_registry_balances ok).1)
     (fun _ => SamePendingQueue.depositRequest ok)
 
 private theorem appendStep_processWithdrawalRequest {electra : .pectra ≤ f}

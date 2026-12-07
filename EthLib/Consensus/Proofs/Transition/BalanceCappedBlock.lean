@@ -531,7 +531,7 @@ private theorem still_processConsolidationRequest {electra : .pectra ≤ fork}
 private theorem still_processDepositRequest {electra : .pectra ≤ fork} {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) (index : Nat) :
     Still index state after := by
-  obtain ⟨-, -, -, start, pending, rfl⟩ := processDepositRequest_ok computed
+  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields computed
   exact Still.of_eq rfl rfl rfl index
 
 /-! ## The balance alone -/
@@ -620,15 +620,15 @@ private theorem capped_processBlockExecution {body : BeaconBlockBody preset fork
     (unqueued : ∀ electra : .pectra ≤ fork,
       ∀ pending ∈ (state.pendingPartialWithdrawals electra).data,
         pending.validatorIndex.toNat ≠ index) :
-    CappedNotLowered index (withdrawalMaxEffectiveBalance preset fork validator) state after := by
+    CappedNotLowered index (sweepMaxEffectiveBalance preset fork validator) state after := by
   have withdrawals {t : BeaconState preset fork} {capella : .shapella ≤ fork}
       {payload : Until .glamsterdam fork (ExecutionPayload preset fork)}
       (ok : processWithdrawals state capella payload = .ok t) :
-      CappedNotLowered index (withdrawalMaxEffectiveBalance preset fork validator) state t :=
-    -- The sweep takes only the part of a balance above the largest effective balance.
+      CappedNotLowered index (sweepMaxEffectiveBalance preset fork validator) state t :=
+    -- The sweep takes only the part of a balance above the largest effective balance of the sweep.
     processWithdrawals_capped ok found unwithdrawable unqueued
   exact processBlockExecution_of_writes
-    (CappedNotLowered index (withdrawalMaxEffectiveBalance preset fork validator))
+    (CappedNotLowered index (sweepMaxEffectiveBalance preset fork validator))
     (CappedNotLowered.refl _ _ _) (fun one two => one.trans two) withdrawals
     (fun _ _ => CappedNotLowered.of_balances rfl _ _) computed
 

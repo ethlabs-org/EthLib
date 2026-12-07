@@ -597,7 +597,8 @@ private theorem UnassignedEligibleBalance.withdrawals {f : Fork}
   obtain ⟨later, located, retained⟩ := processWithdrawals_capped ok found
     (unwithdrawable i v found pending) (unqueued i v found pending) b read
   refine ⟨later, located, ?_⟩
-  have bound := capped v (Array.mem_of_getElem? found)
+  have bound :=
+    effectiveBalance_le_sweepMaxEffectiveBalance (capped v (Array.mem_of_getElem? found))
   exact UInt64.le_trans (by
       apply UInt64.le_iff_toNat_le.mpr
       rw [UInt64.toNat_min]
@@ -1348,7 +1349,8 @@ private theorem ScheduledFree.withdrawals {f : Fork}
       apply UInt64.le_iff_toNat_le.mpr
       rw [UInt64.toNat_min]
       exact Nat.le_min.mpr ⟨UInt64.le_iff_toNat_le.mp low,
-        UInt64.le_iff_toNat_le.mp (capped v member)⟩)
+        UInt64.le_iff_toNat_le.mp
+          (effectiveBalance_le_sweepMaxEffectiveBalance (capped v member))⟩)
     (UInt64.le_trans retained (by
       apply UInt64.le_iff_toNat_le.mpr
       rw [UInt64.toNat_min]
@@ -3048,7 +3050,7 @@ private theorem CapStep.depositRequest {f : Fork} {s t : BeaconState preset f}
       (∀ c, PartialsAt c s → PartialsAt c t) ∧
       (∀ candidate i, preKeyCharge candidate t i ≤ preKeyCharge candidate s i) ∧
       (ScheduledFree s → ScheduledFree t) := by
-  obtain ⟨-, -, -, _, _, rfl⟩ := processDepositRequest_ok ok
+  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields ok
   exact ⟨CapStepR.data rfl, fun held => held.transfer rfl
     (fun _ _ b _ _ read low => ⟨b, read, low⟩), fun _ => id, fun _ _ => Nat.le_refl _,
     fun held => held.transfer (UInt64.le_refl _) rfl

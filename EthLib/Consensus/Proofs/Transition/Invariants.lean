@@ -1079,8 +1079,9 @@ theorem applySyncReward {reward proposerReward : Gwei}
   · obtain ⟨run, rfl⟩ := applySyncReward_ok_of_signed signed computed
     exact laws.trans (laws.increaseBalance run.raisedOk) (laws.increaseBalance run.paidOk)
 
-theorem processSyncAggregate {altair : .altair ≤ fork} {aggregate : SyncAggregate preset}
-    (computed : Consensus.processSyncAggregate config checks state altair aggregate = .ok after) :
+theorem processSyncAggregate {during : .altair ≤ fork ∧ fork < .pq}
+    {aggregate : SyncAggregate preset}
+    (computed : Consensus.processSyncAggregate config checks state during aggregate = .ok after) :
     R state after := by
   obtain ⟨run, rfl⟩ := processSyncAggregate_ok computed
   have folded := run.nextOk
@@ -1212,7 +1213,7 @@ theorem frame_processVoluntaryExit {signed : SignedVoluntaryExit}
 theorem frame_processDepositRequest {electra : .pectra ≤ fork} {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) :
     BlockFrame state after := by
-  obtain ⟨-, -, -, _, _, rfl⟩ := processDepositRequest_ok computed
+  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields computed
   exact BlockFrame.of_validators ⟨rfl, rfl⟩
 
 theorem frame_computeExitEpochAndUpdateChurn {electra : .pectra ≤ fork} {exitBalance : Gwei}
@@ -1396,7 +1397,7 @@ theorem processExecutionRequests {body : BeaconBlockBody preset fork}
     (computed : Consensus.processExecutionRequests config state body electra = .ok after) :
     R state after :=
   processExecutionRequests_step_of R laws.refl (fun one two => laws.trans one two)
-    (fun ok => keep (frame_processDepositRequest ok) (processDepositRequest_ok ok).2.1)
+    (fun ok => keep (frame_processDepositRequest ok) (processDepositRequest_registry_balances ok).1)
     (fun ok => laws.processWithdrawalRequest keep ok)
     (fun ok => laws.processConsolidationRequest keep ok) computed
 
@@ -1817,7 +1818,8 @@ theorem processParentExecutionPayload_step_of
   · exact trans (keep (frame_settleParentPayment settledOk)
         (by rw [settleParentPayment_eq settledOk])) <|
       trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => keep
-        (frame_processDepositRequest ok) (processDepositRequest_ok ok).2.1) depositsOk) <|
+        (frame_processDepositRequest ok) (processDepositRequest_registry_balances ok).1)
+        depositsOk) <|
       trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => withdrawal ok) withdrawalsOk) <|
       trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => consolidation ok)
         consolidationsOk) <|
@@ -1875,8 +1877,9 @@ theorem frame_applySyncReward {reward proposerReward : Gwei}
     BlockFrame state after :=
   blockEpochFrameLaws.applySyncReward computed
 
-theorem frame_processSyncAggregate {altair : .altair ≤ fork} {aggregate : SyncAggregate preset}
-    (computed : processSyncAggregate config checks state altair aggregate = .ok after) :
+theorem frame_processSyncAggregate {during : .altair ≤ fork ∧ fork < .pq}
+    {aggregate : SyncAggregate preset}
+    (computed : processSyncAggregate config checks state during aggregate = .ok after) :
     BlockFrame state after :=
   blockEpochFrameLaws.processSyncAggregate computed
 
@@ -2276,14 +2279,14 @@ theorem OperationsInput.validators_size_eq {engine : ExecutionEngine preset fork
 
 The operations read the parent slot from the latest block header before the block.
 
-The block frame is the sync aggregate from Altair, and before Altair nothing. -/
+The block frame is the sync aggregate from Altair through Heze, and otherwise nothing. -/
 theorem processBlock_operationsInput {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
     ∃ input last, OperationsInput config checks engine state block input ∧
       processOperations config checks input block.body state.latestBlockHeader.slot = .ok last ∧
       BlockFrame last after ∧
-      (if altair : .altair ≤ fork then
-          processSyncAggregate config checks last altair (block.body.syncAggregate altair)
+      (if during : .altair ≤ fork ∧ fork < .pq then
+          processSyncAggregate config checks last during (block.body.syncAggregate during)
         else pure last) = .ok after := by
   unfold processBlock at computed
   split at computed
@@ -2292,15 +2295,23 @@ theorem processBlock_operationsInput {block : BeaconBlock preset fork}
     simp only [bind_ok_iff] at computed
     obtain ⟨_, startedOk, _, operatedOk, synced⟩ := computed
     obtain ⟨run, rfl⟩ := stateBeforeOperations_ok startedOk
-    refine ⟨_, _, .of_run run, operatedOk, frame_processSyncAggregate synced, ?_⟩
-    simp only [altair, ↓reduceDIte]
-    exact synced
+    -- From PQ the block has no sync aggregate, so the operations end the block.
+    by_cases before : fork < .pq
+    · simp only [before, ↓reduceDIte] at synced
+      refine ⟨_, _, .of_run run, operatedOk, frame_processSyncAggregate synced, ?_⟩
+      simp only [altair, before, and_self, ↓reduceDIte]
+      exact synced
+    · simp only [before, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at synced
+      subst synced
+      refine ⟨_, _, .of_run run, operatedOk, BlockFrame.refl _, ?_⟩
+      simp only [before, and_false, ↓reduceDIte]
+      rfl
   · rename_i altair
     simp only [bind_ok_iff] at computed
     obtain ⟨_, startedOk, operationsOk⟩ := computed
     obtain ⟨run, rfl⟩ := stateBeforeOperations_ok startedOk
     refine ⟨_, _, .of_run run, operationsOk, BlockFrame.refl _, ?_⟩
-    simp only [altair, ↓reduceDIte]
+    simp only [altair, false_and, ↓reduceDIte]
     rfl
 
 /-- A block runs the steps of its operations input, then three folds, then a block frame.
@@ -2604,8 +2615,8 @@ theorem processParticipationRecordUpdates {before : fork < .altair}
   cases computed
   exact (laws.participationRecords _)
 
-theorem processSyncCommitteeUpdates {altair : .altair ≤ fork}
-    (computed : Consensus.processSyncCommitteeUpdates state altair = .ok after) :
+theorem processSyncCommitteeUpdates {during : .altair ≤ fork ∧ fork < .pq}
+    (computed : Consensus.processSyncCommitteeUpdates state during = .ok after) :
     R state after := by
   unfold Consensus.processSyncCommitteeUpdates at computed
   simp only [bind, Except.bind, pure, Except.pure] at computed
@@ -2942,8 +2953,8 @@ theorem frame_processHistoricalSummariesUpdate {capella : .shapella ≤ fork}
     MutatorFrame state after :=
   mutatorEpochFrameLaws.processHistoricalSummariesUpdate computed
 
-theorem frame_processSyncCommitteeUpdates {altair : .altair ≤ fork}
-    (computed : processSyncCommitteeUpdates state altair = .ok after) :
+theorem frame_processSyncCommitteeUpdates {during : .altair ≤ fork ∧ fork < .pq}
+    (computed : processSyncCommitteeUpdates state during = .ok after) :
     MutatorFrame state after :=
   mutatorEpochFrameLaws.processSyncCommitteeUpdates computed
 

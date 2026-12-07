@@ -147,7 +147,7 @@ theorem processRewardsAndPenalties_of_leak {config : Config} (altair : .altair �
       getUnslashedParticipatingIndices state altair TIMELY_TARGET_FLAG_INDEX
         (getPreviousEpoch state) = .ok target ∧
       ∀ j (inside : j < state.validators.data.size), ∃ eligible,
-        isEligibleValidator (getPreviousEpoch state) state.validators.data[j] = .ok eligible ∧
+        isEligibleValidator fork (getPreviousEpoch state) state.validators.data[j] = .ok eligible ∧
         -- A validator that is not eligible keeps its balance and its score.
         (eligible = false → after.balances.data[j]? = state.balances.data[j]? ∧
           (after.inactivityScores altair).data[j]? = (state.inactivityScores altair).data[j]?) ∧

@@ -352,7 +352,7 @@ private theorem foldlM_addFlagDelta_reward_of_not_mem
 theorem getEligibleValidatorIndices_eq {eligible : List ValidatorIndex}
     (computed : getEligibleValidatorIndices state = .ok eligible) :
     eligible = state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
-      if (match isEligibleValidator (getPreviousEpoch state) validator with
+      if (match isEligibleValidator fork (getPreviousEpoch state) validator with
         | .ok passes => passes
         | .error _ => false) then some index.toUInt64 else none := by
   unfold getEligibleValidatorIndices at computed
@@ -376,7 +376,7 @@ theorem getEligibleValidatorIndices_eq {eligible : List ValidatorIndex}
 theorem getEligibleValidatorIndices_fits {eligible : List ValidatorIndex}
     (computed : getEligibleValidatorIndices state = .ok eligible) :
     ∀ entry ∈ state.validators.data.toList.zipIdx,
-      (match isEligibleValidator (getPreviousEpoch state) entry.1 with
+      (match isEligibleValidator fork (getPreviousEpoch state) entry.1 with
         | .ok passes => passes
         | .error _ => false) = true → entry.2 < 2 ^ 64 := by
   rintro ⟨validator, position⟩ member eligible
@@ -398,7 +398,7 @@ theorem getEligibleValidatorIndices_sorted {eligible : List ValidatorIndex}
   have fits := getEligibleValidatorIndices_fits computed
   rw [getEligibleValidatorIndices_eq computed]
   exact validatorPositions_sorted_of_fits (fun validator =>
-    match isEligibleValidator (getPreviousEpoch state) validator with
+    match isEligibleValidator fork (getPreviousEpoch state) validator with
     | .ok passes => passes
     | .error _ => false) fits
 
@@ -410,13 +410,13 @@ The validator is eligible when it is active in the epoch.
 
 It is also eligible when it is slashed and not yet withdrawable in the epoch that follows. -/
 theorem isEligibleValidator_eq_ok_iff {epoch : Epoch} {validator : Validator} {decided : Bool} :
-    isEligibleValidator epoch validator = .ok decided ↔
-      (isActiveValidator validator epoch = true ∨ validator.slashed = false ∨
+    isEligibleValidator fork epoch validator = .ok decided ↔
+      (isActiveValidatorAtFork fork validator epoch = true ∨ validator.slashed = false ∨
           epoch.toNat + 1 < 2 ^ 64) ∧
-        decided = (isActiveValidator validator epoch || (validator.slashed &&
+        decided = (isActiveValidatorAtFork fork validator epoch || (validator.slashed &&
           decide (epoch.toNat + 1 < validator.withdrawableEpoch.toNat))) := by
   unfold isEligibleValidator
-  by_cases active : isActiveValidator validator epoch = true
+  by_cases active : isActiveValidatorAtFork fork validator epoch = true
   · simp only [active, ↓reduceIte, pure, Except.pure, Except.ok.injEq, Bool.true_or, true_or,
       true_and]
     exact eq_comm
@@ -443,12 +443,12 @@ It fails there exactly when the validator is inactive and slashed.
 It then fails with an overflow. -/
 theorem isEligibleValidator_eq_error_iff {epoch : Epoch} {validator : Validator}
     {error : TransitionError} :
-    isEligibleValidator epoch validator = .error error ↔
-      isActiveValidator validator epoch = false ∧ validator.slashed = true ∧
+    isEligibleValidator fork epoch validator = .error error ↔
+      isActiveValidatorAtFork fork validator epoch = false ∧ validator.slashed = true ∧
         epoch.toNat = 2 ^ 64 - 1 ∧ error = .accessor (.arith .overflow) := by
   have below := epoch.toNat_lt
   unfold isEligibleValidator
-  by_cases active : isActiveValidator validator epoch = true
+  by_cases active : isActiveValidatorAtFork fork validator epoch = true
   · simp [active, pure, Except.pure]
   by_cases slashed : validator.slashed = true
   · by_cases small : epoch.toNat + 1 < 2 ^ 64
@@ -470,8 +470,8 @@ The validator is eligible when it is active in that epoch.
 
 It is also eligible when it is slashed and not yet withdrawable in the epoch that follows. -/
 theorem isEligibleValidator_getPreviousEpoch (validator : Validator) :
-    isEligibleValidator (getPreviousEpoch state) validator =
-      .ok (isActiveValidator validator (getPreviousEpoch state) || (validator.slashed &&
+    isEligibleValidator fork (getPreviousEpoch state) validator =
+      .ok (isActiveValidatorAtFork fork validator (getPreviousEpoch state) || (validator.slashed &&
         decide ((getPreviousEpoch state).toNat + 1 < validator.withdrawableEpoch.toNat))) := by
   have previous := getPreviousEpoch_toNat state
   have below := (getCurrentEpoch state).toNat_lt
@@ -487,8 +487,9 @@ It is also eligible when it is slashed and not yet withdrawable in the epoch tha
 theorem mem_getEligibleValidatorIndices_iff {eligible : List ValidatorIndex}
     (computed : getEligibleValidatorIndices state = .ok eligible) {index : ValidatorIndex} :
     index ∈ eligible ↔ ∃ validator, state.validators.data[index.toNat]? = some validator ∧
-      (isActiveValidator validator (getPreviousEpoch state) = true ∨ validator.slashed = true ∧
-        (getPreviousEpoch state).toNat + 1 < validator.withdrawableEpoch.toNat) := by
+      (isActiveValidatorAtFork fork validator (getPreviousEpoch state) = true ∨
+        validator.slashed = true ∧
+          (getPreviousEpoch state).toNat + 1 < validator.withdrawableEpoch.toNat) := by
   have fits := getEligibleValidatorIndices_fits computed
   rw [getEligibleValidatorIndices_eq computed, List.mem_filterMap]
   simp only [isEligibleValidator_getPreviousEpoch] at fits ⊢
@@ -514,7 +515,7 @@ theorem mem_getEligibleValidatorIndices_iff {eligible : List ValidatorIndex}
 theorem mem_getEligibleValidatorIndices_of_active {eligible : List ValidatorIndex}
     (computed : getEligibleValidatorIndices state = .ok eligible) {index : ValidatorIndex}
     {validator : Validator} (found : state.validators.data[index.toNat]? = some validator)
-    (active : isActiveValidator validator (getPreviousEpoch state) = true) :
+    (active : isActiveValidatorAtFork fork validator (getPreviousEpoch state) = true) :
     index ∈ eligible :=
   (mem_getEligibleValidatorIndices_iff computed).mpr ⟨validator, found, .inl active⟩
 
@@ -555,8 +556,7 @@ theorem getFlagIndexDeltas_reward {altair : .altair ≤ fork}
   have inside : index.toNat < state.validators.data.size := (Array.getElem?_eq_some_iff.mp read).1
   have sorted := getEligibleValidatorIndices_sorted listed
   obtain ⟨first, last, rfl⟩ :=
-    List.append_of_mem (mem_getEligibleValidatorIndices_of_active listed read
-      (isActiveValidator_of_atFork isActive))
+    List.append_of_mem (mem_getEligibleValidatorIndices_of_active listed read isActive)
   rw [List.pairwise_append, List.pairwise_cons] at sorted
   have notFirst : index ∉ first :=
     fun mem => UInt64.lt_irrefl _ (sorted.2.2 index mem index List.mem_cons_self)

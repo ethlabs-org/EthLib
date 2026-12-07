@@ -387,7 +387,7 @@ private theorem blockKeeps_processDepositRequest {electra : .pectra ≤ fork}
     {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) :
     BlockKeeps state after := by
-  obtain ⟨-, -, -, start, pending, rfl⟩ := processDepositRequest_ok computed
+  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields computed
   exact BlockKeeps.of_validators
 
 private theorem blockKeeps_requestPartialWithdrawal {electra : .pectra ≤ fork}

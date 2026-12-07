@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.EpochUpdates
+public import EthLib.Consensus.Transition.Withdrawals
 
 /-!
 # Proofs: the update of the effective balances succeeds
@@ -285,6 +286,21 @@ theorem processEffectiveBalanceUpdates_effectiveBalance_eq (beforePq : fork < .p
   have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt beforePq
   simpa only [notPq, ↓reduceIte] using
     processEffectiveBalanceUpdates_effectiveBalance_eq_capped computed found owned
+
+/-- A successful pass applies the scalar effective-balance update at each validator's index.
+
+The cap is the largest effective balance of the sweep for the validator at the input of the pass.
+
+From PQ it is the frozen cap, and before it the largest effective balance of the fork. -/
+theorem processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap
+    (computed : processEffectiveBalanceUpdates state = .ok after) {index : Nat}
+    {validator : Validator} (found : state.validators.data[index]? = some validator)
+    {balance : Gwei} (owned : state.balances.data[index]? = some balance) :
+    ∃ effectiveBalance : Gwei,
+      after.validators.data[index]? = some { validator with effectiveBalance } ∧
+        updatedEffectiveBalance preset (sweepMaxEffectiveBalance preset fork validator)
+          balance validator.effectiveBalance = .ok effectiveBalance :=
+  processEffectiveBalanceUpdates_effectiveBalance_eq_capped computed found owned
 
 /-- After the update, each validator keeps every field except its effective balance.
 

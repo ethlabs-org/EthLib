@@ -22,8 +22,12 @@ open Base
 
 variable {preset : Preset} {fork : Base.Fork} {state after : BeaconState preset fork}
 
-/-- A mismatching preregistration ignores the deposit. A matching one is removed before the
-deposit joins the queue. Without a matching key the deposit takes the ordinary append path.
+/-- A deposit that mismatches its preregistration leaves the state unchanged.
+
+A match removes the preregistration before the deposit joins the queue.
+
+Without a matching key the deposit takes the ordinary append path.
+
 Only a successful append gives a post-state on either append path. -/
 theorem processDepositRequest_success_iff (electra : .pectra ≤ fork) (request : DepositRequest) :
     processDepositRequest state electra request = .ok after ↔
@@ -40,11 +44,13 @@ theorem processDepositRequest_success_iff (electra : .pectra ≤ fork) (request 
           match entries.find? (·.pubkey == key) with
           | none => appended state
           | some entry => if preregistrationMatches entry request then
-              appended { state with validatorPreregistrations := fun _ => ⟨entries.filter (·.pubkey != key)⟩ }
+              appended { state with
+                validatorPreregistrations := fun _ => ⟨entries.filter (·.pubkey != key)⟩ }
             else state = after
         else appended state
       else appended state := by
-  have slot (s : BeaconState preset fork) : (recordDepositRequestsStart s request.index).slot = s.slot := by
+  have slot (s : BeaconState preset fork) :
+      (recordDepositRequestsStart s request.index).slot = s.slot := by
     unfold recordDepositRequestsStart
     split <;> first | rfl | split <;> rfl
   by_cases pq : .pq ≤ fork
