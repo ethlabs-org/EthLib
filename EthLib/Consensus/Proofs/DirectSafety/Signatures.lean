@@ -730,7 +730,8 @@ theorem accountable_safety_signed_of_beforePq {g x a b : ForkedBeaconState prese
       SigningEvidence (shared.append left) (shared.append right) :=
   accountable_safety_signed shared left right parameters genesis enoughA enoughB ordered conflict
     aggregate (xmssVoteSoundOn_before (shared.append left) (shared.append right) ha hb signed) single
-    (by simp [XmssVoteSoundOn, xmssHeaderCalls_before _ ha, xmssHeaderCalls_before _ hb])
+    (by simp [XmssVoteSoundOn, xmssHeaderCalls_before (shared.append left) ha,
+      xmssHeaderCalls_before (shared.append right) hb])
 
 /-- Direct accountable safety, for the keys that signed conflicting objects, in its one-third form.
 
@@ -814,7 +815,8 @@ theorem accountable_safety_signed_third_of_beforePq {g x a b : ForkedBeaconState
       SigningEvidence (shared.append left) (shared.append right) :=
   accountable_safety_signed_third shared left right parameters genesis enoughA enoughB ordered conflict
     aggregate (xmssVoteSoundOn_before (shared.append left) (shared.append right) ha hb signed) single
-    (by simp [XmssVoteSoundOn, xmssHeaderCalls_before _ ha, xmssHeaderCalls_before _ hb]) stableA stableB
+    (by simp [XmssVoteSoundOn, xmssHeaderCalls_before (shared.append left) ha,
+      xmssHeaderCalls_before (shared.append right) hb]) stableA stableB
 
 /-! ## The deposits of the keys of accepted calls -/
 

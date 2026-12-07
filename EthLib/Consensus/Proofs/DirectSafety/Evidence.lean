@@ -491,6 +491,6 @@ theorem _root_.EthLib.Consensus.Run.headerCheck_of_proposerSlashing
   rw [key] at oneOk twoOk
   exact ⟨⟨⟨fork, before, _, engine, signed, due, applied, member, input, started⟩, pre, post,
     slashing, checked, next, split, earlier, processedP, ⟨current, foundCurrent, currentKey⟩,
-    oneOk, twoOk⟩, rfl, steps.sameSlot, steps.sameProposer, steps.distinct⟩
+    oneOk, twoOk⟩, HEq.rfl, steps.sameSlot, steps.sameProposer, steps.distinct⟩
 
 end EthLib.Consensus.DirectSafety
