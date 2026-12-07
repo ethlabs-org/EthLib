@@ -288,12 +288,14 @@ It fails on an aggregate without a committee bit, and on an empty list.
 
 Before Gloas it fails when the aggregation bits exceed the limit of an attestation.
 
-It also fails when a signature does not decode. -/
-def computeOnChainAggregate (electra : .pectra ≤ fork)
+It also fails when a signature does not decode.
+
+Only before PQ, since XMSS signatures do not aggregate. -/
+def computeOnChainAggregate (electra : .pectra ≤ fork ∧ fork < .pq)
     (networkAggregates : List (Attestation preset fork)) :
     Except ProposerError (Option (Attestation preset fork)) := do
   -- Each network aggregate covers one committee, the first one whose bit it sets.
-  let keyed ← networkAggregates.mapM (committeeOfAggregate electra)
+  let keyed ← networkAggregates.mapM (committeeOfAggregate electra.1)
   -- The aggregates sorted by that committee, in their order on a tie.
   let aggregates := keyed.mergeSort fun a b => a.1 ≤ b.1
   -- The data is that of the first aggregate.
@@ -306,13 +308,13 @@ def computeOnChainAggregate (electra : .pectra ≤ fork)
     --
     -- At the point at infinity there is no attestation.
     let some signature ← (blsAggregateSignatures
-      (aggregates.map (·.2.signature)).toArray).mapError .bls | return none
+      (aggregates.map (·.2.signature.bls electra.2)).toArray).mapError .bls | return none
     -- The committees of the aggregates, in order.
     let committees := aggregates.map (·.1)
     return some {
       aggregationBits := ⟨bits, bound⟩
       data := first.2.data
-      signature
+      signature := .ofBls electra.2 signature
       -- Committee bit `i` is set when `i` is among them.
       committeeBits := fun _ =>
         ⟨Vector.ofFn fun index : Fin preset.MAX_COMMITTEES_PER_SLOT.toNat =>

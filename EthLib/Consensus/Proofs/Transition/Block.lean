@@ -343,10 +343,13 @@ theorem isValidIndexedAttestation_indices {config : Config} {checks : SignatureC
     obtain ⟨nonempty, sorted, bounded⟩ := accepted
     exact ⟨nonempty, sorted ▸ sortedSet_sorted _, bounded⟩
 
-/-- A valid indexed attestation carries the aggregate signature of its validators on its data. -/
+/-- Before PQ, a valid indexed attestation carries the aggregate signature of its validators.
+
+From PQ it carries one XMSS signature per index instead, under keys read from the registrations. -/
 theorem isValidIndexedAttestation_signature {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset fork} {attestation : IndexedAttestation preset fork}
-    (valid : isValidIndexedAttestation config checks state attestation = .ok true) :
+    (valid : isValidIndexedAttestation config checks state attestation = .ok true)
+    (before : fork < .pq := by decide) :
     ∃ pubkeys domain signingRoot,
       attestation.attestingIndices.data.toList.toArray.mapM
           (fun index => do return (← liftAccessor (getValidator state index)).pubkey) =
@@ -354,14 +357,70 @@ theorem isValidIndexedAttestation_signature {config : Config} {checks : Signatur
       getDomain config state DOMAIN_BEACON_ATTESTER (some attestation.data.target.epoch) =
         .ok domain ∧
       computeSigningRoot attestation.data domain = .ok signingRoot ∧
-      checks.fastAggregateVerify pubkeys (packBytes signingRoot) attestation.signature = true := by
-  simp only [isValidIndexedAttestation] at valid
+      checks.fastAggregateVerify pubkeys (packBytes signingRoot)
+        (attestation.signature.bls before) = true := by
+  have bls : ¬Fork.pq ≤ fork := Nat.not_le_of_lt before
+  simp only [isValidIndexedAttestation, bls, ↓reduceDIte] at valid
   split at valid
   · simp [pure, Except.pure] at valid
   · simp only [bind_ok_iff, liftAccessor_ok, liftSsz_ok, pure, Except.pure,
       Except.ok.injEq] at valid
     obtain ⟨pubkeys, pubkeysOk, domain, domainOk, signingRoot, rootOk, verified⟩ := valid
     exact ⟨pubkeys, domain, signingRoot, pubkeysOk, domainOk, rootOk, verified⟩
+
+/-- From PQ, the validity of an indexed attestation does not read the registry of validators.
+
+It reads keys from the PQ registrations instead, so the BLS facts above need `fork < .pq`.
+
+With `validators` empty, a valid attestation names no validator of the registry. -/
+theorem isValidIndexedAttestation_validators_of_pq {config : Config} {checks : SignatureChecks}
+    {state : BeaconState preset fork} {attestation : IndexedAttestation preset fork}
+    (pq : .pq ≤ fork) (validators : Validators preset fork) :
+    isValidIndexedAttestation config checks { state with validators } attestation =
+      isValidIndexedAttestation config checks state attestation := by
+  simp only [isValidIndexedAttestation, pq, ↓reduceDIte, getDomain, getValidatorXmssPubkey,
+    getCurrentEpoch]
+
+/-- From PQ, a valid indexed attestation carries exactly one XMSS signature per index.
+
+So a signature list of any other length, such as one byte short or long, is invalid. -/
+theorem isValidIndexedAttestation_xmss_size {config : Config} {checks : SignatureChecks}
+    {state : BeaconState preset fork} {attestation : IndexedAttestation preset fork}
+    (pq : .pq ≤ fork)
+    (valid : isValidIndexedAttestation config checks state attestation = .ok true) :
+    (attestation.signature.xmss pq).data.size =
+      attestation.attestingIndices.data.toList.length * XMSS_SIGNATURE_SIZE.toNat := by
+  simp only [isValidIndexedAttestation, pq, ↓reduceDIte] at valid
+  split at valid
+  · simp [pure, Except.pure] at valid
+  · split at valid
+    · assumption
+    · simp [pure, Except.pure] at valid
+
+/-- From PQ, the signature checks see signature `i` under the key of the `i`-th index.
+
+With checks that reject every XMSS signature, no indexed attestation is valid. -/
+theorem isValidIndexedAttestation_reject_of_pq {config : Config} {checks : SignatureChecks}
+    {state : BeaconState preset fork} {attestation : IndexedAttestation preset fork}
+    (pq : .pq ≤ fork)
+    (rejects : ∀ key message signature, checks.xmssVerify key message signature = false) :
+    isValidIndexedAttestation config checks state attestation ≠ .ok true := by
+  intro valid
+  obtain ⟨nonempty, -, -⟩ := isValidIndexedAttestation_indices valid
+  simp only [isValidIndexedAttestation, pq, ↓reduceDIte] at valid
+  split at valid
+  · simp [pure, Except.pure] at valid
+  · split at valid
+    · simp only [bind_ok_iff, liftAccessor_ok, liftSsz_ok, pure, Except.pure,
+        Except.ok.injEq] at valid
+      obtain ⟨_, _, _, _, all⟩ := valid
+      obtain ⟨first, rest, split⟩ := List.exists_cons_of_ne_nil nonempty
+      have zero : 0 < attestation.attestingIndices.data.toList.length := by
+        rw [split]; exact Nat.zero_lt_succ _
+      have := List.all_eq_true.mp all ⟨0, zero⟩ (List.mem_finRange _)
+      rw [rejects] at this
+      cases this
+    · simp [pure, Except.pure] at valid
 
 /-! ## Proposer slashings -/
 
