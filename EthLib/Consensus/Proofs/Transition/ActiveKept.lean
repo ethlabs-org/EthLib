@@ -796,7 +796,7 @@ theorem stepKeeps_processEth1Data {before : fork < .hegota}
     (computed : processEth1Data before state body = .ok after) : StepKeeps state after :=
   (blockKeeps_processEth1Data computed).1
 
-private theorem blockKeeps_processProposerSlashing {slashing : ProposerSlashing}
+private theorem blockKeeps_processProposerSlashing {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks state slashing = .ok after) :
     BlockKeeps state after := by
   obtain ⟨run, -⟩ := processProposerSlashing_steps computed
@@ -805,7 +805,7 @@ private theorem blockKeeps_processProposerSlashing {slashing : ProposerSlashing}
     obtain rfl := Except.ok.inj (run.proposerOk.symm.trans read)
     exact activationLe_of_slashable run.slashable) slashed
 
-theorem stepKeeps_processProposerSlashing {slashing : ProposerSlashing}
+theorem stepKeeps_processProposerSlashing {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks state slashing = .ok after) :
     StepKeeps state after :=
   (blockKeeps_processProposerSlashing computed).1
@@ -1338,7 +1338,7 @@ private theorem marksKept_slashValidator {slashedIndex : ValidatorIndex}
   rw [done, run.result_writes]
   exact MarksKept.refl _
 
-private theorem marksKept_processProposerSlashing {slashing : ProposerSlashing}
+private theorem marksKept_processProposerSlashing {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks state slashing = .ok after) :
     MarksKept state after :=
   marksKept_slashValidator (slashValidator_of_processProposerSlashing computed)
@@ -1766,7 +1766,7 @@ private theorem BeforeVotes.of_mixes (frame : BlockFrame state after)
   ⟨frame, step, fun _ _ => by rw [mixes], marks⟩
 
 /-- A proposer slashing is a step before votes. -/
-private theorem beforeVotes_processProposerSlashing {slashing : ProposerSlashing}
+private theorem beforeVotes_processProposerSlashing {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks state slashing = .ok after) :
     BeforeVotes state after :=
   BeforeVotes.of_mixes (frame_processProposerSlashing computed)
@@ -2628,7 +2628,7 @@ theorem activeStep_processEth1Data {before : fork < .hegota}
   (stepKeeps_processEth1Data computed).2
 
 /-- A proposer slashing keeps the slot and activity. -/
-theorem activeStep_processProposerSlashing {slashing : ProposerSlashing}
+theorem activeStep_processProposerSlashing {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks state slashing = .ok after) :
     ActiveStep state after :=
   (stepKeeps_processProposerSlashing computed).2
