@@ -435,7 +435,9 @@ theorem twoThirds_of_leakRun_start (altair : .altair ≤ fork)
         consolidation.targetIndex.toNat ∉ absents)
     (capped : ∀ j ∈ absents, ∀ t < epochs, ∀ validator,
       (states t).validators.data[j]? = some validator →
-        withdrawalMaxEffectiveBalance preset fork validator = largest j)
+        ∀ entry : Validator, entry.effectiveBalance = validator.effectiveBalance →
+          entry.withdrawalCredentials = validator.withdrawalCredentials →
+          sweepMaxEffectiveBalance preset fork entry = largest j)
     -- On mainnet a validator that exits is no longer eligible.
     --
     -- So the threshold must be at least the effective balance of an absent validator when it exits.
@@ -527,7 +529,8 @@ theorem twoThirds_of_leakRun_start (altair : .altair ≤ fork)
   have each : ∀ v ∈ voters, stake v ≤ balanceAt (states epochs) v.toNat := by
     intro v member
     obtain ⟨validator, balance, found, keyed, held, low⟩ := voterStarted v member
-    obtain ⟨now, atNow, high⟩ := effectiveBalance_ge_of_voterRun altair ends epochSlot
+    obtain ⟨now, atNow, high⟩ := effectiveBalance_ge_of_voterRun_of_bands altair (fun _ => bands)
+      ends epochSlot
       (steady v member) (fun t during => within t (Nat.le_of_lt during)) leak stalled
       (unslashed v member) (voted v member)
       (fun t during electra consolidation listed same => unsourced t during electra consolidation
