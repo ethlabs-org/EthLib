@@ -65,21 +65,20 @@ def replenishmentFits (earliest first rate carry bid : UInt64) : Prop :=
   available < bid → available.toNat +
     ((bid.toNat - available.toNat - 1) / rate.toNat + 1) * rate.toNat < 2 ^ 64
 
-/-- Successful replenishment implies the intermediate bound: the final checked addition
-uses the product before any of the bid is subtracted. -/
-theorem replenishmentFits_of_ok {earliest first rate carry bid epoch left : UInt64}
+private theorem bounds_of_ok {earliest first rate carry bid epoch left : UInt64}
     (ok : churnQueue earliest first rate carry bid = .ok (epoch, left)) :
-    replenishmentFits earliest first rate carry bid := by
-  unfold replenishmentFits
+    BookingRoom earliest first rate carry bid ∧ replenishmentFits earliest first rate carry bid := by
+  unfold BookingRoom replenishmentFits
   unfold churnQueue at ok
   dsimp only at ok ⊢
   generalize max earliest first = start at ok ⊢
   generalize (if earliest < start then rate else carry) = available at ok ⊢
-  intro lt
+  by_cases lt : available < bid
+  case neg => exact ⟨fun h => (lt h).elim, fun h => (lt h).elim⟩
   have h := UInt64.lt_iff_toNat_lt.mp lt
   have no : ¬ bid ≤ available := by rw [UInt64.le_iff_toNat_le]; omega
   simp only [no, ↓reduceIte, bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
-  obtain ⟨q, divided, _, _, product, multiplied, _, summed, _, _⟩ := ok
+  obtain ⟨q, divided, _, added, product, multiplied, _, summed, _, _⟩ := ok
   have value := (divChecked_ok_iff.mp divided).2
   have diff := UInt64.toNat_sub_of_le bid available (UInt64.le_iff_toNat_le.mpr h.le)
   have one : (1 : UInt64) ≤ bid - available := by
@@ -90,16 +89,64 @@ theorem replenishmentFits_of_ok {earliest first rate carry bid epoch left : UInt
   have limit := bid.toNat_lt
   have more : (q + 1).toNat = q.toNat + 1 := toNat_add_of_lt (by simp; omega)
   have sum := (addChecked_ok_iff.mp summed).1
-  rwa [(mulChecked_ok_iff.mp multiplied).2, more, value] at sum
+  have room := (addChecked_ok_iff.mp added).1
+  rw [more, value] at room
+  rw [(mulChecked_ok_iff.mp multiplied).2, more, value] at sum
+  exact ⟨fun _ => room, fun _ => sum⟩
+
+/-- A successful queue booking had room for all additional epochs. -/
+theorem bookingRoom_of_ok {earliest first rate carry bid epoch left : UInt64}
+    (ok : churnQueue earliest first rate carry bid = .ok (epoch, left)) :
+    BookingRoom earliest first rate carry bid := (bounds_of_ok ok).1
+
+/-- Successful replenishment implies the intermediate bound before the bid is subtracted. -/
+theorem replenishmentFits_of_ok {earliest first rate carry bid epoch left : UInt64}
+    (ok : churnQueue earliest first rate carry bid = .ok (epoch, left)) :
+    replenishmentFits earliest first rate carry bid := (bounds_of_ok ok).2
+
+/-- A bound on the bid in churns supplies epoch room for any carried balance. -/
+theorem of_bid_bound {earliest first rate carry bid : UInt64} {cap : Nat}
+    (bounded : bid.toNat ≤ cap)
+    (fits : (max earliest first).toNat + cap / rate.toNat + 1 < 2 ^ 64) :
+    BookingRoom earliest first rate carry bid := by
+  intro _
+  have le : bid.toNat - (if earliest < max earliest first then rate else carry).toNat - 1 ≤ cap :=
+    by omega
+  have := Nat.div_le_div_right (c := rate.toNat) le
+  omega
 
 def roomAt (s : BeaconState preset fork) (e : .pectra ≤ fork) (rate bid : UInt64) : Prop :=
   ∀ first, computeActivationExitEpoch preset (getCurrentEpoch s) = .ok first →
     BookingRoom (s.earliestConsolidationEpoch e) first rate (s.consolidationBalanceToConsume e) bid
 
+private theorem roomAt_of_move {s t : BeaconState preset fork} {e : .pectra ≤ fork}
+    (ok : moveToActiveValidator rate s e index bid forkEpoch = .ok (t, epoch)) :
+    roomAt s e rate bid := by
+  intro first h
+  simp only [moveToActiveValidator, bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure,
+    Except.ok.injEq, Prod.mk.injEq] at ok
+  obtain ⟨f, hf, ⟨_, _⟩, queue, _⟩ := ok
+  rw [h] at hf
+  cases hf
+  exact bookingRoom_of_ok queue
+
 /-- A guard for the current entry is required before, not after, its transition. -/
 def eachAttempt (guard : σ → α → Prop) (step : σ → α → Except ε σ) : σ → List α → Prop
   | _, [] => True
   | s, x :: xs => guard s x ∧ ∀ t, step s x = .ok t → eachAttempt guard step t xs
+
+private theorem eachAttempt_of_fold {σ α ε : Type} {guard : σ → α → Prop} {step : σ → α → Except ε σ}
+    (localRoom : ∀ s a t, step s a = .ok t → guard s a) {s t : σ} {xs : List α}
+    (ok : xs.foldlM step s = .ok t) : eachAttempt guard step s xs := by
+  induction xs generalizing s with
+  | nil => trivial
+  | cons a xs ih =>
+    rw [List.foldlM_cons] at ok
+    obtain ⟨u, hu, rest⟩ := bind_ok_iff.mp ok
+    refine ⟨localRoom _ _ _ hu, fun v hv => ?_⟩
+    rw [hu] at hv
+    cases hv
+    exact ih rest
 
 def refillRoom (config : Config) (s : BeaconState preset fork) (e : .pectra ≤ fork) : Prop :=
   ∀ rate, getConsolidationChurnLimit config s = .ok rate → preset.MIN_ACTIVATION_BALANCE < rate →
@@ -108,6 +155,21 @@ def refillRoom (config : Config) (s : BeaconState preset fork) (e : .pectra ≤ 
         let index ← liftArith (ofNatChecked i)
         return (← moveToActiveValidator rate t e index v.effectiveBalance config.PQ_FORK_EPOCH).1)
       s (refillEntries config s)
+
+/-- Every booking attempted by a successful PQ registry refill fits its epoch addition. -/
+theorem refillRoom_of_ok {s t : BeaconState preset fork} {config : Config} {e : .pectra ≤ fork}
+    (churn : getConsolidationChurnLimit config s = .ok rate)
+    (ok : refill config rate s e = .ok t) : refillRoom config s e := by
+  intro other computed enabled
+  rw [churn] at computed
+  cases computed
+  have on := UInt64.lt_iff_toNat_lt.mp enabled
+  have no : ¬ rate ≤ preset.MIN_ACTIVATION_BALANCE := by rw [UInt64.le_iff_toNat_le]; omega
+  simp only [refill, no, ↓reduceIte] at ok
+  apply eachAttempt_of_fold (ok := ok)
+  intro a entry b step
+  obtain ⟨_, _, ⟨_, _⟩, moved, _⟩ := (by simpa only [bind_ok_iff] using step :)
+  exact roomAt_of_move moved
 
 def replacementRoom (config : Config) (s : BeaconState preset fork) (e : .pectra ≤ fork)
     (bid : Gwei) : Prop :=
