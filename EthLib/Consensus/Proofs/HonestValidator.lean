@@ -74,7 +74,7 @@ theorem isValidSignatureAtEpoch_of_signAtEpoch {α : Type} [SszType α]
     isValidSignatureAtEpoch config .bls state domainType epoch object (Signatures.skToPk key)
       signature = .ok true := by
   obtain ⟨domain, root, domained, rooted, verifies⟩ := signAtEpoch_verifies signed
-  unfold isValidSignatureAtEpoch
+  unfold isValidSignatureAtEpoch signingRootAtEpoch
   simp only [domained, rooted, bind, Except.bind, Except.mapError, pure, Except.pure]
   exact congrArg Except.ok verifies
 
@@ -698,7 +698,7 @@ The next period must not overflow, and the validator must exist.
 
 The answer says whether its key is in the current committee, or in the next one. -/
 theorem isAssignedToSyncCommittee_ok_iff {state : BeaconState preset fork}
-    {altair : .altair ≤ fork} {epoch : Epoch} {validatorIndex : ValidatorIndex} {b : Bool} :
+    {altair : .altair ≤ fork ∧ fork < .pq} {epoch : Epoch} {validatorIndex : ValidatorIndex} {b : Bool} :
     isAssignedToSyncCommittee state altair epoch validatorIndex = .ok b ↔
       (computeSyncCommitteePeriod preset (getCurrentEpoch state)).toNat + 1 < 2 ^ 64 ∧
       ∃ validator, getValidator state validatorIndex = .ok validator ∧
@@ -758,7 +758,7 @@ theorem isAssignedToSyncCommittee_ok_iff {state : BeaconState preset fork}
 
 The next period must not overflow. -/
 theorem isAssignedToSyncCommittee_eq_error_of_ne {state : BeaconState preset fork}
-    {altair : .altair ≤ fork} {epoch : Epoch} {validatorIndex : ValidatorIndex}
+    {altair : .altair ≤ fork ∧ fork < .pq} {epoch : Epoch} {validatorIndex : ValidatorIndex}
     (fits : (computeSyncCommitteePeriod preset (getCurrentEpoch state)).toNat + 1 < 2 ^ 64)
     (notCurrent : computeSyncCommitteePeriod preset epoch ≠
       computeSyncCommitteePeriod preset (getCurrentEpoch state))
@@ -947,7 +947,7 @@ theorem not_mem_of_getPtcAssignment_none {config : Config} {state : BeaconState 
     (positive : preset.SLOTS_PER_EPOCH ≠ 0)
     (h : getPtcAssignment config state gloas epoch validatorIndex = .ok none) {slot : Slot}
     (slotEpoch : computeEpochAtSlot preset slot = epoch)
-    {committee : PayloadTimelinessCommittee preset}
+    {committee : PayloadTimelinessCommittee preset fork}
     (computed : getPtc config state gloas slot = .ok committee) :
     validatorIndex ∉ committee.toList := by
   unfold getPtcAssignment at h
