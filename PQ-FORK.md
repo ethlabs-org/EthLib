@@ -84,6 +84,16 @@ These revisions are not a single passing build.
   Readers such as `RegisteredDeposits` need the queue case split, while `FundingBlock` and `BlockLedger` can still use unchanged validators and balances without a new fork premise.
   `Invariants` and `Totality.ShapeBlock` also destructure the whole-state equality; at PQ they must allow the preregistration write.
 
+### Parent request roots
+
+- `parentRequestsRoot_of_before`: for a parent from before Heze, the Gloas-root equation used to apply whenever `.hegota ≤ fork`; it now also requires `fork < .pq` of the child.
+  The parent-epoch premise and the equation, including its error case, are unchanged.
+  At minimal PQ with parent slot 0, Heze epoch 2, PQ epoch 3 and just one XMSS exit, the old equation predicts `preForkParentPqRegistrations 1`.
+  Production checks the exit count before hashing and returns `tooManyOperations 1 0` instead.
+  `parentRequestsRoot_of_pq` describes the PQ branch: a pre-PQ parent requires empty voluntary-exit and preregistration lists and uses the Heze root; a PQ parent uses the full root.
+  Both theorems and the counterexample passed a prefix check at `41ec304f`; this does not establish a full `ParentPayload` build.
+  No direct Lean caller of the restricted theorem was found at that revision.
+
 ### Active indices and fork-indexed data
 
 `isActiveValidator` checks the activation and exit epochs; the PQ index list also excludes a replaced signer from its replacement epoch onward.
