@@ -8,6 +8,7 @@ public import EthLib.Consensus.Proofs.Transition.EpochRewards
 public import EthLib.Consensus.Proofs.Transition.EpochUpdates
 public import EthLib.Consensus.Proofs.Transition.Operations
 public import EthLib.Consensus.Proofs.Transition.ParentPayload
+public import EthLib.Consensus.Proofs.Transition.PqDeposits
 public import EthLib.Consensus.Proofs.Transition.Payload
 public import EthLib.Consensus.Proofs.Transition.Requests
 public import EthLib.Consensus.Proofs.Transition.StateTransition
@@ -1827,9 +1828,26 @@ theorem frame_settleParentPayment {gloas : .glamsterdam ≤ fork}
   rw [settleParentPayment_eq computed]
   exact BlockFrame.of_validators ⟨rfl, rfl⟩
 
+/-- A successful PQ exit request either keeps the state, exits a reserve, or starts an ordinary exit. -/
+theorem processVoluntaryExitRequest_cases {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
+    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
+    after = state ∨ (∃ i, PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH state i = .ok (after, true)) ∨
+      ∃ i, initiateValidatorExit config state i = .ok after := by
+  unfold processVoluntaryExitRequest at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  repeat' split at computed
+  all_goals first
+    | cases computed; done
+    | cases computed; exact .inl rfl
+    | exact .inr (.inr ⟨_, liftAccessor_ok.mp computed⟩)
+    | cases computed
+      rename_i pair ran exited
+      exact .inr (.inl ⟨_, (liftAccessor_ok.mp ran).trans
+        (congrArg Except.ok (Prod.ext rfl exited))⟩)
+
 /-- A relation holds across the payload of the parent when it holds across each validator request.
 
-The validator requests are the withdrawal requests and the consolidation requests. -/
+PQ adds voluntary exits keyed by the registered PQ key. -/
 theorem processParentExecutionPayload_step_of
     (step : BeaconState preset fork → BeaconState preset fork → Prop)
     -- The relation must hold of each state to itself, and chain.
@@ -1846,15 +1864,18 @@ theorem processParentExecutionPayload_step_of
       processWithdrawalRequest config state electra request = .ok after → step state after)
     (consolidation : ∀ {state after} {electra : .pectra ≤ fork} {request : ConsolidationRequest},
       processConsolidationRequest config state electra request = .ok after → step state after)
+    (voluntary : ∀ {state after} {pq : .pq ≤ fork} {request : VoluntaryExitRequest},
+      processVoluntaryExitRequest config state pq request = .ok after → step state after)
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     step state after := by
-  rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, _, _, _, _, _, _, _, _, _,
-      settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk,
-      exitsOk, -, -, rfl⟩
+  rcases processParentExecutionPayload_cases computed with rfl | applied
   · exact refl _
-  · exact trans (keep (frame_settleParentPayment settledOk)
+  obtain ⟨settled, requested, _, settledOk, ran, _, rfl⟩ := applyParentExecutionPayload_writes applied
+  refine trans (second := requested) ?_ (keep (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl)
+  simp only [processParentRequests, bind_ok_iff, ← Array.foldlM_toList] at ran
+  obtain ⟨_, depositsOk, _, withdrawalsOk, _, consolidationsOk, _, buildersOk, _, exitsOk, last⟩ := ran
+  refine trans (keep (frame_settleParentPayment settledOk)
         (by rw [settleParentPayment_eq settledOk])) <|
       trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => keep
         (frame_processDepositRequest ok) (processDepositRequest_registry_balances ok).1)
@@ -1868,7 +1889,22 @@ theorem processParentExecutionPayload_step_of
       trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => keep
         (frame_processBuilderExitRequest ok)
         (by obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok; rfl)) exitsOk)
-        (keep (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl)
+        ?_
+  split at last
+  · obtain ⟨_, pre, exits⟩ := bind_ok_iff.mp last
+    refine trans (foldlM_ok_rel step refl trans ?_ pre) (foldlM_ok_rel step refl trans
+      (fun _ _ _ ok => voluntary ok) exits)
+    intro a req b ok
+    unfold processValidatorPreregistrationRequest at ok
+    dsimp only at ok
+    repeat' split at ok
+    all_goals first
+      | cases ok; exact refl _
+      | obtain ⟨_, _, eq⟩ := bind_ok_iff.mp ok
+        cases eq
+        exact keep (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl
+  · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
+    exact keep (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl
 
 theorem frame_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
@@ -1876,7 +1912,12 @@ theorem frame_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     BlockFrame state after :=
   processParentExecutionPayload_step_of BlockFrame BlockFrame.refl BlockFrame.trans
     (fun frame _ => frame) frame_processWithdrawalRequest frame_processConsolidationRequest
-    computed
+    (fun ok => by
+      rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, fast⟩ | ⟨_, exit⟩
+      · exact .refl _
+      · obtain ⟨_, _, found, _, set⟩ := PqDeposits.initiateReserveExit_success fast
+        exact (frame_setValidator set found rfl id fun _ => UInt64.le_refl _).toBlockFrame
+      · exact (frame_initiateValidatorExit exit).toBlockFrame) computed
 
 theorem frame_processExecutionPayloadBid {gloas : .glamsterdam ≤ fork}
     {signed : SignedExecutionPayloadBid preset fork}
@@ -2305,7 +2346,12 @@ theorem OperationsInput.validators_size_eq {engine : ExecutionEngine preset fork
       (fun a b => b.validators.data.size = a.validators.data.size) (fun _ => rfl)
       (fun one two => two.trans one) (fun _ same => by rw [same])
       (fun ok => (sameSizes_processWithdrawalRequest ok).1)
-      (fun ok => (sameSizes_processConsolidationRequest ok).1) paid)
+      (fun ok => (sameSizes_processConsolidationRequest ok).1) (fun ok => by
+        rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, fast⟩ | ⟨_, exit⟩
+        · rfl
+        · obtain ⟨_, _, _, _, set⟩ := PqDeposits.initiateReserveExit_success fast
+          exact (sameSizes_setValidator set).1
+        · exact (sameSizes_initiateValidatorExit exit).1) paid)
     (fun ok => (sameSizes_processBlockHeader ok).1)
     (fun _ ok => processBlockExecution_step_of
       (fun a b => b.validators.data.size = a.validators.data.size) (fun _ => rfl)
