@@ -115,27 +115,67 @@ theorem mem_signers_of_linkVote {block : Root → β} {votes : Set (Vote Validat
 
 /-- A validator active in the previous epoch and not in the current one exits at the current one.
 
+From PQ it can instead be replaced, with its eligibility set to the current epoch.
+
 The registry must stay below 2^64 validators, so that an index names one validator. -/
 theorem exists_exitEpoch_eq_of_mem_sdiff_active (within : state.RegistryWithinLimit)
     {index : ValidatorIndex}
     (member : index ∈ (getActiveValidatorIndices state (getPreviousEpoch state)).toFinset \
       (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset) :
     ∃ validator, state.validators.data[index.toNat]? = some validator ∧
-      validator.exitEpoch = getCurrentEpoch state := by
+      (validator.exitEpoch = getCurrentEpoch state ∨
+        (.pq ≤ fork ∧ validator.activationEpoch < validator.activationEligibilityEpoch ∧
+          validator.activationEligibilityEpoch = getCurrentEpoch state)) := by
   simp only [Finset.mem_sdiff, List.mem_toFinset, mem_getActiveValidatorIndices within] at member
   obtain ⟨⟨validator, found, active⟩, inactive⟩ := member
   refine ⟨validator, found, ?_⟩
   have previous := getPreviousEpoch_toNat state
-  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le,
-    UInt64.lt_iff_toNat_lt] at active
-  have notActive : ¬(validator.activationEpoch.toNat ≤ (getCurrentEpoch state).toNat ∧
-      (getCurrentEpoch state).toNat < validator.exitEpoch.toNat) := fun h =>
-    inactive ⟨validator, found, by
-      simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le,
-        UInt64.lt_iff_toNat_lt]
-      exact h⟩
-  apply UInt64.toNat_inj.mp
-  omega
+  have notActive : isActiveValidatorAtFork fork validator (getCurrentEpoch state) = false := by
+    cases now : isActiveValidatorAtFork fork validator (getCurrentEpoch state)
+    · rfl
+    · exact absurd ⟨validator, found, now⟩ inactive
+  -- Before PQ only an exit removes an active validator; from PQ a replacement can as well.
+  by_cases pq : Fork.pq ≤ fork
+  · simp only [isActiveValidatorAtFork, pq, ↓reduceIte, isActiveValidator, Bool.and_eq_true,
+        Bool.and_eq_false_imp, Bool.not_eq_eq_eq_not, Bool.not_true, decide_eq_true_eq,
+        decide_eq_false_iff_not, true_and, UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt,
+        Nat.not_le, Nat.not_lt]
+      at active notActive ⊢
+    by_cases replaced : validator.activationEpoch.toNat < validator.activationEligibilityEpoch.toNat
+    · by_cases late : (getCurrentEpoch state).toNat < validator.activationEligibilityEpoch.toNat
+      · left
+        apply UInt64.toNat_inj.mp
+        have := notActive (fun _ => late) (by omega)
+        omega
+      · right
+        refine ⟨replaced, UInt64.toNat_inj.mp ?_⟩
+        have := active.1 replaced
+        omega
+    · left
+      apply UInt64.toNat_inj.mp
+      have := notActive (fun h => absurd h replaced) (by omega)
+      omega
+  · simp only [isActiveValidatorAtFork, pq, ↓reduceIte, isActiveValidator, Bool.and_eq_true,
+        Bool.and_eq_false_imp, decide_eq_true_eq, decide_eq_false_iff_not, false_and,
+        UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt, Nat.not_lt, or_false]
+      at active notActive ⊢
+    apply UInt64.toNat_inj.mp
+    have := notActive (by omega)
+    omega
+
+/-- Before PQ, a validator active in the previous epoch and not in the current one exits at the
+current one.
+
+The registry must stay below 2^64 validators, so that an index names one validator. -/
+theorem exists_exitEpoch_eq_of_mem_sdiff_active_of_beforePq (within : state.RegistryWithinLimit)
+    (beforePq : fork < .pq) {index : ValidatorIndex}
+    (member : index ∈ (getActiveValidatorIndices state (getPreviousEpoch state)).toFinset \
+      (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset) :
+    ∃ validator, state.validators.data[index.toNat]? = some validator ∧
+      validator.exitEpoch = getCurrentEpoch state := by
+  obtain ⟨validator, found, exits⟩ := exists_exitEpoch_eq_of_mem_sdiff_active within member
+  exact ⟨validator, found, exits.resolve_right fun replaced =>
+    Nat.not_le_of_lt beforePq replaced.1⟩
 
 /-- A passing test of justification bounds the stake of a target set by the stake of a vote set.
 
