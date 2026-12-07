@@ -375,6 +375,22 @@ The six declarations inspected in isolation used only the standard axioms; the t
 Each public statement change requires a checked counterexample or a clear reason and agreement from an independent reviewer of the other model family.
 Record the old and new statement, reason, replacement and affected callers; prefer retaining PQ coverage and using existing laws.
 
+### Pending-balance totality before PQ
+
+The reviewed producer at `c9c3e1a55` renames `processPendingBalances_total` to `processPendingBalances_total_of_beforePq`.
+Callers supply `beforePq : fork < .pq` after `state`; all other arguments and postconditions are unchanged.
+There are no in-repository callers of the old name.
+`EpochElectra` calls the distinct theorem `processPendingDeposits_total`.
+
+At epoch 2, a new 1-Gwei XMSS deposit can require immediate exit.
+With withdrawal delay `2^64 - 1`, the plain deposit pass succeeds but the PQ pass overflows while setting the withdrawal epoch.
+The [checked example](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7499984750) satisfies every old premise; it is not a canonical configuration or a run from genesis.
+No all-fork replacement is established: it still needs input bounds for the arithmetic of immediate exits and successive refill bookings.
+
+OpenAI authored the change and [Claude Opus approved it](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7500096047).
+The producer passed its strict module build (1769 jobs) using only the standard three axioms for the renamed theorem.
+Applications at minimal Heze and mainnet Electra typechecked; this does not establish PQ totality or a downstream build.
+
 ### Beacon API vote counts on arbitrary stores
 
 `ptcCounts_le` no longer bounds counts by the committee size for every store.
