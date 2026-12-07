@@ -484,7 +484,8 @@ theorem processSlotsAcross_exists_ok_emptyGenesisState {slot : Slot} (later : 0 
     (UInt64.lt_iff_toNat_lt.mpr (by rw [slot0]; exact later))
     (by rw [epoch]; change slot.toNat / 32 ≤ 0 + 2250000; omega)
     (by rw [slot0, Nat.sub_zero]; exact signers)
-    (by rw [slot0, Nat.sub_zero]; exact draws.drawsEnd fun fork => (drawFits_presets fork).1)
+    (by rw [slot0, Nat.sub_zero]; exact draws.drawsEnd (fun fork => (drawFits_presets fork).1)
+      fun fork => (ptcSize_le_presets fork).1)
     (by rw [slot0, Nat.sub_zero]; exact sized)
     (by rw [slot0, Nat.sub_zero]; exact limit)
   exact ⟨after, computed⟩

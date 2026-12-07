@@ -447,6 +447,16 @@ theorem PtcDrawable.full_of_active_atCap {state : BeaconState preset fork} {epoc
   exact ⟨members[0], memberMem, validator, by unfold getValidator; rw [read],
     atCap validator (Array.mem_of_getElem? read) (isActiveValidator_of_atFork active)⟩
 
+/-- On mainnet and minimal, a payload timeliness committee has at most `PTC_SIZE` members.
+
+So on these presets a room asked for `PTC_SIZE` is also a room for the committee size of the fork.
+-/
+theorem ptcSize_le_presets (fork : Fork) :
+    (ptcSize Preset.mainnet fork).toNat ≤ Preset.mainnet.PTC_SIZE.toNat ∧
+      (ptcSize Preset.minimal fork).toNat ≤ Preset.minimal.PTC_SIZE.toNat := by
+  unfold ptcSize
+  constructor <;> split <;> decide
+
 /-- The bounds on the registry size beside the `2^40` bound follow from it on mainnet and minimal.
 -/
 theorem ptcRoom_presets {size : Nat} (few : size ≤ 2 ^ 40) :

@@ -65,14 +65,15 @@ structure EpochDraws (config : Config) (checks : SignatureChecks)
     -- The state that the draw reads must hold that validator.
     ∀ ready, run (action config checks) readyStages state = .ok ready →
       ∃ validator ∈ ready.validators.data,
-        isActiveValidator validator (getCurrentEpoch state + 1) ∧
+        isActiveValidatorAtFork fork validator (getCurrentEpoch state + 1) ∧
           validator.effectiveBalance.toNat = drawCap preset fork
   /-- From Fulu, a validator at the cap is active one epoch past the seed lookahead. -/
   proposers : .fusaka ≤ fork → ∀ synced,
     -- The proposers of the epoch one past the seed lookahead are drawn from this state.
     run (action config checks) (readyStages ++ [.syncCommittees]) state = .ok synced →
       ∃ validator ∈ synced.validators.data,
-        isActiveValidator validator (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1) ∧
+        isActiveValidatorAtFork fork validator
+          (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1) ∧
           -- From Gloas, that validator must also be unslashed.
           (.glamsterdam ≤ fork → validator.slashed = false) ∧
           validator.effectiveBalance.toNat = drawCap preset fork
@@ -296,8 +297,12 @@ def StatesSized (config : Config) (checks : SignatureChecks) (forked : ForkedBea
 
 /-- The draws of an epoch end when each meets a validator at the cap of its fork.
 
-The products of each draw fit in 64 bits. -/
+The products of each draw fit in 64 bits.
+
+A payload timeliness committee of the fork has at most `PTC_SIZE` members, so the room asked for
+that size suffices. -/
 theorem EpochDraws.drawsEnd {state : BeaconState preset fork} (fits : DrawFits preset fork)
+    (ptcSmall : (ptcSize preset fork).toNat ≤ preset.PTC_SIZE.toNat)
     (draws : EpochDraws config checks state) : EpochDrawsEnd config checks state where
   keys := draws.keys
   sync altair boundary ready ran capped few room :=
@@ -305,7 +310,8 @@ theorem EpochDraws.drawsEnd {state : BeaconState preset fork} (fits : DrawFits p
   proposers fulu synced ran capped few :=
     ProposersDrawEnd.of_atCap fits capped (draws.proposers fulu synced ran) few
   ptc gloas moved ran capped few room :=
-    PtcDrawsEnd.of_atCap fits capped (draws.ptc gloas moved ran) few room
+    PtcDrawsEnd.of_atCap fits capped (draws.ptc gloas moved ran) few
+      (Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ ptcSmall) room)
 
 /-- The draws of an upgrade end when each meets a validator at the cap of its fork.
 
@@ -317,7 +323,11 @@ theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
   cases fork with
   | phase0 =>
     obtain ⟨keys, full⟩ := draws
-    exact ⟨keys, fun capped few room => SyncDrawEnds.of_atCap (fits _) capped full few room⟩
+    -- Before PQ, activity at the fork is plain activity.
+    obtain ⟨validator, member, active, atCap⟩ := full
+    exact ⟨keys, fun capped few room => SyncDrawEnds.of_atCap (fits _) capped
+      ⟨validator, member, (by rw [isActiveValidatorAtFork_before_pq (by decide)]; exact active),
+        atCap⟩ few room⟩
   | pectra =>
     -- Before Gloas no candidate is dropped for being slashed.
     exact fun offset le capped few => ProposersDrawEnd.of_atCap (fits _) capped
@@ -339,11 +349,16 @@ theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
 
 /-- The draws of a run end when each meets a validator at the cap of its fork.
 
-The products of each draw fit in 64 bits. -/
+The products of each draw fit in 64 bits.
+
+A payload timeliness committee of each fork has at most `PTC_SIZE` members. -/
 theorem DrawsAtCap.drawsEnd {forked : ForkedBeaconState preset} {count : Nat}
-    (fits : ∀ fork, DrawFits preset fork) (draws : DrawsAtCap config checks forked count) :
+    (fits : ∀ fork, DrawFits preset fork)
+    (ptcSmall : ∀ fork, (ptcSize preset fork).toNat ≤ preset.PTC_SIZE.toNat)
+    (draws : DrawsAtCap config checks forked count) :
     DrawsEnd config checks forked count := fun steps lt reached advanced =>
-  ⟨fun last cached ok => ((draws steps lt reached advanced).1 last cached ok).drawsEnd (fits _),
+  ⟨fun last cached ok =>
+      ((draws steps lt reached advanced).1 last cached ok).drawsEnd (fits _) (ptcSmall _),
     fun next ok upgrading pass due =>
       ((draws steps lt reached advanced).2 next ok upgrading pass due).drawsEnd fits⟩
 
