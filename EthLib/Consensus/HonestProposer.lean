@@ -372,8 +372,10 @@ def requestTypes (fork : Fork) : List UInt8 :=
     (if .glamsterdam ≤ fork then [BUILDER_DEPOSIT_REQUEST_TYPE[0], BUILDER_EXIT_REQUEST_TYPE[0]]
     else []) ++
     -- From Heze the two types of PQ registrations follow.
-    if .hegota ≤ fork then
+    (if .hegota ≤ fork then
       [VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE[0], BUILDER_PQ_REGISTRATION_REQUEST_TYPE[0]]
+    else []) ++
+    if .pq ≤ fork then [VALIDATOR_PREREGISTRATION_REQUEST_TYPE[0], VOLUNTARY_EXIT_REQUEST_TYPE[0]]
     else []
 
 /-- From Electra: the requests with the list of one type decoded from its SSZ bytes.
@@ -404,6 +406,14 @@ def setRequestList (requests : ExecutionRequests preset fork) (type : UInt8) (da
       else if type = BUILDER_PQ_REGISTRATION_REQUEST_TYPE[0] then
         let registrations ← (SszType.deserialize _ data).mapError .ssz
         return { requests with builderPqRegistrations := fun _ => registrations }
+      else if pq : .pq ≤ fork then
+        if type = VALIDATOR_PREREGISTRATION_REQUEST_TYPE[0] then
+          let entries ← (SszType.deserialize _ data).mapError .ssz
+          return { requests with validatorPreregistrations := fun _ => entries }
+        else if type = VOLUNTARY_EXIT_REQUEST_TYPE[0] then
+          let exits ← (SszType.deserialize _ data).mapError .ssz
+          return { requests with voluntaryExits := fun _ => exits }
+        else return requests
       else return requests
     else return requests
   else return requests

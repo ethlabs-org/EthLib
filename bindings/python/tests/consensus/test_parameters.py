@@ -34,7 +34,7 @@ HEZE_PRESET: dict[str, JsonValue] = {
 }
 
 
-# From configs/{name}.yaml and presets/{name}/pq.yaml of pq-fast/gloas-min at 9b5bf5750.
+# From configs/{name}.yaml and presets/{name}/pq.yaml of pq-fast/gloas-min at 3ac98f1af.
 def pq_config(name: str) -> dict[str, JsonValue]:
     return {
         "PQ_FORK_VERSION": {"mainnet": "0xef000000", "minimal": "0xef000001"}[name],
@@ -50,6 +50,9 @@ def pq_preset(name: str) -> dict[str, JsonValue]:
         "PTC_SIZE_PQ": {"mainnet": "128", "minimal": "8"}[name],
         "MAX_ATTESTATION_SIGNATURES_PER_BLOCK": {"mainnet": "1024", "minimal": "128"}[name],
         "MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD": "16",
+        "MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD": "64",
+        "VALIDATOR_PREREGISTRATIONS_LIMIT": {"mainnet": "524288", "minimal": "64"}[name],
+        "PREREGISTRATION_EXPIRY_EPOCHS": {"mainnet": "8192", "minimal": "8"}[name],
         "MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE_PQ": "199240",
     }
 

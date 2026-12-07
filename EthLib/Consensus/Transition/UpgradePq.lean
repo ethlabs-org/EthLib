@@ -114,6 +114,7 @@ def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
     payloadExpectedWithdrawals := fun _ => carryList (by decide) (pre.payloadExpectedWithdrawals (by decide))
     ptcWindow := fun _ => pre.ptcWindow (by decide)
     validatorPqRegistrations := fun _ => pre.validatorPqRegistrations (by decide)
-    builderPqRegistrations := fun _ => pre.builderPqRegistrations (by decide) }
+    builderPqRegistrations := fun _ => pre.builderPqRegistrations (by decide)
+    validatorPreregistrations := fun _ => ⟨#[]⟩ }
 
 end EthLib.Consensus

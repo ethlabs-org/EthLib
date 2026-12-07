@@ -95,7 +95,7 @@ def runOperation {preset : Preset} {fork : Fork} (config : Config) (checks : Sig
       toResult none (processDeposit config checks before state (← decodeInput Deposit operation))
     else rejectArgument none s!"no operation deposit at {fork.name}"
   | "sync_aggregate" =>
-    if altair : .altair ≤ fork then do
+    if altair : .altair ≤ fork ∧ fork < .pq then do
       toResult none (processSyncAggregate config checks state altair
         (← decodeInput (SyncAggregate preset) operation))
     else rejectArgument none s!"no operation sync_aggregate at {fork.name}"
@@ -222,7 +222,7 @@ def runEpochStep {preset : Preset} {fork : Fork} (config : Config) (handler : St
     if altair : .altair ≤ fork then pure (processParticipationFlagUpdates state altair)
     else rejectArgument none s!"no epoch step participation_flag_updates at {fork.name}"
   | "sync_committee_updates" =>
-    if altair : .altair ≤ fork then toResult none (processSyncCommitteeUpdates state altair)
+    if altair : .altair ≤ fork ∧ fork < .pq then toResult none (processSyncCommitteeUpdates state altair)
     else rejectArgument none s!"no epoch step sync_committee_updates at {fork.name}"
   | "ptc_window" =>
     if gloas : .glamsterdam ≤ fork then toResult none (liftAccessor (processPtcWindow state gloas))

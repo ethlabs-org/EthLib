@@ -208,6 +208,12 @@ structure Preset where
   MAX_ATTESTATION_SIGNATURES_PER_BLOCK : UInt64
   /-- From PQ: the most voluntary exit requests in one execution payload. -/
   MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD : UInt64
+  /-- The most validator preregistration requests in one execution payload. -/
+  MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD : UInt64
+  /-- The most validator preregistrations in the beacon state. -/
+  VALIDATOR_PREREGISTRATIONS_LIMIT : UInt64
+  /-- The lifetime assigned to a new validator preregistration, in epochs. -/
+  PREREGISTRATION_EXPIRY_EPOCHS : UInt64
   /-- From PQ: the most bytes of a signed execution payload bid, before compression. -/
   MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE_PQ : UInt64
   deriving DecidableEq, Repr
@@ -313,6 +319,9 @@ def mainnet : Preset where
   PTC_SIZE_PQ := 2 ^ 7
   MAX_ATTESTATION_SIGNATURES_PER_BLOCK := 2 ^ 10
   MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD := 2 ^ 4
+  MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD := 2 ^ 6
+  VALIDATOR_PREREGISTRATIONS_LIMIT := 2 ^ 19
+  PREREGISTRATION_EXPIRY_EPOCHS := 2 ^ 13
   MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE_PQ := 199240
 
 /-- The minimal preset, which shrinks the mainnet preset for tests. -/
@@ -338,6 +347,8 @@ def minimal : Preset :=
     MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP := 2 ^ 1
     PTC_SIZE := 2 ^ 4
     PTC_SIZE_PQ := 2 ^ 3
+    VALIDATOR_PREREGISTRATIONS_LIMIT := 2 ^ 6
+    PREREGISTRATION_EXPIRY_EPOCHS := 2 ^ 3
     MAX_ATTESTATION_SIGNATURES_PER_BLOCK := 2 ^ 7
     MAX_BUILDERS_PER_WITHDRAWALS_SWEEP := 2 ^ 4
     MAX_SIGNED_AGGREGATE_AND_PROOF_SIZE := 1462
