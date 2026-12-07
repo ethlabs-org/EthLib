@@ -91,7 +91,10 @@ def processPendingBalances (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) : Except TransitionError (BeaconState preset fork) :=
   -- From Electra the two queues of EIP-7251 apply: the pending deposits, then the consolidations.
   if electra : .pectra ≤ fork then do
-    processPendingConsolidations (← processPendingDeposits config checks state electra) electra
+    let applyOne := if pq : .pq ≤ fork then fun s => applyPendingDepositPq config checks s pq
+      else applyPendingDeposit config checks
+    processPendingConsolidations (← processPendingDeposits config checks state electra applyOne)
+      electra
   -- Before Electra neither queue exists, and the state stays the same.
   else pure state
 

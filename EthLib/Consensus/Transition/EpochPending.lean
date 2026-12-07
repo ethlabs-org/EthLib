@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Transition.Operations
+public import EthLib.Consensus.Transition.PqDepositIdentity
 
 /-!
 # `Consensus.Transition.EpochPending`
@@ -35,6 +36,33 @@ namespace EthLib.Consensus
 open Base Uint64 Cryptography.Bls
 
 variable {preset : Preset} {fork : Base.Fork}
+
+/-- PQ pending deposits credit a known key or create a validator that must enter or exit. -/
+def applyPendingDepositPq (config : Config) (checks : SignatureChecks)
+    (state : BeaconState preset fork) (pq : .pq ≤ fork) (deposit : PendingDeposit) :
+    Except TransitionError (BeaconState preset fork) := do
+  have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
+  have electra : .pectra ≤ fork := Nat.le_trans (by decide) heze
+  if let some position := state.validators.data.findIdx? (·.pubkey == deposit.pubkey) then
+    return ← liftAccessor do
+      let index ← liftArith (ofNatChecked position)
+      PqDeposits.applyTopUp config.PQ_FORK_EPOCH (getConsolidationChurnLimit config)
+        state electra index deposit.amount
+  unless ← PqDepositIdentity.createsValidator config checks deposit do return state
+  let index ← liftAccessor (getIndexForNewValidator state)
+  let added ← addValidatorToRegistry state deposit.pubkey deposit.withdrawalCredentials
+    deposit.amount
+  let v ← liftAccessor (getValidator added index)
+  if PqDepositIdentity.mayEnter added heze deposit v.effectiveBalance then
+    let churn ← liftAccessor (getConsolidationChurnLimit config added)
+    let (scheduled, won) ← liftAccessor (PqDeposits.replaceSmallest churn added electra index
+      v.effectiveBalance .newValidator config.PQ_FORK_EPOCH)
+    if won then return PqDepositIdentity.registerDepositIdentity scheduled heze index deposit
+  let epoch := getCurrentEpoch state
+  let withdrawable ← liftAccessor (liftArith
+    (addChecked epoch config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
+  liftAccessor (added.setValidator index
+    { v with exitEpoch := epoch, withdrawableEpoch := withdrawable })
 
 /-- From Electra: where a pass over the pending deposits stopped. -/
 structure PendingDepositsPass (preset : Preset) (fork : Base.Fork) where
@@ -83,10 +111,12 @@ The deposits not reached and those postponed never outnumber the deposits read. 
 def passPendingDeposits (config : Config) (checks : SignatureChecks)
     (stop : PendingDeposit → Bool) (nextEpoch : Epoch) (available : Gwei)
     (state : BeaconState preset fork) (processed : Gwei) (count : Nat)
-    (postponed : Array PendingDeposit) :
-    (deposits : List PendingDeposit) →
-      Except TransitionError { pass : PendingDepositsPass preset fork //
-        pass.rest.length + pass.postponed.size ≤ deposits.length + postponed.size }
+    (postponed : Array PendingDeposit) (deposits : List PendingDeposit)
+    (applyOne : BeaconState preset fork → PendingDeposit → Except TransitionError
+      (BeaconState preset fork) := applyPendingDeposit config checks) :
+    Except TransitionError { pass : PendingDepositsPass preset fork //
+      pass.rest.length + pass.postponed.size ≤ deposits.length + postponed.size } :=
+  match deposits with
   | [] => return ⟨⟨state, [], postponed, processed, false⟩, by simp⟩
   | deposit :: rest => do
     -- The pass stops at a deposit that waits, or once `MAX_PENDING_DEPOSITS_PER_EPOCH` are read.
@@ -95,14 +125,14 @@ def passPendingDeposits (config : Config) (checks : SignatureChecks)
     let (exited, withdrawn) ← liftAccessor (depositTargetStatus state nextEpoch deposit.pubkey)
     -- A deposit to a withdrawn validator never becomes active: it is credited outside the churn.
     if withdrawn then
-      let state ← applyPendingDeposit config checks state deposit
-      let pass ← passPendingDeposits config checks stop nextEpoch available state processed
-        (count + 1) postponed rest
+      let state ← applyOne state deposit
+      let pass ← passPendingDeposits config checks (applyOne := applyOne) stop nextEpoch available
+        state processed (count + 1) postponed rest
       return ⟨pass.1, by have := pass.2; simp only [List.length_cons]; omega⟩
     -- A deposit to a validator that exits is postponed to the end of the queue.
     else if exited then
-      let pass ← passPendingDeposits config checks stop nextEpoch available state processed
-        (count + 1) (postponed.push deposit) rest
+      let pass ← passPendingDeposits config checks (applyOne := applyOne) stop nextEpoch available
+        state processed (count + 1) (postponed.push deposit) rest
       return ⟨pass.1, by have := pass.2; simp only [Array.size_push] at this; simp; omega⟩
     else
       -- Any other deposit that does not fit in the churn left stops the pass: the churn is reached.
@@ -110,9 +140,9 @@ def passPendingDeposits (config : Config) (checks : SignatureChecks)
       if available < total then
         return ⟨⟨state, deposit :: rest, postponed, processed, true⟩, Nat.le_refl _⟩
       -- Else it takes its amount of churn and is credited.
-      let state ← applyPendingDeposit config checks state deposit
-      let pass ← passPendingDeposits config checks stop nextEpoch available state total
-        (count + 1) postponed rest
+      let state ← applyOne state deposit
+      let pass ← passPendingDeposits config checks (applyOne := applyOne) stop nextEpoch available
+        state total (count + 1) postponed rest
       return ⟨pass.1, by have := pass.2; simp only [List.length_cons]; omega⟩
 
 /-- In Electra: whether deposits of the old mechanism remain before the first request.
@@ -143,7 +173,9 @@ A 64-bit overflow is an error.
 
 A deposit it reads to a known key at a position of `2^64` or more overflows a validator index. -/
 def processPendingDeposits (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset fork) (electra : .pectra ≤ fork) :
+    (state : BeaconState preset fork) (electra : .pectra ≤ fork)
+    (applyOne : BeaconState preset fork → PendingDeposit → Except TransitionError
+      (BeaconState preset fork) := applyPendingDeposit config checks) :
     Except TransitionError (BeaconState preset fork) := do
   let nextEpoch ← liftAccessor (liftArith (addChecked (getCurrentEpoch state) 1))
   -- The churn available is the churn left from the last epoch plus the churn of deposits.
@@ -158,7 +190,7 @@ def processPendingDeposits (config : Config) (checks : SignatureChecks)
   let queue := state.pendingDeposits electra
   -- One pass from the front of the queue, with no churn taken yet.
   let pass ← passPendingDeposits config checks (depositWaits state finalizedSlot) nextEpoch
-    available state 0 0 #[] queue.data.toList
+    available state 0 0 #[] queue.data.toList applyOne
   -- The queue keeps the deposits not reached, then the postponed ones.
   let pending : PendingDeposits preset fork :=
     ⟨pass.1.rest.toArray ++ pass.1.postponed, fun before => by
