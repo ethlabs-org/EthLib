@@ -288,7 +288,7 @@ private theorem Kept.trans (one : Kept s u) (two : Kept u t) : Kept s t :=
   ⟨one.frame.trans two.frame, one.inputs.trans two.inputs, one.keeps.trans two.keeps,
     EffectiveKept.trans one.effective two.effective one.keeps.1,
     one.lifecycle.trans two.lifecycle,
-    one.lives.trans two.lives one.lifecycle (.of_frame two.frame)⟩
+    one.lives.trans two.lives (.of_frame two.frame)⟩
 
 /-- A step that keeps the slot, activity up to the fixed epoch and effective balances. -/
 structure Steady (s t : BeaconState preset fork) : Prop where
@@ -650,7 +650,7 @@ private theorem Credited.trans {proposer proposer' : ValidatorIndex} {credit cre
       have epoch : getCurrentEpoch u = getCurrentEpoch o := by
         simp only [getCurrentEpoch, one.kept.inputs.slot]
       rw [epoch] at eligible
-      exact one.kept.lives.back one.kept.lifecycle (.of_frame one.kept.frame) found eligible
+      exact one.kept.lives.back (.of_frame one.kept.frame) found eligible
   · simp only [Finset.mem_union, not_or] at notIn
     simp [one.deposited v notIn.1, two.deposited v notIn.2]
   · rw [one.queued electra, two.queued electra, Finset.union_empty]
@@ -1437,15 +1437,15 @@ theorem block_balances {engine : ExecutionEngine preset fork}
         (Nat.le_trans ops.kept.frame.registryGrows outside))
     omega
   · exact livesVoted.trans
-      (ops.kept.lives.trans syncKept.lives ops.kept.lifecycle (.of_frame syncKept.frame))
-      lifeVoted (.of_frame (ops.kept.frame.trans syncKept.frame))
+      (ops.kept.lives.trans syncKept.lives (.of_frame syncKept.frame))
+      (.of_frame (ops.kept.frame.trans syncKept.frame))
   · exact lifeVoted.trans (ops.kept.lifecycle.trans syncKept.lifecycle)
   · intro v member
     obtain ⟨old, found, eligible⟩ := ops.eligible v member
     have epoch : getCurrentEpoch run.result = getCurrentEpoch s := by
       simp only [getCurrentEpoch, frameVoted.slot]
     rw [epoch] at eligible
-    exact livesVoted.back lifeVoted (.of_frame frameVoted) found eligible
+    exact livesVoted.back (.of_frame frameVoted) found eligible
 
 end Block
 
