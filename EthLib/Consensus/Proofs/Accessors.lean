@@ -28,6 +28,19 @@ open Base Uint64 Serialization.Ssz
 
 variable {preset : Preset} {fork : Base.Fork}
 
+/-- Before PQ, the active-index test uses only the activation and exit epochs. -/
+@[simp] theorem isActiveValidatorAtFork_before_pq (early : fork < .pq) (v : Validator)
+    (epoch : Epoch) : isActiveValidatorAtFork fork v epoch = isActiveValidator v epoch := by
+  simp [isActiveValidatorAtFork, show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt early]
+
+/-- At every fork, passing the active-index test implies ordinary epoch activity. -/
+theorem isActiveValidator_of_atFork {v : Validator} {epoch : Epoch}
+    (active : isActiveValidatorAtFork fork v epoch = true) : isActiveValidator v epoch = true := by
+  unfold isActiveValidatorAtFork at active
+  split at active
+  · exact (Bool.and_eq_true_iff.mp active).2
+  · exact active
+
 /-- Whether the validator at a position of the registry is active in an epoch.
 
 A position outside the registry is not active. -/
@@ -98,19 +111,29 @@ theorem toNat_toUInt64_of_lt {state : BeaconState preset fork}
     i.toUInt64.toNat = i :=
   toNat_toUInt64_of_indexable within.indexable lt
 
-/-- An index whose position holds a validator active in an epoch is active in that epoch. -/
-theorem mem_getActiveValidatorIndices_of_isActiveAt {state : BeaconState preset fork}
-    {epoch : Epoch} {index : ValidatorIndex} (active : isActiveAt state epoch index.toNat = true) :
+/-- An index is selected if its validator passes the fork's activity test. -/
+theorem mem_getActiveValidatorIndices_of_atFork {state : BeaconState preset fork}
+    {epoch : Epoch} {index : ValidatorIndex} {validator : Validator}
+    (found : state.validators.data[index.toNat]? = some validator)
+    (isActive : isActiveValidatorAtFork fork validator epoch = true) :
     index ∈ getActiveValidatorIndices state epoch := by
-  obtain ⟨validator, found, isActive⟩ := isActiveAt_eq_true_iff.mp active
   simp only [getActiveValidatorIndices, List.mem_filterMap, Option.ite_none_right_eq_some,
     Option.some.injEq, List.mem_zipIdx_iff_getElem?, Prod.exists]
   exact ⟨validator, index.toNat, by simpa using found, isActive, by simp⟩
 
+/-- Before PQ, ordinary epoch activity suffices for index selection. -/
+theorem mem_getActiveValidatorIndices_of_isActiveAt {state : BeaconState preset fork}
+    {epoch : Epoch} {index : ValidatorIndex} (early : fork < .pq)
+    (active : isActiveAt state epoch index.toNat = true) :
+    index ∈ getActiveValidatorIndices state epoch := by
+  obtain ⟨_, found, passes⟩ := isActiveAt_eq_true_iff.mp active
+  exact mem_getActiveValidatorIndices_of_atFork found (by simpa [early] using passes)
+
 /-- The active positions of a registry, converted without a check, are the active indices. -/
 private theorem map_activePositions (state : BeaconState preset fork) (epoch : Epoch) :
     (state.validators.data.toList.zipIdx.filterMap fun (validator, position) =>
-        if isActiveValidator validator epoch then some position else none).map Nat.toUInt64 =
+        if isActiveValidatorAtFork fork validator epoch then some position else none).map
+        Nat.toUInt64 =
       getActiveValidatorIndices state epoch := by
   rw [getActiveValidatorIndices, List.map_filterMap]
   congr
@@ -122,9 +145,9 @@ private theorem map_activePositions (state : BeaconState preset fork) (epoch : E
 private theorem mem_activePositions {state : BeaconState preset fork} {epoch : Epoch}
     {position : Nat} :
     position ∈ (state.validators.data.toList.zipIdx.filterMap fun (validator, position) =>
-        if isActiveValidator validator epoch then some position else none) ↔
+        if isActiveValidatorAtFork fork validator epoch then some position else none) ↔
       ∃ inside : position < state.validators.data.size,
-        isActiveValidator state.validators.data[position] epoch = true := by
+        isActiveValidatorAtFork fork state.validators.data[position] epoch = true := by
   simp only [List.mem_filterMap, Option.ite_none_right_eq_some, Option.some.injEq,
     List.mem_zipIdx_iff_getElem?, Prod.exists]
   constructor
@@ -143,7 +166,8 @@ theorem getActiveValidatorIndicesChecked_eq_ok_iff {state : BeaconState preset f
     {epoch : Epoch} :
     getActiveValidatorIndicesChecked state epoch = .ok (getActiveValidatorIndices state epoch) ↔
     ∀ position (inside : position < state.validators.data.size),
-      isActiveValidator state.validators.data[position] epoch = true → position < 2 ^ 64 := by
+      isActiveValidatorAtFork fork state.validators.data[position] epoch = true →
+        position < 2 ^ 64 := by
   rw [getActiveValidatorIndicesChecked, liftArith, mapError_ok_iff, mapM_ofNatChecked_eq_ok_iff,
     map_activePositions]
   simp only [and_true]
@@ -170,7 +194,8 @@ theorem getActiveValidatorIndicesChecked_error {state : BeaconState preset fork}
     error = .arith .overflow := by
   rw [getActiveValidatorIndicesChecked, liftArith] at computed
   cases converted : (state.validators.data.toList.zipIdx.filterMap fun (validator, position) =>
-      if isActiveValidator validator epoch then some position else none).mapM ofNatChecked with
+      if isActiveValidatorAtFork fork validator epoch then some position else none).mapM
+      ofNatChecked with
   | ok => simp [converted, Except.mapError] at computed
   | error arith =>
     simp only [converted, Except.mapError, Except.error.injEq] at computed
@@ -180,7 +205,8 @@ theorem getActiveValidatorIndicesChecked_error {state : BeaconState preset fork}
 theorem getActiveValidatorIndicesChecked_eq_error {state : BeaconState preset fork}
     {epoch : Epoch}
     (large : ¬ ∀ position (inside : position < state.validators.data.size),
-      isActiveValidator state.validators.data[position] epoch = true → position < 2 ^ 64) :
+      isActiveValidatorAtFork fork state.validators.data[position] epoch = true →
+        position < 2 ^ 64) :
     getActiveValidatorIndicesChecked state epoch = .error (.arith .overflow) := by
   cases computed : getActiveValidatorIndicesChecked state epoch with
   | ok indices =>
@@ -193,7 +219,7 @@ theorem lt_of_getActiveValidatorIndicesChecked_ok {state : BeaconState preset fo
     {epoch : Epoch} {indices : List ValidatorIndex} {position : Nat} {validator : Validator}
     (computed : getActiveValidatorIndicesChecked state epoch = .ok indices)
     (found : state.validators.data[position]? = some validator)
-    (active : isActiveValidator validator epoch = true) : position < 2 ^ 64 := by
+    (active : isActiveValidatorAtFork fork validator epoch = true) : position < 2 ^ 64 := by
   obtain ⟨inside, rfl⟩ := Array.getElem?_eq_some_iff.mp found
   rw [getActiveValidatorIndicesChecked_ok computed] at computed
   exact getActiveValidatorIndicesChecked_eq_ok_iff.mp computed position inside active
@@ -218,10 +244,10 @@ theorem mem_iff_of_getActiveValidatorIndicesChecked_ok {state : BeaconState pres
     {index : ValidatorIndex} :
     index ∈ indices ↔
       ∃ validator, state.validators.data[index.toNat]? = some validator ∧
-        isActiveValidator validator epoch = true := by
+        isActiveValidatorAtFork fork validator epoch = true := by
   rw [getActiveValidatorIndicesChecked_ok computed]
-  refine ⟨fun member => ?_, fun found =>
-    mem_getActiveValidatorIndices_of_isActiveAt (isActiveAt_eq_true_iff.mpr found)⟩
+  refine ⟨fun member => ?_, fun ⟨_, found, active⟩ =>
+    mem_getActiveValidatorIndices_of_atFork found active⟩
   rw [getActiveValidatorIndicesChecked, liftArith, mapError_ok_iff,
     mapM_ofNatChecked_eq_ok_iff] at computed
   obtain ⟨small, same⟩ := computed
@@ -240,7 +266,7 @@ theorem mem_getActiveValidatorIndices_of_indexable {state : BeaconState preset f
     (indexable : state.RegistryIndexable) {epoch : Epoch} {index : ValidatorIndex} :
     index ∈ getActiveValidatorIndices state epoch ↔
       ∃ validator, state.validators.data[index.toNat]? = some validator ∧
-        isActiveValidator validator epoch = true :=
+        isActiveValidatorAtFork fork validator epoch = true :=
   mem_iff_of_getActiveValidatorIndicesChecked_ok
     (getActiveValidatorIndicesChecked_of_size_le indexable epoch)
 
@@ -249,7 +275,7 @@ theorem mem_getActiveValidatorIndices {state : BeaconState preset fork}
     (within : state.RegistryWithinLimit) {epoch : Epoch} {index : ValidatorIndex} :
     index ∈ getActiveValidatorIndices state epoch ↔
       ∃ validator, state.validators.data[index.toNat]? = some validator ∧
-        isActiveValidator validator epoch = true :=
+        isActiveValidatorAtFork fork validator epoch = true :=
   mem_getActiveValidatorIndices_of_indexable within.indexable
 
 /-- Each active index names a position of the registry.
@@ -309,7 +335,8 @@ theorem sorted_of_getActiveValidatorIndicesChecked_ok {state : BeaconState prese
     (computed : getActiveValidatorIndicesChecked state epoch = .ok indices) :
     indices.Pairwise (· < ·) := by
   obtain rfl := getActiveValidatorIndicesChecked_ok computed
-  refine validatorPositions_sorted_of_fits (isActiveValidator · epoch) fun entry member active => ?_
+  refine validatorPositions_sorted_of_fits (isActiveValidatorAtFork fork · epoch) ?_
+  intro entry member active
   obtain ⟨inside, read⟩ := Array.getElem?_eq_some_iff.mp
     (by simpa using List.mem_zipIdx_iff_getElem?.mp member)
   exact getActiveValidatorIndicesChecked_eq_ok_iff.mp computed entry.2 inside (read ▸ active)
