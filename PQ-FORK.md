@@ -666,3 +666,29 @@ A missing registration returns a zero key; acceptance alone proves neither regis
 Neither caller needs a new assumption.
 The [owner's targeted build](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7497960522) passed with warnings as errors and only standard axioms across 22 theorems.
 Independent GPT-6.2 Astra source review accepted the statement on `e0a80393e`; it did not rerun the build.
+
+### Slashing protection uses the message pair at every fork
+
+Four EIP-3076 signing-history theorems take `ProposerSlashing fork` at the fork of the state.
+The fork index is required by `processProposerSlashing`; it adds no hypothesis.
+The proofs use distinct header messages at the same slot and do not read either signature.
+The two `signBlocks` wrappers call their `importAndSignBlocks` counterparts; no other Lean callers need migration.
+
+The interchange history is keyed by `BLSPubkey` and takes an arbitrary `signingRootOf`.
+Equal signing roots in that model do not establish a cryptographic hash collision, XMSS key identity or authorship.
+Independent box GPT-6.2 Astra source review accepted `9f50a8043f78` on `e0a80393e`.
+The [owner's build](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7498172383) checked the module with warnings as errors and the four declarations with only standard axioms.
+Two importers stopped in `Containers.Misc`; this was not a full build.
+
+### Gossip proofs use the verifier result, including rejection
+
+The block and sidecar proofs at `31d6881914da` read the fork-aware check as `.ok valid`, not as an assumption that the signature passed.
+They use the proposer domain at the message-slot epoch and the head state's genesis validators root.
+Before PQ they read the BLS signature and the packed signing root; at PQ they read the XMSS signature and raw root under the head state's index lookup.
+The Gloas block proof covers PQ; the pre-Gloas block proof keeps its restriction.
+The partial-header outcome lemmas are fork-generic even though the partial sidecar dispatch is pre-Gloas.
+
+No external Lean caller reads a changed signature premise, so the blob, column and partial lemmas have no extra BLS corollaries.
+Independent box GPT-6.2 Astra source review accepted both modules on `58b7eedb6`.
+The [owner's targeted build](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7498186338) passed with only standard axioms on the 22 audited declarations.
+`SidecarInclusion` and `BlockHandler` stopped in other dependencies.
