@@ -659,7 +659,7 @@ theorem frame_processEth1Data {before : fork < .hegota} {body : BeaconBlockBody 
   rw [← rest]
   exact BlockFrame.of_validators ⟨rfl, rfl⟩
 
-theorem frame_processProposerSlashing {slashing : ProposerSlashing}
+theorem frame_processProposerSlashing {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks state slashing = .ok after) :
     BlockFrame state after := by
   have slashed := slashValidator_of_processProposerSlashing computed
@@ -2185,7 +2185,7 @@ theorem processOperations_depositsExitsChanges_of
     {deposited exited : BeaconState preset fork}
     (depositedOk : (body.deposits before).data.toList.foldlM
       (processDeposit config checks before) state = .ok deposited)
-    (exitedOk : body.voluntaryExits.data.toList.foldlM
+    (exitedOk : (body.voluntaryExits (Nat.lt_trans before (by decide))).data.toList.foldlM
       (processVoluntaryExit config checks) deposited = .ok exited)
     (changedOk : processBlsToExecutionChanges config checks exited body = .ok after) :
     R state after :=
@@ -2209,8 +2209,8 @@ theorem processOperations_preGloas_folds (early : fork < .glamsterdam)
         slashings = .ok attested ∧
       (body.deposits before).data.toList.foldlM (processDeposit config checks before) attested =
         .ok deposited ∧
-      body.voluntaryExits.data.toList.foldlM (processVoluntaryExit config checks) deposited =
-        .ok exited ∧
+      (body.voluntaryExits (Nat.lt_trans before (by decide))).data.toList.foldlM
+        (processVoluntaryExit config checks) deposited = .ok exited ∧
       processBlsToExecutionChanges config checks exited body = .ok changed ∧
       (if electra : .pectra ≤ fork then
         processExecutionRequests config changed body ⟨electra, early⟩
@@ -2322,7 +2322,7 @@ theorem processOperations_cut_of
     (refl : ∀ state, step state state)
     (trans : ∀ {first second third}, step first second → step second third → step first third)
     -- It must hold across the slashings, the attestations, the exits and the credential changes.
-    (proposer : ∀ {state after} {slashing : ProposerSlashing},
+    (proposer : ∀ {state after} {slashing : ProposerSlashing fork},
       processProposerSlashing config checks state slashing = .ok after → step state after)
     (attester : ∀ {state after} {slashing : AttesterSlashing preset fork},
       processAttesterSlashing config checks state slashing = .ok after → step state after)
@@ -2375,7 +2375,7 @@ theorem processOperations_split_of
     (step : BeaconState preset fork → BeaconState preset fork → Prop)
     (refl : ∀ state, step state state)
     (trans : ∀ {first second third}, step first second → step second third → step first third)
-    (proposer : ∀ {state after} {slashing : ProposerSlashing},
+    (proposer : ∀ {state after} {slashing : ProposerSlashing fork},
       processProposerSlashing config checks state slashing = .ok after → step state after)
     (attester : ∀ {state after} {slashing : AttesterSlashing preset fork},
       processAttesterSlashing config checks state slashing = .ok after → step state after)

@@ -10,6 +10,43 @@ This assumes Heze starts before PQ and at least one Heze block replaces the cach
 Without that block a PQ child can treat the Gloas parent as empty but cannot apply its full payload.
 Heze itself still checks a pre-Heze parent against the five Gloas request lists.
 
+## Signed accountable safety
+
+`accountable_safety_signed` and `accountable_safety_signed_third` keep their stake bounds,
+collision alternatives and fork domains. Write `L = shared.append left` and `R = shared.append right`.
+Their signature premises change as follows:
+
+```text
+Old: checks.AggregateSoundOn (· ∈ aggregateCalls L ∪ aggregateCalls R) signed
+     checks.VerifySoundOn (· ∈ verifyCalls L ∪ verifyCalls R) signed
+New: checks.AggregateSoundOn (· ∈ aggregateCalls L ∪ aggregateCalls R) signed
+     XmssVoteSoundOn checks (xmssVoteCalls L ∪ xmssVoteCalls R) signed
+     checks.VerifySoundOn (· ∈ verifyCalls L ∪ verifyCalls R) signed
+```
+
+`aggregateCalls` now records only pre-PQ aggregate checks. The new premise covers every signer
+position at an accepted PQ vote site, even when the lookup returns the zero key. If the check accepts
+that position's signature bytes, its registry identity must exist and must have signed that root.
+This is an assumption on actual calls, not a proof of registration or of XMSS unforgeability.
+`AttestationCheck.signedIn` needs this premise on one run; `signedConflict_of_accountable` and
+`accountableKeys_subset_signedConflictKeys` need it on both. When both runs end before PQ,
+`accountable_safety_signed_of_beforePq` gives the old BLS interface: `xmssVoteSoundOn_before`
+discharges the XMSS premise from the empty call sets. Unsigned accountable safety and
+header verification do not change.
+
+A caller discharging `XmssVoteSoundOn` from registered keys must show that each registered XMSS key
+belongs to at most one validator index in each checked state. This is not lifetime uniqueness:
+re-registering an index frees its old key. Uniqueness among registrations does not distinguish an
+index registered with the all-zero key from an unregistered index: `getValidatorXmssPubkey` returns
+the same bytes for both. If either call succeeds, the caller must establish that the identity at
+that call's own index signed its root. Neither zero-key rejection nor BLS proof of possession
+follows from registration.
+
+`verifyCalls` includes accepted slashed-header checks after PQ as well as before it. To discharge
+the header signature premise from key origin, a caller needs origin evidence that authenticates
+the key at the executed check, including keys admitted under PQ rules, or another proof of
+signature soundness for that call. Restricting `verifyCalls` to pre-PQ sites would omit real checks.
+
 ## Committee transports at PQ
 
 From PQ, `getActiveValidatorIndices` and `getActiveValidatorIndicesChecked` use `isActiveValidatorAtFork`, which also excludes a replaced signer.
@@ -44,3 +81,18 @@ From PQ, `getActiveValidatorIndices` and `getActiveValidatorIndicesChecked` use 
 - **Callers:** `SyncCommitteesReachable:34` passes the key hypothesis and must state it for the narrowed guard.
 - **Checks:** as above.
 - **Review:** pending an independent review.
+
+## PQ blocks and proposer slashings
+
+The block wire format follows [the PQ beacon chain at 01c5c8943](https://github.com/ethlabs-org/consensus-specs/blob/01c5c89433cd1c4602b5d08104ece6adb996987a/specs/_features/pq/beacon-chain.md).
+The PQ body has 13 positions, with gaps at 1, 6, 7, 8, 9 and 11. Its RANDAO reveal contains 32 nodes of 32 bytes each. A PQ body carries no voluntary exits, credential changes or payload attestations. Their body checks and processing stop at PQ. Requests in the parent payload still run separately.
+
+At PQ the signatures on the block, each slashed header and the execution payload bid are 2,404-byte XMSS signatures. A proposer slashing encodes two signed headers in 5,032 bytes. Earlier forks retain BLS signatures; a Heze proposer slashing is 416 bytes. Signed envelopes are outside this change.
+
+Lean callers supply the fork to `SignedBeaconBlockHeader` and `ProposerSlashing`. On signed blocks, headers and bids, `signature` takes a pre-PQ proof and `xmssSignature` takes a PQ proof. Both encode under the same wire name, `signature`. A derived header retains the signature of its block. Each slashed header is checked under its own signing root and slot epoch, with the key registered for the common proposer index in the checked state.
+
+## The signature limit of a successful operations run
+
+`OperationsGloasRun` previously bounded the number of attestations but not their signatures. It now also requires, from PQ, that `getAttestationSignatureCount body ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat`. The count includes every set aggregation bit and both lists of indices in each attester slashing. On the minimal preset, five attestations with no slashings and 129 set bits pass the eight-attestation limit but fail the 128-signature limit. With 128 set bits they pass both count checks; the operations must still succeed.
+
+`processOperationsGloas_steps` extracts the bound from a successful computation. `processOperationsGloas_eq_result` uses it to reconstruct success. Before PQ there is no signature-count check, so a pre-PQ run needs no bound on signatures. The honest operations caller needs the PQ bound alongside its attestation-count bound; header checks do not read either premise.

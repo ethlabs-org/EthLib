@@ -2,6 +2,7 @@ module
 
 public import EthLib.Base.Fork
 public import EthLib.Consensus.Containers.Misc
+public import EthLib.Serialization.Ssz.Typed.Choice
 public import EthLib.Serialization.Ssz.Typed.ForkKind
 public import EthLib.Serialization.Ssz.Typed.Since
 
@@ -42,14 +43,50 @@ def maxAttesters (preset : Preset) (fork : Fork) : Nat :=
     preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat
   else preset.MAX_VALIDATORS_PER_COMMITTEE.toNat
 
+/-- PQ `XMSSPubkey`: a leanXMSS public key. -/
+abbrev XMSSPubkey := Bytes32
+
+/-- The SSZ limit allows one signature for each position in all committees of a slot. -/
+abbrev XMSSSignatures (preset : Preset) := SszList UInt8
+  (preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat *
+    XMSS_SIGNATURE_SIZE.toNat)
+
+/-- The signature of an attestation and of its indexed form at a fork.
+
+Before PQ it is one aggregate BLS signature.
+
+From PQ it is the XMSS signatures of the attesters, concatenated in the order of their indices. -/
+def AttestationSignature (preset : Preset) (fork : Fork) : Type :=
+  if .pq ≤ fork then XMSSSignatures preset else BLSSignature
+
+instance {preset : Preset} {fork : Fork} : SszType (AttestationSignature preset fork) :=
+  inferInstanceAs (SszType (if .pq ≤ fork then _ else _))
+
+/-- Before PQ: the aggregate BLS signature that an attestation signature is. -/
+def AttestationSignature.bls {preset : Preset} {fork : Fork} (before : fork < .pq)
+    (signature : AttestationSignature preset fork) : BLSSignature :=
+  cast (ite_eq_right (Nat.not_le_of_lt before)) signature
+
+/-- From PQ: the concatenated XMSS signatures that an attestation signature is. -/
+def AttestationSignature.xmss {preset : Preset} {fork : Fork} (pq : .pq ≤ fork)
+    (signature : AttestationSignature preset fork) : XMSSSignatures preset :=
+  cast (ite_eq_left pq) signature
+
+/-- Before PQ: an aggregate BLS signature as an attestation signature. -/
+def AttestationSignature.ofBls {preset : Preset} {fork : Fork} (before : fork < .pq)
+    (signature : BLSSignature) : AttestationSignature preset fork :=
+  cast (ite_eq_right (Nat.not_le_of_lt before)).symm signature
+
 /-- An aggregate vote of validators, with one bit for each validator that signed. -/
 structure Attestation (preset : Preset) (fork : Fork) where
   /-- One bit for each member of the committees, in committee order, set when it signed. -/
   aggregationBits : ForkBitlist .glamsterdam fork (maxAttesters preset fork)
   /-- What the validators vote for. -/
   data : AttestationData
-  /-- The aggregate signature of the validators whose bit is set. -/
-  signature : BLSSignature
+  /-- The signature of the validators whose bit is set.
+
+  Before PQ it is their aggregate, and from PQ one signature each, in the order of their indices. -/
+  signature : AttestationSignature preset fork
   /-- From Electra: one bit for each committee of the slot, set when it takes part. -/
   committeeBits : Since .pectra fork (Bitvector preset.MAX_COMMITTEES_PER_SLOT.toNat)
 
@@ -76,8 +113,8 @@ structure IndexedAttestation (preset : Preset) (fork : Fork) where
   attestingIndices : ForkList .glamsterdam fork ValidatorIndex (maxAttesters preset fork)
   /-- What the validators vote for. -/
   data : AttestationData
-  /-- The aggregate signature of those validators. -/
-  signature : BLSSignature
+  /-- The signature of those validators: before PQ their aggregate, from PQ one each in order. -/
+  signature : AttestationSignature preset fork
 
 /-- From Gloas: the layout of an indexed attestation, its three fields in their order. -/
 def IndexedAttestation.activeFields : List Bool := [true, true, true]
@@ -159,6 +196,19 @@ structure SingleAttestation where
   deriving DecidableEq, Repr
 
 instance : SszType SingleAttestation :=
+  .container ["committee_index", "attester_index", "data", "signature"]
+    (fun a => (a.committeeIndex, a.attesterIndex, a.data, a.signature))
+    (fun (committeeIndex, attesterIndex, data, signature) =>
+      ⟨committeeIndex, attesterIndex, data, signature⟩)
+
+/-- From PQ: a subnet vote carries one XMSS signature. -/
+structure SingleAttestationPq where
+  committeeIndex : CommitteeIndex
+  attesterIndex : ValidatorIndex
+  data : AttestationData
+  signature : XMSSSignature
+
+instance : SszType SingleAttestationPq :=
   .container ["committee_index", "attester_index", "data", "signature"]
     (fun a => (a.committeeIndex, a.attesterIndex, a.data, a.signature))
     (fun (committeeIndex, attesterIndex, data, signature) =>
