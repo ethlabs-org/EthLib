@@ -66,7 +66,7 @@ The finalized ancestor, the proofs of the data and the expected proposer complet
 
 section Header
 
-variable {noun signedNoun : String} {signed : SignedBeaconBlockHeader}
+variable {noun signedNoun : String} {signed : SignedBeaconBlockHeader fork}
   {proofs : Unit → Except ForkChoiceError ValidationResult} {future : Bool}
   {finalizedSlot : Slot} {parent : BeaconBlock preset fork}
   {parentState state : BeaconState preset fork} {proposer : Validator} {valid : Bool}
@@ -131,8 +131,8 @@ theorem validateSidecarHeader_eq
     (parentKnown : store.blockStates[signed.message.parentRoot]? = some parentState)
     (head : store.headState config = .ok state)
     (found : state.validators.data[signed.message.proposerIndex.toNat]? = some proposer)
-    (signature : isValidSignatureAtSlot config checks state DOMAIN_BEACON_PROPOSER
-      signed.message.slot signed.message proposer.pubkey signed.signature = .ok valid)
+    (signature : isValidHeaderSignature config checks state proposer.pubkey
+      signed.message.proposerIndex signed = .ok valid)
     (checkpoint : store.getCheckpointBlock signed.message.parentRoot
       store.finalizedCheckpoint.epoch = .ok finalizedBlock)
     (data : proofs () = .ok checked)
@@ -265,9 +265,9 @@ theorem validateBlobSidecar_eq
     (head : store.headState config = .ok state)
     (found : state.validators.data[sidecar.signedBlockHeader.message.proposerIndex.toNat]? =
       some proposer)
-    (signature : isValidSignatureAtSlot config checks state DOMAIN_BEACON_PROPOSER
-      sidecar.signedBlockHeader.message.slot sidecar.signedBlockHeader.message proposer.pubkey
-      sidecar.signedBlockHeader.signature = .ok valid)
+    (signature : isValidHeaderSignature config checks state proposer.pubkey
+      sidecar.signedBlockHeader.message.proposerIndex (blobSidecarHeader blobs sidecar) =
+      .ok valid)
     (checkpoint : store.getCheckpointBlock sidecar.signedBlockHeader.message.parentRoot
       store.finalizedCheckpoint.epoch = .ok finalizedBlock)
     (kzg : (verifyBlobKzgProof setup sidecar.blob sidecar.kzgCommitment.bytes
@@ -297,11 +297,13 @@ theorem validateBlobSidecar_eq
   unfold validateBlobSidecar
   simp only [subnetOf, bind, Except.bind, pure, Except.pure, Except.mapError,
     ignoreUnless_andThenM, ignoreUnless_andThen, rejectUnless_andThenM, rejectUnless_andThen,
-    validateSidecarHeader_eq (proofs := fun _ => blobSidecarProofs setup fork sidecar) clock start
+    validateSidecarHeader_eq (signed := blobSidecarHeader blobs sidecar)
+      (proofs := fun _ => blobSidecarProofs setup fork sidecar) clock start
       known parentKnown head found signature checkpoint (blobSidecarProofs_eq kzg) proposerOf,
     apply_ite (Except.ok (ε := ForkChoiceError))]
   simp only [toString, String.reduceAppend, ite_andThen, rejectUnless_andThen]
   simp only [ValidationResult.andThen, apply_ite (Except.ok (ε := ForkChoiceError))]
+  rfl
 
 /-- Once its inputs are computed, a blob sidecar is valid exactly when every check passes. -/
 theorem validateBlobSidecar_eq_accept
@@ -315,9 +317,9 @@ theorem validateBlobSidecar_eq_accept
     (head : store.headState config = .ok state)
     (found : state.validators.data[sidecar.signedBlockHeader.message.proposerIndex.toNat]? =
       some proposer)
-    (signature : isValidSignatureAtSlot config checks state DOMAIN_BEACON_PROPOSER
-      sidecar.signedBlockHeader.message.slot sidecar.signedBlockHeader.message proposer.pubkey
-      sidecar.signedBlockHeader.signature = .ok valid)
+    (signature : isValidHeaderSignature config checks state proposer.pubkey
+      sidecar.signedBlockHeader.message.proposerIndex (blobSidecarHeader blobs sidecar) =
+      .ok valid)
     (checkpoint : store.getCheckpointBlock sidecar.signedBlockHeader.message.parentRoot
       store.finalizedCheckpoint.epoch = .ok finalizedBlock)
     (kzg : (verifyBlobKzgProof setup sidecar.blob sidecar.kzgCommitment.bytes
@@ -352,9 +354,9 @@ theorem validateBlobSidecar_ignored
     (head : store.headState config = .ok state)
     (found : state.validators.data[sidecar.signedBlockHeader.message.proposerIndex.toNat]? =
       some proposer)
-    (signature : isValidSignatureAtSlot config checks state DOMAIN_BEACON_PROPOSER
-      sidecar.signedBlockHeader.message.slot sidecar.signedBlockHeader.message proposer.pubkey
-      sidecar.signedBlockHeader.signature = .ok valid)
+    (signature : isValidHeaderSignature config checks state proposer.pubkey
+      sidecar.signedBlockHeader.message.proposerIndex (blobSidecarHeader blobs sidecar) =
+      .ok valid)
     (checkpoint : store.getCheckpointBlock sidecar.signedBlockHeader.message.parentRoot
       store.finalizedCheckpoint.epoch = .ok finalizedBlock)
     (kzg : (verifyBlobKzgProof setup sidecar.blob sidecar.kzgCommitment.bytes
@@ -387,9 +389,9 @@ theorem validateBlobSidecar_rejected
     (head : store.headState config = .ok state)
     (found : state.validators.data[sidecar.signedBlockHeader.message.proposerIndex.toNat]? =
       some proposer)
-    (signature : isValidSignatureAtSlot config checks state DOMAIN_BEACON_PROPOSER
-      sidecar.signedBlockHeader.message.slot sidecar.signedBlockHeader.message proposer.pubkey
-      sidecar.signedBlockHeader.signature = .ok valid)
+    (signature : isValidHeaderSignature config checks state proposer.pubkey
+      sidecar.signedBlockHeader.message.proposerIndex (blobSidecarHeader blobs sidecar) =
+      .ok valid)
     (checkpoint : store.getCheckpointBlock sidecar.signedBlockHeader.message.parentRoot
       store.finalizedCheckpoint.epoch = .ok finalizedBlock)
     (kzg : (verifyBlobKzgProof setup sidecar.blob sidecar.kzgCommitment.bytes
@@ -515,7 +517,7 @@ theorem validateDataColumnSidecar_of_invalid
       .ok (.reject "invalid sidecar") := by
   simp [validateDataColumnSidecar, unseen, invalid, pure, Except.pure]
 
-variable {signed : SignedBeaconBlockHeader} {subnet : SubnetID} {future : Bool}
+variable {signed : SignedBeaconBlockHeader fork} {subnet : SubnetID} {future : Bool}
   {finalizedSlot : Slot} {parent : BeaconBlock preset fork}
   {parentState state : BeaconState preset fork}
   {proposer : Validator} {valid kzgValid : Bool} {finalizedBlock : Root}
@@ -544,8 +546,8 @@ theorem validateDataColumnSidecar_eq
     (parentKnown : store.blockStates[signed.message.parentRoot]? = some parentState)
     (head : store.headState config = .ok state)
     (found : state.validators.data[signed.message.proposerIndex.toNat]? = some proposer)
-    (signature : isValidSignatureAtSlot config checks state DOMAIN_BEACON_PROPOSER
-      signed.message.slot signed.message proposer.pubkey signed.signature = .ok valid)
+    (signature : isValidHeaderSignature config checks state proposer.pubkey
+      signed.message.proposerIndex signed = .ok valid)
     (checkpoint : store.getCheckpointBlock signed.message.parentRoot
       store.finalizedCheckpoint.epoch = .ok finalizedBlock)
     (kzg : verifyDataColumnSidecarKzgProofs setup sidecar (noBidBeforeGloas columns.2) =
@@ -595,8 +597,8 @@ theorem validateDataColumnSidecar_eq_accept
     (parentKnown : store.blockStates[signed.message.parentRoot]? = some parentState)
     (head : store.headState config = .ok state)
     (found : state.validators.data[signed.message.proposerIndex.toNat]? = some proposer)
-    (signature : isValidSignatureAtSlot config checks state DOMAIN_BEACON_PROPOSER
-      signed.message.slot signed.message proposer.pubkey signed.signature = .ok valid)
+    (signature : isValidHeaderSignature config checks state proposer.pubkey
+      signed.message.proposerIndex signed = .ok valid)
     (checkpoint : store.getCheckpointBlock signed.message.parentRoot
       store.finalizedCheckpoint.epoch = .ok finalizedBlock)
     (kzg : verifyDataColumnSidecarKzgProofs setup sidecar (noBidBeforeGloas columns.2) =
@@ -629,8 +631,8 @@ theorem validateDataColumnSidecar_ignored
     (parentKnown : store.blockStates[signed.message.parentRoot]? = some parentState)
     (head : store.headState config = .ok state)
     (found : state.validators.data[signed.message.proposerIndex.toNat]? = some proposer)
-    (signature : isValidSignatureAtSlot config checks state DOMAIN_BEACON_PROPOSER
-      signed.message.slot signed.message proposer.pubkey signed.signature = .ok valid)
+    (signature : isValidHeaderSignature config checks state proposer.pubkey
+      signed.message.proposerIndex signed = .ok valid)
     (checkpoint : store.getCheckpointBlock signed.message.parentRoot
       store.finalizedCheckpoint.epoch = .ok finalizedBlock)
     (kzg : verifyDataColumnSidecarKzgProofs setup sidecar (noBidBeforeGloas columns.2) =
@@ -661,8 +663,8 @@ theorem validateDataColumnSidecar_rejected
     (parentKnown : store.blockStates[signed.message.parentRoot]? = some parentState)
     (head : store.headState config = .ok state)
     (found : state.validators.data[signed.message.proposerIndex.toNat]? = some proposer)
-    (signature : isValidSignatureAtSlot config checks state DOMAIN_BEACON_PROPOSER
-      signed.message.slot signed.message proposer.pubkey signed.signature = .ok valid)
+    (signature : isValidHeaderSignature config checks state proposer.pubkey
+      signed.message.proposerIndex signed = .ok valid)
     (checkpoint : store.getCheckpointBlock signed.message.parentRoot
       store.finalizedCheckpoint.epoch = .ok finalizedBlock)
     (kzg : verifyDataColumnSidecarKzgProofs setup sidecar (noBidBeforeGloas columns.2) =
@@ -988,9 +990,8 @@ theorem partialHeaderOutcome_eq
     (head : store.headState config = .ok state)
     (found : state.validators.data[header.signedBlockHeader.message.proposerIndex.toNat]? =
       some proposer)
-    (signature : isValidSignatureAtSlot config checks state DOMAIN_BEACON_PROPOSER
-      header.signedBlockHeader.message.slot header.signedBlockHeader.message proposer.pubkey
-      header.signedBlockHeader.signature = .ok valid)
+    (signature : isValidHeaderSignature config checks state proposer.pubkey
+      header.signedBlockHeader.message.proposerIndex header.signedBlockHeader = .ok valid)
     (checkpoint : store.getCheckpointBlock header.signedBlockHeader.message.parentRoot
       store.finalizedCheckpoint.epoch = .ok finalizedBlock)
     (proposerOf : expectedProposer config checks parentState
@@ -1040,9 +1041,8 @@ theorem partialHeaderOutcome_eq_accept
     (head : store.headState config = .ok state)
     (found : state.validators.data[header.signedBlockHeader.message.proposerIndex.toNat]? =
       some proposer)
-    (signature : isValidSignatureAtSlot config checks state DOMAIN_BEACON_PROPOSER
-      header.signedBlockHeader.message.slot header.signedBlockHeader.message proposer.pubkey
-      header.signedBlockHeader.signature = .ok valid)
+    (signature : isValidHeaderSignature config checks state proposer.pubkey
+      header.signedBlockHeader.message.proposerIndex header.signedBlockHeader = .ok valid)
     (checkpoint : store.getCheckpointBlock header.signedBlockHeader.message.parentRoot
       store.finalizedCheckpoint.epoch = .ok finalizedBlock)
     (proposerOf : expectedProposer config checks parentState
@@ -1077,9 +1077,8 @@ theorem partialHeaderOutcome_ignored
     (head : store.headState config = .ok state)
     (found : state.validators.data[header.signedBlockHeader.message.proposerIndex.toNat]? =
       some proposer)
-    (signature : isValidSignatureAtSlot config checks state DOMAIN_BEACON_PROPOSER
-      header.signedBlockHeader.message.slot header.signedBlockHeader.message proposer.pubkey
-      header.signedBlockHeader.signature = .ok valid)
+    (signature : isValidHeaderSignature config checks state proposer.pubkey
+      header.signedBlockHeader.message.proposerIndex header.signedBlockHeader = .ok valid)
     (checkpoint : store.getCheckpointBlock header.signedBlockHeader.message.parentRoot
       store.finalizedCheckpoint.epoch = .ok finalizedBlock)
     (proposerOf : expectedProposer config checks parentState
@@ -1112,9 +1111,8 @@ theorem partialHeaderOutcome_rejected
     (head : store.headState config = .ok state)
     (found : state.validators.data[header.signedBlockHeader.message.proposerIndex.toNat]? =
       some proposer)
-    (signature : isValidSignatureAtSlot config checks state DOMAIN_BEACON_PROPOSER
-      header.signedBlockHeader.message.slot header.signedBlockHeader.message proposer.pubkey
-      header.signedBlockHeader.signature = .ok valid)
+    (signature : isValidHeaderSignature config checks state proposer.pubkey
+      header.signedBlockHeader.message.proposerIndex header.signedBlockHeader = .ok valid)
     (checkpoint : store.getCheckpointBlock header.signedBlockHeader.message.parentRoot
       store.finalizedCheckpoint.epoch = .ok finalizedBlock)
     (proposerOf : expectedProposer config checks parentState
