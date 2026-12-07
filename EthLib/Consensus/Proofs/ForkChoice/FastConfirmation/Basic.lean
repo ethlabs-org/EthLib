@@ -682,7 +682,8 @@ theorem computeAdversarialWeight_of_gt {config : Config} {head : Root}
     rw [noMember]
     obtain ⟨out, filtered⟩ := filterM_exists_ok
       (test := fun v : ValidatorIndex => do
-        return isActiveValidator (← validatorAt balanceSource v) (getCurrentEpoch balanceSource))
+        return isActiveValidatorAtFork fork (← validatorAt balanceSource v)
+          (getCurrentEpoch balanceSource))
       (list := []) (by simp)
     have emptyOut := List.eq_nil_of_sublist_nil (sublist_of_filterM_ok filtered)
     simp only [List.filter_nil]
