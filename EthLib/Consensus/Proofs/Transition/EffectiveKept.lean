@@ -573,7 +573,7 @@ theorem effectiveKept_requests {f : Fork} {s t : BeaconState preset f}
     (fun ok => ⟨effectiveKept_depositRequest ok,
       (registryLifecycle_processDepositRequest ok).size_le⟩)
     (fun ok => ⟨effectiveKept_withdrawalRequest ok,
-      (registryLifecycle_processWithdrawalRequest ok).size_le⟩)
+      (activatedLifecycle_processWithdrawalRequest ok).size_le⟩)
     (fun ok => ⟨effectiveKept_consolidationRequest ok,
       (registryLifecycle_processConsolidationRequest ok).size_le⟩) ok).1
 
@@ -815,7 +815,7 @@ theorem effectiveKept_epochBeforePayments
     have edge := EpochStage.action_cases.mp computed
     cases k
     case registry =>
-      exact ⟨effectiveKept_registry edge, (registryLifecycle_processRegistryUpdates edge).size_le⟩
+      exact ⟨effectiveKept_registry edge, edge.finiteExitLifecycle.size_le⟩
     case pendingDeposits =>
       simp only [EpochStage.Edge] at edge
       split at edge
@@ -864,7 +864,7 @@ theorem balanceDrift_epoch {f : Fork} {s t : BeaconState preset f}
     have edge := EpochStage.action_cases.mp computed
     cases k
     case registry =>
-      exact ⟨effectiveKept_registry edge, (registryLifecycle_processRegistryUpdates edge).size_le⟩
+      exact ⟨effectiveKept_registry edge, edge.finiteExitLifecycle.size_le⟩
     case pendingDeposits =>
       simp only [EpochStage.Edge] at edge
       split at edge
@@ -915,7 +915,7 @@ private theorem effective_origin_slot {f : Fork} {s t : BeaconState preset f}
     (ok : advanceSlot config checks s = .ok t) (i : ℕ) (inside : i < s.validators.data.size) :
     effectiveAt ⟨f, t⟩ i = effectiveAt ⟨f, s⟩ i ∨
       effectiveAt ⟨f, t⟩ i ≤ actualBalanceAt ⟨f, t⟩ i := by
-  have life := (registryLifecycle_advanceSlot ok).size_le
+  have life := (assignedLifecycle_advanceSlot ok).size_le
   obtain ⟨run, rfl⟩ := advanceSlot_steps ok
   obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
   obtain ⟨_, epoch⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
@@ -2011,19 +2011,31 @@ private theorem admissionFunded_requests {f : Fork} {s t : BeaconState preset f}
 
 private theorem balanceDrift_unassigned_before {f h : Fork}
     {s : BeaconState preset f} {t : BeaconState preset h} {n : Nat}
-    (lifecycle : RegistryLifecycle s t)
+    -- Each validator keeps an activation or exit epoch once it is assigned.
+    (kept : ∀ i v, s.validators.data[i]? = some v → ∃ w, t.validators.data[i]? = some w ∧
+      (v.activationEpoch ≠ FAR_FUTURE_EPOCH → w.activationEpoch = v.activationEpoch) ∧
+      (v.exitEpoch ≠ FAR_FUTURE_EPOCH → w.exitEpoch = v.exitEpoch))
     (pending : ∀ i v, n ≤ i → t.validators.data[i]? = some v →
       v.activationEpoch = FAR_FUTURE_EPOCH ∧ v.exitEpoch = FAR_FUTURE_EPOCH) :
     ∀ i v, n ≤ i → s.validators.data[i]? = some v →
       v.activationEpoch = FAR_FUTURE_EPOCH ∧ v.exitEpoch = FAR_FUTURE_EPOCH := by
   intro i v large found
-  obtain ⟨w, located, life⟩ := lifecycle.validators i v found
+  obtain ⟨w, located, activation, exit⟩ := kept i v found
   have epochs := pending i w large located
   constructor
   · by_contra assigned
-    exact assigned ((life.activationEpoch assigned).symm.trans epochs.1)
+    exact assigned ((activation assigned).symm.trans epochs.1)
   · by_contra assigned
-    exact assigned ((life.exitEpoch assigned).symm.trans epochs.2)
+    exact assigned ((exit assigned).symm.trans epochs.2)
+
+/-- A registry lifecycle keeps each assigned activation and exit epoch. -/
+private theorem RegistryLifecycle.assignmentsKept {f h : Fork}
+    {s : BeaconState preset f} {t : BeaconState preset h} (lifecycle : RegistryLifecycle s t) :
+    ∀ i v, s.validators.data[i]? = some v → ∃ w, t.validators.data[i]? = some w ∧
+      (v.activationEpoch ≠ FAR_FUTURE_EPOCH → w.activationEpoch = v.activationEpoch) ∧
+      (v.exitEpoch ≠ FAR_FUTURE_EPOCH → w.exitEpoch = v.exitEpoch) := fun i v found =>
+  let ⟨w, located, life⟩ := lifecycle.validators i v found
+  ⟨w, located, life.activationEpoch, life.exitEpoch⟩
 
 /-- Block operations fund every validator that they admit, from its deposit.
 
@@ -2045,7 +2057,7 @@ private theorem admissionFunded_operations {f : Fork} {s t : BeaconState preset 
   have refl (a : BeaconState preset f) : Funds a a := ⟨.refl a, fun _ funded m => ⟨funded, m⟩⟩
   have trans {a b c : BeaconState preset f} (one : Funds a b) (two : Funds b c) : Funds a c :=
     ⟨one.1.trans two.1, fun pending funded m =>
-      have middle := one.2 (balanceDrift_unassigned_before two.1 pending) funded m
+      have middle := one.2 (balanceDrift_unassigned_before two.1.assignmentsKept pending) funded m
       two.2 pending middle.1 middle.2⟩
   obtain ⟨attested, before, rest⟩ :=
     processOperations_parts_of SameSizes Funds SameSizes.refl (fun one two => one.trans two)
@@ -2064,7 +2076,7 @@ private theorem admissionFunded_operations {f : Fork} {s t : BeaconState preset 
           balancesMatch_of_sameSizes (sameSizes_processBlsToExecutionChange changed) m⟩⟩)
       (fun requested => ⟨registryLifecycle_processExecutionRequests requested,
         fun pending funded m => ⟨admissionFunded_requests funded (balanceDrift_unassigned_before
-          (registryLifecycle_processExecutionRequests requested) pending) requested,
+          (registryLifecycle_processExecutionRequests requested).assignmentsKept pending) requested,
           (frame_processExecutionRequests requested).toFrame.balancesMatch m⟩⟩) ok
   have initial : AdmissionFunded n attested := by
     change AdmissionFunded s.validators.data.size attested
