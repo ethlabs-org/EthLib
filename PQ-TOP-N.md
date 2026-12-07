@@ -39,11 +39,12 @@ The prefix bound alone does not establish a bound on all validators active immed
 
 ## Refill
 
-The refill transition follows `ethlabs-org/consensus-specs` at `0ea510264` on `pq-fast/inactive-queue-refill-v2`.
+The refill transition follows `ethlabs-org/consensus-specs` at `022e4f548` on `pq-fast/inactive-queue-refill-v2`.
 Each candidate must have at least the minimum activation balance and no scheduled exit.
 The fork writes its epoch into the eligibility field only for registered validators moved to the inactive set.
 An unregistered validator keeps its old eligibility epoch.
-If that epoch precedes the fork, the validator cannot match the refill marker.
+For an upgrade at `PQ_FORK_EPOCH`, an earlier eligibility epoch cannot match the refill marker.
+Refill checks the configured PQ epoch even after a later upgrade changes `state.fork.epoch`.
 The marker is an epoch, not a registration bit: this exclusion does not hold for arbitrary input states.
 
 Refill starts once the fork epoch is finalized and consolidation churn exceeds the minimum activation balance.
