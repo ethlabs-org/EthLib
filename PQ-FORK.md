@@ -53,9 +53,9 @@ From PQ, `getActiveValidatorIndices` and `getActiveValidatorIndicesChecked` use 
   not include the reserve pass. Pending-deposit accounting named the default admission function.
 - **After:** `.rewards` excludes reserve payments. The nine-stage trace records the ordinary list,
   then the ordered `.reserve` list from `reservePayments`, then the remaining events.
-  `reserveCredits_cover` bounds the actual balance gain by that reserve list. Ordinary issuance
-  excludes it; `otherCredit_split_reserve` separates it from the remaining credits without changing
-  total funding. Pending-deposit replay and the funding statement name `processPendingDepositsAtFork`.
+  `funding_reserve_balance` bounds the balance gain by the sum of `fundingCredit` over the reserve
+  payments. Each payment has source `.reserve`, so it contributes no `.rewards` credit.
+  Pending-deposit replay and the funding statement name `processPendingDepositsAtFork`.
   Before PQ the reserve list is empty and `processPendingDepositsAtFork_of_before` recovers the
   default endpoint. No bound on funded stake, carry, churn or withdrawn-source credit is relaxed.
 - **Reason:** at slot 23 of the ordered PQ replay on `b62c4125a`, ordinary rewards left validator
