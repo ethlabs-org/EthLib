@@ -1881,15 +1881,17 @@ structure OperationsGloasRun (config : Config) (checks : SignatureChecks)
     body.attesterSlashings.data.size ≤ preset.MAX_ATTESTER_SLASHINGS_ELECTRA.toNat
   /-- The block holds at most the limit of attestations. -/
   attestationsBounded : body.attestations.data.size ≤ preset.MAX_ATTESTATIONS_ELECTRA.toNat
+  /-- From PQ the attestations and both sides of each attester slashing share a signature limit. -/
+  signaturesBounded : .pq ≤ fork →
+    getAttestationSignatureCount body ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
   /-- The block holds at most the limit of voluntary exits. -/
-  voluntaryExitsBounded : body.voluntaryExits.data.size ≤ preset.MAX_VOLUNTARY_EXITS.toNat
+  voluntaryExitsBounded : body.exits.size ≤ preset.MAX_VOLUNTARY_EXITS.toNat
   /-- The block holds at most the limit of changes of BLS credentials. -/
   blsToExecutionChangesBounded :
-    (body.blsToExecutionChanges (Nat.le_trans (by decide) gloas)).data.size ≤
-      preset.MAX_BLS_TO_EXECUTION_CHANGES.toNat
+    body.credentialChanges.size ≤ preset.MAX_BLS_TO_EXECUTION_CHANGES.toNat
   /-- The block holds at most the limit of payload attestations. -/
   payloadAttestationsBounded :
-    (body.payloadAttestations gloas).data.size ≤ preset.MAX_PAYLOAD_ATTESTATIONS.toNat
+    body.payloadVotes.size ≤ preset.MAX_PAYLOAD_ATTESTATIONS.toNat
   /-- The proposer slashings run in order. -/
   proposerSlashedOk : body.proposerSlashings.data.toList.foldlM
     (processProposerSlashing config checks) state = .ok proposerSlashed
@@ -1900,13 +1902,13 @@ structure OperationsGloasRun (config : Config) (checks : SignatureChecks)
   attestedOk : body.attestations.data.toList.foldlM
     (processAttestation config checks · parentSlot ·) attesterSlashed = .ok attested
   /-- The voluntary exits run in order. -/
-  exitedOk : body.voluntaryExits.data.toList.foldlM
+  exitedOk : body.exits.toList.foldlM
     (processVoluntaryExit config checks) attested = .ok exited
   /-- The changes of BLS credentials run in order. -/
-  changedOk : (body.blsToExecutionChanges (Nat.le_trans (by decide) gloas)).data.toList.foldlM
+  changedOk : body.credentialChanges.toList.foldlM
     (processBlsToExecutionChange config checks) exited = .ok changed
   /-- The payload attestations run in order. -/
-  payloadAttestedOk : (body.payloadAttestations gloas).data.toList.foldlM
+  payloadAttestedOk : body.payloadVotes.toList.foldlM
     (processPayloadAttestation config checks · gloas ·) changed = .ok payloadAttested
 
 /-- The state after the operations of a block from Gloas. -/
@@ -1936,32 +1938,61 @@ theorem processOperationsGloas_steps {body : BeaconBlockBody preset fork}
     (computed : processOperationsGloas config checks state body gloas parentSlot = .ok after) :
     ∃ run : OperationsGloasRun config checks state body gloas parentSlot, after = run.result := by
   unfold processOperationsGloas at computed
-  simp only [bind_ok_iff, checkCount, ensure_ok_iff, ← Array.foldlM_toList] at computed
-  obtain ⟨_, deposits, _, proposers, _, attesters, _, attestations, _, exits, _, changes, _,
-    payloads, proposerSlashed, proposerSlashedOk, attesterSlashed, attesterSlashedOk, attested,
-    attestedOk, exited, exitedOk, changed, changedOk, paid⟩ := computed
-  refine ⟨⟨proposerSlashed, attesterSlashed, attested, exited, changed, after, fun before => ?_,
-    proposers, attesters, attestations, exits, changes, payloads, proposerSlashedOk,
-    attesterSlashedOk, attestedOk, exitedOk, changedOk, paid⟩, rfl⟩
-  -- Before Heze the check of the deposits runs, and it passes.
-  simp only [before, ↓reduceDIte, ensure_ok_iff] at deposits
-  exact deposits
+  simp only [bind_unit_ok_iff, checkCount, ensure_ok_iff] at computed
+  obtain ⟨deposit, proposers, attesters, attestations, tail⟩ := computed
+  have noDeposit (before : fork < .hegota) : (body.deposits before).data.size = 0 := by
+    simpa only [before, ↓reduceDIte, ensure_ok_iff] using deposit
+  have capella : .shapella ≤ fork := Nat.le_trans (by decide) gloas
+  by_cases before : fork < .pq
+  · have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
+    simp only [before, notPq, ↓reduceIte, ↓reduceDIte, bind_unit_ok_iff, ensure_ok_iff,
+      ← Array.foldlM_toList] at tail
+    obtain ⟨exits, changes, payloads, folds⟩ := tail
+    simp only [bind_ok_iff] at folds
+    obtain ⟨p, hp, s, hs, a, ha, e, he, c, hc, hv⟩ := folds
+    refine ⟨⟨p, s, a, e, c, after, noDeposit, proposers, attesters, attestations,
+      fun pq => absurd pq (Nat.not_le_of_lt before), ?_, ?_, ?_, hp, hs, ha, ?_, ?_, ?_⟩, rfl⟩ <;>
+      simp only [BeaconBlockBody.exits, BeaconBlockBody.credentialChanges,
+        BeaconBlockBody.payloadVotes, before, capella, gloas, and_self, ↓reduceDIte] <;> assumption
+  · have pq : .pq ≤ fork := Nat.le_of_not_gt before
+    simp only [pq, before, ↓reduceIte, ↓reduceDIte, ensure_ok_iff, bind_ok_iff,
+      ← Array.foldlM_toList, pure, Except.pure, Except.ok.injEq] at tail
+    obtain ⟨_, budget, p, hp, s, hs, a, ha, rfl⟩ := tail
+    refine ⟨⟨p, s, a, a, a, a, noDeposit, proposers, attesters, attestations, fun _ => budget,
+      ?_, ?_, ?_, hp, hs, ha, ?_, ?_, ?_⟩, rfl⟩ <;>
+      simp [BeaconBlockBody.exits, BeaconBlockBody.credentialChanges, BeaconBlockBody.payloadVotes,
+        before, pure, Except.pure]
 
 /-- From Gloas: given a run, the operations of a block succeed and return its result. -/
 theorem processOperationsGloas_eq_result {body : BeaconBlockBody preset fork}
     {gloas : .glamsterdam ≤ fork}
     (run : OperationsGloasRun config checks state body gloas parentSlot) :
     processOperationsGloas config checks state body gloas parentSlot = .ok run.result := by
-  unfold processOperationsGloas
-  -- Before Heze the block holds no deposit, and from Heze no check of the deposits runs.
-  split <;>
-  -- Each check of a limit passes, and each fold reads its state from the run.
-  simp only [run.noDeposit, ensure, checkCount, run.proposerSlashingsBounded,
-    run.attesterSlashingsBounded, run.attestationsBounded, run.voluntaryExitsBounded,
-    run.blsToExecutionChangesBounded, run.payloadAttestationsBounded, ← Array.foldlM_toList,
-    run.proposerSlashedOk, run.attesterSlashedOk, run.attestedOk, run.exitedOk, run.changedOk,
-    ↓reduceIte, pure, Except.pure, bind, Except.bind] <;>
-  exact run.payloadAttestedOk
+  have capella : .shapella ≤ fork := Nat.le_trans (by decide) gloas
+  have exits := run.voluntaryExitsBounded
+  have changes := run.blsToExecutionChangesBounded
+  have payloads := run.payloadAttestationsBounded
+  have he := run.exitedOk
+  have hc := run.changedOk
+  have hv := run.payloadAttestedOk
+  by_cases before : fork < .pq <;>
+    simp only [BeaconBlockBody.exits, BeaconBlockBody.credentialChanges,
+      BeaconBlockBody.payloadVotes, before, capella, gloas, and_true, and_false, ↓reduceDIte,
+      Array.toList_empty,
+      List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at exits changes payloads he hc hv
+  · have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
+    unfold processOperationsGloas
+    split <;> simp [*, run.noDeposit, checkCount, ensure, run.proposerSlashingsBounded,
+      run.attesterSlashingsBounded, run.attestationsBounded, ← Array.foldlM_toList,
+      run.proposerSlashedOk, run.attesterSlashedOk, run.attestedOk, OperationsGloasRun.result,
+      bind, Except.bind, pure, Except.pure]
+  · have pq : .pq ≤ fork := Nat.le_of_not_gt before
+    have budget := run.signaturesBounded pq
+    unfold processOperationsGloas
+    split <;> simp [*, run.noDeposit, checkCount, ensure, run.proposerSlashingsBounded,
+      run.attesterSlashingsBounded, run.attestationsBounded, ← Array.foldlM_toList,
+      run.proposerSlashedOk, run.attesterSlashedOk, run.attestedOk, OperationsGloasRun.result,
+      bind, Except.bind, pure, Except.pure]
 
 /-- From Gloas, a successful step of the operations of a block is a run of the operations of Gloas.
 
