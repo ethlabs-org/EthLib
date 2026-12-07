@@ -183,10 +183,6 @@ structure RandaoRun (config : Config) (checks : SignatureChecks) (state : Beacon
   index : ValidatorIndex
   /-- The record of the proposer. -/
   proposer : Validator
-  /-- The RANDAO domain of the current epoch. -/
-  domain : Domain
-  /-- The signing root of the current epoch in that domain. -/
-  signingRoot : Root
   /-- The mix of the current epoch before the step. -/
   mix : Bytes32
   /-- The mixes with the new mix of the current epoch written. -/
@@ -195,18 +191,14 @@ structure RandaoRun (config : Config) (checks : SignatureChecks) (state : Beacon
   indexOk : getBeaconProposerIndex state = .ok index
   /-- The record of the proposer is read. -/
   proposerOk : getValidator state index = .ok proposer
-  /-- The domain is computed. -/
-  domainOk : getDomain config state DOMAIN_RANDAO = .ok domain
-  /-- The signing root is computed. -/
-  signingRootOk : computeSigningRoot (getCurrentEpoch state) domain = .ok signingRoot
-  /-- The reveal is the proposer's signature of that root. -/
-  verified : checks.verify proposer.pubkey (packBytes signingRoot) body.randaoReveal = true
+  /-- The reveal is valid for the proposer. -/
+  revealOk : randaoRevealValid config checks state body index proposer = .ok true
   /-- The mix of the current epoch is read. -/
   mixOk : getRandaoMix state (getCurrentEpoch state) = .ok mix
-  /-- The hash of the reveal is mixed into it, and the result is written back. -/
-  randaoMixesOk : writeCircularRooted state.randaoMixes (getCurrentEpoch state)
-    (Vector.zipWith (· ^^^ ·) mix
-      (Cryptography.Hash.Sha256.hash32 (packBytes body.randaoReveal))) = .ok randaoMixes
+  /-- The reveal is mixed into it, and the result is written back. -/
+  randaoMixesOk :
+    writeCircularRooted state.randaoMixes (getCurrentEpoch state) (body.mixReveal mix) =
+      .ok randaoMixes
 
 /-- The result of a successful RANDAO step: the state with the new mixes. -/
 abbrev RandaoRun.result {config : Config} {checks : SignatureChecks}
@@ -214,19 +206,49 @@ abbrev RandaoRun.result {config : Config} {checks : SignatureChecks}
     (run : RandaoRun config checks state body) : BeaconState preset fork :=
   { state with randaoMixes := run.randaoMixes }
 
-/-- The RANDAO step checks that the reveal is the proposer's signature of the current epoch.
+/-- The RANDAO step checks that the reveal is valid for the proposer.
 
-It then mixes the hash of the reveal into the mix of the epoch, and changes nothing else. -/
+It then mixes the reveal into the mix of the epoch, and changes nothing else. -/
 theorem processRandao_eq {config : Config} {checks : SignatureChecks}
     {state after : BeaconState preset fork} {body : BeaconBlockBody preset fork}
     (computed : processRandao config checks state body = .ok after) :
     ∃ run : RandaoRun config checks state body, after = run.result := by
-  simp only [processRandao, bind_ok_iff, ensure_ok_iff, liftAccessor_ok, liftSsz_ok, pure,
+  simp only [processRandao, bind_ok_iff, ensure_ok_iff, liftAccessor_ok, pure,
     Except.pure, Except.ok.injEq] at computed
-  obtain ⟨index, indexOk, proposer, found, domain, domainOk, signingRoot, rootOk, _, verified, mix,
-    mixOk, randaoMixes, written, stored⟩ := computed
-  exact ⟨⟨index, proposer, domain, signingRoot, mix, randaoMixes, indexOk, found, domainOk, rootOk,
-    verified, mixOk, written⟩, stored.symm⟩
+  obtain ⟨index, indexOk, proposer, found, valid, validOk, _, checked, mix, mixOk, randaoMixes,
+    written, stored⟩ := computed
+  subst checked
+  exact ⟨⟨index, proposer, mix, randaoMixes, indexOk, found, validOk, mixOk, written⟩,
+    stored.symm⟩
+
+/-- Before PQ the reveal is the proposer's signature of the current epoch, under the RANDAO domain.
+-/
+theorem randaoRevealValid_of_lt_pq {config : Config} {checks : SignatureChecks}
+    (before : fork < .pq) (state : BeaconState preset fork) (body : BeaconBlockBody preset fork)
+    (index : ValidatorIndex) (proposer : Validator) :
+    randaoRevealValid config checks state body index proposer = (do
+      let domain ← liftAccessor (getDomain config state DOMAIN_RANDAO)
+      let signingRoot ← liftSsz (computeSigningRoot (getCurrentEpoch state) domain)
+      return checks.verify proposer.pubkey (packBytes signingRoot) (body.randaoReveal before)) := by
+  simp only [randaoRevealValid, before, ↓reduceDIte]
+
+/-- From PQ the reveal opens the leaf of the slot of the state under the proposer's VRF root. -/
+theorem randaoRevealValid_of_pq_le {config : Config} {checks : SignatureChecks}
+    (pq : .pq ≤ fork) (state : BeaconState preset fork) (body : BeaconBlockBody preset fork)
+    (index : ValidatorIndex) (proposer : Validator) :
+    randaoRevealValid config checks state body index proposer =
+      .ok (isValidVrfProof (getValidatorVrfRoot state (Nat.le_trans (by decide) pq) index) state.slot (body.vrfReveal pq)) := by
+  have notBefore : ¬fork < .pq := Nat.not_lt.mpr pq
+  simp only [randaoRevealValid, notBefore, ↓reduceDIte]
+  rfl
+
+/-- From PQ the new mix is the SHA-256 hash of the mix, the revealed secret and the RANDAO domain.
+-/
+theorem mixReveal_of_pq_le (pq : .pq ≤ fork) (body : BeaconBlockBody preset fork) (mix : Bytes32) :
+    body.mixReveal mix = Cryptography.Hash.Sha256.hash32
+      (packBytes mix ++ packBytes (body.vrfReveal pq)[0] ++ packBytes DOMAIN_RANDAO) := by
+  have notBefore : ¬fork < .pq := Nat.not_lt.mpr pq
+  simp only [BeaconBlockBody.mixReveal, notBefore, ↓reduceDIte]
 
 theorem sameSizes_processRandao {config : Config} {checks : SignatureChecks}
     {state after : BeaconState preset fork} {body : BeaconBlockBody preset fork}
@@ -426,13 +448,16 @@ theorem isValidIndexedAttestation_reject_of_pq {config : Config} {checks : Signa
 
 /-- A header signature passes when the key signs the header in the epoch of its slot. -/
 theorem checkHeaderSignature_ok {config : Config} {checks : SignatureChecks}
-    {state : BeaconState preset fork} {pubkey : BLSPubkey} {signed : SignedBeaconBlockHeader}
+    {state : BeaconState preset fork} {pubkey : BLSPubkey} {signed : SignedBeaconBlockHeader fork}
     {u : Unit} (computed : checkHeaderSignature config checks state pubkey signed = .ok u) :
     ∃ domain signingRoot,
       getDomain config state DOMAIN_BEACON_PROPOSER
           (some (computeEpochAtSlot preset signed.message.slot)) = .ok domain ∧
       computeSigningRoot signed.message domain = .ok signingRoot ∧
-      checks.verify pubkey (packBytes signingRoot) signed.signature = true := by
+      (if pq : .pq ≤ fork then
+        checks.xmssVerify (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq)
+          signed.message.proposerIndex) signingRoot (signed.xmssSignature pq)
+       else checks.verify pubkey (packBytes signingRoot) (signed.signature (Nat.lt_of_not_le pq))) = true := by
   simp only [checkHeaderSignature, bind_ok_iff, ensure_ok_iff, liftAccessor_ok,
     liftSsz_ok] at computed
   obtain ⟨domain, domainOk, signingRoot, rootOk, verified⟩ := computed
@@ -440,7 +465,7 @@ theorem checkHeaderSignature_ok {config : Config} {checks : SignatureChecks}
 
 /-- The values that a successful proposer slashing computes, each with its fact, in order. -/
 structure ProposerSlashingRun (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset fork) (slashing : ProposerSlashing) where
+    (state : BeaconState preset fork) (slashing : ProposerSlashing fork) where
   /-- The record of the proposer of the two headers. -/
   proposer : Validator
   /-- The state after the proposer is slashed. -/
@@ -467,13 +492,13 @@ structure ProposerSlashingRun (config : Config) (checks : SignatureChecks)
 
 /-- The result of a successful proposer slashing. -/
 abbrev ProposerSlashingRun.result {config : Config} {checks : SignatureChecks}
-    {state : BeaconState preset fork} {slashing : ProposerSlashing}
+    {state : BeaconState preset fork} {slashing : ProposerSlashing fork}
     (run : ProposerSlashingRun config checks state slashing) : BeaconState preset fork :=
   run.next
 
 /-- The steps of a successful proposer slashing, in order. -/
 theorem processProposerSlashing_steps {config : Config} {checks : SignatureChecks}
-    {state after : BeaconState preset fork} {slashing : ProposerSlashing}
+    {state after : BeaconState preset fork} {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks state slashing = .ok after) :
     ∃ run : ProposerSlashingRun config checks state slashing, after = run.result := by
   simp only [processProposerSlashing, bind_ok_iff, ensure_ok_iff, liftAccessor_ok] at computed
@@ -483,7 +508,7 @@ theorem processProposerSlashing_steps {config : Config} {checks : SignatureCheck
 
 /-- A valid proposer slashing gives the state that slashing its proposer gives. -/
 theorem slashValidator_of_processProposerSlashing {config : Config} {checks : SignatureChecks}
-    {state after : BeaconState preset fork} {slashing : ProposerSlashing}
+    {state after : BeaconState preset fork} {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks state slashing = .ok after) :
     slashValidator config state slashing.signedHeader1.message.proposerIndex = .ok after := by
   obtain ⟨run, rfl⟩ := processProposerSlashing_steps computed
@@ -491,14 +516,14 @@ theorem slashValidator_of_processProposerSlashing {config : Config} {checks : Si
 
 /-- A valid proposer slashing slashes its proposer. -/
 theorem processProposerSlashing_slashed {config : Config} {checks : SignatureChecks}
-    {state after : BeaconState preset fork} {slashing : ProposerSlashing}
+    {state after : BeaconState preset fork} {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks state slashing = .ok after) :
     slashedFlag after slashing.signedHeader1.message.proposerIndex = .ok true := by
   have slashed := slashValidator_of_processProposerSlashing computed
   exact (slashValidator_slashedFlag slashed).1
 
 theorem sameSizes_processProposerSlashing {config : Config} {checks : SignatureChecks}
-    {state after : BeaconState preset fork} {slashing : ProposerSlashing}
+    {state after : BeaconState preset fork} {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks state slashing = .ok after) :
     SameSizes state after := by
   have slashed := slashValidator_of_processProposerSlashing computed
@@ -506,7 +531,7 @@ theorem sameSizes_processProposerSlashing {config : Config} {checks : SignatureC
 
 /-- A valid proposer slashing changes no slashed flag at a position other than its proposer's. -/
 theorem slashedFlagAt_processProposerSlashing {config : Config} {checks : SignatureChecks}
-    {state after : BeaconState preset fork} {slashing : ProposerSlashing}
+    {state after : BeaconState preset fork} {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks state slashing = .ok after) (position : Nat)
     (other : slashing.signedHeader1.message.proposerIndex.toNat ≠ position) :
     slashedFlagAt after position = slashedFlagAt state position := by

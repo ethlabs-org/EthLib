@@ -301,9 +301,9 @@ theorem getFlagIndexDeltas_getD {altair : .altair ≤ fork}
     simp only [Array.getD_eq_getD_getElem?, small] at unset
     refine ⟨base, baseOk, fun present => ?_, fun absent => ?_⟩
     -- A participant's reward and penalty are the merged theorems on the set flag.
-    · obtain ⟨base', leak, baseOk', leakOk, reward⟩ :=
-        getFlagIndexDeltas_reward indexable whole participatingOk balanceOk totalOk baseTotalOk
-          present
+    · obtain ⟨baseTotal', base', leak, baseTotalOk', baseOk', leakOk, reward⟩ :=
+        getFlagIndexDeltas_reward indexable whole participatingOk balanceOk totalOk present
+      obtain rfl : baseTotal' = baseTotal := Except.ok.inj (baseTotalOk'.symm.trans baseTotalOk)
       obtain rfl : base' = base := Except.ok.inj (baseOk'.symm.trans baseOk)
       have penalty := getFlagIndexDeltas_present whole participatingOk present
         (by rw [small]; exact inside)

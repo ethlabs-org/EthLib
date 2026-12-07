@@ -3,7 +3,6 @@ module
 public import EthLib.Consensus.Participation
 public import EthLib.Consensus.Reserve
 public import EthLib.Consensus.Transition.EpochJustification
-public import EthLib.Consensus.Reserve
 
 /-!
 # `Consensus.Transition.EpochRewards`
