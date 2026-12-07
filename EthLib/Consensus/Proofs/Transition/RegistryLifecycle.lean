@@ -170,9 +170,11 @@ end RegistryLifecycle
 
 It is at least as long.
 
-Each existing validator with an assigned exit remains at its index, with its assigned epochs
-unchanged. Unlike `RegistryLifecycle`, it holds for every epoch stage at PQ, where the refill and
-admission write the activation of validators that have no exit. -/
+Each existing validator with an assigned exit remains at its index, with its epochs unchanged.
+
+Unlike `RegistryLifecycle`, it holds for every epoch stage at PQ.
+
+There the refill and admission write the activation only of validators that have no exit. -/
 structure FiniteExitLifecycle {fork' : Base.Fork} (state : BeaconState preset fork)
     (after : BeaconState preset fork') : Prop where
   size_le : state.validators.data.size ≤ after.validators.data.size
@@ -951,9 +953,14 @@ theorem registryLifecycle_processBlock (beforePq : fork < .pq)
 
 It is at least as long.
 
-Each existing validator remains at its index, and one with an assigned activation keeps its
-assigned epochs. Unlike `RegistryLifecycle`, it holds for every block at PQ, where a full exit
-from the reserve sets the exit epoch again, but only of a validator with no activation. -/
+Each existing validator remains at its index.
+
+One with an assigned activation keeps its assigned epochs.
+
+Unlike `RegistryLifecycle`, it holds for every block at PQ.
+
+There a reserve exit can set an exit epoch again, but only of a validator with no activation epoch.
+-/
 structure ActivatedLifecycle {fork' : Base.Fork} (state : BeaconState preset fork)
     (after : BeaconState preset fork') : Prop where
   size_le : state.validators.data.size ≤ after.validators.data.size
