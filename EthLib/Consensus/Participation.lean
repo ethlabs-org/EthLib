@@ -94,6 +94,12 @@ def setOrAppendRooted {switch : Base.Fork} {α : Type} {codec : SszType α} {lim
   else if inside : index.toNat < list.data.size then .ok (list.set index.toNat value inside)
   else .error (.indexOutOfRange index)
 
+/-- PQ top-N: add inactive stake for the base reward only, not for flag participation. -/
+def baseRewardBalance (state : BeaconState preset fork) (active : Gwei) :
+    Except AccessorError Gwei := do
+  if .pq ≤ fork then liftArith (addChecked active (← getTotalInactiveSetBalance state))
+  else pure active
+
 /-- From Altair: the base reward of one increment of effective balance.
 
 The caller reads the total active balance from the state once, and passes it. -/
@@ -215,9 +221,7 @@ def payloadMatches (state : BeaconState preset fork) (gloas : .glamsterdam ≤ f
   -- Its head may then be older than the parent.
   --
   -- The bit read is then that of the latest block at or before the slot of the vote.
-  let blockSlot ← if .pq ≤ fork then getLatestBlockSlot state data.slot parentSlot
-    else pure parentSlot
-  let position := (blockSlot % preset.SLOTS_PER_HISTORICAL_ROOT).toNat
+  let position := (parentSlot % preset.SLOTS_PER_HISTORICAL_ROOT).toNat
   let some available := (state.executionPayloadAvailability gloas).bits[position]?
     | throw (.bitOutOfRange position)
   return data.index == if available then 1 else 0

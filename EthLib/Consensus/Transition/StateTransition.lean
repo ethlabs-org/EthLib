@@ -122,6 +122,8 @@ def processEpochAltair (config : Config) (checks : SignatureChecks)
   -- Then the inactivity scores, then the rewards and penalties of the participation flags.
   let state ← processInactivityUpdates config state altair
   let state ← processRewardsAndPenalties config state
+  -- PQ top-N: the paid inactive set uses the flags of the previous epoch.
+  let state ← if pq : .pq ≤ fork then processInactiveSetRewards config state pq else pure state
   -- Then the registry updates and the slashings.
   let state ← processRegistryUpdates config state
   let state ← processSlashings state

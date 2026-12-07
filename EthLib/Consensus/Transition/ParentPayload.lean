@@ -214,7 +214,11 @@ def processParentRequests (config : Config) (checks : SignatureChecks)
   -- The deposit requests run next, then the withdrawal and consolidation requests.
   --
   -- They run at the slot of the new block, not that of the parent.
-  let state ← requests.deposits.data.foldlM (processDepositRequest · electra ·) state
+  -- PQ top-N ignores deposits by parent epoch, including them only for a pre-fork parent.
+  let deposits := if .pq ≤ fork &&
+      config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset state.latestBlockHeader.slot then #[]
+    else requests.deposits.data
+  let state ← deposits.foldlM (processDepositRequest · electra ·) state
   let state ← requests.withdrawals.data.foldlM (processWithdrawalRequest config · electra ·) state
   let state ←
     requests.consolidations.data.foldlM (processConsolidationRequest config · electra ·) state

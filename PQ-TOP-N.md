@@ -13,7 +13,10 @@ The keys are not part of the proof bytes.
 EthLib's `EthLib/Consensus/Xmss.lean` defines `XMSS_SIGNATURE_SIZE` as 1556 bytes.
 `XMSS_SIGNATURE_SIZE_toNat_eq_signatureByteCount` proves equality to the pinned leanVM codec's byte count.
 The mismatch also affects single signatures and the SSZ containers that carry them.
-Changing only the aggregate byte limit cannot give wire parity.
+This branch keeps EthLib's 1556-byte signatures and its codec theorems.
+The proof cap is 1024 signatures at that width.
+Parity with `225c0a0bb` covers non-signature behavior only.
+Wire parity waits for the reference spec to update py-lean-pq.
 
 ## Fork cap
 

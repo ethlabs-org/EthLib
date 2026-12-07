@@ -303,9 +303,10 @@ def processAttestationAltair (config : Config) (checks : SignatureChecks)
       else state.previousEpochParticipation altair
     -- Each attester gets the flags it earned, and the numerator `n` sums the rewards of new flags.
     let total ← liftAccessor (getTotalActiveBalance state)
+    let rewardTotal ← liftAccessor (baseRewardBalance state total)
     let attesters ← liftAccessor (getAttestingIndices config state attestation)
     let (updated, numerator) ←
-      attesters.foldlM (addAttesterFlags state total earned) (participation, 0)
+      attesters.foldlM (addAttesterFlags state rewardTotal earned) (participation, 0)
     let state := setEpochParticipation state current updated
     -- `d = floor((WEIGHT_DENOMINATOR - PROPOSER_WEIGHT) * WEIGHT_DENOMINATOR / PROPOSER_WEIGHT)`.
     --
@@ -498,7 +499,7 @@ def topUpRefused (state : BeaconState preset fork) (index : ValidatorIndex)
 
 From PQ they hold its VRF root.
 
-For a legacy deposit they hold an exit now and a withdrawal after the least delay, without churn.
+Every new PQ validator exits now and can withdraw after the least delay, without churn.
 
 A withdrawable epoch past `2^64` never occurs, since the deposit checks it first. -/
 def depositExtras (config : Config) (state : BeaconState preset fork) (deposit : PendingDeposit) :
@@ -508,18 +509,17 @@ def depositExtras (config : Config) (state : BeaconState preset fork) (deposit :
     -- The exit is the current epoch `e`, and the withdrawal `e + D` for the least delay `D`.
     let epoch := getCurrentEpoch state
     let delay := config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
-    if legacy : isLegacyPubkey deposit.pubkey.bytes = true ∧
-        epoch.toNat + delay.toNat < 2 ^ 64 then
+    if fits : epoch.toNat + delay.toNat < 2 ^ 64 then
       ⟨vrfRoot, epoch, epoch + delay, by
-        rw [UInt64.le_iff_toNat_le, UInt64.toNat_add, Nat.mod_eq_of_lt legacy.2]
+        rw [UInt64.le_iff_toNat_le, UInt64.toNat_add, Nat.mod_eq_of_lt fits]
         omega⟩
     else { DepositExtras.none with vrfRoot }
   else .none
 
-/-- From PQ: the check that the withdrawable epoch of a legacy deposit's validator fits 64 bits. -/
+/-- From PQ: the check that the new validator's withdrawable epoch fits 64 bits. -/
 def checkDepositExtras (config : Config) (state : BeaconState preset fork)
-    (deposit : PendingDeposit) : Except TransitionError Unit :=
-  if .pq ≤ fork ∧ isLegacyPubkey deposit.pubkey.bytes = true then
+    (_deposit : PendingDeposit) : Except TransitionError Unit :=
+  if .pq ≤ fork then
     discard <| liftAccessor (liftArith
       (addChecked (getCurrentEpoch state) config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
   else pure ()

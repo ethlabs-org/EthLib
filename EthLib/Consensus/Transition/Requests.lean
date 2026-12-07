@@ -105,6 +105,13 @@ def processWithdrawalRequest (config : Config) (state : BeaconState preset fork)
   unless hasExecutionWithdrawalCredential validator &&
       credentialAddress validator.withdrawalCredentials == request.sourceAddress do
     return state
+  -- PQ top-N: an inactive validator has no slashable duties or exit churn.
+  let epoch := getCurrentEpoch state
+  if .pq ≤ fork && isInInactiveSet validator epoch then
+    if fullExit then
+      return ← liftAccessor (state.setValidator index { validator with
+        exitEpoch := epoch, withdrawableEpoch := epoch })
+    return state
   -- It is active, its exit epoch is `FAR_FUTURE_EPOCH`, and it has been active long enough.
   unless ← canRequest config state validator do return state
   -- The amount `p` of its partial withdrawals that already wait.

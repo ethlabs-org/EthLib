@@ -267,18 +267,16 @@ end Layout
 
 /-! ## The checks with leanVM's verification -/
 
-/-- The checks with leanVM's leanXMSS verification of signatures, and a given check of proofs. -/
-def XMSSChecks.leanVM (verifyAggregates : Array XMSSAggregateStatement → ByteArray → Bool) :
-    XMSSChecks where
+/-- The concatenation checks with leanVM's single-signature verifier. -/
+def XMSSChecks.leanVM : XMSSChecks where
   verify key message signature :=
     Xmss.verify key.toLeanVM (xmssMessageOf message) signature.toLeanVM
-  verifyAggregates := verifyAggregates
 
 /-- The signature check with leanVM's verification is leanVM's verification of the same bytes. -/
 theorem XMSSChecks.leanVM_verify
-    (verifyAggregates : Array XMSSAggregateStatement → ByteArray → Bool) (key : XMSSPubkey)
+    (key : XMSSPubkey)
     (message : Bytes32) (signature : XMSSSignature) :
-    (XMSSChecks.leanVM verifyAggregates).verify key message signature =
+    XMSSChecks.leanVM.verify key message signature =
       Xmss.verify key.toLeanVM (xmssMessageOf message) signature.toLeanVM := by
   -- Unfold the checks only: reducing the verification itself would evaluate the scheme.
   simp only [XMSSChecks.leanVM]
@@ -314,7 +312,8 @@ theorem XMSSChecks.not_aggregateSoundOn_acceptAll (signed : XMSSPubkey → Bytes
     ¬XMSSChecks.acceptAll.AggregateSoundOn (fun _ => True) signed :=
   -- The checks accept a proof of the one statement that this key signed this message.
   fun sound =>
-    unsigned (sound #[⟨#[key], message⟩] .empty trivial rfl ⟨#[key], message⟩ (by simp) key
+    unsigned (sound #[⟨#[key], message⟩] ⟨Array.replicate XMSS_SIGNATURE_SIZE.toNat 0⟩
+      trivial (by rfl) ⟨#[key], message⟩ (by simp) key
       (by simp))
 
 /-! ## The assumption on the check of signatures -/

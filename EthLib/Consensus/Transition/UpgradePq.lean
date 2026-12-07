@@ -54,14 +54,35 @@ def validatorPqData (pre : BeaconState preset .hegota) :
 def computeValidators (config : Config) (pre : BeaconState preset .hegota) :
     Except TransitionError (Array Validator) := do
   let epoch := getCurrentEpoch pre
+  let registered := validatorPqData pre
+  -- PQ fork.md, compute_validators: rank registered active validators, exiting first.
+  let candidates := pre.validators.data.toList.zipIdx.filter fun (v, i) =>
+    registered.contains i.toUInt64 && isActiveValidator v epoch
+  let ranked := candidates.mergeSort fun (a, i) (b, j) =>
+    if (a.exitEpoch == FAR_FUTURE_EPOCH) != (b.exitEpoch == FAR_FUTURE_EPOCH) then
+      a.exitEpoch != FAR_FUTURE_EPOCH
+    else if a.effectiveBalance != b.effectiveBalance then a.effectiveBalance > b.effectiveBalance
+    else i ≤ j
+  let signers := (ranked.take config.MAX_ACTIVE_VALIDATORS.toNat).foldl
+    (fun (s : Std.TreeSet Nat) entry => s.insert entry.2) {}
   pre.validators.data.mapIdxM fun position validator => do
     let index ← liftAccessor (liftArith (ofNatChecked position))
-    match (validatorPqData pre)[index]? with
+    -- Test the pre-fork credentials and exit epoch, before migrating either key.
+    let inactive := validator.exitEpoch == FAR_FUTURE_EPOCH &&
+      hasExecutionWithdrawalCredential validator && !signers.contains position &&
+      (registered.contains index || isActiveValidator validator epoch)
+    let staying := if inactive then
+        { validator with
+          activationEpoch := FAR_FUTURE_EPOCH
+          exitEpoch := FAR_FUTURE_EPOCH
+          withdrawableEpoch := FAR_FUTURE_EPOCH }
+      else validator
+    match registered[index]? with
     | some pqData =>
       -- A validator that registered takes its keys, and keeps its epochs.
       --
       -- Its 48-byte key becomes the request form of its leanXMSS key.
-      return { validator with
+      return { staying with
         pubkey := requestPubkey ⟨pqKey pqData⟩
         xmssPubkey := ⟨pqKey pqData⟩
         vrfRoot := pqVrfRoot pqData }
@@ -80,12 +101,12 @@ def computeValidators (config : Config) (pre : BeaconState preset .hegota) :
           let late ← liftAccessor (liftArith
             (addChecked epoch config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY))
           pure (min validator.withdrawableEpoch late)
-      return { validator with
+      return { staying with
         pubkey := requestPubkey (computeLegacyXmssPubkey validator.pubkey.bytes)
         xmssPubkey := computeLegacyXmssPubkey validator.pubkey.bytes
         vrfRoot := computeLegacyVrfRoot validator.pubkey.bytes
-        exitEpoch := min validator.exitEpoch epoch
-        withdrawableEpoch }
+        exitEpoch := if inactive then FAR_FUTURE_EPOCH else min validator.exitEpoch epoch
+        withdrawableEpoch := if inactive then FAR_FUTURE_EPOCH else withdrawableEpoch }
 
 /-- The pending deposits of a Heze state, given its validators with their PQ keys.
 

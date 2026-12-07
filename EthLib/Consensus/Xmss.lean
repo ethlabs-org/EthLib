@@ -64,34 +64,58 @@ structure XMSSAggregateStatement where
   message : Bytes32
   deriving DecidableEq, Repr
 
+/-- PQ `stark_verify_aggregates` at c7b5adfea: read signatures in statement and key order. -/
+def verifyConcatenatedSignatures (verify : XMSSPubkey → Bytes32 → XMSSSignature → Bool)
+    (statements : Array XMSSAggregateStatement) (proof : ByteArray) : Bool := Id.run do
+  let width := XMSS_SIGNATURE_SIZE.toNat
+  let count := statements.foldl (fun n s => n + s.pubkeys.size) 0
+  if proof.size != count * width then return false
+  let mut offset := 0
+  for statement in statements do
+    for key in statement.pubkeys do
+      let bytes := proof.data.extract offset (offset + width)
+      if h : bytes.size = XMSS_SIGNATURE_SIZE.toNat then
+        unless verify key statement.message ⟨bytes, h⟩ do return false
+      else return false
+      offset := offset + width
+  return true
+
+/-- PQ `stark_prove_aggregates`: reject a missing or surplus signature group or signature. -/
+def proveConcatenatedSignatures (statements : Array XMSSAggregateStatement)
+    (signatures : Array (Array XMSSSignature)) : Option ByteArray := do
+  guard (statements.size == signatures.size)
+  let mut proof := ByteArray.empty
+  for statement in statements, group in signatures do
+    guard (statement.pubkeys.size == group.size)
+    for signature in group do
+      proof := proof ++ ⟨signature.toArray⟩
+  return proof
+
+/-- PQ `stark_merge_proofs`: keep the order and multiplicity of the input proofs. -/
+def mergeConcatenatedProofs (proofs : Array ByteArray) : ByteArray :=
+  proofs.foldl (· ++ ·) .empty
+
 /-- The checks of leanXMSS signatures and of their STARK proofs, which the beacon chain runs. -/
 structure XMSSChecks where
   /-- Whether a signature is one of a message by a key, at the leaf that the signature carries.
 
   It accepts any leaf: a rule that restricts the leaf checks it apart. -/
   verify : XMSSPubkey → Bytes32 → XMSSSignature → Bool
-  /-- Whether the bytes of a proof prove a signature for each statement and each of its keys.
 
-  Each such signature should be one of the message of its statement.
-
-  A STARK proves a set of claims of keys on messages, so the order and repeats may not matter.
-
-  The structure does not tie this check to the first. -/
-  verifyAggregates : Array XMSSAggregateStatement → ByteArray → Bool
+/-- PQ top-N: the only cryptographic check in an aggregate is that of each signature. -/
+def XMSSChecks.verifyAggregates (checks : XMSSChecks) := verifyConcatenatedSignatures checks.verify
 
 /-- Checks that reject every signature and every proof.
 
 A chain before PQ carries no leanXMSS signature, so its checks may reject them all. -/
 def XMSSChecks.rejectAll : XMSSChecks where
   verify _ _ _ := false
-  verifyAggregates _ _ := false
 
 /-- Checks that accept every signature and every proof.
 
 Test vectors use them for the cases that carry placeholder signatures and proofs. -/
 def XMSSChecks.acceptAll : XMSSChecks where
   verify _ _ _ := true
-  verifyAggregates _ _ := true
 
 /-- The leanXMSS steps of an honest node: it signs, proves signatures and merges STARK proofs.
 

@@ -104,6 +104,10 @@ def isActiveValidator (validator : Validator) (epoch : Epoch) : Bool :=
   -- `activation ≤ e < exit`, for the epoch `e`.
   validator.activationEpoch ≤ epoch && epoch < validator.exitEpoch
 
+/-- PQ top-N `is_in_inactive_set`: the validator is not yet active and has no exit. -/
+def isInInactiveSet (validator : Validator) (epoch : Epoch) : Bool :=
+  epoch < validator.activationEpoch && validator.exitEpoch == FAR_FUTURE_EPOCH
+
 variable {preset : Preset} {fork : Base.Fork}
 
 /-- The epoch of the slot of a state. -/
@@ -137,6 +141,20 @@ def getActiveValidatorIndicesChecked (state : BeaconState preset fork) (epoch : 
     Except AccessorError (List ValidatorIndex) :=
   liftArith ((state.validators.data.toList.zipIdx.filterMap fun (validator, position) =>
     if isActiveValidator validator epoch then some position else none).mapM ofNatChecked)
+
+/-- PQ top-N `get_inactive_set_indices`, in registry order. -/
+def getInactiveSetIndices (state : BeaconState preset fork) (epoch : Epoch) :
+    Except AccessorError (List ValidatorIndex) :=
+  liftArith ((state.validators.data.toList.zipIdx.filterMap fun (validator, position) =>
+    if isInInactiveSet validator epoch then some position else none).mapM ofNatChecked)
+
+/-- PQ top-N `get_total_inactive_set_balance` has no minimum of one increment. -/
+def getTotalInactiveSetBalance (state : BeaconState preset fork) : Except AccessorError Gwei := do
+  let epoch := getCurrentEpoch state
+  let total := state.validators.data.foldl (fun sum validator =>
+    if isInInactiveSet validator epoch then sum + validator.effectiveBalance.toNat else sum) 0
+  if 2 ^ 64 ≤ total then throw (.balanceOverflow total)
+  return total.toUInt64
 
 /-- The marks of the validators at some indices: one flag per validator of the registry.
 

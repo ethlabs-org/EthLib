@@ -340,12 +340,13 @@ A proof past the limit of a proof is an error.
 [eip-8530]: https://github.com/ethereum/EIPs/blob/94433ac718cc93de3a0cc1ce674c019ccd4d1d5f/EIPS/eip-8530.md#attestation-proofs
 -/
 def getAggregateStark (config : Config) (state : BeaconState preset fork) (pq : .pq ≤ fork)
-    (prover : XMSSProver) (aggregate : Attestation preset fork)
+    (_prover : XMSSProver) (aggregate : Attestation preset fork)
     (signatures : Array XMSSSignature) : Except ValidatorDutyError (AttestationProof preset) := do
   -- The statements that the signatures of the attesters of the aggregate prove.
   let statements ← (getAttestationStatements config state pq aggregate).mapError .transition
   -- One proof of the signatures, as those of one statement.
-  let proof := prover.proveAggregates statements #[signatures]
+  let some proof := proveConcatenatedSignatures statements #[signatures]
+    | throw .signatureCountMismatch
   -- It fits in the limit of a proof.
   if fits : proof.data.size ≤ preset.MAX_STARK_PROOF_SIZE.toNat then return ⟨proof.data, fits⟩
   else throw (.proofTooLarge proof.data.size preset.MAX_STARK_PROOF_SIZE.toNat)

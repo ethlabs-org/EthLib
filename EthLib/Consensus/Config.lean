@@ -235,6 +235,10 @@ structure Config extends Networking.Gossip.SubnetParameters where
 
   Such a validator exits at the fork, unless it could already withdraw earlier. -/
   UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY : Epoch
+  /-- PQ top-N: the number of registered active validators selected at the fork. -/
+  MAX_ACTIVE_VALIDATORS : UInt64
+  /-- PQ top-N: the divisor of the flag reward withheld from the inactive set. -/
+  INACTIVE_SET_REWARD_QUOTIENT : UInt64
   /-- From PQ: the time in a slot, in basis points, when the first aggregator stops collecting. -/
   AGGREGATION_CUTOFF_BPS : UInt64
   /-- From PQ: the time in a slot, in basis points, when the first aggregate is due. -/
@@ -350,6 +354,8 @@ def mainnet : Config where
   GAS_LIMIT_SCHEDULE := []
   CONFIRMATION_BYZANTINE_THRESHOLD := 25
   UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY := 2 ^ 14
+  MAX_ACTIVE_VALIDATORS := 2 ^ 14
+  INACTIVE_SET_REWARD_QUOTIENT := 10
   AGGREGATION_CUTOFF_BPS := 4000
   AGGREGATE_DUE_BPS_PQ := 6000
   AGGREGATOR_DELAY_BPS := 500

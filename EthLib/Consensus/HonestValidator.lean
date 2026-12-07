@@ -101,6 +101,8 @@ inductive ValidatorDutyError where
   | transition (error : TransitionError)
   /-- From PQ: a STARK proof has more bytes than the limit of a proof. -/
   | proofTooLarge (size limit : Nat)
+  /-- The signatures do not match the number of statements or keys. -/
+  | signatureCountMismatch
 
 /-- The code of an error at the C boundary, one for each constructor. -/
 def ValidatorDutyError.code : ValidatorDutyError → UInt32
@@ -120,6 +122,7 @@ def ValidatorDutyError.code : ValidatorDutyError → UInt32
   | .aggregateAtInfinity => 14
   | .transition _ => 15
   | .proofTooLarge .. => 16
+  | .signatureCountMismatch => 17
 
 /-- The message of an error, with the values that its check compared. -/
 instance : ToString ValidatorDutyError where
@@ -148,6 +151,7 @@ instance : ToString ValidatorDutyError where
     | .aggregateAtInfinity => "the aggregate signature is the point at infinity"
     | .transition error => s!"state transition: {error}"
     | .proofTooLarge size limit => s!"the proof of {size} bytes exceeds the limit {limit}"
+    | .signatureCountMismatch => "the signature counts do not match the statements"
 
 /-! ## Assignments -/
 

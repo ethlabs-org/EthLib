@@ -235,12 +235,13 @@ def idealFlagReward (state : BeaconState preset fork) (altair : .altair ≤ fork
     flagIndex.val.toUInt64 (getPreviousEpoch state))
   let participatingBalance ← liftAccessor (getTotalBalance state participating)
   let total ← liftAccessor (getTotalActiveBalance state)
+  let rewardTotal ← liftAccessor (baseRewardBalance state total)
   let increment := preset.EFFECTIVE_BALANCE_INCREMENT
   let zeros : Array Gwei := Array.replicate size 0
   -- The delta that the transition gives the validator as one that set the flag.
   --
   -- The balances are counted in increments, as the transition counts them.
-  let (rewards, _) ← addFlagDelta state flagIndex (Array.replicate size true) total
+  let (rewards, _) ← addFlagDelta state flagIndex (Array.replicate size true) rewardTotal
     (participatingBalance / increment) (total / increment) (zeros, zeros) index
   -- Its reward; a validator that set the flag pays no penalty for it.
   return rewards.getD index.toNat 0

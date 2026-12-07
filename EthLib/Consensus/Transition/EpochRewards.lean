@@ -323,12 +323,38 @@ def getFlagIndexDeltas (state : BeaconState preset fork) (altair : .altair ≤ f
     flagIndex.val.toUInt64 (getPreviousEpoch state))
   let participatingBalance ← liftAccessor (getTotalBalance state participating)
   let total ← liftAccessor (getTotalActiveBalance state)
+  let rewardTotal ← liftAccessor (baseRewardBalance state total)
   let increment := preset.EFFECTIVE_BALANCE_INCREMENT
   let zeros : Array Gwei := Array.replicate size 0
   -- Each eligible validator gets its reward or its penalty, with balances in whole increments.
   (← getEligibleValidatorIndices state).foldlM
-    (addFlagDelta state flagIndex (markIndices size participating) total
+    (addFlagDelta state flagIndex (markIndices size participating) rewardTotal
       (participatingBalance / increment) (total / increment)) (zeros, zeros)
+
+/-- PQ top-N `process_inactive_set_rewards`, after the ordinary attestation rewards. -/
+def processInactiveSetRewards (config : Config) (state : BeaconState preset fork)
+    (pq : .pq ≤ fork) : Except TransitionError (BeaconState preset fork) := do
+  if ← isInInactivityLeak state then return state
+  let epoch := getPreviousEpoch state
+  let active ← liftAccessor (getTotalActiveBalance state)
+  let rewardTotal ← liftAccessor (baseRewardBalance state active)
+  let increment := preset.EFFECTIVE_BALANCE_INCREMENT
+  let activeIncrements ← liftAccessor (liftArith (divChecked active increment))
+  let flags ← PARTICIPATION_FLAG_WEIGHTS.zipIdx.mapM fun (weight, i) => do
+    let participants ← liftAccessor (getUnslashedParticipatingIndices state
+      (Nat.le_trans (by decide) pq) i.toUInt64 epoch)
+    let balance ← liftAccessor (getTotalBalance state participants)
+    return (weight, balance / increment)
+  let indices ← liftAccessor (getInactiveSetIndices state epoch)
+  indices.foldlM (fun s i => do
+    let base ← liftAccessor (getBaseReward state rewardTotal i)
+    -- Round each flag down before adding, then subtract the withheld share.
+    let reward ← liftAccessor (liftArith (flags.foldlM (fun sum (weight, participating) => do
+      let numerator ← mulChecked (← mulChecked base weight) participating
+      let denominator ← mulChecked activeIncrements WEIGHT_DENOMINATOR
+      addChecked sum (← divChecked numerator denominator)) 0))
+    let withheld ← liftAccessor (liftArith (divChecked reward config.INACTIVE_SET_REWARD_QUOTIENT))
+    liftAccessor (increaseBalance s i (reward - withheld))) state
 
 /-- The sums of four lists of deltas, index by index, from left to right. -/
 def sumDeltas (first second third fourth : Array Gwei) : Except TransitionError (Array Gwei) :=

@@ -103,7 +103,7 @@ def updateRegistryEntryElectra (config : Config) (activationEpoch : Epoch)
     let validatorIndex ← liftAccessor (liftArith (ofNatChecked index))
     liftAccessor (initiateValidatorExit config state validatorIndex)
   -- Otherwise a validator eligible for activation is activated at the given epoch.
-  else if isEligibleForActivation state validator then
+  else if fork < .pq && isEligibleForActivation state validator then
     liftAccessor (state.setValidatorAt index { validator with activationEpoch })
   else return state
 
