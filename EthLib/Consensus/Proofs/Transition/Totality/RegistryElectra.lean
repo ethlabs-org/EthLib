@@ -105,6 +105,63 @@ private theorem churnQueue_exists_ok
       addChecked_of_lt sumFits, bind, Except.bind, pure, Except.pure]
     exact ⟨_, _, rfl⟩
 
+/-- From PQ the consolidation churn uses its own nonzero quotient, even for an empty refill. -/
+theorem pqConsolidationChurn_exists_ok {config : Config} {state : BeaconState preset fork}
+    (pq : .pq ≤ fork) (positive : config.DivisorsPositive)
+    (within : state.RegistryWithinLimit) (summed : effectiveBalanceSum state < 2 ^ 64) :
+    ∃ churn, getConsolidationChurnLimit config state = .ok churn ∧
+      churn.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) := by
+  obtain ⟨total, totalOk, _, upper⟩ := getTotalActiveBalance_exists_ok within summed
+  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
+  refine ⟨roundToIncrement preset (total / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT),
+    by simp only [getConsolidationChurnLimit, gloas, ↓reduceIte, totalOk, liftArith,
+    divChecked, positive.consolidationChurn, Except.mapError, bind, Except.bind, pure,
+    Except.pure], ?_⟩
+  rw [toNat_roundToIncrement, UInt64.toNat_div]
+  have := Nat.div_le_self total.toNat config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat
+  rcases upper with rfl | upper <;> omega
+
+/-- One PQ refill fits below the queue ceiling plus its balance in increments, plus one.
+
+The bound on the consolidation queue is the one carried by `RunBounded.consolidations`.
+No bound on its leftover churn is needed: the queue adds churn only when the amount exceeds it. -/
+theorem pqRefillReservation_total {config : Config} {state : BeaconState preset fork}
+    {electra : .pectra ≤ fork} {amount churn : Gwei} {ceiling : Nat}
+    (rate : getConsolidationChurnLimit config state = .ok churn)
+    (positive : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    (least : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ churn.toNat)
+    (opens : (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ ceiling)
+    (queued : (state.earliestConsolidationEpoch electra).toNat ≤ ceiling)
+    (room : ceiling + amount.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1 < 2 ^ 64)
+    (balanceRoom : amount.toNat + churn.toNat ≤ 2 ^ 64) :
+    ∃ after epoch, computeConsolidationEpochAndUpdateChurn config state electra amount =
+      .ok (after, epoch) ∧ epoch.toNat ≤
+        ceiling + amount.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1 := by
+  let first := ((getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat).toUInt64
+  have fits := opens.trans_lt ((Nat.le_add_right ceiling _).trans_lt (Nat.lt_of_succ_lt room))
+  have value : first.toNat = (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat := by
+    change (_ % 2 ^ 64) = _
+    exact Nat.mod_eq_of_lt fits
+  have firstOk : computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first :=
+    computeActivationExitEpoch_ok_iff.mpr ⟨fits, value⟩
+  have openLe : (max (state.earliestConsolidationEpoch electra) first).toNat ≤ ceiling := by
+    rw [UInt64.toNat_max]; omega
+  have shares : amount.toNat / churn.toNat ≤ amount.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
+    Nat.div_le_div_left least positive
+  obtain ⟨epoch, left, placed⟩ := churnQueue_exists_ok
+    (earliestEpoch := state.earliestConsolidationEpoch electra) (firstEpoch := first)
+    (churnLeft := state.consolidationBalanceToConsume electra) (by omega) (by omega) balanceRoom
+  refine ⟨_, epoch, computeConsolidationEpochAndUpdateChurn_eq_result
+    { firstEpoch := first, firstEpochOk := firstOk, perEpochChurn := churn, perEpochChurnOk := rate,
+      epoch, left, placed }, ?_⟩
+  obtain ⟨_, spent, same | below⟩ := churnQueue_spend placed
+  · rw [same]
+    exact openLe.trans ((Nat.le_add_right ceiling _).trans (Nat.le_succ _))
+  · have := epochs_le_div_add_one (amount := amount.toNat)
+      (epochs := epoch.toNat - (max (state.earliestConsolidationEpoch electra) first).toNat)
+      positive least (by omega) below
+    omega
+
 /-- The churn of exits succeeds within the registry limit, with effective balances that fit.
 
 It is at least one increment, and at most the bound of the exit churn. -/
