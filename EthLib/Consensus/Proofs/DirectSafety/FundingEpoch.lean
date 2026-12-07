@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.DirectSafety.IntervalFunding
 import EthLib.Consensus.Proofs.DirectSafety.DepartureQueue
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaised
+import EthLib.Consensus.Proofs.Transition.EpochRewards
 import EthLib.Consensus.Proofs.Transition.Invariants
 
 /-!
@@ -161,11 +162,43 @@ private theorem funding_slashings {fork : Fork} {s t : BeaconState preset fork}
       (actualBalanceAt ⟨fork, t⟩ i - actualBalanceAt ⟨fork, s⟩ i)) ≤ balanceCredits s t at covered
     omega
 
+/-- Reserve rewards raise funding by at most their balance credits and keep the deposit carry. -/
+private theorem funding_reserve {fork : Fork} {s t : BeaconState preset fork}
+    (edge : EpochStage.Edge config checks .reserveRewards s t) :
+    fundedStake ⟨fork, t⟩ ≤ fundedStake ⟨fork, s⟩ + balanceCredits s t ∧
+      t.depositBalanceToConsume = s.depositBalanceToConsume := by
+  simp only [EpochStage.Edge] at edge
+  split at edge
+  · by_cases idle : getCurrentEpoch s = GENESIS_EPOCH ∨ isInInactivityLeak s = .ok true
+    · have same : s = t := by
+        unfold processReserveRewards at edge
+        split at edge
+        · exact Except.ok.inj edge
+        · rcases idle with genesis | leak
+          · contradiction
+          · rw [leak] at edge; exact Except.ok.inj edge
+      subst t; exact ⟨Nat.le_add_right _ _, rfl⟩
+    have kept := processReserveRewards_rel (fun a b => b.validators = a.validators ∧
+        b.slot = a.slot ∧ b.pendingConsolidations = a.pendingConsolidations ∧
+        b.depositBalanceToConsume = a.depositBalanceToConsume)
+      (fun _ => ⟨rfl, rfl, rfl, rfl⟩)
+      (fun one two => ⟨two.1.trans one.1, two.2.1.trans one.2.1,
+        two.2.2.1.trans one.2.2.1, two.2.2.2.trans one.2.2.2⟩)
+      (fun ok => by
+        obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp ok
+        exact ⟨rfl, rfl, rfl, rfl⟩) edge
+    refine ⟨funding_kept_prefix _ (congrArg (·.data.size) kept.1)
+      (.of_data (congrArg (·.data) kept.1)) kept.2.1 kept.2.2.1
+      (fun i _ => by simp only [effectiveAt, kept.1]) ?_, kept.2.2.2⟩
+    exact coverage_event_sum (⟨.rewards, ⟨fork, s⟩, ⟨fork, t⟩, 0, 0⟩ : BalanceEvent preset)
+      s.validators.data.size false
+  · subst t; exact ⟨Nat.le_add_right _ _, rfl⟩
+
 /-- A stage that keeps the validators, the balances, the slot and the queue keeps the funding. -/
 private theorem funding_stage {fork : Fork} {k : EpochStage} {s t : BeaconState preset fork}
     (edge : EpochStage.Edge config checks k s t)
-    (other : k ≠ .rewards ∧ k ≠ .registry ∧ k ≠ .slashings ∧ k ≠ .pendingDeposits ∧
-      k ≠ .pendingConsolidations ∧ k ≠ .effectiveBalances) :
+    (other : k ≠ .rewards ∧ k ≠ .reserveRewards ∧ k ≠ .registry ∧ k ≠ .slashings ∧
+      k ≠ .pendingDeposits ∧ k ≠ .pendingConsolidations ∧ k ≠ .effectiveBalances) :
     fundedStake ⟨fork, t⟩ = fundedStake ⟨fork, s⟩ :=
   have kept := edge.records other
   funding_same kept.1 kept.2.1 kept.2.2.2.2 kept.2.2.1
@@ -179,11 +212,13 @@ From Electra they also include the pending deposits and the consolidations.
 The stages before pending deposits change the funding by at most the credits they record.
 
 From Electra the pending deposits and consolidations then change it by at most a cap. -/
-theorem funding_before_of {fork : Fork} {s t : BeaconState preset fork}
+private theorem funding_before_stages {fork : Fork} {s t : BeaconState preset fork}
     (potential : BeaconState preset fork → Nat) {cap : Nat}
     (ordinary : ∀ {k a b}, EpochStage.Edge config checks k a b →
-      k ≠ .rewards ∧ k ≠ .registry ∧ k ≠ .slashings ∧ k ≠ .pendingDeposits ∧
+      k ≠ .rewards ∧ k ≠ .reserveRewards ∧ k ≠ .registry ∧ k ≠ .slashings ∧ k ≠ .pendingDeposits ∧
         k ≠ .pendingConsolidations ∧ k ≠ .effectiveBalances → potential b = potential a)
+    (reserve : ∀ {a b}, EpochStage.Edge config checks .reserveRewards a b →
+      potential b ≤ potential a + balanceCredits a b)
     (rewards : ∀ {a b events}, processRewardsAndPenalties config a = .ok b →
       replayRewards (config := config) (a, []) = .ok (b, events) →
       potential b ≤ potential a + (events.map fundingCredit).sum)
@@ -195,7 +230,7 @@ theorem funding_before_of {fork : Fork} {s t : BeaconState preset fork}
       s.validators.data.size ≤ a.validators.data.size → BalancesMatch a → ExitsOrdered a →
       ActivationExitOrder a → PendingConsolidationInvariant config a →
       processPendingBalances config checks a = .ok b →
-      ∃ deposited, processPendingDeposits config checks a electra = .ok deposited ∧
+      ∃ deposited, processPendingDepositsAtFork config checks a electra = .ok deposited ∧
         processPendingConsolidations deposited electra = .ok b ∧
         potential b + (b.depositBalanceToConsume electra).toNat ≤
           potential a + (a.depositBalanceToConsume electra).toNat + cap +
@@ -207,27 +242,26 @@ theorem funding_before_of {fork : Fork} {s t : BeaconState preset fork}
     (replayed : epochBalanceReplay (config := config) (checks := checks) s = .ok (t, events)) :
     potential t + fundingCarry ⟨fork, t⟩ ≤
       potential s + fundingCarry ⟨fork, s⟩ + cap + (events.map fundingCredit).sum := by
-  obtain ⟨reset, deposited, ⟨⟨justified, scored, rewarded, registered, slashed, justifiedOk,
-    scoredOk, rewardedOk, registeredOk, slashedOk, resetOk⟩, rewardEvents, limit, rewardReplay, _⟩,
+  obtain ⟨reset, deposited, epoch,
     depositedOk, consolidatedOk, equal⟩ := funding_epoch_site ok replayed
-  have stages : EpochPrefix config checks s reset :=
-    ⟨_, _, _, _, _, justifiedOk, scoredOk, rewardedOk, registeredOk, slashedOk, resetOk⟩
-  have trace := stages.trace
+  have trace := epoch.trace
   -- Justification, inactivity and the eth1 reset keep the funding, as epoch stages.
-  have justifiedFunding := ordinary justifiedOk ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
-  have scoredFunding := ordinary scoredOk ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
-  have rewardFunding := rewards rewardedOk rewardReplay
-  have scoredSlot : scored.slot = s.slot :=
-    (scoredOk.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.2.trans
-      (justifiedOk.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.2
-  have registryFunding := registry ((frame_processRewardsAndPenalties rewardedOk).slot.trans
-    scoredSlot) registeredOk
-  have registeredSize : registered.validators.data.size = s.validators.data.size := by
-    rw [(sameSizes_processRegistryUpdates registeredOk).1, processRewardsAndPenalties_frame
-      rewardedOk, (scoredOk.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).1,
-      (sameSizes_processJustificationAndFinalization justifiedOk).1]
-  have slashFunding := slashings registeredSize slashedOk
-  have resetFunding := ordinary resetOk ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
+  have justifiedFunding := ordinary epoch.justifiedOk
+    ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
+  have scoredFunding := ordinary epoch.scoredOk ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
+  have rewardFunding := rewards epoch.rewardedOk epoch.replay
+  have reserveFunding := reserve epoch.reservedOk
+  have reserveCredits := funding_reserve_balance epoch.reserveReplay
+  have scoredSlot := epoch.scoredOk.slot_eq.trans epoch.justifiedOk.slot_eq
+  have registryFunding := registry (epoch.reservedOk.slot_eq.trans
+    ((frame_processRewardsAndPenalties epoch.rewardedOk).slot.trans scoredSlot)) epoch.registeredOk
+  have registeredSize : epoch.registered.validators.data.size = s.validators.data.size := by
+    rw [(sameSizes_processRegistryUpdates epoch.registeredOk).1,
+      epoch.reservedOk.validators_eq ⟨nofun, nofun, nofun⟩, processRewardsAndPenalties_frame
+      epoch.rewardedOk, epoch.scoredOk.validators_eq ⟨nofun, nofun, nofun⟩,
+      (sameSizes_processJustificationAndFinalization epoch.justifiedOk).1]
+  have slashFunding := slashings registeredSize epoch.slashedOk
+  have resetFunding := ordinary epoch.resetOk ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
   rw [equal]
   simp only [List.map_append, List.sum_append, List.map_cons, List.map_nil, List.sum_cons,
     List.sum_nil, fundingCredit, Nat.add_zero]
@@ -240,19 +274,17 @@ theorem funding_before_of {fork : Fork} {s t : BeaconState preset fork}
     have resetActivation := kept (fun edge => edge.activationExitOrder) activation
     have resetPending := kept (fun edge => edge.pendingConsolidationInvariant) pending
     -- After justification, the stages up to the eth1 reset are mutator frames.
-    obtain ⟨carry, frame, resetMatch⟩ := funding_epoch_prefix electra
-      ⟨_, _, _, _, _, justifiedOk, scoredOk, rewardedOk, registeredOk, slashedOk, resetOk⟩ matched
+    obtain ⟨carry, frame, resetMatch⟩ := funding_epoch_prefix electra epoch.toEpochPrefix matched
     simp only [EpochStage.Edge, electra, ↓reduceDIte] at depositedOk consolidatedOk
     have resetOrder : ExitsOrdered reset := frame.exitsOrdered <| by
       simpa only [ExitsOrdered, (processJustificationAndFinalization_keeps
-        justifiedOk).2.2.2.2.2.1] using ordered
+        epoch.justifiedOk).2.2.2.2.2.1] using ordered
     have pendingOk : processPendingBalances config checks reset = .ok t := by
       simp only [processPendingBalances, electra, ↓reduceDIte, bind_ok_iff]
       exact ⟨deposited, depositedOk, consolidatedOk⟩
-    have justifiedSize : s.validators.data.size ≤ justified.validators.data.size := by
-      rw [(sameSizes_processJustificationAndFinalization justifiedOk).1]
-    have resetSlot : reset.slot = s.slot := frame.slot.trans
-      (justifiedOk.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.2
+    have justifiedSize : s.validators.data.size ≤ epoch.justified.validators.data.size := by
+      rw [(sameSizes_processJustificationAndFinalization epoch.justifiedOk).1]
+    have resetSlot : reset.slot = s.slot := frame.slot.trans epoch.justifiedOk.slot_eq
     obtain ⟨deposited', depositedOk', _, pendingFunding⟩ := pendingBound electra resetSlot
       (justifiedSize.trans frame.registryGrows) resetMatch resetOrder resetActivation
       resetPending pendingOk
@@ -271,6 +303,39 @@ theorem funding_before_of {fork : Fork} {s t : BeaconState preset fork}
     simp only [electra, ↓reduceDIte, List.map_nil, List.sum_nil, fundingCarry]
     omega
 
+/-- A potential unchanged by reserve rewards satisfies the same bound. -/
+theorem funding_before_of {fork : Fork} {s t : BeaconState preset fork}
+    (potential : BeaconState preset fork → Nat) {cap : Nat}
+    (ordinary : ∀ {k a b}, EpochStage.Edge config checks k a b →
+      k ≠ .rewards ∧ k ≠ .registry ∧ k ≠ .slashings ∧ k ≠ .pendingDeposits ∧
+        k ≠ .pendingConsolidations ∧ k ≠ .effectiveBalances → potential b = potential a)
+    (rewards : ∀ {a b events}, processRewardsAndPenalties config a = .ok b →
+      replayRewards (config := config) (a, []) = .ok (b, events) →
+      potential b ≤ potential a + (events.map fundingCredit).sum)
+    (registry : ∀ {a b}, a.slot = s.slot → processRegistryUpdates config a = .ok b →
+      potential b ≤ potential a)
+    (slashings : ∀ {a b}, a.validators.data.size = s.validators.data.size →
+      processSlashings a = .ok b → potential b ≤ potential a)
+    (pendingBound : ∀ {a b} (electra : .pectra ≤ fork), a.slot = s.slot →
+      s.validators.data.size ≤ a.validators.data.size → BalancesMatch a → ExitsOrdered a →
+      ActivationExitOrder a → PendingConsolidationInvariant config a →
+      processPendingBalances config checks a = .ok b →
+      ∃ deposited, processPendingDepositsAtFork config checks a electra = .ok deposited ∧
+        processPendingConsolidations deposited electra = .ok b ∧
+        potential b + (b.depositBalanceToConsume electra).toNat ≤
+          potential a + (a.depositBalanceToConsume electra).toNat + cap +
+            withdrawnConsolidationCredit ⟨.deposits, ⟨fork, a⟩, ⟨fork, deposited⟩, 0, 0⟩)
+    (matched : BalancesMatch s) (ordered : ExitsOrdered s)
+    (activation : ActivationExitOrder s) (pending : PendingConsolidationInvariant config s)
+    (ok : epochBeforePayments config checks s = .ok t)
+    (events : List (BalanceEvent preset))
+    (replayed : epochBalanceReplay (config := config) (checks := checks) s = .ok (t, events)) :
+    potential t + fundingCarry ⟨fork, t⟩ ≤
+      potential s + fundingCarry ⟨fork, s⟩ + cap + (events.map fundingCredit).sum :=
+  funding_before_stages potential (fun edge h => ordinary edge ⟨h.1, h.2.2⟩)
+    (fun edge => by rw [ordinary edge ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩]; omega)
+    rewards registry slashings pendingBound matched ordered activation pending ok events replayed
+
 private theorem funding_before {fork : Fork} {s t : BeaconState preset fork}
     (gloas : Bool) (flag : gloas = false → fork < .glamsterdam)
     (indexable : s.RegistryIndexable)
@@ -283,7 +348,8 @@ private theorem funding_before {fork : Fork} {s t : BeaconState preset fork}
     fundedStake ⟨fork, t⟩ + fundingCarry ⟨fork, t⟩ ≤
       fundedStake ⟨fork, s⟩ + fundingCarry ⟨fork, s⟩ + Apriori.depositCapFor config gloas +
         (events.map fundingCredit).sum :=
-  funding_before_of (fun a => fundedStake ⟨fork, a⟩) funding_stage
+  funding_before_stages (fun a => fundedStake ⟨fork, a⟩) funding_stage
+    (fun edge => (funding_reserve edge).1)
     (fun ok replayed => funding_rewards ok replayed)
     (fun _ ok => funding_registry ok)
     (fun {a _} size ok => funding_slashings (by
@@ -298,7 +364,7 @@ private theorem funding_before {fork : Fork} {s t : BeaconState preset fork}
 private theorem funding_late_of {fork : Fork} {s t : BeaconState preset fork}
     (potential : BeaconState preset fork → Nat)
     (ordinary : ∀ {k a b}, EpochStage.Edge config checks k a b →
-      k ≠ .rewards ∧ k ≠ .registry ∧ k ≠ .slashings ∧ k ≠ .pendingDeposits ∧
+      k ≠ .rewards ∧ k ≠ .reserveRewards ∧ k ≠ .registry ∧ k ≠ .slashings ∧ k ≠ .pendingDeposits ∧
         k ≠ .pendingConsolidations ∧ k ≠ .effectiveBalances → potential b = potential a)
     (trace : EpochTrace (EpochStage.action config checks)
       (EpochStage.stagesAfter .effectiveBalances) s t) :
@@ -317,10 +383,10 @@ private theorem funding_late_of {fork : Fork} {s t : BeaconState preset fork}
   simp only [fundingCarry, same.1, same.2]
 
 /-- Stage bounds on a potential give an epoch bound including carry and recorded credits. -/
-theorem funding_epoch_of {fork : Fork} {s t middle : BeaconState preset fork}
+private theorem funding_epoch_stages {fork : Fork} {s t middle : BeaconState preset fork}
     (potential : BeaconState preset fork → Nat) {cap : Nat}
     (ordinary : ∀ {k a b}, EpochStage.Edge config checks k a b →
-      k ≠ .rewards ∧ k ≠ .registry ∧ k ≠ .slashings ∧ k ≠ .pendingDeposits ∧
+      k ≠ .rewards ∧ k ≠ .reserveRewards ∧ k ≠ .registry ∧ k ≠ .slashings ∧ k ≠ .pendingDeposits ∧
         k ≠ .pendingConsolidations ∧ k ≠ .effectiveBalances → potential b = potential a)
     (beforeBound : ∀ {b} events, epochBeforePayments config checks s = .ok b →
       epochBalanceReplay (config := config) (checks := checks) s = .ok (b, events) →
@@ -348,9 +414,9 @@ theorem funding_epoch_of {fork : Fork} {s t middle : BeaconState preset fork}
   have updatedEdge := EpochStage.action_cases.mp updatedOk
   -- The payments write only the queues of builders, so they keep the potential and the carry.
   have paidPotential : potential paid = potential before :=
-    ordinary paidEdge ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
+    ordinary paidEdge ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
   have paidCarry := paidEdge.depositCarry nofun
-  have paidRecords := paidEdge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
+  have paidRecords := paidEdge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
   have beforeOk : epochBeforePayments config checks s = .ok before :=
     (epochBeforePayments_eq_run config checks s).trans (EpochTrace.run_ok_iff.mpr prefixTrace)
   -- The replay of the stages before the payments is unique, so it ends at `before`.
@@ -366,7 +432,7 @@ theorem funding_epoch_of {fork : Fork} {s t middle : BeaconState preset fork}
         by_cases justification : k = .justification
         · subst k
           obtain ⟨validators, balances, _⟩ :=
-            edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
+            edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
           simpa only [BalancesMatch, validators, balances] using (id : BalancesMatch a → _)
         · exact edge.balancesMatch_of_not_justification justification) matched
   have paidMatch : BalancesMatch paid := by
@@ -375,6 +441,27 @@ theorem funding_epoch_of {fork : Fork} {s t middle : BeaconState preset fork}
   have carry := updatedEdge.depositCarry nofun
   simp only [fundingCarry, carry, paidCarry] at late bound ⊢
   omega
+
+/-- Stage bounds on a potential give an epoch bound including carry and recorded credits. -/
+theorem funding_epoch_of {fork : Fork} {s t middle : BeaconState preset fork}
+    (potential : BeaconState preset fork → Nat) {cap : Nat}
+    (ordinary : ∀ {k a b}, EpochStage.Edge config checks k a b →
+      k ≠ .rewards ∧ k ≠ .registry ∧ k ≠ .slashings ∧ k ≠ .pendingDeposits ∧
+        k ≠ .pendingConsolidations ∧ k ≠ .effectiveBalances → potential b = potential a)
+    (beforeBound : ∀ {b} events, epochBeforePayments config checks s = .ok b →
+      epochBalanceReplay (config := config) (checks := checks) s = .ok (b, events) →
+      potential b + fundingCarry ⟨fork, b⟩ ≤ potential s + fundingCarry ⟨fork, s⟩ +
+        cap + (events.map fundingCredit).sum)
+    (effectiveBound : ∀ {a b}, BalancesMatch a →
+      processEffectiveBalanceUpdates a = .ok b → potential b ≤ potential a)
+    (matched : BalancesMatch s)
+    (ok : processEpoch config checks s = .ok t)
+    (events : List (BalanceEvent preset))
+    (replayed : epochBalanceReplay (config := config) (checks := checks) s = .ok (middle, events)) :
+    potential t + fundingCarry ⟨fork, t⟩ ≤
+      potential s + fundingCarry ⟨fork, s⟩ + cap + (events.map fundingCredit).sum :=
+  funding_epoch_stages potential (fun edge h => ordinary edge ⟨h.1, h.2.2⟩)
+    beforeBound effectiveBound matched ok events replayed
 
 /-- The epoch passes conserve funding apart from churn and the recorded external credits.
 
@@ -396,7 +483,7 @@ theorem funding_epoch {fork : Fork} {s t middle : BeaconState preset fork}
     fundedStake ⟨fork, t⟩ + fundingCarry ⟨fork, t⟩ ≤
       fundedStake ⟨fork, s⟩ + fundingCarry ⟨fork, s⟩ + Apriori.depositCapFor config gloas +
         (events.map fundingCredit).sum := by
-  apply funding_epoch_of (fun a => fundedStake ⟨fork, a⟩) funding_stage
+  apply funding_epoch_stages (fun a => fundedStake ⟨fork, a⟩) funding_stage
     (fun events ok replayed => funding_before gloas flag indexable delay matched ordered
       activation pending ok events replayed)
     (fun {a b} _ updatedEdge => ?_) matched ok events replayed

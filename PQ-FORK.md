@@ -44,3 +44,33 @@ From PQ, `getActiveValidatorIndices` and `getActiveValidatorIndicesChecked` use 
 - **Callers:** `SyncCommitteesReachable:34` passes the key hypothesis and must state it for the narrowed guard.
 - **Checks:** as above.
 - **Review:** pending an independent review.
+
+## Epoch funding: reserve payments and dispatched pending deposits (under review)
+
+- **Declarations:** `reservePaymentEvent`, `funding_reserve_balance`, `epochReplay_ordered_events`,
+  `epochReplay_events`, `epochReplay_rewards`, `funding_pending_balances` and `funding_before_of`.
+- **Before:** the replay logged reserve payments as `.rewards`. The eight-stage decomposition did
+  not include the reserve pass. Pending-deposit accounting named the default admission function.
+- **After:** `.rewards` excludes reserve payments. The nine-stage trace records the ordinary list,
+  then the ordered `.reserve` list from `reservePayments`, then the remaining events.
+  `reserveCredits_cover` bounds the actual balance gain by that reserve list. Ordinary issuance
+  excludes it; `otherCredit_split_reserve` separates it from the remaining credits without changing
+  total funding. Pending-deposit replay and the funding statement name `processPendingDepositsAtFork`.
+  Before PQ the reserve list is empty and `processPendingDepositsAtFork_of_before` recovers the
+  default endpoint. No bound on funded stake, carry, churn or withdrawn-source credit is relaxed.
+- **Reason:** at slot 23 of the ordered PQ replay on `b62c4125a`, ordinary rewards left validator
+  12 at 32,000,000,000 Gwei and reserve rewards raised it to 32,002,173,441 Gwei. Counting the
+  latter as ordinary issuance changes the ordinary projection by 2,173,441 Gwei. At PQ a new
+  deposit can enter through replacement or take a fast exit; default admission is not the endpoint.
+- **Callers:** `Apriori.Branch` reads both lists. `Apriori.Ceiling` projects only ordinary rewards
+  for its ordinary bound. `funding_before_of` and its private stage proof both name the dispatched
+  endpoint. `Apriori.Penalties` uses the public wrapper before Gloas. The producer migration spans
+  the replay, action correspondence, event bound, chain and numerical proofs (`IntervalFunding`
+  at `649037f3d`: lines 136, 764–767, 1566, 2815 and 3971–4640).
+- **Checks:** `ReservePayments` and the admission-independent `EpochPending` pass lemmas build.
+  Isolated checks cover the reserve source of the actual paid list, the positive event projection,
+  and empty lists before PQ, at genesis and during a leak. The PQ numerical proof is incomplete:
+  the old induction propagates activation ≤ exit even to newly rejected validators. The full caller
+  build stops in `Totality.RegistryLoad` and `ActiveKept` before reaching these modules.
+- **Review:** [Claude requested changes](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7495092612)
+  to the original accounting. The replacement needs genuine-import replay and independent review.

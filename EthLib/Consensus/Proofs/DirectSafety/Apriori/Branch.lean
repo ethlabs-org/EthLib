@@ -60,16 +60,15 @@ private theorem epochReplayAction_sources {f : Fork} {k : EpochStage}
       exact ⟨[], by simp, by simp, by simp, fun _ => by simp⟩
 
 /-- The replay of an epoch, from Altair, runs justification and inactivity, then the rewards. -/
-private theorem epochReplay_events_core {f : Fork} (altair : .altair ≤ f)
+theorem epochReplay_ordered_events {f : Fork} (altair : .altair ≤ f)
     {cached : BeaconState preset f} {post : BalanceReplay preset f}
     (trace : EpochTrace (epochReplayAction (config := config) (checks := checks))
       EpochStage.prefixStages (cached, []) post) :
-    ∃ just pass rewarded later, EpochStage.Edge config checks .justification cached just ∧
+    ∃ just pass rewarded reserved payments later, EpochStage.Edge config checks .justification cached just ∧
       EpochStage.Edge config checks .inactivity just pass ∧
       replayRewards (config := config) (pass, []) = .ok rewarded ∧
-      -- Its events are those of the rewards pass, replayed from the state after the score update.
-      post.2 = rewarded.2 ++ later ∧
-      -- They are followed by slashing, deposit and consolidation events only.
+      reservePayments reservePaymentEvent config rewarded.1 = .ok (reserved, payments) ∧
+      post.2 = rewarded.2 ++ payments ++ later ∧
       (∀ e ∈ later, e.source = .slashings ∨ e.source = .deposits ∨ e.source = .consolidations) ∧
       -- The rewards pass records reward, penalty and inactivity events only.
       (∀ e ∈ rewarded.2, e.source = .rewards ∨ e.source = .penalties ∨ e.source = .inactivity) ∧
@@ -79,6 +78,7 @@ private theorem epochReplay_events_core {f : Fork} (altair : .altair ≤ f)
   cases trace with | cons one trace =>
   cases trace with | cons two trace =>
   cases trace with | cons three trace =>
+  cases trace with | cons reserve trace =>
   cases trace with | cons four trace =>
   cases trace with | cons five trace =>
   cases trace with | cons six trace =>
@@ -94,13 +94,15 @@ private theorem epochReplay_events_core {f : Fork} (altair : .altair ≤ f)
   simp only [epochReplayAction] at three
   -- The rewards record rewards and penalties only.
   have sources := replayRewards_sources (by simp) three
+  simp only [epochReplayAction, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at reserve
+  obtain ⟨⟨reserved, payments⟩, paid, rfl⟩ := reserve
   obtain ⟨a4, e4, s4, c4⟩ := epochReplayAction_sources (by simp) four
   obtain ⟨a5, e5, s5, c5⟩ := epochReplayAction_sources (by simp) five
   obtain ⟨a6, e6, s6, c6⟩ := epochReplayAction_sources (by simp) six
   obtain ⟨a7, e7, s7, c7⟩ := epochReplayAction_sources (by simp) seven
   obtain ⟨a8, e8, s8, c8⟩ := epochReplayAction_sources (by simp) eight
-  refine ⟨just, pass, _, a4 ++ a5 ++ a6 ++ a7 ++ a8, justOk,
-    by simp only [EpochStage.Edge, altair, ↓reduceDIte]; exact passOk, three,
+  refine ⟨just, pass, _, reserved, payments, a4 ++ a5 ++ a6 ++ a7 ++ a8, justOk,
+    by simp only [EpochStage.Edge, altair, ↓reduceDIte]; exact passOk, three, paid,
     by rw [e8, e7, e6, e5, e4]; simp only [List.append_assoc], ?_, sources, ?_⟩
   · intro e member
     simp only [List.mem_append] at member
@@ -118,7 +120,7 @@ private theorem epochReplay_events_core {f : Fork} (altair : .altair ≤ f)
 
 Its events are those of the rewards pass, replayed from the state after the score update.
 
-They are followed by slashing, deposit and consolidation events only.
+They are followed by reserve, slashing, deposit and consolidation events only.
 
 The rewards pass records reward, penalty and inactivity events only. -/
 theorem epochReplay_events {f : Fork} (altair : .altair ≤ f)
@@ -129,12 +131,15 @@ theorem epochReplay_events {f : Fork} (altair : .altair ≤ f)
       EpochStage.Edge config checks .inactivity just pass ∧
       replayRewards (config := config) (pass, []) = .ok rewarded ∧
       post.2 = rewarded.2 ++ later ∧
-      (∀ e ∈ later, e.source = .slashings ∨ e.source = .deposits ∨ e.source = .consolidations) ∧
+      (∀ e ∈ later, e.source = .reserve ∨ e.source = .slashings ∨ e.source = .deposits ∨ e.source = .consolidations) ∧
       ∀ e ∈ rewarded.2, e.source = .rewards ∨ e.source = .penalties ∨ e.source = .inactivity := by
-  obtain ⟨just, pass, rewarded, later, justOk, passOk, replayed, split, laterSources,
-    rewardSources, -⟩ := epochReplay_events_core altair trace
-  exact ⟨just, pass, rewarded, later, justOk, passOk, replayed, split, laterSources,
-    rewardSources⟩
+  obtain ⟨just, pass, rewarded, _, payments, later, justOk, passOk, replayed, paid, split,
+    laterSources, rewardSources, -⟩ := epochReplay_ordered_events altair trace
+  refine ⟨just, pass, rewarded, payments ++ later, justOk, passOk, replayed,
+    split.trans (List.append_assoc ..), ?_, rewardSources⟩
+  intro e mem
+  exact (List.mem_append.mp mem).elim (fun h => .inl (reservePaymentEvent_sources paid e h))
+    (fun h => .inr (laterSources e h))
 
 /-- The replay of an epoch, from Altair, records at most one deposit event.
 
@@ -144,12 +149,15 @@ private theorem epochReplay_deposit_count {f : Fork} (altair : .altair ≤ f)
     (trace : EpochTrace (epochReplayAction (config := config) (checks := checks))
       EpochStage.prefixStages (cached, []) post) :
     (post.2.filter fun e => e.source = .deposits).length ≤ 1 := by
-  obtain ⟨_, _, rewarded, later, _, _, _, split, _, rewardSources, count⟩ :=
-    epochReplay_events_core altair trace
+  obtain ⟨_, _, rewarded, _, payments, later, _, _, _, paid, split, _, rewardSources, count⟩ :=
+    epochReplay_ordered_events altair trace
+  have empty : (payments.filter fun e => e.source = .deposits).length = 0 :=
+    List.length_eq_zero_iff.mpr (List.filter_eq_nil_iff.mpr fun e mem => by
+      simp [reservePaymentEvent_sources paid e mem])
   have none : (rewarded.2.filter fun e => e.source = .deposits).length = 0 :=
     List.length_eq_zero_iff.mpr (List.filter_eq_nil_iff.mpr fun e member => by
       rcases rewardSources e member with s | s | s <;> simp [s])
-  rw [split, List.filter_append, List.length_append]
+  simp only [split, List.filter_append, List.length_append]
   omega
 
 /-! ## No deposit credit to a withdrawable consolidation source
@@ -237,7 +245,7 @@ private theorem epochBalanceReplay_deposits {checks : SignatureChecks}
     (BalancesMatch s → ExitsOrdered s → ∀ e ∈ post.2, e.source = .deposits →
       ∃ (electra : .pectra ≤ fork) (u v : BeaconState preset fork),
         BalancesMatch u ∧ ExitsOrdered u ∧ RegistryLifecycle u post.1 ∧
-          processPendingDeposits config checks u electra = .ok v ∧
+          processPendingDepositsAtFork config checks u electra = .ok v ∧
           e.before = ⟨fork, u⟩ ∧ e.after = ⟨fork, v⟩) := by
   -- The pass of the pending deposits starts at a state of the epoch replay.
   --
@@ -249,7 +257,7 @@ private theorem epochBalanceReplay_deposits {checks : SignatureChecks}
         ∀ e ∈ pre.2, e.source = .deposits →
           ∃ (electra : .pectra ≤ fork) (u v : BeaconState preset fork),
             BalancesMatch u ∧ ExitsOrdered u ∧ RegistryLifecycle u pre.1 ∧
-              processPendingDeposits config checks u electra = .ok v ∧
+              processPendingDepositsAtFork config checks u electra = .ok v ∧
               e.before = ⟨fork, u⟩ ∧ e.after = ⟨fork, v⟩)
   -- A stage moves the state along its edge and records events that are not deposits.
   have moved {k : EpochStage} {pre : BalanceReplay preset fork} {u : BeaconState preset fork}
@@ -376,8 +384,8 @@ private theorem epochBalanceReplay_deposits {checks : SignatureChecks}
           · rw [List.mem_singleton.mp mem]
             exact withdrawnConsolidationCredit_eq_zero_of_ordered held.1
         · obtain ⟨before, beforeOrd, sites⟩ := held.2.2 matched ordered
-          refine ⟨(frame_processPendingDeposits deposited).balancesMatch before,
-            (frame_processPendingDeposits deposited).exitsOrdered beforeOrd,
+          refine ⟨(mutatorEpochFrameLaws.processPendingDepositsAtFork deposited).balancesMatch before,
+            (mutatorEpochFrameLaws.processPendingDepositsAtFork deposited).exitsOrdered beforeOrd,
             fun e mem deposit => ?_⟩
           rcases List.mem_append.mp mem with mem | mem
           · obtain ⟨electra, a, b, ma, oa, la, rest⟩ := sites e mem deposit
@@ -418,7 +426,7 @@ private theorem stepBalanceEvents_deposits {checks : SignatureChecks}
         ∃ (electra : .pectra ≤ x.fork) (u v : BeaconState preset x.fork),
           -- The registry of that state keeps its assigned epochs to the end of the slot.
           BalancesMatch u ∧ ExitsOrdered u ∧ RegistryLifecycle u y.state ∧
-            processPendingDeposits config checks u electra = .ok v ∧
+            processPendingDepositsAtFork config checks u electra = .ok v ∧
             e.before = ⟨x.fork, u⟩ ∧ e.after = ⟨x.fork, v⟩) ∧
       ((∃ e ∈ events, e.source = .deposits) →
         (getCurrentEpoch y.state).toNat = (getCurrentEpoch x.state).toNat + 1) ∧
@@ -558,7 +566,7 @@ theorem Step.slot_deposit_site {checks : SignatureChecks} {g x y : ForkedBeaconS
     (∀ e ∈ events, e.source = .deposits →
       ∃ (electra : .pectra ≤ x.fork) (u v : BeaconState preset x.fork),
         BalancesMatch u ∧ ExitsOrdered u ∧ RegistryLifecycle u y.state ∧
-          processPendingDeposits config checks u electra = .ok v ∧
+          processPendingDepositsAtFork config checks u electra = .ok v ∧
           e.before = ⟨x.fork, u⟩ ∧ e.after = ⟨x.fork, v⟩) ∧
     ((∃ e ∈ events, e.source = .deposits) →
       (getCurrentEpoch y.state).toNat = (getCurrentEpoch x.state).toNat + 1) ∧

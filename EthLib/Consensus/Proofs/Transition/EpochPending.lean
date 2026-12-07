@@ -30,11 +30,12 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 
 /-- A pass that starts within the churn available credits no more than that churn inside it. -/
 theorem passPendingDeposits_processed_le {stop : PendingDeposit → Bool} {nextEpoch : Epoch}
+    {applyOne : BeaconState preset fork → PendingDeposit → Except TransitionError (BeaconState preset fork)}
     {available : Gwei} :
     ∀ {deposits : List PendingDeposit} {state : BeaconState preset fork} {processed : Gwei}
       {count : Nat} {postponed : Array PendingDeposit} {pass},
       passPendingDeposits config checks stop nextEpoch available state processed count postponed
-        deposits = .ok pass →
+        deposits applyOne = .ok pass →
       processed ≤ available → pass.1.processed ≤ available
   | [], _, _, _, _, _, computed, within => by
     simp only [passPendingDeposits, pure, Except.pure, Except.ok.injEq] at computed
@@ -230,8 +231,8 @@ private theorem processPendingDeposits_pass_writes {electra : .pectra ≤ fork} 
     rfl
 
 /-- The pending deposits of an epoch end with a pass over the queue from its front. -/
-theorem processPendingDeposits_pass {electra : .pectra ≤ fork}
-    (computed : processPendingDeposits config checks state electra = .ok after) :
+theorem processPendingDeposits_pass {electra : .pectra ≤ fork} {applyOne}
+    (computed : processPendingDeposits config checks state electra applyOne = .ok after) :
     ∃ nextEpoch churn available finalizedSlot pass,
       -- The pass reads the next epoch.
       liftArith (addChecked (getCurrentEpoch state) 1) = .ok nextEpoch ∧
@@ -243,7 +244,7 @@ theorem processPendingDeposits_pass {electra : .pectra ≤ fork}
       liftArith (computeStartSlotAtEpoch preset state.finalizedCheckpoint.epoch) =
         .ok finalizedSlot ∧
       passPendingDeposits config checks (depositWaits state finalizedSlot) nextEpoch available
-          state 0 0 #[] (state.pendingDeposits electra).data.toList = .ok pass ∧
+          state 0 0 #[] (state.pendingDeposits electra).data.toList applyOne = .ok pass ∧
         -- The registry and the balances are those of the pass.
         after.validators = pass.1.state.validators ∧ after.balances = pass.1.state.balances ∧
         -- The queue holds the deposits that the pass did not reach, then those it postponed.

@@ -50,6 +50,30 @@ theorem fundingCredit_sum (events : List (BalanceEvent preset)) :
       cases source <;> simp [fundingCredit, otherCredit]
     omega
 
+/-- Separate net reserve payments from the other credits without changing their sum. -/
+theorem otherCredit_split_reserve (events : List (BalanceEvent preset)) :
+    (events.map otherCredit).sum = sourceCredits .reserve events +
+      (events.map fun e => if e.source = .reserve then 0 else otherCredit e).sum := by
+  induction events with
+  | nil => simp [sourceCredits]
+  | cons event rest ih =>
+    simp only [sourceCredits, List.map_cons, List.sum_cons] at ih ⊢
+    by_cases reserve : event.source = .reserve
+    · have value : otherCredit event = event.creditLimit := by simp [otherCredit, fundingCredit, reserve]
+      simp only [reserve, ↓reduceIte, value, Nat.zero_add]
+      omega
+    · simp [reserve, ih, Nat.add_left_comm]
+
+/-- The reserve projection alone covers the balance gain in the reserve pass. -/
+theorem reserveCredits_cover {f : Fork} {s t : BeaconState preset f} {payments}
+    (paid : reservePayments reservePaymentEvent config s = .ok (t, payments)) :
+    balanceCredits s t ≤ sourceCredits .reserve payments := by
+  refine (funding_reserve_balance paid).trans_eq ?_
+  apply congrArg List.sum
+  apply List.map_congr_left
+  intro e mem
+  simp [fundingCredit, reservePaymentEvent_sources paid e mem]
+
 /-- Other credits are slashing credits and the immediate deposits before Electra. -/
 private theorem otherCredit_sum {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y)
@@ -180,10 +204,10 @@ private theorem epochReplay_rewards {f : Fork} (altair : .altair ≤ f)
       sourceCredits .sync post.2 = 0 := by
   obtain ⟨just, pass, rewarded, later, justOk, passOk, replayed, split, laterSources,
     rewardSources⟩ := epochReplay_events altair trace
-  have quiet (source : BalanceSource) (other : source ≠ .slashings ∧ source ≠ .deposits ∧
+  have quiet (source : BalanceSource) (other : source ≠ .reserve ∧ source ≠ .slashings ∧ source ≠ .deposits ∧
       source ≠ .consolidations) : sourceCredits source later = 0 :=
     sourceCredits_eq_zero fun e member same => by
-      rcases laterSources e member with s | s | s <;> rw [s] at same <;> simp_all
+      rcases laterSources e member with s | s | s | s <;> rw [s] at same <;> simp_all
   have silent : sourceCredits .sync rewarded.2 = 0 :=
     sourceCredits_eq_zero fun e member same => by
       rcases rewardSources e member with s | s | s <;> rw [s] at same <;> cases same

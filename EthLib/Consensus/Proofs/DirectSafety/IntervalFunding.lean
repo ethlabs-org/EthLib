@@ -38,7 +38,7 @@ noncomputable section
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 inductive BalanceSource where
-  | rewards | penalties | inactivity | slashings | deposits | consolidations
+  | rewards | reserve | penalties | inactivity | slashings | deposits | consolidations
   | withdrawals | sync | excess | crossing
   deriving DecidableEq
 
@@ -104,9 +104,22 @@ def replayRewards {fork : Fork} (pre : BalanceReplay preset fork) :
     let pre ← ordinary.foldlM (fun pre p => replayDeltas .penalties (#[], p.2) pre) pre
     replayDeltas .inactivity (#[], inactivity.2) pre
 
-/-- A net reserve payment is a reward credit, not a transfer or a deposit. -/
+/-- A net reserve payment made after the ordinary rewards pass. -/
 def reservePaymentEvent {fork : Fork} (s t : BeaconState preset fork) (_ : ValidatorIndex)
-    (paid : Gwei) : BalanceEvent preset := ⟨.rewards, ⟨fork, s⟩, ⟨fork, t⟩, paid.toNat, 0⟩
+    (paid : Gwei) : BalanceEvent preset := ⟨.reserve, ⟨fork, s⟩, ⟨fork, t⟩, paid.toNat, 0⟩
+
+theorem reservePaymentEvent_sources {fork : Fork} {s t : BeaconState preset fork} {events}
+    (replay : reservePayments reservePaymentEvent config s = .ok (t, events)) :
+    ∀ e ∈ events, e.source = .reserve := by
+  have ordered := reservePayments_paid replay
+  clear replay
+  induction ordered with
+  | nil => simp
+  | pay prior raised ih =>
+    intro e mem
+    rcases List.mem_append.mp mem with old | new
+    · exact ih e old
+    · cases List.mem_singleton.mp new; rfl
 
 /-- One stage of the epoch replay, over the stages that run before the payments. -/
 def epochReplayAction {fork : Fork} (stage : EpochStage) (pre : BalanceReplay preset fork) :
@@ -133,7 +146,7 @@ def epochReplayAction {fork : Fork} (stage : EpochStage) (pre : BalanceReplay pr
   -- Pending deposits and pending consolidations record their consumed amounts.
   | .pendingDeposits =>
     if electra : .pectra ≤ fork then do
-      let deposited ← processPendingDeposits config checks pre.1 electra
+      let deposited ← processPendingDepositsAtFork config checks pre.1 electra
       return (deposited, pre.2 ++ [⟨.deposits, ⟨fork, pre.1⟩, ⟨fork, deposited⟩,
         consumedDeposits pre.1 deposited electra, 0⟩])
     else pure pre
@@ -1569,9 +1582,9 @@ private theorem epochBalanceReplay_bounded {fork : Fork} {s : BeaconState preset
       simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
       obtain ⟨deposited, depositedOk, rfl⟩ := step
       have bounds := pending_deposit_bound pre.1 deposited held.1 electra depositedOk
-      exact ⟨(frame_processPendingDeposits depositedOk).balancesMatch held.1,
+      exact ⟨(mutatorEpochFrameLaws.processPendingDepositsAtFork depositedOk).balancesMatch held.1,
         eventsBounded_append held.2.1 (single _ bounds.2 bounds.1.le),
-        (frame_processPendingDeposits depositedOk).registryIndexable held.2.2⟩
+        (mutatorEpochFrameLaws.processPendingDepositsAtFork depositedOk).registryIndexable held.2.2⟩
     · cases step; exact held
   case pendingConsolidations =>
     split at step
@@ -3967,13 +3980,13 @@ private theorem depositChurnLimit_le_max {fork : Fork} {s : BeaconState preset f
 
 /-- The pending deposits spend at most the carry plus the churn that they read. -/
 private theorem funding_deposit_spending_churn {fork : Fork} {s t : BeaconState preset fork}
-    (electra : .pectra ≤ fork)
-    (ok : processPendingDeposits config checks s electra = .ok t) :
+    (electra : .pectra ≤ fork) {applyOne}
+    (ok : processPendingDeposits config checks s electra applyOne = .ok t) :
     ∃ nextEpoch churn available finalizedSlot pass,
       liftArith (Uint64.addChecked (getCurrentEpoch s) 1) = .ok nextEpoch ∧
       depositChurnLimit config s = .ok churn ∧
       passPendingDeposits config checks (depositWaits s finalizedSlot) nextEpoch available
-        s 0 0 #[] (s.pendingDeposits electra).data.toList = .ok pass ∧
+        s 0 0 #[] (s.pendingDeposits electra).data.toList applyOne = .ok pass ∧
       t.validators = pass.1.state.validators ∧ t.balances = pass.1.state.balances ∧
       pass.1.processed.toNat + (t.depositBalanceToConsume electra).toNat ≤
         (s.depositBalanceToConsume electra).toNat + churn.toNat := by
@@ -3989,12 +4002,12 @@ private theorem funding_deposit_spending_churn {fork : Fork} {s t : BeaconState 
 
 private theorem funding_deposit_spending {fork : Fork} {s t : BeaconState preset fork}
     (electra : .pectra ≤ fork) (gloas : Bool) (flag : gloas = false → fork < .glamsterdam)
-    (ok : processPendingDeposits config checks s electra = .ok t) :
+    {applyOne} (ok : processPendingDeposits config checks s electra applyOne = .ok t) :
     ∃ nextEpoch churn available finalizedSlot pass,
       liftArith (Uint64.addChecked (getCurrentEpoch s) 1) = .ok nextEpoch ∧
       depositChurnLimit config s = .ok churn ∧
       passPendingDeposits config checks (depositWaits s finalizedSlot) nextEpoch available
-        s 0 0 #[] (s.pendingDeposits electra).data.toList = .ok pass ∧
+        s 0 0 #[] (s.pendingDeposits electra).data.toList applyOne = .ok pass ∧
       t.validators = pass.1.state.validators ∧ t.balances = pass.1.state.balances ∧
       pass.1.processed.toNat + (t.depositBalanceToConsume electra).toNat ≤
         (s.depositBalanceToConsume electra).toNat + Apriori.depositCapFor config gloas := by
@@ -4482,7 +4495,7 @@ theorem funding_pending_balances {fork : Fork} {s t : BeaconState preset fork}
     (activation : ActivationExitOrder s)
     (pending : PendingConsolidationInvariant config s)
     (ok : processPendingBalances config checks s = .ok t) :
-    ∃ deposited, processPendingDeposits config checks s electra = .ok deposited ∧
+    ∃ deposited, processPendingDepositsAtFork config checks s electra = .ok deposited ∧
       processPendingConsolidations deposited electra = .ok t ∧
       fundedStake ⟨fork, t⟩ + (t.depositBalanceToConsume electra).toNat ≤
         fundedStake ⟨fork, s⟩ + (s.depositBalanceToConsume electra).toNat +
