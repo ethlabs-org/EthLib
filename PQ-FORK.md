@@ -74,3 +74,13 @@ From PQ, `getActiveValidatorIndices` and `getActiveValidatorIndicesChecked` use 
 - **Callers:** an epoch reader that needs only validators with an assigned exit, such as the sources of the pending consolidations, can read this relation at PQ.
 - **Checks:** `lake build --wfail EthLib.Consensus.Proofs.Transition.RegistryLifecycle` passes.
 - **Review:** pending.
+
+## Consolidation queue rise at every fork
+
+- **Declarations:** new `ConsolidationQueueRise.appends_processBlock` and `ConsolidationQueueRise.grows_processBlock`, in `Proofs/Transition/PendingConsolidations`.
+- **Before:** a block gave `Appends` and `Grows` only through `appendStep_processBlock` and `riseStep_processBlock`, bundled with `RegistryLifecycle`.
+- **After:** `(delay) (ok : processBlock …)` gives `Frame s t ∧ ActivatedLifecycle s t ∧ Appends s t`, or the same with `Grows`, at every fork. `ActivatedLifecycle` keeps both assigned epochs of each validator whose activation is assigned. That covers every pending source, which the invariant makes activated with an assigned exit. The pre-PQ bundles now follow from these with `registryLifecycle_processBlock`, as compatibility forms; their only change on this ref is the binder name `_altair`.
+- **Reason:** a reserve exit at PQ rewrites an exit only of a validator with no activation epoch, so the per-source facts hold at PQ. Each new entry's source is active when queued, so it has an activation epoch.
+- **Callers:** `PinDriftBound/Keys` (at line 2405) and `Transition/EffectiveRise` (at line 65) can read the all-fork forms; neither is migrated. `ActivatedLifecycle` does not replace the source-exit carry that Shape reads through `carry_source_exit`.
+- **Checks:** `lake build --wfail EthLib.Consensus.Proofs.Transition.PendingConsolidations` passes (job pc-rise-3); no importer is rebuilt.
+- **Review:** pending. This ref sits on the blocked proof commit 85c5f2584f8 merged with the lifecycle branch; only its last commit is the repair.
