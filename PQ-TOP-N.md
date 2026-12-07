@@ -35,8 +35,8 @@ The prefix bound alone does not establish a bound on all validators active immed
 
 ## Refill
 
-The refill transition follows `ethlabs-org/consensus-specs` at `e96302bce` on `pq-fast/inactive-queue-refill-v2`.
-Its registry and fork rules are the same as `7aed68086`.
+The refill transition follows `ethlabs-org/consensus-specs` at `0ea510264` on `pq-fast/inactive-queue-refill-v2`.
+Each candidate must have at least the minimum activation balance and no scheduled exit.
 The fork writes its epoch into the eligibility field only for registered validators moved to the inactive set.
 An unregistered validator keeps its old eligibility epoch.
 If that epoch precedes the fork, the validator cannot match the refill marker.

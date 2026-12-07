@@ -138,7 +138,7 @@ def processRegistryUpdates (config : Config) (state : BeaconState preset fork) :
       v.activationEpoch < FAR_FUTURE_EPOCH && epoch < v.exitEpoch
     let candidates := updated.validators.data.toList.zipIdx.filter fun (v, _) =>
       isEligibleForActivation updated v && v.activationEligibilityEpoch == updated.forkVersions.epoch &&
-      v.exitEpoch == FAR_FUTURE_EPOCH
+      v.exitEpoch == FAR_FUTURE_EPOCH && preset.MIN_ACTIVATION_BALANCE ≤ v.effectiveBalance
     let ranked := candidates.mergeSort fun (a, i) (b, j) =>
       if a.effectiveBalance == b.effectiveBalance then i ≤ j else a.effectiveBalance > b.effectiveBalance
     -- Saturating subtraction assigns no new place if scheduled exits take the count above the cap.
