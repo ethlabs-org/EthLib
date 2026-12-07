@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Participation
 public import EthLib.Consensus.PayloadTimeliness
+public import EthLib.Consensus.Reserve
 public import EthLib.Consensus.Transition.Block
 public import EthLib.Consensus.Transition.BuilderRequests
 public import EthLib.Consensus.Transition.PqDepositIdentity
@@ -297,7 +298,9 @@ def processAttestationAltair (config : Config) (checks : SignatureChecks)
     let participation := if current then state.currentEpochParticipation altair
       else state.previousEpochParticipation altair
     -- Each attester gets the flags it earned, and the numerator `n` sums the rewards of new flags.
-    let total ← liftAccessor (getTotalActiveBalance state)
+    --
+    -- From PQ the base rewards read the active and reserve balances together.
+    let total ← liftAccessor (getBaseRewardTotal config state)
     let attesters ← liftAccessor (getAttestingIndices state attestation)
     let (updated, numerator) ←
       attesters.foldlM (addAttesterFlags state total earned) (participation, 0)
