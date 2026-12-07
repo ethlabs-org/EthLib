@@ -271,9 +271,13 @@ The only callers are the two forwarding theorems in the same file.
 The author kernel-checked a concrete minimal PQ store with a verified parent and a boosted child built on the empty parent payload.
 Both eight-seat arrays have five yes votes and three no votes; both pass majority but fail the margin at boost 40.
 `shouldExtendPayload` returns `.ok false` in that store; this is not a reachability witness.
+The [PQ fork-choice rule](https://github.com/ethlabs-org/consensus-specs/blob/01c5c89433cd1c4602b5d08104ece6adb996987a/specs/_features/pq/fork-choice.md#modified-should_extend_payload) requires both lists to pass majority and margin when the boosted child of the verified root builds empty.
+In each list the score is `5 - 3 = 2`, below the strict cutoff `score > 8 * 40 // 100 = 3`.
+This refutes a majority-only array port, not the literal old minimal vector premise: five yes votes do not exceed half of sixteen seats.
 An independent OpenAI reviewer approved the three Anthropic-authored statements as sufficient conditions and checked the first proof in isolation.
 On the local merge `8184e211b` with the real `PayloadInputs` at `68f4a718`, the author built `Invariants`, `PayloadInputs`, `Reachable` and `PayloadReveal` with `--wfail`.
 All five public `PayloadReveal` theorems used only the three standard axioms.
+The independent reviewer reproduced the four-module build on tree `b973d03b4` and replayed the concrete store on that tree and `482d3152c`.
 
 ### Properties retained and limits of the checks
 
@@ -370,3 +374,52 @@ The six declarations inspected in isolation used only the standard axioms; the t
 
 Each public statement change requires a checked counterexample or a clear reason and agreement from an independent reviewer of the other model family.
 Record the old and new statement, reason, replacement and affected callers; prefer retaining PQ coverage and using existing laws.
+
+### Beacon API vote counts on arbitrary stores
+
+`ptcCounts_le` no longer bounds counts by the committee size for every store.
+It requires the two vote lists at the queried root, when present, to fit the fork's committee size.
+That bound also prevents wraparound in the comparison `timelyYes <= recorded`.
+`ptcCounts_le_size` needs no size premise: from Gloas onward each count is bounded by the length of the list it reads, after applying the missing-map default.
+The two timeliness counts use the timeliness list; available yes uses the availability list.
+
+Even before PQ a 17-entry list for a 16-member committee refutes the old arbitrary-store bound.
+Before Gloas the counts are zero.
+Anthropic authored the replacement; OpenAI approved exact revision `7351f7236549910f9d693cc4237239faccd077f6`.
+The reviewer built `Debug` with `--wfail` (407 jobs), checked one and both maps missing, and checked a symbolic wrapped count tuple `(0,1,0)` with only standard axioms.
+There are no direct callers; these controls do not establish which stores are reachable or certify `DebugReachable`.
+
+### Reviewed committee and payload contracts
+
+OpenAI approved the Anthropic committee transports and Beacon API contracts at `0ea674d094afb385cf24d1b455e46852cd615b7b`.
+`ForkActiveAt` compares each state's actual membership at one epoch, treating an absent position as inactive.
+Equal pointwise membership preserves ordered active indices, including checked overflow for an active index at or above `2^64`.
+The reviewer checked nonempty Heze-to-PQ transport and registries agreeing at one epoch but not throughout the preceding interval.
+Sync lookup success implies a pre-PQ fork; a PQ lookup returns 400.
+The PTC response and serializers use the actual count; nonzero count and a size strictly below `2^32` are sufficient serializer hypotheses, not failure witnesses.
+Both reviewed modules passed `--wfail`; `check-decls` reported zero findings across 24,544 declarations.
+This does not check the `RunKept.active` producer or the sync guard in `Run.syncCommittee_keys`.
+
+At `68f4a7181`, `processBlock_gloas_ok` keeps its premises and describes a successful sync step only in the production sync branch.
+At PQ it describes the skipped step; requiring a successful sync operation there would exclude successful PQ blocks.
+The old clause fails to elaborate at `4dd235ff0`.
+Anthropic approved the OpenAI-authored repair and built `PayloadInputs`, `HonestBuilder`, `Engine.Proofs.PreparePayload` and the controls with `--wfail` and no declaration findings.
+`BuilderDebtBlock` consumes the changed clause and must handle the skipped step by reflexivity; that caller was not checked.
+
+### Rewards totality at a generic increment
+
+The published `processRewardsAndPenalties_total` with the six old `RewardsFit` fields does not hold at PQ for all presets.
+With increment `2^63`, no active stake and one reserve balance of `2^63`, the floored active balance plus reserve balance is `2^64`.
+All old premises hold, but the PQ rewards step returns `.accessor (.arith .overflow)`; the Heze rewards step succeeds on the same registry.
+On `d00de5ee` the independent OpenAI reviewer replayed the witness and checked by kernel reduction that its proposition negates the original statement from `354eebff1`, using only standard axioms.
+This does not refute attestation totality or approve a replacement premise.
+
+### Effective-balance cap during a leak
+
+`leakEpoch_processEpoch` and `leakEpoch_advanceSlot` use fork-aware eligibility.
+Their update equation replaces the initial validator's withdrawal cap with `sweepMaxEffectiveBalance preset fork { now with effectiveBalance := validator.effectiveBalance }`.
+The indexed output record with its old effective balance restored is the actual input record to the sweep.
+Before PQ the withdrawal-cap equation follows from preserved credentials.
+The 40/35/32 control distinguishes the cap at the update, not at a whole epoch or run.
+OpenAI approved the two Anthropic-authored epoch statements at `3ea4bcb17`, replayed the controls and built the same file with `--wfail` on the `f6561df7` dependency tree (1593 jobs).
+The direct caller in `InactivityLeakRun` has no build or statement approval from this review.
