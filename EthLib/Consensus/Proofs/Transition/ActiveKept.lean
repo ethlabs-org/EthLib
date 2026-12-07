@@ -2143,6 +2143,144 @@ private theorem ExitsStart.of_data_right {f g h : Fork} {state : BeaconState pre
   rw [same] at read
   exact starts i v w found read far assigned
 
+private def OldExitsKept (s t : BeaconState preset fork) : Prop :=
+  ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
+    ∃ w : Validator, t.validators.data[i]? = some w ∧ w.exitEpoch = v.exitEpoch
+
+private theorem OldExitsKept.of_data {s t : BeaconState preset fork}
+    (same : t.validators.data = s.validators.data := by rfl) : OldExitsKept s t :=
+  fun _ v read => ⟨v, same ▸ read, rfl⟩
+
+private theorem OldExitsKept.trans {s m t : BeaconState preset fork}
+    (a : OldExitsKept s m) (b : OldExitsKept m t) : OldExitsKept s t := by
+  intro i v read
+  obtain ⟨w, hw, eq⟩ := a i v read
+  obtain ⟨z, hz, eq'⟩ := b i w hw
+  exact ⟨z, hz, eq'.trans eq⟩
+
+private theorem oldExits_applyPendingDepositPq {pq : .pq ≤ fork} {d : PendingDeposit}
+    (run : applyPendingDepositPq config checks state pq d = .ok after) : OldExitsKept state after := by
+  unfold applyPendingDepositPq at run
+  dsimp only at run
+  split at run
+  · simp only [bind_ok_iff, liftAccessor_ok] at run
+    obtain ⟨_, _, top⟩ := run
+    intro i v read
+    obtain ⟨w, hw, eq, -⟩ := (PqDeposits.applyTopUp_frame top).2 i v read
+    exact ⟨w, hw, eq⟩
+  obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
+  cases creates
+  · cases rest; exact .of_data
+  simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
+  obtain ⟨index, indexOk, added, add, newV, _, branch⟩ := rest
+  intro i v read
+  have lt := (Array.getElem?_eq_some_iff.mp read).1
+  have atAdded : added.validators.data[i]? = some v := by
+    rw [addValidatorToRegistry_validators_eq_push add, Array.getElem?_push_lt lt, ← read,
+      Array.getElem?_eq_getElem lt]
+  have noHit : index.toNat ≠ i := by rw [(getIndexForNewValidator_ok_iff.mp indexOk).2]; omega
+  have freshExit {t : BeaconState preset fork} (exit : (do
+      let w ← liftAccessor (liftArith (addChecked (getCurrentEpoch state)
+        config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
+      liftAccessor (added.setValidator index
+        { newV with exitEpoch := getCurrentEpoch state, withdrawableEpoch := w })) = .ok t) :
+      ∃ w : Validator, t.validators.data[i]? = some w ∧ w.exitEpoch = v.exitEpoch := by
+    simp only [bind_ok_iff, liftAccessor_ok] at exit
+    obtain ⟨_, _, set⟩ := exit
+    obtain ⟨_, rfl⟩ := setValidator_ok set
+    exact ⟨v, by simpa [BeaconState.putValidator, noHit] using atAdded, rfl⟩
+  split at branch
+  · simp only [bind_ok_iff, liftAccessor_ok] at branch
+    obtain ⟨_, _, ⟨scheduled, won⟩, replace, finish⟩ := branch
+    cases won
+    · exact freshExit finish
+    cases finish
+    exact PqDeposits.replaceSmallest_exitEpoch (pq := pq) replace i v atAdded
+  · exact freshExit branch
+
+/-- From Electra, only the registry pass can assign an exit to an existing index.
+The subsequent PQ refill and deposits preserve that index's exit epoch. -/
+private theorem exitsStart_processEpochAltair {altair : .altair ≤ fork} (electra : .pectra ≤ fork)
+    (ok : processEpochAltair config checks state altair = .ok after) : ExitsStart state after := by
+  by_cases early : fork < .pq
+  · exact (blockKeeps_processEpochAltair early ok).2 electra
+  have pq : .pq ≤ fork := Nat.le_of_not_lt early
+  have late : ¬ fork < .hegota := Nat.not_lt_of_le (Nat.le_trans (by decide) pq)
+  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
+  have fulu : .fusaka ≤ fork := Nat.le_trans (by decide) pq
+  have capella : .shapella ≤ fork := Nat.le_trans (by decide) pq
+  obtain ⟨pre, post, preTrace, registry, tail⟩ := processEpoch_cut .registry
+    ((processEpoch_of_altair altair).trans ok)
+  have head : BlockKeeps state pre := by
+    apply preTrace.transport BlockKeeps BlockKeeps.refl (fun a b => a.trans b)
+    intro k member a b action
+    have edge := EpochStage.action_cases.mp action
+    change k ∈ [.justification, .inactivity, .rewards, .reserveRewards] at member
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl | rfl | rfl
+    · exact blockKeeps_processJustificationAndFinalization edge
+    · exact blockKeeps_processInactivityUpdates (by simpa [EpochStage.Edge, altair] using edge)
+    · exact BlockKeeps.of_step (frame_processRewardsAndPenalties edge).registryGrows
+        (activeStep_processRewardsAndPenalties edge)
+        (congrArg (·.validators.data) (processRewardsAndPenalties_frame edge))
+    · exact processReserveRewards_rel BlockKeeps BlockKeeps.refl (fun a b => a.trans b)
+        (fun h => blockKeeps_increaseBalance h) (by simpa [EpochStage.Edge, pq] using edge)
+  obtain ⟨updated, _, pass, _, refill⟩ := processRegistryUpdates_ok_of_pq pq
+    (EpochStage.action_cases.mp registry)
+  have before := head.trans (BlockKeeps.foldlM (fun _ _ _ step =>
+    blockKeeps_updateRegistryEntryElectra (fun h => absurd h early) step) pass)
+  have returned : OldExitsKept updated post := by
+    unfold PqDeposits.refill at refill
+    split at refill
+    · cases refill; exact .of_data
+    apply foldlM_ok_rel OldExitsKept (fun _ => .of_data) (fun a b => a.trans b) _ refill
+    intro s entry next step
+    rcases entry with ⟨_, _⟩
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
+    obtain ⟨_, _, ⟨_, _⟩, moved, rfl⟩ := step
+    intro i v read
+    obtain ⟨w, hw, eq, -⟩ := (PqDeposits.moveToActiveValidator_frame moved).2 i v read
+    exact ⟨w, hw, eq⟩
+  have rest : OldExitsKept post after := by
+    apply tail.transport OldExitsKept (fun _ => .of_data) (fun a b => a.trans b)
+    intro k member a b action
+    have edge := EpochStage.action_cases.mp action
+    cases k <;> simp (config := { decide := true }) at member
+    all_goals simp only [EpochStage.Edge, pq, electra, altair, capella, gloas, fulu, early,
+      late, and_false, ↓reduceDIte] at edge
+    case slashings => exact .of_data (congrArg (·.validators.data) (processSlashings_frame edge))
+    case pendingDeposits =>
+      simp only [processPendingDepositsAtFork, pq, ↓reduceDIte] at edge
+      exact processPendingDeposits_of (applyOne := fun s => applyPendingDepositPq config checks s pq)
+        OldExitsKept (fun _ => .of_data) (fun a b => a.trans b)
+        (fun h => oldExits_applyPendingDepositPq h) (fun _ _ _ => .of_data) edge
+    case pendingConsolidations => exact .of_data (congrArg (·.data) (processPendingConsolidations_kept edge).1)
+    case payments => rw [processBuilderPendingPayments_eq edge]; exact .of_data
+    case effectiveBalances =>
+      intro i v read
+      have size := (frame_processEffectiveBalanceUpdates edge).registryGrows
+      have h := Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp read).1 size
+      obtain ⟨v', read', eq⟩ := exitsSame_processEffectiveBalanceUpdates edge i _ (Array.getElem?_eq_getElem h)
+      cases Option.some.inj (read.symm.trans read')
+      exact ⟨_, Array.getElem?_eq_getElem h, eq⟩
+    case slashingsReset => obtain ⟨_, _, _, _, rfl⟩ := processSlashingsReset_eq edge; exact .of_data
+    case randaoReset => obtain ⟨_, _, _, _, _, _, rfl⟩ := processRandaoMixesReset_eq edge; exact .of_data
+    case history =>
+      unfold processHistoricalSummariesUpdate at edge
+      simp only [bind, Except.bind, pure, Except.pure] at edge
+      repeat' (split at edge <;> try cases edge)
+      all_goals exact .of_data
+    case proposerLookahead | ptcWindow =>
+      first | unfold processProposerLookahead at edge | unfold processPtcWindow at edge
+      simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at edge
+      obtain ⟨_, _, _, _, rfl⟩ := edge; exact .of_data
+    all_goals subst b; exact .of_data
+  intro i v w read last unset set
+  have inside := Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp read).1 before.1.1
+  obtain ⟨z, hz, eq⟩ := (returned.trans rest) i _ (Array.getElem?_eq_getElem inside)
+  cases Option.some.inj (last.symm.trans hz)
+  exact before.2 electra i v _ read (Array.getElem?_eq_getElem inside) unset (eq ▸ set)
+
 /-- One slot starts exits only of activated validators, from Electra. -/
 private theorem exitsStart_advanceSlot (electra : .pectra ≤ fork)
     (computed : advanceSlot config checks state = .ok after) : ExitsStart state after := by
@@ -2153,8 +2291,9 @@ private theorem exitsStart_advanceSlot (electra : .pectra ≤ fork)
   obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
   · have altair : .altair ≤ fork := Nat.le_trans (by decide) electra
     rw [processEpoch_of_altair altair] at epochedOk
-    exact ExitsStart.of_data_right
-      ((first.trans (blockKeeps_processEpochAltair epochedOk)).2 electra)
+    intro i v w read later unset assigned
+    simpa [getCurrentEpoch, cachedEq] using exitsStart_processEpochAltair electra epochedOk i v w
+      (by simpa [cachedEq] using read) later unset assigned
   · rw [AdvanceSlotRun.result, same]
     exact ExitsStart.of_data_right (first.2 electra)
 
