@@ -137,7 +137,7 @@ def processRegistryUpdates (config : Config) (state : BeaconState preset fork) :
     let taken := updated.validators.data.toList.countP fun v =>
       v.activationEpoch < FAR_FUTURE_EPOCH && epoch < v.exitEpoch
     let candidates := updated.validators.data.toList.zipIdx.filter fun (v, _) =>
-      isEligibleForActivation updated v && updated.forkVersions.epoch < v.activationEligibilityEpoch &&
+      isEligibleForActivation updated v && v.activationEligibilityEpoch == updated.forkVersions.epoch &&
       v.exitEpoch == FAR_FUTURE_EPOCH
     let ranked := candidates.mergeSort fun (a, i) (b, j) =>
       if a.effectiveBalance == b.effectiveBalance then i ≤ j else a.effectiveBalance > b.effectiveBalance

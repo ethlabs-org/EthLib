@@ -28,12 +28,11 @@ The prefix bound alone does not establish a bound on all validators active immed
 
 ## Refill
 
-The refill transition follows `ethlabs-org/consensus-specs` at `df387c873`.
+The refill transition follows `ethlabs-org/consensus-specs` at `7aed68086`.
 Only a registered inactive validator starts with its eligibility epoch set to the fork epoch.
-A request from its withdrawal address naming itself as both consolidation source and target moves that marker to the current epoch.
-An ask during the fork epoch leaves the marker unchanged.
-Partial withdrawal requests do not ask for a place.
-Scheduling uses finalized asks and consolidation churn, and a scheduled validator takes a place immediately but earns inactive rewards until activation.
+Refill starts once the fork epoch is finalized and consolidation churn exceeds the minimum activation balance.
+No request is needed, and scheduling leaves the eligibility epoch unchanged.
+A scheduled validator takes a place immediately but earns inactive rewards until activation.
 
 ## Proof obligations
 
