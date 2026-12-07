@@ -1,8 +1,9 @@
 # PQ top-N specification pins
 
-The reference transition is `ethlabs-org/consensus-specs` at `44fdb1cb4` on `pq-fast/inactive-queue-v2`.
+The reference transition is `ethlabs-org/consensus-specs` at `04fbb6f00` on `pq-fast/inactive-queue-v2`.
 A full exit from the inactive set is effective and withdrawable at the next epoch boundary.
 A delayed withdrawal does not qualify as an inactive-set exit.
+Distinguishing these exits requires nonzero `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` and `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY`.
 The Lean base is `ethereum/EthLib` at `18c1f8263f2d`.
 
 The combined `pq-fast/top-n-v2` pin is `3c2db7e4d`.
