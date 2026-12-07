@@ -44,3 +44,13 @@ From PQ, `getActiveValidatorIndices` and `getActiveValidatorIndicesChecked` use 
 - **Callers:** `SyncCommitteesReachable:34` passes the key hypothesis and must state it for the narrowed guard.
 - **Checks:** as above.
 - **Review:** pending an independent review.
+
+## Epoch records without the reserve rewards
+
+- **Declarations:** `EpochStage.Edge.records`, `EpochStage.records_other_of_mem` and `EpochTrace.records`, in `Proofs/Transition/RegistryLifecycle`.
+- **Before:** the three excluded six stages: the rewards, the registry, slashings, both pending stages and effective balances.
+- **After:** they also exclude `.reserveRewards`, as the seventh stage. The conclusion is unchanged: the validators, balances, pending consolidations, deposit carry and slot are kept.
+- **Reason:** at PQ the reserve rewards raise balances, so a stage claim that keeps the balances is false for that stage. The other four fields are still kept by the reserve rewards at every fork.
+- **Callers:** each caller now proves a seventh `stage ≠ .reserveRewards` conjunct. The private `retained_stage` in `Apriori/Penalties` keeps its six-conjunct premise, which `funding_before_of` and `funding_epoch_of` require; it takes `fork < .pq` and reads the reserve rewards as the identity before PQ. The other external callers of the three declarations are not yet migrated.
+- **Checks:** the three declarations elaborate; `RegistryLifecycle` still fails later at its PQ lifecycle sites, so no importer is checked.
+- **Review:** box review approved the seventh exclusion for the five-field records only; this commit awaits review.
