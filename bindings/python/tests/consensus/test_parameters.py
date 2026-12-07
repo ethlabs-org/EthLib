@@ -33,6 +33,27 @@ HEZE_PRESET: dict[str, JsonValue] = {
     "MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD": "1024",
 }
 
+
+# From configs/{name}.yaml and presets/{name}/pq.yaml of pq-fast/gloas-min at 9b5bf5750.
+def pq_config(name: str) -> dict[str, JsonValue]:
+    return {
+        "PQ_FORK_VERSION": {"mainnet": "0xef000000", "minimal": "0xef000001"}[name],
+        "PQ_FORK_EPOCH": "18446744073709551615",
+        "UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY": "16384",
+        "MAX_ACTIVE_VALIDATORS": "16384",
+        "RESERVE_REWARD_QUOTIENT": "10",
+    }
+
+
+def pq_preset(name: str) -> dict[str, JsonValue]:
+    return {
+        "PTC_SIZE_PQ": {"mainnet": "128", "minimal": "8"}[name],
+        "MAX_ATTESTATION_SIGNATURES_PER_BLOCK": {"mainnet": "1024", "minimal": "128"}[name],
+        "MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD": "16",
+        "MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE_PQ": "199240",
+    }
+
+
 # Each fork of the shared timeline from Phase 0 on, with the fork of the beacon chain in force.
 TIMELINE = {
     "phase0": "phase0",
@@ -131,6 +152,7 @@ def test_preset(name: str) -> None:
     for values in _preset_files(name).values():
         expected.update(values)
     expected.update(HEZE_PRESET)
+    expected.update(pq_preset(name))
     assert consensus.preset(name) == _canonical(expected)
 
 
@@ -168,6 +190,7 @@ def test_config(name: str) -> None:
     source = _load(f"configs/{name}.yaml")
     assert NOT_IN_CONFIG <= set(source)
     expected = {key: value for key, value in source.items() if key not in NOT_IN_CONFIG}
+    expected.update(pq_config(name))
     assert consensus.config(name) == _canonical(expected)
 
 
