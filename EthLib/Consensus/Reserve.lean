@@ -21,6 +21,19 @@ def isReserveValidator (validator : Validator) (epoch : Epoch) : Bool :=
   -- The epochs are both unassigned until a full reserve exit sets them to the same epoch.
   else epoch < validator.exitEpoch && validator.exitEpoch == validator.withdrawableEpoch
 
+/-- The indices of the validators in the reserve at the given epoch, in registry order. -/
+def getReserveValidatorIndices (state : BeaconState preset fork) (epoch : Epoch) :
+    Except AccessorError (List ValidatorIndex) :=
+  liftArith ((state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
+    if isReserveValidator validator epoch then some index else none).mapM Base.Uint64.ofNatChecked)
+
+/-- The reserve's total effective balance in the current epoch, with no minimum increment. -/
+def getTotalReserveBalance (state : BeaconState preset fork) : Except AccessorError Gwei := do
+  let indices ← getReserveValidatorIndices state (getCurrentEpoch state)
+  indices.foldlM (fun sum index => do
+    let some validator := state.validators.data[index.toNat]? | throw (.indexOutOfRange index)
+    liftArith (Base.Uint64.addChecked sum validator.effectiveBalance)) 0
+
 /-- PQ `is_scheduled_validator`: activation is assigned, but has not arrived. -/
 def isScheduledValidator (validator : Validator) (epoch : Epoch) : Bool :=
   epoch < validator.activationEpoch && validator.activationEpoch < FAR_FUTURE_EPOCH
