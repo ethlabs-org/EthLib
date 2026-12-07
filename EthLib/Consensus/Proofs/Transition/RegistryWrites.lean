@@ -60,10 +60,14 @@ theorem writesRegistry_processDeposit {before : fork < .hegota} {deposit : Depos
   -- The deposit index is written first, then the deposit applies.
   exact (WritesRegistry.of_eq).trans (writesRegistry_applyDeposit applied)
 
+/-- Before PQ, a deposit request writes only fields of the registry frame.
+
+At PQ it can consume a preregistration, which the frame does not cover. -/
 theorem writesRegistry_processDepositRequest {electra : .pectra ≤ fork} {request : DepositRequest}
+    (beforePq : fork < .pq)
     (computed : processDepositRequest state electra request = .ok after) :
     WritesRegistry state after := by
-  obtain ⟨-, -, -, _, _, rfl⟩ := processDepositRequest_ok computed
+  obtain ⟨-, -, -, _, _, rfl⟩ := processDepositRequest_ok beforePq computed
   exact .of_eq
 
 theorem writesRegistry_requestPartialWithdrawal {electra : .pectra ≤ fork}
@@ -116,7 +120,9 @@ theorem writesRegistry_processExecutionRequests {body : BeaconBlockBody preset f
   simp only [processExecutionRequests, bind_ok_iff, ← Array.foldlM_toList] at computed
   obtain ⟨_, deposits, _, withdrawals, consolidations⟩ := computed
   have laws := WritesRegistry.laws (preset := preset) (fork := fork)
-  exact (laws.foldlM (fun _ _ _ ok => writesRegistry_processDepositRequest ok) deposits).trans
+  exact (laws.foldlM
+    (fun _ _ _ ok => writesRegistry_processDepositRequest (lt_trans electra.2 (by decide)) ok)
+    deposits).trans
     ((laws.foldlM (fun _ _ _ ok => writesRegistry_processWithdrawalRequest ok) withdrawals).trans
       (laws.foldlM (fun _ _ _ ok => writesRegistry_processConsolidationRequest ok)
         consolidations))
