@@ -1,0 +1,65 @@
+module
+
+public import EthLib.Base.Proofs.MapM
+public import EthLib.Consensus.Transition.UpgradePq
+
+/-!
+# Validators at the Heze to PQ boundary
+
+The registry keeps its indices, BLS keys, credentials, effective balances and slashing flags.
+-/
+
+@[expose] public section
+
+namespace EthLib.Consensus
+
+open Base Uint64
+
+/-- Each index of the old registry maps to the validator assigned that index's role. -/
+theorem computeValidators_spec {pre : BeaconState preset .hegota} {out : Array Validator}
+    (ok : computeValidators cap delay pre = .ok out) :
+    out.size = pre.validators.data.size ∧
+      ∀ (i : Nat) (hi : i < pre.validators.data.size) (ho : i < out.size),
+        let keys := pqRegisteredIndices pre
+        upgradePqValidator (getCurrentEpoch pre) delay ((pqSignerIndices cap pre keys).contains i)
+          (keys.contains i) pre.validators.data[i] = .ok out[i] := by
+  unfold computeValidators at ok
+  obtain ⟨len, mapped⟩ := array_mapM_ok ok
+  refine ⟨by simpa using len, fun i hi ho => ?_⟩
+  have atIndex := mapped i (by simpa using hi) ho
+  rw [Array.getElem_zipIdx] at atIndex
+  simpa using atIndex
+
+/-- Only epochs can change, and the role of the validator fixes all four epochs. -/
+theorem upgradePqValidator_eq {v w : Validator} {epoch delay : Epoch} {signer registered : Bool}
+    (ok : upgradePqValidator epoch delay signer registered v = .ok w) :
+    w = if signer then v else if registered then
+        { v with activationEligibilityEpoch := epoch, activationEpoch := FAR_FUTURE_EPOCH }
+      else if isActiveValidator v epoch && v.exitEpoch == FAR_FUTURE_EPOCH &&
+          hasExecutionWithdrawalCredential v then { v with activationEpoch := FAR_FUTURE_EPOCH }
+      else { v with exitEpoch := min v.exitEpoch epoch, withdrawableEpoch :=
+        if v.slashed then v.withdrawableEpoch else min (epoch + delay) v.withdrawableEpoch } := by
+  cases signer <;> cases registered <;>
+    simp only [upgradePqValidator, Bool.false_eq_true, ite_false, ite_true, pure, Except.pure,
+      Except.ok.injEq] at ok ⊢ <;> try exact ok.symm
+  cases ha : (isActiveValidator v epoch && v.exitEpoch == FAR_FUTURE_EPOCH &&
+      hasExecutionWithdrawalCredential v) <;>
+    simp only [ha, Bool.false_eq_true, ite_false, ite_true, Except.ok.injEq] at ok ⊢ <;>
+    try exact ok.symm
+  cases h : v.slashed <;> by_cases fit : epoch.toNat + delay.toNat < 2 ^ 64 <;>
+    simp [h, liftAccessor, liftArith, addChecked, fit, Except.mapError, bind, Except.bind] at ok ⊢
+    <;> exact ok.symm
+
+/-- At every old index the four fields outside the epoch assignments remain equal. -/
+theorem computeValidators_kept {pre : BeaconState preset .hegota} {out : Array Validator}
+    (ok : computeValidators cap delay pre = .ok out) (i : Nat) (hi : i < pre.validators.data.size)
+    (ho : i < out.size) :
+    let v := pre.validators.data[i]
+    let w := out[i]
+    w.pubkey = v.pubkey ∧ w.withdrawalCredentials = v.withdrawalCredentials ∧
+      w.effectiveBalance = v.effectiveBalance ∧ w.slashed = v.slashed := by
+  dsimp only
+  rw [upgradePqValidator_eq ((computeValidators_spec ok).2 i hi ho)]
+  split <;> (try split) <;> (try split) <;> simp
+
+end EthLib.Consensus

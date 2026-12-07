@@ -17,31 +17,44 @@ namespace EthLib.Consensus
 
 open Base Uint64
 
-/-- PQ `compute_validators`: select the signers and set the epochs of validators that do not sign. -/
-def computeValidators (maxActive : UInt64) (withdrawabilityDelay : Epoch)
-    (pre : BeaconState preset .hegota) : Except TransitionError (Array Validator) := do
-  let epoch := getCurrentEpoch pre
-  let registered := (pre.validatorPqRegistrations (by decide)).data.foldl
+/-- The validator indices with a key registered before the PQ upgrade. -/
+def pqRegisteredIndices (pre : BeaconState preset .hegota) : Std.TreeSet Nat :=
+  (pre.validatorPqRegistrations (by decide)).data.foldl
     (fun (keys : Std.TreeSet Nat) r => keys.insert r.validatorIndex.toNat) {}
+
+/-- The registered validators that keep an active place at the upgrade. -/
+def pqSignerIndices (maxActive : UInt64) (pre : BeaconState preset .hegota)
+    (registered : Std.TreeSet Nat) : Std.TreeSet Nat :=
   -- Only registered validators active at the fork compete for places.
   let candidates := pre.validators.data.toList.zipIdx.filter fun (v, i) =>
-    registered.contains i && isActiveValidator v epoch
+    registered.contains i && isActiveValidator v (getCurrentEpoch pre)
   let ranked := candidates.mergeSort fun (a, i) (b, j) =>
-    if a.effectiveBalance == b.effectiveBalance then i ≤ j else a.effectiveBalance > b.effectiveBalance
-  let signers := (ranked.take maxActive.toNat).foldl
+    if a.effectiveBalance == b.effectiveBalance then i ≤ j
+    else a.effectiveBalance > b.effectiveBalance
+  (ranked.take maxActive.toNat).foldl
     (fun (indices : Std.TreeSet Nat) entry => indices.insert entry.2) {}
-  pre.validators.data.mapIdxM fun i v => do
-    if signers.contains i then return v
-    -- Heze removes the registration on exit or consolidation; slashing initiates an exit.
-    if registered.contains i then
-      return { v with activationEligibilityEpoch := epoch, activationEpoch := FAR_FUTURE_EPOCH }
-    -- Without a registered key the inactive validator keeps its old eligibility epoch.
-    if isActiveValidator v epoch && v.exitEpoch == FAR_FUTURE_EPOCH && hasExecutionWithdrawalCredential v then
-      return { v with activationEpoch := FAR_FUTURE_EPOCH }
-    -- Only an exiting, unslashed validator needs the withdrawal-delay calculation.
-    let withdrawable ← if v.slashed then pure v.withdrawableEpoch else do
-      let late ← liftAccessor (liftArith (addChecked epoch withdrawabilityDelay))
-      pure (min late v.withdrawableEpoch)
-    return { v with exitEpoch := min v.exitEpoch epoch, withdrawableEpoch := withdrawable }
+
+/-- The epoch assignments for one validator at the PQ upgrade. -/
+def upgradePqValidator (epoch withdrawabilityDelay : Epoch) (signer registered : Bool)
+    (v : Validator) : Except TransitionError Validator := do
+  if signer then return v
+  if registered then
+    return { v with activationEligibilityEpoch := epoch, activationEpoch := FAR_FUTURE_EPOCH }
+  if isActiveValidator v epoch && v.exitEpoch == FAR_FUTURE_EPOCH &&
+      hasExecutionWithdrawalCredential v then
+    return { v with activationEpoch := FAR_FUTURE_EPOCH }
+  let withdrawable ← if v.slashed then pure v.withdrawableEpoch else do
+    let late ← liftAccessor (liftArith (addChecked epoch withdrawabilityDelay))
+    pure (min late v.withdrawableEpoch)
+  return { v with exitEpoch := min v.exitEpoch epoch, withdrawableEpoch := withdrawable }
+
+/-- Select the PQ signers and assign the epochs of validators that do not sign. -/
+def computeValidators (maxActive : UInt64) (withdrawabilityDelay : Epoch)
+    (pre : BeaconState preset .hegota) : Except TransitionError (Array Validator) := do
+  let registered := pqRegisteredIndices pre
+  let signers := pqSignerIndices maxActive pre registered
+  pre.validators.data.zipIdx.mapM fun (v, i) =>
+    upgradePqValidator (getCurrentEpoch pre) withdrawabilityDelay
+      (signers.contains i) (registered.contains i) v
 
 end EthLib.Consensus
