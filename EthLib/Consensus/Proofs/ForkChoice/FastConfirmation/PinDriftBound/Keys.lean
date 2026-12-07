@@ -2402,10 +2402,10 @@ private theorem block_step {f : Fork} {e0 : Epoch} {L : List PendingConsolidatio
     (ok : applySignedBlock config checks engine s signed true = .ok t)
     (started : e0 ≤ getCurrentEpoch s) (shape : Shape L e0 n s) : Shape L e0 n t := by
   obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+  have grown := ConsolidationQueueRise.appends_processBlock delay blockRun.processedOk
   -- The run stays before Gloas, so the block keeps the lifecycle of every source.
-  have grown := ConsolidationQueueRise.appendStep_processBlock (Nat.le_trans (by decide) electra)
-    (Nat.lt_trans early (by decide)) delay blockRun.processedOk
-  exact shape.grow electra grown.2.2 grown.2.1 started
+  have life := registryLifecycle_processBlock (Nat.lt_trans early (by decide)) blockRun.processedOk
+  exact shape.grow electra grown.2.2 life started
 
 /-- The consolidation credits of a run from X to the targets in `T` are within the caps.
 
