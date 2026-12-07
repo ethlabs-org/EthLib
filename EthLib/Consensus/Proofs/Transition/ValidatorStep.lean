@@ -597,7 +597,8 @@ private theorem UnassignedEligibleBalance.withdrawals {f : Fork}
   obtain ⟨later, located, retained⟩ := processWithdrawals_capped ok found
     (unwithdrawable i v found pending) (unqueued i v found pending) b read
   refine ⟨later, located, ?_⟩
-  have bound := capped v (Array.mem_of_getElem? found)
+  have bound :=
+    effectiveBalance_le_sweepMaxEffectiveBalance (capped v (Array.mem_of_getElem? found))
   exact UInt64.le_trans (by
       apply UInt64.le_iff_toNat_le.mpr
       rw [UInt64.toNat_min]
@@ -1348,7 +1349,8 @@ private theorem ScheduledFree.withdrawals {f : Fork}
       apply UInt64.le_iff_toNat_le.mpr
       rw [UInt64.toNat_min]
       exact Nat.le_min.mpr ⟨UInt64.le_iff_toNat_le.mp low,
-        UInt64.le_iff_toNat_le.mp (capped v member)⟩)
+        UInt64.le_iff_toNat_le.mp
+          (effectiveBalance_le_sweepMaxEffectiveBalance (capped v member))⟩)
     (UInt64.le_trans retained (by
       apply UInt64.le_iff_toNat_le.mpr
       rw [UInt64.toNat_min]
