@@ -647,3 +647,22 @@ For signed safety, require evidence of the registered key, domain and signing ro
 The signed wrappers still have to elaborate; an outer block signature is not a substitute for either header.
 No headline result here claims bid authenticity, outer-block authenticity or a universal byte-layout correspondence to pyspec.
 Do not treat the wire examples or the container descriptor proofs as those results.
+
+### Backfill reports the signature check it executed
+
+The old `backfillBlock_ok` concluded that a non-genesis block passed BLS verification even when the block fork selected XMSS.
+The replacement at `3249de9a2a25` still assumes only that `backfillBlock` succeeded.
+It keeps the decoded response, expected unsigned message root, strict slot decrease and genesis exception.
+
+For non-genesis, the anchor supplies the proposer record and genesis validators root.
+The block slot determines the fork version for the proposer domain; the block fork selects the signature scheme.
+Before PQ, BLS verifies the packed signing root under the proposer's BLS key.
+At PQ, XMSS verifies the raw signing root under the key returned by the anchor's index lookup.
+A pre-Heze anchor rejects a non-genesis PQ block, so success implies the anchor is at least Heze without a new premise.
+A missing registration returns a zero key; acceptance alone proves neither registration nor signer authenticity.
+
+`backfillBlock_ok_of_lt_pq` recovers the old BLS conclusion for any anchor when the block is before PQ.
+`mem_backfillBlocks` uses root equality; `chain_backfillBlocks` uses root equality and slot order.
+Neither caller needs a new assumption.
+The [owner's targeted build](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7497960522) passed with warnings as errors and only standard axioms across 22 theorems.
+Independent GPT-6.2 Astra source review accepted the statement on `e0a80393e`; it did not rerun the build.
