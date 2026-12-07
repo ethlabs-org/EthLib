@@ -496,10 +496,14 @@ theorem lives_processVoluntaryExit {signed : SignedVoluntaryExit}
     (computed : processVoluntaryExit config checks s signed = .ok t) : Lives s t :=
   lives_initiateValidatorExit (processVoluntaryExit_initiates computed)
 
-private theorem lives_processWithdrawalRequest {electra : .pectra ≤ fork}
-    {request : WithdrawalRequest}
+/-- Before PQ a withdrawal request keeps each old validator later.
+
+From PQ a full exit of a reserve validator can lower an assigned withdrawable epoch. -/
+private theorem lives_processWithdrawalRequest (beforePq : fork < .pq)
+    {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config s electra request = .ok t) : Lives s t := by
-  rcases withdrawalRequest_cases computed with rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, requested⟩
+  rcases withdrawalRequest_cases beforePq computed with
+    rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, requested⟩
   · exact Lives.refl _
   · exact lives_initiateValidatorExit exited
   · exact Lives.of_data (congrArg (·.data) (requestPartialWithdrawal_kept requested).1)
@@ -535,7 +539,8 @@ private theorem lives_processConsolidationRequest {electra : .pectra ≤ fork}
 /-- Deposit, withdrawal and consolidation requests, in turn, keep each old validator later.
 
 They activate no new validator. -/
-private theorem lives_requests {electra : .pectra ≤ fork} {deposits : List DepositRequest}
+private theorem lives_requests (beforePq : fork < .pq)
+    {electra : .pectra ≤ fork} {deposits : List DepositRequest}
     {withdrawals : List WithdrawalRequest} {consolidations : List ConsolidationRequest}
     {deposited withdrawn : BeaconState preset fork}
     (depositsOk : deposits.foldlM (processDepositRequest · electra ·) s = .ok deposited)
@@ -547,7 +552,7 @@ private theorem lives_requests {electra : .pectra ≤ fork} {deposits : List Dep
   have deposits := foldlM_ok_rel (fun a b : BeaconState preset fork => b.validators = a.validators)
     (fun _ => rfl) (fun one two => two.trans one)
     (fun _ _ _ ok => (processDepositRequest_registry_balances ok).1) depositsOk
-  have withdrawals := Lives.foldlM (fun _ _ _ ok => ⟨lives_processWithdrawalRequest ok,
+  have withdrawals := Lives.foldlM (fun _ _ _ ok => ⟨lives_processWithdrawalRequest beforePq ok,
     registryLifecycle_processWithdrawalRequest ok,
     .of_frame (frame_processWithdrawalRequest ok).toFrame⟩)
     withdrawalsOk
@@ -565,16 +570,19 @@ theorem lives_processExecutionRequests {body : BeaconBlockBody preset fork}
     (computed : processExecutionRequests config s body electra = .ok t) : Lives s t := by
   simp only [processExecutionRequests, bind_ok_iff, ← Array.foldlM_toList] at computed
   obtain ⟨_, depositsOk, _, withdrawalsOk, consolidationsOk⟩ := computed
-  exact lives_requests depositsOk withdrawalsOk consolidationsOk
+  exact lives_requests (Nat.lt_trans electra.2 (by decide)) depositsOk withdrawalsOk
+    consolidationsOk
 
-/-- From Gloas, after the payload of the parent, an old validator read at both ends is later.
+/-- From Gloas before PQ, the payload of the parent keeps each old validator later.
 
-A new validator is not activated. -/
+A new validator is not activated.
+
+From PQ a reserve exit can lower an assigned withdrawable epoch, so this needs `fork < .pq`. -/
 theorem lives_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
-    {body : BeaconBlockBody preset fork}
+    (beforePq : fork < .pq) {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks s gloas body = .ok t) :
     Lives s t := by
-  rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
+  rcases processParentExecutionPayload_ok beforePq computed with ⟨-, -, rfl⟩ |
     ⟨-, settled, _, _, consolidated, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk,
       consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩
   · exact Lives.refl _
@@ -590,7 +598,7 @@ theorem lives_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
       obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
       exact before) builders exitsOk
   exact Lives.of_data_left (u := settled) (by rw [settleParentPayment_eq settledOk])
-    ((lives_requests depositsOk withdrawalsOk consolidationsOk).of_data_right
+    ((lives_requests beforePq depositsOk withdrawalsOk consolidationsOk).of_data_right
       (congrArg (·.data) exits))
 
 /-- An unslashed validator, active by an epoch, whose exit is unset or not yet withdrawable. -/
@@ -1433,6 +1441,55 @@ theorem ledger_processConsolidationRequest {electra : .pectra ≤ fork}
       (Finset.card_singleton _).le⟩
   · exact ⟨∅, Ledger.consolidate accepted.sourceAt queued, by simp⟩
 
+/-- A reserve exit moves no balance, and keeps the credentials of the validator at its index. -/
+private theorem Ledger.reserveExit {forkEpoch : Epoch} {i : ValidatorIndex}
+    (computed : PqDeposits.initiateReserveExit forkEpoch s i = .ok (t, true)) :
+    Ledger s t ∅ ∅ 0 0 0 := by
+  obtain ⟨_, _, found, _, set⟩ := PqDeposits.initiateReserveExit_success computed
+  exact Ledger.setValidator found (by rfl) set
+
+/-- A withdrawal request moves no balance, and keeps the credentials, at every fork.
+
+From PQ a full exit of a reserve validator writes only its two epochs. -/
+private theorem ledger_processWithdrawalRequest {electra : .pectra ≤ fork}
+    {request : WithdrawalRequest}
+    (computed : processWithdrawalRequest config s electra request = .ok t) :
+    Ledger s t ∅ ∅ 0 0 0 := by
+  unfold processWithdrawalRequest at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  repeat' split at computed
+  all_goals first
+    | (cases computed; done)
+    | (cases computed; exact Ledger.refl _)
+    | exact Ledger.exit (liftAccessor_ok.mp computed)
+    -- A partial withdrawal keeps the registry and the balances.
+    | have kept := requestPartialWithdrawal_kept computed
+      exact Ledger.of_eq (congrArg (·.data) kept.2.1) (congrArg (·.data) kept.1)
+    | cases computed
+      have step := liftAccessor_ok.mp
+        (show liftAccessor (PqDeposits.initiateReserveExit _ _ _) = .ok _ from ‹_›)
+      unfold PqDeposits.initiateReserveExit at step
+      obtain ⟨_, found, step⟩ := bind_ok_iff.mp step
+      dsimp only at step
+      split at step
+      · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
+        obtain ⟨_, _, _, set, rfl⟩ := step
+        exact Ledger.setValidator found (by rfl) set
+      · cases step
+        exact Ledger.refl _
+
+/-- A PQ exit request moves no balance, and keeps the credentials.
+
+It keeps the state, exits a reserve validator at its index, or starts an ordinary exit there. -/
+private theorem ledger_processVoluntaryExitRequest {pq : .pq ≤ fork}
+    {request : VoluntaryExitRequest}
+    (computed : processVoluntaryExitRequest config s pq request = .ok t) :
+    Ledger s t ∅ ∅ 0 0 0 := by
+  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, fast⟩ | ⟨_, exit⟩
+  · exact Ledger.refl _
+  · exact Ledger.reserveExit fast
+  · exact Ledger.exit exit
+
 /-- The deposit requests and then the withdrawal requests of a payload move no balance.
 
 They keep the credentials. -/
@@ -1446,14 +1503,8 @@ theorem ledger_depositWithdrawalRequests {electra : .pectra ≤ fork}
   have one : Ledger s deposited ∅ ∅ 0 0 0 := Ledger.foldlM (fun _ _ _ ok =>
     Ledger.of_eq (by rw [(processDepositRequest_registry_balances ok).2])
       (by rw [(processDepositRequest_registry_balances ok).1])) depositsOk
-  have two : Ledger deposited withdrawn ∅ ∅ 0 0 0 := by
-    refine Ledger.foldlM (fun _ _ _ ok => ?_) withdrawalsOk
-    rcases withdrawalRequest_cases ok with rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, requested⟩
-    · exact Ledger.refl _
-    · exact Ledger.exit exited
-    -- A partial withdrawal keeps the registry and the balances.
-    · have kept := requestPartialWithdrawal_kept requested
-      exact Ledger.of_eq (congrArg (·.data) kept.2.1) (congrArg (·.data) kept.1)
+  have two : Ledger deposited withdrawn ∅ ∅ 0 0 0 :=
+    Ledger.foldlM (fun _ _ _ ok => ledger_processWithdrawalRequest ok) withdrawalsOk
   simpa only [Finset.empty_union, add_zero] using one.trans two
 
 /-- Deposit, withdrawal and consolidation requests, run in turn, move no balance but conversions.
@@ -1526,10 +1577,13 @@ theorem ledger_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     ∃ conv : Finset ValidatorIndex, Ledger s t ∅ conv 0 0 0 ∧
       conv.card ≤ preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat := by
   have bound := (processParentExecutionPayload_counts computed).2.1
-  rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
+  rcases processParentExecutionPayload_cases computed with rfl | applied
   · exact ⟨∅, Ledger.refl _, Nat.zero_le _⟩
+  obtain ⟨settled, requested, _, settledOk, ran, _, rfl⟩ :=
+    applyParentExecutionPayload_writes applied
+  simp only [processParentRequests, bind_ok_iff, ← Array.foldlM_toList] at ran
+  obtain ⟨_, depositsOk, _, withdrawalsOk, _, consolidationsOk, _, buildersOk, exited, exitsOk,
+    last⟩ := ran
   -- Settling the payment and the requests of builders keeps the balances and the validators.
   have settledEq := settleParentPayment_eq settledOk
   have settle := Ledger.of_eq (s := s) (t := settled) (by rw [settledEq]) (by rw [settledEq])
@@ -1539,10 +1593,28 @@ theorem ledger_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
   have exits := Ledger.foldlM (fun _ _ _ ok => by
     obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
     exact Ledger.of_eq rfl rfl) exitsOk
+  -- From PQ the preregistrations and the exit requests follow, and before PQ the registrations.
+  have registered : Ledger exited requested ∅ ∅ 0 0 0 := by
+    split at last
+    · obtain ⟨_, pre, voluntary⟩ := bind_ok_iff.mp last
+      -- A preregistration writes only the list of preregistrations.
+      have pre := Ledger.foldlM (fun _ _ _ ok => by
+        unfold processValidatorPreregistrationRequest at ok
+        dsimp only at ok
+        repeat' split at ok
+        all_goals first
+          | cases ok; exact Ledger.refl _
+          | obtain ⟨_, _, eq⟩ := bind_ok_iff.mp ok
+            cases eq
+            exact Ledger.of_eq rfl rfl) pre
+      simpa only [Finset.empty_union, add_zero] using pre.trans
+        (Ledger.foldlM (fun _ _ _ ok => ledger_processVoluntaryExitRequest ok) voluntary)
+    · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
+      exact Ledger.of_eq rfl rfl
   obtain ⟨conv, requests, card⟩ := ledger_requests depositsOk withdrawalsOk consolidationsOk
   refine ⟨conv, ?_, ?_⟩
-  · exact ((settle.zero_left requests).zero_right builders).zero_right exits |>.zero_right
-      (Ledger.of_eq rfl rfl)
+  · exact ((((settle.zero_left requests).zero_right builders).zero_right exits).zero_right
+      registered).zero_right (Ledger.of_eq rfl rfl)
   · simp only [Array.length_toList] at card
     omega
 
@@ -1805,27 +1877,23 @@ private theorem indexKept_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSP
     IndexKept s t :=
   (addValidatorToRegistry_eth1 computed).1
 
-/-- Every step of an epoch that the frame laws name keeps the index of the next deposit. -/
-theorem indexKeptLaws : EpochFrameLaws (@IndexKept preset fork) where
-  refl := IndexKept.refl
-  trans one two := one.trans two
-  setValidatorAt set _ _ _ _ _ := indexKept_setValidatorAt set
-  increaseBalance := indexKept_increaseBalance
-  decreaseBalance := indexKept_decreaseBalance
-  initiateValidatorExit := indexKept_initiateValidatorExit
-  addValidatorToRegistry added _ := indexKept_addValidatorToRegistry added
-  eth1DataVotes _ _ := rfl
-  inactivityScores _ _ := rfl
-  slashings _ _ := rfl
-  randaoMixes _ _ := rfl
-  historicalRoots _ _ := rfl
-  historicalSummaries _ _ := rfl
-  participationRecords _ := rfl
-  pendingDeposits _ _ _ := rfl
-  pendingConsolidations _ _ := rfl
-  syncCommittees _ _ _ := rfl
-  proposerLookahead _ _ := rfl
-  ptcWindow _ _ := rfl
+/-- Every step of an epoch that the frame laws name keeps the index of the next deposit.
+
+The steps that can fail are proved one by one.
+
+The other laws write fields other than the index, so `rfl` proves each of them.
+
+They include the PQ laws, and from the deposit work the law of deposit identities. -/
+theorem indexKeptLaws : EpochFrameLaws (@IndexKept preset fork) := by
+  refine' { refl := IndexKept.refl
+            trans := fun one two => one.trans two
+            setValidatorAt := fun set _ _ _ _ _ => indexKept_setValidatorAt set
+            increaseBalance := indexKept_increaseBalance
+            decreaseBalance := indexKept_decreaseBalance
+            initiateValidatorExit := indexKept_initiateValidatorExit
+            addValidatorToRegistry := fun added _ => indexKept_addValidatorToRegistry added
+            .. }
+  all_goals intros; rfl
 
 private theorem indexKept_slashValidator {slashedIndex : ValidatorIndex}
     {whistleblowerIndex : Option ValidatorIndex}
