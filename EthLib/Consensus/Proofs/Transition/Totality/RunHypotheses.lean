@@ -323,11 +323,17 @@ theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
     exact fun offset le capped few => ProposersDrawEnd.of_atCap (fits _) capped
       (by
         obtain ⟨validator, member, active, atCap⟩ := draws offset le
-        exact ⟨validator, member, active, fun gloas => absurd gloas (by decide), atCap⟩)
+        -- Before PQ, activity at the fork is plain activity.
+        exact ⟨validator, member,
+          (by rw [isActiveValidatorAtFork_before_pq (by decide)]; exact active),
+          fun gloas => absurd gloas (by decide), atCap⟩)
       few
   | fusaka =>
     exact fun offset le capped few room =>
-      PtcDrawsEnd.of_atCap (fits _) capped (draws offset le) few room
+      -- Before PQ, a payload timeliness committee has `PTC_SIZE` members.
+      PtcDrawsEnd.of_atCap (fits _) capped (draws offset le) few (by
+        have early : ¬ Fork.pq ≤ Fork.fusaka := by decide
+        simpa [ptcSize, early] using room)
   | glamsterdam => exact draws
   | _ => trivial
 
