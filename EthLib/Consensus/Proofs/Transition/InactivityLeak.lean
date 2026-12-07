@@ -141,7 +141,7 @@ theorem processRewardsAndPenalties_of_leak {config : Config} (altair : .altair �
     (within : state.RegistryWithinLimit) (leak : isInInactivityLeak state = .ok true)
     (updated : processInactivityUpdates config state altair = .ok scored)
     (computed : processRewardsAndPenalties config scored = .ok after) :
-    ∃ total source target, getTotalActiveBalance state = .ok total ∧
+    ∃ total source target, getBaseRewardBalance state = .ok total ∧
       getUnslashedParticipatingIndices state altair TIMELY_SOURCE_FLAG_INDEX
         (getPreviousEpoch state) = .ok source ∧
       getUnslashedParticipatingIndices state altair TIMELY_TARGET_FLAG_INDEX
@@ -201,21 +201,24 @@ theorem processRewardsAndPenalties_of_leak {config : Config} (altair : .altair �
   have keptScores := congrFun (congrArg (fun s => s.inactivityScores)
     (processRewardsAndPenalties_frame computed)) altair
   have present := balances_present_of_altair altair (by exact later) computed
-  obtain ⟨source, _, total, sourceOk', -, totalOk, sourceFacts⟩ :=
+  obtain ⟨source, _, total, stake, sourceOk', -, totalOk, stakeOk, sourceFacts⟩ :=
     getFlagIndexDeltas_getD (by exact within) sourceOk
-  obtain ⟨target, _, total', targetOk', -, totalOk', targetFacts⟩ :=
+  obtain ⟨target, _, total', stake', targetOk', -, totalOk', stakeOk', targetFacts⟩ :=
     getFlagIndexDeltas_getD (by exact within) targetOk
-  obtain ⟨head, _, total'', -, -, totalOk'', headFacts⟩ :=
+  obtain ⟨head, _, total'', stake'', -, -, totalOk'', stakeOk'', headFacts⟩ :=
     getFlagIndexDeltas_getD (by exact within) headOk
   obtain rfl : total = total' := Except.ok.inj (totalOk.symm.trans totalOk')
   obtain rfl : total = total'' := Except.ok.inj (totalOk.symm.trans totalOk'')
+  have eqTarget : stake' = stake := Except.ok.inj (stakeOk'.symm.trans stakeOk)
+  have eqHead : stake'' = stake := Except.ok.inj (stakeOk''.symm.trans stakeOk)
+  subst stake' stake''
   obtain ⟨matching, matchingOk, inactivityFacts⟩ :=
     getInactivityPenaltyDeltas_getD_of_altair altair (by exact within) penalized
   obtain rfl : target = matching :=
     (Except.ok.inj (matchingOk.symm.trans (by exact targetOk'))).symm
   obtain ⟨eligibleList, eligibleOk, unlisted, listed⟩ := scoresOf
   obtain ⟨-, decided⟩ := getEligibleValidatorIndices_ok eligibleOk
-  refine ⟨total, source, target, totalOk, sourceOk', targetOk',
+  refine ⟨stake, source, target, bind_ok_iff.mpr ⟨_, totalOk, stakeOk⟩, sourceOk', targetOk',
     fun j inside => ?_⟩
   obtain ⟨eligible, eligibleOk', sourceNo, sourceYes⟩ := sourceFacts j inside
   obtain ⟨eligible₂, eligibleOk₂, targetNo, targetYes⟩ := targetFacts j inside
