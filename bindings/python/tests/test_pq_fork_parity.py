@@ -2,7 +2,7 @@
 
 # Each case builds a Heze state in the pyspec, then upgrades it to PQ and runs it on.
 # EthLib reads the same input bytes, so no expected output is checked in.
-# `ETHLIB_PQ_PYSPEC` names a checkout of fradamt/consensus-specs at `PIN`, with its specs built.
+# `ETHLIB_PQ_PYSPEC` names a checkout of ethlabs-org/consensus-specs at `PIN`, with its specs built.
 # Build them with `uv sync --all-extras` and `uv run python -m pysetup.generate_specs --all-forks`.
 # Without it, every test of this module is skipped.
 # EthLib has no PQ dispatch yet, so its side of each state comparison is pending.
@@ -20,9 +20,9 @@ import pytest
 from ethlib import consensus
 from ethlib.errors import TransitionError
 
-# The consensus-specs commit whose PQ fork EthLib follows.
-# It lets the XMSS voluntary exit request exit reserve validators.
-PIN = "9b5bf5750816cf64f62f4810deeefbf4e21a5369"
+# The consensus-specs commit whose PQ fork EthLib follows, the head of `pq-fast/gloas-min`.
+# It adds the validator preregistrations of EIP-8205 to the PQ state.
+PIN = "3ac98f1af6b876ab51c410fad676934247851a04"
 # The environment variable that names the checkout of the pinned specification.
 PYSPEC = "ETHLIB_PQ_PYSPEC"
 # The rejection of every EthLib export at PQ, while `forkOf` stops at Heze.
@@ -394,7 +394,7 @@ def checkout() -> Path:
     """The checkout of the pinned specification, or a skip that says why there is none."""
     value = os.environ.get(PYSPEC)
     if value is None or value == "":
-        pytest.skip(f"{PYSPEC} names no checkout of fradamt/consensus-specs at {PIN}")
+        pytest.skip(f"{PYSPEC} names no checkout of ethlabs-org/consensus-specs at {PIN}")
     path = Path(value)
     head = subprocess.run(
         ["git", "-C", str(path), "rev-parse", "HEAD"],
