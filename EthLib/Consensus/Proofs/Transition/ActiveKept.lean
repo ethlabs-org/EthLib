@@ -591,14 +591,14 @@ theorem stepKeeps_processBlockExecution {body : BeaconBlockBody preset fork}
     StepKeeps state after :=
   (blockKeeps_processBlockExecution computed).1
 
-private theorem blockKeeps_processSyncAggregate {altair : .altair ≤ fork}
+private theorem blockKeeps_processSyncAggregate {altair : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
     (computed : processSyncAggregate config checks state altair aggregate = .ok after) :
     BlockKeeps state after := by
   obtain ⟨_, rfl⟩ := processSyncAggregate_eq computed
   exact BlockKeeps.of_validators
 
-theorem stepKeeps_processSyncAggregate {altair : .altair ≤ fork}
+theorem stepKeeps_processSyncAggregate {altair : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
     (computed : processSyncAggregate config checks state altair aggregate = .ok after) :
     StepKeeps state after :=
@@ -1387,10 +1387,13 @@ private theorem exitsStart_advanceSlot (electra : .pectra ≤ fork)
   · rw [AdvanceSlotRun.result, same]
     exact ExitsStart.of_data_right (first.2 electra)
 
-/-- From Electra, an upgrade keeps the validators as the same sequence. -/
+/-- From Electra, an upgrade that ends before PQ keeps the validators as the same sequence.
+
+The upgrade to PQ assigns them as `upgradeToPq_validators` states. -/
 theorem upgradeNext_validators_of_electra {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (electra : .pectra ≤ pre.fork) (computed : upgradeNext config checks pre = .ok post) :
+    (electra : .pectra ≤ pre.fork) (computed : upgradeNext config checks pre = .ok post)
+    (beforePq : post.val.fork < .pq) :
     post.val.state.validators.data = pre.state.validators.data := by
   obtain ⟨fork, state⟩ := pre
   change .pectra ≤ fork at electra
@@ -1409,6 +1412,10 @@ theorem upgradeNext_validators_of_electra {pre : ForkedBeaconState preset}
     obtain ⟨_, upgraded, rfl⟩ := computed
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact (upgradeHezeFields_lists _).1
+  case hegota =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, -, rfl⟩ := computed
+    exact absurd beforePq (by dsimp only; decide)
   all_goals
     simp only [upgradeNext] at computed
     cases computed
