@@ -16,25 +16,31 @@ PQ: the XMSS identity of a new validator that a deposit names, and whether it ma
 
 namespace EthLib.Consensus.PqDepositIdentity
 
-open Base
+open Base Cryptography.Bls
 
 variable {preset : Preset} {fork : Base.Fork}
 
 /-- PQ `XMSS_DEPOSIT_PREFIX`: 16 zero bytes, which start no compressed BLS public key. -/
 def XMSS_DEPOSIT_PREFIX : Vector UInt8 16 := Vector.replicate 16 0
 
-/-- Whether the first 16 bytes of the key of the deposit are the XMSS deposit prefix. -/
-def isXmssDeposit (deposit : PendingDeposit) : Bool :=
-  -- Byte `i` of the prefix is byte `i` of the key.
-  (Vector.ofFn fun i : Fin 16 => deposit.pubkey.bytes[i.val]) == XMSS_DEPOSIT_PREFIX
+/-- Whether the first 16 bytes of the 48-byte key field are the XMSS deposit prefix. -/
+def isXmssPubkey (pubkey : BLSPubkey) : Bool :=
+  -- Byte `i` of the prefix is byte `i` of the key field.
+  (Vector.ofFn fun i : Fin 16 => pubkey.bytes[i.val]) == XMSS_DEPOSIT_PREFIX
+
+/-- The XMSS public key in a 48-byte key field: its bytes 16 to 47. -/
+def xmssPubkeyOf (pubkey : BLSPubkey) : XMSSPubkey :=
+  -- Byte `i` of the XMSS public key is byte `16 + i` of the key field.
+  Vector.ofFn fun i : Fin 32 => pubkey.bytes[16 + i.val]
+
+/-- Whether the key of the deposit starts with the XMSS deposit prefix. -/
+def isXmssDeposit (deposit : PendingDeposit) : Bool := isXmssPubkey deposit.pubkey
 
 /-- The PQ data that a deposit names: the XMSS public key, then the VRF root. -/
 def depositPqData (deposit : PendingDeposit) : Vector UInt8 64 :=
-  Vector.ofFn fun i : Fin 64 =>
-    -- Bytes 0 to 31 are bytes 16 to 47 of the key: the XMSS public key.
-    if h : i.val < 32 then deposit.pubkey.bytes[16 + i.val]
-    -- Bytes 32 to 63 are bytes 0 to 31 of the signature field: the VRF root.
-    else deposit.signature[i.val - 32]
+  -- Bytes 0 to 31 are the XMSS public key of the key field.
+  -- Bytes 32 to 63 are bytes 0 to 31 of the signature field: the VRF root.
+  xmssPubkeyOf deposit.pubkey ++ Vector.ofFn fun i : Fin 32 => deposit.signature[i.val]
 
 /-- Whether a validator PQ registration already holds the XMSS public key. -/
 def isRegisteredXmssPubkey (state : BeaconState preset fork) (heze : .hegota ≤ fork)
