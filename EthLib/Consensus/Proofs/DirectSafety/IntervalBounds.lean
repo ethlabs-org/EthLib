@@ -1052,7 +1052,8 @@ private def intervalLoss_BlockEvent {fork : Fork} (start : BeaconState preset fo
     e.source ≠ .consolidations ∧
     (e.source ≠ .penalties ∧ e.source ≠ .inactivity) ∧
     ((e.source = .withdrawals ∨ e.source = .excess ∨ e.source = .penalties ∨
-      e.source = .inactivity ∨ e.source = .crossing) → e.creditLimit = 0)
+      e.source = .inactivity ∨ e.source = .crossing ∨
+      (e.source = .reserve ∧ e.before.fork < .pq)) → e.creditLimit = 0)
 
 /-- An event of an epoch records no withdrawal and no request, and its slashings are delayed. -/
 private def intervalLoss_EpochEvent (e : BalanceEvent preset) : Prop :=
@@ -1061,7 +1062,8 @@ private def intervalLoss_EpochEvent (e : BalanceEvent preset) : Prop :=
       e.before = ⟨fork, a⟩ ∧ e.after = ⟨fork, b⟩ ∧ processSlashings a = .ok b) ∧
     intervalLoss_Plain e ∧
     ((e.source = .withdrawals ∨ e.source = .excess ∨ e.source = .penalties ∨
-      e.source = .inactivity ∨ e.source = .crossing) → e.creditLimit = 0)
+      e.source = .inactivity ∨ e.source = .crossing ∨
+      (e.source = .reserve ∧ e.before.fork < .pq)) → e.creditLimit = 0)
 
 /-- The replay of a block keeps its sites, with the facts of each event from the block start. -/
 private def intervalLoss_BlockSites {fork : Fork} (start : BeaconState preset fork)
@@ -1188,9 +1190,9 @@ private theorem intervalLoss_block_record {fork : Fork} {start : BeaconState pre
     (notPending : source ≠ .consolidations := by decide)
     (zeroCredit : ∀ credit debit, limits pre.1 = .ok (credit, debit) →
       (source = .withdrawals ∨ source = .excess ∨ source = .penalties ∨
-        source = .inactivity ∨ source = .crossing) → credit = 0 := by
+        source = .inactivity ∨ source = .crossing ∨ (source = .reserve ∧ fork < .pq)) → credit = 0 := by
       intro credit debit limited outside
-      rcases outside with h | h | h | h | h <;> cases h) :
+      rcases outside with h | h | h | h | h | ⟨h, _⟩ <;> cases h) :
     intervalLoss_BlockSites (config := config) (checks := checks) start post := by
   have sites := intervalLoss_sites_record preserves prior.1 classified ok
   have events := intervalLoss_record_event _ prior.2.2
@@ -1415,6 +1417,25 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
           (frame_processInactivityUpdates ok).toFrame) step
       · cases step; exact held
     case rewards => exact intervalLoss_sites_rewards held step
+    case reserveRewards =>
+      simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
+      obtain ⟨⟨t, payments⟩, paid, rfl⟩ := step
+      by_cases pq : .pq ≤ fork
+      · have ordered := reservePayments_paid paid
+        clear paid
+        induction ordered with
+        | nil => simpa using held
+        | pay prior raised ih =>
+          have frame := frame_increaseBalance raised
+          have site := intervalLoss_SiteStep.of_frame
+            (.of_data (congrArg (·.data) (increaseBalance_validators raised))) frame.toFrame
+          simpa only [← List.append_assoc] using appended ih.1 ih.2 site
+            (reservePaymentEvent _ _ _ _) rfl rfl nofun
+            ⟨nofun, nofun, nofun, ⟨nofun, nofun, nofun, nofun⟩, by
+              simp [reservePaymentEvent, Nat.not_lt_of_ge pq]⟩
+      · simp [reservePayments, pq, pure, Except.pure] at paid
+        obtain ⟨rfl, rfl⟩ := paid
+        simpa using held
     case registry =>
       exact carried (fun _ _ ok => .of_frame
         (registryLifecycle_processRegistryUpdates ok) (frame_processRegistryUpdates ok).toFrame)
@@ -1485,6 +1506,17 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
         step
     · cases step; exact lateHeld
   case rewards => exact lateHeld.rewards step
+  case reserveRewards =>
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
+    obtain ⟨⟨t, payments⟩, paid, rfl⟩ := step
+    have ordered := reservePayments_paid paid
+    clear paid
+    induction ordered with
+    | nil => simpa using lateHeld
+    | pay prior raised ih =>
+      simpa only [← List.append_assoc] using ih.appended
+        (event := reservePaymentEvent _ _ _ _)
+        (.of_data (congrArg (·.data) (increaseBalance_validators raised))) rfl
   case registry =>
     exact lateHeld.carry (fun t ok i v found => by
       by_cases far : v.exitEpoch = FAR_FUTURE_EPOCH
@@ -3163,46 +3195,49 @@ private theorem intervalLoss_execution_balance {fork : Fork} {s t : BeaconState 
     refine .inl ⟨.inl (Nat.lt_of_not_le capella), fun i => ?_⟩
     rw [written, same]
 
-/-- At every fork, only reward, sync, slashing, deposit and consolidation events have credit. -/
+/-- Positive credit comes from rewards, sync, slashings, deposits, consolidations or, from PQ, reserve payments. -/
 theorem _root_.EthLib.Consensus.Step.balanceEvents_credit_sources_any_fork
     {x y : ForkedBeaconState preset} (step : Step config checks x y) (holds : Invariant x.state)
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
     ∀ e ∈ events, x.fork ≤ e.before.fork ∧
       (0 < e.creditLimit → e.source = .rewards ∨ e.source = .sync ∨
-        e.source = .slashings ∨ e.source = .deposits ∨ e.source = .consolidations) := by
+        e.source = .slashings ∨ e.source = .deposits ∨ e.source = .consolidations ∨
+        (e.source = .reserve ∧ .pq ≤ y.fork)) := by
   intro e member
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, kind, _, _, _, fork, _⟩ :=
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, last, kind, _, _, _, fork, _⟩ :=
     (intervalLoss_step_sites step holds replayed).1 e member
   refine ⟨fork, ?_⟩
   intro positive
   have zero : (e.source = .withdrawals ∨ e.source = .excess ∨ e.source = .penalties ∨
-      e.source = .inactivity ∨ e.source = .crossing) → e.creditLimit = 0 := by
+      e.source = .inactivity ∨ e.source = .crossing ∨
+      (e.source = .reserve ∧ e.before.fork < .pq)) → e.creditLimit = 0 := by
     rcases kind with crossing | block | epoch
     · exact fun _ => crossing.2.2.2
     · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, zero⟩ := block
       exact zero
     · exact epoch.2.2.2.2
-  cases source : e.source <;> simp_all
+  cases source : e.source <;> simp_all <;> omega
 
 /-- Before Heze, only reward, sync, slashing, deposit and consolidation events have credit. -/
 theorem _root_.EthLib.Consensus.Step.balanceEvents_credit_sources_of_lt_hegota
     {x y : ForkedBeaconState preset} (step : Step config checks x y)
-    (_early : y.fork < .hegota) (holds : Invariant x.state)
+    (early : y.fork < .hegota) (holds : Invariant x.state)
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
     ∀ e ∈ events, x.fork ≤ e.before.fork ∧
       (0 < e.creditLimit → e.source = .rewards ∨ e.source = .sync ∨
-        e.source = .slashings ∨ e.source = .deposits ∨ e.source = .consolidations) :=
-  step.balanceEvents_credit_sources_any_fork holds replayed
+        e.source = .slashings ∨ e.source = .deposits ∨ e.source = .consolidations) := by
+  have before : ¬ .pq ≤ y.fork := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
+  simpa only [before, and_false, or_false] using step.balanceEvents_credit_sources_any_fork holds replayed
 
 /-- Before Gloas, only reward, sync, slashing, deposit and consolidation events have credit. -/
 theorem _root_.EthLib.Consensus.Step.balanceEvents_credit_sources
     {x y : ForkedBeaconState preset} (step : Step config checks x y)
-    (_early : y.fork < .glamsterdam) (holds : Invariant x.state)
+    (early : y.fork < .glamsterdam) (holds : Invariant x.state)
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
     ∀ e ∈ events, x.fork ≤ e.before.fork ∧
       (0 < e.creditLimit → e.source = .rewards ∨ e.source = .sync ∨
         e.source = .slashings ∨ e.source = .deposits ∨ e.source = .consolidations) :=
-  step.balanceEvents_credit_sources_any_fork holds replayed
+  step.balanceEvents_credit_sources_of_lt_hegota (Nat.lt_trans early (by decide)) holds replayed
 
 /-- At every fork, the withdrawals event of a block starts after the header.
 
