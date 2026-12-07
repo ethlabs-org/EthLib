@@ -4,7 +4,9 @@
 # The pyspec runs the epoch steps up to the rewards, then `process_rewards_and_penalties`,
 # then `process_reserve_rewards`, and returns the state before, between and after.
 # EthLib runs the same steps on the same bytes, and each step's whole state must match.
-# No binding runs the whole PQ epoch yet, so the comparison stops after the reward steps.
+# The pyspec also runs the whole `process_epoch` from the state at the end of the epoch,
+# and EthLib's whole PQ epoch transition must reach the same state.
+# The proposer reward of a PQ attestation is not compared: no export runs one at PQ yet.
 # The pin, the checkout and the EthLib configuration come from `test_pq_fork_parity`.
 
 import json
@@ -41,6 +43,10 @@ def unregistered(balance: int) -> dict[str, Any]:
 # Twelve registered validators and 8 seats: indices 0 to 7 sign, and 8 to 11 form the reserve.
 # Index 10 has 31 ETH, so its base reward differs from the other reserve validators.
 REGISTRY = [*[registered()] * 10, registered(31), registered()]
+# The same with 10 seats and indices 10 to 13 in the reserve, index 12 at 31 ETH.
+# The whole epoch draws a payload committee for each slot two epochs on, from the active set.
+# So a case that replaces two of the signers still has one active validator for each slot.
+REPLACING = [*[registered()] * 12, registered(31), registered()]
 
 # Each case gives its upgrade epoch, the epoch whose last slot it ends, the seats and the registry.
 # `flags` counts, for each flag, the validators active in the previous epoch that set it.
@@ -86,6 +92,8 @@ CASES: dict[str, dict[str, Any]] = {
     # Index 3 is slashed, so it earns nothing; index 4 earns as the other reserve validators.
     "slashed_replaced": {
         **BASE,
+        "max_active": 10,
+        "validators": REPLACING,
         "changes": [
             [3, {"eligibility": 2, "exit": 6, "withdrawable": 70, "slashed": True}],
             [4, {"eligibility": 2, "exit": 6, "withdrawable": 70}],
@@ -97,6 +105,8 @@ CASES: dict[str, dict[str, Any]] = {
     # Index 6 is active in both epochs.
     "replaced_handover": {
         **BASE,
+        "max_active": 10,
+        "validators": REPLACING,
         "changes": [
             [5, {"eligibility": 3, "exit": 5, "withdrawable": 69}],
             [6, {"eligibility": 4, "exit": 6, "withdrawable": 70}],
@@ -245,12 +255,20 @@ for name, case in json.load(sys.stdin).items():
     else:
         spec = pre_spec
     prepare(spec, state, case)
+    result = {}
+    if case["fork"] == "pq":
+        # The whole epoch transition, from the same state.
+        whole = state.copy()
+        result["epoch_pre"] = whole.encode_bytes().hex()
+        spec.process_epoch(whole)
+        result["epoch_post"] = whole.encode_bytes().hex()
     spec.process_justification_and_finalization(state)
     spec.process_inactivity_updates(state)
     pre = state.copy()
     spec.process_rewards_and_penalties(state)
     mid = state.copy()
-    result = {"pre": pre.encode_bytes().hex(), "mid": mid.encode_bytes().hex()}
+    result["pre"] = pre.encode_bytes().hex()
+    result["mid"] = mid.encode_bytes().hex()
     result["balances"] = {"mid": [int(b) for b in mid.balances]}
     if case["fork"] == "pq":
         spec.process_reserve_rewards(state)
@@ -381,10 +399,10 @@ def test_pyspec_reserve_outcomes(pyspec: dict[str, Any]) -> None:
     assert ordinary[8] == ordinary[9] == ordinary[11] > ordinary[10] > 0
     # The slashed replaced validator is in the reserve but is paid nothing; the other is paid.
     slashed = pyspec["slashed_replaced"]
-    assert slashed["reserve_previous"] == [3, 4, 8, 9, 10, 11]
+    assert slashed["reserve_previous"] == [3, 4, 10, 11, 12, 13]
     assert slashed["slashed"][3]
     assert deltas(slashed)[3] == 0
-    assert deltas(slashed)[4] == deltas(slashed)[8] > 0
+    assert deltas(slashed)[4] == deltas(slashed)[10] > 0
 
 
 def test_pyspec_replaced_handover(pyspec: dict[str, Any]) -> None:
@@ -465,6 +483,14 @@ def test_reserve_rewards(name: str, pyspec: dict[str, Any]) -> None:
     result = pyspec[name]
     after = epoch_step(name, "reserve_rewards", bytes.fromhex(result["mid"]))
     check(after, result["post"], None)
+
+
+@pytest.mark.parametrize("name", PQ_CASES)
+def test_epoch(name: str, pyspec: dict[str, Any]) -> None:
+    # The whole PQ epoch transition, from the state before justification and finalization.
+    result = pyspec[name]
+    after = epoch_step(name, "epoch", bytes.fromhex(result["epoch_pre"]))
+    check(after, result["epoch_post"], None)
 
 
 @pytest.mark.parametrize("name", PQ_CASES)
