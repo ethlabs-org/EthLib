@@ -7,6 +7,7 @@
 # Without it, every test of this module is skipped.
 # EthLib has no PQ dispatch yet, so its side of each state comparison is pending.
 # The configuration and the preset compare now.
+# Until EthLib has the preregistrations of EIP-8205, the preset comparison fails.
 
 import json
 import os
@@ -57,6 +58,9 @@ PRESET_KEYS = (
     "PTC_SIZE_PQ",
     "MAX_ATTESTATION_SIGNATURES_PER_BLOCK",
     "MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD",
+    "MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD",
+    "VALIDATOR_PREREGISTRATIONS_LIMIT",
+    "PREREGISTRATION_EXPIRY_EPOCHS",
     "MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE_PQ",
 )
 
@@ -454,25 +458,63 @@ def ethlib_config(case: dict[str, Any]) -> dict[str, int]:
     }
 
 
-def test_config_and_preset(pyspec: dict[str, Any]) -> None:
+# The tests named `test_pyspec_*` check only the pinned specification, with no EthLib call.
+# Each shows that a case reaches the outcome that it is built for.
+# The other tests compare EthLib with the pinned specification on the same inputs.
+
+
+@pytest.mark.parametrize("name", list(CASES))
+def test_pyspec_upgrade(name: str, pyspec: dict[str, Any]) -> None:
+    case = CASES[name]
+    result = pyspec["cases"][name]
+    assert result["epochs"] == [list(expected) for expected in case["expected"]]
+    assert result["signers"] == case["signers"]
+    assert result["reserve"] == case["reserve"]
+
+
+@pytest.mark.parametrize("name", list(EXITS))
+def test_pyspec_voluntary_exit_request(name: str, pyspec: dict[str, Any]) -> None:
+    assert pyspec["exits"][name]["epochs"] == list(EXITS[name]["expected"])
+
+
+@pytest.mark.parametrize("name", TRANSITIONS)
+def test_pyspec_transition(name: str, pyspec: dict[str, Any]) -> None:
+    case = CASES[name]
+    result = pyspec["transitions"][name]
+    # Two epochs on, the signers of the upgrade still hold the seats: nothing exits or refills.
+    # The scheduled-but-exited validator of "inactive", index 4, is past its activation epoch.
+    # It holds no seat, since the upgrade exited it.
+    assert result["seats"] == case["signers"]
+    assert result["reserve"] == case["reserve"]
+
+
+@pytest.mark.parametrize("name", list(CASES))
+def test_pyspec_reserve_balance(name: str, pyspec: dict[str, Any]) -> None:
+    result = pyspec["cases"][name]
+    balances = [entry["balance"] * 10**9 for entry in CASES[name]["validators"]]
+    # The reserve balance counts each effective balance once, with no minimum increment.
+    assert result["reserve_balance"] == sum(balances[index] for index in result["reserve"])
+
+
+def test_config(pyspec: dict[str, Any]) -> None:
     config = consensus.config("minimal")
-    preset = consensus.preset("minimal")
     ethlib_config_values = {
         key: (config[key].removeprefix("0x") if isinstance(config[key], str) else int(config[key]))
         for key in CONFIG_KEYS
     }
     assert ethlib_config_values == pyspec["config"]
-    assert {key: preset[key] for key in PRESET_KEYS} == pyspec["preset"]
+
+
+def test_preset(pyspec: dict[str, Any]) -> None:
+    # The three preregistration keys of EIP-8205 fail here until EthLib's preset has them.
+    preset = consensus.preset("minimal")
+    assert {key: preset.get(key) for key in PRESET_KEYS} == pyspec["preset"]
 
 
 @pytest.mark.parametrize("name", list(CASES))
 def test_upgrade(name: str, pyspec: dict[str, Any]) -> None:
     case = CASES[name]
     result = pyspec["cases"][name]
-    # The pyspec reaches the outcome that the case is built for.
-    assert result["epochs"] == [list(expected) for expected in case["expected"]]
-    assert result["signers"] == case["signers"]
-    assert result["reserve"] == case["reserve"]
     # EthLib upgrades the same Heze state to the same PQ state, once it dispatches PQ.
     pre = bytes.fromhex(result["pre"])
     try:
@@ -488,27 +530,17 @@ def test_upgrade(name: str, pyspec: dict[str, Any]) -> None:
 
 @pytest.mark.parametrize("name", list(EXITS))
 def test_voluntary_exit_request(name: str, pyspec: dict[str, Any]) -> None:
-    result = pyspec["exits"][name]
-    assert result["epochs"] == list(EXITS[name]["expected"])
+    assert name in pyspec["exits"]
     pytest.skip(PENDING_EXIT)
 
 
 @pytest.mark.parametrize("name", TRANSITIONS)
 def test_transition(name: str, pyspec: dict[str, Any]) -> None:
-    case = CASES[name]
-    result = pyspec["transitions"][name]
-    # Two epochs on, the signers of the upgrade still hold the seats: nothing exits or refills.
-    # The scheduled-but-exited validator of "inactive", index 4, is past its activation epoch.
-    # It holds no seat, since the upgrade exited it.
-    assert result["seats"] == case["signers"]
-    assert result["reserve"] == case["reserve"]
+    assert name in pyspec["transitions"]
     pytest.skip(PENDING_TRANSITION)
 
 
 @pytest.mark.parametrize("name", list(CASES))
 def test_reserve_accessors(name: str, pyspec: dict[str, Any]) -> None:
-    result = pyspec["cases"][name]
-    balances = [entry["balance"] * 10**9 for entry in CASES[name]["validators"]]
-    # The reserve balance counts each effective balance once, with no minimum increment.
-    assert result["reserve_balance"] == sum(balances[index] for index in result["reserve"])
+    assert name in pyspec["cases"]
     pytest.skip(PENDING_RESERVE)
