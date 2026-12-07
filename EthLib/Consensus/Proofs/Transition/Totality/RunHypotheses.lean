@@ -197,11 +197,11 @@ structure EpochDrawsEnd (config : Config) (checks : SignatureChecks)
       --
       -- The registry holds at most `2^40` validators.
       --
-      -- The size of a payload committee, times the validators, is below `2^64`.
+      -- The size of a payload committee of the fork, times the validators, is below `2^64`.
       (∀ validator ∈ moved.validators.data,
         validator.effectiveBalance.toNat ≤ drawCap preset fork) →
       moved.validators.data.size ≤ 2 ^ 40 →
-      preset.PTC_SIZE.toNat * moved.validators.data.size < 2 ^ 64 →
+      (ptcSize preset fork).toNat * moved.validators.data.size < 2 ^ 64 →
       PtcDrawsEnd moved (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)
 
 /-- The draws of the upgrade from the fork of a state end, under the bounds that it reads.
@@ -297,12 +297,8 @@ def StatesSized (config : Config) (checks : SignatureChecks) (forked : ForkedBea
 
 /-- The draws of an epoch end when each meets a validator at the cap of its fork.
 
-The products of each draw fit in 64 bits.
-
-A payload timeliness committee of the fork has at most `PTC_SIZE` members, so the room asked for
-that size suffices. -/
+The products of each draw fit in 64 bits. -/
 theorem EpochDraws.drawsEnd {state : BeaconState preset fork} (fits : DrawFits preset fork)
-    (ptcSmall : (ptcSize preset fork).toNat ≤ preset.PTC_SIZE.toNat)
     (draws : EpochDraws config checks state) : EpochDrawsEnd config checks state where
   keys := draws.keys
   sync altair boundary ready ran capped few room :=
@@ -310,8 +306,7 @@ theorem EpochDraws.drawsEnd {state : BeaconState preset fork} (fits : DrawFits p
   proposers fulu synced ran capped few :=
     ProposersDrawEnd.of_atCap fits capped (draws.proposers fulu synced ran) few
   ptc gloas moved ran capped few room :=
-    PtcDrawsEnd.of_atCap fits capped (draws.ptc gloas moved ran) few
-      (Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ ptcSmall) room)
+    PtcDrawsEnd.of_atCap fits capped (draws.ptc gloas moved ran) few room
 
 /-- The draws of an upgrade end when each meets a validator at the cap of its fork.
 
@@ -349,16 +344,11 @@ theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
 
 /-- The draws of a run end when each meets a validator at the cap of its fork.
 
-The products of each draw fit in 64 bits.
-
-A payload timeliness committee of each fork has at most `PTC_SIZE` members. -/
+The products of each draw fit in 64 bits. -/
 theorem DrawsAtCap.drawsEnd {forked : ForkedBeaconState preset} {count : Nat}
-    (fits : ∀ fork, DrawFits preset fork)
-    (ptcSmall : ∀ fork, (ptcSize preset fork).toNat ≤ preset.PTC_SIZE.toNat)
-    (draws : DrawsAtCap config checks forked count) :
+    (fits : ∀ fork, DrawFits preset fork) (draws : DrawsAtCap config checks forked count) :
     DrawsEnd config checks forked count := fun steps lt reached advanced =>
-  ⟨fun last cached ok =>
-      ((draws steps lt reached advanced).1 last cached ok).drawsEnd (fits _) (ptcSmall _),
+  ⟨fun last cached ok => ((draws steps lt reached advanced).1 last cached ok).drawsEnd (fits _),
     fun next ok upgrading pass due =>
       ((draws steps lt reached advanced).2 next ok upgrading pass due).drawsEnd fits⟩
 
