@@ -37,10 +37,14 @@ These revisions are not a single passing build.
   A registered validator with compounding credentials that exits at PQ can remain in the registration list with a finite exit epoch, contradicting the required `exitEpoch = FAR`.
   The direct callers `Run.registeredValidator` and `Run.registeredValidator_afterSlot` read a Heze run and still meet the new bound.
   The approved bound is in the return type of the draft, before `∀ heze`; it is not a checked combined proof or a concrete run witness.
-- `slashValidator_registeredEligible`: the draft adds `fork < .pq` to registration-eligibility preservation after successful slashing; check that a slashing actually initiates the registered validator's exit at PQ.
-- `processBlock_registeredEligible`: the draft adds the same bound to block preservation; a successful whole-block witness is not established by showing a single exit operation.
-- `processRegistryUpdates_registeredEligible`: the draft adds the same bound to registry preservation; check an actual ejection assigning a registered validator's exit at PQ.
-  All three helpers are read inside `RegisteredValidators`; none of these draft restrictions is recorded as independently checked.
+- `slashValidator_registeredEligible`: the draft adds `fork < .pq` to the unchanged preservation conclusion; slashing registered validator 0 assigned exit epoch 70 without removing its registration.
+- `processBlock_registeredEligible`: the draft adds the same bound; a successful PQ block with a self-build bid and a voluntary exit for validator 0 assigned exit epoch 70 and retained the registration.
+  The theorem permits the witness's `acceptAll` signature checks and constant-true engine; this is not a claim about a BLS-valid block.
+- `processRegistryUpdates_registeredEligible`: the draft adds the same bound; the complete registry update ejected validator 0 at epoch 70 and retained the registration.
+  Each transition was evaluated separately on the same minimal PQ input at `263eb5fe`: one active registered compounding validator, 16 ETH effective, exit initially `FAR`.
+  In each case Lean checked eligibility before the call, ineligibility afterwards and an unchanged registration list, then returned `Except.ok 70`.
+  These independently reviewed executable counterexamples are neither kernel proofs of negations nor genesis-run witnesses.
+  The three helpers have only in-file readers in `RegisteredValidators`; their revised proofs still need a combined build.
 - `initiateValidatorExit_registeredEligible`: the old implication from eligible registrations before a successful exit to eligible registrations afterwards now requires `fork < .pq`.
   An exiting registered validator can keep its registration with a finite exit epoch at PQ.
   The slashing, voluntary-exit, withdrawal-request and registry-update proofs in `RegisteredValidators` use this implication.
