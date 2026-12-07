@@ -44,5 +44,5 @@ Its index still names a validator.
 The flag is copied, but the validator no longer counts as active in that epoch.
 `getUnslashedParticipatingIndices` filters by activity before reading the flag.
 
-The generic slot-totality theorem needs a positive `INACTIVE_SET_REWARD_QUOTIENT` whenever inactive rewards divide by it.
-The pinned mainnet and minimal configurations both use 10.
+`Config.DivisorsPositive` requires a nonzero `INACTIVE_SET_REWARD_QUOTIENT` because inactive rewards divide by it.
+The mainnet and minimal configuration proofs cover this divisor, which is 10 in both configurations.

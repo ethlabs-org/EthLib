@@ -112,6 +112,7 @@ structure Config.DivisorsPositive (config : Config) : Prop where
   churnGloas : config.CHURN_LIMIT_QUOTIENT_GLOAS ≠ 0
   consolidationChurn : config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT ≠ 0
   scoreBias : config.INACTIVITY_SCORE_BIAS ≠ 0
+  inactiveSetReward : config.INACTIVE_SET_REWARD_QUOTIENT ≠ 0
 
 /-- Each divisor of the mainnet configuration is positive. -/
 theorem Config.divisorsPositive_mainnet : Config.mainnet.DivisorsPositive := by
