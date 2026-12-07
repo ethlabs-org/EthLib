@@ -108,7 +108,7 @@ structure BeaconBlockBody (preset : Preset) (fork : Fork) where
   /-- The voluntary exits. -/
   voluntaryExits : VoluntaryExits preset fork
   /-- From Altair: the signature of the sync committee on the parent block. -/
-  syncAggregate : Since .altair fork (SyncAggregate preset)
+  syncAggregate : During .altair .pq fork (SyncAggregate preset)
   /-- From Bellatrix to Fulu: the execution payload. -/
   executionPayload : During .bellatrix .glamsterdam fork (ExecutionPayload preset fork)
   /-- From Capella: the changes of withdrawal credentials. -/
@@ -131,7 +131,7 @@ def names (fork : Fork) : List String :=
   ["randao_reveal"] ++ untilNames .hegota fork ["eth1_data"] ++
   ["graffiti", "proposer_slashings", "attester_slashings", "attestations"] ++
   untilNames .hegota fork ["deposits"] ++ ["voluntary_exits"] ++
-  sinceNames .altair fork ["sync_aggregate"] ++
+  duringNames .altair .pq fork ["sync_aggregate"] ++
   duringNames .bellatrix .glamsterdam fork ["execution_payload"] ++
   sinceNames .shapella fork ["bls_to_execution_changes"] ++
   duringNames .dencun .glamsterdam fork ["blob_kzg_commitments"] ++
@@ -143,7 +143,9 @@ def names (fork : Fork) : List String :=
 
 From Heze the places of the vote on the deposit contract and of the deposits stay empty. -/
 def activeFields (fork : Fork) : List Bool :=
-  if .hegota ≤ fork then
+  if .pq ≤ fork then
+    [true, false, true, true, true, true, false, true, false, true, true, true, true]
+  else if .hegota ≤ fork then
     [true, false, true, true, true, true, false, true, true, true, true, true, true]
   else List.replicate 13 true
 

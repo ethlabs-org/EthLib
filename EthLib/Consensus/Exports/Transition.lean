@@ -95,7 +95,7 @@ def runOperation {preset : Preset} {fork : Fork} (config : Config) (checks : Sig
       toResult none (processDeposit config checks before state (← decodeInput Deposit operation))
     else rejectArgument none s!"no operation deposit at {fork.name}"
   | "sync_aggregate" =>
-    if altair : .altair ≤ fork then do
+    if altair : .altair ≤ fork ∧ fork < .pq then do
       toResult none (processSyncAggregate config checks state altair
         (← decodeInput (SyncAggregate preset) operation))
     else rejectArgument none s!"no operation sync_aggregate at {fork.name}"
@@ -222,7 +222,7 @@ def runEpochStep {preset : Preset} {fork : Fork} (config : Config) (handler : St
     if altair : .altair ≤ fork then pure (processParticipationFlagUpdates state altair)
     else rejectArgument none s!"no epoch step participation_flag_updates at {fork.name}"
   | "sync_committee_updates" =>
-    if altair : .altair ≤ fork then toResult none (processSyncCommitteeUpdates state altair)
+    if altair : .altair ≤ fork ∧ fork < .pq then toResult none (processSyncCommitteeUpdates state altair)
     else rejectArgument none s!"no epoch step sync_committee_updates at {fork.name}"
   | "ptc_window" =>
     if gloas : .glamsterdam ≤ fork then toResult none (liftAccessor (processPtcWindow state gloas))
@@ -250,7 +250,8 @@ def processOperationOf
     (args : String × String × String × ByteArray × ByteArray × Option PyValue × Bool × Bool) :
     Result ByteArray := do
   let (name, fork, handler, pre, operation, replacements, verify, executionValid) := args
-  let (preset, fork) ← transitionPresetAndFork name.toUTF8 fork.toUTF8
+  let preset ← presetOf name
+  let fork ← if handler = "withdrawals" ∧ fork = Fork.pq.name then pure .pq else forkOf fork.toUTF8
   let config ← configWithValue name replacements
   let checks := if verify then SignatureChecks.bls else SignatureChecks.acceptAll
   if .glamsterdam ≤ fork ∧ handler ∉ gloasOperations then
@@ -347,6 +348,7 @@ def forkBefore : Fork → Result Fork
   | .fusaka => pure .pectra
   | .glamsterdam => pure .fusaka
   | .hegota => pure .glamsterdam
+  | .pq => pure .hegota
   | fork => rejectArgument none s!"no upgrade to {fork.name}"
 
 /-- The state that the upgrade to a fork makes of a state of the fork before, as SSZ bytes. -/
@@ -356,7 +358,7 @@ def upgradeStateOf
   let (name, fork, pre, replacements, verify) := args
   let preset ← presetOf name
   -- The name is read as it is: a fork that is not a consensus fork, such as BPO2, has no upgrade.
-  let previous ← forkBefore (← forkUpTo .hegota fork.toUTF8)
+  let previous ← forkBefore (← forkUpTo .pq fork.toUTF8)
   let config ← configWithValue name replacements
   let checks := if verify then SignatureChecks.bls else SignatureChecks.acceptAll
   let state ← decodeInput (BeaconState preset previous) pre
@@ -368,7 +370,7 @@ def upgradeStateOf
 
 The preset, the configuration and the target fork are named by `str`.
 
-The upgrades are those from Altair to Heze, each from the consensus fork before it.
+The upgrades are those from Altair through PQ, each from the consensus fork before it.
 
 The signature checks of the deposits at the upgrade to Gloas run unless the last argument is false.
 -/

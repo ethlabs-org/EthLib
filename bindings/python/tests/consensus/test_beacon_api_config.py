@@ -19,7 +19,7 @@ from .test_parameters import (
 )
 
 # The version and epoch names of each fork from Altair, in the order of the schedule.
-SCHEDULED = ("ALTAIR", "BELLATRIX", "CAPELLA", "DENEB", "ELECTRA", "FULU", "GLOAS", "HEZE")
+SCHEDULED = ("ALTAIR", "BELLATRIX", "CAPELLA", "DENEB", "ELECTRA", "FULU", "GLOAS", "HEZE", "PQ")
 
 
 def _api_form(value):
@@ -65,7 +65,7 @@ def test_spec_map_follows_replacements() -> None:
 
 @pytest.mark.parametrize("name", PRESETS)
 def test_fork_schedule_is_the_configuration(name: str) -> None:
-    config = _load(f"configs/{name}.yaml")
+    config = {**_load(f"configs/{name}.yaml"), **pq_config(name)}
     genesis = as_str(config, "GENESIS_FORK_VERSION").lower()
     expected = [{"previous_version": genesis, "current_version": genesis, "epoch": "0"}]
     for fork in SCHEDULED:

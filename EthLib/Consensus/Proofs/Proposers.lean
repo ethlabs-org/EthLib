@@ -197,8 +197,10 @@ theorem getBeaconProposerIndices_active {epoch : Epoch}
   obtain ⟨active, checked, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨seed, -, drawn⟩ := bind_ok_iff.mp computed
   intro proposer member
-  exact (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mp (List.mem_toArray.mp
+  obtain ⟨validator, found, activeAtFork⟩ :=
+    (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mp (List.mem_toArray.mp
     (mem_of_mem_proposerCandidates (mem_of_computeProposerIndices drawn proposer member)))
+  exact ⟨validator, found, isActiveValidator_of_atFork activeAtFork⟩
 
 /-- Each entry of a lookahead drawn from a state is a proposer that the state draws for its epoch.
 

@@ -29,14 +29,18 @@ theorem upgradeToHeze_registeredEligible {pre : BeaconState preset .glamsterdam}
   intro r member
   exact (Array.not_mem_empty r member).elim
 
-/-- Queueing a consolidation removes the source and changes no other registered validator. -/
+/-- Before PQ, queueing a consolidation removes the source and changes no other registered validator. -/
 theorem queueConsolidation_registeredEligible {electra : .pectra ≤ fork}
+    (before : fork < .pq)
     {sourceIndex targetIndex : ValidatorIndex} {source : Validator}
     (ok : queueConsolidation config state electra sourceIndex source targetIndex = .ok after)
     (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
   obtain ⟨run, rfl⟩ := queueConsolidation_steps ok
   obtain ⟨inside, written⟩ := setValidator_ok run.writtenOk
   intro r member
+  change r ∈ (if .pq ≤ fork then run.written.validatorPqRegistrations heze else
+    ⟨(run.written.validatorPqRegistrations heze).data.filter (·.validatorIndex != sourceIndex)⟩).data at member
+  rw [ite_eq_right (show ¬ .pq ≤ fork from Nat.not_le_of_lt before)] at member
   obtain ⟨old, other⟩ := Array.mem_filter.mp member
   change r ∈ (run.written.validatorPqRegistrations heze).data at old
   rw [written] at old
