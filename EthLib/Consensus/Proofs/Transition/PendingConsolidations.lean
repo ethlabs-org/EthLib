@@ -2115,44 +2115,71 @@ private theorem Appends.grows {f : Fork} {s t : BeaconState preset f} (appends :
   · exact .inl old
   · exact .inr (new c fresh)
 
-/-- A step that keeps the queue appends nothing. -/
-private theorem Appends.of_same {f : Fork} {s t : BeaconState preset f}
-    (queue : .pectra ≤ f → SamePendingQueue s t) : Appends s t := by
+/-- An append whose new sources are also activated.
+
+A block keeps the assigned epochs of activated validators at every fork, so they compose at PQ.
+-/
+private def AppendsActive {f : Fork} (s t : BeaconState preset f) : Prop :=
+  ∀ electra : .pectra ≤ f, ∃ added : List PendingConsolidation,
+    (t.pendingConsolidations electra).data.toList =
+      (s.pendingConsolidations electra).data.toList ++ added ∧
+    ∀ c ∈ added, ∃ w, t.validators.data[c.sourceIndex.toNat]? = some w ∧
+      getCurrentEpoch s < w.exitEpoch ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+        w.activationEpoch ≠ FAR_FUTURE_EPOCH
+
+private theorem AppendsActive.appends {f : Fork} {s t : BeaconState preset f}
+    (active : AppendsActive s t) : Appends s t := by
+  intro electra
+  obtain ⟨added, queue, new⟩ := active electra
+  exact ⟨added, queue, fun c member =>
+    let ⟨w, read, later, assigned, _⟩ := new c member
+    ⟨w, read, later, assigned⟩⟩
+
+private theorem AppendsActive.of_same {f : Fork} {s t : BeaconState preset f}
+    (queue : .pectra ≤ f → SamePendingQueue s t) : AppendsActive s t := by
   intro electra
   refine ⟨[], ?_, fun _ member => by simp at member⟩
   rw [show t.pendingConsolidations electra = s.pendingConsolidations electra from
     congrFun (queue electra) electra, List.append_nil]
 
-/-- Appends compose: the registry lifecycle keeps each exit that is assigned. -/
-private theorem Appends.trans {f : Fork} {s u t : BeaconState preset f}
-    (one : Appends s u) (two : Appends u t) (life : RegistryLifecycle u t)
-    (slot : u.slot = s.slot) : Appends s t := by
+/-- These appends compose: a block keeps both epochs of an activated validator. -/
+private theorem AppendsActive.trans {f : Fork} {s u t : BeaconState preset f}
+    (one : AppendsActive s u) (two : AppendsActive u t) (life : ActivatedLifecycle u t)
+    (slot : u.slot = s.slot) : AppendsActive s t := by
   intro electra
   obtain ⟨added, queue, new⟩ := one electra
   obtain ⟨added', queue', new'⟩ := two electra
   have epoch : getCurrentEpoch u = getCurrentEpoch s := by simp only [getCurrentEpoch, slot]
   refine ⟨added ++ added', by rw [queue', queue, List.append_assoc], fun c member => ?_⟩
   rcases List.mem_append.mp member with old | fresh
-  · obtain ⟨w, read, later, assigned⟩ := new c old
+  · obtain ⟨w, read, later, assigned, active⟩ := new c old
     obtain ⟨w', read', kept⟩ := life.validators _ w read
-    have exit := kept.exitEpoch assigned
-    exact ⟨w', read', by rw [exit]; exact later, by rw [exit]; exact assigned⟩
-  · obtain ⟨w, read, later, assigned⟩ := new' c fresh
-    exact ⟨w, read, epoch ▸ later, assigned⟩
+    have exit := (kept active).exitEpoch assigned
+    have activation := (kept active).activationEpoch active
+    exact ⟨w', read', by rw [exit]; exact later, by rw [exit]; exact assigned,
+      by rw [activation]; exact active⟩
+  · obtain ⟨w, read, later, assigned, active⟩ := new' c fresh
+    exact ⟨w, read, epoch ▸ later, assigned, active⟩
 
 /-- A block step: the frame, the registry lifecycle and the growth of the queue. -/
 def RiseStep {f : Fork} (s t : BeaconState preset f) : Prop :=
   Frame s t ∧ RegistryLifecycle s t ∧ Grows s t
 
-/-- A block step that appends to the queue. -/
+/-- A block step that appends to the queue, at every fork. -/
 private def AppendStep {f : Fork} (s t : BeaconState preset f) : Prop :=
-  Frame s t ∧ RegistryLifecycle s t ∧ Appends s t
+  Frame s t ∧ ActivatedLifecycle s t ∧ AppendsActive s t
+
+/-- A step that keeps the queue and the activated validators. -/
+private theorem AppendStep.of_activated {f : Fork} {s t : BeaconState preset f}
+    (frame : Frame s t) (life : ActivatedLifecycle s t)
+    (queue : .pectra ≤ f → SamePendingQueue s t) : AppendStep s t :=
+  ⟨frame, life, AppendsActive.of_same queue⟩
 
 /-- A step that keeps the queue. -/
 private theorem AppendStep.of_same {f : Fork} {s t : BeaconState preset f} (frame : Frame s t)
     (life : RegistryLifecycle s t) (queue : .pectra ≤ f → SamePendingQueue s t) :
     AppendStep s t :=
-  ⟨frame, life, Appends.of_same queue⟩
+  AppendStep.of_activated frame life.activated queue
 
 /-- A step that keeps the registry and the queue. -/
 private theorem AppendStep.of_data {f : Fork} {s t : BeaconState preset f} (frame : Frame s t)
@@ -2225,9 +2252,22 @@ private theorem appendStep_processDepositRequest {electra : .pectra ≤ f} {requ
 private theorem appendStep_processWithdrawalRequest {electra : .pectra ≤ f}
     {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) : AppendStep s t :=
-  AppendStep.of_same (frame_processWithdrawalRequest ok).toFrame
-    (registryLifecycle_processWithdrawalRequest ok)
+  AppendStep.of_activated (frame_processWithdrawalRequest ok).toFrame
+    (activatedLifecycle_processWithdrawalRequest ok)
     (fun _ => SamePendingQueue.withdrawalRequest ok)
+
+/-- From PQ, an exit request of the parent payload exits a reserve validator or starts an exit. -/
+private theorem appendStep_processVoluntaryExitRequest {pq : .pq ≤ f}
+    {request : VoluntaryExitRequest}
+    (ok : processVoluntaryExitRequest config s pq request = .ok t) : AppendStep s t := by
+  have frame : BlockFrame s t := by
+    rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, fast⟩ | ⟨_, exit⟩
+    · exact .refl _
+    · obtain ⟨_, _, found, _, set⟩ := PqDeposits.initiateReserveExit_success fast
+      exact (frame_setValidator set found rfl id fun _ => UInt64.le_refl _).toBlockFrame
+    · exact (frame_initiateValidatorExit exit).toBlockFrame
+  exact AppendStep.of_activated frame.toFrame (activatedLifecycle_processVoluntaryExitRequest ok)
+    (fun _ => (QueueKept.voluntaryRequest ok).queue)
 
 end AppendSteps
 
@@ -2241,8 +2281,9 @@ It assigns its source an exit after the current epoch. -/
 private theorem appends_queueConsolidation {electra : .pectra ≤ f}
     {sourceIndex targetIndex : ValidatorIndex} {source : Validator}
     (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (active : source.activationEpoch ≠ FAR_FUTURE_EPOCH)
     (ok : queueConsolidation config s electra sourceIndex source targetIndex = .ok t) :
-    Appends s t := by
+    AppendsActive s t := by
   obtain ⟨churned, written, epoch, withdrawal, -, assigned, later, -, set, validators, pushed⟩ :=
     queueConsolidation_queued delay ok
   intro electra'
@@ -2250,7 +2291,19 @@ private theorem appends_queueConsolidation {electra : .pectra ≤ f}
   rw [List.mem_singleton] at member
   subst member
   rw [validators]
-  exact ⟨_, getValidator_eq_ok_iff.mp (getValidator_setValidator_self set), later, assigned⟩
+  exact ⟨_, getValidator_eq_ok_iff.mp (getValidator_setValidator_self set), later, assigned,
+    active⟩
+
+/-- An active validator has an activation epoch: `FAR ≤ e < exit` is empty. -/
+private theorem activationEpoch_ne_of_active {v : Validator} {e : Epoch}
+    (active : isActiveValidator v e = true) : v.activationEpoch ≠ FAR_FUTURE_EPOCH := by
+  intro far
+  simp only [isActiveValidator, far, Bool.and_eq_true, decide_eq_true_eq] at active
+  have low := UInt64.le_iff_toNat_le.mp active.1
+  have high := UInt64.lt_iff_toNat_lt.mp active.2
+  have top := v.exitEpoch.toNat_lt
+  have value : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  omega
 
 /-- A consolidation request switches credentials or queues a consolidation. -/
 private theorem appendStep_processConsolidationRequest {electra : .pectra ≤ f}
@@ -2259,12 +2312,14 @@ private theorem appendStep_processConsolidationRequest {electra : .pectra ≤ f}
     (ok : processConsolidationRequest config s electra request = .ok t) : AppendStep s t := by
   have frame := (frame_processConsolidationRequest ok).toFrame
   have life := registryLifecycle_processConsolidationRequest ok
-  suffices new : Appends s t from ⟨frame, life, new⟩
+  suffices new : AppendsActive s t from ⟨frame, life.activated, new⟩
   clear frame life
-  rcases consolidationRequest_cases ok with rfl | ⟨_, _, -, switched⟩ | ⟨_, _, _, _, -, queued⟩
-  · exact Appends.of_same fun _ => rfl
-  · exact Appends.of_same fun _ => SamePendingQueue.compounding switched
-  · exact appends_queueConsolidation delay queued
+  rcases consolidationRequest_cases ok with rfl | ⟨_, _, -, switched⟩ |
+    ⟨_, _, _, _, accepted, queued⟩
+  · exact AppendsActive.of_same fun _ => rfl
+  · exact AppendsActive.of_same fun _ => SamePendingQueue.compounding switched
+  · exact appends_queueConsolidation delay (activationEpoch_ne_of_active accepted.sourceActive)
+      queued
 
 /-- The requests of the execution layer keep the frame, the lifecycle and the queue. -/
 private theorem appendStep_processExecutionRequests {body : BeaconBlockBody preset f}
@@ -2274,7 +2329,8 @@ private theorem appendStep_processExecutionRequests {body : BeaconBlockBody pres
   simp only [processExecutionRequests, bind_ok_iff, ← Array.foldlM_toList] at ok
   obtain ⟨_, deposits, _, withdrawals, consolidations⟩ := ok
   exact (AppendStep.fold (fun _ _ _ ok => appendStep_processDepositRequest ok) deposits).trans <|
-    (AppendStep.fold (fun _ _ _ ok => appendStep_processWithdrawalRequest ok) withdrawals).trans
+    (AppendStep.fold (fun _ _ _ ok =>
+      appendStep_processWithdrawalRequest ok) withdrawals).trans
       (AppendStep.fold (fun _ _ _ ok => appendStep_processConsolidationRequest delay ok)
         consolidations)
 
@@ -2298,14 +2354,16 @@ private theorem appendStep_processOperations {body : BeaconBlockBody preset f} {
     (AppendStep.fold (fun _ _ _ ok => appendStep_processAttesterSlashing ok) attesters).trans <|
     (AppendStep.fold (fun _ _ _ ok => appendStep_processAttestation ok) attested).trans rest
 
-/-- A block from Altair keeps the frame and the lifecycle.
+/-- A block keeps the frame and each activated validator, at every fork.
 
-It appends to the queue of pending consolidations. -/
-theorem appendStep_processBlock {engine : ExecutionEngine preset f}
-    {block : BeaconBlock preset f} (altair : .altair ≤ f)
+It appends to the queue of pending consolidations.
+
+Each new source has an assigned exit after the current epoch. -/
+theorem appends_processBlock {engine : ExecutionEngine preset f}
+    {block : BeaconBlock preset f}
     (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (ok : processBlock config checks engine s block = .ok t) :
-    Frame s t ∧ RegistryLifecycle s t ∧ Appends s t := by
+    Frame s t ∧ ActivatedLifecycle s t ∧ Appends s t := by
   obtain ⟨input, operated, started, operatedOk, -, synced⟩ := processBlock_operationsInput ok
   have head : AppendStep s input :=
     started.step_of AppendStep AppendStep.refl (fun one two => one.trans two)
@@ -2314,7 +2372,8 @@ theorem appendStep_processBlock {engine : ExecutionEngine preset f}
         (fun queue frame validators =>
           AppendStep.of_data frame.toFrame (congrArg (·.data) validators) fun _ => queue.queue)
         (fun ok => appendStep_processWithdrawalRequest ok)
-        (fun ok => appendStep_processConsolidationRequest delay ok) paid)
+        (fun ok => appendStep_processConsolidationRequest delay ok)
+        (fun ok => appendStep_processVoluntaryExitRequest ok) paid)
       (fun headed => by
         have frame := (frame_processBlockHeader headed).toFrame
         obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed
@@ -2330,12 +2389,37 @@ theorem appendStep_processBlock {engine : ExecutionEngine preset f}
         obtain ⟨_, _, rest⟩ := processEth1Data_eq voted
         exact AppendStep.of_data (frame_processEth1Data voted).toFrame (by rw [← rest])
           (fun _ => by unfold SamePendingQueue; rw [← rest]))
+  -- The sync aggregate runs from Altair to Heze and keeps the queue and the registry.
   have sync : AppendStep operated t := by
-    simp only [altair, ↓reduceDIte] at synced
-    have frame := (frame_processSyncAggregate synced).toFrame
-    obtain ⟨balances, rfl⟩ := processSyncAggregate_eq synced
-    exact AppendStep.of_data frame rfl fun _ => rfl
-  exact head.trans <| (appendStep_processOperations delay operatedOk).trans sync
+    split at synced
+    · have frame := (frame_processSyncAggregate synced).toFrame
+      obtain ⟨balances, rfl⟩ := processSyncAggregate_eq synced
+      exact AppendStep.of_data frame rfl fun _ => rfl
+    · cases synced
+      exact AppendStep.refl _
+  obtain ⟨frame, life, appends⟩ :=
+    head.trans <| (appendStep_processOperations delay operatedOk).trans sync
+  exact ⟨frame, life, appends.appends⟩
+
+/-- A block keeps the frame and each activated validator, and its queue only grows. -/
+theorem grows_processBlock {engine : ExecutionEngine preset f}
+    {block : BeaconBlock preset f}
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (ok : processBlock config checks engine s block = .ok t) :
+    Frame s t ∧ ActivatedLifecycle s t ∧ Grows s t :=
+  let ⟨frame, life, appends⟩ := appends_processBlock delay ok
+  ⟨frame, life, appends.grows⟩
+
+/-- A block from Altair keeps the frame and the lifecycle.
+
+It appends to the queue of pending consolidations. -/
+theorem appendStep_processBlock {engine : ExecutionEngine preset f}
+    {block : BeaconBlock preset f} (altair : .altair ≤ f)
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (ok : processBlock config checks engine s block = .ok t) :
+    Frame s t ∧ RegistryLifecycle s t ∧ Appends s t :=
+  let ⟨frame, _, appends⟩ := appends_processBlock delay ok
+  ⟨frame, registryLifecycle_processBlock ok, appends⟩
 
 /-- A block from Altair keeps the frame and the lifecycle, and its queue only grows. -/
 theorem riseStep_processBlock {engine : ExecutionEngine preset f}
