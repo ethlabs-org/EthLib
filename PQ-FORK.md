@@ -416,6 +416,13 @@ This does not refute attestation totality or approve a replacement premise.
 
 ### Effective-balance cap during a leak
 
+`balanceNotRaised_processEpochAltair` inserts `EpochStage.Edge config checks .reserveRewards rewarded reserved` and replaces `BalanceNotRaised index rewarded settled` with `BalanceNotRaised index reserved settled`.
+On `b62c4125a`, with empty queues, index 12 at slot 23 goes from 32,000,000,000 to 32,002,173,441 Gwei across that edge.
+This is a stage witness, not a whole-epoch refutation.
+The edge is identity before PQ and in a leak at every fork.
+OpenAI approved the Anthropic proof at `aee948022`, checked the identity in the kernel and built `BalanceNotRaised` with `--wfail` (1533 jobs, standard axioms).
+`InactivityLeakTrace` consumes the new edge.
+
 `leakEpoch_processEpoch` and `leakEpoch_advanceSlot` use fork-aware eligibility.
 Their update equation replaces the initial validator's withdrawal cap with `sweepMaxEffectiveBalance preset fork { now with effectiveBalance := validator.effectiveBalance }`.
 The indexed output record with its old effective balance restored is the actual input record to the sweep.
