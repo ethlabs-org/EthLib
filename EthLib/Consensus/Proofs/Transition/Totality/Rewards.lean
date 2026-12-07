@@ -3,6 +3,7 @@ module
 public import EthLib.Base.Proofs.MapM
 public import EthLib.Consensus.Proofs.Transition.EpochRewards
 public import EthLib.Consensus.Proofs.Transition.Totality.Inactivity
+public import EthLib.Consensus.Proofs.Transition.Totality.Reserve
 public import Mathlib.Data.Nat.Sqrt
 
 /-!
@@ -449,11 +450,12 @@ private theorem getFlagIndexDeltas_exists_ok {config : Config} {budget scoreBoun
     (totalOk : getTotalActiveBalance state = .ok total)
     (low : preset.EFFECTIVE_BALANCE_INCREMENT ≤ total)
     (high : total.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget)
+    {baseTotal : Gwei} (baseTotalOk : getBaseRewardTotal config state = .ok baseTotal)
     (baseOk : ∀ index : ValidatorIndex, index.toNat < state.validators.data.size →
-      ∃ base, getBaseReward state total index = .ok base ∧
+      ∃ base, getBaseReward state baseTotal index = .ok base ∧
         base.toNat ≤ preset.baseRewardCeiling)
     (flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length) :
-    ∃ deltas, getFlagIndexDeltas state altair flagIndex = .ok deltas := by
+    ∃ deltas, getFlagIndexDeltas config state altair flagIndex = .ok deltas := by
   have incPos : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
     Nat.pos_of_ne_zero fun zero => positive (UInt64.toNat_inj.mp (by simpa using zero))
   have budgetLt : budget < 2 ^ 64 := fit.budget_lt
@@ -484,7 +486,7 @@ private theorem getFlagIndexDeltas_exists_ok {config : Config} {budget scoreBoun
         index.toNat < last.2.size ∧ last.1.getD index.toNat 0 = 0 ∧
           last.2.getD index.toNat 0 = 0)
     (step := addFlagDelta state flagIndex
-      (markIndices state.validators.data.size participating) total
+      (markIndices state.validators.data.size participating) baseTotal
       (participatingBalance / preset.EFFECTIVE_BALANCE_INCREMENT)
       (total / preset.EFFECTIVE_BALANCE_INCREMENT))
     (fun ⟨rewards, penalties⟩ index ⟨lt, insideRewards, insidePenalties, zeroRewards,
@@ -516,8 +518,8 @@ private theorem getFlagIndexDeltas_exists_ok {config : Config} {budget scoreBoun
       exact ⟨lt, by simpa using lt, by simpa using lt, replicate_getD_zero _ _,
         replicate_getD_zero _ _⟩)
   refine ⟨deltas, ?_⟩
-  simp only [getFlagIndexDeltas, liftAccessor, participatingOk, balanceOk, totalOk, eligibleOk,
-    Except.mapError, bind, Except.bind]
+  simp only [getFlagIndexDeltas, liftAccessor, participatingOk, balanceOk, totalOk, baseTotalOk,
+    eligibleOk, Except.mapError, bind, Except.bind]
   exact folded
 
 /-- A quotient by a positive multiple of a divisor, times that divisor, is at most the dividend. -/
@@ -539,20 +541,22 @@ private theorem getFlagIndexDeltas_reward_le {config : Config} {budget scoreBoun
     (summed : effectiveBalanceSum state ≤ budget) (sized : ParticipationMatches state)
     {total : Gwei} (totalOk : getTotalActiveBalance state = .ok total)
     (low : preset.EFFECTIVE_BALANCE_INCREMENT ≤ total)
+    {baseTotal : Gwei} (baseTotalOk : getBaseRewardTotal config state = .ok baseTotal)
     (baseOk : ∀ index : ValidatorIndex, index.toNat < state.validators.data.size →
-      ∃ base, getBaseReward state total index = .ok base ∧
+      ∃ base, getBaseReward state baseTotal index = .ok base ∧
         base.toNat ≤ preset.baseRewardCeiling)
     {flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length} {rewards penalties : Array Gwei}
-    (computed : getFlagIndexDeltas state altair flagIndex = .ok (rewards, penalties))
+    (computed : getFlagIndexDeltas config state altair flagIndex = .ok (rewards, penalties))
     (j : Nat) (inside : j < state.validators.data.size) :
     (rewards.getD j 0).toNat * WEIGHT_DENOMINATOR.toNat ≤ preset.baseRewardCeiling *
       PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat * preset.budgetIncrements budget := by
   have incPos : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
     Nat.pos_of_ne_zero fun zero => positive (UInt64.toNat_inj.mp (by simpa using zero))
   have budgetLt : budget < 2 ^ 64 := fit.budget_lt
-  obtain ⟨participating, participatingBalance, total', participatingOk, balanceOk, totalOk',
-    entries⟩ := getFlagIndexDeltas_getD within.indexable computed
+  obtain ⟨participating, participatingBalance, total', baseTotal', participatingOk, balanceOk,
+    totalOk', baseTotalOk', entries⟩ := getFlagIndexDeltas_getD within.indexable computed
   obtain rfl : total = total' := Except.ok.inj (totalOk.symm.trans totalOk')
+  obtain rfl : baseTotal = baseTotal' := Except.ok.inj (baseTotalOk.symm.trans baseTotalOk')
   obtain ⟨participating', participatingOk', inRange⟩ := getUnslashedParticipatingIndices_exists_ok
     within altair flagIndex.val.toUInt64 (Or.inl rfl) sized
   obtain rfl : participating = participating' :=
@@ -670,7 +674,14 @@ theorem processRewardsAndPenalties_total {config : Config} {budget scoreBound : 
     -- The list of scores must have one entry for each validator.
     (finalized : FinalizedSettled state) (scoresMatch : InactivityScoresMatch state)
     -- So must each list of flags.
-    (sized : ParticipationMatches state) :
+    (sized : ParticipationMatches state)
+    -- From PQ the base reward reads the active and reserve balances together.
+    --
+    -- The two sets are disjoint, so only the floor of the active total at one increment adds.
+    --
+    -- The sum of the effective balances plus that floor deficit must fit.
+    (pqRoom : .pq ≤ fork → effectiveBalanceSum state + (preset.EFFECTIVE_BALANCE_INCREMENT.toNat -
+      activeEffectiveSum state (getCurrentEpoch state)) < 2 ^ 64) :
     ∃ after, processRewardsAndPenalties config state = .ok after ∧
       ∀ balance ∈ after.balances.data, balance.toNat ≤ preset.rewardsCeiling budget := by
   by_cases genesis : getCurrentEpoch state = GENESIS_EPOCH
@@ -686,8 +697,18 @@ theorem processRewardsAndPenalties_total {config : Config} {budget scoreBound : 
     · rw [same]
       exact Nat.le_max_left _ _
     · omega
+  -- The base reward reads a total of at least one increment, from PQ with the reserve.
+  obtain ⟨baseTotal, baseTotalOk, baseLow⟩ : ∃ baseTotal,
+      getBaseRewardTotal config state = .ok baseTotal ∧
+        preset.EFFECTIVE_BALANCE_INCREMENT ≤ baseTotal := by
+    by_cases pq : Fork.pq ≤ fork
+    · obtain ⟨baseTotal, ok, low, -⟩ := getBaseRewardTotal_le_deficit pq within (pqRoom pq)
+      exact ⟨baseTotal, ok, low⟩
+    · obtain ⟨baseTotal, ok, low, -⟩ := getBaseRewardTotal_le_of_lt_pq (Nat.lt_of_not_le pq)
+        within (Nat.lt_of_le_of_lt summed budgetLt)
+      exact ⟨baseTotal, ok, low⟩
   obtain ⟨per, perOk, perLe⟩ :=
-    getBaseRewardPerIncrement_le positive.increment fit.perIncrement low
+    getBaseRewardPerIncrement_le positive.increment fit.perIncrement baseLow
   have one := one_le_budgetIncrements positive.increment budget
   -- The bound on base rewards fits, since the source weight and the budget increments are positive.
   have ceilingLt : preset.baseRewardCeiling < 2 ^ 64 := by
@@ -698,15 +719,15 @@ theorem processRewardsAndPenalties_total {config : Config} {budget scoreBound : 
       (Nat.le_mul_of_pos_right _ one)) numerator
   have largest := capped
   have baseOk : ∀ index : ValidatorIndex, index.toNat < state.validators.data.size →
-      ∃ base, getBaseReward state total index = .ok base ∧
+      ∃ base, getBaseReward state baseTotal index = .ok base ∧
         base.toNat ≤ preset.baseRewardCeiling := fun index lt =>
     getBaseReward_le altair perOk perLe ceilingLt (Array.getElem?_eq_getElem lt)
       (largest _ (Array.getElem_mem lt))
   -- Each delta is added once to a zero entry, since each eligible index comes once.
-  obtain ⟨flagDeltas, flagOk⟩ := mapM_exists_ok (f := getFlagIndexDeltas state altair)
+  obtain ⟨flagDeltas, flagOk⟩ := mapM_exists_ok (f := getFlagIndexDeltas config state altair)
     (xs := List.finRange PARTICIPATION_FLAG_WEIGHTS.length) fun flagIndex _ =>
       getFlagIndexDeltas_exists_ok altair positive.increment fit within summed finalized sized
-        totalOk low high baseOk flagIndex
+        totalOk low high baseTotalOk baseOk flagIndex
   obtain ⟨⟨inactivityRewards, inactivityPenalties⟩, inactivityOk⟩ :=
     getInactivityPenaltyDeltas_exists_ok altair positive configPositive.scoreBias fit within largest
       scored scoresMatch sized
@@ -728,7 +749,7 @@ theorem processRewardsAndPenalties_total {config : Config} {budget scoreBound : 
             preset.budgetIncrements budget)
         (fun flagIndex ⟨rewards, penalties⟩ computed =>
           getFlagIndexDeltas_reward_le positive.increment fit within summed sized totalOk low
-            baseOk computed i inRegistry) flagOk
+            baseTotalOk baseOk computed i inRegistry) flagOk
       rw [sum_map_mul_right (fun delta : Array Gwei × Array Gwei => (delta.1.getD i 0).toNat),
         sum_map_mul_right (fun flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length =>
           preset.baseRewardCeiling * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat),
