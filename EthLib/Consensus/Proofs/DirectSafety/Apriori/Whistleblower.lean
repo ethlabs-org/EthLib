@@ -1167,9 +1167,7 @@ private theorem slot_credits_le {g u v : ForkedBeaconState preset}
         (checks := checks) slashedOk nofun
     have six := resetOk.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
     have seven : deposited.pendingConsolidations = reset.pendingConsolidations :=
-      EpochStage.Edge.samePendingQueue (stage := .pendingDeposits) (config := config)
-        (checks := checks) (by simpa only [EpochStage.Edge, electra, ↓reduceDIte] using depositedOk)
-        nofun
+      processPendingDepositsAtFork_pendingConsolidations depositedOk
     rw [seven, six.2.2.1, five, four, three, two.2.2.1, one.2.2.1, cachedSame.2]
   have effective : ∀ i, i < u.state.validators.data.size →
       effectiveAt ⟨u.fork, deposited⟩ i = effectiveAt u i := by
