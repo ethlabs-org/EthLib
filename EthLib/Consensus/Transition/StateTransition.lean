@@ -155,9 +155,10 @@ def processEpochAltair (config : Config) (checks : SignatureChecks)
   -- From Fulu, the lookahead of proposers moves on, as EIP-7917 specifies.
   let state ← (if fulu : .fusaka ≤ fork then liftAccessor (processProposerLookahead state fulu)
     else pure state)
-  -- From Gloas, the window of payload committees moves on, as EIP-7732 specifies; it comes last.
-  if gloas : .glamsterdam ≤ fork then liftAccessor (processPtcWindow state gloas)
-  else pure state
+  -- From Gloas, the window of payload committees moves on, as EIP-7732 specifies.
+  let state ← if gloas : .glamsterdam ≤ fork then liftAccessor (processPtcWindow state gloas)
+    else pure state
+  return if pq : .pq ≤ fork then processPreregistrationExpiry state pq else state
 
 /-- The state after the epoch transition.
 
@@ -287,7 +288,7 @@ def processBlockAltair (config : Config) (checks : SignatureChecks)
   let state ← processOperations config checks state block.body parentSlot
   -- The sync aggregate comes last.
   if before : fork < .pq then
-    processSyncAggregate config checks state ⟨altair, before⟩ (block.body.syncAggregate altair)
+    processSyncAggregate config checks state ⟨altair, before⟩ (block.body.syncAggregate ⟨altair, before⟩)
   else return state
 
 /-- The state after a block.

@@ -206,7 +206,7 @@ def validateVoluntaryExit (config : Config) (checks : SignatureChecks) (seen : S
   (ignoreUnless (validator.exitEpoch == FAR_FUTURE_EPOCH)
     "validator has already initiated exit").andThenM fun _ =>
   -- REJECT unless the validator is active at `e`.
-  (rejectUnless (isActiveValidator validator epoch) "validator is not active").andThenM fun _ => do
+  (rejectUnless (isActiveValidatorAtFork fork validator epoch) "validator is not active").andThenM fun _ => do
   -- REJECT unless `e` is at least its activation epoch plus `SHARD_COMMITTEE_PERIOD`.
   let eligible ←
     (addChecked validator.activationEpoch config.SHARD_COMMITTEE_PERIOD).mapError .arith

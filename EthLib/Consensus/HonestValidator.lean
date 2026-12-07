@@ -271,7 +271,7 @@ def getUpcomingProposalSlots (state : BeaconState preset fork) (gloas : .glamste
 /-- From Altair: whether a validator serves on the sync committee of the period of an epoch.
 
 It fails for a period other than the current one or the next. -/
-def isAssignedToSyncCommittee (state : BeaconState preset fork) (altair : .altair ≤ fork)
+def isAssignedToSyncCommittee (state : BeaconState preset fork) (altair : .altair ≤ fork ∧ fork < .pq)
     (epoch : Epoch) (validatorIndex : ValidatorIndex) : Except ValidatorDutyError Bool := do
   -- The period `p = floor(e / EPOCHS_PER_SYNC_COMMITTEE_PERIOD)` of the epoch `e`.
   let period := computeSyncCommitteePeriod preset epoch

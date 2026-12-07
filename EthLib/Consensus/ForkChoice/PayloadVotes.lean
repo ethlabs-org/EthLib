@@ -36,10 +36,16 @@ def ptcThreshold (preset : Preset) : Nat :=
 /-- Whether more than the threshold of the committee cast a given vote.
 
 A member that has not voted counts for neither side. -/
-def ptcMajority {n : Nat} (threshold : Nat) (votes : Vector (Option Bool) n) (value : Bool) :
+def ptcMajority (threshold : Nat) (votes : Array (Option Bool)) (value : Bool) :
     Bool :=
   -- The number of members that voted the value exceeds the threshold.
   threshold < votes.toList.countP (· == some value)
+
+/-- PQ requires the yes votes to exceed the no votes by the proposer boost share of all seats. -/
+def hasPayloadVoteMargin (config : Config) (votes : Array (Option Bool)) : Bool :=
+  let yes := votes.toList.countP (· == some true)
+  let no := votes.toList.countP (· == some false)
+  no + votes.size * config.PROPOSER_SCORE_BOOST.toNat / 100 < yes
 
 variable {preset : Preset} {fork : Fork}
 
@@ -50,8 +56,8 @@ variable (config : Config) (store : Store preset fork)
 /-- The votes of the payload committee for a block, from one of the two vote maps.
 
 The store must hold them. -/
-def ptcVotes (votes : Std.TreeMap Root (Vector (Option Bool) preset.PTC_SIZE.toNat))
-    (root : Root) : Except ForkChoiceError (Vector (Option Bool) preset.PTC_SIZE.toNat) :=
+def ptcVotes (votes : Std.TreeMap Root (Array (Option Bool)))
+    (root : Root) : Except ForkChoiceError (Array (Option Bool)) :=
   -- The votes that the map holds for the root, and an error if it holds none.
   match votes[root]? with
   | some found => return found
@@ -67,7 +73,7 @@ def payloadTimeliness (gloas : .glamsterdam ≤ fork) (root : Root) (timely : Bo
   -- An unverified payload counts as late, whatever the votes.
   if !store.isPayloadVerified gloas root then return !timely
   -- Else the asked side wins when more than `floor(PTC_SIZE / 2)` members voted it.
-  return ptcMajority (ptcThreshold preset) votes timely
+  return ptcMajority (votes.size / 2) votes timely
 
 /-- Whether the blob data of a block counts as available, or as missing when `available` is false.
 
@@ -79,7 +85,7 @@ def payloadDataAvailability (gloas : .glamsterdam ≤ fork) (root : Root) (avail
   -- The data of an unverified payload counts as missing, whatever the votes.
   if !store.isPayloadVerified gloas root then return !available
   -- Else the asked side wins when more than `floor(PTC_SIZE / 2)` members voted it.
-  return ptcMajority (ptcThreshold preset) votes available
+  return ptcMajority (votes.size / 2) votes available
 
 /-- Whether a node is the full or the empty node of a block from the slot before the current one.
 
@@ -127,7 +133,11 @@ def shouldExtendPayload (gloas : .glamsterdam ≤ fork) (root : Root) :
   -- A payload that the committee finds on time and with its data available is extended.
   let payloadIsTimely ← store.payloadTimeliness gloas root true
   let payloadDataIsAvailable ← store.payloadDataAvailability gloas root true
-  if payloadIsTimely && payloadDataIsAvailable then return true
+  if payloadIsTimely && payloadDataIsAvailable then
+    if fork < .pq then return true
+    let timely ← ptcVotes (store.payloadTimelinessVote gloas) root
+    let available ← ptcVotes (store.payloadDataAvailabilityVote gloas) root
+    if hasPayloadVoteMargin config timely && hasPayloadVoteMargin config available then return true
   -- Otherwise it is extended when no block is boosted.
   if proposerRoot = Vector.replicate 32 0 then return true
   -- Or when the boosted block does not build on this block.

@@ -57,10 +57,10 @@ def isInInactivityLeak (state : BeaconState preset fork) : Except TransitionErro
   return preset.MIN_EPOCHS_TO_INACTIVITY_PENALTY < (← getFinalityDelay state)
 
 /-- Whether a validator earns rewards and penalties for the previous epoch. -/
-def isEligibleValidator (previousEpoch : Epoch) (validator : Validator) :
+def isEligibleValidator (fork : Base.Fork) (previousEpoch : Epoch) (validator : Validator) :
     Except TransitionError Bool :=
   -- A validator active in the previous epoch `p` is eligible.
-  if isActiveValidator validator previousEpoch then pure true
+  if isActiveValidatorAtFork fork validator previousEpoch then pure true
   -- So is a slashed one with `p + 1` below its withdrawable epoch.
   else if validator.slashed then do
     return (← liftAccessor (liftArith (addChecked previousEpoch 1))) < validator.withdrawableEpoch
@@ -73,7 +73,7 @@ def getEligibleValidatorIndices (state : BeaconState preset fork) :
     Except TransitionError (List ValidatorIndex) :=
   -- The positions of the eligible validators in the registry, in increasing order.
   state.validators.data.toList.zipIdx.filterMapM fun (validator, position) => do
-    if ← isEligibleValidator (getPreviousEpoch state) validator then
+    if ← isEligibleValidator fork (getPreviousEpoch state) validator then
       return some (← liftAccessor (liftArith (ofNatChecked position)))
     else return none
 

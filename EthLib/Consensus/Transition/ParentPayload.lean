@@ -53,7 +53,9 @@ def ExecutionRequests.pqCount (requests : ExecutionRequests preset fork) : Nat :
   if heze : .hegota ≤ fork then
     (requests.validatorPqRegistrations heze).data.size +
       (requests.builderPqRegistrations heze).data.size +
-      (if pq : .pq ≤ fork then (requests.voluntaryExits pq).data.size else 0)
+      (if pq : .pq ≤ fork then
+        (requests.voluntaryExits pq).data.size + (requests.validatorPreregistrations pq).data.size
+       else 0)
   else 0
 
 /-- From Gloas: whether the requests of a payload hold no request of any type. -/
@@ -83,6 +85,20 @@ def ExecutionRequests.toGloas (requests : ExecutionRequests preset fork)
   validatorPqRegistrations := fun heze => absurd heze (by decide)
   builderPqRegistrations := fun heze => absurd heze (by decide)
   voluntaryExits := fun pq => absurd pq (by decide)
+  validatorPreregistrations := fun pq => absurd pq (by decide)
+
+/-- The seven lists committed by the last full parent before PQ. -/
+def ExecutionRequests.toHeze (requests : ExecutionRequests preset fork)
+    (heze : .hegota ≤ fork) : ExecutionRequests preset .hegota where
+  deposits := ⟨requests.deposits.data, fun before => absurd before (by decide)⟩
+  withdrawals := ⟨requests.withdrawals.data, fun before => absurd before (by decide)⟩
+  consolidations := ⟨requests.consolidations.data, fun before => absurd before (by decide)⟩
+  builderDeposits := fun _ => requests.builderDeposits (Nat.le_trans (by decide) heze)
+  builderExits := fun _ => requests.builderExits (Nat.le_trans (by decide) heze)
+  validatorPqRegistrations := fun _ => requests.validatorPqRegistrations heze
+  builderPqRegistrations := fun _ => requests.builderPqRegistrations heze
+  voluntaryExits := fun pq => absurd pq (by decide)
+  validatorPreregistrations := fun pq => absurd pq (by decide)
 
 /-- From Gloas: the position of the pending payment of the block at a slot, if it has one.
 
@@ -156,8 +172,10 @@ def processParentRequests (config : Config) (checks : SignatureChecks)
     (processBuilderDepositRequest config checks · gloas ·) state
   let state ←
     (requests.builderExits gloas).data.foldlM (processBuilderExitRequest config · gloas ·) state
-  -- PQ keeps the Heze request lists in the commitment, but processes voluntary exits instead.
+  -- PQ keeps the Heze lists in the commitment, but processes neither registration handler.
   if pq : .pq ≤ fork then
+    let state ← (requests.validatorPreregistrations pq).data.foldlM
+      (processValidatorPreregistrationRequest · pq ·) state
     return ← (requests.voluntaryExits pq).data.foldlM (processVoluntaryExitRequest config · pq ·) state
   processParentPqRegistrations state requests
 
@@ -173,6 +191,8 @@ def ExecutionRequests.checkPqCounts (requests : ExecutionRequests preset fork) :
       preset.MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD
     if pq : .pq ≤ fork then
       checkCount (requests.voluntaryExits pq).data.size preset.MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD
+      checkCount (requests.validatorPreregistrations pq).data.size
+        preset.MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD
   else pure ()
 
 /-- From Gloas: the state after the payload of a full parent, given its requests.
@@ -211,7 +231,14 @@ Such requests carry no PQ registration, and their root is that of the Gloas form
 def parentRequestsRoot (config : Config) (parentBid : ExecutionPayloadBid preset fork)
     (gloas : .glamsterdam ≤ fork) (requests : ExecutionRequests preset fork) :
     Except TransitionError Root :=
-  if .hegota ≤ fork ∧ computeEpochAtSlot preset parentBid.slot < config.HEZE_FORK_EPOCH then do
+  if pq : .pq ≤ fork then do
+    if computeEpochAtSlot preset parentBid.slot < config.PQ_FORK_EPOCH then
+      let count := (requests.voluntaryExits pq).data.size
+      checkCount count 0
+      checkCount (requests.validatorPreregistrations pq).data.size 0
+      liftSsz (hashTreeRoot (requests.toHeze (Nat.le_trans (by decide) pq)))
+    else liftSsz (hashTreeRoot requests)
+  else if .hegota ≤ fork ∧ computeEpochAtSlot preset parentBid.slot < config.HEZE_FORK_EPOCH then do
     ensure (requests.pqCount = 0) (.preForkParentPqRegistrations requests.pqCount)
     liftSsz (hashTreeRoot (requests.toGloas gloas))
   else liftSsz (hashTreeRoot requests)
