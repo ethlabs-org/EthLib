@@ -90,7 +90,9 @@ These revisions are not a single passing build.
   The matching slot-7 request above changes `validatorPreregistrations`, a field that `RegistryWrites.apply` always preserves.
   The shared frame is unchanged; `writesRegistry_processExecutionRequests` already assumes a fork before Gloas.
   `PayloadInputs` and `SyncCommitteeProvenance` use `processDepositRequest_fields` instead to retain their all-fork deposit cases.
-  The migration build stopped in dependencies before checking these proofs.
+  An independent OpenAI reviewer approved the Anthropic-authored restriction and built `RegistryWrites` on tree `3dc3d9cbd`.
+  For an arbitrary minimal PQ base, the matching request leaves zero preregistrations and one pending deposit, but the frame requires one preregistration.
+  Changing only the credentials to the mismatching value leaves the state unchanged.
 
 ### Parent request roots
 
@@ -222,7 +224,27 @@ The following readers replace `.altair ≤ fork` with `.altair ≤ fork ∧ fork
 Readers include `RegisteredValidators`, `EffectiveKept`, `Totality.EffectiveBlock`, `Totality.ExitsBlock`, `RegistryLifecycle`, `LivenessVotes`, `PinDriftBound.Keys` and `HonestBlock`.
 The four `EpochParticipation` declarations at `11b4abfe7` passed their full module check on `1b5cfee6f` with only standard axioms.
 The five `Invariants` changes at `0873eeb9e` removed the sync diagnostics, but the module did not build.
-The Opus author's independent cross-family review is pending.
+On tree `3dc3d9cbd`, an independent OpenAI reviewer approved the eight Anthropic-authored sync retypings and the guard in `processBlock_operationsInput`.
+`EpochParticipation` built there with only standard axioms; ten unrelated errors prevented an `Invariants` module pass there.
+`RegisteredValidators` must split the guard, and `EffectiveKept` must carry the two-sided fork condition where the committee API requires it.
+The review did not certify the callers.
+
+### Payload reveal from committee votes
+
+At `84be2867a`, `Store.shouldExtendPayload_of_timely`, `Store.isAncestor_full_getHead_of_timely` and `Store.Reachable.isAncestor_full_getHead_of_timely` retain their conclusions.
+Each replaces the two vote vectors of length `preset.PTC_SIZE.toNat` with arrays.
+Each majority uses half its own array length instead of `ptcThreshold preset`.
+At PQ, both arrays must also satisfy `hasPayloadVoteMargin config`.
+These are sufficient conditions for extension from votes alone, not necessary conditions for extension.
+Before PQ the margin premise is vacuous; the old thresholds are recovered when both arrays have the old vector length.
+The only callers are the two forwarding theorems in the same file.
+
+The author kernel-checked a concrete minimal PQ store with a verified parent and a boosted child built on the empty parent payload.
+Both eight-seat arrays have five yes votes and three no votes; both pass majority but fail the margin at boost 40.
+`shouldExtendPayload` returns `.ok false` in that store; this is not a reachability witness.
+An independent OpenAI reviewer approved the three Anthropic-authored statements as sufficient conditions and checked the first proof in isolation.
+On the local merge `8184e211b` with the real `PayloadInputs` at `68f4a718`, the author built `Invariants`, `PayloadInputs`, `Reachable` and `PayloadReveal` with `--wfail`.
+All five public `PayloadReveal` theorems used only the three standard axioms.
 
 ### Properties retained and limits of the checks
 
