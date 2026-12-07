@@ -111,10 +111,10 @@ def carryFields (config : Config) (post : Fork) {fork : Fork} (pre : BeaconState
     if altair : .altair ≤ fork then carryList upgrade (pre.inactivityScores altair)
     else zeroPerValidator upgrade pre.validators
   let currentSyncCommittee :=
-    if altair : .altair ≤ fork then pre.currentSyncCommittee altair
+    if altair : .altair ≤ fork then pre.currentSyncCommittee ⟨altair, Nat.lt_trans early (by decide)⟩
     else .of (SyncCommittee.empty preset)
   let nextSyncCommittee :=
-    if altair : .altair ≤ fork then pre.nextSyncCommittee altair
+    if altair : .altair ≤ fork then pre.nextSyncCommittee ⟨altair, Nat.lt_trans early (by decide)⟩
     else .of (SyncCommittee.empty preset)
   let latestExecutionPayloadHeader :=
     if bellatrix : .bellatrix ≤ fork then

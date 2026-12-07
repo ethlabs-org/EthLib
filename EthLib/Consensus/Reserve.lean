@@ -38,10 +38,13 @@ def getTotalReserveBalance (state : BeaconState preset fork) : Except AccessorEr
 def isScheduledValidator (validator : Validator) (epoch : Epoch) : Bool :=
   epoch < validator.activationEpoch && validator.activationEpoch < FAR_FUTURE_EPOCH
 
-/-- PQ `holds_place`: scheduled validators already count towards the active limit. -/
-def holdsPlace (validator : Validator) (epoch : Epoch) : Bool :=
+/-- Active and scheduled validators occupy seats until their exit epoch. -/
+def hasSeatValidator (validator : Validator) (epoch : Epoch) : Bool :=
   if validator.exitEpoch ≤ epoch then false
   else isActiveValidator validator epoch || isScheduledValidator validator epoch
+
+/-- The name of `hasSeatValidator` before the PQ deposit changes. -/
+abbrev holdsPlace := hasSeatValidator
 
 /-- PQ `is_refill_candidate`: the upgrade marked the validator and its eligibility is finalized. -/
 def isRefillCandidate (pqForkEpoch : Epoch) (state : BeaconState preset fork)

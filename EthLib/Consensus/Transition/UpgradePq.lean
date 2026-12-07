@@ -57,4 +57,63 @@ def computeValidators (maxActive : UInt64) (withdrawabilityDelay : Epoch)
     upgradePqValidator (getCurrentEpoch pre) withdrawabilityDelay
       (signers.contains i) (registered.contains i) v
 
+/-- Upgrade a Heze state at the PQ boundary, applying the validator assignments in registry order. -/
+def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
+    Except TransitionError (BeaconState preset .pq) := do
+  let validators ← computeValidators config.MAX_ACTIVE_VALIDATORS
+    config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre
+  let bid := pre.latestExecutionPayloadBid (by decide)
+  return {
+    genesisTime := pre.genesisTime
+    genesisValidatorsRoot := pre.genesisValidatorsRoot
+    slot := pre.slot
+    forkVersions := ⟨pre.forkVersions.currentVersion, config.PQ_FORK_VERSION, getCurrentEpoch pre⟩
+    latestBlockHeader := pre.latestBlockHeader
+    blockRoots := pre.blockRoots
+    stateRoots := pre.stateRoots
+    historicalRoots := pre.historicalRoots
+    eth1Data := fun before => absurd before (by decide)
+    eth1DataVotes := fun before => absurd before (by decide)
+    eth1DepositIndex := fun before => absurd before (by decide)
+    validators := .ofData validators fun before => absurd before (by decide)
+    balances := carryList (by decide) pre.balances
+    randaoMixes := pre.randaoMixes
+    slashings := pre.slashings
+    previousEpochAttestations := fun before => absurd before (by decide)
+    currentEpochAttestations := fun before => absurd before (by decide)
+    previousEpochParticipation := fun _ => carryList (by decide) (pre.previousEpochParticipation (by decide))
+    currentEpochParticipation := fun _ => carryList (by decide) (pre.currentEpochParticipation (by decide))
+    justificationBits := pre.justificationBits
+    previousJustifiedCheckpoint := pre.previousJustifiedCheckpoint
+    currentJustifiedCheckpoint := pre.currentJustifiedCheckpoint
+    finalizedCheckpoint := pre.finalizedCheckpoint
+    inactivityScores := fun _ => carryList (by decide) (pre.inactivityScores (by decide))
+    currentSyncCommittee := fun during => absurd during.2 (by decide)
+    nextSyncCommittee := fun during => absurd during.2 (by decide)
+    latestExecutionPayloadHeader := fun during => absurd during.2 (by decide)
+    latestBlockHash := fun _ => pre.latestBlockHash (by decide)
+    nextWithdrawalIndex := fun _ => pre.nextWithdrawalIndex (by decide)
+    nextWithdrawalValidatorIndex := fun _ => pre.nextWithdrawalValidatorIndex (by decide)
+    historicalSummaries := fun _ => pre.historicalSummaries (by decide)
+    depositRequestsStartIndex := fun during => absurd during.2 (by decide)
+    depositBalanceToConsume := fun _ => pre.depositBalanceToConsume (by decide)
+    exitBalanceToConsume := fun _ => pre.exitBalanceToConsume (by decide)
+    earliestExitEpoch := fun _ => pre.earliestExitEpoch (by decide)
+    consolidationBalanceToConsume := fun _ => pre.consolidationBalanceToConsume (by decide)
+    earliestConsolidationEpoch := fun _ => pre.earliestConsolidationEpoch (by decide)
+    pendingDeposits := fun _ => carryList (by decide) (pre.pendingDeposits (by decide))
+    pendingPartialWithdrawals := fun _ => carryList (by decide) (pre.pendingPartialWithdrawals (by decide))
+    pendingConsolidations := fun _ => carryList (by decide) (pre.pendingConsolidations (by decide))
+    proposerLookahead := fun _ => pre.proposerLookahead (by decide)
+    builders := fun _ => pre.builders (by decide)
+    nextWithdrawalBuilderIndex := fun _ => pre.nextWithdrawalBuilderIndex (by decide)
+    executionPayloadAvailability := fun _ => pre.executionPayloadAvailability (by decide)
+    builderPendingPayments := fun _ => pre.builderPendingPayments (by decide)
+    builderPendingWithdrawals := fun _ => pre.builderPendingWithdrawals (by decide)
+    latestExecutionPayloadBid := fun _ => { bid with blobKzgCommitments := carryList (by decide) bid.blobKzgCommitments }
+    payloadExpectedWithdrawals := fun _ => carryList (by decide) (pre.payloadExpectedWithdrawals (by decide))
+    ptcWindow := fun _ => pre.ptcWindow (by decide)
+    validatorPqRegistrations := fun _ => pre.validatorPqRegistrations (by decide)
+    builderPqRegistrations := fun _ => pre.builderPqRegistrations (by decide) }
+
 end EthLib.Consensus

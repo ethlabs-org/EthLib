@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Credentials
 public import EthLib.Consensus.Transition.EpochRewards
+public import EthLib.Consensus.Transition.PqDeposits
 
 /-!
 # `Consensus.Transition.EpochUpdates`
@@ -98,12 +99,12 @@ def updateRegistryEntryElectra (config : Config) (activationEpoch : Epoch)
     let activationEligibilityEpoch ← liftAccessor (liftArith (addChecked currentEpoch 1))
     liftAccessor (state.setValidatorAt index { validator with activationEligibilityEpoch })
   -- Otherwise an active validator at or below `EJECTION_BALANCE` starts to exit.
-  else if isActiveValidator validator currentEpoch &&
+  else if isActiveValidatorAtFork fork validator currentEpoch &&
       validator.effectiveBalance ≤ config.EJECTION_BALANCE then do
     let validatorIndex ← liftAccessor (liftArith (ofNatChecked index))
     liftAccessor (initiateValidatorExit config state validatorIndex)
   -- Otherwise a validator eligible for activation is activated at the given epoch.
-  else if isEligibleForActivation state validator then
+  else if fork < .pq && isEligibleForActivation state validator then
     liftAccessor (state.setValidatorAt index { validator with activationEpoch })
   else return state
 
@@ -123,7 +124,11 @@ def processRegistryUpdates (config : Config) (state : BeaconState preset fork) :
   -- From Electra one pass over the validators also activates the eligible ones, with no limit.
   --
   -- That pass is the rule of EIP-7251.
-  if .pectra ≤ fork then do
+  if pq : .pq ≤ fork then do
+    let updated ← (List.range state.validators.data.size).foldlM (updateRegistryEntryElectra config 0) state
+    let churn ← liftAccessor (getConsolidationChurnLimit config updated)
+    liftAccessor (PqDeposits.refill config churn updated (Nat.le_trans (by decide) pq))
+  else if .pectra ≤ fork then do
     -- They are activated at the first epoch an activation may take.
     let activationEpoch ←
       liftAccessor (liftArith (computeActivationExitEpoch preset (getCurrentEpoch state)))
@@ -278,8 +283,9 @@ def updateEffectiveBalance (state : BeaconState preset fork) (index : Nat) :
   let validator ← liftAccessor (getValidatorAt state index)
   let balance ← liftAccessor (getBalanceAt state index)
   -- The largest effective balance is that of the fork and, from Electra, of the credentials.
-  let effectiveBalance ← updatedEffectiveBalance preset
-    (withdrawalMaxEffectiveBalance preset fork validator) balance validator.effectiveBalance
+  let cap := if .pq ≤ fork then PqDeposits.effectiveBalanceCap preset validator
+    else withdrawalMaxEffectiveBalance preset fork validator
+  let effectiveBalance ← updatedEffectiveBalance preset cap balance validator.effectiveBalance
   liftAccessor (state.setValidatorAt index { validator with effectiveBalance })
 
 /-- The state after the update of the effective balances.

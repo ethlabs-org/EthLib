@@ -165,7 +165,8 @@ abbrev removeValidatorPqRegistration (state : BeaconState preset fork)
     BeaconState preset fork :=
   { state with
     validatorPqRegistrations := fun heze =>
-      ⟨(state.validatorPqRegistrations heze).data.filter (·.validatorIndex != index)⟩ }
+      if .pq ≤ fork then state.validatorPqRegistrations heze
+      else ⟨(state.validatorPqRegistrations heze).data.filter (·.validatorIndex != index)⟩ }
 
 /-- The state in which a validator starts to exit, unless it has already started. -/
 def initiateValidatorExit (config : Config) (state : BeaconState preset fork)
