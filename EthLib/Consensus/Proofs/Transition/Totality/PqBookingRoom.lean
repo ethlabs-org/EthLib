@@ -176,6 +176,22 @@ def replacementRoom (config : Config) (s : BeaconState preset fork) (e : .pectra
   ∀ rate, getConsolidationChurnLimit config s = .ok rate → preset.MIN_ACTIVATION_BALANCE < rate →
     (replacementTarget s.validators.data (getCurrentEpoch s) bid).isSome → roomAt s e rate bid
 
+/-- A replacement checks room only when its rate and target enable a booking. -/
+theorem replacementRoom_of_ok {config : Config} {s : BeaconState preset fork} {e : .pectra ≤ fork}
+    (churn : getConsolidationChurnLimit config s = .ok rate)
+    (ok : replaceSmallest rate s e index bid path marker = .ok out) : replacementRoom config s e bid := by
+  intro other computed enabled target
+  rw [churn] at computed
+  cases computed
+  have on := UInt64.lt_iff_toNat_lt.mp enabled
+  have no : ¬ rate ≤ preset.MIN_ACTIVATION_BALANCE := by rw [UInt64.le_iff_toNat_le]; omega
+  obtain ⟨⟨old,i⟩, chosen⟩ := Option.isSome_iff_exists.mp target
+  simp only [replaceSmallest, no, ↓reduceIte, chosen, bind_ok_iff] at ok
+  obtain ⟨⟨_,_⟩, scheduled, _⟩ := ok
+  simp only [schedule, bind_ok_iff] at scheduled
+  obtain ⟨⟨_,_⟩, moved, _⟩ := scheduled
+  exact roomAt_of_move moved
+
 def depositRoom (config : Config) (checks : SignatureChecks) (s : BeaconState preset fork)
     (pq : .pq ≤ fork) (d : PendingDeposit) : Prop :=
   let e : .pectra ≤ fork := Nat.le_trans (by decide) pq
@@ -190,6 +206,26 @@ def depositRoom (config : Config) (checks : SignatureChecks) (s : BeaconState pr
       ∀ v, getValidator t index = .ok v → PqDepositIdentity.mayEnter t (Nat.le_trans (by decide) pq)
         d v.effectiveBalance → replacementRoom config t e v.effectiveBalance
 
+private theorem depositRoom_of_ok {s after : BeaconState preset fork} {pq : .pq ≤ fork}
+    (ok : applyPendingDepositPq config checks s pq d = .ok after) : depositRoom config checks s pq d := by
+  unfold depositRoom
+  dsimp only
+  split
+  · rename_i i known
+    intro index idx t raised v read candidate b balance rate churn enabled target
+    cases rep : replaceSmallest rate t (Nat.le_trans (by decide) pq) index
+      (min (roundToIncrement preset b) (getMaxEffectiveBalance preset v)) .fromReserve config.PQ_FORK_EPOCH with
+    | ok out => exact replacementRoom_of_ok churn rep rate churn enabled target
+    | error err => simp [applyPendingDepositPq, known, idx, liftArith, Except.mapError, bind, Except.bind,
+        applyTopUp, raised, read, candidate, balance, churn, liftAccessor, rep] at ok
+  · rename_i unknown
+    intro creates index idx t added v read enters rate churn enabled target
+    cases rep : replaceSmallest rate t (Nat.le_trans (by decide) pq) index v.effectiveBalance
+      .newValidator config.PQ_FORK_EPOCH with
+    | ok out => exact replacementRoom_of_ok churn rep rate churn enabled target
+    | error err => simp [applyPendingDepositPq, unknown, creates, idx, added, read, enters, liftAccessor,
+        Except.mapError, bind, Except.bind, churn, rep] at ok
+
 def passRoom (config : Config) (checks : SignatureChecks) (pq : .pq ≤ fork)
     (stop : PendingDeposit → Bool) (next available : UInt64) : BeaconState preset fork →
     Gwei → Nat → List PendingDeposit → Prop
@@ -202,6 +238,43 @@ def passRoom (config : Config) (checks : SignatureChecks) (pq : .pq ≤ fork)
       (withdrawn || used ≤ available) → depositRoom config checks s pq d ∧
         ∀ t, applyPendingDepositPq config checks s pq d = .ok t →
           passRoom config checks pq stop next available t used (count+1) ds
+
+/-- Every booking attempted by a successful pending-deposit pass had room. -/
+theorem passRoom_of_ok {s : BeaconState preset fork} {pq : .pq ≤ fork} {ds : List PendingDeposit}
+    {postponed : Array PendingDeposit} {pass : {p : PendingDepositsPass preset fork //
+      p.rest.length + p.postponed.size ≤ ds.length + postponed.size}}
+    (ok : passPendingDeposits config checks stop nextEpoch available s processed count postponed ds
+      (fun t => applyPendingDepositPq config checks t pq) = .ok pass) :
+    passRoom config checks pq stop nextEpoch available s processed count ds := by
+  induction ds generalizing s processed count postponed with
+  | nil => trivial
+  | cons d ds ih =>
+    intro keep exited withdrawn status
+    cases withdrawn <;> cases exited
+    all_goals simp only [Bool.not_false, Bool.not_true, Bool.true_and, Bool.false_and,
+      Bool.false_eq_true, ↓reduceIte]
+    all_goals unfold passPendingDeposits at ok
+    all_goals simp only [keep, status, liftAccessor, Except.mapError, bind, Except.bind,
+      Bool.false_eq_true, ↓reduceIte] at ok
+    case cons.false.true =>
+      split at ok <;> try contradiction
+      exact ih (by assumption)
+    all_goals
+      intro used usedOk inRoom
+      first | (change Except.ok (ε := ArithError) processed = Except.ok used at usedOk; cases usedOk)
+            | (have le : used ≤ available := by simpa using inRoom
+               have no : ¬ available < used := by rw [UInt64.lt_iff_toNat_lt]; exact Nat.not_lt_of_ge (UInt64.le_iff_toNat_le.mp le)
+               simp only [usedOk, liftArith, Except.mapError, no, ↓reduceIte] at ok)
+      cases applied : applyPendingDepositPq config checks s pq d with
+      | error err => simp [applied] at ok
+      | ok t =>
+        refine ⟨depositRoom_of_ok applied, ?_⟩
+        intro u hu
+        cases hu
+        rw [applied] at ok
+        dsimp only at ok
+        split at ok <;> try contradiction
+        exact ih (by assumption)
 
 end BookingRoom
 
@@ -220,5 +293,43 @@ def EpochBookingRoom (config : Config) (checks : SignatureChecks) (state : Beaco
       addChecked (s.depositBalanceToConsume e) rate = .ok available →
       computeStartSlotAtEpoch preset s.finalizedCheckpoint.epoch = .ok slot →
       passRoom config checks pq (depositWaits s slot) next available s 0 0 (s.pendingDeposits e).data.toList)
+
+/-- Before PQ the queue-room premise has no booking to check. -/
+theorem epochBookingRoom_of_before {s : BeaconState preset fork} (before : fork < .pq) :
+    EpochBookingRoom config checks s := fun pq => absurd pq (Nat.not_le_of_lt before)
+
+/-- A successful epoch supplies the registry clause on the state after the ordinary registry pass. -/
+theorem refillRoom_of_epoch {config : Config} {checks : SignatureChecks} {s t a b : BeaconState preset fork}
+    (pq : .pq ≤ fork) (epoch : processEpoch config checks s = .ok t)
+    (prior : run (action config checks) (stagesBefore .registry) s = .ok a)
+    (updated : (List.range a.validators.data.size).foldlM (updateRegistryEntryElectra config 0) a = .ok b) :
+    refillRoom config b (Nat.le_trans (by decide) pq) := by
+  obtain ⟨_, _, head, step, _⟩ := processEpoch_cut .registry epoch
+  have same := run_ok_iff.mpr head
+  rw [prior] at same
+  cases same
+  simp only [action, processRegistryUpdates, pq, ↓reduceDIte, updated, bind_ok_iff, liftAccessor_ok,
+    Except.ok.injEq, exists_eq_left'] at step
+  obtain ⟨_, churn, refilled⟩ := step
+  exact refillRoom_of_ok churn refilled
+
+/-- Every booking selected on the path through a successful epoch had room when it ran. -/
+theorem epochBookingRoom_of_ok {s t : BeaconState preset fork} (ok : processEpoch config checks s = .ok t) :
+    EpochBookingRoom config checks s := by
+  intro pq
+  dsimp only
+  refine ⟨fun _ prior _ updated => refillRoom_of_epoch pq ok prior updated, ?_⟩
+  intro a prior next rate available slot nextOk rateOk availableOk slotOk
+  have e : .pectra ≤ fork := Nat.le_trans (by decide) pq
+  obtain ⟨_, _, head, step, _⟩ := processEpoch_cut .pendingDeposits ok
+  have same := run_ok_iff.mpr head
+  rw [prior] at same
+  cases same
+  cases pass : passPendingDeposits config checks (depositWaits a slot) next available a 0 0 #[]
+    (a.pendingDeposits e).data.toList (fun x => applyPendingDepositPq config checks x pq) with
+  | ok p => exact passRoom_of_ok pass
+  | error err => simp [action, e, processPendingDepositsAtFork, pq, processPendingDeposits,
+      nextOk, rateOk, availableOk, slotOk, liftArith, liftAccessor, Except.mapError, bind, Except.bind,
+      pass] at step
 
 end EthLib.Consensus.PqDeposits
