@@ -133,7 +133,7 @@ def expectedProposer (config : Config) (checks : SignatureChecks)
 /-- From Gloas: the checks of the counts of the operations of a block, each against its limit.
 
 The types of the lists bound none of them from Gloas, so gossip checks each count. -/
-def checkBlockBodyLimits (gloas : .glamsterdam ≤ fork) (body : BeaconBlockBody preset fork) :
+def checkBlockBodyLimits (_gloas : .glamsterdam ≤ fork) (body : BeaconBlockBody preset fork) :
     ValidationResult :=
   -- REJECT unless the block holds at most `MAX_PROPOSER_SLASHINGS` proposer slashings.
   (rejectUnless (body.proposerSlashings.data.size ≤ preset.MAX_PROPOSER_SLASHINGS.toNat)
@@ -151,13 +151,17 @@ def checkBlockBodyLimits (gloas : .glamsterdam ≤ fork) (body : BeaconBlockBody
     else rejectUnless ((body.deposits (Nat.lt_of_not_le heze)).data.size == 0)
       "block must not contain deposits").andThen fun _ =>
   -- REJECT unless it holds at most `MAX_VOLUNTARY_EXITS` voluntary exits.
-  (rejectUnless (body.voluntaryExits.data.size ≤ preset.MAX_VOLUNTARY_EXITS.toNat)
+  (rejectUnless (body.exits.size ≤ preset.MAX_VOLUNTARY_EXITS.toNat)
     "too many voluntary exits").andThen fun _ =>
   -- REJECT unless it holds at most `MAX_BLS_TO_EXECUTION_CHANGES` changes of credentials.
-  (rejectUnless ((body.blsToExecutionChanges (Nat.le_trans (by decide) gloas)).data.size ≤
+  --
+  -- From PQ the block holds none, so the check passes.
+  (rejectUnless (body.credentialChanges.size ≤
     preset.MAX_BLS_TO_EXECUTION_CHANGES.toNat) "too many bls to execution changes").andThen fun _ =>
   -- REJECT unless it holds at most `MAX_PAYLOAD_ATTESTATIONS` payload attestations.
-  rejectUnless ((body.payloadAttestations gloas).data.size ≤ preset.MAX_PAYLOAD_ATTESTATIONS.toNat)
+  --
+  -- From PQ the block holds none, so the check passes.
+  rejectUnless (body.payloadVotes.size ≤ preset.MAX_PAYLOAD_ATTESTATIONS.toNat)
     "too many payload attestations"
 
 /-- From Gloas: the checks of a signed block on its topic, at a time in milliseconds. -/
@@ -196,8 +200,8 @@ def validateGloasBeaconBlock (config : Config) (checks : SignatureChecks) (seen 
   | none => return .reject "proposer index out of range"
   | some proposer => do
   -- REJECT unless the proposer signed the block, under `DOMAIN_BEACON_PROPOSER` at its epoch.
-  let valid ← isValidSignatureAtSlot config checks state DOMAIN_BEACON_PROPOSER block.slot block
-    proposer.pubkey signed.signature
+  let valid ← isValidForkSignatureAtSlot config checks state DOMAIN_BEACON_PROPOSER block.slot block
+    proposer.pubkey block.proposerIndex signed.signature signed.xmssSignature
   (rejectUnless valid "invalid proposer signature").andThenM fun _ => do
   -- The parent is full when the bid builds on the block hash of the bid of the parent.
   --
@@ -278,8 +282,8 @@ def validateBeaconBlock (config : Config) (checks : SignatureChecks) (seen : See
   | none => return .reject "proposer index out of range"
   | some proposer => do
   -- REJECT unless the proposer signed the block, under `DOMAIN_BEACON_PROPOSER` at its epoch.
-  let valid ← isValidSignatureAtSlot config checks state DOMAIN_BEACON_PROPOSER block.slot block
-    proposer.pubkey signed.signature
+  let valid ← isValidForkSignatureAtSlot config checks state DOMAIN_BEACON_PROPOSER block.slot block
+    proposer.pubkey block.proposerIndex signed.signature signed.xmssSignature
   (rejectUnless valid "invalid proposer signature").andThenM fun _ => do
   -- From Bellatrix, the checks of the payload of the block.
   (← payloadOutcome config state before block status).andThenM fun _ =>

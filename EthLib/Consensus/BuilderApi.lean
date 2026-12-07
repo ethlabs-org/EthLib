@@ -65,10 +65,13 @@ def BeaconBlockBody.blind (body : BeaconBlockBody preset fork) (range : HasBuild
   -- The header of the payload, its lists replaced by their roots.
   let header ← (body.executionPayload range).header
   -- The fields of the body in their order, with that header in place of the payload.
-  return ⟨body.randaoReveal, body.eth1Data, body.graffiti, body.proposerSlashings,
-    body.attesterSlashings, body.attestations, body.deposits, body.voluntaryExits,
-    body.syncAggregate, fun _ => header, body.blsToExecutionChanges, body.blobKzgCommitments,
-    body.executionRequests⟩
+  return ⟨body.randaoReveal (HasBuilderApi.lt_pq range), body.eth1Data, body.graffiti,
+    body.proposerSlashings,
+    body.attesterSlashings, body.attestations, body.deposits,
+    body.voluntaryExits (HasBuilderApi.lt_pq range),
+    body.syncAggregate, fun _ => header,
+    fun capella => body.blsToExecutionChanges ⟨capella, HasBuilderApi.lt_pq range⟩,
+    body.blobKzgCommitments, body.executionRequests⟩
 
 /-- From Bellatrix to Fulu: the block with the header of its payload in place of the payload.
 
@@ -102,13 +105,18 @@ def BlindedBeaconBlockBody.unblind (body : BlindedBeaconBlockBody preset fork)
     -- The header of the payload must be the header that the blinded body holds.
     if header = body.executionPayloadHeader range then
       -- The payload takes the place of that header, and every other field is copied as it is.
-      .ok ⟨body.randaoReveal, body.eth1Data, body.graffiti, body.proposerSlashings,
-        body.attesterSlashings, body.attestations, body.deposits, body.voluntaryExits,
-        body.syncAggregate, fun _ => payload, body.blsToExecutionChanges,
+      .ok ⟨fun _ => body.randaoReveal,
+        fun pq => absurd (HasBuilderApi.lt_pq range) (Nat.not_lt_of_le pq), body.eth1Data,
+        body.graffiti, body.proposerSlashings,
+        body.attesterSlashings, body.attestations, body.deposits, fun _ => body.voluntaryExits,
+        body.syncAggregate, fun _ => payload,
+        fun during => body.blsToExecutionChanges during.1,
         body.blobKzgCommitments, body.executionRequests,
-        -- The three fields from Gloas do not exist, since the range ends at Fulu.
+        -- The three fields from Gloas do not exist.
+        --
+        -- The range ends at Fulu.
         fun gloas => absurd gloas (Nat.not_le_of_lt range.2),
-        fun gloas => absurd gloas (Nat.not_le_of_lt range.2),
+        fun gloas => absurd gloas.1 (Nat.not_le_of_lt range.2),
         fun gloas => absurd gloas (Nat.not_le_of_lt range.2)⟩
     else .error (.headerMismatch (body.executionPayloadHeader range).blockHash payload.blockHash)
 
@@ -132,7 +140,10 @@ def SignedBlindedBeaconBlock.unblind (signed : SignedBlindedBeaconBlock preset f
   -- Block proposal, step 4: the full block, from the payload that the builder reveals.
   --
   -- It keeps the signature of the blinded block, since the two blocks have the same root.
-  return ⟨← signed.message.unblind range payload, signed.signature⟩
+  --
+  -- The fork is before PQ, so the signature is BLS, and the block has no leanXMSS signature.
+  return ⟨← signed.message.unblind range payload, fun _ => signed.signature,
+    fun later => absurd later (Nat.not_le.mpr range.lt_pq)⟩
 
 /-- The domain type of the messages of the Builder API, an application domain.
 
