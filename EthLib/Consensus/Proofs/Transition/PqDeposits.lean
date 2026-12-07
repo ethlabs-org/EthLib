@@ -65,13 +65,21 @@ theorem replaceSmallest_no_target
     replaceSmallest perEpoch s electra index amount path forkEpoch = .ok (s, false) := by
   simp [replaceSmallest, empty, pure, Except.pure]
 
-/-- Even a replacement booked in the fork epoch takes effect after the fork. -/
-theorem schedule_after_fork (started : forkEpoch ≤ getCurrentEpoch s)
-    (booked : schedule perEpoch s electra index amount path forkEpoch = .ok (t, epoch)) :
-    forkEpoch < epoch := by
-  simp only [schedule, bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
+/-- Moving to active preserves eligibility except when restoring a replaced validator. -/
+theorem moveToActiveValidator_entry
+    (booked : moveToActiveValidator perEpoch s electra index amount forkEpoch = .ok (t, epoch)) :
+    ∃ before entered, getValidator s index = .ok before ∧ getValidator t index = .ok entered ∧
+      entered.activationEpoch = epoch ∧ entered.activationEligibilityEpoch =
+        (if replaced before then forkEpoch else before.activationEligibilityEpoch) ∧
+      t.validatorPqRegistrations = s.validatorPqRegistrations ∧
+      (forkEpoch ≤ getCurrentEpoch s → forkEpoch < epoch) := by
+  simp only [moveToActiveValidator, bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
     Prod.mk.injEq] at booked
-  obtain ⟨first, firstOk, ⟨atEpoch, left⟩, queued, _, _, _, _, _, _, _, rfl⟩ := booked
+  obtain ⟨first, firstOk, ⟨atEpoch, left⟩, queued, before, found, _, set, rfl, rfl⟩ := booked
+  refine ⟨before, _, found, getValidator_setValidator_self set, rfl, rfl, ?_, ?_⟩
+  · obtain ⟨_, rfl⟩ := setValidator_ok set
+    rfl
+  intro started
   have firstValue := (computeActivationExitEpoch_ok_iff.mp firstOk).2
   have later := (churnQueue_spend queued).1
   change forkEpoch < atEpoch
@@ -83,31 +91,64 @@ theorem schedule_after_fork (started : forkEpoch ≤ getCurrentEpoch s)
 /- Read back the validator written by the scheduler. -/
 private theorem schedule_entry
     (booked : schedule perEpoch s electra index amount path forkEpoch = .ok (t, epoch)) :
-    ∃ entered, getValidator t index = .ok entered ∧ entered.activationEpoch = epoch ∧
-      path.marker forkEpoch (getCurrentEpoch s) = .ok entered.activationEligibilityEpoch := by
-  simp only [schedule, bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
-    Prod.mk.injEq] at booked
-  obtain ⟨_, _, ⟨_, _⟩, _, _, _, _, marked, _, set, rfl, rfl⟩ := booked
-  exact ⟨_, getValidator_setValidator_self set, rfl, marked⟩
+    ∃ before entered, getValidator s index = .ok before ∧ getValidator t index = .ok entered ∧
+      entered.activationEpoch = epoch ∧ t.validatorPqRegistrations = s.validatorPqRegistrations ∧
+      (forkEpoch ≤ getCurrentEpoch s → forkEpoch < epoch) ∧
+      ((path = .fromReserve → refillCandidate forkEpoch s before = true) →
+        path.marker forkEpoch (getCurrentEpoch s) = .ok entered.activationEligibilityEpoch) := by
+  unfold schedule at booked
+  obtain ⟨⟨mid, a⟩, moved, booked⟩ := bind_ok_iff.mp booked
+  obtain ⟨before, entered, found, read, assigned, markerEq, regs, later⟩ :=
+    moveToActiveValidator_entry moved
+  cases path with
+  | fromReserve =>
+    cases booked
+    refine ⟨_, _, found, read, assigned, regs, later, ?_⟩
+    intro candidate
+    have eligible := candidate rfl
+    by_cases old : replaced before = true
+    · simp [Admission.marker, markerEq, old]
+    · simp [refillCandidate, old, isRefillCandidate] at eligible
+      simp [Admission.marker, markerEq, old]; grind
+  | newValidator =>
+    simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
+      Prod.mk.injEq] at booked
+    obtain ⟨v, atIndex, m, marked, _, set, rfl, rfl⟩ := booked
+    rw [read] at atIndex
+    cases atIndex
+    refine ⟨_, _, found, getValidator_setValidator_self set, assigned, ?_, later, fun _ => marked⟩
+    obtain ⟨_, rfl⟩ := setValidator_ok set
+    exact regs
 
-/-- Scheduled entrants have assigned eligibility, which is after the fork only for new entrants. -/
+/-- Even a replacement booked in the fork epoch takes effect after the fork. -/
+theorem schedule_after_fork (started : forkEpoch ≤ getCurrentEpoch s)
+    (booked : schedule perEpoch s electra index amount path forkEpoch = .ok (t, epoch)) :
+    forkEpoch < epoch := by
+  obtain ⟨_, _, _, _, _, _, later, _⟩ := schedule_entry booked
+  exact later started
+
+/-- For a reserve caller the candidate guard matters: otherwise a non-replaced validator
+whose eligibility is `FAR_FUTURE_EPOCH` would keep that unassigned value. -/
 theorem scheduled_eligibility (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (live : forkEpoch < FAR_FUTURE_EPOCH)
+    (found : getValidator s index = .ok v)
+    (candidate : path = .fromReserve → refillCandidate forkEpoch s v = true)
     (booked : schedule perEpoch s electra index amount path forkEpoch = .ok (t, epoch)) :
     ∃ entered, getValidator t index = .ok entered ∧ entered.activationEpoch = epoch ∧
       entered.activationEligibilityEpoch < FAR_FUTURE_EPOCH ∧
       (forkEpoch < entered.activationEligibilityEpoch → path = .newValidator) := by
-  obtain ⟨v, found, assigned, marked⟩ := schedule_entry booked
-  exact ⟨v, found, assigned, marker_lt_far twoSlots live marked, marker_after_fork marked⟩
+  obtain ⟨before, entered, read, final, assigned, _, _, markerEq⟩ := schedule_entry booked
+  rw [found] at read
+  cases read
+  have marked := markerEq candidate
+  exact ⟨entered, final, assigned, marker_lt_far twoSlots live marked, marker_after_fork marked⟩
 
 /-- Neither scheduling path writes registrations. -/
 theorem schedule_registrations
     (booked : schedule perEpoch s electra index amount path forkEpoch = .ok (t, epoch)) :
     t.validatorPqRegistrations = s.validatorPqRegistrations := by
-  simp only [schedule, bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at booked
-  obtain ⟨_, _, ⟨_, _⟩, _, _, _, _, _, _, set, rfl, _⟩ := booked
-  obtain ⟨_, rfl⟩ := setValidator_ok set
-  rfl
+  obtain ⟨_, _, _, _, _, regs, _⟩ := schedule_entry booked
+  exact regs
 
 /-- Replacement preserves registration key uniqueness because the entire list is unchanged. -/
 theorem replaceSmallest_registrations {won : Bool}
@@ -149,7 +190,7 @@ private theorem booked_gt_target {validators : Array Validator} {i : Nat}
     (chosen : replacementTarget validators epoch amount = some (v, i)) :
     v.effectiveBalance < amount := by
   unfold replacementTarget at chosen
-  generalize List.foldl _ _ _ = target at chosen
+  generalize getSmallestActiveValidatorIndex validators epoch = target at chosen
   cases target with
   | none => cases chosen
   | some target =>
@@ -186,7 +227,7 @@ theorem replaceSmallest_handover
   split at won
   · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at won
     obtain ⟨⟨mid, a⟩, scheduled, _, set, rfl, _⟩ := won
-    obtain ⟨v, atIndex, assigned, _⟩ := schedule_entry scheduled
+    obtain ⟨_, v, _, atIndex, assigned, _⟩ := schedule_entry scheduled
     exact ⟨_, _, mid, a, v, ‹_ = some _›, booked_gt_target ‹_ = some _›, scheduled,
       atIndex, assigned, set⟩
   · cases won
@@ -269,7 +310,11 @@ theorem refillEntries_length (config : Config) :
     let candidates := entries.filter fun e => refillCandidate config.PQ_FORK_EPOCH s e.1 &&
       preset.MIN_ACTIVATION_BALANCE ≤ e.1.effectiveBalance
     (refillEntries config s).length = min (config.MAX_ACTIVE_VALIDATORS.toNat - seats)
-      candidates.length := by simp [refillEntries]
+      candidates.length := by
+  dsimp only [refillEntries]
+  split <;> rename_i h
+  · simp [Nat.sub_eq_zero_of_le h]
+  · simp
 
 /-- Refill processes larger balances first, with lower indices first for equal balances. -/
 theorem refillEntries_order (config : Config) : (refillEntries config s).Pairwise fun a b =>
@@ -280,7 +325,9 @@ theorem refillEntries_order (config : Config) : (refillEntries config s).Pairwis
   have iff (a b : Validator × Nat) : cmp a b = true ↔ b.1.effectiveBalance < a.1.effectiveBalance ∨
       a.1.effectiveBalance = b.1.effectiveBalance ∧ a.2 ≤ b.2 := by
     by_cases h : a.1.effectiveBalance = b.1.effectiveBalance <;> simp [cmp, h]
-  unfold refillEntries
+  dsimp only [refillEntries]
+  split
+  · exact .nil
   apply List.Pairwise.sublist (List.take_sublist ..)
   apply List.Pairwise.imp (fun h => (iff _ _).mp h)
   apply List.pairwise_mergeSort (le := cmp)

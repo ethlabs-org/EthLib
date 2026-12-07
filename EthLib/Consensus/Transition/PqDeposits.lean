@@ -56,16 +56,21 @@ def effectiveBalanceCap (preset : Preset) (v : Validator) : Gwei :=
 def replaceable (epoch : Epoch) (v : Validator) : Bool :=
   active v epoch && v.exitEpoch == FAR_FUTURE_EPOCH && !replaced v
 
-/-- Choose the smallest eligible signer below the bid, breaking ties by highest index. -/
-def replacementTarget (validators : Array Validator) (epoch : Epoch) (amount : Gwei) :
-    Option (Validator × Nat) := do
-  let smallest ← validators.toList.zipIdx.foldl (init := none) fun best entry =>
+/-- Choose the smallest active validator that can be replaced, breaking ties by highest index. -/
+def getSmallestActiveValidatorIndex (validators : Array Validator) (epoch : Epoch) :
+    Option (Validator × Nat) :=
+  validators.toList.zipIdx.foldl (init := none) fun best entry =>
     if replaceable epoch entry.1 then
       match best with
       | none => some entry
       | some (old, _) =>
         if entry.1.effectiveBalance ≤ old.effectiveBalance then some entry else best
     else best
+
+/-- The bid must exceed the smallest validator's effective balance. -/
+def replacementTarget (validators : Array Validator) (epoch : Epoch) (amount : Gwei) :
+    Option (Validator × Nat) := do
+  let smallest ← getSmallestActiveValidatorIndex validators epoch
   if smallest.1.effectiveBalance < amount then some smallest else none
 
 /-- Admission of a new validator and return from the reserve use different eligibility markers. -/
@@ -79,9 +84,9 @@ def Admission.marker (path : Admission) (forkEpoch current : Epoch) : Except Ari
   | .newValidator => addChecked current 1
   | .fromReserve => .ok forkEpoch
 
-/-- Schedule an entrant on consolidation churn and record how it entered. -/
-def schedule (perEpoch : Gwei) (state : BeaconState preset fork) (electra : .pectra ≤ fork)
-    (index : ValidatorIndex) (amount : Gwei) (path : Admission) (forkEpoch : Epoch) :
+/-- A replaced entrant regains the upgrade marker before its new activation takes effect. -/
+def moveToActiveValidator (perEpoch : Gwei) (state : BeaconState preset fork) (electra : .pectra ≤ fork)
+    (index : ValidatorIndex) (amount : Gwei) (forkEpoch : Epoch) :
     Except AccessorError (BeaconState preset fork × Epoch) := do
   let first ← liftArith (computeActivationExitEpoch preset (getCurrentEpoch state))
   let (epoch, left) ← liftArith (churnQueue (state.earliestConsolidationEpoch electra) first
@@ -90,16 +95,29 @@ def schedule (perEpoch : Gwei) (state : BeaconState preset fork) (electra : .pec
     earliestConsolidationEpoch := fun _ => epoch
     consolidationBalanceToConsume := fun _ => left }
   let entrant ← getValidator booked index
-  let marker ← liftArith (path.marker forkEpoch (getCurrentEpoch state))
+  let marker := if replaced entrant then forkEpoch else entrant.activationEligibilityEpoch
   let entered ← booked.setValidator index { entrant with
     activationEpoch := epoch, activationEligibilityEpoch := marker }
   return (entered, epoch)
+
+/-- A new deposit gets the next-epoch marker only after winning admission. -/
+def schedule (perEpoch : Gwei) (state : BeaconState preset fork) (electra : .pectra ≤ fork)
+    (index : ValidatorIndex) (amount : Gwei) (path : Admission) (forkEpoch : Epoch) :
+    Except AccessorError (BeaconState preset fork × Epoch) := do
+  let (moved, epoch) ← moveToActiveValidator perEpoch state electra index amount forkEpoch
+  match path with
+  | .fromReserve => return (moved, epoch)
+  | .newValidator =>
+    let v ← getValidator moved index
+    let marker ← liftArith (addChecked (getCurrentEpoch state) 1)
+    return (← moved.setValidator index { v with activationEligibilityEpoch := marker }, epoch)
 
 /-- Refill selects a ranked prefix no longer than the number of open seats. -/
 def refillEntries (config : Config) (state : BeaconState preset fork) : List (Validator × Nat) :=
   let epoch := getCurrentEpoch state
   let entries := state.validators.data.toList.zipIdx
   let occupied := entries.countP fun (v, _) => hasSeatValidator v epoch
+  if config.MAX_ACTIVE_VALIDATORS.toNat ≤ occupied then [] else
   let candidates := entries.filter fun (v, _) => refillCandidate config.PQ_FORK_EPOCH state v &&
     preset.MIN_ACTIVATION_BALANCE ≤ v.effectiveBalance
   let ranked := candidates.mergeSort fun (v, i) (w, j) =>
@@ -113,7 +131,7 @@ def refill (config : Config) (perEpoch : Gwei) (state : BeaconState preset fork)
   if perEpoch ≤ preset.MIN_ACTIVATION_BALANCE then return state
   (refillEntries config state).foldlM (init := state) fun s (v, i) => do
     let index ← liftArith (ofNatChecked i)
-    return (← schedule perEpoch s electra index v.effectiveBalance .fromReserve
+    return (← moveToActiveValidator perEpoch s electra index v.effectiveBalance
       config.PQ_FORK_EPOCH).1
 
 /-- Book the full amount without changing the outgoing signer's activation epoch. -/
