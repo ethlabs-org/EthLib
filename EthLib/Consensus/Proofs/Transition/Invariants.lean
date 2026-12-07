@@ -876,7 +876,8 @@ structure EpochBaseLaws (R : BeaconState preset fork → BeaconState preset fork
     {first perEpoch amount epoch left}, preset.MIN_ACTIVATION_BALANCE < perEpoch →
     computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first →
     churnQueue (state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first perEpoch
-      (state.consolidationBalanceToConsume (Nat.le_trans (by decide) pq)) amount = .ok (epoch, left) →
+      (state.consolidationBalanceToConsume (Nat.le_trans (by decide) pq)) amount =
+        .ok (epoch, left) →
     R state { state with earliestConsolidationEpoch := fun _ => epoch,
                          consolidationBalanceToConsume := fun _ => left }
   eth1DataVotes : ∀ state votes, R state { state with eth1DataVotes := votes }
@@ -911,6 +912,14 @@ structure EpochFrameBaseLaws (R : BeaconState preset fork → BeaconState preset
   addValidatorToRegistry : ∀ {state after pubkey withdrawalCredentials amount},
     addValidatorToRegistry state pubkey withdrawalCredentials amount = .ok after →
     pubkey ∉ validatorKeys state → R state after
+  -- Only a new XMSS key at the last validator index can be registered by a PQ deposit.
+  registerDepositIdentity : ∀ (s : BeaconState preset fork) (pq : .pq ≤ fork)
+    (index : ValidatorIndex) (deposit : PendingDeposit),
+    PqDepositIdentity.isXmssDeposit deposit = true →
+    PqDepositIdentity.isRegisteredXmssPubkey s (Nat.le_trans (by decide) pq)
+      (pqKey (PqDepositIdentity.depositPqData deposit)) = false →
+    index.toNat + 1 = s.validators.data.size → R s
+      (PqDepositIdentity.registerDepositIdentity s (Nat.le_trans (by decide) pq) index deposit)
   pendingDeposits : ∀ state deposits carried, R state
     { state with pendingDeposits := deposits, depositBalanceToConsume := carried }
 
@@ -934,6 +943,7 @@ theorem mutatorEpochFrameLaws : EpochFrameLaws (@MutatorFrame preset fork) where
   decreaseBalance := frame_decreaseBalance
   initiateValidatorExit := frame_initiateValidatorExit
   addValidatorToRegistry := frame_addValidatorToRegistry
+  registerDepositIdentity _ _ _ _ _ _ _ := ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
   eth1DataVotes _ _ := ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
   inactivityScores _ _ := ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
   slashings := frame_slashings
@@ -959,6 +969,8 @@ theorem blockEpochFrameLaws : EpochFrameLaws (@BlockFrame preset fork) where
   decreaseBalance computed := (frame_decreaseBalance computed).toBlockFrame
   initiateValidatorExit computed := (frame_initiateValidatorExit computed).toBlockFrame
   addValidatorToRegistry added fresh := (frame_addValidatorToRegistry added fresh).toBlockFrame
+  registerDepositIdentity s pq i d xmss unused last :=
+    (mutatorEpochFrameLaws.registerDepositIdentity s pq i d xmss unused last).toBlockFrame
   eth1DataVotes state votes := (mutatorEpochFrameLaws.eth1DataVotes state votes).toBlockFrame
   inactivityScores state scores :=
     (mutatorEpochFrameLaws.inactivityScores state scores).toBlockFrame
@@ -977,7 +989,8 @@ theorem blockEpochFrameLaws : EpochFrameLaws (@BlockFrame preset fork) where
   proposerLookahead state lookahead :=
     (mutatorEpochFrameLaws.proposerLookahead state lookahead).toBlockFrame
   ptcWindow state window := (mutatorEpochFrameLaws.ptcWindow state window).toBlockFrame
-  preregistrationExpiry state pq := (mutatorEpochFrameLaws.preregistrationExpiry state pq).toBlockFrame
+  preregistrationExpiry state pq :=
+    (mutatorEpochFrameLaws.preregistrationExpiry state pq).toBlockFrame
   bookConsolidation s pq _ _ _ _ _ guard first booked :=
     (mutatorEpochFrameLaws.bookConsolidation s pq guard first booked).toBlockFrame
 
@@ -1011,7 +1024,8 @@ theorem EpochStepLaws.and {R S : BeaconState preset fork → BeaconState preset 
   randaoMixes state mixes := ⟨one.randaoMixes state mixes, two.randaoMixes state mixes⟩
   proposerLookahead state lookahead :=
     ⟨one.proposerLookahead state lookahead, two.proposerLookahead state lookahead⟩
-  preregistrationExpiry state pq := ⟨one.preregistrationExpiry state pq, two.preregistrationExpiry state pq⟩
+  preregistrationExpiry state pq :=
+    ⟨one.preregistrationExpiry state pq, two.preregistrationExpiry state pq⟩
   bookConsolidation s pq _ _ _ _ _ guard first booked :=
     ⟨one.bookConsolidation s pq guard first booked, two.bookConsolidation s pq guard first booked⟩
 
@@ -1107,6 +1121,89 @@ theorem processSyncAggregate {during : .altair ≤ fork ∧ fork < .pq}
   rw [← Array.foldlM_toList] at folded
   exact laws.foldlM (fun _ _ _ ok => laws.applySyncReward ok) folded
 
+/- The outgoing write needs these fields at its index after scheduling. -/
+private def depositFields (v : Validator) :=
+  (v.pubkey, v.slashed, v.exitEpoch, v.withdrawableEpoch, v.effectiveBalance)
+
+omit laws in
+private theorem activationWrite {i : ValidatorIndex} {old v : Validator}
+    (read : getValidator state i = .ok old) (write : state.setValidator i v = .ok after)
+    (same : depositFields v = depositFields old) :
+    after.validators.data.map depositFields = state.validators.data.map depositFields := by
+  obtain ⟨inside, rfl⟩ := setValidator_ok write
+  have val := getValidator_eq_ok_iff.mp read
+  apply Array.ext_getElem?
+  intro j
+  by_cases eq : i.toNat = j
+  · subst j
+    simp only [Array.getElem?_eq_getElem inside, Option.some.injEq] at val
+    simp [BeaconState.putValidator, inside, val, same]
+  · simp [BeaconState.putValidator, eq]
+
+private theorem pqMove {pq : .pq ≤ fork} {index : ValidatorIndex}
+    {rate amount epoch forkEpoch : UInt64}
+    (positive : preset.MIN_ACTIVATION_BALANCE < rate)
+    (run : PqDeposits.moveToActiveValidator rate state (Nat.le_trans (by decide) pq) index amount
+      forkEpoch = .ok (after, epoch)) :
+    R state after ∧ after.validators.data.map depositFields =
+      state.validators.data.map depositFields := by
+  simp only [PqDeposits.moveToActiveValidator, bind_ok_iff, liftArith, mapError_ok_iff,
+    pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
+  obtain ⟨_, first, ⟨atEpoch, left⟩, booked, old, found, _, set, rfl, _⟩ := run
+  exact ⟨laws.trans (laws.bookConsolidation state pq positive first booked)
+    (laws.setValidator_of_sameBalance set found rfl rfl fun ord =>
+      ord old (mem_of_getValidator found)),
+    activationWrite (state := { state with
+      earliestConsolidationEpoch := fun _ => atEpoch, consolidationBalanceToConsume := fun _ => left
+    }) found set rfl⟩
+
+private theorem pqSchedule {pq : .pq ≤ fork} {index : ValidatorIndex}
+    {rate amount epoch forkEpoch : UInt64}
+    {path : PqDeposits.Admission} (positive : preset.MIN_ACTIVATION_BALANCE < rate)
+    (run : PqDeposits.schedule rate state (Nat.le_trans (by decide) pq) index amount path
+      forkEpoch = .ok (after, epoch)) :
+    R state after ∧ after.validators.data.map depositFields =
+      state.validators.data.map depositFields := by
+  obtain ⟨⟨mid, a⟩, moved, rest⟩ := bind_ok_iff.mp run
+  obtain ⟨step, fields⟩ := laws.pqMove (pq := pq) positive moved
+  cases path with
+  | fromReserve => cases rest; exact ⟨step, fields⟩
+  | newValidator =>
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at rest
+    obtain ⟨old, found, _, _, _, set, rfl, _⟩ := rest
+    exact ⟨laws.trans step (laws.setValidator_of_sameBalance set found rfl rfl fun ord =>
+      ord old (mem_of_getValidator found)), (activationWrite found set rfl).trans fields⟩
+
+private theorem pqReplace {pq : .pq ≤ fork} {index : ValidatorIndex}
+    {rate amount forkEpoch : UInt64}
+    {path : PqDeposits.Admission} {won : Bool}
+    (run : PqDeposits.replaceSmallest rate state (Nat.le_trans (by decide) pq) index amount path
+      forkEpoch = .ok (after, won)) :
+    R state after ∧ after.validators.data.size = state.validators.data.size := by
+  unfold PqDeposits.replaceSmallest at run
+  split at run
+  · cases run; exact ⟨laws.refl _, rfl⟩
+  split at run
+  · rename_i old i chosen
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
+    obtain ⟨⟨mid, a⟩, scheduled, _, set, rfl, _⟩ := run
+    obtain ⟨step, fields⟩ := laws.pqSchedule (pq := pq) (UInt64.not_le.mp ‹_›) scheduled
+    have atOld := (PqDeposits.replacementTarget_best chosen).1
+    have read := congrArg (·[i]?) fields
+    simp only [Array.getElem?_map, atOld, Option.map_some] at read
+    cases h : mid.validators.data[i]? with
+    | none => simp [h] at read
+    | some v =>
+      simp only [h, Option.map_some, Option.some.injEq, depositFields, Prod.mk.injEq] at read
+      obtain ⟨key, flag, exitEq, withdrawEq, bal⟩ := read
+      have found := getValidatorAt_eq_ok_iff.mpr h
+      refine ⟨laws.trans step (laws.setValidatorAt_of_sameBalance set found key.symm flag.symm
+        (fun ord => by rw [← exitEq, ← withdrawEq]; exact ord v (mem_of_getValidatorAt found))
+        bal.symm), ?_⟩
+      obtain ⟨_, rfl⟩ := setValidatorAt_ok set
+      simpa [BeaconState.putValidator] using congrArg Array.size fields
+  · cases run; exact ⟨laws.refl _, rfl⟩
+
 end EpochBaseLaws
 
 namespace EpochFrameBaseLaws
@@ -1123,6 +1220,63 @@ theorem applyPendingDeposit {deposit : PendingDeposit}
   · exact laws.refl _
   · exact laws.increaseBalance raised
   · exact laws.addValidatorToRegistry added fresh
+
+private theorem applyPendingDepositPq {pq : .pq ≤ fork} {d : PendingDeposit}
+    (run : Consensus.applyPendingDepositPq config checks state pq d = .ok after) :
+    R state after := by
+  unfold Consensus.applyPendingDepositPq at run
+  dsimp only at run
+  split at run
+  · simp only [bind_ok_iff, liftAccessor_ok] at run
+    obtain ⟨_, _, top⟩ := run
+    unfold PqDeposits.applyTopUp at top
+    obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp top
+    obtain ⟨v, _, rest⟩ := bind_ok_iff.mp rest
+    dsimp only at rest
+    split at rest
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+      obtain ⟨_, _, _, _, ⟨_, _⟩, replace, rfl⟩ := rest
+      exact laws.trans (laws.increaseBalance credit)
+        (laws.toEpochBaseLaws.pqReplace (pq := pq) replace).1
+    · cases rest; exact laws.increaseBalance credit
+  · rename_i absent
+    have fresh : d.pubkey ∉ validatorKeys state := by
+      have none : state.validators.data.findIdx? (·.pubkey == d.pubkey) = none := by
+        cases h : state.validators.data.findIdx? (·.pubkey == d.pubkey) <;> grind
+      simp only [Array.findIdx?_eq_none_iff, beq_eq_false_iff_ne] at none
+      simpa [validatorKeys, List.mem_map] using none
+    obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
+    cases creates
+    · cases rest; exact laws.refl _
+    simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
+    obtain ⟨index, indexOk, added, add, v, found, branch⟩ := rest
+    refine laws.trans (laws.addValidatorToRegistry add fresh) ?_
+    have fastExit {t} (exit : (do
+        let w ← liftAccessor (liftArith (addChecked (getCurrentEpoch state)
+          config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
+        liftAccessor (added.setValidator index
+          { v with exitEpoch := getCurrentEpoch state, withdrawableEpoch := w })) = .ok t) :
+        R added t := by
+      simp only [bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff] at exit
+      obtain ⟨_, delay, set⟩ := exit
+      exact laws.setValidator_of_sameBalance set found rfl rfl fun _ => UInt64.le_iff_toNat_le.mpr
+        (by dsimp only; have := (addChecked_ok_iff.mp delay).2; omega)
+    split at branch
+    · rename_i may
+      simp only [bind_ok_iff, liftAccessor_ok] at branch
+      obtain ⟨_, _, ⟨scheduled, won⟩, replace, finish⟩ := branch
+      cases won
+      · exact fastExit finish
+      cases finish
+      obtain ⟨step, size⟩ := laws.toEpochBaseLaws.pqReplace (pq := pq) replace
+      simp only [PqDepositIdentity.mayEnter, Bool.and_eq_true, Bool.not_eq_true'] at may
+      refine laws.trans step (laws.registerDepositIdentity scheduled pq index d may.1.1 ?_ ?_)
+      · unfold PqDepositIdentity.isRegisteredXmssPubkey
+        rw [PqDeposits.replaceSmallest_registrations replace]
+        exact may.1.2
+      · rw [size, addValidatorToRegistry_validators_eq_push add, Array.size_push,
+          (getIndexForNewValidator_ok_iff.mp indexOk).2]
+    · exact fastExit branch
 
 end EpochFrameBaseLaws
 
@@ -1828,10 +1982,11 @@ theorem frame_settleParentPayment {gloas : .glamsterdam ≤ fork}
   rw [settleParentPayment_eq computed]
   exact BlockFrame.of_validators ⟨rfl, rfl⟩
 
-/-- A successful PQ exit request either keeps the state, exits a reserve, or starts an ordinary exit. -/
+/-- A successful PQ exit request keeps the state, exits a reserve, or starts an ordinary exit. -/
 theorem processVoluntaryExitRequest_cases {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
     (computed : processVoluntaryExitRequest config state pq request = .ok after) :
-    after = state ∨ (∃ i, PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH state i = .ok (after, true)) ∨
+    after = state ∨
+      (∃ i, PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH state i = .ok (after, true)) ∨
       ∃ i, initiateValidatorExit config state i = .ok after := by
   unfold processVoluntaryExitRequest at computed
   simp only [bind, Except.bind, pure, Except.pure] at computed
@@ -1871,10 +2026,12 @@ theorem processParentExecutionPayload_step_of
     step state after := by
   rcases processParentExecutionPayload_cases computed with rfl | applied
   · exact refl _
-  obtain ⟨settled, requested, _, settledOk, ran, _, rfl⟩ := applyParentExecutionPayload_writes applied
+  obtain ⟨settled, requested, _, settledOk, ran, _, rfl⟩ :=
+    applyParentExecutionPayload_writes applied
   refine trans (second := requested) ?_ (keep (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl)
   simp only [processParentRequests, bind_ok_iff, ← Array.foldlM_toList] at ran
-  obtain ⟨_, depositsOk, _, withdrawalsOk, _, consolidationsOk, _, buildersOk, _, exitsOk, last⟩ := ran
+  obtain ⟨_, depositsOk, _, withdrawalsOk, _, consolidationsOk, _, buildersOk, _, exitsOk, last⟩ :=
+    ran
   refine trans (keep (frame_settleParentPayment settledOk)
         (by rw [settleParentPayment_eq settledOk])) <|
       trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => keep
@@ -2578,14 +2735,7 @@ theorem processRegistryUpdates
     rcases entry with ⟨v, i⟩
     simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
     obtain ⟨_, _, ⟨_, _⟩, scheduled, rfl⟩ := step
-    simp only [PqDeposits.moveToActiveValidator, bind_ok_iff, liftArith, mapError_ok_iff,
-      pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at scheduled
-    obtain ⟨_, first, ⟨_, _⟩, booked, old, found, _, set, rfl, _⟩ := scheduled
-    have positive : preset.MIN_ACTIVATION_BALANCE < churn := UInt64.lt_iff_toNat_lt.mpr
-      (Nat.lt_of_not_le fun h => (show ¬ churn ≤ preset.MIN_ACTIVATION_BALANCE from ‹_›)
-        (UInt64.le_iff_toNat_le.mpr h))
-    exact laws.trans (laws.bookConsolidation s pq positive first booked)
-      (laws.setValidator_of_sameBalance set found rfl rfl fun ordered => ordered old (mem_of_getValidator found))
+    exact (laws.pqMove (pq := pq) (UInt64.not_le.mp ‹_›) scheduled).1
   by_cases electra : .pectra ≤ fork
   · exact processRegistryUpdates_invariant_of_electra electra (Nat.lt_of_not_le pq) (R state)
       (fun _ _ _ _ _ before ok => laws.trans before (laws.updateRegistryEntryElectra ok))
@@ -2785,6 +2935,7 @@ theorem epochEdge {stage : EpochStage}
     | (split at edge
        · first
          | exact laws.processInactivityUpdates edge
+         | exact processReserveRewards_rel R laws.refl laws.trans laws.increaseBalance edge
          | exact laws.processEth1DataReset edge
          | exact laws.processPendingConsolidations edge
          | exact laws.processHistoricalSummariesUpdate edge
@@ -2882,6 +3033,15 @@ theorem processPendingDeposits {electra : .pectra ≤ fork}
   processPendingDeposits_of R laws.refl laws.trans (fun ok => laws.applyPendingDeposit ok)
     laws.pendingDeposits computed
 
+theorem processPendingDepositsAtFork {electra : .pectra ≤ fork}
+    (computed : Consensus.processPendingDepositsAtFork config checks state electra = .ok after) :
+    R state after := by
+  unfold Consensus.processPendingDepositsAtFork at computed
+  split at computed
+  · exact processPendingDeposits_of R laws.refl laws.trans (fun ok => laws.applyPendingDepositPq ok)
+      laws.pendingDeposits computed
+  · exact laws.processPendingDeposits computed
+
 end EpochFrameBaseLaws
 
 namespace EpochFrameLaws
@@ -2898,7 +3058,7 @@ theorem processPendingBalances
   split at computed
   · simp only [bind_ok_iff] at computed
     obtain ⟨_, deposited, consolidated⟩ := computed
-    exact laws.trans (laws.processPendingDeposits deposited)
+    exact laws.trans (laws.processPendingDepositsAtFork deposited)
       (laws.processPendingConsolidations consolidated)
   · simp only [pure, Except.pure, Except.ok.injEq] at computed
     exact computed ▸ laws.refl _
@@ -2919,7 +3079,7 @@ theorem epochBeforePayments_split
       have edge := EpochStage.action_cases.mp ok
       simp only [EpochStage.Edge] at edge
       split at edge
-      · exact laws.processPendingDeposits edge
+      · exact laws.processPendingDepositsAtFork edge
       · exact edge ▸ laws.refl _
     refine laws.toEpochStepLaws.epochEdge ⟨?_, ?_, ?_, deposits⟩ ok <;> rintro rfl <;>
       simp at member
@@ -3456,7 +3616,7 @@ theorem EpochStage.Edge.frame {f : Fork} {a b : BeaconState preset f} {k : Epoch
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · exact (frame_processPendingDeposits edge).toFrame
+    · exact (mutatorEpochFrameLaws.processPendingDepositsAtFork edge).toFrame
     · cases edge; exact Frame.refl _
   all_goals exact (ordinary ⟨nofun, nofun, nofun⟩).elim
 
