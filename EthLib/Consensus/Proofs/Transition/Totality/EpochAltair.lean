@@ -28,7 +28,7 @@ variable {preset : Preset} {fork : Base.Fork} {state : BeaconState preset fork}
 
 Its effective balance is unchanged, or at most the largest one its credentials allow. -/
 private theorem processEffectiveBalanceUpdates_mem {after : BeaconState preset fork}
-    (matched : BalancesMatch state)
+    (beforePq : fork < .pq) (matched : BalancesMatch state)
     (computed : processEffectiveBalanceUpdates state = .ok after) {validator : Validator}
     (member : validator ∈ after.validators.data) :
     ∃ old ∈ state.validators.data, validator.pubkey = old.pubkey ∧
@@ -39,7 +39,8 @@ private theorem processEffectiveBalanceUpdates_mem {after : BeaconState preset f
     (sameSizes_processEffectiveBalanceUpdates computed).1 ▸ inside
   have insideBalance : i < state.balances.data.size := matched ▸ insideOld
   obtain ⟨effectiveBalance, read, bound⟩ := processEffectiveBalanceUpdates_effectiveBalance
-    computed (Array.getElem?_eq_getElem insideOld) (Array.getElem?_eq_getElem insideBalance)
+    beforePq computed (Array.getElem?_eq_getElem insideOld)
+    (Array.getElem?_eq_getElem insideBalance)
   rw [Array.getElem?_eq_getElem inside, Option.some.injEq] at read
   rw [read]
   exact ⟨_, Array.getElem_mem insideOld, rfl, bound.imp id And.right⟩
@@ -341,7 +342,7 @@ theorem processEpoch_total_of_altair_of_lt_electra {config : Config} {checks : S
       (.cons (action_cases.mpr (by simp only [Edge, altair, ↓reduceDIte]; exact inactiveOk))
       (.cons (action_cases.mpr rewardedOk)
       -- Before Electra the fork is before PQ, so the reserve rewards keep the state.
-      (.cons (action_cases.mpr (by simp only [Edge]; rw [dif_neg notPq]))
+      (.cons (action_cases.mpr (by simp only [Edge, notPq, ↓reduceDIte]))
       (.cons (action_cases.mpr registeredOk)
       (.cons (action_cases.mpr slashedOk)
       (.cons (action_cases.mpr (by simp only [Edge, hegota, ↓reduceDIte]; exact resetOk))
@@ -365,7 +366,8 @@ theorem processEpoch_total_of_altair_of_lt_electra {config : Config} {checks : S
       intro validator member
       rw [validatorsFlagged] at member
       obtain ⟨old, oldMember, -, bound⟩ :=
-        processEffectiveBalanceUpdates_mem matched6 updatedOk member
+        processEffectiveBalanceUpdates_mem (Nat.lt_trans before (by decide)) matched6 updatedOk
+          member
       rw [validators6] at oldMember
       rcases bound with same | le
       · obtain ⟨first, firstMember, eq⟩ := old4 old oldMember
@@ -387,7 +389,7 @@ theorem processEpoch_total_of_altair_of_lt_electra {config : Config} {checks : S
     (by rw [currentEpochFlagged]; exact epochRoom) lookahead members drawable
   -- Before Fulu, the stages after the update of the sync committees keep the state.
   exact ⟨synced, processEpoch_of_cut (stage := .syncCommittees) readyTrace
-    (action_cases.mpr (by simp only [Edge]; rw [dif_pos during]; exact syncedOk))
+    (action_cases.mpr (by simp only [Edge, during, and_self, ↓reduceDIte]; exact syncedOk))
     (EpochTrace.of_lt_startsAt (Nat.lt_of_not_le notFulu) (by decide))⟩
 
 end EthLib.Consensus

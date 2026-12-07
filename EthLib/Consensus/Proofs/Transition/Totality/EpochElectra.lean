@@ -608,12 +608,13 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
             (by
               rw [validatorsFlagged]
               exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ size10) syncRoom))
-      refine ⟨synced, action_cases.mpr (by simp only [Edge]; rw [dif_pos during]; exact ok), ?_⟩
+      refine ⟨synced,
+        action_cases.mpr (by simp only [Edge, during, and_self, ↓reduceDIte]; exact ok), ?_⟩
       unfold processSyncCommitteeUpdates at ok
       simp only [bind, Except.bind, pure, Except.pure] at ok
       repeat' (split at ok <;> try cases ok)
       all_goals exact ⟨rfl, rfl⟩
-    · exact ⟨flagged, action_cases.mpr (by simp only [Edge]; rw [dif_neg during]), rfl, rfl⟩
+    · exact ⟨flagged, action_cases.mpr (by simp only [Edge, during, ↓reduceDIte]), rfl, rfl⟩
   have validatorsSynced : synced.validators = updated.validators := by
     rw [validatorsSyncedFlagged, validatorsFlagged]
   have syncedTrace : EpochTrace (action config checks) (readyStages ++ [.syncCommittees])
