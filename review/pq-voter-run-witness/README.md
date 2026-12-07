@@ -13,6 +13,9 @@ lake env lean review/pq-voter-run-witness/RunControlMinimal.lean
 lake env lean review/pq-voter-run-witness/RunControlAligned.lean
 lake env lean review/pq-voter-run-witness/StepWitness.lean
 lake env lean review/pq-voter-run-witness/AlignedRun.lean
+lake env lean review/pq-voter-run-witness/WeakBandRun.lean
+lake env lean review/pq-voter-run-witness/RunBoundaryHolds.lean
+lake env lean review/pq-voter-run-witness/RunBoundaryFails.lean
 ```
 
 ## What each file shows
@@ -28,6 +31,13 @@ lake env lean review/pq-voter-run-witness/AlignedRun.lean
   It refutes the one-epoch step lemma without the upward band, not the run.
 - `AlignedRun.lean` is kernel-checked.
   It proves the step lemma and the generic run lemma with a whole-number starting effective balance in place of the upward band.
+- `WeakBandRun.lean` is kernel-checked.
+  It proves the step lemma and the generic run lemma with `0 < inc ∧ inc ≤ upwardBand + 2`, which is weaker than `IncrementWithinUpwardBand`.
+  Neither file applies the generic run lemma to `VoterStep` runs: that needs the new `voterSteps_kept` and `voterSteps_kept_of_lt_pq`.
+- `RunBoundaryHolds.lean` and `RunBoundaryFails.lean` run the same scenario with an increment of 4 or 5 Gwei and an upward band of 2 Gwei.
+  The voter starts at 31500000001 Gwei and its top-up is 3 Gwei.
+  With `inc = upwardBand + 2` the bound holds; with `inc = upwardBand + 3` the final effective balance is 1 Gwei below it.
+  The scalar boundary is therefore sharp for this scenario.
 
 ## Assumptions of the executed run
 
