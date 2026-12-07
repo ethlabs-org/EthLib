@@ -216,7 +216,9 @@ theorem removeValidatorPqRegistration_nodup {heze : .hegota ≤ fork} {index : V
     (distinct : ((state.validatorPqRegistrations heze).data.toList.map keys).Nodup) :
     (((removeValidatorPqRegistration state index).validatorPqRegistrations heze).data.toList.map
       keys).Nodup := by
-  simp only [Array.toList_filter]
+  by_cases pq : .pq ≤ fork
+  · simpa [removeValidatorPqRegistration, pq] using distinct
+  simp only [ite_eq_right pq, Array.toList_filter]
   exact distinct.sublist (List.filter_sublist.map keys)
 
 /-- Removing the registration of a builder key keeps the data and the owners distinct. -/
@@ -225,7 +227,9 @@ theorem removeBuilderPqRegistration_nodup {heze : .hegota ≤ fork}
     (distinct : ((state.builderPqRegistrations heze).data.toList.map keys).Nodup) :
     (((removeBuilderPqRegistration state pubkey).builderPqRegistrations heze).data.toList.map
       keys).Nodup := by
-  simp only [Array.toList_filter]
+  by_cases pq : .pq ≤ fork
+  · simpa [removeBuilderPqRegistration, pq] using distinct
+  simp only [ite_eq_right pq, Array.toList_filter]
   exact distinct.sublist (List.filter_sublist.map keys)
 
 /-- The registrations from Heze hold distinct keys and distinct owners.
@@ -313,6 +317,7 @@ theorem processParentPqRegistrations_eligible {heze : .hegota ≤ fork}
 
 /-- A Heze exit removes the registration before writing the validator's exit epoch. -/
 theorem initiateValidatorExit_registeredEligible {heze : .hegota ≤ fork} {index : ValidatorIndex}
+    (before : fork < .pq)
     {config : Config} (computed : initiateValidatorExit config state index = .ok after)
     (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
@@ -320,6 +325,9 @@ theorem initiateValidatorExit_registeredEligible {heze : .hegota ≤ fork} {inde
   obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
   obtain ⟨inside, rfl⟩ := setValidator_ok set
   intro r member
+  change r ∈ (if .pq ≤ fork then state.validatorPqRegistrations heze else
+    ⟨(state.validatorPqRegistrations heze).data.filter (·.validatorIndex != index)⟩).data at member
+  rw [ite_eq_right (show ¬ .pq ≤ fork from Nat.not_le_of_lt before)] at member
   obtain ⟨old, other⟩ := Array.mem_filter.mp member
   obtain ⟨v, found, stays, compound⟩ := held r old
   refine ⟨v, getValidator_eq_ok_iff.mp ?_, stays, compound⟩
