@@ -57,7 +57,7 @@ theorem sign_of_getAttestationSignature {config : Config} {state : BeaconState p
   subst rooted'
   exact mapError_ok_iff.mp signed
 
-/-- An attestation passes its indexed check when its signature verifies under its signers' keys.
+/-- Before PQ, an attestation passes its indexed check when its BLS signature verifies.
 
 Its attesters must permute distinct signers, whose keys the registry holds.
 
@@ -65,7 +65,7 @@ The signature must verify under those keys, on the signing root of the data.
 
 From Gloas, the number of signers must also fit the bound of the check. -/
 theorem isValidIndexedAttestation_of_fastAggregateVerify {config : Config}
-    {state : BeaconState preset fork} {data : AttestationData}
+    {state : BeaconState preset fork} (before : fork < .pq) {data : AttestationData}
     {attestation : Attestation preset fork} {indices signers : List ValidatorIndex}
     {key : ValidatorIndex → Signatures.SecretKey} {domain : Domain} {root : Root}
     (computed : getAttestingIndices state attestation = .ok indices)
@@ -78,7 +78,7 @@ theorem isValidIndexedAttestation_of_fastAggregateVerify {config : Config}
       getDomain config state DOMAIN_BEACON_ATTESTER (some data.target.epoch) = .ok domain)
     (rooted : computeSigningRoot data domain = .ok root)
     (verifies : Signatures.fastAggregateVerify ((signers.map key).map Signatures.skToPk).toArray
-      (Base.packBytes root) attestation.signature = true) :
+      (Base.packBytes root) (attestation.signature.bls before) = true) :
     ∃ indexed, getIndexedAttestation state attestation = .ok indexed ∧
       isValidIndexedAttestation config .bls state indexed = .ok true := by
   obtain ⟨indexed, indexedOf, sameIndices, indexedData, indexedSignature⟩ :=
@@ -108,13 +108,16 @@ theorem isValidIndexedAttestation_of_fastAggregateVerify {config : Config}
   --
   -- Fast aggregate verification does not depend on that order.
   have permutes := Signatures.fastAggregateVerify_skToPk_perm (permuted.map key)
-    (Base.packBytes root) attestation.signature
+    (Base.packBytes root) (attestation.signature.bls before)
   have verifiesSorted : Signatures.fastAggregateVerify
       ((indices.map fun index => Signatures.skToPk (key index)).toArray)
-      (Base.packBytes root) attestation.signature = true := by
+      (Base.packBytes root) (attestation.signature.bls before) = true := by
     simpa only [List.map_map, Function.comp_def] using permutes.trans verifies
   refine ⟨indexed, indexedOf, ?_⟩
+  have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
   unfold isValidIndexedAttestation
+  -- Before PQ the check reads the BLS branch, which does not depend on a size proof.
+  simp only [notPq, ↓reduceDIte]
   have readIndices : indexed.attestingIndices.data.toList = indices := by
     rw [sameIndices]
   rw [readIndices]
@@ -135,7 +138,7 @@ theorem isValidIndexedAttestation_of_fastAggregateVerify {config : Config}
 
 /-- Attesters that permute distinct honest signers give an indexed form that passes its check. -/
 private theorem indexed_attestation_of_aggregate {config : Config}
-    {state : BeaconState preset fork} {data : AttestationData}
+    {state : BeaconState preset fork} (before : fork < .pq) {data : AttestationData}
     {attestation : Attestation preset fork} {indices signers : List ValidatorIndex}
     {key : ValidatorIndex → Signatures.SecretKey} {signatures : List BLSSignature}
     {domain : Domain} {root : Root}
@@ -152,11 +155,11 @@ private theorem indexed_attestation_of_aggregate {config : Config}
       Signatures.sign secret (Base.packBytes root) = .ok signature) (signers.map key) signatures)
     (sum : ((signers.map key).map (·.val)).sum ≠ 0)
     (aggregated : Signatures.aggregate signatures.toArray =
-      .ok attestation.signature) :
+      .ok (attestation.signature.bls before)) :
     ∃ indexed, getIndexedAttestation state attestation = .ok indexed ∧
       isValidIndexedAttestation config .bls state indexed = .ok true :=
-  isValidIndexedAttestation_of_fastAggregateVerify computed sameData permuted nonempty bounded
-    registered domained rooted (Signatures.fastAggregateVerify_aggregate_of_forall₂
+  isValidIndexedAttestation_of_fastAggregateVerify before computed sameData permuted nonempty
+    bounded registered domained rooted (Signatures.fastAggregateVerify_aggregate_of_forall₂
       signed (by simpa using nonempty) sum aggregated)
 
 /-- Before Electra, an aggregate of distinct honest attesters passes the indexed signature check.
@@ -208,7 +211,8 @@ theorem isValidIndexedAttestation_constructAggregate {config : Config}
   obtain ⟨domain, root, domained, rooted⟩ := attestation_signing_root signedOne
   have signed : List.Forall₂ (fun secret signature =>
       Signatures.sign secret (Base.packBytes root) = .ok signature)
-      (signers.map key) ((attestations.filter (·.data = data)).map (·.signature)) := by
+      (signers.map key) ((attestations.filter (·.data = data)).map
+        (·.signature.bls (Nat.lt_trans before (by decide)))) := by
     rw [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
     exact honest.imp fun _ _ made =>
       sign_of_getAttestationSignature domained rooted
@@ -216,8 +220,8 @@ theorem isValidIndexedAttestation_constructAggregate {config : Config}
   have bounded : .glamsterdam ≤ fork → signers.length ≤ maxAttesters preset fork := by
     intro gloas
     exact False.elim (Nat.not_le_of_lt before (le_trans (by decide) gloas))
-  apply indexed_attestation_of_aggregate computed sameData permuted nonempty bounded registered
-    domained rooted signed sum
+  apply indexed_attestation_of_aggregate (Nat.lt_trans before (by decide)) computed sameData
+    permuted nonempty bounded registered domained rooted signed sum
   rw [getAggregateSignature, blsAggregateSignatures_eq_ok_some_iff] at aggregateSignature
   simpa only [List.map_map, Function.comp_def] using aggregateSignature.1
 
@@ -254,7 +258,8 @@ theorem isValidIndexedAttestation_constructAggregateOfSingleAttestations {config
       getValidator state index = .ok validator ∧ validator.pubkey = Signatures.skToPk (key index))
     (sum : ((signers.map key).map (·.val)).sum ≠ 0)
     (bounded : .glamsterdam ≤ fork → signers.length ≤ maxAttesters preset fork)
-    (built : constructAggregateOfSingleAttestations state data committeeIndex singles =
+    {before : fork < .pq}
+    (built : constructAggregateOfSingleAttestations state before data committeeIndex singles =
       .ok aggregate) :
     ∃ indexed, getIndexedAttestation state aggregate = .ok indexed ∧
       isValidIndexedAttestation config .bls state indexed = .ok true := by
@@ -292,8 +297,8 @@ theorem isValidIndexedAttestation_constructAggregateOfSingleAttestations {config
     rw [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
     exact honest.imp fun _ _ made =>
       sign_of_getAttestationSignature domained rooted (constructSingleAttestation_spec made).2.2.2
-  apply indexed_attestation_of_aggregate computed sameData permuted nonempty bounded registered
-    domained rooted signed sum
+  apply indexed_attestation_of_aggregate before computed sameData permuted nonempty bounded
+    registered domained rooted signed sum
   simpa only [List.map_map, Function.comp_def] using aggregateSignature
 
 /-- The topic's committee check accepts an honest aggregate exactly when its other checks pass.
@@ -385,7 +390,8 @@ theorem validateAggregateInCommittee_constructAggregateOfSingleAttestations_eq_a
         validator.pubkey = Signatures.skToPk (key validatorIndex))
     (sum : ((signers.map key).map (·.val)).sum ≠ 0)
     (bounded : .glamsterdam ≤ fork → signers.length ≤ maxAttesters preset fork)
-    (built : constructAggregateOfSingleAttestations state data committeeIndex singles =
+    {before : fork < .pq}
+    (built : constructAggregateOfSingleAttestations state before data committeeIndex singles =
       .ok signed.message.aggregate)
     (rootOf : SszType.hashTreeRoot signed.message.aggregate.data = .ok root)
     (head : store.blockStateAtEpoch config .bls signed.message.aggregate.data.beaconBlockRoot
