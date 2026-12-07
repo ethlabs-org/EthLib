@@ -854,6 +854,13 @@ section Checks
 
 variable {preset : Preset} {fork : Fork}
 
+/-- A valid header is of a fork with a light client, so of a fork before PQ. -/
+theorem lt_pq_of_isValidLightClientHeader {config : Config}
+    {header : LightClientHeader preset fork}
+    (valid : isValidLightClientHeader config header = .ok true) : fork < .pq := by
+  by_contra late
+  simp [isValidLightClientHeader, LightClientError.requireFork, late, bind, Except.bind] at valid
+
 /-- An update passes its checks against a store exactly when each check of the protocol holds. -/
 theorem validateLightClientUpdate_eq_ok_iff {config : Config} {checks : SignatureChecks}
     {store : LightClientStore preset fork} {update : LightClientUpdate preset fork}
@@ -861,7 +868,7 @@ theorem validateLightClientUpdate_eq_ok_iff {config : Config} {checks : Signatur
     validateLightClientUpdate config checks store update currentSlot genesisValidatorsRoot =
         .ok () ↔
       -- The fork has a light client.
-      .altair ≤ fork ∧ fork < .pq ∧
+      .altair ≤ fork ∧
       -- Enough bits of the aggregate are set.
       preset.MIN_SYNC_COMMITTEE_PARTICIPANTS.toNat ≤ update.syncAggregate.participants ∧
       -- The attested header is valid.
@@ -913,13 +920,21 @@ theorem validateLightClientUpdate_eq_ok_iff {config : Config} {checks : Signatur
           (packBytes signingRoot) update.syncAggregate.syncCommitteeSignature = true := by
   -- A check returns the unit value, so a check that passes returns exactly that value.
   have unit {P : Unit → Prop} : (∃ u, P u) ↔ P () := ⟨fun ⟨(), h⟩ => h, fun h => ⟨(), h⟩⟩
-  unfold validateLightClientUpdate
-  cases store.isNextSyncCommitteeKnown <;> cases update.isSyncCommitteeUpdate <;>
-    simp [LightClientError.requireFork, Base.bind_ok_iff, Base.ensure_ok_iff, unit,
-      and_assoc]
-  -- A store that knows the next committee also checks the committee in its own period.
-  intros
-  split <;> rename_i same <;> simp [same, Base.bind_ok_iff, Base.ensure_ok_iff, unit]
+  -- The attested header of the right side is valid, so its fork is before PQ, as the guard needs.
+  by_cases beforePq : fork < .pq
+  · unfold validateLightClientUpdate
+    cases store.isNextSyncCommitteeKnown <;> cases update.isSyncCommitteeUpdate <;>
+      simp [LightClientError.requireFork, beforePq, Base.bind_ok_iff, Base.ensure_ok_iff, unit,
+        and_assoc]
+    -- A store that knows the next committee also checks the committee in its own period.
+    intros
+    split <;> rename_i same <;> simp [same, Base.bind_ok_iff, Base.ensure_ok_iff, unit]
+  · constructor
+    · intro accepted
+      unfold validateLightClientUpdate at accepted
+      simp [LightClientError.requireFork, beforePq, bind, Except.bind] at accepted
+    · intro ⟨_, _, valid, _⟩
+      exact absurd (lt_pq_of_isValidLightClientHeader valid) beforePq
 
 end Checks
 

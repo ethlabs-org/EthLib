@@ -1029,7 +1029,7 @@ theorem validateLightClientUpdate_attestedHeader_valid {config : Config}
     (accepted : validateLightClientUpdate config checks store update currentSlot
       genesisValidatorsRoot = .ok ()) :
     isValidLightClientHeader config update.attestedHeader = .ok true :=
-  (validateLightClientUpdate_eq_ok_iff.mp accepted).2.2.2.1
+  (validateLightClientUpdate_eq_ok_iff.mp accepted).2.2.1
 
 omit [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat] [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
   [NeZero preset.MAX_COMMITTEES_PER_SLOT.toNat] [NeZero preset.PTC_SIZE.toNat] in

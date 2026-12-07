@@ -114,6 +114,25 @@ theorem lightClientGindices_eq (altair : .altair ≤ fork ∧ fork < .pq) :
     | exact lightClientGindices_eq_of_lt (by decide) (by decide)
     | exact lightClientGindices_eq_of_glamsterdam_le (by decide) (by decide)
 
+/-- The finalized root sits at the index that the state type gives, at every fork from Altair.
+
+This holds at every preset, PQ included, since the state keeps its finalized checkpoint there. -/
+theorem finalizedRootGindex_eq (altair : .altair ≤ fork) :
+    stateGindex preset fork "finalized_checkpoint" [.field "root"] =
+      .ok (finalizedRootGindex fork) := by
+  by_cases pq : Fork.pq ≤ fork
+  · -- PQ is the last fork, and its finalized checkpoint keeps the place of Gloas.
+    obtain rfl : fork = .pq := by cases fork <;> first | rfl | exact absurd pq (by decide)
+    unfold stateGindex SszType.getGeneralizedIndex SszType.desc
+    simp +decide [BeaconState.instSszType, SszType.forkContainer, SszType.progressiveContainer,
+      getGeneralizedIndex, Desc.resolveStep, Desc.resolveChild, Desc.chunkPosition,
+      Desc.elementType, fieldType, fieldOrdinal, Desc.chunkCount, SszType.desc, SszFields.descs,
+      BeaconState.names, untilNames, sinceNames, duringNames, List.idxOf?_cons,
+      BeaconState.activeFields, layoutPosition, activePosition, progressiveChunkGindex,
+      Bind.bind, Except.bind, Pure.pure, Except.pure, nextPow2, finalizedRootGindex]
+    simp [gindexConcat, gindexDepth, depthFor, Bind.bind, Except.bind, Pure.pure, Except.pure]
+  · exact (lightClientGindices_eq ⟨altair, Nat.lt_of_not_le pq⟩).1
+
 /-- From Altair to the forks before PQ, the next committee node is the root of the next committee.
 
 The next committee branch of an update opens this node against the attested state root.
@@ -180,14 +199,14 @@ theorem BeaconState.nodeRoot_currentSyncCommittee
           (LawfulSszType.fits state) whole rfl rfl rfl inner
   exact selected.nodeRoot_eq (lightClientGindices_eq altair).2.1
 
-/-- From Altair to the forks before PQ, the finality node is the finalized root of the state.
+/-- At every fork from Altair, the finality node is the finalized root of the state.
 
 The finality branch of an update opens this node against the attested state root.
 
 It holds for every state of a lawful type, sized from Gloas. -/
 theorem BeaconState.nodeRoot_finalizedCheckpoint_root
     [LawfulSszType (BeaconState preset fork)]
-    (altair : .altair ≤ fork ∧ fork < .pq) (state : BeaconState preset fork)
+    (altair : .altair ≤ fork) (state : BeaconState preset fork)
     (sized : .glamsterdam ≤ fork → SszType.Sized state) :
     nodeRoot (SszType.desc (BeaconState preset fork)) (SszType.toValue state)
       (finalizedRootGindex fork) = .ok ⟨state.finalizedCheckpoint.root.toArray⟩ := by
@@ -217,7 +236,7 @@ theorem BeaconState.nodeRoot_finalizedCheckpoint_root
       | show PathSelects (.progressiveContainer _ _ _) _ _ _
         exact PathSelects.progressiveField (LawfulSszType.wellFormed (α := type_of% state))
           (LawfulSszType.fits state) whole rfl rfl rfl checkpoint
-  exact selected.nodeRoot_eq (lightClientGindices_eq altair).1
+  exact selected.nodeRoot_eq (finalizedRootGindex_eq altair)
 
 /-- From Capella to the forks before Gloas, the execution payload is field 9 of a body. -/
 theorem BeaconBlockBody.idxOf?_executionPayload (capella : .shapella ≤ fork)

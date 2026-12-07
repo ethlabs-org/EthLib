@@ -208,7 +208,7 @@ theorem validateLightClientUpdate_proves {config : Config} {checks : SignatureCh
           ((store.signatureCommittee update).participantKeys update.syncAggregate)
           (packBytes signingRoot) update.syncAggregate.syncCommitteeSignature =
           true := by
-  obtain ⟨-, -, participants, -, -, -, -, -, -, finality, empty, branch, signed⟩ :=
+  obtain ⟨-, participants, -, -, -, -, -, -, finality, empty, branch, signed⟩ :=
     validateLightClientUpdate_eq_ok_iff.mp accepted
   exact ⟨participants, finality, fun carried => (branch carried).2, empty, signed⟩
 
@@ -337,8 +337,8 @@ theorem validateLightClientUpdate_finalizedCheckpoint {config : Config}
     (accepted : validateLightClientUpdate config checks store update currentSlot
       genesisValidatorsRoot = .ok ())
     (finality : update.isFinalityUpdate = true) {stateFork : Fork}
-    -- Take a beacon state of a fork from Altair to before PQ whose root is the attested state root.
-    [LawfulSszType (BeaconState preset stateFork)] (altair : .altair ≤ stateFork ∧ stateFork < .pq)
+    -- Take a beacon state of a fork from Altair whose root is the attested state root.
+    [LawfulSszType (BeaconState preset stateFork)] (altair : .altair ≤ stateFork)
     (state : BeaconState preset stateFork)
     (rooted : SszType.hashTreeRoot state = .ok update.attestedHeader.beacon.stateRoot)
     -- At the attested slot, the client must read the finalized root at the index of that fork.

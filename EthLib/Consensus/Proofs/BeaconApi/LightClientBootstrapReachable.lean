@@ -126,11 +126,11 @@ theorem bootstrapFor_ok_of_reachable [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
   refine ⟨bootstrap, ?_⟩
   simp [bootstrapFor, held, heldState, scheduled, created, Except.mapError]
 
-/-- A reachable store gives a root the error with code 404 that names it in one case only.
+/-- A reachable store gives a root the error with code 404 that names it in two cases only.
 
-That case is a block whose fork is not the fork that the schedule gives at its slot.
+One is a block whose fork is not the fork that the schedule gives at its slot.
 
-The store's fork comes before PQ, which has no light client.
+The other is a store of PQ or later, which has no light client.
 
 It needs the state type to be lawful, and the sizes of the preset in the block to be nonzero. -/
 theorem bootstrapFor_error_iff_of_reachable [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
@@ -149,23 +149,16 @@ theorem bootstrapFor_error_iff_of_reachable [NeZero preset.BYTES_PER_LOGS_BLOOM.
     (electraFulu : config.ELECTRA_FORK_EPOCH ≤ config.FULU_FORK_EPOCH)
     -- It puts Gloas at or before Heze.
     (gloasHeze : config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH)
-    -- The store's fork comes before PQ, which has no light client.
-    (beforePq : fork < .pq)
     {root : Root} {block : BeaconBlock preset fork} {state : BeaconState preset fork}
     -- The store holds the block and the post state of the root.
     (held : store.blocks[root]? = some block) (heldState : store.blockStates[root]? = some state)
     -- That state is from the Altair fork epoch on.
     (fromAltair : config.ALTAIR_FORK_EPOCH ≤ computeEpochAtSlot preset state.slot) :
     bootstrapFor config store root = .error (noBootstrap root) ↔
-      config.forkAtEpoch (computeEpochAtSlot preset block.slot) ≠ fork := by
-  constructor
-  · intro refused scheduled
-    obtain ⟨bootstrap, served⟩ := bootstrapFor_ok_of_reachable reachable anchorSlot
-      anchorHeader electraFulu gloasHeze beforePq held heldState fromAltair scheduled
-    rw [served] at refused
-    cases refused
-  · intro other
-    simp [bootstrapFor, held, heldState, other]
+      config.forkAtEpoch (computeEpochAtSlot preset block.slot) ≠ fork ∨ .pq ≤ fork :=
+  bootstrapFor_error_iff_of_scheduled_ok held heldState fun scheduled beforePq =>
+    bootstrapFor_ok_of_reachable reachable anchorSlot anchorHeader electraFulu gloasHeze beforePq
+      held heldState fromAltair scheduled
 
 /-- After an invalid payload, a root whose block stays keeps its bootstrap answer. -/
 theorem bootstrapFor_onInvalidPayload {invalid : BeaconBlock preset fork}
