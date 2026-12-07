@@ -81,6 +81,17 @@ theorem processParentExecutionPayload_counts {body : BeaconBlockBody preset fork
     obtain ⟨_, validators, _, builders, _⟩ := registrations
     exact ⟨validators, builders⟩
 
+/-- At PQ a pre-fork parent commits to Heze requests. Both PQ-only lists must be empty. -/
+theorem parentRequestsRoot_of_pq {parentBid : ExecutionPayloadBid preset fork}
+    {requests : ExecutionRequests preset fork} (pq : .pq ≤ fork) :
+    parentRequestsRoot config parentBid gloas requests =
+      (if computeEpochAtSlot preset parentBid.slot < config.PQ_FORK_EPOCH then do
+        checkCount (requests.voluntaryExits pq).data.size 0
+        checkCount (requests.validatorPreregistrations pq).data.size 0
+        liftSsz (Serialization.Ssz.SszType.hashTreeRoot (requests.toHeze (Nat.le_trans (by decide) pq)))
+      else liftSsz (Serialization.Ssz.SszType.hashTreeRoot requests)) := by
+  simp only [parentRequestsRoot, pq, ↓reduceDIte]
+
 /-- From Heze, the requests for a full parent of a slot before the fork take the Gloas root.
 
 They must hold no PQ registration, or the step fails with their number. -/
