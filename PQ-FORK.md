@@ -589,11 +589,41 @@ Unrelated readers do not need a successful opening, and assuming the check succe
 **Callers.** The plain wrapper forwards `inTree` to the deposits result.
 `processBlock_honestBlock_of_attested` passes it to the same result on the actual operations path.
 Both public honest-block success callers pass it to that helper; the budget owner has prepared these edits locally.
-Their two `LivenessBlock` readers must supply it from proposal-success conditions unless a stronger bound is available there.
+The pre-Electra branch in `LivenessBlock` discharges it from its fork bound.
+The Electra-or-later branch takes it locally at proposal success.
+The caller in `PlausibleLiveness` already has `conditions.beforeGloas`, so neither the headline nor `ProposalConditions` needs a new slot limit.
 
 **Review and verification.** Independent Claude source review agreed with the local premise and traced both liveness callers.
 The [owner ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7497464461) also distinguishes the pre-PQ BLS aggregation readers from the PQ XMSS path.
 The changed prefix and downstream calls still require a combined Lean build.
+
+### Honest XMSS signing is an assumption about the votes supplied
+
+**Old construction.** The BLS model signs the attestation data with each honest committee member's secret key.
+Its correctness result concerns that computed signature, not a signature supplied by the caller.
+
+**Fork rule.** Use the BLS constructors only before PQ.
+For PQ the proposer takes `SingleAttestationPq` inputs and calls `computeBlockAttestations`.
+Consensus has an XMSS verifier but no corresponding honest signing function with a correctness theorem.
+
+**Signer assumption.** For each participating honest member of this duty, supply its single signature for these data.
+Identify the member's registered key by the state's lookup, including its first-match rule.
+Use the real `SignatureChecks.bls.xmssVerify` and the signing root computed with `DOMAIN_BEACON_ATTESTER` at `data.target.epoch`.
+Require verification for this witness only; do not assume signing power for all keys, messages or slots.
+
+**Control.** An absent registration reads as a zero key; lookup alone does not establish ownership.
+Even a valid member signature need not appear when the block's signature budget has already been consumed.
+These are local construction rules, not examples of reachable failures.
+
+**Conclusion.** Conditional on signature availability, the PQ proof still has to derive which votes the proposer includes.
+Check committee membership, duplicate removal, priority, group limits and signature capacity in the actual constructor.
+It emits signature bytes in attester-index order; successful aggregate verification and block processing are not signer assumptions.
+
+**Callers.** Keep BLS-only witnesses inside the BLS branch of honest attestation and slot-aggregate construction.
+Their list, state-preservation and proposal-success readers need a PQ path wherever the old result covered PQ.
+Do not treat the already pre-Gloas plausible-liveness instance as proof of liveness at PQ.
+
+**Status.** The [owner ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7497544123) specifies a model, not an implemented signer or a checked PQ liveness theorem.
 
 ### Canonical PQ body wire and signature coverage
 
