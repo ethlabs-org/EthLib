@@ -87,10 +87,12 @@ theorem writesRegistry_processWithdrawalRequest {electra : .pectra ≤ fork}
     {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config state electra request = .ok after) :
     WritesRegistry state after := by
-  rcases withdrawalRequest_cases computed with rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
+  rcases withdrawalRequest_cases computed with rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩ |
+    ⟨_, _, _, _, _, _, _, _, written⟩
   · exact .refl _
   · exact writesRegistry_initiateValidatorExit exited
   · exact writesRegistry_requestPartialWithdrawal withdrawn
+  · exact writesRegistry_setValidator written
 
 theorem writesRegistry_processVoluntaryExitRequest {pq : .pq ≤ fork}
     {request : VoluntaryExitRequest}
