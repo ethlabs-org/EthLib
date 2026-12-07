@@ -58,7 +58,7 @@ theorem BeaconBlockBody.names_nodup : (BeaconBlockBody.names fork).Nodup := by
   unfold BeaconBlockBody.names
   exact ((((((((((List.Sublist.refl _).append (untilNames_sublist _)).append
     (List.Sublist.refl _)).append (untilNames_sublist _)).append (List.Sublist.refl _)).append
-    (sinceNames_sublist _)).append (duringNames_sublist _)).append (sinceNames_sublist _)).append
+    (duringNames_sublist _)).append (duringNames_sublist _)).append (sinceNames_sublist _)).append
     (duringNames_sublist _)).append (duringNames_sublist _)).append (sinceNames_sublist _)
 
 /-- At Fulu, the fields of a body are those of Electra, in their order. -/
@@ -205,6 +205,8 @@ theorem BeaconBlockBody.sized_of_lt [LawfulSszType (BeaconBlockBody preset fork)
   have gloas : ¬Fork.glamsterdam ≤ fork := not_switch_of_lt before
   have heze : ¬Fork.hegota ≤ fork := fun later => gloas (Nat.le_trans (by decide) later)
   have beforeHeze : fork < .hegota := Nat.lt_of_not_le heze
+  have beforePq : fork < .pq := Nat.lt_trans before (by decide)
+  have noPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt beforePq
   have product : ∀ x y : UInt64, x.toNat * y.toNat < 2 ^ 256 := fun x y =>
     Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_lt_of_lt (UInt64.toNat_lt x) (UInt64.toNat_lt y))
       (by decide)
@@ -240,7 +242,7 @@ theorem BeaconBlockBody.sized_of_lt [LawfulSszType (BeaconBlockBody preset fork)
     decide
   have requests : (SszType.desc (ExecutionRequests preset fork)).countsBounded = true := by
     unfold SszType.desc ExecutionRequests.instSszType SszType.forkContainer
-    simp [gloas, heze, SszType.container, SszFields.descs, Desc.countsBounded, Desc.allCountsBounded,
+    simp [gloas, heze, noPq, SszType.container, SszFields.descs, Desc.countsBounded, Desc.allCountsBounded,
       forkList, bound]
     decide
   have payload := ExecutionPayload.countsBounded_of_lt (preset := preset) before
@@ -250,7 +252,7 @@ theorem BeaconBlockBody.sized_of_lt [LawfulSszType (BeaconBlockBody preset fork)
     by_cases electra : Fork.pectra ≤ fork <;>
     simp [SszType.desc, SszType.container, SszFields.descs, Desc.countsBounded,
       Desc.allCountsBounded, altair, bellatrix, capella, deneb, electra, gloas, before, beforeHeze,
-      bound, attestation, indexed, requests, payload, Desc.uint64]
+      beforePq, bound, attestation, indexed, requests, payload, Desc.uint64]
 
 /-- The body of a sized block is sized. -/
 theorem BeaconBlock.sized_body {block : BeaconBlock preset fork} (sized : SszType.Sized block) :
@@ -276,15 +278,17 @@ instance : LawfulSszType (BeaconBlockBody preset fork) :=
     (fun gloas => by
       have altair : Fork.altair ≤ fork := Nat.le_trans (by decide) gloas
       have capella : Fork.shapella ≤ fork := Nat.le_trans (by decide) gloas
-      by_cases heze : Fork.hegota ≤ fork
-      · exact ⟨by simp [BeaconBlockBody.activeFields, heze],
-          by simp [BeaconBlockBody.activeFields, heze, maxActiveFields], by
-          simp [BeaconBlockBody.activeFields, SszFields.descs, altair, capella, gloas, heze,
-            not_lt_of_switch gloas, not_lt_of_switch heze]⟩
-      · exact ⟨by simp [BeaconBlockBody.activeFields, heze],
-          by simp [BeaconBlockBody.activeFields, heze, maxActiveFields], by
-          simp [BeaconBlockBody.activeFields, SszFields.descs, altair, capella, gloas, heze,
-            not_lt_of_switch gloas, lt_of_not_switch heze]⟩)
+      by_cases pq : Fork.pq ≤ fork
+      · have heze : Fork.hegota ≤ fork := Nat.le_trans (by decide) pq
+        exact ⟨by simp [BeaconBlockBody.activeFields, pq],
+          by simp [BeaconBlockBody.activeFields, pq, maxActiveFields],
+          by simp [BeaconBlockBody.activeFields, SszFields.descs, altair, capella, gloas,
+            pq, not_lt_of_switch pq, not_lt_of_switch gloas, not_lt_of_switch heze]⟩
+      · by_cases heze : Fork.hegota ≤ fork <;>
+          refine ⟨by simp [BeaconBlockBody.activeFields, pq, heze],
+            by simp [BeaconBlockBody.activeFields, pq, heze, maxActiveFields], ?_⟩ <;>
+          simp [BeaconBlockBody.activeFields, SszFields.descs, altair, capella, gloas, heze, pq,
+            not_lt_of_switch, lt_of_not_switch])
     ⟨by
       by_cases altair : Fork.altair ≤ fork <;> by_cases bellatrix : Fork.bellatrix ≤ fork <;>
         by_cases capella : Fork.shapella ≤ fork <;> by_cases deneb : Fork.dencun ≤ fork <;>
@@ -292,7 +296,7 @@ instance : LawfulSszType (BeaconBlockBody preset fork) :=
         by_cases heze : Fork.hegota ≤ fork <;>
         simp [BeaconBlockBody.names, sinceNames, untilNames, duringNames, SszFields.descs,
           altair, bellatrix, capella, deneb, electra, gloas, heze, not_lt_of_switch,
-          lt_of_not_switch],
+          lt_of_not_switch] <;> split <;> rfl,
      by simp [BeaconBlockBody.names],
      BeaconBlockBody.names_nodup⟩
     (fun _ => rfl) (fun _ => rfl)
