@@ -474,7 +474,7 @@ private theorem updateRegistryEntryElectra_kept {config : Config} {electra : .pe
     simp [updateRegistryEntryElectra, liftAccessor, found, eligible, liftArith,
       addChecked_of_lt fits, Except.mapError, bind, Except.bind, BeaconState.setValidatorAt,
       inside, changed, validator]
-  by_cases eject : isActiveValidator validator (getCurrentEpoch state) &&
+  by_cases eject : isActiveValidatorAtFork fork validator (getCurrentEpoch state) &&
       validator.effectiveBalance ≤ config.EJECTION_BALANCE
   · have indexFits : index < 2 ^ 64 := Nat.lt_of_lt_of_le inside (by
       rw [kept.size]
@@ -491,7 +491,7 @@ private theorem updateRegistryEntryElectra_kept {config : Config} {electra : .pe
     refine ⟨after, ?_, later, grown, afterKept, potential, others⟩
     simp only [updateRegistryEntryElectra, liftAccessor, found, eligible, eject, liftArith,
       converted, exited, Except.mapError, bind, Except.bind, Bool.false_eq_true, ↓reduceIte]
-  by_cases ready : isEligibleForActivation state validator
+  by_cases ready : decide (fork < .pq) && isEligibleForActivation state validator
   · let changed := { validator with activationEpoch }
     refine ⟨state.putValidator index inside changed, ?_, bound, Nat.le_refl _,
       Kept.putValidator (validator := changed) inside kept (Nat.le_refl _) rfl old,
@@ -614,9 +614,11 @@ Afterwards the end of the queue plus the cost still owed is within the ceiling p
 
 The churn left over stays at most the larger of its old value and one churn bound.
 
-The step keeps the slot, the balances and every effective balance. -/
+The step keeps the slot, the balances and every effective balance.
+
+The theorem holds before PQ; at PQ the step also refills the seats, which this does not cover. -/
 theorem processRegistryUpdates_total_of_electra {config : Config}
-    (state : BeaconState preset fork) (electra : .pectra ≤ fork)
+    (state : BeaconState preset fork) (electra : .pectra ≤ fork) (beforePq : fork < .pq)
     -- The churn quotient of exits is not 0.
     (quotient : (if .glamsterdam ≤ fork then config.CHURN_LIMIT_QUOTIENT_GLOAS
       else config.CHURN_LIMIT_QUOTIENT) ≠ 0)
@@ -687,8 +689,9 @@ theorem processRegistryUpdates_total_of_electra {config : Config}
   -- Afterwards the churn left over is at most the larger of the old one and one churn bound.
   refine ⟨after, ?_, by omega, fun validator member finite => ?_, left, slot, balances,
     effective⟩
-  · simp only [processRegistryUpdates, electra, ↓reduceIte, liftAccessor, liftArith,
-      activationOk, Except.mapError, bind, Except.bind]
+  · have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt beforePq
+    simp only [processRegistryUpdates, notPq, ↓reduceDIte, electra, ↓reduceIte, liftAccessor,
+      liftArith, activationOk, Except.mapError, bind, Except.bind]
     exact folded
   · have := afterExits validator member finite
     omega
