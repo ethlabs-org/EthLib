@@ -687,6 +687,12 @@ def processBlsToExecutionChanges (config : Config) (checks : SignatureChecks)
       state
   else pure state
 
+/-- Count set aggregation bits and both lists of indices in each attester slashing. -/
+def getAttestationSignatureCount (body : BeaconBlockBody preset fork) : Nat :=
+  body.attestations.data.foldl (fun n a => n + a.aggregationBits.bits.count true) 0 +
+    body.attesterSlashings.data.foldl (fun n s => n + s.attestation1.attestingIndices.data.size +
+      s.attestation2.attestingIndices.data.size) 0
+
 /-- From Gloas: the state after the operations of a block.
 
 The requests of the execution layer run with the parent payload, as [EIP-7732] specifies.
@@ -709,6 +715,8 @@ def processOperationsGloas (config : Config) (checks : SignatureChecks)
   checkCount body.proposerSlashings.data.size preset.MAX_PROPOSER_SLASHINGS
   checkCount body.attesterSlashings.data.size preset.MAX_ATTESTER_SLASHINGS_ELECTRA
   checkCount body.attestations.data.size preset.MAX_ATTESTATIONS_ELECTRA
+  if .pq ≤ fork then
+    checkCount (getAttestationSignatureCount body) preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK
   checkCount body.voluntaryExits.data.size preset.MAX_VOLUNTARY_EXITS
   checkCount changes.size preset.MAX_BLS_TO_EXECUTION_CHANGES
   checkCount payloadAttestations.size preset.MAX_PAYLOAD_ATTESTATIONS
