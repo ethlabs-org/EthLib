@@ -491,7 +491,7 @@ private theorem updateRegistryEntryElectra_kept {config : Config} {electra : .pe
     refine ⟨after, ?_, later, grown, afterKept, potential, others⟩
     simp only [updateRegistryEntryElectra, liftAccessor, found, eligible, eject, liftArith,
       converted, exited, Except.mapError, bind, Except.bind, Bool.false_eq_true, ↓reduceIte]
-  by_cases ready : isEligibleForActivation state validator
+  by_cases ready : (fork < .pq && isEligibleForActivation state validator) = true
   · let changed := { validator with activationEpoch }
     refine ⟨state.putValidator index inside changed, ?_, bound, Nat.le_refl _,
       Kept.putValidator (validator := changed) inside kept (Nat.le_refl _) rfl old,

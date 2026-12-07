@@ -1453,10 +1453,13 @@ theorem processWithdrawalRequest {electra : .pectra ≤ fork} {request : Withdra
     (computed : Consensus.processWithdrawalRequest config state electra request = .ok after) :
     R state after := by
   rcases withdrawalRequest_cases computed with
-    rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, accepted, withdrawn⟩
+    rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, accepted, withdrawn⟩ |
+    ⟨_, validator, _, _, _, _, found, _, set⟩
   · exact laws.refl _
   · exact laws.initiateValidatorExit exited
   · exact laws.requestPartialWithdrawal keep accepted.lt_size withdrawn
+  · exact laws.setValidator_of_sameBalance (old := validator) set
+      (by simp [getValidator, found]) rfl rfl (fun _ => Nat.le_refl _)
 
 theorem queueExcessActiveBalance {electra : .pectra ≤ fork} {index : ValidatorIndex}
     (computed : Consensus.queueExcessActiveBalance state electra index = .ok after) :
@@ -2582,6 +2585,20 @@ theorem processRewardsAndPenalties
     obtain ⟨_, _, applied⟩ := computed
     exact laws.applyAllDeltas applied
 
+/-- Inactive rewards only credit balances, and leave the state alone in a leak. -/
+theorem processInactiveSetRewards {pq : .pq ≤ fork}
+    (computed : Consensus.processInactiveSetRewards config state pq = .ok after) : R state after := by
+  obtain ⟨_, _, computed⟩ := bind_ok_iff.mp computed
+  split at computed
+  · cases computed
+    exact laws.refl _
+  · simp only [bind_ok_iff] at computed
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, folded⟩ := computed
+    refine laws.foldlM (fun _ _ _ step => ?_) folded
+    simp only [bind_ok_iff, liftAccessor_ok] at step
+    obtain ⟨_, _, _, _, _, _, raised⟩ := step
+    exact laws.increaseBalance raised
+
 theorem updateRegistryEntry {index : Nat}
     (computed : Consensus.updateRegistryEntry config state index = .ok after) : R state after := by
   simp only [Consensus.updateRegistryEntry, bind_ok_iff, liftAccessor_ok] at computed
@@ -2830,8 +2847,13 @@ theorem epochEdge {stage : EpochStage}
   have edge := EpochStage.action_cases.mp computed
   cases stage <;> simp only [EpochStage.Edge] at edge
   case justification | payments | participation | pendingDeposits => simp at ordinary
+  case rewards =>
+    obtain ⟨rewarded, paid, rest⟩ := bind_ok_iff.mp edge
+    split at rest
+    · exact laws.trans (laws.processRewardsAndPenalties paid) (laws.processInactiveSetRewards rest)
+    · cases rest
+      exact laws.processRewardsAndPenalties paid
   all_goals first
-    | exact laws.processRewardsAndPenalties edge
     | exact laws.processRegistryUpdates edge
     | exact laws.processSlashings edge
     | exact laws.processEffectiveBalanceUpdates edge
