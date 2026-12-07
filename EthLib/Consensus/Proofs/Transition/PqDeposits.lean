@@ -426,4 +426,82 @@ theorem replaceSmallest_entrant_final (found : getValidator s index = .ok v)
   refine ⟨mid, activation, entrant, scheduled, ?_, assigned⟩
   simpa [getValidator, BeaconState.putValidator, distinct, Ne.symm distinct] using atIndex
 
+/-- Moving one validator to active preserves every index and exit epoch. Only the moved index
+can change activation, and a returning candidate with assigned activation must be replaced. -/
+theorem moveToActiveValidator_frame
+    (moved : moveToActiveValidator perEpoch s electra index amount forkEpoch = .ok (t, epoch)) :
+    t.validators.data.size = s.validators.data.size ∧
+      ∀ i old, s.validators.data[i]? = some old → ∃ next, t.validators.data[i]? = some next ∧
+        next.exitEpoch = old.exitEpoch ∧ (next.activationEpoch ≠ old.activationEpoch →
+          i = index.toNat ∧ next.activationEpoch = epoch ∧
+          (refillCandidate forkEpoch s old = true → old.activationEpoch ≠ FAR_FUTURE_EPOCH →
+            replaced old = true)) := by
+  simp only [moveToActiveValidator, bind_ok_iff, pure, Except.pure, Except.ok.injEq,
+    Prod.mk.injEq] at moved
+  obtain ⟨_, _, ⟨_, _⟩, _, before, found, _, set, rfl, rfl⟩ := moved
+  have read : s.validators.data[index.toNat]? = some before := getValidator_eq_ok_iff.mp found
+  obtain ⟨_, rfl⟩ := setValidator_ok set
+  constructor
+  · simp [BeaconState.putValidator]
+  intro i old atIndex
+  simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set, Array.getElem?_set]
+  by_cases same : index.toNat = i
+  · subst i
+    rw [atIndex] at read
+    cases read
+    simp only [ite_true, Option.some.injEq, exists_eq_left', true_and]
+    intro _ candidate assigned
+    by_contra notOld
+    simp [refillCandidate, notOld, isRefillCandidate, isEligibleForActivation, assigned] at candidate
+  · simp [same, Ne.symm same, atIndex]
+
+/-- A successful booking leaves the refill predicate unchanged at every other registry index. -/
+theorem moveToActiveValidator_other (other : i ≠ index.toNat)
+    (moved : moveToActiveValidator perEpoch s electra index amount forkEpoch = .ok (t, epoch)) :
+    t.validators.data[i]? = s.validators.data[i]? ∧
+      ∀ w, refillCandidate forkEpoch t w = refillCandidate forkEpoch s w := by
+  simp only [moveToActiveValidator, bind_ok_iff, pure, Except.pure, Except.ok.injEq,
+    Prod.mk.injEq] at moved
+  obtain ⟨_, _, ⟨_, _⟩, _, _, _, _, set, rfl, rfl⟩ := moved
+  obtain ⟨_, rfl⟩ := setValidator_ok set
+  exact ⟨by simp [BeaconState.putValidator, Ne.symm other], fun _ => rfl⟩
+
+/-- Refill reaches each selected validator with the same record and with its guard still true. -/
+theorem refill_candidate_at_visit (config : Config) {i : Nat} {before : BeaconState preset fork}
+    (visit : FoldVisits (fun s (w, j) => do
+      let index ← liftArith (ofNatChecked j)
+      return (← moveToActiveValidator perEpoch s electra index w.effectiveBalance
+        config.PQ_FORK_EPOCH).1) s (refillEntries config s) before (v, i)) :
+    before.validators.data[i]? = some v ∧ refillCandidate config.PQ_FORK_EPOCH before v = true := by
+  obtain ⟨pre, post, order, folded⟩ := visit
+  have member : (v, i) ∈ refillEntries config s := by simp [order]
+  have unique : ((refillEntries config s).map Prod.snd).Nodup := by
+    dsimp only [refillEntries]
+    split
+    · exact .nil
+    apply List.Nodup.sublist ((List.take_sublist ..).map Prod.snd)
+    apply ((List.mergeSort_perm _ _).map Prod.snd).nodup_iff.mpr
+    apply List.Nodup.sublist ((List.filter_sublist ..).map Prod.snd)
+    rw [List.zipIdx_map_snd]
+    exact List.nodup_range' _
+  rw [order, List.map_append, List.map_cons] at unique
+  have initial : s.validators.data[i]? = some v ∧ refillCandidate config.PQ_FORK_EPOCH s v = true := by
+    dsimp only [refillEntries] at member
+    split at member
+    · cases member
+    have h := List.mem_filter.mp (List.mem_mergeSort.mp (List.mem_of_mem_take member))
+    exact ⟨by simpa using List.mk_mem_zipIdx_iff_getElem?.mp h.1, (Bool.and_eq_true_iff.mp h.2).1⟩
+  apply foldlM_ok_invariant_of_mem (fun t : BeaconState preset fork =>
+    t.validators.data[i]? = some v ∧ refillCandidate config.PQ_FORK_EPOCH t v = true) _ initial folded
+  intro a entry b mem held step
+  obtain ⟨w, j⟩ := entry
+  simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at step
+  obtain ⟨idx, converted, ⟨_, e⟩, moved, rfl⟩ := step
+  have distinct : i ≠ idx.toNat := by
+    rw [(ofNatChecked_ok_iff.mp converted).2]
+    rintro rfl
+    exact (List.pairwise_append.mp unique).2.2 i (List.mem_map.mpr ⟨_, mem, rfl⟩) i (by simp) rfl
+  obtain ⟨read, guard⟩ := moveToActiveValidator_other distinct moved
+  exact ⟨read.trans held.1, (guard v).trans held.2⟩
+
 end EthLib.Consensus.PqDeposits
