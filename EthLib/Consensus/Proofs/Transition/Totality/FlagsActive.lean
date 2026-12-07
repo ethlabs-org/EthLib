@@ -505,20 +505,24 @@ def SlotExcepted (state after : BeaconState preset fork) (j : Nat) : Prop :=
     ∃ (altair : .altair ≤ fork) (flags : ParticipationFlags), flags ≠ 0 ∧
       (state.currentEpochParticipation altair).data[j]? = some flags
 
-/-- A slot keeps activity in the current epoch at each position but a handed-over signer from PQ.
+/-- At an epoch boundary, a nonzero current flag at an active index still marks an active index
+at the epoch that ended, except for a handed-over signer from PQ.
 
 Before PQ, `slotActivityKept_of_beforePq` proves it.
 
 From PQ its producer is not published, so the slot theorems take it as a premise. -/
 def SlotActivityKept (state after : BeaconState preset fork) : Prop :=
-  ∀ j, ¬ (.pq ≤ fork ∧ HandedOver state j) →
-    isActiveAt after (getCurrentEpoch state) j = isActiveAt state (getCurrentEpoch state) j
+  ∀ (altair : .altair ≤ fork) j (flags : ParticipationFlags),
+    getCurrentEpoch after ≠ getCurrentEpoch state → ¬ (.pq ≤ fork ∧ HandedOver state j) →
+    flags ≠ 0 → (state.currentEpochParticipation altair).data[j]? = some flags →
+    isActiveAt state (getCurrentEpoch state) j = true →
+    isActiveAt after (getCurrentEpoch state) j = true
 
 /-- Before PQ, a slot keeps activity in the current epoch at every position. -/
 theorem slotActivityKept_of_beforePq (beforePq : fork < .pq)
     (computed : advanceSlot config checks state = .ok after) : SlotActivityKept state after :=
-  fun j _ => activeKept_advanceSlot_of_beforePq beforePq computed _
-    (getCurrentEpoch_le_activityFixedEpoch state) j
+  fun _ j _ _ _ _ _ active => (activeKept_advanceSlot_of_beforePq beforePq computed _
+    (getCurrentEpoch_le_activityFixedEpoch state) j).trans active
 
 /-- One slot keeps the flags set only at active validators, at every fork, with one exception.
 
@@ -555,11 +559,10 @@ theorem FlagsActive.of_advanceSlot_except (holds : FlagsActive state)
     obtain ⟨old, inside'⟩ := moved found
     have active := holds.current_at old nonzero inside'
     -- Outside the exception the slot keeps activity at this position.
-    have activity := kept j fun ⟨pq, handed⟩ =>
-      outside ⟨pq, changed, handed, altair, flags, nonzero, old⟩
-    rw [← activity] at active
+    have activity := kept altair j flags changed (fun ⟨pq, handed⟩ =>
+      outside ⟨pq, changed, handed, altair, flags, nonzero, old⟩) nonzero old active
     rw [previous]
-    simpa [isActiveAt, present] using active
+    simpa [isActiveAt, present] using activity
   · rw [AdvanceSlotRun.result, same] at present ⊢
     have epoch : computeEpochAtSlot preset run.next = computeEpochAtSlot preset state.slot := by
       unfold computeEpochAtSlot

@@ -9,3 +9,15 @@ A full pre-PQ parent uses the Heze request root, including its two registration 
 This assumes Heze starts before PQ and at least one Heze block replaces the cached Gloas bid before PQ.
 Without that block a PQ child can treat the Gloas parent as empty but cannot apply its full payload.
 Heze itself still checks a pre-Heze parent against the five Gloas request lists.
+
+## Slot activity for carried flags
+
+`SlotActivityKept` previously required equality of ordinary activity at the old current epoch
+for every index outside the PQ `HandedOver` exception. `FlagsActive.of_advanceSlot_except`
+only needs the forward implication at an epoch boundary: an active index carrying a nonzero
+current flag remains active at the epoch that ended. The same exception applies. The flag becomes
+a previous flag; current flags reset. The theorem's conclusion does not change.
+
+Before PQ, `slotActivityKept_of_beforePq` obtains the implication from equality and
+`FlagsActive.of_advanceSlot` still gives full flag activity. At PQ the implication remains a premise;
+this change proves neither activity for excepted flags nor preservation of historical activity.
