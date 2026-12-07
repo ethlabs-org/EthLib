@@ -334,7 +334,7 @@ def attestationCredit (config : Config) {fork : Fork} (s : BeaconState preset fo
       (getAttestationParticipationFlagIndices s att.data (s.slot - att.data.slot) parent)
     let participation := if att.data.target.epoch == getCurrentEpoch s then
         s.currentEpochParticipation altair else s.previousEpochParticipation altair
-    let total ← liftAccessor (getTotalActiveBalance s)
+    let total ← liftAccessor (getBaseRewardBalance s)
     let attesters ← liftAccessor (getAttestingIndices config s att)
     let (_, numerator) ← attesters.foldlM (addAttesterFlags s total earned) (participation, 0)
     let denominator :=

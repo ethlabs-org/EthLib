@@ -302,8 +302,7 @@ def processAttestationAltair (config : Config) (checks : SignatureChecks)
     let participation := if current then state.currentEpochParticipation altair
       else state.previousEpochParticipation altair
     -- Each attester gets the flags it earned, and the numerator `n` sums the rewards of new flags.
-    let total ← liftAccessor (getTotalActiveBalance state)
-    let rewardTotal ← liftAccessor (baseRewardBalance state total)
+    let rewardTotal ← liftAccessor (getBaseRewardBalance state)
     let attesters ← liftAccessor (getAttestingIndices config state attestation)
     let (updated, numerator) ←
       attesters.foldlM (addAttesterFlags state rewardTotal earned) (participation, 0)

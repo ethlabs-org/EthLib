@@ -100,6 +100,10 @@ def baseRewardBalance (state : BeaconState preset fork) (active : Gwei) :
   if .pq ≤ fork then liftArith (addChecked active (← getTotalInactiveSetBalance state))
   else pure active
 
+/-- Read the stake that sets the base reward, including inactive stake from PQ. -/
+def getBaseRewardBalance (state : BeaconState preset fork) : Except AccessorError Gwei :=
+  getTotalActiveBalance state >>= baseRewardBalance state
+
 /-- From Altair: the base reward of one increment of effective balance.
 
 The caller reads the total active balance from the state once, and passes it. -/

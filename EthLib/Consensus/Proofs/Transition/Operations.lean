@@ -648,7 +648,7 @@ theorem processAttestationAltair_eq_ok_iff {attestation : Attestation preset for
         (∀ before : fork < .pq, ∃ indexed,
           getIndexedAttestation config state attestation (.absent before) = .ok indexed ∧
           isValidIndexedAttestation config checks state indexed = .ok true) ∧
-        getTotalActiveBalance state = .ok total ∧
+        getBaseRewardBalance state = .ok total ∧
         getAttestingIndices config state attestation = .ok attesters ∧
         -- Each attester gets the flags it earned in the epoch of the target.
         --
@@ -771,7 +771,7 @@ theorem processAttestationAltair_reads {attestation : Attestation preset fork}
       (∀ before : fork < .pq, ∃ indexed,
         getIndexedAttestation config state attestation (.absent before) = .ok indexed ∧
         isValidIndexedAttestation config checks state indexed = .ok true) ∧
-      getTotalActiveBalance state = .ok total ∧
+      getBaseRewardBalance state = .ok total ∧
       getAttestingIndices config state attestation = .ok attesters ∧
       attesters.foldlM (addAttesterFlags state total earned)
         ((if attestation.data.target.epoch == getCurrentEpoch state then
@@ -852,10 +852,15 @@ theorem processAttestationAltair_reads_of_lt_gloas {attestation : Attestation pr
   have notGloas : ¬.glamsterdam ≤ fork := Nat.not_le_of_lt early
   rw [dite_eq_right notGloas] at final
   subst final
+  have notPq : ¬.pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
+  have activeOk : getTotalActiveBalance state = .ok total := by
+    cases h : getTotalActiveBalance state <;>
+      simp_all [getBaseRewardBalance, baseRewardBalance, bind, Except.bind,
+        pure, Except.pure]
   -- Before Gloas, and so before PQ, the least inclusion delay is `MIN_ATTESTATION_INCLUSION_DELAY`.
   rw [minAttestationInclusionDelay_of_lt_pq (Nat.lt_trans early (by decide))] at checked
   exact ⟨checked, earned, total, attesters, updated, numerator, proposer, earnedOk,
-    signed, totalOk, attestersOk, folded, proposerOk, raisedOk⟩
+    signed, activeOk, attestersOk, folded, proposerOk, raisedOk⟩
 
 /-- From Altair, an attestation keeps the sizes of the registry and the balances. -/
 theorem sameSizes_processAttestationAltair {attestation : Attestation preset fork}
