@@ -412,7 +412,26 @@ The published `processRewardsAndPenalties_total` with the six old `RewardsFit` f
 With increment `2^63`, no active stake and one reserve balance of `2^63`, the floored active balance plus reserve balance is `2^64`.
 All old premises hold, but the PQ rewards step returns `.accessor (.arith .overflow)`; the Heze rewards step succeeds on the same registry.
 On `d00de5ee` the independent OpenAI reviewer replayed the witness and checked by kernel reduction that its proposition negates the original statement from `354eebff1`, using only standard axioms.
-This does not refute attestation totality or approve a replacement premise.
+This does not refute attestation totality.
+
+At `c7e393f55`, `processRewardsAndPenalties_total` adds only `(pqRoom : .pq ≤ fork → BaseRewardRoom config state)` to that statement.
+The six `RewardsFit` fields, successful after-state and per-balance reward ceiling are unchanged.
+Before PQ the premise is vacuous; at PQ genesis the step skips the read and can succeed without room.
+Three new declarations in `EthLib.Consensus` express the condition on the read:
+
+- `BaseRewardRoom` means `max(I, A) + R < 2^64`, where `I` is the increment and `A` and `R` are current-epoch active and reserve effective-balance sums.
+- `getBaseRewardTotal_ok_iff_room` proves at PQ, under `RegistryWithinLimit` and registry effective sum `E < 2^64`, that the read succeeds with a result at least `I` exactly when there is room.
+- `BaseRewardRoom.of_deficit` derives room from `E + (I - A) < 2^64` using natural subtraction and PQ disjointness (`13a03f1ab`).
+  The converse fails: changing the witness's reserve key to an exited key leaves `E` unchanged, but `R = 0`, and rewards succeed with the balance unchanged.
+
+OpenAI approved the Anthropic-authored four contracts after checking the overflow, one-less-than-overflow, exited-key, Heze and skipped-genesis cases.
+The identical rewards file built with `--wfail` on `d67e53046` (2127 jobs, standard axioms); the exact revision alone stops at `Invariants:1340`.
+At `673f396ac`, `EpochAltair` discharges room from `fork < .pectra`; `EpochElectra` uses `of_deficit` and `tripled` on the rewards-input registry.
+The author built `EpochAltair` on the joined dependencies; `RegistryLoad` blocked `EpochElectra`, and the reviewer did not build either caller.
+
+`processReserveRewards_total` at `e4c2815c1` takes the original six-field fit, explicit sufficient curve `max(I, E) + E < 2^64` and balance headroom, not `BaseRewardRoom`.
+It preserves the frame and balance count and bounds the output balance sum by the input sum plus registry size times `reserveRewardCeiling`.
+The independent OpenAI review of the Anthropic proof built `ReserveRewards`, `Reserve` and `Rewards` on the exact revision (2129 jobs, standard axioms); no theorem caller or whole-library build is certified.
 
 ### Effective-balance cap during a leak
 
@@ -430,6 +449,15 @@ Before PQ the withdrawal-cap equation follows from preserved credentials.
 The 40/35/32 control distinguishes the cap at the update, not at a whole epoch or run.
 OpenAI approved the two Anthropic-authored epoch statements at `3ea4bcb17`, replayed the controls and built the same file with `--wfail` on the `f6561df7` dependency tree (1593 jobs).
 The direct caller in `InactivityLeakRun` has no build or statement approval from this review.
+
+`effectiveBalance_le_of_leak_of_caps` and `effectiveBalance_le_of_leakEpochs_of_caps` are additive upper bounds.
+Each step may use `cap = largest` or `cap = effective t` instead of always using `largest`; the latter case covers a frozen validator.
+The original fixed-cap theorems retain their statements and follow by choosing `largest` at every step, as happens before PQ.
+OpenAI approved the Anthropic proof at `73bf6d595` after checking initial effective balance 40 above `largest = 32`, frozen cap 40 and a frozen decrease to 35.
+`InactivityLeakBound` passed `--wfail` with standard axioms.
+The `effectiveBalance_le_of_leakRun` and `twoThirds_of_leakRun` drafts change only the fork argument to eligibility in `absent`; `capped` and both conclusions retain their original text.
+The voter caller mirrors `capped` at `b0d891d6c`.
+The exact run build stopped in `Stake` and `Committees`; the combined dependency build stopped in `ActiveKept`, before reaching the run theorem.
 
 ### Fast confirmation uses activity at the balance source's fork
 
