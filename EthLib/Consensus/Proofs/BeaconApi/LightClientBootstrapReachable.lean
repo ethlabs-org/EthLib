@@ -73,7 +73,7 @@ theorem bootstrapFor_valid_of_reachable [NeZero preset.BYTES_PER_LOGS_BLOOM.toNa
 
 It needs the state type to be lawful, and the sizes of the preset in the block to be nonzero.
 
-It holds for a store of any fork from Altair.
+It holds for a store of any fork from Altair to before PQ, which has no light client.
 
 It holds under any schedule that puts Electra at or before Fulu, and Gloas at or before Heze. -/
 theorem bootstrapFor_ok_of_reachable [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
@@ -92,6 +92,8 @@ theorem bootstrapFor_ok_of_reachable [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
     (electraFulu : config.ELECTRA_FORK_EPOCH ≤ config.FULU_FORK_EPOCH)
     -- It puts Gloas at or before Heze.
     (gloasHeze : config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH)
+    -- The store's fork comes before PQ, which has no light client.
+    (beforePq : fork < .pq)
     {root : Root} {block : BeaconBlock preset fork} {state : BeaconState preset fork}
     (held : store.blocks[root]? = some block) (heldState : store.blockStates[root]? = some state)
     -- That state is from the Altair fork epoch on.
@@ -104,7 +106,7 @@ theorem bootstrapFor_ok_of_reachable [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
   -- The schedule gives the fork of the store at an epoch from Altair on, so it is from Altair.
   have altair : Fork.altair ≤ fork :=
     scheduled ▸ Config.le_forkAtEpoch (fork := .altair) rfl (atBlock ▸ fromAltair)
-  have layout := (stateForkAtSlot_gindices altair (Nat.le_refl _) (atBlock ▸ scheduled)
+  have layout := (stateForkAtSlot_gindices altair (Nat.le_refl _) beforePq (atBlock ▸ scheduled)
     electraFulu gloasHeze).2.1
   -- The state gives the header of the block, since its root is the state root of the block.
   have stated : SszType.hashTreeRoot state = .ok block.stateRoot :=
@@ -118,7 +120,8 @@ theorem bootstrapFor_ok_of_reachable [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
         state.latestBlockHeader.bodyRoot := by
     rw [← slotHeld, ← proposerHeld, ← parentHeld]
   obtain ⟨bootstrap, created⟩ := createLightClientBootstrap_exists
-    (block := ⟨block, Vector.replicate 96 0⟩) altair fromAltair (atBlock.trans slotHeld.symm)
+    (block := ⟨block, Vector.replicate 96 0⟩) ⟨altair, beforePq⟩ fromAltair
+    (atBlock.trans slotHeld.symm)
     headed (same ▸ BeaconBlock.hashTreeRoot_header bodyHeld) layout
   refine ⟨bootstrap, ?_⟩
   simp [bootstrapFor, held, heldState, scheduled, created, Except.mapError]
@@ -126,6 +129,8 @@ theorem bootstrapFor_ok_of_reachable [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
 /-- A reachable store gives a root the error with code 404 that names it in one case only.
 
 That case is a block whose fork is not the fork that the schedule gives at its slot.
+
+The store's fork comes before PQ, which has no light client.
 
 It needs the state type to be lawful, and the sizes of the preset in the block to be nonzero. -/
 theorem bootstrapFor_error_iff_of_reachable [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
@@ -144,6 +149,8 @@ theorem bootstrapFor_error_iff_of_reachable [NeZero preset.BYTES_PER_LOGS_BLOOM.
     (electraFulu : config.ELECTRA_FORK_EPOCH ≤ config.FULU_FORK_EPOCH)
     -- It puts Gloas at or before Heze.
     (gloasHeze : config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH)
+    -- The store's fork comes before PQ, which has no light client.
+    (beforePq : fork < .pq)
     {root : Root} {block : BeaconBlock preset fork} {state : BeaconState preset fork}
     -- The store holds the block and the post state of the root.
     (held : store.blocks[root]? = some block) (heldState : store.blockStates[root]? = some state)
@@ -154,7 +161,7 @@ theorem bootstrapFor_error_iff_of_reachable [NeZero preset.BYTES_PER_LOGS_BLOOM.
   constructor
   · intro refused scheduled
     obtain ⟨bootstrap, served⟩ := bootstrapFor_ok_of_reachable reachable anchorSlot
-      anchorHeader electraFulu gloasHeze held heldState fromAltair scheduled
+      anchorHeader electraFulu gloasHeze beforePq held heldState fromAltair scheduled
     rw [served] at refused
     cases refused
   · intro other
