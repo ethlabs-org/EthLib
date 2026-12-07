@@ -6,6 +6,7 @@ public import EthLib.Consensus.Proofs.Participation
 public import EthLib.Consensus.Proofs.Transition.Operations
 public import EthLib.Consensus.Transition.EpochRewards
 import Batteries.Data.UInt
+import Mathlib.Data.Nat.Sqrt
 
 /-!
 # Proofs: rewards and penalties
@@ -230,7 +231,7 @@ theorem getFlagIndexDeltas_absent {altair : .altair ≤ fork}
     {index : Nat} (absent : ∀ participant ∈ participating, participant.toNat ≠ index) :
     rewards.getD index 0 = 0 := by
   simp only [getFlagIndexDeltas, bind_ok_iff, liftAccessor_ok, flagged] at computed
-  obtain ⟨_, found, _, _, _, _, _, _, folded⟩ := computed
+  obtain ⟨_, found, _, _, _, _, _, _, _, _, folded⟩ := computed
   cases found
   have unset : (markIndices state.validators.data.size participating).getD index false = false := by
     rw [Array.getD_eq_getD_getElem?, getElem?_markIndices]
@@ -252,7 +253,7 @@ theorem getFlagIndexDeltas_present {altair : .altair ≤ fork}
     (inside : index.toNat < state.validators.data.size) :
     penalties.getD index.toNat 0 = 0 := by
   simp only [getFlagIndexDeltas, bind_ok_iff, liftAccessor_ok, flagged] at computed
-  obtain ⟨_, found, _, _, _, _, _, _, folded⟩ := computed
+  obtain ⟨_, found, _, _, _, _, _, _, _, _, folded⟩ := computed
   cases found
   have set : (markIndices state.validators.data.size participating).getD index.toNat false =
       true := by
@@ -268,7 +269,7 @@ theorem getFlagIndexDeltas_head {altair : .altair ≤ fork}
     (head : flagIndex.val.toUInt64 = TIMELY_HEAD_FLAG_INDEX) (j : Nat) :
     penalties.getD j 0 = 0 := by
   simp only [getFlagIndexDeltas, bind_ok_iff, liftAccessor_ok] at computed
-  obtain ⟨_, _, _, _, _, _, _, _, folded⟩ := computed
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, folded⟩ := computed
   exact foldlM_getD_zero Prod.snd (fun _ _ _ step => addFlagDelta_penalty step (.inr head))
     (replicate_getD_zero _ _) folded
 
@@ -535,7 +536,8 @@ theorem getFlagIndexDeltas_reward {altair : .altair ≤ fork}
     (weighed : getTotalBalance state participating = .ok participatingBalance)
     (active : getTotalActiveBalance state = .ok total)
     {index : ValidatorIndex} (present : index ∈ participating) :
-    ∃ base leak, getBaseReward state total index = .ok base ∧
+    ∃ rewardTotal base leak, baseRewardBalance state total = .ok rewardTotal ∧
+      getBaseReward state rewardTotal index = .ok base ∧
       isInInactivityLeak state = .ok leak ∧
       -- Otherwise it earns the flag's weight in its base reward, scaled by the share that set it.
       --
@@ -545,7 +547,7 @@ theorem getFlagIndexDeltas_reward {altair : .altair ≤ fork}
           (participatingBalance.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) /
           (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * WEIGHT_DENOMINATOR.toNat) := by
   simp only [getFlagIndexDeltas, bind_ok_iff, liftAccessor_ok, flagged] at computed
-  obtain ⟨_, found, balance, balanced, sum, summed, eligible, listed, folded⟩ := computed
+  obtain ⟨_, found, balance, balanced, sum, summed, rewardTotal, stake, eligible, listed, folded⟩ := computed
   cases found
   obtain rfl : balance = participatingBalance := Except.ok.inj (balanced.symm.trans weighed)
   obtain rfl : sum = total := Except.ok.inj (summed.symm.trans active)
@@ -574,7 +576,7 @@ theorem getFlagIndexDeltas_reward {altair : .altair ≤ fork}
   -- The step reads the base reward of the validator and the leak.
   obtain ⟨base, based⟩ := addFlagDelta_base stepped
   obtain ⟨leak, leaking⟩ := addFlagDelta_leak stepped set
-  refine ⟨base, leak, based, leaking, ?_⟩
+  refine ⟨rewardTotal, base, leak, stake, based, leaking, ?_⟩
   rw [kept, addFlagDelta_reward_of_set stepped set based leaking, zero, replicate_getD_zero,
     UInt64.toNat_zero, Nat.zero_add, UInt64.toNat_div, UInt64.toNat_div]
 
@@ -1054,24 +1056,49 @@ theorem getFlagIndexDeltas_rewards_le {altair : .altair ≤ fork}
     intro j _
     by_cases present : ∃ participant ∈ participating, participant.toNat = j
     · obtain ⟨participant, member, rfl⟩ := present
-      obtain ⟨base, leak, based, -, reward⟩ :=
+      obtain ⟨rewardTotal, base, leak, stake, based, -, reward⟩ :=
         getFlagIndexDeltas_reward within computed flagged weighed active member
-      obtain ⟨validator, found, value⟩ := getBaseReward_eq_mul_of_altair altair per based
-      have mark :
-          ((markIndices state.validators.data.size participating)[participant.toNat]?).getD false =
-            true := by
-        rw [getElem?_markIndices]
-        simp only [named participant member, ↓reduceIte, Option.getD_some, List.any_eq_true,
-          beq_iff_eq]
-        exact ⟨participant, member, rfl⟩
-      have height : marked participant.toNat = validator.effectiveBalance.toNat := by
-        simp only [marked, mark, ↓reduceIte, found, Option.map_some, Option.getD_some]
-      rw [reward, height]
-      split
-      · simp
-      · refine Nat.le_trans (Nat.div_mul_le_self _ _) (Nat.le_of_eq ?_)
-        rw [value]
-        ac_rfl
+      -- Including inactive stake can only lower the reward per increment.
+      have lower : total.toNat ≤ rewardTotal.toNat := by
+        unfold baseRewardBalance at stake
+        split at stake
+        · obtain ⟨inactive, _, sum⟩ := bind_ok_iff.mp stake
+          have h := (addChecked_ok_iff.mp (mapError_ok_iff.mp sum)).2
+          omega
+        · cases stake
+          exact Nat.le_refl _
+      cases p : getBaseRewardPerIncrement preset rewardTotal with
+      | error err => simp [getBaseReward, altair, p, bind_ok_iff] at based
+      | ok actual =>
+        obtain ⟨validator, found, value⟩ := getBaseReward_eq_mul_of_altair altair p based
+        have rate : actual.toNat ≤ perIncrement.toNat := by
+          simp only [getBaseRewardPerIncrement, liftArith, mapError_ok_iff, bind_ok_iff] at per p
+          obtain ⟨scaled, scaledOk, div⟩ := per
+          obtain ⟨other, otherOk, div'⟩ := p
+          obtain rfl := Except.ok.inj (otherOk.symm.trans scaledOk)
+          obtain ⟨nz, val⟩ := divChecked_ok_iff.mp div
+          rw [val, (divChecked_ok_iff.mp div').2, toNat_integerSquareroot, toNat_integerSquareroot]
+          apply Nat.div_le_div_left (Nat.sqrt_le_sqrt lower)
+          rw [← toNat_integerSquareroot]
+          exact Nat.pos_of_ne_zero (fun h => nz (UInt64.toNat_inj.mp h))
+        have upper := Nat.mul_le_mul_left
+          (validator.effectiveBalance.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) rate
+        rw [← value] at upper
+        have mark :
+            ((markIndices state.validators.data.size participating)[participant.toNat]?).getD false =
+              true := by
+          rw [getElem?_markIndices]
+          simp only [named participant member, ↓reduceIte, Option.getD_some, List.any_eq_true,
+            beq_iff_eq]
+          exact ⟨participant, member, rfl⟩
+        have height : marked participant.toNat = validator.effectiveBalance.toNat := by
+          simp only [marked, mark, ↓reduceIte, found, Option.map_some, Option.getD_some]
+        rw [reward, height]
+        split
+        · simp
+        · refine Nat.le_trans (Nat.div_mul_le_self _ _) ?_
+          exact Nat.le_trans (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ upper))
+            (Nat.le_of_eq (by ac_rfl))
     · have absent : ∀ participant ∈ participating, participant.toNat ≠ j :=
         fun participant member same => present ⟨participant, member, same⟩
       rw [getFlagIndexDeltas_absent computed flagged absent]
