@@ -31,6 +31,34 @@ open Base
 
 variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : SignatureChecks}
 
+/-- The cap of the validator entering an effective-balance update in a leak epoch.
+
+It is the largest effective balance of the credentials, or, frozen from PQ, the effective balance
+before the update. -/
+private theorem sweepCap_mem {now validator : Validator} {largest : Gwei}
+    (credentials : now.withdrawalCredentials = validator.withdrawalCredentials)
+    (capped : withdrawalMaxEffectiveBalance preset fork validator = largest) :
+    sweepMaxEffectiveBalance preset fork
+        { now with effectiveBalance := validator.effectiveBalance } = largest ∨
+      sweepMaxEffectiveBalance preset fork
+          { now with effectiveBalance := validator.effectiveBalance } =
+        validator.effectiveBalance := by
+  have same : withdrawalMaxEffectiveBalance preset fork
+      { now with effectiveBalance := validator.effectiveBalance } = largest := by
+    rw [withdrawalMaxEffectiveBalance_of_credentials (old := validator) (new := { now with
+      effectiveBalance := validator.effectiveBalance }) credentials, capped]
+  unfold sweepMaxEffectiveBalance
+  split
+  · rename_i pq
+    unfold PqDeposits.effectiveBalanceCap
+    split
+    · exact .inr rfl
+    · left
+      have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
+      rw [← same]
+      simp only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte]
+  · exact .inl same
+
 /-- A run of a leak brings the effective balance of an absent validator to a threshold.
 
 This holds from Altair.
@@ -106,7 +134,7 @@ theorem effectiveBalance_le_of_leakRun (altair : .altair ≤ fork)
     (absent : ∀ t < epochs, ∀ validator,
       (states t).validators.data[index]? = some validator →
         threshold < validator.effectiveBalance.toNat →
-        isEligibleValidator (getPreviousEpoch (states t)) validator = .ok true ∧
+        isEligibleValidator fork (getPreviousEpoch (states t)) validator = .ok true ∧
           ∀ flags, ((states t).previousEpochParticipation altair).data[index]? = some flags →
             hasFlag flags TIMELY_TARGET_FLAG_INDEX = false)
     {validator : Validator} (found : (states 0).validators.data[index]? = some validator)
@@ -171,13 +199,15 @@ theorem effectiveBalance_le_of_leakRun (altair : .altair ≤ fork)
         (effectiveAt t).toNat * (scoreAt t + config.INACTIVITY_SCORE_BIAS.toNat) /
           (config.INACTIVITY_SCORE_BIAS.toNat *
             (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat)) ∧
-      updatedEffectiveBalance preset largest (settledAt t) (effectiveAt t) =
-        .ok (effectiveAt (t + 1)) ∧
+      -- The update caps at the largest, or, frozen from PQ, at its own effective balance.
+      (∃ cap, (cap = largest ∨ cap = effectiveAt t) ∧
+        updatedEffectiveBalance preset cap (settledAt t) (effectiveAt t) =
+          .ok (effectiveAt (t + 1))) ∧
       (balanceAt (t + 1)).toNat ≤ (settledAt t).toNat := by
     intro t during
     obtain ⟨current, atCurrent, currentKey, -⟩ := present t (by omega)
     obtain ⟨balance', settled, effective, now, atBalance, atSettled, lower, effectiveOk, atNow,
-      nowEffective, nowKey, -, guarded⟩ :=
+      nowEffective, nowKey, nowCredentials, guarded⟩ :=
       leakEpoch_advanceSlot altair (epochSlot t during) (ends t during) (within t during)
         (leak t during) (stalled t during) atCurrent (currentKey ▸ unnamed t during)
         (untargeted t during)
@@ -201,8 +231,9 @@ theorem effectiveBalance_le_of_leakRun (altair : .altair ≤ fork)
       obtain ⟨score, score', atScore, -, scoreEq, paid⟩ := guarded eligible untimely
       simp only [scoreAt, atScore, Option.map_some, Option.getD_some, ← scoreEq]
       exact paid
-    · rw [← capped t during current atCurrent]
-      exact effectiveOk
+    · rcases sweepCap_mem nowCredentials (capped t during current atCurrent) with same | same
+      · exact ⟨largest, .inl rfl, by rw [← same]; exact effectiveOk⟩
+      · exact ⟨current.effectiveBalance, .inr rfl, by rw [← same]; exact effectiveOk⟩
     · obtain ⟨next, atNext⟩ : ∃ next, (states (t + 1)).balances.data[index]? = some next :=
         ⟨_, Array.getElem?_eq_getElem laterHeld⟩
       obtain ⟨earlier, atEarlier, nextLower⟩ := raised next atNext
@@ -214,10 +245,10 @@ theorem effectiveBalance_le_of_leakRun (altair : .altair ≤ fork)
     simp only [balanceAt, held, Option.getD_some]
   have startEffective : effectiveAt 0 = validator.effectiveBalance := by
     simp only [effectiveAt, found, Option.map_some, Option.getD_some]
-  have bound := effectiveBalance_le_of_leakEpochs (balance := balanceAt) (settled := settledAt)
-    (effective := effectiveAt) (score := scoreAt) (largest := largest) biasPos
-    (Nat.mul_pos biasPos quotientPos) wide bands (startEffective ▸ startAligned) largestAligned
-    thresholdAligned (startBalance ▸ startEffective ▸ startAbove)
+  have bound := effectiveBalance_le_of_leakEpochs_of_caps (balance := balanceAt)
+    (settled := settledAt) (effective := effectiveAt) (score := scoreAt) (largest := largest)
+    biasPos (Nat.mul_pos biasPos quotientPos) wide bands (startEffective ▸ startAligned)
+    largestAligned thresholdAligned (startBalance ▸ startEffective ▸ startAbove)
     (fun t during => (facts t during).1)
     (fun t during => (facts t during).2.1) (fun t during => (facts t during).2.2.1)
     (fun t during => (facts t during).2.2.2.1) (fun t during => (facts t during).2.2.2.2)
@@ -283,7 +314,7 @@ theorem twoThirds_of_leakRun (altair : .altair ≤ fork)
     (absent : ∀ j ∈ absents, ∀ t < epochs, ∀ validator,
       (states t).validators.data[j]? = some validator →
         threshold < validator.effectiveBalance.toNat →
-        isEligibleValidator (getPreviousEpoch (states t)) validator = .ok true ∧
+        isEligibleValidator fork (getPreviousEpoch (states t)) validator = .ok true ∧
           ∀ flags, ((states t).previousEpochParticipation altair).data[j]? = some flags →
             hasFlag flags TIMELY_TARGET_FLAG_INDEX = false)
     -- Each one is in the registry at the start, with its key and a balance at most a common limit.
