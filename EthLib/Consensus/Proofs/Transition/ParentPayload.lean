@@ -92,18 +92,21 @@ theorem parentRequestsRoot_of_pq {parentBid : ExecutionPayloadBid preset fork}
       else liftSsz (Serialization.Ssz.SszType.hashTreeRoot requests)) := by
   simp only [parentRequestsRoot, pq, ↓reduceDIte]
 
-/-- From Heze, the requests for a full parent of a slot before the fork take the Gloas root.
+/-- At Heze, the requests for a full parent from before Heze take the Gloas root.
 
 They must hold no PQ registration, or the step fails with their number. -/
 theorem parentRequestsRoot_of_before {parentBid : ExecutionPayloadBid preset fork}
     {requests : ExecutionRequests preset fork} (heze : .hegota ≤ fork)
+    (beforePq : fork < .pq)
     (before : computeEpochAtSlot preset parentBid.slot < config.HEZE_FORK_EPOCH) :
     parentRequestsRoot config parentBid gloas requests =
       if requests.pqCount = 0 then
         liftSsz (Serialization.Ssz.SszType.hashTreeRoot (requests.toGloas gloas))
       else .error (.preForkParentPqRegistrations requests.pqCount) := by
   by_cases none : requests.pqCount = 0 <;>
-    simp [parentRequestsRoot, heze, before, none, ensure, bind, Except.bind]
+    simp [parentRequestsRoot, show ¬Fork.pq ≤ fork from Nat.not_le.mpr beforePq,
+      heze, before, none, ensure, bind,
+      Except.bind]
 
 /-- The requests for any other full parent take their own root. -/
 theorem parentRequestsRoot_of_not_before {parentBid : ExecutionPayloadBid preset fork}
