@@ -44,3 +44,17 @@ From PQ, `getActiveValidatorIndices` and `getActiveValidatorIndicesChecked` use 
 - **Callers:** `SyncCommitteesReachable:34` passes the key hypothesis and must state it for the narrowed guard.
 - **Checks:** as above.
 - **Review:** pending an independent review.
+
+## Epoch funding after pending deposits
+
+`funding_before_of.pendingBound` now requires
+`processPendingDepositsAtFork config checks a electra = .ok deposited` in place of
+`processPendingDeposits config checks a electra = .ok deposited`.
+The funded amount, carry, cap and withdrawn-source credit do not change. The credit uses the
+intermediate state of the actual transition. Both the public theorem and its private stage proof
+use this endpoint. Before PQ, `processPendingDepositsAtFork_of_before` recovers the old premise.
+
+The concrete funding proof counts reserve payments through `funding_reserve_balance`.
+`Apriori.Penalties` uses the public wrapper before Gloas, when reserve rewards are the identity.
+`Apriori.Branch` uses the concrete epoch bound and `Apriori.Ceiling` uses the replay trace;
+neither needs the private stage proof as a public theorem.
