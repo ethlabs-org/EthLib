@@ -1618,7 +1618,11 @@ theorem depositRequestsStartIndex_processDepositRequest_of_fusaka {electra : .pe
     (fulu : .fusaka ≤ fork) {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) :
     after.depositRequestsStartIndex = state.depositRequestsStartIndex := by
-  simp only [processDepositRequest_of_fusaka fulu, liftAccessor_ok, addPendingDeposit,
+  by_cases pq : .pq ≤ fork
+  · funext during
+    exact False.elim (Nat.not_lt_of_ge (Nat.le_trans (by decide : Fork.hegota ≤ .pq) pq) during.2)
+  simp only [processDepositRequest, dite_eq_right pq, recordDepositRequestsStart_of_fusaka fulu,
+    liftAccessor_ok, addPendingDeposit,
     bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
   obtain ⟨_, _, rfl⟩ := computed
   rfl
