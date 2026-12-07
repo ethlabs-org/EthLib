@@ -14,7 +14,11 @@ Before Gloas each block has exactly one view, which the API calls full.
 
 When some leaf is viable, the block of the head is one of the leaves that the API gives.
 
-The three counts of the payload committee are those of the block, at most the size of the committee.
+The three counts of the payload committee are those of the block.
+
+Each count is at most the length of the vote list it reads.
+
+The bound by the size of the committee needs vote lists no longer than that size.
 -/
 
 @[expose] public section
@@ -422,6 +426,28 @@ theorem nodeView_ptcCounts {tally : Except ForkChoiceError VoteTally} {node : Fo
   simp only [nodeView, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at made
   obtain ⟨_, -, _, -, _, -, _, -, rfl⟩ := made
   rfl
+
+/-- From Gloas each count is at most the length of the vote list it reads, whatever that length.
+
+A missing list reads as the empty votes of the committee at the fork. -/
+theorem ptcCounts_le_size (gloas : .glamsterdam ≤ fork) (root : Root) :
+    (ptcCounts store root).1.toNat ≤
+        (((store.payloadTimelinessVote gloas)[root]?).getD (emptyPtcVotes preset fork)).size ∧
+      (ptcCounts store root).2.1.toNat ≤
+        (((store.payloadTimelinessVote gloas)[root]?).getD (emptyPtcVotes preset fork)).size ∧
+      (ptcCounts store root).2.2.toNat ≤
+        (((store.payloadDataAvailabilityVote gloas)[root]?).getD
+          (emptyPtcVotes preset fork)).size := by
+  simp only [ptcCounts, gloas, ↓reduceDIte]
+  generalize ((store.payloadTimelinessVote gloas)[root]?).getD _ = timely
+  generalize ((store.payloadDataAvailabilityVote gloas)[root]?).getD _ = available
+  -- A count never exceeds the length of its list, and the conversion to 64 bits only lowers it.
+  have voted := List.countP_le_length (p := (·.isSome)) (l := timely.toList)
+  have yes := List.countP_le_length (p := (· == some true)) (l := timely.toList)
+  have availableYes := List.countP_le_length (p := (· == some true)) (l := available.toList)
+  simp only [Array.length_toList] at voted yes availableYes
+  exact ⟨Nat.le_trans UInt64.toNat_ofNat_le voted, Nat.le_trans UInt64.toNat_ofNat_le yes,
+    Nat.le_trans UInt64.toNat_ofNat_le availableYes⟩
 
 /-- Each count is at most the size of the committee at the fork.
 
