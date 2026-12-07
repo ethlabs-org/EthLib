@@ -106,7 +106,7 @@ theorem EpochStage.Edge.depositCarry {stage : EpochStage}
   -- The laws leave out justification, the payments and the rotation of the flags.
   cases stage
   case justification | payments | participation =>
-    exact (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.1
+    exact (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.1
   case pendingDeposits => exact absurd rfl other
   all_goals exact absurd ⟨nofun, nofun, nofun, nofun⟩ ordinary
 
