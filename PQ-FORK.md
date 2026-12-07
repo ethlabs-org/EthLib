@@ -133,6 +133,10 @@ Both `_eq_sweepCap` and `_eq` use only the three standard axioms.
 On the combined test base `f59ed72f8`, the sweep owner built the full `EpochUpdates` module containing the frozen-cap lemma and the full `EffectiveBalances` module containing `_eq_sweepCap` with `--wfail`.
 The withdrawal transition and proof modules, `WithdrawalAmounts` and `BalanceCappedWithdrawals` passed there too; this does not verify the voter or block readers.
 
+An independent OpenAI reviewer approved the Anthropic-authored legacy corollaries at `db6010b0e` and the all-fork sweep equation at `84a2b0922`.
+The reviewer reproduced the 35 versus 32 ETH result and checked a sweep that pays 1 ETH from a reserve with a frozen 32 ETH cap and a 33 ETH balance.
+The owner also checked the legacy corollaries on `4f6b9227a` with the combined deposit and reserve invariants.
+
 The 23 caller sites on the review base are:
 
 - `RegistryKept:96`, `BalanceNotRaised:1013`, `EffectiveFall:326`, `EffectiveKept:934,1181,1436,1545`, `InactivityLeakVoter:544`, `InactivityLeakTrace:165`, `EffectiveRise:454`.
@@ -155,6 +159,12 @@ The [Lean witness](https://ampcode.com/artifacts/pq-registryelectra-totality-con
 Both standard configurations have nonzero consolidation quotients; no PQ totality theorem for them follows from this control.
 No replacement PQ refill theorem is checked.
 The callers are `Totality/EpochElectra:310` and `Totality/EpochExits:345`; the restriction does not establish that either caller must change its statement.
+
+An independent OpenAI reviewer approved the Anthropic-authored pre-PQ corollary at `352c4ac1e` and reproduced a second counterexample with a positive quotient.
+A full consolidation queue with two seats fails where the one-seat control succeeds; with an open queue the successful booking advances the earliest epoch from 0 to 15.
+The slot-80 fixture checks a registry step, not a whole epoch.
+The owner built `Totality.RegistryElectra` on `4f6b9227a` with only the standard axioms for the corollary.
+No epoch budget or carried premise follows without a proof that the booking fold fits and preserves its budget.
 
 ### Active indices and fork-indexed data
 
@@ -240,6 +250,10 @@ The Opus proof owners and independent Astra reviewer agree on these changes; agr
 
 Affected readers include `EpochDraws.proposers`, `EpochDrawsEnd.ptc`, their draw-totality consumers in `Totality/RunHypotheses`, and the two transports at `Totality/Upgrades:73,249`.
 The caller stack is for dependency testing, not evidence that these modules build.
+
+The `sync` and `proposers` fields of `EpochDraws` likewise require `isActiveValidatorAtFork` rather than `isActiveValidator`.
+Before PQ these predicates agree, including in the `RunFromAltair` caller.
+On the combined test merge `b69effb7`, the owner built `Totality.ProposerLookahead` and `Totality.PtcWindow` with `--wfail` and found only standard axioms in the changed theorems.
 
 `EpochDrawsEnd.ptc` uses `(ptcSize preset fork).toNat * moved.validators.data.size < 2 ^ 64` as its callback antecedent, replacing `preset.PTC_SIZE.toNat` as the first factor.
 `processEpoch_total_of_electra.ptcEnd` makes the same substitution.
