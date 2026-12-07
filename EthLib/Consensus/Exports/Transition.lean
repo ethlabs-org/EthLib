@@ -250,7 +250,8 @@ def processOperationOf
     (args : String × String × String × ByteArray × ByteArray × Option PyValue × Bool × Bool) :
     Result ByteArray := do
   let (name, fork, handler, pre, operation, replacements, verify, executionValid) := args
-  let (preset, fork) ← transitionPresetAndFork name.toUTF8 fork.toUTF8
+  let preset ← presetOf name
+  let fork ← if handler = "withdrawals" then forkUpTo .pq fork.toUTF8 else forkOf fork.toUTF8
   let config ← configWithValue name replacements
   let checks := if verify then SignatureChecks.bls else SignatureChecks.acceptAll
   if .glamsterdam ≤ fork ∧ handler ∉ gloasOperations then
