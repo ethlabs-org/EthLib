@@ -38,37 +38,46 @@ theorem lookaheadState_slot {config : Config} {checks : SignatureChecks}
     cases computed
     exact UInt64.le_antisymm early (UInt64.not_lt.mp notBelow)
 
+/-- Setting the votes at some positions keeps the number of votes. -/
+theorem size_setPtcVotes {n : Nat} (votes : Array (Option Bool)) (positions : List (Fin n))
+    (value : Bool) : (setPtcVotes votes positions value).size = votes.size := by
+  unfold setPtcVotes
+  induction positions generalizing votes with
+  | nil => rfl
+  | cons p rest ih => rw [List.foldl_cons, ih, Array.size_setIfInBounds]
+
 /-- Setting the votes at some positions leaves every other position as it was. -/
-theorem setPtcVotes_get_of_not_mem {n : Nat} {votes : Vector (Option Bool) n}
+theorem setPtcVotes_get_of_not_mem {n : Nat} {votes : Array (Option Bool)}
     {positions : List (Fin n)} {value : Bool} {position : Fin n} (notMem : position ∉ positions) :
-    (setPtcVotes votes positions value)[position] = votes[position] := by
+    (setPtcVotes votes positions value)[position.val]? = votes[position.val]? := by
   unfold setPtcVotes
   induction positions generalizing votes with
   | nil => rfl
   | cons p rest ih =>
     rw [List.foldl_cons, ih (fun h => notMem (List.mem_cons_of_mem _ h))]
     have other : p.val ≠ position.val := fun same => notMem (by simp [Fin.ext same])
-    simp [Fin.getElem_fin, other]
+    simp [other]
 
-/-- Setting the votes at some positions puts the value at each of them. -/
-theorem setPtcVotes_get_of_mem {n : Nat} {votes : Vector (Option Bool) n}
-    {positions : List (Fin n)} {value : Bool} {position : Fin n} (mem : position ∈ positions) :
-    (setPtcVotes votes positions value)[position] = some value := by
+/-- Setting the votes at some positions puts the value at each of them inside the votes. -/
+theorem setPtcVotes_get_of_mem {n : Nat} {votes : Array (Option Bool)}
+    {positions : List (Fin n)} {value : Bool} {position : Fin n} (mem : position ∈ positions)
+    (inside : position.val < votes.size) :
+    (setPtcVotes votes positions value)[position.val]? = some (some value) := by
   induction positions generalizing votes with
   | nil => cases mem
   | cons first rest ih =>
     by_cases later : position ∈ rest
-    · exact ih later
+    · exact ih later (by rw [Array.size_setIfInBounds]; exact inside)
     · obtain rfl : position = first := by simpa [later] using mem
       -- No later position writes this one again.
       have step : setPtcVotes votes (position :: rest) value =
-          setPtcVotes (votes.set position.val (some value) position.isLt) rest value := rfl
+          setPtcVotes (votes.setIfInBounds position.val (some value)) rest value := rfl
       rw [step, setPtcVotes_get_of_not_mem later]
-      simp [Fin.getElem_fin]
+      simp [inside]
 
 /-- The positions of a validator in a committee are the positions that hold it. -/
-theorem mem_ptcPositions {committee : PayloadTimelinessCommittee preset}
-    {validator : ValidatorIndex} {position : Fin preset.PTC_SIZE.toNat} :
+theorem mem_ptcPositions {committee : PayloadTimelinessCommittee preset fork}
+    {validator : ValidatorIndex} {position : Fin (ptcSize preset fork).toNat} :
     position ∈ ptcPositions committee validator ↔ committee[position] = validator := by
   simp [ptcPositions]
 
@@ -742,7 +751,7 @@ theorem OnlyPtcVotes.frame {a b : Store preset fork} (only : OnlyPtcVotes a b) :
 
 /-- Recording the votes of a payload vote changes only the vote maps. -/
 theorem recordPtcVotes_onlyPtcVotes {gloas : .glamsterdam ≤ fork}
-    {data : PayloadAttestationData} {positions : List (Fin preset.PTC_SIZE.toNat)}
+    {data : PayloadAttestationData} {positions : List (Fin (ptcSize preset fork).toNat)}
     {after : Store preset fork}
     (recorded : store.recordPtcVotes gloas data positions = .ok after) :
     OnlyPtcVotes store after := by
@@ -766,13 +775,18 @@ theorem onPayloadAttestationMessage_onlyPtcVotes {checks : SignatureChecks}
     subst accepted
     exact .refl _
   · simp only [bind_ok_iff] at accepted
-    obtain ⟨_, _, _, _, accepted⟩ := accepted
-    -- Both kinds of vote end with the same record of the votes.
-    cases isFromBlock
-    · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok_iff] at accepted
-      obtain ⟨_, -, accepted⟩ := accepted
-      exact recordPtcVotes_onlyPtcVotes accepted
-    · exact recordPtcVotes_onlyPtcVotes (by simpa using accepted)
+    obtain ⟨_, _, accepted⟩ := accepted
+    -- A validator without a position fails, so the vote is recorded.
+    split at accepted
+    · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at accepted
+    · -- Both kinds of vote end with the same record of the votes.
+      split at accepted
+      · exact recordPtcVotes_onlyPtcVotes accepted
+      · split at accepted
+        · simp only [bind_ok_iff] at accepted
+          obtain ⟨_, -, accepted⟩ := accepted
+          exact recordPtcVotes_onlyPtcVotes accepted
+        · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at accepted
 
 /-- From Gloas, a vote of the payload committee keeps the clock. -/
 theorem onPayloadAttestationMessage_sameClock {checks : SignatureChecks}
@@ -1809,7 +1823,10 @@ theorem onPayloadAttestationMessage_from_block {checks checks' : SignatureChecks
 
 The validator holds at least one position in the committee of that slot.
 
-At each of its positions, the store then holds both values of the vote for that block. -/
+At each of its positions inside the votes that the store holds for that block, each map then holds
+its value of the vote.
+
+A position past the end of the votes of a map is not written there. -/
 theorem onPayloadAttestationMessage_votes {checks : SignatureChecks}
     {gloas : .glamsterdam ≤ fork} {message : PayloadAttestationMessage} {isFromBlock : Bool}
     {state : BeaconState preset fork} {after : Store preset fork}
@@ -1823,27 +1840,35 @@ theorem onPayloadAttestationMessage_votes {checks : SignatureChecks}
       (after.payloadDataAvailabilityVote gloas)[message.data.beaconBlockRoot]? =
         some availability ∧
       ∀ position ∈ ptcPositions ptc message.validatorIndex,
-        timeliness[position] = some message.data.payloadPresent ∧
-        availability[position] = some message.data.blobDataAvailable := by
+        (position.val < timeliness.size →
+          timeliness[position.val]? = some (some message.data.payloadPresent)) ∧
+        (position.val < availability.size →
+          availability[position.val]? = some (some message.data.blobDataAvailable)) := by
   unfold onPayloadAttestationMessage at accepted
   rw [bind_ok_iff] at accepted
   obtain ⟨_, stateOk, accepted⟩ := accepted
   rw [blockState_ok_iff, found, Option.some.injEq] at stateOk
   subst stateOk
   simp only [same, ne_eq, not_true_eq_false, ↓reduceIte, bind_ok_iff, mapError_ok_iff] at accepted
-  obtain ⟨ptc, ptcOk, first, firstOk, accepted⟩ := accepted
+  obtain ⟨ptc, ptcOk, accepted⟩ := accepted
+  -- A validator without a position fails.
+  split at accepted
+  · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at accepted
+  rename_i notEmpty
   have nonempty : ptcPositions ptc message.validatorIndex ≠ [] := by
     intro empty
-    simp [empty, throw, throwThe, MonadExceptOf.throw] at firstOk
+    simp [empty] at notEmpty
   -- Both kinds of vote end with the same record of the votes.
   replace accepted :
       store.recordPtcVotes gloas message.data (ptcPositions ptc message.validatorIndex) =
         .ok after := by
-    cases isFromBlock
-    · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok_iff] at accepted
-      obtain ⟨_, -, accepted⟩ := accepted
-      exact accepted
-    · simpa using accepted
+    split at accepted
+    · exact accepted
+    · split at accepted
+      · simp only [bind_ok_iff] at accepted
+        obtain ⟨_, -, accepted⟩ := accepted
+        exact accepted
+      · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at accepted
   unfold recordPtcVotes at accepted
   simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at accepted
   obtain ⟨timeliness, -, availability, -, rfl⟩ := accepted
@@ -1851,7 +1876,72 @@ theorem onPayloadAttestationMessage_votes {checks : SignatureChecks}
     message.data.payloadPresent, setPtcVotes availability
     (ptcPositions ptc message.validatorIndex) message.data.blobDataAvailable,
     same ▸ ptcOk, nonempty, by simp, by simp, fun position mem =>
-    ⟨setPtcVotes_get_of_mem mem, setPtcVotes_get_of_mem mem⟩⟩
+    ⟨fun inside => setPtcVotes_get_of_mem mem (by rwa [size_setPtcVotes] at inside),
+      fun inside => setPtcVotes_get_of_mem mem (by rwa [size_setPtcVotes] at inside)⟩⟩
+
+/-- An accepted vote sets its values at each of its positions, when the store held a seat for each
+member of the committee in both maps. -/
+theorem onPayloadAttestationMessage_votes_of_sized {checks : SignatureChecks}
+    {gloas : .glamsterdam ≤ fork} {message : PayloadAttestationMessage} {isFromBlock : Bool}
+    {state : BeaconState preset fork} {after : Store preset fork}
+    (found : store.blockStates[message.data.beaconBlockRoot]? = some state)
+    (same : message.data.slot = state.slot)
+    (timelySized : ∀ votes,
+      (store.payloadTimelinessVote gloas)[message.data.beaconBlockRoot]? = some votes →
+        (ptcSize preset fork).toNat ≤ votes.size)
+    (availableSized : ∀ votes,
+      (store.payloadDataAvailabilityVote gloas)[message.data.beaconBlockRoot]? = some votes →
+        (ptcSize preset fork).toNat ≤ votes.size)
+    (accepted : store.onPayloadAttestationMessage config checks gloas message isFromBlock =
+      .ok after) :
+    ∃ ptc timeliness availability, getPtc config state gloas message.data.slot = .ok ptc ∧
+      ptcPositions ptc message.validatorIndex ≠ [] ∧
+      (after.payloadTimelinessVote gloas)[message.data.beaconBlockRoot]? = some timeliness ∧
+      (after.payloadDataAvailabilityVote gloas)[message.data.beaconBlockRoot]? =
+        some availability ∧
+      ∀ position ∈ ptcPositions ptc message.validatorIndex,
+        timeliness[position.val]? = some (some message.data.payloadPresent) ∧
+        availability[position.val]? = some (some message.data.blobDataAvailable) := by
+  unfold onPayloadAttestationMessage at accepted
+  rw [bind_ok_iff] at accepted
+  obtain ⟨_, stateOk, accepted⟩ := accepted
+  rw [blockState_ok_iff, found, Option.some.injEq] at stateOk
+  subst stateOk
+  simp only [same, ne_eq, not_true_eq_false, ↓reduceIte, bind_ok_iff, mapError_ok_iff] at accepted
+  obtain ⟨ptc, ptcOk, accepted⟩ := accepted
+  -- A validator without a position fails.
+  split at accepted
+  · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at accepted
+  rename_i notEmpty
+  have nonempty : ptcPositions ptc message.validatorIndex ≠ [] := by
+    intro empty
+    simp [empty] at notEmpty
+  -- Both kinds of vote end with the same record of the votes.
+  replace accepted :
+      store.recordPtcVotes gloas message.data (ptcPositions ptc message.validatorIndex) =
+        .ok after := by
+    split at accepted
+    · exact accepted
+    · split at accepted
+      · simp only [bind_ok_iff] at accepted
+        obtain ⟨_, -, accepted⟩ := accepted
+        exact accepted
+      · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at accepted
+  unfold recordPtcVotes at accepted
+  simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at accepted
+  obtain ⟨timeliness, timelyOk, availability, availableOk, rfl⟩ := accepted
+  have timelyLe := timelySized timeliness (by
+    unfold ptcVotes at timelyOk
+    split at timelyOk <;> simp_all [pure, Except.pure, throw, throwThe, MonadExceptOf.throw])
+  have availableLe := availableSized availability (by
+    unfold ptcVotes at availableOk
+    split at availableOk <;> simp_all [pure, Except.pure, throw, throwThe, MonadExceptOf.throw])
+  refine ⟨ptc, setPtcVotes timeliness (ptcPositions ptc message.validatorIndex)
+    message.data.payloadPresent, setPtcVotes availability
+    (ptcPositions ptc message.validatorIndex) message.data.blobDataAvailable,
+    same ▸ ptcOk, nonempty, by simp, by simp, fun position mem =>
+    ⟨setPtcVotes_get_of_mem mem (Nat.lt_of_lt_of_le position.isLt timelyLe),
+      setPtcVotes_get_of_mem mem (Nat.lt_of_lt_of_le position.isLt availableLe)⟩⟩
 
 /-- The votes of the payload committee in a block change nothing at slot 0. -/
 theorem notifyPtcMessages_of_zero {checks : SignatureChecks} {gloas : .glamsterdam ≤ fork}

@@ -188,7 +188,7 @@ private theorem onAttesterSlashing_keeps {checks : SignatureChecks}
   exact Fixes.of_fields rfl rfl (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
 
 private theorem recordPtcVotes_keeps {gloas : .glamsterdam ≤ fork}
-    {data : PayloadAttestationData} {positions : List (Fin preset.PTC_SIZE.toNat)}
+    {data : PayloadAttestationData} {positions : List (Fin (ptcSize preset fork).toNat)}
     {after : Store preset fork}
     (recorded : a.recordPtcVotes gloas data positions = .ok after) : Fixes a after := by
   unfold recordPtcVotes at recorded
@@ -211,12 +211,18 @@ private theorem onPayloadAttestationMessage_keeps {checks : SignatureChecks}
     subst accepted
     exact .refl _
   · simp only [bind_ok_iff] at accepted
-    obtain ⟨_, _, _, _, accepted⟩ := accepted
-    cases isFromBlock
-    · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok_iff] at accepted
-      obtain ⟨_, -, accepted⟩ := accepted
-      exact recordPtcVotes_keeps accepted
-    · exact recordPtcVotes_keeps (by simpa using accepted)
+    obtain ⟨_, _, accepted⟩ := accepted
+    -- A validator without a position fails, so the vote is recorded.
+    split at accepted
+    · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at accepted
+    · -- Both kinds of vote end with the same record of the votes.
+      split at accepted
+      · exact recordPtcVotes_keeps accepted
+      · split at accepted
+        · simp only [bind_ok_iff] at accepted
+          obtain ⟨_, -, accepted⟩ := accepted
+          exact recordPtcVotes_keeps accepted
+        · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at accepted
 
 private theorem notifyPtcMessages_keeps {checks : SignatureChecks}
     {gloas : .glamsterdam ≤ fork} {state : BeaconState preset fork}
