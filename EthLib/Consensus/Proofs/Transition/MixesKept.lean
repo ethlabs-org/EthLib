@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.ActiveKept
+public import EthLib.Consensus.Proofs.Transition.RecentActivity
 import EthLib.Consensus.Proofs.Frames
 
 /-!
@@ -213,9 +214,7 @@ theorem committeesKept_advanceSlot
   have lowNat := UInt64.le_iff_toNat_le.mp low
   have highNat := UInt64.le_iff_toNat_le.mp high
   -- The slot writes at most the mix of the epoch it reaches, which the seed never reads.
-  exact CommitteesKept.of_activeKept apart
-    ((activeKept_advanceSlot computed).mono
-      (UInt64.le_trans high (getCurrentEpoch_le_activityFixedEpoch state)))
+  exact CommitteesKept.of_forkActiveAt apart (forkActiveAt_advanceSlot computed low high)
     (mixesKeptBut_advanceSlot computed) (UInt64.le_iff_toNat_le.mpr (by omega)) (by omega)
 
 end EthLib.Consensus

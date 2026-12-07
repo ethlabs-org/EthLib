@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.ActiveKept
+import EthLib.Consensus.Proofs.Transition.PendingDepositActivity
 import EthLib.Consensus.Proofs.Transition.PqDeposits
 import EthLib.Consensus.Proofs.Time
 import Batteries.Data.UInt
@@ -135,8 +136,6 @@ private theorem recent_registry (pq : .pq ≤ fork)
   · cases action; exact .of_data rfl rfl
 
 private theorem recent_epoch (pq : .pq ≤ fork)
-    (deposit : ∀ {s t : BeaconState preset fork} {d}, applyPendingDepositPq config checks s pq d = .ok t →
-      t.slot = s.slot ∧ ForkActiveAt (getCurrentEpoch s) s t)
     (step : processEpoch config checks state = .ok after) : Recent state after := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
@@ -165,7 +164,7 @@ private theorem recent_epoch (pq : .pq ≤ fork)
   case pendingDeposits =>
     simp only [processPendingDepositsAtFork, pq, ↓reduceDIte] at edge
     exact processPendingDeposits_of Recent (fun _ => Recent.of_data rfl rfl) (fun a b => a.trans b)
-      (fun h => deposit h) (fun _ _ _ => Recent.of_data rfl rfl) edge
+      (fun h => applyPendingDepositPq_forkActiveAt h) (fun _ _ _ => Recent.of_data rfl rfl) edge
   case pendingConsolidations =>
     exact .of_data (frame_processPendingConsolidations edge).slot
       (congrArg (·.data) (processPendingConsolidations_kept edge).1)
@@ -191,9 +190,7 @@ private theorem recent_epoch (pq : .pq ≤ fork)
   all_goals subst t; exact .of_data rfl rfl
 
 /-- At an epoch boundary, the only epoch in the shared recent interval is the one just ended. -/
-private theorem forkActiveAt_advanceSlot_of_epoch
-    (epochStep : ∀ {s t : BeaconState preset fork}, .pq ≤ fork →
-      processEpoch config checks s = .ok t → ForkActiveAt (getCurrentEpoch s) s t)
+theorem forkActiveAt_advanceSlot
     (computed : advanceSlot config checks state = .ok after) {epoch : Epoch}
     (low : getPreviousEpoch after ≤ epoch) (high : epoch ≤ getCurrentEpoch state) :
     ForkActiveAt epoch state after := by
@@ -211,23 +208,12 @@ private theorem forkActiveAt_advanceSlot_of_epoch
     have eq : epoch = getCurrentEpoch state := UInt64.toNat_inj.mp <| Nat.le_antisymm
       (UInt64.le_iff_toNat_le.mp high) (by rwa [getCurrentEpoch_toNat])
     subst epoch
-    have kept := epochStep (Nat.le_of_not_lt early) crossed
+    have kept := (recent_epoch (Nat.le_of_not_lt early) crossed).2
     rw [cached] at kept
     exact kept
   · intro i
     change isActiveAtFork run.epoched epoch i = _
     rw [same, cached]
     rfl
-
-/-- A slot keeps recent fork activity if applying one PQ pending deposit preserves current activity. -/
-theorem forkActiveAt_advanceSlot_of_pendingDeposit
-    (deposit : ∀ (pq : .pq ≤ fork) {s t : BeaconState preset fork} {d},
-      applyPendingDepositPq config checks s pq d = .ok t →
-        t.slot = s.slot ∧ ForkActiveAt (getCurrentEpoch s) s t)
-    (computed : advanceSlot config checks state = .ok after) {epoch : Epoch}
-    (low : getPreviousEpoch after ≤ epoch) (high : epoch ≤ getCurrentEpoch state) :
-    ForkActiveAt epoch state after :=
-  forkActiveAt_advanceSlot_of_epoch (fun pq step => (recent_epoch pq (deposit pq) step).2)
-    computed low high
 
 end EthLib.Consensus
