@@ -58,22 +58,56 @@ def processBlockHeader (state : BeaconState preset fork) (block : BeaconBlock pr
       { slot := block.slot, proposerIndex := block.proposerIndex, parentRoot := block.parentRoot,
         stateRoot := Vector.replicate 32 0, bodyRoot } }
 
-/-- The state after the RANDAO reveal of a block. -/
+/-- Whether the RANDAO reveal of a body is valid for a validator, at the slot of a state.
+
+Before PQ it is the proposer's BLS signature of the current epoch, under the RANDAO domain.
+
+From PQ it is the proposer's VRF reveal of the slot, under its VRF root. -/
+def randaoRevealValid (config : Config) (checks : SignatureChecks)
+    (state : BeaconState preset fork) (body : BeaconBlockBody preset fork) (index : ValidatorIndex)
+    (proposer : Validator) :
+    Except TransitionError Bool :=
+  if before : fork < .pq then do
+    -- Before PQ: the signature of the current epoch `e`, under the RANDAO domain.
+    let domain ← liftAccessor (getDomain config state DOMAIN_RANDAO)
+    let signingRoot ← liftSsz (computeSigningRoot (getCurrentEpoch state) domain)
+    return checks.verify proposer.pubkey (packBytes signingRoot) (body.randaoReveal before)
+  -- From PQ: the reveal opens the leaf of the slot under the VRF root of the proposer.
+  else
+    let pq := Nat.le_of_not_lt before
+    return isValidVrfProof (getValidatorVrfRoot state (Nat.le_trans (by decide) pq) index)
+      state.slot (body.vrfReveal pq)
+
+/-- The mix that the RANDAO reveal of a body makes of the mix of the epoch. -/
+def BeaconBlockBody.mixReveal (body : BeaconBlockBody preset fork) (mix : Bytes32) : Bytes32 :=
+  -- Before PQ: the mix XOR the SHA-256 hash of the reveal.
+  if before : fork < .pq then
+    Vector.zipWith (· ^^^ ·) mix
+      (Cryptography.Hash.Sha256.hash32 (packBytes (body.randaoReveal before)))
+  -- From PQ: `SHA-256(mix || secret || DOMAIN_RANDAO)`, with the secret of the slot that the
+  -- reveal opens.
+  else
+    let secret := (body.vrfReveal (Nat.le_of_not_lt before))[0]
+    Cryptography.Hash.Sha256.hash32 (packBytes mix ++ packBytes secret ++ packBytes DOMAIN_RANDAO)
+
+/-- The state after the RANDAO reveal of a block.
+
+From PQ the reveal is a VRF reveal of the slot, as [EIP-8530][eip-8530] specifies.
+
+[eip-8530]: https://github.com/ethereum/EIPs/blob/94433ac718cc93de3a0cc1ce674c019ccd4d1d5f/EIPS/eip-8530.md#randao-reveals
+-/
 def processRandao (config : Config) (checks : SignatureChecks) (state : BeaconState preset fork)
     (body : BeaconBlockBody preset fork) : Except TransitionError (BeaconState preset fork) := do
   -- The current epoch `e` and the proposer of the slot.
   let epoch := getCurrentEpoch state
   let index ← liftAccessor (getBeaconProposerIndex state)
   let proposer ← liftAccessor (getValidator state index)
-  -- The reveal is the proposer's signature of `e`, under the RANDAO domain.
-  let domain ← liftAccessor (getDomain config state DOMAIN_RANDAO)
-  let signingRoot ← liftSsz (computeSigningRoot epoch domain)
-  ensure (checks.verify proposer.pubkey (packBytes signingRoot)
-    body.randaoReveal = true) (.invalidRandaoReveal index epoch)
-  -- The new mix is the mix of `e` XOR the SHA-256 hash of the reveal.
+  -- The reveal is valid for the proposer.
+  let valid ← randaoRevealValid config checks state body index proposer
+  ensure (valid = true) (.invalidRandaoReveal index epoch)
+  -- The reveal is mixed into the mix of `e`.
   let mix ← liftAccessor (getRandaoMix state epoch)
-  let mix :=
-    Vector.zipWith (· ^^^ ·) mix (Cryptography.Hash.Sha256.hash32 (packBytes body.randaoReveal))
+  let mix := body.mixReveal mix
   -- It is entry `e mod EPOCHS_PER_HISTORICAL_VECTOR` of the mixes.
   let randaoMixes ← liftAccessor (writeCircularRooted state.randaoMixes epoch mix)
   return { state with randaoMixes }
@@ -174,19 +208,23 @@ def isValidIndexedAttestation (config : Config) (checks : SignatureChecks)
 
 /-- The check that a signed header is signed by a key, in the epoch of its slot. -/
 def checkHeaderSignature (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset fork) (pubkey : BLSPubkey) (signed : SignedBeaconBlockHeader) :
+    (state : BeaconState preset fork) (pubkey : BLSPubkey) (signed : SignedBeaconBlockHeader fork) :
     Except TransitionError Unit := do
   -- The domain of proposers at the epoch of the slot of the header.
   let domain ← liftAccessor (getDomain config state DOMAIN_BEACON_PROPOSER
     (some (computeEpochAtSlot preset signed.message.slot)))
   -- The signature of the header verifies under the key.
   let signingRoot ← liftSsz (computeSigningRoot signed.message domain)
-  ensure (checks.verify pubkey (packBytes signingRoot) signed.signature = true)
+  let valid := if pq : .pq ≤ fork then
+    checks.xmssVerify (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq)
+      signed.message.proposerIndex) signingRoot (signed.xmssSignature pq)
+    else checks.verify pubkey (packBytes signingRoot) (signed.signature (Nat.lt_of_not_le pq))
+  ensure (valid = true)
     (.invalidHeaderSignature signed.message.proposerIndex signingRoot)
 
 /-- The state after a proposer slashing. -/
 def processProposerSlashing (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset fork) (slashing : ProposerSlashing) :
+    (state : BeaconState preset fork) (slashing : ProposerSlashing fork) :
     Except TransitionError (BeaconState preset fork) := do
   let header1 := slashing.signedHeader1.message
   let header2 := slashing.signedHeader2.message
@@ -251,11 +289,14 @@ def verifyBlockSignature (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (signed : SignedBeaconBlock preset fork) :
     Except TransitionError Bool := do
   -- The key of the proposer that the block names, and the domain of proposers at the current epoch.
-  let proposer ← liftAccessor (getValidator state signed.message.proposerIndex)
   let domain ← liftAccessor (getDomain config state DOMAIN_BEACON_PROPOSER)
   -- The signature of the block verifies under that key.
   let signingRoot ← liftSsz (computeSigningRoot signed.message domain)
-  return checks.verify proposer.pubkey (packBytes signingRoot)
-    signed.signature
+  if pq : .pq ≤ fork then
+    return checks.xmssVerify (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq)
+      signed.message.proposerIndex) signingRoot (signed.xmssSignature pq)
+  else
+    let proposer ← liftAccessor (getValidator state signed.message.proposerIndex)
+    return checks.verify proposer.pubkey (packBytes signingRoot) (signed.signature (Nat.lt_of_not_le pq))
 
 end EthLib.Consensus
