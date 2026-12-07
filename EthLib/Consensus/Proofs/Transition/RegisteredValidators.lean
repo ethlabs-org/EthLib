@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.PqRegistrations
+public import EthLib.Consensus.Proofs.Transition.SlashedExit
 public import EthLib.Consensus.Transition.Upgrade
 import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.Upgrade
@@ -46,5 +47,20 @@ theorem queueConsolidation_registeredEligible {electra : .pectra ≤ fork}
   apply getValidator_eq_ok_iff.mp
   rw [getValidator_setValidator_of_ne run.writtenOk (by simpa using other)]
   exact getValidator_eq_ok_iff.mpr found
+
+/-- From genesis, a validator with no assigned exit cannot withdraw and has not been slashed. -/
+theorem Run.unassignedExit {g x : ForkedBeaconState preset} {checks : SignatureChecks}
+    (run : Run config checks g x) (genesis : Genesis config checks g)
+    (caps : CapOrder preset) (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    {i : Nat} {v : Validator} (found : x.state.validators.data[i]? = some v)
+    (unassigned : v.exitEpoch = FAR_FUTURE_EPOCH) :
+    v.withdrawableEpoch = FAR_FUTURE_EPOCH ∧ v.slashed = false := by
+  have ordered := run.exitWithdrawableOrder genesis v (Array.mem_of_getElem? found)
+  rw [unassigned] at ordered
+  refine ⟨UInt64.le_antisymm ?_ ordered, ?_⟩
+  · exact UInt64.le_iff_toNat_le.mpr (Nat.le_pred_of_lt v.withdrawableEpoch.toNat_lt)
+  · cases flag : v.slashed with
+    | false => rfl
+    | true => exact (run_slashed_exit_assigned run genesis caps delay i v found flag unassigned).elim
 
 end EthLib.Consensus
