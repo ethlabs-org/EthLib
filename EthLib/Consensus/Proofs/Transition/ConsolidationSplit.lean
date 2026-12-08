@@ -8,6 +8,7 @@ import EthLib.Consensus.Proofs.Transition.Upgrade
 import EthLib.Consensus.Proofs.Transition.UpgradePq
 import EthLib.Consensus.Proofs.Transition.ForkBoundary
 import Batteries.Data.UInt
+import Mathlib.Tactic.Ring
 
 /-!
 # Proofs: a run from genesis, split where it crosses into PQ
@@ -293,6 +294,84 @@ theorem Run.split_ne_farAt {budget epochCharge : Nat}
   refine ⟨eligible, upper, fun far => ?_⟩
   rw [far] at upper
   unfold runCeiling at below
+  omega
+
+/-! ## One block per slot along a run
+
+`Trace` proves it for `Run.blockCount`, which counts the same block steps as `Run.blocks`. -/
+
+/-- The run bound's block count is the trace's block count. -/
+theorem Run.blocks_eq_blockCount {x : ForkedBeaconState preset} :
+    {y : ForkedBeaconState preset} → (run : Run config checks x y) → run.blocks = run.blockCount
+  | _, .nil => rfl
+  | _, .snoc pre (.slot _) => Run.blocks_eq_blockCount pre
+  | _, .snoc pre (.block ..) => congrArg (· + 1) (Run.blocks_eq_blockCount pre)
+
+/-- A run holds at most `SLOTS_PER_EPOCH` blocks for each epoch it touches. -/
+theorem Run.blocks_le_epochs {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) :
+    run.blocks ≤ (epochOf y + 1 - epochOf x) * preset.SLOTS_PER_EPOCH.toNat := by
+  rw [Run.blocks_eq_blockCount]
+  exact run.blockCount_le_epochs positive
+
+/-! ## Room for the next epoch under an exit ceiling that rises by a fixed step
+
+`RunBounded` asks, from PQ, that the consolidation cursor plus one epoch's charge fit the next exit
+ceiling. A run charge gives it when one epoch's charges, plus one for the first epoch, fit the
+step. -/
+
+/-- From a run charge with block charge `B`, the cursor plus one epoch's charge fits the ceiling one
+epoch later, when `c + SLOTS_PER_EPOCH · B + 1 ≤ step`.
+
+The anchor's queue end and first epoch fit its ceiling. The ceiling rises by `step` per epoch. -/
+theorem room_of_charged {c B blocks ceiling step e₀ : Nat} {a y : ForkedBeaconState preset}
+    (epochs : epochOf a ≤ epochOf y)
+    (upper : queueEnd y ≤ max (queueEnd a) (epochOf y + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) +
+      blocks * B + c * (epochOf y - epochOf a))
+    (slots : blocks ≤ (epochOf y + 1 - epochOf a) * preset.SLOTS_PER_EPOCH.toNat)
+    (anchorEnd : queueEnd a ≤ ceiling + e₀ * step)
+    (anchorFirst : epochOf a + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ ceiling + e₀ * step)
+    (dominated : c + preset.SLOTS_PER_EPOCH.toNat * B + 1 ≤ step) :
+    max (queueEnd y) (epochOf y + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) + c ≤
+      ceiling + (e₀ + (epochOf y - epochOf a) + 1) * step := by
+  generalize hΔ : epochOf y - epochOf a = Δ at upper ⊢
+  have span : epochOf y + 1 - epochOf a = Δ + 1 := by omega
+  rw [span] at slots
+  have blocked : blocks * B ≤ (Δ + 1) * (preset.SLOTS_PER_EPOCH.toNat * B) := by
+    rw [← Nat.mul_assoc]; exact Nat.mul_le_mul_right _ slots
+  have scaled := Nat.mul_le_mul_left (Δ + 1) dominated
+  have expand : (Δ + 1) * (c + preset.SLOTS_PER_EPOCH.toNat * B + 1) =
+      c * Δ + c + (Δ + 1) * (preset.SLOTS_PER_EPOCH.toNat * B) + Δ + 1 := by ring
+  have split : (e₀ + Δ + 1) * step = e₀ * step + (Δ + 1) * step := by ring
+  rw [split]
+  omega
+
+/-- The same, read from `RunCharged` and the run's block count. -/
+theorem RunCharged.room {c ceiling step e₀ : Nat} {a y : ForkedBeaconState preset}
+    (run : Run config checks a y) (charged : RunCharged c run.blocks a y)
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    (anchorEnd : queueEnd a ≤ ceiling + e₀ * step)
+    (anchorFirst : epochOf a + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ ceiling + e₀ * step)
+    (dominated : c + preset.SLOTS_PER_EPOCH.toNat * blockCharge preset + 1 ≤ step) :
+    max (queueEnd y) (epochOf y + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) + c ≤
+      ceiling + (e₀ + (epochOf y - epochOf a) + 1) * step :=
+  room_of_charged charged.epochs charged.upper (run.blocks_le_epochs positive) anchorEnd
+    anchorFirst dominated
+
+/-- Control: the premises of `room_of_charged` with `c + SLOTS_PER_EPOCH · B ≤ step` in place of
+`… + 1 ≤ step` do not give the room.
+
+With no charge and no step, the anchor at its ceiling and the queue end at the first epoch, the
+first epoch rises by one in one epoch and leaves the ceiling. -/
+theorem room_needs_one :
+    ¬ ∀ (msl ceiling step c B S blocks e₀ fa fy qa qy : Nat), fa ≤ fy →
+      qy ≤ max qa (fy + 1 + msl) + blocks * B + c * (fy - fa) →
+      blocks ≤ (fy + 1 - fa) * S → qa ≤ ceiling + e₀ * step →
+      fa + 1 + msl ≤ ceiling + e₀ * step → c + S * B ≤ step →
+      max qy (fy + 1 + msl) + c ≤ ceiling + (e₀ + (fy - fa) + 1) * step := by
+  intro all
+  have := all 0 1 0 0 0 0 0 0 0 1 0 2 (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide)
   omega
 
 end EthLib.Consensus
