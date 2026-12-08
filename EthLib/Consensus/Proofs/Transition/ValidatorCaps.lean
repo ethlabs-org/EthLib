@@ -70,7 +70,7 @@ theorem processEpoch_validatorCap_mono {f : Fork} {s t : BeaconState preset f}
 
 /-- The cap at an existing index cannot decrease in a proposer slashing. -/
 theorem processProposerSlashing_validatorCap_mono {f : Fork} {s t : BeaconState preset f}
-    {slashing : ProposerSlashing}
+    {slashing : ProposerSlashing f}
     (ok : processProposerSlashing config checks s slashing = .ok t)
     (i : Nat) (v : Validator) (found : s.validators.data[i]? = some v) :
     ∃ w, t.validators.data[i]? = some w ∧
@@ -170,7 +170,7 @@ theorem upgradeNext_capped {s : ForkedBeaconState preset}
     (caps : CapOrder preset)
     (ok : upgradeNext config checks s = .ok t) (capped : EffectiveBalancesCapped s.state) :
     EffectiveBalancesCapped t.val.state :=
-  (CapStep.upgrade caps ok).1.capped capped
+  CapStep.upgrade_capped caps ok capped
 
 /-- The epoch prefix before payments preserves effective-balance caps. -/
 theorem capped_epochBeforePayments

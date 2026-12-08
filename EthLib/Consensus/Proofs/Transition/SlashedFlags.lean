@@ -88,6 +88,12 @@ private theorem slashFlags_epochLaws :
   syncCommittees _ _ _ := slashFlags_of_validators
   proposerLookahead _ _ := slashFlags_of_validators
   ptcWindow _ _ := slashFlags_of_validators
+  -- From PQ, booking churn writes only the two consolidation fields.
+  bookConsolidation _ _ _ _ _ _ _ _ _ _ := slashFlags_of_validators
+  -- From PQ, the expiry writes only the preregistrations.
+  preregistrationExpiry _ _ := slashFlags_of_validators
+  -- From PQ, registering the key of a deposit writes only the PQ registrations.
+  registerDepositIdentity _ _ _ _ _ _ _ := slashFlags_of_validators
 
 /-- Every stage in the shared epoch schedule preserves the default-false slashing flag. -/
 private theorem slashFlags_processEpoch {config : Config} {checks : SignatureChecks}
@@ -104,7 +110,7 @@ private theorem slashFlags_processEpoch {config : Config} {checks : SignatureChe
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · exact slashFlags_epochLaws.processPendingDeposits edge
+    · exact slashFlags_epochLaws.processPendingDepositsAtFork edge
     · exact edge ▸ fun _ => rfl
   case effectiveBalances => exact slashFlags_epochLaws.processEffectiveBalanceUpdates edge
   all_goals
