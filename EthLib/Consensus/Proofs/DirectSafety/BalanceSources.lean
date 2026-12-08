@@ -6,6 +6,7 @@ public import EthLib.Consensus.Proofs.Transition.EpochPending
 public import EthLib.Consensus.Proofs.Transition.Requests
 public import Mathlib.Algebra.Order.BigOperators.Group.Finset
 public import Mathlib.Algebra.BigOperators.Group.Finset.Piecewise
+import EthLib.Consensus.Proofs.Transition.ActiveKept
 import Batteries.Data.UInt
 
 /-!
@@ -771,6 +772,11 @@ private theorem frozen_raise_active {fork : Fork} {pq : .pq ≤ fork} {index : V
     simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set]
     exact Array.getElem?_set_ne inside (Ne.symm same)
 
+/-- Every active, unslashed validator cannot withdraw in the next epoch. -/
+def ActiveNotWithdrawable {fork : Fork} (s : BeaconState preset fork) : Prop :=
+  ∀ v ∈ s.validators.data, v.slashed = false →
+    isActiveValidator v (getCurrentEpoch s) = true → getCurrentEpoch s + 1 < v.withdrawableEpoch
+
 /-- The pass moves at most the effective balance of each consumed, unslashed source.
 
 Its credits and its debits are each at most that amount.
@@ -779,10 +785,7 @@ From PQ every active, unslashed validator must not be able to withdraw in the ne
 
 The frozen raise then reaches no source that the pass consumes. -/
 theorem consolidation_transfer_bound {fork : Fork} (s t : BeaconState preset fork)
-    (electra : .pectra ≤ fork)
-    (settled : .pq ≤ fork → ∀ v ∈ s.validators.data, v.slashed = false →
-      isActiveValidator v (getCurrentEpoch s) = true →
-      getCurrentEpoch s + 1 < v.withdrawableEpoch)
+    (electra : .pectra ≤ fork) (settled : .pq ≤ fork → ActiveNotWithdrawable s)
     (ok : processPendingConsolidations s electra = .ok t) :
     balanceCredits s t ≤ consumedConsolidations s t electra ∧
     balanceDebits s t ≤ consumedConsolidations s t electra := by
@@ -922,6 +925,284 @@ theorem consolidation_transfer_bound {fork : Fork} (s t : BeaconState preset for
       using facts.2.2.1
   · simpa only [consumedConsolidations, count, balanceDebits, actualBalanceAt, balances]
       using facts.2.2.2
+
+/-! ## Validators that cannot withdraw yet, through the stages of an epoch
+
+From PQ the registry updates and the pending deposits keep `ActiveNotWithdrawable`.
+
+An ejected validator waits a positive withdrawal delay after an exit past the current epoch.
+
+Every other validator that these stages write is unchanged in its epochs, or is not active. -/
+
+/-- A validator that is active and unslashed in an epoch cannot withdraw in the next epoch. -/
+private abbrev Settled (epoch : Epoch) (v : Validator) : Prop :=
+  v.slashed = false → isActiveValidator v epoch = true → epoch + 1 < v.withdrawableEpoch
+
+/-- A step keeps the slot, and keeps `ActiveNotWithdrawable`. -/
+private def SettledKept {fork : Fork} (a b : BeaconState preset fork) : Prop :=
+  b.slot = a.slot ∧ (ActiveNotWithdrawable a → ActiveNotWithdrawable b)
+
+private theorem SettledKept.refl {fork : Fork} (a : BeaconState preset fork) : SettledKept a a :=
+  ⟨rfl, id⟩
+
+private theorem SettledKept.trans {fork : Fork} {a b c : BeaconState preset fork}
+    (one : SettledKept a b) (two : SettledKept b c) : SettledKept a c :=
+  ⟨two.1.trans one.1, two.2 ∘ one.2⟩
+
+/-- A step keeps the order when it keeps the slot and settles each validator that it leaves.
+
+It may assume that the validator at the same index before was settled. -/
+private theorem SettledKept.of_each {fork : Fork} {a b : BeaconState preset fork}
+    (slot : b.slot = a.slot)
+    (each : ∀ (i : Nat) (w : Validator), b.validators.data[i]? = some w →
+      (∀ v, a.validators.data[i]? = some v → Settled (getCurrentEpoch a) v) →
+      Settled (getCurrentEpoch a) w) :
+    SettledKept a b := by
+  refine ⟨slot, fun held w member => ?_⟩
+  have epoch : getCurrentEpoch b = getCurrentEpoch a := by simp only [getCurrentEpoch, slot]
+  obtain ⟨i, inside, read⟩ := Array.mem_iff_getElem.mp member
+  rw [epoch]
+  exact each i w (by simp [← read, inside]) fun v found => held v (Array.mem_of_getElem? found)
+
+private theorem SettledKept.of_validators {fork : Fork} {a b : BeaconState preset fork}
+    (validators : b.validators.data = a.validators.data) (slot : b.slot = a.slot) :
+    SettledKept a b :=
+  .of_each slot fun _ w read before => before w (validators ▸ read)
+
+/-- A write of one validator keeps the order when the written validator is settled.
+
+It may assume that the validator it replaces was settled. -/
+private theorem SettledKept.put {fork : Fork} {a : BeaconState preset fork} {j : Nat}
+    (inside : j < a.validators.data.size) {w : Validator}
+    (settled : (∀ v, a.validators.data[j]? = some v → Settled (getCurrentEpoch a) v) →
+      Settled (getCurrentEpoch a) w) :
+    SettledKept a (a.putValidator j inside w) := by
+  refine .of_each rfl fun i x read before => ?_
+  by_cases same : i = j
+  · subst same
+    have : x = w := by
+      simpa [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set, inside] using
+        read.symm
+    subst this
+    exact settled before
+  · refine before x ?_
+    simpa [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      Array.getElem?_set, Ne.symm same] using read
+
+/-- A validator with no activation epoch is active in no epoch. -/
+private theorem settled_of_far {v : Validator} (far : v.activationEpoch = FAR_FUTURE_EPOCH)
+    (epoch : Epoch) : Settled epoch v := by
+  intro _ active
+  have high := v.exitEpoch.toNat_lt
+  have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  simp only [isActiveValidator, far, Bool.and_eq_true, decide_eq_true_eq,
+    UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt] at active
+  omega
+
+/-- A validator whose activation epoch is after an epoch is not active in it. -/
+private theorem settled_of_late {v : Validator} {epoch : Epoch}
+    (late : epoch.toNat < v.activationEpoch.toNat) : Settled epoch v := by
+  intro _ active
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq,
+    UInt64.le_iff_toNat_le] at active
+  omega
+
+/-- A validator that exits at an epoch is not active in it. -/
+private theorem settled_of_exit {v : Validator} {epoch : Epoch} (exit : v.exitEpoch = epoch) :
+    Settled epoch v := by
+  intro _ active
+  simp only [isActiveValidator, exit, Bool.and_eq_true, decide_eq_true_eq,
+    UInt64.lt_irrefl, and_false] at active
+
+/-- From PQ, a seat booking keeps the order: it books an activation after the current epoch. -/
+private theorem settledKept_seatBooked {fork : Fork} {a b : BeaconState preset fork}
+    (booked : SeatBooked ((getCurrentEpoch a).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) a b) :
+    SettledKept a b := by
+  refine .of_each booked.1 fun i w read before => ?_
+  have inside : i < a.validators.data.size := by
+    have := (Array.getElem?_eq_some_iff.mp read).1
+    have := booked.2.1
+    omega
+  obtain ⟨v, found, rest, activation⟩ :=
+    booked.2.2 i (a.validators.data[i]) (Array.getElem?_eq_getElem inside)
+  rw [read, Option.some.injEq] at found
+  subst found
+  rcases activation with same | ⟨-, late⟩
+  · rw [← same] at rest
+    have equal : w = a.validators.data[i] := by
+      cases w
+      exact rest
+    rw [equal]
+    exact before _ (Array.getElem?_eq_getElem inside)
+  · exact settled_of_late (by omega)
+
+/-- From PQ, joining the attesting set keeps the order. -/
+private theorem settledKept_moveToAttestingSet {fork : Fork} {pq : .pq ≤ fork}
+    {a b : BeaconState preset fork} {index : ValidatorIndex} {balance : Gwei} {epoch : Epoch}
+    (computed : moveToAttestingSet config a pq index balance = .ok (b, epoch)) :
+    SettledKept a b := by
+  obtain ⟨low, slot, size, each⟩ := moveToAttestingSet_activation computed
+  exact settledKept_seatBooked ⟨slot, size, fun i v read => by
+    obtain ⟨w, later, rest, activation⟩ := each i v read
+    exact ⟨w, later, rest, activation.imp_right fun ⟨far, eq⟩ => ⟨far, eq ▸ low⟩⟩⟩
+
+/-- An update of one registry entry keeps the order, from PQ.
+
+It queues a validator for activation, which keeps its epochs, or it ejects an active one.
+
+An ejected validator exits after the current epoch, and can withdraw a positive delay later. -/
+private theorem settledKept_updateRegistryEntryElectra {fork : Fork} (pq : .pq ≤ fork)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    {a b : BeaconState preset fork} {position : Nat}
+    (computed : updateRegistryEntryElectra config 0 a position = .ok b) : SettledKept a b := by
+  unfold updateRegistryEntryElectra at computed
+  simp only [bind_ok_iff, liftAccessor_ok] at computed
+  obtain ⟨v, found, computed⟩ := computed
+  have present := getValidatorAt_eq_ok_iff.mp found
+  split at computed
+  · simp only [bind_ok_iff, liftAccessor_ok] at computed
+    obtain ⟨_, _, set⟩ := computed
+    obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
+    exact .put inside fun before => before v present
+  split at computed
+  · simp only [bind_ok_iff, liftAccessor_ok] at computed
+    obtain ⟨index, indexOk, exitOk⟩ := computed
+    have slot := (activeStep_initiateValidatorExit exitOk).1
+    obtain ⟨read, readOk, ⟨-, rfl⟩ | ⟨-, queued, exitEpoch, withdrawableEpoch, queue, summed,
+      set⟩⟩ := initiateValidatorExit_ok exitOk
+    · exact .refl _
+    obtain ⟨inside, rfl⟩ := setValidator_ok set
+    have same := (exitQueue_validators_removed queue).1
+    have queuedSlot : queued.slot = a.slot := by
+      simpa [BeaconState.putValidator] using slot
+    have epoch : getCurrentEpoch queued = getCurrentEpoch a := by
+      simp only [getCurrentEpoch, queuedSlot]
+    refine ⟨slot, fun held => ?_⟩
+    have frame : SettledKept queued (queued.putValidator index.toNat inside
+        { read with exitEpoch, withdrawableEpoch }) := .put inside fun _ _ active => by
+      -- The exit comes after the current epoch, and the withdrawal a positive delay after it.
+      have sum := (addChecked_ok_iff.mp summed).2
+      have bound := withdrawableEpoch.toNat_lt
+      have exitBound := exitEpoch.toNat_lt
+      have one : (1 : UInt64).toNat = 1 := rfl
+      simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq,
+        UInt64.lt_iff_toNat_lt] at active
+      rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)]
+      simp only [UInt64.toNat_one]
+      omega
+    refine frame.2 fun w member unslashed active => ?_
+    rw [same] at member
+    rw [epoch]
+    exact held w member unslashed (epoch ▸ active)
+  split at computed
+  · rename_i chosen
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at chosen
+    exact absurd chosen.1 (Nat.not_lt_of_le pq)
+  · cases computed
+    exact .refl _
+
+/-- From PQ, the registry updates keep `ActiveNotWithdrawable` when the delay is positive.
+
+The pruning writes only the records.
+
+The seat pass books activations after the current epoch.
+
+The unseated entrants that exit were never activated. -/
+theorem activeNotWithdrawable_processRegistryUpdates {fork : Fork} (pq : .pq ≤ fork)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    {a b : BeaconState preset fork} (computed : processRegistryUpdates config a = .ok b) :
+    b.slot = a.slot ∧ (ActiveNotWithdrawable a → ActiveNotWithdrawable b) := by
+  unfold processRegistryUpdates at computed
+  simp only [pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok] at computed
+  obtain ⟨pruned, pruneOk, updated, passOk, seated, seatOk, exitOk⟩ := computed
+  have prune : SettledKept a pruned := by
+    unfold pruneAttesterRecords at pruneOk
+    obtain ⟨_, _, done⟩ := bind_ok_iff.mp pruneOk
+    simp only [pure, Except.pure, Except.ok.injEq] at done
+    subst done
+    exact .of_validators rfl rfl
+  have pass : SettledKept pruned updated :=
+    foldlM_ok_invariant (SettledKept pruned)
+      (fun _ _ _ held step => held.trans (settledKept_updateRegistryEntryElectra pq delay step))
+      (.refl _) passOk
+  have unseated : SettledKept seated b := by
+    have exits := exitUnseatedEntrants_unactivated exitOk
+    refine .of_each (mutatorEpochFrameLaws.exitUnseatedEntrants exitOk).slot
+      fun i w read before => ?_
+    have inside : i < seated.validators.data.size := by
+      have := (Array.getElem?_eq_some_iff.mp read).1
+      have := exits.1
+      omega
+    obtain ⟨x, later, activation, rest⟩ :=
+      exits.2 i (seated.validators.data[i]) (Array.getElem?_eq_getElem inside)
+    rw [read, Option.some.injEq] at later
+    subst later
+    rcases rest with same | ⟨far, -⟩
+    · rw [same]
+      exact before _ (Array.getElem?_eq_getElem inside)
+    · exact settled_of_far (activation.trans far) _
+  exact (prune.trans (pass.trans ((settledKept_seatBooked
+    (processSeatUpdates_seatBooked seatOk)).trans unseated)))
+
+/-- From PQ, a pending deposit keeps the order.
+
+A top-up credits a balance and may book a seat, and a new validator is not yet active. -/
+private theorem settledKept_applyPendingDepositPq {fork : Fork} {pq : .pq ≤ fork}
+    {deposit : PendingDeposit} {a b : BeaconState preset fork}
+    (computed : applyPendingDepositPq config checks a pq deposit = .ok b) : SettledKept a b := by
+  unfold applyPendingDepositPq at computed
+  dsimp only at computed
+  split at computed
+  · simp only [bind_ok_iff, liftAccessor_ok] at computed
+    obtain ⟨_, _, top⟩ := computed
+    exact applyTopUp_of SettledKept SettledKept.refl (fun one two => one.trans two)
+      (fun raise => .of_validators (by rw [increaseBalance_validators raise])
+        (by obtain ⟨_, set⟩ := increaseBalance_ok raise; exact setBalance_slot set))
+      (fun move => settledKept_moveToAttestingSet move)
+      (fun _ _ => .of_validators rfl rfl) top
+  obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp computed
+  cases creates
+  · cases rest
+    exact .refl _
+  simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
+  obtain ⟨index, indexOk, added, add, v, found, branch⟩ := rest
+  have pushed := addValidatorToRegistry_validators_eq_push add
+  have addedSlot := (activeStep_addValidatorToRegistry add).1
+  -- The new validator has no activation epoch, so it is active in no epoch.
+  have grown : SettledKept a added := by
+    refine .of_each addedSlot fun i w read before => ?_
+    rw [pushed, Array.getElem?_push] at read
+    split at read
+    · rw [Option.some.injEq] at read
+      subst read
+      exact settled_of_far rfl _
+    · exact before w read
+  have far : v.activationEpoch = FAR_FUTURE_EPOCH := by
+    have read := getValidator_eq_ok_iff.mp found
+    rw [pushed, (getIndexForNewValidator_ok_iff.mp indexOk).2] at read
+    simp only [Array.getElem?_push_size, Option.some.injEq] at read
+    rw [← read]
+    rfl
+  refine grown.trans ?_
+  split at branch
+  · simp only [pure, Except.pure, Except.ok.injEq] at branch
+    subst branch
+    exact .of_validators rfl rfl
+  simp only [bind_ok_iff, liftAccessor_ok] at branch
+  obtain ⟨_, _, set⟩ := branch
+  obtain ⟨inside, rfl⟩ := setValidator_ok set
+  exact .put inside fun _ => settled_of_far (by exact far) _
+
+/-- From PQ, the pending deposits keep `ActiveNotWithdrawable`. -/
+theorem activeNotWithdrawable_processPendingDepositsAtFork {fork : Fork} (pq : .pq ≤ fork)
+    {electra : .pectra ≤ fork} {a b : BeaconState preset fork}
+    (computed : processPendingDepositsAtFork config checks a electra = .ok b) :
+    b.slot = a.slot ∧ (ActiveNotWithdrawable a → ActiveNotWithdrawable b) := by
+  simp only [processPendingDepositsAtFork, pq, ↓reduceDIte] at computed
+  exact processPendingDeposits_of (applyOne := fun s => applyPendingDepositPq config checks s pq)
+    SettledKept SettledKept.refl (fun one two => one.trans two)
+    (fun step => settledKept_applyPendingDepositPq step)
+    (fun _ _ _ => .of_validators rfl rfl) computed
 
 /-- Withdrawals debit at most their amounts, and credit nothing.
 
