@@ -866,21 +866,21 @@ From PQ, a full exit of a reserve validator may instead take its fast exit. -/
 theorem withdrawalRequest_cases {fork : Fork} {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) :
-    t = s ∨ (∃ index validator, WithdrawalAccepted config s request index validator ∧
+    t = s ∨ (.pq ≤ fork ∧
+        ∃ index, PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH s index = .ok (t, true)) ∨
+      (∃ index validator, WithdrawalAccepted config s request index validator ∧
         initiateValidatorExit config s index = .ok t) ∨
-      (∃ index validator owed, WithdrawalAccepted config s request index validator ∧
-        requestPartialWithdrawal config s electra index validator request.amount owed = .ok t) ∨
-      ∃ index, .pq ≤ fork ∧
-        PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH s index = .ok (t, true) := by
+      ∃ index validator owed, WithdrawalAccepted config s request index validator ∧
+        requestPartialWithdrawal config s electra index validator request.amount owed = .ok t := by
   have reserved {index : ValidatorIndex} {result : BeaconState preset fork × Bool}
       {full : Bool} (pq : (decide (.pq ≤ fork) && full) = true)
       (reserve : liftAccessor (PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH s index) =
         .ok result) (exited : result.2 = true) :
-      ∃ index, .pq ≤ fork ∧
+      .pq ≤ fork ∧ ∃ index,
         PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH s index = .ok (result.1, true) := by
     obtain ⟨_, _⟩ := result
     subst exited
-    exact ⟨index, by simpa using (Bool.and_eq_true_iff.mp pq).1, liftAccessor_ok.mp reserve⟩
+    exact ⟨by simpa using (Bool.and_eq_true_iff.mp pq).1, index, liftAccessor_ok.mp reserve⟩
   have accepted {position : Fin s.validators.data.size} {index : ValidatorIndex}
       (located : findValidatorByPubkey s request.validatorPubkey = some position)
       (checked : liftAccessor (liftArith (ofNatChecked position.val)) = .ok index)
@@ -899,15 +899,15 @@ theorem withdrawalRequest_cases {fork : Fork} {s t : BeaconState preset fork}
   all_goals try first
     | (cases ok; exact .inl rfl)
     | (cases ok; done)
-    | (cases ok; exact .inr (.inr (.inr (reserved ‹_› ‹_› ‹_›))))
+    | (cases ok; exact .inr (.inl (reserved ‹_› ‹_› ‹_›)))
   all_goals subst_vars
   -- The checks before the exit are found by their exact form, since several conjunctions remain.
   all_goals
     have found := accepted (by with_reducible assumption) (by with_reducible assumption)
       (by with_reducible assumption) (by with_reducible assumption)
     first
-      | exact .inr (.inl ⟨_, _, found, liftAccessor_ok.mp ok⟩)
-      | exact .inr (.inr (.inl ⟨_, _, _, found, ok⟩))
+      | exact .inr (.inr (.inl ⟨_, _, found, liftAccessor_ok.mp ok⟩))
+      | exact .inr (.inr (.inr ⟨_, _, _, found, ok⟩))
 
 /-- Consolidation requests either do nothing, switch to compounding, or queue an accepted source. -/
 theorem consolidationRequest_cases {fork : Fork} {s t : BeaconState preset fork}
