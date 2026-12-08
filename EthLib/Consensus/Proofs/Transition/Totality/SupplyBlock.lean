@@ -301,25 +301,7 @@ private theorem fixed_partialWithdrawal {s t : BeaconState preset fork}
   · cases ok
     exact Fixed.refl _
 
-/-- From PQ, an exit of a reserve validator writes only that validator. -/
-private theorem fixed_reserveExit {s t : BeaconState preset fork} {forkEpoch : Epoch}
-    {index : ValidatorIndex} {exited : Bool}
-    (ok : PqDeposits.initiateReserveExit forkEpoch s index = .ok (t, exited)) : Fixed s t := by
-  unfold PqDeposits.initiateReserveExit at ok
-  obtain ⟨_, _, ok⟩ := bind_ok_iff.mp ok
-  dsimp only at ok
-  split at ok
-  · simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
-      Prod.mk.injEq] at ok
-    obtain ⟨_, _, _, set, rfl, _⟩ := ok
-    exact fixed_setValidator set
-  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
-    obtain ⟨rfl, _⟩ := ok
-    exact Fixed.refl _
-
-/-- A withdrawal request exits a validator or queues a partial withdrawal, at every fork.
-
-From PQ a full exit request can exit a reserve validator instead. -/
+/-- A withdrawal request exits a validator or queues a partial withdrawal, at every fork. -/
 private theorem fixed_withdrawalRequest {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) : Fixed s t := by
@@ -331,9 +313,6 @@ private theorem fixed_withdrawalRequest {s t : BeaconState preset fork}
     | (cases ok; exact Fixed.refl _)
     | exact fixed_exit (liftAccessor_ok.mp ok)
     | exact fixed_partialWithdrawal ok
-    | cases ok
-      rename_i ran _
-      exact fixed_reserveExit (liftAccessor_ok.mp ran)
 
 private theorem fixed_queueConsolidation {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {sourceIndex targetIndex : ValidatorIndex} {source : Validator}
@@ -784,14 +763,12 @@ private theorem Calm.trans {a b c : BeaconState preset fork} (one : Calm a b) (t
 private theorem Fixed.calm {a b : BeaconState preset fork} (fixed : Fixed a b) : Calm a b :=
   ⟨fixed.rise, fixed.2.2.2⟩
 
-/-- From PQ, a voluntary exit request exits a validator or a reserve validator, or does nothing.
--/
+/-- From PQ, a voluntary exit request exits a validator or does nothing. -/
 private theorem fixed_voluntaryExitRequest {s t : BeaconState preset fork} {pq : .pq ≤ fork}
     {request : VoluntaryExitRequest}
     (ok : processVoluntaryExitRequest config s pq request = .ok t) : Fixed s t := by
-  rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, fast⟩ | ⟨_, exited⟩
+  rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
   · exact Fixed.refl _
-  · exact fixed_reserveExit fast
   · exact fixed_exit exited
 
 /-- From PQ, a preregistration request writes only the preregistrations. -/
@@ -1198,12 +1175,14 @@ The position reads the base reward per increment of the state before the block. 
 private theorem based_of_block (altair : .altair ≤ fork) {first state : BeaconState preset fork}
     (same : getBaseRewardTotal config first = getBaseRewardTotal config state) :
     ∀ (s : BeaconState preset fork) read index base, s.validators = first.validators →
-      s.slot = first.slot → getBaseRewardTotal config s = .ok read →
+      s.attesterRecords = first.attesterRecords → s.slot = first.slot →
+      getBaseRewardTotal config s = .ok read →
       getBaseReward s read index = .ok base →
         base.toNat ≤ baseAt first (blockPerIncrement preset config state) index.toNat :=
-  fun _ _ _ _ validators slot readOk ok =>
+  fun _ _ _ _ validators records slot readOk ok =>
     baseAt_of_block altair validators
-      ((getBaseRewardTotal_congr validators (by simp only [getCurrentEpoch, slot])).trans same)
+      ((getBaseRewardTotal_congr validators (congrFun records)
+        (by simp only [getCurrentEpoch, slot])).trans same)
       readOk ok
 
 /-- Writing the flags of one position moves the flag sum by the change at that position. -/
@@ -1658,12 +1637,13 @@ private theorem rise_operations {input last : BeaconState preset fork}
   exact depositsTail.trans <| (Tail.foldlM (fun _ _ _ ok => exitTail ok) exitsOk).trans <|
     changesTail.trans requestsTail
 
-/-- Along the attestations, the registry and the slot stay, and the flag sums only grow.
+/-- Along the attestations, the registry, the attester records and the slot stay.
 
-The supply rises by at most the rise of the flag sums over 448. -/
+The flag sums only grow, and the supply rises by at most the rise of the flag sums over 448. -/
 private def VotesKept (altair : .altair ≤ fork) (first : BeaconState preset fork)
     (perIncrement : Nat) (b : BeaconState preset fork) : Prop :=
-  b.validators = first.validators ∧ b.slot = first.slot ∧
+  b.validators = first.validators ∧ b.attesterRecords = first.attesterRecords ∧
+    b.slot = first.slot ∧
     potential altair first perIncrement first ≤ potential altair first perIncrement b ∧
     Rise ((potential altair first perIncrement b - potential altair first perIncrement first) /
       448) first b
@@ -1692,7 +1672,8 @@ private theorem rise_attestations (altair : .altair ≤ fork)
     {first attested : BeaconState preset fork}
     {perIncrement : Nat}
     (based : ∀ (s : BeaconState preset fork) read index base, s.validators = first.validators →
-      s.slot = first.slot → getBaseRewardTotal config s = .ok read →
+      s.attesterRecords = first.attesterRecords → s.slot = first.slot →
+      getBaseRewardTotal config s = .ok read →
       getBaseReward s read index = .ok base → base.toNat ≤ baseAt first perIncrement index.toNat)
     {parentSlot : Slot} {attestations : List (Attestation preset fork)}
     (attestedOk :
@@ -1707,9 +1688,10 @@ private theorem rise_attestations (altair : .altair ≤ fork)
       VotesKept altair first perIncrement b →
       processAttestation config checks b parentSlot attestation = .ok c →
       VotesKept altair first perIncrement c := by
-    intro b attestation c ⟨validators, slot, low, rise⟩ ok
-    obtain ⟨up, stepRise⟩ := rise_attestation altair (based b · · · validators slot) ok
+    intro b attestation c ⟨validators, records, slot, low, rise⟩ ok
+    obtain ⟨up, stepRise⟩ := rise_attestation altair (based b · · · validators records slot) ok
     refine ⟨(processAttestation_registry ok).1.trans validators,
+      (attesterRecords_processAttestation ok).trans records,
       (frame_processAttestation ok).slot.trans slot, Nat.le_trans low up,
       (rise.trans stepRise).mono ?_⟩
     generalize potential altair first perIncrement first = x at low up ⊢
@@ -1719,8 +1701,8 @@ private theorem rise_attestations (altair : .altair ≤ fork)
     have sum : y - x + (z - y) = z - x := by omega
     rw [sum] at floors
     exact floors
-  obtain ⟨validators, -, grown, rise⟩ := foldlM_ok_invariant _ step
-    ⟨rfl, rfl, Nat.le_refl _, by simpa using Rise.refl first⟩ attestedOk
+  obtain ⟨validators, -, -, grown, rise⟩ := foldlM_ok_invariant _ step
+    ⟨rfl, rfl, rfl, Nat.le_refl _, by simpa using Rise.refl first⟩ attestedOk
   exact ⟨validators, grown, rise⟩
 
 /-- The reward of a sync committee member that signs, at a total and a base reward per increment.
@@ -1930,7 +1912,8 @@ private theorem attestation_weights (altair : .altair ≤ fork)
     {perIncrement : Nat}
     (steady : Steady state first) (flags : ParticipationKept state first)
     (based : ∀ (s : BeaconState preset fork) read index base, s.validators = first.validators →
-      s.slot = first.slot → getBaseRewardTotal config s = .ok read →
+      s.attesterRecords = first.attesterRecords → s.slot = first.slot →
+      getBaseRewardTotal config s = .ok read →
       getBaseReward s read index = .ok base → base.toNat ≤ baseAt first perIncrement index.toNat)
     (attestedOk : block.body.attestations.data.toList.foldlM
       (processAttestation config checks · state.latestBlockHeader.slot ·) first = .ok attested)

@@ -2803,10 +2803,11 @@ theorem attesterRecords_operationsInput {engine : ExecutionEngine preset fork}
       obtain ⟨_, _, rest⟩ := processEth1Data_eq voted
       rw [← rest])
 
-private theorem records_processAttestation {attestation : Attestation preset fork}
+/-- An attestation keeps the attester records. -/
+theorem attesterRecords_processAttestation {attestation : Attestation preset fork}
     {parentSlot : Slot}
     (computed : processAttestation config checks state parentSlot attestation = .ok after) :
-    RecordsKept state after := by
+    after.attesterRecords = state.attesterRecords := by
   by_cases altair : Fork.altair ≤ fork
   · rw [processAttestation_of_altair altair] at computed
     obtain ⟨_, _, _, raised, raisedOk, written⟩ := processAttestationAltair_writes computed
@@ -2903,7 +2904,8 @@ theorem attesterRecords_processBlock {block : BeaconBlock preset fork}
     proposersOk
   have slashed := records_foldlM (fun _ _ _ ok => attesterRecords_processAttesterSlashing ok)
     slashingsOk
-  have attested := records_foldlM (fun _ _ _ ok => records_processAttestation ok) attestedOk
+  have attested :=
+    records_foldlM (fun _ _ _ ok => attesterRecords_processAttestation ok) attestedOk
   exact tail.trans (rest.trans (attested.trans (slashed.trans (proposed.trans
     (attesterRecords_operationsInput started)))))
 
