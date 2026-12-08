@@ -703,11 +703,12 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
     let slashed (i : ℕ) := ((validator i).map (·.slashed)).getD false
     let totalGwei := (getBaseRewardTotal config state).toOption.getD 0
     let base (i : ℕ) := ((getBaseReward state totalGwei (UInt64.ofNat i)).toOption.getD 0).toNat
-    let seatReward := if .altair ≤ y.fork then ((syncParticipantReward state).toOption.getD 0).toNat
+    let seatReward := if .altair ≤ y.fork ∧ y.fork < .pq then
+        ((syncParticipantReward state).toOption.getD 0).toNat
       else 0
     let seats (i : ℕ) := if altair : .altair ≤ y.fork then syncSeats state altair i else 0
     let sync (i : ℕ) := seats i * seatReward
-    let syncProposer := if .altair ≤ y.fork then
+    let syncProposer := if .altair ≤ y.fork ∧ y.fork < .pq then
         slots * preset.SYNC_COMMITTEE_SIZE.toNat *
           ((syncProposerReward (UInt64.ofNat seatReward)).toOption.getD 0).toNat
       else 0
@@ -806,7 +807,7 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
   have rewardEq : .altair ≤ F ∧ F < .pq → 0 < blocks → syncRewardAt a = seatReward := by
     intro during positive
     obtain ⟨reward, -, -, rewardOk, rewardValue, -⟩ := read during positive
-    simp only [seatReward, state, ite_eq_left during.1, rewardOk, Except.toOption, Option.getD_some,
+    simp only [seatReward, state, ite_eq_left during, rewardOk, Except.toOption, Option.getD_some,
       rewardValue]
   have syncEq : ∀ v, blocks * syncAt b (syncRewardAt a) v = blocks * sync v.toNat := by
     intro v
@@ -895,7 +896,8 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
     obtain ⟨reward, -, share, rewardOk, rewardValue, -, -, shareOk, shareValue⟩ :=
       read ⟨altair, before⟩ positive
     have proposerEq : syncProposer = slots * preset.SYNC_COMMITTEE_SIZE.toNat * share.toNat := by
-      simp only [syncProposer, ite_eq_left altair, seatReward, state, rewardOk, Except.toOption,
+      simp only [syncProposer, ite_eq_left (show .altair ≤ F ∧ F < .pq from ⟨altair, before⟩),
+        seatReward, state, rewardOk, Except.toOption,
         Option.getD_some, UInt64.ofNat_toNat, shareOk]
     rw [proposerEq, shareValue, rewardValue]
     rcases Nat.eq_zero_or_pos slots with none | some

@@ -1505,9 +1505,9 @@ theorem effectiveRise_le
     unfold syncParticipantReward
     rw [totalZR, totalPR]
   have seatRewardZeq : seatRewardZ = seatReward := by
-    simp only [seatRewardZ, seatReward, stateZ, state, rewardZP]
+    simp only [seatRewardZ, seatReward, stateZ, state, rewardZP, earlyF, and_true]
   have syncProposerZeq : syncProposerZ = syncProposer := by
-    simp only [syncProposerZ, syncProposer, seatRewardZeq]
+    simp only [syncProposerZ, syncProposer, seatRewardZeq, earlyF, and_true]
   have pubkeyZP : ∀ i < r.validators.data.size,
       (zs.validators.data[i]?).map (·.pubkey) = (q.validators.data[i]?).map (·.pubkey) := by
     intro i inside
