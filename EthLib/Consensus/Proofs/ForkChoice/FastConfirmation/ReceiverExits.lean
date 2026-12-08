@@ -37,12 +37,29 @@ def exitReserveWithin (source : BeaconState preset fork) (epochs : ℕ) : ℕ :=
     {v ∈ activeVoters source | (source.validators.data[v.toNat]?).any fun validator =>
       validator.exitEpoch.toNat ≤ (getCurrentEpoch source).toNat + epochs}
 
-/-- Active stake of the source state already scheduled to exit within three epochs. -/
-abbrev exitReserveNear (source : BeaconState preset fork) : ℕ :=
-  exitReserveWithin source 3
+/-- Active stake of the source state already scheduled to leave within three epochs.
+
+Before PQ only an exit removes a validator. From PQ a recorded handover removes one too. -/
+def exitReserveNear (source : BeaconState preset fork) : ℕ :=
+  -- One filter counts a validator with both an exit and a handover once.
+  --
+  -- The bounds are natural numbers, so the current epoch plus three does not wrap.
+  stake (fun v => balanceAt source v.toNat)
+    {v ∈ activeVoters source | (source.validators.data[v.toNat]?).any fun validator =>
+      validator.exitEpoch.toNat ≤ (getCurrentEpoch source).toNat + 3 ∨
+        -- From PQ, replacement records the handover epoch in the eligibility epoch.
+        (Fork.pq ≤ fork ∧
+          validator.activationEpoch.toNat < validator.activationEligibilityEpoch.toNat ∧
+          validator.activationEligibilityEpoch.toNat ≤ (getCurrentEpoch source).toNat + 3)}
+
+/-- Before PQ, the near reserve is the stake scheduled to exit within three epochs. -/
+theorem exitReserveNear_eq_of_beforePq (source : BeaconState preset fork) (early : fork < .pq) :
+    exitReserveNear source = exitReserveWithin source 3 := by
+  unfold exitReserveNear exitReserveWithin
+  simp only [show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt early, false_and, or_false]
 
 /-- Stake active at the source and inactive at a near epoch of a later state fits the reserve. -/
-private theorem exitStake_le_exitReserveNear {post : Fork}
+private theorem exitStake_le_exitReserveWithin_of_beforePq {post : Fork}
     {source : BeaconState preset fork} {later : BeaconState preset post}
     -- A condition on the preset names a lookahead of at least three epochs.
     --
@@ -59,7 +76,7 @@ private theorem exitStake_le_exitReserveNear {post : Fork}
     (high : epoch.toNat ≤ (getCurrentEpoch source).toNat + 3) :
     stake (fun v => balanceAt source v.toNat)
         {v ∈ activeVoters source | isActiveAt later epoch v.toNat = false} ≤
-      exitReserveNear source := by
+      exitReserveWithin source 3 := by
   apply stake_mono
   intro v member
   rw [Finset.mem_filter] at member ⊢
@@ -113,11 +130,11 @@ private theorem windowExitBoundWith_of_activeKept (store : Store preset fork)
       addChecked epochStart preset.SLOTS_PER_EPOCH = .ok next →
       subChecked next 1 = .ok epochEnd → first ≤ epochStart → epochEnd ≤ last →
       getCurrentEpoch source ≤ epoch ∧ epoch.toNat ≤ (getCurrentEpoch source).toNat + 3) :
-    WindowExitBoundWith store source head first last (exitReserveNear source) := by
+    WindowExitBoundWith store source head first last (exitReserveWithin source 3) := by
   intro epoch epochStart next epochEnd members startOk nextOk endOk firstLe lastLe membersOk
   obtain ⟨low, high⟩ := near epoch epochStart next epochEnd startOk nextOk endOk firstLe lastLe
   refine Nat.le_trans (stake_mono ?_)
-    (exitStake_le_exitReserveNear within fixedWindow early kept low high)
+    (exitStake_le_exitReserveWithin_of_beforePq within fixedWindow early kept low high)
   intro v member
   simp only [Finset.mem_filter] at member ⊢
   refine ⟨member.1, ?_⟩
@@ -131,6 +148,97 @@ private theorem windowExitBoundWith_of_activeKept (store : Store preset fork)
     exact absurd (Store.mem_getCommitteesBetweenSlots_of_active (store := store) positive
       membersOk headOk (by omega) (by rw [Nat.succ_mul]; omega)
       (mem_getActiveValidatorIndices_of_isActiveAt early active)) member.2
+
+/-- From PQ, a source validator inactive at a near epoch of a later state is in the near reserve.
+
+The later state must keep source activity at the epoch, except for a replaced validator that
+was due for refill before the later state's epoch. -/
+private theorem exitStake_le_exitReserveNear_of_pq {source later : BeaconState preset fork}
+    (within : source.RegistryWithinLimit) (pq : Fork.pq ≤ fork) {epoch : Epoch}
+    (low : getCurrentEpoch source ≤ epoch)
+    (high : epoch.toNat ≤ (getCurrentEpoch source).toNat + 3)
+    -- The later state is at most four epochs after the source.
+    (headEpoch : (getCurrentEpoch later).toNat ≤ (getCurrentEpoch source).toNat + 4)
+    -- A validator active at the epoch in the source stays active there.
+    --
+    -- Otherwise the source records its handover before the later state's epoch.
+    (transport : ∀ position, isActiveAtFork source epoch position = true →
+      isActiveAtFork later epoch position = true ∨ ∃ validator,
+        source.validators.data[position]? = some validator ∧
+          validator.activationEpoch.toNat < validator.activationEligibilityEpoch.toNat ∧
+          validator.activationEligibilityEpoch.toNat < (getCurrentEpoch later).toNat) :
+    stake (fun v => balanceAt source v.toNat)
+        {v ∈ activeVoters source | isActiveAtFork later epoch v.toNat = false} ≤
+      exitReserveNear source := by
+  apply stake_mono
+  intro v member
+  rw [Finset.mem_filter] at member ⊢
+  obtain ⟨active, absent⟩ := member
+  refine ⟨active, ?_⟩
+  unfold activeVoters at active
+  rw [List.mem_toFinset, mem_getActiveValidatorIndices within] at active
+  obtain ⟨validator, found, current⟩ := active
+  simp only [found, Option.any_some, decide_eq_true_eq, pq, true_and]
+  rw [UInt64.le_iff_toNat_le] at low
+  cases sourceAt : isActiveAtFork source epoch v.toNat
+  · -- The source itself has the validator out at the epoch: an exit or a handover by then.
+    simp only [isActiveAtFork, found, Option.map_some, Option.getD_some] at sourceAt
+    simp only [isActiveValidatorAtFork, pq, ↓reduceIte, isActiveValidator, Bool.and_eq_true,
+      Bool.and_eq_false_iff, Bool.not_eq_eq_eq_not, Bool.not_true, Bool.not_false,
+      decide_eq_true_eq, decide_eq_false_iff_not, UInt64.le_iff_toNat_le,
+      UInt64.lt_iff_toNat_lt] at current sourceAt
+    omega
+  · -- The later state drops the validator only through a refill after a handover.
+    rcases transport v.toNat sourceAt with kept | ⟨other, otherFound, replaced, due⟩
+    · exact absurd (absent.symm.trans kept) Bool.false_ne_true
+    · cases Option.some.inj (found.symm.trans otherFound)
+      exact .inr ⟨replaced, by omega⟩
+
+/-- From PQ, a head state that keeps the source's activity at near epochs omits at most the near
+reserve per epoch.
+
+A replaced validator that was due for refill before the head's epoch is the one exception. -/
+private theorem windowExitBoundWith_of_pq (store : Store preset fork)
+    (source : BeaconState preset fork) (head : Root) (first last : Slot)
+    {headState : BeaconState preset fork} (within : source.RegistryWithinLimit)
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) (pq : Fork.pq ≤ fork)
+    (headOk : store.blockState head = .ok headState)
+    (headEpoch : (getCurrentEpoch headState).toNat ≤ (getCurrentEpoch source).toNat + 4)
+    (transport : ∀ epoch, getCurrentEpoch source ≤ epoch →
+      epoch.toNat ≤ (getCurrentEpoch source).toNat + 3 →
+      ∀ position, isActiveAtFork source epoch position = true →
+        isActiveAtFork headState epoch position = true ∨ ∃ validator,
+          source.validators.data[position]? = some validator ∧
+            validator.activationEpoch.toNat < validator.activationEligibilityEpoch.toNat ∧
+            validator.activationEligibilityEpoch.toNat < (getCurrentEpoch headState).toNat)
+    (near : ∀ (epoch : Epoch) (epochStart next epochEnd : Slot),
+      computeStartSlotAtEpoch preset epoch = .ok epochStart →
+      addChecked epochStart preset.SLOTS_PER_EPOCH = .ok next →
+      subChecked next 1 = .ok epochEnd → first ≤ epochStart → epochEnd ≤ last →
+      getCurrentEpoch source ≤ epoch ∧ epoch.toNat ≤ (getCurrentEpoch source).toNat + 3) :
+    WindowExitBoundWith store source head first last (exitReserveNear source) := by
+  intro epoch epochStart next epochEnd members startOk nextOk endOk firstLe lastLe membersOk
+  obtain ⟨low, high⟩ := near epoch epochStart next epochEnd startOk nextOk endOk firstLe lastLe
+  refine Nat.le_trans (stake_mono ?_)
+    (exitStake_le_exitReserveNear_of_pq within pq low high headEpoch
+      (transport epoch low high))
+  intro v member
+  simp only [Finset.mem_filter] at member ⊢
+  refine ⟨member.1, ?_⟩
+  cases active : isActiveAtFork headState epoch v.toNat
+  · rfl
+  · -- The window's slots cover the whole epoch, so its committees hold the active validator.
+    have startNat := (computeStartSlotAtEpoch_ok_iff.mp startOk).2
+    have nextNat := (addChecked_ok_iff.mp nextOk).2
+    have endNat := (subChecked_ok_iff.mp endOk)
+    simp only [UInt64.toNat_one] at endNat
+    cases found : headState.validators.data[v.toNat]? with
+    | none => simp [isActiveAtFork, found] at active
+    | some validator =>
+      simp only [isActiveAtFork, found, Option.map_some, Option.getD_some] at active
+      exact absurd (Store.mem_getCommitteesBetweenSlots_of_active (store := store) positive
+        membersOk headOk (by omega) (by rw [Nat.succ_mul]; omega)
+        (mem_getActiveValidatorIndices_of_atFork found active)) member.2
 
 /-- The balance source of a call is a checkpoint on the parent's chain, recent for the parent.
 
@@ -284,45 +392,68 @@ theorem Execution.receiverWindowExitsNear_of_sourceOnParentChain
   obtain ⟨headState, headStateFound, run, sourceEpoch⟩ :=
     e.headRun_of_sourceOnParentChain anchored start anchorSlot positive caller receiver same
       sourceOk parentOk onChain descends
-  by_cases early : fork < .pq
-  swap
-  · -- From PQ the run keeps fork activity only from the head's previous epoch to the source's.
-    --
-    -- Every full epoch of the window is after the source's epoch, so the run fixes none of them.
-    --
-    -- A handover that the source records in that window also removes a validator without an exit.
-    --
-    -- The near exit reserve does not count that stake.
-    done
-  refine windowExitBoundWith_of_activeKept _ source head.root first finish within
-    positive fixedWindow (Store.blockState_ok_iff.mpr headStateFound) early
-    (run.activeKept_of_beforePq early) ?_
   -- A full epoch of the window is after the parent's epoch and before the receiver's.
-  intro epoch epochStart next epochEnd startOk nextOk endOk firstLe lastLe
-  have startNat := (computeStartSlotAtEpoch_ok_iff.mp startOk).2
-  have nextNat := (addChecked_ok_iff.mp nextOk).2
-  have endNat := subChecked_ok_iff.mp endOk
-  have firstNat := (addChecked_ok_iff.mp firstOk).2
-  have finishNat := subChecked_ok_iff.mp finishOk
-  simp only [UInt64.toNat_one] at endNat firstNat finishNat
-  have firstLe' := UInt64.le_iff_toNat_le.mp firstLe
-  have lastLe' := UInt64.le_iff_toNat_le.mp lastLe
-  have receiverNat : receiverEpoch.toNat = current.toNat / preset.SLOTS_PER_EPOCH.toNat := by
-    rw [Store.getCurrentStoreEpoch_eq currentOk epochOk]
-    simp only [computeEpochAtSlot, UInt64.toNat_div]
-  -- The epoch starts after the parent's slot, so it is after the parent's epoch.
-  have afterParent : (computeEpochAtSlot preset parent.slot).toNat < epoch.toNat := by
-    rw [parentEpochNat]
-    apply (Nat.div_lt_iff_lt_mul positive).mpr
+  have near : ∀ (epoch : Epoch) (epochStart next epochEnd : Slot),
+      computeStartSlotAtEpoch preset epoch = .ok epochStart →
+      addChecked epochStart preset.SLOTS_PER_EPOCH = .ok next →
+      subChecked next 1 = .ok epochEnd → first ≤ epochStart → epochEnd ≤ finish →
+      getCurrentEpoch source ≤ epoch ∧
+        epoch.toNat ≤ (getCurrentEpoch source).toNat + 3 := by
+    intro epoch epochStart next epochEnd startOk nextOk endOk firstLe lastLe
+    have startNat := (computeStartSlotAtEpoch_ok_iff.mp startOk).2
+    have nextNat := (addChecked_ok_iff.mp nextOk).2
+    have endNat := subChecked_ok_iff.mp endOk
+    have firstNat := (addChecked_ok_iff.mp firstOk).2
+    have finishNat := subChecked_ok_iff.mp finishOk
+    simp only [UInt64.toNat_one] at endNat firstNat finishNat
+    have firstLe' := UInt64.le_iff_toNat_le.mp firstLe
+    have lastLe' := UInt64.le_iff_toNat_le.mp lastLe
+    have receiverNat : receiverEpoch.toNat = current.toNat / preset.SLOTS_PER_EPOCH.toNat := by
+      rw [Store.getCurrentStoreEpoch_eq currentOk epochOk]
+      simp only [computeEpochAtSlot, UInt64.toNat_div]
+    -- The epoch starts after the parent's slot, so it is after the parent's epoch.
+    have afterParent : (computeEpochAtSlot preset parent.slot).toNat < epoch.toNat := by
+      rw [parentEpochNat]
+      apply (Nat.div_lt_iff_lt_mul positive).mpr
+      omega
+    -- The epoch ends before the receiver's slot, so it is before the receiver's epoch.
+    have beforeReceiver : epoch.toNat + 1 ≤ receiverEpoch.toNat := by
+      rw [receiverNat]
+      apply (Nat.le_div_iff_mul_le positive).mpr
+      rw [Nat.succ_mul]
+      omega
+    rw [sourceEpoch, UInt64.le_iff_toNat_le]
     omega
-  -- The epoch ends before the receiver's slot, so it is before the receiver's epoch.
-  have beforeReceiver : epoch.toNat + 1 ≤ receiverEpoch.toNat := by
-    rw [receiverNat]
-    apply (Nat.le_div_iff_mul_le positive).mpr
-    rw [Nat.succ_mul]
-    omega
-  rw [sourceEpoch, UInt64.le_iff_toNat_le]
-  omega
+  by_cases early : fork < .pq
+  · rw [exitReserveNear_eq_of_beforePq source early]
+    exact windowExitBoundWith_of_activeKept _ source head.root first finish within
+      positive fixedWindow (Store.blockState_ok_iff.mpr headStateFound) early
+      (run.activeKept_of_beforePq early) near
+  have pq : Fork.pq ≤ fork := Nat.le_of_not_lt early
+  -- H: the head state is at most four epochs after the source.
+  --
+  -- The receiver's store epoch is at most four epochs after the source.
+  --
+  -- The head block's slot must also be at most the store's current slot.
+  have headEpoch : (getCurrentEpoch headState).toNat ≤ (getCurrentEpoch source).toNat + 4 := by
+    done
+  -- A2: the head state keeps fork activity of the source at each near epoch.
+  --
+  -- The one exception is a validator replaced in the source and due for refill before the
+  -- head's epoch.
+  --
+  -- At PQ, `RunKept.active` fixes no epoch after the source's, so a Transition invariant must
+  -- give it.
+  have transport : ∀ epoch, getCurrentEpoch source ≤ epoch →
+      epoch.toNat ≤ (getCurrentEpoch source).toNat + 3 →
+      ∀ position, isActiveAtFork source epoch position = true →
+        isActiveAtFork headState epoch position = true ∨ ∃ validator,
+          source.validators.data[position]? = some validator ∧
+            validator.activationEpoch.toNat < validator.activationEligibilityEpoch.toNat ∧
+            validator.activationEligibilityEpoch.toNat < (getCurrentEpoch headState).toNat := by
+    done
+  exact windowExitBoundWith_of_pq _ source head.root first finish within positive pq
+    (Store.blockState_ok_iff.mpr headStateFound) headEpoch transport near
 
 /-- The source reads of a call's later windows, from the call's source on the parent's chain.
 
@@ -408,6 +539,10 @@ theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain
     -- The member's epoch can be after the source's, and the run only says the registry grows.
     --
     -- So nothing yet places the member in the source's registry.
+    --
+    -- F would: an index appended after the source is inactive up to the source's fixed epoch.
+    --
+    -- The near reserve does not enter this goal.
     done
   rw [run.activeKept_of_beforePq early _ fixed] at active
   obtain ⟨validator, held, -⟩ := isActiveAt_eq_true_iff.mp active
