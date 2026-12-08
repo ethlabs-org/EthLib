@@ -1669,6 +1669,24 @@ theorem ValidatorLifecycle.lifecycleTo {validator later : Validator}
     ValidatorLifecycleTo bound validator later :=
   ⟨fun set => .inl (life.activationEpoch set), fun set => .inl (life.exitEpoch set)⟩
 
+/-- An assigned activation never rises. -/
+theorem ValidatorLifecycleTo.activation_le {bound : Epoch} {validator later : Validator}
+    (life : ValidatorLifecycleTo bound validator later)
+    (assigned : validator.activationEpoch ≠ FAR_FUTURE_EPOCH) :
+    later.activationEpoch ≤ validator.activationEpoch := by
+  rcases life.activationEpoch assigned with same | ⟨late, lowered⟩
+  · exact same ▸ UInt64.le_refl _
+  · exact lowered ▸ UInt64.le_of_lt late
+
+/-- An assigned exit never rises. -/
+theorem ValidatorLifecycleTo.exit_le {bound : Epoch} {validator later : Validator}
+    (life : ValidatorLifecycleTo bound validator later)
+    (assigned : validator.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    later.exitEpoch ≤ validator.exitEpoch := by
+  rcases life.exitEpoch assigned with same | ⟨late, lowered⟩
+  · exact same ▸ UInt64.le_refl _
+  · exact lowered ▸ UInt64.le_of_lt late
+
 /-- An assigned activation at or below the bound is kept exactly. -/
 theorem ValidatorLifecycleTo.activation_of_le {bound : Epoch} {validator later : Validator}
     (life : ValidatorLifecycleTo bound validator later)
