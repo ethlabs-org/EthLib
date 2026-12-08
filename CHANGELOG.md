@@ -2195,6 +2195,9 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, `processWithdrawals_capped`, `getExpectedWithdrawals_capped` and `getValidatorsSweepWithdrawals_loop_capped` (`Consensus/Proofs/Transition/BalanceCappedWithdrawals.lean`) keep `min balance cap` for a cap that the caller chooses.
+  They take `below : cap ≤ sweepMaxEffectiveBalance preset fork validator`, and `frozen`: from PQ, an active validator without a seat has `cap ≤ validator.effectiveBalance`.
+  From PQ the sweep pays such a validator the excess above its effective balance, so the largest effective balance no longer bounds what it keeps.
 - In Lean, `rewardReads_congr` (`Consensus/Proofs/Transition/Totality/Supply.lean`) also takes the attester records of both states, after the registry.
   From PQ the active set reads them, so the same registry, slot and flags no longer fix the total active balance or the participating indices.
 - In Lean, the supply bound of a block (`Consensus/Proofs/Transition/Totality/SupplyBlock.lean`) holds at every fork with PQ.
