@@ -2527,19 +2527,6 @@ private theorem justification_same {f : Fork} {s t : BeaconState preset f}
   · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
     exact ⟨by rw [← rest], by rw [← rest], by rw [← rest], by rw [← rest], by rw [← rest]⟩
 
-/-- Two states with the same registry, slot and attester records read the same base reward
-total, errors included. -/
-private theorem getBaseRewardTotal_congr {f : Fork} {a b : BeaconState preset f}
-    (validators : a.validators = b.validators) (slot : a.slot = b.slot)
-    (records : a.attesterRecords = b.attesterRecords) :
-    getBaseRewardTotal config a = getBaseRewardTotal config b := by
-  unfold getBaseRewardTotal getTotalActiveBalance getActiveValidatorIndicesChecked
-    getActiveValidatorIndices getAttesterIndices isAttestingValidator getAttesterRecord?
-    getTotalBalance getTotalReserveBalance getReserveValidatorIndices getCurrentEpoch
-  -- The reserve reads the attesting set again.
-  unfold getActiveValidatorIndices getAttesterIndices isAttestingValidator getAttesterRecord?
-  simp only [validators, slot, records]
-
 /-- Inside one epoch, a run keeps each inactivity score of its first state. -/
 private theorem scores_of_same_epoch {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
@@ -3130,7 +3117,8 @@ theorem effectiveFall_le
       -- The justified state reads the registry and the epoch of `z`.
       have totalJ : getBaseRewardTotal config justified = getBaseRewardTotal config state := by
         have same : getBaseRewardTotal config justified = getBaseRewardTotal config z.state :=
-          getBaseRewardTotal_congr Jvalidators Jslot (by rw [justifiedSame.2.2.2.2, cachedEq])
+          getBaseRewardTotal_congr Jvalidators
+            (fun pq => by rw [justifiedSame.2.2.2.2, cachedEq]) (JEpoch.trans zEpochR.symm)
         rw [same, baseTotalAt (boundary.append toZ) zEpochR,
           ← baseTotalAt (boundary.append tailP) callEpoch]
       have baseRead : ∀ t reward, getBaseRewardTotal config justified = .ok t →
