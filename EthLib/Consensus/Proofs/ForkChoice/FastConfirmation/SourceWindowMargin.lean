@@ -2483,7 +2483,15 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
       exitAllowance)
     (absent : AnchorParentAbsent (e := e) time)
     -- From Gloas, honest registries must stay within the limit through `time`.
-    (registries : .glamsterdam ≤ fork → HonestRegistriesWithinLimit (e := e) time) :
+    (registries : .glamsterdam ≤ fork → HonestRegistriesWithinLimit (e := e) time)
+    -- From PQ a receiver head other than its justified root has a window near finality.
+    --
+    -- So a later entrant cannot take a new index in it.
+    (recent : .pq ≤ fork →
+      receiverHead.root ≠ ((e.world k).state w).justifiedCheckpoint.root →
+      (computeEpochAtSlot preset receiverLast).toNat <
+        ((e.world k).state w).finalizedCheckpoint.epoch.toNat + 1 +
+          preset.MAX_SEED_LOOKAHEAD.toNat) :
     ((e.world k).state w).isAncestor
         ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩ ⟨root, .pending⟩ = .ok true ∨
       (∃ receiverMaximum sourceMaximum sourceScore,
@@ -2539,7 +2547,7 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
       positive ceiling registries absent caller receiver
       callerTime receiverTime
       (family w receiver k k le_rfl receiverTime) parentOk receiverParent firstOk receiverHeadOk
-      stateOk receiverLastOk windowOk nonempty maximumOk with
+      stateOk receiverLastOk windowOk nonempty maximumOk recent with
     ⟨receiverMaximum, receiverMaximumOk⟩ | collision
   swap
   · exact .inr (.inr (.inl collision))
@@ -2945,6 +2953,8 @@ public theorem Execution.source_surplus_or_historical_evidence [DecidablePred (�
     atTime upToDate known finality receiverHeadOk receiverParent stateOk currentOk receiverEpochOk
     receiverNear receiverLastOk windowOk participantsOk exit absent
     (fun gloas => absurd gloas (Nat.not_le_of_lt preGloas))
+    (fun pq => absurd (Nat.lt_of_lt_of_le preGloas (Nat.le_trans (by decide) pq))
+      (Nat.lt_irrefl _))
 
 /-- A caller margin with the window reserve has an honest supporter of the root. -/
 public theorem Execution.honest_vote_of_caller_margin [DecidablePred (· ∈ J)]

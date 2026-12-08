@@ -1885,9 +1885,11 @@ private theorem registry_of_head_window {anchor : Store preset fork}
       ((e.world n).state u).justifiedCheckpoint = .ok state)
     (window : ((e.world n).state u).getCommitteesBetweenSlots head.root first last =
       .ok members)
-    (recent : .pq ≤ fork → (computeEpochAtSlot preset last).toNat <
-      ((e.world n).state u).finalizedCheckpoint.epoch.toNat + 1 +
-        preset.MAX_SEED_LOOKAHEAD.toNat) :
+    -- A head at the justified root reads its own checkpoint state, so it needs no bound.
+    (recent : .pq ≤ fork → head.root ≠ ((e.world n).state u).justifiedCheckpoint.root →
+      (computeEpochAtSlot preset last).toNat <
+        ((e.world n).state u).finalizedCheckpoint.epoch.toNat + 1 +
+          preset.MAX_SEED_LOOKAHEAD.toNat) :
     ∀ v ∈ members, ∃ validator, validatorAt state v = .ok validator := by
   by_cases same : head.root = ((e.world n).state u).justifiedCheckpoint.root
   · exact registry_of_justified_window anchorStore anchored honest heldWithin same cached window
@@ -1902,10 +1904,11 @@ private theorem registry_of_head_window {anchor : Store preset fork}
   obtain ⟨headState, headStateFound, _, _⟩ := reached.reachable.blockStatesFromParents headFound
   by_cases genesis : ((e.world n).state u).finalizedCheckpoint.epoch = GENESIS_EPOCH
   · exact registry_of_genesis_window anchorStore anchored anchorInvariant anchorSlot boundary
-      positive honest heldWithin genesis unknown headFound headStateFound cached window recent
+      positive honest heldWithin genesis unknown headFound headStateFound cached window
+      fun pq => recent pq same
   exact registry_of_nongenesis_window anchorStore anchored anchorInvariant anchorSlot positive
     honest heldWithin walk headRead same genesis headStateFound parentFound unknown parentNext
-    cached window recent
+    cached window fun pq => recent pq same
 
 /-- Held-state flags suffice for a cached checkpoint through its fixed-check lookahead origin. -/
 public theorem Execution.notSlashed_checkpointState {anchor : Store preset fork}
@@ -1958,7 +1961,7 @@ The receiver's own finalized checkpoint must be on the chain of its own justifie
 
 From Gloas, honest registries must stay within the limit through `time`.
 
-From PQ the window ends near the receiver's finalized checkpoint. -/
+From PQ a head other than the justified root has its window near the finalized checkpoint. -/
 public theorem receiver_fullMaximum_of_head_window {anchor : Store preset fork}
     (anchorStore : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchored : ∀ w ∈ J, e.start w = anchor)
@@ -1990,12 +1993,13 @@ public theorem receiver_fullMaximum_of_head_window {anchor : Store preset fork}
     (nonempty : first ≤ last)
     (read : ((e.world n).state u).computeCommitteeWeightBetweenSlots callerHead source
       first last = .ok maximum)
-    -- From PQ the window ends near the receiver's finalized checkpoint.
+    -- From PQ a head other than the justified root has a window near the finalized checkpoint.
     --
     -- So a later entrant cannot take a new index in it.
-    (recent : .pq ≤ fork → (computeEpochAtSlot preset finish).toNat <
-      ((e.world k).state w).finalizedCheckpoint.epoch.toNat + 1 +
-        preset.MAX_SEED_LOOKAHEAD.toNat) :
+    (recent : .pq ≤ fork → head.root ≠ ((e.world k).state w).justifiedCheckpoint.root →
+      (computeEpochAtSlot preset finish).toNat <
+        ((e.world k).state w).finalizedCheckpoint.epoch.toNat + 1 +
+          preset.MAX_SEED_LOOKAHEAD.toNat) :
     (∃ result, ((e.world k).state w).computeCommitteeWeightBetweenSlots head.root state
       first finish = .ok result) ∨
     HonestCollision (e := e) time := by
@@ -2062,7 +2066,7 @@ public theorem receiver_fullMaximum_of_head_window_of_beforePq {anchor : Store p
   receiver_fullMaximum_of_head_window anchorStore anchored sound anchorSlot boundary positive
     ceiling registries absent caller receiver callerTime inTime finalizedRead parentOk parentSafe
     firstOk headOk cached lastOk windowOk nonempty read
-    fun pq => (Nat.not_le_of_lt beforePq pq).elim
+    fun pq _ => (Nat.not_le_of_lt beforePq pq).elim
 
 end Models.Network
 
