@@ -47,7 +47,7 @@ def exitChurnCeiling (config : Config) (state : BeaconState preset fork) : Nat :
 /-- The queue succeeds when its churn is positive and an amount plus one churn is at most `2^64`.
 
 The later of the two epochs plus the amount in churns, plus one, must fit too. -/
-private theorem churnQueue_exists_ok
+theorem churnQueue_exists_ok
     {earliestEpoch firstEpoch perEpochChurn churnLeft amount : UInt64}
     (positive : 0 < perEpochChurn.toNat)
     (epochRoom : (max earliestEpoch firstEpoch).toNat + amount.toNat / perEpochChurn.toNat + 1 <
