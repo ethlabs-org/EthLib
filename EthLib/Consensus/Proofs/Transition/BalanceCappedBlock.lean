@@ -551,11 +551,9 @@ private theorem still_processWithdrawalRequest {electra : .pectra ≤ fork}
     (computed : processWithdrawalRequest config state electra request = .ok after) {index : Nat}
     {validator : Validator} (found : state.validators.data[index]? = some validator)
     (other : request.validatorPubkey ≠ validator.pubkey) : Still index state after := by
-  rcases withdrawalRequest_cases computed with rfl | ⟨-, _, located, reserve⟩ |
-    ⟨_, _, accepted, exited⟩ | ⟨_, _, _, accepted, withdrawn⟩
+  rcases withdrawalRequest_cases computed with rfl | ⟨_, _, accepted, exited⟩ |
+    ⟨_, _, _, accepted, withdrawn⟩
   · exact Still.refl _ _
-  · obtain ⟨_, _, -, -, set⟩ := PqDeposits.initiateReserveExit_success reserve
-    exact still_setValidator set (first_ne located found other)
   · exact still_initiateValidatorExit exited (first_ne accepted.first found other)
   · exact still_requestPartialWithdrawal withdrawn (first_ne accepted.first found other)
 
@@ -718,19 +716,8 @@ private theorem moved_processVoluntaryExitRequest {pq : .pq ≤ fork}
     (held : Moved index validator epoch first second) (epochEq : getCurrentEpoch second = epoch)
     (computed : processVoluntaryExitRequest config second pq request = .ok third) :
     Moved index validator epoch first third ∧ third.slot = second.slot := by
-  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, fast⟩ | ⟨_, exit⟩
+  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exit⟩
   · exact ⟨held, rfl⟩
-  · obtain ⟨_, next, found, nextOk, set⟩ := PqDeposits.initiateReserveExit_success fast
-    refine ⟨held.setValidator set fun same => ?_, by obtain ⟨_, rfl⟩ := setValidator_ok set; rfl⟩
-    obtain ⟨-, -, now, atNow, like⟩ := held
-    have read := getValidator_eq_ok_iff.mp found
-    rw [same, atNow, Option.some.injEq] at read
-    subst read
-    refine like.exit pq (UInt64.lt_iff_toNat_lt.mpr ?_)
-    have value := (Uint64.addChecked_ok_iff.mp nextOk).2
-    rw [epochEq] at value
-    simp only [UInt64.reduceToNat] at value
-    omega
   · obtain ⟨_, found, ⟨_, rfl⟩ | ⟨_, queued, exitEpoch, withdrawableEpoch, queue, summed, set⟩⟩ :=
       initiateValidatorExit_ok exit
     · exact ⟨held, rfl⟩

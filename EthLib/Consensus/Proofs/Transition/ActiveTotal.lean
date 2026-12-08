@@ -91,7 +91,7 @@ theorem getTotalActiveBalance_eq_of_attesting (pq : .pq ≤ fork) {s t : BeaconS
 /-- Two states agree on who attests at every epoch when they have the same records.
 
 Their validators must agree on every field but the effective balance. -/
-theorem isAttestingValidator_congr {pq : .pq ≤ fork} {s t : BeaconState preset fork}
+theorem isAttestingValidator_eq_of_view {pq : .pq ≤ fork} {s t : BeaconState preset fork}
     (records' : t.attesterRecords = s.attesterRecords)
     (view : ∀ p : Nat, (t.validators.data[p]?).map withoutEffective =
       (s.validators.data[p]?).map withoutEffective) (index : ValidatorIndex) (epoch : Epoch) :
@@ -105,7 +105,7 @@ theorem isAttestingValidator_congr {pq : .pq ≤ fork} {s t : BeaconState preset
   rw [isAttestingValidator_iff, isAttestingValidator_iff, active]
   simp only [RecordAt, same]
 
-/-- What a step keeps from PQ: the slot, who attests now, and the effective balance of each.
+/-- What a step keeps from PQ: the slot, who attests and is active now, and each attester's balance.
 
 The state it starts from must have kept records, 64-bit positions and an epoch before the end.
 
@@ -117,20 +117,21 @@ private def Kept (pq : .pq ≤ fork) (s t : BeaconState preset fork) : Prop :=
         isAttestingValidator s pq i (getCurrentEpoch s)) ∧
       (∀ i, isAttestingValidator s pq i (getCurrentEpoch s) = true →
         balanceAt t i.toNat = balanceAt s i.toNat) ∧
+      (∀ p, isActiveAt t (getCurrentEpoch s) p = isActiveAt s (getCurrentEpoch s) p) ∧
       RecordsKept t pq ∧ t.RegistryIndexable
 
 private theorem Kept.refl {pq : .pq ≤ fork} (s : BeaconState preset fork) : Kept pq s s :=
-  fun holds indexable _ => ⟨rfl, fun _ => rfl, fun _ _ => rfl, holds, indexable⟩
+  fun holds indexable _ => ⟨rfl, fun _ => rfl, fun _ _ => rfl, fun _ => rfl, holds, indexable⟩
 
 private theorem Kept.trans {pq : .pq ≤ fork} {s m t : BeaconState preset fork}
     (one : Kept pq s m) (two : Kept pq m t) : Kept pq s t := by
   intro holds indexable live
-  obtain ⟨slot1, att1, eff1, holds1, indexable1⟩ := one holds indexable live
+  obtain ⟨slot1, att1, eff1, act1, holds1, indexable1⟩ := one holds indexable live
   have epoch : getCurrentEpoch m = getCurrentEpoch s := by simp only [getCurrentEpoch, slot1]
-  obtain ⟨slot2, att2, eff2, holds2, indexable2⟩ := two holds1 indexable1 (epoch ▸ live)
-  rw [epoch] at att2 eff2
+  obtain ⟨slot2, att2, eff2, act2, holds2, indexable2⟩ := two holds1 indexable1 (epoch ▸ live)
+  rw [epoch] at att2 eff2 act2
   refine ⟨slot2.trans slot1, fun i => (att2 i).trans (att1 i), fun i attesting => ?_,
-    holds2, indexable2⟩
+    fun p => (act2 p).trans (act1 p), holds2, indexable2⟩
   exact (eff2 i ((att1 i).trans attesting)).trans (eff1 i attesting)
 
 /-- A step that keeps the records, the validators and the slot keeps everything. -/
@@ -138,8 +139,9 @@ private theorem Kept.of_same {pq : .pq ≤ fork} {s t : BeaconState preset fork}
     (records' : t.attesterRecords = s.attesterRecords) (validators : t.validators = s.validators)
     (slot : t.slot = s.slot) : Kept pq s t := by
   intro holds indexable _
-  refine ⟨slot, fun i => isAttestingValidator_congr records' (fun p => by rw [validators]) i _,
-    fun i _ => by simp only [balanceAt, validators], ?_, ?_⟩
+  refine ⟨slot, fun i => isAttestingValidator_eq_of_view records' (fun p => by rw [validators]) i _,
+    fun i _ => by simp only [balanceAt, validators], fun p => by simp only [isActiveAt, validators],
+    ?_, ?_⟩
   · exact holds.of_same records' (.of_data (congrArg (·.data) validators))
   · unfold BeaconState.RegistryIndexable at indexable ⊢
     rw [validators]
@@ -210,7 +212,7 @@ private theorem pendingConsolidations_kept {pq : .pq ≤ fork} {electra : .pectr
     have epoch : getCurrentEpoch b = getCurrentEpoch a := by
       simp only [getCurrentEpoch, one.2.1]
     have attestingB : isAttestingValidator b pq i (getCurrentEpoch b) = true := by
-      rw [epoch, isAttestingValidator_congr one.1 one.2.2.1]
+      rw [epoch, isAttestingValidator_eq_of_view one.1 one.2.2.1]
       exact attesting
     exact (two.2.2.2 i attestingB).trans (one.2.2.2 i attesting)
   have pass : ∀ {next : Epoch} {list : List PendingConsolidation} {a : BeaconState preset fork}
@@ -243,7 +245,7 @@ private theorem edge_kept (pq : .pq ≤ fork) {stage : EpochStage} {s t : Beacon
       indexable live computed
     have active := (stepKeeps_processRegistryUpdates computed).2.2 (getCurrentEpoch s)
       (getCurrentEpoch_le_activityFixedEpoch s)
-    refine ⟨slot, fun i => ?_, fun i attesting => ?_, ⟨fun _ => unique, follow⟩,
+    refine ⟨slot, fun i => ?_, fun i attesting => ?_, active, ⟨fun _ => unique, follow⟩,
       (edge.frame nofun).registryIndexable indexable⟩
     · apply Bool.eq_iff_iff.mpr
       rw [isAttestingValidator_iff, isAttestingValidator_iff, active]
@@ -311,7 +313,7 @@ private theorem edge_kept (pq : .pq ≤ fork) {stage : EpochStage} {s t : Beacon
           obtain ⟨u, f, -, -⟩ := applyPendingDepositPq_follow unique follow step
           exact ⟨u, f⟩)
         (fun _ _ _ unique follow => ⟨unique, follow⟩) unfolded) (holds.1 pq) holds.2
-    refine ⟨slot, fun i => ?_, fun i attesting => ?_, ⟨fun _ => follows.1, follows.2⟩,
+    refine ⟨slot, fun i => ?_, fun i attesting => ?_, active.2, ⟨fun _ => follows.1, follows.2⟩,
       (edge.frame nofun).registryIndexable indexable⟩
     · apply Bool.eq_iff_iff.mpr
       rw [isAttestingValidator_iff, isAttestingValidator_iff, active.2]
@@ -326,7 +328,8 @@ private theorem edge_kept (pq : .pq ≤ fork) {stage : EpochStage} {s t : Beacon
     simp only [EpochStage.Edge, electra, ↓reduceDIte] at edge
     obtain ⟨records', slot, view, effective⟩ := pendingConsolidations_kept (pq := pq) edge
     intro holds indexable _
-    refine ⟨slot, fun i => isAttestingValidator_congr records' view i _, effective, ?_, ?_⟩
+    refine ⟨slot, fun i => isAttestingValidator_eq_of_view records' view i _, effective,
+      (processPendingConsolidations_kept edge).1.isActiveAt_eq _, ?_, ?_⟩
     · refine holds.of_same records' fun p v found => ?_
       have erased := view p
       rw [found] at erased
@@ -345,6 +348,27 @@ private theorem edge_kept (pq : .pq ≤ fork) {stage : EpochStage} {s t : Beacon
     ⟨registry, deposits⟩
   exact .of_same records' (edge.validators_eq ⟨registry, deposits, notUpdates,
     fun _ => consolidations⟩) slot
+
+/-- From PQ, the stages before the effective-balance updates keep the slot and the attesting set.
+
+They also keep who is active at the current epoch.
+
+The records must be kept, every position must fit 64 bits, and the epoch must be live. -/
+theorem EpochTrace.attesting_eq_of_pq {pq : .pq ≤ fork} {stages : List EpochStage}
+    {s t : BeaconState preset fork}
+    (holds : RecordsKept s pq) (indexable : s.RegistryIndexable)
+    (live : getCurrentEpoch s < FAR_FUTURE_EPOCH)
+    (before : stages <+: EpochStage.stagesBefore .effectiveBalances)
+    (trace : EpochTrace (EpochStage.action config checks) stages s t) :
+    t.slot = s.slot ∧
+      (∀ i, isAttestingValidator t pq i (getCurrentEpoch s) =
+        isAttestingValidator s pq i (getCurrentEpoch s)) ∧
+      ∀ p, isActiveAt t (getCurrentEpoch s) p = isActiveAt s (getCurrentEpoch s) p := by
+  have kept := trace.transport (Kept pq) Kept.refl (fun one two => one.trans two)
+    fun k member _ _ computed =>
+      edge_kept pq (EpochStage.action_cases.mp computed) (before.subset member)
+  obtain ⟨slot, attesting, -, active, -, -⟩ := kept holds indexable live
+  exact ⟨slot, attesting, active⟩
 
 /-- At the far-future epoch no validator attests, since none is active then. -/
 private theorem not_attesting_far {pq : .pq ≤ fork} {s : BeaconState preset fork} {epoch : Epoch}
@@ -383,7 +407,7 @@ theorem EpochTrace.totalActive_eq_of_pq {pq : .pq ≤ fork} {stages : List Epoch
   · have kept := trace.transport (Kept pq) Kept.refl (fun one two => one.trans two)
       fun k member _ _ computed =>
         edge_kept pq (EpochStage.action_cases.mp computed) (before.subset member)
-    obtain ⟨slot, attesting, effective, -, -⟩ := kept holds indexable live
+    obtain ⟨slot, attesting, effective, -, -, -⟩ := kept holds indexable live
     exact getTotalActiveBalance_eq_of_attesting pq slot attesting effective
   · -- Every stage keeps the slot, so the epoch stays the far future.
     have slot : t.slot = s.slot := EpochTrace.transport
