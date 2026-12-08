@@ -1161,6 +1161,14 @@ From PQ, `process_pending_consolidations` runs `increase_frozen_effective_balanc
 Controls: `review/pq-unit3-requests/FrozenRaiseControl.lean`, constructed states: a target goes from 32 to 33 ETH and the effective sum from 33 to 34 ETH; a target at `2^64 − 1` overflows.
 [Rulings](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7521767818); [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7521850096).
 
+### Attester records in the run invariant
+
+`Invariant` carries `records : ∀ pq, RecordsKept state pq`: the attester records are unique, and follow activation (a validator with activation `FAR` has only records whose start and end are `FAR`, and each record names an index inside the registry).
+Uniqueness alone does not carry along a run (a state that follows activation but holds duplicate records), and without the end clause an entrant whose only record has a finite end can win a seat and gain a second record.
+The field is vacuous before PQ, proved across the upgrade (`RecordsKept.of_upgradeToPq`), and kept by every epoch, slot and block step under `RegistryIndexable`; `Frame.invariant` and `UpgradeFrame.invariant` take the step's records fact, and `ChainStep.invariant` lives in `Chain`.
+Statements that read records from an arbitrary state, such as `computeBlockAttestations_covers` and the committee and shuffle bounds, take `AttesterRecordsUnique` as a well-formedness premise like `within`; every invariant-carrying state supplies it, so no run-level theorem gains an assumption.
+Lane L1, `work/pari/pq-unit3-attester-records-2` `cf3564049` ([forms](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7520057721), [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7522817508)).
+
 ### DirectSafety branch replay at PQ
 
 These are Pari's bc0d changes in `Apriori/Branch`, posted in [7511780410](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7511780410).
