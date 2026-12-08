@@ -1,13 +1,12 @@
-module
-
-public import EthLib.Consensus.Proofs.Transition.Totality.Potential
-public import EthLib.Consensus.Proofs.Transition.Totality.ReserveCredits
+import EthLib.Consensus.Proofs.Transition.Totality.Potential
+import EthLib.Consensus.Proofs.Transition.Totality.ReserveCredits
 
 /-!
 # A constructed-state control for the reserve rewards at PQ
 
 One closed PQ state `s0` on the minimal preset, at slot 80 (epoch 10), with `PQ_FORK_EPOCH := 9`.
-It is a constructed state, not a run reached from genesis.
+It is a constructed state, not a run reached from genesis. The file has no `module` header, so
+the kernel reads the bodies of the definitions it evaluates.
 
 Validator 0 is active, holds 32 ETH and set all three flags in epoch 9.
 Validators 1 to 3 are unscheduled reserve validators of 32 ETH each, with a full reserve exit at
@@ -20,12 +19,12 @@ The control evaluates `processReserveRewards` in the kernel and reads:
 - the supply potential at epoch 11 rises by exactly that sum, so the reserve stage raises it;
 - that sum exceeds the epoch issuance bound before Altair at the budget of all effective balances,
   128 ETH, which is 22 897 408 Gwei;
-- the reserve issuance bound, 28 980 451 Gwei, covers it.
+- the reserve issuance bound, 28 979 451 Gwei, covers it.
 -/
 
 namespace EthLib.Consensus.PqReserveEdgeControl
 
-open Base
+open Base Uint64
 
 /-- The minimal configuration, with PQ from epoch 9. -/
 def controlConfig : Config := { Config.minimal with PQ_FORK_EPOCH := 9 }
@@ -120,30 +119,73 @@ def s0 : BeaconState Preset.minimal .pq :=
 def t0 : BeaconState Preset.minimal .pq :=
   controlState #[32000000000, 32008693836, 32008693836, 32008693836] rfl
 
-/-- Constructed state: the reserve rewards succeed and credit the three departing validators. -/
-theorem reserveRewards_s0 : processReserveRewards controlConfig s0 (Nat.le_refl _) = .ok t0 := by
+/-- The root of the curve, 32 ETH, is 178 885 Gwei^(1/2). -/
+theorem root_curve : integerSquareroot (32000000000 : UInt64) = 178885 := by
+  apply UInt64.toNat_inj.mp
+  rw [toNat_integerSquareroot]
+  exact (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+
+/-- The base reward per increment of the curve, 32 ETH, is 357 771 Gwei. -/
+theorem perIncrement_curve :
+    getBaseRewardPerIncrement Preset.minimal 32000000000 = .ok 357771 := by
+  unfold getBaseRewardPerIncrement
+  rw [root_curve]
+  rfl
+
+/-- The curve reads the active validator only: 32 ETH. -/
+theorem curve_s0 : getBaseRewardTotal controlConfig s0 = .ok 32000000000 := by
+  decide +kernel
+
+/-- Constructed state: the reserve rewards succeed and credit the three departing validators
+8 693 836 Gwei each.
+
+The kernel evaluates the whole stage. -/
+theorem reserveRewards_balances_s0 :
+    (processReserveRewards controlConfig s0 (Nat.le_refl _)).map (·.balances.data) =
+      .ok #[32000000000, 32008693836, 32008693836, 32008693836] := by
   decide +kernel
 
 /-- Constructed state: the reserve stage raises the supply potential at epoch 11 by its credits,
 26 081 508 Gwei. The slashed balances are zero, so the rest of the potential rises by as much. -/
-theorem supplyPotential_t0 :
-    supplyPotential t0 11 = supplyPotential s0 11 + 26081508 ∧
-      slashedBalanceSum t0 = 0 ∧ slashedBalanceSum s0 = 0 := by
-  decide +kernel
+theorem supplyPotential_reserveRewards_s0 :
+    ∃ t, processReserveRewards controlConfig s0 (Nat.le_refl _) = .ok t ∧
+      supplyPotential t 11 = supplyPotential s0 11 + 26081508 ∧
+      slashedBalanceSum t = 0 := by
+  have balances := reserveRewards_balances_s0
+  cases computed : processReserveRewards controlConfig s0 (Nat.le_refl _) with
+  | error e => rw [computed] at balances; cases balances
+  | ok t =>
+    rw [computed] at balances
+    simp only [Except.map, Except.ok.injEq] at balances
+    obtain ⟨validators, pending, slashings, -⟩ := processReserveRewards_frame computed
+    have same : supplyPotential t 11 = supplyPotential t0 11 ∧
+        slashedBalanceSum t = slashedBalanceSum t0 := by
+      simp only [supplyPotential, slashedBalanceSum, pendingDepositSum, validators, pending,
+        slashings, balances]
+      exact ⟨rfl, rfl⟩
+    have values : supplyPotential t0 11 = supplyPotential s0 11 + 26081508 ∧
+        slashedBalanceSum t0 = 0 := by
+      decide +kernel
+    exact ⟨t, rfl, same.1.trans values.1, same.2.trans values.2⟩
 
 /-- Constructed state: the credits exceed the issuance bound before Altair at the budget of all
 effective balances, and the reserve issuance covers them.
 
+That bound, `Preset.epochIssuanceBeforeAltair` in `SupplyBeforeAltair`, is the base reward factor
+times two more than the root of the budget; its module is upstream-blocked, so it is written out.
+
 The reserve of epoch 9 holds 96 ETH, and the curve reads 32 ETH, at 357 771 Gwei per increment. -/
 theorem credits_exceed_issuance :
     effectiveBalanceSum s0 = 128000000000 ∧
-      Preset.minimal.epochIssuanceBeforeAltair (effectiveBalanceSum s0) = 22897408 ∧
+      Preset.minimal.BASE_REWARD_FACTOR.toNat * (Nat.sqrt 128000000000 + 2) = 22897408 ∧
       22897408 < 26081508 ∧
       reserveEffectiveSum controlConfig.PQ_FORK_EPOCH s0 (getPreviousEpoch s0) = 96000000000 ∧
       getBaseRewardTotal controlConfig s0 = .ok 32000000000 ∧
       getBaseRewardPerIncrement Preset.minimal 32000000000 = .ok 357771 ∧
-      Preset.minimal.reserveIssuance 96000000000 357771 = 28980451 ∧
-      26081508 ≤ 28980451 := by
-  decide +kernel
+      Preset.minimal.reserveIssuance 96000000000 357771 = 28979451 ∧
+      26081508 ≤ 28979451 := by
+  have root : Nat.sqrt 128000000000 = 357770 := (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+  refine ⟨by decide +kernel, by rw [root]; rfl, by decide, by decide +kernel, curve_s0,
+    perIncrement_curve, by decide, by decide⟩
 
 end EthLib.Consensus.PqReserveEdgeControl

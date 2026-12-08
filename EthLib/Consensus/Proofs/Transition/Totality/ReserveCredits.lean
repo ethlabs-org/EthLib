@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.Transition.EpochRewards
 public import EthLib.Consensus.Proofs.Transition.EpochDecomposition
 public import EthLib.Consensus.Proofs.Transition.Totality.Reserve
+public import EthLib.Consensus.Proofs.Transition.Totality.Rewards
 import EthLib.Consensus.Proofs.Transition.Invariants
 
 /-!
@@ -395,5 +396,302 @@ theorem reserveRewards_balanceSum_le_of_head {config : Config} {checks : Signatu
     exact signed altair flagIndex indices balance listed summed
   · subst edge
     exact ⟨rfl, rfl, Nat.le_add_right _ _⟩
+
+/-! ## Totality -/
+
+/-- A bound on the reserve credit of one validator: the base reward bound times the weights of the
+flags, 54, times the increments of the budget, over 64.
+
+The flags of the previous epoch can be set by more increments than are active, so the bound counts
+the increments of the budget. -/
+def Preset.reserveCreditCeiling (preset : Preset) (budget : Nat) : Nat :=
+  preset.baseRewardCeiling * 54 * preset.budgetIncrements budget / 64
+
+/-- A sum of flag rewards succeeds when each product fits, and is at most its weights in the base
+reward times a bound on the increments, over 64. -/
+private theorem foldlM_flagReward_exists {base denominator activeIncrements : Gwei} {bound : Nat}
+    (scaled : denominator.toNat = activeIncrements.toNat * 64)
+    (positive : 1 ≤ activeIncrements.toNat) (one : 1 ≤ bound) :
+    ∀ (pairs : List (UInt64 × Gwei)) (acc : Gwei),
+      (∀ pair ∈ pairs, pair.2.toNat ≤ bound ∧ base.toNat * pair.1.toNat * bound < 2 ^ 64) →
+      acc.toNat * 64 + base.toNat * (pairs.map (·.1.toNat)).sum * bound < 2 ^ 64 * 64 →
+      ∃ reward, pairs.foldlM (init := acc) (fun reward (weight, increments) => do
+          addChecked reward (← divChecked (← mulChecked (← mulChecked base weight) increments)
+            denominator)) = .ok reward ∧
+        reward.toNat * 64 ≤ acc.toNat * 64 + base.toNat * (pairs.map (·.1.toNat)).sum * bound
+  | [], acc, _, _ => ⟨acc, rfl, by simp⟩
+  | (weight, increments) :: rest, acc, each, room => by
+    obtain ⟨few, fits⟩ := each _ List.mem_cons_self
+    have weighted : base.toNat * weight.toNat < 2 ^ 64 :=
+      Nat.lt_of_le_of_lt (Nat.le_mul_of_pos_right _ one) fits
+    have product : (base * weight).toNat * increments.toNat < 2 ^ 64 := by
+      rw [UInt64.toNat_mul, Nat.mod_eq_of_lt weighted]
+      exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ few) fits
+    have nonzero : denominator ≠ 0 := fun zero => by
+      have := congrArg UInt64.toNat zero
+      rw [scaled, UInt64.toNat_zero] at this
+      omega
+    -- One flag earns at most its weight in the base reward times the bound, over 64.
+    have termLe : ((base * weight * increments) / denominator).toNat * 64 ≤
+        base.toNat * weight.toNat * bound := by
+      rw [UInt64.toNat_div, UInt64.toNat_mul, Nat.mod_eq_of_lt product, UInt64.toNat_mul,
+        Nat.mod_eq_of_lt weighted, scaled]
+      have smaller : base.toNat * weight.toNat * increments.toNat /
+          (activeIncrements.toNat * 64) ≤ base.toNat * weight.toNat * increments.toNat / 64 :=
+        Nat.div_le_div_left (by omega) (by omega)
+      have most := Nat.div_mul_le_self (base.toNat * weight.toNat * increments.toNat) 64
+      have raised : base.toNat * weight.toNat * increments.toNat ≤
+          base.toNat * weight.toNat * bound := Nat.mul_le_mul_left _ few
+      have := Nat.mul_le_mul_right 64 smaller
+      omega
+    simp only [List.map_cons, List.sum_cons] at room ⊢
+    have spread : base.toNat * (weight.toNat + (rest.map (·.1.toNat)).sum) * bound =
+        base.toNat * weight.toNat * bound + base.toNat * (rest.map (·.1.toNat)).sum * bound := by
+      rw [Nat.mul_add, Nat.add_mul]
+    rw [spread] at room ⊢
+    have sumFits : acc.toNat + ((base * weight * increments) / denominator).toNat < 2 ^ 64 := by
+      omega
+    obtain ⟨reward, folded, bounded⟩ := foldlM_flagReward_exists scaled positive one rest
+      (acc + (base * weight * increments) / denominator)
+      (fun pair member => each pair (List.mem_cons_of_mem _ member))
+      (by rw [toNat_add_of_lt sumFits]; omega)
+    refine ⟨reward, ?_, ?_⟩
+    · rw [List.foldlM_cons, bind_ok_iff]
+      refine ⟨_, ?_, folded⟩
+      simp only [bind, Except.bind, mulChecked_of_lt weighted, mulChecked_of_lt product,
+        divChecked, nonzero, ite_false, addChecked_of_lt sumFits]
+    · rw [toNat_add_of_lt sumFits] at bounded
+      omega
+
+/-- The reward of a reserve validator succeeds when each flag has at most a bound of increments,
+and the active increments are positive and fit with the weight denominator.
+
+It is then at most the base reward times the weights, 54, times the bound, over 64. -/
+theorem reserveFlagReward_exists_ok {base activeIncrements : Gwei} {parts : List Gwei}
+    {bound : Nat} (one : 1 ≤ bound) (positive : 1 ≤ activeIncrements.toNat)
+    (active : activeIncrements.toNat * 64 < 2 ^ 64)
+    (each : ∀ part ∈ parts, part.toNat ≤ bound) (fits : base.toNat * 26 * bound < 2 ^ 64) :
+    ∃ reward, reserveFlagReward base parts activeIncrements = .ok reward ∧
+      reward.toNat * 64 ≤ base.toNat * 54 * bound := by
+  have weight : WEIGHT_DENOMINATOR.toNat = 64 := by decide
+  have denominatorOk : mulChecked activeIncrements WEIGHT_DENOMINATOR =
+      .ok (activeIncrements * WEIGHT_DENOMINATOR) := mulChecked_of_lt (by rw [weight]; exact active)
+  have scaled : (activeIncrements * WEIGHT_DENOMINATOR).toNat = activeIncrements.toNat * 64 := by
+    rw [UInt64.toNat_mul, weight, Nat.mod_eq_of_lt active]
+  have weights := sum_zip_weights_le parts
+  have small : ∀ pair ∈ PARTICIPATION_FLAG_WEIGHTS.zip parts, pair.1.toNat ≤ 26 := by
+    intro pair member
+    have inList := (List.of_mem_zip member).1
+    simp only [PARTICIPATION_FLAG_WEIGHTS, TIMELY_SOURCE_WEIGHT, TIMELY_TARGET_WEIGHT,
+      TIMELY_HEAD_WEIGHT, List.mem_cons, List.not_mem_nil, or_false] at inList
+    rcases inList with same | same | same <;> rw [same] <;> decide
+  have total : base.toNat * ((PARTICIPATION_FLAG_WEIGHTS.zip parts).map (·.1.toNat)).sum * bound ≤
+      base.toNat * 54 * bound :=
+    Nat.mul_le_mul_right _ (Nat.mul_le_mul_left _ weights)
+  obtain ⟨reward, folded, bounded⟩ := foldlM_flagReward_exists scaled positive one
+    (PARTICIPATION_FLAG_WEIGHTS.zip parts) 0
+    (fun pair member => ⟨each _ (List.of_mem_zip member).2,
+      Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_left _ (small pair member)))
+        fits⟩)
+    (by
+      have triple : base.toNat * 54 * bound ≤ 3 * (base.toNat * 26 * bound) := by
+        calc base.toNat * 54 * bound ≤ base.toNat * (3 * 26) * bound :=
+              Nat.mul_le_mul_right _ (Nat.mul_le_mul_left _ (by decide))
+          _ = 3 * (base.toNat * 26 * bound) := by ac_rfl
+      simp only [UInt64.toNat_zero, Nat.zero_mul, Nat.zero_add]
+      omega)
+  refine ⟨reward, ?_, by simp only [UInt64.toNat_zero, Nat.zero_mul, Nat.zero_add] at bounded; omega⟩
+  unfold reserveFlagReward liftArith
+  rw [liftAccessor_ok, mapError_ok_iff, bind_ok_iff]
+  exact ⟨_, denominatorOk, folded⟩
+
+/-- A fold over distinct keys succeeds when each step from a ready state succeeds, keeps a global
+property and keeps the other keys ready. -/
+private theorem foldlM_exists_ok_of_distinct_inv {α σ ε : Type} {step : σ → α → Except ε σ}
+    (key : α → Nat) (Ready : σ → α → Prop) (G : σ → Prop)
+    (advance : ∀ last x, Ready last x → G last → ∃ next, step last x = .ok next ∧ G next ∧
+      ∀ y, key y ≠ key x → Ready last y → Ready next y) :
+    ∀ (xs : List α) (start : σ), (xs.map key).Nodup → (∀ x ∈ xs, Ready start x) → G start →
+      ∃ out, xs.foldlM step start = .ok out ∧ G out
+  | [], start, _, _, holds => ⟨start, rfl, holds⟩
+  | x :: rest, start, distinct, ready, holds => by
+    rw [List.map_cons, List.nodup_cons] at distinct
+    obtain ⟨next, stepped, kept, keeps⟩ := advance start x (ready x List.mem_cons_self) holds
+    obtain ⟨out, folded, final⟩ := foldlM_exists_ok_of_distinct_inv key Ready G advance rest next
+      distinct.2 (fun y member => keeps y (fun same => distinct.1 (same ▸ List.mem_map_of_mem member))
+        (ready y (List.mem_cons_of_mem _ member))) kept
+    exact ⟨out, by rw [List.foldlM_cons, stepped]; exact folded, final⟩
+
+/-- From PQ, the reserve rewards succeed under the bounds of the rewards of the active set.
+
+The reserve quotient must be positive, the curve must have room, and the finalized epoch must be at
+most the previous epoch.
+
+Each balance before the stage must be at most a ceiling that leaves room for one reserve credit.
+
+Each reserve validator is credited once, so each balance after the stage is at most the ceiling
+plus that credit. -/
+theorem processReserveRewards_total {config : Config} {pq : .pq ≤ fork}
+    {budget scoreBound ceiling : Nat}
+    -- The divisors must be positive, and the bounds of the rewards must fit.
+    (positive : preset.DivisorsPositive) (fit : RewardsFit preset config budget scoreBound)
+    (quotient : config.RESERVE_REWARD_QUOTIENT ≠ 0)
+    -- The registry must stay within its limit, with one balance for each validator.
+    (within : state.RegistryWithinLimit) (matched : BalancesMatch state)
+    -- Each effective balance must be at most the largest cap.
+    (capped : ∀ validator ∈ state.validators.data,
+      validator.effectiveBalance.toNat ≤ preset.largestEffectiveBalance)
+    -- The sum of the effective balances must be at most the budget.
+    (summed : effectiveBalanceSum state ≤ budget)
+    -- Each balance must be at most the ceiling, with room for one credit.
+    (funded : ∀ balance ∈ state.balances.data, balance.toNat ≤ ceiling)
+    (room : ceiling + preset.reserveCreditCeiling budget < 2 ^ 64)
+    -- The test for a leak must succeed, and each list of flags must match the registry.
+    (finalized : FinalizedSettled state) (sized : ParticipationMatches state)
+    -- The curve of the base reward must fit.
+    (curveRoom : BaseRewardRoom config state) :
+    ∃ after, processReserveRewards config state pq = .ok after ∧
+      ∀ balance ∈ after.balances.data,
+        balance.toNat ≤ ceiling + preset.reserveCreditCeiling budget := by
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+  have okBind {α β ε : Type} (a : α) (f : α → Except ε β) : (Except.ok a >>= f) = f a := rfl
+  have liftOk {α : Type} (a : α) : liftAccessor (.ok a : Except AccessorError α) = .ok a := rfl
+  have widen : ∀ balance ∈ state.balances.data,
+      balance.toNat ≤ ceiling + preset.reserveCreditCeiling budget :=
+    fun balance member => Nat.le_trans (funded balance member) (Nat.le_add_right _ _)
+  unfold processReserveRewards
+  split
+  · exact ⟨state, rfl, widen⟩
+  rw [isInInactivityLeak_eq_ok finalized, okBind]
+  split
+  · exact ⟨state, rfl, widen⟩
+  have budgetLt : budget < 2 ^ 64 := fit.budget_lt
+  have summedLt : effectiveBalanceSum state < 2 ^ 64 := Nat.lt_of_le_of_lt summed budgetLt
+  obtain ⟨total, totalOk, low, highCases⟩ := getTotalActiveBalance_exists_ok within summedLt
+  have high : total.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget := by
+    rcases highCases with same | le
+    · rw [same]
+      exact Nat.le_max_left _ _
+    · omega
+  obtain ⟨curve, curveOk, curveLow⟩ :=
+    (getBaseRewardTotal_ok_iff_room pq within summedLt).mpr curveRoom
+  obtain ⟨per, perOk, perLe⟩ :=
+    getBaseRewardPerIncrement_le positive.increment fit.perIncrement curveLow
+  have one := one_le_budgetIncrements positive.increment budget
+  have incPos : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
+    Nat.pos_of_ne_zero fun zero => positive.increment (UInt64.toNat_inj.mp (by simpa using zero))
+  -- The active increments are at least one and at most those of the budget.
+  have activeLow : 1 ≤ (total / preset.EFFECTIVE_BALANCE_INCREMENT).toNat := by
+    rw [UInt64.toNat_div]
+    exact (Nat.le_div_iff_mul_le incPos).mpr (by simpa using UInt64.le_iff_toNat_le.mp low)
+  have activeHigh := toNat_div_le_budgetIncrements high
+  have activeFits : (total / preset.EFFECTIVE_BALANCE_INCREMENT).toNat * 64 < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ activeHigh) fit.activeIncrements
+  -- Each flag has at most the increments of the budget.
+  obtain ⟨parts, partsOk, partsLe⟩ := mapM_exists_ok_forall
+    (f := fun flagIndex : Nat => do
+      let participating ← liftAccessor (getUnslashedParticipatingIndices state altair
+        flagIndex.toUInt64 (getPreviousEpoch state))
+      return (← liftAccessor (getTotalBalance state participating)) /
+        preset.EFFECTIVE_BALANCE_INCREMENT)
+    (holds := fun part : Gwei => part.toNat ≤ preset.budgetIncrements budget)
+    (List.range PARTICIPATION_FLAG_WEIGHTS.length) fun flagIndex _ => by
+      obtain ⟨indices, listed, inside⟩ := getUnslashedParticipatingIndices_exists_ok within altair
+        flagIndex.toUInt64 (Or.inl rfl) sized
+      obtain ⟨balance, weighed, balanceLe⟩ := getTotalBalance_exists_ok inside summedLt
+      refine ⟨balance / preset.EFFECTIVE_BALANCE_INCREMENT, ?_,
+        toNat_div_le_budgetIncrements (Nat.le_trans balanceLe (max_le_max_left _ summed))⟩
+      simp only [listed, weighed, liftOk, okBind]
+      rfl
+  obtain ⟨indices, indicesOk, distinct, inside⟩ :=
+    getReserveValidatorIndices_exists_ok within config.PQ_FORK_EPOCH (getPreviousEpoch state)
+  rw [totalOk, liftOk, okBind, curveOk, liftOk, okBind, partsOk, okBind, indicesOk, liftOk, okBind]
+  -- Each reserve validator is credited once, from a balance at most the ceiling.
+  refine Exists.imp (fun after (held : _ ∧ (_ ∧ _ ∧ _)) => ⟨held.1, held.2.2.2⟩)
+    (foldlM_exists_ok_of_distinct_inv UInt64.toNat
+      (fun (s : BeaconState preset fork) (x : ValidatorIndex) =>
+        x.toNat < state.validators.data.size ∧
+          ∀ balance, s.balances.data[x.toNat]? = some balance → balance.toNat ≤ ceiling)
+      (fun s => s.validators = state.validators ∧
+        s.balances.data.size = state.balances.data.size ∧
+        ∀ balance ∈ s.balances.data, balance.toNat ≤ ceiling + preset.reserveCreditCeiling budget)
+      ?_ indices state distinct
+      (fun x member => ⟨(inside x member).1,
+        fun balance read => funded balance (Array.mem_of_getElem? read)⟩) ⟨rfl, rfl, widen⟩)
+  intro s x ⟨xInside, ready⟩ ⟨validators, sizes, bounded⟩
+  have liftArithOk {α : Type} (a : α) : liftArith (.ok a : Except ArithError α) = .ok a := rfl
+  have xIn : x.toNat < s.validators.data.size := by rw [validators]; exact xInside
+  have found : s.validators.data[x.toNat]? = some s.validators.data[x.toNat] :=
+    Array.getElem?_eq_getElem xIn
+  rw [getValidator_eq_ok_iff.mpr found, liftOk, okBind]
+  split
+  · exact ⟨s, rfl, ⟨validators, sizes, bounded⟩, fun _ _ held => held⟩
+  -- The base reward fits under its bound.
+  have ceilingLt : preset.baseRewardCeiling < 2 ^ 64 := by
+    have numerator := fit.flagNumerator _ (List.getElem_mem (l := PARTICIPATION_FLAG_WEIGHTS)
+      (n := 0) (by decide))
+    have weight : 0 < PARTICIPATION_FLAG_WEIGHTS[0].toNat := by decide
+    exact Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_mul_of_pos_right _ weight)
+      (Nat.le_mul_of_pos_right _ one)) numerator
+  have member : s.validators.data[x.toNat] ∈ state.validators.data := by
+    rw [← validators]
+    exact Array.getElem_mem xIn
+  obtain ⟨base, baseOk, baseLe⟩ :=
+    getBaseReward_le altair perOk perLe ceilingLt found (capped _ member)
+  have baseFits : base.toNat * 26 * preset.budgetIncrements budget < 2 ^ 64 := by
+    have numerator := fit.flagNumerator _ (List.getElem_mem (l := PARTICIPATION_FLAG_WEIGHTS)
+      (n := 1) (by decide))
+    have weight : PARTICIPATION_FLAG_WEIGHTS[1].toNat = 26 := by decide
+    rw [weight] at numerator
+    exact Nat.lt_of_le_of_lt
+      (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ baseLe)) numerator
+  obtain ⟨reward, rewardOk, rewardLe⟩ :=
+    reserveFlagReward_exists_ok one activeLow activeFits partsLe baseFits
+  have divided : divChecked reward config.RESERVE_REWARD_QUOTIENT =
+      .ok (reward / config.RESERVE_REWARD_QUOTIENT) := by
+    unfold divChecked
+    simp [quotient]
+  -- The credit is at most the reward, so at most the credit bound.
+  have shareLe : reward / config.RESERVE_REWARD_QUOTIENT ≤ reward := by
+    rw [UInt64.le_iff_toNat_le, UInt64.toNat_div]
+    exact Nat.div_le_self _ _
+  have creditLe : (reward - reward / config.RESERVE_REWARD_QUOTIENT).toNat ≤
+      preset.reserveCreditCeiling budget := by
+    rw [UInt64.toNat_sub_of_le _ _ shareLe]
+    unfold Preset.reserveCreditCeiling
+    have scaled := Nat.mul_le_mul_right (preset.budgetIncrements budget)
+      (Nat.mul_le_mul_right 54 baseLe)
+    have : reward.toNat ≤ base.toNat * 54 * preset.budgetIncrements budget / 64 :=
+      (Nat.le_div_iff_mul_le (by decide)).mpr rewardLe
+    exact Nat.le_trans (Nat.sub_le _ _)
+      (Nat.le_trans this (Nat.div_le_div_right scaled))
+  have bIn : x.toNat < s.balances.data.size := by
+    rw [sizes, matched]
+    exact xInside
+  have held := ready _ (Array.getElem?_eq_getElem bIn)
+  have fits : s.balances.data[x.toNat].toNat +
+      (reward - reward / config.RESERVE_REWARD_QUOTIENT).toNat < 2 ^ 64 := by omega
+  have raised : increaseBalance s x (reward - reward / config.RESERVE_REWARD_QUOTIENT) =
+      .ok (s.putBalance x.toNat bIn
+        (s.balances.data[x.toNat] + (reward - reward / config.RESERVE_REWARD_QUOTIENT))) :=
+    increaseBalance_eq_ok_iff.mpr ⟨bIn, fits, rfl⟩
+  rw [baseOk, liftOk, okBind, rewardOk, okBind, divided, liftArithOk, liftOk, okBind, raised,
+    liftOk]
+  refine ⟨_, rfl, ⟨validators, by simp [BeaconState.putBalance, sizes], ?_⟩, ?_⟩
+  · intro balance written
+    simp only [BeaconState.putBalance] at written
+    obtain ⟨j, jIn, rfl⟩ := Array.getElem_of_mem written
+    by_cases same : j = x.toNat
+    · subst same
+      simp only [Array.getElem_set_self]
+      rw [UInt64.toNat_add, Nat.mod_eq_of_lt fits]
+      omega
+    · simp only [Array.size_set] at jIn
+      simp only [Array.getElem_set, Ne.symm same, ↓reduceIte]
+      exact bounded _ (Array.getElem_mem jIn)
+  · intro y apart ⟨yInside, earlier⟩
+    refine ⟨yInside, fun balance read => earlier balance ?_⟩
+    simp only [BeaconState.putBalance] at read
+    simpa only [Array.getElem?_set, Ne.symm apart, ↓reduceIte] using read
 
 end EthLib.Consensus
