@@ -1143,6 +1143,15 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
 - **Callers:** `Departures`, `ChainHolds` and `ChainBlock` pass the configuration with lane E's change to `activeBalanceAt_le_total`.
 - **Checks:** on the unit-2 base `94d530569`, `lake build --wfail` passes for ReserveKept, Totality/Reserve, SupplyBlock, FlagWeight, FlagsActive, PotentialBlock and ExitsBlock.
 
+## The reward reads read the attester records
+
+- **Declarations:** `rewardReads_congr` in `Proofs/Transition/Totality/Supply`.
+- **Before:** two states with one registry, slot and pair of flag lists read the same total active balance, totals and participating indices.
+- **After:** it also takes `records : ∀ pq : .pq ≤ fork, other.attesterRecords pq = state.attesterRecords pq`.
+- **Reason:** from PQ the active set is the attesting set, which reads the records.
+  Kernel-checked control: with one registry and epoch, a record for the one active validator gives a total active balance of 32 ETH, and no record gives the floor of 1 ETH.
+- **Callers:** `Supply:425` passes the records of the states after justification and the inactivity updates, which keep them; `SupplyBeforeAltair:646` is before Altair, where the premise is vacuous.
+
 ## The epoch of a bounded run at PQ
 
 - **Declarations:** `processEpoch_exists_ok_of_run` in `Proofs/Transition/Totality/RunStep`, and the new `Config.PqQuotientsFit` with `Config.pqQuotientsFit_mainnet` in `Proofs/Transition/Totality/Bound`.
