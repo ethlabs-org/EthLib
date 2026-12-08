@@ -21,10 +21,6 @@ From Electra, the queued partial withdrawals come first.
 
 From Electra too, the largest effective balance depends on the credentials.
 
-From PQ, an unscheduled reserve validator keeps its effective balance as the largest.
-
-So does a replaced validator that is not exiting.
-
 Before Gloas, the payload of the block must carry exactly the withdrawals that the state expects.
 
 From Gloas the block carries no payload.
@@ -72,14 +68,9 @@ def isFullyWithdrawableValidator (fork : Base.Fork) (validator : Validator) (bal
 
 /-- The largest effective balance of a validator for the sweep at a fork.
 
-From PQ it stays at the effective balance of an unscheduled reserve validator, and of a replaced
-validator that is not exiting.
-
-The sweep then withdraws the part of their balance above it. -/
+It is the largest of the fork, from PQ too, as spec 488ade24c keeps it. -/
 def sweepMaxEffectiveBalance (preset : Preset) (fork : Base.Fork) (validator : Validator) : Gwei :=
-  -- From PQ the cap of its effective balance, and before it the largest of the fork.
-  if .pq ≤ fork then PqDeposits.effectiveBalanceCap preset validator
-  else withdrawalMaxEffectiveBalance preset fork validator
+  withdrawalMaxEffectiveBalance preset fork validator
 
 /-- From Capella: whether a validator may withdraw the excess of its balance.
 

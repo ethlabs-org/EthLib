@@ -109,12 +109,6 @@ def replaced (v : Validator) : Bool := v.activationEpoch < v.activationEligibili
 def active (v : Validator) (epoch : Epoch) : Bool :=
   !(replaced v && v.activationEligibilityEpoch ≤ epoch) && isActiveValidator v epoch
 
-/-- Freeze the cap of unscheduled reserve validators and replaced signers that are not exiting. -/
-def effectiveBalanceCap (preset : Preset) (v : Validator) : Gwei :=
-  if v.exitEpoch == FAR_FUTURE_EPOCH && (replaced v ||
-      (v.activationEligibilityEpoch < FAR_FUTURE_EPOCH && v.activationEpoch == FAR_FUTURE_EPOCH))
-  then v.effectiveBalance else getMaxEffectiveBalance preset v
-
 end PqDeposits
 
 end EthLib.Consensus
