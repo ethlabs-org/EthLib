@@ -180,14 +180,15 @@ private theorem futureCover_pendingTransfer {x : ForkedBeaconState preset} {fork
 
 /-- The effective-balance updates change only effective balances.
 
-Each new value is the old value, or at most the balance and the largest effective balance. -/
+Before PQ each new value is the old value, or at most the balance and the largest effective
+balance. -/
 private theorem processEffectiveBalanceUpdates_lookup {fork : Fork}
     {u v : BeaconState preset fork} (ok : processEffectiveBalanceUpdates u = .ok v)
     (matched : BalancesMatch u) :
     ∀ (i : Nat) (w : Validator), v.validators.data[i]? = some w → ∃ w₀ balance effective,
       u.validators.data[i]? = some w₀ ∧ u.balances.data[i]? = some balance ∧
         w = { w₀ with effectiveBalance := effective } ∧
-        (effective = w₀.effectiveBalance ∨
+        (fork < .pq → effective = w₀.effectiveBalance ∨
           effective ≤ balance ∧ effective ≤ withdrawalMaxEffectiveBalance preset fork w₀) := by
   have sizes := (sameSizes_processEffectiveBalanceUpdates ok).1
   intro i w found
@@ -198,10 +199,15 @@ private theorem processEffectiveBalanceUpdates_lookup {fork : Fork}
     unfold BalancesMatch at matched
     omega
   have owned := Array.getElem?_eq_getElem insideB
-  obtain ⟨effective, updated, cases⟩ :=
-    processEffectiveBalanceUpdates_effectiveBalance ok foundU owned
+  obtain ⟨effective, updated, _⟩ :=
+    processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap ok foundU owned
   rw [found, Option.some.injEq] at updated
-  exact ⟨_, _, _, foundU, owned, updated, cases⟩
+  refine ⟨_, _, _, foundU, owned, updated, fun beforePq => ?_⟩
+  obtain ⟨effective', updated', cases⟩ :=
+    processEffectiveBalanceUpdates_effectiveBalance beforePq ok foundU owned
+  rw [found, Option.some.injEq, updated] at updated'
+  have same : effective = effective' := congrArg Validator.effectiveBalance updated'
+  exact same ▸ cases
 
 /-- The effective-balance updates keep the endpoint cover.
 
@@ -230,7 +236,7 @@ private theorem endpointCover_effective {x : ForkedBeaconState preset} {fork : F
 
 /-- The effective-balance updates keep the future cover, given the endpoint cover before them. -/
 private theorem futureCover_effective {x : ForkedBeaconState preset} {fork : Fork}
-    {u v : BeaconState preset fork} {o : Ownership}
+    {u v : BeaconState preset fork} {o : Ownership} (beforePq : fork < .pq)
     (ok : processEffectiveBalanceUpdates u = .ok v) (matched : BalancesMatch u)
     -- A validator still to activate has not reached its exit.
     --
@@ -253,7 +259,7 @@ private theorem futureCover_effective {x : ForkedBeaconState preset} {fork : For
     simp [effectiveAt, found]
   have laterU : getCurrentEpoch u < w₀.activationEpoch := epoch ▸ later
   rw [effective]
-  rcases cases with same | ⟨lowBalance, lowCap⟩
+  rcases cases beforePq with same | ⟨lowBalance, lowCap⟩
   · have was := cover i w₀ foundU laterU clean notExited
     have old : effectiveAt (⟨fork, u⟩ : ForkedBeaconState preset) i =
         w₀.effectiveBalance.toNat := by simp [effectiveAt, foundU]
@@ -779,7 +785,7 @@ private theorem reservedFrame_records_stage {x : ForkedBeaconState preset} {high
     {rounding : Nat → Nat} {fork : Fork} {s t : BeaconState preset fork} {epoch : Epoch}
     {queue : List TaggedEntry} {owned : Ownership} {stage : EpochStage}
     (silent : SilentStage stage) (ok : EpochStage.action config checks stage s = .ok t)
-    (other : stage ≠ .rewards ∧ stage ≠ .registry ∧ stage ≠ .slashings ∧
+    (other : stage ≠ .rewards ∧ stage ≠ .reserveRewards ∧ stage ≠ .registry ∧ stage ≠ .slashings ∧
       stage ≠ .pendingDeposits ∧ stage ≠ .pendingConsolidations ∧ stage ≠ .effectiveBalances)
     (reserve : ReserveCut x high ⟨fork, s⟩ epoch (queue.map (·.entry)) owned)
     (assignment : AssignmentCut rounding queue owned)
@@ -797,7 +803,7 @@ private theorem reservedFrame_records_stage {x : ForkedBeaconState preset} {high
 Then the effective-balance update keeps the reserve cut. -/
 private theorem reserveCut_effective {x : ForkedBeaconState preset} {high : Nat} {fork : Fork}
     {s t : BeaconState preset fork} {epoch : Epoch} {suffix : List PendingConsolidation}
-    {owned : Ownership} (ok : processEffectiveBalanceUpdates s = .ok t)
+    {owned : Ownership} (beforePq : fork < .pq) (ok : processEffectiveBalanceUpdates s = .ok t)
     -- The endpoint clause bounds only the effective balance, so this hypothesis covers a raise.
     (endpointBalance : ∀ i v, s.validators.data[i]? = some v → SupportedAt epoch v →
       v.pubkey ∉ previousOnly x →
@@ -829,7 +835,8 @@ private theorem reserveCut_effective {x : ForkedBeaconState preset} {high : Nat}
     have inside : i < s.validators.data.size :=
       (sameSizes_processEffectiveBalanceUpdates ok).1 ▸ (Array.getElem?_eq_some_iff.mp found).1
     obtain ⟨v, amount, foundS, owned⟩ := effective_update_input_reads ok inside
-    obtain ⟨e, read, bound⟩ := processEffectiveBalanceUpdates_effectiveBalance ok foundS owned
+    obtain ⟨e, read, bound⟩ :=
+      processEffectiveBalanceUpdates_effectiveBalance beforePq ok foundS owned
     rw [read] at found
     cases found
     refine ⟨v, e, foundS, rfl, ?_⟩
@@ -931,6 +938,7 @@ private theorem endpointCover_records {x : ForkedBeaconState preset} {fork : For
 private theorem reservedFrame_effective {x : ForkedBeaconState preset} {high : Nat}
     {rounding : Nat → Nat} {fork : Fork} {s t : BeaconState preset fork} {epoch : Epoch}
     {queue : List TaggedEntry} {owned : Ownership}
+    (beforePq : fork < .pq)
     (ok : EpochStage.action config checks .effectiveBalances s = .ok t)
     (endpointBalance : ∀ i v, s.validators.data[i]? = some v → SupportedAt epoch v →
       v.pubkey ∉ previousOnly x →
@@ -948,7 +956,7 @@ private theorem reservedFrame_effective {x : ForkedBeaconState preset} {high : N
     simp only [pendingQueue, show t.pendingConsolidations = s.pendingConsolidations from sameQueue]
   exact ⟨.cons (.epoch .effectiveBalances ok) .nil, UInt64.le_refl _, OwnedFrame.refl reserve.1,
     assignment, assignment, erasure, queueEq ▸ erasure, reserve,
-    reserveCut_effective (show processEffectiveBalanceUpdates s = .ok t from edge)
+    reserveCut_effective beforePq (show processEffectiveBalanceUpdates s = .ok t from edge)
       endpointBalance reserve⟩
 
 /-- A records-only epoch stage keeps the endpoint cover and the future cover.
@@ -957,7 +965,7 @@ It does so at the same ownership. -/
 private theorem covers_records_stage {x : ForkedBeaconState preset} {fork : Fork}
     {u v : BeaconState preset fork} {owned : Ownership} {stage : EpochStage}
     (step : EpochStage.action config checks stage u = .ok v)
-    (other : stage ≠ .rewards ∧ stage ≠ .registry ∧ stage ≠ .slashings ∧
+    (other : stage ≠ .rewards ∧ stage ≠ .reserveRewards ∧ stage ≠ .registry ∧ stage ≠ .slashings ∧
       stage ≠ .pendingDeposits ∧ stage ≠ .pendingConsolidations ∧ stage ≠ .effectiveBalances) :
     (EndpointCoverAll x ⟨fork, u⟩ owned → EndpointCoverAll x ⟨fork, v⟩ owned) ∧
       (FutureEffectiveCover x ⟨fork, u⟩ owned → FutureEffectiveCover x ⟨fork, v⟩ owned) := by
@@ -971,6 +979,7 @@ It keeps the endpoint cover and the future cover at the same ownership. -/
 private theorem reservedFrame_epochSuffix_lifecycle {x : ForkedBeaconState preset} {high : Nat}
     {rounding : Nat → Nat} {fork : Fork} {s t : BeaconState preset fork} {epoch : Epoch}
     {queue : List TaggedEntry} {owned : Ownership}
+    (beforePq : fork < .pq)
     (trace : EpochTrace (EpochStage.action config checks)
       (EpochStage.middleStages ++ EpochStage.tailStages) s t)
     -- That update needs the endpoint balance cover at the start, which the payments stage keeps.
@@ -1011,11 +1020,11 @@ private theorem reservedFrame_epochSuffix_lifecycle {x : ForkedBeaconState prese
   change EpochTrace _ [] _ _ at empty
   cases empty
   have one := reservedFrame_records_stage (config := config) (checks := checks) .payments paid
-    ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩ reserve assignment erasure
+    ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩ reserve assignment erasure
   -- The payments stage keeps the validators and the balances, so the cover still holds.
   obtain ⟨validators, balances, _, _, _⟩ :=
-    (EpochStage.action_cases.mp paid).records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
-  have two := reservedFrame_effective (config := config) (checks := checks) updated
+    (EpochStage.action_cases.mp paid).records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
+  have two := reservedFrame_effective (config := config) (checks := checks) beforePq updated
     (endpointCover_records validators balances endpointBalance)
     one.2.2.2.2.2.2.2.2 one.2.2.2.2.1 one.2.2.2.2.2.2.1
   -- Each stage after the update keeps the frame from the start, both covers and the lifecycle.
@@ -1038,12 +1047,12 @@ private theorem reservedFrame_epochSuffix_lifecycle {x : ForkedBeaconState prese
       exact ⟨fun frame => frame.trans (reservedFrame_records_stage (config := config)
           (checks := checks) silent step other frame.2.2.2.2.2.2.2.2 frame.2.2.2.2.1
           frame.2.2.2.2.2.2.1),
-        covers.1, covers.2, (EpochStage.action_cases.mp step).registryLifecycle⟩
+        covers.1, covers.2, (EpochStage.action_cases.mp step).registryLifecycle beforePq⟩
   -- The payments stage keeps the records.
   --
   -- The update keeps both covers from the endpoint cover at its input.
   have c0 := covers_records_stage (x := x) (owned := owned) paid
-    ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
+    ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
   have updatedOk := (show processEffectiveBalanceUpdates _ = .ok _ from
     EpochStage.action_cases.mp updated)
   -- The payments stage keeps the registry and the balances, so their sizes still match.
@@ -1053,12 +1062,12 @@ private theorem reservedFrame_epochSuffix_lifecycle {x : ForkedBeaconState prese
     exact matched
   -- Every suffix stage keeps the registry lifecycle.
   have life : RegistryLifecycle s t :=
-    ((EpochStage.action_cases.mp paid).registryLifecycle.trans
-      (EpochStage.action_cases.mp updated).registryLifecycle).trans later.2.2.2
+    (((EpochStage.action_cases.mp paid).registryLifecycle beforePq).trans
+      ((EpochStage.action_cases.mp updated).registryLifecycle beforePq)).trans later.2.2.2
   refine ⟨later.1 (one.trans two), fun matched endpoint => ?_,
     fun matched activation endpoint future => ?_, life⟩
   · exact later.2.1 (endpointCover_effective updatedOk (matchedPaid matched) (c0.1 endpoint))
-  · exact later.2.2.1 (futureCover_effective updatedOk (matchedPaid matched)
+  · exact later.2.2.1 (futureCover_effective beforePq updatedOk (matchedPaid matched)
       (fun v member => activation v (by rw [← validators]; exact member)) (c0.1 endpoint)
       (c0.2 future))
 
@@ -1084,6 +1093,7 @@ private theorem reservedEvent_consolidations_suffix_retired {x : ForkedBeaconSta
     {high : Nat}
     {rounding : Nat → Nat} {fork : Fork} {next : Epoch} {eventPosition position : Nat}
     {s t z : BeaconState preset fork} {queue : List TaggedEntry} {before : Ownership}
+    (beforePq : fork < .pq)
     (electra : .pectra ≤ fork)
     (ok : processPendingConsolidations s electra = .ok t)
     (reserve : ReserveCut x high ⟨fork, s⟩ next (queue.map (·.entry)) before)
@@ -1169,7 +1179,8 @@ private theorem reservedEvent_consolidations_suffix_retired {x : ForkedBeaconSta
     exact covered i v found supported.1
       (UInt64.lt_of_le_of_lt (epochT ▸ start) exits) (UInt64.le_of_lt exits)
   obtain ⟨frame, endpointT, futureW, life⟩ := reservedFrame_epochSuffix_lifecycle
-    (config := config) (checks := checks) (rounding := rounding) trace endpointBalance cut
+    (config := config) (checks := checks) (rounding := rounding) beforePq trace endpointBalance
+      cut
       event.2.2.1 outgoing
   exact ⟨u, suffix, consumed, payments, allocations, after, pass, validators, balances, event,
     counted, retiredT, frame, endpointT matchedT covered,
@@ -1185,6 +1196,7 @@ private theorem reservedEvent_consolidations_suffix_retired {x : ForkedBeaconSta
 These are the stages before the payments, in the order of the epoch schedule. -/
 private theorem reservedReplay_epochPrefixDeposits_owned {fork : Fork}
     {s reset t : BeaconState preset fork}
+    (beforePq : fork < .pq)
     (electra : .pectra ≤ fork) (indexable : s.RegistryIndexable) (matched : BalancesMatch s)
     (epoch : ReplayedPrefix config checks s reset)
     (deposits : processPendingDeposits config checks reset electra = .ok t)
@@ -1239,16 +1251,25 @@ private theorem reservedReplay_epochPrefixDeposits_owned {fork : Fork}
   -- Each stage keeps the registry lifecycle.
   --
   -- `2 <= MIN_VALIDATOR_WITHDRAWABILITY_DELAY` gives the two epochs the deposit step reads.
+  -- Before PQ the reserve rewards stage keeps the state.
+  have reservedEq : epoch.reserved = epoch.rewarded := by
+    have edge := epoch.reservedOk
+    simp only [EpochStage.Edge, show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt beforePq,
+      ↓reduceDIte] at edge
+    exact edge.symm
+  have registeredOk : processRegistryUpdates config epoch.rewarded = .ok epoch.registered :=
+    reservedEq ▸ epoch.registeredOk
   have rewardsEdge : EpochStage.Edge config checks .rewards epoch.scored epoch.rewarded :=
     epoch.rewardedOk
   have registryEdge : EpochStage.Edge config checks .registry epoch.rewarded epoch.registered :=
-    epoch.registeredOk
+    registeredOk
   have slashingsEdge : EpochStage.Edge config checks .slashings epoch.registered epoch.slashed :=
     epoch.slashedOk
   -- The actual stage trace from the epoch start to the deposit input.
   have trace := epoch.trace
   obtain ⟨resetSlot, resetOrdered, resetExits, resetDelayed⟩ :=
-    deposit_prefix_facts trace ordered exits delayed
+    deposit_prefix_facts trace ordered exits fun i v found assigned =>
+      .inl (delayed i v found assigned)
   obtain ⟨rewardedOwned, rewards, rewardedFrame, rewardedCounters, rewardedMatched,
       rewardedCover, rewardedFuture, retiredSame, registrySame, originalSame⟩ :=
     reservedReplay_epochRewardStart_owned (callPosition := callPosition) electra matched
@@ -1266,9 +1287,9 @@ private theorem reservedReplay_epochPrefixDeposits_owned {fork : Fork}
     simp only [getCurrentEpoch, rewardsEdge.slot_eq, epoch.scoredOk.slot_eq,
       epoch.justifiedOk.slot_eq]
   obtain ⟨middle, slashedFrame, slashedCover, slashedFuture⟩ :=
-    reservedReplay_registrySlashings_frame (callPosition := callPosition) electra
+    reservedReplay_registrySlashings_frame (callPosition := callPosition) electra beforePq
       (show epoch.rewarded.validators.data.size ≤ 2 ^ 64 by rw [registrySame]; exact indexable)
-      rewardedMatched epoch.registeredOk epoch.slashedOk epoch.limitOk rewardedRetired
+      rewardedMatched registeredOk epoch.slashedOk epoch.limitOk rewardedRetired
       (startLife.trans rewardedLife)
       startFinite rewardedExits (rewardedEpoch ▸ finite) rewardedFrame rewardedCounters
   have slashedCounters := middle.counters rewardedCounters
@@ -1296,15 +1317,16 @@ private theorem reservedReplay_epochPrefixDeposits_owned {fork : Fork}
   have resetMatched : BalancesMatch reset :=
     epoch.resetOk.balancesMatch_of_not_justification (by simp) slashedMatched
   have resetLife : RegistryLifecycle s reset :=
-    ((rewardedLife.trans (registryLifecycle_processRegistryUpdates epoch.registeredOk)).trans
-      slashingsEdge.registryLifecycle).trans epoch.resetOk.registryLifecycle
+    ((rewardedLife.trans (registryLifecycle_processRegistryUpdates beforePq registeredOk)).trans
+      (slashingsEdge.registryLifecycle beforePq)).trans (epoch.resetOk.registryLifecycle beforePq)
   have resetFinite : getCurrentEpoch reset < FAR_FUTURE_EPOCH := by
     simpa only [getCurrentEpoch, resetSlot] using finite
   -- The configured delay is at least the two epochs the deposit step reads.
   have resetDelay : ∀ (i : Nat) (v : Validator), reset.validators.data[i]? = some v →
       v.exitEpoch ≠ FAR_FUTURE_EPOCH → v.exitEpoch.toNat + 2 ≤ v.withdrawableEpoch.toNat := by
     intro i v found assigned
-    have := resetDelayed i v found assigned
+    have := (resetDelayed i v found assigned).resolve_right
+      fun unqueued => absurd unqueued.1 (Nat.not_le_of_lt beforePq)
     omega
   obtain ⟨last, finalFrame, finalCover, finalFuture⟩ :=
     reservedReplay_processPendingDeposits_frame (callPosition := callPosition) electra
@@ -1318,35 +1340,46 @@ private theorem reservedReplay_epochPrefixDeposits_owned {fork : Fork}
   have joined := rewards.append
     (by simpa only [List.length_nil, Nat.add_zero] using tail)
   have depositEdge : EpochStage.Edge config checks .pendingDeposits reset t := by
-    simp only [EpochStage.Edge, electra, ↓reduceDIte]
+    simp only [EpochStage.Edge, electra, ↓reduceDIte, processPendingDepositsAtFork,
+      show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt beforePq]
     exact deposits
   refine ⟨_, by simpa only [List.singleton_append, List.nil_append] using joined, finalFrame,
     finalFrame.2.2.2.2.2.2.1, by simpa only [Nat.add_assoc] using finalCounters,
     depositEdge.balancesMatch_of_not_justification (by simp) resetMatched,
     (rewardedRetired.lifecycle
-      ((((registryLifecycle_processRegistryUpdates epoch.registeredOk).trans
-        slashingsEdge.registryLifecycle).trans epoch.resetOk.registryLifecycle).trans
-          depositEdge.registryLifecycle)),
+      ((((registryLifecycle_processRegistryUpdates beforePq registeredOk).trans
+        (slashingsEdge.registryLifecycle beforePq)).trans
+          (epoch.resetOk.registryLifecycle beforePq)).trans
+          (depositEdge.registryLifecycle beforePq))),
     fun initial => finalCover ?_, fun initial => finalFuture ?_,
-    depositEdge.slot_eq.trans resetSlot, resetLife.trans depositEdge.registryLifecycle,
+    depositEdge.slot_eq.trans resetSlot, resetLife.trans (depositEdge.registryLifecycle beforePq),
     (frame_processPendingDeposits deposits).toFrame.exitsOrdered resetExits,
-    depositEdge.exit_withdrawable_delay resetDelayed, fun order => ?_,
+    fun i v found assigned => (depositEdge.exit_withdrawable_delay resetDelayed i v found
+      assigned).resolve_right fun unqueued => absurd unqueued.1 (Nat.not_le_of_lt beforePq),
+    fun order => ?_,
     -- The slashings and deposit credits keep the original balances.
     originalSame⟩
   rotate_left 2
   · -- Every stage of the prefix keeps the activation-exit order.
-    exact depositEdge.activationExitOrder <| epoch.resetOk.activationExitOrder <|
+    intro v member
+    refine ((depositEdge.activationExitOrder <| epoch.resetOk.activationExitOrder <|
       slashingsEdge.activationExitOrder <| registryEdge.activationExitOrder <|
       rewardsEdge.activationExitOrder <| epoch.scoredOk.activationExitOrder <|
-      epoch.justifiedOk.activationExitOrder order
+      epoch.justifiedOk.activationExitOrder fun w inside => .inl (order w inside)) v
+        member).resolve_right fun unqueued => absurd unqueued.1 (Nat.not_le_of_lt beforePq)
   · exact endpointCoverAll_records resetValidators resetBalances epoch.resetOk.slot_eq
       (slashedCover (rewardedCover initial))
   · exact futureCover_records resetValidators (by
       simp only [getCurrentEpoch, epoch.resetOk.slot_eq]
       exact UInt64.le_refl _) (slashedFuture (rewardedFuture initial))
 
+/-- The epoch prefix up to the pending deposits, as one reserved replay, with its facts.
+
+It holds before PQ only: the cut belongs to the old encoding and goes at the re-pin. -/
 theorem reservedReplay_epochPrefixDeposits_facts {fork : Fork}
     {s reset t : BeaconState preset fork}
+    -- From PQ the registry updates refill the reserve, and the reserve rewards record events.
+    (beforePq : fork < .pq)
     (electra : .pectra ≤ fork) (indexable : s.RegistryIndexable) (matched : BalancesMatch s)
     (epoch : ReplayedPrefix config checks s reset)
     (deposits : processPendingDeposits config checks reset electra = .ok t)
@@ -1387,8 +1420,8 @@ theorem reservedReplay_epochPrefixDeposits_facts {fork : Fork}
         ∀ v ∈ t.validators.data, v.activationEpoch ≤ v.exitEpoch) := by
   obtain ⟨after, history, frame, erasureT, counters, matchedT, retiredT, cover, future, slotT,
       lifeT, exitsT, delayT, activationT, _⟩ :=
-    reservedReplay_epochPrefixDeposits_owned (callPosition := callPosition) electra indexable
-      matched epoch deposits reserve
+    reservedReplay_epochPrefixDeposits_owned (callPosition := callPosition) beforePq electra
+      indexable matched epoch deposits reserve
       assignment erasure prior retired startLife startFinite ordered exits finite delayed delayTwo
   exact ⟨after, history, frame, erasureT, counters, matchedT, retiredT, cover, future, slotT, lifeT,
     exitsT, delayT, activationT⟩
@@ -1403,6 +1436,7 @@ private theorem reservedReplay_consolidations_suffix {x : ForkedBeaconState pres
     {eventPosition position callPosition : Nat} {credit debit : Nat}
     {start : ForkedBeaconState preset} {startEpoch : Epoch}
     {s t z : BeaconState preset fork} {queue : List TaggedEntry} {owned before : Ownership}
+    (beforePq : fork < .pq)
     (electra : .pectra ≤ fork)
     (ok : processPendingConsolidations s electra = .ok t)
     -- The frame into `s` supplies the incoming queue erasure and the assignment cut.
@@ -1460,7 +1494,7 @@ private theorem reservedReplay_consolidations_suffix {x : ForkedBeaconState pres
   -- The reserve cut at `next` stays a premise.
   obtain ⟨u, suffix, consumed, payments, allocations, after, pass, validators, balances, event,
       counted, _, suffixFrame, endpointZ, futureZ, retiredZ⟩ :=
-    reservedEvent_consolidations_suffix_retired electra ok reserve frame.2.2.2.2.1
+    reservedEvent_consolidations_suffix_retired beforePq electra ok reserve frame.2.2.2.2.1
       (counters.frame frame.2.2.1)
       nextOk twoSlots exits activationOrder delay caps unique apart initialZero cover future
       retired sources matched startCurrent frame.2.2.2.2.2.2.1 trace
@@ -1478,6 +1512,7 @@ private theorem reservedReplay_consolidations_suffix {x : ForkedBeaconState pres
 private theorem reservedReplay_epoch_facts {fork : Fork}
     {s reset deposited consolidated z : BeaconState preset fork}
     {next : Epoch}
+    (beforePq : fork < .pq)
     (electra : .pectra ≤ fork) (indexable : s.RegistryIndexable) (matched : BalancesMatch s)
     (epoch : ReplayedPrefix config checks s reset)
     (depositsOk : EpochStage.Edge config checks .pendingDeposits reset deposited)
@@ -1552,13 +1587,14 @@ private theorem reservedReplay_epoch_facts {fork : Fork}
           RetiredActivated z final.retired ∧
           EndpointCoverAll x ⟨fork, z⟩ final ∧ FutureEffectiveCover x ⟨fork, z⟩ final) := by
   have deposits : processPendingDeposits config checks reset electra = .ok deposited := by
-    simpa only [EpochStage.Edge, electra, ↓reduceDIte] using depositsOk
+    simpa only [EpochStage.Edge, electra, ↓reduceDIte, processPendingDepositsAtFork,
+      show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt beforePq] using depositsOk
   have consolidations : processPendingConsolidations deposited electra = .ok consolidated := by
     simpa only [EpochStage.Edge, electra, ↓reduceDIte] using consolidationsOk
   obtain ⟨after, prefixReplay, prefixFrame, _, counters, matchedD, retiredD, cover, future,
       slotD, lifeD, exitsD, delayedD, activationD, originalSame⟩ :=
-    reservedReplay_epochPrefixDeposits_owned (callPosition := callPosition) electra indexable
-      matched epoch deposits reserve
+    reservedReplay_epochPrefixDeposits_owned (callPosition := callPosition) beforePq electra
+      indexable matched epoch deposits reserve
       assignment erasure prior retired startLife startFinite ordered exits finite delayed delayTwo
   refine ⟨after, prefixReplay, counters, originalSame, prefixFrame.2.2.2.2.2.2.2.2,
     future startFuture, exitsD, slotD, lifeD, delayedD, fun reserveNext initialZero => ?_⟩
@@ -1592,7 +1628,7 @@ private theorem reservedReplay_epoch_facts {fork : Fork}
       (callPosition := callPosition + ([] : List (IndexedDepartureCall preset config)).length)
       (credit := consumedConsolidations deposited consolidated electra)
       (debit := consumedConsolidations deposited consolidated electra)
-      electra consolidations prefixFrame reserveNext suffixCounters
+      beforePq electra consolidations prefixFrame reserveNext suffixCounters
       (by rw [epochD]; exact nextOk) twoSlots exitsD (activationD activationOrder) delayD caps
       unique apart initialZero (cover startCover) (future startFuture) retiredD sourcesD matchedD
       (by rw [epochD]; exact startCurrent)
@@ -1609,6 +1645,7 @@ private theorem reservedReplay_epoch_facts {fork : Fork}
 private theorem reservedReplay_epochReserved {fork : Fork}
     {s reset deposited consolidated z : BeaconState preset fork}
     {next : Epoch}
+    (beforePq : fork < .pq)
     (electra : .pectra ≤ fork) (indexable : s.RegistryIndexable) (matched : BalancesMatch s)
     (epoch : ReplayedPrefix config checks s reset)
     (depositsOk : EpochStage.Edge config checks .pendingDeposits reset deposited)
@@ -1721,8 +1758,8 @@ private theorem reservedReplay_epochReserved {fork : Fork}
     exact Array.mem_of_getElem? found
   obtain ⟨after, history, counters, originalSame, current, futureD, exitsD, slotD, lifeD,
       delayedD, rest⟩ :=
-    reservedReplay_epoch_facts (callPosition := callPosition) electra indexable matched epoch
-      depositsOk consolidationsOk
+    reservedReplay_epoch_facts (callPosition := callPosition) beforePq electra indexable matched
+      epoch depositsOk consolidationsOk
       trace reserve assignment erasure prior retired startCover startFuture startLife startFinite
       startCurrent ordered exits finite delayed delayTwo activationOrder nextOk twoSlots capsD
       unique apart sources
@@ -1740,16 +1777,19 @@ This is the slashed-span premise of the reserved replay of the epoch. -/
 theorem epochPrefix_slashedSpan {x outer : ForkedBeaconState preset}
     {s reset deposited : BeaconState preset outer.fork} (run : Run config checks x outer)
     (caps : CapOrder preset)
+    -- Each slashed validator of `x` has an assigned exit and activation.
+    --
+    -- Between Heze and PQ, each registered validator of `x` is also eligible.
+    (start : SlashedActivated x.state ∧ ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
+      RegisteredValidatorsEligible x.state heze)
     (cached : processSlot outer.state = .ok s)
     (epoch : EpochPrefix config checks s reset)
     (depositsOk : EpochStage.Edge config checks .pendingDeposits reset deposited) :
     ∀ (i : Nat) (v w : Validator), x.state.validators.data[i]? = some v →
       deposited.validators.data[i]? = some w → v.slashed = true →
-      v.exitEpoch ≠ FAR_FUTURE_EPOCH →
         w.slashed = true ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
           v.withdrawableEpoch ≤ w.withdrawableEpoch :=
-  Run.slashed_withdrawableEpoch_mono_epoch run caps cached
-    (epoch.depositTrace depositsOk)
+  Run.slashed_withdrawableEpoch_mono_epoch run caps start cached (epoch.depositTrace depositsOk)
 
 /-- Support at the epoch after `c` is support at `c`, or an activation exactly at that epoch.
 
@@ -1891,6 +1931,7 @@ The move of the cut to the next epoch asks for this bound in two cases. -/
 private theorem reserveCut_next_of_provenance {x : ForkedBeaconState preset} {fork : Fork}
     {u : BeaconState preset fork} {high : Nat} {next : Epoch} {queue : List TaggedEntry}
     {owned : Ownership}
+    (beforePqX : x.fork < .pq)
     (nextOk : Uint64.addChecked (getCurrentEpoch u) 1 = .ok next)
     (horizon : next.toNat ≤ horizonEnd x high)
     (exits : ExitsOrdered u)
@@ -1932,7 +1973,7 @@ private theorem reserveCut_next_of_provenance {x : ForkedBeaconState preset} {fo
     case isFalse => simp at queued
     rename_i electra
     obtain ⟨initial, initialAt, _, delayedAt, assigned⟩ := (ordered.1 electra).2 p queued
-    obtain ⟨_, unslashedExact, _⟩ := (ordered.2 electra).2 p queued initial initialAt
+    obtain ⟨_, unslashedExact, _⟩ := (ordered.2 electra).2.1 p queued initial initialAt
     rw [sameIndex] at initialAt
     refine ⟨p, by simpa only [pendingQueue, electra, ↓reduceDIte] using queued, sameIndex, ?_⟩
     rw [← sameIndex, show p.sourceIndex.toNat = q.sourceIndex.toNat from sameIndex, initialAt]
@@ -1944,7 +1985,7 @@ private theorem reserveCut_next_of_provenance {x : ForkedBeaconState preset} {fo
       obtain rfl := Option.some.inj (located.symm.trans found)
       have sameExit := epochs.exitEpoch assigned
       have atU := delayed _ later located (sameExit ▸ assigned)
-      have atX := unslashedExact flag
+      have atX := unslashedExact beforePqX flag
       rw [sameExit] at atU
       omega
     · have grown :=
@@ -1978,10 +2019,20 @@ private theorem reserveCut_next_of_provenance {x : ForkedBeaconState preset} {fo
       rw [initial] at inactive
       exact inactive
 
-/-- The whole-epoch reserved replay, with the reserve cut at the next epoch supplied. -/
+/-- The whole-epoch reserved replay, with the reserve cut at the next epoch supplied.
+
+It is stated before PQ. The end state is a form at every fork in which the effective-balance
+freeze of PQ moves to its new place. It is owed when the `early` bound of the slot replay is
+lifted. -/
 theorem reservedReplay_epochNext {fork : Fork}
     {s reset deposited consolidated z : BeaconState preset fork}
     {next : Epoch}
+    -- From PQ the cap of the effective-balance update can freeze an effective balance.
+    --
+    -- The registry updates also refill the reserve.
+    (beforePq : fork < .pq)
+    -- From PQ the queue order at `x` no longer bounds a source's withdrawal by its exit.
+    (beforePqX : x.fork < .pq)
     (electra : .pectra ≤ fork) (indexable : s.RegistryIndexable) (matched : BalancesMatch s)
     (epoch : ReplayedPrefix config checks s reset)
     (depositsOk : EpochStage.Edge config checks .pendingDeposits reset deposited)
@@ -2061,7 +2112,8 @@ theorem reservedReplay_epochNext {fork : Fork}
   --
   -- It also uses the assigned exits of slashed keys at `x` and the horizon.
   obtain ⟨_, _, _, current, futureD, exitsD, slotD, lifeD, delayedD, spanD, rest⟩ :=
-    reservedReplay_epochReserved (callPosition := callPosition) electra indexable matched epoch
+    reservedReplay_epochReserved (callPosition := callPosition) beforePq electra indexable matched
+      epoch
       depositsOk consolidationsOk
         trace reserve assignment erasure prior retired startCover startFuture startLife startFinite
         startCurrent ordered exits finite delayed delayTwo activationOrder nextOk twoSlots caps
@@ -2069,7 +2121,7 @@ theorem reservedReplay_epochNext {fork : Fork}
   -- The consolidation input is in the epoch of `s`.
   have epochD : getCurrentEpoch deposited = getCurrentEpoch s := by
     simp only [getCurrentEpoch, slotD]
-  exact rest (reserveCut_next_of_provenance (by rw [epochD]; exact nextOk) horizon exitsD
+  exact rest (reserveCut_next_of_provenance beforePqX (by rw [epochD]; exact nextOk) horizon exitsD
     (by rw [epochD]; exact startCurrent) startFinite lifeD orderedX slashedExit delayedD
     (fun i v w initial later flag assigned => (spanD i v w initial later flag assigned).2.2)
     provenance futureD current)
