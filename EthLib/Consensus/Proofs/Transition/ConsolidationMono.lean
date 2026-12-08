@@ -13,6 +13,7 @@ import EthLib.Consensus.Proofs.Transition.Withdrawals
 import EthLib.Consensus.Proofs.Transition.Operations
 import EthLib.Consensus.Proofs.Transition.ForkBoundary
 import EthLib.Consensus.Proofs.Transition.Slot
+import EthLib.Consensus.Proofs.Transition.ChainRoots
 public import EthLib.Consensus.Proofs.Transition.Trace
 import Batteries.Data.UInt
 
@@ -658,11 +659,13 @@ Lane C of workbench#2 owns that bound; the run bound composes it with the block 
 
 The first epoch is that of the state before the epoch, plus one plus `MAX_SEED_LOOKAHEAD`.
 
+From PQ the state before the epoch keeps its attester records, as every reached state does.
+
 Lane C's `processEpoch_consolidation_charged` states it with `epochConsolidationCharge`. -/
 def EpochCharged (preset : Preset) (config : Config) (checks : SignatureChecks) (charge : Nat) :
     Prop :=
   ∀ {fork : Base.Fork} (electra : .pectra ≤ fork) {s t : BeaconState preset fork},
-    processEpoch config checks s = .ok t →
+    (∀ pq : .pq ≤ fork, RecordsKept s pq) → processEpoch config checks s = .ok t →
     ConsolidationCharged electra
       ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) charge s t
 
@@ -748,7 +751,8 @@ private theorem epoch_next {slot next per : UInt64} (nextOk : addChecked slot 1 
 before any upgrade. -/
 private theorem advanceSlot_charged {epochCharge : Nat}
     (law : EpochCharged preset config checks epochCharge) (electra : .pectra ≤ fork)
-    {s a : BeaconState preset fork} (ok : advanceSlot config checks s = .ok a) :
+    {s a : BeaconState preset fork} (holds : ∀ pq : .pq ≤ fork, RecordsKept s pq)
+    (ok : advanceSlot config checks s = .ok a) :
     (getCurrentEpoch s).toNat ≤ (getCurrentEpoch a).toNat ∧
       (s.earliestConsolidationEpoch electra).toNat ≤ (a.earliestConsolidationEpoch electra).toNat ∧
       (a.earliestConsolidationEpoch electra).toNat ≤
@@ -756,6 +760,8 @@ private theorem advanceSlot_charged {epochCharge : Nat}
           ((getCurrentEpoch a).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) +
         epochCharge * ((getCurrentEpoch a).toNat - (getCurrentEpoch s).toNat) := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps ok
+  have kept : ∀ pq : .pq ≤ fork, RecordsKept run.cached pq := fun pq =>
+    (holds pq).of_processSlot run.cachedOk
   obtain ⟨_, cached⟩ := processSlot_ok run.cachedOk
   have epochs := epoch_next (per := preset.SLOTS_PER_EPOCH) run.nextOk
   have before :
@@ -769,14 +775,13 @@ private theorem advanceSlot_charged {epochCharge : Nat}
   rw [epochBefore, epochAfter, result, before]
   refine ⟨epochs.1, ?_, ?_⟩
   · obtain ⟨_, crossed⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
-    · exact UInt64.le_iff_toNat_le.mp (law electra crossed).1
+    · exact UInt64.le_iff_toNat_le.mp (law electra kept crossed).1
     · rw [same]
-      exact Nat.le_refl _
   · obtain ⟨start, crossed⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
     · -- The epoch reads the first epoch of the slot before, and the epoch moves on by one.
       have first : (getCurrentEpoch run.cached).toNat = (s.slot / preset.SLOTS_PER_EPOCH).toNat :=
         by rw [cached]; rfl
-      have charged := (law electra crossed).2
+      have charged := (law electra kept crossed).2
       rw [first] at charged
       rw [epochs.2 start, Nat.add_sub_cancel_left, Nat.mul_one]
       omega
@@ -786,14 +791,16 @@ private theorem advanceSlot_charged {epochCharge : Nat}
 /-- From PQ, a slot charges the end of the queue at most `epochCharge` per elapsed epoch. -/
 theorem runCharged_advanceSlotAcross {epochCharge : Nat}
     (law : EpochCharged preset config checks epochCharge) {x y : ForkedBeaconState preset}
-    (pq : .pq ≤ x.fork) (ok : advanceSlotAcross config checks x = .ok y) :
+    (pq : .pq ≤ x.fork) (holds : ∀ pq : .pq ≤ x.fork, RecordsKept x.state pq)
+    (ok : advanceSlotAcross config checks x = .ok y) :
     RunCharged epochCharge 0 x y := by
   obtain ⟨fork, s⟩ := x
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
   dsimp only at pq advanced advancedOk upgraded
   rw [processUpgrades_of_not_due (upgradeDue_of_pq (x := ⟨fork, advanced⟩) pq)] at upgraded
   cases upgraded
-  obtain ⟨epochs, low, high⟩ := advanceSlot_charged law (Nat.le_trans (by decide) pq) advancedOk
+  obtain ⟨epochs, low, high⟩ :=
+    advanceSlot_charged law (Nat.le_trans (by decide) pq) holds advancedOk
   refine ⟨pq, epochs, ?_, ?_⟩ <;> rw [queueEnd_of_pq pq, queueEnd_of_pq pq]
   · exact low
   · unfold epochOf
@@ -828,7 +835,9 @@ theorem runCharged_crossing {epochCharge : Nat}
     (pq : .pq ≤ y.fork) : RunCharged epochCharge 0 ⟨.hegota, s⟩ y := by
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
   dsimp only at advanced advancedOk upgraded
-  obtain ⟨epochs, low, high⟩ := advanceSlot_charged law (by decide) advancedOk
+  -- A Heze state has no attester records to keep.
+  obtain ⟨epochs, low, high⟩ :=
+    advanceSlot_charged law (by decide) (fun pq => absurd pq (by decide)) advancedOk
   rw [processUpgrades] at upgraded
   split at upgraded
   · obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp upgraded
@@ -876,17 +885,20 @@ theorem runCharged_block {epochCharge : Nat} {fork : Base.Fork} {s t : BeaconSta
     exact bound
 
 /-- From a PQ state, a run charges the end of the queue at most `blockCharge` per block and
-`epochCharge` per elapsed epoch, past the later of its first value and the last first epoch. -/
+`epochCharge` per elapsed epoch, past the later of its first value and the last first epoch.
+
+The first state keeps the invariant, so every state of the run keeps its attester records. -/
 theorem Run.runCharged {epochCharge : Nat} (law : EpochCharged preset config checks epochCharge)
-    {x : ForkedBeaconState preset} (pq : .pq ≤ x.fork) :
+    {x : ForkedBeaconState preset} (pq : .pq ≤ x.fork) (holds : Invariant x.state) :
     {y : ForkedBeaconState preset} → (run : Run config checks x y) →
       RunCharged epochCharge run.blocks x y
   | _, .nil => .refl pq
   | _, .snoc pre (.slot ok) => by
-    have head := Run.runCharged law pq pre
-    simpa [Run.blocks] using head.trans (runCharged_advanceSlotAcross law head.pq ok)
+    have head := Run.runCharged law pq holds pre
+    simpa [Run.blocks] using head.trans
+      (runCharged_advanceSlotAcross law head.pq (Run.invariant holds pre).records ok)
   | _, .snoc pre (.block _ _ _ ok) => by
-    have head := Run.runCharged law pq pre
+    have head := Run.runCharged law pq holds pre
     simpa [Run.blocks] using head.trans (runCharged_block head.pq ok)
 
 /-! ## The ceiling below `FAR_FUTURE_EPOCH` -/
@@ -905,12 +917,12 @@ The ceiling must be strictly below FAR: a ceiling equal to FAR allows a booking 
 theorem Run.earliestConsolidationEpoch_ne_far {epochCharge : Nat}
     (law : EpochCharged preset config checks epochCharge) {fork : Base.Fork}
     {a : ForkedBeaconState preset} {b : BeaconState preset fork} (pqa : .pq ≤ a.fork)
-    (pq : .pq ≤ fork) (run : Run config checks a ⟨fork, b⟩)
+    (holds : Invariant a.state) (pq : .pq ≤ fork) (run : Run config checks a ⟨fork, b⟩)
     (below : runCeiling epochCharge run.blocks a ⟨fork, b⟩ < FAR_FUTURE_EPOCH.toNat) :
     (b.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat ≤
         runCeiling epochCharge run.blocks a ⟨fork, b⟩ ∧
       b.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≠ FAR_FUTURE_EPOCH := by
-  have upper := (Run.runCharged law pqa run).upper
+  have upper := (Run.runCharged law pqa holds run).upper
   rw [queueEnd_of_pq pq] at upper
   refine ⟨upper, fun far => ?_⟩
   rw [far] at upper
@@ -931,14 +943,14 @@ The horizon counts the elapsed epochs plus the next one: `elapsed + 1 ≤ horizo
 theorem Run.horizon {epochCharge horizon : Nat}
     (law : EpochCharged preset config checks epochCharge) {fork : Base.Fork}
     {a : ForkedBeaconState preset} {b : BeaconState preset fork} (pqa : .pq ≤ a.fork)
-    (pq : .pq ≤ fork) (run : Run config checks a ⟨fork, b⟩)
+    (holds : Invariant a.state) (pq : .pq ≤ fork) (run : Run config checks a ⟨fork, b⟩)
     (within : epochOf ⟨fork, b⟩ - epochOf a + 1 ≤ horizon) :
     (b.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat ≤
         horizonCeiling epochCharge horizon run.blocks a ∧
       ∀ t, processEpoch config checks b = .ok t →
         (t.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat ≤
           horizonCeiling epochCharge horizon run.blocks a := by
-  have charged := Run.runCharged law pqa run
+  have charged := Run.runCharged law pqa holds run
   have upper := charged.upper
   have epochs := charged.epochs
   rw [queueEnd_of_pq pq] at upper
@@ -950,7 +962,8 @@ theorem Run.horizon {epochCharge horizon : Nat}
     Nat.mul_le_mul_left _ (by omega)
   unfold horizonCeiling
   refine ⟨by omega, fun t next => ?_⟩
-  have step := (law (Nat.le_trans (by decide) pq) next).2
+  have kept : ∀ pq : .pq ≤ fork, RecordsKept b pq := (Run.invariant holds run).records
+  have step := (law (Nat.le_trans (by decide) pq) kept next).2
   change _ ≤ max _ (epochOf ⟨fork, b⟩ + 1 + _) + _ at step
   omega
 
@@ -958,13 +971,13 @@ theorem Run.horizon {epochCharge horizon : Nat}
 theorem Run.horizon_ne_far {epochCharge horizon : Nat}
     (law : EpochCharged preset config checks epochCharge) {fork : Base.Fork}
     {a : ForkedBeaconState preset} {b : BeaconState preset fork} (pqa : .pq ≤ a.fork)
-    (pq : .pq ≤ fork) (run : Run config checks a ⟨fork, b⟩)
+    (holds : Invariant a.state) (pq : .pq ≤ fork) (run : Run config checks a ⟨fork, b⟩)
     (within : epochOf ⟨fork, b⟩ - epochOf a + 1 ≤ horizon)
     (below : horizonCeiling epochCharge horizon run.blocks a < FAR_FUTURE_EPOCH.toNat) :
     b.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≠ FAR_FUTURE_EPOCH ∧
       ∀ t, processEpoch config checks b = .ok t →
         t.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≠ FAR_FUTURE_EPOCH := by
-  obtain ⟨now, next⟩ := Run.horizon law pqa pq run within
+  obtain ⟨now, next⟩ := Run.horizon law pqa holds pq run within
   refine ⟨fun far => ?_, fun t computed far => ?_⟩
   · rw [far] at now; omega
   · have := next t computed; rw [far] at this; omega
@@ -972,13 +985,13 @@ theorem Run.horizon_ne_far {epochCharge horizon : Nat}
 /-- Lane C's per-epoch bound, stated on numbers, gives the per-epoch interface. -/
 theorem EpochCharged.of_bound {charge : Nat}
     (bound : ∀ {fork : Base.Fork} (electra : .pectra ≤ fork) {s t : BeaconState preset fork},
-      processEpoch config checks s = .ok t →
+      (∀ pq : .pq ≤ fork, RecordsKept s pq) → processEpoch config checks s = .ok t →
       s.earliestConsolidationEpoch electra ≤ t.earliestConsolidationEpoch electra ∧
         (t.earliestConsolidationEpoch electra).toNat ≤
           max (s.earliestConsolidationEpoch electra).toNat
             ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) + charge) :
     EpochCharged preset config checks charge :=
-  fun electra _ _ computed => bound electra computed
+  fun electra _ _ kept computed => bound electra kept computed
 
 /-! ## Controls: an anchor one booking below `FAR_FUTURE_EPOCH` -/
 
