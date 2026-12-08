@@ -66,8 +66,8 @@ The readers need a key shared through the checkpoint registry, so a weaker concl
   The `_of_beforePq` forms keep the old statements.
   Lane 2's [reader analysis and tail controls](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7506394611) show containment holds at 16 and fails at 17 and 40 for `C = 12`, lookahead 4.
 - Later work: a conclusion about keys rather than indices could recover coverage under non-finality.
-- Possible protocol fix, awaiting fradamt: defer a fresh entrant's replacement until its eligibility epoch is finalized, in `process_registry_updates` before refill, with registration kept at deposit time and pending entrants outside the reserve.
-  Every activation then has its eligibility at or below finality, which removes this recency premise and the head-totality justified-switch case below.
+- At spec `f4264c2c4` every PQ activation has its eligibility at or below finality ("Activation requires finality again at PQ" below).
+  That should remove this recency premise and the head-totality justified-switch case below. Lane 2 is checking that the transport argument needs nothing more. Until it confirms, the bounded statements stand.
 - [Ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507072996); [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7510736000).
 
 Committee agreement at PQ reads attesting membership from the attester records, which pruning keeps only from the epoch before the previous one: a state at epoch C keeps every record that attests at C − 2 or later.
@@ -995,10 +995,7 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
   The bundle `Config.UpgradeDelayFits` states `MIN_VALIDATOR_WITHDRAWABILITY_DELAY ≤ UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` and `0 < UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY`, proved for mainnet and minimal (2^8 ≤ 2^14).
   The statements that read `delay` and the chain theorems that cross the upgrade take it as a parameter hypothesis, as `Config.CommitteeWindowsFit` is taken.
   Control: `upgrade_delay_escape` with `E = 9`, `UD = 1`, `D = 5`: exit 8 keeps, withdrawable goes from 13 to 10.
-- `Kept.eligible` and `Run.eligibility_le_finalized` become `eligibility ≤ finalized ∨ (.pq ≤ fork ∧ PqScheduled v)`.
-  `PqScheduled` holds for a replaced signer, whose eligibility marks the handover, and for an entrant scheduled through churn, whose activation is at least its eligibility plus `MAX_SEED_LOOKAHEAD`.
-  The lookahead sum is stated in natural numbers, since a `UInt64` sum wraps near `FAR`.
-  Control: `eligible_obstruction`: a winning admission at epoch 10 with finalized 0 writes eligibility 11 and activation 15, and the replaced signer gets eligibility 15.
+- `Kept.eligible` and `Run.eligibility_le_finalized` keep their pre-PQ statement at every fork; see "Activation requires finality again at PQ".
 - `CapStep.frozen`: `old exit = new exit ∨ (.pq ≤ f ∧ PqUnqueuedExit config new)`.
   `CapStep.withdrawal.1` concludes `w.withdrawableEpoch = v.withdrawableEpoch ∨ (.pq ≤ h ∧ w.activationEpoch = FAR)` for slashed validators with an assigned exit, since the upgrade keeps a slashed validator's withdrawable epoch.
   `CapStep.run` and `Run.validatorCap_mono` keep their statements.
@@ -1080,6 +1077,25 @@ These cuts exist only because of the old PQ encoding: replaced signers, refill r
 - `initialOwnership_exists` and `initialOwnership_endpointCover` take `fork < .pq`; at the re-pin they are re-checked rather than removed, since a reserve validator is active but outside the attesting total.
 - `reservedReplay_upgrades` takes `fork < .pq` because the upgrade still writes exits and activations in both designs; its end state is an across-upgrade form that names those writes, owed when SlotReplay's guard lifts.
 - `reservedReplay_epochNext` takes `fork < .pq` at both ends because the effective-balance freeze and the guarded delay conjunct of `PendingConsolidationsOrdered` hold only before PQ; at the re-pin the freeze moves to validators without a seat, and the end state reads that cap and `PendingWithdrawOrdered`, owed when the slot replay's guard lifts ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7515556245)).
+
+### Activation requires finality again at PQ
+
+At spec `f4264c2c4`, `Run.eligibility_le_finalized` and `Kept.eligible` hold at every fork, PQ included: an activated validator has its activation eligibility at or below the finalized epoch.
+This is fradamt's "activation requires finality", which the old PQ encoding broke.
+It holds because each PQ activation is gated on finalized eligibility.
+- Newcomers take seats only once eligible for activation.
+- Refill candidates are already active.
+- The upgrade activates a registered validator only when its eligibility is at or below finality.
+- A queue write of eligibility on a validator with an assigned activation would need finalized = `FAR`, which the induction rules out.
+
+The old disjunct `.pq ≤ fork ∧ PqScheduled v` is gone, and so is `PqScheduled`. Its readers (ExitCharges, BalanceBounds) used only the left disjunct.
+`PqUnqueuedExit` (activation `FAR` or exit at the PQ fork epoch) keeps its statement and still covers the exits written outside the queue: `exitUnseatedEntrants` and the immediate exit of a new deposit without an XMSS key.
+
+What it may close: the PQ recency premise on fast confirmation's registry transport, the PQ eligibility exception in `PendingTail`, and head totality's justified-switch case.
+Lane 2 checks that each pre-PQ argument needs nothing beyond this fact, and each closes only with its restated reader.
+It does not close `headRecent`, which comes from the attester-record prune, not from activation.
+
+Lane L3 (Pari), `work/pari/pq-unit3-exit-queue` `9bfbff730` and `f4096eab2` ([records](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7519371493), [ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7519445124), [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7519661652), source-only; the module's closure is not yet green).
 
 ### DirectSafety branch replay at PQ
 
