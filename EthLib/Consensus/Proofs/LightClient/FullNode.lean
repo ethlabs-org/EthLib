@@ -92,6 +92,10 @@ theorem createLightClientBootstrap_stateAtBlock {config : Config} {state : Beaco
   obtain ⟨_, -, _, -, _, atBlock, -⟩ := created
   exact Base.ensure_ok_iff.mp atBlock
 
+/-- From PQ a state has no sync committee, so a full node builds no light client data. -/
+theorem specifiedFork_pq : LightClientError.specifiedFork .pq = .error (.forkNotSpecified .pq) :=
+  rfl
+
 /-- An update has the slot of its block as its signature slot.
 
 Its aggregate has at least the minimum number of participants of the sync committee. -/
@@ -111,7 +115,7 @@ theorem createLightClientUpdate_signature {config : Config} {signatureFork final
   have enough := Base.ensure_ok_iff.mp few
   -- Every path to a result ends in an update with the slot of the block and the aggregate of it.
   suffices h : update.signatureSlot = block.message.slot ∧
-      update.syncAggregate = block.message.body.syncAggregate signatureAltair.1 by
+      update.syncAggregate = block.message.body.syncAggregate signatureAltair by
     exact ⟨h.1, h.2 ▸ enough⟩
   split at tail
   all_goals simp only [bind, Except.bind, pure, Except.pure] at tail
