@@ -29,16 +29,6 @@ activation. -/
 abbrev reserve (forkEpoch : Epoch) (v : Validator) (epoch : Epoch) : Bool :=
   isReserveValidator forkEpoch v epoch
 
-/-- Exit an unscheduled reserve validator without churn unless it was replaced. -/
-def initiateReserveExit (forkEpoch : Epoch) (s : BeaconState preset fork) (index : ValidatorIndex) :
-    Except AccessorError (BeaconState preset fork × Bool) := do
-  let v ← getValidator s index
-  let epoch := getCurrentEpoch s
-  unless reserve forkEpoch v epoch && !hasSeatValidator v epoch && !replaced v do
-    return (s, false)
-  let next ← liftArith (addChecked epoch 1)
-  return (← s.setValidator index { v with exitEpoch := next, withdrawableEpoch := next }, true)
-
 /-- A replaced signer may return only after the handover epoch and before initiating an exit. -/
 def refillCandidate (forkEpoch : Epoch) (state : BeaconState preset fork) (v : Validator) : Bool :=
   if replaced v then
