@@ -333,11 +333,82 @@ theorem exitQueue_validators_removed {config : Config} {state after : BeaconStat
     after.validators = state.validators ∧ after.balances = state.balances :=
   exitQueue_validators (state := removeValidatorPqRegistration state index) computed
 
+/-- Before PQ, the exit epoch of a validator that starts to exit is that of the exit queue. -/
+@[simp] theorem computeExitEpochForValidator_of_lt {config : Config} (before : fork < .pq)
+    (state : BeaconState preset fork) (index : ValidatorIndex) (exitBalance : Gwei) :
+    computeExitEpochForValidator config state index exitBalance =
+      exitQueue config state exitBalance := by
+  unfold computeExitEpochForValidator
+  rw [dite_eq_right (show ¬Fork.pq ≤ fork from Nat.not_le_of_lt before)]
+
+/-- The exit epoch of a validator that starts to exit is that of the exit queue, or from PQ, for a
+reserve validator without a seat, the first epoch an exit may take with the state unchanged. -/
+theorem computeExitEpochForValidator_cases {config : Config}
+    {state after : BeaconState preset fork}
+    {index : ValidatorIndex} {exitBalance : Gwei} {exitEpoch : Epoch}
+    (computed :
+      computeExitEpochForValidator config state index exitBalance = .ok (after, exitEpoch)) :
+    exitQueue config state exitBalance = .ok (after, exitEpoch) ∨
+      ∃ pq : .pq ≤ fork,
+        isReserveValidator state pq index (getCurrentEpoch state) = true ∧
+        hasSeat state pq index = false ∧ after = state ∧
+        computeActivationExitEpoch preset (getCurrentEpoch state) = .ok exitEpoch := by
+  unfold computeExitEpochForValidator at computed
+  split at computed
+  · rename_i pq
+    split at computed
+    · rename_i churnFree
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at churnFree
+      simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
+        Prod.mk.injEq] at computed
+      obtain ⟨epoch, first, rfl, rfl⟩ := computed
+      exact .inr ⟨pq, churnFree.1, churnFree.2, rfl, first⟩
+    · exact .inl computed
+  · exact .inl computed
+
+/-- The exit epoch choice changes neither the registry nor the balances. -/
+theorem computeExitEpochForValidator_validators {config : Config}
+    {state after : BeaconState preset fork}
+    {index : ValidatorIndex} {exitBalance : Gwei} {exitEpoch : Epoch}
+    (computed :
+      computeExitEpochForValidator config state index exitBalance = .ok (after, exitEpoch)) :
+    after.validators = state.validators ∧ after.balances = state.balances := by
+  rcases computeExitEpochForValidator_cases computed with queue | ⟨_, _, _, rfl, _⟩
+  · exact exitQueue_validators queue
+  · exact ⟨rfl, rfl⟩
+
+/-- The exit epoch choice changes the state only in its exit churn, which exists from Electra. -/
+theorem computeExitEpochForValidator_eq {config : Config}
+    {state after : BeaconState preset fork}
+    {index : ValidatorIndex} {exitBalance : Gwei} {exitEpoch : Epoch}
+    (computed :
+      computeExitEpochForValidator config state index exitBalance = .ok (after, exitEpoch)) :
+    ∃ left earliest,
+      after = { state with exitBalanceToConsume := left, earliestExitEpoch := earliest } := by
+  rcases computeExitEpochForValidator_cases computed with queue | ⟨_, _, _, rfl, _⟩
+  · exact exitQueue_eq queue
+  · exact ⟨after.exitBalanceToConsume, after.earliestExitEpoch, rfl⟩
+
+/-- The exit epoch choice after the removal of a PQ registration keeps the registry and the
+balances. -/
+theorem computeExitEpochForValidator_validators_removed {config : Config}
+    {state after : BeaconState preset fork}
+    {index : ValidatorIndex} {exitBalance : Gwei} {exitEpoch : Epoch}
+    (computed : computeExitEpochForValidator config (removeValidatorPqRegistration state index)
+      index exitBalance = .ok (after, exitEpoch)) :
+    after.validators = state.validators ∧ after.balances = state.balances :=
+  computeExitEpochForValidator_validators (state := removeValidatorPqRegistration state index)
+    computed
+
 /-- The steps of an exit.
 
 A validator that has started to exit stays the same.
 
-Otherwise the exit queue gives its exit epoch, and its withdrawable epoch follows a delay later.
+Otherwise `computeExitEpochForValidator` gives its exit epoch.
+
+Its withdrawable epoch follows a delay later.
+
+That is the exit queue, or from PQ the churn-free epoch of a reserve validator without a seat.
 
 From Heze its PQ registration goes first, which the queue neither reads nor writes. -/
 theorem initiateValidatorExit_ok {config : Config} {state after : BeaconState preset fork}
@@ -345,7 +416,7 @@ theorem initiateValidatorExit_ok {config : Config} {state after : BeaconState pr
     ∃ validator, getValidator state index = .ok validator ∧
       ((validator.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ after = state) ∨
         (validator.exitEpoch = FAR_FUTURE_EPOCH ∧ ∃ queued exitEpoch withdrawableEpoch,
-          exitQueue config (removeValidatorPqRegistration state index)
+          computeExitEpochForValidator config (removeValidatorPqRegistration state index) index
             validator.effectiveBalance = .ok (queued, exitEpoch) ∧
           addChecked exitEpoch config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY = .ok withdrawableEpoch ∧
           queued.setValidator index { validator with exitEpoch, withdrawableEpoch } =
@@ -370,7 +441,7 @@ theorem sameSizes_initiateValidatorExit {config : Config} {state after : BeaconS
   obtain ⟨validator, _, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ :=
     initiateValidatorExit_ok computed
   · exact SameSizes.refl _
-  · obtain ⟨validators, balances⟩ := exitQueue_validators_removed queue
+  · obtain ⟨validators, balances⟩ := computeExitEpochForValidator_validators_removed queue
     refine (?_ : SameSizes state queued).trans (sameSizes_setValidator set)
     exact ⟨by rw [validators], by rw [balances]⟩
 
@@ -714,7 +785,8 @@ theorem initiateValidatorExit_withdrawableEpoch {config : Config}
     cases readOk
     have sum := (addChecked_ok_iff.mp summed).2
     refine ⟨{ validator with exitEpoch, withdrawableEpoch }, ?_, sum⟩
-    rw [← getValidator_of_validators_eq (exitQueue_validators_removed queue).1] at found
+    rw [← getValidator_of_validators_eq
+      (computeExitEpochForValidator_validators_removed queue).1] at found
     exact getValidator_setValidator_self set
 
 /-- Raising a balance changes only the balances. -/
@@ -810,7 +882,7 @@ theorem slashedFlagAt_initiateValidatorExit {config : Config}
   obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ :=
     initiateValidatorExit_ok computed
   · rfl
-  have same := (exitQueue_validators_removed queue).1
+  have same := (computeExitEpochForValidator_validators_removed queue).1
   rw [← getValidator_of_validators_eq same, getValidator_eq_getValidatorAt] at found
   rw [setValidator_eq_setValidatorAt] at set
   rw [slashedFlagAt_setValidatorAt found set rfl, slashedFlagAt, same]
@@ -872,13 +944,23 @@ theorem exitQueue_payments {config : Config} {state after : BeaconState preset f
     obtain ⟨_, _, rfl, _⟩ := computed
     rfl
 
+/-- The exit epoch choice leaves the builder payments. -/
+theorem computeExitEpochForValidator_payments {config : Config}
+    {state after : BeaconState preset fork} {index : ValidatorIndex} {amount : Gwei}
+    {exitEpoch : Epoch}
+    (computed : computeExitEpochForValidator config state index amount = .ok (after, exitEpoch)) :
+    after.builderPendingPayments = state.builderPendingPayments := by
+  rcases computeExitEpochForValidator_cases computed with queue | ⟨_, _, _, rfl, _⟩
+  · exact exitQueue_payments queue
+  · rfl
+
 /-- Starting an exit leaves the builder payments. -/
 theorem initiateValidatorExit_payments {config : Config} {state after : BeaconState preset fork}
     {index : ValidatorIndex} (computed : initiateValidatorExit config state index = .ok after) :
     after.builderPendingPayments = state.builderPendingPayments := by
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
   · rfl
-  · have kept := exitQueue_payments queue
+  · have kept := computeExitEpochForValidator_payments queue
     obtain ⟨_, rfl⟩ := setValidator_ok set
     exact kept
 
@@ -1294,7 +1376,7 @@ theorem balances_initiateValidatorExit {config : Config} {state after : BeaconSt
     after.balances = state.balances := by
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
   · rfl
-  · obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+  · obtain ⟨_, _, rfl⟩ := computeExitEpochForValidator_eq queue
     obtain ⟨_, rfl⟩ := setValidator_ok set
     rfl
 
@@ -1304,7 +1386,7 @@ theorem slashings_initiateValidatorExit {config : Config} {state after : BeaconS
     after.slashings = state.slashings := by
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
   · rfl
-  · obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+  · obtain ⟨_, _, rfl⟩ := computeExitEpochForValidator_eq queue
     obtain ⟨_, rfl⟩ := setValidator_ok set
     rfl
 
@@ -1325,7 +1407,7 @@ theorem effectiveBalance_initiateValidatorExit {config : Config}
   · rw [found] at readOk
     cases readOk
     have self := getValidator_setValidator_self set
-    obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+    obtain ⟨_, _, rfl⟩ := computeExitEpochForValidator_eq queue
     obtain ⟨_, rfl⟩ := setValidator_ok set
     exact ⟨rfl, rfl, rfl, _, self, rfl⟩
 
