@@ -273,13 +273,16 @@ theorem getBeaconProposerIndices_active {epoch : Epoch}
       pqProposerCandidates_spec pq candidatesOk
         (mem_of_computeProposerIndices drawn proposer member)
     exact ⟨validator, found, active⟩
+  rename_i notPq
   obtain ⟨active, checked, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨seed, -, drawn⟩ := bind_ok_iff.mp computed
   intro proposer member
-  obtain ⟨validator, found, activeAtFork⟩ :=
+  obtain ⟨validator, found, attesting⟩ :=
     (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mp (List.mem_toArray.mp
     (mem_of_mem_proposerCandidates (mem_of_computeProposerIndices drawn proposer member)))
-  exact ⟨validator, found, isActiveValidator_of_atFork activeAtFork⟩
+  -- Before PQ the active-index test is ordinary activity.
+  rw [isAttestingAtFork_of_lt (Nat.lt_of_not_le notPq)] at attesting
+  exact ⟨validator, found, attesting⟩
 
 /-- Each entry of a lookahead drawn from a state is a proposer that the state draws for its epoch.
 
