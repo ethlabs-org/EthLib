@@ -340,4 +340,80 @@ theorem booking_raises_preKeyCharge :
 
 #print axioms booking_raises_preKeyCharge
 
+/-- A slashed replaced signer with no exit: activation 0, handover epoch 5. -/
+def slashedSigner : Validator :=
+  ⟨⟨Vector.replicate 48 9⟩, Vector.replicate 32 2, 32000000000, true, 5, 0, FAR_FUTURE_EPOCH,
+    FAR_FUTURE_EPOCH⟩
+
+/-- The state `p0` with the signer slashed and an ordinary cursor. -/
+def p4 : BeaconState Preset.minimal .pq where
+  genesisTime := 0
+  genesisValidatorsRoot := Vector.replicate 32 0
+  slot := 80
+  forkVersions := ⟨Vector.replicate 4 0, Vector.replicate 4 0, 0⟩
+  latestBlockHeader := ⟨70, 1, Vector.replicate 32 6, Vector.replicate 32 0,
+    Vector.replicate 32 8⟩
+  blockRoots := .ofVector (Vector.replicate _ (Vector.replicate 32 4))
+  stateRoots := .ofVector (Vector.replicate _ (Vector.replicate 32 0))
+  historicalRoots := ⟨#[], Nat.zero_le _⟩
+  eth1Data := fun h => absurd h (by decide)
+  eth1DataVotes := fun h => absurd h (by decide)
+  eth1DepositIndex := fun h => absurd h (by decide)
+  validators := .ofData #[slashedSigner] (fun h => absurd h (by decide))
+  balances := ⟨#[32000000000], fun h => absurd h (by decide)⟩
+  randaoMixes := .ofVector (Vector.replicate _ (Vector.replicate 32 5))
+  slashings := .ofVector (Vector.replicate _ 0)
+  previousEpochAttestations := fun h => absurd h (by decide)
+  currentEpochAttestations := fun h => absurd h (by decide)
+  previousEpochParticipation := fun _ => ⟨#[0], fun h => absurd h (by decide)⟩
+  currentEpochParticipation := fun _ => ⟨#[0], fun h => absurd h (by decide)⟩
+  justificationBits := ⟨Vector.replicate _ false⟩
+  previousJustifiedCheckpoint := ⟨0, Vector.replicate 32 0⟩
+  currentJustifiedCheckpoint := ⟨0, Vector.replicate 32 0⟩
+  finalizedCheckpoint := ⟨0, Vector.replicate 32 0⟩
+  inactivityScores := fun _ => ⟨#[0], fun h => absurd h (by decide)⟩
+  currentSyncCommittee := fun h => absurd h.2 (by decide)
+  nextSyncCommittee := fun h => absurd h.2 (by decide)
+  latestExecutionPayloadHeader := fun h => absurd h.2 (by decide)
+  latestBlockHash := fun _ => Vector.replicate 32 9
+  nextWithdrawalIndex := fun _ => 0
+  nextWithdrawalValidatorIndex := fun _ => 0
+  historicalSummaries := fun _ => ⟨#[], Nat.zero_le _⟩
+  depositRequestsStartIndex := fun h => absurd h.2 (by decide)
+  depositBalanceToConsume := fun _ => 0
+  exitBalanceToConsume := fun _ => 0
+  earliestExitEpoch := fun _ => 0
+  consolidationBalanceToConsume := fun _ => 64000000000
+  earliestConsolidationEpoch := fun _ => 0
+  pendingDeposits := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
+  pendingPartialWithdrawals := fun _ => ⟨#[⟨0, 1000000000, 20⟩], fun h => absurd h (by decide)⟩
+  pendingConsolidations := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
+  proposerLookahead := fun _ => Vector.replicate _ 0
+  builders := fun _ => ⟨#[]⟩
+  nextWithdrawalBuilderIndex := fun _ => 0
+  executionPayloadAvailability := fun _ => ⟨Vector.replicate _ false⟩
+  builderPendingPayments := fun _ => .ofVector (Vector.replicate _ BuilderPendingPayment.empty)
+  builderPendingWithdrawals := fun _ => ⟨#[]⟩
+  latestExecutionPayloadBid := fun _ => anyBid
+  payloadExpectedWithdrawals := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
+  ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
+  validatorPqRegistrations := fun _ => ⟨#[]⟩
+  builderPqRegistrations := fun _ => ⟨#[]⟩
+  validatorPreregistrations := fun _ => ⟨#[]⟩
+
+/-- A slashed replaced signer with no exit, activated at 0 by epoch 10, is booked to activation
+15. So "every slashed validator is activated by the current epoch" does not survive this step on
+its own: the refill and the top-up read only a missing exit, not the slashed flag. -/
+theorem booking_unactivates_slashed :
+    ∃ t epoch, PqDeposits.moveToActiveValidator 64000000000 p4 (by decide) 0 32000000000 9 =
+        .ok (t, epoch) ∧
+      p4.validators.data[0]?.map (fun (v : Validator) => (v.slashed, v.activationEpoch)) =
+        some (true, 0) ∧
+      t.validators.data[0]?.map (fun (v : Validator) => (v.slashed, v.activationEpoch)) =
+        some (true, 15) ∧
+      getCurrentEpoch t = 10 := by
+  refine ⟨_, _, rfl, rfl, rfl, rfl⟩
+
+#print axioms booking_unactivates_slashed
+
 end EthLib.Consensus.PqBookingControl
