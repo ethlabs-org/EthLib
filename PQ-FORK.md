@@ -94,6 +94,14 @@ These revisions are not a single passing build.
   The checked PQ replacements are `computeValidators_spec`, `upgradePqValidator_eq` and `computeValidators_kept`: length and indices survive, the four roles determine the epochs, and pubkey, credentials, effective balance and slashing flag are unchanged.
   The proposed equality premise is `post.val.fork < .pq`, on the **output** of the upgrade; it is not present at `77aec851`.
   Readers include `ActiveKept`, `LookaheadActive`, `RegistryKept`, `RegistryLifecycle` and `PinDriftBound.Keys`; the replacement proofs alone do not repair those readers.
+- `Run.registryKept` and `EpochStage.Edge.registryKept` take `beforePq` as a temporary cut.
+  A run that crosses the upgrade to PQ can fail two fields of `RegistryKept`.
+  The upgrade lowers an assigned exit after the PQ fork epoch to that epoch, which breaks `life`.
+  For an unregistered, unslashed key with an assigned exit, the upgrade also sets the withdrawable epoch to the minimum of the old one and the fork epoch plus the delay, which breaks `withdrawable` (`upgradePqValidator_eq`).
+  For example, with the fork at epoch 10 and a delay of 4, exit 20 and withdrawable 24 become exit 10 and withdrawable 14.
+  This example is about one validator; it is not a run witness.
+  The end state is the no-crossing guard `y.fork < .pq ∨ .pq ≤ x.fork`, or both `life` and `withdrawable` adapted to the upgrade.
+  The stage form waits on the public `registryLifecycle_processRegistryUpdates_of_pq` and a lemma that `applyPendingDepositPq` keeps withdrawable epochs.
 - `Run.lookaheadActive`: retain `LookaheadActive x.state` for every fork; do not introduce a PQ exception for the upgrade.
   At `01c5c8943` the specification draws the upgrade lookahead from the post-upgrade signers with the same seeds instead of copying the Heze lookahead.
   This requires a nonempty signer draw and does not change the PTC window rule.
@@ -1288,3 +1296,33 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
 - **Callers:** `Penalties:195` reads `epochReplay_events_of_lt_pq` before Gloas, and `Penalties:317` reads the new `pass_kept_of_effective`.
   `Ceiling:182` reads the general form and `Ceiling:375` the new `pass_kept`.
   `ForkChoice/FastConfirmation/PinDriftBound/Keys:839` and `:856` still read the old forms.
+
+## The consolidation transfer bound needs settled reserve targets
+
+- **Declaration:** `consolidation_transfer_bound` in `Proofs/DirectSafety/BalanceSources`.
+- **Before:** the pass credits and debits at most `consumedConsolidations`, the start effective balance of each consumed, unslashed source.
+- **After:** the same conclusion, with the premise `.pq ≤ fork → ActiveNotWithdrawable s`.
+  `ActiveNotWithdrawable s` says that every unslashed validator that is active in the current epoch has `getCurrentEpoch s + 1 < withdrawableEpoch`.
+- **Reason:** from PQ the pass raises the frozen effective balance of a reserve target.
+  A target raised earlier in the pass can then be read as a source, and it moves more than its start effective balance.
+- **Evidence:** a kernel-checked control on a constructed minimal PQ state, not a run from genesis.
+  The queue A→X, X→C, X→C, with X active, in the reserve and withdrawable in the next epoch, debits 22 ETH against 12 ETH consumed (#13/7530798059).
+
+### Readers of the epoch replay take the premise (ruling A′, #13/7533995620)
+
+- **Declarations:** in `Proofs/DirectSafety/IntervalFunding`, `FundingEpoch` and `FundingSlot`:
+  - `epochBalanceReplay_eventsBounded` takes `settled : .pq ≤ fork → 0 < MIN_VALIDATOR_WITHDRAWABILITY_DELAY ∧ ActiveNotWithdrawable s`;
+  - `funding_epoch` takes `settled : .pq ≤ fork → ActiveNotWithdrawable s`, and its delay of at least 2 gives the positive delay;
+  - `funding_slot` takes `settled : .pq ≤ x.fork → ActiveNotWithdrawable x.state`;
+  - `Run.balanceEvents_bounded_any_fork` takes `pqConfig : .pq ≤ y.fork → UpgradeDelayFits ∧ 0 < MIN_VALIDATOR_WITHDRAWABILITY_DELAY ∧ 2 ≤ SLOTS_PER_EPOCH`, and discharges the premise from the run.
+- **Carry inside the replay:** `activeNotWithdrawable_processRegistryUpdates` and `activeNotWithdrawable_processPendingDepositsAtFork` (BalanceSources) keep the premise from the epoch start to the pending consolidations.
+  The other stages before them keep the registry and the slot.
+  An ejected validator exits after the current epoch and withdraws a positive delay later.
+  A seat booking activates after the current epoch, and an unseated entrant or a new validator was never activated.
+- **Discharge from a run:** `Run.activeNotWithdrawable` (IntervalFunding) proves the premise at every state of a run from genesis at PQ.
+  It uses `Run.exit_withdrawable_delay`, `Run.withdrawable_far_of_exit_far` and the new `Run.pqForkEpoch_le` (ActivationExitOrder).
+  An exit outside the queue is of a validator never activated, or is the upgrade exit at the PQ fork epoch, which the run has reached.
+- **Why the configuration premises:** with a delay of 0, an ejected validator exits at `e + 1` and withdraws at `e + 1`, so it is active at `e` and can withdraw in the next epoch.
+  With one slot an epoch the epoch `2^64 - 2` is reachable, and the next epoch is then the far future epoch, which a validator with no exit can withdraw at.
+  The callers before PQ discharge both premises at once.
+- **Callers not in this row:** `IntervalBounds.funding_step_of_run` and `Apriori/Branch` pass the new argument of `funding_slot` and `funding_epoch`; they are on b306's IntervalBounds row.

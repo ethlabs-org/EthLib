@@ -1789,6 +1789,11 @@ private theorem epochBalanceReplay_bounded {fork : Fork} {s : BeaconState preset
       getUnslashedParticipatingIndices s altair flagIndex.val.toUInt64
           (getPreviousEpoch s) = .ok indices →
       getTotalBalance s indices = .ok participatingBalance → participatingBalance ≤ total)
+    -- From PQ no active, unslashed validator can withdraw in the next epoch.
+    --
+    -- With a positive delay the stages before the pending consolidations keep that.
+    (settled : .pq ≤ fork →
+      0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ∧ ActiveNotWithdrawable s)
     (ok : epochBalanceReplay (config := config) (checks := checks) s = .ok post) :
     EventsBounded post.2 := by
   let Holds (pre : BalanceReplay preset fork) : Prop :=
@@ -1816,14 +1821,16 @@ private theorem epochBalanceReplay_bounded {fork : Fork} {s : BeaconState preset
       ∀ pq : .pq ≤ fork, a.attesterRecords pq = s.attesterRecords pq
   have putBalance {a : BeaconState preset fork} {i : Nat} {inside} {value : Gwei}
       (reads : Reads a) : Reads (a.putBalance i inside value) := reads
+  -- Up to the pending consolidations, from PQ, no active, unslashed validator can withdraw yet.
   refine ((epochBalanceReplay_trace ok).induction_on
     (fun rest b => rest <:+ EpochStage.prefixStages ∧ Holds b ∧
-      (EpochStage.reserveRewards ∈ rest → Reads b.1))
+      (EpochStage.reserveRewards ∈ rest → Reads b.1) ∧
+      (.pq ≤ fork → EpochStage.pendingConsolidations ∈ rest → ActiveNotWithdrawable b.1))
     ⟨List.suffix_refl _, ⟨initial, by simp [EventsBounded], indexable⟩,
-      fun _ => ⟨rfl, rfl, rfl, rfl, fun _ => rfl⟩⟩ ?_).2.1.2.1
-  intro k rest pre after step ⟨tail, held, ready⟩
+      fun _ => ⟨rfl, rfl, rfl, rfl, fun _ => rfl⟩, fun pq _ => (settled pq).2⟩ ?_).2.1.2.1
+  intro k rest pre after step ⟨tail, held, ready, fixed⟩
   have member : k ∈ EpochStage.prefixStages := tail.subset List.mem_cons_self
-  refine ⟨(List.suffix_cons k rest).trans tail, ?_, fun later => ?_⟩
+  refine ⟨(List.suffix_cons k rest).trans tail, ?_, fun later => ?_, fun pq later => ?_⟩
   rotate_left
   · -- Only justification, inactivity and the rewards run before the reserve stage.
     have reads := ready (List.mem_cons_of_mem k later)
@@ -1864,6 +1871,75 @@ private theorem epochBalanceReplay_bounded {fork : Fork} {s : BeaconState preset
           obtain ⟨_, -, _, loweredOk, rfl⟩ := lowered
           obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp (liftAccessor_ok.mp loweredOk)
           exact putBalance prior) reads step
+  · -- Each stage before the pending consolidations keeps the order.
+    have prior := fixed pq (List.mem_cons_of_mem k later)
+    have viaEdge {k : EpochStage} {a b : BeaconState preset fork}
+        (edge : EpochStage.Edge config checks k a b)
+        (other : k ≠ .registry ∧ k ≠ .pendingDeposits ∧ k ≠ .effectiveBalances ∧
+          (.pq ≤ fork → k ≠ .pendingConsolidations))
+        (held : ActiveNotWithdrawable a) : ActiveNotWithdrawable b :=
+      ActiveNotWithdrawable.of_validators (edge.validators_eq other) edge.slot_eq held
+    cases k <;> simp only [epochReplayAction] at step
+    case justification =>
+      simp only [carryBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
+      obtain ⟨b, bOk, rfl⟩ := step
+      exact viaEdge (k := .justification) bOk ⟨nofun, nofun, nofun, fun _ => nofun⟩ prior
+    case inactivity =>
+      split at step
+      · rename_i altair
+        simp only [carryBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
+        obtain ⟨b, bOk, rfl⟩ := step
+        exact viaEdge (k := .inactivity) (by simpa [EpochStage.Edge, altair] using bOk)
+          ⟨nofun, nofun, nofun, fun _ => nofun⟩ prior
+      · cases step; exact prior
+    case rewards =>
+      have kept := replayRewards_induction
+        (fun p => p.1.validators = pre.1.validators ∧ p.1.slot = pre.1.slot)
+        (fun prior raised => by
+          simp only [recordBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at raised
+          obtain ⟨_, -, _, raisedOk, rfl⟩ := raised
+          obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp (liftAccessor_ok.mp raisedOk)
+          exact prior)
+        (fun _ prior lowered => by
+          simp only [recordBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at lowered
+          obtain ⟨_, -, _, loweredOk, rfl⟩ := lowered
+          obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp (liftAccessor_ok.mp loweredOk)
+          exact prior) ⟨rfl, rfl⟩ step
+      exact ActiveNotWithdrawable.of_validators kept.1 kept.2 prior
+    case reserveRewards =>
+      simp only [pq, ↓reduceDIte, recordBalance, bind_ok_iff, pure, Except.pure,
+        Except.ok.injEq] at step
+      obtain ⟨_, -, b, bOk, rfl⟩ := step
+      exact viaEdge (k := .reserveRewards) (by simpa [EpochStage.Edge, pq] using bOk)
+        ⟨nofun, nofun, nofun, fun _ => nofun⟩ prior
+    case registry =>
+      simp only [carryBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
+      obtain ⟨b, bOk, rfl⟩ := step
+      exact (activeNotWithdrawable_processRegistryUpdates pq (settled pq).1 bOk).2 prior
+    case slashings =>
+      simp only [recordBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
+      obtain ⟨_, -, b, bOk, rfl⟩ := step
+      exact viaEdge (k := .slashings) bOk ⟨nofun, nofun, nofun, fun _ => nofun⟩ prior
+    case eth1Reset =>
+      split at step
+      · rename_i before
+        simp only [carryBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
+        obtain ⟨b, bOk, rfl⟩ := step
+        exact viaEdge (k := .eth1Reset) (by simpa [EpochStage.Edge, before] using bOk)
+          ⟨nofun, nofun, nofun, fun _ => nofun⟩ prior
+      · cases step; exact prior
+    case pendingDeposits =>
+      split at step
+      · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
+        obtain ⟨deposited, depositedOk, rfl⟩ := step
+        exact (activeNotWithdrawable_processPendingDepositsAtFork pq depositedOk).2 prior
+      · cases step; exact prior
+    case pendingConsolidations =>
+      -- The pending consolidations are the last stage, so none follows them.
+      simp [EpochStage.prefixStages, List.suffix_cons_iff] at tail
+      subst tail
+      simp at later
+    all_goals simp [EpochStage.prefixStages] at member
   cases k <;> simp only [epochReplayAction] at step
   case reserveRewards =>
     split at step
@@ -1936,7 +2012,8 @@ private theorem epochBalanceReplay_bounded {fork : Fork} {s : BeaconState preset
     · rename_i electra
       simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
       obtain ⟨consolidated, consolidatedOk, rfl⟩ := step
-      have bounds := consolidation_transfer_bound pre.1 consolidated electra consolidatedOk
+      have bounds := consolidation_transfer_bound pre.1 consolidated electra
+        (fun pq => fixed pq List.mem_cons_self) consolidatedOk
       exact ⟨(frame_processPendingConsolidations consolidatedOk).balancesMatch held.1,
         eventsBounded_append held.2.1 (single _ bounds.1 bounds.2),
         (frame_processPendingConsolidations consolidatedOk).registryIndexable held.2.2⟩
@@ -2839,7 +2916,9 @@ private theorem stepBalanceEvents_bounded {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (matched : BalancesMatch x.state)
     (indexable : x.state.RegistryIndexable)
     (signers : .pq ≤ x.fork → (x.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
-      ∀ cached, processSlot x.state = .ok cached → SignersWithinActive cached) :
+      ∀ cached, processSlot x.state = .ok cached → SignersWithinActive cached)
+    (settled : .pq ≤ x.fork →
+      0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ∧ ActiveNotWithdrawable x.state) :
     ∃ events, step.balanceEvents = .ok events ∧ EventsBounded events := by
   cases step with
   | @block fork _ _ engine signed due ok =>
@@ -2877,10 +2956,16 @@ private theorem stepBalanceEvents_bounded {x y : ForkedBeaconState preset}
       have boundary : (x.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 := by
         rw [← run.next_toNat, ← UInt64.toNat_mod, last]
         rfl
+      -- The cached state has the registry and the slot of the step's start.
+      have cachedSettled : .pq ≤ x.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ∧
+          ActiveNotWithdrawable run.cached := fun pq => by
+        obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
+        rw [cachedEq]
+        exact settled pq
       refine ⟨events ++ crossings, ?_, eventsBounded_append
         (epochBalanceReplay_bounded cachedMatch cachedIndexable
           (fun pq total totalOk => (signers pq boundary run.cached run.cachedOk total totalOk).2)
-          replayOk) crossingBound⟩
+          cachedSettled replayOk) crossingBound⟩
       simp only [Step.balanceEvents, run.cachedOk, nextOk, last, ↓reduceIte, replayOk, advanceOk,
         crossingOk, bind, Except.bind, pure, Except.pure]
     · refine ⟨crossings, ?_, crossingBound⟩
@@ -2889,14 +2974,19 @@ private theorem stepBalanceEvents_bounded {x y : ForkedBeaconState preset}
 
 /-- The events of the epoch replay stay within their limits.
 
-From PQ the signers of each flag of the previous epoch must hold at most the active balance. -/
+From PQ the signers of each flag of the previous epoch must hold at most the active balance.
+
+From PQ no active, unslashed validator may withdraw in the next epoch, and the delay is positive.
+-/
 theorem epochBalanceReplay_eventsBounded {fork : Fork} {s : BeaconState preset fork}
     {post : BalanceReplay preset fork} (matched : BalancesMatch s)
     (indexable : s.RegistryIndexable) (signers : .pq ≤ fork → SignersWithinActive s)
+    (settled : .pq ≤ fork →
+      0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ∧ ActiveNotWithdrawable s)
     (ok : epochBalanceReplay (config := config) (checks := checks) s = .ok post) :
     EventsBounded post.2 :=
   epochBalanceReplay_bounded matched indexable
-    (fun pq total totalOk => (signers pq total totalOk).2) ok
+    (fun pq total totalOk => (signers pq total totalOk).2) settled ok
 
 /-- A step of a run starts at a fork no later than the end of the run. -/
 private theorem fork_le_of_contains {x y a b : ForkedBeaconState preset}
@@ -2905,6 +2995,44 @@ private theorem fork_le_of_contains {x y a b : ForkedBeaconState preset}
   induction member with
   | last _ step => exact step.chainStep.fork_le
   | earlier _ next ih => exact Nat.le_trans ih next.chainStep.fork_le
+
+/-- From PQ, no active, unslashed validator of a run from genesis can withdraw in the next epoch.
+
+An exit that waits the delay comes after the current epoch, so the withdrawal comes after the next.
+
+An exit that PQ assigned outside the queue is of a validator never activated.
+
+Or the upgrade to PQ assigned it at the PQ fork epoch, which the run has reached.
+
+A validator with no exit has no withdrawable epoch, which is the far future epoch.
+
+Two slots an epoch keep the next epoch below it. -/
+theorem _root_.EthLib.Consensus.Run.activeNotWithdrawable {g x : ForkedBeaconState preset}
+    (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
+    (fits : config.UpgradeDelayFits)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (pq : .pq ≤ x.fork) :
+    ActiveNotWithdrawable x.state := by
+  intro v member _ active
+  obtain ⟨i, inside, read⟩ := Array.mem_iff_getElem.mp member
+  have found : x.state.validators.data[i]? = some v := by simp [← read, inside]
+  have epochBound := getCurrentEpoch_succ_lt_farFuture twoSlots x.state
+  have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  have one : (1 : UInt64).toNat = 1 := rfl
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le,
+    UInt64.lt_iff_toNat_lt] at active
+  rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_add, one, Nat.mod_eq_of_lt (by omega)]
+  by_cases exited : v.exitEpoch = FAR_FUTURE_EPOCH
+  · rw [run.withdrawable_far_of_exit_far genesis v member exited]
+    omega
+  rcases run.exit_withdrawable_delay genesis fits i v found exited with wait | ⟨-, unq⟩
+  · omega
+  rcases unq with never | upgraded
+  · rw [never] at active
+    omega
+  · have reached := UInt64.le_iff_toNat_le.mp (run.pqForkEpoch_le genesis pq)
+    rw [upgraded] at active
+    omega
 
 /-- At every fork, a run from genesis has a replay, and every event stays within its own limits.
 
@@ -2920,18 +3048,25 @@ theorem _root_.EthLib.Consensus.Run.balanceEvents_bounded_any_fork
     (signers : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → .pq ≤ a.fork →
       (a.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
-      ∀ cached, processSlot a.state = .ok cached → SignersWithinActive cached) :
+      ∀ cached, processSlot a.state = .ok cached → SignersWithinActive cached)
+    (pqConfig : .pq ≤ y.fork → config.UpgradeDelayFits ∧
+      0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ∧ 2 ≤ preset.SLOTS_PER_EPOCH.toNat) :
     ∃ events, tail.balanceEvents high = .ok events ∧ EventsBounded events := by
   induction tail with
   | nil => exact ⟨[], rfl, by simp [EventsBounded]⟩
   | @snoc middle last pre step ih =>
+    have later : middle.fork ≤ last.fork := step.chainStep.fork_le
     obtain ⟨prior, priorOk, priorBound⟩ :=
       ih (fun inner member => signers inner (.earlier member step))
+        (fun pq => pqConfig (Nat.le_trans pq later))
     by_cases selected : (getCurrentEpoch middle.state).toNat ≤ high + 1
     · obtain ⟨added, addedOk, addedBound⟩ := stepBalanceEvents_bounded step
         (run_justified_separated (shared.append pre) genesis).1.balancesMatch
         (run_justified_separated (shared.append pre) genesis).1.registryIndexable
         (signers step (.last pre step))
+        (fun pq => by
+          obtain ⟨fits, delay, twoSlots⟩ := pqConfig (Nat.le_trans pq later)
+          exact ⟨delay, (shared.append pre).activeNotWithdrawable genesis fits delay twoSlots pq⟩)
       refine ⟨prior ++ added, ?_, eventsBounded_append priorBound addedBound⟩
       simp [Run.balanceEvents, priorOk, selected, addedOk, pure, Except.pure, bind, Except.bind]
     · refine ⟨prior, ?_, priorBound⟩
@@ -2947,9 +3082,11 @@ theorem _root_.EthLib.Consensus.Run.balanceEvents_bounded_of_lt_hegota
     (early : y.fork < .hegota) (high : Nat) :
     ∃ events, tail.balanceEvents high = .ok events ∧ EventsBounded events :=
   -- Before Heze no step of the run is at PQ.
-  shared.balanceEvents_bounded_any_fork tail genesis high fun step member pq =>
-    absurd (Nat.lt_of_le_of_lt (Nat.le_trans pq (fork_le_of_contains member))
-      (Nat.lt_trans early (by decide))) (Nat.lt_irrefl _)
+  shared.balanceEvents_bounded_any_fork tail genesis high
+    (fun step member pq =>
+      absurd (Nat.lt_of_le_of_lt (Nat.le_trans pq (fork_le_of_contains member))
+        (Nat.lt_trans early (by decide))) (Nat.lt_irrefl _))
+    (fun pq => absurd (Nat.lt_of_le_of_lt pq (Nat.lt_trans early (by decide))) (Nat.lt_irrefl _))
 
 /-- Before Gloas, a run from genesis has a replay, and every event stays within its own limits.
 
@@ -6477,6 +6614,7 @@ private theorem funding_epoch_early {fork : Fork} {s : BeaconState preset fork}
   exact funding_no_deposit_credit
     (epochBalanceReplay_bounded matched (BeaconState.RegistryWithinLimit.indexable
       (s.validators.bound (Nat.lt_trans early (by decide))))
+      (fun pq => absurd (Nat.lt_of_lt_of_le early (by decide)) (Nat.not_lt_of_le pq))
       (fun pq => absurd (Nat.lt_of_lt_of_le early (by decide)) (Nat.not_lt_of_le pq)) ok)
       noDeposits
 
