@@ -1452,3 +1452,10 @@ Each booking is now bounded by `bidCap` whenever every effective balance is at m
 On mainnet that is 4,503,599 + 1,049,600 = 5,553,199 epochs of cursor per epoch, and with the block term 5,557,296, which stays below the exit step 148,309,493, so the run domination condition still holds.
 `epochConsolidationCharge` and `_charged` keep their forms and take only `kept`.
 `processEpoch_consolidationCursor_*` take `.pq ≤ fork → RecordsKept state pq`, vacuous before PQ ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7529096601); option (a), GPT review a5f9).
+
+### Chain runs across PQ carry registrations and a reserve-free boundary
+
+`ChainHolds` gains `registrations : ∀ heze : .hegota ≤ fork, fork < .pq → RegisteredValidatorsEligible state heze`, which slots, upgrades and blocks preserve; it supplies the pending-consolidation soundness at the PQ upgrade.
+`ChainCharge` takes `config`.
+`of_advanceSlot`, `of_advanceSlotAcross` and `advanceSlotAcross_exists_ok` take `reserveFree`, which tests only a reached PQ epoch boundary and is proved before PQ, so pre-PQ runs carry no obligation.
+**Temporary cut, vacuous at PQ.** `reserveFree` is false whenever the reserve earns, so these theorems and their run readers say nothing about PQ runs that pay reserve rewards; L5's reserve charge removes it ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7529897782); GPT review a5f9).
