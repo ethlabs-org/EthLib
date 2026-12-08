@@ -1124,6 +1124,15 @@ theorem funding_le_ceiling {g v y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
     (delay : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- From PQ the upgrade delays fit; a run before Gloas needs this only with `gloas`.
+    (delays : gloas = true → config.UpgradeDelayFits)
+    -- From PQ each epoch boundary of the run reads its signers within the active stake.
+    --
+    -- A run before Gloas reaches no PQ state, so it needs this only with `gloas`.
+    (signers : gloas = true → ∀ {a : ForkedBeaconState preset}, Run config checks v a →
+      .pq ≤ a.fork →
+      (a.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
+      ∀ cached, processSlot a.state = .ok cached → SignersWithinActive cached)
     (high : Nat) (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     (events : List (BalanceEvent preset)) (replayed : tail.balanceEvents high = .ok events)
     {start : Nat} (funded : fundedStake v + fundingCarry v ≤ start) :
@@ -1132,7 +1141,17 @@ theorem funding_le_ceiling {g v y : ForkedBeaconState preset}
         depositCapFor config gloas + (events.map fundingCredit).sum := by
   have bound := funding_run_bound (fun s => fundedStake s + fundingCarry s) (fun _ => 0)
     fundingCredit tail gloas flag high endEpoch events replayed (fun pre step flag added ok => by
-      simpa using funding_step_of_run (shared.append pre) genesis step gloas flag delay added ok)
+      simpa using funding_step_of_run (shared.append pre) genesis step gloas flag delay
+        (fun pq => by
+          cases gloas with
+          | false => exact absurd pq (Nat.not_le_of_lt (Nat.lt_of_le_of_lt
+              step.chainStep.fork_le (Nat.lt_trans (flag rfl) (by decide))))
+          | true => exact delays rfl)
+        (fun pq => by
+          cases gloas with
+          | false => exact absurd pq (Nat.not_le_of_lt (Nat.lt_of_le_of_lt
+              step.chainStep.fork_le (Nat.lt_trans (flag rfl) (by decide))))
+          | true => exact signers rfl pre pq) added ok)
   rw [show ∀ l : List (BalanceEvent preset), (l.map fun _ => 0).sum = 0 by simp,
     Nat.add_zero] at bound
   omega

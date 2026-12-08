@@ -611,10 +611,11 @@ private theorem apriori_prefix_witness {g v y : ForkedBeaconState preset}
           ((before ++ during).map fundingCredit).sum + (added.map fundingCredit).sum := by
         rw [List.map_append, List.sum_append]
       have bound := total (index r + 1)
-      have funded := funding_le_ceiling shared toNext genesis false (fun _ => lEarly) delay high
+      have funded := funding_le_ceiling shared toNext genesis false (fun _ => lEarly) delay
+        nofun nofun high
         lEpoch _ nextOk (start := start) (by omega)
       have uFunded := funding_le_ceiling shared (toR.append inner) genesis false (fun _ => uEarly)
-        delay high uEpoch _ middleOk (start := start) (by omega)
+        delay nofun nofun high uEpoch _ middleOk (start := start) (by omega)
       simp only [depositCapFor_false] at funded uFunded
       have previousNext := previousStake_le_ceiling (shared.append (toR.append inner)) genesis
         boundary crossing uElectra lEarly delay addedOk
