@@ -20,9 +20,11 @@ The active total, the sync reward and the seats of a validator have values as na
 
 From Altair, the rewards pass moves the balance of one validator within an envelope.
 
-The envelope reads only three things before the pass.
+The envelope reads only three things before the pass, besides the active total.
 
 They are the effective balances, the balances and the inactivity scores.
+
+From PQ the active total reads the attester records too.
 
 Inside one epoch a run keeps its fork and the keys of its current sync committee.
 
@@ -39,26 +41,37 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 /-- The active effective balances of a state as a natural number, at least one increment.
 
-It sums over the positions of the registry that pass the active-index test of the current epoch.
+It sums the validators of the active indices of the current epoch, each once.
 
-From PQ that test also leaves out a replaced signer.
+From PQ those indices are the attesting set, so a validator outside it does not count.
 
 It is the value of each successful active-balance read, and says nothing about success. -/
 def activeBalanceTotal {fork : Fork} (state : BeaconState preset fork) : ℕ :=
   max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-    (∑ i ∈ (Finset.range state.validators.data.size).filter
-        (fun i => isActiveAtFork state (getCurrentEpoch state) i = true),
-      ((state.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0)
+    (sumMarked state.validators.data (markIndices state.validators.data.size
+      (getActiveValidatorIndices state (getCurrentEpoch state))))
 
-/-- A successful active-balance read is the sum of the effective balances of the active validators.
+/-- A successful active-balance read is the sum of the effective balances of the active set.
 
 A total below one increment is read as one increment. -/
 theorem getTotalActiveBalance_toNat {fork : Fork} {state : BeaconState preset fork}
     {total : Gwei} (computed : getTotalActiveBalance state = .ok total) :
     total.toNat = activeBalanceTotal state := by
-  unfold activeBalanceTotal
   obtain ⟨indices, checked, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨-, lt, rfl⟩ := getTotalBalance_ok_iff.mp computed
+  rw [activeBalanceTotal, ← getActiveValidatorIndicesChecked_ok checked, UInt64.toNat_max,
+    Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' lt]
+
+/-- Before PQ, a successful active-balance read sums the effective balances at the positions
+active in the current epoch. -/
+theorem getTotalActiveBalance_toNat_of_lt_pq {fork : Fork} {state : BeaconState preset fork}
+    (before : fork < .pq) {total : Gwei} (computed : getTotalActiveBalance state = .ok total) :
+    total.toNat = max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+      (∑ i ∈ (Finset.range state.validators.data.size).filter
+          (fun i => isActiveAtFork state (getCurrentEpoch state) i = true),
+        ((state.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0) := by
+  obtain ⟨indices, checked, weighed⟩ := bind_ok_iff.mp computed
+  obtain ⟨-, lt, rfl⟩ := getTotalBalance_ok_iff.mp weighed
   have sum : sumMarked state.validators.data (markIndices state.validators.data.size indices) =
       ∑ i ∈ (Finset.range state.validators.data.size).filter
           (fun i => isActiveAtFork state (getCurrentEpoch state) i = true),
@@ -68,6 +81,15 @@ theorem getTotalActiveBalance_toNat {fork : Fork} {state : BeaconState preset fo
     congr 1
     refine List.map_congr_left fun j member => ?_
     have inside := List.mem_range.mp member
+    -- Before PQ an index counts in the active stake exactly when its validator is active.
+    have plain (index : ValidatorIndex) (validator : Validator) :
+        isAttestingAtFork state index validator (getCurrentEpoch state) =
+          isActiveValidatorAtFork fork validator (getCurrentEpoch state) := by
+      unfold isAttestingAtFork
+      split
+      · rename_i pq
+        exact absurd pq (Nat.not_le_of_lt before)
+      · rfl
     -- The mark of a position is set exactly when the position is active.
     have marked :
         (indices.any (·.toNat == j)) = isActiveAtFork state (getCurrentEpoch state) j := by
@@ -80,13 +102,14 @@ theorem getTotalActiveBalance_toNat {fork : Fork} {state : BeaconState preset fo
       · rintro ⟨x, member, equal⟩
         have := (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mp member
         rw [beq_iff_eq] at equal
-        rwa [equal] at this
+        rw [equal] at this
+        simpa only [plain] using this
       · rintro ⟨validator, found, active⟩
-        have fits := lt_of_getActiveValidatorIndicesChecked_ok checked found active
+        have fits := lt_of_getActiveValidatorIndicesChecked_ok before checked found active
         have same : j.toUInt64.toNat = j := by
           rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' fits]
         refine ⟨j.toUInt64, (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mpr
-          ⟨validator, by rw [same]; exact found, active⟩, ?_⟩
+          ⟨validator, by rw [same]; exact found, by rw [plain]; exact active⟩, ?_⟩
         rw [beq_iff_eq, same]
     rw [getElem?_markIndices]
     simp only [inside, ↓reduceIte, Option.getD_some, marked]
@@ -209,10 +232,11 @@ private theorem getTotalBalance_increments_le {fork : Fork} {state : BeaconState
       obtain ⟨index, member, named⟩ := List.any_eq_true.mp listed
       obtain ⟨validator, found, isActive⟩ :=
         (mem_getActiveValidatorIndices within).mp (active index member)
+      have plain := isActiveValidator_of_isAttestingAtFork found isActive
       rw [beq_iff_eq] at named
       rw [named] at found
       have activeAt : isActiveAt state (getPreviousEpoch state) j = true :=
-        isActiveAt_eq_true_iff.mpr ⟨validator, found, isActiveValidator_of_atFork isActive⟩
+        isActiveAt_eq_true_iff.mpr ⟨validator, found, plain⟩
       simp [activeAt]
     · exact Nat.zero_le _
   generalize preset.EFFECTIVE_BALANCE_INCREMENT.toNat = inc at *
@@ -245,13 +269,14 @@ private theorem processRewardsAndPenalties_balance_le_of_altair
     {base : ℕ} (based : ∀ total reward, getBaseRewardTotal config state = .ok total →
       getBaseReward state total j.toUInt64 = .ok reward → reward.toNat ≤ base) :
     -- The envelope reads only the effective balances, the balances and the inactivity scores.
+    --
+    -- From PQ the active total reads the attester records too.
     let inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
     let effective (i : Nat) := ((state.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0
     -- The total is the active effective balance, at least one increment.
     --
     -- A successful read returns it.
-    let total := max inc (∑ i ∈ (Finset.range state.validators.data.size).filter
-      (fun i => isActiveAtFork state (getCurrentEpoch state) i = true), effective i)
+    let total := activeBalanceTotal state
     -- The numerator is the effective balance active in the previous epoch, in increments.
     --
     -- It is at least one.
@@ -354,7 +379,7 @@ private theorem processRewardsAndPenalties_balance_le_of_altair
         (getPreviousEpoch state) = .ok participants)
       (weighed : getTotalBalance state participants = .ok weight)
       (facts : ∀ j (inside : j < state.validators.data.size), ∃ eligible,
-        isEligibleValidator fork (getPreviousEpoch state) state.validators.data[j] = .ok eligible ∧
+        eligibleAtPosition state state.validators.data[j] j = eligible ∧
         (eligible = false → rewards.getD j 0 = 0 ∧ penalties.getD j 0 = 0) ∧
         (eligible = true → ∃ base, getBaseReward state baseTotal j.toUInt64 = .ok base ∧
           (j.toUInt64 ∈ participants → ∃ leak, isInInactivityLeak state = .ok leak ∧
@@ -446,8 +471,7 @@ theorem processRewardsAndPenalties_balance_le_of_inactivityUpdates
       getBaseReward state total j.toUInt64 = .ok reward → reward.toNat ≤ base) :
     let inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
     let effective (i : Nat) := ((state.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0
-    let total := max inc (∑ i ∈ (Finset.range state.validators.data.size).filter
-      (fun i => isActiveAtFork state (getCurrentEpoch state) i = true), effective i)
+    let total := activeBalanceTotal state
     let num := max 1 ((∑ i ∈ (Finset.range state.validators.data.size).filter
       (fun i => isActiveAt state (getPreviousEpoch state) i = true), effective i) / inc)
     let den := max 1 (total / inc)
@@ -474,9 +498,10 @@ theorem processRewardsAndPenalties_balance_le_of_inactivityUpdates
     rw [current]
   have active (epoch : Epoch) (i : Nat) : isActiveAt scored epoch i = isActiveAt state epoch i := by
     simp only [isActiveAt, validators]
-  have activeFork (epoch : Epoch) (i : Nat) :
-      isActiveAtFork scored epoch i = isActiveAtFork state epoch i := by
-    simp only [isActiveAtFork, validators]
+  -- The update keeps the attester records too, so the active total stays.
+  have total : activeBalanceTotal scored = activeBalanceTotal state := by
+    rw [frame]
+    rfl
   -- The update raises the score of the validator by at most the score bias.
   have raised : (((scored.inactivityScores altair).data[j]?).map (·.toNat)).getD 0 ≤
       (((state.inactivityScores altair).data[j]?).map (·.toNat)).getD 0 +
@@ -501,9 +526,8 @@ theorem processRewardsAndPenalties_balance_le_of_inactivityUpdates
     exact within
   -- The update keeps the registry and the slot, so the reads of the base reward stay.
   have totalSame : getBaseRewardTotal config scored = getBaseRewardTotal config state := by
-    unfold getBaseRewardTotal getTotalReserveBalance getReserveValidatorIndices
-      getTotalActiveBalance getActiveValidatorIndicesChecked getTotalBalance
-    simp only [current, validators]
+    rw [frame]
+    rfl
   have baseSame (t : Gwei) :
       getBaseReward scored t j.toUInt64 = getBaseReward state t j.toUInt64 := by
     unfold getBaseReward getValidator
@@ -512,7 +536,7 @@ theorem processRewardsAndPenalties_balance_le_of_inactivityUpdates
     (by rw [validators]; exact inside) (base := base) fun t reward totalOk read =>
       based t reward (totalSame ▸ totalOk) (baseSame t ▸ read)
   dsimp only at core
-  simp only [active, activeFork, current, previous, validators, balances] at core
+  simp only [active, total, previous, validators, balances] at core
   obtain ⟨up, down⟩ := core
   exact ⟨up, down.trans (Nat.add_le_add_left (Nat.div_le_div_right
     (Nat.mul_le_mul_left _ raised)) _)⟩
