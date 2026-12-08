@@ -778,7 +778,10 @@ theorem setting_runs_of_call
 
 /-- The quorum of each call of an honest store drifts by at most its reserve, at every receiver.
 
-For each call, the bound holds or two honest stores collide on a root by the time bound. -/
+For each call, the bound holds or two honest stores collide on a root by the time bound.
+
+The guard `early` is a temporary cut inherited from `quorumDrift_le_quorumReserve`, until the run
+ledgers it reads have PQ forms (workbench#2 7512020997). -/
 theorem Execution.quorumDriftWithin
     -- The bound needs BLS checks, because the spec pulls the head state up with them.
     {e : Execution (honestForkChoice config .bls sources anchorState anchorBlock assignment
@@ -806,6 +809,8 @@ theorem Execution.quorumDriftWithin
     --
     -- The bounds read the epoch transition from Altair on.
     (altair : .altair ≤ fork)
+    -- Temporary: the anchor is before PQ.
+    (early : fork < .pq)
     -- An assumption on the run: the stores stay before the next fork through the horizon.
     --
     -- It keeps every run inside one fork, and says nothing about a run that crosses a fork.
@@ -840,7 +845,7 @@ theorem Execution.quorumDriftWithin
   -- The counting state ends a run from the anchor within the horizon, so its registry fits.
   have within := Run.registryWithinLimit_of_room (toMiddle.append toState) inside room
   rw [← pulledEpoch] at counted later near
-  exact quorumDrift_le_quorumReserve genesis toBoundary edge tail toState within altair bands
+  exact quorumDrift_le_quorumReserve genesis toBoundary edge tail toState within altair early bands
     withdrawDelay caps maxLookahead banded single counted queue
     (middleEpoch.trans boundaryEpoch.symm) (pulledEpoch.trans boundaryEpoch.symm) later near
     voting totalOk pulledTotalOk

@@ -69,7 +69,10 @@ private theorem blockDeposits_mono {c d : Prop} [Decidable c] [Decidable d] {k m
     · exact min_le_min (Nat.mul_le_mul_left _ counts) (Nat.le_refl _)
   · exact Nat.le_refl _
 
-/-- The quorum of a call drifts by at most the reserve from the call's state to a later state. -/
+/-- The quorum of a call drifts by at most the reserve from the call's state to a later state.
+
+The guard `early` is a temporary cut: the run ledgers, the registry lifecycle and the kept activity
+that it reads hold only before PQ, until their PQ forms land (workbench#2 7512020997). -/
 theorem quorumDrift_le_quorumReserve
     {g : ForkedBeaconState preset}
     {boundary middle pulled anc state : BeaconState preset fork}
@@ -88,6 +91,8 @@ theorem quorumDrift_le_quorumReserve
     --
     -- The bounds read the epoch transition from Altair on.
     (within : state.RegistryWithinLimit) (altair : .altair ≤ fork)
+    -- Temporary: the run is before PQ.
+    (early : fork < .pq)
     (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- The seed lookahead covers at least one epoch.
@@ -137,12 +142,13 @@ theorem quorumDrift_le_quorumReserve
     obtain ⟨indices, checked, -⟩ := bind_ok_iff.mp pulledOk
     obtain ⟨validator, found, active⟩ := (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mp
       ((getActiveValidatorIndicesChecked_ok checked) ▸ List.mem_toFinset.mp (voting v voter).1)
-    exact isActiveAt_eq_true_iff.mpr ⟨validator, found, active⟩
+    exact isActiveAt_eq_true_iff.mpr
+      ⟨validator, found, (isAttestingAtFork_of_lt early ..).symm.trans active⟩
   have fixed : getCurrentEpoch boundary ≤ activityFixedEpoch boundary :=
     getCurrentEpoch_le_activityFixedEpoch boundary
   have activeP : ∀ i, isActiveAt pulled (getCurrentEpoch boundary) i =
       isActiveAt boundary (getCurrentEpoch boundary) i :=
-    activeKept_of_chainSteps (edge.append tailP).chainSteps _ fixed
+    activeKept_of_chainSteps_of_beforePq (edge.append tailP).chainSteps early _ fixed
   have keptP : EffectiveKept boundary pulled :=
     (edge.append tailP).effectiveKept_of_same_epoch callEpoch
   have insideR {i : ℕ} (active : isActiveAt boundary (getCurrentEpoch boundary) i = true) :
@@ -157,7 +163,7 @@ theorem quorumDrift_le_quorumReserve
       (UInt64.le_antisymm (UInt64.le_iff_toNat_le.mpr stayed) later).trans callEpoch
     have activeS : ∀ i, isActiveAt state (getCurrentEpoch boundary) i =
         isActiveAt boundary (getCurrentEpoch boundary) i :=
-      activeKept_of_chainSteps (edge.append tailS).chainSteps _ fixed
+      activeKept_of_chainSteps_of_beforePq (edge.append tailS).chainSteps early _ fixed
     have keptS : EffectiveKept boundary state :=
       (edge.append tailS).effectiveKept_of_same_epoch sameEpoch
     have totals : total.toNat = pulledTotal.toNat := by
@@ -165,8 +171,8 @@ theorem quorumDrift_le_quorumReserve
         activeBalanceTotal, activeBalanceTotal, sameEpoch, callEpoch]
       -- Both totals sum the effective balances that the boundary state holds.
       congr 1
-      exact (activeSum_eq activeS keptS (edge.append tailS).registryLifecycle.size_le).trans
-        (activeSum_eq activeP keptP (edge.append tailP).registryLifecycle.size_le).symm
+      exact (activeSum_eq activeS keptS ((edge.append tailS).registryLifecycle early).size_le).trans
+        (activeSum_eq activeP keptP ((edge.append tailP).registryLifecycle early).size_le).symm
     have stakes : stake (fun v => balanceAt state v.toNat) voters =
         stake (fun v => balanceAt pulled v.toNat) voters := by
       refine Finset.sum_congr rfl fun v voter => ?_
@@ -187,10 +193,10 @@ theorem quorumDrift_le_quorumReserve
   --
   -- The branch corrections from the boundary state, and from the middle state.
   obtain ⟨debitedKeys, -, -, -, debitedCard, -, gainSide, -, -, -, -, -, -, -, capsKept, -, -⟩ :=
-    (edge.append tailP).balanceCorrections_of_same_epoch callEpoch invR.balancesMatch
+    (edge.append tailP).balanceCorrections_of_same_epoch early callEpoch invR.balancesMatch
       invR.exitsOrdered
   obtain ⟨-, creditedKeys, pc, deposit, -, creditedCard, -, lossSide, zeroOff, electraZero, budget,
-    -, -, -, -, -, -⟩ := tailP.balanceCorrections_of_same_epoch
+    -, -, -, -, -, -⟩ := tailP.balanceCorrections_of_same_epoch early
       (callEpoch.trans middleEpoch.symm) invM.balancesMatch invM.exitsOrdered
   have blocksLe : (edge.append tailP).blockCount ≤
       pulled.slot.toNat - currentEpochStart pulled + 1 := by
@@ -221,15 +227,15 @@ theorem quorumDrift_le_quorumReserve
     rw [← nextEpoch, UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
     omega
   have nextS : ∀ i, isActiveAt state (epoch + 1) i = isActiveAt boundary (epoch + 1) i :=
-    activeKept_of_chainSteps (edge.append tailS).chainSteps _ fixedNext
+    activeKept_of_chainSteps_of_beforePq (edge.append tailS).chainSteps early _ fixedNext
   have nextP : ∀ i, isActiveAt pulled (epoch + 1) i = isActiveAt boundary (epoch + 1) i :=
-    activeKept_of_chainSteps (edge.append tailP).chainSteps _ fixedNext
+    activeKept_of_chainSteps_of_beforePq (edge.append tailP).chainSteps early _ fixedNext
   have totalS : total.toNat = max inc
       (∑ i ∈ positions with upcoming i = true, effectiveAt ⟨fork, state⟩ i) := by
     rw [getTotalActiveBalance_toNat totalOk, activeBalanceTotal, nextEpoch]
     -- Both states take their active set in the next epoch from the boundary state.
-    rw [activeFilter_eq nextS (edge.append tailS).registryLifecycle.size_le,
-      activeFilter_eq nextP (edge.append tailP).registryLifecycle.size_le]
+    rw [activeFilter_eq nextS ((edge.append tailS).registryLifecycle early).size_le,
+      activeFilter_eq nextP ((edge.append tailP).registryLifecycle early).size_le]
     rfl
   have totalP : pulledTotal.toNat = total' := by
     simp only [total', totalGwei', pulledOk, Except.toOption, Option.getD_some]
@@ -237,7 +243,7 @@ theorem quorumDrift_le_quorumReserve
       min headroom (crossing + (recipients + debited) * preset.upwardBand + debited * creditMax +
         transfers + depositGain) :=
     effectiveRise_le genesis history (edge.append tailP) (edge.append tailS) caps withdrawDelay
-      bands maxLookahead hysteresis within altair callEpoch next
+      bands maxLookahead hysteresis within altair early callEpoch next
       (n := nP) debitedKeys
       (debitedCard.trans (Nat.mul_le_mul_left _ blocksLe))
       (fun v off => (gainSide v off).trans
