@@ -25,7 +25,7 @@ namespace EthLib.Consensus.PqPendingTailControl
 
 open Base
 
-/-- The pending suffix of `PendingTail.lean`, restated here, since that module does not build. -/
+/-- The pending suffix of `PendingTail.lean` before the PQ ruling, which this control refutes. -/
 def PendingTail (count : Nat) (epoch : Epoch) {preset : Preset} {fork : Fork}
     (state : BeaconState preset fork) : Prop :=
   ∀ index validator, count ≤ index → state.validators.data[index]? = some validator →
