@@ -1274,3 +1274,14 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
 - **After:** it takes `delay : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, vacuous before PQ.
 - **Reason:** `processRegistryUpdates_withdrawableEpoch_of_unassigned` reads it from PQ.
 - **Callers:** `Reserved/Epoch` passes it from its `delayTwo`.
+
+## The Apriori branch reads the PQ attesting set and cuts the reserve stage
+
+- **Declarations:** in `Proofs/DirectSafety/Apriori/Branch`: `epochReplay_events`, `pass_kept_of_effective` and `pass_kept`.
+- **Before:** `epochReplay_events` held at every fork from Altair; `pass_kept_of_effective` and `pass_kept` returned `ActiveKept (activityFixedEpoch r.state) r.state pass`.
+- **After:** `epochReplay_events` takes `beforePq : f < .pq`, a temporary cut.
+  `pass_kept_of_effective` and `pass_kept` return `ForkActiveKept (getCurrentEpoch r.state) r.state pass`.
+- **Reason:** from PQ the reserve stage appends a reserve event that the later tags do not admit yet.
+  From PQ the active indices read the attester records, so a run keeps them only within one epoch, through `Run.forkActiveKept_of_same_epoch`, and up to the current epoch.
+- **Callers:** `Penalties:195` passes `beforePq` before Gloas and `Penalties:317` reads the new form.
+  `Ceiling:182` and `:375` and `ForkChoice/FastConfirmation/PinDriftBound/Keys:839` and `:856` still read the old forms.
