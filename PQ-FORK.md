@@ -708,3 +708,19 @@ No external Lean caller reads a changed signature premise, so the blob, column a
 Independent box GPT-6.2 Astra source review accepted both modules on `58b7eedb6`.
 The [owner's targeted build](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7498186338) passed with only standard axioms on the 22 audited declarations.
 `SidecarInclusion` and `BlockHandler` stopped in other dependencies.
+
+### Historical validator activity along a run
+
+The [reviewed RunKept proof](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7501221973) replaces ordinary `ActiveKept` through `activityFixedEpoch state` with fork-aware activity.
+At PQ the queried epoch must also lie between the previous epoch of the end state and the current epoch of the start state, inclusive.
+Before PQ there is no extra epoch bound.
+In the checked slot 39 to 40 control, refill moves activation from epoch 1 to 9 and changes membership at epoch 2, outside the shared window.
+This is a successful slot step, not a run from genesis.
+
+Use `RunKept.activeKept_of_beforePq run early` for the ordinary `ActiveKept` read in `ReceiverExits` when `early : fork < .pq`.
+The bridge belongs in `RunKept` because activity at these forks agrees with the ordinary predicate.
+It does not discharge the PQ cases of `ReceiverExits` or justify restricting its headline theorem.
+`IncludedVotes` can use its existing `epochWNat` bound before the committee read.
+`RootViability` and `CommitteeAgreement` read historical activity outside the guaranteed PQ window.
+`HistoricalTransport`, `SourceWindowMargin` and `TargetCount` also read `CommitteeAgreement` through `committeesKept_of_voteOrigin`.
+The named `RunKept` build passed on `eb76dc26f`; the bridge and these caller migrations are not covered by that check.
