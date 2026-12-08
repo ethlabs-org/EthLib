@@ -222,15 +222,12 @@ private theorem charge_start_at
   -- the key is active at the charge, so it is in the registry at the start of the epoch
   obtain ⟨v, w, found, later, unset, assigned⟩ := Internal.charge_exits step charged
   have far := unset v found
-  -- Before PQ only the first of the three ways to assign an exit applies.
+  -- Before PQ an exit is assigned only to a validator activated by the step's start.
   have activated : v.activationEpoch ≤ getCurrentEpoch a.state := by
     rcases step.chainStep.exit_assigned_activated aElectra found later far assigned with
-      activated | ⟨-, -, -, -, -, -, -, -, upgraded, -⟩ | ⟨pq, -⟩
+      activated | ⟨pq, -⟩
     · exact activated
-    · rw [upgraded] at bEarly
-      exact absurd bEarly (Nat.lt_irrefl _)
-    · exact absurd (Nat.lt_of_le_of_lt (Nat.le_trans pq step.chainStep.fork_le) bEarly)
-        (Nat.lt_irrefl _)
+    · exact absurd (Nat.lt_of_le_of_lt pq bEarly) (Nat.lt_irrefl _)
   have activeA : isActiveAt a.state (getCurrentEpoch a.state) i = true := by
     refine isActiveAt_eq_true_iff.mpr ⟨v, found, ?_⟩
     simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, far]
