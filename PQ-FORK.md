@@ -1475,3 +1475,10 @@ Eight PinDriftBound readers pass a pre-PQ bound already in scope ([ruling](https
 From PQ the right side's `activeCount` counts attesting keys, while the left side counts every active position, including reserve keys.
 For example, a PQ state with two active, non-exiting validators, one named by an attester record and one an unregistered execution-credential reserve, counts 2 on the left of the empty run and 1 + 0 + 0 on the right; this is a constructed state, not a run from genesis.
 An all-fork version that counts active registry positions on the right holds by the same partition, with a different right side ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7533532116); GPT review aea8).
+
+### Consolidation transfers from PQ need settled sources
+
+From PQ the pending-consolidations pass can raise a seatless reserve target, and that target can be the source of a later entry in the same pass, moving more than its effective balance at the start of the pass.
+So `consolidation_transfer_bound` and the stage theorems `epochBalanceReplay_eventsBounded`, `funding_epoch` and `funding_slot` take `.pq ≤ fork → ActiveNotWithdrawable s`: an unslashed validator active now is not withdrawable by the next epoch.
+Runs from genesis discharge it in `funding_step_of_run` and `Run.balanceEvents_bounded_any_fork`, from `exit_withdrawable_delay` with the upgrade exit and `PqUnqueuedExit` as separate cases.
+The run theorem takes PQ-guarded config facts instead: `UpgradeDelayFits`, a positive withdrawal delay and two slots per epoch. They are sufficient laws, not shown to be minimal, and mainnet and minimal satisfy them (delay 256; 32 and 8 slots per epoch) ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7533995620); GPT review a5f9).
