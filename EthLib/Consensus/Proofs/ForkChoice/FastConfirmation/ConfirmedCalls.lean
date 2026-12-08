@@ -1734,7 +1734,7 @@ theorem walk_holds [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset 
   have inside := forwardWith.supportersOf_mem_committees_of_near (balanceSource := source) anchorLe
     ctx.minLookahead (by have : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := ctx.exitWindow; omega)
     (by have := ctx.ring; omega) slotOk blockOk startLe lastOk descends (by omega)
-    participantsOk
+    participantsOk ctx.sound.records
   have noEquivocator : ∀ w ∈ J, ∀ v ∈ (e.start w).equivocatingIndices, v ∉ J := by
     intro w hw v member
     rw [ctx.start w hw, Store.getForkchoiceStore_equivocatingIndices ctx.anchored] at member

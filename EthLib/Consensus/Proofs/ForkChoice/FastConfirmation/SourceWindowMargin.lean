@@ -2641,7 +2641,7 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
     committee_reads_agree minLookahead maxLookahead ring anchored anchorSlot
       start caller receiver callerReceiver parentFound receiverParentFound callerDescends
       receiverPending slotOk currentOk (by omega)
-      (by rw [receiverEpochEq]; exact receiverNear) above endNear anchorRecords
+      (by rw [receiverEpochEq]; exact receiverNear) above endNear sound.records
   -- The receiver's window reads every window inside it, as the caller does near the parent.
   have firstAbove : parent.slot ≤ first := UInt64.le_iff_toNat_le.mpr (by omega)
   have inside := fun {a b : Slot} (low : first ≤ a) (high : b ≤ receiverLast) =>

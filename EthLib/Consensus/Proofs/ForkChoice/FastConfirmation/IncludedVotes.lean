@@ -236,9 +236,10 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
             (decide (computeEpochAtSlot preset seedBlock.slot = target.epoch)),
           pending.data.target = target ∧
           ∃ indices, getPendingAttestingIndices seedState pending = .ok indices ∧ v ∈ indices)
-    -- The voters are active at the target epoch in each block state above the seed.
+    -- The voters are active at the target epoch in each block state above the seed in its epoch.
     (active : ∀ (P : Root) (Ps : BeaconState preset fork), store.blockStates[P]? = some Ps →
       store.isAncestor ⟨P, .pending⟩ ⟨seed, .pending⟩ = .ok true →
+      getCurrentEpoch Ps = getCurrentEpoch seedState →
       ∀ v ∈ voters, v ∈ getActiveValidatorIndices Ps target.epoch)
     -- A counted state above the seed in its epoch weighs the voters at two thirds, unslashed.
     (quorum : ∀ (P : Root) (Ps W : BeaconState preset fork) (total : Gwei),
@@ -323,7 +324,7 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
     have activeW : ∀ v ∈ voters, v ∈ getActiveValidatorIndices W target.epoch := by
       intro v member
       rcases shape with same | ⟨_, ok⟩
-      · exact same ▸ active P Ps stored aboveSeed v member
+      · exact same ▸ active P Ps stored aboveSeed epochP v member
       · -- From PQ the run keeps who attests while `W` is at most two epochs after the target.
         --
         -- `W` is in the seed's epoch, which is the target epoch or the one after it.
@@ -332,7 +333,7 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
             (getCurrentEpoch_le_activityFixedEpoch Ps)) fun pq =>
           ⟨reachable.recordsKept_of_blockState sound.records stored pq,
             by rw [epochSeed]; omega⟩).1]
-        exact active P Ps stored aboveSeed v member
+        exact active P Ps stored aboveSeed epochP v member
     have epochWNat : (getCurrentEpoch W).toNat ≤ target.epoch.toNat + 1 := by
       rw [epochSeed]
       omega
@@ -340,7 +341,7 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
       fun v member => ⟨by rw [list]; exact activeW v member, clean v member, ?_⟩⟩
     rcases seedVotes with ⟨altair, flags⟩ | ⟨before, pendings⟩
     · exact .inl ⟨altair, flagsW altair v.toNat (lt_size_of_mem_getActiveValidatorIndices
-        (active seed seedState seedStored seedSelf v member)) (flags v member)⟩
+        (active seed seedState seedStored seedSelf rfl v member)) (flags v member)⟩
     · obtain ⟨pending, pendingMember, pendingTarget, indices, indicesOk, mem⟩ :=
         pendings v member
       obtain ⟨-, slotEpoch⟩ := reachable.pendingAtOwnEpoch sound seedStored before

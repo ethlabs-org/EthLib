@@ -1131,7 +1131,8 @@ theorem Execution.honestTargetVotes_signed_of_checked_or_evidence {anchor : Stor
       enough terminal ceiling scoreFits fit.seeds caller n head.root room weights supply
       (fun _ => fit) with read | collision | historical
   · exact (e.honestTargetVotes_signed_of_checked slots retained registries fits prompt votes
-      windows fit nonzero anchored anchorSlot anchorAtBoundary start caller upToDate atSlotStart
+      windows fit nonzero anchored anchorSlot anchorAtBoundary sound start caller upToDate
+      atSlotStart
       headOk justified count targetOk originEpochOk descends nextOk firstOk beginOk beginLe covers
       (read target nextEpoch first begin targetOk nextOk firstOk beginOk beginLe)).imp_right .inl
   · exact .inr (.inl collision)

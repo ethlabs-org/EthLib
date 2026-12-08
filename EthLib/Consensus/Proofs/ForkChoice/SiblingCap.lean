@@ -315,7 +315,9 @@ theorem Store.not_mem_supporters_of_mem_parentVotersOf {lower : store.ParentsBel
     rcases isParent with rfl | rfl <;> rfl
   exact not_mem_supporters_of_latest isChild honest latest voteRoot
 
-/-- Each model voter is a registry index that is active in the balance state. -/
+/-- Each model voter is a registry index that counts in the active stake of the balance state.
+
+Before PQ it is active there, and from PQ it attests. -/
 theorem Store.attesting_of_mem_voters {state : BeaconState preset fork} {i : ℕ}
     (member : i ∈ Store.voters state) :
     i < state.validators.data.size ∧ ∃ validator,

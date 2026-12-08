@@ -725,7 +725,10 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
               .ok participants :=
         fun _ _ currentOk before => Store.getCommitteesBetweenSlots_exists fit
           (Store.blockState_ok_iff.mpr headStateFound)
-          ((registries w receiver k highK).1 _ headState headStateFound) currentOk before
+          ((registries w receiver k highK).1 _ headState headStateFound)
+          (fun pq => ((e.reachable (fun a ha => (start a ha) ▸ Store.Reachable.anchor anchored) k
+            w receiver).recordsKept_of_blockState sound.records headStateFound pq).1 pq)
+          currentOk before
       -- The ceiling and the parameter bound give the receiver's proposer score.
       obtain ⟨score, scoreOk⟩ := computeProposerScore_exists scoreFits positive
         ((registries w receiver k highK).2 state stateOk)
@@ -1435,8 +1438,8 @@ private theorem viableAt_or_alternative_of_checked_call [DecidablePred (· ∈ J
       rootState.currentJustifiedCheckpoint.epoch.toNat + 2 := by omega
   -- The root is held from the call on, from the honest vote behind the margin.
   have vote := e.honest_vote_of_caller_margin slots minLookahead maxLookahead ring
-    anchored anchorSlot start caller slotOk blockOk parentOk firstOk lastOk maximumOk registry
-    aligned increment supportOk discountOk adversaryOk marginLt callerTime reserve reference
+    anchored anchorSlot sound.records start caller slotOk blockOk parentOk firstOk lastOk
+    maximumOk registry aligned increment supportOk discountOk adversaryOk marginLt callerTime reserve reference
     referenceTime referenceUpToDate referenceSlotOk finishOk headDescends historicalBelow
     callerEpochOk historicalEpochOk near absent
   rcases e.rootHeld_of_honest_vote pre sync slots fits admitted prompt

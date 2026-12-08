@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CheckpointConsistency
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalStatements
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.TargetVotes
+import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.SourceWindowMargin
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.IncludedVotes
 import EthLib.Consensus.Proofs.ForkChoice.RealizedJustification
@@ -151,6 +152,7 @@ The first reads the pulled-up state of a head, the second the stored state of a 
 Both heads descend from the origin. -/
 private theorem active_eq_of_common_origin {anchor : Store preset fork}
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    (sound : Invariant anchorState)
     (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot = anchorState.slot)
     {u w : ValidatorIndex} (caller : u ∈ J) (receiver : w ∈ J)
     {n k : ℕ}
@@ -165,7 +167,12 @@ private theorem active_eq_of_common_origin {anchor : Store preset fork}
     (countDescends : ((e.world n).state u).isAncestor ⟨countHead, .pending⟩
       ⟨origin, .pending⟩ = .ok true)
     (otherDescends : ((e.world k).state w).isAncestor ⟨otherHead, .pending⟩
-      ⟨origin, .pending⟩ = .ok true) :
+      ⟨origin, .pending⟩ = .ok true)
+    -- From PQ both states are at most two epochs after the origin's epoch, which the records of
+    -- an attester still cover there.
+    (recent : .pq ≤ fork →
+      (getCurrentEpoch countState).toNat ≤ (computeEpochAtSlot preset originBlock.slot).toNat + 2 ∧
+      (getCurrentEpoch otherState).toNat ≤ (computeEpochAtSlot preset originBlock.slot).toNat + 2) :
     getActiveValidatorIndices countState (computeEpochAtSlot preset originBlock.slot) =
       getActiveValidatorIndices otherState (computeEpochAtSlot preset originBlock.slot) := by
   have reached := e.reachable (fun a ha => (start a ha) ▸ Store.Reachable.anchor anchored) n u
@@ -203,8 +210,10 @@ private theorem active_eq_of_common_origin {anchor : Store preset fork}
     Store.getAncestor_of_isAncestor otherKnown otherDescends
   have otherRun := reachedOther.runKept_of_getAncestor (UInt64.le_of_eq anchorSlot) otherWalk
     (Store.blockState_ok_iff.mp otherRead) (otherRoot ▸ commonOtherHeld)
-  exact ((run.trans pulled).active.getActiveValidatorIndices_eq fixed).trans
-    (otherRun.active.getActiveValidatorIndices_eq fixed).symm
+  have commonRecords := reached.recordsKept_of_blockState sound.records commonHeld
+  exact ((run.trans pulled).activeIndices fixed fun pq =>
+      ⟨commonRecords pq, (recent pq).1⟩).1.trans
+    (otherRun.activeIndices fixed fun pq => ⟨commonRecords pq, (recent pq).2⟩).1.symm
 
 /-- A store read at a slot start reads each later slot start of the model's clock. -/
 private theorem slot_at_later_start (slots : 0 < config.SLOT_DURATION_MS)
@@ -234,6 +243,7 @@ private theorem slot_at_later_start (slots : 0 < config.SLOT_DURATION_MS)
 /-- An active counted voter has a duty in the epoch, read from the window of a later head. -/
 private theorem duty_of_active {anchor : Store preset fork} {time : ℕ}
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    (sound : Invariant anchorState)
     (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot = anchorState.slot)
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     (registries : .glamsterdam ≤ fork → ∀ w ∈ J, ∀ k, (e.world k).time ≤ time →
@@ -271,10 +281,20 @@ private theorem duty_of_active {anchor : Store preset fork} {time : ℕ}
   rw [Store.isAncestor_getHead_root headOk] at pendingDescends
   obtain ⟨otherOrigin, otherKnown⟩ := Store.held_of_isAncestor descends
   obtain ⟨headState, headStateOk⟩ := headState_of_descends forwardK otherKnown pendingDescends
-  have activeEq := active_eq_of_common_origin anchored start anchorSlot caller caller
-    same originKnown otherKnown countRead headStateOk countDescends pendingDescends
-  rw [originEpoch] at activeEq
   have stateEpoch := forwardN.pulledUpHeadState_epoch positive epochOk countRead
+  -- The head state is at most at the epoch of the boundary, the one after the count's.
+  have headEpochLe := forwardK.forwardReachable.headState_epoch_le slotOk headStateOk
+  have boundaryEpoch := computeEpochAtSlot_computeStartSlotAtEpoch
+    (UInt64.lt_iff_toNat_lt.mpr positive) boundaryOk
+  have nextEpochNat := (addChecked_ok_iff.mp nextOk).2
+  simp only [UInt64.toNat_one] at nextEpochNat
+  have activeEq := active_eq_of_common_origin anchored sound start anchorSlot caller caller
+    same originKnown otherKnown countRead headStateOk countDescends pendingDescends
+    (fun _ => by
+      rw [boundaryEpoch] at headEpochLe
+      rw [stateEpoch, originEpoch]
+      constructor <;> omega)
+  rw [originEpoch] at activeEq
   have activeAt : v ∈ getActiveValidatorIndices headState epoch := by
     rw [← activeEq, ← stateEpoch]
     exact List.mem_toFinset.mp active
@@ -290,8 +310,11 @@ private theorem duty_of_active {anchor : Store preset fork} {time : ℕ}
     by_cases gloas : .glamsterdam ≤ fork
     · exact (registries gloas u caller k kBound) _ _ (Store.blockState_ok_iff.mp headStateOk)
     · exact BeaconState.registryWithinLimit_of_lt (Nat.lt_of_not_le gloas) headState
+  have unique : headState.AttesterRecordsUnique := fun pq =>
+    (forwardK.reachable.recordsKept_of_blockState sound.records
+      (Store.blockState_ok_iff.mp headStateOk) pq).1 pq
   obtain ⟨participants, read⟩ := Store.getCommitteesBetweenSlots_exists (first := first) fit
-    headStateOk within slotOk past
+    headStateOk within unique slotOk past
   have member := Store.mem_getCommitteesBetweenSlots_of_active positive read headStateOk
     (by omega) (by rw [← nextNat, ← boundaryNat]; omega) activeAt
   have epochBoundary := computeEpochAtSlot_computeStartSlotAtEpoch
@@ -451,6 +474,8 @@ theorem Execution.honestTargetVotes_signed_of_checked {anchor : Store preset for
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
     (anchorAtBoundary : isStartSlotAtEpoch preset anchorBlock.slot = .ok true)
+    -- The anchor's invariant: from PQ its attester records are unique and follow activation.
+    (sound : Invariant anchorState)
     (start : ∀ w ∈ J, e.start w = anchor) {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ}
     (upToDate : UpToDate config checks sources (e.world n).time ((e.world n).view u)
       ((e.world n).state u))
@@ -556,7 +581,7 @@ theorem Execution.honestTargetVotes_signed_of_checked {anchor : Store preset for
   obtain ⟨honest, active, signed | unseen⟩ := members v member
   · obtain ⟨j, before, rest⟩ := signed
     exact ⟨j, by omega, rest⟩
-  · obtain ⟨dutySlot, index, low, high, duty⟩ := duty_of_active anchored start anchorSlot
+  · obtain ⟨dutySlot, index, low, high, duty⟩ := duty_of_active anchored sound start anchorSlot
       positive registries retained windows fit caller kBound
       (agree u caller u caller n k nBound kBound) originKnown originEpoch nextOk epochStartOk
       firstOk lastOk stateOk epochOk descends hdOk slotK hdDescends honest active
@@ -1535,7 +1560,7 @@ private theorem late_current_receiver_source {anchor : Store preset fork} {Δ ti
   obtain ⟨pulled', total, voters, pulledOk', totalOk, twoThirds, members⟩ :=
     (Execution.honestTargetVotes_signed_of_checked slots (by omega)
       (fun gloas w hw k hk => (registries gloas w hw k hk).1) fits prompt
-      votes windows fit roots anchorStore anchorSlot anchorBoundary anchored caller readyQ
+      votes windows fit roots anchorStore anchorSlot anchorBoundary sound anchored caller readyQ
       atSlotQ headQOk checkQ count targetOk originEpochQ originBelow nextOk' boundaryOk beginOk
       beginLe coverage windowRead).resolve_right (e.not_honestCollision_of_agree agree)
   cases Except.ok.inj (pulledOk'.symm.trans pulledOk)
@@ -1569,17 +1594,21 @@ private theorem late_current_receiver_source {anchor : Store preset fork} {Δ ti
       ((e.world k).state w).isAncestor ⟨P, .pending⟩ ⟨origin, .pending⟩ = .ok true :=
     Store.isAncestor_trans seedHeld originHeldK above
       (Store.isAncestor_trans rootFound originHeldK seedAbove rootAboveOriginK)
-  -- The voters are active at the target epoch in each state above the seed.
+  -- The voters are active at the target epoch in each state above the seed in its epoch.
   have active : ∀ (P : Root) (Ps : BeaconState preset fork),
       ((e.world k).state w).blockStates[P]? = some Ps →
       ((e.world k).state w).isAncestor ⟨P, .pending⟩ ⟨seed, .pending⟩ = .ok true →
+      getCurrentEpoch Ps = getCurrentEpoch seedState →
       ∀ v ∈ voters, v ∈ getActiveValidatorIndices Ps target.epoch := by
-    intro P Ps stored above v member
-    have eq := active_eq_of_common_origin anchorStore anchored anchorSlot caller
-      receiver sameQK originHeldQ originHeldK pulledOk (Store.blockState_ok_iff.mpr stored)
-      originBelow (aboveOriginOf above)
-    rw [originEpochNat] at eq
+    intro P Ps stored above epochPs v member
     have pulledEpoch := forwardQ.pulledUpHeadState_epoch positive epochQ pulledOk
+    -- The count state is at the target epoch, and the state above the seed in the seed's epoch.
+    have eq := active_eq_of_common_origin anchorStore sound anchored anchorSlot caller
+      receiver sameQK originHeldQ originHeldK pulledOk (Store.blockState_ok_iff.mpr stored)
+      originBelow (aboveOriginOf above) (fun _ => by
+        rw [epochPs, seedEpochEq, pulledEpoch, originEpochNat, targetEpoch]
+        constructor <;> omega)
+    rw [originEpochNat] at eq
     have act := (members v member).2.1
     simp only [activeVoters, List.mem_toFinset, pulledEpoch] at act
     rw [← eq, targetEpoch]
