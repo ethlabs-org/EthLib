@@ -2774,6 +2774,62 @@ private theorem step {x y : ForkedBeaconState preset}
 
 end PendingConsolidationsOrdered
 
+/-- With eligible Heze registrations, the PQ upgrade keeps the activation of each validator with an
+assigned exit.
+
+A registered validator has no exit, so the upgrade treats this validator as unregistered.
+
+The validator also keeps its slashed flag and an assigned exit. -/
+theorem upgradeNext_pq_assigned {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (ok : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork)
+    (eligible : ∀ heze : .hegota ≤ pre.fork, pre.fork < .pq →
+      RegisteredValidatorsEligible pre.state heze)
+    (i : Nat) (v : Validator) (found : pre.state.validators.data[i]? = some v)
+    (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    ∃ w, post.val.state.validators.data[i]? = some w ∧
+      w.activationEpoch = v.activationEpoch ∧ w.slashed = v.slashed ∧
+      w.exitEpoch ≠ FAR_FUTURE_EPOCH := by
+  obtain ⟨state, upgraded, rfl, reached, crossed⟩ :=
+    PendingConsolidationsOrdered.upgradeNext_pq_cases ok pq
+  rw [reached]
+  change state.validators.data[i]? = some v at found
+  obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators crossed)
+  have inside := (Array.getElem?_eq_some_iff.mp found).1
+  have outside : i < upgraded.validators.data.size := by rw [size]; exact inside
+  -- A registered validator has no exit, so this validator is not registered.
+  have unregistered : (pqRegisteredIndices state).contains i = false := by
+    cases registered : (pqRegisteredIndices state).contains i
+    · rfl
+    · obtain ⟨r, member, named⟩ := pqRegisteredIndices_named registered
+      obtain ⟨u, read, far, -⟩ := eligible (show Fork.hegota ≤ .hegota by decide)
+        (show Fork.hegota < .pq by decide) r member
+      rw [named, found] at read
+      cases read
+      exact absurd far assigned
+  have unsigned : (pqSignerIndices config.MAX_ACTIVE_VALIDATORS state
+      (pqRegisteredIndices state)).contains i = false := by
+    cases signer : (pqSignerIndices config.MAX_ACTIVE_VALIDATORS state
+        (pqRegisteredIndices state)).contains i
+    · rfl
+    · have registered := pqSignerIndices_registered signer
+      rw [unregistered] at registered
+      cases registered
+  have computed := spec _ inside outside
+  dsimp only at computed
+  rw [unsigned, unregistered, (Array.getElem?_eq_some_iff.mp found).2] at computed
+  obtain ⟨activation, flag, exit, -, -⟩ := upgradePqValidator_assigned assigned computed
+  refine ⟨_, Array.getElem?_eq_getElem outside, activation, flag, fun far => ?_⟩
+  -- The new exit is at most the old one, which is below the sentinel.
+  have old : v.exitEpoch.toNat < FAR_FUTURE_EPOCH.toNat := by
+    have := v.exitEpoch.toNat_lt
+    have ne : v.exitEpoch.toNat ≠ FAR_FUTURE_EPOCH.toNat := fun same =>
+      assigned (UInt64.toNat_inj.mp same)
+    have top : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+    omega
+  rw [far] at exit
+  omega
+
 namespace PendingConsolidationsSound
 
 /-- The sound queue keeps the invariant of the pending consolidations. -/
