@@ -26,6 +26,26 @@ The epoch transition at the current epoch `c` keeps who attests from `c - 1` to 
 - No other step writes a record.
 
 Activity up to the fixed epoch comes from the activity of the epoch transition.
+
+The results are `processEpoch_attesting` and `processEpoch_attesting_of`.
+
+They rest on `processEpoch_recordAt`, which follows the first records through the epoch transition.
+
+Its traversal uses helpers in the namespace `AttestingKept`, which are public too:
+
+- `Covers`, and `Agree` with its laws: record lists that agree on the records covering an epoch.
+- `RecordAt` and `isAttestingValidator_iff`: who attests, by the first record of each validator.
+- `agree_moveToAttestingSet`, `agree_replaceAttestingValidator` and `agree_processSeatUpdates`.
+- `find?_of_hasSeat`, `starts_of_newcomer` and `mem_holders_of_outside`, for the seat updates.
+- `Marks` and its laws: steps that keep the records, the slot and each activation epoch.
+- `marks_setValidatorAt`, `marks_setValidator`, `marks_initiateValidatorExit`.
+- `marks_updateRegistryEntryElectra`, `marks_exitUnseatedEntrants`.
+- `Marks.follow` and `Marks.recordAt`.
+- `prune_recordAt_of`, `prune_recordAt` and `registry_recordAt`, for the registry updates.
+- `agree_replaceSmallestAttestingValidator`, `addValidatorToRegistry_records`, `agree_applyTopUp`.
+- `PendingStep` and its laws, `pendingStep_applyPendingDepositPq` and `pendingDeposits_agree`.
+- `passPendingConsolidations_records`, for the pending consolidations.
+- `EpochStage.Edge.attesterRecords` and `EpochStage.Edge.beforeRegistry`, for each stage.
 -/
 
 @[expose] public section
