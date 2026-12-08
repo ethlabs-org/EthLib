@@ -5,6 +5,8 @@ import EthLib.Consensus.Shuffle
 import EthLib.Cryptography.Hash.Sha256
 import EthLib.Cryptography.Kzg.Polynomials
 import EthLib.Cryptography.Kzg.TrustedSetup
+import EthLib.Consensus.ForkChoice.Handlers
+import EthLib.Consensus.Gossip.ProposerPreferences
 import EthLib.Consensus.Transition.Basic
 import EthLib.Consensus.Transition.Payload
 import EthLib.Consensus.Transition.Requests
@@ -214,6 +216,34 @@ def pqEnvelopeSignature (root : System.FilePath) : IO Tally :=
     (Consensus.verifyExecutionPayloadEnvelopeSignature Consensus.Config.minimal
       Consensus.SignatureChecks.bls state (by decide) signed).toOption
 
+/-- The leanXMSS check of a PTC message that PQ `on_payload_attestation_message` runs. -/
+def pqPtcMessageSignature (root : System.FilePath) : IO Tally :=
+  pqSignatureCases root "payload_attestation_message" fun pre signed => do
+    let state ← pqState pre
+    let message ← (Serialization.Ssz.SszType.deserialize
+      (Consensus.PayloadAttestationMessage .pq) signed).toOption
+    (Consensus.isValidPtcMessageXmssSignature Consensus.Config.minimal
+      Consensus.SignatureChecks.bls state (by decide) message).toOption
+
+/-- The configuration of the PQ tests of the specification: every fork at epoch 0. -/
+def pqTestConfig : Consensus.Config :=
+  { Consensus.Config.minimal with
+    ALTAIR_FORK_EPOCH := 0, BELLATRIX_FORK_EPOCH := 0, CAPELLA_FORK_EPOCH := 0,
+    DENEB_FORK_EPOCH := 0, ELECTRA_FORK_EPOCH := 0, FULU_FORK_EPOCH := 0, GLOAS_FORK_EPOCH := 0,
+    HEZE_FORK_EPOCH := 0, PQ_FORK_EPOCH := 0 }
+
+/-- The leanXMSS check of the `proposer_preferences` gossip topic.
+
+The signing root reads the fork version of the proposal epoch from the schedule, so the cases run
+with the schedule of the tests that wrote them. -/
+def pqProposerPreferencesSignature (root : System.FilePath) : IO Tally :=
+  pqSignatureCases root "proposer_preferences" fun pre signed => do
+    let state ← pqState pre
+    let signed ← (Serialization.Ssz.SszType.deserialize
+      (Consensus.SignedProposerPreferences .pq) signed).toOption
+    (Consensus.isValidProposerPreferencesSignature pqTestConfig Consensus.SignatureChecks.bls
+      state signed).toOption
+
 /-- The embedded KZG setup decodes, lies in the subgroup, and its two bases of `G1` agree.
 
 Every monomial `G1` point, Lagrange `G1` point and `G2` point is checked in the subgroup.
@@ -276,4 +306,7 @@ public def main (args : List String) : IO UInt32 := do
   let e ← KnownAnswers.report "pq-pending-consolidations"
     (KnownAnswers.pqPendingConsolidations root)
   let f ← KnownAnswers.report "pq-envelope-signature" (KnownAnswers.pqEnvelopeSignature root)
-  return if a && b && c && d && e && f then 0 else 1
+  let g ← KnownAnswers.report "pq-ptc-message-signature" (KnownAnswers.pqPtcMessageSignature root)
+  let h ← KnownAnswers.report "pq-proposer-preferences-signature"
+    (KnownAnswers.pqProposerPreferencesSignature root)
+  return if a && b && c && d && e && f && g && h then 0 else 1

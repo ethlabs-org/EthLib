@@ -27,6 +27,15 @@ Each case holds the PQ `BeaconState` of the minimal preset in `pre.ssz`, the sig
   A self-build is signed with the XMSS key of the proposer of the latest block, and `builder` with the XMSS key of builder 0.
   The cases signed at the reserved leaf 0, or with the key of another validator, give `false`.
 
+- `payload_attestation_message` pins the leanXMSS check of a PTC message in `on_payload_attestation_message`.
+  The message of validator 0 is signed over its data under `DOMAIN_PTC_ATTESTER`, with the XMSS key of the validator.
+  The cases signed at the reserved leaf 0, or with the key of validator 1, give `false`.
+
+- `proposer_preferences` pins the leanXMSS check of the `proposer_preferences` gossip topic.
+  The preferences of validator 0 are signed under `DOMAIN_PROPOSER_PREFERENCES` at the fork version of the proposal epoch, with the XMSS key of the validator.
+  The cases signed at the reserved leaf 0, or with the key of validator 1, give `false`.
+  The fork version comes from the schedule of the tests, which puts every fork at epoch 0.
+
 ## How the cases were produced
 
 The tests in `generator/pq_vectors/` run on the executable PQ specification and write the cases.
