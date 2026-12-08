@@ -33,51 +33,41 @@ variable {preset : Preset} {fork : Base.Fork} {state : BeaconState preset fork}
 
 /-- The eligible indices name each validator at most once.
 
-A position is listed exactly when its validator is eligible.
-
-The eligibility of every validator of the registry is decided without an error. -/
+A position is listed exactly when its validator is eligible there. -/
 theorem getEligibleValidatorIndices_ok {eligible : List ValidatorIndex}
     (computed : getEligibleValidatorIndices state = .ok eligible) :
     -- Each eligible validator appears once among the eligible indices.
     --
     -- So a fold over them touches its entry once.
     (eligible.map UInt64.toNat).Nodup ∧
-      ∀ j (inside : j < state.validators.data.size), ∃ decided,
-        isEligibleValidator fork (getPreviousEpoch state) state.validators.data[j] = .ok decided ∧
-          ((∃ index ∈ eligible, index.toNat = j) ↔ decided = true) := by
+      ∀ j (inside : j < state.validators.data.size),
+        (∃ index ∈ eligible, index.toNat = j) ↔
+          eligibleAtPosition state state.validators.data[j] j = true := by
   -- The indices increase strictly, so no position repeats.
   refine ⟨List.pairwise_map.mpr ((getEligibleValidatorIndices_sorted computed).imp
     fun lt => Nat.ne_of_lt (UInt64.lt_iff_toNat_lt.mp lt)), ?_⟩
-  have succeeds := filterMapM_ok_of_mem computed
   have member {x : Validator × Nat} : x ∈ state.validators.data.toList.zipIdx ↔
       ∃ inside : x.2 < state.validators.data.size, state.validators.data[x.2] = x.1 := by
     rw [List.mem_zipIdx_iff_getElem?, Array.getElem?_toList, Array.getElem?_eq_some_iff]
-  -- Each step succeeds, so it keeps the position exactly when it decides that it is eligible.
   have fits := getEligibleValidatorIndices_fits computed
   have toNat_eq {n : Nat} (small : n < 2 ^ 64) : n.toUInt64.toNat = n := by
     rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' small]
   obtain rfl := getEligibleValidatorIndices_eq computed
   intro j inside
-  obtain ⟨_, found⟩ := succeeds (state.validators.data[j], j) (member.mpr ⟨inside, rfl⟩)
-  simp only [bind_ok_iff] at found
-  obtain ⟨decided, ok, -⟩ := found
-  refine ⟨decided, ok, ⟨fun ⟨index, chosen, named⟩ => ?_, fun yes => ?_⟩⟩
-  · obtain ⟨⟨validator, k⟩, kInside, image⟩ := List.mem_filterMap.mp chosen
+  constructor
+  · rintro ⟨index, chosen, named⟩
+    obtain ⟨⟨validator, k⟩, kInside, image⟩ := List.mem_filterMap.mp chosen
     obtain ⟨lt, same⟩ := member.mp kInside
     dsimp only at image lt same
     subst same
-    split at image
-    · rename_i passes chose
-      obtain ⟨passed, picked⟩ := Option.ite_none_right_eq_some.mp image
-      obtain rfl := Option.some.inj picked
-      obtain rfl : k = j :=
-        (toNat_eq (fits _ kInside (by simp [chose, passed]))).symm.trans named
-      rw [ok, Except.ok.injEq] at chose
-      exact chose ▸ passed
-    · simp at image
-  · refine ⟨j.toUInt64, List.mem_filterMap.mpr ⟨(state.validators.data[j], j),
-      member.mpr ⟨inside, rfl⟩, by simp [ok, yes]⟩,
-      toNat_eq (fits (state.validators.data[j], j) (member.mpr ⟨inside, rfl⟩) (by simp [ok, yes]))⟩
+    obtain ⟨passed, picked⟩ := Option.ite_none_right_eq_some.mp image
+    obtain rfl := Option.some.inj picked
+    obtain rfl : k = j := (toNat_eq (fits _ kInside passed)).symm.trans named
+    exact passed
+  · intro yes
+    exact ⟨j.toUInt64, List.mem_filterMap.mpr ⟨(state.validators.data[j], j),
+      member.mpr ⟨inside, rfl⟩, by simp [yes]⟩,
+      toNat_eq (fits (state.validators.data[j], j) (member.mpr ⟨inside, rfl⟩) yes)⟩
 
 /-- The unslashed attesters name each validator at most once. -/
 theorem unslashedAmong_nodup {signers : List (List ValidatorIndex)}
@@ -238,7 +228,7 @@ theorem getFlagIndexDeltas_getD {altair : .altair ≤ fork}
       -- From PQ the base reward reads the active and reserve balances together.
       getBaseRewardTotal config state = .ok baseTotal ∧
       ∀ j (inside : j < state.validators.data.size), ∃ eligible,
-        isEligibleValidator fork (getPreviousEpoch state) state.validators.data[j] = .ok eligible ∧
+        eligibleAtPosition state state.validators.data[j] j = eligible ∧
         -- A validator that is not eligible has no reward and no penalty.
         (eligible = false → rewards.getD j 0 = 0 ∧ penalties.getD j 0 = 0) ∧
         (eligible = true → ∃ base, getBaseReward state baseTotal j.toUInt64 = .ok base ∧
@@ -279,7 +269,8 @@ theorem getFlagIndexDeltas_getD {altair : .altair ≤ fork}
   obtain ⟨distinct, decided⟩ := getEligibleValidatorIndices_ok eligibleOk
   refine ⟨participating, participatingBalance, total, baseTotal, participatingOk, balanceOk,
     totalOk, baseTotalOk, fun j inside => ?_⟩
-  obtain ⟨isEligible, eligibleJ, named⟩ := decided j inside
+  have named := decided j inside
+  generalize eligibleJ : eligibleAtPosition state state.validators.data[j] j = isEligible at named
   have small := toNat_toUInt64_of_indexable indexable inside
   -- Only the step of the validator itself changes its entries, and they start at zero.
   have entry := foldlM_entry (entry := fun deltas : Array Gwei × Array Gwei =>
@@ -287,7 +278,7 @@ theorem getFlagIndexDeltas_getD {altair : .altair ≤ fork}
     (fun _ _ _ step other => addFlagDelta_getD_of_ne step (Ne.symm other)) distinct folded
   simp only [Array.getD_eq_getD_getElem?, Array.getElem?_replicate, inside, ↓reduceIte,
     Option.getD_some] at entry
-  refine ⟨isEligible, eligibleJ, fun no => ?_, fun yes => ?_⟩
+  refine ⟨isEligible, rfl, fun no => ?_, fun yes => ?_⟩
   · have absent : ∀ index ∈ eligible, index.toNat ≠ j := fun index member same =>
       Bool.false_ne_true (no ▸ named.mp ⟨index, member, same⟩)
     have := entry.1 absent
@@ -467,7 +458,7 @@ theorem getInactivityPenaltyDeltas_getD_of_altair {config : Config} (altair : .a
     ∃ matching, getUnslashedParticipatingIndices state altair TIMELY_TARGET_FLAG_INDEX
         (getPreviousEpoch state) = .ok matching ∧
       ∀ j (inside : j < state.validators.data.size), ∃ eligible,
-        isEligibleValidator fork (getPreviousEpoch state) state.validators.data[j] = .ok eligible ∧
+        eligibleAtPosition state state.validators.data[j] j = eligible ∧
         -- The deltas hold no reward.
         rewards.getD j 0 = 0 ∧
         -- A validator pays no inactivity penalty if it is not eligible.
@@ -491,14 +482,15 @@ theorem getInactivityPenaltyDeltas_getD_of_altair {config : Config} (altair : .a
   obtain ⟨matching, matchingOk, eligible, eligibleOk, penalties, folded, -, rfl⟩ := computed
   obtain ⟨distinct, decided⟩ := getEligibleValidatorIndices_ok eligibleOk
   refine ⟨matching, matchingOk, fun j inside => ?_⟩
-  obtain ⟨isEligible, eligibleJ, named⟩ := decided j inside
+  have named := decided j inside
+  generalize eligibleJ : eligibleAtPosition state state.validators.data[j] j = isEligible at named
   have small := toNat_toUInt64_of_indexable indexable inside
   -- Only the step of the validator itself changes its entry, and it starts at zero.
   have entry := foldlM_entry (entry := fun deltas : Array Gwei => deltas.getD j 0) (j := j)
     (fun _ _ _ step other => addInactivityScorePenalty_getD_of_ne step (Ne.symm other))
     distinct folded
   rw [replicate_getD_zero] at entry
-  refine ⟨isEligible, eligibleJ, noRewards j, fun exempt => ?_, fun yes missed => ?_⟩
+  refine ⟨isEligible, rfl, noRewards j, fun exempt => ?_, fun yes missed => ?_⟩
   · rcases exempt with no | present
     · exact entry.1 fun index member same =>
         Bool.false_ne_true (no ▸ named.mp ⟨index, member, same⟩)
@@ -623,7 +615,7 @@ theorem getAttestationComponentDeltas_getD {attestations : Array (PendingAttesta
       getUnslashedAttestingIndices state attestations = .ok attesters ∧
       getTotalBalance state attesters = .ok attestingBalance ∧
       ∀ j (inside : j < state.validators.data.size), ∃ eligible,
-        isEligibleValidator fork (getPreviousEpoch state) state.validators.data[j] = .ok eligible ∧
+        eligibleAtPosition state state.validators.data[j] j = eligible ∧
         -- A validator that is not eligible has no reward and no penalty.
         (eligible = false → rewards.getD j 0 = 0 ∧ penalties.getD j 0 = 0) ∧
         (eligible = true → ∃ base, getBaseReward state total j.toUInt64 = .ok base ∧
@@ -653,7 +645,8 @@ theorem getAttestationComponentDeltas_getD {attestations : Array (PendingAttesta
   obtain ⟨distinct, decided⟩ := getEligibleValidatorIndices_ok eligibleOk
   refine ⟨total, attesters, attestingBalance, totalOk, attestersOk, balanceOk,
     fun j inside => ?_⟩
-  obtain ⟨isEligible, eligibleJ, named⟩ := decided j inside
+  have named := decided j inside
+  generalize eligibleJ : eligibleAtPosition state state.validators.data[j] j = isEligible at named
   have small := toNat_toUInt64_of_indexable indexable inside
   -- Only the step of the validator itself changes its entries, and they start at zero.
   have entry := foldlM_entry (entry := fun deltas : Array Gwei × Array Gwei =>
@@ -665,7 +658,7 @@ theorem getAttestationComponentDeltas_getD {attestations : Array (PendingAttesta
         addDelta_getD_of_ne penaltiesOk (Ne.symm other)]) distinct folded
   simp only [Array.getD_eq_getD_getElem?, Array.getElem?_replicate, inside, ↓reduceIte,
     Option.getD_some] at entry
-  refine ⟨isEligible, eligibleJ, fun no => ?_, fun yes => ?_⟩
+  refine ⟨isEligible, rfl, fun no => ?_, fun yes => ?_⟩
   · have := entry.1 fun index member same =>
       Bool.false_ne_true (no ▸ named.mp ⟨index, member, same⟩)
     simp only [Prod.mk.injEq] at this
@@ -810,7 +803,13 @@ theorem getInactivityPenaltyDeltas_getD_of_lt_altair {config : Config} (before :
   obtain ⟨distinct, decided⟩ := getEligibleValidatorIndices_ok eligibleOk
   refine ⟨attestations, attesters, total, delay, attestationsOk, attestersOk, totalOk, delayOk,
     fun j inside => ?_⟩
-  obtain ⟨isEligible, eligibleJ, named⟩ := decided j inside
+  have named := decided j inside
+  generalize eligibleJ : eligibleAtPosition state state.validators.data[j] j = isEligible at named
+  -- Before Altair, the eligibility of the position is the one `isEligibleValidator` decides.
+  replace eligibleJ : isEligibleValidator fork (getPreviousEpoch state)
+      state.validators.data[j] = .ok isEligible := by
+    rw [← eligibleJ, eligibleAtPosition_of_lt (Nat.lt_trans before (by decide)),
+      isEligibleValidator_getPreviousEpoch]
   have small := toNat_toUInt64_of_indexable indexable inside
   -- Only the step of the validator itself changes its entry, and it starts at zero.
   have entry := foldlM_entry (entry := fun deltas : Array Gwei => deltas.getD j 0) (j := j)
@@ -1337,7 +1336,7 @@ theorem penaltyEntries_le (altair : .altair ≤ fork) (indexable : state.Registr
     (source.2.getD j 0).toNat + (target.2.getD j 0).toNat + (head.2.getD j 0).toNat +
         (inactivity.2.getD j 0).toNat = 0 ∨
       ∃ base,
-        isEligibleValidator fork (getPreviousEpoch state) state.validators.data[j] = .ok true ∧
+        eligibleAtPosition state state.validators.data[j] j = true ∧
         getBaseReward state total j.toUInt64 = .ok base ∧
         -- Their sum is then at most the weights of the source and target flags in that base reward.
         --
@@ -1375,9 +1374,9 @@ theorem penaltyEntries_le (altair : .altair ≤ fork) (indexable : state.Registr
   obtain ⟨eligible₃, eligibleOk₃, headNo, headYes⟩ := headFacts j inside
   obtain ⟨eligible₄, eligibleOk₄, -, inactivityExempt, inactivityPaid⟩ :=
     inactivityFacts j inside
-  obtain rfl : eligible = eligible₂ := Except.ok.inj (eligibleOk.symm.trans eligibleOk₂)
-  obtain rfl : eligible = eligible₃ := Except.ok.inj (eligibleOk.symm.trans eligibleOk₃)
-  obtain rfl : eligible = eligible₄ := Except.ok.inj (eligibleOk.symm.trans eligibleOk₄)
+  obtain rfl : eligible = eligible₂ := eligibleOk.symm.trans eligibleOk₂
+  obtain rfl : eligible = eligible₃ := eligibleOk.symm.trans eligibleOk₃
+  obtain rfl : eligible = eligible₄ := eligibleOk.symm.trans eligibleOk₄
   cases eligible with
   | false =>
     -- A validator that is not eligible pays nothing.

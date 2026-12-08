@@ -199,12 +199,17 @@ theorem stateTransitionAcross_of_before {fork : Fork} {engine : ExecutionEngine 
 /-! ## The invariant across fork boundaries -/
 
 /-- The PQ assignment of one validator keeps its exit no later than its withdrawability. -/
-private theorem upgradePqValidator_exitsOrdered {epoch delay : Epoch} {signer registered : Bool}
-    {v w : Validator} (ok : upgradePqValidator epoch delay signer registered v = .ok w)
+private theorem upgradePqValidator_exitsOrdered {epoch finalized delay : Epoch}
+    {registered : Bool} {v w : Validator}
+    (ok : upgradePqValidator epoch finalized delay registered v = .ok w)
     (holds : v.exitEpoch ≤ v.withdrawableEpoch) : w.exitEpoch ≤ w.withdrawableEpoch := by
-  cases signer <;> cases registered <;>
-    simp only [upgradePqValidator, Bool.false_eq_true, ite_false, ite_true, pure, Except.pure,
-      Except.ok.injEq] at ok <;> try (subst ok; exact holds)
+  cases registered
+  case true =>
+    -- A registered validator keeps its exit and withdrawable epochs.
+    rw [upgradePqValidator_eq ok]
+    simp only [ite_true]
+    split <;> exact holds
+  simp only [upgradePqValidator, Bool.false_eq_true, ite_false, pure, Except.pure] at ok
   cases active : (isActiveValidator v epoch && v.exitEpoch == FAR_FUTURE_EPOCH &&
       hasExecutionWithdrawalCredential v) <;>
     simp only [active, Bool.false_eq_true, ite_false, ite_true, Except.ok.injEq] at ok
@@ -256,9 +261,11 @@ private theorem upgradeToPq_kept {pre : BeaconState preset .hegota}
   split at computed
   · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure,
       Except.ok.injEq] at computed
-    obtain ⟨_, -, _, -, rfl⟩ := computed
+    obtain ⟨_, -, _, -, _, -, rfl⟩ := computed
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  · simp [liftSsz, Except.mapError, bind, Except.bind] at computed
+  · simp only [bind_ok_iff] at computed
+    obtain ⟨_, -, _, committees, -⟩ := computed
+    simp [liftSsz, Except.mapError] at committees
 
 /-- The upgrade from Heze to PQ keeps the public keys at their positions and the deposit queue.
 
@@ -420,7 +427,7 @@ theorem upgradeNext_invariant {pre : ForkedBeaconState preset}
     Invariant post.val.state ∧
       post.val.state.finalizedCheckpoint = pre.state.finalizedCheckpoint := by
   have frame := upgradeFrame_upgradeNext computed
-  exact ⟨frame.invariant holds, frame.finalized⟩
+  exact ⟨frame.invariant holds (RecordsKept.of_upgradeNext computed), frame.finalized⟩
 
 /-- The upgrades due at a slot keep a property of states that each due upgrade keeps. -/
 theorem processUpgrades_induction_due {property : ForkedBeaconState preset → Prop}
@@ -526,7 +533,8 @@ theorem stateTransitionAcross_invariant {fork : Fork} {engine : ExecutionEngine 
   obtain ⟨run, rfl⟩ := applySignedBlock_steps applied
   have blockOk := run.processedOk
   have frame := frame_processBlock blockOk
-  refine ⟨frame.invariant advancedHolds, ?_⟩
+  refine ⟨frame.invariant advancedHolds fun pq =>
+    (advancedHolds.records pq).of_processBlock blockOk, ?_⟩
   rw [frame.finalized]
   exact first
 
