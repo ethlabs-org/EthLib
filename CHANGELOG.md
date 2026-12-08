@@ -2195,6 +2195,8 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, `rewardReads_congr` (`Consensus/Proofs/Transition/Totality/Supply.lean`) also takes the attester records of both states, after the registry.
+  From PQ the active set reads them, so the same registry, slot and flags no longer fix the total active balance or the participating indices.
 - In Lean, the supply bound of a block (`Consensus/Proofs/Transition/Totality/SupplyBlock.lean`) holds at every fork with PQ.
   `flags_proposerSlashing` takes a `ProposerSlashing fork`, `syncStart_same` takes `.altair ≤ fork ∧ fork < .pq`, the guard of the sync aggregate, and `RequestsStart` reads the voluntary exits of the body before PQ.
   The bounds themselves do not change: from PQ the attestations read the base reward of the curve, which is at most that of the total active balance.
