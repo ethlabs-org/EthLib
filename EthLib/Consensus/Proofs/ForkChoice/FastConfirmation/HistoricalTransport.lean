@@ -459,9 +459,8 @@ private theorem mem_window_of_near_vote {store : Store preset fork} {v : Validat
     (low : first ≤ attestation.data.slot) (high : attestation.data.slot ≤ finish)
     (near : attestation.data.target.epoch.toNat ≤
       (computeEpochAtSlot preset parent.slot).toNat + 1)
-    -- The anchor state keeps the invariant, so from PQ its attester records are unique and
-    -- follow activation.
-    (sound : Invariant anchorState) :
+    -- From PQ the attester records of the anchor state are unique and follow activation.
+    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq) :
     v ∈ members := by
   have headLe := reached.forwardReachable.slot_le_of_blockState_of_getCurrentSlot
     (Store.blockState_ok_iff.mp headFound) slotRead
@@ -488,7 +487,7 @@ private theorem mem_window_of_near_vote {store : Store preset fork} {v : Validat
     -- From PQ a state keeps the records from two epochs before its own.
     --
     -- The head is at most two epochs past the parent, and the vote is not before the parent.
-    (fun _ => by omega) sound.records
+    (fun _ => by omega) anchorRecords
   exact Store.mem_getCommitteesBetweenSlots window low high headFound (count ▸ below)
     ((kept _ _ rfl).trans committeeOk) member
 
@@ -516,9 +515,8 @@ public theorem Execution.votersInHeadWindow_of_newlyActive {anchor : Store prese
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (newVoters : NewlyActiveVotersInHeadWindow (e := e) parentRoot first last)
-    -- The anchor state keeps the invariant, so from PQ its attester records are unique and
-    -- follow activation.
-    (sound : Invariant anchorState) :
+    -- From PQ the attester records of the anchor state are unique and follow activation.
+    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq) :
     VotersInHeadWindow (e := e) parentRoot first last := by
   intro w honest k after time parent members v attestation inWindow
   obtain ⟨head, current, first, finish, epoch, headRead, parentFound, descends, slotRead,
@@ -531,7 +529,7 @@ public theorem Execution.votersInHeadWindow_of_newlyActive {anchor : Store prese
       (computeEpochAtSlot preset parent.slot).toNat + 1
   · exact mem_window_of_near_vote reached anchorSlot minLookahead maxLookahead ring headFound
       parentFound descends slotRead epochRead horizon firstOk window origin voteDescends low high
-      near sound
+      near anchorRecords
   -- The target is the current epoch, two epochs after the ancestor.
   obtain ⟨slot, slotOk, past⟩ := origin.past
   rw [slotRead, Except.ok.injEq] at slotOk
@@ -569,7 +567,7 @@ public theorem Execution.votersInHeadWindow_of_newlyActive {anchor : Store prese
     omega
   rcases reached.active_or_newlyActive_of_voteOrigin anchorSlot maxLookahead parentFound descends
       origin voteDescends (by omega) previousNat stored (Store.blockState_ok_iff.mp headFound)
-      (fun _ => headRecent) sound.records
+      (fun _ => headRecent) anchorRecords
     with active | fresh | fresh
   · -- The window holds the whole epoch before the target.
     have firstNat := (addChecked_ok_iff.mp firstOk).2
