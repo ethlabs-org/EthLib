@@ -351,12 +351,89 @@ theorem le_add_reserveIssuance {low high reserve perIncrement : Nat}
     at scaled ⊢
   omega
 
-/-- From Altair, the reserve stage after the first three steps of the epoch credits at most the
-reserve of the previous epoch, in whole increments, times the base reward per increment of the
-curve, times 54/64.
+/-- The reserve issuance of a state: the reserve of the previous epoch at the rate of the curve.
 
-The premises are those of the rewards of the active set, read at the state before the epoch, with
-the curve and its rate.
+It reads the curve and its rate from the state, and is zero when either read fails. -/
+def Preset.reserveIssuanceAt (preset : Preset) (config : Config)
+    (state : BeaconState preset fork) : Nat :=
+  match getBaseRewardTotal config state with
+  | .ok curve =>
+    match getBaseRewardPerIncrement preset curve with
+    | .ok rate => preset.reserveIssuance
+        (reserveEffectiveSum config.PQ_FORK_EPOCH state (getPreviousEpoch state)) rate.toNat
+    | .error _ => 0
+  | .error _ => 0
+
+/-- When the curve and its rate succeed, the reserve issuance of the state reads them. -/
+theorem reserveIssuanceAt_eq {config : Config} {curve rate : Gwei}
+    (curved : getBaseRewardTotal config state = .ok curve)
+    (per : getBaseRewardPerIncrement preset curve = .ok rate) :
+    preset.reserveIssuanceAt config state = preset.reserveIssuance
+      (reserveEffectiveSum config.PQ_FORK_EPOCH state (getPreviousEpoch state)) rate.toNat := by
+  unfold Preset.reserveIssuanceAt
+  rw [curved]
+  dsimp only
+  rw [per]
+
+/-- From PQ, the reserve rewards credit at most the reserve issuance of the state.
+
+The curve and its rate come from the stage itself: a stage that credits anything reads the curve,
+and a curve of at least one increment has a rate.
+
+Each flag of the previous epoch must have been set by at most the total active balance. -/
+theorem processReserveRewards_balanceSum_le_at {config : Config} {pq : .pq ≤ fork}
+    -- The registry must be within its limit.
+    (within : state.RegistryWithinLimit)
+    {total : Gwei} (active : getTotalActiveBalance state = .ok total)
+    -- No flag of the previous epoch was set by more balance than is active.
+    (signed : ∀ altair : .altair ≤ fork, ∀ flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length,
+      ∀ indices participatingBalance,
+      getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
+          (getPreviousEpoch state) = .ok indices →
+      getTotalBalance state indices = .ok participatingBalance → participatingBalance ≤ total)
+    -- The increment must be positive, and one increment times the base reward factor must fit.
+    (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    (perIncrement :
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
+    (computed : processReserveRewards config state pq = .ok after) :
+    after.validators = state.validators ∧ after.pendingDeposits = state.pendingDeposits ∧
+      balanceSum after ≤ balanceSum state + preset.reserveIssuanceAt config state := by
+  cases curvedCase : getBaseRewardTotal config state with
+  | error e =>
+    -- Without a curve the stage returns at the genesis epoch or in a leak, before any credit.
+    have same : after = state := by
+      unfold processReserveRewards at computed
+      split at computed
+      · simp only [pure, Except.pure, Except.ok.injEq] at computed
+        exact computed.symm
+      rw [bind_ok_iff] at computed
+      obtain ⟨leak, -, computed⟩ := computed
+      split at computed
+      · simp only [pure, Except.pure, Except.ok.injEq] at computed
+        exact computed.symm
+      simp only [bind_ok_iff, liftAccessor_ok] at computed
+      obtain ⟨_, -, curve', curveOk, -⟩ := computed
+      rw [curvedCase] at curveOk
+      cases curveOk
+    subst same
+    exact ⟨rfl, rfl, Nat.le_add_right _ _⟩
+  | ok curve =>
+    have low : preset.EFFECTIVE_BALANCE_INCREMENT ≤ curve := by
+      have floor := UInt64.le_iff_toNat_le.mp (le_getTotalBalance (getTotalActiveBalance_ok active))
+      exact UInt64.le_iff_toNat_le.mpr
+        (Nat.le_trans floor (le_getBaseRewardTotal active curvedCase))
+    obtain ⟨rate, per, -⟩ := getBaseRewardPerIncrement_le
+      (fun zero => by rw [zero] at increment; exact absurd increment (by decide)) perIncrement low
+    obtain ⟨validators, pending, bound⟩ :=
+      processReserveRewards_balanceSum_le within active signed curvedCase per computed
+    refine ⟨validators, pending, ?_⟩
+    rw [reserveIssuanceAt_eq curvedCase per]
+    exact le_add_reserveIssuance bound
+
+/-- From Altair, the reserve stage after the first three steps of the epoch credits at most the
+reserve issuance of the state before the epoch.
+
+The premises are those of the rewards of the active set, read at the state before the epoch.
 
 Before PQ the stage keeps the state.
 
@@ -372,25 +449,28 @@ theorem reserveRewards_balanceSum_le_of_head {config : Config} {checks : Signatu
       getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
           (getPreviousEpoch state) = .ok indices →
       getTotalBalance state indices = .ok participatingBalance → participatingBalance ≤ total)
-    -- The curve and its base reward per increment.
-    {curve perIncrement : Gwei} (curved : getBaseRewardTotal config state = .ok curve)
-    (per : getBaseRewardPerIncrement preset curve = .ok perIncrement)
+    -- The increment must be positive, and one increment times the base reward factor must fit.
+    (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    (perIncrement :
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
     (head : EpochTrace (EpochStage.action config checks) [.justification, .inactivity, .rewards]
       state rewarded)
     (edge : EpochStage.Edge config checks .reserveRewards rewarded reserved) :
     reserved.validators = rewarded.validators ∧
       reserved.pendingDeposits = rewarded.pendingDeposits ∧
-      balanceSum reserved * 64 ≤ balanceSum rewarded * 64 +
-        reserveEffectiveSum config.PQ_FORK_EPOCH state (getPreviousEpoch state) /
-          preset.EFFECTIVE_BALANCE_INCREMENT.toNat * perIncrement.toNat * 54 := by
+      balanceSum reserved ≤ balanceSum rewarded + preset.reserveIssuanceAt config state := by
   simp only [EpochStage.Edge] at edge
   split at edge
   · obtain ⟨validators, slot, previous, current⟩ := head.rewardReads altair
     obtain ⟨activeSame, totalSame, indicesSame, previousSame, curveSame, reserveSame, limit⟩ :=
       reserveReads_congr (config := config) validators slot previous current
-    rw [← reserveSame, ← previousSame]
-    refine processReserveRewards_balanceSum_le (limit.mpr within) (activeSame.trans active)
-      (fun altair flagIndex indices balance listed summed => ?_) (curveSame.trans curved) per edge
+    have issued : preset.reserveIssuanceAt config rewarded =
+        preset.reserveIssuanceAt config state := by
+      unfold Preset.reserveIssuanceAt
+      rw [curveSame, previousSame, reserveSame]
+    rw [← issued]
+    refine processReserveRewards_balanceSum_le_at (limit.mpr within) (activeSame.trans active)
+      (fun altair flagIndex indices balance listed summed => ?_) increment perIncrement edge
     rw [indicesSame, previousSame] at listed
     rw [totalSame] at summed
     exact signed altair flagIndex indices balance listed summed
