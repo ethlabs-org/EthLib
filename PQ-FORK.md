@@ -67,12 +67,11 @@ The readers need a key shared through the checkpoint registry, so a weaker concl
 - Later work: a conclusion about keys rather than indices could recover coverage under non-finality.
 - [Ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507072996); independent GPT review pending.
 
-Head totality breaks the same way, and there the executed spec fails, not only the proof.
-`isHeadWeak` (`is_head_weak`) reads the justified state's validator at each equivocating index in the head slot's committees.
-At PQ an equivocating entrant admitted after the justified epoch `J` can be in a head committee once the head's epoch reaches its activation, while its index lies beyond the justified registry.
-Then the read fails and `getHead` returns an error.
-So at PQ, `getHead` totality (`ActiveEquivocatorsRegistered` and the source-surplus headline in `SourceWindowMargin`) holds only while the head's epoch is less than `J + 1 + MAX_SEED_LOOKAHEAD`.
-A constructed-store control showing the error is required before the narrowing lands; the question went to the pq-cl Space with a possible spec fix ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507272403)).
+Head totality does not break this way on one chain.
+`isHeadWeak` (`is_head_weak`) reads the justified registry only for indices in `equivocatingIndices`.
+`onAttesterSlashing` validates the slashing against the justified state, and at PQ an index with no registration there has the zero XMSS key, so a late entrant never becomes an equivocator.
+The PQ proof of `ActiveEquivocatorsRegistered` uses that store invariant instead of the registry transport above, keeping the statements at every fork.
+The open case is a justified switch to a branch with a shorter registry, which the [pq-cl review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507334392) says Electra through Heze share.
 
 Revision guide: `6f16c01c` contains the upgrade role and field proofs.
 Candidate `77aec851` contains the registry split, legacy hysteresis bound, guarded eligibility, successful deposit outcomes and independent start-index proof.
