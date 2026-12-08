@@ -2,7 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.Totality.PqDepositQueue
 public import EthLib.Consensus.Proofs.Transition.AttesterRecords
-import EthLib.Consensus.Proofs.Transition.Totality.EpochExits
+import EthLib.Consensus.Proofs.Transition.Totality.RegistryElectra
 import EthLib.Consensus.Proofs.Transition.PqSeatWrites
 import Batteries.Data.UInt
 import EthLib.Base.Proofs.FilterM
