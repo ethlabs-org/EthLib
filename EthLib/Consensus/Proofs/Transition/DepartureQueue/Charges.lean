@@ -7,7 +7,6 @@ public import EthLib.Consensus.Proofs.Transition.PqUnqueuedExit
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.Committees
 import Batteries.Data.UInt
--- `withdrawalRequest_cases_reserve` splits a withdrawal request at every fork, and
 -- `refillCandidate_exitEpoch` and `mem_refillEntries` read the PQ refill candidates.
 import all EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 
@@ -688,8 +687,8 @@ private theorem pqKeep_processWithdrawalRequest {f : Fork} {s t : BeaconState pr
     {electra : .pectra ≤ f} {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config s electra request = .ok t) :
     PqKeep config s t := by
-  rcases withdrawalRequest_cases_reserve computed with
-    rfl | ⟨_, exited⟩ | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
+  rcases withdrawalRequest_cases computed with
+    rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
   · exact .refl _
   · exact pqKeep_initiateReserveExit exited
   · exact pqKeep_initiateValidatorExit exited
