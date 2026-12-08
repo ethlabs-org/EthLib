@@ -526,8 +526,9 @@ theorem consolidationCharged_processBlock (electra : .pectra ≤ fork)
   have eth1 : CursorKept electra revealed input := by
     split at eth1Ok
     · have rest := (processEth1Data_eq eth1Ok).2.2
-      exact congrArg (fun x : BeaconState preset fork => x.earliestConsolidationEpoch electra)
-        rest
+      have same :=
+        congrArg (fun x : BeaconState preset fork => x.earliestConsolidationEpoch electra) rest
+      exact same
     · cases eth1Ok
       rfl
   have slashings {a b : BeaconState preset fork} {items : List (ProposerSlashing fork)}
