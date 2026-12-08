@@ -171,13 +171,14 @@ private theorem advanceSlot_epoch_le {fork : Base.Fork} {s a : BeaconState prese
 
 Its queue end is at most the later of the queue end before and the first epoch, plus the charge
 of the epoch that the slot may run. Upgrades that share a slot are all covered. -/
-theorem runCharged_advanceSlotAcross_into {epochCharge : Nat}
-    (law : EpochCharged preset config checks epochCharge) {x y : ForkedBeaconState preset}
+theorem runCharged_advanceSlotAcross_intoAt {budget epochCharge : Nat}
+    (law : EpochChargedAt preset config checks budget epochCharge)
+    {x y : ForkedBeaconState preset} (budgeted : effectiveBalanceSum x.state ≤ budget)
     (ok : advanceSlotAcross config checks x = .ok y) (pq : .pq ≤ y.fork) :
     RunCharged epochCharge 0 x y := by
   obtain ⟨fork, s⟩ := x
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
-  dsimp only at advanced advancedOk upgraded
+  dsimp only at advanced advancedOk upgraded budgeted
   obtain ⟨epochUp, lowUp, highUp⟩ := processUpgrades_queueEnd upgraded
   have epochSlot := advanceSlot_epoch_le advancedOk
   -- The slot itself: no queue before Electra, the epoch charge from Electra.
@@ -187,7 +188,7 @@ theorem runCharged_advanceSlotAcross_into {epochCharge : Nat}
           ((getCurrentEpoch advanced).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) +
         epochCharge * ((getCurrentEpoch advanced).toNat - (getCurrentEpoch s).toNat) := by
     by_cases electra : .pectra ≤ fork
-    · obtain ⟨_, low, high⟩ := advanceSlot_charged law electra advancedOk
+    · obtain ⟨_, low, high⟩ := advanceSlot_charged law electra budgeted advancedOk
       have before : queueEnd ⟨fork, s⟩ = (s.earliestConsolidationEpoch electra).toNat := by
         unfold queueEnd; rw [dite_eq_left electra]
       have after :
@@ -207,6 +208,13 @@ theorem runCharged_advanceSlotAcross_into {epochCharge : Nat}
   · rw [epochUp, epochX, Nat.zero_mul, Nat.add_zero]
     have := slot.2
     omega
+
+/-- The slot that crosses into PQ, with the budget-free charge. -/
+theorem runCharged_advanceSlotAcross_into {epochCharge : Nat}
+    (law : EpochCharged preset config checks epochCharge) {x y : ForkedBeaconState preset}
+    (ok : advanceSlotAcross config checks x = .ok y) (pq : .pq ≤ y.fork) :
+    RunCharged epochCharge 0 x y :=
+  runCharged_advanceSlotAcross_intoAt (law.at _) (Nat.le_refl _) ok pq
 
 /-! ## A run from genesis, split at the first PQ state -/
 
@@ -241,6 +249,45 @@ theorem Run.split_ne_far {epochCharge : Nat}
         runCeiling epochCharge suffix.blocks x ⟨fork, b⟩ ∧
       b.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≠ FAR_FUTURE_EPOCH := by
   obtain ⟨eligible, charged⟩ := Run.split_firstPq law pre genesis before step pqp suffix
+  have upper := charged.upper
+  rw [queueEnd_of_pq pq] at upper
+  refine ⟨eligible, upper, fun far => ?_⟩
+  rw [far] at upper
+  unfold runCeiling at below
+  omega
+
+/-- The budget-indexed form of `Run.split_firstPq`.
+
+The last state before PQ and every slot input of the PQ run are within the budget. -/
+theorem Run.split_firstPqAt {budget epochCharge : Nat}
+    (law : EpochChargedAt preset config checks budget epochCharge)
+    {g x p y : ForkedBeaconState preset}
+    (pre : Run config checks g x) (genesis : Genesis config checks g) (before : x.fork < .pq)
+    (step : Step config checks x p) (pqp : .pq ≤ p.fork) (suffix : Run config checks p y)
+    (crossing : effectiveBalanceSum x.state ≤ budget) (inputs : suffix.budgeted budget) :
+    ActivatedEligible p.state ∧ RunCharged epochCharge suffix.blocks x y := by
+  refine ⟨pre.activatedEligible_firstPq genesis before step, ?_⟩
+  have first : RunCharged epochCharge 0 x p := by
+    cases step with
+    | slot ok => exact runCharged_advanceSlotAcross_intoAt law crossing ok pqp
+    | block _ _ _ _ => exact absurd pqp (Nat.not_le_of_lt before)
+  simpa using first.trans (Run.runChargedAt law pqp suffix inputs)
+
+/-- The budget-indexed form of `Run.split_ne_far`. -/
+theorem Run.split_ne_farAt {budget epochCharge : Nat}
+    (law : EpochChargedAt preset config checks budget epochCharge)
+    {g x p : ForkedBeaconState preset} {fork : Base.Fork} {b : BeaconState preset fork}
+    (pre : Run config checks g x) (genesis : Genesis config checks g) (before : x.fork < .pq)
+    (step : Step config checks x p) (pqp : .pq ≤ p.fork) (pq : .pq ≤ fork)
+    (suffix : Run config checks p ⟨fork, b⟩)
+    (crossing : effectiveBalanceSum x.state ≤ budget) (inputs : suffix.budgeted budget)
+    (below : runCeiling epochCharge suffix.blocks x ⟨fork, b⟩ < FAR_FUTURE_EPOCH.toNat) :
+    ActivatedEligible p.state ∧
+      (b.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat ≤
+        runCeiling epochCharge suffix.blocks x ⟨fork, b⟩ ∧
+      b.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≠ FAR_FUTURE_EPOCH := by
+  obtain ⟨eligible, charged⟩ :=
+    Run.split_firstPqAt law pre genesis before step pqp suffix crossing inputs
   have upper := charged.upper
   rw [queueEnd_of_pq pq] at upper
   refine ⟨eligible, upper, fun far => ?_⟩

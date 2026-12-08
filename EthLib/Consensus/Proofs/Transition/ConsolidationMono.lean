@@ -13,6 +13,7 @@ import EthLib.Consensus.Proofs.Transition.Withdrawals
 import EthLib.Consensus.Proofs.Transition.Operations
 import EthLib.Consensus.Proofs.Transition.ForkBoundary
 import EthLib.Consensus.Proofs.Transition.Slot
+public import EthLib.Consensus.Proofs.Transition.Totality.Bound
 public import EthLib.Consensus.Proofs.Transition.Trace
 import Batteries.Data.UInt
 
@@ -687,6 +688,33 @@ def EpochCharged (preset : Preset) (config : Config) (checks : SignatureChecks) 
     ConsolidationCharged electra
       ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) charge s t
 
+/-- The budget-indexed per-epoch interface: the charge holds for an epoch whose input has a sum
+of effective balances at most the budget.
+
+Lane C's `epochConsolidationChargeAt budget` is such a charge. -/
+def EpochChargedAt (preset : Preset) (config : Config) (checks : SignatureChecks)
+    (budget charge : Nat) : Prop :=
+  ∀ {fork : Base.Fork} (electra : .pectra ≤ fork) {s t : BeaconState preset fork},
+    effectiveBalanceSum s ≤ budget → processEpoch config checks s = .ok t →
+    ConsolidationCharged electra
+      ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) charge s t
+
+/-- A budget-free charge holds at every budget. -/
+theorem EpochCharged.at {charge : Nat} (law : EpochCharged preset config checks charge)
+    (budget : Nat) : EpochChargedAt preset config checks budget charge :=
+  fun electra _ _ _ computed => law electra computed
+
+/-- Lane C's budget-indexed bound, stated on numbers, gives the budget-indexed interface. -/
+theorem EpochChargedAt.of_bound {budget charge : Nat}
+    (bound : ∀ {fork : Base.Fork} (electra : .pectra ≤ fork) {s t : BeaconState preset fork},
+      effectiveBalanceSum s ≤ budget → processEpoch config checks s = .ok t →
+      s.earliestConsolidationEpoch electra ≤ t.earliestConsolidationEpoch electra ∧
+        (t.earliestConsolidationEpoch electra).toNat ≤
+          max (s.earliestConsolidationEpoch electra).toNat
+            ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) + charge) :
+    EpochChargedAt preset config checks budget charge :=
+  fun electra _ _ budgeted computed => bound electra budgeted computed
+
 /-- The end of the consolidation queue of a forked state, as a number; zero before Electra. -/
 def queueEnd (x : ForkedBeaconState preset) : Nat :=
   if electra : .pectra ≤ x.fork then (x.state.earliestConsolidationEpoch electra).toNat else 0
@@ -767,9 +795,10 @@ private theorem epoch_next {slot next per : UInt64} (nextOk : addChecked slot 1 
 
 /-- From Electra, a slot charges the end of the queue at most `epochCharge` per elapsed epoch,
 before any upgrade. -/
-private theorem advanceSlot_charged {epochCharge : Nat}
-    (law : EpochCharged preset config checks epochCharge) (electra : .pectra ≤ fork)
-    {s a : BeaconState preset fork} (ok : advanceSlot config checks s = .ok a) :
+private theorem advanceSlot_charged {budget epochCharge : Nat}
+    (law : EpochChargedAt preset config checks budget epochCharge) (electra : .pectra ≤ fork)
+    {s a : BeaconState preset fork} (budgeted : effectiveBalanceSum s ≤ budget)
+    (ok : advanceSlot config checks s = .ok a) :
     (getCurrentEpoch s).toNat ≤ (getCurrentEpoch a).toNat ∧
       (s.earliestConsolidationEpoch electra).toNat ≤ (a.earliestConsolidationEpoch electra).toNat ∧
       (a.earliestConsolidationEpoch electra).toNat ≤
@@ -779,6 +808,9 @@ private theorem advanceSlot_charged {epochCharge : Nat}
   obtain ⟨run, rfl⟩ := advanceSlot_steps ok
   obtain ⟨_, cached⟩ := processSlot_ok run.cachedOk
   have epochs := epoch_next (per := preset.SLOTS_PER_EPOCH) run.nextOk
+  -- Caching the slot keeps the registry, so the epoch input has the budget of the slot input.
+  have inputBudget : effectiveBalanceSum run.cached ≤ budget := by
+    rw [cached]; exact budgeted
   have before :
       s.earliestConsolidationEpoch electra = run.cached.earliestConsolidationEpoch electra := by
     rw [cached]
@@ -790,36 +822,46 @@ private theorem advanceSlot_charged {epochCharge : Nat}
   rw [epochBefore, epochAfter, result, before]
   refine ⟨epochs.1, ?_, ?_⟩
   · obtain ⟨_, crossed⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
-    · exact UInt64.le_iff_toNat_le.mp (law electra crossed).1
+    · exact UInt64.le_iff_toNat_le.mp (law electra inputBudget crossed).1
     · rw [same]
-      exact Nat.le_refl _
   · obtain ⟨start, crossed⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
     · -- The epoch reads the first epoch of the slot before, and the epoch moves on by one.
       have first : (getCurrentEpoch run.cached).toNat = (s.slot / preset.SLOTS_PER_EPOCH).toNat :=
         by rw [cached]; rfl
-      have charged := (law electra crossed).2
+      have charged := (law electra inputBudget crossed).2
       rw [first] at charged
       rw [epochs.2 start, Nat.add_sub_cancel_left, Nat.mul_one]
       omega
     · rw [same]
       omega
 
-/-- From PQ, a slot charges the end of the queue at most `epochCharge` per elapsed epoch. -/
-theorem runCharged_advanceSlotAcross {epochCharge : Nat}
-    (law : EpochCharged preset config checks epochCharge) {x y : ForkedBeaconState preset}
-    (pq : .pq ≤ x.fork) (ok : advanceSlotAcross config checks x = .ok y) :
+/-- From PQ, a slot from a state within the budget charges the end of the queue at most
+`epochCharge` per elapsed epoch. -/
+theorem runCharged_advanceSlotAcrossAt {budget epochCharge : Nat}
+    (law : EpochChargedAt preset config checks budget epochCharge)
+    {x y : ForkedBeaconState preset} (pq : .pq ≤ x.fork)
+    (budgeted : effectiveBalanceSum x.state ≤ budget)
+    (ok : advanceSlotAcross config checks x = .ok y) :
     RunCharged epochCharge 0 x y := by
   obtain ⟨fork, s⟩ := x
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
   dsimp only at pq advanced advancedOk upgraded
   rw [processUpgrades_of_not_due (upgradeDue_of_pq (x := ⟨fork, advanced⟩) pq)] at upgraded
   cases upgraded
-  obtain ⟨epochs, low, high⟩ := advanceSlot_charged law (Nat.le_trans (by decide) pq) advancedOk
+  obtain ⟨epochs, low, high⟩ :=
+    advanceSlot_charged law (Nat.le_trans (by decide) pq) budgeted advancedOk
   refine ⟨pq, epochs, ?_, ?_⟩ <;> rw [queueEnd_of_pq pq, queueEnd_of_pq pq]
   · exact low
   · unfold epochOf
     rw [Nat.zero_mul, Nat.add_zero]
     exact high
+
+/-- From PQ, a slot charges the end of the queue at most `epochCharge` per elapsed epoch. -/
+theorem runCharged_advanceSlotAcross {epochCharge : Nat}
+    (law : EpochCharged preset config checks epochCharge) {x y : ForkedBeaconState preset}
+    (pq : .pq ≤ x.fork) (ok : advanceSlotAcross config checks x = .ok y) :
+    RunCharged epochCharge 0 x y :=
+  runCharged_advanceSlotAcrossAt (law.at _) pq (Nat.le_refl _) ok
 
 /-- The upgrade from Heze to PQ carries the end of the consolidation queue and the slot. -/
 theorem upgradeToPq_earliestConsolidationEpoch {pre : BeaconState preset .hegota}
@@ -847,7 +889,8 @@ theorem runCharged_crossing {epochCharge : Nat}
     (pq : .pq ≤ y.fork) : RunCharged epochCharge 0 ⟨.hegota, s⟩ y := by
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
   dsimp only at advanced advancedOk upgraded
-  obtain ⟨epochs, low, high⟩ := advanceSlot_charged law (by decide) advancedOk
+  obtain ⟨epochs, low, high⟩ :=
+    advanceSlot_charged (law.at (effectiveBalanceSum s)) (by decide) (Nat.le_refl _) advancedOk
   rw [processUpgrades] at upgraded
   split at upgraded
   · obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp upgraded
@@ -906,6 +949,33 @@ theorem Run.runCharged {epochCharge : Nat} (law : EpochCharged preset config che
     simpa [Run.blocks] using head.trans (runCharged_advanceSlotAcross law head.pq ok)
   | _, .snoc pre (.block _ _ _ ok) => by
     have head := Run.runCharged law pq pre
+    simpa [Run.blocks] using head.trans (runCharged_block head.pq ok)
+
+/-- Each slot of a run starts from a state whose sum of effective balances is at most the budget.
+
+The epoch that a slot may run reads that sum on the same registry. The bounded run producer
+(`RunBounded`) gives it at each state of the run. -/
+def Run.budgeted (budget : Nat) {x : ForkedBeaconState preset} :
+    {y : ForkedBeaconState preset} → Run config checks x y → Prop
+  | _, .nil => True
+  | _, .snoc (middle := m) pre (.slot _) =>
+    pre.budgeted budget ∧ effectiveBalanceSum m.state ≤ budget
+  | _, .snoc pre (.block ..) => pre.budgeted budget
+
+/-- From a PQ state, a run whose slots start within the budget charges the end of the queue at
+most `blockCharge` per block and the budget-indexed epoch charge per elapsed epoch. -/
+theorem Run.runChargedAt {budget epochCharge : Nat}
+    (law : EpochChargedAt preset config checks budget epochCharge)
+    {x : ForkedBeaconState preset} (pq : .pq ≤ x.fork) :
+    {y : ForkedBeaconState preset} → (run : Run config checks x y) → run.budgeted budget →
+      RunCharged epochCharge run.blocks x y
+  | _, .nil, _ => .refl pq
+  | _, .snoc pre (.slot ok), both => by
+    obtain ⟨inputs, budgeted⟩ : pre.budgeted budget ∧ _ := both
+    have head := Run.runChargedAt law pq pre inputs
+    simpa [Run.blocks] using head.trans (runCharged_advanceSlotAcrossAt law head.pq budgeted ok)
+  | _, .snoc pre (.block _ _ _ ok), inputs => by
+    have head := Run.runChargedAt law pq pre inputs
     simpa [Run.blocks] using head.trans (runCharged_block head.pq ok)
 
 /-! ## The ceiling below `FAR_FUTURE_EPOCH` -/
@@ -987,6 +1057,51 @@ theorem Run.horizon_ne_far {epochCharge horizon : Nat}
   refine ⟨fun far => ?_, fun t computed far => ?_⟩
   · rw [far] at now; omega
   · have := next t computed; rw [far] at this; omega
+
+/-- The budget-indexed form of `Run.earliestConsolidationEpoch_ne_far`. -/
+theorem Run.earliestConsolidationEpoch_ne_farAt {budget epochCharge : Nat}
+    (law : EpochChargedAt preset config checks budget epochCharge) {fork : Base.Fork}
+    {a : ForkedBeaconState preset} {b : BeaconState preset fork} (pqa : .pq ≤ a.fork)
+    (pq : .pq ≤ fork) (run : Run config checks a ⟨fork, b⟩) (inputs : run.budgeted budget)
+    (below : runCeiling epochCharge run.blocks a ⟨fork, b⟩ < FAR_FUTURE_EPOCH.toNat) :
+    (b.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat ≤
+        runCeiling epochCharge run.blocks a ⟨fork, b⟩ ∧
+      b.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≠ FAR_FUTURE_EPOCH := by
+  have upper := (Run.runChargedAt law pqa run inputs).upper
+  rw [queueEnd_of_pq pq] at upper
+  refine ⟨upper, fun far => ?_⟩
+  rw [far] at upper
+  unfold runCeiling at below
+  omega
+
+/-- The budget-indexed form of `Run.horizon`. The next epoch runs from `b`, which must also be
+within the budget. -/
+theorem Run.horizonAt {budget epochCharge horizon : Nat}
+    (law : EpochChargedAt preset config checks budget epochCharge) {fork : Base.Fork}
+    {a : ForkedBeaconState preset} {b : BeaconState preset fork} (pqa : .pq ≤ a.fork)
+    (pq : .pq ≤ fork) (run : Run config checks a ⟨fork, b⟩) (inputs : run.budgeted budget)
+    (now : effectiveBalanceSum b ≤ budget)
+    (within : epochOf ⟨fork, b⟩ - epochOf a + 1 ≤ horizon) :
+    (b.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat ≤
+        horizonCeiling epochCharge horizon run.blocks a ∧
+      ∀ t, processEpoch config checks b = .ok t →
+        (t.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat ≤
+          horizonCeiling epochCharge horizon run.blocks a := by
+  have charged := Run.runChargedAt law pqa run inputs
+  have upper := charged.upper
+  have epochs := charged.epochs
+  rw [queueEnd_of_pq pq] at upper
+  have elapsed : epochCharge * (epochOf ⟨fork, b⟩ - epochOf a) + epochCharge ≤
+      epochCharge * horizon := by
+    rw [← Nat.mul_succ]
+    exact Nat.mul_le_mul_left _ (by omega)
+  have reach : epochCharge * (epochOf ⟨fork, b⟩ - epochOf a) ≤ epochCharge * horizon :=
+    Nat.mul_le_mul_left _ (by omega)
+  unfold horizonCeiling
+  refine ⟨by omega, fun t next => ?_⟩
+  have step := (law (Nat.le_trans (by decide) pq) now next).2
+  change _ ≤ max _ (epochOf ⟨fork, b⟩ + 1 + _) + _ at step
+  omega
 
 /-- Lane C's per-epoch bound, stated on numbers, gives the per-epoch interface. -/
 theorem EpochCharged.of_bound {charge : Nat}
