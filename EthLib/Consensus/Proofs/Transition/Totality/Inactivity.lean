@@ -26,22 +26,37 @@ variable {preset : Preset} {fork : Base.Fork} {state : BeaconState preset fork}
 /-- For a registry within its limit, the eligible validators are listed without an error. -/
 theorem getEligibleValidatorIndices_exists_ok (within : state.RegistryWithinLimit) :
     ∃ eligible, getEligibleValidatorIndices state = .ok eligible := by
-  unfold getEligibleValidatorIndices
-  refine filterMapM_ok_of_forall fun ⟨validator, position⟩ member => ?_
-  have inside : position < state.validators.data.size := by
-    have := (List.mem_zipIdx_iff_getElem?.mp member)
-    simpa [Array.getElem?_eq_some_iff] using (Array.getElem?_eq_some_iff.mp (by simpa using this)).1
   have bound : state.validators.data.size ≤ _ := within
   have limit := preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt
-  obtain ⟨decided, ok⟩ : ∃ decided, isEligibleValidator fork (getPreviousEpoch state) validator =
-      .ok decided := ⟨_, isEligibleValidator_getPreviousEpoch validator⟩
-  simp only [bind_ok_iff, ok]
-  cases decided
-  · exact ⟨none, _, rfl, rfl⟩
-  · refine ⟨some position.toUInt64, true, rfl, ?_⟩
-    have conv : liftAccessor (liftArith (ofNatChecked position)) = .ok position.toUInt64 := by
-      rw [liftAccessor_ok, liftArith, mapError_ok_iff, ofNatChecked_of_lt (by omega)]
-    simp [conv, pure, Except.pure, bind, Except.bind]
+  -- Each position of the registry fits 64 bits.
+  have converted {validator : Validator} {position : Nat}
+      (member : (validator, position) ∈ state.validators.data.toList.zipIdx) :
+      liftAccessor (liftArith (ofNatChecked position)) = .ok position.toUInt64 := by
+    have inside : position < state.validators.data.size := by
+      have := (List.mem_zipIdx_iff_getElem?.mp member)
+      simpa [Array.getElem?_eq_some_iff] using
+        (Array.getElem?_eq_some_iff.mp (by simpa using this)).1
+    rw [liftAccessor_ok, liftArith, mapError_ok_iff, ofNatChecked_of_lt (by omega)]
+  unfold getEligibleValidatorIndices
+  split
+  · -- From PQ, the epoch after the previous one is at most the current epoch, so it fits.
+    have next : liftAccessor (liftArith (addChecked (getPreviousEpoch state) 1)) =
+        .ok (getPreviousEpoch state + 1) := by
+      have previous := getPreviousEpoch_toNat state
+      have current := (getCurrentEpoch state).toNat_lt
+      rw [liftAccessor_ok, liftArith, mapError_ok_iff, addChecked_of_lt (by simp; omega)]
+    dsimp only
+    refine filterMapM_ok_of_forall fun ⟨validator, position⟩ member => ?_
+    simp only [bind, Except.bind, pure, Except.pure, next, converted member]
+    split <;> split <;> (try split) <;> exact ⟨_, rfl⟩
+  · refine filterMapM_ok_of_forall fun ⟨validator, position⟩ member => ?_
+    obtain ⟨decided, ok⟩ : ∃ decided, isEligibleValidator fork (getPreviousEpoch state) validator =
+        .ok decided := ⟨_, isEligibleValidator_getPreviousEpoch validator⟩
+    simp only [bind_ok_iff, ok]
+    cases decided
+    · exact ⟨none, _, rfl, rfl⟩
+    · refine ⟨some position.toUInt64, true, rfl, ?_⟩
+      simp [converted member, pure, Except.pure, bind, Except.bind]
 
 /-- A score below the room left by the bias gets a next score. -/
 private theorem nextInactivityScore_exists_ok (config : Config) (hit leaking : Bool)
@@ -112,11 +127,9 @@ theorem getEligibleValidatorIndices_lt {eligible : List ValidatorIndex}
     exact (Array.getElem?_eq_some_iff.mp (by simpa using this)).1
   dsimp only at image
   split at image
-  · split at image
-    · obtain rfl := Option.some.inj image
-      rw [toNat_toUInt64_of_lt within inside]
-      exact inside
-    · simp at image
+  · obtain rfl := Option.some.inj image
+    rw [toNat_toUInt64_of_lt within inside]
+    exact inside
   · simp at image
 
 /-- The finalized epoch is at most the previous epoch. -/

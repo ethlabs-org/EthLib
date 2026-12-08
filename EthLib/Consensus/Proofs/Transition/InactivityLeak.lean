@@ -148,7 +148,7 @@ theorem processRewardsAndPenalties_of_leak {config : Config} (altair : .altair �
       getUnslashedParticipatingIndices state altair TIMELY_TARGET_FLAG_INDEX
         (getPreviousEpoch state) = .ok target ∧
       ∀ j (inside : j < state.validators.data.size), ∃ eligible,
-        isEligibleValidator fork (getPreviousEpoch state) state.validators.data[j] = .ok eligible ∧
+        eligibleAtPosition state state.validators.data[j] j = eligible ∧
         -- A validator that is not eligible keeps its balance and its score.
         (eligible = false → after.balances.data[j]? = state.balances.data[j]? ∧
           (after.inactivityScores altair).data[j]? = (state.inactivityScores altair).data[j]?) ∧
@@ -223,11 +223,14 @@ theorem processRewardsAndPenalties_of_leak {config : Config} (altair : .altair �
   obtain ⟨eligible₃, eligibleOk₃, headNo, headYes⟩ := headFacts j inside
   obtain ⟨eligible₄, eligibleOk₄, inactivityReward, inactivityExempt, inactivityPaid⟩ :=
     inactivityFacts j inside
-  obtain ⟨eligible₅, eligibleOk₅, named⟩ := decided j inside
-  obtain rfl : eligible = eligible₂ := Except.ok.inj (eligibleOk'.symm.trans eligibleOk₂)
-  obtain rfl : eligible = eligible₃ := Except.ok.inj (eligibleOk'.symm.trans eligibleOk₃)
-  obtain rfl : eligible = eligible₄ := Except.ok.inj (eligibleOk'.symm.trans eligibleOk₄)
-  obtain rfl : eligible = eligible₅ := Except.ok.inj (eligibleOk'.symm.trans eligibleOk₅)
+  have named := decided j inside
+  obtain rfl : eligible = eligible₂ := eligibleOk'.symm.trans eligibleOk₂
+  obtain rfl : eligible = eligible₃ := eligibleOk'.symm.trans eligibleOk₃
+  obtain rfl : eligible = eligible₄ := eligibleOk'.symm.trans eligibleOk₄
+  -- Eligibility reads no score, so the state with the new scores reads the same.
+  have eligibleState : eligibleAtPosition state state.validators.data[j] j = eligible :=
+    eligibleOk'
+  rw [eligibleState] at named
   obtain ⟨balance, found⟩ := present j inside
   have after_j := (balances j).1 inside
   rw [found] at after_j
@@ -235,7 +238,7 @@ theorem processRewardsAndPenalties_of_leak {config : Config} (altair : .altair �
     Option.map_some] at after_j
   have small := toNat_toUInt64_of_lt within inside
   have scoresAfter : after.inactivityScores altair = scores := keptScores
-  refine ⟨eligible, eligibleOk', fun no => ?_, fun yes => ?_⟩
+  refine ⟨eligible, eligibleState, fun no => ?_, fun yes => ?_⟩
   · -- A validator that is not eligible has no delta, and no index of the score update names it.
     obtain ⟨sourceReward, sourcePenalty⟩ := sourceNo no
     obtain ⟨targetReward, targetPenalty⟩ := targetNo no

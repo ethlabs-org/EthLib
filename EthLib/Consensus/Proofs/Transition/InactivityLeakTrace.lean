@@ -93,7 +93,7 @@ theorem leakEpoch_processEpoch (altair : .altair ≤ fork)
       now.pubkey = validator.pubkey ∧
       now.withdrawalCredentials = validator.withdrawalCredentials ∧
       -- Suppose also that it is eligible.
-      (isEligibleValidator fork (getPreviousEpoch state) validator = .ok true →
+      (eligibleAtPosition state validator index = true →
         -- Suppose also that its flags of the previous epoch lack the timely target.
         (∀ flags, (state.previousEpochParticipation altair).data[index]? = some flags →
           hasFlag flags TIMELY_TARGET_FLAG_INDEX = false) →
@@ -158,7 +158,12 @@ theorem leakEpoch_processEpoch (altair : .altair ≤ fork)
   obtain ⟨total, source, target, -, -, targetOk, facts⟩ :=
     processRewardsAndPenalties_of_leak altair withinJustified leaking scoredOk rewardedOk
   obtain ⟨isEligible, eligibleOk, notEligible, active⟩ := facts index insideJustified
-  rw [atJustified, previousEq] at eligibleOk
+  -- Justification writes only checkpoints, which eligibility does not read.
+  have eligibleSame : eligibleAtPosition justified validator index =
+      eligibleAtPosition state validator index := by
+    rw [processJustificationAndFinalization_eq justifiedOk]
+    rfl
+  rw [atJustified, eligibleSame] at eligibleOk
   -- The later steps raise no balance, and the update of the effective balances keeps them.
   obtain ⟨settled, owned⟩ := balance_of_processEffectiveBalanceUpdates updatedOk
     (Array.getElem?_eq_some_iff.mp atKept).1
@@ -212,7 +217,7 @@ theorem leakEpoch_processEpoch (altair : .altair ≤ fork)
   intro eligible untimely
   rw [eligible] at eligibleOk
   obtain ⟨base, balance', rewardedBalance, score, score', -, atBalance', atRewarded, atScore,
-    atScore', scoreEq, balanceEq⟩ := active (Except.ok.inj eligibleOk).symm
+    atScore', scoreEq, balanceEq⟩ := active eligibleOk.symm
   obtain rfl : balance' = balance := Option.some.inj (atBalance'.symm.trans atBalance)
   rw [atRewarded, Option.some.injEq] at atEarlier
   subst atEarlier
@@ -280,7 +285,7 @@ theorem leakEpoch_advanceSlot (altair : .altair ≤ fork)
       after.validators.data[index]? = some now ∧ now.effectiveBalance = effective ∧
       now.pubkey = validator.pubkey ∧
       now.withdrawalCredentials = validator.withdrawalCredentials ∧
-      (isEligibleValidator fork (getPreviousEpoch state) validator = .ok true →
+      (eligibleAtPosition state validator index = true →
         (∀ flags, (state.previousEpochParticipation altair).data[index]? = some flags →
           hasFlag flags TIMELY_TARGET_FLAG_INDEX = false) →
         ∃ score score',
