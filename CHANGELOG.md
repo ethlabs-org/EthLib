@@ -2546,6 +2546,13 @@ Not yet released.
 
 ### Changes that break callers
 
+- In Lean and Python, from PQ a node subscribes to `SUBNETS_PER_NODE_PQ` attestation subnets, as consensus-specs [780d3d1f6](https://github.com/ethereum/consensus-specs/commit/780d3d1f6f2d70e54adf277ae124a53b95011bc2) specifies ([#5755](https://github.com/ethereum/EthLib/issues/5755)).
+  `Config` gains `SUBNETS_PER_NODE_PQ`, 1 on mainnet and minimal, and the spec map of the Beacon API writes it.
+  `Config.subnetsPerNode` (new) gives the count of a fork, and `Config.subnetParametersAt` passes it on.
+  So `computeSubscribedSubnets`, and `compute_subscribed_subnets` of `ethlib.consensus`, return one subnet from PQ and two before it, on mainnet and minimal.
+  `computeSubscribedSubnets_ok` (`Consensus/Proofs/Gossip/Topics.lean`) reads `config.subnetsPerNode (config.forkAtEpoch epoch)` in place of `config.SUBNETS_PER_NODE`, in its `perNode` premise and in the length of the subnets.
+  Before PQ the two are equal.
+
 - In Lean, `gloasBlockBalanceReplay_result` (`Consensus/Proofs/DirectSafety/IntervalFunding.lean`) drops its premise that the fork is before PQ ([#5627](https://github.com/ethereum/EthLib/issues/5627)).
   From PQ a block that the transition accepts also replays to the state after it: its proof changes no state, and no sync aggregate follows.
   Callers drop the `beforePq` argument.
