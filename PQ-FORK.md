@@ -1099,6 +1099,10 @@ The light client layout theorems take `HEZE_FORK_EPOCH ≤ PQ_FORK_EPOCH`, the l
 The run step at PQ reads `Config.PqQuotientsFit` (`RESERVE_REWARD_QUOTIENT ≠ 0`, `2 ≤ CONSOLIDATION_CHURN_LIMIT_QUOTIENT`), proved for mainnet and minimal.
 **Temporary placeholder.** Its PQ arm takes `reserveIssuanceAt config state = 0`, which fails whenever the reserve earns; lane B's reserve charge replaces it ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7509327290)).
 
+`Run.lookaheadActive` takes `.pq ≤ x.fork → PqRunCeiling config checks g x`: a finite PQ fork epoch and a charged run ceiling below `FAR` from the last pre-PQ state, the inputs of A2's near-exit transport.
+A booking with a `FAR` queue end breaks the handover fact the proof needs (`replaceSmallest_breaks_of_far`, `moveToActiveValidator_breaks_of_far`).
+On mainnet the totality run horizon is shortened at PQ from 2.25M epochs to about 1.3M (about 15.8 years), because the reserve terms push the 2.25M-epoch total above the 2^57 budget; the budget itself is kept ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7510018529)).
+
 **Temporary cut.** On this branch `upgradeNext` from Heze still fails, because the Heze to PQ upgrade has not landed.
 So `RunConditions` takes `beforePq : lastEpoch < PQ_FORK_EPOCH`, and every run and chain theorem through it covers only runs before PQ.
 The mainnet instance holds it while `PQ_FORK_EPOCH` is `FAR`.
