@@ -402,7 +402,7 @@ theorem ChainConditions.atSpend {start : RunStart} {step : BlockStep}
     slashed := fun fork => lt_of_le_of_lt (Nat.mul_le_mul_right _ slashed) (run.slashed fork)
     load := ⟨le_trans load run.load.1, le_trans load run.load.2.1, le_trans load run.load.2.2⟩
     loadRoom := ⟨lt_of_le_of_lt (Nat.mul_le_mul_left _ load) loadRoom.1,
-      fun fork => lt_of_le_of_lt (Nat.mul_le_mul_left _ load) (loadRoom.2.1 fork),
+      lt_of_le_of_lt (Nat.mul_le_mul_left _ load) loadRoom.2.1,
       lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ load)) loadRoom.2.2⟩ }
 
 /-- The conditions of a chain hold for its start raised by blocks and the rewards of epochs.
@@ -597,8 +597,8 @@ private theorem PendingResolved.of_processSlot {fork : Fork}
   refine ⟨signers, ?_⟩
   unfold getPendingAttestingIndices at ok ⊢
   rw [CommitteesKept.of_eq (state := state) (other := cached) (by rw [cachedEq])
-    (by rw [cachedEq]) (computeEpochAtSlot preset attestation.data.slot) attestation.data.slot
-    attestation.data.index rfl]
+    (by rw [cachedEq]) (computeEpochAtSlot preset attestation.data.slot) Iff.rfl
+    attestation.data.slot attestation.data.index rfl]
   exact ok
 
 /-- The caching of a slot keeps the facts of a chain. -/
