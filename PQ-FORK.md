@@ -1273,6 +1273,7 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
 - **Before:** the `delay` premise and the last conclusion read `exitEpoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY ≤ withdrawableEpoch` for every assigned exit.
 - **After:** both read `… ≤ withdrawableEpoch ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)`, the form `EpochStage.Edge.exit_withdrawable_delay` keeps.
   Before PQ the disjunct is false, so the statement is the old one.
+  Its trace also reads the seven stages of the epoch prefix, `.reserveRewards` after `.rewards`, as `EpochPrefix.trace` does.
 - **Reason:** from PQ the upgrade exits a key with no queued exit at the fork epoch, and its withdrawable epoch need not be a full delay later.
 - **Callers:** `Reserved/Epoch` `reservedReplay_epochPrefixDeposits_owned`.
 
@@ -1293,9 +1294,37 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
   `pass_kept_of_effective` and `pass_kept` return `ForkActiveKept (getCurrentEpoch r.state) r.state pass`.
 - **Reason:** from PQ the reserve stage appends one reserve event after the rewards, and none before PQ.
   From PQ the active indices read the attester records, so a run keeps them only within one epoch, through `Run.forkActiveKept_of_same_epoch`, and up to the current epoch.
-- **Callers:** `Penalties:195` reads `epochReplay_events_of_lt_pq` before Gloas, and `Penalties:317` reads the new `pass_kept_of_effective`.
-  `Ceiling:182` reads the general form and `Ceiling:375` the new `pass_kept`.
-  `ForkChoice/FastConfirmation/PinDriftBound/Keys:839` and `:856` still read the old forms.
+- **Callers:** applied: `Penalties:195` reads `epochReplay_events_of_lt_pq` before Gloas, `Penalties:317` reads the new `pass_kept_of_effective`, `Ceiling:182` reads the general form and `Ceiling:375` the new `pass_kept`.
+  Planned, by F1: `ForkChoice/FastConfirmation/PinDriftBound/Keys:839` and `:856` still read the old forms.
+
+## The reserved replay of an epoch stops before PQ
+
+- **Declarations:** in `Proofs/DirectSafety/Apriori/Reserved/Epoch`: `reservedReplay_epochPrefixDeposits_facts`, `reservedReplay_epochNext` and `epochPrefix_slashedSpan`; and `reservedReplay_epochNext_lowered` in `Baseline`.
+- **Before:** the replay facts of an epoch held at every fork; `epochPrefix_slashedSpan` read the run alone.
+- **After:** `reservedReplay_epochPrefixDeposits_facts` and `reservedReplay_epochNext` take `beforePq : fork < .pq`, and `reservedReplay_epochNext` and `reservedReplay_epochNext_lowered` take `startBeforePq : x.fork < .pq`, as temporary cuts.
+  `epochPrefix_slashedSpan` takes `start : SlashedActivated x.state ∧ ∀ heze : .hegota ≤ x.fork, x.fork < .pq → RegisteredValidatorsEligible x.state heze`, the premise of `Run.slashed_withdrawableEpoch_mono_epoch`.
+  Before PQ the cuts leave each statement as it was.
+  `start` is a new premise at every fork: it holds on a run from genesis, by `Run.slashedActivated` and `Run.registeredEligible`, but not on an arbitrary state before PQ.
+- **Reason:** three PQ stages of the epoch are not ported to the reserved replay.
+  - The pending deposits run `applyPendingDepositPq`: a top-up may move a key to the attesting set, XMSS keys register, and other new keys are created exited. The deposit frame of `Reserved/Operations` reads the pre-PQ applicator only.
+  - The pending consolidations raise the frozen effective balance of a seatless reserve target (`Requests:218–223`, `PqDeposits:113–123`). A successful raise adds at most the moved amount, rounded down to whole increments and capped at the largest effective balance. The pass facts of `Reserved/Epoch` read an unchanged registry.
+    The raise does not break the reserve cut or the covers: `review/pq-unit3-epoch/FrozenRaiseCoverControl.lean` shows that it adds at most the moved amount, and the payment gives the target that many tokens at the endpoint.
+  - The effective-balance updates cap a seatless active key at its own effective balance.
+  The reserve rewards stage writes only balances and records one reserve event, so it is a frame step; the registry, slashings and eth1 reset stages keep the lifecycle through `EpochStage.Edge.registryLifecycle_atFork`.
+  `startBeforePq` is needed because the pending-consolidation order at `x` bounds an unslashed source's withdrawable epoch only before PQ.
+- **Callers:** applied in this row: `SlotReplay` passes the cuts before Glamsterdam and `start` from the run; `Baseline:159` takes `startBeforePq` and `Baseline:247` forwards both cuts.
+
+## The reserved replay of a slot's upgrades stops before PQ
+
+- **Declarations:** in `Proofs/DirectSafety/Apriori/Assembly`: `reservedReplay_upgrades`, `ReservedReplay.fresh_not_initial` and `ProposerSlashingReplay`.
+- **Before:** `reservedReplay_upgrades` held for any upgrades from Electra; `fresh_not_initial` read the pending-consolidation invariant with no delay premise; `ProposerSlashingReplay` took a `ProposerSlashing`.
+- **After:** `reservedReplay_upgrades` takes `beforePq : v.fork < .pq`, a restriction of the upgrade step.
+  `fresh_not_initial` takes `delays : .pq ≤ x.fork → config.UpgradeDelayFits`, vacuous before PQ.
+  `ProposerSlashingReplay` takes a `ProposerSlashing fork`.
+- **Reason:** the upgrade to PQ rewrites the registry (`upgradePqValidator` lowers exits), so `processUpgrades_retained_data` keeps the registry, balances and queue only for upgrades that end before PQ.
+  `Run.pendingConsolidation_invariant` reads `delays` from PQ.
+  `ProposerSlashing` is indexed by the fork.
+- **Callers:** applied in this row: `SlotReplay:256` and `:715` pass `absurd` before Glamsterdam, and `Assembly:2270` reads the new `ProposerSlashingReplay`.
 
 ## The consolidation transfer bound needs settled reserve targets
 
