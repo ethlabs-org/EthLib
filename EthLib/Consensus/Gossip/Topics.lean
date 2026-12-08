@@ -140,13 +140,15 @@ def Config.attestationSubnetCount (config : Config) (fork : Fork) : UInt64 :=
 
 /-- The number of attestation subnets that a node subscribes to at a fork.
 
-From PQ it is `SUBNETS_PER_NODE_PQ`, as EIP-8530 sets, and before PQ `SUBNETS_PER_NODE`. -/
+From PQ it is `SUBNETS_PER_NODE_PQ`, and before PQ `SUBNETS_PER_NODE`. -/
 def Config.subnetsPerNode (config : Config) (fork : Fork) : UInt64 :=
   if .pq ≤ fork then config.SUBNETS_PER_NODE_PQ else config.SUBNETS_PER_NODE
 
 /-- The parameters of the attestation subnets in an epoch, with the numbers of its fork.
 
-The fork is that of the epoch, so a vote of a slot before PQ keeps the numbers before PQ. -/
+They are the number of subnets and the number of subnets per node of the fork of the epoch.
+
+So a vote of a slot before PQ keeps the numbers before PQ. -/
 def Config.subnetParametersAt (config : Config) (epoch : Epoch) :
     Networking.Gossip.SubnetParameters :=
   { config.toSubnetParameters with
