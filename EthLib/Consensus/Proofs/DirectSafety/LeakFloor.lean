@@ -351,7 +351,8 @@ private theorem step_recent {g x m n : ForkedBeaconState preset}
   obtain ⟨-, -, -, -, -, -, -, -, toBefore, during, toEnd, -⟩ :=
     step.balanceEvents_sites early holds caps.compounding replayed e member
   obtain ⟨u, atM, vu⟩ := (pre.registryLifecycle
-    (Nat.lt_of_le_of_lt step.chainStep.fork_le (Nat.lt_trans early (by decide)))).validators i v found
+    (Nat.lt_of_le_of_lt step.chainStep.fork_le (Nat.lt_trans early (by decide)))).validators i v
+        found
   obtain ⟨w, atE, uw⟩ := toBefore.validators i u atM
   obtain ⟨z, atN, wz⟩ := (during.trans toEnd).validators i w atE
   have startEpoch := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)

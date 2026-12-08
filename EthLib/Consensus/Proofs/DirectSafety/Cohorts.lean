@@ -1243,7 +1243,8 @@ theorem recent_inactive_same_epoch {g x y : ForkedBeaconState preset}
       ((validatorKeys_prefix_and_distinct_of_genesis_chainSteps initialized
       shared.chainSteps).2) key).mp
       (Finset.mem_sdiff.mpr ⟨(Finset.mem_inter.mp both).2, absent⟩)
-  obtain ⟨v, current, kept⟩ := (tail.registryLifecycle (Nat.lt_trans early (by decide))).validators i old found
+  obtain ⟨v, current, kept⟩ := (tail.registryLifecycle (Nat.lt_trans early (by decide))).validators
+      i old found
   have assigned : old.exitEpoch ≠ FAR_FUTURE_EPOCH := by
     intro h
     exact getCurrentEpoch_ne_farFuture twoSlots x.state

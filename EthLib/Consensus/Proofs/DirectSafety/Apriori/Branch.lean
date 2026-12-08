@@ -503,11 +503,13 @@ private theorem stepBalanceEvents_deposits {checks : SignatureChecks}
       refine ⟨fun _ e mem deposit => ?_,
         fun across' same => ⟨fun e mem deposit => ?_, fun _ => ?_, ?_⟩⟩
       · rcases List.mem_append.mp mem with mem | mem
-        · exact (epochBalanceReplay_deposits (Nat.lt_trans sourceEarly (by decide)) ordered replayOk).1 e mem deposit
+        · exact (epochBalanceReplay_deposits (Nat.lt_trans sourceEarly (by decide)) ordered
+              replayOk).1 e mem deposit
         · exact absurd deposit (crossed e mem)
       · rcases List.mem_append.mp mem with mem | mem
         · obtain ⟨electra, a, b, ma, oa, la, rest⟩ :=
-            (epochBalanceReplay_deposits (Nat.lt_trans sourceEarly (by decide)) ordered replayOk).2 matched exitsOrd e mem deposit
+            (epochBalanceReplay_deposits (Nat.lt_trans sourceEarly (by decide)) ordered replayOk).2
+                matched exitsOrd e mem deposit
           exact ⟨electra, a, b, ma, oa, la.trans toEnd, rest⟩
         · exact absurd deposit (crossed e mem)
       · -- The epoch replay runs at the last slot of an epoch, which the slot then leaves.
@@ -528,9 +530,11 @@ private theorem stepBalanceEvents_deposits {checks : SignatureChecks}
         rw [List.filter_append, List.length_append, none, Nat.add_zero]
         by_cases any : ∃ e ∈ epochEvents, e.source = .deposits
         · obtain ⟨e, mem, deposit⟩ := any
-          obtain ⟨electra, -⟩ := (epochBalanceReplay_deposits (Nat.lt_trans sourceEarly (by decide)) ordered replayOk).2 matched exitsOrd
+          obtain ⟨electra, -⟩ := (epochBalanceReplay_deposits
+            (Nat.lt_trans sourceEarly (by decide)) ordered replayOk).2 matched exitsOrd
             e mem deposit
-          exact epochReplay_deposit_count (Nat.le_trans (by decide) electra) (Nat.lt_trans sourceEarly (by decide))
+          exact epochReplay_deposit_count (Nat.le_trans (by decide) electra)
+            (Nat.lt_trans sourceEarly (by decide))
             (epochBalanceReplay_trace replayOk)
         · have none : (epochEvents.filter fun e => e.source = .deposits).length = 0 :=
             List.length_eq_zero_iff.mpr (List.filter_eq_nil_iff.mpr fun e mem => by
@@ -1319,7 +1323,8 @@ theorem previousStake_le_ceiling {g z w : ForkedBeaconState preset}
   obtain ⟨_, justifiedZ, frame⟩ := processEpoch_frame epochOk
   have eSlot : run.epoched.slot = z.state.slot := by
     rw [frame.slot, (EpochStage.Edge.records (config := config) (checks := checks)
-      (stage := .justification) justifiedZ ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.2,
+      (stage := .justification) justifiedZ
+        ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.2,
       cachedZEq]
   -- The previous epoch of `w` is the current epoch after the epoch step, with the registry of `w`.
   have previous : getPreviousEpoch w.state = getCurrentEpoch run.epoched := by
@@ -1471,7 +1476,8 @@ theorem previousStake_le_start (x : ForkedBeaconState preset)
     · have counted : weight v = v.effectiveBalance.toNat := by
         simp [weight, previous, now]
       omega
-    · have counted : funded v i.toNat = max (effectiveAt x i.toNat) (actualBalanceAt x i.toNat) := by
+    · have counted :
+          funded v i.toNat = max (effectiveAt x i.toNat) (actualBalanceAt x i.toNat) := by
         simp [funded, now]
       rw [effective] at counted
       have := le_max_left v.effectiveBalance.toNat (actualBalanceAt x i.toNat)

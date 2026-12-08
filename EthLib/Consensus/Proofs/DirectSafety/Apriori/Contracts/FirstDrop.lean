@@ -885,7 +885,7 @@ private theorem FloorTrace.run_of_le_cap_with_potential
         fulu.elim (fun f => .inr ⟨Nat.le_trans f (fork_le_of_chainSteps pre.chainSteps), early⟩)
           (fun fixed => .inl (Nat.le_trans fixed (fork_le_of_chainSteps pre.chainSteps)))
       have room : i.toNat < m.state.validators.data.size :=
-        Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp initial).1 pre.registryLifecycle.size_le
+        (Array.getElem?_eq_some_iff.mp middle).1
       have ebCap : effectiveAt m i.toNat ≤ (withdrawalMaxEffectiveBalance preset m.fork u).toNat :=
         effectiveAt_le_withdrawalMax (shared.append pre) genesis caps middle
       have capMono : (withdrawalMaxEffectiveBalance preset x.fork v).toNat ≤
@@ -1019,7 +1019,7 @@ private theorem FloorTrace.run_of_le_cap_with_potential
         have readN : n.state.balances.data[i.toNat]? = some n.state.balances.data[i.toNat] :=
           Array.getElem?_eq_getElem (by rw [matched]; exact insideN)
         have ebN : effectiveAt n i.toNat ≤ actualBalanceAt n i.toNat + preset.downwardBand := by
-          have := hyst.down i.toNat w _ final readN
+          have := (hyst (Nat.lt_trans middleEarly (by decide))).down i.toNat w _ final readN
           simpa [effectiveAt, actualBalanceAt, final, readN] using this
         have rate : ρd * (added.map (penaltyDebit i.toNat)).sum ≤ ρn * effectiveAt m i.toNat := by
           have p := pass pre step .nil rfl added addedOk
@@ -1622,7 +1622,7 @@ private theorem effectiveAt_upgradeNext_of_electra {s : ForkedBeaconState preset
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
       throwThe, MonadExceptOf.throw, reduceCtorEq] at ok
   all_goals first
-    | exact absurd electra (by decide)
+    | (dsimp only at electra; exact absurd electra (by decide))
     | obtain ⟨_, upgraded, rfl⟩ := ok
       first
         | simp only [effectiveAt, (upgradeToFulu_spec upgraded).1]
@@ -1829,6 +1829,57 @@ private theorem effective_update_decrease_reads
     rw [zero] at preserved
     omega
   exact effective_update_input_reads update valid
+/-- A decrease of the effective balance is the same under any cap at or above the old value.
+
+The cap enters the update only through a minimum with the rounded balance. -/
+private theorem updatedEffectiveBalance_decrease_cap {first second amount old effective : Gwei}
+    (computed : updatedEffectiveBalance preset first amount old = .ok effective)
+    (lower : effective < old) (underFirst : old ≤ first) (underSecond : old ≤ second) :
+    updatedEffectiveBalance preset second amount old = .ok effective := by
+  simp only [updatedEffectiveBalance, bind, Except.bind, pure, Except.pure] at computed ⊢
+  generalize liftAccessor (liftArith (Uint64.mulChecked
+    (preset.EFFECTIVE_BALANCE_INCREMENT / preset.HYSTERESIS_QUOTIENT)
+      preset.HYSTERESIS_DOWNWARD_MULTIPLIER)) = down at computed ⊢
+  generalize liftAccessor (liftArith (Uint64.mulChecked
+    (preset.EFFECTIVE_BALANCE_INCREMENT / preset.HYSTERESIS_QUOTIENT)
+      preset.HYSTERESIS_UPWARD_MULTIPLIER)) = up at computed ⊢
+  rcases down with _ | down
+  · cases computed
+  rcases up with _ | up
+  · cases computed
+  dsimp only at computed ⊢
+  generalize leavesBand amount old down up = leaves at computed ⊢
+  rcases leaves with _ | leaves
+  · cases computed
+  dsimp only at computed ⊢
+  simp only [Except.ok.injEq] at computed ⊢
+  subst computed
+  cases leaves
+  · rfl
+  · -- The rounded balance is below the old value, so below either cap.
+    simp only [↓reduceIte, UInt64.min_def] at lower ⊢
+    split at lower
+    · rename_i fits
+      simp only [UInt64.le_of_lt (UInt64.lt_of_lt_of_le lower underSecond), fits, ↓reduceIte]
+    · exact absurd (UInt64.lt_of_lt_of_le lower underFirst) (UInt64.lt_irrefl _)
+
+/-- An effective balance at or below the largest of its fork is at or below the cap of the sweep.
+
+From PQ that cap is the frozen effective balance itself, or the largest of the validator. -/
+private theorem le_sweepMaxEffectiveBalance {fork : Fork} {v : Validator}
+    (capped : v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork v) :
+    v.effectiveBalance ≤ sweepMaxEffectiveBalance preset fork v := by
+  unfold sweepMaxEffectiveBalance
+  split
+  · rename_i pq
+    have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
+    simp only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte] at capped
+    unfold PqDeposits.effectiveBalanceCap
+    split
+    · exact UInt64.le_refl _
+    · exact capped
+  · exact capped
+
 private theorem effective_update_decrease_at
     {fork : Fork} {s middle updated : BeaconState preset fork}
     (kept : EffectiveKept s middle)
@@ -1839,11 +1890,11 @@ private theorem effective_update_decrease_at
     (decreases : effectiveAt ⟨fork, updated⟩ i < effectiveAt ⟨fork, s⟩ i) :
     ∃ effective,
       updated.validators.data[i]? = some { v with effectiveBalance := effective } ∧
-      updatedEffectiveBalance preset (withdrawalMaxEffectiveBalance preset fork v)
+      updatedEffectiveBalance preset (sweepMaxEffectiveBalance preset fork v)
         amount v.effectiveBalance = .ok effective ∧
       effective < v.effectiveBalance ∧ v.effectiveBalance.toNat = effectiveAt ⟨fork, s⟩ i := by
   obtain ⟨effective, after, computed⟩ :=
-    processEffectiveBalanceUpdates_effectiveBalance_eq update found balance
+    processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap update found balance
   have before := kept i inside
   simp only [effectiveAt, found, Option.map_some, Option.getD_some] at before
   have lower : effective.toNat < v.effectiveBalance.toNat := by
@@ -1859,7 +1910,7 @@ private theorem effective_update_decrease_witness
       middle.validators.data[i]? = some v ∧
       middle.balances.data[i]? = some amount ∧
       updated.validators.data[i]? = some { v with effectiveBalance := effective } ∧
-      updatedEffectiveBalance preset (withdrawalMaxEffectiveBalance preset fork v)
+      updatedEffectiveBalance preset (sweepMaxEffectiveBalance preset fork v)
         amount v.effectiveBalance = .ok effective ∧
       effective < v.effectiveBalance ∧ v.effectiveBalance.toNat = effectiveAt ⟨fork, s⟩ i := by
   obtain ⟨v, amount, found, balance⟩ :=
@@ -1922,8 +1973,11 @@ theorem reachable_update_decrease_gap
     effective_update_decrease_witness kept update inside decreases
   obtain ⟨whole, capped⟩ := reachable_replay_middle_bounds shared genesis caps aligned
     cachedOk epochOk replayed inside found
-  exact ⟨v, amount, effective, found, balance, after, scalar, lower, before,
-    scalar_decrease_gap whole capped scalar lower⟩
+  -- The pass reads the cap of the sweep, and a decrease is the same under the cap of the fork.
+  have fork := updatedEffectiveBalance_decrease_cap scalar lower
+    (le_sweepMaxEffectiveBalance capped) capped
+  exact ⟨v, amount, effective, found, balance, after, fork, lower, before,
+    scalar_decrease_gap whole capped fork lower⟩
 theorem noEarlier_of_localized_decrease
     (tail : Run config checks x y) (pre : Run config checks x m)
     (step : Step config checks m n) (post : Run config checks n y)

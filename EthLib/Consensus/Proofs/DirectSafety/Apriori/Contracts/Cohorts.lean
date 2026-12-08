@@ -145,7 +145,8 @@ theorem NewCohortCuts.exists {x y : ForkedBeaconState preset}
     have index := Finset.mem_range.mp selected.1
     let v := x.state.validators.data[i]
     have before : x.state.validators.data[i]? = some v := by simp [v, index]
-    obtain ⟨w, after, _⟩ := (tail.registryLifecycle (Nat.lt_trans early (by decide))).validators i v before
+    obtain ⟨w, after, _⟩ := (tail.registryLifecycle (Nat.lt_trans early (by decide))).validators i
+        v before
     have first := selected.2.1
     simp only [before, Option.any_some, Bool.and_eq_true, decide_eq_true_eq] at first
     exact ⟨v, w, before, after, first.1.1, by simpa [after] using selected.2.2, first.2⟩
@@ -163,7 +164,8 @@ theorem NewCohortCuts.exists {x y : ForkedBeaconState preset}
     have same := Option.some.inj (first.symm.trans before)
     subst initial
     have outside : horizonEnd x high < v.exitEpoch.toNat := window.resolve_left assigned
-    obtain ⟨last, lastFound, life⟩ := (tail.registryLifecycle (Nat.lt_trans early (by decide))).validators i v before
+    obtain ⟨last, lastFound, life⟩ :=
+      (tail.registryLifecycle (Nat.lt_trans early (by decide))).validators i v before
     have same := Option.some.inj (lastFound.symm.trans after)
     subst last
     have finalActive : isActiveValidator w (getCurrentEpoch y.state) = true := by
@@ -250,7 +252,8 @@ theorem NewCohortCuts.charged_cohort
   have first := initial.2.1
   simp only [found, Option.any_some, Bool.and_eq_true,
     decide_eq_true_eq] at first
-  obtain ⟨w, final, life⟩ := (tail.registryLifecycle (Nat.lt_trans early (by decide))).validators i v found
+  obtain ⟨w, final, life⟩ := (tail.registryLifecycle (Nat.lt_trans early (by decide))).validators i
+      v found
   have clean : w.slashed = false := by
     simpa [final] using initial.2.2
   have unset : v.exitEpoch = FAR_FUTURE_EPOCH := by
@@ -283,7 +286,8 @@ theorem NewCohortCuts.charged_cohort
     rw [chosen] at actual
     obtain ⟨next, step, rest, _, _, before, after, _, located, _, assigned, _⟩ :=
       actual.2.2.2
-    obtain ⟨last, lastFound, kept⟩ := (rest.registryLifecycle (Nat.lt_trans early (by decide))).validators i after located
+    obtain ⟨last, lastFound, kept⟩ :=
+      (rest.registryLifecycle (Nat.lt_trans early (by decide))).validators i after located
     have same := Option.some.inj (lastFound.symm.trans final)
     subst last
     rw [kept.exitEpoch assigned]
@@ -534,8 +538,9 @@ private theorem firstUpdate_of_firstDown_regime
   obtain ⟨j, before, after, one, two, decreases, ordered⟩ := drop
   obtain ⟨m, n, pre, step, post, k, split, offset, left, right⟩ :=
     adjacent_decrease_step tail one two decreases
-  obtain ⟨u, located, _life⟩ := (pre.registryLifecycle (Nat.lt_of_le_of_lt (Nat.le_trans step.chainStep.fork_le
-      (fork_le_of_chainSteps post.chainSteps)) (Nat.lt_trans early (by decide)))).validators i.toNat v initial
+  obtain ⟨u, located, _life⟩ := (pre.registryLifecycle (Nat.lt_of_le_of_lt
+      (Nat.le_trans step.chainStep.fork_le (fork_le_of_chainSteps post.chainSteps))
+      (Nat.lt_trans early (by decide)))).validators i.toNat v initial
   have nEarly := Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) early
   have nBeforePq : n.fork < .pq := Nat.lt_trans nEarly (by decide)
   obtain ⟨ok, same, advanced, advanceOk, _zero, atBefore, atAfter⟩ :=
@@ -614,8 +619,9 @@ private theorem firstUpdate_of_retained_firstDown_regime
       adjacent_decrease_step tail one two decreases
     have early := supported.2.2.2.2.1
     have nEarly := Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) early
-    obtain ⟨u, located, _life⟩ := (pre.registryLifecycle (Nat.lt_of_le_of_lt (Nat.le_trans step.chainStep.fork_le
-      (fork_le_of_chainSteps post.chainSteps)) (Nat.lt_trans supported.2.2.2.2.1 (by decide)))).validators i.toNat v initial
+    obtain ⟨u, located, _life⟩ := (pre.registryLifecycle (Nat.lt_of_le_of_lt
+        (Nat.le_trans step.chainStep.fork_le (fork_le_of_chainSteps post.chainSteps))
+        (Nat.lt_trans supported.2.2.2.2.1 (by decide)))).validators i.toNat v initial
     obtain ⟨ok, same, advanced, advanceOk, _zeroIndex, atBefore, atAfter⟩ :=
       step_decrease_of_regime step (step_regime regime pre post)
         (Array.getElem?_eq_some_iff.mp located).1 left right decreases
@@ -1130,7 +1136,8 @@ private theorem LedgerCuts.firstUpdate_regime
     Nonempty (FirstUpdate (ledger.headRun i) high i) := by
   obtain ⟨v, initial⟩ : ∃ v, x.state.validators.data[i]? = some v :=
     ⟨x.state.validators.data[i], Array.getElem?_eq_some_iff.mpr ⟨inside, rfl⟩⟩
-  obtain ⟨w, final, life⟩ := (tail.registryLifecycle (Nat.lt_trans supported.2.2.2.2.1 (by decide))).validators i v initial
+  obtain ⟨w, final, life⟩ :=
+    (tail.registryLifecycle (Nat.lt_trans supported.2.2.2.2.1 (by decide))).validators i v initial
   simp only [initial, Option.any_some, Bool.and_eq_true, decide_eq_true_eq] at reference
   have unslashed : v.slashed = false := by cases flag : v.slashed <;> simp_all
   by_cases enabled : (y.state.validators.data[i]?).any (fun v =>

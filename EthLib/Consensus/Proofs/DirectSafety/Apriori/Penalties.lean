@@ -322,9 +322,10 @@ private theorem segment_penalties_core {g x m n : ForkedBeaconState preset}
   rcases replayRewards_penalty_scalar_cases altair passIndexable rewardedOk
       (penaltyCohort x)
       (fun j member => Nat.lt_of_lt_of_le (penaltyCohort_inside member) sizes) with
-    ⟨total, perIncrement, passTotal, per⟩ | quiet
-  swap
+    ⟨total, perIncrement, passTotal, per⟩ | quiet | ⟨pq, -⟩
+  rotate_left
   · omega
+  · exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans uEarly (by decide)))
   have totalOk : getTotalActiveBalance m.state = .ok total := totalSame.symm.trans passTotal
   have syncLe := syncCredits total perIncrement totalOk per
   have uIndex : ix x u = ix x m := by
@@ -1365,7 +1366,8 @@ private theorem retained_slashed_bound {x s : ForkedBeaconState preset} {high : 
   | some u =>
     simp only [old, Option.any_some, Bool.and_eq_true, Bool.not_eq_true'] at cohort
     have lower := pre.newly_slashed_withdrawableEpoch caps (by omega)
-      ⟨activated, fun heze => absurd heze (Nat.not_le_of_lt xEarly)⟩ i u v old found cohort.2 slashed
+      ⟨activated, fun heze => absurd heze (Nat.not_le_of_lt xEarly)⟩ i u v old found cohort.2
+          slashed
     rw [UInt64.lt_iff_toNat_lt]
     unfold driftHorizon at short
     omega
@@ -1392,7 +1394,8 @@ private theorem retained_block_reachable {g x : ForkedBeaconState preset} {high 
     replayed holds.exitsOrdered (registryGrows_of_chainSteps pre.chainSteps) cutoffLe
     (retained_slashed_bound pre caps guard cutoff
       ((UInt64.le_iff_toNat_le.mp cutoffLe).trans endEpoch)
-      (shared.slashedActivated genesis caps (by obtain ⟨-, -, -, -, -, -, -, -, -, d, -⟩ := guard; omega))
+      (shared.slashedActivated genesis caps
+        (by obtain ⟨-, -, -, -, -, -, -, -, -, d, -⟩ := guard; omega))
       (Nat.lt_of_le_of_lt (fork_le_of_chainSteps pre.chainSteps) (Nat.lt_trans early (by decide))))
 
 end

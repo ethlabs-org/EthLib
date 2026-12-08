@@ -814,7 +814,8 @@ private theorem unassigned_resources_eq_pre {g x : ForkedBeaconState preset}
     by_cases pending : v.activationEpoch = FAR_FUTURE_EPOCH
     · have exit : v.exitEpoch = FAR_FUTURE_EPOCH := by
         -- Before PQ no validator has an unqueued exit.
-        have ordered := UInt64.le_iff_toNat_le.mp ((order v (Array.mem_of_getElem? found)).resolve_right
+        have ordered := UInt64.le_iff_toNat_le.mp
+          ((order v (Array.mem_of_getElem? found)).resolve_right
           fun pq => absurd pq.1 (Nat.not_le_of_lt beforePq))
         have limit := v.exitEpoch.toNat_lt
         apply UInt64.toNat_inj.mp
@@ -1679,7 +1680,8 @@ theorem FloorTrace.event {x y : ForkedBeaconState preset}
       rise (sites.2.2.2.1 (by simp [source]) i.toNat inside)
   -- Before PQ a step records no reserve event.
   | reserve => exact absurd source (step.balanceEvents_no_reserve
-      (Nat.lt_of_le_of_lt step.chainStep.fork_le (Nat.lt_trans early (by decide))) replayed e member)
+      (Nat.lt_of_le_of_lt step.chainStep.fork_le (Nat.lt_trans early (by decide))) replayed e
+          member)
   | consolidations =>
     obtain ⟨_, _, _, _, consolidation, _, _, ordered, beforeLife, during, suffix, _⟩ := sites
     obtain ⟨u, found, _⟩ := beforeLife.validators i.toNat v initial
@@ -2028,7 +2030,8 @@ private theorem FloorTrace.slot_transport {g x y : ForkedBeaconState preset}
       effectiveAt y i ≤ last.high ∧
       max low last.high ≤ (withdrawalMaxEffectiveBalance preset y.fork w).toNat ∧
       last.high = max b.high (effectiveAt y i) := by
-  obtain ⟨u, found, life⟩ := (registryLifecycle_advanceSlot beforePq advanceOk).validators i v initial
+  obtain ⟨u, found, life⟩ := (registryLifecycle_advanceSlot beforePq advanceOk).validators i v
+      initial
   have kept : effectiveAt y i = effectiveAt ⟨x.fork, advanced⟩ i := by
     rcases route with (activated | electra) | fixed
     · exact balanceDrift_upgrades_active upgrades i u found
