@@ -387,8 +387,9 @@ theorem ChainConditions.atSpend {start : RunStart} {step : BlockStep}
     unfold RunStart.exitStep
     exact Nat.add_le_add_right (Nat.add_le_add_left load _) _
   have exitRoom := run.exitRoom
+  have headroomRoom := run.headroomRoom
   have loadRoom := run.loadRoom
-  unfold RunStart.ceilingAt at exitRoom
+  unfold RunStart.ceilingAt at exitRoom headroomRoom
   exact { run with
     effectiveStart := le_trans (max_le_max le_rfl effective) run.effectiveStart
     supplyRatio := le_trans (Nat.mul_le_mul_right _ (Nat.add_le_add_right supply _))
@@ -399,6 +400,9 @@ theorem ChainConditions.atSpend {start : RunStart} {step : BlockStep}
     exitRoom := lt_of_le_of_lt (Nat.add_le_add_right (Nat.add_le_add_right
       (Nat.add_le_add (Nat.add_le_add ceiling (Nat.mul_le_mul_left epochs exitStep)) exitStep)
       _) _) exitRoom
+    headroomRoom := lt_of_le_of_lt (Nat.add_le_add_right (Nat.add_le_add_right
+      (Nat.add_le_add (Nat.add_le_add ceiling (Nat.mul_le_mul_left epochs exitStep)) exitStep)
+      _) _) headroomRoom
     slashed := fun fork => lt_of_le_of_lt (Nat.mul_le_mul_right _ slashed) (run.slashed fork)
     load := ⟨le_trans load run.load.1, le_trans load run.load.2.1, le_trans load run.load.2.2⟩
     loadRoom := ⟨lt_of_le_of_lt (Nat.mul_le_mul_left _ load) loadRoom.1,
