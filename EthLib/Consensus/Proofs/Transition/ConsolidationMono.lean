@@ -145,23 +145,6 @@ private theorem cursorKept_initiateValidatorExit {electra : .pectra ≤ fork}
   obtain ⟨_, rfl⟩ := setValidator_ok set
   rfl
 
-private theorem cursorKept_initiateReserveExit {electra : .pectra ≤ fork} {forkEpoch : Epoch}
-    {s : BeaconState preset fork} {index : ValidatorIndex} {result : BeaconState preset fork × Bool}
-    (ok : liftAccessor (PqDeposits.initiateReserveExit forkEpoch s index) = .ok result) :
-    CursorKept electra s result.1 := by
-  have computed := liftAccessor_ok.mp ok
-  unfold PqDeposits.initiateReserveExit at computed
-  obtain ⟨_, _, computed⟩ := bind_ok_iff.mp computed
-  dsimp only at computed
-  split at computed
-  · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, _, _, set, rfl⟩ := computed
-    obtain ⟨_, rfl⟩ := setValidator_ok set
-    rfl
-  · simp only [pure, Except.pure, Except.ok.injEq] at computed
-    rw [← computed]
-    rfl
-
 private theorem cursorKept_liftInitiateValidatorExit {electra : .pectra ≤ fork}
     {s t : BeaconState preset fork} {index : ValidatorIndex}
     (ok : liftAccessor (initiateValidatorExit config s index) = .ok t) : CursorKept electra s t :=
@@ -194,8 +177,6 @@ private theorem cursorKept_processWithdrawalRequest {electra electra' : .pectra 
     | (cases ok; rfl)
     | exact cursorKept_requestPartialWithdrawal ok
     | exact cursorKept_liftInitiateValidatorExit ok
-    | (obtain rfl := Except.ok.inj ok
-       exact cursorKept_initiateReserveExit (by assumption))
 
 private theorem cursorKept_processVoluntaryExitRequest {electra : .pectra ≤ fork}
     {pq : .pq ≤ fork} {s t : BeaconState preset fork} {request : VoluntaryExitRequest}
@@ -207,8 +188,6 @@ private theorem cursorKept_processVoluntaryExitRequest {electra : .pectra ≤ fo
     | (cases ok; done)
     | (cases ok; rfl)
     | exact cursorKept_liftInitiateValidatorExit ok
-    | (obtain rfl := Except.ok.inj ok
-       exact cursorKept_initiateReserveExit (by assumption))
 
 private theorem cursorKept_processValidatorPreregistrationRequest {electra : .pectra ≤ fork}
     {pq : .pq ≤ fork} {s t : BeaconState preset fork} {request : ValidatorPreregistrationRequest}
@@ -833,9 +812,11 @@ theorem upgradeToPq_earliestConsolidationEpoch {pre : BeaconState preset .hegota
   split at ok
   · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure, Except.ok.injEq]
       at ok
-    obtain ⟨_, -, _, -, rfl⟩ := ok
+    obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
     exact ⟨rfl, rfl⟩
-  · simp [liftSsz, Except.mapError, bind, Except.bind] at ok
+  · revert ok
+    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
+      simp [liftSsz, Except.mapError, bind, Except.bind]
 
 /-- The slot that crosses from Heze to PQ: the run bound starts at the first PQ state.
 
