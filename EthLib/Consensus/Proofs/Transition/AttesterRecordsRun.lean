@@ -82,7 +82,7 @@ theorem setValidator {s t : BeaconState preset fork} {index : ValidatorIndex} {r
 end ExitsLater
 
 /-- From Electra, starting an exit sets it to an epoch after the current one. -/
-private theorem exitsLater_initiateValidatorExit {config : Config} (electra : .pectra ≤ fork)
+theorem exitsLater_initiateValidatorExit {config : Config} (electra : .pectra ≤ fork)
     {s t : BeaconState preset fork} {index : ValidatorIndex}
     (computed : initiateValidatorExit config s index = .ok t) : ExitsLater s t := by
   obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨far, queued, epoch, _, queue, _, set⟩⟩ :=
