@@ -23,29 +23,36 @@ open Base Models
 
 variable {preset : Preset} {fork : Fork}
 
-/-- An index that names a validator active and not slashed is in the unslashed active list. -/
+/-- An index that names a validator counting in the active stake and not slashed is in the
+unslashed active list.
+
+It counts when it is active before PQ, and when it attests from PQ. -/
 theorem mem_unslashedActiveBalances_of_found {state : BeaconState preset fork} {v : ValidatorIndex}
     {validator : Validator} (found : state.validators.data[v.toNat]? = some validator)
-    (active : isActiveValidatorAtFork fork validator (getCurrentEpoch state) = true)
+    (attesting : isAttestingAtFork state v validator (getCurrentEpoch state) = true)
     (slashed : validator.slashed = false) :
     v ∈ (unslashedActiveBalances state).map (·.1) := by
   simp only [List.mem_map, unslashedActiveBalances, List.mem_filterMap,
     Option.ite_none_right_eq_some, Option.some.injEq, Prod.exists]
   refine ⟨v, validator.effectiveBalance, ⟨validator, v.toNat,
-    List.mem_zipIdx_iff_getElem?.mpr (by simpa using found), by simp [active, slashed], ?_⟩, rfl⟩
+    List.mem_zipIdx_iff_getElem?.mpr (by simpa using found), by simp [attesting, slashed], ?_⟩,
+    rfl⟩
   simp
 
-/-- An index is in the unslashed active list when it names a validator active and not slashed.
+/-- An index is in the unslashed active list when it names a validator that counts in the active
+stake and is not slashed.
+
+It counts when it is active before PQ, and when it attests from PQ.
 
 The registry must stay within the limit of the preset, so that indices keep their value. -/
 theorem mem_unslashedActiveBalances_iff {state : BeaconState preset fork}
     (within : state.RegistryWithinLimit) {v : ValidatorIndex} :
     v ∈ (unslashedActiveBalances state).map (·.1) ↔
       ∃ validator, state.validators.data[v.toNat]? = some validator ∧
-        isActiveValidatorAtFork fork validator (getCurrentEpoch state) = true ∧
+        isAttestingAtFork state v validator (getCurrentEpoch state) = true ∧
           validator.slashed = false := by
-  refine ⟨fun member => ?_, fun ⟨validator, found, active, slashed⟩ =>
-    mem_unslashedActiveBalances_of_found found active slashed⟩
+  refine ⟨fun member => ?_, fun ⟨validator, found, attesting, slashed⟩ =>
+    mem_unslashedActiveBalances_of_found found attesting slashed⟩
   simp only [List.mem_map, unslashedActiveBalances, List.mem_filterMap,
     Option.ite_none_right_eq_some, Option.some.injEq, Prod.exists] at member
   obtain ⟨_, _, ⟨validator, position, inZip, flags, same⟩, rfl⟩ := member
@@ -93,22 +100,29 @@ theorem stake_supportersOf_eq_sum {node : ForkChoiceNode} {state : BeaconState p
       simpa using (List.getElem?_eq_some_iff.mp found).1
     rw [toNat_toUInt64_of_lt within lt]
     simp [balanceAt, by simpa using found]
-  -- The positions are distinct.
+  -- The positions are distinct, since each is below the limit of the registry.
   have distinct : (entries.map (·.1)).Nodup := by
-    have sorted := validatorPositions_sorted within
-      fun validator =>
-        isActiveValidatorAtFork fork validator (getCurrentEpoch state) && !validator.slashed
-    have same : entries.map (·.1) = state.validators.data.toList.zipIdx.filterMap
-        fun (validator, index) =>
-          if isActiveValidatorAtFork fork validator (getCurrentEpoch state) && !validator.slashed
-          then some index.toUInt64
-          else none := by
-      simp only [entries, unslashedActiveBalances, List.map_filterMap]
-      congr 1
-      funext entry
-      split <;> rfl
-    rw [same]
-    exact sorted.imp UInt64.ne_of_lt
+    have base : state.validators.data.toList.zipIdx.Pairwise (fun a b => a.2 < b.2) := by
+      have := List.pairwise_lt_range' (s := 0) (n := state.validators.data.toList.length)
+      rw [← List.zipIdx_map_snd 0] at this
+      exact List.pairwise_map.mp this
+    have fits : ∀ entry ∈ state.validators.data.toList.zipIdx, entry.2 < 2 ^ 64 := by
+      intro entry member
+      have inside : entry.2 < state.validators.data.size := by
+        simpa using (List.mem_zipIdx' member).1
+      have limit := preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt
+      have bound : state.validators.data.size ≤ _ := within
+      omega
+    simp only [entries, unslashedActiveBalances, List.map_filterMap]
+    refine (List.Pairwise.filterMap _ ?_ (List.Pairwise.and_mem.mp base)).imp UInt64.ne_of_lt
+    rintro ⟨v, i⟩ ⟨w, j⟩ ⟨mi, mj, lt⟩ a ha b hb
+    dsimp only at ha hb
+    split at ha <;> split at hb <;>
+      simp only [Option.map_some, Option.map_none, Option.some.injEq, reduceCtorEq] at ha hb
+    subst ha hb
+    rw [UInt64.lt_iff_toNat_lt, Nat.toUInt64_eq, Nat.toUInt64_eq,
+      UInt64.toNat_ofNat_of_lt' (fits _ mi), UInt64.toNat_ofNat_of_lt' (fits _ mj)]
+    exact lt
   have chosen := ((List.filter_sublist (p := fun entry : ValidatorIndex × Gwei =>
     store.voteCountsFor node entry.1) (l := entries)).map (·.1)).nodup distinct
   rw [supportersOf, stake, List.sum_toFinset _ chosen, List.map_map]
@@ -147,7 +161,7 @@ theorem isActiveAt_of_mem_supportersOf {state : BeaconState preset fork} {node :
   obtain ⟨⟨index, gwei⟩, ⟨inside, -⟩, rfl⟩ := member
   obtain ⟨validator, found, active, -⟩ :=
     (mem_unslashedActiveBalances_iff within).mp (List.mem_map.mpr ⟨_, inside, rfl⟩)
-  simp [isActiveAt, found, isActiveValidator_of_atFork active]
+  simp [isActiveAt, found, isActiveValidator_of_isAttestingAtFork found active]
 
 end Store
 
