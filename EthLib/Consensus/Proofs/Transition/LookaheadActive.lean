@@ -114,10 +114,13 @@ private theorem LookaheadActive.advanceSlot
         (getCurrentEpoch state).toNat + 1 := by
       simp only [getCurrentEpoch_toNat]
       exact nextSlot_epoch_of_boundary run.next_toNat end_
+    -- Before PQ the epoch step keeps the activity of each epoch up to the fixed epoch.
     have kept : ActiveKept (activityFixedEpoch state) state
-        run.result :=
-      (ActiveKept.of_validators rfl _).trans
-        ((activeKept_processEpoch epochedOk).trans (ActiveKept.of_validators rfl _))
+        run.result := by
+      by_cases beforePq : fork < .pq
+      · exact (ActiveKept.of_validators rfl _).trans
+          ((activeKept_processEpoch_of_beforePq beforePq epochedOk).trans
+            (ActiveKept.of_validators rfl _))
     rw [show run.result.proposerLookahead fulu =
       looked.proposerLookahead fulu from congrFun lookEq fulu, spec k inside]
     split
@@ -242,8 +245,9 @@ theorem LookaheadActive.proposer_active {state : BeaconState preset fork}
         _ (by rw [Nat.div_eq_of_lt small]; rfl)
   · -- Before Fulu the proposer is sampled from the active indices, in a bounded registry.
     have early : fork < .glamsterdam := Nat.lt_trans (Nat.lt_of_not_le fulu) (by decide)
-    exact isActiveAt_eq_true_iff.mpr ((mem_getActiveValidatorIndices
+    obtain ⟨validator, found, active⟩ := (mem_getActiveValidatorIndices
       (state.validators.bound early)).mp (mem_getActiveValidatorIndices_of_getBeaconProposerIndex
-        fulu ok))
+        fulu ok)
+    exact isActiveAt_eq_true_iff.mpr ⟨validator, found, isActiveValidator_of_atFork active⟩
 
 end EthLib.Consensus
