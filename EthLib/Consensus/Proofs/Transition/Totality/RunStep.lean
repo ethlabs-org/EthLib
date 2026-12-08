@@ -133,10 +133,6 @@ structure RunConditions (preset : Preset) (config : Config) (start : RunStart)
   beforePq : lastEpoch < config.PQ_FORK_EPOCH.toNat
   /-- The cap of a compounding validator fits in 63 bits. -/
   electraCap : preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 63
-  /-- A full queue of consolidations, each at the compounding cap, takes at most a sixth of the
-  64 bits. -/
-  consolidationsRoom : 6 * (preset.PENDING_CONSOLIDATIONS_LIMIT.toNat *
-    preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) ≤ 2 ^ 64
   /-- From PQ, the exit ceiling at the last epoch, one more step, and the bookings of `2^63` Gwei
   at the least balance to activate fit in 64 bits. -/
   headroomRoom : start.ceilingAt preset budget epochs + start.exitStep preset budget +
@@ -367,13 +363,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
     (consolidationRoom : ∀ pq : .pq ≤ fork,
       consolidationCursor (Nat.le_trans (by decide) pq) state +
           epochConsolidationChargeAt preset config budget ≤
-        start.ceilingAt preset budget (elapsed + 1))
-    -- From PQ the queue of consolidations is within its limit.
-    --
-    -- A run hypothesis until a step lemma keeps it.
-    (consolidationQueue : ∀ pq : .pq ≤ fork,
-      (state.pendingConsolidations (Nat.le_trans (by decide) pq)).data.size ≤
-        preset.PENDING_CONSOLIDATIONS_LIMIT.toNat) :
+        start.ceilingAt preset budget (elapsed + 1)) :
     ∃ after, processEpoch config checks state = .ok after := by
   have le := Nat.le_of_lt counted
   have summedLe := holds.effective_le conditions le
@@ -472,12 +462,6 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
             preset.epochIssuance total.toNat + preset.reserveIssuanceAt config state < 2 ^ 63 := by
           rw [reserveFree pq, Nat.add_zero]
           exact supply
-        -- The effective balances, the pending deposits and a full queue at the cap fit.
-        have limitRoom : effectiveBalanceSum state + pendingDepositSum state +
-            preset.PENDING_CONSOLIDATIONS_LIMIT.toNat *
-              preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 64 := by
-          have := conditions.consolidationsRoom
-          omega
         -- The run charge of the consolidation queue leaves room for the bookings of the epoch.
         have headroom : ∀ firstEpoch,
             computeActivationExitEpoch preset (getCurrentEpoch state) = .ok firstEpoch →
@@ -539,8 +523,8 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
             (Nat.mul_le_mul (by unfold ptcSize; split <;> omega) loadLe) loadRoom.2.1,
             Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ loadLe))
               loadRoom.2.2⟩)
-          draws.proposers draws.ptc draws.ptcUnique (invariant.records pq).2
-          conditions.electraCap (consolidationQueue pq) limitRoom quotients.reserve headroom
+          draws.proposers draws.ptc draws.ptcUnique (invariant.records pq)
+          conditions.electraCap quotients.reserve headroom
       have beforePq : fork < .pq := Nat.lt_of_not_le pq
       exact processEpoch_total_of_electra electra beforePq conditions.positive
         conditions.configPositive
@@ -909,7 +893,6 @@ theorem runConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40)
       rw [far]
       omega
     electraCap := by decide
-    consolidationsRoom := by decide
     headroomRoom := by
       have step : (RunStart.mainnet startEpoch).exitStep Preset.mainnet (2 ^ 57) = 148309493 :=
         by dsimp only [RunStart.exitStep, RunStart.mainnet]; decide
