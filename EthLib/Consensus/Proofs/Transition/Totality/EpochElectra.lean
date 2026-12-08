@@ -459,7 +459,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
         size⟩
     · exact ⟨rewarded, action_cases.mpr (by simp only [Edge, pq, ↓reduceDIte]), rfl, rfl⟩
   -- The reserve credits are at most the reserve issuance of the state.
-  have supplyReserve := (reserveRewards_balanceSum_le_of_head altair within active
+  have supplyReserve := (reserveRewards_balanceSum_le_of_head altair active
     (signed_of_weighed altair weighed kept)
     (Nat.pos_of_ne_zero fun zero => positive.increment (UInt64.toNat_inj.mp zero))
     fit.perIncrement head (action_cases.mp reservedOk)).2.2

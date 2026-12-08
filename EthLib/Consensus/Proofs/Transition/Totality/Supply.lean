@@ -572,7 +572,7 @@ theorem processEpoch_supply_le {config : Config} {checks : SignatureChecks}
   -- The reserve rewards credit at most the reserve issuance, and keep the queue.
   --
   -- Before PQ they credit nothing, and the reserve issuance is zero.
-  obtain ⟨-, queue, credits⟩ := reserveRewards_balanceSum_le_of_head altair within active
+  obtain ⟨-, queue, credits⟩ := reserveRewards_balanceSum_le_of_head altair active
     (signed_of_weighed altair weighed kept) increment perIncrement head (action_cases.mp reservedOk)
   have pending := pendingDepositSum_eq_of_pendingDeposits queue
   -- The pending deposits move amounts from the queue to the balances, or drop them.

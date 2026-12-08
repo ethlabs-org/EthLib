@@ -336,13 +336,12 @@ private theorem sum_positions_eq {q : Validator → Bool} {lookup : Nat → Nat}
     by_cases pass : q validator = true <;> simp_all
 
 /-- The reserve indices at an epoch read the reserve effective sum. -/
-theorem sum_getReserveValidatorIndices (within : state.RegistryWithinLimit)
+theorem sum_getReserveValidatorIndices
     {pqForkEpoch epoch : Epoch} {indices : List ValidatorIndex}
     (computed : getReserveValidatorIndices pqForkEpoch state epoch = .ok indices) :
     (indices.map fun index =>
         ((state.validators.data[index.toNat]?).map (·.effectiveBalance.toNat)).getD 0).sum =
       reserveEffectiveSum pqForkEpoch state epoch := by
-  obtain ⟨other, otherOk, -, -⟩ := getReserveValidatorIndices_exists_ok within pqForkEpoch epoch
   unfold getReserveValidatorIndices liftArith Except.mapError at computed
   split at computed
   · cases computed
@@ -390,7 +389,7 @@ theorem getTotalReserveBalance_eq (within : state.RegistryWithinLimit) (pqForkEp
   refine ⟨total, ?_, ?_⟩
   · simp only [getTotalReserveBalance, indicesOk, bind, Except.bind]
     exact folded
-  · rw [value, UInt64.toNat_zero, Nat.zero_add, sum_getReserveValidatorIndices within indicesOk]
+  · rw [value, UInt64.toNat_zero, Nat.zero_add, sum_getReserveValidatorIndices indicesOk]
 
 /-- From PQ, the total that the base reward curve reads succeeds within the sum of the effective
 balances plus the floor deficit of the active total.
