@@ -608,6 +608,80 @@ theorem getTotalReserveBalance_attestationsStart (pq : .pq ≤ fork)
   exact totalReserveBalance_congr pq (by simp only [getCurrentEpoch, step.slot])
     (congrArg (·.data) (congrFun records pq)) (reserveSame_of_step pq step kept records).2
 
+/-- From PQ a step that keeps the effective balances and the records keeps the reserve total. -/
+private theorem totalReserveBalance_of_step (pq : .pq ≤ fork) (step : ReserveStep state after)
+    (kept : EffectiveKept state after) (records : after.attesterRecords = state.attesterRecords) :
+    getTotalReserveBalance after = getTotalReserveBalance state :=
+  totalReserveBalance_congr pq (by simp only [getCurrentEpoch, step.slot])
+    (congrArg (·.data) (congrFun records pq)) (reserveSame_of_step pq step kept records).2
+
+/-- From PQ a step that keeps the registry, the slot and the records keeps the reserve total. -/
+theorem getTotalReserveBalance_of_data (pq : .pq ≤ fork)
+    (validators : after.validators.data = state.validators.data) (slot : after.slot = state.slot)
+    (records : after.attesterRecords = state.attesterRecords) :
+    getTotalReserveBalance after = getTotalReserveBalance state :=
+  totalReserveBalance_of_step pq (ReserveStep.of_data validators slot)
+    (effectiveKept_data validators) records
+
+/-- From PQ a state with the same registry and records in the same epoch has the same reserve
+total. -/
+theorem getTotalReserveBalance_of_epoch (pq : .pq ≤ fork)
+    (validators : after.validators.data = state.validators.data)
+    (epoch : getCurrentEpoch after = getCurrentEpoch state)
+    (records : after.attesterRecords = state.attesterRecords) :
+    getTotalReserveBalance after = getTotalReserveBalance state :=
+  totalReserveBalance_congr pq epoch (congrArg (·.data) (congrFun records pq))
+    (fun k => by rw [validators])
+
+/-- From PQ the steps of a block before its operations keep the reserve total, errors included.
+
+Those steps must keep the effective balances. -/
+theorem getTotalReserveBalance_operationsInput (pq : .pq ≤ fork)
+    {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
+    {input : BeaconState preset fork}
+    (started : OperationsInput config checks engine state block input)
+    (kept : EffectiveKept state input) :
+    getTotalReserveBalance input = getTotalReserveBalance state :=
+  totalReserveBalance_of_step pq (reserveStep_operationsInput started) kept
+    (attesterRecords_operationsInput started)
+
+/-- From PQ a proposer slashing keeps the reserve total, when it keeps the effective balances. -/
+theorem getTotalReserveBalance_processProposerSlashing (pq : .pq ≤ fork)
+    {slashing : ProposerSlashing fork}
+    (computed : processProposerSlashing config checks state slashing = .ok after)
+    (kept : EffectiveKept state after) :
+    getTotalReserveBalance after = getTotalReserveBalance state :=
+  totalReserveBalance_of_step pq (reserveStep_processProposerSlashing computed) kept
+    (attesterRecords_processProposerSlashing computed)
+
+/-- From PQ an attester slashing keeps the reserve total, when it keeps the effective balances. -/
+theorem getTotalReserveBalance_processAttesterSlashing (pq : .pq ≤ fork)
+    {slashing : AttesterSlashing preset fork}
+    (computed : processAttesterSlashing config checks state slashing = .ok after)
+    (kept : EffectiveKept state after) :
+    getTotalReserveBalance after = getTotalReserveBalance state :=
+  totalReserveBalance_of_step pq (reserveStep_processAttesterSlashing computed) kept
+    (attesterRecords_processAttesterSlashing computed)
+
+/-- From PQ a voluntary exit keeps the reserve total, when it keeps the effective balances. -/
+theorem getTotalReserveBalance_processVoluntaryExit (pq : .pq ≤ fork)
+    {signed : SignedVoluntaryExit}
+    (computed : processVoluntaryExit config checks state signed = .ok after)
+    (kept : EffectiveKept state after) :
+    getTotalReserveBalance after = getTotalReserveBalance state :=
+  totalReserveBalance_of_step pq (reserveStep_processVoluntaryExit computed) kept
+    (attesterRecords_processVoluntaryExit computed)
+
+/-- From PQ a change of credentials keeps the reserve total, when it keeps the effective balances.
+-/
+theorem getTotalReserveBalance_processBlsToExecutionChange (pq : .pq ≤ fork)
+    {signed : SignedBLSToExecutionChange}
+    (computed : processBlsToExecutionChange config checks state signed = .ok after)
+    (kept : EffectiveKept state after) :
+    getTotalReserveBalance after = getTotalReserveBalance state :=
+  totalReserveBalance_of_step pq (reserveStep_processBlsToExecutionChange computed) kept
+    (attesterRecords_processBlsToExecutionChange computed)
+
 /-- Within one epoch, a run keeps its fork, and from PQ reads the same reserve. -/
 private theorem Run.reserveSame_of_same_epoch {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
