@@ -11,6 +11,9 @@ import EthLib.Consensus.Proofs.Transition.SyncAggregate
 import EthLib.Consensus.Proofs.Transition.StateTransition
 import EthLib.Consensus.Proofs.Transition.Withdrawals
 import EthLib.Consensus.Proofs.Transition.Operations
+import EthLib.Consensus.Proofs.Transition.ForkBoundary
+import EthLib.Consensus.Proofs.Transition.Slot
+public import EthLib.Consensus.Proofs.Transition.Trace
 import Batteries.Data.UInt
 
 /-!
@@ -516,5 +519,278 @@ theorem earliestLe_processBlock (pq : .pq ≤ fork)
     (computed : processBlock config checks engine s block = .ok t) :
     EarliestLe (Nat.le_trans (by decide) pq) s t :=
   (consolidationCharged_processBlock pq computed).1
+
+/-! ## A PQ run
+
+A run reads the per-epoch bound as a hypothesis, in the form `EpochCharged`.
+
+Lane C of workbench#2 owns that bound; the run bound composes it with the block bound. -/
+
+/-- The per-epoch interface: from PQ, an epoch charges the end of the queue at most `charge`.
+
+The first epoch is that of the state before the epoch, plus one plus `MAX_SEED_LOOKAHEAD`. -/
+def EpochCharged (preset : Preset) (config : Config) (checks : SignatureChecks) (charge : Nat) :
+    Prop :=
+  ∀ {fork : Base.Fork} (pq : .pq ≤ fork) {s t : BeaconState preset fork},
+    processEpoch config checks s = .ok t →
+    ConsolidationCharged (Nat.le_trans (by decide) pq)
+      ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) charge s t
+
+/-- The end of the consolidation queue of a forked state, as a number; zero before Electra. -/
+def queueEnd (x : ForkedBeaconState preset) : Nat :=
+  if electra : .pectra ≤ x.fork then (x.state.earliestConsolidationEpoch electra).toNat else 0
+
+/-- The current epoch of a forked state, as a number. -/
+def epochOf (x : ForkedBeaconState preset) : Nat := (getCurrentEpoch x.state).toNat
+
+/-- The number of block steps of a run. -/
+def Run.blocks {x : ForkedBeaconState preset} :
+    {y : ForkedBeaconState preset} → Run config checks x y → Nat
+  | _, .nil => 0
+  | _, .snoc pre (.slot _) => pre.blocks
+  | _, .snoc pre (.block ..) => pre.blocks + 1
+
+/-- Between two PQ states, the end of the queue does not move back, and its ceiling grows by
+`blockCharge` per block and `epochCharge` per elapsed epoch.
+
+The first epoch is that of the later state. -/
+structure RunCharged (epochCharge blocks : Nat) (x y : ForkedBeaconState preset) : Prop where
+  pq : .pq ≤ y.fork
+  epochs : epochOf x ≤ epochOf y
+  le : queueEnd x ≤ queueEnd y
+  upper : queueEnd y ≤ max (queueEnd x) (epochOf y + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) +
+    blocks * blockCharge preset + epochCharge * (epochOf y - epochOf x)
+
+theorem RunCharged.refl {epochCharge : Nat} {x : ForkedBeaconState preset} (pq : .pq ≤ x.fork) :
+    RunCharged epochCharge 0 x x :=
+  ⟨pq, Nat.le_refl _, Nat.le_refl _, by simp only [Nat.sub_self, Nat.mul_zero]; omega⟩
+
+theorem RunCharged.trans {epochCharge one two : Nat} {x y z : ForkedBeaconState preset}
+    (head : RunCharged epochCharge one x y) (tail : RunCharged epochCharge two y z) :
+    RunCharged epochCharge (one + two) x z := by
+  refine ⟨tail.pq, Nat.le_trans head.epochs tail.epochs, Nat.le_trans head.le tail.le, ?_⟩
+  have epochs : epochCharge * (epochOf z - epochOf x) =
+      epochCharge * (epochOf y - epochOf x) + epochCharge * (epochOf z - epochOf y) := by
+    rw [← Nat.mul_add]
+    congr 1
+    have := head.epochs
+    have := tail.epochs
+    omega
+  have := head.upper
+  have := tail.upper
+  have := head.epochs
+  have := tail.epochs
+  rw [Nat.add_mul, epochs]
+  omega
+
+private theorem queueEnd_of_pq {fork : Base.Fork} (pq : .pq ≤ fork) (s : BeaconState preset fork) :
+    queueEnd ⟨fork, s⟩ = (s.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat := by
+  unfold queueEnd
+  dsimp only
+  split
+  · rfl
+  · rename_i early
+    exact absurd (Nat.le_trans (by decide) pq) early
+
+/-- No fork follows PQ, so no upgrade is ever due at PQ. -/
+private theorem upgradeDue_of_pq {x : ForkedBeaconState preset} (pq : .pq ≤ x.fork) :
+    upgradeDue config x = false := by
+  obtain ⟨fork, s⟩ := x
+  dsimp only at pq
+  cases fork <;> first
+    | exact absurd pq (by decide)
+    | simp [upgradeDue, Config.nextFork]
+
+/-- The epoch of the next slot: one more when that slot starts an epoch, the same or more otherwise.
+-/
+private theorem epoch_next {slot next per : UInt64} (nextOk : addChecked slot 1 = .ok next) :
+    (slot / per).toNat ≤ (next / per).toNat ∧
+      (next % per = 0 → (next / per).toNat = (slot / per).toNat + 1) := by
+  have value := (addChecked_ok_iff.mp nextOk).2
+  simp only [UInt64.toNat_div] at *
+  rw [value]
+  refine ⟨Nat.div_le_div_right (Nat.le_succ _), fun start => ?_⟩
+  have zero := congrArg UInt64.toNat start
+  rw [UInt64.toNat_mod, value] at zero
+  exact Nat.succ_div_of_dvd (Nat.dvd_of_mod_eq_zero zero)
+
+/-- From PQ, a slot charges the end of the queue at most `epochCharge` per elapsed epoch. -/
+theorem runCharged_advanceSlotAcross {epochCharge : Nat}
+    (law : EpochCharged preset config checks epochCharge) {x y : ForkedBeaconState preset}
+    (pq : .pq ≤ x.fork) (ok : advanceSlotAcross config checks x = .ok y) :
+    RunCharged epochCharge 0 x y := by
+  obtain ⟨fork, s⟩ := x
+  obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
+  dsimp only at pq advanced advancedOk upgraded
+  rw [processUpgrades_of_not_due (upgradeDue_of_pq (x := ⟨fork, advanced⟩) pq)] at upgraded
+  cases upgraded
+  obtain ⟨run, rfl⟩ := advanceSlot_steps advancedOk
+  obtain ⟨_, cached⟩ := processSlot_ok run.cachedOk
+  have epochs := epoch_next (per := preset.SLOTS_PER_EPOCH) run.nextOk
+  have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
+  -- The result is the epoch step's state at the next slot.
+  have result :
+      queueEnd ⟨fork, run.result⟩ = (run.epoched.earliestConsolidationEpoch electra).toNat :=
+    queueEnd_of_pq pq _
+  have before : queueEnd ⟨fork, s⟩ = (run.cached.earliestConsolidationEpoch electra).toNat := by
+    rw [queueEnd_of_pq pq, cached]
+  have epochBefore : epochOf ⟨fork, s⟩ = (s.slot / preset.SLOTS_PER_EPOCH).toNat := rfl
+  have epochAfter : epochOf ⟨fork, run.result⟩ = (run.next / preset.SLOTS_PER_EPOCH).toNat := rfl
+  refine ⟨pq, by rw [epochBefore, epochAfter]; exact epochs.1, ?_, ?_⟩
+  · rw [result, before]
+    obtain ⟨_, crossed⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    · have low : run.cached.earliestConsolidationEpoch electra ≤
+          run.epoched.earliestConsolidationEpoch electra := (law pq crossed).1
+      exact UInt64.le_iff_toNat_le.mp low
+    · rw [same]
+      exact Nat.le_refl _
+  · rw [result, before, epochBefore, epochAfter]
+    obtain ⟨start, crossed⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    · -- The epoch reads the first epoch of the slot before, and the epoch moves on by one.
+      have first : (getCurrentEpoch run.cached).toNat = (s.slot / preset.SLOTS_PER_EPOCH).toNat :=
+        by rw [cached]; rfl
+      have charged : (run.epoched.earliestConsolidationEpoch electra).toNat ≤
+          max (run.cached.earliestConsolidationEpoch electra).toNat
+            ((getCurrentEpoch run.cached).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) +
+          epochCharge := (law pq crossed).2
+      rw [first] at charged
+      rw [epochs.2 start, Nat.zero_mul, Nat.add_sub_cancel_left, Nat.mul_one]
+      omega
+    · rw [same]
+      omega
+
+/-- From PQ, a block step charges the end of the queue at most `blockCharge`. -/
+theorem runCharged_block {epochCharge : Nat} {fork : Base.Fork} {s t : BeaconState preset fork}
+    {engine : ExecutionEngine preset fork} {signed : SignedBeaconBlock preset fork}
+    (pq : .pq ≤ fork) (ok : applySignedBlock config checks engine s signed true = .ok t) :
+    RunCharged epochCharge 1 ⟨fork, s⟩ ⟨fork, t⟩ := by
+  simp only [applySignedBlock, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+  obtain ⟨_, _, processed, processedOk, _, _, rfl⟩ := ok
+  have charged := consolidationCharged_processBlock pq processedOk
+  have epoch : epochOf ⟨fork, processed⟩ = epochOf ⟨fork, s⟩ := by
+    unfold epochOf getCurrentEpoch
+    rw [processBlock_slot processedOk]
+  refine ⟨pq, Nat.le_of_eq epoch.symm, ?_, ?_⟩ <;> rw [queueEnd_of_pq pq, queueEnd_of_pq pq]
+  · exact UInt64.le_iff_toNat_le.mp charged.1
+  · have bound := charged.2
+    rw [epoch]
+    show _ ≤ max _ ((getCurrentEpoch s).toNat + 1 + _) + 1 * blockCharge preset +
+      epochCharge * ((getCurrentEpoch s).toNat - (getCurrentEpoch s).toNat)
+    rw [Nat.sub_self, Nat.mul_zero, Nat.one_mul, Nat.add_zero]
+    exact bound
+
+/-- From a PQ state, a run charges the end of the queue at most `blockCharge` per block and
+`epochCharge` per elapsed epoch, past the later of its first value and the last first epoch. -/
+theorem Run.runCharged {epochCharge : Nat} (law : EpochCharged preset config checks epochCharge)
+    {x : ForkedBeaconState preset} (pq : .pq ≤ x.fork) :
+    {y : ForkedBeaconState preset} → (run : Run config checks x y) →
+      RunCharged epochCharge run.blocks x y
+  | _, .nil => .refl pq
+  | _, .snoc pre (.slot ok) => by
+    have head := Run.runCharged law pq pre
+    simpa [Run.blocks] using head.trans (runCharged_advanceSlotAcross law head.pq ok)
+  | _, .snoc pre (.block _ _ _ ok) => by
+    have head := Run.runCharged law pq pre
+    simpa [Run.blocks] using head.trans (runCharged_block head.pq ok)
+
+/-! ## The ceiling below `FAR_FUTURE_EPOCH` -/
+
+/-- The ceiling of a run: the later of the first queue end and the last first epoch, plus the
+charges. -/
+def runCeiling (epochCharge blocks : Nat) (x y : ForkedBeaconState preset) : Nat :=
+  max (queueEnd x) (epochOf y + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) +
+    blocks * blockCharge preset + epochCharge * (epochOf y - epochOf x)
+
+/-- A PQ run whose ceiling is a number strictly below `FAR_FUTURE_EPOCH` ends with a queue end
+below it.
+
+The ceiling must be strictly below FAR: a ceiling equal to FAR allows a booking that lands on FAR.
+-/
+theorem Run.earliestConsolidationEpoch_ne_far {epochCharge : Nat}
+    (law : EpochCharged preset config checks epochCharge) {fork : Base.Fork}
+    {a : ForkedBeaconState preset} {b : BeaconState preset fork} (pqa : .pq ≤ a.fork)
+    (pq : .pq ≤ fork) (run : Run config checks a ⟨fork, b⟩)
+    (below : runCeiling epochCharge run.blocks a ⟨fork, b⟩ < FAR_FUTURE_EPOCH.toNat) :
+    (b.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat ≤
+        runCeiling epochCharge run.blocks a ⟨fork, b⟩ ∧
+      b.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≠ FAR_FUTURE_EPOCH := by
+  have upper := (Run.runCharged law pqa run).upper
+  rw [queueEnd_of_pq pq] at upper
+  refine ⟨upper, fun far => ?_⟩
+  rw [far] at upper
+  unfold runCeiling at below
+  omega
+
+/-- Lane C's per-epoch bound, stated on numbers, gives the per-epoch interface. -/
+theorem EpochCharged.of_bound {charge : Nat}
+    (bound : ∀ {fork : Base.Fork} (electra : .pectra ≤ fork) {s t : BeaconState preset fork},
+      processEpoch config checks s = .ok t →
+      s.earliestConsolidationEpoch electra ≤ t.earliestConsolidationEpoch electra ∧
+        (t.earliestConsolidationEpoch electra).toNat ≤
+          max (s.earliestConsolidationEpoch electra).toNat
+            ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) + charge) :
+    EpochCharged preset config checks charge :=
+  fun pq _ _ computed => bound (Nat.le_trans (by decide) pq) computed
+
+/-! ## Controls: an anchor one booking below `FAR_FUTURE_EPOCH` -/
+
+/-- One booking from a queue end one below FAR lands exactly on FAR.
+
+The queue end is `2^64 - 2`, no churn is left, and the amount is one epoch of churn. -/
+theorem churnQueue_onto_far {first : UInt64} (early : first.toNat ≤ 2 ^ 64 - 2) :
+    churnQueue (FAR_FUTURE_EPOCH - 1) first (2 ^ 35) 0 (2 ^ 35) = .ok (FAR_FUTURE_EPOCH, 0) := by
+  have later : max (FAR_FUTURE_EPOCH - 1) first = FAR_FUTURE_EPOCH - 1 := by
+    apply UInt64.toNat_inj.mp
+    rw [UInt64.toNat_max]
+    have far : (FAR_FUTURE_EPOCH - 1).toNat = 2 ^ 64 - 2 := rfl
+    rw [far]
+    omega
+  simp only [churnQueue, later]
+  rfl
+
+/-- Control, on an arbitrary PQ state: an anchor whose queue end is one booking below FAR lets a
+single deposit or refill booking land on FAR.
+
+The state is arbitrary but for its queue end, `2^64 - 2`, its churn left, zero, and a current epoch
+whose first epoch is below FAR.
+
+The booking's amount and rate are one epoch of churn, `2^35`, above `MIN_ACTIVATION_BALANCE`. -/
+theorem moveToActiveValidator_onto_far {s : BeaconState preset fork} {electra : .pectra ≤ fork}
+    {index : ValidatorIndex} {v : Validator} {forkEpoch : Epoch}
+    (anchor : s.earliestConsolidationEpoch electra = FAR_FUTURE_EPOCH - 1)
+    (empty : s.consolidationBalanceToConsume electra = 0)
+    (early : (getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ 2 ^ 64 - 2)
+    (found : getValidator s index = .ok v) :
+    ∃ t, PqDeposits.moveToActiveValidator (2 ^ 35) s electra index (2 ^ 35) forkEpoch =
+        .ok (t, FAR_FUTURE_EPOCH) ∧ t.earliestConsolidationEpoch electra = FAR_FUTURE_EPOCH := by
+  obtain ⟨first, firstOk⟩ : ∃ first,
+      computeActivationExitEpoch preset (getCurrentEpoch s) = .ok first := by
+    refine ⟨⟨⟨(getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat, by omega⟩⟩, ?_⟩
+    rw [computeActivationExitEpoch_ok_iff]
+    exact ⟨by omega, rfl⟩
+  have firstValue := (computeActivationExitEpoch_ok_iff.mp firstOk).2
+  have queued := churnQueue_onto_far (first := first) (by omega)
+  have inside := (Array.getElem?_eq_some_iff.mp (getValidator_eq_ok_iff.mp found)).1
+  let booked : BeaconState preset fork := { s with
+    earliestConsolidationEpoch := fun _ => FAR_FUTURE_EPOCH
+    consolidationBalanceToConsume := fun _ => 0 }
+  have read : getValidator booked index = .ok v :=
+    (getValidator_of_validators_eq rfl index).trans found
+  refine ⟨booked.putValidator index.toNat inside { v with
+    activationEpoch := FAR_FUTURE_EPOCH
+    activationEligibilityEpoch :=
+      if PqDeposits.replaced v then forkEpoch else v.activationEligibilityEpoch }, ?_, rfl⟩
+  simp only [PqDeposits.moveToActiveValidator, liftArith, firstOk, anchor, empty, queued,
+    bind, Except.bind, Except.mapError, pure, Except.pure]
+  change (do
+      let entrant ← getValidator booked index
+      let entered ← booked.setValidator index { entrant with
+        activationEpoch := FAR_FUTURE_EPOCH
+        activationEligibilityEpoch :=
+          if PqDeposits.replaced entrant then forkEpoch else entrant.activationEligibilityEpoch }
+      pure (entered, FAR_FUTURE_EPOCH) : Except AccessorError _) = _
+  rw [read]
+  simp only [bind, Except.bind, setValidator_eq_setValidatorAt, BeaconState.setValidatorAt,
+    show index.toNat < booked.validators.data.size from inside, ↓reduceDIte, pure, Except.pure]
 
 end EthLib.Consensus
