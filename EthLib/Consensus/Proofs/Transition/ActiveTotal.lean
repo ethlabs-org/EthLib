@@ -1,0 +1,380 @@
+module
+
+public import EthLib.Consensus.Proofs.Transition.AttestingKept
+public import EthLib.Consensus.Proofs.Transition.AttesterRecordsEpoch
+public import EthLib.Consensus.Proofs.Transition.FfgStake
+import EthLib.Consensus.Proofs.Transition.ActiveKept
+import EthLib.Consensus.Proofs.Transition.BalanceNotRaised
+import EthLib.Consensus.Proofs.Transition.Invariants
+import EthLib.Consensus.Proofs.Transition.PendingDepositActivity
+import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
+import EthLib.Consensus.Proofs.Transition.Requests
+import EthLib.Consensus.Proofs.Transition.Totality.PqDepositCreditFrame
+
+/-!
+# Proofs: from PQ, the stages before the effective-balance updates keep the total active balance
+
+From PQ the total active balance sums the effective balances of the validators that attest now.
+
+Each stage before the effective-balance updates keeps the slot and who attests at the current epoch.
+
+It also keeps the effective balance of each validator that attests.
+
+The registry updates and the pending deposits write records, but none that changes who attests.
+
+A record they append starts after the current epoch.
+
+A record they end covered the current epoch and still does.
+
+The pending consolidations raise only a validator of the reserve, which does not attest.
+
+That is spec dd4341ea7.
+
+The records must name each validator at most once and follow activation, as `RecordsKept` says.
+-/
+
+@[expose] public section
+
+namespace EthLib.Consensus
+
+open Base Models AttestingKept
+
+variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureChecks}
+
+/-- From PQ, two states with the same attesters at the same epoch have the same total.
+
+Each attester must keep its effective balance. -/
+theorem getTotalActiveBalance_eq_of_attesting (pq : .pq ≤ fork) {s t : BeaconState preset fork}
+    (slot : t.slot = s.slot)
+    (attesting : ∀ i, isAttestingValidator t pq i (getCurrentEpoch s) =
+      isAttestingValidator s pq i (getCurrentEpoch s))
+    (effective : ∀ i, isAttestingValidator s pq i (getCurrentEpoch s) = true →
+      balanceAt t i.toNat = balanceAt s i.toNat) :
+    getTotalActiveBalance t = getTotalActiveBalance s := by
+  classical
+  have epoch : getCurrentEpoch t = getCurrentEpoch s := by simp only [getCurrentEpoch, slot]
+  unfold getTotalActiveBalance
+  rw [getActiveValidatorIndicesChecked_eq_ok_iff.mpr (.inl pq),
+    getActiveValidatorIndicesChecked_eq_ok_iff.mpr (.inl pq), epoch]
+  simp only [bind, Except.bind]
+  have members : ∀ i, i ∈ getActiveValidatorIndices t (getCurrentEpoch s) ↔
+      i ∈ getActiveValidatorIndices s (getCurrentEpoch s) := fun i => by
+    rw [mem_getActiveValidatorIndices_pq pq, mem_getActiveValidatorIndices_pq pq, attesting]
+  have sets : (getActiveValidatorIndices t (getCurrentEpoch s)).toFinset =
+      (getActiveValidatorIndices s (getCurrentEpoch s)).toFinset := by
+    ext i
+    simp only [List.mem_toFinset, members]
+  have sum : stake (fun i => balanceAt t i.toNat)
+        (getActiveValidatorIndices t (getCurrentEpoch s)).toFinset =
+      stake (fun i => balanceAt s i.toNat)
+        (getActiveValidatorIndices s (getCurrentEpoch s)).toFinset := by
+    rw [sets]
+    apply Finset.sum_congr rfl
+    intro i member
+    exact effective i ((mem_getActiveValidatorIndices_pq pq).mp (List.mem_toFinset.mp member))
+  have noneT : (getActiveValidatorIndices t (getCurrentEpoch s)).find?
+      (t.validators.data.size ≤ ·.toNat) = none := by
+    apply List.find?_eq_none.mpr
+    intro i member
+    have := lt_size_of_mem_getActiveValidatorIndices member
+    simp only [decide_eq_true_eq]
+    omega
+  have noneS : (getActiveValidatorIndices s (getCurrentEpoch s)).find?
+      (s.validators.data.size ≤ ·.toNat) = none := by
+    apply List.find?_eq_none.mpr
+    intro i member
+    have := lt_size_of_mem_getActiveValidatorIndices member
+    simp only [decide_eq_true_eq]
+    omega
+  simp only [getTotalBalance, noneT, noneS, sumMarked_markIndices_eq_stake, sum]
+
+/-- Two states agree on who attests at every epoch when they have the same records.
+
+Their validators must agree on every field but the effective balance. -/
+theorem isAttestingValidator_congr {pq : .pq ≤ fork} {s t : BeaconState preset fork}
+    (records' : t.attesterRecords = s.attesterRecords)
+    (view : ∀ p : Nat, (t.validators.data[p]?).map withoutEffective =
+      (s.validators.data[p]?).map withoutEffective) (index : ValidatorIndex) (epoch : Epoch) :
+    isAttestingValidator t pq index epoch = isAttestingValidator s pq index epoch := by
+  have active : isActiveAt t epoch index.toNat = isActiveAt s epoch index.toNat := by
+    have erased := congrArg (fun read => (read.map (isActiveValidator · epoch)).getD false)
+      (view index.toNat)
+    simpa [isActiveAt, isActiveValidator, Option.map_map, Function.comp_def] using erased
+  have same : records t pq = records s pq := by simp [records, records']
+  apply Bool.eq_iff_iff.mpr
+  rw [isAttestingValidator_iff, isAttestingValidator_iff, active]
+  simp only [RecordAt, same]
+
+/-- What a step keeps from PQ: the slot, who attests now, and the effective balance of each.
+
+The state it starts from must have kept records, 64-bit positions and an epoch before the end.
+
+It also keeps those three facts. -/
+private def Kept (pq : .pq ≤ fork) (s t : BeaconState preset fork) : Prop :=
+  RecordsKept s pq → s.RegistryIndexable → getCurrentEpoch s < FAR_FUTURE_EPOCH →
+    t.slot = s.slot ∧
+      (∀ i, isAttestingValidator t pq i (getCurrentEpoch s) =
+        isAttestingValidator s pq i (getCurrentEpoch s)) ∧
+      (∀ i, isAttestingValidator s pq i (getCurrentEpoch s) = true →
+        balanceAt t i.toNat = balanceAt s i.toNat) ∧
+      RecordsKept t pq ∧ t.RegistryIndexable
+
+private theorem Kept.refl {pq : .pq ≤ fork} (s : BeaconState preset fork) : Kept pq s s :=
+  fun holds indexable _ => ⟨rfl, fun _ => rfl, fun _ _ => rfl, holds, indexable⟩
+
+private theorem Kept.trans {pq : .pq ≤ fork} {s m t : BeaconState preset fork}
+    (one : Kept pq s m) (two : Kept pq m t) : Kept pq s t := by
+  intro holds indexable live
+  obtain ⟨slot1, att1, eff1, holds1, indexable1⟩ := one holds indexable live
+  have epoch : getCurrentEpoch m = getCurrentEpoch s := by simp only [getCurrentEpoch, slot1]
+  obtain ⟨slot2, att2, eff2, holds2, indexable2⟩ := two holds1 indexable1 (epoch ▸ live)
+  rw [epoch] at att2 eff2
+  refine ⟨slot2.trans slot1, fun i => (att2 i).trans (att1 i), fun i attesting => ?_,
+    holds2, indexable2⟩
+  exact (eff2 i ((att1 i).trans attesting)).trans (eff1 i attesting)
+
+/-- A step that keeps the records, the validators and the slot keeps everything. -/
+private theorem Kept.of_same {pq : .pq ≤ fork} {s t : BeaconState preset fork}
+    (records' : t.attesterRecords = s.attesterRecords) (validators : t.validators = s.validators)
+    (slot : t.slot = s.slot) : Kept pq s t := by
+  intro holds indexable _
+  refine ⟨slot, fun i => isAttestingValidator_congr records' (fun p => by rw [validators]) i _,
+    fun i _ => by simp only [balanceAt, validators], ?_, ?_⟩
+  · exact holds.of_same records' (.of_data (congrArg (·.data) validators))
+  · unfold BeaconState.RegistryIndexable at indexable ⊢
+    rw [validators]
+    exact indexable
+
+/-- The frozen raise writes only a validator of the reserve, so no validator that attests. -/
+private theorem frozen_kept {pq : .pq ≤ fork} {s t : BeaconState preset fork}
+    {index : ValidatorIndex} {amount : Gwei}
+    (computed : increaseFrozenEffectiveBalance s pq index amount = .ok t) :
+    t.attesterRecords = s.attesterRecords ∧ t.slot = s.slot ∧
+      (∀ p : Nat, (t.validators.data[p]?).map withoutEffective =
+        (s.validators.data[p]?).map withoutEffective) ∧
+      ∀ i, isAttestingValidator s pq i (getCurrentEpoch s) = true →
+        balanceAt t i.toNat = balanceAt s i.toNat := by
+  unfold increaseFrozenEffectiveBalance at computed
+  obtain ⟨v, found, computed⟩ := bind_ok_iff.mp computed
+  split at computed
+  · cases computed
+    exact ⟨rfl, rfl, fun _ => rfl, fun _ _ => rfl⟩
+  rename_i reserve
+  split at computed
+  · cases computed
+    exact ⟨rfl, rfl, fun _ => rfl, fun _ _ => rfl⟩
+  obtain ⟨_, -, set⟩ := bind_ok_iff.mp computed
+  have read := getValidator_eq_ok_iff.mp found
+  obtain ⟨inside, rfl⟩ := setValidator_ok set
+  -- The target is in the reserve, so it does not attest.
+  have notAttesting : isAttestingValidator s pq index (getCurrentEpoch s) = false := by
+    simp only [Bool.not_eq_true', Bool.not_eq_false] at reserve
+    unfold isReserveValidator at reserve
+    rw [read] at reserve
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at reserve
+    exact reserve.2
+  refine ⟨rfl, rfl, fun p => ?_, fun i attesting => ?_⟩
+  · by_cases at_ : p = index.toNat
+    · subst at_
+      simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+        Array.getElem?_set_self inside, read, Option.map_some]
+    · simp [BeaconState.putValidator, Ne.symm at_]
+  · have other : i.toNat ≠ index.toNat := by
+      intro same
+      have : i = index := UInt64.toNat_inj.mp same
+      subst this
+      rw [notAttesting] at attesting
+      cases attesting
+    simp [balanceAt, BeaconState.putValidator, Ne.symm other]
+
+/-- From PQ, the pending consolidations keep who attests and the effective balance of each. -/
+private theorem pendingConsolidations_kept {pq : .pq ≤ fork} {electra : .pectra ≤ fork}
+    {s t : BeaconState preset fork}
+    (computed : processPendingConsolidations s electra = .ok t) :
+    t.attesterRecords = s.attesterRecords ∧ t.slot = s.slot ∧
+      (∀ p : Nat, (t.validators.data[p]?).map withoutEffective =
+        (s.validators.data[p]?).map withoutEffective) ∧
+      ∀ i, isAttestingValidator s pq i (getCurrentEpoch s) = true →
+        balanceAt t i.toNat = balanceAt s i.toNat := by
+  let R (a b : BeaconState preset fork) : Prop :=
+    b.attesterRecords = a.attesterRecords ∧ b.slot = a.slot ∧
+      (∀ p : Nat, (b.validators.data[p]?).map withoutEffective =
+        (a.validators.data[p]?).map withoutEffective) ∧
+      ∀ i, isAttestingValidator a pq i (getCurrentEpoch a) = true →
+        balanceAt b i.toNat = balanceAt a i.toNat
+  have refl : ∀ a, R a a := fun _ => ⟨rfl, rfl, fun _ => rfl, fun _ _ => rfl⟩
+  have trans : ∀ {a b c}, R a b → R b c → R a c := by
+    intro a b c one two
+    refine ⟨two.1.trans one.1, two.2.1.trans one.2.1,
+      fun p => (two.2.2.1 p).trans (one.2.2.1 p), fun i attesting => ?_⟩
+    have epoch : getCurrentEpoch b = getCurrentEpoch a := by
+      simp only [getCurrentEpoch, one.2.1]
+    have attestingB : isAttestingValidator b pq i (getCurrentEpoch b) = true := by
+      rw [epoch, isAttestingValidator_congr one.1 one.2.2.1]
+      exact attesting
+    exact (two.2.2.2 i attestingB).trans (one.2.2.2 i attesting)
+  have pass : ∀ {next : Epoch} {list : List PendingConsolidation} {a : BeaconState preset fork}
+      {result}, passPendingConsolidations next a list = .ok result → R a result.1 :=
+    fun ok => (passPendingConsolidations_of R refl trans (fun _ => True)
+      (fun _ _ _ lowered raised => by
+        obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp lowered
+        obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
+        exact refl _)
+      (fun _ _ frozen => frozen_kept (pq := pq) frozen)
+      (fun _ _ => trivial) ok).2
+  unfold processPendingConsolidations at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  repeat' (split at computed <;> try cases computed)
+  exact pass ‹_›
+
+/-- From PQ, every epoch stage before the effective-balance updates keeps what `Kept` keeps. -/
+private theorem edge_kept (pq : .pq ≤ fork) {stage : EpochStage} {s t : BeaconState preset fork}
+    (edge : EpochStage.Edge config checks stage s t)
+    (member : stage ∈ EpochStage.stagesBefore .effectiveBalances) : Kept pq s t := by
+  have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
+  have notUpdates : stage ≠ .effectiveBalances := by
+    rintro rfl
+    exact absurd member (by decide)
+  by_cases registry : stage = .registry
+  · subst registry
+    have computed : processRegistryUpdates config s = .ok t := edge
+    intro holds indexable live
+    obtain ⟨unique, follow, -, slot⟩ := processRegistryUpdates_follow pq (holds.1 pq) holds.2
+      indexable live computed
+    have active := (stepKeeps_processRegistryUpdates computed).2.2 (getCurrentEpoch s)
+      (getCurrentEpoch_le_activityFixedEpoch s)
+    refine ⟨slot, fun i => ?_, fun i attesting => ?_, ⟨fun _ => unique, follow⟩,
+      (edge.frame nofun).registryIndexable indexable⟩
+    · apply Bool.eq_iff_iff.mpr
+      rw [isAttestingValidator_iff, isAttestingValidator_iff, active]
+      by_cases act : isActiveAt s (getCurrentEpoch s) i.toNat = true
+      case neg => simp [act]
+      simp only [act, and_true]
+      obtain ⟨v, read, activeV⟩ := isActiveAt_eq_true_iff.mp act
+      have exits : getCurrentEpoch s < v.exitEpoch := by
+        simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at activeV
+        exact activeV.2
+      obtain ⟨pruned, prunedOk, -, covers⟩ := registry_recordAt pq computed holds.2
+        (Nat.le_add_right _ _) live
+      obtain ⟨-, -, -, -, prunedValidators⟩ := pruneAttesterRecords_records prunedOk
+      exact (covers i).trans (prune_recordAt holds.1 prunedOk (getPreviousEpoch_le s) read exits)
+    · obtain ⟨-, active'⟩ := (isAttestingValidator_iff.mp attesting)
+      obtain ⟨v, read, -⟩ := isActiveAt_eq_true_iff.mp active'
+      obtain ⟨w, read', -, same, -⟩ := (processRegistryUpdates_kept computed).1 i.toNat v read
+      simp only [balanceAt, read, read', Option.map_some, Option.getD_some, same]
+  by_cases deposits : stage = .pendingDeposits
+  · subst deposits
+    have computed : processPendingDepositsAtFork config checks s electra = .ok t := by
+      simpa only [EpochStage.Edge, electra, ↓reduceDIte] using edge
+    have unfolded := computed
+    unfold processPendingDepositsAtFork at unfolded
+    rw [dite_eq_left pq] at unfolded
+    intro holds indexable live
+    obtain ⟨slot, agreeAt⟩ := pendingDeposits_agree pq (epoch := getCurrentEpoch s) live computed
+    have agree := agreeAt (Nat.le_add_right _ _)
+    -- The deposits keep activity at the current epoch, at every position.
+    have active : t.slot = s.slot ∧ ∀ p, isActiveAt t (getCurrentEpoch s) p =
+        isActiveAt s (getCurrentEpoch s) p := by
+      refine processPendingDeposits_of
+        (fun a b : BeaconState preset fork => b.slot = a.slot ∧
+          ∀ p, isActiveAt b (getCurrentEpoch a) p = isActiveAt a (getCurrentEpoch a) p)
+        (fun _ => ⟨rfl, fun _ => rfl⟩) (fun {a b _} one two => ?_) (fun step => ?_)
+        (fun _ _ _ => ⟨rfl, fun _ => rfl⟩) unfolded
+      · have epoch : getCurrentEpoch b = getCurrentEpoch a := by
+          simp only [getCurrentEpoch, one.1]
+        exact ⟨two.1.trans one.1, fun p => by rw [← epoch, two.2 p, epoch, one.2 p]⟩
+      · obtain ⟨slot', same⟩ := applyPendingDepositPq_forkActiveAt step
+        refine ⟨slot', fun p => ?_⟩
+        have := same p
+        simpa only [isActiveAtFork, isActiveAt, isActiveValidatorAtFork] using this
+    -- The deposits keep the effective balance at each position of the registry.
+    have effective : ∀ (p : Nat) w, s.validators.data[p]? = some w →
+        ∃ v, t.validators.data[p]? = some v ∧ v.effectiveBalance = w.effectiveBalance := by
+      refine processPendingDeposits_of
+        (fun a b : BeaconState preset fork => ∀ (p : Nat) w, a.validators.data[p]? = some w →
+          ∃ v, b.validators.data[p]? = some v ∧ v.effectiveBalance = w.effectiveBalance)
+        (fun _ _ w found => ⟨w, found, rfl⟩) (fun one two p w found => ?_)
+        (fun step => applyPendingDepositPq_effectiveBalance_at step)
+        (fun _ _ _ _ w found => ⟨w, found, rfl⟩) unfolded
+      obtain ⟨u, read, same⟩ := one p w found
+      obtain ⟨v, read', same'⟩ := two p u read
+      exact ⟨v, read', same'.trans same⟩
+    -- The deposits keep the records unique and following activation.
+    have follows : AttesterRecords.Unique (records t pq) ∧ RecordsFollowActivation t pq := by
+      refine (processPendingDeposits_of
+        (fun a b : BeaconState preset fork => AttesterRecords.Unique (records a pq) →
+          RecordsFollowActivation a pq →
+            AttesterRecords.Unique (records b pq) ∧ RecordsFollowActivation b pq)
+        (fun _ unique follow => ⟨unique, follow⟩)
+        (fun one two unique follow => two (one unique follow).1 (one unique follow).2)
+        (fun step unique follow => by
+          obtain ⟨u, f, -, -⟩ := applyPendingDepositPq_follow unique follow step
+          exact ⟨u, f⟩)
+        (fun _ _ _ unique follow => ⟨unique, follow⟩) unfolded) (holds.1 pq) holds.2
+    refine ⟨slot, fun i => ?_, fun i attesting => ?_, ⟨fun _ => follows.1, follows.2⟩,
+      (edge.frame nofun).registryIndexable indexable⟩
+    · apply Bool.eq_iff_iff.mpr
+      rw [isAttestingValidator_iff, isAttestingValidator_iff, active.2]
+      simp only [RecordAt]
+      rw [← agree.covers_iff i]
+    · obtain ⟨-, active'⟩ := (isAttestingValidator_iff.mp attesting)
+      obtain ⟨w, read, -⟩ := isActiveAt_eq_true_iff.mp active'
+      obtain ⟨v, read', same⟩ := effective i.toNat w read
+      simp only [balanceAt, read, read', Option.map_some, Option.getD_some, same]
+  by_cases consolidations : stage = .pendingConsolidations
+  · subst consolidations
+    simp only [EpochStage.Edge, electra, ↓reduceDIte] at edge
+    obtain ⟨records', slot, view, effective⟩ := pendingConsolidations_kept (pq := pq) edge
+    intro holds indexable _
+    refine ⟨slot, fun i => isAttestingValidator_congr records' view i _, effective, ?_, ?_⟩
+    · refine holds.of_same records' fun p v found => ?_
+      have erased := view p
+      rw [found] at erased
+      cases read : t.validators.data[p]? with
+      | none => simp [read] at erased
+      | some w =>
+        simp only [read, Option.map_some, Option.some.injEq] at erased
+        exact ⟨w, rfl, fun far => by
+          simpa [withoutEffective, far] using (congrArg Validator.activationEpoch erased).symm⟩
+    · have kept := (processPendingConsolidations_kept edge).1
+      unfold BeaconState.RegistryIndexable at indexable ⊢
+      rw [kept.size_eq]
+      exact indexable
+  -- Every other stage keeps the records, the validators and the slot.
+  obtain ⟨records', slot⟩ := AttestingKept.EpochStage.Edge.attesterRecords edge
+    ⟨registry, deposits⟩
+  exact .of_same records' (edge.validators_eq ⟨registry, deposits, notUpdates,
+    fun _ => consolidations⟩) slot
+
+/-- From PQ, the epoch stages before the effective-balance updates keep the total active balance.
+
+The attesting set at the current epoch and the effective balance of each of its validators stay.
+
+The records must be kept, and every position must fit 64 bits.
+
+The epoch must be before the far future, as at the start of each epoch of a run. -/
+theorem EpochTrace.totalActive_eq_of_pq {pq : .pq ≤ fork} {stages : List EpochStage}
+    {s t : BeaconState preset fork}
+    (holds : RecordsKept s pq) (indexable : s.RegistryIndexable)
+    (live : getCurrentEpoch s < FAR_FUTURE_EPOCH)
+    (before : stages <+: EpochStage.stagesBefore .effectiveBalances)
+    (trace : EpochTrace (EpochStage.action config checks) stages s t) :
+    getTotalActiveBalance t = getTotalActiveBalance s := by
+  have kept := trace.transport (Kept pq) Kept.refl (fun one two => one.trans two)
+    fun k member _ _ computed =>
+      edge_kept pq (EpochStage.action_cases.mp computed) (before.subset member)
+  obtain ⟨slot, attesting, effective, -, -⟩ := kept holds indexable live
+  exact getTotalActiveBalance_eq_of_attesting pq slot attesting effective
+
+/-- From PQ, an epoch reaches its effective-balance updates with the total of its start. -/
+theorem processEpoch_totalActive_before_updates {pq : .pq ≤ fork} {s t : BeaconState preset fork}
+    (holds : RecordsKept s pq) (indexable : s.RegistryIndexable)
+    (live : getCurrentEpoch s < FAR_FUTURE_EPOCH)
+    (computed : processEpoch config checks s = .ok t) :
+    ∃ before, EpochTrace (EpochStage.action config checks)
+        (EpochStage.stagesBefore .effectiveBalances) s before ∧
+      getTotalActiveBalance before = getTotalActiveBalance s := by
+  obtain ⟨before, -, head, -, -⟩ := processEpoch_cut .effectiveBalances computed
+  exact ⟨before, head, head.totalActive_eq_of_pq holds indexable live (List.prefix_refl _)⟩
+
+end EthLib.Consensus

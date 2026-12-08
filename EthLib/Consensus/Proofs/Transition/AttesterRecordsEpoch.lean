@@ -165,105 +165,108 @@ theorem ActivityStep.of_processPendingConsolidations {s t : BeaconState preset f
 /-! ## The stages of an epoch -/
 
 /-- Every epoch stage but four keeps the attester records, the registry and the slot. -/
-private theorem EpochStage.Edge.attesterRecords {config : Config} {checks : SignatureChecks}
+theorem EpochStage.Edge.attesterRecords {config : Config} {checks : SignatureChecks}
     {stage : EpochStage} {s t : BeaconState preset fork}
     (edge : EpochStage.Edge config checks stage s t)
     (other : stage ≠ .registry ∧ stage ≠ .pendingDeposits ∧ stage ≠ .pendingConsolidations ∧
       stage ≠ .effectiveBalances) :
-    t.attesterRecords = s.attesterRecords ∧ t.validators = s.validators ∧ t.slot = s.slot := by
+    t.attesterRecords = s.attesterRecords ∧ t.validators = s.validators ∧ t.slot = s.slot ∧
+      t.earliestConsolidationEpoch = s.earliestConsolidationEpoch := by
   cases stage <;> simp only [EpochStage.Edge] at edge
   case justification =>
     obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok edge
-    · exact ⟨rfl, rfl, rfl⟩
+    · exact ⟨rfl, rfl, rfl, rfl⟩
     · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
       rw [← rest]
-      exact ⟨rfl, rfl, rfl⟩
+      exact ⟨rfl, rfl, rfl, rfl⟩
   case inactivity =>
     split at edge
     · rw [processInactivityUpdates_frame edge]
-      exact ⟨rfl, rfl, rfl⟩
-    · exact edge ▸ ⟨rfl, rfl, rfl⟩
+      exact ⟨rfl, rfl, rfl, rfl⟩
+    · exact edge ▸ ⟨rfl, rfl, rfl, rfl⟩
   case rewards =>
     rw [processRewardsAndPenalties_frame edge]
-    exact ⟨rfl, rfl, rfl⟩
+    exact ⟨rfl, rfl, rfl, rfl⟩
   case reserveRewards =>
     split at edge
     · exact processReserveRewards_rel
         (fun a b => b.attesterRecords = a.attesterRecords ∧ b.validators = a.validators ∧
-          b.slot = a.slot)
-        (fun _ => ⟨rfl, rfl, rfl⟩)
-        (fun one two => ⟨two.1.trans one.1, two.2.1.trans one.2.1, two.2.2.trans one.2.2⟩)
-        (fun ok => by obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp ok; exact ⟨rfl, rfl, rfl⟩)
+          b.slot = a.slot ∧ b.earliestConsolidationEpoch = a.earliestConsolidationEpoch)
+        (fun _ => ⟨rfl, rfl, rfl, rfl⟩)
+        (fun one two => ⟨two.1.trans one.1, two.2.1.trans one.2.1, two.2.2.1.trans one.2.2.1,
+          two.2.2.2.trans one.2.2.2⟩)
+        (fun ok => by
+          obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp ok; exact ⟨rfl, rfl, rfl, rfl⟩)
         edge
-    · exact edge ▸ ⟨rfl, rfl, rfl⟩
+    · exact edge ▸ ⟨rfl, rfl, rfl, rfl⟩
   case slashings =>
     rw [processSlashings_frame edge]
-    exact ⟨rfl, rfl, rfl⟩
+    exact ⟨rfl, rfl, rfl, rfl⟩
   case eth1Reset =>
     split at edge
     · rw [processEth1DataReset_frame edge]
-      exact ⟨rfl, rfl, rfl⟩
-    · exact edge ▸ ⟨rfl, rfl, rfl⟩
+      exact ⟨rfl, rfl, rfl, rfl⟩
+    · exact edge ▸ ⟨rfl, rfl, rfl, rfl⟩
   case payments =>
     split at edge
     · rw [processBuilderPendingPayments_eq edge]
-      exact ⟨rfl, rfl, rfl⟩
-    · exact edge ▸ ⟨rfl, rfl, rfl⟩
+      exact ⟨rfl, rfl, rfl, rfl⟩
+    · exact edge ▸ ⟨rfl, rfl, rfl, rfl⟩
   case slashingsReset =>
     obtain ⟨_, _, _, _, rfl⟩ := processSlashingsReset_eq edge
-    exact ⟨rfl, rfl, rfl⟩
+    exact ⟨rfl, rfl, rfl, rfl⟩
   case randaoReset =>
     obtain ⟨_, _, _, _, _, _, rfl⟩ := processRandaoMixesReset_eq edge
-    exact ⟨rfl, rfl, rfl⟩
+    exact ⟨rfl, rfl, rfl, rfl⟩
   case history =>
     split at edge
     · unfold processHistoricalSummariesUpdate at edge
       simp only [bind, Except.bind, pure, Except.pure] at edge
       repeat' (split at edge <;> try cases edge)
-      all_goals exact ⟨rfl, rfl, rfl⟩
+      all_goals exact ⟨rfl, rfl, rfl, rfl⟩
     · unfold processHistoricalRootsUpdate at edge
       simp only [bind_ok_iff, liftAccessor_ok] at edge
       obtain ⟨_, _, edge⟩ := edge
       split at edge
       · simp only [bind_ok_iff, liftSsz_ok, pure, Except.pure, Except.ok.injEq] at edge
         obtain ⟨_, _, _, _, rfl⟩ := edge
-        exact ⟨rfl, rfl, rfl⟩
-      · cases edge; exact ⟨rfl, rfl, rfl⟩
+        exact ⟨rfl, rfl, rfl, rfl⟩
+      · cases edge; exact ⟨rfl, rfl, rfl, rfl⟩
   case participation =>
     split at edge
     · subst edge
-      exact ⟨rfl, rfl, rfl⟩
+      exact ⟨rfl, rfl, rfl, rfl⟩
     · rename_i early
       obtain ⟨u, computed, _, _, restored⟩ :=
         processParticipationRecordUpdates_eq (state := s) (Nat.lt_of_not_le early)
       obtain rfl := Except.ok.inj (computed.symm.trans edge)
       exact ⟨congrArg (·.attesterRecords) restored, congrArg (·.validators) restored,
-        congrArg (·.slot) restored⟩
+        congrArg (·.slot) restored, congrArg (·.earliestConsolidationEpoch) restored⟩
   case syncCommittees =>
     split at edge
     · unfold processSyncCommitteeUpdates at edge
       simp only [bind, Except.bind, pure, Except.pure] at edge
       repeat' (split at edge <;> try cases edge)
-      all_goals exact ⟨rfl, rfl, rfl⟩
-    · exact edge ▸ ⟨rfl, rfl, rfl⟩
+      all_goals exact ⟨rfl, rfl, rfl, rfl⟩
+    · exact edge ▸ ⟨rfl, rfl, rfl, rfl⟩
   case proposerLookahead =>
     split at edge
     · simp only [processProposerLookahead, bind_ok_iff, pure, Except.pure,
         Except.ok.injEq] at edge
       obtain ⟨_, _, _, _, rfl⟩ := edge
-      exact ⟨rfl, rfl, rfl⟩
-    · exact edge ▸ ⟨rfl, rfl, rfl⟩
+      exact ⟨rfl, rfl, rfl, rfl⟩
+    · exact edge ▸ ⟨rfl, rfl, rfl, rfl⟩
   case ptcWindow =>
     split at edge
     · simp only [processPtcWindow, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at edge
       obtain ⟨_, _, _, _, rfl⟩ := edge
-      exact ⟨rfl, rfl, rfl⟩
-    · exact edge ▸ ⟨rfl, rfl, rfl⟩
+      exact ⟨rfl, rfl, rfl, rfl⟩
+    · exact edge ▸ ⟨rfl, rfl, rfl, rfl⟩
   case preregistrationExpiry =>
     split at edge
     · subst edge
-      exact ⟨rfl, rfl, rfl⟩
-    · exact edge ▸ ⟨rfl, rfl, rfl⟩
+      exact ⟨rfl, rfl, rfl, rfl⟩
+    · exact edge ▸ ⟨rfl, rfl, rfl, rfl⟩
   all_goals simp at other
 
 /-- The update of the effective balances keeps the records and every activation epoch. -/
@@ -295,7 +298,7 @@ theorem EpochStage.Edge.activityStep {config : Config} {checks : SignatureChecks
     split at edge
     · exact ActivityStep.of_processPendingConsolidations edge
     · exact edge ▸ .refl _
-  obtain ⟨records, validators, slot⟩ :=
+  obtain ⟨records, validators, slot, -⟩ :=
     edge.attesterRecords ⟨other.1, other.2, consolidations, balances⟩
   exact ⟨records, slot, .of_data (congrArg (·.data) validators)⟩
 
@@ -345,7 +348,8 @@ theorem processEpoch_follow {config : Config} {checks : SignatureChecks}
       (by
         intro a b c one two
         exact ⟨two.1.trans one.1, two.2.1.trans one.2.1, two.2.2.trans one.2.2⟩)
-      (fun k member a b ok => (EpochStage.action_cases.mp ok).attesterRecords ?_)
+      (fun k member a b ok =>
+        ((EpochStage.action_cases.mp ok).attesterRecords ?_).imp_right (·.imp_right (·.1)))
     rw [stagesBefore] at member
     simp only [List.mem_cons, List.not_mem_nil, or_false] at member
     rcases member with rfl | rfl | rfl | rfl <;> decide

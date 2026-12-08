@@ -478,7 +478,7 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
       settled.balances = consolidated.balances := by
     have edge := EpochStage.action_cases.mp paidOk
     have later := sameBalancesRegistryScores_between between
-    exact ⟨later.2.1.trans (edge.validators_eq ⟨nofun, nofun, nofun⟩),
+    exact ⟨later.2.1.trans (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩),
       later.1.trans (edge.balances_eq ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩)⟩
   have keptAll : ValidatorsKept reserved deposited :=
     registryKept.trans <|

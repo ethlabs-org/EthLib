@@ -660,7 +660,7 @@ private theorem pqKeep_epochStage {f : Fork} {k : EpochStage} {s t : BeaconState
     obtain ⟨_, found, _, _, _, _, set⟩ := computed
     exact .setFields (getValidatorAt_eq_ok_iff.mp found) set rfl rfl rfl
   all_goals
-    exact .of_data (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun⟩))
+    exact .of_data (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩))
 
 private theorem pqKeep_processEpoch {f : Fork} {s t : BeaconState preset f} (pq : .pq ≤ f)
     (computed : processEpoch config checks s = .ok t) : PqKeep config s t := by
