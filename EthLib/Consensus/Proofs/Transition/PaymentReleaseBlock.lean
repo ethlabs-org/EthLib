@@ -107,25 +107,45 @@ private theorem parentPayload_release {gloas : .glamsterdam ≤ fork}
   have older := latestBlockHeader_slot_lt_of_processBlockHeader parentOk headedOk
   have parentHeader : parented.latestBlockHeader = state.latestBlockHeader :=
     (payloadInputs_processParentExecutionPayload parentOk).latestBlockHeader
+  have tail : ∀ settled, settleParentPayment state gloas = .ok settled →
+      PaymentFields settled parented → ∃ released : List Slot,
+        PaymentRelease state parented gloas released ∧
+        (∀ slot ∈ released, ¬ PaymentOpen after gloas slot) ∧
+        released.Sublist [state.latestBlockHeader.slot] := by
+    intro settled settledOk kept
+    have settledHeader : settled.latestBlockHeader = state.latestBlockHeader := by
+      have same := congrArg BeaconState.latestBlockHeader (settleParentPayment_eq settledOk)
+      exact same
+    obtain ⟨released, release, sub, -, closed⟩ := settleParentPayment_release older fresh bidAt
+      settledOk
+    have closes := closed_of_fields release (fun paid member => by
+      rw [List.mem_singleton.mp (sub.subset member)]
+      exact closed) kept headedOk
+    exact ⟨released, release.of_fields_after kept (by rw [parentHeader, settledHeader]), closes,
+      sub⟩
+  -- A full parent settles the payment, and its requests keep the fields of the payments.
   rcases processParentExecutionPayload_ok parentOk with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, parentedEq⟩
+    ⟨-, -, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk,
+      consolidationsOk, buildersOk, exitsOk, -, -, parentedEq⟩ | ⟨-, pq, applied⟩
   · exact ⟨[], .refl _ gloas, nofun, List.nil_sublist _⟩
-  have settledHeader : settled.latestBlockHeader = state.latestBlockHeader := by
-    have same := congrArg BeaconState.latestBlockHeader (settleParentPayment_eq settledOk)
-    exact same
-  obtain ⟨released, release, sub, -, closed⟩ := settleParentPayment_release older fresh bidAt
-    settledOk
-  have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
-  obtain ⟨slot, payments, withdrawals, bid⟩ := builderRequests_paymentFields buildersOk exitsOk
-  have kept : PaymentFields settled parented :=
-    ((PaymentFields.of_frame frame).trans ⟨slot, payments, withdrawals, bid⟩).trans
-      (by rw [parentedEq]; exact ⟨rfl, rfl, rfl, rfl⟩)
-  have closes := closed_of_fields release (fun paid member => by
-    rw [List.mem_singleton.mp (sub.subset member)]
-    exact closed) kept headedOk
-  exact ⟨released, release.of_fields_after kept (by rw [parentHeader, settledHeader]), closes,
-    sub⟩
+  · have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
+    obtain ⟨slot, payments, withdrawals, bid⟩ := builderRequests_paymentFields buildersOk exitsOk
+    exact tail settled settledOk (((PaymentFields.of_frame frame).trans
+      ⟨slot, payments, withdrawals, bid⟩).trans (by rw [parentedEq]; exact ⟨rfl, rfl, rfl, rfl⟩))
+  · obtain ⟨settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk,
+      consolidationsOk, buildersOk, exitsOk, preregisteredOk, requestedOk, -, parentedEq⟩ :=
+      applyParentExecutionPayload_ok_of_pq pq applied
+    have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
+    obtain ⟨slot, payments, withdrawals, bid⟩ := builderRequests_paymentFields buildersOk exitsOk
+    -- From PQ the preregistrations and the voluntary exits keep the fields of the payments.
+    have pqFrame := (BuilderFrame.foldlM
+      (fun _ _ _ ok => builderFrame_processValidatorPreregistrationRequest ok)
+      preregisteredOk).trans
+      (BuilderFrame.foldlM (fun _ _ _ ok => builderFrame_processVoluntaryExitRequest ok)
+        requestedOk)
+    exact tail settled settledOk ((((PaymentFields.of_frame frame).trans
+      ⟨slot, payments, withdrawals, bid⟩).trans (PaymentFields.of_frame pqFrame)).trans
+      (by rw [parentedEq]; exact ⟨rfl, rfl, rfl, rfl⟩))
 
 /-- From Gloas, the parent payload and the header of a block release at most the parent payment.
 
