@@ -1217,3 +1217,33 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
 - **Callers:** not ported, and no reader is claimed green.
   FirstDrop, Whistleblower, Baseline and BalanceBounds are to move to `_of_lt`, and Keys:381 and Keys:472 to the new forms.
   Ceiling and IntervalBounds go to b306.
+
+## The Apriori ledger reads the attesting set
+
+- **Declarations:** in `Proofs/DirectSafety/Apriori`:
+  - `initial_active_sum_le`, `initial_active_slack_le` and `initial_unslashed_debit_le` in `Contracts/Ledger`;
+  - `NewCohortCuts.slack_penalty_bounds` in `Contracts/Cohorts`;
+  - `initialOwnership_exists` in `Reserved/Operations` and `reservedFrame_initial` in `Common`;
+  - `producer_le_cohort` in `Penalties`.
+- **Before:** a carrier of keys active at `x` fits the sum over the active indices of `x`, with no premise on records.
+- **After:** each takes the guarded `atPq : .pq ≤ x.fork → …`: from PQ each carried key attests, `isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true`.
+  For `initialOwnership_exists` and `reservedFrame_initial` the guard covers every key active at `x`.
+  The three Ledger theorems, `slack_penalty_bounds` and `producer_le_cohort` also take `records : x.state.AttesterRecordsUnique`, which is vacuous before PQ.
+  The run-level callers discharge it from `Invariant.records`.
+- **Reason:** from PQ the active indices read the attester records, so their membership is attesting and their order needs unique records.
+  A reserve validator is active by its epochs but does not attest, so it is in the carrier but not in the indices.
+  This is read from the definitions; there is no kernel-checked control.
+- **Callers:** every caller is before Gloas and passes `absurd` for `atPq`.
+  These are `Contracts/Cohorts` `source_resource_budgets`, `Penalties` `anchor_floor_core`, `Producers:430` and `:494`, and `SlotReplay:962`.
+  `Common:641`, `Penalties:699` and `anchor_floor_core` pass `records` before PQ by `attesterRecordsUnique_of_lt`.
+
+## A departure charge needs a run that does not cross into PQ
+
+- **Declarations:** `Stop.charge_cutoff` and `Stop.inactive_charge_cutoff` in `Proofs/DirectSafety/Apriori/Contracts/Ledger`.
+- **Before:** the charged exit epoch of a stop is the exit epoch of its validator at the end of the run.
+- **After:** each takes `noCrossing : y.fork < .pq ∨ .pq ≤ x.fork`.
+  A run that stays before PQ keeps each assigned exit by `Run.registryLifecycle`, and a run inside PQ by `Run.registryLifecycle_of_pq`.
+- **Reason:** the upgrade to PQ lowers an assigned exit after the fork epoch to the fork epoch (`upgradePqValidator`).
+  For a charge at an exit `E` with `PQ_FORK_EPOCH < E` and cutoff `PQ_FORK_EPOCH`, the endpoint is within the cutoff but the charge is not.
+  This is read from the definitions; there is no kernel-checked control.
+- **Callers:** `Penalties:1805`, `Contracts/Cohorts:1596` and `Assembly:243` pass the left disjunct before Gloas.
