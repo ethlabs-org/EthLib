@@ -342,6 +342,7 @@ public import EthLib.Consensus.Proofs.Transition.PqDeposits
 public import EthLib.Consensus.Proofs.Transition.PqExitRequests
 public import EthLib.Consensus.Proofs.Transition.PqRanking
 public import EthLib.Consensus.Proofs.Transition.PqRegistrations
+public import EthLib.Consensus.Proofs.Transition.PqRegistryWithdrawable
 public import EthLib.Consensus.Proofs.Transition.PqReserveExit
 public import EthLib.Consensus.Proofs.Transition.PqSeatWrites
 public import EthLib.Consensus.Proofs.Transition.PqUnqueuedExit
