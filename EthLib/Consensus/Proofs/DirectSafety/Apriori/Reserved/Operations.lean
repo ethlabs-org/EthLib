@@ -2549,13 +2549,13 @@ theorem deposit_prefix_facts {fork : Fork} {s t : BeaconState preset fork}
     (delay : ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
       v.exitEpoch ≠ FAR_FUTURE_EPOCH →
         v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
-          v.withdrawableEpoch.toNat) :
+          v.withdrawableEpoch.toNat ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)) :
     t.slot = s.slot ∧
       PendingConsolidationsOrdered config (getCurrentEpoch t).toNat t ∧ ExitsOrdered t ∧
         ∀ (i : Nat) (v : Validator), t.validators.data[i]? = some v →
           v.exitEpoch ≠ FAR_FUTURE_EPOCH →
             v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
-              v.withdrawableEpoch.toNat := by
+              v.withdrawableEpoch.toNat ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v) := by
   let schedule : List EpochStage :=
     [.justification, .inactivity, .rewards, .registry, .slashings, .eth1Reset]
   let Q (rest : List EpochStage) (u : BeaconState preset fork) :=
@@ -2564,7 +2564,7 @@ theorem deposit_prefix_facts {fork : Fork} {s t : BeaconState preset fork}
         ∀ (i : Nat) (v : Validator), u.validators.data[i]? = some v →
           v.exitEpoch ≠ FAR_FUTURE_EPOCH →
             v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
-              v.withdrawableEpoch.toNat
+              v.withdrawableEpoch.toNat ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)
   have start : Q schedule s := ⟨fun _ member => member, rfl, ordered, exits, delay⟩
   have finish := trace.induction_on Q start (fun k rest a b ok prior => by
     have edge := EpochStage.action_cases.mp ok
@@ -2574,7 +2574,7 @@ theorem deposit_prefix_facts {fork : Fork} {s t : BeaconState preset fork}
       ?_, edge.exit_withdrawable_delay prior.2.2.2.2⟩
     by_cases justification : k = .justification
     · subst k
-      have registry := (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).1
+      have registry := (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩).1
       simpa only [ExitsOrdered, registry] using prior.2.2.2.1
     · have ordinary : k ≠ .justification ∧ k ≠ .payments ∧ k ≠ .participation ∧
           k ≠ .pendingDeposits := by
