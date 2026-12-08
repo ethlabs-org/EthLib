@@ -61,9 +61,11 @@ def createsValidator (config : Config) (checks : SignatureChecks) (deposit : Pen
   isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
     deposit.amount deposit.signature
 
-/-- Whether the new validator of a deposit, with the effective balance, may try to enter.
+/-- Whether the new validator of a deposit, with the effective balance, is registered.
 
-It enters if it also replaces the smallest active validator, and otherwise exits at once. -/
+A registered validator competes for a seat once its eligibility epoch is finalized.
+
+Any other new validator exits at once. -/
 def mayEnter (state : BeaconState preset fork) (heze : .hegota ≤ fork) (deposit : PendingDeposit)
     (effectiveBalance : Gwei) : Bool :=
   -- The deposit names an XMSS public key.

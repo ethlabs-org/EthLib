@@ -38,27 +38,28 @@ open Base Uint64 Cryptography.Bls
 
 variable {preset : Preset} {fork : Base.Fork}
 
-/-- PQ pending deposits credit a known key or create a validator that must enter or exit. -/
+/-- PQ `apply_pending_deposit`, at spec [488ade24c]: credit a known key, or create a validator
+that is registered or exits.
+
+[488ade24c]: https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/beacon-chain.md#modified-apply_pending_deposit
+-/
 def applyPendingDepositPq (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (pq : .pq ≤ fork) (deposit : PendingDeposit) :
     Except TransitionError (BeaconState preset fork) := do
   have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
-  have electra : .pectra ≤ fork := Nat.le_trans (by decide) heze
   if let some position := state.validators.data.findIdx? (·.pubkey == deposit.pubkey) then
     return ← liftAccessor do
       let index ← liftArith (ofNatChecked position)
-      PqDeposits.applyTopUp config.PQ_FORK_EPOCH (getConsolidationChurnLimit config)
-        state electra index deposit.amount
+      applyTopUp config state pq index deposit.amount
   unless ← PqDepositIdentity.createsValidator config checks deposit do return state
   let index ← liftAccessor (getIndexForNewValidator state)
   let added ← addValidatorToRegistry state deposit.pubkey deposit.withdrawalCredentials
     deposit.amount
   let v ← liftAccessor (getValidator added index)
+  -- A new XMSS validator is registered, and the registry updates queue it as before the upgrade.
   if PqDepositIdentity.mayEnter added heze deposit v.effectiveBalance then
-    let churn ← liftAccessor (getConsolidationChurnLimit config added)
-    let (scheduled, won) ← liftAccessor (PqDeposits.replaceSmallest churn added electra index
-      v.effectiveBalance .newValidator config.PQ_FORK_EPOCH)
-    if won then return PqDepositIdentity.registerDepositIdentity scheduled heze index deposit
+    return PqDepositIdentity.registerDepositIdentity added heze index deposit
+  -- Every other new validator is exited at once.
   let epoch := getCurrentEpoch state
   let withdrawable ← liftAccessor (liftArith
     (addChecked epoch config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))

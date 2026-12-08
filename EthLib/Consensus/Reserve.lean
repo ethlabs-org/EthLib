@@ -14,12 +14,6 @@ The [PQ beacon chain] puts in the reserve every active validator outside the att
 
 namespace EthLib.Consensus
 
-/-- Before exit, a validator holds a seat if it was not replaced and its activation is set. -/
-def hasSeatValidator (validator : Validator) (epoch : Epoch) : Bool :=
-  if validator.exitEpoch ≤ epoch then false
-  else if validator.activationEpoch < validator.activationEligibilityEpoch then false
-  else validator.activationEpoch != FAR_FUTURE_EPOCH
-
 /-- PQ `get_reserve_validator_indices`, at spec [488ade24c]: the active validators outside the
 attesting set at the epoch, in registry order.
 
@@ -57,13 +51,76 @@ def getBaseRewardTotal (_config : Config) (state : BeaconState preset fork) :
     liftArith (Base.Uint64.addChecked active reserve)
   else return active
 
-/-- The name of `hasSeatValidator` before the PQ deposit changes. -/
-abbrev holdsPlace := hasSeatValidator
+/-! ## PQ seat candidates
 
-/-- PQ `is_refill_candidate`: the upgrade marked the validator and its eligibility is finalized. -/
-def isRefillCandidate (pqForkEpoch : Epoch) (state : BeaconState preset fork)
-    (validator : Validator) : Bool :=
-  if validator.exitEpoch != FAR_FUTURE_EPOCH then false
-  else isEligibleForActivation state validator && validator.activationEligibilityEpoch == pqForkEpoch
+The seats of the attesting set go each epoch to the seat candidates with the largest effective
+balances, as PQ spec [488ade24c] specifies.
+
+[488ade24c]: https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/beacon-chain.md#new-get_top_seat_candidates
+-/
+
+/-- PQ `is_refill_candidate`, at spec 488ade24c: a registered validator of the reserve, not
+exiting, with no attester record and a finalized eligibility epoch.
+
+An index outside the registry is not a candidate. -/
+def isRefillCandidate (state : BeaconState preset fork) (pq : .pq ≤ fork)
+    (index : ValidatorIndex) : Bool :=
+  match state.validators.data[index.toNat]? with
+  | none => false
+  | some validator =>
+    validator.exitEpoch == FAR_FUTURE_EPOCH && isRegisteredValidator state pq index &&
+      !(getAttesterIndices state pq).contains index &&
+      -- Its index exists at the finalized checkpoint.
+      validator.activationEligibilityEpoch ≤ state.finalizedCheckpoint.epoch &&
+      isActiveValidator validator (getCurrentEpoch state)
+
+/-- PQ `is_seat_candidate`, at spec 488ade24c: whether a validator can compete for a seat.
+
+It is not exiting and holds `MIN_ACTIVATION_BALANCE`.
+
+It holds a seat, is a refill candidate, or is a registered entrant eligible for activation. -/
+def isSeatCandidate (state : BeaconState preset fork) (pq : .pq ≤ fork)
+    (index : ValidatorIndex) : Bool :=
+  match state.validators.data[index.toNat]? with
+  | none => false
+  | some validator =>
+    validator.exitEpoch == FAR_FUTURE_EPOCH &&
+      preset.MIN_ACTIVATION_BALANCE ≤ validator.effectiveBalance &&
+      (hasSeat state pq index || isRefillCandidate state pq index ||
+        (isRegisteredValidator state pq index && isEligibleForActivation state validator))
+
+/-- PQ `get_seat_holders`: the validators of the records that hold a seat, in record order. -/
+def getSeatHolders (state : BeaconState preset fork) (pq : .pq ≤ fork) : List ValidatorIndex :=
+  (getAttesterIndices state pq).filter (hasSeat state pq)
+
+/-- PQ `get_top_seat_candidates`: the candidates that win the seats not held by exiting holders,
+best first.
+
+They rank by effective balance, largest first, then holders before newcomers, then by index. -/
+def getTopSeatCandidates (config : Config) (state : BeaconState preset fork) (pq : .pq ≤ fork) :
+    List ValidatorIndex :=
+  let holders := getSeatHolders state pq
+  let effective (index : ValidatorIndex) : Gwei :=
+    (state.validators.data[index.toNat]?.map (·.effectiveBalance)).getD 0
+  -- An exiting holder keeps its seat until its exit epoch.
+  let exiting := holders.countP fun index =>
+    (state.validators.data[index.toNat]?.map (·.exitEpoch != FAR_FUTURE_EPOCH)).getD false
+  let seats := config.MAX_ACTIVE_VALIDATORS.toNat - min exiting config.MAX_ACTIVE_VALIDATORS.toNat
+  let candidates := ((List.range state.validators.data.size).map (·.toUInt64)).filter
+    (isSeatCandidate state pq)
+  -- The spec sorts by `MAX_EFFECTIVE_BALANCE_ELECTRA - b`, which orders by `b` from the largest.
+  let ranked := candidates.mergeSort fun i j =>
+    if effective i != effective j then effective j < effective i
+    else if holders.contains i != holders.contains j then holders.contains i
+    else i ≤ j
+  ranked.take seats
+
+/-- PQ `get_replaceable_validator_indices`: the attesting validators of the current epoch that hold
+their seat and are not exiting. -/
+def getReplaceableValidatorIndices (state : BeaconState preset fork) (pq : .pq ≤ fork) :
+    List ValidatorIndex :=
+  (getActiveValidatorIndices state (getCurrentEpoch state)).filter fun index =>
+    hasSeat state pq index &&
+      (state.validators.data[index.toNat]?.map (·.exitEpoch == FAR_FUTURE_EPOCH)).getD false
 
 end EthLib.Consensus
