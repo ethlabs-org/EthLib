@@ -237,7 +237,12 @@ private theorem committeesKept_of_parentState {caller receiver : Store preset fo
     (callerRing : (getCurrentEpoch callerState).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
       epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (receiverRing : (getCurrentEpoch receiverState).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
-      epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) :
+      epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- From PQ both runs keep membership only from the previous epoch of their ends.
+    --
+    -- They keep it only up to the current epoch of the parent state, where both start.
+    (recent : .pq ≤ fork → getPreviousEpoch callerState ≤ epoch ∧
+      getPreviousEpoch receiverState ≤ epoch ∧ epoch ≤ getCurrentEpoch parentState) :
     CommitteesKept epoch callerState receiverState ∧
       getCommitteeCountPerSlot receiverState epoch =
         getCommitteeCountPerSlot callerState epoch := by
@@ -259,7 +264,7 @@ private theorem committeesKept_of_parentState {caller receiver : Store preset fo
     rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
     have := epoch.toNat_lt
     omega
-  exact toCaller.committees_agree toReceiver (by omega) fixed callerRing receiverRing
+  exact toCaller.committees_agree toReceiver (by omega) fixed callerRing receiverRing recent
 
 /-- A partial range weighs its active members, raised to one increment. -/
 private theorem weight_le_activeMembers {store : Store preset fork} {head : Root}
@@ -625,7 +630,13 @@ private theorem caller_margin_sets {checks : SignatureChecks}
       simp [Store.activeMembers]
   · intro v supporter
     rw [Store.activeMembers, Finset.mem_filter, List.mem_toFinset, Std.TreeSet.mem_toList]
-    exact ⟨inRange v supporter, Store.isActiveAt_of_mem_supportersOf registry supporter⟩
+    refine ⟨inRange v supporter, ?_⟩
+    -- A supporter passes the fork's activity test in the source of balances.
+    simp only [Store.supportersOf, List.mem_toFinset, List.mem_map, List.mem_filter] at supporter
+    obtain ⟨⟨index, gwei⟩, ⟨inside, -⟩, rfl⟩ := supporter
+    obtain ⟨validator, found, active, -⟩ :=
+      (mem_unslashedActiveBalances_iff registry).mp (List.mem_map.mpr ⟨_, inside, rfl⟩)
+    simp [found, active]
   · intro v member
     exact (Finset.mem_filter.mp member).2
 
@@ -810,7 +821,7 @@ private theorem window_weight_le {store : Store preset fork} {head : Root}
     obtain ⟨indices, checked, -⟩ := bind_ok_iff.mp totalOk
     have activeIn : ∀ v ∈ Models.Network.activeVoters source,
         ∃ validator, source.validators.data[v.toNat]? = some validator ∧
-          isActiveValidator validator (getCurrentEpoch source) = true := by
+          isActiveValidatorAtFork fork validator (getCurrentEpoch source) = true := by
       intro v member
       rw [getActiveValidatorIndicesChecked_ok checked] at checked
       exact (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mp
@@ -2174,10 +2185,38 @@ private theorem committee_reads_agree
   have parentSlot := epoch_le_of_slot_le (preset := preset) parent.slot slot
     (UInt64.le_iff_toNat_le.mp (UInt64.le_trans above low))
   have slotLast := epoch_le_of_slot_le (preset := preset) slot last (UInt64.le_iff_toNat_le.mp high)
-  exact committeesKept_of_parentState (reached u caller n) (reached w receiver k)
-    (UInt64.le_of_eq anchorSlot) maxLookahead callerParent receiverParent
-    callerParentFound receiverParentFound callerDescends receiverDescends callerStateFound
-    receiverStateFound (by omega) minLookahead (by omega) (by omega)
+  -- The parent state is at or after the slot of the parent.
+  have parentStateEpoch : (computeEpochAtSlot preset parent.slot).toNat ≤
+      (getCurrentEpoch callerParentState).toNat :=
+    epoch_le_of_slot_le _ _ (UInt64.le_iff_toNat_le.mp ((reached u caller n).slot_le_of_blockState
+      (UInt64.le_of_eq anchorSlot) callerParent callerParentFound))
+  -- From PQ each run keeps the slot's epoch only inside its window.
+  --
+  -- A slot in the parent's epoch is inside it when both head states are at most one epoch later.
+  --
+  -- A slot in the next epoch is inside it when the parent state has reached that epoch.
+  rcases Nat.lt_or_ge (computeEpochAtSlot preset slot).toNat
+      ((computeEpochAtSlot preset parent.slot).toNat + 1) with inParent | pastParent
+  · refine committeesKept_of_parentState (reached u caller n) (reached w receiver k)
+      (UInt64.le_of_eq anchorSlot) maxLookahead callerParent receiverParent
+      callerParentFound receiverParentFound callerDescends receiverDescends callerStateFound
+      receiverStateFound (by omega) minLookahead (by omega) (by omega) fun _ =>
+        ⟨?_, ?_, UInt64.le_iff_toNat_le.mpr (by omega)⟩
+    -- Open PQ arm (workbench #2, 7513624923): the slot is in the parent's epoch.
+    --
+    -- From PQ a run to a head state two epochs after the parent keeps no membership at it.
+  · refine committeesKept_of_parentState (reached u caller n) (reached w receiver k)
+      (UInt64.le_of_eq anchorSlot) maxLookahead callerParent receiverParent
+      callerParentFound receiverParentFound callerDescends receiverDescends callerStateFound
+      receiverStateFound (by omega) minLookahead (by omega) (by omega) fun _ =>
+        ⟨UInt64.le_iff_toNat_le.mpr (by rw [getPreviousEpoch_toNat]; omega),
+          UInt64.le_iff_toNat_le.mpr (by rw [getPreviousEpoch_toNat]; omega), ?_⟩
+    -- Open PQ arm (workbench #2, 7513624923): the slot is in the epoch after the parent.
+    --
+    -- The parent state may still be in the parent's epoch, so the read is one epoch past it.
+    --
+    -- It holds once a reachable state has no activated validator with eligibility
+    -- `FAR_FUTURE_EPOCH` and the activation balance.
 
 /-- Honest stores follow the model's time of genesis once a caller holds an honest latest vote.
 
