@@ -364,8 +364,8 @@ theorem bookedEligible_processPendingDeposits (pq : .pq ≤ fork)
   simp only [processPendingDepositsAtFork, pq, ↓reduceDIte] at computed
   exact processPendingDeposits_of (BookedEligible _) BookedEligible.refl
     (fun one two => one.trans two)
-    (fun ok => ⟨(earliestLeLaws _).applyPendingDepositPq ok, fun below =>
-      ⟨eligibleKept_applyPendingDepositPq live ok below,
+    (fun ok => ⟨(earliestLeLaws _).applyPendingDepositPq (earliestLePqDepositLaws _) ok,
+      fun below => ⟨eligibleKept_applyPendingDepositPq live ok below,
         appendedEligible_applyPendingDepositPq ok⟩⟩)
     (fun _ _ _ => .of_booked (.of_kept (UInt64.le_refl _) (.of_data rfl)) (Nat.le_refl _))
     computed

@@ -207,6 +207,13 @@ theorem earliestLeLaws (electra : .pectra ≤ fork) :
   ptcWindow _ _ := earliestLe_eq rfl
   preregistrationExpiry _ _ := earliestLe_eq rfl
 
+/-- The PQ deposit writes keep the end of the consolidation queue or move it on. -/
+theorem earliestLePqDepositLaws (electra : .pectra ≤ fork) :
+    PqDepositLaws (fork := fork) (preset := preset) (EarliestLe electra) where
+  bookConsolidation state pq _ _ _ _ _ guard first queued :=
+    (earliestLeLaws electra).bookConsolidation state pq guard first queued
+  registerDepositIdentity _ _ _ _ _ _ _ := earliestLe_eq rfl
+
 /-! ## The PQ registry stage keeps Q, given a PQ fork epoch below `FAR_FUTURE_EPOCH` -/
 
 /-- A booking keeps Q when the booked validator's new eligibility epoch is assigned.
@@ -553,7 +560,7 @@ theorem bookedKept_processPendingDeposits (pq : .pq ≤ fork)
       .ok t) : BookedKept (Nat.le_trans (by decide) pq) s t := by
   simp only [processPendingDepositsAtFork, pq, ↓reduceDIte] at computed
   exact processPendingDeposits_of (BookedKept _) BookedKept.refl (fun one two => one.trans two)
-    (fun ok => ⟨(earliestLeLaws _).applyPendingDepositPq ok,
+    (fun ok => ⟨(earliestLeLaws _).applyPendingDepositPq (earliestLePqDepositLaws _) ok,
       eligibleKept_applyPendingDepositPq live ok⟩)
     (fun _ _ _ => .of_kept (UInt64.le_refl _) (.of_data rfl)) computed
 
