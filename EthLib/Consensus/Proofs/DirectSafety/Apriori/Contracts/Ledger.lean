@@ -267,12 +267,30 @@ structure RoundLedger {x y : ForkedBeaconState preset}
         (stakeCeilingAt config x high (driftHorizon x high + 1))
   sourceRoundBound : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * sourceFalling.card ≤
     roundingBudget (config := config) x high
+/-- Before PQ the active indices hold every active key; from PQ, the keys that attest. -/
+private theorem mem_active_of_carrier {x : ForkedBeaconState preset} {carrier : Finset Nat}
+    (atPq : .pq ≤ x.fork → ∀ i ∈ carrier, ∀ v, x.state.validators.data[i]? = some v →
+      isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true)
+    {i : Nat} (member : i ∈ carrier) {v : Validator} (found : x.state.validators.data[i]? = some v)
+    (active : isActiveValidator v (getCurrentEpoch x.state) = true) :
+    isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true := by
+  by_cases pq : .pq ≤ x.fork
+  · exact atPq pq i member v found
+  · rw [isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)]
+    exact active
+
 /-- A sum over keys active at `x` is at most the sum over the active indices. -/
 theorem initial_active_sum_le
     {x : ForkedBeaconState preset} (carrier : Finset Nat)
     (indexable : x.state.RegistryIndexable)
     (active : ∀ i ∈ carrier, ∃ v, x.state.validators.data[i]? = some v ∧
-      isActiveValidator v (getCurrentEpoch x.state) = true) (f : Nat → Nat) :
+      isActiveValidator v (getCurrentEpoch x.state) = true)
+    -- From PQ the active indices are the attesters, so each member of the carrier attests.
+    (atPq : .pq ≤ x.fork → ∀ i ∈ carrier, ∀ v, x.state.validators.data[i]? = some v →
+      isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true)
+    -- From PQ the attester records are unique; before PQ there are none.
+    (records : x.state.AttesterRecordsUnique)
+    (f : Nat → Nat) :
     (∑ i ∈ carrier, f i) ≤
       ((getActiveValidatorIndices x.state (getCurrentEpoch x.state)).map fun i =>
         f i.toNat).sum := by
@@ -287,9 +305,11 @@ theorem initial_active_sum_le
     obtain ⟨v, found, enabled⟩ := active i inside
     apply List.mem_toFinset.mpr
     exact (mem_getActiveValidatorIndices_of_indexable indexable).mpr
-      ⟨v, by simpa only [numeric i inside] using found, enabled⟩
+      ⟨v, by simpa only [numeric i inside] using found,
+        mem_active_of_carrier atPq inside found enabled⟩
   have unique :=
-    (getActiveValidatorIndices_sorted_of_indexable indexable (getCurrentEpoch x.state)).imp
+    (getActiveValidatorIndices_sorted_of_indexable indexable records
+      (getCurrentEpoch x.state)).imp
       (fun {a b} less (same : a = b) => by subst same; exact UInt64.lt_irrefl _ less)
   rw [← List.sum_toFinset _ unique]
   have sumImage : (carrier.image UInt64.ofNat).sum (fun idx => f idx.toNat) =
@@ -307,14 +327,25 @@ theorem initial_active_slack_le
     {x : ForkedBeaconState preset} (carrier : Finset Nat)
     (indexable : x.state.RegistryIndexable)
     (active : ∀ i ∈ carrier, ∃ v, x.state.validators.data[i]? = some v ∧
-      isActiveValidator v (getCurrentEpoch x.state) = true) :
+      isActiveValidator v (getCurrentEpoch x.state) = true)
+    -- From PQ the active indices are the attesters, so each member of the carrier attests.
+    (atPq : .pq ≤ x.fork → ∀ i ∈ carrier, ∀ v, x.state.validators.data[i]? = some v →
+      isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true)
+    -- From PQ the attester records are unique; before PQ there are none.
+    (records : x.state.AttesterRecordsUnique) :
     (∑ i ∈ carrier, (effectiveAt x i - actualBalanceAt x i)) ≤ startSlack x :=
-  initial_active_sum_le carrier indexable active fun i => effectiveAt x i - actualBalanceAt x i
+  initial_active_sum_le carrier indexable active atPq records
+    fun i => effectiveAt x i - actualBalanceAt x i
 theorem initial_unslashed_debit_le
     {x : ForkedBeaconState preset} (carrier : Finset Nat)
     (indexable : x.state.RegistryIndexable)
     (active : ∀ i ∈ carrier, ∃ v, x.state.validators.data[i]? = some v ∧
       isActiveValidator v (getCurrentEpoch x.state) = true ∧ v.slashed = false)
+    -- From PQ the active indices are the attesters, so each member of the carrier attests.
+    (atPq : .pq ≤ x.fork → ∀ i ∈ carrier, ∀ v, x.state.validators.data[i]? = some v →
+      isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true)
+    -- From PQ the attester records are unique; before PQ there are none.
+    (records : x.state.AttesterRecordsUnique)
     (debit : Nat → Nat) :
     (∑ i ∈ carrier, debit i) ≤
       ((getActiveValidatorIndices x.state (getCurrentEpoch x.state)).map fun i =>
@@ -331,9 +362,11 @@ theorem initial_unslashed_debit_le
     obtain ⟨v, found, enabled, _⟩ := active i inside
     apply List.mem_toFinset.mpr
     exact (mem_getActiveValidatorIndices_of_indexable indexable).mpr
-      ⟨v, by simpa only [numeric i inside] using found, enabled⟩
+      ⟨v, by simpa only [numeric i inside] using found,
+        mem_active_of_carrier atPq inside found enabled⟩
   have unique :=
-    (getActiveValidatorIndices_sorted_of_indexable indexable (getCurrentEpoch x.state)).imp
+    (getActiveValidatorIndices_sorted_of_indexable indexable records
+      (getCurrentEpoch x.state)).imp
       (fun {a b} less (same : a = b) => by subst same; exact UInt64.lt_irrefl _ less)
   rw [← List.sum_toFinset _ unique]
   have sumImage : (carrier.image UInt64.ofNat).sum (fun idx =>
@@ -774,19 +807,29 @@ theorem stopped_charges_le_run {x y : ForkedBeaconState preset}
   exact bound.trans_eq sums
 private theorem Stop.charge_endpoint {x y : ForkedBeaconState preset}
     {tail : Run config checks x y} {i : Nat} (stop : Stop tail i)
-    {c : DepartureCharge} (selected : stop.charge = some c) :
+    {c : DepartureCharge} (selected : stop.charge = some c)
+    (noCrossing : y.fork < .pq ∨ .pq ≤ x.fork) :
     ∃ w, y.state.validators.data[i]? = some w ∧ w.exitEpoch.toNat = c.epoch := by
   have actual := stop.selected
   rw [selected] at actual
   obtain ⟨next, step, rest, _, _, v, w, _, found, _, assigned, epoch⟩ := actual.2.2.2
-  obtain ⟨last, lastFound, kept⟩ := rest.registryLifecycle.validators i w found
+  -- A run that does not cross into PQ keeps each assigned exit, so the charged exit is the
+  -- endpoint's.
+  have life : RegistryLifecycle next.state y.state := by
+    rcases noCrossing with before | pq
+    · exact rest.registryLifecycle before
+    · exact rest.registryLifecycle_of_pq (Nat.le_trans pq (Nat.le_trans
+        (fork_le_of_chainSteps stop.pre.chainSteps) step.chainStep.fork_le))
+  obtain ⟨last, lastFound, kept⟩ := life.validators i w found
   exact ⟨last, lastFound, by rw [kept.exitEpoch assigned]; exact epoch⟩
 theorem Stop.charge_cutoff {x y : ForkedBeaconState preset}
     {tail : Run config checks x y} {i : Nat} (stop : Stop tail i)
     {c : DepartureCharge} (selected : stop.charge = some c) (cutoff : Nat)
-    (endpoint : ∃ w, y.state.validators.data[i]? = some w ∧ w.exitEpoch.toNat ≤ cutoff) :
+    (endpoint : ∃ w, y.state.validators.data[i]? = some w ∧ w.exitEpoch.toNat ≤ cutoff)
+    -- The run does not cross into PQ, where the upgrade can lower an assigned exit.
+    (noCrossing : y.fork < .pq ∨ .pq ≤ x.fork) :
     c.epoch ≤ cutoff := by
-  obtain ⟨w, found, epoch⟩ := stop.charge_endpoint selected
+  obtain ⟨w, found, epoch⟩ := stop.charge_endpoint selected noCrossing
   obtain ⟨v, read, before⟩ := endpoint
   have same := Option.some.inj (found.symm.trans read)
   subst v
@@ -798,13 +841,14 @@ theorem initial_active_exit_cutoff {x y : ForkedBeaconState preset}
     (final : y.state.validators.data[i]? = some w)
     (inactive : isActiveValidator w (getCurrentEpoch y.state) = false) :
     w.exitEpoch.toNat ≤ (getCurrentEpoch y.state).toNat := by
-  obtain ⟨later, found, kept⟩ := tail.registryLifecycle.validators i v initial
+  obtain ⟨later, found, kept⟩ := tail.registryLifecycleTo.validators i v initial
   have same := Option.some.inj (found.symm.trans final)
   subst later
   have chronological := currentEpoch_le_of_chainSteps tail.chainSteps
-  have activation : w.activationEpoch ≤ getCurrentEpoch y.state := by
-    rw [kept.activationEpoch (Consensus.Internal.assigned_of_active active)]
-    exact UInt64.le_trans (activationLe_of_active active) chronological
+  -- An assigned activation never rises along the run, at every fork.
+  have activation : w.activationEpoch ≤ getCurrentEpoch y.state :=
+    UInt64.le_trans (kept.activation_le (Consensus.Internal.assigned_of_active active))
+      (UInt64.le_trans (activationLe_of_active active) chronological)
   simp only [isActiveValidator, Bool.and_eq_false_iff, decide_eq_false_iff_not] at inactive
   rcases inactive with before | after
   · exact False.elim (before activation)
@@ -815,14 +859,16 @@ theorem Stop.inactive_charge_cutoff {x y : ForkedBeaconState preset}
     (initial : ∃ v, x.state.validators.data[i]? = some v ∧
       isActiveValidator v (getCurrentEpoch x.state) = true)
     (inactive : (y.state.validators.data[i]?).any
-      (fun w => isActiveValidator w (getCurrentEpoch y.state)) = false) :
+      (fun w => isActiveValidator w (getCurrentEpoch y.state)) = false)
+    -- The run does not cross into PQ, where the upgrade can lower an assigned exit.
+    (noCrossing : y.fork < .pq ∨ .pq ≤ x.fork) :
     c.epoch ≤ (getCurrentEpoch y.state).toNat := by
   obtain ⟨v, before, active⟩ := initial
-  obtain ⟨w, found, _⟩ := stop.charge_endpoint selected
+  obtain ⟨w, found, _⟩ := stop.charge_endpoint selected noCrossing
   have noActive : isActiveValidator w (getCurrentEpoch y.state) = false := by
     simpa only [found, Option.any_some] using inactive
   exact stop.charge_cutoff selected _ ⟨w, found,
-    initial_active_exit_cutoff tail before active found noActive⟩
+    initial_active_exit_cutoff tail before active found noActive⟩ noCrossing
 theorem stopped_partial_occurrences {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis config checks g)
     (tail : Run config checks x y) (early : y.fork < .glamsterdam)

@@ -127,7 +127,12 @@ private theorem initialOwnership_valid (x : ForkedBeaconState preset) (high : Na
 
 So it issues at most their sum. -/
 private theorem initialOwnership_card {x : ForkedBeaconState preset} (high : Nat)
-    (indexable : x.state.RegistryIndexable) :
+    (indexable : x.state.RegistryIndexable)
+    -- From PQ each key active at `x` attests.
+    (atPq : .pq ≤ x.fork → ∀ (i : Nat) (v : Validator), x.state.validators.data[i]? = some v →
+      isActiveValidator v (getCurrentEpoch x.state) = true →
+      isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true)
+    (records : x.state.AttesterRecordsUnique) :
     (initialOwnership x high).issued.card ≤ initialCappedExcess x + preActiveStake x +
         dueConsolidationCredits x (driftHorizon x high) + pendingSourceExcess x high := by
   -- Its first pot is the capped excess of the keys active at `x`.
@@ -176,12 +181,15 @@ private theorem initialOwnership_card {x : ForkedBeaconState preset} (high : Nat
       rw [Finset.sum_filter]
       exact Finset.sum_congr rfl fun i _ => by simp [initialPot]
     rw [rewrite]
-    apply initial_active_sum_le _ indexable _ fun i => potential x i - effectiveAt x i
-    intro i member
-    obtain ⟨_, active⟩ := Finset.mem_filter.mp member
-    cases found : x.state.validators.data[i]? with
-    | none => simp [found] at active
-    | some v => exact ⟨v, rfl, by simpa [found] using active⟩
+    refine initial_active_sum_le _ indexable ?_ (fun pq i member v found => ?_) records
+      fun i => potential x i - effectiveAt x i
+    · intro i member
+      obtain ⟨_, active⟩ := Finset.mem_filter.mp member
+      cases found : x.state.validators.data[i]? with
+      | none => simp [found] at active
+      | some v => exact ⟨v, rfl, by simpa [found] using active⟩
+    · obtain ⟨_, active⟩ := Finset.mem_filter.mp member
+      exact atPq pq i v found (by simpa [found] using active)
   -- Pot 1: the stake of keys neither active nor exited.
   have pre : (∑ i ∈ Finset.range x.state.validators.data.size, (initialPot x high 1 i).2) ≤
       preActiveStake x := by
@@ -338,7 +346,11 @@ private theorem initialOwnership_weight {g x : ForkedBeaconState preset}
 It meets the initial ownership facts and the reserve cut at `x` itself. -/
 theorem initialOwnership_exists {g x : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (high : Nat) :
+    (high : Nat)
+    -- From PQ each key active at `x` attests.
+    (atPq : .pq ≤ x.fork → ∀ (i : Nat) (v : Validator), x.state.validators.data[i]? = some v →
+      isActiveValidator v (getCurrentEpoch x.state) = true →
+      isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true) :
     ∃ owned : Ownership, owned = initialOwnership x high ∧ OwnedInitial x high owned ∧
       ReserveCut x high x (getCurrentEpoch x.state) (pendingQueue x) owned := by
   -- The reserve cut reads the actual pending queue.
@@ -347,7 +359,10 @@ theorem initialOwnership_exists {g x : ForkedBeaconState preset}
   --
   -- The entries are its capped excess, its potential, and its due pending principal and headroom.
   have valid := initialOwnership_valid x high
-  have indexable := (run_justified_separated shared genesis).1.registryIndexable
+  have invariant := (run_justified_separated shared genesis).1
+  have indexable := invariant.registryIndexable
+  -- The run keeps the attester records unique.
+  have records : x.state.AttesterRecordsUnique := fun pq => (invariant.records pq).1 pq
   have unique := shared.pubkeysDistinct genesis
   -- The capped excess of an active key is held at its endpoint.
   have excess : ∀ i v, x.state.validators.data[i]? = some v →
@@ -431,7 +446,8 @@ theorem initialOwnership_exists {g x : ForkedBeaconState preset}
     obtain ⟨j, inside, atJ⟩ := List.getElem_of_mem member
     exact ⟨j, by rw [List.getElem?_eq_getElem inside, atJ]⟩
   have epochLe : (getCurrentEpoch x.state).toNat ≤ horizonEnd x high := by unfold horizonEnd; omega
-  refine ⟨initialOwnership x high, rfl, ⟨valid, rfl, initialOwnership_card high indexable,
+  refine ⟨initialOwnership x high, rfl, ⟨valid, rfl,
+    initialOwnership_card high indexable atPq records,
     fun token member => ?_, fun token member => ?_, fun i => rfl⟩,
     valid, by simp [initialOwnership], fun i => ?_, fun i ref _ _ => ?_,
     fun i initial v found active _ _ readU _ => ?_, fun i pending _ _ v found => ?_,

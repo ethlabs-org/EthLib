@@ -639,7 +639,9 @@ theorem penaltyProducer_pre {g x y : ForkedBeaconState preset}
     (guarded_fork_regime (shared.append tail) genesis high endEpoch guard).2.resolve_left
       notElectra
   refine (List.sum_le_sum fun e _ => producer_le_cohort x
-    (run_justified_separated shared genesis).1.registryIndexable (floorPenaltyDebit · e)).trans ?_
+    (run_justified_separated shared genesis).1.registryIndexable
+    (x.state.attesterRecordsUnique_of_lt (Nat.lt_trans before (by decide)))
+    (floorPenaltyDebit · e)).trans ?_
   refine pre_run_penalties_upto shared tail high supported early ?_ (ix x y + 1) ?_ replayed
   · intro u head _ prior total read
     have within : (getCurrentEpoch u.state).toNat ≤ high + 1 := by omega
@@ -1748,13 +1750,17 @@ No initial tag is fresh, so the assignment cut holds for any rounding.
 The initial ownership covers the endpoint and the future effective balances at `x`. -/
 theorem reservedFrame_initial {g x : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (high : Nat) (electraX : .pectra ≤ x.fork) (rounding : Nat → Nat) :
+    (high : Nat) (electraX : .pectra ≤ x.fork) (rounding : Nat → Nat)
+    -- From PQ each key active at `x` attests.
+    (atPq : .pq ≤ x.fork → ∀ (i : Nat) (v : Validator), x.state.validators.data[i]? = some v →
+      isActiveValidator v (getCurrentEpoch x.state) = true →
+      isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true) :
     ∃ owned : Ownership, OwnedInitial x high owned ∧
       ReservedFrame (config := config) (checks := checks) x high rounding x x
         (getCurrentEpoch x.state) (getCurrentEpoch x.state)
         (initialTags (x.state.pendingConsolidations electraX).data.toList) owned owned ∧
       EndpointCoverAll x x owned ∧ FutureEffectiveCover x x owned := by
-  obtain ⟨_, rfl, initial, reserve⟩ := initialOwnership_exists shared genesis high
+  obtain ⟨_, rfl, initial, reserve⟩ := initialOwnership_exists shared genesis high atPq
   have queueEq : pendingQueue x = (x.state.pendingConsolidations electraX).data.toList := by
     simp only [pendingQueue, electraX, ↓reduceDIte]
   have erasure : QueueErasure (initialTags (x.state.pendingConsolidations electraX).data.toList)
