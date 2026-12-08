@@ -231,14 +231,24 @@ theorem queueRoom_spend
     · omega
     · split <;> omega
 
-/-- The lift a pending consolidation can still apply: the effective balances of their sources.
+/-- The lift a pending consolidation from a source can still apply.
+
+It is the larger of the balance of the source and its effective balance.
+
+The pass moves at most the smaller of the two to the target.
+
+The larger stays when the source rises by hysteresis, which the window counts too. -/
+def sourceLift (state : BeaconState preset fork) (position : Nat) : Nat :=
+  max (((state.validators.data[position]?).map (·.effectiveBalance.toNat)).getD 0)
+    (((state.balances.data[position]?).map (·.toNat)).getD 0)
+
+/-- The lifts the pending consolidations can still apply, by their sources.
 
 From PQ the frozen raise lifts a target without a seat by its source. -/
 def pendingLifts (state : BeaconState preset fork) : Nat :=
   if electra : .pectra ≤ fork then
     ((state.pendingConsolidations electra).data.toList.map fun pending =>
-      ((state.validators.data[pending.sourceIndex.toNat]?).map
-        (·.effectiveBalance.toNat)).getD 0).sum
+      sourceLift state pending.sourceIndex.toNat).sum
   else 0
 
 /-- The lift by hysteresis the validator at a position can still apply.
@@ -350,7 +360,7 @@ theorem ChargeStep.of_same {config : Config} {budget high : Nat} {s t : BeaconSt
         t.earliestConsolidationEpoch electra = s.earliestConsolidationEpoch electra ∧
         t.consolidationBalanceToConsume electra = s.consolidationBalanceToConsume electra) :
     ChargeStep config budget high s t 0 0 := by
-  unfold ChargeStep chargePotential liftsLeft pendingLifts excessAt windowStake
+  unfold ChargeStep chargePotential liftsLeft pendingLifts sourceLift excessAt windowStake
   by_cases electra : Fork.pectra ≤ fork
   · obtain ⟨pending, earliest, left, earliestC, leftC⟩ := queues electra
     simp only [electra, ↓reduceDIte, validators, balances, epoch, pending, earliest, left,
@@ -368,6 +378,16 @@ private theorem sum_range_le (g h : Nat → Nat) (le : ∀ j, g j ≤ h j) :
       List.sum_cons, List.sum_nil, Nat.add_zero]
     omega
 
+/-- A sum of a list is at most another when each term is. -/
+private theorem sum_map_le {α : Type} (f g : α → Nat) (le : ∀ a, f a ≤ g a) :
+    ∀ l : List α, (l.map f).sum ≤ (l.map g).sum
+  | [] => by simp
+  | a :: rest => by
+    have ih := sum_map_le f g le rest
+    have here := le a
+    simp only [List.map_cons, List.sum_cons]
+    omega
+
 /-- A step that keeps what a charge reads of the records, the queues and the epoch is a charge step.
 
 It reads the activation epoch, the exit epoch and the effective balance of each validator.
@@ -380,6 +400,8 @@ theorem ChargeStep.of_keys {config : Config} {budget high : Nat} {s t : BeaconSt
         (s.validators.data[j]?).map (fun v : Validator =>
           (v.activationEpoch, v.exitEpoch, v.effectiveBalance)))
     (excess : ∀ j, excessAt t j ≤ excessAt s j)
+    (balances : ∀ j : Nat, ((t.balances.data[j]?).map (fun x : Gwei => x.toNat)).getD 0 ≤
+      ((s.balances.data[j]?).map (fun x : Gwei => x.toNat)).getD 0)
     (epoch : getCurrentEpoch t = getCurrentEpoch s)
     (queues : ∀ electra : .pectra ≤ fork,
       t.pendingConsolidations electra = s.pendingConsolidations electra ∧
@@ -414,10 +436,20 @@ theorem ChargeStep.of_keys {config : Config} {budget high : Nat} {s t : BeaconSt
     rw [Option.map_map, Option.map_map] at this
     exact this
   have excesses := sum_range_le _ _ excess s.validators.data.size
+  -- No balance rises, so no source lifts more.
+  have sources : ∀ j, sourceLift t j ≤ sourceLift s j := by
+    intro j
+    unfold sourceLift
+    rw [effective j]
+    have := balances j
+    omega
   unfold ChargeStep chargePotential liftsLeft pendingLifts
   by_cases electra : Fork.pectra ≤ fork
   · obtain ⟨pending, earliest, left, earliestC, leftC⟩ := queues electra
-    simp only [electra, ↓reduceDIte, pending, earliest, left, earliestC, leftC, effective, epoch,
+    have lifted := sum_map_le (fun p : PendingConsolidation => sourceLift t p.sourceIndex.toNat)
+      (fun p => sourceLift s p.sourceIndex.toNat) (fun p => sources _)
+      (s.pendingConsolidations electra).data.toList
+    simp only [electra, ↓reduceDIte, pending, earliest, left, earliestC, leftC, epoch,
       sizes, stake]
     omega
   · simp only [electra, ↓reduceDIte, sizes, epoch, stake]
@@ -460,7 +492,7 @@ theorem ChargeStep.of_next_epoch {config : Config} {budget high : Nat}
   unfold ChargeStep
   rw [landed, split]
   have room : chargePotential config budget high t ≤ chargePotential config budget high s := by
-    unfold chargePotential liftsLeft pendingLifts excessAt
+    unfold chargePotential liftsLeft pendingLifts sourceLift excessAt
     by_cases electra : Fork.pectra ≤ fork
     · obtain ⟨pending, earliest, left, earliestC, leftC⟩ := queues electra
       simp only [electra, ↓reduceDIte, validators, balances, pending, earliest, left, earliestC,
@@ -647,8 +679,8 @@ theorem ChargeStep.initiateValidatorExit {config : Config} {budget high : Nat}
   obtain ⟨landed, effective, sizeT, excess⟩ :=
     exitWritten below read far validatorsT balancesT epochT
   have pending : pendingLifts t = pendingLifts s := by
-    unfold pendingLifts
-    simp only [electra, ↓reduceDIte, pendingT, effective]
+    unfold pendingLifts sourceLift
+    simp only [electra, ↓reduceDIte, pendingT, effective, balancesT]
   have lifts : liftsLeft t ≤ liftsLeft s + bookingExcess s index.toNat := by
     unfold liftsLeft
     rw [pending, sizeT]
@@ -662,9 +694,11 @@ theorem ChargeStep.initiateValidatorExit {config : Config} {budget high : Nat}
 
 The consolidation queue lands the effective balance of the source in the window only if it has room.
 
-The new pending consolidation can lift its target by the effective balance of the source.
+The new pending consolidation can lift its target by the source's balance or effective balance.
 
-The step credits that lift, and the balance of the source above its effective balance.
+The larger is the effective balance of the source, and its balance above it.
+
+The source can also rise by hysteresis up to its balance, so the step credits that balance twice.
 
 The source must have no exit, and the window must end before `FAR_FUTURE_EPOCH`.
 
@@ -679,7 +713,7 @@ theorem ChargeStep.queueConsolidation {config : Config} {budget high : Nat}
     (far : source.exitEpoch = FAR_FUTURE_EPOCH)
     (ok : Consensus.queueConsolidation config s electra sourceIndex source targetIndex = .ok t) :
     ChargeStep config budget high s t 0
-      (source.effectiveBalance.toNat + bookingExcess s sourceIndex.toNat) := by
+      (source.effectiveBalance.toNat + 2 * bookingExcess s sourceIndex.toNat) := by
   obtain ⟨run, rfl⟩ := queueConsolidation_steps ok
   obtain ⟨inside, writtenEq⟩ := setValidator_ok run.writtenOk
   have pendingData := appendWithinLimit_data run.pendingOk
@@ -716,14 +750,26 @@ theorem ChargeStep.queueConsolidation {config : Config} {budget high : Nat}
     exact ⟨rfl, rfl⟩
   obtain ⟨landed, effective, sizeT, excess⟩ :=
     exitWritten below read far validatorsT balancesT epochT
-  -- The new pending consolidation can lift its target by the effective balance of the source.
-  have pending : pendingLifts run.result = pendingLifts s + source.effectiveBalance.toNat := by
-    unfold pendingLifts
+  -- The new pending consolidation can lift its target by its source.
+  have pending : pendingLifts run.result = pendingLifts s + sourceLift s sourceIndex.toNat := by
+    have writtenBalances : run.written.balances = s.balances := by
+      rw [writtenEq]
+      rfl
+    unfold pendingLifts sourceLift
     simp only [electra, ↓reduceDIte, pendingT, List.map_append, List.sum_append, effective,
-      List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, read, Option.map_some,
-      Option.getD_some, Nat.add_zero]
+      writtenBalances, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+  -- That lift is the effective balance of the source and its balance above it.
+  have lift : sourceLift s sourceIndex.toNat ≤
+      source.effectiveBalance.toNat + bookingExcess s sourceIndex.toNat := by
+    unfold sourceLift bookingExcess
+    rw [read]
+    cases s.balances.data[sourceIndex.toNat]? with
+    | none => simp
+    | some b =>
+      simp only [Option.map_some, Option.getD_some]
+      omega
   have lifts : liftsLeft run.result ≤
-      liftsLeft s + source.effectiveBalance.toNat + bookingExcess s sourceIndex.toNat := by
+      liftsLeft s + source.effectiveBalance.toNat + 2 * bookingExcess s sourceIndex.toNat := by
     unfold liftsLeft
     rw [pending, sizeT]
     omega
@@ -794,7 +840,13 @@ theorem ChargeStep.switchToCompoundingValidator {config : Config} {budget high :
     unfold getCurrentEpoch
     rw [queued, slot, switched]
     rfl
-  refine ChargeStep.of_keys (fun j => ?_) (fun j => ?_) epoch same
+  have low : (min queue.balance preset.MIN_ACTIVATION_BALANCE).toNat ≤ queue.balance.toNat := by
+    rw [UInt64.min_def]
+    split
+    · exact Nat.le_refl _
+    · rename_i above
+      exact Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp above))
+  refine ChargeStep.of_keys (fun j => ?_) (fun j => ?_) (fun j => ?_) epoch same
   · rw [readT]
     split
     · rename_i here
@@ -807,14 +859,14 @@ theorem ChargeStep.switchToCompoundingValidator {config : Config} {budget high :
     by_cases here : j = index.toNat
     · subst here
       simp only [↓reduceIte, read, balanceRead]
-      have low : (min queue.balance preset.MIN_ACTIVATION_BALANCE).toNat ≤ queue.balance.toNat := by
-        rw [UInt64.min_def]
-        split
-        · exact Nat.le_refl _
-        · rename_i above
-          exact Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp above))
       split <;> omega
     · rw [ite_eq_right (Ne.symm here), ite_eq_right here]
+  · -- The queueing only lowers the balance of the validator.
+    rw [balancesT]
+    by_cases here : j = index.toNat
+    · subst here
+      simpa only [↓reduceIte, balanceRead, Option.map_some, Option.getD_some] using low
+    · rw [ite_eq_right here]
 
 /-- From Electra, a consolidation request is a charge step, with no departure.
 
@@ -834,7 +886,7 @@ theorem ChargeStep.processConsolidationRequest {config : Config} {budget high : 
     ∃ credits, ChargeStep config budget high s t 0 credits ∧
       (credits = 0 ∨ ∃ (sourceIndex : ValidatorIndex) (source : Validator),
         s.validators.data[sourceIndex.toNat]? = some source ∧
-          credits = source.effectiveBalance.toNat + bookingExcess s sourceIndex.toNat) := by
+          credits = source.effectiveBalance.toNat + 2 * bookingExcess s sourceIndex.toNat) := by
   rcases consolidationRequest_cases ok with rfl | ⟨_, _, _, switched⟩ |
     ⟨sourceIndex, source, _, _, accepted, queued⟩
   · exact ⟨0, ChargeStep.of_same rfl rfl rfl fun _ => ⟨rfl, rfl, rfl, rfl, rfl⟩, .inl rfl⟩
@@ -929,8 +981,8 @@ theorem ChargeStep.moveToAttestingSet {config : Config} {budget high : Nat}
       split <;> rfl
     · rfl
   have pending : pendingLifts t = pendingLifts s := by
-    unfold pendingLifts
-    simp only [electra, ↓reduceDIte, pendingT, effective]
+    unfold pendingLifts sourceLift
+    simp only [electra, ↓reduceDIte, pendingT, effective, balancesT]
   by_cases act : v.activationEpoch = FAR_FUTURE_EPOCH
   · -- The validator activates: it lands in the window and lifts only if it has an exit.
     have credit : entryCredit s index.toNat = if v.exitEpoch ≠ FAR_FUTURE_EPOCH then
