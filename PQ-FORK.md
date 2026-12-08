@@ -757,3 +757,31 @@ The [checkpoint 9 proof branch](https://github.com/ethlabs-org/workbench/issues/
 
 The operations-prefix proof reuses `MarksKept` for activation and eligibility through the three successful folds.
 Its epoch bound and conclusion are unchanged.
+
+### Activity transport from an arbitrary anchor
+
+Keep the canonical registry update unchanged.
+For transport from an arbitrary anchor, require assigned activation to imply assigned eligibility (`Q`).
+For a run from genesis, the proof must establish `Q` at genesis and preserve it across steps and fork boundaries.
+Do not assume it again at each step.
+
+The [checked registry-step obstruction](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7502751177) concerns an arbitrary state, not a run from genesis.
+An active validator with unassigned eligibility can receive `current_epoch + 1` as its eligibility epoch.
+The PQ activity test then reads this write as a handover.
+The old eligibility epoch was `FAR_FUTURE_EPOCH`, so it cannot satisfy the exception for a handover before the current epoch.
+`Q` excludes this case; it does not imply that every eligibility write lies beyond the anchor's fixed epoch.
+Composition needs a fact about handovers of old indices, rather than a bound on every eligibility write.
+The preservation and composition proofs are open.
+
+### Supply potential across reserve rewards
+
+Keep PQ in the epoch issuance theorem.
+Charge ordinary and reserve rewards in one prefix ending at `reserveRewards`.
+Prove nonincrease for the suffix after that prefix.
+
+The [reserve-credit obstruction](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7504814835) follows from the definitions on the typed proof branch.
+An unslashed, unscheduled reserve validator contributes `max balance effectiveBalance` to shared potential.
+If its balance is at least its effective balance, a positive reserve credit raises its contribution by the credit.
+The suffix after ordinary rewards includes that write; the suffix after reserve rewards excludes it.
+This is a reason to change the proof boundary, not a counterexample to the whole-epoch issuance bound.
+The proof that the existing issuance budget covers the combined prefix is open.
