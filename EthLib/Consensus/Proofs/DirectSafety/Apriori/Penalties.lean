@@ -1058,7 +1058,9 @@ private theorem retained_pending_balances {fork : Fork} {s t : BeaconState prese
           (s.depositBalanceToConsume electra).toNat +
           config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat +
           withdrawnConsolidationCredit ⟨.deposits, ⟨fork, s⟩, ⟨fork, deposited⟩, 0, 0⟩ := by
-  simp only [processPendingBalances, electra, ↓reduceDIte, bind_ok_iff] at ok
+  have before : fork < .pq := Nat.lt_trans early (by decide)
+  simp only [processPendingBalances, electra, ↓reduceDIte,
+    processPendingDepositsAtFork_of_before _ _ _ _ before, bind_ok_iff] at ok
   obtain ⟨deposited, depositedOk, consolidatedOk⟩ := ok
   have deposit := retained_pending_funded x nextEq electra early matched ordered activation
     oldSize depositedOk

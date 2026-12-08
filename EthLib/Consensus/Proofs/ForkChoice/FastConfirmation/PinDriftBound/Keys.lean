@@ -2799,9 +2799,12 @@ private theorem ExitFarFrom.of_updates {n : ℕ} {f : Fork}
 
 /-- An epoch appends validators only in its pending deposits, after the registry updates.
 
-So a validator that the epoch creates has no exit epoch. -/
+So before PQ a validator that the epoch creates has no exit epoch.
+
+From PQ a new validator that loses admission exits at once, so `before` is needed. -/
 private theorem ExitFarFrom.of_epoch {n : ℕ} {f : Fork} {s t : BeaconState preset f}
-    (electra : .pectra ≤ f) (ok : Consensus.processEpoch config checks s = .ok t)
+    (electra : .pectra ≤ f) (before : f < .pq)
+    (ok : Consensus.processEpoch config checks s = .ok t)
     (small : s.validators.data.size ≤ n) : ExitFarFrom n t := by
   obtain ⟨run⟩ := EpochTrace.through_payments (processEpoch_trace ok)
   match run with
@@ -2834,7 +2837,8 @@ private theorem ExitFarFrom.of_epoch {n : ℕ} {f : Fork} {s t : BeaconState pre
   -- Pending deposits append validators with no exit.
   have atDeposited : ExitFarFrom n deposited := by
     have edge := EpochStage.action_cases.mp depositedOk
-    simp only [EpochStage.Edge, electra, ↓reduceDIte] at edge
+    simp only [EpochStage.Edge, electra, ↓reduceDIte,
+      processPendingDepositsAtFork_of_before _ _ _ _ before] at edge
     exact atReset.of_deposits edge
   have atConsolidated : ExitFarFrom n consolidated :=
     atDeposited.of_data (congrArg (·.data)
@@ -2859,7 +2863,8 @@ private theorem ExitFarFrom.of_chainStep {a b : ForkedBeaconState preset}
     obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
     have atEpoched : ExitFarFrom a.state.validators.data.size run.epoched := by
       obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
-      · exact ExitFarFrom.of_epoch electra epochedOk (by rw [cachedEq])
+      · exact ExitFarFrom.of_epoch electra (Nat.lt_trans early (by decide)) epochedOk
+          (by rw [cachedEq])
       · rw [same]
         exact .of_size (by rw [cachedEq])
     have atAdvanced : ExitFarFrom a.state.validators.data.size run.result :=
