@@ -97,7 +97,7 @@ theorem processEpoch_supplyPotential_le {config : Config} {checks : SignatureChe
       balanceSum reserved ≤ balanceSum rewarded + preset.reserveIssuanceAt config state := by
     by_cases altair : Fork.altair ≤ fork
     · obtain ⟨total, active, _, -⟩ := getTotalActiveBalance_exists_ok within summed
-      exact (reserveRewards_balanceSum_le_of_head altair within active (signers total active).2
+      exact (reserveRewards_balanceSum_le_of_head altair active (signers total active).2
         increment perIncrement head edge).2.2
     · -- Before Altair the reserve rewards keep the state.
       simp only [Edge] at edge
