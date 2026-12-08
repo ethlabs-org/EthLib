@@ -70,6 +70,15 @@ The readers need a key shared through the checkpoint registry, so a weaker concl
   Every activation then has its eligibility at or below finality, which removes this recency premise and the head-totality justified-switch case below.
 - [Ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507072996); [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7510736000).
 
+Committee agreement at PQ has a second, separate gap.
+When a replaced signer re-enters, `move_to_active_validator` resets its eligibility and sets a new activation epoch, so a signer active at `E` before its handover `h > E` reads as inactive at `E` afterwards.
+`committeesKept_of_voteOrigin` and `active_or_newlyActive_of_voteOrigin` therefore take, from PQ, `headRecent` (previous epoch of the head at most `E`) and `blockRecent` (`E` at most the common block's epoch), as temporary cuts (Pari `1db26f36e`).
+Readers that would need these as new public premises (`SiblingCap`, `SourceWindowMargin`, `HistoricalTransport`) do not take them; their PQ arms stay open.
+Under top-N, re-entry through the seat update needs `h` finalized, which would weaken `headRecent` to "the head's finalized epoch is at most `E`".
+The top-up path still admits a replaced signer one epoch after its handover, without finality, so at spec `7375a227c` the premise stays; gating that path on finality is a one-line spec change awaiting fradamt.
+Otherwise `headRecent` is a permanent PQ break: committee membership at `E` is read only for recent votes.
+`blockRecent` widens to `E ≤ epoch(B) + 1` once Q (M1) is proved ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7513549097)).
+
 Head totality does not break this way on one chain.
 `isHeadWeak` (`is_head_weak`) reads the justified registry only for indices in `equivocatingIndices`.
 `onAttesterSlashing` validates the slashing against the justified state, and at PQ an index with no registration there has the zero XMSS key, so a late entrant does not become an equivocator while its index has no registration in the validating state.
