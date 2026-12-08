@@ -359,12 +359,90 @@ theorem EpochTrace.records {stages : List EpochStage} {s t : BeaconState preset 
     fun _ member _ _ computed =>
       (EpochStage.action_cases.mp computed).records (EpochStage.records_other_of_mem outside member)
 
-/-- An epoch stage keeps the validators, unless it is one of three stages.
+/-! ## Controls: the pending consolidations write the registry from PQ -/
 
-Those are registry updates, pending deposits and effective-balance updates. -/
+/-- Control, on an arbitrary PQ state: the frozen raise writes the validator of a seatless active
+target whose effective balance rises, so the registry changes. -/
+theorem increaseFrozenEffectiveBalance_changes {pq : .pq ≤ fork} {s : BeaconState preset fork}
+    {index : ValidatorIndex} {v : Validator} {amount sum : Gwei}
+    (found : getValidator s index = .ok v)
+    (active : isActiveValidator v (getCurrentEpoch s) = true)
+    (seatless : hasSeat s pq index = false)
+    (summed : addChecked v.effectiveBalance amount = .ok sum)
+    (rises : min (sum - amount % preset.EFFECTIVE_BALANCE_INCREMENT)
+      (getMaxEffectiveBalance preset v) ≠ v.effectiveBalance) :
+    ∃ t, increaseFrozenEffectiveBalance s pq index amount = .ok t ∧
+      t.validators ≠ s.validators := by
+  have read := getValidator_eq_ok_iff.mp found
+  have inside := (Array.getElem?_eq_some_iff.mp read).1
+  let raised : Gwei :=
+    min (sum - amount % preset.EFFECTIVE_BALANCE_INCREMENT) (getMaxEffectiveBalance preset v)
+  refine ⟨s.putValidator index.toNat inside { v with effectiveBalance := raised }, ?_, ?_⟩
+  · simp only [increaseFrozenEffectiveBalance, found, active, seatless, liftArith, summed,
+      Except.mapError, bind, Except.bind, Bool.not_true, Bool.false_eq_true,
+      ↓reduceIte, BeaconState.setValidator, inside, ↓reduceDIte]
+    rfl
+  · intro same
+    have at_ := congrArg (fun vs => vs.data[index.toNat]?) same
+    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      Array.getElem?_set_self inside, read, Option.some.injEq] at at_
+    exact rises (congrArg Validator.effectiveBalance at_)
+
+/-- Control, on an arbitrary PQ state: a pending consolidation whose target is active, has no seat
+and gains effective balance changes the registry, so the stage does not keep the validators. -/
+theorem processPendingConsolidations_changes {pq : .pq ≤ fork} {s s1 s2 : BeaconState preset fork}
+    {c : PendingConsolidation} {nextEpoch : Epoch} {source v : Validator} {b sum : Gwei}
+    (queue : (s.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList = [c])
+    (next : addChecked (getCurrentEpoch s) 1 = .ok nextEpoch)
+    (sourceFound : getValidator s c.sourceIndex = .ok source)
+    (notSlashed : source.slashed = false) (due : ¬nextEpoch < source.withdrawableEpoch)
+    (balance : getBalance s c.sourceIndex = .ok b)
+    (lowered : decreaseBalance s c.sourceIndex (min b source.effectiveBalance) = .ok s1)
+    (raisedOk : increaseBalance s1 c.targetIndex (min b source.effectiveBalance) = .ok s2)
+    (found : getValidator s c.targetIndex = .ok v)
+    (active : isActiveValidator v (getCurrentEpoch s) = true)
+    (seatless : hasSeat s pq c.targetIndex = false)
+    (summed : addChecked v.effectiveBalance (min b source.effectiveBalance) = .ok sum)
+    (rises : min (sum - min b source.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT)
+      (getMaxEffectiveBalance preset v) ≠ v.effectiveBalance) :
+    ∃ t, processPendingConsolidations s (Nat.le_trans (by decide) pq) = .ok t ∧
+      t.validators ≠ s.validators := by
+  -- The balance writes keep the registry, the slot and the records.
+  have kept : s2.validators = s.validators :=
+    (increaseBalance_validators raisedOk).trans (decreaseBalance_validators lowered)
+  have same2 : s2.slot = s.slot ∧ s2.attesterRecords = s.attesterRecords := by
+    obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp lowered
+    obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raisedOk
+    exact ⟨rfl, rfl⟩
+  have epoch : getCurrentEpoch s2 = getCurrentEpoch s := by simp only [getCurrentEpoch, same2.1]
+  obtain ⟨t, frozen, changed⟩ := increaseFrozenEffectiveBalance_changes (pq := pq) (s := s2)
+    ((getValidator_of_validators_eq kept _).trans found) (epoch ▸ active)
+    (by
+      unfold hasSeat getAttesterRecord? getCurrentEpoch at seatless ⊢
+      rw [kept, same2.1, same2.2]
+      exact seatless)
+    summed rises
+  refine ⟨{ t with pendingConsolidations := fun _ => ⟨(s.pendingConsolidations
+    (Nat.le_trans (by decide) pq)).data.extract 1, by
+      intro before
+      have bound := (s.pendingConsolidations (Nat.le_trans (by decide) pq)).bound before
+      simp only [Array.size_extract]
+      omega⟩ }, ?_, fun same => changed (same.trans kept.symm)⟩
+  simp only [processPendingConsolidations, queue, liftAccessor, liftArith, next,
+    Except.mapError, bind, Except.bind, passPendingConsolidations, sourceFound, notSlashed,
+    due, balance, Bool.false_eq_true, ↓reduceIte, pq, ↓reduceDIte, pure, Except.pure]
+  simp only [lowered, raisedOk, frozen]
+
+/-- An epoch stage keeps the validators, unless it is one of three stages, or from PQ a fourth.
+
+Those are registry updates, pending deposits and effective-balance updates.
+
+From PQ the pending consolidations may raise the effective balance of a target without a seat, as
+`processPendingConsolidations_changes` shows. -/
 theorem EpochStage.Edge.validators_eq {stage : EpochStage} {s t : BeaconState preset fork}
     (edge : EpochStage.Edge config checks stage s t)
-    (other : stage ≠ .registry ∧ stage ≠ .pendingDeposits ∧ stage ≠ .effectiveBalances) :
+    (other : stage ≠ .registry ∧ stage ≠ .pendingDeposits ∧ stage ≠ .effectiveBalances ∧
+      (Fork.pq ≤ fork → stage ≠ .pendingConsolidations)) :
     t.validators = s.validators := by
   cases stage
   case rewards => rw [processRewardsAndPenalties_frame edge]
@@ -372,7 +450,8 @@ theorem EpochStage.Edge.validators_eq {stage : EpochStage} {s t : BeaconState pr
   case pendingConsolidations =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · exact (processPendingConsolidations_kept edge).1
+    · exact (processPendingConsolidations_kept edge).1.1
+        (Nat.lt_of_not_le fun pq => other.2.2.2 pq rfl)
     · exact edge ▸ rfl
   case reserveRewards =>
     simp only [EpochStage.Edge] at edge
@@ -1272,7 +1351,8 @@ theorem EpochStage.Edge.registryLifecycle {k : EpochStage} (beforePq : fork < .p
       exact registryLifecycle_processPendingDeposits edge
     · exact edge ▸ .refl _
   case effectiveBalances => exact registryLifecycle_processEffectiveBalanceUpdates edge
-  all_goals exact .of_data (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun⟩))
+  all_goals exact .of_data (congrArg (·.data)
+    (edge.validators_eq ⟨nofun, nofun, nofun, fun pq => absurd pq (Nat.not_le_of_lt beforePq)⟩))
 
 /-! ## The PQ registry updates and deposits
 
@@ -1402,9 +1482,19 @@ theorem EpochStage.Edge.finiteExitLifecycle {k : EpochStage}
     · exact edge ▸ .refl _
   case effectiveBalances =>
     exact (registryLifecycle_processEffectiveBalanceUpdates edge).finiteExit
+  -- From PQ the pass may raise an effective balance, and it keeps every epoch.
+  case pendingConsolidations =>
+    simp only [EpochStage.Edge] at edge
+    split at edge
+    · have kept := (processPendingConsolidations_kept edge).1
+      refine ⟨Nat.le_of_eq kept.size_eq.symm, fun i v found _ => ?_⟩
+      obtain ⟨w, later, same⟩ := kept.lookup found
+      exact ⟨w, later, ⟨fun _ => by simpa using congrArg Validator.activationEpoch same,
+        fun _ => by simpa using congrArg Validator.exitEpoch same⟩⟩
+    · exact edge ▸ .refl _
   all_goals
     exact (RegistryLifecycle.of_data
-      (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun⟩))).finiteExit
+      (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩))).finiteExit
 
 /-- Before PQ, the epoch step keeps the lifecycle, stage by stage of the epoch schedule. -/
 theorem registryLifecycle_processEpoch (beforePq : fork < .pq)
@@ -1771,7 +1861,8 @@ private theorem edge {k : EpochStage} (beforePq : fork < .pq)
       exact processPendingDeposits edge
     · exact edge ▸ refl _
   case effectiveBalances => exact processEffectiveBalanceUpdates edge
-  all_goals exact of_data (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun⟩))
+  all_goals exact of_data (congrArg (·.data)
+    (edge.validators_eq ⟨nofun, nofun, nofun, fun pq => absurd pq (Nat.not_le_of_lt beforePq)⟩))
 
 end UnassignedKept
 
@@ -1835,7 +1926,8 @@ private theorem newUnassigned_processEpoch (beforePq : fork < .pq)
       (ok : EpochStage.action config checks k a = .ok b)
       (other : k ≠ .registry ∧ k ≠ .pendingDeposits ∧ k ≠ .effectiveBalances) :
       b.validators.data.size = a.validators.data.size := by
-    rw [(EpochStage.action_cases.mp ok).validators_eq other]
+    rw [(EpochStage.action_cases.mp ok).validators_eq
+      ⟨other.1, other.2.1, other.2.2, fun pq => absurd pq (Nat.not_le_of_lt beforePq)⟩]
   -- The stages before the pending deposits keep the size of the registry.
   have sizes : reset.validators.data.size = state.validators.data.size :=
     head.transport (fun a b : BeaconState preset fork =>
