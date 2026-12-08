@@ -813,8 +813,9 @@ private theorem Stop.charge_endpoint {x y : ForkedBeaconState preset}
   have actual := stop.selected
   rw [selected] at actual
   obtain ⟨next, step, rest, _, _, v, w, _, found, _, assigned, epoch⟩ := actual.2.2.2
-  -- A run that does not cross into PQ keeps each assigned exit, so the charged exit is the
-  -- endpoint's.
+  -- A run that does not cross into PQ keeps each assigned exit.
+  --
+  -- So the charged exit is the endpoint's.
   have life : RegistryLifecycle next.state y.state := by
     rcases noCrossing with before | pq
     · exact rest.registryLifecycle before
