@@ -156,8 +156,6 @@ The rewards keep the registry and the queue of pending deposits.
 
 The bound is multiplied by 64, so that it rounds down once. -/
 theorem processReserveRewards_balanceSum_le {config : Config} {pq : .pq ≤ fork}
-    -- The registry must be within its limit.
-    (within : state.RegistryWithinLimit)
     {total : Gwei} (active : getTotalActiveBalance state = .ok total)
     -- No flag of the previous epoch was set by more balance than is active.
     (signed : ∀ altair : .altair ≤ fork, ∀ flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length,
@@ -244,7 +242,7 @@ theorem processReserveRewards_balanceSum_le {config : Config} {pq : .pq ≤ fork
   -- The whole increments of the reserve add up to at most its sum in whole increments.
   have summed : (indices.map (effectiveAt state)).sum =
       reserveEffectiveSum config.PQ_FORK_EPOCH state (getPreviousEpoch state) :=
-    sum_getReserveValidatorIndices within indicesOk
+    sum_getReserveValidatorIndices indicesOk
   have floors := sum_map_div_le (effectiveAt state) preset.EFFECTIVE_BALANCE_INCREMENT.toNat
     indices
   rw [summed] at floors
@@ -266,9 +264,8 @@ theorem reserveReads_congr {config : Config} {other : BeaconState preset fork}
       getPreviousEpoch other = getPreviousEpoch state ∧
       getBaseRewardTotal config other = getBaseRewardTotal config state ∧
       (∀ pqForkEpoch epoch, reserveEffectiveSum pqForkEpoch other epoch =
-        reserveEffectiveSum pqForkEpoch state epoch) ∧
-      (other.RegistryWithinLimit ↔ state.RegistryWithinLimit) := by
-  refine ⟨?_, fun indices => ?_, fun altair flagIndex epoch => ?_, ?_, ?_, fun _ _ => ?_, ?_⟩
+        reserveEffectiveSum pqForkEpoch state epoch) := by
+  refine ⟨?_, fun indices => ?_, fun altair flagIndex epoch => ?_, ?_, ?_, fun _ _ => ?_⟩
   · simp only [getTotalActiveBalance, getActiveValidatorIndicesChecked, getTotalBalance,
       getCurrentEpoch, validators, slot]
     rfl
@@ -282,7 +279,6 @@ theorem reserveReads_congr {config : Config} {other : BeaconState preset fork}
       validators, slot]
     rfl
   · simp only [reserveEffectiveSum, validators]
-  · simp only [BeaconState.RegistryWithinLimit, validators]
 
 /-- From Altair, the steps of an epoch up to the rewards keep the registry, the slot and the flags.
 
@@ -391,8 +387,6 @@ and a curve of at least one increment has a rate.
 
 Each flag of the previous epoch must have been set by at most the total active balance. -/
 theorem processReserveRewards_balanceSum_le_at {config : Config} {pq : .pq ≤ fork}
-    -- The registry must be within its limit.
-    (within : state.RegistryWithinLimit)
     {total : Gwei} (active : getTotalActiveBalance state = .ok total)
     -- No flag of the previous epoch was set by more balance than is active.
     (signed : ∀ altair : .altair ≤ fork, ∀ flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length,
@@ -434,7 +428,7 @@ theorem processReserveRewards_balanceSum_le_at {config : Config} {pq : .pq ≤ f
     obtain ⟨rate, per, -⟩ := getBaseRewardPerIncrement_le
       (fun zero => by rw [zero] at increment; exact absurd increment (by decide)) perIncrement low
     obtain ⟨validators, pending, bound⟩ :=
-      processReserveRewards_balanceSum_le within active signed curvedCase per computed
+      processReserveRewards_balanceSum_le active signed curvedCase per computed
     refine ⟨validators, pending, ?_⟩
     rw [reserveIssuanceAt_eq pq curvedCase per]
     exact le_add_reserveIssuance bound
@@ -449,8 +443,6 @@ Before PQ the stage keeps the state.
 The stage keeps the registry and the queue of pending deposits. -/
 theorem reserveRewards_balanceSum_le_of_head {config : Config} {checks : SignatureChecks}
     {rewarded reserved : BeaconState preset fork} (altair : .altair ≤ fork)
-    -- The registry must be within its limit.
-    (within : state.RegistryWithinLimit)
     {total : Gwei} (active : getTotalActiveBalance state = .ok total)
     -- No flag of the previous epoch was set by more balance than is active.
     (signed : ∀ altair : .altair ≤ fork, ∀ flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length,
@@ -471,14 +463,14 @@ theorem reserveRewards_balanceSum_le_of_head {config : Config} {checks : Signatu
   simp only [EpochStage.Edge] at edge
   split at edge
   · obtain ⟨validators, slot, previous, current⟩ := head.rewardReads altair
-    obtain ⟨activeSame, totalSame, indicesSame, previousSame, curveSame, reserveSame, limit⟩ :=
+    obtain ⟨activeSame, totalSame, indicesSame, previousSame, curveSame, reserveSame⟩ :=
       reserveReads_congr (config := config) validators slot previous current
     have issued : preset.reserveIssuanceAt config rewarded =
         preset.reserveIssuanceAt config state := by
       unfold Preset.reserveIssuanceAt
       rw [curveSame, previousSame, reserveSame]
     rw [← issued]
-    refine processReserveRewards_balanceSum_le_at (limit.mpr within) (activeSame.trans active)
+    refine processReserveRewards_balanceSum_le_at (activeSame.trans active)
       (fun altair flagIndex indices balance listed summed => ?_) increment perIncrement edge
     rw [indicesSame, previousSame] at listed
     rw [totalSame] at summed
