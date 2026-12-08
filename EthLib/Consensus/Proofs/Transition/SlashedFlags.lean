@@ -117,9 +117,15 @@ private theorem slashFlags_processEpoch {config : Config} {checks : SignatureChe
     · exact slashFlags_epochLaws.processPendingDepositsAtFork edge
     · exact edge ▸ fun _ => rfl
   case effectiveBalances => exact slashFlags_epochLaws.processEffectiveBalanceUpdates edge
+  -- From PQ the pass may raise an effective balance, which keeps every flag.
+  case pendingConsolidations =>
+    simp only [EpochStage.Edge] at edge
+    split at edge
+    · exact slashFlags_epochLaws.processPendingConsolidations edge
+    · exact edge ▸ fun _ => rfl
   all_goals
     exact slashFlags_of_validators
-      (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun⟩))
+      (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩))
 
 /-- Advancing one slot keeps the slashed flag at each registry position. -/
 theorem slashedFlagAt_advanceSlot {config : Config} {checks : SignatureChecks}
