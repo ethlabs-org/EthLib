@@ -14,6 +14,7 @@ public import EthLib.Consensus.Proofs.Transition.Payload
 public import EthLib.Consensus.Proofs.Transition.Requests
 public import EthLib.Consensus.Proofs.Transition.StateTransition
 public import EthLib.Consensus.Proofs.Transition.SyncAggregate
+public import EthLib.Consensus.Proofs.Transition.MarksKept
 import EthLib.Base.Proofs.FilterM
 
 /-!
@@ -2808,10 +2809,11 @@ theorem attesterRecords_operationsInput {engine : ExecutionEngine preset fork}
       obtain ⟨_, _, rest⟩ := processEth1Data_eq voted
       rw [← rest])
 
-private theorem records_processAttestation {attestation : Attestation preset fork}
+/-- An attestation keeps the attester records. -/
+theorem attesterRecords_processAttestation {attestation : Attestation preset fork}
     {parentSlot : Slot}
     (computed : processAttestation config checks state parentSlot attestation = .ok after) :
-    AttesterRecordsSame state after := by
+    after.attesterRecords = state.attesterRecords := by
   by_cases altair : Fork.altair ≤ fork
   · rw [processAttestation_of_altair altair] at computed
     obtain ⟨_, _, _, raised, raisedOk, written⟩ := processAttestationAltair_writes computed
@@ -2908,9 +2910,42 @@ theorem attesterRecords_processBlock {block : BeaconBlock preset fork}
     proposersOk
   have slashed := records_foldlM (fun _ _ _ ok => attesterRecords_processAttesterSlashing ok)
     slashingsOk
-  have attested := records_foldlM (fun _ _ _ ok => records_processAttestation ok) attestedOk
+  have attested := records_foldlM (fun _ _ _ ok => attesterRecords_processAttestation ok) attestedOk
   exact tail.trans (rest.trans (attested.trans (slashed.trans (proposed.trans
     (attesterRecords_operationsInput started)))))
+
+/-- The execution payload of a block keeps the marks. -/
+theorem marksKept_processBlockExecution {body : BeaconBlockBody preset fork}
+    {bellatrix : .bellatrix ≤ fork}
+    (computed : processBlockExecution config checks engine state body bellatrix = .ok after) :
+    MarksKept state after :=
+  processBlockExecution_of_writes MarksKept (MarksKept.refl _) (fun one two => one.trans two)
+    (fun withdrawn => processWithdrawals_of MarksKept (MarksKept.refl _)
+      (fun _ applied => applyExpectedWithdrawals_of MarksKept MarksKept.refl
+        (fun one two => one.trans two)
+        (fun ok => by
+          obtain ⟨_, ⟨_, _, rfl⟩ | ⟨-, lowered⟩⟩ := applyWithdrawal_cases ok
+          · exact MarksKept.of_data
+          · exact marksKept_decreaseBalance lowered)
+        (fun _ validators => MarksKept.of_data (congrArg (·.data) validators)) applied) withdrawn)
+    (fun _ _ => MarksKept.of_data) computed
+
+/-- A block keeps the marks. -/
+theorem marksKept_processBlock {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state block = .ok after) :
+    MarksKept state after := by
+  obtain ⟨_, last, started, operatedOk, -, synced⟩ := processBlock_operationsInput computed
+  have head := started.step_of MarksKept MarksKept.refl (fun one two => one.trans two)
+    (fun _ ok => marksKept_processParentExecutionPayload ok)
+    (fun ok => marksKept_processBlockHeader ok) (fun _ ok => marksKept_processBlockExecution ok)
+    (fun ok => marksKept_processRandao ok) (fun _ ok => marksKept_processEth1Data ok)
+  have tail : MarksKept last after := by
+    split at synced
+    · obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
+      exact MarksKept.of_data
+    · cases synced
+      exact MarksKept.refl _
+  exact head.trans <| (marksKept_processOperations operatedOk).trans tail
 
 /-! ## Relations through the steps of an epoch -/
 
@@ -3132,19 +3167,26 @@ theorem processEth1DataReset {before : fork < .hegota}
 theorem updateEffectiveBalance {index : Nat}
     (computed : Consensus.updateEffectiveBalance state index = .ok after) : R state after := by
   simp only [Consensus.updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at computed
-  obtain ⟨validator, found, _, _, _, updated, set⟩ := computed
-  refine laws.setValidatorAt set found rfl rfl
-    (fun ordered => ordered validator (mem_of_getValidatorAt found)) fun maxAligned holds => ?_
-  have old := holds validator (mem_of_getValidatorAt found)
-  refine updatedEffectiveBalance_aligned ?_ old updated
+  obtain ⟨validator, found, balance, _, rest⟩ := computed
   -- The cap is aligned: the largest effective balance, or from PQ a frozen effective balance.
-  split
-  · unfold effectiveBalanceCapOf
+  have write {cap : Gwei}
+      (rest : ∃ a, updatedEffectiveBalance preset cap balance validator.effectiveBalance = .ok a ∧
+        state.setValidatorAt index { validator with effectiveBalance := a } = .ok after)
+      (aligned : MaxEffectiveBalancesAligned preset → EffectiveBalancesAligned state →
+        cap % preset.EFFECTIVE_BALANCE_INCREMENT = 0) : R state after := by
+    obtain ⟨_, updated, set⟩ := rest
+    refine laws.setValidatorAt set found rfl rfl
+      (fun ordered => ordered validator (mem_of_getValidatorAt found)) fun maxAligned holds => ?_
+    exact updatedEffectiveBalance_aligned (aligned maxAligned holds)
+      (holds validator (mem_of_getValidatorAt found)) updated
+  split at rest
+  · refine write rest fun maxAligned holds => ?_
+    unfold effectiveBalanceCapOf
     split
-    · exact old
+    · exact holds validator (mem_of_getValidatorAt found)
     · unfold getMaxEffectiveBalance
       split <;> first | exact maxAligned.2.2 | exact maxAligned.2.1
-  · exact withdrawalMaxEffectiveBalance_aligned maxAligned validator
+  · exact write rest fun maxAligned _ => withdrawalMaxEffectiveBalance_aligned maxAligned validator
 
 theorem processEffectiveBalanceUpdates
     (computed : Consensus.processEffectiveBalanceUpdates state = .ok after) : R state after := by

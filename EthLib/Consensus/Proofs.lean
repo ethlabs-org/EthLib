@@ -320,6 +320,7 @@ public import EthLib.Consensus.Proofs.Transition.InactivityLeakVoterRun
 public import EthLib.Consensus.Proofs.Transition.IncludedTargetVotes
 public import EthLib.Consensus.Proofs.Transition.Invariants
 public import EthLib.Consensus.Proofs.Transition.LookaheadActive
+public import EthLib.Consensus.Proofs.Transition.MarksKept
 public import EthLib.Consensus.Proofs.Transition.MixesKept
 public import EthLib.Consensus.Proofs.Transition.NearExitHandover
 public import EthLib.Consensus.Proofs.Transition.NearExitRun

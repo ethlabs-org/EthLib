@@ -1244,13 +1244,9 @@ theorem registryLifecycle_processEffectiveBalanceUpdates
     RegistryLifecycle state after := by
   refine processEffectiveBalanceUpdates_induction (RegistryLifecycle state)
     (fun _ _ _ before ok => before.trans ?_) (.refl state) computed
-  unfold updateEffectiveBalance at ok
-  -- From PQ the cap is read from the state, and before it from the credentials.
-  by_cases pq : Fork.pq ≤ fork
-  all_goals
-    simp only [pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok, pure, Except.pure] at ok
-    obtain ⟨validator, found, _, _, _, _, _, _, set⟩ := ok
-    exact .setValidatorAt found set ⟨fun _ => rfl, fun _ => rfl⟩
+  simp only [updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at ok
+  obtain ⟨validator, found, _, _, _, _, set⟩ := ok
+  exact .setValidatorAt found set ⟨fun _ => rfl, fun _ => rfl⟩
 
 /-! ## The steps of an epoch from Altair -/
 
@@ -1751,12 +1747,9 @@ private theorem processEffectiveBalanceUpdates
     UnassignedKept state after := by
   refine Consensus.processEffectiveBalanceUpdates_induction (UnassignedKept state)
     (fun _ _ _ before ok => before.trans ?_) (refl state) computed
-  unfold updateEffectiveBalance at ok
-  by_cases pq : Fork.pq ≤ fork
-  all_goals
-    simp only [pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok, pure, Except.pure] at ok
-    obtain ⟨_, found, _, _, _, _, _, _, set⟩ := ok
-    exact setValidatorAt found set id
+  simp only [updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at ok
+  obtain ⟨_, found, _, _, _, _, set⟩ := ok
+  exact setValidatorAt found set id
 
 /-- Every epoch stage but the registry updates keeps the unassigned suffixes. -/
 private theorem edge {k : EpochStage} (beforePq : fork < .pq)
