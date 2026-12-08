@@ -366,7 +366,8 @@ theorem plausible_liveness_beacon
       omega
     · exact ⟨(honest3.vote_fresh invariantX (votesOf new).1).2.1,
         (honestTail.vote_fresh invariant1 (votesOf new).2).2.2⟩
-    · exact honest3.vote_eq parameters.lookahead room (votesOf one).1 (votesOf two).1 same
+    · exact honest3.vote_eq invariantX parameters.lookahead room (votesOf one).1 (votesOf two).1
+        same
     · exact honest3.source_le invariantX (votesOf one).1 (votesOf two).1 before
 
 end EthLib.Consensus
