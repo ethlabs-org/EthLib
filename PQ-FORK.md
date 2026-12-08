@@ -1070,8 +1070,7 @@ These follow the executed spec and are unchanged before PQ.
 
 At spec `ba251841b` a seatless reserve validator's exit skips the exit churn: `initiate_validator_exit` gives it `compute_activation_exit_epoch(current)`.
 Fast confirmation's departure-charge bounds (`card_big_charges_le`, `charges_le_queueWindow_pre`, `charge_amounts_le_queueWindow`, `budget_queues`) therefore hold only for queued charges, marked by a `queued` flag on `DepartureCharge`.
-A key that attests at the window's split can still leave the attesting set inside the window, by handover to a newcomer, and then exit churn-free; during non-finality the window is long enough for this.
-That handover is paid by the newcomer's consolidation-churn booking, which exceeds the displaced holder's effective balance, so `pinTerms` gains a handover term bounded by consolidation churn in the window, and the later churn-free exit removes no attesting stake ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7515178387)).
+No key in the voter set V, which attests at the pulled state's epochs, has a counted churn-free charge: such a charge is called at least `MAX_SEED_LOOKAHEAD` epochs before the pulled epoch, when the key is not attesting, and once its exit is set no new attester record can be written. So the old budgets cover V without a new term. These bounds are stated only before Gloas today; the PQ step follows the upstream Gloas lift ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7515213075)).
 
 ### DirectSafety branch replay at PQ
 
