@@ -557,62 +557,6 @@ private theorem still_requestPartialWithdrawal {electra : .pectra ≤ fork}
   · cases computed
     exact Still.refl _ _
 
-/-- A withdrawal request keeps the state, exits a reserve validator, or runs an accepted request.
-
-The reserve exit happens only from PQ, at the first position with the key of the request. -/
-private theorem withdrawalRequest_cases_atFork {s t : BeaconState preset fork}
-    {electra : .pectra ≤ fork} {request : WithdrawalRequest}
-    (ok : processWithdrawalRequest config s electra request = .ok t) :
-    t = s ∨ (∃ i, (findValidatorByPubkey s request.validatorPubkey).map (·.val) = some i.toNat ∧
-        PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH s i = .ok (t, true)) ∨
-      (∃ index validator, WithdrawalAccepted config s request index validator ∧
-        initiateValidatorExit config s index = .ok t) ∨
-      ∃ index validator owed, WithdrawalAccepted config s request index validator ∧
-        requestPartialWithdrawal config s electra index validator request.amount owed = .ok t := by
-  have accepted {position : Fin s.validators.data.size} {index : ValidatorIndex}
-      (located : findValidatorByPubkey s request.validatorPubkey = some position)
-      (checked : liftAccessor (liftArith (Uint64.ofNatChecked position.val)) = .ok index)
-      (credentials : (hasExecutionWithdrawalCredential s.validators.data[position] &&
-        credentialAddress s.validators.data[position].withdrawalCredentials ==
-          request.sourceAddress) = true)
-      (allowed : canRequest config s s.validators.data[position] = .ok true) :
-      WithdrawalAccepted config s request index s.validators.data[position] := by
-    have value :=
-      (Uint64.ofNatChecked_ok_iff.mp (mapError_ok_iff.mp (liftAccessor_ok.mp checked))).2
-    simp only [Bool.and_eq_true, beq_iff_eq] at credentials
-    exact ⟨by simp [located, value], getElem?_toNat_of_ofNatChecked checked, credentials.1,
-      credentials.2, allowed⟩
-  -- Before PQ the cases are those of the request rules.
-  by_cases before : fork < .pq
-  · rcases withdrawalRequest_cases ok with rfl | ⟨pq, -⟩ | exit | withdrawal
-    · exact .inl rfl
-    · exact absurd pq (Nat.not_le_of_lt before)
-    · exact .inr (.inr (.inl exit))
-    · exact .inr (.inr (.inr withdrawal))
-  have pq : .pq ≤ fork := Nat.le_of_not_lt before
-  unfold processWithdrawalRequest at ok
-  simp only [pq, decide_true, Bool.true_and, bind, Except.bind, pure, Except.pure] at ok
-  repeat' split at ok
-  all_goals try first
-    | (cases ok; exact .inl rfl)
-    | (cases ok; done)
-  -- From PQ, a full exit request of a reserve validator exits it at once.
-  · cases ok
-    rename_i ran exited
-    have value := (Uint64.ofNatChecked_ok_iff.mp (mapError_ok_iff.mp (liftAccessor_ok.mp
-      ‹liftAccessor (liftArith (Uint64.ofNatChecked _)) = _›))).2
-    exact .inr (.inl ⟨_, by simp [‹findValidatorByPubkey _ _ = some _›, value],
-      (liftAccessor_ok.mp ran).trans (congrArg Except.ok (Prod.ext rfl exited))⟩)
-  all_goals
-    subst_vars
-    have acceptedHere := accepted ‹findValidatorByPubkey _ _ = some _›
-      ‹liftAccessor (liftArith (Uint64.ofNatChecked _)) = _›
-      (by assumption) (by assumption)
-    first
-      | guard_hyp ok : liftAccessor (initiateValidatorExit _ _ _) = _
-        exact .inr (.inr (.inl ⟨_, _, acceptedHere, liftAccessor_ok.mp ok⟩))
-      | exact .inr (.inr (.inr ⟨_, _, _, acceptedHere, ok⟩))
-
 /-- A withdrawal request from another key keeps the balance and the validator of this one.
 
 No queued partial withdrawal that it adds names this position. -/
@@ -621,7 +565,7 @@ private theorem still_processWithdrawalRequest {electra : .pectra ≤ fork}
     (computed : processWithdrawalRequest config state electra request = .ok after) {index : Nat}
     {validator : Validator} (found : state.validators.data[index]? = some validator)
     (other : request.validatorPubkey ≠ validator.pubkey) : Still index state after := by
-  rcases withdrawalRequest_cases_atFork computed with rfl | ⟨_, located, reserve⟩ |
+  rcases withdrawalRequest_cases computed with rfl | ⟨-, _, located, reserve⟩ |
     ⟨_, _, accepted, exited⟩ | ⟨_, _, _, accepted, withdrawn⟩
   · exact Still.refl _ _
   · obtain ⟨_, _, -, -, set⟩ := PqDeposits.initiateReserveExit_success reserve
