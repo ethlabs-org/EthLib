@@ -179,7 +179,8 @@ theorem writesRegistry_initiateValidatorExit {index : ValidatorIndex}
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
   · exact .refl _
   · have removed : WritesRegistry state (removeValidatorPqRegistration state index) := .of_eq
-    exact removed.trans ((writesRegistry_exitQueue queue).trans (writesRegistry_setValidator set))
+    obtain ⟨_, _, rfl⟩ := computeExitEpochForValidator_eq queue
+    exact removed.trans ((WritesRegistry.of_eq).trans (writesRegistry_setValidator set))
 
 theorem writesRegistry_slashValidator {slashedIndex : ValidatorIndex}
     {whistleblowerIndex : Option ValidatorIndex}
