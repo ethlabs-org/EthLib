@@ -57,7 +57,7 @@ private theorem ActiveDominated.of_push {epoch : Epoch} {a b : BeaconState prese
 
 /-- The active total is at most the input's sum of effective balances.
 
-Each active index must keep its effective balance. -/
+No active index may have more effective balance than at the input. -/
 private theorem activeTotal_le_input {s input : BeaconState preset fork} {total : Gwei}
     (active : getTotalActiveBalance s = .ok total)
     (kept : ∀ i ∈ getActiveValidatorIndices s (getCurrentEpoch s),
