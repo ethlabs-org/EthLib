@@ -328,10 +328,8 @@ theorem payloadInputs_applyParentExecutionPayload {requests : ExecutionRequests 
           | cases ok; exact .refl _
           | obtain ⟨_, _, eq⟩ := bind_ok_iff.mp ok; cases eq; constructor <;> rfl
       · intro a req b ok
-        rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, fast⟩ | ⟨_, exit⟩
+        rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exit⟩
         · exact .refl _
-        · obtain ⟨_, _, _, _, set⟩ := PqDeposits.initiateReserveExit_success fast
-          exact payloadInputs_setValidator set
         · exact payloadInputs_initiateValidatorExit exit
     · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
       constructor <;> rfl
