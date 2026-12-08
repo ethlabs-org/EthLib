@@ -140,9 +140,11 @@ private theorem upgradeToPq_supplyPotential_le {config : Config}
     split at ok
     · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure,
         Except.ok.injEq] at ok
-      obtain ⟨_, -, _, -, rfl⟩ := ok
+      obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
       exact ⟨rfl, rfl⟩
-    · simp [liftSsz, Except.mapError, bind, Except.bind] at ok
+    · revert ok
+      cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
+        simp [liftSsz, Except.mapError, bind, Except.bind]
   unfold supplyPotential
   rw [slashedBalanceSum_eq_of_slashings slashings, pendingDepositSum_of_electra (fork := Fork.pq)
     (by decide), pendingDepositSum_of_electra (fork := Fork.hegota) (by decide), pending, balances,
