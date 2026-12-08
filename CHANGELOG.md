@@ -2546,13 +2546,12 @@ Not yet released.
 
 ### Changes that break callers
 
-- In Lean, the counter of leanXMSS leaves stops at the last leaf of the key, as consensus-specs [#5951](https://github.com/ethereum/consensus-specs/pull/5951) at `pq` 67d642a1e specifies ([#5755](https://github.com/ethereum/EthLib/issues/5755)).
+- In Lean, the counter of leanXMSS leaves rejects draws from `2^32` on, once every leaf of the key is used, as consensus-specs [#5951](https://github.com/ethereum/consensus-specs/pull/5951) at `pq` 67d642a1e specifies ([#5755](https://github.com/ethereum/EthLib/issues/5755)).
   `XMSS_KEY_LEAVES` (`Cryptography/Xmss/Leaves.lean`) is the number of leaves of a key, `2^32`.
   `getNextXmssLeafIndex` draws a leaf only while the counter is below it.
   From `2^32` on it fails with the new error `XmssLeafError.keyExhausted`, and the validator must rotate its key.
   Its error type changes from `ArithError` to `XmssLeafError`.
-  `getNextXmssLeafIndex_ok_iff` and `getNextXmssLeafIndex_ok_of_lt` take the counter below `XMSS_KEY_LEAVES` in place of a counter below `2^64 - 1`.
-  `XmssSignerStep.sign_of_lt` also asks that the counter in memory be below `XMSS_KEY_LEAVES`.
+  `getNextXmssLeafIndex_ok_iff` characterizes success with the new bound; `getNextXmssLeafIndex_ok_of_lt` and `XmssSignerStep.sign_of_lt` require the counter below `XMSS_KEY_LEAVES`.
 
 - In Lean, `gloasBlockBalanceReplay_result` (`Consensus/Proofs/DirectSafety/IntervalFunding.lean`) drops its premise that the fork is before PQ ([#5627](https://github.com/ethereum/EthLib/issues/5627)).
   From PQ a block that the transition accepts also replays to the state after it: its proof changes no state, and no sync aggregate follows.
