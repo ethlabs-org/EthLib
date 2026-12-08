@@ -58,20 +58,24 @@ variable {fork : Fork}
 
 /-- A later state of the same epoch.
 
-Its registry grows and keeps activity and effective balances. -/
+Its registry grows and keeps activity and effective balances.
+
+The field `early` is a temporary cut until the PQ form of `block_balances`. -/
 private structure Within (a s : BeaconState preset fork) : Prop where
+  early : fork < .pq
   size : a.validators.data.size ≤ s.validators.data.size
   epoch : getCurrentEpoch s = getCurrentEpoch a
   active : ActiveKept (activityFixedEpoch a) a s
   effective : EffectiveKept a s
 
 /-- Every state is within its own epoch. -/
-private theorem Within.refl (a : BeaconState preset fork) : Within a a :=
-  ⟨Nat.le_refl _, rfl, ActiveKept.refl _ _, EffectiveKept.refl _⟩
+private theorem Within.refl (a : BeaconState preset fork) (early : fork < .pq) : Within a a :=
+  ⟨early, Nat.le_refl _, rfl, ActiveKept.refl _ _, EffectiveKept.refl _⟩
 
 /-- A steady step stays within the epoch. -/
 private theorem Within.steady {a s t : BeaconState preset fork} (w : Within a s)
     (kept : Steady s t) : Within a t where
+  early := w.early
   size := Nat.le_trans w.size kept.keeps.1
   epoch := kept.epoch.trans w.epoch
   active := by
@@ -96,13 +100,16 @@ private theorem Within.effective_map {a s : BeaconState preset fork} (w : Within
 /-- A state within the epoch has the total active balance of the start. -/
 private theorem Within.activeBalanceTotal {a s : BeaconState preset fork} (w : Within a s) :
     activeBalanceTotal s = activeBalanceTotal a :=
-  activeBalanceTotal_eq w.epoch w.active w.effective w.size
+  activeBalanceTotal_eq w.epoch
+    (w.active.toForkActiveKept w.early w.early _ (getCurrentEpoch_le_activityFixedEpoch a))
+    w.effective w.size
 
 /-- A state within the epoch reads the total of the start, with its errors. -/
 private theorem Within.total {a s : BeaconState preset fork} (w : Within a s) :
     getTotalActiveBalance s = getTotalActiveBalance a :=
   DirectSafety.total_active_congr
-    (w.active.mono (getCurrentEpoch_le_activityFixedEpoch a)) w.epoch w.effective
+    (w.active.mono (getCurrentEpoch_le_activityFixedEpoch a)) w.epoch w.effective w.early
+    w.early
 
 /-- A state within the epoch reads the participant reward of the start. -/
 private theorem Within.read {a s : BeaconState preset fork} (w : Within a s) :
@@ -188,10 +195,15 @@ private theorem slashBackAt_le {s t : BeaconState preset fork} (frame : Frame s 
 /-- A frame that keeps the committee keeps the seats of every old validator. -/
 private theorem syncSeats_le {s t : BeaconState preset fork} (frame : Frame s t)
     (altair : .altair ≤ fork)
-    (committee : t.currentSyncCommittee altair = s.currentSyncCommittee altair)
+    (committee : ∀ before : fork < .pq,
+      t.currentSyncCommittee ⟨altair, before⟩ = s.currentSyncCommittee ⟨altair, before⟩)
     (v : ValidatorIndex) : syncSeats s altair v.toNat ≤ syncSeats t altair v.toNat := by
   unfold syncSeats
-  rw [committee]
+  by_cases before : fork < .pq
+  swap
+  · simp [before]
+  simp only [before, ↓reduceDIte]
+  rw [committee before]
   cases found : s.validators.data[v.toNat]? with
   | none => simp
   | some w =>
@@ -211,13 +223,14 @@ private theorem syncSeats_le {s t : BeaconState preset fork} (frame : Frame s t)
 
 /-- A frame that keeps the committee keeps the sync amount of every old validator. -/
 private theorem syncAt_le {s t : BeaconState preset fork} (frame : Frame s t)
-    (committee : ∀ altair : .altair ≤ fork,
-      t.currentSyncCommittee altair = s.currentSyncCommittee altair)
+    (committee : ∀ during : .altair ≤ fork ∧ fork < .pq,
+      t.currentSyncCommittee during = s.currentSyncCommittee during)
     (reward : ℕ) (v : ValidatorIndex) : syncAt s reward v ≤ syncAt t reward v := by
   unfold syncAt
   by_cases altair : .altair ≤ fork
   · rw [dite_eq_left altair, dite_eq_left altair]
-    exact Nat.mul_le_mul_right _ (syncSeats_le frame altair (committee altair) v)
+    exact Nat.mul_le_mul_right _
+      (syncSeats_le frame altair (fun before => committee ⟨altair, before⟩) v)
   · rw [dite_eq_right altair, dite_eq_right altair]
 
 /-- What the blocks of one epoch so far did to the balances.
@@ -271,9 +284,10 @@ private structure Tally (a s : BeaconState preset fork) (n : ℕ)
   early : ¬.altair ≤ fork → credits = 0 ∧ shares = 0
 
 /-- Before any block, the tally is empty. -/
-private theorem Tally.start (a : BeaconState preset fork) (matched : BalancesMatch a) :
+private theorem Tally.start (a : BeaconState preset fork) (early : fork < .pq)
+    (matched : BalancesMatch a) :
     Tally a a 0 ∅ ∅ ∅ ∅ 0 0 0 ∅ 0 where
-  within := Within.refl a
+  within := Within.refl a early
   matched := matched
   persist v validator found flag := by simp [slashedAt, found, flag]
   debCard := by simp
@@ -329,13 +343,14 @@ private theorem Tally.block {a s t : BeaconState preset fork} {engine : Executio
       Tally a t (n + 1) deb' conv' props' sl' pc' credits' shares' keys' dep' := by
   obtain ⟨paid, cv, slashed, blockKeys, sync, other, slash, blockDep, proposer, credit, share,
     ledger, paidCard, convCard, credited, depositedB, keysCard, indexB, penalized, newly, rewards,
-    earlyB, syncRead, potential, livesB, lifeB, eligibleB⟩ := block_balances tally.matched computed
+    earlyB, syncRead, potential, livesB, lifeB, eligibleB⟩ :=
+    block_balances tally.within.early tally.matched computed
   have frame := frame_processBlock computed
   have steady : Steady s t := ⟨stepKeeps_processBlock computed, effectiveKept_processBlock computed⟩
   have within := tally.within.steady steady
-  have committee : ∀ altair : .altair ≤ fork,
-      t.currentSyncCommittee altair = s.currentSyncCommittee altair :=
-    fun altair => processBlock_currentSyncCommittee altair computed
+  have committee : ∀ during : .altair ≤ fork ∧ fork < .pq,
+      t.currentSyncCommittee during = s.currentSyncCommittee during :=
+    fun during => processBlock_currentSyncCommittee during computed
   have syncMono : ∀ v, syncAt s (syncRewardAt a) v ≤ syncAt t (syncRewardAt a) v :=
     syncAt_le frame committee _
   have backMono : ∀ v, slashBackAt s v ≤ slashBackAt t v := slashBackAt_le frame steady.effective
@@ -581,9 +596,11 @@ private theorem recentFlagSum_le (s : BeaconState preset fork) (altair : .altair
 
 end Epoch
 
-/-- The tally of a run inside one epoch, read at its last state. -/
+/-- Before PQ, the tally of a run inside one epoch, read at its last state.
+
+The guard `early` is a temporary cut until the PQ form of `block_balances`. -/
 private theorem Run.tally {F : Fork} {a : BeaconState preset F} {y : ForkedBeaconState preset}
-    (tail : Run config checks ⟨F, a⟩ y)
+    (early : F < .pq) (tail : Run config checks ⟨F, a⟩ y)
     (same : getCurrentEpoch y.state = getCurrentEpoch a) (matched : BalancesMatch a) :
     ∃ b : BeaconState preset F, y = ⟨F, b⟩ ∧
       ∃ (deb conv props sl : Finset ValidatorIndex) (pc : ValidatorIndex → ℕ)
@@ -594,7 +611,7 @@ private theorem Run.tally {F : Fork} {a : BeaconState preset F} {y : ForkedBeaco
         (credits shares : ℕ) (keys : Finset ValidatorIndex) (dep : ValidatorIndex → ℕ),
         Tally a s pre.blockCount deb conv props sl pc credits shares keys dep)
       ⟨a, rfl, _, _, _, _, _, _, _, _, _,
-        by simpa [Run.blockCount] using Tally.start a matched⟩
+        by simpa [Run.blockCount] using Tally.start a early matched⟩
       (fun engine signed due ok pre prior => by
         obtain ⟨_, eq, _, _, _, _, _, _, _, _, _, tally⟩ := prior
         cases eq
@@ -610,15 +627,18 @@ private theorem Run.tally {F : Fork} {a : BeaconState preset F} {y : ForkedBeaco
         exact ⟨_, rfl, _, _, _, _, _, _, _, _, _, tally.slot computed epoch⟩)
       tail same
 
-/-- Inside one epoch, take each validator with an exit set.
+/-- Inside one epoch before PQ, take each validator with an exit set.
 
-Its withdrawable epoch only rises, and moves only for a slashed validator. -/
+Its withdrawable epoch only rises, and moves only for a slashed validator.
+
+The guard `early` is a temporary cut until the PQ form of `block_balances`. -/
 theorem Run.withdrawableKept_of_same_epoch {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y)
+    (early : x.fork < .pq) (tail : Run config checks x y)
     (same : getCurrentEpoch y.state = getCurrentEpoch x.state) (matched : BalancesMatch x.state) :
     WithdrawableKept x.state y.state := by
   obtain ⟨F, a⟩ := x
-  obtain ⟨b, rfl, _, _, _, _, _, _, _, _, _, tally⟩ := Run.tally tail same matched
+  dsimp only at early
+  obtain ⟨b, rfl, _, _, _, _, _, _, _, _, _, tally⟩ := Run.tally early tail same matched
   exact tally.lives.withdrawableKept
 
 /-! ## The branch corrections -/
@@ -640,9 +660,11 @@ Read at the last state of the run:
 - Those validators were slashable at the first state, whose exits must be ordered.
 - A validator whose largest effective balance changed was converted.
 - A converted balance ends within the activation balance above its later credits.
-- Effective balances stay. -/
+- Effective balances stay.
+
+The guard `early` is a temporary cut until the PQ form of `block_balances`. -/
 theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y)
+    (early : x.fork < .pq) (tail : Run config checks x y)
     (same : getCurrentEpoch y.state = getCurrentEpoch x.state)
     -- The exits of the first state must be ordered.
     (matched : BalancesMatch x.state) (exits : ExitsOrdered x.state) :
@@ -735,8 +757,9 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
       -- Effective balances stay.
       x.fork = y.fork ∧ EffectiveKept x.state y.state := by
   obtain ⟨F, a⟩ := x
+  dsimp only at early
   obtain ⟨b, rfl, deb, conv, props, sl, pc, credits, shares, keys, dep, tally⟩ :=
-    Run.tally tail same matched
+    Run.tally early tail same matched
   intro state slots p positions validator effective current before recent slashed totalGwei
     base seatReward seats sync syncProposer proposerCredit whistleblowerP slashBack
     blocks debited blockDeposits creditedP
