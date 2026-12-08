@@ -144,11 +144,11 @@ private theorem debits_triangle_growing {fork : Fork} (s u t : BeaconState prese
   omega
 
 /-- Rewards and ordinary penalties are kept separate from the inactivity pass. -/
-def rewardPasses {fork : Fork} (s : BeaconState preset fork) :
+def rewardPasses (config : Config) {fork : Fork} (s : BeaconState preset fork) :
     Except TransitionError (List (Array Gwei × Array Gwei)) := do
   if getCurrentEpoch s = GENESIS_EPOCH then return []
   if altair : .altair ≤ fork then
-    (List.finRange PARTICIPATION_FLAG_WEIGHTS.length).mapM (getFlagIndexDeltas s altair)
+    (List.finRange PARTICIPATION_FLAG_WEIGHTS.length).mapM (getFlagIndexDeltas config s altair)
   else
     let early := Nat.lt_of_not_le altair
     return [← getSourceDeltas s early, ← getTargetDeltas s early,
@@ -327,14 +327,15 @@ theorem sync_reward_bounds {fork : Fork} (s t : BeaconState preset fork)
     omega
 
 /-- Recompute the proposer credit from the newly set participation flags. -/
-def attestationCredit {fork : Fork} (s : BeaconState preset fork)
+def attestationCredit (config : Config) {fork : Fork} (s : BeaconState preset fork)
     (att : Attestation preset fork) (parent : Slot) : Except TransitionError Nat := do
   if altair : .altair ≤ fork then
     let earned ← liftAccessor
       (getAttestationParticipationFlagIndices s att.data (s.slot - att.data.slot) parent)
     let participation := if att.data.target.epoch == getCurrentEpoch s then
         s.currentEpochParticipation altair else s.previousEpochParticipation altair
-    let total ← liftAccessor (getTotalActiveBalance s)
+    -- From PQ the base rewards read the active and reserve balances together.
+    let total ← liftAccessor (getBaseRewardTotal config s)
     let attesters ← liftAccessor (getAttestingIndices s att)
     let (_, numerator) ← attesters.foldlM (addAttesterFlags s total earned) (participation, 0)
     let denominator :=
@@ -348,7 +349,7 @@ The reward is the checked numerator divided by the protocol denominator, at ever
 theorem attestation_proposer_bound {fork : Fork} (s t : BeaconState preset fork)
     (att : Attestation preset fork) (parent : Slot)
     (ok : processAttestation config checks s parent att = .ok t) :
-    ∃ credit, attestationCredit s att parent = .ok credit ∧
+    ∃ credit, attestationCredit config s att parent = .ok credit ∧
       balanceDebits s t = 0 ∧ balanceCredits s t ≤ credit := by
   by_cases altair : .altair ≤ fork
   · rw [processAttestation_of_altair altair] at ok
