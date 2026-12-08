@@ -38,13 +38,24 @@ noncomputable section
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
-/-- `funding_step_of_run`, given the pending consolidation invariant of the start. -/
-private theorem funding_step_of_run_from {g a b : ForkedBeaconState preset}
+/-- A step from a reachable state raises the funding by at most its churn and its credits.
+
+The funding is the funded stake plus the deposit carry.
+
+The churn is that of each epoch the step enters, at most the deposit cap.
+
+The flag of the cap must be set from Gloas on, and the credits are the funding credits.
+
+The withdrawal delay must be at least two epochs, and from PQ the delays must fit the upgrade to PQ.
+
+From PQ, at the last slot of an epoch, the signers of each flag of the previous epoch must hold at
+most the active balance of the cached state. -/
+theorem funding_step_of_run {g a b : ForkedBeaconState preset}
     (reachable : Run config checks g a)
     (genesis : Genesis (config := config) (checks := checks) g)
     (step : Step config checks a b) (gloas : Bool) (flag : gloas = false → b.fork < .glamsterdam)
     (delay : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (pending : PendingConsolidationInvariant config a.state)
+    (delays : .pq ≤ a.fork → config.UpgradeDelayFits)
     (signers : .pq ≤ a.fork → (a.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot a.state = .ok cached → SignersWithinActive cached)
     (added : List (BalanceEvent preset)) (addedOk : step.balanceEvents = .ok added) :
@@ -56,7 +67,9 @@ private theorem funding_step_of_run_from {g a b : ForkedBeaconState preset}
   cases step with
   | slot ok =>
     exact funding_slot gloas flag holds.registryIndexable delay holds.balancesMatch
-      holds.exitsOrdered pending signers ok added addedOk
+      holds.exitsOrdered
+      (fun witness => reachable.pendingConsolidation_invariant genesis witness (by omega) delays)
+      signers ok added addedOk
   | @block fork start _ engine signed due ok =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
     have processed := blockRun.processedOk
@@ -71,35 +84,6 @@ private theorem funding_step_of_run_from {g a b : ForkedBeaconState preset}
           signed.message processed added
           (Step.balanceEvents_block_gloas (Nat.le_of_not_lt before) addedOk)
     simpa only [getCurrentEpoch, slot, Nat.sub_self, Nat.zero_mul, Nat.add_zero] using bound
-
-/-- A step from a reachable state raises the funding by at most its churn and its credits.
-
-The funding is the funded stake plus the deposit carry.
-
-The churn is that of each epoch the step enters, at most the deposit cap.
-
-The flag of the cap must be set from Gloas on, and the credits are the funding credits.
-
-The withdrawal delay must be at least two epochs, and the delays must fit the upgrade to PQ.
-
-From PQ, at the last slot of an epoch, the signers of each flag of the previous epoch must hold at
-most the active balance of the cached state. -/
-theorem funding_step_of_run {g a b : ForkedBeaconState preset}
-    (reachable : Run config checks g a)
-    (genesis : Genesis (config := config) (checks := checks) g)
-    (step : Step config checks a b) (gloas : Bool) (flag : gloas = false → b.fork < .glamsterdam)
-    (delay : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (delays : config.UpgradeDelayFits)
-    (signers : .pq ≤ a.fork → (a.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
-      ∀ cached, processSlot a.state = .ok cached → SignersWithinActive cached)
-    (added : List (BalanceEvent preset)) (addedOk : step.balanceEvents = .ok added) :
-    fundedStake b + fundingCarry b ≤ fundedStake a + fundingCarry a +
-      ((getCurrentEpoch b.state).toNat - (getCurrentEpoch a.state).toNat) *
-        Apriori.depositCapFor config gloas +
-      (added.map fundingCredit).sum :=
-  funding_step_of_run_from reachable genesis step gloas flag delay
-    (fun witness => reachable.pendingConsolidation_invariant genesis witness (by omega) delays)
-    signers added addedOk
 
 /-- With a withdrawal delay of at least two epochs, active stake fits the funded window.
 
@@ -122,13 +106,11 @@ private theorem active_stake_le_window {g x y : ForkedBeaconState preset}
     ((validatorKeys_prefix_and_distinct_of_genesis_chainSteps initialized
       (shared.append tail).chainSteps).2) high endEpoch events replayed
   intro a b pre step before added addedOk
-  -- Before Gloas the step starts before PQ, so the queue needs no fit of the delays, and the
-  -- signers condition is void.
+  -- Before Gloas the step starts before PQ, so the delay and signers conditions are void.
   have beforePq : a.fork < .pq :=
     Nat.lt_of_le_of_lt step.chainStep.fork_le (Nat.lt_trans before (by decide))
-  exact funding_step_of_run_from (shared.append pre) genesis step false (fun _ => before) delay
-    ((shared.append pre).pendingConsolidationsOrdered genesis (by omega)
-      (fun pq => absurd beforePq (Nat.not_lt_of_le pq))).1
+  exact funding_step_of_run (shared.append pre) genesis step false (fun _ => before) delay
+    (fun pq => absurd beforePq (Nat.not_lt_of_le pq))
     (fun pq => absurd beforePq (Nat.not_lt_of_le pq)) added addedOk
 
 private theorem registry_deposit_bound {fork : Fork} {s t : BeaconState preset fork}
