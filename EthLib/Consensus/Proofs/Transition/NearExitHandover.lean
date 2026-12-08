@@ -267,10 +267,9 @@ theorem nearExitKept_applyTopUp {pq : .pq ≤ fork} {s t : BeaconState preset fo
       (fun _ _ => .of_validators rfl rfl) ok)
     ((earliestLeLaws _).applyTopUp ok) fun _ => eligibleKept_applyTopUp ok
 
-/-- A PQ pending deposit is in the relation, given a PQ fork epoch below FAR. -/
+/-- A PQ pending deposit is in the relation, with no premise. -/
 theorem nearExitKept_applyPendingDepositPq {pq : .pq ≤ fork} {s t : BeaconState preset fork}
-    {d : PendingDeposit} (_live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH)
-    (run : applyPendingDepositPq config checks s pq d = .ok t) :
+    {d : PendingDeposit} (run : applyPendingDepositPq config checks s pq d = .ok t) :
     NearExitKept (Nat.le_trans (by decide) pq) s t :=
   .of_stepKeeps (stepKeeps_applyPendingDepositPq run)
     ((earliestLeLaws _).applyPendingDepositPq run) fun _ => eligibleKept_applyPendingDepositPq run
@@ -303,25 +302,24 @@ theorem nearExitKept_updateRegistryEntryElectra (pq : .pq ≤ fork) {electra : .
   · cases step
     exact .refl _
 
-/-- At PQ, the registry stage is in the relation, given a PQ fork epoch below FAR.
+/-- At PQ, the registry stage is in the relation, with no premise.
 
 A validator that takes a seat is booked past the fixed epoch, and an unseated entrant that exits
 was never activated. -/
 theorem nearExitKept_processRegistryUpdates (pq : .pq ≤ fork) {electra : .pectra ≤ fork}
-    (_live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
+    {s t : BeaconState preset fork}
     (computed : processRegistryUpdates config s = .ok t) : NearExitKept electra s t :=
   .of_stepKeeps (stepKeeps_processRegistryUpdates computed)
     ((earliestLeLaws electra).processRegistryUpdates computed)
     fun _ => eligibleKept_processRegistryUpdates pq computed
 
-/-- From PQ, the deposit stage is in the relation, given a PQ fork epoch below FAR. -/
-theorem nearExitKept_processPendingDeposits (pq : .pq ≤ fork)
-    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
+/-- From PQ, the deposit stage is in the relation, with no premise. -/
+theorem nearExitKept_processPendingDeposits (pq : .pq ≤ fork) {s t : BeaconState preset fork}
     (computed : processPendingDepositsAtFork config checks s (Nat.le_trans (by decide) pq) =
       .ok t) : NearExitKept (Nat.le_trans (by decide) pq) s t := by
   simp only [processPendingDepositsAtFork, pq, ↓reduceDIte] at computed
   exact processPendingDeposits_of (NearExitKept _) NearExitKept.refl
-    (fun one two => one.trans two) (fun ok => nearExitKept_applyPendingDepositPq live ok)
+    (fun one two => one.trans two) (fun ok => nearExitKept_applyPendingDepositPq ok)
     (fun _ _ _ => .of_validators rfl rfl rfl) computed
 
 /-- From PQ, an epoch is in the relation, given a PQ fork epoch below FAR. -/
