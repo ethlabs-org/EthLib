@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.PotentialSteps
 public import EthLib.Consensus.Proofs.Transition.EpochPending
 import EthLib.Consensus.Proofs.Mutators
 import EthLib.Consensus.Proofs.Transition.PqDeposits
+import EthLib.Consensus.Proofs.Churn
 import EthLib.Consensus.Proofs.Transition.Totality.Supply
 
 /-!
@@ -11,9 +12,9 @@ import EthLib.Consensus.Proofs.Transition.Totality.Supply
 
 A deposit to a known key credits its amount, and may book a seat.
 
-A deposit to a new key adds a validator with the amount, which books a seat or starts its exit.
+A deposit to a new key adds a validator with the amount, which is registered or starts its exit.
 
-A booking writes only the churn and the epochs of activation and eligibility, which no share reads.
+A booking writes only the churn, the records and an activation epoch, which no share reads.
 
 So each deposit raises the supply potential by at most its amount, and the stage does not raise it.
 -/
@@ -102,57 +103,51 @@ private theorem SharesKept.setValidator {s t : BeaconState preset fork} {i : Val
   exact SharesKept.setValidatorAt (getValidator_eq_ok_iff.mp found) set slashed exit withdrawable
     effective
 
-/-- From PQ, a booking of an activation writes only the churn and the epochs of activation. -/
-private theorem sharesKept_moveToActiveValidator {s t : BeaconState preset fork}
-    {perEpoch : Gwei} {electra : .pectra ≤ fork} {index : ValidatorIndex} {amount : Gwei}
-    {forkEpoch epoch : Epoch}
-    (moved : PqDeposits.moveToActiveValidator perEpoch s electra index amount forkEpoch =
-      .ok (t, epoch)) : SharesKept s t := by
-  simp only [PqDeposits.moveToActiveValidator, bind_ok_iff, pure, Except.pure, Except.ok.injEq,
-    Prod.mk.injEq] at moved
-  obtain ⟨_, _, ⟨_, _⟩, _, _, found, _, set, rfl, _⟩ := moved
-  refine SharesKept.trans ?_ (SharesKept.setValidator found set rfl rfl rfl rfl)
-  -- The booking writes only the churn.
-  exact ⟨rfl, rfl, rfl, rfl, fun _ v read => ⟨v, read, rfl, rfl, rfl, rfl⟩⟩
+/-- From PQ, a seat booking writes only the churn, the records and an activation epoch. -/
+private theorem sharesKept_moveToAttestingSet {s t : BeaconState preset fork} {pq : .pq ≤ fork}
+    {index : ValidatorIndex} {amount : Gwei} {epoch : Epoch}
+    (moved : moveToAttestingSet config s pq index amount = .ok (t, epoch)) : SharesKept s t := by
+  unfold moveToAttestingSet at moved
+  obtain ⟨⟨churned, booked⟩, churnOk, rest⟩ := bind_ok_iff.mp moved
+  obtain ⟨run, same⟩ := computeConsolidationEpochAndUpdateChurn_steps churnOk
+  simp only [ConsolidationChurnRun.result, Prod.mk.injEq] at same
+  obtain ⟨rfl, rfl⟩ := same
+  obtain ⟨v, found, rest⟩ := bind_ok_iff.mp rest
+  split at rest
+  · obtain ⟨u, set, done⟩ := bind_ok_iff.mp rest
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at done
+    obtain ⟨rfl, rfl⟩ := done
+    refine SharesKept.trans ?_ (SharesKept.setValidator found set rfl rfl rfl rfl)
+    -- The booking writes only the churn and the records.
+    exact ⟨rfl, rfl, rfl, rfl, fun _ v read => ⟨v, read, rfl, rfl, rfl, rfl⟩⟩
+  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at rest
+    obtain ⟨rfl, rfl⟩ := rest
+    exact ⟨rfl, rfl, rfl, rfl, fun _ v read => ⟨v, read, rfl, rfl, rfl, rfl⟩⟩
 
-/-- From PQ, a replacement writes only the churn and the epochs of activation and eligibility. -/
-private theorem sharesKept_replaceSmallest {s t : BeaconState preset fork} {perEpoch : Gwei}
-    {electra : .pectra ≤ fork} {index : ValidatorIndex} {amount : Gwei}
-    {path : PqDeposits.Admission} {forkEpoch : Epoch} {won : Bool}
-    (replaced : PqDeposits.replaceSmallest perEpoch s electra index amount path forkEpoch =
-      .ok (t, won)) : SharesKept s t := by
-  unfold PqDeposits.replaceSmallest at replaced
-  simp only [bind, Except.bind, pure, Except.pure] at replaced
-  repeat' (split at replaced <;> try cases replaced)
-  all_goals try exact SharesKept.refl _
-  rename_i _ _ old i chosen _ moved scheduled _ set
-  obtain ⟨entered, epoch⟩ := moved
-  have booked : SharesKept s entered := by
-    unfold PqDeposits.schedule at scheduled
-    obtain ⟨⟨first, bookedEpoch⟩, firstOk, rest⟩ := bind_ok_iff.mp scheduled
-    have kept := sharesKept_moveToActiveValidator firstOk
-    cases path with
-    | fromReserve =>
-      simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at rest
-      exact rest.1 ▸ kept
-    | newValidator =>
-      obtain ⟨v, found, rest⟩ := bind_ok_iff.mp rest
-      obtain ⟨_, _, rest⟩ := bind_ok_iff.mp rest
-      obtain ⟨_, write, rest⟩ := bind_ok_iff.mp rest
-      simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at rest
-      obtain ⟨rfl, -⟩ := rest
-      exact kept.trans (SharesKept.setValidator found write rfl rfl rfl rfl)
-  -- The replaced signer keeps what its share reads.
-  obtain ⟨current, atCurrent, slashed, exit, withdrawable, effective⟩ :=
-    booked.2.2.2.2 i old (PqDeposits.replacementTarget_best chosen).1
-  exact booked.trans (SharesKept.setValidatorAt atCurrent set slashed.symm exit.symm
-    withdrawable.symm effective.symm)
+/-- From PQ, a replacement books a seat and dates a record, so it writes no share. -/
+private theorem sharesKept_replaceSmallest {s t : BeaconState preset fork} {pq : .pq ≤ fork}
+    {index : ValidatorIndex} {amount : Gwei} {won : Bool}
+    (run : replaceSmallestAttestingValidator config s pq index amount = .ok (t, won)) :
+    SharesKept s t := by
+  rcases replaceSmallestAttestingValidator_cases run with ⟨-, rfl⟩ | ⟨-, _, replaced⟩
+  · exact SharesKept.refl _
+  unfold replaceAttestingValidator at replaced
+  obtain ⟨⟨moved, _⟩, movedOk, rest⟩ := bind_ok_iff.mp replaced
+  have first := sharesKept_moveToAttestingSet movedOk
+  dsimp only at rest
+  split at rest
+  · split at rest
+    · simp only [pure, Except.pure, Except.ok.injEq] at rest
+      subst rest
+      exact first.trans ⟨rfl, rfl, rfl, rfl, fun _ v read => ⟨v, read, rfl, rfl, rfl, rfl⟩⟩
+    · cases rest
+  · cases rest
 
 /-- From PQ, a pending deposit raises the supply potential by at most its amount.
 
 A top-up credits the amount, and may book a seat, which writes no share.
 
-A new key adds a validator with the amount, which then books a seat or starts its exit. -/
+A new key adds a validator with the amount, which is then registered or starts its exit. -/
 theorem applyPendingDepositPq_potential {s t : BeaconState preset fork} {pq : .pq ≤ fork}
     {deposit : PendingDeposit} (computed : applyPendingDepositPq config checks s pq deposit = .ok t)
     (matched : BalancesMatch s) (epoch : Nat) :
@@ -173,7 +168,7 @@ theorem applyPendingDepositPq_potential {s t : BeaconState preset fork} {pq : .p
   split at computed
   · simp only [bind_ok_iff, liftAccessor_ok] at computed
     obtain ⟨_, _, top⟩ := computed
-    unfold PqDeposits.applyTopUp at top
+    unfold applyTopUp at top
     obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp top
     obtain ⟨_, slashings, pending, bound⟩ := increaseBalance_potential credit epoch
     have matchedCredited : BalancesMatch credited := by
@@ -181,12 +176,12 @@ theorem applyPendingDepositPq_potential {s t : BeaconState preset fork} {pq : .p
       unfold BalancesMatch at matched ⊢
       simpa [BeaconState.putBalance] using matched
     refine close ⟨matchedCredited, slashings, pending, bound⟩ ?_
-    obtain ⟨_, _, rest⟩ := bind_ok_iff.mp rest
-    dsimp only at rest
+    simp only [pure, Except.pure] at rest
     split at rest
-    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
-      obtain ⟨_, _, _, _, ⟨_, _⟩, replace, rfl⟩ := rest
-      exact sharesKept_replaceSmallest replace
+    · obtain ⟨_, -, ⟨_, _⟩, replacedOk, rest⟩ := bind_ok_iff.mp rest |>.imp fun _ h =>
+        h.imp_right bind_ok_iff.mp
+      cases rest
+      exact sharesKept_replaceSmallest replacedOk
     · cases rest
       exact SharesKept.refl _
   obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp computed
@@ -231,15 +226,10 @@ theorem applyPendingDepositPq_potential {s t : BeaconState preset fork} {pq : .p
     unfold BalancesMatch at matchedAdded ⊢
     simpa [BeaconState.putValidator] using matchedAdded
   split at branch
-  · simp only [bind_ok_iff, liftAccessor_ok] at branch
-    obtain ⟨_, _, ⟨_, won⟩, replace, finish⟩ := branch
-    cases won
-    · exact refund finish
-    cases finish
-    -- The registration of the key writes no share.
+  · -- The registration of the key writes no share.
+    cases branch
     exact close ⟨matchedAdded, first⟩
-      ((sharesKept_replaceSmallest replace).trans ⟨rfl, rfl, rfl, rfl,
-        fun _ v read => ⟨v, read, rfl, rfl, rfl, rfl⟩⟩)
+      ⟨rfl, rfl, rfl, rfl, fun _ v read => ⟨v, read, rfl, rfl, rfl, rfl⟩⟩
   · exact refund branch
 
 /-- From PQ, the pending deposits of an epoch do not raise the supply potential.
