@@ -38,12 +38,12 @@ private theorem addChecked_one_of_subChecked {a b : Slot}
   constructor <;> omega
 
 
-/-- Each model voter is a registry index that passes the active test of its fork. -/
+/-- Each model voter is a registry index that is active, and attests from PQ. -/
 private theorem activeAtFork_of_mem_voters {state : BeaconState preset fork} {i : ℕ}
     (member : i ∈ Store.voters state) :
     i < state.validators.data.size ∧ ∃ validator,
       state.validators.data[i]? = some validator ∧
-        isActiveValidatorAtFork fork validator (getCurrentEpoch state) = true := by
+        isAttestingAtFork state i.toUInt64 validator (getCurrentEpoch state) = true := by
   simp only [Store.voters, Finset.mem_filter, Finset.mem_range] at member
   obtain ⟨lt, countsOk⟩ := member
   unfold Store.counts at countsOk
@@ -51,29 +51,53 @@ private theorem activeAtFork_of_mem_voters {state : BeaconState preset fork} {i 
   | none => simp [atIndex] at countsOk
   | some validator =>
     simp only [atIndex, Bool.and_eq_true] at countsOk
-    exact ⟨lt, validator, rfl, countsOk.1⟩
+    obtain ⟨attesting, -⟩ := countsOk
+    exact ⟨lt, validator, rfl, attesting⟩
 
-/-- Registry lookups and a checked active total supply a checked filtered total. -/
-private theorem filteredTotal_exists {state : BeaconState preset fork}
+/-- A validator that the committee weight keeps is among the active indices of the epoch.
+
+From PQ, these are the attesting set. -/
+private theorem mem_getActiveValidatorIndices_of_attestsIn {state : BeaconState preset fork}
+    {index : ValidatorIndex} {epoch : Epoch} (kept : attestsIn state index epoch = .ok true) :
+    index ∈ getActiveValidatorIndices state epoch := by
+  by_cases pq : Fork.pq ≤ fork
+  · rw [mem_getActiveValidatorIndices_pq pq]
+    cases record : getAttesterRecord? state pq index with
+    | none => simp [attestsIn, pq, record, pure, Except.pure] at kept
+    | some _ =>
+      cases found : validatorAt state index with
+      | error _ => simp [attestsIn, pq, record, found, bind, Except.bind] at kept
+      | ok _ =>
+        simpa [attestsIn, pq, record, found, bind, Except.bind, pure, Except.pure] using kept
+  · cases found : validatorAt state index with
+    | error _ => simp [attestsIn, pq, found, bind, Except.bind] at kept
+    | ok validator =>
+      simp only [attestsIn, pq, ↓reduceDIte, found, bind, Except.bind, pure, Except.pure,
+        Except.ok.injEq] at kept
+      exact mem_getActiveValidatorIndices_of_attesting (validatorAt_ok_iff.mp found)
+        (by rw [isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)]; simpa using kept)
+
+/-- Registry lookups and a checked active total supply a checked committee weight. -/
+private theorem committeeWeightOf_exists {state : BeaconState preset fork}
     {participants : Std.TreeSet ValidatorIndex} {total : Gwei}
     (read : getTotalActiveBalance state = .ok total)
     (inside : ∀ v ∈ participants, ∃ validator, validatorAt state v = .ok validator) :
-    ∃ active result,
-      participants.toList.filterM (fun index => do
-        return isActiveValidatorAtFork fork (← validatorAt state index) (getCurrentEpoch state)) =
-        .ok active ∧ getTotalBalance state active = .ok result := by
-  obtain ⟨active, filtered⟩ := filterM_exists_ok (test := fun index => do
-    return isActiveValidatorAtFork fork (← validatorAt state index) (getCurrentEpoch state))
+    ∃ result, committeeWeightOf state participants = .ok result := by
+  obtain ⟨active, filtered⟩ := filterM_exists_ok
+    (test := fun index => attestsIn state index (getCurrentEpoch state))
     (list := participants.toList) (fun v member => by
       obtain ⟨validator, found⟩ := inside v (Std.TreeSet.mem_toList.mp member)
-      exact ⟨isActiveValidatorAtFork fork validator (getCurrentEpoch state), by simp [found]⟩)
+      unfold attestsIn
+      split
+      · split
+        · exact ⟨false, rfl⟩
+        · exact ⟨_, by simp only [found, bind, Except.bind, pure, Except.pure]; rfl⟩
+      · exact ⟨_, by simp only [found, bind, Except.bind, pure, Except.pure]; rfl⟩)
   obtain ⟨result, resultOk⟩ := getTotalBalance_exists_of_subset
-    (indices := active) (getTotalActiveBalance_ok read) (fun v member => by
-      have passed := passes_of_mem_filterM_ok filtered member
-      simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at passed
-      obtain ⟨validator, found, isActive⟩ := passed
-      exact mem_getActiveValidatorIndices_of_atFork (validatorAt_ok_iff.mp found) isActive)
-  exact ⟨active, result, filtered, resultOk⟩
+    (indices := active) (getTotalActiveBalance_ok read) (fun v member =>
+      mem_getActiveValidatorIndices_of_attestsIn (passes_of_mem_filterM_ok filtered member))
+  exact ⟨result, by simp [committeeWeightOf, filtered, resultOk, bind, Except.bind,
+    Except.mapError]⟩
 
 /-- An uncached checkpoint prefix comes from the first actual descendant's slot processing. -/
 private theorem relation_of_checkpoint_lookahead {config : Config} {checks : SignatureChecks}
@@ -251,12 +275,11 @@ private theorem maximum_exists_of_total {store : Store preset fork} {head : Root
   by_cases empty : last < first
   · exact ⟨0, Store.computeCommitteeWeightBetweenSlots_of_gt empty⟩
   cases covered
-  · obtain ⟨active, result, filtered, resultOk⟩ := filteredTotal_exists totalOk inside
-    simp only [bind, Except.bind, pure, Except.pure] at filtered
+  · obtain ⟨result, resultOk⟩ := committeeWeightOf_exists totalOk inside
     exact ⟨result, by
       simp only [Store.computeCommitteeWeightBetweenSlots, Store.computeCommitteeWeightAndMembers,
         empty, ↓reduceIte, coverage, bind, Except.bind, Bool.false_eq_true, windowOk,
-        filtered, resultOk, Except.mapError, pure, Except.pure]⟩
+        resultOk, pure, Except.pure]⟩
   · exact ⟨total, by
       rw [Store.computeCommitteeWeightBetweenSlots_of_covered coverage]
       rw [totalOk]; rfl⟩
@@ -325,7 +348,8 @@ private theorem active_of_slotCommittee {store : Store preset fork} {head : Root
   · exact old v previous
   · obtain ⟨validator, found, active⟩ := (mem_getActiveValidatorIndices within).mp
       (mem_getActiveValidatorIndices_of_getBeaconCommittee (mapError_ok_iff.mp computed) seated)
-    exact isActiveAt_eq_true_iff.mpr ⟨validator, found, isActiveValidator_of_atFork active⟩
+    exact isActiveAt_eq_true_iff.mpr
+      ⟨validator, found, isActiveValidator_of_isAttestingAtFork found active⟩
 
 /-- A window member is active in the held head state at the epoch of one of the window's slots. -/
 public theorem active_at_slot_of_committeeWindow {store : Store preset fork} {head : Root}
@@ -443,10 +467,10 @@ private theorem mem_window_of_near_vote {store : Store preset fork} {v : Validat
     maxLookahead (by omega) parentFound descends origin
     (voted := ⟨attestation.data.beaconBlockRoot, .pending⟩) rfl voteDescends
     (origin.targetEpoch ▸ near) stored (Store.blockState_ok_iff.mp headFound) (by omega)
-    -- From PQ the head can be two epochs past the parent while the vote is in its epoch.
+    -- From PQ a state keeps the records from two epochs before its own.
     --
-    -- Neither bound then follows here, so this PQ read stays open (#2 7513624923).
-    (fun _ => by done) (fun _ => by done)
+    -- The head is at most two epochs past the parent, and the vote is not before the parent.
+    (fun _ => by omega)
   exact Store.mem_getCommitteesBetweenSlots window low high headFound (count ▸ below)
     ((kept _ _ rfl).trans committeeOk) member
 
@@ -514,23 +538,18 @@ public theorem Execution.votersInHeadWindow_of_newlyActive {anchor : Store prese
       UInt64.le_iff_toNat_le.mpr (by simp only [UInt64.toNat_one]; omega)
     simp only [previous, UInt64.toNat_sub_of_le _ _ one, UInt64.toNat_one]
     omega
-  -- The head is at most two epochs past the parent, so at most one past the previous epoch.
-  have headRecent : getPreviousEpoch headState ≤ previous := by
+  -- The head is at most at the target, so at most two epochs past the previous epoch.
+  have headRecent : (getCurrentEpoch headState).toNat ≤ previous.toNat + 2 := by
     have headLe := reached.forwardReachable.slot_le_of_blockState_of_getCurrentSlot
       (Store.blockState_ok_iff.mp headFound) slotRead
     have headEpoch : (getCurrentEpoch headState).toNat ≤ epoch.toNat := by
       rw [currentNat, getCurrentEpoch_toNat]
       exact Nat.div_le_div_right (UInt64.le_iff_toNat_le.mp headLe)
-    rw [UInt64.le_iff_toNat_le, getPreviousEpoch_toNat]
     omega
   rcases reached.active_or_newlyActive_of_voteOrigin anchorSlot maxLookahead parentFound descends
       origin voteDescends (by omega) previousNat stored (Store.blockState_ok_iff.mp headFound)
       (fun _ => headRecent)
-      -- From PQ the previous epoch is one past the parent's, so this bound never holds.
-      --
-      -- This PQ read stays open, as recorded (#2 7513624923).
-      (fun _ => by done)
-    with active | ⟨voter, voterFound, fresh⟩
+    with active | fresh | fresh
   · -- The window holds the whole epoch before the target.
     have firstNat := (addChecked_ok_iff.mp firstOk).2
     have finishNat := (subChecked_ok_iff.mp lastOk)
@@ -548,8 +567,10 @@ public theorem Execution.votersInHeadWindow_of_newlyActive {anchor : Store prese
       exact Nat.le_trans (Nat.mul_le_mul_right _ targetLe) this
     exact Store.mem_getCommitteesBetweenSlots_of_active positive window headFound
       (by omega) (by rw [previousNat]; omega) active
-  · exact newVoters w honest k after time parent members v attestation targetState voter inWindow
-      far stored voterFound fresh
+  · exact newVoters w honest k after time parent members v attestation targetState inWindow
+      far stored (.inl fresh)
+  · exact newVoters w honest k after time parent members v attestation targetState inWindow
+      far stored (.inr fresh)
 
 /-- Every child supporter lies in the actual window, through the window-membership premise. -/
 private theorem mem_window_of_mem_supporters {since last n : Nat} {u : ValidatorIndex}
@@ -800,7 +821,7 @@ private theorem toNat_mem_nodeSupporters {store : Store preset fork}
     (targetFound : store.blocks[target.root]? = some targetBlock)
     {v : ValidatorIndex} {validator : Validator}
     (atIndex : state.validators.data[v.toNat]? = some validator)
-    (active : isActiveValidatorAtFork fork validator (getCurrentEpoch state) = true)
+    (active : isAttestingAtFork state v validator (getCurrentEpoch state) = true)
     (unslashed : validator.slashed = false)
     {message : LatestMessage fork} {supported : ForkChoiceNode}
     (latest : store.latestMessages[v]? = some message)
@@ -814,7 +835,7 @@ private theorem toNat_mem_nodeSupporters {store : Store preset fork}
     (Store.isAncestor_iff_of_gloas (lower := lower) gloas targetFound descends).mp rfl⟩
   · simp only [Store.voters, Finset.mem_filter, Finset.mem_range]
     exact ⟨(Array.getElem?_eq_some_iff.mp atIndex).1, by
-      simp [Store.counts, atIndex, active, unslashed]⟩
+      simp [Store.counts, atIndex, same, active, unslashed]⟩
   · show store.latestNode v.toNat.toUInt64 = _
     rw [same]
     have notIn : v ∉ store.equivocatingIndices := by simpa using clean
