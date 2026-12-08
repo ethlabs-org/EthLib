@@ -51,12 +51,8 @@ structure RunStart where
   unexited : Nat
   /-- A bound on the gaps of the start registry: each balance above its effective balance. -/
   gaps : Nat
-  /-- One upward hysteresis band for each validator of the start registry. -/
-  bands : Nat
   /-- A bound on the consolidation churn of each epoch. -/
   consolidationChurn : Nat
-  /-- One upward hysteresis band for each validator that can enter in an epoch. -/
-  entrantBands : Nat
 
 /-- The rise of the exit ceiling in one epoch.
 
