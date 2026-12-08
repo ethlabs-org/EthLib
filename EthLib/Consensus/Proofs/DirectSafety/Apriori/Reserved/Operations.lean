@@ -3976,6 +3976,7 @@ private theorem reserveCut_registry_final {x : ForkedBeaconState preset} {high :
     {fork : Fork} {u v : BeaconState preset fork} {suffix : List PendingConsolidation}
     {o : Ownership}
     (electra : .pectra ≤ fork)
+    (delay : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY)
     (ok : processRegistryUpdates config u = .ok v)
     -- Retired and initially active keys were already activated.
     --
@@ -3999,7 +4000,8 @@ private theorem reserveCut_registry_final {x : ForkedBeaconState preset} {high :
   apply reserveCut_registry_of_ejected electra ok retiredActivated startActivated ?_ reserve
   intro i w₀ w foundU unassigned found
   obtain ⟨z, located, withdrawable⟩ :=
-    processRegistryUpdates_withdrawableEpoch_of_unassigned electra ok i w₀ foundU unassigned
+    processRegistryUpdates_withdrawableEpoch_of_unassigned electra delay ok i w₀ foundU
+      unassigned
   rw [found] at located
   cases located
   -- An unassigned exit's withdrawable epoch is at the far future.
@@ -4072,7 +4074,9 @@ theorem lifecycle_start_active_assigned {x u : ForkedBeaconState preset}
   exact assigned
 
 private theorem reservedFrame_registry {fork : Fork} {s t : BeaconState preset fork}
-    (electra : .pectra ≤ fork) (ok : processRegistryUpdates config s = .ok t)
+    (electra : .pectra ≤ fork)
+    (delay : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY)
+    (ok : processRegistryUpdates config s = .ok t)
     (retired : RetiredActivated s owned.retired)
     (start : RegistryLifecycle x.state s)
     (startFinite : getCurrentEpoch x.state < FAR_FUTURE_EPOCH)
@@ -4087,7 +4091,7 @@ private theorem reservedFrame_registry {fork : Fork} {s t : BeaconState preset f
     have same : t.pendingConsolidations = s.pendingConsolidations :=
       edge.samePendingQueue (by simp)
     simp only [pendingQueue, electra, ↓reduceDIte, same]
-  have after := reserveCut_registry_final electra ok retired.assigned
+  have after := reserveCut_registry_final electra delay ok retired.assigned
     (lifecycle_start_active_assigned (u := ⟨fork, s⟩) start startFinite) ordered finite reserve
   exact ⟨.cons (.epoch .registry (EpochStage.action_cases.mpr edge)) .nil,
     UInt64.le_refl _,
@@ -4160,7 +4164,9 @@ private theorem reservedReplay_slashings_frame {fork : Fork} {s t : BeaconState 
 
 theorem reservedReplay_registrySlashings_frame {fork : Fork}
     {s registered slashed : BeaconState preset fork}
-    (electra : .pectra ≤ fork) (indexable : s.RegistryIndexable)
+    (electra : .pectra ≤ fork)
+    (delay : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY)
+    (indexable : s.RegistryIndexable)
     (matched : BalancesMatch s)
     (registry : processRegistryUpdates config s = .ok registered)
     (slashings : processSlashings registered = .ok slashed)
@@ -4191,8 +4197,8 @@ theorem reservedReplay_registrySlashings_frame {fork : Fork}
       (FutureEffectiveCover x ⟨fork, s⟩ eventOwned →
         FutureEffectiveCover x ⟨fork, slashed⟩ (creditOwnership eventPosition
           ⟨.slashings, ⟨fork, registered⟩, ⟨fork, slashed⟩, 0, limit⟩ eventOwned)) := by
-  have registryFrame := reservedFrame_registry (checks := checks) electra registry retired startLife
-    startFinite ordered finite frame.2.2.2.2.2.2.2.2 frame.2.2.2.2.1 frame.2.2.2.2.2.2.1
+  have registryFrame := reservedFrame_registry (checks := checks) electra delay registry retired
+    startLife startFinite ordered finite frame.2.2.2.2.2.2.2.2 frame.2.2.2.2.1 frame.2.2.2.2.2.2.1
   have epoch : getCurrentEpoch registered = getCurrentEpoch s := by
     simp only [getCurrentEpoch, (frame_processRegistryUpdates registry).slot]
   have registeredFrame : ReservedFrame (config := config) (checks := checks) x high rounding

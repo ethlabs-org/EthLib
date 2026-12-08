@@ -1267,6 +1267,7 @@ private theorem reservedReplay_epochPrefixDeposits_owned {fork : Fork}
       epoch.justifiedOk.slot_eq]
   obtain ⟨middle, slashedFrame, slashedCover, slashedFuture⟩ :=
     reservedReplay_registrySlashings_frame (callPosition := callPosition) electra
+      (fun _ => UInt64.lt_iff_toNat_lt.mpr (by simp only [UInt64.toNat_zero]; omega))
       (show epoch.rewarded.validators.data.size ≤ 2 ^ 64 by rw [registrySame]; exact indexable)
       rewardedMatched epoch.registeredOk epoch.slashedOk epoch.limitOk rewardedRetired
       (startLife.trans rewardedLife)
