@@ -45,12 +45,19 @@ The churn is that of each epoch the step enters, at most the deposit cap.
 
 The flag of the cap must be set from Gloas on, and the credits are the funding credits.
 
-The withdrawal delay must be at least two epochs. -/
+The withdrawal delay must be at least two epochs.
+
+From PQ the delays must fit the upgrade.
+
+From PQ the signers at each epoch boundary must hold at most the active balance. -/
 theorem funding_step_of_run {g a b : ForkedBeaconState preset}
     (reachable : Run config checks g a)
     (genesis : Genesis (config := config) (checks := checks) g)
     (step : Step config checks a b) (gloas : Bool) (flag : gloas = false → b.fork < .glamsterdam)
     (delay : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delays : .pq ≤ a.fork → config.UpgradeDelayFits)
+    (signers : .pq ≤ a.fork → (a.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
+      ∀ cached, processSlot a.state = .ok cached → SignersWithinActive cached)
     (added : List (BalanceEvent preset)) (addedOk : step.balanceEvents = .ok added) :
     fundedStake b + fundingCarry b ≤ fundedStake a + fundingCarry a +
       ((getCurrentEpoch b.state).toNat - (getCurrentEpoch a.state).toNat) *
@@ -60,9 +67,9 @@ theorem funding_step_of_run {g a b : ForkedBeaconState preset}
   cases step with
   | slot ok =>
     exact funding_slot gloas flag holds.registryIndexable delay holds.balancesMatch
-      holds.exitsOrdered (reachable.activationExitOrder genesis)
-      (fun witness => reachable.pendingConsolidation_invariant genesis witness (by omega))
-      ok added addedOk
+      holds.exitsOrdered
+      (fun electra => reachable.pendingConsolidation_invariant genesis electra (by omega) delays)
+      signers ok added addedOk
   | @block fork start _ engine signed due ok =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
     have processed := blockRun.processedOk
@@ -99,8 +106,11 @@ private theorem active_stake_le_window {g x y : ForkedBeaconState preset}
     ((validatorKeys_prefix_and_distinct_of_genesis_chainSteps initialized
       (shared.append tail).chainSteps).2) high endEpoch events replayed
   intro a b pre step before added addedOk
-  exact funding_step_of_run (shared.append pre) genesis step false (fun _ => before) delay added
-    addedOk
+  -- Before Gloas the step starts before PQ.
+  have notPq : ¬ (Fork.pq ≤ a.fork) := Nat.not_le_of_lt
+    (Nat.lt_trans (Nat.lt_of_le_of_lt step.chainStep.fork_le before) (by decide))
+  exact funding_step_of_run (shared.append pre) genesis step false (fun _ => before) delay
+    (fun pq => absurd pq notPq) (fun pq => absurd pq notPq) added addedOk
 
 private theorem registry_deposit_bound {fork : Fork} {s t : BeaconState preset fork}
     {before : fork < .hegota} {deposit : Deposit}
