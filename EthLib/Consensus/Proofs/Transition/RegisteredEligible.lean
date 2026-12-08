@@ -372,7 +372,7 @@ theorem advanceSlot_registeredEligible {checks : SignatureChecks} (before : fork
   · exact eligible_epoch before epoch cached
   · exact same ▸ cached
 
-private theorem eligible_upgrade {checks : SignatureChecks} {x : ForkedBeaconState preset}
+theorem upgradeNext_registeredEligible {checks : SignatureChecks} {x : ForkedBeaconState preset}
     {y : {post : ForkedBeaconState preset // x.fork < post.fork}}
     (ok : upgradeNext config checks x = .ok y) (late : .hegota ≤ y.val.fork)
     (before : y.val.fork < .pq) :
@@ -406,7 +406,7 @@ theorem Run.registeredEligible {g x : ForkedBeaconState preset} {checks : Signat
       obtain ⟨advanced, slot, upgrades⟩ := bind_ok_iff.mp ok
       exact processUpgrades_induction (forked := ⟨_, advanced⟩) (property := fun z =>
         ∀ h : .hegota ≤ z.fork, z.fork < .pq → RegisteredValidatorsEligible z.state h)
-        (fun {_ post} _ step h early => eligible_upgrade step h early)
+        (fun {_ post} _ step h early => upgradeNext_registeredEligible step h early)
         (fun h early => advanceSlot_registeredEligible early slot (ih h middle)) upgrades
         late before
     | block _ _ _ ok =>
