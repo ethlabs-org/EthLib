@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.Totality.PqDepositQueue
+import EthLib.Consensus.Proofs.Transition.Totality.EpochExits
 
 /-!
 # Proofs: the PQ registry updates of an epoch succeed under bounds
@@ -10,6 +11,8 @@ From PQ the registry updates run the Electra pass with activation epoch 0, then 
 The refill books each entrant in the consolidation churn, which moves its cursor.
 
 The step succeeds under the bounds of the Electra pass and a headroom of that cursor.
+
+The headroom reads the actual bids of the refill, not a cap times the open seats.
 -/
 
 @[expose] public section
@@ -81,25 +84,24 @@ private theorem refill_frame {config : Config} {churn : Gwei} {electra : .pectra
     rfl
   · rfl
 
-/-- A refill entry is a validator of the registry. -/
-private theorem mem_of_mem_refillEntries {config : Config} {s : BeaconState preset fork}
-    {entry : Validator × Nat} (member : entry ∈ PqDeposits.refillEntries config s) :
-    entry.1 ∈ s.validators.data := by
-  rcases entry with ⟨v, i⟩
-  unfold PqDeposits.refillEntries at member
-  dsimp only at member
-  split at member
-  · cases member
-  have := List.mem_filter.mp (List.mem_mergeSort.mp (List.mem_of_mem_take member))
-  obtain ⟨-, below, eq⟩ := List.mem_zipIdx this.1
-  rw [eq]
-  exact Array.mem_toList_iff.mp (List.getElem_mem _)
+/-- Bookings at a rate above `m` cost at most the sum of their bids over `m + 1`, plus their count.
+-/
+private theorem bookingCost_le {rate m : Nat} (above : m < rate) :
+    ∀ l : List (Validator × Nat), (l.map fun e => e.1.effectiveBalance.toNat / rate + 1).sum ≤
+      (l.map (·.1.effectiveBalance.toNat)).sum / (m + 1) + l.length
+  | [] => by simp
+  | e :: l => by
+    have tail := bookingCost_le above l
+    have one := Nat.div_le_div_left (a := e.1.effectiveBalance.toNat)
+      (show m + 1 ≤ rate by omega) (by omega)
+    have split := Nat.div_add_div_le_add_div (x := e.1.effectiveBalance.toNat)
+      (y := (l.map (·.1.effectiveBalance.toNat)).sum) (z := m + 1)
+    simp only [List.map_cons, List.sum_cons, List.length_cons]
+    omega
 
 /-- From PQ, the registry updates succeed under the bounds of the Electra pass and a headroom.
 
-The headroom of the consolidation cursor covers one booking of the largest bid per open seat.
-
-It also covers a reserve that the step leaves for the bookings after it. -/
+The headroom of the consolidation cursor covers the actual bids of the refill and a reserve. -/
 theorem processRegistryUpdates_total_of_pq {config : Config}
     (state : BeaconState preset fork) (pq : .pq ≤ fork)
     -- The churn quotients of exits and of consolidations are not 0.
@@ -120,20 +122,17 @@ theorem processRegistryUpdates_total_of_pq {config : Config}
       2 ^ 64 - 1)
     (carried : (state.exitBalanceToConsume (Nat.le_trans (by decide) pq)).toNat +
       3 * exitChurnCeiling config state < 2 ^ 64)
-    -- Each effective balance is within its cap, which is at most the compounding cap.
-    (capped : EffectiveBalancesCapped state)
-    (activationCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     -- The effective balances plus one increment, times three, fit in 64 bits.
     (tripled : 3 * (preset.EFFECTIVE_BALANCE_INCREMENT.toNat + effectiveBalanceSum state) < 2 ^ 64)
     -- The first epoch that an activation can take.
     {firstEpoch : Epoch}
     (start : computeActivationExitEpoch preset (getCurrentEpoch state) = .ok firstEpoch)
-    -- The cursor leaves room for the refill and for a reserve after it.
+    -- The cursor leaves room for one booking per open seat, the sum of their bids and a reserve.
     {remaining : Nat}
     (headroom : (max (state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq))
-      firstEpoch).toNat + min config.MAX_ACTIVE_VALIDATORS.toNat state.validators.data.size *
-        (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) +
-          1) + remaining < 2 ^ 64) :
+      firstEpoch).toNat + effectiveBalanceSum state / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) +
+        min config.MAX_ACTIVE_VALIDATORS.toNat state.validators.data.size + remaining <
+          2 ^ 64) :
     ∃ after, processRegistryUpdates config state = .ok after ∧
       after.slot = state.slot ∧ after.balances = state.balances ∧
       after.validators.data.map (·.effectiveBalance) =
@@ -178,40 +177,47 @@ theorem processRegistryUpdates_total_of_pq {config : Config}
     rcases floor with same | le
     · rw [same]; omega
     · omega
-  -- Each refill entry is a validator with an effective balance at most the compounding cap.
-  have bid : ∀ v ∈ updated.validators.data,
-      v.effectiveBalance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ∧
-        v.effectiveBalance.toNat ≤ effectiveBalanceSum state := by
-    intro v member
-    have mapped : v.effectiveBalance ∈ state.validators.data.map (·.effectiveBalance) :=
-      effective1 ▸ Array.mem_map_of_mem member
-    obtain ⟨old, oldMember, same⟩ := Array.mem_map.mp mapped
-    have cap := UInt64.le_iff_toNat_le.mp (capped old oldMember)
-    have largest : (withdrawalMaxEffectiveBalance preset fork old).toNat ≤
-        preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
-      simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, electra, ↓reduceIte]
-      split
-      · exact Nat.le_refl _
-      · exact UInt64.le_iff_toNat_le.mp activationCap
-    have inSum : old.effectiveBalance.toNat ≤ effectiveBalanceSum state :=
-      List.le_sum_of_mem (List.mem_map_of_mem (Array.mem_toList_iff.mpr oldMember))
-    rw [← same]
-    exact ⟨cap.trans largest, inSum⟩
+  -- The refill reads its entries from the registry, at most one per open seat.
+  obtain ⟨bids, count⟩ := refillEntries_effectiveBalances config updated
+  rw [sum1] at bids
+  rw [size1] at count
+  have seats : (PqDeposits.refillEntries config updated).length ≤
+      config.MAX_ACTIVE_VALIDATORS.toNat := by
+    have := PqDeposits.refillEntries_length (s := updated) config
+    dsimp only at this
+    omega
+  have inSum : ∀ e ∈ PqDeposits.refillEntries config updated,
+      e.1.effectiveBalance.toNat ≤ effectiveBalanceSum state := fun e member =>
+    (List.le_sum_of_mem (List.mem_map_of_mem (f := (·.1.effectiveBalance.toNat)) member)).trans
+      bids
   have small : updated.validators.data.size < 2 ^ 64 := by
     unfold BeaconState.RegistryWithinLimit at within1
     exact Nat.lt_of_le_of_lt within1 preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt
-  obtain ⟨after, refilled, held⟩ := PqDeposits.refill_total_of_input (config := config)
-    (cap := preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) (remaining := remaining)
-    (electra := electra) (perEpoch := churn) (by rw [epoch1]; exact start) small
-    (by
-      rw [cursor1]
-      have := Nat.zero_le (min config.MAX_ACTIVE_VALIDATORS.toNat state.validators.data.size *
-        (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
-          (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1))
-      omega)
-    (fun _ => ⟨by rw [cursor1, size1]; exact headroom, fun e member => by
-      obtain ⟨capped', inSum⟩ := bid e.1 (mem_of_mem_refillEntries member)
-      exact ⟨capped', by omega⟩⟩)
+  have held0 : (max (updated.earliestConsolidationEpoch electra) firstEpoch).toNat +
+      effectiveBalanceSum state / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) +
+        (PqDeposits.refillEntries config updated).length + remaining < 2 ^ 64 := by
+    rw [cursor1]
+    have := Nat.le_min.mpr ⟨seats, count⟩
+    exact Nat.lt_of_le_of_lt (by omega) headroom
+  -- Below the activation balance the refill books nothing, and else it books the actual bids.
+  obtain ⟨after, refilled, held⟩ : ∃ after,
+      PqDeposits.refill config churn updated electra = .ok after ∧
+        (max (after.earliestConsolidationEpoch electra) firstEpoch).toNat + remaining <
+          2 ^ 64 := by
+    by_cases off : churn ≤ preset.MIN_ACTIVATION_BALANCE
+    · refine ⟨updated, by simp [PqDeposits.refill, off, pure, Except.pure], ?_⟩
+      have := Nat.zero_le (effectiveBalanceSum state / (preset.MIN_ACTIVATION_BALANCE.toNat + 1))
+      omega
+    have above := UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp off)
+    have cost := bookingCost_le above (PqDeposits.refillEntries config updated)
+    have quotient := Nat.div_le_div_right (c := preset.MIN_ACTIVATION_BALANCE.toNat + 1) bids
+    have fits : (max (updated.earliestConsolidationEpoch electra) firstEpoch).toNat +
+        ((PqDeposits.refillEntries config updated).map fun e =>
+          e.1.effectiveBalance.toNat / churn.toNat + 1).sum + remaining < 2 ^ 64 := by
+      have := Nat.zero_le (effectiveBalanceSum state / (preset.MIN_ACTIVATION_BALANCE.toNat + 1))
+      omega
+    exact PqDeposits.refill_total (by rw [epoch1]; exact start) small fits
+      (fun e member => by have := inSum e member; omega)
   obtain ⟨slot2, balances2, effective2⟩ := refill_frame refilled
   refine ⟨after, ?_, slot2.trans slot1, balances2.trans balances1, effective2.trans effective1,
     held⟩
