@@ -367,6 +367,8 @@ private theorem proposerDuties_current {state : BeaconState preset fork}
       fulu (Nat.le_trans (show Fork.fusaka.ctorIdx ≤ Fork.glamsterdam.ctorIdx by decide) gloas)
     -- The proposer at the offset is drawn from the active validators, with the seed of the slot.
     unfold getBeaconProposerIndices at drawnOk
+    simp only [show ¬.pq ≤ fork from fun pq => fulu (Nat.le_trans (by decide) pq),
+      ↓reduceDIte] at drawnOk
     obtain ⟨active, activeOk, drawnOk⟩ := bind_ok_iff.mp drawnOk
     obtain ⟨seed, seedOk, drawnOk⟩ := bind_ok_iff.mp drawnOk
     unfold computeProposerIndices at drawnOk
@@ -387,7 +389,8 @@ private theorem proposerDuties_current {state : BeaconState preset fork}
     have activeOther : getActiveValidatorIndicesChecked other (getCurrentEpoch state) =
         .ok active := by
       rw [← activeOk]
-      simp only [getActiveValidatorIndicesChecked, validators]
+      simp only [getActiveValidatorIndicesChecked, validators,
+        show ¬.pq ≤ fork from fun pq => fulu (Nat.le_trans (by decide) pq), ↓reduceIte]
     have drawOther : computeProposerIndex other active.toArray (proposerSlotSeed seed duty.slot) =
         .ok duty.validatorIndex := by
       rw [← drawnAt]
@@ -730,9 +733,9 @@ theorem dutiesResponse_attester_unknown {config : Config} {state : BeaconState p
   simp [dutiesResponse, attesterDuties, checkDutyEpoch_ok near seeded, mapped, failed, bind,
     Except.bind]
 
-/-- The sync committee of the current or the next period of the state is found. -/
+/-- Before PQ, the sync committee of the current or the next period of the state is found. -/
 private theorem syncCommitteeOf_exists {state : BeaconState preset fork}
-    (altair : .altair ≤ fork) {epoch : Epoch}
+    (altair : .altair ≤ fork) (early : fork < .pq) {epoch : Epoch}
     (period : (computeSyncCommitteePeriod preset (getCurrentEpoch state)).toNat ≤
         (computeSyncCommitteePeriod preset epoch).toNat ∧
       (computeSyncCommitteePeriod preset epoch).toNat ≤
@@ -741,12 +744,12 @@ private theorem syncCommitteeOf_exists {state : BeaconState preset fork}
   unfold syncCommitteeOf syncCommitteeOfPeriod
   by_cases same : computeSyncCommitteePeriod preset epoch =
       computeSyncCommitteePeriod preset (getCurrentEpoch state)
-  · simp [same]
+  · simp [same, early]
   · have next : (computeSyncCommitteePeriod preset epoch).toNat =
         (computeSyncCommitteePeriod preset (getCurrentEpoch state)).toNat + 1 := by
       have := mt UInt64.toNat_inj.mp same
       omega
-    simp [same, next]
+    simp [same, next, early]
 
 /-- The sync duty lookup of a validator of the state succeeds. -/
 private theorem syncDuty_exists {state : BeaconState preset fork}
@@ -761,10 +764,13 @@ private theorem syncDuty_exists {state : BeaconState preset fork}
 
 It needs a fork from Altair, and an epoch in the current or the next period of the state.
 
-It needs each earlier index to name a validator. -/
+It needs each earlier index to name a validator.
+
+It needs a fork before PQ: from PQ the state holds no sync committee, so the answer is the error
+of an epoch outside the periods of the state (`dutiesResponse_sync_of_pq`). -/
 theorem dutiesResponse_sync_unknown {config : Config} {state : BeaconState preset fork}
     {epoch : Epoch} {before after : List ValidatorIndex} {index : ValidatorIndex}
-    {genesisRoot : Root} (altair : .altair ≤ fork)
+    {genesisRoot : Root} (altair : .altair ≤ fork) (early : fork < .pq)
     (period : (computeSyncCommitteePeriod preset (getCurrentEpoch state)).toNat ≤
         (computeSyncCommitteePeriod preset epoch).toNat ∧
       (computeSyncCommitteePeriod preset epoch).toNat ≤
@@ -773,7 +779,7 @@ theorem dutiesResponse_sync_unknown {config : Config} {state : BeaconState prese
     (unknown : state.validators.data.size ≤ index.toNat) :
     dutiesResponse config state .sync epoch (before ++ index :: after) genesisRoot =
       .error (invalidIndex index) := by
-  obtain ⟨committee, committeeOk⟩ := syncCommitteeOf_exists altair period
+  obtain ⟨committee, committeeOk⟩ := syncCommitteeOf_exists altair early period
   obtain ⟨found, mapped⟩ := mapM_exists_ok (f := syncDuty state committee)
     fun member inside => syncDuty_exists (known member inside)
   have failed : syncDuty state committee index = .error (invalidIndex index) := by
@@ -804,6 +810,18 @@ theorem dutiesResponse_sync_outside {config : Config} {state : BeaconState prese
   simp [dutiesResponse, altair, syncDuties, syncCommitteeOf, syncCommitteeOfPeriod, other, notNext,
     bind, Except.bind]
 
+/-- From PQ the state holds no sync committee, so a sync request with at least one index gets the
+error of an epoch outside the sync committee periods of the state, code 400. -/
+theorem dutiesResponse_sync_of_pq {config : Config} {state : BeaconState preset fork}
+    {epoch : Epoch} {index : ValidatorIndex} {rest : List ValidatorIndex} {genesisRoot : Root}
+    (pq : .pq ≤ fork) :
+    dutiesResponse config state .sync epoch (index :: rest) genesisRoot = .error
+      { code := 400, message := "Epoch is outside the sync committee period of the state" } := by
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+  have late : ¬fork < .pq := Nat.not_lt.mpr pq
+  simp [dutiesResponse, altair, syncDuties, syncCommitteeOf, syncCommitteeOfPeriod, late, bind,
+    Except.bind]
+
 /-- Each refusal of the sync answer is one of four errors.
 
 Two are the errors of a state before Altair and of an empty request.
@@ -833,13 +851,19 @@ theorem dutiesResponse_sync_error {config : Config} {state : BeaconState preset 
   simp only [empty, Bool.false_eq_true, ↓reduceIte] at refused
   rcases bind_eq_error refused with outside | ⟨committee, -, refused⟩
   · -- The committee of a period fails only outside the current and next periods.
+    --
+    -- From PQ the state holds no committee, so every period is outside.
+    by_cases early : fork < .pq
+    case neg =>
+      simp [syncCommitteeOf, syncCommitteeOfPeriod, early] at outside
+      exact .inr (.inr (.inl outside.symm))
     by_cases same : computeSyncCommitteePeriod preset epoch =
         computeSyncCommitteePeriod preset (getCurrentEpoch state)
-    · simp [syncCommitteeOf, syncCommitteeOfPeriod, same] at outside
+    · simp [syncCommitteeOf, syncCommitteeOfPeriod, same, early] at outside
     by_cases next : (computeSyncCommitteePeriod preset epoch).toNat =
         (computeSyncCommitteePeriod preset (getCurrentEpoch state)).toNat + 1
-    · simp [syncCommitteeOf, syncCommitteeOfPeriod, same, next] at outside
-    simp [syncCommitteeOf, syncCommitteeOfPeriod, same, next] at outside
+    · simp [syncCommitteeOf, syncCommitteeOfPeriod, same, next, early] at outside
+    simp [syncCommitteeOf, syncCommitteeOfPeriod, same, next, early] at outside
     exact .inr (.inr (.inl outside.symm))
   rcases bind_eq_error refused with unknown | ⟨_, -, refused⟩
   · -- Each duty fails only by an index that names no validator.
@@ -1031,6 +1055,8 @@ theorem dutiesResponse_proposer_no_active {config : Config} {state : BeaconState
     | error fault => exact ⟨fault, rfl⟩
     | ok proposers =>
       unfold getBeaconProposerIndices computeProposerIndices at drawn
+      simp only [show ¬.pq ≤ fork from fun pq => notFulu (Nat.le_trans (by decide) pq),
+        ↓reduceDIte] at drawn
       obtain ⟨active, activeOk, drawn⟩ := bind_ok_iff.mp drawn
       obtain ⟨_, -, drawn⟩ := bind_ok_iff.mp drawn
       obtain ⟨_, -, drawn⟩ := bind_ok_iff.mp drawn
@@ -1057,6 +1083,8 @@ private theorem proposerDuties_drawn_exists {state : BeaconState preset fork}
   have active := getBeaconProposerIndices_active drawn
   -- The draw has computed the start of the epoch and the slot of each offset.
   unfold getBeaconProposerIndices computeProposerIndices at drawn
+  simp only [show ¬.pq ≤ fork from fun pq => notFulu (Nat.le_trans (by decide) pq),
+    ↓reduceDIte] at drawn
   obtain ⟨_, -, drawn⟩ := bind_ok_iff.mp drawn
   obtain ⟨_, -, drawn⟩ := bind_ok_iff.mp drawn
   obtain ⟨start, startOk, drawn⟩ := bind_ok_iff.mp drawn
