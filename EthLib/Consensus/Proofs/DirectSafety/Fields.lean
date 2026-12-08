@@ -1100,7 +1100,7 @@ private theorem call_epochs {g a : ForkedBeaconState preset} (run : Run config c
   obtain ⟨pre, _, _, frame, _⟩ := call.toEpochCall.selected_prefix
   obtain ⟨holds, _, separated⟩ := run_justified_separated pre genesis
   rw [call.targetEpoch]
-  exact (separated.of_frame frame).source_lt (frame.invariant holds).settled call.later
+  exact (separated.of_frame frame).source_lt (frame.justifiedSettled holds.settled) call.later
     call.current
 
 private theorem terminal_epochs {g a : ForkedBeaconState preset} (run : Run config checks g a)
