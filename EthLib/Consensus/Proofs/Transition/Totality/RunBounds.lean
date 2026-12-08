@@ -57,11 +57,6 @@ structure RunStart where
   consolidationChurn : Nat
   /-- One upward hysteresis band for each validator that can enter in an epoch. -/
   entrantBands : Nat
-  /-- A bound on the steady reserve issuance of each epoch, at the curve bound of the budget. -/
-  reserveSteady : Nat
-  /-- A bound on the reserve issuance, once, of the stake that has not exited at the start and the
-  rises that the start allows it. -/
-  reserveStart : Nat
 
 /-- The rise of the exit ceiling in one epoch.
 
