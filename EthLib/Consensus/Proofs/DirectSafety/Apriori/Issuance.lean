@@ -625,8 +625,7 @@ theorem replayRewards_penalty_scalar_cases (altair : .altair ≤ fork)
 
 `E` is the eligible effective stake of `S` at the input of the pass.
 
-`T` is the total that the base reward reads there: the active balance, and from PQ also the
-reserve balance.
+`T` is the base reward total there: the active balance, plus from PQ the reserve balance.
 
 ```text
 debits of S <= (W_source + W_target) * BASE_REWARD_FACTOR * E / (WEIGHT_DENOMINATOR * isqrt T)
