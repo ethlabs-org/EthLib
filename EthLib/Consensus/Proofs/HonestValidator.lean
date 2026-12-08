@@ -402,9 +402,11 @@ If it holds the validator, it has the slot and the index of the assignment.
 
 The registry must stay within its limit.
 
-The number of active validators times the number of committees of the epoch must fit in 64 bits. -/
+The number of active validators times the number of committees of the epoch must fit in 64 bits.
+
+From PQ the attester records must be unique, so that no validator attests twice in the epoch. -/
 theorem getCommitteeAssignment_unique {state : BeaconState preset fork} {epoch : Epoch}
-    (within : state.RegistryWithinLimit)
+    (within : state.RegistryWithinLimit) (unique : state.AttesterRecordsUnique)
     (fits : (getActiveValidatorIndices state epoch).length *
       ((getCommitteeCountPerSlot state epoch).toNat * preset.SLOTS_PER_EPOCH.toNat) < 2 ^ 64)
     {validatorIndex : ValidatorIndex} {committee : Array ValidatorIndex} {index : CommitteeIndex}
@@ -419,8 +421,8 @@ theorem getCommitteeAssignment_unique {state : BeaconState preset fork} {epoch :
     otherSlot = slot ∧ otherIndex = index := by
   obtain ⟨slotEpoch, indexLt, computed, member⟩ := getCommitteeAssignment_sound assigned
   subst otherEpoch
-  exact eq_of_mem_getBeaconCommittee within (slotEpoch.symm) otherLt (slotEpoch ▸ indexLt) fits
-    otherComputed computed otherMem member
+  exact eq_of_mem_getBeaconCommittee within unique (slotEpoch.symm) otherLt
+    (slotEpoch ▸ indexLt) fits otherComputed computed otherMem member
 
 /-- Each slot of an epoch, with an index below the committees of a slot, is a position of it.
 
@@ -604,7 +606,9 @@ theorem getCommitteeAssignment_exists {state : BeaconState preset fork} {epoch :
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (few : state.validators.data.size ≤ 2 ^ 40)
     (committeeRoom : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
-      preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64) :
+      preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
+    -- From PQ the attester records must be unique.
+    (unique : state.AttesterRecordsUnique) :
     ∃ assignment, getCommitteeAssignment state epoch validatorIndex = .ok assignment := by
   have nextFits : (getCurrentEpoch state).toNat + (1 : UInt64).toNat < 2 ^ 64 := by
     simpa using next
@@ -617,8 +621,8 @@ theorem getCommitteeAssignment_exists {state : BeaconState preset fork} {epoch :
     exact slotsFit
   have slotsOk := epochSlots_eq_ok_iff.mpr ⟨slotsEnd, rfl⟩
   obtain ⟨shuffled, shuffleOk⟩ := attesterShuffle_ok_of_le (state := state) (epoch := epoch)
-    seedRoom lookahead few
-  obtain ⟨countFits, activeFits⟩ := committeeCount_fits (state := state) epoch committeeRoom
+    seedRoom lookahead few unique
+  obtain ⟨countFits, activeFits⟩ := committeeCount_fits (state := state) epoch unique committeeRoom
   cases positioned : committeePositions state epoch with
   | error fault =>
     simp [committeePositions, slotsOk, Except.mapError, bind, Except.bind, pure,

@@ -996,62 +996,13 @@ theorem RegistryLifecycle.activated {fork' : Base.Fork} {after : BeaconState pre
     obtain ⟨later, laterFound, kept⟩ := life.validators index validator found
     exact ⟨later, laterFound, fun _ => kept⟩⟩
 
-/-- The guard of the reserve exit admits only a validator with no activation epoch.
-
-A seat or an exit by the current epoch would put the validator out of the reserve. -/
-theorem PqDeposits.activationEpoch_of_reserveExit {forkEpoch epoch : Epoch} {v : Validator}
-    (guard : (PqDeposits.reserve forkEpoch v epoch && !PqDeposits.hasSeatValidator v epoch &&
-      !PqDeposits.replaced v) = true) :
-    v.activationEpoch = FAR_FUTURE_EPOCH := by
-  simp only [PqDeposits.reserve, isReserveValidator, PqDeposits.hasSeatValidator,
-    EthLib.Consensus.hasSeatValidator, PqDeposits.replaced, Bool.and_eq_true, Bool.not_eq_true',
-    decide_eq_false_iff_not] at guard
-  obtain ⟨⟨reserve, seat⟩, notReplaced⟩ := guard
-  simp only [notReplaced, ↓reduceIte] at reserve seat
-  split at seat <;> simp_all
-  simp only [UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le, ← UInt64.toNat_inj] at *
-  omega
-
-/-- A full exit from the reserve keeps every validator with an assigned activation. -/
-theorem activatedLifecycle_initiateReserveExit {forkEpoch : Epoch} {index : ValidatorIndex}
-    (computed : PqDeposits.initiateReserveExit forkEpoch state index = .ok (after, true)) :
-    ActivatedLifecycle state after := by
-  unfold PqDeposits.initiateReserveExit at computed
-  obtain ⟨v, found, computed⟩ := bind_ok_iff.mp computed
-  dsimp only at computed
-  split at computed
-  · rename_i guard
-    simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
-      Prod.mk.injEq] at computed
-    obtain ⟨_, _, _, set, rfl, _⟩ := computed
-    have far := PqDeposits.activationEpoch_of_reserveExit guard
-    obtain ⟨inside, rfl⟩ := setValidator_ok set
-    have read : state.validators.data[index.toNat]? = some v := by
-      unfold getValidator at found
-      split at found
-      · rename_i read
-        cases found
-        exact read
-      · cases found
-    refine ⟨by simp [BeaconState.putValidator], fun other old oldFound => ?_⟩
-    simp only [BeaconState.putValidator, RootedForkList.data_set, Array.getElem?_set]
-    split
-    · rename_i same
-      subst same
-      have equal : old = v := Option.some.inj (oldFound.symm.trans read)
-      subst equal
-      exact ⟨_, rfl, fun assigned => absurd far assigned⟩
-    · exact ⟨old, oldFound, fun _ => .refl _⟩
-  · cases computed
-
 theorem activatedLifecycle_processWithdrawalRequest {electra : .pectra ≤ fork}
     {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config state electra request = .ok after) :
     ActivatedLifecycle state after := by
   rcases withdrawalRequest_cases computed with
-    rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
+    rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
   · exact .refl _
-  · exact activatedLifecycle_initiateReserveExit exited
   · exact (registryLifecycle_initiateValidatorExit exited).activated
   · exact (registryLifecycle_requestPartialWithdrawal withdrawn).activated
 
@@ -1059,9 +1010,8 @@ theorem activatedLifecycle_processVoluntaryExitRequest {pq : .pq ≤ fork}
     {request : VoluntaryExitRequest}
     (computed : processVoluntaryExitRequest config state pq request = .ok after) :
     ActivatedLifecycle state after := by
-  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩ | ⟨_, exited⟩
+  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
   · exact .refl _
-  · exact activatedLifecycle_initiateReserveExit exited
   · exact (registryLifecycle_initiateValidatorExit exited).activated
 
 theorem activatedLifecycle_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
