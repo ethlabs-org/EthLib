@@ -247,7 +247,8 @@ private theorem upgradeToPq_kept {pre : BeaconState preset .hegota}
       after.nextWithdrawalBuilderIndex (by decide) = pre.nextWithdrawalBuilderIndex (by decide) ∧
       (after.builders (by decide)).data = (pre.builders (by decide)).data ∧
       (after.pendingPartialWithdrawals (by decide)).data =
-        (pre.pendingPartialWithdrawals (by decide)).data := by
+        (pre.pendingPartialWithdrawals (by decide)).data ∧
+      (after.pendingDeposits (by decide)).data = (pre.pendingDeposits (by decide)).data := by
   unfold upgradeToPq at computed
   rw [bind_ok_iff] at computed
   obtain ⟨validators, -, computed⟩ := computed
@@ -256,8 +257,24 @@ private theorem upgradeToPq_kept {pre : BeaconState preset .hegota}
   · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure,
       Except.ok.injEq] at computed
     obtain ⟨_, -, _, -, rfl⟩ := computed
-    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   · simp [liftSsz, Except.mapError, bind, Except.bind] at computed
+
+/-- The upgrade from Heze to PQ keeps the public keys at their positions and the deposit queue.
+
+It assigns epochs only, so no key enters or leaves the registry. -/
+theorem upgradeToPq_validatorKeys {pre : BeaconState preset .hegota}
+    {after : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok after) :
+    validatorKeys after = validatorKeys pre ∧
+      (after.pendingDeposits (by decide)).data = (pre.pendingDeposits (by decide)).data := by
+  have assigned := upgradeToPq_validators computed
+  obtain ⟨size, -⟩ := computeValidators_spec assigned
+  have kept := computeValidators_kept assigned
+  refine ⟨List.ext_getElem (by simp [validatorKeys, size]) fun position inNew inOld => ?_,
+    (upgradeToPq_kept computed).2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
+  simp only [validatorKeys, List.getElem_map, Array.getElem_toList]
+  exact (kept position (by simpa [validatorKeys] using inOld)
+    (by simpa [validatorKeys] using inNew)).1
 
 /-- The upgrade from Heze to PQ is an upgrade frame.
 
@@ -269,14 +286,10 @@ private theorem upgradeFrame_upgradeToPq {pre : BeaconState preset .hegota}
   obtain ⟨size, each⟩ := computeValidators_spec assigned
   have kept := computeValidators_kept assigned
   obtain ⟨slot, finalized, previousJustified, currentJustified, bits, blockRoots, root, versions,
-    previousFlags, currentFlags, sweep, builderSweep, builders, partials⟩ :=
+    previousFlags, currentFlags, sweep, builderSweep, builders, partials, -⟩ :=
     upgradeToPq_kept computed
   -- The public keys stay at their positions.
-  have keys : validatorKeys after = validatorKeys pre :=
-    List.ext_getElem (by simp [validatorKeys, size]) fun position inNew inOld => by
-      simp only [validatorKeys, List.getElem_map, Array.getElem_toList]
-      exact (kept position (by simpa [validatorKeys] using inOld)
-        (by simpa [validatorKeys] using inNew)).1
+  have keys := (upgradeToPq_validatorKeys computed).1
   exact {
     forward := by decide
     slot := slot
