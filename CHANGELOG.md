@@ -2198,6 +2198,9 @@ Not yet released.
 - In Lean, the supply bound of a block (`Consensus/Proofs/Transition/Totality/SupplyBlock.lean`) holds at every fork with PQ.
   `flags_proposerSlashing` takes a `ProposerSlashing fork`, `syncStart_same` takes `.altair ≤ fork ∧ fork < .pq`, the guard of the sync aggregate, and `RequestsStart` reads the voluntary exits of the body before PQ.
   The bounds themselves do not change: from PQ the attestations read the base reward of the curve, which is at most that of the total active balance.
+- In Lean, `processEpoch_exists_ok_of_run` (`Consensus/Proofs/Transition/Totality/RunStep.lean`) holds at every fork.
+  From PQ it reads `processEpoch_total_of_pq`, and takes `quotients : config.PqQuotientsFit` (`Totality/Bound.lean`), `reserveFree` and `consolidationRoom`.
+  `reserveFree` is temporary, until the run charges the reserve issuance.
 - In Lean, `processEpoch_supply_le` (`Consensus/Proofs/Transition/Totality/Supply.lean`) adds the reserve issuance to its bound on the supply.
   From PQ the reserve rewards credit balances.
   It adds `preset.reserveIssuanceAt config state` to the bound, which is zero before PQ (`Consensus/Proofs/Transition/Totality/ReserveCredits.lean`).

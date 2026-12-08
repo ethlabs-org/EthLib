@@ -1117,3 +1117,27 @@ So `RunConditions` takes `beforePq : lastEpoch < PQ_FORK_EPOCH`, and every run a
 The mainnet instance holds it while `PQ_FORK_EPOCH` is `FAR`.
 The unit that lands the upgrade removes the field and gives `UpgradeReady` its PQ arm ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507619678)).
 [Ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507072996).
+- **Declarations:** `processOperations_currentSyncCommittee`, `processOperations_syncCommittee_activation_assigned`, `processBlockExecution_currentSyncCommittee`, `processParentExecutionPayload_currentSyncCommittee`, `processBlock_currentSyncCommittee`, `Run.syncCommittee_activation_bounded`, `Run.syncCommittee_activation_assigned`, `Run.syncCommittee_keys`, `Run.currentSyncCommittee_eq_of_same_period` and `Run.currentSyncCommittee_eq_nextSyncCommittee_of_next_period`, in `Proofs/Transition/SyncCommitteeProvenance`.
+- **Before:** each took `.altair ≤ fork`, or `.altair ≤ x.fork` and `.altair ≤ y.fork` for a run.
+- **After:** each takes the guard of the sync committee fields, `.altair ≤ fork ∧ fork < .pq`, for every state it reads; the conclusions are unchanged.
+- **Reason:** the sync committee fields exist only from Altair to before PQ, so the old statements no longer type-check.
+  Kernel-checked controls: the guard holds at Altair and Heze and has no proof at PQ; every lookup on a PQ state refuses with code 400; at Heze the epoch of the state selects the current committee.
+- **Callers:** `SyncCommitteesReachable:34` passes the narrowed guard, and `syncCommitteesResponse_error_code_of_run` keeps its statement.
+  Readers to migrate are in `EffectiveKept`, `ValidatorStep`, `HonestBlock`, `BranchLedger`, `EpochReads` and the fast-confirmation `PinDriftBound` files.
+- **Checks:** on `d7fc7e88c`, `lake build --wfail` passes for both modules with their real imports.
+  `lake exe check-decls` on both reports 0 findings.
+  `#print axioms` gives only `propext`, `Classical.choice` and `Quot.sound` for each public theorem.
+  The proofs read the lifecycle of the registry only before PQ; from PQ the guard has no proof.
+- **Review:** pending an independent review.
+
+## The epoch of a bounded run at PQ
+
+- **Declarations:** `processEpoch_exists_ok_of_run` in `Proofs/Transition/Totality/RunStep`, and the new `Config.PqQuotientsFit` with `Config.pqQuotientsFit_mainnet` and `Config.pqQuotientsFit_minimal` in `Proofs/Transition/Totality/Bound`.
+- **Before:** the theorem read `processEpoch_total_of_electra` at every fork from Electra.
+- **After:** before PQ it passes `beforePq` to `processEpoch_total_of_electra`.
+  From PQ it reads `processEpoch_total_of_pq` and takes `quotients : config.PqQuotientsFit`, `reserveFree` and `consolidationRoom`.
+  The cursor headroom follows from `consolidationRoom` and the exit room of the run.
+- **Temporary:** `reserveFree : .pq ≤ fork → preset.reserveIssuanceAt config state = 0` is false whenever the reserve earns.
+  It stands in for the reserve charge of the run, and goes when lane B's run charge lands.
+- **Callers:** `ChainHolds:1109` passes the same `reserveFree` and `consolidationRoom` as at `:825`, and the quotients of its configuration.
+- **Checks:** a real build of `RunStep` is blocked upstream; the headroom derivation elaborates in a scratch file against `EpochElectra`.
