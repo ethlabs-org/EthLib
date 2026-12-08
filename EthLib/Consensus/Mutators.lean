@@ -157,6 +157,25 @@ def exitQueue (config : Config) (state : BeaconState preset fork) (exitBalance :
   -- Before Electra the queue counts validators, and the state stays the same.
   else return (state, ← exitQueueEpoch config state)
 
+/-- PQ `compute_exit_epoch_for_validator`, at spec [d4173f7d2]: the epoch at which an amount of a
+validator leaves, and the state with the churn it books.
+
+It is the exit queue for the amount, as before PQ.
+
+From PQ a reserve validator without a seat casts no votes, so its amount leaves at the first epoch
+an exit may take, with no churn.
+
+[d4173f7d2]: https://github.com/ethlabs-org/consensus-specs/blob/d4173f7d26255148f2efda9340875c92a1fef362/specs/_features/pq/beacon-chain.md#new-compute_exit_epoch_for_validator
+-/
+def computeExitEpochForValidator (config : Config) (state : BeaconState preset fork)
+    (index : ValidatorIndex) (amount : Gwei) :
+    Except AccessorError (BeaconState preset fork × Epoch) :=
+  if pq : .pq ≤ fork then
+    if isReserveValidator state pq index (getCurrentEpoch state) && !hasSeat state pq index then do
+      return (state, ← liftArith (computeActivationExitEpoch preset (getCurrentEpoch state)))
+    else exitQueue config state amount
+  else exitQueue config state amount
+
 /-- From Heze: the state without the PQ registration of a validator, if it has one.
 
 Before Heze the state has no registrations, and nothing changes. -/
@@ -179,16 +198,9 @@ def initiateValidatorExit (config : Config) (state : BeaconState preset fork)
     --
     -- The rule removes it last, but no later step reads or writes the registrations.
     let state := removeValidatorPqRegistration state index
-    -- It leaves at the epoch of the exit queue for its effective balance.
-    --
-    -- From PQ a reserve validator without a seat casts no votes, so it leaves at the first epoch
-    -- an exit may take, with no churn, as PQ `initiate_validator_exit` at spec 488ade24c says.
-    let epoch := getCurrentEpoch state
-    let (state, exitEpoch) ← if pq : .pq ≤ fork then
-        if isReserveValidator state pq index epoch && !hasSeat state pq index then do
-          pure (state, ← liftArith (computeActivationExitEpoch preset epoch))
-        else exitQueue config state validator.effectiveBalance
-      else exitQueue config state validator.effectiveBalance
+    -- It leaves at the exit epoch for its effective balance.
+    let (state, exitEpoch) ←
+      computeExitEpochForValidator config state index validator.effectiveBalance
     -- It may withdraw `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs after that.
     let withdrawableEpoch ←
       liftArith (addChecked exitEpoch config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY)
