@@ -673,9 +673,19 @@ The required end state is an all-fork `block_balances` with these parts:
 - the reward read tied to the PQ curve (active plus reserve stake, `Reserve.lean:60–67`), not the active-only total.
 - `Credited.potential`, `Run.withdrawableKept_of_same_epoch` and `Run.balanceCorrections_of_same_epoch` without their guards, and a same-epoch `Step.block` control with `applySignedBlock … true = .ok`. That control is the checked counterexample for the old run statement.
 
-The reserve-exit exception is one definition, `ReserveExitWrote epoch old new` in `PqReserveExit`: old and new activation `FAR`, and new exit and withdrawable both `epoch + 1` in natural numbers.
-The per-index clauses of `Lives` and `RegistryLifecycle` both read `old clause ∨ (.pq ≤ fork ∧ ∃ e, start ≤ e ≤ end ∧ ReserveExitWrote e old new)`, so their compositions agree.
-A same-epoch block keeps reserve membership and effective balances at old indices, so `getTotalReserveBalance` and `getBaseRewardTotal` are equal across a same-epoch run (`ReserveKept`, owned by b306).
+The reserve-exit exception is one endpoint shape, `ReserveExitWrote epoch old new` in `PqReserveExit`: old and new activation `FAR`, and new exit and withdrawable both `epoch + 1` in natural numbers.
+It records the shape a successful reserve exit leaves; it does not prove that a request took place.
+The per-index clauses of `Lives` and `RegistryLifecycle` both read `old clause ∨ (.pq ≤ fork ∧ ∃ e, start ≤ e ≤ end ∧ ReserveExitWrote e old new)`.
+Composition does not follow from the two contracts alone.
+For example, at epoch 5, with activation `FAR` throughout, 10/10 becomes 6/6, and a later pair 6/6 → 6/7 with the validator slashed satisfies both `Later` and `ValidatorLifecycle`; the composite is neither ordinary nor the shape.
+So composition carries a frame for validated operations: an ordinary validated operation on a reserve-written record keeps its activation and both written epochs.
+An ordinary step followed by a reserve exit composes through activation equality; two reserve exits use the later write.
+Epoch processing and the upgrade keep their own lifecycle exceptions unless their frames are proved.
+On a run the witness epoch stays in the result after it expires: 10/10 → 6/6 never becomes ordinary again.
+Readers that know activation, such as eligibility and activated withdrawability, exclude the shape through their activation bounds; `Lives.withdrawableKept` and `RegistryKept.withdrawable` are not exported unconditionally, and arbitrary readers take the disjunction.
+A same-epoch block keeps reserve membership and effective balances at old indices; the frames come from the operations' guards, not from `MarksKept` alone (`ReserveKept`, owned by b306).
+So `getTotalReserveBalance` is equal across a same-epoch run with `.pq ≤ x.fork`; before Electra a deposit can append a `FAR`/`FAR` pending validator that the bare sum counts.
+`getBaseRewardTotal` is equal across a same-epoch run at every fork ([GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7513182039)).
 It is owned by Pari's b306, with the `marksKept_*` lemmas made public by the `ActiveKept` owner ([GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7511821862), [follow-up](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7512114106), [`c2941ba62` review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7512253092)).
 
 ### The honest proposer opens a leaf of its registered VRF tree
