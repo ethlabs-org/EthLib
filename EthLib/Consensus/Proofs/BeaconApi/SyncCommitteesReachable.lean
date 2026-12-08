@@ -31,8 +31,8 @@ theorem syncCommitteesResponse_error_code_of_run {g x : ForkedBeaconState preset
   have held (key) (member : key ∈ validatorKeys x.state) :
       ∃ validator ∈ x.state.validators.data, validator.pubkey = key := by
     simpa [validatorKeys] using member
-  refine syncCommitteesResponse_error_code_of_keys (fun altair => ?_) failed
+  refine syncCommitteesResponse_error_code_of_keys (fun during => ?_) failed
   -- The run keeps each key of both committees in the registry.
-  obtain ⟨current, next⟩ := run.syncCommittee_keys genesis altair
+  obtain ⟨current, next⟩ := run.syncCommittee_keys genesis during
   exact ⟨fun key member => held key (current key member),
     fun key member => held key (next key member)⟩
