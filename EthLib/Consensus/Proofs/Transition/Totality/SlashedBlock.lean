@@ -13,6 +13,8 @@ import EthLib.Consensus.Proofs.Transition.EpochPending
 import EthLib.Consensus.Proofs.Transition.Invariants
 import EthLib.Consensus.Proofs.Transition.Operations
 import EthLib.Consensus.Proofs.Transition.ParentPayload
+import EthLib.Consensus.Proofs.Transition.PqDeposits
+import EthLib.Consensus.Proofs.Transition.PqRegistrations
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.Withdrawals
@@ -102,10 +104,27 @@ private theorem same_withdrawalRequest {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) :
     t.slashings = s.slashings := by
-  rcases withdrawalRequest_cases ok with rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
+  rcases withdrawalRequest_cases ok with rfl | ⟨-, _, reserve⟩ | ⟨_, _, _, exited⟩ |
+    ⟨_, _, _, _, withdrawn⟩
   · rfl
+  · -- From PQ a reserve exit writes one validator only.
+    obtain ⟨_, _, _, _, set⟩ := PqDeposits.initiateReserveExit_success reserve
+    obtain ⟨_, rfl⟩ := setValidator_ok set
+    rfl
   · exact slashings_initiateValidatorExit exited
   · exact same_partialWithdrawal withdrawn
+
+/-- From PQ, an exit request keeps the state, exits a reserve validator, or starts an exit. -/
+private theorem same_voluntaryExitRequest {s t : BeaconState preset fork} {pq : .pq ≤ fork}
+    {request : VoluntaryExitRequest}
+    (ok : processVoluntaryExitRequest config s pq request = .ok t) :
+    t.slashings = s.slashings := by
+  rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, reserve⟩ | ⟨_, exited⟩
+  · rfl
+  · obtain ⟨_, _, _, _, set⟩ := PqDeposits.initiateReserveExit_success reserve
+    obtain ⟨_, rfl⟩ := setValidator_ok set
+    rfl
+  · exact slashings_initiateValidatorExit exited
 
 private theorem same_depositRequest {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {request : DepositRequest}
@@ -173,22 +192,51 @@ private theorem same_parentPayload {s t : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks s gloas body = .ok t) :
     t.slashings = s.slashings := by
+  -- The requests from the payment of the builder to the builder exits, common to both forms.
+  have common {settled deposited withdrawn consolidated builderDeposited exited :
+      BeaconState preset fork} {requests : ExecutionRequests preset fork}
+      (settledOk : settleParentPayment s gloas = .ok settled)
+      (depositsOk : requests.deposits.data.toList.foldlM
+        (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited)
+      (withdrawalsOk : requests.withdrawals.data.toList.foldlM
+        (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
+        .ok withdrawn)
+      (consolidationsOk : requests.consolidations.data.toList.foldlM
+        (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
+        .ok consolidated)
+      (buildersOk : (requests.builderDeposits gloas).data.toList.foldlM
+        (processBuilderDepositRequest config checks · gloas ·) consolidated = .ok builderDeposited)
+      (exitsOk : (requests.builderExits gloas).data.toList.foldlM
+        (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited) :
+      exited.slashings = s.slashings := by
+    have settledSame : settled.slashings = s.slashings := by
+      rw [settleParentPayment_eq settledOk]
+    have builders := same_foldlM (fun _ _ _ ok => by
+      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_eq ok
+      rfl) buildersOk
+    have exits := same_foldlM (fun _ _ _ ok => by
+      obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
+      rfl) exitsOk
+    exact exits.trans <| builders.trans <|
+      (same_foldlM (fun _ _ _ => same_consolidationRequest) consolidationsOk).trans <|
+      (same_foldlM (fun _ _ _ => same_withdrawalRequest) withdrawalsOk).trans <|
+      (same_foldlM (fun _ _ _ => same_depositRequest) depositsOk).trans settledSame
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, -, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, -, -, rfl⟩ | ⟨-, pq, applied⟩
   · rfl
-  have settledSame : settled.slashings = s.slashings := by
-    rw [settleParentPayment_eq settledOk]
-  have builders := same_foldlM (fun _ _ _ ok => by
-    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_eq ok
-    rfl) buildersOk
-  have exits := same_foldlM (fun _ _ _ ok => by
-    obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
-    rfl) exitsOk
-  exact exits.trans <| builders.trans <|
-    (same_foldlM (fun _ _ _ => same_consolidationRequest) consolidationsOk).trans <|
-    (same_foldlM (fun _ _ _ => same_withdrawalRequest) withdrawalsOk).trans <|
-    (same_foldlM (fun _ _ _ => same_depositRequest) depositsOk).trans settledSame
+  · have same := common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
+    exact same
+  · obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, preregisteredOk, requestedOk, -, rfl⟩ :=
+      applyParentExecutionPayload_ok_of_pq pq applied
+    -- From PQ the preregistrations write their own list, then the exit requests run.
+    have preregistered := same_foldlM (fun _ _ _ ok => by
+      obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
+      rfl) preregisteredOk
+    have same := common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
+    have requested := same_foldlM (fun _ _ _ => same_voluntaryExitRequest) requestedOk
+    exact requested.trans (preregistered.trans same)
 
 private theorem same_add {s t : BeaconState preset fork} {key : Cryptography.Bls.BLSPubkey}
     {credentials : Bytes32} {amount : Gwei}
