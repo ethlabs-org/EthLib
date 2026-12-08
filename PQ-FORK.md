@@ -1002,7 +1002,8 @@ Both cases need kernel controls before any statement changes; the five pre-PQ re
 - `DirectSafety.total_active_congr` is false at PQ under `ActiveKept`.
   `total_active_congr_atFork` takes `ForkActiveKept` at every fork; the old name takes `fork < .pq`.
 - The hysteresis theorems fail at PQ under a frozen cap.
-  `updateHysteresisAt_*` hold at every fork; `hysteresis_of_advanceSlot`, `_of_processSlots`, `_of_run_slot` and `_of_crossing_slot` take `fork < .pq`.
+  `hysteresis_of_advanceSlot`, `_of_processSlots`, `_of_run_slot` and `_of_crossing_slot` take `fork < .pq`.
+  `updateHysteresisAt_of_advanceSlot` and `_of_processSlots` also take `fork < .pq`, as the next section explains.
 - Branch `work/caspar/pq-effective-kept` `57500f4da`; independent GPT review pending.
 
 ### Fork-aware totals in reward and churn readers
@@ -1173,3 +1174,30 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
   It stands in for the reserve charge of the run, and goes when lane B's run charge lands.
 - **Callers:** `ChainHolds:1109` passes the same `reserveFree` and `consolidationRoom` as at `:825`, and the quotients of its configuration.
 - **Checks:** `lake build --wfail` of `RunStep` passes on the unit-2 base with its real imports.
+
+## The pending consolidations raise only reserve effective balances
+
+- **Declarations:** in `Proofs/Transition/EffectiveKept`:
+  - `ReserveRaised`, `effectiveKept_epochBeforePayments`, `balanceDrift_epoch`;
+  - `balanceDrift_slot_upper`, `Run.effective_origin`, `Run.effectiveAt_eq_of_balanceBand`;
+  - `Run.effectiveAt_ge_of_noEscape`, `effective_gain_from_balance`, `joining_growth_from_admission`;
+  - `updateHysteresisAt_of_advanceSlot` and `updateHysteresisAt_of_processSlots`.
+- **Before:** an epoch kept every existing effective balance until its update.
+- **After:** it keeps them until the pending consolidations.
+  From there to the update, `ReserveRaised` says each effective balance is at least the smaller of its old value and its cap.
+  A validator outside the reserve at the input of the pending consolidations keeps its value.
+  Each run-level theorem takes `Invariant` of its first state and gains the disjunct `Run.ReserveOn`: the validator is in the reserve at some state of the run.
+  Each has an `_of_lt` corollary with the old statement for runs that end before PQ.
+  The two `updateHysteresisAt` theorems take `fork < .pq`.
+- **Reason:** from PQ, `increase_frozen_effective_balance` (spec dd4341ea7) raises a reserve target of a consolidation.
+  Kernel-checked control `FrozenDriftControl`: on minimal at PQ, a reserve target goes from 32 to 33 ETH effective against a 32.9 ETH balance.
+  The hysteresis cap reads the epoch, which the slot step advances.
+  Take a reserve validator with exit epoch `e + 1`, frozen at 32 ETH, with a 42 ETH balance: at `e + 1` it has the largest cap, and 42 ETH exceeds 32 + 1.25 ETH.
+- **Hypothesis, not checked by a control:** a debit and a raise in the same epoch break the gain bound and the escape bound.
+  The rewards stage or the slashings stage debits a reserve target before the pending consolidations raise it.
+  For example, 32 ETH effective with a 31.9 ETH balance, a 1 ETH penalty and then 1 ETH moved in give a 33 ETH raise, and the update then sets 31 ETH.
+  A control needs those stages, which read totals over a nonempty active list, and such totals do not reduce in the kernel.
+- **Lower bounds kept:** `Run.effectiveAt_ge_of_balanceFloor` and `effective_loss_from_floor` keep their statements, because the raise never goes below the smaller of the old value and the cap.
+- **Callers:** none of the readers builds yet on the unit-3 base.
+  FirstDrop, Whistleblower, Baseline and BalanceBounds move to `_of_lt`, and Keys reads the new forms.
+  Ceiling and IntervalBounds go to their owner.
