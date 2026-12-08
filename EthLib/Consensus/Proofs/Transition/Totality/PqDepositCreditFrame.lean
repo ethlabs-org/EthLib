@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.Bound
 public import EthLib.Consensus.Transition.EpochPending
 import EthLib.Consensus.Proofs.Transition.EpochPending
 import EthLib.Consensus.Proofs.Transition.PqDeposits
+import EthLib.Consensus.Proofs.Churn
 
 /-!
 # Fields preserved by a successful PQ pending deposit
@@ -13,7 +14,7 @@ import EthLib.Consensus.Proofs.Transition.PqDeposits
 
 namespace EthLib.Consensus
 
-open Base Uint64 Serialization.Ssz PqDeposits
+open Base Uint64 Serialization.Ssz
 
 variable {preset : Preset} {fork : Base.Fork} {s t : BeaconState preset fork}
 
@@ -39,42 +40,52 @@ private theorem set_fields {i : ValidatorIndex} {v w : Validator}
   obtain ⟨_, rfl⟩ := Array.getElem?_eq_some_iff.mp (getValidator_eq_ok_iff.mp read)
   exact put_fields h w same
 
-private theorem schedule_fields {e : .pectra ≤ fork} {i : ValidatorIndex}
-    {rate amount epoch forkEpoch : UInt64} {path : Admission}
-    (ok : schedule rate s e i amount path forkEpoch = .ok (t, epoch)) : fields t = fields s := by
-  obtain ⟨⟨mid, _⟩, moved, rest⟩ := bind_ok_iff.mp ok
-  have step : fields mid = fields s := by
-    simp only [moveToActiveValidator, bind_ok_iff, pure, Except.pure, Except.ok.injEq,
-      Prod.mk.injEq] at moved
-    obtain ⟨_, _, ⟨_, _⟩, _, old, found, _, set, rfl, _⟩ := moved
-    exact (set_fields (set := set) found rfl).trans rfl
-  cases path with
-  | fromReserve => cases rest; exact step
-  | newValidator =>
-    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at rest
-    obtain ⟨old, found, _, _, _, set, rfl, _⟩ := rest
-    exact (set_fields found set rfl).trans step
+/-- From PQ, a seat booking keeps the fields.
 
-private theorem replacement_fields {e : .pectra ≤ fork} {i : ValidatorIndex}
-    {rate amount forkEpoch : UInt64} {path : Admission} {won : Bool}
-    (ok : replaceSmallest rate s e i amount path forkEpoch = .ok (t, won)) :
+It writes the churn of consolidations, the attester records and an activation epoch only. -/
+private theorem move_fields {config : Config} {pq : .pq ≤ fork} {i : ValidatorIndex}
+    {amount : Gwei} {epoch : Epoch}
+    (ok : moveToAttestingSet config s pq i amount = .ok (t, epoch)) : fields t = fields s := by
+  unfold moveToAttestingSet at ok
+  obtain ⟨⟨churned, booked⟩, churnOk, rest⟩ := bind_ok_iff.mp ok
+  obtain ⟨run, same⟩ := computeConsolidationEpochAndUpdateChurn_steps churnOk
+  simp only [ConsolidationChurnRun.result, Prod.mk.injEq] at same
+  obtain ⟨rfl, rfl⟩ := same
+  obtain ⟨v, found, rest⟩ := bind_ok_iff.mp rest
+  split at rest
+  · obtain ⟨u, set, done⟩ := bind_ok_iff.mp rest
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at done
+    obtain ⟨rfl, rfl⟩ := done
+    exact (set_fields found set rfl).trans rfl
+  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at rest
+    obtain ⟨rfl, rfl⟩ := rest
+    rfl
+
+/-- From PQ, a replacement books a seat and dates a record, so it keeps the fields. -/
+private theorem replaceAttesting_fields {config : Config} {pq : .pq ≤ fork}
+    {replaced i : ValidatorIndex} {amount : Gwei}
+    (ok : replaceAttestingValidator config s pq replaced i amount = .ok t) :
     fields t = fields s := by
-  unfold replaceSmallest at ok
-  split at ok
-  · cases ok; rfl
-  split at ok
-  · rename_i old j chosen
-    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
-    obtain ⟨⟨mid, epoch⟩, booked, _, set, rfl, _⟩ := ok
-    have step := schedule_fields booked
-    obtain ⟨h, rfl⟩ := setValidatorAt_ok set
-    apply Eq.trans (put_fields h _ _) step
-    have regs := congrArg Prod.fst step
-    change mid.validators.data.map record = s.validators.data.map record at regs
-    have atJ := congrArg (fun a : Array _ => a[j]?) regs
-    change record old = record mid.validators.data[j]
-    simpa [Array.getElem?_map, (replacementTarget_best chosen).1, h] using atJ.symm
-  · cases ok; rfl
+  unfold replaceAttestingValidator at ok
+  obtain ⟨⟨moved, _⟩, movedOk, rest⟩ := bind_ok_iff.mp ok
+  have first := move_fields movedOk
+  dsimp only at rest
+  split at rest
+  · split at rest
+    · simp only [pure, Except.pure, Except.ok.injEq] at rest
+      subst rest
+      exact first
+    · cases rest
+  · cases rest
+
+/-- From PQ, the replacement of the smallest attesting validator keeps the fields. -/
+private theorem replacement_fields {config : Config} {pq : .pq ≤ fork} {i : ValidatorIndex}
+    {amount : Gwei} {won : Bool}
+    (ok : replaceSmallestAttestingValidator config s pq i amount = .ok (t, won)) :
+    fields t = fields s := by
+  rcases replaceSmallestAttestingValidator_cases ok with ⟨-, rfl⟩ | ⟨-, _, replaced⟩
+  · rfl
+  · exact replaceAttesting_fields replaced
 
 private def Credit (s t : BeaconState preset fork) (amount : Gwei) : Prop :=
   BalancesMatch t ∧ ParticipationMatches t ∧ InactivityScoresMatch t ∧ EffectiveBalancesCapped t ∧
@@ -226,18 +237,18 @@ theorem applyPendingDepositPq_prefix_fields {config : Config} {checks : Signatur
     obtain ⟨i, _, top⟩ := ok
     unfold applyTopUp at top
     obtain ⟨u, raised, rest⟩ := bind_ok_iff.mp top
-    obtain ⟨v, _, rest⟩ := bind_ok_iff.mp rest
     have credit : Credit s u d.amount := by
       have sum := balanceSum_increaseBalance raised
       have m := balancesMatch_of_sameSizes (sameSizes_increaseBalance raised) matched
       obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
       exact ⟨m, sized, scored, capped, Nat.le_refl _, Nat.le_succ _, Nat.le_of_eq sum,
         Nat.le_add_right _ _, fun _ => rfl, rfl⟩
-    dsimp only at rest
+    simp only [pure, Except.pure] at rest
     split at rest
-    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
-      obtain ⟨_, _, _, _, ⟨_, _⟩, replaced, rfl⟩ := rest
-      exact credit.of_fields (replacement_fields replaced)
+    · obtain ⟨_, -, ⟨_, _⟩, replacedOk, rest⟩ := bind_ok_iff.mp rest |>.imp fun _ h =>
+        h.imp_right bind_ok_iff.mp
+      cases rest
+      exact credit.of_fields (replacement_fields replacedOk)
     · cases rest; exact credit
   · obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp ok
     cases creates
@@ -248,14 +259,9 @@ theorem applyPendingDepositPq_prefix_fields {config : Config} {checks : Signatur
     obtain ⟨i, _, added, add, v, found, branch⟩ := rest
     have credit := credit_add (d := d) (Nat.le_trans (by decide) pq) add matched sized scored capped
     split at branch
-    · simp only [bind_ok_iff, liftAccessor_ok] at branch
-      obtain ⟨_, _, ⟨scheduled, won⟩, replace, finish⟩ := branch
-      cases won
-      · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok_iff, liftAccessor_ok] at finish
-        obtain ⟨_, _, set⟩ := finish
-        exact credit.of_fields (set_fields found set rfl)
-      · cases finish
-        exact credit.of_fields (replacement_fields (t := scheduled) replace)
+    · -- A new XMSS validator is registered, which writes only the registrations.
+      cases branch
+      exact credit
     · simp only [bind_ok_iff, liftAccessor_ok] at branch
       obtain ⟨_, _, set⟩ := branch
       exact credit.of_fields (set_fields found set rfl)
@@ -271,15 +277,15 @@ private theorem applyPendingDepositPq_kin {config : Config} {checks : SignatureC
     obtain ⟨i, _, top⟩ := ok
     unfold applyTopUp at top
     obtain ⟨u, raised, rest⟩ := bind_ok_iff.mp top
-    obtain ⟨v, _, rest⟩ := bind_ok_iff.mp rest
     have kin : Kin s u d.amount := by
       obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
       exact ⟨⟨rfl, rfl, rfl⟩, fun v mem => Or.inl ⟨v, mem, rfl⟩, fun p w h => ⟨w, h, rfl⟩⟩
-    dsimp only at rest
+    simp only [pure, Except.pure] at rest
     split at rest
-    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
-      obtain ⟨_, _, _, _, ⟨_, _⟩, replaced, rfl⟩ := rest
-      exact kin.of_fields (replacement_fields replaced)
+    · obtain ⟨_, -, ⟨_, _⟩, replacedOk, rest⟩ := bind_ok_iff.mp rest |>.imp fun _ h =>
+        h.imp_right bind_ok_iff.mp
+      cases rest
+      exact kin.of_fields (replacement_fields replacedOk)
     · cases rest; exact kin
   · obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp ok
     cases creates
@@ -289,14 +295,9 @@ private theorem applyPendingDepositPq_kin {config : Config} {checks : SignatureC
     obtain ⟨i, _, added, add, v, found, branch⟩ := rest
     have kin := kin_add (d := d) add
     split at branch
-    · simp only [bind_ok_iff, liftAccessor_ok] at branch
-      obtain ⟨_, _, ⟨scheduled, won⟩, replace, finish⟩ := branch
-      cases won
-      · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok_iff, liftAccessor_ok] at finish
-        obtain ⟨_, _, set⟩ := finish
-        exact kin.of_fields (set_fields found set rfl)
-      · cases finish
-        exact kin.of_fields (replacement_fields (t := scheduled) replace)
+    · -- A new XMSS validator is registered, which writes only the registrations.
+      cases branch
+      exact kin
     · simp only [bind_ok_iff, liftAccessor_ok] at branch
       obtain ⟨_, _, set⟩ := branch
       exact kin.of_fields (set_fields found set rfl)
