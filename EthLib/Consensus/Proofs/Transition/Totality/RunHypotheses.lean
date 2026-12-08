@@ -299,6 +299,25 @@ def StatesSized (config : Config) (checks : SignatureChecks) (forked : ForkedBea
   ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
     .glamsterdam ≤ reached.fork → Serialization.Ssz.SszType.Sized reached.state
 
+/-- Before PQ, an active validator of a bounded registry is attesting at its index. -/
+private theorem attestingWitness_of_lt {state : BeaconState preset fork} {epoch : Epoch}
+    {cap : Nat} (before : fork < .pq) (few : state.validators.data.size ≤ 2 ^ 40)
+    (full : ∃ validator ∈ state.validators.data,
+      isActiveValidatorAtFork fork validator epoch ∧ validator.effectiveBalance.toNat = cap) :
+    ∃ index validator, state.validators.data[index.toNat]? = some validator ∧
+      isAttestingAtFork state index validator epoch = true ∧
+      validator.effectiveBalance.toNat = cap := by
+  obtain ⟨validator, member, active, atCap⟩ := full
+  obtain ⟨position, inside, rfl⟩ := Array.getElem_of_mem member
+  have positionNat : (UInt64.ofNat position).toNat = position :=
+    UInt64.toNat_ofNat_of_lt' (by
+      have : UInt64.size = 2 ^ 64 := rfl
+      omega)
+  refine ⟨UInt64.ofNat position, _, ?_, ?_, atCap⟩
+  · rw [positionNat, Array.getElem?_eq_getElem inside]
+  · rw [isAttestingAtFork_of_lt before]
+    exact active
+
 /-- The draws of an epoch end when each meets a validator at the cap of its fork.
 
 The products of each draw fit in 64 bits. -/
@@ -306,7 +325,8 @@ theorem EpochDraws.drawsEnd {state : BeaconState preset fork} (fits : DrawFits p
     (draws : EpochDraws config checks state) : EpochDrawsEnd config checks state where
   keys := draws.keys
   sync during boundary ready ran capped few room :=
-    SyncDrawEnds.of_atCap fits capped (draws.sync during boundary ready ran) few room
+    SyncDrawEnds.of_atCap fits capped (BeaconState.attesterRecordsUnique_of_lt during.2 ready)
+      (attestingWitness_of_lt during.2 few (draws.sync during boundary ready ran)) few room
   proposers fulu synced ran capped few :=
     ProposersDrawEnd.of_atCap fits capped (draws.proposers fulu synced ran) few
   ptc gloas moved ran capped few room :=
@@ -323,10 +343,9 @@ theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
   | phase0 =>
     obtain ⟨keys, full⟩ := draws
     -- Before PQ, activity at the fork is plain activity.
-    obtain ⟨validator, member, active, atCap⟩ := full
     exact ⟨keys, fun capped few room => SyncDrawEnds.of_atCap (fits _) capped
-      ⟨validator, member, (by rw [isActiveValidatorAtFork_before_pq (by decide)]; exact active),
-        atCap⟩ few room⟩
+      (BeaconState.attesterRecordsUnique_of_lt (by decide) pre)
+      (attestingWitness_of_lt (by decide) few full) few room⟩
   | pectra =>
     -- Before Gloas no candidate is dropped for being slashed.
     exact fun offset le capped few => ProposersDrawEnd.of_atCap (fits _) capped

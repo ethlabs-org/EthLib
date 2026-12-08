@@ -250,7 +250,9 @@ theorem ProposersDrawEnd.of_eq {fork' : Fork}
     unfold pqProposerCandidates
     rw [registrations late' late, validators]
   · have early' : ¬.pq ≤ fork' := fun late' => late (pq.mp late')
-    rw [dite_eq_right late, dite_eq_right early', getActiveValidatorIndices_eq_of_eq validators pq,
+    -- Before PQ neither state holds attester records.
+    rw [dite_eq_right late, dite_eq_right early',
+      getActiveValidatorIndices_eq_of_eq validators pq (fun a _ => absurd a late),
       proposerCandidates_eq_of_eq validators gloas]
 
 /-- The assumptions under which the proposers of an epoch can be drawn from a state.
