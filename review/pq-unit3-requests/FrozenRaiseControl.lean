@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.Requests
+public import EthLib.Consensus.Proofs.Transition.Totality.Bound
 
 /-!
 # From PQ the pending consolidations can fail on the frozen raise
@@ -149,5 +150,15 @@ theorem frozen_raise_changes_registry :
   ⟨_, rfl, rfl, rfl⟩
 
 #print axioms frozen_raise_changes_registry
+
+/-- From PQ the pass raises the sum of the effective balances: on `q1` it rises by 1 ETH.
+
+That refutes the equality of `processPendingConsolidations_effectiveSupply_eq` from PQ. -/
+theorem frozen_raise_effectiveSupply :
+    ∃ after, processPendingConsolidations q1 (by decide) = .ok after ∧
+      effectiveBalanceSum q1 = 33000000000 ∧ effectiveBalanceSum after = 34000000000 :=
+  ⟨_, rfl, rfl, rfl⟩
+
+#print axioms frozen_raise_effectiveSupply
 
 end EthLib.Consensus.FrozenRaiseControl
