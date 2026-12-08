@@ -780,8 +780,8 @@ theorem setting_runs_of_call
 
 For each call, the bound holds or two honest stores collide on a root by the time bound.
 
-The guard `early` is a temporary cut inherited from `quorumDrift_le_quorumReserve`, until the run
-ledgers it reads have PQ forms (workbench#2 7512020997). -/
+The guard `early` is a temporary cut inherited from `quorumDrift_le_quorumReserve` and
+`hysteresis_of_run_slot`, until they have PQ forms (workbench#2 7512020997). -/
 theorem Execution.quorumDriftWithin
     -- The bound needs BLS checks, because the spec pulls the head state up with them.
     {e : Execution (honestForkChoice config .bls sources anchorState anchorBlock assignment
