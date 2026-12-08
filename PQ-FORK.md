@@ -1030,11 +1030,13 @@ These are Pari's bc0d changes in `Apriori/Branch`, posted in [7511780410](https:
 - `pass_kept_of_effective` and `pass_kept` conclude `ForkActiveKept (getCurrentEpoch r.state) r.state pass` at every fork, through `Run.forkActiveKept_of_same_epoch`; no cut.
 - `epochReplay_events` takes `fork < .pq` as a temporary cut.
   At PQ the epoch's reserve stage records `.reserve` balance events, which its disjunction of later sources excludes; the reserve-stage control (`ReserveEdgeControl.lean`, `17a3cafc3`) changes three 32 ETH balances by 8,693,836 Gwei each.
-  End state: the disjunction gains a `.reserve` case at PQ, and `Penalties`, `Ceiling` and `PinDriftBound/Keys` handle it.
-- `previousStake_le_start` takes `fork < .pq` as a temporary cut, and only if a checked counterexample at PQ is posted; otherwise it is proved at every fork.
-  At PQ a signer replaced at the current epoch is inactive at the fork but active by plain activity, so the split by `previousOnlyStake` is no longer exact.
-  End state: the split uses fork-aware activity at every fork. Its only caller, `Ceiling:557`, is before PQ.
+  Every successful PQ reserve stage appends an event, even at zero credit.
+  End state: the later-source tags admit `.reserve` only at PQ, the deposit count stays, and `Ceiling`'s quiet-source helper excludes `.reserve`; `Penalties`, `Ceiling` and `PinDriftBound/Keys` need no new run premise.
+- `previousStake_le_start` holds at every fork and takes no guard.
+  A signer replaced at the current epoch is inactive at the fork but active by plain activity, which breaks the old proof's split, not the bound.
+  The proof splits each previously fork-active index on plain current activity: if active, `fundedStake` counts at least its effective stake; otherwise `previousOnlyStake` counts it exactly.
 - `Run.pendingConsolidation_invariant` takes `.pq ≤ x.fork → config.UpgradeDelayFits` instead of an unconditional bundle, as `Run.pendingConsolidationsOrdered` does; a run that ends before PQ never crosses the upgrade.
+- [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7511943929).
 
 ### Parent payload steps at PQ
 
