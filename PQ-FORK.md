@@ -1418,3 +1418,10 @@ For such a validator to count as retired, its exit `FAR` must be at or below the
 So `CapStep.retired` takes `.pq ≤ fork → 0 < MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, as its `withdrawal` and `appended` fields already guard.
 `Run.retired_validator`, `processBlock_retired_validator`, `Run.newly_slashed_initial_exited_unwithdrawable` and `Internal.newly_slashed_unwithdrawable` take the same premise.
 Mainnet's delay is 256 epochs, so no real configuration loses coverage; the counterexample needs delay 0 at epoch `2^64 − 1` ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7522257870); [review](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7529274513), GPT a5f9).
+
+### Apriori reads before PQ
+
+`reachable_update_decrease_gap` (DirectSafety/Apriori/Contracts/FirstDrop) takes `early : fork < .pq`, threaded through three private replay lemmas.
+It already reads the pre-PQ effective-balance cap, and from PQ the frozen raise breaks the effective-balance chain under it ("The pending consolidations raise only reserve effective balances").
+Its one caller, Ledger:120, supplies the bound from its existing `fork < .glamsterdam`, so no reader above Ledger gains a premise.
+In Ownership, `exitsFall_initiateReserveExit` is removed with the reserve exit; `Run.exitsFall` (assigned exits never rise) is proved at every fork, the PQ crossing included ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7529828945); GPT review aea8).
