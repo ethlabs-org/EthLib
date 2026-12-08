@@ -5736,8 +5736,8 @@ private theorem CapStep.run_of {g s t : ForkedBeaconState preset}
       | block _ _ _ ok =>
         obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
         exact (frame_processBlock blockRun.processedOk).invariant
-          (invariant held) fun pq => ((invariant held).records pq).of_processBlock
-            blockRun.processedOk
+          (invariant held)
+          fun pq => ((invariant held).records pq).of_processBlock blockRun.processedOk
       | slot ok => exact (advanceSlotAcross_invariant (invariant held) ok).1
     · intro genesis aligned finite
       have finiteBefore := UInt64.lt_of_le_of_lt last.forward finite
