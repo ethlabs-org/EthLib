@@ -772,7 +772,15 @@ def RunStart.mainnet (startEpoch : Nat) : RunStart :=
     -- The carried deposit churn is at most 36 million ETH.
     ceiling := startEpoch + 2 ^ 20, history := 2 ^ 20, depositChurn := 36 * 10 ^ 15,
     -- The carried exit churn and the slashed balances are each at most 36 million ETH.
-    exitChurn := 36 * 10 ^ 15, slashed := 36 * 10 ^ 15 }
+    exitChurn := 36 * 10 ^ 15, slashed := 36 * 10 ^ 15,
+    -- The stake that has not exited and the start gaps are each at most 36 million ETH.
+    --
+    -- The bands are 1.25 ETH for each of at most `2^22` validators.
+    unexited := 36 * 10 ^ 15, gaps := 36 * 10 ^ 15, bands := 2 ^ 22 * (125 * 10 ^ 7),
+    -- The consolidation churn is at most the budget over `2^16`, about 2,199 ETH an epoch.
+    --
+    -- At most 8 validators of 32 ETH enter in an epoch, each with a band of 1.25 ETH.
+    consolidationChurn := 2 ^ 41, entrantBands := 8 * (125 * 10 ^ 7) }
 
 /-- On mainnet the conditions hold for a supply of 36 million ETH and a budget of `2^57` Gwei.
 
