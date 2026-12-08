@@ -995,6 +995,12 @@ These follow the executed spec and are unchanged before PQ.
 Before PQ it is vacuous; at PQ it is the step the payload runs, discharged by `frame_processVoluntaryExitRequest` and `sameSizes_processVoluntaryExitRequest`.
 Preregistrations write only the preregistration list, so they pass through the existing frame premise.
 
+### Signers within the active balance at PQ
+
+`Run.balanceEvents_bounded_any_fork` bounds the reserve event with `SignersWithinActive` at each slot's cached state, required only for its PQ steps.
+No run proves that condition; it can fail when a signer exits at the epoch boundary, and the run and chain theorems already take it at every fork in the same per-slot form.
+So this reuses the chain headline's existing run hypothesis; cutting the theorem to before PQ was rejected ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507870906)).
+
 ### Pending deposit laws at PQ
 
 Three `Invariants` theorems generic in a relation `R` take `pql : .pq ≤ fork → PqDepositLaws R`.
