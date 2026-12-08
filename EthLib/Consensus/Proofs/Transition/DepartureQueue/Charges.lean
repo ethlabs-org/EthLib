@@ -7,8 +7,6 @@ public import EthLib.Consensus.Proofs.Transition.PqUnqueuedExit
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.Committees
 import Batteries.Data.UInt
--- `refillCandidate_exitEpoch` and `mem_refillEntries` read the PQ refill candidates.
-import all EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 
 /-!
 # Departure charges and the Electra crossing
@@ -76,73 +74,13 @@ theorem _root_.EthLib.Consensus.Run.departureCharges_append {a b c : ForkedBeaco
 
 /-- The registry of a later state is at least as long, and keeps each assigned exit assigned.
 
-The epoch itself may move: from PQ the upgrade and a reserve exit can lower it. -/
+The epoch itself may move: the upgrade to PQ can lower it. -/
 private structure ExitsAssigned {f h : Fork} (s : BeaconState preset f)
     (t : BeaconState preset h) : Prop where
   size_le : s.validators.data.size ≤ t.validators.data.size
   validators : ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
     v.exitEpoch ≠ FAR_FUTURE_EPOCH →
       ∃ w, t.validators.data[i]? = some w ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH
-
-/-- The guard of the reserve exit admits a validator only before its exit epoch. -/
-private theorem epoch_lt_exit_of_reserveExit {forkEpoch epoch : Epoch} {v : Validator}
-    (guard : (PqDeposits.reserve forkEpoch v epoch && !PqDeposits.hasSeatValidator v epoch &&
-      !PqDeposits.replaced v) = true) :
-    epoch < v.exitEpoch := by
-  simp only [PqDeposits.reserve, isReserveValidator, PqDeposits.hasSeatValidator,
-    EthLib.Consensus.hasSeatValidator, PqDeposits.replaced, Bool.and_eq_true, Bool.not_eq_true',
-    decide_eq_false_iff_not] at guard
-  obtain ⟨⟨reserve, seat⟩, notReplaced⟩ := guard
-  simp only [notReplaced, ↓reduceIte] at reserve seat
-  repeat' split at reserve
-  all_goals simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, Bool.false_eq_true]
-    at reserve
-  all_goals exact reserve.1
-
-/-- A reserve exit sets the exit to the next epoch, which comes no later than an assigned exit.
-
-So an assigned exit stays assigned, though it may move earlier. -/
-private theorem exitsAssigned_initiateReserveExit {f : Fork} {s t : BeaconState preset f}
-    {forkEpoch : Epoch} {index : ValidatorIndex}
-    (computed : PqDeposits.initiateReserveExit forkEpoch s index = .ok (t, true)) :
-    ExitsAssigned s t := by
-  unfold PqDeposits.initiateReserveExit at computed
-  obtain ⟨v, found, computed⟩ := bind_ok_iff.mp computed
-  dsimp only at computed
-  split at computed
-  · rename_i guard
-    simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
-      Prod.mk.injEq] at computed
-    obtain ⟨next, nextOk, _, set, rfl, _⟩ := computed
-    have before := epoch_lt_exit_of_reserveExit guard
-    obtain ⟨_, nextValue⟩ := Uint64.addChecked_ok_iff.mp nextOk
-    obtain ⟨inside, rfl⟩ := setValidator_ok set
-    have read : s.validators.data[index.toNat]? = some v := by
-      unfold getValidator at found
-      split at found
-      · rename_i read
-        cases found
-        exact read
-      · cases found
-    refine ⟨by simp [BeaconState.putValidator], fun other old oldFound assigned => ?_⟩
-    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
-      Array.getElem?_set]
-    split
-    · rename_i same
-      subst same
-      have equal : old = v := Option.some.inj (oldFound.symm.trans read)
-      subst equal
-      refine ⟨_, rfl, fun far => assigned ?_⟩
-      -- The next epoch is at most the assigned exit, which is below the largest epoch.
-      have small := UInt64.lt_iff_toNat_lt.mp before
-      have top := old.exitEpoch.toNat_lt
-      have nextFar : next.toNat = FAR_FUTURE_EPOCH.toNat := congrArg UInt64.toNat far
-      have farValue : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-      have one : (1 : UInt64).toNat = 1 := rfl
-      apply UInt64.toNat_inj.mp
-      omega
-    · exact ⟨old, oldFound, assigned⟩
-  · cases computed
 
 /-- The upgrade to PQ keeps every assigned exit assigned: it can only lower it to the fork epoch.
 -/
@@ -342,32 +280,6 @@ private theorem pqKeep_slashValidator {f : Fork} {s t : BeaconState preset f}
       increaseBalance_validators run.raisedOk, decreaseBalance_validators run.loweredOk]
   exact exited.trans (marked.trans (.of_data (congrArg (·.data) cancelled)))
 
-/-- A reserve exit moves the exit to the next epoch, outside the queue. -/
-private theorem pqKeep_initiateReserveExit {f : Fork} {s t : BeaconState preset f}
-    {forkEpoch : Epoch} {index : ValidatorIndex}
-    (computed : PqDeposits.initiateReserveExit forkEpoch s index = .ok (t, true)) :
-    PqKeep config s t := by
-  have assignedAll := exitsAssigned_initiateReserveExit computed
-  unfold PqDeposits.initiateReserveExit at computed
-  obtain ⟨v, found, computed⟩ := bind_ok_iff.mp computed
-  dsimp only at computed
-  split at computed
-  · rename_i guard
-    simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
-      Prod.mk.injEq] at computed
-    obtain ⟨next, _, _, set, rfl, _⟩ := computed
-    have far := PqDeposits.activationEpoch_of_reserveExit guard
-    have read : s.validators.data[index.toNat]? = some v := getValidator_eq_ok_iff.mp found
-    have kept := PqKeep.setValidator (config := config) set fun v' found' assigned => by
-      obtain rfl : v' = v := Option.some.inj (found'.symm.trans read)
-      obtain ⟨w, wRead, wAssigned⟩ := assignedAll.validators index.toNat v' read assigned
-      obtain ⟨inside, rfl⟩ := setValidator_ok set
-      simp [BeaconState.putValidator, inside] at wRead
-      rw [← wRead] at wAssigned
-      exact ⟨wAssigned, .inr (.inl far)⟩
-    exact kept
-  · cases computed
-
 /-- Writes that keep every exit and withdrawable epoch.
 
 They change an activation only where the exit is unassigned. -/
@@ -443,88 +355,68 @@ private theorem FarWrites.put_fresh {f : Fork} {s m : BeaconState preset f} {j :
   have other : j ≠ i := by omega
   exact ⟨w, by simpa [BeaconState.putValidator, other] using read, rest⟩
 
-private theorem farWrites_moveToActiveValidator {f : Fork} {s t : BeaconState preset f}
-    {electra : .pectra ≤ f} {index : ValidatorIndex} {perEpoch amount forkEpoch epoch : UInt64}
+/-- A move to the attesting set writes at most the activation of its validator, which has no exit.
+-/
+private theorem farWrites_moveToAttestingSet {f : Fork} {s t : BeaconState preset f}
+    {pq : .pq ≤ f} {index : ValidatorIndex} {balance : Gwei} {epoch : Epoch}
     (far : ∀ v, s.validators.data[index.toNat]? = some v → v.exitEpoch = FAR_FUTURE_EPOCH)
-    (moved : PqDeposits.moveToActiveValidator perEpoch s electra index amount forkEpoch =
-      .ok (t, epoch)) : FarWrites s t := by
-  simp only [PqDeposits.moveToActiveValidator, bind_ok_iff, pure, Except.pure, Except.ok.injEq,
-    Prod.mk.injEq] at moved
-  obtain ⟨_, _, ⟨_, _⟩, _, before, found, _, set, rfl, rfl⟩ := moved
-  have read : s.validators.data[index.toNat]? = some before := getValidator_eq_ok_iff.mp found
-  have written := FarWrites.setValidator set fun v found' => by
-    obtain rfl : v = before := Option.some.inj (found'.symm.trans read)
-    exact ⟨rfl, rfl, fun assigned => absurd (far v read) assigned⟩
-  refine FarWrites.trans ?_ written
-  exact .of_data rfl
+    (moved : moveToAttestingSet config s pq index balance = .ok (t, epoch)) : FarWrites s t := by
+  obtain ⟨v, read, each⟩ := moveToAttestingSet_validators moved
+  refine ⟨Nat.le_of_eq (moveToAttestingSet_writes moved).1.1.symm, fun i u found => ?_⟩
+  rw [each i]
+  split
+  · rename_i same
+    subst same
+    obtain rfl : u = v := Option.some.inj (found.symm.trans read)
+    refine ⟨_, rfl, ?_⟩
+    split <;> exact ⟨rfl, rfl, fun assigned => absurd (far u read) assigned⟩
+  · exact ⟨u, found, rfl, rfl, fun _ => rfl⟩
 
-private theorem farWrites_schedule {f : Fork} {s t : BeaconState preset f}
-    {electra : .pectra ≤ f} {index : ValidatorIndex} {perEpoch amount forkEpoch epoch : UInt64}
-    {path : PqDeposits.Admission}
+/-- A replacement moves its entrant, which has no exit, and writes only the attester records. -/
+private theorem farWrites_replaceAttestingValidator {f : Fork} {s t : BeaconState preset f}
+    {pq : .pq ≤ f} {replaced index : ValidatorIndex} {balance : Gwei}
     (far : ∀ v, s.validators.data[index.toNat]? = some v → v.exitEpoch = FAR_FUTURE_EPOCH)
-    (booked : PqDeposits.schedule perEpoch s electra index amount path forkEpoch =
-      .ok (t, epoch)) : FarWrites s t := by
-  unfold PqDeposits.schedule at booked
-  obtain ⟨⟨mid, a⟩, moved, booked⟩ := bind_ok_iff.mp booked
-  have first := farWrites_moveToActiveValidator far moved
-  cases path with
-  | fromReserve =>
-    cases booked
-    exact first
-  | newValidator =>
-    simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
-      Prod.mk.injEq] at booked
-    obtain ⟨entrant, atIndex, marker, _, _, set, rfl, rfl⟩ := booked
-    have read := getValidator_eq_ok_iff.mp atIndex
-    exact first.trans (.setValidator set fun v found => by
-      obtain rfl : v = entrant := Option.some.inj (found.symm.trans read)
-      exact ⟨rfl, rfl, fun _ => rfl⟩)
-
-private theorem farWrites_replaceSmallest {f : Fork} {s t : BeaconState preset f}
-    {electra : .pectra ≤ f} {index : ValidatorIndex} {perEpoch amount forkEpoch : UInt64}
-    {path : PqDeposits.Admission} {won : Bool}
-    (far : ∀ v, s.validators.data[index.toNat]? = some v → v.exitEpoch = FAR_FUTURE_EPOCH)
-    (run : PqDeposits.replaceSmallest perEpoch s electra index amount path forkEpoch =
-      .ok (t, won)) : FarWrites s t := by
-  unfold PqDeposits.replaceSmallest at run
-  split at run
-  · cases run
-    exact .refl _
-  split at run
-  · rename_i old k chosen
-    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
-    obtain ⟨⟨mid, a⟩, scheduled, _, set, rfl, _⟩ := run
-    have first := farWrites_schedule far scheduled
-    have atOld := (PqDeposits.replacementTarget_best chosen).1
-    refine first.trans (.setValidatorAt set fun v found => ?_)
-    obtain ⟨w, read, exit, withdrawable, activation⟩ := first.validators k old atOld
-    obtain rfl : v = w := Option.some.inj (found.symm.trans read)
-    exact ⟨exit.symm, withdrawable.symm, fun assigned =>
-      (activation (by rw [← exit]; exact assigned)).symm⟩
-  · cases run
-    exact .refl _
-
-private theorem farWrites_applyTopUp {f : Fork} {s t : BeaconState preset f}
-    {electra : .pectra ≤ f} {churn : BeaconState preset f → Except AccessorError Gwei}
-    {forkEpoch : Epoch} {index : ValidatorIndex} {amount : Gwei}
-    (ok : PqDeposits.applyTopUp forkEpoch churn s electra index amount = .ok t) :
+    (replace : replaceAttestingValidator config s pq replaced index balance = .ok t) :
     FarWrites s t := by
-  unfold PqDeposits.applyTopUp at ok
-  obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp ok
-  obtain ⟨entrant, found, rest⟩ := bind_ok_iff.mp rest
+  unfold replaceAttestingValidator at replace
+  obtain ⟨⟨m, _⟩, moved, rest⟩ := bind_ok_iff.mp replace
+  refine (farWrites_moveToAttestingSet far moved).trans ?_
+  simp only at rest
+  split at rest
+  · split at rest
+    · simp only [pure, Except.pure, Except.ok.injEq] at rest
+      exact rest ▸ .of_data rfl
+    · cases rest
+  · cases rest
+
+private theorem farWrites_replaceSmallestAttestingValidator {f : Fork}
+    {s t : BeaconState preset f} {pq : .pq ≤ f} {index : ValidatorIndex} {balance : Gwei}
+    {won : Bool}
+    (far : ∀ v, s.validators.data[index.toNat]? = some v → v.exitEpoch = FAR_FUTURE_EPOCH)
+    (run : replaceSmallestAttestingValidator config s pq index balance = .ok (t, won)) :
+    FarWrites s t := by
+  rcases replaceSmallestAttestingValidator_cases run with ⟨-, rfl⟩ | ⟨-, _, replaced⟩
+  · exact .refl _
+  · exact farWrites_replaceAttestingValidator far replaced
+
+/-- A top-up credits a balance, and a refill candidate, which has no exit, may take a seat. -/
+private theorem farWrites_applyTopUp {f : Fork} {s t : BeaconState preset f} {pq : .pq ≤ f}
+    {index : ValidatorIndex} {amount : Gwei}
+    (ok : applyTopUp config s pq index amount = .ok t) : FarWrites s t := by
+  unfold applyTopUp at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨credited, credit, rest⟩ := ok
   have first : FarWrites s credited :=
     .of_data (congrArg (·.data) (increaseBalance_validators credit))
-  dsimp only at rest
   split at rest
   · rename_i candidate
     simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
-    obtain ⟨_, _, _, _, ⟨_, _⟩, replacedOk, rfl⟩ := rest
-    have read := getValidator_eq_ok_iff.mp found
-    refine first.trans (farWrites_replaceSmallest (fun v found' => ?_) replacedOk)
-    obtain rfl : v = entrant := Option.some.inj (found'.symm.trans read)
-    exact refillCandidate_exitEpoch candidate
-  · cases rest
-    exact first
+    obtain ⟨_, _, ⟨_, _⟩, replaceOk, rfl⟩ := rest
+    refine first.trans (farWrites_replaceSmallestAttestingValidator (fun v found => ?_) replaceOk)
+    simp only [isRefillCandidate, found, Bool.and_eq_true, beq_iff_eq] at candidate
+    exact candidate.1.1.1.1
+  · simp only [pure, Except.pure, Except.ok.injEq] at rest
+    exact rest ▸ first
 
 private theorem farWrites_applyPendingDepositPq {f : Fork} {s t : BeaconState preset f}
     {pq : .pq ≤ f} {d : PendingDeposit}
@@ -558,59 +450,57 @@ private theorem farWrites_applyPendingDepositPq {f : Fork} {s t : BeaconState pr
     obtain ⟨inside, rfl⟩ := setValidator_ok set
     exact one.put_fresh (by omega)
   split at branch
-  · simp only [bind_ok_iff, liftAccessor_ok] at branch
-    obtain ⟨_, _, ⟨scheduled, won⟩, replace, finish⟩ := branch
-    cases won
-    · exact refund finish
-    cases finish
-    -- The new record has no exit, so the admission may write its activation.
-    have newFar : ∀ w, added.validators.data[index.toNat]? = some w →
-        w.exitEpoch = FAR_FUTURE_EPOCH := by
-      intro w read
-      rw [pushed, fresh, Array.getElem?_push_size] at read
-      cases read
-      rfl
-    -- Recording the deposit identity keeps the registry.
-    exact (one.trans (farWrites_replaceSmallest newFar replace)).trans (.of_data rfl)
+  -- A registered key only records its registration.
+  · cases branch
+    exact one.trans (.of_data rfl)
   · exact refund branch
 
-private theorem farWrites_refill {f : Fork} {s t : BeaconState preset f} {perEpoch : Gwei}
-    {electra : .pectra ≤ f} (ok : PqDeposits.refill config perEpoch s electra = .ok t) :
-    FarWrites s t := by
-  unfold PqDeposits.refill at ok
-  split at ok
-  · cases ok
-    exact .refl _
-  have main : ∀ (l : List (Validator × Nat)), (∀ e ∈ l, s.validators.data[e.2]? = some e.1 ∧
-      e.1.exitEpoch = FAR_FUTURE_EPOCH) → ∀ (m u : BeaconState preset f), FarWrites s m →
-      l.foldlM (fun s (v, i) => do
-        let index ← liftArith (Uint64.ofNatChecked i)
-        return (← PqDeposits.moveToActiveValidator perEpoch s electra index v.effectiveBalance
-          config.PQ_FORK_EPOCH).1) m = .ok u → FarWrites s u := by
-    intro l
-    induction l with
-    | nil =>
-      intro _ m u held ok
-      cases ok
-      exact held
-    | cons e rest ih =>
-      intro members m u held ok
-      rw [List.foldlM_cons] at ok
-      obtain ⟨n, step, ok⟩ := bind_ok_iff.mp ok
-      refine ih (fun x mem => members x (List.mem_cons_of_mem _ mem)) n u ?_ ok
-      obtain ⟨v, j⟩ := e
-      have member := members (v, j) List.mem_cons_self
-      simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
-      obtain ⟨index, idx, ⟨mid, a⟩, moved, rfl⟩ := step
-      rw [liftArith, mapError_ok_iff, Uint64.ofNatChecked_ok_iff] at idx
-      -- The entry had no exit at the start, and the writes keep every exit.
-      refine held.trans (farWrites_moveToActiveValidator (fun w found => ?_) moved)
-      obtain ⟨w', read, exit, -, -⟩ := held.validators j v member.1
-      rw [idx.2] at found
-      obtain rfl := Option.some.inj (found.symm.trans read)
+/-- The seat updates move top seat candidates, which have no exit, into the attesting set. -/
+private theorem farWrites_processSeatUpdates {f : Fork} {s t : BeaconState preset f}
+    {pq : .pq ≤ f} (computed : processSeatUpdates config s pq = .ok t) : FarWrites s t := by
+  -- A top seat candidate has no exit, and the writes keep every exit.
+  have far : ∀ (m : BeaconState preset f) (index : ValidatorIndex),
+      index ∈ getTopSeatCandidates config s pq → FarWrites s m →
+      ∀ v, m.validators.data[index.toNat]? = some v → v.exitEpoch = FAR_FUTURE_EPOCH := by
+    intro m index top held v read
+    have candidate := isSeatCandidate_of_top top
+    unfold isSeatCandidate at candidate
+    split at candidate
+    · cases candidate
+    · rename_i old found
+      obtain ⟨w, wRead, exit, -, -⟩ := held.validators _ old found
+      obtain rfl := Option.some.inj (read.symm.trans wRead)
+      simp only [Bool.and_eq_true, beq_iff_eq] at candidate
       rw [exit]
-      exact member.2
-  exact main _ (fun e mem => mem_refillEntries mem) s t (FarWrites.refl _) ok
+      exact candidate.1.1
+  unfold processSeatUpdates at computed
+  obtain ⟨_, _, computed⟩ := bind_ok_iff.mp computed
+  split at computed
+  · cases computed
+    exact .refl _
+  obtain ⟨_, _, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨seated, seatedOk, replacedOk⟩ := bind_ok_iff.mp computed
+  have first : FarWrites s seated := by
+    refine foldlM_ok_invariant_of_mem (FarWrites s) (fun m x m' member held step => ?_)
+      (.refl s) seatedOk
+    obtain ⟨_, _, step⟩ := bind_ok_iff.mp step
+    obtain ⟨⟨moved, _⟩, movedOk, done⟩ := bind_ok_iff.mp step
+    cases done
+    have top := (List.mem_filter.mp (List.mem_of_mem_take member)).1
+    exact held.trans (farWrites_moveToAttestingSet (far m x top held) movedOk)
+  refine foldlM_ok_invariant_of_mem (FarWrites s) (fun m x m' member held step => ?_) first
+    replacedOk
+  obtain ⟨_, _, step⟩ := bind_ok_iff.mp step
+  have top := (List.mem_filter.mp (List.mem_of_mem_drop (List.of_mem_zip member).1)).1
+  exact held.trans (farWrites_replaceAttestingValidator (far m x.1 top held) step)
+
+/-- The exits of the unseated entrants write only validators with no exit. -/
+private theorem pqKeep_exitUnseatedEntrants {f : Fork} {s t : BeaconState preset f}
+    (computed : exitUnseatedEntrants config s = .ok t) : PqKeep config s t :=
+  exitUnseatedEntrants_of (PqKeep config) PqKeep.refl (fun one two => one.trans two)
+    (fun found far _ _ set => .setValidatorAt set fun v read assigned => by
+      obtain rfl := Option.some.inj (read.symm.trans (getValidatorAt_eq_ok_iff.mp found))
+      exact absurd far assigned) computed
 
 private theorem pqKeep_updateRegistryEntryElectra {f : Fork} {s t : BeaconState preset f}
     {activation : Epoch} {index : Nat} (pq : .pq ≤ f)
@@ -639,10 +529,15 @@ private theorem pqKeep_epochStage {f : Fork} {k : EpochStage} {s t : BeaconState
     (pq : .pq ≤ f) (edge : EpochStage.Edge config checks k s t) : PqKeep config s t := by
   cases k
   case registry =>
-    obtain ⟨updated, _, pass, _, refill⟩ := processRegistryUpdates_ok_of_pq pq edge
-    exact (foldlM_ok_invariant (PqKeep config s)
-      (fun _ _ _ held ok => held.trans (pqKeep_updateRegistryEntryElectra pq ok)) (.refl s)
-      pass).trans (farWrites_refill refill).pqKeep
+    obtain ⟨pruned, updated, seated, prunedOk, pass, seatedOk, exited⟩ :=
+      processRegistryUpdates_ok_of_pq pq edge
+    have prunedKept : PqKeep config s pruned := by
+      obtain ⟨_, rfl⟩ := pruneAttesterRecords_eq prunedOk
+      exact .of_data rfl
+    exact ((foldlM_ok_invariant (PqKeep config s)
+      (fun _ _ _ held ok => held.trans (pqKeep_updateRegistryEntryElectra pq ok)) prunedKept
+      pass).trans (farWrites_processSeatUpdates seatedOk).pqKeep).trans
+      (pqKeep_exitUnseatedEntrants exited)
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
@@ -659,6 +554,24 @@ private theorem pqKeep_epochStage {f : Fork} {k : EpochStage} {s t : BeaconState
     simp only [updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at computed
     obtain ⟨_, found, _, _, _, _, set⟩ := computed
     exact .setFields (getValidatorAt_eq_ok_iff.mp found) set rfl rfl rfl
+  case pendingConsolidations =>
+    -- From PQ the pass may raise an effective balance, and keeps every other field.
+    simp only [EpochStage.Edge] at edge
+    split at edge
+    · have kept := (processPendingConsolidations_kept edge).1
+      refine ⟨Nat.le_of_not_lt fun lt => ?_, fun i v found assigned => ?_⟩
+      · have erased := kept.2.2 t.validators.data.size
+        rw [Array.getElem?_eq_none (Nat.le_refl _), Array.getElem?_eq_getElem lt] at erased
+        simp at erased
+      · obtain ⟨w, read, same⟩ := kept.lookup found
+        have exit : w.exitEpoch = v.exitEpoch := congrArg (·.exitEpoch) same
+        have activation : w.activationEpoch = v.activationEpoch :=
+          congrArg (·.activationEpoch) same
+        have withdrawable : w.withdrawableEpoch = v.withdrawableEpoch :=
+          congrArg (·.withdrawableEpoch) same
+        exact ⟨w, read, exit ▸ assigned, .inl ⟨exit, fun far =>
+          ⟨activation ▸ far, withdrawable⟩⟩⟩
+    · exact edge ▸ .refl _
   all_goals
     exact .of_data (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩))
 
@@ -688,9 +601,8 @@ private theorem pqKeep_processWithdrawalRequest {f : Fork} {s t : BeaconState pr
     (computed : processWithdrawalRequest config s electra request = .ok t) :
     PqKeep config s t := by
   rcases withdrawalRequest_cases computed with
-    rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
+    rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
   · exact .refl _
-  · exact pqKeep_initiateReserveExit exited
   · exact pqKeep_initiateValidatorExit exited
   · simp only [requestPartialWithdrawal, bind_ok_iff, liftAccessor_ok, pure, Except.pure]
       at withdrawn
@@ -733,9 +645,8 @@ private theorem pqKeep_processVoluntaryExitRequest {f : Fork} {s t : BeaconState
     {pq : .pq ≤ f} {request : VoluntaryExitRequest}
     (computed : processVoluntaryExitRequest config s pq request = .ok t) :
     PqKeep config s t := by
-  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩ | ⟨_, exited⟩
+  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
   · exact .refl _
-  · exact pqKeep_initiateReserveExit exited
   · exact pqKeep_initiateValidatorExit exited
 
 private theorem pqKeep_processParentExecutionPayload {f : Fork} {gloas : .glamsterdam ≤ f}
