@@ -6,6 +6,9 @@ public import EthLib.Consensus.Proofs.Transition.EffectiveKept
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.Committees
 import Batteries.Data.UInt
+-- `withdrawalRequest_cases_reserve` splits a withdrawal request at every fork, and
+-- `registryLifecycle_requestPartialWithdrawal` keeps the registry of its partial case.
+import all EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 
 /-!
 # Departure charges and the Electra crossing
@@ -68,6 +71,237 @@ theorem _root_.EthLib.Consensus.Run.departureCharges_append {a b c : ForkedBeaco
   induction two with
   | nil => simp [Run.append, Run.departureCharges]
   | snoc two step ih => simp only [Run.append, Run.departureCharges, ih, List.append_assoc]
+
+/-! ## Assigned exits stay assigned, at every fork -/
+
+/-- The registry of a later state is at least as long, and keeps each assigned exit assigned.
+
+The epoch itself may move: from PQ the upgrade and a reserve exit can lower it. -/
+private structure ExitsAssigned {f h : Fork} (s : BeaconState preset f)
+    (t : BeaconState preset h) : Prop where
+  size_le : s.validators.data.size ≤ t.validators.data.size
+  validators : ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
+    v.exitEpoch ≠ FAR_FUTURE_EPOCH →
+      ∃ w, t.validators.data[i]? = some w ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH
+
+private theorem ExitsAssigned.refl {f : Fork} (s : BeaconState preset f) : ExitsAssigned s s :=
+  ⟨Nat.le_refl _, fun _ v found assigned => ⟨v, found, assigned⟩⟩
+
+private theorem ExitsAssigned.trans {f h k : Fork} {s : BeaconState preset f}
+    {t : BeaconState preset h} {u : BeaconState preset k}
+    (one : ExitsAssigned s t) (two : ExitsAssigned t u) : ExitsAssigned s u :=
+  ⟨Nat.le_trans one.size_le two.size_le, fun i v found assigned => by
+    obtain ⟨w, middle, kept⟩ := one.validators i v found assigned
+    exact two.validators i w middle kept⟩
+
+private theorem ExitsAssigned.of_finiteExit {f h : Fork} {s : BeaconState preset f}
+    {t : BeaconState preset h} (life : FiniteExitLifecycle s t) : ExitsAssigned s t :=
+  ⟨life.size_le, fun i v found assigned => by
+    obtain ⟨w, later, kept⟩ := life.validators i v found assigned
+    exact ⟨w, later, by rw [kept.exitEpoch assigned]; exact assigned⟩⟩
+
+private theorem ExitsAssigned.of_lifecycle {f h : Fork} {s : BeaconState preset f}
+    {t : BeaconState preset h} (life : RegistryLifecycle s t) : ExitsAssigned s t :=
+  .of_finiteExit life.finiteExit
+
+/-- The guard of the reserve exit admits a validator only before its exit epoch. -/
+private theorem epoch_lt_exit_of_reserveExit {forkEpoch epoch : Epoch} {v : Validator}
+    (guard : (PqDeposits.reserve forkEpoch v epoch && !PqDeposits.hasSeatValidator v epoch &&
+      !PqDeposits.replaced v) = true) :
+    epoch < v.exitEpoch := by
+  simp only [PqDeposits.reserve, isReserveValidator, PqDeposits.hasSeatValidator,
+    EthLib.Consensus.hasSeatValidator, PqDeposits.replaced, Bool.and_eq_true, Bool.not_eq_true',
+    decide_eq_false_iff_not] at guard
+  obtain ⟨⟨reserve, seat⟩, notReplaced⟩ := guard
+  simp only [notReplaced, ↓reduceIte] at reserve seat
+  repeat' split at reserve
+  all_goals simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, Bool.false_eq_true]
+    at reserve
+  all_goals exact reserve.1
+
+/-- A reserve exit sets the exit to the next epoch, which comes no later than an assigned exit.
+
+So an assigned exit stays assigned, though it may move earlier. -/
+private theorem exitsAssigned_initiateReserveExit {f : Fork} {s t : BeaconState preset f}
+    {forkEpoch : Epoch} {index : ValidatorIndex}
+    (computed : PqDeposits.initiateReserveExit forkEpoch s index = .ok (t, true)) :
+    ExitsAssigned s t := by
+  unfold PqDeposits.initiateReserveExit at computed
+  obtain ⟨v, found, computed⟩ := bind_ok_iff.mp computed
+  dsimp only at computed
+  split at computed
+  · rename_i guard
+    simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
+      Prod.mk.injEq] at computed
+    obtain ⟨next, nextOk, _, set, rfl, _⟩ := computed
+    have before := epoch_lt_exit_of_reserveExit guard
+    obtain ⟨_, nextValue⟩ := Uint64.addChecked_ok_iff.mp nextOk
+    obtain ⟨inside, rfl⟩ := setValidator_ok set
+    have read : s.validators.data[index.toNat]? = some v := by
+      unfold getValidator at found
+      split at found
+      · rename_i read
+        cases found
+        exact read
+      · cases found
+    refine ⟨by simp [BeaconState.putValidator], fun other old oldFound assigned => ?_⟩
+    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      Array.getElem?_set]
+    split
+    · rename_i same
+      subst same
+      have equal : old = v := Option.some.inj (oldFound.symm.trans read)
+      subst equal
+      refine ⟨_, rfl, fun far => assigned ?_⟩
+      -- The next epoch is at most the assigned exit, which is below the largest epoch.
+      have small := UInt64.lt_iff_toNat_lt.mp before
+      have top := old.exitEpoch.toNat_lt
+      have nextFar : next.toNat = FAR_FUTURE_EPOCH.toNat := congrArg UInt64.toNat far
+      have farValue : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+      have one : (1 : UInt64).toNat = 1 := rfl
+      apply UInt64.toNat_inj.mp
+      omega
+    · exact ⟨old, oldFound, assigned⟩
+  · cases computed
+
+/-- The upgrade to PQ keeps every assigned exit assigned: it can only lower it to the fork epoch.
+-/
+private theorem exitsAssigned_upgradeToPq {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    ExitsAssigned pre post := by
+  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators ok)
+  refine ⟨Nat.le_of_eq size.symm, fun i v found assigned => ?_⟩
+  have inside := (Array.getElem?_eq_some_iff.mp found).1
+  have outside : i < post.validators.data.size := by
+    have : post.validators.data.size = pre.validators.data.size := size
+    omega
+  have atIndex : pre.validators.data[i] = v := by
+    rw [Array.getElem?_eq_getElem inside] at found
+    exact Option.some.inj found
+  refine ⟨post.validators.data[i], Array.getElem?_eq_getElem outside, ?_⟩
+  have assignedAt := upgradePqValidator_eq (each i inside outside)
+  -- An unregistered validator that does not sign takes the smaller of its exit and the fork epoch.
+  have lowered : min v.exitEpoch (getCurrentEpoch pre) ≠ FAR_FUTURE_EPOCH := by
+    intro far
+    apply assigned
+    have farValue : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+    have value : (min v.exitEpoch (getCurrentEpoch pre)).toNat = FAR_FUTURE_EPOCH.toNat :=
+      congrArg UInt64.toNat far
+    rw [UInt64.min_def] at value
+    apply UInt64.toNat_inj.mp
+    split at value
+    · exact value
+    · rename_i later
+      rw [UInt64.le_iff_toNat_le] at later
+      have top := v.exitEpoch.toNat_lt
+      omega
+  rw [assignedAt, atIndex]
+  split_ifs <;> first | exact assigned | exact lowered
+
+private theorem exitsAssigned_processEpoch {f : Fork} {s t : BeaconState preset f}
+    (computed : processEpoch config checks s = .ok t) : ExitsAssigned s t := by
+  apply (processEpoch_trace computed).transport (fun a b => ExitsAssigned a b) .refl
+    (fun a b => a.trans b)
+  intro k _ a b ok
+  exact .of_finiteExit (EpochStage.action_cases.mp ok).finiteExitLifecycle
+
+private theorem exitsAssigned_advanceSlot {f : Fork} {s t : BeaconState preset f}
+    (computed : advanceSlot config checks s = .ok t) : ExitsAssigned s t := by
+  obtain ⟨run, rfl⟩ := advanceSlot_steps computed
+  have cachedKept : ExitsAssigned s run.cached := by
+    obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
+    rw [cachedEq]
+    exact .of_lifecycle (.of_data rfl)
+  have epochedKept : ExitsAssigned run.cached run.epoched := by
+    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    · exact exitsAssigned_processEpoch epochedOk
+    · rw [same]
+      exact .refl _
+  exact cachedKept.trans (epochedKept.trans (.of_lifecycle (.of_data rfl)))
+
+private theorem exitsAssigned_upgradeNext {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (computed : upgradeNext config checks pre = .ok post) :
+    ExitsAssigned pre.state post.val.state := by
+  by_cases beforePq : post.val.fork < .pq
+  · exact .of_lifecycle (registryLifecycle_upgradeNext computed beforePq)
+  -- Only the upgrade from Heze reaches PQ.
+  have pq : .pq ≤ post.val.fork := Nat.le_of_not_lt beforePq
+  obtain ⟨fork, state⟩ := pre
+  cases fork
+  case hegota =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    exact exitsAssigned_upgradeToPq upgraded
+  case pq =>
+    simp only [upgradeNext] at computed
+    cases computed
+  all_goals
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    first
+      | (obtain ⟨_, -, rfl⟩ := computed; exact absurd pq (by dsimp only; decide))
+      | cases computed
+
+private theorem exitsAssigned_processWithdrawalRequest {f : Fork} {s t : BeaconState preset f}
+    {electra : .pectra ≤ f} {request : WithdrawalRequest}
+    (computed : processWithdrawalRequest config s electra request = .ok t) :
+    ExitsAssigned s t := by
+  rcases withdrawalRequest_cases_reserve computed with
+    rfl | ⟨_, exited⟩ | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
+  · exact .refl _
+  · exact exitsAssigned_initiateReserveExit exited
+  · exact .of_lifecycle (registryLifecycle_initiateValidatorExit exited)
+  · exact .of_lifecycle (registryLifecycle_requestPartialWithdrawal withdrawn)
+
+/-- A block keeps every assigned exit assigned, at every fork, reserve exits included. -/
+private theorem exitsAssigned_processBlock {f : Fork} {s t : BeaconState preset f}
+    {engine : ExecutionEngine preset f} {block : BeaconBlock preset f}
+    (computed : processBlock config checks engine s block = .ok t) : ExitsAssigned s t := by
+  obtain ⟨_, _, -, -, -, first, middle, last⟩ :=
+    processBlock_parts_of (fun a b => ExitsAssigned a b) RegistryLifecycle RegistryLifecycle
+      (fun started => BlockInputLaws.walk
+        { refl := .refl
+          trans := fun one two => one.trans two
+          parentPayload := fun ok => processParentExecutionPayload_step_of
+            (fun a b => ExitsAssigned a b) .refl (fun one two => one.trans two)
+            (fun _ same => .of_lifecycle (.of_data (by rw [same])))
+            (fun ok => exitsAssigned_processWithdrawalRequest ok)
+            (fun ok => .of_lifecycle (registryLifecycle_processConsolidationRequest ok))
+            (fun ok => by
+              rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩ | ⟨_, exited⟩
+              · exact .refl _
+              · exact exitsAssigned_initiateReserveExit exited
+              · exact .of_lifecycle (registryLifecycle_initiateValidatorExit exited)) ok
+          header := fun ok => .of_lifecycle (registryLifecycle_processBlockHeader ok)
+          execution := fun ok => .of_lifecycle (RegistryLifecycle.of_data
+            (congrArg (·.data) (processBlockExecution_validators ok)))
+          randao := fun ok => .of_lifecycle (registryLifecycle_processRandao ok)
+          eth1 := fun ok => .of_lifecycle (registryLifecycle_processEth1Data ok) } started)
+      (fun ok => registryLifecycleBlockLaws.processOperations ok) .refl
+      (fun ok => by
+        obtain ⟨_, rfl⟩ := processSyncAggregate_eq ok
+        exact .of_data rfl) computed
+  exact first.trans (.of_lifecycle (middle.trans last))
+
+private theorem exitsAssigned_chainStep {first last : ForkedBeaconState preset}
+    (step : ChainStep config checks first last) : ExitsAssigned first.state last.state := by
+  cases step with
+  | slot ok =>
+    obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
+    have rest := processUpgrades_induction
+      (property := fun post => ExitsAssigned advanced post.state)
+      (fun before ok => before.trans (exitsAssigned_upgradeNext ok)) (.refl advanced) upgrades
+    exact (exitsAssigned_advanceSlot slotOk).trans rest
+  | block engine signed validate ok =>
+    obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+    exact exitsAssigned_processBlock blockRun.processedOk
+
+/-- A run keeps every assigned exit assigned, at every fork. -/
+private theorem exitsAssigned_run {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) : ExitsAssigned x.state y.state := by
+  induction run with
+  | nil => exact .refl _
+  | snoc pre step ih => exact ih.trans (exitsAssigned_chainStep step.chainStep)
 
 /-- An existing validator whose exit becomes assigned has a charge at that exit epoch. -/
 theorem _root_.EthLib.Consensus.Run.departure_charge_of_assigned
@@ -138,7 +372,8 @@ theorem _root_.EthLib.Consensus.Run.departure_charge_ne_of_assigned
   | snoc pre step ih =>
     rcases List.mem_append.mp member with earlier | latest
     · exact ih earlier
-    · obtain ⟨w, foundLater, kept⟩ := pre.registryLifecycle.validators i v found
+    · -- The exit stays assigned at every fork, though from PQ its epoch can move.
+      obtain ⟨w, foundLater, kept⟩ := (exitsAssigned_run pre).validators i v found assigned
       obtain ⟨⟨old, index⟩, present, added⟩ := List.mem_filterMap.mp latest
       dsimp only at added
       split at added
@@ -154,7 +389,7 @@ theorem _root_.EthLib.Consensus.Run.departure_charge_ne_of_assigned
           rw [Array.getElem?_toList] at oldFound
           have same : old = w := Option.some.inj (oldFound.symm.trans foundLater)
           simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at pending
-          exact assigned ((kept.exitEpoch assigned).symm.trans (same ▸ pending.1))
+          exact kept (same ▸ pending.1)
         · cases added
 
 /-- Every assigned exit of a validator present at the start was inherited or charged. -/
