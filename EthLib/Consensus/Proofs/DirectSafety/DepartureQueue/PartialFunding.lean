@@ -691,7 +691,7 @@ private theorem registry_fold_exit_rates
   obtain ⟨site, kept, slot, rate, first⟩ := sites called member
   obtain ⟨total, totalRead⟩ := exitChurnLimit_total early rate
   have read : getTotalActiveBalance s = .ok total :=
-    (exit_site_total_eq kept).symm.trans totalRead
+    (exit_site_total_eq (Nat.lt_trans early (by decide)) kept).symm.trans totalRead
   have siteCeiling : total.toNat ≤ ceilingValue
       ((getCurrentEpoch site).toNat - (getCurrentEpoch x.state).toNat) := by
     simpa only [getCurrentEpoch, slot] using ceiling total read
@@ -734,7 +734,7 @@ private theorem block_exit_rates
     obtain ⟨site, kept, _, rate, _⟩ := consSites called member
     obtain ⟨total, totalRead⟩ := consolidationChurnLimit_total early rate
     have read : getTotalActiveBalance s = .ok total :=
-      (exit_site_total_eq kept).symm.trans totalRead
+      (exit_site_total_eq (Nat.lt_trans early (by decide)) kept).symm.trans totalRead
     exact consRate early totalRead rate (ceiling total read)
   · exact (callsFrom_of_sites (s := s) (calls := calls) fun called member => by
       obtain ⟨site, _, slot, _, first⟩ := sites called member
@@ -743,7 +743,7 @@ private theorem block_exit_rates
   obtain ⟨site, kept, slot, rate, first⟩ := sites called member
   obtain ⟨total, totalRead⟩ := exitChurnLimit_total early rate
   have read : getTotalActiveBalance s = .ok total :=
-    (exit_site_total_eq kept).symm.trans totalRead
+    (exit_site_total_eq (Nat.lt_trans early (by decide)) kept).symm.trans totalRead
   have siteCeiling : total.toNat ≤ ceilingValue
       ((getCurrentEpoch site).toNat - (getCurrentEpoch x.state).toNat) := by
     simpa only [getCurrentEpoch, slot] using ceiling total read
@@ -763,7 +763,8 @@ private theorem registry_updates_exit_rates
       ∀ called ∈ calls, ∀ n, called.call.first.toNat ≤ n → called.call.earliest.toNat < n →
         n ≤ called.call.epoch.toNat → called.call.rate.toNat ≤
           exitEnvelope (n - (getCurrentEpoch x.state).toNat) := by
-  obtain ⟨activation, computed, entries⟩ := processRegistryUpdates_ok_of_electra electra ok
+  obtain ⟨activation, computed, entries⟩ := processRegistryUpdates_ok_of_electra electra
+    (Nat.lt_trans early (by decide)) ok
   have exactEpoch := (computeActivationExitEpoch_ok_iff.mp computed).2
   have later : (getCurrentEpoch s).toNat + preset.MAX_SEED_LOOKAHEAD.toNat <
       activation.toNat := by omega
@@ -785,7 +786,7 @@ private theorem epoch_exit_rates
         n ≤ called.call.epoch.toNat → called.call.rate.toNat ≤
           exitEnvelope (n - (getCurrentEpoch x.state).toNat) := by
   obtain ⟨rewarded, registered, entriesOk, slot, validators, cut⟩ :=
-    epoch_registry_cut electra ok
+    epoch_registry_cut electra (Nat.lt_trans early (by decide)) ok
   have totalEq : getTotalActiveBalance rewarded = getTotalActiveBalance s := by
     simp only [getTotalActiveBalance, getActiveValidatorIndicesChecked, getCurrentEpoch,
       slot, validators, getTotalBalance]
@@ -859,7 +860,7 @@ private theorem step_exit_rates
   | slot ok =>
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
     obtain ⟨frame, data⟩ := upgrades_departureQueues (s := ⟨u.fork, advanced⟩)
-      electra upgraded targetElectra
+      electra upgraded targetElectra (Nat.lt_trans early (by decide))
     obtain ⟨calls, trace, covered, appended, firsts, rates⟩ :=
       slot_exit_rates (callRate := callRate)  electra sourceEarly advancedOk ceiling
     have epoch := congrArg Prod.fst frame
@@ -880,7 +881,7 @@ private theorem step_exit_rates
     · rw [queue, appended]
       rfl
     · have both := (congrArg (fun q => q.2.2) frame).trans
-        (slot_consolidationFrame electra advancedOk)
+        (slot_consolidationFrame electra (Nat.lt_trans sourceEarly (by decide)) advancedOk)
       have epoch := congrArg Prod.fst both
       have balance := congrArg (fun q => q.2.1) both
       change v.state.earliestConsolidationEpoch targetElectra =
