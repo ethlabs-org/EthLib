@@ -8,6 +8,7 @@ import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.SlashedFlags
 import EthLib.Consensus.Proofs.Transition.Withdrawals
+import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 
 /-!
 # Slashed validators keep an assigned exit
@@ -59,7 +60,7 @@ theorem Internal.CapStep.slashed_exit_assigned {f h : Fork} {s : BeaconState pre
 /-- Proposer and attester slashings keep the exit of every slashed validator assigned. -/
 theorem processSlashing_slashed_exit_assigned
     {f : Fork} {s t : BeaconState preset f}
-    (step : (∃ sl : ProposerSlashing,
+    (step : (∃ sl : ProposerSlashing f,
       processProposerSlashing config checks s sl = .ok t) ∨
       (∃ sl : AttesterSlashing preset f,
         processAttesterSlashing config checks s sl = .ok t))
@@ -213,9 +214,13 @@ theorem Run.newly_slashed_withdrawableEpoch {x y : ForkedBeaconState preset}
     (unslashed : v.slashed = false) (slashed : w.slashed = true) :
     w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
       (getCurrentEpoch x.state).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat ≤
-        w.withdrawableEpoch.toNat :=
-  ((CapStep.run run caps).1.withdrawal i v w before after).2
+        w.withdrawableEpoch.toNat := by
+  obtain ⟨set, bound⟩ := ((CapStep.run run caps).1.withdrawal i v w before after).2
     delay unslashed slashed
+  refine ⟨set, bound.resolve_right ?_⟩
+  -- PQ-OPEN (#2 7507727653): rule out an exit outside the queue for a slashed validator, from
+  -- `Run.slashed_activation_assigned` and `RegistrationsUnexited`.
+  sorry
 
 /-- Before the slashings stage, a slashed validator with an assigned exit keeps that exit.
 
@@ -246,10 +251,13 @@ theorem EpochTrace.slashed_withdrawableEpoch_mono
           have ok := EpochStage.action_cases.mp registered
           have kept := ((CapStep.registry ok).1.withdrawal i v w atRegistry after).1
             slashed assigned
+          -- At every fork the registry updates keep an assigned exit and its withdrawable epoch.
           obtain ⟨last, located, life⟩ :=
-            (registryLifecycle_processRegistryUpdates ok).validators i v atRegistry
+            (EpochStage.Edge.finiteExitLifecycle (k := .registry) ok).validators i v atRegistry
+              assigned
           obtain rfl : last = w := Option.some.inj (located.symm.trans after)
-          exact ⟨kept.1, life.exitEpoch assigned, by rw [kept.2.2]; exact UInt64.le_refl _⟩
+          exact ⟨kept.1, life.exitEpoch assigned,
+            (withdrawableKept_processRegistryUpdates ok i v _ atRegistry after assigned).1⟩
 
 /-- A slashed validator with an assigned exit stays slashed, with an assigned exit.
 
@@ -275,6 +283,8 @@ theorem Run.slashed_withdrawableEpoch_mono_epoch
     exact CapStep.data
   have span := (runStep.trans cacheStep).trans (CapStep.epochTrace trace)
   obtain ⟨flag, exit, same⟩ := (span.withdrawal i v w before after).1 slashed assigned
+  -- PQ-OPEN (#2 7507727653): rule out an exit outside the queue for a slashed validator.
+  have same : w.withdrawableEpoch = v.withdrawableEpoch := same.resolve_right sorry
   exact ⟨flag, exit, by rw [same]; exact UInt64.le_refl _⟩
 
 /-- A slashed validator with an assigned exit keeps its withdrawable epoch along a run.
@@ -292,7 +302,8 @@ theorem Run.slashed_withdrawable_eq {x y : ForkedBeaconState preset}
     w.slashed = true ∧ w.withdrawableEpoch = v.withdrawableEpoch := by
   obtain ⟨flag, -, same⟩ := ((CapStep.run run caps).1.withdrawal i v w
     before after).1 slashed assigned
-  exact ⟨flag, same⟩
+  -- PQ-OPEN (#2 7507727653): rule out an exit outside the queue for a slashed validator.
+  exact ⟨flag, same.resolve_right sorry⟩
 
 /-- From Electra, a key that a step newly slashes was activated by the epoch of its start.
 
@@ -350,7 +361,17 @@ theorem Step.slashed_activated {a b : ForkedBeaconState preset} (step : Step con
       have reached : v.activationEpoch ≤ getCurrentEpoch s := by
         by_cases unset : v.exitEpoch = FAR_FUTURE_EPOCH
         -- A step can assign an exit only to a key already activated by its starting epoch.
-        · exact chain.exit_assigned_activated electra found later unset set
+        · rcases chain.exit_assigned_activated electra found later unset set with
+            done | ⟨_, _, _, _, rest⟩ | ⟨pq, _⟩
+          · exact done
+          · -- A step into PQ is not a step before Gloas.
+            have forks := congrArg (·.fork) rest.2.2.2.2.1
+            simp only at forks
+            have before : fork < .glamsterdam := early
+            rw [forks] at before
+            exact absurd before (by decide)
+          · have before : fork < .glamsterdam := early
+            exact absurd (Nat.lt_of_le_of_lt pq before) (by decide)
         -- A key that has begun to exit at the start is activated there, by the hypothesis.
         · exact exited v found unset
       have bound : (getCurrentEpoch s).toNat < FAR_FUTURE_EPOCH.toNat :=
