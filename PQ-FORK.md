@@ -673,7 +673,7 @@ The required end state is an all-fork `block_balances` with these parts:
 - the reward read tied to the PQ curve (active plus reserve stake, `Reserve.lean:60–67`), not the active-only total.
 - `Credited.potential`, `Run.withdrawableKept_of_same_epoch` and `Run.balanceCorrections_of_same_epoch` without their guards, and a same-epoch `Step.block` control with `applySignedBlock … true = .ok`. That control is the checked counterexample for the old run statement.
 
-It is owned by Pari's b306, with the `marksKept_*` lemmas made public by the `ActiveKept` owner ([GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7511821862), [follow-up](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7512114106)).
+It is owned by Pari's b306, with the `marksKept_*` lemmas made public by the `ActiveKept` owner ([GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7511821862), [follow-up](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7512114106), [`c2941ba62` review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7512253092)).
 
 ### The honest proposer opens a leaf of its registered VRF tree
 
