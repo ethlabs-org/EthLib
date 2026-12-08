@@ -1421,7 +1421,8 @@ private theorem EpochStage.Edge.withdrawalFrame {stage : EpochStage}
     exact (WithdrawalKept.of_depositKept (bound := 0) (DepositKept.atFork edge)).1
   case pendingConsolidations => exact absurd rfl other
   case effectiveBalances => exact WithdrawalKept.effectiveUpdates edge
-  all_goals exact .of_data (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun⟩))
+  all_goals exact .of_data (congrArg (·.data)
+    (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩))
 
 /-- Each activated validator with an assigned exit keeps its index and its assigned epochs.
 
