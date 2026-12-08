@@ -289,10 +289,9 @@ theorem stateForkAtSlot_gindices {config : Config} {slot : Slot} {stateFork : Fo
     -- Take a slot whose fork in the schedule is from Altair, and a later store before PQ.
     (altair : .altair ≤ stateFork) (later : stateFork ≤ fork) (before : fork < .pq)
     (scheduled : config.forkAtEpoch (computeEpochAtSlot preset slot) = stateFork)
-    -- The schedule must start Electra no later than Fulu, Gloas than Heze, and Heze than PQ.
+    -- The schedule must start Electra no later than Fulu, and Gloas no later than Heze.
     (electraFulu : config.ELECTRA_FORK_EPOCH ≤ config.FULU_FORK_EPOCH)
-    (gloasHeze : config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH)
-    (hezePq : config.HEZE_FORK_EPOCH ≤ config.PQ_FORK_EPOCH) :
+    (gloasHeze : config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH) :
     -- The finalized root and the two committees then sit at the indices of the fork of the slot.
     --
     -- So from Electra the client reads the deeper Electra indices, and from Gloas those of Gloas.
@@ -312,11 +311,12 @@ theorem stateForkAtSlot_gindices {config : Config} {slot : Slot} {stateFork : Fo
     unfold Config.forkAtEpoch at scheduled
     generalize computeEpochAtSlot preset slot = epoch at scheduled ⊢
     have order : ∀ a b : Fork, (a ≤ b) = (a.ctorIdx ≤ b.ctorIdx) := fun _ _ => rfl
+    have orderLt : ∀ a b : Fork, (a < b) = (a.ctorIdx < b.ctorIdx) := fun _ _ => rfl
     split_ifs at scheduled <;> subst scheduled <;> split_ifs <;>
       first
       | rfl
       | (exfalso
-         simp only [order, Fork.ctorIdx, UInt64.le_iff_toNat_le,
+         simp only [order, orderLt, Fork.ctorIdx, UInt64.le_iff_toNat_le,
            not_and, Nat.not_le] at *
          omega)
   unfold finalizedRootGindexAtSlot currentSyncCommitteeGindexAtSlot nextSyncCommitteeGindexAtSlot
