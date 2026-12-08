@@ -1075,7 +1075,7 @@ No key in the voter set V, which attests at the pulled state's epochs, has a cou
 ### Attester record bounds
 
 At spec `51b805b4b` the attester records satisfy, on runs whose consolidation bookings stay below `FAR` (a run ceiling of `PqRunCeiling` shape): one record per validator, at most N seat holders, at most N records attesting at any epoch, and at most 4N records, proved through monotone consolidation bookings.
-The spec note claims 3N; its three-class argument misses a scheduled seat record whose validator exits exactly at the current epoch, which pruning keeps. 3N is a target, and the note is with pq-cl ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7516826009)).
+The spec note's original three-class argument missed a scheduled seat record whose validator exits exactly at the current epoch; pq-cl's corrected note (`139d09efa`, not yet on the canonical line) splits the kept records into those attesting at the previous epoch, current holders, and holders at the end of the previous epoch's processing whose validator exits now, each at most N. 3N is the target on that split ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7516826009)).
 
 ### Cuts that the attester-record re-pin removes
 
