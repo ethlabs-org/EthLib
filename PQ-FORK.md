@@ -657,12 +657,15 @@ The exited index has activation `FAR`, so it cannot be slashed in that block, an
 The parent control does not supply a successful header, bid and rest of block: a whole-block `processBlock = .ok` witness is still open.
 On unit 2 (Pari `06c5e4e75`), these take `fork < .pq` as temporary cuts:
 - `block_balances`, refuted at PQ as above.
-- `Run.withdrawableKept_of_same_epoch`: the same reserve exit shortens a withdrawable epoch within one epoch.
-- `Run.balanceCorrections_of_same_epoch` and `processOperations_floor`: the witness does not refute them; their proofs read `Reads`, which ties rewards to the active-only total instead of the PQ curve.
+- `Run.withdrawableKept_of_same_epoch`: the same reserve exit would turn an assigned withdrawable epoch 10 into 6 within one epoch. The checked control is for the parent payload. A checked counterexample to the run theorem still needs a same-epoch `Step.block` with `applySignedBlock … true = .ok`.
+- `Run.balanceCorrections_of_same_epoch`: a proof-route guard. The reserve-exit control does not contradict the numbers. The proof needs the PQ curve or a proved dominating reward bound, zero sync reward without a sync read, and exception-aware eligibility transport.
+- `processOperations_floor`: a proof-route guard. The proof uses `early` only to get the much stronger `Credited` bundle.
 
 Their readers:
 - `effectiveRise_le`, `Run.registryKept` and `quorumDrift_le_quorumReserve` take the temporary guard and lose PQ coverage until the end state lands.
-- `effectiveFall_le` takes no guard. It reaches `processOperations_floor` through `block_floor`, so `processOperations_floor` is proved at every fork first, with the reward read tied to the PQ curve.
+- `effectiveFall_le` takes no guard. It reaches `processOperations_floor` through `block_floor`, so `processOperations_floor` is proved at every fork first.
+  That proof needs no reward read: at PQ the operations that write state are slashings and attestations, and an attestation never lowers a balance (`balanceRises_processAttestation`).
+  It reuses `EffectiveFall.lean:995–1039`'s no-request argument, factored below `EffectiveFall`. Final unslashedness is transported back, and the slashing ledgers' actual marked indices rule out a debit.
 
 The required end state is an all-fork `block_balances` with these parts:
 - activity through `forkActiveKept_of_marks` and `forkActiveKept_processBlock`;
@@ -670,7 +673,7 @@ The required end state is an all-fork `block_balances` with these parts:
 - `SyncRewardRead` restricted to the sync era, with zero sync reward at PQ;
 - the reward read tied to the PQ curve (active plus reserve stake, `Reserve.lean:60–67`), not the active-only total.
 
-It is owned by Pari's b306, with the `marksKept_*` lemmas made public by the `ActiveKept` owner ([GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7511821862)).
+It is owned by Pari's b306, with the `marksKept_*` lemmas made public by the `ActiveKept` owner ([GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7511821862), [follow-up](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7512114106)).
 
 ### The honest proposer opens a leaf of its registered VRF tree
 
