@@ -669,7 +669,7 @@ The exited index has activation `FAR`, so it cannot be slashed in that block, an
 The parent control does not supply a successful header, bid and rest of block: a whole-block `processBlock = .ok` witness is still open.
 On unit 2 (Pari `06c5e4e75`, `c2941ba62`), these take `fork < .pq` as temporary cuts:
 - `block_balances`, refuted at PQ as above.
-- `Run.withdrawableKept_of_same_epoch`: the same reserve exit would turn an assigned withdrawable epoch 10 into 6 within one epoch. The checked control is for the parent payload. A checked counterexample to the run theorem still needs a same-epoch `Step.block` with `applySignedBlock … true = .ok`.
+- `Run.withdrawableKept_of_same_epoch`: the reserve-exit control turns an assigned withdrawable epoch 10 into 6 on a closed record, but no reachable state has it (below).
 - `Run.balanceCorrections_of_same_epoch`: a proof-route guard. The reserve-exit control does not contradict the numbers. The proof needs the PQ curve or a proved dominating reward bound, zero sync reward without a sync read, and exception-aware eligibility transport.
   `BlockCredits.Reads` now reads `getBaseRewardTotal`, `Kept` and `Steady` carry `ReserveShapeKept`, and `block_balances` gives zero sync reward and share at PQ (Pari `22c3c79c7`, [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7514459746)); the guard stays until the tally also uses the reserve-exit exception and prices its budget from that total.
 - `Credited.potential` (internal to `BlockCredits`) holds only under `fork < .pq`, as a proof-route guard: it reads the active total through `Kept.reads`. `processOperations_floor` keeps its statement at every fork, since it never reads that field (Pari `c2941ba62`).
@@ -679,12 +679,18 @@ Their readers:
   `quorumDrift_le_quorumReserve` reads only numerical projections, but they come from `Run.balanceCorrections_of_same_epoch`, whose proof builds its tally from `block_balances` at every block.
 - `effectiveFall_le` takes no guard: its only link, `processOperations_floor`, has none.
 
+The 10/10 → 6/6 fall is not reachable.
+Write U for: every validator with activation `FAR` has exit `FAR` or exit at most the current epoch plus one.
+Before PQ only an active validator starts an exit; the upgrade gives a pending unregistered validator exit `E` and the reserve exit `FAR`; at PQ the unseated exit writes the current epoch and a reserve exit the next one.
+So a reachable reserve exit takes exit from `FAR`, where `Later.withdrawable` holds vacuously, or rewrites the same epoch.
+U is proved on runs from genesis (`Run.unactivatedExitsNear`, owned by b306), and `block_balances`, the two run theorems and their readers keep their old conclusions at every fork under U as an anchor premise; the parent-payload control shows U is needed ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7514467797)).
+
 The required end state is an all-fork `block_balances` with these parts:
 - activity through `forkActiveKept_of_marks` and `forkActiveKept_processBlock`;
 - sizes, activation, fresh keys and the per-index guarantees at every fork, with the witnessed reserve-exit indices carried through request, block and run composition, keeping their two next-epoch writes and activation `FAR`;
 - `SyncRewardRead` restricted to the sync era, with zero sync reward at PQ;
 - the reward read tied to the PQ curve (active plus reserve stake, `Reserve.lean:60–67`), not the active-only total.
-- `Credited.potential`, `Run.withdrawableKept_of_same_epoch` and `Run.balanceCorrections_of_same_epoch` without their guards. The checked counterexample for the old statements is a `processBlock` control in which one withdrawal request reserve-exits a validator from 10/10 to `e + 1`; a signed `Step.block` wrapper is optional, and without it the run statement is refuted by that control plus the fact that a successful step runs the block.
+- `Credited.potential`, `Run.withdrawableKept_of_same_epoch` and `Run.balanceCorrections_of_same_epoch` without their guards.
 
 The reserve-exit exception is one endpoint shape, `ReserveExitWrote epoch old new` in `PqReserveExit`: old and new activation `FAR`, and new exit and withdrawable both `epoch + 1` in natural numbers.
 It records the shape a successful reserve exit leaves; it does not prove that a request took place.
