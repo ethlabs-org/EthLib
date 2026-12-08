@@ -504,8 +504,10 @@ private theorem activeCount_le_countWindow {g x y u w : ForkedBeaconState preset
     exact (Apriori.Internal.activeCount_le_countPath shared genesis pre before).trans
       (Apriori.Internal.countPath_monotone _ _ (by unfold driftHorizon; omega))
   · -- The registry only grows, and its size at `y` is within the registry window.
-    exact (activeCount_le_size u.state).trans ((registryGrows_of_chainSteps rest.chainSteps).trans
-      (registry_le_window tail early high endEpoch slots))
+    exact (activeCount_le_size u.state
+      fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans before (by decide)))).trans
+      ((registryGrows_of_chainSteps rest.chainSteps).trans
+        (registry_le_window tail early high endEpoch slots))
 
 /-- Where a step of a run starts, the total active balance is within the funded window.
 
