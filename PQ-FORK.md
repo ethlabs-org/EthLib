@@ -1447,7 +1447,7 @@ The private `nearExitKept_stage` is gone, and with it a derivation for an arbitr
 
 From PQ, the seat updates book each newcomer at `getSeatEffectiveBalance`, the larger of its stored effective balance and its capped credited balance.
 So the old sum clause of `processEpoch_consolidationCursor_le`, bookings at most the effective-balance sum, is false at PQ (kernel control `seat_exceeds_effective`).
-Each booking is now bounded by `bidCap` whenever every effective balance is at most `bidCap`, and `_envelope` and `_chargedAt` take `capped : .pq ≤ fork → EffectiveBalancesCapped state`, which RunStep supplies from the `RunBounded` shape (RunBounds:283); no reached-state law gives it at PQ by itself.
+Each booking is now bounded by `bidCap` whenever every effective balance is at most `bidCap`, and `_envelope` and `_chargedAt` take `capped : .pq ≤ fork → EffectiveBalancesCapped state`, which runs from genesis supply through `Run.effectiveBalance_capped` (with `CapOrder preset`); RunStep passes it in from RunBounds.
 `epochConsolidationChargeAt budget = budget/(MIN+1) + (MAX_ACTIVE + MAX_PENDING) * (bidCap/(MIN+1) + 1)`.
 On mainnet that is 4,503,599 + 1,049,600 = 5,553,199 epochs of cursor per epoch, and with the block term 5,557,296, which stays below the exit step 148,309,493, so the run domination condition still holds.
 `epochConsolidationCharge` and `_charged` keep their forms and take only `kept`.
