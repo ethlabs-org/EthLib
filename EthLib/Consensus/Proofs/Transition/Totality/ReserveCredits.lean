@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.Transition.EpochDecomposition
 public import EthLib.Consensus.Proofs.Transition.Totality.Reserve
 public import EthLib.Consensus.Proofs.Transition.Totality.Rewards
 import EthLib.Consensus.Proofs.Transition.Invariants
+import EthLib.Consensus.Proofs.Transition.Totality.SyncCommittee
 
 /-!
 # Proofs: the reserve rewards credit at most their share of the curve
@@ -267,7 +268,8 @@ theorem reserveReads_congr {config : Config} {other : BeaconState preset fork}
       getBaseRewardTotal config other = getBaseRewardTotal config state ∧
       (∀ epoch, reserveEffectiveSum other epoch = reserveEffectiveSum state epoch) := by
   -- The active set at every epoch is the same.
-  have active := getActiveValidatorIndices_congr validators records
+  have active := getActiveValidatorIndices_eq_of_eq (congrArg (·.data) validators) Iff.rfl
+    fun late _ => by rw [records late]
   refine ⟨?_, fun indices => ?_, fun altair flagIndex epoch => ?_, ?_,
     getBaseRewardTotal_congr validators records (by simp only [getCurrentEpoch, slot]),
     fun epoch => ?_⟩

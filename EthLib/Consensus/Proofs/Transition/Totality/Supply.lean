@@ -11,6 +11,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.PendingDeposits
 public import EthLib.Consensus.Proofs.Transition.Totality.Rewards
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoad
 public import EthLib.Consensus.Proofs.Transition.Totality.ReserveCredits
+import EthLib.Consensus.Proofs.Transition.Totality.SyncCommittee
 
 /-!
 # Proofs: the supply grows by at most the issuance over one epoch
@@ -228,7 +229,8 @@ theorem rewardReads_congr {other : BeaconState preset fork}
         getUnslashedParticipatingIndices state altair flagIndex epoch) ∧
       getPreviousEpoch other = getPreviousEpoch state := by
   -- The active set at every epoch is the same.
-  have active := getActiveValidatorIndices_congr validators records
+  have active := getActiveValidatorIndices_eq_of_eq (congrArg (·.data) validators) Iff.rfl
+    fun late _ => by rw [records late]
   refine ⟨?_, fun indices => ?_, fun altair flagIndex epoch => ?_, ?_⟩
   · simp only [getTotalActiveBalance, getActiveValidatorIndicesChecked, getTotalBalance,
       getCurrentEpoch, validators, slot, active]

@@ -331,19 +331,6 @@ theorem sum_getReserveValidatorIndices {epoch : Epoch} {indices : List Validator
     rw [show state.validators.data[entry.2]? = some entry.1 by simpa using read]
     rfl
 
-/-- Two states with one registry and one set of attester records have one active set at each epoch.
-
-From PQ the active set is the attesting set, which reads the records. -/
-theorem getActiveValidatorIndices_congr {other : BeaconState preset fork}
-    (validators : other.validators = state.validators)
-    (records : ∀ pq : .pq ≤ fork, other.attesterRecords pq = state.attesterRecords pq)
-    (epoch : Epoch) :
-    getActiveValidatorIndices other epoch = getActiveValidatorIndices state epoch := by
-  by_cases pq : Fork.pq ≤ fork
-  · simp only [getActiveValidatorIndices, pq, ↓reduceDIte, getAttesterIndices,
-      isAttestingValidator, getAttesterRecord?, records pq, validators]
-  · simp only [getActiveValidatorIndices, pq, ↓reduceDIte, validators]
-
 /-- Two states with one registry, attester records and epoch read the same base reward total.
 
 That holds for errors too. -/
