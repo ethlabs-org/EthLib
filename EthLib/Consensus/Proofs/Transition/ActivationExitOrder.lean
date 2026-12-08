@@ -144,14 +144,12 @@ private abbrev EligibleStep (bound epoch : Epoch) (old v : Validator) : Prop :=
 
 Each holds after it whenever it held before, and the step never lowers the finalized epoch.
 
-The activated validators need the gap before the step.
-
-The eligibility needs the PQ fork epoch reached, and the delay needs the delays of the upgrade.
+Some fields need more: the gap, the PQ fork epoch reached, or the delays of PQ before the end.
 -/
 private structure Kept (config : Config) {f g : Fork} (s : BeaconState preset f)
     (t : BeaconState preset g) : Prop where
   order : OrderW config s → OrderW config t
-  delay : config.UpgradeDelayFits → ExitDelay config s → ExitDelay config t
+  delay : config.UpgradeDelayFits ∨ g < .pq → ExitDelay config s → ExitDelay config t
   gap : ExitGap config s → ExitGap config t
   fin : s.finalizedCheckpoint.epoch ≤ t.finalizedCheckpoint.epoch
   reached : ForkReached config s → ForkReached config t
@@ -213,8 +211,10 @@ private theorem refl (s : BeaconState preset fork) : Kept config s s :=
   ⟨id, fun _ => id, id, UInt64.le_refl _, id, fun _ => id, id, fun _ h => h⟩
 
 private theorem trans {f g h : Fork} {s : BeaconState preset f} {t : BeaconState preset g}
-    {u : BeaconState preset h} (one : Kept config s t) (two : Kept config t u) :
-    Kept config s u := ⟨two.1 ∘ one.1, fun fits => two.2 fits ∘ one.2 fits, two.3 ∘ one.3,
+    {u : BeaconState preset h} (one : Kept config s t) (two : Kept config t u)
+    (le : g ≤ h := by first | exact Nat.le_refl _ | decide) :
+    Kept config s u := ⟨two.1 ∘ one.1,
+      fun fits => two.2 fits ∘ one.2 (fits.imp id (Nat.lt_of_le_of_lt le)), two.3 ∘ one.3,
       UInt64.le_trans one.fin two.fin, two.reached ∘ one.reached,
       fun r e => two.eligible (one.reached r) (one.eligible r e), two.upper ∘ one.upper,
       fun g h => two.activated (one.gap g) (one.activated g h)⟩
@@ -1591,7 +1591,8 @@ private theorem upgradePq {pre : BeaconState preset .hegota} {post : BeaconState
     fun _ h w member => ?_, fun h w member => ?_, fun g h w member => ?_⟩ <;>
     obtain ⟨v, old, _, _, one⟩ := pull w member
   · exact (upgradePqOne (preset := preset) (bound := 0) due one).1 (h v old)
-  · exact (upgradePqOne (preset := preset) (bound := 0) due one).2.1 fits (h v old)
+  · exact (upgradePqOne (preset := preset) (bound := 0) due one).2.1
+      (fits.resolve_right (by decide)) (h v old)
   · exact (upgradePqOne (preset := preset) (bound := 0) due one).2.2.1 (h v old)
   · rw [frame.finalized, epochEq]; exact (upgradePqOne (preset := preset) due one).2.2.2.1 (h v old)
   · exact (upgradePqOne (preset := preset) (bound := 0) due one).2.2.2.2.1 (h v old)
@@ -1785,14 +1786,18 @@ private theorem processBlock {block : BeaconBlock preset fork}
 
 end Kept
 
-/-- All the properties that the walk carries; the delay needs the delays of the upgrade. -/
+/-- All the properties that the walk carries.
+
+The delay needs the delays of the upgrade, unless the state is before PQ. -/
 private def Holds (config : Config) (s : BeaconState preset fork) : Prop :=
-  ExitGap config s ∧ OrderW config s ∧ (config.UpgradeDelayFits → ExitDelay config s) ∧
+  ExitGap config s ∧ OrderW config s ∧
+    (config.UpgradeDelayFits ∨ fork < .pq → ExitDelay config s) ∧
     Eligible s ∧ ExitUpper config s ∧ Activated config s ∧ ForkReached config s
 
 private theorem Holds.keep {f g : Fork} {s : BeaconState preset f} {t : BeaconState preset g}
-    (kept : Kept config s t) (holds : Holds config s) : Holds config t :=
-  ⟨kept.gap holds.1, kept.order holds.2.1, fun fits => kept.delay fits (holds.2.2.1 fits),
+    (kept : Kept config s t) (holds : Holds config s) (le : f ≤ g) : Holds config t :=
+  ⟨kept.gap holds.1, kept.order holds.2.1,
+    fun fits => kept.delay fits (holds.2.2.1 (fits.imp id (Nat.lt_of_le_of_lt le))),
     kept.eligible holds.2.2.2.2.2.2 holds.2.2.2.1, kept.upper holds.2.2.2.2.1,
     kept.activated holds.1 holds.2.2.2.2.2.1, kept.reached holds.2.2.2.2.2.2⟩
 
@@ -1836,13 +1841,14 @@ private theorem chainStep {first last : ForkedBeaconState preset}
     obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
     exact processUpgrades_induction_due
       (property := fun post => Holds config post.state)
-      (fun due before ok => Holds.keep (Kept.upgradeNext due ok) before)
+      (fun {_ post} due before ok =>
+        Holds.keep (Kept.upgradeNext due ok) before (Nat.le_of_lt post.2))
       (show Holds config (⟨first.fork, advanced⟩ : ForkedBeaconState preset).state from
-        Holds.keep (Kept.advanceSlot valid slotOk) holds)
+        Holds.keep (Kept.advanceSlot valid slotOk) holds (Nat.le_refl _))
       upgrades
   | block engine signed validate ok =>
     obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
-    exact Holds.keep (Kept.processBlock run.processedOk) holds
+    exact Holds.keep (Kept.processBlock run.processedOk) holds (Nat.le_refl _)
 
 /-- Every epoch stage keeps the order, up to the exits that PQ assigns outside the exit queue. -/
 theorem _root_.EthLib.Consensus.EpochStage.Edge.activationExitOrder {k : EpochStage}
@@ -1881,7 +1887,7 @@ theorem _root_.EthLib.Consensus.EpochStage.Edge.exit_withdrawable_delay {k : Epo
   · subst justification
     exact before v ((congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun⟩)) ▸
       Array.mem_of_getElem? found)
-  · exact (Kept.edge justification edge).delay fits before v (Array.mem_of_getElem? found)
+  · exact (Kept.edge justification edge).delay (.inl fits) before v (Array.mem_of_getElem? found)
 
 /-- Before PQ, a pending deposit keeps the order.
 
@@ -1952,7 +1958,7 @@ theorem Run.exit_withdrawable_delay {first last : ForkedBeaconState preset}
           v.withdrawableEpoch.toNat ∨ (.pq ≤ last.fork ∧ PqUnqueuedExit config v) := by
   intro i v found
   exact ActivationExitOrder.imp_of_or
-    ((run.activationExitDelay genesis).2.2.1 fits v (Array.mem_of_getElem? found))
+    ((run.activationExitDelay genesis).2.2.1 (.inl fits) v (Array.mem_of_getElem? found))
 
 /-- From genesis, a validator that is not slashed has the withdrawal delay exactly after its exit.
 
@@ -1974,7 +1980,7 @@ theorem Run.withdrawable_eq_exit_delay {first last : ForkedBeaconState preset}
   by_cases exited : v.exitEpoch = FAR_FUTURE_EPOCH
   · exact .inl ⟨exited, (held.2.2.2.2.1 v member).1 exited⟩
   · rcases (held.2.2.2.2.1 v member).2 unslashed exited with upper | unq
-    · rcases held.2.2.1 fits v member with lower | unq
+    · rcases held.2.2.1 (.inl fits) v member with lower | unq
       · exact .inr (.inl (by have := lower exited; omega))
       · exact .inr (.inr unq)
     · exact .inr (.inr unq)
@@ -1995,7 +2001,7 @@ theorem Run.exitWithdrawableOrder {first last : ForkedBeaconState preset}
   · rw [(held.2.2.2.2.1 v member).1 exited]
     exact .inl (ActivationExitOrder.far_max _)
   -- An assigned exit waits the withdrawal delay.
-  · rcases held.2.2.1 fits v member with delayed | unq
+  · rcases held.2.2.1 (.inl fits) v member with delayed | unq
     · have delayed := delayed exited
       rw [UInt64.le_iff_toNat_le]
       exact .inl (by omega)
@@ -2030,5 +2036,57 @@ theorem Run.eligibility_le_finalized {first last : ForkedBeaconState preset}
     eligible | ⟨pq, scheduled, _⟩
   · exact .inl (eligible assigned)
   · exact .inr ⟨pq, scheduled⟩
+
+/-- Before PQ, each assigned exit reached from genesis waits the withdrawal delay.
+
+The delays of the upgrade to PQ are not needed before PQ. -/
+theorem Run.exit_withdrawable_delay_of_lt_pq {first last : ForkedBeaconState preset}
+    (run : Run config checks first last)
+    (genesis : Genesis (config := config) (checks := checks) first)
+    (beforePq : last.fork < .pq) :
+    ∀ (i : Nat) (v : Validator), last.state.validators.data[i]? = some v →
+      v.exitEpoch ≠ FAR_FUTURE_EPOCH →
+        v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
+          v.withdrawableEpoch.toNat := by
+  intro i v found
+  exact ((run.activationExitDelay genesis).2.2.1 (.inr beforePq) v
+    (Array.mem_of_getElem? found)).resolve_right (ActivationExitOrder.noUnq beforePq)
+
+/-- Before PQ, an unslashed validator from genesis has the withdrawal delay exactly after its exit.
+
+Before its exit is assigned it has no withdrawable epoch either. -/
+theorem Run.withdrawable_eq_exit_delay_of_lt_pq {first last : ForkedBeaconState preset}
+    (run : Run config checks first last)
+    (genesis : Genesis (config := config) (checks := checks) first)
+    (beforePq : last.fork < .pq) :
+    ∀ (i : Nat) (v : Validator), last.state.validators.data[i]? = some v → v.slashed = false →
+      (v.exitEpoch = FAR_FUTURE_EPOCH ∧ v.withdrawableEpoch = FAR_FUTURE_EPOCH) ∨
+        v.withdrawableEpoch.toNat =
+          v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by
+  intro i v found unslashed
+  have upper := (run.activationExitDelay genesis).2.2.2.2.1 v (Array.mem_of_getElem? found)
+  by_cases exited : v.exitEpoch = FAR_FUTURE_EPOCH
+  · exact .inl ⟨exited, upper.1 exited⟩
+  · have above := (upper.2 unslashed exited).resolve_right (ActivationExitOrder.noUnq beforePq)
+    have below := run.exit_withdrawable_delay_of_lt_pq genesis beforePq i v found exited
+    exact .inr (by omega)
+
+/-- Before PQ, every validator from genesis exits no later than it can withdraw. -/
+theorem Run.exitWithdrawableOrder_of_lt_pq {first last : ForkedBeaconState preset}
+    (run : Run config checks first last)
+    (genesis : Genesis (config := config) (checks := checks) first)
+    (beforePq : last.fork < .pq) :
+    ∀ v ∈ last.state.validators.data, v.exitEpoch ≤ v.withdrawableEpoch := by
+  intro v member
+  obtain ⟨i, inside, rfl⟩ := Array.mem_iff_getElem.mp member
+  by_cases exited : last.state.validators.data[i].exitEpoch = FAR_FUTURE_EPOCH
+  -- An unassigned exit leaves the withdrawable epoch unassigned too.
+  · rw [((run.activationExitDelay genesis).2.2.2.2.1 _ member).1 exited]
+    exact ActivationExitOrder.far_max _
+  -- An assigned exit waits the withdrawal delay.
+  · have delayed := run.exit_withdrawable_delay_of_lt_pq genesis beforePq i _
+      (Array.getElem?_eq_getElem inside) exited
+    rw [UInt64.le_iff_toNat_le]
+    omega
 
 end EthLib.Consensus
