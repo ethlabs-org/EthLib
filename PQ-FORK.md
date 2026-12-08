@@ -1173,3 +1173,20 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
   It stands in for the reserve charge of the run, and goes when lane B's run charge lands.
 - **Callers:** `ChainHolds:1109` passes the same `reserveFree` and `consolidationRoom` as at `:825`, and the quotients of its configuration.
 - **Checks:** `lake build --wfail` of `RunStep` passes on the unit-2 base with its real imports.
+
+## The pass of the pending consolidations credits its chained pairs
+
+- **Declarations:** new in `Proofs/Transition/Totality/ReserveCharge`: `chainPairs` and `ChargeStep.processPendingConsolidations`.
+- **Statement:** from Electra, under `EffectiveBalancesCapped s`, the pass is `ChargeStep … s t 0 credits` with `credits ≤ preset.largestEffectiveBalance * chainPairs (s.pendingConsolidations electra).data.toList`.
+- **Reason:** [ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7529591525), option (a).
+  Each entry the pass reads frees the lift of its source, at least the amount `m` it moves.
+  The target gains at most `m` in the window and the excesses, from its balance and, from PQ, the frozen raise.
+  A target that is also the source of a later pending entry raises that entry's lift by up to `m` as well, which nothing frees.
+  Kernel-checked control `review/pq-unit3-reserve-charge/ChainCreditControl.lean`: on the minimal preset at epoch 10, with the chain `S → T`, then `T → U`, and `T` exiting in the window, the pass moves 32 ETH and raises the window and the lifts from 96 to 128 ETH, so it is not a charge step without a credit.
+- **Run bound:** a pair needs the second entry booked while the first is pending.
+  Its credit is at most the stake the first entry moves, which its booking spent from the consolidation churn, plus the lift its source gained later.
+  So over a run the chain credits are at most the consolidation churn of the run, plus the booking and reward credits already charged.
+  On mainnet at the budget `2^58` that is 4,398 ETH an epoch, which the wave turns into 7.51 ETH an epoch, about 617,000 ETH a year, beside the steady term of about 2.38M ETH a year.
+  The step itself still bounds the credit by the largest cap per pair, 2,048 ETH; per epoch that is 64 requests, or about 18.4M ETH a year, so the run bound needs the credit restated as the moved stake.
+- **Checks:** `lake build --wfail` of `ReserveCharge` passes on `826a6fe53`.
+  `#print axioms` gives only `propext`, `Classical.choice` and `Quot.sound`.
