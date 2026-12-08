@@ -173,6 +173,130 @@ theorem processEpoch_earliestConsolidationEpoch {config : Config} {checks : Sign
     · exact edge ▸ rfl
   all_goals exact absurd ⟨nofun, nofun, nofun, nofun⟩ ordinary
 
+/-- A pass over the pending consolidations keeps the end of the consolidation queue. -/
+private theorem passPendingConsolidations_earliestConsolidationEpoch {nextEpoch : Epoch} :
+    ∀ {consolidations : List PendingConsolidation} {state : BeaconState preset fork}
+      {result : BeaconState preset fork × Nat},
+      passPendingConsolidations nextEpoch state consolidations = .ok result →
+      result.1.earliestConsolidationEpoch = state.earliestConsolidationEpoch
+  | [], _, _, computed => by
+    cases computed
+    rfl
+  | consolidation :: rest, state, result, computed => by
+    simp only [passPendingConsolidations, bind_ok_iff, liftAccessor_ok] at computed
+    obtain ⟨_, _, computed⟩ := computed
+    split at computed
+    · obtain ⟨⟨passed, read⟩, passedOk, computed⟩ := bind_ok_iff.mp computed
+      cases computed
+      exact passPendingConsolidations_earliestConsolidationEpoch (result := (passed, read))
+        passedOk
+    split at computed
+    · cases computed
+      rfl
+    simp only [bind_ok_iff, liftAccessor_ok] at computed
+    obtain ⟨_, _, _, loweredOk, _, raisedOk, ⟨passed, read⟩, passedOk, computed⟩ := computed
+    cases computed
+    obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp loweredOk
+    obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raisedOk
+    exact (passPendingConsolidations_earliestConsolidationEpoch (result := (passed, read))
+      passedOk :)
+
+/-- Every epoch stage keeps the slot and the end of the consolidation queue, at every fork.
+
+The registry updates and the pending deposits are the exceptions, since from PQ they book
+consolidation churn. -/
+theorem EpochStage.Edge.earliestConsolidationEpoch_eq {config : Config}
+    {checks : SignatureChecks} {stage : EpochStage} {s t : BeaconState preset fork}
+    (edge : Edge config checks stage s t)
+    (other : stage ≠ .registry ∧ stage ≠ .pendingDeposits) :
+    t.slot = s.slot ∧ t.earliestConsolidationEpoch = s.earliestConsolidationEpoch := by
+  refine ⟨edge.slot_eq, ?_⟩
+  cases stage <;> simp only [Edge] at edge
+  case registry | pendingDeposits => simp at other
+  case justification =>
+    obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok edge
+    · rfl
+    · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+      rw [← rest]
+  case rewards => rw [processRewardsAndPenalties_frame edge]
+  case slashings => rw [processSlashings_frame edge]
+  case effectiveBalances => rw [processEffectiveBalanceUpdates_frame edge]
+  case slashingsReset =>
+    obtain ⟨_, _, _, _, rfl⟩ := processSlashingsReset_eq edge
+    rfl
+  case randaoReset =>
+    obtain ⟨_, _, _, _, _, _, rfl⟩ := processRandaoMixesReset_eq edge
+    rfl
+  case participation =>
+    split at edge
+    · subst edge
+      rfl
+    · rename_i early
+      obtain ⟨u, computed, _, _, restored⟩ :=
+        processParticipationRecordUpdates_eq (state := s) (Nat.lt_of_not_le early)
+      obtain rfl := Except.ok.inj (computed.symm.trans edge)
+      exact congrArg (·.earliestConsolidationEpoch) restored
+  case reserveRewards =>
+    split at edge
+    · exact processReserveRewards_rel
+        (fun a b => b.earliestConsolidationEpoch = a.earliestConsolidationEpoch) (fun _ => rfl)
+        (fun one two => two.trans one)
+        (fun ok => by obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp ok; rfl) edge
+    · subst edge
+      rfl
+  case preregistrationExpiry =>
+    split at edge
+    · subst edge
+      rfl
+    · subst edge
+      rfl
+  case pendingConsolidations =>
+    split at edge
+    · simp only [processPendingConsolidations, bind, Except.bind, pure, Except.pure] at edge
+      split at edge
+      · cases edge
+      split at edge
+      · cases edge
+      rename_i passed
+      cases edge
+      exact passPendingConsolidations_earliestConsolidationEpoch passed
+    · subst edge
+      rfl
+  case history =>
+    split at edge
+    · unfold processHistoricalSummariesUpdate at edge
+      simp only [bind, Except.bind, pure, Except.pure] at edge
+      repeat' (split at edge <;> try cases edge)
+      all_goals rfl
+    · unfold processHistoricalRootsUpdate at edge
+      simp only [bind_ok_iff, liftAccessor_ok] at edge
+      obtain ⟨_, _, edge⟩ := edge
+      split at edge
+      · simp only [bind_ok_iff, liftSsz_ok, pure, Except.pure, Except.ok.injEq] at edge
+        obtain ⟨_, _, _, _, rfl⟩ := edge
+        rfl
+      · cases edge; rfl
+  case syncCommittees =>
+    split at edge
+    · unfold processSyncCommitteeUpdates at edge
+      simp only [bind, Except.bind, pure, Except.pure] at edge
+      repeat' (split at edge <;> try cases edge)
+      all_goals rfl
+    · subst edge
+      rfl
+  all_goals
+    split at edge
+    · first
+        | rw [processInactivityUpdates_frame edge]
+        | rw [processEth1DataReset_frame edge]
+        | rw [processBuilderPendingPayments_eq edge]
+        | (simp only [processProposerLookahead, processPtcWindow, bind_ok_iff, pure,
+            Except.pure, Except.ok.injEq] at edge
+           obtain ⟨_, _, _, _, rfl⟩ := edge
+           rfl)
+    · subst edge
+      rfl
+
 /-- Each exit epoch that a later state sets is one set before, or at most a given epoch.
 
 At PQ a new validator that wins no seat exits at once, at the current epoch. -/
