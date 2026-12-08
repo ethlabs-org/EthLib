@@ -306,7 +306,7 @@ theorem sumMarked_active_eq (within : state.RegistryWithinLimit) (epoch : Epoch)
   rw [marked]
 
 /-- The total active balance is the active effective sum, floored at one increment. -/
-theorem getTotalActiveBalance_toNat (within : state.RegistryWithinLimit) {total : Gwei}
+theorem getTotalActiveBalance_toNat_of_within (within : state.RegistryWithinLimit) {total : Gwei}
     (computed : getTotalActiveBalance state = .ok total) :
     total.toNat = max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
       (activeEffectiveSum state (getCurrentEpoch state)) := by
@@ -406,7 +406,7 @@ theorem getBaseRewardTotal_le_deficit {config : Config} (pq : .pq ≤ fork)
       total.toNat ≤ effectiveBalanceSum state + (preset.EFFECTIVE_BALANCE_INCREMENT.toNat -
         activeEffectiveSum state (getCurrentEpoch state)) := by
   obtain ⟨active, activeOk, low, -⟩ := getTotalActiveBalance_exists_ok within (by omega)
-  have activeValue := getTotalActiveBalance_toNat within activeOk
+  have activeValue := getTotalActiveBalance_toNat_of_within within activeOk
   obtain ⟨reserve, reserveOk, reserveValue⟩ :=
     getTotalReserveBalance_eq within config.PQ_FORK_EPOCH (by omega)
   have apart := activeSum_add_reserveSum_le (state := state) pq config.PQ_FORK_EPOCH
