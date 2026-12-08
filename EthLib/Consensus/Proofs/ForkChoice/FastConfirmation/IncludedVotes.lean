@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalStatements
 public import EthLib.Consensus.Proofs.Transition.IncludedTargetVotes
+import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
 import EthLib.Consensus.Proofs.ForkChoice.RealizedJustification
 
 /-!
@@ -323,14 +324,14 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
       intro v member
       rcases shape with same | ⟨_, ok⟩
       · exact same ▸ active P Ps stored aboveSeed v member
-      · -- From PQ the run keeps activity from the previous epoch of `W` up to the epoch of `Ps`.
+      · -- From PQ the run keeps who attests while `W` is at most two epochs after the target.
         --
-        -- Both are in the seed's epoch, which is the target epoch or the one after it.
-        rw [((runKept_processSlots ok).active target.epoch
+        -- `W` is in the seed's epoch, which is the target epoch or the one after it.
+        rw [((runKept_processSlots ok).activeIndices
           (UInt64.le_trans (by rw [epochP, seedEpochEq]; exact seedLower)
-            (getCurrentEpoch_le_activityFixedEpoch Ps)) fun _ =>
-          ⟨UInt64.le_iff_toNat_le.mpr (by rw [getPreviousEpoch_toNat, epochSeed]; omega),
-            by rw [epochP, seedEpochEq]; exact seedLower⟩).getActiveValidatorIndices_eq]
+            (getCurrentEpoch_le_activityFixedEpoch Ps)) fun pq =>
+          ⟨reachable.recordsKept_of_blockState sound.records stored pq,
+            by rw [epochSeed]; omega⟩).1]
         exact active P Ps stored aboveSeed v member
     have epochWNat : (getCurrentEpoch W).toNat ≤ target.epoch.toNat + 1 := by
       rw [epochSeed]
@@ -349,7 +350,8 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
         by rw [pendingTarget], indices, ?_, mem⟩
       rw [run.getPendingAttestingIndices_eq retained
         (by rw [slotEpoch, pendingTarget, seedEpochEq]; exact seedLower)
-        (by rw [slotEpoch, pendingTarget]; exact epochWNat)]
+        (by rw [slotEpoch, pendingTarget]; exact epochWNat)
+        fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_of_lt_of_le before (by decide)))]
       exact indicesOk
   -- The tip's walk reaches the seed's root, at a node of some payload status.
   obtain ⟨seedNode, tipWalk, seedNodeRoot⟩ := Store.getAncestor_of_isAncestor seedHeld tipAbove

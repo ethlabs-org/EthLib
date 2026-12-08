@@ -78,7 +78,9 @@ theorem Store.ForwardReachableWith.supportersOf_mem_committees_of_near
     (near : (computeEpochAtSlot preset currentSlot).toNat ≤
       (computeEpochAtSlot preset startSlot).toNat + 1)
     -- The rule reads the committees in the state of the head.
-    (participantsOk : store.getCommitteesBetweenSlots head startSlot lastSlot = .ok participants) :
+    (participantsOk : store.getCommitteesBetweenSlots head startSlot lastSlot = .ok participants)
+    -- From PQ the attester records of the anchor state are unique and follow activation.
+    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq) :
     ∀ v ∈ store.supportersOf balanceSource ⟨root, .pending⟩, v ∈ participants := by
   intro v supporter
   have found : store.blocks[root]? = some block := Store.block_ok_iff.mp blockOk
@@ -120,7 +122,7 @@ theorem Store.ForwardReachableWith.supportersOf_mem_committees_of_near
     origin.exists_mem_committee
   obtain ⟨kept, count⟩ := reached.committeesKept_of_voteOrigin anchorSlot minLookahead
     maxLookahead (by omega) found descends origin votedRoot voteDescends (by omega) targetFound
-    headFound (by omega)
+    headFound (by omega) (fun _ => by omega) anchorRecords
   rw [← UInt64.le_iff_toNat_le] at low high
   exact Store.mem_getCommitteesBetweenSlots participantsOk low high
     (Store.blockState_ok_iff.mpr headFound) (count ▸ below)
@@ -149,7 +151,9 @@ theorem Store.ForwardReachableWith.supportersOf_mem_committees {checks : Signatu
     -- The range holds no whole epoch.
     (partialRange : isFullValidatorSetCovered preset startSlot lastSlot = .ok false)
     -- The rule reads the committees in the state of the head.
-    (participantsOk : store.getCommitteesBetweenSlots head startSlot lastSlot = .ok participants) :
+    (participantsOk : store.getCommitteesBetweenSlots head startSlot lastSlot = .ok participants)
+    -- From PQ the attester records of the anchor state are unique and follow activation.
+    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq) :
     ∀ v ∈ store.supportersOf balanceSource ⟨root, .pending⟩, v ∈ participants :=
   reached.supportersOf_mem_committees_of_near anchorSlot minLookahead maxLookahead ring slotOk
     blockOk startLe lastOk descends
@@ -158,7 +162,7 @@ theorem Store.ForwardReachableWith.supportersOf_mem_committees {checks : Signatu
       obtain ⟨-, value⟩ := subChecked_ok_iff.mp lastOk
       simp only [UInt64.toNat_one] at value
       omega))
-    participantsOk
+    participantsOk anchorRecords
 
 /-- Lemmas 4 and 3 for a confirmed block whose range of the adversary holds part of an epoch.
 
@@ -218,7 +222,9 @@ theorem Store.ForwardReachableWith.lt_two_mul_honest_supportersOf_of_partialRang
     -- Here β is the threshold of the configuration, in percent.
     (byzantine : ByzantineStakeAtMost (fun v => balanceAt balanceSource v.toNat)
       (Store.activeMembers balanceSource participants) J
-      config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat 100) :
+      config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat 100)
+    -- From PQ the attester records of the anchor state must be unique and follow activation.
+    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq) :
     -- A validator weighs its effective balance in the source of balances, and is active there.
     --
     -- The supporters are the validators that the tally of that source counts for the block.
@@ -228,7 +234,7 @@ theorem Store.ForwardReachableWith.lt_two_mul_honest_supportersOf_of_partialRang
   Store.lt_two_mul_honest_supportersOf_of_isOneConfirmed within slotOk blockOk parentOk boostOk
     firstOk lastOk maximumOk discountOk adversaryOk rangeOk participantsOk confirmed
     (reached.supportersOf_mem_committees anchorSlot minLookahead maxLookahead ring slotOk
-      blockOk startLe lastOk descends partialRange participantsOk)
+      blockOk startLe lastOk descends partialRange participantsOk anchorRecords)
     aligned increment dishonest byzantine
 
 end EthLib.Consensus

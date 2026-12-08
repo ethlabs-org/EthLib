@@ -323,8 +323,8 @@ theorem getCommitteesBetweenSlots_of_computeCommitteeWeightAndMembers {head : Ro
   · rw [bind_ok_iff] at computed
     obtain ⟨covered, -, computed⟩ := computed
     cases covered
-    · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok_iff, mapError_ok_iff] at computed
-      obtain ⟨found, foundOk, _, -, _, -, final⟩ := computed
+    · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok_iff] at computed
+      obtain ⟨found, foundOk, _, -, final⟩ := computed
       simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq, Option.some.injEq] at final
       exact final.2 ▸ foundOk
     · simp only [↓reduceIte, bind_ok_iff, mapError_ok_iff] at computed
@@ -413,7 +413,7 @@ private theorem getSlotCommittee_exists {head : Root} {headState : BeaconState p
     (few : headState.validators.data.size ≤ 2 ^ 40)
     (committeeRoom : headState.validators.data.size *
       (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
-    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) :
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) (unique : headState.AttesterRecordsUnique) :
     ∃ committee, store.getSlotCommittee head slot = .ok committee := by
   simp only [getSlotCommittee, stateOk, bind, Except.bind]
   apply foldlM_exists_ok_of_invariant (P := fun _ => True)
@@ -424,17 +424,20 @@ private theorem getSlotCommittee_exists {head : Root} {headState : BeaconState p
         getCommitteeCountPerSlot headState (computeEpochAtSlot preset slot) :=
       Base.Uint64.toUInt64_lt_of_lt indexLt
     obtain ⟨committee, committeeOk⟩ :=
-      getBeaconCommittee_exists seedRoom lookahead few committeeRoom positive below
+      getBeaconCommittee_exists seedRoom lookahead few committeeRoom positive unique below
     exact ⟨committee.foldl (·.insert ·) acc,
       by simp only [committeeOk, Except.mapError, pure, Except.pure], trivial⟩
   · trivial
 
 /-- Every committee window that ends before the current slot reads, from a held head state.
 
-The registry of that state stays within its limit, and the parameter bounds hold. -/
+The registry of that state stays within its limit, and the parameter bounds hold.
+
+From PQ the attester records of that state are unique. -/
 theorem getCommitteesBetweenSlots_exists {head : Root} {headState : BeaconState preset fork}
     {first last current : Slot} (fit : config.CommitteeWindowsFit preset)
     (stateOk : store.blockState head = .ok headState) (within : headState.RegistryWithinLimit)
+    (unique : headState.AttesterRecordsUnique)
     (currentOk : store.getCurrentSlot config = .ok current) (before : last < current) :
     ∃ participants, store.getCommitteesBetweenSlots head first last = .ok participants := by
   have currentLe := computeSlotAtTimeMs_le (mapError_ok_iff.mp currentOk)
@@ -447,7 +450,7 @@ theorem getCommitteesBetweenSlots_exists {head : Root} {headState : BeaconState 
     omega)) fun slot _ high => getSlotCommittee_exists stateOk ?_ fit.lookahead
       (Nat.le_trans registryLe fit.registry)
       (Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ registryLe))
-        fit.committees) fit.positive
+        fit.committees) fit.positive unique
   -- The epoch of the slot is at most that of the current slot, so its seed fits.
   have slotLe := UInt64.le_iff_toNat_le.mp high
   have epochLe : (computeEpochAtSlot preset slot).toNat ≤
@@ -681,9 +684,7 @@ theorem computeAdversarialWeight_of_gt {config : Config} {head : Root}
     unfold getEquivocationScoreOf
     rw [noMember]
     obtain ⟨out, filtered⟩ := filterM_exists_ok
-      (test := fun v : ValidatorIndex => do
-        return isActiveValidatorAtFork fork (← validatorAt balanceSource v)
-          (getCurrentEpoch balanceSource))
+      (test := fun v : ValidatorIndex => attestsIn balanceSource v (getCurrentEpoch balanceSource))
       (list := []) (by simp)
     have emptyOut := List.eq_nil_of_sublist_nil (sublist_of_filterM_ok filtered)
     simp only [List.filter_nil]

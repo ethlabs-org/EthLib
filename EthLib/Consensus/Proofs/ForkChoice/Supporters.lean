@@ -150,6 +150,22 @@ theorem voteCountsFor_of_mem_supportersOf {state : BeaconState preset fork}
   obtain ⟨⟨index, gwei⟩, ⟨-, counts⟩, rfl⟩ := member
   exact counts
 
+/-- A supporter is held by the state that it counts in, and counts in its active stake.
+
+Before PQ it is active there, and from PQ it attests.
+
+The registry of the state must stay within the limit of the preset. -/
+theorem attesting_of_mem_supportersOf {state : BeaconState preset fork}
+    {node : ForkChoiceNode} {v : ValidatorIndex} (within : state.RegistryWithinLimit)
+    (member : v ∈ store.supportersOf state node) :
+    ∃ validator, state.validators.data[v.toNat]? = some validator ∧
+      isAttestingAtFork state v validator (getCurrentEpoch state) = true := by
+  simp only [supportersOf, List.mem_toFinset, List.mem_map, List.mem_filter] at member
+  obtain ⟨⟨index, gwei⟩, ⟨inside, -⟩, rfl⟩ := member
+  obtain ⟨validator, found, attesting, -⟩ :=
+    (mem_unslashedActiveBalances_iff within).mp (List.mem_map.mpr ⟨_, inside, rfl⟩)
+  exact ⟨validator, found, attesting⟩
+
 /-- A supporter is active in the state that it counts in.
 
 The registry of the state must stay within the limit of the preset. -/
