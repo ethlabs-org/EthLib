@@ -1122,8 +1122,8 @@ theorem effectiveRise_le
         (absurd · (Nat.not_le_of_lt before))
   have queueP := run_queueFrom tailP altair early callEpoch withdrawDelay reachable
   have queueZ := run_queueFrom toZ altair early zEpoch withdrawDelay reachable
-  have wdP := Run.withdrawableKept_of_same_epoch early tailP callEpoch invR.balancesMatch
-  have wdZ := Run.withdrawableKept_of_same_epoch early toZ zEpoch invR.balancesMatch
+  have wdP := Run.withdrawableKept_of_same_epoch tailP callEpoch invR.balancesMatch
+  have wdZ := Run.withdrawableKept_of_same_epoch toZ zEpoch invR.balancesMatch
   -- The slot that ends the epoch.
   have nextZ : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch zs).toNat + 1 := by
     rw [z'Epoch, epochZ]; exact nextR
@@ -1489,7 +1489,7 @@ theorem effectiveRise_le
       refine (swap _).trans (gainSum.trans (le_of_eq ?_))
       rfl
   -- The corrections of the branch of `y` inside the epoch.
-  have bc := Run.balanceCorrections_of_same_epoch early toZ zEpoch invR.balancesMatch
+  have bc := Run.balanceCorrections_of_same_epoch toZ zEpoch invR.balancesMatch
     invR.exitsOrdered
   extract_lets stateZ pZ positionsZ validatorZ effectiveZ currentZ beforeZ recentZ
     slashedZ totalZ baseZ seatRewardZ seatsZ syncZ syncProposerZ
@@ -1499,7 +1499,8 @@ theorem effectiveRise_le
     ⟨proposerKeys, depositKeys, credSplit, propCard, depCard, pcOff, depOff⟩, -, -, -⟩ := bc
   -- The reads of the branch of `y` are those of `P`.
   have totalZeq : totalZ = totalGwei := by
-    simp only [totalZ, stateZ, totalGwei, state, totalZR, totalPR]
+    simp only [totalZ, stateZ, totalGwei, state, getBaseRewardTotal_of_lt_pq earlyF, totalZR,
+      totalPR]
   have rewardZP : syncParticipantReward zs = syncParticipantReward q := by
     unfold syncParticipantReward
     rw [totalZR, totalPR]

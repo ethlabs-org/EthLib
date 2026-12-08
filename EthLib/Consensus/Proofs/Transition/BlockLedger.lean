@@ -533,14 +533,25 @@ theorem lives_processVoluntaryExit {signed : SignedVoluntaryExit}
     (computed : processVoluntaryExit config checks s signed = .ok t) : Lives s t :=
   lives_initiateValidatorExit (processVoluntaryExit_initiates computed)
 
-private theorem lives_processWithdrawalRequest (_beforePq : fork < .pq)
-    {electra : .pectra ≤ fork} {request : WithdrawalRequest}
+private theorem lives_processWithdrawalRequest {electra : .pectra ≤ fork}
+    {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config s electra request = .ok t) : Lives s t := by
   rcases withdrawalRequest_cases computed with rfl | ⟨_, _, _, exited⟩ |
     ⟨_, _, _, _, requested⟩
   · exact Lives.refl _
   · exact lives_initiateValidatorExit exited
   · exact Lives.of_data (congrArg (·.data) (requestPartialWithdrawal_kept requested).1)
+
+/-- A withdrawal request keeps the registry lifecycle, at every fork. -/
+private theorem registryLifecycle_withdrawalRequest {electra : .pectra ≤ fork}
+    {request : WithdrawalRequest}
+    (computed : processWithdrawalRequest config s electra request = .ok t) :
+    RegistryLifecycle s t := by
+  rcases withdrawalRequest_cases computed with rfl | ⟨_, _, _, exited⟩ |
+    ⟨_, _, _, _, requested⟩
+  · exact .refl _
+  · exact registryLifecycle_initiateValidatorExit exited
+  · exact .of_data (congrArg (·.data) (requestPartialWithdrawal_kept requested).1)
 
 private theorem lives_switchToCompoundingValidator {electra : .pectra ≤ fork}
     {index : ValidatorIndex}
@@ -573,7 +584,7 @@ private theorem lives_processConsolidationRequest {electra : .pectra ≤ fork}
 /-- Deposit, withdrawal and consolidation requests, in turn, keep each old validator later.
 
 They activate no new validator. -/
-private theorem lives_requests (beforePq : fork < .pq) {electra : .pectra ≤ fork}
+private theorem lives_requests {electra : .pectra ≤ fork}
     {deposits : List DepositRequest}
     {withdrawals : List WithdrawalRequest} {consolidations : List ConsolidationRequest}
     {deposited withdrawn : BeaconState preset fork}
@@ -586,8 +597,8 @@ private theorem lives_requests (beforePq : fork < .pq) {electra : .pectra ≤ fo
   have deposits := foldlM_ok_rel (fun a b : BeaconState preset fork => b.validators = a.validators)
     (fun _ => rfl) (fun one two => two.trans one)
     (fun _ _ _ ok => (processDepositRequest_registry_balances ok).1) depositsOk
-  have withdrawals := Lives.foldlM (fun _ _ _ ok => ⟨lives_processWithdrawalRequest beforePq ok,
-    registryLifecycle_processWithdrawalRequest beforePq ok,
+  have withdrawals := Lives.foldlM (fun _ _ _ ok => ⟨lives_processWithdrawalRequest ok,
+    registryLifecycle_withdrawalRequest ok,
     .of_frame (frame_processWithdrawalRequest ok).toFrame⟩)
     withdrawalsOk
   have consolidations := Lives.foldlM (fun _ _ _ ok => ⟨lives_processConsolidationRequest ok,
@@ -595,7 +606,7 @@ private theorem lives_requests (beforePq : fork < .pq) {electra : .pectra ≤ fo
     .of_frame (frame_processConsolidationRequest ok).toFrame⟩) consolidationsOk
   exact Lives.of_data_left (congrArg (·.data) deposits) <| withdrawals.trans consolidations
     (RegistryLifecycle.foldlM
-      (fun _ _ _ ok => registryLifecycle_processWithdrawalRequest beforePq ok)
+      (fun _ _ _ ok => registryLifecycle_withdrawalRequest ok)
       withdrawalsOk)
     (.of_frame (Frame.foldlM (fun _ _ _ ok => (frame_processConsolidationRequest ok).toFrame)
       consolidationsOk))
@@ -605,42 +616,46 @@ theorem lives_processExecutionRequests {body : BeaconBlockBody preset fork}
     (computed : processExecutionRequests config s body electra = .ok t) : Lives s t := by
   simp only [processExecutionRequests, bind_ok_iff, ← Array.foldlM_toList] at computed
   obtain ⟨_, depositsOk, _, withdrawalsOk, consolidationsOk⟩ := computed
-  exact lives_requests (Nat.lt_trans electra.2 (by decide)) depositsOk withdrawalsOk
-    consolidationsOk
+  exact lives_requests depositsOk withdrawalsOk consolidationsOk
 
-/-- From Gloas until PQ, an old validator read at both ends of the parent payload is later.
+/-- From Gloas, an old validator read at both ends of the parent payload is later, and the
+registry keeps its lifecycle.
 
 A new validator is not activated.
 
-From PQ a reserve exit can move a set exit to an earlier epoch, as in the registry lifecycle.
-
-The guard `beforePq` is a temporary cut.
-
-The PQ form excepts only the index that an authorized reserve exit writes at epoch + 1. -/
-theorem lives_processParentExecutionPayload (beforePq : fork < .pq)
+From PQ the exit requests of the payload start ordinary exits, which set an exit only from
+`FAR_FUTURE_EPOCH`. -/
+theorem livesLifecycle_processParentExecutionPayload
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks s gloas body = .ok t) :
-    Lives s t := by
-  rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, -, settled, _, _, consolidated, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk,
-      consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩ | ⟨-, pq, -⟩
-  · exact Lives.refl _
-  rotate_left
-  · exact absurd beforePq (Nat.not_lt_of_ge pq)
-  -- Settling the payment and the requests of builders keeps the registry of validators.
-  have builders := foldlM_ok_invariant
-    (fun u : BeaconState preset fork => u.validators = consolidated.validators)
-    (fun _ _ _ before ok => by
-      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
-      exact before) rfl buildersOk
-  have exits := foldlM_ok_invariant
-    (fun u : BeaconState preset fork => u.validators = consolidated.validators)
-    (fun _ _ _ before ok => by
-      obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
-      exact before) builders exitsOk
-  exact Lives.of_data_left (u := settled) (by rw [settleParentPayment_eq settledOk])
-    ((lives_requests beforePq depositsOk withdrawalsOk consolidationsOk).of_data_right
-      (congrArg (·.data) exits))
+    Lives s t ∧ RegistryLifecycle s t := by
+  have held := processParentExecutionPayload_step_of
+    (fun a b => Lives a b ∧ RegistryLifecycle a b ∧ SlashedPersistence a b)
+    (fun a => ⟨Lives.refl a, .refl a, .refl a⟩)
+    (fun one two => ⟨one.1.trans two.1 one.2.1 two.2.2, one.2.1.trans two.2.1,
+      one.2.2.trans two.2.2⟩)
+    (fun frame same => ⟨Lives.of_data (congrArg (·.data) same), .of_data (congrArg (·.data) same),
+      .of_frame frame.toFrame⟩)
+    (fun ok => ⟨lives_processWithdrawalRequest ok, registryLifecycle_withdrawalRequest ok,
+      .of_frame (frame_processWithdrawalRequest ok).toFrame⟩)
+    (fun ok => ⟨lives_processConsolidationRequest ok,
+      registryLifecycle_processConsolidationRequest ok, .of_frame (frame_processConsolidationRequest ok).toFrame⟩)
+    (fun ok => by
+      rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
+      · exact ⟨Lives.refl _, .refl _, .refl _⟩
+      · exact ⟨lives_initiateValidatorExit exited, registryLifecycle_initiateValidatorExit exited,
+          .of_frame (frame_initiateValidatorExit exited).toFrame⟩)
+    computed
+  exact ⟨held.1, held.2.1⟩
+
+/-- From Gloas, an old validator read at both ends of the parent payload is later.
+
+A new validator is not activated. -/
+theorem lives_processParentExecutionPayload
+    {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
+    (computed : processParentExecutionPayload config checks s gloas body = .ok t) :
+    Lives s t :=
+  (livesLifecycle_processParentExecutionPayload computed).1
 
 /-- An unslashed validator, active by an epoch, whose exit is unset or not yet withdrawable. -/
 def Eligible (E : Epoch) (w : Validator) : Prop :=
