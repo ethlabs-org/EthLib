@@ -172,7 +172,7 @@ At the end of each epoch it crosses, the signers hold at most the active balance
 theorem ChainHolds.of_advanceSlotsAcross {start : RunStart} {step : BlockStep}
     {budget epochs lastEpoch startEpoch blocks : Nat}
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
-    (fits : startEpoch + epochs ≤ lastEpoch) :
+    (fits : startEpoch + epochs ≤ lastEpoch) (delays : config.UpgradeDelayFits) :
     ∀ (count : Nat) {forked next : ForkedBeaconState preset},
       ChainHolds config start step budget startEpoch blocks forked.state →
       (forked.state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs →
@@ -189,7 +189,7 @@ theorem ChainHolds.of_advanceSlotsAcross {start : RunStart} {step : BlockStep}
         startEpoch + epochs :=
       (Nat.div_le_div_right (by omega)).trans within
     have reachedHolds := ChainHolds.of_advanceSlotAcross conditions fits holds stepWithin
-      (signers 0 (Nat.succ_pos _) forked rfl) reachedOk
+      (signers 0 (Nat.succ_pos _) forked rfl) delays reachedOk
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp reachedOk
     have reachedSlot : reached.state.slot.toNat = forked.state.slot.toNat + 1 := by
       rw [processUpgrades_slot upgraded]
@@ -199,7 +199,7 @@ theorem ChainHolds.of_advanceSlotsAcross {start : RunStart} {step : BlockStep}
         advanceSlotsAcross config checks (steps + 1) forked = .ok after := fun afterOk => by
       simp only [advanceSlotsAcross, reachedOk, bind, Except.bind]
       exact afterOk
-    exact ChainHolds.of_advanceSlotsAcross conditions fits count reachedHolds
+    exact ChainHolds.of_advanceSlotsAcross conditions fits delays count reachedHolds
       (by rwa [reachedSlot, Nat.add_right_comm, Nat.add_assoc])
       (fun steps below after afterOk => signers (steps + 1) (by omega) after (shifted afterOk))
       rest
@@ -543,7 +543,7 @@ private theorem ChainCharge.of_processBlock {fork : Fork} {engine : ExecutionEng
   --
   -- After it, the weight is within the rewards of one epoch and the shares leaving, times 448.
   have rise := processBlock_flagRewardWeight_le computed
-  have weightAfter := flagRewardWeight_le_departing flagsAfter cappedAfter
+  have weightAfter := flagRewardWeight_le_departing (config := config) flagsAfter cappedAfter
     (max_le ((le_max_left _ _).trans budgeted) budgetedAfter)
   rw [perIncrement, epochEq, departing] at weightAfter
   have rewardsLe := covers.rewards
@@ -695,6 +695,8 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
     (withdrawable : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- The increment is at most the least balance to activate.
     (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
+    -- An upgrade to PQ needs a positive unregistered delay, at least the withdrawal delay.
+    (delays : config.UpgradeDelayFits)
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
     (bounded : BlockBounded limits signed.message.body)
     (spentLe : blockSpend signed.message.body ≤ step.allowance)
@@ -711,7 +713,7 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
   have laterNat := later
   -- The slots before the block keep the facts, with the same count of blocks.
   have advancedHolds : ChainHolds config start step budget startEpoch blocks advanced :=
-    ChainHolds.of_advanceSlotsAcross conditions fits _ holds
+    ChainHolds.of_advanceSlotsAcross conditions fits delays _ holds
       (by rwa [Nat.add_sub_cancel' laterNat.le]) signers advancedOk
   -- The block keeps the slot, so the epoch too.
   have afterSlot : after.slot = advanced.slot := (frame_processBlock blockOk).slot
@@ -781,7 +783,7 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
   have raisedRun := conditions.atSpend raised
     (by omega : (getCurrentEpoch advanced).toNat - startEpoch ≤ epochs + 1) reserved
   have capBudget := capRun.supply_le_budget
-  have rewardLe := blockRewardCap_le budgeted
+  have rewardLe := blockRewardCap_le (config := config) budgeted
   have flagsShare : flagWeightBound preset budget / 448 ≤ step.cap :=
     Nat.div_le_of_le_mul (by have := covers.cap; omega)
   have coversSupply := covers.supply
@@ -821,7 +823,8 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
     ⟨_, _, chargeOf budgetedAfter⟩,
     (Internal.CapStep.processBlock conditions.run.caps blockOk).slashed_exit_assigned withdrawable
       advancedHolds.exiting, advancedHolds.queued.processBlock withdrawable blockOk,
-    flagsAfter⟩
+    flagsAfter, fun heze before =>
+      processBlock_registeredEligible before blockOk (advancedHolds.registrations heze before)⟩
   rw [epochEq]
   exact afterBounded
 
@@ -1157,6 +1160,8 @@ theorem slashValidator_total_of_block [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
     -- The withdrawal delay is positive, and an increment is at most the least balance to activate.
     (withdrawable : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
+    -- An upgrade to PQ needs a positive unregistered delay, at least the withdrawal delay.
+    (delays : config.UpgradeDelayFits)
     -- The facts of a chain hold before the slots that lead to the block.
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
     {fork : Fork} {engine : ExecutionEngine preset fork}
@@ -1178,7 +1183,7 @@ theorem slashValidator_total_of_block [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
     ∃ after, slashValidator config turn index = .ok after := by
   -- The slots keep the facts of the chain, and one more block fits its count.
   have advancedHolds : ChainHolds config start step budget startEpoch blocks advanced :=
-    ChainHolds.of_advanceSlotsAcross conditions fits _ holds
+    ChainHolds.of_advanceSlotsAcross conditions fits delays _ holds
       (by rwa [Nat.add_sub_cancel' later.le]) signers advancedOk
   have advancedSlot : advanced.slot.toNat = block.slot.toNat := by
     have := advanceSlotsAcross_slot _ advancedOk

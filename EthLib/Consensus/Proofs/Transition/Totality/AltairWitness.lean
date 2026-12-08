@@ -169,7 +169,8 @@ theorem runHolds_altairWitnessState :
       queued := ⟨⟨fun electra => (notElectra electra).elim,
         fun electra => (notElectra electra).elim⟩, fun electra => (notElectra electra).elim⟩
       flagged := FlagsActive.of_unset fun altair =>
-        ⟨witness_quiet.2.2 altair, witness_quiet.1.2 altair⟩ }
+        ⟨witness_quiet.2.2 altair, witness_quiet.1.2 altair⟩
+      registrations := fun heze => absurd heze (by decide) }
   · refine ⟨?_, ?_, ?_, ?_, ?_, fun capella => (notCapella capella).elim,
       fun gloas => absurd gloas (by decide), fun electra => (notElectra electra).elim,
       by unfold BeaconState.RegistryIndexable; rw [witness_validators]; decide⟩
