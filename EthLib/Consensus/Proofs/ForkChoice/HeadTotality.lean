@@ -72,6 +72,19 @@ namespace Store
 
 variable {config : Config} {store : Store preset fork}
 
+/-- A supporter of a node is among the active indices of the state that counts it.
+
+The registry of the state must stay within the limit of the preset. -/
+private theorem mem_active_of_supporter {state : BeaconState preset fork} {node : ForkChoiceNode}
+    {v : ValidatorIndex} (within : state.RegistryWithinLimit)
+    (member : v ∈ store.supportersOf state node) :
+    v ∈ getActiveValidatorIndices state (getCurrentEpoch state) := by
+  simp only [supportersOf, List.mem_toFinset, List.mem_map, List.mem_filter] at member
+  obtain ⟨⟨index, gwei⟩, ⟨inside, -⟩, rfl⟩ := member
+  obtain ⟨validator, found, active, -⟩ :=
+    (mem_unslashedActiveBalances_iff within).mp (List.mem_map.mpr ⟨_, inside, rfl⟩)
+  exact (mem_getActiveValidatorIndices within).mpr ⟨validator, found, active⟩
+
 /-- The votes for a held node can be read from any state of small enough stake.
 
 The registry of that state must be within its limit.
@@ -112,8 +125,7 @@ private theorem getAttestationScore_exists
       stake (fun v => balanceAt state v.toNat)
         (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset := by
     rw [← stake_supportersOf_eq_sum within]
-    exact stake_mono fun v member => List.mem_toFinset.mpr
-      (mem_getActiveValidatorIndices_of_isActiveAt (isActiveAt_of_mem_supportersOf within member))
+    exact stake_mono fun v member => List.mem_toFinset.mpr (mem_active_of_supporter within member)
   rw [store.getAttestationScore_eq_of_checked checked]
   dsimp only
   have fits : ¬ 2 ^ 64 ≤ ((unslashedActiveBalances state).map fun entry =>
@@ -552,28 +564,18 @@ private theorem shouldExtendPayload_ok {anchorState : BeaconState preset fork}
     ne_eq, not_true_eq_false, ↓reduceIte]
   by_cases verified : store.isPayloadVerified gloas root = true
   · simp only [verified, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    have tail : ∃ extend, (do
-        let payloadIsTimely ← store.payloadTimeliness gloas root true
-        let payloadDataIsAvailable ← store.payloadDataAvailability gloas root true
-        if payloadIsTimely && payloadDataIsAvailable then return true
-        if store.proposerBoostRoot = Vector.replicate 32 0 then return true
-        let proposerBlock ← store.block store.proposerBoostRoot
-        if proposerBlock.parentRoot ≠ root then return true
-        store.isParentNodeFull proposerBlock : Except ForkChoiceError Bool) = .ok extend := by
-      simp only [tOk, aOk, bind, Except.bind]
-      split
-      · exact ⟨_, rfl⟩
-      rcases boosted with zero | ⟨boostBlock, boostOk, parent, parentOk⟩
-      · simp [zero, pure, Except.pure]
-      split
-      · exact ⟨_, rfl⟩
-      simp only [boostOk]
-      split
-      · exact ⟨_, rfl⟩
-      exact ⟨parentPayloadStatus boostBlock parent == .full, by
-        simp [isParentNodeFull, getParentPayloadStatus, parentOk, bind, Except.bind, pure,
-          Except.pure]⟩
-    exact tail
+    -- From PQ an extension also reads the votes of the committee, which the store holds.
+    simp only [tOk, aOk, timelyRead, availableRead]
+    rcases boosted with zero | ⟨boostBlock, boostOk, parent, parentOk⟩
+    · repeat' split
+      all_goals exact ⟨_, rfl⟩
+    · simp only [boostOk]
+      repeat' split
+      all_goals first
+        | exact ⟨_, rfl⟩
+        | exact ⟨parentPayloadStatus boostBlock parent == .full, by
+            simp [isParentNodeFull, getParentPayloadStatus, parentOk, bind, Except.bind, pure,
+              Except.pure]⟩
   · simp [verified, pure, Except.pure]
 
 /-- From Gloas, the payload-status tiebreaker of a held node can be computed. -/
@@ -719,7 +721,7 @@ private theorem isHeadWeak_exists {anchorState : BeaconState preset fork}
     obtain ⟨validator, vFound, active⟩ := (mem_getActiveValidatorIndices headWithin).mp
       (mem_getActiveValidatorIndices_of_getBeaconCommittee cOk (Array.mem_toList_iff.mp vIn))
     have lt := registered root block headState found headFound v (List.elem_iff.mp equivocates)
-      validator vFound active
+      validator vFound (isActiveValidator_of_atFork active)
     simp [lt]
   -- The votes leave out the equivocators, and the members are distinct, so the sum is a stake.
   have distinct := getBeaconCommittees_nodup headWithin
@@ -744,10 +746,7 @@ private theorem isHeadWeak_exists {anchorState : BeaconState preset fork}
     refine heads _ fun v member => ?_
     rcases Finset.mem_union.mp member with supporter | equivocator
     · left
-      obtain ⟨validator, atIndex, active⟩ := isActiveAt_eq_true_iff.mp
-        (isActiveAt_of_mem_supportersOf within supporter)
-      exact List.mem_toFinset.mpr ((mem_getActiveValidatorIndices within).mpr
-        ⟨validator, atIndex, active⟩)
+      exact List.mem_toFinset.mpr (mem_active_of_supporter within supporter)
     · exact .inr (List.elem_iff.mp (List.mem_filter.mp (List.mem_toFinset.mp equivocator)).2)
   exact ⟨_, isHeadWeak_ok_iff.mpr ⟨state, threshold, headState, block, votes, committees,
     justifiedFound, thresholdOk, headFound, found, votesOk, mapped, known, by omega, rfl⟩⟩
