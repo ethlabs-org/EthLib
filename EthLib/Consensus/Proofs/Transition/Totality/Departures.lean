@@ -258,11 +258,10 @@ def Preset.departureWeight (preset : Preset) : Nat :=
   (preset.largestEffectiveBalance + preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1) /
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.largestPerIncrement * 54
 
-/-- The effective balances active at the fork in the current epoch are at most the active total.
--/
-private theorem activeEffectiveSum_le_total {state : BeaconState preset fork} {total : Gwei}
+/-- Before PQ, the plain active balance in the current epoch is at most the active total. -/
+private theorem activeBalanceAt_le_total {state : BeaconState preset fork} {total : Gwei}
     (computed : getTotalActiveBalance state = .ok total) :
-    activeEffectiveSum state (getCurrentEpoch state) ≤ total.toNat := by
+    activeBalanceAt state (getCurrentEpoch state) ≤ total.toNat := by
   obtain ⟨indices, checked, totalOk⟩ := bind_ok_iff.mp computed
   obtain ⟨-, fits, rfl⟩ := getTotalBalance_ok_iff.mp totalOk
   have marked : sumMarked state.validators.data
@@ -275,17 +274,17 @@ private theorem activeEffectiveSum_le_total {state : BeaconState preset fork} {t
         Nat.mod_eq_of_lt fits] at h ⊢ <;> omega
   refine le_trans ?_ marked
   have split := sum_map_ite_eq_sum_filter
-    (isActiveValidatorAtFork fork · (getCurrentEpoch state) = true)
+    (isActiveValidator · (getCurrentEpoch state) = true)
     (·.effectiveBalance.toNat) state.validators.data.toList
   simp only [Bool.decide_eq_true] at split
-  rw [activeEffectiveSum, ← split, ← sum_map_range_getElem?, Array.length_toList,
+  rw [activeBalanceAt, ← split, ← sum_map_range_getElem?, Array.length_toList,
     sumMarked_eq_sum]
   refine sum_map_le_sum_map fun j _ => ?_
   rw [Array.getElem?_toList]
   cases found : state.validators.data[j]? with
   | none => simp
   | some v =>
-    by_cases active : isActiveValidatorAtFork fork v (getCurrentEpoch state) = true
+    by_cases active : isActiveValidator v (getCurrentEpoch state) = true
     · have fits := lt_of_getActiveValidatorIndicesChecked_ok checked found active
       have inside := (Array.getElem?_eq_some_iff.mp found).1
       have member : j.toUInt64 ∈ indices :=
@@ -473,12 +472,7 @@ theorem activeBalanceAt_le_baseRewardTotal {config : Config} {state : BeaconStat
               simp [active]
     omega
   · rw [getBaseRewardTotal_of_lt_pq (Nat.lt_of_not_le pq)] at computed
-    have activeLe := activeEffectiveSum_le_total computed
-    have same : activeBalanceAt state (getCurrentEpoch state) =
-        activeEffectiveSum state (getCurrentEpoch state) := by
-      unfold activeBalanceAt activeEffectiveSum
-      rfl
-    omega
+    exact activeBalanceAt_le_total computed
 
 /-- The plain stake, in increments, times the base reward of one at a curve that contains it, grows
 as the root of a budget that contains it.
