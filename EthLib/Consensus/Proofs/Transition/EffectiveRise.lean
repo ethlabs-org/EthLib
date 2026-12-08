@@ -1122,8 +1122,8 @@ theorem effectiveRise_le
         (absurd · (Nat.not_le_of_lt before))
   have queueP := run_queueFrom tailP altair early callEpoch withdrawDelay reachable
   have queueZ := run_queueFrom toZ altair early zEpoch withdrawDelay reachable
-  have wdP := Run.withdrawableKept_of_same_epoch early tailP callEpoch invR.balancesMatch
-  have wdZ := Run.withdrawableKept_of_same_epoch early toZ zEpoch invR.balancesMatch
+  have wdP := Run.withdrawableKept_of_same_epoch tailP callEpoch invR.balancesMatch
+  have wdZ := Run.withdrawableKept_of_same_epoch toZ zEpoch invR.balancesMatch
   -- The slot that ends the epoch.
   have nextZ : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch zs).toNat + 1 := by
     rw [z'Epoch, epochZ]; exact nextR
@@ -1168,13 +1168,6 @@ theorem effectiveRise_le
     rw [totalPR, ← totalZR, ← totalResetZ]
     exact resetTotal
   have totalGweiEq : totalGwei = T := by simp only [totalGwei, state, totalOk]; rfl
-  have totalR : total = max inc
-      (∑ i ∈ (Finset.range r.validators.data.size).filter (fun i => isActiveAt r e i = true),
-        ((r.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0) := by
-    rw [← sumPR e fixedNow, show total = T.toNat by simp only [total, totalGweiEq],
-      getTotalActiveBalance_toNat totalOk, activeBalanceTotal, epochP]
-    simp only [isActiveAtFork_of_early earlyF]
-    rfl
   have numR : num = max 1
       ((∑ i ∈ (Finset.range r.validators.data.size).filter
         (fun i => isActiveAt r (getPreviousEpoch r) i = true),
@@ -1218,10 +1211,6 @@ theorem effectiveRise_le
     have same : ∀ i, isActiveAt justified ep i = isActiveAt zs ep i := fun i => by
       simp only [isActiveAt, Jvalidators]
     simp only [same, Jvalidators]
-  have totalJ : max inc (∑ i ∈ (Finset.range justified.validators.data.size).filter
-      (fun i => isActiveAt justified (getCurrentEpoch justified) i = true),
-      ((justified.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0) = total := by
-    rw [sumJ, JEpoch, sumZR e fixedNow, totalR]
   have numJ : max 1 ((∑ i ∈ (Finset.range justified.validators.data.size).filter
       (fun i => isActiveAt justified (getPreviousEpoch justified) i = true),
       ((justified.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0) / inc) = num := by
@@ -1279,6 +1268,12 @@ theorem effectiveRise_le
     rw [← getBaseReward_congr insideP mapEq] at read
     simp only [base, totalGweiEq, state, ← Nat.toUInt64_eq, read, Except.toOption,
       Option.getD_some, le_refl]
+  -- The rewards read the total of `P`, from the state after justification.
+  have totalJ : activeBalanceTotal justified = total := by
+    have read : getTotalActiveBalance justified = .ok T := by
+      rw [totalJZ, totalZR, ← totalPR, totalOk]
+    rw [← getTotalActiveBalance_toNat read, show total = T.toNat by
+      simp only [total, totalGweiEq]]
   have rewardBound : ∀ i < r.validators.data.size, actualBalanceAt ⟨F, rewarded⟩ i ≤
       actualBalanceAt ⟨F, zs⟩ i + flagP i := by
     intro i inside
@@ -1288,7 +1283,6 @@ theorem effectiveRise_le
       withinJ scoredOk rewardedOk i insideJ (base := base i)
       (baseRead i inside)).1
     dsimp only at bound
-    simp only [isActiveAtFork_of_early earlyF] at bound
     rw [totalJ, numJ, balJ] at bound
     simp only [flagEq, altair, ↓reduceIte, den, flagWeight]
     exact bound
@@ -1495,7 +1489,7 @@ theorem effectiveRise_le
       refine (swap _).trans (gainSum.trans (le_of_eq ?_))
       rfl
   -- The corrections of the branch of `y` inside the epoch.
-  have bc := Run.balanceCorrections_of_same_epoch early toZ zEpoch invR.balancesMatch
+  have bc := Run.balanceCorrections_of_same_epoch toZ zEpoch invR.balancesMatch
     invR.exitsOrdered
   extract_lets stateZ pZ positionsZ validatorZ effectiveZ currentZ beforeZ recentZ
     slashedZ totalZ baseZ seatRewardZ seatsZ syncZ syncProposerZ
@@ -1505,7 +1499,8 @@ theorem effectiveRise_le
     ⟨proposerKeys, depositKeys, credSplit, propCard, depCard, pcOff, depOff⟩, -, -, -⟩ := bc
   -- The reads of the branch of `y` are those of `P`.
   have totalZeq : totalZ = totalGwei := by
-    simp only [totalZ, stateZ, totalGwei, state, totalZR, totalPR]
+    simp only [totalZ, stateZ, totalGwei, state, getBaseRewardTotal_of_lt_pq earlyF, totalZR,
+      totalPR]
   have rewardZP : syncParticipantReward zs = syncParticipantReward q := by
     unfold syncParticipantReward
     rw [totalZR, totalPR]

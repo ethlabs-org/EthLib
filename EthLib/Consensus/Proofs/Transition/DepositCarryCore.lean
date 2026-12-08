@@ -172,7 +172,7 @@ private theorem kept_upgradeNext {s : ForkedBeaconState preset}
   -- PQ copies the carry of the Heze state into its first state.
   · obtain ⟨_, upgraded, rfl⟩ := ok
     simp only [upgradeToPq, bind_ok_iff] at upgraded
-    obtain ⟨_, _, upgraded⟩ := upgraded
+    obtain ⟨_, _, _, _, upgraded⟩ := upgraded
     split at upgraded
     · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, exists_eq_left'] at upgraded
       -- A lookahead drawn after the copy, as from 8bcc4c8f3, writes only the lookahead.
