@@ -1405,7 +1405,7 @@ private theorem registryLifecycle_applyPendingDepositPq {pq : .pq ≤ fork} {d :
 From PQ the seat pass and the admissions write activations only from the far future, and the
 unseated entrants get exits only from the far future. The pending consolidations keep every
 epoch. -/
-private theorem EpochStage.Edge.registryLifecycle_atFork {k : EpochStage}
+theorem EpochStage.Edge.registryLifecycle_atFork {k : EpochStage}
     (edge : EpochStage.Edge config checks k state after) : RegistryLifecycle state after := by
   by_cases beforePq : fork < .pq
   · exact edge.registryLifecycle beforePq
