@@ -232,18 +232,12 @@ private theorem keep {after : BeaconState preset fork} (_ : BlockFrame state aft
 
 /-- From PQ, an exit request by an XMSS key keeps the keys and the slashed flags.
 
-It keeps the state, exits a reserve validator, or starts an ordinary exit. -/
+It keeps the state or starts an ordinary exit. -/
 private theorem voluntaryExitRequest {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
     (ok : processVoluntaryExitRequest config state pq request = .ok after) :
     SlashedKept state after := by
-  rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, fast⟩ | ⟨_, exit⟩
+  rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exit⟩
   · exact SlashedKept.refl _
-  · obtain ⟨_, _, found, _, set⟩ := PqDeposits.initiateReserveExit_success fast
-    -- The fast exit writes only the exit and withdrawable epochs of its validator.
-    exact SlashedKept.of_flags
-      (frame_setValidator set found rfl id fun _ => UInt64.le_refl _).pubkeysPrefix
-      (slashedFlagAt_setValidatorAt ((getValidator_eq_getValidatorAt _ _).symm.trans found)
-        ((setValidator_eq_setValidatorAt _ _ _).symm.trans set) rfl)
   · exact initiateValidatorExit exit
 
 private theorem processJustificationAndFinalization
