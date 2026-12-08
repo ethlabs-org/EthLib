@@ -47,7 +47,7 @@ The flag of the cap must be set from Gloas on, and the credits are the funding c
 
 The withdrawal delay must be at least two epochs.
 
-From PQ the delays must fit the upgrade, and an epoch must have at least two slots.
+From PQ the delays must fit the upgrade, and the block roots must reach the previous epoch.
 
 From PQ the signers at each epoch boundary must hold at most the active balance. -/
 theorem funding_step_of_run {g a b : ForkedBeaconState preset}
@@ -56,7 +56,7 @@ theorem funding_step_of_run {g a b : ForkedBeaconState preset}
     (step : Step config checks a b) (gloas : Bool) (flag : gloas = false → b.fork < .glamsterdam)
     (delay : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (delays : .pq ≤ a.fork → config.UpgradeDelayFits)
-    (twoSlots : .pq ≤ a.fork → 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (roots : .pq ≤ a.fork → preset.RootsReachPreviousEpoch)
     (signers : .pq ≤ a.fork → (a.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot a.state = .ok cached → SignersWithinActive cached)
     (added : List (BalanceEvent preset)) (addedOk : step.balanceEvents = .ok added) :
@@ -71,7 +71,8 @@ theorem funding_step_of_run {g a b : ForkedBeaconState preset}
       holds.exitsOrdered
       (fun electra => reachable.pendingConsolidation_invariant genesis electra (by omega) delays)
       signers
-      (fun pq => reachable.activeNotWithdrawable genesis (delays pq) (by omega) (twoSlots pq) pq)
+      (fun pq =>
+        reachable.activeNotWithdrawable genesis (delays pq) (by omega) (roots pq).twoSlots pq)
       ok added addedOk
   | @block fork start _ engine signed due ok =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
