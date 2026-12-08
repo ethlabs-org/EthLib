@@ -1749,13 +1749,15 @@ No initial tag is fresh, so the assignment cut holds for any rounding.
 The initial ownership covers the endpoint and the future effective balances at `x`. -/
 theorem reservedFrame_initial {g x : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (high : Nat) (electraX : .pectra ≤ x.fork) (rounding : Nat → Nat) :
+    (high : Nat) (electraX : .pectra ≤ x.fork) (earlyX : x.fork < .glamsterdam)
+    (rounding : Nat → Nat) :
     ∃ owned : Ownership, OwnedInitial x high owned ∧
       ReservedFrame (config := config) (checks := checks) x high rounding x x
         (getCurrentEpoch x.state) (getCurrentEpoch x.state)
         (initialTags (x.state.pendingConsolidations electraX).data.toList) owned owned ∧
       EndpointCoverAll x x owned ∧ FutureEffectiveCover x x owned := by
-  obtain ⟨_, rfl, initial, reserve⟩ := initialOwnership_exists shared genesis high
+  have beforePq : x.fork < .pq := Nat.lt_trans earlyX (by decide)
+  obtain ⟨_, rfl, initial, reserve⟩ := initialOwnership_exists shared genesis high beforePq
   have queueEq : pendingQueue x = (x.state.pendingConsolidations electraX).data.toList := by
     simp only [pendingQueue, electraX, ↓reduceDIte]
   have erasure : QueueErasure (initialTags (x.state.pendingConsolidations electraX).data.toList)
@@ -1770,7 +1772,8 @@ theorem reservedFrame_initial {g x : ForkedBeaconState preset}
     obtain ⟨_, _, rfl⟩ := member
     cases fresh
   refine ⟨_, initial, reservedFrame_refl ?_ assignment erasure,
-    initialOwnership_endpointCover shared genesis high, initialOwnership_futureCover x high⟩
+    initialOwnership_endpointCover shared genesis high beforePq,
+    initialOwnership_futureCover x high⟩
   rw [initialTags_entries, ← queueEq]
   exact reserve
 

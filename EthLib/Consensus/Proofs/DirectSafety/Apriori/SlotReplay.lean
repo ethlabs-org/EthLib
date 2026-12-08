@@ -545,7 +545,8 @@ private theorem reservedReplay_slot_last {g x : ForkedBeaconState preset} {fork 
     retiredEnd, coverEnd, futureEnd, effectiveBound⟩ :=
     reservedReplay_epochNext_lowered (x := x) (high := high) (rounding := rounding)
       (eventPosition := eventPosition) (paymentPosition := paymentPosition)
-      (callPosition := callPosition) electra early matched epoch depositsOk consolidationsOk
+      (callPosition := callPosition) electra early earlyX matched epoch depositsOk
+      consolidationsOk
       suffixTrace cachedReserve assignment cachedErasure prior cachedRetired cachedCover
       cachedFuture startLife (UInt64.lt_of_le_of_lt startCurrent finite) startCurrent ordered
       exits finite delayed delayTwo activationOrder nextOk twoSlots capped unique apart sources
@@ -980,7 +981,8 @@ private theorem reservedReplay_run {g x y : ForkedBeaconState preset}
     exact increment
   -- The replay starts at `x` with the initial ownership and its initial reserved frame.
   obtain ⟨initialOwned, initial, frame, cover, future⟩ :=
-    reservedFrame_initial shared genesis high electraX rounding
+    reservedFrame_initial shared genesis high electraX
+      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early) rounding
   -- The sources of the queue at `x` have their exits assigned there.
   have initialSources := (shared.pendingConsolidation_invariant genesis electraX delay
     fun pq => absurd (Nat.lt_of_le_of_lt (Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps))
