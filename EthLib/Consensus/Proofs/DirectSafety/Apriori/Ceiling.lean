@@ -1113,11 +1113,11 @@ private theorem epoch_delayed_slashing_nondebit {x m n : ForkedBeaconState prese
       .cons (EpochStage.action_cases.mpr scoredOk) <|
       .cons (EpochStage.action_cases.mpr rewardedOk) <|
       .cons (EpochStage.action_cases.mpr registeredOk) .nil
-  have one := justifiedOk.validators_eq ⟨nofun, nofun, nofun⟩
-  have two := scoredOk.validators_eq ⟨nofun, nofun, nofun⟩
+  have one := justifiedOk.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩
+  have two := scoredOk.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩
   have three := (EpochStage.action_cases.mp
     (show EpochStage.action config checks .rewards scored = .ok rewarded from rewardedOk)
-      ).validators_eq ⟨nofun, nofun, nofun⟩
+      ).validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩
   have atRegistry : rewarded.validators.data[i.toNat]? = some u := by
     rw [three, two, one, same]; exact located
   obtain ⟨w, found, sameValidator⟩ :=
@@ -1150,7 +1150,8 @@ private theorem epoch_delayed_slashing_nondebit {x m n : ForkedBeaconState prese
       · simp at pending
   subst event
   refine ⟨?_, congrArg (·.data) (EpochStage.Edge.validators_eq
-    (config := config) (checks := checks) (stage := .slashings) slashOk ⟨nofun, nofun, nofun⟩)⟩
+    (config := config) (checks := checks) (stage := .slashings) slashOk
+    ⟨nofun, nofun, nofun, fun _ => nofun⟩)⟩
   have sites :=
     step.balanceEvents_sites early holds caps.compounding replayed recordedSlash (included member)
   cases slashed : u.slashed with
@@ -1178,7 +1179,7 @@ private theorem epoch_delayed_slashing_nondebit {x m n : ForkedBeaconState prese
       simp [slashedFlag, getValidator, found, Except.map, sameValidator.2.2.2, slashed]
     have atEnd : slashedFlag after i = .ok false := by
       have same := EpochStage.Edge.validators_eq (config := config) (checks := checks)
-        (stage := .slashings) slashOk ⟨nofun, nofun, nofun⟩
+        (stage := .slashings) slashOk ⟨nofun, nofun, nofun, fun _ => nofun⟩
       simpa only [slashedFlag, getValidator, same] using atStart
     simpa [recordedSlash, atEnd] using sites.1 rfl i
       (Array.getElem?_eq_some_iff.mp located).1 atStart

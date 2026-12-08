@@ -1555,6 +1555,30 @@ private theorem processEffectiveBalanceUpdates
   obtain ⟨_, found, _, _, _, _, set⟩ := ok
   exact setValidatorAt found set id id id (fun held => held)
 
+/-- From PQ the frozen raise writes one effective balance, which no property reads. -/
+private theorem increaseFrozenEffectiveBalance {pq : .pq ≤ fork} {index : ValidatorIndex}
+    {amount : Gwei}
+    (ok : Consensus.increaseFrozenEffectiveBalance state pq index amount = .ok after) :
+    Kept config state after := by
+  rcases increaseFrozenEffectiveBalance_cases ok with rfl | ⟨_, _, found, set⟩
+  · exact refl _
+  rw [setValidator_eq_setValidatorAt] at set
+  exact setValidatorAt (getValidatorAt_eq_ok_iff.mpr found) set id id id (fun held => held)
+
+/-- The pending consolidations move balances, and from PQ raise effective balances. -/
+private theorem processPendingConsolidations {electra : .pectra ≤ fork}
+    (ok : Consensus.processPendingConsolidations state electra = .ok after) :
+    Kept config state after := by
+  unfold Consensus.processPendingConsolidations at ok
+  simp only [bind, Except.bind, pure, Except.pure] at ok
+  repeat' (split at ok <;> try cases ok)
+  refine trans (passPendingConsolidations_of (Kept config) refl (fun one two => one.trans two)
+    (fun _ => True) (fun _ _ _ lowered raised => ?_)
+    (fun _ _ frozen => increaseFrozenEffectiveBalance frozen) (fun _ _ => trivial) ‹_›).2 of_data
+  obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp lowered
+  obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
+  exact of_data
+
 /-- Only three epoch stages change the validators, and each of them keeps the order.
 
 Justification is the one stage that can move the finalized epoch, so it is left out. -/
@@ -1577,9 +1601,14 @@ private theorem edge {stage : EpochStage} (later : stage ≠ .justification)
     · exact edge ▸ refl _
   case effectiveBalances => exact processEffectiveBalanceUpdates edge
   case justification => exact absurd rfl later
+  case pendingConsolidations =>
+    simp only [EpochStage.Edge] at edge
+    split at edge
+    · exact processPendingConsolidations edge
+    · exact edge ▸ refl _
   all_goals
-    exact of_data (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun⟩)) frame.finalized
-      frame.slot
+    exact of_data (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩))
+      frame.finalized frame.slot
 
 /-- Justification keeps the validators.
 
@@ -1761,7 +1790,8 @@ theorem _root_.EthLib.Consensus.EpochStage.Edge.activationExitOrder {k : EpochSt
   by_cases justification : k = .justification
   · subst justification
     intro v member
-    exact holds v ((congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun⟩)) ▸ member)
+    exact holds v
+      ((congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩)) ▸ member)
   · exact (Kept.edge justification edge).1 holds
 
 /-- An epoch stage preserves the withdrawal delay of every assigned exit.
@@ -1785,7 +1815,7 @@ theorem _root_.EthLib.Consensus.EpochStage.Edge.exit_withdrawable_delay {k : Epo
   refine imp_of_or ?_
   by_cases justification : k = .justification
   · subst justification
-    exact before v ((congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun⟩)) ▸
+    exact before v ((congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩)) ▸
       Array.mem_of_getElem? found)
   · exact (Kept.edge justification edge).delay
       (fun early pq => absurd pq (Nat.not_le_of_lt early)) before v (Array.mem_of_getElem? found)
