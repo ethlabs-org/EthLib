@@ -879,7 +879,7 @@ theorem replaces_follow {config : Config} {pq : .pq ≤ fork} :
     exact ⟨tUnique, tHeld, mKept.trans tKept, tSize.trans mSize, tSlot.trans mSlot⟩
 
 /-- Each item that a successful `filterMapM` keeps is the image of an item of its list. -/
-theorem filterMapM_loop_mem {α β ε : Type} {f : α → Except ε (Option β)} :
+private theorem filterMapM_loop_mem {α β ε : Type} {f : α → Except ε (Option β)} :
     ∀ (as : List α) (bs out : List β), List.filterMapM.loop f as bs = .ok out →
       ∀ y ∈ out, y ∈ bs ∨ ∃ x ∈ as, f x = .ok (some y)
   | [], bs, out, ok => by
