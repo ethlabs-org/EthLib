@@ -155,7 +155,7 @@ theorem upgradePqValidator_bounds {v w : Validator} {epoch delay : Epoch}
 /-- At the upgrade to PQ, each validator after it comes from the one at its index before it.
 
 The two validators are related as `upgradePqValidator_bounds` states. -/
-theorem upgradeToPq_validator {config : Config} {pre : BeaconState preset .hegota}
+theorem upgradeToPq_validator_bounds {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i : Nat}
     {w : Validator} (found : post.validators.data[i]? = some w) :
     ∃ v, pre.validators.data[i]? = some v ∧ w.slashed = v.slashed ∧

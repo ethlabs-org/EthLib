@@ -151,7 +151,8 @@ private theorem upgradeToPq_supplyPotential_le {config : Config}
   cases found : post.validators.data[j]? with
   | none => exact Nat.zero_le _
   | some w =>
-    obtain ⟨v, old, slashed, effective, withdrawable, exit, -⟩ := upgradeToPq_validator ok found
+    obtain ⟨v, old, slashed, effective, withdrawable, exit, -⟩ :=
+      upgradeToPq_validator_bounds ok found
     rw [old]
     exact potentialShare_le_of_lower slashed effective withdrawable exit _ _
 

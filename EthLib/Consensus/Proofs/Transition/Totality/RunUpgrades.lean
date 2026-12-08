@@ -46,7 +46,7 @@ private theorem upgradeToPq_effectiveBalanceSum {config : Config}
 
 /-- A successful upgrade to PQ carries every field that the bounds of a run read.
 
-The registry is the exception: `upgradeToPq_validator` describes it. -/
+The registry is the exception: `upgradeToPq_validator_bounds` describes it. -/
 private theorem upgradeToPq_carried {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     post.balances.data = pre.balances.data ∧
@@ -673,7 +673,7 @@ theorem RunBounded.of_upgradeNext {start : RunStart} {budget elapsed : Nat}
         (by decide), pendingDepositSum_of_electra (fork := Fork.hegota) (by decide), pending]
     · intro validator member unset
       obtain ⟨i, found⟩ := Array.mem_iff_getElem?.mp member
-      obtain ⟨old, oldFound, -, -, -, lower, same⟩ := upgradeToPq_validator upgraded found
+      obtain ⟨old, oldFound, -, -, -, lower, same⟩ := upgradeToPq_validator_bounds upgraded found
       rcases same with same | atEpoch
       · rw [same] at unset ⊢
         exact holds.exits old (Array.mem_of_getElem? oldFound) unset
