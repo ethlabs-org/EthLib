@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.Chain
 public import EthLib.Consensus.Proofs.Transition.Committees
 public import EthLib.Consensus.Proofs.Transition.PayloadInputs
 public import EthLib.Consensus.Proofs.Transition.UpgradePq
+public import EthLib.Consensus.Proofs.Transition.PqUnqueuedExit
 
 /-!
 # Proofs: activity up to the current epoch plus `MAX_SEED_LOOKAHEAD` stays fixed along a chain
@@ -1902,6 +1903,21 @@ theorem getAttestingIndices_attestationsStart
       head.marks) head.mixes attested
     attestation member
 
+/-- The steps of a block before its attestations keep the slot and activity at each fork.
+
+Activity is that of the fork, up to the fixed epoch of the state before the block. -/
+theorem forkActiveKept_attestationsStart {engine : ExecutionEngine preset fork}
+    {state input proposersDone first : BeaconState preset fork}
+    {block : BeaconBlock preset fork}
+    (started : OperationsInput config checks engine state block input)
+    (proposers : block.body.proposerSlashings.data.toList.foldlM
+      (processProposerSlashing config checks) input = .ok proposersDone)
+    (slashings : block.body.attesterSlashings.data.toList.foldlM
+      (processAttesterSlashing config checks) proposersDone = .ok first) :
+    first.slot = state.slot ∧ ForkActiveKept (activityFixedEpoch state) state first :=
+  have votes := beforeVotes_attestationsStart started proposers slashings
+  ⟨votes.frame.slot, forkActiveKept_of_marks votes.step.2.2 votes.marks⟩
+
 /-- A block runs its attestations in order, between two block frames.
 
 Where they start, the attesters of each of them are those of the state before the block.
@@ -2515,7 +2531,7 @@ old exit and the upgrade epoch.
 Or from PQ the validator has no activation epoch, as a full exit of a reserve validator needs.
 
 A validator not activated by the start epoch may still have an activation scheduled later. -/
-theorem ChainStep.exit_assigned_activated {forked after : ForkedBeaconState preset}
+private theorem ChainStep.exit_assigned_activated_cases {forked after : ForkedBeaconState preset}
     (electra : .pectra ≤ forked.fork) (step : ChainStep config checks forked after)
     {i : Nat} {v w : Validator} (before : forked.state.validators.data[i]? = some v)
     (later : after.state.validators.data[i]? = some w) (unset : v.exitEpoch = FAR_FUTURE_EPOCH)
@@ -2602,6 +2618,43 @@ theorem ChainStep.exit_assigned_activated {forked after : ForkedBeaconState pres
     · exact .inl le
     · exact .inr (.inr ⟨pq, far⟩)
 
+
+/-- From Electra, a chain step assigns an exit only to a validator activated by its start epoch,
+or, once the step reaches PQ, outside the exit queue.
+
+Outside the queue, the upgrade to PQ lowers the exit to the PQ fork epoch, so the validator after
+the step is a `PqUnqueuedExit`. Or a full exit of a reserve validator assigns it, and the validator
+before the step was never activated. -/
+theorem ChainStep.exit_assigned_activated {forked after : ForkedBeaconState preset}
+    (electra : .pectra ≤ forked.fork) (step : ChainStep config checks forked after)
+    {i : Nat} {v w : Validator} (before : forked.state.validators.data[i]? = some v)
+    (later : after.state.validators.data[i]? = some w) (unset : v.exitEpoch = FAR_FUTURE_EPOCH)
+    (set : w.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    v.activationEpoch ≤ getCurrentEpoch forked.state ∨
+      (.pq ≤ after.fork ∧
+        (PqUnqueuedExit config w ∨ v.activationEpoch = FAR_FUTURE_EPOCH)) := by
+  rcases step.exit_assigned_activated_cases electra before later unset set with activated |
+    ⟨_, heze, _, u, -, -, due, -, rfl, -, -, far, -, -, -, lowered⟩ | ⟨pq, unactivated⟩
+  · exact .inl activated
+  · -- The upgrade to PQ is due at the first slot of the PQ fork epoch.
+    have epoch : getCurrentEpoch heze = config.PQ_FORK_EPOCH := by
+      simp only [upgradeDue, Config.nextFork, Option.any_some,
+        Bool.and_eq_true, beq_iff_eq] at due
+      exact due.2
+    refine .inr ⟨Nat.le_refl _, .inl (.inr ?_)⟩
+    -- The earlier of the far future and the PQ fork epoch is the PQ fork epoch.
+    rw [lowered, far, epoch, UInt64.min_def]
+    split
+    · rename_i high
+      apply UInt64.toNat_inj.mp
+      have low := config.PQ_FORK_EPOCH.toNat_lt
+      have := UInt64.le_iff_toNat_le.mp high
+      change 18446744073709551615 ≤ _ at this
+      change 18446744073709551615 = _
+      omega
+    · rfl
+  · exact .inr ⟨Nat.le_trans pq step.fork_le, .inr unactivated⟩
+
 /-! ## Activity through block operations -/
 
 /-- The block header keeps the slot and activity. -/
@@ -2684,5 +2737,25 @@ theorem activeStep_processConsolidationRequest {electra : .pectra ≤ fork}
     (computed : processConsolidationRequest config state electra request = .ok after) :
     ActiveStep state after :=
   (blockKeeps_processConsolidationRequest computed).1.2
+
+/-- From PQ, a full exit of a reserve validator keeps the slot and activity.
+
+The validator has no activation epoch, so it is active in no epoch, before and after. -/
+theorem activeStep_initiateReserveExit {forkEpoch : Epoch} {index : ValidatorIndex}
+    (computed : PqDeposits.initiateReserveExit forkEpoch state index = .ok (after, true)) :
+    ActiveStep state after :=
+  (stepKeeps_initiateReserveExit computed).2
+
+/-- From PQ, a voluntary exit request keeps the slot and activity.
+
+It keeps the state, exits a reserve validator at once, or starts an ordinary exit. -/
+theorem activeStep_processVoluntaryExitRequest {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
+    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
+    ActiveStep state after := by
+  rcases voluntaryExitRequest_cases_atFork computed with rfl | ⟨_, reserve⟩ |
+    ⟨_, _, _, _, exited⟩
+  · exact ActiveStep.refl _
+  · exact activeStep_initiateReserveExit reserve
+  · exact (stepKeeps_initiateValidatorExit exited).2
 
 end EthLib.Consensus
