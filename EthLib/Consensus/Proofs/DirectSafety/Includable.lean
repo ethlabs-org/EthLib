@@ -144,6 +144,130 @@ theorem processAttesterSlashing_single_eq_slashValidator_run {config : Config}
     secondDomained secondRooted firstSignature secondSignature firstVerified secondVerified
     run.genesisValidatorsRoot windowFirst windowSecond found keyEq slashable attesters before
 
+/-- From PQ, one XMSS signature as the attestation signature of one attester.
+
+It fits the list of signatures, since that list has room for at least one attester. -/
+def singleXmssSignature (signature : XMSSSignature) (attesters : 1 ≤ maxAttesters preset fork)
+    (pq : .pq ≤ fork) : AttestationSignature preset fork :=
+  -- From Electra the limit of attesters is the committee size times the committees of a slot.
+  have room : XMSS_SIGNATURE_SIZE.toNat ≤ preset.MAX_VALIDATORS_PER_COMMITTEE.toNat *
+      preset.MAX_COMMITTEES_PER_SLOT.toNat * XMSS_SIGNATURE_SIZE.toNat := by
+    have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
+    simp only [maxAttesters, electra, ↓reduceIte] at attesters
+    exact Nat.le_mul_of_pos_left _ attesters
+  cast (ite_eq_left pq).symm
+    (⟨signature.toArray, by rw [Vector.size_toArray]; exact room⟩ : XMSSSignatures preset)
+
+/-- From PQ: the attester slashing of one validator by two XMSS signatures, one on each data.
+
+Each attestation names the validator alone. -/
+def singleAttesterSlashingOfPq (index : ValidatorIndex) (first second : AttestationData)
+    (firstSignature secondSignature : XMSSSignature) (attesters : 1 ≤ maxAttesters preset fork)
+    (pq : .pq ≤ fork) : AttesterSlashing preset fork :=
+  let indices : ForkList .glamsterdam fork ValidatorIndex (maxAttesters preset fork) :=
+    ⟨#[index], fun _ => attesters⟩
+  -- From PQ an attestation carries one XMSS signature for each attester, so one here.
+  ⟨⟨indices, first, singleXmssSignature firstSignature attesters pq⟩,
+    ⟨indices, second, singleXmssSignature secondSignature attesters pq⟩⟩
+
+/-- The XMSS signature read back from one wrapped signature is that signature. -/
+private theorem singleXmssSignature_read {signature : XMSSSignature}
+    {attesters : 1 ≤ maxAttesters preset fork} {pq : .pq ≤ fork} :
+    ∃ size : ((singleXmssSignature signature attesters pq).xmss pq).data.size =
+        XMSS_SIGNATURE_SIZE.toNat,
+      (Vector.ofFn fun j => ((singleXmssSignature signature attesters pq).xmss pq).data[j.val]'
+        (Nat.lt_of_lt_of_eq j.isLt size.symm)) = signature := by
+  have read : (singleXmssSignature signature attesters pq).xmss pq =
+      ⟨signature.toArray, by
+        rw [Vector.size_toArray]
+        have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
+        simp only [maxAttesters, electra, ↓reduceIte] at attesters
+        exact Nat.le_mul_of_pos_left _ attesters⟩ := by
+    simp only [singleXmssSignature, AttestationSignature.xmss]
+    exact cast_cast _ _ _
+  rw [read]
+  exact ⟨Vector.size_toArray signature, Vector.ext fun j _ => by simp⟩
+
+/-- From PQ, a state returns on the slashing of a validator by two XMSS signatures what slashing
+returns.
+
+Each signature verifies under the XMSS key that the state registers for the validator. -/
+theorem processAttesterSlashing_single_eq_slashValidator_of_pq {config : Config}
+    {checks : SignatureChecks} {state : BeaconState preset fork} {genesisRoot : Root}
+    {key : XMSSPubkey} {first second : AttestationData} {firstFork secondFork : Fork}
+    {firstDomain secondDomain : Domain} {firstRoot secondRoot : Root}
+    (conflict : isSlashableAttestationData first second = true)
+    (firstDomained : computeDomain config DOMAIN_BEACON_ATTESTER (config.forkVersion firstFork)
+      genesisRoot = .ok firstDomain)
+    (firstRooted : computeSigningRoot first firstDomain = .ok firstRoot)
+    (secondDomained : computeDomain config DOMAIN_BEACON_ATTESTER
+      (config.forkVersion secondFork) genesisRoot = .ok secondDomain)
+    (secondRooted : computeSigningRoot second secondDomain = .ok secondRoot)
+    -- The two signatures are by the key, and each verifies on its signing root.
+    (firstSignature secondSignature : XMSSSignature)
+    (firstVerified : checks.xmssVerify key firstRoot firstSignature = true)
+    (secondVerified : checks.xmssVerify key secondRoot secondSignature = true)
+    (rooted : state.genesisValidatorsRoot = genesisRoot)
+    (windowFirst : state.forkVersions.versionAt first.target.epoch = config.forkVersion firstFork)
+    (windowSecond :
+      state.forkVersions.versionAt second.target.epoch = config.forkVersion secondFork)
+    {index : ValidatorIndex} {validator : Validator}
+    (found : getValidator state index = .ok validator)
+    (slashable : isSlashableValidator validator (getCurrentEpoch state) = true)
+    (attesters : 1 ≤ maxAttesters preset fork) (pq : .pq ≤ fork)
+    -- The state registers the key for the validator.
+    (keyEq : getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) index = key) :
+    processAttesterSlashing config checks state
+        (singleAttesterSlashingOfPq index first second firstSignature secondSignature attesters
+          pq) =
+      liftAccessor (slashValidator config state index) := by
+  subst keyEq
+  obtain ⟨firstSize, firstRead⟩ :=
+    singleXmssSignature_read (signature := firstSignature) (attesters := attesters) (pq := pq)
+  obtain ⟨secondSize, secondRead⟩ :=
+    singleXmssSignature_read (signature := secondSignature) (attesters := attesters) (pq := pq)
+  refine processAttesterSlashing_eq_slashValidator_of_single_of_pq pq rfl rfl conflict found
+    slashable ⟨firstDomain, firstRoot, firstSize, ?_, firstRooted, ?_⟩
+    ⟨secondDomain, secondRoot, secondSize, ?_, secondRooted, ?_⟩ fun _ => attesters
+  · simp [singleAttesterSlashingOfPq, getDomain, windowFirst, rooted, firstDomained,
+      Except.mapError]
+  · exact (congrArg (checks.xmssVerify _ firstRoot) firstRead).trans firstVerified
+  · simp [singleAttesterSlashingOfPq, getDomain, windowSecond, rooted, secondDomained,
+      Except.mapError]
+  · exact (congrArg (checks.xmssVerify _ secondRoot) secondRead).trans secondVerified
+
+/-- The same from PQ, at a state that a run reaches from the genesis of the signatures. -/
+theorem processAttesterSlashing_single_eq_slashValidator_run_of_pq {config : Config}
+    {checks : SignatureChecks} {g y : ForkedBeaconState preset} (run : Run config checks g y)
+    {key : XMSSPubkey} {first second : AttestationData} {firstFork secondFork : Fork}
+    {firstDomain secondDomain : Domain} {firstRoot secondRoot : Root}
+    (conflict : isSlashableAttestationData first second = true)
+    (firstDomained : computeDomain config DOMAIN_BEACON_ATTESTER (config.forkVersion firstFork)
+      g.state.genesisValidatorsRoot = .ok firstDomain)
+    (firstRooted : computeSigningRoot first firstDomain = .ok firstRoot)
+    (secondDomained : computeDomain config DOMAIN_BEACON_ATTESTER
+      (config.forkVersion secondFork) g.state.genesisValidatorsRoot = .ok secondDomain)
+    (secondRooted : computeSigningRoot second secondDomain = .ok secondRoot)
+    (firstSignature secondSignature : XMSSSignature)
+    (firstVerified : checks.xmssVerify key firstRoot firstSignature = true)
+    (secondVerified : checks.xmssVerify key secondRoot secondSignature = true)
+    (windowFirst :
+      y.state.forkVersions.versionAt first.target.epoch = config.forkVersion firstFork)
+    (windowSecond :
+      y.state.forkVersions.versionAt second.target.epoch = config.forkVersion secondFork)
+    {index : ValidatorIndex} {validator : Validator}
+    (found : getValidator y.state index = .ok validator)
+    (slashable : isSlashableValidator validator (getCurrentEpoch y.state) = true)
+    (attesters : 1 ≤ maxAttesters preset y.fork) (pq : .pq ≤ y.fork)
+    (keyEq : getValidatorXmssPubkey y.state (Nat.le_trans (by decide) pq) index = key) :
+    processAttesterSlashing config checks y.state
+        (singleAttesterSlashingOfPq index first second firstSignature secondSignature attesters
+          pq) =
+      liftAccessor (slashValidator config y.state index) :=
+  processAttesterSlashing_single_eq_slashValidator_of_pq conflict firstDomained firstRooted
+    secondDomained secondRooted firstSignature secondSignature firstVerified secondVerified
+    run.genesisValidatorsRoot windowFirst windowSecond found slashable attesters pq keyEq
+
 /-! ## A slashing in a block of a key activated and not yet withdrawable -/
 
 /-- Two attestation data that the test of slashable votes flags, each with a signing root.
