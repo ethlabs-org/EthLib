@@ -375,22 +375,18 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
       unfold BalancesMatch at settledMatch
       rw [settledMatch]
       exact (Array.getElem?_eq_some_iff.mp atSettled).1)⟩
-  obtain ⟨effective, atUpdated, effectiveOk⟩ :=
-    processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap updatedEq atSettled owned
-  -- The cap of the sweep is the largest effective balance, or from PQ a frozen one.
-  have sweepCapped : kept.effectiveBalance ≤ sweepMaxEffectiveBalance preset f kept := by
+  obtain ⟨cap, effective, capCases, -, atUpdated, effectiveOk⟩ :=
+    processEffectiveBalanceUpdates_effectiveBalance_eq_cap updatedEq atSettled owned
+  -- The cap of the update is the largest effective balance, or from PQ a frozen one.
+  have sweepCapped : kept.effectiveBalance ≤ cap := by
     have largest : kept.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset f kept := by
       rw [withdrawalMaxEffectiveBalance_of_credentials sameKept.2.2.1, sameKept.2.1]
       exact capped
-    unfold sweepMaxEffectiveBalance
-    split
-    · rename_i pq
-      unfold PqDeposits.effectiveBalanceCap
-      split
-      · exact UInt64.le_refl _
-      · have electra : Fork.pectra ≤ f := Nat.le_trans (by decide) pq
-        simpa [withdrawalMaxEffectiveBalance, electra] using largest
-    · exact largest
+    rcases capCases with frozen | largestCap
+    · rw [frozen, sameKept.2.1]
+      exact UInt64.le_refl _
+    · rw [largestCap]
+      exact largest
   rw [sameKept.2.1] at effectiveOk sweepCapped
   have fall := updatedEffectiveBalance_fall bands sweepCapped effectiveOk
   have effectiveT : effectiveAt ⟨f, t⟩ i = effective.toNat := by
@@ -1280,7 +1276,10 @@ private theorem partialsEpochFrameLaws : EpochFrameLaws (@PartialsSame preset fo
   addValidatorToRegistry := fun computed _ =>
     .of_frame fun e => addValidator_departureQueues e computed
   registerDepositIdentity _ _ _ _ _ _ _ := fun _ => rfl
-  bookConsolidation _ _ _ _ _ _ _ _ _ _ := fun _ => rfl
+  bookConsolidation _ _ _ _ _ _ _ _ _ := fun _ => rfl
+  recordsPush _ _ _ := fun _ => rfl
+  recordsPrune _ _ _ _ := fun _ => rfl
+  recordsSet _ _ _ _ := fun _ => rfl
   eth1DataVotes _ _ := fun _ => rfl
   inactivityScores _ _ := fun _ => rfl
   slashings _ _ := fun _ => rfl
@@ -1496,21 +1495,13 @@ private theorem partialWithdrawal_queueAppend {fork : Fork} {s t : BeaconState p
   · cases ok
     exact .of_same (PartialsSame.refl s)
 
-/-- From PQ, a full exit from the reserve keeps the queue. -/
-private theorem partialsSame_initiateReserveExit {forkEpoch : Epoch} {index : ValidatorIndex}
-    (computed : PqDeposits.initiateReserveExit forkEpoch state index = .ok (after, true)) :
-    PartialsSame state after := by
-  obtain ⟨_, _, _, _, set⟩ := PqDeposits.initiateReserveExit_success computed
-  exact .of_frame fun e => departureQueues_setValidator e set
-
 private theorem withdrawalRequest_queueAppend {fork : Fork} {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) : QueueAppend s t := by
-  rcases withdrawalRequest_cases ok with same | ⟨-, _, -, reserve⟩ | ⟨index, _, _, exited⟩ |
+  rcases withdrawalRequest_cases ok with same | ⟨index, _, _, exited⟩ |
     ⟨index, v, owed, _, withdrawn⟩
   · subst t
     exact .of_same (PartialsSame.refl s)
-  · exact .of_same (partialsSame_initiateReserveExit reserve)
   · exact .of_same (partialsSame_initiateValidatorExit exited)
   · exact partialWithdrawal_queueAppend withdrawn
 
@@ -1621,9 +1612,8 @@ private theorem partialsSame_parentPq {fork : Fork} {exited preregistered reques
       obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq called
       exact PartialsSame.refl _) preregisteredOk
   refine first.trans (PartialsSame.foldlM (fun _ _ _ called => ?_) requestedOk)
-  rcases processVoluntaryExitRequest_cases called with rfl | ⟨_, reserve⟩ | ⟨_, exit⟩
+  rcases processVoluntaryExitRequest_cases called with rfl | ⟨_, exit⟩
   · exact PartialsSame.refl _
-  · exact partialsSame_initiateReserveExit reserve
   · exact partialsSame_initiateValidatorExit exit
 
 /-- The requests of a full parent through its builder exits append only entries not yet
@@ -2240,11 +2230,24 @@ private theorem reach_invariant {g x : ForkedBeaconState preset}
 private theorem justification_same {f : Fork} {s t : BeaconState preset f}
     (ok : processJustificationAndFinalization s = .ok t) :
     t.validators = s.validators ∧ t.balances = s.balances ∧ t.slot = s.slot ∧
-      t.inactivityScores = s.inactivityScores := by
+      t.inactivityScores = s.inactivityScores ∧ t.attesterRecords = s.attesterRecords := by
   obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok ok
-  · exact ⟨rfl, rfl, rfl, rfl⟩
+  · exact ⟨rfl, rfl, rfl, rfl, rfl⟩
   · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
-    exact ⟨by rw [← rest], by rw [← rest], by rw [← rest], by rw [← rest]⟩
+    exact ⟨by rw [← rest], by rw [← rest], by rw [← rest], by rw [← rest], by rw [← rest]⟩
+
+/-- Two states with the same registry, slot and attester records read the same base reward
+total, errors included. -/
+private theorem getBaseRewardTotal_congr {f : Fork} {a b : BeaconState preset f}
+    (validators : a.validators = b.validators) (slot : a.slot = b.slot)
+    (records : a.attesterRecords = b.attesterRecords) :
+    getBaseRewardTotal config a = getBaseRewardTotal config b := by
+  unfold getBaseRewardTotal getTotalActiveBalance getActiveValidatorIndicesChecked
+    getActiveValidatorIndices getAttesterIndices isAttestingValidator getAttesterRecord?
+    getTotalBalance getTotalReserveBalance getReserveValidatorIndices getCurrentEpoch
+  -- The reserve reads the attesting set again.
+  unfold getActiveValidatorIndices getAttesterIndices isAttestingValidator getAttesterRecord?
+  simp only [validators, slot, records]
 
 /-- Inside one epoch, a run keeps each inactivity score of its first state. -/
 private theorem scores_of_same_epoch {x y : ForkedBeaconState preset}
@@ -2835,11 +2838,8 @@ theorem effectiveFall_le
       -- A base reward read at the epoch end is the one read at `P`.
       -- The justified state reads the registry and the epoch of `z`.
       have totalJ : getBaseRewardTotal config justified = getBaseRewardTotal config state := by
-        have same : getBaseRewardTotal config justified = getBaseRewardTotal config z.state := by
-          unfold getBaseRewardTotal getTotalReserveBalance getReserveValidatorIndices
-            getTotalActiveBalance getActiveValidatorIndicesChecked getTotalBalance
-          rw [show getCurrentEpoch justified = getCurrentEpoch z.state by rw [JEpoch, zEpochR]]
-          simp only [Jvalidators]
+        have same : getBaseRewardTotal config justified = getBaseRewardTotal config z.state :=
+          getBaseRewardTotal_congr Jvalidators Jslot (by rw [justifiedSame.2.2.2.2, cachedEq])
         rw [same, baseTotalAt (boundary.append toZ) zEpochR,
           ← baseTotalAt (boundary.append tailP) callEpoch]
       have baseRead : ∀ t reward, getBaseRewardTotal config justified = .ok t →
@@ -2891,7 +2891,7 @@ theorem effectiveFall_le
           have pScore := scores_of_same_epoch tailP (callEpoch.trans boundaryEpoch.symm)
             insideT altairT altairP
           simp only [score, altairP, dite_true, state]
-          rw [justifiedSame.2.2.2, pScore, ← zScore, cachedEq]
+          rw [justifiedSame.2.2.2.1, pScore, ← zScore, cachedEq]
         rw [scoreJ] at bound
         simp only [inactivity, altairP, ↓reduceIte, effV, p]
         rw [quotient] at bound
