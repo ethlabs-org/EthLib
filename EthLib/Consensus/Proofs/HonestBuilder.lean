@@ -241,24 +241,26 @@ theorem envelopeSignerKey_builder (gloas : .glamsterdam ≤ fork) {index : Build
   simp only [envelopeSignerKey, notSelf, ↓reduceIte]
   cases liftAccessor (getBuilder state gloas index) <;> rfl
 
-/-- An envelope signed with the key of its signer passes the check of its signature.
+/-- Before PQ, an envelope signed with the key of its signer passes the check of its signature.
 
-The signer is the builder of the envelope, or the proposer of the latest block for a self-build. -/
+The signer is the builder of the envelope, or the proposer of the latest block for a self-build.
+
+From PQ the envelope carries a leanXMSS signature, which a BLS key does not make. -/
 theorem verifyExecutionPayloadEnvelopeSignature_of_sign {config : Config}
-    (gloas : .glamsterdam ≤ fork) {signed : SignedExecutionPayloadEnvelope preset fork}
-    {key : Signatures.SecretKey}
+    (gloas : .glamsterdam ≤ fork) (before : fork < .pq)
+    {signed : SignedExecutionPayloadEnvelope preset fork} {key : Signatures.SecretKey}
     (owned : envelopeSignerKey state gloas signed.message.builderIndex =
       .ok (Signatures.skToPk key))
     (signedBy : getExecutionPayloadEnvelopeSignature config state signed.message key =
-      .ok signed.signature) :
+      .ok (signed.signature before)) :
     verifyExecutionPayloadEnvelopeSignature config .bls state gloas signed = .ok true := by
   -- An envelope is signed and checked under the domain of the current epoch.
   unfold getExecutionPayloadEnvelopeSignature at signedBy
   obtain ⟨root, rooted, verifies⟩ := verify_of_signed signedBy
   unfold verifyExecutionPayloadEnvelopeSignature
-  rw [owned, show builderSigningRoot config state signed.message = .ok root from rooted]
-  show Except.ok (Signatures.verify (Signatures.skToPk key) (packBytes root)
-    signed.signature) = .ok true
+  have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
+  rw [show builderSigningRoot config state signed.message = .ok root from rooted]
+  simp only [notPq, ↓reduceDIte, owned]
   exact congrArg Except.ok verifies
 
 end EthLib.Consensus

@@ -425,11 +425,13 @@ def getContributionAndProofSignature (config : Config) (state : BeaconState pres
   signAtEpoch config state DOMAIN_CONTRIBUTION_AND_PROOF
     (computeEpochAtSlot preset contributionAndProof.contribution.slot) contributionAndProof key
 
-/-- From Gloas: the signature of the data of a payload attestation message, at its slot's epoch.
+/-- From Gloas to PQ: the BLS signature of the data of a payload attestation message, at its
+slot's epoch.
 
-The message names its validator, but the signature covers only the data. -/
+The message names its validator, but the signature covers only the data.
+From PQ the message carries a leanXMSS signature, which a BLS key does not make. -/
 def getPayloadAttestationMessageSignature (config : Config) (state : BeaconState preset fork)
-    (message : PayloadAttestationMessage) (key : Signatures.SecretKey) :
+    (message : PayloadAttestationMessage fork) (key : Signatures.SecretKey) :
     Except ValidatorDutyError BLSSignature :=
   -- The signature of the data alone under the PTC attester domain at the epoch of its slot.
   signAtEpoch config state DOMAIN_PTC_ATTESTER (computeEpochAtSlot preset message.data.slot)
@@ -450,17 +452,21 @@ def getProposerPreferencesSignature (config : Config) (state : BeaconState prese
 
 /-- From Gloas: the signed preferences of a proposer for a slot, on the chain of a head.
 
-The dependent root is the block that fixes the proposers of the epoch of the slot, on that chain. -/
+The dependent root is the block that fixes the proposers of the epoch of the slot, on that chain.
+
+The signature is BLS. From PQ the preferences need a leanXMSS signature, which a BLS key does not
+make, so their XMSS signature holds zero bytes only. -/
 def getSignedProposerPreferences (config : Config) (store : Store preset fork)
     (state : BeaconState preset fork) (headRoot : Root) (proposalSlot : Slot)
     (validatorIndex : ValidatorIndex) (feeRecipient : ExecutionAddress) (targetGasLimit : UInt64)
-    (key : Signatures.SecretKey) : Except ValidatorDutyError SignedProposerPreferences := do
+    (key : Signatures.SecretKey) : Except ValidatorDutyError (SignedProposerPreferences fork) := do
   -- The dependent root of the epoch of the proposal slot, on the chain of the head.
   let dependentRoot ← (store.getShufflingDependentRoot headRoot
     (computeEpochAtSlot preset proposalSlot)).mapError .forkChoice
   -- The preferences of the validator for the slot, with that root.
   let message := { dependentRoot, proposalSlot, validatorIndex, feeRecipient, targetGasLimit }
   -- The preferences with their signature.
-  return { message, signature := ← getProposerPreferencesSignature config state message key }
+  let signature ← getProposerPreferencesSignature config state message key
+  return ⟨message, fun _ => signature, fun _ => Vector.replicate _ 0⟩
 
 end EthLib.Consensus
