@@ -302,11 +302,7 @@ theorem EpochDraws.drawsEnd {state : BeaconState preset fork} (fits : DrawFits p
     (draws : EpochDraws config checks state) : EpochDrawsEnd config checks state where
   keys := draws.keys
   sync during boundary ready ran capped few room :=
-    -- Before PQ the test of activity of the draw is the plain one.
-    SyncDrawEnds.of_atCap fits capped (by
-      obtain ⟨validator, member, active, atCap⟩ := draws.sync during boundary ready ran
-      exact ⟨validator, member, by rwa [isActiveValidatorAtFork_before_pq during.2], atCap⟩)
-      few room
+    SyncDrawEnds.of_atCap fits capped (draws.sync during boundary ready ran) few room
   proposers fulu synced ran capped few :=
     ProposersDrawEnd.of_atCap fits capped (draws.proposers fulu synced ran) few
   ptc gloas moved ran capped few room :=
