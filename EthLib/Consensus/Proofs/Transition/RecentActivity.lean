@@ -18,7 +18,7 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 At an epoch boundary the shared interval contains only the epoch just ended. -/
 theorem forkActiveAt_advanceSlot
     (computed : advanceSlot config checks state = .ok after) {epoch : Epoch}
-    (low : getPreviousEpoch after ≤ epoch) (high : epoch ≤ getCurrentEpoch state) :
+    (_low : getPreviousEpoch after ≤ epoch) (high : epoch ≤ getCurrentEpoch state) :
     ForkActiveAt epoch state after := by
   -- The active-index test is ordinary activity, which the slot keeps up to the fixed epoch.
   intro position

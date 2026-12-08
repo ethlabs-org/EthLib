@@ -800,7 +800,7 @@ theorem epochBalanceReplay_result_before {fork : Fork} (s t : BeaconState preset
   have paidEdge := EpochStage.action_cases.mp paidOk
   have betweenSame := sameBalancesRegistryScores_between between
   have validators : ready.validators = middle.validators :=
-    betweenSame.2.1.trans (paidEdge.validators_eq ⟨nofun, nofun, nofun⟩)
+    betweenSame.2.1.trans (paidEdge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩)
   have balances : ready.balances = middle.balances :=
     betweenSame.1.trans (paidEdge.balances_eq ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩)
   have updatedEdge := EpochStage.action_cases.mp updatedOk
