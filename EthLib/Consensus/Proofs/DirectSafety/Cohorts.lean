@@ -466,19 +466,20 @@ private theorem cohorts_epoch (early : fork < .pectra)
     have edge := EpochStage.action_cases.mp computed
     cases k
     case justification =>
-      refine ⟨edge.validators_eq ⟨nofun, nofun, nofun⟩, ?_⟩
+      refine ⟨edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩, ?_⟩
       obtain same | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok edge
       · subst same; rfl
       · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
         rw [← rest]
     case inactivity =>
-      refine ⟨edge.validators_eq ⟨nofun, nofun, nofun⟩, ?_⟩
+      refine ⟨edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩, ?_⟩
       simp only [EpochStage.Edge] at edge
       split at edge
       · exact (frame_processInactivityUpdates edge).slot
       · exact edge ▸ rfl
     case rewards =>
-      exact ⟨edge.validators_eq ⟨nofun, nofun, nofun⟩, (frame_processRewardsAndPenalties edge).slot⟩
+      exact ⟨edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩,
+        (frame_processRewardsAndPenalties edge).slot⟩
     all_goals simp at member
   have last : CohortsKept registered after ∧
       registered.validators.data.size ≤ after.validators.data.size := by
@@ -501,7 +502,7 @@ private theorem cohorts_epoch (early : fork < .pectra)
       exact ⟨cohorts_effective edge,
         (registryLifecycle_processEffectiveBalanceUpdates edge).size_le⟩
     all_goals
-      have same := edge.validators_eq ⟨nofun, nofun, nofun⟩
+      have same := edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩
       exact ⟨.of_data (congrArg (·.data) same), Nat.le_of_eq (congrArg (·.data.size) same).symm⟩
   exact ⟨before, registered, .of_data (congrArg (·.data) first.1),
     registeredOk, last.1, first.2, congrArg (·.data.size) first.1,
