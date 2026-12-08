@@ -1227,7 +1227,8 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
   - `producer_le_cohort` in `Penalties`.
 - **Before:** a carrier of keys active at `x` fits the sum over the active indices of `x`, with no premise on records.
 - **After:** each takes the guarded `atPq : .pq ≤ x.fork → …`: from PQ each carried key attests, `isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true`.
-  For `initialOwnership_exists`, `initialOwnership_endpointCover` and `reservedFrame_initial` the guard covers every key active at `x` in the current or previous epoch: it attests at that epoch.
+  For `initialOwnership_exists` and `reservedFrame_initial` the guard covers every key active at `x` in the current or previous epoch: it attests at that epoch.
+  `initialOwnership_endpointCover` reads only the current epoch, so its guard covers every key active at `x` in the current epoch.
   The initial ownership reads a supported key of the previous epoch through the previous active indices.
   `producer_le_cohort` also takes `records : x.state.AttesterRecordsUnique`, which is vacuous before PQ.
   The three Ledger theorems and `slack_penalty_bounds` need no `records`: a sum over the distinct active indices is at most the sum over the list.
@@ -1275,13 +1276,15 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
 - **Reason:** `processRegistryUpdates_withdrawableEpoch_of_unassigned` reads it from PQ.
 - **Callers:** `Reserved/Epoch` passes it from its `delayTwo`.
 
-## The Apriori branch reads the PQ attesting set and cuts the reserve stage
+## The Apriori branch reads the PQ attesting set and the reserve events
 
 - **Declarations:** in `Proofs/DirectSafety/Apriori/Branch`: `epochReplay_events`, `pass_kept_of_effective` and `pass_kept`.
 - **Before:** `epochReplay_events` held at every fork from Altair; `pass_kept_of_effective` and `pass_kept` returned `ActiveKept (activityFixedEpoch r.state) r.state pass`.
-- **After:** `epochReplay_events` takes `beforePq : f < .pq`, a temporary cut.
+- **After:** `epochReplay_events` holds at every fork from Altair, and its later events may also be reserve events from PQ: `.pq ≤ f ∧ e.source = .reserve`.
+  The new `epochReplay_events_of_lt_pq` keeps the old form before PQ.
   `pass_kept_of_effective` and `pass_kept` return `ForkActiveKept (getCurrentEpoch r.state) r.state pass`.
-- **Reason:** from PQ the reserve stage appends a reserve event that the later tags do not admit yet.
+- **Reason:** from PQ the reserve stage appends one reserve event after the rewards, and none before PQ.
   From PQ the active indices read the attester records, so a run keeps them only within one epoch, through `Run.forkActiveKept_of_same_epoch`, and up to the current epoch.
-- **Callers:** `Penalties:195` passes `beforePq` before Gloas and `Penalties:317` reads the new form.
-  `Ceiling:182` and `:375` and `ForkChoice/FastConfirmation/PinDriftBound/Keys:839` and `:856` still read the old forms.
+- **Callers:** `Penalties:195` reads `epochReplay_events_of_lt_pq` before Gloas, and `Penalties:317` reads the new `pass_kept_of_effective`.
+  `Ceiling:182` reads the general form and `Ceiling:375` the new `pass_kept`.
+  `ForkChoice/FastConfirmation/PinDriftBound/Keys:839` and `:856` still read the old forms.

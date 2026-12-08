@@ -181,9 +181,9 @@ private theorem epochReplay_rewards {f : Fork} (altair : .altair ≤ f)
   obtain ⟨just, pass, rewarded, later, justOk, passOk, replayed, split, laterSources,
     rewardSources⟩ := epochReplay_events altair trace
   have quiet (source : BalanceSource) (other : source ≠ .slashings ∧ source ≠ .deposits ∧
-      source ≠ .consolidations) : sourceCredits source later = 0 :=
+      source ≠ .consolidations ∧ source ≠ .reserve) : sourceCredits source later = 0 :=
     sourceCredits_eq_zero fun e member same => by
-      rcases laterSources e member with s | s | s <;> rw [s] at same <;> simp_all
+      rcases laterSources e member with s | s | s | ⟨_, s⟩ <;> rw [s] at same <;> simp_all
   have silent : sourceCredits .sync rewarded.2 = 0 :=
     sourceCredits_eq_zero fun e member same => by
       rcases rewardSources e member with s | s | s <;> rw [s] at same <;> cases same
@@ -374,8 +374,7 @@ private theorem epoch_issuance_actual {r s w : ForkedBeaconState preset}
   -- The pass reads the total of `r`, and its participants weigh at most the ceiling.
   obtain ⟨activeKept, effectiveKept, passEpoch⟩ := pass_kept inner electra same run.cachedOk
     justified scored
-  have totalSame := total_active_congr
-    (activeKept.mono (getCurrentEpoch_le_activityFixedEpoch _)) passEpoch effectiveKept
+  have totalSame := total_active_congr activeKept passEpoch effectiveKept
     (Nat.lt_trans rEarly (by decide)) (Nat.lt_trans sEarly (by decide))
   have passIndexable : pass.RegistryIndexable :=
     BeaconState.RegistryWithinLimit.indexable (pass.validators.bound sEarly)

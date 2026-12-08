@@ -1776,7 +1776,8 @@ theorem reservedFrame_initial {g x : ForkedBeaconState preset}
     obtain ⟨_, _, rfl⟩ := member
     cases fresh
   refine ⟨_, initial, reservedFrame_refl ?_ assignment erasure,
-    initialOwnership_endpointCover shared genesis high atPq, initialOwnership_futureCover x high⟩
+    initialOwnership_endpointCover shared genesis high
+      (fun pq i v found => atPq pq i v found _ (.inl rfl)), initialOwnership_futureCover x high⟩
   rw [initialTags_entries, ← queueEq]
   exact reserve
 

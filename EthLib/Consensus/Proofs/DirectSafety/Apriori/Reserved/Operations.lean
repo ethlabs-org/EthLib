@@ -2073,16 +2073,15 @@ A key still to activate holds its potential at the endpoint. -/
 theorem initialOwnership_endpointCover {g x : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
     (high : Nat)
-    -- From PQ each key active at `x` in the current or previous epoch attests then.
+    -- From PQ each key active at `x` attests.
     (atPq : .pq ≤ x.fork → ∀ (i : Nat) (v : Validator), x.state.validators.data[i]? = some v →
-      ∀ epoch, (epoch = getCurrentEpoch x.state ∨ epoch = getPreviousEpoch x.state) →
-      isActiveValidator v epoch = true →
-      isAttestingAtFork x.state (UInt64.ofNat i) v epoch = true) :
+      isActiveValidator v (getCurrentEpoch x.state) = true →
+      isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true) :
     EndpointCoverAll x x (initialOwnership x high) := by
   intro i v found clean notExited _
   by_cases now : isActiveValidator v (getCurrentEpoch x.state) = true
   · have weight := initialOwnership_weight shared genesis found now clean
-      fun pq => atPq pq i v found _ (.inl rfl) now
+      fun pq => atPq pq i v found now
     have kept := initialOwnership_excess (high := high) found now
     simp only [potential, found, Option.map_some, Option.getD_some] at kept
     have effective : effectiveAt x i = v.effectiveBalance.toNat := by simp [effectiveAt, found]
@@ -2577,7 +2576,11 @@ private theorem reservedEvent_processPendingDeposits_cover {fork : Fork}
 
 /-- The epoch prefix keeps the slot, the consolidation and exit orders, and the exit delays.
 
-From PQ an unqueued exit of the upgrade may sit closer to its withdrawable epoch. -/
+From PQ an unqueued exit of the upgrade may sit closer to its withdrawable epoch.
+
+This is a lemma over its own stage schedule, which skips the reserve rewards.
+
+So it does not cover a full PQ epoch prefix. -/
 theorem deposit_prefix_facts {fork : Fork} {s t : BeaconState preset fork}
     (trace : EpochTrace (EpochStage.action config checks)
       [.justification, .inactivity, .rewards, .registry, .slashings, .eth1Reset] s t)

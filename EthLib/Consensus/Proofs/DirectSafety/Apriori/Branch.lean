@@ -59,8 +59,22 @@ private theorem epochReplayAction_sources {f : Fork} {k : EpochStage}
     · cases ok
       exact ⟨[], by simp, by simp, by simp, fun _ => by simp⟩
 
+/-- The reserve stage of the replay records reserve events only, and only from PQ. -/
+private theorem reserveStage_events {f : Fork} {pre post : BalanceReplay preset f}
+    (ok : epochReplayAction (config := config) (checks := checks) .reserveRewards pre =
+      .ok post) :
+    ∃ added, post.2 = pre.2 ++ added ∧ ∀ e ∈ added, .pq ≤ f ∧ e.source = .reserve := by
+  simp only [epochReplayAction] at ok
+  split at ok
+  · rename_i pq
+    simp only [recordBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+    obtain ⟨_, -, _, -, rfl⟩ := ok
+    exact ⟨_, rfl, by simp [pq]⟩
+  · cases ok
+    exact ⟨[], by simp, by simp⟩
+
 /-- The replay of an epoch, from Altair, runs justification and inactivity, then the rewards. -/
-private theorem epochReplay_events_core {f : Fork} (altair : .altair ≤ f) (beforePq : f < .pq)
+private theorem epochReplay_events_core {f : Fork} (altair : .altair ≤ f)
     {cached : BeaconState preset f} {post : BalanceReplay preset f}
     (trace : EpochTrace (epochReplayAction (config := config) (checks := checks))
       EpochStage.prefixStages (cached, []) post) :
@@ -69,8 +83,10 @@ private theorem epochReplay_events_core {f : Fork} (altair : .altair ≤ f) (bef
       replayRewards (config := config) (pass, []) = .ok rewarded ∧
       -- Its events are those of the rewards pass, replayed from the state after the score update.
       post.2 = rewarded.2 ++ later ∧
-      -- They are followed by slashing, deposit and consolidation events only.
-      (∀ e ∈ later, e.source = .slashings ∨ e.source = .deposits ∨ e.source = .consolidations) ∧
+      -- They are followed by slashing, deposit and consolidation events, and from PQ reserve
+      -- events.
+      (∀ e ∈ later, e.source = .slashings ∨ e.source = .deposits ∨ e.source = .consolidations ∨
+        (.pq ≤ f ∧ e.source = .reserve)) ∧
       -- The rewards pass records reward, penalty and inactivity events only.
       (∀ e ∈ rewarded.2, e.source = .rewards ∨ e.source = .penalties ∨ e.source = .inactivity) ∧
       -- The later stages record at most one deposit event.
@@ -86,10 +102,6 @@ private theorem epochReplay_events_core {f : Fork} (altair : .altair ≤ f) (bef
   cases trace with | cons eight trace =>
   cases trace with | cons nine trace =>
   cases trace
-  -- Before PQ the reserve stage leaves the replay as it is.
-  have noPq : ¬ Fork.pq ≤ f := Nat.not_le_of_lt beforePq
-  simp only [epochReplayAction, noPq, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at four
-  subst four
   simp only [epochReplayAction, carryBalance, bind_ok_iff, pure, Except.pure,
     Except.ok.injEq] at one
   obtain ⟨just, justOk, rfl⟩ := one
@@ -99,19 +111,30 @@ private theorem epochReplay_events_core {f : Fork} (altair : .altair ≤ f) (bef
   simp only [epochReplayAction] at three
   -- The rewards record rewards and penalties only.
   have sources := replayRewards_sources (by simp) three
+  -- The reserve stage records one reserve event from PQ, and none before.
+  obtain ⟨a3, e3, s3⟩ := reserveStage_events four
   obtain ⟨a4, e4, s4, c4⟩ := epochReplayAction_sources (by simp) five
   obtain ⟨a5, e5, s5, c5⟩ := epochReplayAction_sources (by simp) six
   obtain ⟨a6, e6, s6, c6⟩ := epochReplayAction_sources (by simp) seven
   obtain ⟨a7, e7, s7, c7⟩ := epochReplayAction_sources (by simp) eight
   obtain ⟨a8, e8, s8, c8⟩ := epochReplayAction_sources (by simp) nine
-  refine ⟨just, pass, _, a4 ++ a5 ++ a6 ++ a7 ++ a8, justOk,
+  refine ⟨just, pass, _, a3 ++ a4 ++ a5 ++ a6 ++ a7 ++ a8, justOk,
     by simp only [EpochStage.Edge, altair, ↓reduceDIte]; exact passOk, three,
-    by rw [e8, e7, e6, e5, e4]; simp only [List.append_assoc], ?_, sources, ?_⟩
+    by rw [e8, e7, e6, e5, e4, e3]; simp only [List.append_assoc], ?_, sources, ?_⟩
   · intro e member
     simp only [List.mem_append] at member
-    rcases member with (((m | m) | m) | m) | m
-    exacts [s4 e m, s5 e m, s6 e m, s7 e m, s8 e m]
+    rcases member with ((((m | m) | m) | m) | m) | m
+    · exact .inr (.inr (.inr (s3 e m)))
+    all_goals first
+      | exact (s4 e m).imp_right (.imp_right .inl)
+      | exact (s5 e m).imp_right (.imp_right .inl)
+      | exact (s6 e m).imp_right (.imp_right .inl)
+      | exact (s7 e m).imp_right (.imp_right .inl)
+      | exact (s8 e m).imp_right (.imp_right .inl)
   · simp only [List.filter_append, List.length_append]
+    have z3 : (a3.filter fun e => e.source = .deposits).length = 0 :=
+      List.length_eq_zero_iff.mpr (List.filter_eq_nil_iff.mpr fun e member => by
+        simp [(s3 e member).2])
     have z4 := c4.2 nofun
     have z5 := c5.2 nofun
     have z6 := c6.2 nofun
@@ -127,10 +150,27 @@ They are followed by slashing, deposit and consolidation events only.
 
 The rewards pass records reward, penalty and inactivity events only.
 
-The premise `beforePq` is a temporary cut.
+From PQ the reserve stage also records one reserve event, after the rewards. -/
+theorem epochReplay_events {f : Fork} (altair : .altair ≤ f)
+    {cached : BeaconState preset f} {post : BalanceReplay preset f}
+    (trace : EpochTrace (epochReplayAction (config := config) (checks := checks))
+      EpochStage.prefixStages (cached, []) post) :
+    ∃ just pass rewarded later, EpochStage.Edge config checks .justification cached just ∧
+      EpochStage.Edge config checks .inactivity just pass ∧
+      replayRewards (config := config) (pass, []) = .ok rewarded ∧
+      post.2 = rewarded.2 ++ later ∧
+      (∀ e ∈ later, e.source = .slashings ∨ e.source = .deposits ∨ e.source = .consolidations ∨
+        (.pq ≤ f ∧ e.source = .reserve)) ∧
+      ∀ e ∈ rewarded.2, e.source = .rewards ∨ e.source = .penalties ∨ e.source = .inactivity := by
+  obtain ⟨just, pass, rewarded, later, justOk, passOk, replayed, split, laterSources,
+    rewardSources, -⟩ := epochReplay_events_core altair trace
+  exact ⟨just, pass, rewarded, later, justOk, passOk, replayed, split, laterSources,
+    rewardSources⟩
 
-From PQ the reserve stage also appends a reserve event, which the later tags do not admit yet. -/
-theorem epochReplay_events {f : Fork} (altair : .altair ≤ f) (beforePq : f < .pq)
+/-- Before PQ the replay of an epoch records no reserve event.
+
+Its later events are slashing, deposit and consolidation events only. -/
+theorem epochReplay_events_of_lt_pq {f : Fork} (altair : .altair ≤ f) (beforePq : f < .pq)
     {cached : BeaconState preset f} {post : BalanceReplay preset f}
     (trace : EpochTrace (epochReplayAction (config := config) (checks := checks))
       EpochStage.prefixStages (cached, []) post) :
@@ -141,20 +181,22 @@ theorem epochReplay_events {f : Fork} (altair : .altair ≤ f) (beforePq : f < .
       (∀ e ∈ later, e.source = .slashings ∨ e.source = .deposits ∨ e.source = .consolidations) ∧
       ∀ e ∈ rewarded.2, e.source = .rewards ∨ e.source = .penalties ∨ e.source = .inactivity := by
   obtain ⟨just, pass, rewarded, later, justOk, passOk, replayed, split, laterSources,
-    rewardSources, -⟩ := epochReplay_events_core altair beforePq trace
-  exact ⟨just, pass, rewarded, later, justOk, passOk, replayed, split, laterSources,
+    rewardSources⟩ := epochReplay_events altair trace
+  refine ⟨just, pass, rewarded, later, justOk, passOk, replayed, split, fun e member => ?_,
     rewardSources⟩
+  rcases laterSources e member with s | s | s | ⟨pq, _⟩
+  exacts [.inl s, .inr (.inl s), .inr (.inr s), absurd pq (Nat.not_le_of_lt beforePq)]
 
 /-- The replay of an epoch, from Altair, records at most one deposit event.
 
 Only the pending-deposit stage records one, and the rewards pass records none. -/
-private theorem epochReplay_deposit_count {f : Fork} (altair : .altair ≤ f) (beforePq : f < .pq)
+private theorem epochReplay_deposit_count {f : Fork} (altair : .altair ≤ f)
     {cached : BeaconState preset f} {post : BalanceReplay preset f}
     (trace : EpochTrace (epochReplayAction (config := config) (checks := checks))
       EpochStage.prefixStages (cached, []) post) :
     (post.2.filter fun e => e.source = .deposits).length ≤ 1 := by
   obtain ⟨_, _, rewarded, later, _, _, _, split, _, rewardSources, count⟩ :=
-    epochReplay_events_core altair beforePq trace
+    epochReplay_events_core altair trace
   have none : (rewarded.2.filter fun e => e.source = .deposits).length = 0 :=
     List.length_eq_zero_iff.mpr (List.filter_eq_nil_iff.mpr fun e member => by
       rcases rewardSources e member with s | s | s <;> simp [s])
@@ -535,7 +577,6 @@ private theorem stepBalanceEvents_deposits {checks : SignatureChecks}
             (Nat.lt_trans sourceEarly (by decide)) ordered replayOk).2 matched exitsOrd
             e mem deposit
           exact epochReplay_deposit_count (Nat.le_trans (by decide) electra)
-            (Nat.lt_trans sourceEarly (by decide))
             (epochBalanceReplay_trace replayOk)
         · have none : (epochEvents.filter fun e => e.source = .deposits).length = 0 :=
             List.length_eq_zero_iff.mpr (List.filter_eq_nil_iff.mpr fun e mem => by

@@ -192,7 +192,7 @@ theorem segment_events_cases {m n : ForkedBeaconState preset}
   -- The epoch passes are the rewards pass, then slashings, deposits and consolidations.
   have altairU : .altair ≤ u.fork := Nat.le_trans altair (fork_le_of_chainSteps inner.chainSteps)
   obtain ⟨just, pass, rewarded, later, justified, scored, rewardedOk, recordedEq, laterSources,
-    rewardSources⟩ := epochReplay_events altairU (Nat.lt_trans uEarly (by decide))
+    rewardSources⟩ := epochReplay_events_of_lt_pq altairU (Nat.lt_trans uEarly (by decide))
       (epochBalanceReplay_trace recordOk)
   simp only at recordedEq
   subst recordedEq
