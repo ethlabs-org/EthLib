@@ -807,7 +807,7 @@ theorem processReserveRewards_total {config : Config} {pq : .pq ≤ fork}
     -- The test for a leak must succeed, and each list of flags must match the registry.
     (finalized : FinalizedSettled state) (sized : ParticipationMatches state)
     -- The curve of the base reward must fit.
-    (curveRoom : BaseRewardRoom config state) :
+    (curveRoom : BaseRewardRoom state) :
     ∃ after, processReserveRewards config state pq = .ok after ∧
       ∀ balance ∈ after.balances.data,
         balance.toNat ≤ ceiling + preset.reserveCreditCeiling budget := by

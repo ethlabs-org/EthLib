@@ -737,7 +737,7 @@ theorem processAttestation_exists_ok {budget scoreBound : Nat}
     -- The budget plus 64 times the base reward ceiling for each validator must fit in 64 bits.
     (room : budget + state.validators.data.size * (64 * preset.baseRewardCeiling) < 2 ^ 64)
     -- At PQ the reserve plus the floored active balance must fit the reward denominator.
-    (pqRoom : .pq ≤ fork → BaseRewardRoom config state)
+    (pqRoom : .pq ≤ fork → BaseRewardRoom state)
     -- The target is the current or the previous epoch of the state.
     (recent : attestation.data.target.epoch = getPreviousEpoch state ∨
       attestation.data.target.epoch = getCurrentEpoch state)
