@@ -126,6 +126,356 @@ theorem unexitedStake_le_of_finiteExit {fork' : Fork} {state : BeaconState prese
     rw [balances index pair.1 pair.2 found later])] at bound
   simpa using bound
 
+/-! ## Writes of the registry that do not raise the measure -/
+
+/-- Two registries of the same size, with the same effective balance at each index and an exit
+epoch that is not raised. -/
+private def Lowers (state after : BeaconState preset fork) : Prop :=
+  after.validators.data.size = state.validators.data.size ∧
+    ∀ (index : Nat) (validator later : Validator), state.validators.data[index]? = some validator →
+      after.validators.data[index]? = some later →
+        later.effectiveBalance = validator.effectiveBalance ∧
+          later.exitEpoch.toNat ≤ validator.exitEpoch.toNat
+
+/-- Two registries of the same size, with the same effective balance and exit epoch at each
+index. -/
+private def Keeps (state after : BeaconState preset fork) : Prop :=
+  after.validators.data.size = state.validators.data.size ∧
+    ∀ (index : Nat) (validator later : Validator), state.validators.data[index]? = some validator →
+      after.validators.data[index]? = some later →
+        later.effectiveBalance = validator.effectiveBalance ∧ later.exitEpoch = validator.exitEpoch
+
+private theorem Keeps.of_validators {state after : BeaconState preset fork}
+    (same : after.validators = state.validators) : Keeps state after :=
+  ⟨by rw [same], fun _ _ _ found later => by
+    rw [same, found, Option.some.injEq] at later
+    exact ⟨by rw [later], by rw [later]⟩⟩
+
+private theorem Keeps.refl (state : BeaconState preset fork) : Keeps state state :=
+  Keeps.of_validators rfl
+
+private theorem Keeps.lowers {state after : BeaconState preset fork} (kept : Keeps state after) :
+    Lowers state after :=
+  ⟨kept.1, fun index validator later found laterFound => by
+    obtain ⟨eff, exit⟩ := kept.2 index validator later found laterFound
+    exact ⟨eff, by rw [exit]⟩⟩
+
+private theorem Keeps.trans {first second third : BeaconState preset fork}
+    (one : Keeps first second) (two : Keeps second third) : Keeps first third := by
+  refine ⟨two.1.trans one.1, fun index validator later found laterFound => ?_⟩
+  have inside : index < second.validators.data.size := by
+    have := (Array.getElem?_eq_some_iff.mp found).1
+    have := one.1
+    omega
+  obtain ⟨e1, x1⟩ := one.2 index validator _ found (Array.getElem?_eq_getElem inside)
+  obtain ⟨e2, x2⟩ := two.2 index _ later (Array.getElem?_eq_getElem inside) laterFound
+  exact ⟨e2.trans e1, x2.trans x1⟩
+
+private theorem Lowers.trans {first second third : BeaconState preset fork}
+    (one : Lowers first second) (two : Lowers second third) : Lowers first third := by
+  refine ⟨two.1.trans one.1, fun index validator later found laterFound => ?_⟩
+  have inside : index < second.validators.data.size := by
+    have := (Array.getElem?_eq_some_iff.mp found).1
+    have := one.1
+    omega
+  obtain ⟨e1, x1⟩ := one.2 index validator _ found (Array.getElem?_eq_getElem inside)
+  obtain ⟨e2, x2⟩ := two.2 index _ later (Array.getElem?_eq_getElem inside) laterFound
+  exact ⟨e2.trans e1, Nat.le_trans x2 x1⟩
+
+/-- A registry that lowers the other does not raise the measure, at an epoch. -/
+private theorem unexitedStake_le_of_lowers {state after : BeaconState preset fork}
+    (lowered : Lowers state after) (epoch : Nat) :
+    unexitedStake after epoch ≤ unexitedStake state epoch := by
+  unfold unexitedStake
+  have bound := unexited_sum_le_add_rise epoch state.validators.data.toList
+    after.validators.data.toList (by simpa using lowered.1) (fun pair member late => by
+      obtain ⟨index, found, later⟩ := exists_index_of_mem_zip member
+      simp only [Array.getElem?_toList] at found later
+      exact Nat.lt_of_lt_of_le late (lowered.2 index pair.1 pair.2 found later).2)
+  rw [rise_sum_eq_zero epoch _ (fun pair member => by
+    obtain ⟨index, found, later⟩ := exists_index_of_mem_zip member
+    simp only [Array.getElem?_toList] at found later
+    rw [(lowered.2 index pair.1 pair.2 found later).1])] at bound
+  simpa using bound
+
+/-- A validator read again after a write at a position. -/
+private theorem putValidator_getElem? (state : BeaconState preset fork) {position : Nat}
+    (inside : position < state.validators.data.size) (validator : Validator) (index : Nat) :
+    (state.putValidator position inside validator).validators.data[index]? =
+      if position = index then some validator else state.validators.data[index]? := by
+  simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+    Array.getElem?_set]
+
+/-- A write at a position keeps the measure when it keeps the effective balance and the exit epoch
+there. -/
+private theorem keeps_setValidatorAt {state after : BeaconState preset fork} {position : Nat}
+    {validator current : Validator} (set : state.setValidatorAt position validator = .ok after)
+    (found : state.validators.data[position]? = some current)
+    (eff : validator.effectiveBalance = current.effectiveBalance)
+    (exit : validator.exitEpoch = current.exitEpoch) : Keeps state after := by
+  obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
+  refine ⟨by simp [BeaconState.putValidator], fun index old later oldFound laterFound => ?_⟩
+  rw [putValidator_getElem?] at laterFound
+  split at laterFound
+  · rename_i same
+    subst same
+    rw [found, Option.some.injEq] at oldFound
+    rw [Option.some.injEq] at laterFound
+    subst oldFound laterFound
+    exact ⟨eff, exit⟩
+  · rw [oldFound, Option.some.injEq] at laterFound
+    subst laterFound
+    exact ⟨rfl, rfl⟩
+
+/-- A write at a position does not raise the measure when it keeps the effective balance there
+and does not raise the exit epoch. -/
+private theorem lowers_setValidatorAt {state after : BeaconState preset fork} {position : Nat}
+    {validator current : Validator} (set : state.setValidatorAt position validator = .ok after)
+    (found : state.validators.data[position]? = some current)
+    (eff : validator.effectiveBalance = current.effectiveBalance)
+    (exit : validator.exitEpoch.toNat ≤ current.exitEpoch.toNat) : Lowers state after := by
+  obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
+  refine ⟨by simp [BeaconState.putValidator], fun index old later oldFound laterFound => ?_⟩
+  rw [putValidator_getElem?] at laterFound
+  split at laterFound
+  · rename_i same
+    subst same
+    rw [found, Option.some.injEq] at oldFound
+    rw [Option.some.injEq] at laterFound
+    subst oldFound laterFound
+    exact ⟨eff, exit⟩
+  · rw [oldFound, Option.some.injEq] at laterFound
+    subst laterFound
+    exact ⟨rfl, Nat.le_refl _⟩
+
+/-- A write through an index keeps the measure when it keeps the effective balance and the exit
+epoch of the validator that it reads there. -/
+private theorem keeps_setValidator {state after : BeaconState preset fork} {index : ValidatorIndex}
+    {validator current : Validator} (set : state.setValidator index validator = .ok after)
+    (found : getValidator state index = .ok current)
+    (eff : validator.effectiveBalance = current.effectiveBalance)
+    (exit : validator.exitEpoch = current.exitEpoch) : Keeps state after :=
+  keeps_setValidatorAt (by rwa [← setValidator_eq_setValidatorAt])
+    (getValidator_eq_ok_iff.mp found) eff exit
+
+/-- The validator that the search for the smallest replaceable validator returns is in the
+registry, at the index it returns. -/
+private theorem getSmallestActiveValidatorIndex_found {validators : Array Validator}
+    {epoch : Epoch} {old : Validator} {position : Nat}
+    (chosen : PqDeposits.getSmallestActiveValidatorIndex validators epoch = some (old, position)) :
+    validators[position]? = some old := by
+  unfold PqDeposits.getSmallestActiveValidatorIndex at chosen
+  -- Every entry that the fold keeps is an entry of the registry.
+  have holds : ∀ (entries : List (Validator × Nat)) (start : Option (Validator × Nat)),
+      (∀ entry ∈ entries, validators[entry.2]? = some entry.1) →
+      (∀ entry, start = some entry → validators[entry.2]? = some entry.1) →
+      ∀ entry, entries.foldl (fun best entry =>
+          if PqDeposits.replaceable epoch entry.1 then
+            match best with
+            | none => some entry
+            | some (old, _) =>
+              if entry.1.effectiveBalance ≤ old.effectiveBalance then some entry else best
+          else best) start = some entry → validators[entry.2]? = some entry.1 := by
+    intro entries
+    induction entries with
+    | nil => intro start _ held entry done; exact held entry done
+    | cons head rest ih =>
+      intro start members held
+      rw [List.foldl_cons]
+      refine ih _ (fun entry member => members entry (List.mem_cons_of_mem _ member)) ?_
+      intro entry kept
+      have headFound := members head List.mem_cons_self
+      split at kept
+      · split at kept
+        · cases kept; exact headFound
+        · split at kept
+          · cases kept; exact headFound
+          · exact held entry kept
+      · exact held entry kept
+  exact holds _ none (fun entry member => by
+      have := List.mem_zipIdx_iff_getElem?.mp member
+      simpa using this)
+    (fun _ none' => by cases none') _ chosen
+
+/-- The move of a validator to the active set writes only its activation epochs. -/
+private theorem keeps_moveToActiveValidator {state after : BeaconState preset fork}
+    {electra : .pectra ≤ fork} {index : ValidatorIndex} {perEpoch amount forkEpoch : UInt64}
+    {epoch : Epoch}
+    (moved : PqDeposits.moveToActiveValidator perEpoch state electra index amount forkEpoch =
+      .ok (after, epoch)) : Keeps state after := by
+  simp only [PqDeposits.moveToActiveValidator, bind_ok_iff, pure, Except.pure,
+    Except.ok.injEq, Prod.mk.injEq] at moved
+  obtain ⟨_, _, ⟨_, _⟩, _, entrant, entrantOk, written, set, rfl, -⟩ := moved
+  -- The booking writes only the churn fields, so the registry is the one of the state.
+  have written := keeps_setValidator set entrantOk rfl rfl
+  exact written
+
+/-- The schedule of an entrant writes only its activation epochs. -/
+private theorem keeps_schedule {state after : BeaconState preset fork}
+    {electra : .pectra ≤ fork} {index : ValidatorIndex} {perEpoch amount forkEpoch : UInt64}
+    {path : PqDeposits.Admission} {epoch : Epoch}
+    (scheduled : PqDeposits.schedule perEpoch state electra index amount path forkEpoch =
+      .ok (after, epoch)) : Keeps state after := by
+  unfold PqDeposits.schedule at scheduled
+  obtain ⟨⟨moved, _⟩, moveOk, scheduled⟩ := bind_ok_iff.mp scheduled
+  have first := keeps_moveToActiveValidator moveOk
+  cases path with
+  | fromReserve => cases scheduled; exact first
+  | newValidator =>
+    simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
+      Prod.mk.injEq] at scheduled
+    obtain ⟨_, found, _, _, _, marked, rfl, -⟩ := scheduled
+    exact first.trans (keeps_setValidator marked found rfl rfl)
+
+/-- A replacement writes only activation epochs. -/
+private theorem keeps_replaceSmallest {state after : BeaconState preset fork}
+    {electra : .pectra ≤ fork} {index : ValidatorIndex} {perEpoch amount forkEpoch : UInt64}
+    {path : PqDeposits.Admission} {won : Bool}
+    (run : PqDeposits.replaceSmallest perEpoch state electra index amount path forkEpoch =
+      .ok (after, won)) : Keeps state after := by
+  unfold PqDeposits.replaceSmallest at run
+  split at run
+  · cases run; exact Keeps.refl _
+  split at run
+  · rename_i old position target
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
+    obtain ⟨⟨entered, _⟩, scheduled, _, set, rfl, -⟩ := run
+    have first := keeps_schedule scheduled
+    -- The replaced validator is the one of the registry at its position.
+    have found : state.validators.data[position]? = some old := by
+      unfold PqDeposits.replacementTarget at target
+      simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at target
+      obtain ⟨⟨smallest, spot⟩, chosen, picked⟩ := target
+      split at picked
+      · cases picked
+        exact getSmallestActiveValidatorIndex_found chosen
+      · cases picked
+    have inside : position < entered.validators.data.size := by
+      have := (Array.getElem?_eq_some_iff.mp found).1
+      have := first.1
+      omega
+    obtain ⟨eff, exit⟩ := first.2 position old _ found (Array.getElem?_eq_getElem inside)
+    exact first.trans (keeps_setValidatorAt set (Array.getElem?_eq_getElem inside) eff.symm
+      exit.symm)
+  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
+    obtain ⟨rfl, -⟩ := run
+    exact Keeps.refl _
+
+/-- A validator added at the end of the registry raises the measure by at most its effective
+balance. -/
+private theorem unexitedStake_push_le {state after : BeaconState preset fork} {validator : Validator}
+    (pushed : after.validators.data = state.validators.data.push validator) (epoch : Nat) :
+    unexitedStake after epoch ≤ unexitedStake state epoch + validator.effectiveBalance.toNat := by
+  unfold unexitedStake
+  rw [pushed, Array.toList_push, List.filter_append, List.map_append, List.sum_append]
+  apply Nat.add_le_add_left
+  by_cases late : epoch < validator.exitEpoch.toNat <;> simp [late]
+
+/-- The validator of a deposit has an effective balance of at most the amount. -/
+private theorem effectiveBalance_getValidatorFromDeposit_le (pubkey : Cryptography.Bls.BLSPubkey)
+    (credentials : Bytes32) (amount : Gwei) :
+    (getValidatorFromDeposit preset fork pubkey credentials amount).effectiveBalance.toNat ≤
+      amount.toNat := by
+  change (min (amount - amount % preset.EFFECTIVE_BALANCE_INCREMENT) _).toNat ≤ amount.toNat
+  rw [UInt64.min_def]
+  have mod : amount % preset.EFFECTIVE_BALANCE_INCREMENT ≤ amount := Base.Uint64.mod_le _ _
+  have sub : (amount - amount % preset.EFFECTIVE_BALANCE_INCREMENT).toNat ≤ amount.toNat :=
+    UInt64.le_iff_toNat_le.mp (UInt64.sub_le mod)
+  split
+  · exact sub
+  · rename_i notLe
+    exact Nat.le_trans (Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp notLe))) sub
+
+/-- A new validator raises the measure by at most the amount of its deposit. -/
+private theorem unexitedStake_addValidatorToRegistry_le {state after : BeaconState preset fork}
+    {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
+    (added : addValidatorToRegistry state pubkey credentials amount = .ok after) (epoch : Nat) :
+    unexitedStake after epoch ≤ unexitedStake state epoch + amount.toNat :=
+  Nat.le_trans (unexitedStake_push_le (addValidatorToRegistry_validators_eq_push added) epoch)
+    (Nat.add_le_add_left (effectiveBalance_getValidatorFromDeposit_le _ _ _) _)
+
+/-- Before PQ, a pending deposit raises the measure by at most its amount. -/
+private theorem unexitedStake_applyPendingDeposit_le {config : Config}
+    {checks : SignatureChecks} {state after : BeaconState preset fork} {deposit : PendingDeposit}
+    (computed : applyPendingDeposit config checks state deposit = .ok after) (epoch : Nat) :
+    unexitedStake after epoch ≤ unexitedStake state epoch + deposit.amount.toNat := by
+  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨-, added⟩
+  · exact Nat.le_add_right _ _
+  · rw [unexitedStake, increaseBalance_validators raised]
+    exact Nat.le_add_right _ _
+  · exact unexitedStake_addValidatorToRegistry_le added epoch
+
+/-- From PQ, a pending deposit raises the measure by at most its amount.
+
+A top-up writes a balance and may book a seat. A new key adds its validator, then books a seat
+or starts its exit at once. -/
+private theorem unexitedStake_applyPendingDepositPq_le {config : Config}
+    {checks : SignatureChecks} {state after : BeaconState preset fork} {pq : .pq ≤ fork}
+    {deposit : PendingDeposit}
+    (computed : applyPendingDepositPq config checks state pq deposit = .ok after) (epoch : Nat) :
+    unexitedStake after epoch ≤ unexitedStake state epoch + deposit.amount.toNat := by
+  unfold applyPendingDepositPq at computed
+  dsimp only at computed
+  split at computed
+  · -- A top-up credits a balance, then may book a seat, which writes activation epochs.
+    simp only [bind_ok_iff, liftAccessor_ok] at computed
+    obtain ⟨_, _, top⟩ := computed
+    unfold PqDeposits.applyTopUp at top
+    obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp top
+    have one : Keeps state credited := Keeps.of_validators (increaseBalance_validators credit)
+    obtain ⟨_, _, rest⟩ := bind_ok_iff.mp rest
+    dsimp only at rest
+    split at rest
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+      obtain ⟨_, _, _, _, ⟨_, _⟩, replace, rfl⟩ := rest
+      exact Nat.le_trans
+        (unexitedStake_le_of_lowers (one.trans (keeps_replaceSmallest replace)).lowers epoch)
+        (Nat.le_add_right _ _)
+    · cases rest
+      exact Nat.le_trans (unexitedStake_le_of_lowers one.lowers epoch) (Nat.le_add_right _ _)
+  obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp computed
+  cases creates
+  · cases rest
+    exact Nat.le_add_right _ _
+  -- A new key adds its validator with the amount.
+  simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
+  obtain ⟨index, indexed, added, add, v, read, branch⟩ := rest
+  have one := unexitedStake_addValidatorToRegistry_le add epoch
+  -- The validator read at the new index is the one just added, which has no exit epoch.
+  have far : v.exitEpoch = FAR_FUTURE_EPOCH := by
+    obtain ⟨-, position⟩ := getIndexForNewValidator_ok_iff.mp indexed
+    have pushed := addValidatorToRegistry_validators_eq_push add
+    rw [getValidator_eq_ok_iff, pushed, position, Array.getElem?_push_size,
+      Option.some.injEq] at read
+    rw [← read]
+    rfl
+  have refund {u : BeaconState preset fork} (fast : (do
+      let w ← liftAccessor (liftArith (Uint64.addChecked (getCurrentEpoch state)
+        config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
+      liftAccessor (added.setValidator index
+        { v with exitEpoch := getCurrentEpoch state, withdrawableEpoch := w })) = .ok u) :
+      unexitedStake u epoch ≤ unexitedStake state epoch + deposit.amount.toNat := by
+    simp only [bind_ok_iff, liftAccessor_ok] at fast
+    obtain ⟨_, _, set⟩ := fast
+    -- The exit at once lowers the exit epoch from `FAR_FUTURE_EPOCH`.
+    rw [setValidator_eq_setValidatorAt] at set
+    have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+    have below := (getCurrentEpoch state).toNat_lt
+    have lowered := lowers_setValidatorAt set (getValidator_eq_ok_iff.mp read) rfl (by
+      show (getCurrentEpoch state).toNat ≤ v.exitEpoch.toNat
+      rw [far, farNat]
+      omega)
+    exact Nat.le_trans (unexitedStake_le_of_lowers lowered epoch) one
+  split at branch
+  · simp only [bind_ok_iff, liftAccessor_ok] at branch
+    obtain ⟨_, _, ⟨_, won⟩, replace, finish⟩ := branch
+    cases won
+    · exact refund finish
+    cases finish
+    -- The registration of the key writes no validator.
+    exact Nat.le_trans (unexitedStake_le_of_lowers (keeps_replaceSmallest replace).lowers epoch) one
+  · exact refund branch
+
 /-- The pending deposits of an epoch raise the stake that has not exited by at most the amounts of
 the deposits that they apply, which are some of the deposits of the queue, in order. -/
 theorem unexitedStake_processPendingDepositsAtFork_le {config : Config}
@@ -135,7 +485,27 @@ theorem unexitedStake_processPendingDepositsAtFork_le {config : Config}
     ∃ applied : List PendingDeposit, applied.Sublist (state.pendingDeposits electra).data.toList ∧
       unexitedStake after epoch ≤
         unexitedStake state epoch + (applied.map (·.amount.toNat)).sum := by
-  sorry
+  -- A pass with an applicator that raises the measure by at most each amount.
+  have pass : ∀ {applyOne : BeaconState preset fork → PendingDeposit →
+      Except TransitionError (BeaconState preset fork)},
+      (∀ s d t, applyOne s d = .ok t → unexitedStake t epoch ≤ unexitedStake s epoch +
+        d.amount.toNat) →
+      processPendingDeposits config checks state electra applyOne = .ok after →
+      ∃ applied : List PendingDeposit,
+        applied.Sublist (state.pendingDeposits electra).data.toList ∧
+          unexitedStake after epoch ≤
+            unexitedStake state epoch + (applied.map (·.amount.toNat)).sum := by
+    intro applyOne step done
+    obtain ⟨run, rfl⟩ := processPendingDeposits_applied done
+    refine ⟨run.applied, ?_, ?_⟩
+    · rw [run.split]
+      exact run.appliedSublist.trans (List.sublist_append_left _ _)
+    · exact foldlM_ok_le_add_sum (fun s => unexitedStake s epoch) (·.amount.toNat) step
+        run.applies
+  unfold processPendingDepositsAtFork at computed
+  split at computed
+  · exact pass (fun _ _ _ ok => unexitedStake_applyPendingDepositPq_le ok epoch) computed
+  · exact pass (fun _ _ _ ok => unexitedStake_applyPendingDeposit_le ok epoch) computed
 
 /-- Two registries of the same size whose validators have the same exit epoch at each index. -/
 private def SameExits {fork' : Fork} (state : BeaconState preset fork)
