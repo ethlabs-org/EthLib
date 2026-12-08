@@ -671,6 +671,7 @@ On unit 2 (Pari `06c5e4e75`, `c2941ba62`), these take `fork < .pq` as temporary 
 - `block_balances`, refuted at PQ as above.
 - `Run.withdrawableKept_of_same_epoch`: the same reserve exit would turn an assigned withdrawable epoch 10 into 6 within one epoch. The checked control is for the parent payload. A checked counterexample to the run theorem still needs a same-epoch `Step.block` with `applySignedBlock … true = .ok`.
 - `Run.balanceCorrections_of_same_epoch`: a proof-route guard. The reserve-exit control does not contradict the numbers. The proof needs the PQ curve or a proved dominating reward bound, zero sync reward without a sync read, and exception-aware eligibility transport.
+  `BlockCredits.Reads` now reads `getBaseRewardTotal`, `Kept` and `Steady` carry `ReserveShapeKept`, and `block_balances` gives zero sync reward and share at PQ (Pari `22c3c79c7`, [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7514459746)); the guard stays until the tally also uses the reserve-exit exception and prices its budget from that total.
 - `Credited.potential` (internal to `BlockCredits`) holds only under `fork < .pq`, as a proof-route guard: it reads the active total through `Kept.reads`. `processOperations_floor` keeps its statement at every fork, since it never reads that field (Pari `c2941ba62`).
 
 Their readers:
