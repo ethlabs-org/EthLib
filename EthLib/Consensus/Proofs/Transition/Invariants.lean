@@ -15,6 +15,7 @@ public import EthLib.Consensus.Proofs.Transition.Requests
 public import EthLib.Consensus.Proofs.Transition.StateTransition
 public import EthLib.Consensus.Proofs.Transition.SyncAggregate
 public import EthLib.Consensus.Proofs.Transition.MarksKept
+public import EthLib.Consensus.Proofs.Transition.AttesterRecordsEpoch
 import EthLib.Base.Proofs.FilterM
 
 /-!
@@ -2947,6 +2948,20 @@ theorem marksKept_processBlock {block : BeaconBlock preset fork}
       exact MarksKept.refl _
   exact head.trans <| (marksKept_processOperations operatedOk).trans tail
 
+/-- A block leaves no activated validator unactivated. -/
+theorem activationKept_processBlock {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state block = .ok after) :
+    ActivationKept state after := fun i v found =>
+  let ⟨w, read, same, _⟩ := marksKept_processBlock computed i v found
+  ⟨w, read, fun far => same ▸ far⟩
+
+/-- From PQ, a block keeps the records unique and following activation. -/
+theorem RecordsKept.of_processBlock {block : BeaconBlock preset fork} {pq : .pq ≤ fork}
+    (holds : RecordsKept state pq)
+    (computed : processBlock config checks engine state block = .ok after) :
+    RecordsKept after pq :=
+  holds.of_same (attesterRecords_processBlock computed) (activationKept_processBlock computed)
+
 /-! ## Relations through the steps of an epoch -/
 
 /-- Joining the activation queue keeps the validator, or sets its activation eligibility epoch. -/
@@ -3796,9 +3811,19 @@ structure Invariant (state : BeaconState preset fork) : Prop where
   partialWithdrawalsInside : PartialWithdrawalsInside state
   -- Each position of the registry fits a 64-bit validator index.
   registryIndexable : state.RegistryIndexable
+  -- From PQ, the attester records are unique and follow the activations of their validators.
+  records : ∀ pq, RecordsKept state pq
 
-theorem Frame.invariant (frame : Frame state after) (holds : Invariant state) :
-    Invariant after where
+/-- A frame keeps the current justified epoch at most the previous epoch. -/
+theorem Frame.justifiedSettled (frame : Frame state after) (settled : JustifiedSettled state) :
+    JustifiedSettled after := by
+  unfold JustifiedSettled getPreviousEpoch getCurrentEpoch at settled ⊢
+  rw [frame.currentJustified, frame.slot]
+  exact settled
+
+/-- A frame keeps the invariant, given the records after it. -/
+theorem Frame.invariant (frame : Frame state after) (holds : Invariant state)
+    (records : ∀ pq, RecordsKept after pq) : Invariant after where
   balancesMatch := frame.balancesMatch holds.balancesMatch
   exitsOrdered := frame.exitsOrdered holds.exitsOrdered
   ordered := by
@@ -3806,16 +3831,13 @@ theorem Frame.invariant (frame : Frame state after) (holds : Invariant state) :
     unfold CheckpointsOrdered at this ⊢
     rw [frame.finalized, frame.previousJustified, frame.currentJustified]
     exact this
-  settled := by
-    have := holds.settled
-    unfold JustifiedSettled getPreviousEpoch getCurrentEpoch at this ⊢
-    rw [frame.currentJustified, frame.slot]
-    exact this
+  settled := frame.justifiedSettled holds.settled
   aligned maxAligned := frame.aligned maxAligned (holds.aligned maxAligned)
   sweepStartInside := frame.sweepStartInside holds.sweepStartInside
   builderSweepStartInside := frame.builderSweepStartInside holds.builderSweepStartInside
   partialWithdrawalsInside := frame.partialWithdrawalsInside holds.partialWithdrawalsInside
   registryIndexable := frame.registryIndexable holds.registryIndexable
+  records := records
 
 /-- Justification and finalization keep the checkpoints in order, and the finalized epoch rises.
 
@@ -3956,9 +3978,12 @@ The next slot starts the next epoch, whose previous epoch is that one. -/
 theorem advanceSlot_invariant (holds : Invariant state)
     (computed : advanceSlot config checks state = .ok after) :
     Invariant after ∧ state.finalizedCheckpoint.epoch ≤ after.finalizedCheckpoint.epoch := by
+  have records := fun pq => RecordsKept.of_advanceSlot pq (holds.records pq)
+    holds.registryIndexable computed
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
   have cachedFrame := frame_processSlot run.cachedOk
-  have cachedHolds := cachedFrame.invariant holds
+  have cachedHolds := cachedFrame.invariant holds fun pq =>
+    (holds.records pq).of_processSlot run.cachedOk
   have stateEpoch := getCurrentEpoch_toNat state
   obtain ⟨boundary, epochedOk⟩ | ⟨notBoundary, same⟩ := epochIfLast_cases run.epochedOk
   · obtain ⟨_, balancesMatch, exitsOrdered, ordered, finalized, current⟩ :=
@@ -3972,7 +3997,7 @@ theorem advanceSlot_invariant (holds : Invariant state)
       processEpoch_partialWithdrawalsInside cachedHolds.partialWithdrawalsInside epochedOk
     have indexable := processEpoch_registryIndexable cachedHolds.registryIndexable epochedOk
     refine ⟨⟨balancesMatch, exitsOrdered, ordered, ?_, whole, inside, builderInside,
-      partialsInside, indexable⟩, ?_⟩
+      partialsInside, indexable, records⟩, ?_⟩
     · have current' := UInt64.le_iff_toNat_le.mp current
       rw [getCurrentEpoch_toNat, cachedFrame.slot] at current'
       unfold JustifiedSettled
@@ -3981,11 +4006,11 @@ theorem advanceSlot_invariant (holds : Invariant state)
       omega
     · rw [← cachedFrame.finalized]
       exact finalized
-  · rw [AdvanceSlotRun.result, same]
+  · rw [AdvanceSlotRun.result, same] at records ⊢
     have step := nextSlot_epoch_of_inside run.next_toNat notBoundary
     refine ⟨⟨cachedHolds.balancesMatch, cachedHolds.exitsOrdered, cachedHolds.ordered, ?_,
       cachedHolds.aligned, cachedHolds.sweepStartInside, cachedHolds.builderSweepStartInside,
-      cachedHolds.partialWithdrawalsInside, cachedHolds.registryIndexable⟩, ?_⟩
+      cachedHolds.partialWithdrawalsInside, cachedHolds.registryIndexable, records⟩, ?_⟩
     · have settled := UInt64.le_iff_toNat_le.mp holds.settled
       rw [getPreviousEpoch_toNat, getCurrentEpoch_toNat] at settled
       unfold JustifiedSettled
@@ -4051,7 +4076,8 @@ theorem stateTransition_invariant
   obtain ⟨run, rfl⟩ := stateTransition_steps computed
   obtain ⟨advancedHolds, finalized⟩ := processSlots_invariant holds run.advancedOk
   have frame := frame_processBlock run.processedOk
-  refine ⟨frame.invariant advancedHolds, ?_⟩
+  refine ⟨frame.invariant advancedHolds fun pq =>
+    (advancedHolds.records pq).of_processBlock run.processedOk, ?_⟩
   rw [frame.finalized]
   exact finalized
 

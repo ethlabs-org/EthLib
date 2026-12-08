@@ -561,11 +561,13 @@ theorem getAttestingIndices_eq_of_eq {other : BeaconState preset fork}
     (same.getActiveValidatorIndicesChecked_eq Iff.rfl fun _ pq' => records pq')
     (by unfold getSeed getRandaoMix; rw [mixes])
 
-/-- At every fork, two states agree on the attesters of an attestation, when two facts hold.
+/-- At every fork, two states agree on the attesters of an attestation, when three facts hold.
 
 They agree on membership in the active indices of the epoch of its slot.
 
 Their RANDAO mixes differ at most at one position, of that epoch or of the next one.
+
+From PQ they have the same attester records.
 
 There must be more than `MIN_SEED_LOOKAHEAD + 2` epochs of mixes. -/
 theorem getAttestingIndices_eq_of_forkActiveAt {other : BeaconState preset fork}
