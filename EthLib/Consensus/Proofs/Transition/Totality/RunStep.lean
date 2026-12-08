@@ -127,6 +127,10 @@ structure RunConditions (preset : Preset) (config : Config) (start : RunStart)
   /-- The last epoch plus the lookahead and the buffers of mixes and slashings fits in 64 bits. -/
   epochRoom : lastEpoch + preset.MIN_SEED_LOOKAHEAD.toNat + 1 +
     preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat < 2 ^ 64
+  /-- The run ends before the PQ fork epoch.
+
+  Here no upgrade from Heze is specified, so a run must not reach PQ. -/
+  beforePq : lastEpoch < config.PQ_FORK_EPOCH.toNat
 
 /-! ## The facts that the conditions and the bounds give on a state of the run -/
 
@@ -676,6 +680,13 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
         Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ sizeLe))
           loadRoom.2.2⟩, by omega⟩
   | glamsterdam => exact draws
+  | hegota =>
+    -- The upgrade from Heze is due only at the PQ fork epoch, after the last epoch of the run.
+    have beforePq := conditions.beforePq
+    simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true, beq_iff_eq] at due
+    have epochNat := congrArg UInt64.toNat due.2
+    change (getCurrentEpoch pre).toNat = _ at epochNat
+    omega
   | _ => simp [upgradeDue, Config.nextFork] at due
 
 /-- The bounds at the start of a run on mainnet, from a given epoch. -/
@@ -776,6 +787,10 @@ theorem runConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40)
         Preset.mainnet.EPOCHS_PER_HISTORICAL_VECTOR.toNat +
           Preset.mainnet.EPOCHS_PER_SLASHINGS_VECTOR.toNat < 2 ^ 64
       rw [a, d, e]
+      omega
+    beforePq := by
+      have far : Config.mainnet.PQ_FORK_EPOCH.toNat = 2 ^ 64 - 1 := by decide
+      rw [far]
       omega }
 
 end EthLib.Consensus

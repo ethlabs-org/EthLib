@@ -39,7 +39,8 @@ private theorem upgradeNext_builders_size {pre : ForkedBeaconState preset}
     obtain ⟨_, upgraded, rfl⟩ := computed
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     rfl
-  case hegota =>
+  -- Neither Heze nor PQ has a next fork here, so their upgrade fails.
+  case hegota | pq =>
     simp only [upgradeNext] at computed
     cases computed
   all_goals
