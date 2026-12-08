@@ -364,7 +364,7 @@ private theorem ages_operationsInput {config : Config} {checks : SignatureChecks
     (started : OperationsInput config checks engine state block input) (before : fork < .pq) :
     Ages state input :=
   started.step_of Ages (fun _ => Ages.of_validators rfl) Ages.trans
-    (fun _ paid => ⟨(livesBut_processParentExecutionPayload paid).lives before,
+    (fun _ paid => ⟨lives_processParentExecutionPayload before paid,
       registryLifecycle_processParentExecutionPayload before paid,
       .of_frame (frame_processParentExecutionPayload paid).toFrame⟩)
     (fun headed => Ages.of_validators (by
