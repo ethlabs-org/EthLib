@@ -1161,6 +1161,15 @@ From PQ, `process_pending_consolidations` runs `increase_frozen_effective_balanc
 Controls: `review/pq-unit3-requests/FrozenRaiseControl.lean`, constructed states: a target goes from 32 to 33 ETH and the effective sum from 33 to 34 ETH; a target at `2^64 − 1` overflows.
 [Rulings](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7521767818); [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7521850096).
 
+### Flags across the PQ upgrade
+
+The five temporary `fork < .pq` cuts on the flags theorems are gone: `FlagsActive.of_advanceSlot`, `of_upgradeNext`, `of_processUpgrades`, `ChainStep.flagsActive` and `flagsActive_of_chainSteps` hold at every fork.
+The two upgrade lemmas take, from PQ only, `fresh`: no current flag is set and the epoch is at least 1. Each part has a case where the upgrade breaks the statement without it, on a non-reserve validator (with BLS credentials): an exit capped at `E` while a current flag stays set, and at epoch 0, where the previous epoch is `E` and a previous flag stays set. These cases are source-level.
+`ChainStep` proves `fresh` itself, since a due upgrade sits at the first slot of an epoch of at least 1, so the chain theorems take no new premise.
+`FlagsAttesting`'s chain forms take `Invariant`, because follow-activation alone does not carry along a run; `processEpoch_attesting` keeps the attesting set over the epochs a run reads, under record uniqueness and follow-activation.
+The arbitrary-state partial-upgrade API (`FlagsActiveExcept`, `HandedOver`, `SlotExcepted`, `PqDeactivated`, `PqExitCapped`) is retired; the upgrade still caps exits.
+Lane L8 (Pari), `work/pari/pq-unit3-flags` `812f68810` ([forms](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7519236845), [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7523148070)).
+
 ### Attester records in the run invariant
 
 `Invariant` carries `records : ∀ pq, RecordsKept state pq`: the attester records are unique, and follow activation (a validator with activation `FAR` has only records whose start and end are `FAR`, and each record names an index inside the registry).
