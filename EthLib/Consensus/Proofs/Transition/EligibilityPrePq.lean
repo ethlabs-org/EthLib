@@ -287,9 +287,15 @@ private theorem activatedEligible_stage_prePq (before : fork < .pq) {k : EpochSt
     refine processEffectiveBalanceUpdates_induction ActivatedEligible ?_ h edge
     intro _ _ _ prior update
     simp only [updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at update
-    obtain ⟨v, found, _, _, effectiveBalance, _, set⟩ := update
-    exact qSetValidatorAt (w := { v with effectiveBalance })
-      (getValidatorAt_eq_ok_iff.mp found) set (assignedEligible_of_marks rfl rfl) prior
+    obtain ⟨v, found, _, _, rest⟩ := update
+    -- The cap is read at the fork; either way only the effective balance is written.
+    split at rest
+    all_goals
+      obtain ⟨_, _, rest⟩ := bind_ok_iff.mp rest
+      obtain ⟨effectiveBalance, _, set⟩ := bind_ok_iff.mp rest
+      exact qSetValidatorAt (w := { v with effectiveBalance })
+        (getValidatorAt_eq_ok_iff.mp found) (liftAccessor_ok.mp set)
+        (assignedEligible_of_marks rfl rfl) prior
   case slashingsReset => obtain ⟨_, _, _, _, rfl⟩ := processSlashingsReset_eq edge; exact h
   case randaoReset =>
     obtain ⟨_, _, _, _, _, _, rfl⟩ := processRandaoMixesReset_eq edge; exact h
@@ -312,7 +318,14 @@ private theorem activatedEligible_stage_prePq (before : fork < .pq) {k : EpochSt
     · subst edge; exact h
   case pendingConsolidations =>
     split at edge
-    · exact qOfData (congrArg (·.data) (processPendingConsolidations_kept edge).1) h
+    · -- The pass writes only effective balances.
+      intro i w read
+      have same := (processPendingConsolidations_kept edge).1.2.2 i
+      rw [read, Option.map_some] at same
+      obtain ⟨v, earlier, eq⟩ := Option.map_eq_some_iff.mp same.symm
+      have act := congrArg Validator.activationEpoch eq
+      have elig := congrArg Validator.activationEligibilityEpoch eq
+      exact assignedEligible_of_marks act.symm elig.symm (h i v earlier)
     · subst edge; exact h
   case payments =>
     split at edge
@@ -518,9 +531,26 @@ private theorem activatedEligible_upgradeToElectra {pre : BeaconState preset .de
     · cases step; exact prior
   · cases step; exact prior
 
-/-- Every upgrade keeps Q, with no premise, including the upgrade to PQ. -/
+/-- Under the invariant the finalized epoch is at most the previous epoch, so below FAR. -/
+private theorem finalized_ne_far {state : BeaconState preset fork} (holds : Invariant state) :
+    state.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH := by
+  intro far
+  have le := UInt64.le_trans (UInt64.le_trans holds.ordered.1 holds.ordered.2) holds.settled
+  rw [far, UInt64.le_iff_toNat_le] at le
+  have value : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  have current := (getCurrentEpoch state).toNat_lt
+  unfold getPreviousEpoch at le
+  rw [toNat_saturatingSub, value] at le
+  have one : (1 : UInt64).toNat = 1 := rfl
+  omega
+
+/-- Under the invariant, every upgrade keeps Q, including the upgrade to PQ.
+
+The upgrade to PQ activates registered validators whose eligibility epoch is at most the
+finalized epoch, which the invariant keeps below `FAR_FUTURE_EPOCH`. -/
 theorem activatedEligible_upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (holds : Invariant pre.state)
     (computed : upgradeNext config checks pre = .ok post) :
     ActivatedEligible pre.state → ActivatedEligible post.val.state := by
   intro held
@@ -554,7 +584,7 @@ theorem activatedEligible_upgradeNext {pre : ForkedBeaconState preset}
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    exact activatedEligible_upgradeToPq upgraded held
+    exact activatedEligible_upgradeToPq (finalized_ne_far holds) upgraded held
   all_goals
     simp only [upgradeNext] at computed
     cases computed
@@ -589,10 +619,13 @@ theorem Step.activatedEligible_of_prePq {x y : ForkedBeaconState preset}
   cases step with
   | slot ok =>
     obtain ⟨advanced, slot, upgrades⟩ := bind_ok_iff.mp ok
-    exact processUpgrades_induction (forked := ⟨_, advanced⟩)
-      (property := fun z => ActivatedEligible z.state)
-      (fun earlier upgraded => activatedEligible_upgradeNext upgraded earlier)
-      (activatedEligible_advanceSlot_prePq before holds slot held) upgrades
+    -- Each upgrade keeps the invariant, which keeps the finalized epoch below FAR.
+    exact (processUpgrades_induction (forked := ⟨_, advanced⟩)
+      (property := fun z => Invariant z.state ∧ ActivatedEligible z.state)
+      (fun earlier upgraded => ⟨(upgradeNext_invariant earlier.1 upgraded).1,
+        activatedEligible_upgradeNext earlier.1 upgraded earlier.2⟩)
+      ⟨(advanceSlot_invariant holds slot).1,
+        activatedEligible_advanceSlot_prePq before holds slot held⟩ upgrades).2
   | block _ _ _ applied =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps applied
     exact activatedEligible_processBlock_any blockRun.processedOk held
@@ -661,8 +694,7 @@ theorem updateRegistryEntryElectra_breaks_of_finalized_far (electra : .pectra �
   have notActive : isActiveValidatorAtFork fork v (getCurrentEpoch s) = false := by
     have bound := (getCurrentEpoch s).toNat_lt
     have exitBound := v.exitEpoch.toNat_lt
-    have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
-    simp only [isActiveValidatorAtFork, notPq, ↓reduceIte]
+    simp only [isActiveValidatorAtFork]
     simp only [isActiveValidator, fresh, Bool.and_eq_false_iff, decide_eq_false_iff_not,
       UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt]
     change ¬ 2 ^ 64 - 1 ≤ (getCurrentEpoch s).toNat ∨
