@@ -950,6 +950,8 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
   `CapStep.upgrade` takes `t.val.fork = .pq → currentEpoch = PQ_FORK_EPOCH`, since a bare `upgradeNext` does not check the epoch.
   `processUpgrades` calls `upgradeNext` only when `upgradeDue` holds, which fixes that epoch, so run-level readers prove the premise.
 - `Run.departure_charge_exit`, `Run.departure_charge_of_assigned` and `Run.departure_baseline` take the same exception.
+- `Run.exitWithdrawableOrder` keeps its statement at every fork: each PQ exit write keeps exit ≤ withdrawable.
+  `ChainHolds` and `RunHolds` carry it as a field, read by the top-up bypass argument.
 - `ChainStep.exit_assigned_activated` concludes `activation ≤ current ∨ (.pq ≤ fork ∧ (PqUnqueuedExit config w ∨ v.activationEpoch = FAR))`.
   The last case states that the validator before the reserve exit was never activated; proving the exception about the validator after the block needs a frame over the later block steps, which is open.
 - The `CapStep` companions `AssignedPartials`, `UnassignedEligibleBalance` and `ScheduledFree` take `f < .pq`; every reader is before Gloas.
@@ -1084,7 +1086,7 @@ It cannot be derived from deposit inflow and issuance as stated: a consolidation
 A per-epoch, per-validator hysteresis term would be true but vacuous, about 1.4M ETH of lift per epoch on today's registry.
 A single band per validator is also too small: a frozen-cap reserve validator at 64 ETH rises 32 ETH in one update (`thaw_step`), and a repeatable cycle gains 1 ETH for 0.52 ETH of inflow (`oscillation_cycle`).
 So the bound charges the start registry's gaps between balance and effective balance plus one band per validator, and a constant multiple of inflow.
-The constant, 5 from reading the source, is the open item until a kernel check and the amortisation lemma prove it; on mainnet the charge is about 1.74M ETH a year, against a steady reserve term of 1.68M.
+The constant is `HYSTERESIS_UPWARD_MULTIPLIER / (HYSTERESIS_UPWARD_MULTIPLIER − HYSTERESIS_QUOTIENT)`, 5 on mainnet; a kernel control reaches 3.99999997 against its supremum of 4, and the amortisation lemma that proves it is the open item; on mainnet the charge is about 1.74M ETH a year, against a steady reserve term of 1.68M.
 A consolidation-pairing invariant and that amortisation lemma, in progress, replace the field ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508893015)).
 The cursor input waits on `blockChargeAt`: with the uncapped block charge, the left side of the domination condition is about 249 times the exit step at a budget of 2^57.
 The witness theorems discharge both from their runs' fork bound ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508223658)).
