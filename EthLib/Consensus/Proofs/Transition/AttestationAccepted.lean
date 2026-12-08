@@ -736,6 +736,8 @@ theorem processAttestation_exists_ok {budget scoreBound : Nat}
     (participation : ParticipationMatches state)
     -- The budget plus 64 times the base reward ceiling for each validator must fit in 64 bits.
     (room : budget + state.validators.data.size * (64 * preset.baseRewardCeiling) < 2 ^ 64)
+    -- At PQ the reserve plus the floored active balance must fit the reward denominator.
+    (pqRoom : .pq ≤ fork → BaseRewardRoom config state)
     -- The target is the current or the previous epoch of the state.
     (recent : attestation.data.target.epoch = getPreviousEpoch state ∨
       attestation.data.target.epoch = getCurrentEpoch state)
@@ -833,10 +835,14 @@ theorem processAttestation_exists_ok {budget scoreBound : Nat}
   have counted := Nat.mul_le_mul_right (64 * preset.baseRewardCeiling)
     (length_le_of_toNat_nodup distinct inside)
   obtain ⟨proposerIndex, proposerOk, proposerInside⟩ := proposer
-  -- The budget bounds the effective balances, so the total active balance is read.
   have budgetLt : budget < 2 ^ 64 := by omega
-  obtain ⟨total, totalOk, low, -⟩ := getTotalActiveBalance_exists_ok holds.within
-    (Nat.lt_of_le_of_lt holds.effectiveBalanceSum_le budgetLt)
+  have summed := Nat.lt_of_le_of_lt holds.effectiveBalanceSum_le budgetLt
+  obtain ⟨total, totalOk, low⟩ : ∃ total, getBaseRewardTotal config state = .ok total ∧
+      preset.EFFECTIVE_BALANCE_INCREMENT ≤ total := by
+    by_cases pq : .pq ≤ fork
+    · exact (getBaseRewardTotal_ok_iff_room pq holds.within summed).mpr (pqRoom pq)
+    · obtain ⟨total, ok, low, -⟩ := getTotalActiveBalance_exists_ok holds.within summed
+      exact ⟨total, (getBaseRewardTotal_of_lt_pq (Nat.lt_of_not_le pq)).trans ok, low⟩
   -- One validator makes the room bound the ceiling of a base reward.
   have ceilingLe : 64 * preset.baseRewardCeiling ≤
       state.validators.data.size * (64 * preset.baseRewardCeiling) :=

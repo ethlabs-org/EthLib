@@ -278,7 +278,8 @@ theorem computeNewStateRoot_eq_ok_iff {config : Config} {checks : SignatureCheck
     {engine : ExecutionEngine preset fork} {state : BeaconState preset fork}
     {block : BeaconBlock preset fork} {root : Root} :
     computeNewStateRoot config checks engine state block = .ok root ↔
-      ∃ post, stateTransition config checks engine state ⟨block, Vector.replicate 96 0⟩ false =
+      ∃ post, stateTransition config checks engine state
+        ⟨block, fun _ => Vector.replicate 96 0, fun _ => Vector.replicate _ 0⟩ false =
         .ok post ∧ SszType.hashTreeRoot post = .ok root := by
   unfold computeNewStateRoot
   simp only [bind_ok_iff, mapError_ok_iff]
@@ -301,18 +302,19 @@ theorem stateTransition_of_computeNewStateRoot {config : Config} {checks : Signa
     {engine : ExecutionEngine preset fork} {state : BeaconState preset fork}
     {block : BeaconBlock preset fork} {root : Root}
     (computed : computeNewStateRoot config checks engine state block = .ok root)
-    {signature : BLSSignature}
+    {signature : Until .pq fork BLSSignature} {xmssSignature : Since .pq fork XMSSSignature}
     (signed : ∀ slotted, processSlots config checks state block.slot = .ok slotted →
       verifyBlockSignature config checks slotted
-        ⟨{ block with stateRoot := root }, signature⟩ = .ok true) :
+        ⟨{ block with stateRoot := root }, signature, xmssSignature⟩ = .ok true) :
     ∃ post, stateTransition config checks engine state
-        ⟨{ block with stateRoot := root }, signature⟩ = .ok post ∧
+        ⟨{ block with stateRoot := root }, signature, xmssSignature⟩ = .ok post ∧
       SszType.hashTreeRoot post = .ok root := by
   obtain ⟨post, transitioned, rooted⟩ := computeNewStateRoot_eq_ok_iff.mp computed
   obtain ⟨run, rfl⟩ := stateTransition_steps transitioned
   -- The block with the new root runs as the block without it, and it then passes both checks.
   exact ⟨run.result, stateTransition_eq_result
-    (signed := ⟨{ block with stateRoot := root }, signature⟩) (validateResult := true)
+    (signed := ⟨{ block with stateRoot := root }, signature, xmssSignature⟩)
+    (validateResult := true)
     { advanced := run.advanced
       advancedOk := run.advancedOk
       signatureOk := fun _ => signed run.advanced run.advancedOk
@@ -362,19 +364,19 @@ The signature is the aggregate of their signatures in that order, and the data i
 
 That signature is not the point at infinity.
 -/
-theorem computeOnChainAggregate_spec {electra : .pectra ≤ fork}
+theorem computeOnChainAggregate_spec {electra : .pectra ≤ fork ∧ fork < .pq}
     {networkAggregates : List (Attestation preset fork)} {attestation : Attestation preset fork}
     (joined : computeOnChainAggregate electra networkAggregates = .ok (some attestation)) :
     ∃ ordered : List (CommitteeIndex × Attestation preset fork),
       (ordered.map (·.2)).Perm networkAggregates ∧
       ordered.Pairwise (fun a b => a.1 ≤ b.1) ∧
       (∀ keyed ∈ ordered,
-        (getCommitteeIndices (keyed.2.committeeBits electra)).head? = some keyed.1) ∧
+        (getCommitteeIndices (keyed.2.committeeBits electra.1)).head? = some keyed.1) ∧
       attestation.aggregationBits.bits =
         (ordered.map (·.2.aggregationBits.bits)).foldl (· ++ ·) #[] ∧
-      Signatures.aggregate (ordered.map fun entry => entry.2.signature).toArray =
-        .ok attestation.signature ∧
-      attestation.signature ≠ Signatures.G2_POINT_AT_INFINITY ∧
+      Signatures.aggregate (ordered.map fun entry => entry.2.signature.bls electra.2).toArray =
+        .ok (attestation.signature.bls electra.2) ∧
+      attestation.signature.bls electra.2 ≠ Signatures.G2_POINT_AT_INFINITY ∧
       ∃ first, ordered.head? = some first ∧ attestation.data = first.2.data := by
   unfold computeOnChainAggregate at joined
   obtain ⟨keyed, keyedOk, joined⟩ := bind_ok_iff.mp joined
@@ -406,7 +408,8 @@ theorem computeOnChainAggregate_spec {electra : .pectra ≤ fork}
         subst joined
         obtain ⟨aggregated, apart⟩ :=
           blsAggregateSignatures_eq_ok_some_iff.mp (mapError_ok_iff.mp signed)
-        exact ⟨rfl, aggregated, apart, first, headed, rfl⟩
+        simp only [AttestationSignature.bls_ofBls]
+        exact ⟨trivial, aggregated, apart, first, headed, rfl⟩
       · simp [throw, throwThe, MonadExceptOf.throw] at joined
     · simp [throw, throwThe, MonadExceptOf.throw] at joined
 
@@ -415,13 +418,13 @@ theorem computeOnChainAggregate_spec {electra : .pectra ≤ fork}
 There is then an order of the aggregates, sorted by their first committee.
 
 Their signatures in that order aggregate to the point at infinity. -/
-theorem computeOnChainAggregate_eq_ok_none {electra : .pectra ≤ fork}
+theorem computeOnChainAggregate_eq_ok_none {electra : .pectra ≤ fork ∧ fork < .pq}
     {networkAggregates : List (Attestation preset fork)}
     (joined : computeOnChainAggregate electra networkAggregates = .ok none) :
     ∃ ordered : List (CommitteeIndex × Attestation preset fork),
       (ordered.map (·.2)).Perm networkAggregates ∧
       ordered.Pairwise (fun a b => a.1 ≤ b.1) ∧
-      Signatures.aggregate (ordered.map fun entry => entry.2.signature).toArray =
+      Signatures.aggregate (ordered.map fun entry => entry.2.signature.bls electra.2).toArray =
         .ok Signatures.G2_POINT_AT_INFINITY := by
   unfold computeOnChainAggregate at joined
   obtain ⟨keyed, keyedOk, joined⟩ := bind_ok_iff.mp joined
@@ -448,13 +451,13 @@ theorem computeOnChainAggregate_eq_ok_none {electra : .pectra ≤ fork}
 /-- The committee bits of the on-chain aggregate mark the committees of the network aggregates.
 
 A bit is set exactly when it is the first committee bit set by some network aggregate. -/
-theorem committeeBits_computeOnChainAggregate {electra : .pectra ≤ fork}
+theorem committeeBits_computeOnChainAggregate {electra : .pectra ≤ fork ∧ fork < .pq}
     {networkAggregates : List (Attestation preset fork)} {attestation : Attestation preset fork}
     (joined : computeOnChainAggregate electra networkAggregates = .ok (some attestation))
     (index : Fin preset.MAX_COMMITTEES_PER_SLOT.toNat) :
-    (attestation.committeeBits electra).bits[index] = true ↔
+    (attestation.committeeBits electra.1).bits[index] = true ↔
       ∃ aggregate ∈ networkAggregates,
-        (getCommitteeIndices (aggregate.committeeBits electra)).head? =
+        (getCommitteeIndices (aggregate.committeeBits electra.1)).head? =
           some index.val.toUInt64 := by
   unfold computeOnChainAggregate at joined
   obtain ⟨keyed, keyedOk, joined⟩ := bind_ok_iff.mp joined

@@ -222,7 +222,7 @@ private theorem validatorIndexOfPubkey_exists {state : BeaconState preset fork}
     have := Array.findIdx?_eq_none_iff.mp missing validator (by simpa using member)
     simp [keyed] at this
 
-/-- From Altair, an empty sync aggregate with the signature of the point at infinity passes.
+/-- From Altair to Heze, an empty sync aggregate with the point at infinity as signature passes.
 
 The state must hold the root of the slot before its own, and the reward must have a value.
 
@@ -230,7 +230,7 @@ Each key of the sync committee must be the key of a validator of the registry.
 
 The registry must be within its limit, with one balance for each validator. -/
 private theorem processSyncAggregate_none [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
-    {config : Config} {state : BeaconState preset fork} (altair : .altair ≤ fork)
+    {config : Config} {state : BeaconState preset fork} (altair : .altair ≤ fork ∧ fork < .pq)
     {aggregate : SyncAggregate preset}
     (none : ∀ bit ∈ aggregate.syncCommitteeBits.bits.toList, bit = false)
     (infinity : aggregate.syncCommitteeSignature = Signatures.G2_POINT_AT_INFINITY)

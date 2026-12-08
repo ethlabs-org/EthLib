@@ -85,11 +85,12 @@ theorem lt_of_mem_getCommitteeIndices_constructAggregateOfSingleAttestations
     {index : CommitteeIndex} {slot : Slot} {headRoot : Root} {headSlot : Slot}
     {committeeIndex : CommitteeIndex} {payloadStatus : PayloadStatus} {data : AttestationData}
     {singles : List SingleAttestation} {aggregate : Attestation preset fork}
+    {before : fork < .pq}
     (assigned :
       getCommitteeAssignment dutyState epoch validatorIndex = .ok (some (committee, index, slot)))
     (atSlot : state.slot = slot)
     (made : getAttestationData state headRoot headSlot committeeIndex payloadStatus = .ok data)
-    (built : constructAggregateOfSingleAttestations aggregateState data index singles =
+    (built : constructAggregateOfSingleAttestations aggregateState before data index singles =
       .ok aggregate) :
     aggregate.data.target.epoch = epoch ∧
       ∀ named ∈ getCommitteeIndices (aggregate.committeeBits electra),
