@@ -1030,6 +1030,12 @@ Before PQ, `ActivationExitOrder` makes this the same value, so readers change by
 A replaced signer with activation 3, eligibility 5 and exit `FAR` is assigned in the window at epoch 10 but not counted by the fork-aware `activeCount`, so the bound would need 1 ≤ 0.
 A form counting fork-aware activity was tried and fails for the same reason; its only reader is `Ceiling` ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508608654); GPT review pending).
 
+### Epoch totality at PQ
+
+`processEpoch_total_of_electra` takes `fork < .pq`; at PQ its premises leave no room for the deposit cursor.
+`processEpoch_total_of_pq` covers PQ with lane B's reserve-reward premises and the cursor headroom; the narrowing lands with it.
+`processPendingDepositsPq_total` reads actual bids: its `room` premise becomes `rates`, and `funded` becomes `< 2^63`, with the conclusion unchanged ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508714652)).
+
 ### Pending deposit laws at PQ
 
 Three `Invariants` theorems generic in a relation `R` take `pql : .pq ≤ fork → PqDepositLaws R`.
@@ -1071,7 +1077,10 @@ Until the charge switch and the discharge land, lane C's `consolidationRoom` inp
 The ChainHolds route to PQ takes per-epoch inputs, `ChainEpochInputs`, vacuous before PQ.
 The reserve input charges `reserveIssuanceAt` against lane B's stake-based charge in `potentialTop` and `ChainCharge`; an equality to zero was rejected, because the reserve earns at PQ.
 The cursor input reads `epochConsolidationChargeAt` and is discharged from RunCharged under the domination condition.
-Both stay open until wired; the witness theorems discharge them from their runs' fork bound ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508223658)).
+Both stay open until wired, and the ChainHolds patch does not land while its PQ reserve arm is unproved.
+The reserve input waits on lane B's charge interface, the run lift of `processBlock_reachedExitsKept` and the ghost-total bound.
+The cursor input waits on `blockChargeAt`: with the uncapped block charge, the left side of the domination condition is about 249 times the exit step at a budget of 2^57.
+The witness theorems discharge both from their runs' fork bound ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508223658)).
 The light client layout theorems take `HEZE_FORK_EPOCH ≤ PQ_FORK_EPOCH`, the last conjunct of `Config.ForkEpochsOrdered`; with PQ at epoch 0 the finalized-root gindex is 105, not 735.
 
 **Temporary cut.** On this branch `upgradeNext` from Heze still fails, because the Heze to PQ upgrade has not landed.
