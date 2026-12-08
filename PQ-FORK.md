@@ -71,7 +71,16 @@ Head totality does not break this way on one chain.
 `isHeadWeak` (`is_head_weak`) reads the justified registry only for indices in `equivocatingIndices`.
 `onAttesterSlashing` validates the slashing against the justified state, and at PQ an index with no registration there has the zero XMSS key, so a late entrant never becomes an equivocator.
 The PQ proof of `ActiveEquivocatorsRegistered` uses that store invariant instead of the registry transport above, keeping the statements at every fork.
-The open case is a justified switch to a branch with a shorter registry, which the [pq-cl review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507334392) says Electra through Heze share.
+The invariant needs a cryptographic assumption, `SignatureChecks.XmssZeroKeyRejectsOn`: no XMSS check the run made accepts a signature under the zero key.
+It also needs a proved run invariant: at PQ every registration names an index inside the registry.
+
+A justified switch is a PQ-specific break.
+Take a late entrant registered on branch A whose slashing was validated against A's justified state, then a switch of the justified checkpoint to branch B with a shorter registry.
+A boosted block whose parent is on A, at an epoch at or after the entrant's activation, makes `isHeadWeak` read an index outside the justified registry.
+Before PQ this cannot happen, because `isHeadWeak` reads only committee members, which are active and so inside the finalized registry.
+At PQ, after such a switch, head totality is proved only while the read epoch is less than `F + 1 + MAX_SEED_LOOKAHEAD`, with `F` the common finalized checkpoint.
+Control: the conditional kernel lemma `isHeadWeak_error_of_late_equivocator`; reachability of the switch is a spec trace.
+[Rulings](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507531515); the question of a guard in `is_head_weak` went to the pq-cl Space.
 
 Revision guide: `6f16c01c` contains the upgrade role and field proofs.
 Candidate `77aec851` contains the registry split, legacy hysteresis bound, guarded eligibility, successful deposit outcomes and independent start-index proof.
@@ -921,8 +930,13 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
 
 - `ActivationExitOrder`: `Kept.order`, `gap`, `activated` and `delay`, and `Run.activationExitOrder`, `Run.exit_activation_gap`, `Run.exit_activated`, `Run.exit_withdrawable_delay`, `Run.withdrawable_eq_exit_delay` and `Run.exitWithdrawableOrder`.
   Control: `activationExitOrder_obstruction` (workbench `a3dba80a6`): validator 0 goes from `FAR`/`FAR`/`FAR` to exit 11, withdrawable 11 at epoch 10.
-- The upgrade's `delay` needs `MIN_VALIDATOR_WITHDRAWABILITY_DELAY ≤ UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY`.
-  Mainnet has 2^8 ≤ 2^14, so the second disjunct is needed only for generic configurations.
+- At the upgrade, a non-signer whose exit stays below `E` can have its withdrawable epoch lowered to `E + UD`.
+  Its `delay` then needs `MIN_VALIDATOR_WITHDRAWABILITY_DELAY ≤ UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY + 1`, the bundle `Config.UpgradeDelayFits`, proved for mainnet and minimal (2^8 ≤ 2^14 + 1).
+  Only the statements that read `delay` take it.
+  Control: `upgrade_delay_escape` with `E = 9`, `UD = 1`, `D = 5`: exit 8 keeps, withdrawable goes from 13 to 10.
+- `Kept.eligible` and `Run.eligibility_le_finalized` become `eligibility ≤ finalized ∨ (.pq ≤ fork ∧ PqScheduled v)`.
+  `PqScheduled` holds for a replaced signer, whose eligibility marks the handover, and for an entrant scheduled through churn, whose activation is at least its eligibility plus `MAX_SEED_LOOKAHEAD`.
+  Control: `eligible_obstruction`: a winning admission at epoch 10 with finalized 0 writes eligibility 11 and activation 15, and the replaced signer gets eligibility 15.
 - `CapStep.frozen`: `old exit = new exit ∨ (.pq ≤ f ∧ PqUnqueuedExit config new)`.
   `CapStep.withdrawal.1` keeps PQ for slashed validators with `activationEpoch ≤ currentEpoch`; that fact is proved on runs from genesis, through `RegistrationsUnexited` at the upgrade.
   Control: `reserveExit_breaks_capStep` (`44e608fbb`): a slashed reserve validator goes from 14/14 to 11/11.
