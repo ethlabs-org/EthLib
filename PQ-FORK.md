@@ -1223,11 +1223,12 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
 - **Declarations:** in `Proofs/DirectSafety/Apriori`:
   - `initial_active_sum_le`, `initial_active_slack_le` and `initial_unslashed_debit_le` in `Contracts/Ledger`;
   - `NewCohortCuts.slack_penalty_bounds` in `Contracts/Cohorts`;
-  - `initialOwnership_exists` in `Reserved/Operations` and `reservedFrame_initial` in `Common`;
+  - `initialOwnership_exists` and `initialOwnership_endpointCover` in `Reserved/Operations`, and `reservedFrame_initial` in `Common`;
   - `producer_le_cohort` in `Penalties`.
 - **Before:** a carrier of keys active at `x` fits the sum over the active indices of `x`, with no premise on records.
 - **After:** each takes the guarded `atPq : .pq ≤ x.fork → …`: from PQ each carried key attests, `isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true`.
-  For `initialOwnership_exists` and `reservedFrame_initial` the guard covers every key active at `x`.
+  For `initialOwnership_exists`, `initialOwnership_endpointCover` and `reservedFrame_initial` the guard covers every key active at `x` in the current or previous epoch: it attests at that epoch.
+  The initial ownership reads a supported key of the previous epoch through the previous active indices.
   `producer_le_cohort` also takes `records : x.state.AttesterRecordsUnique`, which is vacuous before PQ.
   The three Ledger theorems and `slack_penalty_bounds` need no `records`: a sum over the distinct active indices is at most the sum over the list.
 - **Reason:** from PQ the active indices read the attester records, so their membership is attesting and their order needs unique records.
@@ -1256,3 +1257,20 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
   For a charge at an exit `E` with `PQ_FORK_EPOCH < E` and cutoff `PQ_FORK_EPOCH`, the endpoint is within the cutoff but the charge is not.
   This is read from the definitions; there is no kernel-checked control.
 - **Callers:** `Penalties:1805`, `Contracts/Cohorts:1596` and `Assembly:243` pass the left disjunct before Gloas.
+
+## The epoch prefix keeps the exit delays up to an unqueued PQ exit
+
+- **Declaration:** `deposit_prefix_facts` in `Proofs/DirectSafety/Apriori/Reserved/Operations`.
+- **Before:** the `delay` premise and the last conclusion read `exitEpoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY ≤ withdrawableEpoch` for every assigned exit.
+- **After:** both read `… ≤ withdrawableEpoch ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)`, the form `EpochStage.Edge.exit_withdrawable_delay` keeps.
+  Before PQ the disjunct is false, so the statement is the old one.
+- **Reason:** from PQ the upgrade exits a key with no queued exit at the fork epoch, and its withdrawable epoch need not be a full delay later.
+- **Callers:** `Reserved/Epoch` `reservedReplay_epochPrefixDeposits_owned`.
+
+## The registry and slashings frame reads a positive delay at PQ
+
+- **Declaration:** `reservedReplay_registrySlashings_frame` in `Proofs/DirectSafety/Apriori/Reserved/Operations`.
+- **Before:** no premise on the withdrawal delay.
+- **After:** it takes `delay : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, vacuous before PQ.
+- **Reason:** `processRegistryUpdates_withdrawableEpoch_of_unassigned` reads it from PQ.
+- **Callers:** `Reserved/Epoch` passes it from its `delayTwo`.

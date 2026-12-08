@@ -1751,10 +1751,11 @@ The initial ownership covers the endpoint and the future effective balances at `
 theorem reservedFrame_initial {g x : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
     (high : Nat) (electraX : .pectra ≤ x.fork) (rounding : Nat → Nat)
-    -- From PQ each key active at `x` attests.
+    -- From PQ each key active at `x` in the current or previous epoch attests then.
     (atPq : .pq ≤ x.fork → ∀ (i : Nat) (v : Validator), x.state.validators.data[i]? = some v →
-      isActiveValidator v (getCurrentEpoch x.state) = true →
-      isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true) :
+      ∀ epoch, (epoch = getCurrentEpoch x.state ∨ epoch = getPreviousEpoch x.state) →
+      isActiveValidator v epoch = true →
+      isAttestingAtFork x.state (UInt64.ofNat i) v epoch = true) :
     ∃ owned : Ownership, OwnedInitial x high owned ∧
       ReservedFrame (config := config) (checks := checks) x high rounding x x
         (getCurrentEpoch x.state) (getCurrentEpoch x.state)
@@ -1775,7 +1776,7 @@ theorem reservedFrame_initial {g x : ForkedBeaconState preset}
     obtain ⟨_, _, rfl⟩ := member
     cases fresh
   refine ⟨_, initial, reservedFrame_refl ?_ assignment erasure,
-    initialOwnership_endpointCover shared genesis high, initialOwnership_futureCover x high⟩
+    initialOwnership_endpointCover shared genesis high atPq, initialOwnership_futureCover x high⟩
   rw [initialTags_entries, ← queueEq]
   exact reserve
 

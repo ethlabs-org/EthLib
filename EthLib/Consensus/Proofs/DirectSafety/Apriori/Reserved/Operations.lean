@@ -323,7 +323,10 @@ private theorem initialOwnership_weight {g x : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
     {i : Nat} {v : Validator}
     (found : x.state.validators.data[i]? = some v)
-    (now : isActiveValidator v (getCurrentEpoch x.state) = true) (clean : v.slashed = false) :
+    (now : isActiveValidator v (getCurrentEpoch x.state) = true) (clean : v.slashed = false)
+    -- From PQ the key attests at the current epoch.
+    (attests : .pq ≤ x.fork →
+      isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true) :
     Models.supported (unslashedKeys x.state) (effectiveWeight x.state) v.pubkey =
       v.effectiveBalance.toNat := by
   have indexable := (run_justified_separated shared genesis).1.registryIndexable
@@ -334,8 +337,12 @@ private theorem initialOwnership_weight {g x : ForkedBeaconState preset}
   have keyAt : v.pubkey ∈ keysAt x.state (getActiveValidatorIndices x.state
       (getCurrentEpoch x.state)) := by
     simp only [keysAt, List.mem_toFinset, List.mem_filterMap]
-    exact ⟨i.toUInt64, (mem_getActiveValidatorIndices_of_indexable indexable).mpr
-      ⟨v, by rw [back]; exact found, now⟩, by simp [back, found]⟩
+    refine ⟨i.toUInt64, (mem_getActiveValidatorIndices_of_indexable indexable).mpr
+      ⟨v, by rw [back]; exact found, ?_⟩, by simp [back, found]⟩
+    by_cases pq : .pq ≤ x.fork
+    · exact attests pq
+    · rw [isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)]
+      exact now
   have unslashed : v.pubkey ∈ unslashedKeys x.state :=
     Finset.mem_filter.mpr ⟨keyAt, not_slashedAt unique member clean⟩
   simp [Models.supported, unslashed, effectiveWeight_of_member unique member]
@@ -346,10 +353,11 @@ It meets the initial ownership facts and the reserve cut at `x` itself. -/
 theorem initialOwnership_exists {g x : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
     (high : Nat)
-    -- From PQ each key active at `x` attests.
+    -- From PQ each key active at `x` in the current or previous epoch attests then.
     (atPq : .pq ≤ x.fork → ∀ (i : Nat) (v : Validator), x.state.validators.data[i]? = some v →
-      isActiveValidator v (getCurrentEpoch x.state) = true →
-      isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true) :
+      ∀ epoch, (epoch = getCurrentEpoch x.state ∨ epoch = getPreviousEpoch x.state) →
+      isActiveValidator v epoch = true →
+      isAttestingAtFork x.state (UInt64.ofNat i) v epoch = true) :
     ∃ owned : Ownership, owned = initialOwnership x high ∧ OwnedInitial x high owned ∧
       ReserveCut x high x (getCurrentEpoch x.state) (pendingQueue x) owned := by
   -- The reserve cut reads the actual pending queue.
@@ -444,7 +452,7 @@ theorem initialOwnership_exists {g x : ForkedBeaconState preset}
     exact ⟨j, by rw [List.getElem?_eq_getElem inside, atJ]⟩
   have epochLe : (getCurrentEpoch x.state).toNat ≤ horizonEnd x high := by unfold horizonEnd; omega
   refine ⟨initialOwnership x high, rfl, ⟨valid, rfl,
-    initialOwnership_card high indexable atPq,
+    initialOwnership_card high indexable fun pq i v found => atPq pq i v found _ (.inl rfl),
     fun token member => ?_, fun token member => ?_, fun i => rfl⟩,
     valid, by simp [initialOwnership], fun i => ?_, fun i ref _ _ => ?_,
     fun i initial v found active _ _ readU _ => ?_, fun i pending _ _ v found => ?_,
@@ -503,21 +511,27 @@ theorem initialOwnership_exists {g x : ForkedBeaconState preset}
     have member := Array.mem_toList_iff.mpr (Array.mem_of_getElem? found)
     have inside := (Array.getElem?_eq_some_iff.mp found).1
     have back := toNat_toUInt64_of_indexable indexable inside
-    have keyAt : ∀ epoch, isActiveValidator v epoch = true →
+    have keyAt : ∀ epoch, (epoch = getCurrentEpoch x.state ∨ epoch = getPreviousEpoch x.state) →
+        isActiveValidator v epoch = true →
         v.pubkey ∈ keysAt x.state (getActiveValidatorIndices x.state epoch) := by
-      intro epoch active
+      intro epoch which active
       simp only [keysAt, List.mem_toFinset, List.mem_filterMap]
-      exact ⟨i.toUInt64, (mem_getActiveValidatorIndices_of_indexable indexable).mpr
-        ⟨v, by rw [back]; exact found, active⟩, by simp [back, found]⟩
+      refine ⟨i.toUInt64, (mem_getActiveValidatorIndices_of_indexable indexable).mpr
+        ⟨v, by rw [back]; exact found, ?_⟩, by simp [back, found]⟩
+      by_cases pq : .pq ≤ x.fork
+      · exact atPq pq i v found epoch which active
+      · rw [isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)]
+        exact active
     by_cases now : isActiveValidator v (getCurrentEpoch x.state) = true
     · have weight := initialOwnership_weight shared genesis found now supp.1
+        fun pq => atPq pq i v found _ (.inl rfl) now
       rw [weight, effective found]
       omega
     · -- Only previously active, its key would be previous-only.
       exfalso
       have before := (supportedAt_current supp).resolve_left now
       apply notPrevious
-      refine Finset.mem_sdiff.mpr ⟨keyAt _ before, fun current => ?_⟩
+      refine Finset.mem_sdiff.mpr ⟨keyAt _ (.inr rfl) before, fun current => ?_⟩
       simp only [activeKeys, keysAt, List.mem_toFinset, List.mem_filterMap] at current
       obtain ⟨index, listed, key⟩ := current
       obtain ⟨w, located, active⟩ :=
@@ -526,7 +540,8 @@ theorem initialOwnership_exists {g x : ForkedBeaconState preset}
       have same : w = v := List.inj_on_of_nodup_map unique
         (Array.mem_toList_iff.mpr (Array.mem_of_getElem? located)) member key
       subst w
-      exact now active
+      -- An attesting key is active.
+      exact now (isActiveValidator_of_isAttestingAtFork located active)
 
 end
 
@@ -1876,7 +1891,7 @@ private theorem pending_source_not_withdrawn {fork : Fork} {s : BeaconState pres
     (v : Validator) (found : s.validators.data[c.sourceIndex.toNat]? = some v)
     (next : nextEpoch.toNat = (getCurrentEpoch s).toNat + 1) :
     ¬ v.withdrawableEpoch < nextEpoch := by
-  have later := ((ordered.2 electra).2 c member v found).2.2
+  have later := ((ordered.2 electra).2.1 c member v found).2.2
   rw [UInt64.lt_iff_toNat_lt]
   omega
 
@@ -2057,11 +2072,17 @@ An active key is supported at its effective balance and holds its capped excess 
 A key still to activate holds its potential at the endpoint. -/
 theorem initialOwnership_endpointCover {g x : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (high : Nat) :
+    (high : Nat)
+    -- From PQ each key active at `x` in the current or previous epoch attests then.
+    (atPq : .pq ≤ x.fork → ∀ (i : Nat) (v : Validator), x.state.validators.data[i]? = some v →
+      ∀ epoch, (epoch = getCurrentEpoch x.state ∨ epoch = getPreviousEpoch x.state) →
+      isActiveValidator v epoch = true →
+      isAttestingAtFork x.state (UInt64.ofNat i) v epoch = true) :
     EndpointCoverAll x x (initialOwnership x high) := by
   intro i v found clean notExited _
   by_cases now : isActiveValidator v (getCurrentEpoch x.state) = true
   · have weight := initialOwnership_weight shared genesis found now clean
+      fun pq => atPq pq i v found _ (.inl rfl) now
     have kept := initialOwnership_excess (high := high) found now
     simp only [potential, found, Option.map_some, Option.getD_some] at kept
     have effective : effectiveAt x i = v.effectiveBalance.toNat := by simp [effectiveAt, found]
@@ -2554,6 +2575,9 @@ private theorem reservedEvent_processPendingDeposits_cover {fork : Fork}
     rw [epoch]
     exact transported.1
 
+/-- The epoch prefix keeps the slot, the consolidation and exit orders, and the exit delays.
+
+From PQ an unqueued exit of the upgrade may sit closer to its withdrawable epoch. -/
 theorem deposit_prefix_facts {fork : Fork} {s t : BeaconState preset fork}
     (trace : EpochTrace (EpochStage.action config checks)
       [.justification, .inactivity, .rewards, .registry, .slashings, .eth1Reset] s t)
@@ -2562,13 +2586,13 @@ theorem deposit_prefix_facts {fork : Fork} {s t : BeaconState preset fork}
     (delay : ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
       v.exitEpoch ≠ FAR_FUTURE_EPOCH →
         v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
-          v.withdrawableEpoch.toNat) :
+          v.withdrawableEpoch.toNat ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)) :
     t.slot = s.slot ∧
       PendingConsolidationsOrdered config (getCurrentEpoch t).toNat t ∧ ExitsOrdered t ∧
         ∀ (i : Nat) (v : Validator), t.validators.data[i]? = some v →
           v.exitEpoch ≠ FAR_FUTURE_EPOCH →
             v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
-              v.withdrawableEpoch.toNat := by
+              v.withdrawableEpoch.toNat ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v) := by
   let schedule : List EpochStage :=
     [.justification, .inactivity, .rewards, .registry, .slashings, .eth1Reset]
   let Q (rest : List EpochStage) (u : BeaconState preset fork) :=
@@ -2577,7 +2601,7 @@ theorem deposit_prefix_facts {fork : Fork} {s t : BeaconState preset fork}
         ∀ (i : Nat) (v : Validator), u.validators.data[i]? = some v →
           v.exitEpoch ≠ FAR_FUTURE_EPOCH →
             v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
-              v.withdrawableEpoch.toNat
+              v.withdrawableEpoch.toNat ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)
   have start : Q schedule s := ⟨fun _ member => member, rfl, ordered, exits, delay⟩
   have finish := trace.induction_on Q start (fun k rest a b ok prior => by
     have edge := EpochStage.action_cases.mp ok
@@ -2587,7 +2611,7 @@ theorem deposit_prefix_facts {fork : Fork} {s t : BeaconState preset fork}
       ?_, edge.exit_withdrawable_delay prior.2.2.2.2⟩
     by_cases justification : k = .justification
     · subst k
-      have registry := (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).1
+      have registry := (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩).1
       simpa only [ExitsOrdered, registry] using prior.2.2.2.1
     · have ordinary : k ≠ .justification ∧ k ≠ .payments ∧ k ≠ .participation ∧
           k ≠ .pendingDeposits := by
@@ -3582,7 +3606,11 @@ private theorem processRegistryUpdates_lookup {fork : Fork} {u v : BeaconState p
     ∀ (i : Nat) (w : Validator), v.validators.data[i]? = some w → ∃ w₀,
       u.validators.data[i]? = some w₀ ∧ ValidatorSame w₀ w ∧ ValidatorLifecycle w₀ w := by
   have sizes := (sameSizes_processRegistryUpdates ok).1
-  have lifecycle := registryLifecycle_processRegistryUpdates ok
+  -- The registry updates keep each lifecycle at every fork.
+  have lifecycle : RegistryLifecycle u v := by
+    by_cases pq : .pq ≤ fork
+    · exact registryLifecycle_processRegistryUpdates_of_pq pq ok
+    · exact registryLifecycle_processRegistryUpdates (Nat.lt_of_not_le pq) ok
   have kept := (processRegistryUpdates_kept ok).1
   intro i w found
   have insideV := (Array.getElem?_eq_some_iff.mp found).1
@@ -3989,6 +4017,7 @@ private theorem reserveCut_registry_final {x : ForkedBeaconState preset} {high :
     {fork : Fork} {u v : BeaconState preset fork} {suffix : List PendingConsolidation}
     {o : Ownership}
     (electra : .pectra ≤ fork)
+    (delay : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY)
     (ok : processRegistryUpdates config u = .ok v)
     -- Retired and initially active keys were already activated.
     --
@@ -4012,7 +4041,7 @@ private theorem reserveCut_registry_final {x : ForkedBeaconState preset} {high :
   apply reserveCut_registry_of_ejected electra ok retiredActivated startActivated ?_ reserve
   intro i w₀ w foundU unassigned found
   obtain ⟨z, located, withdrawable⟩ :=
-    processRegistryUpdates_withdrawableEpoch_of_unassigned electra ok i w₀ foundU unassigned
+    processRegistryUpdates_withdrawableEpoch_of_unassigned electra delay ok i w₀ foundU unassigned
   rw [found] at located
   cases located
   -- An unassigned exit's withdrawable epoch is at the far future.
@@ -4085,7 +4114,9 @@ theorem lifecycle_start_active_assigned {x u : ForkedBeaconState preset}
   exact assigned
 
 private theorem reservedFrame_registry {fork : Fork} {s t : BeaconState preset fork}
-    (electra : .pectra ≤ fork) (ok : processRegistryUpdates config s = .ok t)
+    (electra : .pectra ≤ fork)
+    (delay : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY)
+    (ok : processRegistryUpdates config s = .ok t)
     (retired : RetiredActivated s owned.retired)
     (start : RegistryLifecycle x.state s)
     (startFinite : getCurrentEpoch x.state < FAR_FUTURE_EPOCH)
@@ -4100,7 +4131,7 @@ private theorem reservedFrame_registry {fork : Fork} {s t : BeaconState preset f
     have same : t.pendingConsolidations = s.pendingConsolidations :=
       edge.samePendingQueue (by simp)
     simp only [pendingQueue, electra, ↓reduceDIte, same]
-  have after := reserveCut_registry_final electra ok retired.assigned
+  have after := reserveCut_registry_final electra delay ok retired.assigned
     (lifecycle_start_active_assigned (u := ⟨fork, s⟩) start startFinite) ordered finite reserve
   exact ⟨.cons (.epoch .registry (EpochStage.action_cases.mpr edge)) .nil,
     UInt64.le_refl _,
@@ -4175,6 +4206,8 @@ theorem reservedReplay_registrySlashings_frame {fork : Fork}
     {s registered slashed : BeaconState preset fork}
     (electra : .pectra ≤ fork) (indexable : s.RegistryIndexable)
     (matched : BalancesMatch s)
+    -- From PQ the registry updates read a positive withdrawal delay.
+    (delay : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY)
     (registry : processRegistryUpdates config s = .ok registered)
     (slashings : processSlashings registered = .ok slashed)
     (limitOk : delayedSlashingLimit registered = .ok limit)
@@ -4204,7 +4237,8 @@ theorem reservedReplay_registrySlashings_frame {fork : Fork}
       (FutureEffectiveCover x ⟨fork, s⟩ eventOwned →
         FutureEffectiveCover x ⟨fork, slashed⟩ (creditOwnership eventPosition
           ⟨.slashings, ⟨fork, registered⟩, ⟨fork, slashed⟩, 0, limit⟩ eventOwned)) := by
-  have registryFrame := reservedFrame_registry (checks := checks) electra registry retired startLife
+  have registryFrame := reservedFrame_registry (checks := checks) electra delay registry retired
+    startLife
     startFinite ordered finite frame.2.2.2.2.2.2.2.2 frame.2.2.2.2.1 frame.2.2.2.2.2.2.1
   have epoch : getCurrentEpoch registered = getCurrentEpoch s := by
     simp only [getCurrentEpoch, (frame_processRegistryUpdates registry).slot]
