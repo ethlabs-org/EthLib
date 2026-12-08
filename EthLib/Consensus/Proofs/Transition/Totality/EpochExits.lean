@@ -1390,92 +1390,6 @@ private theorem registryPassKept_foldlM {config : Config} {activationEpoch : Epo
   · simp only [pure, Except.pure, Except.ok.injEq] at ok
     exact ok ▸ ⟨rfl, rfl, rfl⟩
 
-/-- A prefix of a sorted filter of a list sums to at most the list, and is no longer. -/
-private theorem take_mergeSort_filter_le {α : Type} (f : α → Nat) (list : List α) (count : Nat)
-    (keep : α → Bool) (order : α → α → Bool) :
-    (((list.filter keep).mergeSort order).take count |>.map f).sum ≤ (list.map f).sum ∧
-      (((list.filter keep).mergeSort order).take count).length ≤ list.length := by
-  have perm := List.mergeSort_perm (list.filter keep) order
-  refine ⟨?_, ?_⟩
-  · refine Nat.le_trans ((List.take_sublist _ _).map f |>.sum_le_sum fun _ _ => Nat.zero_le _) ?_
-    rw [(perm.map f).sum_eq]
-    exact (List.filter_sublist.map f).sum_le_sum fun _ _ => Nat.zero_le _
-  · refine Nat.le_trans (List.take_sublist _ _).length_le ?_
-    rw [perm.length_eq]
-    exact List.filter_sublist.length_le
-
-/-- The refill entries hold at most the registry, so their effective balances sum to at most the
-registry's. -/
-theorem refillEntries_effectiveBalances (config : Config) (state : BeaconState preset fork) :
-    ((PqDeposits.refillEntries config state).map (·.1.effectiveBalance.toNat)).sum ≤
-        effectiveBalanceSum state ∧
-      (PqDeposits.refillEntries config state).length ≤ state.validators.data.size := by
-  have total : (state.validators.data.toList.zipIdx.map (·.1.effectiveBalance.toNat)).sum =
-      effectiveBalanceSum state := by
-    unfold effectiveBalanceSum
-    congr 1
-    calc state.validators.data.toList.zipIdx.map (·.1.effectiveBalance.toNat)
-        = (state.validators.data.toList.zipIdx.map Prod.fst).map
-            (·.effectiveBalance.toNat) := by rw [List.map_map]; rfl
-      _ = _ := by rw [List.zipIdx_map_fst]
-  unfold PqDeposits.refillEntries
-  dsimp only
-  split
-  · simp
-  have bound := take_mergeSort_filter_le (fun e : Validator × Nat => e.1.effectiveBalance.toNat)
-    state.validators.data.toList.zipIdx
-  exact ⟨(bound _ _ _).1.trans total.le, (bound _ _ _).2.trans (by simp)⟩
-
-/-- The PQ refill books each of its entries at its effective balance and the churn of the refill.
-
-When that churn is at most the least activation balance, it books nothing. It keeps the slot. -/
-theorem refill_consolidationCursor {config : Config} {perEpoch : Gwei}
-    {state after : BeaconState preset fork} {electra : .pectra ≤ fork}
-    (ok : PqDeposits.refill config perEpoch state electra = .ok after) :
-    after.slot = state.slot ∧ ∃ bookings : List (Nat × Nat),
-      (bookings = [] ∨ preset.MIN_ACTIVATION_BALANCE < perEpoch ∧
-        bookings = (PqDeposits.refillEntries config state).map
-          fun entry => (entry.1.effectiveBalance.toNat, perEpoch.toNat)) ∧
-      consolidationCursor electra after ≤ consolidationCursor electra state + bookingCost bookings
-    := by
-  unfold PqDeposits.refill at ok
-  split at ok
-  · cases ok
-    exact ⟨rfl, [], .inl rfl, by simp [bookingCost]⟩
-  rename_i enabled
-  have above : preset.MIN_ACTIVATION_BALANCE < perEpoch := UInt64.not_le.mp enabled
-  have positive : 0 < perEpoch.toNat := by
-    have := UInt64.lt_iff_toNat_lt.mp above
-    omega
-  suffices each : ∀ (entries : List (Validator × Nat)) (start : BeaconState preset fork),
-      entries.foldlM (fun s (v, i) => do
-        let index ← liftArith (ofNatChecked i)
-        return (← PqDeposits.moveToActiveValidator perEpoch s electra index v.effectiveBalance
-          config.PQ_FORK_EPOCH).1) start = .ok after →
-      after.slot = start.slot ∧ consolidationCursor electra after ≤
-        consolidationCursor electra start + bookingCost
-          (entries.map fun entry => (entry.1.effectiveBalance.toNat, perEpoch.toNat)) by
-    obtain ⟨slot, cursor⟩ := each _ _ ok
-    exact ⟨slot, _, .inr ⟨above, rfl⟩, cursor⟩
-  intro entries
-  induction entries with
-  | nil =>
-    intro start folded
-    cases folded
-    exact ⟨rfl, by simp [bookingCost]⟩
-  | cons entry rest ih =>
-    intro start folded
-    rw [List.foldlM_cons] at folded
-    obtain ⟨middle, step, folded⟩ := bind_ok_iff.mp folded
-    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
-    obtain ⟨_, _, ⟨_, _⟩, moved, rfl⟩ := step
-    obtain ⟨slot, cursor⟩ := moveToActiveValidator_consolidationCursor moved positive
-    obtain ⟨slot', cursor'⟩ := ih _ folded
-    refine ⟨slot'.trans slot, ?_⟩
-    simp only [bookingCost, List.map_cons, List.sum_cons, List.map_nil, List.sum_nil] at cursor ⊢
-    simp only [bookingCost] at cursor'
-    omega
-
 /-- The largest bid of a PQ admission: the larger of the two largest effective balances. -/
 def bidCap (preset : Preset) : Nat :=
   max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat
@@ -1701,7 +1615,7 @@ private theorem consolidationRaisedLaws : EpochFrameLaws (fork := fork) (preset 
     UInt64.le_of_eq (congrFun (consolidationKept_exit ok) electra).symm
   addValidatorToRegistry added _ electra :=
     UInt64.le_of_eq (congrFun (consolidationKept_addValidator added) electra).symm
-  bookConsolidation _ _ _ _ _ _ _ _ _ booked _ := by
+  bookConsolidation _ _ _ _ _ _ _ _ booked _ := by
     have placed := (churnQueue_spend booked).1
     rw [UInt64.max_def] at placed
     split at placed
