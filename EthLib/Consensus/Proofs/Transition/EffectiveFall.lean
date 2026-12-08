@@ -15,6 +15,7 @@ import EthLib.Consensus.Proofs.Transition.EpochJustification
 import EthLib.Consensus.Proofs.Transition.InactivityLeakTrace
 import EthLib.Consensus.Proofs.Transition.InactivityLeakVoter
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
+import EthLib.Consensus.Proofs.Transition.ReserveKept
 import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.Totality.EffectiveBalances
 import EthLib.Consensus.Proofs.Transition.WithdrawalAmounts
@@ -2478,7 +2479,7 @@ theorem effectiveFall_le
     let effective (i : ℕ) := balanceAt state i
     let actual (i : ℕ) := ((state.balances.data[i]?).map (·.toNat)).getD 0
     let current (i : ℕ) := isActiveAt state epoch i
-    let totalGwei := (getTotalActiveBalance state).toOption.getD 0
+    let totalGwei := (getBaseRewardTotal config state).toOption.getD 0
     let base (i : ℕ) := ((getBaseReward state totalGwei (UInt64.ofNat i)).toOption.getD 0).toNat
     let seatReward := if .altair ≤ P.fork then ((syncParticipantReward state).toOption.getD 0).toNat
       else 0
@@ -2588,6 +2589,11 @@ theorem effectiveFall_le
     fun run same => run.totalActive_of_same_epoch same
   have totalP : getTotalActiveBalance state = getTotalActiveBalance R.state :=
     totalAt (boundary.append tailP) callEpoch
+  -- Every state of the epoch reads the base reward total of `R`, errors included.
+  have baseTotalAt : ∀ {w : ForkedBeaconState preset} (run : Run config checks R w),
+      getCurrentEpoch w.state = getCurrentEpoch R.state →
+      getBaseRewardTotal config w.state = getBaseRewardTotal config R.state :=
+    fun run same => run.baseRewardTotal_of_same_epoch same
   -- The validators that the boundary block pays from the queue.
   obtain ⟨⟨owed, owedCard, covers⟩, -⟩ := owed_card boundary boundaryEpoch single
   refine ⟨fun v => min (runQueuePaid boundary v)
@@ -2827,13 +2833,16 @@ theorem effectiveFall_le
     have penaltyBound : actualBalanceAt z v.toNat ≤ actualBalanceAt ⟨z.fork, rewarded⟩ v.toNat +
         ((if .altair ≤ P.fork then base v.toNat else 3 * base v.toNat) + inactivity v.toNat) := by
       -- A base reward read at the epoch end is the one read at `P`.
-      have totalJ : getTotalActiveBalance justified = getTotalActiveBalance state := by
-        have same : getTotalActiveBalance justified = getTotalActiveBalance z.state := by
-          unfold getTotalActiveBalance getActiveValidatorIndicesChecked getTotalBalance
+      -- The justified state reads the registry and the epoch of `z`.
+      have totalJ : getBaseRewardTotal config justified = getBaseRewardTotal config state := by
+        have same : getBaseRewardTotal config justified = getBaseRewardTotal config z.state := by
+          unfold getBaseRewardTotal getTotalReserveBalance getReserveValidatorIndices
+            getTotalActiveBalance getActiveValidatorIndicesChecked getTotalBalance
           rw [show getCurrentEpoch justified = getCurrentEpoch z.state by rw [JEpoch, zEpochR]]
           simp only [Jvalidators]
-        rw [same, totalAt (boundary.append toZ) zEpochR, totalP]
-      have baseRead : ∀ t reward, getTotalActiveBalance justified = .ok t →
+        rw [same, baseTotalAt (boundary.append toZ) zEpochR,
+          ← baseTotalAt (boundary.append tailP) callEpoch]
+      have baseRead : ∀ t reward, getBaseRewardTotal config justified = .ok t →
           getBaseReward justified t v.toNat.toUInt64 = .ok reward →
             reward.toNat ≤ base v.toNat := by
         intro t reward tOk read
@@ -2893,8 +2902,12 @@ theorem effectiveFall_le
         have scoredEq : justified = scored := by
           simpa only [EpochStage.Edge, altairZ, ↓reduceDIte] using scoredOk
         subst scoredEq
+        -- Before PQ the base reward total is the total active balance.
+        have earlyZ : z.fork < .pq := Nat.lt_trans (Nat.lt_of_not_le altairZ) (by decide)
         obtain ⟨charge, bound, chargeCases⟩ := rewards_fall_of_lt_altair
-          (Nat.lt_of_not_le altairZ) withinJ rewardedOk v.toNat insideJ baseRead
+          (Nat.lt_of_not_le altairZ) withinJ rewardedOk v.toNat insideJ
+          (fun t reward tOk => baseRead t reward
+            (by rw [getBaseRewardTotal_of_lt_pq earlyZ]; exact tOk))
         rw [balJ] at bound
         have pick : (if .altair ≤ P.fork then base v.toNat else 3 * base v.toNat) =
             3 * base v.toNat := by simp only [altairP, ↓reduceIte]
