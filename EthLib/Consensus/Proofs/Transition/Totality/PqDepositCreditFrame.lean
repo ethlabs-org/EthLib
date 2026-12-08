@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.Totality.Bound
 public import EthLib.Consensus.Transition.EpochPending
+import EthLib.Consensus.Proofs.Transition.EpochPending
 import EthLib.Consensus.Proofs.Transition.PqDeposits
 
 /-!
@@ -20,7 +21,8 @@ private def record (v : Validator) := (v.effectiveBalance, v.withdrawalCredentia
 
 private def fields (s : BeaconState preset fork) :=
   (s.validators.data.map record, s.balances, s.previousEpochParticipation,
-    s.currentEpochParticipation, s.inactivityScores, s.pendingConsolidations, s.slot)
+    s.currentEpochParticipation, s.inactivityScores, s.pendingConsolidations, s.slot,
+    s.slashings, s.historicalRoots, s.historicalSummaries)
 
 private theorem put_fields {i : Nat} (h : i < s.validators.data.size) (v : Validator)
     (same : record v = record s.validators.data[i]) :
@@ -86,7 +88,7 @@ private def Credit (s t : BeaconState preset fork) (amount : Gwei) : Prop :=
 private theorem Credit.of_fields {u : BeaconState preset fork} {amount : Gwei}
     (credit : Credit s t amount) (eq : fields u = fields t) : Credit s u amount := by
   simp only [fields, Prod.mk.injEq] at eq
-  obtain ⟨regs, bal, prev, curr, scores, pending, slot⟩ := eq
+  obtain ⟨regs, bal, prev, curr, scores, pending, slot, -⟩ := eq
   have size := congrArg Array.size regs
   simp only [Array.size_map] at size
   have eff := congrArg (fun a : Array (Gwei × Bytes32) => (a.toList.map (·.1.toNat)).sum) regs
@@ -105,6 +107,43 @@ private theorem Credit.of_fields {u : BeaconState preset fork} {amount : Gwei}
     simp only [record, Prod.mk.injEq] at same
     obtain ⟨rfl, rfl⟩ := same
     exact bound
+
+/-- What a credit leaves of the history and of the effective balances.
+
+The slashed balances, the historical roots and the historical summaries stay.
+
+Each validator afterwards is one before, up to its record, or has at most the amount. -/
+private def Kin (s t : BeaconState preset fork) (amount : Gwei) : Prop :=
+  (t.slashings = s.slashings ∧ t.historicalRoots = s.historicalRoots ∧
+    t.historicalSummaries = s.historicalSummaries) ∧
+  ∀ v ∈ t.validators.data, (∃ w ∈ s.validators.data, record v = record w) ∨
+    v.effectiveBalance ≤ amount
+
+private theorem Kin.of_fields {u : BeaconState preset fork} {amount : Gwei}
+    (kin : Kin s t amount) (eq : fields u = fields t) : Kin s u amount := by
+  simp only [fields, Prod.mk.injEq] at eq
+  obtain ⟨regs, -, -, -, -, -, -, slashings, roots, summaries⟩ := eq
+  refine ⟨⟨slashings.trans kin.1.1, roots.trans kin.1.2.1, summaries.trans kin.1.2.2⟩, ?_⟩
+  intro v mem
+  have member : record v ∈ t.validators.data.map record := regs ▸ Array.mem_map_of_mem mem
+  obtain ⟨w, hw, same⟩ := Array.mem_map.mp member
+  rcases kin.2 w hw with ⟨x, hx, eq⟩ | small
+  · exact Or.inl ⟨x, hx, same.symm.trans eq⟩
+  · have balance := congrArg Prod.fst same
+    simp only [record] at balance
+    exact Or.inr (balance ▸ small)
+
+private theorem kin_add {d : PendingDeposit}
+    (ok : addValidatorToRegistry s d.pubkey d.withdrawalCredentials d.amount = .ok t) :
+    Kin s t d.amount := by
+  have small : (getValidatorFromDeposit preset fork d.pubkey d.withdrawalCredentials
+      d.amount).effectiveBalance ≤ d.amount := UInt64.le_trans Std.min_le_left
+    (UInt64.sub_le (Base.Uint64.mod_le _ _))
+  refine ⟨addValidatorToRegistry_history ok, fun v mem => ?_⟩
+  rw [addValidatorToRegistry_validators_eq_push ok] at mem
+  rcases Array.mem_push.mp mem with old | rfl
+  · exact Or.inl ⟨v, old, rfl⟩
+  · exact Or.inr small
 
 private theorem credit_add {d : PendingDeposit} (altair : .altair ≤ fork)
     (ok : addValidatorToRegistry s d.pubkey d.withdrawalCredentials d.amount = .ok t)
@@ -202,5 +241,72 @@ theorem applyPendingDepositPq_prefix_fields {config : Config} {checks : Signatur
     · simp only [bind_ok_iff, liftAccessor_ok] at branch
       obtain ⟨_, _, set⟩ := branch
       exact credit.of_fields (set_fields found set rfl)
+
+/-- A successful PQ pending deposit keeps the history and the effective balances. -/
+private theorem applyPendingDepositPq_kin {config : Config} {checks : SignatureChecks}
+    {s t : BeaconState preset fork} {pq : .pq ≤ fork} {d : PendingDeposit}
+    (ok : applyPendingDepositPq config checks s pq d = .ok t) : Kin s t d.amount := by
+  unfold applyPendingDepositPq at ok
+  dsimp only at ok
+  split at ok
+  · simp only [bind_ok_iff, liftAccessor_ok] at ok
+    obtain ⟨i, _, top⟩ := ok
+    unfold applyTopUp at top
+    obtain ⟨u, raised, rest⟩ := bind_ok_iff.mp top
+    obtain ⟨v, _, rest⟩ := bind_ok_iff.mp rest
+    have kin : Kin s u d.amount := by
+      obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
+      exact ⟨⟨rfl, rfl, rfl⟩, fun v mem => Or.inl ⟨v, mem, rfl⟩⟩
+    dsimp only at rest
+    split at rest
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+      obtain ⟨_, _, _, _, ⟨_, _⟩, replaced, rfl⟩ := rest
+      exact kin.of_fields (replacement_fields replaced)
+    · cases rest; exact kin
+  · obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp ok
+    cases creates
+    · cases rest
+      exact ⟨⟨rfl, rfl, rfl⟩, fun v mem => Or.inl ⟨v, mem, rfl⟩⟩
+    simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
+    obtain ⟨i, _, added, add, v, found, branch⟩ := rest
+    have kin := kin_add (d := d) add
+    split at branch
+    · simp only [bind_ok_iff, liftAccessor_ok] at branch
+      obtain ⟨_, _, ⟨scheduled, won⟩, replace, finish⟩ := branch
+      cases won
+      · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok_iff, liftAccessor_ok] at finish
+        obtain ⟨_, _, set⟩ := finish
+        exact kin.of_fields (set_fields found set rfl)
+      · cases finish
+        exact kin.of_fields (replacement_fields (t := scheduled) replace)
+    · simp only [bind_ok_iff, liftAccessor_ok] at branch
+      obtain ⟨_, _, set⟩ := branch
+      exact kin.of_fields (set_fields found set rfl)
+
+/-- A successful PQ pending deposit keeps the slashed balances and the historical roots.
+
+It also keeps the historical summaries. -/
+theorem applyPendingDepositPq_history {config : Config} {checks : SignatureChecks}
+    {s t : BeaconState preset fork} {pq : .pq ≤ fork} {d : PendingDeposit}
+    (ok : applyPendingDepositPq config checks s pq d = .ok t) :
+    t.slashings = s.slashings ∧ t.historicalRoots = s.historicalRoots ∧
+      t.historicalSummaries = s.historicalSummaries :=
+  (applyPendingDepositPq_kin ok).1
+
+/-- A successful PQ pending deposit keeps each effective balance below a bound.
+
+The bound must be above each effective balance before and above the amount. -/
+theorem applyPendingDepositPq_effectiveBalance_lt {config : Config} {checks : SignatureChecks}
+    {s t : BeaconState preset fork} {pq : .pq ≤ fork} {d : PendingDeposit} {bound : Nat}
+    (ok : applyPendingDepositPq config checks s pq d = .ok t)
+    (old : ∀ v ∈ s.validators.data, v.effectiveBalance.toNat < bound)
+    (amount : d.amount.toNat < bound) :
+    ∀ v ∈ t.validators.data, v.effectiveBalance.toNat < bound := by
+  intro v mem
+  rcases (applyPendingDepositPq_kin ok).2 v mem with ⟨w, hw, same⟩ | small
+  · have balance := congrArg Prod.fst same
+    simp only [record] at balance
+    exact balance ▸ old w hw
+  · exact Nat.lt_of_le_of_lt (UInt64.le_iff_toNat_le.mp small) amount
 
 end EthLib.Consensus
