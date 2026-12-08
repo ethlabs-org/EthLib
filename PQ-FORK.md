@@ -1152,6 +1152,17 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
   Kernel-checked control: with one registry and epoch, a record for the one active validator gives a total active balance of 32 ETH, and no record gives the floor of 1 ETH.
 - **Callers:** `Supply:425` passes the records of the states after justification and the inactivity updates, which keep them; `SupplyBeforeAltair:646` is before Altair, where the premise is vacuous.
 
+## The retired fact of a cap step needs a positive delay at PQ
+
+- **Declarations:** the `retired` field of `CapStep` in `Proofs/Transition/ValidatorStep`, `Run.retired_validator` and `processBlock_retired_validator` in `Proofs/Transition/RetiredValidator`, `Run.newly_slashed_initial_exited_unwithdrawable` in `Proofs/Transition/SlashedExit`, and `newly_slashed_unwithdrawable` in `Proofs/ForkChoice/FastConfirmation/PinDriftBound/ExitCharges`.
+- **Before:** an unslashed validator whose exit and withdrawable epochs have passed keeps both epochs and its slashed flag, with no premise.
+- **After:** each takes `delay : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat`, for the fork the step or run reaches.
+- **Reason:** from PQ `exitUnseatedEntrants` sets the exit of an entrant with no exit to the current epoch and its withdrawable epoch to that plus the delay, outside the exit queue.
+  At epoch `2^64 - 1` with no delay, the entrant keeps an exit of `FAR_FUTURE_EPOCH`, at most the current epoch, but its withdrawable epoch moves from 0 to `FAR_FUTURE_EPOCH`.
+  Kernel-checked control: a preset with one slot per epoch, a configuration with no delay, slot `2^64 - 1`, and one unslashed entrant with eligibility and withdrawable epoch 0; the step succeeds and writes that withdrawable epoch.
+  With the mainnet delay the same state fails, as the withdrawable epoch overflows.
+- **Callers:** the PQ seat updates in `ValidatorStep` pass the guard only at PQ; `Apriori/Penalties` passes it from its guard or before Gloas, `Apriori/Ceiling` before Gloas, and the PinDriftBound callers from `Setting.delay`.
+
 ## The capped sweep reads the PQ cap
 
 - **Declarations:** `getValidatorsSweepWithdrawals_loop_capped`, `getExpectedWithdrawals_capped` and `processWithdrawals_capped` in `Proofs/Transition/BalanceCappedWithdrawals`.
