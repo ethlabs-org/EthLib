@@ -294,7 +294,8 @@ theorem updateEffectiveBalance_aligned {index : Nat}
   have old := holds _ (mem_of_getValidatorAt found)
   refine updatedEffectiveBalance_aligned ?_ old updated
   split
-  · unfold PqDeposits.effectiveBalanceCap
+  · -- From PQ the cap is the effective balance of the validator, or its maximum.
+    unfold effectiveBalanceCapOf
     split
     · exact old
     · unfold getMaxEffectiveBalance
@@ -1762,16 +1763,37 @@ theorem Hysteresis.of_data {other : Fork} {next : BeaconState preset other}
     rw [balances] at read
     exact holds.down position validator balance found read
 
-/-- Both bands at one position, using the cap applied by the effective-balance update. -/
+/-- Both bands at one position, using the cap applied by the effective-balance update.
+
+From PQ that cap is `effectiveBalanceCapOf` on the validator at the position. -/
 def UpdateHysteresisAt (state : BeaconState preset fork) (position : Nat) : Prop :=
   ∀ (validator : Validator) (balance : Gwei),
     state.validators.data[position]? = some validator →
     state.balances.data[position]? = some balance →
-    (validator.effectiveBalance < (if .pq ≤ fork then
-        PqDeposits.effectiveBalanceCap preset validator
+    (validator.effectiveBalance < (if pq : .pq ≤ fork then
+        effectiveBalanceCapOf state pq position.toUInt64 validator
       else withdrawalMaxEffectiveBalance preset fork validator) →
       balance.toNat ≤ validator.effectiveBalance.toNat + preset.upwardBand) ∧
     validator.effectiveBalance.toNat ≤ balance.toNat + preset.downwardBand
+
+/-- From PQ, a write of an effective balance keeps every seat, since it keeps the records, the
+slot and every exit epoch. -/
+private theorem hasSeat_putEffective {pq : .pq ≤ fork} {index : Nat}
+    (inside : index < state.validators.data.size) {validator : Validator}
+    (at_ : state.validators.data[index] = validator) (effectiveBalance : Gwei)
+    (i : ValidatorIndex) :
+    hasSeat (state.putValidator index inside { validator with effectiveBalance }) pq i =
+      hasSeat state pq i := by
+  have records : getAttesterRecord? (state.putValidator index inside
+      { validator with effectiveBalance }) pq i = getAttesterRecord? state pq i := rfl
+  unfold hasSeat
+  rw [records]
+  simp only [BeaconState.putValidator, RootedForkList.data_set, Array.getElem?_set]
+  by_cases same : index = i.toNat
+  · rw [ite_eq_left_of_eq_true _ _ (eq_true same), ← same, Array.getElem?_eq_getElem inside, at_]
+    cases getAttesterRecord? state pq i <;> rfl
+  · rw [ite_eq_right_of_eq_false _ _ (eq_false same)]
+    rfl
 
 /-- The update of one effective balance puts it within the bands of its balance.
 
@@ -1785,6 +1807,18 @@ private theorem updateEffectiveBalance_hysteresisAt (bands : preset.IncrementWit
   obtain ⟨validator, found, balance, read, effectiveBalance, updated, set⟩ := computed
   obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
   have read := getBalanceAt_eq_ok_iff.mp read
+  have at_ : state.validators.data[index] = validator := by
+    have := getValidatorAt_eq_ok_iff.mp found
+    rw [Array.getElem?_eq_getElem inside] at this
+    exact Option.some.inj this
+  -- From PQ the write keeps every seat, so the cap of each validator is the same after it.
+  have capSame : ∀ (pq : .pq ≤ fork) i w, effectiveBalanceCapOf (state.putValidator index inside
+      { validator with effectiveBalance := effectiveBalance }) pq i w =
+      effectiveBalanceCapOf state pq i w := by
+    intro pq i w
+    unfold effectiveBalanceCapOf
+    rw [hasSeat_putEffective inside at_]
+    rfl
   -- The updated position holds the new effective balance and the balance it was computed from.
   have fresh : UpdateHysteresisAt (state.putValidator index inside
       { validator with effectiveBalance := effectiveBalance }) index := by
@@ -1797,13 +1831,23 @@ private theorem updateEffectiveBalance_hysteresisAt (bands : preset.IncrementWit
     rcases updatedEffectiveBalance_band bands updated with within | capped
     · exact within
     · by_cases pq : .pq ≤ fork
-      · simp only [pq, ↓reduceIte, PqDeposits.effectiveBalanceCap] at below capped
-        split at capped <;> rename_i guard
-        · rw [ite_eq_left (by exact guard)] at below
+      · simp only [pq, ↓reduceDIte, capSame] at below capped
+        unfold effectiveBalanceCapOf at below capped
+        -- The write changes neither the activity nor the largest effective balance.
+        have active : isActiveValidator { validator with effectiveBalance := effectiveBalance } =
+            isActiveValidator validator := rfl
+        have largest : getMaxEffectiveBalance preset
+            { validator with effectiveBalance := effectiveBalance } =
+            getMaxEffectiveBalance preset validator := rfl
+        rw [active, largest] at below
+        -- An active validator without a seat is capped at its own effective balance.
+        by_cases guard : (isActiveValidator validator (getCurrentEpoch state) &&
+            !hasSeat state pq index.toUInt64) = true
+        · simp only [guard, ↓reduceIte] at below
           exact absurd below (UInt64.lt_irrefl _)
-        · rw [ite_eq_right (by exact guard)] at below
+        · simp only [guard, Bool.false_eq_true, ↓reduceIte] at below capped
           exact absurd capped (UInt64.not_le.mpr below)
-      · simp only [pq, ↓reduceIte] at below capped
+      · simp only [pq, ↓reduceDIte] at below capped
         exact absurd capped (UInt64.not_le.mpr below)
   refine ⟨fresh, fun position holds => ?_⟩
   by_cases same : index = position
@@ -1812,7 +1856,13 @@ private theorem updateEffectiveBalance_hysteresisAt (bands : preset.IncrementWit
   · intro written current seen kept
     simp only [BeaconState.putValidator, RootedForkList.data_set, Array.getElem?_set, same,
       ↓reduceIte] at seen kept
-    exact holds written current seen kept
+    obtain ⟨up, down⟩ := holds written current seen kept
+    refine ⟨fun below => up ?_, down⟩
+    by_cases pq : .pq ≤ fork
+    · simp only [pq, ↓reduceDIte, capSame] at below ⊢
+      exact below
+    · simp only [pq, ↓reduceDIte] at below ⊢
+      exact below
 
 /-- The update establishes the bands at every position using that fork's update cap. -/
 theorem processEffectiveBalanceUpdates_updateHysteresisAt (bands : preset.IncrementWithinUpwardBand)
@@ -1837,7 +1887,7 @@ theorem processEffectiveBalanceUpdates_updateHysteresisAt (bands : preset.Increm
 theorem hysteresis_of_updateHysteresisAt (early : fork < .pq)
     (holds : ∀ i, UpdateHysteresisAt state i) : Hysteresis state := by
   have within := holds
-  simp only [UpdateHysteresisAt, show ¬Fork.pq ≤ fork from Nat.not_le_of_lt early, ↓reduceIte]
+  simp only [UpdateHysteresisAt, show ¬Fork.pq ≤ fork from Nat.not_le_of_lt early, ↓reduceDIte]
     at within
   exact ⟨fun position validator balance found read =>
       (within position validator balance found read).1,
