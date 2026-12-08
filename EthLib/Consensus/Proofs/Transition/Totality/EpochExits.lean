@@ -940,86 +940,123 @@ theorem bookingCost_append (one two : List (Nat × Nat)) :
     bookingCost (one ++ two) = bookingCost one + bookingCost two := by
   simp [bookingCost]
 
-/-- A PQ booking moves the queue by at most its amount in churns plus one epoch.
+/-- From PQ, a seat booking moves the queue by at most its amount in churns plus one epoch.
+
+The churn is the consolidation churn limit of the state, which must be positive.
 
 It keeps the slot. -/
-theorem moveToActiveValidator_consolidationCursor {state after : BeaconState preset fork}
-    {electra : .pectra ≤ fork} {index : ValidatorIndex} {perEpoch amount forkEpoch epoch : UInt64}
-    (moved : PqDeposits.moveToActiveValidator perEpoch state electra index amount forkEpoch =
-      .ok (after, epoch))
-    (positive : 0 < perEpoch.toNat) :
+theorem moveToAttestingSet_consolidationCursor {config : Config} {pq : .pq ≤ fork}
+    {state after : BeaconState preset fork} {electra : .pectra ≤ fork} {index : ValidatorIndex}
+    {amount churn : Gwei} {epoch : Epoch}
+    (moved : moveToAttestingSet config state pq index amount = .ok (after, epoch))
+    (churnOk : getConsolidationChurnLimit config state = .ok churn) (positive : 0 < churn.toNat) :
     after.slot = state.slot ∧ consolidationCursor electra after ≤
-      consolidationCursor electra state + bookingCost [(amount.toNat, perEpoch.toNat)] := by
-  simp only [PqDeposits.moveToActiveValidator, bind_ok_iff, liftArith, mapError_ok_iff, pure,
-    Except.pure, Except.ok.injEq, Prod.mk.injEq] at moved
-  obtain ⟨first, firstOk, ⟨atEpoch, left⟩, queued, _, _, _, set, rfl, rfl⟩ := moved
-  obtain ⟨_, rfl⟩ := setValidator_ok set
-  have firstValue := (computeActivationExitEpoch_ok_iff.mp firstOk).2
-  obtain ⟨placed, spent, last⟩ := churnQueue_spend queued
+      consolidationCursor electra state + bookingCost [(amount.toNat, churn.toNat)] := by
+  unfold moveToAttestingSet at moved
+  obtain ⟨⟨churned, booked⟩, churnedOk, rest⟩ := bind_ok_iff.mp moved
+  obtain ⟨run, same⟩ := computeConsolidationEpochAndUpdateChurn_steps churnedOk
+  simp only [ConsolidationChurnRun.result, Prod.mk.injEq] at same
+  obtain ⟨rfl, rfl⟩ := same
+  have perEq : run.perEpochChurn = churn := Except.ok.inj (run.perEpochChurnOk.symm.trans churnOk)
+  subst perEq
+  -- After the churn, the booking writes only the records and an activation epoch.
+  have tail : after.slot = state.slot ∧
+      after.earliestConsolidationEpoch electra = run.epoch := by
+    obtain ⟨v, found, rest⟩ := bind_ok_iff.mp rest
+    split at rest
+    · obtain ⟨u, set, done⟩ := bind_ok_iff.mp rest
+      simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at done
+      obtain ⟨rfl, rfl⟩ := done
+      obtain ⟨inside, rfl⟩ := setValidator_ok set
+      exact ⟨rfl, rfl⟩
+    · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at rest
+      obtain ⟨rfl, rfl⟩ := rest
+      exact ⟨rfl, rfl⟩
+  have firstValue := (computeActivationExitEpoch_ok_iff.mp run.firstEpochOk).2
+  obtain ⟨placed, spent, last⟩ := churnQueue_spend run.placed
   have placedNat := UInt64.le_iff_toNat_le.mp placed
-  have maxNat := UInt64.toNat_max (state.earliestConsolidationEpoch electra) first
-  refine ⟨rfl, ?_⟩
-  show max atEpoch.toNat ((getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) ≤
-    consolidationCursor electra state + bookingCost [(amount.toNat, perEpoch.toNat)]
+  have maxNat := UInt64.toNat_max (state.earliestConsolidationEpoch
+    (Nat.le_trans (by decide) pq)) run.firstEpoch
+  refine ⟨tail.1, ?_⟩
+  have slotEpoch : getCurrentEpoch after = getCurrentEpoch state := by
+    simp only [getCurrentEpoch, tail.1]
   simp only [consolidationCursor, bookingCost, List.map_cons, List.map_nil, List.sum_cons,
-    List.sum_nil]
+    List.sum_nil, tail.2, slotEpoch]
   rcases last with same | below
   · have := congrArg UInt64.toNat same
     rw [maxNat] at this
-    have := Nat.zero_le (amount.toNat / perEpoch.toNat)
+    have := Nat.zero_le (amount.toNat / run.perEpochChurn.toNat)
     omega
-  · have step := epochs_le_div_add_one positive (Nat.le_refl perEpoch.toNat)
-      (epochs := atEpoch.toNat - (state.earliestConsolidationEpoch electra ⊔ first).toNat)
+  · have step := epochs_le_div_add_one positive (Nat.le_refl run.perEpochChurn.toNat)
+      (epochs := run.epoch.toNat - (state.earliestConsolidationEpoch
+        (Nat.le_trans (by decide) pq) ⊔ run.firstEpoch).toNat)
       (amount := amount.toNat) (by omega) below
     rw [maxNat] at step placedNat
-    have := Nat.zero_le (amount.toNat / perEpoch.toNat)
+    have := Nat.zero_le (amount.toNat / run.perEpochChurn.toNat)
     omega
 
-/-- A PQ admission books at most one amount, at a churn above the least activation balance.
+/-- From PQ, a replacement books one amount, at the churn of the state it starts from.
 
 It keeps the slot. -/
-theorem replaceSmallest_consolidationCursor {state after : BeaconState preset fork}
-    {electra : .pectra ≤ fork} {index : ValidatorIndex} {perEpoch amount forkEpoch : UInt64}
-    {path : PqDeposits.Admission} {won : Bool}
-    (run : PqDeposits.replaceSmallest perEpoch state electra index amount path forkEpoch =
-      .ok (after, won)) :
+private theorem replaceAttestingValidator_consolidationCursor {config : Config}
+    {pq : .pq ≤ fork} {state after : BeaconState preset fork} {electra : .pectra ≤ fork}
+    {replaced index : ValidatorIndex} {amount limit : Gwei}
+    (run : replaceAttestingValidator config state pq replaced index amount = .ok after)
+    (limitOk : getConsolidationChurnLimit config state = .ok limit)
+    (above : preset.MIN_ACTIVATION_BALANCE.toNat < limit.toNat) :
     after.slot = state.slot ∧ ∃ bookings : List (Nat × Nat), bookings.length ≤ 1 ∧
       (∀ booking ∈ bookings, preset.MIN_ACTIVATION_BALANCE.toNat < booking.2 ∧
         booking.1 = amount.toNat) ∧
       consolidationCursor electra after ≤ consolidationCursor electra state + bookingCost bookings
     := by
-  unfold PqDeposits.replaceSmallest at run
+  unfold replaceAttestingValidator at run
+  obtain ⟨⟨moved, _⟩, movedOk, rest⟩ := bind_ok_iff.mp run
+  obtain ⟨slot, cursor⟩ :=
+    moveToAttestingSet_consolidationCursor (electra := electra) movedOk limitOk (by omega)
+  have done : moved.slot = state.slot ∧ ∃ bookings : List (Nat × Nat), bookings.length ≤ 1 ∧
+      (∀ booking ∈ bookings, preset.MIN_ACTIVATION_BALANCE.toNat < booking.2 ∧
+        booking.1 = amount.toNat) ∧
+      consolidationCursor electra moved ≤
+        consolidationCursor electra state + bookingCost bookings :=
+    ⟨slot, [(amount.toNat, limit.toNat)], by simp, by simp [above], cursor⟩
+  -- Dating the leaving record writes only the attester records.
+  dsimp only at rest
+  split at rest
+  · split at rest
+    · simp only [pure, Except.pure, Except.ok.injEq] at rest
+      subst rest
+      exact done
+    · cases rest
+  · cases rest
+
+/-- From PQ, the replacement of the smallest attesting validator books at most one amount.
+
+The churn of the booking is above the least activation balance. It keeps the slot. -/
+theorem replaceSmallestAttestingValidator_consolidationCursor {config : Config}
+    {pq : .pq ≤ fork} {state after : BeaconState preset fork} {electra : .pectra ≤ fork}
+    {index : ValidatorIndex} {amount : Gwei} {won : Bool}
+    (run : replaceSmallestAttestingValidator config state pq index amount = .ok (after, won)) :
+    after.slot = state.slot ∧ ∃ bookings : List (Nat × Nat), bookings.length ≤ 1 ∧
+      (∀ booking ∈ bookings, preset.MIN_ACTIVATION_BALANCE.toNat < booking.2 ∧
+        booking.1 = amount.toNat) ∧
+      consolidationCursor electra after ≤ consolidationCursor electra state + bookingCost bookings
+    := by
+  unfold replaceSmallestAttestingValidator at run
+  obtain ⟨limit, limitOk, run⟩ := bind_ok_iff.mp run
   split at run
   · cases run
     exact ⟨rfl, [], by simp, by simp, by simp [bookingCost]⟩
   rename_i enabled
-  have above : preset.MIN_ACTIVATION_BALANCE.toNat < perEpoch.toNat :=
+  have above : preset.MIN_ACTIVATION_BALANCE.toNat < limit.toNat :=
     UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp enabled)
-  split at run
-  · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
-    obtain ⟨⟨mid, a⟩, scheduled, _, set, rfl, _⟩ := run
-    obtain ⟨_, rfl⟩ := setValidatorAt_ok set
-    unfold PqDeposits.schedule at scheduled
-    obtain ⟨⟨moved, b⟩, move, rest⟩ := bind_ok_iff.mp scheduled
-    obtain ⟨slot, cursor⟩ := moveToActiveValidator_consolidationCursor move (by omega)
-    have done : moved.slot = state.slot ∧ ∃ bookings : List (Nat × Nat), bookings.length ≤ 1 ∧
-        (∀ booking ∈ bookings, preset.MIN_ACTIVATION_BALANCE.toNat < booking.2 ∧
-          booking.1 = amount.toNat) ∧
-        consolidationCursor electra moved ≤
-          consolidationCursor electra state + bookingCost bookings :=
-      ⟨slot, [(amount.toNat, perEpoch.toNat)], by simp, by simp [above], cursor⟩
-    cases path with
-    | fromReserve =>
-      cases rest
-      exact done
-    | newValidator =>
-      simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
-        Prod.mk.injEq] at rest
-      obtain ⟨_, _, _, _, _, set', rfl, rfl⟩ := rest
-      obtain ⟨_, rfl⟩ := setValidator_ok set'
-      exact done
-  · cases run
-    exact ⟨rfl, [], by simp, by simp, by simp [bookingCost]⟩
+  obtain ⟨_, -, run⟩ := bind_ok_iff.mp run
+  -- Each way out but the replacement keeps the state.
+  repeat' split at run
+  all_goals first
+    | (cases run; exact ⟨rfl, [], by simp, by simp, by simp [bookingCost]⟩)
+    | (obtain ⟨_, replacedOk, written⟩ := bind_ok_iff.mp run
+       cases written
+       exact replaceAttestingValidator_consolidationCursor replacedOk limitOk above)
 
 /-- A write of a validator with the same effective balance keeps the effective balances. -/
 private theorem effectiveBalances_putValidator {state : BeaconState preset fork} {index : Nat}
