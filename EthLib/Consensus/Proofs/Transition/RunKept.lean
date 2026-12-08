@@ -7,7 +7,7 @@ public import EthLib.Consensus.Proofs.Transition.MixesKept
 
 A run keeps the committees of each epoch up to its start plus `MIN_SEED_LOOKAHEAD`.
 
-The epoch must also be within the activity that the run keeps.
+From PQ the epoch must also be recent at both ends of the run.
 
 The run must end within the ring of mixes.
 
@@ -31,7 +31,8 @@ The current epoch never moves back, and the registry never shrinks.
 
 Each RANDAO mix is kept at a position that no epoch between the two current epochs takes.
 
-It keeps activity up to the current epoch of the first plus `MAX_SEED_LOOKAHEAD`, capped. -/
+Before PQ it keeps activity up to the fixed epoch. From PQ it keeps activity in the interval
+from the previous epoch of the end through the current epoch of the start. -/
 structure RunKept (state after : BeaconState preset fork) : Prop where
   later : getCurrentEpoch state ≤ getCurrentEpoch after
   grows : state.validators.data.size ≤ after.validators.data.size
@@ -40,10 +41,12 @@ structure RunKept (state after : BeaconState preset fork) : Prop where
         written % preset.EPOCHS_PER_HISTORICAL_VECTOR ≠
           epoch % preset.EPOCHS_PER_HISTORICAL_VECTOR) →
     readCircular after.randaoMixes.elements epoch = readCircular state.randaoMixes.elements epoch
-  active : ActiveKept (activityFixedEpoch state) state after
+  active : ∀ epoch ≤ activityFixedEpoch state,
+    (.pq ≤ fork → getPreviousEpoch after ≤ epoch ∧ epoch ≤ getCurrentEpoch state) →
+    ForkActiveAt epoch state after
 
 theorem RunKept.refl (state : BeaconState preset fork) : RunKept state state :=
-  ⟨UInt64.le_refl _, Nat.le_refl _, fun _ _ => rfl, ActiveKept.refl _ _⟩
+  ⟨UInt64.le_refl _, Nat.le_refl _, fun _ _ => rfl, fun _ _ _ _ => rfl⟩
 
 theorem RunKept.trans {first second third : BeaconState preset fork}
     (one : RunKept first second) (two : RunKept second third) : RunKept first third where
@@ -54,7 +57,15 @@ theorem RunKept.trans {first second third : BeaconState preset fork}
         apart written (UInt64.le_trans one.later low) high,
       one.mixes epoch fun written low high =>
         apart written low (UInt64.le_trans high two.later)]
-  active := one.active.trans (two.active.mono (activityFixedEpoch_mono one.later))
+  active epoch fixed recent := by
+    have prev : getPreviousEpoch second ≤ getPreviousEpoch third := by
+      rw [UInt64.le_iff_toNat_le, getPreviousEpoch_toNat, getPreviousEpoch_toNat]
+      exact Nat.sub_le_sub_right (UInt64.le_iff_toNat_le.mp two.later) 1
+    have a := one.active epoch fixed fun pq =>
+      ⟨UInt64.le_trans prev (recent pq).1, (recent pq).2⟩
+    have b := two.active epoch (UInt64.le_trans fixed (activityFixedEpoch_mono one.later)) fun pq =>
+      ⟨(recent pq).1, UInt64.le_trans (recent pq).2 one.later⟩
+    exact fun i => (b i).trans (a i)
 
 /-- One slot is a run step.
 
@@ -68,7 +79,11 @@ theorem runKept_advanceSlot (computed : advanceSlot config checks state = .ok af
   exact ⟨later, advanceSlot_registryGrows computed,
     fun epoch apart => mixesKeptBut_advanceSlot computed epoch fun same =>
       apart _ later (UInt64.le_refl _) same.symm,
-    activeKept_advanceSlot computed⟩
+    fun epoch fixed recent => by
+      by_cases pq : .pq ≤ fork
+      · exact forkActiveAt_advanceSlot computed (recent pq).1 (recent pq).2
+      · have early := Nat.lt_of_not_le pq
+        exact (activeKept_advanceSlot_of_beforePq early computed).toForkActiveKept early early epoch fixed⟩
 
 /-- A block is a run step.
 
@@ -82,7 +97,7 @@ theorem runKept_processBlock {block : BeaconBlock preset fork}
   exact ⟨same ▸ UInt64.le_refl _, frame.registryGrows,
     fun epoch apart => mixesKeptBut_processBlock computed epoch fun eq =>
       apart _ (UInt64.le_refl _) (same ▸ UInt64.le_refl _) eq.symm,
-    activeKept_processBlock computed⟩
+    fun epoch fixed _ => forkActiveKept_processBlock computed epoch fixed⟩
 
 /-- Some count of slots is a run step. -/
 private theorem runKept_advanceSlots :
@@ -198,14 +213,15 @@ private theorem RunKept.seedKept (run : RunKept state after)
     -- That mix is final if the epoch is at most `MIN_SEED_LOOKAHEAD` after the epoch of the start.
     (final : epoch.toNat ≤ (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat)
     (fixed : epoch ≤ activityFixedEpoch state)
+    (recent : .pq ≤ fork → getPreviousEpoch after ≤ epoch ∧ epoch ≤ getCurrentEpoch state)
     -- A run keeps that mix while it stays within the ring of mixes.
     (inRing : (getCurrentEpoch after).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
       epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) :
     getActiveValidatorIndices after epoch = getActiveValidatorIndices state epoch ∧
       getActiveValidatorIndicesChecked after epoch = getActiveValidatorIndicesChecked state epoch ∧
       getSeed after epoch DOMAIN_BEACON_ATTESTER = getSeed state epoch DOMAIN_BEACON_ATTESTER := by
-  refine ⟨run.active.getActiveValidatorIndices_eq fixed,
-    run.active.getActiveValidatorIndicesChecked_eq fixed,
+  refine ⟨(run.active epoch fixed recent).getActiveValidatorIndices_eq,
+    (run.active epoch fixed recent).getActiveValidatorIndicesChecked_eq,
     getSeed_eq_of_mix _ fun shifted reads => run.mixes shifted fun written low high same => ?_⟩
   have lowLe := UInt64.le_iff_toNat_le.mp low
   have highLe := UInt64.le_iff_toNat_le.mp high
@@ -227,8 +243,9 @@ theorem RunKept.committeesKept (run : RunKept state after)
     (fixed : epoch ≤ activityFixedEpoch state)
     (inRing : (getCurrentEpoch after).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
       epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) :
-    CommitteesKept epoch state after :=
-  let ⟨active, checked, seed⟩ := run.seedKept final fixed inRing
+    (.pq ≤ fork → getPreviousEpoch after ≤ epoch ∧ epoch ≤ getCurrentEpoch state) →
+    CommitteesKept epoch state after := fun recent =>
+  let ⟨active, checked, seed⟩ := run.seedKept final fixed recent inRing
   CommitteesKept.of_seed active checked seed
 
 /-- A run keeps the attesters of each attestation of an early enough epoch.
@@ -242,8 +259,10 @@ theorem RunKept.getAttestingIndices_eq (run : RunKept state after)
     (inRing : (getCurrentEpoch after).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
       (computeEpochAtSlot preset attestation.data.slot).toNat +
         preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) :
-    getAttestingIndices after attestation = getAttestingIndices state attestation :=
-  let ⟨active, checked, seed⟩ := run.seedKept final fixed inRing
+    (.pq ≤ fork → getPreviousEpoch after ≤ computeEpochAtSlot preset attestation.data.slot ∧
+      computeEpochAtSlot preset attestation.data.slot ≤ getCurrentEpoch state) →
+    getAttestingIndices after attestation = getAttestingIndices state attestation := fun recent =>
+  let ⟨active, checked, seed⟩ := run.seedKept final fixed recent inRing
   getAttestingIndices_eq_of_seed active checked seed
 
 /-- A run through the next epoch keeps the attesters of a pending attestation of its start.
@@ -260,6 +279,7 @@ theorem RunKept.getPendingAttestingIndices_eq (run : RunKept state after)
   have committees : CommitteesKept (computeEpochAtSlot preset pending.data.slot) state after :=
     run.committeesKept (by omega)
       (UInt64.le_trans starts (getCurrentEpoch_le_activityFixedEpoch state)) (by omega)
+      (fun _ => ⟨UInt64.le_iff_toNat_le.mpr (by rw [getPreviousEpoch_toNat]; omega), starts⟩)
   unfold getPendingAttestingIndices
   rw [committees pending.data.slot pending.data.index rfl]
 
@@ -271,11 +291,13 @@ theorem RunKept.committees_count (run : RunKept state after) {epoch : Epoch}
     (fixed : epoch ≤ activityFixedEpoch state)
     (inRing : (getCurrentEpoch after).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
       epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) :
+    (.pq ≤ fork → getPreviousEpoch after ≤ epoch ∧ epoch ≤ getCurrentEpoch state) →
     CommitteesKept epoch state after ∧
       getCommitteeCountPerSlot after epoch = getCommitteeCountPerSlot state epoch := by
-  refine ⟨run.committeesKept final fixed inRing, ?_⟩
+  intro recent
+  refine ⟨run.committeesKept final fixed inRing recent, ?_⟩
   unfold getCommitteeCountPerSlot
-  rw [run.active.getActiveValidatorIndices_eq fixed]
+  rw [(run.active epoch fixed recent).getActiveValidatorIndices_eq]
 
 /-- Two runs from one state agree on the committees of an epoch, and on their count per slot.
 
@@ -293,10 +315,15 @@ theorem RunKept.committees_agree {common other : BeaconState preset fork}
       epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (otherInRing : (getCurrentEpoch other).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
       epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) :
+    (.pq ≤ fork → getPreviousEpoch state ≤ epoch ∧ getPreviousEpoch other ≤ epoch ∧
+      epoch ≤ getCurrentEpoch common) →
     CommitteesKept epoch state other ∧
       getCommitteeCountPerSlot other epoch = getCommitteeCountPerSlot state epoch := by
-  obtain ⟨keptOne, countOne⟩ := one.committees_count final fixed inRing
-  obtain ⟨keptTwo, countTwo⟩ := two.committees_count final fixed otherInRing
+  intro recent
+  obtain ⟨keptOne, countOne⟩ := one.committees_count final fixed inRing fun pq =>
+    ⟨(recent pq).1, (recent pq).2.2⟩
+  obtain ⟨keptTwo, countTwo⟩ := two.committees_count final fixed otherInRing fun pq =>
+    ⟨(recent pq).2.1, (recent pq).2.2⟩
   exact ⟨fun slot index inside => (keptTwo slot index inside).trans
     (keptOne slot index inside).symm, countTwo.trans countOne.symm⟩
 
