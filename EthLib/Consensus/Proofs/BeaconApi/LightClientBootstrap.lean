@@ -260,8 +260,8 @@ theorem createLightClientBootstrap_exists [NeZero preset.BYTES_PER_LOGS_BLOOM.to
     [NeZero preset.PTC_SIZE.toNat]
     [LawfulSszType (BeaconState preset fork)] {config : Config} {state : BeaconState preset fork}
     {block : SignedBeaconBlock preset fork} {header : BeaconBlockHeader}
-    -- It needs the fork to be from Altair to Heze.
-    (altair : .altair ≤ fork) (before : fork < .pq)
+    -- It needs the fork to be from Altair.
+    (altair : .altair ≤ fork)
     -- It needs the state to be from the Altair fork epoch on.
     (fromAltair : config.ALTAIR_FORK_EPOCH ≤ computeEpochAtSlot preset state.slot)
     -- It needs the state to sit at the slot of its latest block header.
@@ -273,6 +273,11 @@ theorem createLightClientBootstrap_exists [NeZero preset.BYTES_PER_LOGS_BLOOM.to
     (layout : currentSyncCommitteeGindexAtSlot (preset := preset) (fork := fork) config
       state.slot = .ok (currentSyncCommitteeGindex fork)) :
     ∃ bootstrap, createLightClientBootstrap config state block = .ok bootstrap := by
+  -- The layout has an index only at a fork with a light client, so the fork is before PQ.
+  have before : fork < .pq := by
+    unfold currentSyncCommitteeGindexAtSlot stateForkAtSlot at layout
+    by_contra pq
+    simp [LightClientError.requireFork, pq, bind, Except.bind, Functor.map, Except.map] at layout
   -- A header holds no list, so it has a root, and so does the block with the same root.
   obtain ⟨blockRoot, headerRooted⟩ := SszType.hashTreeRoot_total (SszType.AlwaysSized.sized header)
   have blockRooted : SszType.hashTreeRoot block.message = .ok blockRoot :=
