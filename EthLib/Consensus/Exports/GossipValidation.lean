@@ -236,7 +236,7 @@ def decodeGossipInput {preset : Preset} {fork : Fork} (topic : String) (input : 
     if fulu : .fusaka ≤ fork then return .dataColumnSidecar fulu sidecar input.subnetId
     else rejectArgument none "column sidecars travel only from Fulu"
   | "proposer_preferences" =>
-    let signed ← decodeInput SignedProposerPreferences input.data
+    let signed ← decodeInput (SignedProposerPreferences fork) input.data
     if gloas : .glamsterdam ≤ fork then return .proposerPreferences gloas signed
     else rejectArgument none "the preferences of proposers travel only from Gloas"
   | "execution_payload" =>

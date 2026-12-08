@@ -1234,19 +1234,19 @@ theorem proposerPreferencesSigningRoot_of_genesisValidatorsRoot {config : Config
   unfold proposerPreferencesSigningRoot
   rw [sameChain]
 
-/-- From Gloas: preferences signed by their validator pass the check of their signature.
+/-- From Gloas to PQ: preferences signed by their validator pass the check of their signature.
 
 The validator must have the public key of the secret key in the state of the check.
 
 The signer may hold another state, of the same chain: the states share the genesis validators. -/
 theorem isValidProposerPreferencesSignature_of_sign {config : Config}
-    {state signer : BeaconState preset fork} {signed : SignedProposerPreferences}
-    {key : Signatures.SecretKey} {validator : Validator}
+    {state signer : BeaconState preset fork} {signed : SignedProposerPreferences fork}
+    {key : Signatures.SecretKey} {validator : Validator} (before : fork < .pq)
     (registered : getValidator state signed.message.validatorIndex = .ok validator)
     (owned : validator.pubkey = Signatures.skToPk key)
     (sameChain : signer.genesisValidatorsRoot = state.genesisValidatorsRoot)
     (signedBy : getProposerPreferencesSignature config signer signed.message key =
-      .ok signed.signature) :
+      .ok (signed.signature before)) :
     isValidProposerPreferencesSignature config .bls state signed = .ok true := by
   unfold getProposerPreferencesSignature at signedBy
   rw [proposerPreferencesSigningRoot_of_genesisValidatorsRoot sameChain] at signedBy
@@ -1256,12 +1256,13 @@ theorem isValidProposerPreferencesSignature_of_sign {config : Config}
   obtain ⟨signature, signs', verifies⟩ := Signatures.verify_sign key (packBytes root)
   rw [signs', Except.ok.injEq] at signs
   subst signs
+  have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt before
   unfold isValidProposerPreferencesSignature
-  simp only [registered, rooted, Except.mapError, bind, Except.bind, pure, Except.pure, owned,
-    SignatureChecks.bls]
+  simp only [notPq, ↓reduceDIte, registered, rooted, Except.mapError, bind, Except.bind, pure,
+    Except.pure, owned, SignatureChecks.bls]
   exact congrArg Except.ok verifies
 
-/-- From Gloas: signed preferences name the dependent root of the head and the given values.
+/-- From Gloas to PQ: signed preferences name the dependent root of the head and the given values.
 
 The dependent root is the ancestor of the head at the dependent slot of the proposal epoch.
 
@@ -1271,7 +1272,8 @@ The state of the check must be of the same chain, and give the validator the key
 theorem getSignedProposerPreferences_ok {config : Config}
     {store : Store preset fork} {signer state : BeaconState preset fork} {headRoot : Root}
     {proposalSlot : Slot} {validatorIndex : ValidatorIndex} {feeRecipient : ExecutionAddress}
-    {targetGasLimit : UInt64} {key : Signatures.SecretKey} {signed : SignedProposerPreferences}
+    {targetGasLimit : UInt64} {key : Signatures.SecretKey}
+    {signed : SignedProposerPreferences fork} (before : fork < .pq)
     (made : getSignedProposerPreferences config store signer headRoot proposalSlot validatorIndex
       feeRecipient targetGasLimit key = .ok signed)
     {validator : Validator} (registered : getValidator state validatorIndex = .ok validator)
@@ -1291,6 +1293,6 @@ theorem getSignedProposerPreferences_ok {config : Config}
   simp only [pure, Except.pure, Except.ok.injEq] at made
   subst made
   exact ⟨rooted, rfl, rfl, rfl, rfl,
-    isValidProposerPreferencesSignature_of_sign registered owned sameChain signedBy⟩
+    isValidProposerPreferencesSignature_of_sign before registered owned sameChain signedBy⟩
 
 end EthLib.Consensus

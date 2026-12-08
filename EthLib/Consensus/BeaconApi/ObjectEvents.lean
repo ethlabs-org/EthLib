@@ -92,7 +92,7 @@ inductive ObjectEvent (preset : Preset) (fork : Fork) where
   | payloadAttestationMessage (gloas : .glamsterdam ≤ fork)
     (message : PayloadAttestationMessage fork)
   /-- From Gloas: proposer preferences that passed gossip. -/
-  | proposerPreferences (gloas : .glamsterdam ≤ fork) (signed : SignedProposerPreferences)
+  | proposerPreferences (gloas : .glamsterdam ≤ fork) (signed : SignedProposerPreferences fork)
 
 namespace ObjectEvent
 

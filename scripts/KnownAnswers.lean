@@ -6,6 +6,7 @@ import EthLib.Cryptography.Hash.Sha256
 import EthLib.Cryptography.Kzg.Polynomials
 import EthLib.Cryptography.Kzg.TrustedSetup
 import EthLib.Consensus.ForkChoice.Handlers
+import EthLib.Consensus.Gossip.ProposerPreferences
 import EthLib.Consensus.Transition.Basic
 import EthLib.Consensus.Transition.Payload
 import EthLib.Consensus.Transition.Requests
@@ -224,6 +225,25 @@ def pqPtcMessageSignature (root : System.FilePath) : IO Tally :=
     (Consensus.isValidPtcMessageXmssSignature Consensus.Config.minimal
       Consensus.SignatureChecks.bls state (by decide) message).toOption
 
+/-- The configuration of the PQ tests of the specification: every fork at epoch 0. -/
+def pqTestConfig : Consensus.Config :=
+  { Consensus.Config.minimal with
+    ALTAIR_FORK_EPOCH := 0, BELLATRIX_FORK_EPOCH := 0, CAPELLA_FORK_EPOCH := 0,
+    DENEB_FORK_EPOCH := 0, ELECTRA_FORK_EPOCH := 0, FULU_FORK_EPOCH := 0, GLOAS_FORK_EPOCH := 0,
+    HEZE_FORK_EPOCH := 0, PQ_FORK_EPOCH := 0 }
+
+/-- The leanXMSS check of the `proposer_preferences` gossip topic.
+
+The signing root reads the fork version of the proposal epoch from the schedule, so the cases run
+with the schedule of the tests that wrote them. -/
+def pqProposerPreferencesSignature (root : System.FilePath) : IO Tally :=
+  pqSignatureCases root "proposer_preferences" fun pre signed => do
+    let state ← pqState pre
+    let signed ← (Serialization.Ssz.SszType.deserialize
+      (Consensus.SignedProposerPreferences .pq) signed).toOption
+    (Consensus.isValidProposerPreferencesSignature pqTestConfig Consensus.SignatureChecks.bls
+      state signed).toOption
+
 /-- The embedded KZG setup decodes, lies in the subgroup, and its two bases of `G1` agree.
 
 Every monomial `G1` point, Lagrange `G1` point and `G2` point is checked in the subgroup.
@@ -287,4 +307,6 @@ public def main (args : List String) : IO UInt32 := do
     (KnownAnswers.pqPendingConsolidations root)
   let f ← KnownAnswers.report "pq-envelope-signature" (KnownAnswers.pqEnvelopeSignature root)
   let g ← KnownAnswers.report "pq-ptc-message-signature" (KnownAnswers.pqPtcMessageSignature root)
-  return if a && b && c && d && e && f && g then 0 else 1
+  let h ← KnownAnswers.report "pq-proposer-preferences-signature"
+    (KnownAnswers.pqProposerPreferencesSignature root)
+  return if a && b && c && d && e && f && g && h then 0 else 1

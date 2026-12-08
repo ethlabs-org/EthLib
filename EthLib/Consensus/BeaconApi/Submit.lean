@@ -195,7 +195,8 @@ inductive PoolRequest (preset : Preset) (fork : Fork) where
   | contributionAndProofs (altair : .altair ≤ fork)
     (items : List (SignedContributionAndProof preset))
   /-- From Gloas: preferences of proposers. -/
-  | proposerPreferences (gloas : .glamsterdam ≤ fork) (items : List SignedProposerPreferences)
+  | proposerPreferences (gloas : .glamsterdam ≤ fork)
+    (items : List (SignedProposerPreferences fork))
   /-- From Gloas: one bid of a builder. -/
   | executionPayloadBid (gloas : .glamsterdam ≤ fork) (bid : SignedExecutionPayloadBid preset fork)
 
