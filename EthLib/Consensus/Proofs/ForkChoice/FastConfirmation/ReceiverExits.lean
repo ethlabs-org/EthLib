@@ -48,7 +48,11 @@ private theorem exitStake_le_exitReserveNear {post : Fork}
     --
     -- With that lookahead, every exit within three epochs was already scheduled at the source.
     (within : source.RegistryWithinLimit) (fixedWindow : preset.SeedLookaheadAtLeastThree)
-    -- The later state keeps the source's activity up to its fixed epoch, as every run does.
+    -- Before PQ only an exit removes an active validator.
+    --
+    -- From PQ a handover that the source already records removes one too, and the reserve omits it.
+    (early : fork < .pq)
+    -- The later state keeps the source's activity up to its fixed epoch, as a pre-PQ run does.
     (kept : ActiveKept (activityFixedEpoch source) source later)
     -- The epoch is from the source's epoch to three epochs after it.
     {epoch : Epoch} (low : getCurrentEpoch source ≤ epoch)
@@ -85,12 +89,13 @@ private theorem exitStake_le_exitReserveNear {post : Fork}
   -- So its exit epoch in the source is at most that epoch, which the near exit reserve counts.
   --
   -- Active at the source's epoch and not at the later one: activation is early, so exit is due.
-  simp only [isActiveValidator, Bool.and_eq_true, Bool.and_eq_false_iff, decide_eq_true_eq,
-    decide_eq_false_iff_not, UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt] at current absent
+  simp only [isActiveValidatorAtFork_before_pq early, isActiveValidator, Bool.and_eq_true,
+    Bool.and_eq_false_iff, decide_eq_true_eq, decide_eq_false_iff_not, UInt64.le_iff_toNat_le,
+    UInt64.lt_iff_toNat_lt] at current absent
   rw [UInt64.le_iff_toNat_le] at low
   omega
 
-/-- A head state that keeps the source's fixed activity omits at most the near reserve per epoch.
+/-- Before PQ, a head state keeping the source's activity omits at most the near reserve per epoch.
 
 Each full epoch of the window must lie between the source's epoch and three epochs after it.
 
@@ -101,7 +106,7 @@ private theorem windowExitBoundWith_of_activeKept (store : Store preset fork)
     (source : BeaconState preset fork) (head : Root) (first last : Slot)
     {headState : BeaconState preset fork} (within : source.RegistryWithinLimit)
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) (fixedWindow : preset.SeedLookaheadAtLeastThree)
-    (headOk : store.blockState head = .ok headState)
+    (headOk : store.blockState head = .ok headState) (early : fork < .pq)
     (kept : ActiveKept (activityFixedEpoch source) source headState)
     (near : ∀ (epoch : Epoch) (epochStart next epochEnd : Slot),
       computeStartSlotAtEpoch preset epoch = .ok epochStart →
@@ -112,7 +117,7 @@ private theorem windowExitBoundWith_of_activeKept (store : Store preset fork)
   intro epoch epochStart next epochEnd members startOk nextOk endOk firstLe lastLe membersOk
   obtain ⟨low, high⟩ := near epoch epochStart next epochEnd startOk nextOk endOk firstLe lastLe
   refine Nat.le_trans (stake_mono ?_)
-    (exitStake_le_exitReserveNear within fixedWindow kept low high)
+    (exitStake_le_exitReserveNear within fixedWindow early kept low high)
   intro v member
   simp only [Finset.mem_filter] at member ⊢
   refine ⟨member.1, ?_⟩
@@ -125,7 +130,7 @@ private theorem windowExitBoundWith_of_activeKept (store : Store preset fork)
     simp only [UInt64.toNat_one] at endNat
     exact absurd (Store.mem_getCommitteesBetweenSlots_of_active (store := store) positive
       membersOk headOk (by omega) (by rw [Nat.succ_mul]; omega)
-      (mem_getActiveValidatorIndices_of_isActiveAt active)) member.2
+      (mem_getActiveValidatorIndices_of_isActiveAt early active)) member.2
 
 /-- The balance source of a call is a checkpoint on the parent's chain, recent for the parent.
 
@@ -279,8 +284,19 @@ theorem Execution.receiverWindowExitsNear_of_sourceOnParentChain
   obtain ⟨headState, headStateFound, run, sourceEpoch⟩ :=
     e.headRun_of_sourceOnParentChain anchored start anchorSlot positive caller receiver same
       sourceOk parentOk onChain descends
+  by_cases early : fork < .pq
+  swap
+  · -- From PQ the run keeps fork activity only from the head's previous epoch to the source's.
+    --
+    -- Every full epoch of the window is after the source's epoch, so the run fixes none of them.
+    --
+    -- A handover that the source records in that window also removes a validator without an exit.
+    --
+    -- The near exit reserve does not count that stake.
+    done
   refine windowExitBoundWith_of_activeKept _ source head.root first finish within
-    positive fixedWindow (Store.blockState_ok_iff.mpr headStateFound) run.active ?_
+    positive fixedWindow (Store.blockState_ok_iff.mpr headStateFound) early
+    (run.activeKept_of_beforePq early) ?_
   -- A full epoch of the window is after the parent's epoch and before the receiver's.
   intro epoch epochStart next epochEnd startOk nextOk endOk firstLe lastLe
   have startNat := (computeStartSlotAtEpoch_ok_iff.mp startOk).2
@@ -385,7 +401,15 @@ theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain
     simp only [computeEpochAtSlot, UInt64.toNat_div] at parentHigh epochBound ⊢
     have : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := fixedWindow
     omega
-  rw [run.active _ fixed] at active
+  by_cases early : fork < .pq
+  swap
+  · -- From PQ the run keeps fork activity only from the head's previous epoch to the source's.
+    --
+    -- The member's epoch can be after the source's, and the run only says the registry grows.
+    --
+    -- So nothing yet places the member in the source's registry.
+    done
+  rw [run.activeKept_of_beforePq early _ fixed] at active
   obtain ⟨validator, held, -⟩ := isActiveAt_eq_true_iff.mp active
   exact ⟨validator, validatorAt_ok_iff.mpr held⟩
 
