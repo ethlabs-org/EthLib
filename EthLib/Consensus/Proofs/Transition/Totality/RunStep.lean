@@ -131,6 +131,16 @@ structure RunConditions (preset : Preset) (config : Config) (start : RunStart)
 
   Here no upgrade from Heze is specified, so a run must not reach PQ. -/
   beforePq : lastEpoch < config.PQ_FORK_EPOCH.toNat
+  /-- The cap of a compounding validator fits in 63 bits. -/
+  electraCap : preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 63
+  /-- A full queue of consolidations, each at the compounding cap, takes at most a sixth of the
+  64 bits. -/
+  consolidationsRoom : 6 * (preset.PENDING_CONSOLIDATIONS_LIMIT.toNat *
+    preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) ≤ 2 ^ 64
+  /-- From PQ, the exit ceiling at the last epoch, one more step, and the bookings of `2^63` Gwei
+  at the least balance to activate fit in 64 bits. -/
+  headroomRoom : start.ceilingAt preset budget epochs + start.exitStep preset budget +
+    2 ^ 63 / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1 < 2 ^ 64
 
 /-! ## The facts that the conditions and the bounds give on a state of the run -/
 
@@ -357,7 +367,13 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
     (consolidationRoom : ∀ pq : .pq ≤ fork,
       consolidationCursor (Nat.le_trans (by decide) pq) state +
           epochConsolidationChargeAt preset config budget ≤
-        start.ceilingAt preset budget (elapsed + 1)) :
+        start.ceilingAt preset budget (elapsed + 1))
+    -- From PQ the queue of consolidations is within its limit.
+    --
+    -- A run hypothesis until a step lemma keeps it.
+    (consolidationQueue : ∀ pq : .pq ≤ fork,
+      (state.pendingConsolidations (Nat.le_trans (by decide) pq)).data.size ≤
+        preset.PENDING_CONSOLIDATIONS_LIMIT.toNat) :
     ∃ after, processEpoch config checks state = .ok after := by
   have le := Nat.le_of_lt counted
   have summedLe := holds.effective_le conditions le
@@ -456,11 +472,17 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
             preset.epochIssuance total.toNat + preset.reserveIssuanceAt config state < 2 ^ 63 := by
           rw [reserveFree pq, Nat.add_zero]
           exact supply
+        -- The effective balances, the pending deposits and a full queue at the cap fit.
+        have limitRoom : effectiveBalanceSum state + pendingDepositSum state +
+            preset.PENDING_CONSOLIDATIONS_LIMIT.toNat *
+              preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 64 := by
+          have := conditions.consolidationsRoom
+          omega
         -- The run charge of the consolidation queue leaves room for the bookings of the epoch.
         have headroom : ∀ firstEpoch,
             computeActivationExitEpoch preset (getCurrentEpoch state) = .ok firstEpoch →
             (max (state.earliestConsolidationEpoch electra) firstEpoch).toNat +
-              effectiveBalanceSum state / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) +
+              (effectiveBalanceSum state + 2 ^ 63) / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) +
               min config.MAX_ACTIVE_VALIDATORS.toNat state.validators.data.size +
               preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
                 (max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
@@ -474,6 +496,20 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
           have firstIs := (computeActivationExitEpoch_ok_iff.mp firstOk).2
           have divLe := Nat.div_le_div_right
             (c := preset.MIN_ACTIVATION_BALANCE.toNat + 1) summedLe
+          -- The reserve of `2^63` Gwei costs its own bookings, within the room of the conditions.
+          have splitDiv : (effectiveBalanceSum state + 2 ^ 63) /
+              (preset.MIN_ACTIVATION_BALANCE.toNat + 1) ≤
+              effectiveBalanceSum state / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) +
+                2 ^ 63 / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1 := by
+            have split (a b c : Nat) (positive : 0 < c) : (a + b) / c ≤ a / c + b / c + 1 := by
+              rw [Nat.add_div positive]
+              split <;> omega
+            exact split _ _ _ (Nat.succ_pos _)
+          have grown : start.ceilingAt preset budget (elapsed + 1) ≤
+              start.ceilingAt preset budget epochs := by
+            unfold RunStart.ceilingAt
+            exact Nat.add_le_add_left (Nat.mul_le_mul_right _ counted) _
+          have reserveRoom := conditions.headroomRoom
           have seats := Nat.min_le_left config.MAX_ACTIVE_VALIDATORS.toNat
             state.validators.data.size
           unfold consolidationCursor epochConsolidationChargeAt bidCap at room
@@ -503,7 +539,8 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
             (Nat.mul_le_mul (by unfold ptcSize; split <;> omega) loadLe) loadRoom.2.1,
             Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ loadLe))
               loadRoom.2.2⟩)
-          draws.proposers draws.ptc draws.ptcUnique quotients.reserve headroom
+          draws.proposers draws.ptc draws.ptcUnique (invariant.records pq).2
+          conditions.electraCap (consolidationQueue pq) limitRoom quotients.reserve headroom
       have beforePq : fork < .pq := Nat.lt_of_not_le pq
       exact processEpoch_total_of_electra electra beforePq conditions.positive
         conditions.configPositive
@@ -870,6 +907,18 @@ theorem runConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40)
     beforePq := by
       have far : Config.mainnet.PQ_FORK_EPOCH.toNat = 2 ^ 64 - 1 := by decide
       rw [far]
+      omega
+    electraCap := by decide
+    consolidationsRoom := by decide
+    headroomRoom := by
+      have step : (RunStart.mainnet startEpoch).exitStep Preset.mainnet (2 ^ 57) = 148309493 :=
+        by dsimp only [RunStart.exitStep, RunStart.mainnet]; decide
+      have reserve : 2 ^ 63 / (Preset.mainnet.MIN_ACTIVATION_BALANCE.toNat + 1) ≤ 2 ^ 29 := by
+        decide
+      show startEpoch + 2 ^ 20 + 2250000 * (RunStart.mainnet startEpoch).exitStep Preset.mainnet
+        (2 ^ 57) + (RunStart.mainnet startEpoch).exitStep Preset.mainnet (2 ^ 57) +
+        2 ^ 63 / (Preset.mainnet.MIN_ACTIVATION_BALANCE.toNat + 1) + 1 < 2 ^ 64
+      rw [step]
       omega }
 
 end EthLib.Consensus
