@@ -4,8 +4,7 @@ public import EthLib.Consensus.Proofs.Frames
 public import EthLib.Consensus.Proofs.Transition.Invariants
 public import EthLib.Consensus.Proofs.Transition.ParentPayload
 import EthLib.Consensus.Proofs.Transition.Operations
-import EthLib.Consensus.Proofs.Transition.PqDeposits
-import EthLib.Consensus.Proofs.Transition.PqRegistrations
+import EthLib.Consensus.Proofs.Transition.PqExitRequests
 import EthLib.Consensus.Proofs.Transition.RegistryWrites
 
 /-!
@@ -267,19 +266,6 @@ theorem payloadInputs_settleParentPayment
     (computed : settleParentPayment state gloas = .ok after) : PayloadInputs state after := by
   rw [settleParentPayment_eq computed]
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-
-/-- From PQ, a voluntary exit request writes at most the registry fields.
-
-TODO(unit 2): drop for T-ed3487b7's shared lemma in PqRegistrations once it lands. -/
-private theorem writesRegistry_processVoluntaryExitRequest {pq : .pq ≤ fork}
-    {request : VoluntaryExitRequest}
-    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
-    WritesRegistry state after := by
-  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, reserved⟩ | ⟨_, exited⟩
-  · exact .refl _
-  · obtain ⟨_, _, _, _, set⟩ := PqDeposits.initiateReserveExit_success reserved
-    exact writesRegistry_setValidator set
-  · exact writesRegistry_initiateValidatorExit exited
 
 /-- The payment and the requests of a full parent up to the builder exits keep the inputs of a
 payload. -/

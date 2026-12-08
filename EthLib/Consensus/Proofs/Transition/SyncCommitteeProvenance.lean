@@ -8,7 +8,7 @@ public import EthLib.Consensus.Proofs.SyncCommittee
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.RegistryWrites
-import EthLib.Consensus.Proofs.Transition.PqDeposits
+import EthLib.Consensus.Proofs.Transition.PqExitRequests
 import EthLib.Consensus.Proofs.Transition.RunKept
 
 /-!
@@ -108,19 +108,6 @@ private theorem SameSyncCommittees.foldlM {α ε : Type}
     (keeps : ∀ s x t, step s x = .ok t → SameSyncCommittees s t) {items : List α}
     (ok : items.foldlM step state = .ok after) : SameSyncCommittees state after :=
   laws.foldlM keeps ok
-
-/-- From PQ, a voluntary exit request writes at most the registry fields.
-
-TODO(unit 2): drop for T-ed3487b7's shared lemma in PqRegistrations once it lands. -/
-private theorem writesRegistry_processVoluntaryExitRequest {pq : .pq ≤ fork}
-    {request : VoluntaryExitRequest}
-    (ok : processVoluntaryExitRequest config state pq request = .ok after) :
-    WritesRegistry state after := by
-  rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, reserved⟩ | ⟨_, exited⟩
-  · exact .refl _
-  · obtain ⟨_, _, _, _, set⟩ := PqDeposits.initiateReserveExit_success reserved
-    exact writesRegistry_setValidator set
-  · exact writesRegistry_initiateValidatorExit exited
 
 namespace SameSyncCommittees
 

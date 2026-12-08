@@ -5,8 +5,7 @@ public import EthLib.Consensus.Proofs.Transition.BuilderDebtWithdrawals
 public import EthLib.Consensus.Proofs.Transition.ForkBoundary
 public import EthLib.Consensus.Proofs.Transition.TargetSlots
 import EthLib.Consensus.Proofs.Frames
-import EthLib.Consensus.Proofs.Transition.PqDeposits
-import EthLib.Consensus.Proofs.Transition.PqRegistrations
+import EthLib.Consensus.Proofs.Transition.PqExitRequests
 
 /-!
 # Proofs: blocks and slots keep each builder's debt covered
@@ -92,19 +91,6 @@ theorem BuilderDebtCovered.upgradeToHeze {pre : BeaconState preset .glamsterdam}
   · exact holds.laterEmpty k fun parent found => later parent (position ▸ found)
 
 /-! ## Blocks -/
-
-/-- From PQ, a voluntary exit request writes at most the registry fields.
-
-TODO(unit 2): drop for T-ed3487b7's shared lemma in PqRegistrations once it lands. -/
-private theorem writesRegistry_processVoluntaryExitRequest {pq : .pq ≤ fork}
-    {request : VoluntaryExitRequest}
-    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
-    WritesRegistry state after := by
-  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, reserved⟩ | ⟨_, exited⟩
-  · exact .refl _
-  · obtain ⟨_, _, _, _, set⟩ := PqDeposits.initiateReserveExit_success reserved
-    exact writesRegistry_setValidator set
-  · exact writesRegistry_initiateValidatorExit exited
 
 /-- The payment and the requests of a full parent up to the builder exits never shrink the
 registry of builders. -/
