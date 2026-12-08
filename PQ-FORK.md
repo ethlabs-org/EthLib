@@ -651,6 +651,12 @@ Neither caller supplies a global invariant about assigned reserve exits.
 On unit 2, Pari's `dff011f0a` keeps `fork < .pq` on this theorem as a temporary cut, so `BlockLedger` builds; its docstring must say the cut is temporary.
 The replacement above stays required and open, owned by Pari's b306.
 
+`BlockCredits.block_balances` concludes `Lives s t ∧ RegistryLifecycle s t`, so the same reserve exit falsifies it at PQ.
+`processBlock` runs the parent payload, and only a slashing in the same block can raise that validator's withdrawable epoch again, so a successful block without one keeps it at the shortened epoch; a whole-block kernel control is still to be built.
+On unit 2, `block_balances` takes `fork < .pq` as a temporary cut, threaded through `Steady`, `Kept`, `credited_join` and `BranchLedger`'s `Run.withdrawableKept_of_same_epoch` and `Run.balanceCorrections_of_same_epoch`.
+Each reader that takes the guard because of it (`QuorumDriftBound`, `EffectiveRise`, `EffectiveFall`, `RegistryKept`) loses PQ coverage until the end state lands.
+The required end state is an all-fork `block_balances` whose activity argument carries `ForkActiveKept` through `MarksKept`, and whose ledger part uses the reserve-exit exception above; owned by Pari's b306, with the `marksKept_*` lemmas made public by the `ActiveKept` owner.
+
 ### The honest proposer opens a leaf of its registered VRF tree
 
 **Old claim.** The two `stateBeforeOperations_honestBlock` success results do not limit the current slot.
