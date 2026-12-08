@@ -3231,15 +3231,15 @@ private theorem step_arith_slash (b' b cap K band pass X sl Q Bq φt φt1 pen EB
 
 /-- A key that is activated by the end of a run is scheduled two epochs before its activation.
 
-The run ends before PQ, which limits the proof, not the statement.
+The run does not cross the upgrade to PQ: it ends before PQ or starts at PQ.
 
-The proof keeps activity and assigned epochs along the run.
+The proof keeps activity and assigned epochs along the run, and both laws hold on each side.
 
-From PQ no lemma for chains keeps them yet.
+The crossing lowers an eligible registered activation to the upgrade epoch at the latest.
 
-Both readers run before Gloas. -/
+A key can then become active at the upgrade without the schedule that this reads. -/
 theorem Run.start_state {x y : ForkedBeaconState preset} (tail : Run config checks x y)
-    (early : y.fork < .pq) (window : preset.SeedLookaheadAtLeastThree) (i : ℕ)
+    (noCrossing : y.fork < .pq ∨ .pq ≤ x.fork) (window : preset.SeedLookaheadAtLeastThree) (i : ℕ)
     -- The key is not active by the epoch after the start of the run.
     (pending : ∀ v, x.state.validators.data[i]? = some v →
       (getCurrentEpoch x.state).toNat + 1 < v.activationEpoch.toNat)
@@ -3266,19 +3266,23 @@ theorem Run.start_state {x y : ForkedBeaconState preset} (tail : Run config chec
     refine isActiveAt_eq_true_iff.mpr ⟨vy, foundY, ?_⟩
     simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq]
     exact ⟨UInt64.le_refl _, UInt64.lt_iff_toNat_lt.mpr highY⟩
-  have kept (h : ForkedBeaconState preset) (run : Run config checks h y)
+  -- A state of the run from its start keeps that activity on each side of the upgrade to PQ.
+  have kept (h : ForkedBeaconState preset) (run : Run config checks h y) (xh : x.fork ≤ h.fork)
       (le : vy.activationEpoch.toNat ≤ (getCurrentEpoch h.state).toNat +
         preset.MAX_SEED_LOOKAHEAD.toNat) :
       isActiveAt h.state vy.activationEpoch i = true := by
     have bound : vy.activationEpoch ≤ activityFixedEpoch h.state := by
       rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
       omega
-    rw [← activeKept_of_chainSteps_of_beforePq run.chainSteps early _ bound]
-    exact activeAtA
+    rcases noCrossing with early | pq
+    · rw [← activeKept_of_chainSteps_of_beforePq run.chainSteps early _ bound]
+      exact activeAtA
+    · rw [← activeKept_of_chainSteps_of_pq run.chainSteps (Nat.le_trans pq xh) _ bound]
+      exact activeAtA
   -- The key is not active by the epoch after the start of the run.
   have later : (getCurrentEpoch x.state).toNat + 1 < vy.activationEpoch.toNat := by
     by_contra early
-    have atX := kept x tail (by omega)
+    have atX := kept x tail (Nat.le_refl _) (by omega)
     obtain ⟨vx, foundX, activeX⟩ := isActiveAt_eq_true_iff.mp atX
     simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at activeX
     have := pending vx foundX
@@ -3287,10 +3291,14 @@ theorem Run.start_state {x y : ForkedBeaconState preset} (tail : Run config chec
   have startEpoch := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps tail.chainSteps)
   obtain ⟨z, pre, post, epoch, split⟩ :=
     Run.exists_epoch_split tail (vy.activationEpoch.toNat - 2) (by omega) (by omega)
-  have atZ := kept z post (by omega)
+  have atZ := kept z post (fork_le_of_chainSteps pre.chainSteps) (by omega)
   obtain ⟨v0, foundZ, activeZ⟩ := isActiveAt_eq_true_iff.mp atZ
   have assigned := Consensus.Internal.assigned_of_active activeZ
-  obtain ⟨w, foundW, life⟩ := (post.registryLifecycle early).validators i v0 foundZ
+  have lifecycle : RegistryLifecycle z.state y.state := by
+    rcases noCrossing with early | pq
+    · exact post.registryLifecycle early
+    · exact post.registryLifecycle_of_pq (Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps))
+  obtain ⟨w, foundW, life⟩ := lifecycle.validators i v0 foundZ
   have same : w = vy := Option.some.inj (foundW.symm.trans foundY)
   subst same
   exact ⟨z, pre, post, v0, w, split, foundZ, foundY, (life.activationEpoch assigned).symm,
@@ -4571,7 +4579,7 @@ theorem Run.new_key_effective_floor {g x y : ForkedBeaconState preset}
   have exitGt := UInt64.lt_iff_toNat_lt.mp activeA.2
   have lowA := UInt64.le_iff_toNat_le.mp activeA.1
   obtain ⟨z, pre, post, v0, vy, split, found0, foundY, sameAct, actEq, actLe⟩ :=
-    PinDrift.Internal.Run.start_state tail (Nat.lt_trans early (by decide)) window i pending
+    PinDrift.Internal.Run.start_state tail (.inl (Nat.lt_trans early (by decide))) window i pending
       ⟨wa, foundA, assignedA, activeA.1⟩ fun vy found => by
       obtain rfl := Option.some.inj (found.symm.trans foundA)
       omega

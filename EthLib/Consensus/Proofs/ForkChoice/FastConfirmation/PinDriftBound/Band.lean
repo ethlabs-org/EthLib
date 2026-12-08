@@ -252,7 +252,9 @@ theorem segment_passDebit_le_guarded {m n : ForkedBeaconState preset}
       omega)
   simp only [Finset.sum_singleton] at bound
   have notPq : ¬ .pq ≤ u.fork := Nat.not_le_of_lt (Nat.lt_trans uEarly (by decide))
+  -- Before PQ the base reward reads the total active balance.
   have totalU : getTotalActiveBalance u.state = .ok total := by
+    rw [getBaseRewardTotal_of_lt_pq (Nat.lt_trans uEarly (by decide))] at passTotal
     simpa only [getTotalActiveBalance, getActiveValidatorIndicesChecked, getTotalBalance,
       validators, passEpoch, notPq, ↓reduceIte] using passTotal
   refine bound.trans (le_trans ?_ (rate inner boundary rfl

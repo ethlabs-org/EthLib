@@ -58,7 +58,7 @@ theorem budget_rise (h : Setting config checks g split fin pulled anc counted V)
   rcases Finset.mem_union.mp hv with member | member
   · simp only [stayingKeys, Finset.mem_filter] at member
     obtain ⟨w, found, active⟩ :=
-      Internal.active_of_activeVoters h.beforePq h.pulledIndexable (s := pulled) member.2.1
+      Internal.active_of_activeVoters h.pulledIndexable (s := pulled) member.2.1
     exact Internal.mem_positions_filter config pulled anc fin found
       (isActiveAt_eq_true_iff.mpr ⟨w, found, active⟩)
   · obtain ⟨-, current⟩ := Finset.mem_filter.mp member
@@ -148,8 +148,8 @@ theorem budget_late (h : Setting config checks g split fin pulled anc counted V)
         obtain ⟨w, found, -, beyond⟩ := (Internal.lateB_iff config pulled anc fin v.toNat).mp
           (by simpa using late)
         rcases Finset.mem_union.mp hv with hv | hv
-        · obtain ⟨w', found', active⟩ := Internal.active_of_activeVoters h.beforePq
-            h.pulledIndexable (h.voting v (Finset.mem_filter.mp hv).1).1
+        · obtain ⟨w', found', active⟩ := Internal.active_of_activeVoters h.pulledIndexable
+            (h.voting v (Finset.mem_filter.mp hv).1).1
           rw [found] at found'
           cases found'
           simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
@@ -2069,7 +2069,7 @@ theorem budget_sync (h : Setting config checks g split fin pulled anc counted V)
     cases step with
     | slot _ => trivial
     | @block f before after engine signed due ok =>
-      obtain ⟨pre, -, -, fEarly, -⟩ :=
+      obtain ⟨pre, -, -, -, -⟩ :=
         DirectSafety.Apriori.Internal.Run.contains_step_facts member h.early
       intro p found inK
       obtain ⟨v, inEK, same⟩ := Finset.mem_image.mp (hPK ▸ inK)
@@ -2086,8 +2086,7 @@ theorem budget_sync (h : Setting config checks g split fin pulled anc counted V)
           exact ⟨w0, rfl, flag⟩
       -- An exited key proposes no block of the run from the finalized state.
       exact Internal.exited_not_proposer h foundPulled exited _
-        (pre.snoc (Step.block engine signed due ok)) (Nat.lt_trans fEarly (by decide)) p found
-        same.symm
+        (pre.snoc (Step.block engine signed due ok)) p found same.symm
   have sharedRun := (Internal.Run.syncDebits_le fromFin h.electra
     h.early high replayedF
     pulledTotal.toNat (fun step member _ => band step member) ∅).2.2 PD PK dP
@@ -2557,8 +2556,8 @@ theorem earlier_charge (h : Setting config checks g split fin pulled anc counted
         (fork_le_of_chainSteps (toCC.append (pre1.snoc step1)).chainSteps)) i)
     -- the credits of the three parts are at most the sources of C's run
     have notSlot := Internal.step_flip_not_slot step1
-      (Nat.le_trans (Nat.le_trans h.electra cFork) (fork_le_of_chainSteps pre1.chainSteps))
-      (Nat.lt_trans s'Early (by decide)) i insideS (by omega) capS'
+      (Nat.le_trans (Nat.le_trans h.electra cFork) (fork_le_of_chainSteps pre1.chainSteps)) i
+      insideS (by omega) capS'
     obtain ⟨eT, replayedT⟩ := tail2.balanceEvents_ok aEarly highC
     have eqC' : tailC = (pre0.snoc (Step.slot ok)).append
         (tail2.append ((Run.nil.snoc step).append post)) := by

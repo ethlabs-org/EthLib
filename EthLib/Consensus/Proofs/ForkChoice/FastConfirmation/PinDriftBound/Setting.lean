@@ -3017,16 +3017,15 @@ theorem validator_of_flag {state : BeaconState preset fork} {i : ℕ} {f : Valid
     simp at flag
   | some w => exact ⟨w, rfl⟩
 
-/-- A voter active at the epoch of a state holds a validator there that is active at that epoch.
-
-The state is before PQ, where the voters are the active validators. -/
-theorem active_of_activeVoters {s : BeaconState preset fork} (before : fork < .pq)
-    (indexable : s.RegistryIndexable) {v : ValidatorIndex} (member : v ∈ activeVoters s) :
+/-- A voter active at the epoch of a state holds a validator there that is active at that epoch. -/
+theorem active_of_activeVoters {s : BeaconState preset fork} (indexable : s.RegistryIndexable)
+    {v : ValidatorIndex} (member : v ∈ activeVoters s) :
     ∃ w, s.validators.data[v.toNat]? = some w ∧
       isActiveValidator w (getCurrentEpoch s) = true := by
   have listed : v ∈ getActiveValidatorIndices s (getCurrentEpoch s) := by
     simpa [activeVoters] using member
-  simpa [before] using (mem_getActiveValidatorIndices_of_indexable indexable).mp listed
+  obtain ⟨w, found, attesting⟩ := (mem_getActiveValidatorIndices_of_indexable indexable).mp listed
+  exact ⟨w, found, isActiveValidator_of_isAttestingAtFork found attesting⟩
 
 end Internal
 

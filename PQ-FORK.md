@@ -1226,31 +1226,26 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
   FirstDrop, Whistleblower, Baseline and BalanceBounds are to move to `_of_lt`, and Keys:381 and Keys:472 to the new forms.
   Ceiling and IntervalBounds go to b306.
 
-## The scheduled state of a new key before PQ
+## The scheduled state of a new key on one side of PQ
 
 - **Declaration:** `Run.start_state` in `Proofs/ForkChoice/FastConfirmation/PinDriftBound/Keys`.
 - **Before:** at every fork, a key that a run activates is scheduled two epochs before its activation.
-- **After:** the run must end before PQ, through `early : y.fork < .pq`.
-- **Reason:** the premise limits the proof, not the statement, and is temporary.
-  The proof keeps activity and assigned epochs along the run, through `activeKept_of_chainSteps_of_beforePq` and `Run.registryLifecycle`.
-  Both take a bound before PQ, since the PQ upgrade sets activation epoch 0 to `FAR` for a registered validator outside the signer cut.
-  No PQ lemma for chains keeps activity or the lifecycle yet.
-  No witness against the statement from PQ is known.
-- **Callers:** Keys:4505 and CreditBudgets:2090 run before Gloas and pass their bound through `Nat.lt_trans`.
+- **After:** the run does not cross the upgrade to PQ, through `noCrossing : y.fork < .pq ∨ .pq ≤ x.fork`.
+- **Reason:** the proof keeps activity and assigned epochs along the run, and both laws hold on each side of the upgrade.
+  Before PQ it reads `activeKept_of_chainSteps_of_beforePq` and `Run.registryLifecycle`, and from PQ it reads `activeKept_of_chainSteps_of_pq` and `Run.registryLifecycle_of_pq`.
+  The crossing itself lowers the activation of an eligible registered validator to `min old epoch`, the upgrade epoch at the latest (`upgradePqValidator`).
+  It never sends an activation to `FAR`, but a key can then become active at the upgrade without the schedule that the statement reads.
+- **Callers:** Keys:4574 and CreditBudgets:2096 run before Gloas and pass the first disjunct.
 
-## Pin drift setting reads before PQ
+## Pin drift setting reads at PQ
 
-- **Declarations:** in `Proofs/ForkChoice/FastConfirmation/PinDriftBound/Setting`, `Internal.block_gross_keys`, `Internal.block_step_gross_keys`, `Internal.credited_piece`, `Internal.credited_pieces_seated`, `Internal.seat_union_card`, `Internal.active_of_activeVoters` and the new `Setting.beforePq`.
-  In `PinDriftBound/CreditBudgets`, `Internal.activated_of_activeVoters` and `Internal.activated_of_quorum`.
-- **Before:** the sync committee binders took `.altair ≤ f`, and the three activity readers held at every fork.
-- **After:** the sync committee binders take `.altair ≤ f ∧ f < .pq`, and the three activity readers take a first premise `before : fork < .pq`.
-- **Reason for the sync binders:** the PQ state has no sync committee, so the accessors of the specification changed and the old binders no longer type-check.
-- **Reason for the activity readers:** from PQ the active list is the attesting set, not the validators active at the epoch.
-  The whole pin drift chain already runs under the `early` bound of `Run.start_state`, so the premise loses nothing on its readers.
-  A PQ port of the pin drift bound is a later row, if wanted.
-- **Callers:** every reader is in `PinDriftBound` and passes `h.beforePq`, which `Setting.early` gives.
-- **Further readers:** `Internal.step_flip_not_slot`, `Internal.inactive_from_exit`, `Internal.inactive_of_exited` and `Internal.exited_not_proposer` take a bound before PQ on the state they read.
-  Each passes it to an upstream lemma that now takes it: `processUpgrades_validators_of_electra` or `Run.registryLifecycle`.
+- **Sync availability, a change of the PQ state:** the PQ state has no sync committee, so the accessors of the specification changed and the old binders no longer type-check.
+  In `Proofs/ForkChoice/FastConfirmation/PinDriftBound/Setting`, `Internal.block_gross_keys`, `Internal.block_step_gross_keys`, `Internal.credited_piece`, `Internal.credited_pieces_seated` and `Internal.seat_union_card` take `.altair ≤ f ∧ f < .pq` where they took `.altair ≤ f`.
+  `Setting.beforePq` gives the second conjunct from `Setting.early`.
+- **No other guards:** the voter, exit, proposer and compounding readers keep their statements at every fork.
+  `Internal.active_of_activeVoters`, `Internal.activated_of_activeVoters` and `Internal.activated_of_quorum` read ordinary activity through `isActiveValidator_of_isAttestingAtFork`.
+  `Internal.inactive_from_exit`, `Internal.inactive_of_exited` and `Internal.exited_not_proposer` read `Run.registryLifecycleTo`, which never raises an assigned exit, even across PQ.
+  `Internal.step_flip_not_slot` reads the withdrawal credentials, which a slot keeps through the epoch and through the upgrades, including the one to PQ (`computeValidators_kept`).
 - **Start invariant:** `Run.newly_slashed_withdrawableEpoch` takes the start invariant of slashed and registered keys, and `Internal.slashedStart` gives it from a run from genesis.
   So `Internal.slashed_withdrawable_of_clean` takes a run from genesis to its start state.
 - **Review:** with the Keys row.

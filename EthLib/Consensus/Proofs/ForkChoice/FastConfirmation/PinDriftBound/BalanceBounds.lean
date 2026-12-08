@@ -1617,8 +1617,7 @@ theorem c_ceiling (h : Setting config checks g split fin pulled anc counted V)
       Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps pre.chainSteps)
     obtain ⟨preMem, postMem⟩ := flip_path_mem pre step post cut
     have notSlot := Internal.step_flip_not_slot step
-      (Nat.le_trans h.electra (fork_le_of_chainSteps pre.chainSteps))
-      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) h.beforePq) i insideM
+      (Nat.le_trans h.electra (fork_le_of_chainSteps pre.chainSteps)) i insideM
       (Nat.not_lt.mpr flatM) largeN
     have capMin : PinTerms.capAt (⟨fork, split⟩ : ForkedBeaconState preset) i =
         preset.MIN_ACTIVATION_BALANCE.toNat := by omega
@@ -2003,16 +2002,16 @@ theorem capAt_le_capMax {z : ForkedBeaconState preset} (caps : CapOrder preset)
 
 /-- A key with an assigned exit epoch is inactive at every epoch from the exit on, along a run.
 
-The run keeps an assigned exit epoch, and ends before PQ. -/
+The run never raises an assigned exit epoch. -/
 theorem inactive_from_exit {x y : ForkedBeaconState preset} (tail : Run config checks x y)
-    (early : y.fork < .pq) {i : ℕ} {v : Validator} (found : x.state.validators.data[i]? = some v)
+    {i : ℕ} {v : Validator} (found : x.state.validators.data[i]? = some v)
     (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) {e : Epoch} (reached : v.exitEpoch ≤ e) :
     isActiveAt y.state e i = false := by
-  obtain ⟨later, foundLater, kept⟩ := (tail.registryLifecycle early).validators i v found
+  obtain ⟨later, foundLater, kept⟩ := tail.registryLifecycleTo.validators i v found
   have inactive : isActiveValidator later e = false := by
     unfold isActiveValidator
     simp
-    exact fun _ => by rw [kept.exitEpoch assigned]; exact reached
+    exact fun _ => UInt64.le_trans (kept.exit_le assigned) reached
   simp [isActiveAt, foundLater, inactive]
 
 /-- A key that exited before the finalized epoch stays within its finalized balance and credits. -/
@@ -2069,7 +2068,7 @@ theorem exited_ceiling (h : Setting config checks g split fin pulled anc counted
     simp only at epochs
     have zBefore : zf < .pq := Nat.lt_trans
       (Nat.lt_of_le_of_lt (fork_le_of_chainSteps r2.chainSteps) h.early) (by decide)
-    have inactive := Internal.inactive_from_exit r1 zBefore found notFar (e := getPreviousEpoch zs)
+    have inactive := Internal.inactive_from_exit r1 found notFar (e := getPreviousEpoch zs)
       (UInt64.le_iff_toNat_le.mpr (by omega))
     obtain ⟨v, foundV, isActive⟩ := (mem_getActiveValidatorIndices within).mp active
     simp only [isAttestingAtFork_of_lt zBefore] at isActive
@@ -3617,7 +3616,7 @@ private theorem V_active (h : Setting config checks g split fin pulled anc count
   have laterNat := UInt64.le_iff_toNat_le.mp h.later
   have delay := (Internal.Setting.delay h)
   obtain ⟨wC, foundC, isActive⟩ :=
-    Internal.active_of_activeVoters h.beforePq h.countedIndexable (s := counted) act
+    Internal.active_of_activeVoters h.countedIndexable (s := counted) act
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at isActive
   have exitAfter := UInt64.lt_iff_toNat_lt.mp isActive.2
   have clean : ∀ w, counted.validators.data[v.toNat]? = some w → w.slashed = false := by
@@ -3668,7 +3667,7 @@ private theorem V_left (h : Setting config checks g split fin pulled anc counted
   obtain ⟨toPulled⟩ := h.toPulled
   -- The key's activation is at most R's epoch.
   obtain ⟨w, foundW, activeWb⟩ :=
-    Internal.active_of_activeVoters h.beforePq h.pulledIndexable (h.voting v member).1
+    Internal.active_of_activeVoters h.pulledIndexable (h.voting v member).1
   have activeW := activeWb
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le,
     UInt64.lt_iff_toNat_lt] at activeW

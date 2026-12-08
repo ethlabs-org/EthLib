@@ -569,7 +569,7 @@ private theorem created_active (h : Setting config checks g split fin pulled anc
   subst hvi
   have member_active : v ∈ activeVoters counted :=
     List.mem_toFinset.mpr (mem_getActiveValidatorIndices_of_isActiveAt h.beforePq active)
-  have activated := Internal.activated_of_activeVoters h.beforePq h.countedIndexable member_active
+  have activated := Internal.activated_of_activeVoters h.countedIndexable member_active
   have absent : split.validators.data.size ≤ v.toNat := Nat.le_of_not_lt created
   have key := Internal.key_of_lowGain h lowGain
   obtain ⟨z, pre, post, cut, -, ahead, bound⟩ := Internal.created_ceiling h tailC highC
@@ -2877,8 +2877,7 @@ private theorem bF_zero_of_active (h : Setting config checks g split fin pulled 
       simp only [Option.any_some, decide_eq_false_iff_not]
       intro exited
       obtain ⟨w0, foundFin, kept⟩ := Internal.exit_kept_of_le_fin h found exited
-      have inactive := Internal.inactive_of_exited h.twoSlots (fromFin.append tailC) h.beforePq
-        foundFin
+      have inactive := Internal.inactive_of_exited h.twoSlots (fromFin.append tailC) foundFin
         (by rw [kept]; exact exited)
       simp only at inactive
       rw [inactive] at active

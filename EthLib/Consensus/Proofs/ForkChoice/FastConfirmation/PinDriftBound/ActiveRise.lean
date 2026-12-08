@@ -100,8 +100,7 @@ private theorem exited_proposer_credits_zero
         exact block_proposer_credit_zero h.genesis h.parameters.lookahead (toFin.append pre)
           (Nat.le_trans h.electra (fork_le_of_chainSteps pre.chainSteps))
           mEarly i
-          (fun p read => Internal.exited_not_proposer h foundPulled exited _ pre
-            (Nat.lt_trans mEarly (by decide)) p read)
+          (fun p read => Internal.exited_not_proposer h foundPulled exited _ pre p read)
             blockP _
           sources
   exact ⟨zero _ fun x hx => .inl (by simpa using hx),
@@ -2434,7 +2433,7 @@ private theorem key_core_created (h : Setting config checks g split fin pulled a
   -- The kept arm bounds the key's gain rate, which is the rate that bound reads.
   classical
   by_cases absent : split.validators.data.size ≤ v.toNat
-  · have activated := Internal.activated_of_quorum h.beforePq h.countedIndexable voter
+  · have activated := Internal.activated_of_quorum h.countedIndexable voter
     have core := Internal.created_key_ceiling (events := events) (eventsF := eventsF) h tail fromFin
         tailC
       highC endEpochC replayedC activated absent
@@ -2704,8 +2703,7 @@ theorem stayingRiseCost_le (h : Setting config checks g split fin pulled anc cou
           by
     intro v member
     have active : v ∈ pulledActiveVoters pulled := (Finset.mem_filter.mp member).2.1
-    obtain ⟨w, found, -⟩ :=
-      Internal.active_of_activeVoters h.beforePq h.pulledIndexable (s := pulled) active
+    obtain ⟨w, found, -⟩ := Internal.active_of_activeVoters h.pulledIndexable (s := pulled) active
     have core := Internal.key_core h tail high endEpoch replayed fromFin replayedF tailC highC
         endEpochC
       replayedC v.toNat (Array.getElem?_eq_some_iff.mp found).1

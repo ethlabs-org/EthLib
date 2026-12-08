@@ -55,8 +55,7 @@ theorem activation_le_of_active {g : ForkedBeaconState preset}
     (found : pulled.validators.data[v.toNat]? = some w) :
     w.activationEpoch.toNat ≤ (getCurrentEpoch counted).toNat := by
   have finalized := UInt64.le_iff_toNat_le.mp h.finalized
-  obtain ⟨u, foundU, activeU⟩ :=
-    Internal.active_of_activeVoters h.beforePq h.countedIndexable member
+  obtain ⟨u, foundU, activeU⟩ := Internal.active_of_activeVoters h.countedIndexable member
   have activeAtC : isActiveAt counted (getCurrentEpoch counted) v.toNat = true :=
     isActiveAt_eq_true_iff.mpr ⟨u, foundU, activeU⟩
   have activeAtR : isActiveAt pulled (getCurrentEpoch counted) v.toNat = true := by
@@ -1457,27 +1456,61 @@ theorem capAt_aligned (aligned : MaxEffectiveBalancesAligned preset)
   have values := Internal.cap_values_aligned aligned
   split <;> first | exact values.1 | exact values.2
 
+/-- From Electra, the upgrades of a slot keep the withdrawal credentials at each position.
+
+Before PQ they keep the registry, and the upgrade to PQ keeps the credentials at every old index. -/
+private theorem processUpgrades_credentials {forked after : ForkedBeaconState preset}
+    (electra : .pectra ≤ forked.fork) (computed : processUpgrades config checks forked = .ok after)
+    {i : ℕ} {v : Validator} (found : forked.state.validators.data[i]? = some v) :
+    ∃ w, after.state.validators.data[i]? = some w ∧
+      w.withdrawalCredentials = v.withdrawalCredentials := by
+  refine (processUpgrades_induction (property := fun u => .pectra ≤ u.fork ∧
+      ∃ w, u.state.validators.data[i]? = some w ∧
+        w.withdrawalCredentials = v.withdrawalCredentials)
+    (fun {pre post} ⟨preElectra, w, read, same⟩ stepOk => ?_) ⟨electra, v, found, rfl⟩
+    computed).2
+  refine ⟨Nat.le_trans preElectra (Nat.le_of_lt post.2), ?_⟩
+  by_cases pq : .pq ≤ post.val.fork
+  · -- The upgrade to PQ keeps the credentials at every index of the Heze registry.
+    have size := upgradeNext_validators_size_eq stepOk
+    obtain ⟨state, rfl, upgradedOk⟩ := upgradeNext_validators_of_pq stepOk pq
+    have hi : i < state.validators.data.size := (Array.getElem?_eq_some_iff.mp read).1
+    have ho : i < post.val.state.validators.data.size := by
+      simp only at size
+      omega
+    obtain ⟨-, credentials, -⟩ := computeValidators_kept upgradedOk i hi ho
+    have old : state.validators.data[i] = w :=
+      Option.some.inj ((Array.getElem?_eq_getElem hi).symm.trans read)
+    exact ⟨_, Array.getElem?_eq_getElem ho, credentials.trans (old ▸ same)⟩
+  · rw [upgradeNext_validators_of_electra preElectra stepOk (Nat.lt_of_not_le pq)]
+    exact ⟨w, read, same⟩
+
 /-- From Electra, a slot keeps whether each validator of its first state compounds.
 
 It keeps the position of each such validator. -/
 private theorem slot_compounding_kept {m n : ForkedBeaconState preset}
     (ok : advanceSlotAcross config checks m = .ok n) (electra : .pectra ≤ m.fork)
-    (early : n.fork < .pq) {i : ℕ} {v : Validator}
+    {i : ℕ} {v : Validator}
     (found : m.state.validators.data[i]? = some v) :
     ∃ w, n.state.validators.data[i]? = some w ∧
       hasCompoundingWithdrawalCredential w = hasCompoundingWithdrawalCredential v := by
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
-  rw [processUpgrades_validators_of_electra (s := ⟨m.fork, advanced⟩) electra upgraded early]
-  obtain ⟨run, rfl⟩ := advanceSlot_steps advancedOk
-  obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
-  rcases epochIfLast_cases run.epochedOk with ⟨_, epochOk⟩ | ⟨_, same⟩
-  · have altair : .altair ≤ m.fork := Nat.le_trans (by decide) electra
-    rw [cachedEq] at epochOk
-    rw [processEpoch_of_altair altair] at epochOk
-    obtain ⟨later, laterFound, same⟩ := processEpochAltair_credentials epochOk found
-    exact ⟨later, laterFound, by unfold hasCompoundingWithdrawalCredential; rw [same]⟩
-  · rw [AdvanceSlotRun.result, same, cachedEq]
-    exact ⟨v, found, rfl⟩
+  -- The slot keeps the credentials, and so do the upgrades after it.
+  have slotKept : ∃ w, advanced.validators.data[i]? = some w ∧
+      w.withdrawalCredentials = v.withdrawalCredentials := by
+    obtain ⟨run, rfl⟩ := advanceSlot_steps advancedOk
+    obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
+    rcases epochIfLast_cases run.epochedOk with ⟨_, epochOk⟩ | ⟨_, same⟩
+    · have altair : .altair ≤ m.fork := Nat.le_trans (by decide) electra
+      rw [cachedEq] at epochOk
+      rw [processEpoch_of_altair altair] at epochOk
+      exact processEpochAltair_credentials epochOk found
+    · rw [AdvanceSlotRun.result, same, cachedEq]
+      exact ⟨v, found, rfl⟩
+  obtain ⟨w, read, sameW⟩ := slotKept
+  obtain ⟨u, readU, sameU⟩ :=
+    processUpgrades_credentials (forked := ⟨m.fork, advanced⟩) electra upgraded read
+  exact ⟨u, readU, by unfold hasCompoundingWithdrawalCredential; rw [sameU, sameW]⟩
 
 /-- A consolidation request keeps whether a validator compounds.
 
@@ -1654,7 +1687,7 @@ A slot step keeps whether each validator of its first state compounds.
 
 The step starts at or after Electra. -/
 theorem step_flip_not_slot {m n : ForkedBeaconState preset} (step : Step config checks m n)
-    (electra : .pectra ≤ m.fork) (early : n.fork < .pq)
+    (electra : .pectra ≤ m.fork)
     (i : ℕ) (inside : i < m.state.validators.data.size)
     (flat : ¬preset.MIN_ACTIVATION_BALANCE.toNat < PinTerms.capAt m i)
     (large : preset.MIN_ACTIVATION_BALANCE.toNat < PinTerms.capAt n i) :
@@ -1677,7 +1710,7 @@ theorem step_flip_not_slot {m n : ForkedBeaconState preset} (step : Step config 
     rw [Internal.capAt_of_found electraM found, yes] at flat
     simp at flat
     omega
-  obtain ⟨w', found', same⟩ := slot_compounding_kept ok electra early found
+  obtain ⟨w', found', same⟩ := slot_compounding_kept ok electra found
   have equal := Option.some.inj (found'.symm.trans foundN)
   subst equal
   simp [switched, plain] at same
@@ -1711,8 +1744,8 @@ private theorem step_flip_balance {m n : ForkedBeaconState preset} (step : Step 
     cases step with
     | slot ok =>
       have inside := (Array.getElem?_eq_some_iff.mp found).1
-      exact absurd rfl (Internal.step_flip_not_slot (Step.slot ok) electra
-        (Nat.lt_trans early (by decide)) i inside flat large ok)
+      exact absurd rfl (Internal.step_flip_not_slot (Step.slot ok) electra i inside flat large
+        ok)
     | @block f s t engine signed due ok =>
       have electraF : .pectra ≤ f := electra
       obtain ⟨w, foundN, switched⟩ := compounding_of_cap electraF large
@@ -1770,8 +1803,8 @@ theorem step_flip_epoch {m n : ForkedBeaconState preset} (step : Step config che
     (getCurrentEpoch n.state).toNat = (getCurrentEpoch m.state).toNat := by
   cases step with
   | slot ok =>
-    exact absurd rfl (Internal.step_flip_not_slot (Step.slot ok) electra
-      (Nat.lt_trans early (by decide)) i inside flat large ok)
+    exact absurd rfl
+      (Internal.step_flip_not_slot (Step.slot ok) electra i inside flat large ok)
   | @block f s t engine signed due ok =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
     have processed := blockRun.processedOk
@@ -2121,8 +2154,7 @@ theorem joinedKeys_class {g : ForkedBeaconState preset}
   obtain ⟨finSplit, -, later, near, below, farNat, succNat, -⟩ := Internal.setting_epochs
     h
   -- The records of the key at R and at C, and the activity they give.
-  obtain ⟨u, foundU, activeU⟩ :=
-    Internal.active_of_activeVoters h.beforePq h.countedIndexable memberAC
+  obtain ⟨u, foundU, activeU⟩ := Internal.active_of_activeVoters h.countedIndexable memberAC
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at activeU
   have uAct := UInt64.le_iff_toNat_le.mp activeU.1
   have uExit := UInt64.lt_iff_toNat_lt.mp activeU.2

@@ -360,7 +360,7 @@ private theorem charge_flip (h : Setting config checks g split fin pulled anc co
         step := by
     cases step with
     | slot ok =>
-      exact absurd rfl (Internal.step_flip_not_slot (Step.slot ok) h.electra h.beforePq i
+      exact absurd rfl (Internal.step_flip_not_slot (Step.slot ok) h.electra i
         (Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps pre.chainSteps))
         (by omega) largeN ok)
     | block engine signed due ok =>
@@ -829,7 +829,7 @@ private theorem charge_effective_bound_of
       have epochEq := Internal.step_flip_epoch step (bFork ▸ h.early) (aFork ▸ h.electra)
         v.toNat hin flat large
       have creditsFlip := creditsStep (Internal.step_flip_not_slot step
-        (aFork ▸ h.electra) (bFork ▸ h.beforePq) v.toNat hin flat large)
+        (aFork ▸ h.electra) v.toNat hin flat large)
       have effB := run_same_epoch_effective (Run.nil.snoc step : Run config checks a b)
         (UInt64.toNat_inj.mp (by omega)) v.toNat hin
       have bound := Internal.step_flip_min step (bFork ▸ h.early) (aFork ▸ h.electra)
@@ -1788,7 +1788,7 @@ private theorem beyond_key (h : Setting config checks g split fin pulled anc cou
   have grows : split.validators.data.size ≤ pulled.validators.data.size :=
     registryGrows_of_chainSteps toPulled.chainSteps
   have activated :=
-    Internal.activated_of_activeVoters h.beforePq h.countedIndexable (Finset.mem_filter.mp member).1
+    Internal.activated_of_activeVoters h.countedIndexable (Finset.mem_filter.mp member).1
   have absent := Nat.le_trans grows created
   -- the key is beyond R's registry, so its flow gain is charged while the rate is low
   have notPosition : v.toNat ∉ (pinTerms config pulled anc fin).positions := by
@@ -1888,8 +1888,7 @@ private theorem created_slots_le (h : Setting config checks g split fin pulled a
   rcases Finset.mem_union.mp hv with inK6 | inCS
   · obtain ⟨member, beyond⟩ := Finset.mem_filter.mp inK6
     exact deposit v
-      (Internal.activated_of_activeVoters h.beforePq h.countedIndexable
-        (Finset.mem_filter.mp member).1)
+      (Internal.activated_of_activeVoters h.countedIndexable (Finset.mem_filter.mp member).1)
       (Nat.le_trans grows beyond)
   · obtain ⟨member, active⟩ := Finset.mem_filter.mp inCS
     obtain ⟨w, found, isActive⟩ := isActiveAt_eq_true_iff.mp active
@@ -2074,7 +2073,7 @@ private theorem whist_seat (h : Setting config checks g split fin pulled anc cou
         have gross := Internal.syncCr_gross_shared h fromFin tail high replayedF i credit
         rcases hBS i gross with proposer | seat
         · exfalso
-          obtain ⟨u, run, p, uEarly, found, same⟩ := hProposer i proposer
+          obtain ⟨u, run, p, -, found, same⟩ := hProposer i proposer
           obtain ⟨w, foundW, exit⟩ : ∃ w, pulled.validators.data[i]? = some w ∧
               w.exitEpoch.toNat ≤ (getCurrentEpoch fin).toNat := by
             have flag : ((pulled.validators.data[i]?).any fun v =>
@@ -2084,8 +2083,7 @@ private theorem whist_seat (h : Setting config checks g split fin pulled anc cou
             | some w =>
               rw [found] at flag
               exact ⟨w, rfl, of_decide_eq_true (by simpa using flag)⟩
-          exact Internal.exited_not_proposer h foundW exit u run (Nat.lt_trans uEarly (by decide)) p
-            found same
+          exact Internal.exited_not_proposer h foundW exit u run p found same
         · exact seat
       · simp only [exited] at nonzero
         exact absurd rfl nonzero
