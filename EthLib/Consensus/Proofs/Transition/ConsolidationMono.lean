@@ -449,41 +449,72 @@ private theorem consolidationCharged_applyParentExecutionPayload {gloas : .glams
   have := Nat.mul_le_mul_right (requestCharge preset) counted
   omega
 
-/-! ## A PQ block -/
+/-! ## A block from Electra -/
 
-/-- From PQ, a block charges the end of the queue at most `blockCharge`, past the later of its old
-value and the first epoch of the block.
+private theorem cursorKept_addValidatorToRegistry {electra : .pectra ≤ fork}
+    {s t : BeaconState preset fork} {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32}
+    {amount : Gwei} (computed : addValidatorToRegistry s pubkey credentials amount = .ok t) :
+    CursorKept electra s t := by
+  unfold addValidatorToRegistry at computed
+  split at computed
+  · simp only [addValidatorToRegistryAltair, bind_ok_iff, liftAccessor_ok,
+      pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := computed
+    rfl
+  · split at computed <;> cases computed
+    rfl
+
+private theorem cursorKept_processDeposit {electra : .pectra ≤ fork} {before : fork < .hegota}
+    {s t : BeaconState preset fork} {deposit : Deposit}
+    (computed : processDeposit config checks before s deposit = .ok t) :
+    CursorKept electra s t := by
+  obtain ⟨_, _, next, _, applied⟩ := processDeposit_ok computed
+  refine CursorKept.trans (m := { s with eth1DepositIndex := fun _ => next }) rfl ?_
+  unfold applyDeposit at applied
+  split at applied
+  · unfold applyDepositElectra at applied
+    split at applied
+    · simp only [bind_ok_iff] at applied
+      obtain ⟨_, _, applied⟩ := applied
+      split at applied
+      · simp only [bind_ok_iff, liftAccessor_ok] at applied
+        obtain ⟨_, added, pushed⟩ := applied
+        obtain ⟨_, rfl⟩ := addPendingDeposit_eq pushed
+        exact (cursorKept_addValidatorToRegistry added).trans rfl
+      · cases applied
+        rfl
+    · obtain ⟨_, rfl⟩ := addPendingDeposit_eq (liftAccessor_ok.mp applied)
+      rfl
+  · rename_i early
+    exact absurd electra early
+
+/-- From Electra, a block charges the end of the queue at most `blockCharge`, past the later of its
+old value and the first epoch of the block.
 
 The first epoch is the current epoch plus one plus `MAX_SEED_LOOKAHEAD`.
 
-Only the consolidation requests of a full parent move the end of the queue. -/
-theorem consolidationCharged_processBlock (pq : .pq ≤ fork)
+Only consolidation requests move the end of the queue: before Gloas those of the block, from Gloas
+those of a full parent. -/
+theorem consolidationCharged_processBlock (electra : .pectra ≤ fork)
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     {s t : BeaconState preset fork}
     (computed : processBlock config checks engine s block = .ok t) :
-    ConsolidationCharged (Nat.le_trans (by decide) pq)
+    ConsolidationCharged electra
       ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) (blockCharge preset)
       s t := by
-  have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
-  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
-  have bellatrix : .bellatrix ≤ fork := Nat.le_trans (by decide) pq
-  have late : ¬ fork < .hegota := Nat.not_lt_of_ge (Nat.le_trans (by decide) pq)
-  have noSync : ¬ (.altair ≤ fork ∧ fork < .pq) := fun ⟨_, early⟩ => Nat.not_lt_of_ge pq early
+  have bellatrix : .bellatrix ≤ fork := Nat.le_trans (by decide) electra
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) electra
   obtain ⟨input, last, started, operatedOk, _, synced⟩ := processBlock_operationsInput computed
   obtain ⟨parented, headed, executed, revealed, paidOk, headerOk, executionOk, randaoOk,
     eth1Ok⟩ := started
-  simp only [gloas, ↓reduceDIte] at paidOk
   simp only [bellatrix, ↓reduceDIte] at executionOk
-  simp only [late, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at eth1Ok
-  simp only [noSync, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at synced
-  subst eth1Ok synced
-  -- The parent payload is the only step that can book.
-  have parent : ConsolidationCharged electra
-      ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) (blockCharge preset)
-      s parented := by
-    rcases processParentExecutionPayload_cases paidOk with rfl | applied
-    · exact (ConsolidationCharged.refl _ _).mono (Nat.le_refl _) (Nat.zero_le _)
-    · exact consolidationCharged_applyParentExecutionPayload applied
+  -- The sync aggregate writes only balances.
+  have tail : CursorKept electra last t := by
+    split at synced
+    · obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
+      rfl
+    · cases synced
+      rfl
   have header : CursorKept electra parented headed := by
     obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headerOk
     rfl
@@ -492,25 +523,133 @@ theorem consolidationCharged_processBlock (pq : .pq ≤ fork)
   have randao : CursorKept electra executed revealed := by
     obtain ⟨_, rfl⟩ := processRandao_eq randaoOk
     rfl
-  have operations : CursorKept electra revealed last := by
-    unfold processOperations at operatedOk
-    simp only [gloas, ↓reduceDIte] at operatedOk
-    obtain ⟨run, rfl⟩ := processOperationsGloas_steps operatedOk
-    rw [run.result_eq_changed]
-    exact (CursorKept.foldlM (fun _ _ _ ok => cursorKept_slashValidator
-      (slashValidator_of_processProposerSlashing ok)) run.proposerSlashedOk).trans <|
-      (CursorKept.foldlM (fun _ _ _ ok => foldlM_slashIfSlashable_rel (CursorKept electra)
-        (fun _ => rfl) CursorKept.trans (fun _ _ slashed => cursorKept_slashValidator slashed)
-        (foldlM_slashIfSlashable_of_processAttesterSlashing ok)) run.attesterSlashedOk).trans <|
-      (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processAttestation ok) run.attestedOk).trans <|
+  have eth1 : CursorKept electra revealed input := by
+    split at eth1Ok
+    · have rest := (processEth1Data_eq eth1Ok).2.2
+      exact congrArg (fun x : BeaconState preset fork => x.earliestConsolidationEpoch electra)
+        rest
+    · cases eth1Ok
+      rfl
+  have slashings {a b : BeaconState preset fork} {items : List (ProposerSlashing fork)}
+      (ok : items.foldlM (processProposerSlashing config checks) a = .ok b) :
+      CursorKept electra a b :=
+    CursorKept.foldlM (fun _ _ _ ok => cursorKept_slashValidator
+      (slashValidator_of_processProposerSlashing ok)) ok
+  have attesters {a b : BeaconState preset fork} {items : List (AttesterSlashing preset fork)}
+      (ok : items.foldlM (processAttesterSlashing config checks) a = .ok b) :
+      CursorKept electra a b :=
+    CursorKept.foldlM (fun _ _ _ ok => foldlM_slashIfSlashable_rel (CursorKept electra)
+      (fun _ => rfl) CursorKept.trans (fun _ _ slashed => cursorKept_slashValidator slashed)
+      (foldlM_slashIfSlashable_of_processAttesterSlashing ok)) ok
+  by_cases gloas : .glamsterdam ≤ fork
+  · simp only [gloas, ↓reduceDIte] at paidOk
+    -- From Gloas the parent payload is the only step that can book.
+    have parent : ConsolidationCharged electra
+        ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) (blockCharge preset)
+        s parented := by
+      rcases processParentExecutionPayload_cases paidOk with rfl | applied
+      · exact (ConsolidationCharged.refl _ _).mono (Nat.le_refl _) (Nat.zero_le _)
+      · exact consolidationCharged_applyParentExecutionPayload applied
+    have operations : CursorKept electra input last := by
+      unfold processOperations at operatedOk
+      simp only [gloas, ↓reduceDIte] at operatedOk
+      obtain ⟨run, rfl⟩ := processOperationsGloas_steps operatedOk
+      rw [run.result_eq_changed]
+      exact (slashings run.proposerSlashedOk).trans <|
+        (attesters run.attesterSlashedOk).trans <|
+        (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processAttestation ok)
+          run.attestedOk).trans <|
+        (CursorKept.foldlM (fun _ _ _ ok => cursorKept_initiateValidatorExit
+          (processVoluntaryExit_initiates ok)) run.exitedOk).trans <|
+        CursorKept.foldlM (fun _ _ _ ok => by
+          rw [processBlsToExecutionChange_frame ok]; rfl) run.changedOk
+    have rest : ConsolidationCharged electra
+        ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) 0 parented t :=
+      .of_kept (header.trans (execution.trans (randao.trans (eth1.trans
+        (operations.trans tail)))))
+    exact parent.trans rest
+  -- Before Gloas no parent payload runs, and the block's own requests come last.
+  simp only [gloas, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at paidOk
+  subst paidOk
+  have early : fork < .glamsterdam := Nat.lt_of_not_le gloas
+  have before : fork < .hegota := Nat.lt_trans early (by decide)
+  unfold processOperations at operatedOk
+  simp only [gloas, ↓reduceDIte, bind_ok_iff, ensure_ok_iff, ← Array.foldlM_toList]
+    at operatedOk
+  obtain ⟨_, _, _, _, _, proposersOk, _, attestersOk, _, attestedOk, _, depositedOk, exited,
+    exitsOk, changed, changesOk, requestsOk⟩ := operatedOk
+  have changes : CursorKept electra exited changed := by
+    unfold processBlsToExecutionChanges at changesOk
+    split at changesOk
+    · rw [← Array.foldlM_toList] at changesOk
+      exact CursorKept.foldlM (fun _ _ _ ok => by
+        rw [processBlsToExecutionChange_frame ok]; rfl) changesOk
+    · simp only [pure, Except.pure, Except.ok.injEq] at changesOk
+      subst changesOk
+      rfl
+  have head : CursorKept electra s changed :=
+    header.trans <| execution.trans <| randao.trans <| eth1.trans <|
+      (slashings proposersOk).trans <| (attesters attestersOk).trans <|
+      (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processAttestation ok) attestedOk).trans <|
+      (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processDeposit ok) depositedOk).trans <|
       (CursorKept.foldlM (fun _ _ _ ok => cursorKept_initiateValidatorExit
-        (processVoluntaryExit_initiates ok)) run.exitedOk).trans <|
-      CursorKept.foldlM (fun _ _ _ ok => by
-        rw [processBlsToExecutionChange_frame ok]; rfl) run.changedOk
-  have rest : ConsolidationCharged electra
-      ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) 0 parented last :=
-    .of_kept (header.trans (execution.trans (randao.trans operations)))
-  exact parent.trans rest
+        (processVoluntaryExit_initiates ok)) exitsOk).trans changes
+  have headEpoch : getCurrentEpoch changed = getCurrentEpoch s := by
+    have eth1Frame : Frame revealed input := by
+      simp only [before, ↓reduceDIte] at eth1Ok
+      exact (frame_processEth1Data eth1Ok).toFrame
+    have changesFrame : Frame exited changed := by
+      unfold processBlsToExecutionChanges at changesOk
+      split at changesOk
+      · rw [← Array.foldlM_toList] at changesOk
+        exact Frame.foldlM (fun _ _ _ ok => (frame_processBlsToExecutionChange ok).toFrame)
+          changesOk
+      · simp only [pure, Except.pure, Except.ok.injEq] at changesOk
+        subst changesOk
+        exact Frame.refl _
+    have frame : Frame s changed :=
+      (frame_processBlockHeader headerOk).toFrame.trans <|
+      (frame_processBlockExecution executionOk).toFrame.trans <|
+      (frame_processRandao randaoOk).toFrame.trans <| eth1Frame.trans <|
+      (Frame.foldlM (fun _ _ _ ok => (frame_processProposerSlashing ok).toFrame)
+        proposersOk).trans <|
+      (Frame.foldlM (fun _ _ _ ok => (frame_processAttesterSlashing ok).toFrame)
+        attestersOk).trans <|
+      (Frame.foldlM (fun _ _ _ ok => frame_processAttestation ok) attestedOk).trans <|
+      (Frame.foldlM (fun _ _ _ ok => (frame_processDeposit ok).toFrame) depositedOk).trans <|
+      (Frame.foldlM (fun _ _ _ ok => (frame_processVoluntaryExit ok).toFrame) exitsOk).trans
+        changesFrame
+    unfold getCurrentEpoch
+    rw [frame.slot]
+  have requests : ConsolidationCharged electra
+      ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) (blockCharge preset)
+      changed last := by
+    split at requestsOk
+    · rename_i during
+      simp only [processExecutionRequests, bind_ok_iff, ← Array.foldlM_toList] at requestsOk
+      obtain ⟨deposited, depositsOk, withdrawn, withdrawalsOk, consolidationsOk⟩ := requestsOk
+      have front : CursorKept electra changed withdrawn :=
+        (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processDepositRequest ok)
+          depositsOk).trans
+          (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processWithdrawalRequest ok)
+            withdrawalsOk)
+      have frontEpoch : getCurrentEpoch withdrawn = getCurrentEpoch changed := by
+        unfold getCurrentEpoch
+        rw [((Frame.foldlM (fun _ _ _ ok => (frame_processDepositRequest ok).toFrame)
+          depositsOk).trans (Frame.foldlM
+            (fun _ _ _ ok => (frame_processWithdrawalRequest ok).toFrame) withdrawalsOk)).slot]
+      have booked := consolidationCharged_foldlM (config := config) consolidationsOk
+      rw [frontEpoch, headEpoch] at booked
+      have counted := ((block.body.executionRequests ⟨during, early⟩).consolidations.bound early)
+      refine ((ConsolidationCharged.of_kept front).trans booked).mono (Nat.le_refl _) ?_
+      rw [Array.length_toList]
+      unfold blockCharge
+      have := Nat.mul_le_mul_right (requestCharge preset) counted
+      omega
+    · rename_i late
+      exact absurd electra late
+  have whole := ((ConsolidationCharged.of_kept head).trans requests).trans (.of_kept tail)
+  simpa only [Nat.zero_add, Nat.add_zero] using whole
 
 /-- From PQ, a block never moves the end of the consolidation queue back. -/
 theorem earliestLe_processBlock (pq : .pq ≤ fork)
@@ -518,7 +657,7 @@ theorem earliestLe_processBlock (pq : .pq ≤ fork)
     {s t : BeaconState preset fork}
     (computed : processBlock config checks engine s block = .ok t) :
     EarliestLe (Nat.le_trans (by decide) pq) s t :=
-  (consolidationCharged_processBlock pq computed).1
+  (consolidationCharged_processBlock (Nat.le_trans (by decide) pq) computed).1
 
 /-! ## A PQ run
 
@@ -526,14 +665,16 @@ A run reads the per-epoch bound as a hypothesis, in the form `EpochCharged`.
 
 Lane C of workbench#2 owns that bound; the run bound composes it with the block bound. -/
 
-/-- The per-epoch interface: from PQ, an epoch charges the end of the queue at most `charge`.
+/-- The per-epoch interface: from Electra, an epoch charges the end of the queue at most `charge`.
 
-The first epoch is that of the state before the epoch, plus one plus `MAX_SEED_LOOKAHEAD`. -/
+The first epoch is that of the state before the epoch, plus one plus `MAX_SEED_LOOKAHEAD`.
+
+Lane C's `processEpoch_consolidation_charged` states it with `epochConsolidationCharge`. -/
 def EpochCharged (preset : Preset) (config : Config) (checks : SignatureChecks) (charge : Nat) :
     Prop :=
-  ∀ {fork : Base.Fork} (pq : .pq ≤ fork) {s t : BeaconState preset fork},
+  ∀ {fork : Base.Fork} (electra : .pectra ≤ fork) {s t : BeaconState preset fork},
     processEpoch config checks s = .ok t →
-    ConsolidationCharged (Nat.le_trans (by decide) pq)
+    ConsolidationCharged electra
       ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) charge s t
 
 /-- The end of the consolidation queue of a forked state, as a number; zero before Electra. -/
@@ -640,7 +781,7 @@ theorem runCharged_advanceSlotAcross {epochCharge : Nat}
   · rw [result, before]
     obtain ⟨_, crossed⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
     · have low : run.cached.earliestConsolidationEpoch electra ≤
-          run.epoched.earliestConsolidationEpoch electra := (law pq crossed).1
+          run.epoched.earliestConsolidationEpoch electra := (law electra crossed).1
       exact UInt64.le_iff_toNat_le.mp low
     · rw [same]
       exact Nat.le_refl _
@@ -652,7 +793,7 @@ theorem runCharged_advanceSlotAcross {epochCharge : Nat}
       have charged : (run.epoched.earliestConsolidationEpoch electra).toNat ≤
           max (run.cached.earliestConsolidationEpoch electra).toNat
             ((getCurrentEpoch run.cached).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) +
-          epochCharge := (law pq crossed).2
+          epochCharge := (law electra crossed).2
       rw [first] at charged
       rw [epochs.2 start, Nat.zero_mul, Nat.add_sub_cancel_left, Nat.mul_one]
       omega
@@ -666,7 +807,7 @@ theorem runCharged_block {epochCharge : Nat} {fork : Base.Fork} {s t : BeaconSta
     RunCharged epochCharge 1 ⟨fork, s⟩ ⟨fork, t⟩ := by
   simp only [applySignedBlock, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
   obtain ⟨_, _, processed, processedOk, _, _, rfl⟩ := ok
-  have charged := consolidationCharged_processBlock pq processedOk
+  have charged := consolidationCharged_processBlock (Nat.le_trans (by decide) pq) processedOk
   have epoch : epochOf ⟨fork, processed⟩ = epochOf ⟨fork, s⟩ := by
     unfold epochOf getCurrentEpoch
     rw [processBlock_slot processedOk]
@@ -730,7 +871,7 @@ theorem EpochCharged.of_bound {charge : Nat}
           max (s.earliestConsolidationEpoch electra).toNat
             ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) + charge) :
     EpochCharged preset config checks charge :=
-  fun pq _ _ computed => bound (Nat.le_trans (by decide) pq) computed
+  fun electra _ _ computed => bound electra computed
 
 /-! ## Controls: an anchor one booking below `FAR_FUTURE_EPOCH` -/
 
