@@ -1024,6 +1024,12 @@ At PQ a rejected entrant exits at once, yet a later top-up outside the churn rai
 `fundedStake` now counts a future activation only while the validator has not exited.
 Before PQ, `ActivationExitOrder` makes this the same value, so readers change by an equality or one conjunct ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508472722); GPT review pending).
 
+### Window assignments at PQ
+
+`Run.windowAssignments_le_initial_add_new` takes `fork < .pq`.
+A replaced signer with activation 3, eligibility 5 and exit `FAR` is assigned in the window at epoch 10 but not counted by the fork-aware `activeCount`, so the bound would need 1 ≤ 0.
+A form counting fork-aware activity was tried and fails for the same reason; its only reader is `Ceiling` ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508608654); GPT review pending).
+
 ### Pending deposit laws at PQ
 
 Three `Invariants` theorems generic in a relation `R` take `pql : .pq ≤ fork → PqDepositLaws R`.
