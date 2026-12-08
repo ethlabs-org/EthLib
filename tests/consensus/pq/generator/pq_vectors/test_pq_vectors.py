@@ -9,8 +9,10 @@ from pathlib import Path
 
 from eth_consensus_specs.test.context import spec_state_test, with_phases
 from eth_consensus_specs.test.helpers.constants import PQ
-from eth_consensus_specs.test.helpers.keys import privkeys, xmss_pubkeys
+from eth_consensus_specs.test.helpers.execution_payload import build_empty_execution_payload
+from eth_consensus_specs.test.helpers.keys import builder_privkeys, privkeys, xmss_pubkeys
 from eth_consensus_specs.test.helpers.pq.reserve import move_to_reserve, set_attester_record
+from eth_consensus_specs.test.helpers.signatures import get_xmss_privkey
 from eth_consensus_specs.utils import xmss
 
 OUT = Path(os.environ["PQ_VECTORS_OUT"])
@@ -84,3 +86,50 @@ def test_consolidation_into_handing_over_target(spec, state):
     _write(case, "post.ssz", state.encode_bytes())
     assert state.validators[2].effective_balance == 32 * increment
     assert state.balances[2] == 64 * increment
+
+
+def _write_signed_case(kind, name, state, signed, output):
+    case = OUT / "minimal/pq/signatures" / kind / name
+    _write(case, "pre.ssz", state.encode_bytes())
+    _write(case, f"signed_{kind}.ssz", signed.encode_bytes())
+    _write(case, "data.yaml", f"output: {'true' if output else 'false'}\n".encode())
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_execution_payload_envelope_signature(spec, state):
+    """`verify_execution_payload_envelope_signature` on leanXMSS signatures.
+
+    A self-build is signed with the XMSS key of the proposer of the latest block, and an
+    external build with that of its builder.
+    A signature at a reserved leaf, or by another key, fails.
+    """
+    proposer = state.latest_block_header.proposer_index
+
+    def envelope(builder_index):
+        return spec.ExecutionPayloadEnvelope(
+            payload=build_empty_execution_payload(spec, state),
+            builder_index=builder_index,
+            beacon_block_root=spec.Root(b"\x11" * 32),
+            parent_beacon_block_root=state.latest_block_header.parent_root,
+        )
+
+    def signed(message, privkey, leaf):
+        signature = spec.get_execution_payload_envelope_signature(
+            state, message, get_xmss_privkey(privkey), leaf
+        )
+        return spec.SignedExecutionPayloadEnvelope(message=message, signature=signature)
+
+    unreserved = int(spec.XMSS_RESERVED_LEAVES)
+    own = envelope(spec.BUILDER_INDEX_SELF_BUILD)
+    other = privkeys[(proposer + 1) % len(state.validators)]
+    cases = [
+        ("self_build", signed(own, privkeys[proposer], unreserved), True),
+        ("self_build_reserved_leaf", signed(own, privkeys[proposer], 0), False),
+        ("self_build_other_key", signed(own, other, unreserved), False),
+    ]
+    if len(state.builders) > 0:
+        cases.append(("builder", signed(envelope(0), builder_privkeys[0], unreserved), True))
+    for name, case, expected in cases:
+        assert spec.verify_execution_payload_envelope_signature(state, case) == expected
+        _write_signed_case("execution_payload_envelope", name, state, case, expected)

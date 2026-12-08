@@ -20,6 +20,13 @@ A pending consolidation moves stake into a validator that hands its seat over an
 That validator is not in the reserve, so its effective balance does not rise.
 `pre.ssz` is the PQ `BeaconState` of the minimal preset before `process_pending_consolidations`, and `post.ssz` the state after it, both in plain SSZ.
 
+`minimal/pq/signatures/<kind>/` pins the leanXMSS signature checks of the messages that moved to XMSS at PQ.
+Each case holds the PQ `BeaconState` of the minimal preset in `pre.ssz`, the signed object in `signed_<kind>.ssz`, both in plain SSZ, and the verdict of the check as `output` in `data.yaml`.
+
+- `execution_payload_envelope` pins `verify_execution_payload_envelope_signature`.
+  A self-build is signed with the XMSS key of the proposer of the latest block, and `builder` with the XMSS key of builder 0.
+  The cases signed at the reserved leaf 0, or with the key of another validator, give `false`.
+
 ## How the cases were produced
 
 The tests in `generator/pq_vectors/` run on the executable PQ specification and write the cases.

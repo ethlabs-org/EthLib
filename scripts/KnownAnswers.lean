@@ -6,6 +6,7 @@ import EthLib.Cryptography.Hash.Sha256
 import EthLib.Cryptography.Kzg.Polynomials
 import EthLib.Cryptography.Kzg.TrustedSetup
 import EthLib.Consensus.Transition.Basic
+import EthLib.Consensus.Transition.Payload
 import EthLib.Consensus.Transition.Requests
 
 /-!
@@ -182,6 +183,37 @@ def pqPendingConsolidations (root : System.FilePath) : IO Tally := do
     tally := tally.add case.toString ok
   return tally
 
+/-- The cases of one PQ signature check: a state, a signed object and the verdict.
+
+Each case directory holds `pre.ssz`, the signed object in `signed_<kind>.ssz` and a `data.yaml`
+with the `output`.
+-/
+def pqSignatureCases (root : System.FilePath) (kind : String)
+    (verdict : ByteArray → ByteArray → Option Bool) : IO Tally := do
+  let mut tally : Tally := {}
+  for case in ← caseDirs (root / "tests/consensus/pq/minimal/pq/signatures" / kind) do
+    let pre ← IO.FS.readBinFile (case / "pre.ssz")
+    let signed ← IO.FS.readBinFile (case / s!"signed_{kind}.ssz")
+    let yaml ← IO.FS.readFile (case / "data.yaml")
+    let ok := match field yaml "output", verdict pre signed with
+      | some output, some got => got == (output == "true")
+      | _, _ => false
+    tally := tally.add case.toString ok
+  return tally
+
+/-- The PQ state of the minimal preset that a case holds, or none when it does not decode. -/
+def pqState (bytes : ByteArray) : Option (Consensus.BeaconState Consensus.Preset.minimal .pq) :=
+  (Serialization.Ssz.SszType.deserialize _ bytes).toOption
+
+/-- PQ `verify_execution_payload_envelope_signature`, with the real signature checks. -/
+def pqEnvelopeSignature (root : System.FilePath) : IO Tally :=
+  pqSignatureCases root "execution_payload_envelope" fun pre signed => do
+    let state ← pqState pre
+    let signed ← (Serialization.Ssz.SszType.deserialize
+      (Consensus.SignedExecutionPayloadEnvelope Consensus.Preset.minimal .pq) signed).toOption
+    (Consensus.verifyExecutionPayloadEnvelopeSignature Consensus.Config.minimal
+      Consensus.SignatureChecks.bls state (by decide) signed).toOption
+
 /-- The embedded KZG setup decodes, lies in the subgroup, and its two bases of `G1` agree.
 
 Every monomial `G1` point, Lagrange `G1` point and `G2` point is checked in the subgroup.
@@ -243,4 +275,5 @@ public def main (args : List String) : IO UInt32 := do
   let d ← KnownAnswers.report "pq-xmss-verify" (KnownAnswers.pqXmssVerify root)
   let e ← KnownAnswers.report "pq-pending-consolidations"
     (KnownAnswers.pqPendingConsolidations root)
-  return if a && b && c && d && e then 0 else 1
+  let f ← KnownAnswers.report "pq-envelope-signature" (KnownAnswers.pqEnvelopeSignature root)
+  return if a && b && c && d && e && f then 0 else 1
