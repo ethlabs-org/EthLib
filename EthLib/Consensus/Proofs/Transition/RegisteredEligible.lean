@@ -152,10 +152,8 @@ private theorem eligible_withdrawalRequest {electra : .pectra ≤ fork} {request
     (before : fork < .pq)
     (ok : processWithdrawalRequest config state electra request = .ok after)
     (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
-  rcases withdrawalRequest_cases ok with rfl | ⟨pq, -⟩ | ⟨_, _, _, exit⟩ |
-    ⟨_, _, _, _, partialOk⟩
+  rcases withdrawalRequest_cases ok with rfl | ⟨_, _, _, exit⟩ | ⟨_, _, _, _, partialOk⟩
   · exact held
-  · exact absurd before (Nat.not_lt_of_ge pq)
   · exact initiateValidatorExit_registeredEligible before exit held
   simp only [requestPartialWithdrawal, bind_ok_iff, liftAccessor_ok, pure, Except.pure] at partialOk
   obtain ⟨_, _, _, _, rest⟩ := partialOk
@@ -282,7 +280,7 @@ private theorem eligible_pendingDeposit {checks : SignatureChecks} {d : PendingD
   rw [pushed, Array.getElem?_push, ite_eq_right (Nat.ne_of_lt inside)]
   exact found
 
-private theorem eligible_pendingConsolidations {electra : .pectra ≤ fork}
+private theorem eligible_pendingConsolidations {electra : .pectra ≤ fork} (before : fork < .pq)
     (ok : processPendingConsolidations state electra = .ok after)
     (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
   simp only [processPendingConsolidations, bind_ok_iff, pure, Except.pure] at ok
@@ -294,7 +292,9 @@ private theorem eligible_pendingConsolidations {electra : .pectra ≤ fork}
     (fun _ _ _ lowered raised => by
       rw [increaseBalance_frame raised]
       obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp lowered
-      exact id) (fun _ _ => trivial) passed).2 held
+      exact id)
+    -- Before PQ no consolidation raises a frozen effective balance.
+    (fun pq _ _ => absurd before (Nat.not_lt_of_ge pq)) (fun _ _ => trivial) passed).2 held
 
 private theorem eligible_epoch {checks : SignatureChecks} (before : fork < .pq)
     (ok : processEpoch config checks state = .ok after)
@@ -332,7 +332,7 @@ private theorem eligible_epoch {checks : SignatureChecks} (before : fork < .pq)
     rw [processPendingDepositsAtFork_of_before _ _ _ _ before] at edge
     exact processPendingDeposits_of R (fun _ => id) (fun a b => b ∘ a)
       (fun step => eligible_pendingDeposit step) (fun _ _ _ => id) edge h
-  case pendingConsolidations => exact eligible_pendingConsolidations edge h
+  case pendingConsolidations => exact eligible_pendingConsolidations before edge h
   case payments => rw [processBuilderPendingPayments_eq edge]; exact h
   case effectiveBalances =>
     refine processEffectiveBalanceUpdates_induction (RegisteredValidatorsEligible · heze) ?_ h edge
