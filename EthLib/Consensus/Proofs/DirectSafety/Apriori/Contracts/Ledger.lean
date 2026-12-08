@@ -270,7 +270,7 @@ theorem initial_active_sum_le
     {x : ForkedBeaconState preset} (carrier : Finset Nat)
     (indexable : x.state.RegistryIndexable)
     (active : ∀ i ∈ carrier, ∃ v, x.state.validators.data[i]? = some v ∧
-      isActiveValidator v (getCurrentEpoch x.state) = true) (f : Nat → Nat) :
+      isActiveValidatorAtFork x.fork v (getCurrentEpoch x.state) = true) (f : Nat → Nat) :
     (∑ i ∈ carrier, f i) ≤
       ((getActiveValidatorIndices x.state (getCurrentEpoch x.state)).map fun i =>
         f i.toNat).sum := by
@@ -305,14 +305,14 @@ theorem initial_active_slack_le
     {x : ForkedBeaconState preset} (carrier : Finset Nat)
     (indexable : x.state.RegistryIndexable)
     (active : ∀ i ∈ carrier, ∃ v, x.state.validators.data[i]? = some v ∧
-      isActiveValidator v (getCurrentEpoch x.state) = true) :
+      isActiveValidatorAtFork x.fork v (getCurrentEpoch x.state) = true) :
     (∑ i ∈ carrier, (effectiveAt x i - actualBalanceAt x i)) ≤ startSlack x :=
   initial_active_sum_le carrier indexable active fun i => effectiveAt x i - actualBalanceAt x i
 theorem initial_unslashed_debit_le
     {x : ForkedBeaconState preset} (carrier : Finset Nat)
     (indexable : x.state.RegistryIndexable)
     (active : ∀ i ∈ carrier, ∃ v, x.state.validators.data[i]? = some v ∧
-      isActiveValidator v (getCurrentEpoch x.state) = true ∧ v.slashed = false)
+      isActiveValidatorAtFork x.fork v (getCurrentEpoch x.state) = true ∧ v.slashed = false)
     (debit : Nat → Nat) :
     (∑ i ∈ carrier, debit i) ≤
       ((getActiveValidatorIndices x.state (getCurrentEpoch x.state)).map fun i =>
