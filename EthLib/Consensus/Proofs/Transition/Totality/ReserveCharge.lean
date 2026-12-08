@@ -661,4 +661,31 @@ def Preset.reserveWaveBound (_preset : Preset) (config : Config)
     (startEffective + (n + 1) * consolidationChurnEnvelope config budget + credits) +
     startEffective + budget
 
+
+/-- The issuance of two reserves is at most the issuance of their sum, at the same rate.
+
+Each division rounds down, so the parts lose at least what the whole loses. -/
+theorem reserveIssuance_add_le_add (low high rate : Nat) :
+    preset.reserveIssuance low rate + preset.reserveIssuance high rate ≤
+      preset.reserveIssuance (low + high) rate := by
+  unfold Preset.reserveIssuance
+  have scaled := Nat.mul_le_mul_right 54 (Nat.mul_le_mul_right rate
+    (Nat.div_add_div_le_add_div (x := low) (y := high)
+      (z := preset.EFFECTIVE_BALANCE_INCREMENT.toNat)))
+  rw [Nat.add_mul, Nat.add_mul] at scaled
+  exact (Nat.div_add_div_le_add_div (z := 64)).trans (Nat.div_le_div_right scaled)
+
+/-- The waves of the epochs of a run are at most the wave of the reserve that leaves over it.
+
+So a bound on the departures of a run bounds the sum of its waves at one rate. -/
+theorem sum_reserveIssuance_le (rate : Nat) :
+    ∀ departures : List Nat,
+      (departures.map (preset.reserveIssuance · rate)).sum ≤
+        preset.reserveIssuance departures.sum rate
+  | [] => by simp [Preset.reserveIssuance]
+  | first :: rest => by
+    simp only [List.map_cons, List.sum_cons]
+    exact (Nat.add_le_add_left (sum_reserveIssuance_le rate rest) _).trans
+      (reserveIssuance_add_le_add _ _ _)
+
 end EthLib.Consensus
