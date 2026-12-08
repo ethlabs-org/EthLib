@@ -1572,13 +1572,12 @@ private theorem processPendingConsolidations {electra : .pectra ≤ fork}
   unfold Consensus.processPendingConsolidations at ok
   simp only [bind, Except.bind, pure, Except.pure] at ok
   repeat' (split at ok <;> try cases ok)
-  all_goals
-    refine trans (passPendingConsolidations_of (Kept config) refl (fun one two => one.trans two)
-      (fun _ => True) (fun _ _ _ lowered raised => ?_)
-      (fun _ _ frozen => increaseFrozenEffectiveBalance frozen) (fun _ _ => trivial) ‹_›).2 of_data
-    obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp lowered
-    obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
-    exact of_data
+  refine trans (passPendingConsolidations_of (Kept config) refl (fun one two => one.trans two)
+    (fun _ => True) (fun _ _ _ lowered raised => ?_)
+    (fun _ _ frozen => increaseFrozenEffectiveBalance frozen) (fun _ _ => trivial) ‹_›).2 of_data
+  obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp lowered
+  obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
+  exact of_data
 
 /-- Only three epoch stages change the validators, and each of them keeps the order.
 

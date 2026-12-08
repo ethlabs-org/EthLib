@@ -5944,7 +5944,7 @@ private theorem funding_pending_capacity {fork : Fork} {s t : BeaconState preset
 
 From PQ it needs a positive withdrawal delay.
 
-With none, a rejected entrant is withdrawn in the same pass.
+With none, a rejected entrant becomes withdrawable in the same pass.
 
 A later deposit to it is then credited outside the churn. -/
 private theorem funding_pending_capacity_atFork {fork : Fork} {s t : BeaconState preset fork}

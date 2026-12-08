@@ -877,6 +877,21 @@ private theorem pendingTail_epochStage {config : Config} {checks : SignatureChec
     · exact pendingTail_processPendingDepositsAtFork edge boundary finite tail
     · exact edge ▸ tail
   case effectiveBalances => exact pendingTail_processEffectiveBalanceUpdates edge tail
+  case pendingConsolidations =>
+    simp only [EpochStage.Edge] at edge
+    split at edge
+    · -- From PQ the pass may raise an effective balance, which no tail entry reads.
+      have kept := (processPendingConsolidations_kept edge).1
+      intro index validator later read
+      have view := kept.2.2 index
+      rw [read] at view
+      cases found : source.validators.data[index]? with
+      | none => simp [found] at view
+      | some old =>
+        simp only [found, Option.map_some, Option.some.injEq] at view
+        exact TailEntry.of_eq (congrArg (·.activationEligibilityEpoch) view)
+          (congrArg (·.activationEpoch) view) (tail index old later found)
+    · exact edge ▸ tail
   all_goals
     exact pendingTail_of_validators
       (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩)) tail

@@ -165,10 +165,11 @@ theorem BeaconState.registryWithinLimit_of_lt (before : fork < .glamsterdam)
 
 instance : NeZero JUSTIFICATION_BITS_LENGTH.toNat := ⟨by decide⟩
 
--- The lengths that the state takes from the preset are positive in the mainnet preset.
+-- The lengths that the state and the block take from the preset are positive in mainnet.
 
 instance : NeZero Preset.mainnet.BYTES_PER_LOGS_BLOOM.toNat := ⟨by decide⟩
 instance : NeZero Preset.mainnet.SYNC_COMMITTEE_SIZE.toNat := ⟨by decide⟩
+instance : NeZero Preset.mainnet.MAX_COMMITTEES_PER_SLOT.toNat := ⟨by decide⟩
 instance : NeZero Preset.mainnet.SLOTS_PER_HISTORICAL_ROOT.toNat := ⟨by decide⟩
 instance : NeZero Preset.mainnet.EPOCHS_PER_HISTORICAL_VECTOR.toNat := ⟨by decide⟩
 instance : NeZero Preset.mainnet.EPOCHS_PER_SLASHINGS_VECTOR.toNat := ⟨by decide⟩
@@ -186,6 +187,7 @@ instance : NeZero
 
 instance : NeZero Preset.minimal.BYTES_PER_LOGS_BLOOM.toNat := ⟨by decide⟩
 instance : NeZero Preset.minimal.SYNC_COMMITTEE_SIZE.toNat := ⟨by decide⟩
+instance : NeZero Preset.minimal.MAX_COMMITTEES_PER_SLOT.toNat := ⟨by decide⟩
 instance : NeZero Preset.minimal.SLOTS_PER_HISTORICAL_ROOT.toNat := ⟨by decide⟩
 instance : NeZero Preset.minimal.EPOCHS_PER_HISTORICAL_VECTOR.toNat := ⟨by decide⟩
 instance : NeZero Preset.minimal.EPOCHS_PER_SLASHINGS_VECTOR.toNat := ⟨by decide⟩
