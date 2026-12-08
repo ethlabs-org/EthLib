@@ -8,6 +8,9 @@ import EthLib.Consensus.Proofs.Transition.PqDeposits
 import EthLib.Consensus.Proofs.Transition.PqSeatWrites
 import EthLib.Consensus.Proofs.Churn
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
+import EthLib.Consensus.Proofs.Transition.ActiveTotal
+import EthLib.Consensus.Proofs.Transition.AttestingKept
+public import EthLib.Consensus.Proofs.Transition.AttesterRecords
 
 /-!
 # Proofs: the exit queue after one epoch
@@ -1057,6 +1060,266 @@ theorem replaceSmallestAttestingValidator_consolidationCursor {config : Config}
     | (obtain ⟨_, replacedOk, written⟩ := bind_ok_iff.mp run
        cases written
        exact replaceAttestingValidator_consolidationCursor replacedOk limitOk above)
+
+/-- From PQ, what a seat booking keeps of a state `s`.
+
+The slot stays. The records agree at its current epoch. Each validator changes at most its
+activation epoch, from `FAR_FUTURE_EPOCH` to after the seed lookahead. -/
+private def SeatHeld (pq : .pq ≤ fork) (s u : BeaconState preset fork) : Prop :=
+  u.slot = s.slot ∧
+    AttestingKept.Agree (getCurrentEpoch s) (records s pq) (records u pq) ∧
+    SeatBooked ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) s u
+
+/-- A seat booking keeps the consolidation churn limit.
+
+The attesting set and the effective balance of each of its validators stay. -/
+private theorem churn_of_seatHeld {config : Config} {pq : .pq ≤ fork}
+    {s u : BeaconState preset fork} (held : SeatHeld pq s u) :
+    getConsolidationChurnLimit config u = getConsolidationChurnLimit config s := by
+  obtain ⟨slot, agree, booked⟩ := held
+  -- A booked validator was not active and is not active yet at the current epoch.
+  have active : ∀ p, isActiveAt u (getCurrentEpoch s) p = isActiveAt s (getCurrentEpoch s) p := by
+    intro p
+    cases read : s.validators.data[p]? with
+    | none =>
+      have missing : u.validators.data[p]? = none := by
+        have size := booked.2.1
+        rw [Array.getElem?_eq_none_iff] at read ⊢
+        omega
+      simp [isActiveAt, read, missing]
+    | some v =>
+      obtain ⟨w, later, rest, change⟩ := booked.2.2 p v read
+      rcases change with same | ⟨far, low⟩
+      · have : w = v := by rw [← rest, ← same]
+        simp [isActiveAt, read, later, this]
+      · have notW : isActiveValidator w (getCurrentEpoch s) = false := by
+          simp only [isActiveValidator, Bool.and_eq_false_iff, decide_eq_false_iff_not]
+          left
+          intro le
+          have := UInt64.le_iff_toNat_le.mp le
+          omega
+        have notV : isActiveValidator v (getCurrentEpoch s) = false := by
+          simp only [isActiveValidator, far, Bool.and_eq_false_iff, decide_eq_false_iff_not]
+          by_cases le : FAR_FUTURE_EPOCH ≤ getCurrentEpoch s
+          · right
+            intro lt
+            have h1 := UInt64.le_iff_toNat_le.mp le
+            have h2 := UInt64.lt_iff_toNat_lt.mp lt
+            have := v.exitEpoch.toNat_lt
+            change 18446744073709551615 ≤ _ at h1
+            omega
+          · exact .inl le
+        simp [isActiveAt, read, later, notW, notV]
+  have attesting : ∀ i, isAttestingValidator u pq i (getCurrentEpoch s) =
+      isAttestingValidator s pq i (getCurrentEpoch s) := by
+    intro i
+    apply Bool.eq_iff_iff.mpr
+    rw [AttestingKept.isAttestingValidator_iff, AttestingKept.isAttestingValidator_iff,
+      active, AttestingKept.RecordAt, AttestingKept.RecordAt, agree.covers_iff i]
+  have effective : ∀ i, isAttestingValidator s pq i (getCurrentEpoch s) = true →
+      balanceAt u i.toNat = balanceAt s i.toNat := by
+    intro i _
+    cases read : s.validators.data[i.toNat]? with
+    | none =>
+      have missing : u.validators.data[i.toNat]? = none := by
+        have size := booked.2.1
+        rw [Array.getElem?_eq_none_iff] at read ⊢
+        omega
+      simp [balanceAt, read, missing]
+    | some v =>
+      obtain ⟨w, later, rest, -⟩ := booked.2.2 _ v read
+      have eff : w.effectiveBalance = v.effectiveBalance :=
+        (congrArg Validator.effectiveBalance rest :)
+      simp [balanceAt, read, later, eff]
+  have total := getTotalActiveBalance_eq_of_attesting pq slot attesting effective
+  have epoch : getCurrentEpoch u = getCurrentEpoch s := by simp only [getCurrentEpoch, slot]
+  simp only [getConsolidationChurnLimit, getBalanceChurnLimit, getActivationExitChurnLimit, total]
+
+/-- A booking that keeps what a seat booking keeps, read against `s`. -/
+private theorem SeatHeld.trans {pq : .pq ≤ fork} {s u v : BeaconState preset fork}
+    (one : SeatHeld pq s u) (two : SeatHeld pq u v) : SeatHeld pq s v := by
+  have epoch : getCurrentEpoch u = getCurrentEpoch s := by simp only [getCurrentEpoch, one.1]
+  obtain ⟨slot2, agree2, booked2⟩ := two
+  rw [epoch] at agree2 booked2
+  exact ⟨slot2.trans one.1, one.2.1.trans agree2, one.2.2.trans booked2⟩
+
+/-- Bookings along a fold: each step books one amount at a churn above the least activation
+balance, so the fold books one amount per item. -/
+private theorem foldlM_bookings {α : Type} {electra : .pectra ≤ fork}
+    {g : BeaconState preset fork → α → Except AccessorError (BeaconState preset fork)}
+    (P : BeaconState preset fork → Prop) :
+    ∀ {xs : List α}, (∀ b x b', x ∈ xs → P b → g b x = .ok b' → P b' ∧ b'.slot = b.slot ∧
+      ∃ booking : Nat × Nat, preset.MIN_ACTIVATION_BALANCE.toNat < booking.2 ∧
+        booking.1 < 2 ^ 64 ∧
+        consolidationCursor electra b' ≤ consolidationCursor electra b + bookingCost [booking]) →
+    ∀ {b b' : BeaconState preset fork}, P b → xs.foldlM g b = .ok b' →
+      P b' ∧ b'.slot = b.slot ∧ ∃ bookings : List (Nat × Nat), bookings.length = xs.length ∧
+        (∀ booking ∈ bookings, preset.MIN_ACTIVATION_BALANCE.toNat < booking.2 ∧
+          booking.1 < 2 ^ 64) ∧
+        consolidationCursor electra b' ≤ consolidationCursor electra b + bookingCost bookings
+  | [], _, _, _, holds, computed => by
+    simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at computed
+    subst computed
+    exact ⟨holds, rfl, [], rfl, by simp, by simp [bookingCost]⟩
+  | x :: rest, step, b, b', holds, computed => by
+    simp only [List.foldlM_cons, bind, Except.bind] at computed
+    split at computed
+    · cases computed
+    rename_i m stepOk
+    obtain ⟨heldM, slotM, booking, above, small, cursorM⟩ :=
+      step b x m List.mem_cons_self holds stepOk
+    obtain ⟨heldB, slotB, bookings, length, each, cursorB⟩ :=
+      foldlM_bookings P (fun b x b' member => step b x b' (List.mem_cons_of_mem _ member))
+        heldM computed
+    refine ⟨heldB, slotB.trans slotM, booking :: bookings, by simp [length], ?_, ?_⟩
+    · intro entry member
+      rcases List.mem_cons.mp member with rfl | later
+      · exact ⟨above, small⟩
+      · exact each entry later
+    · have split : bookingCost (booking :: bookings) = bookingCost [booking] + bookingCost bookings :=
+        bookingCost_append [booking] bookings
+      omega
+
+/-- From PQ, the seat updates book at most one amount per seat they can fill.
+
+Each booking is at a churn above the least activation balance. The records must follow
+activation, and the current epoch must be before the far future. -/
+theorem processSeatUpdates_consolidationCursor {config : Config} {pq : .pq ≤ fork}
+    {s t : BeaconState preset fork} {electra : .pectra ≤ fork}
+    (follow : RecordsFollowActivation s pq) (far : getCurrentEpoch s < FAR_FUTURE_EPOCH)
+    (computed : processSeatUpdates config s pq = .ok t) :
+    t.slot = s.slot ∧ ∃ bookings : List (Nat × Nat),
+      bookings.length ≤ min config.MAX_ACTIVE_VALIDATORS.toNat s.validators.data.size ∧
+      (∀ booking ∈ bookings, preset.MIN_ACTIVATION_BALANCE.toNat < booking.2 ∧
+        booking.1 < 2 ^ 64) ∧
+      consolidationCursor electra t ≤ consolidationCursor electra s + bookingCost bookings := by
+  unfold processSeatUpdates at computed
+  obtain ⟨limit, limitOk, computed⟩ := bind_ok_iff.mp computed
+  split at computed
+  · cases computed
+    exact ⟨rfl, [], by simp, by simp, by simp [bookingCost]⟩
+  rename_i enabled
+  have above : preset.MIN_ACTIVATION_BALANCE.toNat < limit.toNat :=
+    UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp enabled)
+  dsimp only at computed
+  obtain ⟨outside, outsideOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨seated, seatedOk, replacedOk⟩ := bind_ok_iff.mp computed
+  have fixed : (getCurrentEpoch s).toNat ≤
+      (getCurrentEpoch s).toNat + preset.MAX_SEED_LOOKAHEAD.toNat := Nat.le_add_right _ _
+  -- A booking from a held state is at the churn of `s`.
+  have book {u u' : BeaconState preset fork} {index : ValidatorIndex} {balance : Gwei}
+      {b : Epoch} (held : SeatHeld pq s u)
+      (moved : moveToAttestingSet config u pq index balance = .ok (u', b)) :
+      SeatHeld pq u u' ∧ u'.slot = u.slot ∧
+        consolidationCursor electra u' ≤
+          consolidationCursor electra u + bookingCost [(balance.toNat, limit.toNat)] := by
+    have epoch : getCurrentEpoch u = getCurrentEpoch s := by simp only [getCurrentEpoch, held.1]
+    have churn : getConsolidationChurnLimit config u = .ok limit :=
+      (churn_of_seatHeld held).trans limitOk
+    obtain ⟨slot, cursor⟩ := moveToAttestingSet_consolidationCursor (electra := electra) moved
+      churn (by omega)
+    obtain ⟨-, agree⟩ := AttestingKept.agree_moveToAttestingSet
+      (Nat.le_add_right (getCurrentEpoch u).toNat _) moved
+    obtain ⟨low, -, size, each⟩ := moveToAttestingSet_activation moved
+    refine ⟨⟨slot, agree, slot, size, fun i v read => ?_⟩, slot, cursor⟩
+    obtain ⟨w, later, rest, change⟩ := each i v read
+    exact ⟨w, later, rest, change.imp_right fun ⟨isFar, eq⟩ => ⟨isFar, eq ▸ low⟩⟩
+  -- The newcomers take the free seats first.
+  obtain ⟨heldS, slotS, moves, movesLength, movesEach, movesCursor⟩ :=
+    foldlM_bookings (electra := electra) (SeatHeld pq s)
+      (fun u index u' _ held step => by
+        obtain ⟨seat, -, step⟩ := bind_ok_iff.mp step
+        obtain ⟨⟨w, b⟩, moved, done⟩ := bind_ok_iff.mp step
+        simp only [pure, Except.pure, Except.ok.injEq] at done
+        subst done
+        obtain ⟨heldStep, slot, cursor⟩ := book held moved
+        exact ⟨held.trans heldStep, slot, (seat.toNat, limit.toNat), above, seat.toNat_lt,
+          cursor⟩)
+      (show SeatHeld pq s s from ⟨rfl, .refl _ _, .refl _ _⟩) seatedOk
+  -- Each remaining newcomer replaces the next displaced holder.
+  obtain ⟨-, slotT, replaces, replacesLength, replacesEach, replacesCursor⟩ :=
+    foldlM_bookings (electra := electra) (SeatHeld pq s)
+      (fun u pair u' member held step => by
+        obtain ⟨seat, -, step⟩ := bind_ok_iff.mp step
+        have epochU : getCurrentEpoch u = getCurrentEpoch s := by
+          simp only [getCurrentEpoch, held.1]
+        obtain ⟨newcomer, displaced⟩ := List.of_mem_zip member
+        -- The newcomer's records start after the epoch.
+        have entrant := held.2.1.starts (by
+          have member := List.mem_of_mem_drop newcomer
+          rw [List.mem_filter] at member
+          have candidate : isSeatCandidate s pq pair.1 = true := by
+            have := List.mem_of_mem_take member.1
+            rw [List.mem_mergeSort, List.mem_filter] at this
+            exact this.2
+          exact AttestingKept.starts_of_newcomer follow far candidate (by simpa using member.2))
+        -- The displaced holder's first record ends after the epoch.
+        have holder : ∀ k (h : k < (records u pq).length),
+            (records u pq).findIdx? (·.validatorIndex == pair.2) = some k →
+              getCurrentEpoch s < (records u pq)[k].attesterExitEpoch := by
+          intro k h position
+          rw [List.mem_map] at displaced
+          obtain ⟨entry, listed, named⟩ := displaced
+          have holding := AttestingKept.mem_holders_of_outside outsideOk
+            (List.mem_mergeSort.mp listed)
+          rw [named, List.mem_filter] at holding
+          have seatHeld : hasSeat s pq pair.2 = true := (List.mem_filter.mp holding.1).2
+          obtain ⟨r, found, noExit⟩ := AttestingKept.find?_of_hasSeat seatHeld
+          obtain ⟨k', h', position', late⟩ := held.2.1.ends found (by rw [noExit]; exact far)
+          rw [position] at position'
+          cases position'
+          exact late
+        obtain ⟨slotR, agreeR⟩ := AttestingKept.agree_replaceAttestingValidator
+          (by rw [epochU]; exact fixed) entrant holder step
+        -- The replacement books the newcomer, then dates a record.
+        unfold replaceAttestingValidator at step
+        obtain ⟨⟨m, b⟩, moved, rest⟩ := bind_ok_iff.mp step
+        obtain ⟨heldM, slotM, cursor⟩ := book held moved
+        have finish : u'.slot = m.slot ∧
+            consolidationCursor electra u' = consolidationCursor electra m ∧
+            u'.validators = m.validators := by
+          dsimp only at rest
+          split at rest
+          · split at rest
+            · simp only [pure, Except.pure, Except.ok.injEq] at rest
+              subst rest
+              exact ⟨rfl, rfl, rfl⟩
+            · cases rest
+          · cases rest
+        have booked : SeatBooked ((getCurrentEpoch s).toNat + 1 +
+            preset.MAX_SEED_LOOKAHEAD.toNat) u u' := by
+          have bookedM := heldM.2.2
+          rw [epochU] at bookedM
+          refine ⟨finish.1.trans bookedM.1, by rw [finish.2.2]; exact bookedM.2.1,
+            fun i v read => ?_⟩
+          rw [finish.2.2]
+          exact bookedM.2.2 i v read
+        have heldStep : SeatHeld pq u u' := ⟨slotR, epochU ▸ agreeR, epochU ▸ booked⟩
+        refine ⟨held.trans heldStep, slotR, (seat.toNat, limit.toNat), above, seat.toNat_lt, ?_⟩
+        rw [finish.2.1]
+        exact cursor)
+      heldS replacedOk
+  -- At most one booking per newcomer, and the newcomers are among the top candidates.
+  have topLength : (getTopSeatCandidates config s pq).length ≤
+      min config.MAX_ACTIVE_VALIDATORS.toNat s.validators.data.size := by
+    unfold getTopSeatCandidates
+    simp only [List.length_take, List.length_mergeSort]
+    have := List.length_filter_le (isSeatCandidate s pq)
+      ((List.range s.validators.data.size).map (·.toUInt64))
+    simp only [List.length_map, List.length_range] at this
+    omega
+  have newcomersLength := List.length_filter_le (fun index =>
+    !(getSeatHolders s pq).contains index) (getTopSeatCandidates config s pq)
+  refine ⟨slotT.trans slotS, moves ++ replaces, ?_, ?_, ?_⟩
+  · simp only [List.length_append, movesLength, replacesLength, List.length_take,
+      List.length_zip, List.length_drop]
+    omega
+  · intro booking member
+    rcases List.mem_append.mp member with early | late
+    · exact movesEach booking early
+    · exact replacesEach booking late
+  · rw [bookingCost_append]
+    omega
 
 /-- A write of a validator with the same effective balance keeps the effective balances. -/
 private theorem effectiveBalances_putValidator {state : BeaconState preset fork} {index : Nat}
