@@ -278,6 +278,9 @@ public import EthLib.Consensus.Proofs.Transition.ConsolidationWindow
 public import EthLib.Consensus.Proofs.Transition.DepositCarry
 public import EthLib.Consensus.Proofs.Transition.EffectiveFall
 public import EthLib.Consensus.Proofs.Transition.EffectiveRise
+public import EthLib.Consensus.Proofs.Transition.EligibilityAssigned
+public import EthLib.Consensus.Proofs.Transition.EligibilityPrePq
+public import EthLib.Consensus.Proofs.Transition.EligibilityAppended
 public import EthLib.Consensus.Proofs.Transition.EpochJustification
 public import EthLib.Consensus.Proofs.Transition.EpochParticipation
 public import EthLib.Consensus.Proofs.Transition.EpochPending
@@ -314,6 +317,7 @@ public import EthLib.Consensus.Proofs.Transition.IncludedTargetVotes
 public import EthLib.Consensus.Proofs.Transition.Invariants
 public import EthLib.Consensus.Proofs.Transition.LookaheadActive
 public import EthLib.Consensus.Proofs.Transition.MixesKept
+public import EthLib.Consensus.Proofs.Transition.NearExitTransport
 public import EthLib.Consensus.Proofs.Transition.Operations
 public import EthLib.Consensus.Proofs.Transition.ParentPayload
 public import EthLib.Consensus.Proofs.Transition.PartialWithdrawalQueue
