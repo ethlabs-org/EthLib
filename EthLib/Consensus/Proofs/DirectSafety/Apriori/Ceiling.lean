@@ -296,9 +296,9 @@ private theorem replayRewards_unscaled_credits_zero
     ⟨source, target, head, sourceOk, targetOk, headOk, creditSum⟩
   · exact zero
   have zero {index : Fin PARTICIPATION_FLAG_WEIGHTS.length} {deltas : Array Gwei × Array Gwei}
-      (computed : getFlagIndexDeltas state altair index = .ok deltas) :
+      (computed : getFlagIndexDeltas config state altair index = .ok deltas) :
       ((List.range state.validators.data.size).map fun i => (deltas.1.getD i 0).toNat).sum = 0 := by
-    obtain ⟨_, _, _, _, _, _, each⟩ := getFlagIndexDeltas_getD indexable computed
+    obtain ⟨_, _, _, _, _, _, _, _, each⟩ := getFlagIndexDeltas_getD indexable computed
     apply List.sum_eq_zero
     intro value member
     obtain ⟨j, rangeMember, rfl⟩ := List.mem_map.mp member
@@ -376,6 +376,7 @@ private theorem epoch_issuance_actual {r s w : ForkedBeaconState preset}
     justified scored
   have totalSame := total_active_congr
     (activeKept.mono (getCurrentEpoch_le_activityFixedEpoch _)) passEpoch effectiveKept
+    (Nat.lt_trans rEarly (by decide)) (Nat.lt_trans sEarly (by decide))
   have passIndexable : pass.RegistryIndexable :=
     BeaconState.RegistryWithinLimit.indexable (pass.validators.bound sEarly)
   have cases : (∃ total perIncrement, getTotalActiveBalance r.state = .ok total ∧
@@ -655,8 +656,12 @@ theorem activeStake_eq_of_same_epoch {r y : ForkedBeaconState preset}
     ∑ i ∈ (getActiveValidatorIndices y.state epoch).toFinset, effectiveAt y i.toNat =
       ∑ i ∈ (getActiveValidatorIndices r.state epoch).toFinset, effectiveAt r i.toNat := by
   have weights := run_same_epoch_effective inner same
-  rw [(activeKept_of_chainSteps inner.chainSteps).getActiveValidatorIndices_eq
-    (UInt64.le_trans low (getCurrentEpoch_le_activityFixedEpoch _))]
+  -- Within one epoch the run keeps the fork, the membership and, from PQ, the attester records.
+  have fork : y.fork = r.fork := Run.induction_of_same_epoch (fun z _ => z.fork = r.fork) rfl
+    (fun _ _ _ _ _ prior => prior) (fun _ _ lastEq _ _ prior => by subst lastEq; exact prior)
+    inner same
+  rw [(inner.forkActiveKept_of_same_epoch same).getActiveValidatorIndices_eq low
+    (by rw [fork]) (inner.attesterRecords_of_same_epoch same)]
   exact Finset.sum_congr rfl fun i member => weights i.toNat
     (lt_size_of_mem_getActiveValidatorIndices (List.mem_toFinset.mp member))
 
@@ -791,7 +796,7 @@ theorem activeStake_le_ceiling {g x y : ForkedBeaconState preset}
 `PreU` is the pre-active stake of the validators with no assigned activation epoch. -/
 private theorem unassigned_resources_eq_pre {g x : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (finite : getCurrentEpoch x.state < FAR_FUTURE_EPOCH) :
+    (finite : getCurrentEpoch x.state < FAR_FUTURE_EPOCH) (beforePq : x.fork < .pq) :
     (∑ i ∈ Finset.range x.state.validators.data.size,
       if (x.state.validators.data[i]?.map (·.activationEpoch)).getD FAR_FUTURE_EPOCH =
           FAR_FUTURE_EPOCH then
@@ -816,8 +821,10 @@ private theorem unassigned_resources_eq_pre {g x : ForkedBeaconState preset}
   | some v =>
     by_cases pending : v.activationEpoch = FAR_FUTURE_EPOCH
     · have exit : v.exitEpoch = FAR_FUTURE_EPOCH := by
+        -- Before PQ no validator has an unqueued exit.
         have ordered := UInt64.le_iff_toNat_le.mp
-          (order v (Array.mem_of_getElem? found))
+          ((order v (Array.mem_of_getElem? found)).resolve_right
+          fun pq => absurd pq.1 (Nat.not_le_of_lt beforePq))
         have limit := v.exitEpoch.toNat_lt
         apply UInt64.toNat_inj.mp
         rw [pending] at ordered
@@ -855,6 +862,7 @@ private theorem unassigned_assignment_budget {g x u : ForkedBeaconState preset}
   dsimp only at bound
   change _ ≤ _ at bound
   have initial := unassigned_resources_eq_pre shared genesis finite
+    (Nat.lt_of_le_of_lt (fork_le_of_chainSteps head.chainSteps) (Nat.lt_trans early (by decide)))
   dsimp only [actualBalanceAt] at initial
   rw [initial] at bound
   simp only [fundingCarry, electra, ↓reduceDIte, not_not] at bound ⊢
@@ -991,26 +999,30 @@ theorem newly_slashed_count_le {g x y : ForkedBeaconState preset}
 
 /-- A delayed-slashing site keeps the withdrawal bound of a newly slashed Run prefix.
 
-The epoch prefix starts after slot processing, which keeps the validator registry. -/
+The epoch prefix starts after slot processing, and may hold any stages.
+
+The PQ reserve rewards can be among them. -/
 private theorem newly_slashed_epoch_prefix {x m : ForkedBeaconState preset}
     (pre : Run config checks x m) (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    {s t : BeaconState preset m.fork}
-    (same : s.validators = m.state.validators)
-    (trace : EpochTrace (EpochStage.action config checks)
-      [.justification, .inactivity, .rewards, .registry] s t)
+    (start : SlashedActivated x.state ∧ ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
+      RegisteredValidatorsEligible x.state heze)
+    {s t : BeaconState preset m.fork} {stages : List EpochStage}
+    (cached : processSlot m.state = .ok s)
+    (trace : EpochTrace (EpochStage.action config checks) stages s t)
     (i : Nat) (v u w : Validator)
     (initial : x.state.validators.data[i]? = some v)
     (middle : m.state.validators.data[i]? = some u)
     (site : t.validators.data[i]? = some w)
     (unslashed : v.slashed = false) (slashed : u.slashed = true) :
-    w.slashed = true ∧ w.exitEpoch = u.exitEpoch ∧
+    w.slashed = true ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
       (getCurrentEpoch x.state).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat ≤
         w.withdrawableEpoch.toNat := by
   have lower := pre.newly_slashed_withdrawableEpoch caps
-    delay i v u initial middle unslashed slashed
-  have located : s.validators.data[i]? = some u := by rwa [same]
-  have kept := trace.slashed_withdrawableEpoch_mono i u w located site slashed lower.1
+    delay start i v u initial middle unslashed slashed
+  -- From the slash at `m`, the cache step and the epoch stages keep the slash and the bound.
+  have kept := Run.slashed_withdrawableEpoch_mono_epoch (Run.nil : Run config checks m m) caps
+    (pre.slashedActivated_of caps delay start) cached trace i u w middle site slashed
   exact ⟨kept.1, kept.2.1, lower.2.trans (UInt64.le_iff_toNat_le.mp kept.2.2)⟩
 
 /-- A withdrawal bound excludes the delayed penalty throughout the short window. -/
@@ -1071,7 +1083,7 @@ private theorem epoch_delayed_slashing_nondebit {x m n : ForkedBeaconState prese
     (initial : x.state.validators.data[i.toNat]? = some v)
     (located : m.state.validators.data[i.toNat]? = some u)
     (cachedOk : processSlot m.state = .ok cached)
-    (assigned : v.slashed = true → v.exitEpoch ≠ FAR_FUTURE_EPOCH)
+    (activated : SlashedActivated x.state)
     (start : (v.slashed = false ∧
       (getCurrentEpoch m.state).toNat < (getCurrentEpoch x.state).toNat +
       preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat -
@@ -1081,14 +1093,22 @@ private theorem epoch_delayed_slashing_nondebit {x m n : ForkedBeaconState prese
     ∀ event ∈ recorded, event.source = .slashings →
       actualBalanceAt event.before i.toNat ≤ actualBalanceAt event.after i.toNat ∧
         event.after.state.validators.data = event.before.state.validators.data := by
+  -- Before Heze no registered validator needs to be eligible.
+  have xEarly : x.fork < .glamsterdam := Nat.lt_of_le_of_lt
+    ((fork_le_of_chainSteps pre.chainSteps).trans step.chainStep.fork_le) early
+  have startPair : SlashedActivated x.state ∧ ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
+      RegisteredValidatorsEligible x.state heze :=
+    ⟨activated, fun heze => absurd heze (Nat.not_le_of_lt (Nat.lt_trans xEarly (by decide)))⟩
   have same : cached.validators = m.state.validators := by
     obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
     rfl
   have sameEpoch : getCurrentEpoch cached = getCurrentEpoch m.state := by
     simp only [getCurrentEpoch, (frame_processSlot cachedOk).slot]
-  obtain ⟨reset, deposited, ⟨⟨justified, scored, rewarded, registered, after, justifiedOk,
-    scoredOk, rewardedOk, registeredOk, slashOk, _⟩, rewards, limit, rewardReplay, _⟩, _, _,
-    shape⟩ := funding_epoch_site processed epochReplay
+  obtain ⟨reset, deposited, ⟨⟨justified, scored, rewarded, reserved, registered, after,
+    justifiedOk, scoredOk, rewardedOk, reservedOk, registeredOk, slashOk, _⟩, rewards, limit,
+    rewardReplay, reserveEvents, reserveReplay, _⟩, _, _, shape⟩ :=
+    funding_epoch_site processed epochReplay
+  obtain ⟨reserveAdded, reserveSplit, reserveSource⟩ := reserveReplay_events reserveReplay
   have quiet := replayRewards_induction
     (fun pre => ∀ e ∈ pre.2, e.source ≠ .slashings)
     (fun held ok => by
@@ -1110,20 +1130,24 @@ private theorem epoch_delayed_slashing_nondebit {x m n : ForkedBeaconState prese
         subst e
         rcases penalty with rfl | rfl <;> simp)
     (by simp) rewardReplay
-  -- The recorded operation starts at the endpoint of these four actual stages.
+  -- The recorded operation starts at the endpoint of these five actual stages.
+  --
+  -- From PQ the reserve rewards run between the rewards and the registry updates.
   have fixed : EpochTrace (EpochStage.action config checks)
-      [.justification, .inactivity, .rewards, .registry] cached registered :=
+      [.justification, .inactivity, .rewards, .reserveRewards, .registry] cached registered :=
     .cons (EpochStage.action_cases.mpr justifiedOk) <|
       .cons (EpochStage.action_cases.mpr scoredOk) <|
       .cons (EpochStage.action_cases.mpr rewardedOk) <|
+      .cons (EpochStage.action_cases.mpr reservedOk) <|
       .cons (EpochStage.action_cases.mpr registeredOk) .nil
   have one := justifiedOk.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩
   have two := scoredOk.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩
   have three := (EpochStage.action_cases.mp
     (show EpochStage.action config checks .rewards scored = .ok rewarded from rewardedOk)
       ).validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩
-  have atRegistry : rewarded.validators.data[i.toNat]? = some u := by
-    rw [three, two, one, same]; exact located
+  have four := reservedOk.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩
+  have atRegistry : reserved.validators.data[i.toNat]? = some u := by
+    rw [four, three, two, one, same]; exact located
   obtain ⟨w, found, sameValidator⟩ :=
     (processRegistryUpdates_kept registeredOk).1 i.toNat u atRegistry
   have slot : registered.slot = cached.slot := by
@@ -1132,10 +1156,11 @@ private theorem epoch_delayed_slashing_nondebit {x m n : ForkedBeaconState prese
     intro k member a b computed
     have edge := EpochStage.action_cases.mp computed
     simp only [List.mem_cons, List.not_mem_nil, or_false] at member
-    rcases member with rfl | rfl | rfl | rfl
-    · exact (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.2
-    · exact (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.2
+    rcases member with rfl | rfl | rfl | rfl | rfl
+    · exact (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.2
+    · exact (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.2
     · exact (frame_processRewardsAndPenalties edge).slot
+    · exact edge.slot_eq
     · exact (frame_processRegistryUpdates edge).slot
   have epoch : getCurrentEpoch registered = getCurrentEpoch m.state := by
     simpa only [getCurrentEpoch, slot] using sameEpoch
@@ -1146,7 +1171,11 @@ private theorem epoch_delayed_slashing_nondebit {x m n : ForkedBeaconState prese
     rw [shape] at member
     simp only [List.mem_append, List.mem_singleton] at member
     rcases member with (reward | slash) | pending
-    · exact False.elim (quiet event reward source)
+    · dsimp only at reserveSplit
+      rw [reserveSplit] at reward
+      rcases List.mem_append.mp reward with reward | reserve
+      · exact False.elim (quiet event reward source)
+      · exact absurd ((reserveSource event reserve).symm.trans source) (by decide)
     · exact slash
     · split at pending
       · simp only [List.mem_cons, List.not_mem_nil, or_false] at pending
@@ -1161,14 +1190,14 @@ private theorem epoch_delayed_slashing_nondebit {x m n : ForkedBeaconState prese
   cases slashed : u.slashed with
   | true =>
     rcases start with ⟨unslashed, short⟩ | ⟨vslashed, wait⟩
-    · have kept := newly_slashed_epoch_prefix pre caps delay same fixed
+    · have kept := newly_slashed_epoch_prefix pre caps delay startPair cachedOk fixed
         i.toNat v u w initial located found unslashed slashed
       exact sites.2.2.2.2.2.1 rfl i w found kept.1
         (newly_slashed_epoch_not_due (getCurrentEpoch x.state)
           (getCurrentEpoch registered) w kept.2.2 (by rwa [epoch]))
     · -- A key slashed at the start keeps its slash and its withdrawable epoch.
-      obtain ⟨flag, -, lower⟩ := Run.slashed_withdrawableEpoch_mono_epoch pre caps cachedOk fixed
-        i.toNat v w initial found vslashed (assigned vslashed)
+      obtain ⟨flag, -, lower⟩ := Run.slashed_withdrawableEpoch_mono_epoch pre caps startPair
+        cachedOk fixed i.toNat v w initial found vslashed
       refine sites.2.2.2.2.2.1 rfl i w found flag ?_
       intro due
       have equal := congrArg UInt64.toNat due.2
@@ -1202,7 +1231,7 @@ private theorem slot_delayed_slashing_nondebit_general {x m n : ForkedBeaconStat
     (i : ValidatorIndex) (v u : Validator)
     (initial : x.state.validators.data[i.toNat]? = some v)
     (located : m.state.validators.data[i.toNat]? = some u)
-    (assigned : v.slashed = true → v.exitEpoch ≠ FAR_FUTURE_EPOCH)
+    (activated : SlashedActivated x.state)
     (start : (v.slashed = false ∧
       (getCurrentEpoch m.state).toNat < (getCurrentEpoch x.state).toNat +
       preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat -
@@ -1230,7 +1259,7 @@ private theorem slot_delayed_slashing_nondebit_general {x m n : ForkedBeaconStat
   exact epoch_delayed_slashing_nondebit pre (.slot ok)
     caps early holds delay prefixOk recordedOk replayed
       (shape ▸ List.subset_append_left recorded crossings)
-        i v u initial located cachedOk assigned start event included source
+        i v u initial located cachedOk activated start event included source
 
 /-- Slot dispatch reads the actual epoch prefix exposed by the slot replay. -/
 theorem slot_delayed_slashing_nondebit {x m n : ForkedBeaconState preset}
@@ -1242,6 +1271,8 @@ theorem slot_delayed_slashing_nondebit {x m n : ForkedBeaconState preset}
     (i : ValidatorIndex) (v u : Validator)
     (initial : x.state.validators.data[i.toNat]? = some v)
     (located : m.state.validators.data[i.toNat]? = some u)
+    -- Each slashed validator at `x` has an assigned exit and activation.
+    (activated : SlashedActivated x.state)
     (unslashed : v.slashed = false)
     (short : (getCurrentEpoch m.state).toNat < (getCurrentEpoch x.state).toNat +
       preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat -
@@ -1250,7 +1281,7 @@ theorem slot_delayed_slashing_nondebit {x m n : ForkedBeaconState preset}
       actualBalanceAt event.before i.toNat ≤ actualBalanceAt event.after i.toNat ∧
         event.after.state.validators.data = event.before.state.validators.data :=
   slot_delayed_slashing_nondebit_general pre ok caps early holds delay replayed i v u initial
-    located (fun slashed => absurd slashed (by simp [unslashed])) (.inl ⟨unslashed, short⟩)
+    located activated (.inl ⟨unslashed, short⟩)
 
 /-- Gross penalty accounting also retains the net debit of each sync event. -/
 def floorPenaltyDebit (i : Nat) (event : BalanceEvent preset) : Nat :=
@@ -2050,7 +2081,7 @@ private theorem FloorTrace.slot_step {g x m y : ForkedBeaconState preset}
     (initial : x.state.validators.data[i.toNat]? = some v)
     (middle : m.state.validators.data[i.toNat]? = some u)
     (final : y.state.validators.data[i.toNat]? = some w)
-    (assigned : v.slashed = true → v.exitEpoch ≠ FAR_FUTURE_EPOCH)
+    (_assigned : v.slashed = true → v.exitEpoch ≠ FAR_FUTURE_EPOCH)
     (route : (u.activationEpoch ≠ FAR_FUTURE_EPOCH ∨ .pectra ≤ m.fork) ∨
       y.fork ≤ m.fork)
     (window : (v.slashed = false ∧
@@ -2103,7 +2134,7 @@ private theorem FloorTrace.slot_step {g x m y : ForkedBeaconState preset}
   subst first
   have sites := step.balanceEvents_sites early holds caps.compounding replayed
   have slash := slot_delayed_slashing_nondebit_general pre ok caps early holds delay replayed
-    i v u initial middle assigned window
+    i v u initial middle (shared.slashedActivated genesis caps delay) window
   obtain ⟨before, folded, nil, finish, debt, kept, used, marks⟩ :=
     trace.step_events_general step caps early
     holds replayed i u w middle final high
