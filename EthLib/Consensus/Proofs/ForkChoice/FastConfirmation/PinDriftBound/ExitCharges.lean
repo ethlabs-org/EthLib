@@ -3022,15 +3022,17 @@ A key that has exited is not withdrawable, since a withdrawable key is not slash
 
 A key that has not exited has a withdrawable epoch at or after its exit, which is later. -/
 theorem newly_slashed_unwithdrawable {g m n : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) (caps : CapOrder preset) (toM : Run config checks g m)
-    (step : Step config checks m n) {i : ℕ} {old new : Validator}
+    (genesis : Genesis config checks g) (caps : CapOrder preset)
+    -- From PQ an unseated entrant exits at the current epoch, with this delay.
+    (delay : .pq ≤ n.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (toM : Run config checks g m) (step : Step config checks m n) {i : ℕ} {old new : Validator}
     (foundOld : m.state.validators.data[i]? = some old)
     (foundNew : n.state.validators.data[i]? = some new)
     (clean : old.slashed = false) (marked : new.slashed = true) :
     (getCurrentEpoch m.state).toNat < old.withdrawableEpoch.toNat := by
   by_cases exited : old.exitEpoch ≤ getCurrentEpoch m.state
   · exact UInt64.lt_iff_toNat_lt.mp
-      ((Run.nil.snoc step).newly_slashed_initial_exited_unwithdrawable caps i old new foundOld
+      ((Run.nil.snoc step).newly_slashed_initial_exited_unwithdrawable caps delay i old new foundOld
           foundNew clean marked exited)
   · have ordered := UInt64.le_iff_toNat_le.mp
       ((Run.invariant genesis.invariant toM).exitsOrdered old (Array.mem_of_getElem? foundOld))
@@ -3096,8 +3098,8 @@ private theorem slashed_deposit_held (h : Setting config checks g split fin pull
   have earlyN : n.fork < .glamsterdam :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps postR.chainSteps) h.early
   have lateM : (getCurrentEpoch m.state).toNat < bm.withdrawableEpoch.toNat :=
-    Internal.newly_slashed_unwithdrawable h.genesis h.caps toM step foundM foundN cleanM
-      slashedN
+    Internal.newly_slashed_unwithdrawable h.genesis h.caps (fun _ => Internal.Setting.delay h) toM
+      step foundM foundN cleanM slashedN
   have epochs : (getCurrentEpoch u.state).toNat ≤ (getCurrentEpoch m.state).toNat :=
     UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps preR.chainSteps)
   have sameNat := congrArg UInt64.toNat sameEpoch

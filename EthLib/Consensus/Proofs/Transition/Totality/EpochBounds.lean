@@ -98,34 +98,55 @@ private theorem SizeScoresKept.setValidator {s t : BeaconState preset fork} {i :
     {v : Validator} (set : s.setValidator i v = .ok t) : SizeScoresKept s t :=
   SizeScoresKept.setValidatorAt (by rwa [← setValidator_eq_setValidatorAt])
 
-/-- From PQ, a seat in the refill books churn and writes the entrant and the outgoing signer. -/
-private theorem SizeScoresKept.replaceSmallest {s t : BeaconState preset fork}
-    {electra : .pectra ≤ fork} {index : ValidatorIndex} {perEpoch amount forkEpoch : UInt64}
-    {path : PqDeposits.Admission} {won : Bool}
-    (run : PqDeposits.replaceSmallest perEpoch s electra index amount path forkEpoch =
-      .ok (t, won)) : SizeScoresKept s t := by
-  unfold PqDeposits.replaceSmallest at run
-  split at run
-  · cases run; exact ⟨rfl, rfl⟩
-  split at run
-  · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
-    obtain ⟨⟨mid, _⟩, booked, _, set, rfl, _⟩ := run
-    refine SizeScoresKept.trans ?_ (SizeScoresKept.setValidatorAt set)
-    unfold PqDeposits.schedule at booked
-    obtain ⟨⟨moved, _⟩, moveOk, booked⟩ := bind_ok_iff.mp booked
-    -- The booking writes only the churn fields before the write of the entrant.
-    simp only [PqDeposits.moveToActiveValidator, bind_ok_iff, pure, Except.pure,
-      Except.ok.injEq, Prod.mk.injEq] at moveOk
-    obtain ⟨_, _, ⟨_, _⟩, _, _, _, _, entered, rfl, rfl⟩ := moveOk
-    have first := SizeScoresKept.setValidator entered
-    cases path with
-    | fromReserve => cases booked; exact first
-    | newValidator =>
-      simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
-        Prod.mk.injEq] at booked
-      obtain ⟨_, _, _, _, _, marked, rfl, rfl⟩ := booked
-      exact first.trans (SizeScoresKept.setValidator marked)
-  · cases run; exact ⟨rfl, rfl⟩
+/-- From PQ, a seat booking writes the churn of consolidations, a record and an activation epoch.
+
+So it keeps the size of the registry and the scores. -/
+private theorem SizeScoresKept.of_moveToAttestingSet {config : Config} {pq : .pq ≤ fork}
+    {s t : BeaconState preset fork} {index : ValidatorIndex} {balance : Gwei} {epoch : Epoch}
+    (ok : moveToAttestingSet config s pq index balance = .ok (t, epoch)) : SizeScoresKept s t := by
+  unfold moveToAttestingSet at ok
+  obtain ⟨⟨churned, booked⟩, churnOk, rest⟩ := bind_ok_iff.mp ok
+  obtain ⟨run, same⟩ := computeConsolidationEpochAndUpdateChurn_steps churnOk
+  simp only [ConsolidationChurnRun.result, Prod.mk.injEq] at same
+  obtain ⟨rfl, rfl⟩ := same
+  obtain ⟨v, found, rest⟩ := bind_ok_iff.mp rest
+  split at rest
+  · obtain ⟨u, set, done⟩ := bind_ok_iff.mp rest
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at done
+    obtain ⟨rfl, rfl⟩ := done
+    have kept := SizeScoresKept.setValidator set
+    exact ⟨kept.1, kept.2⟩
+  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at rest
+    obtain ⟨rfl, rfl⟩ := rest
+    exact ⟨rfl, rfl⟩
+
+/-- From PQ, a replacement books a seat and dates a record, so it keeps the size and the scores.
+-/
+private theorem SizeScoresKept.of_replaceAttestingValidator {config : Config} {pq : .pq ≤ fork}
+    {s t : BeaconState preset fork} {replaced index : ValidatorIndex} {balance : Gwei}
+    (ok : replaceAttestingValidator config s pq replaced index balance = .ok t) :
+    SizeScoresKept s t := by
+  unfold replaceAttestingValidator at ok
+  obtain ⟨⟨moved, _⟩, movedOk, rest⟩ := bind_ok_iff.mp ok
+  have first := SizeScoresKept.of_moveToAttestingSet movedOk
+  dsimp only at rest
+  split at rest
+  · split at rest
+    · simp only [pure, Except.pure, Except.ok.injEq] at rest
+      subst rest
+      exact first.trans ⟨rfl, rfl⟩
+    · cases rest
+  · cases rest
+
+/-- From PQ, the replacement of the smallest attesting validator keeps the size and the scores.
+-/
+private theorem SizeScoresKept.replaceSmallest {config : Config} {pq : .pq ≤ fork}
+    {s t : BeaconState preset fork} {index : ValidatorIndex} {balance : Gwei} {won : Bool}
+    (ok : replaceSmallestAttestingValidator config s pq index balance = .ok (t, won)) :
+    SizeScoresKept s t := by
+  rcases replaceSmallestAttestingValidator_cases ok with ⟨-, rfl⟩ | ⟨-, _, replaced⟩
+  · exact ⟨rfl, rfl⟩
+  · exact SizeScoresKept.of_replaceAttestingValidator replaced
 
 /-- From PQ, a pending deposit adds at most one validator and keeps the bound on the scores.
 
@@ -144,20 +165,22 @@ private theorem applyPendingDepositPq_grows {config : Config} {checks : Signatur
   unfold Consensus.applyPendingDepositPq at run
   dsimp only at run
   split at run
-  · simp only [bind_ok_iff, liftAccessor_ok] at run
+  · -- A top-up credits the balance, and a refill candidate then bids for a seat.
+    simp only [bind_ok_iff, liftAccessor_ok] at run
     obtain ⟨_, _, top⟩ := run
-    unfold PqDeposits.applyTopUp at top
+    unfold applyTopUp at top
     obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp top
     have one : SizeScoresKept state credited := by
       obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp credit
       exact ⟨rfl, rfl⟩
-    obtain ⟨_, _, rest⟩ := bind_ok_iff.mp rest
-    dsimp only at rest
+    simp only [pure, Except.pure] at rest
     split at rest
-    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
-      obtain ⟨_, _, _, _, ⟨_, _⟩, replace, rfl⟩ := rest
-      exact ofKept (one.trans (SizeScoresKept.replaceSmallest replace))
-    · cases rest; exact ofKept one
+    · obtain ⟨_, -, ⟨_, _⟩, replacedOk, rest⟩ := bind_ok_iff.mp rest |>.imp fun _ h =>
+        h.imp_right bind_ok_iff.mp
+      cases rest
+      exact ofKept (one.trans (SizeScoresKept.replaceSmallest replacedOk))
+    · cases rest
+      exact ofKept one
   obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
   cases creates
   · cases rest; exact ofKept ⟨rfl, rfl⟩
@@ -166,17 +189,13 @@ private theorem applyPendingDepositPq_grows {config : Config} {checks : Signatur
   -- A new key adds one validator, and the steps after it keep the size and the scores.
   have later : SizeScoresKept added after := by
     split at branch
-    · simp only [bind_ok_iff, liftAccessor_ok] at branch
-      obtain ⟨_, _, ⟨_, won⟩, replace, finish⟩ := branch
-      cases won
-      · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok_iff, liftAccessor_ok] at finish
-        obtain ⟨_, _, set⟩ := finish
-        exact SizeScoresKept.setValidator set
-      · cases finish
-        -- The registration of the key writes only the list of registrations.
-        exact (SizeScoresKept.replaceSmallest replace).trans ⟨rfl, rfl⟩
-    · simp only [bind_ok_iff, liftAccessor_ok] at branch
-      obtain ⟨_, _, set⟩ := branch
+    · -- The registration of the key writes only the list of registrations.
+      simp only [pure, Except.pure, Except.ok.injEq] at branch
+      subst branch
+      exact ⟨rfl, rfl⟩
+    · -- Every other new validator exits at once.
+      simp only [bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff] at branch
+      obtain ⟨_, -, set⟩ := branch
       exact SizeScoresKept.setValidator set
   have pushed : added.validators.data.size = state.validators.data.size + 1 := by
     rw [addValidatorToRegistry_validators_eq_push add, Array.size_push]
