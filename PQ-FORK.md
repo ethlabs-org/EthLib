@@ -1390,3 +1390,13 @@ In `processRegistryUpdates_writes_eligibility_le_fixed` the conjunct `PqDeposits
   FirstDrop, Whistleblower, Baseline and BalanceBounds are to move to `_of_lt`, and Keys:381 and Keys:472 to the new forms.
   Ceiling and IntervalBounds go to b306.
 - **Review:** GPT review a5f9; the pre-PQ `Run.effectiveAt_ge_of_noEscape_of_lt` takes no `Invariant` ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7529263630)).
+
+### Fast-confirmation quorum drift before PQ
+
+**Temporary cut, PQ coverage lost.** Four public theorems take `early : fork < .pq`: `quorumDrift_le_quorumReserve` (QuorumDriftBound:96), `Execution.quorumDriftWithin` (QuorumDrift:818), and `callInvariant_of_run` and `confirmedRoot_covers` (ConfirmedCallStep:1129/1304).
+They keep Gloas and Heze.
+The headline `confirmedWalk_end_on_honest_heads` keeps its statement, which already takes `fork < .glamsterdam`.
+From PQ, the hysteresis inputs that the drift bound reads fail under a frozen cap ("The pending consolidations raise only reserve effective balances").
+The `delays` input of the drift bound is guarded at its source by `.pq ≤ fork →` and discharged by `absurd` from `early`, so no reader gains it.
+PQ `balanceCorrections_of_same_epoch` no longer takes `early`.
+Open: the PQ port of the drift bound. It must also drop the sync proposer and cardinality allowance at QuorumReserve:76/101/134, since PQ has no sync seats, as BranchLedger:705–715 already does ([F2](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7529413214); GPT review aea8).
