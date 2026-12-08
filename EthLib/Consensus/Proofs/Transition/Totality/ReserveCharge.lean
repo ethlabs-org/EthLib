@@ -271,6 +271,92 @@ def ChargeStep (config : Config) (budget high : Nat) {f h : Base.Fork}
   windowStake t (getCurrentEpoch t).toNat high + departed + chargePotential config budget high t ≤
     windowStake s (getCurrentEpoch s).toNat high + chargePotential config budget high s + credits
 
+/-- A filter whose test is the disjoint union of two others sums to their two sums. -/
+private theorem sum_filter_split {α : Type} (f : α → Nat) (p q r : α → Bool)
+    (union : ∀ a, p a = (q a || r a)) (apart : ∀ a, ¬ (q a = true ∧ r a = true)) :
+    ∀ l : List α, ((l.filter p).map f).sum =
+      ((l.filter q).map f).sum + ((l.filter r).map f).sum
+  | [] => by simp
+  | a :: rest => by
+    have ih := sum_filter_split f p q r union apart rest
+    have no := apart a
+    cases hq : q a <;> cases hr : r a <;> simp_all <;> omega
+
+/-- A step that keeps everything a charge reads, and the current epoch, is a charge step.
+
+It has no departure and no credit. -/
+theorem ChargeStep.of_same {config : Config} {budget high : Nat} {s t : BeaconState preset fork}
+    (validators : t.validators = s.validators) (balances : t.balances = s.balances)
+    (epoch : getCurrentEpoch t = getCurrentEpoch s)
+    (queues : ∀ electra : .pectra ≤ fork,
+      t.pendingConsolidations electra = s.pendingConsolidations electra ∧
+        t.earliestExitEpoch electra = s.earliestExitEpoch electra ∧
+        t.exitBalanceToConsume electra = s.exitBalanceToConsume electra ∧
+        t.earliestConsolidationEpoch electra = s.earliestConsolidationEpoch electra ∧
+        t.consolidationBalanceToConsume electra = s.consolidationBalanceToConsume electra) :
+    ChargeStep config budget high s t 0 0 := by
+  unfold ChargeStep chargePotential liftsLeft windowStake
+  by_cases electra : Fork.pectra ≤ fork
+  · obtain ⟨pending, earliest, left, earliestC, leftC⟩ := queues electra
+    simp only [electra, ↓reduceDIte, validators, balances, epoch, pending, earliest, left,
+      earliestC, leftC, Nat.add_zero, Nat.le_refl]
+  · simp only [electra, ↓reduceDIte, validators, balances, epoch, Nat.add_zero, Nat.le_refl]
+
+/-- A step that keeps everything a charge reads but moves the epoch on by one is a charge step.
+
+What lands at the epoch it leaves departs, and the window of the queues starts one epoch later. -/
+theorem ChargeStep.of_next_epoch {config : Config} {budget high : Nat}
+    {s t : BeaconState preset fork}
+    (validators : t.validators = s.validators) (balances : t.balances = s.balances)
+    (next : (getCurrentEpoch t).toNat = (getCurrentEpoch s).toNat + 1)
+    (ahead : (getCurrentEpoch s).toNat ≤ high)
+    (queues : ∀ electra : .pectra ≤ fork,
+      t.pendingConsolidations electra = s.pendingConsolidations electra ∧
+        t.earliestExitEpoch electra = s.earliestExitEpoch electra ∧
+        t.exitBalanceToConsume electra = s.exitBalanceToConsume electra ∧
+        t.earliestConsolidationEpoch electra = s.earliestConsolidationEpoch electra ∧
+        t.consolidationBalanceToConsume electra = s.consolidationBalanceToConsume electra) :
+    ChargeStep config budget high s t
+      (windowStake s (getCurrentEpoch s).toNat (getCurrentEpoch s).toNat) 0 := by
+  have split : windowStake s (getCurrentEpoch s).toNat high =
+      windowStake s (getCurrentEpoch s).toNat (getCurrentEpoch s).toNat +
+        windowStake s ((getCurrentEpoch s).toNat + 1) high := by
+    unfold windowStake
+    refine sum_filter_split _ _ _ _ (fun v => ?_) (fun v => ?_) _
+    · by_cases assigned : (v.activationEpoch != FAR_FUTURE_EPOCH) = true
+      · simp only [assigned, Bool.true_and]
+        apply Bool.eq_iff_iff.mpr
+        simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
+        omega
+      · simp_all
+    · simp only [Bool.and_eq_true, decide_eq_true_eq]
+      omega
+  have landed : windowStake t (getCurrentEpoch t).toNat high =
+      windowStake s ((getCurrentEpoch s).toNat + 1) high := by
+    rw [next]
+    unfold windowStake
+    rw [validators]
+  unfold ChargeStep
+  rw [landed, split]
+  have room : chargePotential config budget high t ≤ chargePotential config budget high s := by
+    unfold chargePotential liftsLeft
+    by_cases electra : Fork.pectra ≤ fork
+    · obtain ⟨pending, earliest, left, earliestC, leftC⟩ := queues electra
+      simp only [electra, ↓reduceDIte, validators, balances, pending, earliest, left, earliestC,
+        leftC, next]
+      have exit := queueRoom_anti (earliest := (s.earliestExitEpoch electra).toNat)
+        (left := (s.exitBalanceToConsume electra).toNat) (churn := exitChurnEnvelope config budget)
+        (high := high) (show (getCurrentEpoch s).toNat + 1 ≤ (getCurrentEpoch s).toNat + 1 + 1 by
+          omega)
+      have consolidation := queueRoom_anti
+        (earliest := (s.earliestConsolidationEpoch electra).toNat)
+        (left := (s.consolidationBalanceToConsume electra).toNat)
+        (churn := consolidationChurnEnvelope config budget) (high := high)
+        (show (getCurrentEpoch s).toNat + 1 ≤ (getCurrentEpoch s).toNat + 1 + 1 by omega)
+      omega
+    · simp only [electra, ↓reduceDIte, validators, balances, Nat.le_refl]
+  omega
+
 /-- Two charge steps make one, with the departures and the credits of both. -/
 theorem ChargeStep.trans {config : Config} {budget high : Nat} {f g h : Base.Fork}
     {s : BeaconState preset f} {m : BeaconState preset g} {t : BeaconState preset h}
