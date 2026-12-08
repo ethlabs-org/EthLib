@@ -10,6 +10,10 @@ import Mathlib.Algebra.Order.BigOperators.Group.Finset
 
 The reserve indices, the reserve total and the total that the base reward curve reads succeed in a
 registry within its limit whose effective balances fit 64 bits.
+
+From PQ the reserve is the active validators whose position the attesting set does not mark.
+
+So the attesting set and the reserve together hold at most the sum of the effective balances.
 -/
 
 @[expose] public section
@@ -20,16 +24,34 @@ open Base Uint64
 
 variable {preset : Preset} {fork : Base.Fork} {state : BeaconState preset fork}
 
+/-- Whether an entry of the registry is in the reserve at an epoch.
+
+The entry is a validator and its position.
+
+The validator is active, and the attesting set does not mark the position. -/
+def reserveEntry (state : BeaconState preset fork) (epoch : Epoch) (entry : Validator × Nat) :
+    Bool :=
+  isActiveValidator entry.1 epoch &&
+    !(markIndices state.validators.data.size (getActiveValidatorIndices state epoch)).getD
+      entry.2 false
+
+/-- Keeping the positions that pass a test is filtering the entries, then reading the positions. -/
+private theorem filterMap_ite_eq_map_filter {β γ : Type} (p : β → Bool) (f : β → γ) :
+    ∀ xs : List β, (xs.filterMap fun e => if p e then some (f e) else none) = (xs.filter p).map f
+  | [] => rfl
+  | a :: t => by
+    have ih := filterMap_ite_eq_map_filter p f t
+    by_cases h : p a <;> simp [h, ih]
+
 /-- The reserve indices at an epoch succeed in a registry within its limit.
 
-They are distinct positions of the registry, by the state's reserve test. -/
-theorem getReserveValidatorIndices_exists_ok (within : state.RegistryWithinLimit)
-    (pqForkEpoch epoch : Epoch) :
-    ∃ indices, getReserveValidatorIndices pqForkEpoch state epoch = .ok indices ∧
+They are distinct positions of the registry, each in the reserve. -/
+theorem getReserveValidatorIndices_exists_ok (within : state.RegistryWithinLimit) (epoch : Epoch) :
+    ∃ indices, getReserveValidatorIndices state epoch = .ok indices ∧
       (indices.map UInt64.toNat).Nodup ∧
       ∀ index ∈ indices, index.toNat < state.validators.data.size ∧
         ∃ validator, state.validators.data[index.toNat]? = some validator ∧
-          isReserveValidator pqForkEpoch validator epoch = true := by
+          reserveEntry state epoch (validator, index.toNat) = true := by
   have limit := preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt
   have bound : state.validators.data.size ≤ _ := within
   -- Each position of the registry fits 64 bits.
@@ -38,36 +60,39 @@ theorem getReserveValidatorIndices_exists_ok (within : state.RegistryWithinLimit
     have inside : entry.2 < state.validators.data.size := by
       simpa using (List.mem_zipIdx' member).1
     omega
-  let positions := state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
-    if isReserveValidator pqForkEpoch validator epoch then some index else none
+  let positions := state.validators.data.toList.zipIdx.filterMap fun entry =>
+    if reserveEntry state epoch entry then some entry.2 else none
   have small : ∀ n ∈ positions, n < 2 ^ 64 := by
     intro n member
-    obtain ⟨⟨validator, index⟩, inZip, chosen⟩ := List.mem_filterMap.mp member
-    by_cases reserve : isReserveValidator pqForkEpoch validator epoch = true
+    obtain ⟨entry, inZip, chosen⟩ := List.mem_filterMap.mp member
+    by_cases reserve : reserveEntry state epoch entry = true
     · simp only [reserve, ↓reduceIte, Option.some.injEq] at chosen
       exact chosen ▸ fits _ inZip
     · simp [reserve] at chosen
   have converted : positions.mapM ofNatChecked = .ok (positions.map Nat.toUInt64) :=
     mapM_ofNatChecked_eq_ok_iff.mpr ⟨small, rfl⟩
   refine ⟨positions.map Nat.toUInt64, ?_, ?_, ?_⟩
-  · unfold getReserveValidatorIndices liftArith Except.mapError
-    rw [show (state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
-      if isReserveValidator pqForkEpoch validator epoch then some index else none) = positions
-      from rfl, converted]
-  · have sorted := validatorPositions_sorted within (isReserveValidator pqForkEpoch · epoch)
-    have same : positions.map Nat.toUInt64 = state.validators.data.toList.zipIdx.filterMap
-        fun (validator, index) =>
-          if isReserveValidator pqForkEpoch validator epoch then some index.toUInt64 else none := by
-      simp only [positions, List.map_filterMap]
-      congr 1
-      funext entry
-      split <;> rfl
-    rw [same]
-    exact List.pairwise_map.mpr (sorted.imp fun lt => Nat.ne_of_lt (UInt64.lt_iff_toNat_lt.mp lt))
+  · change liftArith (positions.mapM ofNatChecked) = _
+    rw [converted]
+    rfl
+  · -- The positions are among those of the registry, which are distinct.
+    have back : (positions.map Nat.toUInt64).map UInt64.toNat = positions := by
+      rw [List.map_map]
+      conv_rhs => rw [← List.map_id positions]
+      exact List.map_congr_left fun n member => by
+        simp only [Function.comp_apply, id, Nat.toUInt64_eq,
+          UInt64.toNat_ofNat_of_lt' (small n member)]
+    rw [back]
+    have sub : positions.Sublist (state.validators.data.toList.zipIdx.map Prod.snd) := by
+      simp only [positions, filterMap_ite_eq_map_filter]
+      exact List.filter_sublist.map _
+    refine sub.nodup ?_
+    rw [List.zipIdx_map_snd]
+    exact List.nodup_range'
   · intro index member
     obtain ⟨n, inPositions, rfl⟩ := List.mem_map.mp member
     obtain ⟨⟨validator, position⟩, inZip, chosen⟩ := List.mem_filterMap.mp inPositions
-    by_cases reserve : isReserveValidator pqForkEpoch validator epoch = true
+    by_cases reserve : reserveEntry state epoch (validator, position) = true
     · simp only [reserve, ↓reduceIte, Option.some.injEq] at chosen
       subst chosen
       have inside : position < state.validators.data.size := by
@@ -137,12 +162,12 @@ private theorem sum_distinct_le_effectiveBalanceSum {state : BeaconState preset 
 /-- From PQ, the reserve total succeeds when the effective balances fit 64 bits.
 
 It is at most their sum. -/
-theorem getTotalReserveBalance_le (within : state.RegistryWithinLimit) (pqForkEpoch : Epoch)
+theorem getTotalReserveBalance_le (within : state.RegistryWithinLimit)
     (summed : effectiveBalanceSum state < 2 ^ 64) :
-    ∃ total, getTotalReserveBalance pqForkEpoch state = .ok total ∧
+    ∃ total, getTotalReserveBalance state = .ok total ∧
       total.toNat ≤ effectiveBalanceSum state := by
   obtain ⟨indices, indicesOk, distinct, inside⟩ :=
-    getReserveValidatorIndices_exists_ok within pqForkEpoch (getCurrentEpoch state)
+    getReserveValidatorIndices_exists_ok within (getCurrentEpoch state)
   have bounded := sum_distinct_le_effectiveBalanceSum distinct fun index member =>
     (inside index member).1
   obtain ⟨total, folded, value⟩ := foldlM_reserveSum_ok summed indices 0
@@ -168,7 +193,7 @@ theorem getBaseRewardTotal_le_sum {config : Config} (within : state.RegistryWith
   have activeLe := (getTotalActiveBalance_bounds activeOk).2
   by_cases pq : Fork.pq ≤ fork
   · obtain ⟨reserve, reserveOk, reserveLe⟩ :=
-      getTotalReserveBalance_le within config.PQ_FORK_EPOCH (by omega)
+      getTotalReserveBalance_le within (by omega)
     have sum : active.toNat + reserve.toNat < 2 ^ 64 := by omega
     refine ⟨active + reserve, ?_, ?_, ?_⟩
     · simp only [getBaseRewardTotal, activeOk, pq, ↓reduceIte, reserveOk, liftArith,
@@ -196,67 +221,6 @@ theorem getBaseRewardTotal_le {config : Config} {budget : Nat} (within : state.R
   obtain ⟨total, ok, low, high⟩ := getBaseRewardTotal_le_sum (config := config) within (by omega)
   exact ⟨total, ok, low, by omega⟩
 
-/-- From PQ, an active validator is not in the reserve, at any epoch.
-
-A replaced validator leaves the active set at its handover epoch, which is when it joins the
-reserve. Any other reserve validator is not yet activated. -/
-theorem isReserveValidator_eq_false_of_active (pq : .pq ≤ fork) (pqForkEpoch : Epoch)
-    {validator : Validator} {epoch : Epoch}
-    (active : isActiveValidatorAtFork fork validator epoch = true) :
-    isReserveValidator pqForkEpoch validator epoch = false := by
-  simp only [isActiveValidatorAtFork, pq, ↓reduceIte, isActiveValidator, Bool.and_eq_true,
-    Bool.not_eq_true', decide_eq_true_eq] at active
-  obtain ⟨notHandedOver, activated, _⟩ := active
-  unfold isReserveValidator
-  split
-  · rename_i replaced
-    have before : ¬ validator.activationEligibilityEpoch ≤ epoch := fun handedOver => by
-      simp [replaced, handedOver] at notHandedOver
-    simp [before]
-  · simp
-
-/-- Two disjoint filters of a list sum to at most the whole list. -/
-private theorem sum_filter_add_sum_filter_le {α : Type} (f : α → Nat) (p q : α → Bool)
-    (apart : ∀ a, p a = true → q a = false) :
-    ∀ l : List α, ((l.filter p).map f).sum + ((l.filter q).map f).sum ≤ (l.map f).sum
-  | [] => by simp
-  | a :: rest => by
-    have ih := sum_filter_add_sum_filter_le f p q apart rest
-    by_cases first : p a = true
-    · simp [first, apart a first]
-      omega
-    · by_cases second : q a = true
-      · simp [first, second]
-        omega
-      · simp [first, second]
-        omega
-
-/-- From PQ, the effective balances of the active set and of the reserve at an epoch sum to at most
-the sum of all the effective balances.
-
-These are the plain sums, without the floor of one increment that the total active balance adds. -/
-theorem activeSum_add_reserveSum_le (pq : .pq ≤ fork) (pqForkEpoch epoch : Epoch) :
-    ((state.validators.data.toList.filter fun validator =>
-        isActiveValidatorAtFork fork validator epoch).map (·.effectiveBalance.toNat)).sum +
-      ((state.validators.data.toList.filter fun validator =>
-        isReserveValidator pqForkEpoch validator epoch).map (·.effectiveBalance.toNat)).sum ≤
-      effectiveBalanceSum state :=
-  sum_filter_add_sum_filter_le _ _ _
-    (fun _ active => isReserveValidator_eq_false_of_active pq pqForkEpoch active) _
-
-/-- The plain sum of the effective balances of the validators active at an epoch, at the fork.
-
-It has no floor of one increment, unlike the total active balance. -/
-def activeEffectiveSum (state : BeaconState preset fork) (epoch : Epoch) : Nat :=
-  ((state.validators.data.toList.filter fun validator =>
-    isActiveValidatorAtFork fork validator epoch).map (·.effectiveBalance.toNat)).sum
-
-/-- The plain sum of the effective balances of the reserve at an epoch. -/
-def reserveEffectiveSum (pqForkEpoch : Epoch) (state : BeaconState preset fork)
-    (epoch : Epoch) : Nat :=
-  ((state.validators.data.toList.filter fun validator =>
-    isReserveValidator pqForkEpoch validator epoch).map (·.effectiveBalance.toNat)).sum
-
 /-- A filtered sum is the sum of the values that pass, with zero for the others. -/
 private theorem sum_filter_eq_sum_ite {α : Type} (p : α → Bool) (f : α → Nat) :
     ∀ l : List α, ((l.filter p).map f).sum = (l.map fun a => if p a then f a else 0).sum
@@ -265,53 +229,54 @@ private theorem sum_filter_eq_sum_ite {α : Type} (p : α → Bool) (f : α → 
     have ih := sum_filter_eq_sum_ite p f rest
     by_cases pass : p a = true <;> simp [pass, ih]
 
-/-- A sum over an array is the sum over its positions. -/
-private theorem sum_toList_eq_sum_range {α : Type} (a : Array α) (g : α → Nat) :
-    (a.toList.map g).sum = ((List.range a.size).map fun j => ((a[j]?).map g).getD 0).sum := by
+/-- A sum over the entries of an array is the sum over its positions. -/
+private theorem sum_zipIdx_eq_sum_range {α : Type} (a : Array α) (g : α × Nat → Nat) :
+    (a.toList.zipIdx.map g).sum =
+      ((List.range a.size).map fun j => ((a[j]?).map fun v => g (v, j)).getD 0).sum := by
   congr 1
   apply List.ext_getElem
   · simp
   · intro i first second
-    simp [Array.getElem?_eq_getElem (by simpa using first)]
+    simp [List.getElem_zipIdx, Array.getElem?_eq_getElem (by simpa using first)]
 
-/-- The active total marks exactly the validators active at the fork, so its plain sum is the
-active effective sum. -/
-theorem sumMarked_active_eq (within : state.RegistryWithinLimit) (epoch : Epoch) :
-    sumMarked state.validators.data
-        (markIndices state.validators.data.size (getActiveValidatorIndices state epoch)) =
-      activeEffectiveSum state epoch := by
-  rw [sumMarked_eq_sum, activeEffectiveSum, sum_filter_eq_sum_ite,
-    sum_toList_eq_sum_range state.validators.data]
-  refine congrArg List.sum (List.map_congr_left fun j member => ?_)
+/-- The plain sum of the effective balances of the active set at an epoch.
+
+It has no floor of one increment, unlike the total active balance.
+
+From PQ the active set is the attesting set. -/
+def activeEffectiveSum (state : BeaconState preset fork) (epoch : Epoch) : Nat :=
+  sumMarked state.validators.data
+    (markIndices state.validators.data.size (getActiveValidatorIndices state epoch))
+
+/-- The plain sum of the effective balances of the reserve at an epoch. -/
+def reserveEffectiveSum (state : BeaconState preset fork) (epoch : Epoch) : Nat :=
+  ((state.validators.data.toList.zipIdx.filter (reserveEntry state epoch)).map
+    (·.1.effectiveBalance.toNat)).sum
+
+/-- The active set and the reserve at an epoch hold at most the sum of the effective balances.
+
+These are the plain sums, without the floor of one increment that the total active balance adds.
+
+The reserve leaves out each position that the active set marks. -/
+theorem activeSum_add_reserveSum_le (epoch : Epoch) :
+    activeEffectiveSum state epoch + reserveEffectiveSum state epoch ≤
+      effectiveBalanceSum state := by
+  rw [activeEffectiveSum, sumMarked_eq_sum, reserveEffectiveSum, sum_filter_eq_sum_ite,
+    sum_zipIdx_eq_sum_range, effectiveBalanceSum_eq_sum_range, ← List.sum_map_add]
+  refine sum_map_le_sum_map fun j member => ?_
   have lt := List.mem_range.mp member
   have read : state.validators.data[j]? = some state.validators.data[j] :=
     Array.getElem?_eq_getElem lt
-  rw [getElem?_markIndices, read]
-  simp only [lt, ↓reduceIte, Option.getD_some, Option.map_some]
-  have marked : (getActiveValidatorIndices state epoch).any (·.toNat == j) =
-      isActiveValidatorAtFork fork state.validators.data[j] epoch := by
-    apply Bool.eq_iff_iff.mpr
-    simp only [List.any_eq_true, beq_iff_eq]
-    constructor
-    · rintro ⟨index, listed, rfl⟩
-      obtain ⟨validator, found, active⟩ := (mem_getActiveValidatorIndices within).mp listed
-      rw [read] at found
-      cases found
-      exact active
-    · intro active
-      refine ⟨j.toUInt64, (mem_getActiveValidatorIndices within).mpr ⟨_, ?_, active⟩,
-        toNat_toUInt64_of_lt within lt⟩
-      rw [toNat_toUInt64_of_lt within lt]
-      exact read
-  rw [marked]
+  simp only [read, Option.map_some, Option.getD_some, reserveEntry, Array.getD_eq_getD_getElem?]
+  split <;> split <;> simp_all
 
 /-- The total active balance is the active effective sum, floored at one increment. -/
-theorem getTotalActiveBalance_toNat_of_within (within : state.RegistryWithinLimit) {total : Gwei}
+theorem getTotalActiveBalance_eq_activeEffectiveSum {total : Gwei}
     (computed : getTotalActiveBalance state = .ok total) :
     total.toNat = max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
       (activeEffectiveSum state (getCurrentEpoch state)) := by
   obtain ⟨-, fits, rfl⟩ := getTotalBalance_ok_iff.mp (getTotalActiveBalance_ok computed)
-  rw [sumMarked_active_eq within] at fits ⊢
+  rw [← activeEffectiveSum] at fits ⊢
   rw [UInt64.max_def]
   split
   · rename_i le
@@ -322,66 +287,75 @@ theorem getTotalActiveBalance_toNat_of_within (within : state.RegistryWithinLimi
     rw [UInt64.le_iff_toNat_le, Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt fits] at lt
     omega
 
-/-- A sum over the positions that a filter keeps reads each position's value from its entry. -/
-private theorem sum_positions_eq {q : Validator → Bool} {lookup : Nat → Nat} :
+/-- A sum over the positions that a test keeps reads each position's value from its entry. -/
+private theorem sum_positions_eq {q : Validator × Nat → Bool} {lookup : Nat → Nat} :
     ∀ l : List (Validator × Nat), (∀ entry ∈ l, lookup entry.2 = entry.1.effectiveBalance.toNat) →
-      ((l.filterMap fun (validator, index) =>
-          if q validator then some index else none).map lookup).sum =
-        ((l.filter fun entry => q entry.1).map fun entry => entry.1.effectiveBalance.toNat).sum
+      ((l.filterMap fun entry => if q entry then some entry.2 else none).map lookup).sum =
+        ((l.filter q).map fun entry => entry.1.effectiveBalance.toNat).sum
   | [], _ => rfl
-  | (validator, index) :: rest, reads => by
-    have ih := sum_positions_eq (q := q) rest fun entry member =>
-      reads entry (List.mem_cons_of_mem _ member)
-    have here := reads (validator, index) List.mem_cons_self
-    by_cases pass : q validator = true <;> simp_all
+  | entry :: rest, reads => by
+    have ih := sum_positions_eq (q := q) rest fun other member =>
+      reads other (List.mem_cons_of_mem _ member)
+    have here := reads entry List.mem_cons_self
+    by_cases pass : q entry = true <;> simp_all
 
 /-- The reserve indices at an epoch read the reserve effective sum. -/
-theorem sum_getReserveValidatorIndices
-    {pqForkEpoch epoch : Epoch} {indices : List ValidatorIndex}
-    (computed : getReserveValidatorIndices pqForkEpoch state epoch = .ok indices) :
+theorem sum_getReserveValidatorIndices {epoch : Epoch} {indices : List ValidatorIndex}
+    (computed : getReserveValidatorIndices state epoch = .ok indices) :
     (indices.map fun index =>
         ((state.validators.data[index.toNat]?).map (·.effectiveBalance.toNat)).getD 0).sum =
-      reserveEffectiveSum pqForkEpoch state epoch := by
-  unfold getReserveValidatorIndices liftArith Except.mapError at computed
+      reserveEffectiveSum state epoch := by
+  let positions := state.validators.data.toList.zipIdx.filterMap fun entry =>
+    if reserveEntry state epoch entry then some entry.2 else none
+  change liftArith (positions.mapM ofNatChecked) = _ at computed
+  unfold liftArith Except.mapError at computed
   split at computed
   · cases computed
   · rename_i converted
     cases computed
     obtain ⟨small, rfl⟩ := mapM_ofNatChecked_eq_ok_iff.mp converted
     let lookup (j : Nat) := ((state.validators.data[j]?).map (·.effectiveBalance.toNat)).getD 0
-    have back : ∀ n ∈ (state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
-        if isReserveValidator pqForkEpoch validator epoch then some index else none),
-        n.toUInt64.toNat = n := fun n member => by
+    have back : ∀ n ∈ positions, n.toUInt64.toNat = n := fun n member => by
       rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' (small n member)]
     rw [List.map_map]
-    have same := List.map_congr_left (l := state.validators.data.toList.zipIdx.filterMap
-        fun (validator, index) =>
-          if isReserveValidator pqForkEpoch validator epoch then some index else none)
+    have same := List.map_congr_left (l := positions)
       (f := (fun index : ValidatorIndex =>
       ((state.validators.data[index.toNat]?).map (·.effectiveBalance.toNat)).getD 0) ∘
         Nat.toUInt64) (g := lookup) fun n member => by
       simp only [Function.comp_apply, lookup, back n member]
     rw [same]
-    refine (sum_positions_eq (q := fun validator => isReserveValidator pqForkEpoch validator epoch)
-      (lookup := lookup) _ fun entry member => ?_).trans ?_
-    · have read := List.mem_zipIdx_iff_getElem?.mp member
-      simp only [lookup]
-      rw [show state.validators.data[entry.2]? = some entry.1 by simpa using read]
-      rfl
-    · rw [reserveEffectiveSum]
-      conv_rhs => rw [← List.zipIdx_map_fst 0 state.validators.data.toList]
-      rw [List.filter_map, List.map_map]
-      rfl
+    refine sum_positions_eq (q := reserveEntry state epoch) (lookup := lookup) _
+      fun entry member => ?_
+    have read := List.mem_zipIdx_iff_getElem?.mp member
+    simp only [lookup]
+    rw [show state.validators.data[entry.2]? = some entry.1 by simpa using read]
+    rfl
+
+/-- Two states with one registry, attester records and epoch read the same base reward total.
+
+That holds for errors too. -/
+theorem getBaseRewardTotal_congr {config : Config} {other : BeaconState preset fork}
+    (validators : other.validators = state.validators)
+    (records : ∀ pq : .pq ≤ fork, other.attesterRecords pq = state.attesterRecords pq)
+    (epoch : getCurrentEpoch other = getCurrentEpoch state) :
+    getBaseRewardTotal config other = getBaseRewardTotal config state := by
+  by_cases pq : Fork.pq ≤ fork
+  · simp only [getBaseRewardTotal, getTotalReserveBalance, getReserveValidatorIndices,
+      getTotalActiveBalance, getActiveValidatorIndicesChecked, getActiveValidatorIndices,
+      getAttesterIndices, isAttestingValidator, getAttesterRecord?, getTotalBalance, pq,
+      records pq, epoch, validators]
+  · simp only [getBaseRewardTotal, getTotalActiveBalance, getActiveValidatorIndicesChecked,
+      getTotalBalance, pq, ↓reduceIte, epoch, validators]
 
 /-- From PQ, the reserve total is the reserve effective sum at the current epoch.
 
 It succeeds when the effective balances fit 64 bits. -/
-theorem getTotalReserveBalance_eq (within : state.RegistryWithinLimit) (pqForkEpoch : Epoch)
+theorem getTotalReserveBalance_eq (within : state.RegistryWithinLimit)
     (summed : effectiveBalanceSum state < 2 ^ 64) :
-    ∃ total, getTotalReserveBalance pqForkEpoch state = .ok total ∧
-      total.toNat = reserveEffectiveSum pqForkEpoch state (getCurrentEpoch state) := by
+    ∃ total, getTotalReserveBalance state = .ok total ∧
+      total.toNat = reserveEffectiveSum state (getCurrentEpoch state) := by
   obtain ⟨indices, indicesOk, distinct, inside⟩ :=
-    getReserveValidatorIndices_exists_ok within pqForkEpoch (getCurrentEpoch state)
+    getReserveValidatorIndices_exists_ok within (getCurrentEpoch state)
   have bounded := sum_distinct_le_effectiveBalanceSum distinct fun index member =>
     (inside index member).1
   obtain ⟨total, folded, value⟩ := foldlM_reserveSum_ok summed indices 0
@@ -405,12 +379,9 @@ theorem getBaseRewardTotal_le_deficit {config : Config} (pq : .pq ≤ fork)
       total.toNat ≤ effectiveBalanceSum state + (preset.EFFECTIVE_BALANCE_INCREMENT.toNat -
         activeEffectiveSum state (getCurrentEpoch state)) := by
   obtain ⟨active, activeOk, low, -⟩ := getTotalActiveBalance_exists_ok within (by omega)
-  have activeValue := getTotalActiveBalance_toNat_of_within within activeOk
-  obtain ⟨reserve, reserveOk, reserveValue⟩ :=
-    getTotalReserveBalance_eq within config.PQ_FORK_EPOCH (by omega)
-  have apart := activeSum_add_reserveSum_le (state := state) pq config.PQ_FORK_EPOCH
-    (getCurrentEpoch state)
-  rw [← activeEffectiveSum, ← reserveEffectiveSum] at apart
+  have activeValue := getTotalActiveBalance_eq_activeEffectiveSum activeOk
+  obtain ⟨reserve, reserveOk, reserveValue⟩ := getTotalReserveBalance_eq within (by omega)
+  have apart := activeSum_add_reserveSum_le (state := state) (getCurrentEpoch state)
   have bound : active.toNat + reserve.toNat ≤ effectiveBalanceSum state +
       (preset.EFFECTIVE_BALANCE_INCREMENT.toNat -
         activeEffectiveSum state (getCurrentEpoch state)) := by
