@@ -581,8 +581,8 @@ private theorem getUnslashedAttestingIndices_congr {other : BeaconState preset f
       getUnslashedAttestingIndices state attestations := by
   have committees : ∀ slot index,
       getBeaconCommittee other slot index = getBeaconCommittee state slot index :=
-    fun slot index => CommitteesKept.of_eq (congrArg (·.data) validators)
-      (congrArg (·.elements) mixes) _ slot index rfl
+    fun slot index => (CommitteesKept.of_eq (congrArg (·.data) validators)
+      (congrArg (·.elements) mixes) _) slot index rfl
   have pending : getPendingAttestingIndices other = getPendingAttestingIndices state :=
     funext fun attestation => by simp only [getPendingAttestingIndices, committees]
   simp only [getUnslashedAttestingIndices, unslashedAmong, pending, getValidator, validators]
