@@ -912,6 +912,7 @@ private theorem previousOnlyKeys_charged_held
   have exitU := ((previous_only_iff_exit counted u).mp ⟨activeBefore, notNow⟩).2
   have kept := Run.registryKept
     ((shared.append (fromFin.append (pre.snoc step))).invariant h.genesis.invariant) post
+    (Nat.lt_trans h.early (by decide))
   obtain ⟨x, foundX, life⟩ := kept.life.validators v.toNat w foundB
   obtain rfl : x = u := Option.some.inj (foundX.symm.trans foundU)
   have exitX := congrArg UInt64.toNat (life.exitEpoch set)
@@ -1196,6 +1197,7 @@ private theorem registry_charge_of (h : Setting config checks g split fin pulled
         foundA foundB cleanA markedB
     have kept := Run.registryKept
       ((shared.append (fromFin.append (cf.snoc step'))).invariant h.genesis.invariant) post'
+      (Nat.lt_trans aEarly (by decide))
     obtain ⟨-, wdEq⟩ := kept.withdrawable v.toNat ww old foundQ foundA setQ
     have same : old.withdrawableEpoch = ww.withdrawableEpoch :=
       wdEq.resolve_left (by simp [cleanA])

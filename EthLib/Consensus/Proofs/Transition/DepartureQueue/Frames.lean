@@ -737,18 +737,16 @@ private theorem attesterSlashing_consolidationFrame {fork : Fork}
     (fun _ => rfl) (fun one two => two.trans one)
     (fun _ _ slashed => slashing_consolidationFrame electra slashed) foldedOk
 
-/-- Before PQ, a withdrawal request keeps the consolidation queue, and may add a partial
-withdrawal. -/
+/-- A withdrawal request keeps the consolidation queue, and may add a partial withdrawal. -/
 private theorem withdrawalRequest_consolidationFrame {fork : Fork}
-    {s t : BeaconState preset fork} (electra : .pectra ≤ fork) (early : fork < .pq)
+    {s t : BeaconState preset fork} (electra : .pectra ≤ fork)
     {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) :
     ((departureQueues electra t).2.2.1, (departureQueues electra t).2.2.2.1) =
       ((departureQueues electra s).2.2.1, (departureQueues electra s).2.2.2.1) := by
   rcases withdrawalRequest_cases ok with
-    rfl | ⟨pq, _⟩ | ⟨index, _, _, initiated⟩ | ⟨index, v, owed, _, paid⟩
+    rfl | ⟨index, _, _, initiated⟩ | ⟨index, v, owed, _, paid⟩
   · rfl
-  · exact absurd pq (Nat.not_le_of_lt early)
   · have frame := initiateExit_consolidationFrame electra initiated
     rw [frame]
   · simp only [requestPartialWithdrawal, bind_ok_iff, liftAccessor_ok] at paid
