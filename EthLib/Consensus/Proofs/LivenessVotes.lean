@@ -49,7 +49,8 @@ private theorem ChainStep.justified_le {a b : ForkedBeaconState preset}
   | block engine signed _ applied =>
     obtain ⟨run, rfl⟩ := applySignedBlock_steps applied
     have frame := frame_processBlock run.processedOk
-    exact ⟨frame.invariant holds, frame.currentJustified ▸ UInt64.le_refl _⟩
+    exact ⟨frame.invariant holds fun pq => (holds.records pq).of_processBlock run.processedOk,
+      frame.currentJustified ▸ UInt64.le_refl _⟩
 
 /-- Steps of a chain keep the invariant and do not lower the current justified epoch. -/
 private theorem justified_le_of_chainSteps {a b : ForkedBeaconState preset}

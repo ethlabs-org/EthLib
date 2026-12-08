@@ -814,10 +814,12 @@ private theorem block_credits_le {g : ForkedBeaconState preset} {fork : Fork}
 
 /-- From Electra, the slot cache and the epoch stages before the deposits keep the registry size.
 
-They also keep the epoch, and keep each withdrawable epoch that is after the epoch. -/
+They also keep the epoch, and keep each withdrawable epoch that is after the epoch.
+
+Before PQ no unseated entrant exits, so no positive withdrawability delay is needed. -/
 private theorem prefix_withdrawable {fork : Fork}
     {s cached reset : BeaconState preset fork}
-    (electra : .pectra ≤ fork) (cachedOk : processSlot s = .ok cached)
+    (electra : .pectra ≤ fork) (early : fork < .pq) (cachedOk : processSlot s = .ok cached)
     (epoch : EpochPrefix config checks cached reset) :
     reset.validators.data.size = s.validators.data.size ∧
       getCurrentEpoch reset = getCurrentEpoch s ∧
@@ -852,7 +854,8 @@ private theorem prefix_withdrawable {fork : Fork}
     rw [sameEpoch]
     by_cases assigned : v.exitEpoch = FAR_FUTURE_EPOCH
     · obtain ⟨w, read, same | after⟩ := processRegistryUpdates_withdrawableEpoch_of_unassigned
-        electra epoch.registeredOk i v atRewarded assigned
+        electra (fun pq => absurd pq (Nat.not_le_of_lt early)) epoch.registeredOk i v atRewarded
+        assigned
       · exact ⟨w, atReset w read, same ▸ late⟩
       · exact ⟨w, atReset w read, rewardedEpoch ▸ after⟩
     · obtain ⟨w, read, same⟩ := processRegistryUpdates_withdrawableEpoch_of_assigned
@@ -894,7 +897,8 @@ private theorem deposit_le_funding {g u v : ForkedBeaconState preset}
         actualBalanceAt ⟨u.fork, deposited⟩ i - actualBalanceAt ⟨u.fork, reset⟩ i else 0) ≤
       funding_deposit_credit (⟨.deposits, ⟨u.fork, reset⟩, ⟨u.fork, deposited⟩,
         consumedDeposits reset deposited electra, 0⟩ : BalanceEvent preset) := by
-  obtain ⟨size, sameEpoch, kept⟩ := prefix_withdrawable electra cachedOk epoch
+  obtain ⟨size, sameEpoch, kept⟩ := prefix_withdrawable electra
+    (Nat.lt_trans (Nat.lt_of_le_of_lt step.chainStep.fork_le early) (by decide)) cachedOk epoch
   obtain ⟨-, -, -, -, matched, -, -⟩ := replay_event_provenance shared (Run.nil.snoc step)
     genesis early _ (Nat.le_succ _) events (single_balanceEvents step replayed) _ member
   simp only [funding_deposit_credit, electra, and_self, ↓reduceIte]
@@ -1150,7 +1154,8 @@ private theorem slot_credits_le {g u v : ForkedBeaconState preset}
   have deposit := deposit_le_funding shared genesis step caps electra early replayed cachedOk
     stages depMember
   -- The pass reads the queue, the effective balances and the epoch at the start of the slot.
-  obtain ⟨_, epochReset, _⟩ := prefix_withdrawable electra cachedOk stages
+  obtain ⟨_, epochReset, _⟩ := prefix_withdrawable electra
+    (Nat.lt_trans (Nat.lt_of_le_of_lt step.chainStep.fork_le early) (by decide)) cachedOk stages
   have cachedSame : cached.validators = u.state.validators ∧
       cached.pendingConsolidations = u.state.pendingConsolidations := by
     obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
