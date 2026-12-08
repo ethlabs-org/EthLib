@@ -153,9 +153,9 @@ structure BeaconState (preset : Preset) (fork : Fork) where
   /-- From Altair: the inactivity score of each validator. -/
   inactivityScores : Since .altair fork (InactivityScores preset fork)
   /-- From Altair: the sync committee of the current period, with its root. -/
-  currentSyncCommittee : Since .altair fork (Rooted (SyncCommittee preset))
+  currentSyncCommittee : During .altair .pq fork (Rooted (SyncCommittee preset))
   /-- From Altair: the sync committee of the next period, with its root. -/
-  nextSyncCommittee : Since .altair fork (Rooted (SyncCommittee preset))
+  nextSyncCommittee : During .altair .pq fork (Rooted (SyncCommittee preset))
   /-- From Bellatrix to Fulu: the header of the latest execution payload. -/
   latestExecutionPayloadHeader :
     During .bellatrix .glamsterdam fork (ExecutionPayloadHeader preset fork)
@@ -205,11 +205,13 @@ structure BeaconState (preset : Preset) (fork : Fork) where
   /-- From Gloas: the withdrawals that the payload of the latest block must apply. -/
   payloadExpectedWithdrawals : Since .glamsterdam fork (Withdrawals preset fork)
   /-- From Gloas: the payload committees of the previous, current and lookahead epochs. -/
-  ptcWindow : Since .glamsterdam fork (PayloadTimelinessCommitteeWindow preset)
+  ptcWindow : Since .glamsterdam fork (PayloadTimelinessCommitteeWindow preset fork)
   /-- From Heze: the PQ data that validators registered. -/
   validatorPqRegistrations : Since .hegota fork ValidatorPQRegistrations
   /-- From Heze: the PQ data that builders registered. -/
   builderPqRegistrations : Since .hegota fork BuilderPQRegistrations
+  /-- From PQ: bindings waiting for a matching validator deposit. -/
+  validatorPreregistrations : Since .pq fork (ProgressiveList ValidatorPreregistration)
 
 namespace BeaconState
 
@@ -223,7 +225,8 @@ def names (fork : Fork) : List String :=
   sinceNames .altair fork ["previous_epoch_participation", "current_epoch_participation"] ++
   ["justification_bits", "previous_justified_checkpoint", "current_justified_checkpoint",
     "finalized_checkpoint"] ++
-  sinceNames .altair fork ["inactivity_scores", "current_sync_committee", "next_sync_committee"] ++
+  sinceNames .altair fork ["inactivity_scores"] ++
+  duringNames .altair .pq fork ["current_sync_committee", "next_sync_committee"] ++
   duringNames .bellatrix .glamsterdam fork ["latest_execution_payload_header"] ++
   sinceNames .glamsterdam fork ["latest_block_hash"] ++
   sinceNames .shapella fork
@@ -238,13 +241,17 @@ def names (fork : Fork) : List String :=
     ["builders", "next_withdrawal_builder_index", "execution_payload_availability",
       "builder_pending_payments", "builder_pending_withdrawals", "latest_execution_payload_bid",
       "payload_expected_withdrawals", "ptc_window"] ++
-  sinceNames .hegota fork ["validator_pq_registrations", "builder_pq_registrations"]
+  sinceNames .hegota fork ["validator_pq_registrations", "builder_pq_registrations"] ++
+  sinceNames .pq fork ["validator_preregistrations"]
 
 /-- From Gloas: the layout of a state, forty-six places in their order.
 
 From Heze the places of the four removed fields stay empty, and two places for PQ data follow. -/
 def activeFields (fork : Fork) : List Bool :=
-  if .hegota ≤ fork then
+  if .pq ≤ fork then
+    List.replicate 8 true ++ List.replicate 3 false ++ List.replicate 11 true ++ [false, false] ++
+      List.replicate 4 true ++ [false] ++ List.replicate 20 true
+  else if .hegota ≤ fork then
     List.replicate 8 true ++ List.replicate 3 false ++ List.replicate 17 true ++ [false] ++
       List.replicate 19 true
   else List.replicate 46 true
@@ -266,7 +273,7 @@ instance {preset : Preset} {fork : Fork} : SszType (BeaconState preset fork) :=
       s.proposerLookahead, s.builders, s.nextWithdrawalBuilderIndex,
       s.executionPayloadAvailability, s.builderPendingPayments, s.builderPendingWithdrawals,
       s.latestExecutionPayloadBid, s.payloadExpectedWithdrawals, s.ptcWindow,
-      s.validatorPqRegistrations, s.builderPqRegistrations))
+      s.validatorPqRegistrations, s.builderPqRegistrations, s.validatorPreregistrations))
     (fun (genesisTime, genesisValidatorsRoot, slot, forkVersions, latestBlockHeader, blockRoots,
         stateRoots, historicalRoots, eth1Data, eth1DataVotes, eth1DepositIndex, validators,
         balances, randaoMixes, slashings, previousEpochAttestations, currentEpochAttestations,
@@ -279,7 +286,7 @@ instance {preset : Preset} {fork : Fork} : SszType (BeaconState preset fork) :=
         pendingDeposits, pendingPartialWithdrawals, pendingConsolidations, proposerLookahead,
         builders, nextWithdrawalBuilderIndex, executionPayloadAvailability, builderPendingPayments,
         builderPendingWithdrawals, latestExecutionPayloadBid, payloadExpectedWithdrawals,
-        ptcWindow, validatorPqRegistrations, builderPqRegistrations) =>
+        ptcWindow, validatorPqRegistrations, builderPqRegistrations, validatorPreregistrations) =>
       ⟨genesisTime, genesisValidatorsRoot, slot, forkVersions, latestBlockHeader, blockRoots,
         stateRoots, historicalRoots, eth1Data, eth1DataVotes, eth1DepositIndex, validators,
         balances, randaoMixes, slashings, previousEpochAttestations, currentEpochAttestations,
@@ -292,7 +299,7 @@ instance {preset : Preset} {fork : Fork} : SszType (BeaconState preset fork) :=
         pendingDeposits, pendingPartialWithdrawals, pendingConsolidations, proposerLookahead,
         builders, nextWithdrawalBuilderIndex, executionPayloadAvailability, builderPendingPayments,
         builderPendingWithdrawals, latestExecutionPayloadBid, payloadExpectedWithdrawals,
-        ptcWindow, validatorPqRegistrations, builderPqRegistrations⟩)
+        ptcWindow, validatorPqRegistrations, builderPqRegistrations, validatorPreregistrations⟩)
 
 /-- The registry holds at most the number of validators that the preset allows.
 

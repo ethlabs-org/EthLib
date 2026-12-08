@@ -98,7 +98,7 @@ def updateRegistryEntryElectra (config : Config) (activationEpoch : Epoch)
     let activationEligibilityEpoch ← liftAccessor (liftArith (addChecked currentEpoch 1))
     liftAccessor (state.setValidatorAt index { validator with activationEligibilityEpoch })
   -- Otherwise an active validator at or below `EJECTION_BALANCE` starts to exit.
-  else if isActiveValidator validator currentEpoch &&
+  else if isActiveValidatorAtFork fork validator currentEpoch &&
       validator.effectiveBalance ≤ config.EJECTION_BALANCE then do
     let validatorIndex ← liftAccessor (liftArith (ofNatChecked index))
     liftAccessor (initiateValidatorExit config state validatorIndex)
