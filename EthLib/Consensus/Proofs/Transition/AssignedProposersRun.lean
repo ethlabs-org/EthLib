@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.AssignedProposers
 public import EthLib.Consensus.Proofs.Transition.Trace
+import EthLib.Consensus.Proofs.Transition.ActivationBooked
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.ForkBoundary
 import EthLib.Consensus.Proofs.Transition.ProposerLookahead
@@ -24,8 +25,24 @@ open Base
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
+/-- Proposers stay assigned when each assigned activation stays assigned. -/
+private theorem AssignedProposers.transferKept {f g : Fork} {s : BeaconState preset f}
+    {t : BeaconState preset g} (held : AssignedProposers s) (life : ActivationKept s t)
+    (back : ∀ late : .fusaka ≤ g, ∃ early : .fusaka ≤ f,
+      t.proposerLookahead late = s.proposerLookahead early) : AssignedProposers t := by
+  intro late i member
+  obtain ⟨early, same⟩ := back late
+  rw [same] at member
+  obtain ⟨v, found, assigned⟩ := held early i member
+  exact life i.toNat v found assigned
+
+/-- An epoch keeps the proposers assigned.
+
+From PQ it needs the end of the consolidation queue after the epoch below `FAR_FUTURE_EPOCH`. -/
 private theorem assignedProposers_processEpoch {fork : Fork} {s t : BeaconState preset fork}
-    (held : AssignedProposers s) (ok : processEpoch config checks s = .ok t) :
+    (held : AssignedProposers s) (ok : processEpoch config checks s = .ok t)
+    (below : ∀ pq : .pq ≤ fork,
+      t.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≠ FAR_FUTURE_EPOCH) :
     AssignedProposers t := by
   by_cases fulu : .fusaka ≤ fork
   · obtain ⟨m, looked, -, mLook, draw, validators, lookEq, -⟩ :=
@@ -35,6 +52,12 @@ private theorem assignedProposers_processEpoch {fork : Fork} {s t : BeaconState 
       by_cases beforePq : fork < .pq
       · exact held.transfer
           ((registryLifecycle_processEpoch beforePq ok).trans (.of_data validators.symm))
+          (fun late => ⟨late, congrFun mLook late⟩)
+      -- From PQ a booking is the only write of an assigned activation, and it is below FAR.
+      · have pq : .pq ≤ fork := Nat.le_of_not_lt beforePq
+        exact held.transferKept
+          (((activationBooked_processEpoch pq ok).2 (below pq)).trans
+            (.of_data validators.symm))
           (fun late => ⟨late, congrFun mLook late⟩)
     -- The draw is the lookahead stage, which keeps the validators.
     have edge : EpochStage.Edge config checks .proposerLookahead m looked := by
@@ -46,7 +69,9 @@ private theorem assignedProposers_processEpoch {fork : Fork} {s t : BeaconState 
   · exact fun later => absurd later fulu
 
 private theorem assignedProposers_advanceSlot {fork : Fork} {s t : BeaconState preset fork}
-    (held : AssignedProposers s) (ok : advanceSlot config checks s = .ok t) :
+    (held : AssignedProposers s) (ok : advanceSlot config checks s = .ok t)
+    (below : ∀ pq : .pq ≤ fork,
+      t.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≠ FAR_FUTURE_EPOCH) :
     AssignedProposers t := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps ok
   have cachedHeld : AssignedProposers run.cached := by
@@ -55,7 +80,7 @@ private theorem assignedProposers_advanceSlot {fork : Fork} {s t : BeaconState p
     exact held.transfer (.of_data rfl) (fun late => ⟨late, rfl⟩)
   have epochedHeld : AssignedProposers run.epoched := by
     obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
-    · exact assignedProposers_processEpoch cachedHeld epochedOk
+    · exact assignedProposers_processEpoch cachedHeld epochedOk below
     · rw [same]
       exact cachedHeld
   exact epochedHeld.transfer (.of_data rfl) (fun late => ⟨late, rfl⟩)
@@ -93,22 +118,66 @@ private theorem assignedProposers_upgradeNext {pre : ForkedBeaconState preset}
       | exact (early (by dsimp only; decide)).elim
       | (obtain ⟨_, _, rfl⟩ := ok; exact absurd late (by dsimp only; decide))
 
+/-- A fork at or after PQ is PQ. -/
+private theorem eq_pq_of_pq_le {fork : Fork} (late : .pq ≤ fork) : fork = .pq := by
+  cases fork <;> first | rfl | exact absurd late (by decide)
+
+/-- A step of a chain keeps the proposers assigned.
+
+From PQ it needs the end of the consolidation queue after the step below `FAR_FUTURE_EPOCH`. -/
 private theorem assignedProposers_chainStep {x y : ForkedBeaconState preset}
-    (step : ChainStep config checks x y) (held : AssignedProposers x.state) :
+    (step : ChainStep config checks x y) (held : AssignedProposers x.state)
+    (below : ∀ pq : .pq ≤ y.fork,
+      y.state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≠ FAR_FUTURE_EPOCH) :
     AssignedProposers y.state := by
   cases step with
   | slot ok =>
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
+    -- From PQ no upgrade follows the slot, so the step ends at the state that the slot gives.
+    have reached := processUpgrades_induction (config := config) (checks := checks)
+      (forked := ⟨x.fork, advanced⟩)
+      (property := fun u => x.fork ≤ u.fork ∧ (u.fork = x.fork → u = ⟨x.fork, advanced⟩))
+      (fun {_ post} ⟨le, _⟩ _ => ⟨Nat.le_trans le (Nat.le_of_lt post.property),
+        fun same => by
+          have crossed := Nat.lt_of_le_of_lt le post.property
+          rw [same] at crossed
+          exact absurd crossed (Nat.lt_irrefl _)⟩)
+      ⟨Nat.le_refl _, fun _ => rfl⟩ upgraded
+    have slotBelow : ∀ pq : .pq ≤ x.fork,
+        advanced.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≠
+          FAR_FUTURE_EPOCH := fun pq => by
+      have late : .pq ≤ y.fork := Nat.le_trans pq reached.1
+      obtain rfl := reached.2 ((eq_pq_of_pq_le late).trans (eq_pq_of_pq_le pq).symm)
+      exact below late
     exact processUpgrades_induction (config := config) (checks := checks)
       (forked := ⟨x.fork, advanced⟩) (property := fun u => AssignedProposers u.state)
       (fun before stepOk => assignedProposers_upgradeNext before stepOk)
-      (assignedProposers_advanceSlot held advancedOk) upgraded
+      (assignedProposers_advanceSlot held advancedOk slotBelow) upgraded
   | block engine signed validated ok =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
     -- A block keeps each validator with an assigned activation, at every fork.
     exact held.transferActivated (activatedLifecycle_processBlock blockRun.processedOk)
       (fun late => ⟨late, congrFun (processBlock_proposerLookahead blockRun.processedOk)
         late⟩)
+
+/-- Along a run from genesis, each proposer of the lookahead is assigned.
+
+From PQ each step must end with the end of the consolidation queue below `FAR_FUTURE_EPOCH`. -/
+private theorem Run.assignedProposers_of_below {g x : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (run : Run config checks g x)
+    (below : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
+      run.Contains step → ∀ pq : .pq ≤ b.fork,
+        b.state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≠ FAR_FUTURE_EPOCH) :
+    AssignedProposers x.state := by
+  induction run with
+  | nil =>
+    -- Genesis is before Fulu, so it has no lookahead.
+    have before := genesis.before
+    exact fun fulu => (Nat.not_le_of_lt before (Nat.le_trans (by decide) fulu)).elim
+  | snoc pre step ih =>
+    exact assignedProposers_chainStep step.chainStep
+      (ih fun other member => below other (.earlier member step))
+      (below step (.last pre step))
 
 /-- Along a run from a genesis of deposits, each proposer of the lookahead is assigned.
 
