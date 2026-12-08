@@ -41,7 +41,7 @@ Neither the intermediate 48-position state nor the eight-field request layout im
 
 ## Theorem changes at PQ
 
-This record targets the [canonical transition](https://github.com/ethlabs-org/consensus-specs/tree/01c5c89433cd1c4602b5d08104ece6adb996987a/specs/_features/pq) and distinguishes checked component proofs from changes not yet integrated.
+This record targets the [canonical transition](https://github.com/ethlabs-org/consensus-specs/tree/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq) (`pq-fast/gloas-min` at `71f90794f`; earlier entries cite the commit they were checked against) and distinguishes checked component proofs from changes not yet integrated.
 `FAR` means `FAR_FUTURE_EPOCH`.
 A counterexample at a single transition need not be reachable from genesis.
 Do not use it as a counterexample to a theorem quantified over runs without also checking reachability.
@@ -759,6 +759,7 @@ Consensus has an XMSS verifier but no corresponding honest signing function with
 Identify the member's registered key by the state's lookup, including its first-match rule.
 Use the real `SignatureChecks.bls.xmssVerify` and the signing root computed with `DOMAIN_BEACON_ATTESTER` at `data.target.epoch`.
 Require verification for this witness only; do not assume signing power for all keys, messages or slots.
+At spec `71f90794f`, `xmss_verify` rejects a signature whose leaf index (its first four bytes, little-endian) is below `XMSS_RESERVED_LEAVES` = 2^15; those leaves sign the messages system contracts verify, such as the proof of possession at leaf 0, preregistrations and exits. So the honest-signing witness is for a leaf of at least 2^15. With verification off (`acceptAll`), as with XMSS inactive in pyspec, no leaf is rejected ([GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7526439703)).
 
 **Control.** An absent registration reads as a zero key; lookup alone does not establish ownership.
 Even a valid member signature need not appear when the block's signature budget has already been consumed.
