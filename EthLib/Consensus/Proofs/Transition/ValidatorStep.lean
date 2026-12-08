@@ -652,6 +652,18 @@ private theorem UnassignedEligibleBalance.ineligible {f : Fork} {s : BeaconState
     · exact Or.inl later
   simp [isEligibleValidator, isActiveValidatorAtFork, inactive, unslashed, pure, Except.pure]
 
+/-- A validator that is not eligible for the rewards is not eligible at its position either. -/
+private theorem eligibleAtPosition_false {f : Fork} {s : BeaconState preset f} {i : Nat}
+    {v : Validator} (found : s.validators.data[i]? = some v)
+    (ineligible : isEligibleValidator f (getPreviousEpoch s) v = .ok false) :
+    eligibleAtPosition s v i = false := by
+  cases eligible : eligibleAtPosition s v i
+  · rfl
+  obtain ⟨-, decided⟩ := isEligibleValidator_eq_ok_iff.mp ineligible
+  rcases eligibleAtPosition_active_or_slashed found eligible with active | ⟨slashed, later⟩
+  · simp [isActiveValidatorAtFork, active] at decided
+  · simp [slashed, later] at decided
+
 private theorem rewardsAltair_ineligible_balance {f : Fork}
     {s t : BeaconState preset f} (altair : .altair ≤ f) (indexable : s.RegistryIndexable)
     (ok : processRewardsAndPenalties config s = .ok t) {i : Nat} {v : Validator} {b : Gwei}
@@ -672,13 +684,13 @@ private theorem rewardsAltair_ineligible_balance {f : Fork}
       obtain ⟨_, _, _, _, _, _, _, _, entries⟩ :=
         getFlagIndexDeltas_getD indexable computed
       obtain ⟨eligible, tested, empty, _⟩ := entries i inside
-      rw [equal, ineligible, Except.ok.injEq] at tested
+      rw [equal, eligibleAtPosition_false found ineligible] at tested
       exact empty tested.symm
     · obtain rfl := List.mem_singleton.mp last
       obtain ⟨_, _, entries⟩ := getInactivityPenaltyDeltas_getD_of_altair altair indexable
         penalized
       obtain ⟨eligible, tested, reward, penalty, _⟩ := entries i inside
-      rw [equal, ineligible, Except.ok.injEq] at tested
+      rw [equal, eligibleAtPosition_false found ineligible] at tested
       exact ⟨reward, penalty (.inl tested.symm)⟩
   have folded : (flags ++ [inactivity]).foldl (fun balance delta =>
       Uint64.saturatingSub (balance + delta.1.getD i 0) (delta.2.getD i 0)) b = b := by
@@ -798,7 +810,7 @@ private theorem rewardsPhase0_ineligible_balance {f : Fork}
       getAttestationComponentDeltas_getD
         (BeaconState.RegistryWithinLimit.indexable (s.validators.bound early)) computed
     obtain ⟨eligible, tested, empty, _⟩ := entries i inside
-    rw [equal, ineligible, Except.ok.injEq] at tested
+    rw [equal, eligibleAtPosition_false found ineligible] at tested
     exact (empty tested.symm).2
   have sourceZero : source.2.getD i 0 = 0 := by
     obtain ⟨_, _, computed⟩ := bind_ok_iff.mp sourced
@@ -1095,11 +1107,11 @@ private theorem TargetsAt.transfer {f : Fork} {s t : BeaconState preset f} {reac
   exact UInt64.le_trans reached forward
 
 private theorem UnassignedEligibleBalance.consolidations {f : Fork}
-    {s t : BeaconState preset f} {electra : .pectra ≤ f}
+    {s t : BeaconState preset f} {electra : .pectra ≤ f} (early : f < .pq)
     (held : UnassignedEligibleBalance s) (sources : AssignedTargets s)
     (ok : processPendingConsolidations s electra = .ok t) :
     UnassignedEligibleBalance t := by
-  apply held.transfer (congrArg (·.data) (processPendingConsolidations_kept ok).1)
+  apply held.transfer (congrArg (·.data) ((processPendingConsolidations_kept ok).1.1 early))
   intro i v b found pending read low
   have excluded (entry : PendingConsolidation)
       (member : entry ∈ (s.pendingConsolidations electra).data) :
@@ -1114,13 +1126,13 @@ private theorem UnassignedEligibleBalance.consolidations {f : Fork}
   exact ⟨now, located, UInt64.le_trans low rose⟩
 
 private theorem ScheduledFree.consolidations {f : Fork}
-    {s t : BeaconState preset f} {electra : .pectra ≤ f}
+    {s t : BeaconState preset f} {electra : .pectra ≤ f} (early : f < .pq)
     (held : ScheduledFree s) (sources : TargetsAt True s)
     (ok : processPendingConsolidations s electra = .ok t) :
     ScheduledFree t := by
   apply held.transfer (t := t)
     (by simp only [getCurrentEpoch, (frame_processPendingConsolidations ok).slot, UInt64.le_refl])
-    (congrArg (·.data) (processPendingConsolidations_kept ok).1)
+    (congrArg (·.data) ((processPendingConsolidations_kept ok).1.1 early))
   intro i v b found distant _ read low
   have excluded (entry : PendingConsolidation)
       (member : entry ∈ (s.pendingConsolidations electra).data) :
@@ -1916,8 +1928,8 @@ private theorem preKeyCharge_increase_assigned {f : Fork} {s t : BeaconState pre
   · simp only [preKeyCharge, BeaconState.putBalance, Array.getElem?_set, equal, ↓reduceIte]
 
 private theorem preKeyCharge_consolidations {f : Fork} {s t : BeaconState preset f}
-    {electra : .pectra ≤ f} (candidate : Nat → Bool) (sources : AssignedTargets s)
-    (ok : processPendingConsolidations s electra = .ok t) :
+    {electra : .pectra ≤ f} (early : f < .pq) (candidate : Nat → Bool)
+    (sources : AssignedTargets s) (ok : processPendingConsolidations s electra = .ok t) :
     ∀ j, preKeyCharge candidate t j ≤ preKeyCharge candidate s j := by
   obtain ⟨result, passed, balances, _⟩ := processPendingConsolidations_pass ok
   let R := fun (a b : BeaconState preset f) =>
@@ -1946,11 +1958,13 @@ private theorem preKeyCharge_consolidations {f : Fork} {s t : BeaconState preset
       intro j
       rw [preKeyCharge_increase_assigned candidate assigned credit j]
       exact preKeyCharge_decrease candidate debit j)
+    -- Before PQ no effective balance is raised.
+    (fun pq _ _ => absurd pq (Nat.not_le_of_lt early))
     (fun _ member => member) passed
   have output := (composed.2 rfl).2
   intro j
   simpa only [preKeyCharge, balances, (composed.2 rfl).1,
-    (processPendingConsolidations_kept ok).1] using output j
+    (processPendingConsolidations_kept ok).1.1 early] using output j
 
 /-- Record writes compare only the live reserve or its permanent assignment charge. -/
 private theorem preKeyCharge_setValidatorAt {f : Fork} {s t : BeaconState preset f}
@@ -4348,7 +4362,7 @@ private theorem preKeyCharge_epochEdge {f : Fork} {a b : BeaconState preset f} {
   case pendingDeposits => exact (other rfl).elim
   case pendingConsolidations =>
     simp only [EpochStage.Edge, electra, ↓reduceDIte] at edge
-    exact preKeyCharge_consolidations candidate targets edge
+    exact preKeyCharge_consolidations early candidate targets edge
   case reserveRewards =>
     -- Before PQ the reserve rewards change nothing.
     simp only [EpochStage.Edge] at edge
@@ -4558,8 +4572,12 @@ private theorem CapStep.epochEdge {f : Fork} {a b : BeaconState preset f} {k : E
         have before : entry ∈ (a.pendingConsolidations electra).data.toList :=
           List.mem_of_mem_drop member
         obtain ⟨v, found, assigned, active⟩ := held electra entry before index named
-        exact ⟨v, by rw [(processPendingConsolidations_kept edge).1]; exact found, assigned,
-          fun reach => UInt64.le_trans (active reach) fwd⟩
+        -- The pass keeps each validator up to its effective balance, so its activation epoch.
+        obtain ⟨w, located, erased⟩ := (processPendingConsolidations_kept edge).1.lookup found
+        have activation : w.activationEpoch = v.activationEpoch :=
+          congrArg (·.activationEpoch) erased
+        exact ⟨w, located, activation ▸ assigned,
+          fun reach => activation ▸ UInt64.le_trans (active reach) fwd⟩
       · cases edge; exact held
     have step : CapStepR config a b := by
       refine CapStepR.data (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun⟩))
@@ -4736,7 +4754,7 @@ private theorem CapStep.epoch_of {f : Fork} {s t : BeaconState preset f}
           split at edge
           · first
             | exact (CapStep.pendingAtFork edge).2.1 (Nat.lt_trans early (by decide)) matched held
-            | exact held.consolidations targets edge
+            | exact held.consolidations (Nat.lt_trans early (by decide)) targets edge
           · cases edge; exact held
         case reserveRewards =>
           -- Before PQ the reserve rewards change nothing.
@@ -4840,7 +4858,8 @@ private theorem CapStepR.epoch {f : Fork} {s t : BeaconState preset f}
           case pendingConsolidations =>
             simp only [EpochStage.Edge] at edge
             split at edge
-            · exact input.consolidations (previous.targetsAt early True targets) edge
+            · exact input.consolidations (Nat.lt_trans early (by decide))
+                (previous.targetsAt early True targets) edge
             · subst b
               exact input
           case reserveRewards =>
@@ -5715,7 +5734,8 @@ private theorem CapStep.run_of {g s t : ForkedBeaconState preset}
       | block _ _ _ ok =>
         obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
         exact (frame_processBlock blockRun.processedOk).invariant
-          (invariant held)
+          (invariant held) fun pq => ((invariant held).records pq).of_processBlock
+            blockRun.processedOk
       | slot ok => exact (advanceSlotAcross_invariant (invariant held) ok).1
     · intro genesis aligned finite
       have finiteBefore := UInt64.lt_of_le_of_lt last.forward finite
@@ -6194,6 +6214,7 @@ theorem preKeyCharge_run {g x u : ForkedBeaconState preset}
         (fun cached after cacheOk finiteA validators balances slot carry ok => by
           have held := funded ⟨_, _, _, phase0, initialized⟩ aligned finiteA
           have cacheValid := (frame_processSlot cacheOk).invariant valid
+            fun pq => (valid.records pq).of_processSlot cacheOk
           have cacheTargets : AssignedTargets cached := by
             obtain ⟨_, rfl⟩ := processSlot_ok cacheOk
             exact targets
