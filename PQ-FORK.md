@@ -65,6 +65,8 @@ The readers need a key shared through the checkpoint registry, so a weaker concl
   The `_of_beforePq` forms keep the old statements.
   Lane 2's [reader analysis and tail controls](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7506394611) show containment holds at 16 and fails at 17 and 40 for `C = 12`, lookahead 4.
 - Later work: a conclusion about keys rather than indices could recover coverage under non-finality.
+- Possible protocol fix, awaiting fradamt: defer a fresh entrant's replacement until its eligibility epoch is finalized, in `process_registry_updates` before refill, with registration kept at deposit time and pending entrants outside the reserve.
+  Every activation then has its eligibility at or below finality, which removes this recency premise and the head-totality justified-switch case below.
 - [Ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507072996); independent GPT review pending.
 
 Head totality does not break this way on one chain.
