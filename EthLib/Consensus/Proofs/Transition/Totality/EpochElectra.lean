@@ -6,6 +6,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.ProposerLookahead
 public import EthLib.Consensus.Proofs.Transition.Totality.PtcWindow
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryElectra
 public import EthLib.Consensus.Proofs.Transition.Totality.Supply
+import EthLib.Consensus.Proofs.Transition.Totality.PendingDepositsPq
 
 /-!
 # Proofs: the epoch transition succeeds from Electra
@@ -90,6 +91,83 @@ private theorem withdrawalMaxEffectiveBalance_le_drawCap (electra : .pectra ≤ 
   split
   · exact Nat.le_refl _
   · exact UInt64.le_iff_toNat_le.mp activationCap
+
+/-- From Electra, the pending deposit stage succeeds, at PQ with the PQ applicator.
+
+At PQ it takes a reserve of the consolidation cursor and a cap on compounding balances. -/
+private theorem pendingDepositsStage_total {config : Config} {checks : SignatureChecks}
+    (s : BeaconState preset fork) (electra : .pectra ≤ fork)
+    (configPositive : config.DivisorsPositive)
+    (loaded : registryLoad s ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat)
+    (matched : BalancesMatch s) (sized : ParticipationMatches s) (scored : InactivityScoresMatch s)
+    (capped : EffectiveBalancesCapped s)
+    -- The supply bound of the epoch keeps the balances plus the queue below `2^63`.
+    (funded : balanceSum s + pendingDepositSum s < 2 ^ 63)
+    -- The effective balances plus one increment, times three, fit in 64 bits.
+    (tripled : 3 * (preset.EFFECTIVE_BALANCE_INCREMENT.toNat + effectiveBalanceSum s) < 2 ^ 64)
+    (churned : (s.depositBalanceToConsume electra).toNat + depositChurnCap config fork < 2 ^ 64)
+    (fits : (getCurrentEpoch s).toNat + 1 < 2 ^ 64)
+    (finalized : s.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
+    (activationCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
+    -- The first activation epoch plus the withdrawability delay is below `2^64 - 1`.
+    (exitRoom : (getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat +
+      config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64 - 1)
+    -- From PQ, the consolidation cursor leaves one booking of the largest bid per deposit read.
+    (reserve : ∀ pq : .pq ≤ fork, ∀ first,
+      computeActivationExitEpoch preset (getCurrentEpoch s) = .ok first →
+      (max (s.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first).toNat +
+        preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+          (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+            (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) < 2 ^ 64)
+    -- From PQ, six times the cap of a compounding validator fits in 64 bits.
+    --
+    -- With `tripled` and `funded` that leaves room for a bid plus the churn a credit reads.
+    (cap : .pq ≤ fork → 6 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 64) :
+    ∃ deposited, action config checks .pendingDeposits s = .ok deposited ∧
+      registryLoad deposited ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat ∧
+      BalancesMatch deposited ∧ ParticipationMatches deposited ∧
+      InactivityScoresMatch deposited ∧ EffectiveBalancesCapped deposited ∧
+      MutatorFrame s deposited ∧
+      deposited.pendingConsolidations electra = s.pendingConsolidations electra ∧
+      -- Before PQ the step also keeps the effective balances below `2^63` and the summaries.
+      (fork < .pq → (∀ validator ∈ s.validators.data, validator.effectiveBalance.toNat < 2 ^ 63) →
+        (∀ validator ∈ deposited.validators.data, validator.effectiveBalance.toNat < 2 ^ 63) ∧
+          deposited.historicalSummaries = s.historicalSummaries) := by
+  by_cases pq : .pq ≤ fork
+  · have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
+    obtain ⟨first, start⟩ : ∃ first,
+        computeActivationExitEpoch preset (getCurrentEpoch s) = .ok first :=
+      ⟨((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat).toUInt64,
+        computeActivationExitEpoch_ok_iff.mpr ⟨by omega, by
+          change (_ % 2 ^ 64) = _
+          exact Nat.mod_eq_of_lt (by omega)⟩⟩
+    obtain ⟨deposited, ok, loaded', matched', sized', scored', capped', frame, consolidations⟩ :=
+      processPendingDepositsPq_total config checks s pq configPositive.churnGloas loaded matched
+        sized scored capped (by omega) (by omega) churned fits finalized
+        configPositive.consolidationChurn (by omega) activationCap start (reserve pq first start)
+        (by
+          have six := cap pq
+          have quotient := Nat.div_le_self (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+            (effectiveBalanceSum s + pendingDepositSum s))
+            config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat
+          have larger := max_le (Nat.le_add_right preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+            (effectiveBalanceSum s + pendingDepositSum s)) (Nat.le_add_left
+            (effectiveBalanceSum s + pendingDepositSum s) preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+          omega)
+    exact ⟨deposited, action_cases.mpr (by simp only [Edge, electra, ↓reduceDIte]; exact ok),
+      loaded', matched', sized', scored', capped', frame, congrFun consolidations electra,
+      fun before => absurd pq (Nat.not_le_of_lt before)⟩
+  · have before : fork < .pq := Nat.lt_of_not_le pq
+    obtain ⟨deposited, ok, loaded', matched', -, -, consolidations, -, sized', scored', -,
+      capped'⟩ := processPendingDeposits_total config checks s electra
+        (by split <;> first | exact configPositive.churnGloas | exact configPositive.churn)
+        loaded matched sized scored capped (by omega) (by omega) churned fits finalized
+    refine ⟨deposited, action_cases.mpr (by
+        simp only [Edge, electra, ↓reduceDIte,
+          processPendingDepositsAtFork_of_before _ _ _ _ before]
+        exact ok), loaded', matched', sized', scored', capped', frame_processPendingDeposits ok,
+      consolidations, fun _ old => ⟨processPendingDeposits_effectiveBalance_lt ok old (by omega),
+        (processPendingDeposits_history ok).2.2⟩⟩
 
 /-- From Electra, the epoch transition succeeds under bounds on the state.
 
