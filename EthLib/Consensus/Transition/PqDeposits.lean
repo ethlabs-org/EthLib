@@ -24,11 +24,6 @@ def active (v : Validator) (epoch : Epoch) : Bool :=
 /-- Once replaced, a signer no longer holds a seat, even before the handover. -/
 abbrev hasSeatValidator := EthLib.Consensus.hasSeatValidator
 
-/-- PQ `is_reserve_validator`: a scheduled deposit entrant is not a reserve validator before
-activation. -/
-abbrev reserve (forkEpoch : Epoch) (v : Validator) (epoch : Epoch) : Bool :=
-  isReserveValidator forkEpoch v epoch
-
 /-- A replaced signer may return only after the handover epoch and before initiating an exit. -/
 def refillCandidate (forkEpoch : Epoch) (state : BeaconState preset fork) (v : Validator) : Bool :=
   if replaced v then

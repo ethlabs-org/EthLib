@@ -74,6 +74,20 @@ def isEligibleValidator (fork : Base.Fork) (previousEpoch : Epoch) (validator : 
 An eligible validator at a position of `2^64` or more has no validator index, an overflow. -/
 def getEligibleValidatorIndices (state : BeaconState preset fork) :
     Except TransitionError (List ValidatorIndex) :=
+  -- From PQ, the attesting set of the previous epoch, and the slashed validators not yet
+  -- withdrawable, as PQ `get_eligible_validator_indices` at spec 488ade24c reads them.
+  if .pq ≤ fork then
+    let previous := getPreviousEpoch state
+    let attesting :=
+      markIndices state.validators.data.size (getActiveValidatorIndices state previous)
+    state.validators.data.toList.zipIdx.filterMapM fun (validator, position) => do
+      let eligible ← if attesting.getD position false then pure true
+        else if validator.slashed then do
+          pure ((← liftAccessor (liftArith (addChecked previous 1))) < validator.withdrawableEpoch)
+        else pure false
+      if eligible then return some (← liftAccessor (liftArith (ofNatChecked position)))
+      else return none
+  else
   -- The positions of the eligible validators in the registry, in increasing order.
   state.validators.data.toList.zipIdx.filterMapM fun (validator, position) => do
     if ← isEligibleValidator fork (getPreviousEpoch state) validator then
@@ -429,9 +443,9 @@ def processReserveRewards (config : Config) (state : BeaconState preset fork)
         flagIndex.toUInt64 previous)
       return (← liftAccessor (getTotalBalance state participating)) / increment
   -- Each reserve validator of the previous epoch, by increasing index.
-  (← liftAccessor (getReserveValidatorIndices config.PQ_FORK_EPOCH state previous)).foldlM
+  (← liftAccessor (getReserveValidatorIndices state previous)).foldlM
     (init := state) fun state index => do
-      -- A replaced validator that is slashed is paid nothing.
+      -- A slashed validator is paid nothing.
       if (← liftAccessor (getValidator state index)).slashed then return state
       let base ← liftAccessor (getBaseReward state curveTotal index)
       let reward ← reserveFlagReward base participatingIncrements activeIncrements
