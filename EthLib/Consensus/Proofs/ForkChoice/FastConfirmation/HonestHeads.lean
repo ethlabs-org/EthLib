@@ -3,12 +3,15 @@ module
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalStatements
 public import EthLib.Consensus.Proofs.ForkChoice.HeadTotality
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.RootViability
+public import EthLib.Consensus.Proofs.SignatureChecks
 import EthLib.Consensus.Proofs.ForkChoice.Network
 import EthLib.Consensus.Proofs.ForkChoice.VoteDelivery
 import EthLib.Consensus.Proofs.HonestAggregation
 import EthLib.Consensus.Proofs.ForkChoice.StoreEntries
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalReads
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.SourceWindowMargin
+import EthLib.Consensus.Proofs.Transition.RegisteredIndexed
+import EthLib.Consensus.Proofs.ForkChoice.HonestEquivocators
 import Batteries.Data.UInt
 
 /-!
@@ -711,6 +714,152 @@ private theorem Execution.heldFinalized_read {anchor : Store preset fork}
         · exact own fun _ => .inr ⟨pulled, run, eq⟩
       · exact absurd heldAt old
 
+/-- From PQ a valid indexed attestation verifies the signature of each of its indices.
+
+The key is the one that the state registers for the index, or zero. -/
+private theorem xmssVerify_of_isValidIndexedAttestation (pq : .pq ≤ fork)
+    {state : BeaconState preset fork} {attestation : IndexedAttestation preset fork}
+    (valid : isValidIndexedAttestation config checks state attestation = .ok true)
+    {i : ValidatorIndex} (member : i ∈ attestation.attestingIndices.data.toList) :
+    ∃ domain root position, ∃ inside : position < attestation.attestingIndices.data.toList.length,
+      ∃ signature : XMSSSignature,
+      getDomain config state DOMAIN_BEACON_ATTESTER (some attestation.data.target.epoch) =
+        .ok domain ∧
+      computeSigningRoot attestation.data domain = .ok root ∧
+      attestation.attestingIndices.data.toList[position] = i ∧
+      (∀ j : Fin XMSS_SIGNATURE_SIZE.toNat, (attestation.signature.xmss pq).data[
+        position * XMSS_SIGNATURE_SIZE.toNat + j]? = some signature[j]) ∧
+      checks.xmssVerify (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) i) root
+        signature = true := by
+  unfold isValidIndexedAttestation at valid
+  simp only [pq, ↓reduceDIte] at valid
+  split at valid
+  · cases valid
+  split at valid
+  · rename_i size
+    simp only [bind_ok_iff, liftAccessor_ok, liftSsz_ok, pure, Except.pure, Except.ok.injEq]
+      at valid
+    obtain ⟨domain, domainOk, root, rootOk, all⟩ := valid
+    obtain ⟨position, inside, rfl⟩ := List.getElem_of_mem member
+    have checked := List.all_eq_true.mp all ⟨position, inside⟩ (List.mem_finRange _)
+    refine ⟨domain, root, position, inside, _, domainOk, rootOk, rfl, fun j => ?_, checked⟩
+    simp [Array.getElem?_eq_getElem (Nat.lt_of_lt_of_eq (xmssSignatureByte_lt inside j.isLt)
+      size.symm)]
+  · cases valid
+
+/-- The checks under the zero XMSS key that an honest store makes when it accepts a PQ slashing.
+
+Each is the signing root of an attestation of the slashing, in the store's justified block state.
+
+Its signature is that of an index whose key the state reads as zero. -/
+def AcceptedSlashingZeroKeyCalls (last : ℕ) (call : Base.Bytes32 × XMSSSignature) : Prop :=
+  ∃ pq : .pq ≤ fork, ∃ w ∈ J, ∃ t, (e.world t).time ≤ last ∧
+    ∃ (slashing : AttesterSlashing preset fork) (after : Store preset fork)
+      (state : BeaconState preset fork),
+      ((e.world t).state w).onAttesterSlashing config checks slashing = .ok after ∧
+      ((e.world t).state w).blockState ((e.world t).state w).justifiedCheckpoint.root =
+        .ok state ∧
+      ∃ attestation ∈ [slashing.attestation1, slashing.attestation2], ∃ domain,
+        getDomain config state DOMAIN_BEACON_ATTESTER (some attestation.data.target.epoch) =
+          .ok domain ∧
+        computeSigningRoot attestation.data domain = .ok call.1 ∧
+        ∃ position, ∃ inside : position < attestation.attestingIndices.data.toList.length,
+          getValidatorXmssPubkey state (Nat.le_trans (by decide) pq)
+            attestation.attestingIndices.data.toList[position] = Vector.replicate 32 0 ∧
+          ∀ j : Fin XMSS_SIGNATURE_SIZE.toNat, (attestation.signature.xmss pq).data[
+            position * XMSS_SIGNATURE_SIZE.toNat + j]? = some call.2[j]
+
+/-- No zero-key check of a PQ slashing that an honest store accepts verifies.
+
+It is a cryptographic assumption: an accepted check under the zero key would be a forgery. -/
+def ZeroKeySlashings (last : ℕ) : Prop :=
+  checks.XmssZeroKeyRejectsOn (AcceptedSlashingZeroKeyCalls (e := e) last)
+
+/-- From PQ each equivocator active in a held block is read on its slashing's justified chain.
+
+Otherwise the block is less than `MAX_SEED_LOOKAHEAD + 1` epochs past a finalized checkpoint of
+the store that it descends from. -/
+def EquivocatorsOnChainOrRecent (last : ℕ) : Prop :=
+  .pq ≤ fork → ∀ w ∈ J, ∀ k, (e.world k).time ≤ last →
+    ∀ (root : Root) (block : BeaconBlock preset fork) (held : BeaconState preset fork),
+    ((e.world k).state w).blocks[root]? = some block →
+    ((e.world k).state w).blockStates[root]? = some held →
+    ∀ i ∈ ((e.world k).state w).equivocatingIndices, ∀ validator : Validator,
+      held.validators.data[i.toNat]? = some validator →
+      isActiveValidator validator (computeEpochAtSlot preset block.slot) = true →
+      -- The justified checkpoint descends from each one a slashing of the index was validated on.
+      (∀ t < k, i ∉ ((e.world t).state w).equivocatingIndices →
+          i ∈ ((e.world (t + 1)).state w).equivocatingIndices →
+          ((e.world k).state w).isAncestor
+            ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩
+            ⟨((e.world t).state w).justifiedCheckpoint.root, .pending⟩ = .ok true) ∨
+      -- Or the block is near a finalized checkpoint of the store that it descends from.
+      (∃ j ≤ k, ((e.world j).state w).getCheckpointBlock root
+          ((e.world j).state w).finalizedCheckpoint.epoch =
+            .ok ((e.world j).state w).finalizedCheckpoint.root ∧
+        held.finalizedCheckpoint.epoch ≤ ((e.world j).state w).finalizedCheckpoint.epoch ∧
+        (computeEpochAtSlot preset block.slot).toNat <
+          ((e.world j).state w).finalizedCheckpoint.epoch.toNat + 1 +
+            preset.MAX_SEED_LOOKAHEAD.toNat)
+
+/-- Before PQ no accepted slashing makes a zero-key check, so the assumption holds. -/
+theorem ZeroKeySlashings.of_beforePq (beforePq : fork < .pq) (last : ℕ) :
+    ZeroKeySlashings (e := e) last :=
+  fun _ _ ⟨pq, _⟩ => (Nat.not_le_of_lt beforePq pq).elim
+
+/-- Before PQ the condition on equivocators is vacuous. -/
+theorem EquivocatorsOnChainOrRecent.of_beforePq (beforePq : fork < .pq) (last : ℕ) :
+    EquivocatorsOnChainOrRecent (e := e) last :=
+  fun pq => (Nat.not_le_of_lt beforePq pq).elim
+
+/-- An honest store adds an equivocator only by accepting a slashing that both of whose
+attestations hold it. -/
+private theorem Execution.equivocator_inserted {anchor : Store preset fork}
+    (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    (start : ∀ w ∈ J, e.start w = anchor) {w : ValidatorIndex} (hw : w ∈ J) :
+    ∀ n {i : ValidatorIndex}, i ∈ ((e.world n).state w).equivocatingIndices →
+      ∃ t < n, i ∉ ((e.world t).state w).equivocatingIndices ∧
+        i ∈ ((e.world (t + 1)).state w).equivocatingIndices ∧
+        ∃ (slashing : AttesterSlashing preset fork) (after : Store preset fork),
+          ((e.world t).state w).onAttesterSlashing config checks slashing = .ok after ∧
+          i ∈ slashing.attestation1.attestingIndices.data := by
+  intro n
+  induction n with
+  | zero =>
+    intro i member
+    simp [Execution.world_zero, World.initial, start w hw,
+      Store.getForkchoiceStore_equivocatingIndices anchored] at member
+  | succ n ih =>
+    intro i member
+    by_cases old : i ∈ ((e.world n).state w).equivocatingIndices
+    · obtain ⟨t, lt, rest⟩ := ih old
+      exact ⟨t, Nat.lt_succ_of_lt lt, rest⟩
+    refine ⟨n, Nat.lt_succ_self n, old, member, ?_⟩
+    rcases e.state_succ n w with same | ⟨-, moved⟩
+    · rw [same] at member
+      exact absurd member old
+    cases moved with
+    | blockAttesterSlashing _ _ _ _ slashed =>
+      rcases (Store.mem_equivocatingIndices_of_onAttesterSlashing slashed).mp member with
+        before | ⟨one, -⟩
+      · exact absurd before old
+      · exact ⟨_, _, slashed, one⟩
+    | attesterSlashing _ slashed =>
+      rcases (Store.mem_equivocatingIndices_of_onAttesterSlashing slashed).mp member with
+        before | ⟨one, -⟩
+      · exact absurd before old
+      · exact ⟨_, _, slashed, one⟩
+    | tick _ _ ticked => exact absurd (Store.onTick_equivocatingIndices ticked ▸ member) old
+    | block _ added => exact absurd (Store.onBlock_equivocatingIndices added ▸ member) old
+    | blockAttestation _ _ _ _ attested =>
+      exact absurd (Store.onAttestation_equivocatingIndices attested ▸ member) old
+    | attestation _ attested =>
+      exact absurd (Store.onAttestation_equivocatingIndices attested ▸ member) old
+    | payloadAttestation _ voted =>
+      exact absurd (Store.onPayloadAttestationMessage_equivocatingIndices voted ▸ member) old
+    | envelope _ accepted =>
+      exact absurd (Store.onExecutionPayloadEnvelope_equivocatingIndices accepted ▸ member) old
+
 /-- Each honest store's justified state registers the active equivocators of its held blocks. -/
 private def HonestActiveEquivocatorsRegistered (last : ℕ) : Prop :=
   ∀ w ∈ J, ∀ k (state : BeaconState preset fork), (e.world k).time ≤ last →
@@ -731,7 +880,9 @@ private theorem Execution.activeEquivocatorsRegistered_or_evidence {anchor : Sto
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
     (heldEarly : HeldStatesBeforeUpgrade (e := e) last)
     (enough : HeldRunStakeFloor (e := e) pre horizon last)
-    (terminal : HeldTerminalStakeFloor (e := e) horizon last) :
+    (terminal : HeldTerminalStakeFloor (e := e) horizon last)
+    (zeroKey : ZeroKeySlashings (e := e) last)
+    (onChain : EquivocatorsOnChainOrRecent (e := e) last) :
     HonestActiveEquivocatorsRegistered (e := e) last ∨
       HistoricalDirectSafetyEvidence (e := e) pre last := by
   -- With no honest event in time, every store claim is vacuous.
@@ -748,45 +899,123 @@ private theorem Execution.activeEquivocatorsRegistered_or_evidence {anchor : Sto
   swap
   · exact .inr evidence
   left
-  intro w hw k state time stateOk root block held blockFound heldFound index _ validator
-    registered active
+  intro w hw k state time stateOk root block held blockFound heldFound index equivocating
+    validator registered active
   have positive : 0 < preset.SLOTS_PER_EPOCH.toNat := parameters.slots
   have window : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat := by
     have := parameters.roots
     omega
-  have forward := e.forwardReachableWith
-    (fun v hv => (start v hv) ▸ Store.ForwardReachableWith.anchor anchored) k w hw
+  have forwardAt := fun i => e.forwardReachableWith
+    (fun v hv => (start v hv) ▸ Store.ForwardReachableWith.anchor anchored) i w hw
+  have forward := forwardAt k
   have nonzero : Serialization.Ssz.SszType.hashTreeRoot anchorState ≠
       .ok (Vector.replicate 32 0) := by
     rw [forward.reachable.anchorState_root]
     exact fun same => e.anchor_stateRoot_nonzero anchored start roots uHonest n₀Time
       (Except.ok.inj same)
-  -- The held block reads a finalized checkpoint of an earlier store, at or past its finality.
-  obtain ⟨j, jLe, read, finalLe⟩ := e.heldFinalized_read anchored sound anchorSlot
-    anchorBoundary positive window nonzero (start w hw)
-    (fun i => e.reachable (fun v hv => (start v hv) ▸ Store.Reachable.anchor anchored) i w hw) k
-    (fun j le => absent w hw j ((e.monotone_time le).trans time)) heldFound
-  have sourceWalk := Store.getCheckpointBlock_of_blocks
-    (fun found => e.blocks_of_le jLe found) read
-  -- The justified checkpoint reads the same checkpoint.
-  have walk := chain w hw j k jLe time
   obtain ⟨base, target, baseFound, targetOk, advanced⟩ := e.checkpointStates_fixedChecks anchored
     start hw (Store.checkpointState_ok_iff.mp stateOk)
   obtain ⟨justifiedBlock, justifiedFound⟩ := forward.reachable.known_of_blockState baseFound
-  obtain ⟨startSlot, -, startOk, -, -, -⟩ := Store.isAncestor_of_getCheckpointBlock read
-  have epochLe : ((e.world j).state w).finalizedCheckpoint.epoch ≤
-      ((e.world k).state w).justifiedCheckpoint.epoch :=
-    UInt64.le_trans (e.checkpointsAdvance_of_le w jLe).2.epoch_le
-      (forward.reachable.finalized_le_justified sound)
-  have bound : startSlot ≤ max justifiedBlock.slot target := by
-    have one := (computeStartSlotAtEpoch_ok_iff.mp startOk).2
-    have two := (computeStartSlotAtEpoch_ok_iff.mp targetOk).2
-    have le := Nat.mul_le_mul_right preset.SLOTS_PER_EPOCH.toNat (UInt64.le_iff_toNat_le.mp epochLe)
-    rw [UInt64.le_iff_toNat_le, UInt64.toNat_max]
-    omega
-  exact forward.registered_of_shared_checkpoint (UInt64.le_of_eq anchorSlot) sound
-    (UInt64.lt_iff_toNat_lt.mpr positive) walk justifiedFound startOk bound baseFound advanced
-    sourceWalk blockFound heldFound finalLe registered active
+  -- The activity route: the block and the justified root read one finalized checkpoint.
+  have viaFinalized : ∀ j ≤ k, ((e.world j).state w).getCheckpointBlock root
+      ((e.world j).state w).finalizedCheckpoint.epoch =
+        .ok ((e.world j).state w).finalizedCheckpoint.root →
+      held.finalizedCheckpoint.epoch ≤ ((e.world j).state w).finalizedCheckpoint.epoch →
+      (.pq ≤ fork → (computeEpochAtSlot preset block.slot).toNat <
+        ((e.world j).state w).finalizedCheckpoint.epoch.toNat + 1 +
+          preset.MAX_SEED_LOOKAHEAD.toNat) →
+      index.toNat < state.validators.data.size := by
+    intro j jLe read finalLe recent
+    have sourceWalk := Store.getCheckpointBlock_of_blocks
+      (fun found => e.blocks_of_le jLe found) read
+    -- The justified checkpoint reads the same checkpoint.
+    have walk := chain w hw j k jLe time
+    obtain ⟨startSlot, -, startOk, -, -, -⟩ := Store.isAncestor_of_getCheckpointBlock read
+    have epochLe : ((e.world j).state w).finalizedCheckpoint.epoch ≤
+        ((e.world k).state w).justifiedCheckpoint.epoch :=
+      UInt64.le_trans (e.checkpointsAdvance_of_le w jLe).2.epoch_le
+        (forward.reachable.finalized_le_justified sound)
+    have bound : startSlot ≤ max justifiedBlock.slot target := by
+      have one := (computeStartSlotAtEpoch_ok_iff.mp startOk).2
+      have two := (computeStartSlotAtEpoch_ok_iff.mp targetOk).2
+      have le := Nat.mul_le_mul_right preset.SLOTS_PER_EPOCH.toNat
+        (UInt64.le_iff_toNat_le.mp epochLe)
+      rw [UInt64.le_iff_toNat_le, UInt64.toNat_max]
+      omega
+    exact forward.registered_of_shared_checkpoint (UInt64.le_of_eq anchorSlot) sound
+      (UInt64.lt_iff_toNat_lt.mpr positive) walk justifiedFound startOk bound baseFound advanced
+      sourceWalk blockFound heldFound finalLe registered active recent
+  by_cases pq : .pq ≤ fork
+  swap
+  · -- Before PQ the held block reads a finalized checkpoint at or past its finality.
+    obtain ⟨j, jLe, read, finalLe⟩ := e.heldFinalized_read anchored sound anchorSlot
+      anchorBoundary positive window nonzero (start w hw)
+      (fun i => e.reachable (fun v hv => (start v hv) ▸ Store.Reachable.anchor anchored) i w hw)
+      k (fun j le => absent w hw j ((e.monotone_time le).trans time)) heldFound
+    exact viaFinalized j jLe read finalLe fun early => absurd early pq
+  rcases onChain pq w hw k time root block held blockFound heldFound index equivocating
+      validator registered active with sameChain | ⟨j, jLe, read, finalLe, recent⟩
+  swap
+  · exact viaFinalized j jLe read finalLe fun _ => recent
+  -- The slashing route: the index entered through a slashing valid against a justified state.
+  obtain ⟨t, tLt, notBefore, entered, slashing, after, accepted, inFirst⟩ :=
+    e.equivocator_inserted anchored start hw k equivocating
+  have tTime : (e.world t).time ≤ last := (e.monotone_time (Nat.le_of_lt tLt)).trans time
+  have path := sameChain t tLt notBefore entered
+  obtain ⟨-, ⟨stateT, stateTOk, validFirst, -⟩, -⟩ :=
+    Store.onAttesterSlashing_eq_ok_iff.mp accepted
+  have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
+  obtain ⟨domain, signingRoot, position, inside, signature, domainOk, rootOk, atPosition,
+    segment, verified⟩ := xmssVerify_of_isValidIndexedAttestation pq validFirst
+      (Array.mem_toList_iff.mpr inFirst)
+  -- The key is not zero, so the justified state registers the index.
+  have registration : ∃ r ∈ (stateT.validatorPqRegistrations heze).data,
+      r.validatorIndex = index := by
+    cases found : (stateT.validatorPqRegistrations heze).data.find? (·.validatorIndex == index)
+      with
+    | some r =>
+      exact ⟨r, Array.mem_of_find?_eq_some found,
+        by simpa using Array.find?_some found⟩
+    | none =>
+      have zero : getValidatorXmssPubkey stateT (Nat.le_trans (by decide) pq) index =
+          Vector.replicate 32 0 := by
+        simp [getValidatorXmssPubkey, found]
+      have rejected := zeroKey signingRoot signature ⟨pq, w, hw, t, tTime, slashing, after,
+        stateT, accepted, stateTOk, slashing.attestation1, by simp, domain, domainOk, rootOk,
+        position, inside, atPosition ▸ zero, segment⟩
+      rw [zero] at verified
+      exact absurd verified (by rw [rejected]; decide)
+  obtain ⟨r, member, rIndex⟩ := registration
+  -- That state is reached by a run from genesis, so the registration has an index there.
+  have stateTStored := Store.blockState_ok_iff.mp stateTOk
+  obtain ⟨tail⟩ := (forwardAt t).reachable.nonempty_run_of_blockState
+    (forwardAt t).blockStatesFromParents
+    (fun next nextMember root state stored => heldEarly w hw t tTime next nextMember root state
+      stored) stateTStored
+  have inT : index.toNat < stateT.validators.data.size := by
+    have bound := (pre.append tail).registeredIndexed genesis heze r member
+    rw [rIndex] at bound
+    exact bound
+  -- The store at the call holds the same justified block state of the slashing.
+  obtain ⟨tBlock, tBlockFound⟩ := Store.held_of_isAncestor path
+  obtain ⟨stateK, stateKFound, -, -⟩ := forward.reachable.blockStatesFromParents tBlockFound
+  have sameState : stateT = stateK := e.blockStates_eq anchored (start w hw) (start w hw)
+    (fun r left right one two => by
+      rw [e.blocks_of_le (Nat.le_of_lt tLt) one] at two
+      exact Option.some.inj two) stateTStored stateKFound
+  subst sameState
+  -- The registry grows from that state along the justified chain and through the lookahead.
+  obtain ⟨reached, walkToT, reachedRoot⟩ := Store.getAncestor_of_isAncestor tBlockFound path
+  have toBase := forward.reachable.runKept_of_getAncestor (UInt64.le_of_eq anchorSlot) walkToT
+    baseFound (reachedRoot ▸ stateKFound)
+  have toState : stateT.validators.data.size ≤ state.validators.data.size := by
+    refine toBase.grows.trans ?_
+    unfold lookaheadState at advanced
+    split at advanced
+    · exact (runKept_processSlots (mapError_ok_iff.mp advanced)).grows
+    · cases advanced
+      exact Nat.le_refl _
+  exact Nat.lt_of_lt_of_le inT toState
 
 /-! ## From Gloas: up-to-date honest stores have a head -/
 
@@ -835,7 +1064,12 @@ theorem Execution.honestHeadsExist_or_evidence_of_gloas {Δ : ℕ} (sync : e.Syn
     -- The bound is `2 * 10^17` Gwei.
     --
     -- Those weights are stakes of sets of its validators that are active or known to equivocate.
-    (heads : CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) last) (first : ℕ) :
+    (heads : CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) last)
+    -- From PQ the store's equivocators are registered: zero keys reject, and the index is read
+    --
+    -- on its slashing's justified chain or near finality.
+    (zeroKey : ZeroKeySlashings (e := e) last)
+    (onChain : EquivocatorsOnChainOrRecent (e := e) last) (first : ℕ) :
     HonestHeadsExist (e := e) first last ∨
     HonestCollision (e := e) last ∨
     HistoricalDirectSafetyEvidence (e := e) pre last := by
@@ -849,7 +1083,7 @@ theorem Execution.honestHeadsExist_or_evidence_of_gloas {Δ : ℕ} (sync : e.Syn
   · exact .inr alternative
   -- The justified state registers the equivocators that the head reads count.
   rcases e.activeEquivocatorsRegistered_or_evidence anchored start anchorSlot anchorBoundary slots
-      bounded roots absent parameters genesis pre heldEarly enough terminal with
+      bounded roots absent parameters genesis pre heldEarly enough terminal zeroKey onChain with
     registered | evidence
   swap
   · exact .inr (.inr evidence)
@@ -904,14 +1138,20 @@ theorem Execution.honestHeadsExist_or_evidence_of_gated {Δ : ℕ} (sync : e.Syn
     (weights : .glamsterdam ≤ fork → config.HeadWeightsFit preset (2 * 10 ^ 17))
     -- From Gloas the claim also rests on a bound on each weight of the weak-head test.
     (supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) last)
-    (fit : .glamsterdam ≤ fork → config.CommitteeWindowsFit preset) (first : ℕ) :
+    (fit : .glamsterdam ≤ fork → config.CommitteeWindowsFit preset)
+    -- From PQ the store's equivocators are registered: zero keys reject, and the index is read
+    --
+    -- on its slashing's justified chain or near finality.
+    (zeroKey : ZeroKeySlashings (e := e) last)
+    (onChain : EquivocatorsOnChainOrRecent (e := e) last) (first : ℕ) :
     HonestHeadsExist (e := e) first last ∨
     HonestCollision (e := e) last ∨
     HistoricalDirectSafetyEvidence (e := e) pre last := by
   by_cases gloas : .glamsterdam ≤ fork
   · exact e.honestHeadsExist_or_evidence_of_gloas sync gloas admitted fits prompt votes anchored
       start anchorSlot anchorBoundary signed roots absent bounded parameters genesis pre heldEarly
-      enough terminal scoreFits (fit gloas) (weights gloas) (room gloas) (supply gloas) first
+      enough terminal scoreFits (fit gloas) (weights gloas) (room gloas) (supply gloas) zeroKey
+      onChain first
   · exact e.honestHeadsExist_or_evidence sync slots (Nat.lt_of_not_le gloas) admitted fits prompt
       votes anchored start anchorSlot anchorBoundary signed roots absent bounded parameters genesis
       pre heldEarly enough terminal ceiling scoreFits seeds first
@@ -947,7 +1187,12 @@ theorem Execution.callRolloverRead_or_evidence {Δ : ℕ} (sync : e.Synchronous 
     (weights : .glamsterdam ≤ fork → config.HeadWeightsFit preset (2 * 10 ^ 17))
     -- From Gloas the claim also needs the bound on each weight of the weak-head test.
     (supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) last)
-    (fit : .glamsterdam ≤ fork → config.CommitteeWindowsFit preset) :
+    (fit : .glamsterdam ≤ fork → config.CommitteeWindowsFit preset)
+    -- From PQ the store's equivocators are registered: zero keys reject, and the index is read
+    --
+    -- on its slashing's justified chain or near finality.
+    (zeroKey : ZeroKeySlashings (e := e) last)
+    (onChain : EquivocatorsOnChainOrRecent (e := e) last) :
     -- The steps of a checked call that read the caller's head take this read.
     --
     -- With it, an accepted current-target test has its honest signers up to these alternatives.
@@ -960,7 +1205,8 @@ theorem Execution.callRolloverRead_or_evidence {Δ : ℕ} (sync : e.Synchronous 
     HistoricalDirectSafetyEvidence (e := e) pre last := by
   rcases e.honestHeadsExist_or_evidence_of_gated sync slots admitted fits prompt votes anchored
       start anchorSlot anchorBoundary signed roots absent bounded parameters genesis pre heldEarly
-      enough terminal ceiling scoreFits seeds room weights supply fit 0 with heads | alternative
+      enough terminal ceiling scoreFits seeds room weights supply fit zeroKey onChain 0 with
+    heads | alternative
   swap
   · exact .inr alternative
   -- At each rollover the caller is up to date, so it has a head.
@@ -1039,7 +1285,12 @@ theorem Execution.rootInFilteredTree_of_checked_or_evidence [DecidablePred (· �
     (tree : ((e.world k).state w).getFilteredNodeTree config = .ok nodes)
     (descends : ((e.world k).state w).isAncestor ⟨root, .pending⟩
         ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩ = .ok true)
-    (strict : root ≠ ((e.world k).state w).justifiedCheckpoint.root) :
+    (strict : root ≠ ((e.world k).state w).justifiedCheckpoint.root)
+    -- From PQ the store's equivocators are registered: zero keys reject, and the index is read
+    --
+    -- on its slashing's justified chain or near finality.
+    (zeroKey : ZeroKeySlashings (e := e) time)
+    (onChain : EquivocatorsOnChainOrRecent (e := e) time) :
     (⟨root, .pending⟩ : ForkChoiceNode) ∈ nodes ∨ HonestCollision (e := e) time ∨
       HistoricalDirectSafetyEvidence (e := e) pre time ∨
         HeldStateFinalityEvidence (e := e) pre time ∨
@@ -1048,7 +1299,7 @@ theorem Execution.rootInFilteredTree_of_checked_or_evidence [DecidablePred (· �
   rcases e.callRolloverRead_or_evidence sync slots admitted fits prompt votes anchorStore anchored
       anchorSlot anchorBoundary (anchorOk ▸ signed) roots anchorParent inHorizon params genesis pre
       upgrade enough floor ceiling scoreFits fit.seeds caller n head.root room weights supply
-      (fun _ => fit) with rollover | collision | historical
+      (fun _ => fit) zeroKey onChain with rollover | collision | historical
   · rcases e.rootInFilteredTree_of_checked pre sync slots admitted fits prompt votes windows fit
         ring anchorStore sound anchorSlot anchorBoundary anchored anchorOk inHorizon room roots
         anchorParent pinned signed drift unslashed floor anchorGenesis params genesis upgrade
@@ -1113,7 +1364,12 @@ theorem Execution.honestTargetVotes_signed_of_checked_or_evidence {anchor : Stor
     -- From Gloas the anchor's registry room also bounds the registries of held block states.
     (room : .glamsterdam ≤ fork → AnchorRegistryRoom preset anchorState horizon)
     (weights : .glamsterdam ≤ fork → config.HeadWeightsFit preset (2 * 10 ^ 17))
-    (supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) time) :
+    (supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) time)
+    -- From PQ the store's equivocators are registered: zero keys reject, and the index is read
+    --
+    -- on its slashing's justified chain or near finality.
+    (zeroKey : ZeroKeySlashings (e := e) time)
+    (onChain : EquivocatorsOnChainOrRecent (e := e) time) :
     (∃ (state : BeaconState preset fork) (total : Gwei) (voters : Finset ValidatorIndex),
       ((e.world n).state u).getPulledUpHeadState config head.root = .ok state ∧
       getTotalActiveBalance state = .ok total ∧
@@ -1129,7 +1385,7 @@ theorem Execution.honestTargetVotes_signed_of_checked_or_evidence {anchor : Stor
   rcases e.callRolloverRead_or_evidence sync slots admitted fits prompt votes anchored start
       anchorSlot anchorAtBoundary signed nonzero absent bounded parameters genesis pre heldEarly
       enough terminal ceiling scoreFits fit.seeds caller n head.root room weights supply
-      (fun _ => fit) with read | collision | historical
+      (fun _ => fit) zeroKey onChain with read | collision | historical
   · exact (e.honestTargetVotes_signed_of_checked slots retained registries fits prompt votes
       windows fit nonzero anchored anchorSlot anchorAtBoundary start caller upToDate atSlotStart
       headOk justified count targetOk originEpochOk descends nextOk firstOk beginOk beginLe covers
