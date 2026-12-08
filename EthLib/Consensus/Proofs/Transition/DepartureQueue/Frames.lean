@@ -462,7 +462,8 @@ private theorem epochStage_coverage {fork : Fork} {stage : EpochStage}
   case effectiveBalances =>
     exact ⟨effectiveBalances_coverage edge, registryLifecycle_processEffectiveBalanceUpdates edge⟩
   all_goals
-    have same := congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun⟩)
+    have same := congrArg (·.data) (edge.validators_eq
+      ⟨nofun, nofun, nofun, fun pq => absurd early (Nat.not_lt_of_le pq)⟩)
     exact ⟨.of_data same, .of_data same⟩
 
 /-- A registry update either preserves both queues or executes an ejection's exit call. -/
