@@ -148,6 +148,56 @@ private theorem applyTopUp_total {config : Config} {state : BeaconState preset f
       bound⟩
   · exact ⟨_, rfl, reserve⟩
 
+/-- A reserve top-up consumes at most one capped bid's allowance out of the remaining entries.
+
+The active total, and so the churn that it reads, is bounded by a given number. -/
+theorem applyTopUp_total_of_active {config : Config} {state : BeaconState preset fork}
+    {electra : .pectra ≤ fork} {index : ValidatorIndex} {first amount : UInt64} {n : Nat}
+    (pq : .pq ≤ fork) (quotient : config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT ≠ 0)
+    (within : state.RegistryWithinLimit) (summed : effectiveBalanceSum state < 2 ^ 64)
+    (idx : index.toNat < state.validators.data.size) (bal : index.toNat < state.balances.data.size)
+    (funded : state.balances.data[index.toNat].toNat + amount.toNat < 2 ^ 64)
+    {k : Nat} {R : Nat}
+    -- The active total of the registry is at most `R`.
+    (active : ∀ total, getTotalActiveBalance state = .ok total → total.toNat ≤ R)
+    (allowance : (getMaxEffectiveBalance preset state.validators.data[index.toNat]).toNat /
+      (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1 ≤ k)
+    (room : (max (state.earliestConsolidationEpoch electra) first).toNat + (n + 1) * k < 2 ^ 64)
+    (book :
+      let bid := min (roundToIncrement preset (state.balances.data[index.toNat] + amount))
+        (getMaxEffectiveBalance preset state.validators.data[index.toNat])
+      refillCandidate config.PQ_FORK_EPOCH state state.validators.data[index.toNat] →
+      (replacementTarget state.validators.data (getCurrentEpoch state) bid).isSome →
+      computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first ∧
+        bid.toNat + R / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat ≤ 2 ^ 64) :
+    ∃ after, applyTopUp config.PQ_FORK_EPOCH (getConsolidationChurnLimit config) state electra
+      index amount = .ok after ∧
+      (max (after.earliestConsolidationEpoch electra) first).toNat + n * k < 2 ^ 64 := by
+  rw [Nat.succ_mul] at room
+  apply applyTopUp_total pq quotient within summed idx bal funded (by omega)
+  dsimp only
+  intro candidate rate computed enabled target
+  obtain ⟨start, fits⟩ := book candidate target
+  obtain ⟨total, totalOk, _, _⟩ := getTotalActiveBalance_exists_ok within summed
+  have upper : total.toNat ≤ R := active total totalOk
+  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
+  simp only [getConsolidationChurnLimit, gloas, ↓reduceIte, totalOk, liftArith, divChecked,
+    quotient, Except.mapError, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at computed
+  subst rate
+  let bid := min (roundToIncrement preset (state.balances.data[index.toNat] + amount))
+      (getMaxEffectiveBalance preset state.validators.data[index.toNat])
+  have cap := UInt64.le_iff_toNat_le.mp (show bid ≤ _ from Std.min_le_right ..)
+  have enabledNat := UInt64.lt_iff_toNat_lt.mp enabled
+  have cost := (Nat.div_le_div_right (c := (roundToIncrement preset
+      (total / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)).toNat) cap).trans
+    (Nat.div_le_div_left (show preset.MIN_ACTIVATION_BALANCE.toNat + 1 ≤ _ by omega) (by omega))
+  have rateBound :=
+    Nat.div_le_div_right (c := config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat) upper
+  refine ⟨start, ?_, ?_⟩
+  · change _ + bid.toNat / _ + 1 + n * k < _; omega
+  · rw [toNat_roundToIncrement, UInt64.toNat_div]
+    exact (Nat.add_le_add_left ((Nat.sub_le ..).trans rateBound) _).trans fits
+
 /-- A reserve top-up consumes at most one capped bid's allowance out of the remaining entries. -/
 theorem applyTopUp_total_of_input {config : Config} {state : BeaconState preset fork}
     {electra : .pectra ≤ fork} {index : ValidatorIndex} {first amount : UInt64} {n : Nat}
@@ -169,32 +219,15 @@ theorem applyTopUp_total_of_input {config : Config} {state : BeaconState preset 
           config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat ≤ 2 ^ 64) :
     ∃ after, applyTopUp config.PQ_FORK_EPOCH (getConsolidationChurnLimit config) state electra
       index amount = .ok after ∧
-      (max (after.earliestConsolidationEpoch electra) first).toNat + n * k < 2 ^ 64 := by
-  rw [Nat.succ_mul] at room
-  apply applyTopUp_total pq quotient within summed idx bal funded (by omega)
-  dsimp only
-  intro candidate rate computed enabled target
-  obtain ⟨start, fits⟩ := book candidate target
-  obtain ⟨total, totalOk, _, floor⟩ := getTotalActiveBalance_exists_ok within summed
-  have upper : total.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-      (effectiveBalanceSum state) := by rcases floor with rfl | le <;> omega
-  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
-  simp only [getConsolidationChurnLimit, gloas, ↓reduceIte, totalOk, liftArith, divChecked,
-    quotient, Except.mapError, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at computed
-  subst rate
-  let bid := min (roundToIncrement preset (state.balances.data[index.toNat] + amount))
-      (getMaxEffectiveBalance preset state.validators.data[index.toNat])
-  have cap := UInt64.le_iff_toNat_le.mp (show bid ≤ _ from Std.min_le_right ..)
-  have enabledNat := UInt64.lt_iff_toNat_lt.mp enabled
-  have cost := (Nat.div_le_div_right (c := (roundToIncrement preset
-      (total / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)).toNat) cap).trans
-    (Nat.div_le_div_left (show preset.MIN_ACTIVATION_BALANCE.toNat + 1 ≤ _ by omega) (by omega))
-  have rateBound :=
-    Nat.div_le_div_right (c := config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat) upper
-  refine ⟨start, ?_, ?_⟩
-  · change _ + bid.toNat / _ + 1 + n * k < _; omega
-  · rw [toNat_roundToIncrement, UInt64.toNat_div]
-    exact (Nat.add_le_add_left ((Nat.sub_le ..).trans rateBound) _).trans fits
+      (max (after.earliestConsolidationEpoch electra) first).toNat + n * k < 2 ^ 64 :=
+  applyTopUp_total_of_active (R := max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+    (effectiveBalanceSum state)) pq quotient within summed idx bal funded
+    (fun total totalOk => by
+      obtain ⟨other, otherOk, _, floor⟩ := getTotalActiveBalance_exists_ok within summed
+      rw [totalOk] at otherOk
+      cases otherOk
+      rcases floor with rfl | le <;> omega)
+    allowance room book
 
 /-- Refill spends at most the sum of the selected entries' booking bounds.
 
