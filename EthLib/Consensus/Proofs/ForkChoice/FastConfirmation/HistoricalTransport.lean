@@ -2087,7 +2087,7 @@ public theorem receiver_fullMaximum_of_head_window {anchor : Store preset fork}
 
 The window needs no bound against the receiver's finalized checkpoint. -/
 public theorem receiver_fullMaximum_of_head_window_of_beforePq {anchor : Store preset fork}
-    (_beforePq : fork < .pq)
+    (beforePq : fork < .pq)
     (anchorStore : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchored : ∀ w ∈ J, e.start w = anchor)
     (sound : Invariant anchorState) (anchorSlot : anchorBlock.slot = anchorState.slot)
@@ -2120,8 +2120,10 @@ public theorem receiver_fullMaximum_of_head_window_of_beforePq {anchor : Store p
       first last = .ok maximum) :
     (∃ result, ((e.world k).state w).computeCommitteeWeightBetweenSlots head.root state
       first finish = .ok result) ∨
-    HonestCollision (e := e) time :=
-  receiver_fullMaximum_of_head_window anchorStore anchored sound anchorSlot boundary positive
+    HonestCollision (e := e) time := by
+  -- The general form needs no bound at any fork; `beforePq` stays for named callers.
+  have _ := beforePq
+  exact receiver_fullMaximum_of_head_window anchorStore anchored sound anchorSlot boundary positive
     ceiling registries absent caller receiver callerTime inTime finalizedRead parentOk parentSafe
     firstOk headOk cached lastOk windowOk nonempty read
 
@@ -2131,7 +2133,7 @@ end Models.Network
 
 The block's epoch needs no bound. -/
 public theorem Store.ForwardReachableWith.registered_of_shared_checkpoint_of_beforePq
-    (_beforePq : fork < .pq) {config : Config} {checks : SignatureChecks}
+    (beforePq : fork < .pq) {config : Config} {checks : SignatureChecks}
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
     {store : Store preset fork}
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
@@ -2153,8 +2155,10 @@ public theorem Store.ForwardReachableWith.registered_of_shared_checkpoint_of_bef
     {position : Nat} {validator : Validator}
     (registered : source.validators.data[position]? = some validator)
     (active : isActiveValidator validator (computeEpochAtSlot preset sourceBlock.slot) = true) :
-    position < cached.validators.data.size :=
-  reached.registered_of_shared_checkpoint anchorSlot anchorInvariant positive walk found startOk
-    bound baseFound advanced sourceWalk sourceBlockFound sourceFound finalized registered active
+    position < cached.validators.data.size := by
+  -- The general form needs no bound at any fork; `beforePq` stays for named callers.
+  have _ := beforePq
+  exact reached.registered_of_shared_checkpoint anchorSlot anchorInvariant positive walk found
+    startOk bound baseFound advanced sourceWalk sourceBlockFound sourceFound finalized registered active
 
 end EthLib.Consensus
