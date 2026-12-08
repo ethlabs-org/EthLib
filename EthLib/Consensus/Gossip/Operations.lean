@@ -87,12 +87,29 @@ def isSlashableIndex (state : BeaconState preset fork) (index : ValidatorIndex) 
   -- An index that names no validator is not slashable.
   | none => false
 
-/-- The checks of an attester slashing on its topic. -/
+/-- PQ: whether the two attestations of a slashing carry at most the signatures a block carries.
+
+Each attesting index has its own XMSS signature, so the count is the sum of the two index lists.
+
+This is the new REJECT of PQ `validate_attester_slashing_gossip` at spec [7375a227c].
+
+[7375a227c]: https://github.com/ethlabs-org/consensus-specs/blob/7375a227c76fa2525539797b29e61cf09c8181b7/specs/_features/pq/p2p-interface.md#modified-attester_slashing
+-/
+def attesterSlashingSignaturesFit (slashing : AttesterSlashing preset fork) : Bool :=
+  slashing.attestation1.attestingIndices.data.size + slashing.attestation2.attestingIndices.data.size
+    ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
+
+/-- The checks of an attester slashing on its topic.
+
+From PQ the first check rejects a slashing with more signatures than a block can carry. -/
 def validateAttesterSlashing (config : Config) (checks : SignatureChecks) (seen : Seen)
     (store : Store preset fork) (slashing : AttesterSlashing preset fork) :
     Except ForkChoiceError ValidationResult :=
   -- The validators that both attestations name.
   let slashable := slashableIndices slashing
+  -- From PQ, REJECT when both attestations together carry more signatures than a block can.
+  (rejectUnless (!decide (.pq ≤ fork) || attesterSlashingSignaturesFit slashing)
+    "too many attester slashing signatures").andThenM fun _ =>
   -- IGNORE unless one of them is not yet among the validators of valid attester slashings.
   (ignoreUnless (slashable.any (!seen.attesterSlashingIndices.contains ·))
     "all attester slashing indices already seen").andThenM fun _ =>
