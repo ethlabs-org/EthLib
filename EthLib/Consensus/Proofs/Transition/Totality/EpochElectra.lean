@@ -96,7 +96,7 @@ private theorem withdrawalMaxEffectiveBalance_le_drawCap (electra : .pectra ≤ 
 
 /-- From Electra, the pending deposit stage succeeds, at PQ with the PQ applicator.
 
-At PQ it takes a reserve of the consolidation cursor and a cap on compounding balances. -/
+At PQ it takes a reserve of the consolidation cursor and a bound on the larger cap. -/
 private theorem pendingDepositsStage_total {config : Config} {checks : SignatureChecks}
     (s : BeaconState preset fork) (electra : .pectra ≤ fork)
     (configPositive : config.DivisorsPositive)
@@ -110,21 +110,22 @@ private theorem pendingDepositsStage_total {config : Config} {checks : Signature
     (churned : (s.depositBalanceToConsume electra).toNat + depositChurnCap config fork < 2 ^ 64)
     (fits : (getCurrentEpoch s).toNat + 1 < 2 ^ 64)
     (finalized : s.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
-    (activationCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     -- The first activation epoch plus the withdrawability delay is below `2^64 - 1`.
     (exitRoom : (getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat +
       config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64 - 1)
-    -- From PQ, the consolidation cursor leaves one booking of the largest bid per deposit read.
+    -- From PQ, the consolidation cursor leaves one booking of the larger cap per deposit read.
     (reserve : ∀ pq : .pq ≤ fork, ∀ first,
       computeActivationExitEpoch preset (getCurrentEpoch s) = .ok first →
       (max (s.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first).toNat +
         preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
-          (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+          (max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat /
             (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) < 2 ^ 64)
-    -- From PQ, six times the cap of a compounding validator fits in 64 bits.
+    -- From PQ, six times the larger cap fits in 64 bits.
     --
     -- With `tripled` and `funded` that leaves room for a bid plus the churn a credit reads.
-    (cap : .pq ≤ fork → 6 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 64) :
+    (cap : .pq ≤ fork →
+      6 * max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat <
+        2 ^ 64) :
     ∃ deposited, action config checks .pendingDeposits s = .ok deposited ∧
       registryLoad deposited ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat ∧
       BalancesMatch deposited ∧ ParticipationMatches deposited ∧
@@ -146,7 +147,7 @@ private theorem pendingDepositsStage_total {config : Config} {checks : Signature
     obtain ⟨deposited, ok, loaded', matched', sized', scored', capped', frame, consolidations⟩ :=
       processPendingDepositsPq_total config checks s pq configPositive.churnGloas loaded matched
         sized scored capped (by omega) (by omega) churned fits finalized
-        configPositive.consolidationChurn (by omega) activationCap start (reserve pq first start)
+        configPositive.consolidationChurn (by omega) start (reserve pq first start)
         (by
           have six := cap pq
           have quotient := Nat.div_le_self (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat

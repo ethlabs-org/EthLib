@@ -52,17 +52,15 @@ theorem processPendingDepositsPq_total (config : Config) (checks : SignatureChec
     -- The current epoch plus the withdrawability delay must fit in 64 bits.
     (delay : (getCurrentEpoch state).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat <
       2 ^ 64)
-    -- The least balance to activate is at most the cap of a compounding validator.
-    (activationCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     -- The first epoch that an activation can take.
     {first : Epoch} (start : computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first)
-    -- The cursor leaves room for one booking of the largest bid per deposit read in an epoch.
+    -- The cursor leaves room for one booking of the larger cap per deposit read in an epoch.
     (reserve : (max (state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq))
       first).toNat + preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
-        (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) +
-          1) < 2 ^ 64)
-    -- The largest bid plus the consolidation churn that a credit can read must be at most `2^64`.
-    (room : preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+        (max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat /
+          (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) < 2 ^ 64)
+    -- The larger cap plus the consolidation churn that a credit can read must be at most `2^64`.
+    (room : max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat +
       max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
         (effectiveBalanceSum state + pendingDepositSum state) /
         config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat ≤ 2 ^ 64) :
@@ -104,17 +102,18 @@ theorem processPendingDepositsPq_total (config : Config) (checks : SignatureChec
       .ok (state.finalizedCheckpoint.epoch * preset.SLOTS_PER_EPOCH) := by
     simp [computeStartSlotAtEpoch, mulChecked_of_lt finalized, liftAccessor, liftArith,
       Except.mapError]
-  -- Every validator has a cap of at most the cap of a compounding validator.
+  -- Every validator has a cap of at most the larger of the two caps.
   have caps : ∀ validator, (getMaxEffectiveBalance preset validator).toNat ≤
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+      max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat := by
     intro validator
     unfold getMaxEffectiveBalance
     split
-    · exact Nat.le_refl _
-    · exact UInt64.le_iff_toNat_le.mp activationCap
+    · exact Nat.le_max_left _ _
+    · exact Nat.le_max_right _ _
   -- The pass reads at most the deposits per epoch, so the reserve covers each of their bookings.
   have read := Nat.mul_le_mul_right
-    (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1)
+    (max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat /
+      (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1)
     (Nat.min_le_right (state.pendingDeposits electra).data.toList.length
       preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat)
   obtain ⟨pass, passOk⟩ := passPendingDepositsPq_total checks state pq
