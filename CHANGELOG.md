@@ -2195,9 +2195,14 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, `rewardReads_congr` (`Consensus/Proofs/Transition/Totality/Supply.lean`) also takes the attester records of both states, after the registry.
+  From PQ the active set reads them, so the same registry, slot and flags no longer fix the total active balance or the participating indices.
 - In Lean, the supply bound of a block (`Consensus/Proofs/Transition/Totality/SupplyBlock.lean`) holds at every fork with PQ.
   `flags_proposerSlashing` takes a `ProposerSlashing fork`, `syncStart_same` takes `.altair ≤ fork ∧ fork < .pq`, the guard of the sync aggregate, and `RequestsStart` reads the voluntary exits of the body before PQ.
   The bounds themselves do not change: from PQ the attestations read the base reward of the curve, which is at most that of the total active balance.
+- In Lean, `blockPerIncrement` (`Consensus/Proofs/Transition/Totality/SupplyBlock.lean`) reads the base reward per increment at `getBaseRewardTotal config state`, the total that the attestations read, instead of at the total active balance.
+  Before PQ the two totals are equal, errors included; it is still zero before Altair and on a read error.
+  `blockPerIncrement`, `blockRewardCap` and `FlagsWithinActive` take the configuration, so the statements of `attestations_supply_le`, `processBlock_supply_le`, `processBlock_supply_le_cap`, `processBlock_supply_le_cap_of_requestsStart`, `processBlock_flagRewardWeight_le`, `processBlock_blockPerIncrement`, `blockPerIncrement_le`, `flagRewardWeight_le_flagWeightBound`, `blockRewardCap_le`, `FlagsWithinActive.of_active`, `FlagsWithinActive.of_flagsActive`, `advanceSlot_flagsKept`, `advanceSlot_flagsWithinActive`, `processBlock_supplyPotential_le` and `processBlock_exits` change with them.
 - In Lean, `processEpoch_exists_ok_of_run` (`Consensus/Proofs/Transition/Totality/RunStep.lean`) holds at every fork.
   From PQ it reads `processEpoch_total_of_pq`, and takes `quotients : config.PqQuotientsFit` (`Totality/Bound.lean`), `reserveFree` and `consolidationRoom`.
   `reserveFree` is temporary, until the run charges the reserve issuance.
