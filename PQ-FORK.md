@@ -1066,6 +1066,13 @@ These follow the executed spec and are unchanged before PQ.
 - [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7510672163).
 
 
+### Attester-record design: churn-free reserve exits
+
+At spec `ba251841b` a seatless reserve validator's exit skips the exit churn: `initiate_validator_exit` gives it `compute_activation_exit_epoch(current)`.
+Fast confirmation's departure-charge bounds (`card_big_charges_le`, `charges_le_queueWindow_pre`, `charge_amounts_le_queueWindow`, `budget_queues`) therefore hold only for queued charges, marked by a `queued` flag on `DepartureCharge`.
+A key that attests at the window's split can still leave the attesting set inside the window, by handover to a newcomer, and then exit churn-free; during non-finality the window is long enough for this.
+That handover is paid by the newcomer's consolidation-churn booking, which exceeds the displaced holder's effective balance, so `pinTerms` gains a handover term bounded by consolidation churn in the window, and the later churn-free exit removes no attesting stake ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7515178387)).
+
 ### DirectSafety branch replay at PQ
 
 These are Pari's bc0d changes in `Apriori/Branch`, posted in [7511780410](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7511780410).
