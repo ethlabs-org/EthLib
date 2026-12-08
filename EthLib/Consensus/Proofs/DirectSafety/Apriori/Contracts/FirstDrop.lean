@@ -159,7 +159,7 @@ private theorem floor_slot_before_update {g x m y : ForkedBeaconState preset}
   subst first
   have sites := step.balanceEvents_sites early holds caps.compounding replayed
   have slash := slot_delayed_slashing_nondebit pre ok caps early holds delay replayed
-    i v u initial middle unslashed short
+    i v u initial middle (shared.slashedActivated genesis caps delay) unslashed short
   obtain ⟨before, folded, nil, finish, debt, kept, used⟩ := FloorTrace.step_events step caps early
     holds replayed i u w middle final high
     (fun e member => (sites e member).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.trans endEpoch)
