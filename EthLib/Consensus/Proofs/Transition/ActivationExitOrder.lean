@@ -1551,12 +1551,9 @@ private theorem processEffectiveBalanceUpdates
   refine Consensus.processEffectiveBalanceUpdates_induction (Kept config state)
     (fun _ _ _ before ok => before.trans ?_) (refl state) ok
   simp only [updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨_, found, _, _, ok⟩ := ok
   -- From PQ the cap comes from the seat, which changes no epoch.
-  split at ok <;>
-  · simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure] at ok
-    obtain ⟨_, _, _, _, set⟩ := ok
-    exact setValidatorAt found set id id id (fun held => held)
+  obtain ⟨_, found, _, _, _, _, set⟩ := ok
+  exact setValidatorAt found set id id id (fun held => held)
 
 /-- Only three epoch stages change the validators, and each of them keeps the order.
 

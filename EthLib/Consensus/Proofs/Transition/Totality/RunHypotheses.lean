@@ -76,6 +76,10 @@ structure EpochDraws (config : Config) (checks : SignatureChecks)
           (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1) ∧
           -- From Gloas, that validator must also be unslashed.
           (.glamsterdam ≤ fork → validator.slashed = false) ∧
+          -- From PQ, a registration must name its position.
+          (∀ pq : .pq ≤ fork,
+            ∃ r ∈ (synced.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data,
+              synced.validators.data[r.validatorIndex.toNat]? = some validator) ∧
           validator.effectiveBalance.toNat = drawCap preset fork
   /-- From Gloas, in each slot of that epoch, a member of the beacon committees is at the cap. -/
   ptc : .glamsterdam ≤ fork → ∀ moved,
@@ -87,6 +91,12 @@ structure EpochDraws (config : Config) (checks : SignatureChecks)
         ∀ members, slotCommitteeMembers moved slot = .ok members →
           ∃ index ∈ members, ∃ validator, getValidator moved index = .ok validator ∧
             validator.effectiveBalance.toNat = drawCap preset fork
+  /-- From Gloas, the state that the payload committees read holds unique attester records.
+
+  Before PQ it holds none; from PQ, L1's `RecordsWellFormed.unique` gives it. -/
+  ptcUnique : .glamsterdam ≤ fork → ∀ moved,
+    run (action config checks) (readyStages ++ [.syncCommittees, .proposerLookahead]) state =
+        .ok moved → moved.AttesterRecordsUnique
 
 /-- The draws of the upgrade from the fork of a state stop at a validator at the cap. -/
 def UpgradeDraws (forked : ForkedBeaconState preset) : Prop :=
@@ -295,6 +305,25 @@ def StatesSized (config : Config) (checks : SignatureChecks) (forked : ForkedBea
   ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
     .glamsterdam ≤ reached.fork → Serialization.Ssz.SszType.Sized reached.state
 
+/-- Before PQ, an active validator of a bounded registry is attesting at its index. -/
+private theorem attestingWitness_of_lt {state : BeaconState preset fork} {epoch : Epoch}
+    {cap : Nat} (before : fork < .pq) (few : state.validators.data.size ≤ 2 ^ 40)
+    (full : ∃ validator ∈ state.validators.data,
+      isActiveValidatorAtFork fork validator epoch ∧ validator.effectiveBalance.toNat = cap) :
+    ∃ index validator, state.validators.data[index.toNat]? = some validator ∧
+      isAttestingAtFork state index validator epoch = true ∧
+      validator.effectiveBalance.toNat = cap := by
+  obtain ⟨validator, member, active, atCap⟩ := full
+  obtain ⟨position, inside, rfl⟩ := Array.getElem_of_mem member
+  have positionNat : (UInt64.ofNat position).toNat = position :=
+    UInt64.toNat_ofNat_of_lt' (by
+      have : UInt64.size = 2 ^ 64 := rfl
+      omega)
+  refine ⟨UInt64.ofNat position, _, ?_, ?_, atCap⟩
+  · rw [positionNat, Array.getElem?_eq_getElem inside]
+  · rw [isAttestingAtFork_of_lt before]
+    exact active
+
 /-- The draws of an epoch end when each meets a validator at the cap of its fork.
 
 The products of each draw fit in 64 bits. -/
@@ -302,11 +331,13 @@ theorem EpochDraws.drawsEnd {state : BeaconState preset fork} (fits : DrawFits p
     (draws : EpochDraws config checks state) : EpochDrawsEnd config checks state where
   keys := draws.keys
   sync during boundary ready ran capped few room :=
-    SyncDrawEnds.of_atCap fits capped (draws.sync during boundary ready ran) few room
+    SyncDrawEnds.of_atCap fits capped (BeaconState.attesterRecordsUnique_of_lt during.2 ready)
+      (attestingWitness_of_lt during.2 few (draws.sync during boundary ready ran)) few room
   proposers fulu synced ran capped few :=
     ProposersDrawEnd.of_atCap fits capped (draws.proposers fulu synced ran) few
   ptc gloas moved ran capped few room :=
     PtcDrawsEnd.of_atCap fits capped (draws.ptc gloas moved ran) few room
+      (draws.ptcUnique gloas moved ran)
 
 /-- The draws of an upgrade end when each meets a validator at the cap of its fork.
 
@@ -319,10 +350,9 @@ theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
   | phase0 =>
     obtain ⟨keys, full⟩ := draws
     -- Before PQ, activity at the fork is plain activity.
-    obtain ⟨validator, member, active, atCap⟩ := full
     exact ⟨keys, fun capped few room => SyncDrawEnds.of_atCap (fits _) capped
-      ⟨validator, member, (by rw [isActiveValidatorAtFork_before_pq (by decide)]; exact active),
-        atCap⟩ few room⟩
+      (BeaconState.attesterRecordsUnique_of_lt (by decide) pre)
+      (attestingWitness_of_lt (by decide) few full) few room⟩
   | pectra =>
     -- Before Gloas no candidate is dropped for being slashed.
     exact fun offset le capped few => ProposersDrawEnd.of_atCap (fits _) capped
@@ -331,7 +361,7 @@ theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
         -- Before PQ, activity at the fork is plain activity.
         exact ⟨validator, member,
           (by rw [isActiveValidatorAtFork_before_pq (by decide)]; exact active),
-          fun gloas => absurd gloas (by decide), atCap⟩)
+          fun gloas => absurd gloas (by decide), fun pq => absurd pq (by decide), atCap⟩)
       few
   | fusaka =>
     exact fun offset le capped few room =>
@@ -339,6 +369,7 @@ theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
       PtcDrawsEnd.of_atCap (fits _) capped (draws offset le) few (by
         have early : ¬ Fork.pq ≤ Fork.fusaka := by decide
         simpa [ptcSize, early] using room)
+        (BeaconState.attesterRecordsUnique_of_lt (by decide) pre)
   | glamsterdam => exact draws
   | _ => trivial
 
@@ -497,6 +528,7 @@ theorem runHypotheses_of_quiet {state : BeaconState preset .phase0} {count : Nat
     refine ⟨fun _ _ _ => ⟨fun altair => absurd altair (by decide : ¬ Fork.altair ≤ .phase0),
       fun during => absurd during.1 (by decide : ¬ Fork.altair ≤ .phase0),
       fun fulu => absurd fulu (by decide : ¬ Fork.fusaka ≤ .phase0),
+      fun gloas => absurd gloas (by decide : ¬ Fork.glamsterdam ≤ .phase0),
       fun gloas => absurd gloas (by decide : ¬ Fork.glamsterdam ≤ .phase0)⟩, ?_⟩
     intro advanced advancedOk upgrading passes due
     have slot : advanced.slot.toNat = ended.slot.toNat + 1 := advanceSlot_slot advancedOk

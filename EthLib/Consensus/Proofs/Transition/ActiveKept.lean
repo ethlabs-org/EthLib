@@ -1160,13 +1160,10 @@ private theorem exitsSame_processEffectiveBalanceUpdates
   refine processEffectiveBalanceUpdates_induction (ExitsSame state)
     (fun current _ next kept step => ?_)
     (fun _ w read => ⟨w, read, rfl⟩) computed
-  unfold updateEffectiveBalance at step
-  -- From PQ the cap is read from the state, and before it from the credentials.
-  by_cases pq : Fork.pq ≤ fork
-  all_goals
-    simp only [pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok, pure, Except.pure] at step
-    obtain ⟨_, found, _, _, _, _, _, _, set⟩ := step
-    exact kept.setValidatorAt found set rfl
+  -- The cap is pure, so the update reads the validator and the balance, then writes.
+  simp only [updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at step
+  obtain ⟨_, found, _, _, _, _, set⟩ := step
+  exact kept.setValidatorAt found set rfl
 
 private theorem blockKeeps_processEffectiveBalanceUpdates
     (computed : processEffectiveBalanceUpdates state = .ok after) : BlockKeeps state after :=
