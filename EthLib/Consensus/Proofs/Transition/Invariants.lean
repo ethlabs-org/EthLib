@@ -14,6 +14,8 @@ public import EthLib.Consensus.Proofs.Transition.Payload
 public import EthLib.Consensus.Proofs.Transition.Requests
 public import EthLib.Consensus.Proofs.Transition.StateTransition
 public import EthLib.Consensus.Proofs.Transition.SyncAggregate
+public import EthLib.Consensus.Proofs.Transition.MarksKept
+public import EthLib.Consensus.Proofs.Transition.AttesterRecordsEpoch
 import EthLib.Base.Proofs.FilterM
 
 /-!
@@ -2808,10 +2810,11 @@ theorem attesterRecords_operationsInput {engine : ExecutionEngine preset fork}
       obtain ⟨_, _, rest⟩ := processEth1Data_eq voted
       rw [← rest])
 
-private theorem records_processAttestation {attestation : Attestation preset fork}
+/-- An attestation keeps the attester records. -/
+theorem attesterRecords_processAttestation {attestation : Attestation preset fork}
     {parentSlot : Slot}
     (computed : processAttestation config checks state parentSlot attestation = .ok after) :
-    AttesterRecordsSame state after := by
+    after.attesterRecords = state.attesterRecords := by
   by_cases altair : Fork.altair ≤ fork
   · rw [processAttestation_of_altair altair] at computed
     obtain ⟨_, _, _, raised, raisedOk, written⟩ := processAttestationAltair_writes computed
@@ -2908,9 +2911,56 @@ theorem attesterRecords_processBlock {block : BeaconBlock preset fork}
     proposersOk
   have slashed := records_foldlM (fun _ _ _ ok => attesterRecords_processAttesterSlashing ok)
     slashingsOk
-  have attested := records_foldlM (fun _ _ _ ok => records_processAttestation ok) attestedOk
+  have attested := records_foldlM (fun _ _ _ ok => attesterRecords_processAttestation ok) attestedOk
   exact tail.trans (rest.trans (attested.trans (slashed.trans (proposed.trans
     (attesterRecords_operationsInput started)))))
+
+/-- The execution payload of a block keeps the marks. -/
+theorem marksKept_processBlockExecution {body : BeaconBlockBody preset fork}
+    {bellatrix : .bellatrix ≤ fork}
+    (computed : processBlockExecution config checks engine state body bellatrix = .ok after) :
+    MarksKept state after :=
+  processBlockExecution_of_writes MarksKept (MarksKept.refl _) (fun one two => one.trans two)
+    (fun withdrawn => processWithdrawals_of MarksKept (MarksKept.refl _)
+      (fun _ applied => applyExpectedWithdrawals_of MarksKept MarksKept.refl
+        (fun one two => one.trans two)
+        (fun ok => by
+          obtain ⟨_, ⟨_, _, rfl⟩ | ⟨-, lowered⟩⟩ := applyWithdrawal_cases ok
+          · exact MarksKept.of_data
+          · exact marksKept_decreaseBalance lowered)
+        (fun _ validators => MarksKept.of_data (congrArg (·.data) validators)) applied) withdrawn)
+    (fun _ _ => MarksKept.of_data) computed
+
+/-- A block keeps the marks. -/
+theorem marksKept_processBlock {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state block = .ok after) :
+    MarksKept state after := by
+  obtain ⟨_, last, started, operatedOk, -, synced⟩ := processBlock_operationsInput computed
+  have head := started.step_of MarksKept MarksKept.refl (fun one two => one.trans two)
+    (fun _ ok => marksKept_processParentExecutionPayload ok)
+    (fun ok => marksKept_processBlockHeader ok) (fun _ ok => marksKept_processBlockExecution ok)
+    (fun ok => marksKept_processRandao ok) (fun _ ok => marksKept_processEth1Data ok)
+  have tail : MarksKept last after := by
+    split at synced
+    · obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
+      exact MarksKept.of_data
+    · cases synced
+      exact MarksKept.refl _
+  exact head.trans <| (marksKept_processOperations operatedOk).trans tail
+
+/-- A block leaves no activated validator unactivated. -/
+theorem activationKept_processBlock {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state block = .ok after) :
+    ActivationKept state after := fun i v found =>
+  let ⟨w, read, same, _⟩ := marksKept_processBlock computed i v found
+  ⟨w, read, fun far => same ▸ far⟩
+
+/-- From PQ, a block keeps the records unique and following activation. -/
+theorem RecordsKept.of_processBlock {block : BeaconBlock preset fork} {pq : .pq ≤ fork}
+    (holds : RecordsKept state pq)
+    (computed : processBlock config checks engine state block = .ok after) :
+    RecordsKept after pq :=
+  holds.of_same (attesterRecords_processBlock computed) (activationKept_processBlock computed)
 
 /-! ## Relations through the steps of an epoch -/
 
@@ -3135,35 +3185,23 @@ theorem updateEffectiveBalance {index : Nat}
   obtain ⟨validator, found, balance, _, rest⟩ := computed
   -- The cap is aligned: the largest effective balance, or from PQ a frozen effective balance.
   have write {cap : Gwei}
-      (rest : (do
-        let effectiveBalance ← updatedEffectiveBalance preset cap balance validator.effectiveBalance
-        liftAccessor (state.setValidatorAt index { validator with effectiveBalance })) = .ok after)
+      (rest : ∃ a, updatedEffectiveBalance preset cap balance validator.effectiveBalance = .ok a ∧
+        state.setValidatorAt index { validator with effectiveBalance := a } = .ok after)
       (aligned : MaxEffectiveBalancesAligned preset → EffectiveBalancesAligned state →
         cap % preset.EFFECTIVE_BALANCE_INCREMENT = 0) : R state after := by
-    obtain ⟨_, updated, set⟩ := bind_ok_iff.mp rest
-    refine laws.setValidatorAt (liftAccessor_ok.mp set) found rfl rfl
+    obtain ⟨_, updated, set⟩ := rest
+    refine laws.setValidatorAt set found rfl rfl
       (fun ordered => ordered validator (mem_of_getValidatorAt found)) fun maxAligned holds => ?_
     exact updatedEffectiveBalance_aligned (aligned maxAligned holds)
       (holds validator (mem_of_getValidatorAt found)) updated
   split at rest
-  · obtain ⟨cap, capOk, rest⟩ := bind_ok_iff.mp rest
-    refine write rest fun maxAligned holds => ?_
-    have capOk := liftAccessor_ok.mp capOk
-    unfold getEffectiveBalanceCap at capOk
-    split at capOk
-    · rename_i w read
-      simp only [pure, Except.pure] at capOk
-      split at capOk
-      · cases capOk
-        exact holds w (Array.mem_of_getElem? read)
-      · cases capOk
-        unfold getMaxEffectiveBalance
-        split <;> first | exact maxAligned.2.2 | exact maxAligned.2.1
-    · simp [throw, throwThe, MonadExceptOf.throw] at capOk
-  · obtain ⟨cap, capOk, rest⟩ := bind_ok_iff.mp rest
-    simp only [pure, Except.pure, Except.ok.injEq] at capOk
-    subst capOk
-    exact write rest fun maxAligned _ => withdrawalMaxEffectiveBalance_aligned maxAligned validator
+  · refine write rest fun maxAligned holds => ?_
+    unfold effectiveBalanceCapOf
+    split
+    · exact holds validator (mem_of_getValidatorAt found)
+    · unfold getMaxEffectiveBalance
+      split <;> first | exact maxAligned.2.2 | exact maxAligned.2.1
+  · exact write rest fun maxAligned _ => withdrawalMaxEffectiveBalance_aligned maxAligned validator
 
 theorem processEffectiveBalanceUpdates
     (computed : Consensus.processEffectiveBalanceUpdates state = .ok after) : R state after := by
@@ -3182,6 +3220,50 @@ theorem processInactivityUpdates {altair : .altair ≤ fork}
   rw [processInactivityUpdates_frame computed]
   exact laws.inactivityScores _ _
 
+/-- From PQ the frozen raise writes one effective balance, a whole number of increments. -/
+theorem increaseFrozenEffectiveBalance {pq : .pq ≤ fork} {index : ValidatorIndex}
+    {amount : Gwei}
+    (computed : Consensus.increaseFrozenEffectiveBalance state pq index amount = .ok after) :
+    R state after := by
+  unfold Consensus.increaseFrozenEffectiveBalance at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  split at computed
+  · cases computed
+  rename_i validator found
+  split at computed
+  · cases computed
+    exact laws.refl _
+  split at computed
+  · cases computed
+    exact laws.refl _
+  split at computed
+  · cases computed
+  rename_i sum summed
+  refine laws.setValidator computed found rfl rfl
+    (fun ordered => ordered validator (mem_of_getValidator found)) fun maxAligned holds => ?_
+  -- The raise `e + a - a mod i` is whole when `e` is, and so is the largest effective balance.
+  have whole := holds validator (mem_of_getValidator found)
+  have cap : getMaxEffectiveBalance preset validator % preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
+    unfold getMaxEffectiveBalance
+    split <;> first | exact maxAligned.2.2 | exact maxAligned.2.1
+  rw [liftArith, mapError_ok_iff, addChecked_ok_iff] at summed
+  have added := summed.2
+  have raised : (sum - amount % preset.EFFECTIVE_BALANCE_INCREMENT) %
+      preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
+    apply UInt64.toNat_inj.mp
+    have wholeNat := congrArg UInt64.toNat whole
+    simp only [UInt64.toNat_mod, UInt64.toNat_ofNat, Nat.zero_mod] at wholeNat ⊢
+    have small : (amount % preset.EFFECTIVE_BALANCE_INCREMENT).toNat ≤ sum.toNat := by
+      rw [UInt64.toNat_mod, added]
+      exact Nat.le_trans (Nat.mod_le _ _) (Nat.le_add_left _ _)
+    rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr small), UInt64.toNat_mod, added,
+      Nat.add_sub_assoc (Nat.mod_le _ _)]
+    rw [Nat.add_mod, wholeNat, Nat.zero_add, Nat.mod_mod, Nat.sub_mod_eq_zero_of_mod_eq (by simp)]
+  simp only [UInt64.min_def]
+  split
+  · exact raised
+  · exact cap
+
 theorem passPendingConsolidations {nextEpoch : Epoch}
     {consolidations : List PendingConsolidation} {state : BeaconState preset fork}
     {result : BeaconState preset fork × Nat}
@@ -3189,7 +3271,8 @@ theorem passPendingConsolidations {nextEpoch : Epoch}
     R state result.1 :=
   (passPendingConsolidations_of R laws.refl laws.trans (fun _ => True)
     (fun _ _ _ lowered raised => laws.trans (laws.decreaseBalance lowered)
-      (laws.increaseBalance raised)) (fun _ _ => trivial) computed).2
+      (laws.increaseBalance raised)) (fun _ _ frozen => laws.increaseFrozenEffectiveBalance frozen)
+    (fun _ _ => trivial) computed).2
 
 theorem processPendingConsolidations {electra : .pectra ≤ fork}
     (computed : Consensus.processPendingConsolidations state electra = .ok after) :
@@ -3728,9 +3811,19 @@ structure Invariant (state : BeaconState preset fork) : Prop where
   partialWithdrawalsInside : PartialWithdrawalsInside state
   -- Each position of the registry fits a 64-bit validator index.
   registryIndexable : state.RegistryIndexable
+  -- From PQ, the attester records are unique and follow the activations of their validators.
+  records : ∀ pq, RecordsKept state pq
 
-theorem Frame.invariant (frame : Frame state after) (holds : Invariant state) :
-    Invariant after where
+/-- A frame keeps the current justified epoch at most the previous epoch. -/
+theorem Frame.justifiedSettled (frame : Frame state after) (settled : JustifiedSettled state) :
+    JustifiedSettled after := by
+  unfold JustifiedSettled getPreviousEpoch getCurrentEpoch at settled ⊢
+  rw [frame.currentJustified, frame.slot]
+  exact settled
+
+/-- A frame keeps the invariant, given the records after it. -/
+theorem Frame.invariant (frame : Frame state after) (holds : Invariant state)
+    (records : ∀ pq, RecordsKept after pq) : Invariant after where
   balancesMatch := frame.balancesMatch holds.balancesMatch
   exitsOrdered := frame.exitsOrdered holds.exitsOrdered
   ordered := by
@@ -3738,16 +3831,13 @@ theorem Frame.invariant (frame : Frame state after) (holds : Invariant state) :
     unfold CheckpointsOrdered at this ⊢
     rw [frame.finalized, frame.previousJustified, frame.currentJustified]
     exact this
-  settled := by
-    have := holds.settled
-    unfold JustifiedSettled getPreviousEpoch getCurrentEpoch at this ⊢
-    rw [frame.currentJustified, frame.slot]
-    exact this
+  settled := frame.justifiedSettled holds.settled
   aligned maxAligned := frame.aligned maxAligned (holds.aligned maxAligned)
   sweepStartInside := frame.sweepStartInside holds.sweepStartInside
   builderSweepStartInside := frame.builderSweepStartInside holds.builderSweepStartInside
   partialWithdrawalsInside := frame.partialWithdrawalsInside holds.partialWithdrawalsInside
   registryIndexable := frame.registryIndexable holds.registryIndexable
+  records := records
 
 /-- Justification and finalization keep the checkpoints in order, and the finalized epoch rises.
 
@@ -3888,9 +3978,12 @@ The next slot starts the next epoch, whose previous epoch is that one. -/
 theorem advanceSlot_invariant (holds : Invariant state)
     (computed : advanceSlot config checks state = .ok after) :
     Invariant after ∧ state.finalizedCheckpoint.epoch ≤ after.finalizedCheckpoint.epoch := by
+  have records := fun pq => RecordsKept.of_advanceSlot pq (holds.records pq)
+    holds.registryIndexable computed
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
   have cachedFrame := frame_processSlot run.cachedOk
-  have cachedHolds := cachedFrame.invariant holds
+  have cachedHolds := cachedFrame.invariant holds fun pq =>
+    (holds.records pq).of_processSlot run.cachedOk
   have stateEpoch := getCurrentEpoch_toNat state
   obtain ⟨boundary, epochedOk⟩ | ⟨notBoundary, same⟩ := epochIfLast_cases run.epochedOk
   · obtain ⟨_, balancesMatch, exitsOrdered, ordered, finalized, current⟩ :=
@@ -3904,7 +3997,7 @@ theorem advanceSlot_invariant (holds : Invariant state)
       processEpoch_partialWithdrawalsInside cachedHolds.partialWithdrawalsInside epochedOk
     have indexable := processEpoch_registryIndexable cachedHolds.registryIndexable epochedOk
     refine ⟨⟨balancesMatch, exitsOrdered, ordered, ?_, whole, inside, builderInside,
-      partialsInside, indexable⟩, ?_⟩
+      partialsInside, indexable, records⟩, ?_⟩
     · have current' := UInt64.le_iff_toNat_le.mp current
       rw [getCurrentEpoch_toNat, cachedFrame.slot] at current'
       unfold JustifiedSettled
@@ -3913,11 +4006,11 @@ theorem advanceSlot_invariant (holds : Invariant state)
       omega
     · rw [← cachedFrame.finalized]
       exact finalized
-  · rw [AdvanceSlotRun.result, same]
+  · rw [AdvanceSlotRun.result, same] at records ⊢
     have step := nextSlot_epoch_of_inside run.next_toNat notBoundary
     refine ⟨⟨cachedHolds.balancesMatch, cachedHolds.exitsOrdered, cachedHolds.ordered, ?_,
       cachedHolds.aligned, cachedHolds.sweepStartInside, cachedHolds.builderSweepStartInside,
-      cachedHolds.partialWithdrawalsInside, cachedHolds.registryIndexable⟩, ?_⟩
+      cachedHolds.partialWithdrawalsInside, cachedHolds.registryIndexable, records⟩, ?_⟩
     · have settled := UInt64.le_iff_toNat_le.mp holds.settled
       rw [getPreviousEpoch_toNat, getCurrentEpoch_toNat] at settled
       unfold JustifiedSettled
@@ -3983,7 +4076,8 @@ theorem stateTransition_invariant
   obtain ⟨run, rfl⟩ := stateTransition_steps computed
   obtain ⟨advancedHolds, finalized⟩ := processSlots_invariant holds run.advancedOk
   have frame := frame_processBlock run.processedOk
-  refine ⟨frame.invariant advancedHolds, ?_⟩
+  refine ⟨frame.invariant advancedHolds fun pq =>
+    (advancedHolds.records pq).of_processBlock run.processedOk, ?_⟩
   rw [frame.finalized]
   exact finalized
 

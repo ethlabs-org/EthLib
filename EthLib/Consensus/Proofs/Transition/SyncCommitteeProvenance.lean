@@ -507,13 +507,9 @@ private theorem processEffectiveBalanceUpdates
     SameSyncCommittees state after := by
   refine Consensus.processEffectiveBalanceUpdates_induction (SameSyncCommittees state)
     (fun _ _ _ before ok => before.trans ?_) (.refl state) ok
-  unfold updateEffectiveBalance at ok
-  -- From PQ the cap is read from the state, and before it from the credentials.
-  by_cases pq : Fork.pq ≤ fork
-  all_goals
-    simp only [pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok, pure, Except.pure] at ok
-    obtain ⟨_, _, _, _, _, _, _, _, set⟩ := ok
-    exact of_writes (writesRegistry_setValidatorAt set)
+  simp only [updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at ok
+  obtain ⟨_, _, _, _, _, _, set⟩ := ok
+  exact of_writes (writesRegistry_setValidatorAt set)
 
 /-- From PQ, raising the effective balance of a target without a seat writes only the registry. -/
 private theorem increaseFrozenEffectiveBalance {pq : .pq ≤ fork} {index : ValidatorIndex}

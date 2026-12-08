@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.Requests
+public import EthLib.Consensus.Proofs.Transition.Totality.Consolidations
 
 /-!
 # From PQ the pending consolidations can fail on the frozen raise
@@ -17,7 +18,8 @@ validator 0 to validator 1.
 both indices inside the registry, and a next epoch that fits), and that the step fails. The
 frozen raise of spec 42111688b adds the moved amount to the target's effective balance with a
 checked sum, which overflows. `frozen_raise_room` runs the same step with the target's effective
-balance at 32 ETH, and it succeeds.
+balance at 32 ETH, and it succeeds. `frozen_raise_changes_registry` shows that this step raises
+the target's effective balance from 32 to 33 ETH, so the pass does not keep the registry from PQ.
 -/
 
 namespace EthLib.Consensus.FrozenRaiseControl
@@ -136,5 +138,36 @@ theorem frozen_raise_room :
   ⟨_, rfl⟩
 
 #print axioms frozen_raise_room
+
+/-- From PQ the pass changes the registry: the unseated target of `q1` rises from 32 to 33 ETH.
+
+That refutes the registry equality of `processPendingConsolidations_fields` (and of
+`processPendingConsolidations_kept` before its restatement) from PQ. -/
+theorem frozen_raise_changes_registry :
+    ∃ after, processPendingConsolidations q1 (by decide) = .ok after ∧
+      q1.validators.data[1]?.map (·.effectiveBalance) = some 32000000000 ∧
+      after.validators.data[1]?.map (·.effectiveBalance) = some 33000000000 :=
+  ⟨_, rfl, rfl, rfl⟩
+
+#print axioms frozen_raise_changes_registry
+
+/-- From PQ the pass raises the sum of the effective balances: on `q1` it rises by 1 ETH.
+
+That refutes the equality of `processPendingConsolidations_effectiveSupply_eq` from PQ. -/
+theorem frozen_raise_effectiveSupply :
+    ∃ after, processPendingConsolidations q1 (by decide) = .ok after ∧
+      effectiveBalanceSum q1 = 33000000000 ∧ effectiveBalanceSum after = 34000000000 :=
+  ⟨_, rfl, rfl, rfl⟩
+
+#print axioms frozen_raise_effectiveSupply
+
+/-- On `q1` the pass moves 1 ETH, and the sum of the effective balances rises by exactly that:
+`passPendingConsolidations_effectiveBalanceSum_le` is attained. -/
+theorem frozen_raise_moved :
+    passMoved (getCurrentEpoch q1 + 1) q1 (q1.pendingConsolidations (by decide)).data.toList =
+      .ok 1000000000 :=
+  rfl
+
+#print axioms frozen_raise_moved
 
 end EthLib.Consensus.FrozenRaiseControl

@@ -230,4 +230,176 @@ theorem processPendingConsolidations_total (state : BeaconState preset fork)
     bind, Except.bind, passed]
   exact ⟨_, rfl⟩
 
+/-! ## The effective balances of a pass -/
+
+/-- The amounts that a pass over pending consolidations moves, replayed beside the pass.
+
+Each is `min(b, e)` of its source, read when the pass reaches that consolidation. A chain of
+consolidations can move one balance twice, and then counts it twice. -/
+def passMoved (nextEpoch : Epoch) (state : BeaconState preset fork) :
+    List PendingConsolidation → Except TransitionError Nat
+  | [] => pure 0
+  | consolidation :: rest => do
+    let source ← liftAccessor (getValidator state consolidation.sourceIndex)
+    if source.slashed then passMoved nextEpoch state rest
+    else if nextEpoch < source.withdrawableEpoch then pure 0
+    else
+      let balance ← liftAccessor (getBalance state consolidation.sourceIndex)
+      let moved := min balance source.effectiveBalance
+      let lowered ← liftAccessor (decreaseBalance state consolidation.sourceIndex moved)
+      let raised ← liftAccessor (increaseBalance lowered consolidation.targetIndex moved)
+      let stepped ← if pq : .pq ≤ fork then
+          liftAccessor (increaseFrozenEffectiveBalance raised pq consolidation.targetIndex moved)
+        else pure raised
+      return moved.toNat + (← passMoved nextEpoch stepped rest)
+
+private theorem sum_set_add' : ∀ {l : List Nat} {i : Nat}, i < l.length → ∀ x : Nat,
+    (l.set i x).sum + l[i]! = l.sum + x
+  | [], _, inside, _ => absurd inside (Nat.not_lt_zero _)
+  | a :: l, 0, _, x => by simp; omega
+  | a :: l, i + 1, inside, x => by
+    have := sum_set_add' (l := l) (i := i) (by simpa using inside) x
+    simp at this ⊢
+    omega
+
+/-- From PQ the frozen raise lifts the sum of the effective balances by at most its amount. -/
+private theorem increaseFrozen_effectiveBalanceSum_le {pq : .pq ≤ fork} {index : ValidatorIndex}
+    {amount : Gwei} {state after : BeaconState preset fork}
+    (computed : increaseFrozenEffectiveBalance state pq index amount = .ok after) :
+    effectiveBalanceSum after ≤ effectiveBalanceSum state + amount.toNat := by
+  unfold increaseFrozenEffectiveBalance at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  split at computed
+  · cases computed
+  rename_i v found
+  split at computed
+  · cases computed
+    omega
+  split at computed
+  · cases computed
+    omega
+  split at computed
+  · cases computed
+  rename_i sum summed
+  rw [liftArith, mapError_ok_iff, addChecked_ok_iff] at summed
+  obtain ⟨inside, rfl⟩ := setValidator_ok computed
+  have read := getValidator_eq_ok_iff.mp found
+  have stored : state.validators.data[index.toNat] = v := by
+    rw [Array.getElem?_eq_getElem inside] at read
+    exact Option.some.inj read
+  -- The new effective balance is at most the old one plus the amount.
+  have raisedLe : (min (sum - amount % preset.EFFECTIVE_BALANCE_INCREMENT)
+      (getMaxEffectiveBalance preset v)).toNat ≤ v.effectiveBalance.toNat + amount.toNat := by
+    have small : (amount % preset.EFFECTIVE_BALANCE_INCREMENT).toNat ≤ sum.toNat := by
+      rw [UInt64.toNat_mod, summed.2]
+      exact Nat.le_trans (Nat.mod_le _ _) (Nat.le_add_left _ _)
+    have below := UInt64.le_iff_toNat_le.mp
+      (Std.min_le_left (a := sum - amount % preset.EFFECTIVE_BALANCE_INCREMENT)
+        (b := getMaxEffectiveBalance preset v))
+    rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr small), summed.2] at below
+    omega
+  have changed := sum_set_add' (l := state.validators.data.toList.map (·.effectiveBalance.toNat))
+    (i := index.toNat) (by simpa using inside)
+    (min (sum - amount % preset.EFFECTIVE_BALANCE_INCREMENT) (getMaxEffectiveBalance preset v)).toNat
+  unfold effectiveBalanceSum BeaconState.putValidator
+  simp only [Serialization.Ssz.RootedForkList.data_set, Array.toList_set, List.map_set]
+  simp only [List.getElem!_eq_getElem?_getD, List.getElem?_map, Array.getElem?_toList,
+    Array.getElem?_eq_getElem inside, stored, Option.map_some, Option.getD_some] at changed
+  omega
+
+/-- A successful pass raises the sum of the effective balances by at most the amounts it moves.
+
+Before PQ it keeps the sum. From PQ each frozen raise of a target is at most the amount that its
+consolidation moves, read from its source at that step. -/
+theorem passPendingConsolidations_effectiveBalanceSum_le {nextEpoch : Epoch} :
+    ∀ {consolidations : List PendingConsolidation} {state : BeaconState preset fork}
+      {result : BeaconState preset fork × Nat},
+      passPendingConsolidations nextEpoch state consolidations = .ok result →
+      ∃ moved, passMoved nextEpoch state consolidations = .ok moved ∧
+        effectiveBalanceSum result.1 ≤ effectiveBalanceSum state + moved
+  | [], _, _, computed => by
+    simp only [passPendingConsolidations, pure, Except.pure, Except.ok.injEq] at computed
+    subst computed
+    exact ⟨0, rfl, Nat.le_add_right _ _⟩
+  | consolidation :: rest, state, result, computed => by
+    unfold passPendingConsolidations at computed
+    simp only [bind, Except.bind, pure, Except.pure] at computed
+    split at computed
+    · cases computed
+    rename_i source looked
+    split at computed
+    · rename_i slashed
+      split at computed
+      · cases computed
+      rename_i recur
+      cases computed
+      obtain ⟨moved, movedOk, bound⟩ := passPendingConsolidations_effectiveBalanceSum_le recur
+      refine ⟨moved, ?_, bound⟩
+      simp only [passMoved, looked, slashed, bind, Except.bind, ↓reduceIte, movedOk]
+    rename_i unslashed
+    split at computed
+    · rename_i waiting
+      cases computed
+      refine ⟨0, ?_, Nat.le_add_right _ _⟩
+      simp only [passMoved, looked, unslashed, waiting, bind, Except.bind, ↓reduceIte, pure,
+        Except.pure, Bool.false_eq_true]
+    rename_i ready
+    split at computed
+    · cases computed
+    rename_i balance found
+    split at computed
+    · cases computed
+    rename_i lowered loweredOk
+    split at computed
+    · cases computed
+    rename_i raised raisedOk
+    have same : effectiveBalanceSum raised = effectiveBalanceSum state := by
+      unfold effectiveBalanceSum
+      rw [increaseBalance_validators (liftAccessor_ok.mp raisedOk),
+        decreaseBalance_validators (liftAccessor_ok.mp loweredOk)]
+    -- From PQ the frozen raise of the target follows the credit.
+    obtain ⟨stepped, steppedOk, r, recur, rfl⟩ : ∃ stepped,
+        (if pq : .pq ≤ fork then liftAccessor (increaseFrozenEffectiveBalance raised pq
+          consolidation.targetIndex (min balance source.effectiveBalance)) else pure raised) =
+          .ok stepped ∧ ∃ r, passPendingConsolidations nextEpoch stepped rest = .ok r ∧
+          result = (r.1, r.2 + 1) := by
+      split at computed
+      · rename_i pq
+        split at computed
+        · cases computed
+        rename_i stepped steppedOk
+        split at computed
+        · cases computed
+        rename_i r recur
+        cases computed
+        exact ⟨stepped, by simp only [pq, ↓reduceDIte]; exact steppedOk, r, recur, rfl⟩
+      · rename_i early
+        split at computed
+        · cases computed
+        rename_i r recur
+        cases computed
+        exact ⟨raised, by simp only [early, ↓reduceDIte]; rfl, r, recur, rfl⟩
+    have raise : effectiveBalanceSum stepped ≤
+        effectiveBalanceSum raised + (min balance source.effectiveBalance).toNat := by
+      split at steppedOk
+      · exact increaseFrozen_effectiveBalanceSum_le (liftAccessor_ok.mp steppedOk)
+      · cases steppedOk
+        omega
+    obtain ⟨moved, movedOk, bound⟩ := passPendingConsolidations_effectiveBalanceSum_le recur
+    refine ⟨(min balance source.effectiveBalance).toNat + moved, ?_, by simp only; omega⟩
+    by_cases pq : .pq ≤ fork
+    · have frozen : liftAccessor (increaseFrozenEffectiveBalance raised pq
+          consolidation.targetIndex (min balance source.effectiveBalance)) = .ok stepped := by
+        simpa only [pq, ↓reduceDIte] using steppedOk
+      simp only [passMoved, looked, unslashed, ready, found, loweredOk, raisedOk, pq,
+        ↓reduceDIte, frozen, movedOk, bind, Except.bind, ↓reduceIte, pure, Except.pure,
+        Bool.false_eq_true]
+    · have kept : stepped = raised := by
+        simp only [pq, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at steppedOk
+        exact steppedOk.symm
+      subst kept
+      simp only [passMoved, looked, unslashed, ready, found, loweredOk, raisedOk, pq,
+        ↓reduceDIte, movedOk, bind, Except.bind, ↓reduceIte, pure, Except.pure,
+        Bool.false_eq_true]
+
 end EthLib.Consensus
