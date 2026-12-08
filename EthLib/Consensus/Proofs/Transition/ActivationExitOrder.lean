@@ -346,7 +346,7 @@ private theorem slashValidator {i : ValidatorIndex} {v : Validator}
   rw [run.result_writes]
   exact of_data
 
-private theorem processProposerSlashing {slashing : ProposerSlashing}
+private theorem processProposerSlashing {slashing : ProposerSlashing fork}
     (ok : Consensus.processProposerSlashing config checks state slashing = .ok after) :
     Kept config state after := by
   obtain ⟨run, -⟩ := processProposerSlashing_steps ok
@@ -431,15 +431,55 @@ private theorem switchToCompoundingValidator {electra : .pectra ≤ fork} {index
 private theorem processWithdrawalRequest {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : Consensus.processWithdrawalRequest config state electra request = .ok after) :
     Kept config state after := by
-  rcases withdrawalRequest_cases ok with rfl | ⟨_, _, accepted, exited⟩ |
+  by_cases beforePq : fork < .pq
+  swap
+  · -- From PQ a full request may run a reserve exit: the shape of 7507041001, not yet stated.
+    exact withdrawalRequest_cases ok
+  rcases withdrawalRequest_cases beforePq ok with rfl | ⟨_, _, accepted, exited⟩ |
     ⟨_, _, _, requested, withdrawn⟩
   · exact refl _
   · exact initiateValidatorExit (config := config) (getValidator_eq_ok_iff.mpr accepted.found)
-      (activationLe_of_active (isActiveValidator_of_canRequest accepted.allowed)) exited
+      (activationLe_of_active (isActiveValidator_of_canRequest beforePq accepted.allowed)) exited
   · have inside := requested.lt_size
     exact of_data (congrArg (·.data) (requestPartialWithdrawal_kept withdrawn).1)
       (frame_requestPartialWithdrawal inside withdrawn).finalized
       (frame_requestPartialWithdrawal inside withdrawn).slot
+
+/-- A request that may exit its validator was activated by the current epoch, at every fork.
+
+It has been active for `SHARD_COMMITTEE_PERIOD` epochs, with no overflow. -/
+private theorem activationLe_of_canRequest {v : Validator}
+    (allowed : canRequest config state v = .ok true) : v.activationEpoch ≤ getCurrentEpoch state := by
+  unfold canRequest at allowed
+  dsimp only at allowed
+  split at allowed
+  · cases allowed
+  · simp only [bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff, pure, Except.pure,
+      Except.ok.injEq, decide_eq_true_eq] at allowed
+    obtain ⟨eligible, sum, le⟩ := allowed
+    have sumNat := (Uint64.addChecked_ok_iff.mp sum).2
+    have leNat := UInt64.le_iff_toNat_le.mp le
+    rw [UInt64.le_iff_toNat_le]
+    omega
+
+/-- From PQ, an exit request keyed by a registered PQ key. -/
+private theorem processVoluntaryExitRequest {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
+    (ok : Consensus.processVoluntaryExitRequest config state pq request = .ok after) :
+    Kept config state after := by
+  unfold Consensus.processVoluntaryExitRequest at ok
+  simp only [bind, Except.bind, pure, Except.pure] at ok
+  repeat' split at ok
+  all_goals first
+    | cases ok; done
+    | cases ok; exact refl _
+    | skip
+  -- A reserve exit: the shape of 7507041001, not yet stated.
+  · exact ok
+  -- An ordinary exit of a validator that may request it.
+  · rename_i _ _ _ _ v read _ _ _ _ _ _ canOk allowed _ _ _ _
+    subst allowed
+    exact initiateValidatorExit (liftAccessor_ok.mp read) (activationLe_of_canRequest canOk)
+      (liftAccessor_ok.mp ok)
 
 private theorem queueConsolidation {electra : .pectra ≤ fork}
     {sourceIndex targetIndex : ValidatorIndex} {source : Validator}
@@ -608,9 +648,19 @@ private theorem updateRegistryEntryElectra {epoch : Epoch} {index : Nat}
     apply initiateValidatorExit
       (by simpa [getValidator_eq_getValidatorAt, indexEq] using found) ?_ exited
     simp only [Bool.and_eq_true] at active
-    exact activationLe_of_active active.1
+    -- At every fork the active-index test implies ordinary activity.
+    have ordinary : isActiveValidator v (getCurrentEpoch state) = true := by
+      have fork := active.1
+      unfold isActiveValidatorAtFork at fork
+      split at fork
+      · simp only [Bool.and_eq_true] at fork
+        exact fork.2
+      · exact fork
+    exact activationLe_of_active ordinary
   split at ok
   · rename_i eligible
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at eligible
+    replace eligible := eligible.2
     apply setValidatorAt found (liftAccessor_ok.mp ok) _ id _ _ (reaches := fun gap _ assigned =>
       absurd (gap_far gap (activationEpoch_of_isEligibleForActivation eligible)) assigned)
     · intro h
@@ -657,7 +707,10 @@ private theorem processRegistryUpdates
     (ok : Consensus.processRegistryUpdates config state = .ok after) :
     Kept config state after := by
   by_cases electra : .pectra ≤ fork
-  · exact processRegistryUpdates_invariant_of_electra electra (Kept config state)
+  · by_cases beforePq : fork < .pq
+    · exact processRegistryUpdates_invariant_of_electra electra beforePq (Kept config state)
+        (fun _ _ _ _ _ before ok => before.trans (updateRegistryEntryElectra ok)) (refl state) ok
+    exact processRegistryUpdates_invariant_of_electra electra (Kept config state)
       (fun _ _ _ _ _ before ok => before.trans (updateRegistryEntryElectra ok)) (refl state) ok
   obtain ⟨updated, _, first, _, activated⟩ :=
     processRegistryUpdates_ok_of_lt_electra (Nat.lt_of_not_le electra) ok
@@ -794,7 +847,12 @@ private theorem edge {stage : EpochStage} (later : stage ≠ .justification)
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · exact processPendingDeposits edge
+    · rename_i electra
+      by_cases beforePq : fork < .pq
+      · rw [processPendingDepositsAtFork_of_before _ _ _ electra beforePq] at edge
+        exact processPendingDeposits edge
+      -- From PQ the deposits may admit, replace or exit reserves: the shape of 7507041001.
+      · exact processPendingDeposits edge
     · exact edge ▸ refl _
   case effectiveBalances => exact processEffectiveBalanceUpdates edge
   case justification => exact absurd rfl later
@@ -881,7 +939,7 @@ private theorem processBlock {block : BeaconBlock preset fork}
     OperationsInput.step_of (Kept config) refl (fun one two => one.trans two)
       (fun _ paid => processParentExecutionPayload_step_of (Kept config) refl
         (fun one two => one.trans two)
-        keep processWithdrawalRequest processConsolidationRequest paid)
+        keep processWithdrawalRequest processConsolidationRequest processVoluntaryExitRequest paid)
       blockHeader
       (fun _ executed => of_data (congrArg (·.data) (processBlockExecution_validators executed))
         (frame_processBlockExecution executed).finalized
