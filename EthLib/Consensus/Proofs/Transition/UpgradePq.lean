@@ -173,7 +173,8 @@ The draw reads the registry, the mixes and the slot, which the upgrade has set, 
 -/
 theorem upgradeToPq_proposerLookahead {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
-    initializeProposerLookahead post = .ok (post.proposerLookahead (by decide)) := by
+    initializeProposerLookahead config.PQ_FORK_EPOCH post =
+      .ok (post.proposerLookahead (by decide)) := by
   unfold upgradeToPq at ok
   rw [bind_ok_iff] at ok
   obtain ⟨validators, -, ok⟩ := ok
