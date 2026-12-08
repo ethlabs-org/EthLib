@@ -137,6 +137,13 @@ theorem payloadInputsLaws : EpochFrameBaseLaws (@PayloadInputs preset fork) wher
   addValidatorToRegistry added _ := payloadInputs_addValidatorToRegistry added
   pendingDeposits _ _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+/-- The inputs of a payload satisfy the laws of the PQ writes of a pending deposit.
+
+Booking consolidation churn and registering a deposit identity write none of them. -/
+theorem payloadInputsPqDepositLaws : PqDepositLaws (@PayloadInputs preset fork) where
+  bookConsolidation _ _ _ _ _ _ _ _ _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  registerDepositIdentity _ _ _ _ _ _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
 /-- A fold whose every step keeps the inputs of a payload keeps them. -/
 theorem PayloadInputs.foldlM {α ε : Type}
     {step : BeaconState preset fork → α → Except ε (BeaconState preset fork)}
@@ -180,7 +187,8 @@ theorem EpochStage.Edge.payloadInputs {config : Config} {checks : SignatureCheck
     · first
         | exact payloadInputsLaws.processInactivityUpdates edge
         | exact payloadInputsLaws.processEth1DataReset edge
-        | exact payloadInputsLaws.processPendingDepositsAtFork edge
+        | exact payloadInputsLaws.processPendingDepositsAtFork
+            (fun _ => payloadInputsPqDepositLaws) edge
         | exact payloadInputsLaws.processPendingConsolidations edge
         | exact payloadInputsLaws.processSyncCommitteeUpdates edge
         | exact payloadInputsLaws.processPtcWindow edge
@@ -593,8 +601,7 @@ theorem processBlock_gloas_ok (gloas : .glamsterdam ≤ fork) {block : BeaconBlo
   rw [executed] at revealedOk
   exact ⟨run.parented, run.headed, execution.withdrawn, execution.result, run.revealed, run.voted,
     operated, _, run.parentedOk gloas, run.headedOk, execution.withdrawnOk _,
-    execution.bidOk gloas, revealedOk, run.votedOk, run.votedSkipped, operatedOk, syncedOk.1,
-    syncedOk.2⟩
+    execution.bidOk gloas, revealedOk, run.votedOk, run.votedSkipped, operatedOk, synced⟩
 
 /-- From Gloas, a block runs its parent, header, withdrawal and bid steps in that order.
 
@@ -622,7 +629,9 @@ theorem processBlock_steps (gloas : .glamsterdam ≤ fork) {block : BeaconBlock 
   have syncInputs : PayloadInputs operated after := by
     split at synced
     · exact payloadInputsLaws.processSyncAggregate synced
-    · cases synced; exact .refl _
+    · simp only [pure, Except.pure, Except.ok.injEq] at synced
+      subst synced
+      exact .refl _
   have rest := voting.trans <| (payloadInputs_processOperations operatedOk).trans syncInputs
   exact ⟨parented, headed, withdrawn, bidded, _, parentOk, headedOk, withdrawnOk, biddedOk,
     rest.slot.trans randao.slot, rest.latestBlockHeader.trans randao.latestBlockHeader,
@@ -636,7 +645,7 @@ theorem processBlock_operations (gloas : .glamsterdam ≤ fork) {block : BeaconB
     (computed : processBlock config checks engine state block = .ok after) :
     ∃ voted operated, processOperations config checks voted block.body
       state.latestBlockHeader.slot = .ok operated := by
-  obtain ⟨-, -, -, -, -, voted, operated, -, -, -, -, -, -, -, -, operatedOk, -, -⟩ :=
+  obtain ⟨-, -, -, -, -, voted, operated, -, -, -, -, -, -, -, -, operatedOk, -⟩ :=
     processBlock_gloas_ok gloas computed
   exact ⟨voted, operated, operatedOk⟩
 
