@@ -362,15 +362,10 @@ theorem Step.slashed_activated {a b : ForkedBeaconState preset} (step : Step con
         by_cases unset : v.exitEpoch = FAR_FUTURE_EPOCH
         -- A step can assign an exit only to a key already activated by its starting epoch.
         · rcases chain.exit_assigned_activated electra found later unset set with
-            done | ⟨_, _, _, _, rest⟩ | ⟨pq, _⟩
+            done | ⟨pq, _⟩
           · exact done
           · -- A step into PQ is not a step before Gloas.
-            have forks := congrArg (·.fork) rest.2.2.2.2.1
-            simp only at forks
             have before : fork < .glamsterdam := early
-            rw [forks] at before
-            exact absurd before (by decide)
-          · have before : fork < .glamsterdam := early
             exact absurd (Nat.lt_of_le_of_lt pq before) (by decide)
         -- A key that has begun to exit at the start is activated there, by the hypothesis.
         · exact exited v found unset

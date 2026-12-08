@@ -2148,7 +2148,7 @@ private theorem CapStep.slash {f : Fork} {s t : BeaconState preset f}
     (CapStep.setValidator found (by exact UInt64.le_refl _) (by exact id) set
       (unqueued := fun assigned => ⟨assigned, fun _ held => by
         unfold PqUnqueuedExit at held ⊢
-        exact held.imp (fun both => absurd both.1 activated) id⟩)
+        exact held.imp (fun far => absurd far activated) id⟩)
       (fun slashed _ => Bool.noConfusion (slashed.symm.trans unslashed))
       (fun delay _ _ => ⟨assigned delay, .inl <| by
         have sum := Base.Uint64.addChecked_ok_iff.mp summed
@@ -2528,7 +2528,7 @@ private theorem CapStep.registryEntry {f : Fork} {s t : BeaconState preset f}
       rwa [same.2] at compound⟩)
     (unqueued := fun assigned => ⟨records.2.1 ▸ assigned, fun _ held => by
       unfold PqUnqueuedExit at held ⊢
-      rwa [epoch, records.2.1, records.2.2]⟩)
+      rwa [epoch, records.2.1]⟩)
   have funded (activation : preset.MAX_EFFECTIVE_BALANCE ≤ preset.MIN_ACTIVATION_BALANCE)
       (held : UnassignedEligibleBalance s) : UnassignedEligibleBalance marked := by
     apply held.setValidatorAt found set
@@ -2789,7 +2789,7 @@ private theorem toCapStepR {f : Fork} {s t : BeaconState preset f} (pq : .pq ≤
     have act : u.activationEpoch = v.activationEpoch := act.resolve_right assigned
     refine ⟨exit ▸ assigned, fun _ held => ?_⟩
     unfold PqUnqueuedExit at held ⊢
-    rw [act, exit, withdrawable]
+    rw [act, exit]
     exact held
 
 /-- From PQ, a booking of an activation writes the churn and that validator's two epochs. -/
@@ -3507,9 +3507,9 @@ private theorem CapStepR.reserveExit {f : Fork} {s t : BeaconState preset f}
     -- (#2 7507041001, 7507727653).
     refine CapStep.setValidator found (by exact UInt64.le_refl _) (by exact id) set
       (kept := fun flag assigned =>
-        ⟨flag, nextAssigned assigned, .inr ⟨pq, .inl ⟨reserve.1, rfl⟩⟩⟩)
-      (retired := ?_) (frozen := fun _ => ⟨.inr ⟨pq, .inl ⟨reserve.1, rfl⟩⟩, id⟩)
-      (unqueued := fun assigned => ⟨nextAssigned assigned, fun _ _ => .inl ⟨reserve.1, rfl⟩⟩)
+        ⟨flag, nextAssigned assigned, .inr ⟨pq, .inl reserve.1⟩⟩)
+      (retired := ?_) (frozen := fun _ => ⟨.inr ⟨pq, .inl reserve.1⟩, id⟩)
+      (unqueued := fun assigned => ⟨nextAssigned assigned, fun _ _ => .inl reserve.1⟩)
     intro passed
     exact absurd (UInt64.lt_of_lt_of_le reserve.2 passed) (UInt64.lt_irrefl _)
   · intro held
