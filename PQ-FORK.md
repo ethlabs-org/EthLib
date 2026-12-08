@@ -1066,11 +1066,10 @@ These follow the executed spec and are unchanged before PQ.
 - [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7510672163).
 
 
-### Attester-record design: churn-free reserve exits
+### Attester-record design: reserve exits are charged
 
-At spec `ba251841b` a seatless reserve validator's exit skips the exit churn: `initiate_validator_exit` gives it `compute_activation_exit_epoch(current)`.
-Fast confirmation's departure-charge bounds (`card_big_charges_le`, `charges_le_queueWindow_pre`, `charge_amounts_le_queueWindow`, `budget_queues`) therefore hold only for queued charges, marked by a `queued` flag on `DepartureCharge`.
-No key in the voter set V, which attests at the pulled state's epochs, has a counted churn-free charge: such a charge is called at least `MAX_SEED_LOOKAHEAD` epochs before the pulled epoch, when the key is not attesting, and once its exit is set no new attester record can be written. So the old budgets cover V without a new term. These bounds are stated only before Gloas today; the PQ step follows the upstream Gloas lift ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7515213075)).
+At spec `f4264c2c4` a reserve validator's exits and partial withdrawals go through exit churn like an attesting validator's, and its consolidations through consolidation churn, although it casts no votes.
+This is conservative for the weak subjectivity period, so the exit-queue facts and the departure-charge bounds keep their pre-PQ form with no split; an earlier spec head that let seatless reserve exits skip the churn was reverted by fradamt ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7517365756)).
 
 ### Attester record bounds
 
