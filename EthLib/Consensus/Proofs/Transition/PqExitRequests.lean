@@ -2,14 +2,11 @@ module
 
 public import EthLib.Consensus.Proofs.Frames
 public import EthLib.Consensus.Proofs.Transition.PqRegistrations
-import EthLib.Consensus.Proofs.Transition.PqReserveExit
 
 /-!
 # Proofs: the exit requests of PQ
 
 From PQ, an exit request of a parent payload writes at most the fields of the registry.
-
-It sits apart from the registration requests, so their proofs need not import the fast exit.
 -/
 
 @[expose] public section
@@ -25,10 +22,8 @@ theorem writesRegistry_processVoluntaryExitRequest {config : Config} {pq : .pq �
     {request : VoluntaryExitRequest}
     (computed : processVoluntaryExitRequest config state pq request = .ok after) :
     WritesRegistry state after := by
-  obtain rfl | ⟨_, reserve⟩ | ⟨_, initiated⟩ := processVoluntaryExitRequest_cases computed
+  obtain rfl | ⟨_, initiated⟩ := processVoluntaryExitRequest_cases computed
   · exact .refl _
-  · obtain ⟨_, _, -, -, set⟩ := PqDeposits.initiateReserveExit_success reserve
-    exact writesRegistry_setValidator set
   · exact writesRegistry_initiateValidatorExit initiated
 
 end EthLib.Consensus

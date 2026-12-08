@@ -294,7 +294,8 @@ theorem updateEffectiveBalance_aligned {index : Nat}
   have old := holds _ (mem_of_getValidatorAt found)
   refine updatedEffectiveBalance_aligned ?_ old updated
   split
-  · unfold PqDeposits.effectiveBalanceCap
+  · -- From PQ the cap is the effective balance of the validator, or its maximum.
+    unfold effectiveBalanceCapOf
     split
     · exact old
     · unfold getMaxEffectiveBalance
@@ -689,33 +690,91 @@ theorem sameSizes_updateRegistryEntryElectra {config : Config} {activationEpoch 
   · simp only [pure, Except.pure, Except.ok.injEq] at computed
     exact computed ▸ SameSizes.refl _
 
-/-- At PQ, the registry pass precedes the refill, using churn from the updated state. -/
+/-- From PQ, the registry updates prune the attester records, then run the pass over the
+validators with the activation epoch 0, then the seat updates, then the exits of the unseated
+entrants. -/
 theorem processRegistryUpdates_ok_of_pq {config : Config} (pq : .pq ≤ fork)
     (computed : processRegistryUpdates config state = .ok after) :
-    ∃ updated churn,
-      (List.range state.validators.data.size).foldlM (updateRegistryEntryElectra config 0) state =
-        .ok updated ∧ getConsolidationChurnLimit config updated = .ok churn ∧
-      PqDeposits.refill config churn updated (Nat.le_trans (by decide) pq) = .ok after := by
+    ∃ pruned updated seated,
+      pruneAttesterRecords state pq = .ok pruned ∧
+      (List.range pruned.validators.data.size).foldlM (updateRegistryEntryElectra config 0)
+        pruned = .ok updated ∧
+      processSeatUpdates config updated pq = .ok seated ∧
+      exitUnseatedEntrants config seated = .ok after := by
   simp only [processRegistryUpdates, pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok] at computed
-  obtain ⟨updated, pass, churn, limit, refill⟩ := computed
-  exact ⟨updated, churn, pass, limit, refill⟩
+  obtain ⟨pruned, prunedOk, updated, pass, seated, seatedOk, exited⟩ := computed
+  exact ⟨pruned, updated, seated, prunedOk, pass, seatedOk, exited⟩
 
-private theorem sameSizes_refill {config : Config} {churn : Gwei} {electra : .pectra ≤ fork}
-    (ok : PqDeposits.refill config churn state electra = .ok after) : SameSizes state after := by
-  unfold PqDeposits.refill at ok
-  split at ok
-  · cases ok
-    exact SameSizes.refl _
-  apply foldlM_ok_rel SameSizes SameSizes.refl SameSizes.trans _ ok
-  intro s entry next step
-  rcases entry with ⟨v, i⟩
-  simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
-  obtain ⟨_, _, ⟨_, _⟩, scheduled, rfl⟩ := step
-  simp only [PqDeposits.moveToActiveValidator, bind_ok_iff, pure, Except.pure, Except.ok.injEq,
-    Prod.mk.injEq] at scheduled
-  obtain ⟨_, _, _, _, _, _, _, set, rfl, _⟩ := scheduled
-  have sizes := sameSizes_setValidator set
-  exact ⟨sizes.1, sizes.2⟩
+/-- From PQ, a move to the attesting set keeps the sizes. -/
+private theorem sameSizes_moveToAttestingSet {config : Config} {pq : .pq ≤ fork}
+    {index : ValidatorIndex} {effectiveBalance : Gwei} {epoch : Epoch}
+    (computed : moveToAttestingSet config state pq index effectiveBalance = .ok (after, epoch)) :
+    SameSizes state after := by
+  unfold moveToAttestingSet at computed
+  obtain ⟨⟨churned, _⟩, churnOk, rest⟩ := bind_ok_iff.mp computed
+  -- The booking writes only the churn fields.
+  obtain ⟨_, sameValidators, sameBalances⟩ := computeConsolidationEpochAndUpdateChurn_earliest churnOk
+  have first : SameSizes state churned := ⟨by rw [sameValidators], by rw [sameBalances]⟩
+  obtain ⟨_, _, rest⟩ := bind_ok_iff.mp rest
+  split at rest
+  · obtain ⟨_, set, done⟩ := bind_ok_iff.mp rest
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at done
+    obtain ⟨rfl, _⟩ := done
+    have written := sameSizes_setValidator set
+    exact ⟨written.1.trans first.1, written.2.trans first.2⟩
+  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at rest
+    obtain ⟨rfl, _⟩ := rest
+    exact first.trans ⟨rfl, rfl⟩
+
+/-- From PQ, a replacement in the attesting set keeps the sizes. -/
+private theorem sameSizes_replaceAttestingValidator {config : Config} {pq : .pq ≤ fork}
+    {replaced index : ValidatorIndex} {effectiveBalance : Gwei}
+    (computed : replaceAttestingValidator config state pq replaced index effectiveBalance =
+      .ok after) : SameSizes state after := by
+  unfold replaceAttestingValidator at computed
+  obtain ⟨⟨moved, _⟩, movedOk, rest⟩ := bind_ok_iff.mp computed
+  have first := sameSizes_moveToAttestingSet movedOk
+  dsimp only at rest
+  split at rest
+  · split at rest
+    · simp only [pure, Except.pure, Except.ok.injEq] at rest
+      subst rest
+      exact first.trans ⟨rfl, rfl⟩
+    · cases rest
+  · cases rest
+
+/-- From PQ, the seat updates keep the sizes. -/
+private theorem sameSizes_processSeatUpdates {config : Config} {pq : .pq ≤ fork}
+    (computed : processSeatUpdates config state pq = .ok after) : SameSizes state after := by
+  unfold processSeatUpdates at computed
+  obtain ⟨_, _, computed⟩ := bind_ok_iff.mp computed
+  split at computed
+  · cases computed
+    exact .refl _
+  obtain ⟨_, _, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨seated, seatedOk, replacedOk⟩ := bind_ok_iff.mp computed
+  have moves := foldlM_ok_rel SameSizes SameSizes.refl SameSizes.trans (fun _ _ _ step => by
+      obtain ⟨_, _, step⟩ := bind_ok_iff.mp step
+      obtain ⟨⟨_, _⟩, moved, done⟩ := bind_ok_iff.mp step
+      simp only [pure, Except.pure, Except.ok.injEq] at done
+      subst done
+      exact sameSizes_moveToAttestingSet moved) seatedOk
+  have replaces := foldlM_ok_rel SameSizes SameSizes.refl SameSizes.trans (fun _ _ _ step => by
+      obtain ⟨_, _, step⟩ := bind_ok_iff.mp step
+      exact sameSizes_replaceAttestingValidator step) replacedOk
+  exact moves.trans replaces
+
+/-- From PQ, the exits of the unseated entrants keep the sizes. -/
+private theorem sameSizes_exitUnseatedEntrants {config : Config}
+    (computed : exitUnseatedEntrants config state = .ok after) : SameSizes state after := by
+  unfold exitUnseatedEntrants at computed
+  refine foldlM_ok_rel SameSizes SameSizes.refl SameSizes.trans (fun _ _ _ step => ?_) computed
+  obtain ⟨_, _, step⟩ := bind_ok_iff.mp step
+  split at step
+  · obtain ⟨_, _, set⟩ := bind_ok_iff.mp step
+    exact sameSizes_setValidatorAt set
+  · cases step
+    exact .refl _
 
 /-- From Electra until PQ, the registry updates are a pass over the validators.
 
@@ -753,10 +812,17 @@ theorem processRegistryUpdates_invariant_of_electra {config : Config} (electra :
 theorem sameSizes_processRegistryUpdates {config : Config}
     (computed : processRegistryUpdates config state = .ok after) : SameSizes state after := by
   by_cases pq : .pq ≤ fork
-  · obtain ⟨_, _, pass, _, refill⟩ := processRegistryUpdates_ok_of_pq pq computed
+  · -- From PQ the records are pruned, then the pass runs, then the seats and the exits.
+    simp only [processRegistryUpdates, pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok] at computed
+    obtain ⟨_, pruned, _, pass, _, seated, exited⟩ := computed
+    unfold pruneAttesterRecords at pruned
+    obtain ⟨_, _, pruned⟩ := bind_ok_iff.mp pruned
+    simp only [pure, Except.pure, Except.ok.injEq] at pruned
+    subst pruned
     have first := foldlM_ok_rel SameSizes SameSizes.refl SameSizes.trans
       (fun _ _ _ step => sameSizes_updateRegistryEntryElectra step) pass
-    exact first.trans (sameSizes_refill refill)
+    exact ((SameSizes.trans ⟨rfl, rfl⟩ first).trans (sameSizes_processSeatUpdates seated)).trans
+      (sameSizes_exitUnseatedEntrants exited)
   by_cases electra : .pectra ≤ fork
   · exact processRegistryUpdates_invariant_of_electra electra (Nat.lt_of_not_le pq)
       (SameSizes state)
@@ -1762,16 +1828,37 @@ theorem Hysteresis.of_data {other : Fork} {next : BeaconState preset other}
     rw [balances] at read
     exact holds.down position validator balance found read
 
-/-- Both bands at one position, using the cap applied by the effective-balance update. -/
+/-- Both bands at one position, using the cap applied by the effective-balance update.
+
+From PQ that cap is `effectiveBalanceCapOf` on the validator at the position. -/
 def UpdateHysteresisAt (state : BeaconState preset fork) (position : Nat) : Prop :=
   ∀ (validator : Validator) (balance : Gwei),
     state.validators.data[position]? = some validator →
     state.balances.data[position]? = some balance →
-    (validator.effectiveBalance < (if .pq ≤ fork then
-        PqDeposits.effectiveBalanceCap preset validator
+    (validator.effectiveBalance < (if pq : .pq ≤ fork then
+        effectiveBalanceCapOf state pq position.toUInt64 validator
       else withdrawalMaxEffectiveBalance preset fork validator) →
       balance.toNat ≤ validator.effectiveBalance.toNat + preset.upwardBand) ∧
     validator.effectiveBalance.toNat ≤ balance.toNat + preset.downwardBand
+
+/-- From PQ, a write of an effective balance keeps every seat, since it keeps the records, the
+slot and every exit epoch. -/
+private theorem hasSeat_putEffective {pq : .pq ≤ fork} {index : Nat}
+    (inside : index < state.validators.data.size) {validator : Validator}
+    (at_ : state.validators.data[index] = validator) (effectiveBalance : Gwei)
+    (i : ValidatorIndex) :
+    hasSeat (state.putValidator index inside { validator with effectiveBalance }) pq i =
+      hasSeat state pq i := by
+  have records : getAttesterRecord? (state.putValidator index inside
+      { validator with effectiveBalance }) pq i = getAttesterRecord? state pq i := rfl
+  unfold hasSeat
+  rw [records]
+  simp only [BeaconState.putValidator, RootedForkList.data_set, Array.getElem?_set]
+  by_cases same : index = i.toNat
+  · rw [ite_eq_left_of_eq_true _ _ (eq_true same), ← same, Array.getElem?_eq_getElem inside, at_]
+    cases getAttesterRecord? state pq i <;> rfl
+  · rw [ite_eq_right_of_eq_false _ _ (eq_false same)]
+    rfl
 
 /-- The update of one effective balance puts it within the bands of its balance.
 
@@ -1785,6 +1872,18 @@ private theorem updateEffectiveBalance_hysteresisAt (bands : preset.IncrementWit
   obtain ⟨validator, found, balance, read, effectiveBalance, updated, set⟩ := computed
   obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
   have read := getBalanceAt_eq_ok_iff.mp read
+  have at_ : state.validators.data[index] = validator := by
+    have := getValidatorAt_eq_ok_iff.mp found
+    rw [Array.getElem?_eq_getElem inside] at this
+    exact Option.some.inj this
+  -- From PQ the write keeps every seat, so the cap of each validator is the same after it.
+  have capSame : ∀ (pq : .pq ≤ fork) i w, effectiveBalanceCapOf (state.putValidator index inside
+      { validator with effectiveBalance := effectiveBalance }) pq i w =
+      effectiveBalanceCapOf state pq i w := by
+    intro pq i w
+    unfold effectiveBalanceCapOf
+    rw [hasSeat_putEffective inside at_]
+    rfl
   -- The updated position holds the new effective balance and the balance it was computed from.
   have fresh : UpdateHysteresisAt (state.putValidator index inside
       { validator with effectiveBalance := effectiveBalance }) index := by
@@ -1797,13 +1896,23 @@ private theorem updateEffectiveBalance_hysteresisAt (bands : preset.IncrementWit
     rcases updatedEffectiveBalance_band bands updated with within | capped
     · exact within
     · by_cases pq : .pq ≤ fork
-      · simp only [pq, ↓reduceIte, PqDeposits.effectiveBalanceCap] at below capped
-        split at capped <;> rename_i guard
-        · rw [ite_eq_left (by exact guard)] at below
+      · simp only [pq, ↓reduceDIte, capSame] at below capped
+        unfold effectiveBalanceCapOf at below capped
+        -- The write changes neither the activity nor the largest effective balance.
+        have active : isActiveValidator { validator with effectiveBalance := effectiveBalance } =
+            isActiveValidator validator := rfl
+        have largest : getMaxEffectiveBalance preset
+            { validator with effectiveBalance := effectiveBalance } =
+            getMaxEffectiveBalance preset validator := rfl
+        rw [active, largest] at below
+        -- An active validator without a seat is capped at its own effective balance.
+        by_cases guard : (isActiveValidator validator (getCurrentEpoch state) &&
+            !hasSeat state pq index.toUInt64) = true
+        · simp only [guard, ↓reduceIte] at below
           exact absurd below (UInt64.lt_irrefl _)
-        · rw [ite_eq_right (by exact guard)] at below
+        · simp only [guard, Bool.false_eq_true, ↓reduceIte] at below capped
           exact absurd capped (UInt64.not_le.mpr below)
-      · simp only [pq, ↓reduceIte] at below capped
+      · simp only [pq, ↓reduceDIte] at below capped
         exact absurd capped (UInt64.not_le.mpr below)
   refine ⟨fresh, fun position holds => ?_⟩
   by_cases same : index = position
@@ -1812,7 +1921,13 @@ private theorem updateEffectiveBalance_hysteresisAt (bands : preset.IncrementWit
   · intro written current seen kept
     simp only [BeaconState.putValidator, RootedForkList.data_set, Array.getElem?_set, same,
       ↓reduceIte] at seen kept
-    exact holds written current seen kept
+    obtain ⟨up, down⟩ := holds written current seen kept
+    refine ⟨fun below => up ?_, down⟩
+    by_cases pq : .pq ≤ fork
+    · simp only [pq, ↓reduceDIte, capSame] at below ⊢
+      exact below
+    · simp only [pq, ↓reduceDIte] at below ⊢
+      exact below
 
 /-- The update establishes the bands at every position using that fork's update cap. -/
 theorem processEffectiveBalanceUpdates_updateHysteresisAt (bands : preset.IncrementWithinUpwardBand)
@@ -1837,7 +1952,7 @@ theorem processEffectiveBalanceUpdates_updateHysteresisAt (bands : preset.Increm
 theorem hysteresis_of_updateHysteresisAt (early : fork < .pq)
     (holds : ∀ i, UpdateHysteresisAt state i) : Hysteresis state := by
   have within := holds
-  simp only [UpdateHysteresisAt, show ¬Fork.pq ≤ fork from Nat.not_le_of_lt early, ↓reduceIte]
+  simp only [UpdateHysteresisAt, show ¬Fork.pq ≤ fork from Nat.not_le_of_lt early, ↓reduceDIte]
     at within
   exact ⟨fun position validator balance found read =>
       (within position validator balance found read).1,

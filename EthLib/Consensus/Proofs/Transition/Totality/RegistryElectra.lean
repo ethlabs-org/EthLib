@@ -491,6 +491,8 @@ private theorem updateRegistryEntryElectra_kept {config : Config} {electra : .pe
     refine ⟨after, ?_, later, grown, afterKept, potential, others⟩
     simp only [updateRegistryEntryElectra, liftAccessor, found, eligible, eject, liftArith,
       converted, exited, Except.mapError, bind, Except.bind, Bool.false_eq_true, ↓reduceIte]
+  -- The ejection test reads plain activity, as `simp` unfolds it in the goal.
+  simp only [isActiveValidatorAtFork] at eject
   by_cases ready : decide (fork < .pq) && isEligibleForActivation state validator
   · let changed := { validator with activationEpoch }
     refine ⟨state.putValidator index inside changed, ?_, bound, Nat.le_refl _,

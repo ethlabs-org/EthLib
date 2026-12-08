@@ -207,15 +207,19 @@ private theorem getBaseRewardPerIncrement_eq
       divChecked, nonzero, ite_false, Except.mapError]
   exact ⟨_, computed, toNat_getBaseRewardPerIncrement computed⟩
 
-/-- Two states with the same registry, slot and flags have the same reads of the rewards.
+/-- Two states with the same registry, records, slot and flags have the same reads of the rewards.
 
 These are the total active balance, the total balance of indices and the participating indices.
+
+From PQ the active set reads the attester records.
 
 The previous epoch is the same too.
 
 From Altair, they read the flags of both recent epochs. -/
 theorem rewardReads_congr {other : BeaconState preset fork}
-    (validators : other.validators = state.validators) (slot : other.slot = state.slot)
+    (validators : other.validators = state.validators)
+    (records : ∀ pq : .pq ≤ fork, other.attesterRecords pq = state.attesterRecords pq)
+    (slot : other.slot = state.slot)
     (previous : other.previousEpochParticipation = state.previousEpochParticipation)
     (current : other.currentEpochParticipation = state.currentEpochParticipation) :
     getTotalActiveBalance other = getTotalActiveBalance state ∧
@@ -223,13 +227,21 @@ theorem rewardReads_congr {other : BeaconState preset fork}
       (∀ altair flagIndex epoch, getUnslashedParticipatingIndices other altair flagIndex epoch =
         getUnslashedParticipatingIndices state altair flagIndex epoch) ∧
       getPreviousEpoch other = getPreviousEpoch state := by
+  -- The active set at every epoch is the same.
+  have active : ∀ epoch, getActiveValidatorIndices other epoch =
+      getActiveValidatorIndices state epoch := by
+    intro epoch
+    by_cases pq : Fork.pq ≤ fork
+    · simp only [getActiveValidatorIndices, pq, ↓reduceDIte, getAttesterIndices,
+        isAttestingValidator, getAttesterRecord?, records pq, validators]
+    · simp only [getActiveValidatorIndices, pq, ↓reduceDIte, validators]
   refine ⟨?_, fun indices => ?_, fun altair flagIndex epoch => ?_, ?_⟩
   · simp only [getTotalActiveBalance, getActiveValidatorIndicesChecked, getTotalBalance,
-      getCurrentEpoch, validators, slot]
+      getCurrentEpoch, validators, slot, active]
     rfl
   · simp only [getTotalBalance, validators]
   · simp only [getUnslashedParticipatingIndices, getActiveValidatorIndicesChecked, getValidator,
-      getPreviousEpoch, getCurrentEpoch, validators, slot, previous, current]
+      getPreviousEpoch, getCurrentEpoch, validators, slot, previous, current, active]
     rfl
   · simp only [getPreviousEpoch, getCurrentEpoch, slot]
 
@@ -421,9 +433,16 @@ theorem measure_le_of_head {config : Config} {checks : SignatureChecks}
       read scored = read justified := by
     rw [scoredFrame]
     exact same _
-  -- So the rewards read the registry, the slot and the flags of the state before the epoch.
+  have records1 : ∀ pq : .pq ≤ fork, justified.attesterRecords pq = state.attesterRecords pq := by
+    obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok justifiedEq
+    · exact fun _ => rfl
+    · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+      exact fun _ => by rw [← rest]
+  -- So the rewards read the registry, records, slot and flags of the state before the epoch.
   obtain ⟨activeSame, totalSame, indicesSame, previousSame⟩ := rewardReads_congr
-    ((field _ fun _ => rfl).trans validators1) ((field _ fun _ => rfl).trans slot1)
+    ((field _ fun _ => rfl).trans validators1)
+    (fun pq => (field (·.attesterRecords pq) fun _ => rfl).trans (records1 pq))
+    ((field _ fun _ => rfl).trans slot1)
     ((field _ fun _ => rfl).trans previous1) ((field _ fun _ => rfl).trans current1)
   obtain ⟨perIncrement, per, perValue⟩ := getBaseRewardPerIncrement_eq increment perIncrement
     (le_getTotalBalance (getTotalActiveBalance_ok active))
@@ -528,18 +547,35 @@ theorem processPendingDeposits_effectiveSupply_le {config : Config} {checks : Si
   simp only [pendingAmount, List.map_append, List.sum_append_nat] at amounts raised ⊢
   omega
 
-/-- From Electra, the pending consolidations keep the sum of the effective balances.
+/-- From Electra, the pending consolidations keep the sum of the pending deposits.
 
-They also keep the sum of the pending deposits.
-
-They move balances, and only the next update of the effective balances reads them. -/
+Before PQ they also keep the sum of the effective balances: they move balances, and only the next
+update of the effective balances reads them. From PQ they raise the effective balance of a target
+without a seat (spec 42111688b) by at most the amount its consolidation moves, so that sum rises
+by at most the amounts that the pass moves. -/
 theorem processPendingConsolidations_effectiveSupply_eq {electra : .pectra ≤ fork}
     (computed : processPendingConsolidations state electra = .ok after) :
-    effectiveBalanceSum after = effectiveBalanceSum state ∧
+    ((fork < .pq → effectiveBalanceSum after = effectiveBalanceSum state) ∧
+      (.pq ≤ fork → ∃ moved, passMoved (getCurrentEpoch state + 1) state
+          (state.pendingConsolidations electra).data.toList = .ok moved ∧
+        effectiveBalanceSum after ≤ effectiveBalanceSum state + moved)) ∧
       pendingDepositSum after = pendingDepositSum state := by
-  obtain ⟨validators, -, -, -, pending, -⟩ := processPendingConsolidations_fields computed
-  exact ⟨by unfold effectiveBalanceSum; rw [validators],
+  obtain ⟨registry, -, -, -, pending, -⟩ := processPendingConsolidations_fields computed
+  refine ⟨⟨fun early => by unfold effectiveBalanceSum; rw [registry.1 early], fun _ => ?_⟩,
     pendingDepositSum_eq_of_pendingDeposits pending⟩
+  simp only [processPendingConsolidations, bind, Except.bind, pure, Except.pure] at computed
+  split at computed
+  · cases computed
+  rename_i nextEpoch next
+  split at computed
+  · cases computed
+  rename_i passed
+  cases computed
+  -- The next epoch that the step computes is the wrapping sum, since the step succeeds.
+  have added := liftAccessor_ok.mp next
+  rw [liftArith, mapError_ok_iff, addChecked_ok_iff] at added
+  obtain rfl := UInt64.toNat_inj.mp (added.2.trans (toNat_add_of_lt added.1).symm)
+  exact passPendingConsolidations_effectiveBalanceSum_le passed
 
 /-- From Altair, an epoch raises the supply by at most the issuance and the reserve issuance.
 

@@ -1105,34 +1105,53 @@ private theorem balanceSum_registerDepositIdentity (s : BeaconState preset fork)
     balanceSum (PqDepositIdentity.registerDepositIdentity s heze index deposit) = balanceSum s :=
   rfl
 
-/-- From PQ, a replacement books churn and writes validators, and keeps the balances. -/
-private theorem balanceSum_replaceSmallest {s t : BeaconState preset fork}
-    {electra : .pectra ≤ fork} {index : ValidatorIndex} {perEpoch amount forkEpoch : UInt64}
-    {path : PqDeposits.Admission} {won : Bool}
-    (run : PqDeposits.replaceSmallest perEpoch s electra index amount path forkEpoch =
+/-- From PQ, a move to the attesting set books churn and writes records and validators, and
+keeps the balances. -/
+private theorem balanceSum_moveToAttestingSet {s t : BeaconState preset fork} {pq : .pq ≤ fork}
+    {index : ValidatorIndex} {effectiveBalance : Gwei} {epoch : Epoch}
+    (run : moveToAttestingSet config s pq index effectiveBalance = .ok (t, epoch)) :
+    balanceSum t = balanceSum s := by
+  unfold moveToAttestingSet at run
+  obtain ⟨⟨mid, _⟩, booked, run⟩ := bind_ok_iff.mp run
+  have first : balanceSum mid = balanceSum s := by
+    unfold balanceSum
+    rw [(computeConsolidationEpochAndUpdateChurn_earliest booked).2.2]
+  dsimp only at run
+  obtain ⟨_, _, run⟩ := bind_ok_iff.mp run
+  split at run
+  · obtain ⟨_, set, run⟩ := bind_ok_iff.mp run
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
+    obtain ⟨rfl, _⟩ := run
+    exact (balanceSum_setValidator set).trans first
+  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
+    obtain ⟨rfl, _⟩ := run
+    exact first
+
+/-- From PQ, a replacement of the smallest attesting validator keeps the balances. -/
+private theorem balanceSum_replaceSmallest {s t : BeaconState preset fork} {pq : .pq ≤ fork}
+    {index : ValidatorIndex} {effectiveBalance : Gwei} {won : Bool}
+    (run : replaceSmallestAttestingValidator config s pq index effectiveBalance =
       .ok (t, won)) : balanceSum t = balanceSum s := by
-  unfold PqDeposits.replaceSmallest at run
+  unfold replaceSmallestAttestingValidator at run
+  obtain ⟨_, _, run⟩ := bind_ok_iff.mp run
   split at run
   · cases run; rfl
+  obtain ⟨_, _, run⟩ := bind_ok_iff.mp run
   split at run
-  · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
-    obtain ⟨⟨mid, _⟩, booked, _, set, rfl, _⟩ := run
-    rw [balanceSum_setValidatorAt set]
-    unfold PqDeposits.schedule at booked
-    obtain ⟨⟨moved, _⟩, moveOk, booked⟩ := bind_ok_iff.mp booked
-    have first : balanceSum moved = balanceSum s := by
-      simp only [PqDeposits.moveToActiveValidator, bind_ok_iff, pure, Except.pure,
-        Except.ok.injEq, Prod.mk.injEq] at moveOk
-      obtain ⟨_, _, ⟨_, _⟩, _, _, _, _, written, rfl, rfl⟩ := moveOk
-      -- The booking writes only the churn fields before the write of the validator.
-      exact (balanceSum_setValidator written).trans rfl
-    cases path with
-    | fromReserve => cases booked; exact first
-    | newValidator =>
-      simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
-        Prod.mk.injEq] at booked
-      obtain ⟨_, _, _, _, _, marked, rfl, rfl⟩ := booked
-      rw [balanceSum_setValidator marked, first]
+  · split at run
+    · cases run; rfl
+    obtain ⟨replaced, replace, run⟩ := bind_ok_iff.mp run
+    cases run
+    unfold replaceAttestingValidator at replace
+    obtain ⟨⟨moved, _⟩, moveOk, replace⟩ := bind_ok_iff.mp replace
+    dsimp only at replace
+    split at replace
+    · split at replace
+      · simp only [pure, Except.pure, Except.ok.injEq] at replace
+        subst replace
+        rw [← balanceSum_moveToAttestingSet moveOk]; rfl
+      · cases replace
+    · cases replace
   · cases run; rfl
 
 /-- From PQ, a pending deposit raises the balances by at most its amount. -/
@@ -1145,16 +1164,15 @@ theorem balanceSum_applyPendingDepositPq_le {pq : .pq ≤ fork} {deposit : Pendi
   · -- A top-up credits the amount, then may book a seat, which writes no balance.
     simp only [bind_ok_iff, liftAccessor_ok] at computed
     obtain ⟨_, _, top⟩ := computed
-    unfold PqDeposits.applyTopUp at top
+    unfold applyTopUp at top
     obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp top
     have one := balanceSum_increaseBalance credit
-    obtain ⟨_, _, rest⟩ := bind_ok_iff.mp rest
-    dsimp only at rest
     split at rest
-    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
-      obtain ⟨_, _, _, _, ⟨_, _⟩, replace, rfl⟩ := rest
+    · obtain ⟨_, _, rest⟩ := bind_ok_iff.mp rest
+      obtain ⟨⟨_, _⟩, replace, rest⟩ := bind_ok_iff.mp rest
+      simp only [pure, Except.pure, Except.ok.injEq] at rest
+      subst rest
       have kept := balanceSum_replaceSmallest replace
-      dsimp only at kept ⊢
       omega
     · cases rest
       exact Nat.le_of_eq one
@@ -1162,7 +1180,7 @@ theorem balanceSum_applyPendingDepositPq_le {pq : .pq ≤ fork} {deposit : Pendi
   cases creates
   · cases rest
     exact Nat.le_add_right _ _
-  -- A new key adds its validator with the amount, then books a seat or starts its exit.
+  -- A new key adds its validator with the amount, then registers its key or starts its exit.
   simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
   obtain ⟨index, _, added, add, v, _, branch⟩ := rest
   have one := balanceSum_addValidatorToRegistry_le add
@@ -1177,16 +1195,11 @@ theorem balanceSum_applyPendingDepositPq_le {pq : .pq ≤ fork} {deposit : Pendi
     rw [balanceSum_setValidator set]
     exact one
   split at branch
-  · simp only [bind_ok_iff, liftAccessor_ok] at branch
-    obtain ⟨_, _, ⟨_, won⟩, replace, finish⟩ := branch
-    cases won
-    · exact refund finish
-    cases finish
+  · simp only [pure, Except.pure, Except.ok.injEq] at branch
+    subst branch
     -- The registration of the key writes no balance.
-    have kept := balanceSum_replaceSmallest replace
     rw [balanceSum_registerDepositIdentity]
-    dsimp only at kept ⊢
-    omega
+    exact one
   · exact refund branch
 
 /-- A deposit waits when its slot is after `finalizedSlot`.
