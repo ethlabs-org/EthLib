@@ -423,9 +423,6 @@ private theorem updateEffectiveBalance_read {f : Fork} {s t : BeaconState preset
     simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set]
   · simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set, Ne.symm same, same]
 
-/-- A validator with only its effective balance cleared, to compare the other fields. -/
-private def withoutEffective (v : Validator) : Validator := { v with effectiveBalance := 0 }
-
 /-- The update of the effective balances keeps every other field of each validator. -/
 private theorem effectiveUpdates_others {f : Fork} {s t : BeaconState preset f}
     (ok : processEffectiveBalanceUpdates s = .ok t) (i : ℕ) :
@@ -484,7 +481,7 @@ private theorem pendingBalances_validators {f : Fork} {s t : BeaconState preset 
   · rename_i electra
     obtain ⟨deposited, depositedOk, consolidatedOk⟩ := bind_ok_iff.mp ok
     rw [processPendingDepositsAtFork_of_before _ _ _ electra early] at depositedOk
-    rw [(processPendingConsolidations_kept consolidatedOk).1]
+    rw [(processPendingConsolidations_kept consolidatedOk).1.1 early]
     exact pendingDeposits_validators depositedOk i inside
   · cases ok; rfl
 
@@ -506,7 +503,7 @@ private theorem isActiveAt_eq_of_others {f g : Fork} {a : BeaconState preset f}
   rename_i w v
   have activation := congrArg Validator.activationEpoch same
   have exit := congrArg Validator.exitEpoch same
-  simp only [withoutEffective] at activation exit
+  simp only at activation exit
   simp only [Option.getD_some, isActiveValidator, activation, exit]
 
 /-- From Altair, the steps of an epoch transition up to the pending balances.
@@ -662,7 +659,8 @@ private theorem rise_epoch {f : Fork} {c t : BeaconState preset f} (altair : .al
             simpa only [EpochStage.Edge, electra, ↓reduceDIte] using dE
           have cOk : processPendingConsolidations deposited electra = .ok before := by
             simpa only [EpochStage.Edge, electra, ↓reduceDIte] using cE
-          rw [(processPendingConsolidations_kept cOk).1, pendingDeposits_validators dOk i inside]
+          rw [(processPendingConsolidations_kept cOk).1.1 early,
+            pendingDeposits_validators dOk i inside]
         · have one : reset = deposited := by
             simpa only [EpochStage.Edge, electra, ↓reduceDIte] using dE
           have two : deposited = before := by
