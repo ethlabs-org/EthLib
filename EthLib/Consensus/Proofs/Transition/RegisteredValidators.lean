@@ -10,6 +10,8 @@ import EthLib.Consensus.Proofs.Transition.Upgrade
 # Registered validators before the PQ fork
 
 From genesis through Heze, every registered validator has compounding credentials and no exit.
+
+From PQ an exit keeps the registration of its validator, so the property stops at PQ.
 -/
 
 @[expose] public section
@@ -67,13 +69,13 @@ private theorem eligible_setValidatorAt {i : Nat} {v w : Validator}
   · exact ⟨old, by simpa [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
       Array.getElem?_set, same, Ne.symm same] using found, stays, compound⟩
 
-/-- Slashing initiates an exit before the penalty and whistleblower reward change balances. -/
-theorem slashValidator_registeredEligible {index : ValidatorIndex}
+/-- Before PQ, slashing initiates an exit before the penalty and reward change balances. -/
+theorem slashValidator_registeredEligible (before : fork < .pq) {index : ValidatorIndex}
     {whistleblower : Option ValidatorIndex}
     (ok : slashValidator config state index whistleblower = .ok after)
     (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
   obtain ⟨run, rfl⟩ := slashValidator_ok ok
-  have exited := initiateValidatorExit_registeredEligible run.exitedOk held
+  have exited := initiateValidatorExit_registeredEligible before run.exitedOk held
   have read := run.validatorOk
   have write := run.markedOk
   rw [getValidator_eq_getValidatorAt] at read
@@ -107,7 +109,8 @@ private theorem eligible_blsChange {checks : SignatureChecks} {signed : SignedBL
     run.blsPrefix] at compound
   contradiction
 
-private theorem eligible_operations {checks : SignatureChecks} {body : BeaconBlockBody preset fork}
+private theorem eligible_operations (before : fork < .pq) {checks : SignatureChecks}
+    {body : BeaconBlockBody preset fork}
     {parent : Slot} (ok : processOperations config checks state body parent = .ok after)
     (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
   let R := fun s t : BeaconState preset fork =>
@@ -115,17 +118,19 @@ private theorem eligible_operations {checks : SignatureChecks} {body : BeaconBlo
   have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) heze
   obtain ⟨p, s, a, prop, slash, attest, rest⟩ := processOperations_folds_of R (fun _ => id)
     (fun h k => k ∘ h) (fun {_ _} {early} => (Nat.not_lt_of_ge heze early).elim)
-    (fun step => initiateValidatorExit_registeredEligible (processVoluntaryExit_initiates step))
+    (fun step => initiateValidatorExit_registeredEligible before
+      (processVoluntaryExit_initiates step))
     (fun step => eligible_blsChange step)
     (fun {_ _ _} {early} => (Nat.not_lt_of_ge gloas early.2).elim) ok
   have hp := foldlM_ok_invariant (RegisteredValidatorsEligible · heze) (fun _ _ _ h x =>
-    slashValidator_registeredEligible (slashValidator_of_processProposerSlashing x) h) held prop
+    slashValidator_registeredEligible before (slashValidator_of_processProposerSlashing x) h)
+    held prop
   have hs := foldlM_ok_invariant (RegisteredValidatorsEligible · heze) (fun _ _ _ h x => by
     have folded := foldlM_slashIfSlashable_of_processAttesterSlashing x
     exact foldlM_ok_invariant (fun pair => RegisteredValidatorsEligible pair.1 heze)
       (fun ⟨_, _⟩ _ ⟨_, _⟩ h step => by
         obtain ⟨_, ⟨_, slashed, _⟩ | ⟨_, rfl, _⟩⟩ := slashIfSlashable_cases step
-        · exact slashValidator_registeredEligible slashed h
+        · exact slashValidator_registeredEligible before slashed h
         · exact h) h folded) hp slash
   apply rest
   apply foldlM_ok_invariant (RegisteredValidatorsEligible · heze) _ hs attest
@@ -139,12 +144,13 @@ private theorem eligible_operations {checks : SignatureChecks} {body : BeaconBlo
   unfold setEpochParticipation
   split <;> exact h
 
-private theorem eligible_withdrawalRequest {electra : .pectra ≤ fork} {request : WithdrawalRequest}
+private theorem eligible_withdrawalRequest (before : fork < .pq) {electra : .pectra ≤ fork}
+    {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config state electra request = .ok after)
     (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
-  rcases withdrawalRequest_cases ok with rfl | ⟨_, _, _, exit⟩ | ⟨_, _, _, _, partialOk⟩
+  rcases withdrawalRequest_cases before ok with rfl | ⟨_, _, _, exit⟩ | ⟨_, _, _, _, partialOk⟩
   · exact held
-  · exact initiateValidatorExit_registeredEligible exit held
+  · exact initiateValidatorExit_registeredEligible before exit held
   simp only [requestPartialWithdrawal, bind_ok_iff, liftAccessor_ok, pure, Except.pure] at partialOk
   obtain ⟨_, _, _, _, rest⟩ := partialOk
   split at rest
@@ -155,7 +161,7 @@ private theorem eligible_withdrawalRequest {electra : .pectra ≤ fork} {request
   · cases rest
     exact held
 
-private theorem eligible_consolidationRequest {electra : .pectra ≤ fork}
+private theorem eligible_consolidationRequest (before : fork < .pq) {electra : .pectra ≤ fork}
     {request : ConsolidationRequest}
     (ok : processConsolidationRequest config state electra request = .ok after)
     (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
@@ -172,13 +178,13 @@ private theorem eligible_consolidationRequest {electra : .pectra ≤ fork}
     rw [setValidator_eq_setValidatorAt] at write
     exact eligible_setValidatorAt read write (fun a _ => ⟨a, by
       simp [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential]⟩) held
-  · exact queueConsolidation_registeredEligible queue held
+  · exact queueConsolidation_registeredEligible before queue held
 
-private theorem eligible_parent {checks : SignatureChecks} {gloas : .glamsterdam ≤ fork}
-    {body : BeaconBlockBody preset fork}
+private theorem eligible_parent (before : fork < .pq) {checks : SignatureChecks}
+    {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks state gloas body = .ok after)
     (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
-  rcases processParentExecutionPayload_ok ok with ⟨_, _, rfl⟩ |
+  rcases processParentExecutionPayload_ok before ok with ⟨_, _, rfl⟩ |
     ⟨_, settled, _, _, _, _, _, _, _, _, pay, deposits, withdrawals, consolidations,
       builders, exits, registrations, _, rfl⟩
   · exact held
@@ -189,9 +195,9 @@ private theorem eligible_parent {checks : SignatureChecks} {gloas : .glamsterdam
     obtain ⟨_, _, _, _, _, rfl⟩ := processDepositRequest_ok ok
     exact h) zero deposits
   have two := foldlM_ok_invariant (RegisteredValidatorsEligible · heze)
-    (fun _ _ _ h ok => eligible_withdrawalRequest ok h) one withdrawals
+    (fun _ _ _ h ok => eligible_withdrawalRequest before ok h) one withdrawals
   have three := foldlM_ok_invariant (RegisteredValidatorsEligible · heze)
-    (fun _ _ _ h ok => eligible_consolidationRequest ok h) two consolidations
+    (fun _ _ _ h ok => eligible_consolidationRequest before ok h) two consolidations
   have four := foldlM_ok_invariant (RegisteredValidatorsEligible · heze) (fun _ _ _ h ok => by
     obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
     exact h) three builders
@@ -202,7 +208,7 @@ private theorem eligible_parent {checks : SignatureChecks} {gloas : .glamsterdam
   exact preserved
 
 /-- A Heze block keeps registration eligibility through its parent payload and its operations. -/
-theorem processBlock_registeredEligible {engine : ExecutionEngine preset fork}
+theorem processBlock_registeredEligible (before : fork < .pq) {engine : ExecutionEngine preset fork}
     {checks : SignatureChecks} {block : BeaconBlock preset fork}
     (ok : processBlock config checks engine state block = .ok after)
     (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
@@ -210,7 +216,7 @@ theorem processBlock_registeredEligible {engine : ExecutionEngine preset fork}
     RegisteredValidatorsEligible s heze → RegisteredValidatorsEligible t heze
   obtain ⟨_, _, started, operated, _, synced⟩ := processBlock_operationsInput ok
   have input := started.step_of R (fun _ => id) (fun a b => b ∘ a)
-    (fun _ paid => eligible_parent paid)
+    (fun _ paid => eligible_parent before paid)
     (fun headed => by obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed; exact id)
     (fun _ exec => processBlockExecution_of_writes R id (fun a b => b ∘ a)
       (fun withdrew => processWithdrawals_of R id (fun _ applied =>
@@ -223,14 +229,14 @@ theorem processBlock_registeredEligible {engine : ExecutionEngine preset fork}
   have altair : .altair ≤ fork := Nat.le_trans (by decide) heze
   rw [dite_eq_left altair] at synced
   obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
-  have preserved := eligible_operations operated (input held)
+  have preserved := eligible_operations before operated (input held)
   exact preserved
 
-/-- Ejection removes the source registration; activation does not change its credentials or exit. -/
-theorem processRegistryUpdates_registeredEligible
+/-- Before PQ, ejection removes the registration, and activation keeps credentials and exit. -/
+theorem processRegistryUpdates_registeredEligible (before : fork < .pq)
     (ok : processRegistryUpdates config state = .ok after)
     (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
-  refine processRegistryUpdates_invariant_of_electra (Nat.le_trans (by decide) heze)
+  refine processRegistryUpdates_invariant_of_electra (Nat.le_trans (by decide) heze) before
     (RegisteredValidatorsEligible · heze) ?_ held ok
   intro epoch _ current i next prior step
   simp only [updateRegistryEntryElectra, bind_ok_iff, liftAccessor_ok] at step
@@ -242,7 +248,7 @@ theorem processRegistryUpdates_registeredEligible
   split at step
   · simp only [bind_ok_iff, liftAccessor_ok] at step
     obtain ⟨_, _, exit⟩ := step
-    exact initiateValidatorExit_registeredEligible exit prior
+    exact initiateValidatorExit_registeredEligible before exit prior
   split at step
   · exact eligible_setValidatorAt read (liftAccessor_ok.mp step) (fun a b => ⟨a, b⟩) prior
   · cases step
@@ -280,7 +286,7 @@ private theorem eligible_pendingConsolidations {electra : .pectra ≤ fork}
       obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp lowered
       exact id) (fun _ _ => trivial) passed).2 held
 
-private theorem eligible_epoch {checks : SignatureChecks}
+private theorem eligible_epoch (before : fork < .pq) {checks : SignatureChecks}
     (ok : processEpoch config checks state = .ok after)
     (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
   let R := fun s t : BeaconState preset fork =>
@@ -294,15 +300,19 @@ private theorem eligible_epoch {checks : SignatureChecks}
   have fulu : .fusaka ≤ fork := Nat.le_trans (by decide) heze
   have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) heze
   have late : ¬ fork < .hegota := Nat.not_lt_of_ge heze
+  have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
+  have sync : .altair ≤ fork ∧ fork < .pq := ⟨altair, before⟩
   cases stage <;> simp only [EpochStage.Edge, altair, capella, electra, fulu, gloas,
-    late, ↓reduceDIte] at edge
+    late, notPq, sync, ↓reduceDIte] at edge
   case justification => rw [processJustificationAndFinalization_eq edge]; exact h
   case inactivity => rw [processInactivityUpdates_frame edge]; exact h
   case rewards => rw [processRewardsAndPenalties_frame edge]; exact h
-  case registry => exact processRegistryUpdates_registeredEligible edge h
+  case reserveRewards => exact edge ▸ h
+  case registry => exact processRegistryUpdates_registeredEligible before edge h
   case slashings => rw [processSlashings_frame edge]; exact h
   case eth1Reset => exact edge ▸ h
   case pendingDeposits =>
+    rw [processPendingDepositsAtFork_of_before _ _ _ _ before] at edge
     exact processPendingDeposits_of R (fun _ => id) (fun a b => b ∘ a)
       (fun step => eligible_pendingDeposit step) (fun _ _ _ => id) edge h
   case pendingConsolidations => exact eligible_pendingConsolidations edge h
@@ -336,8 +346,9 @@ private theorem eligible_epoch {checks : SignatureChecks}
     simp only [processPtcWindow, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at edge
     obtain ⟨_, _, _, _, rfl⟩ := edge
     exact h
+  case preregistrationExpiry => exact edge ▸ h
 
-private theorem eligible_slot {checks : SignatureChecks}
+private theorem eligible_slot (before : fork < .pq) {checks : SignatureChecks}
     (ok : advanceSlot config checks state = .ok after)
     (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps ok
@@ -347,13 +358,13 @@ private theorem eligible_slot {checks : SignatureChecks}
     exact held
   change RegisteredValidatorsEligible run.epoched heze
   rcases epochIfLast_cases run.epochedOk with ⟨_, epoch⟩ | ⟨_, same⟩
-  · exact eligible_epoch epoch cached
+  · exact eligible_epoch before epoch cached
   · exact same ▸ cached
 
 private theorem eligible_upgrade {checks : SignatureChecks} {x : ForkedBeaconState preset}
     {y : {post : ForkedBeaconState preset // x.fork < post.fork}}
-    (ok : upgradeNext config checks x = .ok y) (late : .hegota ≤ y.val.fork) :
-    RegisteredValidatorsEligible y.val.state late := by
+    (ok : upgradeNext config checks x = .ok y) (late : .hegota ≤ y.val.fork)
+    (before : y.val.fork < .pq) : RegisteredValidatorsEligible y.val.state late := by
   obtain ⟨fork, s⟩ := x
   cases fork <;>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
@@ -362,11 +373,14 @@ private theorem eligible_upgrade {checks : SignatureChecks} {x : ForkedBeaconSta
   all_goals first
     | exact upgradeToHeze_registeredEligible upgraded
     | exact absurd late (by dsimp; decide)
+    | exact absurd before (by dsimp; decide)
 
-/-- A Heze registration names a validator with compounding credentials and no assigned exit. -/
+/-- At Heze a registration names a validator with compounding credentials and no assigned exit.
+
+From PQ an exit keeps the registration, so the run must end before PQ. -/
 theorem Run.registeredEligible {g x : ForkedBeaconState preset} {checks : SignatureChecks}
     (run : Run config checks g x) (genesis : Genesis config checks g) :
-    ∀ heze : .hegota ≤ x.fork, RegisteredValidatorsEligible x.state heze := by
+    ∀ heze : .hegota ≤ x.fork, x.fork < .pq → RegisteredValidatorsEligible x.state heze := by
   induction run with
   | nil =>
     intro late
@@ -377,11 +391,13 @@ theorem Run.registeredEligible {g x : ForkedBeaconState preset} {checks : Signat
     | slot ok =>
       obtain ⟨advanced, slot, upgrades⟩ := bind_ok_iff.mp ok
       exact processUpgrades_induction (forked := ⟨_, advanced⟩) (property := fun z =>
-        ∀ h : .hegota ≤ z.fork, RegisteredValidatorsEligible z.state h)
-        (fun _ step => eligible_upgrade step) (fun h => eligible_slot slot (ih h)) upgrades
+        ∀ h : .hegota ≤ z.fork, z.fork < .pq → RegisteredValidatorsEligible z.state h)
+        (fun _ step late before => eligible_upgrade step late before)
+        (fun h before => eligible_slot before slot (ih h before)) upgrades
     | block _ _ _ ok =>
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-      exact fun h => processBlock_registeredEligible blockRun.processedOk (ih h)
+      exact fun h before => processBlock_registeredEligible before blockRun.processedOk
+        (ih h before)
 
 /-- From genesis, a validator with no assigned exit cannot withdraw and has not been slashed. -/
 theorem Run.unassignedExit {g x : ForkedBeaconState preset} {checks : SignatureChecks}
@@ -406,7 +422,8 @@ theorem Run.registeredValidator {g : ForkedBeaconState preset} {pre : BeaconStat
     (r : ValidatorPQRegistration) (mem : r ∈ (pre.validatorPqRegistrations (by decide)).data) :
     ∃ v, pre.validators.data[r.validatorIndex.toNat]? = some v ∧ v.exitEpoch = FAR_FUTURE_EPOCH ∧
       v.slashed = false ∧ hasCompoundingWithdrawalCredential v = true := by
-  obtain ⟨v, found, stays, compound⟩ := run.registeredEligible genesis (Nat.le_refl _) r mem
+  obtain ⟨v, found, stays, compound⟩ :=
+    run.registeredEligible genesis (Nat.le_refl _) (by decide) r mem
   exact ⟨v, found, stays, (run.unassignedExit genesis caps delay found stays).2, compound⟩
 
 /-- Every compounding validator in a reachable Heze state is within the Electra cap. -/
@@ -430,8 +447,8 @@ theorem Run.registeredValidator_afterSlot {g : ForkedBeaconState preset}
     ∃ v, next.validators.data[r.validatorIndex.toNat]? = some v ∧ v.exitEpoch = FAR_FUTURE_EPOCH ∧
       v.slashed = false ∧ hasCompoundingWithdrawalCredential v = true ∧
       v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
-  obtain ⟨v, found, stays, compound⟩ := eligible_slot slot
-    (run.registeredEligible genesis (Nat.le_refl _)) r mem
+  obtain ⟨v, found, stays, compound⟩ := eligible_slot (by decide) slot
+    (run.registeredEligible genesis (Nat.le_refl _) (by decide)) r mem
   have kept := (Internal.CapStep.run run caps).1.trans (Internal.CapStep.slot slot).1
   have bound := kept.capped genesis.effectiveBalance_capped v (Array.mem_of_getElem? found)
   refine ⟨v, found, stays, ?_, compound, ?_⟩

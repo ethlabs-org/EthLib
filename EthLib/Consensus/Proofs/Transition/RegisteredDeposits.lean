@@ -16,6 +16,8 @@ Each key of its registry is the key of a deposit of the run.
 
 The deposit check accepts that deposit, with the signature that the deposit carries.
 
+From PQ a deposit of an XMSS key adds a validator without that check, so its key is an XMSS key.
+
 From Electra each queued deposit is such a deposit, or it is for a key of the registry.
 -/
 
@@ -69,15 +71,19 @@ theorem Run.deposit_append {first middle last : ForkedBeaconState preset}
 
 /-- Each key of the registry is the key of a deposit among the inputs.
 
+The deposit check accepts that deposit, or the state is at PQ and the key is an XMSS key.
+
 Each queued deposit is one of them or is for a key of the registry. -/
 structure DepositsWitnessed (config : Config) (checks : SignatureChecks)
     (inputs : DepositData → Prop) (state : BeaconState preset fork) : Prop where
   -- Each key of the registry is the key of a deposit among the inputs.
   --
   -- The deposit check accepts that deposit.
+  --
+  -- From PQ a deposit of an XMSS key needs no check, so its key may instead be an XMSS key.
   keys : ∀ key ∈ validatorKeys state, ∃ data, inputs data ∧ data.pubkey = key ∧
-    isValidDepositSignature config checks data.pubkey data.withdrawalCredentials data.amount
-      data.signature = .ok true
+    (isValidDepositSignature config checks data.pubkey data.withdrawalCredentials data.amount
+      data.signature = .ok true ∨ (.pq ≤ fork ∧ PqDepositIdentity.isXmssPubkey key = true))
   -- From Electra each queued deposit is a deposit among the inputs, or for a key of the registry.
   queued : ∀ (electra : .pectra ≤ fork), ∀ deposit ∈ (state.pendingDeposits electra).data,
     inputs deposit.depositData ∨ deposit.pubkey ∈ validatorKeys state
@@ -111,15 +117,20 @@ private theorem Kept.trans {f g h : Fork} {first : BeaconState preset f}
     Kept config checks inputs first third :=
   ⟨fun key member => two.1 key (one.1 key member), fun held => two.2 (one.2 held)⟩
 
-/-- A step that keeps the keys, and whose queue holds only old entries and keys of the registry. -/
+/-- A step that keeps the keys, and whose queue holds only old entries and keys of the registry.
+
+The step does not move the fork back, so a key of a PQ state stays a key of a PQ state. -/
 private theorem Kept.of_queue {f g : Fork} {state : BeaconState preset f}
-    {after : BeaconState preset g} (keys : validatorKeys after = validatorKeys state)
+    {after : BeaconState preset g} (forward : f ≤ g)
+    (keys : validatorKeys after = validatorKeys state)
     (queue : ∀ (electra : .pectra ≤ g), ∀ deposit ∈ (after.pendingDeposits electra).data,
       (∃ early : .pectra ≤ f, deposit ∈ (state.pendingDeposits early).data) ∨
         deposit.pubkey ∈ validatorKeys after) :
     Kept config checks inputs state after := by
   refine ⟨fun key member => keys ▸ member, fun held => ⟨fun key member => ?_, ?_⟩⟩
-  · exact held.keys key (keys ▸ member)
+  · obtain ⟨data, input, same, accepted⟩ := held.keys key (keys ▸ member)
+    exact ⟨data, input, same, accepted.imp_right fun ⟨pq, xmss⟩ =>
+      ⟨Nat.le_trans pq forward, xmss⟩⟩
   · intro electra deposit member
     rcases queue electra deposit member with ⟨early, old⟩ | registered
     · exact (held.queued early deposit old).imp_right fun inside => keys ▸ inside
@@ -130,7 +141,7 @@ private theorem Kept.of_same {state after : BeaconState preset fork}
     (keys : validatorKeys after = validatorKeys state)
     (queue : after.pendingDeposits = state.pendingDeposits) :
     Kept config checks inputs state after :=
-  .of_queue keys fun electra _ member => .inl ⟨electra, queue ▸ member⟩
+  .of_queue (Nat.le_refl _) keys fun electra _ member => .inl ⟨electra, queue ▸ member⟩
 
 /-- A step that keeps the registry and the queue. -/
 private theorem Kept.of_validators {state after : BeaconState preset fork}
@@ -139,13 +150,14 @@ private theorem Kept.of_validators {state after : BeaconState preset fork}
     Kept config checks inputs state after :=
   .of_same (by unfold validatorKeys; rw [validators]) queue
 
-/-- A step that carries the registry, and the queue when both forks have one. -/
+/-- A step to a later fork that carries the registry, and the queue when both forks have one. -/
 private theorem Kept.of_carried {f g : Fork} {state : BeaconState preset f}
-    {after : BeaconState preset g} (validators : after.validators.data = state.validators.data)
+    {after : BeaconState preset g} (forward : f ≤ g)
+    (validators : after.validators.data = state.validators.data)
     (queue : ∀ electra : .pectra ≤ g, ∃ early : .pectra ≤ f,
       (after.pendingDeposits electra).data = (state.pendingDeposits early).data) :
     Kept config checks inputs state after :=
-  .of_queue (by unfold validatorKeys; rw [validators]) fun electra deposit member =>
+  .of_queue forward (by unfold validatorKeys; rw [validators]) fun electra deposit member =>
     let ⟨early, same⟩ := queue electra
     .inl ⟨early, same ▸ member⟩
 
@@ -160,13 +172,15 @@ private theorem keptLaws :
       BlockFrame state after ∧ LoadKept state after) :=
   blockEpochFrameLaws.toEpochStepLaws.and loadKeptLaws
 
-/-- A new validator with the key of a deposit among the inputs, which the deposit check accepts. -/
+/-- A new validator with the key of a deposit among the inputs.
+
+The deposit check accepts the deposit, or the state is at PQ and the key is an XMSS key. -/
 private theorem Kept.addValidator {state after : BeaconState preset fork} {pubkey : BLSPubkey}
     {credentials : Bytes32} {amount : Gwei}
     (added : addValidatorToRegistry state pubkey credentials amount = .ok after)
     (witness : ∃ data, inputs data ∧ data.pubkey = pubkey ∧
-      isValidDepositSignature config checks data.pubkey data.withdrawalCredentials data.amount
-        data.signature = .ok true) :
+      (isValidDepositSignature config checks data.pubkey data.withdrawalCredentials data.amount
+        data.signature = .ok true ∨ (.pq ≤ fork ∧ PqDepositIdentity.isXmssPubkey pubkey = true))) :
     Kept config checks inputs state after := by
   have keys : validatorKeys after = validatorKeys state ++ [pubkey] := by
     simp [validatorKeys, addValidatorToRegistry_validators_eq_push added, getValidatorFromDeposit]
@@ -211,7 +225,7 @@ private theorem Kept.applyPendingDeposit {state after : BeaconState preset fork}
   · exact .refl _
   · exact .of_validators (increaseBalance_validators raised) (loadKeptLaws.increaseBalance raised).2
   · rcases source with input | registered
-    · exact .addValidator added ⟨deposit.depositData, input, rfl, accepted⟩
+    · exact .addValidator added ⟨deposit.depositData, input, rfl, .inl accepted⟩
     · exact absurd registered fresh
 
 /-- A deposit among the inputs. -/
@@ -227,7 +241,7 @@ private theorem Kept.applyDeposit {state after : BeaconState preset fork} {pubke
   · have first : Kept config checks inputs state middle := by
       rcases added with rfl | ⟨accepted, added⟩
       · exact .refl _
-      · exact .addValidator added ⟨_, source, rfl, accepted⟩
+      · exact .addValidator added ⟨_, source, rfl, .inl accepted⟩
     exact first.trans (.push rfl electra pushed (.inl source))
   · exact .applyPendingDeposit applied (.inl source)
 
@@ -325,20 +339,71 @@ private theorem Kept.processExecutionRequests {body : BeaconBlockBody preset for
     (Kept.foldlM (fun _ _ _ _ ok => .processWithdrawalRequest ok) withdrawalsOk).trans
       (Kept.foldlM (fun _ _ _ _ ok => .processConsolidationRequest ok) consolidationsOk)
 
-/-- From Gloas, the payload of the parent block, whose deposit requests are among the inputs. -/
+/-- From PQ, a fast exit of a reserve validator keeps the keys and the queue. -/
+private theorem Kept.initiateReserveExit {forkEpoch : Epoch} {index : ValidatorIndex}
+    {exited : Bool} {state after : BeaconState preset fork}
+    (computed : PqDeposits.initiateReserveExit forkEpoch state index = .ok (after, exited)) :
+    Kept config checks inputs state after := by
+  unfold PqDeposits.initiateReserveExit at computed
+  rw [bind_ok_iff] at computed
+  obtain ⟨v, found, computed⟩ := computed
+  dsimp only at computed
+  split at computed
+  · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+    obtain ⟨_, -, _, set, rfl, -⟩ := computed
+    have keys := validatorKeys_setValidator set found rfl
+    obtain ⟨_, rfl⟩ := setValidator_ok set
+    exact .of_same keys rfl
+  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+    obtain ⟨rfl, -⟩ := computed
+    exact .refl _
+
+/-- From PQ, an exit that a payload requests by an XMSS key keeps the keys and the queue. -/
+private theorem Kept.processVoluntaryExitRequest {pq : .pq ≤ fork}
+    {request : VoluntaryExitRequest} {state after : BeaconState preset fork}
+    (computed : Consensus.processVoluntaryExitRequest config state pq request = .ok after) :
+    Kept config checks inputs state after := by
+  unfold Consensus.processVoluntaryExitRequest at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  repeat' split at computed
+  all_goals first
+    | (cases computed; done)
+    | (cases computed; exact .refl _)
+    | (have kept := keptLaws.initiateValidatorExit (liftAccessor_ok.mp computed)
+       exact .of_frame ⟨kept.1.toFrame, kept.2⟩)
+    | (obtain rfl := Except.ok.inj computed
+       exact Kept.initiateReserveExit (exited := _) (liftAccessor_ok.mp (by assumption)))
+
+/-- From PQ, a preregistration that a payload requests writes only the preregistrations. -/
+private theorem Kept.processValidatorPreregistrationRequest {pq : .pq ≤ fork}
+    {request : ValidatorPreregistrationRequest} {state after : BeaconState preset fork}
+    (computed : Consensus.processValidatorPreregistrationRequest state pq request = .ok after) :
+    Kept config checks inputs state after := by
+  unfold Consensus.processValidatorPreregistrationRequest at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  repeat' split at computed
+  all_goals first
+    | (cases computed; done)
+    | (cases computed; exact .of_validators)
+
+/-- From Gloas, the payload of the parent block, whose deposit requests are among the inputs.
+
+From PQ its preregistrations and exit requests keep the keys, as Heze's registrations do. -/
 private theorem Kept.processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork} {state after : BeaconState preset fork}
     (computed : Consensus.processParentExecutionPayload config checks state gloas body = .ok after)
     (sub : ∀ data, BlockDeposit body data → inputs data) :
     Kept config checks inputs state after := by
-  rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, exited, _, _, _,
-      settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, final⟩
+  rcases processParentExecutionPayload_cases computed with rfl | applied
   · exact .refl _
+  obtain ⟨settled, requested, _, settledOk, requestedOk, -, rfl⟩ :=
+    applyParentExecutionPayload_writes applied
   have zero : Kept config checks inputs state settled := by
     rw [settleParentPayment_eq settledOk]
     exact .of_validators
+  simp only [processParentRequests, bind_ok_iff, ← Array.foldlM_toList] at requestedOk
+  obtain ⟨_, depositsOk, _, withdrawalsOk, _, consolidationsOk, _, buildersOk, exited, exitsOk,
+    rest⟩ := requestedOk
   have one := Kept.foldlM (inputs := inputs) (config := config) (checks := checks)
     (fun _ request _ member ok => .processDepositRequest ok
       (sub _ (.inr (.inr ⟨gloas, request, Array.mem_toList_iff.mp member, rfl⟩)))) depositsOk
@@ -354,10 +419,19 @@ private theorem Kept.processParentExecutionPayload {gloas : .glamsterdam ≤ for
     (fun _ _ _ _ ok => by
       obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
       exact .of_validators) exitsOk
-  have six : Kept config checks inputs exited after := by
-    rw [final]
-    exact .of_validators
-  exact zero.trans (one.trans (two.trans (three.trans (four.trans (five.trans six)))))
+  -- The last requests, then the marks of the payload, keep the keys and the queue.
+  have six : Kept config checks inputs exited requested := by
+    split at rest
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+      obtain ⟨_, preregisteredOk, _, exitedOk, rfl⟩ := rest
+      exact (Kept.foldlM (fun _ _ _ _ ok => .processValidatorPreregistrationRequest ok)
+        (by simpa only [← Array.foldlM_toList] using preregisteredOk)).trans
+        (Kept.foldlM (fun _ _ _ _ ok => .processVoluntaryExitRequest ok)
+          (by simpa only [← Array.foldlM_toList] using exitedOk))
+    · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq rest
+      exact .of_validators
+  exact zero.trans (one.trans (two.trans (three.trans (four.trans (five.trans
+    (six.trans .of_validators))))))
 
 /-! ## Blocks -/
 
@@ -421,47 +495,155 @@ private theorem Kept.processBlock {engine : ExecutionEngine preset fork}
 
 /-! ## Epochs -/
 
-/-- The pending deposits of an epoch apply deposits of the queue, and keep the others queued. -/
+/-- A pending deposit keeps the queue. -/
+private theorem applyPendingDeposit_pendingDeposits {state after : BeaconState preset fork}
+    {deposit : PendingDeposit}
+    (computed : Consensus.applyPendingDeposit config checks state deposit = .ok after) :
+    after.pendingDeposits = state.pendingDeposits := by
+  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  · rfl
+  · exact (loadKeptLaws.increaseBalance raised).2
+  · exact addValidatorToRegistry_pendingDeposits added
+
+/-- From PQ, a pending deposit keeps the queue.
+
+With its data among the inputs or its key in the registry, it also keeps the relation.
+
+A deposit to a new key adds a validator only with a valid deposit signature or an XMSS key. -/
+private theorem Kept.applyPendingDepositPq {pq : .pq ≤ fork}
+    {state after : BeaconState preset fork} {deposit : PendingDeposit}
+    (computed : Consensus.applyPendingDepositPq config checks state pq deposit = .ok after) :
+    after.pendingDeposits = state.pendingDeposits ∧
+      (inputs deposit.depositData ∨ deposit.pubkey ∈ validatorKeys state →
+        Kept config checks inputs state after) := by
+  -- A step that the laws of the epoch steps cover keeps the keys and the queue.
+  have ofLaws {s t : BeaconState preset fork} (kept : BlockFrame s t ∧ LoadKept s t) :
+      t.pendingDeposits = s.pendingDeposits ∧ Kept config checks inputs s t :=
+    ⟨kept.2.2, .of_frame ⟨kept.1.toFrame, kept.2⟩⟩
+  have compose {s m t : BeaconState preset fork}
+      (one : m.pendingDeposits = s.pendingDeposits ∧ Kept config checks inputs s m)
+      (two : t.pendingDeposits = m.pendingDeposits ∧ Kept config checks inputs m t) :
+      t.pendingDeposits = s.pendingDeposits ∧ Kept config checks inputs s t :=
+    ⟨two.1.trans one.1, one.2.trans two.2⟩
+  unfold Consensus.applyPendingDepositPq at computed
+  dsimp only at computed
+  split at computed
+  · -- A known key: the balance rises, then a replacement may book its validator.
+    simp only [bind_ok_iff, liftAccessor_ok] at computed
+    obtain ⟨_, _, top⟩ := computed
+    unfold PqDeposits.applyTopUp at top
+    obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp top
+    obtain ⟨_, _, rest⟩ := bind_ok_iff.mp rest
+    have raised := ofLaws (keptLaws.increaseBalance credit)
+    dsimp only at rest
+    split at rest
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+      obtain ⟨_, _, _, _, ⟨_, _⟩, replace, rfl⟩ := rest
+      have booked :=
+        compose raised (ofLaws (keptLaws.toEpochBaseLaws.pqReplace (pq := pq) replace).1)
+      exact ⟨booked.1, fun _ => booked.2⟩
+    · cases rest
+      exact ⟨raised.1, fun _ => raised.2⟩
+  · -- No validator has the key, so the source of the deposit is its data among the inputs.
+    rename_i absent
+    have fresh : deposit.pubkey ∉ validatorKeys state := by
+      have none : state.validators.data.findIdx? (·.pubkey == deposit.pubkey) = none := by
+        cases h : state.validators.data.findIdx? (·.pubkey == deposit.pubkey) <;> grind
+      simp only [Array.findIdx?_eq_none_iff, beq_eq_false_iff_ne] at none
+      simpa [validatorKeys, List.mem_map] using none
+    obtain ⟨creates, created, rest⟩ := bind_ok_iff.mp computed
+    cases creates
+    · cases rest
+      exact ⟨rfl, fun _ => .refl _⟩
+    simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
+    obtain ⟨index, -, added, add, v, found, branch⟩ := rest
+    -- A new validator needs a valid deposit signature, unless its key is an XMSS key.
+    have admitted : isValidDepositSignature config checks deposit.pubkey
+        deposit.withdrawalCredentials deposit.amount deposit.signature = .ok true ∨
+        (.pq ≤ fork ∧ PqDepositIdentity.isXmssPubkey deposit.pubkey = true) := by
+      unfold PqDepositIdentity.createsValidator PqDepositIdentity.isXmssDeposit at created
+      split at created
+      · simp [pure, Except.pure] at created
+      split at created
+      · exact .inr ⟨pq, ‹_›⟩
+      · exact .inl created
+    -- A new validator that takes no seat starts to exit at once, which keeps its key.
+    have fastExit {t} (exit : (do
+        let w ← liftAccessor (liftArith (addChecked (getCurrentEpoch state)
+          config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
+        liftAccessor (added.setValidator index
+          { v with exitEpoch := getCurrentEpoch state, withdrawableEpoch := w })) = .ok t) :
+        t.pendingDeposits = added.pendingDeposits ∧ Kept config checks inputs added t := by
+      simp only [bind_ok_iff, liftAccessor_ok] at exit
+      obtain ⟨_, _, set⟩ := exit
+      have keys := validatorKeys_setValidator set found rfl
+      obtain ⟨_, rfl⟩ := setValidator_ok set
+      exact ⟨rfl, .of_same keys rfl⟩
+    -- After the new validator: a seat and the registration of its XMSS key, or a fast exit.
+    have tail : after.pendingDeposits = added.pendingDeposits ∧
+        Kept config checks inputs added after := by
+      split at branch
+      · simp only [bind_ok_iff, liftAccessor_ok] at branch
+        obtain ⟨_, _, ⟨scheduled, won⟩, replace, finish⟩ := branch
+        cases won
+        · exact fastExit finish
+        cases finish
+        exact compose (ofLaws (keptLaws.toEpochBaseLaws.pqReplace (pq := pq) replace).1)
+          ⟨rfl, .of_validators⟩
+      · exact fastExit branch
+    exact ⟨tail.1.trans (addValidatorToRegistry_pendingDeposits add), fun source =>
+      (Kept.addValidator add ⟨deposit.depositData, source.resolve_right fresh, rfl,
+        admitted⟩).trans tail.2⟩
+
+/-- The pending deposits of an epoch apply deposits of the queue, and keep the others queued.
+
+Each deposit applied keeps the queue, and keeps the relation when its source is known. -/
 private theorem Kept.processPendingDeposits {electra : .pectra ≤ fork}
+    {applyOne : BeaconState preset fork → PendingDeposit →
+      Except TransitionError (BeaconState preset fork)}
     {state after : BeaconState preset fork}
-    (computed : Consensus.processPendingDeposits config checks state electra = .ok after) :
+    (each : ∀ {s t} {d : PendingDeposit}, applyOne s d = .ok t →
+      t.pendingDeposits = s.pendingDeposits ∧
+        (inputs d.depositData ∨ d.pubkey ∈ validatorKeys s → Kept config checks inputs s t))
+    (grows : ∀ key ∈ validatorKeys state, key ∈ validatorKeys after)
+    (computed : Consensus.processPendingDeposits config checks state electra applyOne = .ok after) :
     Kept config checks inputs state after := by
-  obtain ⟨run, rfl⟩ := processPendingDeposits_applied computed
-  -- Each applied deposit was in the queue at the start of the epoch.
-  have queued : ∀ deposit ∈ run.applied, deposit ∈ (state.pendingDeposits electra).data := by
-    intro deposit member
-    have read := run.appliedSublist.subset member
-    rw [← Array.mem_toList_iff, run.split]
-    exact List.mem_append_left _ read
-  -- The new queue holds the rest of the queue and the postponed deposits, all from the queue.
-  have kept : ∀ deposit ∈ run.pending.data, deposit ∈ (state.pendingDeposits electra).data := by
-    intro deposit member
-    rw [← Array.mem_toList_iff, run.pushed, List.mem_append] at member
-    rw [← Array.mem_toList_iff, run.split, List.mem_append]
-    rcases member with rest | postponed
-    · exact .inr rest
-    · exact .inl (run.postponedSublist.subset postponed)
-  -- The keys grow along the applied deposits.
-  have grows : ∀ key ∈ validatorKeys state, key ∈ validatorKeys run.next := by
-    have := foldlM_ok_invariant
-      (fun s : BeaconState preset fork => ∀ key ∈ validatorKeys state, key ∈ validatorKeys s)
-      (fun s _ t prior ok key member => by
-        obtain ⟨validator, inside, rfl⟩ := List.mem_map.mp (prior key member)
-        exact List.mem_map.mpr ⟨validator, Array.mem_toList_iff.mpr
-          ((applyPendingDeposit_validators_size_le_and_mem ok).2 _
-            (Array.mem_toList_iff.mp inside)), rfl⟩)
-      (fun _ member => member) run.applies
-    exact this
   refine ⟨grows, fun held => ?_⟩
-  -- Along the applied deposits, each deposit is among the inputs or for a key already there.
-  have applied : Kept config checks inputs state run.next :=
-    foldlM_ok_invariant_of_mem (Kept config checks inputs state)
-      (fun _ deposit _ member prior ok => prior.trans (.applyPendingDeposit ok
-        ((held.queued electra deposit (queued deposit member)).imp_right (prior.1 _))))
-      (.refl _) run.applies
-  have next := applied.2 held
+  -- Along the applied deposits the queue stays, so each applied deposit is one of the queue.
+  obtain ⟨mid, pending, carried, kept, inside, rfl⟩ := processPendingDeposits_of_mem
+    (fun s t => s.pendingDeposits = state.pendingDeposits →
+      t.pendingDeposits = state.pendingDeposits ∧
+        (DepositsWitnessed config checks inputs s → DepositsWitnessed config checks inputs t))
+    (fun _ same => ⟨same, id⟩)
+    (fun one two same =>
+      let ⟨middle, first⟩ := one same
+      let ⟨last, second⟩ := two middle
+      ⟨last, second ∘ first⟩)
+    (fun member ok same => by
+      obtain ⟨queue, step⟩ := each ok
+      refine ⟨queue.trans same, fun witnessed => (step ?_).2 witnessed⟩
+      exact witnessed.queued electra _ (by rw [same]; exact member))
+    computed
+  have next := ((kept rfl).2 held)
+  -- The new queue holds deposits of the old queue only.
   refine ⟨next.keys, fun early deposit member => ?_⟩
-  exact (held.queued electra deposit (kept deposit member)).imp_right (grows _)
+  exact (held.queued electra deposit (inside deposit member)).imp_right (grows _)
+
+/-- The pending deposits of an epoch keep the relation, with the applicator of their fork. -/
+private theorem Kept.processPendingDepositsAtFork {electra : .pectra ≤ fork}
+    {state after : BeaconState preset fork}
+    (computed : processPendingDepositsAtFork config checks state electra = .ok after) :
+    Kept config checks inputs state after := by
+  -- The keys grow, as in every frame of the epoch steps.
+  have grows : ∀ key ∈ validatorKeys state, key ∈ validatorKeys after := fun _ member =>
+    (mutatorEpochFrameLaws.toEpochFrameBaseLaws.processPendingDepositsAtFork
+      computed).pubkeysPrefix.subset member
+  unfold processPendingDepositsAtFork at computed
+  split at computed
+  · exact .processPendingDeposits (fun ok => Kept.applyPendingDepositPq ok) grows computed
+  · exact .processPendingDeposits
+      (fun ok => ⟨applyPendingDeposit_pendingDeposits ok, Kept.applyPendingDeposit ok⟩)
+      grows computed
 
 /-- An epoch keeps the relation. -/
 private theorem Kept.processEpoch {state after : BeaconState preset fork}
@@ -480,7 +662,7 @@ private theorem Kept.processEpoch {state after : BeaconState preset fork}
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · exact .processPendingDeposits edge
+    · exact .processPendingDepositsAtFork edge
     · exact edge ▸ .refl _
   case payments =>
     simp only [EpochStage.Edge] at edge
@@ -556,7 +738,7 @@ private theorem Kept.upgradeToElectra {pre : BeaconState preset .dencun}
     (fun _ _ _ _ ok => .queueCompoundingExcess ok) compounded
   refine (Kept.trans ?_ one).trans two
   -- The carried state has the keys of the registry and an empty queue.
-  exact .of_queue rfl fun _ deposit member => absurd member
+  exact .of_queue (by decide) rfl fun _ deposit member => absurd member
     (by simp [carryFields, show ¬Fork.pectra ≤ .dencun by decide])
 
 /-- The Gloas onboarding of builders keeps the registry and adds nothing to the queue. -/
@@ -595,14 +777,17 @@ private theorem Kept.upgradeNext {forked : ForkedBeaconState preset}
     simp only [Consensus.upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
       throwThe, MonadExceptOf.throw, reduceCtorEq] at computed
   · obtain ⟨_, upgraded, rfl⟩ := computed
-    exact .of_carried (upgradeToAltair_spec upgraded).1 fun electra =>
+    exact .of_carried (by decide) (upgradeToAltair_spec upgraded).1 fun electra =>
       absurd electra (by decide : ¬Fork.pectra ≤ .altair)
   · subst computed
-    exact .of_carried rfl fun electra => absurd electra (by decide : ¬Fork.pectra ≤ .bellatrix)
+    exact .of_carried (by decide) rfl fun electra =>
+      absurd electra (by decide : ¬Fork.pectra ≤ .bellatrix)
   · subst computed
-    exact .of_carried rfl fun electra => absurd electra (by decide : ¬Fork.pectra ≤ .shapella)
+    exact .of_carried (by decide) rfl fun electra =>
+      absurd electra (by decide : ¬Fork.pectra ≤ .shapella)
   · subst computed
-    exact .of_carried rfl fun electra => absurd electra (by decide : ¬Fork.pectra ≤ .dencun)
+    exact .of_carried (by decide) rfl fun electra =>
+      absurd electra (by decide : ¬Fork.pectra ≤ .dencun)
   · obtain ⟨_, upgraded, rfl⟩ := computed
     exact .upgradeToElectra upgraded
   · obtain ⟨_, upgraded, rfl⟩ := computed
@@ -610,17 +795,24 @@ private theorem Kept.upgradeNext {forked : ForkedBeaconState preset}
     simp only [upgradeToFulu, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
       Except.ok.injEq] at upgraded
     obtain ⟨_, _, rfl⟩ := upgraded
-    exact .of_carried validators fun _ => ⟨(by decide : Fork.pectra ≤ .pectra), rfl⟩
+    exact .of_carried (by decide) validators fun _ => ⟨(by decide : Fork.pectra ≤ .pectra), rfl⟩
   · obtain ⟨_, upgraded, rfl⟩ := computed
     simp only [upgradeToGloas, bind_ok_iff, liftAccessor_ok] at upgraded
     obtain ⟨_, -, _, -, onboarded⟩ := upgraded
     obtain ⟨validators, queue⟩ := onboardBuildersFromPendingDeposits_kept onboarded
-    refine .of_queue (by unfold validatorKeys; rw [validators]; rfl) fun _ deposit member => ?_
+    refine .of_queue (by decide) (by unfold validatorKeys; rw [validators]; rfl)
+      fun _ deposit member => ?_
     exact .inl ⟨(by decide : Fork.pectra ≤ .fusaka), queue deposit member⟩
   · obtain ⟨_, upgraded, rfl⟩ := computed
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     obtain ⟨validators, -, -, -, -, queue, -⟩ := upgradeHezeFields_lists (config := config) state
-    exact .of_carried validators fun _ => ⟨(by decide : Fork.pectra ≤ .glamsterdam), queue⟩
+    exact .of_carried (by decide) validators fun _ =>
+      ⟨(by decide : Fork.pectra ≤ .glamsterdam), queue⟩
+  · -- The PQ upgrade assigns epochs only, so it keeps the keys and carries the queue.
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    obtain ⟨keys, queue⟩ := upgradeToPq_validatorKeys upgraded
+    exact .of_queue (by decide) keys fun _ deposit member =>
+      .inl ⟨(by decide : Fork.pectra ≤ .hegota), queue ▸ member⟩
 
 /-! ## Runs -/
 
@@ -703,7 +895,7 @@ private theorem depositsWitnessed_genesis {eth1BlockHash : Hash32} {eth1Timestam
 
 The deposits are those of the genesis and those that the blocks of the run carry.
 
-The deposit check accepts the deposit of each key.
+The deposit check accepts the deposit of each key, or from PQ the key may be an XMSS key.
 
 From Electra each queued deposit is one of them, or it is for a key of the registry. -/
 theorem Run.depositsWitnessed {g last : ForkedBeaconState preset} {eth1BlockHash : Hash32}
@@ -715,5 +907,24 @@ theorem Run.depositsWitnessed {g last : ForkedBeaconState preset} {eth1BlockHash
     DepositsWitnessed config checks
       (fun data => (∃ deposit ∈ deposits, deposit.data = data) ∨ run.Deposit data) last.state :=
   (Kept.run run fun _ => .inr).2 ((depositsWitnessed_genesis initialized).mono fun _ => .inl)
+
+/-- Before PQ, each key of a run from a genesis of deposits has a deposit that the check accepts.
+
+The deposit is one of the genesis or one that a block of the run carries.
+
+Only from PQ does a deposit of an XMSS key add a validator without the deposit check. -/
+theorem Run.depositsWitnessed_of_before {g last : ForkedBeaconState preset}
+    {eth1BlockHash : Hash32} {eth1Timestamp : UInt64} {deposits : Array Consensus.Deposit}
+    {phase0 : g.fork = .phase0}
+    (initialized :
+      initializeBeaconStateFromEth1 config checks eth1BlockHash eth1Timestamp deposits phase0 =
+        .ok g.state)
+    (run : Run config checks g last) (early : last.fork < .pq) :
+    ∀ key ∈ validatorKeys last.state, ∃ data : DepositData,
+      ((∃ deposit ∈ deposits, deposit.data = data) ∨ run.Deposit data) ∧ data.pubkey = key ∧
+      isValidDepositSignature config checks data.pubkey data.withdrawalCredentials data.amount
+        data.signature = .ok true := fun key member => by
+  obtain ⟨data, input, same, accepted⟩ := (run.depositsWitnessed initialized).keys key member
+  exact ⟨data, input, same, accepted.resolve_right fun ⟨pq, _⟩ => Nat.not_le_of_lt early pq⟩
 
 end EthLib.Consensus
