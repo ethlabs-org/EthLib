@@ -231,8 +231,7 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
     split at edge
     · obtain ⟨one, two, three⟩ := processPendingDepositsAtFork_balanceNotLowered edge insideReset
       exact ⟨one, two, three,
-        (mutatorEpochFrameLaws.processPendingDepositsAtFork
-          (fun _ => mutatorPqDepositLaws) edge).toFrame.slot⟩
+        (mutatorEpochFrameLaws.processPendingDepositsAtFork edge).toFrame.slot⟩
     · subst edge
       exact ⟨ValidatorsKept.refl _, BalanceNotLowered.refl i _, rfl, rfl⟩
   have depositedSlot : deposited.slot = c.slot :=
@@ -358,8 +357,7 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
       have edge := EpochStage.action_cases.mp depositedOk
       simp only [EpochStage.Edge] at edge
       split at edge
-      · exact (mutatorEpochFrameLaws.processPendingDepositsAtFork
-          (fun _ => mutatorPqDepositLaws) edge).toFrame.balancesMatch
+      · exact (mutatorEpochFrameLaws.processPendingDepositsAtFork edge).toFrame.balancesMatch
           resetMatch
       · subst edge; exact resetMatch
     have consolidatedMatch : BalancesMatch consolidated := by
