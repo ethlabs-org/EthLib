@@ -802,6 +802,104 @@ theorem unexitedStake_anti {early late : Nat} (le : early ≤ late) :
     state.validators.data.toList
   simpa using this
 
+/-! ## The run charge of the reserve
+
+Each epoch of a run charges the steady part of the reserve issuance, at a curve bounded by the
+budget, and adds the departing stake to a ghost. The ghost total is an input: the run supplies a
+bound on the departing stake it has summed. -/
+
+/-- The steady reserve charge of one epoch at a curve bound: the issuance bound of the curve and
+the rounding at the largest rate. -/
+def Preset.reserveSteady (preset : Preset) (curveBound : Nat) : Nat :=
+  preset.BASE_REWARD_FACTOR.toNat * (Nat.sqrt curveBound + 2) * 54 / 64 + preset.rateCeiling + 2
+
+/-- The steady charge grows with the curve bound. -/
+theorem reserveSteady_mono {low high : Nat} (le : low ≤ high) :
+    preset.reserveSteady low ≤ preset.reserveSteady high := by
+  unfold Preset.reserveSteady
+  have := Nat.div_le_div_right (c := 64) (Nat.mul_le_mul_right 54
+    (Nat.mul_le_mul_left preset.BASE_REWARD_FACTOR.toNat
+      (Nat.add_le_add_right (Nat.sqrt_le_sqrt le) 2)))
+  omega
+
+/-- The reserve issuance of a state is at most the steady charge at the curve bound of a budget,
+plus the wave that the state adds to the ghost.
+
+The sum of the effective balances must be at most the budget, and the curve bound must fit. -/
+theorem reserveIssuanceAt_le_steady {config : Config} {budget : Nat}
+    (within : state.RegistryWithinLimit) (summed : effectiveBalanceSum state ≤ budget)
+    (fits : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget + budget < 2 ^ 64)
+    (positive : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
+    (perIncrement :
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64) :
+    preset.reserveIssuanceAt config state ≤
+      preset.reserveSteady (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget + budget) +
+        preset.reserveWave config state := by
+  obtain ⟨curve, curved, low, high⟩ := getBaseRewardTotal_le (config := config) within summed fits
+  have wave := reserveIssuanceAt_le_wave within (by omega) positive perIncrement curved low
+  have steady := reserveSteady_mono (preset := preset) high
+  unfold Preset.reserveSteady at steady ⊢
+  omega
+
+/-- A sum of reserve issuances at one rate is at most the issuance of the summed reserve. -/
+theorem sum_reserveIssuance_le (rate : Nat) :
+    ∀ xs : List Nat, (xs.map (preset.reserveIssuance · rate)).sum ≤
+      preset.reserveIssuance xs.sum rate
+  | [] => by simp [Preset.reserveIssuance]
+  | x :: rest => by
+    have ih := sum_reserveIssuance_le rate rest
+    simp only [List.map_cons, List.sum_cons]
+    unfold Preset.reserveIssuance at ih ⊢
+    have increments := Nat.div_add_div_le_add_div (x := x) (y := rest.sum)
+      (z := preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    have scaled := Nat.mul_le_mul_right 54 (Nat.mul_le_mul_right rate increments)
+    have outer := Nat.div_add_div_le_add_div
+      (x := x / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * rate * 54)
+      (y := rest.sum / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * rate * 54) (z := 64)
+    have spread : (x / preset.EFFECTIVE_BALANCE_INCREMENT.toNat +
+        rest.sum / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) * rate * 54 =
+        x / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * rate * 54 +
+          rest.sum / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * rate * 54 := by
+      rw [Nat.add_mul, Nat.add_mul]
+    have := Nat.div_le_div_right (c := 64) scaled
+    omega
+
+/-- The reserve charge of a run of epoch states: each state's reserve issuance, summed, is at most
+the steady charge of each epoch plus the departing stake of the ghost at the largest rate.
+
+`ghost` bounds the departing stake that the run sums; the run supplies it. -/
+theorem sum_reserveIssuanceAt_le {config : Config} {budget ghost : Nat}
+    (states : List (BeaconState preset fork))
+    (within : ∀ s ∈ states, s.RegistryWithinLimit)
+    (summed : ∀ s ∈ states, effectiveBalanceSum s ≤ budget)
+    (fits : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget + budget < 2 ^ 64)
+    (positive : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
+    (perIncrement :
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
+    (departed : (states.map (reserveDepartingSum config.PQ_FORK_EPOCH)).sum ≤ ghost) :
+    (states.map (preset.reserveIssuanceAt config)).sum ≤
+      states.length *
+          preset.reserveSteady (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget + budget) +
+        preset.reserveIssuance ghost preset.rateCeiling := by
+  have each : (states.map (preset.reserveIssuanceAt config)).sum ≤
+      (states.map fun s =>
+        preset.reserveSteady (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget + budget) +
+          preset.reserveWave config s).sum :=
+    sum_map_le_sum_map fun s member =>
+      reserveIssuanceAt_le_steady (within s member) (summed s member) fits positive perIncrement
+  rw [List.sum_map_add, List.map_const', List.sum_replicate,
+    show ∀ n a : Nat, n • a = n * a from fun _ _ => rfl] at each
+  have waves := sum_reserveIssuance_le (preset := preset) preset.rateCeiling
+    (states.map (reserveDepartingSum config.PQ_FORK_EPOCH))
+  rw [List.map_map] at waves
+  have capped := reserveIssuance_mono (preset := preset) (rate := preset.rateCeiling) departed
+  unfold Preset.reserveWave at each
+  have same : (states.map fun s => preset.reserveIssuance
+      (reserveDepartingSum config.PQ_FORK_EPOCH s) preset.rateCeiling).sum =
+      ((states.map ((preset.reserveIssuance · preset.rateCeiling) ∘
+        reserveDepartingSum config.PQ_FORK_EPOCH))).sum := rfl
+  omega
+
 /-! ## Totality -/
 
 /-- A bound on the reserve credit of one validator: the base reward bound times the weights of the
