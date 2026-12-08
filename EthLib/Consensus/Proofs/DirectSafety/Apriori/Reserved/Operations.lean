@@ -2561,7 +2561,8 @@ private theorem reservedEvent_processPendingDeposits_cover {fork : Fork}
 
 theorem deposit_prefix_facts {fork : Fork} {s t : BeaconState preset fork}
     (trace : EpochTrace (EpochStage.action config checks)
-      [.justification, .inactivity, .rewards, .registry, .slashings, .eth1Reset] s t)
+      [.justification, .inactivity, .rewards, .reserveRewards, .registry, .slashings,
+        .eth1Reset] s t)
     (ordered : PendingConsolidationsOrdered config (getCurrentEpoch s).toNat s)
     (exits : ExitsOrdered s)
     (delay : ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
@@ -2575,7 +2576,7 @@ theorem deposit_prefix_facts {fork : Fork} {s t : BeaconState preset fork}
             v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
               v.withdrawableEpoch.toNat ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v) := by
   let schedule : List EpochStage :=
-    [.justification, .inactivity, .rewards, .registry, .slashings, .eth1Reset]
+    [.justification, .inactivity, .rewards, .reserveRewards, .registry, .slashings, .eth1Reset]
   let Q (rest : List EpochStage) (u : BeaconState preset fork) :=
     (∀ k ∈ rest, k ∈ schedule) ∧ u.slot = s.slot ∧
       PendingConsolidationsOrdered config (getCurrentEpoch u).toNat u ∧ ExitsOrdered u ∧
@@ -2597,7 +2598,7 @@ theorem deposit_prefix_facts {fork : Fork} {s t : BeaconState preset fork}
     · have ordinary : k ≠ .justification ∧ k ≠ .payments ∧ k ≠ .participation ∧
           k ≠ .pendingDeposits := by
         simp only [schedule, List.mem_cons, List.not_mem_nil, or_false] at member
-        rcases member with rfl | rfl | rfl | rfl | rfl | rfl <;> simp_all
+        rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp_all
       exact (mutatorEpochFrameLaws.toEpochStepLaws.epochEdge ordinary ok).toFrame.exitsOrdered
         prior.2.2.2.1)
   exact finish.2
