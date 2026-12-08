@@ -388,9 +388,36 @@ private theorem supportersOf_mem_range_of_near_parent {checks : SignatureChecks}
   -- The target state and the head state agree on the committees of the vote.
   obtain ⟨targetState, index, committee, targetFound, below, committeeOk, member⟩ :=
     origin.exists_mem_committee
-  obtain ⟨kept, count⟩ := reached.committeesKept_of_voteOrigin anchorSlot minLookahead
-    maxLookahead (by omega) parentFound headParent origin votedRoot voteParent (by omega)
-    targetFound headFound (by omega)
+  -- From PQ the head state is in the vote's epoch or the one after it.
+  have headRecent : .pq ≤ fork →
+      getPreviousEpoch headState ≤ computeEpochAtSlot preset attestation.data.slot :=
+    fun _ => UInt64.le_iff_toNat_le.mpr (by rw [getPreviousEpoch_toNat]; omega)
+  have parentBlock := epoch_le_of_slot_le (preset := preset) parent.slot block.slot (by omega)
+  have agree : CommitteesKept (computeEpochAtSlot preset attestation.data.slot) targetState
+        headState ∧
+      getCommitteeCountPerSlot headState (computeEpochAtSlot preset attestation.data.slot) =
+        getCommitteeCountPerSlot targetState (computeEpochAtSlot preset attestation.data.slot) := by
+    -- The vote and the head also descend from the block, which is not before the parent.
+    by_cases blockAtVote : computeEpochAtSlot preset attestation.data.slot ≤
+        computeEpochAtSlot preset block.slot
+    · exact reached.committeesKept_of_voteOrigin anchorSlot minLookahead maxLookahead (by omega)
+        found descends origin votedRoot voteDescends (by omega) targetFound headFound (by omega)
+        headRecent fun _ => blockAtVote
+    by_cases pq : .pq ≤ fork
+    · -- Open PQ arm (workbench #2, 7513624923): the block and its parent are in the epoch before
+      -- the vote.
+      --
+      -- `blockRecent` needs the vote's epoch at most that of the block.
+      --
+      -- It holds once a reachable state has no activated validator with eligibility
+      -- `FAR_FUTURE_EPOCH` and the activation balance.
+      refine reached.committeesKept_of_voteOrigin anchorSlot minLookahead maxLookahead (by omega)
+        found descends origin votedRoot voteDescends (by omega) targetFound headFound (by omega)
+        headRecent fun _ => ?_
+    · exact reached.committeesKept_of_voteOrigin anchorSlot minLookahead maxLookahead (by omega)
+        parentFound headParent origin votedRoot voteParent (by omega) targetFound headFound
+        (by omega) headRecent fun before => absurd before pq
+  obtain ⟨kept, count⟩ := agree
   exact Store.mem_getCommitteesBetweenSlots participantsOk low high
     (Store.blockState_ok_iff.mpr headFound) (count ▸ below)
     ((kept _ _ rfl).trans committeeOk) member

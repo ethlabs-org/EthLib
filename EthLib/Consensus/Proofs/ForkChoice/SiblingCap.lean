@@ -116,7 +116,7 @@ private theorem stake_le_of_active_of_reads {head : Root} {state : BeaconState p
     {startSlot endSlot : Slot} {weight : Gwei} {W : Finset ValidatorIndex}
     (weightOk : store.computeCommitteeWeightBetweenSlots head state startSlot endSlot = .ok weight)
     (active : ∀ v ∈ W, ∃ validator, state.validators.data[v.toNat]? = some validator ∧
-      isActiveValidator validator (getCurrentEpoch state) = true)
+      isActiveValidatorAtFork fork validator (getCurrentEpoch state) = true)
     (reads : ¬ isFullValidatorSetCovered preset startSlot endSlot = .ok true → ∀ v ∈ W,
       ∀ participants, store.getCommitteesBetweenSlots head startSlot endSlot = .ok participants →
         v ∈ participants) :
@@ -126,8 +126,7 @@ private theorem stake_le_of_active_of_reads {head : Root} {state : BeaconState p
   · refine (stake_mono fun v member => List.mem_toFinset.mpr ?_).trans
       (Store.stake_le_computeCommitteeWeightBetweenSlots_of_covered whole weightOk)
     obtain ⟨validator, atIndex, isActive⟩ := active v member
-    exact mem_getActiveValidatorIndices_of_isActiveAt
-      (isActiveAt_eq_true_iff.mpr ⟨validator, atIndex, isActive⟩)
+    exact mem_getActiveValidatorIndices_of_atFork atIndex isActive
   -- A range without a whole epoch counts the members of its committees.
   --
   -- The store reads those committees in the state of the head.
@@ -236,10 +235,34 @@ private theorem mem_committees_of_voteOrigin {checks : SignatureChecks}
   -- The target state and the head state agree on the committees of the vote.
   obtain ⟨targetState, index, committee, targetFound, below, committeeOk, member⟩ :=
     origin.exists_mem_committee
-  obtain ⟨kept, count⟩ := reached.committeesKept_of_voteOrigin anchorSlot minLookahead
-    maxLookahead (by omega) parentFound descends origin
-    (voted := ⟨attestation.data.beaconBlockRoot, .pending⟩) rfl voteDescends voteNear targetFound
-    headFound (by omega)
+  -- From PQ the head state is in the vote's epoch or the one after it.
+  have headRecent : .pq ≤ fork →
+      getPreviousEpoch headState ≤ computeEpochAtSlot preset attestation.data.slot :=
+    fun _ => UInt64.le_iff_toNat_le.mpr (by rw [getPreviousEpoch_toNat]; omega)
+  have agree : CommitteesKept (computeEpochAtSlot preset attestation.data.slot) targetState
+        headState ∧
+      getCommitteeCountPerSlot headState (computeEpochAtSlot preset attestation.data.slot) =
+        getCommitteeCountPerSlot targetState (computeEpochAtSlot preset attestation.data.slot) := by
+    by_cases blockAtVote : computeEpochAtSlot preset attestation.data.slot ≤
+        computeEpochAtSlot preset parentBlock.slot
+    · exact reached.committeesKept_of_voteOrigin anchorSlot minLookahead maxLookahead (by omega)
+        parentFound descends origin (voted := ⟨attestation.data.beaconBlockRoot, .pending⟩) rfl
+        voteDescends voteNear targetFound headFound (by omega) headRecent fun _ => blockAtVote
+    by_cases pq : .pq ≤ fork
+    · -- Open PQ arm (workbench #2, 7513624923): the vote is in the epoch after the parent block.
+      --
+      -- `blockRecent` needs the vote's epoch at most that of the parent block.
+      --
+      -- It holds once a reachable state has no activated validator with eligibility
+      -- `FAR_FUTURE_EPOCH` and the activation balance.
+      refine reached.committeesKept_of_voteOrigin anchorSlot minLookahead maxLookahead (by omega)
+        parentFound descends origin (voted := ⟨attestation.data.beaconBlockRoot, .pending⟩) rfl
+        voteDescends voteNear targetFound headFound (by omega) headRecent fun _ => ?_
+    · exact reached.committeesKept_of_voteOrigin anchorSlot minLookahead maxLookahead (by omega)
+        parentFound descends origin (voted := ⟨attestation.data.beaconBlockRoot, .pending⟩) rfl
+        voteDescends voteNear targetFound headFound (by omega) headRecent
+        fun before => absurd before pq
+  obtain ⟨kept, count⟩ := agree
   rw [← UInt64.le_iff_toNat_le] at low high
   exact Store.mem_getCommitteesBetweenSlots participantsOk low high
     (Store.blockState_ok_iff.mpr headFound) (count ▸ below)
@@ -516,10 +539,19 @@ theorem Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost
   -- Each supporter counts in the state: it is in the registry and active there.
   have voter : ∀ i ∈ S ∪ S', i < state.validators.data.size ∧ ∃ validator,
       state.validators.data[i]? = some validator ∧
-        isActiveValidator validator (getCurrentEpoch state) = true := by
+        isActiveValidatorAtFork fork validator (getCurrentEpoch state) = true := by
     intro i member
-    apply Store.active_of_mem_voters
-    rcases Finset.mem_union.mp member with h | h <;> exact Finset.mem_of_mem_filter _ h
+    have voted : i ∈ Store.voters state := by
+      rcases Finset.mem_union.mp member with h | h <;> exact Finset.mem_of_mem_filter _ h
+    -- A model voter counts in the state, so it passes the fork's activity test there.
+    simp only [Store.voters, Finset.mem_filter, Finset.mem_range] at voted
+    obtain ⟨lt, countsOk⟩ := voted
+    unfold Store.counts at countsOk
+    cases atIndex : state.validators.data[i]? with
+    | none => simp [atIndex] at countsOk
+    | some validator =>
+      simp only [atIndex, Bool.and_eq_true] at countsOk
+      exact ⟨lt, validator, rfl, countsOk.1⟩
   have back : ∀ i ∈ S ∪ S', i.toUInt64.toNat = i := fun i member =>
     toNat_toUInt64_of_lt within (voter i member).1
   refine stake_le_of_active_of_reads maximumOk (fun v member => ?_) (fun whole v member => ?_)
