@@ -11,6 +11,7 @@ import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.ActiveTotal
 import EthLib.Consensus.Proofs.Transition.AttestingKept
 import EthLib.Consensus.Proofs.Transition.AttesterRecordsEpoch
+import EthLib.Consensus.Proofs.Transition.Totality.Bound
 public import EthLib.Consensus.Proofs.Transition.AttesterRecords
 
 /-!
@@ -1062,6 +1063,71 @@ theorem replaceSmallestAttestingValidator_consolidationCursor {config : Config}
        cases written
        exact replaceAttestingValidator_consolidationCursor replacedOk limitOk above)
 
+/-- The largest bid of a PQ admission: the larger of the two largest effective balances. -/
+def bidCap (preset : Preset) : Nat :=
+  max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat
+
+private theorem getMaxEffectiveBalance_le_bidCap (validator : Validator) :
+    (getMaxEffectiveBalance preset validator).toNat ≤ bidCap preset := by
+  unfold getMaxEffectiveBalance bidCap
+  split <;> omega
+
+/-- Every effective balance of a state is at most `bidCap`. -/
+private def EffectiveBelow (s : BeaconState preset fork) : Prop :=
+  ∀ v ∈ s.validators.data, v.effectiveBalance.toNat ≤ bidCap preset
+
+/-- From Electra, effective balances within their credential caps are at most `bidCap`. -/
+private theorem EffectiveBelow.of_capped {s : BeaconState preset fork} (electra : .pectra ≤ fork)
+    (capped : EffectiveBalancesCapped s) : EffectiveBelow s := by
+  intro v member
+  have cap := UInt64.le_iff_toNat_le.mp (capped v member)
+  simp only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte] at cap
+  exact Nat.le_trans cap (getMaxEffectiveBalance_le_bidCap v)
+
+/-- A state with the same effective balances keeps them at most `bidCap`. -/
+private theorem EffectiveBelow.of_effective {s t : BeaconState preset fork}
+    (below : EffectiveBelow s)
+    (same : t.validators.data.map (·.effectiveBalance) =
+      s.validators.data.map (·.effectiveBalance)) : EffectiveBelow t := by
+  intro w member
+  have : w.effectiveBalance ∈ s.validators.data.map (·.effectiveBalance) :=
+    same ▸ Array.mem_map_of_mem member
+  obtain ⟨v, inS, eq⟩ := Array.mem_map.mp this
+  exact eq ▸ below v inS
+
+/-- A state whose validators change at most their activation epochs keeps the bound. -/
+private theorem EffectiveBelow.of_seatBooked {bound : Nat} {s t : BeaconState preset fork}
+    (below : EffectiveBelow s) (booked : SeatBooked bound s t) : EffectiveBelow t := by
+  intro w member
+  obtain ⟨i, read⟩ := Array.getElem?_of_mem member
+  have inside : i < s.validators.data.size := by
+    have := (Array.getElem?_eq_some_iff.mp read).1
+    have := booked.2.1
+    omega
+  obtain ⟨v, readS⟩ : ∃ v, s.validators.data[i]? = some v :=
+    ⟨_, Array.getElem?_eq_getElem inside⟩
+  obtain ⟨w', readT, rest, -⟩ := booked.2.2 i v readS
+  rw [read, Option.some.injEq] at readT
+  subst readT
+  have same : w.effectiveBalance = v.effectiveBalance :=
+    (congrArg Validator.effectiveBalance rest :)
+  rw [same]
+  exact below v (Array.mem_of_getElem? readS)
+
+/-- The seat balance of a validator is at most `bidCap` when its effective balance is. -/
+private theorem getSeatEffectiveBalance_le_bidCap {s : BeaconState preset fork}
+    {index : ValidatorIndex} {seat : Gwei} (below : EffectiveBelow s)
+    (computed : getSeatEffectiveBalance s index = .ok seat) : seat.toNat ≤ bidCap preset := by
+  unfold getSeatEffectiveBalance at computed
+  obtain ⟨v, found, rest⟩ := bind_ok_iff.mp computed
+  obtain ⟨_, -, rest⟩ := bind_ok_iff.mp rest
+  simp only [pure, Except.pure, Except.ok.injEq] at rest
+  subst rest
+  have own := below v (Array.mem_of_getElem? (getValidator_eq_ok_iff.mp found))
+  have cap := getMaxEffectiveBalance_le_bidCap (preset := preset) v
+  rw [UInt64.toNat_max, UInt64.toNat_min]
+  omega
+
 /-- From PQ, what a seat booking keeps of a state `s`.
 
 The slot stays. The records agree at its current epoch. Each validator changes at most its
@@ -1148,15 +1214,13 @@ private theorem SeatHeld.trans {pq : .pq ≤ fork} {s u v : BeaconState preset f
 balance, so the fold books one amount per item. -/
 private theorem foldlM_bookings {α : Type} {electra : .pectra ≤ fork}
     {g : BeaconState preset fork → α → Except AccessorError (BeaconState preset fork)}
-    (P : BeaconState preset fork → Prop) :
+    (P : BeaconState preset fork → Prop) (Q : Nat × Nat → Prop) :
     ∀ {xs : List α}, (∀ b x b', x ∈ xs → P b → g b x = .ok b' → P b' ∧ b'.slot = b.slot ∧
-      ∃ booking : Nat × Nat, preset.MIN_ACTIVATION_BALANCE.toNat < booking.2 ∧
-        booking.1 < 2 ^ 64 ∧
+      ∃ booking : Nat × Nat, Q booking ∧
         consolidationCursor electra b' ≤ consolidationCursor electra b + bookingCost [booking]) →
     ∀ {b b' : BeaconState preset fork}, P b → xs.foldlM g b = .ok b' →
       P b' ∧ b'.slot = b.slot ∧ ∃ bookings : List (Nat × Nat), bookings.length = xs.length ∧
-        (∀ booking ∈ bookings, preset.MIN_ACTIVATION_BALANCE.toNat < booking.2 ∧
-          booking.1 < 2 ^ 64) ∧
+        (∀ booking ∈ bookings, Q booking) ∧
         consolidationCursor electra b' ≤ consolidationCursor electra b + bookingCost bookings
   | [], _, _, _, holds, computed => by
     simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at computed
@@ -1167,39 +1231,51 @@ private theorem foldlM_bookings {α : Type} {electra : .pectra ≤ fork}
     split at computed
     · cases computed
     rename_i m stepOk
-    obtain ⟨heldM, slotM, booking, above, small, cursorM⟩ :=
+    obtain ⟨heldM, slotM, booking, good, cursorM⟩ :=
       step b x m List.mem_cons_self holds stepOk
     obtain ⟨heldB, slotB, bookings, length, each, cursorB⟩ :=
-      foldlM_bookings P (fun b x b' member => step b x b' (List.mem_cons_of_mem _ member))
+      foldlM_bookings P Q (fun b x b' member => step b x b' (List.mem_cons_of_mem _ member))
         heldM computed
     refine ⟨heldB, slotB.trans slotM, booking :: bookings, by simp [length], ?_, ?_⟩
     · intro entry member
       rcases List.mem_cons.mp member with rfl | later
-      · exact ⟨above, small⟩
+      · exact good
       · exact each entry later
     · have split : bookingCost (booking :: bookings) = bookingCost [booking] + bookingCost bookings :=
         bookingCost_append [booking] bookings
       omega
 
+/-- What a seat or deposit booking satisfies, read against the state `s` it starts from. -/
+private def SeatQ (s : BeaconState preset fork) (booking : Nat × Nat) : Prop :=
+  preset.MIN_ACTIVATION_BALANCE.toNat < booking.2 ∧ booking.1 < 2 ^ 64 ∧
+    (EffectiveBelow s → booking.1 ≤ bidCap preset)
+
 /-- From PQ, the seat updates book at most one amount per seat they can fill.
 
 Each booking is at a churn above the least activation balance.
+
+It is at most `bidCap` when every effective balance is.
 
 The records must follow activation. -/
 theorem processSeatUpdates_consolidationCursor {config : Config} {pq : .pq ≤ fork}
     {s t : BeaconState preset fork} {electra : .pectra ≤ fork}
     (follow : RecordsFollowActivation s pq)
     (computed : processSeatUpdates config s pq = .ok t) :
-    t.slot = s.slot ∧ ∃ bookings : List (Nat × Nat),
+    t.slot = s.slot ∧
+    ((∀ v ∈ s.validators.data, v.effectiveBalance.toNat ≤ bidCap preset) →
+      ∀ v ∈ t.validators.data, v.effectiveBalance.toNat ≤ bidCap preset) ∧
+    ∃ bookings : List (Nat × Nat),
       bookings.length ≤ min config.MAX_ACTIVE_VALIDATORS.toNat s.validators.data.size ∧
       (∀ booking ∈ bookings, preset.MIN_ACTIVATION_BALANCE.toNat < booking.2 ∧
-        booking.1 < 2 ^ 64) ∧
+        booking.1 < 2 ^ 64 ∧
+        ((∀ v ∈ s.validators.data, v.effectiveBalance.toNat ≤ bidCap preset) →
+          booking.1 ≤ bidCap preset)) ∧
       consolidationCursor electra t ≤ consolidationCursor electra s + bookingCost bookings := by
   unfold processSeatUpdates at computed
   obtain ⟨limit, limitOk, computed⟩ := bind_ok_iff.mp computed
   split at computed
   · cases computed
-    exact ⟨rfl, [], by simp, by simp, by simp [bookingCost]⟩
+    exact ⟨rfl, id, [], by simp, by simp, by simp [bookingCost]⟩
   rename_i enabled
   have above : preset.MIN_ACTIVATION_BALANCE.toNat < limit.toNat :=
     UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp enabled)
@@ -1228,21 +1304,23 @@ theorem processSeatUpdates_consolidationCursor {config : Config} {pq : .pq ≤ f
     exact ⟨w, later, rest, change.imp_right fun ⟨isFar, eq⟩ => ⟨isFar, eq ▸ low⟩⟩
   -- The newcomers take the free seats first.
   obtain ⟨heldS, slotS, moves, movesLength, movesEach, movesCursor⟩ :=
-    foldlM_bookings (electra := electra) (SeatHeld pq s)
+    foldlM_bookings (electra := electra) (SeatHeld pq s) (SeatQ s)
       (fun u index u' _ held step => by
-        obtain ⟨seat, -, step⟩ := bind_ok_iff.mp step
+        obtain ⟨seat, seatOk, step⟩ := bind_ok_iff.mp step
         obtain ⟨⟨w, b⟩, moved, done⟩ := bind_ok_iff.mp step
         simp only [pure, Except.pure, Except.ok.injEq] at done
         subst done
         obtain ⟨heldStep, slot, cursor⟩ := book held moved
-        exact ⟨held.trans heldStep, slot, (seat.toNat, limit.toNat), above, seat.toNat_lt,
-          cursor⟩)
+        exact ⟨held.trans heldStep, slot, (seat.toNat, limit.toNat),
+          ⟨above, seat.toNat_lt, fun below =>
+            getSeatEffectiveBalance_le_bidCap (EffectiveBelow.of_seatBooked below held.2.2)
+              seatOk⟩, cursor⟩)
       (show SeatHeld pq s s from ⟨rfl, .refl _ _, .refl _ _⟩) seatedOk
   -- Each remaining newcomer replaces the next displaced holder.
-  obtain ⟨-, slotT, replaces, replacesLength, replacesEach, replacesCursor⟩ :=
-    foldlM_bookings (electra := electra) (SeatHeld pq s)
+  obtain ⟨heldT, slotT, replaces, replacesLength, replacesEach, replacesCursor⟩ :=
+    foldlM_bookings (electra := electra) (SeatHeld pq s) (SeatQ s)
       (fun u pair u' member held step => by
-        obtain ⟨seat, -, step⟩ := bind_ok_iff.mp step
+        obtain ⟨seat, seatOk, step⟩ := bind_ok_iff.mp step
         have epochU : getCurrentEpoch u = getCurrentEpoch s := by
           simp only [getCurrentEpoch, held.1]
         obtain ⟨newcomer, displaced⟩ := List.of_mem_zip member
@@ -1306,7 +1384,10 @@ theorem processSeatUpdates_consolidationCursor {config : Config} {pq : .pq ≤ f
           rw [finish.2.2]
           exact bookedM.2.2 i v read
         have heldStep : SeatHeld pq u u' := ⟨slotR, epochU ▸ agreeR, epochU ▸ booked⟩
-        refine ⟨held.trans heldStep, slotR, (seat.toNat, limit.toNat), above, seat.toNat_lt, ?_⟩
+        refine ⟨held.trans heldStep, slotR, (seat.toNat, limit.toNat),
+          ⟨above, seat.toNat_lt, fun below =>
+            getSeatEffectiveBalance_le_bidCap (EffectiveBelow.of_seatBooked below held.2.2)
+              seatOk⟩, ?_⟩
         rw [finish.2.1]
         exact cursor)
       heldS replacedOk
@@ -1321,7 +1402,8 @@ theorem processSeatUpdates_consolidationCursor {config : Config} {pq : .pq ≤ f
     omega
   have newcomersLength := List.length_filter_le (fun index =>
     !(getSeatHolders s pq).contains index) (getTopSeatCandidates config s pq)
-  refine ⟨slotT.trans slotS, moves ++ replaces, ?_, ?_, ?_⟩
+  refine ⟨slotT.trans slotS, fun below => EffectiveBelow.of_seatBooked below heldT.2.2,
+    moves ++ replaces, ?_, ?_, ?_⟩
   · simp only [List.length_append, movesLength, replacesLength, List.length_take,
       List.length_zip, List.length_drop]
     omega
@@ -1401,10 +1483,6 @@ private theorem registryPassKept_foldlM {config : Config} {activationEpoch : Epo
   · simp only [pure, Except.pure, Except.ok.injEq] at ok
     exact ok ▸ ⟨rfl, rfl, rfl⟩
 
-/-- The largest bid of a PQ admission: the larger of the two largest effective balances. -/
-def bidCap (preset : Preset) : Nat :=
-  max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat
-
 /-- A new validator keeps the slot and the consolidation cursor. -/
 private theorem consolidationCursor_addValidator {electra : .pectra ≤ fork}
     {s t : BeaconState preset fork} {pubkey : Cryptography.Bls.BLSPubkey}
@@ -1420,16 +1498,113 @@ private theorem consolidationCursor_addValidator {electra : .pectra ≤ fork}
   · split at computed <;> cases computed
     exact ⟨rfl, rfl⟩
 
+/-- A write of a validator with an effective balance at most `bidCap` keeps the bound. -/
+private theorem EffectiveBelow.of_putValidator {s : BeaconState preset fork} {i : Nat}
+    {inside : i < s.validators.data.size} {v : Validator} (below : EffectiveBelow s)
+    (small : v.effectiveBalance.toNat ≤ bidCap preset) :
+    EffectiveBelow (s.putValidator i inside v) := by
+  intro w member
+  simp only [BeaconState.putValidator] at member
+  rcases Array.mem_or_eq_of_mem_set (by simpa using member) with old | rfl
+  · exact below w old
+  · exact small
+
+/-- From PQ, a seat booking keeps every effective balance at most `bidCap`. -/
+private theorem EffectiveBelow.of_moveToAttestingSet {config : Config} {pq : .pq ≤ fork}
+    {s t : BeaconState preset fork} {index : ValidatorIndex} {amount : Gwei} {epoch : Epoch}
+    (below : EffectiveBelow s)
+    (moved : moveToAttestingSet config s pq index amount = .ok (t, epoch)) :
+    EffectiveBelow t := by
+  obtain ⟨-, slot, size, each⟩ := moveToAttestingSet_activation moved
+  refine EffectiveBelow.of_seatBooked (bound := 0) below ⟨slot, size, fun i v read => ?_⟩
+  obtain ⟨w, later, rest, change⟩ := each i v read
+  exact ⟨w, later, rest, change.imp_right fun ⟨isFar, _⟩ => ⟨isFar, Nat.zero_le _⟩⟩
+
+/-- From PQ, a replacement of the smallest attesting validator keeps the bound. -/
+private theorem EffectiveBelow.of_replaceSmallest {config : Config} {pq : .pq ≤ fork}
+    {s t : BeaconState preset fork} {index : ValidatorIndex} {amount : Gwei} {won : Bool}
+    (below : EffectiveBelow s)
+    (run : replaceSmallestAttestingValidator config s pq index amount = .ok (t, won)) :
+    EffectiveBelow t := by
+  rcases replaceSmallestAttestingValidator_cases run with ⟨-, rfl⟩ | ⟨-, _, replaced⟩
+  · exact below
+  unfold replaceAttestingValidator at replaced
+  obtain ⟨⟨moved, _⟩, movedOk, rest⟩ := bind_ok_iff.mp replaced
+  have first := below.of_moveToAttestingSet movedOk
+  dsimp only at rest
+  split at rest
+  · split at rest
+    · simp only [pure, Except.pure, Except.ok.injEq] at rest
+      subst rest
+      exact first
+    · cases rest
+  · cases rest
+
+/-- From PQ, a pending deposit keeps every effective balance at most `bidCap`.
+
+A new validator's effective balance is within its credential cap. -/
+private theorem EffectiveBelow.of_applyPendingDepositPq {config : Config} {checks : SignatureChecks}
+    {s t : BeaconState preset fork} {pq : .pq ≤ fork} {deposit : PendingDeposit}
+    (below : EffectiveBelow s) (run : applyPendingDepositPq config checks s pq deposit = .ok t) :
+    EffectiveBelow t := by
+  have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
+  unfold applyPendingDepositPq at run
+  dsimp only at run
+  split at run
+  · simp only [bind_ok_iff, liftAccessor_ok] at run
+    obtain ⟨_, _, top⟩ := run
+    unfold applyTopUp at top
+    obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp top
+    have creditedBelow : EffectiveBelow credited := by
+      obtain ⟨_, _, eq⟩ := increaseBalance_eq_ok_iff.mp credit
+      intro w member
+      rw [eq] at member
+      exact below w member
+    simp only [pure, Except.pure] at rest
+    split at rest
+    · obtain ⟨_, -, ⟨_, _⟩, replacedOk, rest⟩ := bind_ok_iff.mp rest |>.imp fun _ h =>
+        h.imp_right bind_ok_iff.mp
+      cases rest
+      exact EffectiveBelow.of_replaceSmallest creditedBelow replacedOk
+    · cases rest
+      exact creditedBelow
+  obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
+  cases creates
+  · cases rest
+    exact below
+  simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
+  obtain ⟨index, _, added, add, v, found, branch⟩ := rest
+  have addedBelow : EffectiveBelow added := by
+    intro w member
+    rw [addValidatorToRegistry_validators_eq_push add] at member
+    rcases Array.mem_push.mp member with old | rfl
+    · exact below w old
+    · simp only [getValidatorFromDeposit, withdrawalMaxEffectiveBalance, electra, ↓reduceIte,
+        UInt64.toNat_min]
+      exact Nat.le_trans (Nat.min_le_right _ _) (getMaxEffectiveBalance_le_bidCap _)
+  split at branch
+  · cases branch
+    exact addedBelow
+  · simp only [bind_ok_iff, liftAccessor_ok] at branch
+    obtain ⟨_, _, set⟩ := branch
+    obtain ⟨_, rfl⟩ := setValidator_ok set
+    exact addedBelow.of_putValidator
+      (addedBelow v (Array.mem_of_getElem? (getValidator_eq_ok_iff.mp found)))
+
 /-- A PQ pending deposit books at most one amount, at a churn above the least activation balance.
 
 A top-up of a refill candidate bids its seat balance. A new validator books nothing: it is
-registered, or it exits at once. -/
+registered, or it exits at once.
+
+The bid is at most `bidCap` when every effective balance is. -/
 theorem applyPendingDepositPq_consolidationCursor {config : Config} {checks : SignatureChecks}
     {state after : BeaconState preset fork} {pq : .pq ≤ fork} {deposit : PendingDeposit}
     (run : applyPendingDepositPq config checks state pq deposit = .ok after) :
     ∃ bookings : List (Nat × Nat), bookings.length ≤ 1 ∧
       (∀ booking ∈ bookings, preset.MIN_ACTIVATION_BALANCE.toNat < booking.2 ∧
-        booking.1 < 2 ^ 64) ∧
+        booking.1 < 2 ^ 64 ∧
+        ((∀ v ∈ state.validators.data, v.effectiveBalance.toNat ≤ bidCap preset) →
+          booking.1 ≤ bidCap preset)) ∧
       consolidationCursor (Nat.le_trans (by decide) pq) after ≤
         consolidationCursor (Nat.le_trans (by decide) pq) state + bookingCost bookings := by
   unfold applyPendingDepositPq at run
@@ -1440,17 +1615,23 @@ theorem applyPendingDepositPq_consolidationCursor {config : Config} {checks : Si
     obtain ⟨_, _, top⟩ := run
     unfold applyTopUp at top
     obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp top
+    have creditedBelow : EffectiveBelow state → EffectiveBelow credited := by
+      obtain ⟨_, _, eq⟩ := increaseBalance_eq_ok_iff.mp credit
+      intro below w member
+      rw [eq] at member
+      exact below w member
     obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp credit
     simp only [pure, Except.pure] at rest
     split at rest
-    · obtain ⟨seat, -, ⟨_, _⟩, replacedOk, rest⟩ := bind_ok_iff.mp rest |>.imp fun _ h =>
+    · obtain ⟨seat, seatOk, ⟨_, _⟩, replacedOk, rest⟩ := bind_ok_iff.mp rest |>.imp fun _ h =>
         h.imp_right bind_ok_iff.mp
       cases rest
       obtain ⟨-, bookings, length, each, cursor⟩ :=
         replaceSmallestAttestingValidator_consolidationCursor replacedOk
       refine ⟨bookings, length, fun booking member => ?_, cursor⟩
       obtain ⟨above, amount⟩ := each booking member
-      exact ⟨above, amount ▸ seat.toNat_lt⟩
+      exact ⟨above, amount ▸ seat.toNat_lt, fun below =>
+        amount ▸ getSeatEffectiveBalance_le_bidCap (creditedBelow below) seatOk⟩
     · cases rest
       exact ⟨[], by simp, by simp, by simp [bookingCost]; rfl⟩
   obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
@@ -1525,7 +1706,9 @@ private theorem passPendingDeposits_counted {config : Config} {checks : Signatur
 
 /-- From PQ, the pending deposits book at most `MAX_PENDING_DEPOSITS_PER_EPOCH` bids.
 
-Each bid is below 2^64, at a churn above the least activation balance. -/
+Each bid is below 2^64, at a churn above the least activation balance.
+
+It is at most `bidCap` when every effective balance is. -/
 theorem processPendingDepositsPq_consolidationCursor {config : Config}
     {checks : SignatureChecks} {state after : BeaconState preset fork} {pq : .pq ≤ fork}
     {electra : .pectra ≤ fork}
@@ -1534,7 +1717,9 @@ theorem processPendingDepositsPq_consolidationCursor {config : Config}
     ∃ bookings : List (Nat × Nat),
       bookings.length ≤ preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat ∧
       (∀ booking ∈ bookings, preset.MIN_ACTIVATION_BALANCE.toNat < booking.2 ∧
-        booking.1 < 2 ^ 64) ∧
+        booking.1 < 2 ^ 64 ∧
+        ((∀ v ∈ state.validators.data, v.effectiveBalance.toNat ≤ bidCap preset) →
+          booking.1 ≤ bidCap preset)) ∧
       consolidationCursor electra after ≤ consolidationCursor electra state + bookingCost bookings
     := by
   simp only [processPendingDeposits, bind_ok_iff, liftAccessor_ok] at computed
@@ -1549,23 +1734,25 @@ theorem processPendingDepositsPq_consolidationCursor {config : Config}
       subst rest
       rfl
   have counted := passPendingDeposits_counted (count := 0)
-    (fun count (a b : BeaconState preset fork) => ∃ bookings : List (Nat × Nat),
-      bookings.length ≤ count ∧
-      (∀ booking ∈ bookings, preset.MIN_ACTIVATION_BALANCE.toNat < booking.2 ∧
-        booking.1 < 2 ^ 64) ∧
+    (fun count (a b : BeaconState preset fork) => (EffectiveBelow a → EffectiveBelow b) ∧
+      ∃ bookings : List (Nat × Nat), bookings.length ≤ count ∧
+      (∀ booking ∈ bookings, SeatQ a booking) ∧
       consolidationCursor electra b ≤ consolidationCursor electra a + bookingCost bookings)
-    (fun _ => ⟨[], by simp, by simp, by simp [bookingCost]⟩)
-    (fun ⟨one, oneLength, oneEach, oneCursor⟩ ⟨two, twoLength, twoEach, twoCursor⟩ =>
-      ⟨one ++ two, by simp; omega, fun booking member => by
+    (fun _ => ⟨id, [], by simp, by simp, by simp [bookingCost]⟩)
+    (fun ⟨oneBelow, one, oneLength, oneEach, oneCursor⟩
+        ⟨twoBelow, two, twoLength, twoEach, twoCursor⟩ =>
+      ⟨twoBelow ∘ oneBelow, one ++ two, by simp; omega, fun booking member => by
         rcases List.mem_append.mp member with inOne | inTwo
         · exact oneEach booking inOne
-        · exact twoEach booking inTwo, by rw [bookingCost_append]; omega⟩)
-    (fun le ⟨bookings, length, each, cursor⟩ => ⟨bookings, by omega, each, cursor⟩)
+        · obtain ⟨above, small, capped⟩ := twoEach booking inTwo
+          exact ⟨above, small, capped ∘ oneBelow⟩, by rw [bookingCost_append]; omega⟩)
+    (fun le ⟨below, bookings, length, each, cursor⟩ => ⟨below, bookings, by omega, each, cursor⟩)
     (fun step => by
       obtain ⟨bookings, length, each, cursor⟩ := applyPendingDepositPq_consolidationCursor step
-      exact ⟨bookings, length, each, cursor⟩)
+      exact ⟨fun below => EffectiveBelow.of_applyPendingDepositPq below step, bookings, length,
+        each, cursor⟩)
     passOk
-  obtain ⟨bookings, length, each, cursor⟩ := counted
+  obtain ⟨-, bookings, length, each, cursor⟩ := counted
   exact ⟨bookings, by simpa using length, each, final ▸ cursor⟩
 
 /-- Every write that an epoch step makes keeps or raises the end of the consolidation queue.
@@ -1648,6 +1835,27 @@ private theorem EpochTrace.consolidationCursor_eq {config : Config} {checks : Si
       (action_cases.mp ok).earliestConsolidationEpoch_eq (other stage member)
   simp only [consolidationCursor, getCurrentEpoch, slot, cursor]
 
+/-- A state with the same validators keeps every effective balance at most `bidCap`. -/
+private theorem EffectiveBelow.of_validators {s t : BeaconState preset fork}
+    (below : EffectiveBelow s) (same : t.validators = s.validators) : EffectiveBelow t := by
+  intro w member
+  rw [same] at member
+  exact below w member
+
+/-- The exits of the unseated entrants keep every effective balance at most `bidCap`. -/
+private theorem EffectiveBelow.of_exitUnseatedEntrants {config : Config}
+    {s t : BeaconState preset fork} (below : EffectiveBelow s)
+    (computed : exitUnseatedEntrants config s = .ok t) : EffectiveBelow t := by
+  unfold exitUnseatedEntrants at computed
+  refine foldlM_ok_invariant EffectiveBelow (fun _ _ _ held step => ?_) below computed
+  obtain ⟨v, found, step⟩ := bind_ok_iff.mp step
+  split at step
+  · obtain ⟨_, _, set⟩ := bind_ok_iff.mp step
+    obtain ⟨_, rfl⟩ := setValidatorAt_ok set
+    exact held.of_putValidator (held v (Array.mem_of_getElem? (getValidatorAt_eq_ok_iff.mp found)))
+  · cases step
+    exact held
+
 /-- From PQ, the unseated entrants exit without exit churn, so the consolidation queue stays. -/
 private theorem exitUnseatedEntrants_cursor {config : Config} {electra : .pectra ≤ fork}
     {s t : BeaconState preset fork} (computed : exitUnseatedEntrants config s = .ok t) :
@@ -1677,10 +1885,14 @@ theorem processEpoch_consolidationCursor_le {config : Config} {checks : Signatur
     (computed : processEpoch config checks state = .ok after) :
     ∃ refill deposits : List (Nat × Nat),
       (∀ booking ∈ refill, preset.MIN_ACTIVATION_BALANCE.toNat < booking.2 ∧
-        booking.1 < 2 ^ 64) ∧
+        booking.1 < 2 ^ 64 ∧
+        ((∀ v ∈ state.validators.data, v.effectiveBalance.toNat ≤ bidCap preset) →
+          booking.1 ≤ bidCap preset)) ∧
       refill.length ≤ min config.MAX_ACTIVE_VALIDATORS.toNat state.validators.data.size ∧
       (∀ booking ∈ deposits, preset.MIN_ACTIVATION_BALANCE.toNat < booking.2 ∧
-        booking.1 < 2 ^ 64) ∧
+        booking.1 < 2 ^ 64 ∧
+        ((∀ v ∈ state.validators.data, v.effectiveBalance.toNat ≤ bidCap preset) →
+          booking.1 ≤ bidCap preset)) ∧
       deposits.length ≤ preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat ∧
       (after.earliestConsolidationEpoch electra).toNat ≤
         consolidationCursor electra state + bookingCost (refill ++ deposits) := by
@@ -1734,7 +1946,9 @@ theorem processEpoch_consolidationCursor_le {config : Config} {checks : Signatur
       consolidationCursor electra updated = consolidationCursor electra before := by
     simp only [consolidationCursor, getCurrentEpoch, passSlot, passConsolidation,
       prunedConsolidation, prunedSlot]
-  obtain ⟨seatSlot, refill, refillLength, refillEach, refillCursor⟩ :=
+  have updatedBelow : EffectiveBelow state → EffectiveBelow updated := fun below =>
+    ((below.of_validators headEq.2.1).of_validators prunedValidators).of_effective passEffective
+  obtain ⟨seatSlot, seatBelow, refill, refillLength, refillEach, refillCursor⟩ :=
     processSeatUpdates_consolidationCursor (electra := electra) uHeld seatedOk
   have exitCursor := exitUnseatedEntrants_cursor (electra := electra) exitedOk
   -- The pending deposits book the winning bids; the other steps keep the cursor.
@@ -1755,10 +1969,22 @@ theorem processEpoch_consolidationCursor_le {config : Config} {checks : Signatur
   simp only [action, electra, ↓reduceDIte, processPendingDepositsAtFork, pq] at deposited
   obtain ⟨deposits, depositsLength, depositsEach, depositsCursor⟩ :=
     processPendingDepositsPq_consolidationCursor deposited
+  -- The unseated exits, the slashings and the eth1 reset keep the effective balances.
+  have slashedSame := (EpochStage.action_cases.mp slashed).validators_eq
+    ⟨nofun, nofun, nofun, fun _ => nofun⟩
+  have resetSame := (EpochStage.action_cases.mp reset).validators_eq
+    ⟨nofun, nofun, nofun, fun _ => nofun⟩
+  have depositBelow : EffectiveBelow state → EffectiveBelow _ := fun below =>
+    ((EffectiveBelow.of_exitUnseatedEntrants (seatBelow (updatedBelow below)) exitedOk
+      ).of_validators slashedSame).of_validators resetSame
   have afterLe : (after.earliestConsolidationEpoch electra).toNat ≤
       consolidationCursor electra after := Nat.le_max_left _ _
-  refine ⟨refill, deposits, refillEach, by rw [← passSize]; exact refillLength, depositsEach,
-    depositsLength, ?_⟩
+  refine ⟨refill, deposits, fun booking member => ?_, by rw [← passSize]; exact refillLength,
+    fun booking member => ?_, depositsLength, ?_⟩
+  · obtain ⟨above, small, capped⟩ := refillEach booking member
+    exact ⟨above, small, capped ∘ updatedBelow⟩
+  · obtain ⟨above, small, capped⟩ := depositsEach booking member
+    exact ⟨above, small, capped ∘ depositBelow⟩
   rw [bookingCost_append]
   omega
 
@@ -1804,35 +2030,44 @@ def epochConsolidationCharge (preset : Preset) (config : Config) : Nat :=
 
 /-- From Electra, one epoch raises the consolidation cursor by at most an envelope of the state.
 
-The envelope charges each fillable seat and each deposit bid as one booking.
+The envelope charges each fillable seat and each deposit bid as one booking of at most `bidCap`.
 
-Each booking is below `2^64`, at a churn above the least activation balance.
+Each booking is at a churn above the least activation balance.
 
-From PQ the records must be kept, as on every reached state. -/
+From PQ the records must be kept and the effective balances capped, as on every reached state. -/
 theorem processEpoch_consolidationCursor_envelope {config : Config} {checks : SignatureChecks}
     (electra : .pectra ≤ fork) (kept : ∀ pq : .pq ≤ fork, RecordsKept state pq)
+    (capped : .pq ≤ fork → EffectiveBalancesCapped state)
     (computed : processEpoch config checks state = .ok after) :
     (after.earliestConsolidationEpoch electra).toNat ≤ consolidationCursor electra state +
       (min config.MAX_ACTIVE_VALIDATORS.toNat state.validators.data.size +
           preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat) *
-        ((2 ^ 64 - 1) / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) := by
+        (bidCap preset / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) := by
   obtain ⟨refill, deposits, refillEach, refillLength, depositsEach, depositsLength, cursor⟩ :=
     processEpoch_consolidationCursor_le electra kept computed
+  -- Before PQ the epoch books nothing.
+  by_cases pq : .pq ≤ fork
+  swap
+  · rw [processEpoch_earliestConsolidationEpoch (Nat.lt_of_not_le pq) computed]
+    unfold consolidationCursor
+    omega
+  have below : EffectiveBelow state := EffectiveBelow.of_capped electra (capped pq)
   have bound : ∀ booking ∈ refill ++ deposits, booking.1 / booking.2 + 1 ≤
-      (2 ^ 64 - 1) / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1 := by
+      bidCap preset / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1 := by
     intro booking member
-    have small : booking.1 ≤ 2 ^ 64 - 1 ∧ preset.MIN_ACTIVATION_BALANCE.toNat < booking.2 := by
+    have small : booking.1 ≤ bidCap preset ∧
+        preset.MIN_ACTIVATION_BALANCE.toNat < booking.2 := by
       rcases List.mem_append.mp member with inRefill | inDeposits
-      · have := refillEach booking inRefill
-        omega
-      · have := depositsEach booking inDeposits
-        omega
+      · obtain ⟨above, -, capped⟩ := refillEach booking inRefill
+        exact ⟨capped below, above⟩
+      · obtain ⟨above, -, capped⟩ := depositsEach booking inDeposits
+        exact ⟨capped below, above⟩
     exact Nat.add_le_add_right (Nat.le_trans (Nat.div_le_div_right small.1)
       (Nat.div_le_div_left small.2 (Nat.succ_pos _))) 1
   have charged := bookingCost_le_length_mul bound
   rw [List.length_append] at charged
   have scaled := Nat.mul_le_mul_right
-    ((2 ^ 64 - 1) / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1)
+    (bidCap preset / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1)
     (Nat.add_le_add refillLength depositsLength)
   omega
 
@@ -1841,9 +2076,16 @@ theorem consolidationEnvelope_le_epochConsolidationCharge (config : Config)
     (state : BeaconState preset fork) :
     (min config.MAX_ACTIVE_VALIDATORS.toNat state.validators.data.size +
           preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat) *
-        ((2 ^ 64 - 1) / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) ≤
-      epochConsolidationCharge preset config :=
-  Nat.mul_le_mul_right _ (Nat.add_le_add_right (Nat.min_le_left _ _) _)
+        (bidCap preset / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) ≤
+      epochConsolidationCharge preset config := by
+  unfold epochConsolidationCharge
+  have capLe : bidCap preset ≤ 2 ^ 64 - 1 := by
+    unfold bidCap
+    have := preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat_lt
+    have := preset.MIN_ACTIVATION_BALANCE.toNat_lt
+    omega
+  exact Nat.mul_le_mul (Nat.add_le_add_right (Nat.min_le_left _ _) _)
+    (Nat.add_le_add_right (Nat.div_le_div_right capLe) 1)
 
 /-- From Electra, one epoch keeps or raises the end of the consolidation queue.
 
@@ -1861,35 +2103,67 @@ theorem processEpoch_consolidation_charged {config : Config} {checks : Signature
           ((getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) +
         epochConsolidationCharge preset config := by
   refine ⟨processEpoch_earliestConsolidationEpoch_le computed electra, ?_⟩
-  have envelope := processEpoch_consolidationCursor_envelope electra kept computed
-  have charge := consolidationEnvelope_le_epochConsolidationCharge config state
-  unfold consolidationCursor at envelope
+  obtain ⟨refill, deposits, refillEach, refillLength, depositsEach, depositsLength, cursor⟩ :=
+    processEpoch_consolidationCursor_le electra kept computed
+  have bound : ∀ booking ∈ refill ++ deposits, booking.1 / booking.2 + 1 ≤
+      (2 ^ 64 - 1) / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1 := by
+    intro booking member
+    have small : booking.1 ≤ 2 ^ 64 - 1 ∧ preset.MIN_ACTIVATION_BALANCE.toNat < booking.2 := by
+      rcases List.mem_append.mp member with inRefill | inDeposits
+      · have := refillEach booking inRefill
+        omega
+      · have := depositsEach booking inDeposits
+        omega
+    exact Nat.add_le_add_right (Nat.le_trans (Nat.div_le_div_right small.1)
+      (Nat.div_le_div_left small.2 (Nat.succ_pos _))) 1
+  have charged := bookingCost_le_length_mul bound
+  rw [List.length_append] at charged
+  have lengths : refill.length + deposits.length ≤
+      config.MAX_ACTIVE_VALIDATORS.toNat + preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat := by
+    have := Nat.min_le_left config.MAX_ACTIVE_VALIDATORS.toNat state.validators.data.size
+    omega
+  have scaled := Nat.mul_le_mul_right
+    ((2 ^ 64 - 1) / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) lengths
+  unfold epochConsolidationCharge
+  unfold consolidationCursor at cursor
   omega
 
-/-- The most that one epoch can move the consolidation cursor.
+/-- The most that one epoch can move the consolidation cursor, for a budget of effective balances.
 
-It is the charge of an epoch, whatever the budget.
+Each seat and each deposit bid books at most `bidCap`, at a churn above the activation balance.
 
-Each booking is below `2^64`, at a churn above the least activation balance. -/
-def epochConsolidationChargeAt (preset : Preset) (config : Config) (_budget : Nat) : Nat :=
-  epochConsolidationCharge preset config
+The budget term is kept from the earlier charge, whose refill sum it bounded. -/
+def epochConsolidationChargeAt (preset : Preset) (config : Config) (budget : Nat) : Nat :=
+  budget / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) +
+    (config.MAX_ACTIVE_VALIDATORS.toNat + preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat) *
+      (bidCap preset / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1)
 
 /-- From Electra, one epoch keeps or raises the end of the consolidation queue.
 
 The new end is at most the later of the old end and the first activation epoch, plus a charge.
 
-The charge is that of an epoch.
+The charge is that of an epoch, for a budget at least the effective balances.
 
-From PQ the records must be kept, as on every reached state. -/
+From PQ the records must be kept and the effective balances capped, as on every reached state. -/
 theorem processEpoch_consolidation_chargedAt {config : Config} {checks : SignatureChecks}
     {budget : Nat} (electra : .pectra ≤ fork) (_budgeted : effectiveBalanceSum state ≤ budget)
     (kept : ∀ pq : .pq ≤ fork, RecordsKept state pq)
+    (capped : .pq ≤ fork → EffectiveBalancesCapped state)
     (computed : processEpoch config checks state = .ok after) :
     state.earliestConsolidationEpoch electra ≤ after.earliestConsolidationEpoch electra ∧
       (after.earliestConsolidationEpoch electra).toNat ≤
         max (state.earliestConsolidationEpoch electra).toNat
           ((getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) +
-        epochConsolidationChargeAt preset config budget :=
-  processEpoch_consolidation_charged electra kept computed
+        epochConsolidationChargeAt preset config budget := by
+  refine ⟨processEpoch_earliestConsolidationEpoch_le computed electra, ?_⟩
+  have envelope := processEpoch_consolidationCursor_envelope electra kept capped computed
+  have seats := Nat.mul_le_mul_right
+    (bidCap preset / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1)
+    (Nat.add_le_add_right (Nat.min_le_left config.MAX_ACTIVE_VALIDATORS.toNat
+      state.validators.data.size) preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat)
+  unfold consolidationCursor at envelope
+  unfold epochConsolidationChargeAt
+  exact Nat.le_trans envelope
+    (Nat.add_le_add_left (Nat.le_trans seats (Nat.le_add_left _ _)) _)
 
 end EthLib.Consensus
