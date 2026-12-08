@@ -400,6 +400,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.Potential
 public import EthLib.Consensus.Proofs.Transition.Totality.PotentialBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.PotentialEpoch
 public import EthLib.Consensus.Proofs.Transition.Totality.PotentialEpochSteps
+public import EthLib.Consensus.Proofs.Transition.Totality.PotentialPqDeposits
 public import EthLib.Consensus.Proofs.Transition.Totality.PotentialSteps
 public import EthLib.Consensus.Proofs.Transition.Totality.PotentialUpgrades
 public import EthLib.Consensus.Proofs.Transition.Totality.PqDepositPostconditions
