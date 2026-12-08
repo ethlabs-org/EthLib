@@ -1176,7 +1176,8 @@ private theorem pqSchedule {pq : .pq ≤ fork} {index : ValidatorIndex}
     exact ⟨laws.trans step (laws.setValidator_of_sameBalance set found rfl rfl fun ord =>
       ord old (mem_of_getValidator found)), (activationWrite found set rfl).trans fields⟩
 
-private theorem pqReplace {pq : .pq ≤ fork} {index : ValidatorIndex}
+/-- From PQ, replacing the smallest validator relates its states and keeps the registry size. -/
+theorem pqReplace {pq : .pq ≤ fork} {index : ValidatorIndex}
     {rate amount forkEpoch : UInt64}
     {path : PqDeposits.Admission} {won : Bool}
     (run : PqDeposits.replaceSmallest rate state (Nat.le_trans (by decide) pq) index amount path
