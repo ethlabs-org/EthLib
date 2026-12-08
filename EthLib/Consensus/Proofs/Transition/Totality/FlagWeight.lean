@@ -229,17 +229,23 @@ theorem advanceSlot_flagsKept {state after : BeaconState preset fork}
     rw [← UInt64.toNat_inj, UInt64.toNat_div, UInt64.toNat_div]
     exact nextSlot_epoch_of_inside run.next_toNat notZero
   have active : ∀ s : BeaconState preset fork, s.validators = state.validators →
+      s.attesterRecords = state.attesterRecords →
       s.slot = run.next → getTotalActiveBalance s = getTotalActiveBalance state := by
-    intro s validators slot
-    simp only [getTotalActiveBalance, getActiveValidatorIndicesChecked, getTotalBalance,
-      getCurrentEpoch, slot, epoch, validators]
-    rfl
+    intro s validators records slot
+    have same : getCurrentEpoch s = getCurrentEpoch state := by
+      simp only [getCurrentEpoch, slot, epoch]
+    unfold getTotalActiveBalance getActiveValidatorIndicesChecked getTotalBalance
+    rw [same]
+    unfold getActiveValidatorIndices getAttesterIndices isAttestingValidator getAttesterRecord?
+    rw [validators, records]
   refine ⟨rfl, epoch, rfl, rfl, ?_, ?_, fun _ => rfl⟩
   · apply active <;> rfl
   · unfold blockPerIncrement
     rw [show getBaseRewardTotal config _ = getBaseRewardTotal config state from by
       apply getBaseRewardTotal_congr
       · rfl
+      · intro _
+        rfl
       · simp only [getCurrentEpoch, epoch]]
 
 /-- An empty slot that does not end an epoch keeps the bound on the weight of the flags. -/
