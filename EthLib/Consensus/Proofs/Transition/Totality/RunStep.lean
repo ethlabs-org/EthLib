@@ -501,7 +501,8 @@ theorem RunBounded.of_processEpoch_of_run {start : RunStart}
     -- From PQ the consolidation cursor plus the charge of an epoch must fit the next ceiling.
     (consolidationRoom : ∀ pq : .pq ≤ fork,
       consolidationCursor (Nat.le_trans (by decide) pq) state +
-          epochConsolidationCharge preset config ≤ start.ceilingAt preset budget (elapsed + 1))
+          epochConsolidationChargeAt preset config budget ≤
+        start.ceilingAt preset budget (elapsed + 1))
     (computed : processEpoch config checks state = .ok after) :
     RunBounded config start budget (elapsed + 1) after := by
   have summedLe := holds.effective_le conditions (Nat.le_of_lt counted)

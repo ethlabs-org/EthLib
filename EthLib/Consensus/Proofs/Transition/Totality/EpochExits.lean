@@ -1562,4 +1562,34 @@ theorem consolidationEnvelope_le_epochConsolidationCharge (config : Config)
   rw [Nat.add_mul]
   omega
 
+/-- The most that one epoch can move the consolidation cursor, for effective balances at most a
+budget.
+
+The refill amounts sum to at most the budget, each deposit bid is at most `bidCap`, and every
+booking is at a churn above the least activation balance. -/
+def epochConsolidationChargeAt (preset : Preset) (config : Config) (budget : Nat) : Nat :=
+  budget / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + config.MAX_ACTIVE_VALIDATORS.toNat +
+    preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+      (bidCap preset / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1)
+
+/-- From Electra, one epoch keeps or raises the end of the consolidation queue.
+
+The new end is at most the later of the old end and the first activation epoch, plus a charge.
+The charge is that of an epoch, for a budget at least the effective balances. -/
+theorem processEpoch_consolidation_chargedAt {config : Config} {checks : SignatureChecks}
+    {budget : Nat} (electra : .pectra ≤ fork) (budgeted : effectiveBalanceSum state ≤ budget)
+    (computed : processEpoch config checks state = .ok after) :
+    state.earliestConsolidationEpoch electra ≤ after.earliestConsolidationEpoch electra ∧
+      (after.earliestConsolidationEpoch electra).toNat ≤
+        max (state.earliestConsolidationEpoch electra).toNat
+          ((getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) +
+        epochConsolidationChargeAt preset config budget := by
+  refine ⟨processEpoch_earliestConsolidationEpoch_le computed electra, ?_⟩
+  have envelope := processEpoch_consolidationCursor_envelope electra computed
+  have sumLe := Nat.div_le_div_right (c := preset.MIN_ACTIVATION_BALANCE.toNat + 1) budgeted
+  have seats := Nat.min_le_left config.MAX_ACTIVE_VALIDATORS.toNat state.validators.data.size
+  unfold consolidationCursor at envelope
+  unfold epochConsolidationChargeAt
+  omega
+
 end EthLib.Consensus
