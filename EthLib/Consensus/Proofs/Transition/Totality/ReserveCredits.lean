@@ -110,6 +110,36 @@ theorem reserveFlagReward_mul_le {base activeIncrements reward : Gwei} {parts : 
   simp only [UInt64.toNat_zero, Nat.zero_mul, Nat.zero_add] at bound
   omega
 
+/-- From PQ, the reserve rewards change only balances: they keep the registry, so the effective
+balances, the queue of pending deposits and the slashed balances. -/
+theorem processReserveRewards_frame {config : Config} {pq : .pq ≤ fork}
+    (computed : processReserveRewards config state pq = .ok after) :
+    after.validators = state.validators ∧ after.pendingDeposits = state.pendingDeposits ∧
+      after.slashings = state.slashings ∧ effectiveBalanceSum after = effectiveBalanceSum state := by
+  have kept := processReserveRewards_rel
+    (fun s t => t.validators = s.validators ∧ t.pendingDeposits = s.pendingDeposits ∧
+      t.slashings = s.slashings)
+    (fun _ => ⟨rfl, rfl, rfl⟩)
+    (fun one two => ⟨two.1.trans one.1, two.2.1.trans one.2.1, two.2.2.trans one.2.2⟩)
+    (fun raised => by
+      obtain ⟨-, -, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
+      exact ⟨rfl, rfl, rfl⟩) computed
+  refine ⟨kept.1, kept.2.1, kept.2.2, ?_⟩
+  unfold effectiveBalanceSum
+  rw [kept.1]
+
+/-- The reserve stage keeps the registry, the effective balances, the queue of pending deposits and
+the slashed balances at every fork. -/
+theorem EpochStage.Edge.reserveRewards_frame {config : Config} {checks : SignatureChecks}
+    (edge : EpochStage.Edge config checks .reserveRewards state after) :
+    after.validators = state.validators ∧ after.pendingDeposits = state.pendingDeposits ∧
+      after.slashings = state.slashings ∧ effectiveBalanceSum after = effectiveBalanceSum state := by
+  simp only [EpochStage.Edge] at edge
+  split at edge
+  · exact processReserveRewards_frame edge
+  · subst edge
+    exact ⟨rfl, rfl, rfl, rfl⟩
+
 /-- The effective balance at a position of the registry, or zero past its end. -/
 private def effectiveAt (state : BeaconState preset fork) (index : ValidatorIndex) : Nat :=
   ((state.validators.data[index.toNat]?).map (·.effectiveBalance.toNat)).getD 0

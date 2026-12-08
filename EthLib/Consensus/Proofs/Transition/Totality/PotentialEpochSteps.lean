@@ -127,15 +127,18 @@ theorem sharedPotential_processRegistryUpdates {a b : BeaconState preset fork} {
   refine sharedPotential_le_of_shares load.1 load.2 fun j inside => ?_
   have found := Array.getElem?_eq_getElem inside
   obtain ⟨w, read, same⟩ := (processRegistryUpdates_kept computed).1 j _ found
-  obtain ⟨w', read', life⟩ :=
-    (registryLifecycle_processRegistryUpdates computed).validators j _ found
-  rw [read, Option.some.injEq] at read'
-  subst read'
+  -- An assigned exit stays, at every fork.
+  have life := EpochStage.Edge.finiteExitLifecycle (config := config)
+    (checks := SignatureChecks.acceptAll) (k := .registry) computed
   unfold potentialShareAt
   rw [processRegistryUpdates_balances computed, found, read]
   simp only [Option.map_some, Option.getD_some]
-  refine potentialShare_le_of_kept same.2.2.2 same.2.1 (fun exiting => ⟨life.exitEpoch exiting,
-    (withdrawableKept_processRegistryUpdates computed j _ _ found read exiting).2⟩) _ epoch
+  refine potentialShare_le_of_kept same.2.2.2 same.2.1 (fun exiting => ?_) _ epoch
+  obtain ⟨w', read', kept⟩ := life.validators j _ found exiting
+  rw [read, Option.some.injEq] at read'
+  subst read'
+  exact ⟨kept.exitEpoch exiting,
+    (withdrawableKept_processRegistryUpdates computed j _ _ found read exiting).2⟩
 
 /-- The slashings do not raise the rest of the supply potential, since they only lower balances.
 -/
@@ -169,8 +172,10 @@ theorem sharedPotential_processEffectiveBalanceUpdates {a b : BeaconState preset
   refine sharedPotential_le_of_shares load.1 load.2 fun j inside => ?_
   have found := Array.getElem?_eq_getElem inside
   obtain ⟨balance, owned⟩ := processEffectiveBalanceUpdates_owned computed found
-  obtain ⟨effectiveBalance, read, choice⟩ :=
-    processEffectiveBalanceUpdates_effectiveBalance computed found owned
+  -- At every fork the new effective balance is the old one, or at most the balance.
+  obtain ⟨effectiveBalance, read, updated⟩ :=
+    processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap computed found owned
+  have choice := updatedEffectiveBalance_eq_or_le updated
   unfold potentialShareAt
   rw [found, read, processEffectiveBalanceUpdates_balances computed, owned]
   simp only [Option.map_some, Option.getD_some]
@@ -452,12 +457,12 @@ theorem sharedPotential_reserveRewards {a b : BeaconState preset fork} {epoch : 
   split at edge
   · refine processReserveRewards_rel
       (fun s t => sharedPotential t epoch + balanceSum s ≤ sharedPotential s epoch + balanceSum t)
-      (fun _ => Nat.le_refl _) (fun one two => by omega) (fun raised => ?_) edge
-    obtain ⟨_, slashings, pending, bound⟩ := increaseBalance_potential raised epoch
+      (fun _ => Nat.le_refl _) (fun one two => by omega) (fun {s t _ _} raised => ?_) edge
+    obtain ⟨_, slashings, -, bound⟩ := increaseBalance_potential raised epoch
     have credited := balanceSum_increaseBalance raised
     rw [supplyPotential_eq_shared, supplyPotential_eq_shared] at bound
     -- A credit keeps the slashed balances.
-    have same : slashedBalanceSum _ = slashedBalanceSum _ := by
+    have same : slashedBalanceSum t = slashedBalanceSum s := by
       unfold slashedBalanceSum
       rw [slashings]
     omega
@@ -478,7 +483,13 @@ theorem sharedPotential_edge {current : Epoch} {epoch : Nat} {stage : EpochStage
   case pendingDeposits =>
     simp only [Edge] at edge
     split at edge
-    · exact sharedPotential_processPendingDeposits shape.matched edge
+    · by_cases beforePq : fork < .pq
+      · rw [processPendingDepositsAtFork_of_before _ _ _ _ beforePq] at edge
+        exact sharedPotential_processPendingDeposits shape.matched edge
+      -- Open at PQ: the pass applies `applyPendingDepositPq`, which needs its own share bound.
+      have pq : Fork.pq ≤ fork := Nat.le_of_not_lt beforePq
+      simp only [processPendingDepositsAtFork, pq, ↓reduceDIte] at edge
+      exact sharedPotential_processPendingDeposits shape.matched edge
     · subst edge
       exact Nat.le_refl _
   case pendingConsolidations =>
