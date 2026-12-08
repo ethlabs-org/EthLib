@@ -1202,11 +1202,13 @@ theorem MarksKept.trans {first second third : BeaconState preset fork}
   obtain ⟨w, last, a', e'⟩ := two i m middle
   exact ⟨w, last, a'.trans a, e'.trans e⟩
 
-private theorem MarksKept.of_data
+/-- Equal validator arrays keep the marks. -/
+theorem MarksKept.of_data
     (same : after.validators.data = state.validators.data := by rfl) : MarksKept state after :=
   fun _ v found => ⟨v, by rw [same]; exact found, rfl, rfl⟩
 
-private theorem MarksKept.foldlM {α ε : Type} {step : BeaconState preset fork → α → Except ε _}
+/-- A fold of steps that each keep the marks keeps them. -/
+theorem MarksKept.foldlM {α ε : Type} {step : BeaconState preset fork → α → Except ε _}
     (keeps : ∀ s x s', step s x = .ok s' → MarksKept s s') {items : List α}
     (computed : items.foldlM step state = .ok after) : MarksKept state after :=
   foldlM_ok_invariant (MarksKept state) (fun _ _ _ before ok => before.trans (keeps _ _ _ ok))
@@ -1299,7 +1301,8 @@ theorem marksKept_processAttesterSlashing {slashing : AttesterSlashing preset fo
     (fun _ _ slashed => marksKept_slashValidator slashed)
     (foldlM_slashIfSlashable_of_processAttesterSlashing computed)
 
-private theorem marksKept_processBlockExecution {body : BeaconBlockBody preset fork}
+/-- The execution payload of a block keeps the marks. -/
+theorem marksKept_processBlockExecution {body : BeaconBlockBody preset fork}
     {bellatrix : .bellatrix ≤ fork}
     (computed : processBlockExecution config checks engine state body bellatrix = .ok after) :
     MarksKept state after :=
@@ -1314,7 +1317,8 @@ private theorem marksKept_processBlockExecution {body : BeaconBlockBody preset f
         (fun _ validators => MarksKept.of_data (congrArg (·.data) validators)) applied) withdrawn)
     (fun _ _ => MarksKept.of_data) computed
 
-private theorem marksKept_initiateReserveExit {forkEpoch : Epoch} {index : ValidatorIndex}
+/-- A reserve exit keeps the marks. -/
+theorem marksKept_initiateReserveExit {forkEpoch : Epoch} {index : ValidatorIndex}
     {exited : Bool}
     (computed : PqDeposits.initiateReserveExit forkEpoch state index = .ok (after, exited)) :
     MarksKept state after := by
@@ -1357,7 +1361,8 @@ private theorem marksKept_liftInitiateValidatorExit {index : ValidatorIndex}
     MarksKept state after :=
   marksKept_initiateValidatorExit (liftAccessor_ok.mp computed)
 
-private theorem marksKept_processWithdrawalRequest {electra : .pectra ≤ fork}
+/-- A withdrawal request keeps the marks. -/
+theorem marksKept_processWithdrawalRequest {electra : .pectra ≤ fork}
     {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config state electra request = .ok after) :
     MarksKept state after := by
@@ -1431,7 +1436,8 @@ private theorem marksKept_processValidatorPreregistrationRequest {pq : .pq ≤ f
     | (cases computed; done)
     | (cases computed; exact MarksKept.of_data)
 
-private theorem marksKept_processVoluntaryExitRequest {pq : .pq ≤ fork}
+/-- A PQ voluntary exit request keeps the marks. -/
+theorem marksKept_processVoluntaryExitRequest {pq : .pq ≤ fork}
     {request : VoluntaryExitRequest}
     (computed : processVoluntaryExitRequest config state pq request = .ok after) :
     MarksKept state after := by
@@ -1499,7 +1505,8 @@ private theorem marksKept_processParentRequests {gloas : .glamsterdam ≤ fork}
     · cases computed
       exact MarksKept.refl _
 
-private theorem marksKept_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
+/-- The parent execution payload keeps the marks. -/
+theorem marksKept_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     MarksKept state after := by
@@ -1538,17 +1545,20 @@ theorem forkActiveKept_of_marks {bound : Epoch} (active : ActiveKept bound state
     rw [a, e, same]
 
 
-private theorem marksKept_processBlockHeader {block : BeaconBlock preset fork}
+/-- The block header keeps the marks. -/
+theorem marksKept_processBlockHeader {block : BeaconBlock preset fork}
     (computed : processBlockHeader state block = .ok after) : MarksKept state after := by
   obtain ⟨_, _, rfl⟩ := processBlockHeader_eq computed
   exact MarksKept.of_data
 
-private theorem marksKept_processRandao {body : BeaconBlockBody preset fork}
+/-- The RANDAO mix keeps the marks. -/
+theorem marksKept_processRandao {body : BeaconBlockBody preset fork}
     (computed : processRandao config checks state body = .ok after) : MarksKept state after := by
   obtain ⟨_, rfl⟩ := processRandao_eq computed
   exact MarksKept.of_data
 
-private theorem marksKept_processEth1Data {before : fork < .hegota}
+/-- The Eth1 data vote keeps the marks. -/
+theorem marksKept_processEth1Data {before : fork < .hegota}
     {body : BeaconBlockBody preset fork}
     (computed : processEth1Data before state body = .ok after) : MarksKept state after := by
   obtain ⟨_, _, rest⟩ := processEth1Data_eq computed
@@ -1561,12 +1571,14 @@ theorem marksKept_processAttestation {attestation : Attestation preset fork}
     MarksKept state after :=
   MarksKept.of_data (by rw [(processAttestation_registry computed).1])
 
-private theorem marksKept_processVoluntaryExit {signed : SignedVoluntaryExit}
+/-- A voluntary exit keeps the marks. -/
+theorem marksKept_processVoluntaryExit {signed : SignedVoluntaryExit}
     (computed : processVoluntaryExit config checks state signed = .ok after) :
     MarksKept state after :=
   marksKept_initiateValidatorExit (processVoluntaryExit_initiates computed)
 
-private theorem marksKept_processBlsToExecutionChange {signed : SignedBLSToExecutionChange}
+/-- A BLS credential change keeps the marks. -/
+theorem marksKept_processBlsToExecutionChange {signed : SignedBLSToExecutionChange}
     (computed : processBlsToExecutionChange config checks state signed = .ok after) :
     MarksKept state after := by
   obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok computed
@@ -1578,7 +1590,8 @@ private theorem marksKept_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSP
     MarksKept state after :=
   MarksKept.push (addValidatorToRegistry_validators_eq_push computed)
 
-private theorem marksKept_processDeposit {before : fork < .hegota} {deposit : Deposit}
+/-- A deposit keeps the marks of the validators it had. -/
+theorem marksKept_processDeposit {before : fork < .hegota} {deposit : Deposit}
     (computed : processDeposit config checks before state deposit = .ok after) :
     MarksKept state after := by
   obtain ⟨_, _, next, _, applied⟩ := processDeposit_ok computed
@@ -1604,7 +1617,8 @@ private theorem marksKept_processDeposit {before : fork < .hegota} {deposit : De
     · exact marksKept_increaseBalance raised
     · exact marksKept_addValidatorToRegistry added
 
-private theorem marksKept_processExecutionRequests {body : BeaconBlockBody preset fork}
+/-- The execution requests of a block keep the marks. -/
+theorem marksKept_processExecutionRequests {body : BeaconBlockBody preset fork}
     {electra : .pectra ≤ fork ∧ fork < .glamsterdam}
     (computed : processExecutionRequests config state body electra = .ok after) :
     MarksKept state after := by
