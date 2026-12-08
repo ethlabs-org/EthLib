@@ -1482,3 +1482,10 @@ From PQ the pending-consolidations pass can raise a seatless reserve target, and
 So `consolidation_transfer_bound` and the stage theorems `epochBalanceReplay_eventsBounded`, `funding_epoch` and `funding_slot` take `.pq ≤ fork → ActiveNotWithdrawable s`: an unslashed validator active now is not withdrawable by the next epoch.
 Runs from genesis discharge it in `funding_step_of_run` and `Run.balanceEvents_bounded_any_fork`, from `exit_withdrawable_delay` with the upgrade exit and `PqUnqueuedExit` as separate cases.
 The run theorem takes PQ-guarded config facts instead: `UpgradeDelayFits`, a positive withdrawal delay and two slots per epoch. They are sufficient laws, not shown to be minimal, and mainnet and minimal satisfy them (delay 256; 32 and 8 slots per epoch) ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7533995620); GPT review a5f9).
+
+### A capped consolidation charge with a long horizon
+
+The uniform `epochConsolidationCharge` is about 9.45e12 cursor epochs per epoch, which reaches `FAR_FUTURE_EPOCH` after about 1.95e6 epochs from a low anchor.
+New, alongside it and changing no existing statement: `epochConsolidationChargeCapped`, the bidCap envelope, 1,049,600 per epoch on mainnet, and the capped block charge, 128 per block, with `EpochChargedCapped`, `Run.runChargedCapped` and `Run.earliestConsolidationEpoch_ne_far_capped`.
+Runs from genesis supply the caps through `Run.effectiveBalance_capped` and the records through `Run.invariant`.
+The charges add 1,053,696 per epoch at 32 blocks, so from a low anchor the capped ceiling stays below `FAR_FUTURE_EPOCH` for about 1.75e13 epochs, about 213 million years; there is no uniform horizon from an arbitrary reached anchor ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7534069186); GPT review a5f9).
