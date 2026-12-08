@@ -1042,9 +1042,8 @@ A form counting fork-aware activity was tried and fails for the same reason; its
 
 ### Pending deposit laws at PQ
 
-Three `Invariants` theorems generic in a relation `R` take `pql : .pq ≤ fork → PqDepositLaws R`.
-The bundle asks `R` to hold across the two PQ deposit writes, the churn booking and the registration of a new deposit's XMSS key, in the pattern of `EpochFrameLaws`.
-It is proved for the mutator and block frames, so callers prove it for their relation rather than assume it on a run ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507819907)).
+`EpochFrameLaws.registerDepositIdentity` assumes the deposit's key is a new XMSS key, `xmssPubkeyOf deposit.pubkey`, which is what the executed guard tests; it previously read the key through `depositPqData`.
+No separate PQ law bundle or fork-scoped premise remains ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7509626620)).
 
 ### Sync committee readers at PQ
 
