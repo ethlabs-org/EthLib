@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.EpochDecomposition
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryElectra
+import Batteries.Data.UInt
 import EthLib.Consensus.Proofs.Transition.PendingDepositActivity
 import EthLib.Consensus.Proofs.Transition.PqDeposits
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
@@ -783,6 +784,261 @@ theorem processEpoch_exits_of_lt_electra {config : Config} {checks : SignatureCh
   · have current : getCurrentEpoch registered = getCurrentEpoch state := by
       simp only [getCurrentEpoch, registrySlot, slot]
     rw [current] at low
+    omega
+
+/-! ## The consolidation queue at PQ -/
+
+/-- The later of the end of the consolidation queue and the first epoch an activation may take.
+
+A booking of consolidation churn places its amount no earlier than this epoch. -/
+def consolidationCursor (electra : .pectra ≤ fork) (state : BeaconState preset fork) : Nat :=
+  max (state.earliestConsolidationEpoch electra).toNat
+    ((getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat)
+
+/-- The epochs that bookings move the consolidation queue by: each its amount in churns, plus one.
+
+Each booking is an amount and the positive churn it is booked at. -/
+def bookingCost (bookings : List (Nat × Nat)) : Nat :=
+  (bookings.map fun booking => booking.1 / booking.2 + 1).sum
+
+theorem bookingCost_append (one two : List (Nat × Nat)) :
+    bookingCost (one ++ two) = bookingCost one + bookingCost two := by
+  simp [bookingCost]
+
+/-- A PQ booking moves the queue by at most its amount in churns plus one epoch.
+
+It keeps the slot. -/
+theorem moveToActiveValidator_consolidationCursor {state after : BeaconState preset fork}
+    {electra : .pectra ≤ fork} {index : ValidatorIndex} {perEpoch amount forkEpoch epoch : UInt64}
+    (moved : PqDeposits.moveToActiveValidator perEpoch state electra index amount forkEpoch =
+      .ok (after, epoch))
+    (positive : 0 < perEpoch.toNat) :
+    after.slot = state.slot ∧ consolidationCursor electra after ≤
+      consolidationCursor electra state + bookingCost [(amount.toNat, perEpoch.toNat)] := by
+  simp only [PqDeposits.moveToActiveValidator, bind_ok_iff, liftArith, mapError_ok_iff, pure,
+    Except.pure, Except.ok.injEq, Prod.mk.injEq] at moved
+  obtain ⟨first, firstOk, ⟨atEpoch, left⟩, queued, _, _, _, set, rfl, rfl⟩ := moved
+  obtain ⟨_, rfl⟩ := setValidator_ok set
+  have firstValue := (computeActivationExitEpoch_ok_iff.mp firstOk).2
+  obtain ⟨placed, spent, last⟩ := churnQueue_spend queued
+  have placedNat := UInt64.le_iff_toNat_le.mp placed
+  have maxNat := UInt64.toNat_max (state.earliestConsolidationEpoch electra) first
+  refine ⟨rfl, ?_⟩
+  show max atEpoch.toNat ((getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) ≤
+    consolidationCursor electra state + bookingCost [(amount.toNat, perEpoch.toNat)]
+  simp only [consolidationCursor, bookingCost, List.map_cons, List.map_nil, List.sum_cons,
+    List.sum_nil]
+  rcases last with same | below
+  · have := congrArg UInt64.toNat same
+    rw [maxNat] at this
+    have := Nat.zero_le (amount.toNat / perEpoch.toNat)
+    omega
+  · have step := epochs_le_div_add_one positive (Nat.le_refl perEpoch.toNat)
+      (epochs := atEpoch.toNat - (state.earliestConsolidationEpoch electra ⊔ first).toNat)
+      (amount := amount.toNat) (by omega) below
+    rw [maxNat] at step placedNat
+    have := Nat.zero_le (amount.toNat / perEpoch.toNat)
+    omega
+
+/-- A PQ admission books at most one amount, at a churn above the least activation balance.
+
+It keeps the slot. -/
+theorem replaceSmallest_consolidationCursor {state after : BeaconState preset fork}
+    {electra : .pectra ≤ fork} {index : ValidatorIndex} {perEpoch amount forkEpoch : UInt64}
+    {path : PqDeposits.Admission} {won : Bool}
+    (run : PqDeposits.replaceSmallest perEpoch state electra index amount path forkEpoch =
+      .ok (after, won)) :
+    after.slot = state.slot ∧ ∃ bookings : List (Nat × Nat), bookings.length ≤ 1 ∧
+      (∀ booking ∈ bookings, preset.MIN_ACTIVATION_BALANCE.toNat < booking.2 ∧
+        booking.1 = amount.toNat) ∧
+      consolidationCursor electra after ≤ consolidationCursor electra state + bookingCost bookings
+    := by
+  unfold PqDeposits.replaceSmallest at run
+  split at run
+  · cases run
+    exact ⟨rfl, [], by simp, by simp, by simp [bookingCost]⟩
+  rename_i enabled
+  have above : preset.MIN_ACTIVATION_BALANCE.toNat < perEpoch.toNat :=
+    UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp enabled)
+  split at run
+  · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
+    obtain ⟨⟨mid, a⟩, scheduled, _, set, rfl, _⟩ := run
+    obtain ⟨_, rfl⟩ := setValidatorAt_ok set
+    unfold PqDeposits.schedule at scheduled
+    obtain ⟨⟨moved, b⟩, move, rest⟩ := bind_ok_iff.mp scheduled
+    obtain ⟨slot, cursor⟩ := moveToActiveValidator_consolidationCursor move (by omega)
+    have done : moved.slot = state.slot ∧ ∃ bookings : List (Nat × Nat), bookings.length ≤ 1 ∧
+        (∀ booking ∈ bookings, preset.MIN_ACTIVATION_BALANCE.toNat < booking.2 ∧
+          booking.1 = amount.toNat) ∧
+        consolidationCursor electra moved ≤
+          consolidationCursor electra state + bookingCost bookings :=
+      ⟨slot, [(amount.toNat, perEpoch.toNat)], by simp, by simp [above], cursor⟩
+    cases path with
+    | fromReserve =>
+      cases rest
+      exact done
+    | newValidator =>
+      simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
+        Prod.mk.injEq] at rest
+      obtain ⟨_, _, _, _, _, set', rfl, rfl⟩ := rest
+      obtain ⟨_, rfl⟩ := setValidator_ok set'
+      exact done
+  · cases run
+    exact ⟨rfl, [], by simp, by simp, by simp [bookingCost]⟩
+
+/-- A write of a validator with the same effective balance keeps the effective balances. -/
+private theorem effectiveBalances_putValidator {state : BeaconState preset fork} {index : Nat}
+    (inside : index < state.validators.data.size) {validator : Validator}
+    (same : validator.effectiveBalance = state.validators.data[index].effectiveBalance) :
+    (state.putValidator index inside validator).validators.data.map (·.effectiveBalance) =
+      state.validators.data.map (·.effectiveBalance) := by
+  simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set]
+  apply Array.ext (by simp)
+  intro position _ _
+  simp only [Array.getElem_map, Array.getElem_set]
+  split
+  · subst_vars
+    exact same
+  · rfl
+
+/-- One registry update from Electra keeps the slot, the consolidation queue and each effective
+balance. -/
+private def RegistryPassKept (s t : BeaconState preset fork) : Prop :=
+  t.slot = s.slot ∧ t.earliestConsolidationEpoch = s.earliestConsolidationEpoch ∧
+    t.validators.data.map (·.effectiveBalance) = s.validators.data.map (·.effectiveBalance)
+
+private theorem registryPassKept_setValidatorAt {s t : BeaconState preset fork} {index : Nat}
+    {old validator : Validator} (found : getValidatorAt s index = .ok old)
+    (set : s.setValidatorAt index validator = .ok t)
+    (same : validator.effectiveBalance = old.effectiveBalance) : RegistryPassKept s t := by
+  obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
+  have read : s.validators.data[index] = old := by
+    simpa [getValidatorAt, inside] using found
+  exact ⟨rfl, rfl, effectiveBalances_putValidator inside (read ▸ same)⟩
+
+private theorem registryPassKept_exit {config : Config} {s t : BeaconState preset fork}
+    {index : ValidatorIndex} (computed : initiateValidatorExit config s index = .ok t) :
+    RegistryPassKept s t := by
+  refine ⟨(frame_initiateValidatorExit computed).slot, consolidationKept_exit computed, ?_⟩
+  obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ :=
+    initiateValidatorExit_ok computed
+  · rfl
+  · have same := (exitQueue_validators_removed queue).1
+    obtain ⟨inside, rfl⟩ := setValidator_ok set
+    have read : queued.validators.data[index.toNat] = validator := by
+      have := getValidator_eq_ok_iff.mp found
+      simp only [← same] at this
+      exact Option.some.inj ((Array.getElem?_eq_getElem inside).symm.trans this)
+    rw [effectiveBalances_putValidator inside (by rw [read]), same]
+
+/-- From Electra, the pass of the registry updates keeps the slot, the consolidation queue and
+each effective balance. -/
+private theorem registryPassKept_foldlM {config : Config} {activationEpoch : Epoch}
+    {indices : List Nat} {s t : BeaconState preset fork}
+    (folded : indices.foldlM (updateRegistryEntryElectra config activationEpoch) s = .ok t) :
+    RegistryPassKept s t := by
+  refine foldlM_ok_rel RegistryPassKept (fun _ => ⟨rfl, rfl, rfl⟩)
+    (fun one two => ⟨two.1.trans one.1, two.2.1.trans one.2.1, two.2.2.trans one.2.2⟩)
+    (fun a index b ok => ?_) folded
+  simp only [updateRegistryEntryElectra, bind_ok_iff, liftAccessor_ok] at ok
+  obtain ⟨_, found, ok⟩ := ok
+  split at ok
+  · simp only [bind_ok_iff, liftAccessor_ok] at ok
+    obtain ⟨_, _, set⟩ := ok
+    exact registryPassKept_setValidatorAt found set rfl
+  split at ok
+  · simp only [bind_ok_iff, liftAccessor_ok] at ok
+    obtain ⟨_, _, exited⟩ := ok
+    exact registryPassKept_exit exited
+  split at ok
+  · exact registryPassKept_setValidatorAt found (liftAccessor_ok.mp ok) rfl
+  · simp only [pure, Except.pure, Except.ok.injEq] at ok
+    exact ok ▸ ⟨rfl, rfl, rfl⟩
+
+/-- A prefix of a sorted filter of a list sums to at most the list, and is no longer. -/
+private theorem take_mergeSort_filter_le {α : Type} (f : α → Nat) (list : List α) (count : Nat)
+    (keep : α → Bool) (order : α → α → Bool) :
+    (((list.filter keep).mergeSort order).take count |>.map f).sum ≤ (list.map f).sum ∧
+      (((list.filter keep).mergeSort order).take count).length ≤ list.length := by
+  have perm := List.mergeSort_perm (list.filter keep) order
+  refine ⟨?_, ?_⟩
+  · refine Nat.le_trans ((List.take_sublist _ _).map f |>.sum_le_sum fun _ _ => Nat.zero_le _) ?_
+    rw [(perm.map f).sum_eq]
+    exact (List.filter_sublist.map f).sum_le_sum fun _ _ => Nat.zero_le _
+  · refine Nat.le_trans (List.take_sublist _ _).length_le ?_
+    rw [perm.length_eq]
+    exact List.filter_sublist.length_le
+
+/-- The refill entries hold at most the registry, so their effective balances sum to at most the
+registry's. -/
+theorem refillEntries_effectiveBalances (config : Config) (state : BeaconState preset fork) :
+    ((PqDeposits.refillEntries config state).map (·.1.effectiveBalance.toNat)).sum ≤
+        effectiveBalanceSum state ∧
+      (PqDeposits.refillEntries config state).length ≤ state.validators.data.size := by
+  have total : (state.validators.data.toList.zipIdx.map (·.1.effectiveBalance.toNat)).sum =
+      effectiveBalanceSum state := by
+    unfold effectiveBalanceSum
+    congr 1
+    calc state.validators.data.toList.zipIdx.map (·.1.effectiveBalance.toNat)
+        = (state.validators.data.toList.zipIdx.map Prod.fst).map
+            (·.effectiveBalance.toNat) := by rw [List.map_map]; rfl
+      _ = _ := by rw [List.zipIdx_map_fst]
+  unfold PqDeposits.refillEntries
+  dsimp only
+  split
+  · simp
+  have bound := take_mergeSort_filter_le (fun e : Validator × Nat => e.1.effectiveBalance.toNat)
+    state.validators.data.toList.zipIdx
+  exact ⟨(bound _ _ _).1.trans total.le, (bound _ _ _).2.trans (by simp)⟩
+
+/-- The PQ refill books each of its entries at its effective balance and the churn of the refill.
+
+When that churn is at most the least activation balance, it books nothing. It keeps the slot. -/
+theorem refill_consolidationCursor {config : Config} {perEpoch : Gwei}
+    {state after : BeaconState preset fork} {electra : .pectra ≤ fork}
+    (ok : PqDeposits.refill config perEpoch state electra = .ok after) :
+    after.slot = state.slot ∧ ∃ bookings : List (Nat × Nat),
+      (bookings = [] ∨ preset.MIN_ACTIVATION_BALANCE < perEpoch ∧
+        bookings = (PqDeposits.refillEntries config state).map
+          fun entry => (entry.1.effectiveBalance.toNat, perEpoch.toNat)) ∧
+      consolidationCursor electra after ≤ consolidationCursor electra state + bookingCost bookings
+    := by
+  unfold PqDeposits.refill at ok
+  split at ok
+  · cases ok
+    exact ⟨rfl, [], .inl rfl, by simp [bookingCost]⟩
+  rename_i enabled
+  have above : preset.MIN_ACTIVATION_BALANCE < perEpoch := UInt64.not_le.mp enabled
+  have positive : 0 < perEpoch.toNat := by
+    have := UInt64.lt_iff_toNat_lt.mp above
+    omega
+  suffices each : ∀ (entries : List (Validator × Nat)) (start : BeaconState preset fork),
+      entries.foldlM (fun s (v, i) => do
+        let index ← liftArith (ofNatChecked i)
+        return (← PqDeposits.moveToActiveValidator perEpoch s electra index v.effectiveBalance
+          config.PQ_FORK_EPOCH).1) start = .ok after →
+      after.slot = start.slot ∧ consolidationCursor electra after ≤
+        consolidationCursor electra start + bookingCost
+          (entries.map fun entry => (entry.1.effectiveBalance.toNat, perEpoch.toNat)) by
+    obtain ⟨slot, cursor⟩ := each _ _ ok
+    exact ⟨slot, _, .inr ⟨above, rfl⟩, cursor⟩
+  intro entries
+  induction entries with
+  | nil =>
+    intro start folded
+    cases folded
+    exact ⟨rfl, by simp [bookingCost]⟩
+  | cons entry rest ih =>
+    intro start folded
+    rw [List.foldlM_cons] at folded
+    obtain ⟨middle, step, folded⟩ := bind_ok_iff.mp folded
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
+    obtain ⟨_, _, ⟨_, _⟩, moved, rfl⟩ := step
+    obtain ⟨slot, cursor⟩ := moveToActiveValidator_consolidationCursor moved positive
+    obtain ⟨slot', cursor'⟩ := ih _ folded
+    refine ⟨slot'.trans slot, ?_⟩
+    simp only [bookingCost, List.map_cons, List.sum_cons, List.map_nil, List.sum_nil] at cursor ⊢
+    simp only [bookingCost] at cursor'
     omega
 
 end EthLib.Consensus
