@@ -46,28 +46,28 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 open ConsolidationQueueRise in
 /-- Inside one epoch from Altair, the queue keeps its property. -/
 private theorem run_queueFrom {x y : ForkedBeaconState preset} (tail : Run config checks x y)
-    (altair : .altair ≤ y.fork)
+    (altair : .altair ≤ y.fork) (early : y.fork < .pq)
     (same : getCurrentEpoch y.state = getCurrentEpoch x.state)
     (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (holds : ∀ {w : ForkedBeaconState preset}, Run config checks x w →
       PendingConsolidationInvariant config w.state) :
     ∀ L, QueueFrom L (getCurrentEpoch x.state) x.state →
       QueueFrom L (getCurrentEpoch x.state) y.state := by
-  revert altair
+  revert altair early
   refine Run.induction_of_same_epoch
-    (fun w _ => .altair ≤ w.fork →
+    (fun w _ => .altair ≤ w.fork → w.fork < .pq →
       ∀ L, QueueFrom L (getCurrentEpoch x.state) x.state →
         QueueFrom L (getCurrentEpoch x.state) w.state)
-    (fun _ _ h => h)
-    (fun _ _ _ ok pre prior altair => ?_)
-    (fun _ _ lastEq cachedOk _ prior altair => ?_) tail same
+    (fun _ _ _ h => h)
+    (fun _ _ _ ok pre prior altair early => ?_)
+    (fun _ _ lastEq cachedOk _ prior altair early => ?_) tail same
   · obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
     have step := riseStep_processBlock altair delay run.processedOk
     have le := currentEpoch_le_of_chainSteps pre.chainSteps
     intro L start electra
     -- An entry queued before the block keeps its source exit, which the invariant assigns.
-    obtain ⟨old, new⟩ := prior altair L start electra
-    obtain ⟨grows, added⟩ := step.2.2 electra
+    obtain ⟨old, new⟩ := prior altair early L start electra
+    obtain ⟨grows, added⟩ := step.2.2.2 electra
     refine ⟨fun c member => grows c (old c member), fun c member => ?_⟩
     rcases added c member with before | ⟨w, read, later, -⟩
     · rcases new c before with listed | ⟨w, read, later⟩
@@ -75,12 +75,12 @@ private theorem run_queueFrom {x y : ForkedBeaconState preset} (tail : Run confi
       · obtain ⟨v, found, -, -, assigned⟩ := (holds pre electra).2 c before
         rw [read, Option.some.injEq] at found
         subst found
-        obtain ⟨w', read', kept⟩ := step.2.1.validators _ w read
+        obtain ⟨w', read', kept⟩ := (step.2.2.1 early).validators _ w read
         exact .inr ⟨w', read', by rw [kept.exitEpoch assigned]; exact later⟩
     · exact .inr ⟨w, read, UInt64.lt_of_le_of_lt le later⟩
   · subst lastEq
     obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
-    exact prior altair
+    exact prior altair early
 
 /-! ### What the epoch keeps up to the update of the effective balances -/
 
@@ -904,7 +904,10 @@ private theorem gain_sum_le {list due : List PendingConsolidation}
     exact Finset.card_le_card sub
 
 
-/-- The effective balances of the validators active in the next epoch rise by at most the gain. -/
+/-- The effective balances of the validators active in the next epoch rise by at most the gain.
+
+The guard `early` is a temporary cut: the run ledgers that it reads hold only before PQ, until
+their PQ forms read the replacement marks (workbench#2 7512020997). -/
 theorem effectiveRise_le
   -- The epoch starts at `R`, right after its epoch transition.
   --
@@ -923,6 +926,8 @@ theorem effectiveRise_le
     (hysteresis : Hysteresis R.state) (within : y.state.RegistryWithinLimit)
     -- The fork at `P` is Altair or later.
     (altair : .altair ≤ P.fork)
+    -- Temporary: the epoch starts before PQ.
+    (early : R.fork < .pq)
     (callEpoch : getCurrentEpoch P.state = getCurrentEpoch R.state)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
     -- The premises read a block count `n` through the debited set and the sync amounts.
@@ -1092,10 +1097,10 @@ theorem effectiveRise_le
       PendingConsolidationInvariant config w.state :=
     fun pre electra =>
       (history.append pre).pendingConsolidation_invariant genesis electra withdrawDelay
-  have queueP := run_queueFrom tailP altair callEpoch withdrawDelay reachable
-  have queueZ := run_queueFrom toZ altair zEpoch withdrawDelay reachable
-  have wdP := Run.withdrawableKept_of_same_epoch tailP callEpoch invR.balancesMatch
-  have wdZ := Run.withdrawableKept_of_same_epoch toZ zEpoch invR.balancesMatch
+  have queueP := run_queueFrom tailP altair (hPR ▸ early) callEpoch withdrawDelay reachable
+  have queueZ := run_queueFrom toZ altair (zFork ▸ early) zEpoch withdrawDelay reachable
+  have wdP := Run.withdrawableKept_of_same_epoch early tailP callEpoch invR.balancesMatch
+  have wdZ := Run.withdrawableKept_of_same_epoch early toZ zEpoch invR.balancesMatch
   -- The slot that ends the epoch.
   have nextZ : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch zs).toNat + 1 := by
     rw [z'Epoch, epochZ]; exact nextR
@@ -1462,7 +1467,7 @@ theorem effectiveRise_le
       refine (swap _).trans (gainSum.trans (le_of_eq ?_))
       rfl
   -- The corrections of the branch of `y` inside the epoch.
-  have bc := Run.balanceCorrections_of_same_epoch toZ zEpoch invR.balancesMatch
+  have bc := Run.balanceCorrections_of_same_epoch early toZ zEpoch invR.balancesMatch
     invR.exitsOrdered
   extract_lets stateZ pZ positionsZ validatorZ effectiveZ currentZ beforeZ recentZ
     slashedZ totalZ baseZ seatRewardZ seatsZ syncZ syncProposerZ
