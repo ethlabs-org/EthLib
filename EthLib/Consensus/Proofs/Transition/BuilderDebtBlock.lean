@@ -492,7 +492,7 @@ theorem BuilderDebtCovered.stateTransitions (positive : preset.PaymentQuorumPosi
 def ForkedBuilderDebtCovered (forked : ForkedBeaconState preset) : Prop :=
   ∀ gloas : .glamsterdam ≤ forked.fork, BuilderDebtCovered forked.state gloas
 
-/-- An upgrade keeps a property of the states from Gloas that the upgrade to Heze keeps.
+/-- An upgrade keeps a property of the states from Gloas that the upgrades to Heze and PQ keep.
 
 The upgrade to Gloas must establish it. -/
 private theorem upgradeNext_fromGloas
@@ -501,6 +501,9 @@ private theorem upgradeNext_fromGloas
       upgradeToGloas config checks pre = .ok post → property _ post (by decide))
     (toHeze : ∀ {pre : BeaconState preset .glamsterdam} {post : BeaconState preset .hegota},
       property _ pre (by decide) → upgradeToHeze config pre = .ok post →
+        property _ post (by decide))
+    (toPq : ∀ {pre : BeaconState preset .hegota} {post : BeaconState preset .pq},
+      property _ pre (by decide) → upgradeToPq config pre = .ok post →
         property _ post (by decide))
     {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
@@ -511,24 +514,28 @@ private theorem upgradeNext_fromGloas
   cases fork <;>
     simp only [Consensus.upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
       throwThe, MonadExceptOf.throw, reduceCtorEq] at computed
-  -- Only the upgrades to Gloas and to Heze reach a fork that has builders.
+  -- Only the upgrades to Gloas, Heze and PQ reach a fork that has builders.
   all_goals first
     | (subst computed; intro gloas; dsimp only at gloas; exact absurd gloas (by decide))
     | (obtain ⟨_, upgraded, rfl⟩ := computed
        first
         | (intro gloas; dsimp only at gloas; exact absurd gloas (by decide))
         | exact fun _ => toGloas upgraded
-        | exact fun _ => toHeze (holds (Nat.le_refl _)) upgraded)
+        | exact fun _ => toHeze (holds (Nat.le_refl _)) upgraded
+        | exact fun _ => toPq (holds (show Fork.glamsterdam ≤ Fork.hegota by decide)) upgraded)
 
 /-- The upgrades due at a slot keep a property of the states from Gloas.
 
-The upgrade to Gloas must establish it, and the upgrade to Heze keep it. -/
+The upgrade to Gloas must establish it, and the upgrades to Heze and to PQ keep it. -/
 theorem processUpgrades_fromGloas
     {property : (fork : Base.Fork) → BeaconState preset fork → .glamsterdam ≤ fork → Prop}
     (toGloas : ∀ {pre : BeaconState preset .fusaka} {post : BeaconState preset .glamsterdam},
       upgradeToGloas config checks pre = .ok post → property _ post (by decide))
     (toHeze : ∀ {pre : BeaconState preset .glamsterdam} {post : BeaconState preset .hegota},
       property _ pre (by decide) → upgradeToHeze config pre = .ok post →
+        property _ post (by decide))
+    (toPq : ∀ {pre : BeaconState preset .hegota} {post : BeaconState preset .pq},
+      property _ pre (by decide) → upgradeToPq config pre = .ok post →
         property _ post (by decide))
     {forked after : ForkedBeaconState preset}
     (holds : ∀ gloas : .glamsterdam ≤ forked.fork, property _ forked.state gloas)
@@ -537,7 +544,7 @@ theorem processUpgrades_fromGloas
   processUpgrades_induction
     (property := fun upgraded => ∀ gloas : .glamsterdam ≤ upgraded.fork,
       property _ upgraded.state gloas)
-    (fun held stepOk => upgradeNext_fromGloas toGloas toHeze held stepOk) holds computed
+    (fun held stepOk => upgradeNext_fromGloas toGloas toHeze toPq held stepOk) holds computed
 
 /-- The upgrades due at a slot keep each builder's debt covered. -/
 theorem ForkedBuilderDebtCovered.processUpgrades {forked after : ForkedBeaconState preset}
@@ -545,8 +552,8 @@ theorem ForkedBuilderDebtCovered.processUpgrades {forked after : ForkedBeaconSta
     (computed : Consensus.processUpgrades config checks forked = .ok after) :
     ForkedBuilderDebtCovered after :=
   processUpgrades_fromGloas (property := fun _ state gloas => BuilderDebtCovered state gloas)
-    builderDebtCovered_upgradeToGloas (fun held upgraded => held.upgradeToHeze upgraded) holds
-    computed
+    builderDebtCovered_upgradeToGloas (fun held upgraded => held.upgradeToHeze upgraded)
+    (fun held upgraded => held.upgradeToPq upgraded) holds computed
 
 /-- With a positive quorum, one slot keeps each builder's debt covered, with its upgrades. -/
 theorem ForkedBuilderDebtCovered.advanceSlotAcross
