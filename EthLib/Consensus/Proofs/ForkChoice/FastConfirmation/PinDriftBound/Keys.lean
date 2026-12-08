@@ -3229,7 +3229,15 @@ private theorem step_arith_slash (b' b cap K band pass X sl Q Bq φt φt1 pen EB
 
 /-! ## The state before a new key is scheduled -/
 
-/-- A key that is activated by the end of a run is scheduled two epochs before its activation. -/
+/-- A key that is activated by the end of a run is scheduled two epochs before its activation.
+
+The run ends before PQ, which limits the proof, not the statement.
+
+The proof keeps activity and assigned epochs along the run.
+
+From PQ no lemma for chains keeps them yet.
+
+Both readers run before Gloas. -/
 theorem Run.start_state {x y : ForkedBeaconState preset} (tail : Run config checks x y)
     (early : y.fork < .pq) (window : preset.SeedLookaheadAtLeastThree) (i : ℕ)
     -- The key is not active by the epoch after the start of the run.

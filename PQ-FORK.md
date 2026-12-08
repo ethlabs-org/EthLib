@@ -1217,3 +1217,15 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
 - **Callers:** not ported, and no reader is claimed green.
   FirstDrop, Whistleblower, Baseline and BalanceBounds are to move to `_of_lt`, and Keys:381 and Keys:472 to the new forms.
   Ceiling and IntervalBounds go to b306.
+
+## The scheduled state of a new key before PQ
+
+- **Declaration:** `Run.start_state` in `Proofs/ForkChoice/FastConfirmation/PinDriftBound/Keys`.
+- **Before:** at every fork, a key that a run activates is scheduled two epochs before its activation.
+- **After:** the run must end before PQ, through `early : y.fork < .pq`.
+- **Reason:** the premise limits the proof, not the statement, and is temporary.
+  The proof keeps activity and assigned epochs along the run, through `activeKept_of_chainSteps_of_beforePq` and `Run.registryLifecycle`.
+  Both take a bound before PQ, since the PQ upgrade sets activation epoch 0 to `FAR` for a registered validator outside the signer cut.
+  No PQ lemma for chains keeps activity or the lifecycle yet.
+  No witness against the statement from PQ is known.
+- **Callers:** Keys:4505 and CreditBudgets:2090 run before Gloas and pass their bound through `Nat.lt_trans`.
