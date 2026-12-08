@@ -74,14 +74,29 @@ def envelopeSignerKey (state : BeaconState preset fork) (gloas : .glamsterdam �
   -- Else the key of the builder.
   else return (← liftAccessor (getBuilder state gloas builderIndex)).pubkey
 
-/-- Whether a signed envelope carries the signature of its signer, in the current epoch. -/
+/-- Whether a signed envelope carries the signature of its signer, in the current epoch.
+
+From PQ it is PQ `verify_execution_payload_envelope_signature` at spec [71f90794f]: the leanXMSS
+signature verifies under the XMSS key of the proposer for a self-build, else of the builder.
+
+[71f90794f]: https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/beacon-chain.md#modified-verify_execution_payload_envelope_signature
+-/
 def verifyExecutionPayloadEnvelopeSignature (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
     (signed : SignedExecutionPayloadEnvelope preset fork) : Except TransitionError Bool := do
-  -- The signature verifies under the key of the signer, in the current epoch.
-  let pubkey ← envelopeSignerKey state gloas signed.message.builderIndex
   let signingRoot ← builderSigningRoot config state signed.message
-  return checks.verify pubkey (packBytes signingRoot) signed.signature
+  if pq : .pq ≤ fork then
+    -- The XMSS key of the proposer of the latest block for a self-build, else of the builder.
+    let heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
+    let builderIndex := signed.message.builderIndex
+    let key ← if builderIndex = BUILDER_INDEX_SELF_BUILD then
+        pure (getValidatorXmssPubkey state heze state.latestBlockHeader.proposerIndex)
+      else liftAccessor (getBuilderXmssPubkey state heze builderIndex)
+    return checks.xmssVerify key signingRoot (signed.xmssSignature pq)
+  else
+    -- The signature verifies under the key of the signer, in the current epoch.
+    let pubkey ← envelopeSignerKey state gloas signed.message.builderIndex
+    return checks.verify pubkey (packBytes signingRoot) (signed.signature (Nat.lt_of_not_le pq))
 
 /-- From Gloas: the payload request of an envelope, for the execution layer.
 

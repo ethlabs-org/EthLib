@@ -5,6 +5,9 @@ import EthLib.Consensus.Shuffle
 import EthLib.Cryptography.Hash.Sha256
 import EthLib.Cryptography.Kzg.Polynomials
 import EthLib.Cryptography.Kzg.TrustedSetup
+import EthLib.Consensus.Transition.Basic
+import EthLib.Consensus.Transition.Payload
+import EthLib.Consensus.Transition.Requests
 
 /-!
 # Known answers through the compiled specification
@@ -22,6 +25,8 @@ The shuffling and SHA-256 families read their vectors from `tests/`.
 `tests/sources.toml` records their pinned origins.
 
 The trusted-setup family checks the embedded setup itself, so it reads no file.
+
+The PQ families read the vectors of `tests/consensus/pq`, which the PQ specification wrote.
 -/
 
 open EthLib
@@ -127,6 +132,88 @@ def sha256 (root : System.FilePath) : IO Tally := do
     tally := tally.add case.toString ok
   return tally
 
+/-- The PQ `xmss_verify` vectors: each case gives a key, a message, a signature and the verdict.
+
+They pin the reserved leaves of spec 71f90794f: a valid signature at a leaf below
+`XMSS_RESERVED_LEAVES` is rejected, and at that leaf the signature still decides.
+
+`tests/consensus/pq/README.md` describes the files and how they were written.
+-/
+def pqXmssVerify (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  for case in ← caseDirs (root / "tests/consensus/pq/general/pq/xmss/verify") do
+    let yaml ← IO.FS.readFile (case / "data.yaml")
+    let ok := Id.run do
+      let some pubkey := (field yaml "pubkey").bind hexBytes | return false
+      let some message := (field yaml "message").bind hexBytes | return false
+      let some signature := (field yaml "signature").bind hexBytes | return false
+      let some output := field yaml "output" | return false
+      -- Inputs of other lengths cannot reach the verifier, so the case fails.
+      if hk : pubkey.size = 32 then
+        if hm : message.size = 32 then
+          if hs : signature.size = Consensus.XMSS_SIGNATURE_SIZE.toNat then
+            let verdict := Consensus.leanXmssVerify ⟨pubkey.data, hk⟩ ⟨message.data, hm⟩
+              ⟨signature.data, hs⟩
+            return verdict == (output == "true")
+          else return false
+        else return false
+      else return false
+    tally := tally.add case.toString ok
+  return tally
+
+/-- The PQ pending-consolidation vectors of the minimal preset: a state before and after the step.
+
+The step must give the bytes of the state after it, from the bytes of the state before it.
+-/
+def pqPendingConsolidations (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  let dir := root / "tests/consensus/pq/minimal/pq/epoch_processing/pending_consolidations"
+  for case in ← caseDirs dir do
+    let pre ← IO.FS.readBinFile (case / "pre.ssz")
+    let post ← IO.FS.readBinFile (case / "post.ssz")
+    let ok := match Serialization.Ssz.SszType.deserialize
+        (Consensus.BeaconState Consensus.Preset.minimal .pq) pre with
+      | .error _ => false
+      | .ok state =>
+        match Consensus.processPendingConsolidations state (by decide) with
+        | .error _ => false
+        | .ok after => match Serialization.Ssz.SszType.serialize after with
+          | .ok bytes => bytes == post
+          | .error _ => false
+    tally := tally.add case.toString ok
+  return tally
+
+/-- The cases of one PQ signature check: a state, a signed object and the verdict.
+
+Each case directory holds `pre.ssz`, the signed object in `signed_<kind>.ssz` and a `data.yaml`
+with the `output`.
+-/
+def pqSignatureCases (root : System.FilePath) (kind : String)
+    (verdict : ByteArray → ByteArray → Option Bool) : IO Tally := do
+  let mut tally : Tally := {}
+  for case in ← caseDirs (root / "tests/consensus/pq/minimal/pq/signatures" / kind) do
+    let pre ← IO.FS.readBinFile (case / "pre.ssz")
+    let signed ← IO.FS.readBinFile (case / s!"signed_{kind}.ssz")
+    let yaml ← IO.FS.readFile (case / "data.yaml")
+    let ok := match field yaml "output", verdict pre signed with
+      | some output, some got => got == (output == "true")
+      | _, _ => false
+    tally := tally.add case.toString ok
+  return tally
+
+/-- The PQ state of the minimal preset that a case holds, or none when it does not decode. -/
+def pqState (bytes : ByteArray) : Option (Consensus.BeaconState Consensus.Preset.minimal .pq) :=
+  (Serialization.Ssz.SszType.deserialize _ bytes).toOption
+
+/-- PQ `verify_execution_payload_envelope_signature`, with the real signature checks. -/
+def pqEnvelopeSignature (root : System.FilePath) : IO Tally :=
+  pqSignatureCases root "execution_payload_envelope" fun pre signed => do
+    let state ← pqState pre
+    let signed ← (Serialization.Ssz.SszType.deserialize
+      (Consensus.SignedExecutionPayloadEnvelope Consensus.Preset.minimal .pq) signed).toOption
+    (Consensus.verifyExecutionPayloadEnvelopeSignature Consensus.Config.minimal
+      Consensus.SignatureChecks.bls state (by decide) signed).toOption
+
 /-- The embedded KZG setup decodes, lies in the subgroup, and its two bases of `G1` agree.
 
 Every monomial `G1` point, Lagrange `G1` point and `G2` point is checked in the subgroup.
@@ -185,4 +272,8 @@ public def main (args : List String) : IO UInt32 := do
   let a ← KnownAnswers.report "shuffling" (KnownAnswers.shuffling root)
   let b ← KnownAnswers.report "sha256" (KnownAnswers.sha256 root)
   let c ← KnownAnswers.report "kzg-trusted-setup" KnownAnswers.kzgTrustedSetup
-  return if a && b && c then 0 else 1
+  let d ← KnownAnswers.report "pq-xmss-verify" (KnownAnswers.pqXmssVerify root)
+  let e ← KnownAnswers.report "pq-pending-consolidations"
+    (KnownAnswers.pqPendingConsolidations root)
+  let f ← KnownAnswers.report "pq-envelope-signature" (KnownAnswers.pqEnvelopeSignature root)
+  return if a && b && c && d && e && f then 0 else 1

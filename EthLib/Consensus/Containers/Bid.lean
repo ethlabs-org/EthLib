@@ -129,16 +129,24 @@ instance {preset : Preset} {fork : Fork} : SszType (ExecutionPayloadEnvelope pre
 
 end ExecutionPayloadEnvelope
 
-/-- An envelope with the signature of its builder. -/
+/-- An envelope with the signature of its builder.
+
+From PQ the signature is leanXMSS, as PQ `SignedExecutionPayloadEnvelope` at spec [71f90794f]
+specifies.
+
+[71f90794f]: https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/beacon-chain.md#signedexecutionpayloadenvelope
+-/
 structure SignedExecutionPayloadEnvelope (preset : Preset) (fork : Fork) where
   /-- The envelope. -/
   message : ExecutionPayloadEnvelope preset fork
-  /-- The signature of the envelope by the builder. -/
-  signature : BLSSignature
+  /-- Before PQ: the BLS signature of the envelope by the builder. -/
+  signature : Until .pq fork BLSSignature
+  /-- From PQ: the leanXMSS signature of the envelope by the builder. -/
+  xmssSignature : Since .pq fork XMSSSignature
 
 instance {preset : Preset} {fork : Fork} :
     SszType (SignedExecutionPayloadEnvelope preset fork) :=
-  .container ["message", "signature"] (fun s => (s.message, s.signature))
-    (fun (message, signature) => ⟨message, signature⟩)
+  .container ["message", "signature"] (fun s => (s.message, s.signature, s.xmssSignature))
+    (fun (message, signature, xmssSignature) => ⟨message, signature, xmssSignature⟩)
 
 end EthLib.Consensus
