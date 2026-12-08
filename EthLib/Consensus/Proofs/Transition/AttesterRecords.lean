@@ -879,7 +879,7 @@ theorem replaces_follow {config : Config} {pq : .pq ≤ fork} :
     exact ⟨tUnique, tHeld, mKept.trans tKept, tSize.trans mSize, tSlot.trans mSlot⟩
 
 /-- Each item that a successful `filterMapM` keeps is the image of an item of its list. -/
-private theorem filterMapM_loop_mem {α β ε : Type} {f : α → Except ε (Option β)} :
+theorem filterMapM_loop_mem {α β ε : Type} {f : α → Except ε (Option β)} :
     ∀ (as : List α) (bs out : List β), List.filterMapM.loop f as bs = .ok out →
       ∀ y ∈ out, y ∈ bs ∨ ∃ x ∈ as, f x = .ok (some y)
   | [], bs, out, ok => by
@@ -903,12 +903,12 @@ private theorem filterMapM_loop_mem {α β ε : Type} {f : α → Except ε (Opt
         · exact .inl old
       · exact .inr ⟨x, List.mem_cons_of_mem _ inAs, fx⟩
 
-private theorem mem_of_filterMapM_ok {α β ε : Type} {f : α → Except ε (Option β)}
+theorem mem_of_filterMapM_ok {α β ε : Type} {f : α → Except ε (Option β)}
     {as : List α} {out : List β} (ok : as.filterMapM f = .ok out) :
     ∀ y ∈ out, ∃ x ∈ as, f x = .ok (some y) := fun y member =>
   (filterMapM_loop_mem as [] out ok y member).resolve_left (by simp)
 
-private theorem nodup_map_fst_zip {α β : Type} :
+theorem nodup_map_fst_zip {α β : Type} :
     ∀ (l₁ : List α) (l₂ : List β), l₁.Nodup → ((l₁.zip l₂).map Prod.fst).Nodup
   | [], _, _ => by simp
   | _ :: _, [], _ => by simp
@@ -919,7 +919,7 @@ private theorem nodup_map_fst_zip {α β : Type} :
     exact (List.nodup_cons.mp h).1 (same ▸ (List.of_mem_zip mp).1)
 
 /-- The seat candidates of a registry with 64-bit positions are distinct. -/
-private theorem getTopSeatCandidates_nodup {config : Config} {u : BeaconState preset fork}
+theorem getTopSeatCandidates_nodup {config : Config} {u : BeaconState preset fork}
     {pq : .pq ≤ fork} (indexable : u.validators.data.size ≤ 2 ^ 64) :
     (getTopSeatCandidates config u pq).Nodup := by
   unfold getTopSeatCandidates
@@ -935,7 +935,7 @@ private theorem getTopSeatCandidates_nodup {config : Config} {u : BeaconState pr
   exact this
 
 /-- A top seat candidate is a seat candidate. -/
-private theorem isSeatCandidate_of_top {config : Config} {u : BeaconState preset fork}
+theorem isSeatCandidate_of_top {config : Config} {u : BeaconState preset fork}
     {pq : .pq ≤ fork} {n : ValidatorIndex} (top : n ∈ getTopSeatCandidates config u pq) :
     isSeatCandidate u pq n = true := by
   unfold getTopSeatCandidates at top
@@ -1207,7 +1207,7 @@ theorem attesting_facts {s : BeaconState preset fork} {pq : .pq ≤ fork} {i : V
   · simp at attesting
 
 /-- The result of a fold that keeps its value or takes the entry is the start or an entry. -/
-private theorem foldl_keep_or_take {α : Type} (f : Option α → α → Option α)
+theorem foldl_keep_or_take {α : Type} (f : Option α → α → Option α)
     (step : ∀ b x, f b x = some x ∨ f b x = b) :
     ∀ (l : List α) (init : Option α) (e : α), l.foldl f init = some e → init = some e ∨ e ∈ l
   | [], init, e, h => .inl h
