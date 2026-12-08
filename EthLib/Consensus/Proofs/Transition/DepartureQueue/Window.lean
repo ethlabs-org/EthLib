@@ -924,9 +924,10 @@ theorem departure_charges_le_window {g x y : ForkedBeaconState preset}
   -- The registry only grows, so each step starts with at most `registryBound` active validators.
   have counted : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.fork < .pectra → activeCount u.state ≤ registryBound := by
-    intro u w step member _
+    intro u w step member before
     obtain ⟨_, post, _⟩ := tail.contains_split step member
-    exact (activeCount_le_size u.state).trans
+    exact (activeCount_le_size u.state
+      fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans before (by decide)))).trans
       ((registryGrows_of_chainSteps ((Run.nil.snoc step).append post).chainSteps).trans
         registryBounded)
   have bound := departure_charges_le_window_from shared tail genesis caps early high
