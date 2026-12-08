@@ -595,7 +595,7 @@ This follows `is_reserve_validator` in consensus-specs `e50ac9695`.
 At `13a03f1ab`, `activeEffectiveSum` and `reserveEffectiveSum` give the unfloored components.
 `isReserveValidator_eq_false_of_active` and `activeSum_add_reserveSum_le` establish disjointness at PQ, not before it.
 For handover 2 and exit 4, the reviewer checked active only at 1, reserve only at 2, neither at 4; at Heze both tests can hold at 2.
-`sumMarked_active_eq`, `getTotalActiveBalance_toNat`, `sum_getReserveValidatorIndices` and `getTotalReserveBalance_eq` connect the sums to checked reads.
+`sumMarked_active_eq`, `getTotalActiveBalance_toNat_of_within`, `sum_getReserveValidatorIndices` and `getTotalReserveBalance_eq` connect the sums to checked reads.
 `getReserveValidatorIndices_exists_ok`, `getTotalReserveBalance_le`, `getBaseRewardTotal_le_sum`, `getBaseRewardTotal_le`, `getBaseRewardTotal_le_deficit` and `getBaseRewardTotal_le_of_lt_pq` give sufficient room and bounds for those reads.
 The asymmetric control has active 19, reserve 7 and registry sum 31; the checked totals are `max(I,19)` and 7.
 

@@ -452,7 +452,7 @@ theorem getBaseRewardTotal_ok_iff_room {config : Config} (pq : .pq ≤ fork)
     (∃ total, getBaseRewardTotal config state = .ok total ∧
       preset.EFFECTIVE_BALANCE_INCREMENT ≤ total) ↔ BaseRewardRoom config state := by
   obtain ⟨active, activeOk, low, -⟩ := getTotalActiveBalance_exists_ok within summed
-  have activeValue := getTotalActiveBalance_toNat within activeOk
+  have activeValue := getTotalActiveBalance_toNat_of_within within activeOk
   obtain ⟨reserve, reserveOk, reserveValue⟩ :=
     getTotalReserveBalance_eq within config.PQ_FORK_EPOCH summed
   unfold BaseRewardRoom
