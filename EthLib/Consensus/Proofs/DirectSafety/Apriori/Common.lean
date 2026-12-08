@@ -152,7 +152,9 @@ private theorem cached_active_member {fork : Fork} {s : BeaconState preset fork}
   obtain ⟨i, active, found⟩ := member
   rw [← getActiveValidatorIndicesChecked_ok checked] at active
   obtain ⟨v, read, active⟩ := (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mp active
-  exact ⟨i.toNat, v, read, by simpa [read] using found, active⟩
+  -- An attesting key is active.
+  exact ⟨i.toNat, v, read, by simpa [read] using found,
+    isActiveValidator_of_isAttestingAtFork read active⟩
 
 /-- Assigned exits before the selected cutoff cannot reappear in a call's recent support. -/
 private theorem selected_call_absence {g x y : ForkedBeaconState preset}
@@ -211,7 +213,10 @@ private theorem selected_call_absence {g x y : ForkedBeaconState preset}
     have farNat : (UInt64.ofNat (2 ^ 64 - 1)).toNat = 2 ^ 64 - 1 := by decide
     rw [farNat] at exited
     omega
-  obtain ⟨v, read, life⟩ := pre.registryLifecycle.validators i old found
+  -- Across the run an assigned exit is kept or lowered, at every fork.
+  --
+  -- An earlier exit only sharpens the clash with recent activity.
+  obtain ⟨v, read, life⟩ := pre.registryLifecycleTo.validators i old found
   obtain ⟨w, wRead, keySame⟩ := validators_getElem?_of_validatorKeys_prefix
     (validatorKeys_prefix_and_distinct_of_chainSteps pre.chainSteps).1 found
   have equal : w = v := Option.some.inj (wRead.symm.trans read)
@@ -222,7 +227,7 @@ private theorem selected_call_absence {g x y : ForkedBeaconState preset}
     exact List.inj_on_of_nodup_map unique
       (by simpa using Array.mem_of_getElem? readZ)
       (by simpa using Array.mem_of_getElem? cachedRead) (keyZ.trans keyV.symm)
-  have exitSame := congrArg UInt64.toNat (life.exitEpoch assigned)
+  have exitLe := UInt64.le_iff_toNat_le.mp (life.exit_le assigned)
   have previous := getPreviousEpoch_toNat call.cached
   obtain ⟨recent, _⟩ := Finset.mem_filter.mp recent
   rcases Finset.mem_union.mp recent with active | active
