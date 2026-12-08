@@ -978,6 +978,9 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
   At PQ, admissions book consolidation churn and reserve exits spend none.
   The PQ churn bounds are the charged cursor bound and RunCharged; every reader of these three ends before Gloas.
   Controls: `upgrade_lowers_assigned_exit`, `upgrade_assigns_exit_without_churn` and `admission_moves_consolidation_queue` (`8fd8e28e0`).
+- `validatorStatus_unique_of_run` and `stateValidators_status_unique_of_run` (Beacon API) take `pqOrder : .pq ≤ fork ∧ PqUnqueuedExit config v → v.activationEpoch ≤ v.exitEpoch` for the queried validator.
+  An exit outside the queue can come before the activation, and then two statuses hold; the exit to withdrawable order is the plain `Run.exitWithdrawableOrder`, so `fits` is not needed.
+  Control: `validatorStatus_pqUnqueuedExit_overlap`: eligibility 9, activation `FAR`, exit 5 and withdrawable 300 are both pending queued and exited at epoch 7.
 - All controls are constructed states.
   The reached path is the designed reserve exit of an unscheduled reserve validator.
 - [Ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507041001); independent GPT review pending.
