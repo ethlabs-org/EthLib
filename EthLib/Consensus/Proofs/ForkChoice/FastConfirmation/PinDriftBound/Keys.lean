@@ -861,8 +861,8 @@ theorem epochRewards_le {m n : ForkedBeaconState preset}
       swap
       · have matched := known.resolve_left inside
         have passBalances : pass.balances = m.state.balances := by
-          have first := justified.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
-          have second := scored.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
+          have first := justified.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
+          have second := scored.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
           obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
           exact second.2.1.trans first.2.1
         rw [replayRewards_absent rewardedOk (by
@@ -2808,29 +2808,41 @@ private theorem ExitFarFrom.of_epoch {n : ℕ} {f : Fork} {s t : BeaconState pre
     (small : s.validators.data.size ≤ n) : ExitFarFrom n t := by
   obtain ⟨run⟩ := EpochTrace.through_payments (processEpoch_trace ok)
   match run with
-  | { justified, justifiedOk, scored, scoredOk, rewarded, rewardedOk, registered,
-      registeredOk, slashed, slashedOk, reset, resetOk, deposited, depositedOk, consolidated,
+  | { justified, justifiedOk, scored, scoredOk, rewarded, rewardedOk, reserved, reservedOk,
+      registered, registeredOk, slashed, slashedOk, reset, resetOk, deposited, depositedOk,
+      consolidated,
       consolidatedOk, paid, paidOk, settled, settledOk := between, updated, updatedOk,
       laterOk := rest, .. } => ?_
   have keeps {k : EpochStage} {a b : BeaconState preset f}
-      (other : k ≠ .rewards ∧ k ≠ .registry ∧ k ≠ .slashings ∧ k ≠ .pendingDeposits ∧
-        k ≠ .pendingConsolidations ∧ k ≠ .effectiveBalances)
+      (other : k ≠ .rewards ∧ k ≠ .reserveRewards ∧ k ≠ .registry ∧ k ≠ .slashings ∧
+        k ≠ .pendingDeposits ∧ k ≠ .pendingConsolidations ∧ k ≠ .effectiveBalances)
       (computed : EpochStage.action config checks k a = .ok b) : b.validators = a.validators :=
     (EpochStage.action_cases.mp computed).records other |>.1
   -- The first six stages keep the size of the registry.
   have size : reset.validators.data.size = s.validators.data.size := by
     have one : justified.validators.data.size = s.validators.data.size :=
-      congrArg (·.data.size) (keeps (k := .justification) ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
+      congrArg (·.data.size) (keeps (k := .justification)
+        ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
         justifiedOk)
     have two : scored.validators.data.size = justified.validators.data.size :=
-      congrArg (·.data.size) (keeps (k := .inactivity) ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
+      congrArg (·.data.size) (keeps (k := .inactivity)
+        ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
         scoredOk)
     have three := (processRewardsAndPenalties_sameSizes
       (EpochStage.action_cases.mp rewardedOk)).1
+    -- Before PQ the reserve rewards keep the state.
+    have reserve : reserved = rewarded := by
+      have edge : if h : Fork.pq ≤ f then processReserveRewards config rewarded h = .ok reserved
+          else rewarded = reserved := EpochStage.action_cases.mp reservedOk
+      split at edge
+      · exact absurd ‹_› (Nat.not_le_of_lt before)
+      · exact edge.symm
+    subst reserve
     have four := (sameSizes_processRegistryUpdates (EpochStage.action_cases.mp registeredOk)).1
     have five := (sameSizes_processSlashings (EpochStage.action_cases.mp slashedOk)).1
     have six : reset.validators.data.size = slashed.validators.data.size :=
-      congrArg (·.data.size) (keeps (k := .eth1Reset) ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
+      congrArg (·.data.size) (keeps (k := .eth1Reset)
+        ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
         resetOk)
     omega
   have atReset : ExitFarFrom n reset := .of_size (by omega)
@@ -2843,7 +2855,7 @@ private theorem ExitFarFrom.of_epoch {n : ℕ} {f : Fork} {s t : BeaconState pre
   have atConsolidated : ExitFarFrom n consolidated :=
     atDeposited.of_data (congrArg (·.data)
       ((EpochStage.action_cases.mp consolidatedOk).validators_eq
-        ⟨nofun, nofun, nofun, fun _ => nofun⟩))
+        ⟨nofun, nofun, nofun, fun pq => absurd pq (Nat.not_le_of_lt before)⟩))
   have atSettled : ExitFarFrom n settled :=
     atConsolidated.of_data (congrArg (·.data) ((EpochTrace.records (by decide) between).1.trans
       ((EpochStage.action_cases.mp paidOk).validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩)))
@@ -2853,10 +2865,46 @@ private theorem ExitFarFrom.of_epoch {n : ℕ} {f : Fork} {s t : BeaconState pre
   have same : t.validators = updated.validators := (EpochTrace.records (by decide) rest).1
   exact atUpdated.of_data (congrArg (·.data) same)
 
-/-- From Electra, a step before Gloas leaves every validator that it creates with no exit epoch. -/
+/-- From Gloas, the payload of the parent keeps the size of the registry.
+
+Its requests write only existing validators, and its deposits go to the pending queues. -/
+private theorem parentPayload_size {f : Fork} {s t : BeaconState preset f}
+    {gloas : .glamsterdam ≤ f} {body : BeaconBlockBody preset f}
+    (computed : processParentExecutionPayload config checks s gloas body = .ok t) :
+    t.validators.data.size = s.validators.data.size :=
+  processParentExecutionPayload_step_of
+    (fun a b : BeaconState preset f => b.validators.data.size = a.validators.data.size)
+    (fun _ => rfl) (fun one two => two.trans one) (fun _ same => by rw [same])
+    (fun ok => (sameSizes_processWithdrawalRequest ok).1)
+    (fun ok => (sameSizes_processConsolidationRequest ok).1)
+    (fun ok => (sameSizes_processVoluntaryExitRequest ok).1) computed
+
+/-- The steps of a block before its operations keep the size of the registry, at every fork. -/
+private theorem OperationsInput.size_eq {f : Fork} {engine : ExecutionEngine preset f}
+    {state input : BeaconState preset f} {block : BeaconBlock preset f}
+    (started : OperationsInput config checks engine state block input) :
+    input.validators.data.size = state.validators.data.size :=
+  started.step_of
+    (fun a b : BeaconState preset f => b.validators.data.size = a.validators.data.size)
+    (fun _ => rfl) (fun one two => two.trans one) (fun _ paid => parentPayload_size paid)
+    (fun headed => by
+      obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed
+      rfl)
+    (fun _ executed => by rw [processBlockExecution_validators executed])
+    (fun revealed => by
+      obtain ⟨_, rfl⟩ := processRandao_eq revealed
+      rfl)
+    (fun _ voted => by
+      obtain ⟨_, _, rest⟩ := processEth1Data_eq voted
+      rw [← rest])
+
+/-- From Electra, a step that ends before PQ leaves every validator it creates with no exit epoch.
+
+From Gloas the parent payload runs first, and it appends no validator. -/
 private theorem ExitFarFrom.of_chainStep {a b : ForkedBeaconState preset}
     (step : ChainStep config checks a b) (electra : .pectra ≤ a.fork)
-    (early : a.fork < .glamsterdam) : ExitFarFrom a.state.validators.data.size b.state := by
+    (early : b.fork < .pq) : ExitFarFrom a.state.validators.data.size b.state := by
+  have earlyA : a.fork < .pq := Nat.lt_of_le_of_lt step.fork_le early
   cases step with
   | slot ok =>
     obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
@@ -2864,27 +2912,28 @@ private theorem ExitFarFrom.of_chainStep {a b : ForkedBeaconState preset}
     obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
     have atEpoched : ExitFarFrom a.state.validators.data.size run.epoched := by
       obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
-      · exact ExitFarFrom.of_epoch electra (Nat.lt_trans early (by decide)) epochedOk
-          (by rw [cachedEq])
+      · exact ExitFarFrom.of_epoch electra earlyA epochedOk (by rw [cachedEq])
       · rw [same]
         exact .of_size (by rw [cachedEq])
     have atAdvanced : ExitFarFrom a.state.validators.data.size run.result :=
       atEpoched.of_data rfl
-    exact (processUpgrades_induction (config := config) (checks := checks)
+    -- An upgrade before PQ keeps the registry.
+    exact ((processUpgrades_induction (config := config) (checks := checks)
       (forked := ⟨a.fork, run.result⟩) (after := b)
-      (property := fun post => ExitFarFrom a.state.validators.data.size post.state ∧
-        .pectra ≤ post.fork)
-      (fun {pre post} kept ok =>
-        ⟨kept.1.of_data (upgradeNext_validators_of_electra kept.2 ok),
-          Nat.le_trans kept.2 (Nat.le_of_lt post.property)⟩)
-      ⟨atAdvanced, electra⟩ upgrades).1
+      (property := fun post => post.fork < .pq →
+        ExitFarFrom a.state.validators.data.size post.state ∧ .pectra ≤ post.fork)
+      (fun {pre post} held ok late =>
+        have earlier := held (Nat.lt_trans post.property late)
+        ⟨earlier.1.of_data (upgradeNext_validators_of_electra earlier.2 ok late),
+          Nat.le_trans earlier.2 (Nat.le_of_lt post.property)⟩)
+      (fun _ => ⟨atAdvanced, electra⟩) upgrades) early).1
   | @block _ before after engine signed validate ok =>
     -- The state after the block keeps its name, so the substitution below can replace it.
     obtain ⟨blockRun, done⟩ := applySignedBlock_steps ok
     have blockOk : processBlock config checks engine before signed.message = .ok after :=
       done ▸ blockRun.processedOk
     obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput blockOk
-    have same := OperationsInput.validators_eq early started
+    have same := OperationsInput.size_eq started
     have fresh := processOperations_new_validator_epochs_unassigned operated
     intro i v large found
     have lastFound : last.validators.data[i]? = some v := by
@@ -2895,32 +2944,35 @@ private theorem ExitFarFrom.of_chainStep {a b : ForkedBeaconState preset}
         exact found
     exact (fresh i v (by rw [same]; exact large) lastFound).2
 
-/-- Along a run from Electra, a validator can gain an exit epoch only through a departure charge.
+/-- Along a run from Electra that ends before PQ, an exit epoch comes only from a departure charge.
 
 The charge is at that exit epoch. -/
 theorem Run.charge_of_exit {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (early : y.fork < .glamsterdam)
+    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (early : y.fork < .pq)
     (i : ℕ) (unset : ∀ v, x.state.validators.data[i]? = some v → v.exitEpoch = FAR_FUTURE_EPOCH)
     (v : Validator) (found : y.state.validators.data[i]? = some v)
     (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
     ∃ c ∈ tail.departureCharges, c.index = i ∧ c.epoch = v.exitEpoch.toNat := by
   cases initial : x.state.validators.data[i]? with
-  | some w => exact tail.departure_charge_of_assigned i w v initial found (unset w initial) assigned
+  | some w =>
+    obtain ⟨c, member, index, epoch⟩ :=
+      tail.departure_charge_of_assigned i w v initial found (unset w initial) assigned
+    exact ⟨c, member, index, epoch.resolve_right fun late => absurd late.1 (Nat.not_le_of_lt early)⟩
   | none =>
     obtain ⟨m, n, pre, step, post, rfl, absent, arrived⟩ := Run.split_at_flip tail
       (fun z => i < z.state.validators.data.size)
       (Nat.not_lt.mpr (Array.getElem?_eq_none_iff.mp initial))
       (Array.getElem?_eq_some_iff.mp found).1
     have electraM : .pectra ≤ m.fork := Nat.le_trans electra (fork_le_of_chainSteps pre.chainSteps)
-    have earlyM : m.fork < .glamsterdam := Nat.lt_of_le_of_lt step.chainStep.fork_le
-      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) early)
+    have earlyN : n.fork < .pq :=
+      Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) early
     have read := Array.getElem?_eq_getElem arrived
-    have pending := ExitFarFrom.of_chainStep step.chainStep electraM earlyM i _
+    have pending := ExitFarFrom.of_chainStep step.chainStep electraM earlyN i _
       (Nat.le_of_not_lt absent) read
     obtain ⟨c, member, index, epoch⟩ :=
       post.departure_charge_of_assigned i _ v read found pending assigned
     exact ⟨c, by rw [Run.departureCharges_append]; exact List.mem_append_right _ member, index,
-      epoch⟩
+      epoch.resolve_right fun late => absurd late.1 (Nat.not_le_of_lt early)⟩
 
 /-! ## The floor path of a new key's effective balance -/
 

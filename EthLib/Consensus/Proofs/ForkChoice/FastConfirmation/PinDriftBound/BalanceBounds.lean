@@ -3442,7 +3442,7 @@ theorem exit_kept_of_le_fin (h : Setting config checks g split fin pulled anc co
   cases foundFin : fin.validators.data[i]? with
   | none =>
     obtain ⟨charge, member, -, epoch⟩ := Internal.Run.charge_of_exit (fromFin.append toPulled)
-      h.electra h.early i (fun v hv => nomatch hv.symm.trans foundFin) w
+      h.electra (Nat.lt_trans h.early (by decide)) i (fun v hv => nomatch hv.symm.trans foundFin) w
       foundPulled assigned
     have := late charge member
     omega
