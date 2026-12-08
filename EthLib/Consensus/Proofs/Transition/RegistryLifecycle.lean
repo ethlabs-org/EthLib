@@ -359,12 +359,17 @@ theorem EpochTrace.records {stages : List EpochStage} {s t : BeaconState preset 
     fun _ member _ _ computed =>
       (EpochStage.action_cases.mp computed).records (EpochStage.records_other_of_mem outside member)
 
-/-- An epoch stage keeps the validators, unless it is one of three stages.
+/-- An epoch stage keeps the validators, unless it is one of three stages, or from PQ a fourth.
 
-Those are registry updates, pending deposits and effective-balance updates. -/
+The three are registry updates, pending deposits and effective-balance updates.
+
+The fourth is the pending consolidations, which may raise the effective balance of a target.
+
+The target has no seat (spec 42111688b), so the stage keeps the registry only as `PassRegistry`. -/
 theorem EpochStage.Edge.validators_eq {stage : EpochStage} {s t : BeaconState preset fork}
     (edge : EpochStage.Edge config checks stage s t)
-    (other : stage ≠ .registry ∧ stage ≠ .pendingDeposits ∧ stage ≠ .effectiveBalances) :
+    (other : stage ≠ .registry ∧ stage ≠ .pendingDeposits ∧ stage ≠ .effectiveBalances ∧
+      (.pq ≤ fork → stage ≠ .pendingConsolidations)) :
     t.validators = s.validators := by
   cases stage
   case rewards => rw [processRewardsAndPenalties_frame edge]
@@ -372,7 +377,8 @@ theorem EpochStage.Edge.validators_eq {stage : EpochStage} {s t : BeaconState pr
   case pendingConsolidations =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · exact (processPendingConsolidations_kept edge).1
+    · exact (processPendingConsolidations_kept edge).1.1
+        (Nat.lt_of_not_le fun pq => other.2.2.2 pq rfl)
     · exact edge ▸ rfl
   case reserveRewards =>
     simp only [EpochStage.Edge] at edge
@@ -382,6 +388,17 @@ theorem EpochStage.Edge.validators_eq {stage : EpochStage} {s t : BeaconState pr
     · exact edge ▸ rfl
   case registry | pendingDeposits | effectiveBalances => simp at other
   all_goals exact (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩).1
+
+/-- A pass over pending consolidations keeps the lifecycle.
+
+From PQ it may raise the effective balance of a target, and it keeps every other field. -/
+theorem RegistryLifecycle.of_pass {consolidations : List PendingConsolidation}
+    {s t : BeaconState preset fork} (kept : PassRegistry consolidations s t) :
+    RegistryLifecycle s t :=
+  ⟨Nat.le_of_eq kept.size_eq.symm, fun _ _ found => by
+    obtain ⟨w, read, same⟩ := kept.lookup found
+    exact ⟨w, read, ⟨fun _ => congrArg (·.activationEpoch) same,
+      fun _ => congrArg (·.exitEpoch) same⟩⟩⟩
 
 /-- A step keeps the end of the exit queue and the balance left to consume in it. -/
 private def ExitQueueKept (s t : BeaconState preset fork) : Prop :=
@@ -1268,7 +1285,8 @@ theorem EpochStage.Edge.registryLifecycle {k : EpochStage} (beforePq : fork < .p
       exact registryLifecycle_processPendingDeposits edge
     · exact edge ▸ .refl _
   case effectiveBalances => exact registryLifecycle_processEffectiveBalanceUpdates edge
-  all_goals exact .of_data (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun⟩))
+  all_goals exact .of_data (congrArg (·.data) (edge.validators_eq
+    ⟨nofun, nofun, nofun, fun pq => absurd beforePq (Nat.not_lt_of_le pq)⟩))
 
 /-! ## The PQ registry updates and deposits
 
@@ -1398,9 +1416,15 @@ theorem EpochStage.Edge.finiteExitLifecycle {k : EpochStage}
     · exact edge ▸ .refl _
   case effectiveBalances =>
     exact (registryLifecycle_processEffectiveBalanceUpdates edge).finiteExit
+  case pendingConsolidations =>
+    simp only [EpochStage.Edge] at edge
+    split at edge
+    · exact (RegistryLifecycle.of_pass (processPendingConsolidations_kept edge).1).finiteExit
+    · subst edge
+      exact (RegistryLifecycle.refl _).finiteExit
   all_goals
     exact (RegistryLifecycle.of_data
-      (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun⟩))).finiteExit
+      (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩))).finiteExit
 
 /-- Before PQ, the epoch step keeps the lifecycle, stage by stage of the epoch schedule. -/
 theorem registryLifecycle_processEpoch (beforePq : fork < .pq)
@@ -1764,7 +1788,8 @@ private theorem edge {k : EpochStage} (beforePq : fork < .pq)
       exact processPendingDeposits edge
     · exact edge ▸ refl _
   case effectiveBalances => exact processEffectiveBalanceUpdates edge
-  all_goals exact of_data (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun⟩))
+  all_goals exact of_data (congrArg (·.data) (edge.validators_eq
+    ⟨nofun, nofun, nofun, fun pq => absurd beforePq (Nat.not_lt_of_le pq)⟩))
 
 end UnassignedKept
 
@@ -1828,7 +1853,8 @@ private theorem newUnassigned_processEpoch (beforePq : fork < .pq)
       (ok : EpochStage.action config checks k a = .ok b)
       (other : k ≠ .registry ∧ k ≠ .pendingDeposits ∧ k ≠ .effectiveBalances) :
       b.validators.data.size = a.validators.data.size := by
-    rw [(EpochStage.action_cases.mp ok).validators_eq other]
+    rw [(EpochStage.action_cases.mp ok).validators_eq ⟨other.1, other.2.1, other.2.2,
+      fun pq => absurd beforePq (Nat.not_lt_of_le pq)⟩]
   -- The stages before the pending deposits keep the size of the registry.
   have sizes : reset.validators.data.size = state.validators.data.size :=
     head.transport (fun a b : BeaconState preset fork =>
