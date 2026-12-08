@@ -4466,8 +4466,9 @@ The tally of the source still counts the votes of validators that have left the 
 The paper assumes a static set of validators, Assumption 1.
 `StaticPair` (`Consensus/Proofs/ForkChoice/StaticValidators.lean`) states the part of it that the proofs use.
 It relates a reference state to each state that a store holds.
-No effective balance is above that of the reference, and each honest validator is active and not slashed in both states, with one effective balance.
-A Byzantine validator that is active and not slashed in the state is so in the reference too.
+No effective balance is above that of the reference, and each honest validator counts in the active stake and is not slashed in both states, with one effective balance.
+A validator counts when it is active before PQ, and when it attests from PQ.
+A Byzantine validator that counts and is not slashed in the state does so in the reference too.
 `Models.Network.Execution.Static` asks it of every block state and checkpoint state of each honest store.
 No safety theorem takes it as a hypothesis yet.
 Under it the honest supporters of a node weigh the same in any two states that a store holds, such as those of the head and of the rule.
