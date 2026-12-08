@@ -186,7 +186,8 @@ The signature is checked on the state at the slot of the block, whose proposer t
 
 The logs bloom of the preset is not empty, as in every preset of the source. -/
 theorem submitBlindedBlockStatus_of_signature [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
-    {version : SubmitVersion}
+    [NeZero preset.SYNC_COMMITTEE_SIZE.toNat] [NeZero preset.MAX_COMMITTEES_PER_SLOT.toNat]
+    [NeZero preset.PTC_SIZE.toNat] {version : SubmitVersion}
     {pre : BeaconState preset fork}
     (slots : processSlots config checks state signed.message.slot = .ok pre)
     (proposer : getBeaconProposerIndex pre = .ok signed.message.proposerIndex)

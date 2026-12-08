@@ -17,6 +17,8 @@ The types of the requests of the execution layer differ and increase.
 The flag of a builder index is the registry limit, so no validator index before Gloas has it.
 
 The reward weights add up to the weight denominator, without wrapping.
+
+Both named presets have a sync committee, a committee per slot and a payload timeliness committee.
 -/
 
 @[expose] public section
@@ -78,5 +80,27 @@ theorem reward_weights_sum_eq_WEIGHT_DENOMINATOR :
     TIMELY_SOURCE_WEIGHT.toNat + TIMELY_TARGET_WEIGHT.toNat + TIMELY_HEAD_WEIGHT.toNat +
       SYNC_REWARD_WEIGHT.toNat + PROPOSER_WEIGHT.toNat = WEIGHT_DENOMINATOR.toNat := by
   decide
+
+/-- The mainnet preset has a nonempty sync committee. -/
+instance Preset.mainnet_syncCommitteeSize_neZero :
+    NeZero Preset.mainnet.SYNC_COMMITTEE_SIZE.toNat := ⟨by decide⟩
+
+/-- The mainnet preset has at least one committee per slot. -/
+instance Preset.mainnet_maxCommitteesPerSlot_neZero :
+    NeZero Preset.mainnet.MAX_COMMITTEES_PER_SLOT.toNat := ⟨by decide⟩
+
+/-- The mainnet preset has a nonempty payload timeliness committee. -/
+instance Preset.mainnet_ptcSize_neZero : NeZero Preset.mainnet.PTC_SIZE.toNat := ⟨by decide⟩
+
+/-- The minimal preset has a nonempty sync committee. -/
+instance Preset.minimal_syncCommitteeSize_neZero :
+    NeZero Preset.minimal.SYNC_COMMITTEE_SIZE.toNat := ⟨by decide⟩
+
+/-- The minimal preset has at least one committee per slot. -/
+instance Preset.minimal_maxCommitteesPerSlot_neZero :
+    NeZero Preset.minimal.MAX_COMMITTEES_PER_SLOT.toNat := ⟨by decide⟩
+
+/-- The minimal preset has a nonempty payload timeliness committee. -/
+instance Preset.minimal_ptcSize_neZero : NeZero Preset.minimal.PTC_SIZE.toNat := ⟨by decide⟩
 
 end EthLib.Consensus
