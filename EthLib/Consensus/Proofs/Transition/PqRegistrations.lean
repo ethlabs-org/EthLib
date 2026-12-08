@@ -334,4 +334,51 @@ theorem initiateValidatorExit_registeredEligible {heze : .hegota ≤ fork} {inde
   rw [getValidator_putValidator_of_ne inside (by simpa using other)]
   exact getValidator_eq_ok_iff.mpr found
 
+/-- From PQ, a preregistration request writes only the preregistrations. -/
+theorem processValidatorPreregistrationRequest_eq {pq : .pq ≤ fork}
+    {request : ValidatorPreregistrationRequest}
+    (computed : processValidatorPreregistrationRequest state pq request = .ok after) :
+    ∃ preregistrations, after = { state with validatorPreregistrations := preregistrations } := by
+  unfold processValidatorPreregistrationRequest at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  -- Each branch returns the state, or the state with one more preregistration, or fails.
+  repeat' split at computed
+  all_goals first | (cases computed; exact ⟨_, rfl⟩) | cases computed
+
+/-- From PQ, an exit request keeps the state, exits a reserve validator, or starts an exit. -/
+theorem processVoluntaryExitRequest_cases {config : Config} {pq : .pq ≤ fork}
+    {request : VoluntaryExitRequest}
+    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
+    after = state ∨
+      (∃ index, PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH state index =
+        .ok (after, true)) ∨
+      ∃ index, initiateValidatorExit config state index = .ok after := by
+  unfold processVoluntaryExitRequest at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  split at computed
+  -- An unknown key keeps the state.
+  case h_2 =>
+    cases computed
+    exact .inl rfl
+  rename_i registration _
+  split at computed
+  · cases computed
+  split at computed
+  · cases computed
+  rename_i result reserved
+  obtain ⟨reserveState, exited⟩ := result
+  -- A reserve validator that exits ends the request.
+  split at computed
+  · rename_i yes
+    cases computed
+    simp only at yes
+    subst yes
+    exact .inr (.inl ⟨registration.validatorIndex, (mapError_ok_iff.mp reserved)⟩)
+  -- Otherwise the checks keep the state or the validator starts an ordinary exit.
+  repeat' split at computed
+  all_goals first
+    | (cases computed; exact .inl rfl)
+    | cases computed
+    | exact .inr (.inr ⟨registration.validatorIndex, (mapError_ok_iff.mp computed)⟩)
+
 end EthLib.Consensus
