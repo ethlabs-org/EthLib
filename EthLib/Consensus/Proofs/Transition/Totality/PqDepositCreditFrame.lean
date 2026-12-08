@@ -112,26 +112,41 @@ private theorem Credit.of_fields {u : BeaconState preset fork} {amount : Gwei}
 
 The slashed balances, the historical roots and the historical summaries stay.
 
-Each validator afterwards is one before, up to its record, or has at most the amount. -/
+Each validator afterwards is one before, up to its record, or has at most the amount.
+
+Each position of the registry before keeps its effective balance. -/
 private def Kin (s t : BeaconState preset fork) (amount : Gwei) : Prop :=
   (t.slashings = s.slashings ∧ t.historicalRoots = s.historicalRoots ∧
     t.historicalSummaries = s.historicalSummaries) ∧
-  ∀ v ∈ t.validators.data, (∃ w ∈ s.validators.data, record v = record w) ∨
-    v.effectiveBalance ≤ amount
+  (∀ v ∈ t.validators.data, (∃ w ∈ s.validators.data, record v = record w) ∨
+    v.effectiveBalance ≤ amount) ∧
+  ∀ (p : Nat) (w : Validator), s.validators.data[p]? = some w →
+    ∃ v : Validator, t.validators.data[p]? = some v ∧ v.effectiveBalance = w.effectiveBalance
 
 private theorem Kin.of_fields {u : BeaconState preset fork} {amount : Gwei}
     (kin : Kin s t amount) (eq : fields u = fields t) : Kin s u amount := by
   simp only [fields, Prod.mk.injEq] at eq
   obtain ⟨regs, -, -, -, -, -, -, slashings, roots, summaries⟩ := eq
-  refine ⟨⟨slashings.trans kin.1.1, roots.trans kin.1.2.1, summaries.trans kin.1.2.2⟩, ?_⟩
-  intro v mem
-  have member : record v ∈ t.validators.data.map record := regs ▸ Array.mem_map_of_mem mem
-  obtain ⟨w, hw, same⟩ := Array.mem_map.mp member
-  rcases kin.2 w hw with ⟨x, hx, eq⟩ | small
-  · exact Or.inl ⟨x, hx, same.symm.trans eq⟩
-  · have balance := congrArg Prod.fst same
-    simp only [record] at balance
-    exact Or.inr (balance ▸ small)
+  refine ⟨⟨slashings.trans kin.1.1, roots.trans kin.1.2.1, summaries.trans kin.1.2.2⟩, ?_, ?_⟩
+  · intro v mem
+    have member : record v ∈ t.validators.data.map record := regs ▸ Array.mem_map_of_mem mem
+    obtain ⟨w, hw, same⟩ := Array.mem_map.mp member
+    rcases kin.2.1 w hw with ⟨x, hx, eq⟩ | small
+    · exact Or.inl ⟨x, hx, same.symm.trans eq⟩
+    · have balance := congrArg Prod.fst same
+      simp only [record] at balance
+      exact Or.inr (balance ▸ small)
+  · intro p w found
+    obtain ⟨v, foundT, eff⟩ := kin.2.2 p w found
+    have at_p := congrArg (·[p]?) regs
+    simp only [Array.getElem?_map, foundT] at at_p
+    cases h : u.validators.data[p]? with
+    | none => simp [h] at at_p
+    | some x =>
+      simp only [h, Option.map_some, Option.some.injEq] at at_p
+      have balance := congrArg Prod.fst at_p
+      simp only [record] at balance
+      exact ⟨x, rfl, balance.trans eff⟩
 
 private theorem kin_add {d : PendingDeposit}
     (ok : addValidatorToRegistry s d.pubkey d.withdrawalCredentials d.amount = .ok t) :
@@ -139,11 +154,14 @@ private theorem kin_add {d : PendingDeposit}
   have small : (getValidatorFromDeposit preset fork d.pubkey d.withdrawalCredentials
       d.amount).effectiveBalance ≤ d.amount := UInt64.le_trans Std.min_le_left
     (UInt64.sub_le (Base.Uint64.mod_le _ _))
-  refine ⟨addValidatorToRegistry_history ok, fun v mem => ?_⟩
-  rw [addValidatorToRegistry_validators_eq_push ok] at mem
-  rcases Array.mem_push.mp mem with old | rfl
-  · exact Or.inl ⟨v, old, rfl⟩
-  · exact Or.inr small
+  have pushed := addValidatorToRegistry_validators_eq_push ok
+  refine ⟨addValidatorToRegistry_history ok, fun v mem => ?_, fun p w found => ?_⟩
+  · rw [pushed] at mem
+    rcases Array.mem_push.mp mem with old | rfl
+    · exact Or.inl ⟨v, old, rfl⟩
+    · exact Or.inr small
+  · have inside := (Array.getElem?_eq_some_iff.mp found).1
+    exact ⟨w, by rw [pushed, Array.getElem?_push]; simp [Nat.ne_of_lt inside, found], rfl⟩
 
 private theorem credit_add {d : PendingDeposit} (altair : .altair ≤ fork)
     (ok : addValidatorToRegistry s d.pubkey d.withdrawalCredentials d.amount = .ok t)
@@ -256,7 +274,7 @@ private theorem applyPendingDepositPq_kin {config : Config} {checks : SignatureC
     obtain ⟨v, _, rest⟩ := bind_ok_iff.mp rest
     have kin : Kin s u d.amount := by
       obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
-      exact ⟨⟨rfl, rfl, rfl⟩, fun v mem => Or.inl ⟨v, mem, rfl⟩⟩
+      exact ⟨⟨rfl, rfl, rfl⟩, fun v mem => Or.inl ⟨v, mem, rfl⟩, fun p w h => ⟨w, h, rfl⟩⟩
     dsimp only at rest
     split at rest
     · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
@@ -266,7 +284,7 @@ private theorem applyPendingDepositPq_kin {config : Config} {checks : SignatureC
   · obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp ok
     cases creates
     · cases rest
-      exact ⟨⟨rfl, rfl, rfl⟩, fun v mem => Or.inl ⟨v, mem, rfl⟩⟩
+      exact ⟨⟨rfl, rfl, rfl⟩, fun v mem => Or.inl ⟨v, mem, rfl⟩, fun p w h => ⟨w, h, rfl⟩⟩
     simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
     obtain ⟨i, _, added, add, v, found, branch⟩ := rest
     have kin := kin_add (d := d) add
@@ -303,10 +321,20 @@ theorem applyPendingDepositPq_effectiveBalance_lt {config : Config} {checks : Si
     (amount : d.amount.toNat < bound) :
     ∀ v ∈ t.validators.data, v.effectiveBalance.toNat < bound := by
   intro v mem
-  rcases (applyPendingDepositPq_kin ok).2 v mem with ⟨w, hw, same⟩ | small
+  rcases (applyPendingDepositPq_kin ok).2.1 v mem with ⟨w, hw, same⟩ | small
   · have balance := congrArg Prod.fst same
     simp only [record] at balance
     exact balance ▸ old w hw
   · exact Nat.lt_of_le_of_lt (UInt64.le_iff_toNat_le.mp small) amount
+
+/-- A successful PQ pending deposit keeps the effective balance at each position of the registry.
+
+The registry may grow at its end. -/
+theorem applyPendingDepositPq_effectiveBalance_at {config : Config} {checks : SignatureChecks}
+    {s t : BeaconState preset fork} {pq : .pq ≤ fork} {d : PendingDeposit}
+    (ok : applyPendingDepositPq config checks s pq d = .ok t) (p : Nat) (w : Validator)
+    (found : s.validators.data[p]? = some w) :
+    ∃ v, t.validators.data[p]? = some v ∧ v.effectiveBalance = w.effectiveBalance :=
+  (applyPendingDepositPq_kin ok).2.2 p w found
 
 end EthLib.Consensus
