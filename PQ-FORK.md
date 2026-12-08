@@ -1079,6 +1079,9 @@ The reserve input charges `reserveIssuanceAt` against lane B's stake-based charg
 The cursor input reads `epochConsolidationChargeAt` and is discharged from RunCharged under the domination condition.
 Both stay open until wired, and the ChainHolds patch does not land while its PQ reserve arm is unproved.
 The reserve input waits on lane B's charge interface, the run lift of `processBlock_reachedExitsKept` and the ghost-total bound.
+**Open run assumption, to be removed.** The ghost total of `unexitedStake` rises is bounded by a `RunConditions` field, carried as a `raised`-style ghost in `ChainCharge`.
+It cannot be derived from deposit inflow and issuance as stated: a consolidation re-adds exited stake to an unexited target, and hysteresis lets an effective balance rise faster than its rewards.
+A consolidation-pairing invariant and a hysteresis amortisation lemma, in progress, replace the field ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508893015)).
 The cursor input waits on `blockChargeAt`: with the uncapped block charge, the left side of the domination condition is about 249 times the exit step at a budget of 2^57.
 The witness theorems discharge both from their runs' fork bound ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508223658)).
 The light client layout theorems take `HEZE_FORK_EPOCH ≤ PQ_FORK_EPOCH`, the last conjunct of `Config.ForkEpochsOrdered`; with PQ at epoch 0 the finalized-root gindex is 105, not 735.
