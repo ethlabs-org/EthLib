@@ -110,7 +110,7 @@ private theorem period_succ_of_starts {slot : Slot} (fits : slot.toNat + 1 < 2 ^
   · simp [zero] at starts
   · simp [Nat.succ_div, Nat.dvd_of_mod_eq_zero starts]
 
-/-- The sync committee that signs in a slot of the period of the state.
+/-- Before PQ: the sync committee that signs in a slot of the period of the state.
 
 It is the next committee of the state when the slot after it starts a period.
 
@@ -119,7 +119,7 @@ Otherwise it is the current committee of the state.
 This covers a head state behind the slot, as after a missed slot at the end of a period.
 
 It is none when the slot is the largest 64-bit integer. -/
-theorem syncCommitteeAtSlot_of_period {slot : Slot}
+theorem syncCommitteeAtSlot_of_period {slot : Slot} (before : fork < .pq)
     (same : computeSyncCommitteePeriod preset (getCurrentEpoch state) =
       computeSyncCommitteePeriodAtSlot preset slot) :
     syncCommitteeAtSlot state altair slot =
@@ -127,10 +127,11 @@ theorem syncCommitteeAtSlot_of_period {slot : Slot}
         -- A period is the slots of a fixed number of epochs.
         some (if (slot.toNat + 1) %
             (preset.SLOTS_PER_EPOCH.toNat * preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD.toNat) = 0
-          then (state.nextSyncCommittee altair).value
-          else (state.currentSyncCommittee altair).value)
+          then (state.nextSyncCommittee ⟨altair, before⟩).value
+          else (state.currentSyncCommittee ⟨altair, before⟩).value)
       else none := by
   unfold syncCommitteeAtSlot syncCommitteeOfPeriod
+  simp only [before, ↓reduceDIte]
   split
   · rename_i fits
     rw [addChecked_of_lt fits, same]
