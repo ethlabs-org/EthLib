@@ -497,6 +497,11 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
           have seats := Nat.min_le_left config.MAX_ACTIVE_VALIDATORS.toNat
             state.validators.data.size
           unfold consolidationCursor epochConsolidationChargeAt bidCap at room
+          -- The charge books each seat and each deposit at the credential cap.
+          rw [Nat.add_mul] at room
+          have seatLe := Nat.le_mul_of_pos_right config.MAX_ACTIVE_VALIDATORS.toNat
+            (Nat.succ_pos (max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+              preset.MIN_ACTIVATION_BALANCE.toNat / (preset.MIN_ACTIVATION_BALANCE.toNat + 1)))
           have maxLe : (max (state.earliestConsolidationEpoch electra) firstEpoch).toNat ≤
               max (state.earliestConsolidationEpoch electra).toNat firstEpoch.toNat := by
             rw [UInt64.max_def]
@@ -603,7 +608,8 @@ theorem RunBounded.of_processEpoch_of_run {start : RunStart}
     (holds.size_le.trans conditions.load.1) (increment_pos conditions.positive)
     conditions.fit.perIncrement (by omega)
     (max_le ((le_max_left _ _).trans conditions.effectiveStart) summedLe)
-    shaped.participationMatches resolved signers reserveFree consolidationRoom first
+    shaped.participationMatches resolved signers reserveFree (fun _ => shaped.capped)
+    consolidationRoom first
     conditions.minimum
     conditions.maximum (by omega) conditions.churnRoom computed
 

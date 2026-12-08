@@ -176,6 +176,9 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     --
     -- Before PQ it is zero.
     (reserveFree : .pq ≤ fork → preset.reserveIssuanceAt config state = 0)
+    -- From PQ each effective balance is at most its cap, so each seat booking is at most the
+    -- credential cap.
+    (capped : .pq ≤ fork → EffectiveBalancesCapped state)
     -- From PQ the refill and the deposits book consolidation churn, at most the charge of an
     -- epoch for the budget.
     --
@@ -278,7 +281,7 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
   · by_cases pq : .pq ≤ fork
     · -- From PQ the epoch moves the queue end by at most the charge of an epoch.
       have charged := (processEpoch_consolidation_chargedAt electra budgetLe invariant.records
-        computed).2
+        capped computed).2
       have room := consolidationRoom pq
       unfold consolidationCursor at room
       omega
