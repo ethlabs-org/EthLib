@@ -963,7 +963,6 @@ private theorem moveToActive {churn amount : Gwei} {booked : Epoch} {idx : Valid
       have forkNat := UInt64.le_iff_toNat_le.mp fork
       refine .inr ⟨pq, .inr ?_, fun far => ?_⟩
       · simp only [handed, ↓reduceIte]
-        rw [UInt64.le_iff_toNat_le, UInt64.toNat_add]
         dsimp only at *
         omega
       · simp only [handed, ↓reduceIte] at far
@@ -1182,7 +1181,6 @@ private theorem replaceSmallest {perEpoch amount : Gwei} {idx : ValidatorIndex}
           have forkNat := UInt64.le_iff_toNat_le.mp (reached pq)
           refine .inr ⟨pq, .inr ?_, fun far => ?_⟩
           · simp only [handed, ↓reduceIte]
-            rw [UInt64.le_iff_toNat_le, UInt64.toNat_add]
             dsimp only at *
             omega
           · simp only [handed, ↓reduceIte] at far
@@ -1239,8 +1237,7 @@ private theorem replaceSmallest {perEpoch amount : Gwei} {idx : ValidatorIndex}
         by_cases far : e' = FAR_FUTURE_EPOCH
         · exact .inl fun assigned => absurd far assigned
         refine .inr ⟨pq, .inr ?_, fun markerFar => absurd ?_ far⟩
-        · rw [UInt64.le_iff_toNat_le, UInt64.toNat_add]
-          dsimp only
+        · dsimp only
           omega
         · have markerFar' := congrArg UInt64.toNat markerFar
           dsimp only at markerFar'
