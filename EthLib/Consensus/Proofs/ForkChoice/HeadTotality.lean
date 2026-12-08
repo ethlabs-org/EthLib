@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.Basic
 public import EthLib.Consensus.Proofs.ForkChoice.BlockRuns
+public import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
 public import EthLib.Consensus.Proofs.ForkChoice.Reachable
 public import EthLib.Consensus.Proofs.ForkChoice.VoteOrigins
 public import EthLib.Consensus.Proofs.Transition.FfgStake
@@ -71,19 +72,6 @@ def ActiveEquivocatorsRegistered (store : Store preset fork) (state : BeaconStat
 namespace Store
 
 variable {config : Config} {store : Store preset fork}
-
-/-- From PQ, each held block state names each validator in at most one attester record.
-
-Before PQ it holds, since a state has no records.
-From PQ it is a property of reachable states, which the attester record invariant gives. -/
-def HeldRecordsUnique (store : Store preset fork) : Prop :=
-  ∀ (root : Root) (state : BeaconState preset fork),
-    store.blockStates[root]? = some state → state.AttesterRecordsUnique
-
-/-- Before PQ, the held block states have unique attester records, since they have none. -/
-theorem heldRecordsUnique_of_lt (before : fork < .pq) (store : Store preset fork) :
-    HeldRecordsUnique store :=
-  fun _ state _ => BeaconState.attesterRecordsUnique_of_lt before state
 
 /-- A supporter of a node is among the active indices of the state that counts it.
 
@@ -681,8 +669,8 @@ private theorem isHeadWeak_exists {anchorState : BeaconState preset fork}
     (stateOk : store.checkpointState store.justifiedCheckpoint = .ok state)
     -- That state and each held state must have their registry within the limit.
     (within : state.RegistryWithinLimit) (held : HeldRegistriesWithinLimit store)
-    -- From PQ, each held state must name each validator in at most one attester record.
-    (heldUnique : HeldRecordsUnique store)
+    -- From PQ the attester records of the anchor state must be unique and follow activation.
+    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq)
     -- The active stake of that state must be at most `2 * 10^17` Gwei.
     (bounded : stake (fun v => balanceAt state v.toNat)
       (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset ≤ 2 * 10 ^ 17)
@@ -699,7 +687,9 @@ private theorem isHeadWeak_exists {anchorState : BeaconState preset fork}
   have justifiedFound := checkpointState_ok_iff.mp stateOk
   obtain ⟨headState, headFound, -, -⟩ := forward.reachable.blockStatesFromParents found
   have headWithin := held root headState headFound
-  have headUnique := heldUnique root headState headFound
+  -- The head state's records are unique, since the anchor's are and each transition keeps them.
+  have headUnique : headState.AttesterRecordsUnique := fun pq =>
+    (forward.reachable.recordsKept_of_blockState anchorRecords headFound pq).1 pq
   -- The reorg threshold is the proposer score of a config whose boost is that threshold.
   obtain ⟨threshold, thresholdOk⟩ := computeProposerScore_exists
     (config := { config with PROPOSER_SCORE_BOOST := config.REORG_HEAD_WEIGHT_THRESHOLD })
@@ -780,8 +770,8 @@ private theorem shouldApplyProposerBoost_exists {anchorState : BeaconState prese
     (weights : config.HeadWeightsFit preset (2 * 10 ^ 17)) {state : BeaconState preset fork}
     (stateOk : store.checkpointState store.justifiedCheckpoint = .ok state)
     (within : state.RegistryWithinLimit) (held : HeldRegistriesWithinLimit store)
-    -- From PQ, each held state must name each validator in at most one attester record.
-    (heldUnique : HeldRecordsUnique store)
+    -- From PQ the attester records of the anchor state must be unique and follow activation.
+    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq)
     (bounded : stake (fun v => balanceAt state v.toNat)
       (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset ≤ 2 * 10 ^ 17)
     (heads : store.HeadWeightAtMost (2 * 10 ^ 17) state)
@@ -811,7 +801,7 @@ private theorem shouldApplyProposerBoost_exists {anchorState : BeaconState prese
   --
   -- Each held state must have its registry within the limit, so that its committees can be read.
   obtain ⟨weak, weakOk⟩ := isHeadWeak_exists forward anchorSlot unknown fit weights stateOk within
-    held heldUnique bounded heads registered parentFound
+    held anchorRecords bounded heads registered parentFound
   cases weak
   · exact ⟨true, shouldApplyProposerBoost_of_not_weak gloas zero found parentFound
       (by omega) fits weakOk⟩
@@ -851,8 +841,8 @@ theorem getWeight_exists_of_gloas {anchorState : BeaconState preset fork}
     (stateOk : store.checkpointState store.justifiedCheckpoint = .ok state)
     -- That state and each held state must have their registries within the limit.
     (within : state.RegistryWithinLimit) (held : HeldRegistriesWithinLimit store)
-    -- From PQ, each held state must name each validator in at most one attester record.
-    (heldUnique : HeldRecordsUnique store)
+    -- From PQ the attester records of the anchor state must be unique and follow activation.
+    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq)
     -- Each set of active or known equivocating validators of that state weighs at most the cap.
     (heads : store.HeadWeightAtMost (2 * 10 ^ 17) state)
     -- An equivocator active in a held block's state has a place in the justified state.
@@ -869,7 +859,7 @@ theorem getWeight_exists_of_gloas {anchorState : BeaconState preset fork}
     anchorSlot unknown found within (by omega)
   have scoreOk : store.scoreFromTally (store.tallyVotes state) node = .ok votes := votesOk
   obtain ⟨apply, applyOk⟩ := shouldApplyProposerBoost_exists gloas forward anchorSlot unknown fit
-    weights stateOk within held heldUnique bounded heads registered
+    weights stateOk within held anchorRecords bounded heads registered
   obtain ⟨proposer, proposerOk⟩ := computeProposerScore_exists fits fit.positive within bounded
   have proposerLe := computeProposerScore_le proposerOk
   have getOk : store.getProposerScore config = .ok proposer := by
@@ -918,8 +908,8 @@ theorem getHead_exists_of_gloas (gloas : .glamsterdam ≤ fork)
     --
     -- Each held state must have its registry within the limit too.
     (within : state.RegistryWithinLimit) (held : HeldRegistriesWithinLimit store)
-    -- From PQ, each held state must name each validator in at most one attester record.
-    (heldUnique : HeldRecordsUnique store)
+    -- From PQ the attester records of the anchor state must be unique and follow activation.
+    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq)
     -- Take each set of validators of that state that are active or known to equivocate.
     --
     -- Each such set must weigh at most the cap.
@@ -939,7 +929,7 @@ theorem getHead_exists_of_gloas (gloas : .glamsterdam ≤ fork)
   obtain ⟨head, headOk⟩ := getHeadFrom_exists (config := config) (nodes := first :: rest)
     (forward.reachable.parentsBelow anchorSlot unknown)
     (fun _ _ f => getWeight_exists_of_gloas gloas forward anchorSlot unknown fit fits weights
-      stateOk within held heldUnique heads registered f)
+      stateOk within held anchorRecords heads registered f)
     (fun _ _ f => tiebreaker_exists_of_gloas gloas forward anchorSlot weights.slots f) _ justified
     justifiedFound
   exact ⟨head, by simp [getHead, tree, headOk, bind, Except.bind]⟩
