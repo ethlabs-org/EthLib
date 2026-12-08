@@ -189,16 +189,11 @@ private theorem processReserveRewards_balancesOnly {config : Config} {pq : .pq �
 From PQ the cap can be the effective balance itself, which must then be within the cap. -/
 private theorem sweepMaxEffectiveBalance_le_drawCap (electra : .pectra ≤ fork)
     (activationCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
-    (validator : Validator) (own : validator.effectiveBalance.toNat ≤ drawCap preset fork) :
+    (validator : Validator) (_own : validator.effectiveBalance.toNat ≤ drawCap preset fork) :
     (sweepMaxEffectiveBalance preset fork validator).toNat ≤ drawCap preset fork := by
-  have cap := withdrawalMaxEffectiveBalance_le_drawCap electra activationCap validator
+  -- The cap of the sweep is the largest effective balance of the fork, at every fork.
   unfold sweepMaxEffectiveBalance
-  split
-  · unfold PqDeposits.effectiveBalanceCap
-    split
-    · exact own
-    · simpa only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte] using cap
-  · exact cap
+  exact withdrawalMaxEffectiveBalance_le_drawCap electra activationCap validator
 
 /-- From Electra, the epoch transition succeeds under bounds on the state and, from PQ, a reserve.
 

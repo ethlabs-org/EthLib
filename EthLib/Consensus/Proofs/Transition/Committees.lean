@@ -212,13 +212,13 @@ theorem ForkActiveKept.mono {post : Base.Fork} {low high : Epoch}
 
 /-- Before PQ at both forks, ordinary activity is the active-index test. -/
 theorem ActiveKept.toForkActiveKept {post : Base.Fork} {bound : Epoch}
-    {other : BeaconState preset post} (kept : ActiveKept bound state other) (early : fork < .pq)
-    (postEarly : post < .pq) : ForkActiveKept bound state other := by
+    {other : BeaconState preset post} (kept : ActiveKept bound state other) (_early : fork < .pq)
+    (_postEarly : post < .pq) : ForkActiveKept bound state other := by
+  -- The active-index test is ordinary activity at every fork, so the guards are not read.
   intro epoch le position
   have same := kept epoch le position
   simp only [isActiveAt] at same
-  simpa only [isActiveAtFork, isActiveValidatorAtFork_before_pq early,
-    isActiveValidatorAtFork_before_pq postEarly] using same
+  simpa only [isActiveAtFork, isActiveValidatorAtFork] using same
 
 /-- The active indices of an epoch, read over the first `n` positions of the registry. -/
 private theorem getActiveValidatorIndices_eq_range {post : Base.Fork}
@@ -273,7 +273,10 @@ private theorem activePositionsFit_iff {post : Base.Fork} (state : BeaconState p
       simp only [found, Option.map_some, Option.getD_some] at active
       exact fits position inside active
   · intro fits position inside active
-    exact fits position (by simp [isActiveAtFork, inside, active])
+    exact fits position (by
+      simp only [isActiveAtFork, Array.getElem?_eq_getElem inside, Option.map_some,
+        Option.getD_some]
+      exact active)
 
 /-- At every fork, two states with the same membership have the same checked active indices.
 
@@ -1174,9 +1177,13 @@ private theorem keeps_processEffectiveBalanceUpdates
   refine processEffectiveBalanceUpdates_induction (Keeps state)
     (fun _ _ _ before ok => before.trans ?_) (Keeps.refl state) computed
   simp only [updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨validator, found, _, _, effectiveBalance, _, set⟩ := ok
-  exact keeps_setValidatorAt (validator := { validator with effectiveBalance }) found
-    (fun _ _ => rfl) set
+  obtain ⟨validator, found, _, _, rest⟩ := ok
+  -- From PQ the cap reads the seat of the validator, and before PQ its credentials.
+  split at rest <;>
+    simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at rest <;>
+    obtain ⟨_, _, effectiveBalance, _, set⟩ := rest <;>
+    exact keeps_setValidatorAt (validator := { validator with effectiveBalance }) found
+      (fun _ _ => rfl) set
 
 private theorem keeps_processSlashingsReset (computed : processSlashingsReset state = .ok after) :
     Keeps state after := by
