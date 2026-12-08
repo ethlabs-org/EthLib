@@ -4,6 +4,7 @@ public import EthLib.Base.Proofs.List
 public import EthLib.Consensus.Proofs.PayloadTimeliness
 public import EthLib.Consensus.Proofs.Transition.Operations
 public import EthLib.Consensus.Transition.Requests
+import EthLib.Consensus.Proofs.Transition.PqReserveExit
 
 /-!
 # Proofs: withdrawal and consolidation requests, and the pending consolidations
@@ -406,6 +407,16 @@ theorem sameSizes_requestPartialWithdrawal {electra : .pectra ≤ fork} {index :
   · cases computed
     exact SameSizes.refl _
 
+/-- The fast exit of a reserve validator writes one validator, so it keeps the sizes. -/
+private theorem sameSizes_initiateReserveExit {forkEpoch : Epoch} {index : ValidatorIndex}
+    {result : BeaconState preset fork × Bool}
+    (reserve : liftAccessor (PqDeposits.initiateReserveExit forkEpoch state index) = .ok result)
+    (exited : result.2 = true) : SameSizes state result.1 := by
+  obtain ⟨_, _⟩ := result
+  subst exited
+  obtain ⟨_, _, -, -, set⟩ := PqDeposits.initiateReserveExit_success (liftAccessor_ok.mp reserve)
+  exact sameSizes_setValidator set
+
 /-- A withdrawal request keeps the sizes of the registry and the balances. -/
 theorem sameSizes_processWithdrawalRequest {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config state electra request = .ok after) :
@@ -416,6 +427,7 @@ theorem sameSizes_processWithdrawalRequest {electra : .pectra ≤ fork} {request
   all_goals first
     | (cases computed; done)
     | (cases computed; exact SameSizes.refl _)
+    | (cases computed; exact sameSizes_initiateReserveExit ‹_› ‹_›)
     | exact sameSizes_initiateValidatorExit (liftAccessor_ok.mp computed)
     | exact sameSizes_requestPartialWithdrawal computed
 
@@ -562,10 +574,10 @@ structure ConsolidationAccepted (config : Config) (state : BeaconState preset fo
   address : credentialAddress source.withdrawalCredentials = request.sourceAddress
   -- The target has compounding credentials.
   compounding : hasCompoundingWithdrawalCredential target = true
-  -- The source is active in the current epoch.
-  sourceActive : isActiveValidator source (getCurrentEpoch state) = true
-  -- The target is active in the current epoch.
-  targetActive : isActiveValidator target (getCurrentEpoch state) = true
+  -- The source is active in the current epoch, by the test of its fork.
+  sourceActiveAtFork : isActiveValidatorAtFork fork source (getCurrentEpoch state) = true
+  -- The target is active in the current epoch, by the test of its fork.
+  targetActiveAtFork : isActiveValidatorAtFork fork target (getCurrentEpoch state) = true
   -- The source has no exit epoch set.
   sourceStays : source.exitEpoch = FAR_FUTURE_EPOCH
   -- The target has no exit epoch set.
@@ -575,6 +587,24 @@ structure ConsolidationAccepted (config : Config) (state : BeaconState preset fo
     (getCurrentEpoch state).toNat
   -- The source has no pending balance to withdraw.
   owed : getPendingBalanceToWithdraw state electra sourceIndex = .ok 0
+
+/-- The source of an accepted consolidation is active in the current epoch. -/
+theorem ConsolidationAccepted.sourceActive {electra : .pectra ≤ fork}
+    {request : ConsolidationRequest} {sourceIndex targetIndex : ValidatorIndex}
+    {source target : Validator}
+    (accepted :
+      ConsolidationAccepted config state electra request sourceIndex source targetIndex target) :
+    isActiveValidator source (getCurrentEpoch state) = true :=
+  isActiveValidator_of_atFork accepted.sourceActiveAtFork
+
+/-- The target of an accepted consolidation is active in the current epoch. -/
+theorem ConsolidationAccepted.targetActive {electra : .pectra ≤ fork}
+    {request : ConsolidationRequest} {sourceIndex targetIndex : ValidatorIndex}
+    {source target : Validator}
+    (accepted :
+      ConsolidationAccepted config state electra request sourceIndex source targetIndex target) :
+    isActiveValidator target (getCurrentEpoch state) = true :=
+  isActiveValidator_of_atFork accepted.targetActiveAtFork
 
 /-- From Electra: when a request switches a validator to compounding credentials.
 
@@ -801,26 +831,56 @@ theorem WithdrawalAccepted.lt_size {request : WithdrawalRequest} {index : Valida
     index.toNat < state.validators.data.size :=
   (Array.getElem?_eq_some_iff.mp accepted.found).1
 
-/-- A validator that may make a request is active. -/
+/-- A validator that may make a request is active, unless its epoch is the last one at PQ.
+
+At PQ a replaced validator may request, and it is active only when the epoch is not the last. -/
 theorem isActiveValidator_of_canRequest {validator : Validator}
+    (live : fork < .pq ∨ getCurrentEpoch state < FAR_FUTURE_EPOCH)
     (allowed : canRequest config state validator = .ok true) :
     isActiveValidator validator (getCurrentEpoch state) = true := by
   unfold canRequest at allowed
   dsimp only at allowed
   split at allowed
   · cases allowed
-  · rename_i active
-    have both := (not_or.mp (by simpa only [Bool.or_eq_true] using active)).1
-    simpa using both
+  rename_i active
+  simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false, Bool.and_eq_true,
+    decide_eq_true_eq] at active
+  obtain ⟨canExit, stays⟩ := active
+  rcases canExit with atFork | ⟨pq, -⟩
+  · exact isActiveValidator_of_atFork atFork
+  -- A replaced validator is active once its activation has passed and the epoch is not the last.
+  have late : getCurrentEpoch state < FAR_FUTURE_EPOCH :=
+    live.resolve_left (Nat.not_lt_of_le pq)
+  simp only [bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff, pure, Except.pure,
+    Except.ok.injEq, decide_eq_true_eq] at allowed
+  obtain ⟨eligible, added, reached⟩ := allowed
+  have sum := (addChecked_ok_iff.mp added).2
+  rw [UInt64.le_iff_toNat_le] at reached
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le]
+  have far : validator.exitEpoch = FAR_FUTURE_EPOCH := by simpa using stays
+  exact ⟨by omega, far ▸ late⟩
 
-/-- Withdrawal requests do nothing, exit an accepted validator, or run its partial withdrawal. -/
+/-- Withdrawal requests do nothing, exit an accepted validator, or run its partial withdrawal.
+
+From PQ, a full exit of a reserve validator may instead take its fast exit. -/
 theorem withdrawalRequest_cases {fork : Fork} {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) :
-    t = s ∨ (∃ index validator, WithdrawalAccepted config s request index validator ∧
+    t = s ∨ (.pq ≤ fork ∧
+        ∃ index, PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH s index = .ok (t, true)) ∨
+      (∃ index validator, WithdrawalAccepted config s request index validator ∧
         initiateValidatorExit config s index = .ok t) ∨
       ∃ index validator owed, WithdrawalAccepted config s request index validator ∧
         requestPartialWithdrawal config s electra index validator request.amount owed = .ok t := by
+  have reserved {index : ValidatorIndex} {result : BeaconState preset fork × Bool}
+      {full : Bool} (pq : (decide (.pq ≤ fork) && full) = true)
+      (reserve : liftAccessor (PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH s index) =
+        .ok result) (exited : result.2 = true) :
+      .pq ≤ fork ∧ ∃ index,
+        PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH s index = .ok (result.1, true) := by
+    obtain ⟨_, _⟩ := result
+    subst exited
+    exact ⟨by simpa using (Bool.and_eq_true_iff.mp pq).1, index, liftAccessor_ok.mp reserve⟩
   have accepted {position : Fin s.validators.data.size} {index : ValidatorIndex}
       (located : findValidatorByPubkey s request.validatorPubkey = some position)
       (checked : liftAccessor (liftArith (ofNatChecked position.val)) = .ok index)
@@ -839,9 +899,16 @@ theorem withdrawalRequest_cases {fork : Fork} {s t : BeaconState preset fork}
   all_goals try first
     | (cases ok; exact .inl rfl)
     | (cases ok; done)
+    | (cases ok; exact .inr (.inl (reserved ‹_› ‹_› ‹_›)))
   all_goals subst_vars
-  · exact .inr (.inl ⟨_, _, accepted ‹_› ‹_› ‹_› ‹_›, liftAccessor_ok.mp ok⟩)
-  · exact .inr (.inr ⟨_, _, _, accepted ‹_› ‹_› ‹_› ‹_›, ok⟩)
+  -- The checks before the exit are found by their exact form, since several conjunctions remain.
+  all_goals
+    have found := accepted (by with_reducible assumption) (by with_reducible assumption)
+      (by with_reducible assumption) (by with_reducible assumption)
+    first
+      | exact .inr (.inr (.inl ⟨_, _, found, liftAccessor_ok.mp ok⟩))
+      | exact .inr (.inr (.inr ⟨_, _, _, found, ok⟩))
+
 /-- Consolidation requests either do nothing, switch to compounding, or queue an accepted source. -/
 theorem consolidationRequest_cases {fork : Fork} {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {request : ConsolidationRequest}

@@ -3,7 +3,7 @@ module
 public import EthLib.Consensus.Proofs.Transition.BuilderDebtSlots
 public import EthLib.Consensus.Proofs.Transition.BuilderRequests
 public import EthLib.Consensus.Proofs.Transition.PayloadInputs
-import EthLib.Consensus.Proofs.Transition.PqDeposits
+import EthLib.Consensus.Proofs.Transition.PqReserveExit
 import EthLib.Consensus.Proofs.Transition.PqRegistrations
 
 /-!
@@ -221,8 +221,11 @@ theorem builderFrame_processWithdrawalRequest {electra : .pectra ≤ fork}
     {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config state electra request = .ok after) :
     BuilderFrame state after := by
-  rcases withdrawalRequest_cases computed with rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
+  rcases withdrawalRequest_cases computed with rfl | ⟨-, _, reserve⟩ | ⟨_, _, _, exited⟩ |
+    ⟨_, _, _, _, withdrawn⟩
   · exact BuilderFrame.refl _
+  · obtain ⟨_, _, _, _, set⟩ := PqDeposits.initiateReserveExit_success reserve
+    exact builderFrame_setValidator set
   · exact builderFrame_initiateValidatorExit exited
   · exact builderFrame_requestPartialWithdrawal withdrawn
 
