@@ -1026,6 +1026,7 @@ So this reuses the chain headline's existing run hypothesis; cutting the theorem
 
 At PQ a rejected entrant exits at once, yet a later top-up outside the churn raised `fundedStake`: the control `RejectedTopUpControl` moves it from 1 to 10 Gwei against a bound of 2.
 `fundedStake` now counts a future activation only while the validator has not exited.
+`retainedFundingPotential` takes the same condition, `cur < exitEpoch`.
 Before PQ, `ActivationExitOrder` makes this the same value, so readers change by an equality or one conjunct ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508472722); GPT review pending).
 
 ### Window assignments at PQ
