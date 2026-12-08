@@ -101,7 +101,9 @@ private theorem Within.effective_map {a s : BeaconState preset fork} (w : Within
 private theorem Within.activeBalanceTotal {a s : BeaconState preset fork} (w : Within a s) :
     activeBalanceTotal s = activeBalanceTotal a :=
   activeBalanceTotal_eq w.epoch
-    (w.active.toForkActiveKept w.early w.early _ (getCurrentEpoch_le_activityFixedEpoch a))
+    ((w.active.toForkActiveKept w.early w.early).getActiveValidatorIndices_eq
+      (getCurrentEpoch_le_activityFixedEpoch a) (records := fun pq => absurd pq
+        (Nat.not_le_of_lt w.early)))
     w.effective w.size
 
 /-- A state within the epoch reads the total of the start, with its errors. -/

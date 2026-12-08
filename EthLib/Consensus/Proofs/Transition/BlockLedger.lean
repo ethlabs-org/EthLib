@@ -196,31 +196,49 @@ theorem Ledger.zero_right {fork : Fork} {s u t : BeaconState preset fork}
 
 /-- Two states agree on the total when they agree on the active indices and the effective balances.
 
-The active indices are those of the fork, at the current epoch. -/
+The active indices are those of the current epoch: from PQ the attesting set. -/
 theorem activeBalanceTotal_eq {fork : Fork} {a s : BeaconState preset fork}
     (epoch : getCurrentEpoch s = getCurrentEpoch a)
-    (active : ForkActiveAt (getCurrentEpoch a) a s) (kept : EffectiveKept a s)
+    (indices : getActiveValidatorIndices s (getCurrentEpoch a) =
+      getActiveValidatorIndices a (getCurrentEpoch a))
+    (kept : EffectiveKept a s)
     (size : a.validators.data.size ≤ s.validators.data.size) :
     activeBalanceTotal s = activeBalanceTotal a := by
   unfold activeBalanceTotal
-  rw [epoch]
-  -- A position past the registry is inactive, so both filters pick the same positions.
-  have filter : (Finset.range s.validators.data.size).filter
-      (fun i => isActiveAtFork s (getCurrentEpoch a) i = true) =
-      (Finset.range a.validators.data.size).filter
-        (fun i => isActiveAtFork a (getCurrentEpoch a) i = true) := by
-    ext i
-    simp only [Finset.mem_filter, Finset.mem_range, active i]
-    constructor
-    · rintro ⟨-, hit⟩
-      refine ⟨Nat.lt_of_not_le fun outside => ?_, hit⟩
-      simp [isActiveAtFork, Array.getElem?_eq_none outside] at hit
-    · rintro ⟨inside, hit⟩
-      exact ⟨Nat.lt_of_lt_of_le inside size, hit⟩
-  rw [filter]
+  rw [epoch, indices, sumMarked_eq_sum, sumMarked_eq_sum]
   congr 1
-  refine Finset.sum_congr rfl fun i member => ?_
-  exact kept i (Finset.mem_range.mp (Finset.mem_filter.mp member).1)
+  -- Each index names a position of the earlier registry.
+  have below := fun (index : ValidatorIndex)
+      (member : index ∈ getActiveValidatorIndices a (getCurrentEpoch a)) =>
+    lt_size_of_mem_getActiveValidatorIndices member
+  obtain ⟨extra, grown⟩ := Nat.exists_eq_add_of_le size
+  rw [grown, List.range_add, List.map_append, List.sum_append]
+  -- The positions past the earlier registry are not marked.
+  rw [List.sum_eq_zero (l := List.map _ (List.map _ _)) ?_, Nat.add_zero]
+  rotate_left
+  · intro x member
+    obtain ⟨y, shifted, rfl⟩ := List.mem_map.mp member
+    obtain ⟨m, -, rfl⟩ := List.mem_map.mp shifted
+    rw [getElem?_markIndices]
+    split
+    · simp only [Option.getD_some]
+      split
+      · rename_i listed
+        obtain ⟨index, member, named⟩ := List.any_eq_true.mp listed
+        have := below index member
+        rw [beq_iff_eq] at named
+        omega
+      · rfl
+    · rfl
+  -- Inside the earlier registry the marks and the effective balances agree.
+  refine congrArg List.sum (List.map_congr_left fun j member => ?_)
+  have inside := List.mem_range.mp member
+  rw [getElem?_markIndices, getElem?_markIndices]
+  simp only [Nat.lt_of_lt_of_le inside (Nat.le_add_right _ _), inside, ↓reduceIte,
+    Option.getD_some]
+  split
+  · exact kept j inside
+  · rfl
 
 /-- A successful read of the participant reward of the sync committee at a state. -/
 def SyncRewardRead {fork : Fork} (a : BeaconState preset fork) : Prop :=
