@@ -2200,7 +2200,8 @@ Not yet released.
   It adds `preset.reserveIssuanceAt config state` to the bound, which is zero before PQ (`Consensus/Proofs/Transition/Totality/ReserveCredits.lean`).
   `supply_le_of_mem_stagesBetween` now reads the stages between the reserve rewards and the effective balance updates.
   `processEpoch_supply_le_of_signers` (`Totality/Signers.lean`) adds the same term to its bound.
-  `RunBounded.of_processEpoch` (`Totality/RunBounds.lean`) and `RunBounded.of_processEpoch_of_run` (`Totality/RunStep.lean`) take `before : fork < .pq`, where the term is zero.
+  `RunBounded.of_processEpoch` (`Totality/RunBounds.lean`) and `RunBounded.of_processEpoch_of_run` (`Totality/RunStep.lean`) take `reserveFree : .pq ≤ fork → preset.reserveIssuanceAt config state = 0`.
+  Before PQ the term is zero, so `reserveIssuanceAt_of_lt_pq` gives it; from PQ it stays open until the run charges the reserve issuance.
 - In Lean and Python, Heze gains EIP-8483, the registration of post-quantum (PQ) data.
   - A validator PQ registration request registers 64 bytes of PQ data for a validator that has not started to exit, has compounding credentials and sends it from its withdrawal address, unless the first 32 bytes are already registered.
     A builder PQ registration request registers 32 bytes for a builder that has not started to exit and sends it from its execution address, unless the data is already registered.
