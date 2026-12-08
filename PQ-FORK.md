@@ -1090,6 +1090,9 @@ The cursor input waits on `blockChargeAt`: with the uncapped block charge, the l
 The witness theorems discharge both from their runs' fork bound ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508223658)).
 The light client layout theorems take `HEZE_FORK_EPOCH ≤ PQ_FORK_EPOCH`, the last conjunct of `Config.ForkEpochsOrdered`; with PQ at epoch 0 the finalized-root gindex is 105, not 735.
 
+The run step at PQ reads `Config.PqQuotientsFit` (`RESERVE_REWARD_QUOTIENT ≠ 0`, `2 ≤ CONSOLIDATION_CHURN_LIMIT_QUOTIENT`), proved for mainnet and minimal.
+**Temporary placeholder.** Its PQ arm takes `reserveIssuanceAt config state = 0`, which fails whenever the reserve earns; lane B's reserve charge replaces it ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7509327290)).
+
 **Temporary cut.** On this branch `upgradeNext` from Heze still fails, because the Heze to PQ upgrade has not landed.
 So `RunConditions` takes `beforePq : lastEpoch < PQ_FORK_EPOCH`, and every run and chain theorem through it covers only runs before PQ.
 The mainnet instance holds it while `PQ_FORK_EPOCH` is `FAR`.
