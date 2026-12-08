@@ -464,7 +464,7 @@ theorem sharedPotential_edge {current : Epoch} {epoch : Nat} {stage : EpochStage
   case effectiveBalances => exact sharedPotential_processEffectiveBalanceUpdates edge
   -- The other stages keep the registry, the balances and the queue.
   case payments =>
-    have records := edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
+    have records := edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
     have pending : b.pendingDeposits = a.pendingDeposits := by
       simp only [Edge] at edge
       split at edge
@@ -472,7 +472,7 @@ theorem sharedPotential_edge {current : Epoch} {epoch : Nat} {stage : EpochStage
       · rw [edge]
     exact Nat.le_of_eq (readsSupply_shared epoch records.1 records.2.1 pending)
   case participation =>
-    have records := edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
+    have records := edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
     have pending : b.pendingDeposits = a.pendingDeposits := by
       simp only [Edge] at edge
       split at edge
@@ -482,7 +482,7 @@ theorem sharedPotential_edge {current : Epoch} {epoch : Nat} {stage : EpochStage
         rfl
     exact Nat.le_of_eq (readsSupply_shared epoch records.1 records.2.1 pending)
   all_goals
-    have records := edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
+    have records := edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
     have load := loadKeptLaws.epochEdge (by exact ⟨nofun, nofun, nofun, nofun⟩)
       (action_cases.mpr edge)
     exact Nat.le_of_eq (readsSupply_shared epoch records.1 records.2.1 load.2)

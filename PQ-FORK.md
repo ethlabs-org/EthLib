@@ -197,3 +197,51 @@ The controls in `review/pq-ordered-controls/Controls.lean` and `BlockControl.lea
   `#print axioms` gives only `propext`, `Classical.choice` and `Quot.sound` for each public theorem.
   The proofs read the lifecycle of the registry only before PQ; from PQ the guard has no proof.
 - **Review:** pending an independent review.
+
+## Validator cap steps at PQ
+
+These entries cover `Internal.CapStep` in `Proofs/Transition/ValidatorStep`, its readers in `ValidatorCaps` and `SlashedExit`, and the controls in `review/pq-validator-caps/`.
+
+### Exits outside the queue
+
+- **Declarations:** the fields `frozen` and `withdrawal` of `CapStep`, and the new field `unqueued`.
+- **Before:**
+  - `frozen`: an assigned exit stays exactly the same.
+  - `withdrawal`: a slashed validator with an assigned exit keeps its withdrawable epoch, and a newly slashed one withdraws at least `EPOCHS_PER_SLASHINGS_VECTOR` after the start epoch.
+- **After:** each keeps its conclusion or, from PQ, `PqUnqueuedExit config w` (`Proofs/Transition/PqUnqueuedExit`).
+  - `unqueued`: an assigned exit stays assigned, and from PQ such an exception stays one. `trans` needs it to compose.
+- **Reason:**
+  - A PQ reserve exit writes exit = withdrawable = the next epoch.
+  - The upgrade lowers an exit to the PQ fork epoch.
+- **Counterexample:** `reserveExit_breaks_capStep` (`ReserveExitControl.lean`). One successful PQ withdrawal request moves a slashed reserve validator from 14/14 to 11/11. This is a constructed state, not a reached run.
+- **Callers:**
+  - `CapStep.run`, `Run.validatorCap_mono` and their readers keep their statements.
+  - `Run.newly_slashed_withdrawableEpoch`, `Run.slashed_withdrawableEpoch_mono_epoch` and `Run.slashed_withdrawable_eq` keep theirs. Ruling out the exception for slashed validators is open, from `Run.registeredEligible` and `Run.slashed_activation_assigned` (#2 7507939159).
+- **Ruling:** #2 7507041001, 7507727653.
+
+### The upgrade to PQ at its epoch
+
+- **Declarations:** `CapStep.upgrade`; new `CapStep.upgrade_capped`.
+- **Before:** `CapStep.upgrade` read any successful `upgradeNext`.
+- **After:** it takes `t.val.fork = .pq → getCurrentEpoch s.state = config.PQ_FORK_EPOCH`. `CapStep.processUpgrades` and `CapStep.run` discharge it from `upgradeDue`.
+  - `upgradeNext_capped` keeps its statement through `CapStep.upgrade_capped`, which needs no epoch.
+- **Reason:** `upgradeNext` does not check the epoch. At another epoch, the upgrade lowers an exit to that epoch, which is neither exception.
+- **Ruling:** #2 7507448020.
+
+### Companions refuted by a PQ booking
+
+- **Declarations:**
+  - `CapStep.registry`: the `UnassignedEligibleBalance`, `AssignedPartials` and pre-key charge conjuncts.
+  - `CapStep.epoch` and `CapStep.slot`: the `AssignedPartials` conjunct.
+- **Before:** each held at every fork.
+- **After:** each takes `f < .pq`.
+- **Reason:** from PQ, the refill and the admissions book a replaced signer's activation through the consolidation churn queue.
+- **Counterexample:** in `BookingControl.lean`, each at one `moveToActiveValidator` step on a constructed PQ state:
+  - `booking_unassigns_partial`, at a cursor of `FAR_FUTURE_EPOCH`;
+  - `booking_unassigns_underfunded`, at the same cursor;
+  - `booking_raises_preKeyCharge`, at the same cursor;
+  - `booking_schedules_underfunded`, at an ordinary cursor, refuting `ScheduledFree`, which is internal.
+  
+  None is a reached run.
+- **Callers:** every reader outside `ValidatorStep` is before Gloas or reads only `.1`.
+- **Ruling:** #2 7507727653.
