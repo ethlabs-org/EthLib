@@ -110,6 +110,8 @@ theorem isValidIndexedAttestation_total {attestation : IndexedAttestation preset
   · rw [mapM_getValidator_of_lt Validator.pubkey inRange]
     simp only [domained, rooted, liftAccessor, liftSsz, Except.mapError, bind, Except.bind,
       pure, Except.pure]
-    exact ⟨_, rfl⟩
+    -- From PQ the check splits on the signature length; each branch gives a Boolean.
+    repeat' split
+    all_goals exact ⟨_, rfl⟩
 
 end EthLib.Consensus
