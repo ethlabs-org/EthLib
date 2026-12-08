@@ -1377,7 +1377,8 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
     -- A stage that keeps the validators and forms a frame keeps the sites.
     have kept {k : EpochStage} {a b : BeaconState preset fork}
         (edge : EpochStage.Edge config checks k a b)
-        (other : k ≠ .registry ∧ k ≠ .pendingDeposits ∧ k ≠ .effectiveBalances)
+        (other : k ≠ .registry ∧ k ≠ .pendingDeposits ∧ k ≠ .effectiveBalances ∧
+          (.pq ≤ fork → k ≠ .pendingConsolidations))
         (frame : Frame a b) : intervalLoss_SiteStep ⟨fork, a⟩ ⟨fork, b⟩ :=
       .of_frame (.of_data (congrArg (·.data) (edge.validators_eq other))) frame
     -- A pending stage appends one event between its input and its output.
@@ -1411,7 +1412,8 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
       split at step
       · rename_i altair
         exact carried (fun _ _ ok => kept (k := .inactivity)
-          (by simp only [EpochStage.Edge, altair, ↓reduceDIte]; exact ok) ⟨nofun, nofun, nofun⟩
+          (by simp only [EpochStage.Edge, altair, ↓reduceDIte]; exact ok)
+          ⟨nofun, nofun, nofun, fun _ => nofun⟩
           (frame_processInactivityUpdates ok).toFrame) step
       · cases step; exact held
     case rewards => exact intervalLoss_sites_rewards held step
@@ -1421,7 +1423,7 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
         step
     case slashings =>
       exact ⟨intervalLoss_sites_record (fun _ _ ok => kept (k := .slashings) ok
-        ⟨nofun, nofun, nofun⟩ (frame_processSlashings ok).toFrame) held.1
+        ⟨nofun, nofun, nofun, fun _ => nofun⟩ (frame_processSlashings ok).toFrame) held.1
         (fun _ _ credit debit limited ok _ => by
           simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at limited
           obtain ⟨_, _, rfl, _⟩ := limited
@@ -1435,7 +1437,8 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
       split at step
       · rename_i before
         exact carried (fun _ _ ok => kept (k := .eth1Reset)
-          (by simp only [EpochStage.Edge, before, ↓reduceDIte]; exact ok) ⟨nofun, nofun, nofun⟩
+          (by simp only [EpochStage.Edge, before, ↓reduceDIte]; exact ok)
+          ⟨nofun, nofun, nofun, fun _ => nofun⟩
           (frame_processEth1DataReset ok).toFrame) step
       · cases step; exact held
     case pendingDeposits =>
@@ -1467,7 +1470,8 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
   have epoch : getCurrentEpoch s = getCurrentEpoch pre.1 := heldSites.1.epoch
   have keptLate {k : EpochStage} {a b : BeaconState preset fork}
       (edge : EpochStage.Edge config checks k a b)
-      (other : k ≠ .registry ∧ k ≠ .pendingDeposits ∧ k ≠ .effectiveBalances) {bound : Nat} :
+      (other : k ≠ .registry ∧ k ≠ .pendingDeposits ∧ k ≠ .effectiveBalances ∧
+          (.pq ≤ fork → k ≠ .pendingConsolidations)) {bound : Nat} :
       intervalLoss_Late bound a b := .of_data (congrArg (·.data) (edge.validators_eq other))
   cases k <;> simp only [epochReplayAction] at step
   case justification =>
@@ -1481,7 +1485,8 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
     split at step
     · rename_i altair
       exact lateHeld.carry (fun t ok => keptLate (k := .inactivity)
-        (by simp only [EpochStage.Edge, altair, ↓reduceDIte]; exact ok) ⟨nofun, nofun, nofun⟩)
+        (by simp only [EpochStage.Edge, altair, ↓reduceDIte]; exact ok)
+          ⟨nofun, nofun, nofun, fun _ => nofun⟩)
         step
     · cases step; exact lateHeld
   case rewards => exact lateHeld.rewards step
@@ -1497,12 +1502,14 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
           processRegistryUpdates_withdrawableEpoch_of_assigned electra ok i v found far
         exact ⟨w, read, .inl same⟩) step
   case slashings =>
-    exact lateHeld.record (fun t ok => keptLate (k := .slashings) ok ⟨nofun, nofun, nofun⟩) step
+    exact lateHeld.record
+      (fun t ok => keptLate (k := .slashings) ok ⟨nofun, nofun, nofun, fun _ => nofun⟩) step
   case eth1Reset =>
     split at step
     · rename_i before
       exact lateHeld.carry (fun t ok => keptLate (k := .eth1Reset)
-        (by simp only [EpochStage.Edge, before, ↓reduceDIte]; exact ok) ⟨nofun, nofun, nofun⟩)
+        (by simp only [EpochStage.Edge, before, ↓reduceDIte]; exact ok)
+          ⟨nofun, nofun, nofun, fun _ => nofun⟩)
         step
     · cases step; exact lateHeld
   case pendingDeposits =>
@@ -3347,7 +3354,7 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_sites {x y : ForkedBeaconStat
       · simp [effectiveAt, (size source).1, Nat.le_of_not_lt inside]
     · obtain ⟨_, a, b, atStart, atEnd, slashOk⟩ := epoch.2.2.1 source
       have same := EpochStage.Edge.validators_eq (config := config) (checks := checks)
-        (stage := .slashings) slashOk ⟨nofun, nofun, nofun⟩
+        (stage := .slashings) slashOk ⟨nofun, nofun, nofun, fun _ => nofun⟩
       have bound := (site source).credit
       rw [atStart, atEnd, same] at bound
       have zero (j : Nat) :
@@ -3393,7 +3400,7 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_sites {x y : ForkedBeaconStat
         exact bound
       · obtain ⟨_, a, b, atStart, atEnd, slashOk⟩ := epoch.2.2.1 source
         have same := EpochStage.Edge.validators_eq (config := config) (checks := checks)
-          (stage := .slashings) slashOk ⟨nofun, nofun, nofun⟩
+          (stage := .slashings) slashOk ⟨nofun, nofun, nofun, fun _ => nofun⟩
         rw [atStart] at unslashed
         rw [atEnd] at newly
         simp only [slashedFlag] at unslashed newly
