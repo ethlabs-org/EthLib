@@ -713,10 +713,7 @@ theorem epoch_penalty_envelope
     {rewarded : BalanceReplay preset fork}
     -- The pass is replayed from `state`, after the update of the scores, over a set `S` of keys.
     (replayed : replayRewards (config := config) (state, []) = .ok rewarded)
-    (active : getTotalActiveBalance state = .ok total)
-    -- The pass reads its base rewards at the base reward total, which from PQ adds the reserve.
-    {baseTotal : Gwei} (based : getBaseRewardTotal config state = .ok baseTotal)
-    (S : Finset Nat)
+    (active : getTotalActiveBalance state = .ok total) (S : Finset Nat)
     (inside : ∀ j ∈ S, j < state.validators.data.size)
     -- Each score of `S` is at most `sigma + bias * (t + 1)`.
     (scores : ∀ j ∈ S, ∀ score : UInt64,
@@ -738,9 +735,11 @@ theorem epoch_penalty_envelope
       epochPenalty preset config (startInactivityScore config x)
         (stakeCeilingAt config x high t + slashedUnwithdrawnStake x) (stakeFloorAt config x high t)
             t := by
-  -- The base reward total holds the active total, so the pass pays at most at the active total.
-  have baseBound := passPenalties_le altair indexable replayed based S inside scores
-  have below := le_getBaseRewardTotal active based
+  -- The pass reads its base rewards at the base reward total, which from PQ adds the reserve.
+  --
+  -- That total holds the active total, so the pass pays at most at the active total.
+  --
+  -- A pass that reads no base reward pays no penalty.
   have rootPositive : 0 < total.toNat.sqrt := Nat.sqrt_pos.mpr (Nat.lt_of_lt_of_le positive floor)
   have bound : ∑ j ∈ S, (rewarded.2.map (penaltyDebit j)).sum ≤
       (TIMELY_SOURCE_WEIGHT.toNat + TIMELY_TARGET_WEIGHT.toNat) *
@@ -749,10 +748,16 @@ theorem epoch_penalty_envelope
         (∑ j ∈ S, eligibleWeight state j) *
             (startInactivityScore config x + config.INACTIVITY_SCORE_BIAS.toNat * (t + 1)) /
           (config.INACTIVITY_SCORE_BIAS.toNat *
-            (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat) :=
-    baseBound.trans (Nat.add_le_add_right (Nat.div_le_div_left
-      (Nat.mul_le_mul_left _ (Nat.sqrt_le_sqrt below))
-      (Nat.mul_pos (by decide) rootPositive)) _)
+            (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat) := by
+    rcases replayRewards_penalty_scalar_cases altair indexable replayed S inside with
+      ⟨baseTotal, _, based, _⟩ | quiet
+    · have baseBound := passPenalties_le altair indexable replayed based S inside scores
+      have below := le_getBaseRewardTotal active based
+      exact baseBound.trans (Nat.add_le_add_right (Nat.div_le_div_left
+        (Nat.mul_le_mul_left _ (Nat.sqrt_le_sqrt below))
+        (Nat.mul_pos (by decide) rootPositive)) _)
+    · rw [quiet]
+      exact Nat.zero_le _
   generalize stakeCeilingAt config x high t + slashedUnwithdrawnStake x = cap at *
   generalize stakeFloorAt config x high t = lower at *
   have rootPositive : 0 < lower.sqrt := Nat.sqrt_pos.mpr positive
