@@ -92,6 +92,7 @@ public import EthLib.Consensus.Proofs.Frames
 public import EthLib.Consensus.Proofs.Mutators
 public import EthLib.Consensus.Proofs.Participation
 public import EthLib.Consensus.Proofs.PayloadTimeliness
+public import EthLib.Consensus.Proofs.Reserve
 public import EthLib.Consensus.Proofs.PlausibleLiveness
 public import EthLib.Consensus.Proofs.PlausibleLivenessSteps
 public import EthLib.Consensus.Proofs.PqGroupCount
@@ -283,6 +284,7 @@ public import EthLib.Consensus.Proofs.Transition.EffectiveRise
 public import EthLib.Consensus.Proofs.Transition.EligibilityAssigned
 public import EthLib.Consensus.Proofs.Transition.EligibilityPrePq
 public import EthLib.Consensus.Proofs.Transition.EligibilityAppended
+public import EthLib.Consensus.Proofs.Transition.AttesterRecords
 public import EthLib.Consensus.Proofs.Transition.EpochJustification
 public import EthLib.Consensus.Proofs.Transition.EpochParticipation
 public import EthLib.Consensus.Proofs.Transition.EpochPending
@@ -343,6 +345,7 @@ public import EthLib.Consensus.Proofs.Transition.PqExitRequests
 public import EthLib.Consensus.Proofs.Transition.PqRanking
 public import EthLib.Consensus.Proofs.Transition.PqRegistrations
 public import EthLib.Consensus.Proofs.Transition.PqReserveExit
+public import EthLib.Consensus.Proofs.Transition.PqSeatWrites
 public import EthLib.Consensus.Proofs.Transition.PqUnqueuedExit
 public import EthLib.Consensus.Proofs.Transition.ProposerBalance
 public import EthLib.Consensus.Proofs.Transition.ProposerLookahead

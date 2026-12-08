@@ -288,41 +288,29 @@ theorem getSeed_eq_of_eq {fork' : Base.Fork}
     getSeed other epoch domain = getSeed state epoch domain := by
   simp only [getSeed, getRandaoMix, mixes]
 
-/-- A validator that PQ replaces at epoch 1: activated at epoch 0, eligible again at epoch 1.
-
-It has no exit. -/
-def replacedAtOne : Validator where
-  pubkey := default
-  withdrawalCredentials := Vector.replicate 32 0
-  effectiveBalance := 0
-  slashed := false
-  activationEligibilityEpoch := 1
-  activationEpoch := 0
-  exitEpoch := FAR_FUTURE_EPOCH
-  withdrawableEpoch := FAR_FUTURE_EPOCH
-
-/-- The test of activity differs across PQ: Heze counts this validator at epoch 1, and PQ does not.
-
-So a fact that compares the active validators of two forks needs them on the same side of PQ. -/
-theorem isActiveValidatorAtFork_replacedAtOne :
-    isActiveValidatorAtFork .hegota replacedAtOne 1 = true ∧
-      isActiveValidatorAtFork .pq replacedAtOne 1 = false := by
-  decide
-
 /-- Two states with the same validators have the same active validators in each epoch.
 
-The two forks must be on the same side of PQ. -/
+The two forks must be on the same side of PQ.
+
+From PQ the active validators are the attesting set, so the attester records must agree too.
+Before PQ that premise is empty, and a fork below PQ discharges it by default. -/
 theorem getActiveValidatorIndices_eq_of_eq {fork' : Base.Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'}
     (validators : other.validators.data = state.validators.data)
-    (pq : .pq ≤ fork' ↔ .pq ≤ fork) (epoch : Epoch) :
+    (pq : .pq ≤ fork' ↔ .pq ≤ fork)
+    (records : ∀ (late : .pq ≤ fork) (late' : .pq ≤ fork'),
+      (other.attesterRecords late').data = (state.attesterRecords late).data := by
+      intro late; exact absurd late (by decide))
+    (epoch : Epoch) :
     getActiveValidatorIndices other epoch = getActiveValidatorIndices state epoch := by
-  -- On the same side of PQ, the two forks test activity alike.
-  have same : isActiveValidatorAtFork fork' = isActiveValidatorAtFork fork := by
-    funext validator epoch
-    unfold isActiveValidatorAtFork
-    by_cases late : .pq ≤ fork <;> simp [late, pq]
-  simp only [getActiveValidatorIndices, validators, same]
+  by_cases late : .pq ≤ fork
+  · have late' := pq.mpr late
+    simp only [getActiveValidatorIndices, late, late', ↓reduceDIte, getAttesterIndices,
+      isAttestingValidator, getAttesterRecord?, records late late', validators]
+  · have early' : ¬ .pq ≤ fork' := fun late' => late (pq.mp late')
+    unfold getActiveValidatorIndices
+    rw [dite_eq_right late, dite_eq_right early', validators]
+    rfl
 
 /-! ## The draw of a sync committee ends -/
 
@@ -351,14 +339,16 @@ theorem SyncDrawEnds.of_atCap {state : BeaconState preset fork} {epoch : Epoch}
     (fits : DrawFits preset fork)
     (capped : ∀ validator ∈ state.validators.data,
       validator.effectiveBalance.toNat ≤ drawCap preset fork)
-    (full : ∃ validator ∈ state.validators.data, isActiveValidatorAtFork fork validator epoch ∧
+    (unique : state.AttesterRecordsUnique)
+    (full : ∃ index validator, state.validators.data[index.toNat]? = some validator ∧
+      isAttestingAtFork state index validator epoch = true ∧
       validator.effectiveBalance.toNat = drawCap preset fork)
     (few : state.validators.data.size ≤ 2 ^ 40)
     (room : preset.SYNC_COMMITTEE_SIZE.toNat * state.validators.data.size < 2 ^ 64) :
     SyncDrawEnds state epoch := by
   intro seed _
   have checked := getActiveValidatorIndicesChecked_of_size_le (state := state) (by omega) epoch
-  have lengthLe := length_getActiveValidatorIndices_le state epoch
+  have lengthLe := length_getActiveValidatorIndices_le state unique epoch
   exact computeBalanceWeightedSelection_ok (state := state)
     (indices := (getActiveValidatorIndices state epoch).toArray)
     (seed := seed) (size := preset.SYNC_COMMITTEE_SIZE) (shuffleIndices := true) fits
@@ -368,15 +358,9 @@ theorem SyncDrawEnds.of_atCap {state : BeaconState preset fork} {epoch : Epoch}
       exact ⟨validator, by unfold getValidator; rw [read],
         capped validator (Array.mem_of_getElem? read)⟩)
     (by
-      obtain ⟨validator, member, active, atCap⟩ := full
-      obtain ⟨position, inside, rfl⟩ := Array.getElem_of_mem member
-      have positionNat : (UInt64.ofNat position).toNat = position :=
-        UInt64.toNat_ofNat_of_lt' (by have : UInt64.size = 2 ^ 64 := rfl; omega)
-      have read : state.validators.data[(UInt64.ofNat position).toNat]? =
-          some state.validators.data[position] := by
-        rw [positionNat, Array.getElem?_eq_getElem inside]
-      exact ⟨UInt64.ofNat position, List.mem_toArray.mpr
-        ((mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mpr ⟨_, read, active⟩),
+      obtain ⟨index, validator, read, attesting, atCap⟩ := full
+      exact ⟨index, List.mem_toArray.mpr
+        ((mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mpr ⟨_, read, attesting⟩),
         _, by unfold getValidator; rw [read], atCap⟩)
     (by simp only [List.size_toArray]; omega)
     (by
@@ -391,11 +375,14 @@ theorem SyncDrawEnds.of_eq {fork' : Base.Fork}
     (validators : other.validators.data = state.validators.data)
     (mixes : other.randaoMixes.elements = state.randaoMixes.elements)
     (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (pq : .pq ≤ fork' ↔ .pq ≤ fork)
-    (ends : SyncDrawEnds state epoch) :
+    (ends : SyncDrawEnds state epoch)
+    (records : ∀ (late : .pq ≤ fork) (late' : .pq ≤ fork'),
+      (other.attesterRecords late').data = (state.attesterRecords late).data := by
+      intro late; exact absurd late (by decide)) :
     SyncDrawEnds other epoch := by
   intro seed seedOk
   rw [getSeed_eq_of_eq mixes] at seedOk
-  rw [getActiveValidatorIndices_eq_of_eq validators pq,
+  rw [getActiveValidatorIndices_eq_of_eq validators pq records,
     computeBalanceWeightedSelection_eq_of_eq validators electra]
   exact ends seed seedOk
 
@@ -535,7 +522,7 @@ theorem processSyncCommitteeUpdates_ok (altair : .altair ≤ fork ∧ fork < .pq
     -- The committee is drawn from a state that differs only in its current committee.
     obtain ⟨committee, drawn⟩ := getNextSyncCommittee_ok
       (state := { state with currentSyncCommittee := fun _ => state.nextSyncCommittee altair })
-      epochRoom lookahead keys few (ends.of_eq rfl rfl Iff.rfl Iff.rfl) members
+      epochRoom lookahead keys few (ends.of_eq rfl rfl Iff.rfl Iff.rfl fun _ _ => rfl) members
     simp only [drawn]
     exact ⟨_, rfl⟩
   · exact ⟨_, rfl⟩

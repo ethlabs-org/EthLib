@@ -158,7 +158,11 @@ private theorem flagsFrameLaws : EpochFrameLaws (@FlagsFrame preset fork) where
   ptcWindow _ _ := .refl _
   -- From PQ these steps write neither the registry nor the flags.
   preregistrationExpiry _ _ := .refl _
-  bookConsolidation _ _ _ _ _ _ _ _ _ _ := .refl _
+  bookConsolidation _ _ _ _ _ _ _ _ _ := .refl _
+  -- From PQ, the attester record writes touch only the attester records.
+  recordsPush _ _ _ := .refl _
+  recordsPrune _ _ _ _ := .refl _
+  recordsSet _ _ _ _ := .refl _
   registerDepositIdentity _ _ _ _ _ _ _ := .refl _
 
 /-! ## Attestations -/
@@ -433,7 +437,8 @@ theorem activeStep_operationsInput {block : BeaconBlock preset fork}
     activeStep_processRandao (fun _ ok => activeStep_processEth1Data ok)
 
 /-- Flags set only at active validators keep their weight within the active balances. -/
-theorem FlagsWithinActive.of_flagsActive (holds : FlagsActive state) : FlagsWithinActive state :=
+theorem FlagsWithinActive.of_flagsActive (holds : FlagsActive state) :
+    FlagsWithinActive config state :=
   FlagsWithinActive.of_active
     (fun altair j flags found nonzero validator present =>
       (holds altair j flags validator present nonzero).1 found)

@@ -123,7 +123,11 @@ theorem payloadInputsLaws : EpochFrameBaseLaws (@PayloadInputs preset fork) wher
   increaseBalance := payloadInputs_increaseBalance
   decreaseBalance := payloadInputs_decreaseBalance
   initiateValidatorExit := payloadInputs_initiateValidatorExit
-  bookConsolidation _ _ _ _ _ _ _ _ _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  bookConsolidation _ _ _ _ _ _ _ _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  -- From PQ, the attester record writes touch only the attester records.
+  recordsPush _ _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  recordsPrune _ _ _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  recordsSet _ _ _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   registerDepositIdentity _ _ _ _ _ _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   eth1DataVotes _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   inactivityScores _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
@@ -328,10 +332,8 @@ theorem payloadInputs_applyParentExecutionPayload {requests : ExecutionRequests 
           | cases ok; exact .refl _
           | obtain ⟨_, _, eq⟩ := bind_ok_iff.mp ok; cases eq; constructor <;> rfl
       · intro a req b ok
-        rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, fast⟩ | ⟨_, exit⟩
+        rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exit⟩
         · exact .refl _
-        · obtain ⟨_, _, _, _, set⟩ := PqDeposits.initiateReserveExit_success fast
-          exact payloadInputs_setValidator set
         · exact payloadInputs_initiateValidatorExit exit
     · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
       constructor <;> rfl

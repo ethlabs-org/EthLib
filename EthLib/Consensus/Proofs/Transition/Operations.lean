@@ -169,8 +169,11 @@ theorem processAttestation_checks {attestation : Attestation preset fork}
   unfold processAttestation at computed
   split at computed
   · exact absurd ‹_› (Nat.not_le_of_lt before)
+  -- Before Altair the state has no attester records, so they are unique.
   have countOk := getCommitteeCountPerSlotChecked_of_within
-    (state.validators.bound (Nat.lt_trans before (by decide))) attestation.data.target.epoch
+    (state.validators.bound (Nat.lt_trans before (by decide)))
+    (state.attesterRecordsUnique_of_lt (Nat.lt_trans before (by decide)))
+    attestation.data.target.epoch
   dsimp only at computed
   rw [countOk] at computed
   simp only [bind_ok_iff, ensure_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff,
@@ -207,8 +210,11 @@ theorem processAttestation_records {attestation : Attestation preset fork}
   unfold processAttestation at computed
   split at computed
   · exact absurd ‹_› (Nat.not_le_of_lt before)
+  -- Before Altair the state has no attester records, so they are unique.
   have countOk := getCommitteeCountPerSlotChecked_of_within
-    (state.validators.bound (Nat.lt_trans before (by decide))) attestation.data.target.epoch
+    (state.validators.bound (Nat.lt_trans before (by decide)))
+    (state.attesterRecordsUnique_of_lt (Nat.lt_trans before (by decide)))
+    attestation.data.target.epoch
   dsimp only at computed
   rw [countOk] at computed
   simp only [bind_ok_iff, ensure_ok_iff, liftAccessor_ok, pure, Except.pure,

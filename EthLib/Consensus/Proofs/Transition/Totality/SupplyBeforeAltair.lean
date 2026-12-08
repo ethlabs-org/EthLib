@@ -643,7 +643,9 @@ theorem measure_le_of_head_of_lt_altair {config : Config} {checks : SignatureChe
   have pending : justified.pendingDeposits = state.pendingDeposits := by
     rw [processJustificationAndFinalization_eq justifiedEq]
   obtain ⟨activeSame, totalSame, -, previousSame⟩ :=
-    rewardReads_congr validators slot previousFlags currentFlags
+    rewardReads_congr validators
+      (fun pq => absurd (Nat.lt_of_lt_of_le before (by decide)) (Nat.not_lt_of_le pq)) slot
+      previousFlags currentFlags
   have matchingSame : getMatchingSourceAttestations justified before
       (getPreviousEpoch justified) = .ok attestations := by
     rw [previousSame, ← matching]

@@ -207,15 +207,19 @@ private theorem getBaseRewardPerIncrement_eq
       divChecked, nonzero, ite_false, Except.mapError]
   exact ⟨_, computed, toNat_getBaseRewardPerIncrement computed⟩
 
-/-- Two states with the same registry, slot and flags have the same reads of the rewards.
+/-- Two states with the same registry, records, slot and flags have the same reads of the rewards.
 
 These are the total active balance, the total balance of indices and the participating indices.
+
+From PQ the active set reads the attester records.
 
 The previous epoch is the same too.
 
 From Altair, they read the flags of both recent epochs. -/
 theorem rewardReads_congr {other : BeaconState preset fork}
-    (validators : other.validators = state.validators) (slot : other.slot = state.slot)
+    (validators : other.validators = state.validators)
+    (records : ∀ pq : .pq ≤ fork, other.attesterRecords pq = state.attesterRecords pq)
+    (slot : other.slot = state.slot)
     (previous : other.previousEpochParticipation = state.previousEpochParticipation)
     (current : other.currentEpochParticipation = state.currentEpochParticipation) :
     getTotalActiveBalance other = getTotalActiveBalance state ∧
@@ -223,13 +227,21 @@ theorem rewardReads_congr {other : BeaconState preset fork}
       (∀ altair flagIndex epoch, getUnslashedParticipatingIndices other altair flagIndex epoch =
         getUnslashedParticipatingIndices state altair flagIndex epoch) ∧
       getPreviousEpoch other = getPreviousEpoch state := by
+  -- The active set at every epoch is the same.
+  have active : ∀ epoch, getActiveValidatorIndices other epoch =
+      getActiveValidatorIndices state epoch := by
+    intro epoch
+    by_cases pq : Fork.pq ≤ fork
+    · simp only [getActiveValidatorIndices, pq, ↓reduceDIte, getAttesterIndices,
+        isAttestingValidator, getAttesterRecord?, records pq, validators]
+    · simp only [getActiveValidatorIndices, pq, ↓reduceDIte, validators]
   refine ⟨?_, fun indices => ?_, fun altair flagIndex epoch => ?_, ?_⟩
   · simp only [getTotalActiveBalance, getActiveValidatorIndicesChecked, getTotalBalance,
-      getCurrentEpoch, validators, slot]
+      getCurrentEpoch, validators, slot, active]
     rfl
   · simp only [getTotalBalance, validators]
   · simp only [getUnslashedParticipatingIndices, getActiveValidatorIndicesChecked, getValidator,
-      getPreviousEpoch, getCurrentEpoch, validators, slot, previous, current]
+      getPreviousEpoch, getCurrentEpoch, validators, slot, previous, current, active]
     rfl
   · simp only [getPreviousEpoch, getCurrentEpoch, slot]
 
@@ -421,9 +433,16 @@ theorem measure_le_of_head {config : Config} {checks : SignatureChecks}
       read scored = read justified := by
     rw [scoredFrame]
     exact same _
-  -- So the rewards read the registry, the slot and the flags of the state before the epoch.
+  have records1 : ∀ pq : .pq ≤ fork, justified.attesterRecords pq = state.attesterRecords pq := by
+    obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok justifiedEq
+    · exact fun _ => rfl
+    · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+      exact fun _ => by rw [← rest]
+  -- So the rewards read the registry, records, slot and flags of the state before the epoch.
   obtain ⟨activeSame, totalSame, indicesSame, previousSame⟩ := rewardReads_congr
-    ((field _ fun _ => rfl).trans validators1) ((field _ fun _ => rfl).trans slot1)
+    ((field _ fun _ => rfl).trans validators1)
+    (fun pq => (field (·.attesterRecords pq) fun _ => rfl).trans (records1 pq))
+    ((field _ fun _ => rfl).trans slot1)
     ((field _ fun _ => rfl).trans previous1) ((field _ fun _ => rfl).trans current1)
   obtain ⟨perIncrement, per, perValue⟩ := getBaseRewardPerIncrement_eq increment perIncrement
     (le_getTotalBalance (getTotalActiveBalance_ok active))

@@ -391,14 +391,11 @@ theorem processValidatorPreregistrationRequest_eq {pq : .pq ≤ fork}
   repeat' split at computed
   all_goals first | (cases computed; exact ⟨_, rfl⟩) | cases computed
 
-/-- From PQ, an exit request keeps the state, exits a reserve validator, or starts an exit. -/
+/-- From PQ, an exit request keeps the state or starts an exit. -/
 theorem processVoluntaryExitRequest_cases {config : Config} {pq : .pq ≤ fork}
     {request : VoluntaryExitRequest}
     (computed : processVoluntaryExitRequest config state pq request = .ok after) :
-    after = state ∨
-      (∃ index, PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH state index =
-        .ok (after, true)) ∨
-      ∃ index, initiateValidatorExit config state index = .ok after := by
+    after = state ∨ ∃ index, initiateValidatorExit config state index = .ok after := by
   unfold processVoluntaryExitRequest at computed
   simp only [bind, Except.bind, pure, Except.pure] at computed
   split at computed
@@ -407,24 +404,11 @@ theorem processVoluntaryExitRequest_cases {config : Config} {pq : .pq ≤ fork}
     cases computed
     exact .inl rfl
   rename_i registration _
-  split at computed
-  · cases computed
-  split at computed
-  · cases computed
-  rename_i result reserved
-  obtain ⟨reserveState, exited⟩ := result
-  -- A reserve validator that exits ends the request.
-  split at computed
-  · rename_i yes
-    cases computed
-    simp only at yes
-    subst yes
-    exact .inr (.inl ⟨registration.validatorIndex, (mapError_ok_iff.mp reserved)⟩)
-  -- Otherwise the checks keep the state or the validator starts an ordinary exit.
+  -- The checks keep the state, or the validator starts an ordinary exit.
   repeat' split at computed
   all_goals first
     | (cases computed; exact .inl rfl)
     | cases computed
-    | exact .inr (.inr ⟨registration.validatorIndex, (mapError_ok_iff.mp computed)⟩)
+    | exact .inr ⟨registration.validatorIndex, (mapError_ok_iff.mp computed)⟩
 
 end EthLib.Consensus
