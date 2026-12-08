@@ -265,7 +265,7 @@ theorem foldlM_processAttestation_votes {parentSlot : Slot}
     · exact .inr ⟨attestation, List.mem_cons_self, mine⟩
     · rw [attestationVotes_eq_of_eq (congrArg (·.data) registry.1)
         (congrArg (·.elements) registry.2) _
-        (congrFun (processAttestation_attesterRecords stepOk))] at cast
+        (congrFun (attesterRecords_processAttestation stepOk))] at cast
       exact .inr ⟨other, List.mem_cons_of_mem attestation member, cast⟩
 
 /-- A block casts, where its attestations start, the votes of its attestations before it.

@@ -243,12 +243,12 @@ theorem processBlock_attestation_checked
   have midRecords : mid.attesterRecords = slashingsDone.attesterRecords :=
     foldlM_ok_rel (fun a b : BeaconState preset fork => b.attesterRecords = a.attesterRecords)
       (fun _ => rfl) (fun one two => two.trans one)
-      (fun _ _ _ ok => processAttestation_attesterRecords ok) earlier
+      (fun _ _ _ ok => attesterRecords_processAttestation ok) earlier
   have keptRecords : (if .altair ≤ fork then mid else next).attesterRecords =
       slashingsDone.attesterRecords := by
     split
     · exact midRecords
-    · exact (processAttestation_attesterRecords processedA).trans midRecords
+    · exact (attesterRecords_processAttestation processedA).trans midRecords
   -- The attesters at the check are those of the state before the block.
   obtain ⟨indexed, indexedOk, valid⟩ := processAttestation_checked processedA
   have attesters : getAttestingIndices (if .altair ≤ fork then mid else next) attestation =
