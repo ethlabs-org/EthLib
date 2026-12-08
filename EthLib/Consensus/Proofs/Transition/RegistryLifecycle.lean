@@ -1348,7 +1348,8 @@ private theorem registryLifecycle_processSeatUpdates {pq : .pq ≤ fork}
     exact replaceAttestingValidator_of (fun a b => RegistryLifecycle a b) (fun a b => a.trans b)
       (fun h => registryLifecycle_moveToAttestingSet h) (fun _ _ => .of_data rfl) ok
 
-private theorem registryLifecycle_processRegistryUpdates_of_pq (pq : .pq ≤ fork)
+/-- From PQ, the registry updates keep the assigned epochs of every existing registry entry. -/
+theorem registryLifecycle_processRegistryUpdates_of_pq (pq : .pq ≤ fork)
     (computed : processRegistryUpdates config state = .ok after) :
     RegistryLifecycle state after := by
   unfold processRegistryUpdates at computed

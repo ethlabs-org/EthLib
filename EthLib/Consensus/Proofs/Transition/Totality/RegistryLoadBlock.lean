@@ -183,26 +183,20 @@ theorem loadKept_processWithdrawalRequest {electra : .pectra ≤ fork}
     (computed : processWithdrawalRequest config state electra request = .ok after) :
     LoadKept state after := by
   refine ⟨(sameSizes_processWithdrawalRequest computed).1, ?_⟩
-  rcases withdrawalRequest_cases computed with rfl | ⟨-, _, -, reserve⟩ | ⟨_, _, _, exited⟩ |
-    ⟨_, _, _, _, withdrawn⟩
+  rcases withdrawalRequest_cases computed with rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
   · rfl
-  · -- From PQ a reserve exit writes one validator only.
-    obtain ⟨_, _, _, _, set⟩ := PqDeposits.initiateReserveExit_success reserve
-    exact (loadKept_setValidator set).2
   · exact (loadKeptLaws.initiateValidatorExit exited).2
   · exact (loadKept_requestPartialWithdrawal withdrawn).2
 
 /-- From PQ, an exit request keeps the count.
 
-It keeps the state, exits a reserve validator, or starts an exit. -/
+It keeps the state or starts an exit. -/
 private theorem loadKept_processVoluntaryExitRequest {pq : .pq ≤ fork}
     {request : VoluntaryExitRequest}
     (computed : processVoluntaryExitRequest config state pq request = .ok after) :
     LoadKept state after := by
-  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, reserve⟩ | ⟨_, exited⟩
+  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
   · exact LoadKept.refl _
-  · obtain ⟨_, _, _, _, set⟩ := PqDeposits.initiateReserveExit_success reserve
-    exact loadKept_setValidator set
   · exact loadKeptLaws.initiateValidatorExit exited
 
 /-- A consolidation of two validators keeps the count. -/

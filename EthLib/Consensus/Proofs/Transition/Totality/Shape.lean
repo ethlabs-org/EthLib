@@ -138,13 +138,6 @@ private theorem Sized.of_increaseBalance {s t : BeaconState preset fork} {index 
   obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp computed
   exact sized.of_sizes rfl (by simp [BeaconState.putBalance])
 
-/-- A write of one validator keeps the facts. -/
-private theorem Sized.of_setValidatorAt {s t : BeaconState preset fork} {position : Nat}
-    {validator : Validator} (computed : s.setValidatorAt position validator = .ok t)
-    (sized : Sized s) : Sized t := by
-  obtain ⟨_, rfl⟩ := setValidatorAt_ok computed
-  exact sized.of_sizes (sameSizes_putValidator _ _ _).1 rfl
-
 /-- A write of one validator at an index keeps the facts. -/
 private theorem Sized.of_setValidator {s t : BeaconState preset fork} {index : ValidatorIndex}
     {validator : Validator} (computed : s.setValidator index validator = .ok t)
@@ -152,34 +145,53 @@ private theorem Sized.of_setValidator {s t : BeaconState preset fork} {index : V
   obtain ⟨_, rfl⟩ := setValidator_ok computed
   exact sized.of_sizes (sameSizes_putValidator _ _ _).1 rfl
 
-/-- From PQ, a seat in the refill books churn and writes the entrant and the outgoing signer. -/
-private theorem Sized.of_replaceSmallest {s t : BeaconState preset fork}
-    {electra : .pectra ≤ fork} {index : ValidatorIndex} {perEpoch amount forkEpoch : UInt64}
-    {path : PqDeposits.Admission} {won : Bool}
-    (run : PqDeposits.replaceSmallest perEpoch s electra index amount path forkEpoch =
-      .ok (t, won)) (sized : Sized s) : Sized t := by
-  unfold PqDeposits.replaceSmallest at run
-  split at run
-  · cases run; exact sized
-  split at run
-  · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
-    obtain ⟨⟨mid, _⟩, booked, _, set, rfl, _⟩ := run
-    refine Sized.of_setValidatorAt set ?_
-    unfold PqDeposits.schedule at booked
-    obtain ⟨⟨moved, _⟩, moveOk, booked⟩ := bind_ok_iff.mp booked
-    -- The booking writes only the churn fields before the write of the entrant.
-    simp only [PqDeposits.moveToActiveValidator, bind_ok_iff, pure, Except.pure,
-      Except.ok.injEq, Prod.mk.injEq] at moveOk
-    obtain ⟨_, _, ⟨_, _⟩, _, _, _, _, entered, rfl, rfl⟩ := moveOk
-    have first := Sized.of_setValidator entered sized.of_eq
-    cases path with
-    | fromReserve => cases booked; exact first
-    | newValidator =>
-      simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
-        Prod.mk.injEq] at booked
-      obtain ⟨_, _, _, _, _, marked, rfl, rfl⟩ := booked
-      exact Sized.of_setValidator marked first
-  · cases run; exact sized
+/-- From PQ, a seat booking writes the churn of consolidations, a record and an activation epoch.
+
+So it keeps the facts. -/
+private theorem Sized.of_moveToAttestingSet {pq : .pq ≤ fork} {s t : BeaconState preset fork}
+    {index : ValidatorIndex} {balance : Gwei} {epoch : Epoch}
+    (ok : moveToAttestingSet config s pq index balance = .ok (t, epoch)) (sized : Sized s) :
+    Sized t := by
+  unfold moveToAttestingSet at ok
+  obtain ⟨⟨churned, booked⟩, churnOk, rest⟩ := bind_ok_iff.mp ok
+  obtain ⟨run, same⟩ := computeConsolidationEpochAndUpdateChurn_steps churnOk
+  simp only [ConsolidationChurnRun.result, Prod.mk.injEq] at same
+  obtain ⟨rfl, rfl⟩ := same
+  obtain ⟨v, found, rest⟩ := bind_ok_iff.mp rest
+  split at rest
+  · obtain ⟨u, set, done⟩ := bind_ok_iff.mp rest
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at done
+    obtain ⟨rfl, rfl⟩ := done
+    exact Sized.of_setValidator set sized.of_eq
+  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at rest
+    obtain ⟨rfl, rfl⟩ := rest
+    exact sized.of_eq
+
+/-- From PQ, a replacement books a seat and dates a record, so it keeps the facts. -/
+private theorem Sized.of_replaceAttestingValidator {pq : .pq ≤ fork}
+    {s t : BeaconState preset fork} {replaced index : ValidatorIndex} {balance : Gwei}
+    (ok : replaceAttestingValidator config s pq replaced index balance = .ok t)
+    (sized : Sized s) : Sized t := by
+  unfold replaceAttestingValidator at ok
+  obtain ⟨⟨moved, _⟩, movedOk, rest⟩ := bind_ok_iff.mp ok
+  have first := sized.of_moveToAttestingSet movedOk
+  dsimp only at rest
+  split at rest
+  · split at rest
+    · simp only [pure, Except.pure, Except.ok.injEq] at rest
+      subst rest
+      exact first.of_eq
+    · cases rest
+  · cases rest
+
+/-- From PQ, the replacement of the smallest attesting validator keeps the facts. -/
+private theorem Sized.of_replaceSmallest {pq : .pq ≤ fork} {s t : BeaconState preset fork}
+    {index : ValidatorIndex} {balance : Gwei} {won : Bool}
+    (ok : replaceSmallestAttestingValidator config s pq index balance = .ok (t, won))
+    (sized : Sized s) : Sized t := by
+  rcases replaceSmallestAttestingValidator_cases ok with ⟨-, rfl⟩ | ⟨-, _, replaced⟩
+  · exact sized
+  · exact sized.of_replaceAttestingValidator replaced
 
 /-- A new validator adds one entry to each list, and keeps the queue of consolidations. -/
 private theorem Sized.of_addValidatorToRegistry {s t : BeaconState preset fork}
@@ -206,42 +218,36 @@ private theorem Sized.of_applyPendingDepositPq {pq : .pq ≤ fork} {d : PendingD
   unfold Consensus.applyPendingDepositPq at run
   dsimp only at run
   split at run
-  · simp only [bind_ok_iff, liftAccessor_ok] at run
+  · -- A top-up credits the balance, and a refill candidate then bids for a seat.
+    simp only [bind_ok_iff, liftAccessor_ok] at run
     obtain ⟨_, _, top⟩ := run
-    unfold PqDeposits.applyTopUp at top
-    obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp top
-    have one := sized.of_increaseBalance credit
-    obtain ⟨_, _, rest⟩ := bind_ok_iff.mp rest
-    dsimp only at rest
+    unfold applyTopUp at top
+    obtain ⟨u, raised, rest⟩ := bind_ok_iff.mp top
+    have one := sized.of_increaseBalance raised
+    simp only [pure, Except.pure] at rest
     split at rest
-    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
-      obtain ⟨_, _, _, _, ⟨_, _⟩, replace, rfl⟩ := rest
-      exact one.of_replaceSmallest replace
-    · cases rest; exact one
-  obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
-  cases creates
-  · cases rest; exact sized
-  simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-  obtain ⟨index, _, added, add, v, _, branch⟩ := rest
-  have one := sized.of_addValidatorToRegistry add
-  have refund {u : BeaconState preset fork} (fast : (do
-      let w ← liftAccessor (liftArith (Uint64.addChecked (getCurrentEpoch s)
-        config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
-      liftAccessor (added.setValidator index
-        { v with exitEpoch := getCurrentEpoch s, withdrawableEpoch := w })) = .ok u) :
-      Sized u := by
-    simp only [bind_ok_iff, liftAccessor_ok] at fast
-    obtain ⟨_, _, set⟩ := fast
-    exact one.of_setValidator set
-  split at branch
-  · simp only [bind_ok_iff, liftAccessor_ok] at branch
-    obtain ⟨_, _, ⟨_, won⟩, replace, finish⟩ := branch
-    cases won
-    · exact refund finish
-    cases finish
-    -- The registration of the key writes only the list of registrations.
-    exact (one.of_replaceSmallest replace).of_eq
-  · exact refund branch
+    · obtain ⟨_, -, ⟨_, _⟩, replacedOk, rest⟩ := bind_ok_iff.mp rest |>.imp fun _ h =>
+        h.imp_right bind_ok_iff.mp
+      cases rest
+      exact one.of_replaceSmallest replacedOk
+    · cases rest
+      exact one
+  · obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
+    cases creates
+    · cases rest
+      exact sized
+    simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
+    obtain ⟨index, _, added, add, v, _, branch⟩ := rest
+    have one := sized.of_addValidatorToRegistry add
+    split at branch
+    · -- The registration of the key writes only the list of registrations.
+      simp only [pure, Except.pure, Except.ok.injEq] at branch
+      subst branch
+      exact one.of_eq
+    · -- Every other new validator exits at once.
+      simp only [bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff] at branch
+      obtain ⟨_, -, set⟩ := branch
+      exact one.of_setValidator set
 
 /-- The pending deposits keep the facts other than the caps, with the applicator of each fork.
 -/
@@ -338,17 +344,25 @@ private theorem Sized.of_action {stage : EpochStage} {s t : BeaconState preset f
         (stage := .pendingConsolidations) ⟨nofun, nofun, nofun, nofun⟩
           computed).toEpochFrame.toFrame.balancesMatch
           shaped.balancesMatch
-      obtain ⟨validators, previous, current, scores, -⟩ := processPendingConsolidations_fields edge
+      obtain ⟨registry, previous, current, scores, -⟩ := processPendingConsolidations_fields edge
       obtain ⟨_, -, -, queue⟩ := processPendingConsolidations_pass edge
+      -- From PQ the pass can raise an effective balance, but it keeps every other field.
+      have size : t.validators.data.size = s.validators.data.size := by
+        rcases Nat.lt_trichotomy t.validators.data.size s.validators.data.size with lt | eq | gt
+        · have := registry.2.2 t.validators.data.size
+          simp [Array.getElem?_eq_getElem lt] at this
+        · exact eq
+        · have := registry.2.2 s.validators.data.size
+          simp [Array.getElem?_eq_getElem gt] at this
       refine ⟨matched, ?_, ?_, ?_⟩
       · intro altair
-        rw [previous, current, validators]
+        rw [previous, current, size]
         exact shaped.participationMatches altair
       · intro altair
-        rw [scores, validators]
+        rw [scores, size]
         exact shaped.inactivityScoresMatch altair
       · intro electra' consolidation member
-        rw [validators]
+        rw [size]
         have listed : consolidation ∈ (t.pendingConsolidations electra').data.toList :=
           Array.mem_toList_iff.mpr member
         rw [queue] at listed
@@ -565,9 +579,11 @@ private theorem upgradeToPq_lists {pre : BeaconState preset .hegota}
   split at computed
   · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure,
       Except.ok.injEq] at computed
-    obtain ⟨_, -, _, -, rfl⟩ := computed
+    obtain ⟨_, -, _, -, _, -, rfl⟩ := computed
     exact ⟨size, rfl, rfl, rfl, rfl⟩
-  · simp [liftSsz, Except.mapError, bind, Except.bind] at computed
+  · revert computed
+    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
+      simp [liftSsz, Except.mapError, bind, Except.bind]
 
 /-- The upgrade to the next fork keeps the shape of the state.
 

@@ -1217,3 +1217,74 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
 - **Callers:** not ported, and no reader is claimed green.
   FirstDrop, Whistleblower, Baseline and BalanceBounds are to move to `_of_lt`, and Keys:381 and Keys:472 to the new forms.
   Ceiling and IntervalBounds go to b306.
+
+## The Apriori ledger reads the attesting set
+
+- **Declarations:** in `Proofs/DirectSafety/Apriori`:
+  - `initial_active_sum_le`, `initial_active_slack_le` and `initial_unslashed_debit_le` in `Contracts/Ledger`;
+  - `NewCohortCuts.slack_penalty_bounds` in `Contracts/Cohorts`;
+  - `initialOwnership_exists` and `initialOwnership_endpointCover` in `Reserved/Operations`, and `reservedFrame_initial` in `Common`;
+  - `producer_le_cohort` in `Penalties`.
+- **Before:** a carrier of keys active at `x` fits the sum over the active indices of `x`, with no premise on records.
+- **After:** each takes the guarded `atPq : .pq ≤ x.fork → …`: from PQ each carried key attests, `isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true`.
+  For `initialOwnership_exists` and `reservedFrame_initial` the guard covers every key active at `x` in the current or previous epoch: it attests at that epoch.
+  `initialOwnership_endpointCover` reads only the current epoch, so its guard covers every key active at `x` in the current epoch.
+  The initial ownership reads a supported key of the previous epoch through the previous active indices.
+  `producer_le_cohort` also takes `records : x.state.AttesterRecordsUnique`, which is vacuous before PQ.
+  The three Ledger theorems and `slack_penalty_bounds` need no `records`: a sum over the distinct active indices is at most the sum over the list.
+- **Reason:** from PQ the active indices read the attester records, so their membership is attesting and their order needs unique records.
+  A reserve validator is active by its epochs but does not attest, so it is in the carrier but not in the indices.
+  This is read from the definitions; there is no kernel-checked control.
+- **Callers:** every caller is before Gloas and passes `absurd` for `atPq`.
+  These are `Contracts/Cohorts` `source_resource_budgets`, `Penalties` `anchor_floor_core`, `Producers:430` and `:494`, and `SlotReplay:962`.
+  The callers of `producer_le_cohort` are `Common:641` and `Penalties:713`, which pass `records` before PQ by `attesterRecordsUnique_of_lt`, and `Penalties:1700`, which forwards it.
+
+## Retained funding needs a pending activation to exit later
+
+- **Declarations:** in `Proofs/DirectSafety/Apriori/Contracts/Producers`: `retainedFundingPotential`, and the `support` premises of `retainedFundingPotential_eligible_le` and `retainedFundingPotential_change`.
+- **Before:** a key counts as retained when `getCurrentEpoch s < v.activationEpoch`.
+- **After:** a pending activation counts only with a future exit, `getCurrentEpoch s < v.activationEpoch ∧ getCurrentEpoch s < v.exitEpoch`.
+  So the support premises are stronger: they must show the exit is still ahead.
+- **Reason:** from PQ the upgrade can exit a key that never activated, so a pending activation alone no longer keeps its funding.
+- **Callers:** the `Producers` funding proofs, which read the support from the registry lifecycle.
+
+## A departure charge needs a run that does not cross into PQ
+
+- **Declarations:** `Stop.charge_cutoff` and `Stop.inactive_charge_cutoff` in `Proofs/DirectSafety/Apriori/Contracts/Ledger`.
+- **Before:** the charged exit epoch of a stop is the exit epoch of its validator at the end of the run.
+- **After:** each takes `noCrossing : y.fork < .pq ∨ .pq ≤ x.fork`.
+  A run that stays before PQ keeps each assigned exit by `Run.registryLifecycle`, and a run inside PQ by `Run.registryLifecycle_of_pq`.
+- **Reason:** the upgrade to PQ lowers an assigned exit after the fork epoch to the fork epoch (`upgradePqValidator`).
+  For a charge at an exit `E` with `PQ_FORK_EPOCH < E` and cutoff `PQ_FORK_EPOCH`, the endpoint is within the cutoff but the charge is not.
+  This is read from the definitions; there is no kernel-checked control.
+- **Callers:** `Penalties:1805`, `Contracts/Cohorts:1596` and `Assembly:243` pass the left disjunct before Gloas.
+
+## The epoch prefix keeps the exit delays up to an unqueued PQ exit
+
+- **Declaration:** `deposit_prefix_facts` in `Proofs/DirectSafety/Apriori/Reserved/Operations`.
+- **Before:** the `delay` premise and the last conclusion read `exitEpoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY ≤ withdrawableEpoch` for every assigned exit.
+- **After:** both read `… ≤ withdrawableEpoch ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)`, the form `EpochStage.Edge.exit_withdrawable_delay` keeps.
+  Before PQ the disjunct is false, so the statement is the old one.
+- **Reason:** from PQ the upgrade exits a key with no queued exit at the fork epoch, and its withdrawable epoch need not be a full delay later.
+- **Callers:** `Reserved/Epoch` `reservedReplay_epochPrefixDeposits_owned`.
+
+## The registry and slashings frame reads a positive delay at PQ
+
+- **Declaration:** `reservedReplay_registrySlashings_frame` in `Proofs/DirectSafety/Apriori/Reserved/Operations`.
+- **Before:** no premise on the withdrawal delay.
+- **After:** it takes `delay : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, vacuous before PQ.
+- **Reason:** `processRegistryUpdates_withdrawableEpoch_of_unassigned` reads it from PQ.
+- **Callers:** `Reserved/Epoch` passes it from its `delayTwo`.
+
+## The Apriori branch reads the PQ attesting set and the reserve events
+
+- **Declarations:** in `Proofs/DirectSafety/Apriori/Branch`: `epochReplay_events`, `pass_kept_of_effective` and `pass_kept`.
+- **Before:** `epochReplay_events` held at every fork from Altair; `pass_kept_of_effective` and `pass_kept` returned `ActiveKept (activityFixedEpoch r.state) r.state pass`.
+- **After:** `epochReplay_events` holds at every fork from Altair, and its later events may also be reserve events from PQ: `.pq ≤ f ∧ e.source = .reserve`.
+  The new `epochReplay_events_of_lt_pq` keeps the old form before PQ.
+  `pass_kept_of_effective` and `pass_kept` return `ForkActiveKept (getCurrentEpoch r.state) r.state pass`.
+- **Reason:** from PQ the reserve stage appends one reserve event after the rewards, and none before PQ.
+  From PQ the active indices read the attester records, so a run keeps them only within one epoch, through `Run.forkActiveKept_of_same_epoch`, and up to the current epoch.
+- **Callers:** `Penalties:195` reads `epochReplay_events_of_lt_pq` before Gloas, and `Penalties:317` reads the new `pass_kept_of_effective`.
+  `Ceiling:182` reads the general form and `Ceiling:375` the new `pass_kept`.
+  `ForkChoice/FastConfirmation/PinDriftBound/Keys:839` and `:856` still read the old forms.
