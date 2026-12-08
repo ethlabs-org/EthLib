@@ -86,7 +86,7 @@ Afterwards the balance is below the new effective balance plus one increment.
 
 The caps rule out the capped branch. -/
 private theorem effective_drop_balance_lt {fork : Fork} {s t : BeaconState preset fork}
-    (ok : processEffectiveBalanceUpdates s = .ok t)
+    (beforePq : fork < .pq) (ok : processEffectiveBalanceUpdates s = .ok t)
     (caps : ∀ v ∈ s.validators.data,
       v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork v)
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat) (i : Nat)
@@ -100,7 +100,7 @@ private theorem effective_drop_balance_lt {fork : Fork} {s t : BeaconState prese
     | none => simp [effectiveAt, found] at drop
     | some v =>
       obtain ⟨e, after, updated⟩ :=
-        processEffectiveBalanceUpdates_effectiveBalance_eq ok found read
+        processEffectiveBalanceUpdates_effectiveBalance_eq beforePq ok found read
       have cap := UInt64.le_iff_toNat_le.mp (caps v (Array.mem_of_getElem? found))
       simp only [effectiveAt, after, found, Option.map_some, Option.getD_some] at drop ⊢
       simp only [actualBalanceAt, read, Option.map_some, Option.getD_some]
@@ -277,7 +277,8 @@ theorem reservedReplay_epochNext_lowered {fork : Fork}
         simp [effectiveAt, none] at drop
       have same := kept i inside
       have dropC : effectiveAt ⟨fork, q⟩ i < effectiveAt ⟨fork, consolidated⟩ i := by omega
-      have bound := effective_drop_balance_lt updated capsC increment i dropC
+      have bound := effective_drop_balance_lt (Nat.lt_trans early (by decide)) updated capsC
+        increment i dropC
       rw [ite_eq_left (Or.inr drop)]
       omega
     · by_cases flagged : down i
@@ -449,10 +450,8 @@ theorem RoundLedger.sourceFalling_of_firstDown
     | some u =>
       simp only [h, Option.any_some, Bool.and_eq_true, beq_iff_eq] at reference
       exact ⟨u, rfl, reference.2⟩
-  obtain ⟨final, finalFound, finalLife⟩ := rest.registryLifecycle.validators i w after
-  have finalAssigned : final.exitEpoch ≠ FAR_FUTURE_EPOCH := by
-    rw [finalLife.exitEpoch assigned]
-    exact assigned
+  -- The exit stays assigned along the rest of the run, at every fork.
+  obtain ⟨final, finalFound, finalAssigned, -⟩ := Run.exitsFall rest i w after assigned
   -- Its stop holds a charge, since its exit goes from FAR at `x` to assigned at `y`.
   obtain ⟨c, chosen, _⟩ :=
     (ledger.stops i).charge_of_new_exit initialFound finalFound initialUnset finalAssigned
@@ -486,9 +485,9 @@ theorem RoundLedger.sourceFalling_of_firstDown
         exact absurd unset assigned'
       · rw [← earlier]
         exact firstDown_append pre r' i drop
-    · obtain ⟨later, laterFound, life⟩ := r.registryLifecycle.validators i w' atNext
+    · obtain ⟨later, laterFound, stillSet, -⟩ := Run.exitsFall r i w' atNext assigned'
       obtain rfl := Option.some.inj (laterFound.symm.trans before)
-      exact absurd ((life.exitEpoch assigned').symm.trans unset) assigned'
+      exact absurd unset stillSet
   refine (ledger.exactSourceCarrier i).mpr ⟨(Array.getElem?_eq_some_iff.mp initialFound).1,
     reference, ?_, firstDown⟩
   simp [atStop, clean]
