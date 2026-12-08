@@ -724,3 +724,16 @@ It does not discharge the PQ cases of `ReceiverExits` or justify restricting its
 `RootViability` and `CommitteeAgreement` read historical activity outside the guaranteed PQ window.
 `HistoricalTransport`, `SourceWindowMargin` and `TargetCount` also read `CommitteeAgreement` through `committeesKept_of_voteOrigin`.
 The named `RunKept` build passed on `eb76dc26f`; the bridge and these caller migrations are not covered by that check.
+
+### Honest BLS aggregates before PQ
+
+The [checkpoint 8 proof branch](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7501889633) separates two ways of including attestations.
+`honestAttestation` builds a BLS aggregate before PQ; the PQ proposer collects signed singles with `computeBlockAttestations`.
+
+- **Definition:** At PQ the BLS helper returns `noMessages data.slot data.beaconBlockRoot` instead of trying to build an aggregate.
+- **Control:** The error branch precedes committee lookup, so even a committee with honest signers cannot make this helper succeed at PQ.
+- **Existence:** `honestAttestation_exists_ok` takes `beforePq : fork < .pq` before its former arguments; its pre-PQ conclusion is unchanged.
+- **Successful reads:** `lt_pq_of_honestAttestation built` derives the fork bound from success, so `honestAttestation_spec` needs no new premise and concludes equality with `attestation.signature.bls` at that bound.
+- **Unchanged statements:** `honestAttestation_signers` and `processAttestation_honestAttestation` still take evidence of a successful build.
+- **Callers:** `LivenessBlock` and `HonestSlotAggregate` must pass the bound on their BLS paths and use the collector at PQ; this is not a pre-PQ restriction on liveness.
+- **Checks:** The checkpoint owner reports passing named targets and standard axioms on `6818efcf9`; independent review and caller builds are separate gates.
