@@ -201,6 +201,27 @@ theorem oscillation_cycle :
       33260000000 - 32740000000 = 520000000 := by
   decide +kernel
 
+/-! ## (e) A cycle near the ratio
+
+After a fall from 35 ETH at a balance of 33.999999999 ETH, the effective balance is 33 ETH, a
+rounding gap of almost one increment. A gain of 0.250000002 ETH passes the upward band of 1.25 ETH
+and raises the effective balance to 34 ETH: a ratio of 3.99999997, against the supremum
+`QUOTIENT / (UPWARD - QUOTIENT)` = 4 of single-increment rises and the factor
+`UPWARD / (UPWARD - QUOTIENT)` = 5 of the allowance. -/
+
+/-- Constructed states: the fall to 33 ETH, then the rise to 34 ETH after a gain of 0.250000002 ETH,
+a ratio above 3.9999999. -/
+theorem near_ratio_cycle :
+    (processEffectiveBalanceUpdates (cycled 35000000000 33999999999)).map
+        (fun u => (u.validators.data.map (·.effectiveBalance)).toList) =
+      .ok [32000000000, 33000000000, 32000000000, 32000000000] ∧
+      (processEffectiveBalanceUpdates (cycled 33000000000 34250000001)).map
+        (fun u => (u.validators.data.map (·.effectiveBalance)).toList) =
+      .ok [32000000000, 34000000000, 32000000000, 32000000000] ∧
+      34250000001 - 33999999999 = 250000002 ∧
+      1000000000 * 10000000 > 250000002 * 39999999 := by
+  decide +kernel
+
 /-! ## Mainnet figures for the amortised allowance at 2^57
 
 Amounts in Gwei. The amortised form charges once the gap of each start validator and, per epoch,
