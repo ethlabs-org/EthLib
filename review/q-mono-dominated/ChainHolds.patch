@@ -1,0 +1,114 @@
+Q-mono (T-f50e1680) patch for lane E (T-01a253c0-1ebe), per #2 7510018529 item 3.
+
+Adds ChainConditions.consolidationDominated to Totality/ChainHolds.lean,
+its carriers (ChainConditions.spend, consolidationDominated_atSpend,
+consolidationDominated_at), the new argument of RunConditions.toChain,
+and consolidationDominated_mainnet.
+
+Base assumed: ethlabs-org/EthLib 872d94349 (work/caspar/btg-capped-run).
+It needs ConsolidationCapped (blockChargeAt) and lane C's
+epochConsolidationChargeAt (EpochExits, 8315210e7 or later).
+
+Not kernel-checked in ChainHolds: ChainHolds does not build on
+872d94349. The tactics were checked on copies of the RunStart,
+ChainSpend and BlockStep definitions (MockCheck.lean beside this file).
+Apply with: git apply review/q-mono-dominated/ChainHolds.patch
+
+diff --git a/EthLib/Consensus/Proofs/Transition/Totality/ChainHolds.lean b/EthLib/Consensus/Proofs/Transition/Totality/ChainHolds.lean
+index 8d17911b4..a00ab05ec 100644
+--- a/EthLib/Consensus/Proofs/Transition/Totality/ChainHolds.lean
++++ b/EthLib/Consensus/Proofs/Transition/Totality/ChainHolds.lean
+@@ -13,6 +13,8 @@ public import EthLib.Consensus.Proofs.Transition.Totality.RunStep
+ public import EthLib.Consensus.Proofs.Transition.Totality.RunUpgrades
+ public import EthLib.Consensus.Proofs.Transition.Totality.Slot
+ public import EthLib.Consensus.Proofs.Transition.Totality.SupplyBlock
++-- The capped block charge, for the domination of the consolidation charges.
++public import EthLib.Consensus.Proofs.Transition.ConsolidationCapped
+ 
+ /-!
+ # Proofs: the facts that a chain of slots and blocks keeps
+@@ -335,6 +337,12 @@ structure ChainConditions (preset : Preset) (config : Config) (start : RunStart)
+   run : RunConditions preset config (start.chainTop preset step epochs) budget epochs lastEpoch
+   /-- The exit ceiling at the start covers the first epoch, plus one and the longest lookahead. -/
+   firstStart : lastEpoch - epochs + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ start.ceiling
++  /-- From PQ, the consolidation charge of an epoch at the budget, an epoch of blocks at the
++  capped block charge, and one more for the first epoch fit one step of the exit ceiling.
++
++  It reads the step at the start, the smallest along the chain, since the load only grows. -/
++  consolidationDominated : epochConsolidationChargeAt preset config budget +
++      preset.SLOTS_PER_EPOCH.toNat * blockChargeAt preset + 1 ≤ start.exitStep preset budget
+ 
+ /-- The conditions of a chain still hold after its blocks spent part of the allowance. -/
+ theorem ChainConditions.spend {start : RunStart} {step : BlockStep}
+@@ -343,7 +351,11 @@ theorem ChainConditions.spend {start : RunStart} {step : BlockStep}
+     {spent : ChainSpend} (within : spent ≤ step.allowance) :
+     ChainConditions preset config (start.spend spent) (step.spend spent) budget epochs
+       lastEpoch :=
+-  ⟨(start.chainTop_spend preset step epochs within).symm ▸ conditions.run, conditions.firstStart⟩
++  ⟨(start.chainTop_spend preset step epochs within).symm ▸ conditions.run, conditions.firstStart,
++    by
++      have := conditions.consolidationDominated
++      simp only [RunStart.exitStep, RunStart.spend] at this ⊢
++      omega⟩
+ 
+ /-- The conditions of a chain hold for its start raised by blocks, rewards and some spending.
+ 
+@@ -418,15 +430,56 @@ theorem ChainConditions.at {start : RunStart} {step : BlockStep}
+   have run := conditions.atSpend within early (spent := 0) ⟨Nat.zero_le _, Nat.zero_le _⟩
+   rwa [RunStart.spend_zero] at run
+ 
++/-- The domination of the consolidation charges holds at every start that the chain reaches.
++
++Blocks and epochs keep the load, and spending only raises it, so the step only grows. -/
++theorem ChainConditions.consolidationDominated_atSpend {start : RunStart} {step : BlockStep}
++    {budget epochs lastEpoch : Nat}
++    (conditions : ChainConditions preset config start step budget epochs lastEpoch)
++    (blocks elapsed : Nat) (spent : ChainSpend) :
++    epochConsolidationChargeAt preset config budget +
++        preset.SLOTS_PER_EPOCH.toNat * blockChargeAt preset + 1 ≤
++      ((start.afterChain step blocks elapsed).spend spent).exitStep preset budget := by
++  have := conditions.consolidationDominated
++  simp only [RunStart.exitStep, RunStart.spend, RunStart.afterChain, RunStart.afterBlocks]
++    at this ⊢
++  omega
++
++/-- The domination of the consolidation charges holds after blocks and epochs, with no
++spending. -/
++theorem ChainConditions.consolidationDominated_at {start : RunStart} {step : BlockStep}
++    {budget epochs lastEpoch : Nat}
++    (conditions : ChainConditions preset config start step budget epochs lastEpoch)
++    (blocks elapsed : Nat) :
++    epochConsolidationChargeAt preset config budget +
++        preset.SLOTS_PER_EPOCH.toNat * blockChargeAt preset + 1 ≤
++      (start.afterChain step blocks elapsed).exitStep preset budget := by
++  have := conditions.consolidationDominated_atSpend blocks elapsed 0
++  rwa [RunStart.spend_zero] at this
++
+ /-- The conditions of a run are those of a chain whose blocks raise no bound. -/
+ theorem RunConditions.toChain {start : RunStart} {budget epochs lastEpoch : Nat}
+-    (conditions : RunConditions preset config start budget epochs lastEpoch) :
++    (conditions : RunConditions preset config start budget epochs lastEpoch)
++    (dominated : epochConsolidationChargeAt preset config budget +
++      preset.SLOTS_PER_EPOCH.toNat * blockChargeAt preset + 1 ≤ start.exitStep preset budget) :
+     ChainConditions preset config start BlockStep.zero budget epochs lastEpoch := by
+-  refine ⟨?_, conditions.firstStart⟩
++  refine ⟨?_, conditions.firstStart, dominated⟩
+   have zero : BlockStep.zero.allowance + BlockStep.zero.reserve = 0 := rfl
+   rw [RunStart.chainTop, zero, RunStart.spend_zero, RunStart.afterChain_zero]
+   exact conditions
+ 
++/-- On mainnet at a budget of `2^57`, the domination of the consolidation charges holds.
++
++It is 4 525 104 against a step of 148 309 493, at the start of `runConditions_mainnet`. -/
++theorem consolidationDominated_mainnet (startEpoch : Nat) :
++    epochConsolidationChargeAt Preset.mainnet Config.mainnet (2 ^ 57) +
++        Preset.mainnet.SLOTS_PER_EPOCH.toNat * blockChargeAt Preset.mainnet + 1 ≤
++      (RunStart.mainnet startEpoch).exitStep Preset.mainnet (2 ^ 57) := by
++  have step : (RunStart.mainnet startEpoch).exitStep Preset.mainnet (2 ^ 57) = 148309493 := by
++    dsimp only [RunStart.exitStep, RunStart.mainnet]; decide
++  rw [step]
++  decide
++
+ /-! ## The facts of a chain -/
+ 
+ /-- What a validator that leaves the active set costs the chain at most, once.
