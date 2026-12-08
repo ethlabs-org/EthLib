@@ -38,7 +38,7 @@ instance : ExportError ValidatorDutyError where
   code := ValidatorDutyError.code
   message := toString
 
-/-- The proof that a fork is at least Altair, or code 0. -/
+/-- The proof that a fork has sync committees, Altair to Heze, or code 0. -/
 def altairOf (fork : Fork) : Result (PLift (.altair ≤ fork ∧ fork < .pq)) :=
   if altair : .altair ≤ fork ∧ fork < .pq then return ⟨altair⟩
   else rejectArgument none s!"no sync committee at {fork.name}"

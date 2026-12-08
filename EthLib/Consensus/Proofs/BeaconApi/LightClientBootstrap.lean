@@ -40,7 +40,8 @@ theorem forkAtEpoch_started {config : Config} {epoch : Epoch}
       config.DENEB_FORK_EPOCH ≤ config.ELECTRA_FORK_EPOCH ∧
       config.ELECTRA_FORK_EPOCH ≤ config.FULU_FORK_EPOCH ∧
       config.FULU_FORK_EPOCH ≤ config.GLOAS_FORK_EPOCH ∧
-      config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH) :
+      config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH ∧
+      config.HEZE_FORK_EPOCH ≤ config.PQ_FORK_EPOCH) :
     (.glamsterdam ≤ fork → config.GLOAS_FORK_EPOCH ≤ epoch) ∧
       (.dencun ≤ fork → config.DENEB_FORK_EPOCH ≤ epoch) ∧
       (.shapella ≤ fork → config.CAPELLA_FORK_EPOCH ≤ epoch) := by
@@ -73,7 +74,7 @@ theorem hashTreeRoot_rooted {α : Type} [SszType α] (rooted : Rooted α) :
 
 /-- The header of a block is valid for the fork of its slot, when the schedule gives that fork.
 
-The schedule must put the forks from Capella to Heze in order. -/
+The schedule must put the forks from Capella to PQ in order. -/
 theorem blockToLightClientHeader_valid [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
     [NeZero preset.SYNC_COMMITTEE_SIZE.toNat] [NeZero preset.MAX_COMMITTEES_PER_SLOT.toNat]
     [NeZero preset.PTC_SIZE.toNat]
@@ -85,7 +86,8 @@ theorem blockToLightClientHeader_valid [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat
       config.DENEB_FORK_EPOCH ≤ config.ELECTRA_FORK_EPOCH ∧
       config.ELECTRA_FORK_EPOCH ≤ config.FULU_FORK_EPOCH ∧
       config.FULU_FORK_EPOCH ≤ config.GLOAS_FORK_EPOCH ∧
-      config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH) :
+      config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH ∧
+      config.HEZE_FORK_EPOCH ≤ config.PQ_FORK_EPOCH) :
     isValidLightClientHeader config header = .ok true := by
   obtain ⟨gloasStarted, denebStarted, capellaStarted⟩ := forkAtEpoch_started scheduled ordered
   unfold blockToLightClientHeader at made
@@ -326,12 +328,13 @@ theorem bootstrapFor_valid [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
     (held : store.blocks[root]? = some block) (heldState : store.blockStates[root]? = some state)
     (rooted : SszType.hashTreeRoot block = .ok root)
     (stated : SszType.hashTreeRoot state = .ok block.stateRoot)
-    -- The schedule puts the forks from Capella to Heze in order.
+    -- The schedule puts the forks from Capella to PQ in order.
     (ordered : config.CAPELLA_FORK_EPOCH ≤ config.DENEB_FORK_EPOCH ∧
       config.DENEB_FORK_EPOCH ≤ config.ELECTRA_FORK_EPOCH ∧
       config.ELECTRA_FORK_EPOCH ≤ config.FULU_FORK_EPOCH ∧
       config.FULU_FORK_EPOCH ≤ config.GLOAS_FORK_EPOCH ∧
-      config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH)
+      config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH ∧
+      config.HEZE_FORK_EPOCH ≤ config.PQ_FORK_EPOCH)
     (served : bootstrapFor config store root = .ok bootstrap) :
     ∃ lightClient, initializeLightClientStore config root bootstrap = .ok lightClient := by
   unfold bootstrapFor at served
@@ -364,7 +367,7 @@ theorem bootstrapFor_valid [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
       header.beacon.slot = .ok (currentSyncCommitteeGindex fork) := by
     rw [beacon]
     exact (stateForkAtSlot_gindices altair (Nat.le_refl _) scheduled ordered.2.2.1
-      ordered.2.2.2.2).2.1
+      ordered.2.2.2.2.1 ordered.2.2.2.2.2).2.1
   -- The node built the branch at an index of the same depth, so at that same index.
   have sameIndex : gindex = currentSyncCommitteeGindex fork := by
     have long := computeMerkleProof_length state (currentSyncCommitteeGindexAtSlot_named indexed)

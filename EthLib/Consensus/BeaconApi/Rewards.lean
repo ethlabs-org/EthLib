@@ -371,7 +371,7 @@ def SyncCommitteeReward.fits (entry : SyncCommitteeReward) : Bool :=
 def SyncCommitteeReward.toJson (entry : SyncCommitteeReward) : Json :=
   .mkObj [("validator_index", uintJson entry.validatorIndex), ("reward", intJson entry.reward)]
 
-/-- From Altair: the seats of the sync committee, in committee order. -/
+/-- From Altair to Heze: the seats of the sync committee, in committee order. -/
 def syncRewardSeats (state : BeaconState preset fork) (altair : .altair ≤ fork ∧ fork < .pq)
     (aggregate : SyncAggregate preset) :
     Except TransitionError (List (ValidatorIndex × Bool)) := do
@@ -392,7 +392,7 @@ def seatsReward (reward : Gwei) (seats : List (ValidatorIndex × Bool)) (index :
     Int :=
   ((seats.filter (·.1 == index)).map fun seat => seatReward reward seat.2).sum
 
-/-- From Altair: what each named member of the sync committee earned or paid in a block.
+/-- From Altair to Heze: what each named member of the sync committee earned or paid in a block.
 
 The state is the one that the sync aggregate step of the block reads. -/
 def syncCommitteeRewards (state : BeaconState preset fork) (altair : .altair ≤ fork ∧ fork < .pq)
@@ -415,7 +415,7 @@ def syncCommitteeRewards (state : BeaconState preset fork) (altair : .altair ≤
   return named.map fun index =>
     { validatorIndex := index, reward := seatsReward reward seats index }
 
-/-- The error of a block that has no sync aggregate, before Altair, with code 400. -/
+/-- The error of a block with no sync rewards, before Altair or from PQ, with code 400. -/
 def invalidSyncRewardsRequest : ErrorMessage :=
   { code := 400, message := "Invalid request to retrieve sync committee rewards info" }
 
@@ -437,6 +437,8 @@ def syncCommitteeRewardsResponse (state : BeaconState preset fork)
     ensure (entries.all (·.fits)) rewardOutOfRange
     return { data := .arr (entries.map (·.toJson)).toArray }
   -- A state before Altair, whose block has no sync aggregate: code 400 with the source's example.
+  --
+  -- From PQ the state holds no sync committee, and the block transition skips the sync aggregate.
   --
   -- EthLib's choice, since the source does not say what such a block gives.
   else throw invalidSyncRewardsRequest
@@ -497,6 +499,8 @@ def blockRewards (config : Config) (checks : SignatureChecks)
   -- The step itself never runs here.
   --
   -- Before Altair the other operations never run either, and this part is zero.
+  --
+  -- From PQ the block transition skips the sync aggregate, and this part is zero.
   let syncAggregate ← if altair : .altair ≤ fork ∧ fork < .pq then do
       let operated ← processOperations config checks start body parentSlot
       let share ← syncProposerReward (← syncParticipantReward operated)
