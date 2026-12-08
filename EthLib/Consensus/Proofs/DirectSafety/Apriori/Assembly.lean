@@ -783,7 +783,7 @@ private theorem stateDrift_scheduledReserve_le {x y : ForkedBeaconState preset}
   have xEarly : x.fork < .glamsterdam :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early
   have kept := (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps).1
-  have life := tail.registryLifecycle
+  have life := tail.registryLifecycle (Nat.lt_trans early (by decide))
   let U := unslashedKeys x.state
   let I := unslashedIndices x.state
   let Y := (getCurrentEpoch y.state).toNat
@@ -1298,13 +1298,15 @@ private theorem upgrades_reserved_facts {x u v : ForkedBeaconState preset} {high
     (reserve : ReserveCut x high u (getCurrentEpoch u.state) (queue.map (·.entry)) owned)
     (erasure : QueueErasure queue (pendingQueue u))
     (retired : RetiredActivated u.state owned.retired)
-    (cover : EndpointCoverAll x u owned) (future : FutureEffectiveCover x u owned) :
+    (cover : EndpointCoverAll x u owned) (future : FutureEffectiveCover x u owned)
+    (beforePq : v.fork < .pq) :
     getCurrentEpoch v.state = getCurrentEpoch u.state ∧
       ReserveCut x high v (getCurrentEpoch v.state) (queue.map (·.entry)) owned ∧
       QueueErasure queue (pendingQueue v) ∧ RetiredActivated v.state owned.retired ∧
       EndpointCoverAll x v owned ∧ FutureEffectiveCover x v owned := by
   have target : .pectra ≤ v.fork := Nat.le_trans electra (processUpgrades_fork_le ok)
-  obtain ⟨registry, balances, pending⟩ := processUpgrades_retained_data electra ok target
+  obtain ⟨registry, balances, pending⟩ :=
+    processUpgrades_retained_data electra ok target beforePq
   have slot := processUpgrades_slot ok
   obtain ⟨f, s⟩ := u
   obtain ⟨g, t⟩ := v
@@ -1324,7 +1326,11 @@ private theorem upgrades_reserved_facts {x u v : ForkedBeaconState preset} {high
   · simpa only [EndpointCoverAll, actualBalanceAt, registry, balances, cap, epoch] using cover
   · simpa only [FutureEffectiveCover, effectiveAt, registry, epoch] using future
 
-/-- From Electra, the upgrades of a slot record nothing and are one frame. -/
+/-- From Electra, the upgrades of a slot record nothing and are one frame, before PQ.
+
+The cut at PQ is temporary. The upgrade to PQ caps the exits of unregistered validators and
+activates the finalized registered ones, so it is not a frame. The end state is a form across the
+upgrade that names these writes. It is owed when the slot replay holds past Gloas. -/
 theorem reservedReplay_upgrades {x u v : ForkedBeaconState preset} {high : Nat}
     {rounding : Nat → Nat} {crossings : List (BalanceEvent preset)}
     {queue : List TaggedEntry} {owned : Ownership}
@@ -1335,7 +1341,8 @@ theorem reservedReplay_upgrades {x u v : ForkedBeaconState preset} {high : Nat}
     (frame : ReservedFrame (config := config) (checks := checks) x high rounding
       u u (getCurrentEpoch u.state) (getCurrentEpoch u.state) queue owned owned)
     (retired : RetiredActivated u.state owned.retired)
-    (cover : EndpointCoverAll x u owned) (future : FutureEffectiveCover x u owned) :
+    (cover : EndpointCoverAll x u owned) (future : FutureEffectiveCover x u owned)
+    (beforePq : v.fork < .pq) :
     ∃ (queue' : List TaggedEntry) (calls' : List (IndexedDepartureCall preset config))
       (owned' : Ownership),
       ReservedReplay (config := config) (checks := checks) x high rounding
@@ -1349,7 +1356,7 @@ theorem reservedReplay_upgrades {x u v : ForkedBeaconState preset} {high : Nat}
   obtain rfl := upgradeBalanceReplay_electra_nil electra replayed
   obtain ⟨_, _, _, assignment, _, erasure, _, reserve, _⟩ := frame
   obtain ⟨epoch, reserveV, erasureV, retiredV, coverV, futureV⟩ :=
-    upgrades_reserved_facts electra ok reserve erasure retired cover future
+    upgrades_reserved_facts electra ok reserve erasure retired cover future beforePq
   have identity : OwnedFrame owned owned :=
     ⟨reserve.1, reserve.1, rfl, fun _ => Or.inl rfl, Finset.Subset.refl _, rfl,
       fun _ => Nat.le_refl _⟩
@@ -1434,6 +1441,7 @@ theorem ReservedReplay.fresh_not_initial {g x y : ForkedBeaconState preset} {hig
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
     (electra : .pectra ≤ x.fork)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delays : .pq ≤ x.fork → config.UpgradeDelayFits)
     (history : ReservedReplay (config := config) (checks := checks) x high rounding
       x (getCurrentEpoch x.state) y (getCurrentEpoch y.state) 0 0 0
       events (initialTags (x.state.pendingConsolidations electra).data.toList) final
@@ -1442,7 +1450,7 @@ theorem ReservedReplay.fresh_not_initial {g x y : ForkedBeaconState preset} {hig
     ∀ pair ∈ allPayments, ((∃ n, pair.1.tag = .fresh n) ↔
       (x.state.pendingConsolidations electra).data.toList.any
         (fun c => c.sourceIndex.toNat == pair.2.source) = false) := by
-  have invariant := shared.pendingConsolidation_invariant genesis electra delay
+  have invariant := shared.pendingConsolidation_invariant genesis electra delay delays
   have initialKnown :
       TagsKnown x (initialTags (x.state.pendingConsolidations electra).data.toList) := by
     intro tag member
@@ -1645,7 +1653,7 @@ def ProposerSlashingReplay : Prop :=
   ∀ (x : ForkedBeaconState preset) (high : Nat) (rounding : Nat → Nat) {fork : Fork}
     (electra : .pectra ≤ fork)
     (_delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    {s t : BeaconState preset fork} (slashing : ProposerSlashing) {credit debit : Nat},
+    {s t : BeaconState preset fork} (slashing : ProposerSlashing fork) {credit debit : Nat},
     slashingLimits [slashing.signedHeader1.message.proposerIndex] s = .ok (credit, debit) →
     processProposerSlashing config checks s slashing = .ok t →
     OperationReplay (config := config) (checks := checks) x high rounding electra s t
@@ -1671,10 +1679,13 @@ def VoluntaryExitsReplay : Prop :=
     exits.foldlM (processVoluntaryExit config checks) s = .ok t →
     OperationReplay (config := config) (checks := checks) x high rounding electra s t [] []
 
-/-- The withdrawal requests of a block record nothing. -/
+/-- The withdrawal requests of a block record nothing, before PQ.
+
+The cut at PQ is temporary, for the old PQ encoding, and goes at the re-pin. From PQ a request can
+exit a reserve validator and lower its assigned exit, as from 10/10 to 6/6 at epoch 5. -/
 def WithdrawalRequestsReplay : Prop :=
   ∀ (x : ForkedBeaconState preset) (high : Nat) (rounding : Nat → Nat) {fork : Fork}
-    (electra : .pectra ≤ fork)
+    (electra : .pectra ≤ fork) (_beforePq : fork < .pq)
     {s t : BeaconState preset fork} (requests : List WithdrawalRequest),
     requests.foldlM (processWithdrawalRequest config · electra ·) s = .ok t →
     OperationReplay (config := config) (checks := checks) x high rounding electra s t [] []
@@ -1972,14 +1983,19 @@ private theorem QuietStep.voluntaryExit {fork : Fork} {electra : .pectra ≤ for
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, exited⟩ := ok
   exact .initiateValidatorExit exited ordered finite
 
-/-- A withdrawal request is quiet. -/
+/-- A withdrawal request is quiet, before PQ.
+
+The cut at PQ is temporary, for the old PQ encoding. From PQ the exit of a reserve validator can
+fall, as from 10/10 to 6/6 at epoch 5, which no registry step allows. -/
 private theorem QuietStep.withdrawalRequest {fork : Fork} {electra : .pectra ≤ fork}
-    {s t : BeaconState preset fork} {request : WithdrawalRequest}
+    {s t : BeaconState preset fork} {request : WithdrawalRequest} (beforePq : fork < .pq)
     (ok : processWithdrawalRequest config s electra request = .ok t)
     (ordered : ExitsOrdered s) (finite : getCurrentEpoch s < FAR_FUTURE_EPOCH) :
     QuietStep electra s t := by
-  rcases withdrawalRequest_cases ok with rfl | ⟨index, _, _, exited⟩ | ⟨index, v, owed, _, paid⟩
+  rcases withdrawalRequest_cases ok with
+    rfl | ⟨pq, -⟩ | ⟨index, _, _, exited⟩ | ⟨index, v, owed, _, paid⟩
   · exact .refl ordered
+  · exact absurd pq (Nat.not_le_of_lt beforePq)
   · exact .initiateValidatorExit exited ordered finite
   · simp only [requestPartialWithdrawal, bind_ok_iff, liftAccessor_ok, pure,
       Except.pure] at paid
@@ -2075,11 +2091,11 @@ theorem reservedReplay_voluntaryExits :
 /-- The withdrawal requests of a block record nothing. -/
 theorem reservedReplay_withdrawalRequests :
     WithdrawalRequestsReplay (preset := preset) (config := config) (checks := checks) :=
-  fun _ _ _ _ electra _ _ requests ok =>
+  fun _ _ _ _ electra beforePq _ _ requests ok =>
   operationReplay_quiet
     (foldlM_framePath _ requests ok fun _ _ _ _ eq => .withdrawalRequest electra eq)
     (foldlM_step (QuietStep electra) (fun _ => .refl) .trans (·.1.2.2.2.2.2.2) (·.1.2.2.2.1) _
-      (fun _ _ _ step => QuietStep.withdrawalRequest step) requests ok)
+      (fun _ _ _ step => QuietStep.withdrawalRequest beforePq step) requests ok)
 
 /-- A slashing step is a registry step that keeps the queue and the consolidation churn.
 
