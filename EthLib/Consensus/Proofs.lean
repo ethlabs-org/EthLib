@@ -386,7 +386,6 @@ public import EthLib.Consensus.Proofs.Transition.Totality.PotentialEpoch
 public import EthLib.Consensus.Proofs.Transition.Totality.PotentialEpochSteps
 public import EthLib.Consensus.Proofs.Transition.Totality.PotentialSteps
 public import EthLib.Consensus.Proofs.Transition.Totality.PotentialUpgrades
-public import EthLib.Consensus.Proofs.Transition.Totality.PqDepositCreditFrame
 public import EthLib.Consensus.Proofs.Transition.Totality.PqDepositQueue
 public import EthLib.Consensus.Proofs.Transition.Totality.ProposerLookahead
 public import EthLib.Consensus.Proofs.Transition.Totality.PtcWindow

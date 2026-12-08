@@ -55,7 +55,8 @@ private theorem schedule_fields {e : .pectra ≤ fork} {i : ValidatorIndex}
 
 private theorem replacement_fields {e : .pectra ≤ fork} {i : ValidatorIndex}
     {rate amount forkEpoch : UInt64} {path : Admission} {won : Bool}
-    (ok : replaceSmallest rate s e i amount path forkEpoch = .ok (t, won)) : fields t = fields s := by
+    (ok : replaceSmallest rate s e i amount path forkEpoch = .ok (t, won)) :
+    fields t = fields s := by
   unfold replaceSmallest at ok
   split at ok
   · cases ok; rfl
@@ -75,9 +76,12 @@ private theorem replacement_fields {e : .pectra ≤ fork} {i : ValidatorIndex}
 
 private def Credit (s t : BeaconState preset fork) (amount : Gwei) : Prop :=
   BalancesMatch t ∧ ParticipationMatches t ∧ InactivityScoresMatch t ∧ EffectiveBalancesCapped t ∧
-    s.validators.data.size ≤ t.validators.data.size ∧ t.validators.data.size ≤ s.validators.data.size + 1 ∧
-    balanceSum t ≤ balanceSum s + amount.toNat ∧ effectiveBalanceSum t ≤ effectiveBalanceSum s + amount.toNat ∧
-    (∀ e : .pectra ≤ fork, t.pendingConsolidations e = s.pendingConsolidations e) ∧ t.slot = s.slot
+    s.validators.data.size ≤ t.validators.data.size ∧
+    t.validators.data.size ≤ s.validators.data.size + 1 ∧
+    balanceSum t ≤ balanceSum s + amount.toNat ∧
+    effectiveBalanceSum t ≤ effectiveBalanceSum s + amount.toNat ∧
+    (∀ e : .pectra ≤ fork, t.pendingConsolidations e = s.pendingConsolidations e) ∧
+    t.slot = s.slot
 
 private theorem Credit.of_fields {u : BeaconState preset fork} {amount : Gwei}
     (credit : Credit s t amount) (eq : fields u = fields t) : Credit s u amount := by
@@ -139,17 +143,24 @@ private theorem credit_add {d : PendingDeposit} (altair : .altair ≤ fork)
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := ok
     exact fun _ => rfl
 
-/-- A successful PQ pending deposit preserves the registry shape and caps. Neither balance sum
-grows by more than the deposit, even when its top-up bids the validator's whole balance. -/
+/-- A successful PQ pending deposit grows the registry by at most one validator.
+
+The effective balances stay capped.
+
+Neither balance sum grows by more than the deposit, even if its top-up bids the whole balance.
+-/
 theorem applyPendingDepositPq_prefix_fields {config : Config} {checks : SignatureChecks}
     {s t : BeaconState preset fork} {pq : .pq ≤ fork} {d : PendingDeposit}
     (ok : applyPendingDepositPq config checks s pq d = .ok t)
     (matched : BalancesMatch s) (sized : ParticipationMatches s)
     (scored : InactivityScoresMatch s) (capped : EffectiveBalancesCapped s) :
     BalancesMatch t ∧ ParticipationMatches t ∧ InactivityScoresMatch t ∧ EffectiveBalancesCapped t ∧
-    s.validators.data.size ≤ t.validators.data.size ∧ t.validators.data.size ≤ s.validators.data.size + 1 ∧
-    balanceSum t ≤ balanceSum s + d.amount.toNat ∧ effectiveBalanceSum t ≤ effectiveBalanceSum s + d.amount.toNat ∧
-    (∀ e : .pectra ≤ fork, t.pendingConsolidations e = s.pendingConsolidations e) ∧ t.slot = s.slot := by
+    s.validators.data.size ≤ t.validators.data.size ∧
+    t.validators.data.size ≤ s.validators.data.size + 1 ∧
+    balanceSum t ≤ balanceSum s + d.amount.toNat ∧
+    effectiveBalanceSum t ≤ effectiveBalanceSum s + d.amount.toNat ∧
+    (∀ e : .pectra ≤ fork, t.pendingConsolidations e = s.pendingConsolidations e) ∧
+    t.slot = s.slot := by
   change Credit s t d.amount
   unfold applyPendingDepositPq at ok
   dsimp only at ok
