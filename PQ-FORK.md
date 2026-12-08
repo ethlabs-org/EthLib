@@ -67,6 +67,21 @@ The readers need a key shared through the checkpoint registry, so a weaker concl
 - Later work: a conclusion about keys rather than indices could recover coverage under non-finality.
 - [Ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507072996); independent GPT review pending.
 
+Head totality does not break this way on one chain.
+`isHeadWeak` (`is_head_weak`) reads the justified registry only for indices in `equivocatingIndices`.
+`onAttesterSlashing` validates the slashing against the justified state, and at PQ an index with no registration there has the zero XMSS key, so a late entrant never becomes an equivocator.
+The PQ proof of `ActiveEquivocatorsRegistered` uses that store invariant instead of the registry transport above, keeping the statements at every fork.
+The invariant needs a cryptographic assumption, `SignatureChecks.XmssZeroKeyRejectsOn`: no XMSS check the run made accepts a signature under the zero key.
+It also needs a proved run invariant: at PQ every registration names an index inside the registry.
+
+A justified switch is a PQ-specific break.
+Take a late entrant registered on branch A whose slashing was validated against A's justified state, then a switch of the justified checkpoint to branch B with a shorter registry.
+A boosted block whose parent is on A, at an epoch at or after the entrant's activation, makes `isHeadWeak` read an index outside the justified registry.
+Before PQ this cannot happen, because `isHeadWeak` reads only committee members, which are active and so inside the finalized registry.
+At PQ, after such a switch, head totality is proved only while the read epoch is less than `F + 1 + MAX_SEED_LOOKAHEAD`, with `F` the common finalized checkpoint.
+Control: the conditional kernel lemma `isHeadWeak_error_of_late_equivocator`; reachability of the switch is a spec trace.
+[Rulings](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507531515); the question of a guard in `is_head_weak` went to the pq-cl Space.
+
 Revision guide: `6f16c01c` contains the upgrade role and field proofs.
 Candidate `77aec851` contains the registry split, legacy hysteresis bound, guarded eligibility, successful deposit outcomes and independent start-index proof.
 The append cutoff was checked separately at `75ab0a83` and the actual-cap transports at `68f7aa3a`.
@@ -896,27 +911,49 @@ The replacement for the FAR-activation suffix is recorded under "Fast confirmati
 
 ### Reserve and upgrade exits outside the queue
 
-Two PQ writes set an exit epoch without the exit queue.
+Three PQ writes set an exit epoch without the exit queue.
 `initiateReserveExit` sets exit and withdrawable to `epoch + 1` on a validator with activation `FAR`.
+A losing PQ admission sets exit to the current epoch and withdrawable to the current epoch plus `MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, with activation `FAR`.
 `upgradePqValidator` lowers a non-signer's exit to the fork epoch `E`, also on validators not yet activated.
-Both break facts that every queued exit satisfies, so one exception covers them:
+They break facts that every queued exit satisfies, so one exception covers them:
 
 ```text
 PqUnqueuedExit config v :=
-  (v.activationEpoch = FAR ∧ v.withdrawableEpoch = v.exitEpoch)   -- reserve exit
-  ∨ v.exitEpoch = config.PQ_FORK_EPOCH                             -- upgrade lowering
+  v.activationEpoch = FAR                      -- reserve exit, losing admission
+  ∨ v.exitEpoch = config.PQ_FORK_EPOCH         -- upgrade lowering
 ```
 
+The exception covers every never-activated validator at PQ; the properties it excuses all concern validators without an activation.
+Control for the losing admission: `losing_admission_exit` ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508034756)).
+
 Each affected statement becomes `old ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)`, so its content before PQ is unchanged.
+The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `ActivationExitOrder` read the same definition.
+
+- `ChainStep.exit_assigned_activated` and the private `ExitsStart` take the same exception.
+  Control: `control_reserveExit_unactivated`: at epoch 5 a reserve validator with every epoch `FAR` takes a reserve exit without being activated.
 
 - `ActivationExitOrder`: `Kept.order`, `gap`, `activated` and `delay`, and `Run.activationExitOrder`, `Run.exit_activation_gap`, `Run.exit_activated`, `Run.exit_withdrawable_delay`, `Run.withdrawable_eq_exit_delay` and `Run.exitWithdrawableOrder`.
   Control: `activationExitOrder_obstruction` (workbench `a3dba80a6`): validator 0 goes from `FAR`/`FAR`/`FAR` to exit 11, withdrawable 11 at epoch 10.
-- The upgrade's `delay` needs `MIN_VALIDATOR_WITHDRAWABILITY_DELAY ≤ UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY`.
-  Mainnet has 2^8 ≤ 2^14, so the second disjunct is needed only for generic configurations.
+- At the upgrade, a non-signer whose exit stays below `E` can have its withdrawable epoch lowered to `E + UD`.
+  Its `delay` then needs `MIN_VALIDATOR_WITHDRAWABILITY_DELAY ≤ UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY + 1`.
+  The bundle `Config.UpgradeDelayFits` states `MIN_VALIDATOR_WITHDRAWABILITY_DELAY ≤ UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` and `0 < UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY`, proved for mainnet and minimal (2^8 ≤ 2^14).
+  The statements that read `delay` and the chain theorems that cross the upgrade take it as a parameter hypothesis, as `Config.CommitteeWindowsFit` is taken.
+  Control: `upgrade_delay_escape` with `E = 9`, `UD = 1`, `D = 5`: exit 8 keeps, withdrawable goes from 13 to 10.
+- `Kept.eligible` and `Run.eligibility_le_finalized` become `eligibility ≤ finalized ∨ (.pq ≤ fork ∧ PqScheduled v)`.
+  `PqScheduled` holds for a replaced signer, whose eligibility marks the handover, and for an entrant scheduled through churn, whose activation is at least its eligibility plus `MAX_SEED_LOOKAHEAD`.
+  Control: `eligible_obstruction`: a winning admission at epoch 10 with finalized 0 writes eligibility 11 and activation 15, and the replaced signer gets eligibility 15.
 - `CapStep.frozen`: `old exit = new exit ∨ (.pq ≤ f ∧ PqUnqueuedExit config new)`.
-  `CapStep.withdrawal.1` keeps PQ for slashed validators with `activationEpoch ≤ currentEpoch`; that fact is proved on runs from genesis, through `RegistrationsUnexited` at the upgrade.
+  `CapStep.withdrawal.1` concludes `w.withdrawableEpoch = v.withdrawableEpoch ∨ (.pq ≤ h ∧ PqUnqueuedExit config w)` for slashed validators with an assigned exit.
+  `CapStep.run` and `Run.validatorCap_mono` keep their statements.
+  `Run.slashed_withdrawable_eq` and `slashed_withdrawableEpoch_mono` exclude the exception with `Run.slashed_activation_assigned` and `RegistrationsUnexited`, proved from genesis and required once at a Heze anchor.
   Control: `reserveExit_breaks_capStep` (`44e608fbb`): a slashed reserve validator goes from 14/14 to 11/11.
+  `CapStep.upgrade` takes `t.val.fork = .pq → currentEpoch = PQ_FORK_EPOCH`, since a bare `upgradeNext` does not check the epoch.
+  `processUpgrades` calls `upgradeNext` only when `upgradeDue` holds, which fixes that epoch, so run-level readers prove the premise.
 - `Run.departure_charge_exit`, `Run.departure_charge_of_assigned` and `Run.departure_baseline` take the same exception.
+- `ChainStep.exit_assigned_activated` concludes `activation ≤ current ∨ (.pq ≤ fork ∧ (PqUnqueuedExit config w ∨ v.activationEpoch = FAR))`.
+  The last case states that the validator before the reserve exit was never activated; proving the exception about the validator after the block needs a frame over the later block steps, which is open.
+- The `CapStep` companions `AssignedPartials`, `UnassignedEligibleBalance` and `ScheduledFree` take `f < .pq`; every reader is before Gloas.
+  Controls: `booking_unassigns_partial`, `booking_unassigns_underfunded` (both with a `FAR` consolidation cursor) and `booking_schedules_underfunded` (an ordinary cursor).
 - `processUpgrades_validators_of_electra` and `processUpgrades_retained_data` take `post.fork < .pq`, as `upgradeNext_validators_of_electra` does.
 - `advanceSlotAcross_consolidationQueue`, `departure_charges_le_window_electra_cap` and `queueCarry_le_of_tail` take `fork < .pq`.
   At PQ, admissions book consolidation churn and reserve exits spend none.
@@ -957,17 +994,76 @@ These follow the executed spec and are unchanged before PQ.
 - `processRewardsAndPenalties_balance_le_of_inactivityUpdates` reads the base reward at `getBaseRewardTotal config`.
 - Independent GPT review pending.
 
+### Parent payload steps at PQ
+
+`processParentExecutionPayload_step_of` takes one more per-request premise, `exit`, for `processVoluntaryExitRequest`, beside `withdrawal` and `consolidation`.
+Before PQ it is vacuous; at PQ it is the step the payload runs, discharged by `frame_processVoluntaryExitRequest` and `sameSizes_processVoluntaryExitRequest`.
+Preregistrations write only the preregistration list, so they pass through the existing frame premise.
+
+### Registrations and deposit keys at PQ
+
+At PQ, `removeValidatorPqRegistration` leaves the list unchanged, so an exiting registered validator keeps its registration.
+So `RegisteredValidatorsEligible` (registered implies unexited and compounding) is carried only before PQ: `Run.registeredEligible` and its step lemmas take `fork < .pq`.
+`ChainHolds` and `RunHolds` gain the field `registrations : ∀ heze, fork < .pq → RegisteredValidatorsEligible state heze`, which the Heze to PQ upgrade reads.
+At PQ, a pending deposit with an XMSS key creates a validator without a BLS signature check.
+So `DepositsWitnessed.keys` concludes a valid BLS deposit signature or, at PQ, an XMSS key; `Run.depositsWitnessed_of_before` keeps the old statement.
+Both changes need operation-level controls before they land.
+`PinDrift.Internal.charge_activated` takes `y.fork < .pq`, because a reserve exit assigns an exit to a validator with activation `FAR`; its readers end before Gloas.
+`cappedNotLowered_processBlock` and `voterSteps_kept` read the cap `min W effectiveBalance`, because the PQ sweep may cap at the effective balance; their `_of_lt_pq` forms keep the old text.
+`ChainReaches` is unchanged; the chain theorems take one premise over every reached state for the PQ epoch inputs ([rulings](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507939159), [deposits](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507948904)).
+
+### Signers within the active balance at PQ
+
+`Run.balanceEvents_bounded_any_fork` bounds the reserve event with `SignersWithinActive` at each slot's cached state, required only for its PQ steps.
+No run proves that condition; it can fail when a signer exits at the epoch boundary, and the run and chain theorems already take it at every fork in the same per-slot form.
+So this reuses the chain headline's existing run hypothesis; cutting the theorem to before PQ was rejected ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507870906)).
+
+### Pending deposit laws at PQ
+
+Three `Invariants` theorems generic in a relation `R` take `pql : .pq ≤ fork → PqDepositLaws R`.
+The bundle asks `R` to hold across the two PQ deposit writes, the churn booking and the registration of a new deposit's XMSS key, in the pattern of `EpochFrameLaws`.
+It is proved for the mutator and block frames, so callers prove it for their relation rather than assume it on a run ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507819907)).
+
 ### Sync committee readers at PQ
 
 The PQ state has no sync committees, so these readers take `fork < .pq`: `isAssignedToSyncCommittee`, `Exports.altairOf`, `syncRewardSeats`, `syncCommitteeRewards`, `LightClientError.specifiedFork` and `lightClientGindices_eq_of_glamsterdam_le`.
 No PQ object exists for them to describe.
-Independent GPT review pending.
+The same holds for the draw and payload-committee readers that compare two states only when both are on the same side of PQ: `getActiveValidatorIndices_eq_of_eq`, `SyncDrawEnds.of_eq`, `ProposersDrawEnd.of_eq`, `ProposersDrawable.of_eq`, the `of_atCap` forms, `EpochDraws.proposers` and the PTC readers at `cfa0f2cb7`.
+These narrowings land on one independent Claude review; a GPT review is owed before any upstream use.
+The [Claude review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507448020) accepts each narrowing; the light-client existence theorems and gindex equalities also take `fork < .pq`, and the straddling forms share one activity control.
 
 ### Run bounds across PQ
 
 `RunBounded` stays at every fork.
 Before PQ, `reserveIssuanceAt_of_lt_pq` discharges the reserve term; at PQ the arm stays open until the run charge is proved.
 The run charge tracks departing reserve stake, not a count of departures times a maximum balance.
-The consolidation charge `epochConsolidationCharge` gives about a 4-month mainnet horizon; a churn-based charge is requested.
+On mainnet it is about 832,603 ETH per year for the steady curve term at 35.2M ETH active, about 1.7M ETH at the budget 2^57 Gwei.
+It adds 0.0017 ETH per ETH of departing reserve stake and 166 ETH of rounding per year ([lane B, `5f4b4df48`](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507144166)).
+The steady term matches the existing issuance bound, 54/64 of about 166 · sqrt(35.2M) ≈ 986,000 ETH; the rejected uniform charge was about 2e10 ETH per year.
+Over two weeks the steady term is about 32,000 ETH, under 0.1% of active stake.
+The epoch rewards and the reserve term each count the curve, so the charge is up to twice the joint issuance; this factor is accepted looseness.
+Lifting `processBlock_reachedExitsKept` to runs and bounding the ghost total are open.
+The PQ arm of `RunBounded.of_processEpoch` and `of_processEpoch_of_run` takes `consolidationRoom`: the cursor before the epoch plus one epoch's consolidation charge is at most `ceilingAt` of the next epoch.
+RunCharged supplies it on runs; the run and chain theorems discharge it rather than assume it ([lane C `9e9504ec9`](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507374894)).
+The run uses `epochConsolidationChargeAt`, which divides the budget by `MIN_ACTIVATION_BALANCE + 1` and reads `effectiveBalanceSum ≤ budget` from `RunBounded`.
+On mainnet it is about 4.52e6 per epoch at a budget of 2^57 Gwei, so `FAR` is about 4.1e12 epochs away.
+The budget-free `epochConsolidationCharge` is about 9.454e12 per epoch, reaching `FAR` after about 1.95e6 epochs, 23.7 years.
 `Run.assignedProposers` and `Run.lookaheadActive` read `Run.earliestConsolidationEpoch_ne_far` at PQ, with no cursor premise.
+Discharging `consolidationRoom` from RunCharged needs the block side capped at `blockChargeAt`, 2 · (bidCap / (MIN_ACTIVATION_BALANCE + 1) + 1) = 128 per block on mainnet, from the capped effective-balance law.
+It also needs one block per slot along a run, and a per-epoch domination condition on the `RunStart` parameters: `epochConsolidationChargeAt budget + SLOTS_PER_EPOCH · blockChargeAt ≤ exitStep`.
+That condition holds for a budget above about 22,196 ETH with load 0, and is proved for `RunStart.mainnet`.
+Until the charge switch and the discharge land, lane C's `consolidationRoom` input stays off this branch ([review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507585039)).
+
+`RunConditions.loadRoom` bounds the committee load with `max PTC_SIZE PTC_SIZE_PQ`, so it covers the PQ committee size; mainnet and minimal are unchanged, checked by `decide` ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508087068); GPT review pending).
+
+The ChainHolds route to PQ takes per-epoch inputs, `ChainEpochInputs`, vacuous before PQ.
+The reserve input charges `reserveIssuanceAt` against lane B's stake-based charge in `potentialTop` and `ChainCharge`; an equality to zero was rejected, because the reserve earns at PQ.
+The cursor input reads `epochConsolidationChargeAt` and is discharged from RunCharged under the domination condition.
+Both stay open until wired; the witness theorems discharge them from their runs' fork bound ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508223658)).
+The light client layout theorems take `HEZE_FORK_EPOCH ≤ PQ_FORK_EPOCH`, the last conjunct of `Config.ForkEpochsOrdered`; with PQ at epoch 0 the finalized-root gindex is 105, not 735.
+
+**Temporary cut.** On this branch `upgradeNext` from Heze still fails, because the Heze to PQ upgrade has not landed.
+So `RunConditions` takes `beforePq : lastEpoch < PQ_FORK_EPOCH`, and every run and chain theorem through it covers only runs before PQ.
+The mainnet instance holds it while `PQ_FORK_EPOCH` is `FAR`.
+The unit that lands the upgrade removes the field and gives `UpgradeReady` its PQ arm ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507619678)).
 [Ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507072996).
