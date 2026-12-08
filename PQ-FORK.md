@@ -97,7 +97,14 @@ These revisions are not a single passing build.
 - `Run.lookaheadActive`: retain `LookaheadActive x.state` for every fork; do not introduce a PQ exception for the upgrade.
   At `01c5c8943` the specification draws the upgrade lookahead from the post-upgrade signers with the same seeds instead of copying the Heze lookahead.
   This requires a nonempty signer draw and does not change the PTC window rule.
-  The all-fork run proof and upgrade parity have not yet been checked on a combined implementation.
+  Before: `(covers) (genesis) (run) : LookaheadActive x.state`.
+  After: it adds `ceiling : .pq ≤ x.fork → PqRunCeiling config checks g x`, which binds only when the run reaches PQ.
+  `PqRunCeiling` takes A2's run inputs: `PQ_FORK_EPOCH ≠ FAR`, an epoch charge with its `EpochCharged` law, and a split at the first PQ state whose `runCeiling` is below FAR.
+  The upgrade to PQ draws the lookahead again (`upgradeNext_proposerLookahead_redraw`).
+  From PQ the proof carries Q and fork-aware activity of each entry, and A2's transport keeps the kept entries.
+  Q needs a queue end below FAR: `replaceSmallest_breaks_of_far` and `moveToActiveValidator_breaks_of_far` break it at FAR.
+  A booking moves the entrant's activation past the lookahead (`moveToActiveValidator_unactivates`, an arbitrary-state control in [#2](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7509789870)).
+  None of these controls is a reached run.
   Of the two `CreditBudgets` readers, one already implies pre-PQ; `exited_not_proposer` needs exclusion of an already exited validator, not activity of every cached proposer.
 - `Run.registeredEligible`: the old result gives `RegisteredValidatorsEligible x.state heze` whenever `.hegota ≤ x.fork`; the approved result also requires `x.fork < .pq`.
   A registered validator with compounding credentials that exits at PQ can remain in the registration list with a finite exit epoch, contradicting the required `exitEpoch = FAR`.
