@@ -26,22 +26,18 @@ Add that file from 9b8de544c (work/caspar/pq-active-kept) before applying the pa
 
 The patch includes the getTotalActiveBalance_toNat_of_within rename from 7505836486.
 
-It carries batch 18 (#2 7507939159) and the batch 24 rulings (#2 7508260613):
+It carries:
 
-- the `registrations` field in ChainHolds and RunHolds;
-- `delays : config.UpgradeDelayFits` in place of `crossing`;
-- from PQ, the run charge of the consolidation queue (`ChainEpochInputs`, `EpochInputsAtEnds`,
-  `ChainInputsReached`), turned into the room by `RunCharged.room`;
-- the PQ arm of the reserve issuance as an explicit `sorry` in `ChainHolds.of_advanceSlot`,
-  open until lane B's charge is wired;
-- the public `advanceSlotsAcross_fork_lt_pq` in RunHypotheses, which the two witness theorems read;
-- Q-mono's `ChainConditions.consolidationDominated` patch (3aa1b9e95), with `ChainEpochInputs` on
-  `RunCharged … (blockChargeAt preset)` and `dominated` threaded through Run.lean (#2 7510342861);
-- the `RunStart` fields of `work/caspar/pq-runstart-ghost-fields` 4a85c1d1f (also in this patch);
-- `quotients : config.PqQuotientsFit` beside `delays`, for RunStep's `processEpoch_exists_ok_of_run`
-  (#2 7509590192); both reserve sites read the one open lemma `reserveIssuanceAt_open`.
+- the `registrations` field in ChainHolds and RunHolds, and `delays : config.UpgradeDelayFits`
+  in place of `crossing` (batch 18, #2 7507939159);
+- `quotients : config.PqQuotientsFit`, for RunStep's `processEpoch_exists_ok_of_run`;
+- no cursor input: `consolidationRoom_of_bounded` proves the PQ consolidation room from the bounded
+  state, with the weak domination field `ChainConditions.consolidationFits` (#2 7511050332);
+- the PQ reserve arm as one local `sorry` (`reserveIssuanceAt_open`), not to land, until
+  T-e4cb31ac's `reserveRoom` replaces it;
+- the `RunStart` fields of `work/caspar/pq-runstart-ghost-fields` 4a85c1d1f.
 
-The statements are on #2 (7508711191, 7509590192, 7510342861).
+The statements are on #2 (7508711191, 7509590192, 7511050332).
 
 Checked with T-5a51cb98's error-tolerant probe. Probe results are not module passes.
 RunHypotheses, ChainBlock, Run and ChainRun report 0 errors and 0 warnings.
