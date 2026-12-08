@@ -213,6 +213,10 @@ structure EpochDrawsEnd (config : Config) (checks : SignatureChecks)
       moved.validators.data.size ≤ 2 ^ 40 →
       (ptcSize preset fork).toNat * moved.validators.data.size < 2 ^ 64 →
       PtcDrawsEnd moved (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)
+  /-- From Gloas, the state that the payload committees read holds unique attester records. -/
+  ptcUnique : .glamsterdam ≤ fork → ∀ moved,
+    run (action config checks) (readyStages ++ [.syncCommittees, .proposerLookahead]) state =
+        .ok moved → moved.AttesterRecordsUnique
 
 /-- The draws of the upgrade from the fork of a state end, under the bounds that it reads.
 
@@ -338,6 +342,7 @@ theorem EpochDraws.drawsEnd {state : BeaconState preset fork} (fits : DrawFits p
   ptc gloas moved ran capped few room :=
     PtcDrawsEnd.of_atCap fits capped (draws.ptc gloas moved ran) few room
       (draws.ptcUnique gloas moved ran)
+  ptcUnique := draws.ptcUnique
 
 /-- The draws of an upgrade end when each meets a validator at the cap of its fork.
 

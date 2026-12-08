@@ -40,7 +40,7 @@ private theorem assignedProposers_processEpoch {fork : Fork} {s t : BeaconState 
     have edge : EpochStage.Edge config checks .proposerLookahead m looked := by
       simp only [EpochStage.Edge, fulu, ↓reduceDIte]
       exact draw
-    have same := edge.validators_eq ⟨nofun, nofun, nofun⟩
+    have same := edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩
     exact (before.refresh draw).transfer (.of_data (by rw [validators, same]))
       (fun late => ⟨late, congrFun lookEq late⟩)
   · exact fun later => absurd later fulu

@@ -903,12 +903,12 @@ private theorem filterMapM_loop_mem {α β ε : Type} {f : α → Except ε (Opt
         · exact .inl old
       · exact .inr ⟨x, List.mem_cons_of_mem _ inAs, fx⟩
 
-private theorem mem_of_filterMapM_ok {α β ε : Type} {f : α → Except ε (Option β)}
+theorem mem_of_filterMapM_ok {α β ε : Type} {f : α → Except ε (Option β)}
     {as : List α} {out : List β} (ok : as.filterMapM f = .ok out) :
     ∀ y ∈ out, ∃ x ∈ as, f x = .ok (some y) := fun y member =>
   (filterMapM_loop_mem as [] out ok y member).resolve_left (by simp)
 
-private theorem nodup_map_fst_zip {α β : Type} :
+theorem nodup_map_fst_zip {α β : Type} :
     ∀ (l₁ : List α) (l₂ : List β), l₁.Nodup → ((l₁.zip l₂).map Prod.fst).Nodup
   | [], _, _ => by simp
   | _ :: _, [], _ => by simp
@@ -919,7 +919,7 @@ private theorem nodup_map_fst_zip {α β : Type} :
     exact (List.nodup_cons.mp h).1 (same ▸ (List.of_mem_zip mp).1)
 
 /-- The seat candidates of a registry with 64-bit positions are distinct. -/
-private theorem getTopSeatCandidates_nodup {config : Config} {u : BeaconState preset fork}
+theorem getTopSeatCandidates_nodup {config : Config} {u : BeaconState preset fork}
     {pq : .pq ≤ fork} (indexable : u.validators.data.size ≤ 2 ^ 64) :
     (getTopSeatCandidates config u pq).Nodup := by
   unfold getTopSeatCandidates
@@ -935,7 +935,7 @@ private theorem getTopSeatCandidates_nodup {config : Config} {u : BeaconState pr
   exact this
 
 /-- A top seat candidate is a seat candidate. -/
-private theorem isSeatCandidate_of_top {config : Config} {u : BeaconState preset fork}
+theorem isSeatCandidate_of_top {config : Config} {u : BeaconState preset fork}
     {pq : .pq ≤ fork} {n : ValidatorIndex} (top : n ∈ getTopSeatCandidates config u pq) :
     isSeatCandidate u pq n = true := by
   unfold getTopSeatCandidates at top
@@ -1194,19 +1194,20 @@ theorem processRegistryUpdates_follow {config : Config} {s t : BeaconState prese
 theorem attesting_facts {s : BeaconState preset fork} {pq : .pq ≤ fork} {i : ValidatorIndex}
     {e : Epoch} (attesting : isAttestingValidator s pq i e = true) :
     i ∈ (records s pq).map (·.validatorIndex) ∧
-      ∃ v, s.validators.data[i.toNat]? = some v ∧ v.activationEpoch ≤ e := by
+      ∃ v, s.validators.data[i.toNat]? = some v ∧ v.activationEpoch ≤ e ∧ e < v.exitEpoch := by
   unfold isAttestingValidator at attesting
   split at attesting
   · rename_i r v found read
     simp only [Bool.and_eq_true, isActiveValidator, decide_eq_true_eq] at attesting
     unfold getAttesterRecord? at found
     rw [← Array.find?_toList] at found
-    refine ⟨List.mem_map.mpr ⟨r, List.mem_of_find?_eq_some found, ?_⟩, v, read, attesting.1.1.1⟩
+    refine ⟨List.mem_map.mpr ⟨r, List.mem_of_find?_eq_some found, ?_⟩, v, read, attesting.1.1.1,
+      attesting.1.1.2⟩
     simpa using List.find?_some found
   · simp at attesting
 
 /-- The result of a fold that keeps its value or takes the entry is the start or an entry. -/
-private theorem foldl_keep_or_take {α : Type} (f : Option α → α → Option α)
+theorem foldl_keep_or_take {α : Type} (f : Option α → α → Option α)
     (step : ∀ b x, f b x = some x ∨ f b x = b) :
     ∀ (l : List α) (init : Option α) (e : α), l.foldl f init = some e → init = some e ∨ e ∈ l
   | [], init, e, h => .inl h
@@ -1223,7 +1224,6 @@ and following activation. -/
 theorem replaceSmallest_follow {config : Config} {s t : BeaconState preset fork}
     {pq : .pq ≤ fork} {index : ValidatorIndex} {balance : Gwei} {won : Bool}
     (unique : Unique (records s pq)) (held : RecordsFollowActivation s pq)
-    (live : getCurrentEpoch s < FAR_FUTURE_EPOCH)
     (fresh : index ∉ (records s pq).map (·.validatorIndex))
     (ok : replaceSmallestAttestingValidator config s pq index balance = .ok (t, won)) :
     Unique (records t pq) ∧ RecordsFollowActivation t pq ∧ ActivationKept s t ∧
@@ -1260,12 +1260,14 @@ theorem replaceSmallest_follow {config : Config} {s t : BeaconState preset fork}
   obtain ⟨rfl, -⟩ := made
   unfold getReplaceableValidatorIndices at member
   have attesting := (mem_getActiveValidatorIndices_pq pq).mp (List.mem_filter.mp member).1
-  obtain ⟨inIdx, v, read, low⟩ := attesting_facts attesting
+  obtain ⟨inIdx, v, read, low, high⟩ := attesting_facts attesting
   obtain ⟨tUnique, tHeld, kept, -⟩ := replaceAttestingValidator_follow unique held fresh inIdx
     ⟨v, read, fun far => by
-      have := UInt64.le_iff_toNat_le.mp low
-      have := UInt64.lt_iff_toNat_lt.mp live
-      rw [far] at *
+      have a := UInt64.le_iff_toNat_le.mp low
+      have b := UInt64.lt_iff_toNat_lt.mp high
+      have c := v.exitEpoch.toNat_lt
+      rw [far] at a
+      change 2 ^ 64 - 1 ≤ _ at a
       omega⟩ replace
   obtain ⟨-, -, -, -, -, -, -, -, slot⟩ := replaceAttestingValidator_records fresh inIdx replace
   exact ⟨tUnique, tHeld, kept, slot⟩
@@ -1274,7 +1276,6 @@ theorem replaceSmallest_follow {config : Config} {s t : BeaconState preset fork}
 theorem applyTopUp_follow {config : Config} {s t : BeaconState preset fork}
     {pq : .pq ≤ fork} {index : ValidatorIndex} {amount : Gwei}
     (unique : Unique (records s pq)) (held : RecordsFollowActivation s pq)
-    (live : getCurrentEpoch s < FAR_FUTURE_EPOCH)
     (ok : applyTopUp config s pq index amount = .ok t) :
     Unique (records t pq) ∧ RecordsFollowActivation t pq ∧ ActivationKept s t ∧
       t.slot = s.slot := by
@@ -1287,8 +1288,6 @@ theorem applyTopUp_follow {config : Config} {s t : BeaconState preset fork}
   have rUnique : Unique (records raised pq) := sameRecords ▸ unique
   have rHeld : RecordsFollowActivation raised pq :=
     held.of_kept kept fun r member => sameRecords ▸ member
-  have rLive : getCurrentEpoch raised < FAR_FUTURE_EPOCH := by
-    simp only [getCurrentEpoch, sameSlot]; exact live
   split at ok
   rotate_left
   · simp only [pure, Except.pure, Except.ok.injEq] at ok
@@ -1309,7 +1308,7 @@ theorem applyTopUp_follow {config : Config} {s t : BeaconState preset fork}
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at refill
       rw [contained] at refill
       exact absurd refill.1.1.2 (by simp)
-  obtain ⟨tUnique, tHeld, tKept, tSlot⟩ := replaceSmallest_follow rUnique rHeld rLive fresh replaced
+  obtain ⟨tUnique, tHeld, tKept, tSlot⟩ := replaceSmallest_follow rUnique rHeld fresh replaced
   exact ⟨tUnique, tHeld, kept.trans tKept, tSlot.trans sameSlot⟩
 
 /-! ## The upgrade to PQ -/
@@ -1405,6 +1404,34 @@ theorem RecordsWellFormed.of_upgradeToPq {config : Config} {pre : BeaconState pr
     simp only [exitOf, found, Option.map_some, Option.getD_some, slot]
     have := UInt64.lt_iff_toNat_lt.mp late
     omega
+
+
+/-! ## Records kept -/
+
+/-- From PQ, the attester records are unique and each follows the activation of its validator. -/
+def RecordsKept (s : BeaconState preset fork) (pq : .pq ≤ fork) : Prop :=
+  s.AttesterRecordsUnique ∧ RecordsFollowActivation s pq
+
+/-- A step that keeps the records and leaves no activated validator unactivated keeps them. -/
+theorem RecordsKept.of_same {s t : BeaconState preset fork} {pq : .pq ≤ fork}
+    (holds : RecordsKept s pq) (same : t.attesterRecords = s.attesterRecords)
+    (kept : ActivationKept s t) : RecordsKept t pq := by
+  have list : records t pq = records s pq := by simp [records, same]
+  refine ⟨fun pq' => ?_, holds.2.of_kept kept fun r member => list ▸ member⟩
+  unfold getAttesterIndices
+  rw [same]
+  exact holds.1 pq'
+
+/-- Before PQ a state has no records, so they are kept. -/
+theorem RecordsKept.of_lt {s : BeaconState preset fork} (before : fork < .pq) :
+    ∀ pq, RecordsKept s pq :=
+  fun pq => absurd pq (Nat.not_le_of_lt before)
+
+/-- The records of the upgrade are kept. -/
+theorem RecordsKept.of_upgradeToPq {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    RecordsKept post (by decide) :=
+  ⟨attesterRecordsUnique_of_upgradeToPq ok, RecordsFollowActivation.of_upgradeToPq ok⟩
 
 end
 

@@ -172,11 +172,9 @@ private theorem down_processWithdrawalRequest {electra : .pectra ≤ fork}
     {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config state electra request = .ok after) (index : Nat) :
     BalanceDown index state after := by
-  rcases withdrawalRequest_cases computed with rfl | ⟨-, _, -, reserve⟩ |
-    ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
+  rcases withdrawalRequest_cases computed with rfl | ⟨_, _, _, exited⟩ |
+    ⟨_, _, _, _, withdrawn⟩
   · exact BalanceDown.refl _ _
-  · obtain ⟨_, _, -, -, set⟩ := PqDeposits.initiateReserveExit_success reserve
-    exact down_setValidator set index
   · exact down_initiateValidatorExit exited index
   · exact down_requestPartialWithdrawal withdrawn index
 
@@ -439,11 +437,9 @@ private theorem fixed_processWithdrawalRequest {electra : .pectra ≤ fork}
     {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config state electra request = .ok after) :
     FixedZ state after := by
-  rcases withdrawalRequest_cases computed with rfl | ⟨-, _, -, reserve⟩ |
-    ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
+  rcases withdrawalRequest_cases computed with rfl | ⟨_, _, _, exited⟩ |
+    ⟨_, _, _, _, withdrawn⟩
   · exact FixedZ.refl _
-  · obtain ⟨_, _, -, -, set⟩ := PqDeposits.initiateReserveExit_success reserve
-    exact fixed_setValidator set
   · exact fixed_initiateValidatorExit exited
   · exact fixed_requestPartialWithdrawal withdrawn
 
@@ -1076,10 +1072,8 @@ private theorem downZ_processVoluntaryExitRequest {pq : .pq ≤ fork}
     {request : VoluntaryExitRequest} {index : Nat}
     (computed : processVoluntaryExitRequest config state pq request = .ok after) :
     DownZ index state after := by
-  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, reserve⟩ | ⟨_, exited⟩
+  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
   · exact DownZ.refl _ _
-  · obtain ⟨_, _, -, -, set⟩ := PqDeposits.initiateReserveExit_success reserve
-    exact ⟨down_setValidator set index, fixed_setValidator set⟩
   · exact ⟨down_initiateValidatorExit exited index, fixed_initiateValidatorExit exited⟩
 
 /-- From PQ, a preregistration request writes only the list of preregistrations. -/

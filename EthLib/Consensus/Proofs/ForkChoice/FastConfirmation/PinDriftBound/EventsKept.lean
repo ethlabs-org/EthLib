@@ -130,7 +130,8 @@ private theorem replay_stage {f : Fork} {k : EpochStage}
       .eth1Reset]) {p q : BalanceReplay preset f}
     (ok : epochReplayAction (config := config) (checks := checks) k p = .ok q) : Grew p q := by
   have sizeOf : ∀ {k' : EpochStage} (e : EpochStage.Edge config checks k' p.1 q.1),
-      (k' ≠ .registry ∧ k' ≠ .pendingDeposits ∧ k' ≠ .effectiveBalances) →
+      (k' ≠ .registry ∧ k' ≠ .pendingDeposits ∧ k' ≠ .effectiveBalances ∧
+        (.pq ≤ f → k' ≠ .pendingConsolidations)) →
         q.1.validators.data.size = p.1.validators.data.size := fun e other =>
     congrArg Array.size (congrArg (·.data) (e.validators_eq other))
   have ofEdge (edge : EpochStage.Edge config checks k p.1 q.1) (same : q.2 = p.2)
@@ -140,14 +141,15 @@ private theorem replay_stage {f : Fork} {k : EpochStage}
   rcases member with rfl | rfl | rfl | rfl | rfl | rfl
   · simp only [epochReplayAction] at ok
     obtain ⟨action, same⟩ := PinDrift.Internal.carryBalance_cases ok
-    exact ofEdge action same (sizeOf (k' := .justification) action ⟨nofun, nofun, nofun⟩)
+    exact ofEdge action same
+      (sizeOf (k' := .justification) action ⟨nofun, nofun, nofun, fun _ => nofun⟩)
   · simp only [epochReplayAction] at ok
     split at ok
     · obtain ⟨action, same⟩ := PinDrift.Internal.carryBalance_cases ok
       rename_i h
       have edge : EpochStage.Edge config checks .inactivity p.1 q.1 := by
         simp only [EpochStage.Edge, h, ↓reduceDIte]; exact action
-      exact ofEdge edge same (sizeOf edge ⟨nofun, nofun, nofun⟩)
+      exact ofEdge edge same (sizeOf edge ⟨nofun, nofun, nofun, fun _ => nofun⟩)
     · simp only [pure, Except.pure, Except.ok.injEq] at ok
       subst ok
       exact Grew.refl _
@@ -160,7 +162,7 @@ private theorem replay_stage {f : Fork} {k : EpochStage}
   · simp only [epochReplayAction] at ok
     obtain ⟨_, _, _, action, events⟩ := recordBalance_single ok
     have edge : EpochStage.Edge config checks .slashings p.1 q.1 := action
-    exact ⟨edge.registryKept, edge.slot_eq, sizeOf edge ⟨nofun, nofun, nofun⟩,
+    exact ⟨edge.registryKept, edge.slot_eq, sizeOf edge ⟨nofun, nofun, nofun, fun _ => nofun⟩,
       fun e member => by
         rcases PinDrift.Internal.mem_or_source_of_append events rfl member with old | new
         · exact .inl old
@@ -173,7 +175,7 @@ private theorem replay_stage {f : Fork} {k : EpochStage}
       rename_i h
       have edge : EpochStage.Edge config checks .eth1Reset p.1 q.1 := by
         simp only [EpochStage.Edge, h, ↓reduceDIte]; exact action
-      exact ofEdge edge same (sizeOf edge ⟨nofun, nofun, nofun⟩)
+      exact ofEdge edge same (sizeOf edge ⟨nofun, nofun, nofun, fun _ => nofun⟩)
     · simp only [pure, Except.pure, Except.ok.injEq] at ok
       subst ok
       exact Grew.refl _
