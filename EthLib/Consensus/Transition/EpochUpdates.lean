@@ -125,9 +125,11 @@ The remaining records keep their order. -/
 def pruneAttesterRecords (state : BeaconState preset fork) (pq : .pq ≤ fork) :
     Except AccessorError (BeaconState preset fork) := do
   let epoch := getCurrentEpoch state
+  -- An expired record goes without a read of its validator, as the spec's `and` short-circuits.
   let kept ← (state.attesterRecords pq).data.filterM fun record => do
+    if record.attesterExitEpoch ≤ epoch then return false
     let validator ← getValidator state record.validatorIndex
-    return epoch < record.attesterExitEpoch && epoch < validator.exitEpoch
+    return epoch < validator.exitEpoch
   return { state with attesterRecords := fun _ => ⟨kept⟩ }
 
 /-- PQ `process_seat_updates`, at spec 488ade24c: the seats go to the top seat candidates.
