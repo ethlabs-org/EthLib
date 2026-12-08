@@ -122,11 +122,14 @@ theorem AssignedProposers.selected {f : Fork} {s : BeaconState preset f}
     · cases ok
       exact held fulu _ (by apply List.getElem_mem)
   · -- Before Fulu the proposer is drawn from the active validators of the epoch.
+    rename_i notFulu
     obtain ⟨seed, _, rest⟩ := bind_ok_iff.mp ok
     obtain ⟨active, checked, drawn⟩ := bind_ok_iff.mp rest
     obtain ⟨v, found, live⟩ :=
       (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mp
         (List.mem_toArray.mp (mem_of_computeProposerIndex drawn))
-    exact ⟨v, found, Internal.assigned_of_active (isActiveValidator_of_atFork live)⟩
+    -- Before PQ the active-index test is ordinary activity.
+    rw [isAttestingAtFork_of_lt (Nat.lt_trans (Nat.lt_of_not_le notFulu) (by decide))] at live
+    exact ⟨v, found, Internal.assigned_of_active live⟩
 
 end EthLib.Consensus

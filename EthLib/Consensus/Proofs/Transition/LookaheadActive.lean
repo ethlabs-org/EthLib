@@ -269,6 +269,7 @@ theorem LookaheadActive.proposer_active {state : BeaconState preset fork}
     obtain ⟨validator, found, active⟩ := (mem_getActiveValidatorIndices
       (state.validators.bound early)).mp (mem_getActiveValidatorIndices_of_getBeaconProposerIndex
         fulu ok)
-    exact isActiveAt_eq_true_iff.mpr ⟨validator, found, isActiveValidator_of_atFork active⟩
+    rw [isAttestingAtFork_of_lt (Nat.lt_trans early (by decide))] at active
+    exact isActiveAt_eq_true_iff.mpr ⟨validator, found, active⟩
 
 end EthLib.Consensus
