@@ -119,9 +119,7 @@ private theorem pendingDepositsStage_total {config : Config} {checks : Signature
       (max (s.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first).toNat +
         preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
           (max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat /
-            (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) < 2 ^ 64)
-    -- From PQ, the churn quotient of consolidations is at least 2.
-    (consolidation : .pq ≤ fork → 2 ≤ config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT) :
+            (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) < 2 ^ 64) :
     ∃ deposited, action config checks .pendingDeposits s = .ok deposited ∧
       registryLoad deposited ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat ∧
       BalancesMatch deposited ∧ ParticipationMatches deposited ∧
@@ -146,7 +144,15 @@ private theorem pendingDepositsStage_total {config : Config} {checks : Signature
     obtain ⟨deposited, ok, loaded', matched', sized', scored', capped', frame, consolidations⟩ :=
       processPendingDepositsPq_total config checks s pq configPositive.churnGloas loaded matched
         sized scored capped (by omega) (by omega) churned fits finalized
-        (consolidation pq) (by omega) start (reserve pq first start)
+        configPositive.consolidationChurn (by omega) start (reserve pq first start)
+        (by
+          -- The churn of the active stake is at most the increment plus the effective balances.
+          have quotient := Nat.div_le_self (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+            (effectiveBalanceSum s)) config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat
+          have larger := max_le (Nat.le_add_right preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+            (effectiveBalanceSum s)) (Nat.le_add_left (effectiveBalanceSum s)
+            preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+          omega)
     exact ⟨deposited, action_cases.mpr (by simp only [Edge, electra, ↓reduceDIte]; exact ok),
       loaded', matched', sized', scored', capped', frame, congrFun consolidations electra,
       fun old => processPendingDepositsPq_effectiveBalance_lt pq ok old (by omega),
@@ -205,8 +211,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     -- From PQ the reserve rewards divide by a positive quotient.
     --
     -- The consolidation cursor leaves room for the bookings of the refill and the deposits.
-    (pqInputs : ∀ pq : .pq ≤ fork, config.RESERVE_REWARD_QUOTIENT ≠ 0 ∧
-      2 ≤ config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT ∧ ∀ first,
+    (pqInputs : ∀ pq : .pq ≤ fork, config.RESERVE_REWARD_QUOTIENT ≠ 0 ∧ ∀ first,
       computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first →
       (max (state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first).toNat +
         effectiveBalanceSum state / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) +
@@ -224,7 +229,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     (half : preset.rewardsCeiling budget < 2 ^ 63)
     -- The seed lookahead is shorter than the history of mixes, and a sync committee is not empty.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (members : preset.SYNC_COMMITTEE_SIZE ≠ 0)
+    (members : fork < .pq → preset.SYNC_COMMITTEE_SIZE ≠ 0)
     -- The step runs at the last slot of an epoch.
     (last : (state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0)
     -- The slot plus the slots of the history of roots fits in 64 bits.
@@ -312,7 +317,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     -- The validators plus the pending deposits number at most `2^40`.
     (few : registryLoad state ≤ 2 ^ 40)
     -- That number times the size of a sync committee fits in 64 bits.
-    (syncRoom : preset.SYNC_COMMITTEE_SIZE.toNat * registryLoad state < 2 ^ 64)
+    (syncRoom : fork < .pq → preset.SYNC_COMMITTEE_SIZE.toNat * registryLoad state < 2 ^ 64)
     -- From Gloas, so does that number times the size of a payload committee.
     --
     -- From Gloas, so does it times the committees per slot plus one, times the slots of an epoch.
@@ -523,7 +528,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
           computeActivationExitEpoch_ok_iff.mpr ⟨by omega, by
             change (_ % 2 ^ 64) = _
             exact Nat.mod_eq_of_lt (by omega)⟩⟩
-      have headroom := (pqInputs pq).2.2 firstEpoch start
+      have headroom := (pqInputs pq).2 firstEpoch start
       obtain ⟨registered, ok, slot, balances, effective, residual⟩ :=
         processRegistryUpdates_total_of_pq reserved pq configPositive.churnGloas
           configPositive.consolidationChurn withinReserved
@@ -683,7 +688,6 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     (fun pq firstEpoch start => by
       rw [cursor6]
       exact residual4 pq firstEpoch (by rw [currentEpoch6] at start; exact start))
-    (fun pq => (pqInputs pq).2.1)
   have effective7 := effective7 (by rw [validators6]; exact below4)
   have supply7 := supply_le_of_action (by simp) depositedAction
   have size7 := frame7.registryGrows
@@ -824,7 +828,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
         synced.validators = flagged.validators ∧ synced.slot = flagged.slot := by
     by_cases during : .altair ≤ fork ∧ fork < .pq
     · obtain ⟨synced, ok⟩ := processSyncCommitteeUpdates_ok during
-        (by rw [currentEpochFlagged]; omega) lookahead members
+        (by rw [currentEpochFlagged]; omega) lookahead (members during.2)
         (fun boundary => by
           have boundary :
               (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 := by
@@ -839,7 +843,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
             fewFlagged
             (by
               rw [validatorsFlagged]
-              exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ size10) syncRoom))
+              exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ size10) (syncRoom during.2)))
       refine ⟨synced,
         action_cases.mpr (by simp only [Edge, during, and_self, ↓reduceDIte]; exact ok), ?_⟩
       unfold processSyncCommitteeUpdates at ok
@@ -1081,7 +1085,8 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
         beforePq
       omega)
     (active := active) (weighed := weighed) (keys := fun _ => keys)
-    (syncEnds := fun _ => syncEnds beforePq)
+    (syncEnds := fun _ => syncEnds beforePq) (members := fun _ => members)
+    (syncRoom := fun _ => syncRoom)
   all_goals assumption
 
 /-- From PQ, the epoch transition succeeds under bounds on the state and a reserve of the cursor.
@@ -1102,9 +1107,8 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
     (fit : RewardsFit preset config budget (scoreBound + config.INACTIVITY_SCORE_BIAS.toNat))
     -- The ceiling on the balances after the rewards is below `2^63`.
     (half : preset.rewardsCeiling budget < 2 ^ 63)
-    -- The seed lookahead is shorter than the history of mixes, and a sync committee is not empty.
+    -- The seed lookahead is shorter than the history of mixes.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (members : preset.SYNC_COMMITTEE_SIZE ≠ 0)
     -- The step runs at the last slot of an epoch.
     (last : (state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0)
     -- The slot plus the slots of the history of roots fits in 64 bits.
@@ -1195,8 +1199,6 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
     (activationCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     -- The validators plus the pending deposits number at most `2^40`.
     (few : registryLoad state ≤ 2 ^ 40)
-    -- That number times the size of a sync committee fits in 64 bits.
-    (syncRoom : preset.SYNC_COMMITTEE_SIZE.toNat * registryLoad state < 2 ^ 64)
     -- From Gloas, so does that number times the size of a payload committee.
     --
     -- From Gloas, so does it times the committees per slot plus one, times the slots of an epoch.
@@ -1220,8 +1222,6 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
         PtcDrawsEnd moved (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1))
     -- The reserve rewards divide by a positive quotient.
     (reserveQuotient : config.RESERVE_REWARD_QUOTIENT ≠ 0)
-    -- The churn quotient of consolidations is at least 2, so a deposit bid plus the churn fits.
-    (consolidationQuotient : 2 ≤ config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)
     -- The consolidation cursor leaves room for the bookings of this epoch.
     --
     -- They are the refill of the open seats and one booking of the larger cap per deposit read.
@@ -1237,10 +1237,12 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
     ∃ after, processEpoch config checks state = .ok after := by
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
   apply processEpoch_total_core electra
-    (fun _ => ⟨reserveQuotient, consolidationQuotient, headroom⟩) (active := active)
+    (fun _ => ⟨reserveQuotient, headroom⟩) (active := active)
     (weighed := weighed) (supply := supply)
     (keys := fun before => absurd pq (Nat.not_le_of_lt before))
     (syncEnds := fun before => absurd pq (Nat.not_le_of_lt before))
+    (members := fun before => absurd pq (Nat.not_le_of_lt before))
+    (syncRoom := fun before => absurd pq (Nat.not_le_of_lt before))
   all_goals assumption
 
 end EthLib.Consensus
