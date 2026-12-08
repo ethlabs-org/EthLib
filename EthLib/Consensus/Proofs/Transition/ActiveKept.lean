@@ -308,7 +308,7 @@ private theorem stepKeeps_moveToAttestingSet {pq : .pq ≤ fork} {index : Valida
 
 /-- From PQ, a relation holds across a replacement when it holds across a move into the attesting
 set and a write of the attester records. -/
-private theorem replaceAttestingValidator_of {pq : .pq ≤ fork}
+theorem replaceAttestingValidator_of {pq : .pq ≤ fork}
     (R : BeaconState preset fork → BeaconState preset fork → Prop)
     (trans : ∀ {a b c}, R a b → R b c → R a c)
     (move : ∀ {s t : BeaconState preset fork} {index : ValidatorIndex} {balance : Gwei}
@@ -331,7 +331,7 @@ private theorem replaceAttestingValidator_of {pq : .pq ≤ fork}
 
 /-- From PQ, a relation holds across a top-up when it holds across a balance increase, a move into
 the attesting set and a write of the attester records. -/
-private theorem applyTopUp_of {pq : .pq ≤ fork}
+theorem applyTopUp_of {pq : .pq ≤ fork}
     (R : BeaconState preset fork → BeaconState preset fork → Prop)
     (refl : ∀ s, R s s) (trans : ∀ {a b c}, R a b → R b c → R a c)
     (increase : ∀ {s t : BeaconState preset fork} {index : ValidatorIndex} {amount : Gwei},
