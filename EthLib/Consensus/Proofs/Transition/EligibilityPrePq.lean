@@ -289,13 +289,9 @@ private theorem activatedEligible_stage_prePq (before : fork < .pq) {k : EpochSt
     simp only [updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at update
     obtain ⟨v, found, _, _, rest⟩ := update
     -- The cap is read at the fork; either way only the effective balance is written.
-    split at rest
-    all_goals
-      obtain ⟨_, _, rest⟩ := bind_ok_iff.mp rest
-      obtain ⟨effectiveBalance, _, set⟩ := bind_ok_iff.mp rest
-      exact qSetValidatorAt (w := { v with effectiveBalance })
-        (getValidatorAt_eq_ok_iff.mp found) (liftAccessor_ok.mp set)
-        (assignedEligible_of_marks rfl rfl) prior
+    obtain ⟨effectiveBalance, _, set⟩ := rest
+    exact qSetValidatorAt (w := { v with effectiveBalance })
+      (getValidatorAt_eq_ok_iff.mp found) set (assignedEligible_of_marks rfl rfl) prior
   case slashingsReset => obtain ⟨_, _, _, _, rfl⟩ := processSlashingsReset_eq edge; exact h
   case randaoReset =>
     obtain ⟨_, _, _, _, _, _, rfl⟩ := processRandaoMixesReset_eq edge; exact h

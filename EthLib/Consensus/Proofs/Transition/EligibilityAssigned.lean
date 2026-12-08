@@ -847,8 +847,8 @@ private theorem bookedKept_stage (pq : .pq ≤ fork)
     unfold updateEffectiveBalance at update
     obtain ⟨v, found, update⟩ := bind_ok_iff.mp update
     obtain ⟨_, _, update⟩ := bind_ok_iff.mp update
-    simp only [pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok] at update
-    obtain ⟨_, _, effectiveBalance, _, set⟩ := update
+    obtain ⟨effectiveBalance, _, set⟩ := bind_ok_iff.mp update
+    replace set := liftAccessor_ok.mp set
     replace found := liftAccessor_ok.mp found
     exact prior.trans (.setValidatorAt (w := { v with effectiveBalance })
       (getValidatorAt_eq_ok_iff.mp found) set (assignedEligible_of_marks rfl rfl))
