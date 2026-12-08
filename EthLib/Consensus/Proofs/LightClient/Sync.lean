@@ -68,7 +68,7 @@ theorem SyncAggregate.participants_le (aggregate : SyncAggregate preset) :
 theorem applyLightClientUpdate_eq_ok_iff {store after : LightClientStore preset fork}
     {update : LightClientUpdate preset fork} :
     applyLightClientUpdate store update = .ok after ↔
-      .altair ≤ fork ∧
+      (.altair ≤ fork ∧ fork < .pq) ∧
       -- A store that does not know the next committee needs the new finalized header in its period.
       (store.isNextSyncCommitteeKnown = false →
         computeSyncCommitteePeriodAtSlot preset update.finalizedHeader.beacon.slot =
@@ -105,7 +105,7 @@ theorem applyLightClientUpdate_eq_ok_iff {store after : LightClientStore preset 
   unfold applyLightClientUpdate
   simp only [bind, Except.bind, pure, Except.pure, Base.ensure,
     LightClientError.requireFork]
-  by_cases altair : Fork.altair ≤ fork
+  by_cases altair : Fork.altair ≤ fork ∧ fork < .pq
   · -- Split on each condition of the definition, then read the store that each branch builds.
     by_cases same : computeSyncCommitteePeriodAtSlot preset update.finalizedHeader.beacon.slot =
       computeSyncCommitteePeriodAtSlot preset store.finalizedHeader.beacon.slot <;>
@@ -126,7 +126,7 @@ theorem processLightClientStoreForceUpdate_eq_ok_iff
     processLightClientStoreForceUpdate store currentSlot = .ok after ↔
       -- The timeout is the finalized slot of the store plus the slots of one sync committee period.
       let timeout := store.finalizedHeader.beacon.slot.toNat + preset.UPDATE_TIMEOUT.toNat
-      .altair ≤ fork ∧ timeout < 2 ^ 64 ∧
+      (.altair ≤ fork ∧ fork < .pq) ∧ timeout < 2 ^ 64 ∧
         -- After the timeout, the store applies the best update that it kept, and then drops it.
         (∀ best, store.bestValidUpdate = some best → timeout < currentSlot.toNat →
           -- Its attested header replaces its finalized one, unless that is newer than the store's.
@@ -141,7 +141,7 @@ theorem processLightClientStoreForceUpdate_eq_ok_iff
   unfold processLightClientStoreForceUpdate
   simp only [bind, Except.bind, pure, Except.pure, Base.ensure,
     LightClientError.requireFork]
-  by_cases altair : Fork.altair ≤ fork <;>
+  by_cases altair : Fork.altair ≤ fork ∧ fork < .pq <;>
   by_cases fits : store.finalizedHeader.beacon.slot.toNat + preset.UPDATE_TIMEOUT.toNat < 2 ^ 64 <;>
   simp only [altair, fits, ↓reduceIte, true_and, false_and, reduceCtorEq]
   cases kept : store.bestValidUpdate with
@@ -300,10 +300,10 @@ theorem processLightClientUpdate_eq_ok_iff {config : Config} {checks : Signature
   | error e => simp [bind, Except.bind]
   | ok u =>
     -- An update passes its checks only at a fork with a light client.
-    have altair : Fork.altair ≤ fork := by
+    have altair : Fork.altair ≤ fork ∧ fork < .pq := by
       unfold validateLightClientUpdate at valid
       obtain ⟨_, forked, -⟩ := Base.bind_ok_iff.mp valid
-      by_cases h : Fork.altair ≤ fork
+      by_cases h : Fork.altair ≤ fork ∧ fork < .pq
       · exact h
       · simp [LightClientError.requireFork, h] at forked
     simp only [Base.bind_ok_iff, true_and]
@@ -857,7 +857,7 @@ theorem validateLightClientUpdate_eq_ok_iff {config : Config} {checks : Signatur
     validateLightClientUpdate config checks store update currentSlot genesisValidatorsRoot =
         .ok () ↔
       -- The fork has a light client.
-      .altair ≤ fork ∧
+      (.altair ≤ fork ∧ fork < .pq) ∧
       -- Enough bits of the aggregate are set.
       preset.MIN_SYNC_COMMITTEE_PARTICIPANTS.toNat ≤ update.syncAggregate.participants ∧
       -- The attested header is valid.
