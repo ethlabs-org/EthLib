@@ -713,19 +713,20 @@ private theorem moves_reserveExit {forkEpoch : Epoch} {a b : BeaconState preset 
   have nextNat : next.toNat = (getCurrentEpoch a).toNat + 1 := by
     simpa using (Uint64.addChecked_ok_iff.mp nextOk).2
   -- The reserve test of a validator that was not replaced reads its exit after the epoch.
-  simp only [Bool.and_eq_true, Bool.not_eq_true'] at guard
+  rw [Bool.and_eq_true, Bool.and_eq_true] at guard
   obtain ⟨⟨reserve, -⟩, unreplaced⟩ := guard
-  simp only [PqDeposits.replaced, decide_eq_false_iff_not] at unreplaced
+  simp only [PqDeposits.replaced, Bool.not_eq_true', decide_eq_false_iff_not] at unreplaced
   have later : getCurrentEpoch a < v.exitEpoch := by
     unfold PqDeposits.reserve isReserveValidator at reserve
     split at reserve
     · rename_i old
-      simp only [PqDeposits.replaced, decide_eq_true_eq] at old
       exact absurd old unreplaced
     split at reserve
     · simp at reserve
-    · simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at reserve
-      exact reserve.2.1
+    split at reserve
+    · simp at reserve
+    · simp only [Bool.and_eq_true, decide_eq_true_eq] at reserve
+      exact reserve.1
   rw [getValidator_eq_getValidatorAt, getValidatorAt_eq_ok_iff] at found
   rw [setValidator_eq_setValidatorAt] at set
   obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
@@ -1010,7 +1011,7 @@ private theorem moves_slash (rates : Rates preset config) {a b : BeaconState pre
     ((Plain.of_setValidator run.validatorOk run.markedOk rfl rfl).trans tail).moves
 
 private theorem moves_proposerSlashing (rates : Rates preset config)
-    {a b : BeaconState preset fork} {slashing : ProposerSlashing}
+    {a b : BeaconState preset fork} {slashing : ProposerSlashing fork}
     (ok : processProposerSlashing config checks a slashing = .ok b) :
     Moves config start ceiling 0 a b := by
   have slashed := slashValidator_of_processProposerSlashing ok
@@ -1149,9 +1150,9 @@ private theorem moves_operations (rates : Rates preset config)
       (ok : body.attestations.data.toList.foldlM (processAttestation config checks · parentSlot ·)
         a = .ok b) : Moves config start ceiling 0 a b :=
     Moves.foldlM (fun _ _ _ ok => (Plain.attestation ok).moves) ok
-  have exits {a b : BeaconState preset fork}
-      (ok : body.voluntaryExits.data.toList.foldlM (processVoluntaryExit config checks) a =
-        .ok b) : Moves config start ceiling 0 a b :=
+  have exits {a b : BeaconState preset fork} {signed : List SignedVoluntaryExit}
+      (ok : signed.foldlM (processVoluntaryExit config checks) a = .ok b) :
+      Moves config start ceiling 0 a b :=
     Moves.foldlM (fun _ _ _ ok => moves_exit rates (processVoluntaryExit_initiates ok)) ok
   have change {a b : BeaconState preset fork} {signed : SignedBLSToExecutionChange}
       (ok : processBlsToExecutionChange config checks a signed = .ok b) :
