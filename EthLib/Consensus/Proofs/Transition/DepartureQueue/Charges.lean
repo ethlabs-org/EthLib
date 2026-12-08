@@ -200,9 +200,8 @@ private theorem FieldsKept.trans {u v w : Validator} (one : FieldsKept u v)
 private theorem _root_.EthLib.Consensus.PqUnqueuedExit.of_kept {v w : Validator}
     (held : PqUnqueuedExit config v)
     (kept : FieldsKept v w) : PqUnqueuedExit config w := by
-  rcases held with ⟨far, wd⟩ | fork
-  · obtain ⟨far', wd'⟩ := kept.unscheduled far
-    exact .inl ⟨far', wd'.trans (wd.trans kept.exit.symm)⟩
+  rcases held with far | fork
+  · exact .inl (kept.unscheduled far).1
   · exact .inr (kept.exit.trans fork)
 
 /-- A step at one fork keeps each assigned exit, or moves it to an exit outside the queue. -/
@@ -366,7 +365,7 @@ private theorem pqKeep_initiateReserveExit {f : Fork} {s t : BeaconState preset 
       obtain ⟨inside, rfl⟩ := setValidator_ok set
       simp [BeaconState.putValidator, inside] at wRead
       rw [← wRead] at wAssigned
-      exact ⟨wAssigned, .inr (.inl ⟨far, rfl⟩)⟩
+      exact ⟨wAssigned, .inr (.inl far)⟩
     exact kept
   · cases computed
 
