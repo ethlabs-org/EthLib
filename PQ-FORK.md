@@ -1442,3 +1442,13 @@ On runs from genesis, callers supply `sound` from `Run.invariant`, so no headlin
 `NearExitKept` and `WriteKept` are mixed changes: their transport is stronger, and they lose the separate backwards marker and eligibility guarantee that `replaced` gave.
 `HandoverKept`, `NearExitKept.handover`, `handover_of_split`, `bookedValidator` and the step lemmas for `moveToActiveValidator`, the schedule and `replaceSmallest` are removed with those functions; nothing outside the two modules read them.
 The private `nearExitKept_stage` is gone, and with it a derivation for an arbitrary intermediate stage; the whole-epoch result follows from the aggregate laws ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7529822470); GPT review 8a4e).
+
+### The consolidation charge counts seat bookings by the credential cap
+
+From PQ, the seat updates book each newcomer at `getSeatEffectiveBalance`, the larger of its stored effective balance and its capped credited balance.
+So the old sum clause of `processEpoch_consolidationCursor_le`, bookings at most the effective-balance sum, is false at PQ (kernel control `seat_exceeds_effective`).
+Each booking is now bounded by `bidCap` whenever every effective balance is at most `bidCap`, and `_envelope` and `_chargedAt` take `capped : .pq ≤ fork → EffectiveBalancesCapped state`, which holds on every reached state and is discharged inside RunStep.
+`epochConsolidationChargeAt budget = budget/(MIN+1) + (MAX_ACTIVE + MAX_PENDING) * (bidCap/(MIN+1) + 1)`.
+On mainnet that is 4,503,599 + 1,049,600 = 5,553,199 epochs of cursor per epoch, and with the block term 5,557,296, which stays below the exit step 148,309,493, so the run domination condition still holds.
+`epochConsolidationCharge` and `_charged` keep their forms and take only `kept`.
+`processEpoch_consolidationCursor_*` take `.pq ≤ fork → RecordsKept state pq`, vacuous before PQ ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7529096601); option (a), GPT review a5f9).
