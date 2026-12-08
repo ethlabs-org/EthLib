@@ -273,7 +273,10 @@ theorem supply_le_of_action {config : Config} {checks : SignatureChecks}
     · rename_i electra
       unfold pendingDepositSum
       simp only [electra, ↓reduceDIte]
-      exact processPendingDeposits_total_le edge
+      unfold processPendingDepositsAtFork at edge
+      split at edge
+      · exact processPendingDeposits_total_le_of balanceSum_applyPendingDepositPq_le edge
+      · exact processPendingDeposits_total_le edge
     · subst edge
       exact Nat.le_refl _
   case payments =>
