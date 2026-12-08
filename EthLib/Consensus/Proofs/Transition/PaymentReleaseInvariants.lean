@@ -41,6 +41,17 @@ theorem ValuedBidAtLatestBlock.upgradeToHeze {pre : BeaconState preset .glamster
   obtain rfl := upgradeToHeze_ok_iff.mp computed
   exact holds
 
+/-- The upgrade to PQ keeps a latest bid with a value at the slot of the latest block. -/
+theorem ValuedBidAtLatestBlock.upgradeToPq {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (holds : ValuedBidAtLatestBlock pre (by decide))
+    (computed : upgradeToPq config pre = .ok post) :
+    ValuedBidAtLatestBlock post (by decide) := by
+  -- The upgrade keeps the header and the bid, up to the bound of its commitments.
+  obtain ⟨-, header, -, -, -, bid⟩ := upgradeToPq_builderFields computed
+  unfold ValuedBidAtLatestBlock at *
+  rw [header, bid]
+  exact holds
+
 /-- From Gloas, one slot keeps a latest bid with a value at the slot of the latest block. -/
 theorem ValuedBidAtLatestBlock.advanceSlot {gloas : .glamsterdam ≤ fork}
     (holds : ValuedBidAtLatestBlock state gloas)
@@ -173,6 +184,17 @@ theorem WeightedPaymentsFunded.upgradeToHeze {pre : BeaconState preset .glamster
   obtain rfl := upgradeToHeze_ok_iff.mp computed
   exact holds
 
+/-- The upgrade to PQ keeps an amount for each payment with weight. -/
+theorem WeightedPaymentsFunded.upgradeToPq {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (holds : WeightedPaymentsFunded pre (by decide))
+    (computed : upgradeToPq config pre = .ok post) :
+    WeightedPaymentsFunded post (by decide) := by
+  -- The upgrade keeps the pending payments.
+  obtain ⟨-, -, -, payments, -, -⟩ := upgradeToPq_builderFields computed
+  unfold WeightedPaymentsFunded paymentAt at *
+  rw [payments]
+  exact holds
+
 /-- From Gloas, one slot keeps an amount for each payment with weight.
 
 The epoch step moves the second half of the window to the first, and empties the second half. -/
@@ -244,6 +266,17 @@ theorem GenesisFirstHalfEmpty.upgradeToHeze {pre : BeaconState preset .glamsterd
     (computed : upgradeToHeze config pre = .ok post) :
     GenesisFirstHalfEmpty post (by decide) := by
   obtain rfl := upgradeToHeze_ok_iff.mp computed
+  exact holds
+
+/-- The upgrade to PQ keeps the first half of the genesis window empty. -/
+theorem GenesisFirstHalfEmpty.upgradeToPq {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (holds : GenesisFirstHalfEmpty pre (by decide))
+    (computed : upgradeToPq config pre = .ok post) :
+    GenesisFirstHalfEmpty post (by decide) := by
+  -- The upgrade keeps the slot, so the epoch, and the pending payments.
+  obtain ⟨slot, -, -, payments, -, -⟩ := upgradeToPq_builderFields computed
+  unfold GenesisFirstHalfEmpty paymentAt at *
+  simp only [getCurrentEpoch, slot, payments]
   exact holds
 
 /-- From Gloas, one slot keeps the first half of the genesis window empty.
