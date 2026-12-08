@@ -622,10 +622,28 @@ private theorem ExitsKept.of_edge {config : Config} {checks : SignatureChecks}
     (other : stage ≠ .registry) : ExitsKept s t := by
   obtain ⟨epoch, carry⟩ := edge.exitQueue other
   refine ⟨edge.slot_eq, epoch, carry, ?_⟩
-  by_cases plain : stage ≠ .pendingDeposits ∧ stage ≠ .effectiveBalances
+  by_cases plain : stage ≠ .pendingDeposits ∧ stage ≠ .effectiveBalances ∧
+      (.pq ≤ fork → stage ≠ .pendingConsolidations)
   · rw [ExitEpochsKept, edge.validators_eq ⟨other, plain⟩]
     exact ExitEpochsKept.refl _ s
   cases stage
+  case pendingConsolidations =>
+    -- From PQ the pass may raise an effective balance, but it keeps every other field.
+    simp only [Edge] at edge
+    split at edge
+    · have kept := (processPendingConsolidations_kept edge).1
+      intro validator member _
+      obtain ⟨i, found⟩ := Array.getElem?_of_mem member
+      have same := kept.2.2 i
+      rw [found] at same
+      cases read : s.validators.data[i]? with
+      | none => simp [read] at same
+      | some old =>
+        simp only [read, Option.map_some, Option.some.injEq] at same
+        refine .inl ⟨old, Array.mem_of_getElem? read, ?_⟩
+        exact (congrArg Validator.exitEpoch same :).symm
+    · subst edge
+      exact .refl _ _
   case pendingDeposits =>
     simp only [Edge] at edge
     split at edge
@@ -653,7 +671,7 @@ private theorem ExitsKept.of_edge {config : Config} {checks : SignatureChecks}
     simp only [Edge] at edge
     exact processEffectiveBalanceUpdates_induction (ExitEpochsKept _ s)
       (fun _ _ _ prior step => prior.trans (.of_updateEffectiveBalance step)) (.refl _ s) edge
-  all_goals exact absurd ⟨nofun, nofun⟩ plain
+  all_goals exact absurd ⟨nofun, nofun, fun _ => nofun⟩ plain
 
 /-- From Electra, one epoch keeps a ceiling on the exit queue, raised by the cost owed.
 
@@ -699,7 +717,8 @@ theorem processEpoch_exits_of_electra {config : Config} {checks : SignatureCheck
       have edge := action_cases.mp ok
       have queue := edge.exitQueue (by rintro rfl; simp at member)
       refine ⟨edge.validators_eq ⟨by rintro rfl; simp at member,
-        by rintro rfl; simp at member, by rintro rfl; simp at member⟩, ?_, queue.1, queue.2⟩
+        by rintro rfl; simp at member, by rintro rfl; simp at member,
+        fun _ => by rintro rfl; simp at member⟩, ?_, queue.1, queue.2⟩
       -- Every epoch stage keeps the slot, the reserve rewards included.
       exact edge.slot_eq
   -- The pending deposits after the registry updates succeed.
@@ -866,7 +885,8 @@ theorem processEpoch_exits_of_lt_electra {config : Config} {checks : SignatureCh
     fun stage member _ _ ok => by
       have edge := action_cases.mp ok
       refine ⟨edge.validators_eq ⟨by rintro rfl; simp at member,
-        by rintro rfl; simp at member, by rintro rfl; simp at member⟩, ?_⟩
+        by rintro rfl; simp at member, by rintro rfl; simp at member,
+        fun _ => by rintro rfl; simp at member⟩, ?_⟩
       -- Every epoch stage keeps the slot, the reserve rewards included.
       exact edge.slot_eq
   have sizeSame : middle.validators.data.size = state.validators.data.size := by
@@ -1481,7 +1501,8 @@ theorem processEpoch_consolidationCursor_le {config : Config} {checks : Signatur
     (fun (a b : BeaconState preset fork) => b.validators = a.validators) (fun _ => rfl)
     (fun one two => two.trans one) fun stage member _ _ ok =>
       (action_cases.mp ok).validators_eq ⟨by rintro rfl; simp at member,
-        by rintro rfl; simp at member, by rintro rfl; simp at member⟩
+        by rintro rfl; simp at member, by rintro rfl; simp at member,
+        fun _ => by rintro rfl; simp at member⟩
   -- The registry updates run the pass, which keeps the cursor, then the refill.
   obtain ⟨updated, churn, pass, -, refillOk⟩ := processRegistryUpdates_ok_of_pq pq registryOk
   obtain ⟨passSlot, passCursor, passEffective⟩ := registryPassKept_foldlM pass
