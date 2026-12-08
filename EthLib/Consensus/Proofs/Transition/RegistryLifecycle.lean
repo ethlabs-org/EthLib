@@ -1437,6 +1437,13 @@ theorem EpochStage.Edge.finiteExitLifecycle {k : EpochStage}
     (edge : EpochStage.Edge config checks k state after) : FiniteExitLifecycle state after :=
   edge.registryLifecycle_atFork.finiteExit
 
+/-- The epoch step keeps the lifecycle at every fork, stage by stage of the epoch schedule. -/
+theorem registryLifecycle_processEpoch_atFork
+    (computed : processEpoch config checks state = .ok after) : RegistryLifecycle state after := by
+  apply (processEpoch_trace computed).transport RegistryLifecycle .refl (fun a b => a.trans b)
+  intro k _ a b ok
+  exact (EpochStage.action_cases.mp ok).registryLifecycle_atFork
+
 /-- Before PQ, the epoch step keeps the lifecycle, stage by stage of the epoch schedule. -/
 theorem registryLifecycle_processEpoch (beforePq : fork < .pq)
     (computed : processEpoch config checks state = .ok after) : RegistryLifecycle state after := by
