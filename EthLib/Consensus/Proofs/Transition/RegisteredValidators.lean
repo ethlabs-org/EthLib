@@ -29,11 +29,8 @@ theorem Run.unassignedExit {g x : ForkedBeaconState preset} {checks : SignatureC
     {i : Nat} {v : Validator} (found : x.state.validators.data[i]? = some v)
     (unassigned : v.exitEpoch = FAR_FUTURE_EPOCH) :
     v.withdrawableEpoch = FAR_FUTURE_EPOCH ∧ v.slashed = false := by
-  have ordered := run.exitWithdrawableOrder genesis v (Array.mem_of_getElem? found)
-  rw [unassigned] at ordered
-  refine ⟨UInt64.le_antisymm ?_ ordered, ?_⟩
-  · exact UInt64.le_iff_toNat_le.mpr (Nat.le_pred_of_lt v.withdrawableEpoch.toNat_lt)
-  · cases flag : v.slashed with
+  refine ⟨run.withdrawable_far_of_exit_far genesis v (Array.mem_of_getElem? found) unassigned, ?_⟩
+  cases flag : v.slashed with
     | false => rfl
     | true => exact (run_slashed_exit_assigned run genesis caps delay i v found flag unassigned).elim
 
@@ -46,7 +43,7 @@ theorem Run.registeredValidator {g : ForkedBeaconState preset} {pre : BeaconStat
     ∃ v, pre.validators.data[r.validatorIndex.toNat]? = some v ∧ v.exitEpoch = FAR_FUTURE_EPOCH ∧
       v.slashed = false ∧ hasCompoundingWithdrawalCredential v = true := by
   obtain ⟨v, found, stays, compound⟩ :=
-    run.registeredEligible genesis (Nat.le_refl _) (by decide) r mem
+    run.registeredEligible genesis (Nat.le_refl _) (show Fork.hegota < .pq by decide) r mem
   exact ⟨v, found, stays, (run.unassignedExit genesis caps delay found stays).2, compound⟩
 
 /-- Every compounding validator in a reachable Heze state is within the Electra cap. -/
@@ -71,7 +68,7 @@ theorem Run.registeredValidator_afterSlot {g : ForkedBeaconState preset}
       v.slashed = false ∧ hasCompoundingWithdrawalCredential v = true ∧
       v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
   obtain ⟨v, found, stays, compound⟩ := advanceSlot_registeredEligible (by decide) slot
-    (run.registeredEligible genesis (Nat.le_refl _) (by decide)) r mem
+    (run.registeredEligible genesis (Nat.le_refl _) (show Fork.hegota < .pq by decide)) r mem
   have kept := (Internal.CapStep.run run caps).1.trans (Internal.CapStep.slot slot).1
   have bound := kept.capped genesis.effectiveBalance_capped v (Array.mem_of_getElem? found)
   refine ⟨v, found, stays, ?_, compound, ?_⟩
