@@ -1957,6 +1957,14 @@ theorem Run.exitWithdrawableOrder {first last : ForkedBeaconState preset}
       exact .inl (by omega)
     · exact .inr unq
 
+/-- From genesis, a validator with no assigned exit has no withdrawable epoch, at every fork. -/
+theorem Run.withdrawable_far_of_exit_far {first last : ForkedBeaconState preset}
+    (run : Run config checks first last)
+    (genesis : Genesis (config := config) (checks := checks) first) :
+    ∀ v ∈ last.state.validators.data, v.exitEpoch = FAR_FUTURE_EPOCH →
+      v.withdrawableEpoch = FAR_FUTURE_EPOCH :=
+  fun v member => ((run.activationExitDelay genesis).2.2.2.2.1 v member).1
+
 /-- From genesis, a validator with an assigned exit has reached its activation epoch.
 
 From PQ, the exit may instead be one that PQ assigned outside the exit queue. -/
