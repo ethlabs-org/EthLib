@@ -602,6 +602,64 @@ private theorem record_fold_state {α : Type} {fork : Fork} (source : BalanceSou
     obtain ⟨_, -, after, acted, rfl⟩ := first
     exact ⟨after, acted, ih _ rest⟩
 
+/-- From Gloas at every fork, a full parent settles the payment, runs its requests in order, then
+records the payload.
+
+From PQ the preregistrations and voluntary exits follow the requests of builders, and before PQ
+the PQ registrations do. -/
+private theorem processParentExecutionPayload_full {fork : Fork} {gloas : .glamsterdam ≤ fork}
+    {body : BeaconBlockBody preset fork} {s t : BeaconState preset fork}
+    (ok : processParentExecutionPayload config checks s gloas body = .ok t)
+    (full : ¬(body.signedExecutionPayloadBid gloas).message.parentBlockHash ≠
+      (s.latestExecutionPayloadBid gloas).blockHash) :
+    ∃ settled deposited withdrawn consolidated builderDeposited exited dispatched bits,
+      settleParentPayment s gloas = .ok settled ∧
+      (body.parentExecutionRequests gloas).deposits.data.toList.foldlM
+        (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited ∧
+      (body.parentExecutionRequests gloas).withdrawals.data.toList.foldlM
+        (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
+        .ok withdrawn ∧
+      (body.parentExecutionRequests gloas).consolidations.data.toList.foldlM
+        (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
+        .ok consolidated ∧
+      ((body.parentExecutionRequests gloas).builderDeposits gloas).data.toList.foldlM
+        (processBuilderDepositRequest config checks · gloas ·) consolidated =
+        .ok builderDeposited ∧
+      ((body.parentExecutionRequests gloas).builderExits gloas).data.toList.foldlM
+        (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited ∧
+      (∀ pq : .pq ≤ fork, ∃ preregistered,
+        ((body.parentExecutionRequests gloas).validatorPreregistrations pq).data.foldlM
+          (processValidatorPreregistrationRequest · pq ·) exited = .ok preregistered ∧
+        ((body.parentExecutionRequests gloas).voluntaryExits pq).data.foldlM
+          (processVoluntaryExitRequest config · pq ·) preregistered = .ok dispatched) ∧
+      (¬.pq ≤ fork →
+        processParentPqRegistrations exited (body.parentExecutionRequests gloas) =
+          .ok dispatched) ∧
+      writeCircular (dispatched.executionPayloadAvailability gloas).bits
+        s.latestBlockHeader.slot true = .ok bits ∧
+      t = { dispatched with
+        executionPayloadAvailability := fun _ => ⟨bits⟩
+        latestBlockHash := fun _ => (s.latestExecutionPayloadBid gloas).blockHash } := by
+  unfold processParentExecutionPayload at ok
+  dsimp only at ok
+  rw [if_neg full] at ok
+  simp only [bind_ok_iff, ensure_ok_iff] at ok
+  obtain ⟨_, -, -, -, applied⟩ := ok
+  obtain ⟨settled, requested, bits, paid, ran, written, rfl⟩ :=
+    applyParentExecutionPayload_writes applied
+  unfold processParentRequests at ran
+  simp only [bind_ok_iff] at ran
+  obtain ⟨deposited, depositsOk, withdrawn, withdrawalsOk, consolidated, consolidationsOk,
+    builderDeposited, buildersOk, exited, exitsOk, tail⟩ := ran
+  simp only [← Array.foldlM_toList] at depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
+  refine ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, requested, bits,
+    paid, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, fun pq => ?_,
+    fun before => ?_, written, rfl⟩
+  · simp only [pq, ↓reduceDIte, bind_ok_iff, pure, Except.pure] at tail
+    obtain ⟨preregistered, preregisteredOk, exitedOk⟩ := tail
+    exact ⟨preregistered, preregisteredOk, exitedOk⟩
+  · simpa only [before, ↓reduceDIte] using tail
+
 /-- From Gloas, the replay of a parent payload ends at the state after the real step. -/
 theorem parentBalanceReplay_parent {fork : Fork} {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork} {pre post : BalanceReplay preset fork}
@@ -616,10 +674,9 @@ theorem parentBalanceReplay_parent {fork : Fork} {gloas : .glamsterdam ≤ fork}
     rfl
   -- A full parent: the stages are the pieces of the real step.
   rename_i full
-  obtain ⟨empty, -, -⟩ | ⟨-, settled, deposited, withdrawn, consolidated, builderDeposited,
-    exited, _, _, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk,
-    registeredOk, bitsOk, rfl⟩ := processParentExecutionPayload_ok parentedOk
-  · exact absurd empty full
+  obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, dispatched, bits,
+    settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, pqOk, hezeOk,
+    bitsOk, rfl⟩ := processParentExecutionPayload_full parentedOk full
   obtain ⟨carried, carriedOk, rest⟩ := bind_ok_iff.mp ok
   obtain ⟨recorded, recordedOk, last⟩ := bind_ok_iff.mp rest
   simp only [carryBalance, settledOk, depositsOk, withdrawalsOk, bind, Except.bind, pure,
@@ -627,10 +684,17 @@ theorem parentBalanceReplay_parent {fork : Fork} {gloas : .glamsterdam ≤ fork}
   subst carriedOk
   have folded := record_fold_state _ _ _ _ _ _ recordedOk
   rw [consolidationsOk, Except.ok.injEq] at folded
-  simp only [carryBalance, ← folded, buildersOk, exitsOk, registeredOk, liftAccessor, bitsOk, Except.mapError,
-    bind, Except.bind, pure, Except.pure, Except.ok.injEq] at last
-  subst last
-  rfl
+  have bitsLift := liftAccessor_ok.mpr bitsOk
+  by_cases pq : .pq ≤ fork
+  · obtain ⟨preregistered, preregisteredOk, exitedOk⟩ := pqOk pq
+    simp only [carryBalance, ← folded, buildersOk, exitsOk, pq, ↓reduceDIte, preregisteredOk,
+      exitedOk, bitsLift, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at last
+    subst last
+    rfl
+  · simp only [carryBalance, ← folded, buildersOk, exitsOk, pq, ↓reduceDIte, hezeOk pq, bitsLift,
+      bind, Except.bind, pure, Except.pure, Except.ok.injEq] at last
+    subst last
+    rfl
 
 /-- From Gloas, a parent payload that the step accepts has a replay from any recorded events. -/
 theorem parentBalanceReplay_result {fork : Fork} {gloas : .glamsterdam ≤ fork}
@@ -639,12 +703,24 @@ theorem parentBalanceReplay_result {fork : Fork} {gloas : .glamsterdam ≤ fork}
     (prior : List (BalanceEvent preset)) :
     ∃ events, parentBalanceReplay (config := config) (checks := checks) gloas body (s, prior) =
       .ok (t, events) := by
-  obtain ⟨empty, -, rfl⟩ | ⟨full, settled, deposited, withdrawn, consolidated, builderDeposited,
-    exited, _, _, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk,
-    registeredOk, bitsOk, tEq⟩ := processParentExecutionPayload_ok ok
-  · refine ⟨prior, ?_⟩
+  by_cases full : ¬(body.signedExecutionPayloadBid gloas).message.parentBlockHash ≠
+      (s.latestExecutionPayloadBid gloas).blockHash
+  rotate_left
+  · -- An empty parent keeps the state, and the replay records nothing.
+    have empty := not_not.mp full
+    have same : t = s := by
+      unfold processParentExecutionPayload at ok
+      simp only [empty, ne_eq, not_false_eq_true, ↓reduceIte, bind_ok_iff, pure, Except.pure,
+        Except.ok.injEq] at ok
+      obtain ⟨_, -, rfl⟩ := ok
+      rfl
+    subst same
+    refine ⟨prior, ?_⟩
     simp only [parentBalanceReplay, ok, bind, Except.bind, empty, ne_eq, not_false_eq_true,
       ↓reduceIte, pure, Except.pure]
+  obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, dispatched, bits,
+    settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, pqOk, hezeOk,
+    bitsOk, tEq⟩ := processParentExecutionPayload_full ok full
   -- A full parent: each consolidation request records a limit that is always computed.
   obtain ⟨recorded, recordedOk⟩ := replay_fold_result
     (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·)
@@ -657,9 +733,15 @@ theorem parentBalanceReplay_result {fork : Fork} {gloas : .glamsterdam ≤ fork}
     _ withdrawn consolidated consolidationsOk prior
   refine ⟨recorded, ?_⟩
   simp only [pure, Except.pure] at recordedOk
-  simp only [parentBalanceReplay, ok, full, ne_eq, not_true_eq_false, ↓reduceIte, carryBalance,
-    settledOk, depositsOk, withdrawalsOk, recordedOk, buildersOk, exitsOk, registeredOk, liftAccessor, bitsOk,
-    Except.mapError, tEq, bind, Except.bind, pure, Except.pure]
+  have bitsLift := liftAccessor_ok.mpr bitsOk
+  by_cases pq : .pq ≤ fork
+  · obtain ⟨preregistered, preregisteredOk, exitedOk⟩ := pqOk pq
+    simp only [parentBalanceReplay, ok, full, ne_eq, not_true_eq_false, ↓reduceIte, carryBalance,
+      settledOk, depositsOk, withdrawalsOk, recordedOk, buildersOk, exitsOk, pq, ↓reduceDIte,
+      preregisteredOk, exitedOk, bitsLift, tEq, bind, Except.bind, pure, Except.pure]
+  · simp only [parentBalanceReplay, ok, full, ne_eq, not_true_eq_false, ↓reduceIte, carryBalance,
+      settledOk, depositsOk, withdrawalsOk, recordedOk, buildersOk, exitsOk, pq, ↓reduceDIte,
+      hezeOk pq, bitsLift, tEq, bind, Except.bind, pure, Except.pure]
 
 /-- From Gloas, the replay of a parent payload adds only events of the excess source. -/
 theorem parentBalanceReplay_sources {fork : Fork} {gloas : .glamsterdam ≤ fork}
@@ -850,26 +932,33 @@ private theorem proposerLimits_result {fork : Fork} {s t : BeaconState preset fo
   simp only [List.mem_singleton] at member
   exact member ▸ ⟨run.proposer, run.proposerOk⟩
 
+/-- Each index that the steps of an attester slashing visit names a validator of their input. -/
+private theorem foldlM_slashIfSlashable_found {fork : Fork} :
+    ∀ {indices : List ValidatorIndex} {step after : BeaconState preset fork × Bool},
+      indices.foldlM (slashIfSlashable config) step = .ok after →
+      ∀ i ∈ indices, ∃ v, getValidator step.1 i = .ok v
+  | [], _, _, _, _, member => nomatch member
+  | first :: rest, ⟨state, slashedAny⟩, _, ok, i, member => by
+    simp only [List.foldlM_cons, bind_ok_iff] at ok
+    obtain ⟨middle, firstOk, restOk⟩ := ok
+    obtain ⟨run, rfl⟩ := slashIfSlashable_steps firstOk
+    rcases List.mem_cons.mp member with rfl | later
+    · exact ⟨_, run.validatorOk⟩
+    · -- The step keeps the size of the registry, so a later index is in range before it.
+      obtain ⟨v, found⟩ := foldlM_slashIfSlashable_found restOk i later
+      have sizes := (slashIfSlashable_ok firstOk).1.1
+      rw [getValidator_eq_ok_iff] at found
+      have inside := (Array.getElem?_eq_some_iff.mp found).1
+      exact ⟨_, getValidator_eq_ok_iff.mpr
+        (Array.getElem?_eq_getElem (Nat.lt_of_lt_of_eq inside sizes))⟩
+
+/-- At every fork, the steps of a valid attester slashing read each validator they name. -/
 private theorem attesterLimits_result {fork : Fork} {s t : BeaconState preset fork}
     {sl : AttesterSlashing preset fork}
     (ok : processAttesterSlashing config checks s sl = .ok t) :
-    ∃ limit, slashingLimits (slashingIndices sl) s = .ok limit := by
-  obtain ⟨_, first, _⟩ := processAttesterSlashing_checks ok
-  obtain ⟨_, _, _, pubkeys, _⟩ := isValidIndexedAttestation_signature first
-  apply slashingLimits_result
-  intro i member
-  rw [slashingIndices, mem_sortedSet, List.mem_filter, decide_eq_true_iff] at member
-  rw [Array.mapM_eq_mapM_toList] at pubkeys
-  change (do
-    let keys ← sl.attestation1.attestingIndices.data.toList.mapM
-      (fun index => do return (← liftAccessor (getValidator s index)).pubkey)
-    pure keys.toArray) = .ok _ at pubkeys
-  rw [bind_ok_iff] at pubkeys
-  obtain ⟨keys, mapped, _⟩ := pubkeys
-  obtain ⟨key, computed⟩ := mapM_ok_of_mem mapped i (by simpa using member.1)
-  simp only [bind_ok_iff, liftAccessor_ok] at computed
-  obtain ⟨v, found, _⟩ := computed
-  exact ⟨v, found⟩
+    ∃ limit, slashingLimits (slashingIndices sl) s = .ok limit :=
+  slashingLimits_result s _
+    (foldlM_slashIfSlashable_found (foldlM_slashIfSlashable_of_processAttesterSlashing ok))
 
 private theorem attestationCredit_result {fork : Fork} {s t : BeaconState preset fork}
     {att : Attestation preset fork} {parent : Slot}
@@ -1057,7 +1146,9 @@ theorem blockBalanceReplay_result {fork : Fork} (s t : BeaconState preset fork)
         (Except.ok (t, events) : Except TransitionError _) := by
     split at syncOk <;> rename_i h
     · simp only [h, ↓reduceDIte]
-      exact recordBalance_result syncOk (syncAggregateLimits_result syncOk) _ _
+      exact recordBalance_result
+        (action := (processSyncAggregate config checks · h (block.body.syncAggregate h))) syncOk
+        (syncAggregateLimits_result syncOk) _ _
     · simp only [pure, Except.pure, Except.ok.injEq] at syncOk
       exact ⟨requestEvents, by simp only [h, ↓reduceDIte, syncOk]; rfl⟩
   obtain ⟨events, synced⟩ := syncedReplay
@@ -1161,12 +1252,6 @@ theorem gloasBlockBalanceReplay_result {fork : Fork} (s t : BeaconState preset f
   have headerOk := run.headedOk
   have executionOk := run.executedOk bellatrix
   have randaoOk := run.revealedOk
-  simp only [altair, ↓reduceDIte] at syncOk
-  simp only [processOperations, gloas, ↓reduceDIte, processOperationsGloas, bind_ok_iff,
-    ← Array.foldlM_toList] at operationsOk
-  obtain ⟨_, -, _, -, _, -, _, -, _, -, _, -, _, -, proposed, proposedOk, attestedSlashes,
-    attestedSlashesOk, attested, attestedOk, exited, exitedOk, changed, changedOk,
-    payloadOk⟩ := operationsOk
   -- The payload of the parent records a limit for each consolidation request it carries.
   obtain ⟨paidEvents, paidReplay⟩ := parentBalanceReplay_result (config := config)
     (checks := checks) paidOk []
@@ -1191,50 +1276,98 @@ theorem gloasBlockBalanceReplay_result {fork : Fork} (s t : BeaconState preset f
     · rename_i heze
       rw [show run.result = run.revealed from run.votedSkipped (Nat.le_of_not_lt heze)]
       rfl
-  obtain ⟨proposedEvents, proposedReplay⟩ := replay_fold_result
-    (processProposerSlashing config checks)
-    (fun pre sl => recordBalance .slashings
-      (slashingLimits [sl.signedHeader1.message.proposerIndex])
-      (processProposerSlashing config checks · sl) pre)
-    (fun _ _ _ step events => recordBalance_result step (proposerLimits_result step) _ events)
-    _ run.result proposed proposedOk executionEvents
-  obtain ⟨slashedEvents, slashedReplay⟩ := replay_fold_result
-    (processAttesterSlashing config checks)
-    (fun pre sl => recordBalance .slashings (slashingLimits (slashingIndices sl))
-      (processAttesterSlashing config checks · sl) pre)
-    (fun _ _ _ step events => recordBalance_result step (attesterLimits_result step) _ events)
-    _ proposed attestedSlashes attestedSlashesOk proposedEvents
-  obtain ⟨attestedEvents, attestedReplay⟩ := replay_fold_result
-    (processAttestation config checks · s.latestBlockHeader.slot ·)
-    (fun pre att => recordBalance .rewards (fun site => do
-      return (← attestationCredit config site att s.latestBlockHeader.slot, 0))
-      (processAttestation config checks · s.latestBlockHeader.slot att) pre)
-    (fun site att result step events => recordBalance_result step (by
-      obtain ⟨credit, computed⟩ := attestationCredit_result step
-      exact ⟨(credit, 0), by rw [computed]; rfl⟩) _ events)
-    _ attestedSlashes attested attestedOk slashedEvents
-  have exitReplay := carryBalance_result
-    (action := fun site => block.body.voluntaryExits.data.foldlM
-      (processVoluntaryExit config checks) site)
-    (by simpa only [← Array.foldlM_toList] using exitedOk) attestedEvents
-  -- From Capella the changes of credentials are one fold over the block.
-  have changeReplay := carryBalance_result
-    (action := (processBlsToExecutionChanges config checks · block.body))
-    (by simpa only [processBlsToExecutionChanges, capella, ↓reduceDIte,
-      ← Array.foldlM_toList] using changedOk) attestedEvents
-  have payloadReplay := carryBalance_result
-    (action := fun site => (block.body.payloadAttestations gloas).data.foldlM
-      (processPayloadAttestation config checks · gloas ·) site)
-    (by simpa only [← Array.foldlM_toList] using payloadOk) attestedEvents
-  obtain ⟨events, synced⟩ := recordBalance_result
-    (action := (processSyncAggregate config checks · altair (block.body.syncAggregate altair)))
-    syncOk (syncAggregateLimits_result syncOk)
-    .sync attestedEvents
-  refine ⟨events, ?_⟩
-  simp only [bind, Except.bind] at executionReplay attestedReplay
-  simp only [gloasBlockBalanceReplay, paidReplay, headerReplay, executionReplay, randaoReplay,
-    eth1Replay, proposedReplay, slashedReplay, attestedReplay, exitReplay, changeReplay,
-    payloadReplay, synced, bind, Except.bind]
+  simp only [processOperations, gloas, ↓reduceDIte, processOperationsGloas] at operationsOk
+  -- Before PQ the operations end with the exits, changes and payload attestations, and the sync
+  -- aggregate follows; from PQ the attestations end the block.
+  by_cases before : fork < .pq
+  · have notPq : ¬.pq ≤ fork := Nat.not_le_of_lt before
+    have during : .altair ≤ fork ∧ fork < .pq := ⟨altair, before⟩
+    simp only [during] at syncOk
+    simp only [notPq, before, ↓reduceIte, ↓reduceDIte, bind_ok_iff, ← Array.foldlM_toList]
+      at operationsOk
+    obtain ⟨_, -, _, -, _, -, _, -, _, -, _, -, _, -, proposed, proposedOk, attestedSlashes,
+      attestedSlashesOk, attested, attestedOk, exited, exitedOk, changed, changedOk,
+      payloadOk⟩ := operationsOk
+    obtain ⟨proposedEvents, proposedReplay⟩ := replay_fold_result
+      (processProposerSlashing config checks)
+      (fun pre sl => recordBalance .slashings
+        (slashingLimits [sl.signedHeader1.message.proposerIndex])
+        (processProposerSlashing config checks · sl) pre)
+      (fun _ _ _ step events => recordBalance_result step (proposerLimits_result step) _ events)
+      _ run.result proposed proposedOk executionEvents
+    obtain ⟨slashedEvents, slashedReplay⟩ := replay_fold_result
+      (processAttesterSlashing config checks)
+      (fun pre sl => recordBalance .slashings (slashingLimits (slashingIndices sl))
+        (processAttesterSlashing config checks · sl) pre)
+      (fun _ _ _ step events => recordBalance_result step (attesterLimits_result step) _ events)
+      _ proposed attestedSlashes attestedSlashesOk proposedEvents
+    obtain ⟨attestedEvents, attestedReplay⟩ := replay_fold_result
+      (processAttestation config checks · s.latestBlockHeader.slot ·)
+      (fun pre att => recordBalance .rewards (fun site => do
+        return (← attestationCredit config site att s.latestBlockHeader.slot, 0))
+        (processAttestation config checks · s.latestBlockHeader.slot att) pre)
+      (fun site att result step events => recordBalance_result step (by
+        obtain ⟨credit, computed⟩ := attestationCredit_result step
+        exact ⟨(credit, 0), by rw [computed]; rfl⟩) _ events)
+      _ attestedSlashes attested attestedOk slashedEvents
+    have exitReplay := carryBalance_result
+      (action := fun site => (block.body.voluntaryExits before).data.foldlM
+        (processVoluntaryExit config checks) site)
+      (by simpa only [← Array.foldlM_toList] using exitedOk) attestedEvents
+    -- From Capella the changes of credentials are one fold over the block.
+    have changeReplay := carryBalance_result
+      (action := (processBlsToExecutionChanges config checks · block.body))
+      (by simpa only [processBlsToExecutionChanges, capella, before, and_self, ↓reduceDIte,
+        ← Array.foldlM_toList] using changedOk) attestedEvents
+    have payloadReplay := carryBalance_result
+      (action := fun site => (block.body.payloadAttestations ⟨gloas, before⟩).data.foldlM
+        (processPayloadAttestation config checks · gloas ·) site)
+      (by simpa only [← Array.foldlM_toList] using payloadOk) attestedEvents
+    obtain ⟨events, synced⟩ := recordBalance_result
+      (action := (processSyncAggregate config checks · during (block.body.syncAggregate during)))
+      syncOk (syncAggregateLimits_result syncOk)
+      .sync attestedEvents
+    refine ⟨events, ?_⟩
+    simp only [bind, Except.bind] at executionReplay attestedReplay
+    simp only [gloasBlockBalanceReplay, paidReplay, headerReplay, executionReplay, randaoReplay,
+      eth1Replay, proposedReplay, slashedReplay, attestedReplay, before, ↓reduceDIte, exitReplay,
+      changeReplay, payloadReplay, synced, bind, Except.bind]
+  · have pq : .pq ≤ fork := Nat.le_of_not_lt before
+    have notDuring : ¬(.altair ≤ fork ∧ fork < .pq) := fun h => before h.2
+    simp only [notDuring, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at syncOk
+    subst syncOk
+    simp only [pq, before, ↓reduceIte, ↓reduceDIte, bind_ok_iff, ← Array.foldlM_toList, pure,
+      Except.pure] at operationsOk
+    obtain ⟨_, -, _, -, _, -, _, -, _, -, proposed, proposedOk, attestedSlashes,
+      attestedSlashesOk, attested, attestedOk, done⟩ := operationsOk
+    cases done
+    obtain ⟨proposedEvents, proposedReplay⟩ := replay_fold_result
+      (processProposerSlashing config checks)
+      (fun pre sl => recordBalance .slashings
+        (slashingLimits [sl.signedHeader1.message.proposerIndex])
+        (processProposerSlashing config checks · sl) pre)
+      (fun _ _ _ step events => recordBalance_result step (proposerLimits_result step) _ events)
+      _ run.result proposed proposedOk executionEvents
+    obtain ⟨slashedEvents, slashedReplay⟩ := replay_fold_result
+      (processAttesterSlashing config checks)
+      (fun pre sl => recordBalance .slashings (slashingLimits (slashingIndices sl))
+        (processAttesterSlashing config checks · sl) pre)
+      (fun _ _ _ step events => recordBalance_result step (attesterLimits_result step) _ events)
+      _ proposed attestedSlashes attestedSlashesOk proposedEvents
+    obtain ⟨attestedEvents, attestedReplay⟩ := replay_fold_result
+      (processAttestation config checks · s.latestBlockHeader.slot ·)
+      (fun pre att => recordBalance .rewards (fun site => do
+        return (← attestationCredit config site att s.latestBlockHeader.slot, 0))
+        (processAttestation config checks · s.latestBlockHeader.slot att) pre)
+      (fun site att result step events => recordBalance_result step (by
+        obtain ⟨credit, computed⟩ := attestationCredit_result step
+        exact ⟨(credit, 0), by rw [computed]; rfl⟩) _ events)
+      _ attestedSlashes operated attestedOk slashedEvents
+    refine ⟨attestedEvents, ?_⟩
+    simp only [bind, Except.bind, pure, Except.pure] at executionReplay attestedReplay eth1Replay
+    simp only [gloasBlockBalanceReplay, paidReplay, headerReplay, executionReplay, randaoReplay,
+      eth1Replay, proposedReplay, slashedReplay, attestedReplay, before, ↓reduceDIte, bind,
+      Except.bind, pure, Except.pure]
 
 /-- From Gloas, the events of a block step are those of the Gloas replay.
 
