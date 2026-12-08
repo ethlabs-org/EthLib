@@ -2,6 +2,9 @@ module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDrift
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalReads
+import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.Indicators
+import EthLib.Consensus.Proofs.Transition.Chain
+import EthLib.Consensus.Proofs.Transition.RunKept
 import EthLib.Consensus.Proofs.Transition.SlashedFlags
 import EthLib.Consensus.Proofs.Transition.SlashedPersistence
 
@@ -30,16 +33,31 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
   {e : Execution (honestForkChoice config checks sources anchorState anchorBlock assignment
     genesisTimeMs) J}
 
-/-- The effective balance at a position, when it holds a validator active in the state's epoch. -/
-def activeBalanceAt (state : BeaconState preset fork) (index : ℕ) : ℕ :=
-  if isActiveAt state (getCurrentEpoch state) index then balanceAt state index else 0
+/-- Whether the validator at a position is in the attesting set of an epoch.
+
+Before PQ it is active. From PQ the position must name an index, which attests. -/
+def attestingAtPosition (state : BeaconState preset fork) (epoch : Epoch) (index : ℕ)
+    (validator : Validator) : Bool :=
+  if .pq ≤ fork then
+    decide (index < 2 ^ 64) && isAttestingAtFork state index.toUInt64 validator epoch
+  else isActiveValidator validator epoch
+
+/-- The effective balance at a position, when it holds a validator of the attesting set in the
+state's epoch.
+
+Before PQ that is an active validator. From PQ the position must also name an index. -/
+def attestingBalanceAt (state : BeaconState preset fork) (index : ℕ) : ℕ :=
+  if (state.validators.data[index]?).any
+      (attestingAtPosition state (getCurrentEpoch state) index) then
+    balanceAt state index
+  else 0
 
 /-- The active stake that a later state gains over an earlier one, position by position.
 
 A position counts its rise only: a fall elsewhere does not offset it. -/
 def activeRise (before after : BeaconState preset fork) : ℕ :=
   ∑ i ∈ Finset.range after.validators.data.size,
-    (activeBalanceAt after i - activeBalanceAt before i)
+    (attestingBalanceAt after i - attestingBalanceAt before i)
 
 /-- The effective balance of a validator unslashed and active in the state's epoch. -/
 def unslashedActiveBalanceAt (state : BeaconState preset fork) (v : ValidatorIndex) : ℕ :=
@@ -76,32 +94,54 @@ private theorem stake_toNat_eq_sum (g : ℕ → ℕ) (indices : List ValidatorIn
   rw [Finset.sum_image fun a _ b _ same => UInt64.toNat_inj.mp same]
   rfl
 
+/-- At the position of an index, the attesting test reads the index. -/
+private theorem attestingAtPosition_index (state : BeaconState preset fork) (epoch : Epoch)
+    (v : ValidatorIndex) (validator : Validator) :
+    attestingAtPosition state epoch v.toNat validator =
+      isAttestingAtFork state v validator epoch := by
+  unfold attestingAtPosition
+  by_cases pq : Fork.pq ≤ fork
+  · simp [pq, v.toNat_lt]
+  · simp [pq, isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)]
+
+/-- At the position of an index, the attesting balance reads the index. -/
+private theorem attestingBalanceAt_index (state : BeaconState preset fork) (v : ValidatorIndex) :
+    attestingBalanceAt state v.toNat =
+      if (state.validators.data[v.toNat]?).any
+          (isAttestingAtFork state v · (getCurrentEpoch state)) then
+        balanceAt state v.toNat
+      else 0 := by
+  unfold attestingBalanceAt
+  rw [show attestingAtPosition state (getCurrentEpoch state) v.toNat =
+      (isAttestingAtFork state v · (getCurrentEpoch state)) from
+    funext (attestingAtPosition_index state _ v)]
+
 /-- The active balance is zero at a position outside the registry. -/
-private theorem activeBalanceAt_of_le (state : BeaconState preset fork) {i : ℕ}
-    (out : state.validators.data.size ≤ i) : activeBalanceAt state i = 0 := by
+private theorem attestingBalanceAt_of_le (state : BeaconState preset fork) {i : ℕ}
+    (out : state.validators.data.size ≤ i) : attestingBalanceAt state i = 0 := by
   have : state.validators.data[i]? = none := Array.getElem?_eq_none out
-  simp [activeBalanceAt, isActiveAt, this]
+  simp [attestingBalanceAt, this]
 
 /-- A rise outside the registry of the later state is zero. -/
-private theorem sub_activeBalanceAt_of_le (before after : BeaconState preset fork) {i : ℕ}
+private theorem sub_attestingBalanceAt_of_le (before after : BeaconState preset fork) {i : ℕ}
     (out : after.validators.data.size ≤ i) :
-    activeBalanceAt after i - activeBalanceAt before i = 0 := by
-  rw [activeBalanceAt_of_le after out, Nat.zero_sub]
+    attestingBalanceAt after i - attestingBalanceAt before i = 0 := by
+  rw [attestingBalanceAt_of_le after out, Nat.zero_sub]
 
 /-- The active stake over a set of positions is at most the earlier one plus the rise. -/
-private theorem sum_activeBalanceAt_le (before after : BeaconState preset fork) (S : Finset ℕ) :
-    ∑ i ∈ S, activeBalanceAt after i ≤
-      ∑ i ∈ S, activeBalanceAt before i + activeRise before after := by
-  have step : ∑ i ∈ S, activeBalanceAt after i ≤
-      ∑ i ∈ S, activeBalanceAt before i +
-        ∑ i ∈ S, (activeBalanceAt after i - activeBalanceAt before i) := by
+private theorem sum_attestingBalanceAt_le (before after : BeaconState preset fork) (S : Finset ℕ) :
+    ∑ i ∈ S, attestingBalanceAt after i ≤
+      ∑ i ∈ S, attestingBalanceAt before i + activeRise before after := by
+  have step : ∑ i ∈ S, attestingBalanceAt after i ≤
+      ∑ i ∈ S, attestingBalanceAt before i +
+        ∑ i ∈ S, (attestingBalanceAt after i - attestingBalanceAt before i) := by
     rw [← Finset.sum_add_distrib]
     exact Finset.sum_le_sum fun i _ => by omega
   refine step.trans (Nat.add_le_add_left ?_ _)
   exact Finset.sum_le_sum_of_ne_zero fun i _ ne => by
     simp only [Finset.mem_range]
     by_contra out
-    exact ne (sub_activeBalanceAt_of_le before after (by omega))
+    exact ne (sub_attestingBalanceAt_of_le before after (by omega))
 
 namespace Store
 
@@ -113,7 +153,7 @@ private theorem weight_of_covered {head : Root} {state : BeaconState preset fork
     (covered : isFullValidatorSetCovered preset first finish = .ok true)
     (weightOk : store.computeCommitteeWeightBetweenSlots head state first finish = .ok weight) :
     weight.toNat = max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-      (∑ i ∈ Finset.range state.validators.data.size, activeBalanceAt state i) := by
+      (∑ i ∈ Finset.range state.validators.data.size, attestingBalanceAt state i) := by
   rw [EthLib.Consensus.Store.computeCommitteeWeightBetweenSlots_of_covered covered,
     mapError_ok_iff] at weightOk
   unfold getTotalActiveBalance at weightOk
@@ -122,23 +162,36 @@ private theorem weight_of_covered {head : Root} {state : BeaconState preset fork
   rw [value, stake_toNat_eq_sum]
   congr 1
   have same : (Finset.range state.validators.data.size).filter
-      (fun i => isActiveAt state (getCurrentEpoch state) i = true) =
+      (fun i => (state.validators.data[i]?).any
+        (attestingAtPosition state (getCurrentEpoch state) i) = true) =
         indices.toFinset.image (·.toNat) := by
     ext i
     simp only [Finset.mem_filter, Finset.mem_range, Finset.mem_image, List.mem_toFinset]
     constructor
-    · rintro ⟨inside, active⟩
-      obtain ⟨validator, found, isActive⟩ := isActiveAt_eq_true_iff.mp active
-      have fits := lt_of_getActiveValidatorIndicesChecked_ok checked found isActive
-      have fits' : i.toUInt64.toNat = i := by
-        rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' fits]
-      exact ⟨i.toUInt64, (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mpr
-        ⟨validator, by rw [fits']; exact found, isActive⟩, fits'⟩
+    · rintro ⟨-, attesting⟩
+      cases found : state.validators.data[i]? with
+      | none => simp [found] at attesting
+      | some validator =>
+        simp only [found, Option.any_some] at attesting
+        -- The position fits 64 bits: from PQ the test asks it, before PQ the checked read does.
+        have fits : i < 2 ^ 64 := by
+          by_cases pq : Fork.pq ≤ fork
+          · simp only [attestingAtPosition, pq, ↓reduceIte, Bool.and_eq_true,
+              decide_eq_true_eq] at attesting
+            exact attesting.1
+          · exact lt_of_getActiveValidatorIndicesChecked_ok (Nat.lt_of_not_le pq) checked found
+              (by simpa [attestingAtPosition, pq, isActiveValidatorAtFork] using attesting)
+        have fits' : i.toUInt64.toNat = i := by
+          rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' fits]
+        refine ⟨i.toUInt64, (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mpr
+          ⟨validator, by rw [fits']; exact found, ?_⟩, fits'⟩
+        rw [← attestingAtPosition_index, fits']
+        exact attesting
     · rintro ⟨v, member, rfl⟩
-      obtain ⟨validator, found, isActive⟩ :=
+      obtain ⟨validator, found, attesting⟩ :=
         (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mp member
       exact ⟨(Array.getElem?_eq_some_iff.mp found).1,
-        isActiveAt_eq_true_iff.mpr ⟨validator, found, isActive⟩⟩
+        by simp [found, attestingAtPosition_index, attesting]⟩
   rw [← same, Finset.sum_filter]
   rfl
 
@@ -149,7 +202,7 @@ private theorem weight_of_partial {head : Root} {state : BeaconState preset fork
     (weightOk : store.computeCommitteeWeightBetweenSlots head state first finish = .ok weight) :
     ∃ participants, store.getCommitteesBetweenSlots head first finish = .ok participants ∧
       weight.toNat = max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-        (∑ i ∈ participants.toList.toFinset.image (·.toNat), activeBalanceAt state i) := by
+        (∑ i ∈ participants.toList.toFinset.image (·.toNat), attestingBalanceAt state i) := by
   have notGt : ¬first > finish := empty
   simp only [EthLib.Consensus.Store.computeCommitteeWeightBetweenSlots, bind_ok_iff, pure,
     Except.pure, Except.ok.injEq] at weightOk
@@ -158,40 +211,41 @@ private theorem weight_of_partial {head : Root} {state : BeaconState preset fork
     bind_ok_iff] at weightOk
   obtain ⟨covered, coveredOk, weightOk⟩ := weightOk
   cases covered
-  · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok_iff, mapError_ok_iff] at weightOk
-    obtain ⟨found, foundOk, active, activeOk, total, totalOk, final⟩ := weightOk
+  · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok_iff, mapError_ok_iff,
+      EthLib.Consensus.committeeWeightOf] at weightOk
+    obtain ⟨found, foundOk, total, ⟨active, activeOk, totalOk⟩, final⟩ := weightOk
     simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at final
     obtain ⟨rfl, -⟩ := final
     refine ⟨found, foundOk, ?_⟩
     obtain ⟨-, -, value⟩ := getTotalBalance_ok_iff_stake.mp totalOk
     rw [value, stake_toNat_eq_sum]
     congr 1
+    -- The store's filter keeps the members in the attesting set of the source's epoch.
     have same : found.toList.toFinset.filter
-        (fun v => isActiveAt state (getCurrentEpoch state) v.toNat = true) =
+        (fun v => (state.validators.data[v.toNat]?).any
+          (isAttestingAtFork state v · (getCurrentEpoch state)) = true) =
           active.toFinset := by
       ext v
       simp only [Finset.mem_filter, List.mem_toFinset]
       constructor
-      · rintro ⟨member, isActive⟩
-        obtain ⟨validator, found', active'⟩ := isActiveAt_eq_true_iff.mp isActive
-        refine mem_filterM_ok_of_test activeOk member ?_
-        simp [validatorAt, getValidator, Except.mapError, found', active', bind, Except.bind,
-          pure, Except.pure]
+      · rintro ⟨member, attesting⟩
+        cases found' : state.validators.data[v.toNat]? with
+        | none => simp [found'] at attesting
+        | some validator =>
+          simp only [found', Option.any_some] at attesting
+          exact mem_filterM_ok_of_test activeOk member
+            (EthLib.Consensus.Store.attestsIn_of_attesting found' attesting)
       · intro member
         refine ⟨mem_of_filterM_ok activeOk member, ?_⟩
-        have passes := passes_of_mem_filterM_ok activeOk member
-        cases found' : state.validators.data[v.toNat]? with
-        | none => simp [validatorAt, getValidator, Except.mapError, found', bind,
-            Except.bind] at passes
-        | some validator =>
-          refine isActiveAt_eq_true_iff.mpr ⟨validator, found', ?_⟩
-          simpa [validatorAt, getValidator, Except.mapError, found', bind, Except.bind, pure,
-            Except.pure] using passes
+        obtain ⟨validator, found', attesting⟩ :=
+          EthLib.Consensus.Store.exists_attesting_of_attestsIn
+            (passes_of_mem_filterM_ok activeOk member)
+        simp [found', attesting]
     have inj : ∀ a b : ValidatorIndex, a.toNat = b.toNat → a = b := fun a b same =>
       UInt64.toNat_inj.mp same
     rw [Finset.sum_image fun a _ b _ => inj a b, Finset.sum_image fun a _ b _ => inj a b,
       ← same, Finset.sum_filter]
-    rfl
+    exact Finset.sum_congr rfl fun v _ => (attestingBalanceAt_index state v).symm
   · exact absurd coveredOk whole
 
 /-- A window weighs at most its weight from another source of balances plus the active rise.
@@ -210,19 +264,19 @@ theorem computeCommitteeWeightBetweenSlots_le_add_activeRise {head : Root}
     simp
   by_cases whole : isFullValidatorSetCovered preset first finish = .ok true
   · rw [weight_of_covered whole afterOk, weight_of_covered whole beforeOk]
-    have rise := sum_activeBalanceAt_le before after (Finset.range after.validators.data.size)
-    have shrink : ∑ i ∈ Finset.range after.validators.data.size, activeBalanceAt before i ≤
-        ∑ i ∈ Finset.range before.validators.data.size, activeBalanceAt before i :=
+    have rise := sum_attestingBalanceAt_le before after (Finset.range after.validators.data.size)
+    have shrink : ∑ i ∈ Finset.range after.validators.data.size, attestingBalanceAt before i ≤
+        ∑ i ∈ Finset.range before.validators.data.size, attestingBalanceAt before i :=
       Finset.sum_le_sum_of_ne_zero fun i _ ne => by
         simp only [Finset.mem_range]
         by_contra out
-        exact ne (activeBalanceAt_of_le before (by omega))
+        exact ne (attestingBalanceAt_of_le before (by omega))
     omega
   obtain ⟨participants, found, afterEq⟩ := weight_of_partial empty whole afterOk
   obtain ⟨participants', found', beforeEq⟩ := weight_of_partial empty whole beforeOk
   obtain rfl : participants' = participants := Except.ok.inj (found'.symm.trans found)
   rw [afterEq, beforeEq]
-  have rise := sum_activeBalanceAt_le before after
+  have rise := sum_attestingBalanceAt_le before after
     (Finset.image (·.toNat) participants'.toList.toFinset)
   omega
 
@@ -353,26 +407,26 @@ private theorem unslashedStake_le_add_activeRise {before after : BeaconState pre
   set U := ((unslashedActiveBalances after).map (·.1)).toFinset
   -- Each validator of the later set weighs its earlier unslashed balance plus its rise.
   have pointwise : ∀ v ∈ U, balanceAt after v.toNat ≤ unslashedActiveBalanceAt before v +
-      (activeBalanceAt after v.toNat - activeBalanceAt before v.toNat) := by
+      (attestingBalanceAt after v.toNat - attestingBalanceAt before v.toNat) := by
     intro v member
     obtain ⟨w, found, active, clean⟩ :=
       (mem_unslashedActiveBalances_iff withinAfter).mp (List.mem_toFinset.mp member)
-    have now : activeBalanceAt after v.toNat = balanceAt after v.toNat := by
-      simp [activeBalanceAt, isActiveAt, found, active]
+    have now : attestingBalanceAt after v.toNat = balanceAt after v.toNat := by
+      simp [attestingBalanceAt_index, found, active]
     by_cases earlier : v ∈ ((unslashedActiveBalances before).map (·.1)).toFinset
     · obtain ⟨a, foundA, activeA, -⟩ :=
         (mem_unslashedActiveBalances_iff withinBefore).mp (List.mem_toFinset.mp earlier)
-      have was : activeBalanceAt before v.toNat = balanceAt before v.toNat := by
-        simp [activeBalanceAt, isActiveAt, foundA, activeA]
+      have was : attestingBalanceAt before v.toNat = balanceAt before v.toNat := by
+        simp [attestingBalanceAt_index, foundA, activeA]
       simp only [unslashedActiveBalanceAt, earlier, ↓reduceIte]
       omega
     · -- A validator active before was slashed there, so it is slashed after: it is not here.
-      have none : activeBalanceAt before v.toNat = 0 := by
+      have none : attestingBalanceAt before v.toNat = 0 := by
         cases foundA : before.validators.data[v.toNat]? with
-        | none => simp [activeBalanceAt, isActiveAt, foundA]
+        | none => simp [attestingBalanceAt_index, foundA]
         | some a =>
-          cases activeA : isActiveValidator a (getCurrentEpoch before)
-          · simp [activeBalanceAt, isActiveAt, foundA, activeA]
+          cases activeA : isAttestingAtFork before v a (getCurrentEpoch before)
+          · simp [attestingBalanceAt_index, foundA, activeA]
           · cases slashedA : a.slashed
             · exact absurd (List.mem_toFinset.mpr
                 (mem_unslashedActiveBalances_of_found foundA activeA slashedA)) earlier
@@ -383,7 +437,7 @@ private theorem unslashedStake_le_add_activeRise {before after : BeaconState pre
       simp only [unslashedActiveBalanceAt, earlier, ↓reduceIte]
       omega
   have split : unslashedStake after ≤ stake (unslashedActiveBalanceAt before) U +
-      stake (fun v => activeBalanceAt after v.toNat - activeBalanceAt before v.toNat) U := by
+      stake (fun v => attestingBalanceAt after v.toNat - attestingBalanceAt before v.toNat) U := by
     unfold stake
     rw [← Finset.sum_add_distrib]
     exact Finset.sum_le_sum pointwise
@@ -395,9 +449,10 @@ private theorem unslashedStake_le_add_activeRise {before after : BeaconState pre
       exact ne (by simp only [unslashedActiveBalanceAt, out, ↓reduceIte])
     · simp only [unslashedActiveBalanceAt, member, ↓reduceIte]
   -- The rises sit at distinct positions of the later registry.
-  have rises : stake (fun v => activeBalanceAt after v.toNat - activeBalanceAt before v.toNat) U ≤
+  have rises :
+      stake (fun v => attestingBalanceAt after v.toNat - attestingBalanceAt before v.toNat) U ≤
       activeRise before after := by
-    rw [stake_toNat_eq_sum (fun i => activeBalanceAt after i - activeBalanceAt before i)]
+    rw [stake_toNat_eq_sum (fun i => attestingBalanceAt after i - attestingBalanceAt before i)]
     refine Finset.sum_le_sum_of_subset fun i member => ?_
     obtain ⟨v, inU, rfl⟩ := Finset.mem_image.mp member
     obtain ⟨w, found, -, -⟩ :=
@@ -474,12 +529,19 @@ With a lookahead of at least four, the source fixes who is active in each state 
 
 What remains is the change of the effective balances of the validators active at both ends. -/
 
-/-- Stake of the source whose activation is scheduled within `epochs` epochs after it. -/
+/-- Stake of the source whose activation is scheduled within `epochs` epochs after it.
+
+From PQ it also counts a position whose first attester record starts within `epochs` epochs after
+it: a seat that the source already scheduled. -/
 def activationReserveWithin (source : BeaconState preset fork) (epochs : ℕ) : ℕ :=
   ∑ i ∈ Finset.range source.validators.data.size with
-      (source.validators.data[i]?).any fun v =>
+      ((source.validators.data[i]?).any fun v =>
         decide ((getCurrentEpoch source).toNat < v.activationEpoch.toNat) &&
-          decide (v.activationEpoch.toNat ≤ (getCurrentEpoch source).toNat + epochs),
+          decide (v.activationEpoch.toNat ≤ (getCurrentEpoch source).toNat + epochs)) ||
+      if pq : .pq ≤ fork then (getAttesterRecord? source pq i.toUInt64).any fun record =>
+        decide ((getCurrentEpoch source).toNat < record.attesterActivationEpoch.toNat) &&
+          decide (record.attesterActivationEpoch.toNat ≤ (getCurrentEpoch source).toNat + epochs)
+      else false,
     balanceAt source i
 
 /-- An assumption on the runs from a source: honest validators active later lose at most `fall`.
@@ -512,42 +574,118 @@ def RunBalanceRiseWithin (source : BeaconState preset fork) (rise : ℕ) : Prop 
     (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 4 →
     (∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false) →
     ∑ i ∈ Finset.range state.validators.data.size,
-      (activeBalanceAt state i - balanceAt source i) ≤ rise
+      (attestingBalanceAt state i - balanceAt source i) ≤ rise
 
-/-- A run from the source keeps its activity in each epoch up to four after it. -/
-private theorem activeKept_four {source state : BeaconState preset fork}
+/-- A run between two states of one fork is a run step. -/
+private theorem runKept_of_chainSteps {s t : BeaconState preset fork}
+    (steps : Relation.ReflTransGen (ChainStep config checks) ⟨fork, s⟩ ⟨fork, t⟩) :
+    RunKept s t := by
+  generalize last : (⟨fork, t⟩ : ForkedBeaconState preset) = y at steps
+  induction steps generalizing t with
+  | refl =>
+    simp only [ForkedBeaconState.mk.injEq, heq_eq_eq, true_and] at last
+    subst last
+    exact .refl _
+  | tail rest step ih =>
+    subst last
+    obtain ⟨m, rfl⟩ := fork_eq_of_chainSteps rest step
+    rcases ChainStep.slot_or_block step with slot | ⟨_, _, block⟩
+    · exact (ih rfl).trans (runKept_advanceSlot slot)
+    · exact (ih rfl).trans (runKept_processBlock block)
+
+/-- From PQ, a position attests at an epoch when it names an index of the attesting set. -/
+private theorem any_attestingAtPosition_pq (pq : .pq ≤ fork) (state : BeaconState preset fork)
+    (epoch : Epoch) (i : ℕ) :
+    (state.validators.data[i]?).any (attestingAtPosition state epoch i) =
+      (decide (i < 2 ^ 64) && isAttestingValidator state pq i.toUInt64 epoch) := by
+  by_cases fits : i < 2 ^ 64
+  · cases found : state.validators.data[i]? with
+    | none =>
+      have back : i.toUInt64.toNat = i := by
+        rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' fits]
+      have none : state.validators.data[i.toUInt64.toNat]? = none := by rw [back]; exact found
+      unfold isAttestingValidator
+      rw [none]
+      cases getAttesterRecord? state pq i.toUInt64 <;> simp
+    | some v => simp [attestingAtPosition, pq, isAttestingAtFork]
+  · have off : decide (i < 2 ^ 64) = false := decide_eq_false fits
+    cases state.validators.data[i]? <;>
+      simp only [attestingAtPosition, pq, ↓reduceIte, off, Bool.false_and, Option.any_none,
+        Option.any_some]
+
+/-- Before PQ, a position attests at an epoch when its validator is active. -/
+private theorem any_attestingAtPosition_lt (early : fork < .pq) (state : BeaconState preset fork)
+    (epoch : Epoch) (i : ℕ) :
+    (state.validators.data[i]?).any (attestingAtPosition state epoch i) =
+      isActiveAtFork state epoch i := by
+  have off : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt early
+  cases found : state.validators.data[i]? <;>
+    simp [attestingAtPosition, off, isActiveAtFork, isActiveValidatorAtFork, found]
+
+/-- A validator in the attesting set of an epoch is active in it. -/
+private theorem active_of_attesting {state : BeaconState preset fork} {v : ValidatorIndex}
+    {validator : Validator} {epoch : Epoch}
+    (found : state.validators.data[v.toNat]? = some validator)
+    (attesting : isAttestingAtFork state v validator epoch = true) :
+    isActiveValidator validator epoch = true := by
+  by_cases pq : Fork.pq ≤ fork
+  · simp only [isAttestingAtFork, pq, ↓reduceDIte] at attesting
+    obtain ⟨_, w, -, foundW, active, -⟩ := (isAttestingValidator_eq_true_iff pq).mp attesting
+    rw [found, Option.some.injEq] at foundW
+    exact foundW ▸ active
+  · rwa [isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)] at attesting
+
+/-- A run from the source keeps who attests at the epoch of its last state, up to four epochs on.
+
+Before PQ that is activity. From PQ the source's records must be unique and follow activation,
+and the run reads the attesting set at the last state's own epoch. -/
+private theorem attestingKept_four {source state : BeaconState preset fork}
     (lookahead : 4 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (records : ∀ pq : .pq ≤ fork, RecordsHeld source pq)
     (run : Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩))
     (gap : (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 4) :
-    getCurrentEpoch source ≤ getCurrentEpoch state ∧
-      ∀ position, isActiveAt state (getCurrentEpoch state) position =
-        isActiveAt source (getCurrentEpoch state) position := by
-  have steps := run.some.chainSteps
-  refine ⟨currentEpoch_le_of_chainSteps steps, fun position => ?_⟩
-  refine activeKept_of_chainSteps steps _ ?_ position
-  show getCurrentEpoch state ≤ activityFixedEpoch source
-  rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
-  have := (getCurrentEpoch state).toNat_lt
-  omega
+    getCurrentEpoch source ≤ getCurrentEpoch state ∧ ∀ i,
+      (state.validators.data[i]?).any (attestingAtPosition state (getCurrentEpoch state) i) =
+        (source.validators.data[i]?).any
+          (attestingAtPosition source (getCurrentEpoch state) i) := by
+  have kept := runKept_of_chainSteps run.some.chainSteps
+  refine ⟨kept.later, fun i => ?_⟩
+  have fixed : getCurrentEpoch state ≤ activityFixedEpoch source := by
+    rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
+    have := (getCurrentEpoch state).toNat_lt
+    omega
+  by_cases pq : Fork.pq ≤ fork
+  · rw [any_attestingAtPosition_pq pq, any_attestingAtPosition_pq pq,
+      kept.attesting pq (records pq) _ fixed (by omega) i.toUInt64]
+  · have early := Nat.lt_of_not_le pq
+    rw [any_attestingAtPosition_lt early, any_attestingAtPosition_lt early]
+    exact kept.active early _ fixed i
 
 /-- A seed lookahead of at least four bounds the honest fall by exits plus the effective fall.
 
-The source's registry must stay within the preset's limit. -/
+The source's registry must stay within the preset's limit, and from PQ its records must be unique
+and follow activation. -/
 theorem runFallWithin_of_balanceFall {source : BeaconState preset fork} {fall : ℕ}
     (lookahead : 4 ≤ preset.MAX_SEED_LOOKAHEAD.toNat) (within : source.RegistryWithinLimit)
+    (records : ∀ pq : .pq ≤ fork, RecordsKept source pq)
     (falls : RunBalanceFallWithin (config := config) (checks := checks) (J := J) source fall) :
     RunFallWithin (config := config) (checks := checks) (J := J) source
       (exitReserveWithin source 4 + fall) := by
   intro state run gap clean p honest
-  obtain ⟨later, kept⟩ := activeKept_four lookahead run gap
-  set exiting := {v ∈ activeVoters source | (source.validators.data[v.toNat]?).any fun validator =>
-    validator.exitEpoch.toNat ≤ (getCurrentEpoch source).toNat + 4}
+  -- The registry within its limit fits 64-bit indices, so the records are held.
+  obtain ⟨later, kept⟩ := attestingKept_four lookahead (fun pq => ⟨records pq, within.indexable⟩)
+    run gap
+  set exiting := {v ∈ activeVoters source | ((source.validators.data[v.toNat]?).any
+      fun validator => validator.exitEpoch.toNat ≤ (getCurrentEpoch source).toNat + 4) ||
+      if pq : .pq ≤ fork then (getAttesterRecord? source pq v).any fun record =>
+        record.attesterExitEpoch.toNat ≤ (getCurrentEpoch source).toNat + 4
+      else false}
   set exit := fun v : ValidatorIndex => if v ∈ exiting then balanceAt source v.toNat else 0
     with exitEq
   set stay := fun v : ValidatorIndex => if isActiveAt state (getCurrentEpoch state) v.toNat then
     unslashedActiveBalanceAt source v - balanceAt state v.toNat else 0 with stayEq
   have stays : stake stay p ≤ fall := falls state run gap clean p honest
-  -- Each honest validator falls by its scheduled exit or by its effective fall.
+  -- Each honest validator falls by its scheduled exit or handover, or by its effective fall.
   have pointwise : ∀ v ∈ p,
       unslashedActiveBalanceAt source v - unslashedActiveBalanceAt state v ≤ exit v + stay v := by
     intro v member
@@ -556,35 +694,56 @@ theorem runFallWithin_of_balanceFall {source : BeaconState preset fork} {fall : 
     · simp [unslashedActiveBalanceAt, counted]
     obtain ⟨a, found, active, -⟩ :=
       (mem_unslashedActiveBalances_iff within).mp (List.mem_toFinset.mp counted)
-    cases now : isActiveAt state (getCurrentEpoch state) v.toNat
-    · -- Inactive later: the source already scheduled its exit within four epochs.
+    cases now : (state.validators.data[v.toNat]?).any
+        (attestingAtPosition state (getCurrentEpoch state) v.toNat)
+    · -- Out of the attesting set later: the source already scheduled its exit or its handover.
+      --
+      -- A handover counts even when the validator stays active in the registry.
       have gone := (kept v.toNat).symm.trans now
+      rw [found, Option.any_some, attestingAtPosition_index] at gone
       have inside : v ∈ exiting := by
         rw [Finset.mem_filter]
-        refine ⟨List.mem_toFinset.mpr (mem_getActiveValidatorIndices_of_isActiveAt
-          (isActiveAt_eq_true_iff.mpr ⟨a, found, active⟩)), ?_⟩
-        simp only [isActiveAt, found, Option.map_some, Option.getD_some] at gone
-        simp only [found, Option.any_some, decide_eq_true_eq]
-        simp only [isActiveValidator, Bool.and_eq_true, Bool.and_eq_false_iff, decide_eq_true_eq,
-          decide_eq_false_iff_not, UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt] at active gone
+        refine ⟨List.mem_toFinset.mpr (mem_getActiveValidatorIndices_of_attesting found active),
+          ?_⟩
         rw [UInt64.le_iff_toNat_le] at later
-        omega
+        simp only [found, Option.any_some, Bool.or_eq_true, decide_eq_true_eq]
+        by_cases pq : Fork.pq ≤ fork
+        · simp only [isAttestingAtFork, pq, ↓reduceDIte, isAttestingValidator, found] at active gone
+          simp only [pq, ↓reduceDIte]
+          cases record : getAttesterRecord? source pq v with
+          | none => simp [record] at active
+          | some r =>
+            simp only [record, Bool.and_eq_true, decide_eq_true_eq, Bool.and_eq_false_iff,
+              decide_eq_false_iff_not, isActiveValidator, UInt64.le_iff_toNat_le,
+              UInt64.lt_iff_toNat_lt] at active gone
+            simp only [Option.any_some, decide_eq_true_eq]
+            omega
+        · simp only [isAttestingAtFork, pq, ↓reduceDIte, isActiveValidator, Bool.and_eq_true,
+            Bool.and_eq_false_iff, decide_eq_true_eq, decide_eq_false_iff_not,
+            UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt] at active gone
+          left
+          omega
       simp only [exitEq, inside, ↓reduceIte, unslashedActiveBalanceAt, counted]
       omega
-    · -- Active and unslashed later: it counts its effective balance there.
-      obtain ⟨w, foundW, activeW⟩ := isActiveAt_eq_true_iff.mp now
-      have cleanW : w.slashed = false := by
-        simpa [slashedFlagAt, foundW] using clean v (honest v member)
-      have still : v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset :=
-        List.mem_toFinset.mpr (mem_unslashedActiveBalances_of_found foundW activeW cleanW)
-      simp only [stayEq, now, ↓reduceIte, unslashedActiveBalanceAt, still]
-      omega
+    · -- In the attesting set and unslashed later: it counts its effective balance there.
+      cases foundW : state.validators.data[v.toNat]? with
+      | none => simp [foundW] at now
+      | some w =>
+        rw [foundW, Option.any_some, attestingAtPosition_index] at now
+        have cleanW : w.slashed = false := by
+          simpa [slashedFlagAt, foundW] using clean v (honest v member)
+        have still : v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset :=
+          List.mem_toFinset.mpr (mem_unslashedActiveBalances_of_found foundW now cleanW)
+        have activeW : isActiveAt state (getCurrentEpoch state) v.toNat = true :=
+          isActiveAt_eq_true_iff.mpr ⟨w, foundW, active_of_attesting foundW now⟩
+        simp only [stayEq, activeW, ↓reduceIte, unslashedActiveBalanceAt, still]
+        omega
   have split : stake (fun v => unslashedActiveBalanceAt source v - unslashedActiveBalanceAt state v)
       p ≤ stake exit p + stake stay p := by
     unfold stake
     rw [← Finset.sum_add_distrib]
     exact Finset.sum_le_sum pointwise
-  -- The scheduled exits count each exiting validator once.
+  -- The scheduled exits and handovers count each leaving validator once.
   have exits : stake exit p ≤ exitReserveWithin source 4 := by
     unfold exitReserveWithin stake
     refine le_of_le_of_eq (Finset.sum_le_sum_of_ne_zero fun v _ ne => ?_)
@@ -595,51 +754,79 @@ theorem runFallWithin_of_balanceFall {source : BeaconState preset fork} {fall : 
       exact ite_eq_left member
   omega
 
-/-- A seed lookahead of at least four bounds the active rise by joins plus the effective rise. -/
+/-- A seed lookahead of at least four bounds the active rise by joins plus the effective rise.
+
+From PQ the source's records must be unique and follow activation. -/
 theorem runRiseWithin_of_balanceRise {source : BeaconState preset fork} {rise : ℕ}
     (lookahead : 4 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (records : ∀ pq : .pq ≤ fork, RecordsHeld source pq)
     (rises : RunBalanceRiseWithin (config := config) (checks := checks) (J := J) source rise) :
     RunRiseWithin (config := config) (checks := checks) (J := J) source
       (activationReserveWithin source 4 + rise) := by
   intro state run gap clean
-  obtain ⟨later, kept⟩ := activeKept_four lookahead run gap
-  set joining := fun i => if (source.validators.data[i]?).any (fun v =>
-      decide ((getCurrentEpoch source).toNat < v.activationEpoch.toNat) &&
-        decide (v.activationEpoch.toNat ≤ (getCurrentEpoch source).toNat + 4)) then
+  obtain ⟨later, kept⟩ := attestingKept_four lookahead records run gap
+  rw [UInt64.le_iff_toNat_le] at later
+  set joining := fun i => if ((source.validators.data[i]?).any fun v =>
+        decide ((getCurrentEpoch source).toNat < v.activationEpoch.toNat) &&
+          decide (v.activationEpoch.toNat ≤ (getCurrentEpoch source).toNat + 4)) ||
+      (if pq : .pq ≤ fork then (getAttesterRecord? source pq i.toUInt64).any fun record =>
+        decide ((getCurrentEpoch source).toNat < record.attesterActivationEpoch.toNat) &&
+          decide (record.attesterActivationEpoch.toNat ≤ (getCurrentEpoch source).toNat + 4)
+      else false) then
       balanceAt source i else 0 with joiningEq
-  -- Each active position rises by its effective rise, plus its balance if it joins in between.
+  -- Each attesting position rises by its effective rise, plus its balance if it joins in between.
   have pointwise : ∀ i ∈ Finset.range state.validators.data.size,
-      activeBalanceAt state i - activeBalanceAt source i ≤
-        joining i + (activeBalanceAt state i - balanceAt source i) := by
+      attestingBalanceAt state i - attestingBalanceAt source i ≤
+        joining i + (attestingBalanceAt state i - balanceAt source i) := by
     intro i _
-    cases now : isActiveAt state (getCurrentEpoch state) i
-    · simp [activeBalanceAt, now]
+    cases now : (state.validators.data[i]?).any
+        (attestingAtPosition state (getCurrentEpoch state) i)
+    · simp [attestingBalanceAt, now]
     have was := (kept i).symm.trans now
-    obtain ⟨a, found, activeLater⟩ := isActiveAt_eq_true_iff.mp was
-    cases before : isActiveAt source (getCurrentEpoch source) i
-    · -- Inactive at the source's epoch and active later: its activation is in between.
-      obtain ⟨a', found', inactive⟩ : ∃ a', source.validators.data[i]? = some a' ∧
-          isActiveValidator a' (getCurrentEpoch source) = false := by
-        simpa [isActiveAt, found] using before
-      rw [found] at found'
-      cases found'
-      have joins : joining i = balanceAt source i := by
-        simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq,
-          UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt] at activeLater
-        simp only [isActiveValidator, Bool.and_eq_false_iff, decide_eq_false_iff_not,
-          UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt] at inactive
-        rw [UInt64.le_iff_toNat_le] at later
-        have : (getCurrentEpoch source).toNat < a.activationEpoch.toNat ∧
-            a.activationEpoch.toNat ≤ (getCurrentEpoch source).toNat + 4 := by omega
-        simp [joiningEq, found, this.1, this.2]
-      simp only [activeBalanceAt, before]
-      omega
-    · simp only [activeBalanceAt, before, ↓reduceIte]
-      omega
+    cases found : source.validators.data[i]? with
+    | none => simp [found] at was
+    | some a =>
+      rw [found, Option.any_some] at was
+      cases before : attestingAtPosition source (getCurrentEpoch source) i a
+      · -- Out of the attesting set at the source's epoch and in it later: it joins in between.
+        have joins : joining i = balanceAt source i := by
+          rw [joiningEq]
+          refine ite_eq_left_iff.mpr fun no => absurd ?_ no
+          simp only [found, Option.any_some, Bool.or_eq_true, Bool.and_eq_true,
+            decide_eq_true_eq]
+          by_cases pq : Fork.pq ≤ fork
+          · simp only [attestingAtPosition, pq, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq,
+              isAttestingAtFork, ↓reduceDIte, Bool.and_eq_false_iff,
+              decide_eq_false_iff_not] at was before
+            obtain ⟨fits, attesting⟩ := was
+            have back : i.toUInt64.toNat = i := by
+              rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' fits]
+            have earlier : isAttestingValidator source pq i.toUInt64 (getCurrentEpoch source) =
+                false := before.resolve_left (by omega)
+            unfold isAttestingValidator at attesting earlier
+            rw [back, found] at attesting earlier
+            simp only [pq, ↓reduceDIte]
+            cases record : getAttesterRecord? source pq i.toUInt64 with
+            | none => simp [record] at attesting
+            | some r =>
+              simp only [record, Bool.and_eq_true, decide_eq_true_eq, Bool.and_eq_false_iff,
+                decide_eq_false_iff_not, isActiveValidator, UInt64.le_iff_toNat_le,
+                UInt64.lt_iff_toNat_lt] at attesting earlier
+              simp only [Option.any_some, Bool.and_eq_true, decide_eq_true_eq]
+              omega
+          · simp only [attestingAtPosition, pq, ↓reduceIte, isActiveValidator, Bool.and_eq_true,
+              Bool.and_eq_false_iff, decide_eq_true_eq, decide_eq_false_iff_not,
+              UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt] at was before
+            left
+            omega
+        simp only [attestingBalanceAt, found, Option.any_some, before]
+        omega
+      · simp only [attestingBalanceAt, found, Option.any_some, before, ↓reduceIte]
+        omega
   have split : activeRise source state ≤
       ∑ i ∈ Finset.range state.validators.data.size, joining i +
         ∑ i ∈ Finset.range state.validators.data.size,
-          (activeBalanceAt state i - balanceAt source i) := by
+          (attestingBalanceAt state i - balanceAt source i) := by
     unfold activeRise
     rw [← Finset.sum_add_distrib]
     exact Finset.sum_le_sum pointwise
@@ -651,7 +838,10 @@ theorem runRiseWithin_of_balanceRise {source : BeaconState preset fork} {rise : 
     refine Finset.sum_le_sum_of_ne_zero fun i _ ne => ?_
     simp only [Finset.mem_range]
     by_contra out
-    exact ne (by simp [joiningEq, Array.getElem?_eq_none (Nat.le_of_not_lt out)])
+    -- Outside the source's registry the balance is zero.
+    have none : source.validators.data[i]? = none := Array.getElem?_eq_none (Nat.le_of_not_lt out)
+    have zero : balanceAt source i = 0 := by simp [balanceAt, none]
+    exact ne (by simp only [joiningEq, zero, ite_self])
   have rose := rises state run gap clean
   omega
 
@@ -666,13 +856,15 @@ theorem runDriftReserve_of_balances {source : BeaconState preset fork} {fall ris
       Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩) →
       (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 4 →
       state.RegistryWithinLimit)
+    (records : ∀ pq : .pq ≤ fork, RecordsKept source pq)
     (falls : RunBalanceFallWithin (config := config) (checks := checks) (J := J) source fall)
     (rises : RunBalanceRiseWithin (config := config) (checks := checks) (J := J) source rise) :
     RunDriftReserve (config := config) (checks := checks) (J := J) source
       (3 * (exitReserveWithin source 4 + fall) + (activationReserveWithin source 4 + rise) +
         scoreRiseBound preset config (activationReserveWithin source 4 + rise)) :=
+  have sourceWithin := within source ⟨.nil⟩ (Nat.le_add_right _ _)
   runDriftReserve_of_within within
-    (runFallWithin_of_balanceFall lookahead (within source ⟨.nil⟩ (Nat.le_add_right _ _)) falls)
-    (runRiseWithin_of_balanceRise lookahead rises)
+    (runFallWithin_of_balanceFall lookahead sourceWithin records falls)
+    (runRiseWithin_of_balanceRise lookahead (fun pq => ⟨records pq, sourceWithin.indexable⟩) rises)
 
 end EthLib.Consensus.Models.Network

@@ -390,8 +390,9 @@ theorem advanceSlot_slackBits
     have active : ∀ epoch, getActiveValidatorIndices run.cached epoch =
         getActiveValidatorIndices state epoch := by
       intro epoch
-      unfold getActiveValidatorIndices
-      rw [validators]
+      -- The caching of the slot writes neither the registry nor the attester records.
+      rw [cachedEq]
+      rfl
     have balances : ∀ index, balanceAt run.cached index = balanceAt state index := by
       intro index
       unfold balanceAt
