@@ -76,16 +76,11 @@ theorem processEpoch_supplyPotential_le {config : Config} {checks : SignatureChe
     (sized : ParticipationMatches state) (resolved : PendingResolved state)
     -- The signers of the previous epoch hold at most the total active balance.
     (signers : SignersWithinActive state)
-    -- The curve of the base reward and its reward per increment.
-    {curve rate : Gwei} (curved : getBaseRewardTotal config state = .ok curve)
-    (per : getBaseRewardPerIncrement preset curve = .ok rate)
     (computed : processEpoch config checks state = .ok after) :
     supplyPotential after ((getCurrentEpoch state).toNat + 1) + slashedBalanceSum state ≤
       supplyPotential state (getCurrentEpoch state).toNat + slashedBalanceSum after +
         preset.epochIssuanceBeforeAltair budget +
-        preset.reserveIssuance
-          (reserveEffectiveSum config.PQ_FORK_EPOCH state (getPreviousEpoch state))
-          rate.toNat := by
+        preset.reserveIssuanceAt config state := by
   obtain ⟨rewarded, reserved, head, reservedOk, tail⟩ := processEpoch_cut .reserveRewards computed
   have edge := action_cases.mp reservedOk
   -- The rewards raise the potential without the slashed balances by at most the issuance.
@@ -98,13 +93,12 @@ theorem processEpoch_supplyPotential_le {config : Config} {checks : SignatureChe
   have reserveShared := sharedPotential_reserveRewards
     (epoch := (getCurrentEpoch state).toNat + 1) edge
   -- Those credits are at most the reserve issuance.
-  have credits : balanceSum reserved ≤ balanceSum rewarded + preset.reserveIssuance
-      (reserveEffectiveSum config.PQ_FORK_EPOCH state (getPreviousEpoch state))
-      rate.toNat := by
+  have credits :
+      balanceSum reserved ≤ balanceSum rewarded + preset.reserveIssuanceAt config state := by
     by_cases altair : Fork.altair ≤ fork
     · obtain ⟨total, active, _, -⟩ := getTotalActiveBalance_exists_ok within summed
-      exact le_add_reserveIssuance (reserveRewards_balanceSum_le_of_head altair within active
-        (signers total active).2 curved per head edge).2.2
+      exact (reserveRewards_balanceSum_le_of_head altair within active (signers total active).2
+        increment perIncrement head edge).2.2
     · -- Before Altair the reserve rewards keep the state.
       simp only [Edge] at edge
       split at edge
@@ -146,18 +140,13 @@ theorem processEpoch_supplyPotential_le_issuance {config : Config} {checks : Sig
     (sized : ParticipationMatches state) (resolved : PendingResolved state)
     -- The signers of the previous epoch hold at most the total active balance.
     (signers : SignersWithinActive state)
-    -- The curve of the base reward and its reward per increment.
-    {curve rate : Gwei} (curved : getBaseRewardTotal config state = .ok curve)
-    (per : getBaseRewardPerIncrement preset curve = .ok rate)
     (computed : processEpoch config checks state = .ok after) :
     supplyPotential after ((getCurrentEpoch state).toNat + 1) ≤
       supplyPotential state (getCurrentEpoch state).toNat +
         preset.epochIssuanceBeforeAltair budget +
-        preset.reserveIssuance
-          (reserveEffectiveSum config.PQ_FORK_EPOCH state (getPreviousEpoch state))
-          rate.toNat := by
+        preset.reserveIssuanceAt config state := by
   have bound := processEpoch_supplyPotential_le within increment perIncrement summed budgeted
-    matched consolidations sized resolved signers curved per computed
+    matched consolidations sized resolved signers computed
   -- The epoch does not raise the slashed balances.
   have slashed := processEpoch_slashedBalanceSum_le computed
   omega
