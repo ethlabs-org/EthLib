@@ -131,8 +131,7 @@ theorem processPendingDepositsPq_total (config : Config) (checks : SignatureChec
     · simp only [subtracted, liftAccessor, liftArith, Except.mapError]
       exact ⟨_, rfl⟩
     · exact ⟨_, rfl⟩
-  have frame := mutatorEpochFrameLaws.toEpochFrameBaseLaws.processPendingDepositsAtFork
-    (fun _ => mutatorPqDepositLaws) computed
+  have frame := mutatorEpochFrameLaws.toEpochFrameBaseLaws.processPendingDepositsAtFork computed
   -- Each credit keeps the shape and the caps of the registry, and the pending consolidations.
   have pqComputed := computed
   unfold processPendingDepositsAtFork at pqComputed

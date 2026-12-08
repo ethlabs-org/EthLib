@@ -1343,19 +1343,6 @@ private theorem earliestLaws : EpochFrameLaws (preset := preset) (fork := fork)
   preregistrationExpiry _ _ _ := UInt64.le_refl _
   pendingDeposits _ _ _ _ := UInt64.le_refl _
 
-/-- The PQ bookings of churn do not lower the earliest consolidation epoch either. -/
-private theorem earliestPqLaws : PqDepositLaws (preset := preset) (fork := fork)
-    fun s t => ∀ electra,
-      s.earliestConsolidationEpoch electra ≤ t.earliestConsolidationEpoch electra where
-  bookConsolidation _ _ _ _ _ _ _ _ _ booked _ := by
-    -- The queue places the amount no earlier than its earliest open epoch.
-    have placed := (churnQueue_spend booked).1
-    rw [UInt64.max_def] at placed
-    split at placed
-    · exact UInt64.le_trans (by assumption) placed
-    · exact placed
-  registerDepositIdentity _ _ _ _ _ _ _ _ := UInt64.le_refl _
-
 /-- Every epoch stage keeps the earliest consolidation epoch or raises it.
 
 The laws above cover all stages but four, which keep it by their shape. -/
@@ -1387,7 +1374,7 @@ private theorem EpochStage.Edge.consolidationEarliest {stage : EpochStage}
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · exact earliestLaws.processPendingDepositsAtFork (fun _ => earliestPqLaws) edge
+    · exact earliestLaws.processPendingDepositsAtFork edge
     · exact edge ▸ earliestLaws.refl _
   all_goals
     exact earliestLaws.epochEdge (by exact ⟨nofun, nofun, nofun, nofun⟩)

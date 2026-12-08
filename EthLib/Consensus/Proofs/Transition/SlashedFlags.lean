@@ -110,9 +110,7 @@ private theorem slashFlags_processEpoch {config : Config} {checks : SignatureChe
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · exact slashFlags_epochLaws.processPendingDepositsAtFork
-        (fun _ => ⟨fun _ _ _ _ _ _ _ _ _ _ => slashFlags_of_validators,
-          fun _ _ _ _ _ _ _ => slashFlags_of_validators⟩) edge
+    · exact slashFlags_epochLaws.processPendingDepositsAtFork edge
     · exact edge ▸ fun _ => rfl
   case effectiveBalances => exact slashFlags_epochLaws.processEffectiveBalanceUpdates edge
   all_goals
