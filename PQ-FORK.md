@@ -771,6 +771,10 @@ The PQ activity test then reads this write as a handover.
 The old eligibility epoch was `FAR_FUTURE_EPOCH`, so it cannot satisfy the exception for a handover before the current epoch.
 `Q` excludes this case; it does not imply that every eligibility write lies beyond the anchor's fixed epoch.
 Composition needs a fact about handovers of old indices, rather than a bound on every eligibility write.
+If an old index is replaced at the end with eligibility at most the anchor's fixed epoch, it must already have been replaced at the anchor with the same eligibility.
+Replacement writes the churn epoch to the outgoing signer's eligibility.
+A queue already at `FAR_FUTURE_EPOCH` can book there without overflow if it has enough churn left.
+Preservation therefore needs a finite booking epoch, derived from queue bounds or supplied by an anchor invariant.
 The preservation and composition proofs are open.
 
 ### Supply potential across reserve rewards
@@ -784,4 +788,7 @@ An unslashed, unscheduled reserve validator contributes `max balance effectiveBa
 If its balance is at least its effective balance, a positive reserve credit raises its contribution by the credit.
 The suffix after ordinary rewards includes that write; the suffix after reserve rewards excludes it.
 This is a reason to change the proof boundary, not a counterexample to the whole-epoch issuance bound.
+The previous epoch determines reserve payees, while the current epoch determines the reward curve.
+A validator exiting at the current epoch can count as a payee without counting in the current reserve.
+`SignersWithinActive` bounds flag signers, not those reserve payees.
 The proof that the existing issuance budget covers the combined prefix is open.
