@@ -1447,6 +1447,7 @@ theorem previousStake_le_ceiling {g z w : ForkedBeaconState preset}
       exact fun witness => shared.pendingConsolidation_invariant genesis witness (by omega)
         (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans zEarly (by decide)))))
     (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans zEarly (by decide))))
+    (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans zEarly (by decide))))
     epochOk epochEvents epochReplay
   rw [depositCapFor_false] at funded
   obtain ⟨crossings, crossingOk, _⟩ := upgradeBalanceReplay_bounded upgrades
