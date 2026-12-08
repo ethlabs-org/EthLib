@@ -84,7 +84,6 @@ signature verifies under the XMSS key of the proposer for a self-build, else of 
 def verifyExecutionPayloadEnvelopeSignature (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
     (signed : SignedExecutionPayloadEnvelope preset fork) : Except TransitionError Bool := do
-  let signingRoot ← builderSigningRoot config state signed.message
   if pq : .pq ≤ fork then
     -- The XMSS key of the proposer of the latest block for a self-build, else of the builder.
     let heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
@@ -92,10 +91,13 @@ def verifyExecutionPayloadEnvelopeSignature (config : Config) (checks : Signatur
     let key ← if builderIndex = BUILDER_INDEX_SELF_BUILD then
         pure (getValidatorXmssPubkey state heze state.latestBlockHeader.proposerIndex)
       else liftAccessor (getBuilderXmssPubkey state heze builderIndex)
+    -- The key is looked up first, then the signing root, as the spec computes them.
+    let signingRoot ← builderSigningRoot config state signed.message
     return checks.xmssVerify key signingRoot (signed.xmssSignature pq)
   else
     -- The signature verifies under the key of the signer, in the current epoch.
     let pubkey ← envelopeSignerKey state gloas signed.message.builderIndex
+    let signingRoot ← builderSigningRoot config state signed.message
     return checks.verify pubkey (packBytes signingRoot) (signed.signature (Nat.lt_of_not_le pq))
 
 /-- From Gloas: the payload request of an envelope, for the execution layer.

@@ -782,11 +782,9 @@ theorem onPayloadAttestationMessage_onlyPtcVotes {checks : SignatureChecks}
     · -- Both kinds of vote end with the same record of the votes.
       split at accepted
       · exact recordPtcVotes_onlyPtcVotes accepted
-      · split at accepted
-        · simp only [bind_ok_iff] at accepted
-          obtain ⟨_, -, accepted⟩ := accepted
-          exact recordPtcVotes_onlyPtcVotes accepted
-        · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at accepted
+      · simp only [bind_ok_iff] at accepted
+        obtain ⟨_, -, accepted⟩ := accepted
+        exact recordPtcVotes_onlyPtcVotes accepted
 
 /-- From Gloas, a vote of the payload committee keeps the clock. -/
 theorem onPayloadAttestationMessage_sameClock {checks : SignatureChecks}
@@ -1877,11 +1875,9 @@ theorem onPayloadAttestationMessage_votes {checks : SignatureChecks}
         .ok after := by
     split at accepted
     · exact accepted
-    · split at accepted
-      · simp only [bind_ok_iff] at accepted
-        obtain ⟨_, -, accepted⟩ := accepted
-        exact accepted
-      · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at accepted
+    · simp only [bind_ok_iff] at accepted
+      obtain ⟨_, -, accepted⟩ := accepted
+      exact accepted
   unfold recordPtcVotes at accepted
   simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at accepted
   obtain ⟨timeliness, timelyOk, availability, availableOk, rfl⟩ := accepted

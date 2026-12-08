@@ -22,9 +22,8 @@ import Batteries.Data.UInt
 
 From PQ the registry stage queues every funded validator with no eligibility epoch.
 
-If that validator is activated, the write removes it from the active set (`NearExitTransport`).
-
-Q excludes such a validator; this module shows which steps keep Q, under which premises.
+Q excludes an activated validator with no eligibility epoch; this module shows which steps keep
+Q, under which premises.
 -/
 
 @[expose] public section

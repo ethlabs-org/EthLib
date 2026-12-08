@@ -711,7 +711,7 @@
   "The state after a block operation of a handler of the vectors, as SSZ bytes."
 
 #define DOC_consensus_process_epoch \
-  "The state after one step of the epoch transition of a handler of the vectors, as SSZ bytes."
+  "The SSZ state after one epoch step, or the whole transition for the PQ `epoch` handler."
 
 #define DOC_consensus_rewards_deltas \
   "The rewards and the penalties of each validator for one kind of vote, as SSZ bytes."
@@ -930,7 +930,7 @@
   "Whether a new update, given as bytes, ranks above an old one for a forced update."
 
 #define DOC_consensus_genesis_block \
-  "The genesis block of a state, given as bytes, with a signature of zero bytes."
+  "The genesis block of a state, given as bytes, with a signature of all zero bytes."
 
 #define DOC_consensus_create_light_client_bootstrap \
   "The bootstrap that a full node serves for a block, from the block and its post state."
