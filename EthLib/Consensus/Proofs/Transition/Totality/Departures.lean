@@ -512,11 +512,11 @@ theorem flagRewardWeight_le_departing {config : Config} {state : BeaconState pre
     flagRewardWeight preset (blockPerIncrement preset config state) state ≤
       attestationWeightBound preset budget +
         preset.departureWeight * departingAt state (getCurrentEpoch state).toNat := by
-  have weight := FlagsWithinActive.of_flagsActive flags
+  have weight := FlagsWithinActive.of_flagsActive (config := config) flags
   unfold FlagsWithinActive at weight
   have previous := activeBalanceAt_previous_le capped
   have current := div_mul_blockPerIncrement_le (config := config) budgeted
-  have perLe := blockPerIncrement_le config state
+  have perLe := blockPerIncrement_le (config := config) state
   unfold attestationWeightBound Preset.departureWeight
   rw [Nat.mul_comm _ (departingAt _ _)]
   exact weight_arith weight previous current perLe
