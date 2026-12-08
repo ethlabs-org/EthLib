@@ -1227,6 +1227,8 @@ theorem funding_le_ceiling {g v y : ForkedBeaconState preset}
     (delay : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- When `y` is from PQ, the upgrade delays fit.
     (delays : .pq ≤ y.fork → config.UpgradeDelayFits)
+    -- When `y` is from PQ, an epoch has at least two slots.
+    (twoSlots : .pq ≤ y.fork → 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- When `y` is from PQ, the signers stay within the active stake at each PQ epoch boundary.
     --
     -- The boundaries are those of the runs from `v` that end by the fork of `y`.
@@ -1247,6 +1249,7 @@ theorem funding_le_ceiling {g v y : ForkedBeaconState preset}
       have aFork := Nat.le_trans step.chainStep.fork_le bFork
       simpa using funding_step_of_run (shared.append pre) genesis step gloas flag delay
         (fun pq => delays (Nat.le_trans pq aFork))
+        (fun pq => twoSlots (Nat.le_trans pq aFork))
         (fun pq => signers (Nat.le_trans pq aFork) pre aFork pq) added ok)
   rw [show ∀ l : List (BalanceEvent preset), (l.map fun _ => 0).sum = 0 by simp,
     Nat.add_zero] at bound
