@@ -1872,6 +1872,38 @@ private theorem CapStep.decrease {f : Fork} {s t : BeaconState preset f}
   obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp ok
   exact CapStepR.data rfl
 
+/-- From PQ, the frozen raise of a consolidation target keeps it within its largest effective
+balance, and writes nothing else. -/
+private theorem CapStepR.frozenRaise {f : Fork} {s t : BeaconState preset f} {pq : .pq ≤ f}
+    {index : ValidatorIndex} {amount : Gwei}
+    (ok : increaseFrozenEffectiveBalance s pq index amount = .ok t) :
+    CapStepR config s t ∧ t.pendingConsolidations = s.pendingConsolidations := by
+  unfold increaseFrozenEffectiveBalance at ok
+  simp only [bind, Except.bind, pure, Except.pure] at ok
+  split at ok
+  · cases ok
+  rename_i validator found
+  split at ok
+  · cases ok
+    exact ⟨CapStepR.refl _, rfl⟩
+  split at ok
+  · cases ok
+    exact ⟨CapStepR.refl _, rfl⟩
+  split at ok
+  · cases ok
+  have queue : t.pendingConsolidations = s.pendingConsolidations := by
+    obtain ⟨_, rfl⟩ := setValidator_ok ok
+    rfl
+  -- The largest effective balance reads the credentials, which the raise keeps.
+  have electra : .pectra ≤ f := Nat.le_trans (by decide) pq
+  have max (w : Validator) :
+      withdrawalMaxEffectiveBalance preset f w = getMaxEffectiveBalance preset w := by
+    simp [withdrawalMaxEffectiveBalance, electra]
+  refine ⟨CapStep.setValidator found (by rw [max, max]; exact UInt64.le_refl _)
+    (fun _ => ?_) ok, queue⟩
+  rw [max, UInt64.le_iff_toNat_le, UInt64.toNat_min]
+  exact Nat.min_le_right _ _
+
 private theorem preKeyCharge_decrease {f : Fork} {s t : BeaconState preset f}
     (candidate : Nat → Bool) {index amount : UInt64}
     (ok : decreaseBalance s index amount = .ok t) :
@@ -4519,6 +4551,48 @@ private theorem CapStep.pendingAtFork {f : Fork} {s t : BeaconState preset f}
   obtain ⟨step, funded, partials, charge, scheduled⟩ := CapStep.pending ok
   exact ⟨step, fun _ => funded, fun _ => partials, fun _ => charge, fun _ => scheduled⟩
 
+/-- From PQ, the pending consolidations keep each validator within its largest effective balance.
+
+The pass moves balances and may raise the effective balance of a target without a seat. The queue
+keeps a part of its consolidations. -/
+private theorem CapStepR.pendingConsolidationsPq {f : Fork} {a b : BeaconState preset f}
+    (pq : .pq ≤ f) (edge : EpochStage.Edge config checks .pendingConsolidations a b)
+    (targets : getCurrentEpoch a ≤ getCurrentEpoch b → ∀ c, TargetsAt c a → TargetsAt c b) :
+    CapStepR config a b := by
+  have electra : .pectra ≤ f := Nat.le_trans (by decide) pq
+  simp only [EpochStage.Edge, electra, ↓reduceDIte] at edge
+  simp only [processPendingConsolidations, bind, Except.bind, pure, Except.pure] at edge
+  split at edge
+  · cases edge
+  split at edge
+  · cases edge
+  rename_i result passed
+  cases edge
+  -- Each step of the pass keeps the bound and the queue.
+  obtain ⟨-, pass, queue⟩ := passPendingConsolidations_of
+    (fun s t => CapStepR config s t ∧ t.pendingConsolidations = s.pendingConsolidations)
+    (fun s => ⟨CapStepR.refl s, rfl⟩) (fun one two => ⟨one.1.trans two.1, two.2.trans one.2⟩)
+    (fun _ => True)
+    (fun _ _ _ lowered raised => ⟨(CapStep.decrease lowered).trans (CapStep.increase raised), by
+      obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp lowered
+      obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
+      rfl⟩)
+    (fun _ _ ok => CapStepR.frozenRaise ok) (fun _ _ => trivial) passed
+  -- The queue keeps a part of the consolidations that the pass read from.
+  have last : CapStep config result.1 { result.1 with pendingConsolidations := fun _ =>
+      ⟨(a.pendingConsolidations electra).data.extract result.2, fun before => by
+        have bound := (a.pendingConsolidations electra).bound before
+        simp only [Array.size_extract]
+        omega⟩ } := by
+    refine CapStep.data rfl rfl rfl fun held electra' entry member index named => ?_
+    have inside : entry ∈ (result.1.pendingConsolidations electra').data.toList := by
+      rw [queue]
+      simp only [Array.toList_extract, List.extract_eq_take_drop] at member
+      exact List.mem_of_mem_drop (List.mem_of_mem_take member)
+    exact held electra' entry inside index named
+  exact { pass.toCapStep.trans last with
+    targetsAt := fun _ => targets (pass.toCapStep.trans last).forward }
+
 /-- Each epoch stage keeps caps and the indexed assignment provenance. -/
 private theorem CapStep.epochEdge {f : Fork} {a b : BeaconState preset f} {k : EpochStage}
     (edge : EpochStage.Edge config checks k a b) :
@@ -4582,8 +4656,11 @@ private theorem CapStep.epochEdge {f : Fork} {a b : BeaconState preset f} {k : E
           fun reach => activation ▸ UInt64.le_trans (active reach) fwd⟩
       · cases edge; exact held
     have step : CapStepR config a b := by
-      refine CapStepR.data
-        (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩)) ?_ ?_ targets
+      by_cases early : f < .pq
+      swap
+      · exact CapStepR.pendingConsolidationsPq (Nat.le_of_not_lt early) edge targets
+      refine CapStepR.data (congrArg (·.data) (edge.validators_eq
+        ⟨nofun, nofun, nofun, fun pq => absurd pq (Nat.not_le_of_lt early)⟩)) ?_ ?_ targets
       · simp only [EpochStage.Edge] at edge
         split at edge
         · exact (frame_processPendingConsolidations edge).slot
@@ -4593,9 +4670,9 @@ private theorem CapStep.epochEdge {f : Fork} {a b : BeaconState preset f} {k : E
         · exact processPendingConsolidations_proposerLookahead edge
         · exact edge ▸ rfl
     refine ⟨step, ?_⟩
-    · intro _ _ held
-      apply held.transfer (.of_data (congrArg (·.data)
-      (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩))) step.forward
+    · intro early _ held
+      apply held.transfer (.of_data (congrArg (·.data) (edge.validators_eq
+        ⟨nofun, nofun, nofun, fun pq => absurd pq (Nat.not_le_of_lt early)⟩))) step.forward
       simp only [EpochStage.Edge] at edge
       split at edge
       · rw [processPendingConsolidations_pendingPartialWithdrawals edge]
