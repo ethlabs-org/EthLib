@@ -245,6 +245,7 @@ variable {slashing : AttesterSlashing preset fork} {valid1 valid2 : Bool}
 
 This holds when the two attestations share no validator, since then nothing is new. -/
 theorem validateAttesterSlashing_of_seen
+    (fits : Fork.pq ≤ fork → attesterSlashingSignaturesFit slashing = true)
     (known : ∀ index ∈ slashableIndices slashing,
       index ∈ seen.attesterSlashingIndices) :
     validateAttesterSlashing config checks seen store slashing =
@@ -252,19 +253,25 @@ theorem validateAttesterSlashing_of_seen
   have none_new : (slashableIndices slashing).any
       (!seen.attesterSlashingIndices.contains ·) = false := by
     simpa [seenKeys_contains_eq_false] using known
-  simp [validateAttesterSlashing, none_new, pure, Except.pure]
+  have carried : (!decide (Fork.pq ≤ fork) || attesterSlashingSignaturesFit slashing) = true := by
+    by_cases pq : Fork.pq ≤ fork <;> simp [pq, fits]
+  simp [validateAttesterSlashing, none_new, carried, pure, Except.pure]
 
 /-- A valid attester slashing records its slashable validators.
 
-So the same slashing is then ignored. -/
-theorem validateAttesterSlashing_recordAttesterSlashing :
+So the same slashing is then ignored, when from PQ it carries no more signatures than a block can.
+-/
+theorem validateAttesterSlashing_recordAttesterSlashing
+    (fits : Fork.pq ≤ fork → attesterSlashingSignaturesFit slashing = true) :
     validateAttesterSlashing config checks (seen.recordAttesterSlashing slashing) store
         slashing =
       .ok (.ignore "all attester slashing indices already seen") :=
-  validateAttesterSlashing_of_seen fun index mem => by
+  validateAttesterSlashing_of_seen fits fun index mem => by
     simp [Seen.recordAttesterSlashing, mem]
 
 /-- The outcome of an attester slashing is its chain of checks, in order.
+
+From PQ the first check rejects a slashing with more signatures than a block can carry.
 
 This holds once the head state and the validity of both attestations are computed. -/
 theorem validateAttesterSlashing_eq (head : store.headState config = .ok state)
@@ -273,7 +280,9 @@ theorem validateAttesterSlashing_eq (head : store.headState config = .ok state)
     (attestation2 : isValidIndexedAttestation config checks state slashing.attestation2 =
       .ok valid2) :
     validateAttesterSlashing config checks seen store slashing =
-      .ok ((ignoreUnless ((slashableIndices slashing).any
+      .ok ((rejectUnless (!decide (Fork.pq ≤ fork) || attesterSlashingSignaturesFit slashing)
+          "too many attester slashing signatures").andThen fun _ =>
+        (ignoreUnless ((slashableIndices slashing).any
           (!seen.attesterSlashingIndices.contains ·))
           "all attester slashing indices already seen").andThen fun _ =>
         (rejectUnless (isSlashableAttestationData slashing.attestation1.data
@@ -294,7 +303,9 @@ theorem validateAttesterSlashing_eq (head : store.headState config = .ok state)
 
 /-- An attester slashing is ignored only when it names no new validator.
 
-Once its inputs are computed, it is ignored exactly when each validator that both name is seen. -/
+Once its inputs are computed, it is ignored exactly when each validator that both name is seen.
+
+From PQ it must also carry no more signatures than a block can, or it is rejected first. -/
 theorem validateAttesterSlashing_ignored (head : store.headState config = .ok state)
     (attestation1 : isValidIndexedAttestation config checks state slashing.attestation1 =
       .ok valid1)
@@ -302,11 +313,12 @@ theorem validateAttesterSlashing_ignored (head : store.headState config = .ok st
       .ok valid2) :
     (∃ reason, validateAttesterSlashing config checks seen store slashing =
         .ok (.ignore reason)) ↔
-      ∀ index ∈ slashableIndices slashing, index ∈ seen.attesterSlashingIndices := by
+      (Fork.pq ≤ fork → attesterSlashingSignaturesFit slashing = true) ∧
+        ∀ index ∈ slashableIndices slashing, index ∈ seen.attesterSlashingIndices := by
   rw [validateAttesterSlashing_eq head attestation1 attestation2]
   simp only [Except.ok.injEq, ignoreUnless_andThen, rejectUnless_andThen]
   repeat' split
-  all_goals simp_all [seenKeys_contains_eq_false]
+  all_goals simp_all [seenKeys_contains_eq_false, Decidable.imp_iff_not_or]
 
 /-- Once its inputs are computed, an attester slashing is valid exactly when each check passes. -/
 theorem validateAttesterSlashing_eq_accept (head : store.headState config = .ok state)
@@ -315,6 +327,7 @@ theorem validateAttesterSlashing_eq_accept (head : store.headState config = .ok 
     (attestation2 : isValidIndexedAttestation config checks state slashing.attestation2 =
       .ok valid2) :
     validateAttesterSlashing config checks seen store slashing = .ok accept ↔
+      (Fork.pq ≤ fork → attesterSlashingSignaturesFit slashing = true) ∧
       (∃ index ∈ slashableIndices slashing,
           index ∉ seen.attesterSlashingIndices) ∧
         isSlashableAttestationData slashing.attestation1.data slashing.attestation2.data = true ∧
@@ -324,7 +337,7 @@ theorem validateAttesterSlashing_eq_accept (head : store.headState config = .ok 
   rw [validateAttesterSlashing_eq head attestation1 attestation2]
   simp only [Except.ok.injEq, ignoreUnless_andThen, rejectUnless_andThen]
   repeat' split
-  all_goals simp_all [seenKeys_contains_eq_false]
+  all_goals simp_all [seenKeys_contains_eq_false, Decidable.imp_iff_not_or]
 
 end AttesterSlashing
 
