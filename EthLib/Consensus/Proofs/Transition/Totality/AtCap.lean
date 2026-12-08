@@ -165,7 +165,8 @@ private theorem same_action (altair : .altair ≤ fork) (before : fork < .pectra
     subst edge
     exact ⟨rfl, rfl, rfl⟩
   case syncCommittees =>
-    simp only [altair, ↓reduceDIte] at edge
+    -- From PQ the stage keeps the state; before PQ the update writes only the committees.
+    simp only [altair] at edge
     unfold processSyncCommitteeUpdates at edge
     simp only [bind, Except.bind, pure, Except.pure] at edge
     repeat' (split at edge <;> try cases edge)

@@ -114,9 +114,11 @@ structure RunConditions (preset : Preset) (config : Config) (start : RunStart)
   /-- The registry load is within the registry limit, the deposit queue limit and `2^40`. -/
   load : start.load ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat ∧
     start.load ≤ preset.PENDING_DEPOSITS_LIMIT.toNat ∧ start.load ≤ 2 ^ 40
-  /-- The draws of committees fit in 64 bits for the registry load. -/
+  /-- The draws of committees fit in 64 bits for the registry load.
+
+  The payload committee is sized before PQ and from PQ, so the larger size bounds both. -/
   loadRoom : preset.SYNC_COMMITTEE_SIZE.toNat * start.load < 2 ^ 64 ∧
-    preset.PTC_SIZE.toNat * start.load < 2 ^ 64 ∧
+    max preset.PTC_SIZE.toNat preset.PTC_SIZE_PQ.toNat * start.load < 2 ^ 64 ∧
     start.load * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat <
       2 ^ 64
   /-- The slots up to the last epoch, with the lookahead and the buffer of roots, fit in 64 bits. -/
@@ -453,10 +455,11 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
         (by have := holds.summaries capella; omega) (fun _ => conditions.slots)
         conditions.caps.compounding (loadLe.trans load.2.2)
         (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ loadLe) loadRoom.1)
-        (fun _ => ⟨Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ loadLe) loadRoom.2.1,
+        (fun _ => ⟨Nat.lt_of_le_of_lt
+          (Nat.mul_le_mul (by unfold ptcSize; split <;> omega) loadLe) loadRoom.2.1,
           Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ loadLe))
             loadRoom.2.2⟩)
-        (draws.keys altair) (draws.sync altair) draws.proposers draws.ptc
+        (draws.keys altair) (fun before => draws.sync ⟨altair, before⟩) draws.proposers draws.ptc
     · -- Before Electra, the cap of the draw is the cap of every validator.
       have before : fork < .pectra := Nat.lt_of_not_le electra
       have drawCapped := shaped.le_drawCap_of_lt_electra before
@@ -472,7 +475,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
         (fun capella => by have := holds.summaries capella; omega) (draws.keys altair)
         (fun _ => sizeLe.trans load.2.2)
         (fun _ => Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ sizeLe) loadRoom.1)
-        (draws.sync altair)
+        (draws.sync ⟨altair, Nat.lt_trans before (by decide)⟩)
   · have before : fork < .altair := Nat.lt_of_not_le altair
     have product := holds.product conditions shaped (Nat.lt_trans before (by decide)) le
     exact processEpoch_total_of_lt_altair (epochBound := preset.epochLimitBeforeAltair)
@@ -671,7 +674,8 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
     refine ⟨by omega, conditions.lookahead, by omega, conditions.positive.slotsPerEpoch,
       fun offset within => ⟨draws offset within
         (shaped.le_drawCap_of_electra (by decide) conditions.caps.compounding)
-        (sizeLe.trans load.2.2) (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ sizeLe) loadRoom.2.1),
+        (sizeLe.trans load.2.2)
+        (Nat.lt_of_le_of_lt (Nat.mul_le_mul (Nat.le_max_left _ _) sizeLe) loadRoom.2.1),
         sizeLe.trans load.2.2,
         Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ sizeLe))
           loadRoom.2.2⟩, by omega⟩

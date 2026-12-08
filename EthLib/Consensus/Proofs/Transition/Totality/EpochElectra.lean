@@ -198,10 +198,11 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
     (few : registryLoad state ≤ 2 ^ 40)
     -- That number times the size of a sync committee fits in 64 bits.
     (syncRoom : preset.SYNC_COMMITTEE_SIZE.toNat * registryLoad state < 2 ^ 64)
-    -- From Gloas, so does that number times the size of a payload committee.
+    -- From Gloas, so does that number times the size of a payload committee at the fork.
     --
     -- From Gloas, so does it times the committees per slot plus one, times the slots of an epoch.
-    (ptcRoom : .glamsterdam ≤ fork → preset.PTC_SIZE.toNat * registryLoad state < 2 ^ 64 ∧
+    (ptcRoom : .glamsterdam ≤ fork →
+      (ptcSize preset fork).toNat * registryLoad state < 2 ^ 64 ∧
       registryLoad state * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
         preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     -- When the next epoch starts a sync committee period, take the state reached before that draw.
@@ -216,7 +217,10 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
     -- No bound on the state makes a draw end, so that is assumed.
     --
     -- Each draw also needs a validator at its cap, which the steps take as an assumption.
-    (syncEnds : (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
+    --
+    -- The sync committees, which PQ removes, are drawn only before PQ.
+    (syncEnds : fork < .pq →
+      (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
       ∀ ready, run (action config checks) readyStages state = .ok ready →
         (∀ validator ∈ ready.validators.data,
           validator.effectiveBalance.toNat ≤ drawCap preset fork) →
@@ -236,7 +240,7 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
         (∀ validator ∈ moved.validators.data,
           validator.effectiveBalance.toNat ≤ drawCap preset fork) →
         moved.validators.data.size ≤ 2 ^ 40 →
-        preset.PTC_SIZE.toNat * moved.validators.data.size < 2 ^ 64 →
+        (ptcSize preset fork).toNat * moved.validators.data.size < 2 ^ 64 →
         PtcDrawsEnd moved (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)) :
     ∃ after, processEpoch config checks state = .ok after := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) electra
@@ -587,33 +591,42 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
         .nil)))))))))))))
   -- The sync committee is drawn at the end of a period, from the state the steps reach.
   have validatorsFlagged : flagged.validators = updated.validators := validators13
-  obtain ⟨synced, syncedOk⟩ := processSyncCommitteeUpdates_ok altair
-    (by rw [currentEpochFlagged]; omega) lookahead members
-    (fun boundary => by
-      have boundary : (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 :=
-        by rw [← currentEpochFlagged]; exact boundary
-      have ran := run_ok_iff.mpr readyTrace
-      have fewFlagged : flagged.validators.data.size ≤ 2 ^ 40 := by
-        rw [validatorsFlagged]
-        omega
-      refine ⟨keys boundary flagged ran, fewFlagged, ?_⟩
-      rw [currentEpochFlagged]
-      exact syncEnds boundary flagged ran (by rw [validatorsFlagged]; exact capped10) fewFlagged
-        (by
-          rw [validatorsFlagged]
-          exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ size10) syncRoom))
-  have validatorsSynced : synced.validators = updated.validators := by
-    rw [← validatorsFlagged]
-    unfold processSyncCommitteeUpdates at syncedOk
-    simp only [bind, Except.bind, pure, Except.pure] at syncedOk
-    repeat' (split at syncedOk <;> try cases syncedOk)
-    all_goals rfl
+  -- Before PQ the sync committees update, and from PQ the stage keeps the state.
+  obtain ⟨synced, syncedOk, validatorsSynced, slotSynced⟩ : ∃ synced,
+      action config checks .syncCommittees flagged = .ok synced ∧
+        synced.validators = updated.validators ∧ synced.slot = flagged.slot := by
+    by_cases before : fork < .pq
+    · obtain ⟨synced, syncedOk⟩ := processSyncCommitteeUpdates_ok ⟨altair, before⟩
+        (by rw [currentEpochFlagged]; omega) lookahead members
+        (fun boundary => by
+          have boundary :
+              (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 := by
+            rw [← currentEpochFlagged]; exact boundary
+          have ran := run_ok_iff.mpr readyTrace
+          have fewFlagged : flagged.validators.data.size ≤ 2 ^ 40 := by
+            rw [validatorsFlagged]
+            omega
+          refine ⟨keys boundary flagged ran, fewFlagged, ?_⟩
+          rw [currentEpochFlagged]
+          exact syncEnds before boundary flagged ran (by rw [validatorsFlagged]; exact capped10)
+            fewFlagged (by
+              rw [validatorsFlagged]
+              exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ size10) syncRoom))
+      refine ⟨synced, action_cases.mpr (by
+        simp only [Edge, altair, before, and_self, ↓reduceDIte]; exact syncedOk), ?_,
+        (frame_processSyncCommitteeUpdates syncedOk).slot⟩
+      rw [← validatorsFlagged]
+      unfold processSyncCommitteeUpdates at syncedOk
+      simp only [bind, Except.bind, pure, Except.pure] at syncedOk
+      repeat' (split at syncedOk <;> try cases syncedOk)
+      all_goals rfl
+    · exact ⟨flagged, action_cases.mpr (by simp only [Edge, before, and_false, ↓reduceDIte]),
+        validatorsFlagged, rfl⟩
   have syncedTrace : EpochTrace (action config checks) (readyStages ++ [.syncCommittees])
       state synced :=
-    append_iff.mpr ⟨flagged, readyTrace,
-      .cons (action_cases.mpr (by simp only [Edge, altair, ↓reduceDIte]; exact syncedOk)) .nil⟩
+    append_iff.mpr ⟨flagged, readyTrace, .cons syncedOk .nil⟩
   have currentEpochSynced : getCurrentEpoch synced = getCurrentEpoch state := by
-    simp only [getCurrentEpoch, (frame_processSyncCommitteeUpdates syncedOk).slot]
+    simp only [getCurrentEpoch, slotSynced]
     exact currentEpochFlagged
   -- From Fulu the lookahead of the proposers moves by one epoch.
   obtain ⟨moved, movedOk, slotMoved, validatorsMoved⟩ : ∃ moved,

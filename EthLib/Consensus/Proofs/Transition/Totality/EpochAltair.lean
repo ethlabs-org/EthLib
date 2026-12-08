@@ -377,11 +377,13 @@ theorem processEpoch_total_of_altair_of_lt_electra {config : Config} {checks : S
     rw [currentEpochFlagged]
     exact ends boundary flagged (run_ok_iff.mpr readyTrace) cappedFlagged fewFlagged
       (by rw [size]; exact syncRoom boundary)
-  obtain ⟨synced, syncedOk⟩ := processSyncCommitteeUpdates_ok altair
+  -- Before Fulu the fork is before PQ, so the sync committees update.
+  have before : fork < .pq := Nat.lt_trans (Nat.lt_of_not_le notFulu) (by decide)
+  obtain ⟨synced, syncedOk⟩ := processSyncCommitteeUpdates_ok ⟨altair, before⟩
     (by rw [currentEpochFlagged]; exact epochRoom) lookahead members drawable
   -- Before Fulu, the stages after the update of the sync committees keep the state.
   exact ⟨synced, processEpoch_of_cut (stage := .syncCommittees) readyTrace
-    (action_cases.mpr (by simp only [Edge, altair, ↓reduceDIte]; exact syncedOk))
+    (action_cases.mpr (by simp only [Edge, altair, before, and_self, ↓reduceDIte]; exact syncedOk))
     (EpochTrace.of_lt_startsAt (Nat.lt_of_not_le notFulu) (by decide))⟩
 
 end EthLib.Consensus
