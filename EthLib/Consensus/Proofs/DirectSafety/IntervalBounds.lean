@@ -2307,16 +2307,19 @@ private theorem intervalLoss_step_sites {x y : ForkedBeaconState preset}
         exact cachedLate.trans ((sites.2.2 electra).2 e member) first.fork_le
     · exact crossingBound e member
 
-/-- At every fork, a replay event inherits registry, exit-order, balance and epoch bounds. -/
+/-- At every fork, a replay event inherits exit-order, balance and epoch bounds.
+
+Before PQ it also inherits the registry lifecycle. -/
 theorem replay_event_provenance_any_fork {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y)
     (genesis : Genesis (config := config) (checks := checks) g) (high : Nat)
     (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     (events : List (BalanceEvent preset)) (replayed : tail.balanceEvents high = .ok events)
     (event : BalanceEvent preset) (member : event ∈ events) :
-    RegistryLifecycle x.state event.before.state ∧
-      RegistryLifecycle event.before.state event.after.state ∧
-      RegistryLifecycle event.after.state y.state ∧ ExitsOrdered event.before.state ∧
+    (y.fork < .pq → RegistryLifecycle x.state event.before.state) ∧
+      (y.fork < .pq → RegistryLifecycle event.before.state event.after.state) ∧
+      (y.fork < .pq → RegistryLifecycle event.after.state y.state) ∧
+      ExitsOrdered event.before.state ∧
       BalancesMatch event.after.state ∧
       (getCurrentEpoch x.state).toNat ≤ (getCurrentEpoch event.before.state).toNat ∧
       (getCurrentEpoch event.before.state).toNat ≤ (getCurrentEpoch y.state).toNat := by
@@ -2334,19 +2337,22 @@ theorem replay_event_provenance_any_fork {g x y : ForkedBeaconState preset}
     rcases List.mem_append.mp member with old | added
     · obtain ⟨first, during, final, ordered, matched, lo, hi⟩ :=
         ih selected prior priorOk old
-      exact ⟨first, during, final.trans (RegistryLifecycle.chainStep step.chainStep),
+      have mid (early : last.fork < .pq) := Nat.lt_of_le_of_lt step.chainStep.fork_le early
+      exact ⟨fun early => first (mid early), fun early => during (mid early),
+        fun early => (final (mid early)).trans (RegistryLifecycle.chainStep step.chainStep early),
         ordered, matched, lo, hi.trans (UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le)⟩
     · obtain ⟨first, during, final, ordered, matched, lo, hi, _⟩ :=
         (intervalLoss_step_sites step (run_justified_separated (shared.append pre) genesis).1
           addedOk).1 event added
-      exact ⟨pre.registryLifecycle.trans first, during, final, ordered, matched,
-        (runEpoch pre).trans lo, hi⟩
+      have mid (early : last.fork < .pq) := Nat.lt_of_le_of_lt step.chainStep.fork_le early
+      exact ⟨fun early => (pre.registryLifecycle (mid early)).trans (first early), during, final,
+        ordered, matched, (runEpoch pre).trans lo, hi⟩
 
 /-- Before Heze, a replay event inherits registry, exit-order, balance and epoch bounds. -/
 theorem replay_event_provenance_of_lt_hegota {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y)
     (genesis : Genesis (config := config) (checks := checks) g)
-    (_early : y.fork < .hegota) (high : Nat)
+    (early : y.fork < .hegota) (high : Nat)
     (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     (events : List (BalanceEvent preset)) (replayed : tail.balanceEvents high = .ok events)
     (event : BalanceEvent preset) (member : event ∈ events) :
@@ -2355,14 +2361,17 @@ theorem replay_event_provenance_of_lt_hegota {g x y : ForkedBeaconState preset}
       RegistryLifecycle event.after.state y.state ∧ ExitsOrdered event.before.state ∧
       BalancesMatch event.after.state ∧
       (getCurrentEpoch x.state).toNat ≤ (getCurrentEpoch event.before.state).toNat ∧
-      (getCurrentEpoch event.before.state).toNat ≤ (getCurrentEpoch y.state).toNat :=
-  replay_event_provenance_any_fork shared tail genesis high endEpoch events replayed event member
+      (getCurrentEpoch event.before.state).toNat ≤ (getCurrentEpoch y.state).toNat := by
+  have beforePq : y.fork < .pq := Nat.lt_trans early (by decide)
+  obtain ⟨first, during, final, rest⟩ :=
+    replay_event_provenance_any_fork shared tail genesis high endEpoch events replayed event member
+  exact ⟨first beforePq, during beforePq, final beforePq, rest⟩
 
 /-- Before Gloas, a replay event inherits registry, exit-order, balance and epoch bounds. -/
 theorem replay_event_provenance {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y)
     (genesis : Genesis (config := config) (checks := checks) g)
-    (_early : y.fork < .glamsterdam) (high : Nat)
+    (early : y.fork < .glamsterdam) (high : Nat)
     (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     (events : List (BalanceEvent preset)) (replayed : tail.balanceEvents high = .ok events)
     (event : BalanceEvent preset) (member : event ∈ events) :
@@ -2371,8 +2380,11 @@ theorem replay_event_provenance {g x y : ForkedBeaconState preset}
       RegistryLifecycle event.after.state y.state ∧ ExitsOrdered event.before.state ∧
       BalancesMatch event.after.state ∧
       (getCurrentEpoch x.state).toNat ≤ (getCurrentEpoch event.before.state).toNat ∧
-      (getCurrentEpoch event.before.state).toNat ≤ (getCurrentEpoch y.state).toNat :=
-  replay_event_provenance_any_fork shared tail genesis high endEpoch events replayed event member
+      (getCurrentEpoch event.before.state).toNat ≤ (getCurrentEpoch y.state).toNat := by
+  have beforePq : y.fork < .pq := Nat.lt_trans early (by decide)
+  obtain ⟨first, during, final, rest⟩ :=
+    replay_event_provenance_any_fork shared tail genesis high endEpoch events replayed event member
+  exact ⟨first beforePq, during beforePq, final beforePq, rest⟩
 
 private theorem intervalLoss_event_slashed {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y)
