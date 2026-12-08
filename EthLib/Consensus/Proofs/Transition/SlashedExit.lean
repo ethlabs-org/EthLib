@@ -1,10 +1,17 @@
 module
 
+public import EthLib.Consensus.Proofs.Transition.PqRegistrations
 public import EthLib.Consensus.Proofs.Transition.ValidatorStep
 
 import EthLib.Consensus.Proofs.Churn
 import EthLib.Consensus.Proofs.Mutators
 import EthLib.Consensus.Proofs.Transition.ActiveKept
+import EthLib.Consensus.Proofs.Transition.BlockStep
+import EthLib.Consensus.Proofs.Transition.Committees
+import EthLib.Consensus.Proofs.Transition.PqReserveExit
+import EthLib.Consensus.Proofs.Transition.RegisteredEligible
+import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
+import EthLib.Consensus.Proofs.Transition.StateTransition
 import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.SlashedFlags
 import EthLib.Consensus.Proofs.Transition.Withdrawals
@@ -22,6 +29,9 @@ Its withdrawable epoch never decreases.
 A slashed validator with an assigned exit keeps its withdrawable epoch.
 
 A newly slashed validator withdraws at least a slashings vector after the slashing.
+
+A slashed validator also keeps an activation epoch, from a start where each slashed validator has
+one and the Heze registrations are eligible.
 -/
 
 @[expose] public section
@@ -185,6 +195,405 @@ theorem Run.slashed_activation_assigned {g x : ForkedBeaconState preset}
     aligned early finite) i v found pending).2.2
   simp [slashed] at unslashed
 
+/-! ## Slashed validators keep an activation epoch -/
+
+/-- Every slashed validator has an assigned exit epoch and an assigned activation epoch. -/
+def SlashedActivated {f : Fork} (s : BeaconState preset f) : Prop :=
+  ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v → v.slashed = true →
+    v.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ v.activationEpoch ≠ FAR_FUTURE_EPOCH
+
+/-- Each validator with an assigned exit and activation keeps both assigned. -/
+private def AssignedKept {f h : Fork} (s : BeaconState preset f) (t : BeaconState preset h) :
+    Prop :=
+  ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
+    v.exitEpoch ≠ FAR_FUTURE_EPOCH → v.activationEpoch ≠ FAR_FUTURE_EPOCH →
+    ∃ w, t.validators.data[i]? = some w ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+      w.activationEpoch ≠ FAR_FUTURE_EPOCH
+
+private theorem AssignedKept.refl {f : Fork} (s : BeaconState preset f) : AssignedKept s s :=
+  fun _ v found exit active => ⟨v, found, exit, active⟩
+
+private theorem AssignedKept.trans {f h k : Fork} {s : BeaconState preset f}
+    {t : BeaconState preset h} {u : BeaconState preset k}
+    (one : AssignedKept s t) (two : AssignedKept t u) : AssignedKept s u := by
+  intro i v found exit active
+  obtain ⟨w, middle, exit', active'⟩ := one i v found exit active
+  exact two i w middle exit' active'
+
+private theorem AssignedKept.of_life {f h : Fork} {s : BeaconState preset f}
+    {t : BeaconState preset h} (life : FiniteExitLifecycle s t) : AssignedKept s t := by
+  intro i v found exit active
+  obtain ⟨w, read, kept⟩ := life.validators i v found exit
+  exact ⟨w, read, by rw [kept.exitEpoch exit]; exact exit,
+    by rw [kept.activationEpoch active]; exact active⟩
+
+private theorem AssignedKept.of_activated {f h : Fork} {s : BeaconState preset f}
+    {t : BeaconState preset h} (life : ActivatedLifecycle s t) : AssignedKept s t := by
+  intro i v found exit active
+  obtain ⟨w, read, kept⟩ := life.validators i v found
+  exact ⟨w, read, by rw [(kept active).exitEpoch exit]; exact exit,
+    by rw [(kept active).activationEpoch active]; exact active⟩
+
+/-- A slot keeps both epochs of each validator with an assigned exit, at every fork. -/
+private theorem finiteExit_advanceSlot {f : Fork} {s t : BeaconState preset f}
+    (ok : advanceSlot config checks s = .ok t) : FiniteExitLifecycle s t := by
+  obtain ⟨run, rfl⟩ := advanceSlot_steps ok
+  have cached : FiniteExitLifecycle s run.cached := by
+    obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
+    rw [cachedEq]
+    exact RegistryLifecycle.finiteExit (by exact .of_data rfl)
+  have epoched : FiniteExitLifecycle run.cached run.epoched := by
+    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    · exact (processEpoch_trace epochedOk).transport (fun a b => FiniteExitLifecycle a b)
+        (fun a => .refl a) (fun one two => one.trans two)
+        (fun _ _ _ _ edge => (EpochStage.action_cases.mp edge).finiteExitLifecycle)
+    · rw [same]
+      exact .refl _
+  exact cached.trans (epoched.trans (RegistryLifecycle.finiteExit (by exact .of_data rfl)))
+
+/-- A step keeps both epochs of each validator with an assigned exit, and eligible registrations.
+
+The PQ upgrade reads the eligibility, since it unactivates a registered validator that does not
+sign. -/
+private theorem Step.assignedKept {a b : ForkedBeaconState preset}
+    (step : Step config checks a b)
+    (eligible : ∀ heze : .hegota ≤ a.fork, a.fork < .pq →
+      RegisteredValidatorsEligible a.state heze) :
+    AssignedKept a.state b.state ∧
+      ∀ heze : .hegota ≤ b.fork, b.fork < .pq → RegisteredValidatorsEligible b.state heze := by
+  cases step with
+  | slot ok =>
+    obtain ⟨advanced, slot, upgrades⟩ := bind_ok_iff.mp ok
+    exact processUpgrades_induction (forked := ⟨_, advanced⟩) (property := fun z =>
+        AssignedKept a.state z.state ∧
+          ∀ h : .hegota ≤ z.fork, z.fork < .pq → RegisteredValidatorsEligible z.state h)
+      (fun {pre post} prior step => by
+        refine ⟨?_, fun h early => upgradeNext_registeredEligible step h early⟩
+        by_cases pq : .pq ≤ post.val.fork
+        · intro i v found exit active
+          obtain ⟨u, middle, exit', active'⟩ := prior.1 i v found exit active
+          obtain ⟨w, read, same, -, assigned⟩ :=
+            upgradeNext_pq_assigned step pq prior.2 i u middle exit'
+          exact ⟨w, read, assigned, by rw [same]; exact active'⟩
+        · exact prior.1.trans (AssignedKept.of_life
+            (registryLifecycle_upgradeNext step (Nat.lt_of_not_le pq)).finiteExit))
+      ⟨AssignedKept.of_life (finiteExit_advanceSlot slot),
+        fun h early => advanceSlot_registeredEligible early slot (eligible h early)⟩ upgrades
+  | block engine signed due ok =>
+    obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+    exact ⟨AssignedKept.of_activated (activatedLifecycle_processBlock blockRun.processedOk),
+      fun h early => processBlock_registeredEligible early blockRun.processedOk (eligible h early)⟩
+
+/-- A run keeps both epochs of each validator with an assigned exit, and eligible registrations. -/
+private theorem Run.assignedKept {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    (eligible : ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
+      RegisteredValidatorsEligible x.state heze) :
+    AssignedKept x.state y.state ∧
+      ∀ heze : .hegota ≤ y.fork, y.fork < .pq → RegisteredValidatorsEligible y.state heze := by
+  induction run with
+  | nil => exact ⟨AssignedKept.refl _, eligible⟩
+  | snoc pre step ih =>
+    obtain ⟨kept, held⟩ := ih
+    obtain ⟨next, held'⟩ := step.assignedKept held
+    exact ⟨kept.trans next, held'⟩
+
+/-- Each position keeps its slashed flag, where a position past the registry reads unslashed. -/
+private def FlagsKept {f : Fork} (s t : BeaconState preset f) : Prop :=
+  ∀ i, (slashedFlagAt t i).getD false = (slashedFlagAt s i).getD false
+
+private theorem FlagsKept.of_validators {f : Fork} {s t : BeaconState preset f}
+    (same : t.validators.data = s.validators.data := by rfl) : FlagsKept s t := by
+  intro i
+  simp only [slashedFlagAt, same]
+
+private theorem FlagsKept.trans {f : Fork} {s t u : BeaconState preset f}
+    (one : FlagsKept s t) (two : FlagsKept t u) : FlagsKept s u :=
+  fun i => (two i).trans (one i)
+
+private theorem FlagsKept.addValidator {f : Fork} {s t : BeaconState preset f}
+    {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
+    (ok : addValidatorToRegistry s pubkey credentials amount = .ok t) : FlagsKept s t := by
+  have added := addValidatorToRegistry_validators_eq_push ok
+  intro i
+  simp only [slashedFlagAt, added]
+  by_cases before : i < s.validators.data.size
+  · simp [Array.getElem?_push, before, Nat.ne_of_lt before]
+  · by_cases atEnd : i = s.validators.data.size
+    · subst i
+      simp [getValidatorFromDeposit]
+    · simp [Array.getElem?_push, before, atEnd]
+
+/-- Every write that keeps the slashed flag of its validator keeps every flag. -/
+private theorem flagsLaws {f : Fork} :
+    EpochFrameLaws (preset := preset) (fork := f) fun s t => FlagsKept s t where
+  refl := fun _ _ => rfl
+  trans := fun one two => one.trans two
+  setValidatorAt := fun set found _ flag _ _ i => by
+    rw [slashedFlagAt_setValidatorAt found set flag]
+  increaseBalance := fun ok =>
+    FlagsKept.of_validators (congrArg (·.data) (increaseBalance_validators ok))
+  decreaseBalance := fun ok =>
+    FlagsKept.of_validators (congrArg (·.data) (decreaseBalance_validators ok))
+  initiateValidatorExit := fun ok i => by rw [slashedFlagAt_initiateValidatorExit ok]
+  addValidatorToRegistry := fun ok _ => FlagsKept.addValidator ok
+  eth1DataVotes _ _ := FlagsKept.of_validators
+  inactivityScores _ _ := FlagsKept.of_validators
+  slashings _ _ := FlagsKept.of_validators
+  randaoMixes _ _ := FlagsKept.of_validators
+  historicalRoots _ _ := FlagsKept.of_validators
+  historicalSummaries _ _ := FlagsKept.of_validators
+  participationRecords _ := FlagsKept.of_validators
+  pendingDeposits _ _ _ := FlagsKept.of_validators
+  pendingConsolidations _ _ := FlagsKept.of_validators
+  syncCommittees _ _ _ := FlagsKept.of_validators
+  proposerLookahead _ _ := FlagsKept.of_validators
+  ptcWindow _ _ := FlagsKept.of_validators
+  bookConsolidation _ _ _ _ _ _ _ _ _ _ := FlagsKept.of_validators
+  preregistrationExpiry _ _ := FlagsKept.of_validators
+  registerDepositIdentity _ _ _ _ _ _ _ := FlagsKept.of_validators
+
+private theorem FlagsKept.keep {f : Fork} {s t : BeaconState preset f} (_ : BlockFrame s t)
+    (same : t.validators = s.validators) : FlagsKept s t :=
+  FlagsKept.of_validators (congrArg (·.data) same)
+
+/-- The steps of a block before its operations keep every slashed flag. -/
+private theorem FlagsKept.operationsInput {f : Fork} {s input : BeaconState preset f}
+    {engine : ExecutionEngine preset f} {block : BeaconBlock preset f}
+    (started : OperationsInput config checks engine s block input) : FlagsKept s input := by
+  refine started.step_of FlagsKept (fun _ _ => rfl) (fun one two => one.trans two)
+    (fun _ paid => processParentExecutionPayload_step_of FlagsKept (fun _ _ => rfl)
+      (fun one two => one.trans two) FlagsKept.keep
+      (flagsLaws.processWithdrawalRequest FlagsKept.keep)
+      (flagsLaws.processConsolidationRequest FlagsKept.keep) (fun exited => ?_) paid)
+    (fun headed => ?_)
+    (fun _ executed => processBlockExecution_step_of FlagsKept (fun _ _ => rfl)
+      (fun one two => one.trans two) FlagsKept.keep
+      (flagsLaws.processWithdrawals FlagsKept.keep) executed)
+    (fun revealed => ?_) (fun _ voted => ?_)
+  · -- From PQ, an exit request starts a reserve exit or an ordinary exit.
+    rcases processVoluntaryExitRequest_cases exited with rfl | ⟨_, reserved⟩ | ⟨_, exiting⟩
+    · exact fun _ => rfl
+    · obtain ⟨old, _, found, _, set⟩ := PqDeposits.initiateReserveExit_success reserved
+      rw [getValidator_eq_getValidatorAt] at found
+      rw [setValidator_eq_setValidatorAt] at set
+      exact fun i => by rw [slashedFlagAt_setValidatorAt found set rfl]
+    · exact fun i => by rw [slashedFlagAt_initiateValidatorExit exiting]
+  · obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed
+    exact FlagsKept.of_validators
+  · obtain ⟨_, rfl⟩ := processRandao_eq revealed
+    exact FlagsKept.of_validators
+  · obtain ⟨_, _, rest⟩ := processEth1Data_eq voted
+    exact FlagsKept.of_validators (by rw [← rest])
+
+/-- A slashing step keeps the lifecycle, and a key it newly slashes has an activation epoch. -/
+private def NewlyActivated {f : Fork} (s t : BeaconState preset f) : Prop :=
+  RegistryLifecycle s t ∧ ∀ (i : Nat) (w : Validator), t.validators.data[i]? = some w →
+    w.slashed = true → (slashedFlagAt s i).getD false = false →
+    w.activationEpoch ≠ FAR_FUTURE_EPOCH
+
+private theorem NewlyActivated.refl {f : Fork} (s : BeaconState preset f) : NewlyActivated s s :=
+  ⟨.refl s, fun i w found slashed clean => by simp [slashedFlagAt, found, slashed] at clean⟩
+
+private theorem NewlyActivated.trans {f : Fork} {s t u : BeaconState preset f}
+    (one : NewlyActivated s t) (two : NewlyActivated t u) : NewlyActivated s u := by
+  refine ⟨one.1.trans two.1, fun i w found slashed clean => ?_⟩
+  cases middle : t.validators.data[i]? with
+  | none => exact two.2 i w found slashed (by simp [slashedFlagAt, middle])
+  | some z =>
+    cases flag : z.slashed with
+    | false => exact two.2 i w found slashed (by simp [slashedFlagAt, middle, flag])
+    | true =>
+      -- The key was slashed in the first part, and the second keeps its activation.
+      have active := one.2 i z middle flag clean
+      obtain ⟨later, read, life⟩ := two.1.validators i z middle
+      obtain rfl := Option.some.inj (read.symm.trans found)
+      rw [life.activationEpoch active]
+      exact active
+
+/-- A slashable key is active, so it has an activation epoch. -/
+private theorem activated_of_slashable {v : Validator} {epoch : Epoch}
+    (slashable : isSlashableValidator v epoch = true) : v.activationEpoch ≠ FAR_FUTURE_EPOCH := by
+  simp only [isSlashableValidator, Bool.and_eq_true, decide_eq_true_eq] at slashable
+  intro far
+  have less := UInt64.lt_iff_toNat_lt.mp (UInt64.lt_of_le_of_lt slashable.1.2 slashable.2)
+  rw [far] at less
+  have bound := v.withdrawableEpoch.toNat_lt
+  change (2 ^ 64 - 1 : Nat) < v.withdrawableEpoch.toNat at less
+  omega
+
+private theorem NewlyActivated.slash {f : Fork} {s t : BeaconState preset f}
+    {index : ValidatorIndex} {v : Validator} {whistleblower : Option ValidatorIndex}
+    (found : getValidator s index = .ok v)
+    (slashable : isSlashableValidator v (getCurrentEpoch s) = true)
+    (ok : slashValidator config s index whistleblower = .ok t) : NewlyActivated s t := by
+  have life := registryLifecycle_slashValidator ok
+  refine ⟨life, fun i w after slashed clean => ?_⟩
+  by_cases same : i = index.toNat
+  · subst same
+    obtain ⟨later, read, kept⟩ := life.validators _ v (getValidator_eq_ok_iff.mp found)
+    obtain rfl := Option.some.inj (read.symm.trans after)
+    have active := activated_of_slashable slashable
+    rw [kept.activationEpoch active]
+    exact active
+  · -- Another position keeps its flag, so it was slashed before.
+    have flags := (slashValidator_slashedFlag ok).2 i same
+    have marked : (slashedFlagAt t i).getD false = true := by
+      simp [slashedFlagAt, after, slashed]
+    rw [flags, clean] at marked
+    cases marked
+
+/-- A key that a block newly slashes has an activation epoch after the block. -/
+private theorem processBlock_newly_activated {f : Fork} {s t : BeaconState preset f}
+    {engine : ExecutionEngine preset f} {block : BeaconBlock preset f}
+    (ok : processBlock config checks engine s block = .ok t) (i : Nat) (w : Validator)
+    (after : t.validators.data[i]? = some w) (slashed : w.slashed = true)
+    (clean : (slashedFlagAt s i).getD false = false) :
+    w.activationEpoch ≠ FAR_FUTURE_EPOCH := by
+  obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput ok
+  have head := FlagsKept.operationsInput started
+  -- The operations after the attestations keep the flags and the lifecycle.
+  obtain ⟨proposed, slashedState, attested, proposersOk, attestersOk, attestationsOk, rest⟩ :=
+    processOperations_folds_of (fun a b => FlagsKept a b ∧ RegistryLifecycle a b)
+      (fun _ => ⟨fun _ => rfl, .refl _⟩)
+      (fun one two => ⟨one.1.trans two.1, one.2.trans two.2⟩)
+      (fun deposited => ⟨flagsLaws.processDeposit FlagsKept.keep deposited,
+        registryLifecycle_processDeposit deposited⟩)
+      (fun exited => ⟨flagsLaws.processVoluntaryExit exited,
+        registryLifecycle_processVoluntaryExit exited⟩)
+      (fun changed => ⟨flagsLaws.processBlsToExecutionChange changed,
+        registryLifecycle_processBlsToExecutionChange changed⟩)
+      (fun requested => ⟨flagsLaws.processExecutionRequests FlagsKept.keep requested,
+        registryLifecycle_processExecutionRequests requested⟩)
+      operated
+  -- The sync aggregate and the attestations keep the registry.
+  have tail : t.validators.data = last.validators.data := by
+    split at synced
+    · obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
+      rfl
+    · cases synced
+      rfl
+  have attestedSame : attested.validators.data = slashedState.validators.data :=
+    foldlM_ok_rel (fun a b => b.validators.data = a.validators.data) (fun _ => rfl)
+      (fun one two => by rw [two, one])
+      (fun _ _ _ ok => congrArg (·.data) (processAttestation_registry ok).1) attestationsOk
+  -- The slashings activate each key they newly slash.
+  have proposedNew : NewlyActivated input proposed :=
+    foldlM_ok_rel NewlyActivated NewlyActivated.refl (fun one two => one.trans two)
+      (fun _ _ _ ok => by
+        obtain ⟨run, -⟩ := processProposerSlashing_steps ok
+        exact NewlyActivated.slash run.proposerOk run.slashable
+          (slashValidator_of_processProposerSlashing ok)) proposersOk
+  have slashingsNew : NewlyActivated proposed slashedState :=
+    foldlM_ok_rel NewlyActivated NewlyActivated.refl (fun one two => one.trans two)
+      (fun _ _ _ ok => foldlM_slashIfSlashable_rel NewlyActivated NewlyActivated.refl
+        (fun one two => one.trans two)
+        (fun found slashable slashed => NewlyActivated.slash found slashable slashed)
+        (foldlM_slashIfSlashable_of_processAttesterSlashing ok)) attestersOk
+  -- The key is slashed after the slashings, and it was not before them.
+  have marked : (slashedFlagAt slashedState i).getD false = true := by
+    have late : (slashedFlagAt t i).getD false = true := by
+      simp [slashedFlagAt, after, slashed]
+    have kept := rest.1 i
+    simp only [slashedFlagAt, tail, attestedSame] at late kept ⊢
+    rw [← kept]
+    exact late
+  cases read : slashedState.validators.data[i]? with
+  | none => simp [slashedFlagAt, read] at marked
+  | some z =>
+    have flag : z.slashed = true := by simpa [slashedFlagAt, read] using marked
+    have active := (proposedNew.trans slashingsNew).2 i z read flag (by rw [head i]; exact clean)
+    -- The steps after the slashings keep its activation.
+    have life := (RegistryLifecycle.of_data attestedSame).trans
+      (rest.2.trans (RegistryLifecycle.of_data tail))
+    obtain ⟨later, found, kept⟩ := life.validators i z read
+    obtain rfl := Option.some.inj (found.symm.trans after)
+    rw [kept.activationEpoch active]
+    exact active
+
+/-- A key that a step newly slashes has an activation epoch after the step. -/
+private theorem Step.newly_activated {a b : ForkedBeaconState preset}
+    (step : Step config checks a b) (i : Nat) (w : Validator)
+    (after : b.state.validators.data[i]? = some w) (slashed : w.slashed = true)
+    (clean : (slashedFlagAt a.state i).getD false = false) :
+    w.activationEpoch ≠ FAR_FUTURE_EPOCH := by
+  cases step with
+  -- A slot step sets no flag.
+  | slot ok =>
+    have same := slashedFlagAt_advanceSlotAcross ok i
+    rw [clean] at same
+    simp [slashedFlagAt, after, slashed] at same
+  | block engine signed due ok =>
+    obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+    exact processBlock_newly_activated blockRun.processedOk i w after slashed clean
+
+/-- A step keeps every slashed validator with an assigned exit and activation.
+
+The withdrawal delay must be positive, and the registrations eligible before PQ. -/
+private theorem Step.slashedActivated {a b : ForkedBeaconState preset}
+    (step : Step config checks a b) (caps : CapOrder preset)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (held : SlashedActivated a.state)
+    (eligible : ∀ heze : .hegota ≤ a.fork, a.fork < .pq →
+      RegisteredValidatorsEligible a.state heze) :
+    SlashedActivated b.state := by
+  have capped := (CapStep.run (Run.nil.snoc step) caps).1
+  intro i w after slashed
+  cases flag : (slashedFlagAt a.state i).getD false with
+  | false =>
+    -- A newly slashed key gets an exit from the slashing.
+    refine ⟨?_, step.newly_activated i w after slashed flag⟩
+    by_cases inside : i < a.state.validators.data.size
+    · have before := Array.getElem?_eq_getElem inside
+      have unslashed : a.state.validators.data[i].slashed = false := by
+        simpa [slashedFlagAt, before] using flag
+      exact ((capped.withdrawal i _ w before after).2 delay unslashed slashed).1
+    · exact capped.appended delay i w (by omega) after slashed
+  | true =>
+    cases found : a.state.validators.data[i]? with
+    | none => simp [slashedFlagAt, found] at flag
+    | some v =>
+      have marked : v.slashed = true := by simpa [slashedFlagAt, found] using flag
+      obtain ⟨exit, active⟩ := held i v found marked
+      obtain ⟨w', read, exit', active'⟩ := (step.assignedKept eligible).1 i v found exit active
+      obtain rfl := Option.some.inj (read.symm.trans after)
+      exact ⟨exit', active'⟩
+
+/-- A run keeps every slashed validator with an assigned exit and activation.
+
+The start must have both for each slashed validator, and eligible registrations before PQ.
+
+The end then has eligible registrations before PQ too. -/
+theorem Run.slashedActivated_of {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (caps : CapOrder preset)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (start : SlashedActivated x.state ∧ ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
+      RegisteredValidatorsEligible x.state heze) :
+    SlashedActivated y.state ∧
+      ∀ heze : .hegota ≤ y.fork, y.fork < .pq → RegisteredValidatorsEligible y.state heze := by
+  induction run with
+  | nil => exact start
+  | snoc pre step ih =>
+    obtain ⟨held, eligible⟩ := ih
+    exact ⟨step.slashedActivated caps delay held eligible, (step.assignedKept eligible).2⟩
+
+/-- Along a run from genesis, every slashed validator has an assigned exit and activation epoch.
+
+The withdrawal delay must be positive, so a slashing assigns an exit. -/
+theorem Run.slashedActivated {g x : ForkedBeaconState preset}
+    (run : Run config checks g x)
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (caps : CapOrder preset)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
+    SlashedActivated x.state := by
+  have phase0 := genesis.phase0
+  obtain ⟨_, _, _, _, initialized⟩ := genesis
+  have clean := initializeBeaconStateFromEth1_unslashed initialized
+  refine (run.slashedActivated_of caps delay ⟨fun i v found slashed => ?_, fun late => ?_⟩).1
+  · rw [clean v (Array.mem_of_getElem? found)] at slashed
+    cases slashed
+  · rw [phase0] at late
+    exact absurd late (by decide)
+
 /-- A newly slashed key that had exited at the start was not yet withdrawable there. -/
 theorem Run.newly_slashed_initial_exited_unwithdrawable {x y : ForkedBeaconState preset}
     (run : Run config checks x y)
@@ -203,11 +612,16 @@ theorem Run.newly_slashed_initial_exited_unwithdrawable {x y : ForkedBeaconState
 
 /-- New slashings delay withdrawal by the slashings-vector length from the run's start epoch.
 
-Its exit epoch is assigned. -/
+Its exit epoch is assigned.
+
+The start must give each slashed validator an exit and an activation epoch, and eligible
+registrations before PQ. -/
 theorem Run.newly_slashed_withdrawableEpoch {x y : ForkedBeaconState preset}
     (run : Run config checks x y)
     (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (start : SlashedActivated x.state ∧ ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
+      RegisteredValidatorsEligible x.state heze)
     (i : Nat) (v w : Validator)
     (before : x.state.validators.data[i]? = some v)
     (after : y.state.validators.data[i]? = some w)
@@ -217,10 +631,9 @@ theorem Run.newly_slashed_withdrawableEpoch {x y : ForkedBeaconState preset}
         w.withdrawableEpoch.toNat := by
   obtain ⟨set, bound⟩ := ((CapStep.run run caps).1.withdrawal i v w before after).2
     delay unslashed slashed
-  refine ⟨set, bound.resolve_right ?_⟩
-  -- PQ-OPEN (#2 7507727653): rule out an exit outside the queue for a slashed validator, from
-  -- `Run.slashed_activation_assigned` and `RegistrationsUnexited`.
-  sorry
+  -- The key keeps an activation epoch at the end, so the PQ exception does not apply.
+  refine ⟨set, bound.resolve_right fun ⟨_, far⟩ =>
+    ((run.slashedActivated_of caps delay start).1 i w after slashed).2 far⟩
 
 /-- Before the slashings stage, a slashed validator with an assigned exit keeps that exit.
 
@@ -259,23 +672,29 @@ theorem EpochTrace.slashed_withdrawableEpoch_mono
           exact ⟨kept.1, life.exitEpoch assigned,
             (withdrawableKept_processRegistryUpdates ok i v _ atRegistry after assigned).1⟩
 
-/-- A slashed validator with an assigned exit stays slashed, with an assigned exit.
+/-- A slashed validator stays slashed, with an assigned exit.
 
 Its withdrawable epoch cannot decrease.
 
-This holds along a run, then the cache step of the next slot, then any stages of the next epoch. -/
+This holds along a run, then the cache step of the next slot, then any stages of the next epoch.
+
+The start must give each slashed validator an exit and an activation epoch, and eligible
+registrations before PQ. -/
 theorem Run.slashed_withdrawableEpoch_mono_epoch
     {x outer : ForkedBeaconState preset} {s t : BeaconState preset outer.fork}
     {stages : List EpochStage}
     (run : Run config checks x outer)
     (caps : CapOrder preset)
+    (start : SlashedActivated x.state ∧ ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
+      RegisteredValidatorsEligible x.state heze)
     (cached : processSlot outer.state = .ok s)
     (trace : EpochTrace (EpochStage.action config checks) stages s t)
     (i : Nat) (v w : Validator)
     (before : x.state.validators.data[i]? = some v) (after : t.validators.data[i]? = some w)
-    (slashed : v.slashed = true) (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    (slashed : v.slashed = true) :
     w.slashed = true ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
       v.withdrawableEpoch ≤ w.withdrawableEpoch := by
+  obtain ⟨assigned, active⟩ := start.1 i v before slashed
   have runStep := (CapStep.run run caps).1
   -- The cache step keeps the registry, the slot and the proposer lookahead.
   have cacheStep : CapStep config outer.state s := by
@@ -283,27 +702,47 @@ theorem Run.slashed_withdrawableEpoch_mono_epoch
     exact CapStep.data
   have span := (runStep.trans cacheStep).trans (CapStep.epochTrace trace)
   obtain ⟨flag, exit, same⟩ := (span.withdrawal i v w before after).1 slashed assigned
-  -- PQ-OPEN (#2 7507727653): rule out an exit outside the queue for a slashed validator.
-  have same : w.withdrawableEpoch = v.withdrawableEpoch := same.resolve_right sorry
+  -- The key keeps an activation epoch, so the PQ exception does not apply.
+  have cacheLife : FiniteExitLifecycle outer.state s := by
+    obtain ⟨_, rfl⟩ := processSlot_ok cached
+    exact RegistryLifecycle.finiteExit (by exact .of_data rfl)
+  have traceLife : FiniteExitLifecycle s t :=
+    trace.transport (fun a b => FiniteExitLifecycle a b) (fun a => .refl a)
+      (fun one two => one.trans two)
+      (fun _ _ _ _ edge => (EpochStage.action_cases.mp edge).finiteExitLifecycle)
+  obtain ⟨w', read, -, active'⟩ := (((run.assignedKept start.2).1.trans
+    (AssignedKept.of_life cacheLife)).trans (AssignedKept.of_life traceLife)) i v before
+      assigned active
+  obtain rfl := Option.some.inj (read.symm.trans after)
+  have same : w'.withdrawableEpoch = v.withdrawableEpoch :=
+    same.resolve_right fun ⟨_, far⟩ => active' far
   exact ⟨flag, exit, by rw [same]; exact UInt64.le_refl _⟩
 
-/-- A slashed validator with an assigned exit keeps its withdrawable epoch along a run.
+/-- A slashed validator keeps its withdrawable epoch along a run.
 
 It stays slashed.
 
-A slashing sets the withdrawable epoch once, so a validator that is already slashed keeps it. -/
+A slashing sets the withdrawable epoch once, so a validator that is already slashed keeps it.
+
+The start must give each slashed validator an exit and an activation epoch, and eligible
+registrations before PQ. -/
 theorem Run.slashed_withdrawable_eq {x y : ForkedBeaconState preset}
     (run : Run config checks x y)
     (caps : CapOrder preset)
+    (start : SlashedActivated x.state ∧ ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
+      RegisteredValidatorsEligible x.state heze)
     (i : Nat) (v w : Validator)
     (before : x.state.validators.data[i]? = some v)
     (after : y.state.validators.data[i]? = some w)
-    (slashed : v.slashed = true) (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    (slashed : v.slashed = true) :
     w.slashed = true ∧ w.withdrawableEpoch = v.withdrawableEpoch := by
+  obtain ⟨assigned, active⟩ := start.1 i v before slashed
   obtain ⟨flag, -, same⟩ := ((CapStep.run run caps).1.withdrawal i v w
     before after).1 slashed assigned
-  -- PQ-OPEN (#2 7507727653): rule out an exit outside the queue for a slashed validator.
-  exact ⟨flag, same.resolve_right sorry⟩
+  -- The key keeps an activation epoch, so the PQ exception does not apply.
+  obtain ⟨w', read, -, active'⟩ := (run.assignedKept start.2).1 i v before assigned active
+  obtain rfl := Option.some.inj (read.symm.trans after)
+  exact ⟨flag, same.resolve_right fun ⟨_, far⟩ => active' far⟩
 
 /-- From Electra, a key that a step newly slashes was activated by the epoch of its start.
 
