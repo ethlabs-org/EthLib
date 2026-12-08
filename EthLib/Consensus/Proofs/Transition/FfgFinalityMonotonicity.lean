@@ -51,6 +51,7 @@ theorem slackFinalized_activeSetAt_of_chainSteps_of_subset
         .ok state)
     {last : ForkedBeaconState preset}
     (steps : Relation.ReflTransGen (ChainStep config checks) ⟨fork, state⟩ last)
+    (beforePq : last.fork < .pq)
     (meets : ∀ forked after,
       Relation.ReflTransGen (ChainStep config checks) ⟨fork, state⟩ forked →
       ChainStep config checks forked after →
@@ -61,7 +62,8 @@ theorem slackFinalized_activeSetAt_of_chainSteps_of_subset
     SlackFinalized (fun c => activeSetAt last.state c.epoch)
       (fun c => activeSetAt last.state (c.epoch + 1)) W (block (Vector.replicate 32 0))
       (ffgVotes block attested) (last.state.finalizedCheckpoint.toFfg block) :=
-  (slackFinalized_activeSetAt_of_chainSteps positive window apart computed steps meets).mono
+  (slackFinalized_activeSetAt_of_chainSteps positive window apart computed steps beforePq
+    meets).mono
     weights (ffgVotes_mono votes)
 
 end EthLib.Consensus

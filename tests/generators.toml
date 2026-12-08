@@ -53,6 +53,12 @@ version = "consensus-specs v1.7.0-beta.5 (36888ee8), with the libraries of its u
 source = "tests/consensus/large_amounts/README.md"
 imports = ["eth_consensus_specs"]
 
+[generators."pq pyspec 71f90794f, EthLib scenarios"]
+computes = "the PQ Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest on test functions that EthLib wrote, with XMSS in py-lean-pq"
+version = "ethlabs-org/consensus-specs pq-fast/gloas-min 71f90794f, py-lean-pq 0.19.0, with the libraries of its uv.lock"
+source = "tests/consensus/pq/README.md"
+imports = ["eth_consensus_specs"]
+
 [generators."pyspec v1.7.0-alpha.12"]
 computes = "the consensus-specs Python specification, run by its reference-test plugin, with BLS in py_arkworks_bls12381 and SSZ in eth-remerkleable"
 version = "consensus-specs v1.7.0-alpha.12 (84454a9d), py_arkworks_bls12381 0.5.0, eth-remerkleable 0.1.31, python-snappy 0.7.3 on cramjam 2.11.0"
@@ -307,6 +313,10 @@ generator = "pyspec v1.7.0-beta.5"
 [[directories."tests/consensus/large_amounts"]]
 cases = ["minimal/**"]
 generator = "pyspec v1.7.0-beta.5, EthLib scenarios"
+
+[[directories."tests/consensus/pq"]]
+cases = ["general/**", "minimal/**"]
+generator = "pq pyspec 71f90794f, EthLib scenarios"
 
 [[directories."tests/consensus/light_client"]]
 cases = ["**"]

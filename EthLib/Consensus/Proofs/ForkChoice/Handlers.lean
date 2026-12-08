@@ -762,7 +762,7 @@ theorem recordPtcVotes_onlyPtcVotes {gloas : .glamsterdam ≤ fork}
 
 /-- A vote of the payload committee changes only the vote maps. -/
 theorem onPayloadAttestationMessage_onlyPtcVotes {checks : SignatureChecks}
-    {gloas : .glamsterdam ≤ fork} {message : PayloadAttestationMessage} {isFromBlock : Bool}
+    {gloas : .glamsterdam ≤ fork} {message : PayloadAttestationMessage fork} {isFromBlock : Bool}
     {after : Store preset fork}
     (accepted : store.onPayloadAttestationMessage config checks gloas message isFromBlock =
       .ok after) :
@@ -782,15 +782,13 @@ theorem onPayloadAttestationMessage_onlyPtcVotes {checks : SignatureChecks}
     · -- Both kinds of vote end with the same record of the votes.
       split at accepted
       · exact recordPtcVotes_onlyPtcVotes accepted
-      · split at accepted
-        · simp only [bind_ok_iff] at accepted
-          obtain ⟨_, -, accepted⟩ := accepted
-          exact recordPtcVotes_onlyPtcVotes accepted
-        · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at accepted
+      · simp only [bind_ok_iff] at accepted
+        obtain ⟨_, -, accepted⟩ := accepted
+        exact recordPtcVotes_onlyPtcVotes accepted
 
 /-- From Gloas, a vote of the payload committee keeps the clock. -/
 theorem onPayloadAttestationMessage_sameClock {checks : SignatureChecks}
-    {gloas : .glamsterdam ≤ fork} {message : PayloadAttestationMessage} {isFromBlock : Bool}
+    {gloas : .glamsterdam ≤ fork} {message : PayloadAttestationMessage fork} {isFromBlock : Bool}
     {after : Store preset fork}
     (accepted : store.onPayloadAttestationMessage config checks gloas message isFromBlock =
       .ok after) :
@@ -1811,7 +1809,7 @@ theorem validatePayloadVote_ok_iff {gloas : .glamsterdam ≤ fork}
 
 /-- A vote of the payload committee for another slot than its block's changes nothing. -/
 theorem onPayloadAttestationMessage_of_other_slot {checks : SignatureChecks}
-    {gloas : .glamsterdam ≤ fork} {message : PayloadAttestationMessage} {isFromBlock : Bool}
+    {gloas : .glamsterdam ≤ fork} {message : PayloadAttestationMessage fork} {isFromBlock : Bool}
     {state : BeaconState preset fork}
     (found : store.blockStates[message.data.beaconBlockRoot]? = some state)
     (other : message.data.slot ≠ state.slot) :
@@ -1819,12 +1817,15 @@ theorem onPayloadAttestationMessage_of_other_slot {checks : SignatureChecks}
   simp [onPayloadAttestationMessage, blockState, found, other, bind, Except.bind, pure,
     Except.pure]
 
-/-- A vote of the payload committee from a block does not read the signature checks. -/
+/-- Before PQ, a vote of the payload committee from a block does not read the signature checks.
+
+From PQ blocks carry no vote, so every vote takes the checks of the wire. -/
 theorem onPayloadAttestationMessage_from_block {checks checks' : SignatureChecks}
-    {gloas : .glamsterdam ≤ fork} {message : PayloadAttestationMessage} :
+    {gloas : .glamsterdam ≤ fork} (before : fork < .pq)
+    {message : PayloadAttestationMessage fork} :
     store.onPayloadAttestationMessage config checks gloas message true =
       store.onPayloadAttestationMessage config checks' gloas message true := by
-  simp [onPayloadAttestationMessage]
+  simp [onPayloadAttestationMessage, before]
 
 /-- An accepted vote of the payload committee for the slot of its block sets its votes.
 
@@ -1834,7 +1835,7 @@ The store must hold a seat for each member of the committee in both votes of tha
 
 At each of its positions, the store then holds both values of the vote for that block. -/
 theorem onPayloadAttestationMessage_votes {checks : SignatureChecks}
-    {gloas : .glamsterdam ≤ fork} {message : PayloadAttestationMessage} {isFromBlock : Bool}
+    {gloas : .glamsterdam ≤ fork} {message : PayloadAttestationMessage fork} {isFromBlock : Bool}
     {state : BeaconState preset fork} {after : Store preset fork}
     (found : store.blockStates[message.data.beaconBlockRoot]? = some state)
     (same : message.data.slot = state.slot)
@@ -1874,11 +1875,9 @@ theorem onPayloadAttestationMessage_votes {checks : SignatureChecks}
         .ok after := by
     split at accepted
     · exact accepted
-    · split at accepted
-      · simp only [bind_ok_iff] at accepted
-        obtain ⟨_, -, accepted⟩ := accepted
-        exact accepted
-      · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at accepted
+    · simp only [bind_ok_iff] at accepted
+      obtain ⟨_, -, accepted⟩ := accepted
+      exact accepted
   unfold recordPtcVotes at accepted
   simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at accepted
   obtain ⟨timeliness, timelyOk, availability, availableOk, rfl⟩ := accepted
