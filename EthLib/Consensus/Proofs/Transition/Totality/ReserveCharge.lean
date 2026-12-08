@@ -5,6 +5,8 @@ import EthLib.Consensus.Proofs.Transition.ActiveKept
 public import EthLib.Consensus.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.AttesterRecords
+public import EthLib.Consensus.Transition.EpochUpdates
+import EthLib.Consensus.Proofs.Transition.EpochUpdates
 
 /-!
 # Proofs: the reserve that leaves the curve over a run
@@ -318,6 +320,37 @@ private theorem sum_filter_set_le {α : Type} (f : α → Nat) (p : α → Bool)
   | a :: rest, i + 1, dropped => by
     have ih := sum_filter_set_le f p w rest i (fun b member => dropped b (by simpa using member))
     by_cases kept : p a = true <;> simp [kept] <;> omega
+
+/-- Writing one entry of a list swaps its term in a filtered sum for the term of the new entry. -/
+private theorem sum_filter_set_eq {α : Type} (f : α → Nat) (p : α → Bool) (w : α) :
+    ∀ (l : List α) (i : Nat) (old : α), l[i]? = some old →
+      (((l.set i w).filter p).map f).sum + (if p old then f old else 0) =
+        ((l.filter p).map f).sum + (if p w then f w else 0)
+  | [], _, _, found => by simp at found
+  | a :: rest, 0, old, found => by
+    simp only [List.getElem?_cons_zero, Option.some.injEq] at found
+    subst found
+    by_cases new : p w = true <;> by_cases was : p a = true <;> simp [new, was] <;> omega
+  | a :: rest, i + 1, old, found => by
+    have ih := sum_filter_set_eq f p w rest i old (by simpa using found)
+    by_cases kept : p a = true <;> simp [kept] <;> omega
+
+/-- A sum over positions that changes only at one position inside it swaps its term there. -/
+private theorem sum_range_change (g h : Nat → Nat) (i : Nat) (others : ∀ j, j ≠ i → g j = h j) :
+    ∀ n, i < n → ((List.range n).map g).sum + h i = ((List.range n).map h).sum + g i
+  | 0, inside => absurd inside (Nat.not_lt_zero _)
+  | n + 1, inside => by
+    simp only [List.range_succ, List.map_append, List.sum_append, List.map_cons, List.map_nil,
+      List.sum_cons, List.sum_nil, Nat.add_zero]
+    by_cases here : n = i
+    · subst here
+      have same : ((List.range n).map g).sum = ((List.range n).map h).sum :=
+        congrArg List.sum (List.map_congr_left fun j member =>
+          others j (Nat.ne_of_lt (List.mem_range.mp member)))
+      omega
+    · have ih := sum_range_change g h i others n (by omega)
+      have step := others n here
+      omega
 
 /-- A sum over positions that grows only at one position grows by at most its new value there. -/
 private theorem sum_range_le_of_ne (g h : Nat → Nat) (i : Nat) (others : ∀ j, j ≠ i → g j ≤ h j) :
@@ -894,6 +927,113 @@ theorem ChargeStep.switchToCompoundingValidator {config : Config} {budget high :
       simpa only [↓reduceIte, balanceRead, Option.map_some, Option.getD_some] using low
     · rw [ite_eq_right here]
 
+/-- The update of the effective balance of one validator is a charge step, with no credit.
+
+A rise is at most the balance above the effective balance, which the excesses give up.
+
+A fall lowers the stake in the window by what it adds to the excesses.
+
+The pending lifts read the larger of the balance and the effective balance, which does not rise. -/
+theorem ChargeStep.updateEffectiveBalance {config : Config} {budget high : Nat}
+    {s t : BeaconState preset fork} {index : Nat}
+    (ok : Consensus.updateEffectiveBalance s index = .ok t) :
+    ChargeStep config budget high s t 0 0 := by
+  simp only [Consensus.updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at ok
+  obtain ⟨v, found, b, balanceOk, eb, updated, set⟩ := ok
+  have read := getValidatorAt_eq_ok_iff.mp found
+  have balanceRead := getBalanceAt_eq_ok_iff.mp balanceOk
+  have le := updatedEffectiveBalance_le_max updated
+  obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
+  let w : Validator := { v with effectiveBalance := eb }
+  have wEB : w.effectiveBalance.toNat = eb.toNat := rfl
+  have readT : ∀ j, (s.putValidator index inside w).validators.data[j]? =
+      if index = j then some w else s.validators.data[j]? := by
+    intro j
+    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      Array.getElem?_set]
+  -- The window and the excesses test the same epochs, which the update keeps.
+  let cond : Bool := v.activationEpoch != FAR_FUTURE_EPOCH &&
+    decide ((getCurrentEpoch s).toNat ≤ v.exitEpoch.toNat) && decide (v.exitEpoch.toNat ≤ high)
+  have stake := sum_filter_set_eq (·.effectiveBalance.toNat)
+    (fun u : Validator => u.activationEpoch != FAR_FUTURE_EPOCH &&
+      decide ((getCurrentEpoch s).toNat ≤ u.exitEpoch.toNat) && decide (u.exitEpoch.toNat ≤ high))
+    w s.validators.data.toList index v (by simpa using read)
+  have stakeT : windowStake (s.putValidator index inside w) (getCurrentEpoch s).toNat high =
+      (((s.validators.data.toList.set index w).filter fun u : Validator =>
+        u.activationEpoch != FAR_FUTURE_EPOCH &&
+          decide ((getCurrentEpoch s).toNat ≤ u.exitEpoch.toNat) &&
+            decide (u.exitEpoch.toNat ≤ high)).map (·.effectiveBalance.toNat)).sum := by
+    unfold windowStake
+    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      Array.toList_set]
+  have excess := sum_range_change (excessAt (s.putValidator index inside w) high)
+    (excessAt s high) index (fun j other => by
+      unfold excessAt
+      rw [readT, ite_eq_right (Ne.symm other)]
+      rfl) s.validators.data.size inside
+  have mineT : excessAt (s.putValidator index inside w) high index =
+      if cond then b.toNat - eb.toNat else 0 := by
+    unfold excessAt
+    rw [readT, ite_eq_left rfl]
+    simp only [BeaconState.putValidator, balanceRead, getCurrentEpoch]
+    rfl
+  have mineS : excessAt s high index = if cond then b.toNat - v.effectiveBalance.toNat else 0 := by
+    unfold excessAt
+    rw [read, balanceRead]
+  -- No source lifts more.
+  have sources : ∀ j, sourceLift (s.putValidator index inside w) j ≤ sourceLift s j := by
+    intro j
+    unfold sourceLift
+    rw [readT]
+    split
+    · rename_i here
+      subst here
+      simp only [BeaconState.putValidator, read, balanceRead, Option.map_some, Option.getD_some]
+      omega
+    · exact Nat.le_refl _
+  have sizeT : (s.putValidator index inside w).validators.data.size = s.validators.data.size := by
+    simp [BeaconState.putValidator]
+  have epochT : getCurrentEpoch (s.putValidator index inside w) = getCurrentEpoch s := rfl
+  have pending : pendingLifts (s.putValidator index inside w) ≤ pendingLifts s := by
+    unfold pendingLifts
+    split
+    · exact sum_map_le _ _ (fun p => sources _) _
+    · exact Nat.le_refl _
+  have window : windowStake (s.putValidator index inside w) (getCurrentEpoch s).toNat high +
+      (if cond then v.effectiveBalance.toNat else 0) =
+        windowStake s (getCurrentEpoch s).toNat high + (if cond then eb.toNat else 0) := by
+    rw [stakeT]
+    exact stake
+  have lifts : liftsLeft (s.putValidator index inside w) high +
+      (if cond then b.toNat - v.effectiveBalance.toNat else 0) ≤
+        liftsLeft s high + (if cond then b.toNat - eb.toNat else 0) := by
+    unfold liftsLeft
+    rw [sizeT, ← mineT, ← mineS]
+    omega
+  show ChargeStep config budget high s (s.putValidator index inside w) 0 0
+  unfold ChargeStep chargePotential
+  rw [epochT]
+  have queues : (if electra : Fork.pectra ≤ fork then
+      queueRoom ((s.putValidator index inside w).earliestExitEpoch electra).toNat
+          ((s.putValidator index inside w).exitBalanceToConsume electra).toNat
+          (exitChurnEnvelope config budget) ((getCurrentEpoch s).toNat + 1) high +
+        queueRoom ((s.putValidator index inside w).earliestConsolidationEpoch electra).toNat
+          ((s.putValidator index inside w).consolidationBalanceToConsume electra).toNat
+          (consolidationChurnEnvelope config budget) ((getCurrentEpoch s).toNat + 1) high
+      else 0) = (if electra : Fork.pectra ≤ fork then
+      queueRoom (s.earliestExitEpoch electra).toNat (s.exitBalanceToConsume electra).toNat
+          (exitChurnEnvelope config budget) ((getCurrentEpoch s).toNat + 1) high +
+        queueRoom (s.earliestConsolidationEpoch electra).toNat
+          (s.consolidationBalanceToConsume electra).toNat
+          (consolidationChurnEnvelope config budget) ((getCurrentEpoch s).toNat + 1) high
+      else 0) := rfl
+  rw [queues]
+  by_cases hc : cond = true
+  · rw [ite_eq_left hc, ite_eq_left hc] at window lifts
+    omega
+  · rw [ite_eq_right hc, ite_eq_right hc] at window lifts
+    omega
+
 /-- From Electra, a consolidation request is a charge step, with no departure.
 
 A request that queues a consolidation credits its source as `ChargeStep.queueConsolidation` does.
@@ -1110,6 +1250,21 @@ theorem ChargeStep.trans {config : Config} {budget high : Nat} {f g h : Base.For
     ChargeStep config budget high s t (d1 + d2) (c1 + c2) := by
   unfold ChargeStep at *
   omega
+
+/-- The update of the effective balances is a charge step, with no departure and no credit. -/
+theorem ChargeStep.processEffectiveBalanceUpdates {config : Config} {budget high : Nat}
+    {s t : BeaconState preset fork}
+    (ok : Consensus.processEffectiveBalanceUpdates s = .ok t) :
+    ChargeStep config budget high s t 0 0 := by
+  unfold Consensus.processEffectiveBalanceUpdates at ok
+  generalize List.range s.validators.data.size = positions at ok
+  induction positions generalizing s with
+  | nil =>
+    cases ok
+    exact ChargeStep.of_same rfl rfl rfl fun _ => ⟨rfl, rfl, rfl, rfl, rfl⟩
+  | cons index rest ih =>
+    obtain ⟨middle, first, rest⟩ := bind_ok_iff.mp ok
+    simpa using ChargeStep.trans (ChargeStep.updateEffectiveBalance first) (ih rest)
 
 /-- The departures of a run of charge steps are at most the stake and potential at its start.
 
