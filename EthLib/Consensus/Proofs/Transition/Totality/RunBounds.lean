@@ -68,6 +68,82 @@ Before Electra the rise is at most the registry size, which the load bounds too.
 def RunStart.exitStep (preset : Preset) (start : RunStart) (budget : Nat) : Nat :=
   budget / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + start.load + 1
 
+/-- The reserve issuance, once, of the stake that has not exited at the start, and its rises.
+
+It reads the largest rate. -/
+def RunStart.reserveStart (preset : Preset) (start : RunStart) : Nat :=
+  preset.reserveIssuance (start.unexited + start.gaps + start.bands) preset.rateCeiling
+
+/-- The epochs of a run that pay the reserve: those from PQ on, up to some epochs of the run. -/
+def reserveEpochs (config : Config) (startEpoch elapsed : Nat) : Nat :=
+  startEpoch + elapsed - max startEpoch config.PQ_FORK_EPOCH.toNat
+
+/-- One more epoch pays the reserve when its epoch is from PQ on. -/
+theorem reserveEpochs_succ (config : Config) (startEpoch elapsed : Nat) :
+    reserveEpochs config startEpoch (elapsed + 1) =
+      if config.PQ_FORK_EPOCH.toNat ≤ startEpoch + elapsed then
+        reserveEpochs config startEpoch elapsed + 1
+      else 0 := by
+  unfold reserveEpochs
+  split <;> omega
+
+/-- Before PQ no epoch of the run has paid the reserve. -/
+theorem reserveEpochs_eq_zero {config : Config} {startEpoch elapsed : Nat}
+    (before : ¬ config.PQ_FORK_EPOCH.toNat ≤ startEpoch + elapsed) :
+    reserveEpochs config startEpoch elapsed = 0 := by
+  unfold reserveEpochs
+  omega
+
+/-- The bound on the supply after some epochs of a run from an epoch.
+
+Each epoch adds the issuance of the budget.
+
+From PQ each epoch also adds the steady reserve issuance, and the run its start reserve once. -/
+def RunStart.supplyAt (preset : Preset) (config : Config) (start : RunStart)
+    (budget startEpoch elapsed : Nat) : Nat :=
+  start.supply + elapsed * preset.epochIssuanceBeforeAltair budget +
+    (if reserveEpochs config startEpoch elapsed = 0 then 0 else start.reserveStart preset) +
+    reserveEpochs config startEpoch elapsed *
+      preset.reserveSteady (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget + budget)
+
+/-- The bound on the supply does not fall with the epochs. -/
+theorem RunStart.supplyAt_mono {config : Config} (start : RunStart)
+    {budget startEpoch low high : Nat}
+    (le : low ≤ high) :
+    start.supplyAt preset config budget startEpoch low ≤
+      start.supplyAt preset config budget startEpoch high := by
+  unfold RunStart.supplyAt reserveEpochs
+  have issued := Nat.mul_le_mul_right (preset.epochIssuanceBeforeAltair budget) le
+  have reserved := Nat.mul_le_mul_right
+    (preset.reserveSteady (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget + budget))
+    (Nat.sub_le_sub_right (Nat.add_le_add_left le startEpoch)
+      (max startEpoch config.PQ_FORK_EPOCH.toNat))
+  split <;> split <;> omega
+
+/-- The bound on the supply of a run that ends before a last epoch, after some epochs.
+
+From PQ it charges every epoch up to the last one. -/
+def RunStart.supplyCap (preset : Preset) (config : Config) (start : RunStart)
+    (budget epochs lastEpoch : Nat) : Nat :=
+  start.supply + epochs * preset.epochIssuanceBeforeAltair budget +
+    (if lastEpoch ≤ config.PQ_FORK_EPOCH.toNat then 0 else start.reserveStart preset) +
+    (lastEpoch - config.PQ_FORK_EPOCH.toNat) *
+      preset.reserveSteady (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget + budget)
+
+/-- Within the epochs and before the last epoch, the bound on the supply is within the cap. -/
+theorem RunStart.supplyAt_le_cap {config : Config} (start : RunStart)
+    {budget startEpoch elapsed epochs lastEpoch : Nat} (le : elapsed ≤ epochs)
+    (within : startEpoch + elapsed ≤ lastEpoch) :
+    start.supplyAt preset config budget startEpoch elapsed ≤
+      start.supplyCap preset config budget epochs lastEpoch := by
+  unfold RunStart.supplyAt RunStart.supplyCap reserveEpochs
+  have issued := Nat.mul_le_mul_right (preset.epochIssuanceBeforeAltair budget) le
+  have reserved := Nat.mul_le_mul_right
+    (preset.reserveSteady (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget + budget))
+    (show startEpoch + elapsed - max startEpoch config.PQ_FORK_EPOCH.toNat ≤
+      lastEpoch - config.PQ_FORK_EPOCH.toNat by omega)
+  split <;> split <;> omega
+
 /-- The exit ceiling after some epochs of the run. -/
 def RunStart.ceilingAt (preset : Preset) (start : RunStart) (budget elapsed : Nat) : Nat :=
   start.ceiling + elapsed * start.exitStep preset budget
@@ -86,11 +162,13 @@ def depositChurnBound (config : Config) : Nat :=
 Most bounds start from given values and rise by a fixed step in each epoch.
 
 The budget bounds the sum of the effective balances, and sets the issuance of an epoch. -/
-structure RunBounded (config : Config) (start : RunStart) (budget elapsed : Nat)
+structure RunBounded (config : Config) (start : RunStart) (budget startEpoch elapsed : Nat)
     (state : BeaconState preset fork) : Prop where
-  /-- The balances plus the pending deposits grow by at most the issuance of each epoch. -/
+  /-- The balances plus the pending deposits grow by at most the issuance of each epoch.
+
+  From PQ they also grow by the reserve issuance. -/
   supply : balanceSum state + pendingDepositSum state ≤
-    start.supply + elapsed * preset.epochIssuanceBeforeAltair budget
+    start.supplyAt preset config budget startEpoch elapsed
   /-- The effective balances stay within their start or a fixed ratio of the bound on the supply.
 
   It reads the bound on the supply, not the supply.
@@ -108,8 +186,7 @@ structure RunBounded (config : Config) (start : RunStart) (budget elapsed : Nat)
     -- A slot does not change them.
     effectiveBalanceSum state *
         (preset.HYSTERESIS_QUOTIENT.toNat - preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat) ≤
-      (start.supply + elapsed * preset.epochIssuanceBeforeAltair budget) *
-        preset.HYSTERESIS_QUOTIENT.toNat
+      start.supplyAt preset config budget startEpoch elapsed * preset.HYSTERESIS_QUOTIENT.toNat
   /-- The registry load, counted twice before Electra, does not grow. -/
   load : registryLoadFactor fork * registryLoad state ≤ start.load
   /-- Each inactivity score grows by at most the score bias in each epoch. -/
@@ -143,9 +220,11 @@ structure RunBounded (config : Config) (start : RunStart) (budget elapsed : Nat)
   slashed : slashedBalanceSum state ≤ start.slashed
 
 /-- The caching of a slot keeps the bounds of a run, with no more epochs. -/
-theorem RunBounded.of_processSlot {config : Config} {start : RunStart} {budget elapsed : Nat}
-    (holds : RunBounded config start budget elapsed state)
-    (computed : processSlot state = .ok after) : RunBounded config start budget elapsed after := by
+theorem RunBounded.of_processSlot {config : Config} {start : RunStart}
+    {budget startEpoch elapsed : Nat}
+    (holds : RunBounded config start budget startEpoch elapsed state)
+    (computed : processSlot state = .ok after) :
+    RunBounded config start budget startEpoch elapsed after := by
   -- The caching writes only the roots, the header and the availability bits.
   obtain ⟨_, rfl⟩ := processSlot_ok computed
   exact ⟨holds.supply, holds.effective, holds.load, holds.scores, holds.exits, holds.queue,
@@ -153,9 +232,10 @@ theorem RunBounded.of_processSlot {config : Config} {start : RunStart} {budget e
     holds.slashed⟩
 
 /-- A new slot number keeps the bounds of a run, since none of them reads the slot. -/
-theorem RunBounded.withSlot {config : Config} {start : RunStart} {budget elapsed : Nat}
-    (holds : RunBounded config start budget elapsed state) (slot : Slot) :
-    RunBounded config start budget elapsed { state with slot := slot } := by
+theorem RunBounded.withSlot {config : Config} {start : RunStart}
+    {budget startEpoch elapsed : Nat}
+    (holds : RunBounded config start budget startEpoch elapsed state) (slot : Slot) :
+    RunBounded config start budget startEpoch elapsed { state with slot := slot } := by
   exact ⟨holds.supply, holds.effective, holds.load, holds.scores, holds.exits, holds.queue,
     holds.consolidations, holds.roots, holds.summaries, holds.depositChurn, holds.exitChurn,
     holds.slashed⟩
@@ -164,8 +244,8 @@ theorem RunBounded.withSlot {config : Config} {start : RunStart} {budget elapsed
 
 The conditions of the bound on the supply must hold on the state before it. -/
 theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
-    {start : RunStart} {budget elapsed : Nat}
-    (holds : RunBounded config start budget elapsed state)
+    {start : RunStart} {budget startEpoch elapsed : Nat}
+    (holds : RunBounded config start budget startEpoch elapsed state)
     -- The state before it must keep the invariant of the state transition.
     --
     -- The largest effective balances of the preset must be whole numbers of increments.
@@ -182,10 +262,13 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     --
     -- No theorem derives that condition, which a run takes as an assumption.
     (signers : SignersWithinActive state)
-    -- From PQ the run does not yet charge the reserve issuance, so it must be zero there.
+    -- The reserve issuance of the epoch is within the steady reserve issuance, from PQ on.
     --
     -- Before PQ it is zero.
-    (reserveFree : .pq ≤ fork → preset.reserveIssuanceAt config state = 0)
+    (reserveRoom : preset.reserveIssuanceAt config state ≤
+      if config.PQ_FORK_EPOCH.toNat ≤ startEpoch + elapsed then
+        preset.reserveSteady (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget + budget)
+      else 0)
     -- From PQ the refill and the deposits book consolidation churn, at most the charge of an
     -- epoch for the budget.
     --
@@ -211,16 +294,11 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     (churnRoom : max start.exitChurn (exitChurnBound preset config budget) +
       3 * exitChurnBound preset config budget < 2 ^ 64)
     (computed : processEpoch config checks state = .ok after) :
-    RunBounded config start budget (elapsed + 1) after := by
+    RunBounded config start budget startEpoch (elapsed + 1) after := by
   have loadLe := processEpoch_registryLoad_le computed
   have effectiveLe := processEpoch_effectiveBalanceSum_le invariant aligned computed
   have supplyLe := processEpoch_supply_le_of_signers within increment perIncrement summed budgeted
     sized resolved signers computed
-  have reserveZero : preset.reserveIssuanceAt config state = 0 := by
-    by_cases before : fork < .pq
-    · exact reserveIssuanceAt_of_lt_pq before
-    · exact reserveFree (Nat.le_of_not_lt before)
-  rw [reserveZero, Nat.add_zero] at supplyLe
   have rootsLe := processEpoch_historicalRoots_size_le computed
   have slashedLe := processEpoch_slashedBalanceSum_le computed
   -- The weight of the registry load is at least one, so the registry size is within the bound.
@@ -228,12 +306,19 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     (Nat.le_add_right _ _).trans
       ((Nat.le_mul_of_pos_left _ (one_le_registryLoadFactor fork)).trans holds.load)
   have budgetLe : effectiveBalanceSum state ≤ budget := (le_max_right _ _).trans budgeted
-  -- The supply grows by at most the issuance of the budget.
+  -- The supply grows by at most the issuance of the budget, and from PQ the steady reserve.
   have supplyAfter : balanceSum after + pendingDepositSum after ≤
-      start.supply + (elapsed + 1) * preset.epochIssuanceBeforeAltair budget := by
+      start.supplyAt preset config budget startEpoch (elapsed + 1) := by
     have := holds.supply
-    rw [Nat.add_mul, Nat.one_mul]
-    omega
+    unfold RunStart.supplyAt at this ⊢
+    rw [reserveEpochs_succ, Nat.add_mul, Nat.one_mul]
+    by_cases paid : config.PQ_FORK_EPOCH.toNat ≤ startEpoch + elapsed
+    · simp only [paid, ↓reduceIte] at reserveRoom ⊢
+      rw [Nat.add_mul, Nat.one_mul]
+      split at this <;> simp <;> omega
+    · simp only [paid, ↓reduceIte, reserveEpochs_eq_zero paid] at reserveRoom this ⊢
+      simp at this ⊢
+      omega
   have ceilingStep : start.ceilingAt preset budget (elapsed + 1) =
       start.ceilingAt preset budget elapsed + start.exitStep preset budget := by
     simp only [RunStart.ceilingAt, Nat.add_mul, Nat.one_mul, Nat.add_assoc]

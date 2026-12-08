@@ -2196,15 +2196,17 @@ Not yet released.
 
 ### Changes that break callers
 - In Lean, `processEpoch_exists_ok_of_run` (`Consensus/Proofs/Transition/Totality/RunStep.lean`) holds at every fork.
-  From PQ it reads `processEpoch_total_of_pq`, and takes `quotients : config.PqQuotientsFit` (`Totality/Bound.lean`), `reserveFree` and `consolidationRoom`.
-  `reserveFree` is temporary, until the run charges the reserve issuance.
+  From PQ it reads `processEpoch_total_of_pq`, and takes `quotients : config.PqQuotientsFit` (`Totality/Bound.lean`), `reserveRoom` and `consolidationRoom`.
 - In Lean, `processEpoch_supply_le` (`Consensus/Proofs/Transition/Totality/Supply.lean`) adds the reserve issuance to its bound on the supply.
   From PQ the reserve rewards credit balances.
   It adds `preset.reserveIssuanceAt config state` to the bound, which is zero before PQ (`Consensus/Proofs/Transition/Totality/ReserveCredits.lean`).
   `supply_le_of_mem_stagesBetween` now reads the stages between the reserve rewards and the effective balance updates.
   `processEpoch_supply_le_of_signers` (`Totality/Signers.lean`) adds the same term to its bound.
-  `RunBounded.of_processEpoch` (`Totality/RunBounds.lean`) and `RunBounded.of_processEpoch_of_run` (`Totality/RunStep.lean`) take `reserveFree : .pq ≤ fork → preset.reserveIssuanceAt config state = 0`.
-  Before PQ the term is zero, so `reserveIssuanceAt_of_lt_pq` gives it; from PQ it stays open until the run charges the reserve issuance.
+  `RunBounded` takes the start epoch of the run, and its bound on the supply is `RunStart.supplyAt` (`Totality/RunBounds.lean`).
+  From the PQ fork epoch on, each epoch adds the steady reserve issuance at the curve bound of the budget, and the run the reserve issuance of its start once.
+  `RunBounded.of_processEpoch`, `RunBounded.of_processEpoch_of_run` and `processEpoch_exists_ok_of_run` take `reserveRoom`: the reserve issuance of the epoch is at most that steady issuance from the PQ fork epoch on, and zero before it.
+  `RunConditions.supplyRatio` and `supplyRoom` read `RunStart.supplyCap`, which charges the reserve only for the epochs from the PQ fork epoch to the last epoch.
+  The run lemmas that read them take `startEpoch + elapsed ≤ lastEpoch`.
 - In Lean and Python, Heze gains EIP-8483, the registration of post-quantum (PQ) data.
   - A validator PQ registration request registers 64 bytes of PQ data for a validator that has not started to exit, has compounding credentials and sends it from its withdrawal address, unless the first 32 bytes are already registered.
     A builder PQ registration request registers 32 bytes for a builder that has not started to exit and sends it from its execution address, unless the data is already registered.

@@ -248,12 +248,16 @@ These entries cover `Internal.CapStep` in `Proofs/Transition/ValidatorStep`, its
 
 ## The epoch of a bounded run at PQ
 
-- **Declarations:** `processEpoch_exists_ok_of_run` in `Proofs/Transition/Totality/RunStep`, and the new `Config.PqQuotientsFit` with `Config.pqQuotientsFit_mainnet` and `Config.pqQuotientsFit_minimal` in `Proofs/Transition/Totality/Bound`.
-- **Before:** the theorem read `processEpoch_total_of_electra` at every fork from Electra.
+- **Declarations:** `processEpoch_exists_ok_of_run`, `RunBounded.of_processEpoch_of_run` and `RunConditions` in `Proofs/Transition/Totality/RunStep`; `RunBounded`, `RunStart.supplyAt`, `RunStart.supplyCap`, `RunStart.reserveStart`, `reserveEpochs` and `RunBounded.of_processEpoch` in `Proofs/Transition/Totality/RunBounds`; `Config.PqQuotientsFit` with its mainnet and minimal instances in `Proofs/Transition/Totality/Bound`.
+- **Before:** the theorem read `processEpoch_total_of_electra` at every fork from Electra, and the supply of a run grew by the issuance of the budget only.
 - **After:** before PQ it passes `beforePq` to `processEpoch_total_of_electra`.
-  From PQ it reads `processEpoch_total_of_pq` and takes `quotients : config.PqQuotientsFit`, `reserveFree` and `consolidationRoom`.
+  From PQ it reads `processEpoch_total_of_pq` and takes `quotients : config.PqQuotientsFit`, `reserveRoom` and `consolidationRoom`.
   The cursor headroom follows from `consolidationRoom` and the exit room of the run.
-- **Temporary:** `reserveFree : .pq ≤ fork → preset.reserveIssuanceAt config state = 0` is false whenever the reserve earns.
-  It stands in for the reserve charge of the run, and goes when lane B's run charge lands.
-- **Callers:** `ChainHolds:1109` passes the same `reserveFree` and `consolidationRoom` as at `:825`, and the quotients of its configuration.
-- **Checks:** a real build of `RunStep` is blocked upstream; the headroom derivation elaborates in a scratch file against `EpochElectra`.
+  `RunBounded` takes the start epoch of the run.
+  Its supply bound adds, for each epoch from `max startEpoch PQ_FORK_EPOCH` on, the steady reserve issuance `preset.reserveSteady (max inc budget + budget)`, and the start reserve `reserveIssuance (unexited + gaps + bands) rateCeiling` once.
+  `reserveRoom` bounds the reserve issuance of each epoch by that steady term from the PQ fork epoch on, and by zero before it.
+- **Horizon:** the reserve counts only from the PQ fork epoch, so `runConditions_mainnet`, where the PQ fork epoch is `FAR_FUTURE_EPOCH`, keeps its 2.25 million epochs at a budget of `2^57` Gwei.
+  A configuration that schedules PQ fits about 1,445,646 epochs after PQ at that budget.
+- **Callers:** `ChainHolds`, `ChainBlock`, `Run` and `RunUpgrades` pass the start epoch to `RunBounded`, `startEpoch + elapsed ≤ lastEpoch` to the run lemmas, and `reserveRoom` in place of `reserveFree`.
+- **Checks:** a real build of `RunBounds` and `RunStep` is blocked upstream by `Shape` and `RegistryLoadBlock`.
+  The arithmetic of the step, the cap and the mainnet bounds elaborates in scratch files against `ReserveCredits` and `SupplyBeforeAltair`.

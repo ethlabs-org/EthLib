@@ -71,12 +71,14 @@ structure RunConditions (preset : Preset) (config : Config) (start : RunStart)
   effectiveStart :
     max preset.EFFECTIVE_BALANCE_INCREMENT.toNat start.effective ≤ budget
   /-- The bound on the supply at the last epoch, in the ratio of the hysteresis, fits the budget. -/
-  supplyRatio : (start.supply + epochs * preset.epochIssuanceBeforeAltair budget) *
+  supplyRatio : start.supplyCap preset config budget epochs lastEpoch *
       preset.HYSTERESIS_QUOTIENT.toNat ≤
     budget * (preset.HYSTERESIS_QUOTIENT.toNat - preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat)
-  /-- The supply at the last epoch plus the issuance of one more epoch is below `2^63`. -/
-  supplyRoom : start.supply + epochs * preset.epochIssuanceBeforeAltair budget +
-    preset.epochIssuance budget < 2 ^ 63
+  /-- The supply at the last epoch plus the issuance of one more epoch is below `2^63`.
+
+  That issuance includes the steady reserve issuance of the epoch. -/
+  supplyRoom : start.supplyCap preset config budget epochs lastEpoch + preset.epochIssuance budget +
+    preset.reserveSteady (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget + budget) < 2 ^ 63
   /-- Three times one increment plus the budget fits in 64 bits. -/
   tripled : 3 * (preset.EFFECTIVE_BALANCE_INCREMENT.toNat + budget) < 2 ^ 64
   /-- Before Electra, the cap in increments, times the budget, fits in 64 bits. -/
@@ -135,16 +137,17 @@ structure RunConditions (preset : Preset) (config : Config) (start : RunStart)
 
 section Facts
 
-variable {start : RunStart} {budget epochs lastEpoch elapsed : Nat}
+variable {start : RunStart} {budget epochs lastEpoch startEpoch elapsed : Nat}
   {state : BeaconState preset fork}
 
 /-- The registry load is at most the bound on the load. -/
-private theorem RunBounded.registryLoad_le (holds : RunBounded config start budget elapsed state) :
+private theorem RunBounded.registryLoad_le
+    (holds : RunBounded config start budget startEpoch elapsed state) :
     registryLoad state ≤ start.load :=
   (Nat.le_mul_of_pos_left _ (one_le_registryLoadFactor fork)).trans holds.load
 
 /-- The registry size is at most the bound on the load. -/
-theorem RunBounded.size_le (holds : RunBounded config start budget elapsed state) :
+theorem RunBounded.size_le (holds : RunBounded config start budget startEpoch elapsed state) :
     state.validators.data.size ≤ start.load := by
   have := holds.registryLoad_le
   unfold registryLoad at this
@@ -153,7 +156,7 @@ theorem RunBounded.size_le (holds : RunBounded config start budget elapsed state
 /-- The bound on the supply at the last epoch is at most the budget. -/
 theorem RunConditions.supply_le_budget
     (conditions : RunConditions preset config start budget epochs lastEpoch) :
-    start.supply + epochs * preset.epochIssuanceBeforeAltair budget ≤ budget := by
+    start.supplyCap preset config budget epochs lastEpoch ≤ budget := by
   have quotient : 0 < preset.HYSTERESIS_QUOTIENT.toNat := by
     have := conditions.hysteresis
     omega
@@ -167,19 +170,21 @@ private theorem RunConditions.budget_lt
   Nat.lt_of_le_of_lt (Nat.le_add_right _ _) conditions.half
 
 /-- Up to the last epoch, the balances plus the pending deposits are within the bound at its end. -/
-private theorem RunBounded.supply_le_of_le (holds : RunBounded config start budget elapsed state)
-    (le : elapsed ≤ epochs) : balanceSum state + pendingDepositSum state ≤
-      start.supply + epochs * preset.epochIssuanceBeforeAltair budget :=
-  holds.supply.trans (Nat.add_le_add_left (Nat.mul_le_mul_right _ le) _)
+private theorem RunBounded.supply_le_of_le
+    (holds : RunBounded config start budget startEpoch elapsed state)
+    (le : elapsed ≤ epochs) (within : startEpoch + elapsed ≤ lastEpoch) :
+    balanceSum state + pendingDepositSum state ≤
+      start.supplyCap preset config budget epochs lastEpoch :=
+  holds.supply.trans (start.supplyAt_le_cap le within)
 
 /-- Up to the last epoch, either bound keeps the effective balances within the budget. -/
-theorem RunConditions.effective_le_budget {elapsed : Nat}
+theorem RunConditions.effective_le_budget {startEpoch elapsed : Nat}
     (conditions : RunConditions preset config start budget epochs lastEpoch)
-    (le : elapsed ≤ epochs)
+    (le : elapsed ≤ epochs) (within : startEpoch + elapsed ≤ lastEpoch)
     (effective : effectiveBalanceSum state ≤ start.effective ∨
       effectiveBalanceSum state *
           (preset.HYSTERESIS_QUOTIENT.toNat - preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat) ≤
-        (start.supply + elapsed * preset.epochIssuanceBeforeAltair budget) *
+        start.supplyAt preset config budget startEpoch elapsed *
           preset.HYSTERESIS_QUOTIENT.toNat) :
     effectiveBalanceSum state ≤ budget := by
   rcases effective with low | ratio
@@ -190,23 +195,25 @@ theorem RunConditions.effective_le_budget {elapsed : Nat}
       omega
     refine Nat.le_of_mul_le_mul_right ?_ gap
     refine ratio.trans (le_trans ?_ conditions.supplyRatio)
-    exact Nat.mul_le_mul_right _ (Nat.add_le_add_left (Nat.mul_le_mul_right _ le) _)
+    exact Nat.mul_le_mul_right _ (start.supplyAt_le_cap le within)
 
 /-- Up to the last epoch, the sum of the effective balances is at most the budget. -/
-theorem RunBounded.effective_le (holds : RunBounded config start budget elapsed state)
+theorem RunBounded.effective_le (holds : RunBounded config start budget startEpoch elapsed state)
     (conditions : RunConditions preset config start budget epochs lastEpoch)
-    (le : elapsed ≤ epochs) : effectiveBalanceSum state ≤ budget :=
-  conditions.effective_le_budget le holds.effective
+    (le : elapsed ≤ epochs) (within : startEpoch + elapsed ≤ lastEpoch) :
+    effectiveBalanceSum state ≤ budget :=
+  conditions.effective_le_budget le within holds.effective
 
 /-- Up to the last epoch, each balance is at most the budget. -/
-private theorem RunBounded.funded (holds : RunBounded config start budget elapsed state)
+private theorem RunBounded.funded (holds : RunBounded config start budget startEpoch elapsed state)
     (conditions : RunConditions preset config start budget epochs lastEpoch)
-    (le : elapsed ≤ epochs) : ∀ balance ∈ state.balances.data, balance.toNat ≤ budget := by
+    (le : elapsed ≤ epochs) (within : startEpoch + elapsed ≤ lastEpoch) :
+    ∀ balance ∈ state.balances.data, balance.toNat ≤ budget := by
   intro balance member
   have single : balance.toNat ≤ balanceSum state :=
     List.single_le_sum (fun _ _ => Nat.zero_le _) _
       (List.mem_map.mpr ⟨balance, Array.mem_toList_iff.mpr member, rfl⟩)
-  have := holds.supply_le_of_le le
+  have := holds.supply_le_of_le le within
   have := conditions.supply_le_budget
   omega
 
@@ -227,9 +234,10 @@ private theorem Shaped.le_drawCap_of_lt_electra (shaped : Shaped state) (before 
   simpa only [withdrawalMaxEffectiveBalance, drawCap, electra, ↓reduceIte] using this
 
 /-- Before Electra, each effective balance in increments, times their sum, fits in 64 bits. -/
-private theorem RunBounded.product (holds : RunBounded config start budget elapsed state)
+private theorem RunBounded.product (holds : RunBounded config start budget startEpoch elapsed state)
     (conditions : RunConditions preset config start budget epochs lastEpoch)
-    (shaped : Shaped state) (before : fork < .pectra) (le : elapsed ≤ epochs) :
+    (shaped : Shaped state) (before : fork < .pectra) (le : elapsed ≤ epochs)
+    (within : startEpoch + elapsed ≤ lastEpoch) :
     ∀ validator ∈ state.validators.data,
       (validator.effectiveBalance / preset.EFFECTIVE_BALANCE_INCREMENT).toNat *
         effectiveBalanceSum state < 2 ^ 64 := by
@@ -238,12 +246,13 @@ private theorem RunBounded.product (holds : RunBounded config start budget elaps
   have electra : ¬ Fork.pectra ≤ fork := Nat.not_le_of_lt before
   simp only [drawCap, electra, ↓reduceIte] at capped
   rw [UInt64.toNat_div]
-  refine Nat.lt_of_le_of_lt (Nat.mul_le_mul ?_ (holds.effective_le conditions le))
+  refine Nat.lt_of_le_of_lt (Nat.mul_le_mul ?_ (holds.effective_le conditions le within))
     conditions.product
   exact Nat.div_le_div_right capped
 
 /-- The slashed balances fit, and so does their product with the multiplier of the fork. -/
-private theorem RunBounded.slashed_fits (holds : RunBounded config start budget elapsed state)
+private theorem RunBounded.slashed_fits
+    (holds : RunBounded config start budget startEpoch elapsed state)
     (conditions : RunConditions preset config start budget epochs lastEpoch) :
     slashedBalanceSum state < 2 ^ 64 ∧ slashedBalanceSum state *
       (parameters preset fork).PROPORTIONAL_SLASHING_MULTIPLIER.toNat < 2 ^ 64 := by
@@ -321,18 +330,19 @@ end Facts
 The state is within the bounds of its epoch count. -/
 theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat]
     [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]
-    {start : RunStart} {budget epochs lastEpoch elapsed : Nat}
+    {start : RunStart} {budget epochs lastEpoch startEpoch elapsed : Nat}
     {state : BeaconState preset fork}
     (conditions : RunConditions preset config start budget epochs lastEpoch)
     -- The state keeps the invariant of the state transition.
-    (holds : RunBounded config start budget elapsed state) (invariant : Invariant state)
+    (holds : RunBounded config start budget startEpoch elapsed state) (invariant : Invariant state)
     -- It keeps the shape and the facts on pending attestations.
     (shaped : Shaped state) (wellFormed : PendingWellFormed state)
     (resolved : PendingResolved state)
     -- The state is fewer epochs past the start than the run counts.
     (counted : elapsed < epochs)
-    -- Its epoch is before the last one.
+    -- Its epoch is before the last one, and the run from its start reaches no further.
     (ended : (getCurrentEpoch state).toNat < lastEpoch)
+    (within : startEpoch + elapsed ≤ lastEpoch)
     -- It is at the end of an epoch of the run.
     (last : (state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0)
     -- The current epoch plus one plus the longest seed lookahead is at most the exit ceiling.
@@ -346,10 +356,11 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
     (signers : SignersWithinActive state) (draws : EpochDrawsEnd config checks state)
     -- Before Altair, the epoch is within the epoch limit.
     (limit : fork < .altair → (getCurrentEpoch state).toNat ≤ preset.epochLimitBeforeAltair)
-    -- From PQ the run does not yet charge the reserve issuance, so it must be zero there.
-    --
-    -- This is a placeholder for the reserve charge of the run, false whenever the reserve earns.
-    (reserveFree : .pq ≤ fork → preset.reserveIssuanceAt config state = 0)
+    -- The reserve issuance of the epoch is within the steady reserve issuance, from PQ on.
+    (reserveRoom : preset.reserveIssuanceAt config state ≤
+      if config.PQ_FORK_EPOCH.toNat ≤ startEpoch + elapsed then
+        preset.reserveSteady (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget + budget)
+      else 0)
     -- The quotients that PQ reads fit.
     (quotients : config.PqQuotientsFit)
     -- From PQ the consolidation cursor plus the charge of an epoch must fit the next ceiling.
@@ -359,9 +370,9 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
         start.ceilingAt preset budget (elapsed + 1)) :
     ∃ after, processEpoch config checks state = .ok after := by
   have le := Nat.le_of_lt counted
-  have summedLe := holds.effective_le conditions le
+  have summedLe := holds.effective_le conditions le within
   have budgetLt := conditions.budget_lt
-  have funded := holds.funded conditions le
+  have funded := holds.funded conditions le within
   obtain ⟨slashedFits, slashedProduct⟩ := holds.slashed_fits conditions
   have sizeLe := holds.size_le
   have load := conditions.load
@@ -412,7 +423,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
         getTotalBalance_exists_ok (inside flagIndex) (by omega)
       have supply : balanceSum state + pendingDepositSum state +
           preset.epochIssuance total.toNat < 2 ^ 63 := by
-        have := holds.supply_le_of_le le
+        have := holds.supply_le_of_le le within
         have := preset.epochIssuance_mono totalBudget
         have := conditions.supplyRoom
         omega
@@ -450,11 +461,13 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
         Nat.mul_le_mul_right _ (by omega)
       have loadRoom := conditions.loadRoom
       by_cases pq : Fork.pq ≤ fork
-      · -- From PQ the reserve issuance is zero, so the supply bound is the one before PQ.
+      · -- From PQ the reserve issuance of the epoch is within the steady reserve issuance.
         have supply : balanceSum state + pendingDepositSum state +
             preset.epochIssuance total.toNat + preset.reserveIssuanceAt config state < 2 ^ 63 := by
-          rw [reserveFree pq, Nat.add_zero]
-          exact supply
+          have := holds.supply_le_of_le le within
+          have := preset.epochIssuance_mono totalBudget
+          have := conditions.supplyRoom
+          split at reserveRoom <;> omega
         -- The run charge of the consolidation queue leaves room for the bookings of the epoch.
         have headroom : ∀ firstEpoch,
             computeActivationExitEpoch preset (getCurrentEpoch state) = .ok firstEpoch →
@@ -524,7 +537,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
     · -- Before Electra, the cap of the draw is the cap of every validator.
       have before : fork < .pectra := Nat.lt_of_not_le electra
       have drawCapped := shaped.le_drawCap_of_lt_electra before
-      have product := holds.product conditions shaped before le
+      have product := holds.product conditions shaped before le within
       have loadRoom := conditions.loadRoom
       exact processEpoch_total_of_altair_of_lt_electra altair before conditions.positive
         conditions.configPositive conditions.roots conditions.bands fitted conditions.half
@@ -538,7 +551,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
         (fun _ => Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ sizeLe) loadRoom.1)
         (draws.sync altair)
   · have before : fork < .altair := Nat.lt_of_not_le altair
-    have product := holds.product conditions shaped (Nat.lt_trans before (by decide)) le
+    have product := holds.product conditions shaped (Nat.lt_trans before (by decide)) le within
     exact processEpoch_total_of_lt_altair (epochBound := preset.epochLimitBeforeAltair)
       (ceiling := start.ceilingAt preset budget elapsed) before conditions.positive
       conditions.configPositive.churn conditions.roots conditions.bands conditions.fitBefore
@@ -551,24 +564,27 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
 
 The conditions are those under which the epoch succeeds. -/
 theorem RunBounded.of_processEpoch_of_run {start : RunStart}
-    {budget epochs lastEpoch elapsed : Nat} {state after : BeaconState preset fork}
+    {budget epochs lastEpoch startEpoch elapsed : Nat} {state after : BeaconState preset fork}
     (conditions : RunConditions preset config start budget epochs lastEpoch)
-    (holds : RunBounded config start budget elapsed state) (invariant : Invariant state)
+    (holds : RunBounded config start budget startEpoch elapsed state) (invariant : Invariant state)
     (shaped : Shaped state) (resolved : PendingResolved state)
-    (counted : elapsed < epochs)
+    (counted : elapsed < epochs) (within : startEpoch + elapsed ≤ lastEpoch)
     (first : (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
       start.ceilingAt preset budget elapsed)
     (signers : SignersWithinActive state)
-    -- From PQ the run does not yet charge the reserve issuance, so it must be zero there.
-    (reserveFree : .pq ≤ fork → preset.reserveIssuanceAt config state = 0)
+    -- The reserve issuance of the epoch is within the steady reserve issuance, from PQ on.
+    (reserveRoom : preset.reserveIssuanceAt config state ≤
+      if config.PQ_FORK_EPOCH.toNat ≤ startEpoch + elapsed then
+        preset.reserveSteady (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget + budget)
+      else 0)
     -- From PQ the consolidation cursor plus the charge of an epoch must fit the next ceiling.
     (consolidationRoom : ∀ pq : .pq ≤ fork,
       consolidationCursor (Nat.le_trans (by decide) pq) state +
           epochConsolidationChargeAt preset config budget ≤
         start.ceilingAt preset budget (elapsed + 1))
     (computed : processEpoch config checks state = .ok after) :
-    RunBounded config start budget (elapsed + 1) after := by
-  have summedLe := holds.effective_le conditions (Nat.le_of_lt counted)
+    RunBounded config start budget startEpoch (elapsed + 1) after := by
+  have summedLe := holds.effective_le conditions (Nat.le_of_lt counted) within
   have budgetLt := conditions.budget_lt
   have stepLe := start.ceilingAt_succ_le (preset := preset) (budget := budget) counted
   have exitRoom := conditions.exitRoom
@@ -576,7 +592,7 @@ theorem RunBounded.of_processEpoch_of_run {start : RunStart}
     (holds.size_le.trans conditions.load.1) (increment_pos conditions.positive)
     conditions.fit.perIncrement (by omega)
     (max_le ((le_max_left _ _).trans conditions.effectiveStart) summedLe)
-    shaped.participationMatches resolved signers reserveFree consolidationRoom first
+    shaped.participationMatches resolved signers reserveRoom consolidationRoom first
     conditions.minimum
     conditions.maximum (by omega) conditions.churnRoom computed
 
@@ -646,15 +662,16 @@ theorem getAttestationParticipationFlagIndices_exists_ok_of_voted
 /-- The upgrade from the fork of a bounded state to the next fork succeeds.
 
 The upgrade must be due, so the fork has a next fork. -/
-theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed : Nat}
+theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch startEpoch elapsed : Nat}
     {forked : ForkedBeaconState preset}
     (conditions : RunConditions preset config start budget epochs lastEpoch)
-    (holds : RunBounded config start budget elapsed forked.state)
+    (holds : RunBounded config start budget startEpoch elapsed forked.state)
     -- The state keeps the shape and, before Altair, the pending attestations resolve.
     (shaped : Shaped forked.state) (resolved : PendingResolved forked.state)
     (counted : elapsed ≤ epochs)
-    -- Its epoch is at most the last one.
+    -- Its epoch is at most the last one, and the run from its start reaches no further.
     (ended : (getCurrentEpoch forked.state).toNat ≤ lastEpoch)
+    (within : startEpoch + elapsed ≤ lastEpoch)
     -- The draws of the upgrade end.
     (draws : UpgradeDrawsEnd forked) (due : upgradeDue config forked = true)
     -- Before Altair, each pending attestation has the target, slot and source its block checked.
@@ -662,7 +679,7 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
     -- Before Altair, the slot of the state must not be zero.
     (started : forked.fork < .altair → forked.state.slot ≠ 0) :
     UpgradeReady forked := by
-  have summedLe := holds.effective_le conditions counted
+  have summedLe := holds.effective_le conditions counted within
   have budgetLt := conditions.budget_lt
   have sizeLe := holds.size_le
   have load := conditions.load
@@ -684,7 +701,7 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
       have := Nat.le_mul_of_pos_right epochs step
       omega
     omega
-  have supplyLe := holds.supply_le_of_le counted
+  have supplyLe := holds.supply_le_of_le counted within
   have supplyBudget := conditions.supply_le_budget
   obtain ⟨fork, pre⟩ := forked
   dsimp only at *
@@ -790,6 +807,27 @@ theorem runConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40)
       (startEpoch + 2250000) := by
   have root : Nat.sqrt (2 ^ 57) = 379625062 := (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   have fitBefore := rewardsFitBeforeAltair_mainnet
+  -- The mainnet configuration has no PQ fork epoch, so the run charges no reserve.
+  have pq : startEpoch + 2250000 ≤ Config.mainnet.PQ_FORK_EPOCH.toNat := by
+    have far : Config.mainnet.PQ_FORK_EPOCH.toNat = 2 ^ 64 - 1 := by decide
+    omega
+  have uncharged : (RunStart.mainnet startEpoch).supplyCap Preset.mainnet
+      Config.mainnet (2 ^ 57) 2250000 (startEpoch + 2250000) =
+        (RunStart.mainnet startEpoch).supply +
+          2250000 * Preset.mainnet.epochIssuanceBeforeAltair (2 ^ 57) := by
+    simp only [RunStart.supplyCap, pq, ↓reduceIte, Nat.sub_eq_zero_of_le pq, Nat.zero_mul,
+      Nat.add_zero]
+  -- The steady reserve issuance at the curve bound of `2^58` Gwei is below 29 ETH.
+  have steady : Preset.mainnet.reserveSteady
+      (max Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat (2 ^ 57) + 2 ^ 57) ≤ 29 * 10 ^ 9 := by
+    have curve : max Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat (2 ^ 57) + 2 ^ 57 =
+        2 ^ 58 := by decide
+    have high : Nat.sqrt (2 ^ 58) = 2 ^ 29 := (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+    have low : Nat.sqrt Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat = 31622 :=
+      (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+    rw [curve]
+    simp only [Preset.reserveSteady, Preset.rateCeiling, high, low]
+    decide
   exact {
     positive := Preset.divisorsPositive_mainnet
     configPositive := Config.divisorsPositive_mainnet
@@ -807,11 +845,17 @@ theorem runConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40)
     slots := by decide
     effectiveStart := by dsimp only [RunStart.mainnet]; decide
     supplyRatio := by
+      rw [uncharged]
       simp only [Preset.epochIssuanceBeforeAltair, root, RunStart.mainnet]
       decide
     supplyRoom := by
-      simp only [Preset.epochIssuanceBeforeAltair, Preset.epochIssuance, root, RunStart.mainnet]
-      decide
+      rw [uncharged]
+      have room : 36 * 10 ^ 15 + 2250000 * Preset.mainnet.epochIssuanceBeforeAltair (2 ^ 57) +
+          Preset.mainnet.epochIssuance (2 ^ 57) + 29 * 10 ^ 9 < 2 ^ 63 := by
+        simp only [Preset.epochIssuanceBeforeAltair, Preset.epochIssuance, root]
+        decide
+      have supplied : (RunStart.mainnet startEpoch).supply = 36 * 10 ^ 15 := rfl
+      omega
     tripled := by decide
     product := by decide
     fit := rewardsFit_mainnet.of_scoreBound (by dsimp only [RunStart.mainnet]; decide)
