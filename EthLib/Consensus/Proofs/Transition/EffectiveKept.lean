@@ -321,8 +321,10 @@ theorem total_active_congr_atFork {f h : Fork} {s : BeaconState preset f}
     (sameTest : Fork.pq ≤ h ↔ Fork.pq ≤ f := by first | exact Iff.rfl | decide) :
     getTotalActiveBalance t = getTotalActiveBalance s := by
   classical
-  have checked := active.getActiveValidatorIndicesChecked_eq (UInt64.le_refl _) records sameTest
-  have targetIndices := active.getActiveValidatorIndices_eq (UInt64.le_refl _) records sameTest
+  have checked := active.getActiveValidatorIndicesChecked_eq (UInt64.le_refl _)
+    (sameTest := sameTest) (records := records)
+  have targetIndices := active.getActiveValidatorIndices_eq (UInt64.le_refl _)
+    (sameTest := sameTest) (records := records)
   unfold getTotalActiveBalance
   rw [epoch, checked]
   cases found : getActiveValidatorIndicesChecked s (getCurrentEpoch s) with
