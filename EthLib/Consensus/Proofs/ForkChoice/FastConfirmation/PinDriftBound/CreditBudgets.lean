@@ -3019,7 +3019,8 @@ theorem slash_floor_across (h : Setting config checks g split fin pulled anc cou
       UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps post.chainSteps)
     -- the key is not yet withdrawable when the step slashes it
     have slashable : (getCurrentEpoch mS).toNat < valM.withdrawableEpoch.toNat :=
-      Internal.newly_slashed_unwithdrawable h.genesis h.caps (shared.append (toC.append (pre.append
+      Internal.newly_slashed_unwithdrawable h.genesis h.caps
+      (fun _ => Internal.Setting.delay h) (shared.append (toC.append (pre.append
         pre')))
         step foundM foundN cleanM slashedN
     -- before the step the key is withdrawable beyond the epoch of the step
