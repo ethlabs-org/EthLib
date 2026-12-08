@@ -36,8 +36,8 @@ theorem processPendingDepositsPq_total (config : Config) (checks : SignatureChec
     (sized : ParticipationMatches state) (scored : InactivityScoresMatch state)
     -- Each effective balance is within its cap.
     (capped : EffectiveBalancesCapped state)
-    -- The balances plus the amounts in the queue must be below `2^64`.
-    (funded : balanceSum state + pendingDepositSum state < 2 ^ 64)
+    -- The balances plus the amounts in the queue must be below `2^63`, which bounds each bid.
+    (funded : balanceSum state + pendingDepositSum state < 2 ^ 63)
     -- So must the effective balances plus those amounts.
     (summed : effectiveBalanceSum state + pendingDepositSum state < 2 ^ 64)
     -- The churn carried from the last epoch plus the cap on the churn of deposits must fit.
@@ -59,11 +59,9 @@ theorem processPendingDepositsPq_total (config : Config) (checks : SignatureChec
       first).toNat + preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
         (max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat /
           (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) < 2 ^ 64)
-    -- The larger cap plus the consolidation churn that a credit can read must be at most `2^64`.
-    (room : max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat +
-      max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-        (effectiveBalanceSum state + pendingDepositSum state) /
-        config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat ≤ 2 ^ 64) :
+    -- A bid below `2^63` plus the consolidation churn of the active stake fits in 64 bits.
+    (rates : 2 ^ 63 + max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) /
+      config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat ≤ 2 ^ 64) :
     ∃ after, processPendingDepositsAtFork config checks state (Nat.le_trans (by decide) pq) =
         .ok after ∧
       registryLoad after ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat ∧
@@ -80,8 +78,8 @@ theorem processPendingDepositsPq_total (config : Config) (checks : SignatureChec
   have within : state.RegistryWithinLimit := by
     unfold BeaconState.RegistryWithinLimit
     omega
-  unfold pendingDepositSum at funded summed room
-  simp only [electra, ↓reduceDIte] at funded summed room
+  unfold pendingDepositSum at funded summed
+  simp only [electra, ↓reduceDIte] at funded summed
   -- The Electra reads of the step: the next epoch, the churn and the first finalized slot.
   obtain ⟨churn, churnOk, churnLe⟩ := depositChurnLimit_exists_ok config
     (by simp only [gloas, ↓reduceIte]; exact quotient) within (by omega)
@@ -116,12 +114,12 @@ theorem processPendingDepositsPq_total (config : Config) (checks : SignatureChec
       (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1)
     (Nat.min_le_right (state.pendingDeposits electra).data.toList.length
       preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat)
-  obtain ⟨pass, passOk⟩ := passPendingDepositsPq_total checks state pq
+  obtain ⟨pass, passOk⟩ := passPendingDepositsPq_total_of_bids checks state pq
     (state.pendingDeposits electra).data.toList
     (depositWaits state (state.finalizedCheckpoint.epoch * preset.SLOTS_PER_EPOCH))
     (getCurrentEpoch state + 1) (state.depositBalanceToConsume electra + churn)
     matched sized scored capped (by simpa using load) funded summed consolidation delay
-    start caps (Nat.le_refl _) (by omega) room
+    start caps (Nat.le_refl _) (by omega) rates
   have used := passPendingDeposits_processed_le passOk (UInt64.zero_le)
   obtain ⟨after, computed⟩ : ∃ after, processPendingDepositsAtFork config checks state electra =
       .ok after := by

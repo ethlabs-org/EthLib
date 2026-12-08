@@ -96,7 +96,7 @@ private theorem withdrawalMaxEffectiveBalance_le_drawCap (electra : .pectra ≤ 
 
 /-- From Electra, the pending deposit stage succeeds, at PQ with the PQ applicator.
 
-At PQ it takes a reserve of the consolidation cursor and a bound on the larger cap. -/
+At PQ it takes a reserve of the consolidation cursor. -/
 private theorem pendingDepositsStage_total {config : Config} {checks : SignatureChecks}
     (s : BeaconState preset fork) (electra : .pectra ≤ fork)
     (configPositive : config.DivisorsPositive)
@@ -119,13 +119,7 @@ private theorem pendingDepositsStage_total {config : Config} {checks : Signature
       (max (s.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first).toNat +
         preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
           (max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat /
-            (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) < 2 ^ 64)
-    -- From PQ, six times the larger cap fits in 64 bits.
-    --
-    -- With `tripled` and `funded` that leaves room for a bid plus the churn a credit reads.
-    (cap : .pq ≤ fork →
-      6 * max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat <
-        2 ^ 64) :
+            (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) < 2 ^ 64) :
     ∃ deposited, action config checks .pendingDeposits s = .ok deposited ∧
       registryLoad deposited ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat ∧
       BalancesMatch deposited ∧ ParticipationMatches deposited ∧
@@ -149,13 +143,12 @@ private theorem pendingDepositsStage_total {config : Config} {checks : Signature
         sized scored capped (by omega) (by omega) churned fits finalized
         configPositive.consolidationChurn (by omega) start (reserve pq first start)
         (by
-          have six := cap pq
+          -- The churn of the active stake is at most the increment plus the effective balances.
           have quotient := Nat.div_le_self (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-            (effectiveBalanceSum s + pendingDepositSum s))
-            config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat
+            (effectiveBalanceSum s)) config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat
           have larger := max_le (Nat.le_add_right preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-            (effectiveBalanceSum s + pendingDepositSum s)) (Nat.le_add_left
-            (effectiveBalanceSum s + pendingDepositSum s) preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+            (effectiveBalanceSum s)) (Nat.le_add_left (effectiveBalanceSum s)
+            preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
           omega)
     exact ⟨deposited, action_cases.mpr (by simp only [Edge, electra, ↓reduceDIte]; exact ok),
       loaded', matched', sized', scored', capped', frame, congrFun consolidations electra,
