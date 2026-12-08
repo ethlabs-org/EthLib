@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Transition.PqDeposits
 public import EthLib.Consensus.Proofs.Churn
 public import EthLib.Consensus.Proofs.Mutators
+import EthLib.Base.Proofs.MapM
 
 /-!
 # Proofs: the PQ seats of the attesting set
@@ -142,6 +143,174 @@ theorem replaceSmallestAttestingValidator_cases {pq : .pq ≤ fork} {index : Val
       obtain ⟨_, replacedOk, rfl, rfl⟩ := computed
       exact .inr ⟨rfl, _, replacedOk⟩
   · exact .inl (kept computed rfl)
+
+/-- An entry `(index, balance)` comes no later than another in the order of the smallest choice.
+
+That order is by balance, then the highest index first. -/
+private def ChosenLe (r e : ValidatorIndex × Gwei) : Prop :=
+  r.2.toNat < e.2.toNat ∨ (r.2 = e.2 ∧ e.1.toNat ≤ r.1.toNat)
+
+/-- The fold of the smallest choice keeps an entry that comes no later than each entry it read,
+and than its start. -/
+private theorem smallest_foldl :
+    ∀ (entries : List (ValidatorIndex × Gwei)) (init : Option (ValidatorIndex × Gwei))
+      (result : ValidatorIndex × Gwei),
+      entries.foldl (fun best entry =>
+        match best with
+        | none => some entry
+        | some old =>
+          if entry.2 < old.2 || (entry.2 == old.2 && old.1 < entry.1) then some entry else best)
+        init = some result →
+      (result ∈ entries ∨ init = some result) ∧ (∀ e ∈ entries, ChosenLe result e) ∧
+        ∀ x, init = some x → ChosenLe result x
+  | [], init, result, done => by
+    simp only [List.foldl_nil] at done
+    subst done
+    refine ⟨.inr rfl, by simp, fun x same => ?_⟩
+    cases same
+    exact .inr ⟨rfl, Nat.le_refl _⟩
+  | e :: rest, init, result, done => by
+    simp only [List.foldl_cons] at done
+    -- The accumulator after the head comes no later than the head and than the start.
+    have step : ∀ y, (match init with
+        | none => some e
+        | some old =>
+          if e.2 < old.2 || (e.2 == old.2 && old.1 < e.1) then some e else init) = some y →
+        (y = e ∨ init = some y) ∧ ChosenLe y e ∧ ∀ x, init = some x → ChosenLe y x := by
+      intro y hy
+      cases init with
+      | none =>
+        cases hy
+        exact ⟨.inl rfl, .inr ⟨rfl, Nat.le_refl _⟩, fun _ h => by cases h⟩
+      | some old =>
+        simp only at hy
+        split at hy
+        · rename_i better
+          cases hy
+          simp only [Bool.or_eq_true, decide_eq_true_eq, Bool.and_eq_true, beq_iff_eq] at better
+          refine ⟨.inl rfl, .inr ⟨rfl, Nat.le_refl _⟩, fun x h => ?_⟩
+          cases h
+          rcases better with lt | ⟨same, lt⟩
+          · exact .inl (UInt64.lt_iff_toNat_lt.mp lt)
+          · exact .inr ⟨same, Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp lt)⟩
+        · rename_i worse
+          cases hy
+          simp only [Bool.or_eq_true, decide_eq_true_eq, Bool.and_eq_true, beq_iff_eq,
+            not_or, not_and] at worse
+          refine ⟨.inr rfl, ?_, fun x h => ?_⟩
+          · have notLt : ¬ e.2.toNat < y.2.toNat := fun h =>
+              worse.1 (UInt64.lt_iff_toNat_lt.mpr h)
+            by_cases same : e.2 = y.2
+            · have : ¬ y.1.toNat < e.1.toNat := fun h =>
+                worse.2 same (UInt64.lt_iff_toNat_lt.mpr h)
+              exact .inr ⟨same.symm, by omega⟩
+            · have ne : e.2.toNat ≠ y.2.toNat := fun h => same (UInt64.toNat_inj.mp h)
+              exact .inl (by omega)
+          · cases h
+            exact .inr ⟨rfl, Nat.le_refl _⟩
+    obtain ⟨member, all, start⟩ := smallest_foldl rest _ result done
+    -- Order facts on numbers.
+    have trans : ∀ {a b c : ValidatorIndex × Gwei}, ChosenLe a b → ChosenLe b c →
+        ChosenLe a c := by
+      intro a b c ab bc
+      rcases ab with ab | ⟨ab, ab'⟩ <;> rcases bc with bc | ⟨bc, bc'⟩
+      · exact .inl (by omega)
+      · exact .inl (by rw [← bc]; exact ab)
+      · exact .inl (by rw [ab]; exact bc)
+      · exact .inr ⟨ab.trans bc, by omega⟩
+    cases acc : (match init with
+        | none => some e
+        | some old =>
+          if e.2 < old.2 || (e.2 == old.2 && old.1 < e.1) then some e else init) with
+    | none =>
+      exfalso
+      cases init with
+      | none => simp at acc
+      | some old =>
+        simp only at acc
+        split at acc <;> simp at acc
+    | some y =>
+      rw [acc] at member start
+      obtain ⟨from_, ye, yinit⟩ := step y acc
+      have ry := start y rfl
+      refine ⟨?_, fun x xm => ?_, fun x xi => trans ry (yinit x xi)⟩
+      · rcases member with m | m
+        · exact .inl (List.mem_cons_of_mem _ m)
+        · cases m
+          rcases from_ with rfl | h
+          · exact .inl List.mem_cons_self
+          · exact .inr h
+      · rcases List.mem_cons.mp xm with rfl | m
+        · exact trans ry ye
+        · exact all x m
+
+/-- A replaceable validator is active at the current epoch, holds a seat and has no exit. -/
+theorem mem_getReplaceableValidatorIndices {pq : .pq ≤ fork} {holder : ValidatorIndex}
+    (member : holder ∈ getReplaceableValidatorIndices state pq) :
+    holder ∈ getActiveValidatorIndices state (getCurrentEpoch state) ∧
+      hasSeat state pq holder = true ∧
+      ∃ v, state.validators.data[holder.toNat]? = some v ∧ v.exitEpoch = FAR_FUTURE_EPOCH := by
+  unfold getReplaceableValidatorIndices at member
+  obtain ⟨active, kept⟩ := List.mem_filter.mp member
+  simp only [Bool.and_eq_true] at kept
+  refine ⟨active, kept.1, ?_⟩
+  cases read : state.validators.data[holder.toNat]? with
+  | none => simp [read] at kept
+  | some v =>
+    simp only [read, Option.map_some, Option.getD_some, beq_iff_eq] at kept
+    exact ⟨v, rfl, kept.2⟩
+
+/-- A won replacement takes the smallest replaceable validator: the one with the smallest
+effective balance, and of those the highest index.
+
+The churn of consolidations passes the activation balance, and the entering balance is larger. -/
+theorem replaceSmallestAttestingValidator_best {pq : .pq ≤ fork} {index : ValidatorIndex}
+    {effectiveBalance : Gwei}
+    (computed : replaceSmallestAttestingValidator config state pq index effectiveBalance =
+      .ok (after, true)) :
+    ∃ churn replaced v,
+      getConsolidationChurnLimit config state = .ok churn ∧
+      preset.MIN_ACTIVATION_BALANCE < churn ∧
+      replaced ∈ getReplaceableValidatorIndices state pq ∧
+      getValidator state replaced = .ok v ∧ v.effectiveBalance < effectiveBalance ∧
+      (∀ holder ∈ getReplaceableValidatorIndices state pq, ∀ w,
+        getValidator state holder = .ok w →
+          v.effectiveBalance < w.effectiveBalance ∨
+            v.effectiveBalance = w.effectiveBalance ∧ holder ≤ replaced) ∧
+      replaceAttestingValidator config state pq replaced index effectiveBalance = .ok after := by
+  unfold replaceSmallestAttestingValidator at computed
+  simp only [bind_ok_iff] at computed
+  obtain ⟨churn, churnOk, computed⟩ := computed
+  split at computed
+  · simp [pure, Except.pure] at computed
+  rename_i open_
+  obtain ⟨replaceable, mapped, computed⟩ := bind_ok_iff.mp computed
+  split at computed
+  · rename_i smallest smallestBalance chosen
+    split at computed
+    · simp [pure, Except.pure] at computed
+    rename_i larger
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+    obtain ⟨_, replacedOk, rfl, -⟩ := computed
+    obtain ⟨member, all, -⟩ := smallest_foldl replaceable none _ chosen
+    have chosenIn : (smallest, smallestBalance) ∈ replaceable := member.resolve_right (by simp)
+    -- The chosen entry is the effective balance of a replaceable validator.
+    obtain ⟨x, xIn, xOk⟩ := mapM_ok_mem mapped _ chosenIn
+    obtain ⟨v, found, done⟩ := bind_ok_iff.mp xOk
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at done
+    obtain ⟨rfl, rfl⟩ := done
+    refine ⟨churn, x, v, churnOk, UInt64.not_le.mp open_, xIn, found,
+      UInt64.not_le.mp larger, fun holder held w read => ?_, replacedOk⟩
+    obtain ⟨y, yIn, yOk⟩ := exists_mem_of_mapM_ok mapped held
+    obtain ⟨w', read', done⟩ := bind_ok_iff.mp yOk
+    simp only [pure, Except.pure, Except.ok.injEq] at done
+    subst done
+    rw [read, Except.ok.injEq] at read'
+    subst read'
+    rcases all _ yIn with lt | ⟨same, le⟩
+    · exact .inl (UInt64.lt_iff_toNat_lt.mpr lt)
+    · exact .inr ⟨same, UInt64.le_iff_toNat_le.mpr le⟩
+  · simp [pure, Except.pure] at computed
 
 /-- The smallest replacement keeps the registry size, the registrations and the deposits. -/
 theorem seatKept_replaceSmallestAttestingValidator {pq : .pq ≤ fork} {index : ValidatorIndex}
