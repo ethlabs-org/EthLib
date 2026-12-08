@@ -603,7 +603,7 @@ theorem Run.newly_slashed_initial_exited_unwithdrawable {x y : ForkedBeaconState
     (run : Run config checks x y)
     (caps : CapOrder preset)
     -- From PQ an unseated entrant exits at the current epoch, with this delay.
-    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delay : .pq ≤ y.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (i : Nat) (v w : Validator)
     (before : x.state.validators.data[i]? = some v)
     (after : y.state.validators.data[i]? = some w)

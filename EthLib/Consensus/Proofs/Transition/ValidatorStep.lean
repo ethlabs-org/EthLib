@@ -1449,7 +1449,7 @@ structure CapStep (config : Config) {f h : Fork} (s : BeaconState preset f)
   forks : f ≤ h
   proposers : h < .glamsterdam → AssignedProposers s → AssignedProposers t
   targets : h < .glamsterdam → AssignedTargets s → AssignedTargets t
-  retired : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat →
+  retired : (.pq ≤ h → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) →
     ∀ (i : Nat) (v w : Validator), s.validators.data[i]? = some v →
     t.validators.data[i]? = some w → v.exitEpoch ≤ getCurrentEpoch s →
     v.slashed = false → v.withdrawableEpoch ≤ getCurrentEpoch s →
@@ -1522,7 +1522,8 @@ theorem CapStep.trans {f h k : Fork} {s : BeaconState preset f}
   retired delay i v z before after assigned flag withdrawn := by
     obtain ⟨w, middle, _⟩ := one.monotone i v before
     obtain ⟨flag', exit, withdrawal⟩ :=
-      one.retired delay i v w before middle assigned flag withdrawn
+      one.retired (fun pq => delay (Nat.le_trans pq two.forks)) i v w before middle assigned flag
+        withdrawn
     obtain ⟨flag'', exit', withdrawal'⟩ := two.retired delay i w z middle after
       (exit ▸ UInt64.le_trans assigned one.forward) flag'
       (withdrawal ▸ UInt64.le_trans withdrawn one.forward)
@@ -1686,7 +1687,7 @@ private theorem CapStep.setValidatorAt {f : Fork} {s t : BeaconState preset f}
       exact Bool.noConfusion (unslashed.symm.trans slashed))
     (assigned : f < .glamsterdam → v.activationEpoch ≠ FAR_FUTURE_EPOCH →
       w.activationEpoch = v.activationEpoch := by intro _ _; rfl)
-    (retired : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat →
+    (retired : (.pq ≤ f → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) →
       v.exitEpoch ≤ getCurrentEpoch s → v.slashed = false →
       v.withdrawableEpoch ≤ getCurrentEpoch s →
       w.slashed = false ∧ w.exitEpoch = v.exitEpoch ∧
@@ -1839,7 +1840,7 @@ private theorem CapStep.setValidator {f : Fork} {s t : BeaconState preset f}
       exact Bool.noConfusion (unslashed.symm.trans slashed))
     (assigned : f < .glamsterdam → v.activationEpoch ≠ FAR_FUTURE_EPOCH →
       w.activationEpoch = v.activationEpoch := by intro _ _; rfl)
-    (retired : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat →
+    (retired : (.pq ≤ f → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) →
       v.exitEpoch ≤ getCurrentEpoch s → v.slashed = false →
       v.withdrawableEpoch ≤ getCurrentEpoch s →
       w.slashed = false ∧ w.exitEpoch = v.exitEpoch ∧
@@ -2924,7 +2925,8 @@ So every field that a cap step constrains for an assigned exit holds vacuously f
 With a positive withdrawability delay the current epoch is below `FAR_FUTURE_EPOCH` when one exits.
 -/
 private theorem CapStepR.exitUnseatedEntrants {f : Fork} {s t : BeaconState preset f}
-    (ok : Consensus.exitUnseatedEntrants config s = .ok t) : CapStepR config s t := by
+    (pq : .pq ≤ f) (ok : Consensus.exitUnseatedEntrants config s = .ok t) :
+    CapStepR config s t := by
   unfold Consensus.exitUnseatedEntrants at ok
   refine (foldlM_ok_invariant (fun a => CapStepR config s a ∧ a.slot = s.slot)
     (fun a position b held step => ?_) ⟨CapStepR.refl s, rfl⟩ ok).1
@@ -2945,7 +2947,7 @@ private theorem CapStepR.exitUnseatedEntrants {f : Fork} {s t : BeaconState pres
       (w := { v with exitEpoch := getCurrentEpoch s, withdrawableEpoch := withdrawable })
       found (UInt64.le_refl _) id set
       (fun _ assigned => absurd far assigned)
-      (retired := fun delay before => absurd (far ▸ before) (UInt64.not_le.mpr (below delay)))
+      (retired := fun delay before => absurd (far ▸ before) (UInt64.not_le.mpr (below (delay pq))))
       (frozen := fun assigned => absurd far assigned)
       (unqueued := fun assigned => absurd far assigned)
     obtain ⟨_, rfl⟩ := setValidatorAt_ok set
@@ -2982,7 +2984,7 @@ private theorem CapStepR.registry {f : Fork} {s t : BeaconState preset f}
       (fun _ _ _ previous edge => previous.trans (CapStep.registryElectra edge).1)
       (CapStepR.refl pruned) pass
     exact ⟨(pruning.trans first).trans (((EpochsOnly.processSeatUpdates seatedOk).toCapStepR
-        pq).trans (CapStepR.exitUnseatedEntrants exited)),
+        pq).trans (CapStepR.exitUnseatedEntrants pq exited)),
       fun early => absurd pq (Nat.not_le_of_lt early),
       fun early => absurd pq (Nat.not_le_of_lt early),
       fun _ early => absurd pq (Nat.not_le_of_lt early),
