@@ -100,9 +100,12 @@ def runVotes (config : Config) (checks : SignatureChecks)
 
 The step lies on a run from the first state to the last one.
 
-It must meet the bounds on the stake and the blocks. -/
+It must meet the bounds on the stake and the blocks.
+
+The run must end before PQ: from PQ the active indices are the attesting set, and pruning drops
+the records of an epoch once it is old, so the last state no longer reads that set. -/
 theorem SlackStepHypotheses.of_activeSetAt
-    {first forked after last : ForkedBeaconState preset}
+    {first forked after last : ForkedBeaconState preset} (beforePq : last.fork < .pq)
     (reach : Relation.ReflTransGen (ChainStep config checks) first forked)
     (step : ChainStep config checks forked after)
     (rest : Relation.ReflTransGen (ChainStep config checks) after last)
@@ -114,9 +117,12 @@ theorem SlackStepHypotheses.of_activeSetAt
   -- The active set of an epoch is fixed from the step that justifies a checkpoint of it on.
   --
   -- So the last state gives the validator set that this step reads.
+  have afterEarly : after.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps rest) beforePq
+  have forkedEarly : forked.fork < .pq := Nat.lt_of_le_of_lt step.fork_le afterEarly
   have kept : ActiveKept (getCurrentEpoch forked.state) forked.state last.state :=
-    (step.activeKept.trans ((activeKept_of_chainSteps rest).mono
-      (activityFixedEpoch_mono step.currentEpoch_le))).mono
+    ((step.activeKept_of_beforePq afterEarly).trans
+      ((activeKept_of_chainSteps_of_beforePq rest beforePq).mono
+        (activityFixedEpoch_mono step.currentEpoch_le))).mono
         (getCurrentEpoch_le_activityFixedEpoch _)
   refine ⟨bounds, fun vote member => ⟨forked, after, reach, rest, member⟩,
     fun moved boundary current root rootOk => ?_⟩
@@ -135,7 +141,7 @@ theorem SlackStepHypotheses.of_activeSetAt
       exact UInt64.le_refl _
   have activeEq : activeSetAt last.state epoch.toNat =
       (getActiveValidatorIndices forked.state epoch).toFinset := by
-    rw [activeSetAt_toNat, kept.getActiveValidatorIndices_eq below]
+    rw [activeSetAt_toNat, kept.getActiveValidatorIndices_eq below forkedEarly beforePq]
   refine ⟨activeEq, ⟨forked, after, reach, step, moved, boundary, rest, current, root, rootOk,
     rfl, rfl⟩, ?_⟩
   dsimp only
@@ -154,13 +160,16 @@ theorem SlackStepHypotheses.of_activeSetAt
     rw [previousEq, previous] at ne ⊢
     omega
   rw [next, activeSetAt_toNat _ (getCurrentEpoch forked.state),
-    kept.getActiveValidatorIndices_eq (UInt64.le_refl _)]
+    kept.getActiveValidatorIndices_eq (UInt64.le_refl _) forkedEarly beforePq]
   exact Finset.inter_subset_right
 
 /-- The active sets, the balances and the votes of a run meet the hypotheses of each of its steps.
 
-Each step on any run from the first state to the last one must meet the bounds of a step. -/
+Each step on any run from the first state to the last one must meet the bounds of a step.
+
+The run must end before PQ, as for one step. -/
 theorem SlackStepHypotheses.of_activeSetAt_of_chainSteps {first last : ForkedBeaconState preset}
+    (beforePq : last.fork < .pq)
     (meets : ∀ forked after,
       Relation.ReflTransGen (ChainStep config checks) first forked →
       ChainStep config checks forked after →
@@ -174,7 +183,7 @@ theorem SlackStepHypotheses.of_activeSetAt_of_chainSteps {first last : ForkedBea
       (fun c => activeSetAt last.state (c.epoch + 1))
       (justifyingBalances config checks block first last) (runVotes config checks first last)
       block forked after :=
-  .of_activeSetAt reach step rest (meets forked after reach step rest)
+  .of_activeSetAt beforePq reach step rest (meets forked after reach step rest)
 
 /-- The roots ordered by the links of reached states meet the bounds of each step of a run.
 
@@ -222,6 +231,9 @@ theorem slackJustifiedCheckpoints_activeSetAt_of_chainSteps
         .ok state)
     {last : ForkedBeaconState preset}
     (steps : Relation.ReflTransGen (ChainStep config checks) ⟨fork, state⟩ last)
+    -- The run ends before PQ, where the last state no longer reads the attesting sets of old
+    -- epochs.
+    (beforePq : last.fork < .pq)
     -- The order of the blocks is an assumption on the map from roots to blocks.
     (meets : ∀ forked after,
       Relation.ReflTransGen (ChainStep config checks) ⟨fork, state⟩ forked →
@@ -246,7 +258,7 @@ theorem slackJustifiedCheckpoints_activeSetAt_of_chainSteps
   --
   -- Each step then asks only the stake, the order of the blocks and the preset.
   slackJustifiedCheckpoints_of_chainSteps positive window apart computed steps
-    (SlackStepHypotheses.of_activeSetAt_of_chainSteps meets)
+    (SlackStepHypotheses.of_activeSetAt_of_chainSteps beforePq meets)
 
 /-- Along a run of steps of a chain from genesis, both justified checkpoints are slack-justified.
 
@@ -269,6 +281,8 @@ theorem slackJustifiedCheckpoints_chainRoot_of_chainSteps
         .ok state)
     {last : ForkedBeaconState preset}
     (steps : Relation.ReflTransGen (ChainStep config checks) ⟨fork, state⟩ last)
+    -- The run ends before PQ, as above.
+    (beforePq : last.fork < .pq)
     -- Each step on any run between genesis and the last state must meet the bound on the stake.
     (large : ∀ forked after,
       Relation.ReflTransGen (ChainStep config checks) ⟨fork, state⟩ forked →
@@ -287,7 +301,7 @@ theorem slackJustifiedCheckpoints_chainRoot_of_chainSteps
       (ffgVotes (toChainRoot config checks ⟨fork, state⟩)
         (runVotes config checks ⟨fork, state⟩ last))
       (toChainRoot config checks ⟨fork, state⟩) last.state :=
-  slackJustifiedCheckpoints_activeSetAt_of_chainSteps positive window apart computed steps
+  slackJustifiedCheckpoints_activeSetAt_of_chainSteps positive window apart computed steps beforePq
     -- Two roots are linked when a state that genesis reaches records them at consecutive slots.
     --
     -- The zero root is also linked to the root recorded at slot zero.

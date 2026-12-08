@@ -667,12 +667,14 @@ The source's registry must stay within the preset's limit, and from PQ its recor
 and follow activation. -/
 theorem runFallWithin_of_balanceFall {source : BeaconState preset fork} {fall : ℕ}
     (lookahead : 4 ≤ preset.MAX_SEED_LOOKAHEAD.toNat) (within : source.RegistryWithinLimit)
-    (records : ∀ pq : .pq ≤ fork, RecordsHeld source pq)
+    (records : ∀ pq : .pq ≤ fork, RecordsKept source pq)
     (falls : RunBalanceFallWithin (config := config) (checks := checks) (J := J) source fall) :
     RunFallWithin (config := config) (checks := checks) (J := J) source
       (exitReserveWithin source 4 + fall) := by
   intro state run gap clean p honest
-  obtain ⟨later, kept⟩ := attestingKept_four lookahead records run gap
+  -- The registry within its limit fits 64-bit indices, so the records are held.
+  obtain ⟨later, kept⟩ := attestingKept_four lookahead (fun pq => ⟨records pq, within.indexable⟩)
+    run gap
   set exiting := {v ∈ activeVoters source | ((source.validators.data[v.toNat]?).any
       fun validator => validator.exitEpoch.toNat ≤ (getCurrentEpoch source).toNat + 4) ||
       if pq : .pq ≤ fork then (getAttesterRecord? source pq v).any fun record =>
@@ -854,15 +856,15 @@ theorem runDriftReserve_of_balances {source : BeaconState preset fork} {fall ris
       Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩) →
       (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 4 →
       state.RegistryWithinLimit)
-    (records : ∀ pq : .pq ≤ fork, RecordsHeld source pq)
+    (records : ∀ pq : .pq ≤ fork, RecordsKept source pq)
     (falls : RunBalanceFallWithin (config := config) (checks := checks) (J := J) source fall)
     (rises : RunBalanceRiseWithin (config := config) (checks := checks) (J := J) source rise) :
     RunDriftReserve (config := config) (checks := checks) (J := J) source
       (3 * (exitReserveWithin source 4 + fall) + (activationReserveWithin source 4 + rise) +
         scoreRiseBound preset config (activationReserveWithin source 4 + rise)) :=
+  have sourceWithin := within source ⟨.nil⟩ (Nat.le_add_right _ _)
   runDriftReserve_of_within within
-    (runFallWithin_of_balanceFall lookahead (within source ⟨.nil⟩ (Nat.le_add_right _ _)) records
-      falls)
-    (runRiseWithin_of_balanceRise lookahead records rises)
+    (runFallWithin_of_balanceFall lookahead sourceWithin records falls)
+    (runRiseWithin_of_balanceRise lookahead (fun pq => ⟨records pq, sourceWithin.indexable⟩) rises)
 
 end EthLib.Consensus.Models.Network

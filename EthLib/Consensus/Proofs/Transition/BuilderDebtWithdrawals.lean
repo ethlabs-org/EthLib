@@ -148,18 +148,23 @@ private theorem getValidatorsSweepWithdrawals_loop_registry {prior : Array Withd
       rcases listed with listed | rfl
       · exact inside _ listed
       · exact member
+    -- From PQ the cap is read from the state; it does not change the withdrawals named.
     split at computed
-    · simp only [bind_ok_iff, liftAccessor_ok] at computed
-      obtain ⟨⟨appended, following⟩, appendedOk, _, _, rest⟩ := computed
-      exact getValidatorsSweepWithdrawals_loop_registry visits _ _ _ _ (append appendedOk) rest
-    · split at computed
+    all_goals
+      simp only [bind_ok_iff] at computed
+      obtain ⟨_, _, computed⟩ := computed
+      split at computed
       · simp only [bind_ok_iff, liftAccessor_ok] at computed
         obtain ⟨⟨appended, following⟩, appendedOk, _, _, rest⟩ := computed
         exact getValidatorsSweepWithdrawals_loop_registry visits _ _ _ _ (append appendedOk) rest
-      · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, exists_eq_left']
-          at computed
-        obtain ⟨_, _, rest⟩ := computed
-        exact getValidatorsSweepWithdrawals_loop_registry visits _ _ _ _ inside rest
+      · split at computed
+        · simp only [bind_ok_iff, liftAccessor_ok] at computed
+          obtain ⟨⟨appended, following⟩, appendedOk, _, _, rest⟩ := computed
+          exact getValidatorsSweepWithdrawals_loop_registry visits _ _ _ _ (append appendedOk) rest
+        · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, exists_eq_left']
+            at computed
+          obtain ⟨_, _, rest⟩ := computed
+          exact getValidatorsSweepWithdrawals_loop_registry visits _ _ _ _ inside rest
 
 /-- The balance of a builder left after some withdrawals is its balance less their total for it.
 -/
