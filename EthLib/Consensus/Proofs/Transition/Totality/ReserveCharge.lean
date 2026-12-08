@@ -1404,6 +1404,109 @@ private theorem sum_map_le_count {α : Type} (f g : α → Nat) (key : α → Bo
     · simp only [k, Bool.false_eq_true, ↓reduceIte, Nat.add_zero] at here ⊢
       omega
 
+/-- With distinct sources, a target is the source of at most one later entry. -/
+private theorem filter_source_length_le {rest : List PendingConsolidation} {j : Nat}
+    (distinct : (rest.map (·.sourceIndex.toNat)).Nodup) :
+    (rest.filter (·.sourceIndex.toNat == j)).length ≤ 1 := by
+  induction rest with
+  | nil => simp
+  | cons q rest ih =>
+    simp only [List.map_cons, List.nodup_cons, List.mem_map] at distinct
+    obtain ⟨fresh, distinct⟩ := distinct
+    have ih := ih distinct
+    by_cases at_ : q.sourceIndex.toNat = j
+    · have none : (rest.filter (·.sourceIndex.toNat == j)).length = 0 := by
+        rw [List.length_eq_zero_iff, List.filter_eq_nil_iff]
+        intro r member same
+        simp only [beq_iff_eq] at same
+        exact fresh ⟨r, member, same.trans at_.symm⟩
+      simp [at_, none]
+    · simp [at_, ih]
+
+/-- With distinct sources, the chain credit of a pass is at most the entries it reads times a sum.
+
+The sum is of the lifts at the start of their sources.
+
+A chain inside the pass carries each lift on to the next entry, at most once per entry read. -/
+theorem chainCreditFrom_le_mul {lift : Nat → Nat} :
+    ∀ (read : Nat) (L : List PendingConsolidation), (L.map (·.sourceIndex.toNat)).Nodup →
+      chainCreditFrom read L lift ≤
+        read * ((L.take read).map fun p => lift p.sourceIndex.toNat).sum
+  | 0, _, _ => by simp [chainCreditFrom]
+  | _ + 1, [], _ => by simp [chainCreditFrom]
+  | read + 1, p :: rest, distinct => by
+    simp only [List.map_cons, List.nodup_cons] at distinct
+    obtain ⟨fresh, distinct'⟩ := distinct
+    have once := filter_source_length_le (j := p.targetIndex.toNat) distinct'
+    have ih := chainCreditFrom_le_mul (lift := fun j => if j = p.targetIndex.toNat then
+      lift j + lift p.sourceIndex.toNat else lift j) read rest distinct'
+    -- The grown lifts add the source's lift to at most one later source.
+    have grown : ((rest.take read).map fun q => (fun j => if j = p.targetIndex.toNat then
+        lift j + lift p.sourceIndex.toNat else lift j) q.sourceIndex.toNat).sum ≤
+        ((rest.take read).map fun q => lift q.sourceIndex.toNat).sum +
+          lift p.sourceIndex.toNat := by
+      have takeOnce : ((rest.take read).filter (·.sourceIndex.toNat == p.targetIndex.toNat)).length
+          ≤ 1 := by
+        refine Nat.le_trans ?_ once
+        exact (List.take_sublist read rest).filter _ |>.length_le
+      have := sum_map_le_count
+        (fun q : PendingConsolidation => (fun j => if j = p.targetIndex.toNat then
+          lift j + lift p.sourceIndex.toNat else lift j) q.sourceIndex.toNat)
+        (fun q => lift q.sourceIndex.toNat)
+        (·.sourceIndex.toNat == p.targetIndex.toNat) (lift p.sourceIndex.toNat)
+        (fun q => by
+          dsimp only
+          by_cases at_ : q.sourceIndex.toNat = p.targetIndex.toNat
+          · simp [at_]
+          · simp [at_]) (rest.take read)
+      have bound : lift p.sourceIndex.toNat *
+          ((rest.take read).filter (·.sourceIndex.toNat == p.targetIndex.toNat)).length ≤
+          lift p.sourceIndex.toNat := by
+        simpa using Nat.mul_le_mul_left (lift p.sourceIndex.toNat) takeOnce
+      omega
+    have here : lift p.sourceIndex.toNat *
+        (rest.filter (·.sourceIndex.toNat == p.targetIndex.toNat)).length ≤
+        lift p.sourceIndex.toNat := by
+      simpa using Nat.mul_le_mul_left (lift p.sourceIndex.toNat) once
+    simp only [chainCreditFrom, List.take_succ_cons, List.map_cons, List.sum_cons]
+    have scaled := Nat.mul_le_mul_left read grown
+    rw [Nat.mul_add] at scaled
+    dsimp only at scaled ih
+    rw [Nat.add_mul, Nat.one_mul, Nat.mul_add]
+    omega
+
+/-- With distinct sources and no chain inside the pass, the chain credit is at most a sum of lifts.
+
+The sum is of the lifts at the start of the sources the pass reads.
+
+No chain inside the pass means that no entry read has an earlier entry's target as its source. -/
+theorem chainCreditFrom_le_sum {lift : Nat → Nat} :
+    ∀ (read : Nat) (L : List PendingConsolidation), (L.map (·.sourceIndex.toNat)).Nodup →
+      (L.take read).Pairwise (fun p q => q.sourceIndex.toNat ≠ p.targetIndex.toNat) →
+      chainCreditFrom read L lift ≤ ((L.take read).map fun p => lift p.sourceIndex.toNat).sum
+  | 0, _, _, _ => by simp [chainCreditFrom]
+  | _ + 1, [], _, _ => by simp [chainCreditFrom]
+  | read + 1, p :: rest, distinct, apart => by
+    simp only [List.map_cons, List.nodup_cons] at distinct
+    obtain ⟨-, distinct'⟩ := distinct
+    simp only [List.take_succ_cons, List.pairwise_cons] at apart
+    obtain ⟨later, apart'⟩ := apart
+    have once := filter_source_length_le (j := p.targetIndex.toNat) distinct'
+    have ih := chainCreditFrom_le_sum (lift := fun j => if j = p.targetIndex.toNat then
+      lift j + lift p.sourceIndex.toNat else lift j) read rest distinct' apart'
+    -- No later entry read has the target as its source, so the grown lifts read the same.
+    have same : ((rest.take read).map fun q => (fun j => if j = p.targetIndex.toNat then
+        lift j + lift p.sourceIndex.toNat else lift j) q.sourceIndex.toNat) =
+        (rest.take read).map fun q => lift q.sourceIndex.toNat := by
+      apply List.map_congr_left
+      intro q member
+      dsimp only
+      rw [ite_eq_right (later q member)]
+    rw [same] at ih
+    have here := Nat.mul_le_mul_left (lift p.sourceIndex.toNat) once
+    simp only [chainCreditFrom, List.take_succ_cons, List.map_cons, List.sum_cons]
+    omega
+
 /-- What the pass keeps: the slot, the size of the registry and the epochs of each validator.
 
 It also keeps the two queues and the pending consolidations. -/
