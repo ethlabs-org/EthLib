@@ -146,4 +146,79 @@ theorem hysteresis_step :
         .ok 129000000000 := by
   decide +kernel
 
+/-! ## (c) A frozen cap that thaws: one band per start validator is not enough
+
+Validator 2 was an unscheduled reserve validator, so its cap was frozen at 32 ETH while top-ups
+raised its balance to 64 ETH. Refill has now scheduled it, at activation epoch 12, which thaws the
+cap. The next update raises its effective balance by 32 ETH, with no credit in that epoch: far more
+than an upward band of 1.25 ETH. If this state starts a run, the start allowance must cover the gap
+between balance and effective balance, not one band. -/
+
+/-- Validator 2 is scheduled at 12, with a balance of 64 ETH and an effective balance of 32 ETH. -/
+def thawed : BeaconState Preset.minimal .pq :=
+  controlState
+    #[record 1 32000000000 FAR_FUTURE_EPOCH FAR_FUTURE_EPOCH,
+      ⟨⟨Vector.replicate 48 2⟩, Vector.replicate 32 2, 32000000000, false, 9, 12, FAR_FUTURE_EPOCH,
+        FAR_FUTURE_EPOCH⟩,
+      record 3 32000000000 FAR_FUTURE_EPOCH FAR_FUTURE_EPOCH,
+      record 4 32000000000 FAR_FUTURE_EPOCH FAR_FUTURE_EPOCH] rfl
+    #[32000000000, 64000000000, 32000000000, 32000000000] rfl #[] (by decide)
+
+/-- Constructed state: the update alone raises the unexited stake from 128 to 160 ETH, and keeps
+the balances. -/
+theorem thaw_step :
+    unexitedStake thawed 10 = 128000000000 ∧
+      (processEffectiveBalanceUpdates thawed).map (fun u => (unexitedStake u 10, balanceSum u)) =
+        .ok (160000000000, balanceSum thawed) := by
+  decide +kernel
+
+/-! ## (d) Oscillation: the effective balance rises faster than the rewards
+
+A penalty takes validator 2 from 33.25 to 32.74 ETH, below 33 ETH less the downward band of
+0.25 ETH, and its effective balance falls to 32 ETH. A reward of 0.52 ETH takes it to 33.26 ETH,
+above 32 ETH plus the upward band, and its effective balance rises to 33 ETH. Each such cycle adds
+1 ETH to the rises of the unexited stake for 0.52 ETH of reward, so a factor of one on the inflow is
+not enough. -/
+
+/-- Validator 2 at a balance with the effective balance given. -/
+def cycled (effective balance : Gwei) : BeaconState Preset.minimal .pq :=
+  controlState
+    #[record 1 32000000000 FAR_FUTURE_EPOCH FAR_FUTURE_EPOCH,
+      record 2 effective FAR_FUTURE_EPOCH FAR_FUTURE_EPOCH,
+      record 3 32000000000 FAR_FUTURE_EPOCH FAR_FUTURE_EPOCH,
+      record 4 32000000000 FAR_FUTURE_EPOCH FAR_FUTURE_EPOCH] rfl
+    #[32000000000, balance, 32000000000, 32000000000] rfl #[] (by decide)
+
+/-- Constructed states: the fall to 32 ETH after the penalty, then the rise to 33 ETH after a reward
+of 0.52 ETH. -/
+theorem oscillation_cycle :
+    (processEffectiveBalanceUpdates (cycled 33000000000 32740000000)).map
+        (fun u => (u.validators.data.map (·.effectiveBalance)).toList) =
+      .ok [32000000000, 32000000000, 32000000000, 32000000000] ∧
+      (processEffectiveBalanceUpdates (cycled 32000000000 33260000000)).map
+        (fun u => (u.validators.data.map (·.effectiveBalance)).toList) =
+      .ok [32000000000, 33000000000, 32000000000, 32000000000] ∧
+      33260000000 - 32740000000 = 520000000 := by
+  decide +kernel
+
+/-! ## Mainnet figures for the amortised allowance at 2^57
+
+Amounts in Gwei. The amortised form charges once the gap of each start validator and, per epoch,
+consolidation churn 2 199 ETH, deposit churn 256 ETH, issuance 20.5 ETH and one band for each of
+256 / 32 = 8 entrants, 10 ETH. The wave charge reads each at the largest rate.
+
+- Per epoch the allowance is 2 485.5 ETH, and its wave charge over 82 181.25 epochs is 348 812 ETH.
+- With the factor 5 that oscillation needs on the balance inflow, it is 12 387.5 ETH per epoch and
+  1 738 444 ETH a year.
+- Once: one band for each of the 4 503 599 validators of 32 ETH is 5 629 498.75 ETH, wave 9 613 ETH;
+  a start gap bounded by the budget, 2^57, is wave 246 101 ETH. -/
+theorem mainnet_amortised :
+    Preset.mainnet.reserveIssuance (2485499753456 * 8218125 / 100) 2023907 = 348811507496305 ∧
+      Preset.mainnet.reserveIssuance (12387498767280 * 8218125 / 100) 2023907 =
+        1738443999363438 ∧
+      Preset.mainnet.reserveIssuance (2 ^ 57 / 32000000000 * 1250000000) 2023907 =
+        9613333469828 ∧
+      Preset.mainnet.reserveIssuance (2 ^ 57) 2023907 = 246101403768341 := by
+  decide +kernel
+
 end EthLib.Consensus.PqUnexitedRiseControls
