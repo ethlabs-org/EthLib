@@ -595,7 +595,11 @@ theorem lives_processExecutionRequests {body : BeaconBlockBody preset fork}
 
 A new validator is not activated.
 
-From PQ a reserve exit can move a set exit to an earlier epoch, as in the registry lifecycle. -/
+From PQ a reserve exit can move a set exit to an earlier epoch, as in the registry lifecycle.
+
+The guard `beforePq` is a temporary cut.
+
+The PQ form excepts only the index that an authorized reserve exit writes at epoch + 1. -/
 theorem lives_processParentExecutionPayload (beforePq : fork < .pq)
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks s gloas body = .ok t) :
