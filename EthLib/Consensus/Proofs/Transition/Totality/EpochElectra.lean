@@ -7,6 +7,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.PtcWindow
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryElectra
 public import EthLib.Consensus.Proofs.Transition.Totality.Supply
 import EthLib.Consensus.Proofs.Transition.Totality.PendingDepositsPq
+import EthLib.Consensus.Proofs.Transition.Totality.PqDepositPostconditions
 import EthLib.Consensus.Proofs.Transition.Totality.RegistryPq
 
 /-!
@@ -130,10 +131,10 @@ private theorem pendingDepositsStage_total {config : Config} {checks : Signature
       InactivityScoresMatch deposited ∧ EffectiveBalancesCapped deposited ∧
       MutatorFrame s deposited ∧
       deposited.pendingConsolidations electra = s.pendingConsolidations electra ∧
-      -- Before PQ the step also keeps the effective balances below `2^63` and the summaries.
-      (fork < .pq → (∀ validator ∈ s.validators.data, validator.effectiveBalance.toNat < 2 ^ 63) →
-        (∀ validator ∈ deposited.validators.data, validator.effectiveBalance.toNat < 2 ^ 63) ∧
-          deposited.historicalSummaries = s.historicalSummaries) := by
+      -- The step keeps the effective balances below `2^63` and the summaries.
+      ((∀ validator ∈ s.validators.data, validator.effectiveBalance.toNat < 2 ^ 63) →
+        ∀ validator ∈ deposited.validators.data, validator.effectiveBalance.toNat < 2 ^ 63) ∧
+      deposited.historicalSummaries = s.historicalSummaries := by
   by_cases pq : .pq ≤ fork
   · have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
     obtain ⟨first, start⟩ : ∃ first,
@@ -157,7 +158,8 @@ private theorem pendingDepositsStage_total {config : Config} {checks : Signature
           omega)
     exact ⟨deposited, action_cases.mpr (by simp only [Edge, electra, ↓reduceDIte]; exact ok),
       loaded', matched', sized', scored', capped', frame, congrFun consolidations electra,
-      fun before => absurd pq (Nat.not_le_of_lt before)⟩
+      fun old => processPendingDepositsPq_effectiveBalance_lt pq ok old (by omega),
+      (processPendingDepositsPq_history pq ok).2.2⟩
   · have before : fork < .pq := Nat.lt_of_not_le pq
     obtain ⟨deposited, ok, loaded', matched', -, -, consolidations, -, sized', scored', -,
       capped'⟩ := processPendingDeposits_total config checks s electra
@@ -167,8 +169,8 @@ private theorem pendingDepositsStage_total {config : Config} {checks : Signature
         simp only [Edge, electra, ↓reduceDIte,
           processPendingDepositsAtFork_of_before _ _ _ _ before]
         exact ok), loaded', matched', sized', scored', capped', frame_processPendingDeposits ok,
-      consolidations, fun _ old => ⟨processPendingDeposits_effectiveBalance_lt ok old (by omega),
-        (processPendingDeposits_history ok).2.2⟩⟩
+      consolidations, fun old => processPendingDeposits_effectiveBalance_lt ok old (by omega),
+      (processPendingDeposits_history ok).2.2⟩
 
 /-- From Electra, the epoch transition succeeds under bounds on the state.
 
