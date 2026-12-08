@@ -4423,7 +4423,9 @@ private theorem funding_deposit_le_churnWindow {g x y : ForkedBeaconState preset
             decide (v.withdrawableEpoch.toNat ≤ (getCurrentEpoch e.before.state).toNat))).getD
             false then 0 else actualBalanceAt e.after i - actualBalanceAt e.before i
       else 0).sum ≤ depositChurnWindow (config := config) x high events :=
-  funding_deposit_capacity_rate shared tail genesis high endEpoch events replayed
+  funding_deposit_capacity_rate shared tail genesis
+    (fun pq => absurd (Nat.lt_of_lt_of_le early (Nat.le_trans (by decide) pq)) (Nat.lt_irrefl _))
+    high endEpoch events replayed
     (activationExitRate (config := config) x high events)
     (fun _ step contained aFork _ cached reset _ validators slot trace churnOk => by
       obtain ⟨_, read, bound⟩ := depositChurn_le_activationExitChurn

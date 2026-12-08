@@ -6712,6 +6712,7 @@ It is at most the carry at its start plus a rate for each epoch the branch proce
 theorem funding_deposit_run_rate {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y)
     (genesis : Genesis (config := config) (checks := checks) g)
+    (withdrawal : .pq ≤ y.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (high : Nat) (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     (events : List (BalanceEvent preset)) (replayed : tail.balanceEvents high = .ok events)
     (rate : Nat → Nat)
@@ -6756,6 +6757,7 @@ The deposit churn of each epoch must be at most `rate`. -/
 private theorem funding_deposit_run {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y)
     (genesis : Genesis (config := config) (checks := checks) g)
+    (withdrawal : .pq ≤ y.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (high : Nat) (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     (events : List (BalanceEvent preset)) (replayed : tail.balanceEvents high = .ok events)
     (rate : Nat)
@@ -6771,8 +6773,8 @@ private theorem funding_deposit_run {g x y : ForkedBeaconState preset}
         depositChurnLimit config reset = .ok churn → churn.toNat ≤ rate) :
     fundingCarry y + (events.map funding_deposit_credit).sum ≤ fundingCarry x +
       ((getCurrentEpoch y.state).toNat - (getCurrentEpoch x.state).toNat) * rate := by
-  have bound := funding_deposit_run_rate shared tail genesis high endEpoch events replayed
-    (fun _ => rate) capOk
+  have bound := funding_deposit_run_rate shared tail genesis withdrawal high endEpoch events
+    replayed (fun _ => rate) capOk
   simpa using bound
 
 /-- Deposit credits outside the withdrawn-key bypass spend at most `rate` per epoch.
@@ -6783,6 +6785,7 @@ The deposit churn where each step of the run starts must be at most `rate`. -/
 theorem funding_deposit_capacity_rate {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y)
     (genesis : Genesis (config := config) (checks := checks) g)
+    (withdrawal : .pq ≤ y.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (high : Nat) (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     (events : List (BalanceEvent preset)) (replayed : tail.balanceEvents high = .ok events)
     (rate : Nat)
@@ -6806,7 +6809,7 @@ theorem funding_deposit_capacity_rate {g x y : ForkedBeaconState preset}
       else 0).sum ≤
       (if electra : .pectra ≤ x.fork then (x.state.depositBalanceToConsume electra).toNat
         else 0) + driftHorizon x high * rate := by
-  have bound := funding_deposit_run shared tail genesis high endEpoch events replayed
+  have bound := funding_deposit_run shared tail genesis withdrawal high endEpoch events replayed
     rate capOk
   have count : (getCurrentEpoch y.state).toNat - (getCurrentEpoch x.state).toNat ≤
       driftHorizon x high := by unfold driftHorizon; omega
@@ -6828,8 +6831,9 @@ theorem funding_deposit_capacity {g x y : ForkedBeaconState preset}
             decide (v.withdrawableEpoch.toNat ≤ (getCurrentEpoch e.before.state).toNat))).getD
             false then 0 else actualBalanceAt e.after i - actualBalanceAt e.before i
       else 0).sum ≤ depositWindow (config := config) x high :=
-  funding_deposit_capacity_rate shared tail genesis high endEpoch events replayed
-    config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat
+  funding_deposit_capacity_rate shared tail genesis
+    (fun pq => absurd (Nat.lt_of_lt_of_le early (Nat.le_trans (by decide) pq)) (Nat.lt_irrefl _))
+    high endEpoch events replayed config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat
     (fun _ _ _ aFork _ _ _ _ _ _ _ churnOk =>
       depositChurnLimit_le_max (Nat.lt_of_le_of_lt aFork early) churnOk)
 
