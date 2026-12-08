@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.Transition.ForkBoundary
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoad
 public import EthLib.Consensus.Proofs.Transition.Upgrade
+import EthLib.Consensus.Proofs.Transition.UpgradePq
 
 /-!
 # Proofs: the upgrades raise the validators plus the pending deposits only at Electra
@@ -352,6 +353,28 @@ theorem upgradeToGloas_registryLoad_le {pre : BeaconState preset .fusaka}
   rw [dite_eq_left (by decide), dite_eq_left (by decide)]
   rfl
 
+/-- The upgrade to PQ keeps the size of the registry and of the queue of pending deposits. -/
+private theorem upgradeToPq_registryLoad_le {pre : BeaconState preset .hegota}
+    {after : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok after) :
+    registryLoad after ≤ registryLoad pre := by
+  -- The registry is the computed one, of the same size.
+  have size := (computeValidators_spec (upgradeToPq_validators computed)).1
+  -- The queue is carried over; the lookahead drawn last does not touch it.
+  have pending : (after.pendingDeposits (by decide)).data.size =
+      (pre.pendingDeposits (by decide)).data.size := by
+    unfold upgradeToPq at computed
+    rw [bind_ok_iff] at computed
+    obtain ⟨_, -, computed⟩ := computed
+    dsimp only at computed
+    split at computed
+    · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure,
+        Except.ok.injEq] at computed
+      obtain ⟨_, -, _, -, rfl⟩ := computed
+      rfl
+    · simp [liftSsz, Except.mapError, bind, Except.bind] at computed
+  unfold registryLoad
+  rw [dite_eq_left (by decide), dite_eq_left (by decide), pending, size]
+
 /-- The upgrade to Heze never raises the validators plus the pending deposits. -/
 theorem upgradeToHeze_registryLoad_le {pre : BeaconState preset .glamsterdam}
     {after : BeaconState preset .hegota} (computed : upgradeToHeze config pre = .ok after) :
@@ -412,6 +435,10 @@ private theorem upgradeNext_registryLoad_le_double {pre : ForkedBeaconState pres
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
     exact le_ite_mul _ (upgradeToHeze_registryLoad_le upgraded)
+  case hegota =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    exact le_ite_mul _ (upgradeToPq_registryLoad_le upgraded)
   all_goals simp only [upgradeNext] at computed; cases computed
 
 /-- The upgrades due at a slot at most double the count when they cross Electra.
