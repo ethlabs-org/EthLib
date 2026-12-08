@@ -51,7 +51,7 @@ private theorem getNextSyncCommittee_keys {committee : SyncCommittee preset}
   subst v
   refine ⟨_, validator, getValidator_eq_ok_iff.mp found,
     keyEq.symm.trans (by simpa using equal), ?_⟩
-  have active := isActiveValidator_of_atFork isActive
+  have active := isActiveValidator_of_isAttestingAtFork read isActive
   refine ⟨Consensus.Internal.assigned_of_active active, ?_⟩
   exact Nat.le_trans (UInt64.le_iff_toNat_le.mp (activationLe_of_active active)) (by
     rw [UInt64.toNat_add]
@@ -170,10 +170,8 @@ private theorem processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
         | (obtain ⟨_, _, eq⟩ := bind_ok_iff.mp ok
            cases eq
            exact ⟨rfl, rfl, rfl⟩)
-    · rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, fast⟩ | ⟨_, exit⟩
+    · rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exit⟩
       · exact .refl _
-      · obtain ⟨_, _, _, _, set⟩ := PqDeposits.initiateReserveExit_success fast
-        exact of_writes (writesRegistry_setValidator set)
       · exact of_writes (writesRegistry_initiateValidatorExit exit)
   · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
     exact ⟨rfl, rfl, rfl⟩
@@ -385,26 +383,78 @@ private theorem updateRegistryEntryElectra {activationEpoch : Epoch} {index : Na
   · exact of_writes (writesRegistry_setValidatorAt (liftAccessor_ok.mp ok))
   · cases ok; exact .refl _
 
+/-- From PQ, a move into the attesting set books churn, appends a record and may write the
+activation epoch. -/
+private theorem moveToAttestingSet {pq : .pq ≤ fork} {index : ValidatorIndex} {balance : Gwei}
+    {epoch : Epoch}
+    (run : Consensus.moveToAttestingSet config state pq index balance = .ok (after, epoch)) :
+    SameSyncCommittees state after := by
+  unfold Consensus.moveToAttestingSet at run
+  obtain ⟨⟨booked, e⟩, churned, rest⟩ := bind_ok_iff.mp run
+  simp only [computeConsolidationEpochAndUpdateChurn, bind_ok_iff, liftArith, mapError_ok_iff,
+    pure, Except.pure, Except.ok.injEq] at churned
+  obtain ⟨_, _, _, _, ⟨_, _⟩, _, done⟩ := churned
+  cases done
+  dsimp only at rest
+  obtain ⟨v, _, rest⟩ := bind_ok_iff.mp rest
+  split at rest
+  · obtain ⟨t, set, done⟩ := bind_ok_iff.mp rest
+    cases done
+    obtain ⟨_, rfl⟩ := setValidator_ok set
+    exact ⟨rfl, rfl, rfl⟩
+  · cases rest
+    exact ⟨rfl, rfl, rfl⟩
+
+/-- From PQ, the seat pass moves newcomers into the attesting set and replaces holders. -/
+private theorem processSeatUpdates {pq : .pq ≤ fork}
+    (ok : Consensus.processSeatUpdates config state pq = .ok after) :
+    SameSyncCommittees state after := by
+  unfold Consensus.processSeatUpdates at ok
+  obtain ⟨_, _, rest⟩ := bind_ok_iff.mp ok
+  split at rest
+  · cases rest
+    exact .refl _
+  obtain ⟨_, _, rest⟩ := bind_ok_iff.mp rest
+  obtain ⟨_, seated, rest⟩ := bind_ok_iff.mp rest
+  refine (foldlM (fun s i t ok => ?_) seated).trans (foldlM (fun s p t ok => ?_) rest)
+  · obtain ⟨_, _, ok⟩ := bind_ok_iff.mp ok
+    obtain ⟨⟨_, _⟩, moved, done⟩ := bind_ok_iff.mp ok
+    cases done
+    exact moveToAttestingSet moved
+  · obtain ⟨_, _⟩ := p
+    obtain ⟨_, _, ok⟩ := bind_ok_iff.mp ok
+    exact replaceAttestingValidator_of SameSyncCommittees (fun a b => a.trans b)
+      (fun h => moveToAttestingSet h) (fun _ _ => ⟨rfl, rfl, rfl⟩) ok
+
+/-- From PQ, the unseated entrants exit, which writes only the registry. -/
+private theorem exitUnseatedEntrants
+    (ok : Consensus.exitUnseatedEntrants config state = .ok after) :
+    SameSyncCommittees state after := by
+  unfold Consensus.exitUnseatedEntrants at ok
+  refine foldlM (fun s position t step => ?_) ok
+  obtain ⟨_, _, step⟩ := bind_ok_iff.mp step
+  split at step
+  · obtain ⟨_, _, set⟩ := bind_ok_iff.mp step
+    exact of_writes (writesRegistry_setValidatorAt set)
+  · cases step
+    exact .refl _
+
 private theorem processRegistryUpdates
     (ok : Consensus.processRegistryUpdates config state = .ok after) :
     SameSyncCommittees state after := by
   by_cases pq : .pq ≤ fork
-  · -- From PQ the pass over the registry is followed by the refill of open seats.
-    obtain ⟨updated, churn, pass, _, refill⟩ := processRegistryUpdates_ok_of_pq pq ok
-    refine (foldlM (fun _ _ _ ok => updateRegistryEntryElectra ok) pass).trans ?_
-    unfold PqDeposits.refill at refill
-    split at refill
-    · cases refill
-      exact .refl _
-    refine foldlM (fun s entry t step => ?_) refill
-    rcases entry with ⟨v, i⟩
-    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
-    obtain ⟨_, _, ⟨_, _⟩, moved, rfl⟩ := step
-    simp only [PqDeposits.moveToActiveValidator, bind_ok_iff, liftArith, mapError_ok_iff,
-      pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at moved
-    obtain ⟨_, _, ⟨_, _⟩, booked, _, _, _, set, rfl, _⟩ := moved
-    obtain ⟨_, rfl⟩ := setValidator_ok set
-    exact ⟨rfl, rfl, rfl⟩
+  · -- From PQ the records are pruned, then the entries pass, the seats and the unseated exits.
+    unfold Consensus.processRegistryUpdates at ok
+    simp only [pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok] at ok
+    obtain ⟨pruned, pruneOk, updated, passOk, seated, seatOk, exitOk⟩ := ok
+    have prune : SameSyncCommittees state pruned := by
+      unfold Consensus.pruneAttesterRecords at pruneOk
+      obtain ⟨_, _, done⟩ := bind_ok_iff.mp pruneOk
+      simp only [pure, Except.pure, Except.ok.injEq] at done
+      subst done
+      exact ⟨rfl, rfl, rfl⟩
+    exact prune.trans <| (foldlM (fun _ _ _ ok => updateRegistryEntryElectra ok) passOk).trans <|
+      (processSeatUpdates seatOk).trans (exitUnseatedEntrants exitOk)
   by_cases electra : .pectra ≤ fork
   · exact processRegistryUpdates_invariant_of_electra electra (Nat.lt_of_not_le pq)
       (SameSyncCommittees state)
@@ -457,9 +507,29 @@ private theorem processEffectiveBalanceUpdates
     SameSyncCommittees state after := by
   refine Consensus.processEffectiveBalanceUpdates_induction (SameSyncCommittees state)
     (fun _ _ _ before ok => before.trans ?_) (.refl state) ok
-  simp only [updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨_, _, _, _, _, _, set⟩ := ok
-  exact of_writes (writesRegistry_setValidatorAt set)
+  unfold updateEffectiveBalance at ok
+  -- From PQ the cap is read from the state, and before it from the credentials.
+  by_cases pq : Fork.pq ≤ fork
+  all_goals
+    simp only [pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok, pure, Except.pure] at ok
+    obtain ⟨_, _, _, _, _, _, _, _, set⟩ := ok
+    exact of_writes (writesRegistry_setValidatorAt set)
+
+/-- From PQ, raising the effective balance of a target without a seat writes only the registry. -/
+private theorem increaseFrozenEffectiveBalance {pq : .pq ≤ fork} {index : ValidatorIndex}
+    {amount : Gwei}
+    (ok : Consensus.increaseFrozenEffectiveBalance state pq index amount = .ok after) :
+    SameSyncCommittees state after := by
+  unfold Consensus.increaseFrozenEffectiveBalance at ok
+  obtain ⟨_, _, ok⟩ := bind_ok_iff.mp ok
+  split at ok
+  · cases ok
+    exact .refl _
+  split at ok
+  · cases ok
+    exact .refl _
+  obtain ⟨_, _, set⟩ := bind_ok_iff.mp ok
+  exact of_writes (writesRegistry_setValidator set)
 
 private theorem passPendingConsolidations {nextEpoch : Epoch} :
     ∀ {consolidations : List PendingConsolidation} {state : BeaconState preset fork}
@@ -477,12 +547,24 @@ private theorem passPendingConsolidations {nextEpoch : Epoch} :
       exact passPendingConsolidations (result := (passed, read)) passedOk
     split at ok
     · cases ok; exact .refl _
-    simp only [bind_ok_iff, liftAccessor_ok] at ok
-    obtain ⟨_, _, lowered, loweredOk, raised, raisedOk, ⟨passed, read⟩, passedOk, ok⟩ := ok
-    cases ok
-    exact (of_writes ((writesRegistry_decreaseBalance loweredOk).trans
-      (writesRegistry_increaseBalance raisedOk))).trans
-      (passPendingConsolidations (result := (passed, read)) passedOk)
+    obtain ⟨_, _, ok⟩ := bind_ok_iff.mp ok
+    obtain ⟨lowered, loweredOk, ok⟩ := bind_ok_iff.mp ok
+    obtain ⟨raised, raisedOk, ok⟩ := bind_ok_iff.mp ok
+    have head : SameSyncCommittees state raised :=
+      of_writes ((writesRegistry_decreaseBalance (liftAccessor_ok.mp loweredOk)).trans
+        (writesRegistry_increaseBalance (liftAccessor_ok.mp raisedOk)))
+    -- From PQ a target without a seat also gains effective balance.
+    split at ok
+    · obtain ⟨frozen, frozenOk, ok⟩ := bind_ok_iff.mp ok
+      obtain ⟨⟨passed, read⟩, passedOk, ok⟩ := bind_ok_iff.mp ok
+      cases ok
+      exact head.trans ((increaseFrozenEffectiveBalance (liftAccessor_ok.mp frozenOk)).trans
+        (passPendingConsolidations (result := (passed, read)) passedOk))
+    · obtain ⟨frozen, frozenOk, ok⟩ := bind_ok_iff.mp ok
+      cases frozenOk
+      obtain ⟨⟨passed, read⟩, passedOk, ok⟩ := bind_ok_iff.mp ok
+      cases ok
+      exact head.trans (passPendingConsolidations (result := (passed, read)) passedOk)
 
 private theorem processPendingDeposits {electra : .pectra ≤ fork}
     (ok : Consensus.processPendingDeposits config checks state electra = .ok after) :
@@ -493,47 +575,6 @@ private theorem processPendingDeposits {electra : .pectra ≤ fork}
     (fun _ _ _ prior step => prior.trans (of_writes (writesRegistry_applyPendingDeposit step)))
     (.refl _) run.applies :)
 
-/-- A PQ admission books churn and schedules the entrant, writing only the registry. -/
-private theorem moveToActiveValidator {electra : .pectra ≤ fork} {index : ValidatorIndex}
-    {perEpoch amount forkEpoch epoch : UInt64}
-    (run : PqDeposits.moveToActiveValidator perEpoch state electra index amount forkEpoch =
-      .ok (after, epoch)) : SameSyncCommittees state after := by
-  simp only [PqDeposits.moveToActiveValidator, bind_ok_iff, liftArith, mapError_ok_iff,
-    pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
-  obtain ⟨_, _, ⟨_, _⟩, booked, _, _, _, set, rfl, _⟩ := run
-  obtain ⟨_, rfl⟩ := setValidator_ok set
-  exact ⟨rfl, rfl, rfl⟩
-
-private theorem schedule {electra : .pectra ≤ fork} {index : ValidatorIndex}
-    {perEpoch amount forkEpoch epoch : UInt64} {path : PqDeposits.Admission}
-    (run : PqDeposits.schedule perEpoch state electra index amount path forkEpoch =
-      .ok (after, epoch)) : SameSyncCommittees state after := by
-  obtain ⟨⟨mid, _⟩, moved, rest⟩ := bind_ok_iff.mp run
-  have step := moveToActiveValidator moved
-  cases path with
-  | fromReserve =>
-    cases rest
-    exact step
-  | newValidator =>
-    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at rest
-    obtain ⟨_, _, _, _, _, set, rfl, _⟩ := rest
-    exact step.trans (of_writes (writesRegistry_setValidator set))
-
-private theorem replaceSmallest {electra : .pectra ≤ fork} {index : ValidatorIndex}
-    {perEpoch amount forkEpoch : UInt64} {path : PqDeposits.Admission} {won : Bool}
-    (run : PqDeposits.replaceSmallest perEpoch state electra index amount path forkEpoch =
-      .ok (after, won)) : SameSyncCommittees state after := by
-  unfold PqDeposits.replaceSmallest at run
-  split at run
-  · cases run
-    exact .refl _
-  split at run
-  · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
-    obtain ⟨⟨mid, _⟩, scheduled, _, set, rfl, _⟩ := run
-    exact (schedule scheduled).trans (of_writes (writesRegistry_setValidatorAt set))
-  · cases run
-    exact .refl _
-
 /-- A PQ pending deposit writes the registry, books churn and may register its identity. -/
 private theorem applyPendingDepositPq {pq : .pq ≤ fork} {d : PendingDeposit}
     (run : Consensus.applyPendingDepositPq config checks state pq d = .ok after) :
@@ -543,41 +584,23 @@ private theorem applyPendingDepositPq {pq : .pq ≤ fork} {d : PendingDeposit}
   split at run
   · simp only [bind_ok_iff, liftAccessor_ok] at run
     obtain ⟨_, _, top⟩ := run
-    unfold PqDeposits.applyTopUp at top
-    obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp top
-    obtain ⟨v, _, rest⟩ := bind_ok_iff.mp rest
-    dsimp only at rest
-    have first := of_writes (writesRegistry_increaseBalance credit)
-    split at rest
-    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
-      obtain ⟨_, _, _, _, ⟨_, _⟩, replace, rfl⟩ := rest
-      exact first.trans (replaceSmallest replace)
-    · cases rest
-      exact first
-  · obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
-    cases creates
-    · cases rest
-      exact .refl _
-    simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-    obtain ⟨index, _, added, add, v, _, branch⟩ := rest
-    refine (of_writes (writesRegistry_addValidatorToRegistry add)).trans ?_
-    have fastExit {t} (exit : (do
-        let w ← liftAccessor (liftArith (addChecked (getCurrentEpoch state)
-          config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
-        liftAccessor (added.setValidator index
-          { v with exitEpoch := getCurrentEpoch state, withdrawableEpoch := w })) = .ok t) :
-        SameSyncCommittees added t := by
-      simp only [bind_ok_iff, liftAccessor_ok] at exit
-      obtain ⟨_, _, set⟩ := exit
-      exact of_writes (writesRegistry_setValidator set)
-    split at branch
-    · simp only [bind_ok_iff, liftAccessor_ok] at branch
-      obtain ⟨_, _, ⟨scheduled, won⟩, replace, finish⟩ := branch
-      cases won
-      · exact fastExit finish
-      cases finish
-      exact (replaceSmallest replace).trans ⟨rfl, rfl, rfl⟩
-    · exact fastExit branch
+    exact applyTopUp_of SameSyncCommittees .refl (fun a b => a.trans b)
+      (fun h => of_writes (writesRegistry_increaseBalance h)) (fun h => moveToAttestingSet h)
+      (fun _ _ => ⟨rfl, rfl, rfl⟩) top
+  obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
+  cases creates
+  · cases rest
+    exact .refl _
+  simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
+  obtain ⟨index, _, added, add, v, _, branch⟩ := rest
+  refine (of_writes (writesRegistry_addValidatorToRegistry add)).trans ?_
+  split at branch
+  · simp only [pure, Except.pure, Except.ok.injEq] at branch
+    subst branch
+    exact ⟨rfl, rfl, rfl⟩
+  · simp only [bind_ok_iff, liftAccessor_ok] at branch
+    obtain ⟨_, _, set⟩ := branch
+    exact of_writes (writesRegistry_setValidator set)
 
 private theorem processPendingDepositsAtFork {electra : .pectra ≤ fork}
     (ok : Consensus.processPendingDepositsAtFork config checks state electra = .ok after) :

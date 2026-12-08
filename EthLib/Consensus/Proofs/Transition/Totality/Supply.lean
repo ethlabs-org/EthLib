@@ -547,17 +547,17 @@ theorem processPendingDeposits_effectiveSupply_le {config : Config} {checks : Si
   simp only [pendingAmount, List.map_append, List.sum_append_nat] at amounts raised ⊢
   omega
 
-/-- From Electra, the pending consolidations keep the sum of the effective balances.
+/-- From Electra, the pending consolidations keep the sum of the pending deposits.
 
-They also keep the sum of the pending deposits.
-
-They move balances, and only the next update of the effective balances reads them. -/
+Before PQ they also keep the sum of the effective balances: they move balances, and only the next
+update of the effective balances reads them. From PQ they raise the effective balance of a target
+without a seat (spec 42111688b), so that sum may rise. -/
 theorem processPendingConsolidations_effectiveSupply_eq {electra : .pectra ≤ fork}
     (computed : processPendingConsolidations state electra = .ok after) :
-    effectiveBalanceSum after = effectiveBalanceSum state ∧
+    (fork < .pq → effectiveBalanceSum after = effectiveBalanceSum state) ∧
       pendingDepositSum after = pendingDepositSum state := by
-  obtain ⟨validators, -, -, -, pending, -⟩ := processPendingConsolidations_fields computed
-  exact ⟨by unfold effectiveBalanceSum; rw [validators],
+  obtain ⟨registry, -, -, -, pending, -⟩ := processPendingConsolidations_fields computed
+  exact ⟨fun early => by unfold effectiveBalanceSum; rw [registry.1 early],
     pendingDepositSum_eq_of_pendingDeposits pending⟩
 
 /-- From Altair, an epoch raises the supply by at most the issuance and the reserve issuance.
