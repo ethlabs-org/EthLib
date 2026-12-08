@@ -1333,3 +1333,27 @@ So `RunConditions` takes `beforePq : lastEpoch < PQ_FORK_EPOCH`, and every run a
 The mainnet instance holds it while `PQ_FORK_EPOCH` is `FAR`.
 The unit that lands the upgrade removes the field and gives `UpgradeReady` its PQ arm ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507619678)).
 [Ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507072996).
+
+### FFG finality chain theorems before PQ
+
+**Temporary cut, PQ coverage lost.** Seven public theorems that read the validator set `V` as `activeSetAt last.state c.epoch` take `beforePq : last.fork < .pq`.
+They are four in `FfgSlackActive` (`SlackStepHypotheses.of_activeSetAt`, `.of_activeSetAt_of_chainSteps`, `slackJustifiedCheckpoints_activeSetAt_of_chainSteps`, `slackJustifiedCheckpoints_chainRoot_of_chainSteps`), two in `FfgFinalityChain` (`slackFinalized_activeSetAt_of_chainSteps`, `slackFinalized_chainRoot_of_chainSteps`) and `FfgFinalityMonotonicity`'s `_of_subset` wrapper.
+From PQ, the epoch pass prunes an attester record whose exit is at or before the previous epoch.
+So the last state no longer lists an earlier attester, even when the query is for that earlier epoch.
+Example: a validator whose only record is [9,10) is active at epoch 9; the pass at epoch 10 keeps it, and the pass at epoch 11 removes it.
+That breaks the set equality these theorems need; it is not a counterexample to FFG finality itself.
+The abstract theorems over V, U and W keep their statements.
+Open: lane E adds a kernel-checked run control, and the PQ port reads V at the state of the justifying step ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7529096601); GPT review aea8).
+
+### Registry-update controls at the unified active test
+
+From PQ, `isActiveValidatorAtFork` is the plain active test at every fork, and `PqDeposits.replaced` is gone.
+`processRegistryUpdates_leaves_without_handover` is false at that design: the stage keeps the activation and exit epochs of a queued validator, so its activity is the same at every epoch.
+It is replaced by the control `processRegistryUpdates_queued_stays_active`, on an arbitrary successful stage: a queued, live validator stays active at the next epoch, so A2's near-exit effect no longer occurs.
+In `processRegistryUpdates_writes_eligibility_le_fixed` the conjunct `PqDeposits.replaced w = false` becomes `w.activationEpoch = FAR_FUTURE_EPOCH`, which states the same fact directly.
+`processRegistryUpdates_queues` is unchanged ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7529096601); GPT review 8a4e).
+
+### Removed with the old deposit executables
+
+`moveToActiveValidator_onto_far` is removed with `PqDeposits.moveToActiveValidator`; nothing read it.
+`churnQueue_onto_far` still shows that a booking from 2^64 − 2 lands on `FAR` ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7529096601); GPT review a5f9).
