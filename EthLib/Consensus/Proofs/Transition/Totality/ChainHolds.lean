@@ -597,8 +597,8 @@ private theorem PendingResolved.of_processSlot {fork : Fork}
   refine ⟨signers, ?_⟩
   unfold getPendingAttestingIndices at ok ⊢
   rw [CommitteesKept.of_eq (state := state) (other := cached) (by rw [cachedEq])
-    (by rw [cachedEq]) (computeEpochAtSlot preset attestation.data.slot) attestation.data.slot
-    attestation.data.index rfl]
+    (by rw [cachedEq]) (computeEpochAtSlot preset attestation.data.slot)
+    (records := fun _ _ => by rw [cachedEq]) attestation.data.slot attestation.data.index rfl]
   exact ok
 
 /-- The caching of a slot keeps the facts of a chain. -/
@@ -612,7 +612,8 @@ private theorem ChainHolds.of_processSlot {start : RunStart} {step : BlockStep}
   have voted := holds.voted.of_processSlot computed
   have blocksLe := holds.counted
   have bounded := holds.bounded.of_processSlot computed
-  have invariant := frame.invariant holds.invariant
+  have invariant := frame.invariant holds.invariant fun pq =>
+    (holds.invariant.records pq).of_processSlot computed
   have early := holds.early.of_frame frame
   obtain ⟨whistled, raised, charge⟩ := holds.charged
   obtain ⟨_, rfl⟩ := processSlot_ok computed

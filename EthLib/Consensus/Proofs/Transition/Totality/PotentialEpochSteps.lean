@@ -307,6 +307,156 @@ theorem shareSum_consolidate {s lowered raised : BeaconState preset fork}
   unfold shareSum at bound ⊢
   omega
 
+/-- A consolidation debits an amount from a source whose share is its balance. -/
+private theorem shareSum_debit {s lowered : BeaconState preset fork}
+    {consolidation : PendingConsolidation} {source : Validator} {balance : Gwei} {epoch : Nat}
+    (found : getValidator s consolidation.sourceIndex = .ok source)
+    (unslashed : source.slashed = false) (exiting : source.exitEpoch ≠ FAR_FUTURE_EPOCH)
+    (withdrawable : source.withdrawableEpoch.toNat ≤ epoch)
+    (held : getBalance s consolidation.sourceIndex = .ok balance)
+    (loweredOk : decreaseBalance s consolidation.sourceIndex
+      (min balance source.effectiveBalance) = .ok lowered) :
+    shareSum lowered epoch + (min balance source.effectiveBalance).toNat ≤ shareSum s epoch := by
+  obtain ⟨inside, stored⟩ := Array.getElem?_eq_some_iff.mp (getValidator_eq_ok_iff.mp found)
+  have read : s.balances.data[consolidation.sourceIndex.toNat]? = some balance := by
+    unfold getBalance at held
+    split at held
+    · rename_i read
+      cases held
+      exact read
+    · cases held
+  obtain ⟨insideBalance, rfl⟩ := decreaseBalance_eq_ok_iff.mp loweredOk
+  have balanceEq : s.balances.data[consolidation.sourceIndex.toNat] = balance := by
+    rw [Array.getElem?_eq_getElem insideBalance] at read
+    exact Option.some.inj read
+  have moved : (min balance source.effectiveBalance).toNat ≤ balance.toNat :=
+    UInt64.le_iff_toNat_le.mp Std.min_le_left
+  have lowers := shares_le_of_one (a := s)
+    (b := s.putBalance consolidation.sourceIndex.toNat insideBalance
+      (Uint64.saturatingSub s.balances.data[consolidation.sourceIndex.toNat]
+        (min balance source.effectiveBalance)))
+    (epoch := epoch) (i := consolidation.sourceIndex.toNat)
+    (c := (min balance source.effectiveBalance).toNat) (d := 0) rfl
+    (fun j apart => by
+      unfold potentialShareAt
+      simp only [BeaconState.putBalance, Array.getElem?_set_ne insideBalance (Ne.symm apart)]
+      exact Nat.le_refl _)
+    (by
+      unfold potentialShareAt
+      simp only [BeaconState.putBalance, Array.getElem?_set_self insideBalance,
+        Array.getElem?_eq_getElem inside, stored, Option.map_some, Option.getD_some, read,
+        Nat.add_zero, potentialShare_of_withdrawable unslashed exiting withdrawable,
+        Uint64.toNat_saturatingSub, balanceEq]
+      omega)
+    (.inl inside)
+  unfold shareSum
+  simpa using lowers
+
+/-- A share rises by at most an amount added to the balance, when the effective balance also
+rises by at most that amount. -/
+private theorem potentialShare_raise_le (v : Validator) {effective : Gwei}
+    (balance amount epoch : Nat)
+    (le : effective.toNat ≤ v.effectiveBalance.toNat + amount) :
+    potentialShare { v with effectiveBalance := effective } (balance + amount) epoch ≤
+      potentialShare v balance epoch + amount := by
+  unfold potentialShare
+  simp only
+  split
+  · simp
+  · split
+    · omega
+    · simp only [Nat.max_def]
+      split <;> split <;> omega
+
+/-- From PQ the credit of a consolidation and the frozen raise of its target raise the shares by
+at most the moved amount. -/
+private theorem shareSum_creditRaise {lowered raised frozen : BeaconState preset fork}
+    {pq : .pq ≤ fork} {target : ValidatorIndex} {amount : Gwei} {epoch : Nat}
+    (raisedOk : increaseBalance lowered target amount = .ok raised)
+    (frozenOk : increaseFrozenEffectiveBalance raised pq target amount = .ok frozen) :
+    shareSum frozen epoch ≤ shareSum lowered epoch + amount.toNat := by
+  obtain ⟨insideBalance, fits, rfl⟩ := increaseBalance_eq_ok_iff.mp raisedOk
+  have credit : (lowered.balances.data[target.toNat] + amount).toNat =
+      lowered.balances.data[target.toNat].toNat + amount.toNat := by
+    rw [UInt64.toNat_add, Nat.mod_eq_of_lt fits]
+  -- Only the target's share changes, by at most the amount.
+  have otherBalance : ∀ j, j ≠ target.toNat →
+      (lowered.putBalance target.toNat insideBalance
+        (lowered.balances.data[target.toNat] + amount)).balances.data[j]? =
+        lowered.balances.data[j]? := by
+    intro j apart
+    simp only [BeaconState.putBalance, Array.getElem?_set_ne insideBalance (Ne.symm apart)]
+  have targetBalance : (lowered.putBalance target.toNat insideBalance
+      (lowered.balances.data[target.toNat] + amount)).balances.data[target.toNat]? =
+      some (lowered.balances.data[target.toNat] + amount) := by
+    simp only [BeaconState.putBalance, Array.getElem?_set_self insideBalance]
+  have stored : lowered.balances.data[target.toNat]? = some lowered.balances.data[target.toNat] :=
+    Array.getElem?_eq_getElem insideBalance
+  unfold increaseFrozenEffectiveBalance at frozenOk
+  simp only [bind, Except.bind, pure, Except.pure] at frozenOk
+  -- The credit alone, when the raise keeps the state.
+  have creditOnly : shareSum (lowered.putBalance target.toNat insideBalance
+      (lowered.balances.data[target.toNat] + amount)) epoch ≤
+      shareSum lowered epoch + amount.toNat := by
+    unfold shareSum
+    refine shares_le_of_one (i := target.toNat) (c := 0) rfl (fun j apart => ?_) ?_ (.inr rfl)
+    · unfold potentialShareAt
+      simp only [BeaconState.putBalance] at otherBalance ⊢
+      rw [otherBalance j apart]
+    · unfold potentialShareAt
+      simp only [BeaconState.putBalance] at targetBalance ⊢
+      rw [targetBalance, stored]
+      cases lowered.validators.data[target.toNat]? with
+      | none => simp
+      | some v =>
+        simp only [Option.map_some, Option.getD_some, Nat.add_zero]
+        have := potentialShare_le_add v (lowered.balances.data[target.toNat]).toNat
+          (lowered.balances.data[target.toNat] + amount).toNat epoch
+        omega
+  split at frozenOk
+  · cases frozenOk
+  rename_i v found
+  split at frozenOk
+  · cases frozenOk
+    exact creditOnly
+  split at frozenOk
+  · cases frozenOk
+    exact creditOnly
+  split at frozenOk
+  · cases frozenOk
+  rename_i sum summed
+  rw [liftArith, mapError_ok_iff, EthLib.Base.Uint64.addChecked_ok_iff] at summed
+  obtain ⟨insideValidator, rfl⟩ := setValidator_ok frozenOk
+  have read := getValidator_eq_ok_iff.mp found
+  simp only [BeaconState.putBalance] at read
+  -- The raised effective balance is at most the old one plus the amount.
+  have raisedLe : (min (sum - amount % preset.EFFECTIVE_BALANCE_INCREMENT)
+      (getMaxEffectiveBalance preset v)).toNat ≤ v.effectiveBalance.toNat + amount.toNat := by
+    have small : (amount % preset.EFFECTIVE_BALANCE_INCREMENT).toNat ≤ sum.toNat := by
+      rw [UInt64.toNat_mod, summed.2]
+      exact Nat.le_trans (Nat.mod_le _ _) (Nat.le_add_left _ _)
+    have below := UInt64.le_iff_toNat_le.mp
+      (Std.min_le_left (a := sum - amount % preset.EFFECTIVE_BALANCE_INCREMENT)
+        (b := getMaxEffectiveBalance preset v))
+    rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr small), summed.2] at below
+    omega
+  unfold shareSum
+  refine shares_le_of_one (i := target.toNat) (c := 0) (by simp [BeaconState.putValidator,
+    Serialization.Ssz.RootedForkList.data_set, BeaconState.putBalance]) (fun j apart => ?_) ?_
+    (.inr rfl)
+  · unfold potentialShareAt
+    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      Array.getElem?_set_ne insideValidator (Ne.symm apart)]
+    simp only [BeaconState.putBalance] at otherBalance ⊢
+    rw [otherBalance j apart]
+  · unfold potentialShareAt
+    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      Array.getElem?_set_self insideValidator, Option.map_some, Option.getD_some]
+    simp only [BeaconState.putBalance] at targetBalance read ⊢
+    rw [targetBalance, stored, read]
+    simp only [Option.map_some, Option.getD_some, Nat.add_zero, credit]
+    exact potentialShare_raise_le v _ _ epoch raisedLe
+
 /-- One pass over the pending consolidations does not raise the shares.
 
 Each source that moves a balance has an exit and can withdraw by the next epoch. -/
@@ -348,10 +498,28 @@ theorem shareSum_passPendingConsolidations {nextEpoch : Epoch} {epoch : Nat}
     split at computed
     · cases computed
     rename_i raised raisedOk
-    split at computed
-    · cases computed
-    rename_i recur
-    cases computed
+    -- From PQ the frozen raise of the target follows the credit.
+    obtain ⟨stepped, steppedOk, r, recur, rfl⟩ : ∃ stepped,
+        (if pq : .pq ≤ fork then liftAccessor (increaseFrozenEffectiveBalance raised pq
+          consolidation.targetIndex (min balance source.effectiveBalance)) else pure raised) =
+          .ok stepped ∧ ∃ r, passPendingConsolidations nextEpoch stepped rest = .ok r ∧
+          result = (r.1, r.2 + 1) := by
+      split at computed
+      · rename_i pq
+        split at computed
+        · cases computed
+        rename_i stepped steppedOk
+        split at computed
+        · cases computed
+        rename_i r recur
+        cases computed
+        exact ⟨stepped, by simp only [pq, ↓reduceDIte]; exact steppedOk, r, recur, rfl⟩
+      · rename_i early
+        split at computed
+        · cases computed
+        rename_i r recur
+        cases computed
+        exact ⟨raised, by simp only [early, ↓reduceDIte]; rfl, r, recur, rfl⟩
     -- The source is unslashed, has an exit and can withdraw by the next epoch.
     have read := liftAccessor_ok.mp found
     have unslashed : source.slashed = false := by simpa using ‹¬source.slashed = true›
@@ -365,15 +533,43 @@ theorem shareSum_passPendingConsolidations {nextEpoch : Epoch} {epoch : Nat}
       exact (Option.some.inj stored).symm
     have loweredEq := liftAccessor_ok.mp loweredOk
     have raisedEq := liftAccessor_ok.mp raisedOk
-    have step := shareSum_consolidate read unslashed (same ▸ exiting) withdrawable
-      (liftAccessor_ok.mp held) loweredEq raisedEq
-    -- The pass keeps the registry, so the other sources still have an exit.
     have kept : raised.validators = s.validators :=
       (increaseBalance_validators raisedEq).trans (decreaseBalance_validators loweredEq)
-    have later := shareSum_passPendingConsolidations late (fun c member => by
-      rw [kept]
-      exact sources c (List.mem_cons_of_mem _ member)) recur
-    exact later.trans step
+    -- The frozen raise keeps every exit, and raises the shares by at most what the debit freed.
+    have exits : ∀ c ∈ rest, ∃ validator,
+        stepped.validators.data[c.sourceIndex.toNat]? = some validator ∧
+          validator.exitEpoch ≠ FAR_FUTURE_EPOCH := by
+      intro c member
+      obtain ⟨validator, found', exited⟩ := sources c (List.mem_cons_of_mem _ member)
+      rw [← kept] at found'
+      split at steppedOk
+      · rcases increaseFrozenEffectiveBalance_cases (liftAccessor_ok.mp steppedOk) with
+          rfl | ⟨v, effective, read', set⟩
+        · exact ⟨validator, found', exited⟩
+        · obtain ⟨inside', rfl⟩ := setValidator_ok set
+          by_cases here : c.sourceIndex.toNat = consolidation.targetIndex.toNat
+          · rw [here] at found' ⊢
+            rw [read', Option.some.injEq] at found'
+            subst found'
+            refine ⟨{ v with effectiveBalance := effective }, ?_, exited⟩
+            simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set]
+          · refine ⟨validator, ?_, exited⟩
+            simpa [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+              Array.getElem?_set_ne inside' (Ne.symm here)] using found'
+      · cases steppedOk
+        exact ⟨validator, found', exited⟩
+    have bound : shareSum stepped epoch ≤ shareSum s epoch := by
+      split at steppedOk
+      · have debit := shareSum_debit read unslashed (same ▸ exiting) withdrawable
+          (liftAccessor_ok.mp held) loweredEq
+        have credit := shareSum_creditRaise raisedEq (liftAccessor_ok.mp steppedOk)
+          (epoch := epoch)
+        omega
+      · cases steppedOk
+        exact shareSum_consolidate read unslashed (same ▸ exiting) withdrawable
+          (liftAccessor_ok.mp held) loweredEq raisedEq
+    have later := shareSum_passPendingConsolidations late exits recur
+    exact later.trans bound
 
 /-- From Electra, the pending consolidations do not raise the rest of the supply potential.
 
@@ -385,9 +581,28 @@ theorem sharedPotential_processPendingConsolidations {a b : BeaconState preset f
     (computed : processPendingConsolidations a electra = .ok b) :
     sharedPotential b epoch ≤ sharedPotential a epoch := by
   obtain ⟨result, passed, balances, -⟩ := processPendingConsolidations_pass computed
-  have validators := (processPendingConsolidations_kept computed).1
   have pending := (processPendingConsolidations_effectiveSupply_eq computed).2
-  have resultValidators := (passPendingConsolidations_kept passed).1
+  -- The step keeps the registry that its pass leaves.
+  have validators : b.validators = result.1.validators := by
+    obtain ⟨other, passedOther, same⟩ : ∃ other, passPendingConsolidations
+        (getCurrentEpoch a + 1) a (a.pendingConsolidations electra).data.toList = .ok other ∧
+        b.validators = other.1.validators := by
+      simp only [processPendingConsolidations, bind, Except.bind, pure, Except.pure] at computed
+      split at computed
+      · cases computed
+      rename_i nextEpoch next
+      split at computed
+      · cases computed
+      rename_i passedNext
+      cases computed
+      have added := liftAccessor_ok.mp next
+      rw [liftArith, mapError_ok_iff, EthLib.Base.Uint64.addChecked_ok_iff] at added
+      have eq := UInt64.toNat_inj.mp
+        (added.2.trans (EthLib.Base.Uint64.toNat_add_of_lt added.1).symm)
+      rw [eq] at passedNext
+      exact ⟨_, passedNext, rfl⟩
+    obtain rfl := Except.ok.inj (passed.symm.trans passedOther)
+    exact same
   -- The next epoch that the pass reads wraps at most down.
   have next : (getCurrentEpoch a + 1).toNat ≤ epoch := by
     rw [UInt64.toNat_add]
@@ -398,7 +613,7 @@ theorem sharedPotential_processPendingConsolidations {a b : BeaconState preset f
     ⟨validator, found, exited⟩) passed
   have same : shareSum b epoch = shareSum result.1 epoch := by
     unfold shareSum potentialShareAt
-    rw [balances, validators, resultValidators]
+    rw [balances, validators]
   unfold sharedPotential
   rw [pending, same]
   omega

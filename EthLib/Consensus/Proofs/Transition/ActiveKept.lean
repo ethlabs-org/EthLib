@@ -58,6 +58,13 @@ private theorem StepKeeps.of_step (grows : state.validators.data.size ≤ after.
     (step : ActiveStep state after) : StepKeeps state after :=
   ⟨grows, step⟩
 
+/-- A pass over pending consolidations keeps the size of the registry and activity. -/
+private theorem StepKeeps.of_pass {consolidations : List PendingConsolidation}
+    (kept : PassRegistry consolidations state after) (slot : after.slot = state.slot) :
+    StepKeeps state after :=
+  ⟨Nat.le_of_eq kept.size_eq.symm, slot,
+    fun epoch _ position => kept.isActiveAt_eq epoch position⟩
+
 theorem StepKeeps.of_validators
     (validators : after.validators.data = state.validators.data := by rfl)
     (slot : after.slot = state.slot := by rfl) : StepKeeps state after :=
@@ -308,7 +315,7 @@ private theorem stepKeeps_moveToAttestingSet {pq : .pq ≤ fork} {index : Valida
 
 /-- From PQ, a relation holds across a replacement when it holds across a move into the attesting
 set and a write of the attester records. -/
-private theorem replaceAttestingValidator_of {pq : .pq ≤ fork}
+theorem replaceAttestingValidator_of {pq : .pq ≤ fork}
     (R : BeaconState preset fork → BeaconState preset fork → Prop)
     (trans : ∀ {a b c}, R a b → R b c → R a c)
     (move : ∀ {s t : BeaconState preset fork} {index : ValidatorIndex} {balance : Gwei}
@@ -331,7 +338,7 @@ private theorem replaceAttestingValidator_of {pq : .pq ≤ fork}
 
 /-- From PQ, a relation holds across a top-up when it holds across a balance increase, a move into
 the attesting set and a write of the attester records. -/
-private theorem applyTopUp_of {pq : .pq ≤ fork}
+theorem applyTopUp_of {pq : .pq ≤ fork}
     (R : BeaconState preset fork → BeaconState preset fork → Prop)
     (refl : ∀ s, R s s) (trans : ∀ {a b c}, R a b → R b c → R a c)
     (increase : ∀ {s t : BeaconState preset fork} {index : ValidatorIndex} {amount : Gwei},
@@ -1201,7 +1208,7 @@ private theorem blockKeeps_processEpochAltair {altair : .altair ≤ fork} (befor
     · exact edge ▸ BlockKeeps.refl _
   · split at edge
     · exact BlockKeeps.of_validators
-        (by rw [(processPendingConsolidations_kept edge).1])
+        (by rw [(processPendingConsolidations_kept edge).1.1 beforePq])
         (frame_processPendingConsolidations edge).slot
     · exact edge ▸ BlockKeeps.refl _
   · split at edge
@@ -1282,8 +1289,7 @@ private theorem stepKeeps_processEpochAltair {altair : .altair ≤ fork}
   case effectiveBalances => exact (blockKeeps_processEffectiveBalanceUpdates edge).1
   all_goals first
     | exact edge ▸ StepKeeps.refl _
-    | exact StepKeeps.of_validators
-        (by rw [(processPendingConsolidations_kept edge).1])
+    | exact StepKeeps.of_pass (processPendingConsolidations_kept edge).1
         (frame_processPendingConsolidations edge).slot
     | (rw [processBuilderPendingPayments_eq edge]; exact StepKeeps.of_validators)
     | (obtain ⟨_, _, _, _, rfl⟩ := processSlashingsReset_eq edge; exact StepKeeps.of_validators)
@@ -1394,314 +1400,6 @@ theorem activeKept_processBlock {block : BeaconBlock preset fork}
     ActiveKept (activityFixedEpoch state) state after :=
   (stepKeeps_processBlock computed).2.2
 
-/-! ## The attestations of a block -/
-
-/-- A step that keeps the activation and eligibility epochs of each validator it had.
-
-Validators it adds may have any epochs. -/
-def MarksKept (state after : BeaconState preset fork) : Prop :=
-  ∀ (i : Nat) (v : Validator), state.validators.data[i]? = some v →
-    ∃ w, after.validators.data[i]? = some w ∧ w.activationEpoch = v.activationEpoch ∧
-      w.activationEligibilityEpoch = v.activationEligibilityEpoch
-
-theorem MarksKept.refl (state : BeaconState preset fork) : MarksKept state state :=
-  fun _ v found => ⟨v, found, rfl, rfl⟩
-
-theorem MarksKept.trans {first second third : BeaconState preset fork}
-    (one : MarksKept first second) (two : MarksKept second third) : MarksKept first third := by
-  intro i v found
-  obtain ⟨m, middle, a, e⟩ := one i v found
-  obtain ⟨w, last, a', e'⟩ := two i m middle
-  exact ⟨w, last, a'.trans a, e'.trans e⟩
-
-/-- Equal validator arrays keep the marks. -/
-theorem MarksKept.of_data
-    (same : after.validators.data = state.validators.data := by rfl) : MarksKept state after :=
-  fun _ v found => ⟨v, by rw [same]; exact found, rfl, rfl⟩
-
-/-- A fold of steps that each keep the marks keeps them. -/
-theorem MarksKept.foldlM {α ε : Type} {step : BeaconState preset fork → α → Except ε _}
-    (keeps : ∀ s x s', step s x = .ok s' → MarksKept s s') {items : List α}
-    (computed : items.foldlM step state = .ok after) : MarksKept state after :=
-  foldlM_ok_invariant (MarksKept state) (fun _ _ _ before ok => before.trans (keeps _ _ _ ok))
-    (MarksKept.refl state) computed
-
-private theorem MarksKept.setValidatorAt {index : Nat} {validator old : Validator}
-    (found : getValidatorAt state index = .ok old)
-    (set : state.setValidatorAt index validator = .ok after)
-    (activation : validator.activationEpoch = old.activationEpoch)
-    (eligibility : validator.activationEligibilityEpoch = old.activationEligibilityEpoch) :
-    MarksKept state after := by
-  obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
-  have oldEq : state.validators.data[index] = old := by simpa [getValidatorAt, inside] using found
-  intro j v read
-  by_cases same : j = index
-  · subst same
-    obtain rfl : v = old := by simpa [Array.getElem?_eq_getElem inside, oldEq] using read.symm
-    exact ⟨validator, by
-      simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set, inside],
-      activation, eligibility⟩
-  · refine ⟨v, ?_, rfl, rfl⟩
-    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
-      Array.getElem?_set, Ne.symm same, ↓reduceIte]
-    exact read
-
-private theorem MarksKept.setValidator {index : ValidatorIndex} {validator old : Validator}
-    (found : getValidator state index = .ok old)
-    (set : state.setValidator index validator = .ok after)
-    (activation : validator.activationEpoch = old.activationEpoch)
-    (eligibility : validator.activationEligibilityEpoch = old.activationEligibilityEpoch) :
-    MarksKept state after :=
-  MarksKept.setValidatorAt (by rwa [← getValidator_eq_getValidatorAt])
-    (by rwa [← setValidator_eq_setValidatorAt]) activation eligibility
-
-private theorem MarksKept.push {validator : Validator}
-    (added : after.validators.data = state.validators.data.push validator) :
-    MarksKept state after := by
-  intro j v before
-  have inside := (Array.getElem?_eq_some_iff.mp before).1
-  refine ⟨v, ?_, rfl, rfl⟩
-  rw [added, Array.getElem?_push_lt inside, ← Array.getElem?_eq_getElem inside]
-  exact before
-
-private theorem marksKept_increaseBalance {index : ValidatorIndex} {delta : Gwei}
-    (computed : increaseBalance state index delta = .ok after) : MarksKept state after :=
-  MarksKept.of_data (congrArg (·.data) (increaseBalance_validators computed))
-
-private theorem marksKept_decreaseBalance {index : ValidatorIndex} {delta : Gwei}
-    (computed : decreaseBalance state index delta = .ok after) : MarksKept state after :=
-  MarksKept.of_data (congrArg (·.data) (decreaseBalance_validators computed))
-
-private theorem marksKept_initiateValidatorExit {index : ValidatorIndex}
-    (computed : initiateValidatorExit config state index = .ok after) : MarksKept state after := by
-  obtain ⟨old, read, unchanged | ⟨-, queued, exitEpoch, withdrawable, queue, -, set⟩⟩ :=
-    initiateValidatorExit_ok computed
-  · rw [unchanged.2]
-    exact MarksKept.refl _
-  · have same := (exitQueue_validators_removed queue).1
-    have found : getValidator queued index = .ok old :=
-      (getValidator_of_validators_eq same index).trans read
-    exact (MarksKept.of_data (congrArg (·.data) same) : MarksKept state queued).trans
-      (MarksKept.setValidator found set rfl rfl)
-
-private theorem marksKept_slashValidator {slashedIndex : ValidatorIndex}
-    {whistleblowerIndex : Option ValidatorIndex}
-    (computed : slashValidator config state slashedIndex whistleblowerIndex = .ok after) :
-    MarksKept state after := by
-  obtain ⟨run, done⟩ := slashValidator_ok computed
-  refine (marksKept_initiateValidatorExit run.exitedOk).trans <|
-    (MarksKept.setValidator
-      (validator := { run.validator with slashed := true, withdrawableEpoch := _ })
-      run.validatorOk run.markedOk rfl rfl).trans <|
-    (MarksKept.of_data :
-      MarksKept run.marked { run.marked with slashings := run.slashings }).trans <|
-    (marksKept_decreaseBalance run.loweredOk).trans <|
-    (marksKept_increaseBalance run.raisedOk).trans <|
-    (marksKept_increaseBalance run.lastOk).trans ?_
-  rw [done, run.result_writes]
-  exact MarksKept.refl _
-
-theorem marksKept_processProposerSlashing {slashing : ProposerSlashing fork}
-    (computed : processProposerSlashing config checks state slashing = .ok after) :
-    MarksKept state after :=
-  marksKept_slashValidator (slashValidator_of_processProposerSlashing computed)
-
-theorem marksKept_processAttesterSlashing {slashing : AttesterSlashing preset fork}
-    (computed : processAttesterSlashing config checks state slashing = .ok after) :
-    MarksKept state after :=
-  foldlM_slashIfSlashable_rel MarksKept MarksKept.refl .trans
-    (fun _ _ slashed => marksKept_slashValidator slashed)
-    (foldlM_slashIfSlashable_of_processAttesterSlashing computed)
-
-/-- The execution payload of a block keeps the marks. -/
-theorem marksKept_processBlockExecution {body : BeaconBlockBody preset fork}
-    {bellatrix : .bellatrix ≤ fork}
-    (computed : processBlockExecution config checks engine state body bellatrix = .ok after) :
-    MarksKept state after :=
-  processBlockExecution_of_writes MarksKept (MarksKept.refl _) (fun one two => one.trans two)
-    (fun withdrawn => processWithdrawals_of MarksKept (MarksKept.refl _)
-      (fun _ applied => applyExpectedWithdrawals_of MarksKept MarksKept.refl
-        (fun one two => one.trans two)
-        (fun ok => by
-          obtain ⟨_, ⟨_, _, rfl⟩ | ⟨-, lowered⟩⟩ := applyWithdrawal_cases ok
-          · exact MarksKept.of_data
-          · exact marksKept_decreaseBalance lowered)
-        (fun _ validators => MarksKept.of_data (congrArg (·.data) validators)) applied) withdrawn)
-    (fun _ _ => MarksKept.of_data) computed
-
-private theorem marksKept_requestPartialWithdrawal {electra : .pectra ≤ fork}
-    {index : ValidatorIndex} {validator : Validator} {amount owed : Gwei}
-    (computed : requestPartialWithdrawal config state electra index validator amount owed =
-      .ok after) :
-    MarksKept state after := by
-  simp only [requestPartialWithdrawal, bind_ok_iff, liftAccessor_ok, pure, Except.pure] at computed
-  obtain ⟨_, _, _, _, computed⟩ := computed
-  split at computed
-  · simp only [bind_ok_iff, liftAccessor_ok, Except.ok.injEq] at computed
-    obtain ⟨⟨_, _⟩, churned, _, _, _, _, rfl⟩ := computed
-    obtain ⟨-, validators, -⟩ := computeExitEpochAndUpdateChurn_earliest churned
-    exact MarksKept.of_data (by rw [validators])
-  · cases computed
-    exact MarksKept.refl _
-
-private theorem marksKept_liftInitiateValidatorExit {index : ValidatorIndex}
-    (computed : liftAccessor (initiateValidatorExit config state index) = .ok after) :
-    MarksKept state after :=
-  marksKept_initiateValidatorExit (liftAccessor_ok.mp computed)
-
-/-- A withdrawal request keeps the marks. -/
-theorem marksKept_processWithdrawalRequest {electra : .pectra ≤ fork}
-    {request : WithdrawalRequest}
-    (computed : processWithdrawalRequest config state electra request = .ok after) :
-    MarksKept state after := by
-  unfold processWithdrawalRequest at computed
-  simp only [bind, Except.bind, pure, Except.pure] at computed
-  repeat' split at computed
-  all_goals first
-    | (cases computed; done)
-    | (cases computed; exact MarksKept.refl _)
-    | exact marksKept_requestPartialWithdrawal computed
-    | exact marksKept_liftInitiateValidatorExit computed
-
-private theorem marksKept_processDepositRequest {electra : .pectra ≤ fork}
-    {request : DepositRequest}
-    (computed : processDepositRequest state electra request = .ok after) :
-    MarksKept state after := by
-  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields computed
-  exact MarksKept.of_data
-
-private theorem marksKept_processConsolidationRequest {electra : .pectra ≤ fork}
-    {request : ConsolidationRequest}
-    (computed : processConsolidationRequest config state electra request = .ok after) :
-    MarksKept state after := by
-  rcases consolidationRequest_cases computed with
-    rfl | ⟨_, _, _, switched⟩ | ⟨_, source, _, _, accepted, queued⟩
-  · exact MarksKept.refl _
-  · obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps switched
-    obtain ⟨_, queued⟩ := queueExcessActiveBalance_writes run.queuedOk
-    have queuedStep : MarksKept run.switched run.queued := by
-      rw [queued]
-      exact MarksKept.of_data
-    exact (MarksKept.setValidator run.validatorOk run.switchedOk rfl rfl).trans queuedStep
-  · obtain ⟨run, rfl⟩ := queueConsolidation_steps queued
-    exact (MarksKept.of_data : MarksKept state run.churn.result.1).trans <|
-      (MarksKept.setValidator (state := run.churn.result.1) (old := source)
-        (getValidator_eq_ok_iff.mpr (by exact accepted.sourceAt)) run.writtenOk
-        rfl rfl).trans MarksKept.of_data
-
-private theorem marksKept_processBuilderDepositRequest {gloas : .glamsterdam ≤ fork}
-    {request : BuilderDepositRequest}
-    (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
-    MarksKept state after := by
-  unfold processBuilderDepositRequest addBuilderToRegistry at computed
-  simp only [bind, Except.bind, pure, Except.pure] at computed
-  repeat' split at computed
-  all_goals first
-    | (cases computed; done)
-    | (cases computed; exact MarksKept.of_data)
-
-private theorem marksKept_processBuilderExitRequest {gloas : .glamsterdam ≤ fork}
-    {request : BuilderExitRequest}
-    (computed : processBuilderExitRequest config state gloas request = .ok after) :
-    MarksKept state after := by
-  rcases processBuilderExitRequest_cases computed with rfl | ⟨_, _, _, _, _, exited⟩
-  · exact MarksKept.refl _
-  · simp only [initiateBuilderExit, bind_ok_iff] at exited
-    obtain ⟨_, _, _, _, set⟩ := exited
-    obtain ⟨_, rfl⟩ := setBuilder_ok set
-    exact MarksKept.of_data
-
-private theorem marksKept_processValidatorPreregistrationRequest {pq : .pq ≤ fork}
-    {request : ValidatorPreregistrationRequest}
-    (computed : processValidatorPreregistrationRequest state pq request = .ok after) :
-    MarksKept state after := by
-  unfold processValidatorPreregistrationRequest at computed
-  simp only [bind, Except.bind, pure, Except.pure] at computed
-  repeat' split at computed
-  all_goals first
-    | (cases computed; done)
-    | (cases computed; exact MarksKept.of_data)
-
-/-- A PQ voluntary exit request keeps the marks. -/
-theorem marksKept_processVoluntaryExitRequest {pq : .pq ≤ fork}
-    {request : VoluntaryExitRequest}
-    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
-    MarksKept state after := by
-  unfold processVoluntaryExitRequest at computed
-  simp only [bind, Except.bind, pure, Except.pure] at computed
-  repeat' split at computed
-  all_goals first
-    | (cases computed; done)
-    | (cases computed; exact MarksKept.refl _)
-    | exact marksKept_liftInitiateValidatorExit computed
-
-private theorem marksKept_processValidatorPqRegistrationRequest {heze : .hegota ≤ fork}
-    {request : ValidatorPQRegistrationRequest}
-    (computed : processValidatorPqRegistrationRequest state heze request = .ok after) :
-    MarksKept state after := by
-  unfold processValidatorPqRegistrationRequest at computed
-  simp only [bind, Except.bind, pure, Except.pure] at computed
-  repeat' split at computed
-  all_goals first
-    | (cases computed; done)
-    | (cases computed; exact MarksKept.of_data)
-
-private theorem marksKept_processBuilderPqRegistrationRequest {heze : .hegota ≤ fork}
-    {request : BuilderPQRegistrationRequest}
-    (computed : processBuilderPqRegistrationRequest state heze request = .ok after) :
-    MarksKept state after := by
-  unfold processBuilderPqRegistrationRequest at computed
-  simp only [bind, Except.bind, pure, Except.pure] at computed
-  repeat' split at computed
-  all_goals first
-    | (cases computed; done)
-    | (cases computed; exact MarksKept.of_data)
-
-private theorem marksKept_processParentRequests {gloas : .glamsterdam ≤ fork}
-    {requests : ExecutionRequests preset fork}
-    (computed : processParentRequests config checks state gloas requests = .ok after) :
-    MarksKept state after := by
-  unfold processParentRequests at computed
-  simp only [bind_ok_iff, ← Array.foldlM_toList] at computed
-  obtain ⟨_, depositsOk, _, withdrawalsOk, _, consolidationsOk, _, buildersOk, _, exitsOk,
-    computed⟩ := computed
-  refine (MarksKept.foldlM (fun _ _ _ ok => marksKept_processDepositRequest ok) depositsOk).trans <|
-    (MarksKept.foldlM (fun _ _ _ ok => marksKept_processWithdrawalRequest ok) withdrawalsOk).trans <|
-    (MarksKept.foldlM (fun _ _ _ ok => marksKept_processConsolidationRequest ok)
-      consolidationsOk).trans <|
-    (MarksKept.foldlM (fun _ _ _ ok => marksKept_processBuilderDepositRequest ok)
-      buildersOk).trans <|
-    (MarksKept.foldlM (fun _ _ _ ok => marksKept_processBuilderExitRequest ok) exitsOk).trans ?_
-  split at computed
-  · simp only [bind_ok_iff] at computed
-    obtain ⟨_, registeredOk, exitedOk⟩ := computed
-    exact (MarksKept.foldlM (fun _ _ _ ok => marksKept_processValidatorPreregistrationRequest ok)
-      registeredOk).trans
-      (MarksKept.foldlM (fun _ _ _ ok => marksKept_processVoluntaryExitRequest ok) exitedOk)
-  · unfold processParentPqRegistrations at computed
-    split at computed
-    · simp only [bind_ok_iff, ← Array.foldlM_toList] at computed
-      obtain ⟨_, validatorsOk, buildersOk⟩ := computed
-      exact (MarksKept.foldlM (fun _ _ _ ok => marksKept_processValidatorPqRegistrationRequest ok)
-        validatorsOk).trans
-        (MarksKept.foldlM (fun _ _ _ ok => marksKept_processBuilderPqRegistrationRequest ok)
-          buildersOk)
-    · cases computed
-      exact MarksKept.refl _
-
-/-- The parent execution payload keeps the marks. -/
-theorem marksKept_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
-    {body : BeaconBlockBody preset fork}
-    (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
-    MarksKept state after := by
-  rcases processParentExecutionPayload_cases computed with rfl | applied
-  · exact MarksKept.refl _
-  obtain ⟨settled, _, _, paid, ran, -, rfl⟩ := applyParentExecutionPayload_writes applied
-  have settledStep : MarksKept state settled := by
-    rw [settleParentPayment_eq paid]
-    exact MarksKept.of_data
-  exact settledStep.trans ((marksKept_processParentRequests ran).trans MarksKept.of_data)
-
 /-- Two states of one fork with the same activity up to an epoch, and the same activation and
 eligibility epochs at each validator of the first, agree on the active indices up to it. -/
 theorem forkActiveKept_of_marks {bound : Epoch} (active : ActiveKept bound state after)
@@ -1726,146 +1424,6 @@ theorem forkActiveKept_of_marks {bound : Epoch} (active : ActiveKept bound state
     simp only [Option.map_some, Option.getD_some] at same ⊢
     simpa [isActiveValidatorAtFork_eq] using same
 
-
-/-- The block header keeps the marks. -/
-theorem marksKept_processBlockHeader {block : BeaconBlock preset fork}
-    (computed : processBlockHeader state block = .ok after) : MarksKept state after := by
-  obtain ⟨_, _, rfl⟩ := processBlockHeader_eq computed
-  exact MarksKept.of_data
-
-/-- The RANDAO mix keeps the marks. -/
-theorem marksKept_processRandao {body : BeaconBlockBody preset fork}
-    (computed : processRandao config checks state body = .ok after) : MarksKept state after := by
-  obtain ⟨_, rfl⟩ := processRandao_eq computed
-  exact MarksKept.of_data
-
-/-- The Eth1 data vote keeps the marks. -/
-theorem marksKept_processEth1Data {before : fork < .hegota}
-    {body : BeaconBlockBody preset fork}
-    (computed : processEth1Data before state body = .ok after) : MarksKept state after := by
-  obtain ⟨_, _, rest⟩ := processEth1Data_eq computed
-  rw [← rest]
-  exact MarksKept.of_data
-
-theorem marksKept_processAttestation {attestation : Attestation preset fork}
-    {parentSlot : Slot}
-    (computed : processAttestation config checks state parentSlot attestation = .ok after) :
-    MarksKept state after :=
-  MarksKept.of_data (by rw [(processAttestation_registry computed).1])
-
-/-- A voluntary exit keeps the marks. -/
-theorem marksKept_processVoluntaryExit {signed : SignedVoluntaryExit}
-    (computed : processVoluntaryExit config checks state signed = .ok after) :
-    MarksKept state after :=
-  marksKept_initiateValidatorExit (processVoluntaryExit_initiates computed)
-
-/-- A BLS credential change keeps the marks. -/
-theorem marksKept_processBlsToExecutionChange {signed : SignedBLSToExecutionChange}
-    (computed : processBlsToExecutionChange config checks state signed = .ok after) :
-    MarksKept state after := by
-  obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok computed
-  exact MarksKept.setValidator run.validatorOk run.nextOk rfl rfl
-
-private theorem marksKept_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubkey}
-    {withdrawalCredentials : Bytes32} {amount : Gwei}
-    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount = .ok after) :
-    MarksKept state after :=
-  MarksKept.push (addValidatorToRegistry_validators_eq_push computed)
-
-/-- A deposit keeps the marks of the validators it had. -/
-theorem marksKept_processDeposit {before : fork < .hegota} {deposit : Deposit}
-    (computed : processDeposit config checks before state deposit = .ok after) :
-    MarksKept state after := by
-  obtain ⟨_, _, next, _, applied⟩ := processDeposit_ok computed
-  refine (MarksKept.of_data (state := state)
-    (after := { state with eth1DepositIndex := fun _ => next })).trans ?_
-  unfold applyDeposit at applied
-  split at applied
-  · unfold applyDepositElectra at applied
-    split at applied
-    · simp only [bind_ok_iff] at applied
-      obtain ⟨_, _, applied⟩ := applied
-      split at applied
-      · simp only [bind_ok_iff, liftAccessor_ok] at applied
-        obtain ⟨_, added, pushed⟩ := applied
-        obtain ⟨_, rfl⟩ := addPendingDeposit_eq pushed
-        exact (marksKept_addValidatorToRegistry added).trans MarksKept.of_data
-      · cases applied
-        exact MarksKept.refl _
-    · obtain ⟨_, rfl⟩ := addPendingDeposit_eq (liftAccessor_ok.mp applied)
-      exact MarksKept.of_data
-  · rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ | ⟨_, added⟩
-    · exact MarksKept.refl _
-    · exact marksKept_increaseBalance raised
-    · exact marksKept_addValidatorToRegistry added
-
-/-- The execution requests of a block keep the marks. -/
-theorem marksKept_processExecutionRequests {body : BeaconBlockBody preset fork}
-    {electra : .pectra ≤ fork ∧ fork < .glamsterdam}
-    (computed : processExecutionRequests config state body electra = .ok after) :
-    MarksKept state after := by
-  simp only [processExecutionRequests, bind_ok_iff, ← Array.foldlM_toList] at computed
-  obtain ⟨_, depositsOk, _, withdrawalsOk, consolidationsOk⟩ := computed
-  exact (MarksKept.foldlM (fun _ _ _ ok => marksKept_processDepositRequest ok) depositsOk).trans <|
-    (MarksKept.foldlM (fun _ _ _ ok => marksKept_processWithdrawalRequest ok) withdrawalsOk).trans <|
-    MarksKept.foldlM (fun _ _ _ ok => marksKept_processConsolidationRequest ok) consolidationsOk
-
-private theorem marksKept_processOperations {body : BeaconBlockBody preset fork}
-    {parentSlot : Slot}
-    (computed : processOperations config checks state body parentSlot = .ok after) :
-    MarksKept state after := by
-  unfold processOperations at computed
-  split at computed
-  · obtain ⟨run, rfl⟩ := processOperationsGloas_steps computed
-    rw [run.result_eq_changed]
-    exact (MarksKept.foldlM (fun _ _ _ ok => marksKept_processProposerSlashing ok)
-      run.proposerSlashedOk).trans <|
-      (MarksKept.foldlM (fun _ _ _ ok => marksKept_processAttesterSlashing ok)
-        run.attesterSlashedOk).trans <|
-      (MarksKept.foldlM (fun _ _ _ ok => marksKept_processAttestation ok)
-        run.attestedOk).trans <|
-      (MarksKept.foldlM (fun _ _ _ ok => marksKept_processVoluntaryExit ok)
-        run.exitedOk).trans <|
-      MarksKept.foldlM (fun _ _ _ ok => marksKept_processBlsToExecutionChange ok) run.changedOk
-  simp only [bind_ok_iff, ensure_ok_iff, ← Array.foldlM_toList] at computed
-  obtain ⟨_, _, _, _, _, proposersOk, _, attestersOk, _, attestedOk, _, depositedOk, exited,
-    exitsOk, changed, changesOk, requestsOk⟩ := computed
-  have changes : MarksKept exited changed := by
-    unfold processBlsToExecutionChanges at changesOk
-    split at changesOk
-    · rw [← Array.foldlM_toList] at changesOk
-      exact MarksKept.foldlM (fun _ _ _ ok => marksKept_processBlsToExecutionChange ok) changesOk
-    · simp only [pure, Except.pure, Except.ok.injEq] at changesOk
-      exact changesOk ▸ MarksKept.refl _
-  have requests : MarksKept changed after := by
-    split at requestsOk
-    · exact marksKept_processExecutionRequests requestsOk
-    · simp only [pure, Except.pure, Except.ok.injEq] at requestsOk
-      exact requestsOk ▸ MarksKept.refl _
-  exact (MarksKept.foldlM (fun _ _ _ ok => marksKept_processProposerSlashing ok)
-    proposersOk).trans <|
-    (MarksKept.foldlM (fun _ _ _ ok => marksKept_processAttesterSlashing ok) attestersOk).trans <|
-    (MarksKept.foldlM (fun _ _ _ ok => marksKept_processAttestation ok) attestedOk).trans <|
-    (MarksKept.foldlM (fun _ _ _ ok => marksKept_processDeposit ok) depositedOk).trans <|
-    (MarksKept.foldlM (fun _ _ _ ok => marksKept_processVoluntaryExit ok) exitsOk).trans <|
-    changes.trans requests
-
-/-- A block keeps the marks. -/
-theorem marksKept_processBlock {block : BeaconBlock preset fork}
-    (computed : processBlock config checks engine state block = .ok after) :
-    MarksKept state after := by
-  obtain ⟨_, last, started, operatedOk, -, synced⟩ := processBlock_operationsInput computed
-  have head := started.step_of MarksKept MarksKept.refl (fun one two => one.trans two)
-    (fun _ ok => marksKept_processParentExecutionPayload ok)
-    (fun ok => marksKept_processBlockHeader ok) (fun _ ok => marksKept_processBlockExecution ok)
-    (fun ok => marksKept_processRandao ok) (fun _ ok => marksKept_processEth1Data ok)
-  have tail : MarksKept last after := by
-    split at synced
-    · obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
-      exact MarksKept.of_data
-    · cases synced
-      exact MarksKept.refl _
-  exact head.trans <| (marksKept_processOperations operatedOk).trans tail
 
 /-- At every fork, a block keeps membership in the active indices, in each epoch up to the current
 epoch plus `MAX_SEED_LOOKAHEAD`.
@@ -2531,10 +2089,14 @@ private theorem exitsOr_processEpochAltair {altair : .altair ≤ fork} (electra 
     case pendingDeposits =>
       simp only [processPendingDepositsAtFork, pq, ↓reduceDIte] at edge
       exact processPendingDeposits_of
-        (applyOne := fun s => applyPendingDepositPq config checks s pq) OldExitsKept (fun _ => .of_data) (fun a b => a.trans b)
+        (applyOne := fun s => applyPendingDepositPq config checks s pq) OldExitsKept
+        (fun _ => .of_data) (fun a b => a.trans b)
         (fun h => oldExits_applyPendingDepositPq h) (fun _ _ _ => .of_data) edge
     case pendingConsolidations =>
-      exact .of_data (congrArg (·.data) (processPendingConsolidations_kept edge).1)
+      -- From PQ the pass may raise an effective balance, and it keeps every exit.
+      intro i v read
+      obtain ⟨w, found, same⟩ := (processPendingConsolidations_kept edge).1.lookup read
+      exact ⟨w, found, by simpa using congrArg Validator.exitEpoch same⟩
     case payments => rw [processBuilderPendingPayments_eq edge]; exact .of_data
     case effectiveBalances =>
       intro i v read
