@@ -1049,6 +1049,8 @@ The independent GPT review rejected the cut on the end fork, since only the firs
 `processUpgrades_fromGloas` takes `toPq` beside `toHeze`: it is generic in an arbitrary fork-indexed property, which a Heze to PQ upgrade can falsify.
 Each concrete reader proves `toPq` from the shared frame `upgradeToPq_builderFields`, which keeps the builders, their pending payments and withdrawals and the bid, with the blob commitments retyped to the PQ bound ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7509255409)).
 
+**Temporary cuts on FlagsActive.** The five old steps `of_advanceSlot`, `of_upgradeNext`, `of_processUpgrades`, `ChainStep.flagsActive` and `flagsActive_of_chainSteps` take `fork < .pq` for now (Pari `74bff05ca`), beside the `_except` forms; explicit exception sets carried from the preceding state replace them.
+
 ### Pending deposit laws at PQ
 
 `EpochFrameLaws.registerDepositIdentity` assumes the deposit's key is a new XMSS key, `xmssPubkeyOf deposit.pubkey`, which is what the executed guard tests; it previously read the key through `depositPqData`.
