@@ -1152,6 +1152,16 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
   Kernel-checked control: with one registry and epoch, a record for the one active validator gives a total active balance of 32 ETH, and no record gives the floor of 1 ETH.
 - **Callers:** `Supply:425` passes the records of the states after justification and the inactivity updates, which keep them; `SupplyBeforeAltair:646` is before Altair, where the premise is vacuous.
 
+## The capped sweep reads the PQ cap
+
+- **Declarations:** `getValidatorsSweepWithdrawals_loop_capped`, `getExpectedWithdrawals_capped` and `processWithdrawals_capped` in `Proofs/Transition/BalanceCappedWithdrawals`.
+- **Before:** a validator that may not yet withdraw keeps `min balance (sweepMaxEffectiveBalance preset fork validator)`.
+- **After:** it keeps `min balance cap` for any `cap` with `below : cap ≤ sweepMaxEffectiveBalance preset fork validator` and `frozen`: from PQ, if the validator is active and has no seat, `cap ≤ validator.effectiveBalance`.
+- **Reason:** from PQ the sweep pays an active validator without a seat the excess above its effective balance, not above its largest one.
+  Kernel-checked control: on mainnet at PQ, one active compounding validator without a seat, with 32 ETH effective and a 40 ETH balance, gets one sweep withdrawal of 8 ETH, though `sweepMaxEffectiveBalance` is 2048 ETH.
+  So its balance falls to 32 ETH, below the 40 ETH that the old statement keeps; a control that expects 7.999999999 ETH fails.
+- **Callers:** `ValidatorStep:623` and `ValidatorStep:1386` pass the largest cap, with `frozen` vacuous because the validator is not active; `BalanceCappedBlock:859` passes `voterCap`, which from PQ is at most the effective balance, and drops the former `mono` step.
+
 ## The epoch of a bounded run at PQ
 
 - **Declarations:** `processEpoch_exists_ok_of_run` in `Proofs/Transition/Totality/RunStep`, and the new `Config.PqQuotientsFit` with `Config.pqQuotientsFit_mainnet` in `Proofs/Transition/Totality/Bound`.
