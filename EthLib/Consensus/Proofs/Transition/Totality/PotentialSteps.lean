@@ -564,7 +564,7 @@ theorem PotentialRise.of_epoch {epoch amount : Nat} {a b : BeaconState preset fo
 
 /-- A proposer slashing moves the share of its proposer to the slashed balances. -/
 theorem potentialRise_proposerSlashing {epoch : Nat} {a b : BeaconState preset fork}
-    {slashing : ProposerSlashing}
+    {slashing : ProposerSlashing fork}
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (ok : processProposerSlashing config checks a slashing = .ok b) :
     PotentialRise epoch 0 a b := by
@@ -653,11 +653,17 @@ theorem potentialRise_depositRequest {epoch : Nat} {s t : BeaconState preset for
     {electra : .pectra ≤ fork} {request : DepositRequest}
     (ok : processDepositRequest s electra request = .ok t) :
     PotentialRise epoch request.amount.toNat s t := by
-  obtain ⟨pushed, -, balances, start, pending, shape⟩ := processDepositRequest_ok ok
+  obtain ⟨regs, start, pending, shape⟩ := processDepositRequest_fields ok
   have validators : t.validators = s.validators := by rw [shape]
+  have balances : t.balances = s.balances := by rw [shape]
   have slashings : t.slashings = s.slashings := by rw [shape]
   refine PotentialRiseOn.of_le slashings fun held =>
-    ⟨held.of_frame (frame_processDepositRequest ok).toFrame validators, Nat.le_of_eq ?_⟩
+    ⟨held.of_frame (frame_processDepositRequest ok).toFrame validators, ?_⟩
+  -- From PQ a request whose preregistration does not match leaves the state unchanged.
+  rcases processDepositRequest_unchanged_or_push ok with same | pushed
+  · rw [same]
+    exact Nat.le_add_right _ _
+  refine Nat.le_of_eq ?_
   rw [supplyPotential_eq, supplyPotential_eq, pendingDepositSum_of_push electra pushed]
   have sameShares : potentialShareAt t epoch = potentialShareAt s epoch := by
     unfold potentialShareAt
@@ -715,12 +721,13 @@ private theorem initiateReserveExit_facts {forkEpoch : Epoch} {s t : BeaconState
       unfold PqDeposits.reserve isReserveValidator at reserve
       split at reserve
       · rename_i old
-        simp only [PqDeposits.replaced, decide_eq_true_eq] at old
-        exact absurd old unreplaced
+        exact absurd old (by simpa [PqDeposits.replaced] using unreplaced)
+      split at reserve
+      · simp at reserve
       split at reserve
       · simp at reserve
       · simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at reserve
-        exact reserve.2
+        exact reserve
     exact ⟨v, next, inside, getValidator_eq_ok_iff.mp found,
       by simpa using (Uint64.addChecked_ok_iff.mp nextOk).2, facts.1, facts.2.symm, rfl⟩
   · cases ok
