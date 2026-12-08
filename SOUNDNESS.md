@@ -6167,6 +6167,7 @@ That attestation is built by the functions of the honest validator: each honest 
 From Electra the aggregate names its one committee in its committee bits.
 The aggregate assumes that the votes of the honest members reach the aggregator in time.
 `honestAttestation_exists_ok` shows that it is built when the committee has an honest member and fits the bits of an attestation.
+It is built only before PQ (`lt_pq_of_honestAttestation`): XMSS signatures do not aggregate, and from PQ an honest proposer collects single attestations with `computeBlockAttestations` instead.
 It also assumes that the signatures of the honest members on the data do not aggregate to the point at infinity, where the aggregator broadcasts nothing.
 With the BLS checks, the signature verifies when the secret keys of the honest members do not sum to zero, and the block accepts the attestation from Altair.
 Each honest member of the committee then holds the timely target flag, under the same condition on the target root.
