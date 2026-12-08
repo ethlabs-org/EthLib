@@ -658,11 +658,11 @@ theorem EpochTrace.slashed_withdrawableEpoch_mono
         cases rest with | cons registered rest =>
           cases rest
           have one := (EpochStage.action_cases.mp justified).validators_eq
-            ⟨nofun, nofun, nofun⟩
+            ⟨nofun, nofun, nofun, fun _ => nofun⟩
           have two := (EpochStage.action_cases.mp inactivity).validators_eq
-            ⟨nofun, nofun, nofun⟩
+            ⟨nofun, nofun, nofun, fun _ => nofun⟩
           have three := (EpochStage.action_cases.mp rewarded).validators_eq
-            ⟨nofun, nofun, nofun⟩
+            ⟨nofun, nofun, nofun, fun _ => nofun⟩
           have atRegistry := before
           rw [← one, ← two, ← three] at atRegistry
           have ok := EpochStage.action_cases.mp registered
