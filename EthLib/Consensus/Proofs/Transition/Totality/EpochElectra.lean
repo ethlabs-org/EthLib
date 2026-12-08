@@ -353,7 +353,11 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
           validator.effectiveBalance.toNat ≤ drawCap preset fork) →
         moved.validators.data.size ≤ 2 ^ 40 →
         (ptcSize preset fork).toNat * moved.validators.data.size < 2 ^ 64 →
-        PtcDrawsEnd moved (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)) :
+        PtcDrawsEnd moved (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1))
+    -- From Gloas the payload committees read the attester records, one per validator there.
+    (ptcUnique : .glamsterdam ≤ fork → ∀ moved,
+      run (action config checks) (readyStages ++ [.syncCommittees, .proposerLookahead]) state =
+          .ok moved → moved.AttesterRecordsUnique) :
     ∃ after, processEpoch config checks state = .ok after := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) electra
   have capella : .shapella ≤ fork := Nat.le_trans (by decide) electra
@@ -897,7 +901,8 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
           obtain ⟨ptcFits, committeeFits⟩ := ptcRoom gloas
           have fewMoved : moved.validators.data.size ≤ 2 ^ 40 := by omega
           refine ⟨ptcEnd gloas moved (run_ok_iff.mpr movedTrace) ?_ fewMoved
-            (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ size) ptcFits), fewMoved,
+            (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ size) ptcFits),
+            ptcUnique gloas moved (run_ok_iff.mpr movedTrace), fewMoved,
             Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ size))
               committeeFits⟩
           rw [validatorsMoved, validatorsSynced]
@@ -1082,6 +1087,7 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
     (active := active) (weighed := weighed) (keys := fun _ => keys)
     (syncEnds := fun _ => syncEnds beforePq) (members := fun _ => members)
     (syncRoom := fun _ => syncRoom)
+    (ptcUnique := fun _ moved _ => moved.attesterRecordsUnique_of_lt beforePq)
   all_goals assumption
 
 /-- From PQ, the epoch transition succeeds under bounds on the state and a reserve of the cursor.
@@ -1215,6 +1221,10 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
         moved.validators.data.size ≤ 2 ^ 40 →
         (ptcSize preset fork).toNat * moved.validators.data.size < 2 ^ 64 →
         PtcDrawsEnd moved (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1))
+    -- The payload committees read the attester records, one per validator there.
+    (ptcUnique : .glamsterdam ≤ fork → ∀ moved,
+      run (action config checks) (readyStages ++ [.syncCommittees, .proposerLookahead]) state =
+          .ok moved → moved.AttesterRecordsUnique)
     -- The reserve rewards divide by a positive quotient.
     (reserveQuotient : config.RESERVE_REWARD_QUOTIENT ≠ 0)
     -- The consolidation cursor leaves room for the bookings of this epoch.
