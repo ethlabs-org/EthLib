@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.PotentialSteps
 public import EthLib.Consensus.Proofs.Transition.EpochPending
 import EthLib.Consensus.Proofs.Mutators
 import EthLib.Consensus.Proofs.Transition.PqDeposits
+import EthLib.Consensus.Proofs.Transition.Totality.Supply
 
 /-!
 # Proofs: from PQ, the pending deposits move the supply potential
