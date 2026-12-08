@@ -259,8 +259,8 @@ theorem verifyExecutionPayloadEnvelopeSignature_of_sign {config : Config}
   obtain ⟨root, rooted, verifies⟩ := verify_of_signed signedBy
   unfold verifyExecutionPayloadEnvelopeSignature
   have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
-  rw [show builderSigningRoot config state signed.message = .ok root from rooted]
-  simp only [notPq, ↓reduceDIte, owned]
+  simp only [notPq, ↓reduceDIte, owned,
+    show builderSigningRoot config state signed.message = .ok root from rooted]
   exact congrArg Except.ok verifies
 
 end EthLib.Consensus
