@@ -951,7 +951,7 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
   `processUpgrades` calls `upgradeNext` only when `upgradeDue` holds, which fixes that epoch, so run-level readers prove the premise.
 - `Run.departure_charge_exit`, `Run.departure_charge_of_assigned` and `Run.departure_baseline` take the same exception.
 - `Run.exitWithdrawableOrder` keeps its statement at every fork: each PQ exit write keeps exit ≤ withdrawable.
-  `ChainHolds` and `RunHolds` carry it as a field, read by the top-up bypass argument.
+  `ChainHolds.invariant` already carries it at every fork; the top-up bypass argument reads it there.
 - `ChainStep.exit_assigned_activated` concludes `activation ≤ current ∨ (.pq ≤ fork ∧ (PqUnqueuedExit config w ∨ v.activationEpoch = FAR))`.
   The last case states that the validator before the reserve exit was never activated; proving the exception about the validator after the block needs a frame over the later block steps, which is open.
 - The `CapStep` companions `AssignedPartials`, `UnassignedEligibleBalance` and `ScheduledFree` take `f < .pq`; every reader is before Gloas.
