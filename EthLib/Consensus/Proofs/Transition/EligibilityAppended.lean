@@ -10,8 +10,8 @@ import EthLib.Consensus.Proofs.Transition.EpochDecomposition
 import EthLib.Consensus.Proofs.Transition.BuilderPayments
 import EthLib.Consensus.Proofs.Transition.Genesis
 import EthLib.Consensus.Proofs.Transition.Withdrawals
--- The epoch proof reads `bookedKept_stage`, `moveToActiveValidator_booked` and
--- `EligibleKept.push`, private theorems of this module.
+-- The epoch proof reads `bookedKept_stage` and `EligibleKept.push`, private theorems of
+-- this module.
 import all EthLib.Consensus.Proofs.Transition.EligibilityAssigned
 -- The deposit stage reads `EpochFrameBaseLaws.applyPendingDepositPq`, a private theorem there.
 import all EthLib.Consensus.Proofs.Transition.Invariants
@@ -144,11 +144,9 @@ theorem activatedEligible_processDeposit {before : fork < .hegota} {s t : Beacon
 
 /-! ## The new-validator boundary at `cur + 1`
 
-A PQ deposit that wins admission sets the eligibility epoch of the new validator to `cur + 1`.
+A validator activated after `cur`, with eligibility epoch `cur + 1`, meets Q.
 
-Its activation epoch is the booked epoch, which is after `cur`.
-
-So `cur + 1 = FAR_FUTURE_EPOCH` forces the activation epoch to `FAR_FUTURE_EPOCH`, and Q holds. -/
+`cur + 1 = FAR_FUTURE_EPOCH` forces its activation epoch to `FAR_FUTURE_EPOCH`. -/
 
 /-- At the boundary, an eligibility epoch `cur + 1` of `FAR_FUTURE_EPOCH` leaves no room for an
 activation epoch after `cur` other than `FAR_FUTURE_EPOCH`. -/
@@ -178,90 +176,39 @@ theorem addChecked_one_below_far :
     addChecked (FAR_FUTURE_EPOCH - 1) 1 = .ok FAR_FUTURE_EPOCH :=
   addChecked_ok_iff.mpr ⟨by decide, by decide⟩
 
-/-- The new-validator path of scheduling keeps the size, and writes at the index a validator
-activated at the booked epoch, after `cur`, with eligibility epoch `cur + 1`. -/
-theorem schedule_newValidator_entry {perEpoch amount forkEpoch : Gwei}
-    {s t : BeaconState preset fork} {electra : .pectra ≤ fork} {index : ValidatorIndex}
-    {epoch : Epoch}
-    (booked : PqDeposits.schedule perEpoch s electra index amount .newValidator forkEpoch =
-      .ok (t, epoch)) :
-    t.validators.data.size = s.validators.data.size ∧
-      ∃ w, t.validators.data[index.toNat]? = some w ∧ w.activationEpoch = epoch ∧
-        getCurrentEpoch s < epoch ∧
-        addChecked (getCurrentEpoch s) 1 = .ok w.activationEligibilityEpoch := by
-  unfold PqDeposits.schedule at booked
-  obtain ⟨⟨mid, a⟩, moved, rest⟩ := bind_ok_iff.mp booked
-  obtain ⟨after, _, _⟩ := moveToActiveValidator_booked moved
-  have movedSize := (PqDeposits.moveToActiveValidator_frame moved).1
-  simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
-    Prod.mk.injEq] at rest
-  obtain ⟨v, found, next, added, _, set, rfl, rfl⟩ := rest
-  obtain ⟨_, entered, _, final, assigned, _, _⟩ := PqDeposits.moveToActiveValidator_entry moved
-  rw [final] at found
-  cases found
-  have size := (sameSizes_setValidator set).1
-  obtain ⟨_, rfl⟩ := setValidator_ok set
-  refine ⟨size.trans movedSize, { v with activationEligibilityEpoch := next }, by
-    simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set], assigned, after,
-    added⟩
-
 /-! ## A PQ pending deposit appends a validator that meets Q, with no premise -/
 
-/-- A validator that a push appends is the only one beyond the old size. -/
-private theorem appended_of_push {s t : BeaconState preset fork} {x w : Validator} {i : Nat}
-    (pushed : t.validators.data = s.validators.data.push x) (late : s.validators.data.size ≤ i)
-    (read : t.validators.data[i]? = some w) : i = s.validators.data.size ∧ w = x := by
-  rw [pushed, Array.getElem?_push] at read
-  split at read
-  · cases read
-    exact ⟨‹_›, rfl⟩
-  · have := (Array.getElem?_eq_some_iff.mp read).1
-    omega
-
-/-- A won admission of a new validator meets Q at the appended index.
-
-The outgoing write cannot reach the new validator, since it has no activation epoch. -/
-private theorem appendedEligible_replaceSmallest_new {perEpoch forkEpoch amount : Gwei}
-    {s added t : BeaconState preset fork} {electra : .pectra ≤ fork} {index : ValidatorIndex}
-    {x : Validator} (pushed : added.validators.data = s.validators.data.push x)
-    (fresh : x.activationEpoch = FAR_FUTURE_EPOCH)
-    (position : index.toNat = s.validators.data.size)
-    (replaced : PqDeposits.replaceSmallest perEpoch added electra index amount .newValidator
-      forkEpoch = .ok (t, true)) : AppendedEligible s t := by
-  obtain ⟨old, j, mid, activation, _, chosen, _, scheduled, _, _, set⟩ :=
-    PqDeposits.replaceSmallest_handover replaced
-  obtain ⟨midSize, w, atIndex, activated, later, marker⟩ := schedule_newValidator_entry scheduled
-  obtain ⟨target, eligible, _⟩ := PqDeposits.replacementTarget_best chosen
-  have current : getCurrentEpoch added < FAR_FUTURE_EPOCH :=
-    UInt64.lt_of_lt_of_le later (UInt64.le_iff_toNat_le.mpr (by
-      have := activation.toNat_lt
-      change _ ≤ 2 ^ 64 - 1
-      omega) : activation ≤ FAR_FUTURE_EPOCH)
-  have addedSize : added.validators.data.size = s.validators.data.size + 1 := by
-    rw [pushed, Array.size_push]
-  -- The new validator is not a target, so the outgoing index is another one.
-  have distinct : j ≠ index.toNat := by
-    rintro rfl
-    rw [pushed, position, Array.getElem?_push_size] at target
-    cases target
-    rw [PqDeposits.entrant_not_replaceable (forkEpoch := forkEpoch) current (.inl fresh)]
-      at eligible
-    cases eligible
-  have size := (sameSizes_setValidatorAt set).1
-  obtain ⟨_, rfl⟩ := setValidatorAt_ok set
-  intro i u late read
-  have inside := (Array.getElem?_eq_some_iff.mp read).1
-  have here : i = index.toNat := by omega
-  subst here
-  simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
-    Array.getElem?_set, distinct, ↓reduceIte, atIndex, Option.some.injEq] at read
-  subst read
-  exact assignedEligible_of_next (by rw [activated]; exact later) marker
+/-- Every write of an epoch step other than a new validator keeps the size of the registry. -/
+private theorem sizeLeLaws :
+    EpochStepLaws (preset := preset) (fork := fork)
+      fun s t => t.validators.data.size ≤ s.validators.data.size where
+  refl _ := Nat.le_refl _
+  trans one two := Nat.le_trans two one
+  setValidatorAt set _ _ _ _ _ := Nat.le_of_eq (sameSizes_setValidatorAt set).1
+  increaseBalance ok := Nat.le_of_eq (congrArg (·.data.size) (increaseBalance_validators ok))
+  decreaseBalance ok := Nat.le_of_eq (congrArg (·.data.size) (decreaseBalance_validators ok))
+  initiateValidatorExit ok := Nat.le_of_eq (sameSizes_initiateValidatorExit ok).1
+  bookConsolidation _ _ _ _ _ _ _ _ _ := Nat.le_refl _
+  eth1DataVotes _ _ := Nat.le_refl _
+  inactivityScores _ _ := Nat.le_refl _
+  slashings _ _ := Nat.le_refl _
+  historicalRoots _ _ := Nat.le_refl _
+  historicalSummaries _ _ := Nat.le_refl _
+  participationRecords _ := Nat.le_refl _
+  pendingConsolidations _ _ := Nat.le_refl _
+  syncCommittees _ _ _ := Nat.le_refl _
+  ptcWindow _ _ := Nat.le_refl _
+  randaoMixes _ _ := Nat.le_refl _
+  proposerLookahead _ _ := Nat.le_refl _
+  preregistrationExpiry _ _ := Nat.le_refl _
+  recordsPush _ _ _ := Nat.le_refl _
+  recordsPrune _ _ _ _ := Nat.le_refl _
+  recordsSet _ _ _ _ := Nat.le_refl _
 
 /-- At PQ, a pending deposit meets Q at every appended index, with no premise.
 
-It appends at most the new validator, and that validator either wins admission, with
-eligibility epoch `cur + 1` and an activation after `cur`, or keeps no activation epoch. -/
+It appends at most the new validator, which is registered or exits, and neither writes its
+activation epoch. A top-up appends nothing. -/
 theorem appendedEligible_applyPendingDepositPq {pq : .pq ≤ fork} {s t : BeaconState preset fork}
     {d : PendingDeposit} (run : applyPendingDepositPq config checks s pq d = .ok t) :
     AppendedEligible s t := by
@@ -270,41 +217,24 @@ theorem appendedEligible_applyPendingDepositPq {pq : .pq ≤ fork} {s t : Beacon
   split at run
   · simp only [bind_ok_iff, liftAccessor_ok] at run
     obtain ⟨_, _, top⟩ := run
-    exact .of_size (Nat.le_of_eq (PqDeposits.applyTopUp_frame top).1)
+    exact .of_size (sizeLeLaws.toEpochBaseLaws.applyTopUp top)
   obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
   cases creates
   · cases rest
     exact .of_size (Nat.le_refl _)
   simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-  obtain ⟨index, indexOk, added, add, v, found, branch⟩ := rest
-  have pushed := addValidatorToRegistry_validators_eq_push add
-  have position := (getIndexForNewValidator_ok_iff.mp indexOk).2
-  have atIndex := getValidator_eq_ok_iff.mp found
-  rw [pushed, position, Array.getElem?_push_size] at atIndex
-  cases atIndex
-  -- The exit of the new validator writes only its exit and withdrawable epochs.
-  have exitMet {u : BeaconState preset fork} (exit : (do
-      let w ← liftAccessor (liftArith (addChecked (getCurrentEpoch s)
-        config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
-      liftAccessor (added.setValidator index
-        { getValidatorFromDeposit preset fork d.pubkey d.withdrawalCredentials d.amount with
-          exitEpoch := getCurrentEpoch s, withdrawableEpoch := w })) = .ok u) :
-      AppendedEligible s u := by
-    simp only [bind_ok_iff, liftAccessor_ok] at exit
-    obtain ⟨_, _, set⟩ := exit
-    exact (appendedEligible_addValidatorToRegistry add).2.trans
-      (.setValidator found set (assignedEligible_of_marks rfl rfl))
-      (.of_size (Nat.le_of_eq (sameSizes_setValidator set).1))
+  obtain ⟨index, _, added, add, v, found, branch⟩ := rest
+  have first := (appendedEligible_addValidatorToRegistry add).2
   split at branch
-  · simp only [bind_ok_iff, liftAccessor_ok] at branch
-    obtain ⟨_, _, ⟨scheduled, won⟩, replaced, finish⟩ := branch
-    cases won
-    · exact exitMet finish
-    · cases finish
-      have met : AppendedEligible s scheduled :=
-        appendedEligible_replaceSmallest_new pushed rfl position replaced
-      exact met
-  · exact exitMet branch
+  · -- A registered entrant only gains a registration.
+    simp only [pure, Except.pure, Except.ok.injEq] at branch
+    subst branch
+    exact first.trans (.of_data rfl) (.of_size (Nat.le_refl _))
+  · -- The exit of the new validator writes only its exit and withdrawable epochs.
+    simp only [bind_ok_iff, liftAccessor_ok] at branch
+    obtain ⟨_, _, set⟩ := branch
+    exact first.trans (.setValidator found set (assignedEligible_of_marks rfl rfl))
+      (.of_size (Nat.le_of_eq (sameSizes_setValidator set).1))
 
 /-! ## A PQ epoch and a PQ slot keep Q, under the premises of `BookedKept`
 
@@ -369,30 +299,6 @@ theorem bookedEligible_processPendingDeposits (pq : .pq ≤ fork)
         appendedEligible_applyPendingDepositPq ok⟩⟩)
     (fun _ _ _ => .of_booked (.of_kept (UInt64.le_refl _) (.of_data rfl)) (Nat.le_refl _))
     computed
-
-/-- Every write of an epoch step other than a new validator keeps the size of the registry. -/
-private theorem sizeLeLaws :
-    EpochStepLaws (preset := preset) (fork := fork)
-      fun s t => t.validators.data.size ≤ s.validators.data.size where
-  refl _ := Nat.le_refl _
-  trans one two := Nat.le_trans two one
-  setValidatorAt set _ _ _ _ _ := Nat.le_of_eq (sameSizes_setValidatorAt set).1
-  increaseBalance ok := Nat.le_of_eq (congrArg (·.data.size) (increaseBalance_validators ok))
-  decreaseBalance ok := Nat.le_of_eq (congrArg (·.data.size) (decreaseBalance_validators ok))
-  initiateValidatorExit ok := Nat.le_of_eq (sameSizes_initiateValidatorExit ok).1
-  bookConsolidation _ _ _ _ _ _ _ _ _ _ := Nat.le_refl _
-  eth1DataVotes _ _ := Nat.le_refl _
-  inactivityScores _ _ := Nat.le_refl _
-  slashings _ _ := Nat.le_refl _
-  historicalRoots _ _ := Nat.le_refl _
-  historicalSummaries _ _ := Nat.le_refl _
-  participationRecords _ := Nat.le_refl _
-  pendingConsolidations _ _ := Nat.le_refl _
-  syncCommittees _ _ _ := Nat.le_refl _
-  ptcWindow _ _ := Nat.le_refl _
-  randaoMixes _ _ := Nat.le_refl _
-  proposerLookahead _ _ := Nat.le_refl _
-  preregistrationExpiry _ _ := Nat.le_refl _
 
 /-- From PQ, each stage of an epoch is in the relation, given a PQ fork epoch below FAR.
 
