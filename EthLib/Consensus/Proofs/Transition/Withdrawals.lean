@@ -53,31 +53,13 @@ theorem hasEth1WithdrawalCredential_executionCredentials (validator : Validator)
 
 /-! ## The largest effective balance of the sweep -/
 
-/-- Before PQ, the sweep reads the largest effective balance of the fork. -/
-theorem sweepMaxEffectiveBalance_of_lt_pq (before : fork < .pq) (validator : Validator) :
+/-- The largest effective balance of the sweep is the largest one of the fork.
+
+From PQ the sweep reads the cap of `getEffectiveBalanceCap` instead. -/
+theorem sweepMaxEffectiveBalance_eq (validator : Validator) :
     sweepMaxEffectiveBalance preset fork validator =
-      withdrawalMaxEffectiveBalance preset fork validator := by
-  unfold sweepMaxEffectiveBalance
-  split
-  · exact absurd ‹_› (Nat.not_le_of_lt before)
-  · rfl
-
-/-- An effective balance within the largest of the fork is within the largest of the sweep.
-
-From PQ the sweep may stop at the effective balance itself, which is within it too. -/
-theorem effectiveBalance_le_sweepMaxEffectiveBalance {validator : Validator}
-    (capped : validator.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork validator) :
-    validator.effectiveBalance ≤ sweepMaxEffectiveBalance preset fork validator := by
-  unfold sweepMaxEffectiveBalance
-  split
-  · rename_i pq
-    -- From PQ the cap of the credentials is the largest effective balance of the fork.
-    have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
-    unfold PqDeposits.effectiveBalanceCap
-    split
-    · exact UInt64.le_refl _
-    · simpa [withdrawalMaxEffectiveBalance, electra] using capped
-  · exact capped
+      withdrawalMaxEffectiveBalance preset fork validator :=
+  rfl
 
 /-! ## Changes of BLS credentials -/
 
@@ -337,20 +319,24 @@ theorem getValidatorsSweepWithdrawals_loop_run {state : BeaconState preset fork}
     · rename_i room
       simp only [bind_ok_iff] at computed
       obtain ⟨_, _, _, _, computed⟩ := computed
+      -- From PQ the cap is read before the withdrawal, and before PQ it is the largest one.
       split at computed
-      · simp only [bind_ok_iff, liftAccessor_ok] at computed
-        obtain ⟨⟨appended, following⟩, appendedOk, _, _, rest⟩ := computed
-        exact getValidatorsSweepWithdrawals_loop_run visits _ _ _ _
-          (appendWithdrawal_run run room appendedOk) rest
-      · split at computed
+      all_goals simp only [bind_ok_iff, pure_bind] at computed
+      all_goals try obtain ⟨_, _, computed⟩ := computed
+      all_goals
+        split at computed
         · simp only [bind_ok_iff, liftAccessor_ok] at computed
           obtain ⟨⟨appended, following⟩, appendedOk, _, _, rest⟩ := computed
           exact getValidatorsSweepWithdrawals_loop_run visits _ _ _ _
             (appendWithdrawal_run run room appendedOk) rest
-        · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, exists_eq_left']
-            at computed
-          obtain ⟨_, _, rest⟩ := computed
-          exact getValidatorsSweepWithdrawals_loop_run visits _ _ _ _ run rest
+        · split at computed
+          · simp only [bind_ok_iff, liftAccessor_ok] at computed
+            obtain ⟨⟨appended, following⟩, appendedOk, _, _, rest⟩ := computed
+            exact getValidatorsSweepWithdrawals_loop_run visits _ _ _ _
+              (appendWithdrawal_run run room appendedOk) rest
+          · simp only [bind_ok_iff] at computed
+            obtain ⟨_, _, rest⟩ := computed
+            exact getValidatorsSweepWithdrawals_loop_run visits _ _ _ _ run rest
 
 /-- The limit of a loop that leaves one place in the payload. -/
 theorem room_of_subChecked {limit : UInt64}
@@ -939,24 +925,28 @@ theorem getValidatorsSweepWithdrawals_loop_withdrawnFrom {state : BeaconState pr
     · simp only [bind_ok_iff] at computed
       obtain ⟨_, _, left, leftOk, computed⟩ := computed
       have leftOk := liftAccessor_ok.mp leftOk
+      -- From PQ the cap is read before the withdrawal, and before PQ it is the largest one.
       split at computed
-      · simp only [bind_ok_iff, liftAccessor_ok] at computed
-        obtain ⟨⟨appended, following⟩, appendedOk, _, _, rest⟩ := computed
-        exact getValidatorsSweepWithdrawals_loop_withdrawnFrom found visits _ _ _ _
-          (appendWithdrawal_withdrawnFrom found bounded leftOk (Nat.le_refl _) appendedOk) rest
-      · split at computed
-        · rename_i excess
-          simp only [isPartiallyWithdrawableValidator, Bool.and_eq_true, decide_eq_true_eq]
-            at excess
-          simp only [bind_ok_iff, liftAccessor_ok] at computed
+      all_goals simp only [bind_ok_iff, pure_bind] at computed
+      all_goals try obtain ⟨_, _, computed⟩ := computed
+      all_goals
+        split at computed
+        · simp only [bind_ok_iff, liftAccessor_ok] at computed
           obtain ⟨⟨appended, following⟩, appendedOk, _, _, rest⟩ := computed
           exact getValidatorsSweepWithdrawals_loop_withdrawnFrom found visits _ _ _ _
-            (appendWithdrawal_withdrawnFrom found bounded leftOk
-              (toNat_sub_le_self (UInt64.le_of_lt excess.2)) appendedOk) rest
-        · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, exists_eq_left']
-            at computed
-          obtain ⟨_, _, rest⟩ := computed
-          exact getValidatorsSweepWithdrawals_loop_withdrawnFrom found visits _ _ _ _ bounded rest
+            (appendWithdrawal_withdrawnFrom found bounded leftOk (Nat.le_refl _) appendedOk) rest
+        · split at computed
+          · rename_i excess
+            simp only [Bool.and_eq_true, decide_eq_true_eq] at excess
+            simp only [bind_ok_iff, liftAccessor_ok] at computed
+            obtain ⟨⟨appended, following⟩, appendedOk, _, _, rest⟩ := computed
+            exact getValidatorsSweepWithdrawals_loop_withdrawnFrom found visits _ _ _ _
+              (appendWithdrawal_withdrawnFrom found bounded leftOk
+                (toNat_sub_le_self (UInt64.le_of_lt excess.2)) appendedOk) rest
+          · simp only [bind_ok_iff] at computed
+            obtain ⟨_, _, rest⟩ := computed
+            exact getValidatorsSweepWithdrawals_loop_withdrawnFrom found visits _ _ _ _ bounded
+              rest
 
 /-- A withdrawal at the front adds its amount to the total of its validator only. -/
 theorem withdrawnFrom_cons (withdrawal : Withdrawal) (rest : List Withdrawal)
