@@ -690,16 +690,20 @@ theorem sameSizes_updateRegistryEntryElectra {config : Config} {activationEpoch 
   · simp only [pure, Except.pure, Except.ok.injEq] at computed
     exact computed ▸ SameSizes.refl _
 
-/-- At PQ, the registry pass precedes the refill, using churn from the updated state. -/
+/-- From PQ, the registry updates prune the attester records, then run the pass over the
+validators with the activation epoch 0, then the seat updates, then the exits of the unseated
+entrants. -/
 theorem processRegistryUpdates_ok_of_pq {config : Config} (pq : .pq ≤ fork)
     (computed : processRegistryUpdates config state = .ok after) :
-    ∃ updated churn,
-      (List.range state.validators.data.size).foldlM (updateRegistryEntryElectra config 0) state =
-        .ok updated ∧ getConsolidationChurnLimit config updated = .ok churn ∧
-      PqDeposits.refill config churn updated (Nat.le_trans (by decide) pq) = .ok after := by
+    ∃ pruned updated seated,
+      pruneAttesterRecords state pq = .ok pruned ∧
+      (List.range pruned.validators.data.size).foldlM (updateRegistryEntryElectra config 0)
+        pruned = .ok updated ∧
+      processSeatUpdates config updated pq = .ok seated ∧
+      exitUnseatedEntrants config seated = .ok after := by
   simp only [processRegistryUpdates, pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok] at computed
-  obtain ⟨updated, pass, churn, limit, refill⟩ := computed
-  exact ⟨updated, churn, pass, limit, refill⟩
+  obtain ⟨pruned, prunedOk, updated, pass, seated, seatedOk, exited⟩ := computed
+  exact ⟨pruned, updated, seated, prunedOk, pass, seatedOk, exited⟩
 
 /-- From PQ, a move to the attesting set keeps the sizes. -/
 private theorem sameSizes_moveToAttestingSet {config : Config} {pq : .pq ≤ fork}
