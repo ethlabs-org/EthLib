@@ -320,8 +320,9 @@ private def consolidationGain {f : Fork} (s : BeaconState preset f) (next : Epoc
     else 0
   | none => 0
 
-/-- A pass of the consolidations keeps the registry and credits each target at most its gains. -/
-private theorem passConsolidations_gain {f : Fork} {next : Epoch} :
+/-- Before PQ, a pass of the consolidations keeps the registry and credits each target at most its
+gains. -/
+private theorem passConsolidations_gain {f : Fork} {next : Epoch} (early : f < .pq) :
     ∀ {list : List PendingConsolidation} {s : BeaconState preset f} {result},
       passPendingConsolidations next s list = .ok result →
       result.1.validators = s.validators ∧
@@ -343,7 +344,7 @@ private theorem passConsolidations_gain {f : Fork} {next : Epoch} :
       · cases computed
       rename_i recur
       cases computed
-      obtain ⟨same, bound⟩ := passConsolidations_gain recur
+      obtain ⟨same, bound⟩ := passConsolidations_gain early recur
       refine ⟨same, fun i => (bound i).trans ?_⟩
       simp only [List.map_cons, List.sum_cons]
       omega
@@ -359,6 +360,8 @@ private theorem passConsolidations_gain {f : Fork} {next : Epoch} :
     split at computed
     · cases computed
     rename_i raisedState raisedOk
+    -- Before PQ no target gains effective balance.
+    simp only [show ¬Fork.pq ≤ f from Nat.not_le_of_lt early, ↓reduceDIte] at computed
     split at computed
     · cases computed
     rename_i recur
@@ -367,7 +370,7 @@ private theorem passConsolidations_gain {f : Fork} {next : Epoch} :
     have raised := liftAccessor_ok.mp raisedOk
     have validators : raisedState.validators = s.validators :=
       (increaseBalance_validators raised).trans (decreaseBalance_validators lowered)
-    obtain ⟨same, bound⟩ := passConsolidations_gain recur
+    obtain ⟨same, bound⟩ := passConsolidations_gain early recur
     have gains : ∀ c, consolidationGain raisedState next c = consolidationGain s next c := by
       intro c
       simp only [consolidationGain, validators]
@@ -404,25 +407,21 @@ private theorem slashings_lower {f : Fork} {s t : BeaconState preset f}
 It keeps the other fields of that validator and every balance. -/
 private theorem updateEffectiveBalance_read {f : Fork} {s t : BeaconState preset f} {j : ℕ}
     (ok : updateEffectiveBalance s j = .ok t) :
-    t.balances = s.balances ∧ ∃ validator balance next,
+    t.balances = s.balances ∧ ∃ validator balance cap next,
       s.validators.data[j]? = some validator ∧ s.balances.data[j]? = some balance ∧
-      updatedEffectiveBalance preset (sweepMaxEffectiveBalance preset f validator) balance
-        validator.effectiveBalance = .ok next ∧
+      updatedEffectiveBalance preset cap balance validator.effectiveBalance = .ok next ∧
       ∀ i, t.validators.data[i]? =
         if i = j then some { validator with effectiveBalance := next }
         else s.validators.data[i]? := by
   simp only [updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at ok
   obtain ⟨validator, found, balance, read, next, updated, set⟩ := ok
   obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
-  refine ⟨rfl, validator, balance, next, getValidatorAt_eq_ok_iff.mp found,
+  refine ⟨rfl, validator, balance, _, next, getValidatorAt_eq_ok_iff.mp found,
     getBalanceAt_eq_ok_iff.mp read, updated, fun i => ?_⟩
   by_cases same : i = j
   · subst i
     simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set]
   · simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set, Ne.symm same, same]
-
-/-- A validator with only its effective balance cleared, to compare the other fields. -/
-private def withoutEffective (v : Validator) : Validator := { v with effectiveBalance := 0 }
 
 /-- The update of the effective balances keeps every other field of each validator. -/
 private theorem effectiveUpdates_others {f : Fork} {s t : BeaconState preset f}
@@ -433,7 +432,7 @@ private theorem effectiveUpdates_others {f : Fork} {s t : BeaconState preset f}
     (fun w : BeaconState preset f =>
       (w.validators.data[i]?).map withoutEffective = (s.validators.data[i]?).map withoutEffective)
     (fun a j b prior step => ?_) rfl ok
-  obtain ⟨-, validator, -, next, found, -, -, reads⟩ := updateEffectiveBalance_read step
+  obtain ⟨_, validator, _, _, next, found, _, _, reads⟩ := updateEffectiveBalance_read step
   rw [reads i]
   split
   · rename_i here
@@ -482,15 +481,14 @@ private theorem pendingBalances_validators {f : Fork} {s t : BeaconState preset 
   · rename_i electra
     obtain ⟨deposited, depositedOk, consolidatedOk⟩ := bind_ok_iff.mp ok
     rw [processPendingDepositsAtFork_of_before _ _ _ electra early] at depositedOk
-    rw [(processPendingConsolidations_kept consolidatedOk).1]
+    rw [(processPendingConsolidations_kept consolidatedOk).1.1 early]
     exact pendingDeposits_validators depositedOk i inside
   · cases ok; rfl
 
-/-- Before PQ the activity test of a fork is the ordinary one. -/
-private theorem isActiveAtFork_of_early {f : Fork} {s : BeaconState preset f} (early : f < .pq)
+/-- The activity test of a fork is the ordinary one. -/
+private theorem isActiveAtFork_of_early {f : Fork} {s : BeaconState preset f} (_early : f < .pq)
     (epoch : Epoch) (i : ℕ) : isActiveAtFork s epoch i = isActiveAt s epoch i := by
-  have off : ¬Fork.pq ≤ f := Nat.not_le_of_lt early
-  simp only [isActiveAtFork, isActiveAt, isActiveValidatorAtFork, off, ↓reduceIte]
+  simp only [isActiveAtFork, isActiveAt, isActiveValidatorAtFork]
 
 /-- Two registries that agree on a position, up to its effective balance, agree on its activity. -/
 private theorem isActiveAt_eq_of_others {f g : Fork} {a : BeaconState preset f}
@@ -505,7 +503,7 @@ private theorem isActiveAt_eq_of_others {f g : Fork} {a : BeaconState preset f}
   rename_i w v
   have activation := congrArg Validator.activationEpoch same
   have exit := congrArg Validator.exitEpoch same
-  simp only [withoutEffective] at activation exit
+  simp only at activation exit
   simp only [Option.getD_some, isActiveValidator, activation, exit]
 
 /-- From Altair, the steps of an epoch transition up to the pending balances.
@@ -661,7 +659,8 @@ private theorem rise_epoch {f : Fork} {c t : BeaconState preset f} (altair : .al
             simpa only [EpochStage.Edge, electra, ↓reduceDIte] using dE
           have cOk : processPendingConsolidations deposited electra = .ok before := by
             simpa only [EpochStage.Edge, electra, ↓reduceDIte] using cE
-          rw [(processPendingConsolidations_kept cOk).1, pendingDeposits_validators dOk i inside]
+          rw [(processPendingConsolidations_kept cOk).1.1 early,
+            pendingDeposits_validators dOk i inside]
         · have one : reset = deposited := by
             simpa only [EpochStage.Edge, electra, ↓reduceDIte] using dE
           have two : deposited = before := by
@@ -681,7 +680,7 @@ private theorem rise_epoch {f : Fork} {c t : BeaconState preset f} (altair : .al
       unfold getTotalActiveBalance getActiveValidatorIndicesChecked getTotalBalance
       rw [show getCurrentEpoch reset = getCurrentEpoch registered by
         simp only [getCurrentEpoch, slotSame]]
-      simp only [eRec.1, lSame]
+      simp only [eRec.1, lSame, show ¬Fork.pq ≤ f from Nat.not_le_of_lt early, ↓reduceIte]
     rw [same]
     unfold processSlashings at lOk
     cases h : getTotalActiveBalance registered with
@@ -1245,7 +1244,7 @@ theorem effectiveRise_le
   have totalJZ : getTotalActiveBalance justified = getTotalActiveBalance zs := by
     unfold getTotalActiveBalance getActiveValidatorIndicesChecked getTotalBalance
     rw [show getCurrentEpoch justified = getCurrentEpoch zs by rw [JEpoch, epochZ]]
-    simp only [Jvalidators]
+    simp only [Jvalidators, show ¬Fork.pq ≤ F from Nat.not_le_of_lt earlyF, ↓reduceIte]
   -- The states of the epoch hold the effective balances of `R`.
   have mapZP : ∀ i < r.validators.data.size, (q.validators.data[i]?).map (·.effectiveBalance) =
       (zs.validators.data[i]?).map (·.effectiveBalance) := by
@@ -1333,7 +1332,7 @@ theorem effectiveRise_le
     obtain ⟨pd, pdKeys, pdCard, pdOff, pdBound, pdSumFn⟩ :=
       rise_pendingDeposits depositedOk matchedReset
     obtain ⟨result, passed, balances, -⟩ := processPendingConsolidations_pass consolidatedOk
-    obtain ⟨-, csBound⟩ := passConsolidations_gain passed
+    obtain ⟨-, csBound⟩ := passConsolidations_gain earlyF passed
     have depositedSlot : deposited.slot = reset.slot :=
       (frame_processPendingDeposits depositedOk).slot
     have depositedEpoch : getCurrentEpoch deposited = e := by
