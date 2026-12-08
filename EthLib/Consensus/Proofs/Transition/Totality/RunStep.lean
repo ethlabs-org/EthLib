@@ -347,12 +347,11 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
     -- Before Altair, the epoch is within the epoch limit.
     (limit : fork < .altair → (getCurrentEpoch state).toNat ≤ preset.epochLimitBeforeAltair)
     -- From PQ the run does not yet charge the reserve issuance, so it must be zero there.
-    (reserveFree : .pq ≤ fork → preset.reserveIssuanceAt config state = 0)
-    -- From PQ the reserve rewards divide by a positive quotient.
     --
-    -- The churn quotient of consolidations is at least 2.
-    (pqQuotients : .pq ≤ fork →
-      config.RESERVE_REWARD_QUOTIENT ≠ 0 ∧ 2 ≤ config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)
+    -- This is a placeholder for the reserve charge of the run, false whenever the reserve earns.
+    (reserveFree : .pq ≤ fork → preset.reserveIssuanceAt config state = 0)
+    -- The quotients that PQ reads fit.
+    (quotients : config.PqQuotientsFit)
     -- From PQ the consolidation cursor plus the charge of an epoch must fit the next ceiling.
     (consolidationRoom : ∀ pq : .pq ≤ fork,
       consolidationCursor (Nat.le_trans (by decide) pq) state +
@@ -499,7 +498,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
           (fun _ => ⟨Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ loadLe) (loadRoom.2.1 _),
             Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ loadLe))
               loadRoom.2.2⟩)
-          draws.proposers draws.ptc (pqQuotients pq).1 (pqQuotients pq).2 headroom
+          draws.proposers draws.ptc quotients.reserve quotients.consolidation headroom
       have beforePq : fork < .pq := Nat.lt_of_not_le pq
       exact processEpoch_total_of_electra electra beforePq conditions.positive
         conditions.configPositive
