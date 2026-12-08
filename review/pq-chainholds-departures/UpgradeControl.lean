@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.Accessors
 public import EthLib.Consensus.Proofs.Transition.UpgradePq
 import Std.Data.TreeSet.Lemmas
+import EthLib.Consensus.Proofs.Mutators
 
 /-!
 # Control: the Heze to PQ upgrade can lower the departure count
@@ -259,6 +260,121 @@ theorem departedSince_upgradeToPq_lt {config : Config} {pre : BeaconState preset
   rw [departingAt_eq, departingAt_eq, size_upgradeToPq ok]
   exact countP_lt (fun p _ d => departs_upgradeToPq ok early d)
     (List.mem_range.mpr (Array.getElem?_eq_some_iff.mp found).1) before after
+
+/-- Proposed invariant: from Heze and before PQ, each registered validator has not started to
+exit. -/
+def RegistrationsUnexited {fork : Fork} (state : BeaconState preset fork) : Prop :=
+  ∀ (heze : .hegota ≤ fork), fork < .pq →
+    ∀ r ∈ (state.validatorPqRegistrations heze).data, ∃ v,
+      state.validators.data[r.validatorIndex.toNat]? = some v ∧ v.exitEpoch = FAR_FUTURE_EPOCH
+
+private theorem mem_of_foldl_insert_reg {i : Nat} :
+    ∀ (l : List ValidatorPQRegistration) (acc : Std.TreeSet Nat),
+      (l.foldl (fun (s : Std.TreeSet Nat) r => s.insert r.validatorIndex.toNat) acc).contains i =
+          true →
+        acc.contains i = true ∨ ∃ r ∈ l, r.validatorIndex.toNat = i
+  | [], acc, h => Or.inl h
+  | e :: l, acc, h => by
+    rcases mem_of_foldl_insert_reg l (acc.insert e.validatorIndex.toNat) h with h | ⟨x, mem, eq⟩
+    · rw [Std.TreeSet.contains_insert] at h
+      rcases Bool.or_eq_true_iff.mp h with h | h
+      · exact Or.inr ⟨e, List.mem_cons_self, by simpa using h⟩
+      · exact Or.inl h
+    · exact Or.inr ⟨x, List.mem_cons_of_mem _ mem, eq⟩
+
+/-- Under the invariant, a registered index holds a validator that has not started to exit. -/
+theorem exit_far_of_registered {pre : BeaconState preset .hegota}
+    (unexited : RegistrationsUnexited pre) {i : Nat}
+    (registered : (pqRegisteredIndices pre).contains i = true) :
+    ∃ v, pre.validators.data[i]? = some v ∧ v.exitEpoch = FAR_FUTURE_EPOCH := by
+  unfold pqRegisteredIndices at registered
+  rw [← Array.foldl_toList] at registered
+  rcases mem_of_foldl_insert_reg _ _ registered with empty | ⟨r, mem, rfl⟩
+  · simp at empty
+  exact unexited (by decide) (by decide) r (Array.mem_toList_iff.mp mem)
+
+/-- Under the invariant, before the upgrade epoch a position departs after a successful upgrade to
+PQ exactly when it departed before it. -/
+theorem departs_upgradeToPq_iff {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    (unexited : RegistrationsUnexited pre) {y p : Nat}
+    (early : y < (getCurrentEpoch pre).toNat) :
+    departs post y p = departs pre y p := by
+  apply Bool.eq_iff_iff.mpr
+  refine ⟨departs_upgradeToPq ok early, fun d => ?_⟩
+  have bound := UInt64.toNat_lt (getCurrentEpoch pre)
+  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators ok)
+  unfold departs isActiveAt at d ⊢
+  rcases Nat.lt_or_ge p pre.validators.data.size with hi | hi
+  rotate_left
+  · have none : pre.validators.data[p]? = none := Array.getElem?_eq_none hi
+    simp [none] at d
+  have ho : p < post.validators.data.size := size ▸ hi
+  have eqw := upgradePqValidator_eq (each p hi ho)
+  rw [Array.getElem?_eq_getElem ho]
+  rw [Array.getElem?_eq_getElem hi] at d
+  simp only [Option.map_some, Option.getD_some, Bool.and_eq_true, Bool.not_eq_true'] at d ⊢
+  obtain ⟨d1, d2⟩ := d
+  rw [active_iff (by omega)] at d1
+  rw [← Bool.not_eq_true, active_iff (by omega)] at d2
+  rw [active_iff (by omega), ← Bool.not_eq_true, active_iff (by omega), eqw]
+  split
+  · exact ⟨d1, d2⟩
+  split
+  · rename_i _ registered
+    obtain ⟨u, found, far⟩ := exit_far_of_registered unexited registered
+    rw [Array.getElem?_eq_getElem hi] at found
+    cases found
+    rw [far, far_toNat] at d1 d2
+    omega
+  split
+  · rename_i _ _ reserve
+    simp only [Bool.and_eq_true, beq_iff_eq] at reserve
+    rw [reserve.1.2, far_toNat] at d1 d2
+    omega
+  · simp only [min_toNat]
+    omega
+
+/-- Under the invariant, a successful upgrade to PQ keeps the count of departures since an epoch.
+
+With `departedSince_upgradeToPq_lt`, this separates the arbitrary-state decrease from the
+reachable case. -/
+theorem departedSince_upgradeToPq_eq {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    (unexited : RegistrationsUnexited pre) (first : Nat) :
+    departedSince post first = departedSince pre first := by
+  unfold departedSince
+  rw [getCurrentEpoch_upgradeToPq ok]
+  congr 1
+  refine List.map_congr_left fun y member => ?_
+  rw [List.mem_range'_1] at member
+  rw [departingAt_eq, departingAt_eq, size_upgradeToPq ok]
+  congr 1
+  funext p
+  exact departs_upgradeToPq_iff ok unexited (by omega)
+
+/-- Writer check: before PQ, starting an exit removes the registration of the validator, so the
+invariant is kept. -/
+theorem registrationsUnexited_initiateValidatorExit {fork : Fork} {config : Config}
+    {state after : BeaconState preset fork} {index : ValidatorIndex}
+    (holds : RegistrationsUnexited state)
+    (computed : initiateValidatorExit config state index = .ok after) :
+    RegistrationsUnexited after := by
+  obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
+  · exact holds
+  obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+  obtain ⟨inside, rfl⟩ := setValidator_ok set
+  intro heze early r member
+  have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt early
+  simp only [BeaconState.putValidator, notPq, ↓reduceIte, Array.mem_filter, bne_iff_ne,
+    ne_eq] at member
+  obtain ⟨member, other⟩ := member
+  obtain ⟨v, found, far⟩ := holds heze early r member
+  refine ⟨v, ?_, far⟩
+  have apart : r.validatorIndex.toNat ≠ index.toNat := fun same => other (UInt64.toNat_inj.mp same)
+  simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+    Array.getElem?_set, Ne.symm apart, ↓reduceIte]
+  exact found
 
 end DepartureControl
 
