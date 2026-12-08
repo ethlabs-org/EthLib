@@ -155,4 +155,44 @@ theorem processPendingDepositsPq_total (config : Config) (checks : SignatureChec
   exact ⟨after, computed, (processPendingDepositsAtFork_registryLoad_le computed).trans loaded,
     kept.1.1, kept.1.2.1, kept.1.2.2.1, kept.1.2.2.2, frame, kept.2⟩
 
+/-- PQ deposits applied in order raise the effective balances by at most their amounts. -/
+private theorem foldlM_applyPendingDepositPq_effectiveBalanceSum_le {config : Config}
+    {checks : SignatureChecks} {pq : .pq ≤ fork} :
+    ∀ {deposits : List PendingDeposit} {s t : BeaconState preset fork},
+      deposits.foldlM (fun s => applyPendingDepositPq config checks s pq) s = .ok t →
+      BalancesMatch s → ParticipationMatches s → InactivityScoresMatch s →
+      EffectiveBalancesCapped s →
+      effectiveBalanceSum t ≤ effectiveBalanceSum s + (deposits.map (·.amount.toNat)).sum
+  | [], _, _, computed, _, _, _, _ => by cases computed; simp
+  | d :: rest, s, t, computed, matched, sized, scored, capped => by
+    rw [List.foldlM_cons] at computed
+    obtain ⟨middle, step, folded⟩ := bind_ok_iff.mp computed
+    obtain ⟨m, p, i, c, -, -, -, raised, -, -⟩ :=
+      applyPendingDepositPq_prefix_fields step matched sized scored capped
+    have later := foldlM_applyPendingDepositPq_effectiveBalanceSum_le folded m p i c
+    simp only [List.map_cons, List.sum_cons]
+    omega
+
+/-- From PQ, the pending deposits never raise the effective balances plus the queue. -/
+theorem processPendingDepositsPq_effectiveSupply_le {config : Config} {checks : SignatureChecks}
+    {state after : BeaconState preset fork} {electra : .pectra ≤ fork} (pq : .pq ≤ fork)
+    (computed : processPendingDepositsAtFork config checks state electra = .ok after)
+    (matched : BalancesMatch state) (sized : ParticipationMatches state)
+    (scored : InactivityScoresMatch state) (capped : EffectiveBalancesCapped state) :
+    effectiveBalanceSum after + pendingDepositSum after ≤
+      effectiveBalanceSum state + pendingDepositSum state := by
+  unfold processPendingDepositsAtFork at computed
+  simp only [pq, ↓reduceDIte] at computed
+  obtain ⟨run, rfl⟩ := processPendingDeposits_applied computed
+  have raised := foldlM_applyPendingDepositPq_effectiveBalanceSum_le run.applies matched sized
+    scored capped
+  have amounts := (run.perm.map (·.amount.toNat)).sum_nat
+  change effectiveBalanceSum run.next + pendingDepositSum { run.next with
+    pendingDeposits := fun _ => run.pending, depositBalanceToConsume := fun _ => run.carried } ≤ _
+  unfold pendingDepositSum
+  simp only [electra, ↓reduceDIte]
+  rw [run.split, run.pushed]
+  simp only [pendingAmount, List.map_append, List.sum_append_nat] at amounts raised ⊢
+  omega
+
 end EthLib.Consensus
