@@ -223,8 +223,9 @@ theorem processBlock_supplyPotential_le {engine : ExecutionEngine preset fork}
   -- From Altair the sync aggregate pays at most its bound, read before the block.
   have sync : PotentialRise (getCurrentEpoch state).toNat (syncRewardCap preset state) last
       after := by
-    by_cases altair : .altair ≤ fork
-    · simp only [altair, ↓reduceDIte] at synced
+    -- From PQ there is no sync aggregate, as before Altair.
+    by_cases altair : .altair ≤ fork ∧ fork < .pq
+    · simp only [altair, and_self, ↓reduceDIte] at synced
       have same : syncRewardCap preset last = syncRewardCap preset state := by
         unfold syncRewardCap
         rw [syncStart_same computed altair synced]
