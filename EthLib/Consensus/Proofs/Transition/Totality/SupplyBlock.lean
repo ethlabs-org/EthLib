@@ -16,6 +16,7 @@ public import EthLib.Consensus.Proofs.Transition.ParticipationFrames
 import EthLib.Consensus.Proofs.Transition.Operations
 import EthLib.Consensus.Proofs.Transition.ParentPayload
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
+import EthLib.Consensus.Proofs.Transition.ReserveKept
 import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.Totality.EpochBeforeAltair
 import EthLib.Consensus.Proofs.Transition.Totality.Supply
@@ -64,12 +65,15 @@ def blockDepositAmount (body : BeaconBlockBody preset fork) : Nat :=
       (·.amount.toNat)).sum
   else 0)
 
-/-- From Altair, the base reward of one increment at the total active balance of a state.
+/-- From Altair, the base reward of one increment at the base reward total of a state.
+
+Before PQ that total is the total active balance; from PQ it adds the reserve.
 
 It is zero before Altair, and when the total or the reward cannot be computed. -/
-def blockPerIncrement (preset : Preset) (state : BeaconState preset fork) : Nat :=
+def blockPerIncrement (preset : Preset) (config : Config) (state : BeaconState preset fork) :
+    Nat :=
   if .altair ≤ fork then
-    match getTotalActiveBalance state with
+    match getBaseRewardTotal config state with
     | .ok total =>
       match getBaseRewardPerIncrement preset total with
       | .ok perIncrement => perIncrement.toNat
@@ -135,7 +139,8 @@ def syncRewardCap (preset : Preset) (state : BeaconState preset fork) : Nat :=
   else 0
 
 /-- From Altair, a bound on the rewards that a block pays to its proposer and its sync committee. -/
-def blockRewardCap (preset : Preset) (state : BeaconState preset fork) : Nat :=
+def blockRewardCap (preset : Preset) (config : Config) (state : BeaconState preset fork) :
+    Nat :=
   -- The attestations set each flag of each validator at most once in each of two epochs.
   --
   -- So they pay the proposer at most twice the base rewards of all the validators.
@@ -146,7 +151,7 @@ def blockRewardCap (preset : Preset) (state : BeaconState preset fork) : Nat :=
   --
   -- The proposer share divides their sum by 448.
   2 * (effectiveBalanceSum state / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
-      blockPerIncrement preset state * 54 / 448 +
+      blockPerIncrement preset config state * 54 / 448 +
     -- The sync aggregate adds its own bound.
     syncRewardCap preset state
 
@@ -1030,13 +1035,6 @@ private theorem Steady.effectiveBalanceSum_eq {a b : BeaconState preset fork}
     effectiveBalanceSum b = effectiveBalanceSum a :=
   effectiveBalanceSum_eq_of_effectiveKept steady.2 steady.1
 
-/-- A step that keeps the registry and the slot keeps the total active balance. -/
-private theorem total_of_validators {a b : BeaconState preset fork}
-    (validators : b.validators = a.validators) (slot : b.slot = a.slot) :
-    getTotalActiveBalance b = getTotalActiveBalance a :=
-  total_congr slot (fun _ _ _ => by simp only [isActiveAtFork, validators])
-    (effectiveKept_data (congrArg (·.data) validators))
-
 /-- The deposits of a block keep the total active balance, with its errors.
 
 A new validator is not active, and a deposit changes no earlier effective balance. -/
@@ -1175,64 +1173,38 @@ private theorem getBaseRewardPerIncrement_ok_of_pos {small large perLarge : Gwei
 
 The position reads the base reward per increment of the state before the block.
 
-The state must have the registry of `first`, and the total active balance before the block. -/
+The state must have the registry of `first`, and the base reward total before the block. -/
 private theorem baseAt_of_block (altair : .altair ≤ fork) {s first state : BeaconState preset fork}
     (validators : s.validators = first.validators)
-    (same : getTotalActiveBalance s = getTotalActiveBalance state)
+    (same : getBaseRewardTotal config s = getBaseRewardTotal config state)
     {read : Gwei} {index : ValidatorIndex} {base : Gwei}
     (readOk : getBaseRewardTotal config s = .ok read)
     (computed : getBaseReward s read index = .ok base) :
-    base.toNat ≤ baseAt first (blockPerIncrement preset state) index.toNat := by
-  -- The total of the curve reads the total active balance.
-  obtain ⟨total, totalOk⟩ : ∃ total, getTotalActiveBalance s = .ok total := by
-    unfold getBaseRewardTotal at readOk
-    cases active : getTotalActiveBalance s with
-    | error e => rw [active] at readOk; cases readOk
-    | ok total => exact ⟨total, rfl⟩
-  have totalState := same.symm.trans totalOk
-  have le := le_getBaseRewardTotal totalOk readOk
-  -- The reward per increment at the total of the curve.
+    base.toNat ≤ baseAt first (blockPerIncrement preset config state) index.toNat := by
   obtain ⟨perRead, perReadOk⟩ :
       ∃ perRead, getBaseRewardPerIncrement preset read = .ok perRead := by
     simp only [getBaseReward, altair, ↓reduceIte, bind_ok_iff, liftArith, mapError_ok_iff]
       at computed
     obtain ⟨_, _, perRead, perReadOk, _⟩ := computed
     exact ⟨perRead, perReadOk⟩
-  cases perOk : getBaseRewardPerIncrement preset total with
-  | ok perIncrement =>
-    have reads : blockPerIncrement preset state = perIncrement.toNat := by
-      simp only [blockPerIncrement, altair, ↓reduceIte, totalState, perOk]
-    obtain ⟨perLarge, largeOk, perLe⟩ := getBaseRewardPerIncrement_le_of_le le perOk
-    rw [largeOk] at perReadOk
-    cases Except.ok.inj perReadOk
-    rw [reads]
-    exact baseAt_of_getBaseReward altair validators largeOk perLe computed
-  | error e =>
-    -- Without a reward per increment at the total, the increment is zero, so the reward is too.
-    have zero : preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 := by
-      by_contra positive
-      have atLeast := (getTotalActiveBalance_bounds totalOk).1
-      obtain ⟨_, found⟩ := getBaseRewardPerIncrement_ok_of_pos (small := total) (by omega) perReadOk
-      rw [perOk] at found
-      cases found
-    simp only [getBaseReward, altair, ↓reduceIte, bind_ok_iff, liftArith, mapError_ok_iff,
-      perReadOk, Uint64.mulChecked_ok_iff] at computed
-    obtain ⟨_, _, _, same', -, value⟩ := computed
-    cases Except.ok.inj same'
-    rw [value, UInt64.toNat_div, zero, Nat.div_zero, Nat.zero_mul]
-    exact Nat.zero_le _
+  have reads : blockPerIncrement preset config state = perRead.toNat := by
+    simp only [blockPerIncrement, altair, ↓reduceIte, ← same, readOk, perReadOk]
+  rw [reads]
+  exact baseAt_of_getBaseReward altair validators perReadOk (Nat.le_refl _) computed
 
 /-- From Altair, each base reward that the attestations read is at most that of its position.
 
 The position reads the base reward per increment of the state before the block. -/
 private theorem based_of_block (altair : .altair ≤ fork) {first state : BeaconState preset fork}
-    (same : getTotalActiveBalance first = getTotalActiveBalance state) :
+    (same : getBaseRewardTotal config first = getBaseRewardTotal config state) :
     ∀ (s : BeaconState preset fork) read index base, s.validators = first.validators →
       s.slot = first.slot → getBaseRewardTotal config s = .ok read →
       getBaseReward s read index = .ok base →
-        base.toNat ≤ baseAt first (blockPerIncrement preset state) index.toNat :=
+        base.toNat ≤ baseAt first (blockPerIncrement preset config state) index.toNat :=
   fun _ _ _ _ validators slot readOk ok =>
-    baseAt_of_block altair validators ((total_of_validators validators slot).trans same) readOk ok
+    baseAt_of_block altair validators
+      ((getBaseRewardTotal_congr validators (by simp only [getCurrentEpoch, slot])).trans same)
+      readOk ok
 
 /-- Writing the flags of one position moves the flag sum by the change at that position. -/
 private theorem flagSumOf_step {base : Nat → Nat} {count : Nat}
@@ -1832,7 +1804,7 @@ private theorem attestationsStart_same {engine : ExecutionEngine preset fork}
     (slashings : block.body.attesterSlashings.data.toList.foldlM
       (processAttesterSlashing config checks) proposersDone = .ok first) :
     Steady state first ∧ ParticipationKept state first ∧
-      getTotalActiveBalance first = getTotalActiveBalance state := by
+      getBaseRewardTotal config first = getBaseRewardTotal config state := by
   have head := started.step_of Steady Steady.refl Steady.trans
     (fun _ ok => effectiveKept_parentPayload ok)
     (fun headed => by
@@ -1852,7 +1824,8 @@ private theorem attestationsStart_same {engine : ExecutionEngine preset fork}
   have steady := head.trans (proposed.trans slashed)
   -- The membership in the active indices stays at every fork, so the total does too.
   have active := forkActiveKept_attestationsStart started proposers slashings
-  refine ⟨steady, ?_, total_congr active.1 active.2 steady.1⟩
+  refine ⟨steady, ?_, getBaseRewardTotal_eq_of_totals (total_congr active.1 active.2 steady.1)
+    fun pq => getTotalReserveBalance_attestationsStart pq started proposers slashings steady.1⟩
   exact (flags_operationsInput started).trans <|
     (ParticipationKept.foldlM (fun _ _ _ ok => flags_proposerSlashing ok) proposers).trans
       (ParticipationKept.foldlM (fun _ _ _ ok => flags_attesterSlashing ok) slashings)
@@ -2037,8 +2010,8 @@ theorem attestations_supply_le {engine : ExecutionEngine preset fork}
       (processAttestation config checks · state.latestBlockHeader.slot ·) first = .ok attested) :
     balanceSum attested + pendingDepositSum attested ≤
       balanceSum first + pendingDepositSum first +
-        (flagRewardWeight preset (blockPerIncrement preset state) after -
-          flagRewardWeight preset (blockPerIncrement preset state) state) / 448 := by
+        (flagRewardWeight preset (blockPerIncrement preset config state) after -
+          flagRewardWeight preset (blockPerIncrement preset config state) state) / 448 := by
   obtain ⟨input', last, started', operated, -, synced⟩ := processBlock_operationsInput computed
   -- The attestations keep the slashed balances.
   have slashed := slashedBalanceSum_eq_of_slashings (attestations_slashings attestedOk)
@@ -2065,10 +2038,10 @@ theorem attestations_supply_le {engine : ExecutionEngine preset fork}
     rw [slashed, Nat.sub_self, Nat.zero_div] at bound
     rw [low]
     have share := Nat.div_le_div_right (c := 448) (show
-      potential altair first (blockPerIncrement preset state) attested -
-        potential altair first (blockPerIncrement preset state) first ≤
-      flagRewardWeight preset (blockPerIncrement preset state) after -
-        potential altair first (blockPerIncrement preset state) first by omega)
+      potential altair first (blockPerIncrement preset config state) attested -
+        potential altair first (blockPerIncrement preset config state) first ≤
+      flagRewardWeight preset (blockPerIncrement preset config state) after -
+        potential altair first (blockPerIncrement preset config state) first by omega)
     omega
   · have bound := (rise_attestations_of_lt (Nat.lt_of_not_le altair) attestedOk).2
     unfold supply quotient at bound
@@ -2080,12 +2053,12 @@ private theorem processBlock_rise {engine : ExecutionEngine preset fork}
     {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
     -- The weight reads the base reward of one increment of the state before the block.
-    ∃ low high, flagRewardWeight preset (blockPerIncrement preset state) state ≤ low ∧
+    ∃ low high, flagRewardWeight preset (blockPerIncrement preset config state) state ≤ low ∧
       -- The weight does not fall in the block.
-      low ≤ high ∧ high ≤ flagRewardWeight preset (blockPerIncrement preset state) after ∧
+      low ≤ high ∧ high ≤ flagRewardWeight preset (blockPerIncrement preset config state) after ∧
       -- The rewards are below twice 54 base rewards per increment of the registry, over 448.
       high ≤ 2 * (effectiveBalanceSum state / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
-        blockPerIncrement preset state * 54 ∧
+        blockPerIncrement preset config state * 54 ∧
       -- The rewards of the attestations are below the rise of the weight of the flags over 448.
       Rise (blockDepositAmount block.body + (high - low) / 448 + syncRewardCap preset state)
         state after := by
@@ -2130,11 +2103,11 @@ private theorem processBlock_rise {engine : ExecutionEngine preset fork}
     -- The tail of the block keeps the flags of the registry at the attestations.
     obtain ⟨validators, low, grown, high, votes⟩ := attestation_weights altair steady flags
       (based_of_block altair same) attestedOk (tailKept.trans syncRise.1)
-    refine ⟨potential altair first (blockPerIncrement preset state) first,
-      potential altair first (blockPerIncrement preset state) attested, low.le, grown, high, ?_,
-      ?_⟩
+    refine ⟨potential altair first (blockPerIncrement preset config state) first,
+      potential altair first (blockPerIncrement preset config state) attested, low.le, grown,
+      high, ?_, ?_⟩
     · rw [← steady.effectiveBalanceSum_eq]
-      exact potential_le altair first (blockPerIncrement preset state) attested
+      exact potential_le altair first (blockPerIncrement preset config state) attested
     · have whole := head.trans (slashed.trans ((votes.trans tail).trans syncRise.2))
       refine whole.mono (Nat.le_of_eq ?_)
       omega
@@ -2173,14 +2146,14 @@ theorem processBlock_supply_le {engine : ExecutionEngine preset fork}
         -- From Altair, the attestations pay at most the rise of the weight of the flags, over 448.
         --
         -- That weight reads the base reward of one increment of the state before the block.
-        (flagRewardWeight preset (blockPerIncrement preset state) after -
-          flagRewardWeight preset (blockPerIncrement preset state) state) / 448 +
+        (flagRewardWeight preset (blockPerIncrement preset config state) after -
+          flagRewardWeight preset (blockPerIncrement preset config state) state) / 448 +
         -- The sync aggregate pays at most its own bound.
         syncRewardCap preset state := by
   obtain ⟨low, high, lowLe, -, highLe, -, rise⟩ := processBlock_rise computed
   have share := Nat.div_le_div_right (c := 448) (show high - low ≤
-    flagRewardWeight preset (blockPerIncrement preset state) after -
-      flagRewardWeight preset (blockPerIncrement preset state) state by omega)
+    flagRewardWeight preset (blockPerIncrement preset config state) after -
+      flagRewardWeight preset (blockPerIncrement preset config state) state by omega)
   have bound := rise.2
   unfold supply quotient at bound
   omega
@@ -2197,7 +2170,7 @@ theorem processBlock_supply_le_cap {engine : ExecutionEngine preset fork}
       balanceSum state + pendingDepositSum state + blockDepositAmount block.body +
         (slashedBalanceSum after - slashedBalanceSum state) /
           (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat +
-        blockRewardCap preset state := by
+        blockRewardCap preset config state := by
   obtain ⟨low, high, -, -, -, highCap, rise⟩ := processBlock_rise computed
   have share := Nat.div_le_div_right (c := 448) (Nat.le_trans (Nat.sub_le high low) highCap)
   have bound := rise.2
@@ -2231,8 +2204,8 @@ theorem slashingTurn_supply_le {engine : ExecutionEngine preset fork}
 theorem processBlock_flagRewardWeight_le {engine : ExecutionEngine preset fork}
     {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
-    flagRewardWeight preset (blockPerIncrement preset state) state ≤
-      flagRewardWeight preset (blockPerIncrement preset state) after := by
+    flagRewardWeight preset (blockPerIncrement preset config state) state ≤
+      flagRewardWeight preset (blockPerIncrement preset config state) after := by
   obtain ⟨low, high, lowLe, lowHigh, highLe, -, -⟩ := processBlock_rise computed
   omega
 
@@ -2250,8 +2223,10 @@ theorem processBlock_getTotalActiveBalance {engine : ExecutionEngine preset fork
 theorem processBlock_blockPerIncrement {engine : ExecutionEngine preset fork}
     {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
-    blockPerIncrement preset after = blockPerIncrement preset state := by
-  simp only [blockPerIncrement, processBlock_getTotalActiveBalance computed]
+    blockPerIncrement preset config after = blockPerIncrement preset config state := by
+  simp only [blockPerIncrement, getBaseRewardTotal_eq_of_totals
+    (processBlock_getTotalActiveBalance computed)
+    fun pq => getTotalReserveBalance_processBlock pq computed]
 
 /-- A block keeps the participation flags, except through its attestations.
 
@@ -2404,7 +2379,7 @@ theorem processBlock_supply_le_cap_of_requestsStart {engine : ExecutionEngine pr
       balanceSum state + pendingDepositSum state + blockDepositAmount block.body +
         (slashedBalanceSum after - slashedBalanceSum state) /
           (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat +
-        blockRewardCap preset state := by
+        blockRewardCap preset config state := by
   obtain ⟨input', last, started', operated, -, synced⟩ := processBlock_operationsInput computed
   cases operationsInput_unique started' started
   obtain ⟨proposersDone, first, attested, proposersOk, slashingsOk, attestedOk, slashed, -,
@@ -2422,7 +2397,7 @@ theorem processBlock_supply_le_cap_of_requestsStart {engine : ExecutionEngine pr
   have changes := rise_blsToExecutionChanges changesOk
   -- The attestations pay at most the cap on the flags, and the slashed balances grow after.
   obtain ⟨votes, ends⟩ : Rise (2 * (effectiveBalanceSum state /
-      preset.EFFECTIVE_BALANCE_INCREMENT.toNat) * blockPerIncrement preset state * 54 / 448)
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat) * blockPerIncrement preset config state * 54 / 448)
       first attested ∧ slashedBalanceSum last ≤ slashedBalanceSum after := by
     by_cases altair : .altair ≤ fork
     · -- The sync aggregate, when the block has one, only raises the slashed balances.
@@ -2436,7 +2411,7 @@ theorem processBlock_supply_le_cap_of_requestsStart {engine : ExecutionEngine pr
       refine ⟨votes.mono ?_, syncSlashed⟩
       rw [← steady.effectiveBalanceSum_eq]
       exact Nat.div_le_div_right (Nat.le_trans (Nat.sub_le _ _)
-        (potential_le altair first (blockPerIncrement preset state) attested))
+        (potential_le altair first (blockPerIncrement preset config state) attested))
     · simp only [altair, false_and, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at synced
       subst synced
       exact ⟨(rise_attestations_of_lt (Nat.lt_of_not_le altair) attestedOk).mono
@@ -2511,17 +2486,23 @@ private theorem baseRewardPerIncrement_bound {total per : Gwei}
 
 /-- The base reward of one increment that a block reads is at most its largest value. -/
 theorem blockPerIncrement_le (state : BeaconState preset fork) :
-    blockPerIncrement preset state ≤ preset.largestPerIncrement := by
+    blockPerIncrement preset config state ≤ preset.largestPerIncrement := by
   unfold blockPerIncrement
   split
-  · cases totalState : getTotalActiveBalance state with
+  · cases readState : getBaseRewardTotal config state with
     | error => simp
-    | ok total =>
-      cases perState : getBaseRewardPerIncrement preset total with
+    | ok read =>
+      cases perState : getBaseRewardPerIncrement preset read with
       | error => simp only [perState]; exact Nat.zero_le _
       | ok per =>
+        -- The total of the curve reads the total active balance, which is at least an increment.
+        obtain ⟨total, totalOk⟩ : ∃ total, getTotalActiveBalance state = .ok total := by
+          unfold getBaseRewardTotal at readState
+          cases active : getTotalActiveBalance state with
+          | error e => rw [active] at readState; cases readState
+          | ok total => exact ⟨total, rfl⟩
         simpa [perState] using baseRewardPerIncrement_bound perState
-          (getTotalActiveBalance_bounds totalState).1
+          ((getTotalActiveBalance_bounds totalOk).1.trans (le_getBaseRewardTotal totalOk readState))
   · exact Nat.zero_le _
 
 /-- The weight of the flags is within its bound, for a sum of effective balances within the budget.
@@ -2529,7 +2510,7 @@ theorem blockPerIncrement_le (state : BeaconState preset fork) :
 It reads the base reward of one increment of the state. -/
 theorem flagRewardWeight_le_flagWeightBound {state : BeaconState preset fork} {budget : Nat}
     (budgeted : effectiveBalanceSum state ≤ budget) :
-    flagRewardWeight preset (blockPerIncrement preset state) state ≤
+    flagRewardWeight preset (blockPerIncrement preset config state) state ≤
       flagWeightBound preset budget := by
   refine (flagRewardWeight_le _ state).trans ?_
   unfold flagWeightBound
@@ -2575,11 +2556,11 @@ The flags count over 448, the proposer share.
 The sum of the effective balances must be within the budget, which must cover one increment. -/
 theorem blockRewardCap_le {state : BeaconState preset fork} {budget : Nat}
     (budgeted : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) ≤ budget) :
-    blockRewardCap preset state ≤
+    blockRewardCap preset config state ≤
       flagWeightBound preset budget / 448 + syncRewardBound preset budget := by
   have sumLe : effectiveBalanceSum state ≤ budget := le_trans (le_max_right _ _) budgeted
   have flags : 2 * (effectiveBalanceSum state / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
-      blockPerIncrement preset state * 54 ≤ flagWeightBound preset budget := by
+      blockPerIncrement preset config state * 54 ≤ flagWeightBound preset budget := by
     unfold flagWeightBound
     exact Nat.mul_le_mul_right 54 (Nat.mul_le_mul
       (Nat.mul_le_mul_left 2 (Nat.div_le_div_right sumLe)) (blockPerIncrement_le state))

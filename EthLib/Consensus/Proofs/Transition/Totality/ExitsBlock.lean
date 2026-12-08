@@ -1259,7 +1259,7 @@ private theorem processBlock_exits_churn {engine : ExecutionEngine preset fork}
     (capped : balanceSum state + pendingDepositSum state + blockDepositAmount block.body +
         (slashedBalanceSum after - slashedBalanceSum state) /
           (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat +
-        blockRewardCap preset state ≤ cap) :
+        blockRewardCap preset config state ≤ cap) :
     ∃ reached, reached + exitCost preset after ≤
         ceiling + exitCost preset state + exitCostFrom preset after state.validators.data.size +
           partialExitCost preset cap block.body ∧
@@ -1330,7 +1330,7 @@ theorem processBlock_exits {engine : ExecutionEngine preset fork}
     (capped : balanceSum state + pendingDepositSum state + blockDepositAmount block.body +
         (slashedBalanceSum after - slashedBalanceSum state) /
           (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat +
-        blockRewardCap preset state ≤ cap) :
+        blockRewardCap preset config state ≤ cap) :
     ∃ reached, reached + exitCost preset after ≤
         -- It adds the cost of the validators that joined in the block.
         ceiling + exitCost preset state + exitCostFrom preset after state.validators.data.size +

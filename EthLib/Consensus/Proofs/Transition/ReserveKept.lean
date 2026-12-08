@@ -500,18 +500,16 @@ private theorem reserveStep_processVoluntaryExit {signed : SignedVoluntaryExit}
   cases read
   exact activationLe_of_active active
 
-/-- A block keeps the slot and gives each old validator its exit shape at the epoch of the block.
+/-- The steps of a block before its operations keep the slot and the exit shape of each validator.
 -/
-private theorem reserveStep_processBlock {engine : ExecutionEngine preset fork}
-    {block : BeaconBlock preset fork}
-    (computed : processBlock config checks engine state block = .ok after) :
-    ReserveStep state after := by
+private theorem reserveStep_operationsInput {engine : ExecutionEngine preset fork}
+    {block : BeaconBlock preset fork} {input : BeaconState preset fork}
+    (started : OperationsInput config checks engine state block input) :
+    ReserveStep state input := by
   have keep {a b : BeaconState preset fork} (frame : BlockFrame a b)
       (same : b.validators = a.validators) : ReserveStep a b :=
     ReserveStep.of_data (congrArg (·.data) same) frame.slot
-  obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput computed
-  have head : ReserveStep state input :=
-    OperationsInput.step_of ReserveStep ReserveStep.refl (fun one two => one.trans two)
+  exact OperationsInput.step_of ReserveStep ReserveStep.refl (fun one two => one.trans two)
       (fun _ paid => processParentExecutionPayload_step_of ReserveStep ReserveStep.refl
         (fun one two => one.trans two) keep reserveStep_processWithdrawalRequest
         reserveStep_processConsolidationRequest reserveStep_processVoluntaryExitRequest paid)
@@ -528,6 +526,15 @@ private theorem reserveStep_processBlock {engine : ExecutionEngine preset fork}
         obtain ⟨_, _, rest⟩ := processEth1Data_eq voted
         exact ReserveStep.of_data (by rw [← rest]) (by rw [← rest]))
       started
+
+/-- A block keeps the slot and gives each old validator its exit shape at the epoch of the block.
+-/
+private theorem reserveStep_processBlock {engine : ExecutionEngine preset fork}
+    {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state block = .ok after) :
+    ReserveStep state after := by
+  obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput computed
+  have head := reserveStep_operationsInput started
   obtain ⟨_, _, _, proposersOk, slashingsOk, attestedOk, rest⟩ :=
     processOperations_folds_of ReserveStep ReserveStep.refl (fun one two => one.trans two)
       reserveStep_processDeposit reserveStep_processVoluntaryExit
@@ -572,6 +579,21 @@ theorem reserveKept_processBlock {forkEpoch : Epoch} {engine : ExecutionEngine p
   exact UInt64.toNat_inj.mp kept
 
 /-! ## A run inside one epoch keeps the reserve total -/
+
+/-- Two states of a fork with the same totals read the same base reward total, errors included.
+
+They share the active total, and from PQ the reserve total. -/
+theorem getBaseRewardTotal_eq_of_totals {other : BeaconState preset fork}
+    (active : getTotalActiveBalance other = getTotalActiveBalance state)
+    (reserve : .pq ≤ fork → getTotalReserveBalance config.PQ_FORK_EPOCH other =
+      getTotalReserveBalance config.PQ_FORK_EPOCH state) :
+    getBaseRewardTotal config other = getBaseRewardTotal config state := by
+  unfold getBaseRewardTotal
+  rw [active]
+  split
+  · rename_i pq
+    rw [reserve pq]
+  · rfl
 
 /-- What the reserve total reads of one validator: its membership and its effective balance. -/
 private def reserveRead (forkEpoch E : Epoch) (v : Validator) : Bool × Gwei :=
@@ -621,23 +643,60 @@ private def ReserveSame (forkEpoch E : Epoch) (x y : ForkedBeaconState preset) :
   ∀ k : Nat, (y.state.validators.data[k]?).map (reserveRead forkEpoch E) =
     (x.state.validators.data[k]?).map (reserveRead forkEpoch E)
 
-/-- From PQ a block reads the same reserve at its epoch: it keeps each index and appends none. -/
-private theorem reserveSame_processBlock {forkEpoch : Epoch} (pq : .pq ≤ fork)
-    {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
-    (computed : processBlock config checks engine state block = .ok after) :
+/-- From PQ a step that keeps the effective balances reads the same reserve at its epoch.
+
+It keeps each index and appends none. -/
+private theorem reserveSame_of_step {forkEpoch : Epoch} (pq : .pq ≤ fork)
+    (step : ReserveStep state after) (kept : EffectiveKept state after) :
     ReserveSame forkEpoch (getCurrentEpoch state) ⟨fork, state⟩ ⟨fork, after⟩ := by
   intro k
   cases found : state.validators.data[k]? with
   | some v =>
-    obtain ⟨w, read, reserve, effective⟩ :=
-      reserveKept_processBlock (forkEpoch := forkEpoch) computed k v found
-    simp only [read, Option.map_some, reserveRead, reserve, effective]
+    obtain ⟨w, read, shape⟩ := step.shape k v found
+    have effective := kept k (Array.getElem?_eq_some_iff.mp found).1
+    simp only [effectiveAt, read, found, Option.map_some, Option.getD_some] at effective
+    simp only [read, Option.map_some, reserveRead, shape.reserve, UInt64.toNat_inj.mp effective]
   | none =>
-    have size := (reserveStep_processBlock computed).kept pq
+    have size := step.kept pq
     have outside : state.validators.data.size ≤ k := by
       simpa [Array.getElem?_eq_none_iff] using found
     simp only [Array.getElem?_eq_none (show after.validators.data.size ≤ k by omega),
       Option.map_none]
+
+/-- From PQ a block reads the same reserve at its epoch. -/
+private theorem reserveSame_processBlock {forkEpoch : Epoch} (pq : .pq ≤ fork)
+    {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state block = .ok after) :
+    ReserveSame forkEpoch (getCurrentEpoch state) ⟨fork, state⟩ ⟨fork, after⟩ :=
+  reserveSame_of_step pq (reserveStep_processBlock computed) (effectiveKept_processBlock computed)
+
+/-- From PQ a block keeps the reserve total, errors included. -/
+theorem getTotalReserveBalance_processBlock {forkEpoch : Epoch} (pq : .pq ≤ fork)
+    {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state block = .ok after) :
+    getTotalReserveBalance forkEpoch after = getTotalReserveBalance forkEpoch state :=
+  totalReserveBalance_congr
+    (by simp only [getCurrentEpoch, (reserveStep_processBlock computed).slot])
+    (reserveSame_processBlock pq computed)
+
+/-- From PQ the steps of a block before its attestations keep the reserve total, errors included.
+
+Those steps must keep the effective balances. -/
+theorem getTotalReserveBalance_attestationsStart {forkEpoch : Epoch} (pq : .pq ≤ fork)
+    {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
+    {input proposersDone first : BeaconState preset fork}
+    (started : OperationsInput config checks engine state block input)
+    (proposers : block.body.proposerSlashings.data.toList.foldlM
+      (processProposerSlashing config checks) input = .ok proposersDone)
+    (slashings : block.body.attesterSlashings.data.toList.foldlM
+      (processAttesterSlashing config checks) proposersDone = .ok first)
+    (kept : EffectiveKept state first) :
+    getTotalReserveBalance forkEpoch first = getTotalReserveBalance forkEpoch state := by
+  have step := (reserveStep_operationsInput started).trans <|
+    (ReserveStep.foldlM (fun _ _ _ ok => reserveStep_processProposerSlashing ok) proposers).trans
+      (ReserveStep.foldlM (fun _ _ _ ok => reserveStep_processAttesterSlashing ok) slashings)
+  exact totalReserveBalance_congr (by simp only [getCurrentEpoch, step.slot])
+    (reserveSame_of_step pq step kept)
 
 /-- Within one epoch, a run keeps its fork, and from PQ reads the same reserve at each index. -/
 private theorem Run.reserveSame_of_same_epoch {forkEpoch : Epoch} {x y : ForkedBeaconState preset}
@@ -691,11 +750,6 @@ theorem Run.baseRewardTotal_of_same_epoch {x y : ForkedBeaconState preset}
   obtain ⟨h, t⟩ := y
   dsimp only at fork active reserve ⊢
   subst fork
-  unfold getBaseRewardTotal
-  rw [active]
-  split
-  · rename_i pq
-    rw [reserve pq]
-  · rfl
+  exact getBaseRewardTotal_eq_of_totals active reserve
 
 end EthLib.Consensus
