@@ -1034,7 +1034,7 @@ theorem effectiveKept_epochBeforePayments
       · exact edge ▸ EffectiveKept.refl _
     case effectiveBalances => simp [EpochStage.prefixStages] at member
     all_goals
-      have same := edge.validators_eq ⟨nofun, nofun, nofun⟩
+      have same := edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩
       exact ⟨effectiveKept_data (congrArg (·.data) same),
         Nat.le_of_eq (congrArg (·.data.size) same).symm⟩
   exact kept.1
@@ -1086,7 +1086,7 @@ theorem balanceDrift_epoch {f : Fork} {s t : BeaconState preset f}
       · exact edge ▸ EffectiveKept.refl _
     case effectiveBalances => exact absurd member (by decide)
     all_goals
-      have same := edge.validators_eq ⟨nofun, nofun, nofun⟩
+      have same := edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩
       exact ⟨effectiveKept_data (congrArg (·.data) same),
         Nat.le_of_eq (congrArg (·.data.size) same).symm⟩
   have last := balanceDrift_late tail
@@ -2748,7 +2748,7 @@ private theorem admissionFunded_epoch {f : Fork} {s t : BeaconState preset f}
       exact transport (admissionFunded_empty _) ⟨earlySame.1, earlySame.2.1⟩
   have paidEdge := EpochStage.action_cases.mp paidOk
   have atPaid := transport (transport pending ⟨lateSame.1, lateSame.2.1⟩)
-    ⟨paidEdge.validators_eq ⟨nofun, nofun, nofun⟩,
+    ⟨paidEdge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩,
       paidEdge.balances_eq ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩⟩
   have betweenSame := sameBalancesRegistryScores_between between
   have atReady := transport atPaid ⟨betweenSame.2.1, betweenSame.1⟩

@@ -87,6 +87,19 @@ private theorem RegistryKept.of_withdrawable {f g : Fork} {s : BeaconState prese
     subst read'
     exact ⟨UInt64.le_of_eq equal.symm, .inr equal⟩
 
+/-- A pass over pending consolidations keeps the registry facts.
+
+From PQ it may raise an effective balance, which none of the facts reads. -/
+private theorem RegistryKept.of_pass {fork : Fork} {consolidations : List PendingConsolidation}
+    {s t : BeaconState preset fork} (kept : PassRegistry consolidations s t) :
+    RegistryKept s t := by
+  refine RegistryKept.of_withdrawable (.of_pass kept) (fun i v found flag => ?_)
+    (fun i v found => ?_)
+  · obtain ⟨w, read, same⟩ := kept.lookup found
+    exact ⟨w, read, (congrArg (·.slashed) same).trans flag⟩
+  · obtain ⟨w, read, same⟩ := kept.lookup found
+    exact ⟨w, read, congrArg (·.withdrawableEpoch) same⟩
+
 /-- The update of the effective balances keeps the withdrawable epoch of each validator. -/
 private theorem effectiveUpdates_withdrawable {fork : Fork} {s t : BeaconState preset fork}
     (ok : processEffectiveBalanceUpdates s = .ok t) (i : ℕ) (v : Validator)
@@ -117,8 +130,13 @@ theorem EpochStage.Edge.registryKept {fork : Fork} {k : EpochStage} {s t : Beaco
     exact RegistryKept.of_withdrawable (registryLifecycle_processEffectiveBalanceUpdates edge)
       (.of_frame (frame_processEffectiveBalanceUpdates edge).toFrame)
       (effectiveUpdates_withdrawable edge)
+  case pendingConsolidations =>
+    simp only [EpochStage.Edge] at edge
+    split at edge
+    · exact RegistryKept.of_pass (processPendingConsolidations_kept edge).1
+    · exact edge ▸ RegistryKept.of_data rfl
   all_goals exact RegistryKept.of_data (congrArg (·.data) (edge.validators_eq ⟨nofun,
-    nofun, nofun⟩))
+    nofun, nofun, fun _ => nofun⟩))
 
 /-- A whole epoch transition keeps the registry. -/
 private theorem kept_processEpoch {fork : Fork} {s t : BeaconState preset fork}
