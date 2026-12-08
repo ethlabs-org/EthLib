@@ -419,15 +419,24 @@ structure SignatureChecks where
   By default it rejects every signature, so checks that omit it accept no PQ signature. -/
   xmssVerify : XMSSPubkey → Bytes32 → XMSSSignature → Bool := fun _ _ _ => false
 
-/-- PQ `xmss_verify` with leanXMSS: whether a signature signs a message under a key.
+/-- PQ `xmss_verify` with leanXMSS, at spec [71f90794f]: whether a signature signs a message under
+a key, at a leaf that is not reserved.
 
-Every 32-byte key and every 2404-byte signature decodes, so only the verification can fail. -/
+Every 32-byte key and every 2404-byte signature decodes, so only the leaf and the verification can
+fail.
+A signature at a leaf below `XMSS_RESERVED_LEAVES` is rejected before it is verified.
+
+[71f90794f]: https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/beacon-chain.md#new-xmss_verify
+-/
 def leanXmssVerify (pubkey : XMSSPubkey) (message : Bytes32) (signature : XMSSSignature) : Bool :=
   match Cryptography.Xmss.decodePublicKey (packBytes pubkey),
       Cryptography.Xmss.decodeSignature (packBytes signature) with
   | .ok pubkey, .ok signature =>
-    Cryptography.Xmss.verify pubkey (Cryptography.Hash.Keccak.Lanes4.read (packBytes message) 0)
-      signature
+    -- [New in PQ] A reserved leaf signs only the messages of the system contracts.
+    if signature.leafIndex.toNat < XMSS_RESERVED_LEAVES.toNat then false
+    else
+      Cryptography.Xmss.verify pubkey (Cryptography.Hash.Keccak.Lanes4.read (packBytes message) 0)
+        signature
   | _, _ => false
 
 /-- The checks of the signature schemes, which the transition runs on a real chain.
