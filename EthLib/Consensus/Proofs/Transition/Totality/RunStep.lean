@@ -751,6 +751,8 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
         (shaped.le_drawCap_of_electra (by decide) conditions.caps.compounding)
         (sizeLe.trans load.2.2)
         (Nat.lt_of_le_of_lt (Nat.mul_le_mul (Nat.le_max_left _ _) sizeLe) loadRoom.2.1),
+        -- At Fulu the state holds no attester records.
+        BeaconState.attesterRecordsUnique_of_lt (by decide) pre,
         sizeLe.trans load.2.2,
         Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ sizeLe))
           loadRoom.2.2⟩, by omega⟩
