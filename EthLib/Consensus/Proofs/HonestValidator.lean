@@ -1214,14 +1214,14 @@ theorem validatePtcMessage_getPayloadAttestationMessageSignature
     {validator : Validator} (found : getValidator state message.validatorIndex = .ok validator)
     (keyed : validator.pubkey = Signatures.skToPk key) (bound : 0 < preset.PTC_SIZE.toNat)
     (current : store.getCurrentSlot config = .ok message.data.slot) :
-    store.validatePtcMessage config .bls state { message with signature := fun _ => signature }
-      bound = .ok () := by
+    store.validatePtcMessage config .bls state { message with signature := fun _ => signature } =
+      .ok () := by
   have valid :=
     isValidIndexedPayloadAttestation_getPayloadAttestationMessageSignature signed found keyed
       bound
   have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt before
   unfold Store.validatePtcMessage
-  simp only [current, bind, Except.bind, ne_eq, not_true_eq_false, ite_false, notPq,
+  simp only [current, bind, Except.bind, ne_eq, not_true_eq_false, ite_false, notPq, bound,
     ↓reduceDIte, valid, Except.mapError, pure, Except.pure]
   rfl
 
@@ -1286,7 +1286,9 @@ theorem getSignedProposerPreferences_ok {config : Config}
       signed.message.feeRecipient = feeRecipient ∧
       signed.message.targetGasLimit = targetGasLimit ∧
       isValidProposerPreferencesSignature config .bls state signed = .ok true := by
+  have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt before
   unfold getSignedProposerPreferences at made
+  simp only [notPq, ↓reduceDIte] at made
   obtain ⟨dependentRoot, rooted, made⟩ := bind_ok_iff.mp made
   rw [mapError_ok_iff] at rooted
   obtain ⟨signature, signedBy, made⟩ := bind_ok_iff.mp made

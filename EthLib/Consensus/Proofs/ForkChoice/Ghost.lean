@@ -363,13 +363,15 @@ theorem isAncestor_iff {root : Root} {node : ForkChoiceNode} {block : BeaconBloc
 
 /-! ## Votes and weights -/
 
-/-- Whether the validator at a position of the registry counts: it is active and not slashed.
+/-- Whether the validator at a position of the registry counts: it counts in the active stake and
+is not slashed.
 
-It is active as the fork of the state tests, so from PQ a replaced validator does not count. -/
+Before PQ it counts in the active stake when it is active, and from PQ when it attests, as
+`get_active_validator_indices` reads the attesting set. -/
 def counts (state : BeaconState preset fork) (index : ℕ) : Bool :=
   match state.validators.data[index]? with
   | some validator =>
-    isActiveValidatorAtFork fork validator (getCurrentEpoch state) && !validator.slashed
+    isAttestingAtFork state index.toUInt64 validator (getCurrentEpoch state) && !validator.slashed
   | none => false
 
 /-- The validators that count in a state, by their positions in the registry. -/
@@ -482,12 +484,13 @@ theorem getAttestationScore_eq_weight_of_reads {state : BeaconState preset fork}
   cases validator : state.validators.data[i]? with
   | none => simp [counts, validator]
   | some v =>
-    by_cases active : (isActiveValidatorAtFork fork v (getCurrentEpoch state) && !v.slashed) = true
-    · have active' : isActiveValidatorAtFork fork v (getCurrentEpoch state) = true ∧
+    by_cases active :
+        (isAttestingAtFork state i.toUInt64 v (getCurrentEpoch state) && !v.slashed) = true
+    · have active' : isAttestingAtFork state i.toUInt64 v (getCurrentEpoch state) = true ∧
           v.slashed = false := by
         simpa using active
       simp [counts, validator, active', term, balanceAt, latest]
-    · have active' : ¬(isActiveValidatorAtFork fork v (getCurrentEpoch state) = true ∧
+    · have active' : ¬(isAttestingAtFork state i.toUInt64 v (getCurrentEpoch state) = true ∧
           v.slashed = false) := by
         simpa using active
       simp [counts, validator, active']

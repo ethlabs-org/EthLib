@@ -98,9 +98,11 @@ private theorem latestBlockHeader_upgradeNext {pre : ForkedBeaconState preset}
     split at upgraded
     · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure,
         Except.pure, Except.ok.injEq] at upgraded
-      obtain ⟨_, -, _, -, rfl⟩ := upgraded
+      obtain ⟨_, -, _, -, _, -, rfl⟩ := upgraded
       rfl
-    · simp [liftSsz, Except.mapError, bind, Except.bind] at upgraded
+    · revert upgraded
+      cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS before <;>
+        simp [liftSsz, Except.mapError, bind, Except.bind]
 
 /-- The upgrades due at a slot keep the latest block header. -/
 theorem latestBlockHeader_processUpgrades {forked after : ForkedBeaconState preset}
