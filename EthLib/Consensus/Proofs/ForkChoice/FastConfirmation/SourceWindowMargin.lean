@@ -325,6 +325,7 @@ The current epoch is at most one after the epoch of the parent of the block.
 
 So every vote is near the parent, and the head state agrees with its target state. -/
 private theorem supportersOf_mem_range_of_near_parent {checks : SignatureChecks}
+    (before : fork < .pq)
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     (reached : Store.ForwardReachableWith config checks anchorState anchorBlock store)
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
@@ -409,16 +410,7 @@ private theorem supportersOf_mem_range_of_near_parent {checks : SignatureChecks}
         found descends origin votedRoot voteDescends (by omega) targetFound headFound (by omega)
         headRecent fun _ => blockAtVote
     by_cases pq : .pq ≤ fork
-    · -- Open PQ arm (workbench #2, 7513624923): the block and its parent are in the epoch before
-      -- the vote.
-      --
-      -- `blockRecent` needs the vote's epoch at most that of the block.
-      --
-      -- It holds once a reachable state has no activated validator with eligibility
-      -- `FAR_FUTURE_EPOCH` and the activation balance.
-      refine reached.committeesKept_of_voteOrigin anchorSlot minLookahead maxLookahead (by omega)
-        found descends origin votedRoot voteDescends (by omega) targetFound headFound (by omega)
-        headRecent fun _ => ?_
+    · exact absurd pq (Nat.not_le_of_lt before)
     · exact reached.committeesKept_of_voteOrigin anchorSlot minLookahead maxLookahead (by omega)
         parentFound headParent origin votedRoot voteParent (by omega) targetFound headFound
         (by omega) headRecent fun before => absurd before pq
@@ -560,7 +552,7 @@ public theorem Store.adversaryRange_start {store : Store preset fork} {head root
       exact adversaryOk
 
 /-- The caller's reads in terms of sets of validators. -/
-private theorem caller_margin_sets {checks : SignatureChecks}
+private theorem caller_margin_sets {checks : SignatureChecks} (before : fork < .pq)
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     (reached : Store.ForwardReachableWith config checks anchorState anchorBlock store)
     (absent : store.blocks[anchorBlock.parentRoot]? = none)
@@ -603,7 +595,7 @@ private theorem caller_margin_sets {checks : SignatureChecks}
     Store.computeAdversarialWeight_eq_ok rangeOk
   obtain ⟨participants, participantsOk, equivocators⟩ :=
     Store.exists_stake_equivocatorsOf_of_getEquivocationScore equivocationOk
-  have inRange := supportersOf_mem_range_of_near_parent anchorSlot reached
+  have inRange := supportersOf_mem_range_of_near_parent before anchorSlot reached
     minLookahead maxLookahead ring slotOk blockOk (Store.block_ok_iff.mp parentOk) lower startLe
     lastOk descends near participantsOk (balanceSource := source)
   have whole : ∀ v ∈ Store.activeMembers source participants,
@@ -2121,7 +2113,7 @@ Both heads descend from the parent, whose state both stores hold alike.
 Each slot of the range is at most one epoch after the parent.
 
 So the parent state fixes its committees. -/
-private theorem committee_reads_agree
+private theorem committee_reads_agree (before : fork < .pq)
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
@@ -2185,38 +2177,11 @@ private theorem committee_reads_agree
   have parentSlot := epoch_le_of_slot_le (preset := preset) parent.slot slot
     (UInt64.le_iff_toNat_le.mp (UInt64.le_trans above low))
   have slotLast := epoch_le_of_slot_le (preset := preset) slot last (UInt64.le_iff_toNat_le.mp high)
-  -- The parent state is at or after the slot of the parent.
-  have parentStateEpoch : (computeEpochAtSlot preset parent.slot).toNat ≤
-      (getCurrentEpoch callerParentState).toNat :=
-    epoch_le_of_slot_le _ _ (UInt64.le_iff_toNat_le.mp ((reached u caller n).slot_le_of_blockState
-      (UInt64.le_of_eq anchorSlot) callerParent callerParentFound))
-  -- From PQ each run keeps the slot's epoch only inside its window.
-  --
-  -- A slot in the parent's epoch is inside it when both head states are at most one epoch later.
-  --
-  -- A slot in the next epoch is inside it when the parent state has reached that epoch.
-  rcases Nat.lt_or_ge (computeEpochAtSlot preset slot).toNat
-      ((computeEpochAtSlot preset parent.slot).toNat + 1) with inParent | pastParent
-  · refine committeesKept_of_parentState (reached u caller n) (reached w receiver k)
-      (UInt64.le_of_eq anchorSlot) maxLookahead callerParent receiverParent
-      callerParentFound receiverParentFound callerDescends receiverDescends callerStateFound
-      receiverStateFound (by omega) minLookahead (by omega) (by omega) fun _ =>
-        ⟨?_, ?_, UInt64.le_iff_toNat_le.mpr (by omega)⟩
-    -- Open PQ arm (workbench #2, 7513624923): the slot is in the parent's epoch.
-    --
-    -- From PQ a run to a head state two epochs after the parent keeps no membership at it.
-  · refine committeesKept_of_parentState (reached u caller n) (reached w receiver k)
-      (UInt64.le_of_eq anchorSlot) maxLookahead callerParent receiverParent
-      callerParentFound receiverParentFound callerDescends receiverDescends callerStateFound
-      receiverStateFound (by omega) minLookahead (by omega) (by omega) fun _ =>
-        ⟨UInt64.le_iff_toNat_le.mpr (by rw [getPreviousEpoch_toNat]; omega),
-          UInt64.le_iff_toNat_le.mpr (by rw [getPreviousEpoch_toNat]; omega), ?_⟩
-    -- Open PQ arm (workbench #2, 7513624923): the slot is in the epoch after the parent.
-    --
-    -- The parent state may still be in the parent's epoch, so the read is one epoch past it.
-    --
-    -- It holds once a reachable state has no activated validator with eligibility
-    -- `FAR_FUTURE_EPOCH` and the activation balance.
+  exact committeesKept_of_parentState (reached u caller n) (reached w receiver k)
+    (UInt64.le_of_eq anchorSlot) maxLookahead callerParent receiverParent
+    callerParentFound receiverParentFound callerDescends receiverDescends callerStateFound
+    receiverStateFound (by omega) minLookahead (by omega) (by omega)
+    fun pq => absurd pq (Nat.not_le_of_lt before)
 
 /-- Honest stores follow the model's time of genesis once a caller holds an honest latest vote.
 
@@ -2449,9 +2414,12 @@ private theorem window_reserves_and_weight [DecidablePred (· ∈ J)] {n : ℕ}
 
 The receiver's justified block may instead descend from the block.
 
-Bounded honest stores may instead collide, or historical direct-safety evidence holds. -/
-public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePred (· ∈ J)]
-    {Δ : ℕ}
+Bounded honest stores may instead collide, or historical direct-safety evidence holds.
+
+Before PQ only, a temporary cut (workbench #2, 7514521082): the all-fork form returns once the PQ
+arms of the committee reads near the parent close. -/
+public theorem Execution.source_surplus_or_historical_evidence_with_of_lt_pq
+    [DecidablePred (· ∈ J)] {Δ : ℕ} (before : fork < .pq)
     (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
@@ -2691,7 +2659,7 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
   have agreeReads := fun {a b : Slot} (above : parent.slot ≤ a)
       (endNear : (computeEpochAtSlot preset b).toNat ≤
         (computeEpochAtSlot preset parent.slot).toNat + 1) =>
-    committee_reads_agree minLookahead maxLookahead ring anchored anchorSlot
+    committee_reads_agree before minLookahead maxLookahead ring anchored anchorSlot
       start caller receiver callerReceiver parentFound receiverParentFound callerDescends
       receiverPending slotOk currentOk (by omega)
       (by rw [receiverEpochEq]; exact receiverNear) above endNear
@@ -2714,7 +2682,7 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
   -- The caller's reads, in sets.
   obtain ⟨startSlot, advParticipants, I, firstStart, startCases, advOk, supportEq, supIn,
     equivocatorsIn, equivocators, apart, cover⟩ :=
-    caller_margin_sets (UInt64.le_of_eq anchorSlot) (forward u caller n) callerAbsent
+    caller_margin_sets before (UInt64.le_of_eq anchorSlot) (forward u caller n) callerAbsent
       minLookahead maxLookahead ring slotOk blockOk parentOk firstOk lastOk
       headDescends callerNear registry aligned increment supportOk adversaryOk
   have anchorEmpty := Store.getForkchoiceStore_equivocatingIndices anchored
@@ -2879,8 +2847,12 @@ The receiver's justified block may instead descend from the block.
 
 Bounded honest stores may instead collide.
 
-Two runs from the anchor may instead give direct-safety evidence. -/
-public theorem Execution.source_surplus_or_historical_evidence [DecidablePred (· ∈ J)] {Δ : ℕ}
+Two runs from the anchor may instead give direct-safety evidence.
+
+Before PQ only, a temporary cut (workbench #2, 7514521082): the all-fork form returns once the PQ
+arms of the committee reads near the parent close. -/
+public theorem Execution.source_surplus_or_historical_evidence_of_lt_pq [DecidablePred (· ∈ J)]
+    {Δ : ℕ} (before : fork < .pq)
     (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
@@ -3001,8 +2973,8 @@ public theorem Execution.source_surplus_or_historical_evidence [DecidablePred (�
       --
       -- With enough churn since the anchor, it holds with no accountable key.
       HonestCollision (e := e) time ∨ HistoricalDirectSafetyEvidence (e := e) pre time := by
-  exact e.source_surplus_or_historical_evidence_with sync slots positive minLookahead maxLookahead
-    ring admitted half votes fits prompt windows anchored sound anchorSlot anchorBoundary
+  exact e.source_surplus_or_historical_evidence_with_of_lt_pq before sync slots positive
+    minLookahead maxLookahead ring admitted half votes fits prompt windows anchored sound anchorSlot anchorBoundary
     start caller callerUpToDate headNode slotOk beginOk timeEq blockOk parentOk sourceOk boostOk
     firstOk lastOk beforeOk maximumOk parentParticipantsOk registry aligned increment supportOk
     discountOk adversaryOk margin callerTime sourceReads reserve bounded roots unslashed ceiling
@@ -3012,8 +2984,12 @@ public theorem Execution.source_surplus_or_historical_evidence [DecidablePred (�
     receiverNear receiverLastOk windowOk participantsOk exit absent
     (fun gloas => absurd gloas (Nat.not_le_of_lt preGloas))
 
-/-- A caller margin with the window reserve has an honest supporter of the root. -/
-public theorem Execution.honest_vote_of_caller_margin [DecidablePred (· ∈ J)]
+/-- A caller margin with the window reserve has an honest supporter of the root.
+
+Before PQ only, a temporary cut (workbench #2, 7514521082): the all-fork form returns once the PQ
+arms of the committee reads near the parent close. -/
+public theorem Execution.honest_vote_of_caller_margin_of_lt_pq [DecidablePred (· ∈ J)]
+    (before : fork < .pq)
     (slots : 0 < config.SLOT_DURATION_MS)
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
@@ -3089,7 +3065,7 @@ public theorem Execution.honest_vote_of_caller_margin [DecidablePred (· ∈ J)]
   have nearParent : (computeEpochAtSlot preset slot).toNat ≤
       (computeEpochAtSlot preset parent.slot).toNat + 1 := by omega
   obtain ⟨startSlot, advParticipants, I, firstLe, ordered, advOk, supportEq, supIn, equivIn,
-    equivAre, apart, cover⟩ := caller_margin_sets (UInt64.le_of_eq anchorSlot) reached
+    equivAre, apart, cover⟩ := caller_margin_sets before (UInt64.le_of_eq anchorSlot) reached
       (absent u caller n callerTime) minLookahead maxLookahead ring slotOk blockOk
       parentOk firstOk lastOk headDescends nearParent registry aligned increment supportOk
       adversaryOk

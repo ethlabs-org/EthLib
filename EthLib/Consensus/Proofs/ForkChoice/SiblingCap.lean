@@ -168,7 +168,7 @@ theorem Store.slot_mem_range_of_voteOrigin (lower : store.ParentsBelow)
   omega
 
 /-- A vote in the subtree of a child of a known block is from a member of the committees read. -/
-private theorem mem_committees_of_voteOrigin {checks : SignatureChecks}
+private theorem mem_committees_of_voteOrigin {checks : SignatureChecks} (before : fork < .pq)
     (lower : store.ParentsBelow)
     -- The anchor block must not be after its state.
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
@@ -249,15 +249,7 @@ private theorem mem_committees_of_voteOrigin {checks : SignatureChecks}
         parentFound descends origin (voted := ⟨attestation.data.beaconBlockRoot, .pending⟩) rfl
         voteDescends voteNear targetFound headFound (by omega) headRecent fun _ => blockAtVote
     by_cases pq : .pq ≤ fork
-    · -- Open PQ arm (workbench #2, 7513624923): the vote is in the epoch after the parent block.
-      --
-      -- `blockRecent` needs the vote's epoch at most that of the parent block.
-      --
-      -- It holds once a reachable state has no activated validator with eligibility
-      -- `FAR_FUTURE_EPOCH` and the activation balance.
-      refine reached.committeesKept_of_voteOrigin anchorSlot minLookahead maxLookahead (by omega)
-        parentFound descends origin (voted := ⟨attestation.data.beaconBlockRoot, .pending⟩) rfl
-        voteDescends voteNear targetFound headFound (by omega) headRecent fun _ => ?_
+    · exact absurd pq (Nat.not_le_of_lt before)
     · exact reached.committeesKept_of_voteOrigin anchorSlot minLookahead maxLookahead (by omega)
         parentFound descends origin (voted := ⟨attestation.data.beaconBlockRoot, .pending⟩) rfl
         voteDescends voteNear targetFound headFound (by omega) headRecent
@@ -466,9 +458,12 @@ theorem Store.weight_add_weight_add_stake_le_stake_withBoost
 
 The count is the weight of the committees from the slot after the parent to the slot before now.
 
-A set of validators that support neither child adds its stake to the left side. -/
-theorem Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost
-    {checks : SignatureChecks} (lower : store.ParentsBelow)
+A set of validators that support neither child adds its stake to the left side.
+
+Before PQ only, a temporary cut (workbench #2, 7514521082): the all-fork form returns once the PQ
+arm where a vote is one epoch after the parent block closes. -/
+theorem Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost_of_lt_pq
+    {checks : SignatureChecks} (before : fork < .pq) (lower : store.ParentsBelow)
     -- The anchor block must not be after its state.
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     -- The store must be built with one setting of the checks.
@@ -578,7 +573,7 @@ theorem Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost
   -- So it is a member of the committees read, since the head descends from the parent.
   --
   -- That holds for a sibling off the chain of the head too.
-  exact mem_committees_of_voteOrigin lower anchorSlot reached minLookahead maxLookahead
+  exact mem_committees_of_voteOrigin before lower anchorSlot reached minLookahead maxLookahead
     ring parentFound childFound childParent descends slotOk firstOk lastOk
     (isFullValidatorSetCovered_eq_false maximumOk (UInt64.le_trans low high) whole)
     participantsOk origin above
@@ -589,9 +584,12 @@ So the discount never exceeds the count plus the score.
 
 The count is the weight of the committees from the slot after the parent to the slot before now.
 
-The discount is the rule's discount of the first child, for the empty slots before it. -/
-theorem Store.ForwardReachableWith.weight_add_weight_le_withBoost
-    {checks : SignatureChecks} (lower : store.ParentsBelow)
+The discount is the rule's discount of the first child, for the empty slots before it.
+
+Before PQ only, a temporary cut (workbench #2, 7514521082): the all-fork form returns once the PQ
+arm where a vote is one epoch after the parent block closes. -/
+theorem Store.ForwardReachableWith.weight_add_weight_le_withBoost_of_lt_pq
+    {checks : SignatureChecks} (before : fork < .pq) (lower : store.ParentsBelow)
     -- The anchor block must not be after its state.
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     -- The store must be built with one setting of the checks.
@@ -648,7 +646,7 @@ theorem Store.ForwardReachableWith.weight_add_weight_le_withBoost
     obtain ⟨-, lastValue⟩ := subChecked_ok_iff.mp lastOk
     rw [UInt64.le_iff_toNat_le] at blockLe stateLe ⊢
     omega
-  have bound := reached.weight_add_weight_add_stake_le_withBoost lower anchorSlot
+  have bound := reached.weight_add_weight_add_stake_le_withBoost_of_lt_pq before lower anchorSlot
     minLookahead maxLookahead ring within nodes boosted score found parentFound siblingChild
     distinct descends slotOk firstOk lastOk maximumOk
     -- The votes for the parent from the empty slots before the block support neither child.

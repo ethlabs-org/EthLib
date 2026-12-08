@@ -264,6 +264,7 @@ private theorem Execution.exists_attestation_of_latestMessages {anchor : Store p
 This holds when the block of the target is near, or when the head is in the current epoch.
 -/
 private theorem Execution.mem_window_of_target {anchor : Store preset fork}
+    (before : fork < .pq)
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
@@ -378,17 +379,7 @@ private theorem Execution.mem_window_of_target {anchor : Store preset fork}
           (by rw [voteEpoch]; exact near rootBlock rootFound) targetFound headFound
           (by rw [voteEpoch]; omega) headRecent fun _ => blockAtVote
       by_cases pq : .pq ≤ fork
-      · -- Open PQ arm (workbench #2, 7513624923): the target block is in the epoch before the vote,
-        -- and the head block before the start of the vote's epoch.
-        --
-        -- `blockRecent` needs the vote's epoch at most that of the target block.
-        --
-        -- It holds once a reachable state has no activated validator with eligibility
-        -- `FAR_FUTURE_EPOCH` and the activation balance.
-        refine reached.committeesKept_of_voteOrigin anchorSlot minLookahead maxLookahead (by omega)
-          rootFound headDescends origin rfl voteDescends
-          (by rw [voteEpoch]; exact near rootBlock rootFound) targetFound headFound
-          (by rw [voteEpoch]; omega) headRecent fun _ => ?_
+      · exact absurd pq (Nat.not_le_of_lt before)
       · exact reached.committeesKept_of_voteOrigin anchorSlot minLookahead maxLookahead (by omega)
           rootFound headDescends origin rfl voteDescends
           (by rw [voteEpoch]; exact near rootBlock rootFound) targetFound headFound
@@ -425,6 +416,7 @@ Then the premise on stale heads gives the membership.
 For a head with a block in the current epoch, or a block at most one epoch back, it is proved.
 -/
 private theorem Execution.mem_window_of_target_or_stale {anchor : Store preset fork}
+    (before : fork < .pq)
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
@@ -447,7 +439,7 @@ private theorem Execution.mem_window_of_target_or_stale {anchor : Store preset f
     v ∈ participants := by
   by_cases atOrAfter : ∀ headBlock : BeaconBlock preset fork,
       ((e.world k).state w).blocks[head.root]? = some headBlock → first ≤ headBlock.slot
-  · exact Execution.mem_window_of_target anchored start anchorSlot minLookahead
+  · exact Execution.mem_window_of_target before anchored start anchorSlot minLookahead
       maxLookahead ring honest slotOk firstOk lastOk windowOk targetOk origin (.inr atOrAfter)
   -- The block of the head is before the start of the epoch, so it is the block of the target.
   obtain ⟨headBlock, headFound, below⟩ : ∃ headBlock : BeaconBlock preset fork,
@@ -472,7 +464,7 @@ private theorem Execution.mem_window_of_target_or_stale {anchor : Store preset f
     exact rooted.symm
   by_cases near : (computeEpochAtSlot preset slot).toNat ≤
       (computeEpochAtSlot preset headBlock.slot).toNat + 1
-  · refine Execution.mem_window_of_target anchored start anchorSlot minLookahead
+  · refine Execution.mem_window_of_target before anchored start anchorSlot minLookahead
       maxLookahead ring honest slotOk firstOk lastOk windowOk targetOk origin (.inl ?_)
     intro rootBlock found
     rw [rootIsHead, headFound, Option.some.injEq] at found
@@ -483,9 +475,12 @@ private theorem Execution.mem_window_of_target_or_stale {anchor : Store preset f
 
 /-- Honest validators hold the count that the rule makes for the target, with a margin.
 
-The count follows from a bound on the Byzantine stake. -/
-theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· ∈ J)]
-    {anchor : Store preset fork}
+The count follows from a bound on the Byzantine stake.
+
+Before PQ only, a temporary cut (workbench #2, 7514521082): the all-fork form returns once the PQ
+arm where the target block is one epoch before the vote closes. -/
+theorem Execution.honestTargetVotes_of_byzantineStakeAtMost_of_lt_pq [DecidablePred (· ∈ J)]
+    {anchor : Store preset fork} (before : fork < .pq)
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     -- The anchor's invariant and the preset's aligned maximum balances give aligned balances.
@@ -585,7 +580,7 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
       rw [targetEq]
       exact targetOk
     exact Store.mem_activeMembers.mpr
-      ⟨Execution.mem_window_of_target_or_stale anchored start anchorSlot minLookahead
+      ⟨Execution.mem_window_of_target_or_stale before anchored start anchorSlot minLookahead
         maxLookahead ring stale caller bounded headRead slotOk startOk lastOk participantsOk
         currentTarget origin,
         countedFound v (List.mem_toFinset.mp (Finset.mem_filter.mp member).1)⟩
