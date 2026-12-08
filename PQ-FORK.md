@@ -1410,3 +1410,11 @@ The controls `upgradePqValidator_lowers_exit` and `upgradePqValidator_lowers_act
 `Run.registryLifecycleTo` holds at `config.PQ_FORK_EPOCH` on every run, the upgrade included; the bound equality is proved through `upgradeDue_pq_epoch`, including several upgrades in one epoch.
 `Run.registryLifecycleTo_of_lt` gives the exact form before PQ, and an assigned epoch at or below `PQ_FORK_EPOCH` is kept exactly; with `PQ_FORK_EPOCH = FAR`, as on mainnet, every assigned epoch is kept.
 A reader that needs an epoch above `PQ_FORK_EPOCH` to stay fixed keeps its `fork < .pq` guard ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7529708868); GPT review aea8).
+
+### Retired validators keep their epochs only with a positive withdrawal delay
+
+From PQ, `exitUnseatedEntrants` writes `exit := current` and `withdrawable := current + MIN_VALIDATOR_WITHDRAWABILITY_DELAY` for an unseated entrant with exit `FAR`, with no queue.
+For such a validator to count as retired, its exit `FAR` must be at or below the current epoch, so the current epoch is `2^64 − 1`; the checked add then succeeds only with a delay of 0, and the withdrawable epoch becomes `FAR`.
+So `CapStep.retired` takes `.pq ≤ fork → 0 < MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, as its `withdrawal` and `appended` fields already guard.
+`Run.retired_validator`, `processBlock_retired_validator`, `Run.newly_slashed_initial_exited_unwithdrawable` and `Internal.newly_slashed_unwithdrawable` take the same premise.
+Mainnet's delay is 256 epochs, so no real configuration loses coverage; the counterexample needs delay 0 at epoch `2^64 − 1` ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7522257870); [review](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7529274513), GPT a5f9).
