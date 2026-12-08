@@ -96,3 +96,74 @@ Lean callers supply the fork to `SignedBeaconBlockHeader` and `ProposerSlashing`
 `OperationsGloasRun` previously bounded the number of attestations but not their signatures. It now also requires, from PQ, that `getAttestationSignatureCount body ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat`. The count includes every set aggregation bit and both lists of indices in each attester slashing. On the minimal preset, five attestations with no slashings and 129 set bits pass the eight-attestation limit but fail the 128-signature limit. With 128 set bits they pass both count checks; the operations must still succeed.
 
 `processOperationsGloas_steps` extracts the bound from a successful computation. `processOperationsGloas_eq_result` uses it to reconstruct success. Before PQ there is no signature-count check, so a pre-PQ run needs no bound on signatures. The honest operations caller needs the PQ bound alongside its attestation-count bound; header checks do not read either premise.
+
+## Review extraction: registry lifecycle, registration eligibility and the pending queue
+
+This section records the review-only extraction on `review/fradamt/pq-ordered-minimal`, based on `12175143ab9`.
+It is not a landed change, and no downstream consumer is replayed against it.
+Every control named here is a kernel check about arbitrary states or constructed records, in `review/pq-ordered-controls/Controls.lean`; none is a run reached from genesis.
+
+### Epoch records without the reserve rewards
+
+- **Declarations:** `EpochStage.Edge.records`, `EpochStage.records_other_of_mem` and `EpochTrace.records`, in `Proofs/Transition/RegistryLifecycle`.
+- **Before:** the three excluded six stages: the rewards, the registry, slashings, both pending stages and effective balances.
+- **After:** they also exclude `.reserveRewards`. The conclusion is unchanged: the validators, balances, pending consolidations, deposit carry and slot are kept.
+- **Reason:** at PQ the reserve rewards raise balances, so a stage claim that keeps the balances is false for that stage.
+- **Callers:** each caller proves a seventh `stage ≠ .reserveRewards` conjunct; `samePendingQueue` in `PendingConsolidations` does. Other external callers are not migrated.
+- **Checks:** `RegistryLifecycle` builds with `--wfail` as part of the checks below.
+- **Review:** box review approved the seventh exclusion for the five-field records; this extraction awaits review.
+
+### Registry lifecycle before PQ
+
+- **Declarations:** `registryLifecycle_processWithdrawalRequest`, `registryLifecycle_processParentExecutionPayload`, `registryLifecycle_processBlock`, `registryLifecycle_processRegistryUpdates`, `EpochStage.Edge.registryLifecycle`, `registryLifecycle_processEpoch`, `registryLifecycle_advanceSlot`, `registryLifecycle_upgradeNext`, `RegistryLifecycle.chainStep`, `Run.registryLifecycle` and `processWithdrawalRequest_epochs_unassigned`.
+- **Before:** each held at every fork.
+- **After:** each takes `fork < .pq`, of the last state for the upgrade, chain step and run forms.
+- **Reason:** `RegistryLifecycle` at `12175143ab9` does not build at 16 sites, which are these statements at PQ. Three mechanisms make them false at PQ: refill and top-up readmission overwrite a replaced validator's assigned activation, a reserve exit rewrites an assigned exit, and the upgrade clears or moves assigned epochs.
+- **Counterexample:** checked at the request level only. `initiateReserveExit_not_registryLifecycle` and `processWithdrawalRequest_not_registryLifecycle` show that a successful reserve exit, reached by a PQ full withdrawal request, breaks `RegistryLifecycle` when the old exit is finite and not the next epoch. `reserveScenario` instantiates it: at PQ epoch 10, exit = withdrawable = 14 becomes 11/11. The restriction of `registryLifecycle_processBlock` is **unvalidated**: no successful whole `processBlock` is shown.
+- **Callers:** in this extraction, `EpochStage.Edge.finiteExitLifecycle` reads the pre-PQ branch, and the queue rise wrappers read `registryLifecycle_processBlock` under `f < .pq`. About 60 sites elsewhere need migration and are not replayed.
+- **Checks:** below.
+- **Review:** review-only; not approved for integration.
+
+### Validators with an assigned exit or activation
+
+- **Declarations:** new `FiniteExitLifecycle` (with `refl`, `trans`), `RegistryLifecycle.finiteExit`, `EpochStage.Edge.finiteExitLifecycle`; new `ActivatedLifecycle` (with `refl`, `trans`), `RegistryLifecycle.activated`, `PqDeposits.activationEpoch_of_reserveExit`, `activatedLifecycle_initiateReserveExit`, `activatedLifecycle_processWithdrawalRequest`, `activatedLifecycle_processVoluntaryExitRequest`, `activatedLifecycle_processParentExecutionPayload` and `activatedLifecycle_processBlock`.
+- **Before:** none.
+- **After:** every epoch stage keeps the size and both assigned epochs of each validator whose exit is assigned; every block keeps those of each validator whose activation is assigned. Both hold at every fork.
+- **Reason:** refill and admission write activations only of validators with no exit, and the reserve exit guard admits only a validator with activation `FAR`.
+- **Callers:** `PendingConsolidations`. The both-assigned relation and its chain forms stay on the lifecycle lane for `EffectiveKept`.
+- **Checks:** below.
+- **Review:** pending.
+
+### Registration eligibility before PQ
+
+- **Declarations:** `slashValidator_registeredEligible`, `processBlock_registeredEligible`, `processRegistryUpdates_registeredEligible` and `Run.registeredEligible`, moved to the new `Proofs/Transition/RegisteredEligible`, which imports no slashing or queue proof and is re-exported by `RegisteredValidators`. New public `advanceSlot_registeredEligible` and `upgradeNext_registeredEligible`.
+- **Before:** each preservation lemma held for any fork from Heze; `Run.registeredEligible` gave `RegisteredValidatorsEligible x.state heze` for every `heze : .hegota ≤ x.fork`.
+- **After:** each lemma takes `fork < .pq`; `Run.registeredEligible` gives `∀ heze, x.fork < .pq → RegisteredValidatorsEligible x.state heze`.
+- **Counterexample:** at PQ `removeValidatorPqRegistration` is the identity, so an exit keeps the registration. Checked for single writers, as conditional arbitrary-state results under `.pq ≤ fork`, `0 < D`, a present registration of a validator with exit `FAR`, and success: `initiateValidatorExit_not_eligible`, `slashValidator_not_eligible`, `processRegistryUpdates_not_eligible` (with the ejection hypotheses: not eligible for the queue, fork-active, effective balance at most `EJECTION_BALANCE`) and `processProposerSlashing_not_eligible`. The restriction of `processBlock_registeredEligible` is **unvalidated** past the proposer-slashing operation; no successful whole block is shown. The earlier notes at `403f61eb36b` list these three helpers as unchecked.
+- **Callers:** `Run.registeredValidator` and `Run.registeredValidator_afterSlot` read a Heze run and pass `x.fork < .pq` by `decide`; `RegisteredValidators` does not build on this base yet, because `DepositCarryCore`, `SlashedFlags`, `RootLinks` and `SyncCommitteeProvenance` fail first. `PendingConsolidations` reads `Run.registeredEligible` inside its run induction.
+- **Checks:** below.
+- **Review:** the cross-family review (Astra, T-01a25311) judges all three restrictions necessary; the block restriction still lacks a checked control.
+
+### Ordered pending consolidations across PQ
+
+- **Declarations:** the definition `PendingConsolidationsOrdered`; new `PendingWithdrawOrdered`; `Run.pendingConsolidationsOrdered`, `Run.pendingConsolidation_invariant` and `PendingConsolidationsSound.processUpgrades`.
+- **Before:** `PendingConsolidationsOrdered` asked, for each unslashed source, `wd ≤ exit + D`, at every fork. The Run forms took `run`, `genesis` and `delay : 0 < D` (and `electra` for the invariant). `processUpgrades` took `holds` and `ok`.
+- **After:** the exact bound holds only under `fork < .pq`, and `PendingWithdrawOrdered` holds at every fork: in queue order an unslashed source withdraws no later than any later one, and an unslashed source withdraws no later than `earliestConsolidationEpoch + D` (natural numbers). The Run forms add `delays : .pq ≤ x.fork → D ≤ UD`. `processUpgrades` adds eligibility and `D ≤ UD ∧ 0 < UD`, both only when `forked.fork < .pq` and `.pq ≤ upgraded.fork`. The Run projections `pendingConsolidations_apart`, `_targets` and `_sources` are unchanged.
+- **Counterexample:** the upgrade maps an unslashed pending source to exit `min exit E` and withdrawable `min (E + UD) wd`. `crossing_lowerBound_fails` (D = 2, UD = 1: 12/14 to 10/11) breaks the lower bound; `crossing_strictBound_fails` (D = UD = 0: 12/12 to 10/10) breaks the strict bound; `crossing_bounds_hold` (D = 2, UD = 5) keeps both. These are role-map controls, not reached runs. The exact upper bound is also read by the epoch pass, which now uses `PendingWithdrawOrdered` instead.
+- **Callers:** `Keys.old_entry_bound` and `Reserved/Epoch.reserveCut_next_of_provenance` read the exact bound with pre-Gloas evidence. Mainnet and minimal discharge both delay premises (`mainnet_delays`, `minimal_delays`, and the corollaries `pendingConsolidationsOrdered_mainnet` and friends). `mixedQueue_ordered` checks the whole property on a constructed PQ state with an inherited and a new source. No downstream reader is replayed.
+- **Checks:** below.
+- **Review:** the cross-family review found no soundness blocker; its three fixes (eligibility only at a crossing, the activated lifecycle kept in the wrappers, a docstring) are applied.
+
+### Queue rise across a block
+
+- **Declarations:** new `ConsolidationQueueRise.appends_processBlock` and `grows_processBlock`; `ConsolidationQueueRise.appendStep_processBlock`, `riseStep_processBlock` and the definition `RiseStep`.
+- **Before:** `appendStep_processBlock (altair) (delay) (ok) : Frame s t ∧ RegistryLifecycle s t ∧ Appends s t`, and `RiseStep` was `Frame ∧ RegistryLifecycle ∧ Grows`.
+- **After:** the new producers give `Frame ∧ ActivatedLifecycle ∧ Appends` (or `Grows`) at every fork. The wrapper gives `Frame ∧ ActivatedLifecycle ∧ (f < .pq → RegistryLifecycle) ∧ Appends`, and `RiseStep` the same with `Grows`.
+- **Counterexample:** the unconditional `RegistryLifecycle` conjunct is **unvalidated** at the whole-block level; the request-level controls above are the only evidence.
+- **Callers:** `Keys` and `EffectiveRise` read the new producers on `check/fradamt/pq-ordered-callers`; they do not elaborate yet because of unrelated modules.
+- **Checks:** below.
+- **Review:** pending.
+
+### Checks for this section
+
+`lake build --wfail` passes for `Proofs.Transition.RegisteredEligible` and `Proofs.Transition.PendingConsolidations` on the extraction, `lake lean review/pq-ordered-controls/Controls.lean` passes with no warnings, and every changed or new theorem and control uses only `propext`, `Classical.choice` and `Quot.sound`.
