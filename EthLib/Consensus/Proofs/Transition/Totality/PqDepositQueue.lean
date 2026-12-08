@@ -222,12 +222,7 @@ theorem applyTopUp_total_of_input {config : Config} {state : BeaconState preset 
       (max (after.earliestConsolidationEpoch electra) first).toNat + n * k < 2 ^ 64 :=
   applyTopUp_total_of_active (R := max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
     (effectiveBalanceSum state)) pq quotient within summed idx bal funded
-    (fun total totalOk => by
-      obtain ⟨other, otherOk, _, floor⟩ := getTotalActiveBalance_exists_ok within summed
-      rw [totalOk] at otherOk
-      cases otherOk
-      rcases floor with rfl | le <;> omega)
-    allowance room book
+    (fun _ totalOk => (getTotalActiveBalance_bounds totalOk).2) allowance room book
 
 /-- Refill spends at most the sum of the selected entries' booking bounds.
 

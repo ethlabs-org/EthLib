@@ -47,8 +47,8 @@ theorem processPendingDepositsPq_total (config : Config) (checks : SignatureChec
     (fits : (getCurrentEpoch state).toNat + 1 < 2 ^ 64)
     -- The first slot of the finalized epoch must fit in 64 bits.
     (finalized : state.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
-    -- The churn quotient of consolidations must not be 0.
-    (consolidation : config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT ≠ 0)
+    -- The churn quotient of consolidations is at least 2, so a bid plus the churn fits.
+    (consolidation : 2 ≤ config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)
     -- The current epoch plus the withdrawability delay must fit in 64 bits.
     (delay : (getCurrentEpoch state).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat <
       2 ^ 64)
@@ -58,10 +58,7 @@ theorem processPendingDepositsPq_total (config : Config) (checks : SignatureChec
     (reserve : (max (state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq))
       first).toNat + preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
         (max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat /
-          (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) < 2 ^ 64)
-    -- A bid below `2^63` plus the consolidation churn of the active stake fits in 64 bits.
-    (rates : 2 ^ 63 + max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) /
-      config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat ≤ 2 ^ 64) :
+          (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) < 2 ^ 64) :
     ∃ after, processPendingDepositsAtFork config checks state (Nat.le_trans (by decide) pq) =
         .ok after ∧
       registryLoad after ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat ∧
@@ -119,7 +116,7 @@ theorem processPendingDepositsPq_total (config : Config) (checks : SignatureChec
     (depositWaits state (state.finalizedCheckpoint.epoch * preset.SLOTS_PER_EPOCH))
     (getCurrentEpoch state + 1) (state.depositBalanceToConsume electra + churn)
     matched sized scored capped (by simpa using load) funded summed consolidation delay
-    start caps (Nat.le_refl _) (by omega) rates
+    start caps (Nat.le_refl _) (by omega)
   have used := passPendingDeposits_processed_le passOk (UInt64.zero_le)
   obtain ⟨after, computed⟩ : ∃ after, processPendingDepositsAtFork config checks state electra =
       .ok after := by
@@ -154,5 +151,45 @@ theorem processPendingDepositsPq_total (config : Config) (checks : SignatureChec
     (fun _ _ _ holds => ⟨holds, rfl⟩) pqComputed ⟨matched, sized, scored, capped⟩
   exact ⟨after, computed, (processPendingDepositsAtFork_registryLoad_le computed).trans loaded,
     kept.1.1, kept.1.2.1, kept.1.2.2.1, kept.1.2.2.2, frame, kept.2⟩
+
+/-- PQ deposits applied in order raise the effective balances by at most their amounts. -/
+private theorem foldlM_applyPendingDepositPq_effectiveBalanceSum_le {config : Config}
+    {checks : SignatureChecks} {pq : .pq ≤ fork} :
+    ∀ {deposits : List PendingDeposit} {s t : BeaconState preset fork},
+      deposits.foldlM (fun s => applyPendingDepositPq config checks s pq) s = .ok t →
+      BalancesMatch s → ParticipationMatches s → InactivityScoresMatch s →
+      EffectiveBalancesCapped s →
+      effectiveBalanceSum t ≤ effectiveBalanceSum s + (deposits.map (·.amount.toNat)).sum
+  | [], _, _, computed, _, _, _, _ => by cases computed; simp
+  | d :: rest, s, t, computed, matched, sized, scored, capped => by
+    rw [List.foldlM_cons] at computed
+    obtain ⟨middle, step, folded⟩ := bind_ok_iff.mp computed
+    obtain ⟨m, p, i, c, -, -, -, raised, -, -⟩ :=
+      applyPendingDepositPq_prefix_fields step matched sized scored capped
+    have later := foldlM_applyPendingDepositPq_effectiveBalanceSum_le folded m p i c
+    simp only [List.map_cons, List.sum_cons]
+    omega
+
+/-- From PQ, the pending deposits never raise the effective balances plus the queue. -/
+theorem processPendingDepositsPq_effectiveSupply_le {config : Config} {checks : SignatureChecks}
+    {state after : BeaconState preset fork} {electra : .pectra ≤ fork} (pq : .pq ≤ fork)
+    (computed : processPendingDepositsAtFork config checks state electra = .ok after)
+    (matched : BalancesMatch state) (sized : ParticipationMatches state)
+    (scored : InactivityScoresMatch state) (capped : EffectiveBalancesCapped state) :
+    effectiveBalanceSum after + pendingDepositSum after ≤
+      effectiveBalanceSum state + pendingDepositSum state := by
+  unfold processPendingDepositsAtFork at computed
+  simp only [pq, ↓reduceDIte] at computed
+  obtain ⟨run, rfl⟩ := processPendingDeposits_applied computed
+  have raised := foldlM_applyPendingDepositPq_effectiveBalanceSum_le run.applies matched sized
+    scored capped
+  have amounts := (run.perm.map (·.amount.toNat)).sum_nat
+  change effectiveBalanceSum run.next + pendingDepositSum { run.next with
+    pendingDeposits := fun _ => run.pending, depositBalanceToConsume := fun _ => run.carried } ≤ _
+  unfold pendingDepositSum
+  simp only [electra, ↓reduceDIte]
+  rw [run.split, run.pushed]
+  simp only [pendingAmount, List.map_append, List.sum_append_nat] at amounts raised ⊢
+  omega
 
 end EthLib.Consensus
