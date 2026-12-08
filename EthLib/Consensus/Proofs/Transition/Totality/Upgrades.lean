@@ -355,8 +355,8 @@ theorem upgradeToAltair_exists_ok {pre : BeaconState preset .phase0}
   obtain ⟨keys, few, ends⟩ := drawable
   obtain ⟨committee, drawn⟩ := getNextSyncCommittee_ok
     (state := { carried with previousEpochParticipation := fun _ => participation })
-    epochRoom lookahead keys few (SyncDrawEnds.of_eq (state := pre) rfl rfl (by decide) ends)
-    members
+    epochRoom lookahead keys few
+    (SyncDrawEnds.of_eq (state := pre) rfl rfl (by decide) (by decide) ends) members
   have start : (pre.previousEpochAttestations (by decide)).data.toList.foldlM
       (fun state attestation => translateAttestation state (by decide) attestation)
         (carryFields config .altair pre (by decide) (by decide)) =
