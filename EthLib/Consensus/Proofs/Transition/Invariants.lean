@@ -2915,6 +2915,31 @@ theorem attesterRecords_processBlock {block : BeaconBlock preset fork}
   exact tail.trans (rest.trans (attested.trans (slashed.trans (proposed.trans
     (attesterRecords_operationsInput started)))))
 
+/-- A deposit keeps the attester records. -/
+theorem attesterRecords_processDeposit {before : fork < .hegota} {deposit : Deposit}
+    (computed : processDeposit config checks before state deposit = .ok after) :
+    after.attesterRecords = state.attesterRecords :=
+  records_processDeposit computed
+
+/-- A voluntary exit keeps the attester records. -/
+theorem attesterRecords_processVoluntaryExit {signed : SignedVoluntaryExit}
+    (computed : processVoluntaryExit config checks state signed = .ok after) :
+    after.attesterRecords = state.attesterRecords :=
+  records_processVoluntaryExit computed
+
+/-- A change of credentials keeps the attester records. -/
+theorem attesterRecords_processBlsToExecutionChange {signed : SignedBLSToExecutionChange}
+    (computed : processBlsToExecutionChange config checks state signed = .ok after) :
+    after.attesterRecords = state.attesterRecords :=
+  records_processBlsToExecutionChange computed
+
+/-- Before Gloas the execution requests of a block keep the attester records. -/
+theorem attesterRecords_processExecutionRequests {body : BeaconBlockBody preset fork}
+    {electra : .pectra ≤ fork ∧ fork < .glamsterdam}
+    (computed : processExecutionRequests config state body electra = .ok after) :
+    after.attesterRecords = state.attesterRecords :=
+  records_processExecutionRequests computed
+
 /-- The execution payload of a block keeps the marks. -/
 theorem marksKept_processBlockExecution {body : BeaconBlockBody preset fork}
     {bellatrix : .bellatrix ≤ fork}
