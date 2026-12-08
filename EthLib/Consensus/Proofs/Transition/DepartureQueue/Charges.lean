@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 public import EthLib.Consensus.Proofs.Churn
 public import EthLib.Consensus.Proofs.Transition.EffectiveKept
+public import EthLib.Consensus.Proofs.Transition.PqUnqueuedExit
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.Committees
 import Batteries.Data.UInt
@@ -178,18 +179,10 @@ private theorem exitsAssigned_upgradeToPq {pre : BeaconState preset .hegota}
   rw [assignedAt, atIndex]
   split_ifs <;> first | exact assigned | exact lowered
 
-/-! ## Exits outside the queue, from PQ -/
+/-! ## Exits outside the queue, from PQ
 
-/-- Scratch stub of the shared `PqUnqueuedExit` (workbench#2 7507041001, 7507427952), which
-`ActiveKept` or a module below it will define.
-
-Delete it when that module defines the predicate.
-
-A reserve exit leaves the activation unassigned and sets the withdrawable epoch to the exit. The
-upgrade to PQ lowers an exit to the fork epoch. -/
-def PqUnqueuedExit (config : Config) (v : Validator) : Prop :=
-  (v.activationEpoch = FAR_FUTURE_EPOCH ∧ v.withdrawableEpoch = v.exitEpoch) ∨
-    v.exitEpoch = config.PQ_FORK_EPOCH
+The exception `PqUnqueuedExit` is shared with the other readers of these exits.
+-/
 
 /-- A record keeps its exit, and keeps an unassigned activation with its withdrawable epoch. -/
 private structure FieldsKept (v w : Validator) : Prop where
@@ -204,7 +197,8 @@ private theorem FieldsKept.trans {u v w : Validator} (one : FieldsKept u v)
     obtain ⟨far'', wd'⟩ := two.unscheduled far'
     exact ⟨far'', wd'.trans wd⟩⟩
 
-private theorem PqUnqueuedExit.of_kept {v w : Validator} (held : PqUnqueuedExit config v)
+private theorem _root_.EthLib.Consensus.PqUnqueuedExit.of_kept {v w : Validator}
+    (held : PqUnqueuedExit config v)
     (kept : FieldsKept v w) : PqUnqueuedExit config w := by
   rcases held with ⟨far, wd⟩ | fork
   · obtain ⟨far', wd'⟩ := kept.unscheduled far
