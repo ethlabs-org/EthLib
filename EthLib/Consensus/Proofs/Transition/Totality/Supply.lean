@@ -142,7 +142,7 @@ theorem processEffectiveBalanceUpdates_effectiveBalanceSum_le (matched : Balance
   have owned := Array.getElem?_eq_getElem (xs := state.balances.data)
     (by rw [matched]; exact inside)
   obtain ⟨effectiveBalance, updated, scalar⟩ :=
-    processEffectiveBalanceUpdates_effectiveBalance_eq computed found owned
+    processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap computed found owned
   rw [updated, owned]
   exact updatedEffectiveBalance_mul_le (aligned _ (Array.getElem_mem _)) scalar
 
