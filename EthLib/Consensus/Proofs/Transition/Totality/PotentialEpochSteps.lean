@@ -20,7 +20,9 @@ It is the pending deposits and the shares of the validators.
 
 The rewards raise it by at most their sum, since a share rises by at most the rise of its balance.
 
-The other steps after the rewards do not raise it.
+From PQ, the reserve rewards raise it by at most the rise of the balances that they credit.
+
+The other steps after the reserve rewards do not raise it.
 -/
 
 @[expose] public section
@@ -437,15 +439,40 @@ theorem EpochShape.head {current : Epoch} {a b : BeaconState preset fork}
     exact ⟨shape.consolidations, shape.matched, shape.epoch⟩
   exact (kept.of_edge (action_cases.mp scoredOk) nofun).of_edge (action_cases.mp rewardedOk) nofun
 
-/-- A stage after the rewards does not raise the rest of the supply potential.
+/-- From PQ, the reserve rewards raise the rest of the supply potential by at most the rise of the
+balances.
+
+Each credit raises one balance, and a share rises by at most the rise of its balance.
+
+Before PQ the stage keeps the state. -/
+theorem sharedPotential_reserveRewards {a b : BeaconState preset fork} {epoch : Nat}
+    (edge : Edge config checks .reserveRewards a b) :
+    sharedPotential b epoch + balanceSum a ≤ sharedPotential a epoch + balanceSum b := by
+  simp only [Edge] at edge
+  split at edge
+  · refine processReserveRewards_rel
+      (fun s t => sharedPotential t epoch + balanceSum s ≤ sharedPotential s epoch + balanceSum t)
+      (fun _ => Nat.le_refl _) (fun one two => by omega) (fun raised => ?_) edge
+    obtain ⟨_, slashings, pending, bound⟩ := increaseBalance_potential raised epoch
+    have credited := balanceSum_increaseBalance raised
+    rw [supplyPotential_eq_shared, supplyPotential_eq_shared] at bound
+    -- A credit keeps the slashed balances.
+    have same : slashedBalanceSum _ = slashedBalanceSum _ := by
+      unfold slashedBalanceSum
+      rw [slashings]
+    omega
+  · subst edge
+    exact Nat.le_refl _
+
+/-- A stage after the reserve rewards does not raise the rest of the supply potential.
 
 The epoch must be at least the next one. -/
 theorem sharedPotential_edge {current : Epoch} {epoch : Nat} {stage : EpochStage}
-    {a b : BeaconState preset fork} (member : stage ∈ stagesAfter .rewards)
+    {a b : BeaconState preset fork} (member : stage ∈ stagesAfter .reserveRewards)
     (shape : EpochShape config current a) (late : current.toNat + 1 ≤ epoch)
     (edge : Edge config checks stage a b) : sharedPotential b epoch ≤ sharedPotential a epoch := by
   cases stage
-  case justification | inactivity | rewards => exact absurd member (by decide)
+  case justification | inactivity | rewards | reserveRewards => exact absurd member (by decide)
   case registry => exact sharedPotential_processRegistryUpdates edge
   case slashings => exact sharedPotential_processSlashings edge
   case pendingDeposits =>
@@ -487,12 +514,12 @@ theorem sharedPotential_edge {current : Epoch} {epoch : Nat} {stage : EpochStage
       (action_cases.mpr edge)
     exact Nat.le_of_eq (readsSupply_shared epoch records.1 records.2.1 load.2)
 
-/-- The stages after the rewards do not raise the rest of the supply potential.
+/-- The stages after the reserve rewards do not raise the rest of the supply potential.
 
 The epoch must be at least the next one. -/
 theorem sharedPotential_tail {current : Epoch} {epoch : Nat} {a b : BeaconState preset fork}
     (shape : EpochShape config current a) (late : current.toNat + 1 ≤ epoch)
-    (trace : EpochTrace (action config checks) (stagesAfter .rewards) a b) :
+    (trace : EpochTrace (action config checks) (stagesAfter .reserveRewards) a b) :
     sharedPotential b epoch ≤ sharedPotential a epoch := by
   have carried := trace.transport (fun s t => EpochShape config current s →
       EpochShape config current t ∧ sharedPotential t epoch ≤ sharedPotential s epoch)
