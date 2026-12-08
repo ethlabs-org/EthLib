@@ -119,9 +119,7 @@ private theorem pendingDepositsStage_total {config : Config} {checks : Signature
       (max (s.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first).toNat +
         preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
           (max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat /
-            (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) < 2 ^ 64)
-    -- From PQ, the churn quotient of consolidations is at least 2.
-    (consolidation : .pq ≤ fork → 2 ≤ config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT) :
+            (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) < 2 ^ 64) :
     ∃ deposited, action config checks .pendingDeposits s = .ok deposited ∧
       registryLoad deposited ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat ∧
       BalancesMatch deposited ∧ ParticipationMatches deposited ∧
@@ -146,7 +144,15 @@ private theorem pendingDepositsStage_total {config : Config} {checks : Signature
     obtain ⟨deposited, ok, loaded', matched', sized', scored', capped', frame, consolidations⟩ :=
       processPendingDepositsPq_total config checks s pq configPositive.churnGloas loaded matched
         sized scored capped (by omega) (by omega) churned fits finalized
-        (consolidation pq) (by omega) start (reserve pq first start)
+        configPositive.consolidationChurn (by omega) start (reserve pq first start)
+        (by
+          -- The churn of the active stake is at most the increment plus the effective balances.
+          have quotient := Nat.div_le_self (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+            (effectiveBalanceSum s)) config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat
+          have larger := max_le (Nat.le_add_right preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+            (effectiveBalanceSum s)) (Nat.le_add_left (effectiveBalanceSum s)
+            preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+          omega)
     exact ⟨deposited, action_cases.mpr (by simp only [Edge, electra, ↓reduceDIte]; exact ok),
       loaded', matched', sized', scored', capped', frame, congrFun consolidations electra,
       fun old => processPendingDepositsPq_effectiveBalance_lt pq ok old (by omega),
@@ -205,8 +211,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     -- From PQ the reserve rewards divide by a positive quotient.
     --
     -- The consolidation cursor leaves room for the bookings of the refill and the deposits.
-    (pqInputs : ∀ pq : .pq ≤ fork, config.RESERVE_REWARD_QUOTIENT ≠ 0 ∧
-      2 ≤ config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT ∧ ∀ first,
+    (pqInputs : ∀ pq : .pq ≤ fork, config.RESERVE_REWARD_QUOTIENT ≠ 0 ∧ ∀ first,
       computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first →
       (max (state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first).toNat +
         effectiveBalanceSum state / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) +
@@ -523,7 +528,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
           computeActivationExitEpoch_ok_iff.mpr ⟨by omega, by
             change (_ % 2 ^ 64) = _
             exact Nat.mod_eq_of_lt (by omega)⟩⟩
-      have headroom := (pqInputs pq).2.2 firstEpoch start
+      have headroom := (pqInputs pq).2 firstEpoch start
       obtain ⟨registered, ok, slot, balances, effective, residual⟩ :=
         processRegistryUpdates_total_of_pq reserved pq configPositive.churnGloas
           configPositive.consolidationChurn withinReserved
@@ -683,7 +688,6 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     (fun pq firstEpoch start => by
       rw [cursor6]
       exact residual4 pq firstEpoch (by rw [currentEpoch6] at start; exact start))
-    (fun pq => (pqInputs pq).2.1)
   have effective7 := effective7 (by rw [validators6]; exact below4)
   have supply7 := supply_le_of_action (by simp) depositedAction
   have size7 := frame7.registryGrows
@@ -1213,8 +1217,6 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
         PtcDrawsEnd moved (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1))
     -- The reserve rewards divide by a positive quotient.
     (reserveQuotient : config.RESERVE_REWARD_QUOTIENT ≠ 0)
-    -- The churn quotient of consolidations is at least 2, so a deposit bid plus the churn fits.
-    (consolidationQuotient : 2 ≤ config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)
     -- The consolidation cursor leaves room for the bookings of this epoch.
     --
     -- They are the refill of the open seats and one booking of the larger cap per deposit read.
@@ -1230,7 +1232,7 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
     ∃ after, processEpoch config checks state = .ok after := by
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
   apply processEpoch_total_core electra
-    (fun _ => ⟨reserveQuotient, consolidationQuotient, headroom⟩) (active := active)
+    (fun _ => ⟨reserveQuotient, headroom⟩) (active := active)
     (weighed := weighed) (supply := supply)
     (keys := fun before => absurd pq (Nat.not_le_of_lt before))
     (syncEnds := fun before => absurd pq (Nat.not_le_of_lt before))

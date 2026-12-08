@@ -47,8 +47,8 @@ theorem processPendingDepositsPq_total (config : Config) (checks : SignatureChec
     (fits : (getCurrentEpoch state).toNat + 1 < 2 ^ 64)
     -- The first slot of the finalized epoch must fit in 64 bits.
     (finalized : state.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
-    -- The churn quotient of consolidations is at least 2, so a bid plus the churn fits.
-    (consolidation : 2 ≤ config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)
+    -- The churn quotient of consolidations must not be 0.
+    (consolidation : config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT ≠ 0)
     -- The current epoch plus the withdrawability delay must fit in 64 bits.
     (delay : (getCurrentEpoch state).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat <
       2 ^ 64)
@@ -58,7 +58,10 @@ theorem processPendingDepositsPq_total (config : Config) (checks : SignatureChec
     (reserve : (max (state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq))
       first).toNat + preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
         (max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat /
-          (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) < 2 ^ 64) :
+          (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) < 2 ^ 64)
+    -- A bid below `2^63` plus the consolidation churn of the active stake fits in 64 bits.
+    (rates : 2 ^ 63 + max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) /
+      config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat ≤ 2 ^ 64) :
     ∃ after, processPendingDepositsAtFork config checks state (Nat.le_trans (by decide) pq) =
         .ok after ∧
       registryLoad after ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat ∧
@@ -116,7 +119,7 @@ theorem processPendingDepositsPq_total (config : Config) (checks : SignatureChec
     (depositWaits state (state.finalizedCheckpoint.epoch * preset.SLOTS_PER_EPOCH))
     (getCurrentEpoch state + 1) (state.depositBalanceToConsume electra + churn)
     matched sized scored capped (by simpa using load) funded summed consolidation delay
-    start caps (Nat.le_refl _) (by omega)
+    start caps (Nat.le_refl _) (by omega) rates
   have used := passPendingDeposits_processed_le passOk (UInt64.zero_le)
   obtain ⟨after, computed⟩ : ∃ after, processPendingDepositsAtFork config checks state electra =
       .ok after := by
