@@ -125,7 +125,7 @@ private theorem replayRewards_grew {f : Fork} {p q : BalanceReplay preset f}
         (replayDeltas_grew (by decide) lastOk)
 
 /-- Each stage of an epoch before the pending deposits keeps the registry. -/
-private theorem replay_stage {f : Fork} {k : EpochStage}
+private theorem replay_stage {f : Fork} {k : EpochStage} (beforePq : f < .pq)
     (member : k ∈ [EpochStage.justification, .inactivity, .rewards, .registry, .slashings,
       .eth1Reset]) {p q : BalanceReplay preset f}
     (ok : epochReplayAction (config := config) (checks := checks) k p = .ok q) : Grew p q := by
@@ -136,7 +136,7 @@ private theorem replay_stage {f : Fork} {k : EpochStage}
     congrArg Array.size (congrArg (·.data) (e.validators_eq other))
   have ofEdge (edge : EpochStage.Edge config checks k p.1 q.1) (same : q.2 = p.2)
       (size : q.1.validators.data.size = p.1.validators.data.size) : Grew p q :=
-    ⟨edge.registryKept, edge.slot_eq, size, fun e member => .inl (same ▸ member)⟩
+    ⟨edge.registryKept beforePq, edge.slot_eq, size, fun e member => .inl (same ▸ member)⟩
   simp only [List.mem_cons, List.not_mem_nil, or_false] at member
   rcases member with rfl | rfl | rfl | rfl | rfl | rfl
   · simp only [epochReplayAction] at ok
@@ -162,7 +162,8 @@ private theorem replay_stage {f : Fork} {k : EpochStage}
   · simp only [epochReplayAction] at ok
     obtain ⟨_, _, _, action, events⟩ := recordBalance_single ok
     have edge : EpochStage.Edge config checks .slashings p.1 q.1 := action
-    exact ⟨edge.registryKept, edge.slot_eq, sizeOf edge ⟨nofun, nofun, nofun, fun _ => nofun⟩,
+    exact ⟨edge.registryKept beforePq, edge.slot_eq,
+      sizeOf edge ⟨nofun, nofun, nofun, fun _ => nofun⟩,
       fun e member => by
         rcases PinDrift.Internal.mem_or_source_of_append events rfl member with old | new
         · exact .inl old
@@ -240,7 +241,9 @@ theorem Step.deposit_input {u w : ForkedBeaconState preset}
     .eth1Reset] ++ [.pendingDeposits, .pendingConsolidations]) _ _ at trace
   obtain ⟨six, head, rest⟩ := EpochTrace.append_iff.mp trace
   have grew : Grew (cached, []) six := head.transport (fun p q => Grew p q) Grew.refl Grew.trans
-    (fun _ member _ _ computed => replay_stage member computed)
+    (fun _ member _ _ computed => replay_stage
+      (Nat.lt_trans (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le early) (by decide))
+      member computed)
   cases rest with
   | cons first rest =>
     cases rest with
@@ -317,6 +320,7 @@ theorem Run.events_kept {x y : ForkedBeaconState preset} (holds : Invariant x.st
   -- The steps of the run before the slot keep the registry.
   have run : RegistryKept x.state u.state :=
     Run.registryKept holds pre
+      (Nat.lt_trans (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le early) (by decide))
   -- A slot step records a deposit event only for the pending deposits of its epoch pass.
   --
   -- So the event starts at the input of that pass.
