@@ -2,14 +2,14 @@ module
 
 public import EthLib.Consensus.Proofs.Frames
 public import EthLib.Consensus.Proofs.Transition.PqRegistrations
-import EthLib.Consensus.Proofs.Transition.PqDeposits
+import EthLib.Consensus.Proofs.Transition.PqReserveExit
 
 /-!
 # Proofs: the exit requests of PQ
 
 From PQ, an exit request of a parent payload writes at most the fields of the registry.
 
-It sits apart from the registration requests, so their proofs need not import the PQ deposits.
+It sits apart from the registration requests, so their proofs need not import the fast exit.
 -/
 
 @[expose] public section
