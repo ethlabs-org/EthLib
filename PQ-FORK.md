@@ -968,6 +968,12 @@ Independent GPT review pending.
 `RunBounded` stays at every fork.
 Before PQ, `reserveIssuanceAt_of_lt_pq` discharges the reserve term; at PQ the arm stays open until the run charge is proved.
 The run charge tracks departing reserve stake, not a count of departures times a maximum balance.
+On mainnet it is about 832,603 ETH per year for the steady curve term at 35.2M ETH active, about 1.7M ETH at the budget 2^57 Gwei.
+It adds 0.0017 ETH per ETH of departing reserve stake and 166 ETH of rounding per year ([lane B, `5f4b4df48`](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507144166)).
+The steady term matches the existing issuance bound, 54/64 of about 166 · sqrt(35.2M) ≈ 986,000 ETH; the rejected uniform charge was about 2e10 ETH per year.
+Over two weeks the steady term is about 32,000 ETH, under 0.1% of active stake.
+The epoch rewards and the reserve term each count the curve, so the charge is up to twice the joint issuance; this factor is accepted looseness.
+Lifting `processBlock_reachedExitsKept` to runs and bounding the ghost total are open.
 The consolidation charge `epochConsolidationCharge` gives about a 4-month mainnet horizon; a churn-based charge is requested.
 `Run.assignedProposers` and `Run.lookaheadActive` read `Run.earliestConsolidationEpoch_ne_far` at PQ, with no cursor premise.
 [Ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507072996).
