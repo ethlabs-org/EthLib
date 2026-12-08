@@ -176,6 +176,16 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     --
     -- Before PQ it is zero.
     (reserveFree : .pq ≤ fork → preset.reserveIssuanceAt config state = 0)
+    -- From PQ the refill and the deposits book consolidation churn, at most the charge of an
+    -- epoch for the budget.
+    --
+    -- So the consolidation cursor plus that charge must be at most the next exit ceiling.
+    --
+    -- The run charge of the consolidation queue gives it. Before PQ the queue end stays.
+    (consolidationRoom : ∀ pq : .pq ≤ fork,
+      consolidationCursor (Nat.le_trans (by decide) pq) state +
+          epochConsolidationChargeAt preset config budget ≤
+        start.ceilingAt preset budget (elapsed + 1))
     -- The current epoch plus one plus the seed lookahead must be at most the exit ceiling.
     (first : (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
       start.ceilingAt preset budget elapsed)
@@ -265,10 +275,16 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     have := processEpoch_scoreBound altair (holds.scores altair) computed score member
     rw [Nat.mul_add, Nat.mul_one]
     omega
-  · -- No step of an epoch moves the end of the consolidation queue.
-    rw [processEpoch_earliestConsolidationEpoch computed, ceilingStep]
-    have := holds.consolidations electra
-    omega
+  · by_cases pq : .pq ≤ fork
+    · -- From PQ the epoch moves the queue end by at most the charge of an epoch.
+      have charged := (processEpoch_consolidation_chargedAt electra budgetLe computed).2
+      have room := consolidationRoom pq
+      unfold consolidationCursor at room
+      omega
+    · -- Before PQ no step of an epoch moves the end of the consolidation queue.
+      rw [processEpoch_earliestConsolidationEpoch (Nat.lt_of_not_le pq) computed, ceilingStep]
+      have := holds.consolidations electra
+      omega
   · have := holds.roots
     omega
   · intro capella

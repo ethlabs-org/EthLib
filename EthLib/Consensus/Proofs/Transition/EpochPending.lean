@@ -30,11 +30,12 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 
 /-- A pass that starts within the churn available credits no more than that churn inside it. -/
 theorem passPendingDeposits_processed_le {stop : PendingDeposit → Bool} {nextEpoch : Epoch}
-    {available : Gwei} :
+    {available : Gwei} {applyOne : BeaconState preset fork → PendingDeposit →
+      Except TransitionError (BeaconState preset fork)} :
     ∀ {deposits : List PendingDeposit} {state : BeaconState preset fork} {processed : Gwei}
       {count : Nat} {postponed : Array PendingDeposit} {pass},
       passPendingDeposits config checks stop nextEpoch available state processed count postponed
-        deposits = .ok pass →
+        deposits applyOne = .ok pass →
       processed ≤ available → pass.1.processed ≤ available
   | [], _, _, _, _, _, computed, within => by
     simp only [passPendingDeposits, pure, Except.pure, Except.ok.injEq] at computed
