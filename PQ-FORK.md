@@ -182,3 +182,18 @@ The controls in `review/pq-ordered-controls/Controls.lean` and `BlockControl.lea
 ### Checks for this section
 
 `lake build --wfail` passes for `Proofs.Transition.RegisteredEligible` and `Proofs.Transition.PendingConsolidations` on the extraction, `lake lean` passes with no warnings on `Controls.lean` and `BlockControl.lean`, and every changed or new theorem and control uses only `propext`, `Classical.choice` and `Quot.sound`.
+
+## Sync committee provenance at PQ
+
+- **Declarations:** `processOperations_currentSyncCommittee`, `processOperations_syncCommittee_activation_assigned`, `processBlockExecution_currentSyncCommittee`, `processParentExecutionPayload_currentSyncCommittee`, `processBlock_currentSyncCommittee`, `Run.syncCommittee_activation_bounded`, `Run.syncCommittee_activation_assigned`, `Run.syncCommittee_keys`, `Run.currentSyncCommittee_eq_of_same_period` and `Run.currentSyncCommittee_eq_nextSyncCommittee_of_next_period`, in `Proofs/Transition/SyncCommitteeProvenance`.
+- **Before:** each took `.altair ≤ fork`, or `.altair ≤ x.fork` and `.altair ≤ y.fork` for a run.
+- **After:** each takes the guard of the sync committee fields, `.altair ≤ fork ∧ fork < .pq`, for every state it reads; the conclusions are unchanged.
+- **Reason:** the sync committee fields exist only from Altair to before PQ, so the old statements no longer type-check.
+  Kernel-checked controls: the guard holds at Altair and Heze and has no proof at PQ; every lookup on a PQ state refuses with code 400; at Heze the epoch of the state selects the current committee.
+- **Callers:** `SyncCommitteesReachable:34` passes the narrowed guard, and `syncCommitteesResponse_error_code_of_run` keeps its statement.
+  Readers to migrate are in `EffectiveKept`, `ValidatorStep`, `HonestBlock`, `BranchLedger`, `EpochReads` and the fast-confirmation `PinDriftBound` files.
+- **Checks:** on `d7fc7e88c`, `lake build --wfail` passes for both modules with their real imports.
+  `lake exe check-decls` on both reports 0 findings.
+  `#print axioms` gives only `propext`, `Classical.choice` and `Quot.sound` for each public theorem.
+  The proofs read the lifecycle of the registry only before PQ; from PQ the guard has no proof.
+- **Review:** pending an independent review.
