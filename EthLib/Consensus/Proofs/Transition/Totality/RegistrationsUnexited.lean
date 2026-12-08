@@ -378,6 +378,95 @@ theorem kept_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     exact .of_eq
   exact settledStep.kept.trans ((kept_processParentRequests ran).trans (Frame.kept .of_eq))
 
+/-! ## Blocks -/
+
+private theorem kept_slashValidator {slashedIndex : ValidatorIndex}
+    {whistleblowerIndex : Option ValidatorIndex}
+    (computed : slashValidator config state slashedIndex whistleblowerIndex = .ok after) :
+    Kept state after := by
+  obtain ⟨run, done⟩ := slashValidator_ok computed
+  refine (kept_initiateValidatorExit run.exitedOk).trans <|
+    (Frame.kept <| (Frame.setValidator
+      (new := { run.validator with slashed := true, withdrawableEpoch := _ })
+      run.validatorOk run.markedOk rfl).trans <|
+    (Frame.of_eq :
+      Frame run.marked { run.marked with slashings := run.slashings }).trans <|
+    (Frame.decreaseBalance run.loweredOk).trans <|
+    (Frame.increaseBalance run.raisedOk).trans <|
+    (Frame.increaseBalance run.lastOk).trans ?_)
+  rw [done, run.result_writes]
+  exact .refl _
+
+private theorem kept_processAttestation {attestation : Attestation preset fork}
+    {parentSlot : Slot}
+    (computed : processAttestation config checks state parentSlot attestation = .ok after) :
+    Kept state after := by
+  by_cases altair : Fork.altair ≤ fork
+  · rw [processAttestation_of_altair altair] at computed
+    obtain ⟨_, _, _, raised, raisedOk, written⟩ := processAttestationAltair_writes computed
+    obtain ⟨_, set⟩ := increaseBalance_ok raisedOk
+    obtain ⟨_, rfl⟩ := setBalance_ok set
+    rw [written]
+    unfold setEpochParticipation
+    split <;> exact Frame.kept .of_eq
+  · exact .of_lt_hegota (Nat.lt_of_lt_of_le (Nat.lt_of_not_le altair) (by decide))
+
+private theorem kept_processBlockExecution {body : BeaconBlockBody preset fork}
+    {bellatrix : .bellatrix ≤ fork} {engine : ExecutionEngine preset fork}
+    (computed : processBlockExecution config checks engine state body bellatrix = .ok after) :
+    Kept state after :=
+  Frame.kept <| processBlockExecution_of_writes Frame (Frame.refl _) (fun one two => one.trans two)
+    (fun withdrawn => processWithdrawals_of Frame (Frame.refl _)
+      (fun _ applied => applyExpectedWithdrawals_of_updates Frame Frame.refl
+        (fun one two => one.trans two)
+        (fun ok => by
+          obtain ⟨_, ⟨_, _, rfl⟩ | ⟨-, lowered⟩⟩ := applyWithdrawal_cases ok
+          · exact .of_eq
+          · exact .decreaseBalance lowered)
+        (fun _ _ => .of_eq) (fun _ _ _ => .of_eq) (fun _ _ _ _ => .of_eq) (fun _ _ => .of_eq)
+        (fun _ _ => .of_eq) (fun s electra count => by
+          unfold updatePendingPartialWithdrawals
+          exact .of_eq) applied) withdrawn)
+    (fun _ _ => .of_eq) computed
+
+/-- The laws of the block operations, for the invariant. -/
+theorem keptBlockLaws : BlockOperationLaws config checks (@Kept preset fork) where
+  refl := Kept.refl
+  trans := fun one two => one.trans two
+  proposerSlashing computed := kept_slashValidator (slashValidator_of_processProposerSlashing computed)
+  attesterSlashing computed :=
+    foldlM_slashIfSlashable_rel Kept Kept.refl .trans
+      (fun _ _ slashed => kept_slashValidator slashed)
+      (foldlM_slashIfSlashable_of_processAttesterSlashing computed)
+  attestation := kept_processAttestation
+  deposit {_ _ before} := fun _ => .of_lt_hegota before
+  initiateValidatorExit := kept_initiateValidatorExit
+  setValidatorAt found set _ written := by
+    subst written
+    exact (Frame.setValidatorAt found set rfl).kept
+  executionRequests {_ _ _ electra} _ :=
+    .of_lt_hegota (Nat.lt_trans electra.2 (by decide))
+
+/-- A block keeps the invariant. -/
+theorem kept_processBlock {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state block = .ok after) : Kept state after :=
+  keptBlockLaws.processBlock
+    (fun started => BlockInputLaws.walk
+      { refl := Kept.refl
+        trans := fun one two => one.trans two
+        parentPayload := kept_processParentExecutionPayload
+        header := fun ok => by
+          obtain ⟨_, _, rfl⟩ := processBlockHeader_eq ok
+          exact Frame.kept .of_eq
+        execution := kept_processBlockExecution
+        randao := fun ok => by
+          obtain ⟨_, rfl⟩ := processRandao_eq ok
+          exact Frame.kept .of_eq
+        eth1 := fun {_ _ before} => fun _ => .of_lt_hegota before } started)
+    (fun ok => by
+      obtain ⟨_, rfl⟩ := processSyncAggregate_eq ok
+      exact Frame.kept .of_eq) computed
+
 end RegistrationsUnexited
 
 end EthLib.Consensus
