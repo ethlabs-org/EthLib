@@ -90,6 +90,45 @@ theorem BuilderDebtCovered.upgradeToHeze {pre : BeaconState preset .glamsterdam}
   · exact holds.parentFresh p (position ▸ found)
   · exact holds.laterEmpty k fun parent found => later parent (position ▸ found)
 
+/-- The upgrade to PQ keeps each builder's debt covered.
+
+It keeps every field that the invariant reads, and the latest bid keeps its builder and value. -/
+theorem BuilderDebtCovered.upgradeToPq {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (holds : BuilderDebtCovered pre (by decide))
+    (computed : upgradeToPq config pre = .ok post) : BuilderDebtCovered post (by decide) := by
+  obtain ⟨slot, header, builders, payments, withdrawals, bid⟩ :=
+    upgradeToPq_builderFields computed
+  have position : parentPaymentPosition post = parentPaymentPosition pre := by
+    simp only [parentPaymentPosition, slotPaymentPosition, getCurrentEpoch, getPreviousEpoch,
+      slot, header]
+    rfl
+  have paymentEq : ∀ p, paymentAt post (by decide) p = paymentAt pre (by decide) p := fun _ => by
+    simp only [paymentAt, payments]
+  have total : ∀ index, pendingBuilderTotal post (by decide) index =
+      pendingBuilderTotal pre (by decide) index := fun _ => by
+    simp only [pendingBuilderTotal, payments, withdrawals]
+  have late : ∀ index, lateBidValue post (by decide) index =
+      lateBidValue pre (by decide) index := fun _ => by
+    simp only [lateBidValue, latePaymentOpen, position, paymentEq, bid]
+    rfl
+  have balance : ∀ index, builderBalance post (by decide) index =
+      builderBalance pre (by decide) index := fun _ => by
+    simp only [builderBalance, builders]
+  have withdrawal : latestBidWithdrawal post (by decide) = latestBidWithdrawal pre (by decide) := by
+    simp only [latestBidWithdrawal, bid]
+    rfl
+  refine ⟨fun index => ?_, fun index builder found exited => ?_, fun p found => ?_,
+    fun k later => ?_⟩
+  · rw [total, late, balance]
+    exact holds.covered index
+  · rw [total, late]
+    rw [builders] at found
+    exact holds.exitedClear index builder found exited
+  · rw [paymentEq, withdrawal]
+    exact holds.parentFresh p (position ▸ found)
+  · rw [paymentEq]
+    exact holds.laterEmpty k fun parent found => later parent (position ▸ found)
+
 /-! ## Blocks -/
 
 /-- The payment and the requests of a full parent up to the builder exits never shrink the
