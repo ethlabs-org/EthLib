@@ -1050,7 +1050,14 @@ The independent GPT review rejected the cut on the end fork, since only the firs
 Each concrete reader proves `toPq` from the shared frame `upgradeToPq_builderFields`, which keeps the builders, their pending payments and withdrawals and the bid, with the blob commitments retyped to the PQ bound ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7509255409)).
 
 **FlagsActive at PQ.** The five old steps `of_advanceSlot`, `of_upgradeNext`, `of_processUpgrades`, `ChainStep.flagsActive` and `flagsActive_of_chainSteps` conclude `FlagsActiveExcept` forms, with the excepted positions given by `StepExcepted` and `SlotStepExcepted`, and take no fork restriction (Pari `576178b13`, replacing the temporary cuts of `74bff05ca`).
-The exceptions are the upgrade's deactivated positions and the refill's handed-over signers, carried from the preceding state; GPT review requested.
+The exceptions are the upgrade's deactivated positions and the refill's handed-over signers, carried from the preceding state.
+The [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7511136802) accepts this as an intermediate step only: the five statements cover PQ with no new unused premise, but their exception sets never expire.
+The chain form uses one exception set for both flag lists and keeps every past witness, so once a loss is witnessed it stays excepted forever.
+The target form keeps separate previous and current exceptions.
+Inside an epoch the pair carries unchanged; at a rotation it becomes (current plus fresh loss, empty).
+Fresh loss is indexed by the flag's own epoch and its nonzero source flag.
+So inherited exceptions expire after at most two rotations, and a later flag or refill is a new event.
+Pre-PQ readers, such as the `ChainHolds` field, use a plain `FlagsActive` specialization with empty exceptions; PQ readers carry the live exceptions.
 
 ### Pending deposit laws at PQ
 
