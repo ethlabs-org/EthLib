@@ -246,7 +246,8 @@ theorem upgradeToGloas_ok {pre : BeaconState preset .fusaka}
     (by rw [epoch]; exact seedRoom) lookahead (by rw [epoch]; exact slotRoom) perEpoch
     (fun offset le => by
       rw [epoch]
-      exact PtcDrawable.of_eq (state := pre) rfl rfl (by decide) (drawable offset le))
+      exact PtcDrawable.of_eq (state := pre) rfl rfl (by decide) (by decide)
+        (drawable offset le))
   -- It then moves the pending deposits of builders to a new registry of builders.
   --
   -- The onboarding overflows no builder balance when the pending deposits hold under `2^64` Gwei.

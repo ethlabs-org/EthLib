@@ -198,10 +198,11 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
     (few : registryLoad state ≤ 2 ^ 40)
     -- That number times the size of a sync committee fits in 64 bits.
     (syncRoom : preset.SYNC_COMMITTEE_SIZE.toNat * registryLoad state < 2 ^ 64)
-    -- From Gloas, so does that number times the size of a payload committee.
+    -- From Gloas, so does that number times the size of a payload committee at the fork.
     --
     -- From Gloas, so does it times the committees per slot plus one, times the slots of an epoch.
-    (ptcRoom : .glamsterdam ≤ fork → preset.PTC_SIZE.toNat * registryLoad state < 2 ^ 64 ∧
+    (ptcRoom : .glamsterdam ≤ fork →
+      (ptcSize preset fork).toNat * registryLoad state < 2 ^ 64 ∧
       registryLoad state * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
         preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     -- When the next epoch starts a sync committee period, take the state reached before that draw.
@@ -239,7 +240,7 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
         (∀ validator ∈ moved.validators.data,
           validator.effectiveBalance.toNat ≤ drawCap preset fork) →
         moved.validators.data.size ≤ 2 ^ 40 →
-        preset.PTC_SIZE.toNat * moved.validators.data.size < 2 ^ 64 →
+        (ptcSize preset fork).toNat * moved.validators.data.size < 2 ^ 64 →
         PtcDrawsEnd moved (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)) :
     ∃ after, processEpoch config checks state = .ok after := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) electra

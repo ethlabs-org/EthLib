@@ -197,11 +197,11 @@ structure EpochDrawsEnd (config : Config) (checks : SignatureChecks)
       --
       -- The registry holds at most `2^40` validators.
       --
-      -- The size of a payload committee, times the validators, is below `2^64`.
+      -- The size of a payload committee at the fork, times the validators, is below `2^64`.
       (∀ validator ∈ moved.validators.data,
         validator.effectiveBalance.toNat ≤ drawCap preset fork) →
       moved.validators.data.size ≤ 2 ^ 40 →
-      preset.PTC_SIZE.toNat * moved.validators.data.size < 2 ^ 64 →
+      (ptcSize preset fork).toNat * moved.validators.data.size < 2 ^ 64 →
       PtcDrawsEnd moved (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)
 
 /-- The draws of the upgrade from the fork of a state end, under the bounds that it reads.
