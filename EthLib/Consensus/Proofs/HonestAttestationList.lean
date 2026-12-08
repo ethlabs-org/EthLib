@@ -428,6 +428,9 @@ theorem foldlM_processAttestation_honestAttestation {budget scoreBound : Nat}
         have read := head
         unfold honestAttestation at read
         split at read
+        · -- From PQ no message is aggregated, so the vote has no honest attestation.
+          cases read
+        split at read
         · obtain ⟨committee, found, -⟩ := bind_ok_iff.mp read
           exact ⟨committee, mapError_ok_iff.mp found⟩
         · rename_i electra

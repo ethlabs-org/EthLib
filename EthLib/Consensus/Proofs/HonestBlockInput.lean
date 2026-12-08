@@ -834,8 +834,9 @@ theorem stateBeforeOperations_honestBlock_deposits [LawfulSszType (BeaconBlockBo
   · intro epoch low high
     have previous := getPreviousEpoch_toNat state
     have lowNat := UInt64.le_iff_toNat_le.mp low
-    exact CommitteesKept.of_activeKept apart
-      (ActiveKept.of_validators (by rw [validators]) _) mixes high (by omega)
+    -- Both states are at one fork with one registry, so they test activity alike.
+    exact CommitteesKept.of_forkActiveAt apart
+      (fun position => by simp only [isActiveAtFork, validators]) mixes high (by omega)
   -- The deposits read the deposit index, the deposit contract data and the start of requests.
   · intro early
     unfold expectedDepositCount
