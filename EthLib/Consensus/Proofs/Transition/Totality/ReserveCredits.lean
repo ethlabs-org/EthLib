@@ -351,11 +351,15 @@ theorem le_add_reserveIssuance {low high reserve perIncrement : Nat}
     at scaled ⊢
   omega
 
-/-- The reserve issuance of a state: the reserve of the previous epoch at the rate of the curve.
+/-- The reserve issuance of a state: from PQ, the reserve of the previous epoch at the rate of the
+curve.
 
-It reads the curve and its rate from the state, and is zero when either read fails. -/
+It reads the curve and its rate from the state, and is zero when either read fails.
+
+Before PQ there are no reserve rewards, and it is zero. -/
 def Preset.reserveIssuanceAt (preset : Preset) (config : Config)
     (state : BeaconState preset fork) : Nat :=
+  if fork < .pq then 0 else
   match getBaseRewardTotal config state with
   | .ok curve =>
     match getBaseRewardPerIncrement preset curve with
@@ -365,15 +369,20 @@ def Preset.reserveIssuanceAt (preset : Preset) (config : Config)
   | .error _ => 0
 
 /-- When the curve and its rate succeed, the reserve issuance of the state reads them. -/
-theorem reserveIssuanceAt_eq {config : Config} {curve rate : Gwei}
+theorem reserveIssuanceAt_eq {config : Config} {curve rate : Gwei} (pq : .pq ≤ fork)
     (curved : getBaseRewardTotal config state = .ok curve)
     (per : getBaseRewardPerIncrement preset curve = .ok rate) :
     preset.reserveIssuanceAt config state = preset.reserveIssuance
       (reserveEffectiveSum config.PQ_FORK_EPOCH state (getPreviousEpoch state)) rate.toNat := by
+  have notBefore : ¬ fork < .pq := Nat.not_lt_of_le pq
   unfold Preset.reserveIssuanceAt
-  rw [curved]
-  dsimp only
-  rw [per]
+  simp only [notBefore, ↓reduceIte, curved, per]
+
+/-- Before PQ the reserve issuance of a state is zero. -/
+theorem reserveIssuanceAt_of_lt_pq {config : Config} (before : fork < .pq) :
+    preset.reserveIssuanceAt config state = 0 := by
+  unfold Preset.reserveIssuanceAt
+  simp only [before, ↓reduceIte]
 
 /-- From PQ, the reserve rewards credit at most the reserve issuance of the state.
 
@@ -427,7 +436,7 @@ theorem processReserveRewards_balanceSum_le_at {config : Config} {pq : .pq ≤ f
     obtain ⟨validators, pending, bound⟩ :=
       processReserveRewards_balanceSum_le within active signed curvedCase per computed
     refine ⟨validators, pending, ?_⟩
-    rw [reserveIssuanceAt_eq curvedCase per]
+    rw [reserveIssuanceAt_eq pq curvedCase per]
     exact le_add_reserveIssuance bound
 
 /-- From Altair, the reserve stage after the first three steps of the epoch credits at most the
