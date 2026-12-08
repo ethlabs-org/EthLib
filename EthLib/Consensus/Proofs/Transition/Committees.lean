@@ -561,11 +561,13 @@ theorem getAttestingIndices_eq_of_eq {other : BeaconState preset fork}
     (same.getActiveValidatorIndicesChecked_eq Iff.rfl fun _ pq' => records pq')
     (by unfold getSeed getRandaoMix; rw [mixes])
 
-/-- At every fork, two states agree on the attesters of an attestation, when two facts hold.
+/-- At every fork, two states agree on the attesters of an attestation, when three facts hold.
 
 They agree on membership in the active indices of the epoch of its slot.
 
 Their RANDAO mixes differ at most at one position, of that epoch or of the next one.
+
+From PQ they have the same attester records.
 
 There must be more than `MIN_SEED_LOOKAHEAD + 2` epochs of mixes. -/
 theorem getAttestingIndices_eq_of_forkActiveAt {other : BeaconState preset fork}
@@ -1245,13 +1247,9 @@ private theorem keeps_processEffectiveBalanceUpdates
   refine processEffectiveBalanceUpdates_induction (Keeps state)
     (fun _ _ _ before ok => before.trans ?_) (Keeps.refl state) computed
   simp only [updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨validator, found, _, _, rest⟩ := ok
-  -- From PQ the cap reads the seat of the validator, and before PQ its credentials.
-  split at rest <;>
-    simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at rest <;>
-    obtain ⟨_, _, effectiveBalance, _, set⟩ := rest <;>
-    exact keeps_setValidatorAt (validator := { validator with effectiveBalance }) found
-      (fun _ _ => rfl) set
+  obtain ⟨validator, found, _, _, effectiveBalance, _, set⟩ := ok
+  exact keeps_setValidatorAt (validator := { validator with effectiveBalance }) found
+    (fun _ _ => rfl) set
 
 private theorem keeps_processSlashingsReset (computed : processSlashingsReset state = .ok after) :
     Keeps state after := by

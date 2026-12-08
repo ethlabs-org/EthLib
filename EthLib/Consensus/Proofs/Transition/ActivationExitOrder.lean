@@ -1622,7 +1622,8 @@ private theorem advanceSlot (valid : Invariant state)
   obtain ⟨second, kept⟩ : Kept config run.cached run.epoched ∧ run.epoched.slot = state.slot := by
     obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
     · obtain ⟨_, justifiedOk, later⟩ := processEpoch_frame epochedOk
-      refine ⟨processEpoch (frame.invariant valid) epochedOk, ?_⟩
+      refine ⟨processEpoch (frame.invariant valid fun pq =>
+        (valid.records pq).of_processSlot run.cachedOk) epochedOk, ?_⟩
       rw [later.toFrame.slot, processJustificationAndFinalization_slot justifiedOk, frame.slot]
     · rw [same]
       exact ⟨refl _, frame.slot⟩
