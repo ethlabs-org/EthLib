@@ -1072,6 +1072,11 @@ At spec `ba251841b` a seatless reserve validator's exit skips the exit churn: `i
 Fast confirmation's departure-charge bounds (`card_big_charges_le`, `charges_le_queueWindow_pre`, `charge_amounts_le_queueWindow`, `budget_queues`) therefore hold only for queued charges, marked by a `queued` flag on `DepartureCharge`.
 No key in the voter set V, which attests at the pulled state's epochs, has a counted churn-free charge: such a charge is called at least `MAX_SEED_LOOKAHEAD` epochs before the pulled epoch, when the key is not attesting, and once its exit is set no new attester record can be written. So the old budgets cover V without a new term. These bounds are stated only before Gloas today; the PQ step follows the upstream Gloas lift ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7515213075)).
 
+### Attester record bounds
+
+At spec `51b805b4b` the attester records satisfy, on runs whose consolidation bookings stay below `FAR` (a run ceiling of `PqRunCeiling` shape): one record per validator, at most N seat holders, at most N records attesting at any epoch, and at most 4N records, proved through monotone consolidation bookings.
+The spec note claims 3N; its three-class argument misses a scheduled seat record whose validator exits exactly at the current epoch, which pruning keeps. 3N is a target, and the note is with pq-cl ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7516826009)).
+
 ### Cuts that the attester-record re-pin removes
 
 These cuts exist only because of the old PQ encoding: replaced signers, refill rewriting activation, and the reserve-exit arm of `withdrawalRequest_cases`. Each sits under a pre-Gloas `early` in SlotReplay or BlockFold, so no top-level coverage is lost, and each is removed at the attester-record re-pin, with the existing control cited instead of a new one ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7515230127)).
