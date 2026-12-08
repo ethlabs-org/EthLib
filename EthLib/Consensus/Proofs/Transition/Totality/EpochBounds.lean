@@ -81,6 +81,107 @@ private theorem ScoresAtMost.of_applyPendingDeposit {altair : .altair ≤ fork} 
     exact scored
   · exact scored.of_addValidator added
 
+/-- A step that keeps the size of the registry and the scores. -/
+private def SizeScoresKept (s t : BeaconState preset fork) : Prop :=
+  t.validators.data.size = s.validators.data.size ∧ t.inactivityScores = s.inactivityScores
+
+private theorem SizeScoresKept.trans {s m t : BeaconState preset fork}
+    (one : SizeScoresKept s m) (two : SizeScoresKept m t) : SizeScoresKept s t :=
+  ⟨two.1.trans one.1, two.2.trans one.2⟩
+
+private theorem SizeScoresKept.setValidatorAt {s t : BeaconState preset fork} {i : Nat}
+    {v : Validator} (set : s.setValidatorAt i v = .ok t) : SizeScoresKept s t := by
+  obtain ⟨_, rfl⟩ := setValidatorAt_ok set
+  exact ⟨(sameSizes_putValidator _ _ _).1, rfl⟩
+
+private theorem SizeScoresKept.setValidator {s t : BeaconState preset fork} {i : ValidatorIndex}
+    {v : Validator} (set : s.setValidator i v = .ok t) : SizeScoresKept s t :=
+  SizeScoresKept.setValidatorAt (by rwa [← setValidator_eq_setValidatorAt])
+
+/-- From PQ, a seat in the refill books churn and writes the entrant and the outgoing signer. -/
+private theorem SizeScoresKept.replaceSmallest {s t : BeaconState preset fork}
+    {electra : .pectra ≤ fork} {index : ValidatorIndex} {perEpoch amount forkEpoch : UInt64}
+    {path : PqDeposits.Admission} {won : Bool}
+    (run : PqDeposits.replaceSmallest perEpoch s electra index amount path forkEpoch =
+      .ok (t, won)) : SizeScoresKept s t := by
+  unfold PqDeposits.replaceSmallest at run
+  split at run
+  · cases run; exact ⟨rfl, rfl⟩
+  split at run
+  · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
+    obtain ⟨⟨mid, _⟩, booked, _, set, rfl, _⟩ := run
+    refine SizeScoresKept.trans ?_ (SizeScoresKept.setValidatorAt set)
+    unfold PqDeposits.schedule at booked
+    obtain ⟨⟨moved, _⟩, moveOk, booked⟩ := bind_ok_iff.mp booked
+    -- The booking writes only the churn fields before the write of the entrant.
+    simp only [PqDeposits.moveToActiveValidator, bind_ok_iff, pure, Except.pure,
+      Except.ok.injEq, Prod.mk.injEq] at moveOk
+    obtain ⟨_, _, ⟨_, _⟩, _, _, _, _, entered, rfl, rfl⟩ := moveOk
+    have first := SizeScoresKept.setValidator entered
+    cases path with
+    | fromReserve => cases booked; exact first
+    | newValidator =>
+      simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
+        Prod.mk.injEq] at booked
+      obtain ⟨_, _, _, _, _, marked, rfl, rfl⟩ := booked
+      exact first.trans (SizeScoresKept.setValidator marked)
+  · cases run; exact ⟨rfl, rfl⟩
+
+/-- From PQ, a pending deposit adds at most one validator and keeps the bound on the scores.
+
+It tops up a validator, admits a new one, or refunds it. -/
+private theorem applyPendingDepositPq_grows {config : Config} {checks : SignatureChecks}
+    {pq : .pq ≤ fork} {d : PendingDeposit}
+    (run : applyPendingDepositPq config checks state pq d = .ok after) :
+    after.validators.data.size ≤ state.validators.data.size + 1 ∧
+      ∀ {altair : .altair ≤ fork} {bound : Nat},
+        ScoresAtMost altair bound state → ScoresAtMost altair bound after := by
+  have ofKept {s t : BeaconState preset fork} (kept : SizeScoresKept s t) :
+      t.validators.data.size ≤ s.validators.data.size + 1 ∧
+        ∀ {altair : .altair ≤ fork} {bound : Nat},
+          ScoresAtMost altair bound s → ScoresAtMost altair bound t :=
+    ⟨Nat.le_succ_of_le (Nat.le_of_eq kept.1), fun scored => scored.of_eq kept.2⟩
+  unfold Consensus.applyPendingDepositPq at run
+  dsimp only at run
+  split at run
+  · simp only [bind_ok_iff, liftAccessor_ok] at run
+    obtain ⟨_, _, top⟩ := run
+    unfold PqDeposits.applyTopUp at top
+    obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp top
+    have one : SizeScoresKept state credited := by
+      obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp credit
+      exact ⟨rfl, rfl⟩
+    obtain ⟨_, _, rest⟩ := bind_ok_iff.mp rest
+    dsimp only at rest
+    split at rest
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+      obtain ⟨_, _, _, _, ⟨_, _⟩, replace, rfl⟩ := rest
+      exact ofKept (one.trans (SizeScoresKept.replaceSmallest replace))
+    · cases rest; exact ofKept one
+  obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
+  cases creates
+  · cases rest; exact ofKept ⟨rfl, rfl⟩
+  simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
+  obtain ⟨index, _, added, add, v, _, branch⟩ := rest
+  -- A new key adds one validator, and the steps after it keep the size and the scores.
+  have later : SizeScoresKept added after := by
+    split at branch
+    · simp only [bind_ok_iff, liftAccessor_ok] at branch
+      obtain ⟨_, _, ⟨_, won⟩, replace, finish⟩ := branch
+      cases won
+      · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok_iff, liftAccessor_ok] at finish
+        obtain ⟨_, _, set⟩ := finish
+        exact SizeScoresKept.setValidator set
+      · cases finish
+        -- The registration of the key writes only the list of registrations.
+        exact (SizeScoresKept.replaceSmallest replace).trans ⟨rfl, rfl⟩
+    · simp only [bind_ok_iff, liftAccessor_ok] at branch
+      obtain ⟨_, _, set⟩ := branch
+      exact SizeScoresKept.setValidator set
+  have pushed : added.validators.data.size = state.validators.data.size + 1 := by
+    rw [addValidatorToRegistry_validators_eq_push add, Array.size_push]
+  exact ⟨by rw [later.1, pushed], fun scored => (scored.of_addValidator add).of_eq later.2⟩
+
 /-- From Altair, the stages between two updates keep the bound on the scores.
 
 The updates are those of the scores and of the effective balances. -/
@@ -101,11 +202,28 @@ private theorem ScoresAtMost.of_action {altair : .altair ≤ fork} {bound : Nat}
       exact scored
   case pendingDeposits =>
     split at edge
-    · obtain ⟨run, rfl⟩ := processPendingDeposits_applied edge
-      have kept := foldlM_ok_invariant (g := applyPendingDeposit config checks)
-        (ScoresAtMost altair bound) (fun _ _ _ prior step => prior.of_applyPendingDeposit step)
-        scored run.applies
-      exact kept.of_eq rfl
+    · unfold processPendingDepositsAtFork at edge
+      split at edge
+      · rename_i pq
+        obtain ⟨run, rfl⟩ := processPendingDeposits_applied edge
+        have kept := foldlM_ok_invariant (g := fun s => applyPendingDepositPq config checks s pq)
+          (ScoresAtMost altair bound) (fun _ _ _ prior step => (applyPendingDepositPq_grows step).2
+            prior) scored run.applies
+        exact kept.of_eq rfl
+      · obtain ⟨run, rfl⟩ := processPendingDeposits_applied edge
+        have kept := foldlM_ok_invariant (g := applyPendingDeposit config checks)
+          (ScoresAtMost altair bound) (fun _ _ _ prior step => prior.of_applyPendingDeposit step)
+          scored run.applies
+        exact kept.of_eq rfl
+    · subst edge
+      exact scored
+  case reserveRewards =>
+    split at edge
+    · exact processReserveRewards_rel (fun s t => ScoresAtMost altair bound s →
+        ScoresAtMost altair bound t) (fun _ => id) (fun one two held => two (one held))
+        (fun step held => by
+          obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp step
+          exact held) edge scored
     · subst edge
       exact scored
   case pendingConsolidations =>
@@ -285,6 +403,40 @@ theorem processEpoch_historicalSummaries_size_le {config : Config} {checks : Sig
   rw [summaries', ← summaries]
   exact bound capella
 
+/-- From Electra, the pending deposits carry at most the churn carried before plus a cap.
+
+This holds for any applicator, so for the one of each fork. -/
+private theorem processPendingDepositsAtFork_carry_le {config : Config}
+    {checks : SignatureChecks} {electra : .pectra ≤ fork}
+    (computed : processPendingDepositsAtFork config checks state electra = .ok after) :
+    (after.depositBalanceToConsume electra).toNat ≤
+      (state.depositBalanceToConsume electra).toNat + depositChurnCap config fork := by
+  unfold processPendingDepositsAtFork at computed
+  -- Both applicators reach the same carry: the churn left, or none.
+  have carry {applyOne : BeaconState preset fork → PendingDeposit →
+      Except TransitionError (BeaconState preset fork)}
+      (ran : processPendingDeposits config checks state electra applyOne = .ok after) :
+      (after.depositBalanceToConsume electra).toNat ≤
+        (state.depositBalanceToConsume electra).toNat + depositChurnCap config fork := by
+    unfold processPendingDeposits at ran
+    simp only [bind_ok_iff, pure, Except.pure] at ran
+    obtain ⟨_, _, _, churnOk, _, availableOk, _, _, _, _, last⟩ := ran
+    have capped := depositChurnLimit_le_cap (liftAccessor_ok.mp churnOk)
+    have value := (addChecked_ok_iff.mp (mapError_ok_iff.mp (liftAccessor_ok.mp availableOk))).2
+    split at last
+    · obtain ⟨_, subtracted, written⟩ := bind_ok_iff.mp last
+      cases written
+      have left := (subChecked_ok_iff.mp (mapError_ok_iff.mp (liftAccessor_ok.mp subtracted))).2
+      dsimp only
+      omega
+    · obtain ⟨_, zero, written⟩ := bind_ok_iff.mp last
+      cases zero
+      cases written
+      simp
+  split at computed
+  · exact carry computed
+  · exact carry computed
+
 /-- From Electra, one epoch raises the churn carried for deposits by at most the cap of its fork.
 
 The deposits use the churn of the epoch plus the churn carried.
@@ -305,7 +457,7 @@ theorem processEpoch_depositBalanceToConsume_le {config : Config} {checks : Sign
     (action_cases.mp ok).depositCarry (ne_of_mem_of_not_mem member (by decide))
   have edge := action_cases.mp depositsOk
   simp only [Edge, electra, ↓reduceDIte] at edge
-  have bound := processPendingDeposits_depositBalanceToConsume_le edge
+  have bound := processPendingDepositsAtFork_carry_le edge
   rw [third]
   rw [first] at bound
   exact bound
@@ -349,7 +501,7 @@ private theorem BalancesAligned.of_action {config : Config} {checks : SignatureC
   · subst deposits
     simp only [Edge] at edge
     split at edge
-    · exact .of_frame (mutatorEpochFrameLaws.processPendingDeposits edge).toEpochFrame.toFrame
+    · exact .of_frame (mutatorEpochFrameLaws.processPendingDepositsAtFork edge).toEpochFrame.toFrame
     · subst edge
       exact .refl _
   by_cases payments : stage = .payments
@@ -401,13 +553,15 @@ variable {config : Config} {checks : SignatureChecks}
 private theorem processPendingDeposits_validators_size_le {fork : Base.Fork}
     {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork}
-    (ok : processPendingDeposits config checks s electra = .ok t) :
+    {applyOne : BeaconState preset fork → PendingDeposit →
+      Except TransitionError (BeaconState preset fork)}
+    (grow : ∀ a d b, applyOne a d = .ok b → b.validators.data.size ≤ a.validators.data.size + 1)
+    (ok : processPendingDeposits config checks s electra applyOne = .ok t) :
     t.validators.data.size ≤ s.validators.data.size +
       preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat := by
   -- Applied deposits form a sublist of the bounded prefix read by this pass.
   obtain ⟨run, rfl⟩ := processPendingDeposits_applied ok
-  have growth := foldlM_validators_size_le
-    (fun _ _ _ h => (applyPendingDeposit_validators_size_le_and_mem h).1) run.applies
+  have growth := foldlM_validators_size_le grow run.applies
   have cap := run.bounded
   have count := run.appliedSublist.length_le
   dsimp only
@@ -441,7 +595,12 @@ private theorem processEpoch_validators_size_le {fork : Base.Fork} {s t : Beacon
       preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat := by
     simp only [EpochStage.Edge] at edge
     split at edge
-    · exact processPendingDeposits_validators_size_le edge
+    · unfold processPendingDepositsAtFork at edge
+      split at edge
+      · exact processPendingDeposits_validators_size_le
+          (fun _ _ _ step => (applyPendingDepositPq_grows step).1) edge
+      · exact processPendingDeposits_validators_size_le
+          (fun _ _ _ step => (applyPendingDeposit_validators_size_le_and_mem step).1) edge
     · subst edge
       omega
   omega
