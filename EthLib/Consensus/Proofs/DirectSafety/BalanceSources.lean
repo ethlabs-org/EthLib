@@ -728,74 +728,188 @@ def consumedConsolidations {fork : Fork} (s t : BeaconState preset fork)
         | none => 0
         | some v => if v.slashed then 0 else v.effectiveBalance.toNat).sum
 
+/-- From PQ the frozen raise keeps the slot and the balances.
+
+It writes at most the effective balance of its target, which is active in the current epoch. -/
+private theorem frozen_raise_active {fork : Fork} {pq : .pq ≤ fork} {index : ValidatorIndex}
+    {amount : Gwei} {state after : BeaconState preset fork}
+    (computed : increaseFrozenEffectiveBalance state pq index amount = .ok after) :
+    after.slot = state.slot ∧ after.balances = state.balances ∧
+      ∀ i : Nat, after.validators.data[i]? = state.validators.data[i]? ∨
+        ∃ (v : Validator) (effective : Gwei), state.validators.data[i]? = some v ∧
+          isActiveValidator v (getCurrentEpoch state) = true ∧
+          after.validators.data[i]? = some { v with effectiveBalance := effective } := by
+  unfold increaseFrozenEffectiveBalance at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  split at computed
+  · cases computed
+  rename_i v found
+  have present := getValidator_eq_ok_iff.mp found
+  split at computed
+  · cases computed
+    exact ⟨rfl, rfl, fun _ => .inl rfl⟩
+  rename_i reserve
+  split at computed
+  · cases computed
+    exact ⟨rfl, rfl, fun _ => .inl rfl⟩
+  split at computed
+  · cases computed
+  obtain ⟨inside, rfl⟩ := setValidator_ok computed
+  have active : isActiveValidator v (getCurrentEpoch state) = true := by
+    simp only [isReserveValidator, present, Bool.not_eq_true', Bool.and_eq_false_iff,
+      Bool.not_eq_false'] at reserve
+    by_contra inactive
+    simp only [Bool.not_eq_true] at inactive
+    exact absurd reserve (by simp [inactive])
+  refine ⟨rfl, rfl, fun i => ?_⟩
+  by_cases same : i = index.toNat
+  · subst same
+    exact .inr ⟨v, _, present, active, by
+      simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set]
+      exact Array.getElem?_set_self inside⟩
+  · left
+    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set]
+    exact Array.getElem?_set_ne inside (Ne.symm same)
+
 /-- The pass moves at most the effective balance of each consumed, unslashed source.
 
-Its credits and its debits are each at most that amount. -/
+Its credits and its debits are each at most that amount.
+
+From PQ every active, unslashed validator must not be able to withdraw in the next epoch.
+
+The frozen raise then reaches no source that the pass consumes. -/
 theorem consolidation_transfer_bound {fork : Fork} (s t : BeaconState preset fork)
-    (electra : .pectra ≤ fork) (ok : processPendingConsolidations s electra = .ok t) :
+    (electra : .pectra ≤ fork)
+    (settled : .pq ≤ fork → ∀ v ∈ s.validators.data, v.slashed = false →
+      isActiveValidator v (getCurrentEpoch s) = true →
+      getCurrentEpoch s + 1 < v.withdrawableEpoch)
+    (ok : processPendingConsolidations s electra = .ok t) :
     balanceCredits s t ≤ consumedConsolidations s t electra ∧
     balanceDebits s t ≤ consumedConsolidations s t electra := by
-  let cost (s : BeaconState preset fork) (c : PendingConsolidation) : Nat :=
+  let cost (c : PendingConsolidation) : Nat :=
     match s.validators.data[c.sourceIndex.toNat]? with
     | none => 0
     | some v => if v.slashed then 0 else v.effectiveBalance.toNat
-  have pass (cs : List PendingConsolidation) (epoch : Epoch)
-      (s t : BeaconState preset fork) (read : Nat)
-      (ok : passPendingConsolidations epoch s cs = .ok (t, read)) :
-      read ≤ cs.length ∧ t.balances.data.size = s.balances.data.size ∧
-      balanceCredits s t ≤ ((cs.take read).map (cost s)).sum ∧
-      balanceDebits s t ≤ ((cs.take read).map (cost s)).sum := by
-    induction cs generalizing s read with
+  -- A validator either keeps its start value, or is a raised target that cannot withdraw yet.
+  let Frame (x : BeaconState preset fork) : Prop :=
+    ∀ i : Nat, x.validators.data[i]? = s.validators.data[i]? ∨
+      ∃ v w : Validator, s.validators.data[i]? = some v ∧ x.validators.data[i]? = some w ∧
+        w.slashed = v.slashed ∧ w.withdrawableEpoch = v.withdrawableEpoch ∧
+        (v.slashed = false → getCurrentEpoch s + 1 < v.withdrawableEpoch)
+  -- The cost of a source read at a framed state is its start cost, when the pass reaches it.
+  have slashedCost {x : BeaconState preset fork} (frame : Frame x) {c : PendingConsolidation}
+      {v : Validator} (found : x.validators.data[c.sourceIndex.toNat]? = some v)
+      (slashed : v.slashed = true) : cost c = 0 := by
+    rcases frame c.sourceIndex.toNat with same | ⟨u, w, start, now, flag, -⟩
+    · simp [cost, ← same, found, slashed]
+    · rw [found] at now
+      cases now
+      simp [cost, start, ← flag, slashed]
+  have movedCost {x : BeaconState preset fork} (frame : Frame x) {c : PendingConsolidation}
+      {v : Validator} (found : x.validators.data[c.sourceIndex.toNat]? = some v)
+      (unslashed : ¬ v.slashed = true)
+      (ready : ¬ getCurrentEpoch s + 1 < v.withdrawableEpoch) :
+      cost c = v.effectiveBalance.toNat := by
+    rcases frame c.sourceIndex.toNat with same | ⟨u, w, start, now, flag, epoch, later⟩
+    · simp [cost, ← same, found, unslashed]
+    · rw [found] at now
+      cases now
+      rw [epoch] at ready
+      exact absurd (later (by simpa [flag] using unslashed)) ready
+  have pass (cs : List PendingConsolidation) (x t : BeaconState preset fork) (read : Nat)
+      (slot : x.slot = s.slot) (frame : Frame x)
+      (ok : passPendingConsolidations (getCurrentEpoch s + 1) x cs = .ok (t, read)) :
+      read ≤ cs.length ∧ t.balances.data.size = x.balances.data.size ∧
+      balanceCredits x t ≤ ((cs.take read).map cost).sum ∧
+      balanceDebits x t ≤ ((cs.take read).map cost).sum := by
+    induction cs generalizing x read with
     | nil =>
       cases ok
       simp [balanceCredits, balanceDebits]
     | cons c cs ih =>
       simp only [passPendingConsolidations, bind_ok_iff, liftAccessor_ok] at ok
       obtain ⟨v, found, ok⟩ := ok
-      have found' : s.validators.data[c.sourceIndex.toNat]? = some v := by
-        unfold getValidator at found
-        split at found <;> cases found
-        assumption
+      have found' : x.validators.data[c.sourceIndex.toNat]? = some v :=
+        getValidator_eq_ok_iff.mp found
       split at ok
       · rename_i slashed
         simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
         obtain ⟨⟨u, n⟩, rest, rfl, rfl⟩ := ok
-        have later := ih s n rest
-        have head : cost s c = 0 := by simp [cost, found', slashed]
-        simp only [List.take_succ_cons, List.map_cons, List.sum_cons, head, Nat.zero_add]
+        have later := ih x n slot frame rest
+        simp only [List.take_succ_cons, List.map_cons, List.sum_cons,
+          slashedCost frame found' slashed, Nat.zero_add]
         exact ⟨Nat.succ_le_succ later.1, later.2⟩
       · rename_i notSlashed
         split at ok
         · cases ok
           simp [balanceCredits, balanceDebits]
-        · simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure,
-            Except.ok.injEq, Prod.mk.injEq] at ok
-          obtain ⟨balance, readBalance, lowered, lower, raised, raise,
-            ⟨u, n⟩, rest, rfl, rfl⟩ := ok
-          have later := ih raised n rest
-          dsimp only at later
+        · rename_i ready
+          simp only [bind_ok_iff, liftAccessor_ok] at ok
+          obtain ⟨balance, readBalance, lowered, lower, raised, raise, ok⟩ := ok
           have kept := (increaseBalance_validators raise).trans (decreaseBalance_validators lower)
-          -- Transfers keep the registry, so every later cost uses the original effective balance.
-          have costs : cost raised = cost s := by simp only [cost, kept]
-          rw [costs] at later
+          have raisedSlot : raised.slot = s.slot := by
+            obtain ⟨_, setLower⟩ := decreaseBalance_ok lower
+            obtain ⟨_, setRaise⟩ := increaseBalance_ok raise
+            rw [setBalance_slot setRaise, setBalance_slot setLower, slot]
+          have raisedFrame : Frame raised := by
+            intro i
+            rw [kept]
+            exact frame i
+          -- The frozen raise, when it runs, keeps the slot, the balances and the frame.
+          obtain ⟨y, ySlot, yBalances, yFrame, ok⟩ : ∃ y : BeaconState preset fork,
+              y.slot = s.slot ∧ y.balances = raised.balances ∧ Frame y ∧
+              ∃ r, passPendingConsolidations (getCurrentEpoch s + 1) y cs = .ok r ∧
+                r.1 = t ∧ r.2 + 1 = read := by
+            split at ok
+            · rename_i pq
+              simp only [bind_ok_iff, liftAccessor_ok] at ok
+              obtain ⟨y, frozen, ok⟩ := ok
+              obtain ⟨ySlot, yBalances, written⟩ := frozen_raise_active frozen
+              obtain ⟨r, rest, done⟩ := ok
+              simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at done
+              refine ⟨y, ySlot.trans raisedSlot, yBalances, fun i => ?_, r, rest, done⟩
+              rcases written i with same | ⟨w, effective, before, active, after⟩
+              · rw [same]
+                exact raisedFrame i
+              · right
+                rcases raisedFrame i with start | ⟨u, w', start, now, flag, epoch, later⟩
+                · refine ⟨w, _, start ▸ before, after, rfl, rfl, fun unslashed => ?_⟩
+                  have epochEq : getCurrentEpoch raised = getCurrentEpoch s := by
+                    simp only [getCurrentEpoch, raisedSlot]
+                  rw [epochEq] at active
+                  exact settled pq w (Array.mem_of_getElem? (start ▸ before)) unslashed active
+                · rw [before] at now
+                  cases now
+                  exact ⟨u, _, start, after, flag, epoch, later⟩
+            · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
+              obtain ⟨y, same, r, rest, done⟩ := ok
+              subst same
+              exact ⟨raised, raisedSlot, rfl, raisedFrame, r, rest, done⟩
+          obtain ⟨⟨u, n⟩, rest, rfl, rfl⟩ := ok
+          have later := ih y n ySlot yFrame rest
+          dsimp only at later
+          have sameCredits : balanceCredits raised u = balanceCredits y u := by
+            simp only [balanceCredits, actualBalanceAt, yBalances]
+          have sameDebits : balanceDebits raised u = balanceDebits y u := by
+            simp only [balanceDebits, actualBalanceAt, yBalances]
+          have ySize : y.balances.data.size = raised.balances.data.size := by rw [yBalances]
           have lo := debits_decrease lower
           have up := credits_increase raise
           have size1 := (sameSizes_decreaseBalance lower).2
           have size2 := (sameSizes_increaseBalance raise).2
-          have firstCredits := credits_triangle s lowered raised size2
-          have firstDebits := debits_triangle s lowered raised size1.symm
-          have nextCredits := credits_triangle s raised u later.2.1
-          have nextDebits := debits_triangle s raised u (size2.trans size1).symm
+          have firstCredits := credits_triangle x lowered raised size2
+          have firstDebits := debits_triangle x lowered raised size1.symm
+          have nextCredits := credits_triangle x raised u (later.2.1.trans ySize)
+          have nextDebits := debits_triangle x raised u (size2.trans size1).symm
           have cap : (min balance v.effectiveBalance).toNat ≤ v.effectiveBalance.toNat := by
             rw [UInt64.toNat_min]
             exact Nat.min_le_right _ _
-          have head : cost s c = v.effectiveBalance.toNat := by
-            simp [cost, found', notSlashed]
+          have head := movedCost frame found' notSlashed ready
           simp only [List.take_succ_cons, List.map_cons, List.sum_cons, head]
           exact ⟨by simpa using Nat.succ_le_succ later.1,
-            later.2.1.trans (size2.trans size1), by omega, by omega⟩
+            later.2.1.trans (ySize.trans (size2.trans size1)), by omega, by omega⟩
   obtain ⟨⟨u, n⟩, processed, balances, queue⟩ := processPendingConsolidations_pass ok
-  have facts := pass _ _ s u n processed
+  have facts := pass _ s u n rfl (fun _ => .inl rfl) processed
   have count : (s.pendingConsolidations electra).data.size -
       (t.pendingConsolidations electra).data.size = n := by
     have lengths := congrArg List.length queue
