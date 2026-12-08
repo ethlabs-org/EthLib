@@ -173,7 +173,7 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
     {budget scoreBound ceiling : Nat}
     [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat]
     [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]
-    (electra : .pectra ≤ fork)
+    (electra : .pectra ≤ fork) (beforePq : fork < .pq)
     -- The divisors of the preset and the configuration are positive.
     (positive : preset.DivisorsPositive) (configPositive : config.DivisorsPositive)
     -- The block roots reach the previous epoch, and the hysteresis bands fit.
@@ -391,7 +391,7 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
   have summedBelow : effectiveBalanceSum state < 2 ^ 64 := by omega
   -- The registry updates keep the balances and the effective balances.
   obtain ⟨registered, registeredOk, -, -, -, slot4, balances4, effective4⟩ :=
-    processRegistryUpdates_total_of_electra (config := config) rewarded electra
+    processRegistryUpdates_total_of_electra (config := config) rewarded electra beforePq
       configPositive.exitQuotient
       (by unfold BeaconState.RegistryWithinLimit; rw [validators3]; exact within)
       (by rw [effectiveSum3]; exact summedBelow)
@@ -538,7 +538,10 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
       rw [frame4.finalized, frame3, frame2]
       exact finalizedRoom)
   have depositedAction : action config checks .pendingDeposits reset = .ok deposited :=
-    action_cases.mpr (by simp only [Edge, electra, ↓reduceDIte]; exact depositedOk)
+    action_cases.mpr (by
+      simp only [Edge, electra, ↓reduceDIte,
+        processPendingDepositsAtFork_of_before _ _ _ _ beforePq]
+      exact depositedOk)
   have effective7 : ∀ validator ∈ deposited.validators.data,
       validator.effectiveBalance.toNat < 2 ^ 63 :=
     processPendingDeposits_effectiveBalance_lt depositedOk (by rw [validators6]; exact below4)
@@ -612,7 +615,7 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
       rw [← (sameSizes_processEffectiveBalanceUpdates updatedOk).1]
       exact inside
     obtain ⟨effectiveBalance, read, choice⟩ := processEffectiveBalanceUpdates_effectiveBalance
-      updatedOk (Array.getElem?_eq_getElem insidePaid)
+      beforePq updatedOk (Array.getElem?_eq_getElem insidePaid)
       (Array.getElem?_eq_getElem (by rw [matched9]; exact insidePaid))
     rw [Array.getElem?_eq_getElem inside, Option.some.injEq] at read
     rw [read]
@@ -662,13 +665,16 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
   have readyTrace : EpochTrace (action config checks) readyStages state flagged :=
     .cons (action_cases.mpr justifiedOk)
       (.cons (action_cases.mpr (by simp only [Edge, altair, ↓reduceDIte]; exact inactiveOk))
-      (.cons (action_cases.mpr rewardedOk) (.cons registeredAction (.cons slashedAction
+      (.cons (action_cases.mpr rewardedOk)
+      (.cons (action_cases.mpr (by
+        simp only [Edge, show ¬Fork.pq ≤ fork from Nat.not_le_of_lt beforePq, ↓reduceDIte]))
+      (.cons registeredAction (.cons slashedAction
       (.cons resetOk (.cons depositedAction (.cons consolidatedAction (.cons paidAction
       (.cons (action_cases.mpr updatedOk) (.cons (action_cases.mpr clearedOk)
       (.cons (action_cases.mpr mixedOk)
       (.cons (action_cases.mpr (by simp only [Edge, capella, ↓reduceDIte]; exact rootedOk))
       (.cons (action_cases.mpr (by simp only [Edge, altair, ↓reduceDIte, flagged]))
-        .nil)))))))))))))
+        .nil))))))))))))))
   -- The sync committee is drawn at the end of a period, from the state the steps reach.
   have validatorsFlagged : flagged.validators = updated.validators := validators13
   -- Before PQ the sync committee is drawn at the end of a period; from PQ the step is skipped.
