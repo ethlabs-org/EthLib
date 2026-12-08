@@ -484,7 +484,7 @@ private theorem mem_window_of_near_vote {store : Store preset fork} {v : Validat
     -- From PQ a state keeps the records from two epochs before its own.
     --
     -- The head is at most two epochs past the parent, and the vote is not before the parent.
-    (fun _ => by omega) sound.records
+    (fun _ => by omega) sound
   exact Store.mem_getCommitteesBetweenSlots window low high headFound (count ▸ below)
     ((kept _ _ rfl).trans committeeOk) member
 
@@ -565,7 +565,7 @@ public theorem Execution.votersInHeadWindow_of_newlyActive {anchor : Store prese
     omega
   rcases reached.active_or_newlyActive_of_voteOrigin anchorSlot maxLookahead parentFound descends
       origin voteDescends (by omega) previousNat stored (Store.blockState_ok_iff.mp headFound)
-      (fun _ => headRecent) sound.records
+      (fun _ => headRecent) sound
     with active | fresh | fresh
   · -- The window holds the whole epoch before the target.
     have firstNat := (addChecked_ok_iff.mp firstOk).2
@@ -2070,9 +2070,9 @@ public theorem receiver_fullMaximum_of_head_window {anchor : Store preset fork}
     --
     -- The balance source is a checkpoint state, so its records follow activation.
     obtain ⟨record, found⟩ := Option.isSome_iff_exists.mp (recorded pq)
-    have kept := (forward w receiver k).recordsKept_of_checkpointState sound.records
+    have kept := (forward w receiver k).recordsHeld_of_checkpointState sound
       (Store.checkpointState_ok_iff.mp cached) pq
-    obtain ⟨validator, named, -⟩ := kept.2 record
+    obtain ⟨validator, named, -⟩ := kept.1.2 record
       (Array.mem_toList_iff.mpr (Array.mem_of_find?_eq_some found))
     have same : record.validatorIndex = v := by simpa using Array.find?_some found
     rw [same] at named

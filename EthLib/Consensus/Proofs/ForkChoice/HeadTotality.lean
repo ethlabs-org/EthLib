@@ -689,7 +689,7 @@ private theorem isHeadWeak_exists {anchorState : BeaconState preset fork}
   have headWithin := held root headState headFound
   -- The head state's records are unique, since the anchor's are and each transition keeps them.
   have headUnique : headState.AttesterRecordsUnique := fun pq =>
-    (forward.reachable.recordsKept_of_blockState sound.records headFound pq).1 pq
+    (forward.reachable.recordsHeld_of_blockState sound headFound pq).1.1 pq
   -- The reorg threshold is the proposer score of a config whose boost is that threshold.
   obtain ⟨threshold, thresholdOk⟩ := computeProposerScore_exists
     (config := { config with PROPOSER_SCORE_BOOST := config.REORG_HEAD_WEIGHT_THRESHOLD })
