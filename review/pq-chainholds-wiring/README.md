@@ -13,6 +13,16 @@ The tree is d7fc7e88c with these clean merges, in order:
 
 The patch includes the getTotalActiveBalance_toNat_of_within rename from 7505836486.
 
+It carries batch 18 (#2 7507939159): the `registrations` field in ChainHolds and RunHolds, the
+config bundle `delays : config.UpgradeDelayFits` in place of `crossing`, and the PQ epoch inputs
+(`ChainEpochInputs`, `EpochInputsAtEnds` in ChainHolds, `ChainInputsReached` in ChainRun) as one
+premise over the states that the chain reaches. The exact statements are on #2 (7508223658).
+
+The patch imports `EthLib.Consensus.Proofs.Transition.PqUnqueuedExit`, which it does not contain.
+Add that file from 9b8de544c (work/caspar/pq-active-kept) before applying the patch.
+It does not use RegistrationsUnexited from 0e3aea9ec.
+
 Checked with T-5a51cb98's error-tolerant probe. Probe results are not module passes.
-ChainHolds and ChainBlock report 0 errors and 0 warnings.
-Run, ChainRun and Includable fail where they do not yet pass the new PQ inputs.
+ChainHolds, ChainBlock, Run and ChainRun report 0 errors and 0 warnings.
+AltairWitness reports only its pre-existing `validatorPreregistrations` error.
+Includable reports only pre-existing errors at lines 48, 227 and 352, outside the edited theorems.
