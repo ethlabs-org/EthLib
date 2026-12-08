@@ -323,9 +323,14 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
       intro v member
       rcases shape with same | ⟨_, ok⟩
       · exact same ▸ active P Ps stored aboveSeed v member
-      · rw [(runKept_processSlots ok).active.getActiveValidatorIndices_eq
+      · -- From PQ the run keeps activity from the previous epoch of `W` up to the epoch of `Ps`.
+        --
+        -- Both are in the seed's epoch, which is the target epoch or the one after it.
+        rw [((runKept_processSlots ok).active target.epoch
           (UInt64.le_trans (by rw [epochP, seedEpochEq]; exact seedLower)
-            (getCurrentEpoch_le_activityFixedEpoch Ps))]
+            (getCurrentEpoch_le_activityFixedEpoch Ps)) fun _ =>
+          ⟨UInt64.le_iff_toNat_le.mpr (by rw [getPreviousEpoch_toNat, epochSeed]; omega),
+            by rw [epochP, seedEpochEq]; exact seedLower⟩).getActiveValidatorIndices_eq]
         exact active P Ps stored aboveSeed v member
     have epochWNat : (getCurrentEpoch W).toNat ≤ target.epoch.toNat + 1 := by
       rw [epochSeed]
