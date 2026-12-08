@@ -139,7 +139,15 @@ private theorem Store.ForwardReachableWith.runs_of_voteOrigin {checks : Signatur
 
 /-- The target state of a vote and the state of the head agree on the committees of its epoch.
 
-They also agree on the count of committees per slot of that epoch. -/
+They also agree on the count of committees per slot of that epoch.
+
+The premises `headRecent` and `blockRecent` are temporary, and bind only from PQ.
+If the specification gates the re-entry of a replaced signer by top-up on finality, `headRecent`
+becomes `.pq ≤ fork → headState.finalizedCheckpoint.epoch ≤ E`, for the epoch `E` of the vote.
+Otherwise `headRecent` stays, as a recorded break of fast confirmation at PQ.
+`blockRecent` widens to `E ≤ epoch(block) + 1` once a reachable state is shown to have no
+activated validator with eligibility `FAR_FUTURE_EPOCH` and the activation balance.
+The queue write of an epoch boundary then keeps membership at the next epoch. -/
 theorem Store.ForwardReachableWith.committeesKept_of_voteOrigin {checks : SignatureChecks}
     -- The anchor block is not after its state.
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
@@ -244,7 +252,15 @@ theorem Store.ForwardReachableWith.committeesKept_of_voteOrigin {checks : Signat
 The target is at most two epochs after a known block that the vote and the head descend from.
 
 From PQ the head is also not after the target epoch.
-The epoch before the target is also no later than the epoch of that block. -/
+The epoch before the target is also no later than the epoch of that block.
+
+These two premises, `headRecent` and `blockRecent`, are temporary.
+If the specification gates the re-entry of a replaced signer by top-up on finality, `headRecent`
+becomes `.pq ≤ fork → headState.finalizedCheckpoint.epoch ≤ previous`.
+Otherwise `headRecent` stays, as a recorded break of fast confirmation at PQ.
+`blockRecent` widens to `previous ≤ epoch(block) + 1` once a reachable state is shown to have no
+activated validator with eligibility `FAR_FUTURE_EPOCH` and the activation balance.
+The queue write of an epoch boundary then keeps membership at the next epoch. -/
 theorem Store.ForwardReachableWith.active_or_newlyActive_of_voteOrigin {checks : SignatureChecks}
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     -- The store must run every handler with one setting of the signature checks.
