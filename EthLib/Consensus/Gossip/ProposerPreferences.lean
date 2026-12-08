@@ -52,14 +52,28 @@ def proposerPreferencesSigningRoot (config : Config) (state : BeaconState preset
 
 /-- Whether the validator of some preferences signed them, under its key in a state.
 
-A validator index outside the registry is an error. -/
+Before PQ a validator index outside the registry is an error.
+
+From PQ the leanXMSS signature verifies under the XMSS key of the validator, as the PQ
+`proposer_preferences` gossip check at spec [71f90794f] specifies.
+
+[71f90794f]: https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/p2p-interface.md#modified-proposer_preferences
+-/
 def isValidProposerPreferencesSignature (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset fork) (signed : SignedProposerPreferences) :
+    (state : BeaconState preset fork) (signed : SignedProposerPreferences fork) :
     Except ForkChoiceError Bool := do
-  -- The signature verifies under the key of the validator, on the signing root of the preferences.
-  let validator ← (getValidator state signed.message.validatorIndex).mapError .accessor
-  let root ← (proposerPreferencesSigningRoot config state signed.message).mapError .ssz
-  return checks.verify validator.pubkey (packBytes root) signed.signature
+  if pq : .pq ≤ fork then
+    -- The XMSS key of the validator, on the signing root of the preferences.
+    let root ← (proposerPreferencesSigningRoot config state signed.message).mapError .ssz
+    let pubkey :=
+      getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) signed.message.validatorIndex
+    return checks.xmssVerify pubkey root (signed.xmssSignature pq)
+  else
+    -- The signature verifies under the key of the validator, on the signing root of the
+    -- preferences.
+    let validator ← (getValidator state signed.message.validatorIndex).mapError .accessor
+    let root ← (proposerPreferencesSigningRoot config state signed.message).mapError .ssz
+    return checks.verify validator.pubkey (packBytes root) (signed.signature (Nat.lt_of_not_le pq))
 
 /-! ## The lookahead -/
 
@@ -82,8 +96,9 @@ def Seen.proposerPreferencesFor (seen : Seen) (key : Slot × Root) : Option Prop
 
 /-- From Gloas: the checks of the preferences of a proposer on their topic, at a time in ms. -/
 def validateProposerPreferences (config : Config) (checks : SignatureChecks) (seen : Seen)
-    (store : Store preset fork) (gloas : .glamsterdam ≤ fork) (signed : SignedProposerPreferences)
-    (currentTimeMs : UInt64) : Except ForkChoiceError ValidationResult :=
+    (store : Store preset fork) (gloas : .glamsterdam ≤ fork)
+    (signed : SignedProposerPreferences fork) (currentTimeMs : UInt64) :
+    Except ForkChoiceError ValidationResult :=
   let preferences := signed.message
   -- Let `e` be the epoch of the proposal slot.
   let proposalEpoch := computeEpochAtSlot preset preferences.proposalSlot
@@ -135,7 +150,8 @@ def validateProposerPreferences (config : Config) (checks : SignatureChecks) (se
   return rejectUnless valid "invalid proposer preferences signature"
 
 /-- The keys after valid preferences: their proposal slot and dependent root, with them. -/
-def Seen.recordProposerPreferences (seen : Seen) (signed : SignedProposerPreferences) : Seen :=
+def Seen.recordProposerPreferences (seen : Seen) (signed : SignedProposerPreferences fork) :
+    Seen :=
   let preferences := signed.message
   { seen with
     proposerPreferences :=

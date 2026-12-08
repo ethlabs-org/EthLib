@@ -45,6 +45,8 @@ private theorem run_boundaryEpoch {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (bands : preset.IncrementWithinUpwardBand)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset) :
     ∀ {x : ForkedBeaconState preset}, Run config checks g x → .altair ≤ x.fork →
+      -- Temporary: the last state is before PQ, as the bands of hysteresis read.
+      x.fork < .pq →
       -- The boundary state is after the epoch transition of the first slot of that epoch.
       --
       -- It is also after the upgrades of that slot.
@@ -60,10 +62,12 @@ private theorem run_boundaryEpoch {g : ForkedBeaconState preset}
   -- Genesis is before Altair and the last state is at Altair or later, so the run has a slot step.
   induction run with
   | nil =>
-    intro altair
+    intro altair _
     exact absurd (Nat.lt_of_lt_of_le genesis.before altair) (Nat.lt_irrefl _)
   | @snoc middle last pre step ih =>
-    intro altair
+    intro altair early
+    -- A step does not move the fork back, so the state before it is also before PQ.
+    have earlyMiddle : middle.fork < .pq := Nat.lt_of_le_of_lt step.chainStep.fork_le early
     cases step with
     | slot ok =>
       by_cases first : last.state.slot % preset.SLOTS_PER_EPOCH = 0
@@ -71,7 +75,7 @@ private theorem run_boundaryEpoch {g : ForkedBeaconState preset}
       --
       -- An upgrade keeps them, since every effective balance is at most its cap.
       · exact ⟨last.state, fun _ => rfl, rfl,
-          hysteresis_of_run_slot genesis bands caps activation pre ok first,
+          hysteresis_of_run_slot genesis bands caps activation pre ok first earlyMiddle,
           ⟨pre.snoc (.slot ok)⟩, ⟨.nil⟩⟩
       -- Any other state is in the epoch of the state before its last step, at the same fork.
       · have next := (advanceSlotAcross_cases ok).1
@@ -85,7 +89,8 @@ private theorem run_boundaryEpoch {g : ForkedBeaconState preset}
           simp [notFirst]
         obtain ⟨_, _, -, kept⟩ := advanceSlotAcross_of_same_epoch ok same
         have keptFork : last.fork = middle.fork := by rw [kept]
-        obtain ⟨boundary, -, epoch, banded, toBoundary, ⟨rest⟩⟩ := ih (keptFork ▸ altair)
+        obtain ⟨boundary, -, epoch, banded, toBoundary, ⟨rest⟩⟩ :=
+          ih (keptFork ▸ altair) earlyMiddle
         have extended := rest.snoc (.slot ok)
         have epochLast := epoch.trans same.symm
         subst kept
@@ -94,7 +99,7 @@ private theorem run_boundaryEpoch {g : ForkedBeaconState preset}
     | block engine signed due ok =>
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
       have kept := processBlock_slot blockRun.processedOk
-      obtain ⟨boundary, atSlot, epoch, banded, first, ⟨rest⟩⟩ := ih altair
+      obtain ⟨boundary, atSlot, epoch, banded, first, ⟨rest⟩⟩ := ih altair earlyMiddle
       exact ⟨boundary, fun atStart => (atSlot (kept ▸ atStart)).trans kept.symm,
         epoch.trans (by simp only [getCurrentEpoch, kept]), banded, first,
         ⟨rest.snoc (.block engine signed due ok)⟩⟩
@@ -104,7 +109,7 @@ private theorem run_boundaryState {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (bands : preset.IncrementWithinUpwardBand)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset) :
     ∀ {x : ForkedBeaconState preset}, Run config checks g x → .altair ≤ x.fork →
-      x.state.slot % preset.SLOTS_PER_EPOCH = 0 →
+      x.fork < .pq → x.state.slot % preset.SLOTS_PER_EPOCH = 0 →
       -- The boundary state is at the same slot.
       --
       -- It is after the epoch transition and the upgrades of the slot.
@@ -113,14 +118,14 @@ private theorem run_boundaryState {g : ForkedBeaconState preset}
         Hysteresis boundary ∧ Nonempty (Run config checks g ⟨x.fork, boundary⟩) ∧
         -- Only blocks at that slot lead from the boundary state to the last state.
         Nonempty (Run config checks ⟨x.fork, boundary⟩ x) := by
-  intro x run altair atStart
+  intro x run altair early atStart
   -- Genesis is before Altair and the last state is at Altair or later, so the run has a slot step.
   --
   -- The epoch transition of that step sets the bands.
   --
   -- An upgrade keeps them, since every effective balance is at most its cap.
   obtain ⟨boundary, atSlot, -, banded, toBoundary, fromBoundary⟩ :=
-    run_boundaryEpoch genesis bands caps activation run altair
+    run_boundaryEpoch genesis bands caps activation run altair early
   exact ⟨boundary, atSlot atStart, banded, toBoundary, fromBoundary⟩
 
 /-! ## Runs along the chains of a store -/
@@ -335,7 +340,7 @@ private theorem lookahead_runsTo (anchorSlot : anchorBlock.slot = anchorState.sl
 /-- The lookahead of a held state to the start of an epoch follows a boundary state there. -/
 private theorem boundary_of_lookahead {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g ⟨fork, anchorState⟩)
-    (altair : .altair ≤ fork)
+    (altair : .altair ≤ fork) (early : fork < .pq)
     (bands : preset.IncrementWithinUpwardBand)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
     {start : Slot} {base middle : BeaconState preset fork}
@@ -361,7 +366,7 @@ private theorem boundary_of_lookahead {g : ForkedBeaconState preset}
       exact mapError_ok_iff.mp lookOk
     have atSlot := (processSlots_slot processed).2
     obtain ⟨slotRun⟩ := run_of_processSlots processed startBefore
-    exact ⟨atSlot, middle, atSlot, hysteresis_of_processSlots bands processed atStart,
+    exact ⟨atSlot, middle, atSlot, hysteresis_of_processSlots bands processed atStart early,
       ⟨(history.append baseRun).append slotRun⟩, .nil, Nat.zero_le _,
       processSlots_pendingPartialWithdrawals
         altair processed⟩
@@ -369,7 +374,7 @@ private theorem boundary_of_lookahead {g : ForkedBeaconState preset}
     obtain rfl : base = middle := by
       simpa [lookaheadState, same, UInt64.lt_irrefl, pure, Except.pure] using lookOk
     obtain ⟨boundary, atSlot, banded, first, ⟨edge⟩⟩ :=
-      run_boundaryState genesis bands caps activation (history.append baseRun) altair
+      run_boundaryState genesis bands caps activation (history.append baseRun) altair early
         (show base.slot % preset.SLOTS_PER_EPOCH = 0 from same ▸ atStart)
     have counted := edge.blocks_le_slots (a := start.toNat) (b := start.toNat)
       (by rw [atSlot, same]) (by rw [same])
@@ -478,7 +483,7 @@ private theorem call_runs
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     {g : ForkedBeaconState preset} (genesis : Genesis config .bls g)
     (history : Run config .bls g ⟨fork, anchorState⟩)
-    (altair : .altair ≤ fork)
+    (altair : .altair ≤ fork) (early : fork < .pq)
     (window : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (bands : preset.IncrementWithinUpwardBand)
@@ -514,7 +519,7 @@ private theorem call_runs
   have boundaryBefore :=
     epochBoundaryOk boundary (by rw [boundaryNat, Nat.mul_div_cancel _ positive])
   obtain ⟨middleBoundary, start, startSlot, banded, first, edge, single, queue⟩ :=
-    boundary_of_lookahead genesis history altair bands caps activation atStart
+    boundary_of_lookahead genesis history altair early bands caps activation atStart
       boundaryBefore ancRun ancLe lookOk
   have counted := (edge.append tail).blocks_le_slots (a := boundary.toNat)
     (b := pulled.slot.toNat) (by rw [startSlot]) (Nat.le_refl _)
@@ -533,7 +538,7 @@ private theorem runs_of_call
     (slots : 0 < config.SLOT_DURATION_MS) (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     {g : ForkedBeaconState preset} (genesis : Genesis config .bls g)
     (history : Run config .bls g ⟨fork, anchorState⟩)
-    (altair : .altair ≤ fork)
+    (altair : .altair ≤ fork) (early : fork < .pq)
     (window : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (agree : ∀ a ∈ J, ∀ b ∈ J, ∀ i j, (e.world i).time ≤ limit → (e.world j).time ≤ limit →
@@ -584,7 +589,7 @@ private theorem runs_of_call
           Nonempty (Run config .bls ⟨fork, anchorState⟩ ⟨fork, middle⟩) := by
   obtain ⟨pulledEpoch, epochBefore, start', startOk, -, boundary, middle, lookOk, middleSlot,
     boundarySlot, banded, first, queue, edge, tail, single, counted⟩ :=
-    call_runs anchored start anchorSlot positive genesis history altair window bounded
+    call_runs anchored start anchorSlot positive genesis history altair early window bounded
       bands caps activation caller callTime pulledOk targetOk held
   have startNat := (computeStartSlotAtEpoch_ok_iff.mp startOk).2
   have epochAt {s : BeaconState preset fork} (atSlot : s.slot = start') :
@@ -778,7 +783,10 @@ theorem setting_runs_of_call
 
 /-- The quorum of each call of an honest store drifts by at most its reserve, at every receiver.
 
-For each call, the bound holds or two honest stores collide on a root by the time bound. -/
+For each call, the bound holds or two honest stores collide on a root by the time bound.
+
+The guard `early` is a temporary cut inherited from `quorumDrift_le_quorumReserve` and
+`hysteresis_of_run_slot`, until they have PQ forms (workbench#2 7512020997). -/
 theorem Execution.quorumDriftWithin
     -- The bound needs BLS checks, because the spec pulls the head state up with them.
     {e : Execution (honestForkChoice config .bls sources anchorState anchorBlock assignment
@@ -806,6 +814,8 @@ theorem Execution.quorumDriftWithin
     --
     -- The bounds read the epoch transition from Altair on.
     (altair : .altair ≤ fork)
+    -- Temporary: the anchor is before PQ.
+    (early : fork < .pq)
     -- An assumption on the run: the stores stay before the next fork through the horizon.
     --
     -- It keeps every run inside one fork, and says nothing about a run that crosses a fork.
@@ -834,13 +844,13 @@ theorem Execution.quorumDriftWithin
   left
   obtain ⟨pulledEpoch, boundary, middle, boundaryEpoch, middleEpoch, banded, ⟨toBoundary⟩,
     queue, edge, tail, single, counted, ⟨toState⟩, ⟨toMiddle⟩⟩ :=
-    runs_of_call anchored start anchorSlot slots positive genesis history altair
+    runs_of_call anchored start anchorSlot slots positive genesis history altair early
       forkWindow bounded agree bands caps activation caller callTime pulledOk targetOk held
       receiver receiveTime stored read reach later inside
   -- The counting state ends a run from the anchor within the horizon, so its registry fits.
   have within := Run.registryWithinLimit_of_room (toMiddle.append toState) inside room
   rw [← pulledEpoch] at counted later near
-  exact quorumDrift_le_quorumReserve genesis toBoundary edge tail toState within altair bands
+  exact quorumDrift_le_quorumReserve genesis toBoundary edge tail toState within altair early bands
     withdrawDelay caps maxLookahead banded single counted queue
     (middleEpoch.trans boundaryEpoch.symm) (pulledEpoch.trans boundaryEpoch.symm) later near
     voting totalOk pulledTotalOk
