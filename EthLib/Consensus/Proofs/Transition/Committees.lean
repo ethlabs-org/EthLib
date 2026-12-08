@@ -1268,7 +1268,6 @@ private theorem keeps_processEffectiveBalanceUpdates
   refine processEffectiveBalanceUpdates_induction (Keeps state)
     (fun _ _ _ before ok => before.trans ?_) (Keeps.refl state) computed
   simp only [updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at ok
-  -- The cap, of either fork, only bounds the new effective balance.
   obtain ⟨validator, found, _, _, effectiveBalance, _, set⟩ := ok
   exact keeps_setValidatorAt (validator := { validator with effectiveBalance }) found
     (fun _ _ => rfl) set
