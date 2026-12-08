@@ -725,6 +725,89 @@ theorem reserveIssuanceAt_le_wave {config : Config} (within : state.RegistryWith
   unfold Preset.reserveWave Preset.rateCeiling
   omega
 
+/-! ## The ghost total telescopes against the stake that has not exited
+
+The stake that has not exited by an epoch falls by at least the departing stake when the epoch
+arrives, since a departing validator exits at that epoch. So over a run the departing stake is at
+most the starting stake that has not exited, plus every rise of that stake between epochs: the
+top-ups, deposits and effective balance rises of validators that have not exited. -/
+
+/-- The effective balances of the validators whose exit epoch is after an epoch. -/
+def unexitedStake (state : BeaconState preset fork) (epoch : Nat) : Nat :=
+  ((state.validators.data.toList.filter fun validator => epoch < validator.exitEpoch.toNat).map
+    (·.effectiveBalance.toNat)).sum
+
+/-- A filter that implies a second and excludes a third, with the third inside the second, sums to
+at most the second less the third. -/
+private theorem sum_filter_add_le {α : Type} (f : α → Nat) (p q r : α → Bool)
+    (inside : ∀ a, p a = true → q a = true ∧ r a = false) (sub : ∀ a, r a = true → q a = true) :
+    ∀ l : List α, ((l.filter p).map f).sum + ((l.filter r).map f).sum ≤ ((l.filter q).map f).sum
+  | [] => by simp
+  | a :: rest => by
+    have ih := sum_filter_add_le f p q r inside sub rest
+    by_cases hp : p a = true
+    · obtain ⟨hq, hr⟩ := inside a hp
+      simp [hp, hq, hr]
+      omega
+    · by_cases hr : r a = true
+      · simp [hp, hr, sub a hr]
+        omega
+      · by_cases hq : q a = true
+        · simp_all; omega
+        · simp_all
+
+/-- From PQ, at an epoch after genesis, the departing stake is at most the fall of the stake that has
+not exited, from the epoch before to the epoch. -/
+theorem reserveDepartingSum_add_le (pq : .pq ≤ fork) (pqForkEpoch : Epoch)
+    (next : (getPreviousEpoch state).toNat + 1 = (getCurrentEpoch state).toNat) :
+    reserveDepartingSum pqForkEpoch state + unexitedStake state (getCurrentEpoch state).toNat ≤
+      unexitedStake state (getPreviousEpoch state).toNat := by
+  unfold reserveDepartingSum unexitedStake
+  refine sum_filter_add_le _ _ _ _ (fun validator held => ?_) (fun validator later => ?_) _
+  · simp only [Bool.and_eq_true, Bool.not_eq_true'] at held
+    obtain ⟨⟨before, left⟩, inactive⟩ := held
+    have exit := exitEpoch_eq_of_departing pq next before left inactive
+    simp only [decide_eq_true_eq, decide_eq_false_iff_not, exit]
+    omega
+  · simp only [decide_eq_true_eq] at later ⊢
+    omega
+
+/-- Over a run of epochs, the departing stake telescopes.
+
+`departing k` is at most `before k - after k`, and `before (k + 1)` exceeds `after k` by at most
+`rise k`. Then the departing stake of the first `n` epochs is at most `before 0` plus the rises. -/
+theorem sum_departing_le_telescope (departing before after rise : Nat → Nat)
+    (fall : ∀ k, departing k + after k ≤ before k)
+    (grow : ∀ k, before (k + 1) ≤ after k + rise k) :
+    ∀ n, ((List.range n).map departing).sum + before n ≤
+      before 0 + ((List.range n).map rise).sum := by
+  intro n
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    have := fall n
+    have := grow n
+    simp only [List.range_succ, List.map_append, List.map_cons, List.map_nil, List.sum_append,
+      List.sum_cons, List.sum_nil] at ih ⊢
+    omega
+
+/-- The stake that has not exited is at most the sum of the effective balances. -/
+theorem unexitedStake_le_effectiveBalanceSum (epoch : Nat) :
+    unexitedStake state epoch ≤ effectiveBalanceSum state := by
+  unfold unexitedStake effectiveBalanceSum
+  exact sum_map_filter_le
+
+/-- The stake that has not exited falls as the epoch grows. -/
+theorem unexitedStake_anti {early late : Nat} (le : early ≤ late) :
+    unexitedStake state late ≤ unexitedStake state early := by
+  unfold unexitedStake
+  have := sum_filter_add_le (·.effectiveBalance.toNat)
+    (fun _ => false) (fun validator : Validator => decide (early < validator.exitEpoch.toNat))
+    (fun validator => decide (late < validator.exitEpoch.toNat)) (fun _ held => by cases held)
+    (fun validator later => by simp only [decide_eq_true_eq] at later ⊢; omega)
+    state.validators.data.toList
+  simpa using this
+
 /-! ## Totality -/
 
 /-- A bound on the reserve credit of one validator: the base reward bound times the weights of the
