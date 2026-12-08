@@ -91,6 +91,12 @@ structure EpochDraws (config : Config) (checks : SignatureChecks)
         ∀ members, slotCommitteeMembers moved slot = .ok members →
           ∃ index ∈ members, ∃ validator, getValidator moved index = .ok validator ∧
             validator.effectiveBalance.toNat = drawCap preset fork
+  /-- From Gloas, the state that the payload committees read holds unique attester records.
+
+  Before PQ it holds none; from PQ, L1's `RecordsWellFormed.unique` gives it. -/
+  ptcUnique : .glamsterdam ≤ fork → ∀ moved,
+    run (action config checks) (readyStages ++ [.syncCommittees, .proposerLookahead]) state =
+        .ok moved → moved.AttesterRecordsUnique
 
 /-- The draws of the upgrade from the fork of a state stop at a validator at the cap. -/
 def UpgradeDraws (forked : ForkedBeaconState preset) : Prop :=
@@ -331,6 +337,7 @@ theorem EpochDraws.drawsEnd {state : BeaconState preset fork} (fits : DrawFits p
     ProposersDrawEnd.of_atCap fits capped (draws.proposers fulu synced ran) few
   ptc gloas moved ran capped few room :=
     PtcDrawsEnd.of_atCap fits capped (draws.ptc gloas moved ran) few room
+      (draws.ptcUnique gloas moved ran)
 
 /-- The draws of an upgrade end when each meets a validator at the cap of its fork.
 
@@ -362,6 +369,7 @@ theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
       PtcDrawsEnd.of_atCap (fits _) capped (draws offset le) few (by
         have early : ¬ Fork.pq ≤ Fork.fusaka := by decide
         simpa [ptcSize, early] using room)
+        (BeaconState.attesterRecordsUnique_of_lt (by decide) pre)
   | glamsterdam => exact draws
   | _ => trivial
 
@@ -520,6 +528,7 @@ theorem runHypotheses_of_quiet {state : BeaconState preset .phase0} {count : Nat
     refine ⟨fun _ _ _ => ⟨fun altair => absurd altair (by decide : ¬ Fork.altair ≤ .phase0),
       fun during => absurd during.1 (by decide : ¬ Fork.altair ≤ .phase0),
       fun fulu => absurd fulu (by decide : ¬ Fork.fusaka ≤ .phase0),
+      fun gloas => absurd gloas (by decide : ¬ Fork.glamsterdam ≤ .phase0),
       fun gloas => absurd gloas (by decide : ¬ Fork.glamsterdam ≤ .phase0)⟩, ?_⟩
     intro advanced advancedOk upgrading passes due
     have slot : advanced.slot.toNat = ended.slot.toNat + 1 := advanceSlot_slot advancedOk
