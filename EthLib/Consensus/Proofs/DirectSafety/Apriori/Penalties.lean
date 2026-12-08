@@ -1118,6 +1118,7 @@ private theorem retained_before {fork : Fork} {s t : BeaconState preset fork}
     (fun electra slot size matched ordered pending ok => ?_)
     matched ordered pending ok events replayed
     (epochBalanceReplay_eventsBounded matched indexable
+      (fun pq => absurd pq (Nat.not_le_of_lt beforePq))
       (fun pq => absurd pq (Nat.not_le_of_lt beforePq)) replayed)
   · have queue : fundingSources b = fundingSources a := by
       unfold fundingSources
