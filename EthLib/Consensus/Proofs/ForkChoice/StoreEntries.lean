@@ -218,11 +218,10 @@ private theorem onPayloadAttestationMessage_keeps {checks : SignatureChecks}
     · -- Both kinds of vote end with the same record of the votes.
       split at accepted
       · exact recordPtcVotes_keeps accepted
-      · split at accepted
-        · simp only [bind_ok_iff] at accepted
-          obtain ⟨_, -, accepted⟩ := accepted
-          exact recordPtcVotes_keeps accepted
-        · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at accepted
+      · -- A vote from the wire is validated first, which leaves the store unchanged.
+        simp only [bind_ok_iff] at accepted
+        obtain ⟨_, -, accepted⟩ := accepted
+        exact recordPtcVotes_keeps accepted
 
 private theorem notifyPtcMessages_keeps {checks : SignatureChecks}
     {gloas : .glamsterdam ≤ fork} {state : BeaconState preset fork}
