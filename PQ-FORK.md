@@ -68,7 +68,7 @@ The readers need a key shared through the checkpoint registry, so a weaker concl
 - Later work: a conclusion about keys rather than indices could recover coverage under non-finality.
 - Possible protocol fix, awaiting fradamt: defer a fresh entrant's replacement until its eligibility epoch is finalized, in `process_registry_updates` before refill, with registration kept at deposit time and pending entrants outside the reserve.
   Every activation then has its eligibility at or below finality, which removes this recency premise and the head-totality justified-switch case below.
-- [Ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507072996); independent GPT review pending.
+- [Ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507072996); [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7510736000).
 
 Head totality does not break this way on one chain.
 `isHeadWeak` (`is_head_weak`) reads the justified registry only for indices in `equivocatingIndices`.
@@ -967,7 +967,7 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
   Controls: `upgrade_lowers_assigned_exit`, `upgrade_assigns_exit_without_churn` and `admission_moves_consolidation_queue` (`8fd8e28e0`).
 - All controls are constructed states.
   The reached path is the designed reserve exit of an unscheduled reserve validator.
-- [Ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507041001); independent GPT review pending.
+- [Ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507041001); [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7510572524).
 
 ### Flags at the upgrade and at refill
 
@@ -998,7 +998,7 @@ These follow the executed spec and are unchanged before PQ.
 - `activeBalanceTotal` sums over `isActiveAtFork`.
   At epoch 5 a validator with activation 0, eligibility 5 and exit `FAR` is active by `isActiveAt` but not at PQ.
 - `processRewardsAndPenalties_balance_le_of_inactivityUpdates` reads the base reward at `getBaseRewardTotal config`.
-- Independent GPT review pending.
+- [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7510672163).
 
 ### Parent payload steps at PQ
 
@@ -1030,7 +1030,7 @@ So this reuses the chain headline's existing run hypothesis; cutting the theorem
 At PQ a rejected entrant exits at once, yet a later top-up outside the churn raised `fundedStake`: the control `RejectedTopUpControl` moves it from 1 to 10 Gwei against a bound of 2.
 `fundedStake` now counts a future activation only while the validator has not exited.
 `retainedFundingPotential` is to take the same condition on its future-activation disjunct only, keeping queued sources; ruled, not yet implemented.
-Before PQ, `ActivationExitOrder` makes this the same value, so readers change by an equality or one conjunct ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508472722); GPT review pending).
+Before PQ, `ActivationExitOrder` makes this the same value, so readers change by an equality or one conjunct ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508472722); [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7510769850)).
 
 ### Window assignments at PQ
 
@@ -1061,7 +1061,7 @@ No separate PQ law bundle or fork-scoped premise remains ([ruling](https://githu
 The PQ state has no sync committees, so these readers take `fork < .pq`: `isAssignedToSyncCommittee`, `Exports.altairOf`, `syncRewardSeats`, `syncCommitteeRewards`, `LightClientError.specifiedFork` and `lightClientGindices_eq_of_glamsterdam_le`.
 No PQ object exists for them to describe.
 The same holds for the draw and payload-committee readers that compare two states only when both are on the same side of PQ: `getActiveValidatorIndices_eq_of_eq`, `SyncDrawEnds.of_eq`, `ProposersDrawEnd.of_eq`, `ProposersDrawable.of_eq`, the `of_atCap` forms, `EpochDraws.proposers` and the PTC readers at `cfa0f2cb7`.
-These narrowings land on one independent Claude review; a GPT review is owed before any upstream use.
+These narrowings have an independent Claude review and a [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7510672163).
 The [Claude review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507448020) accepts each narrowing; the light-client header existence theorem and the gindex equalities also take `fork < .pq`.
 The one-validator activity control separates only the transports that compare two states on different sides of PQ; the at-cap and epoch-draw forms read fork-aware activity of one state and keep PQ coverage.
 
@@ -1088,7 +1088,7 @@ A proof from an older anchor with only a run charge also needs one block per slo
 That condition holds for a budget above about 22,196 ETH with load 0, and is proved for `RunStart.mainnet`.
 Until the charge switch and the discharge land, lane C's `consolidationRoom` input stays off this branch ([review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507585039)).
 
-`RunConditions.loadRoom` bounds the committee load with `max PTC_SIZE PTC_SIZE_PQ`, so it covers the PQ committee size; mainnet and minimal are unchanged, checked by `decide` ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508087068); GPT review pending).
+`RunConditions.loadRoom` bounds the committee load with `max PTC_SIZE PTC_SIZE_PQ`, so it covers the PQ committee size; mainnet and minimal are unchanged, checked by `decide` ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508087068); [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7510672163)).
 
 The ChainHolds route to PQ takes per-epoch inputs, `ChainEpochInputs`, vacuous before PQ.
 The reserve input charges `reserveIssuanceAt` against lane B's stake-based charge in `potentialTop` and `ChainCharge`; an equality to zero was rejected, because the reserve earns at PQ.
