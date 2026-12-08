@@ -12,6 +12,7 @@ import EthLib.Consensus.Proofs.Transition.Totality.EffectiveBalances
 import EthLib.Consensus.Proofs.Transition.Totality.PendingDeposits
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaised
 import EthLib.Consensus.Proofs.DirectSafety.Provenance
+import EthLib.Consensus.Proofs.Transition.UpgradePq
 import Batteries.Data.UInt
 
 /-!
@@ -1732,8 +1733,8 @@ private theorem deposit_bounds {fork : Fork} {s t : BeaconState preset fork}
 
 /-- A sync aggregate credits and debits at most the committee size times a reward and its share. -/
 theorem sync_bounds_combined {fork : Fork} {s t : BeaconState preset fork}
-    (altair : .altair ≤ fork) (aggregate : SyncAggregate preset)
-    (ok : processSyncAggregate config checks s altair aggregate = .ok t) :
+    (during : .altair ≤ fork ∧ fork < .pq) (aggregate : SyncAggregate preset)
+    (ok : processSyncAggregate config checks s during aggregate = .ok t) :
     ∃ reward proposer,
       syncParticipantReward s = .ok reward ∧
       liftAccessor (liftArith (do
@@ -2047,8 +2048,13 @@ theorem coverage_withdrawal_request {fork : Fork} {s t : BeaconState preset fork
     {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) :
     t.balances = s.balances := by
-  rcases withdrawalRequest_cases ok with rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
+  rcases withdrawalRequest_cases_atFork ok with rfl | ⟨_, _, reserved⟩ | ⟨_, _, _, exited⟩ |
+    ⟨_, _, _, _, withdrawn⟩
   · rfl
+  · -- From PQ a reserve exit writes only the validator.
+    obtain ⟨_, _, -, -, set⟩ := PqDeposits.initiateReserveExit_success reserved
+    obtain ⟨_, rfl⟩ := setValidator_ok set
+    rfl
   · exact (initiateValidatorExit_balances_eq_and_pendingConsolidations_eq exited).1
   · exact (requestPartialWithdrawal_kept withdrawn).2.1
 
@@ -2189,9 +2195,10 @@ private theorem replayBounded_attestation {fork : Fork} {pre post : BalanceRepla
 
 /-- A recorded sync aggregate keeps a bounded replay bounded. -/
 private theorem replayBounded_sync {fork : Fork} {pre post : BalanceReplay preset fork}
-    {altair : .altair ≤ fork} {aggregate : SyncAggregate preset} (initial : ReplayBounded pre)
+    {during : .altair ≤ fork ∧ fork < .pq} {aggregate : SyncAggregate preset}
+    (initial : ReplayBounded pre)
     (ok : recordBalance .sync syncAggregateLimits
-      (processSyncAggregate config checks · altair aggregate) pre = .ok post) :
+      (processSyncAggregate config checks · during aggregate) pre = .ok post) :
     ReplayBounded post := by
   apply recordBalance_matched _ _ _ (fun _ _ ok => (frame_processSyncAggregate ok).balancesMatch)
     _ initial ok
@@ -2369,28 +2376,33 @@ theorem gloasBlockBalanceReplay_bounded {fork : Fork} {s : BeaconState preset fo
   obtain ⟨rewarded, rewardedOk, ok⟩ := bind_ok_iff.mp ok
   have rewardedBound := foldlM_ok_invariant ReplayBounded
     (fun _ att _ h ok => replayBounded_attestation att h ok) attestedBound rewardedOk
-  obtain ⟨exited, exitOk, ok⟩ := bind_ok_iff.mp ok
-  have exitedBound := carry (fun _ _ ok h =>
-    foldlM_ok_invariant BalancesMatch
-      (fun _ _ _ h ok => (frame_processVoluntaryExit ok).balancesMatch h) h
-      (by simpa only [← Array.foldlM_toList] using ok)) rewardedBound exitOk
-  obtain ⟨changed, changedOk, ok⟩ := bind_ok_iff.mp ok
-  have changedBound := carry (fun _ _ ok h => by
-    unfold processBlsToExecutionChanges at ok
-    split at ok
-    · exact foldlM_ok_invariant BalancesMatch
-        (fun _ _ _ h ok => (frame_processBlsToExecutionChange ok).balancesMatch h) h
+  -- From PQ the attestations end the block.
+  split at ok
+  · rename_i before
+    obtain ⟨exited, exitOk, ok⟩ := bind_ok_iff.mp ok
+    have exitedBound := carry (fun _ _ ok h =>
+      foldlM_ok_invariant BalancesMatch
+        (fun _ _ _ h ok => (frame_processVoluntaryExit ok).balancesMatch h) h
+        (by simpa only [← Array.foldlM_toList] using ok)) rewardedBound exitOk
+    obtain ⟨changed, changedOk, ok⟩ := bind_ok_iff.mp ok
+    have changedBound := carry (fun _ _ ok h => by
+      unfold processBlsToExecutionChanges at ok
+      split at ok
+      · exact foldlM_ok_invariant BalancesMatch
+          (fun _ _ _ h ok => (frame_processBlsToExecutionChange ok).balancesMatch h) h
+          (by simpa only [← Array.foldlM_toList] using ok)
+      · cases ok; exact h) exitedBound changedOk
+    obtain ⟨witnessed, witnessedOk, ok⟩ := bind_ok_iff.mp ok
+    -- A payload attestation changes nothing in the state.
+    have witnessedBound := carry (fun a b ok h => by
+      have same : b = a := foldlM_ok_rel (fun a b : BeaconState preset fork => b = a)
+        (fun _ => rfl) (fun one two => two.trans one)
+        (fun _ _ _ ok => processPayloadAttestation_eq ok)
         (by simpa only [← Array.foldlM_toList] using ok)
-    · cases ok; exact h) exitedBound changedOk
-  obtain ⟨witnessed, witnessedOk, ok⟩ := bind_ok_iff.mp ok
-  -- A payload attestation changes nothing in the state.
-  have witnessedBound := carry (fun a b ok h => by
-    have same : b = a := foldlM_ok_rel (fun a b : BeaconState preset fork => b = a)
-      (fun _ => rfl) (fun one two => two.trans one)
-      (fun _ _ _ ok => processPayloadAttestation_eq ok)
-      (by simpa only [← Array.foldlM_toList] using ok)
-    exact same ▸ h) changedBound witnessedOk
-  exact (replayBounded_sync witnessedBound ok).2
+      exact same ▸ h) changedBound witnessedOk
+    exact (replayBounded_sync witnessedBound ok).2
+  · cases ok
+    exact rewardedBound.2
 
 /-- The fork upgrades of a slot have a replay, and its events are bounded. -/
 theorem upgradeBalanceReplay_bounded {s t : ForkedBeaconState preset}
@@ -3054,6 +3066,9 @@ private theorem coverage_upgrade_kept {s : ForkedBeaconState preset}
   · obtain ⟨_, upgraded, rfl⟩ := ok
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact same _ _ rfl
+  · -- The upgrade to PQ copies the balances.
+    obtain ⟨_, upgraded, rfl⟩ := ok
+    exact same _ _ (upgradeToPq_balances upgraded)
 
 private theorem coverage_upgrades {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t)
@@ -3598,7 +3613,8 @@ theorem funding_active_le (x : ForkedBeaconState preset)
     obtain ⟨j, chosen, rfl⟩ := Finset.mem_image.mp member
     exact Finset.mem_range.mpr (inside j (List.mem_toFinset.mp chosen))
   · intro i member
-    obtain ⟨v, found, active⟩ := foundActive (List.mem_toFinset.mp member)
+    obtain ⟨v, found, activeAtFork⟩ := foundActive (List.mem_toFinset.mp member)
+    have active := isActiveValidator_of_atFork activeAtFork
     simp only [found, Option.map_some, Option.getD_some, active, Bool.true_or, ↓reduceIte]
     exact (by simp [effectiveAt, found] : v.effectiveBalance.toNat ≤
       max (effectiveAt x i.toNat) (actualBalanceAt x i.toNat))
@@ -4919,8 +4935,7 @@ theorem funding_block_events_gloas {fork : Fork} {s : BeaconState preset fork}
   unfold gloasBlockBalanceReplay at ok
   simp only [bind_ok_iff] at ok
   obtain ⟨paid, paidOk, headed, headedOk, executed, executedOk, randao, randaoOk, voted, votedOk,
-    proposed, proposedOk, attested, attestedOk, rewarded, rewardedOk, exited, exitOk, changed,
-    changedOk, witnessed, witnessedOk, ok⟩ := ok
+    proposed, proposedOk, attested, attestedOk, rewarded, rewardedOk, ok⟩ := ok
   -- The parent records only events of the excess source.
   have paidZero : funding_no_deposits paid.2 := fun event member selected =>
     ((parentBalanceReplay_sources paidOk event member).elim (by simp) fun excess =>
@@ -4942,10 +4957,16 @@ theorem funding_block_events_gloas {fork : Fork} {s : BeaconState preset fork}
   have rewardedZero := foldlM_ok_invariant (fun p => funding_no_deposits p.2)
     (fun _ _ _ h ok => ordinary (by decide : BalanceSource.rewards ≠ .deposits) h ok)
     attestedZero rewardedOk
-  have exitedZero := funding_carry_events rewardedZero exitOk
-  have changedZero := funding_carry_events exitedZero changedOk
-  have witnessedZero := funding_carry_events changedZero witnessedOk
-  exact ordinary (by decide : BalanceSource.sync ≠ .deposits) witnessedZero ok
+  -- From PQ the attestations end the block.
+  split at ok
+  · simp only [bind_ok_iff] at ok
+    obtain ⟨exited, exitOk, changed, changedOk, witnessed, witnessedOk, ok⟩ := ok
+    have exitedZero := funding_carry_events rewardedZero exitOk
+    have changedZero := funding_carry_events exitedZero changedOk
+    have witnessedZero := funding_carry_events changedZero witnessedOk
+    exact ordinary (by decide : BalanceSource.sync ≠ .deposits) witnessedZero ok
+  · cases ok
+    exact rewardedZero
 
 private theorem funding_no_deposit_credit {events : List (BalanceEvent preset)}
     (bounded : EventsBounded events) (zero : funding_no_deposits events) :
@@ -5022,7 +5043,7 @@ private theorem funding_epoch_early {fork : Fork} {s : BeaconState preset fork}
       · cases step; exact held
     case rewards => exact funding_rewards_events held step
     case slashings => exact funding_record_events held (by intro _ _ _ eq; cases eq) step
-    case pendingDeposits | pendingConsolidations => cases step; exact held
+    case reserveRewards | pendingDeposits | pendingConsolidations => cases step; exact held
     all_goals simp [EpochStage.prefixStages] at member
   exact funding_no_deposit_credit
     (epochBalanceReplay_bounded matched (BeaconState.RegistryWithinLimit.indexable
@@ -5104,7 +5125,7 @@ theorem funding_epoch_prefix {fork : Fork} {s reset : BeaconState preset fork}
       (fun _ => rfl) (by intro _ _ _ one two; exact two.trans one)
       (fun _ member _ _ computed => (EpochStage.action_cases.mp computed).depositCarry
         (by simp only [List.mem_cons, List.not_mem_nil, or_false] at member
-            rcases member with rfl | rfl | rfl | rfl | rfl | rfl <;> exact nofun))
+            rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact nofun))
   have scoredOk := epoch.scoredOk
   have resetOk := epoch.resetOk
   simp only [EpochStage.Edge, altair, ↓reduceDIte] at scoredOk resetOk
@@ -5113,8 +5134,18 @@ theorem funding_epoch_prefix {fork : Fork} {s reset : BeaconState preset fork}
     split at resetOk
     · exact frame_processEth1DataReset resetOk
     · exact Eq.mpr (congrArg (MutatorFrame epoch.slashed) resetOk.symm) (MutatorFrame.refl _)
+  -- From PQ the reserve rewards raise balances only; before PQ they keep the state.
+  have reservedFrame : MutatorFrame epoch.rewarded epoch.reserved := by
+    have reservedOk := epoch.reservedOk
+    simp only [EpochStage.Edge] at reservedOk
+    split at reservedOk
+    · exact processReserveRewards_rel MutatorFrame MutatorFrame.refl
+        (fun one two => one.trans two)
+        (fun raised => mutatorEpochFrameLaws.increaseBalance raised) reservedOk
+    · exact Eq.mpr (congrArg (MutatorFrame epoch.rewarded) reservedOk.symm)
+        (MutatorFrame.refl _)
   have frame := (frame_processInactivityUpdates scoredOk).trans <|
-    (frame_processRewardsAndPenalties epoch.rewardedOk).trans <|
+    (frame_processRewardsAndPenalties epoch.rewardedOk).trans <| reservedFrame.trans <|
     (frame_processRegistryUpdates epoch.registeredOk).trans <|
     (frame_processSlashings epoch.slashedOk).trans resetFrame
   exact ⟨carry, frame, frame.balancesMatch <| balancesMatch_of_sameSizes
