@@ -104,6 +104,29 @@ theorem upgradeToPq_balances {config : Config} {pre : BeaconState preset .hegota
     rfl
   · simp [liftSsz, Except.mapError, bind, Except.bind] at ok
 
+/-- A successful upgrade to PQ keeps the builders, their payments and withdrawals, and the slots.
+
+It keeps the latest bid but for its blob commitments, whose list it carries to the PQ bound. -/
+theorem upgradeToPq_builderFields {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    post.slot = pre.slot ∧ post.latestBlockHeader = pre.latestBlockHeader ∧
+      post.builders (by decide) = pre.builders (by decide) ∧
+      post.builderPendingPayments (by decide) = pre.builderPendingPayments (by decide) ∧
+      post.builderPendingWithdrawals (by decide) = pre.builderPendingWithdrawals (by decide) ∧
+      post.latestExecutionPayloadBid (by decide) =
+        { pre.latestExecutionPayloadBid (by decide) with
+          blobKzgCommitments := carryList (by decide)
+            (pre.latestExecutionPayloadBid (by decide)).blobKzgCommitments } := by
+  unfold upgradeToPq at ok
+  rw [bind_ok_iff] at ok
+  obtain ⟨validators, -, ok⟩ := ok
+  dsimp only at ok
+  split at ok
+  · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+    obtain ⟨_, -, _, -, rfl⟩ := ok
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  · simp [liftSsz, Except.mapError, bind, Except.bind] at ok
+
 /-- A successful upgrade to PQ draws its lookahead on the upgraded state.
 
 The draw reads the registry, the mixes and the slot, which the upgrade has set, not the lookahead.
