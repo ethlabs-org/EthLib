@@ -601,22 +601,6 @@ theorem frame_exitQueue {exitBalance : Gwei} {exitEpoch : Epoch}
     obtain ⟨_, _, rfl, _⟩ := computed
     exact MutatorFrame.refl _
 
-/-- The exit epoch of a validator keeps the validators and forms a mutator frame.
-
-It comes from the exit queue, or from PQ a reserve validator without a seat takes no churn. -/
-theorem frame_computeExitEpochForValidator {index : ValidatorIndex} {amount : Gwei}
-    {epoch : Epoch}
-    (computed : computeExitEpochForValidator config state index amount = .ok (after, epoch)) :
-    MutatorFrame state after ∧ after.validators = state.validators := by
-  unfold computeExitEpochForValidator at computed
-  split at computed
-  · split at computed
-    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
-      obtain ⟨_, _, rfl, _⟩ := computed
-      exact ⟨MutatorFrame.refl _, rfl⟩
-    · exact ⟨frame_exitQueue computed, (exitQueue_validators computed).1⟩
-  · exact ⟨frame_exitQueue computed, (exitQueue_validators computed).1⟩
-
 /-- Starting an exit sets a withdrawable epoch no earlier than the exit epoch. -/
 theorem frame_initiateValidatorExit {index : ValidatorIndex}
     (computed : initiateValidatorExit config state index = .ok after) :
@@ -625,10 +609,10 @@ theorem frame_initiateValidatorExit {index : ValidatorIndex}
       ⟨_, queued, exitEpoch, withdrawableEpoch, queue, summed, set⟩⟩ :=
     initiateValidatorExit_ok computed
   · exact MutatorFrame.refl _
-  · obtain ⟨queueFrame, same⟩ := frame_computeExitEpochForValidator queue
+  · have same := (exitQueue_validators_removed queue).1
     have removed : MutatorFrame state (removeValidatorPqRegistration state index) :=
       ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
-    refine removed.trans (queueFrame.trans (frame_setValidator (old := validator) set
+    refine removed.trans ((frame_exitQueue queue).trans (frame_setValidator (old := validator) set
       (by rw [getValidator, same]; exact found) rfl id fun _ => ?_))
     have sum := (addChecked_ok_iff.mp summed).2
     exact UInt64.le_iff_toNat_le.mpr (by simp only at sum ⊢; omega)
@@ -1457,20 +1441,6 @@ These steps take one more law.
 
 The relation holds across each step that keeps the registry and forms a block frame. -/
 
-/-- The exit epoch of a partial withdrawal keeps the validators and forms a block frame.
-
-From PQ a reserve validator without a seat exits with no churn, and the state stays. -/
-theorem frame_partialExitEpoch {electra : .pectra ≤ fork} {index : ValidatorIndex}
-    {amount : Gwei} {epoch : Epoch}
-    (computed : (if .pq ≤ fork then computeExitEpochForValidator config state index amount
-      else computeExitEpochAndUpdateChurn config state electra amount) = .ok (after, epoch)) :
-    BlockFrame state after ∧ after.validators = state.validators := by
-  split at computed
-  · obtain ⟨frame, same⟩ := frame_computeExitEpochForValidator computed
-    exact ⟨frame.toBlockFrame, same⟩
-  · exact ⟨frame_computeExitEpochAndUpdateChurn computed,
-      (computeExitEpochAndUpdateChurn_earliest computed).2.1⟩
-
 namespace EpochFrameLaws
 
 variable {R : BeaconState preset fork → BeaconState preset fork → Prop}
@@ -1502,8 +1472,8 @@ theorem requestPartialWithdrawal {electra : .pectra ≤ fork} {index : Validator
   split at computed
   · simp only [bind_ok_iff, liftAccessor_ok, Except.ok.injEq] at computed
     obtain ⟨⟨churnedState, _⟩, churned, _, _, pending, appended, rfl⟩ := computed
-    obtain ⟨churnFrame, validators⟩ := frame_partialExitEpoch churned
-    refine keep (churnFrame.trans
+    have validators := (computeExitEpochAndUpdateChurn_earliest churned).2.1
+    refine keep ((frame_computeExitEpochAndUpdateChurn churned).trans
       (frame_setPendingPartialWithdrawals _ _ fun holds _ entry member => ?_)) validators
     -- The queue gains one entry, which names the validator of the request.
     change entry ∈ pending.data at member
@@ -2635,25 +2605,13 @@ private theorem records_exitQueue {exitBalance : Gwei} {exitEpoch : Epoch}
     obtain ⟨_, _, rfl, _⟩ := computed
     rfl
 
-private theorem records_computeExitEpochForValidator {index : ValidatorIndex} {amount : Gwei}
-    {epoch : Epoch}
-    (computed : computeExitEpochForValidator config state index amount = .ok (after, epoch)) :
-    RecordsKept state after := by
-  unfold computeExitEpochForValidator at computed
-  repeat' split at computed
-  all_goals first
-    | exact records_exitQueue computed
-    | (simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
-       obtain ⟨_, _, rfl, _⟩ := computed
-       rfl)
-
 private theorem records_initiateValidatorExit {index : ValidatorIndex}
     (computed : initiateValidatorExit config state index = .ok after) :
     RecordsKept state after := by
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
   · rfl
   · have chosen : RecordsKept (removeValidatorPqRegistration state index) queued :=
-      records_computeExitEpochForValidator queue
+      records_exitQueue queue
     exact (records_setValidator set).trans chosen
 
 private theorem records_slashValidator {slashedIndex : ValidatorIndex}
@@ -2709,12 +2667,8 @@ private theorem records_requestPartialWithdrawal {electra : .pectra ≤ fork}
   split at computed
   · simp only [bind_ok_iff, liftAccessor_ok, Except.ok.injEq] at computed
     obtain ⟨⟨churnedState, _⟩, churned, _, _, pending, appended, rfl⟩ := computed
-    have first : RecordsKept state churnedState := by
-      split at churned
-      · exact records_computeExitEpochForValidator churned
-      · obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps churned
-        rfl
-    exact first
+    obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps churned
+    rfl
   · cases computed
     rfl
 
