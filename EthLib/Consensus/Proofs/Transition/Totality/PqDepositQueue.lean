@@ -101,4 +101,48 @@ theorem refill_total {config : Config} {state : BeaconState preset fork} {electr
     simpa only [List.foldlM_cons, ofNatChecked_of_lt (by omega : e.2 < 2 ^ 64), liftArith,
       Except.mapError, bind, Except.bind, moved, pure, Except.pure] using pass
 
+/-- A bound on the number and size of refill bids leaves room for later deposits. -/
+theorem refill_total_of_input {config : Config} {state : BeaconState preset fork}
+    {electra : .pectra ≤ fork} {first perEpoch : UInt64} {cap remaining : Nat}
+    (start : computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first)
+    (small : state.validators.data.size < 2 ^ 64)
+    (held : (max (state.earliestConsolidationEpoch electra) first).toNat + remaining < 2 ^ 64)
+    (book : preset.MIN_ACTIVATION_BALANCE < perEpoch →
+      (max (state.earliestConsolidationEpoch electra) first).toNat +
+        min config.MAX_ACTIVE_VALIDATORS.toNat state.validators.data.size *
+          (cap / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) + remaining < 2 ^ 64 ∧
+      ∀ e ∈ refillEntries config state, e.1.effectiveBalance.toNat ≤ cap ∧
+        e.1.effectiveBalance.toNat + perEpoch.toNat ≤ 2 ^ 64) :
+    ∃ after, refill config perEpoch state electra = .ok after ∧
+      (max (after.earliestConsolidationEpoch electra) first).toNat + remaining < 2 ^ 64 := by
+  by_cases off : perEpoch ≤ preset.MIN_ACTIVATION_BALANCE
+  · exact ⟨_, by simp [refill, off, pure, Except.pure], held⟩
+  have on : preset.MIN_ACTIVATION_BALANCE < perEpoch := by
+    rw [UInt64.le_iff_toNat_le] at off; rw [UInt64.lt_iff_toNat_lt]; omega
+  obtain ⟨room, bids⟩ := book on
+  apply refill_total start small _ (fun e mem => (bids e mem).2)
+  let k := cap / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1
+  let entries := refillEntries config state
+  have cost : ∀ l : List (Validator × Nat), (∀ e ∈ l, e.1.effectiveBalance.toNat ≤ cap) →
+      (l.map fun e => e.1.effectiveBalance.toNat / perEpoch.toNat + 1).sum ≤ l.length * k := by
+    intro l
+    induction l with
+    | nil => simp
+    | cons e l ih =>
+      intro bounded
+      have tail := ih (fun a ha => bounded a (List.mem_cons_of_mem _ ha))
+      have one := Nat.div_le_div_right (c := perEpoch.toNat) (bounded e List.mem_cons_self)
+      have rate := UInt64.lt_iff_toNat_lt.mp on
+      have high := Nat.div_le_div_left (a := cap) (show preset.MIN_ACTIVATION_BALANCE.toNat + 1 ≤
+        perEpoch.toNat by omega) (by omega)
+      simp only [List.map_cons, List.sum_cons, List.length_cons, Nat.succ_mul]
+      dsimp only [k] at *; omega
+  have count : entries.length ≤ min config.MAX_ACTIVE_VALIDATORS.toNat state.validators.data.size := by
+    dsimp only [entries]
+    rw [refillEntries_length]
+    apply min_le_min (Nat.sub_le ..)
+    exact (List.length_filter_le ..).trans_eq (by simp)
+  have bound := (cost entries (fun e mem => (bids e mem).1)).trans (Nat.mul_le_mul_right k count)
+  dsimp only [entries, k] at bound; omega
+
 end EthLib.Consensus.PqDeposits
