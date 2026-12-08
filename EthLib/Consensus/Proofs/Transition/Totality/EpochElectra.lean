@@ -831,12 +831,8 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
               (.cons (action_cases.mpr rewardedOk) (.cons reservedOk
               (.cons registeredAction (.cons slashedAction
               (.cons resetOk (.cons depositedAction (.cons consolidatedAction .nil))))))))
-          have live : getCurrentEpoch state < FAR_FUTURE_EPOCH := by
-            rw [UInt64.lt_iff_toNat_lt]
-            change _ < 2 ^ 64 - 1
-            omega
-          exact ⟨total, (EpochTrace.totalActive_eq_of_pq (holds pq) within.indexable live
-            (by decide) trace).trans active⟩
+          exact ⟨total, (EpochTrace.totalActive_eq_of_pq (holds pq) within.indexable (by decide)
+            trace).trans active⟩
         · -- Before PQ the pass keeps the sum of the effective balances.
           have summed : effectiveBalanceSum consolidated < 2 ^ 64 := by
             rw [effectiveSupply8.1.1 (Nat.lt_of_not_le pq)]
