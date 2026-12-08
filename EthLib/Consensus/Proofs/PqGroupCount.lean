@@ -14,6 +14,7 @@ open Base
 variable {preset : Preset}
 
 /-- In one PQ data group, the collector emits one set bit per distinct accepted signer.
+
 The named committees have disjoint seats and contain every accepted signer. -/
 theorem count_pqGroupBits (members : List SingleAttestationPq) (seats : List ValidatorIndex)
     (distinct : seats.Nodup)
