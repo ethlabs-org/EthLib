@@ -783,7 +783,7 @@ private theorem stateDrift_scheduledReserve_le {x y : ForkedBeaconState preset}
   have xEarly : x.fork < .glamsterdam :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early
   have kept := (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps).1
-  have life := tail.registryLifecycle
+  have life := tail.registryLifecycle (Nat.lt_trans early (by decide))
   let U := unslashedKeys x.state
   let I := unslashedIndices x.state
   let Y := (getCurrentEpoch y.state).toNat
