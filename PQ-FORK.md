@@ -383,7 +383,7 @@ Its `ptcRoom` uses the actual count times `registryLoad state`, which bounds the
 These are sufficient bounds on the number of draws, not necessary conditions for termination.
 Neither `EpochDraws.drawsEnd` nor `DrawsAtCap.drawsEnd` needs the draft `ptcSmall` premise or `ptcSize_le_presets`.
 
-`RunConditions.loadRoom` replaces `preset.PTC_SIZE.toNat * start.load < 2 ^ 64` with `∀ fork, (ptcSize preset fork).toNat * start.load < 2 ^ 64`.
+`RunConditions.loadRoom` replaces `preset.PTC_SIZE.toNat * start.load < 2 ^ 64` with a bound on `max PTC_SIZE PTC_SIZE_PQ`, equivalent to `∀ fork, (ptcSize preset fork).toNat * start.load < 2 ^ 64`.
 Its sync and geometry conditions do not change.
 This certificate covers every fork, so it strengthens the old generic starting condition even for a run that ends before PQ.
 Mainnet and minimal recover it from the registry load bound of `2^40`.
@@ -1032,9 +1032,9 @@ Before PQ, `ActivationExitOrder` makes this the same value, so readers change by
 
 ### Window assignments at PQ
 
-`Run.windowAssignments_le_initial_add_new` takes `fork < .pq`.
-A replaced signer with activation 3, eligibility 5 and exit `FAR` is assigned in the window at epoch 10 but not counted by the fork-aware `activeCount`, so the bound would need 1 ≤ 0.
-A form counting fork-aware activity was tried and fails for the same reason; its only reader is `Ceiling` ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508608654); GPT review pending).
+`Run.windowAssignments_le_initial_add_new` needs the run's first state to be before PQ, or counts the initial keys by ordinary epoch activity at every fork; its end fork is not restricted.
+A replaced signer with activation 3, eligibility 5 and exit `FAR` is assigned in the window at epoch 10 but not counted by the fork-aware `activeCount` of a PQ first state, so the bound would need 1 ≤ 0.
+The independent GPT review rejected the cut on the end fork, since only the first state matters ([review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7510672163)).
 
 ### Epoch totality at PQ
 
@@ -1053,7 +1053,8 @@ The PQ state has no sync committees, so these readers take `fork < .pq`: `isAssi
 No PQ object exists for them to describe.
 The same holds for the draw and payload-committee readers that compare two states only when both are on the same side of PQ: `getActiveValidatorIndices_eq_of_eq`, `SyncDrawEnds.of_eq`, `ProposersDrawEnd.of_eq`, `ProposersDrawable.of_eq`, the `of_atCap` forms, `EpochDraws.proposers` and the PTC readers at `cfa0f2cb7`.
 These narrowings land on one independent Claude review; a GPT review is owed before any upstream use.
-The [Claude review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507448020) accepts each narrowing; the light-client existence theorems and gindex equalities also take `fork < .pq`, and the straddling forms share one activity control.
+The [Claude review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507448020) accepts each narrowing; the light-client header existence theorem and the gindex equalities also take `fork < .pq`.
+The one-validator activity control separates only the transports that compare two states on different sides of PQ; the at-cap and epoch-draw forms read fork-aware activity of one state and keep PQ coverage.
 
 ### Run bounds across PQ
 
@@ -1095,7 +1096,8 @@ The per-epoch allowances live in `RunStart` (consolidation churn 2,199 ETH, depo
 A consolidation-pairing invariant and that amortisation lemma, in progress, replace the field ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508893015)).
 The cursor input waits on `blockChargeAt`: with the uncapped block charge, the left side of the domination condition is about 249 times the exit step at a budget of 2^57.
 The witness theorems discharge both from their runs' fork bound ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508223658)).
-The light client layout theorems take `HEZE_FORK_EPOCH ≤ PQ_FORK_EPOCH`, the last conjunct of `Config.ForkEpochsOrdered`; with PQ at epoch 0 the finalized-root gindex is 105, not 735.
+Light client layout theorems take `HEZE_FORK_EPOCH ≤ PQ_FORK_EPOCH`, the last conjunct of `Config.ForkEpochsOrdered`, only where the scheduled fork may be PQ; with PQ at epoch 0 the finalized-root gindex is 105, not 735.
+Where the store's fork is already before PQ the conjunct is not needed and is being removed ([review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7510672163)).
 
 The run step at PQ reads `Config.PqQuotientsFit` (`RESERVE_REWARD_QUOTIENT ≠ 0`, `2 ≤ CONSOLIDATION_CHURN_LIMIT_QUOTIENT`), proved for mainnet and minimal.
 **Temporary placeholder.** Its PQ arm takes `reserveIssuanceAt config state = 0`, which fails whenever the reserve earns; lane B's reserve charge replaces it ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7509327290)).
