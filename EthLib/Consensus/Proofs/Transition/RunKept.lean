@@ -45,6 +45,13 @@ structure RunKept (state after : BeaconState preset fork) : Prop where
     (.pq ≤ fork → getPreviousEpoch after ≤ epoch ∧ epoch ≤ getCurrentEpoch state) →
     ForkActiveAt epoch state after
 
+/-- Before PQ, a run preserves ordinary activity through the fixed epoch of its first state. -/
+theorem RunKept.activeKept_of_beforePq (run : RunKept state after) (early : fork < .pq) :
+    ActiveKept (activityFixedEpoch state) state after := by
+  intro epoch fixed position
+  have same := run.active epoch fixed (fun pq => False.elim (Nat.not_le_of_lt early pq)) position
+  simpa only [isActiveAtFork, isActiveAt, isActiveValidatorAtFork_before_pq early] using same
+
 theorem RunKept.refl (state : BeaconState preset fork) : RunKept state state :=
   ⟨UInt64.le_refl _, Nat.le_refl _, fun _ _ => rfl, fun _ _ _ _ => rfl⟩
 
