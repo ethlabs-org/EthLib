@@ -65,8 +65,8 @@ theorem desc_depositRequest {names : List String} {fields : List Desc}
 instance : SszType.AlwaysSized BuilderPendingPayment := .of_countsBounded (by decide)
 
 /-- A committee is a fixed number of indices, so every value of it is sized. -/
-instance {preset : Preset} [NeZero preset.PTC_SIZE.toNat] :
-    SszType.AlwaysSized (PayloadTimelinessCommittee preset) :=
+instance {preset : Preset} {fork : Base.Fork} [NeZero (ptcSize preset fork).toNat] :
+    SszType.AlwaysSized (PayloadTimelinessCommittee preset fork) :=
   .of_countsBounded rfl
 
 end EthLib.Consensus
