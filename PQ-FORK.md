@@ -1068,6 +1068,7 @@ These are Pari's bc0d changes in `Apriori/Branch`, posted in [7511780410](https:
   A signer replaced at the current epoch is inactive at the fork but active by plain activity, which breaks the old proof's split, not the bound.
   The proof splits each previously fork-active index on plain current activity: if active, `fundedStake` counts at least its effective stake; otherwise `previousOnlyStake` counts it exactly.
 - `Run.pendingConsolidation_invariant` takes `.pq ≤ x.fork → config.UpgradeDelayFits` instead of an unconditional bundle, as `Run.pendingConsolidationsOrdered` does; a run that ends before PQ never crosses the upgrade.
+- `Includable.singleAttesterSlashing` and its three public theorems take `fork < .pq`, since from PQ an attestation signature is XMSS, not BLS; their PQ siblings with two XMSS signatures come in the same row ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7513617271)).
 - `funding_step_of_run` (lane D) and `funding_le_ceiling` (bc0d) take the same guarded bundle, so pre-Gloas callers in `Ceiling` need no `fits` ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7513048106)).
 - [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7511943929).
 
