@@ -2174,7 +2174,7 @@ On mainnet it is `(2^14 + 16) * (2048 / 32 + 1)`, which is 1,049,600 epochs.
 
 With 32 blocks of at most `blockChargeCapped` each, an epoch charges the queue 1,053,696 epochs.
 
-`FAR_FUTURE_EPOCH` is then about `1.75e13` epochs away, about `2e8` years. -/
+From a low anchor, `FAR_FUTURE_EPOCH` is then about `1.75e13` epochs away, about `2e8` years. -/
 def epochConsolidationChargeCapped (preset : Preset) (config : Config) : Nat :=
   (config.MAX_ACTIVE_VALIDATORS.toNat + preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat) *
     (bidCap preset / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1)

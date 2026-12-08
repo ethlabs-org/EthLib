@@ -1028,7 +1028,7 @@ The epoch side is `epochConsolidationChargeCapped`, 1,049,600 epochs on mainnet.
 
 An epoch of 32 blocks then charges the queue at most 1,053,696 epochs.
 
-`FAR_FUTURE_EPOCH` is then about `1.75e13` epochs away, about `2e8` years.
+From a low anchor, `FAR_FUTURE_EPOCH` is then about `1.75e13` epochs away, about `2e8` years.
 
 Every state that a run from genesis reaches has capped effective balances and kept records. -/
 
@@ -1488,11 +1488,17 @@ theorem Run.runChargedCapped {epochCharge : Nat}
 
 /-- The ceiling of a run with capped charges.
 
-It is the later of the first queue end and the last first epoch, plus the charges.
+It is `max (queueEnd x) (epochOf y + 1 + MAX_SEED_LOOKAHEAD)`, plus the charges.
 
-On mainnet, with `epochConsolidationChargeCapped` and 32 blocks an epoch, it grows by 1,053,696.
+The second term of the `max` is read at the final state, so it can advance by one each epoch.
 
-It then stays below `FAR_FUTURE_EPOCH` for about `1.75e13` epochs, about `2e8` years. -/
+On mainnet, with the capped charges and 32 blocks an epoch, its charges add 1,053,696 per epoch.
+
+From a low anchor it stays below `FAR_FUTURE_EPOCH` for about `1.75e13` epochs.
+
+That is about 213 million years at 384 seconds an epoch.
+
+There is no uniform horizon from an arbitrary reached anchor, whose queue end may be near FAR. -/
 def runCeilingCapped (epochCharge blocks : Nat) (x y : ForkedBeaconState preset) : Nat :=
   max (queueEnd x) (epochOf y + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) +
     blocks * blockChargeCapped preset + epochCharge * (epochOf y - epochOf x)
