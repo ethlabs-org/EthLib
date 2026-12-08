@@ -195,7 +195,8 @@ private theorem exited_credit_ceiling
   have constant : vA'.withdrawableEpoch = u.withdrawableEpoch :=
     (kept.withdrawable i u vA' foundFin foundA unset).2.resolve_left (by simp [cleanA])
   have lateA : (getCurrentEpoch as).toNat < vA'.withdrawableEpoch.toNat :=
-    Internal.newly_slashed_unwithdrawable h.genesis h.caps (shared.append (fromFin.append pre))
+    Internal.newly_slashed_unwithdrawable h.genesis h.caps
+      (fun _ => Internal.Setting.delay h) (shared.append (fromFin.append pre))
       step foundA foundB cleanA slashedB
   have exitLt := Internal.exitEpoch_toNat_lt_of_ne_far unset
   have deposits := Internal.Run.exiting_deposit_credit_zero (shared.invariant h.genesis.invariant)
