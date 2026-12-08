@@ -980,6 +980,10 @@ The steady term matches the existing issuance bound, 54/64 of about 166 · sqrt(
 Over two weeks the steady term is about 32,000 ETH, under 0.1% of active stake.
 The epoch rewards and the reserve term each count the curve, so the charge is up to twice the joint issuance; this factor is accepted looseness.
 Lifting `processBlock_reachedExitsKept` to runs and bounding the ghost total are open.
-The consolidation charge `epochConsolidationCharge` gives about a 4-month mainnet horizon; a churn-based charge is requested.
+The PQ arm of `RunBounded.of_processEpoch` and `of_processEpoch_of_run` takes `consolidationRoom`: the cursor before the epoch plus one epoch's consolidation charge is at most `ceilingAt` of the next epoch.
+RunCharged supplies it on runs; the run and chain theorems discharge it rather than assume it ([lane C `9e9504ec9`](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507374894)).
+The run uses `epochConsolidationChargeAt`, which divides the budget by `MIN_ACTIVATION_BALANCE + 1` and reads `effectiveBalanceSum ≤ budget` from `RunBounded`.
+On mainnet it is about 4.52e6 per epoch at a budget of 2^57 Gwei, so `FAR` is about 4.1e12 epochs away.
+The budget-free `epochConsolidationCharge` is about 9.454e12 per epoch, reaching `FAR` after about 1.95e6 epochs, 23.7 years.
 `Run.assignedProposers` and `Run.lookaheadActive` read `Run.earliestConsolidationEpoch_ne_far` at PQ, with no cursor premise.
 [Ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507072996).
