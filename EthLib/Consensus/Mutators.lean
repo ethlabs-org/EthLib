@@ -180,7 +180,15 @@ def initiateValidatorExit (config : Config) (state : BeaconState preset fork)
     -- The rule removes it last, but no later step reads or writes the registrations.
     let state := removeValidatorPqRegistration state index
     -- It leaves at the epoch of the exit queue for its effective balance.
-    let (state, exitEpoch) ← exitQueue config state validator.effectiveBalance
+    --
+    -- From PQ a reserve validator without a seat casts no votes, so it leaves at the first epoch
+    -- an exit may take, with no churn, as PQ `initiate_validator_exit` at spec 488ade24c says.
+    let epoch := getCurrentEpoch state
+    let (state, exitEpoch) ← if pq : .pq ≤ fork then
+        if isReserveValidator state pq index epoch && !hasSeat state pq index then do
+          pure (state, ← liftArith (computeActivationExitEpoch preset epoch))
+        else exitQueue config state validator.effectiveBalance
+      else exitQueue config state validator.effectiveBalance
     -- It may withdraw `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs after that.
     let withdrawableEpoch ←
       liftArith (addChecked exitEpoch config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY)
