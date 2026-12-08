@@ -587,7 +587,13 @@ private theorem processEpoch_validators_size_le {fork : Base.Fork} {s t : Beacon
     case registry => exact (sameSizes_processRegistryUpdates edge).1
     case effectiveBalances => exact (sameSizes_processEffectiveBalanceUpdates edge).1
     case pendingDeposits => exact absurd member without
-    all_goals exact congrArg (·.data.size) (edge.validators_eq ⟨nofun, nofun, nofun⟩)
+    case pendingConsolidations =>
+      simp only [EpochStage.Edge] at edge
+      split at edge
+      · exact (processPendingConsolidations_kept edge).1.size_eq
+      · exact edge ▸ rfl
+    all_goals
+      exact congrArg (·.data.size) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩)
   have before := same head (by decide)
   have after := same rest (by decide)
   have edge := EpochStage.action_cases.mp depositedOk

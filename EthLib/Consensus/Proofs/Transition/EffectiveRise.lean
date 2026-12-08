@@ -582,7 +582,8 @@ private theorem rise_epoch {f : Fork} {c t : BeaconState preset f} (altair : .al
   have gOk : processRegistryUpdates config rewarded = .ok registered := gE
   have lOk : processSlashings registered = .ok slashed := lE
   have uOk : processEffectiveBalanceUpdates paid = .ok after := uE
-  have paidV : paid.validators = before.validators := pE.validators_eq ⟨nofun, nofun, nofun⟩
+  have paidV : paid.validators = before.validators :=
+    pE.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩
   -- The steps after the update keep the registry.
   have last : t.validators = after.validators := (EpochTrace.records (by decide) rest).1
   -- The pending balances.
@@ -606,8 +607,8 @@ private theorem rise_epoch {f : Fork} {c t : BeaconState preset f} (altair : .al
   have jRec := jE.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
   have sRec := sE.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
   have eRec := eE.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
-  have rSame := rE.validators_eq ⟨nofun, nofun, nofun⟩
-  have lSame := lE.validators_eq ⟨nofun, nofun, nofun⟩
+  have rSame := rE.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩
+  have lSame := lE.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩
   have laws := mutatorEpochFrameLaws.toEpochStepLaws (preset := preset) (fork := f)
   have frame : MutatorFrame justified reset :=
     (laws.epochEdge (stage := .inactivity) ⟨nofun, nofun, nofun, nofun⟩ sA).trans <|
@@ -775,7 +776,7 @@ private theorem rise_edge {z z' : ForkedBeaconState preset}
   obtain ⟨w, read, sameKeys⟩ := cred i v found
   have insideReset := (Array.getElem?_eq_some_iff.mp read).1
   have readPaid : paid.validators.data[i]? = some w := by
-    rw [paidEdge.validators_eq ⟨nofun, nofun, nofun⟩,
+    rw [paidEdge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩,
       pendingBalances_validators early pendingOk i insideReset]
     exact read
   have paidBalance : actualBalanceAt ⟨z.fork, paid⟩ i = actualBalanceAt ⟨z.fork, before⟩ i := by
