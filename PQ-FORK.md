@@ -1400,3 +1400,13 @@ From PQ, the hysteresis inputs that the drift bound reads fail under a frozen ca
 The `delays` input of the drift bound is guarded at its source by `.pq ≤ fork →` and discharged by `absurd` from `early`, so no reader gains it.
 PQ `balanceCorrections_of_same_epoch` no longer takes `early`.
 Open: the PQ port of the drift bound. It must also drop the sync proposer and cardinality allowance at QuorumReserve:76/101/134, since PQ has no sync seats, as BranchLedger:705–715 already does ([F2](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7529413214); GPT review aea8).
+
+### Registry lifecycle across the PQ upgrade
+
+The exact `RegistryLifecycle` (an assigned activation or exit epoch never changes) is false at the PQ upgrade.
+`upgradePqValidator` sets `activation := min activation E` for a registered validator with finalized eligibility, and `exit := min exit E` for an unregistered one, where `E` is the upgrade epoch.
+The controls `upgradePqValidator_lowers_exit` and `upgradePqValidator_lowers_activation` show both lowerings, on an arbitrary validator.
+`RegistryLifecycleTo bound` keeps the same fields, and lets an assigned epoch above `bound` land on `bound`.
+`Run.registryLifecycleTo` holds at `config.PQ_FORK_EPOCH` on every run, the upgrade included; the bound equality is proved through `upgradeDue_pq_epoch`, including several upgrades in one epoch.
+`Run.registryLifecycleTo_of_lt` gives the exact form before PQ, and an assigned epoch at or below `PQ_FORK_EPOCH` is kept exactly; with `PQ_FORK_EPOCH = FAR`, as on mainnet, every assigned epoch is kept.
+A reader that needs an epoch above `PQ_FORK_EPOCH` to stay fixed keeps its `fork < .pq` guard ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7529708868); GPT review aea8).
