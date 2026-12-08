@@ -1459,3 +1459,12 @@ On mainnet that is 4,503,599 + 1,049,600 = 5,553,199 epochs of cursor per epoch,
 `ChainCharge` takes `config`.
 `of_advanceSlot`, `of_advanceSlotAcross` and `advanceSlotAcross_exists_ok` take `reserveFree`, which tests only a reached PQ epoch boundary and is proved before PQ, so pre-PQ runs carry no obligation.
 **Temporary cut, vacuous at PQ.** `reserveFree` is false whenever the reserve earns, so these theorems and their run readers say nothing about PQ runs that pay reserve rewards; L5's reserve charge removes it ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7529897782); GPT review a5f9).
+
+### Registry kept before PQ
+
+**Temporary cuts.** `Run.registryKept` takes `beforePq : y.fork < .pq`, and `EpochStage.Edge.registryKept` takes `beforePq : fork < .pq`.
+Across the upgrade the run form can fail in two fields: `upgradePqValidator_eq` lowers an unregistered, unslashed validator's assigned exit to the fork epoch and its withdrawable epoch to `min(old, fork epoch + delay)`.
+For example, at fork epoch 10 with delay 4, exit 20 and withdrawable 24 become exit 10 and withdrawable 14; this is a validator-level example, not a run witness.
+The end state is the no-crossing guard `y.fork < .pq ∨ .pq ≤ x.fork`, or both `life` and `withdrawable` adapted to the bound.
+The stage form is a proof gap, not a falsity: its PQ arm waits on a public `Edge.registryLifecycle_atFork` and a lemma that `applyPendingDepositPq` keeps withdrawable epochs.
+Eight PinDriftBound readers pass a pre-PQ bound already in scope ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7531992439); GPT review aea8).
