@@ -142,15 +142,20 @@ theorem effectiveBalance_ge_of_voterBounds {early : Prop}
     {key : Cryptography.Bls.BLSPubkey}
     -- Each epoch transition raises the balance of the voter and keeps its key and credentials.
     --
-    -- It updates the effective balance with the sweep cap of a validator with the same credentials.
+    -- Before the update its effective balance may rise by at most what its balance gains.
+    --
+    -- It does not fall below the lesser of its old value and its largest effective balance.
+    --
+    -- The update caps it at that largest effective balance, or at the effective balance itself.
     (epochStep : ∀ t < epochs, ∀ current,
       (states t).validators.data[index]? = some current →
-      ∃ before settled effective now, (states t).balances.data[index]? = some before ∧
+      ∃ before settled middle effective now, (states t).balances.data[index]? = some before ∧
         (slotted t).balances.data[index]? = some settled ∧ before ≤ settled ∧
-        (∃ entry : Validator, entry.effectiveBalance = current.effectiveBalance ∧
-          entry.withdrawalCredentials = current.withdrawalCredentials ∧
-          updatedEffectiveBalance preset (sweepMaxEffectiveBalance preset fork entry) settled
-            current.effectiveBalance = .ok effective) ∧
+        min current.effectiveBalance.toNat
+            (withdrawalMaxEffectiveBalance preset fork current).toNat ≤ middle.toNat ∧
+        middle.toNat + before.toNat ≤ current.effectiveBalance.toNat + settled.toNat ∧
+        (∃ cap, (cap = middle ∨ cap = withdrawalMaxEffectiveBalance preset fork current) ∧
+          updatedEffectiveBalance preset cap settled middle = .ok effective) ∧
         (slotted t).validators.data[index]? = some now ∧ now.effectiveBalance = effective ∧
         now.pubkey = current.pubkey ∧ now.withdrawalCredentials = current.withdrawalCredentials)
     -- The later steps keep the key and the effective balance of the voter.
@@ -202,9 +207,9 @@ theorem effectiveBalance_ge_of_voterBounds {early : Prop}
       have during : t < epochs := by omega
       obtain ⟨current, later, atCurrent, currentKey, currentCap, atLater, bounded, low, lowEarly⟩ :=
         step (by omega)
-      obtain ⟨before, settled, effective, now, atBefore, atSettled, raised,
-        ⟨entry, entryBalance, entryCredentials, effectiveOk⟩, atNow, nowEffective, nowKey,
-        nowCredentials⟩ := epochStep t during current atCurrent
+      obtain ⟨before, settled, middle, effective, now, atBefore, atSettled, raised, middleLow,
+        funded, ⟨cap, capCases, effectiveOk⟩, atNow, nowEffective, nowKey, nowCredentials⟩ :=
+        epochStep t during current atCurrent
       rw [atLater, Option.some.injEq] at atBefore
       subst atBefore
       obtain ⟨final, atFinal, finalKey, finalEffective, finalCap, capped, cappedEarly⟩ :=
@@ -220,11 +225,42 @@ theorem effectiveBalance_ge_of_voterBounds {early : Prop}
         obtain ⟨last', atLast', low'⟩ := cappedEarly e settled atSettled
         rw [atLast, Option.some.injEq] at atLast'
         exact atLast' ▸ low'
-      obtain ⟨capLow, capHigh⟩ := sweepMaxEffectiveBalance_between (preset := preset)
-        (fork := fork) entryBalance entryCredentials
-      rw [currentCap] at capLow capHigh
-      obtain ⟨boundedNext, lowNext, lowEarlyNext⟩ := voterBounds_step bands bounded low lowEarly
-        raised capLow capHigh effectiveOk lastLow lastEarly
+      rw [currentCap] at middleLow capCases
+      -- The cap is the largest effective balance, or the effective balance at the update.
+      have capLow : min (withdrawalMaxEffectiveBalance preset fork validator) middle ≤ cap := by
+        rcases capCases with rfl | rfl
+        · exact UInt64.le_iff_toNat_le.mpr (by rw [UInt64.toNat_min]; exact Nat.min_le_right _ _)
+        · exact UInt64.le_iff_toNat_le.mpr (by rw [UInt64.toNat_min]; exact Nat.min_le_left _ _)
+      have capHigh : cap ≤ withdrawalMaxEffectiveBalance preset fork validator ∨ cap ≤ middle := by
+        rcases capCases with rfl | rfl
+        · exact .inr (UInt64.le_refl _)
+        · exact .inl (UInt64.le_refl _)
+      -- The bound and the capped balance carry over to the effective balance at the update.
+      have raisedNat := UInt64.le_iff_toNat_le.mp raised
+      have boundCap : min validator.effectiveBalance.toNat
+          (cappedFloor preset (withdrawalMaxEffectiveBalance preset fork validator) balance) ≤
+          (withdrawalMaxEffectiveBalance preset fork validator).toNat := by
+        unfold cappedFloor
+        simp only [UInt64.toNat_min]
+        omega
+      have boundedMiddle : min validator.effectiveBalance.toNat
+          (cappedFloor preset (withdrawalMaxEffectiveBalance preset fork validator) balance) ≤
+          middle.toNat := by omega
+      have lowMiddle :
+          min (min balance (withdrawalMaxEffectiveBalance preset fork validator)).toNat
+            middle.toNat ≤
+          (min settled (withdrawalMaxEffectiveBalance preset fork validator)).toNat := by
+        simp only [UInt64.toNat_min] at low ⊢
+        omega
+      have lowEarlyMiddle : early →
+          (min balance (withdrawalMaxEffectiveBalance preset fork validator)).toNat ≤
+            (min settled (withdrawalMaxEffectiveBalance preset fork validator)).toNat := by
+        intro e
+        have := lowEarly e
+        simp only [UInt64.toNat_min] at this ⊢
+        omega
+      obtain ⟨boundedNext, lowNext, lowEarlyNext⟩ := voterBounds_step bands boundedMiddle
+        lowMiddle lowEarlyMiddle (UInt64.le_refl _) capLow capHigh effectiveOk lastLow lastEarly
       refine ⟨final, last, atFinal, finalKey, finalCap.trans nowCap, atLast, ?_, ?_, lowEarlyNext⟩
       · rw [finalEffective, nowEffective]
         exact boundedNext
@@ -296,15 +332,14 @@ theorem effectiveBalance_ge_of_voterRun (altair : .altair ≤ fork)
   effectiveBalance_ge_of_voterBounds (early := fork < .pq)
     (fun notEarly => bands (Nat.not_lt.mp notEarly))
     (fun t during current atCurrent => by
-      obtain ⟨before, settled, effective, now, atBefore, atSettled, raised, effectiveOk, atNow,
-        nowEffective, nowKey, nowCredentials⟩ := voterEpoch_advanceSlot altair (epochSlot t during)
+      obtain ⟨before, settled, middle, effective, now, atBefore, atSettled, raised, middleLow,
+        funded, -, ⟨cap, capCases, -, effectiveOk⟩, atNow, nowEffective, nowKey,
+        nowCredentials⟩ := voterEpoch_advanceSlot altair (epochSlot t during)
           (ends t during) (within t during) (leak t during) (stalled t during) atCurrent
           (unslashed t during current atCurrent) (voted t during current atCurrent)
           (unsourced t during)
-      -- The update reads the validator after the slot, with its effective balance from before.
-      exact ⟨before, settled, effective, now, atBefore, atSettled, raised,
-        ⟨{ now with effectiveBalance := current.effectiveBalance }, rfl, nowCredentials,
-          effectiveOk⟩, atNow, nowEffective, nowKey, nowCredentials⟩)
+      exact ⟨before, settled, middle, effective, now, atBefore, atSettled, raised, middleLow,
+        funded, ⟨cap, capCases, effectiveOk⟩, atNow, nowEffective, nowKey, nowCredentials⟩)
     (fun t during now atNow nowKey => by
       obtain ⟨final, atFinal, finalKey, finalEffective, finalCap, capped⟩ :=
         voterSteps_kept (steps t during) atNow nowKey
