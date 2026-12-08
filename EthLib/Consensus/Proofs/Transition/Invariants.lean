@@ -3132,38 +3132,19 @@ theorem processEth1DataReset {before : fork < .hegota}
 theorem updateEffectiveBalance {index : Nat}
     (computed : Consensus.updateEffectiveBalance state index = .ok after) : R state after := by
   simp only [Consensus.updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at computed
-  obtain ⟨validator, found, balance, _, rest⟩ := computed
+  obtain ⟨validator, found, _, _, _, updated, set⟩ := computed
+  refine laws.setValidatorAt set found rfl rfl
+    (fun ordered => ordered validator (mem_of_getValidatorAt found)) fun maxAligned holds => ?_
+  have old := holds validator (mem_of_getValidatorAt found)
+  refine updatedEffectiveBalance_aligned ?_ old updated
   -- The cap is aligned: the largest effective balance, or from PQ a frozen effective balance.
-  have write {cap : Gwei}
-      (rest : (do
-        let effectiveBalance ← updatedEffectiveBalance preset cap balance validator.effectiveBalance
-        liftAccessor (state.setValidatorAt index { validator with effectiveBalance })) = .ok after)
-      (aligned : MaxEffectiveBalancesAligned preset → EffectiveBalancesAligned state →
-        cap % preset.EFFECTIVE_BALANCE_INCREMENT = 0) : R state after := by
-    obtain ⟨_, updated, set⟩ := bind_ok_iff.mp rest
-    refine laws.setValidatorAt (liftAccessor_ok.mp set) found rfl rfl
-      (fun ordered => ordered validator (mem_of_getValidatorAt found)) fun maxAligned holds => ?_
-    exact updatedEffectiveBalance_aligned (aligned maxAligned holds)
-      (holds validator (mem_of_getValidatorAt found)) updated
-  split at rest
-  · obtain ⟨cap, capOk, rest⟩ := bind_ok_iff.mp rest
-    refine write rest fun maxAligned holds => ?_
-    have capOk := liftAccessor_ok.mp capOk
-    unfold getEffectiveBalanceCap at capOk
-    split at capOk
-    · rename_i w read
-      simp only [pure, Except.pure] at capOk
-      split at capOk
-      · cases capOk
-        exact holds w (Array.mem_of_getElem? read)
-      · cases capOk
-        unfold getMaxEffectiveBalance
-        split <;> first | exact maxAligned.2.2 | exact maxAligned.2.1
-    · simp [throw, throwThe, MonadExceptOf.throw] at capOk
-  · obtain ⟨cap, capOk, rest⟩ := bind_ok_iff.mp rest
-    simp only [pure, Except.pure, Except.ok.injEq] at capOk
-    subst capOk
-    exact write rest fun maxAligned _ => withdrawalMaxEffectiveBalance_aligned maxAligned validator
+  split
+  · unfold effectiveBalanceCapOf
+    split
+    · exact old
+    · unfold getMaxEffectiveBalance
+      split <;> first | exact maxAligned.2.2 | exact maxAligned.2.1
+  · exact withdrawalMaxEffectiveBalance_aligned maxAligned validator
 
 theorem processEffectiveBalanceUpdates
     (computed : Consensus.processEffectiveBalanceUpdates state = .ok after) : R state after := by
