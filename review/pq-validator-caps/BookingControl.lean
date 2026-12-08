@@ -21,6 +21,9 @@ PQ. Reaching a cursor of `FAR_FUTURE_EPOCH` on a run is not shown.
 `booking_schedules_underfunded` needs no far cursor: the same signer with a balance of 31.5 ETH,
 below its effective balance, is scheduled at epoch 15. That refutes `ScheduledFree` for the step.
 A replaced signer whose balance fell below its effective balance is not shown on a run.
+
+`booking_unassigns_underfunded` combines both: at the far cursor the underfunded signer ends
+unassigned with an eligibility epoch, which refutes `UnassignedEligibleBalance` for the step.
 -/
 
 namespace EthLib.Consensus.PqBookingControl
@@ -187,5 +190,76 @@ theorem booking_unassigns_partial :
   refine ⟨_, _, rfl, ⟨_, List.mem_singleton.mpr rfl, rfl⟩, rfl, rfl, rfl⟩
 
 #print axioms booking_unassigns_partial
+
+/-- The state `p0` with the signer's balance at 31.5 ETH, below its effective balance. -/
+def p2 : BeaconState Preset.minimal .pq where
+  genesisTime := 0
+  genesisValidatorsRoot := Vector.replicate 32 0
+  slot := 80
+  forkVersions := ⟨Vector.replicate 4 0, Vector.replicate 4 0, 0⟩
+  latestBlockHeader := ⟨70, 1, Vector.replicate 32 6, Vector.replicate 32 0,
+    Vector.replicate 32 8⟩
+  blockRoots := .ofVector (Vector.replicate _ (Vector.replicate 32 4))
+  stateRoots := .ofVector (Vector.replicate _ (Vector.replicate 32 0))
+  historicalRoots := ⟨#[], Nat.zero_le _⟩
+  eth1Data := fun h => absurd h (by decide)
+  eth1DataVotes := fun h => absurd h (by decide)
+  eth1DepositIndex := fun h => absurd h (by decide)
+  validators := .ofData #[signer] (fun h => absurd h (by decide))
+  balances := ⟨#[31500000000], fun h => absurd h (by decide)⟩
+  randaoMixes := .ofVector (Vector.replicate _ (Vector.replicate 32 5))
+  slashings := .ofVector (Vector.replicate _ 0)
+  previousEpochAttestations := fun h => absurd h (by decide)
+  currentEpochAttestations := fun h => absurd h (by decide)
+  previousEpochParticipation := fun _ => ⟨#[0], fun h => absurd h (by decide)⟩
+  currentEpochParticipation := fun _ => ⟨#[0], fun h => absurd h (by decide)⟩
+  justificationBits := ⟨Vector.replicate _ false⟩
+  previousJustifiedCheckpoint := ⟨0, Vector.replicate 32 0⟩
+  currentJustifiedCheckpoint := ⟨0, Vector.replicate 32 0⟩
+  finalizedCheckpoint := ⟨0, Vector.replicate 32 0⟩
+  inactivityScores := fun _ => ⟨#[0], fun h => absurd h (by decide)⟩
+  currentSyncCommittee := fun h => absurd h.2 (by decide)
+  nextSyncCommittee := fun h => absurd h.2 (by decide)
+  latestExecutionPayloadHeader := fun h => absurd h.2 (by decide)
+  latestBlockHash := fun _ => Vector.replicate 32 9
+  nextWithdrawalIndex := fun _ => 0
+  nextWithdrawalValidatorIndex := fun _ => 0
+  historicalSummaries := fun _ => ⟨#[], Nat.zero_le _⟩
+  depositRequestsStartIndex := fun h => absurd h.2 (by decide)
+  depositBalanceToConsume := fun _ => 0
+  exitBalanceToConsume := fun _ => 0
+  earliestExitEpoch := fun _ => 0
+  consolidationBalanceToConsume := fun _ => 64000000000
+  earliestConsolidationEpoch := fun _ => FAR_FUTURE_EPOCH
+  pendingDeposits := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
+  pendingPartialWithdrawals := fun _ => ⟨#[⟨0, 1000000000, 20⟩], fun h => absurd h (by decide)⟩
+  pendingConsolidations := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
+  proposerLookahead := fun _ => Vector.replicate _ 0
+  builders := fun _ => ⟨#[]⟩
+  nextWithdrawalBuilderIndex := fun _ => 0
+  executionPayloadAvailability := fun _ => ⟨Vector.replicate _ false⟩
+  builderPendingPayments := fun _ => .ofVector (Vector.replicate _ BuilderPendingPayment.empty)
+  builderPendingWithdrawals := fun _ => ⟨#[]⟩
+  latestExecutionPayloadBid := fun _ => anyBid
+  payloadExpectedWithdrawals := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
+  ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
+  validatorPqRegistrations := fun _ => ⟨#[]⟩
+  builderPqRegistrations := fun _ => ⟨#[]⟩
+  validatorPreregistrations := fun _ => ⟨#[]⟩
+
+/-- With a far cursor, the underfunded replaced signer ends with no activation epoch, an
+eligibility epoch and a balance below its effective balance. That refutes, for this step,
+ValidatorStep's `UnassignedEligibleBalance` at PQ. -/
+theorem booking_unassigns_underfunded :
+    ∃ t epoch, PqDeposits.moveToActiveValidator 64000000000 p2 (by decide) 0 32000000000 9 =
+        .ok (t, epoch) ∧
+      t.validators.data[0]?.map
+          (fun (v : Validator) => (v.activationEpoch, v.activationEligibilityEpoch,
+            v.effectiveBalance)) =
+        some (FAR_FUTURE_EPOCH, 9, 32000000000) ∧
+      t.balances.data[0]? = some 31500000000 := by
+  refine ⟨_, _, rfl, rfl, rfl⟩
+
+#print axioms booking_unassigns_underfunded
 
 end EthLib.Consensus.PqBookingControl
