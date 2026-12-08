@@ -5810,6 +5810,7 @@ private theorem CapStep.run_of {g s t : ForkedBeaconState preset}
         obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
         exact (frame_processBlock blockRun.processedOk).invariant
           (invariant held)
+          fun pq => ((invariant held).records pq).of_processBlock blockRun.processedOk
       | slot ok => exact (advanceSlotAcross_invariant (invariant held) ok).1
     · intro genesis aligned finite
       have finiteBefore := UInt64.lt_of_le_of_lt last.forward finite
@@ -6288,6 +6289,7 @@ theorem preKeyCharge_run {g x u : ForkedBeaconState preset}
         (fun cached after cacheOk finiteA validators balances slot carry ok => by
           have held := funded ⟨_, _, _, phase0, initialized⟩ aligned finiteA
           have cacheValid := (frame_processSlot cacheOk).invariant valid
+            fun pq => (valid.records pq).of_processSlot cacheOk
           have cacheTargets : AssignedTargets cached := by
             obtain ⟨_, rfl⟩ := processSlot_ok cacheOk
             exact targets
