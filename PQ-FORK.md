@@ -649,7 +649,7 @@ It must compose across requests; before PQ only the ordinary cases apply.
 `BlockCredits.block_balances` passes `Lives` and `RegistryLifecycle` to `BranchLedger`; `DirectSafety/Includable` uses `Ages` to reason about slashability of assigned active validators.
 Neither caller supplies a global invariant about assigned reserve exits.
 On unit 2, Pari's `dff011f0a` keeps `fork < .pq` on this theorem as a temporary cut, so `BlockLedger` builds; its docstring must say the cut is temporary.
-b306's `livesBut_processParentExecutionPayload` replaces the cut: it holds at every fork from Gloas with the reserve-exit shape as its exception, taking `2 ≤ SLOTS_PER_EPOCH`, from which `getCurrentEpoch_succ_lt_farFuture` gives the room for `epoch + 1` ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7513176802)).
+b306's `livesBut_processParentExecutionPayload` replaces the cut: it holds at every fork from Gloas with the reserve-exit shape as its exception and no new premise. A write of `FAR` forces the old exit and withdrawable epochs to be `FAR` already, so that write changes nothing and takes the ordinary clause ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7513176802), [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7513286200)).
 The replacement above stays required and open, owned by Pari's b306.
 
 `BlockCredits.block_balances` concludes `Lives s t ∧ RegistryLifecycle s t`, so the same reserve exit falsifies it at PQ.
