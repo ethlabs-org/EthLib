@@ -41,7 +41,9 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
 
 /-- A reordering of the checks of an attester slashing on its topic, cheapest first.
 
-It is a proof-side order, not the rule of the topic, and it keeps the first two checks in place.
+It is a proof-side order, not the rule of the topic, and it keeps the first checks in place.
+
+From PQ the first of them rejects a slashing with more signatures than a block can carry.
 
 Then the ranges, the index shape and the slashable validator run before the validity checks.
 -/
@@ -50,6 +52,9 @@ def validateAttesterSlashingCheapFirst (config : Config) (checks : SignatureChec
     Except ForkChoiceError ValidationResult :=
   -- The validators that both attestations name.
   let slashable := slashableIndices slashing
+  -- From PQ, REJECT when both attestations together carry more signatures than a block can.
+  (rejectUnless (!decide (Fork.pq ≤ fork) || attesterSlashingSignaturesFit slashing)
+    "too many attester slashing signatures").andThenM fun _ =>
   -- IGNORE unless one of them is not yet among the validators of valid attester slashings.
   (ignoreUnless (slashable.any (!seen.attesterSlashingIndices.contains ·))
     "all attester slashing indices already seen").andThenM fun _ =>
@@ -96,7 +101,9 @@ theorem validateAttesterSlashingCheapFirst_eq {valid1 valid2 : Bool}
     (attestation2 : isValidIndexedAttestation config checks state slashing.attestation2 =
       .ok valid2) :
     validateAttesterSlashingCheapFirst config checks seen store slashing =
-      .ok ((ignoreUnless ((slashableIndices slashing).any
+      .ok ((rejectUnless (!decide (Fork.pq ≤ fork) || attesterSlashingSignaturesFit slashing)
+          "too many attester slashing signatures").andThen fun _ =>
+        (ignoreUnless ((slashableIndices slashing).any
           (!seen.attesterSlashingIndices.contains ·))
           "all attester slashing indices already seen").andThen fun _ =>
         (rejectUnless (isSlashableAttestationData slashing.attestation1.data
@@ -151,6 +158,7 @@ theorem validateAttesterSlashingCheapFirst_withoutReason :
         rw [validateAttesterSlashingCheapFirst_eq head attestation1 attestation2,
           validateAttesterSlashing_eq head attestation1 attestation2, range1, range2]
         -- What is left is a chain of boolean checks, the same checks in both orders.
+        generalize (!decide (Fork.pq ≤ fork) || attesterSlashingSignaturesFit slashing) = fits
         generalize (slashableIndices slashing).any (!seen.attesterSlashingIndices.contains ·) =
           fresh
         generalize isSlashableAttestationData slashing.attestation1.data
@@ -158,7 +166,7 @@ theorem validateAttesterSlashingCheapFirst_withoutReason :
         generalize (slashableIndices slashing).any (isSlashableIndex state) = slashable
         generalize indicesWellShaped slashing.attestation1 = well1 at shape1 ⊢
         generalize indicesWellShaped slashing.attestation2 = well2 at shape2 ⊢
-        cases fresh <;> cases data <;> cases slashable <;> cases well1 <;> cases well2 <;>
+        cases fits <;> cases fresh <;> cases data <;> cases slashable <;> cases well1 <;> cases well2 <;>
           cases valid1 <;> cases valid2
         all_goals first | rfl | exact absurd (shape1 rfl) (by decide) |
           exact absurd (shape2 rfl) (by decide)
