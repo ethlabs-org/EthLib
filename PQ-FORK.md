@@ -97,6 +97,18 @@ Lean callers supply the fork to `SignedBeaconBlockHeader` and `ProposerSlashing`
 
 `processOperationsGloas_steps` extracts the bound from a successful computation. `processOperationsGloas_eq_result` uses it to reconstruct success. Before PQ there is no signature-count check, so a pre-PQ run needs no bound on signatures. The honest operations caller needs the PQ bound alongside its attestation-count bound; header checks do not read either premise.
 
+## Proposer lookahead across the upgrade to PQ
+
+- **Declarations:** `upgradeNext_proposerLookahead`, `Run.proposerLookahead_getElem?` and `Run.getBeaconProposerIndex_of_proposerLookahead`; new `upgradeNext_proposerLookahead_redraw` and `Run.exists_redraw`, in `Proofs/Transition/ProposerLookahead`.
+- **Before:** `upgradeNext_proposerLookahead (computed) (early)` gave `post.val.state.proposerLookahead _ = pre.state.proposerLookahead early` for every upgrade from Fulu. The two Run forms took `run` and `fulu : .fusaka ≤ x.fork`, then the slot, the found entry and the bound on the last slot.
+- **After:** `upgradeNext_proposerLookahead` adds `below : post.val.fork ≠ .pq`. `upgradeNext_proposerLookahead_redraw (computed) (reached : post.val.fork = .pq) (late)` gives `initializeProposerLookahead post.val.state = .ok (post.val.state.proposerLookahead late)`. The two Run forms add `stays : y.fork = .pq → x.fork = .pq` after `fulu`, so they cover runs that stay before PQ and runs that start at PQ. `Run.exists_redraw (run) (before : x.fork ≠ .pq) (reached : y.fork = .pq)` gives a state `z` with runs from `x` to `z` and from `z` to `y`, `z.fork = .pq`, and the redraw equation for `z`. Its run to `y` satisfies `stays`, so the Run forms give callers the proposers of the redrawn lookahead.
+- **Reason:** `upgradeToPq` builds the PQ state with a zero lookahead, then sets it to `initializeProposerLookahead` of that state. It never reads the Heze lookahead, so the old equality is false at Heze to PQ, and `ProposerLookahead:200` did not build.
+- **Counterexample:** lane C's kernel-checked control (#2 7505695667), `upgradeToPq_ignores_lookahead` and `upgradeToPq_lookahead_not_kept`: for an arbitrary Heze state with a successful upgrade and a nonempty lookahead, some other Heze state gives the same PQ state with a different lookahead. This is an arbitrary-state control. No reached run has been checked to redraw a different lookahead.
+- **Callers:** the private `proposerLookaheadShifted_upgradeNext` and `ChainStep.proposerLookaheadShifted` take the same guards. `assignedProposers_upgradeNext` (`AssignedProposers`) and `LookaheadActive.upgradeNext` read the redraw equation at PQ and the old equality before it. Both modules still fail at sites that do not read the lookahead: `AssignedProposers:101`, `:172` and `:211`, and `LookaheadActive:120` and `:245`. `RelayApi` reads only the state-level lemmas, which are unchanged. No Lean caller of the two Run forms exists.
+- **Runtime:** `upgradeToPq` is unchanged.
+- **Checks:** in a local merge with `385d6b0e4` and `c1b4d5a87`, `lake build --wfail` passes for `ProposerLookahead`. `#print axioms` gives `propext`, `Classical.choice` and `Quot.sound` for the five declarations and the control.
+- **Review:** awaits cross-family review.
+
 ## Review extraction: registry lifecycle, registration eligibility and the pending queue
 
 This section records the review-only extraction on `review/fradamt/pq-ordered-minimal`, based on `12175143ab9`.
@@ -170,3 +182,18 @@ The controls in `review/pq-ordered-controls/Controls.lean` and `BlockControl.lea
 ### Checks for this section
 
 `lake build --wfail` passes for `Proofs.Transition.RegisteredEligible` and `Proofs.Transition.PendingConsolidations` on the extraction, `lake lean` passes with no warnings on `Controls.lean` and `BlockControl.lean`, and every changed or new theorem and control uses only `propext`, `Classical.choice` and `Quot.sound`.
+
+## Sync committee provenance at PQ
+
+- **Declarations:** `processOperations_currentSyncCommittee`, `processOperations_syncCommittee_activation_assigned`, `processBlockExecution_currentSyncCommittee`, `processParentExecutionPayload_currentSyncCommittee`, `processBlock_currentSyncCommittee`, `Run.syncCommittee_activation_bounded`, `Run.syncCommittee_activation_assigned`, `Run.syncCommittee_keys`, `Run.currentSyncCommittee_eq_of_same_period` and `Run.currentSyncCommittee_eq_nextSyncCommittee_of_next_period`, in `Proofs/Transition/SyncCommitteeProvenance`.
+- **Before:** each took `.altair ≤ fork`, or `.altair ≤ x.fork` and `.altair ≤ y.fork` for a run.
+- **After:** each takes the guard of the sync committee fields, `.altair ≤ fork ∧ fork < .pq`, for every state it reads; the conclusions are unchanged.
+- **Reason:** the sync committee fields exist only from Altair to before PQ, so the old statements no longer type-check.
+  Kernel-checked controls: the guard holds at Altair and Heze and has no proof at PQ; every lookup on a PQ state refuses with code 400; at Heze the epoch of the state selects the current committee.
+- **Callers:** `SyncCommitteesReachable:34` passes the narrowed guard, and `syncCommitteesResponse_error_code_of_run` keeps its statement.
+  Readers to migrate are in `EffectiveKept`, `ValidatorStep`, `HonestBlock`, `BranchLedger`, `EpochReads` and the fast-confirmation `PinDriftBound` files.
+- **Checks:** on `d7fc7e88c`, `lake build --wfail` passes for both modules with their real imports.
+  `lake exe check-decls` on both reports 0 findings.
+  `#print axioms` gives only `propext`, `Classical.choice` and `Quot.sound` for each public theorem.
+  The proofs read the lifecycle of the registry only before PQ; from PQ the guard has no proof.
+- **Review:** pending an independent review.

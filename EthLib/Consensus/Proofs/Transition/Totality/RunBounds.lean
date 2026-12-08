@@ -172,6 +172,20 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     --
     -- No theorem derives that condition, which a run takes as an assumption.
     (signers : SignersWithinActive state)
+    -- From PQ the run does not yet charge the reserve issuance, so it must be zero there.
+    --
+    -- Before PQ it is zero.
+    (reserveFree : .pq ≤ fork → preset.reserveIssuanceAt config state = 0)
+    -- From PQ the refill and the deposits book consolidation churn, at most the charge of an
+    -- epoch for the budget.
+    --
+    -- So the consolidation cursor plus that charge must be at most the next exit ceiling.
+    --
+    -- The run charge of the consolidation queue gives it. Before PQ the queue end stays.
+    (consolidationRoom : ∀ pq : .pq ≤ fork,
+      consolidationCursor (Nat.le_trans (by decide) pq) state +
+          epochConsolidationChargeAt preset config budget ≤
+        start.ceilingAt preset budget (elapsed + 1))
     -- The current epoch plus one plus the seed lookahead must be at most the exit ceiling.
     (first : (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
       start.ceilingAt preset budget elapsed)
@@ -192,6 +206,11 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
   have effectiveLe := processEpoch_effectiveBalanceSum_le invariant aligned computed
   have supplyLe := processEpoch_supply_le_of_signers within increment perIncrement summed budgeted
     sized resolved signers computed
+  have reserveZero : preset.reserveIssuanceAt config state = 0 := by
+    by_cases before : fork < .pq
+    · exact reserveIssuanceAt_of_lt_pq before
+    · exact reserveFree (Nat.le_of_not_lt before)
+  rw [reserveZero, Nat.add_zero] at supplyLe
   have rootsLe := processEpoch_historicalRoots_size_le computed
   have slashedLe := processEpoch_slashedBalanceSum_le computed
   -- The weight of the registry load is at least one, so the registry size is within the bound.
@@ -256,10 +275,16 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     have := processEpoch_scoreBound altair (holds.scores altair) computed score member
     rw [Nat.mul_add, Nat.mul_one]
     omega
-  · -- No step of an epoch moves the end of the consolidation queue.
-    rw [processEpoch_earliestConsolidationEpoch computed, ceilingStep]
-    have := holds.consolidations electra
-    omega
+  · by_cases pq : .pq ≤ fork
+    · -- From PQ the epoch moves the queue end by at most the charge of an epoch.
+      have charged := (processEpoch_consolidation_chargedAt electra budgetLe computed).2
+      have room := consolidationRoom pq
+      unfold consolidationCursor at room
+      omega
+    · -- Before PQ no step of an epoch moves the end of the consolidation queue.
+      rw [processEpoch_earliestConsolidationEpoch (Nat.lt_of_not_le pq) computed, ceilingStep]
+      have := holds.consolidations electra
+      omega
   · have := holds.roots
     omega
   · intro capella

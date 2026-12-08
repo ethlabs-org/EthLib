@@ -10,6 +10,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.EffectiveBalances
 public import EthLib.Consensus.Proofs.Transition.Totality.PendingDeposits
 public import EthLib.Consensus.Proofs.Transition.Totality.Rewards
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoad
+public import EthLib.Consensus.Proofs.Transition.Totality.ReserveCredits
 
 /-!
 # Proofs: the supply grows by at most the issuance over one epoch
@@ -142,7 +143,7 @@ theorem processEffectiveBalanceUpdates_effectiveBalanceSum_le (matched : Balance
   have owned := Array.getElem?_eq_getElem (xs := state.balances.data)
     (by rw [matched]; exact inside)
   obtain ⟨effectiveBalance, updated, scalar⟩ :=
-    processEffectiveBalanceUpdates_effectiveBalance_eq computed found owned
+    processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap computed found owned
   rw [updated, owned]
   exact updatedEffectiveBalance_mul_le (aligned _ (Array.getElem_mem _)) scalar
 
@@ -273,7 +274,10 @@ theorem supply_le_of_action {config : Config} {checks : SignatureChecks}
     · rename_i electra
       unfold pendingDepositSum
       simp only [electra, ↓reduceDIte]
-      exact processPendingDeposits_total_le edge
+      unfold processPendingDepositsAtFork at edge
+      split at edge
+      · exact processPendingDeposits_total_le_of balanceSum_applyPendingDepositPq_le edge
+      · exact processPendingDeposits_total_le edge
     · subst edge
       exact Nat.le_refl _
   case payments =>
@@ -303,17 +307,17 @@ theorem supply_le_of_action {config : Config} {checks : SignatureChecks}
   case effectiveBalances => exact Nat.le_of_eq (balanceSum_eq_of_balances
     (processEffectiveBalanceUpdates_balances edge))
 
-/-- A stage between the rewards and the effective balance updates raises no supply. -/
+/-- A stage between the reserve rewards and the effective balance updates raises no supply. -/
 theorem supply_le_of_mem_stagesBetween {config : Config} {checks : SignatureChecks}
-    {stage : EpochStage} (member : stage ∈ stagesBetween .rewards .effectiveBalances)
+    {stage : EpochStage} (member : stage ∈ stagesBetween .reserveRewards .effectiveBalances)
     (computed : action config checks stage state = .ok after) :
     balanceSum after + pendingDepositSum after ≤ balanceSum state + pendingDepositSum state :=
   supply_le_of_action (by revert member; cases stage <;> decide) computed
 
-/-- From Altair, the steps after the rewards raise no supply. -/
+/-- From Altair, the steps after the reserve rewards raise no supply. -/
 private theorem supply_le_of_tail {config : Config} {checks : SignatureChecks}
     (altair : .altair ≤ fork)
-    (trace : EpochTrace (action config checks) (stagesAfter .rewards) state after) :
+    (trace : EpochTrace (action config checks) (stagesAfter .reserveRewards) state after) :
     balanceSum after + pendingDepositSum after ≤ balanceSum state + pendingDepositSum state := by
   obtain ⟨ready, middle, head, updatedOk, last⟩ :=
     trace.cut_after (last := .effectiveBalances) (by decide)
@@ -537,11 +541,11 @@ theorem processPendingConsolidations_effectiveSupply_eq {electra : .pectra ≤ f
   exact ⟨by unfold effectiveBalanceSum; rw [validators],
     pendingDepositSum_eq_of_pendingDeposits pending⟩
 
-/-- From Altair, the epoch transition raises the supply by at most the issuance bound.
+/-- From Altair, an epoch raises the supply by at most the issuance and the reserve issuance.
 
 The supply is the sum of the balances and of the amounts of the pending deposits.
 
-The bound reads the active balance of the state before the epoch. -/
+The bound reads the active balance and the reserve of the state before the epoch. -/
 theorem processEpoch_supply_le {config : Config} {checks : SignatureChecks}
     -- The registry must be within its limit.
     (altair : .altair ≤ fork) (within : state.RegistryWithinLimit)
@@ -560,11 +564,17 @@ theorem processEpoch_supply_le {config : Config} {checks : SignatureChecks}
     (kept : ∀ flagIndex, participatingBalance flagIndex ≤ total)
     (computed : processEpoch config checks state = .ok after) :
     balanceSum after + pendingDepositSum after ≤
-      balanceSum state + pendingDepositSum state + preset.epochIssuance total.toNat := by
-  obtain ⟨scored, middle, head, rewardedOk, tail⟩ := processEpoch_cut .rewards computed
-  -- From Altair, only the rewards of the three flags raise the supply in the epoch transition.
-  have raised := supply_le_of_head altair within increment perIncrement active weighed kept
-    (head.snoc rewardedOk)
+      balanceSum state + pendingDepositSum state + preset.epochIssuance total.toNat +
+        preset.reserveIssuanceAt config state := by
+  obtain ⟨rewarded, reserved, head, reservedOk, tail⟩ := processEpoch_cut .reserveRewards computed
+  -- From Altair, the rewards of the three flags raise the supply by at most the issuance.
+  have raised := supply_le_of_head altair within increment perIncrement active weighed kept head
+  -- The reserve rewards credit at most the reserve issuance, and keep the queue.
+  --
+  -- Before PQ they credit nothing, and the reserve issuance is zero.
+  obtain ⟨-, queue, credits⟩ := reserveRewards_balanceSum_le_of_head altair within active
+    (signed_of_weighed altair weighed kept) increment perIncrement head (action_cases.mp reservedOk)
+  have pending := pendingDepositSum_eq_of_pendingDeposits queue
   -- The pending deposits move amounts from the queue to the balances, or drop them.
   --
   -- The other steps keep or lower the balances.

@@ -10,15 +10,15 @@ import EthLib.Consensus.Proofs.Transition.StateTransition
 import EthLib.Consensus.Proofs.Transition.SyncCommitteeProvenance
 
 /-!
-# Proofs: along a run, each proposer of the lookahead names an assigned validator
+# Proofs: each proposer of the lookahead names an assigned validator
 
 From Fulu the state keeps the proposers of the current epoch and the next `MIN_SEED_LOOKAHEAD` ones.
 
 Each was drawn active in its epoch, so its activation epoch is assigned.
 
-No later step clears an assigned activation epoch.
+A step that keeps each validator with an assigned activation keeps the property.
 
-So from Fulu, the proposer of each state of a run from genesis is a validator of the registry.
+`Proofs/Transition/AssignedProposersRun` carries it along a run from genesis.
 -/
 
 @[expose] public section
@@ -63,6 +63,21 @@ theorem AssignedProposers.transfer {f g : Fork} {s : BeaconState preset f}
   obtain ⟨w, read, kept⟩ := life.validators i.toNat v found
   exact ⟨w, read, (kept.activationEpoch assigned) ▸ assigned⟩
 
+/-- Proposers stay assigned when each validator with an assigned activation keeps it.
+
+The two states may be of different forks. -/
+theorem AssignedProposers.transferActivated {f g : Fork} {s : BeaconState preset f}
+    {t : BeaconState preset g} (held : AssignedProposers s) (life : ActivatedLifecycle s t)
+    -- From Fulu, the lookahead of the second state is a lookahead of the first.
+    (back : ∀ late : .fusaka ≤ g, ∃ early : .fusaka ≤ f,
+      t.proposerLookahead late = s.proposerLookahead early) : AssignedProposers t := by
+  intro late i member
+  obtain ⟨early, same⟩ := back late
+  rw [same] at member
+  obtain ⟨v, found, assigned⟩ := held early i member
+  obtain ⟨w, read, kept⟩ := life.validators i.toNat v found
+  exact ⟨w, read, ((kept assigned).activationEpoch assigned) ▸ assigned⟩
+
 /-- Each entry of a drawn lookahead names a validator with an assigned activation epoch. -/
 theorem initializeProposerLookahead_assigned {f : Fork} {s : BeaconState preset f}
     {lookahead : Vector ValidatorIndex
@@ -90,93 +105,6 @@ theorem AssignedProposers.refresh {f : Fork} {s t : BeaconState preset f}
   · exact held fulu _ (by simp)
   · exact getBeaconProposerIndices_assigned drawn _ (by simp)
 
-private theorem assignedProposers_processEpoch {fork : Fork} {s t : BeaconState preset fork}
-    (held : AssignedProposers s) (ok : processEpoch config checks s = .ok t) :
-    AssignedProposers t := by
-  by_cases fulu : .fusaka ≤ fork
-  · obtain ⟨m, looked, -, mLook, draw, validators, lookEq, -⟩ :=
-      processEpoch_lookahead_cut fulu ok
-    -- The state before the draw has the lookahead of the start and the registry of the end.
-    have before : AssignedProposers m := held.transfer
-      ((registryLifecycle_processEpoch ok).trans (.of_data validators.symm))
-      (fun late => ⟨late, congrFun mLook late⟩)
-    -- The draw is the lookahead stage, which keeps the validators.
-    have edge : EpochStage.Edge config checks .proposerLookahead m looked := by
-      simp only [EpochStage.Edge, fulu, ↓reduceDIte]
-      exact draw
-    have same := edge.validators_eq ⟨nofun, nofun, nofun⟩
-    exact (before.refresh draw).transfer (.of_data (by rw [validators, same]))
-      (fun late => ⟨late, congrFun lookEq late⟩)
-  · exact fun later => absurd later fulu
-
-private theorem assignedProposers_advanceSlot {fork : Fork} {s t : BeaconState preset fork}
-    (held : AssignedProposers s) (ok : advanceSlot config checks s = .ok t) :
-    AssignedProposers t := by
-  obtain ⟨run, rfl⟩ := advanceSlot_steps ok
-  have cachedHeld : AssignedProposers run.cached := by
-    obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
-    rw [cachedEq]
-    exact held.transfer (.of_data rfl) (fun late => ⟨late, rfl⟩)
-  have epochedHeld : AssignedProposers run.epoched := by
-    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
-    · exact assignedProposers_processEpoch cachedHeld epochedOk
-    · rw [same]
-      exact cachedHeld
-  exact epochedHeld.transfer (.of_data rfl) (fun late => ⟨late, rfl⟩)
-
-private theorem assignedProposers_upgradeNext {pre : ForkedBeaconState preset}
-    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (held : AssignedProposers pre.state) (ok : upgradeNext config checks pre = .ok post) :
-    AssignedProposers post.val.state := by
-  by_cases early : .fusaka ≤ pre.fork
-  -- From Fulu the upgrades to Gloas and to Heze copy the lookahead.
-  · exact held.transfer (registryLifecycle_upgradeNext ok)
-      (fun _ => ⟨early, upgradeNext_proposerLookahead ok early⟩)
-  -- The upgrade to Fulu draws the lookahead from its registry.
-  · intro late i member
-    obtain ⟨fork, state⟩ := pre
-    cases fork <;>
-      simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
-        throwThe, MonadExceptOf.throw, reduceCtorEq] at ok
-    case pectra =>
-      obtain ⟨_, upgraded, rfl⟩ := ok
-      simp only [upgradeToFulu, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
-        Except.ok.injEq] at upgraded
-      obtain ⟨lookahead, drawn, rfl⟩ := upgraded
-      exact initializeProposerLookahead_assigned drawn i member
-    all_goals first
-      | exact (early (by dsimp only; decide)).elim
-      | (obtain ⟨_, _, rfl⟩ := ok; exact absurd late (by dsimp only; decide))
-
-private theorem assignedProposers_chainStep {x y : ForkedBeaconState preset}
-    (step : ChainStep config checks x y) (held : AssignedProposers x.state) :
-    AssignedProposers y.state := by
-  cases step with
-  | slot ok =>
-    obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
-    exact processUpgrades_induction (config := config) (checks := checks)
-      (forked := ⟨x.fork, advanced⟩) (property := fun u => AssignedProposers u.state)
-      (fun before stepOk => assignedProposers_upgradeNext before stepOk)
-      (assignedProposers_advanceSlot held advancedOk) upgraded
-  | block engine signed validated ok =>
-    obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-    exact held.transfer (RegistryLifecycle.chainStep (.block engine signed validated ok))
-      (fun late => ⟨late, congrFun (processBlock_proposerLookahead blockRun.processedOk)
-        late⟩)
-
-/-- Along a run from a genesis of deposits, each proposer of the lookahead is assigned.
-
-From Fulu it names a validator of the registry with an assigned activation epoch. -/
-theorem Run.assignedProposers {g x : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) (run : Run config checks g x) :
-    AssignedProposers x.state := by
-  induction run with
-  | nil =>
-    -- Genesis is before Fulu, so it has no lookahead.
-    have before := genesis.before
-    exact fun fulu => (Nat.not_le_of_lt before (Nat.le_trans (by decide) fulu)).elim
-  | snoc pre step ih => exact assignedProposers_chainStep step.chainStep ih
-
 /-- A proposer read from a state that holds the property names an assigned validator.
 
 Before Fulu the proposer is drawn from the active validators, so it is assigned too. -/
@@ -199,26 +127,6 @@ theorem AssignedProposers.selected {f : Fork} {s : BeaconState preset f}
     obtain ⟨v, found, live⟩ :=
       (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mp
         (List.mem_toArray.mp (mem_of_computeProposerIndex drawn))
-    exact ⟨v, found, Internal.assigned_of_active live⟩
-
-/-- From Fulu, a state that a run reaches from genesis has a proposer for its slot.
-
-That proposer is a validator of the registry.
-
-An epoch of the preset must have at least one slot. -/
-theorem Run.getBeaconProposerIndex_ok {g x : ForkedBeaconState preset}
-    (nonzero : preset.SLOTS_PER_EPOCH ≠ 0) (genesis : Genesis config checks g)
-    (run : Run config checks g x) (fulu : .fusaka ≤ x.fork) :
-    ∃ proposer, getBeaconProposerIndex x.state = .ok proposer ∧
-      proposer.toNat < x.state.validators.data.size := by
-  -- From Fulu the proposer is an entry of the lookahead, so the read succeeds.
-  have read : ∃ proposer, getBeaconProposerIndex x.state = .ok proposer := by
-    unfold getBeaconProposerIndex
-    simp only [fulu, nonzero, ↓reduceDIte]
-    exact ⟨_, rfl⟩
-  obtain ⟨proposer, read⟩ := read
-  -- Each entry of the lookahead names a validator of the registry.
-  obtain ⟨_, found, -⟩ := (run.assignedProposers genesis).selected read
-  exact ⟨proposer, read, (Array.getElem?_eq_some_iff.mp found).1⟩
+    exact ⟨v, found, Internal.assigned_of_active (isActiveValidator_of_atFork live)⟩
 
 end EthLib.Consensus

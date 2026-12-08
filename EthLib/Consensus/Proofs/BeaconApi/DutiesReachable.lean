@@ -2,7 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.BeaconApi.Duties
 public import EthLib.Consensus.Proofs.Transition.Trace
-import EthLib.Consensus.Proofs.Transition.AssignedProposers
+import EthLib.Consensus.Proofs.Transition.AssignedProposersRun
 
 /-!
 # Proofs: a proposer answer on a state that a run reaches
