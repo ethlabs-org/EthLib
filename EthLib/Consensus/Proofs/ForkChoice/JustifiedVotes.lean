@@ -6,6 +6,7 @@ public import EthLib.Consensus.Proofs.Containers.Block
 public import EthLib.Consensus.Proofs.Transition.FfgSlackChain
 public import EthLib.Consensus.Proofs.Transition.FfgJustification
 public import EthLib.Consensus.Proofs.Transition.ValidatorKeys
+public import EthLib.Consensus.Proofs.Transition.PqRegistrationsAppended
 public import EthLib.Consensus.Proofs.Transition.TargetSlots
 public import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
 public import EthLib.Consensus.Proofs.ForkChoice.VoteDelivery
@@ -445,28 +446,39 @@ theorem Store.ForwardReachableWith.counted_history {store : Store preset fork}
 
 /-! ## The state of a vote's target, and the vote as a statement -/
 
-/-- Slots keep the public keys as a prefix, the fork versions and the genesis validators root. -/
+/-- Slots keep the public keys as a prefix, the fork versions and the genesis validators root.
+
+From PQ they also append registrations only for the validators that they add. -/
 private def KeysKept (state after : BeaconState preset fork) : Prop :=
   validatorKeys state <+: validatorKeys after ∧ after.forkVersions = state.forkVersions ∧
-    after.genesisValidatorsRoot = state.genesisValidatorsRoot
+    after.genesisValidatorsRoot = state.genesisValidatorsRoot ∧
+    RegistrationsAppended state after
+
+private theorem KeysKept.refl (state : BeaconState preset fork) : KeysKept state state :=
+  ⟨List.prefix_refl _, rfl, rfl, .refl _⟩
 
 private theorem KeysKept.trans {first second third : BeaconState preset fork}
     (one : KeysKept first second) (two : KeysKept second third) : KeysKept first third :=
-  ⟨one.1.trans two.1, two.2.1.trans one.2.1, two.2.2.trans one.2.2⟩
+  ⟨one.1.trans two.1, two.2.1.trans one.2.1, two.2.2.1.trans one.2.2.1,
+    one.2.2.2.trans two.2.2.2 (by simpa [validatorKeys] using one.1.length_le)⟩
 
-/-- A frame keeps the keys, the fork versions and the genesis validators root. -/
+/-- A frame that keeps the registrations keeps the keys, the fork versions and the root. -/
 private theorem KeysKept.of_frame {state after : BeaconState preset fork}
-    (frame : Frame state after) : KeysKept state after :=
-  ⟨frame.pubkeysPrefix, frame.forkVersions, frame.genesisValidatorsRoot⟩
+    (frame : Frame state after) (registrations : RegistrationsKept state after) :
+    KeysKept state after :=
+  ⟨frame.pubkeysPrefix, frame.forkVersions, frame.genesisValidatorsRoot, .of_kept registrations⟩
 
 /-- Slots keep the keys, the fork versions and the genesis validators root. -/
 private theorem keysKept_processSlots {state after : BeaconState preset fork} {slot : Slot}
     (computed : processSlots config checks state slot = .ok after) : KeysKept state after := by
+  have appended := registrationsAppended_processSlots computed
   simp only [processSlots, bind_ok_iff, ensure_ok_iff] at computed
   obtain ⟨_, -, advanced⟩ := computed
-  -- Each slot keeps the three, by master's facts about one slot.
+  -- Each slot keeps the first three, by master's facts about one slot.
   have steps : ∀ (count : Nat) {state after : BeaconState preset fork},
-      advanceSlots config checks count state = .ok after → KeysKept state after := by
+      advanceSlots config checks count state = .ok after →
+        validatorKeys state <+: validatorKeys after ∧ after.forkVersions = state.forkVersions ∧
+          after.genesisValidatorsRoot = state.genesisValidatorsRoot := by
     intro count
     induction count with
     | zero =>
@@ -479,8 +491,11 @@ private theorem keysKept_processSlots {state after : BeaconState preset fork} {s
       simp only [advanceSlots, bind_ok_iff] at ok
       obtain ⟨next, nextOk, rest⟩ := ok
       obtain ⟨forkVersions, root, -⟩ := advanceSlot_kept nextOk
-      exact KeysKept.trans ⟨(keys_advanceSlot nextOk).1, forkVersions, root⟩ (ih rest)
-  exact steps _ advanced
+      obtain ⟨keys, laterVersions, laterRoot⟩ := ih rest
+      exact ⟨(keys_advanceSlot nextOk).1.trans keys, laterVersions.trans forkVersions,
+        laterRoot.trans root⟩
+  obtain ⟨keys, forkVersions, root⟩ := steps _ advanced
+  exact ⟨keys, forkVersions, root, appended⟩
 
 /-- A block keeps the keys, the fork versions and the genesis validators root. -/
 private theorem keysKept_stateTransition {state after : BeaconState preset fork}
@@ -489,8 +504,9 @@ private theorem keysKept_stateTransition {state after : BeaconState preset fork}
     (computed : stateTransition config checks' engine state signed validateResult = .ok after) :
     KeysKept state after := by
   obtain ⟨run, rfl⟩ := stateTransition_steps computed
-  exact (keysKept_processSlots run.advancedOk).trans
-    (.of_frame (frame_processBlock run.processedOk))
+  exact (keysKept_processSlots run.advancedOk).trans <|
+    .of_frame (frame_processBlock run.processedOk)
+      (registrationsKept_processBlock run.processedOk)
 
 /-- The state of a vote's target runs to the state before a held block that carries the vote.
 
@@ -532,13 +548,14 @@ private theorem Store.ForwardReachableWith.target_run {store : Store preset fork
       exact walk
     obtain ⟨boundary, boundaryOk, toParent⟩ :=
       reached.relation_of_checkpointPrefix (checkpoint := ⟨epoch, targetRoot⟩) R
-        (fun s => ⟨RunKept.refl s, ⟨List.prefix_refl _, rfl, rfl⟩⟩)
+        (fun s => ⟨RunKept.refl s, .refl s⟩)
         (fun one two => ⟨one.1.trans two.1, one.2.trans two.2⟩)
         (fun ok => ⟨runKept_stateTransition ok, keysKept_stateTransition ok⟩)
         (fun midOk atOrAfter ok => relation_of_processSlots_of_stateTransition R
           (fun one two => ⟨one.1.trans two.1, one.2.trans two.2⟩)
           (fun ok => ⟨runKept_processSlots ok, keysKept_processSlots ok⟩)
-          (fun ok => ⟨runKept_processBlock ok, .of_frame (frame_processBlock ok)⟩)
+          (fun ok => ⟨runKept_processBlock ok,
+            .of_frame (frame_processBlock ok) (registrationsKept_processBlock ok)⟩)
           midOk atOrAfter ok)
         anchorSlot target parentFound startOk (UInt64.le_of_lt late) baseFound parentHeld
     exact ⟨boundary, boundaryOk, toParent.1.trans toAdvanced.1, toParent.2.trans toAdvanced.2⟩
@@ -700,14 +717,22 @@ theorem Execution.exists_sent_of_votesBelow {anchor : Store preset fork}
     getIndexedAttestation_of_getAttestingIndices (attesters.symm.trans indicesOk)
   have same : indexed' = indexed := Except.ok.inj (indexedOk'.symm.trans boundaryIndexed)
   subst same
+  have signers : ∀ index ∈ indexed'.attestingIndices.data.toList,
+      index.toNat < boundary.validators.data.size := fun index inside => by
+    rw [listed] at inside
+    exact lt_size_of_mem_getActiveValidatorIndices
+      (mem_getActiveValidatorIndices_of_getAttestingIndices (attesters.symm.trans indicesOk)
+        (by simpa using inside))
+  -- From PQ the run appends registrations only past the registry of the target state.
+  have appended : RegistrationsAppended boundary checked :=
+    keys.2.2.2.trans (.of_kept (started.registrationsKept.trans site.registrationsKept))
+      (by simpa [validatorKeys] using keys.1.length_le)
   have boundaryValid : isValidIndexedAttestation config checks boundary indexed' = .ok true :=
     isValidIndexedAttestation_of_keys valid (List.prefix_refl _)
       (keys.1.trans frame.pubkeysPrefix) (keys.2.1.symm.trans frame.forkVersions.symm)
-      (keys.2.2.symm.trans frame.genesisValidatorsRoot.symm) (fun index inside => by
-        rw [listed] at inside
-        exact lt_size_of_mem_getActiveValidatorIndices
-          (mem_getActiveValidatorIndices_of_getAttestingIndices (attesters.symm.trans indicesOk)
-            (by simpa using inside)))
+      (keys.2.2.1.symm.trans frame.genesisValidatorsRoot.symm) signers
+      (fun pq index inside =>
+        (getValidatorXmssPubkey_eq_of_appended appended pq (signers index inside)).symm)
   -- The store reads the attestation in that state, with a valid signature.
   have computed : ((e.world k).state w).computeCheckpointState config checks
       attestation.data.target = .ok boundary := by
