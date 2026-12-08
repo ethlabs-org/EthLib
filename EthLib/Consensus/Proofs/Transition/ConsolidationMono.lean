@@ -730,23 +730,26 @@ def Run.blocks {x : ForkedBeaconState preset} :
   | _, .snoc pre (.block ..) => pre.blocks + 1
 
 /-- Between two PQ states, the end of the queue does not move back, and its ceiling grows by
-`blockCharge` per block and `epochCharge` per elapsed epoch.
+`perBlock` per block and `epochCharge` per elapsed epoch.
 
-The first epoch is that of the later state. -/
-structure RunCharged (epochCharge blocks : Nat) (x y : ForkedBeaconState preset) : Prop where
+The first epoch is that of the later state. The block charge defaults to the invariant-free
+`blockCharge`. -/
+structure RunCharged (epochCharge blocks : Nat) (x y : ForkedBeaconState preset)
+    (perBlock : Nat := blockCharge preset) : Prop where
   pq : .pq ≤ y.fork
   epochs : epochOf x ≤ epochOf y
   le : queueEnd x ≤ queueEnd y
   upper : queueEnd y ≤ max (queueEnd x) (epochOf y + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) +
-    blocks * blockCharge preset + epochCharge * (epochOf y - epochOf x)
+    blocks * perBlock + epochCharge * (epochOf y - epochOf x)
 
-theorem RunCharged.refl {epochCharge : Nat} {x : ForkedBeaconState preset} (pq : .pq ≤ x.fork) :
-    RunCharged epochCharge 0 x x :=
+theorem RunCharged.refl {epochCharge perBlock : Nat} {x : ForkedBeaconState preset}
+    (pq : .pq ≤ x.fork) : RunCharged epochCharge 0 x x perBlock :=
   ⟨pq, Nat.le_refl _, Nat.le_refl _, by simp only [Nat.sub_self, Nat.mul_zero]; omega⟩
 
-theorem RunCharged.trans {epochCharge one two : Nat} {x y z : ForkedBeaconState preset}
-    (head : RunCharged epochCharge one x y) (tail : RunCharged epochCharge two y z) :
-    RunCharged epochCharge (one + two) x z := by
+theorem RunCharged.trans {epochCharge perBlock one two : Nat} {x y z : ForkedBeaconState preset}
+    (head : RunCharged epochCharge one x y perBlock)
+    (tail : RunCharged epochCharge two y z perBlock) :
+    RunCharged epochCharge (one + two) x z perBlock := by
   refine ⟨tail.pq, Nat.le_trans head.epochs tail.epochs, Nat.le_trans head.le tail.le, ?_⟩
   have epochs : epochCharge * (epochOf z - epochOf x) =
       epochCharge * (epochOf y - epochOf x) + epochCharge * (epochOf z - epochOf y) := by
@@ -841,8 +844,8 @@ theorem runCharged_advanceSlotAcrossAt {budget epochCharge : Nat}
     (law : EpochChargedAt preset config checks budget epochCharge)
     {x y : ForkedBeaconState preset} (pq : .pq ≤ x.fork)
     (budgeted : effectiveBalanceSum x.state ≤ budget)
-    (ok : advanceSlotAcross config checks x = .ok y) :
-    RunCharged epochCharge 0 x y := by
+    (ok : advanceSlotAcross config checks x = .ok y) {perBlock : Nat} :
+    RunCharged epochCharge 0 x y perBlock := by
   obtain ⟨fork, s⟩ := x
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
   dsimp only at pq advanced advancedOk upgraded
@@ -859,8 +862,8 @@ theorem runCharged_advanceSlotAcrossAt {budget epochCharge : Nat}
 /-- From PQ, a slot charges the end of the queue at most `epochCharge` per elapsed epoch. -/
 theorem runCharged_advanceSlotAcross {epochCharge : Nat}
     (law : EpochCharged preset config checks epochCharge) {x y : ForkedBeaconState preset}
-    (pq : .pq ≤ x.fork) (ok : advanceSlotAcross config checks x = .ok y) :
-    RunCharged epochCharge 0 x y :=
+    (pq : .pq ≤ x.fork) (ok : advanceSlotAcross config checks x = .ok y) {perBlock : Nat} :
+    RunCharged epochCharge 0 x y perBlock :=
   runCharged_advanceSlotAcrossAt (law.at _) pq (Nat.le_refl _) ok
 
 /-- The upgrade from Heze to PQ carries the end of the consolidation queue and the slot. -/
@@ -886,7 +889,7 @@ the Heze epoch that the slot may run. -/
 theorem runCharged_crossing {epochCharge : Nat}
     (law : EpochCharged preset config checks epochCharge) {s : BeaconState preset .hegota}
     {y : ForkedBeaconState preset} (ok : advanceSlotAcross config checks ⟨.hegota, s⟩ = .ok y)
-    (pq : .pq ≤ y.fork) : RunCharged epochCharge 0 ⟨.hegota, s⟩ y := by
+    (pq : .pq ≤ y.fork) {perBlock : Nat} : RunCharged epochCharge 0 ⟨.hegota, s⟩ y perBlock := by
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
   dsimp only at advanced advancedOk upgraded
   obtain ⟨epochs, low, high⟩ :=
@@ -916,6 +919,46 @@ theorem runCharged_crossing {epochCharge : Nat}
   · cases upgraded
     dsimp only at pq
     exact absurd pq (by decide)
+
+/-- The per-block interface: from PQ, a block whose input satisfies `P` charges the end of the
+queue at most `perBlock`, past the later of its old value and the block's first epoch. -/
+def BlockChargedAt (preset : Preset) (config : Config) (checks : SignatureChecks)
+    (P : ∀ {fork : Base.Fork}, BeaconState preset fork → Prop) (perBlock : Nat) : Prop :=
+  ∀ {fork : Base.Fork} (pq : .pq ≤ fork) {engine : ExecutionEngine preset fork}
+    {block : BeaconBlock preset fork} {s t : BeaconState preset fork}, P s →
+    processBlock config checks engine s block = .ok t →
+    ConsolidationCharged (Nat.le_trans (by decide) pq)
+      ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) perBlock s t
+
+/-- The invariant-free block charge holds for every block input. -/
+theorem blockChargedAt_blockCharge :
+    BlockChargedAt preset config checks (fun _ => True) (blockCharge preset) :=
+  fun pq _ _ _ _ _ computed => consolidationCharged_processBlock (Nat.le_trans (by decide) pq)
+    computed
+
+/-- From PQ, a block step whose input satisfies `P` charges the end of the queue at most
+`perBlock`. -/
+theorem runCharged_blockBy {epochCharge perBlock : Nat}
+    {P : ∀ {fork : Base.Fork}, BeaconState preset fork → Prop}
+    (blockLaw : BlockChargedAt preset config checks P perBlock) {fork : Base.Fork}
+    {s t : BeaconState preset fork} {engine : ExecutionEngine preset fork}
+    {signed : SignedBeaconBlock preset fork} (pq : .pq ≤ fork) (held : P s)
+    (ok : applySignedBlock config checks engine s signed true = .ok t) :
+    RunCharged epochCharge 1 ⟨fork, s⟩ ⟨fork, t⟩ perBlock := by
+  simp only [applySignedBlock, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+  obtain ⟨_, _, processed, processedOk, _, _, rfl⟩ := ok
+  have charged := blockLaw pq held processedOk
+  have epoch : epochOf ⟨fork, processed⟩ = epochOf ⟨fork, s⟩ := by
+    unfold epochOf getCurrentEpoch
+    rw [processBlock_slot processedOk]
+  refine ⟨pq, Nat.le_of_eq epoch.symm, ?_, ?_⟩ <;> rw [queueEnd_of_pq pq, queueEnd_of_pq pq]
+  · exact UInt64.le_iff_toNat_le.mp charged.1
+  · have bound := charged.2
+    rw [epoch]
+    show _ ≤ max _ ((getCurrentEpoch s).toNat + 1 + _) + 1 * perBlock +
+      epochCharge * ((getCurrentEpoch s).toNat - (getCurrentEpoch s).toNat)
+    rw [Nat.sub_self, Nat.mul_zero, Nat.one_mul, Nat.add_zero]
+    exact bound
 
 /-- From PQ, a block step charges the end of the queue at most `blockCharge`. -/
 theorem runCharged_block {epochCharge : Nat} {fork : Base.Fork} {s t : BeaconState preset fork}
@@ -978,13 +1021,41 @@ theorem Run.runChargedAt {budget epochCharge : Nat}
     have head := Run.runChargedAt law pq pre inputs
     simpa [Run.blocks] using head.trans (runCharged_block head.pq ok)
 
+/-- Each block of a run starts from a state that satisfies `P`. -/
+def Run.blockInputs (P : ∀ {fork : Base.Fork}, BeaconState preset fork → Prop)
+    {x : ForkedBeaconState preset} :
+    {y : ForkedBeaconState preset} → Run config checks x y → Prop
+  | _, .nil => True
+  | _, .snoc pre (.slot _) => pre.blockInputs P
+  | _, .snoc (middle := m) pre (.block ..) => pre.blockInputs P ∧ P m.state
+
+/-- From a PQ state, a run charges the end of the queue at most `perBlock` per block whose input
+satisfies `P`, and the budget-indexed epoch charge per elapsed epoch. -/
+theorem Run.runChargedBy {budget epochCharge perBlock : Nat}
+    {P : ∀ {fork : Base.Fork}, BeaconState preset fork → Prop}
+    (law : EpochChargedAt preset config checks budget epochCharge)
+    (blockLaw : BlockChargedAt preset config checks P perBlock)
+    {x : ForkedBeaconState preset} (pq : .pq ≤ x.fork) :
+    {y : ForkedBeaconState preset} → (run : Run config checks x y) → run.budgeted budget →
+      run.blockInputs P → RunCharged epochCharge run.blocks x y perBlock
+  | _, .nil, _, _ => .refl pq
+  | _, .snoc pre (.slot ok), both, blocks => by
+    obtain ⟨inputs, budgeted⟩ : pre.budgeted budget ∧ _ := both
+    have head := Run.runChargedBy law blockLaw pq pre inputs blocks
+    simpa [Run.blocks] using head.trans (runCharged_advanceSlotAcrossAt law head.pq budgeted ok)
+  | _, .snoc pre (.block _ _ _ ok), inputs, both => by
+    obtain ⟨blocks, held⟩ : pre.blockInputs P ∧ _ := both
+    have head := Run.runChargedBy law blockLaw pq pre inputs blocks
+    simpa [Run.blocks] using head.trans (runCharged_blockBy blockLaw head.pq held ok)
+
 /-! ## The ceiling below `FAR_FUTURE_EPOCH` -/
 
 /-- The ceiling of a run: the later of the first queue end and the last first epoch, plus the
-charges. -/
-def runCeiling (epochCharge blocks : Nat) (x y : ForkedBeaconState preset) : Nat :=
+charges. The block charge defaults to the invariant-free `blockCharge`. -/
+def runCeiling (epochCharge blocks : Nat) (x y : ForkedBeaconState preset)
+    (perBlock : Nat := blockCharge preset) : Nat :=
   max (queueEnd x) (epochOf y + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) +
-    blocks * blockCharge preset + epochCharge * (epochOf y - epochOf x)
+    blocks * perBlock + epochCharge * (epochOf y - epochOf x)
 
 /-- A PQ run whose ceiling is a number strictly below `FAR_FUTURE_EPOCH` ends with a queue end
 below it.
@@ -1068,6 +1139,25 @@ theorem Run.earliestConsolidationEpoch_ne_farAt {budget epochCharge : Nat}
         runCeiling epochCharge run.blocks a ⟨fork, b⟩ ∧
       b.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≠ FAR_FUTURE_EPOCH := by
   have upper := (Run.runChargedAt law pqa run inputs).upper
+  rw [queueEnd_of_pq pq] at upper
+  refine ⟨upper, fun far => ?_⟩
+  rw [far] at upper
+  unfold runCeiling at below
+  omega
+
+/-- The form of `Run.earliestConsolidationEpoch_ne_farAt` with a block charge from a block law. -/
+theorem Run.earliestConsolidationEpoch_ne_farBy {budget epochCharge perBlock : Nat}
+    {P : ∀ {fork : Base.Fork}, BeaconState preset fork → Prop}
+    (law : EpochChargedAt preset config checks budget epochCharge)
+    (blockLaw : BlockChargedAt preset config checks P perBlock) {fork : Base.Fork}
+    {a : ForkedBeaconState preset} {b : BeaconState preset fork} (pqa : .pq ≤ a.fork)
+    (pq : .pq ≤ fork) (run : Run config checks a ⟨fork, b⟩) (inputs : run.budgeted budget)
+    (blocks : run.blockInputs P)
+    (below : runCeiling epochCharge run.blocks a ⟨fork, b⟩ perBlock < FAR_FUTURE_EPOCH.toNat) :
+    (b.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat ≤
+        runCeiling epochCharge run.blocks a ⟨fork, b⟩ perBlock ∧
+      b.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≠ FAR_FUTURE_EPOCH := by
+  have upper := (Run.runChargedBy law blockLaw pqa run inputs blocks).upper
   rw [queueEnd_of_pq pq] at upper
   refine ⟨upper, fun far => ?_⟩
   rw [far] at upper
