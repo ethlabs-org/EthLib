@@ -59,9 +59,9 @@ structure ProposalConditions (config : Config) (honest : Finset ValidatorIndex)
   /-- Before Heze, the votes on the deposit contract leave room for one more. -/
   votesRoom : ∀ before : fork < .hegota, (state.eth1DataVotes before).data.size <
     preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat
-  /-- From Altair, each key of the current sync committee is in the registry. -/
-  syncKeys : ∀ altair : .altair ≤ fork,
-    ∀ pubkey ∈ (state.currentSyncCommittee altair).value.pubkeys.toList,
+  /-- From Altair to Heze, each key of the current sync committee is in the registry. -/
+  syncKeys : ∀ during : .altair ≤ fork ∧ fork < .pq,
+    ∀ pubkey ∈ (state.currentSyncCommittee during).value.pubkeys.toList,
       ∃ validator ∈ state.validators.data.toList, validator.pubkey = pubkey
   /-- The slot plus the length of the buffer of roots fits in 64 bits. -/
   slotRoom : state.slot.toNat + preset.SLOTS_PER_HISTORICAL_ROOT.toNat < 2 ^ 64
@@ -251,7 +251,7 @@ private theorem exists_signed_of_processBlock [LawfulSszType (BeaconState preset
     {gap : Nat} {state after : BeaconState preset fork} {honest : Finset ValidatorIndex}
     {payloadVote : Slot → UInt64}
     {key : ValidatorIndex → Signatures.SecretKey} {block : BeaconBlock preset fork}
-    {engine : ExecutionEngine preset fork}
+    {engine : ExecutionEngine preset fork} (beforePq : fork < .pq)
     (honestProposer : block.proposerIndex ∈ honest)
     (honestBlock : HonestBlock config state (key block.proposerIndex) block)
     (owned : ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
@@ -267,7 +267,7 @@ private theorem exists_signed_of_processBlock [LawfulSszType (BeaconState preset
       (Step.block engine signed due ok).Honest config honest payloadVote key ∧
         GathersVotes honest gap state after := by
   obtain ⟨root, signature, -, -, applied⟩ :=
-    applySignedBlock_of_processBlock honestBlock.slot owned processed sized
+    applySignedBlock_of_processBlock beforePq honestBlock.slot owned processed sized
   -- The block steps read no state root, so the signed block is honest too.
   have signedHonest : HonestBlock config state (key block.proposerIndex)
       { block with stateRoot := root } := by
@@ -275,7 +275,7 @@ private theorem exists_signed_of_processBlock [LawfulSszType (BeaconState preset
     constructor <;> assumption
   exact ⟨after, engine, _, notDue, applied, ⟨honestProposer, signedHonest, votes⟩, gathers⟩
 
-/-- From Altair, an honest proposer gathers the votes of the gap before its slot.
+/-- From Altair to Heze, an honest proposer gathers the votes of the gap before its slot.
 
 The proposer of the slot of the state is honest, and the slot is after the latest block header.
 
@@ -306,11 +306,13 @@ From Gloas it also needs these conditions.
 
 Then a block of the proposer passes the step of a run, with the signature and state-root checks.
 
-It is a step of an honest continuation, and it gathers the votes of the gap. -/
+It is a step of an honest continuation, and it gathers the votes of the gap.
+
+From PQ no honest vote is aggregated and the block is signed with leanXMSS, so it does not apply. -/
 theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset fork)]
     [LawfulSszType (BeaconState preset fork)] [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
     {budget scoreBound gap : Nat}
-    (altair : .altair ≤ fork)
+    (altair : .altair ≤ fork) (beforePq : fork < .pq)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (periodFits :
       preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
@@ -529,7 +531,8 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
         List.ne_nil_of_mem (List.mem_flatMap.mpr ⟨members,
           mem_of_mapM_getBeaconCommittee listedOk (UInt64.lt_iff_toNat_lt.mp below)
             committeeOk, mem_honestSigners.mpr ⟨seated, honestIndex⟩⟩)
-      refine honestSlotAggregate_exists_ok electra committeesPositive (committees := committees)
+      refine honestSlotAggregate_exists_ok electra beforePq committeesPositive
+        (committees := committees)
         (by rw [voteDataEq]; dsimp only; rw [sameEpoch]; exact listedOk) (fun _ => ?_)
         ⟨members, mem_of_mapM_getBeaconCommittee listedOk (UInt64.lt_iff_toNat_lt.mp below)
           committeeOk, List.ne_nil_of_mem (mem_honestSigners.mpr ⟨seated, honestIndex⟩)⟩
@@ -574,9 +577,10 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
         exact boundedSlot slot member committees listedOk)
       electra apart honestBlock'
       (by rw [proposerIs]; exact registered)
-      (by rw [proposerIs]; exact conditions.unslashed) fresh conditions.votesRoom periodFits proven
+      (by rw [proposerIs]; exact conditions.unslashed) fresh
+      (fun pq => absurd pq (Nat.not_le_of_lt beforePq)) conditions.votesRoom periodFits proven
       registryRoom (fun before => pendingRoom electra before) conditions.scores executes
-      (conditions.syncKeys _) roots conditions.slotRoom increment scaled incrementLe
+      (conditions.syncKeys) roots conditions.slotRoom increment scaled incrementLe
       conditions.holds conditions.participation (by omega)
       (fun data listed => by
         obtain ⟨slot, -, -, rfl⟩ := (datasMem data).mp listed
@@ -630,7 +634,8 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
           (conditions.slotKeys electra slot committees sameEpoch before within listedOk
             someSigner root (voteRoot slot member 0 0 domain root (fun _ => rfl) domained rooted)))
       (by rw [carried]; exact made)
-    refine exists_signed_of_processBlock (by rw [proposerIs]; exact honestProposer) honestBlock'
+    refine exists_signed_of_processBlock beforePq (by rw [proposerIs]; exact honestProposer)
+      honestBlock'
       (registered _ (by rw [proposerIs]; exact Finset.mem_insert_self _ _)) notDue processed
       (fun gloas => afterSized gloas after processed) ?_ ?_
     · -- Each vote of the block is that of an honest member of a committee of the gap.
@@ -709,7 +714,7 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
       obtain ⟨slot, member, committeeIndex, members, below, committeeOk, someSigner, rfl⟩ :=
         (votesMem vote).mp listed
       obtain ⟨sameEpoch, before, within⟩ := (windowMem slot).mp member
-      refine honestAttestation_exists_ok (committee := members)
+      refine honestAttestation_exists_ok (committee := members) beforePq
         (fun _ => by rw [voteDataEq]; simp [electra]) (by rw [voteDataEq]; exact committeeOk)
         (fun _ => ?_) (fun electra' => absurd electra' electra) someSigner
         (fun domain root domained rooted =>
@@ -739,8 +744,9 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
       (counted := fun gloas => absurd gloas beforeGloas)
       (bounded := fun gloas => absurd gloas beforeGloas)
       altair apart honestBlock' (by rw [proposerIs]; exact registered)
-      (by rw [proposerIs]; exact conditions.unslashed) fresh conditions.votesRoom periodFits proven
-      registryRoom pendingRoom conditions.scores executes (conditions.syncKeys altair)
+      (by rw [proposerIs]; exact conditions.unslashed) fresh
+      (fun pq => absurd pq (Nat.not_le_of_lt beforePq)) conditions.votesRoom periodFits proven
+      registryRoom pendingRoom conditions.scores executes conditions.syncKeys
       roots
       conditions.slotRoom increment scaled incrementLe conditions.holds conditions.participation
       (by omega)
@@ -796,7 +802,8 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
             (voteRoot slot member committeeIndex committeeIndex domain root (fun _ => rfl)
               domained rooted)))
       (by rw [carried]; exact made)
-    refine exists_signed_of_processBlock (by rw [proposerIs]; exact honestProposer) honestBlock'
+    refine exists_signed_of_processBlock beforePq (by rw [proposerIs]; exact honestProposer)
+      honestBlock'
       (registered _ (by rw [proposerIs]; exact Finset.mem_insert_self _ _)) notDue processed
       (fun gloas => absurd gloas beforeGloas) ?_ ?_
     · -- Each vote of the block is that of an honest member of a committee of the gap.
