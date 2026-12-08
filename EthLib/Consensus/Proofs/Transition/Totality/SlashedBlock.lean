@@ -104,26 +104,18 @@ private theorem same_withdrawalRequest {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) :
     t.slashings = s.slashings := by
-  rcases withdrawalRequest_cases ok with rfl | ⟨-, _, -, reserve⟩ | ⟨_, _, _, exited⟩ |
-    ⟨_, _, _, _, withdrawn⟩
+  rcases withdrawalRequest_cases ok with rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
   · rfl
-  · -- From PQ a reserve exit writes one validator only.
-    obtain ⟨_, _, _, _, set⟩ := PqDeposits.initiateReserveExit_success reserve
-    obtain ⟨_, rfl⟩ := setValidator_ok set
-    rfl
   · exact slashings_initiateValidatorExit exited
   · exact same_partialWithdrawal withdrawn
 
-/-- From PQ, an exit request keeps the state, exits a reserve validator, or starts an exit. -/
+/-- From PQ, an exit request keeps the state or starts an exit. -/
 private theorem same_voluntaryExitRequest {s t : BeaconState preset fork} {pq : .pq ≤ fork}
     {request : VoluntaryExitRequest}
     (ok : processVoluntaryExitRequest config s pq request = .ok t) :
     t.slashings = s.slashings := by
-  rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, reserve⟩ | ⟨_, exited⟩
+  rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
   · rfl
-  · obtain ⟨_, _, _, _, set⟩ := PqDeposits.initiateReserveExit_success reserve
-    obtain ⟨_, rfl⟩ := setValidator_ok set
-    rfl
   · exact slashings_initiateValidatorExit exited
 
 private theorem same_depositRequest {s t : BeaconState preset fork}
