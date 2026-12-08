@@ -100,18 +100,20 @@ def applyTopUp (config : Config) (state : BeaconState preset fork) (pq : .pq ≤
   let seatBalance ← getSeatEffectiveBalance state index
   return (← replaceSmallestAttestingValidator config state pq index seatBalance).1
 
-/-- PQ `increase_frozen_effective_balance`, at spec [42111688b]: the state in which the effective
-balance of an active validator without a seat rises by an amount, in whole increments, up to its
+/-- PQ `increase_frozen_effective_balance`, at spec [dd4341ea7]: the state in which the effective
+balance of a reserve validator without a seat rises by an amount, in whole increments, up to its
 maximum, since it cannot rise otherwise.
 
-Any other validator keeps its effective balance. An overflow of the sum is an error, as in the spec.
+Any other validator keeps its effective balance.
+A validator that hands its seat over and still attests is outside the reserve and keeps it.
+An overflow of the sum is an error, as in the spec.
 
-[42111688b]: https://github.com/ethlabs-org/consensus-specs/blob/42111688be65bb2c258e7dfbd7e3f30b64ae13e8/specs/_features/pq/beacon-chain.md#new-increase_frozen_effective_balance
+[dd4341ea7]: https://github.com/ethlabs-org/consensus-specs/blob/dd4341ea717ab5ec208bd69ca220f9208b1080a1/specs/_features/pq/beacon-chain.md#new-increase_frozen_effective_balance
 -/
 def increaseFrozenEffectiveBalance (state : BeaconState preset fork) (pq : .pq ≤ fork)
     (index : ValidatorIndex) (amount : Gwei) : Except AccessorError (BeaconState preset fork) := do
   let validator ← getValidator state index
-  if !isActiveValidator validator (getCurrentEpoch state) then return state
+  if !isReserveValidator state pq index (getCurrentEpoch state) then return state
   if hasSeat state pq index then return state
   -- `b + a - a mod EFFECTIVE_BALANCE_INCREMENT`, with the sum checked first, as the spec computes it.
   let sum ← liftArith (addChecked validator.effectiveBalance amount)

@@ -90,7 +90,7 @@ theorem processAttestation_collectedGroup {budget scoreBound : Nat} {config : Co
     (holds : WithinBudget budget scoreBound t)
     (participation : ParticipationMatches t)
     (room : budget + t.validators.data.size * (64 * preset.baseRewardCeiling) < 2 ^ 64)
-    (pqRoom : BaseRewardRoom config t)
+    (pqRoom : BaseRewardRoom t)
     (recent : data.target.epoch = getPreviousEpoch t ∨ data.target.epoch = getCurrentEpoch t)
     (slotEpoch : data.target.epoch = computeEpochAtSlot preset data.slot)
     (past : data.slot.toNat < t.slot.toNat)

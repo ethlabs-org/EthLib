@@ -510,7 +510,8 @@ theorem processAttestation_honestAttestation {budget scoreBound : Nat}
         attestationCommitteesSize_cons, sameData]
       have sized : attestation.aggregationBits.bits.size = committee.size := by simp [bits]
       -- The count and the committee are replaced by their values before any step is unfolded.
-      rw [getCommitteeCountPerSlotChecked_of_within holds.within, committeeOk]
+      rw [getCommitteeCountPerSlotChecked_of_within holds.within
+        (state.attesterRecordsUnique_of_lt beforePq), committeeOk]
       by_cases gloas : .glamsterdam ≤ fork
       · -- From Gloas the index is the payload vote, below 2.
         have indexBelow : data.index < 2 := by
@@ -563,7 +564,8 @@ theorem processAttestation_honestAttestation {budget scoreBound : Nat}
       have sized : attestation.aggregationBits.bits.size = committee.size := by simp [bits]
       rw [dite_eq_right electra, sameData]
       -- The count and the committee are replaced by their values before any step is unfolded.
-      rw [getCommitteeCountPerSlotChecked_of_within holds.within, indexEq, committeeOk]
+      rw [getCommitteeCountPerSlotChecked_of_within holds.within
+        (state.attesterRecordsUnique_of_lt beforePq), indexEq, committeeOk]
       simp only [liftAccessor, mapError_ok_bind, ensure, below, ↓reduceIte, ok_bind, sized]
     subst sameData
     obtain ⟨after, processed, flags⟩ := processAttestation_exists_ok altair parentSlot roots

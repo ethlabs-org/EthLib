@@ -877,9 +877,24 @@ private theorem pendingTail_epochStage {config : Config} {checks : SignatureChec
     · exact pendingTail_processPendingDepositsAtFork edge boundary finite tail
     · exact edge ▸ tail
   case effectiveBalances => exact pendingTail_processEffectiveBalanceUpdates edge tail
+  case pendingConsolidations =>
+    simp only [EpochStage.Edge] at edge
+    split at edge
+    · -- From PQ the pass may raise an effective balance, which no tail entry reads.
+      have kept := (processPendingConsolidations_kept edge).1
+      intro index validator later read
+      have view := kept.2.2 index
+      rw [read] at view
+      cases found : source.validators.data[index]? with
+      | none => simp [found] at view
+      | some old =>
+        simp only [found, Option.map_some, Option.some.injEq] at view
+        exact TailEntry.of_eq (congrArg (·.activationEligibilityEpoch) view)
+          (congrArg (·.activationEpoch) view) (tail index old later found)
+    · exact edge ▸ tail
   all_goals
     exact pendingTail_of_validators
-      (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun⟩)) tail
+      (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩)) tail
 
 /-- A schedule without justification or registry updates transports the pending tail.
 
@@ -931,7 +946,7 @@ private theorem epochPrefix_kept {config : Config} {checks : SignatureChecks}
     · subst edge; exact ⟨rfl, rfl⟩
   all_goals first
     | rw [processRewardsAndPenalties_frame edge]; exact ⟨rfl, rfl⟩
-    | exact ⟨edge.validators_eq ⟨nofun, nofun, nofun⟩,
+    | exact ⟨edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩,
         (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.2⟩
 
 /-- Every stage after justification preserves the finalized checkpoint exactly. -/
@@ -1102,7 +1117,7 @@ theorem pendingTailRun_processBlock {config : Config} {checks : SignatureChecks}
     (ok : processBlock config checks engine s block = .ok t) : PendingTailRun count epoch s t := by
   have frame := frame_processBlock ok
   refine ⟨(runKept_processBlock ok).later, fun inv =>
-    ⟨frame.invariant inv, ?_,
+    ⟨frame.invariant inv fun pq => (inv.records pq).of_processBlock ok, ?_,
       fun _ _ tail => pendingTail_processBlock ok finite tail⟩⟩
   rw [frame.finalized]
   exact UInt64.le_refl _

@@ -478,7 +478,7 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
       settled.balances = consolidated.balances := by
     have edge := EpochStage.action_cases.mp paidOk
     have later := sameBalancesRegistryScores_between between
-    exact ⟨later.2.1.trans (edge.validators_eq ⟨nofun, nofun, nofun⟩),
+    exact ⟨later.2.1.trans (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩),
       later.1.trans (edge.balances_eq ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩)⟩
   have keptAll : ValidatorsKept reserved deposited :=
     registryKept.trans <|
@@ -1000,14 +1000,13 @@ private theorem withdrawals_floor {f : Fork} {s t : BeaconState preset f}
       rw [read, Option.some.injEq] at read'
       subst balance'
       simp only [withdrawnFrom_append, zeros.1, zeros.2, Nat.zero_add, Nat.add_zero] at sum
-      rcases kind with ⟨full, -⟩ | ⟨-, excess, amount⟩
+      rcases kind with ⟨full, -⟩ | ⟨-, cap, -, -, capped, excess, amount⟩
       · simp only [isFullyWithdrawableValidator, Bool.and_eq_true, decide_eq_true_eq] at full
         exact absurd full.1.2 (UInt64.not_le.mpr later)
-      · simp only [isPartiallyWithdrawableValidator, Bool.and_eq_true, beq_iff_eq,
-          decide_eq_true_eq] at excess
-        rw [amount, UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt excess.2)] at total
-        have above := UInt64.lt_iff_toNat_lt.mp excess.2
-        rw [← excess.1.2] at above total
+      · -- The sweep takes what lies above its cap, which is its effective balance.
+        rw [amount, UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt excess)] at total
+        have above := UInt64.lt_iff_toNat_lt.mp excess
+        rw [← capped] at above total
         omega
     · -- Otherwise only the queued partial withdrawals pay it.
       have zero : withdrawnFrom sweep v = 0 := withdrawnFrom_eq_zero fun w member same => by
@@ -2740,8 +2739,8 @@ theorem effectiveFall_le
     (tailS : Run config checks T y) (caps : CapOrder preset)
     (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    -- The withdrawability delays fit the upgrade to PQ.
-    (delays : config.UpgradeDelayFits)
+    -- From PQ, the withdrawability delays fit the upgrade to PQ.
+    (delays : .pq ≤ R.fork → config.UpgradeDelayFits)
     -- The hysteresis holds at `R`.
     --
     -- The registry at `y` is within its limit.
@@ -3079,7 +3078,7 @@ theorem effectiveFall_le
       rw [z'Epoch, zEpochR]; exact next
     have holdsZ : PendingConsolidationInvariant config z.state :=
       fun electra => Run.pendingConsolidation_invariant histZ genesis electra delayPos
-        fun _ => delays
+        fun pq => delays (by rw [← RT, ← ZT]; exact pq)
     obtain ⟨cached, justified, scored, rewarded, cachedOk, justifiedOk, scoredOk, rewardedOk,
       fallZ⟩ := crossing_fall edge withinZ nextZ bands holdsZ invZ.balancesMatch delayPos
         foundZ activeZ (clearZ valZ foundZ) capZ
