@@ -94,6 +94,7 @@ public import EthLib.Consensus.Proofs.Participation
 public import EthLib.Consensus.Proofs.PayloadTimeliness
 public import EthLib.Consensus.Proofs.PlausibleLiveness
 public import EthLib.Consensus.Proofs.PlausibleLivenessSteps
+public import EthLib.Consensus.Proofs.PqGroupCount
 public import EthLib.Consensus.Proofs.Preset
 public import EthLib.Consensus.Proofs.Proposers
 public import EthLib.Consensus.Proofs.RelayApi
@@ -196,6 +197,7 @@ public import EthLib.Consensus.Proofs.HonestAggregateSignatures
 public import EthLib.Consensus.Proofs.HonestAttestationList
 public import EthLib.Consensus.Proofs.HonestAttestations
 public import EthLib.Consensus.Proofs.HonestBlock
+public import EthLib.Consensus.Proofs.HonestBlockAttestations
 public import EthLib.Consensus.Proofs.HonestBlockDeposits
 public import EthLib.Consensus.Proofs.HonestBlockInput
 public import EthLib.Consensus.Proofs.HonestContributionSignatures
