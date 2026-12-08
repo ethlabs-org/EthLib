@@ -5437,6 +5437,7 @@ From Fulu that count is zero, as `expectedDepositCount_of_fusaka` shows, so the 
 So `stateTransition_of_computeNewStateRoot` shows that a block that carries the new state root passes the full transition, checks included, and that the state after it has that root.
 It assumes a signature that passes the block signature check.
 `computeOnChainAggregate_spec` shows that the on-chain aggregate joins the network aggregates sorted by their first committee, and `committeeBits_computeOnChainAggregate` that its committee bits mark exactly those committees.
+The on-chain aggregate joins BLS signatures, so these theorems hold from Electra up to PQ; from PQ the proposer collects single attestations with `computeBlockAttestations` instead.
 Its signature is never the point at infinity: at that point there is no aggregate, and the proposer includes none.
 `computeOnChainAggregate_eq_ok_none` shows that there is no aggregate only when the signatures, in that order, aggregate to that point.
 `getExecutionRequests_eq_ok_iff` shows that the requests read from a list are exactly the requests that give that list.
@@ -6177,6 +6178,7 @@ If the secret keys summed to zero, the aggregate key would be the point at infin
 From Electra a block holds at most 8 attestations on mainnet, so it carries one attestation over several committees, as EIP-7549 allows.
 The honest aggregate of a slot joins the honest attestation of each committee of the slot that has an honest member, as an honest proposer joins network aggregates.
 `honestSlotAggregate_exists_ok` shows that it is built when the committees of the slot have values and one of them has an honest member.
+It is built only before PQ (`lt_pq_of_honestSlotAggregate`), and its signature is read as the BLS aggregate.
 It assumes that the signatures of the honest members of each committee, and those of all the honest members of the slot, do not aggregate to the point at infinity.
 `aggregate_of_groups_ne_infinity` shows that the joined signature is then not that point either, since it is the aggregate of all those signatures.
 The preset must allow a committee in a slot, and before Gloas the committees of the slot must fit the bits of an attestation together.
