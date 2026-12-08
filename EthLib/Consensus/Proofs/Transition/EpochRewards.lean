@@ -653,6 +653,37 @@ theorem eligibleAtPosition_eq {index : ValidatorIndex} {validator : Validator}
       isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)]
     rfl
 
+/-- A validator eligible at its position is active in the previous epoch, or slashed and not yet
+withdrawable in the epoch that follows.
+
+From PQ an attesting validator is active, so this holds at every fork. -/
+theorem eligibleAtPosition_active_or_slashed {validator : Validator} {position : Nat}
+    (found : state.validators.data[position]? = some validator)
+    (eligible : eligibleAtPosition state validator position = true) :
+    isActiveValidator validator (getPreviousEpoch state) = true ∨
+      validator.slashed = true ∧
+        (getPreviousEpoch state).toNat + 1 < validator.withdrawableEpoch.toNat := by
+  by_cases pq : Fork.pq ≤ fork
+  · simp only [eligibleAtPosition, pq, ↓reduceIte, Bool.or_eq_true, Bool.and_eq_true,
+      decide_eq_true_eq] at eligible
+    rcases eligible with marked | slashed
+    · -- The mark names an index that attests, and its record reads this validator.
+      have inside : position < state.validators.data.size :=
+        (Array.getElem?_eq_some_iff.mp found).1
+      rw [Array.getD_eq_getD_getElem?, getElem?_markIndices] at marked
+      simp only [inside, ↓reduceIte, Option.getD_some, List.any_eq_true, beq_iff_eq] at marked
+      obtain ⟨index, member, same⟩ := marked
+      obtain ⟨_, held, _, read, active, -⟩ :=
+        (isAttestingValidator_eq_true_iff pq).mp ((mem_getActiveValidatorIndices_pq pq).mp member)
+      rw [same, found, Option.some.injEq] at read
+      subst read
+      exact .inl active
+    · exact .inr slashed
+  · have eligible' := eligible
+    rw [eligibleAtPosition_of_lt (Nat.lt_of_not_le pq), isEligibleValidator_getPreviousEpoch]
+      at eligible'
+    simpa [isActiveValidatorAtFork] using eligible'
+
 /-- Take the eligible indices of a state, computed without an error.
 
 A position is among them exactly when it holds an eligible validator.
