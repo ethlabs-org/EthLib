@@ -2546,6 +2546,15 @@ Not yet released.
 
 ### Changes that break callers
 
+- In Lean, from PQ the attester slashing topic runs its cheaper checks before either STARK check, as consensus-specs `pq` [3082abda1](https://github.com/ethereum/consensus-specs/commit/3082abda19d95bf7bc96c0997baa0828bac2522a) ([#5966](https://github.com/ethereum/consensus-specs/pull/5966)) specifies ([#5755](https://github.com/ethereum/EthLib/issues/5755)).
+  In `validateAttesterSlashing` (`Consensus/Gossip/Operations.lean`), after the range of the first attestation come the range of the second, the indices of each attestation, the slashable validator, then the proof of each attestation.
+  The new `checkAttestingIndices` rejects an attestation with no index, with more than `maxAttesters` indices, or with indices that are not sorted and unique, each with its own reason.
+  A failed proof rejects with `invalid indexed attestation 1 stark` or `invalid indexed attestation 2 stark`.
+  Each message gets the outcome of the inherited order, and only the reason of a rejection can differ (`validateAttesterSlashingCheapFirst_withoutReason`).
+  No released vector covers the rule yet.
+  `validateAttesterSlashing_eq` (`Consensus/Proofs/Gossip/Operations.lean`) takes `before : fork < .pq`; from PQ, use the new `validateAttesterSlashing_eq_of_pq`.
+  The new `checkAttestingIndices_eq_accept_iff` states that the checks of the indices pass exactly when `indicesWellShaped` holds, at every fork.
+
 - In Lean, `gloasBlockBalanceReplay_result` (`Consensus/Proofs/DirectSafety/IntervalFunding.lean`) drops its premise that the fork is before PQ ([#5627](https://github.com/ethereum/EthLib/issues/5627)).
   From PQ a block that the transition accepts also replays to the state after it: its proof changes no state, and no sync aggregate follows.
   Callers drop the `beforePq` argument.
