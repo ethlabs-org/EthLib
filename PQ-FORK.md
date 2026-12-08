@@ -931,8 +931,9 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
 - `ActivationExitOrder`: `Kept.order`, `gap`, `activated` and `delay`, and `Run.activationExitOrder`, `Run.exit_activation_gap`, `Run.exit_activated`, `Run.exit_withdrawable_delay`, `Run.withdrawable_eq_exit_delay` and `Run.exitWithdrawableOrder`.
   Control: `activationExitOrder_obstruction` (workbench `a3dba80a6`): validator 0 goes from `FAR`/`FAR`/`FAR` to exit 11, withdrawable 11 at epoch 10.
 - At the upgrade, a non-signer whose exit stays below `E` can have its withdrawable epoch lowered to `E + UD`.
-  Its `delay` then needs `MIN_VALIDATOR_WITHDRAWABILITY_DELAY ≤ UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY + 1`, the bundle `Config.UpgradeDelayFits`, proved for mainnet and minimal (2^8 ≤ 2^14 + 1).
-  Only the statements that read `delay` take it.
+  Its `delay` then needs `MIN_VALIDATOR_WITHDRAWABILITY_DELAY ≤ UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY + 1`.
+  The bundle `Config.UpgradeDelayFits` states `MIN_VALIDATOR_WITHDRAWABILITY_DELAY ≤ UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` and `0 < UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY`, proved for mainnet and minimal (2^8 ≤ 2^14).
+  The statements that read `delay` and the chain theorems that cross the upgrade take it as a parameter hypothesis, as `Config.CommitteeWindowsFit` is taken.
   Control: `upgrade_delay_escape` with `E = 9`, `UD = 1`, `D = 5`: exit 8 keeps, withdrawable goes from 13 to 10.
 - `Kept.eligible` and `Run.eligibility_le_finalized` become `eligibility ≤ finalized ∨ (.pq ≤ fork ∧ PqScheduled v)`.
   `PqScheduled` holds for a replaced signer, whose eligibility marks the handover, and for an entrant scheduled through churn, whose activation is at least its eligibility plus `MAX_SEED_LOOKAHEAD`.
@@ -994,6 +995,18 @@ These follow the executed spec and are unchanged before PQ.
 `processParentExecutionPayload_step_of` takes one more per-request premise, `exit`, for `processVoluntaryExitRequest`, beside `withdrawal` and `consolidation`.
 Before PQ it is vacuous; at PQ it is the step the payload runs, discharged by `frame_processVoluntaryExitRequest` and `sameSizes_processVoluntaryExitRequest`.
 Preregistrations write only the preregistration list, so they pass through the existing frame premise.
+
+### Registrations and deposit keys at PQ
+
+At PQ, `removeValidatorPqRegistration` leaves the list unchanged, so an exiting registered validator keeps its registration.
+So `RegisteredValidatorsEligible` (registered implies unexited and compounding) is carried only before PQ: `Run.registeredEligible` and its step lemmas take `fork < .pq`.
+`ChainHolds` and `RunHolds` gain the field `registrations : ∀ heze, fork < .pq → RegisteredValidatorsEligible state heze`, which the Heze to PQ upgrade reads.
+At PQ, a pending deposit with an XMSS key creates a validator without a BLS signature check.
+So `DepositsWitnessed.keys` concludes a valid BLS deposit signature or, at PQ, an XMSS key; `Run.depositsWitnessed_of_before` keeps the old statement.
+Both changes need operation-level controls before they land.
+`PinDrift.Internal.charge_activated` takes `y.fork < .pq`, because a reserve exit assigns an exit to a validator with activation `FAR`; its readers end before Gloas.
+`cappedNotLowered_processBlock` and `voterSteps_kept` read the cap `min W effectiveBalance`, because the PQ sweep may cap at the effective balance; their `_of_lt_pq` forms keep the old text.
+`ChainReaches` is unchanged; the chain theorems take one premise over every reached state for the PQ epoch inputs ([rulings](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507939159), [deposits](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507948904)).
 
 ### Signers within the active balance at PQ
 
