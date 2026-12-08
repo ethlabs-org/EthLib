@@ -348,48 +348,128 @@ private theorem foldlM_addFlagDelta_reward_of_not_mem
     rw [foldlM_addFlagDelta_reward_of_not_mem absent.2 computed]
     exact addFlagDelta_reward first (.inr fun same => absent.1 (UInt64.toNat_inj.mp same))
 
-/-- The eligible indices are the positions of the validators that pass the eligibility check. -/
+/-- Whether `getEligibleValidatorIndices` keeps the validator at a position of the registry.
+
+Before PQ, it keeps the validator when `isEligibleValidator` decides so for the previous epoch.
+
+From PQ, it keeps the validator when the validator attests in the previous epoch.
+
+It also keeps a slashed validator that is not yet withdrawable in the epoch that follows. -/
+def eligibleAtPosition (state : BeaconState preset fork) (validator : Validator)
+    (position : Nat) : Bool :=
+  if .pq ≤ fork then
+    (markIndices state.validators.data.size
+        (getActiveValidatorIndices state (getPreviousEpoch state))).getD position false ||
+      (validator.slashed &&
+        decide ((getPreviousEpoch state).toNat + 1 < validator.withdrawableEpoch.toNat))
+  else
+    match isEligibleValidator fork (getPreviousEpoch state) validator with
+    | .ok passes => passes
+    | .error _ => false
+
+/-- Before PQ, a position is eligible when `isEligibleValidator` decides so. -/
+theorem eligibleAtPosition_of_lt (before : fork < .pq) (state : BeaconState preset fork)
+    (validator : Validator) (position : Nat) :
+    eligibleAtPosition state validator position =
+      match isEligibleValidator fork (getPreviousEpoch state) validator with
+      | .ok passes => passes
+      | .error _ => false := by
+  unfold eligibleAtPosition
+  simp only [show ¬Fork.pq ≤ fork from Nat.not_le_of_lt before, ↓reduceIte]
+
+/-- Each step of the computation keeps a position exactly when it is eligible, and then the
+position fits 64 bits. -/
+private theorem getEligibleValidatorIndices_steps {eligible : List ValidatorIndex}
+    (computed : getEligibleValidatorIndices state = .ok eligible) :
+    ∃ step : Validator × Nat → Except TransitionError (Option ValidatorIndex),
+      state.validators.data.toList.zipIdx.filterMapM step = .ok eligible ∧
+      ∀ entry image, step entry = .ok image →
+        image = (if eligibleAtPosition state entry.1 entry.2 then some entry.2.toUInt64
+          else none) ∧ (eligibleAtPosition state entry.1 entry.2 = true → entry.2 < 2 ^ 64) := by
+  unfold getEligibleValidatorIndices at computed
+  -- A kept position converts, so it is below `2^64` and is its own index.
+  have keep {position : Nat} {image : Option ValidatorIndex}
+      (rest : (do return some (← liftAccessor (liftArith (ofNatChecked position))) :
+        Except TransitionError (Option ValidatorIndex)) = .ok image) :
+      image = some position.toUInt64 ∧ position < 2 ^ 64 := by
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+    obtain ⟨index, converted, rfl⟩ := rest
+    obtain ⟨small, same⟩ :=
+      ofNatChecked_ok_iff.mp (mapError_ok_iff.mp (liftAccessor_ok.mp converted))
+    exact ⟨by rw [← same, Nat.toUInt64_eq, UInt64.ofNat_toNat], small⟩
+  split at computed
+  · rename_i pq
+    refine ⟨_, computed, fun ⟨validator, position⟩ image step => ?_⟩
+    dsimp only at step ⊢
+    -- The previous epoch is at most `2^64 - 2`, so one past it does not overflow.
+    have previous := getPreviousEpoch_toNat state
+    have below := (getCurrentEpoch state).toNat_lt
+    have sum : (getPreviousEpoch state).toNat + (1 : UInt64).toNat < 2 ^ 64 := by
+      simp only [UInt64.toNat_one]; omega
+    simp only [eligibleAtPosition, pq, ↓reduceIte]
+    split at step
+    · rename_i marked
+      simp only [pure_bind, ↓reduceIte] at step
+      obtain ⟨rfl, small⟩ := keep step
+      simp [marked, small]
+    · rename_i unmarked
+      simp only [Bool.not_eq_true] at unmarked
+      split at step
+      · rename_i slashed
+        obtain ⟨next, added, step⟩ := bind_ok_iff.mp step
+        simp only [liftArith, addChecked_of_lt sum, liftAccessor, Except.mapError,
+          Except.ok.injEq] at added
+        subst added
+        have bound : getPreviousEpoch state + 1 < validator.withdrawableEpoch ↔
+            (getPreviousEpoch state).toNat + 1 < validator.withdrawableEpoch.toNat := by
+          rw [UInt64.lt_iff_toNat_lt, toNat_add_of_lt sum, UInt64.toNat_one]
+        simp only [pure_bind] at step
+        simp only [unmarked, slashed, Bool.false_or, Bool.true_and, ← bound]
+        split at step
+        · rename_i passes
+          obtain ⟨rfl, small⟩ := keep step
+          simp [passes, small]
+        · rename_i fails
+          simp only [pure, Except.pure, Except.ok.injEq] at step
+          simp [fails, ← step]
+      · rename_i unslashed
+        obtain ⟨_, chosen, step⟩ := bind_ok_iff.mp step
+        cases chosen
+        simp only [Bool.false_eq_true, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at step
+        simp [unmarked, unslashed, ← step]
+  · rename_i early
+    refine ⟨_, computed, fun ⟨validator, position⟩ image step => ?_⟩
+    dsimp only at step ⊢
+    rw [eligibleAtPosition_of_lt (Nat.lt_of_not_le early)]
+    obtain ⟨decided, tested, step⟩ := bind_ok_iff.mp step
+    rw [tested]
+    cases decided with
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at step ⊢
+      exact ⟨step.symm, False.elim⟩
+    | true =>
+      simp only [↓reduceIte] at step ⊢
+      obtain ⟨rfl, small⟩ := keep step
+      exact ⟨rfl, fun _ => small⟩
+
+/-- The eligible indices are the positions of the validators that are eligible. -/
 theorem getEligibleValidatorIndices_eq {eligible : List ValidatorIndex}
     (computed : getEligibleValidatorIndices state = .ok eligible) :
     eligible = state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
-      if (match isEligibleValidator fork (getPreviousEpoch state) validator with
-        | .ok passes => passes
-        | .error _ => false) then some index.toUInt64 else none := by
-  unfold getEligibleValidatorIndices at computed
-  refine eq_filterMap_of_filterMapM_ok (fun ⟨validator, position⟩ _ image step => ?_) computed
-  dsimp only at step ⊢
-  rw [bind_ok_iff] at step
-  obtain ⟨eligibility, tested, step⟩ := step
-  rw [tested]
-  cases eligibility with
-  | false =>
-    simp only [Bool.false_eq_true, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at step ⊢
-    exact step
-  | true =>
-    simp only [↓reduceIte, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step ⊢
-    obtain ⟨index, converted, rfl⟩ := step
-    -- A position that converts is below `2^64`, so it is its own index.
-    obtain ⟨_, same⟩ := ofNatChecked_ok_iff.mp (mapError_ok_iff.mp (liftAccessor_ok.mp converted))
-    rw [← same, Nat.toUInt64_eq, UInt64.ofNat_toNat]
+      if eligibleAtPosition state validator index then some index.toUInt64 else none := by
+  obtain ⟨_, run, steps⟩ := getEligibleValidatorIndices_steps computed
+  exact eq_filterMap_of_filterMapM_ok (fun entry _ image step => (steps entry image step).1.symm)
+    run
 
 /-- A successful computation leaves each eligible position below `2^64`. -/
 theorem getEligibleValidatorIndices_fits {eligible : List ValidatorIndex}
     (computed : getEligibleValidatorIndices state = .ok eligible) :
     ∀ entry ∈ state.validators.data.toList.zipIdx,
-      (match isEligibleValidator fork (getPreviousEpoch state) entry.1 with
-        | .ok passes => passes
-        | .error _ => false) = true → entry.2 < 2 ^ 64 := by
-  rintro ⟨validator, position⟩ member eligible
-  unfold getEligibleValidatorIndices at computed
-  obtain ⟨_, step⟩ := filterMapM_ok_of_mem computed _ member
-  dsimp only at step eligible
-  rw [bind_ok_iff] at step
-  obtain ⟨decided, tested, step⟩ := step
-  rw [tested] at eligible
-  subst eligible
-  simp only [↓reduceIte, bind_ok_iff] at step
-  obtain ⟨index, converted, -⟩ := step
-  exact (ofNatChecked_ok_iff.mp (mapError_ok_iff.mp (liftAccessor_ok.mp converted))).1
+      eligibleAtPosition state entry.1 entry.2 = true → entry.2 < 2 ^ 64 := by
+  intro entry member passes
+  obtain ⟨_, run, steps⟩ := getEligibleValidatorIndices_steps computed
+  obtain ⟨image, step⟩ := filterMapM_ok_of_mem run entry member
+  exact (steps entry image step).2 passes
 
 /-- The eligible indices increase strictly. -/
 theorem getEligibleValidatorIndices_sorted {eligible : List ValidatorIndex}
@@ -397,10 +477,18 @@ theorem getEligibleValidatorIndices_sorted {eligible : List ValidatorIndex}
     eligible.Pairwise (· < ·) := by
   have fits := getEligibleValidatorIndices_fits computed
   rw [getEligibleValidatorIndices_eq computed]
-  exact validatorPositions_sorted_of_fits (fun validator =>
-    match isEligibleValidator fork (getPreviousEpoch state) validator with
-    | .ok passes => passes
-    | .error _ => false) fits
+  have base : state.validators.data.toList.zipIdx.Pairwise (fun a b => a.2 < b.2) := by
+    have := List.pairwise_lt_range' (s := 0) (n := state.validators.data.toList.length)
+    rw [← List.zipIdx_map_snd 0] at this
+    exact List.pairwise_map.mp this
+  refine List.Pairwise.filterMap _ ?_ (List.Pairwise.and_mem.mp base)
+  rintro ⟨v, i⟩ ⟨w, j⟩ ⟨mi, mj, lt⟩ a ha b hb
+  simp only [Option.ite_none_right_eq_some, Option.some.injEq] at ha hb
+  obtain ⟨vi, rfl⟩ := ha
+  obtain ⟨wj, rfl⟩ := hb
+  rw [UInt64.lt_iff_toNat_lt, Nat.toUInt64_eq, Nat.toUInt64_eq,
+    UInt64.toNat_ofNat_of_lt' (fits _ mi vi), UInt64.toNat_ofNat_of_lt' (fits _ mj wj)]
+  exact lt
 
 /-- The eligibility of a validator for an epoch is decided unless the computation overflows.
 
@@ -416,8 +504,8 @@ private theorem isEligibleValidator_eq_ok_iff_atFork {epoch : Epoch} {validator 
           epoch.toNat + 1 < 2 ^ 64) ∧
         decided = (isActiveValidatorAtFork fork validator epoch || (validator.slashed &&
           decide (epoch.toNat + 1 < validator.withdrawableEpoch.toNat))) := by
-  unfold isEligibleValidator
-  by_cases active : isActiveValidatorAtFork fork validator epoch = true
+  unfold isEligibleValidator isActiveValidatorAtFork
+  by_cases active : isActiveValidator validator epoch = true
   · simp only [active, ↓reduceIte, pure, Except.pure, Except.ok.injEq, Bool.true_or, true_or,
       true_and]
     exact eq_comm
@@ -469,7 +557,7 @@ theorem isEligibleValidator_eq_ok_iff {epoch : Epoch} {validator : Validator} {d
       validator.slashed = false ∨ epoch.toNat + 1 < 2 ^ 64) := by
     constructor
     · rintro (active | rest)
-      · exact .inl (isActiveValidator_of_atFork active)
+      · exact .inl (active)
       · exact .inr rest
     · rintro (active | rest)
       · exact .inr (.inr (succ_lt_of_isActiveValidator active))
@@ -487,8 +575,8 @@ private theorem isEligibleValidator_eq_error_iff_atFork {epoch : Epoch} {validat
       isActiveValidatorAtFork fork validator epoch = false ∧ validator.slashed = true ∧
         epoch.toNat = 2 ^ 64 - 1 ∧ error = .accessor (.arith .overflow) := by
   have below := epoch.toNat_lt
-  unfold isEligibleValidator
-  by_cases active : isActiveValidatorAtFork fork validator epoch = true
+  unfold isEligibleValidator isActiveValidatorAtFork
+  by_cases active : isActiveValidator validator epoch = true
   · simp [active, pure, Except.pure]
   by_cases slashed : validator.slashed = true
   · by_cases small : epoch.toNat + 1 < 2 ^ 64
@@ -521,8 +609,7 @@ theorem isEligibleValidator_eq_error_iff {epoch : Epoch} {validator : Validator}
     omega
   · rintro ⟨inactive, slashed, top, rfl⟩
     refine ⟨Bool.eq_false_iff.mpr fun active => ?_, slashed, top, rfl⟩
-    rw [isActiveValidator_of_atFork active] at inactive
-    exact Bool.noConfusion inactive
+    simp [isActiveValidatorAtFork, inactive] at active
 
 /-- In the previous epoch of a state, the eligibility of a validator is decided without an error.
 
@@ -539,47 +626,81 @@ theorem isEligibleValidator_getPreviousEpoch (validator : Validator) :
   have below := (getCurrentEpoch state).toNat_lt
   exact isEligibleValidator_eq_ok_iff.mpr ⟨.inr (.inr (by omega)), rfl⟩
 
+/-- At a position of the registry, eligibility is attesting in the previous epoch, or a slashing
+not yet withdrawable in the epoch that follows. -/
+theorem eligibleAtPosition_eq {index : ValidatorIndex} {validator : Validator}
+    (found : state.validators.data[index.toNat]? = some validator) :
+    eligibleAtPosition state validator index.toNat =
+      (isAttestingAtFork state index validator (getPreviousEpoch state) || (validator.slashed &&
+        decide ((getPreviousEpoch state).toNat + 1 < validator.withdrawableEpoch.toNat))) := by
+  by_cases pq : Fork.pq ≤ fork
+  · have inside : index.toNat < state.validators.data.size :=
+      (Array.getElem?_eq_some_iff.mp found).1
+    -- The mark at the position is set exactly when the index is among the attesting ones.
+    have marked : (markIndices state.validators.data.size
+        (getActiveValidatorIndices state (getPreviousEpoch state))).getD index.toNat false =
+        isAttestingValidator state pq index (getPreviousEpoch state) := by
+      rw [Array.getD_eq_getD_getElem?, getElem?_markIndices]
+      simp only [inside, ↓reduceIte, Option.getD_some]
+      apply Bool.eq_iff_iff.mpr
+      rw [← mem_getActiveValidatorIndices_pq pq, List.any_eq_true]
+      constructor
+      · rintro ⟨other, member, same⟩
+        rwa [UInt64.toNat_inj.mp (beq_iff_eq.mp same)] at member
+      · exact fun member => ⟨index, member, beq_self_eq_true _⟩
+    simp only [eligibleAtPosition, pq, ↓reduceIte, marked, isAttestingAtFork, ↓reduceDIte]
+  · rw [eligibleAtPosition_of_lt (Nat.lt_of_not_le pq), isEligibleValidator_getPreviousEpoch,
+      isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)]
+    rfl
+
 /-- Take the eligible indices of a state, computed without an error.
 
 A position is among them exactly when it holds an eligible validator.
 
-The validator is eligible when it is active in the previous epoch.
+The validator is eligible when it attests in the previous epoch: before PQ when it is active, from
+PQ when its record attests.
 
 It is also eligible when it is slashed and not yet withdrawable in the epoch that follows. -/
 theorem mem_getEligibleValidatorIndices_iff {eligible : List ValidatorIndex}
     (computed : getEligibleValidatorIndices state = .ok eligible) {index : ValidatorIndex} :
     index ∈ eligible ↔ ∃ validator, state.validators.data[index.toNat]? = some validator ∧
-      (isActiveValidatorAtFork fork validator (getPreviousEpoch state) = true ∨
+      (isAttestingAtFork state index validator (getPreviousEpoch state) = true ∨
         validator.slashed = true ∧
           (getPreviousEpoch state).toNat + 1 < validator.withdrawableEpoch.toNat) := by
   have fits := getEligibleValidatorIndices_fits computed
   rw [getEligibleValidatorIndices_eq computed, List.mem_filterMap]
-  simp only [isEligibleValidator_getPreviousEpoch] at fits ⊢
   constructor
   · rintro ⟨⟨validator, position⟩, member, image⟩
     obtain ⟨passes, picked⟩ := Option.ite_none_right_eq_some.mp image
     have small := fits _ member passes
     obtain rfl := Option.some.inj picked
     rw [List.mem_zipIdx_iff_getElem?] at member
-    refine ⟨validator, ?_, ?_⟩
-    · rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' small]
-      simpa using member
-    · simpa using passes
+    have same : position.toUInt64.toNat = position := by
+      rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' small]
+    have found : state.validators.data[position.toUInt64.toNat]? = some validator := by
+      rw [same]; simpa using member
+    refine ⟨validator, found, ?_⟩
+    have passes' := passes
+    rw [← same, eligibleAtPosition_eq found] at passes'
+    simpa using passes'
   · rintro ⟨validator, found, passes⟩
     refine ⟨(validator, index.toNat), ?_, ?_⟩
     · rw [List.mem_zipIdx_iff_getElem?]
       simpa using found
-    · rcases passes with active | ⟨slashed, late⟩
+    · dsimp only
+      rw [eligibleAtPosition_eq found]
+      rcases passes with active | ⟨slashed, late⟩
       · simp [active]
       · simp [slashed, late]
 
-/-- Each validator active in the previous epoch is eligible for the rewards of that epoch. -/
-theorem mem_getEligibleValidatorIndices_of_active {eligible : List ValidatorIndex}
+/-- Each validator that attests in the previous epoch is eligible for the rewards of that epoch:
+before PQ when it is active, from PQ when its record attests. -/
+theorem mem_getEligibleValidatorIndices_of_attesting {eligible : List ValidatorIndex}
     (computed : getEligibleValidatorIndices state = .ok eligible) {index : ValidatorIndex}
     {validator : Validator} (found : state.validators.data[index.toNat]? = some validator)
-    (active : isActiveValidatorAtFork fork validator (getPreviousEpoch state) = true) :
+    (attesting : isAttestingAtFork state index validator (getPreviousEpoch state) = true) :
     index ∈ eligible :=
-  (mem_getEligibleValidatorIndices_iff computed).mpr ⟨validator, found, .inl active⟩
+  (mem_getEligibleValidatorIndices_iff computed).mpr ⟨validator, found, .inl attesting⟩
 
 /-- From Altair, take a validator active and unslashed in the previous epoch that set a flag in it.
 
@@ -621,7 +742,7 @@ theorem getFlagIndexDeltas_reward {altair : .altair ≤ fork}
   have inside : index.toNat < state.validators.data.size := (Array.getElem?_eq_some_iff.mp read).1
   have sorted := getEligibleValidatorIndices_sorted listed
   obtain ⟨first, last, rfl⟩ :=
-    List.append_of_mem (mem_getEligibleValidatorIndices_of_active listed read
+    List.append_of_mem (mem_getEligibleValidatorIndices_of_attesting listed read
       isActive)
   rw [List.pairwise_append, List.pairwise_cons] at sorted
   have notFirst : index ∉ first :=
