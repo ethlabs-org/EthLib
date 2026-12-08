@@ -374,13 +374,9 @@ private theorem FlagsKept.operationsInput {f : Fork} {s input : BeaconState pres
       (fun one two => one.trans two) FlagsKept.keep
       (flagsLaws.processWithdrawals FlagsKept.keep) executed)
     (fun revealed => ?_) (fun _ voted => ?_)
-  · -- From PQ, an exit request starts a reserve exit or an ordinary exit.
-    rcases processVoluntaryExitRequest_cases exited with rfl | ⟨_, reserved⟩ | ⟨_, exiting⟩
+  · -- From PQ, an exit request keeps the state or starts an ordinary exit.
+    rcases processVoluntaryExitRequest_cases exited with rfl | ⟨_, exiting⟩
     · exact fun _ => rfl
-    · obtain ⟨old, _, found, _, set⟩ := PqDeposits.initiateReserveExit_success reserved
-      rw [getValidator_eq_getValidatorAt] at found
-      rw [setValidator_eq_setValidatorAt] at set
-      exact fun i => by rw [slashedFlagAt_setValidatorAt found set rfl]
     · exact fun i => by rw [slashedFlagAt_initiateValidatorExit exiting]
   · obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed
     exact FlagsKept.of_validators

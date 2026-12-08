@@ -389,6 +389,7 @@ theorem activeNewlySlashed_unwithdrawn (h : Setting config checks g split fin pu
   --
   -- A retired key stays unslashed on C's run.
   · have kept := Run.registryKept ((rf.append rs).invariant h.genesis.invariant) tailR
+      (Nat.lt_trans h.early (by decide))
     obtain ⟨-, moved⟩ := kept.withdrawable i s w foundS foundP unset
     have same := congrArg UInt64.toNat (moved.resolve_left (by simp [cleanP]))
     have ordered := UInt64.le_iff_toNat_le.mp
