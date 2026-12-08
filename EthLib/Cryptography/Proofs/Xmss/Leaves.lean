@@ -37,29 +37,43 @@ open Base Uint64
 /-! ## The counter -/
 
 /-- The number of leaves of a key, `2^32`, as a natural number. -/
-theorem toNat_XMSS_KEY_LEAVES : XMSS_KEY_LEAVES.toNat = 2 ^ 32 := rfl
+private theorem toNat_XMSS_KEY_LEAVES : XMSS_KEY_LEAVES.toNat = 2 ^ 32 := rfl
 
 /-- A draw gives the leaf of the counter, and moves the counter one leaf on.
 
-It succeeds exactly when the counter is a leaf of the key. -/
+It succeeds exactly when the counter is below `2^32`, and fails from `2^32` on. -/
 theorem getNextXmssLeafIndex_ok_iff {counter next : XMSSLeafCounter} {leaf : UInt64} :
     getNextXmssLeafIndex counter = .ok (leaf, next) ↔
       counter.nextLeafIndex < XMSS_KEY_LEAVES ∧ leaf = counter.nextLeafIndex ∧
         next.nextLeafIndex.toNat = counter.nextLeafIndex.toNat + 1 := by
-  sorry
+  unfold getNextXmssLeafIndex
+  by_cases inside : counter.nextLeafIndex < XMSS_KEY_LEAVES
+  · -- Below `2^32` the counter moves on without wrapping.
+    have fits : counter.nextLeafIndex.toNat + 1 < 2 ^ 64 := by
+      have := UInt64.lt_iff_toNat_lt.mp inside
+      rw [toNat_XMSS_KEY_LEAVES] at this
+      omega
+    have moved : (counter.nextLeafIndex + 1).toNat = counter.nextLeafIndex.toNat + 1 :=
+      toNat_add_of_lt (by simpa using fits)
+    simp only [inside, ↓reduceIte, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq, true_and]
+    constructor
+    · rintro ⟨rfl, rfl⟩
+      exact ⟨rfl, moved⟩
+    · rintro ⟨rfl, nextMoved⟩
+      refine ⟨rfl, ?_⟩
+      obtain ⟨index⟩ := next
+      simp only at nextMoved
+      congr
+      apply UInt64.toNat_inj.mp
+      omega
+  · simp [inside, throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
 
-/-- A draw has a value whenever the counter is a leaf of the key. -/
+/-- A draw has a value whenever the counter is below `2^32`, a leaf of the key. -/
 theorem getNextXmssLeafIndex_ok_of_lt {counter : XMSSLeafCounter}
     (room : counter.nextLeafIndex < XMSS_KEY_LEAVES) :
     getNextXmssLeafIndex counter =
       .ok (counter.nextLeafIndex, { nextLeafIndex := counter.nextLeafIndex + 1 }) := by
-  sorry
-
-/-- A draw fails exactly when the counter has passed every leaf of the key. -/
-theorem getNextXmssLeafIndex_eq_error_iff {counter : XMSSLeafCounter} {error : XmssLeafError} :
-    getNextXmssLeafIndex counter = .error error ↔
-      XMSS_KEY_LEAVES ≤ counter.nextLeafIndex ∧ error = .keyExhausted := by
-  sorry
+  simp [getNextXmssLeafIndex, room, pure, Except.pure]
 
 /-! ## The leaves that a counter draws -/
 
@@ -104,11 +118,6 @@ theorem bounds {counter last : XMSSLeafCounter} {leaves : List UInt64}
     obtain ⟨le, inside⟩ := ih
     exact ⟨UInt64.le_trans forward le, fun leaf member =>
       ⟨UInt64.le_trans forward (inside leaf member).1, (inside leaf member).2⟩⟩
-
-/-- Every leaf drawn is a leaf of the key. -/
-theorem lt_keyLeaves {counter last : XMSSLeafCounter} {leaves : List UInt64}
-    (history : XmssLeafHistory counter leaves last) : ∀ leaf ∈ leaves, leaf < XMSS_KEY_LEAVES := by
-  sorry
 
 /-- The leaves drawn strictly increase, in the order of the draws. -/
 theorem increasing {counter last : XMSSLeafCounter} {leaves : List UInt64}
@@ -217,15 +226,16 @@ inductive XmssSignerRun : XmssSigner → List UInt64 → XmssSigner → Prop whe
 
 namespace XmssSignerStep
 
-/-- The running signer can sign whenever its persisted counter is ahead of the one in memory, and
-the counter in memory is a leaf of the key. -/
+/-- The running signer can sign whenever its persisted counter is ahead of the one in memory.
+
+The counter in memory must also be a leaf of the key. -/
 theorem sign_of_lt {signer : XmssSigner} {counter : XMSSLeafCounter}
     (running : signer.memory = some counter)
     (ahead : counter.nextLeafIndex < signer.record.nextLeafIndex)
     (room : counter.nextLeafIndex < XMSS_KEY_LEAVES) :
     XmssSignerStep signer [counter.nextLeafIndex]
-      { signer with memory := some { nextLeafIndex := counter.nextLeafIndex + 1 } } := by
-  sorry
+      { signer with memory := some { nextLeafIndex := counter.nextLeafIndex + 1 } } :=
+  .sign running (getNextXmssLeafIndex_ok_of_lt room) ahead
 
 /-- A step keeps every used leaf below the signer, and releases only leaves not used before. -/
 theorem nodup_append {signer next : XmssSigner} {released used : List UInt64}

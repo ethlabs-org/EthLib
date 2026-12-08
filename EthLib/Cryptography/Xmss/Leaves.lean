@@ -28,7 +28,7 @@ structure XMSSLeafCounter where
 
 [leanXMSS][xmss] signs at a leaf index `i < 2^32`, with the one-time key `i`.
 
-[xmss]: https://github.com/leanEthereum/leanVM/blob/7784c66c30b7dd8e06423058190a7cb4f73511ef/formal/Statement/LeanXmss.lean -/
+[xmss]: https://github.com/leanEthereum/leanVM/blob/7784c66c30b7dd8e06423058190a7cb4f73511ef/formal/Statement/LeanXmss.lean#L23-L24 -/
 def XMSS_KEY_LEAVES : UInt64 := 2 ^ 32
 
 /-- Why the next leaf of a leanXMSS key cannot be drawn. -/
@@ -41,12 +41,12 @@ inductive XmssLeafError where
 
 It is one way to choose leaves: a signer must never sign two messages at one leaf.
 
-The counter stops at the last leaf of the key. -/
+The draw fails once the counter reaches `2^32`, past the last leaf of the key. -/
 def getNextXmssLeafIndex (counter : XMSSLeafCounter) :
     Except XmssLeafError (UInt64 × XMSSLeafCounter) := do
   -- The counter `n` is a leaf of the key: `n < 2^32`.
   unless counter.nextLeafIndex < XMSS_KEY_LEAVES do throw .keyExhausted
-  -- The leaf is `n`, and the counter moves to `n + 1`, which stays below `2^64`.
+  -- The leaf is `n`, and the counter moves to `n + 1`, at most `2^32`.
   return (counter.nextLeafIndex, { nextLeafIndex := counter.nextLeafIndex + 1 })
 
 end EthLib.Cryptography.Xmss

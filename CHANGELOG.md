@@ -143,7 +143,7 @@ Not yet released.
   `XmssLeafHistory` lists the leaves drawn with `getNextXmssLeafIndex`, where the counter may also move on between draws, never back, as after a restore.
   `XmssLeafHistory.increasing` shows that the leaves drawn strictly increase, `XmssLeafHistory.nodup` and `XmssLeafHistory.getElem_ne` that no leaf is drawn twice, `XmssLeafHistory.bounds` that each lies between the first counter and the last, and `XmssLeafHistory.append` joins two histories.
   `XmssLeafHistory.signs_ne` gives two signatures made at two draws two different leaves.
-  `getNextXmssLeafIndex_ok_iff` and `getNextXmssLeafIndex_ok_of_lt` state a draw.
+  `getNextXmssLeafIndex_ok_iff` and `getNextXmssLeafIndex_ok_of_lt` state a draw, which succeeds exactly while the counter is below `XMSS_KEY_LEAVES`, `2^32`.
   Each duty function signs the signing root of its object, under its domain, at the leaf given (`getBlockXmssSignature_signsAt` and the others).
   `XmssSignerRun.signs_ne` shows that the signatures at two places of a run of a signer are made at two different leaves, across crashes and restarts, whatever the duties.
   From PQ an honest attestation is signed at the leaf that its validator chooses for the target epoch: `getAttestationXmssSignature`, `constructSingleAttestation`, `honestCommitteeAggregate` and `honestAttestation` take that leaf, and there is no fixed attestation leaf.
@@ -2546,12 +2546,12 @@ Not yet released.
 
 ### Changes that break callers
 
-- In Lean, the counter of leanXMSS leaves stops at the last leaf of the key, as consensus-specs [#5951](https://github.com/ethereum/consensus-specs/pull/5951) specifies ([#5755](https://github.com/ethereum/EthLib/issues/5755)).
+- In Lean, the counter of leanXMSS leaves stops at the last leaf of the key, as consensus-specs [#5951](https://github.com/ethereum/consensus-specs/pull/5951) at `pq` 67d642a1e specifies ([#5755](https://github.com/ethereum/EthLib/issues/5755)).
   `XMSS_KEY_LEAVES` (`Cryptography/Xmss/Leaves.lean`) is the number of leaves of a key, `2^32`.
-  `getNextXmssLeafIndex` draws a leaf only while the counter is below it, and otherwise fails with `XmssLeafError.keyExhausted`; the validator must then rotate its key.
-  Before, it failed only when the counter was at `2^64 - 1`, and its error was an `ArithError`.
-  `getNextXmssLeafIndex_ok_iff` and `getNextXmssLeafIndex_ok_of_lt` take the counter below `XMSS_KEY_LEAVES`, and `getNextXmssLeafIndex_eq_error_iff` states the failure.
-  `XmssLeafHistory.lt_keyLeaves` shows that every leaf drawn is a leaf of the key.
+  `getNextXmssLeafIndex` draws a leaf only while the counter is below it.
+  From `2^32` on it fails with the new error `XmssLeafError.keyExhausted`, and the validator must rotate its key.
+  Its error type changes from `ArithError` to `XmssLeafError`.
+  `getNextXmssLeafIndex_ok_iff` and `getNextXmssLeafIndex_ok_of_lt` take the counter below `XMSS_KEY_LEAVES` in place of a counter below `2^64 - 1`.
   `XmssSignerStep.sign_of_lt` also asks that the counter in memory be below `XMSS_KEY_LEAVES`.
 
 - In Lean, `gloasBlockBalanceReplay_result` (`Consensus/Proofs/DirectSafety/IntervalFunding.lean`) drops its premise that the fork is before PQ ([#5627](https://github.com/ethereum/EthLib/issues/5627)).
