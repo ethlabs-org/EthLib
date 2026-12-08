@@ -6425,6 +6425,35 @@ The number of aggregates and the attesters of each meet the other Gloas conditio
 Then the block, signed by the proposer, passes the block step of a run with the signature and state-root checks, it is an honest step, and it gives the flag to every honest member of those slots.
 `honestSlotAggregate_signers` (`HonestSlotAggregate.lean`) states that each signer of the honest aggregate of a slot is an honest member of a committee of that slot.
 
+`exists_honestBlock_gathersIncludedVotes` (`Consensus/Proofs/LivenessWindow.lean`) is the single-block result from PQ.
+It concludes `ProposesIncluded` at one state.
+A block of the honest proposer passes the block step of a run, and its votes are honest.
+It gives the timely target flag to the honest members of the committees of its window.
+It is a statement about one block; it gives no run, no prefix of a run, no step across an epoch and no liveness.
+The window is `IncludableSlot`, which has two separate tests.
+- The epoch test: the slot is in the current epoch, or in the previous epoch where a selector `late` takes it.
+  At the genesis epoch the previous epoch is the current one, so a vote has a strictly previous target only after the genesis epoch.
+- The delay test: the slot is before the state by at least the least inclusion delay and at most the gap.
+  From PQ that delay is `MIN_ATTESTATION_INCLUSION_DELAY_PQ`, 2 slots on the mainnet and minimal presets, as EIP-8530 sets.
+A vote of the window targets the epoch of its slot, with the justified checkpoint that the state holds for that epoch as source.
+The block carries one honest aggregate for each slot of the window with an honest member, and one STARK proof.
+It takes `ProposalConditions` at the state, with the run's signature checks, and the preset conditions of the honest block from Gloas.
+It also takes these assumptions, which the conditions do not give.
+- The proposer commits to its VRF seed in the registry, and the slot of the state is below the size of the VRF tree.
+- Each honest member of each committee of the window owns its leanXMSS key at its leaf for the epoch of the slot.
+  That is, the run's leanXMSS check accepts the signatures that the prover makes with it.
+- The proposer owns its leanXMSS key at the leaf that signs the block, in the same sense.
+- The aggregator proves every set of valid signatures that it is given.
+  The merger keeps the proofs of its parts valid.
+  These are assumptions on the provers.
+- The aggregators build the proofs of each selected slot.
+  The merge of the proofs of any selected list, ordered by slot, fits in a proof; the empty list is such a list.
+  The checks give no bound on the bytes of a proof, so this is an assumption.
+- At each selected slot of the previous epoch, the payload vote is below 2, and 0 on the block of its own slot.
+  At the previous epoch, the active validators times the committees fit in 64 bits, and each committee fits the largest committee size.
+  The conditions state these only for the current epoch, so a caller supplies them; their proof from a run is open.
+The largest number of committees per slot at PQ must be positive.
+
 `targetIndices_of_votesGathered` (`Consensus/Proofs/LivenessVotes.lean`) reads those flags in the justification test, from Altair.
 The committees of an epoch hold each of its active validators, so an active honest validator sits in a committee of some slot of the epoch.
 At the last slot, with the votes of the other slots gathered, every active and unslashed honest validator outside the committees of that slot is a target index of the epoch.
