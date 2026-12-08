@@ -682,6 +682,49 @@ theorem reserveIssuanceAt_le_split {config : Config} (within : state.RegistryWit
   have onCurve := reserveIssuance_curve_le per
   omega
 
+/-! ## The stake-based wave charge
+
+A run charges the reserve that leaves the curve by its stake, into a ghost accumulator, as it
+charges the whistleblower rewards. Each epoch adds the departing stake at the largest rate of the
+curve, the rate at a curve of one increment. -/
+
+/-- The largest base reward per increment: the rate at a curve of one increment. -/
+def Preset.rateCeiling (preset : Preset) : Nat :=
+  preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat /
+    preset.EFFECTIVE_BALANCE_INCREMENT.toNat.sqrt
+
+/-- What one epoch adds to the ghost: the departing stake at the largest rate. -/
+def Preset.reserveWave (preset : Preset) (config : Config) (state : BeaconState preset fork) :
+    Nat :=
+  preset.reserveIssuance (reserveDepartingSum config.PQ_FORK_EPOCH state) preset.rateCeiling
+
+/-- The reserve issuance grows with the rate. -/
+theorem reserveIssuance_mono_rate {reserve low high : Nat} (le : low ≤ high) :
+    preset.reserveIssuance reserve low ≤ preset.reserveIssuance reserve high := by
+  unfold Preset.reserveIssuance
+  exact Nat.div_le_div_right (Nat.mul_le_mul_right _ (Nat.mul_le_mul_left _ le))
+
+/-- From the epoch split, the reserve issuance of a state is at most the steady bound of its curve,
+the wave it adds to the ghost, and the rounding at the largest rate.
+
+The curve must have a rate; its success follows from `perIncrement`. -/
+theorem reserveIssuanceAt_le_wave {config : Config} (within : state.RegistryWithinLimit)
+    (summed : effectiveBalanceSum state < 2 ^ 64)
+    (positive : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
+    (perIncrement :
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
+    {curve : Gwei} (curved : getBaseRewardTotal config state = .ok curve)
+    (low : preset.EFFECTIVE_BALANCE_INCREMENT ≤ curve) :
+    preset.reserveIssuanceAt config state ≤
+      preset.BASE_REWARD_FACTOR.toNat * (Nat.sqrt curve.toNat + 2) * 54 / 64 +
+        preset.reserveWave config state + preset.rateCeiling + 2 := by
+  obtain ⟨rate, per, rateLe⟩ := getBaseRewardPerIncrement_le positive perIncrement low
+  have split := reserveIssuanceAt_le_split within summed curved per
+  have wave := reserveIssuance_mono_rate (preset := preset)
+    (reserve := reserveDepartingSum config.PQ_FORK_EPOCH state) rateLe
+  unfold Preset.reserveWave Preset.rateCeiling
+  omega
+
 /-! ## Totality -/
 
 /-- A bound on the reserve credit of one validator: the base reward bound times the weights of the
