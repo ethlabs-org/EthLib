@@ -1656,6 +1656,10 @@ theorem FloorTrace.event {x y : ForkedBeaconState preset}
   | rewards | deposits =>
     simpa [floorPenaltyDebit, penaltyDebit, floorPartialDebit, source] using
       rise (sites.2.2.2.1 (by simp [source]) i.toNat inside)
+  -- Before PQ a step records no reserve event.
+  | reserve => exact absurd source (step.balanceEvents_no_reserve
+      (Nat.lt_of_le_of_lt step.chainStep.fork_le (Nat.lt_trans early (by decide))) replayed e
+          member)
   | consolidations =>
     obtain ⟨_, _, _, _, consolidation, _, _, ordered, beforeLife, during, suffix, _⟩ := sites
     obtain ⟨u, found, _⟩ := beforeLife.validators i.toNat v initial
