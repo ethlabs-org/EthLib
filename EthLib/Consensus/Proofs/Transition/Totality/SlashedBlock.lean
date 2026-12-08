@@ -104,7 +104,7 @@ private theorem same_withdrawalRequest {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) :
     t.slashings = s.slashings := by
-  rcases withdrawalRequest_cases ok with rfl | ⟨-, _, reserve⟩ | ⟨_, _, _, exited⟩ |
+  rcases withdrawalRequest_cases ok with rfl | ⟨-, _, -, reserve⟩ | ⟨_, _, _, exited⟩ |
     ⟨_, _, _, _, withdrawn⟩
   · rfl
   · -- From PQ a reserve exit writes one validator only.

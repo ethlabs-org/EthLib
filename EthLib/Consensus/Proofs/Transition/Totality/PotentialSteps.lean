@@ -833,7 +833,7 @@ theorem withdrawalRequest_potential {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) (epoch : Nat) :
     t.slashings = s.slashings ∧ supplyPotential t epoch ≤ supplyPotential s epoch := by
-  rcases withdrawalRequest_cases ok with rfl | ⟨-, _, reserve⟩ | ⟨_, _, _, exited⟩ |
+  rcases withdrawalRequest_cases ok with rfl | ⟨-, _, -, reserve⟩ | ⟨_, _, _, exited⟩ |
     ⟨_, _, _, _, withdrawn⟩
   · exact ⟨rfl, Nat.le_refl _⟩
   · exact initiateReserveExit_potential reserve epoch

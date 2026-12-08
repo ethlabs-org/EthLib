@@ -1510,7 +1510,7 @@ private theorem partialsSame_initiateReserveExit {forkEpoch : Epoch} {index : Va
 private theorem withdrawalRequest_queueAppend {fork : Fork} {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) : QueueAppend s t := by
-  rcases withdrawalRequest_cases ok with same | ⟨-, _, reserve⟩ | ⟨index, _, _, exited⟩ |
+  rcases withdrawalRequest_cases ok with same | ⟨-, _, -, reserve⟩ | ⟨index, _, _, exited⟩ |
     ⟨index, v, owed, _, withdrawn⟩
   · subst t
     exact .of_same (PartialsSame.refl s)

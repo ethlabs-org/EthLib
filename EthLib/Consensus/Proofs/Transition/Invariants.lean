@@ -1489,7 +1489,7 @@ theorem processWithdrawalRequest {electra : .pectra ≤ fork} {request : Withdra
     (computed : Consensus.processWithdrawalRequest config state electra request = .ok after) :
     R state after := by
   rcases withdrawalRequest_cases computed with
-    rfl | ⟨-, _, reserve⟩ | ⟨_, _, _, exited⟩ | ⟨_, _, _, accepted, withdrawn⟩
+    rfl | ⟨-, _, -, reserve⟩ | ⟨_, _, _, exited⟩ | ⟨_, _, _, accepted, withdrawn⟩
   · exact laws.refl _
   -- From PQ, the fast exit of a reserve validator writes one validator.
   · obtain ⟨old, _, found, _, set⟩ := PqDeposits.initiateReserveExit_success reserve

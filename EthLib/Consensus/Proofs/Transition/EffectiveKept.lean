@@ -563,7 +563,7 @@ private theorem effectiveKept_reserveExit {f : Fork} {s t : BeaconState preset f
 theorem effectiveKept_withdrawalRequest {f : Fork} {s t : BeaconState preset f}
     {electra : .pectra ≤ f} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) : EffectiveKept s t := by
-  rcases withdrawalRequest_cases ok with rfl | ⟨-, _, reserve⟩ | ⟨_, _, _, exited⟩ |
+  rcases withdrawalRequest_cases ok with rfl | ⟨-, _, -, reserve⟩ | ⟨_, _, _, exited⟩ |
     ⟨_, _, _, _, withdrawn⟩
   · exact EffectiveKept.refl _
   · exact (effectiveKept_reserveExit reserve).1
@@ -2277,7 +2277,7 @@ private theorem admissionFunded_withdrawalRequest {f : Fork} {s t : BeaconState 
     {n : Nat} {electra : .pectra ≤ f} {request : WithdrawalRequest} (_beforePq : f < .pq)
     (holds : AdmissionFunded n s)
     (ok : processWithdrawalRequest config s electra request = .ok t) : AdmissionFunded n t := by
-  rcases withdrawalRequest_cases ok with rfl | ⟨-, _, reserve⟩ | ⟨_, _, _, exited⟩ |
+  rcases withdrawalRequest_cases ok with rfl | ⟨-, _, -, reserve⟩ | ⟨_, _, _, exited⟩ |
     ⟨_, _, _, _, withdrawn⟩
   · exact holds
   · have write := effectiveKept_reserveExit reserve

@@ -195,7 +195,7 @@ private theorem Kept.partialWithdrawal {electra : .pectra ≤ fork} {index : Val
 
 private theorem Kept.withdrawalRequest {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) : Kept s t := by
-  rcases withdrawalRequest_cases ok with rfl | ⟨-, _, reserve⟩ | ⟨_, _, _, exited⟩ |
+  rcases withdrawalRequest_cases ok with rfl | ⟨-, _, -, reserve⟩ | ⟨_, _, _, exited⟩ |
     ⟨_, _, _, _, withdrawn⟩
   · exact Kept.refl _
   · -- From PQ a full exit of a reserve validator writes only that validator.

@@ -3554,7 +3554,7 @@ private theorem CapStepR.withdrawalRequest {f : Fork} {s t : BeaconState preset 
       (∀ c, PartialsAt c s → PartialsAt c t) ∧
       (∀ candidate i, preKeyCharge candidate t i ≤ preKeyCharge candidate s i) ∧
       (ScheduledFree s → ScheduledFree t) := by
-  rcases withdrawalRequest_cases ok with rfl | ⟨_, _, reserved⟩ | ⟨_, _, _, exited⟩ |
+  rcases withdrawalRequest_cases ok with rfl | ⟨_, _, -, reserved⟩ | ⟨_, _, _, exited⟩ |
     ⟨_, v, _, accepted, withdrawn⟩
   · exact ⟨CapStepR.refl _, id, fun _ => id, fun _ _ => Nat.le_refl _, id⟩
   · exact CapStepR.reserveExit ‹_› reserved

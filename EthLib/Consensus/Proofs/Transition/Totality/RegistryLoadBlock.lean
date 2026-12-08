@@ -183,7 +183,7 @@ theorem loadKept_processWithdrawalRequest {electra : .pectra ≤ fork}
     (computed : processWithdrawalRequest config state electra request = .ok after) :
     LoadKept state after := by
   refine ⟨(sameSizes_processWithdrawalRequest computed).1, ?_⟩
-  rcases withdrawalRequest_cases computed with rfl | ⟨-, _, reserve⟩ | ⟨_, _, _, exited⟩ |
+  rcases withdrawalRequest_cases computed with rfl | ⟨-, _, -, reserve⟩ | ⟨_, _, _, exited⟩ |
     ⟨_, _, _, _, withdrawn⟩
   · rfl
   · -- From PQ a reserve exit writes one validator only.

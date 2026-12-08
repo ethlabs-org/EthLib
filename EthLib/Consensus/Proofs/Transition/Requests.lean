@@ -862,25 +862,34 @@ theorem isActiveValidator_of_canRequest {validator : Validator}
 
 /-- Withdrawal requests do nothing, exit an accepted validator, or run its partial withdrawal.
 
-From PQ, a full exit of a reserve validator may instead take its fast exit. -/
+From PQ, a full exit of a reserve validator may instead take its fast exit.
+That validator is the first with the key of the request. -/
 theorem withdrawalRequest_cases {fork : Fork} {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) :
     t = s ∨ (.pq ≤ fork ∧
-        ∃ index, PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH s index = .ok (t, true)) ∨
+        ∃ index, (findValidatorByPubkey s request.validatorPubkey).map (·.val) =
+            some index.toNat ∧
+          PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH s index = .ok (t, true)) ∨
       (∃ index validator, WithdrawalAccepted config s request index validator ∧
         initiateValidatorExit config s index = .ok t) ∨
       ∃ index validator owed, WithdrawalAccepted config s request index validator ∧
         requestPartialWithdrawal config s electra index validator request.amount owed = .ok t := by
-  have reserved {index : ValidatorIndex} {result : BeaconState preset fork × Bool}
-      {full : Bool} (pq : (decide (.pq ≤ fork) && full) = true)
+  have reserved {position : Fin s.validators.data.size} {index : ValidatorIndex}
+      {result : BeaconState preset fork × Bool} {full : Bool}
+      (located : findValidatorByPubkey s request.validatorPubkey = some position)
+      (checked : liftAccessor (liftArith (ofNatChecked position.val)) = .ok index)
+      (pq : (decide (.pq ≤ fork) && full) = true)
       (reserve : liftAccessor (PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH s index) =
         .ok result) (exited : result.2 = true) :
-      .pq ≤ fork ∧ ∃ index,
+      .pq ≤ fork ∧ ∃ index, (findValidatorByPubkey s request.validatorPubkey).map (·.val) =
+          some index.toNat ∧
         PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH s index = .ok (result.1, true) := by
     obtain ⟨_, _⟩ := result
     subst exited
-    exact ⟨by simpa using (Bool.and_eq_true_iff.mp pq).1, index, liftAccessor_ok.mp reserve⟩
+    have value := (ofNatChecked_ok_iff.mp (mapError_ok_iff.mp (liftAccessor_ok.mp checked))).2
+    exact ⟨by simpa using (Bool.and_eq_true_iff.mp pq).1, index, by simp [located, value],
+      liftAccessor_ok.mp reserve⟩
   have accepted {position : Fin s.validators.data.size} {index : ValidatorIndex}
       (located : findValidatorByPubkey s request.validatorPubkey = some position)
       (checked : liftAccessor (liftArith (ofNatChecked position.val)) = .ok index)
@@ -899,7 +908,8 @@ theorem withdrawalRequest_cases {fork : Fork} {s t : BeaconState preset fork}
   all_goals try first
     | (cases ok; exact .inl rfl)
     | (cases ok; done)
-    | (cases ok; exact .inr (.inl (reserved ‹_› ‹_› ‹_›)))
+    | (cases ok; exact .inr (.inl (reserved (by with_reducible assumption)
+        (by with_reducible assumption) ‹_› ‹_› ‹_›)))
   all_goals subst_vars
   -- The checks before the exit are found by their exact form, since several conjunctions remain.
   all_goals

@@ -651,7 +651,7 @@ private theorem activationLe_of_canRequest {v : Validator}
 private theorem processWithdrawalRequest {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : Consensus.processWithdrawalRequest config state electra request = .ok after) :
     Kept config state after := by
-  rcases withdrawalRequest_cases ok with rfl | ⟨pq, _, reserve⟩ |
+  rcases withdrawalRequest_cases ok with rfl | ⟨pq, _, -, reserve⟩ |
     ⟨_, _, accepted, exited⟩ | ⟨_, _, _, requested, withdrawn⟩
   · exact refl _
   · exact initiateReserveExit pq reserve

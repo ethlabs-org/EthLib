@@ -172,7 +172,7 @@ private theorem down_processWithdrawalRequest {electra : .pectra ≤ fork}
     {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config state electra request = .ok after) (index : Nat) :
     BalanceDown index state after := by
-  rcases withdrawalRequest_cases computed with rfl | ⟨-, _, reserve⟩ |
+  rcases withdrawalRequest_cases computed with rfl | ⟨-, _, -, reserve⟩ |
     ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
   · exact BalanceDown.refl _ _
   · obtain ⟨_, _, -, -, set⟩ := PqDeposits.initiateReserveExit_success reserve
@@ -439,7 +439,7 @@ private theorem fixed_processWithdrawalRequest {electra : .pectra ≤ fork}
     {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config state electra request = .ok after) :
     FixedZ state after := by
-  rcases withdrawalRequest_cases computed with rfl | ⟨-, _, reserve⟩ |
+  rcases withdrawalRequest_cases computed with rfl | ⟨-, _, -, reserve⟩ |
     ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
   · exact FixedZ.refl _
   · obtain ⟨_, _, -, -, set⟩ := PqDeposits.initiateReserveExit_success reserve

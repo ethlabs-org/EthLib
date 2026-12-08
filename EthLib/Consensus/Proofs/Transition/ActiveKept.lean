@@ -468,7 +468,7 @@ private theorem stepKeeps_processWithdrawalRequest {electra : .pectra ≤ fork}
     {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config state electra request = .ok after) :
     StepKeeps state after := by
-  rcases withdrawalRequest_cases computed with rfl | ⟨-, _, reserve⟩ |
+  rcases withdrawalRequest_cases computed with rfl | ⟨-, _, -, reserve⟩ |
     ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
   · exact StepKeeps.refl _
   · exact stepKeeps_initiateReserveExit reserve
@@ -487,7 +487,7 @@ private theorem blockKeeps_processWithdrawalRequest {electra : .pectra ≤ fork}
     (reserveStarts : .pq ≤ fork → ReserveExitsStart config preset fork)
     (computed : processWithdrawalRequest config state electra request = .ok after) :
     BlockKeeps state after := by
-  rcases withdrawalRequest_cases computed with rfl | ⟨pq, _, reserve⟩ |
+  rcases withdrawalRequest_cases computed with rfl | ⟨pq, _, -, reserve⟩ |
     ⟨_, _, accepted, exited⟩ | ⟨_, _, _, _, withdrawn⟩
   · exact BlockKeeps.refl _
   · -- A reserve exit happens only from PQ, where its start is the named obligation.
@@ -2393,7 +2393,7 @@ private theorem blockExits_processWithdrawalRequest {electra : .pectra ≤ fork}
     {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config state electra request = .ok after) :
     BlockExits state after := by
-  rcases withdrawalRequest_cases computed with rfl | ⟨pq, _, reserve⟩ |
+  rcases withdrawalRequest_cases computed with rfl | ⟨pq, _, -, reserve⟩ |
     ⟨_, _, accepted, exited⟩ | ⟨_, _, _, _, withdrawn⟩
   · exact BlockExits.refl _
   · exact blockExits_initiateReserveExit pq reserve
