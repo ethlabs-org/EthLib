@@ -1266,6 +1266,520 @@ theorem ChargeStep.processEffectiveBalanceUpdates {config : Config} {budget high
     obtain ⟨middle, first, rest⟩ := bind_ok_iff.mp ok
     simpa using ChargeStep.trans (ChargeStep.updateEffectiveBalance first) (ih rest)
 
+/-! ## The pass of the pending consolidations -/
+
+/-- The chained pairs of a queue of consolidations.
+
+In such a pair the target of one consolidation is the source of a later one.
+
+The pass can lift such a target twice: by its own excess, and as the source of the later one. -/
+def chainPairs : List PendingConsolidation → Nat
+  | [] => 0
+  | p :: rest =>
+    (rest.filter (·.sourceIndex.toNat == p.targetIndex.toNat)).length + chainPairs rest
+
+/-- What the validator at a position adds to the window and to the excesses together.
+
+It is the larger of its balance and its effective balance, if its exit is in the window. -/
+private def windowValue (high : Nat) (state : BeaconState preset fork) (j : Nat) : Nat :=
+  match state.validators.data[j]? with
+  | some v =>
+    if v.activationEpoch != FAR_FUTURE_EPOCH &&
+        decide ((getCurrentEpoch state).toNat ≤ v.exitEpoch.toNat) &&
+        decide (v.exitEpoch.toNat ≤ high) then sourceLift state j else 0
+  | none => 0
+
+/-- A filtered sum of a list is a sum over its positions. -/
+private theorem sum_filter_eq_range {α : Type} (p : α → Bool) (f : α → Nat) :
+    ∀ l : List α, ((l.filter p).map f).sum =
+      ((List.range l.length).map fun j =>
+        match l[j]? with
+        | some a => if p a then f a else 0
+        | none => 0).sum
+  | [] => rfl
+  | a :: rest => by
+    have ih := sum_filter_eq_range p f rest
+    rw [List.length_cons, List.range_succ_eq_map]
+    simp only [List.map_cons, List.sum_cons, List.map_map, List.getElem?_cons_zero]
+    have shifted : (List.map ((fun j => match (a :: rest)[j]? with
+        | some a => if p a then f a else 0
+        | none => 0) ∘ Nat.succ) (List.range rest.length)) =
+        List.map (fun j => match rest[j]? with
+          | some a => if p a then f a else 0
+          | none => 0) (List.range rest.length) := by
+      apply List.map_congr_left
+      intro j _
+      simp only [Function.comp, List.getElem?_cons_succ]
+    rw [shifted, ← ih]
+    by_cases kept : p a = true <;> simp [kept]
+
+/-- Two sums over the same positions add pointwise. -/
+private theorem sum_range_add (g h : Nat → Nat) :
+    ∀ n, ((List.range n).map g).sum + ((List.range n).map h).sum =
+      ((List.range n).map fun j => g j + h j).sum
+  | 0 => rfl
+  | n + 1 => by
+    have ih := sum_range_add g h n
+    simp only [List.range_succ, List.map_append, List.sum_append, List.map_cons, List.map_nil,
+      List.sum_cons, List.sum_nil, Nat.add_zero]
+    omega
+
+/-- The window and the excesses of a state are the sum of what each validator adds to both. -/
+private theorem windowStake_add_excesses (high : Nat) (state : BeaconState preset fork) :
+    windowStake state (getCurrentEpoch state).toNat high +
+        ((List.range state.validators.data.size).map (excessAt state high)).sum =
+      ((List.range state.validators.data.size).map (windowValue high state)).sum := by
+  unfold windowStake
+  rw [sum_filter_eq_range, Array.length_toList, sum_range_add]
+  congr 1
+  apply List.map_congr_left
+  intro j _
+  unfold excessAt windowValue sourceLift
+  rw [Array.getElem?_toList]
+  cases hv : state.validators.data[j]? with
+  | none => rfl
+  | some v =>
+    cases hb : state.balances.data[j]? with
+    | none =>
+      simp only [Option.map_some, Option.getD_some, Option.map_none, Option.getD_none]
+      split <;> omega
+    | some b =>
+      simp only [Option.map_some, Option.getD_some]
+      split <;> omega
+
+/-- A sum over positions that rises at only one position, by at most an amount, rises by at most it.
+-/
+private theorem sum_range_le_add (g h : Nat → Nat) (i d : Nat)
+    (others : ∀ j, j ≠ i → g j ≤ h j) (here : g i ≤ h i + d) :
+    ∀ n, ((List.range n).map g).sum ≤ ((List.range n).map h).sum + d
+  | 0 => by simp
+  | n + 1 => by
+    have ih := sum_range_le_add g h i d others here n
+    simp only [List.range_succ, List.map_append, List.sum_append, List.map_cons, List.map_nil,
+      List.sum_cons, List.sum_nil, Nat.add_zero]
+    by_cases at_ : n = i
+    · subst at_
+      have rest : ((List.range n).map g).sum ≤ ((List.range n).map h).sum :=
+        sum_map_le_of_mem (fun j member => others j (Nat.ne_of_lt (List.mem_range.mp member)))
+      omega
+    · have := others n at_
+      omega
+where
+  sum_map_le_of_mem {g h : Nat → Nat} {l : List Nat} (le : ∀ j ∈ l, g j ≤ h j) :
+      (l.map g).sum ≤ (l.map h).sum := by
+    induction l with
+    | nil => simp
+    | cons a rest ih =>
+      simp only [List.map_cons, List.sum_cons]
+      have := le a (by simp)
+      have := ih (fun j member => le j (by simp [member]))
+      omega
+
+/-- A sum over a list rises by at most an amount for each entry whose key is set. -/
+private theorem sum_map_le_count {α : Type} (f g : α → Nat) (key : α → Bool) (d : Nat)
+    (le : ∀ a, f a ≤ g a + if key a then d else 0) :
+    ∀ l : List α, (l.map f).sum ≤ (l.map g).sum + d * (l.filter key).length
+  | [] => by simp
+  | a :: rest => by
+    have ih := sum_map_le_count f g key d le rest
+    have here := le a
+    simp only [List.map_cons, List.sum_cons, List.filter_cons]
+    by_cases k : key a = true
+    · simp only [k, ↓reduceIte, List.length_cons, Nat.mul_add, Nat.mul_one] at here ⊢
+      omega
+    · simp only [k, Bool.false_eq_true, ↓reduceIte, Nat.add_zero] at here ⊢
+      omega
+
+/-- Each effective balance is at most the largest cap. -/
+private def CappedAt (state : BeaconState preset fork) : Prop :=
+  ∀ (j : Nat) (v : Validator), state.validators.data[j]? = some v →
+    v.effectiveBalance.toNat ≤ preset.largestEffectiveBalance
+
+/-- What the pass keeps: the slot, the size of the registry and the epochs of each validator.
+
+It also keeps the two queues and the pending consolidations. -/
+private def PassFrame (a m : BeaconState preset fork) : Prop :=
+  m.slot = a.slot ∧ m.validators.data.size = a.validators.data.size ∧
+    (∀ j : Nat,
+      (m.validators.data[j]?).map (fun v : Validator => (v.activationEpoch, v.exitEpoch)) =
+        (a.validators.data[j]?).map (fun v : Validator => (v.activationEpoch, v.exitEpoch))) ∧
+    ∀ electra : .pectra ≤ fork,
+      m.pendingConsolidations electra = a.pendingConsolidations electra ∧
+        m.earliestExitEpoch electra = a.earliestExitEpoch electra ∧
+        m.exitBalanceToConsume electra = a.exitBalanceToConsume electra ∧
+        m.earliestConsolidationEpoch electra = a.earliestConsolidationEpoch electra ∧
+        m.consolidationBalanceToConsume electra = a.consolidationBalanceToConsume electra
+
+private theorem PassFrame.refl (a : BeaconState preset fork) : PassFrame a a :=
+  ⟨rfl, rfl, fun _ => rfl, fun _ => ⟨rfl, rfl, rfl, rfl, rfl⟩⟩
+
+private theorem PassFrame.trans {a b c : BeaconState preset fork} (one : PassFrame a b)
+    (two : PassFrame b c) : PassFrame a c := by
+  obtain ⟨s1, z1, k1, q1⟩ := one
+  obtain ⟨s2, z2, k2, q2⟩ := two
+  refine ⟨s2.trans s1, z2.trans z1, fun j => (k2 j).trans (k1 j), fun electra => ?_⟩
+  obtain ⟨a1, b1, c1, d1, e1⟩ := q1 electra
+  obtain ⟨a2, b2, c2, d2, e2⟩ := q2 electra
+  exact ⟨a2.trans a1, b2.trans b1, c2.trans c1, d2.trans d1, e2.trans e1⟩
+
+/-- Under a frame, the value of a position rises by at most the rise of its lift. -/
+private theorem windowValue_le {high : Nat} {a m : BeaconState preset fork}
+    (frame : PassFrame a m) (j : Nat) :
+    windowValue high m j ≤ windowValue high a j + (sourceLift m j - sourceLift a j) := by
+  obtain ⟨slot, -, keys, -⟩ := frame
+  have epoch : getCurrentEpoch m = getCurrentEpoch a := by
+    unfold getCurrentEpoch
+    rw [slot]
+  have key := keys j
+  unfold windowValue
+  rw [epoch]
+  cases ha : a.validators.data[j]? <;> cases hm : m.validators.data[j]? <;>
+    simp only [ha, hm, Option.map_none, Option.map_some, reduceCtorEq, Option.some.injEq,
+      Prod.mk.injEq] at key
+  · exact Nat.zero_le _
+  · rename_i va vm
+    dsimp only
+    rw [key.1, key.2]
+    split <;> omega
+
+/-- The value of a pass state, from the window, the excesses and the lifts of a list. -/
+private theorem passValues_le {high : Nat} {a m : BeaconState preset fork} {i d : Nat}
+    (frame : PassFrame a m) (others : ∀ j, j ≠ i → sourceLift m j ≤ sourceLift a j)
+    (here : sourceLift m i ≤ sourceLift a i + d) (rest : List PendingConsolidation) :
+    ((List.range m.validators.data.size).map (windowValue high m)).sum ≤
+        ((List.range a.validators.data.size).map (windowValue high a)).sum + d ∧
+      (rest.map fun p => sourceLift m p.sourceIndex.toNat).sum ≤
+        (rest.map fun p => sourceLift a p.sourceIndex.toNat).sum +
+          d * (rest.filter (·.sourceIndex.toNat == i)).length := by
+  constructor
+  · rw [frame.2.1]
+    refine sum_range_le_add _ _ i d (fun j other => ?_) ?_ _
+    · have := windowValue_le (high := high) frame j
+      have := others j other
+      omega
+    · have := windowValue_le (high := high) frame i
+      omega
+  · refine sum_map_le_count _ _ _ d (fun p => ?_) rest
+    by_cases at_ : p.sourceIndex.toNat = i
+    · simp only [at_, beq_self_eq_true, ↓reduceIte]
+      exact here
+    · simp only [beq_iff_eq, at_, ↓reduceIte, Nat.add_zero]
+      exact others _ at_
+
+/-- From PQ, the frozen raise lifts the effective balance of its target by at most its amount.
+
+It lifts it to at most the largest cap. -/
+private theorem frozenRaise {pq : .pq ≤ fork} {index : ValidatorIndex} {amount : Gwei}
+    {state after : BeaconState preset fork}
+    (computed : increaseFrozenEffectiveBalance state pq index amount = .ok after) :
+    PassFrame state after ∧ after.balances = state.balances ∧
+      (∀ j : Nat, j ≠ index.toNat → after.validators.data[j]? = state.validators.data[j]?) ∧
+      (((after.validators.data[index.toNat]?).map (·.effectiveBalance.toNat)).getD 0 ≤
+        ((state.validators.data[index.toNat]?).map (·.effectiveBalance.toNat)).getD 0 +
+          amount.toNat) ∧
+      (CappedAt state → CappedAt after) := by
+  unfold increaseFrozenEffectiveBalance at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  split at computed
+  · cases computed
+  rename_i v found
+  have read := getValidator_eq_ok_iff.mp found
+  split at computed
+  · cases computed
+    exact ⟨PassFrame.refl _, rfl, fun _ _ => rfl, by omega, id⟩
+  split at computed
+  · cases computed
+    exact ⟨PassFrame.refl _, rfl, fun _ _ => rfl, by omega, id⟩
+  split at computed
+  · cases computed
+  rename_i sum summed
+  have added := Uint64.addChecked_ok_iff.mp (mapError_ok_iff.mp summed)
+  obtain ⟨inside, rfl⟩ := setValidator_ok computed
+  have cap : (getMaxEffectiveBalance preset v).toNat ≤ preset.largestEffectiveBalance := by
+    have := withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork v
+    unfold withdrawalMaxEffectiveBalance at this
+    rwa [ite_eq_left (show Fork.pectra ≤ fork from Nat.le_trans (by decide) pq)] at this
+  have low : (min (sum - amount % preset.EFFECTIVE_BALANCE_INCREMENT)
+      (getMaxEffectiveBalance preset v)).toNat ≤ v.effectiveBalance.toNat + amount.toNat := by
+    have mod := Nat.mod_le amount.toNat preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+    have sub : (sum - amount % preset.EFFECTIVE_BALANCE_INCREMENT).toNat ≤ sum.toNat := by
+      rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by
+        rw [UInt64.toNat_mod]; omega))]
+      omega
+    rw [UInt64.min_def]
+    split <;> rename_i le
+    · omega
+    · have := UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp le)
+      omega
+  have capped : (min (sum - amount % preset.EFFECTIVE_BALANCE_INCREMENT)
+      (getMaxEffectiveBalance preset v)).toNat ≤ preset.largestEffectiveBalance := by
+    rw [UInt64.min_def]
+    split <;> rename_i le
+    · exact Nat.le_trans (UInt64.le_iff_toNat_le.mp le) cap
+    · exact cap
+  generalize min (sum - amount % preset.EFFECTIVE_BALANCE_INCREMENT)
+    (getMaxEffectiveBalance preset v) = raised at low capped inside ⊢
+  have newRead : ∀ j, (state.putValidator index.toNat inside
+      { v with effectiveBalance := raised }).validators.data[j]? =
+      if index.toNat = j then some { v with effectiveBalance := raised }
+      else state.validators.data[j]? := by
+    intro j
+    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      Array.getElem?_set]
+  refine ⟨⟨rfl, by simp [BeaconState.putValidator], fun j => ?_,
+    fun _ => ⟨rfl, rfl, rfl, rfl, rfl⟩⟩, rfl, fun j other => ?_, ?_, fun held j w at_ => ?_⟩
+  · rw [newRead]
+    split
+    · rename_i same
+      subst same
+      rw [read]
+      rfl
+    · rfl
+  · rw [newRead, ite_eq_right (Ne.symm other)]
+  · rw [newRead, ite_eq_left rfl, read]
+    exact low
+  · rw [newRead] at at_
+    split at at_
+    · cases at_
+      exact capped
+    · exact held j w at_
+
+/-- One transfer of the pass: the source pays an amount, and the target gains it.
+
+From PQ the target also gains a frozen raise by at most that amount.
+
+Every lift but that of the target falls, and that of the target rises by at most the amount. -/
+private theorem passTransfer {a l r f : BeaconState preset fork} {src tgt : ValidatorIndex}
+    {v : Validator} {b : Gwei}
+    (balanceRead : a.balances.data[src.toNat]? = some b)
+    (lowered : decreaseBalance a src (min b v.effectiveBalance) = .ok l)
+    (raised : increaseBalance l tgt (min b v.effectiveBalance) = .ok r)
+    (stepped : (if pq : .pq ≤ fork then liftAccessor (increaseFrozenEffectiveBalance r pq tgt
+      (min b v.effectiveBalance)) else pure r) = .ok f)
+    (capped : CappedAt a) :
+    PassFrame a f ∧ CappedAt f ∧
+      (∀ j, j ≠ tgt.toNat → sourceLift f j ≤ sourceLift a j) ∧
+      sourceLift f tgt.toNat ≤ sourceLift a tgt.toNat + (min b v.effectiveBalance).toNat := by
+  -- The frozen raise, or nothing before PQ.
+  obtain ⟨frameF, balancesF, othersF, effectiveF, cappedF⟩ :
+      PassFrame r f ∧ f.balances = r.balances ∧
+        (∀ j : Nat, j ≠ tgt.toNat → f.validators.data[j]? = r.validators.data[j]?) ∧
+        (((f.validators.data[tgt.toNat]?).map (·.effectiveBalance.toNat)).getD 0 ≤
+          ((r.validators.data[tgt.toNat]?).map (·.effectiveBalance.toNat)).getD 0 +
+            (min b v.effectiveBalance).toNat) ∧
+        (CappedAt r → CappedAt f) := by
+    split at stepped
+    · exact frozenRaise (liftAccessor_ok.mp stepped)
+    · cases stepped
+      exact ⟨PassFrame.refl _, rfl, fun _ _ => rfl, by omega, id⟩
+  obtain ⟨insideL, hl⟩ := decreaseBalance_eq_ok_iff.mp lowered
+  obtain ⟨insideR, fits, hr⟩ := increaseBalance_eq_ok_iff.mp raised
+  have stored : a.balances.data[src.toNat] = b := by
+    rw [Array.getElem?_eq_getElem insideL] at balanceRead
+    exact Option.some.inj balanceRead
+  have validatorsL : l.validators = a.validators := by rw [hl]; rfl
+  have validatorsR : r.validators = l.validators := by rw [hr]; rfl
+  have balanceL : ∀ j, l.balances.data[j]? =
+      if src.toNat = j then some (Uint64.saturatingSub b (min b v.effectiveBalance))
+      else a.balances.data[j]? := by
+    intro j
+    rw [hl]
+    simp only [BeaconState.putBalance, Array.getElem?_set, stored]
+  have balanceR : ∀ j, r.balances.data[j]? =
+      if tgt.toNat = j then some (l.balances.data[tgt.toNat] + min b v.effectiveBalance)
+      else l.balances.data[j]? := by
+    intro j
+    rw [hr]
+    simp only [BeaconState.putBalance, Array.getElem?_set]
+  have frameAR : PassFrame a r := by
+    have rl : PassFrame l r := by
+      rw [hr]
+      exact ⟨rfl, rfl, fun _ => rfl, fun _ => ⟨rfl, rfl, rfl, rfl, rfl⟩⟩
+    have la : PassFrame a l := by
+      rw [hl]
+      exact ⟨rfl, rfl, fun _ => rfl, fun _ => ⟨rfl, rfl, rfl, rfl, rfl⟩⟩
+    exact la.trans rl
+  refine ⟨frameAR.trans frameF, cappedF (fun j w at_ => capped j w (by
+    rwa [validatorsR, validatorsL] at at_)), fun j other => ?_, ?_⟩
+  · unfold sourceLift
+    rw [othersF j other, balancesF, validatorsR, validatorsL, balanceR,
+      ite_eq_right (Ne.symm other), balanceL]
+    split
+    · rename_i same
+      subst same
+      rw [balanceRead]
+      simp only [Option.map_some, Option.getD_some, Uint64.toNat_saturatingSub]
+      omega
+    · exact Nat.le_refl _
+  · unfold sourceLift
+    rw [validatorsR, validatorsL] at effectiveF
+    rw [balancesF, balanceR, ite_eq_left rfl]
+    simp only [Option.map_some, Option.getD_some]
+    rw [Uint64.toNat_add_of_lt fits]
+    have here := balanceL tgt.toNat
+    rw [Array.getElem?_eq_getElem insideR] at here
+    by_cases same : src.toNat = tgt.toNat
+    · rw [ite_eq_left same] at here
+      rw [Option.some.inj here, ← same, balanceRead]
+      rw [← same] at effectiveF
+      have small : (min b v.effectiveBalance).toNat ≤ b.toNat := by
+        rw [UInt64.min_def]
+        split
+        · exact Nat.le_refl _
+        · rename_i above
+          exact Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp above))
+      simp only [Uint64.toNat_saturatingSub, Option.map_some, Option.getD_some]
+      omega
+    · rw [ite_eq_right same] at here
+      rw [← here]
+      simp only [Option.map_some, Option.getD_some]
+      omega
+
+/-- A pass charges the window, the excesses and the lifts it leaves to the lifts it reads.
+
+It adds at most the largest cap for each chained pair it reads. -/
+private theorem passCharge (high : Nat) {nextEpoch : Epoch} :
+    ∀ (L : List PendingConsolidation) (a m : BeaconState preset fork) (k : Nat), CappedAt a →
+      passPendingConsolidations nextEpoch a L = .ok (m, k) →
+      PassFrame a m ∧ CappedAt m ∧
+        ((List.range m.validators.data.size).map (windowValue high m)).sum +
+            ((L.drop k).map fun p => sourceLift m p.sourceIndex.toNat).sum ≤
+          ((List.range a.validators.data.size).map (windowValue high a)).sum +
+            (L.map fun p => sourceLift a p.sourceIndex.toNat).sum +
+            preset.largestEffectiveBalance * chainPairs L
+  | [], a, m, k, capped, computed => by
+    simp only [passPendingConsolidations, pure, Except.pure, Except.ok.injEq,
+      Prod.mk.injEq] at computed
+    obtain ⟨rfl, rfl⟩ := computed
+    exact ⟨PassFrame.refl _, capped, by simp⟩
+  | p :: rest, a, m, k, capped, computed => by
+    unfold passPendingConsolidations at computed
+    simp only [bind, Except.bind, pure, Except.pure] at computed
+    split at computed
+    · cases computed
+    rename_i source looked
+    have read := getValidator_eq_ok_iff.mp (liftAccessor_ok.mp looked)
+    split at computed
+    · -- A slashed source is read and dropped.
+      split at computed
+      · cases computed
+      rename_i r recur
+      cases computed
+      obtain ⟨frame, cappedM, bound⟩ := passCharge high rest a r.1 r.2 capped recur
+      refine ⟨frame, cappedM, ?_⟩
+      simp only [List.drop_succ_cons, List.map_cons, List.sum_cons, chainPairs, Nat.mul_add]
+      omega
+    split at computed
+    · cases computed
+      exact ⟨PassFrame.refl _, capped, by simp⟩
+    split at computed
+    · cases computed
+    rename_i balance found
+    have balanceRead := getBalance_eq_ok_iff.mp (liftAccessor_ok.mp found)
+    split at computed
+    · cases computed
+    rename_i lowered loweredOk
+    split at computed
+    · cases computed
+    rename_i raised raisedOk
+    obtain ⟨stepped, steppedOk, r, recur, hm, hk⟩ : ∃ stepped,
+        (if pq : .pq ≤ fork then liftAccessor (increaseFrozenEffectiveBalance raised pq
+          p.targetIndex (min balance source.effectiveBalance)) else pure raised) =
+          .ok stepped ∧ ∃ r, passPendingConsolidations nextEpoch stepped rest = .ok r ∧
+          m = r.1 ∧ k = r.2 + 1 := by
+      split at computed
+      · rename_i pq
+        split at computed
+        · cases computed
+        rename_i stepped steppedOk
+        split at computed
+        · cases computed
+        rename_i r recur
+        cases computed
+        exact ⟨stepped, by simp only [pq, ↓reduceDIte]; exact steppedOk, r, recur, rfl, rfl⟩
+      · rename_i early
+        split at computed
+        · cases computed
+        rename_i r recur
+        cases computed
+        exact ⟨raised, by simp only [early, ↓reduceDIte]; rfl, r, recur, rfl, rfl⟩
+    subst hm hk
+    obtain ⟨frameS, cappedS, others, here⟩ := passTransfer balanceRead
+      (liftAccessor_ok.mp loweredOk) (liftAccessor_ok.mp raisedOk) steppedOk capped
+    obtain ⟨frame, cappedM, bound⟩ := passCharge high rest stepped r.1 r.2 cappedS recur
+    obtain ⟨values, lifts⟩ := passValues_le (high := high) frameS others here rest
+    -- The source pays at most its lift, and its effective balance is at most the largest cap.
+    have paid : (min balance source.effectiveBalance).toNat ≤
+        sourceLift a p.sourceIndex.toNat := by
+      unfold sourceLift
+      rw [read, balanceRead]
+      simp only [Option.map_some, Option.getD_some]
+      rw [UInt64.min_def]
+      split <;> omega
+    have small : (min balance source.effectiveBalance).toNat ≤ preset.largestEffectiveBalance := by
+      have := capped _ _ read
+      rw [UInt64.min_def]
+      split <;> rename_i le
+      · exact Nat.le_trans (UInt64.le_iff_toNat_le.mp le) this
+      · exact this
+    have chained := Nat.mul_le_mul_right
+      (rest.filter (·.sourceIndex.toNat == p.targetIndex.toNat)).length small
+    refine ⟨frameS.trans frame, cappedM, ?_⟩
+    simp only [List.drop_succ_cons, List.map_cons, List.sum_cons, chainPairs, Nat.mul_add]
+    omega
+
+/-- From Electra, the pass of the pending consolidations is a charge step, with no departure.
+
+Each entry it reads frees the lift of its source, which pays for what its target gains.
+
+A target that is the source of a later entry also raises the lift of that entry.
+
+So the step credits at most the largest cap for each such chained pair of the queue. -/
+theorem ChargeStep.processPendingConsolidations {config : Config} {budget high : Nat}
+    {s t : BeaconState preset fork} {electra : .pectra ≤ fork}
+    (capped : EffectiveBalancesCapped s)
+    (ok : Consensus.processPendingConsolidations s electra = .ok t) :
+    ∃ credits, ChargeStep config budget high s t 0 credits ∧
+      credits ≤ preset.largestEffectiveBalance *
+        chainPairs (s.pendingConsolidations electra).data.toList := by
+  have cappedAt : CappedAt s := fun j v found =>
+    Nat.le_trans (UInt64.le_iff_toNat_le.mp (capped v (Array.mem_of_getElem? found)))
+      (withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork v)
+  simp only [Consensus.processPendingConsolidations, bind, Except.bind, pure, Except.pure] at ok
+  split at ok
+  · cases ok
+  rename_i nextEpoch next
+  split at ok
+  · cases ok
+  rename_i passed
+  cases ok
+  rename_i result
+  obtain ⟨m, k⟩ := result
+  obtain ⟨frame, -, bound⟩ := passCharge high _ s m k cappedAt passed
+  obtain ⟨slot, -, -, queues⟩ := frame
+  obtain ⟨-, earliest, left, earliestC, leftC⟩ := queues electra
+  refine ⟨_, ?_, le_refl _⟩
+  have epoch : getCurrentEpoch m = getCurrentEpoch s := by
+    unfold getCurrentEpoch
+    rw [slot]
+  have values := windowStake_add_excesses high s
+  have valuesM := windowStake_add_excesses high m
+  unfold ChargeStep chargePotential liftsLeft pendingLifts
+  simp only [electra, ↓reduceDIte, Array.toList_extract, List.extract_eq_take_drop]
+  change windowStake m (getCurrentEpoch m).toNat high + 0 +
+      (queueRoom (m.earliestExitEpoch electra).toNat (m.exitBalanceToConsume electra).toNat
+          (exitChurnEnvelope config budget) ((getCurrentEpoch m).toNat + 1) high +
+        queueRoom (m.earliestConsolidationEpoch electra).toNat
+          (m.consolidationBalanceToConsume electra).toNat
+          (consolidationChurnEnvelope config budget) ((getCurrentEpoch m).toNat + 1) high +
+        (((List.take ((s.pendingConsolidations electra).data.size - k)
+          ((s.pendingConsolidations electra).data.toList.drop k)).map
+            fun p => sourceLift m p.sourceIndex.toNat).sum +
+          ((List.range m.validators.data.size).map (excessAt m high)).sum)) ≤ _
+  rw [List.take_of_length_le (by simp), earliest, left, earliestC, leftC, epoch]
+  rw [epoch] at valuesM
+  omega
+
 /-- The departures of a run of charge steps are at most the stake and potential at its start.
 
 They add its credits. -/
