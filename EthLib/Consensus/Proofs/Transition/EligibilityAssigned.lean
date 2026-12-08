@@ -132,7 +132,7 @@ From PQ the deposit and refill bookings write it, and no other step of an epoch 
 def EarliestLe (electra : .pectra ≤ fork) (s t : BeaconState preset fork) : Prop :=
   s.earliestConsolidationEpoch electra ≤ t.earliestConsolidationEpoch electra
 
-private theorem earliestLe_eq {electra : .pectra ≤ fork} {s t : BeaconState preset fork}
+theorem earliestLe_eq {electra : .pectra ≤ fork} {s t : BeaconState preset fork}
     (same : t.earliestConsolidationEpoch = s.earliestConsolidationEpoch) : EarliestLe electra s t :=
   by unfold EarliestLe; rw [same]; exact UInt64.le_refl _
 
@@ -158,7 +158,7 @@ private theorem earliestLe_exit {electra : .pectra ≤ fork} {s t : BeaconState 
   obtain ⟨_, rfl⟩ := setValidatorAt_ok set
   exact earliestLe_eq rfl
 
-private theorem earliestLe_addValidator {electra : .pectra ≤ fork} {s t : BeaconState preset fork}
+theorem earliestLe_addValidator {electra : .pectra ≤ fork} {s t : BeaconState preset fork}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     (computed : addValidatorToRegistry s pubkey credentials amount = .ok t) :
     EarliestLe electra s t := by
@@ -236,7 +236,7 @@ theorem eligibleKept_moveToActiveValidator {perEpoch amount forkEpoch : Gwei}
   · exact ⟨v, by rw [(PqDeposits.moveToActiveValidator_other same moved).1]; exact read, held⟩
 
 /-- A refill candidate that was not replaced has the PQ fork epoch as its eligibility epoch. -/
-private theorem candidate_eligibility {forkEpoch : Epoch} {s : BeaconState preset fork}
+theorem candidate_eligibility {forkEpoch : Epoch} {s : BeaconState preset fork}
     {v : Validator} (candidate : PqDeposits.refillCandidate forkEpoch s v = true)
     (kept : PqDeposits.replaced v = false) : v.activationEligibilityEpoch = forkEpoch := by
   simp only [PqDeposits.refillCandidate, kept, Bool.false_eq_true, ↓reduceIte, isRefillCandidate,
