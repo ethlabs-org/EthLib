@@ -1129,8 +1129,8 @@ private theorem epoch_delayed_slashing_nondebit {x m n : ForkedBeaconState prese
     have edge := EpochStage.action_cases.mp computed
     simp only [List.mem_cons, List.not_mem_nil, or_false] at member
     rcases member with rfl | rfl | rfl | rfl
-    · exact (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.2
-    · exact (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.2
+    · exact (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.2
+    · exact (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.2
     · exact (frame_processRewardsAndPenalties edge).slot
     · exact (frame_processRegistryUpdates edge).slot
   have epoch : getCurrentEpoch registered = getCurrentEpoch m.state := by

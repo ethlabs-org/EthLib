@@ -779,8 +779,9 @@ private theorem reservedFrame_records_stage {x : ForkedBeaconState preset} {high
     {rounding : Nat → Nat} {fork : Fork} {s t : BeaconState preset fork} {epoch : Epoch}
     {queue : List TaggedEntry} {owned : Ownership} {stage : EpochStage}
     (silent : SilentStage stage) (ok : EpochStage.action config checks stage s = .ok t)
-    (other : stage ≠ .rewards ∧ stage ≠ .registry ∧ stage ≠ .slashings ∧
-      stage ≠ .pendingDeposits ∧ stage ≠ .pendingConsolidations ∧ stage ≠ .effectiveBalances)
+    (other : stage ≠ .rewards ∧ stage ≠ .reserveRewards ∧ stage ≠ .registry ∧
+      stage ≠ .slashings ∧ stage ≠ .pendingDeposits ∧ stage ≠ .pendingConsolidations ∧
+      stage ≠ .effectiveBalances)
     (reserve : ReserveCut x high ⟨fork, s⟩ epoch (queue.map (·.entry)) owned)
     (assignment : AssignmentCut rounding queue owned)
     (erasure : QueueErasure queue (pendingQueue ⟨fork, s⟩)) :
@@ -957,8 +958,9 @@ It does so at the same ownership. -/
 private theorem covers_records_stage {x : ForkedBeaconState preset} {fork : Fork}
     {u v : BeaconState preset fork} {owned : Ownership} {stage : EpochStage}
     (step : EpochStage.action config checks stage u = .ok v)
-    (other : stage ≠ .rewards ∧ stage ≠ .registry ∧ stage ≠ .slashings ∧
-      stage ≠ .pendingDeposits ∧ stage ≠ .pendingConsolidations ∧ stage ≠ .effectiveBalances) :
+    (other : stage ≠ .rewards ∧ stage ≠ .reserveRewards ∧ stage ≠ .registry ∧
+      stage ≠ .slashings ∧ stage ≠ .pendingDeposits ∧ stage ≠ .pendingConsolidations ∧
+      stage ≠ .effectiveBalances) :
     (EndpointCoverAll x ⟨fork, u⟩ owned → EndpointCoverAll x ⟨fork, v⟩ owned) ∧
       (FutureEffectiveCover x ⟨fork, u⟩ owned → FutureEffectiveCover x ⟨fork, v⟩ owned) := by
   obtain ⟨validators, balances, _, _, slot⟩ := (EpochStage.action_cases.mp step).records other
@@ -1011,10 +1013,10 @@ private theorem reservedFrame_epochSuffix_lifecycle {x : ForkedBeaconState prese
   change EpochTrace _ [] _ _ at empty
   cases empty
   have one := reservedFrame_records_stage (config := config) (checks := checks) .payments paid
-    ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩ reserve assignment erasure
+    ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩ reserve assignment erasure
   -- The payments stage keeps the validators and the balances, so the cover still holds.
   obtain ⟨validators, balances, _, _, _⟩ :=
-    (EpochStage.action_cases.mp paid).records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
+    (EpochStage.action_cases.mp paid).records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
   have two := reservedFrame_effective (config := config) (checks := checks) updated
     (endpointCover_records validators balances endpointBalance)
     one.2.2.2.2.2.2.2.2 one.2.2.2.2.1 one.2.2.2.2.2.2.1
@@ -1043,7 +1045,7 @@ private theorem reservedFrame_epochSuffix_lifecycle {x : ForkedBeaconState prese
   --
   -- The update keeps both covers from the endpoint cover at its input.
   have c0 := covers_records_stage (x := x) (owned := owned) paid
-    ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
+    ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
   have updatedOk := (show processEffectiveBalanceUpdates _ = .ok _ from
     EpochStage.action_cases.mp updated)
   -- The payments stage keeps the registry and the balances, so their sizes still match.
