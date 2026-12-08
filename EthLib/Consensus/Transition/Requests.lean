@@ -75,8 +75,11 @@ def requestPartialWithdrawal (config : Config) (state : BeaconState preset fork)
   -- It withdraws `min(b - k, a)`, for the requested amount `a`.
   let toWithdraw := min (balance - kept) amount
   -- The withdrawal waits in the exit churn, then `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs.
-  let (state, exitEpoch) ←
-    liftAccessor (computeExitEpochAndUpdateChurn config state electra toWithdraw)
+  --
+  -- From PQ a reserve validator without a seat books no churn, as spec d4173f7d2 says.
+  let (state, exitEpoch) ← liftAccessor (if .pq ≤ fork then
+      computeExitEpochForValidator config state index toWithdraw
+    else computeExitEpochAndUpdateChurn config state electra toWithdraw)
   let withdrawableEpoch ←
     liftAccessor (liftArith (addChecked exitEpoch config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
   -- It joins the pending partial withdrawals.
