@@ -50,7 +50,7 @@ and the effective balance.
 
 It is read from a validator with the same effective balance and credentials. -/
 theorem sweepMaxEffectiveBalance_between {entry validator : Validator}
-    (sameBalance : entry.effectiveBalance = validator.effectiveBalance)
+    (_sameBalance : entry.effectiveBalance = validator.effectiveBalance)
     (sameCredentials : entry.withdrawalCredentials = validator.withdrawalCredentials) :
     min (withdrawalMaxEffectiveBalance preset fork validator) validator.effectiveBalance ≤
         sweepMaxEffectiveBalance preset fork entry ∧
@@ -64,27 +64,10 @@ theorem sweepMaxEffectiveBalance_between {entry validator : Validator}
   have lowLeft : min (withdrawalMaxEffectiveBalance preset fork validator)
       validator.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork validator :=
     UInt64.le_iff_toNat_le.mpr (by rw [UInt64.toNat_min]; exact Nat.min_le_left _ _)
-  have lowRight : min (withdrawalMaxEffectiveBalance preset fork validator)
-      validator.effectiveBalance ≤ validator.effectiveBalance :=
-    UInt64.le_iff_toNat_le.mpr (by rw [UInt64.toNat_min]; exact Nat.min_le_right _ _)
+  -- The cap of the sweep is the cap of the credentials at every fork.
   unfold sweepMaxEffectiveBalance
-  split
-  · rename_i pq
-    unfold PqDeposits.effectiveBalanceCap
-    split
-    · -- A frozen cap is the effective balance.
-      rw [sameBalance]
-      exact ⟨lowRight, .inr (UInt64.le_refl _)⟩
-    · -- From PQ the cap of the credentials is the largest effective balance of the fork.
-      have electra : Base.Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
-      have largest : getMaxEffectiveBalance preset entry =
-          withdrawalMaxEffectiveBalance preset fork entry := by
-        unfold withdrawalMaxEffectiveBalance
-        simp only [electra, ↓reduceIte]
-      rw [largest, cap]
-      exact ⟨lowLeft, .inl (UInt64.le_refl _)⟩
-  · rw [cap]
-    exact ⟨lowLeft, .inl (UInt64.le_refl _)⟩
+  rw [cap]
+  exact ⟨lowLeft, .inl (UInt64.le_refl _)⟩
 
 /-- One epoch of a leak keeps three bounds on the effective and capped balances of a voter.
 
@@ -281,7 +264,7 @@ theorem effectiveBalance_ge_of_voterRun (altair : .altair ≤ fork)
     -- Then its flags of the previous epoch there have the timely source and target.
     (voted : ∀ t < epochs, ∀ validator,
       (states t).validators.data[index]? = some validator →
-        isEligibleValidator fork (getPreviousEpoch (states t)) validator = .ok true →
+        eligibleAtPosition (states t) validator index = true →
         ∃ flags, ((states t).previousEpochParticipation altair).data[index]? = some flags ∧
           hasFlag flags TIMELY_SOURCE_FLAG_INDEX = true ∧
           hasFlag flags TIMELY_TARGET_FLAG_INDEX = true)
@@ -338,7 +321,11 @@ theorem effectiveBalance_ge_of_voterRun (altair : .altair ≤ fork)
       have nowCap := (withdrawalMaxEffectiveBalance_of_credentials (preset := preset)
         (fork := fork) nowCredentials).trans currentCap
       rw [nowCap] at capped finalCap
-      rw [currentCap] at effectiveOk
+      -- The sweep reads the cap of the credentials, which the slot keeps.
+      have sweepCap : sweepMaxEffectiveBalance preset fork
+          { now with effectiveBalance := current.effectiveBalance } =
+            withdrawalMaxEffectiveBalance preset fork validator := nowCap
+      rw [sweepCap] at effectiveOk
       obtain ⟨last, atLast, settledLow⟩ := capped settled atSettled
       have settledNat := UInt64.le_iff_toNat_le.mp settledLow
       have raisedNat := UInt64.le_iff_toNat_le.mp raised
@@ -380,7 +367,7 @@ theorem effectiveBalance_ge_of_voterRun_of_bands (altair : .altair ≤ fork)
       (states t).validators.data[index]? = some validator → validator.slashed = false)
     (voted : ∀ t < epochs, ∀ validator,
       (states t).validators.data[index]? = some validator →
-        isEligibleValidator fork (getPreviousEpoch (states t)) validator = .ok true →
+        eligibleAtPosition (states t) validator index = true →
         ∃ flags, ((states t).previousEpochParticipation altair).data[index]? = some flags ∧
           hasFlag flags TIMELY_SOURCE_FLAG_INDEX = true ∧
           hasFlag flags TIMELY_TARGET_FLAG_INDEX = true)
@@ -405,12 +392,14 @@ theorem effectiveBalance_ge_of_voterRun_of_bands (altair : .altair ≤ fork)
           (unsourced t during)
       -- The update reads the validator after the slot, with its effective balance from before.
       exact ⟨before, settled, effective, now, atBefore, atSettled, raised,
-        ⟨_, rfl, nowCredentials, effectiveOk⟩, atNow, nowEffective, nowKey, nowCredentials⟩)
+        ⟨{ now with effectiveBalance := current.effectiveBalance }, rfl, nowCredentials,
+          effectiveOk⟩, atNow, nowEffective, nowKey, nowCredentials⟩)
     (fun t during now atNow nowKey => by
       obtain ⟨final, atFinal, finalKey, finalEffective, finalCap, capped⟩ :=
         voterSteps_kept (steps t during) atNow nowKey
-      exact ⟨final, atFinal, finalKey, finalEffective, finalCap, capped, fun before =>
-        (voterSteps_kept_of_lt_pq before (steps t during) atNow nowKey).2.2.2.2⟩)
+      refine ⟨final, atFinal, finalKey, finalEffective, finalCap, capped, fun before => ?_⟩
+      obtain ⟨-, -, -, -, -, early⟩ := voterSteps_kept_of_lt_pq before (steps t during) atNow nowKey
+      exact early)
     found keyed held
 
 /-- A leak returns two thirds of the active stake to the voters, with stakes read at the start.
@@ -447,7 +436,7 @@ theorem twoThirds_of_leakRun_start (altair : .altair ≤ fork)
     (absent : ∀ j ∈ absents, ∀ t < epochs, ∀ validator,
       (states t).validators.data[j]? = some validator →
         threshold < validator.effectiveBalance.toNat →
-        isEligibleValidator fork (getPreviousEpoch (states t)) validator = .ok true ∧
+        eligibleAtPosition (states t) validator j = true ∧
           ∀ flags, ((states t).previousEpochParticipation altair).data[j]? = some flags →
             hasFlag flags TIMELY_TARGET_FLAG_INDEX = false)
     (started : ∀ j ∈ absents, ∃ validator balance,
@@ -474,7 +463,7 @@ theorem twoThirds_of_leakRun_start (altair : .altair ≤ fork)
     -- Then its flags of the previous epoch there have the timely source and target.
     (voted : ∀ v ∈ voters, ∀ t < epochs, ∀ validator,
       (states t).validators.data[v.toNat]? = some validator →
-        isEligibleValidator fork (getPreviousEpoch (states t)) validator = .ok true →
+        eligibleAtPosition (states t) validator v.toNat = true →
         ∃ flags, ((states t).previousEpochParticipation altair).data[v.toNat]? = some flags ∧
           hasFlag flags TIMELY_SOURCE_FLAG_INDEX = true ∧
           hasFlag flags TIMELY_TARGET_FLAG_INDEX = true)
