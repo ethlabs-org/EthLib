@@ -520,6 +520,8 @@ private theorem reservedReplay_slot_last {g x : ForkedBeaconState preset} {fork 
     rw [far'] at activated
     exact absurd (UInt64.lt_of_le_of_lt activated finite) (UInt64.lt_irrefl _)
   have slashedSpan := epochPrefix_slashedSpan pre caps
+    ⟨shared.slashedActivated genesis caps delay,
+      fun heze => absurd heze (Nat.not_le_of_lt (Nat.lt_trans earlyX (by decide)))⟩
     cachedOk epoch.toEpochPrefix depositsOk
   have horizon : next.toNat ≤ horizonEnd x high := by
     have epochs : (getCurrentEpoch cached).toNat = (getCurrentEpoch s).toNat := by
@@ -961,7 +963,9 @@ private theorem reservedReplay_run {g x y : ForkedBeaconState preset}
   obtain ⟨initialOwned, initial, frame, cover, future⟩ :=
     reservedFrame_initial shared genesis high electraX rounding
   -- The sources of the queue at `x` have their exits assigned there.
-  have initialSources := (shared.pendingConsolidation_invariant genesis electraX delay).2
+  have initialSources := (shared.pendingConsolidation_invariant genesis electraX delay
+    fun pq => absurd (Nat.lt_of_le_of_lt (Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps))
+      early) (by decide)).2
   revert early endEpoch roundingAt
   -- A slot step extends the replay by the replay of a slot step.
   --
