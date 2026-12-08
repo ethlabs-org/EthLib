@@ -24,6 +24,53 @@ The upgrade needs their slots in the previous epoch, which well-formed pending a
 Each step also keeps which validators are active in each epoch up to the current one.
 
 That bounds the weight of the flags by the active balances of the two epochs.
+
+## The upgrade to PQ
+
+The upgrade to PQ keeps both flag arrays, and `upgradePqValidator` can still cap an exit.
+
+It caps the exit at the upgrade epoch.
+
+It caps every unregistered validator but one active with no exit and with execution credentials.
+
+So the upgrade keeps the flags only at active validators from a fresh start.
+
+A fresh start has no current flag set, and an upgrade epoch after genesis.
+
+A chain step reaches PQ only at the first slot of an epoch after genesis.
+
+The epoch transition at that slot has just unset the current flags.
+
+So `ChainStep.flagsActive` and `flagsActive_of_chainSteps` need no premise about the upgrade.
+
+The partial result at an upgrade from an arbitrary state is retired.
+
+It was `FlagsActive.of_upgradeNext_except`, with `FlagsActiveExcept` and `PqDeactivated`.
+
+Its exception `PqExitCapped` is retired too, though the upgrade can still cap an exit.
+
+Two slot results are retired with it: `FlagsActive.of_advanceSlot_except` and `_of_unflagged`.
+
+So are `FlagsActive.except`, `FlagsActiveExcept.flagsActive`, `HandedOver` and `SlotExcepted`.
+
+So are `SlotActivityKept` and `slotActivityKept_of_beforePq`.
+
+Two controls show that each part of a fresh start is needed.
+
+Each uses an unregistered validator with BLS credentials, active from genesis with no exit:
+
+- With upgrade epoch 10 and a current flag at the validator, the upgrade sets its exit to 10.
+  The validator is then inactive at the current epoch 10, where the flag is.
+- With upgrade epoch 0 and a previous flag at the validator, the upgrade sets its exit to 0.
+  The previous epoch is also 0, so the flag sits at an inactive validator.
+
+Examples after `FlagsActive.of_upgradeToPq` check both on the validator in Lean.
+
+The two whole states are source-level counterexamples, not checked in Lean.
+
+Each also holds a registered proposer that stays active, so the upgrade has a proposer.
+
+A validator with execution credentials instead stays active, so it separates neither part.
 -/
 
 @[expose] public section
@@ -742,6 +789,32 @@ theorem FlagsActive.of_upgradeToPq {pre : BeaconState preset .hegota}
     nonzero found, fun found => ?_⟩
   rw [show (post.currentEpochParticipation altair).data = _ from lists.2] at found
   exact absurd (fresh _ (Array.mem_of_getElem? found)) nonzero
+
+/-- An unregistered validator with the given credentials, active from genesis with no exit. -/
+private abbrev controlValidator (credentials : Bytes32) : Validator :=
+  ⟨⟨Vector.replicate 48 0⟩, credentials, 32000000000, false, 0, 0, FAR_FUTURE_EPOCH,
+    FAR_FUTURE_EPOCH⟩
+
+-- Before the upgrade, the validator with BLS credentials is active at epochs 0 and 10.
+example : isActiveValidator (controlValidator (Vector.replicate 32 0)) 0 = true := by decide
+
+example : isActiveValidator (controlValidator (Vector.replicate 32 0)) 10 = true := by decide
+
+-- Control for unset current flags: an upgrade at epoch 10 makes it inactive at epoch 10.
+example : (match upgradePqValidator 10 0 256 false (controlValidator (Vector.replicate 32 0)) with
+    | .ok w => isActiveValidator w 10
+    | .error _ => true) = false := by decide
+
+-- Control for an epoch after genesis: an upgrade at epoch 0 makes it inactive at epoch 0.
+example : (match upgradePqValidator 0 0 256 false (controlValidator (Vector.replicate 32 0)) with
+    | .ok w => isActiveValidator w 0
+    | .error _ => true) = false := by decide
+
+-- With execution credentials the validator stays active at epoch 10, so it separates neither part.
+example : (match upgradePqValidator 10 0 256 false
+      (controlValidator ((Vector.replicate 32 0).set 0 1)) with
+    | .ok w => isActiveValidator w 10
+    | .error _ => false) = true := by decide
 
 /-- An upgrade keeps the flags set only at active validators.
 
