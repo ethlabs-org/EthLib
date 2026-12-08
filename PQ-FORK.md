@@ -1082,7 +1082,9 @@ The reserve input waits on lane B's charge interface, the run lift of `processBl
 **Open run assumption, to be removed.** The ghost total of `unexitedStake` rises is bounded by a `RunConditions` field, carried as a `raised`-style ghost in `ChainCharge`.
 It cannot be derived from deposit inflow and issuance as stated: a consolidation re-adds exited stake to an unexited target, and hysteresis lets an effective balance rise faster than its rewards.
 A per-epoch, per-validator hysteresis term would be true but vacuous, about 1.4M ETH of lift per epoch on today's registry.
-So the bound charges one hysteresis band per validator once, from an amortisation lemma proved first; the churn part costs about 347k ETH a year of wave charge.
+A single band per validator is also too small: a frozen-cap reserve validator at 64 ETH rises 32 ETH in one update (`thaw_step`), and a repeatable cycle gains 1 ETH for 0.52 ETH of inflow (`oscillation_cycle`).
+So the bound charges the start registry's gaps between balance and effective balance plus one band per validator, and a constant multiple of inflow.
+The constant, 5 from reading the source, is the open item until a kernel check and the amortisation lemma prove it; on mainnet the charge is about 1.74M ETH a year, against a steady reserve term of 1.68M.
 A consolidation-pairing invariant and that amortisation lemma, in progress, replace the field ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508893015)).
 The cursor input waits on `blockChargeAt`: with the uncapped block charge, the left side of the domination condition is about 249 times the exit step at a budget of 2^57.
 The witness theorems discharge both from their runs' fork bound ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508223658)).
