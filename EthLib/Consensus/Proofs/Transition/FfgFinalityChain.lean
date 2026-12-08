@@ -254,4 +254,42 @@ theorem slackFinalized_chainRoot_of_chainSteps
   slackFinalized_activeSetAt_of_chainSteps positive window apart computed steps beforePq
     (SlackStepBounds.of_toChainRoot large)
 
+/-- Along a run of steps of a chain from genesis, the finalized checkpoint is slack-finalized, at
+every fork.
+
+The validator sets are those that the justifying steps read, which must agree for each checkpoint.
+
+The weights and the votes are those of `slackFinalized_activeSetAt_of_chainSteps`. -/
+theorem slackFinalized_justifyingSet_of_chainSteps
+    -- An epoch must have at least one slot, and the buffer of roots must cover three epochs.
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    (window : 3 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat)
+    -- The seed lookahead must leave room in the buffer of RANDAO mixes.
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    {fork : Fork} {state : BeaconState preset fork} {eth1BlockHash : Hash32}
+    {eth1Timestamp : UInt64} {deposits : Array Deposit}
+    -- The genesis state built from deposits exists only at Phase 0.
+    {phase0 : fork = .phase0}
+    (computed :
+      initializeBeaconStateFromEth1 config checks eth1BlockHash eth1Timestamp deposits phase0 =
+        .ok state)
+    {last : ForkedBeaconState preset}
+    (steps : Relation.ReflTransGen (ChainStep config checks) ⟨fork, state⟩ last)
+    -- The justifying steps of each checkpoint read one set.
+    (agree : JustifyingSetsAgree config checks block ⟨fork, state⟩ last)
+    -- Each step on any run between them must meet the bounds on the stake and the blocks.
+    (meets : ∀ forked after,
+      Relation.ReflTransGen (ChainStep config checks) ⟨fork, state⟩ forked →
+      ChainStep config checks forked after →
+      Relation.ReflTransGen (ChainStep config checks) after last →
+      SlackStepBounds block forked after) :
+    SlackFinalized (justifyingSet config checks block ⟨fork, state⟩ last)
+      (justifyingNextSet config checks block ⟨fork, state⟩ last)
+      (justifyingBalances config checks block ⟨fork, state⟩ last) (block (Vector.replicate 32 0))
+      (ffgVotes block (runVotes config checks ⟨fork, state⟩ last))
+      (last.state.finalizedCheckpoint.toFfg block) :=
+  slackFinalized_of_chainSteps positive window apart computed steps
+    fun forked after reach step rest =>
+      .of_justifyingSet agree reach step rest (meets forked after reach step rest)
+
 end EthLib.Consensus
