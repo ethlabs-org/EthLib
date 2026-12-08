@@ -2549,9 +2549,9 @@ Not yet released.
 - In Lean and Python, from PQ a node subscribes to `SUBNETS_PER_NODE_PQ` attestation subnets, as consensus-specs [780d3d1f6](https://github.com/ethereum/consensus-specs/commit/780d3d1f6f2d70e54adf277ae124a53b95011bc2) specifies ([#5755](https://github.com/ethereum/EthLib/issues/5755)).
   `Config.SUBNETS_PER_NODE_PQ` (new) is 1 on mainnet and minimal, and the spec map of the Beacon API writes it.
   `Config.subnetsPerNode` (new) gives the count of a fork: `SUBNETS_PER_NODE_PQ` from PQ and `SUBNETS_PER_NODE` before.
-  `computeSubscribedSubnets` and the binding `compute_subscribed_subnets` of `ethlib.consensus` return `SUBNETS_PER_NODE_PQ` subnets from PQ.
+  `computeSubscribedSubnets` and the binding `compute_subscribed_subnets` of `ethlib.consensus` return `SUBNETS_PER_NODE_PQ` subnets from PQ, once a configuration schedules PQ.
   `computeSubscribedSubnets_ok` (`Consensus/Proofs/Gossip/Topics.lean`) reads `config.subnetsPerNode (config.forkAtEpoch epoch)` in place of `config.SUBNETS_PER_NODE`, in its `perNode` premise and in the length of the subnets.
-  Callers pass the count of the fork of the epoch, which before PQ is `SUBNETS_PER_NODE`.
+  Callers prove the bound for the count selected at that epoch, which before PQ is `SUBNETS_PER_NODE`.
 
 - In Lean, `gloasBlockBalanceReplay_result` (`Consensus/Proofs/DirectSafety/IntervalFunding.lean`) drops its premise that the fork is before PQ ([#5627](https://github.com/ethereum/EthLib/issues/5627)).
   From PQ a block that the transition accepts also replays to the state after it: its proof changes no state, and no sync aggregate follows.

@@ -193,7 +193,9 @@ A node gets the subnets per node, each below the number of attestation subnets.
 
 Both numbers are those of the fork of the epoch.
 
-The counts must be positive, and the prefix must have at most 40 bits.
+The number of subnets of that fork and `EPOCHS_PER_SUBNET_SUBSCRIPTION` must not be 0.
+
+The prefix must have at most 40 bits.
 
 The epoch must leave room for one subscription period.
 

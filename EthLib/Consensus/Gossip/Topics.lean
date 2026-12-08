@@ -148,7 +148,7 @@ def Config.subnetsPerNode (config : Config) (fork : Fork) : UInt64 :=
 
 They are the number of subnets and the number of subnets per node of the fork of the epoch.
 
-So a vote of a slot before PQ keeps the numbers before PQ. -/
+So a subscription for an epoch before PQ keeps the numbers before PQ. -/
 def Config.subnetParametersAt (config : Config) (epoch : Epoch) :
     Networking.Gossip.SubnetParameters :=
   { config.toSubnetParameters with
