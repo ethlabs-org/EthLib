@@ -1966,14 +1966,14 @@ private theorem FloorTrace.block_step {fork : Fork} {s t : BeaconState preset fo
 /-- The existing slot upper bound raises the account only at its actual backing-balance point. -/
 private theorem FloorTrace.slot_update {fork : Fork} {s t : BeaconState preset fork}
     (computed : advanceSlot config checks s = .ok t) (i : Nat)
-    (inside : i < s.validators.data.size)
+    (inside : i < s.validators.data.size) (early : fork < .pq)
     {low base quotient : Nat} {a b : FloorAccount} (trace : FloorTrace low base quotient a b)
     (balance : b.balance = actualBalanceAt ⟨fork, t⟩ i)
     (high : effectiveAt ⟨fork, s⟩ i ≤ b.high) :
     ∃ last, FloorTrace low base quotient a last ∧ last.balance = b.balance ∧
       last.debt = b.debt ∧ last.slashedHigh = b.slashedHigh ∧
       last.high = max b.high (effectiveAt ⟨fork, t⟩ i) := by
-  have bound := balanceDrift_slot_upper computed i inside
+  have bound := balanceDrift_slot_upper_of_lt computed i inside early
   by_cases unchanged : effectiveAt ⟨fork, t⟩ i ≤ b.high
   · exact ⟨b, trace, rfl, rfl, rfl, (Nat.max_eq_left unchanged).symm⟩
   · refine ⟨{ b with high := max b.high (effectiveAt ⟨fork, t⟩ i) },
@@ -1990,6 +1990,7 @@ private theorem FloorTrace.slot_transport {g x y : ForkedBeaconState preset}
     {advanced : BeaconState preset x.fork}
     (advanceOk : advanceSlot config checks x.state = .ok advanced)
     (upgrades : processUpgrades config checks ⟨x.fork, advanced⟩ = .ok y)
+    (early : x.fork < .pq) (endEarly : y.fork < .pq)
     (i : Nat) (v w : Validator) (initial : x.state.validators.data[i]? = some v)
     (final : y.state.validators.data[i]? = some w)
     (route : (v.activationEpoch ≠ FAR_FUTURE_EPOCH ∨ .pectra ≤ x.fork) ∨
@@ -2003,16 +2004,16 @@ private theorem FloorTrace.slot_transport {g x y : ForkedBeaconState preset}
       effectiveAt y i ≤ last.high ∧
       max low last.high ≤ (withdrawalMaxEffectiveBalance preset y.fork w).toNat ∧
       last.high = max b.high (effectiveAt y i) := by
-  obtain ⟨u, found, life⟩ := (registryLifecycle_advanceSlot advanceOk).validators i v initial
+  obtain ⟨u, found, life⟩ := (registryLifecycle_advanceSlot early advanceOk).validators i v initial
   have kept : effectiveAt y i = effectiveAt ⟨x.fork, advanced⟩ i := by
     rcases route with (activated | electra) | fixed
     · exact balanceDrift_upgrades_active upgrades i u found
         (by rwa [life.activationEpoch activated])
     · simp only [effectiveAt, processUpgrades_validators_of_electra (s := ⟨x.fork, advanced⟩)
-        electra upgrades]
+        electra upgrades endEarly]
     · rw [processUpgrades_eq_of_fork_le upgrades fixed]
   obtain ⟨last, done, balance, debt, slashed, raised⟩ := trace.slot_update advanceOk i
-    (Array.getElem?_eq_some_iff.mp initial).1 balance high
+    (Array.getElem?_eq_some_iff.mp initial).1 early balance high
   have tail : Run config checks x y := Run.nil.snoc (.slot ok)
   obtain ⟨z, located, mono⟩ := tail.validatorCap_mono caps
     i v initial
@@ -2125,7 +2126,9 @@ private theorem FloorTrace.slot_step {g x m y : ForkedBeaconState preset}
       have found := List.getLast?_eq_some_getLast (l := e :: rest) (by simp)
       exact (finish _ found).trans (ends _ found i.toNat)
   obtain ⟨last, done, atLast, lastDebt, flag, effective, cap, lastHigh⟩ := folded.slot_transport
-    (shared.append pre) genesis ok caps advanceOk upgrades i.toNat u w middle final
+    (shared.append pre) genesis ok caps advanceOk upgrades
+    (Nat.lt_trans (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le early) (by decide))
+    (Nat.lt_trans early (by decide)) i.toNat u w middle final
       route atBefore (by simpa only [kept] using effective)
       (by simpa only [kept] using capped)
   have endBalance : actualBalanceAt y i.toNat = actualBalanceAt ⟨m.fork, advanced⟩ i.toNat := by
@@ -2133,7 +2136,7 @@ private theorem FloorTrace.slot_step {g x m y : ForkedBeaconState preset}
     · have target : .pectra ≤ y.fork := Nat.le_trans electra (processUpgrades_fork_le (forked :=
         ⟨m.fork, advanced⟩) upgrades)
       have data := (processUpgrades_retained_data (s := ⟨m.fork, advanced⟩) electra upgrades
-          target).2.1
+          target (Nat.lt_trans early (by decide))).2.1
       simp only [actualBalanceAt, data]
     · exact empty' rfl i.toNat
   exact ⟨before, last, folded, done, ⟨advanced, advanceOk, atBefore⟩,
