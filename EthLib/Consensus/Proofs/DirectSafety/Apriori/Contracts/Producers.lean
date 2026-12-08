@@ -428,7 +428,9 @@ theorem NewCohortCuts.debit_budget_of_penaltyProducer
     have same := Except.ok.inj ((reads i).symm.trans read)
     simpa only [same] using initial
   have bounds := cohort.slack_penalty_bounds
-    (run_justified_separated shared supported.1).1.registryIndexable parts events
+    (run_justified_separated shared supported.1).1.registryIndexable
+    (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt
+      (fork_le_of_chainSteps tail.chainSteps) supported.2.2.2.2.1) (by decide)))) parts events
     (fun i _ => included i)
   have numeric := producer shared tail high supported twoSlots events replayed
   have horizon : ix x y + 1 ≤ driftHorizon x high + 1 := by
@@ -492,7 +494,9 @@ private theorem NewCohortCuts.allocation_of_replay
     have same := Except.ok.inj ((reads i).symm.trans read)
     simpa only [same] using initial
   have bounds := cohort.slack_penalty_bounds
-    (run_justified_separated shared supported.1).1.registryIndexable parts events
+    (run_justified_separated shared supported.1).1.registryIndexable
+    (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt
+      (fork_le_of_chainSteps tail.chainSteps) supported.2.2.2.2.1) (by decide)))) parts events
     (fun i _ => included i)
   have numeric := producer shared tail high supported twoSlots events replayed
   have horizon : ix x y + 1 ≤ driftHorizon x high + 1 := by

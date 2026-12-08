@@ -933,13 +933,16 @@ private theorem source_resource_budgets
           referenceCount x := by
   have early := supported.2.2.2.2.1
   have startEarly := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early
+  have startPq : x.fork < .pq := Nat.lt_trans startEarly (by decide)
   have activeOnly (i : Nat) (member : i ∈ carrier) : ∃ v,
       x.state.validators.data[i]? = some v ∧
       isActiveValidator v (getCurrentEpoch x.state) = true := by
     obtain ⟨v, found, enabled, _⟩ := active i member
     exact ⟨v, found, enabled⟩
   have indexable := (run_justified_separated shared supported.1).1.registryIndexable
-  have slack := initial_active_slack_le carrier indexable activeOnly
+  -- Before PQ the activity test of the fork is the plain one.
+  have slack := initial_active_slack_le carrier indexable fun i member => by
+    simpa only [isActiveValidatorAtFork_before_pq startPq] using activeOnly i member
   have prefixPenalty := prefix_resource_sum_le carrier parts events
     (fun i => floorPenaltyDebit i) included
   have allPenalty : (events.map fun e => ∑ i ∈ carrier, floorPenaltyDebit i e).sum ≤
@@ -951,7 +954,9 @@ private theorem source_resource_budgets
     | nil => simp
     | cons e events ih =>
       simp only [List.map_cons, List.sum_cons]
-      exact Nat.add_le_add (initial_unslashed_debit_le carrier indexable active
+      exact Nat.add_le_add (initial_unslashed_debit_le carrier indexable
+        (fun i member => by
+          simpa only [isActiveValidatorAtFork_before_pq startPq] using active i member)
         (fun i => floorPenaltyDebit i e)) ih
   refine ⟨?_, ?_, initial_active_carrier_card_le carrier
     (shared.pubkeysDistinct supported.1) startEarly activeOnly⟩
@@ -1613,6 +1618,9 @@ theorem NewCohortCuts.slack_penalty_bounds
     {x y : ForkedBeaconState preset} {tail : Run config checks x y}
     {ledger : LedgerCuts tail} (cohort : NewCohortCuts tail high ledger)
     (indexable : x.state.RegistryIndexable)
+    -- From PQ each member of the cohort must also pass the activity test of the fork.
+    (atFork : .pq ≤ x.fork → ∀ i ∈ cohort.cohort, ∀ v, x.state.validators.data[i]? = some v →
+      isActiveValidatorAtFork x.fork v (getCurrentEpoch x.state) = true)
     (parts : Nat → List (BalanceEvent preset)) (events : List (BalanceEvent preset))
     (included : ∀ i ∈ cohort.cohort, parts i <+: events) :
     (∑ i ∈ cohort.cohort, (effectiveAt x i - actualBalanceAt x i)) ≤ startSlack x ∧
@@ -1622,7 +1630,8 @@ theorem NewCohortCuts.slack_penalty_bounds
             else floorPenaltyDebit i.toNat e).sum).sum := by
   have active (i : Nat) (member : i ∈ cohort.cohort) : ∃ v,
       x.state.validators.data[i]? = some v ∧
-      isActiveValidator v (getCurrentEpoch x.state) = true ∧ v.slashed = false := by
+      isActiveValidatorAtFork x.fork v (getCurrentEpoch x.state) = true ∧ v.slashed = false := by
+    have inCohort := member
     rw [cohort.exactUniverse, Finset.mem_filter] at member
     have selected := member.2.1
     cases found : x.state.validators.data[i]? with
@@ -1630,7 +1639,11 @@ theorem NewCohortCuts.slack_penalty_bounds
     | some v =>
       refine ⟨v, rfl, ?_⟩
       simp only [found, Option.any_some, Bool.and_eq_true] at selected
-      exact ⟨selected.1.1, by cases clean : v.slashed <;> simp_all⟩
+      refine ⟨?_, by cases clean : v.slashed <;> simp_all⟩
+      by_cases pq : .pq ≤ x.fork
+      · exact atFork pq i inCohort v found
+      · rw [isActiveValidatorAtFork_before_pq (Nat.lt_of_not_le pq)]
+        exact selected.1.1
   refine ⟨initial_active_slack_le cohort.cohort indexable (fun i member => by
     obtain ⟨v, found, enabled, _⟩ := active i member
     exact ⟨v, found, enabled⟩), ?_⟩

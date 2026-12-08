@@ -1900,9 +1900,11 @@ private theorem anchor_floor_core {g x r : ForkedBeaconState preset} {high : Nat
     fun i member => (facts i member).1).trans (List.sum_le_sum fun e _ =>
       Finset.sum_le_sum_of_subset_of_nonneg (fun i member => inCohort i member)
         fun _ _ _ => Nat.zero_le _) |>.trans penalty
+  have xPq : x.fork < .pq :=
+    Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps pre.chainSteps) early) (by decide)
   have slack := initial_active_slack_le R xIndexable fun i member => by
     obtain ⟨v, found, active, _⟩ := cohort i (inCohort i member)
-    exact ⟨v, found, active⟩
+    exact ⟨v, found, by rwa [isActiveValidatorAtFork_before_pq xPq]⟩
   have slashing := slashing R flag (Finset.filter_subset _ _)
   -- One increment per key, at most one key per active key at `x`.
   have count : R.card ≤ finalKeyCount preset (referenceStake x) (referenceCount x)
