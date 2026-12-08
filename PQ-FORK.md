@@ -62,6 +62,7 @@ The readers need a key shared through the checkpoint registry, so a weaker concl
   The eligibility clause is dropped at PQ because refill and reserve top-ups reset eligibility.
   Control: `freshAdmission_leaves_pendingTail` (Pari's [09c14861a](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7506574298)), a constructed minimal PQ state; the bound is met with equality, 15 = 10 + 1 + 4.
 - `active_registry_of_pendingTail`, `registered_of_shared_checkpoint` and the committee-window readers take `.pq ≤ fork → epoch < C + 1 + MAX_SEED_LOOKAHEAD`, carried up to their public consumers.
+  The window readers take it only when the head is not the justified root; the same-root case reads exactly, with no epoch limit.
   The `_of_beforePq` forms keep the old statements.
   Lane 2's [reader analysis and tail controls](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7506394611) show containment holds at 16 and fails at 17 and 40 for `C = 12`, lookahead 4.
 - Later work: a conclusion about keys rather than indices could recover coverage under non-finality.
@@ -71,9 +72,9 @@ The readers need a key shared through the checkpoint registry, so a weaker concl
 
 Head totality does not break this way on one chain.
 `isHeadWeak` (`is_head_weak`) reads the justified registry only for indices in `equivocatingIndices`.
-`onAttesterSlashing` validates the slashing against the justified state, and at PQ an index with no registration there has the zero XMSS key, so a late entrant never becomes an equivocator.
-The PQ proof of `ActiveEquivocatorsRegistered` uses that store invariant instead of the registry transport above, keeping the statements at every fork.
-The invariant needs a cryptographic assumption, `SignatureChecks.XmssZeroKeyRejectsOn`: no XMSS check the run made accepts a signature under the zero key.
+`onAttesterSlashing` validates the slashing against the justified state, and at PQ an index with no registration there has the zero XMSS key, so a late entrant does not become an equivocator while its index has no registration in the validating state.
+The target PQ proof of `ActiveEquivocatorsRegistered` uses that store invariant instead of the registry transport above, keeping the statements at every fork; the store-history induction and the honest-head readers are open.
+The invariant needs a cryptographic assumption, `SignatureChecks.XmssZeroKeyRejectsOn`, restricted to the zero-key checks of the PQ slashings the store inserts: none of them accepts a signature.
 It also needs a proved run invariant: at PQ every registration names an index inside the registry.
 
 A justified switch is a PQ-specific break.
@@ -974,9 +975,9 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
 Unregistered active validators with execution credentials become reserves and keep their participation flags.
 That is the designed path, so a premise excluding flagged reserves would be false on mainnet runs.
 The PQ statements conclude the existing `_except` forms instead.
-An expiry lemma removes the exception after two epoch rotations of the participation lists, so the chain form holds except for upgrade positions until `E + 2`.
-At refill, the proof first tries to show on runs that a handed-over signer carries no flag.
-Both cases need kernel controls before any statement changes; the five pre-PQ restrictions in `8b7f09574` are not used.
+The target chain form carries the exceptions from the preceding state and expires inherited flags by rotation: on a fork crossing the slot rotates before upgrading, so inherited previous-epoch flags expire at the next rotation, and two rotations bound a bare upgrade; this chain form is open.
+At refill the exception stays for chains from arbitrary starts; it can be dropped only for genesis runs, once a reached invariant shows a handed-over signer carries no flag.
+Controls: `UpgradeControl.lean` and `SlotControl.lean` (`c88c982d`), constructed states; the five pre-PQ restrictions in `8b7f09574` are not used.
 [Ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507072996).
 
 ### Effective-balance statements at PQ
@@ -1012,6 +1013,7 @@ So `RegisteredValidatorsEligible` (registered implies unexited and compounding) 
 `ChainHolds` and `RunHolds` gain the field `registrations : ∀ heze, fork < .pq → RegisteredValidatorsEligible state heze`, which the Heze to PQ upgrade reads.
 At PQ, a pending deposit with an XMSS key creates a validator without a BLS signature check.
 So `DepositsWitnessed.keys` concludes a valid BLS deposit signature or, at PQ, an XMSS key; `Run.depositsWitnessed_of_before` keeps the old statement.
+Control: the fresh XMSS append with all-rejecting checks in `09c14861a` (`Control.lean`), at operation level.
 Both changes need operation-level controls before they land.
 `PinDrift.Internal.charge_activated` takes `y.fork < .pq`, because a reserve exit assigns an exit to a validator with activation `FAR`; its readers end before Gloas.
 `cappedNotLowered_processBlock` and `voterSteps_kept` read the cap `min W effectiveBalance`, because the PQ sweep may cap at the effective balance; their `_of_lt_pq` forms keep the old text.
@@ -1041,6 +1043,11 @@ The independent GPT review rejected the cut on the end fork, since only the firs
 `processEpoch_total_of_electra` takes `fork < .pq`; at PQ its premises leave no room for the deposit cursor.
 `processEpoch_total_of_pq` covers PQ with lane B's reserve-reward premises and the cursor headroom; the narrowing lands with it.
 `processPendingDepositsPq_total` reads actual bids: its `room` premise becomes `rates`, and `funded` becomes `< 2^63`, with the conclusion unchanged ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508714652)).
+
+### Upgrade frame for generic upgrade properties
+
+`processUpgrades_fromGloas` takes `toPq` beside `toHeze`: it is generic in an arbitrary fork-indexed property, which a Heze to PQ upgrade can falsify.
+Each concrete reader proves `toPq` from the shared frame `upgradeToPq_builderFields`, which keeps the builders, their pending payments and withdrawals and the bid, with the blob commitments retyped to the PQ bound ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7509255409)).
 
 ### Pending deposit laws at PQ
 
@@ -1074,7 +1081,7 @@ On mainnet it is about 4.52e6 per epoch at a budget of 2^57 Gwei, so `FAR` is ab
 The budget-free `epochConsolidationCharge` is about 9.454e12 per epoch, reaching `FAR` after about 1.95e6 epochs, 23.7 years.
 `Run.assignedProposers` and `Run.lookaheadActive` read `Run.earliestConsolidationEpoch_ne_far` at PQ, with no cursor premise.
 Discharging `consolidationRoom` from RunCharged needs the block side capped at `blockChargeAt`, 2 · (bidCap / (MIN_ACTIVATION_BALANCE + 1) + 1) = 128 per block on mainnet, from the capped effective-balance law.
-It also needs one block per slot along a run, and a per-epoch domination condition on the `RunStart` parameters: `epochConsolidationChargeAt budget + SLOTS_PER_EPOCH · blockChargeAt ≤ exitStep`.
+It also needs one block per slot along a run, and a per-epoch domination condition on the `RunStart` parameters: `epochConsolidationChargeAt budget + SLOTS_PER_EPOCH · blockChargeAt + 1 ≤ exitStep`.
 That condition holds for a budget above about 22,196 ETH with load 0, and is proved for `RunStart.mainnet`.
 Until the charge switch and the discharge land, lane C's `consolidationRoom` input stays off this branch ([review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507585039)).
 
@@ -1082,8 +1089,8 @@ Until the charge switch and the discharge land, lane C's `consolidationRoom` inp
 
 The ChainHolds route to PQ takes per-epoch inputs, `ChainEpochInputs`, vacuous before PQ.
 The reserve input charges `reserveIssuanceAt` against lane B's stake-based charge in `potentialTop` and `ChainCharge`; an equality to zero was rejected, because the reserve earns at PQ.
-The cursor input reads `epochConsolidationChargeAt` and is discharged from RunCharged under the domination condition.
-Both stay open until wired, and the ChainHolds patch does not land while its PQ reserve arm is unproved.
+The cursor room needs no input: the state's bounded queue end and its first epoch are both below the current ceiling, and domination advances the ceiling by more than one epoch's charge, so each slot step proves it ([GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7510736000)).
+The reserve input stays open until wired, and the ChainHolds patch does not land while its PQ reserve arm is unproved.
 The reserve input waits on lane B's charge interface, the run lift of `processBlock_reachedExitsKept` and the ghost-total bound.
 **Open run assumption, to be removed.** The ghost total of `unexitedStake` rises is bounded by a `RunConditions` field, carried as a `raised`-style ghost in `ChainCharge`.
 It cannot be derived from deposit inflow and issuance as stated: a consolidation re-adds exited stake to an unexited target, and hysteresis lets an effective balance rise faster than its rewards.
