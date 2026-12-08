@@ -1049,7 +1049,7 @@ Controls: `UpgradeControl.lean` and `SlotControl.lean` (`c88c982d`), constructed
 - `DirectSafety.total_active_congr` is false at PQ under `ActiveKept`.
   `total_active_congr_atFork` takes `ForkActiveKept` at every fork; the old name needs both endpoint forks before PQ.
 - The hysteresis theorems fail at PQ under a frozen cap.
-  `updateHysteresisAt_*` hold at every fork for `advanceSlot` and `processSlots`; the run and crossing forms `_of_run_slot` and `_of_crossing_slot` keep `fork < .pq` legacy conclusions, and their `UpdateHysteresisAt` corollaries are being added.
+  `updateHysteresisAt_of_advanceSlot` and `_of_processSlots` take `fork < .pq` ("The pending consolidations raise only reserve effective balances"); the run and crossing forms `_of_run_slot` and `_of_crossing_slot` keep `fork < .pq` legacy conclusions, and their `UpdateHysteresisAt` corollaries are being added.
 - Branch `work/caspar/pq-effective-kept` `12b5d3516`; [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7510769850).
 
 ### Fork-aware totals in reward and churn readers
@@ -1357,3 +1357,36 @@ In `processRegistryUpdates_writes_eligibility_le_fixed` the conjunct `PqDeposits
 
 `moveToActiveValidator_onto_far` is removed with `PqDeposits.moveToActiveValidator`; nothing read it.
 `churnQueue_onto_far` still shows that a booking from 2^64 − 2 lands on `FAR` ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7529096601); GPT review a5f9).
+
+### The pending consolidations raise only reserve effective balances
+
+- **Declarations:** in `Proofs/Transition/EffectiveKept`:
+  - `ReserveRaised`, `effectiveKept_epochBeforePayments`, `balanceDrift_epoch`;
+  - `balanceDrift_slot_upper`, `Run.effective_origin`, `Run.effectiveAt_eq_of_balanceBand`;
+  - `Run.effectiveAt_ge_of_noEscape`, `effective_gain_from_balance`, `joining_growth_from_admission`;
+  - `updateHysteresisAt_of_advanceSlot` and `updateHysteresisAt_of_processSlots`.
+- **Before:** an epoch kept every existing effective balance until its update.
+- **After:** it keeps them until the pending consolidations.
+  From there to the update, `ReserveRaised` gives `min old cap ≤ new` at each position, where `cap` is the largest effective balance of the validator.
+  A validator outside the reserve at the input of the pending consolidations keeps its value.
+  Each run-level theorem takes `Invariant` of its first state and gains the disjunct `Run.ReserveOn`: the validator is in the reserve at some state of the run.
+  Each has an `_of_lt` corollary with the old statement and no `Invariant`, for runs that end before PQ.
+  The two `updateHysteresisAt` theorems take `fork < .pq`.
+- **Reason:** from PQ, `increase_frozen_effective_balance` (spec dd4341ea7) raises a reserve target of a consolidation.
+- **Evidence:**
+  - Stage control `FrozenDriftControl`, kernel-checked on a constructed minimal PQ state that is not a run from genesis.
+    One pending-consolidations pass and one update take a reserve target from 32 to 33 ETH effective while its balance goes from 31.9 to 32.9 ETH.
+    The raise credits exactly the 1 ETH that the target gained.
+    It refutes the old upper bounds of a stage, not the gain bound or the joining bound of a run.
+  - Stage example for the hysteresis theorems, not a replayed slot and not kernel-checked.
+    A reserve validator with compounding credentials and exit epoch `e + 1` is frozen at 32 ETH with a 42 ETH balance at the update of epoch `e`.
+    At `e + 1` its cap is its compounding maximum, and 42 ETH exceeds 32 + 1.25 ETH.
+  - Hypothesis, with no slot, admission or penalty witness: a debit and a raise in the same epoch break the gain bound and the escape bound.
+    The rewards stage or the slashings stage would debit a reserve target before the pending consolidations raise it.
+    For example, 32 ETH effective with a 31.9 ETH balance, a 1 ETH penalty and then 1 ETH moved in would give a 33 ETH raise and an update to 31 ETH.
+    A control needs those stages, which read totals over a nonempty active list, and such totals do not reduce in the kernel.
+- **Lower bounds kept:** `Run.effectiveAt_ge_of_balanceFloor` and `effective_loss_from_floor` keep their statements, since `min old cap ≤ new`.
+- **Callers:** not ported, and no reader is claimed green.
+  FirstDrop, Whistleblower, Baseline and BalanceBounds are to move to `_of_lt`, and Keys:381 and Keys:472 to the new forms.
+  Ceiling and IntervalBounds go to b306.
+- **Review:** GPT review a5f9; the pre-PQ `Run.effectiveAt_ge_of_noEscape_of_lt` takes no `Invariant` ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7529263630)).
