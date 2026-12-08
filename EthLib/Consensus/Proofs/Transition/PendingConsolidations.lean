@@ -402,7 +402,7 @@ variable {fork : Fork} {state after : BeaconState preset fork}
 /-- A withdrawal request keeps the state, exits a reserve validator, or runs an accepted request.
 
 The reserve exit happens only from PQ. -/
-private theorem withdrawalRequest_cases_atFork {s t : BeaconState preset fork}
+theorem withdrawalRequest_cases_atFork {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) :
     t = s ∨ (.pq ≤ fork ∧
