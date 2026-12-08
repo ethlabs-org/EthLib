@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.DirectSafety.Apriori.Baseline
 import Batteries.Data.UInt
+import EthLib.Consensus.Proofs.Transition.RegisteredEligible
 
 /-!
 # The replay of a slot
@@ -133,7 +134,8 @@ theorem runFacts_withdrawalRequests {x : ForkedBeaconState preset} {fork : Fork}
       BalancesMatch b ∧ ExitsOrdered b ∧ RegistryLifecycle x.state b) := by
   exact runFacts_of_frame
       (BlockFrame.foldlM (fun _ _ _ one => frame_processWithdrawalRequest one) ok)
-    (RegistryLifecycle.foldlM (fun _ _ _ one => registryLifecycle_processWithdrawalRequest one) ok)
+    (RegistryLifecycle.foldlM
+      (fun _ _ _ one => registryLifecycle_processWithdrawalRequest_atFork one) ok)
 
 theorem runFacts_blsChanges {x : ForkedBeaconState preset} {fork : Fork}
     {a b : BeaconState preset fork} {body : BeaconBlockBody preset fork}
@@ -533,10 +535,9 @@ private theorem reservedReplay_slot_last {g x : ForkedBeaconState preset} {fork 
     refine ⟨w, found, fun far' => ?_⟩
     rw [far'] at activated
     exact absurd (UInt64.lt_of_le_of_lt activated finite) (UInt64.lt_irrefl _)
-  -- The window starts before Heze, so no registered key needs to be eligible at `x`.
+  -- The run gives the start fact: slashed keys are activated, and registered keys are eligible.
   have slashedSpan := epochPrefix_slashedSpan pre caps
-    ⟨Run.slashedActivated shared genesis caps delay,
-      fun heze => absurd heze (Nat.not_le_of_lt (Nat.lt_trans earlyX (by decide)))⟩
+    ⟨shared.slashedActivated genesis caps delay, shared.registeredEligible genesis⟩
     cachedOk epoch.toEpochPrefix depositsOk
   have horizon : next.toNat ≤ horizonEnd x high := by
     have epochs : (getCurrentEpoch cached).toNat = (getCurrentEpoch s).toNat := by
