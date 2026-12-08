@@ -9,6 +9,16 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `Evm.createStepUsing_steps` (new, `Execution/Evm/Call/Create.lean`) states that a successful step of CREATE or CREATE2, with any handler, pops its operands, pays and runs the paid creation (part of [#3635](https://github.com/ethereum/EthLib/issues/3635)).
+  The payment is at least the base price of a creation.
+  `Evm.genericCreateUsing_eq_ok` moves from `Execution/Proofs/Evm/Call/Create.lean` to `Execution/Evm/Call/Create.lean`, with an unchanged full name and statement, since the library proof `Evm.genericCreate_decreases` reads it.
+  `Evm.createStep_decreases` (`Execution/Evm/Call/Create.lean`) reads the new lemma in place of unfolding the creation.
+  `Evm.createStepUsing_eq_ok` (`Execution/Proofs/Evm/Call/Create.lean`), `Evm.MeterRules.createStep_keeps` (`Execution/Proofs/Evm/Call/MeterSteps.lean`), `Evm.createStep_covers` (`Execution/Proofs/Evm/OpTables/Covers.lean`) and `Evm.createStep_follows` (`Execution/Proofs/Evm/OpTables/Messages.lean`) read it in the same way.
+  Five private proofs in `Execution/Proofs/Evm/Call/` (`ChildGas`, `Halts`, `LogsPaid`, `NoninterferenceRun`, `SlotSurplusCalls`) read it too.
+  Six proofs split `genericCreateUsing` by hand, and now read the moved lemma in place of that split.
+  They are `Evm.MeterRules.createStep_keeps`, `Evm.createStep_follows` and the private proofs of `ChildGas`, `Halts`, `LogsPaid` and `SlotSurplusCalls`.
+  The statements of the theorems that contain them do not change.
+
 - In Lean, `isActiveAt_of_getPendingAttestingIndices` (`Consensus/Proofs/Transition/Totality/FlagsActive.lean`) is now public, with an unchanged statement (part of [#2056](https://github.com/ethereum/EthLib/issues/2056)).
   It states that each signer of a pending attestation is active at the epoch of its slot.
   `PendingWellFormed.signer_active` reads it in place of a private copy of the same fact, which is removed.
