@@ -720,29 +720,30 @@ variable {fork : Fork} {state after : BeaconState preset fork}
 
 /-- Right after the epoch transition, each effective balance lies within the bands of its balance.
 
-The bands are those of the update cap of the fork, which from PQ can freeze the effective balance.
-
-The update of the effective balances puts them there.
+The bands are those of the update cap, read at the state that the update of the effective balances
+gives. From PQ that cap reads the epoch, so the bands are stated at that state.
 
 The later stages of the epoch keep the validators and the balances.
 
 The increment must be positive and at most the upward band. -/
 private theorem updateHysteresisAt_of_epochTransition (bands : preset.IncrementWithinUpwardBand)
     (computed : processEpoch config checks state = .ok after) :
-    ∀ i, UpdateHysteresisAt after i := by
-  obtain ⟨_, _, -, updated, tail⟩ := processEpoch_cut .effectiveBalances computed
+    ∃ updated : BeaconState preset fork, updated.validators = after.validators ∧
+      updated.balances = after.balances ∧ ∀ i, UpdateHysteresisAt updated i := by
+  obtain ⟨_, updated, -, updatedOk, tail⟩ := processEpoch_cut .effectiveBalances computed
   have last := balanceDrift_late tail
-  have held := processEffectiveBalanceUpdates_updateHysteresisAt bands
-    (EpochStage.action_cases.mp updated)
-  intro i
-  simpa only [UpdateHysteresisAt, last.1, last.2] using held i
+  exact ⟨updated, last.1.symm, last.2.symm, processEffectiveBalanceUpdates_updateHysteresisAt
+    bands (EpochStage.action_cases.mp updatedOk)⟩
 
 /-- A slot step that reaches the first slot of an epoch ends within the bands of the update cap.
 
-That holds at every fork. -/
+The cap is read at the state that the update of the effective balances gave, which has the same
+validators and balances. That holds at every fork. -/
 theorem updateHysteresisAt_of_advanceSlot (bands : preset.IncrementWithinUpwardBand)
     (computed : advanceSlot config checks state = .ok after)
-    (boundary : after.slot % preset.SLOTS_PER_EPOCH = 0) : ∀ i, UpdateHysteresisAt after i := by
+    (boundary : after.slot % preset.SLOTS_PER_EPOCH = 0) :
+    ∃ updated : BeaconState preset fork, updated.validators = after.validators ∧
+      updated.balances = after.balances ∧ ∀ i, UpdateHysteresisAt updated i := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
   have epochOk := run.epochedOk
   rw [epochIfLast_of_boundary (show run.next % preset.SLOTS_PER_EPOCH = 0 from boundary)] at epochOk
@@ -759,7 +760,9 @@ theorem hysteresis_of_advanceSlot (bands : preset.IncrementWithinUpwardBand)
     (computed : advanceSlot config checks state = .ok after)
     (boundary : after.slot % preset.SLOTS_PER_EPOCH = 0) (early : fork < .pq := by decide) :
     Hysteresis after :=
-  hysteresis_of_updateHysteresisAt early (updateHysteresisAt_of_advanceSlot bands computed boundary)
+  let ⟨_, validators, balances, held⟩ := updateHysteresisAt_of_advanceSlot bands computed boundary
+  (hysteresis_of_updateHysteresisAt early held).of_data (by rw [validators]) (by rw [balances])
+    fun _ => rfl
 
 /-- A slot step of a run from genesis to an epoch's first slot ends within the bands of hysteresis.
 
@@ -785,10 +788,12 @@ theorem hysteresis_of_run_slot {g middle last : ForkedBeaconState preset}
     upgraded
 
 /-- The state at the first slot of an epoch, reached by slot steps, is within the bands of the
-update cap, at every fork. -/
+update cap, read at the state of its last update, at every fork. -/
 theorem updateHysteresisAt_of_processSlots (bands : preset.IncrementWithinUpwardBand)
     {slot : Slot} (computed : processSlots config checks state slot = .ok after)
-    (boundary : slot % preset.SLOTS_PER_EPOCH = 0) : ∀ i, UpdateHysteresisAt after i := by
+    (boundary : slot % preset.SLOTS_PER_EPOCH = 0) :
+    ∃ updated : BeaconState preset fork, updated.validators = after.validators ∧
+      updated.balances = after.balances ∧ ∀ i, UpdateHysteresisAt updated i := by
   obtain ⟨later, reached⟩ := processSlots_slot computed
   simp only [Consensus.processSlots, bind_ok_iff, ensure_ok_iff] at computed
   obtain ⟨-, -, advanced⟩ := computed
@@ -813,8 +818,9 @@ theorem hysteresis_of_processSlots (bands : preset.IncrementWithinUpwardBand)
     {slot : Slot} (computed : processSlots config checks state slot = .ok after)
     (boundary : slot % preset.SLOTS_PER_EPOCH = 0) (early : fork < .pq := by decide) :
     Hysteresis after :=
-  hysteresis_of_updateHysteresisAt early
-    (updateHysteresisAt_of_processSlots bands computed boundary)
+  let ⟨_, validators, balances, held⟩ := updateHysteresisAt_of_processSlots bands computed boundary
+  (hysteresis_of_updateHysteresisAt early held).of_data (by rw [validators]) (by rw [balances])
+    fun _ => rfl
 
 end Epochs
 
