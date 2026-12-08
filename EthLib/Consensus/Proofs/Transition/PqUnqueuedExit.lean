@@ -53,11 +53,11 @@ structure Config.UpgradeDelayFits (config : Config) : Prop where
   positive : 0 < config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
 
 /-- The mainnet delays fit the upgrade to PQ: `2^8 ≤ 2^14`, and `2^14` is positive. -/
-theorem upgradeDelayFits_mainnet : Config.mainnet.UpgradeDelayFits :=
+theorem Config.upgradeDelayFits_mainnet : Config.mainnet.UpgradeDelayFits :=
   ⟨by decide, by decide⟩
 
 /-- The minimal delays fit the upgrade to PQ. -/
-theorem upgradeDelayFits_minimal : Config.minimal.UpgradeDelayFits :=
+theorem Config.upgradeDelayFits_minimal : Config.minimal.UpgradeDelayFits :=
   ⟨by decide, by decide⟩
 
 end EthLib.Consensus
