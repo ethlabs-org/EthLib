@@ -1655,6 +1655,8 @@ theorem dutiesResponse_attester_error {config : Config} {state : BeaconState pre
     -- The bound is one more than the most committees of a slot, times the slots of an epoch.
     (committeeRoom : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
+    -- From PQ the attester records must be unique.
+    (unique : state.AttesterRecordsUnique)
     (failed : dutiesResponse config state .attester epoch indices genesisRoot = .error error) :
     error = emptyIndices ∨ error = invalidEpoch epoch ∨
       ∃ index ∈ indices, error = invalidIndex index := by
@@ -1668,7 +1670,7 @@ theorem dutiesResponse_attester_error {config : Config} {state : BeaconState pre
     · exact .inr (.inr ⟨index, member, rfl⟩)
     -- The check leaves a seed lookahead shorter than the history, and a next epoch that fits.
     obtain ⟨_, assignedOk⟩ := getCommitteeAssignment_exists (validatorIndex := index)
-      (by omega) near slotsFit seedRoom (by omega) few committeeRoom
+      (by omega) near slotsFit seedRoom (by omega) few committeeRoom unique
     rw [assignedOk] at assigned
     cases assigned
   rcases bind_eq_error failed with refused | ⟨_, -, failed⟩
@@ -1692,9 +1694,11 @@ theorem dutiesResponse_attester_error_code {config : Config} {state : BeaconStat
     -- The bound is one more than the most committees of a slot, times the slots of an epoch.
     (committeeRoom : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
+    -- From PQ the attester records must be unique.
+    (unique : state.AttesterRecordsUnique)
     (failed : dutiesResponse config state .attester epoch indices genesisRoot = .error error) :
     error.code = 400 := by
-  rcases dutiesResponse_attester_error slotsFit seedRoom room few committeeRoom failed with
+  rcases dutiesResponse_attester_error slotsFit seedRoom room few committeeRoom unique failed with
     rfl | rfl | ⟨_, -, rfl⟩ <;> rfl
 
 /-- From Gloas, PTC duties that succeed come from an epoch at most the next one. -/
