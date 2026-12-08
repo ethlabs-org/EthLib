@@ -926,6 +926,8 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
 - `CapStep.frozen`: `old exit = new exit ∨ (.pq ≤ f ∧ PqUnqueuedExit config new)`.
   `CapStep.withdrawal.1` keeps PQ for slashed validators with `activationEpoch ≤ currentEpoch`; that fact is proved on runs from genesis, through `RegistrationsUnexited` at the upgrade.
   Control: `reserveExit_breaks_capStep` (`44e608fbb`): a slashed reserve validator goes from 14/14 to 11/11.
+  `CapStep.upgrade` takes `t.val.fork = .pq → currentEpoch = PQ_FORK_EPOCH`, since a bare `upgradeNext` does not check the epoch.
+  `processUpgrades` calls `upgradeNext` only when `upgradeDue` holds, which fixes that epoch, so run-level readers prove the premise.
 - `Run.departure_charge_exit`, `Run.departure_charge_of_assigned` and `Run.departure_baseline` take the same exception.
 - `processUpgrades_validators_of_electra` and `processUpgrades_retained_data` take `post.fork < .pq`, as `upgradeNext_validators_of_electra` does.
 - `advanceSlotAcross_consolidationQueue`, `departure_charges_le_window_electra_cap` and `queueCarry_le_of_tail` take `fork < .pq`.
@@ -979,6 +981,7 @@ The PQ state has no sync committees, so these readers take `fork < .pq`: `isAssi
 No PQ object exists for them to describe.
 The same holds for the draw and payload-committee readers that compare two states only when both are on the same side of PQ: `getActiveValidatorIndices_eq_of_eq`, `SyncDrawEnds.of_eq`, `ProposersDrawEnd.of_eq`, `ProposersDrawable.of_eq`, the `of_atCap` forms, `EpochDraws.proposers` and the PTC readers at `cfa0f2cb7`.
 These narrowings land on one independent Claude review; a GPT review is owed before any upstream use.
+The [Claude review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507448020) accepts each narrowing; the light-client existence theorems and gindex equalities also take `fork < .pq`, and the straddling forms share one activity control.
 
 ### Run bounds across PQ
 
