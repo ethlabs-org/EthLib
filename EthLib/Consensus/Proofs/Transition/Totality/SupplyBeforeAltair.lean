@@ -547,6 +547,15 @@ private theorem balanceSum_le_of_tail {config : Config} {checks : SignatureCheck
       balanceSum b ≤ balanceSum a := by
     rw [noDeposits, noDeposits] at raised
     exact raised
+  -- Before PQ the reserve rewards keep the state.
+  obtain ⟨start, reserved, empty, reservedOk, trace⟩ :=
+    trace.cut_after (last := .reserveRewards) (by decide)
+  cases empty
+  have reserve := action_cases.mp reservedOk
+  simp only [Edge] at reserve
+  split at reserve
+  · exact absurd (Nat.le_trans (by decide) ‹Fork.pq ≤ fork›) notAltair
+  subst reserve
   obtain ⟨ready, updated, head, updatedOk, last⟩ :=
     trace.cut_after (last := .effectiveBalances) (by decide)
   have first := head.transport (fun first second => balanceSum second ≤ balanceSum first)
