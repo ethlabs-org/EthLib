@@ -856,6 +856,8 @@ theorem keyLoss_le_append (x : ForkedBeaconState preset) (i : Nat)
 private structure intervalLoss_SiteStep (a b : ForkedBeaconState preset) : Prop where
   grows : a.state.validators.data.size ≤ b.state.validators.data.size
   -- Before PQ every validator also keeps its lifecycle.
+  --
+  -- The upgrade to PQ can lower an assigned exit to the fork epoch, so not across it.
   lifecycle : b.fork < .pq → RegistryLifecycle a.state b.state
   epoch : getCurrentEpoch a.state = getCurrentEpoch b.state
   matched : BalancesMatch a.state → BalancesMatch b.state
@@ -864,7 +866,8 @@ private structure intervalLoss_SiteStep (a b : ForkedBeaconState preset) : Prop 
   slashed : SlashedPersistence a.state b.state
 
 private theorem intervalLoss_SiteStep.refl (a : ForkedBeaconState preset) :
-    intervalLoss_SiteStep a a := ⟨Nat.le_refl _, fun _ => .refl _, rfl, id, id, Nat.le_refl _, .refl _⟩
+    intervalLoss_SiteStep a a :=
+  ⟨Nat.le_refl _, fun _ => .refl _, rfl, id, id, Nat.le_refl _, .refl _⟩
 
 private theorem intervalLoss_SiteStep.trans {a b c : ForkedBeaconState preset}
     (ab : intervalLoss_SiteStep a b) (bc : intervalLoss_SiteStep b c) :
@@ -1486,7 +1489,8 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
       · cases step; exact held
     case registry =>
       exact carried (fun _ _ ok => .of_frame_pre
-        (fun early => registryLifecycle_processRegistryUpdates early ok) (frame_processRegistryUpdates ok).toFrame)
+        (fun early => registryLifecycle_processRegistryUpdates early ok)
+        (frame_processRegistryUpdates ok).toFrame)
         step
     case slashings =>
       exact ⟨intervalLoss_sites_record (fun _ _ ok => kept (k := .slashings) ok
@@ -2135,6 +2139,8 @@ private def intervalLoss_EventBetween {config : Config} {checks : SignatureCheck
     (x y : ForkedBeaconState preset)
     (e : BalanceEvent preset) : Prop :=
   -- Before PQ every validator keeps its lifecycle.
+  --
+  -- The upgrade to PQ can lower an assigned exit.
   (y.fork < .pq → RegistryLifecycle x.state e.before.state) ∧
     (y.fork < .pq → RegistryLifecycle e.before.state e.after.state) ∧
     (y.fork < .pq → RegistryLifecycle e.after.state y.state) ∧ ExitsOrdered e.before.state ∧
@@ -2316,7 +2322,11 @@ private theorem intervalLoss_step_sites {x y : ForkedBeaconState preset}
 
 /-- At every fork, a replay event inherits exit-order, balance and epoch bounds.
 
-Before PQ it also inherits the registry lifecycle. -/
+Before PQ it also inherits the registry lifecycle.
+
+The lifecycle does not hold across the upgrade to PQ.
+
+There `compute_validators` can lower an exit already assigned after the fork epoch to it. -/
 theorem replay_event_provenance_any_fork {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y)
     (genesis : Genesis (config := config) (checks := checks) g) (high : Nat)
