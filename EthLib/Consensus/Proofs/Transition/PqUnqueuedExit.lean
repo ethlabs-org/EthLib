@@ -9,7 +9,7 @@ public import EthLib.Consensus.Preset
 
 From PQ, two steps give a validator an exit without the exit queue.
 
-A reserve exit gives a validator that was never activated the same exit and withdrawable epoch.
+A reserve exit gives an exit to a validator that was never activated.
 
 The upgrade to PQ lowers an exit to the PQ fork epoch.
 
@@ -28,12 +28,11 @@ namespace EthLib.Consensus
 
 /-- A validator whose exit PQ assigned outside the exit queue.
 
-Either a reserve exit wrote it, so it was never activated and it withdraws when it exits.
+Either a reserve exit wrote it, so it was never activated.
 
 Or the upgrade to PQ lowered its exit to the PQ fork epoch. -/
 def PqUnqueuedExit (config : Config) (v : Validator) : Prop :=
-  (v.activationEpoch = FAR_FUTURE_EPOCH ∧ v.withdrawableEpoch = v.exitEpoch) ∨
-    v.exitEpoch = config.PQ_FORK_EPOCH
+  v.activationEpoch = FAR_FUTURE_EPOCH ∨ v.exitEpoch = config.PQ_FORK_EPOCH
 
 /-- A validator whose eligibility epoch PQ wrote with its activation already scheduled.
 
