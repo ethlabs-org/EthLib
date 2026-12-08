@@ -938,11 +938,17 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
   `PqScheduled` holds for a replaced signer, whose eligibility marks the handover, and for an entrant scheduled through churn, whose activation is at least its eligibility plus `MAX_SEED_LOOKAHEAD`.
   Control: `eligible_obstruction`: a winning admission at epoch 10 with finalized 0 writes eligibility 11 and activation 15, and the replaced signer gets eligibility 15.
 - `CapStep.frozen`: `old exit = new exit ∨ (.pq ≤ f ∧ PqUnqueuedExit config new)`.
-  `CapStep.withdrawal.1` keeps PQ for slashed validators with `activationEpoch ≤ currentEpoch`; that fact is proved on runs from genesis, through `RegistrationsUnexited` at the upgrade.
+  `CapStep.withdrawal.1` concludes `w.withdrawableEpoch = v.withdrawableEpoch ∨ (.pq ≤ h ∧ PqUnqueuedExit config w)` for slashed validators with an assigned exit.
+  `CapStep.run` and `Run.validatorCap_mono` keep their statements.
+  `Run.slashed_withdrawable_eq` and `slashed_withdrawableEpoch_mono` exclude the exception with `Run.slashed_activation_assigned` and `RegistrationsUnexited`, proved from genesis and required once at a Heze anchor.
   Control: `reserveExit_breaks_capStep` (`44e608fbb`): a slashed reserve validator goes from 14/14 to 11/11.
   `CapStep.upgrade` takes `t.val.fork = .pq → currentEpoch = PQ_FORK_EPOCH`, since a bare `upgradeNext` does not check the epoch.
   `processUpgrades` calls `upgradeNext` only when `upgradeDue` holds, which fixes that epoch, so run-level readers prove the premise.
 - `Run.departure_charge_exit`, `Run.departure_charge_of_assigned` and `Run.departure_baseline` take the same exception.
+- `ChainStep.exit_assigned_activated` concludes `activation ≤ current ∨ (.pq ≤ fork ∧ (PqUnqueuedExit config w ∨ v.activationEpoch = FAR))`.
+  The last case states that the validator before the reserve exit was never activated; proving the exception about the validator after the block needs a frame over the later block steps, which is open.
+- The `CapStep` companions `AssignedPartials`, `UnassignedEligibleBalance` and `ScheduledFree` take `f < .pq`; every reader is before Gloas.
+  Controls: `booking_unassigns_partial`, `booking_unassigns_underfunded` (both with a `FAR` consolidation cursor) and `booking_schedules_underfunded` (an ordinary cursor).
 - `processUpgrades_validators_of_electra` and `processUpgrades_retained_data` take `post.fork < .pq`, as `upgradeNext_validators_of_electra` does.
 - `advanceSlotAcross_consolidationQueue`, `departure_charges_le_window_electra_cap` and `queueCarry_le_of_tail` take `fork < .pq`.
   At PQ, admissions book consolidation churn and reserve exits spend none.
