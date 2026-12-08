@@ -270,6 +270,32 @@ theorem activeSum_add_reserveSum_le (epoch : Epoch) :
   simp only [read, Option.map_some, Option.getD_some, reserveEntry, Array.getD_eq_getD_getElem?]
   split <;> split <;> simp_all
 
+/-- The reserve that leaves the curve: the plain sum of the reserve of the previous epoch.
+
+It counts only the validators that are not active at the current epoch. -/
+def reserveDepartingSum (state : BeaconState preset fork) : Nat :=
+  ((state.validators.data.toList.zipIdx.filter fun entry =>
+    reserveEntry state (getPreviousEpoch state) entry &&
+      !isActiveValidator entry.1 (getCurrentEpoch state)).map (·.1.effectiveBalance.toNat)).sum
+
+/-- The reserve of the previous epoch is at most the active set and the reserve now.
+
+It adds the reserve that leaves the curve. -/
+theorem reserveEffectiveSum_previous_le :
+    reserveEffectiveSum state (getPreviousEpoch state) ≤
+      activeEffectiveSum state (getCurrentEpoch state) +
+        reserveEffectiveSum state (getCurrentEpoch state) + reserveDepartingSum state := by
+  rw [activeEffectiveSum, sumMarked_eq_sum, reserveEffectiveSum, reserveEffectiveSum,
+    reserveDepartingSum, sum_filter_eq_sum_ite, sum_filter_eq_sum_ite, sum_filter_eq_sum_ite,
+    sum_zipIdx_eq_sum_range, sum_zipIdx_eq_sum_range, sum_zipIdx_eq_sum_range,
+    ← List.sum_map_add, ← List.sum_map_add]
+  refine sum_map_le_sum_map fun j member => ?_
+  have lt := List.mem_range.mp member
+  have read : state.validators.data[j]? = some state.validators.data[j] :=
+    Array.getElem?_eq_getElem lt
+  simp only [read, Option.map_some, Option.getD_some, reserveEntry, Array.getD_eq_getD_getElem?]
+  split <;> split <;> split <;> split <;> simp_all
+
 /-- The total active balance is the active effective sum, floored at one increment. -/
 theorem getTotalActiveBalance_eq_activeEffectiveSum {total : Gwei}
     (computed : getTotalActiveBalance state = .ok total) :

@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.EpochRewards
 public import EthLib.Consensus.Proofs.Transition.EpochDecomposition
 public import EthLib.Consensus.Proofs.Transition.Totality.Reserve
 public import EthLib.Consensus.Proofs.Transition.Totality.Rewards
+import EthLib.Base.Proofs.Nat
 import EthLib.Consensus.Proofs.Transition.Invariants
 import EthLib.Consensus.Proofs.Transition.Totality.SyncCommittee
 
@@ -394,6 +395,167 @@ theorem reserveIssuanceAt_of_lt_pq {config : Config} (before : fork < .pq) :
     preset.reserveIssuanceAt config state = 0 := by
   unfold Preset.reserveIssuanceAt
   simp only [before, ↓reduceIte]
+
+/-- From PQ, the curve is at least the active set and the reserve of the current epoch. -/
+theorem le_getBaseRewardTotal_sums {config : Config} (pq : .pq ≤ fork)
+    (within : state.RegistryWithinLimit) (summed : effectiveBalanceSum state < 2 ^ 64)
+    {curve : Gwei} (curved : getBaseRewardTotal config state = .ok curve) :
+    activeEffectiveSum state (getCurrentEpoch state) +
+      reserveEffectiveSum state (getCurrentEpoch state) ≤ curve.toNat := by
+  obtain ⟨active, activeOk, -, -⟩ := getTotalActiveBalance_exists_ok within summed
+  have activeValue := getTotalActiveBalance_eq_activeEffectiveSum activeOk
+  obtain ⟨reserve, reserveOk, reserveValue⟩ := getTotalReserveBalance_eq within summed
+  unfold getBaseRewardTotal at curved
+  simp only [activeOk, pq, ↓reduceIte, reserveOk, bind, Except.bind, liftArith,
+    Except.mapError] at curved
+  split at curved
+  · cases curved
+  · rename_i sum summedOk
+    cases curved
+    obtain ⟨-, value⟩ := addChecked_ok_iff.mp summedOk
+    rw [value, activeValue, reserveValue]
+    omega
+
+/-- The reserve issuance grows with the reserve it pays. -/
+theorem reserveIssuance_mono {low high rate : Nat} (le : low ≤ high) :
+    preset.reserveIssuance low rate ≤ preset.reserveIssuance high rate := by
+  unfold Preset.reserveIssuance
+  exact Nat.div_le_div_right (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _
+    (Nat.div_le_div_right le)))
+
+/-- The reserve issuance of a state pays at most the curve and the reserve that leaves it.
+
+In a steady state no reserve leaves the curve, so the rewards pay at most the curve at its rate.
+
+An exit wave adds the stake that leaves, once, at the rate of the curve that remains. -/
+theorem reserveIssuanceAt_le_departing {config : Config} (within : state.RegistryWithinLimit)
+    (summed : effectiveBalanceSum state < 2 ^ 64) {curve rate : Gwei}
+    (curved : getBaseRewardTotal config state = .ok curve)
+    (per : getBaseRewardPerIncrement preset curve = .ok rate) :
+    preset.reserveIssuanceAt config state ≤
+      preset.reserveIssuance (curve.toNat + reserveDepartingSum state) rate.toNat := by
+  by_cases before : fork < .pq
+  · rw [reserveIssuanceAt_of_lt_pq before]
+    exact Nat.zero_le _
+  have pq : .pq ≤ fork := Nat.le_of_not_lt before
+  rw [reserveIssuanceAt_eq pq curved per]
+  refine reserveIssuance_mono ?_
+  have split := reserveEffectiveSum_previous_le (state := state)
+  have curveLe := le_getBaseRewardTotal_sums pq within summed curved
+  omega
+
+/-- The reserve issuance of a sum is at most the issuances of its parts.
+
+It adds one rate and two for the rounding. -/
+theorem reserveIssuance_add_le (low high rate : Nat) :
+    preset.reserveIssuance (low + high) rate ≤
+      preset.reserveIssuance low rate + preset.reserveIssuance high rate + rate + 2 := by
+  unfold Preset.reserveIssuance
+  have split : (low + high) / preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤
+      low / preset.EFFECTIVE_BALANCE_INCREMENT.toNat +
+        high / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1 := by
+    rcases Nat.eq_zero_or_pos preset.EFFECTIVE_BALANCE_INCREMENT.toNat with zero | positive
+    · simp [zero]
+    · have := Nat.add_div (a := low) (b := high) positive
+      split at this <;> omega
+  generalize low / preset.EFFECTIVE_BALANCE_INCREMENT.toNat = x at split ⊢
+  generalize high / preset.EFFECTIVE_BALANCE_INCREMENT.toNat = y at split ⊢
+  generalize (low + high) / preset.EFFECTIVE_BALANCE_INCREMENT.toNat = z at split ⊢
+  have scaled : z * rate * 54 ≤ x * rate * 54 + y * rate * 54 + rate * 54 := by
+    have := Nat.mul_le_mul_right (rate * 54) split
+    simp only [Nat.add_mul, Nat.one_mul, Nat.mul_assoc] at this ⊢
+    omega
+  omega
+
+/-- The reserve issuance of the curve at its own rate is at most the issuance bound of the curve.
+
+That bound is the base reward factor times two more than its root, times 54/64. -/
+theorem reserveIssuance_curve_le {curve rate : Gwei}
+    (per : getBaseRewardPerIncrement preset curve = .ok rate) :
+    preset.reserveIssuance curve.toNat rate.toNat ≤
+      preset.BASE_REWARD_FACTOR.toNat * (Nat.sqrt curve.toNat + 2) * 54 / 64 := by
+  have rateValue := toNat_getBaseRewardPerIncrement per
+  unfold Preset.reserveIssuance
+  refine Nat.div_le_div_right (Nat.mul_le_mul_right _ ?_)
+  rw [rateValue]
+  rcases Nat.eq_zero_or_pos curve.toNat with zero | positive
+  · simp [zero]
+  have rootPositive : 0 < Nat.sqrt curve.toNat := Nat.sqrt_pos.mpr positive
+  -- The curve is below the square of its root plus one.
+  have below : curve.toNat ≤ Nat.sqrt curve.toNat * (Nat.sqrt curve.toNat + 2) := by
+    have := Nat.lt_succ_sqrt curve.toNat
+    rw [Nat.succ_eq_add_one, Nat.add_mul, Nat.mul_add, Nat.mul_add] at this
+    rw [Nat.mul_add]
+    omega
+  calc curve.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
+        (preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat /
+          Nat.sqrt curve.toNat)
+      ≤ curve.toNat * preset.BASE_REWARD_FACTOR.toNat / Nat.sqrt curve.toNat :=
+        Base.div_mul_div_le_mul_div _ _ _ _
+    _ ≤ Nat.sqrt curve.toNat * ((Nat.sqrt curve.toNat + 2) * preset.BASE_REWARD_FACTOR.toNat) /
+          Nat.sqrt curve.toNat := by
+        refine Nat.div_le_div_right ?_
+        rw [← Nat.mul_assoc]
+        exact Nat.mul_le_mul_right _ below
+    _ = preset.BASE_REWARD_FACTOR.toNat * (Nat.sqrt curve.toNat + 2) := by
+        rw [Nat.mul_div_cancel_left _ rootPositive, Nat.mul_comm]
+
+/-- The reserve issuance of a state splits into the issuance bound of its curve and a wave.
+
+The wave is the reserve that leaves the curve at the curve's rate, with one rate and two.
+
+Before PQ it is zero. -/
+theorem reserveIssuanceAt_le_split {config : Config} (within : state.RegistryWithinLimit)
+    (summed : effectiveBalanceSum state < 2 ^ 64) {curve rate : Gwei}
+    (curved : getBaseRewardTotal config state = .ok curve)
+    (per : getBaseRewardPerIncrement preset curve = .ok rate) :
+    preset.reserveIssuanceAt config state ≤
+      preset.BASE_REWARD_FACTOR.toNat * (Nat.sqrt curve.toNat + 2) * 54 / 64 +
+        preset.reserveIssuance (reserveDepartingSum state) rate.toNat +
+        rate.toNat + 2 := by
+  have bound := reserveIssuanceAt_le_departing within summed curved per
+  have split := reserveIssuance_add_le (preset := preset) curve.toNat
+    (reserveDepartingSum state) rate.toNat
+  have onCurve := reserveIssuance_curve_le per
+  omega
+
+/-- The largest base reward per increment: the rate at a curve of one increment. -/
+def Preset.rateCeiling (preset : Preset) : Nat :=
+  preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat /
+    preset.EFFECTIVE_BALANCE_INCREMENT.toNat.sqrt
+
+/-- The wave of one epoch: the reserve issuance of the departing stake at the largest rate. -/
+def Preset.reserveWave (preset : Preset) (state : BeaconState preset fork) :
+    Nat :=
+  preset.reserveIssuance (reserveDepartingSum state) preset.rateCeiling
+
+/-- The reserve issuance grows with the rate. -/
+theorem reserveIssuance_mono_rate {reserve low high : Nat} (le : low ≤ high) :
+    preset.reserveIssuance reserve low ≤ preset.reserveIssuance reserve high := by
+  unfold Preset.reserveIssuance
+  exact Nat.div_le_div_right (Nat.mul_le_mul_right _ (Nat.mul_le_mul_left _ le))
+
+/-- The reserve issuance of a state is at most the steady bound of its curve, plus its wave.
+
+The wave pays the departing stake at the largest rate, with the rounding at that rate.
+
+The curve must have a rate; its success follows from `perIncrement`. -/
+theorem reserveIssuanceAt_le_wave {config : Config} (within : state.RegistryWithinLimit)
+    (summed : effectiveBalanceSum state < 2 ^ 64)
+    (positive : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
+    (perIncrement :
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
+    {curve : Gwei} (curved : getBaseRewardTotal config state = .ok curve)
+    (low : preset.EFFECTIVE_BALANCE_INCREMENT ≤ curve) :
+    preset.reserveIssuanceAt config state ≤
+      preset.BASE_REWARD_FACTOR.toNat * (Nat.sqrt curve.toNat + 2) * 54 / 64 +
+        preset.reserveWave state + preset.rateCeiling + 2 := by
+  obtain ⟨rate, per, rateLe⟩ := getBaseRewardPerIncrement_le positive perIncrement low
+  have split := reserveIssuanceAt_le_split within summed curved per
+  have wave := reserveIssuance_mono_rate (preset := preset)
+    (reserve := reserveDepartingSum state) rateLe
+  unfold Preset.reserveWave Preset.rateCeiling
+  omega
 
 /-- From PQ, the reserve rewards credit at most the reserve issuance of the state.
 
