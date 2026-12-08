@@ -3610,7 +3610,7 @@ private theorem V_active (h : Setting config checks g split fin pulled anc count
   have laterNat := UInt64.le_iff_toNat_le.mp h.later
   have delay := (Internal.Setting.delay h)
   obtain ⟨wC, foundC, isActive⟩ :=
-    Internal.active_of_activeVoters h.countedIndexable (s := counted) act
+    Internal.active_of_activeVoters h.beforePq h.countedIndexable (s := counted) act
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at isActive
   have exitAfter := UInt64.lt_iff_toNat_lt.mp isActive.2
   have clean : ∀ w, counted.validators.data[v.toNat]? = some w → w.slashed = false := by
@@ -3661,7 +3661,7 @@ private theorem V_left (h : Setting config checks g split fin pulled anc counted
   obtain ⟨toPulled⟩ := h.toPulled
   -- The key's activation is at most R's epoch.
   obtain ⟨w, foundW, activeWb⟩ :=
-    Internal.active_of_activeVoters h.pulledIndexable (h.voting v member).1
+    Internal.active_of_activeVoters h.beforePq h.pulledIndexable (h.voting v member).1
   have activeW := activeWb
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le,
     UInt64.lt_iff_toNat_lt] at activeW

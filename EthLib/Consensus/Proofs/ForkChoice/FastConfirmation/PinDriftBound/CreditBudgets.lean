@@ -1411,10 +1411,12 @@ theorem credited_classes_le (h : Setting config checks g split fin pulled anc co
     simp only [Finset.mem_union] at hv
     rcases hv with (h4 | h6) | h5
     · obtain ⟨w, found, -⟩ :=
-        Internal.active_of_activeVoters h.countedIndexable (Finset.mem_filter.mp h4).1
+        Internal.active_of_activeVoters
+          h.beforePq h.countedIndexable (Finset.mem_filter.mp h4).1
       exact (Array.getElem?_eq_some_iff.mp found).1
     · obtain ⟨w, found, -⟩ :=
-        Internal.active_of_activeVoters h.countedIndexable (Finset.mem_filter.mp h6).1
+        Internal.active_of_activeVoters
+          h.beforePq h.countedIndexable (Finset.mem_filter.mp h6).1
       exact (Array.getElem?_eq_some_iff.mp found).1
     · have listed := (Finset.mem_filter.mp h5).1
       simp only [countedQuorum, quorumVoters, Finset.mem_filter, List.mem_toFinset,
@@ -1593,7 +1595,8 @@ private theorem deposits_union_le (h : Setting config checks g split fin pulled 
       rcases Finset.mem_union.mp member with m | m
       · exact (Finset.mem_filter.mp m).1
       · exact (Finset.mem_filter.mp m).1
-    obtain ⟨w, found, active⟩ := Internal.active_of_activeVoters h.countedIndexable countedActive
+    obtain ⟨w, found, active⟩ := Internal.active_of_activeVoters
+          h.beforePq h.countedIndexable countedActive
     simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
     exact ⟨w, found, active.2⟩
   · have flag : slashedFlagAt counted v.toNat = some true := by
@@ -1996,25 +1999,26 @@ private theorem key_idle_walk (h : Setting config checks g split fin pulled anc 
       exact ⟨by omega, by omega⟩
 
 /-- A voter that is active at a state has its activation assigned and reached. -/
-theorem activated_of_activeVoters {s : BeaconState preset fork}
+theorem activated_of_activeVoters {s : BeaconState preset fork} (early : fork < .pq)
     (indexable : s.RegistryIndexable) {v : ValidatorIndex} (member : v ∈ activeVoters s) :
     ∃ w, s.validators.data[v.toNat]? = some w ∧ w.activationEpoch ≠ FAR_FUTURE_EPOCH ∧
       w.activationEpoch ≤ getCurrentEpoch s := by
-  obtain ⟨w, found, active⟩ := Internal.active_of_activeVoters indexable member
+  obtain ⟨w, found, active⟩ := Internal.active_of_activeVoters early indexable member
   exact ⟨w, found, Consensus.Internal.assigned_of_active active, activationLe_of_active active⟩
 
 /-- A voter of the quorum has its activation assigned and reached.
 
 The quorum holds the keys that are active at the current or the previous epoch. -/
-theorem activated_of_quorum {s : BeaconState preset fork} (indexable : s.RegistryIndexable)
-    {v : ValidatorIndex} (member : v ∈ countedQuorum s) :
+theorem activated_of_quorum {s : BeaconState preset fork} (early : fork < .pq)
+    (indexable : s.RegistryIndexable) {v : ValidatorIndex} (member : v ∈ countedQuorum s) :
     ∃ w, s.validators.data[v.toNat]? = some w ∧ w.activationEpoch ≠ FAR_FUTURE_EPOCH ∧
       w.activationEpoch ≤ getCurrentEpoch s := by
   have listed := (Finset.mem_filter.mp (member : v ∈ quorumVoters s)).1
   rw [List.mem_toFinset, List.mem_append] at listed
   rcases listed with now | before
-  · exact Internal.activated_of_activeVoters indexable (by simpa [activeVoters] using now)
-  · obtain ⟨w, found, active⟩ := (mem_getActiveValidatorIndices_of_indexable indexable).mp before
+  · exact Internal.activated_of_activeVoters early indexable (by simpa [activeVoters] using now)
+  · obtain ⟨w, found, active⟩ := by
+      simpa [early] using (mem_getActiveValidatorIndices_of_indexable indexable).mp before
     exact ⟨w, found, Consensus.Internal.assigned_of_active active,
       UInt64.le_trans (activationLe_of_active active) (getPreviousEpoch_le s)⟩
 
@@ -2087,7 +2091,7 @@ theorem created_start (h : Setting config checks g split fin pulled anc counted 
     simp only [splitAbsent] at found
     cases found
   obtain ⟨z, pre, post, v0, vy, splitEq, found0, foundY, sameAct, actEq, -⟩ :=
-    Internal.Run.start_state tailC (Nat.lt_trans h.early (by decide)) h.window v.toNat pending
+    Internal.Run.start_state tailC h.beforePq h.window v.toNat pending
       ⟨w, foundC, neFar, lowC⟩ ordered
   obtain rfl := Option.some.inj (foundY.symm.trans foundC)
   have actNeFar : v0.activationEpoch ≠ FAR_FUTURE_EPOCH := fun same =>
@@ -2781,7 +2785,7 @@ theorem voter_unslashed (h : Setting config checks g split fin pulled anc counte
     (split.validators.data[v.toNat]?.map (·.slashed)).getD false = false := by
   obtain ⟨tailC⟩ := h.toCounted
   have unslashedC := (Finset.mem_filter.mp (voter : v ∈ quorumVoters counted)).2
-  obtain ⟨uC, foundC, -, -⟩ := Internal.activated_of_quorum h.countedIndexable voter
+  obtain ⟨uC, foundC, -, -⟩ := Internal.activated_of_quorum h.beforePq h.countedIndexable voter
   have cleanC : uC.slashed = false := by simpa [foundC] using unslashedC
   cases foundS : split.validators.data[v.toNat]? with
   | none => rfl
@@ -3800,7 +3804,8 @@ theorem bands_seats (h : Setting config checks g split fin pulled anc counted V)
   obtain ⟨B, cardB, creditB⟩ := pre_credit_seat h.genesis h.parameters.lookahead h.electra h.early
     (Internal.Setting.delay h) (by have := h.twoSlots; omega) toB pre sameEpoch highC
   have electra : .pectra ≤ fork := h.electra
-  have altairF : .altair ≤ fork := Nat.le_trans (by decide) electra
+  have altairF : .altair ≤ fork ∧ fork < .pq :=
+    ⟨Nat.le_trans (by decide) electra, Nat.lt_trans h.early (by decide)⟩
   have whistleblower := h.facts.whistleblower fork
   -- the charged newly slashed keys that were credited on `pre`
   set fP := (chargedNewlySlashed pulled counted split tailC).filter fun v =>
