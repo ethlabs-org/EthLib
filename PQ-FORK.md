@@ -925,16 +925,15 @@ PqUnqueuedExit config v :=
   ∨ v.exitEpoch = config.PQ_FORK_EPOCH         -- upgrade lowering
 ```
 
-The exception covers every never-activated validator at PQ; the properties it excuses all concern validators without an activation.
+Neither arm records where an exit came from: an untouched pending validator meets the first, and a queued exit can fall on `E`; the predicate marks exits that may have been assigned outside the queue.
 Control for the losing admission: `losing_admission_exit` ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508034756)).
 
 Each affected statement becomes `old ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)`, so its content before PQ is unchanged.
 The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `ActivationExitOrder` read the same definition.
 
-- `ChainStep.exit_assigned_activated` and the private `ExitsStart` take the same exception.
-  Control: `control_reserveExit_unactivated`: at epoch 5 a reserve validator with every epoch `FAR` takes a reserve exit without being activated.
+- Control for `ChainStep.exit_assigned_activated`: `control_reserveExit_unactivated`: at epoch 5 a reserve validator with every epoch `FAR` takes a reserve exit without being activated.
 
-- `ActivationExitOrder`: `Kept.order`, `gap`, `activated` and `delay`, and `Run.activationExitOrder`, `Run.exit_activation_gap`, `Run.exit_activated`, `Run.exit_withdrawable_delay`, `Run.withdrawable_eq_exit_delay` and `Run.exitWithdrawableOrder`.
+- `ActivationExitOrder`: `Kept.order`, `gap`, `activated` and `delay`, and `Run.activationExitOrder`, `Run.exit_activation_gap`, `Run.exit_activated`, `Run.exit_withdrawable_delay`, `Run.withdrawable_eq_exit_delay` `Run.withdrawable_eq_exit_delay`, and the stage forms `EpochStage.Edge.activationExitOrder` and `Edge.exit_withdrawable_delay`; the losing admission separates the order inside an epoch.
   Control: `activationExitOrder_obstruction` (workbench `a3dba80a6`): validator 0 goes from `FAR`/`FAR`/`FAR` to exit 11, withdrawable 11 at epoch 10.
 - At the upgrade, a non-signer whose exit stays below `E` can have its withdrawable epoch lowered to `E + UD`.
   Its `delay` then needs `MIN_VALIDATOR_WITHDRAWABILITY_DELAY ≤ UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY + 1`.
@@ -943,11 +942,12 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
   Control: `upgrade_delay_escape` with `E = 9`, `UD = 1`, `D = 5`: exit 8 keeps, withdrawable goes from 13 to 10.
 - `Kept.eligible` and `Run.eligibility_le_finalized` become `eligibility ≤ finalized ∨ (.pq ≤ fork ∧ PqScheduled v)`.
   `PqScheduled` holds for a replaced signer, whose eligibility marks the handover, and for an entrant scheduled through churn, whose activation is at least its eligibility plus `MAX_SEED_LOOKAHEAD`.
+  The lookahead sum is stated in natural numbers, since a `UInt64` sum wraps near `FAR`.
   Control: `eligible_obstruction`: a winning admission at epoch 10 with finalized 0 writes eligibility 11 and activation 15, and the replaced signer gets eligibility 15.
 - `CapStep.frozen`: `old exit = new exit ∨ (.pq ≤ f ∧ PqUnqueuedExit config new)`.
   `CapStep.withdrawal.1` concludes `w.withdrawableEpoch = v.withdrawableEpoch ∨ (.pq ≤ h ∧ w.activationEpoch = FAR)` for slashed validators with an assigned exit, since the upgrade keeps a slashed validator's withdrawable epoch.
   `CapStep.run` and `Run.validatorCap_mono` keep their statements.
-  `Run.newly_slashed_withdrawableEpoch`, `Run.slashed_withdrawableEpoch_mono_epoch` and `Run.slashed_withdrawable_eq` take `SlashedActivated` (a slashed validator has an assigned exit and an assigned activation) of the run's first state, with `RegisteredValidatorsEligible` when that state is between Heze and PQ; `Run.slashedActivated` proves both from genesis, so a slashed validator never falls under the exception ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7509455034)).
+  `Run.newly_slashed_withdrawableEpoch`, `Run.slashed_withdrawableEpoch_mono_epoch` and `Run.slashed_withdrawable_eq` take `SlashedActivated` (a slashed validator has an assigned exit and an assigned activation) of the run's first state, with `RegisteredValidatorsEligible` when that state is between Heze and PQ; the target is that `Run.slashedActivated` proves both from genesis, under `CapOrder` and a positive withdrawability delay, and is open until it lands; the latter two lemmas drop their queried-key `assigned` premise, which the anchor supplies ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7510332545)).
   Control: `reserveExit_breaks_capStep` (`44e608fbb`): a slashed reserve validator goes from 14/14 to 11/11.
   `CapStep.upgrade` takes `t.val.fork = .pq → currentEpoch = PQ_FORK_EPOCH`, since a bare `upgradeNext` does not check the epoch.
   `processUpgrades` calls `upgradeNext` only when `upgradeDue` holds, which fixes that epoch, so run-level readers prove the premise.
@@ -958,6 +958,7 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
   The last case states that the validator before the reserve exit was never activated; proving the exception about the validator after the block needs a frame over the later block steps, which is open.
 - The `CapStep` companions `AssignedPartials`, `UnassignedEligibleBalance` and `ScheduledFree` take `f < .pq`; every reader is before Gloas.
   Controls: `booking_unassigns_partial`, `booking_unassigns_underfunded` (both with a `FAR` consolidation cursor) and `booking_schedules_underfunded` (an ordinary cursor).
+- `preKeyCharge` also takes `f < .pq`: a booking at a `FAR` cursor takes the charge from 32 to 64 ETH (`BookingControl.lean`).
 - `processUpgrades_validators_of_electra` and `processUpgrades_retained_data` take `post.fork < .pq`, as `upgradeNext_validators_of_electra` does.
 - `advanceSlotAcross_consolidationQueue`, `departure_charges_le_window_electra_cap` and `queueCarry_le_of_tail` take `fork < .pq`.
   At PQ, admissions book consolidation churn and reserve exits spend none.
@@ -1103,7 +1104,7 @@ The run step at PQ reads `Config.PqQuotientsFit` (`RESERVE_REWARD_QUOTIENT ≠ 0
 A booking with a `FAR` queue end breaks the handover fact the proof needs (`replaceSmallest_breaks_of_far`, `moveToActiveValidator_breaks_of_far`).
 The reserve terms (28.993 ETH an epoch and a one-time start term) are charged only from the PQ epoch, so the mainnet configuration, which schedules no PQ, keeps its 2.25M-epoch run horizon; a PQ-scheduled configuration states its own post-PQ horizon with a kernel-checked room, under the kept 2^57 budget ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7510018529)).
 
-`validatorStatus_unique_of_run` excludes, for the queried validator, `.pq ≤ fork ∧ PqUnqueuedExit config v`: an unactivated validator exited outside the queue is both pending and exited.
+`validatorStatus_unique_of_run` assumes, for the queried validator, `.pq ≤ fork ∧ PqUnqueuedExit config v → activationEpoch ≤ exitEpoch`, which tests the actual order only inside the exception; a validator whose exit precedes its activation is both pending and exited.
 
 **Temporary cut.** On this branch `upgradeNext` from Heze still fails, because the Heze to PQ upgrade has not landed.
 So `RunConditions` takes `beforePq : lastEpoch < PQ_FORK_EPOCH`, and every run and chain theorem through it covers only runs before PQ.
