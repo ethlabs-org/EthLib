@@ -610,11 +610,21 @@ private theorem UnassignedEligibleBalance.withdrawals {f : Fork}
     (ok : processWithdrawals s capella payload = .ok t) : UnassignedEligibleBalance t := by
   apply held.transfer same
   intro i v b found pending read low
+  -- A validator with no activation epoch is not active, so the sweep reads its largest cap.
+  have inactive : isActiveValidator v (getCurrentEpoch s) = false := by
+    have lt := UInt64.lt_iff_toNat_lt.mp (unwithdrawable i v found pending)
+    have bound := v.withdrawableEpoch.toNat_lt
+    have far : (FAR_FUTURE_EPOCH : Epoch).toNat = 2 ^ 64 - 1 := rfl
+    have early : ¬ v.activationEpoch ≤ getCurrentEpoch s := fun le => by
+      rw [pending, UInt64.le_iff_toNat_le, far] at le
+      change v.withdrawableEpoch.toNat < 2 ^ 64 at bound
+      omega
+    simp [isActiveValidator, early]
   obtain ⟨later, located, retained⟩ := processWithdrawals_capped ok found
-    (unwithdrawable i v found pending) (unqueued i v found pending) b read
+    (unwithdrawable i v found pending) (unqueued i v found pending) (UInt64.le_refl _)
+    (fun _ active _ => by rw [inactive] at active; cases active) b read
   refine ⟨later, located, ?_⟩
-  have bound :=
-    effectiveBalance_le_sweepMaxEffectiveBalance (capped v (Array.mem_of_getElem? found))
+  have bound := capped v (Array.mem_of_getElem? found)
   exact UInt64.le_trans (by
       apply UInt64.le_iff_toNat_le.mpr
       rw [UInt64.toNat_min]
@@ -1369,16 +1379,21 @@ private theorem ScheduledFree.withdrawals {f : Fork}
     exact UInt64.lt_of_lt_of_le
       (show getCurrentEpoch s < v.activationEpoch from UInt64.lt_iff_toNat_lt.mpr (by omega))
       (UInt64.le_trans (activation v member) (exits v member))
+  -- The validator activates after the current epoch, so the sweep reads its largest cap.
+  have inactive : isActiveValidator v (getCurrentEpoch s) = false := by
+    have early : getCurrentEpoch s < v.activationEpoch := UInt64.lt_iff_toNat_lt.mpr (by omega)
+    simp [isActiveValidator, UInt64.not_le.mpr early]
   obtain ⟨later, located, retained⟩ := processWithdrawals_capped ok found unwithdrawable
     (fun electra entry member => partials.excludes_scheduled found
-      (UInt64.lt_iff_toNat_lt.mpr (by omega)) electra entry member) b read
+      (UInt64.lt_iff_toNat_lt.mpr (by omega)) electra entry member) (UInt64.le_refl _)
+    (fun _ active _ => by rw [inactive] at active; cases active) b read
   refine ⟨later, located, ?_⟩
   exact UInt64.le_trans (by
       apply UInt64.le_iff_toNat_le.mpr
       rw [UInt64.toNat_min]
       exact Nat.le_min.mpr ⟨UInt64.le_iff_toNat_le.mp low,
         UInt64.le_iff_toNat_le.mp
-          (effectiveBalance_le_sweepMaxEffectiveBalance (capped v member))⟩)
+          (capped v member)⟩)
     (UInt64.le_trans retained (by
       apply UInt64.le_iff_toNat_le.mpr
       rw [UInt64.toNat_min]
