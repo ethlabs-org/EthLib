@@ -1294,63 +1294,6 @@ theorem applyPendingDeposit {deposit : PendingDeposit}
   · exact laws.increaseBalance raised
   · exact laws.addValidatorToRegistry added fresh
 
-private theorem applyPendingDepositPq {pq : .pq ≤ fork} {d : PendingDeposit}
-    (run : Consensus.applyPendingDepositPq config checks state pq d = .ok after) :
-    R state after := by
-  unfold Consensus.applyPendingDepositPq at run
-  dsimp only at run
-  split at run
-  · simp only [bind_ok_iff, liftAccessor_ok] at run
-    obtain ⟨_, _, top⟩ := run
-    unfold PqDeposits.applyTopUp at top
-    obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp top
-    obtain ⟨v, _, rest⟩ := bind_ok_iff.mp rest
-    dsimp only at rest
-    split at rest
-    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
-      obtain ⟨_, _, _, _, ⟨_, _⟩, replace, rfl⟩ := rest
-      exact laws.trans (laws.increaseBalance credit)
-        (laws.toEpochBaseLaws.pqReplace (pq := pq) replace).1
-    · cases rest; exact laws.increaseBalance credit
-  · rename_i absent
-    have fresh : d.pubkey ∉ validatorKeys state := by
-      have none : state.validators.data.findIdx? (·.pubkey == d.pubkey) = none := by
-        cases h : state.validators.data.findIdx? (·.pubkey == d.pubkey) <;> grind
-      simp only [Array.findIdx?_eq_none_iff, beq_eq_false_iff_ne] at none
-      simpa [validatorKeys, List.mem_map] using none
-    obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
-    cases creates
-    · cases rest; exact laws.refl _
-    simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-    obtain ⟨index, indexOk, added, add, v, found, branch⟩ := rest
-    refine laws.trans (laws.addValidatorToRegistry add fresh) ?_
-    have fastExit {t} (exit : (do
-        let w ← liftAccessor (liftArith (addChecked (getCurrentEpoch state)
-          config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
-        liftAccessor (added.setValidator index
-          { v with exitEpoch := getCurrentEpoch state, withdrawableEpoch := w })) = .ok t) :
-        R added t := by
-      simp only [bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff] at exit
-      obtain ⟨_, delay, set⟩ := exit
-      exact laws.setValidator_of_sameBalance set found rfl rfl fun _ => UInt64.le_iff_toNat_le.mpr
-        (by dsimp only; have := (addChecked_ok_iff.mp delay).2; omega)
-    split at branch
-    · rename_i may
-      simp only [bind_ok_iff, liftAccessor_ok] at branch
-      obtain ⟨_, _, ⟨scheduled, won⟩, replace, finish⟩ := branch
-      cases won
-      · exact fastExit finish
-      cases finish
-      obtain ⟨step, size⟩ := laws.toEpochBaseLaws.pqReplace (pq := pq) replace
-      simp only [PqDepositIdentity.mayEnter, Bool.and_eq_true, Bool.not_eq_true'] at may
-      refine laws.trans step (laws.registerDepositIdentity scheduled pq index d may.1.1 ?_ ?_)
-      · unfold PqDepositIdentity.isRegisteredXmssPubkey
-        rw [PqDeposits.replaceSmallest_registrations replace]
-        exact may.1.2
-      · rw [size, addValidatorToRegistry_validators_eq_push add, Array.size_push,
-          (getIndexForNewValidator_ok_iff.mp indexOk).2]
-    · exact fastExit branch
-
 end EpochFrameBaseLaws
 
 namespace EpochFrameLaws

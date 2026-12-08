@@ -430,18 +430,6 @@ theorem sameSizes_processWithdrawalRequest {electra : .pectra ≤ fork} {request
     | (cases computed; exact sameSizes_initiateReserveExit ‹_› ‹_›)
     | exact sameSizes_initiateValidatorExit (liftAccessor_ok.mp computed)
     | exact sameSizes_requestPartialWithdrawal computed
-    | cases computed
-      have step := liftAccessor_ok.mp
-        (show liftAccessor (PqDeposits.initiateReserveExit _ _ _) = .ok _ from ‹_›)
-      unfold PqDeposits.initiateReserveExit at step
-      obtain ⟨_, _, step⟩ := bind_ok_iff.mp step
-      dsimp only at step
-      split at step
-      · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
-        obtain ⟨_, _, _, set, rfl⟩ := step
-        exact sameSizes_setValidator set
-      · cases step
-        exact SameSizes.refl _
 
 /-- The checked index of a position of the registry names the validator at that position. -/
 theorem getElem?_toNat_of_ofNatChecked {position : Fin state.validators.data.size}
@@ -632,11 +620,10 @@ structure SwitchAccepted (state : BeaconState preset fork) (request : Consolidat
   found : state.validators.data[index.toNat]? = some validator
   valid : isValidSwitchToCompoundingRequest state request validator = true
 
-/-- From Electra through Heze, an accepted consolidation request queues its source.
+/-- From Electra, a consolidation request that meets every condition is the queueing of its source.
 
 The queueing step may still fail on its own. -/
 theorem processConsolidationRequest_eq_queueConsolidation {electra : .pectra ≤ fork}
-    (beforePq : fork < .pq)
     {request : ConsolidationRequest} {sourceIndex targetIndex : ValidatorIndex}
     {source target : Validator}
     (accepted :
@@ -668,8 +655,7 @@ theorem processConsolidationRequest_eq_queueConsolidation {electra : .pectra ≤
   simp [processConsolidationRequest, bind, Except.bind, liftAccessor, liftArith, Except.mapError,
     different, room, churnOk, UInt64.not_le.mpr above, sourceFound, targetFound,
     sourceChecked, targetChecked, sourceIs, targetIs, execution, address, compounding,
-    isActiveValidatorAtFork_before_pq beforePq, sourceActive, targetActive, sourceStays,
-    targetStays, eligible, early, owed]
+    sourceActive, targetActive, sourceStays, targetStays, eligible, early, owed]
 
 /-- From Electra, a request with two different keys that succeeds returns its state, or queues.
 
@@ -707,8 +693,7 @@ theorem eq_or_queueConsolidation_of_processConsolidationRequest {electra : .pect
     ⟨different, by simpa using room, ⟨churn, liftAccessor_ok.mp churnOk, UInt64.not_le.mp above⟩,
       by simp [sourceFound, sourceValue], getElem?_toNat_of_ofNatChecked sourceChecked,
       by simp [targetFound, targetValue], getElem?_toNat_of_ofNatChecked targetChecked,
-      credentials.1, credentials.2, compounding, isActiveValidator_of_atFork active.1,
-      isActiveValidator_of_atFork active.2, stays.1, stays.2, served,
+      credentials.1, credentials.2, compounding, active.1, active.2, stays.1, stays.2, served,
       none ▸ liftAccessor_ok.mp owedOk⟩, computed⟩
 
 /-- From Electra, a request with two different keys returns its state while the churn is too small.
@@ -879,7 +864,6 @@ theorem isActiveValidator_of_canRequest {validator : Validator}
 
 From PQ, a full exit of a reserve validator may instead take its fast exit. -/
 theorem withdrawalRequest_cases {fork : Fork} {s t : BeaconState preset fork}
-    (beforePq : fork < .pq)
     {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) :
     t = s ∨ (.pq ≤ fork ∧
@@ -910,8 +894,7 @@ theorem withdrawalRequest_cases {fork : Fork} {s t : BeaconState preset fork}
     exact ⟨by simp [located, value], getElem?_toNat_of_ofNatChecked checked, credentials.1,
       credentials.2, allowed⟩
   unfold processWithdrawalRequest at ok
-  simp only [show ¬Fork.pq ≤ fork from Nat.not_le.mpr beforePq, decide_false, Bool.false_and,
-    Bool.false_eq_true, ↓reduceIte, bind, Except.bind, pure, Except.pure] at ok
+  simp only [bind, Except.bind, pure, Except.pure] at ok
   repeat' split at ok
   all_goals try first
     | (cases ok; exact .inl rfl)

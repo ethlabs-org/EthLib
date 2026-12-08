@@ -213,7 +213,6 @@ A full parent settles the payment of its builder, then runs each list of its req
 
 The checks of the root and the counts of the requests come before, and are left out here. -/
 theorem processParentExecutionPayload_ok {body : BeaconBlockBody preset fork}
-    (beforePq : fork < .pq)
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     ((body.signedExecutionPayloadBid gloas).message.parentBlockHash ≠
         (state.latestExecutionPayloadBid gloas).blockHash ∧
