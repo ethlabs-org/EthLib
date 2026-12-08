@@ -433,7 +433,8 @@ theorem activeStep_operationsInput {block : BeaconBlock preset fork}
     activeStep_processRandao (fun _ ok => activeStep_processEth1Data ok)
 
 /-- Flags set only at active validators keep their weight within the active balances. -/
-theorem FlagsWithinActive.of_flagsActive (holds : FlagsActive state) : FlagsWithinActive state :=
+theorem FlagsWithinActive.of_flagsActive (holds : FlagsActive state) :
+    FlagsWithinActive config state :=
   FlagsWithinActive.of_active
     (fun altair j flags found nonzero validator present =>
       (holds altair j flags validator present nonzero).1 found)
