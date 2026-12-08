@@ -1406,13 +1406,13 @@ private theorem blockHead_queues {fork : Fork} (electra : .pectra ≤ fork)
 
 /-- The parent payload keeps the activity and the effective balances, and grows no registry. -/
 private theorem parentPayload_sitePrefix {fork : Fork} {gloas : .glamsterdam ≤ fork}
-    {s t : BeaconState preset fork} {body : BeaconBlockBody preset fork} (early : fork < .pq)
+    {s t : BeaconState preset fork} {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks s gloas body = .ok t) : SitePrefix s t :=
   ⟨(frame_processParentExecutionPayload ok).registryGrows,
     processParentExecutionPayload_step_of ActiveStep ActiveStep.refl ActiveStep.trans
       (fun frame validators => ActiveStep.of_validators (congrArg (·.data) validators) frame.slot)
       activeStep_processWithdrawalRequest activeStep_processConsolidationRequest
-      (fun {_ _ pq} _ => absurd pq (Nat.not_le_of_lt early)) ok,
+      activeStep_processVoluntaryExitRequest ok,
     (effectiveKept_parentPayload ok).1⟩
 
 /-- The payment of the parent's builder keeps the registry, the slot and both departure queues. -/
@@ -1649,7 +1649,7 @@ private theorem block_departure_sites_gloas {fork : Fork} (electra : .pectra ≤
   obtain ⟨sites, recordedParent, parentExits, cons, parentCoverage, parentExitTrace,
     parentConsTrace, parentAppended, consEntries, consSites, consPrefixes, parentExitSites⟩ :=
     parentPayload_sites electra gloas early indexable parentedOk
-  have parentPrefix := parentPayload_sitePrefix early parentedOk
+  have parentPrefix := parentPayload_sitePrefix parentedOk
   have headPrefix := blockHead_sitePrefix (Nat.le_trans (by decide) electra) run
   obtain ⟨headData, headQueues⟩ := blockHead_queues electra run
   have resultIndexable : run.result.RegistryIndexable := by
