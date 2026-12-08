@@ -361,11 +361,11 @@ private theorem Ages.of_validators {fork : Fork} {a b : BeaconState preset fork}
 private theorem ages_operationsInput {config : Config} {checks : SignatureChecks} {fork : Fork}
     {engine : ExecutionEngine preset fork} {state input : BeaconState preset fork}
     {block : BeaconBlock preset fork}
-    (started : OperationsInput config checks engine state block input) (before : fork < .pq) :
+    (started : OperationsInput config checks engine state block input) (_before : fork < .pq) :
     Ages state input :=
   started.step_of Ages (fun _ => Ages.of_validators rfl) Ages.trans
-    (fun _ paid => ⟨lives_processParentExecutionPayload before paid,
-      registryLifecycle_processParentExecutionPayload before paid,
+    (fun _ paid => ⟨(livesLifecycle_processParentExecutionPayload paid).1,
+      (livesLifecycle_processParentExecutionPayload paid).2,
       .of_frame (frame_processParentExecutionPayload paid).toFrame⟩)
     (fun headed => Ages.of_validators (by
       obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed
