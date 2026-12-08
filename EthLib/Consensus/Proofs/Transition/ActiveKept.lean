@@ -1731,6 +1731,22 @@ private theorem upgradeNext_pq_cases {pre : ForkedBeaconState preset}
       | (obtain ⟨_, -, rfl⟩ := computed; exact absurd pq (by dsimp only; decide))
       | cases computed
 
+/-- An upgrade that reaches PQ is the upgrade to PQ of a Heze state. -/
+theorem upgradeNext_toPq {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (computed : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork) :
+    ∃ (state : BeaconState preset .hegota) (upgraded : BeaconState preset .pq),
+      pre = ⟨.hegota, state⟩ ∧ post.val = ⟨.pq, upgraded⟩ ∧
+        upgradeToPq config state = .ok upgraded :=
+  upgradeNext_pq_cases computed pq
+
+/-- The upgrade to PQ is due only at the PQ fork epoch. -/
+theorem upgradeDue_pq_epoch {heze : BeaconState preset .hegota}
+    (due : upgradeDue config ⟨.hegota, heze⟩ = true) :
+    getCurrentEpoch heze = config.PQ_FORK_EPOCH := by
+  simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true, beq_iff_eq] at due
+  exact due.2
+
 /-- The upgrade to PQ starts from Heze, and gives each validator the epochs of its role.
 
 At each index, `upgradePqValidator` moves the activation of a registered validator with finalized
