@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalStat
 public import EthLib.Consensus.Proofs.Transition.Committees
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.SourceWindowMargin
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalTransport
+import EthLib.Consensus.Proofs.Transition.SourceIndexFresh
 
 /-!
 # The exits that a near receiver's window can see
@@ -279,7 +280,8 @@ private theorem Execution.headRun_of_sourceOnParentChain {anchor : Store preset 
     {head : ForkChoiceNode}
     (descends : ((e.world k).state w).isAncestor head ⟨parentRoot, .pending⟩ = .ok true) :
     ∃ headState, ((e.world k).state w).blockStates[head.root]? = some headState ∧
-      RunKept source headState ∧ getCurrentEpoch source = checkpoint.epoch := by
+      RunKept source headState ∧ ActivityNotRaised source headState ∧
+        getCurrentEpoch source = checkpoint.epoch := by
   have reached (a : ValidatorIndex) (honest : a ∈ J) (i : ℕ) :=
     e.reachable (fun a ha => (start a ha) ▸ Store.Reachable.anchor anchored) i a honest
   have forward := e.forwardReachableWith
@@ -316,9 +318,19 @@ private theorem Execution.headRun_of_sourceOnParentChain {anchor : Store preset 
   obtain ⟨headState, headStateFound, -, -⟩ :=
     (reached w receiver k).blockStatesFromParents headFound
   -- In the receiver's store, the checkpoint block's state runs on to the head's state.
-  obtain ⟨boundaryState, boundaryStateOk, run⟩ := forward.relation_of_checkpointPrefix RunKept
-    RunKept.refl (fun one two => one.trans two) (fun ok => runKept_stateTransition ok)
-    (fun slots bound ok => runKept_of_processSlots_of_stateTransition slots bound ok)
+  --
+  -- The same run also raises no activity up to the fixed epoch of its first state.
+  obtain ⟨boundaryState, boundaryStateOk, run, fresh⟩ := forward.relation_of_checkpointPrefix
+    (fun s t => RunKept s t ∧ ActivityNotRaised s t)
+    (fun s => ⟨RunKept.refl s, .refl s⟩) (fun one two => ⟨one.1.trans two.1, one.2.trans two.2⟩)
+    (fun ok => by
+      obtain ⟨steps, rfl⟩ := stateTransition_steps ok
+      exact ⟨runKept_stateTransition ok, (activityNotRaised_processSlots steps.advancedOk).trans
+        (activityNotRaised_processBlock steps.processedOk)⟩)
+    (fun slots bound ok => ⟨runKept_of_processSlots_of_stateTransition slots bound ok,
+      relation_of_processSlots_of_stateTransition ActivityNotRaised
+        (fun one two => one.trans two) (fun ok => activityNotRaised_processSlots ok)
+        (fun ok => activityNotRaised_processBlock ok) slots bound ok⟩)
     (UInt64.le_of_eq anchorSlot) headRead headFound boundaryOk
     (UInt64.le_trans boundaryLe parentLeHead) baseFound headStateFound
   -- In the caller's store, the source is the same state processed with the same checks.
@@ -337,7 +349,7 @@ private theorem Execution.headRun_of_sourceOnParentChain {anchor : Store preset 
   have baseSlot := (reached u caller n).blockState_slot_eq anchorSlot checkpointFound
     callerBaseFound
   have sourceSlot := lookaheadState_slot (baseSlot ▸ checkpointLe) sourceComputed
-  refine ⟨headState, headStateFound, run, ?_⟩
+  refine ⟨headState, headStateFound, run, fresh, ?_⟩
   rw [getCurrentEpoch, sourceSlot]
   exact computeEpochAtSlot_computeStartSlotAtEpoch (UInt64.lt_iff_toNat_lt.mpr positive)
     boundaryOk
@@ -389,7 +401,7 @@ theorem Execution.receiverWindowExitsNear_of_sourceOnParentChain
   -- The receiver's head descends from the parent.
   have descends : ((e.world k).state w).isAncestor head ⟨block.parentRoot, .pending⟩ = .ok true :=
     parentCovers _ lowK (by omega) w receiver k head rfl upToDate headOk
-  obtain ⟨headState, headStateFound, run, sourceEpoch⟩ :=
+  obtain ⟨headState, headStateFound, run, fresh, sourceEpoch⟩ :=
     e.headRun_of_sourceOnParentChain anchored start anchorSlot positive caller receiver same
       sourceOk parentOk onChain descends
   -- A full epoch of the window is after the parent's epoch and before the receiver's.
@@ -432,11 +444,24 @@ theorem Execution.receiverWindowExitsNear_of_sourceOnParentChain
   have pq : Fork.pq ≤ fork := Nat.le_of_not_lt early
   -- H: the head state is at most four epochs after the source.
   --
-  -- The receiver's store epoch is at most four epochs after the source.
+  -- The head's slot is at most the store's current slot, so its epoch is at most the store's.
   --
-  -- The head block's slot must also be at most the store's current slot.
+  -- The store's epoch is at most two after the parent's, which is at most two after the source's.
   have headEpoch : (getCurrentEpoch headState).toNat ≤ (getCurrentEpoch source).toNat + 4 := by
-    done
+    have forward := e.forwardReachable
+      (fun x honest => (start x honest).symm ▸ Store.ForwardReachable.anchor anchored) k w receiver
+    have slotLe := UInt64.le_iff_toNat_le.mp
+      (forward.slot_le_of_blockState_of_getCurrentSlot headStateFound currentOk)
+    have mono : headState.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤
+        current.toNat / preset.SLOTS_PER_EPOCH.toNat := Nat.div_le_div_right slotLe
+    have headNat : (getCurrentEpoch headState).toNat =
+        headState.slot.toNat / preset.SLOTS_PER_EPOCH.toNat := by
+      simp only [getCurrentEpoch, computeEpochAtSlot, UInt64.toNat_div]
+    have receiverNat : receiverEpoch.toNat = current.toNat / preset.SLOTS_PER_EPOCH.toNat := by
+      rw [Store.getCurrentStoreEpoch_eq currentOk epochOk]
+      simp only [computeEpochAtSlot, UInt64.toNat_div]
+    rw [sourceEpoch]
+    omega
   -- A2: the head state keeps fork activity of the source at each near epoch.
   --
   -- The one exception is a validator replaced in the source and due for refill before the
@@ -484,7 +509,7 @@ theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain
   left
   intro w receiver k head state current first finish maximum lowK highK headOk descends currentOk
     firstOk finishOk stateOk read
-  obtain ⟨headState, headStateFound, run, sourceEpoch⟩ :=
+  obtain ⟨headState, headStateFound, run, fresh, sourceEpoch⟩ :=
     e.headRun_of_sourceOnParentChain anchored start anchorSlot positive caller receiver
       (agree u caller w receiver n k callerTime highK) sourceOk parentOk onChain descends
   -- A window that covers a whole epoch weighs the source's total active stake.
@@ -533,18 +558,13 @@ theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain
     have : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := fixedWindow
     omega
   by_cases early : fork < .pq
-  swap
-  · -- From PQ the run keeps fork activity only from the head's previous epoch to the source's.
-    --
-    -- The member's epoch can be after the source's, and the run only says the registry grows.
-    --
-    -- So nothing yet places the member in the source's registry.
-    --
-    -- F would: an index appended after the source is inactive up to the source's fixed epoch.
-    --
-    -- The near reserve does not enter this goal.
-    done
-  rw [run.activeKept_of_beforePq early _ fixed] at active
+  · rw [run.activeKept_of_beforePq early _ fixed] at active
+    obtain ⟨validator, held, -⟩ := isActiveAt_eq_true_iff.mp active
+    exact ⟨validator, validatorAt_ok_iff.mpr held⟩
+  -- From PQ the run keeps fork activity only from the head's previous epoch to the source's.
+  --
+  -- The same run raises no activity up to the source's fixed epoch, so the source has the member.
+  replace active := fresh.active _ fixed _ active
   obtain ⟨validator, held, -⟩ := isActiveAt_eq_true_iff.mp active
   exact ⟨validator, validatorAt_ok_iff.mpr held⟩
 
