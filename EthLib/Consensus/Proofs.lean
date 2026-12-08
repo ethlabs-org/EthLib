@@ -320,6 +320,7 @@ public import EthLib.Consensus.Proofs.Transition.InactivityLeakVoterRun
 public import EthLib.Consensus.Proofs.Transition.IncludedTargetVotes
 public import EthLib.Consensus.Proofs.Transition.Invariants
 public import EthLib.Consensus.Proofs.Transition.LookaheadActive
+public import EthLib.Consensus.Proofs.Transition.MarksKept
 public import EthLib.Consensus.Proofs.Transition.MixesKept
 public import EthLib.Consensus.Proofs.Transition.NearExitHandover
 public import EthLib.Consensus.Proofs.Transition.NearExitRun
@@ -344,6 +345,7 @@ public import EthLib.Consensus.Proofs.Transition.PqDeposits
 public import EthLib.Consensus.Proofs.Transition.PqExitRequests
 public import EthLib.Consensus.Proofs.Transition.PqRanking
 public import EthLib.Consensus.Proofs.Transition.PqRegistrations
+public import EthLib.Consensus.Proofs.Transition.PqRegistryWithdrawable
 public import EthLib.Consensus.Proofs.Transition.PqReserveExit
 public import EthLib.Consensus.Proofs.Transition.PqSeatWrites
 public import EthLib.Consensus.Proofs.Transition.PqUnqueuedExit

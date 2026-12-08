@@ -4,7 +4,6 @@ public import EthLib.Base.Proofs.List
 public import EthLib.Consensus.Proofs.PayloadTimeliness
 public import EthLib.Consensus.Proofs.Transition.Operations
 public import EthLib.Consensus.Transition.Requests
-import EthLib.Consensus.Proofs.Transition.PqReserveExit
 
 /-!
 # Proofs: withdrawal and consolidation requests, and the pending consolidations
@@ -25,9 +24,169 @@ open Base Uint64
 variable {preset : Preset} {fork : Base.Fork} {config : Config}
   {state after : BeaconState preset fork}
 
+/-- A validator with its effective balance cleared, to compare the other fields. -/
+abbrev withoutEffective (v : Validator) : Validator := { v with effectiveBalance := 0 }
+
+/-- What a pass over pending consolidations keeps of the registry.
+
+Before PQ it keeps the registry. From PQ it may raise the effective balance of a target without a
+seat (spec 42111688b), so each position that no consolidation targets keeps its validator, and every
+validator keeps each field other than its effective balance. -/
+def PassRegistry (consolidations : List PendingConsolidation)
+    (state result : BeaconState preset fork) : Prop :=
+  (fork < .pq → result.validators = state.validators) ∧
+    (∀ i : Nat, (∀ c ∈ consolidations, c.targetIndex.toNat ≠ i) →
+      result.validators.data[i]? = state.validators.data[i]?) ∧
+    ∀ i : Nat, (result.validators.data[i]?).map withoutEffective =
+      (state.validators.data[i]?).map withoutEffective
+
+private theorem PassRegistry.of_validators {consolidations : List PendingConsolidation}
+    {state result : BeaconState preset fork} (same : result.validators = state.validators) :
+    PassRegistry consolidations state result :=
+  ⟨fun _ => same, fun _ _ => by rw [same], fun _ => by rw [same]⟩
+
+private theorem PassRegistry.cons {c : PendingConsolidation} {rest : List PendingConsolidation}
+    {state middle result : BeaconState preset fork}
+    (one : PassRegistry [c] state middle) (two : PassRegistry rest middle result) :
+    PassRegistry (c :: rest) state result :=
+  ⟨fun early => (two.1 early).trans (one.1 early),
+    fun i away => (two.2.1 i fun d member => away d (List.mem_cons_of_mem _ member)).trans
+      (one.2.1 i fun d member => away d (by simp_all)),
+    fun i => (two.2.2 i).trans (one.2.2 i)⟩
+
+private theorem PassRegistry.skip {c : PendingConsolidation} {rest : List PendingConsolidation}
+    {state result : BeaconState preset fork} (two : PassRegistry rest state result) :
+    PassRegistry (c :: rest) state result :=
+  ⟨two.1, fun i away => two.2.1 i fun d member => away d (List.mem_cons_of_mem _ member), two.2.2⟩
+
+/-- A pass keeps the size of the registry. -/
+theorem PassRegistry.size_eq {consolidations : List PendingConsolidation}
+    {state result : BeaconState preset fork} (kept : PassRegistry consolidations state result) :
+    result.validators.data.size = state.validators.data.size := by
+  have atResult := kept.2.2 result.validators.data.size
+  have atState := kept.2.2 state.validators.data.size
+  apply Nat.le_antisymm
+  · apply Nat.le_of_not_lt
+    intro lt
+    rw [Array.getElem?_eq_getElem lt, Array.getElem?_eq_none (Nat.le_refl _)] at atState
+    simp at atState
+  · apply Nat.le_of_not_lt
+    intro lt
+    rw [Array.getElem?_eq_none (Nat.le_refl _), Array.getElem?_eq_getElem lt] at atResult
+    simp at atResult
+
+/-- A pass keeps each validator up to its effective balance. -/
+theorem PassRegistry.lookup {consolidations : List PendingConsolidation}
+    {state result : BeaconState preset fork} (kept : PassRegistry consolidations state result)
+    {i : Nat} {v : Validator} (found : state.validators.data[i]? = some v) :
+    ∃ w, result.validators.data[i]? = some w ∧ withoutEffective w = withoutEffective v := by
+  have erased := kept.2.2 i
+  rw [found] at erased
+  cases read : result.validators.data[i]? with
+  | none => simp [read] at erased
+  | some w =>
+    simp only [read, Option.map_some, Option.some.injEq] at erased
+    exact ⟨w, rfl, erased⟩
+
+/-- A pass keeps the activity of every position at every epoch. -/
+theorem PassRegistry.isActiveAt_eq {consolidations : List PendingConsolidation}
+    {state result : BeaconState preset fork} (kept : PassRegistry consolidations state result)
+    (epoch : Epoch) (position : Nat) :
+    isActiveAt result epoch position = isActiveAt state epoch position := by
+  have erased := congrArg (fun read => (read.map (isActiveValidator · epoch)).getD false)
+    (kept.2.2 position)
+  simpa [isActiveAt, isActiveValidator, Option.map_map, Function.comp_def] using erased
+
+/-- From PQ the frozen raise keeps the state, or writes the effective balance of its validator. -/
+theorem increaseFrozenEffectiveBalance_cases {pq : .pq ≤ fork} {index : ValidatorIndex}
+    {amount : Gwei} {state after : BeaconState preset fork}
+    (computed : increaseFrozenEffectiveBalance state pq index amount = .ok after) :
+    after = state ∨ ∃ v effective, state.validators.data[index.toNat]? = some v ∧
+      state.setValidator index { v with effectiveBalance := effective } = .ok after := by
+  unfold increaseFrozenEffectiveBalance at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  split at computed
+  · cases computed
+  rename_i v found
+  split at computed
+  · cases computed
+    exact .inl rfl
+  split at computed
+  · cases computed
+    exact .inl rfl
+  split at computed
+  · cases computed
+  exact .inr ⟨v, _, getValidator_eq_ok_iff.mp found, computed⟩
+
+/-- The frozen raise keeps every field outside the registry, and the registry up to the effective
+balance of its target. -/
+private theorem frozen_kept {pq : .pq ≤ fork} {index : ValidatorIndex} {amount : Gwei}
+    {state after : BeaconState preset fork}
+    (computed : increaseFrozenEffectiveBalance state pq index amount = .ok after) :
+    (after.balances = state.balances ∧ after.proposerLookahead = state.proposerLookahead ∧
+      after.pendingPartialWithdrawals = state.pendingPartialWithdrawals ∧
+      after.earliestExitEpoch = state.earliestExitEpoch ∧
+      after.exitBalanceToConsume = state.exitBalanceToConsume) ∧
+    (∀ i : Nat, i ≠ index.toNat → after.validators.data[i]? = state.validators.data[i]?) ∧
+    ∀ i : Nat, (after.validators.data[i]?).map withoutEffective =
+      (state.validators.data[i]?).map withoutEffective := by
+  rcases increaseFrozenEffectiveBalance_cases computed with rfl | ⟨v, effective, found, set⟩
+  · exact ⟨⟨rfl, rfl, rfl, rfl, rfl⟩, fun _ _ => rfl, fun _ => rfl⟩
+  obtain ⟨inside, rfl⟩ := setValidator_ok set
+  refine ⟨⟨rfl, rfl, rfl, rfl, rfl⟩, fun i other => ?_, fun i => ?_⟩
+  · simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set, Ne.symm other]
+  · by_cases same : i = index.toNat
+    · subst same
+      simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set, found]
+    · simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set, Ne.symm same]
+
+/-- One transfer of a pass, with the frozen raise from PQ, as the pass computes it. -/
+private theorem transfer_kept {c : PendingConsolidation} {state lowered raised frozen :
+    BeaconState preset fork} {source : Validator} {balance : Gwei}
+    (found : getBalance state c.sourceIndex = .ok balance)
+    (loweredOk : decreaseBalance state c.sourceIndex (min balance source.effectiveBalance) =
+      .ok lowered)
+    (raisedOk : increaseBalance lowered c.targetIndex (min balance source.effectiveBalance) =
+      .ok raised)
+    (frozenOk : (if pq : .pq ≤ fork then liftAccessor (increaseFrozenEffectiveBalance raised pq
+      c.targetIndex (min balance source.effectiveBalance)) else pure raised) = .ok frozen) :
+    PassRegistry [c] state frozen ∧ balanceSum frozen = balanceSum state ∧
+      frozen.proposerLookahead = state.proposerLookahead ∧
+      frozen.pendingPartialWithdrawals = state.pendingPartialWithdrawals ∧
+      frozen.earliestExitEpoch = state.earliestExitEpoch ∧
+      frozen.exitBalanceToConsume = state.exitBalanceToConsume := by
+  have same : raised.validators = state.validators :=
+    (increaseBalance_validators raisedOk).trans (decreaseBalance_validators loweredOk)
+  have summed : balanceSum raised = balanceSum state := by
+    have taken := balanceSum_decreaseBalance found Std.min_le_left loweredOk
+    have given := balanceSum_increaseBalance raisedOk
+    omega
+  have fields : raised.proposerLookahead = state.proposerLookahead ∧
+      raised.pendingPartialWithdrawals = state.pendingPartialWithdrawals ∧
+      raised.earliestExitEpoch = state.earliestExitEpoch ∧
+      raised.exitBalanceToConsume = state.exitBalanceToConsume := by
+    obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raisedOk
+    obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp loweredOk
+    exact ⟨rfl, rfl, rfl, rfl⟩
+  split at frozenOk
+  · rename_i pq
+    obtain ⟨⟨balances, cache, partials, earliest, toConsume⟩, other, erased⟩ :=
+      frozen_kept (liftAccessor_ok.mp frozenOk)
+    refine ⟨⟨fun early => absurd pq (Nat.not_le_of_lt early), fun i away => ?_, fun i => ?_⟩,
+      ?_, cache.trans fields.1, partials.trans fields.2.1, earliest.trans fields.2.2.1,
+      toConsume.trans fields.2.2.2⟩
+    · rw [other i fun equal => away c (by simp) equal.symm, same]
+    · rw [erased i, same]
+    · simp only [balanceSum, balances]
+      exact summed
+  · cases frozenOk
+    exact ⟨.of_validators same, summed, fields⟩
+
 /-- A pending-consolidation pass composes its actual balance transfers.
 
-The callback reads the queue entry before its debit and credit. -/
+The callback reads the queue entry before its debit and credit.
+
+From PQ a second callback covers the frozen raise of the target that follows the credit. -/
 theorem passPendingConsolidations_of {nextEpoch : Epoch}
     (R : BeaconState preset fork → BeaconState preset fork → Prop)
     (refl : ∀ s, R s s)
@@ -39,33 +198,39 @@ theorem passPendingConsolidations_of {nextEpoch : Epoch}
       getBalance s entry.sourceIndex = .ok balance →
       decreaseBalance s entry.sourceIndex (min balance source.effectiveBalance) = .ok lowered →
       increaseBalance lowered entry.targetIndex (min balance source.effectiveBalance) = .ok raised →
-      R s raised) :
+      R s raised)
+    (frozen : ∀ {s t : BeaconState preset fork} {entry : PendingConsolidation} {amount : Gwei}
+      (pq : .pq ≤ fork), allowed entry →
+      increaseFrozenEffectiveBalance s pq entry.targetIndex amount = .ok t → R s t) :
     ∀ {consolidations : List PendingConsolidation} {state : BeaconState preset fork} {result},
       (∀ entry ∈ consolidations, allowed entry) →
       passPendingConsolidations nextEpoch state consolidations = .ok result →
-      ((result.1.validators = state.validators ∧ balanceSum result.1 = balanceSum state) ∧
+      ((PassRegistry consolidations state result.1 ∧ balanceSum result.1 = balanceSum state) ∧
         result.1.proposerLookahead = state.proposerLookahead ∧
         result.1.pendingPartialWithdrawals = state.pendingPartialWithdrawals) ∧ R state result.1
   | [], _, _, _, computed => by
     simp only [passPendingConsolidations, pure, Except.pure, Except.ok.injEq] at computed
     subst computed
-    exact ⟨⟨⟨rfl, rfl⟩, rfl, rfl⟩, refl _⟩
+    exact ⟨⟨⟨.of_validators rfl, rfl⟩, rfl, rfl⟩, refl _⟩
   | consolidation :: rest, state, result, permitted, computed => by
     unfold passPendingConsolidations at computed
     simp only [bind, Except.bind, pure, Except.pure] at computed
+    have later : ∀ entry ∈ rest, allowed entry :=
+      fun entry member => permitted entry (List.mem_cons_of_mem _ member)
     split at computed
     · cases computed
+    rename_i source looked
     split at computed
     · split at computed
       · cases computed
       rename_i recur
       cases computed
-      have kept := passPendingConsolidations_of R refl trans allowed transfer
-        (fun entry member => permitted entry (List.mem_cons_of_mem _ member)) recur
-      exact kept
+      obtain ⟨⟨⟨registry, summed⟩, kept⟩, related⟩ :=
+        passPendingConsolidations_of R refl trans allowed transfer frozen later recur
+      exact ⟨⟨⟨registry.skip, summed⟩, kept⟩, related⟩
     split at computed
     · cases computed
-      exact ⟨⟨⟨rfl, rfl⟩, rfl, rfl⟩, refl _⟩
+      exact ⟨⟨⟨.of_validators rfl, rfl⟩, rfl, rfl⟩, refl _⟩
     split at computed
     · cases computed
     rename_i balance found
@@ -75,49 +240,73 @@ theorem passPendingConsolidations_of {nextEpoch : Epoch}
     split at computed
     · cases computed
     rename_i raised raisedOk
-    split at computed
-    · cases computed
-    rename_i recur
-    cases computed
+    -- From PQ the frozen raise of the target follows the credit.
+    obtain ⟨stepped, steppedOk, r, recur, rfl⟩ : ∃ stepped,
+        (if pq : .pq ≤ fork then liftAccessor (increaseFrozenEffectiveBalance raised pq
+          consolidation.targetIndex (min balance source.effectiveBalance)) else pure raised) =
+          .ok stepped ∧ ∃ r, passPendingConsolidations nextEpoch stepped rest = .ok r ∧
+          result = (r.1, r.2 + 1) := by
+      split at computed
+      · rename_i pq
+        split at computed
+        · cases computed
+        rename_i stepped steppedOk
+        split at computed
+        · cases computed
+        rename_i r recur
+        cases computed
+        exact ⟨stepped, by simp only [pq, ↓reduceDIte]; exact steppedOk, r, recur, rfl⟩
+      · rename_i early
+        split at computed
+        · cases computed
+        rename_i r recur
+        cases computed
+        exact ⟨raised, by simp only [early, ↓reduceDIte]; rfl, r, recur, rfl⟩
     have lowered := liftAccessor_ok.mp loweredOk
     have raised := liftAccessor_ok.mp raisedOk
-    obtain ⟨⟨⟨validators, summed⟩, cache, partials⟩, related⟩ :=
-      passPendingConsolidations_of R refl trans allowed transfer
-        (fun entry member => permitted entry (List.mem_cons_of_mem _ member)) recur
-    refine ⟨⟨⟨validators.trans ((increaseBalance_validators raised).trans
-      (decreaseBalance_validators lowered)), ?_⟩, ?_⟩, ?_⟩
-    · have taken := balanceSum_decreaseBalance (liftAccessor_ok.mp found) Std.min_le_left lowered
-      have given := balanceSum_increaseBalance raised
-      simp only at summed ⊢
-      omega
-    · obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
-      obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp lowered
-      exact ⟨cache, partials⟩
-    · exact trans (transfer (permitted consolidation (by simp))
-        (liftAccessor_ok.mp (by assumption)) (liftAccessor_ok.mp found) lowered raised) related
+    obtain ⟨registry, summed, cache, partials, -, -⟩ :=
+      transfer_kept (liftAccessor_ok.mp found) lowered raised steppedOk
+    obtain ⟨⟨⟨registry', summed'⟩, cache', partials'⟩, related⟩ :=
+      passPendingConsolidations_of R refl trans allowed transfer frozen later recur
+    have here := permitted consolidation (by simp)
+    have moved := trans (transfer here (liftAccessor_ok.mp looked)
+      (liftAccessor_ok.mp found) lowered raised) (by
+        split at steppedOk
+        · exact frozen ‹_› here (liftAccessor_ok.mp steppedOk)
+        · cases steppedOk
+          exact refl _)
+    exact ⟨⟨⟨registry.cons registry', summed'.trans summed⟩, cache'.trans cache,
+      partials'.trans partials⟩, trans moved related⟩
 
 private theorem passPendingConsolidations_kept_cache {nextEpoch : Epoch}
     {consolidations : List PendingConsolidation} {state : BeaconState preset fork} {result}
     (computed : passPendingConsolidations nextEpoch state consolidations = .ok result) :
-    (result.1.validators = state.validators ∧ balanceSum result.1 = balanceSum state) ∧
+    (PassRegistry consolidations state result.1 ∧ balanceSum result.1 = balanceSum state) ∧
       result.1.proposerLookahead = state.proposerLookahead ∧
       result.1.pendingPartialWithdrawals = state.pendingPartialWithdrawals :=
   (passPendingConsolidations_of (fun _ _ => True) (fun _ => trivial)
     (fun _ _ => trivial) (fun _ => True) (fun _ _ _ _ _ => trivial)
-    (fun _ _ => trivial) computed).1
+    (fun _ _ _ => trivial) (fun _ _ => trivial) computed).1
 
-/-- A pass over the pending consolidations keeps the registry and the sum of the balances. -/
+/-- A pass over the pending consolidations keeps the sum of the balances.
+
+It keeps the registry before PQ. From PQ it keeps each validator that no consolidation targets,
+and every field other than the effective balance of each validator. -/
 theorem passPendingConsolidations_kept {nextEpoch : Epoch} :
     ∀ {consolidations : List PendingConsolidation} {state : BeaconState preset fork} {result},
       passPendingConsolidations nextEpoch state consolidations = .ok result →
-      result.1.validators = state.validators ∧ balanceSum result.1 = balanceSum state := by
+      PassRegistry consolidations state result.1 ∧ balanceSum result.1 = balanceSum state := by
   intro _ _ _ computed
   exact (passPendingConsolidations_kept_cache computed).1
 
-/-- The pending consolidations of an epoch keep the registry and the sum of the balances. -/
+/-- The pending consolidations of an epoch keep the sum of the balances.
+
+They keep the registry before PQ. From PQ they keep each validator that no queued consolidation
+targets, and every field other than the effective balance of each validator. -/
 theorem processPendingConsolidations_kept {electra : .pectra ≤ fork}
     (computed : processPendingConsolidations state electra = .ok after) :
-    after.validators = state.validators ∧ balanceSum after = balanceSum state := by
+    PassRegistry (state.pendingConsolidations electra).data.toList state after ∧
+      balanceSum after = balanceSum state := by
   simp only [processPendingConsolidations, bind, Except.bind, pure, Except.pure] at computed
   split at computed
   · cases computed
@@ -166,7 +355,7 @@ theorem passPendingConsolidations_exitQueue {nextEpoch : Epoch} :
     exact ⟨rfl, rfl⟩
   | consolidation :: rest, state, result, computed => by
     simp only [passPendingConsolidations, bind_ok_iff, liftAccessor_ok] at computed
-    obtain ⟨_, _, computed⟩ := computed
+    obtain ⟨source, _, computed⟩ := computed
     split at computed
     · obtain ⟨⟨passed, read⟩, passedOk, computed⟩ := bind_ok_iff.mp computed
       cases computed
@@ -175,11 +364,27 @@ theorem passPendingConsolidations_exitQueue {nextEpoch : Epoch} :
     · cases computed
       exact ⟨rfl, rfl⟩
     simp only [bind_ok_iff, liftAccessor_ok] at computed
-    obtain ⟨_, _, _, loweredOk, _, raisedOk, ⟨passed, read⟩, passedOk, computed⟩ := computed
-    cases computed
-    obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp loweredOk
-    obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raisedOk
-    exact (passPendingConsolidations_exitQueue (result := (passed, read)) passedOk :)
+    obtain ⟨balance, found, raised', loweredOk, raised, raisedOk, computed⟩ := computed
+    -- From PQ the frozen raise of the target follows the credit.
+    obtain ⟨stepped, steppedOk, r, recur, rfl⟩ : ∃ stepped,
+        (if pq : .pq ≤ fork then liftAccessor (increaseFrozenEffectiveBalance raised pq
+          consolidation.targetIndex (min balance source.effectiveBalance)) else pure raised) =
+          .ok stepped ∧ ∃ r, passPendingConsolidations nextEpoch stepped rest = .ok r ∧
+          result = (r.1, r.2 + 1) := by
+      split at computed
+      · rename_i pq
+        simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at computed
+        obtain ⟨stepped, steppedOk, r, recur, rfl⟩ := computed
+        exact ⟨stepped, by simp only [pq, ↓reduceDIte, liftAccessor_ok]; exact steppedOk, r,
+          recur, rfl⟩
+      · rename_i early
+        simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+        obtain ⟨_, rfl, r, recur, rfl⟩ := computed
+        exact ⟨_, by simp only [early, ↓reduceDIte]; rfl, r, recur, rfl⟩
+    obtain ⟨-, -, -, -, earliest, toConsume⟩ :=
+      transfer_kept found loweredOk raisedOk steppedOk
+    obtain ⟨first, second⟩ := passPendingConsolidations_exitQueue (result := r) recur
+    exact ⟨first.trans earliest, second.trans toConsume⟩
 
 /-- The pending consolidations of an epoch keep the end of the exit queue and its balance. -/
 theorem processPendingConsolidations_exitQueue {electra : .pectra ≤ fork}
@@ -232,38 +437,69 @@ theorem passPendingConsolidations_drop {nextEpoch : Epoch} :
     rename_i ready
     split at computed
     · cases computed
+    rename_i balance found
     split at computed
     · cases computed
     rename_i lowered loweredOk
     split at computed
     · cases computed
     rename_i raised raisedOk
-    split at computed
-    · cases computed
-    rename_i recur
-    cases computed
-    have same : raised.validators = state.validators :=
-      (increaseBalance_validators (liftAccessor_ok.mp raisedOk)).trans
-        (decreaseBalance_validators (liftAccessor_ok.mp loweredOk))
+    -- From PQ the frozen raise of the target follows the credit.
+    obtain ⟨stepped, steppedOk, r, recur, rfl⟩ : ∃ stepped,
+        (if pq : .pq ≤ fork then liftAccessor (increaseFrozenEffectiveBalance raised pq
+          consolidation.targetIndex (min balance source.effectiveBalance)) else pure raised) =
+          .ok stepped ∧ ∃ r, passPendingConsolidations nextEpoch stepped rest = .ok r ∧
+          result = (r.1, r.2 + 1) := by
+      split at computed
+      · rename_i pq
+        split at computed
+        · cases computed
+        rename_i stepped steppedOk
+        split at computed
+        · cases computed
+        rename_i r recur
+        cases computed
+        exact ⟨stepped, by simp only [pq, ↓reduceDIte]; exact steppedOk, r, recur, rfl⟩
+      · rename_i early
+        split at computed
+        · cases computed
+        rename_i r recur
+        cases computed
+        exact ⟨raised, by simp only [early, ↓reduceDIte]; rfl, r, recur, rfl⟩
+    -- The transfer keeps the slashed flags and withdrawable epochs that the rule reads.
+    obtain ⟨registry, -⟩ := transfer_kept (liftAccessor_ok.mp found)
+      (liftAccessor_ok.mp loweredOk) (liftAccessor_ok.mp raisedOk) steppedOk
     have dropped := passPendingConsolidations_drop recur
-    rw [same] at dropped
+    have same : ∀ c : PendingConsolidation,
+        (stepped.validators.data[c.sourceIndex.toNat]?.any fun source =>
+          source.slashed || source.withdrawableEpoch ≤ nextEpoch) =
+        (state.validators.data[c.sourceIndex.toNat]?.any fun source =>
+          source.slashed || source.withdrawableEpoch ≤ nextEpoch) := by
+      intro c
+      have erased := registry.2.2 c.sourceIndex.toNat
+      revert erased
+      cases stepped.validators.data[c.sourceIndex.toNat]? <;>
+        cases state.validators.data[c.sourceIndex.toNat]? <;> simp_all
+    simp only [same] at dropped
     have early : source.withdrawableEpoch ≤ nextEpoch := UInt64.not_lt.mp ready
     rw [List.drop_succ_cons, List.dropWhile_cons_of_pos (by simp [read, unslashed, early])]
     exact dropped
 
-/-- A pass lowers no balance of a validator that is slashed or cannot withdraw at its epoch. -/
-theorem balance_passPendingConsolidations {nextEpoch : Epoch} {j : Nat} {validator : Validator}
-    (waiting : validator.slashed = true ∨ nextEpoch < validator.withdrawableEpoch) :
+/-- The waiting rule of a pass reads only the slashed flag and the withdrawable epoch. -/
+private def Waiting (nextEpoch : Epoch) (validator : Validator) : Prop :=
+  validator.slashed = true ∨ nextEpoch < validator.withdrawableEpoch
+
+private theorem balance_pass_aux {nextEpoch : Epoch} {j : Nat} :
     ∀ {consolidations : List PendingConsolidation} {state : BeaconState preset fork} {result}
-      {balance : Gwei},
+      {balance : Gwei} {validator : Validator}, Waiting nextEpoch validator →
       passPendingConsolidations nextEpoch state consolidations = .ok result →
       state.validators.data[j]? = some validator → state.balances.data[j]? = some balance →
       ∃ now, result.1.balances.data[j]? = some now ∧ balance.toNat ≤ now.toNat
-  | [], _, _, _, computed, _, held => by
+  | [], _, _, _, _, _, computed, _, held => by
     simp only [passPendingConsolidations, pure, Except.pure, Except.ok.injEq] at computed
     subst computed
     exact ⟨_, held, Nat.le_refl _⟩
-  | consolidation :: rest, state, result, balance, computed, found, held => by
+  | consolidation :: rest, state, result, balance, validator, waiting, computed, found, held => by
     unfold passPendingConsolidations at computed
     simp only [bind, Except.bind, pure, Except.pure] at computed
     split at computed
@@ -275,7 +511,7 @@ theorem balance_passPendingConsolidations {nextEpoch : Epoch} {j : Nat} {validat
       · cases computed
       rename_i recur
       cases computed
-      exact (balance_passPendingConsolidations waiting recur found held :)
+      exact (balance_pass_aux waiting recur found held :)
     rename_i unslashed
     split at computed
     · cases computed
@@ -283,16 +519,35 @@ theorem balance_passPendingConsolidations {nextEpoch : Epoch} {j : Nat} {validat
     rename_i ready
     split at computed
     · cases computed
+    rename_i sourceBalance sourceFound
     split at computed
     · cases computed
     rename_i lowered loweredOk
     split at computed
     · cases computed
     rename_i raised raisedOk
-    split at computed
-    · cases computed
-    rename_i recur
-    cases computed
+    -- From PQ the frozen raise of the target follows the credit.
+    obtain ⟨stepped, steppedOk, r, recur, rfl⟩ : ∃ stepped,
+        (if pq : .pq ≤ fork then liftAccessor (increaseFrozenEffectiveBalance raised pq
+          consolidation.targetIndex (min sourceBalance source.effectiveBalance)) else pure raised) =
+          .ok stepped ∧ ∃ r, passPendingConsolidations nextEpoch stepped rest = .ok r ∧
+          result = (r.1, r.2 + 1) := by
+      split at computed
+      · rename_i pq
+        split at computed
+        · cases computed
+        rename_i stepped steppedOk
+        split at computed
+        · cases computed
+        rename_i r recur
+        cases computed
+        exact ⟨stepped, by simp only [pq, ↓reduceDIte]; exact steppedOk, r, recur, rfl⟩
+      · rename_i early
+        split at computed
+        · cases computed
+        rename_i r recur
+        cases computed
+        exact ⟨raised, by simp only [early, ↓reduceDIte]; rfl, r, recur, rfl⟩
     have other : consolidation.sourceIndex.toNat ≠ j := by
       intro same
       rw [same, found, Option.some.injEq] at read
@@ -301,15 +556,43 @@ theorem balance_passPendingConsolidations {nextEpoch : Epoch} {j : Nat} {validat
     obtain ⟨kept, keptAt, keptEq⟩ := balance_decreaseBalance (liftAccessor_ok.mp loweredOk) held
     rw [ite_eq_right_of_eq_false _ _ (eq_false other)] at keptEq
     obtain ⟨grown, grownAt, grownEq⟩ := balance_increaseBalance (liftAccessor_ok.mp raisedOk) keptAt
-    have same : raised.validators = state.validators :=
-      (increaseBalance_validators (liftAccessor_ok.mp raisedOk)).trans
-        (decreaseBalance_validators (liftAccessor_ok.mp loweredOk))
+    obtain ⟨registry, summed, -⟩ := transfer_kept (liftAccessor_ok.mp sourceFound)
+      (liftAccessor_ok.mp loweredOk) (liftAccessor_ok.mp raisedOk) steppedOk
+    -- The frozen raise keeps the balances, and the validator up to its effective balance.
+    have balances : stepped.balances = raised.balances := by
+      split at steppedOk
+      · exact (frozen_kept (liftAccessor_ok.mp steppedOk)).1.1
+      · cases steppedOk
+        rfl
+    have erased := registry.2.2 j
+    rw [found] at erased
+    obtain ⟨now', nowAt', waiting'⟩ : ∃ v, stepped.validators.data[j]? = some v ∧
+        Waiting nextEpoch v := by
+      cases look : stepped.validators.data[j]? with
+      | none => simp [look] at erased
+      | some v =>
+        simp only [look, Option.map_some, Option.some.injEq] at erased
+        have flag : v.slashed = validator.slashed := by
+          simpa using congrArg Validator.slashed erased
+        have epoch : v.withdrawableEpoch = validator.withdrawableEpoch := by
+          simpa using congrArg Validator.withdrawableEpoch erased
+        exact ⟨v, rfl, by unfold Waiting; rw [flag, epoch]; exact waiting⟩
     obtain ⟨now, nowAt, rose⟩ :=
-      balance_passPendingConsolidations waiting recur (by rw [same]; exact found) grownAt
+      balance_pass_aux waiting' recur nowAt' (by rw [balances]; exact grownAt)
     have up : kept.toNat ≤ grown.toNat := by
       rw [grownEq]
       exact Nat.le_add_right _ _
     exact ⟨now, nowAt, by omega⟩
+
+/-- A pass lowers no balance of a validator that is slashed or cannot withdraw at its epoch. -/
+theorem balance_passPendingConsolidations {nextEpoch : Epoch} {j : Nat} {validator : Validator}
+    (waiting : validator.slashed = true ∨ nextEpoch < validator.withdrawableEpoch) :
+    ∀ {consolidations : List PendingConsolidation} {state : BeaconState preset fork} {result}
+      {balance : Gwei},
+      passPendingConsolidations nextEpoch state consolidations = .ok result →
+      state.validators.data[j]? = some validator → state.balances.data[j]? = some balance →
+      ∃ now, result.1.balances.data[j]? = some now ∧ balance.toNat ≤ now.toNat :=
+  fun computed found held => balance_pass_aux waiting computed found held
 
 /-- A step of the pending consolidations that succeeds runs one pass at the next epoch.
 
@@ -838,36 +1121,15 @@ theorem isActiveValidator_of_canRequest {validator : Validator}
   simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false] at active
   simpa using active.1
 
-/-- Withdrawal requests do nothing, exit an accepted validator, or run its partial withdrawal.
-
-From PQ, a full exit of a reserve validator may instead take its fast exit.
-That validator is the first with the key of the request. -/
+/-- Withdrawal requests do nothing, exit an accepted validator, or run its partial withdrawal. -/
 theorem withdrawalRequest_cases {fork : Fork} {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) :
-    t = s ∨ (.pq ≤ fork ∧
-        ∃ index, (findValidatorByPubkey s request.validatorPubkey).map (·.val) =
-            some index.toNat ∧
-          PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH s index = .ok (t, true)) ∨
+    t = s ∨
       (∃ index validator, WithdrawalAccepted config s request index validator ∧
         initiateValidatorExit config s index = .ok t) ∨
       ∃ index validator owed, WithdrawalAccepted config s request index validator ∧
         requestPartialWithdrawal config s electra index validator request.amount owed = .ok t := by
-  have reserved {position : Fin s.validators.data.size} {index : ValidatorIndex}
-      {result : BeaconState preset fork × Bool} {full : Bool}
-      (located : findValidatorByPubkey s request.validatorPubkey = some position)
-      (checked : liftAccessor (liftArith (ofNatChecked position.val)) = .ok index)
-      (pq : (decide (.pq ≤ fork) && full) = true)
-      (reserve : liftAccessor (PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH s index) =
-        .ok result) (exited : result.2 = true) :
-      .pq ≤ fork ∧ ∃ index, (findValidatorByPubkey s request.validatorPubkey).map (·.val) =
-          some index.toNat ∧
-        PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH s index = .ok (result.1, true) := by
-    obtain ⟨_, _⟩ := result
-    subst exited
-    have value := (ofNatChecked_ok_iff.mp (mapError_ok_iff.mp (liftAccessor_ok.mp checked))).2
-    exact ⟨by simpa using (Bool.and_eq_true_iff.mp pq).1, index, by simp [located, value],
-      liftAccessor_ok.mp reserve⟩
   have accepted {position : Fin s.validators.data.size} {index : ValidatorIndex}
       (located : findValidatorByPubkey s request.validatorPubkey = some position)
       (checked : liftAccessor (liftArith (ofNatChecked position.val)) = .ok index)
@@ -886,16 +1148,14 @@ theorem withdrawalRequest_cases {fork : Fork} {s t : BeaconState preset fork}
   all_goals try first
     | (cases ok; exact .inl rfl)
     | (cases ok; done)
-    | (cases ok; exact .inr (.inl (reserved (by with_reducible assumption)
-        (by with_reducible assumption) ‹_› ‹_› ‹_›)))
   all_goals subst_vars
   -- The checks before the exit are found by their exact form, since several conjunctions remain.
   all_goals
     have found := accepted (by with_reducible assumption) (by with_reducible assumption)
       (by with_reducible assumption) (by with_reducible assumption)
     first
-      | exact .inr (.inr (.inl ⟨_, _, found, liftAccessor_ok.mp ok⟩))
-      | exact .inr (.inr (.inr ⟨_, _, _, found, ok⟩))
+      | exact .inr (.inl ⟨_, _, found, liftAccessor_ok.mp ok⟩)
+      | exact .inr (.inr ⟨_, _, _, found, ok⟩)
 
 /-- Consolidation requests either do nothing, switch to compounding, or queue an accepted source. -/
 theorem consolidationRequest_cases {fork : Fork} {s t : BeaconState preset fork}
