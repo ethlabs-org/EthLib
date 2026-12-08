@@ -299,12 +299,8 @@ theorem processEpoch_exits_of_electra {config : Config} {checks : SignatureCheck
       have queue := edge.exitQueue (by rintro rfl; simp at member)
       refine ⟨edge.validators_eq ⟨by rintro rfl; simp at member,
         by rintro rfl; simp at member, by rintro rfl; simp at member⟩, ?_, queue.1, queue.2⟩
-      by_cases rewards : stage = .rewards
-      · subst rewards
-        rw [processRewardsAndPenalties_frame edge]
-      · exact (edge.records ⟨rewards, by rintro rfl; simp at member,
-          by rintro rfl; simp at member, by rintro rfl; simp at member,
-          by rintro rfl; simp at member, by rintro rfl; simp at member⟩).2.2.2.2
+      -- Every epoch stage keeps the slot, the reserve rewards included.
+      exact edge.slot_eq
   -- The pending deposits after the registry updates succeed.
   --
   -- So the churn quotient of deposits, which is that of exits, is not 0.
@@ -397,12 +393,8 @@ theorem processEpoch_exits_of_lt_electra {config : Config} {checks : SignatureCh
       have edge := action_cases.mp ok
       refine ⟨edge.validators_eq ⟨by rintro rfl; simp at member,
         by rintro rfl; simp at member, by rintro rfl; simp at member⟩, ?_⟩
-      by_cases rewards : stage = .rewards
-      · subst rewards
-        rw [processRewardsAndPenalties_frame edge]
-      · exact (edge.records ⟨rewards, by rintro rfl; simp at member,
-          by rintro rfl; simp at member, by rintro rfl; simp at member,
-          by rintro rfl; simp at member, by rintro rfl; simp at member⟩).2.2.2.2
+      -- Every epoch stage keeps the slot, the reserve rewards included.
+      exact edge.slot_eq
   have sizeSame : middle.validators.data.size = state.validators.data.size := by
     rw [validators]
   have epochSame : getCurrentEpoch middle = getCurrentEpoch state := by
