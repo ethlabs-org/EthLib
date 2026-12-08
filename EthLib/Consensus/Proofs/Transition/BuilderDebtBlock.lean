@@ -190,7 +190,7 @@ theorem processBlock_gloas_steps (gloas : .glamsterdam ≤ fork)
       -- The number of builders after the header is that after the block.
       (headed.builders gloas).data.size = (after.builders gloas).data.size := by
   obtain ⟨parented, headed, withdrawn, bidded, revealed, voted, operated, _, parentOk, headedOk,
-    withdrawnOk, biddedOk, revealedOk, votedOk, kept, operatedOk, synced, skipped⟩ :=
+    withdrawnOk, biddedOk, revealedOk, votedOk, kept, operatedOk, synced⟩ :=
     processBlock_gloas_ok gloas computed
   have revealedFrame : BuilderFrame bidded revealed := by
     obtain ⟨_, rfl⟩ := processRandao_eq revealedOk
@@ -206,10 +206,10 @@ theorem processBlock_gloas_steps (gloas : .glamsterdam ≤ fork)
       exact ⟨BuilderFrame.refl _, BlockFrame.refl _⟩
   -- Before PQ the sync aggregate follows the operations; from PQ nothing does.
   have tail : BuilderFrame operated after ∧ BlockFrame operated after := by
-    by_cases before : fork < .pq
-    · exact ⟨builderFrame_processSyncAggregate (synced before),
-        frame_processSyncAggregate (synced before)⟩
-    · rw [skipped (Nat.le_of_not_lt before)]
+    split at synced
+    · exact ⟨builderFrame_processSyncAggregate synced, frame_processSyncAggregate synced⟩
+    · simp only [pure, Except.pure, Except.ok.injEq] at synced
+      subst synced
       exact ⟨BuilderFrame.refl _, BlockFrame.refl _⟩
   have syncedFrame := tail.1
   have grows := Nat.le_trans (frame_processWithdrawals withdrawnOk).registryGrows <|
