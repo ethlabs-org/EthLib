@@ -602,6 +602,8 @@ theorem Run.slashedActivated {g x : ForkedBeaconState preset}
 theorem Run.newly_slashed_initial_exited_unwithdrawable {x y : ForkedBeaconState preset}
     (run : Run config checks x y)
     (caps : CapOrder preset)
+    -- From PQ an unseated entrant exits at the current epoch, with this delay.
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (i : Nat) (v w : Validator)
     (before : x.state.validators.data[i]? = some v)
     (after : y.state.validators.data[i]? = some w)
@@ -610,7 +612,7 @@ theorem Run.newly_slashed_initial_exited_unwithdrawable {x y : ForkedBeaconState
     getCurrentEpoch x.state < v.withdrawableEpoch := by
   apply UInt64.not_le.mp
   intro withdrawn
-  have flag := ((CapStep.run run caps).1.retired
+  have flag := ((CapStep.run run caps).1.retired delay
     i v w before after exited unslashed withdrawn).1
   simp [slashed] at flag
 
