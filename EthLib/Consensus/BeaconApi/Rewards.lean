@@ -500,7 +500,7 @@ def blockRewards (config : Config) (checks : SignatureChecks)
   let syncAggregate ← if altair : .altair ≤ fork ∧ fork < .pq then do
       let operated ← processOperations config checks start body parentSlot
       let share ← syncProposerReward (← syncParticipantReward operated)
-      let signed := (body.syncAggregate altair.1).syncCommitteeBits.bits.toArray.countP id
+      let signed := (body.syncAggregate altair).syncCommitteeBits.bits.toArray.countP id
       liftAccessor (liftArith (mulChecked share signed.toUInt64))
     else pure 0
   -- Each other part is the rise of the proposer's balance over the operations of its kind.
