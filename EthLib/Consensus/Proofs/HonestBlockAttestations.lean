@@ -1702,4 +1702,139 @@ theorem CollectedGroups.length_le {config : Config} {checks : SignatureChecks}
     · have := ih later
       omega
 
+/-! ## The PQ registrations through the operations before attestations -/
+
+/-- Two PQ states with the same PQ registrations. -/
+def PqRegistrationsKept (s t : BeaconState preset .pq) : Prop :=
+  t.validatorPqRegistrations = s.validatorPqRegistrations
+
+theorem PqRegistrationsKept.refl (s : BeaconState preset .pq) : PqRegistrationsKept s s := rfl
+
+theorem PqRegistrationsKept.trans {s u t : BeaconState preset .pq}
+    (one : PqRegistrationsKept s u) (two : PqRegistrationsKept u t) : PqRegistrationsKept s t :=
+  Eq.trans two one
+
+section Kept
+
+variable {config : Config} {s t : BeaconState preset .pq}
+
+private theorem pqRegistrationsKept_setBalance {index : ValidatorIndex} {balance : Gwei}
+    (set : s.setBalance index balance = .ok t) : PqRegistrationsKept s t := by
+  obtain ⟨_, rfl⟩ := setBalance_ok set
+  rfl
+
+private theorem pqRegistrationsKept_increaseBalance {index : ValidatorIndex} {delta : Gwei}
+    (computed : increaseBalance s index delta = .ok t) : PqRegistrationsKept s t := by
+  obtain ⟨_, set⟩ := increaseBalance_ok computed
+  exact pqRegistrationsKept_setBalance set
+
+private theorem pqRegistrationsKept_decreaseBalance {index : ValidatorIndex} {delta : Gwei}
+    (computed : decreaseBalance s index delta = .ok t) : PqRegistrationsKept s t := by
+  obtain ⟨_, set⟩ := decreaseBalance_ok computed
+  exact pqRegistrationsKept_setBalance set
+
+private theorem pqRegistrationsKept_setValidator {index : ValidatorIndex} {validator : Validator}
+    (set : s.setValidator index validator = .ok t) : PqRegistrationsKept s t := by
+  rw [setValidator_eq_setValidatorAt] at set
+  obtain ⟨_, rfl⟩ := setValidatorAt_ok set
+  rfl
+
+/-- From PQ an exit keeps the registrations: `removeValidatorPqRegistration` removes nothing. -/
+private theorem pqRegistrationsKept_initiateValidatorExit {index : ValidatorIndex}
+    (computed : initiateValidatorExit config s index = .ok t) : PqRegistrationsKept s t := by
+  obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
+  · exact PqRegistrationsKept.refl _
+  refine PqRegistrationsKept.trans ?_ (pqRegistrationsKept_setValidator set)
+  unfold exitQueue at queue
+  split at queue
+  · obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps queue
+    unfold PqRegistrationsKept
+    funext heze
+    simp [show Fork.pq ≤ Fork.pq by decide]
+  · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at queue
+    obtain ⟨_, _, rfl, _⟩ := queue
+    unfold PqRegistrationsKept
+    funext heze
+    simp [show Fork.pq ≤ Fork.pq by decide]
+
+private theorem pqRegistrationsKept_slashValidator {slashedIndex : ValidatorIndex}
+    {whistleblowerIndex : Option ValidatorIndex}
+    (computed : slashValidator config s slashedIndex whistleblowerIndex = .ok t) :
+    PqRegistrationsKept s t := by
+  obtain ⟨run, done⟩ := slashValidator_ok computed
+  have cancelled : PqRegistrationsKept run.last t := by
+    rw [done, run.result_writes]
+    rfl
+  refine (pqRegistrationsKept_initiateValidatorExit run.exitedOk).trans <|
+    ((pqRegistrationsKept_setValidator run.markedOk).trans ?_).trans <|
+    (pqRegistrationsKept_decreaseBalance run.loweredOk).trans <|
+    (pqRegistrationsKept_increaseBalance run.raisedOk).trans <|
+    (pqRegistrationsKept_increaseBalance run.lastOk).trans cancelled
+  rfl
+
+/-- A proposer slashing keeps the PQ registrations. -/
+theorem pqRegistrationsKept_processProposerSlashing {checks : SignatureChecks}
+    {slashing : ProposerSlashing .pq}
+    (computed : processProposerSlashing config checks s slashing = .ok t) :
+    PqRegistrationsKept s t :=
+  pqRegistrationsKept_slashValidator (slashValidator_of_processProposerSlashing computed)
+
+/-- An attester slashing keeps the PQ registrations. -/
+theorem pqRegistrationsKept_processAttesterSlashing {checks : SignatureChecks}
+    {slashing : AttesterSlashing preset .pq}
+    (computed : processAttesterSlashing config checks s slashing = .ok t) :
+    PqRegistrationsKept s t := by
+  have folded := foldlM_slashIfSlashable_of_processAttesterSlashing computed
+  refine foldlM_ok_invariant (fun step => PqRegistrationsKept s step.1)
+    (fun step _ next before ok => ?_)
+    (show PqRegistrationsKept s (s, false).1 from PqRegistrationsKept.refl s) folded
+  obtain ⟨state, slashedAny⟩ := step
+  obtain ⟨run, rfl⟩ := slashIfSlashable_steps ok
+  exact before.trans (run.result_of slashedAny (PqRegistrationsKept.refl _) fun _ _ slashed =>
+    pqRegistrationsKept_slashValidator slashed)
+
+/-- An attestation keeps the PQ registrations. -/
+theorem pqRegistrationsKept_processAttestation {checks : SignatureChecks}
+    {attestation : Attestation preset .pq} {parentSlot : Slot}
+    (computed : processAttestation config checks s parentSlot attestation = .ok t) :
+    PqRegistrationsKept s t := by
+  rw [processAttestation_of_altair (by decide)] at computed
+  obtain ⟨_, _, _, raised, raisedOk, written⟩ := processAttestationAltair_writes computed
+  have last : PqRegistrationsKept raised t := by
+    rw [written]
+    rfl
+  have flags : ∀ (current : Bool) (participation : EpochParticipation preset .pq),
+      PqRegistrationsKept s (setEpochParticipation s current participation) := by
+    intro current participation
+    unfold setEpochParticipation
+    split <;> rfl
+  exact (flags _ _).trans ((pqRegistrationsKept_increaseBalance raisedOk).trans last)
+
+/-- A fold of steps that keep the PQ registrations keeps them. -/
+theorem PqRegistrationsKept.foldlM {α ε : Type}
+    {step : BeaconState preset .pq → α → Except ε (BeaconState preset .pq)}
+    (kept : ∀ s x s', step s x = .ok s' → PqRegistrationsKept s s') {items : List α}
+    (computed : items.foldlM step s = .ok t) : PqRegistrationsKept s t :=
+  foldlM_ok_invariant (fun u => PqRegistrationsKept s u)
+    (fun u x u' before ok => before.trans (kept u x u' ok)) (PqRegistrationsKept.refl s) computed
+
+/-- The proposer slashings, the attester slashings and a prefix of the attestations of a block
+keep the PQ registrations: the state before operations and the input of the next attestation
+have the same registrations. -/
+theorem pqRegistrationsKept_operationsPrefix {checks : SignatureChecks} {parentSlot : Slot}
+    {proposerSlashings : List (ProposerSlashing .pq)}
+    {attesterSlashings : List (AttesterSlashing preset .pq)}
+    {attestations : List (Attestation preset .pq)} {u v : BeaconState preset .pq}
+    (proposers : proposerSlashings.foldlM (processProposerSlashing config checks) s = .ok u)
+    (attesters : attesterSlashings.foldlM (processAttesterSlashing config checks) u = .ok v)
+    (earlier : attestations.foldlM (processAttestation config checks · parentSlot ·) v = .ok t) :
+    PqRegistrationsKept s t :=
+  (PqRegistrationsKept.foldlM (fun _ _ _ ok => pqRegistrationsKept_processProposerSlashing ok)
+    proposers).trans <|
+  (PqRegistrationsKept.foldlM (fun _ _ _ ok => pqRegistrationsKept_processAttesterSlashing ok)
+    attesters).trans <|
+  PqRegistrationsKept.foldlM (fun _ _ _ ok => pqRegistrationsKept_processAttestation ok) earlier
+
+end Kept
+
 end EthLib.Consensus
