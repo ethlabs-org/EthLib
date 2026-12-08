@@ -479,20 +479,24 @@ private theorem processExecutionRequests {body : BeaconBlockBody preset fork}
     (foldlM (fun _ _ _ ok => processWithdrawalRequest ok) withdrawals).trans
       (foldlM (fun _ _ _ ok => processConsolidationRequest ok) consolidations)
 
+/-- From Gloas, the payload of the parent block. -/
+private theorem processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
+    {body : BeaconBlockBody preset fork}
+    (ok : Consensus.processParentExecutionPayload config checks state gloas body = .ok after) :
+    Kept state after :=
+  processParentExecutionPayload_step_of Kept refl (fun one two => one.trans two)
+    (fun frame same => of_data (congrArg (·.data) same) frame.slot)
+    processWithdrawalRequest processConsolidationRequest processVoluntaryExitRequest ok
+
 /-- A block keeps the slot, the marks and each never activated validator, up to a reserve exit.
 -/
 private theorem processBlock {block : BeaconBlock preset fork}
     (ok : Consensus.processBlock config checks engine state block = .ok after) :
     Kept state after := by
-  have keep {a b : BeaconState preset fork} (frame : BlockFrame a b)
-      (same : b.validators = a.validators) : Kept a b :=
-    of_data (congrArg (·.data) same) frame.slot
   obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput ok
   have head : Kept state input :=
     OperationsInput.step_of Kept refl (fun one two => one.trans two)
-      (fun _ paid => processParentExecutionPayload_step_of Kept refl
-        (fun one two => one.trans two)
-        keep processWithdrawalRequest processConsolidationRequest processVoluntaryExitRequest paid)
+      (fun _ paid => processParentExecutionPayload paid)
       (fun headed => by
         obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed
         exact of_data)
@@ -548,6 +552,41 @@ theorem lifecycleOrReserve_processBlock {block : BeaconBlock preset fork}
           (.pq ≤ fork ∧ ReserveExitWrote (getCurrentEpoch state) old new)) := by
   have activated := activatedLifecycle_processBlock computed
   have unactivated := unactivatedKept_processBlock computed
+  refine ⟨activated.size_le, fun i old found => ?_⟩
+  by_cases far : old.activationEpoch = FAR_FUTURE_EPOCH
+  · obtain ⟨new, read, kept | wrote⟩ := unactivated.records i old found far
+    · exact ⟨new, read, .inl ⟨fun _ => kept.activation, fun _ => kept.exit⟩⟩
+    · exact ⟨new, read, .inr wrote⟩
+  · obtain ⟨new, read, kept⟩ := activated.validators i old found
+    exact ⟨new, read, .inl (kept far)⟩
+
+/-- From Gloas, the payload of the parent block keeps each never activated validator.
+
+From PQ a reserve exit at the epoch of the state may instead write it. -/
+theorem unactivatedKept_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
+    {body : BeaconBlockBody preset fork}
+    (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
+    UnactivatedKept (getCurrentEpoch state) state after :=
+  (Kept.processParentExecutionPayload computed).1
+
+/-- From Gloas, the payload of the parent block keeps the lifecycle of each validator at every
+fork, up to a reserve exit.
+
+A validator with an activation epoch keeps its assigned epochs.
+
+One that was never activated keeps its record, or from PQ a reserve exit at the epoch of the state
+writes it.
+
+Before PQ, `registryLifecycle_processParentExecutionPayload` gives the lifecycle alone. -/
+theorem lifecycleOrReserve_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
+    {body : BeaconBlockBody preset fork}
+    (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
+    state.validators.data.size ≤ after.validators.data.size ∧
+      ∀ (i : Nat) (old : Validator), state.validators.data[i]? = some old →
+        ∃ new, after.validators.data[i]? = some new ∧ (ValidatorLifecycle old new ∨
+          (.pq ≤ fork ∧ ReserveExitWrote (getCurrentEpoch state) old new)) := by
+  have activated := activatedLifecycle_processParentExecutionPayload computed
+  have unactivated := unactivatedKept_processParentExecutionPayload computed
   refine ⟨activated.size_le, fun i old found => ?_⟩
   by_cases far : old.activationEpoch = FAR_FUTURE_EPOCH
   · obtain ⟨new, read, kept | wrote⟩ := unactivated.records i old found far
