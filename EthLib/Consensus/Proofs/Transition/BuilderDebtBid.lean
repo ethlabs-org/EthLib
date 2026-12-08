@@ -210,10 +210,8 @@ theorem builderFrame_processVoluntaryExitRequest {pq : .pq ≤ fork}
     {request : VoluntaryExitRequest}
     (computed : processVoluntaryExitRequest config state pq request = .ok after) :
     BuilderFrame state after := by
-  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, reserved⟩ | ⟨_, exited⟩
+  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
   · exact BuilderFrame.refl _
-  · obtain ⟨_, _, _, _, set⟩ := PqDeposits.initiateReserveExit_success reserved
-    exact builderFrame_setValidator set
   · exact builderFrame_initiateValidatorExit exited
 
 /-- A withdrawal request keeps the builder fields and the two slots. -/
@@ -221,11 +219,9 @@ theorem builderFrame_processWithdrawalRequest {electra : .pectra ≤ fork}
     {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config state electra request = .ok after) :
     BuilderFrame state after := by
-  rcases withdrawalRequest_cases computed with rfl | ⟨-, _, -, reserve⟩ | ⟨_, _, _, exited⟩ |
+  rcases withdrawalRequest_cases computed with rfl | ⟨_, _, _, exited⟩ |
     ⟨_, _, _, _, withdrawn⟩
   · exact BuilderFrame.refl _
-  · obtain ⟨_, _, _, _, set⟩ := PqDeposits.initiateReserveExit_success reserve
-    exact builderFrame_setValidator set
   · exact builderFrame_initiateValidatorExit exited
   · exact builderFrame_requestPartialWithdrawal withdrawn
 

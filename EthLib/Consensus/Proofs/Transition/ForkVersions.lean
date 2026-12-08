@@ -156,9 +156,11 @@ theorem upgradeNext_forkVersions {pre : ForkedBeaconState preset}
     split at upgraded
     · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure,
         Except.ok.injEq] at upgraded
-      obtain ⟨_, _, _, _, rfl⟩ := upgraded
+      obtain ⟨_, _, _, _, _, _, rfl⟩ := upgraded
       rfl
-    · simp [liftSsz, Except.mapError, bind, Except.bind] at upgraded
+    · revert upgraded
+      cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS state <;>
+        simp [liftSsz, Except.mapError, bind, Except.bind]
   all_goals
     simp only [upgradeNext] at computed
     cases computed
