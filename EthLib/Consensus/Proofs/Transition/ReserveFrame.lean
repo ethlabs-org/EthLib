@@ -534,4 +534,26 @@ theorem unactivatedKept_processBlock {block : BeaconBlock preset fork}
     UnactivatedKept (getCurrentEpoch state) state after :=
   (Kept.processBlock computed).1
 
+/-- A block keeps the lifecycle of each validator at every fork, up to a reserve exit.
+
+A validator with an activation epoch keeps its assigned epochs.
+
+One that was never activated keeps its record, or from PQ a reserve exit at the epoch of the block
+writes it. -/
+theorem lifecycleOrReserve_processBlock {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state block = .ok after) :
+    state.validators.data.size ≤ after.validators.data.size ∧
+      ∀ (i : Nat) (old : Validator), state.validators.data[i]? = some old →
+        ∃ new, after.validators.data[i]? = some new ∧ (ValidatorLifecycle old new ∨
+          (.pq ≤ fork ∧ ReserveExitWrote (getCurrentEpoch state) old new)) := by
+  have activated := activatedLifecycle_processBlock computed
+  have unactivated := unactivatedKept_processBlock computed
+  refine ⟨activated.size_le, fun i old found => ?_⟩
+  by_cases far : old.activationEpoch = FAR_FUTURE_EPOCH
+  · obtain ⟨new, read, kept | wrote⟩ := unactivated.records i old found far
+    · exact ⟨new, read, .inl ⟨fun _ => kept.activation, fun _ => kept.exit⟩⟩
+    · exact ⟨new, read, .inr wrote⟩
+  · obtain ⟨new, read, kept⟩ := activated.validators i old found
+    exact ⟨new, read, .inl (kept far)⟩
+
 end EthLib.Consensus
