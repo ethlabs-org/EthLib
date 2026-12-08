@@ -116,12 +116,9 @@ structure RunConditions (preset : Preset) (config : Config) (start : RunStart)
     start.load ≤ preset.PENDING_DEPOSITS_LIMIT.toNat ∧ start.load ≤ 2 ^ 40
   /-- The draws of committees fit in 64 bits for the registry load.
 
-  The payload committee draws select the committee size of their fork.
-
-  These conditions hold for the whole run, whatever forks it reaches, so they ask for the room of
-  that size at every fork. A run that never reaches PQ still needs room for the PQ size. -/
+  The payload committee is sized before PQ and from PQ, so the larger size bounds both. -/
   loadRoom : preset.SYNC_COMMITTEE_SIZE.toNat * start.load < 2 ^ 64 ∧
-    (∀ fork, (ptcSize preset fork).toNat * start.load < 2 ^ 64) ∧
+    max preset.PTC_SIZE.toNat preset.PTC_SIZE_PQ.toNat * start.load < 2 ^ 64 ∧
     start.load * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat <
       2 ^ 64
   /-- The slots up to the last epoch, with the lookahead and the buffer of roots, fit in 64 bits. -/
@@ -130,6 +127,10 @@ structure RunConditions (preset : Preset) (config : Config) (start : RunStart)
   /-- The last epoch plus the lookahead and the buffers of mixes and slashings fits in 64 bits. -/
   epochRoom : lastEpoch + preset.MIN_SEED_LOOKAHEAD.toNat + 1 +
     preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat < 2 ^ 64
+  /-- The run ends before the PQ fork epoch.
+
+  Here no upgrade from Heze is specified, so a run must not reach PQ. -/
+  beforePq : lastEpoch < config.PQ_FORK_EPOCH.toNat
 
 /-! ## The facts that the conditions and the bounds give on a state of the run -/
 
@@ -345,7 +346,18 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
     -- The run assumes both.
     (signers : SignersWithinActive state) (draws : EpochDrawsEnd config checks state)
     -- Before Altair, the epoch is within the epoch limit.
-    (limit : fork < .altair → (getCurrentEpoch state).toNat ≤ preset.epochLimitBeforeAltair) :
+    (limit : fork < .altair → (getCurrentEpoch state).toNat ≤ preset.epochLimitBeforeAltair)
+    -- From PQ the run does not yet charge the reserve issuance, so it must be zero there.
+    --
+    -- This is a placeholder for the reserve charge of the run, false whenever the reserve earns.
+    (reserveFree : .pq ≤ fork → preset.reserveIssuanceAt config state = 0)
+    -- The quotients that PQ reads fit.
+    (quotients : config.PqQuotientsFit)
+    -- From PQ the consolidation cursor plus the charge of an epoch must fit the next ceiling.
+    (consolidationRoom : ∀ pq : .pq ≤ fork,
+      consolidationCursor (Nat.le_trans (by decide) pq) state +
+          epochConsolidationChargeAt preset config budget ≤
+        start.ceilingAt preset budget (elapsed + 1)) :
     ∃ after, processEpoch config checks state = .ok after := by
   have le := Nat.le_of_lt counted
   have summedLe := holds.effective_le conditions le
@@ -438,7 +450,63 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
           (lastEpoch + preset.MIN_SEED_LOOKAHEAD.toNat + 2) * preset.SLOTS_PER_EPOCH.toNat :=
         Nat.mul_le_mul_right _ (by omega)
       have loadRoom := conditions.loadRoom
-      exact processEpoch_total_of_electra electra conditions.positive conditions.configPositive
+      by_cases pq : Fork.pq ≤ fork
+      · -- From PQ the reserve issuance is zero, so the supply bound is the one before PQ.
+        have supply : balanceSum state + pendingDepositSum state +
+            preset.epochIssuance total.toNat + preset.reserveIssuanceAt config state < 2 ^ 63 := by
+          rw [reserveFree pq, Nat.add_zero]
+          exact supply
+        -- The run charge of the consolidation queue leaves room for the bookings of the epoch.
+        have headroom : ∀ firstEpoch,
+            computeActivationExitEpoch preset (getCurrentEpoch state) = .ok firstEpoch →
+            (max (state.earliestConsolidationEpoch electra) firstEpoch).toNat +
+              effectiveBalanceSum state / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) +
+              min config.MAX_ACTIVE_VALIDATORS.toNat state.validators.data.size +
+              preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+                (max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+                  preset.MIN_ACTIVATION_BALANCE.toNat /
+                  (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) < 2 ^ 64 := by
+          intro firstEpoch firstOk
+          have room := consolidationRoom pq
+          have succ : start.ceilingAt preset budget (elapsed + 1) =
+              start.ceilingAt preset budget elapsed + start.exitStep preset budget := by
+            simp only [RunStart.ceilingAt, Nat.add_mul, Nat.one_mul, Nat.add_assoc]
+          have firstIs := (computeActivationExitEpoch_ok_iff.mp firstOk).2
+          have divLe := Nat.div_le_div_right
+            (c := preset.MIN_ACTIVATION_BALANCE.toNat + 1) summedLe
+          have seats := Nat.min_le_left config.MAX_ACTIVE_VALIDATORS.toNat
+            state.validators.data.size
+          unfold consolidationCursor epochConsolidationChargeAt bidCap at room
+          have maxLe : (max (state.earliestConsolidationEpoch electra) firstEpoch).toNat ≤
+              max (state.earliestConsolidationEpoch electra).toNat firstEpoch.toNat := by
+            rw [UInt64.max_def]
+            split <;> omega
+          rw [firstIs] at maxLe
+          omega
+        exact processEpoch_total_of_pq pq conditions.positive conditions.configPositive
+          conditions.roots conditions.bands fitted conditions.half
+          conditions.lookahead last room (by omega) (by omega)
+          (loadLe.trans load.1) shaped.balancesMatch shaped.participationMatches
+          shaped.inactivityScoresMatch shaped.capped summedLe tripled funded (holds.scores _)
+          scoreRoom active
+          (fun flagIndex => ⟨indices flagIndex, listed flagIndex, weighed flagIndex⟩)
+          (fun flagIndex => (signers total active).2 altair flagIndex _ _ (listed flagIndex)
+            (weighed flagIndex))
+          supply invariant.ordered invariant.settled
+          (ceiling := start.ceilingAt preset budget elapsed + 1) (by omega) (holds.queue electra)
+          (fun validator member set => (holds.exits validator member set).trans (Nat.le_succ _))
+          (by omega) conditions.minimum conditions.maximum exitCarried depositCarried
+          (shaped.inside electra) slashedFits slashedProduct halfway
+          (by have := holds.summaries capella; omega) (fun _ => conditions.slots)
+          conditions.caps.compounding (loadLe.trans load.2.2)
+          (fun _ => ⟨Nat.lt_of_le_of_lt
+            (Nat.mul_le_mul (by unfold ptcSize; split <;> omega) loadLe) loadRoom.2.1,
+            Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ loadLe))
+              loadRoom.2.2⟩)
+          draws.proposers draws.ptc quotients.reserve headroom
+      have beforePq : fork < .pq := Nat.lt_of_not_le pq
+      exact processEpoch_total_of_electra electra beforePq conditions.positive
+        conditions.configPositive
         conditions.roots conditions.bands fitted conditions.half
         conditions.lookahead conditions.members last room (by omega) (by omega)
         (loadLe.trans load.1) shaped.balancesMatch shaped.participationMatches
@@ -454,10 +522,11 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
         (by have := holds.summaries capella; omega) (fun _ => conditions.slots)
         conditions.caps.compounding (loadLe.trans load.2.2)
         (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ loadLe) loadRoom.1)
-        (fun _ => ⟨Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ loadLe) (loadRoom.2.1 _),
+        (fun _ => ⟨Nat.lt_of_le_of_lt
+          (Nat.mul_le_mul (by unfold ptcSize; split <;> omega) loadLe) loadRoom.2.1,
           Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ loadLe))
             loadRoom.2.2⟩)
-        (draws.keys altair) (draws.sync altair) draws.proposers draws.ptc
+        (draws.keys altair) (fun before => draws.sync ⟨altair, before⟩) draws.proposers draws.ptc
     · -- Before Electra, the cap of the draw is the cap of every validator.
       have before : fork < .pectra := Nat.lt_of_not_le electra
       have drawCapped := shaped.le_drawCap_of_lt_electra before
@@ -473,7 +542,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
         (fun capella => by have := holds.summaries capella; omega) (draws.keys altair)
         (fun _ => sizeLe.trans load.2.2)
         (fun _ => Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ sizeLe) loadRoom.1)
-        (draws.sync altair)
+        (draws.sync ⟨altair, Nat.lt_trans before (by decide)⟩)
   · have before : fork < .altair := Nat.lt_of_not_le altair
     have product := holds.product conditions shaped (Nat.lt_trans before (by decide)) le
     exact processEpoch_total_of_lt_altair (epochBound := preset.epochLimitBeforeAltair)
@@ -496,6 +565,13 @@ theorem RunBounded.of_processEpoch_of_run {start : RunStart}
     (first : (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
       start.ceilingAt preset budget elapsed)
     (signers : SignersWithinActive state)
+    -- From PQ the run does not yet charge the reserve issuance, so it must be zero there.
+    (reserveFree : .pq ≤ fork → preset.reserveIssuanceAt config state = 0)
+    -- From PQ the consolidation cursor plus the charge of an epoch must fit the next ceiling.
+    (consolidationRoom : ∀ pq : .pq ≤ fork,
+      consolidationCursor (Nat.le_trans (by decide) pq) state +
+          epochConsolidationChargeAt preset config budget ≤
+        start.ceilingAt preset budget (elapsed + 1))
     (computed : processEpoch config checks state = .ok after) :
     RunBounded config start budget (elapsed + 1) after := by
   have summedLe := holds.effective_le conditions (Nat.le_of_lt counted)
@@ -506,8 +582,9 @@ theorem RunBounded.of_processEpoch_of_run {start : RunStart}
     (holds.size_le.trans conditions.load.1) (increment_pos conditions.positive)
     conditions.fit.perIncrement (by omega)
     (max_le ((le_max_left _ _).trans conditions.effectiveStart) summedLe)
-    shaped.participationMatches resolved signers first conditions.minimum conditions.maximum
-    (by omega) conditions.churnRoom computed
+    shaped.participationMatches resolved signers reserveFree consolidationRoom first
+    conditions.minimum
+    conditions.maximum (by omega) conditions.churnRoom computed
 
 /-- Before Altair, the flags of each pending attestation of the previous epoch are computed.
 
@@ -673,13 +750,18 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
       fun offset within => ⟨draws offset within
         (shaped.le_drawCap_of_electra (by decide) conditions.caps.compounding)
         (sizeLe.trans load.2.2)
-        -- Before PQ, a payload timeliness committee has `PTC_SIZE` members.
-        (by simpa [ptcSize, (by decide : ¬ Fork.pq ≤ Fork.fusaka)] using
-          Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ sizeLe) (loadRoom.2.1 .fusaka)),
+        (Nat.lt_of_le_of_lt (Nat.mul_le_mul (Nat.le_max_left _ _) sizeLe) loadRoom.2.1),
         sizeLe.trans load.2.2,
         Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ sizeLe))
           loadRoom.2.2⟩, by omega⟩
   | glamsterdam => exact draws
+  | hegota =>
+    -- The upgrade from Heze is due only at the PQ fork epoch, after the last epoch of the run.
+    have beforePq := conditions.beforePq
+    simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true, beq_iff_eq] at due
+    have epochNat := congrArg UInt64.toNat due.2
+    change (getCurrentEpoch pre).toNat = _ at epochNat
+    omega
   | _ => simp [upgradeDue, Config.nextFork] at due
 
 /-- The bounds at the start of a run on mainnet, from a given epoch. -/
@@ -764,7 +846,7 @@ theorem runConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40)
     load := by dsimp only [RunStart.mainnet]; decide
     loadRoom := by
       dsimp only [RunStart.mainnet]
-      exact ⟨by decide, fun fork => by cases fork <;> decide, by decide⟩
+      exact ⟨by decide, by decide, by decide⟩
     slotRoom := by
       have a : Preset.mainnet.MIN_SEED_LOOKAHEAD.toNat = 1 := by decide
       have b : Preset.mainnet.SLOTS_PER_EPOCH.toNat = 32 := by decide
@@ -782,6 +864,10 @@ theorem runConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40)
         Preset.mainnet.EPOCHS_PER_HISTORICAL_VECTOR.toNat +
           Preset.mainnet.EPOCHS_PER_SLASHINGS_VECTOR.toNat < 2 ^ 64
       rw [a, d, e]
+      omega
+    beforePq := by
+      have far : Config.mainnet.PQ_FORK_EPOCH.toNat = 2 ^ 64 - 1 := by decide
+      rw [far]
       omega }
 
 end EthLib.Consensus

@@ -50,13 +50,12 @@ theorem BeaconState.names_nodup : (BeaconState.names fork).Nodup := by
       List String).Nodup := by decide
   refine all.sublist ?_
   unfold BeaconState.names
-  exact ((((((((((((((((List.Sublist.refl _).append (untilNames_sublist _)).append
+  exact (((((((((((((((((List.Sublist.refl _).append (untilNames_sublist _)).append
     (List.Sublist.refl _)).append (untilNames_sublist _)).append (sinceNames_sublist _)).append
     (List.Sublist.refl _)).append (sinceNames_sublist _)).append (duringNames_sublist _)).append
-    (duringNames_sublist _)).append
-    (sinceNames_sublist _)).append (sinceNames_sublist _)).append (duringNames_sublist _)).append
-    (sinceNames_sublist _)).append (sinceNames_sublist _)).append (sinceNames_sublist _)).append
-    (sinceNames_sublist _)).append (sinceNames_sublist _)
+    (duringNames_sublist _)).append (sinceNames_sublist _)).append (sinceNames_sublist _)).append
+    (duringNames_sublist _)).append (sinceNames_sublist _)).append (sinceNames_sublist _)).append
+    (sinceNames_sublist _)).append (sinceNames_sublist _)).append (sinceNames_sublist _))
 
 /-- At Fulu, the fields of a state are those of Electra and the proposer lookahead. -/
 theorem BeaconState.names_fusaka :
@@ -200,6 +199,12 @@ instance : NeZero
     ((Preset.minimal.MIN_SEED_LOOKAHEAD.toNat + 2) * Preset.minimal.SLOTS_PER_EPOCH.toNat) :=
   ⟨by decide⟩
 
+/-- The committee size of a fork is positive when the sizes before and from PQ both are. -/
+instance {preset : Preset} {fork : Fork} [NeZero preset.PTC_SIZE.toNat]
+    [NeZero preset.PTC_SIZE_PQ.toNat] : NeZero (ptcSize preset fork).toNat := by
+  unfold ptcSize
+  split <;> infer_instance
+
 /-- Before Gloas, a state is sized, since the preset bounds every count in it. -/
 theorem BeaconState.sized_of_lt [LawfulSszType (BeaconState preset fork)]
     (before : fork < .glamsterdam) (state : BeaconState preset fork) : SszType.Sized state := by
@@ -212,14 +217,15 @@ theorem BeaconState.sized_of_lt [LawfulSszType (BeaconState preset fork)]
   have gloas : ¬Fork.glamsterdam ≤ fork := not_switch_of_lt before
   have heze : ¬Fork.hegota ≤ fork := fun later => gloas (Nat.le_trans (by decide) later)
   have beforeHeze : fork < .hegota := Nat.lt_of_not_le heze
-  have pq : ¬Fork.pq ≤ fork := fun later => gloas (Nat.le_trans (by decide) later)
+  have beforePq : fork < .pq := Nat.lt_trans beforeHeze (by decide)
+  have pq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt beforePq
   unfold SszType.desc BeaconState.instSszType SszType.forkContainer
   by_cases altair : Fork.altair ≤ fork <;> by_cases bellatrix : Fork.bellatrix ≤ fork <;>
     by_cases capella : Fork.shapella ≤ fork <;> by_cases electra : Fork.pectra ≤ fork <;>
     by_cases fulu : Fork.fusaka ≤ fork <;>
     simp [SszType.desc, SszType.container, SszFields.descs, Desc.countsBounded,
-      Desc.allCountsBounded, altair, bellatrix, capella, electra, fulu, gloas, heze, before, beforeHeze,
-      pq, lt_of_not_switch pq, bound, product, Desc.uint64, not_lt_of_switch, lt_of_not_switch]
+      Desc.allCountsBounded, altair, bellatrix, capella, electra, fulu, gloas, heze, before,
+      beforeHeze, beforePq, pq, bound, product, Desc.uint64, not_lt_of_switch, lt_of_not_switch]
   -- The blob gas fields of the header of the latest payload are integers.
   all_goals by_cases deneb : Fork.dencun ≤ fork <;>
     simp [deneb, Desc.allCountsBounded, Desc.countsBounded, Desc.uint256]
@@ -246,13 +252,22 @@ instance : LawfulSszType (BeaconState preset fork) :=
         exact ⟨by simp [BeaconState.activeFields, pq],
           by simp [BeaconState.activeFields, pq, maxActiveFields], by
           simp [BeaconState.activeFields, SszFields.descs, altair, capella, electra, fulu, gloas,
-            heze, pq, not_lt_of_switch]⟩
-      · by_cases heze : Fork.hegota ≤ fork <;>
-          refine ⟨by simp [BeaconState.activeFields, pq, heze],
-            by simp [BeaconState.activeFields, pq, heze, maxActiveFields], ?_⟩ <;>
+            heze, pq, not_lt_of_switch gloas, not_lt_of_switch altair, not_lt_of_switch heze,
+            not_lt_of_switch pq]⟩
+      by_cases heze : Fork.hegota ≤ fork
+      · exact ⟨by simp [BeaconState.activeFields, heze, pq],
+          by simp [BeaconState.activeFields, heze, pq, maxActiveFields], by
           simp [BeaconState.activeFields, SszFields.descs, altair, capella, electra, fulu, gloas,
-            heze, pq, not_lt_of_switch, lt_of_not_switch])
-    ⟨by cases fork <;> rfl,
+            heze, pq, not_lt_of_switch gloas, not_lt_of_switch altair, not_lt_of_switch heze,
+            lt_of_not_switch pq]⟩
+      · exact ⟨by simp [BeaconState.activeFields, heze, pq],
+          by simp [BeaconState.activeFields, heze, pq, maxActiveFields], by
+          simp [BeaconState.activeFields, SszFields.descs, altair, capella, electra, fulu, gloas,
+            heze, pq, not_lt_of_switch gloas, not_lt_of_switch altair, lt_of_not_switch heze,
+            lt_of_not_switch pq]⟩)
+    ⟨by
+      cases fork <;> simp (config := { decide := true }) [BeaconState.names, sinceNames,
+        untilNames, duringNames, SszFields.descs],
      by simp [BeaconState.names],
      BeaconState.names_nodup⟩
     (fun _ => rfl) (fun _ => rfl)

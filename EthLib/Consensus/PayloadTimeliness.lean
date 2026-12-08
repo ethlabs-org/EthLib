@@ -230,6 +230,8 @@ def processPayloadAttestation (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
     (attestation : PayloadAttestation preset) :
     Except TransitionError (BeaconState preset fork) := do
+  -- From PQ blocks carry no payload attestation, and the step is not specified.
+  if .pq ≤ fork then throw (.accessor (.forkNotYetSpecified fork))
   let data := attestation.data
   -- The vote is on the parent of the block.
   ensure (data.beaconBlockRoot = state.latestBlockHeader.parentRoot)

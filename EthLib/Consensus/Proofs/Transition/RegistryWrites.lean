@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Frames
 public import EthLib.Consensus.Proofs.Transition.Requests
+import EthLib.Consensus.Proofs.Transition.PqReserveExit
 
 /-!
 # Proofs: the deposits and the requests write only the registry fields
@@ -90,27 +91,13 @@ theorem writesRegistry_processWithdrawalRequest {electra : .pectra ≤ fork}
     {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config state electra request = .ok after) :
     WritesRegistry state after := by
-  unfold processWithdrawalRequest at computed
-  simp only [bind, Except.bind, pure, Except.pure] at computed
-  repeat' split at computed
-  all_goals first
-    | (cases computed; done)
-    | (cases computed; exact .refl _)
-    | exact writesRegistry_initiateValidatorExit (liftAccessor_ok.mp computed)
-    | exact writesRegistry_requestPartialWithdrawal computed
-    | cases computed
-      -- From PQ a full exit of a reserve validator writes only that validator.
-      have step := liftAccessor_ok.mp
-        (show liftAccessor (PqDeposits.initiateReserveExit _ _ _) = .ok _ from ‹_›)
-      unfold PqDeposits.initiateReserveExit at step
-      obtain ⟨_, _, step⟩ := bind_ok_iff.mp step
-      dsimp only at step
-      split at step
-      · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
-        obtain ⟨_, _, _, set, rfl⟩ := step
-        exact writesRegistry_setValidator set
-      · cases step
-        exact .refl _
+  rcases withdrawalRequest_cases computed with rfl | ⟨-, _, -, reserve⟩ | ⟨_, _, _, exited⟩ |
+    ⟨_, _, _, _, withdrawn⟩
+  · exact .refl _
+  · obtain ⟨_, _, _, _, set⟩ := PqDeposits.initiateReserveExit_success reserve
+    exact writesRegistry_setValidator set
+  · exact writesRegistry_initiateValidatorExit exited
+  · exact writesRegistry_requestPartialWithdrawal withdrawn
 
 theorem writesRegistry_queueConsolidation {electra : .pectra ≤ fork}
     {sourceIndex targetIndex : ValidatorIndex} {source : Validator}

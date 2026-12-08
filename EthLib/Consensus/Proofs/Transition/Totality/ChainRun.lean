@@ -456,7 +456,8 @@ theorem chainConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 4
       load := ?_
       loadRoom := ?_
       slotRoom := ?_
-      epochRoom := ?_ }
+      epochRoom := ?_
+      beforePq := ?_ }
     · simp only [increment]
       decide
     · simp only [Preset.epochIssuanceBeforeAltair, root]
@@ -486,6 +487,9 @@ theorem chainConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 4
     · rw [seed, slots, roots]
       omega
     · rw [seed, mixes, slashings]
+      omega
+    · have far : Config.mainnet.PQ_FORK_EPOCH.toNat = 2 ^ 64 - 1 := by decide
+      rw [far]
       omega
   · simp only [RunStart.mainnet, longest]
     omega

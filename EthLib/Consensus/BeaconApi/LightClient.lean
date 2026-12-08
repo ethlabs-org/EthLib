@@ -189,8 +189,8 @@ def contextEpoch (update : LightClientUpdate preset fork) : Epoch :=
 /-- Nothing when an update is of the fork of the epoch of its attested header, from Altair. -/
 def checkUpdateFork (config : Config) (update : LightClientUpdate preset fork) :
     Except ChunkError Unit := do
-  -- The source: the genesis fork version has no update type.
-  unless .altair ≤ fork do throw (.forkNotSpecified fork)
+  -- PQ removes the light client protocol introduced in Altair.
+  unless .altair ≤ fork ∧ ¬ .pq ≤ fork do throw (.forkNotSpecified fork)
   -- The fork of the update is the fork that its context epoch selects.
   let expected := config.forkAtEpoch (contextEpoch update)
   unless fork = expected do throw (.forkMismatch fork expected)
@@ -235,8 +235,8 @@ def decodeUpdateChunksFrom (preset : Preset) (config : Config) (genesisValidator
       --
       -- A digest that no epoch, or only the far future epoch, has is refused.
       let fork ← (forkOfScheduledDigest config genesisValidatorsRoot digest).mapError .bounds
-      -- The source: the genesis fork version has no update type.
-      unless .altair ≤ fork do throw (.forkNotSpecified fork)
+      -- Only the forks from Altair up to PQ define updates.
+      unless .altair ≤ fork ∧ ¬ .pq ≤ fork do throw (.forkNotSpecified fork)
       -- The source: the payload, the SSZ serialization of an update of that fork.
       let payload := data.extract (start + 12) (start + 8 + length)
       let update ← (SszType.deserialize (LightClientUpdate preset fork) payload).mapError .ssz

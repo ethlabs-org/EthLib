@@ -41,7 +41,8 @@ Either replacement recorded its handover there, after its activation epoch.
 Or its activation epoch is at least a seed lookahead after its eligibility epoch. -/
 def PqScheduled (preset : Preset) (v : Validator) : Prop :=
   v.activationEpoch < v.activationEligibilityEpoch ∨
-    v.activationEligibilityEpoch + preset.MAX_SEED_LOOKAHEAD ≤ v.activationEpoch
+    v.activationEligibilityEpoch.toNat + preset.MAX_SEED_LOOKAHEAD.toNat ≤
+      v.activationEpoch.toNat
 
 /-- The withdrawability delays of a configuration fit the upgrade to PQ.
 

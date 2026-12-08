@@ -13,6 +13,7 @@ import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 import EthLib.Consensus.Proofs.Transition.SyncCommitteeProvenance
 public import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaised
+import EthLib.Consensus.Proofs.Transition.PqDeposits
 import EthLib.Consensus.Proofs.Transition.EpochPending
 import Batteries.Data.UInt
 
@@ -304,14 +305,15 @@ theorem EffectiveKept.trans {f h k : Fork} {s : BeaconState preset f}
 
 namespace DirectSafety
 
-/-- Two states with the same active validators and effective balances have the same total.
+/-- Two states with the same active indices and effective balances have the same total.
 
-The second state is in the same epoch and keeps the activity of that epoch.
+The second state is in the same epoch and keeps the active indices of that epoch, read at its fork.
 
 It also keeps the effective balance of every validator of the first state. -/
-theorem total_active_congr {f h : Fork} {s : BeaconState preset f}
+theorem total_active_congr_atFork {f h : Fork} {s : BeaconState preset f}
     {t : BeaconState preset h}
-    (active : ActiveKept (getCurrentEpoch s) s t) (epoch : getCurrentEpoch t = getCurrentEpoch s)
+    (active : ForkActiveKept (getCurrentEpoch s) s t)
+    (epoch : getCurrentEpoch t = getCurrentEpoch s)
     (effective : ∀ i, i < s.validators.data.size →
       effectiveAt ⟨h, t⟩ i = effectiveAt ⟨f, s⟩ i) :
     getTotalActiveBalance t = getTotalActiveBalance s := by
@@ -350,6 +352,19 @@ theorem total_active_congr {f h : Fork} {s : BeaconState preset f}
       simp only [decide_eq_true_eq]
       omega
     simp only [getTotalBalance, sourceNone, targetNone, sumMarked_markIndices_eq_stake, sum]
+
+/-- Before PQ, two states with the same activity and effective balances have the same total.
+
+From PQ the active indices also read the replacement marks, which `ActiveKept` does not keep;
+`total_active_congr_atFork` holds there. -/
+theorem total_active_congr {f h : Fork} {s : BeaconState preset f}
+    {t : BeaconState preset h}
+    (active : ActiveKept (getCurrentEpoch s) s t) (epoch : getCurrentEpoch t = getCurrentEpoch s)
+    (effective : ∀ i, i < s.validators.data.size →
+      effectiveAt ⟨h, t⟩ i = effectiveAt ⟨f, s⟩ i)
+    (early : f < .pq := by decide) (postEarly : h < .pq := by decide) :
+    getTotalActiveBalance t = getTotalActiveBalance s :=
+  total_active_congr_atFork (active.toForkActiveKept early postEarly) epoch effective
 
 end DirectSafety
 
@@ -533,13 +548,37 @@ private theorem effectiveKept_partial {f : Fork} {s t : BeaconState preset f}
     EffectiveKept s t :=
   effectiveKept_data (congrArg (·.data) (requestPartialWithdrawal_kept ok).1)
 
+/-- From PQ, a full exit from the reserve rewrites only the exit epochs of one validator.
+
+It keeps every effective balance, the sizes and the balances. -/
+private theorem effectiveKept_reserveExit {f : Fork} {s t : BeaconState preset f}
+    {forkEpoch : Epoch} {index : ValidatorIndex}
+    (ok : PqDeposits.initiateReserveExit forkEpoch s index = .ok (t, true)) :
+    EffectiveKept s t ∧ SameSizes s t ∧ t.balances = s.balances := by
+  obtain ⟨_, _, found, _, set⟩ := PqDeposits.initiateReserveExit_success ok
+  refine ⟨effectiveKept_setValidator found set rfl, sameSizes_setValidator set, ?_⟩
+  obtain ⟨_, rfl⟩ := setValidator_ok set
+  rfl
+
 theorem effectiveKept_withdrawalRequest {f : Fork} {s t : BeaconState preset f}
     {electra : .pectra ≤ f} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) : EffectiveKept s t := by
-  rcases withdrawalRequest_cases ok with rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
+  rcases withdrawalRequest_cases ok with rfl | ⟨-, _, -, reserve⟩ | ⟨_, _, _, exited⟩ |
+    ⟨_, _, _, _, withdrawn⟩
   · exact EffectiveKept.refl _
+  · exact (effectiveKept_reserveExit reserve).1
   · exact effectiveKept_exit exited
   · exact effectiveKept_partial withdrawn
+
+/-- From PQ, an exit request keeps every effective balance and the size of the registry. -/
+theorem effectiveKept_voluntaryExitRequest {f : Fork} {s t : BeaconState preset f}
+    {pq : .pq ≤ f} {request : VoluntaryExitRequest}
+    (ok : processVoluntaryExitRequest config s pq request = .ok t) :
+    EffectiveKept s t ∧ t.validators.data.size = s.validators.data.size := by
+  rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩ | ⟨_, exited⟩
+  · exact ⟨EffectiveKept.refl _, rfl⟩
+  · exact ⟨(effectiveKept_reserveExit exited).1, (effectiveKept_reserveExit exited).2.1.1⟩
+  · exact ⟨effectiveKept_exit exited, (sameSizes_initiateValidatorExit exited).1⟩
 
 /-- The payload of the parent keeps the size of the registry and each effective balance in it. -/
 theorem effectiveKept_parentPayload {f : Fork} {s t : BeaconState preset f}
@@ -555,7 +594,8 @@ theorem effectiveKept_parentPayload {f : Fork} {s t : BeaconState preset f}
     (fun requested => ⟨effectiveKept_withdrawalRequest requested,
       (sameSizes_processWithdrawalRequest requested).1⟩)
     (fun requested => ⟨effectiveKept_consolidationRequest requested,
-      (sameSizes_processConsolidationRequest requested).1⟩) ok
+      (sameSizes_processConsolidationRequest requested).1⟩)
+    (fun requested => effectiveKept_voluntaryExitRequest requested) ok
 
 theorem effectiveKept_depositRequest {f : Fork} {s t : BeaconState preset f}
     {electra : .pectra ≤ f} {request : DepositRequest}
@@ -573,12 +613,12 @@ theorem effectiveKept_requests {f : Fork} {s t : BeaconState preset f}
     (fun ok => ⟨effectiveKept_depositRequest ok,
       (registryLifecycle_processDepositRequest ok).size_le⟩)
     (fun ok => ⟨effectiveKept_withdrawalRequest ok,
-      (registryLifecycle_processWithdrawalRequest ok).size_le⟩)
+      (activatedLifecycle_processWithdrawalRequest ok).size_le⟩)
     (fun ok => ⟨effectiveKept_consolidationRequest ok,
       (registryLifecycle_processConsolidationRequest ok).size_le⟩) ok).1
 
 theorem effectiveKept_proposerSlashing {f : Fork} {s t : BeaconState preset f}
-    {slashing : ProposerSlashing}
+    {slashing : ProposerSlashing f}
     (ok : processProposerSlashing config checks s slashing = .ok t) : EffectiveKept s t := by
   have slashed := slashValidator_of_processProposerSlashing ok
   exact effectiveKept_slash slashed
@@ -674,10 +714,10 @@ theorem balanceDrift_late {f : Fork} {s t : BeaconState preset f}
   intro k member a b computed
   have edge := EpochStage.action_cases.mp computed
   cases k
-  case rewards | registry | slashings | pendingDeposits | pendingConsolidations
-    | effectiveBalances => exact absurd member (by decide)
+  case rewards | reserveRewards | registry | slashings | pendingDeposits
+    | pendingConsolidations | effectiveBalances => exact absurd member (by decide)
   all_goals
-    have kept := edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
+    have kept := edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
     exact ⟨kept.1, kept.2.1⟩
 
 /-! ## The bands of hysteresis at the start of an epoch -/
@@ -688,27 +728,46 @@ variable {fork : Fork} {state after : BeaconState preset fork}
 
 /-- Right after the epoch transition, each effective balance lies within the bands of its balance.
 
+The bands are those of the update cap of the fork, which from PQ can freeze the effective balance.
+
 The update of the effective balances puts them there.
 
 The later stages of the epoch keep the validators and the balances.
 
 The increment must be positive and at most the upward band. -/
-private theorem hysteresis_of_epochTransition (bands : preset.IncrementWithinUpwardBand)
-    (computed : processEpoch config checks state = .ok after) : Hysteresis after := by
+private theorem updateHysteresisAt_of_epochTransition (bands : preset.IncrementWithinUpwardBand)
+    (computed : processEpoch config checks state = .ok after) :
+    ∀ i, UpdateHysteresisAt after i := by
   obtain ⟨_, _, -, updated, tail⟩ := processEpoch_cut .effectiveBalances computed
   have last := balanceDrift_late tail
-  exact (processEffectiveBalanceUpdates_hysteresis bands
-    (EpochStage.action_cases.mp updated)).of_data (congrArg (·.data) last.1)
-    (congrArg (·.data) last.2) fun _ => rfl
+  have held := processEffectiveBalanceUpdates_updateHysteresisAt bands
+    (EpochStage.action_cases.mp updated)
+  intro i
+  simpa only [UpdateHysteresisAt, last.1, last.2] using held i
 
-/-- A slot step that reaches the first slot of an epoch ends within the bands of hysteresis. -/
-theorem hysteresis_of_advanceSlot (bands : preset.IncrementWithinUpwardBand)
+/-- A slot step that reaches the first slot of an epoch ends within the bands of the update cap.
+
+That holds at every fork. -/
+theorem updateHysteresisAt_of_advanceSlot (bands : preset.IncrementWithinUpwardBand)
     (computed : advanceSlot config checks state = .ok after)
-    (boundary : after.slot % preset.SLOTS_PER_EPOCH = 0) : Hysteresis after := by
+    (boundary : after.slot % preset.SLOTS_PER_EPOCH = 0) : ∀ i, UpdateHysteresisAt after i := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
   have epochOk := run.epochedOk
   rw [epochIfLast_of_boundary (show run.next % preset.SLOTS_PER_EPOCH = 0 from boundary)] at epochOk
-  exact (hysteresis_of_epochTransition bands epochOk).of_data rfl rfl fun _ => rfl
+  -- The result of the slot step has the validators and the balances of the epoch transition.
+  have held := updateHysteresisAt_of_epochTransition bands epochOk
+  exact held
+
+/-- Before PQ, a slot step that reaches the first slot of an epoch ends within the bands of
+hysteresis.
+
+From PQ a frozen cap can keep an effective balance below its balance by more than the upward band;
+`updateHysteresisAt_of_advanceSlot` gives the bands of the update cap there. -/
+theorem hysteresis_of_advanceSlot (bands : preset.IncrementWithinUpwardBand)
+    (computed : advanceSlot config checks state = .ok after)
+    (boundary : after.slot % preset.SLOTS_PER_EPOCH = 0) (early : fork < .pq := by decide) :
+    Hysteresis after :=
+  hysteresis_of_updateHysteresisAt early (updateHysteresisAt_of_advanceSlot bands computed boundary)
 
 /-- A slot step of a run from genesis to an epoch's first slot ends within the bands of hysteresis.
 
@@ -721,21 +780,23 @@ theorem hysteresis_of_run_slot {g middle last : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (bands : preset.IncrementWithinUpwardBand)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
     (run : Run config checks g middle) (ok : advanceSlotAcross config checks middle = .ok last)
-    (first : last.state.slot % preset.SLOTS_PER_EPOCH = 0) :
+    (first : last.state.slot % preset.SLOTS_PER_EPOCH = 0) (early : middle.fork < .pq) :
     Hysteresis last.state := by
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
   have kept : last.state.slot = advanced.slot := processUpgrades_slot upgraded
   exact Hysteresis.upgrade (forked := ⟨middle.fork, advanced⟩)
-    (hysteresis_of_advanceSlot bands advancedOk (kept ▸ first)) (caps.maxEffective_eq activation)
+    (hysteresis_of_advanceSlot bands advancedOk (kept ▸ first) early)
+    (caps.maxEffective_eq activation)
     caps.compounding
     (advanceSlot_capped advancedOk
       (run.effectiveBalance_capped genesis caps))
     upgraded
 
-/-- The state at the first slot of an epoch, reached by slot steps, is within the bands. -/
-theorem hysteresis_of_processSlots (bands : preset.IncrementWithinUpwardBand)
+/-- The state at the first slot of an epoch, reached by slot steps, is within the bands of the
+update cap, at every fork. -/
+theorem updateHysteresisAt_of_processSlots (bands : preset.IncrementWithinUpwardBand)
     {slot : Slot} (computed : processSlots config checks state slot = .ok after)
-    (boundary : slot % preset.SLOTS_PER_EPOCH = 0) : Hysteresis after := by
+    (boundary : slot % preset.SLOTS_PER_EPOCH = 0) : ∀ i, UpdateHysteresisAt after i := by
   obtain ⟨later, reached⟩ := processSlots_slot computed
   simp only [Consensus.processSlots, bind_ok_iff, ensure_ok_iff] at computed
   obtain ⟨-, -, advanced⟩ := computed
@@ -749,10 +810,19 @@ theorem hysteresis_of_processSlots (bands : preset.IncrementWithinUpwardBand)
   | zero =>
     obtain ⟨_, first, rest⟩ := bind_ok_iff.mp advanced
     cases rest
-    exact hysteresis_of_advanceSlot bands first (by rw [reached]; exact boundary)
+    exact updateHysteresisAt_of_advanceSlot bands first (by rw [reached]; exact boundary)
   | succ count ih =>
     obtain ⟨_, first, rest⟩ := bind_ok_iff.mp advanced
     exact ih rest
+
+/-- Before PQ, the state at the first slot of an epoch, reached by slot steps, is within the bands.
+-/
+theorem hysteresis_of_processSlots (bands : preset.IncrementWithinUpwardBand)
+    {slot : Slot} (computed : processSlots config checks state slot = .ok after)
+    (boundary : slot % preset.SLOTS_PER_EPOCH = 0) (early : fork < .pq := by decide) :
+    Hysteresis after :=
+  hysteresis_of_updateHysteresisAt early
+    (updateHysteresisAt_of_processSlots bands computed boundary)
 
 end Epochs
 
@@ -800,6 +870,158 @@ private theorem effectiveKept_pendingDeposits {f : Fork} {s t : BeaconState pres
       registryLifecycle_applyPendingDeposit credited⟩)
     (fun _ _ _ => ⟨effectiveKept_data rfl, .of_data rfl⟩) ok).1
 
+/-- What a PQ admission write keeps: each effective balance, the sizes and the balances. -/
+private abbrev AdmissionWrite {f : Fork} (s t : BeaconState preset f) : Prop :=
+  EffectiveKept s t ∧ SameSizes s t ∧ t.balances = s.balances
+
+private theorem AdmissionWrite.trans {f : Fork} {a b c : BeaconState preset f}
+    (one : AdmissionWrite a b) (two : AdmissionWrite b c) : AdmissionWrite a c :=
+  ⟨one.1.trans two.1 (Nat.le_of_eq one.2.1.1.symm), one.2.1.trans two.2.1,
+    two.2.2.trans one.2.2⟩
+
+/-- A write of one validator that keeps its effective balance is an admission write. -/
+private theorem admissionWrite_setValidator {f : Fork} {s t : BeaconState preset f}
+    {index : ValidatorIndex} {old v : Validator} (found : getValidator s index = .ok old)
+    (set : s.setValidator index v = .ok t) (same : v.effectiveBalance = old.effectiveBalance) :
+    AdmissionWrite s t := by
+  refine ⟨effectiveKept_setValidator found set same, sameSizes_setValidator set, ?_⟩
+  obtain ⟨_, rfl⟩ := setValidator_ok set
+  rfl
+
+/-- A PQ admission books churn and schedules the entrant, and keeps every effective balance. -/
+private theorem effectiveKept_moveToActiveValidator {f : Fork} {s t : BeaconState preset f}
+    {electra : .pectra ≤ f} {index : ValidatorIndex} {perEpoch amount forkEpoch epoch : UInt64}
+    (run : PqDeposits.moveToActiveValidator perEpoch s electra index amount forkEpoch =
+      .ok (t, epoch)) : AdmissionWrite s t := by
+  simp only [PqDeposits.moveToActiveValidator, bind_ok_iff, liftArith, mapError_ok_iff,
+    pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
+  obtain ⟨_, _, ⟨_, _⟩, _, _, found, _, set, rfl, _⟩ := run
+  -- The booking writes no validator, so the entrant is read from the same registry.
+  have write := admissionWrite_setValidator found set rfl
+  exact write
+
+private theorem effectiveKept_schedule {f : Fork} {s t : BeaconState preset f}
+    {electra : .pectra ≤ f} {index : ValidatorIndex} {perEpoch amount forkEpoch epoch : UInt64}
+    {path : PqDeposits.Admission}
+    (run : PqDeposits.schedule perEpoch s electra index amount path forkEpoch = .ok (t, epoch)) :
+    AdmissionWrite s t := by
+  obtain ⟨⟨mid, _⟩, moved, rest⟩ := bind_ok_iff.mp run
+  have step := effectiveKept_moveToActiveValidator moved
+  cases path with
+  | fromReserve =>
+    cases rest
+    exact step
+  | newValidator =>
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at rest
+    obtain ⟨_, found, _, _, _, set, rfl, _⟩ := rest
+    exact step.trans (admissionWrite_setValidator found set rfl)
+
+private theorem effectiveKept_replaceSmallest {f : Fork} {s t : BeaconState preset f}
+    {electra : .pectra ≤ f} {index : ValidatorIndex} {perEpoch amount forkEpoch : UInt64}
+    {path : PqDeposits.Admission} {won : Bool}
+    (run : PqDeposits.replaceSmallest perEpoch s electra index amount path forkEpoch =
+      .ok (t, won)) : AdmissionWrite s t := by
+  cases won
+  · unfold PqDeposits.replaceSmallest at run
+    split at run
+    · cases run
+      exact ⟨.refl _, .refl _, rfl⟩
+    split at run
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
+      obtain ⟨_, _, _, _, _, nope⟩ := run
+      cases nope
+    · cases run
+      exact ⟨.refl _, .refl _, rfl⟩
+  obtain ⟨old, i, mid, _, _, chosen, _, scheduled, _, _, set⟩ :=
+    PqDeposits.replaceSmallest_handover run
+  -- The replaced validator gets a new eligibility marker and keeps its effective balance.
+  have atOld := (PqDeposits.replacementTarget_best chosen).1
+  have step := effectiveKept_schedule scheduled
+  have sizes := step.2.1.trans (sameSizes_setValidatorAt set)
+  obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
+  refine ⟨fun j small => ?_, sizes, step.2.2⟩
+  by_cases eq : j = i
+  · subst j
+    simp [effectiveAt, BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      atOld]
+  · rw [← step.1 j small]
+    simp [effectiveAt, BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      Ne.symm eq]
+
+/-- From PQ, a pending deposit keeps every effective balance and can only grow the registry. -/
+private theorem effectiveKept_applyPendingDepositPq {f : Fork} {s t : BeaconState preset f}
+    {pq : .pq ≤ f} {d : PendingDeposit}
+    (run : applyPendingDepositPq config checks s pq d = .ok t) :
+    EffectiveKept s t ∧ s.validators.data.size ≤ t.validators.data.size := by
+  have of_same {a b : BeaconState preset f} (kept : AdmissionWrite a b) :
+      EffectiveKept a b ∧ a.validators.data.size ≤ b.validators.data.size :=
+    ⟨kept.1, Nat.le_of_eq kept.2.1.1.symm⟩
+  have chain {a b c : BeaconState preset f}
+      (one : EffectiveKept a b ∧ a.validators.data.size ≤ b.validators.data.size)
+      (two : EffectiveKept b c ∧ b.validators.data.size ≤ c.validators.data.size) :
+      EffectiveKept a c ∧ a.validators.data.size ≤ c.validators.data.size :=
+    ⟨one.1.trans two.1 one.2, one.2.trans two.2⟩
+  unfold applyPendingDepositPq at run
+  dsimp only at run
+  split at run
+  · simp only [bind_ok_iff, liftAccessor_ok] at run
+    obtain ⟨_, _, top⟩ := run
+    unfold PqDeposits.applyTopUp at top
+    obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp top
+    obtain ⟨v, _, rest⟩ := bind_ok_iff.mp rest
+    dsimp only at rest
+    have first :
+        EffectiveKept s credited ∧ s.validators.data.size ≤ credited.validators.data.size :=
+      ⟨effectiveKept_increase credit, (frame_increaseBalance credit).registryGrows⟩
+    split at rest
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+      obtain ⟨_, _, _, _, ⟨_, _⟩, replace, rfl⟩ := rest
+      exact chain first (of_same (effectiveKept_replaceSmallest replace))
+    · cases rest
+      exact first
+  · obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
+    cases creates
+    · cases rest
+      exact ⟨.refl _, Nat.le_refl _⟩
+    simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
+    obtain ⟨index, _, added, add, v, found, branch⟩ := rest
+    have first : EffectiveKept s added ∧ s.validators.data.size ≤ added.validators.data.size :=
+      ⟨effectiveKept_add add, by rw [addValidatorToRegistry_validators_eq_push add]; simp⟩
+    refine chain first ?_
+    have fastExit {u} (exit : (do
+        let w ← liftAccessor (liftArith (Uint64.addChecked (getCurrentEpoch s)
+          config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
+        liftAccessor (added.setValidator index
+          { v with exitEpoch := getCurrentEpoch s, withdrawableEpoch := w })) = .ok u) :
+        EffectiveKept added u ∧ added.validators.data.size ≤ u.validators.data.size := by
+      simp only [bind_ok_iff, liftAccessor_ok] at exit
+      obtain ⟨_, _, set⟩ := exit
+      exact of_same (admissionWrite_setValidator found set rfl)
+    split at branch
+    · simp only [bind_ok_iff, liftAccessor_ok] at branch
+      obtain ⟨_, _, ⟨scheduled, won⟩, replace, finish⟩ := branch
+      cases won
+      · exact fastExit finish
+      cases finish
+      -- Registering the identity keeps the registry.
+      have step := effectiveKept_replaceSmallest replace
+      exact ⟨step.1, Nat.le_of_eq step.2.1.1.symm⟩
+    · exact fastExit branch
+
+/-- The pending-deposit stage keeps every existing effective balance, at every fork. -/
+private theorem effectiveKept_pendingDepositsAtFork {f : Fork} {s t : BeaconState preset f}
+    {electra : .pectra ≤ f}
+    (ok : processPendingDepositsAtFork config checks s electra = .ok t) : EffectiveKept s t := by
+  unfold processPendingDepositsAtFork at ok
+  split at ok
+  · exact (processPendingDeposits_of
+      (fun a b => EffectiveKept a b ∧ a.validators.data.size ≤ b.validators.data.size)
+      (fun a => ⟨EffectiveKept.refl a, Nat.le_refl _⟩)
+      (fun one two => ⟨one.1.trans two.1 one.2, one.2.trans two.2⟩)
+      (fun step => effectiveKept_applyPendingDepositPq step)
+      (fun _ _ _ => ⟨effectiveKept_data rfl, Nat.le_refl _⟩) ok).1
+  · exact effectiveKept_pendingDeposits ok
+
 /-- The epoch stages before payments keep every existing validator's effective balance. -/
 theorem effectiveKept_epochBeforePayments
     {fork : Fork} {s t : BeaconState preset fork}
@@ -815,13 +1037,13 @@ theorem effectiveKept_epochBeforePayments
     have edge := EpochStage.action_cases.mp computed
     cases k
     case registry =>
-      exact ⟨effectiveKept_registry edge, (registryLifecycle_processRegistryUpdates edge).size_le⟩
+      exact ⟨effectiveKept_registry edge, edge.finiteExitLifecycle.size_le⟩
     case pendingDeposits =>
+      refine ⟨?_, edge.finiteExitLifecycle.size_le⟩
       simp only [EpochStage.Edge] at edge
       split at edge
-      · exact ⟨effectiveKept_pendingDeposits edge,
-          (registryLifecycle_processPendingDeposits edge).size_le⟩
-      · exact edge ▸ ⟨EffectiveKept.refl _, Nat.le_refl _⟩
+      · exact effectiveKept_pendingDepositsAtFork edge
+      · exact edge ▸ EffectiveKept.refl _
     case effectiveBalances => simp [EpochStage.prefixStages] at member
     all_goals
       have same := edge.validators_eq ⟨nofun, nofun, nofun⟩
@@ -829,15 +1051,18 @@ theorem effectiveKept_epochBeforePayments
         Nat.le_of_eq (congrArg (·.data.size) same).symm⟩
   exact kept.1
 
-/-- An epoch stage keeps the balances, unless it is one of six stages.
+/-- An epoch stage keeps the balances, unless it is one of seven stages.
 
-Those are rewards, registry updates, slashings, the two pending stages and effective balances.
+Those are both reward stages, registry updates, slashings, the two pending stages and
+effective balances.
 
-Of those, only rewards, slashings and the two pending stages can change the balances. -/
+Of those, only both reward stages, slashings and the two pending stages can change the
+balances. -/
 theorem EpochStage.Edge.balances_eq {f : Fork} {stage : EpochStage}
     {s t : BeaconState preset f} (edge : EpochStage.Edge config checks stage s t)
-    (other : stage ≠ .rewards ∧ stage ≠ .registry ∧ stage ≠ .slashings ∧
-      stage ≠ .pendingDeposits ∧ stage ≠ .pendingConsolidations ∧ stage ≠ .effectiveBalances) :
+    (other : stage ≠ .rewards ∧ stage ≠ .reserveRewards ∧ stage ≠ .registry ∧
+      stage ≠ .slashings ∧ stage ≠ .pendingDeposits ∧ stage ≠ .pendingConsolidations ∧
+      stage ≠ .effectiveBalances) :
     t.balances = s.balances :=
   (edge.records other).2.1
 
@@ -864,13 +1089,13 @@ theorem balanceDrift_epoch {f : Fork} {s t : BeaconState preset f}
     have edge := EpochStage.action_cases.mp computed
     cases k
     case registry =>
-      exact ⟨effectiveKept_registry edge, (registryLifecycle_processRegistryUpdates edge).size_le⟩
+      exact ⟨effectiveKept_registry edge, edge.finiteExitLifecycle.size_le⟩
     case pendingDeposits =>
+      refine ⟨?_, edge.finiteExitLifecycle.size_le⟩
       simp only [EpochStage.Edge] at edge
       split at edge
-      · exact ⟨effectiveKept_pendingDeposits edge,
-          (registryLifecycle_processPendingDeposits edge).size_le⟩
-      · exact edge ▸ ⟨EffectiveKept.refl _, Nat.le_refl _⟩
+      · exact effectiveKept_pendingDepositsAtFork edge
+      · exact edge ▸ EffectiveKept.refl _
     case effectiveBalances => exact absurd member (by decide)
     all_goals
       have same := edge.validators_eq ⟨nofun, nofun, nofun⟩
@@ -915,7 +1140,7 @@ private theorem effective_origin_slot {f : Fork} {s t : BeaconState preset f}
     (ok : advanceSlot config checks s = .ok t) (i : ℕ) (inside : i < s.validators.data.size) :
     effectiveAt ⟨f, t⟩ i = effectiveAt ⟨f, s⟩ i ∨
       effectiveAt ⟨f, t⟩ i ≤ actualBalanceAt ⟨f, t⟩ i := by
-  have life := (registryLifecycle_advanceSlot ok).size_le
+  have life := advanceSlot_registryGrows ok
   obtain ⟨run, rfl⟩ := advanceSlot_steps ok
   obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
   obtain ⟨_, epoch⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
@@ -931,7 +1156,7 @@ private theorem effective_origin_slot {f : Fork} {s t : BeaconState preset f}
       Array.getElem?_eq_getElem insideBefore
     obtain ⟨balance, owned⟩ := processEffectiveBalanceUpdates_owned updated found
     obtain ⟨new, read, updatedOk⟩ :=
-      processEffectiveBalanceUpdates_effectiveBalance_eq updated found owned
+      processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap updated found owned
     have eNew : effectiveAt ⟨f, run.result⟩ i = new.toNat := by
       simp only [effectiveAt, validators, read, Option.map_some, Option.getD_some]
     have bNew : actualBalanceAt ⟨f, run.result⟩ i =
@@ -955,6 +1180,20 @@ theorem balanceDrift_slot_upper {f : Fork} {s t : BeaconState preset f}
   rcases effective_origin_slot ok i inside with kept | funded
   · rw [kept]; exact Nat.le_max_left _ _
   · exact funded.trans (Nat.le_max_right _ _)
+
+/-- The upgrade to PQ keeps the effective balance at every registry position. -/
+private theorem effectiveAt_upgradeToPq {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) (i : Nat) :
+    effectiveAt ⟨.pq, post⟩ i = effectiveAt ⟨.hegota, pre⟩ i := by
+  have computed := upgradeToPq_validators ok
+  have sizes := (computeValidators_spec computed).1
+  by_cases inside : i < pre.validators.data.size
+  · have kept := (computeValidators_kept computed i inside (sizes ▸ inside)).2.2.1
+    simp [effectiveAt, Array.getElem?_eq_getElem inside,
+      Array.getElem?_eq_getElem (sizes ▸ inside : i < post.validators.data.size), kept]
+  · have outside : post.validators.data.size ≤ i := by omega
+    simp [effectiveAt, Array.getElem?_eq_none outside,
+      Array.getElem?_eq_none (Nat.le_of_not_lt inside)]
 
 private theorem balanceDrift_upgrade_upper {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
@@ -1006,6 +1245,8 @@ private theorem balanceDrift_upgrade_upper {s : ForkedBeaconState preset}
   · obtain ⟨_, upgraded, rfl⟩ := ok
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact Nat.le_refl _
+  · obtain ⟨_, upgraded, rfl⟩ := ok
+    exact Nat.le_of_eq (effectiveAt_upgradeToPq upgraded i)
 
 theorem balanceDrift_upgrades_upper {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t) (i : Nat) :
@@ -1096,12 +1337,44 @@ theorem Run.effectiveKept_of_same_epoch {x y : ForkedBeaconState preset}
     (fun _ _ _ ok pre prior => by
       obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
       exact EffectiveKept.trans prior (effectiveKept_processBlock run.processedOk)
-        pre.registryLifecycle.size_le)
+        (registryGrows_of_chainSteps pre.chainSteps))
     (fun _ _ lastEq cachedOk _ prior => by
       subst lastEq
       obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
       exact prior)
     _tail _same
+
+/-- Within one epoch, every state keeps the active indices of that epoch, at every fork.
+
+Only blocks change the registry within an epoch, and a block keeps membership in the active
+indices up to its fixed epoch. -/
+theorem Run.forkActiveKept_of_same_epoch {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y)
+    (same : getCurrentEpoch y.state = getCurrentEpoch x.state) :
+    ForkActiveKept (getCurrentEpoch x.state) x.state y.state := by
+  refine Run.induction_of_same_epoch (fun z _ => getCurrentEpoch z.state = getCurrentEpoch x.state →
+      ForkActiveKept (getCurrentEpoch x.state) x.state z.state)
+    (fun _ => ForkActiveKept.refl _ _) ?_ ?_ tail same same
+  · intro _ s t _ _ _ ok _ prior epoch
+    obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
+    have slot := (frame_processBlock run.processedOk).slot
+    have before : getCurrentEpoch s = getCurrentEpoch x.state := by
+      rw [← epoch]; simp only [getCurrentEpoch, slot]
+    exact (prior before).trans ((forkActiveKept_processBlock run.processedOk).mono
+      (before ▸ getCurrentEpoch_le_activityFixedEpoch s))
+  · intro _ _ _ _ _ _ lastEq cachedOk kept prior epoch
+    subst lastEq
+    obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
+    exact prior (kept.symm.trans epoch)
+
+/-- Within one epoch, every state reads the same total active balance, errors included, at every
+fork. -/
+theorem Run.totalActive_of_same_epoch {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y)
+    (same : getCurrentEpoch y.state = getCurrentEpoch x.state) :
+    getTotalActiveBalance y.state = getTotalActiveBalance x.state :=
+  DirectSafety.total_active_congr_atFork (tail.forkActiveKept_of_same_epoch same) same
+    (tail.effectiveKept_of_same_epoch same)
 
 /-- Within one epoch, an existing index cannot gain effective balance. -/
 theorem Run.effectiveAt_le_of_same_epoch {x y : ForkedBeaconState preset}
@@ -1130,7 +1403,7 @@ private theorem balanceDrift_gain {x y : ForkedBeaconState preset}
   | nil => simp [Run.balancePath, pathCredits]
   | @snoc middle last pre step ih =>
     have bound := ih
-    have inside := Nat.lt_of_lt_of_le present pre.registryLifecycle.size_le
+    have inside := Nat.lt_of_lt_of_le present (registryGrows_of_chainSteps pre.chainSteps)
     obtain ⟨initial, path⟩ := Run.balancePath_last pre
     cases step with
     | @block fork before after engine signed due ok =>
@@ -1164,6 +1437,22 @@ private theorem balanceDrift_gain {x y : ForkedBeaconState preset}
       rw [credits]
       omega
 
+/-- The cap of the effective-balance sweep is the largest effective balance of the fork.
+
+From PQ it can instead freeze the effective balance at its current value. -/
+private theorem sweepMaxEffectiveBalance_cases {f : Fork} (v : Validator) :
+    sweepMaxEffectiveBalance preset f v = v.effectiveBalance ∨
+      sweepMaxEffectiveBalance preset f v = withdrawalMaxEffectiveBalance preset f v := by
+  unfold sweepMaxEffectiveBalance
+  split
+  · rename_i pq
+    unfold PqDeposits.effectiveBalanceCap
+    split
+    · exact .inl rfl
+    · have electra : Fork.pectra ≤ f := Nat.le_trans (by decide) pq
+      exact .inr (by simp [withdrawalMaxEffectiveBalance, electra])
+  · exact .inr rfl
+
 private theorem balanceDrift_reference_update {f : Fork} {s t : BeaconState preset f}
     (ok : processEffectiveBalanceUpdates s = .ok t) (i : Nat) (reference : Gwei)
     (aligned : reference.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0)
@@ -1178,7 +1467,7 @@ private theorem balanceDrift_reference_update {f : Fork} {s t : BeaconState pres
     omega
   · obtain ⟨balance, owned⟩ := processEffectiveBalanceUpdates_owned ok found
     obtain ⟨next, read, changed⟩ :=
-      processEffectiveBalanceUpdates_effectiveBalance_eq ok found owned
+      processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap ok found owned
     -- The update keeps the credentials, so the cap after is the cap of the old validator.
     have capped := cap _ read
     change reference ≤ withdrawalMaxEffectiveBalance preset f v at capped
@@ -1188,7 +1477,12 @@ private theorem balanceDrift_reference_update {f : Fork} {s t : BeaconState pres
     rcases updatedEffectiveBalance_cases changed with rfl | rfl
     · exact previous
     · rw [UInt64.toNat_min, Base.Uint64.toNat_sub_mod]
-      refine Nat.le_min.mpr ⟨?_, UInt64.le_iff_toNat_le.mp capped⟩
+      -- From PQ a frozen cap is the old effective balance, which is above the reference.
+      have swept : reference ≤ sweepMaxEffectiveBalance preset f v := by
+        rcases sweepMaxEffectiveBalance_cases (preset := preset) (f := f) v with frozen | largest
+        · exact frozen ▸ UInt64.le_iff_toNat_le.mpr previous
+        · exact largest ▸ capped
+      refine Nat.le_min.mpr ⟨?_, UInt64.le_iff_toNat_le.mp swept⟩
       simpa only [aligned, Nat.sub_zero] using
         Base.rounded_mono preset.EFFECTIVE_BALANCE_INCREMENT.toNat funded
 
@@ -1307,6 +1601,19 @@ private theorem balanceDrift_upgrade_active {s : ForkedBeaconState preset}
   · obtain ⟨_, upgraded, rfl⟩ := ok
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     rfl
+  · obtain ⟨_, upgraded, rfl⟩ := ok
+    exact effectiveAt_upgradeToPq upgraded i
+
+/-- From PQ no upgrade follows, so the upgrades keep the state. -/
+private theorem processUpgrades_eq_of_pq {s t : ForkedBeaconState preset}
+    (ok : processUpgrades config checks s = .ok t) (late : ¬s.fork < .pq) : t = s := by
+  unfold processUpgrades at ok
+  split at ok
+  · obtain ⟨later, _, _⟩ := bind_ok_iff.mp ok
+    have top : later.val.fork ≤ .pq := by cases later.val.fork <;> decide
+    exact absurd (Nat.lt_of_lt_of_le later.property top) late
+  · cases ok
+    rfl
 
 theorem balanceDrift_upgrades_active {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t)
@@ -1316,9 +1623,14 @@ theorem balanceDrift_upgrades_active {s t : ForkedBeaconState preset}
   fun_induction processUpgrades config checks s generalizing t v with
   | case1 s due ih =>
     obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
-    obtain ⟨w, located, lifecycle⟩ := (registryLifecycle_upgradeNext nextOk).validators i v found
-    exact (ih next rest w located (by rwa [lifecycle.activationEpoch activated])).trans
-      (balanceDrift_upgrade_active nextOk i v found activated)
+    -- Before PQ the upgrade keeps the activation; the upgrade to PQ is the last one.
+    by_cases early : next.val.fork < .pq
+    · obtain ⟨w, located, lifecycle⟩ :=
+        (registryLifecycle_upgradeNext nextOk early).validators i v found
+      exact (ih next rest w located (by rwa [lifecycle.activationEpoch activated])).trans
+        (balanceDrift_upgrade_active nextOk i v found activated)
+    · rw [processUpgrades_eq_of_pq rest early]
+      exact balanceDrift_upgrade_active nextOk i v found activated
   | case2 s notDue => cases ok; rfl
 
 /-- An effective balance stays at or above a reference while the balance does, at every fork.
@@ -1342,8 +1654,15 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_balanceFloor
   induction tail with
   | nil => exact previous
   | @snoc middle last pre step ih =>
-    obtain ⟨w, located, lifecycle⟩ := pre.registryLifecycle.validators i v found
-    have assigned : w.activationEpoch ≠ FAR_FUTURE_EPOCH := by
+    have inside := Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp found).1
+      (registryGrows_of_chainSteps pre.chainSteps)
+    obtain ⟨w, located⟩ : ∃ w, middle.state.validators.data[i]? = some w :=
+      ⟨_, Array.getElem?_eq_getElem inside⟩
+    -- Before PQ the run keeps the activation.
+    have assigned (early : middle.fork < .pq) : w.activationEpoch ≠ FAR_FUTURE_EPOCH := by
+      obtain ⟨u, read, lifecycle⟩ := (pre.registryLifecycle early).validators i v found
+      rw [located, Option.some.injEq] at read
+      subst read
       rwa [lifecycle.activationEpoch activated]
     obtain ⟨z, locatedZ, capMono⟩ := pre.validatorCap_mono caps
       i v found
@@ -1365,9 +1684,14 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_balanceFloor
         (by simp [Step.balancePath, advanced, Except.toOption])
       have updated := balanceDrift_reference_slot advanced i w located reference
         aligned funded prior capMiddle
-      obtain ⟨a, read, life⟩ := (registryLifecycle_advanceSlot advanced).validators i w located
-      have kept := balanceDrift_upgrades_active upgraded i a read
-        (by rwa [life.activationEpoch assigned])
+      -- From PQ no upgrade follows the slot.
+      have kept : effectiveAt last i = effectiveAt ⟨middle.fork, next⟩ i := by
+        by_cases early : middle.fork < .pq
+        · obtain ⟨a, read, life⟩ :=
+            (registryLifecycle_advanceSlot early advanced).validators i w located
+          exact balanceDrift_upgrades_active upgraded i a read
+            (by rw [life.activationEpoch (assigned early)]; exact assigned early)
+        · rw [processUpgrades_eq_of_pq upgraded early]
       rwa [kept]
 
 /-- An effective-balance loss is at most a drop less the initial headroom, and one increment.
@@ -1433,7 +1757,7 @@ private theorem balanceDrift_band_update {f : Fork} {s t : BeaconState preset f}
     simp [effectiveAt, found, outside]
   · obtain ⟨balance, owned⟩ := processEffectiveBalanceUpdates_owned ok found
     obtain ⟨next, read, changed⟩ :=
-      processEffectiveBalanceUpdates_effectiveBalance_eq ok found owned
+      processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap ok found owned
     simp only [actualBalanceAt, owned, effectiveAt, found, Option.map_some, Option.getD_some]
       at below above
     simp only [effectiveAt, read, found, Option.map_some, Option.getD_some]
@@ -1491,8 +1815,15 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_eq_of_balanceBand
   induction tail with
   | nil => rfl
   | @snoc middle last pre step ih =>
-    obtain ⟨w, located, lifecycle⟩ := pre.registryLifecycle.validators i v found
-    have assigned : w.activationEpoch ≠ FAR_FUTURE_EPOCH := by
+    have inside := Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp found).1
+      (registryGrows_of_chainSteps pre.chainSteps)
+    obtain ⟨w, located⟩ : ∃ w, middle.state.validators.data[i]? = some w :=
+      ⟨_, Array.getElem?_eq_getElem inside⟩
+    -- Before PQ the run keeps the activation.
+    have assigned (early : middle.fork < .pq) : w.activationEpoch ≠ FAR_FUTURE_EPOCH := by
+      obtain ⟨u, read, lifecycle⟩ := (pre.registryLifecycle early).validators i v found
+      rw [located, Option.some.injEq] at read
+      subst read
       rwa [lifecycle.activationEpoch activated]
     have prior := ih fun p member => band p (List.mem_append_left _ member)
     have later (p : ForkedBeaconState preset) (member : p ∈ step.balancePath) :=
@@ -1509,9 +1840,14 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_eq_of_balanceBand
         (by simp [Step.balancePath, advanced, Except.toOption])
       rw [← prior] at inBand
       have updated := balanceDrift_band_slot advanced i w located inBand.1 inBand.2
-      obtain ⟨a, read, life⟩ := (registryLifecycle_advanceSlot advanced).validators i w located
-      have kept := balanceDrift_upgrades_active upgraded i a read
-        (by rwa [life.activationEpoch assigned])
+      -- From PQ no upgrade follows the slot.
+      have kept : effectiveAt last i = effectiveAt ⟨middle.fork, next⟩ i := by
+        by_cases early : middle.fork < .pq
+        · obtain ⟨a, read, life⟩ :=
+            (registryLifecycle_advanceSlot early advanced).validators i w located
+          exact balanceDrift_upgrades_active upgraded i a read
+            (by rw [life.activationEpoch (assigned early)]; exact assigned early)
+        · rw [processUpgrades_eq_of_pq upgraded early]
       rw [kept]
       exact updated.trans prior
 
@@ -1542,7 +1878,7 @@ private theorem balanceDrift_escape_update {f : Fork} {s t : BeaconState preset 
     omega
   · obtain ⟨balance, owned⟩ := processEffectiveBalanceUpdates_owned ok found
     obtain ⟨next, read, changed⟩ :=
-      processEffectiveBalanceUpdates_effectiveBalance_eq ok found owned
+      processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap ok found owned
     -- The update keeps the credentials, so the cap after is the cap of the old validator.
     have capped := cap _ read
     change reference ≤ (withdrawalMaxEffectiveBalance preset f v).toNat at capped
@@ -1561,6 +1897,12 @@ private theorem balanceDrift_escape_update {f : Fork} {s t : BeaconState preset 
           balance.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
         simpa only [aligned, Nat.sub_zero] using
           Base.rounded_mono preset.EFFECTIVE_BALANCE_INCREMENT.toNat funded
+      -- From PQ a frozen cap is the old effective balance, so it cannot rise past it.
+      rcases sweepMaxEffectiveBalance_cases (preset := preset) (f := f) v with frozen | largest
+      · rw [frozen]
+        exact ⟨Nat.le_min.mpr ⟨rounded, previous⟩,
+          fun above => Or.inl (Nat.lt_of_lt_of_le above (Nat.min_le_right _ _))⟩
+      rw [largest]
       refine ⟨Nat.le_min.mpr ⟨rounded, capped⟩, fun above => ?_⟩
       rcases outside with down | up
       · exact Or.inl (by omega)
@@ -1639,8 +1981,15 @@ private theorem balanceDrift_escape_run {x y : ForkedBeaconState preset}
   induction tail with
   | nil => exact ⟨Nat.le_refl _, fun above => absurd above (Nat.lt_irrefl _)⟩
   | @snoc middle last pre step ih =>
-    obtain ⟨w, located, lifecycle⟩ := pre.registryLifecycle.validators i v found
-    have assigned : w.activationEpoch ≠ FAR_FUTURE_EPOCH := by
+    have inside := Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp found).1
+      (registryGrows_of_chainSteps pre.chainSteps)
+    obtain ⟨w, located⟩ : ∃ w, middle.state.validators.data[i]? = some w :=
+      ⟨_, Array.getElem?_eq_getElem inside⟩
+    -- Before PQ the run keeps the activation.
+    have assigned (early : middle.fork < .pq) : w.activationEpoch ≠ FAR_FUTURE_EPOCH := by
+      obtain ⟨u, read, lifecycle⟩ := (pre.registryLifecycle early).validators i v found
+      rw [located, Option.some.injEq] at read
+      subst read
       rwa [lifecycle.activationEpoch activated]
     obtain ⟨z, locatedZ, capMono⟩ := pre.validatorCap_mono caps i v found
     have eq : z = w := by rw [located, Option.some.injEq] at locatedZ; exact locatedZ.symm
@@ -1673,9 +2022,14 @@ private theorem balanceDrift_escape_run {x y : ForkedBeaconState preset}
           omega
       have updated := balanceDrift_escape_slot advanced i (effectiveAt x i) w located aligned
         prior.1 capMiddle fall
-      obtain ⟨a, read, life⟩ := (registryLifecycle_advanceSlot advanced).validators i w located
-      have kept := balanceDrift_upgrades_active upgraded i a read
-        (by rwa [life.activationEpoch assigned])
+      -- From PQ no upgrade follows the slot.
+      have kept : effectiveAt last i = effectiveAt ⟨middle.fork, next⟩ i := by
+        by_cases early : middle.fork < .pq
+        · obtain ⟨a, read, life⟩ :=
+            (registryLifecycle_advanceSlot early advanced).validators i w located
+          exact balanceDrift_upgrades_active upgraded i a read
+            (by rw [life.activationEpoch (assigned early)]; exact assigned early)
+        · rw [processUpgrades_eq_of_pq upgraded early]
       rw [kept]
       refine ⟨updated.1, fun above => ?_⟩
       rcases updated.2 above with earlier | ⟨peak, capped⟩
@@ -1814,7 +2168,7 @@ private theorem balanceDrift_old_key {f h : Fork} {s : BeaconState preset f}
     exact ⟨j, by simpa [validatorKeys] using inside, v, found, by simpa [found] using later⟩
 
 private theorem admissionFunded_sync {f : Fork} {s t : BeaconState preset f}
-    {n : Nat} {altair : .altair ≤ f} {aggregate : SyncAggregate preset}
+    {n : Nat} {altair : .altair ≤ f ∧ f < .pq} {aggregate : SyncAggregate preset}
     (holds : AdmissionFunded n s)
     (old : ∀ key ∈ (s.currentSyncCommittee altair).value.pubkeys.toArray,
       ∀ index, validatorIndexOfPubkey s key = .ok index → index.toNat < n)
@@ -1920,11 +2274,14 @@ private theorem admissionFunded_partial {f : Fork} {s t : BeaconState preset f}
   simpa only [AdmissionFunded, effectiveAt, actualBalanceAt, validators, balances] using holds
 
 private theorem admissionFunded_withdrawalRequest {f : Fork} {s t : BeaconState preset f}
-    {n : Nat} {electra : .pectra ≤ f} {request : WithdrawalRequest}
+    {n : Nat} {electra : .pectra ≤ f} {request : WithdrawalRequest} (_beforePq : f < .pq)
     (holds : AdmissionFunded n s)
     (ok : processWithdrawalRequest config s electra request = .ok t) : AdmissionFunded n t := by
-  rcases withdrawalRequest_cases ok with rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
+  rcases withdrawalRequest_cases ok with rfl | ⟨-, _, -, reserve⟩ | ⟨_, _, _, exited⟩ |
+    ⟨_, _, _, _, withdrawn⟩
   · exact holds
+  · have write := effectiveKept_reserveExit reserve
+    exact admissionFunded_kept holds write.1 write.2.1.1 write.2.2
   · exact admissionFunded_exit holds exited
   · exact admissionFunded_partial holds withdrawn
 
@@ -1982,8 +2339,10 @@ private theorem admissionFunded_consolidationRequest {f : Fork} {s t : BeaconSta
       · exact Or.inr (UInt64.not_lt.mpr h)
       · exact Or.inl h
     have valid := switch.valid
-    simp only [isValidSwitchToCompoundingRequest, inactive, Bool.and_false, Bool.false_and,
-      Bool.false_eq_true] at valid
+    simp only [isValidSwitchToCompoundingRequest, Bool.and_eq_true] at valid
+    have active := isActiveValidator_of_atFork valid.1.2
+    rw [inactive] at active
+    cases active
   · exact admissionFunded_consolidate holds accepted.sourceAt queued
 
 private theorem admissionFunded_requests {f : Fork} {s t : BeaconState preset f}
@@ -1992,6 +2351,8 @@ private theorem admissionFunded_requests {f : Fork} {s t : BeaconState preset f}
     (pending : ∀ i v, n ≤ i → s.validators.data[i]? = some v →
       v.activationEpoch = FAR_FUTURE_EPOCH ∧ v.exitEpoch = FAR_FUTURE_EPOCH)
     (ok : processExecutionRequests config s body electra = .ok t) : AdmissionFunded n t := by
+  -- Execution requests in the block body end at Gloas, before PQ.
+  have beforePq : f < .pq := Nat.lt_of_lt_of_le electra.2 (by decide)
   let Funded (a : BeaconState preset f) : Prop := AdmissionFunded n a ∧
     ∀ i v, n ≤ i → a.validators.data[i]? = some v →
       v.activationEpoch = FAR_FUTURE_EPOCH ∧ v.exitEpoch = FAR_FUTURE_EPOCH
@@ -2003,27 +2364,41 @@ private theorem admissionFunded_requests {f : Fork} {s t : BeaconState preset f}
         exact ⟨by simpa only [AdmissionFunded, effectiveAt, actualBalanceAt, validators, balances]
             using prior.1,
           by simpa only [validators] using prior.2⟩)
-      (fun ok prior => ⟨admissionFunded_withdrawalRequest prior.1 ok,
-        processWithdrawalRequest_epochs_unassigned ok prior.2⟩)
+      (fun ok prior => ⟨admissionFunded_withdrawalRequest beforePq prior.1 ok,
+        processWithdrawalRequest_epochs_unassigned beforePq ok prior.2⟩)
       (fun ok prior => ⟨admissionFunded_consolidationRequest prior.1 prior.2 ok,
         processConsolidationRequest_epochs_unassigned ok prior.2⟩) ok
   exact (preserved ⟨holds, pending⟩).1
 
 private theorem balanceDrift_unassigned_before {f h : Fork}
     {s : BeaconState preset f} {t : BeaconState preset h} {n : Nat}
-    (lifecycle : RegistryLifecycle s t)
+    -- Each validator keeps an activation or exit epoch once it is assigned.
+    (kept : ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
+      ∃ w : Validator, t.validators.data[i]? = some w ∧
+        (v.activationEpoch ≠ FAR_FUTURE_EPOCH → w.activationEpoch = v.activationEpoch) ∧
+        (v.exitEpoch ≠ FAR_FUTURE_EPOCH → w.exitEpoch = v.exitEpoch))
     (pending : ∀ i v, n ≤ i → t.validators.data[i]? = some v →
       v.activationEpoch = FAR_FUTURE_EPOCH ∧ v.exitEpoch = FAR_FUTURE_EPOCH) :
     ∀ i v, n ≤ i → s.validators.data[i]? = some v →
       v.activationEpoch = FAR_FUTURE_EPOCH ∧ v.exitEpoch = FAR_FUTURE_EPOCH := by
   intro i v large found
-  obtain ⟨w, located, life⟩ := lifecycle.validators i v found
+  obtain ⟨w, located, activation, exit⟩ := kept i v found
   have epochs := pending i w large located
   constructor
   · by_contra assigned
-    exact assigned ((life.activationEpoch assigned).symm.trans epochs.1)
+    exact assigned ((activation assigned).symm.trans epochs.1)
   · by_contra assigned
-    exact assigned ((life.exitEpoch assigned).symm.trans epochs.2)
+    exact assigned ((exit assigned).symm.trans epochs.2)
+
+/-- A registry lifecycle keeps each assigned activation and exit epoch. -/
+private theorem RegistryLifecycle.assignmentsKept {f h : Fork}
+    {s : BeaconState preset f} {t : BeaconState preset h} (lifecycle : RegistryLifecycle s t) :
+    ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
+      ∃ w : Validator, t.validators.data[i]? = some w ∧
+        (v.activationEpoch ≠ FAR_FUTURE_EPOCH → w.activationEpoch = v.activationEpoch) ∧
+        (v.exitEpoch ≠ FAR_FUTURE_EPOCH → w.exitEpoch = v.exitEpoch) := fun i v found =>
+  let ⟨w, located, life⟩ := lifecycle.validators i v found
+  ⟨w, located, life.activationEpoch, life.exitEpoch⟩
 
 /-- Block operations fund every validator that they admit, from its deposit.
 
@@ -2045,7 +2420,7 @@ private theorem admissionFunded_operations {f : Fork} {s t : BeaconState preset 
   have refl (a : BeaconState preset f) : Funds a a := ⟨.refl a, fun _ funded m => ⟨funded, m⟩⟩
   have trans {a b c : BeaconState preset f} (one : Funds a b) (two : Funds b c) : Funds a c :=
     ⟨one.1.trans two.1, fun pending funded m =>
-      have middle := one.2 (balanceDrift_unassigned_before two.1 pending) funded m
+      have middle := one.2 (balanceDrift_unassigned_before two.1.assignmentsKept pending) funded m
       two.2 pending middle.1 middle.2⟩
   obtain ⟨attested, before, rest⟩ :=
     processOperations_parts_of SameSizes Funds SameSizes.refl (fun one two => one.trans two)
@@ -2064,7 +2439,7 @@ private theorem admissionFunded_operations {f : Fork} {s t : BeaconState preset 
           balancesMatch_of_sameSizes (sameSizes_processBlsToExecutionChange changed) m⟩⟩)
       (fun requested => ⟨registryLifecycle_processExecutionRequests requested,
         fun pending funded m => ⟨admissionFunded_requests funded (balanceDrift_unassigned_before
-          (registryLifecycle_processExecutionRequests requested) pending) requested,
+          (registryLifecycle_processExecutionRequests requested).assignmentsKept pending) requested,
           (frame_processExecutionRequests requested).toFrame.balancesMatch m⟩⟩) ok
   have initial : AdmissionFunded n attested := by
     change AdmissionFunded s.validators.data.size attested
@@ -2083,12 +2458,12 @@ The sync aggregate then pays only validators whose keys were in the registry bef
 private theorem admissionFunded_block {f : Fork} {s t : BeaconState preset f}
     {engine : ExecutionEngine preset f} {block : BeaconBlock preset f}
     (matched : BalancesMatch s)
-    (keys : ∀ altair : .altair ≤ f,
+    (keys : ∀ altair : .altair ≤ f ∧ f < .pq,
       ∀ key ∈ (s.currentSyncCommittee altair).value.pubkeys.toList, key ∈ validatorKeys s)
     (ok : processBlock config checks engine s block = .ok t) :
     AdmissionFunded s.validators.data.size t := by
   obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput ok
-  have head (altair : .altair ≤ f) :
+  have head (altair : .altair ≤ f ∧ f < .pq) :
       input.currentSyncCommittee altair = s.currentSyncCommittee altair :=
     OperationsInput.step_of (fun a b : BeaconState preset f =>
         b.currentSyncCommittee altair = a.currentSyncCommittee altair) (fun _ => rfl)
@@ -2129,6 +2504,84 @@ private theorem admissionFunded_pendingDeposits {f : Fork} {s t : BeaconState pr
     (fun credited prior => ⟨admissionFunded_deposit prior.1 prior.2 credited,
       (frame_applyPendingDeposit credited).balancesMatch prior.2⟩) (fun _ _ _ prior => prior) ok
   exact (funded ⟨holds, matched⟩).1
+
+/-- From PQ, a pending deposit funds the validator it admits and keeps the balances matched.
+
+A new validator starts with an effective balance funded by its deposit, as before PQ.
+
+The later writes of the admission change epochs only. -/
+private theorem admissionFunded_applyPendingDepositPq {f : Fork} {s t : BeaconState preset f}
+    {n : Nat} {pq : .pq ≤ f} {d : PendingDeposit} (holds : AdmissionFunded n s)
+    (matched : BalancesMatch s) (run : applyPendingDepositPq config checks s pq d = .ok t) :
+    AdmissionFunded n t ∧ BalancesMatch t := by
+  have of_write {a b : BeaconState preset f} (prior : AdmissionFunded n a ∧ BalancesMatch a)
+      (write : AdmissionWrite a b) : AdmissionFunded n b ∧ BalancesMatch b :=
+    ⟨admissionFunded_kept prior.1 write.1 write.2.1.1 write.2.2,
+      balancesMatch_of_sameSizes write.2.1 prior.2⟩
+  unfold applyPendingDepositPq at run
+  dsimp only at run
+  split at run
+  · simp only [bind_ok_iff, liftAccessor_ok] at run
+    obtain ⟨_, _, top⟩ := run
+    unfold PqDeposits.applyTopUp at top
+    obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp top
+    obtain ⟨v, _, rest⟩ := bind_ok_iff.mp rest
+    dsimp only at rest
+    have first : AdmissionFunded n credited ∧ BalancesMatch credited :=
+      ⟨admissionFunded_increase holds credit, (frame_increaseBalance credit).balancesMatch matched⟩
+    split at rest
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+      obtain ⟨_, _, _, _, ⟨_, _⟩, replace, rfl⟩ := rest
+      exact of_write first (effectiveKept_replaceSmallest replace)
+    · cases rest
+      exact first
+  · obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
+    cases creates
+    · cases rest
+      exact ⟨holds, matched⟩
+    simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
+    obtain ⟨index, _, added, add, v, found, branch⟩ := rest
+    have first : AdmissionFunded n added ∧ BalancesMatch added := by
+      refine ⟨admissionFunded_add holds matched add, ?_⟩
+      obtain ⟨validators, balances⟩ := addValidatorToRegistry_push add matched
+      change added.balances.data.size = added.validators.data.size
+      change s.balances.data.size = s.validators.data.size at matched
+      rw [validators, balances]
+      simp [matched]
+    have fastExit {u} (exit : (do
+        let w ← liftAccessor (liftArith (Uint64.addChecked (getCurrentEpoch s)
+          config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
+        liftAccessor (added.setValidator index
+          { v with exitEpoch := getCurrentEpoch s, withdrawableEpoch := w })) = .ok u) :
+        AdmissionFunded n u ∧ BalancesMatch u := by
+      simp only [bind_ok_iff, liftAccessor_ok] at exit
+      obtain ⟨_, _, set⟩ := exit
+      exact of_write first (admissionWrite_setValidator found set rfl)
+    split at branch
+    · simp only [bind_ok_iff, liftAccessor_ok] at branch
+      obtain ⟨_, _, ⟨scheduled, won⟩, replace, finish⟩ := branch
+      cases won
+      · exact fastExit finish
+      cases finish
+      -- Registering the identity keeps the registry and the balances.
+      have step := of_write first (effectiveKept_replaceSmallest replace)
+      exact step
+    · exact fastExit branch
+
+/-- The pending-deposit stage funds every validator that it admits, at every fork. -/
+private theorem admissionFunded_pendingDepositsAtFork {f : Fork} {s t : BeaconState preset f}
+    {n : Nat} {electra : .pectra ≤ f} (holds : AdmissionFunded n s)
+    (matched : BalancesMatch s)
+    (ok : processPendingDepositsAtFork config checks s electra = .ok t) : AdmissionFunded n t := by
+  unfold processPendingDepositsAtFork at ok
+  split at ok
+  · have funded := processPendingDeposits_of
+      (fun a b => AdmissionFunded n a ∧ BalancesMatch a → AdmissionFunded n b ∧ BalancesMatch b)
+      (fun _ prior => prior) (fun one two prior => two (one prior))
+      (fun credited prior => admissionFunded_applyPendingDepositPq prior.1 prior.2 credited)
+      (fun _ _ _ prior => prior) ok
+    exact (funded ⟨holds, matched⟩).1
+  · exact admissionFunded_pendingDeposits holds matched ok
 
 private theorem admissionFunded_passConsolidations {f : Fork} {n : Nat} {nextEpoch : Epoch}
     {entries : List PendingConsolidation} {s : BeaconState preset f} {result}
@@ -2203,10 +2656,18 @@ private theorem admissionFunded_epoch {f : Fork} {s t : BeaconState preset f}
     have edge := EpochStage.action_cases.mp computed
     cases k
     case rewards => exact ⟨processRewardsAndPenalties_sameSizes edge, edge.samePendingQueue nofun⟩
+    case reserveRewards =>
+      refine ⟨?_, edge.samePendingQueue nofun⟩
+      -- The reserve rewards only credit balances.
+      simp only [EpochStage.Edge] at edge
+      split at edge
+      · exact processReserveRewards_rel SameSizes SameSizes.refl (fun one two => one.trans two)
+          sameSizes_increaseBalance edge
+      · exact edge ▸ SameSizes.refl _
     case registry => exact ⟨sameSizes_processRegistryUpdates edge, edge.samePendingQueue nofun⟩
     case slashings => exact ⟨sameSizes_processSlashings edge, edge.samePendingQueue nofun⟩
     case justification | inactivity | eth1Reset =>
-      have kept := edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
+      have kept := edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
       exact ⟨⟨congrArg (·.data.size) kept.1, congrArg (·.data.size) kept.2.1⟩, kept.2.2.1⟩
     all_goals exact absurd member (by decide)
   have size := start.1.1
@@ -2221,24 +2682,25 @@ private theorem admissionFunded_epoch {f : Fork} {s t : BeaconState preset f}
   -- Before pending deposits the registry has its old size, so no entry needs funding yet.
   have pending : AdmissionFunded s.validators.data.size consolidated := by
     have depositEdge := EpochStage.action_cases.mp depositedOk
+    have depositQueue : deposited.pendingConsolidations = reset.pendingConsolidations :=
+      depositEdge.samePendingQueue nofun
     have consolidationEdge := EpochStage.action_cases.mp consolidatedOk
     simp only [EpochStage.Edge] at depositEdge consolidationEdge
     rw [← size]
     by_cases electra : Fork.pectra ≤ f
     · simp only [electra, ↓reduceDIte] at depositEdge consolidationEdge
-      have atDeposited := admissionFunded_pendingDeposits (admissionFunded_empty reset)
+      have atDeposited := admissionFunded_pendingDepositsAtFork (admissionFunded_empty reset)
         (balancesMatch_of_sameSizes start.1 matched) depositEdge
       apply admissionFunded_consolidations
         (transport atDeposited ⟨earlySame.1, earlySame.2.1⟩) ?_ consolidationEdge
-      simpa only [earlySame.2.2.1, processPendingDeposits_pendingConsolidations depositEdge,
-        start.2, size] using sources electra
+      simpa only [earlySame.2.2.1, depositQueue, start.2, size] using sources electra
     · simp only [electra, ↓reduceDIte] at depositEdge consolidationEdge
       subst depositEdge consolidationEdge
       exact transport (admissionFunded_empty _) ⟨earlySame.1, earlySame.2.1⟩
   have paidEdge := EpochStage.action_cases.mp paidOk
   have atPaid := transport (transport pending ⟨lateSame.1, lateSame.2.1⟩)
     ⟨paidEdge.validators_eq ⟨nofun, nofun, nofun⟩,
-      paidEdge.balances_eq ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩⟩
+      paidEdge.balances_eq ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩⟩
   have betweenSame := sameBalancesRegistryScores_between between
   have atReady := transport atPaid ⟨betweenSame.2.1, betweenSame.1⟩
   have updated := EpochStage.action_cases.mp balancedOk
@@ -2374,10 +2836,14 @@ These are the slot, the payload inputs, activity and effective balances. -/
 theorem getBeaconProposerIndex_of_kept {r w : BeaconState preset fork}
     (keeps : StepKeeps r w) (inputs : PayloadInputs r w) (effective : EffectiveKept r w) :
     getBeaconProposerIndex w = getBeaconProposerIndex r := by
-  apply getBeaconProposerIndex_congr inputs.slot inputs.randaoMixes
+  -- From Fulu the proposer is read from the lookahead, so activity is read only before PQ.
+  apply getBeaconProposerIndex_congr_of_seed inputs.slot
     (fun fulu => by rw [inputs.proposerLookahead])
-    (keeps.2.2.getActiveValidatorIndicesChecked_eq (getCurrentEpoch_le_activityFixedEpoch r))
-  intro j inside
+    (fun _ => by unfold getSeed getRandaoMix; rw [inputs.randaoMixes])
+    (fun early => keeps.2.2.getActiveValidatorIndicesChecked_eq
+      (getCurrentEpoch_le_activityFixedEpoch r) (Nat.lt_of_lt_of_le early (by decide))
+      (Nat.lt_of_lt_of_le early (by decide)))
+  intro _ j inside
   have same := effective j inside
   have inside' := Nat.lt_of_lt_of_le inside keeps.1
   simp only [effectiveAt, Array.getElem?_eq_getElem inside, Array.getElem?_eq_getElem inside',
@@ -2438,14 +2904,14 @@ It assumes `preset.IncrementWithinUpwardBand`: a positive increment within the u
 theorem hysteresis_of_crossing_slot {m n : ForkedBeaconState preset}
     (ok : advanceSlotAcross config checks m = .ok n) (bands : preset.IncrementWithinUpwardBand)
     (stable : n.fork ≤ m.fork ∨ (.fusaka ≤ m.fork ∧ n.fork < .glamsterdam))
-    (crossing : (getCurrentEpoch m.state).toNat < (getCurrentEpoch n.state).toNat) :
-    Hysteresis n.state := by
+    (crossing : (getCurrentEpoch m.state).toNat < (getCurrentEpoch n.state).toNat)
+    (early : m.fork < .pq) : Hysteresis n.state := by
   obtain ⟨next, advanced, upgraded⟩ := bind_ok_iff.mp ok
   have slot : n.state.slot = next.slot := processUpgrades_slot upgraded
   have boundary := nextSlot_boundary_of_crossing (advanceSlotAcross_cases ok).1
     (by simpa only [getCurrentEpoch_toNat] using crossing)
   obtain rfl := processUpgrades_eq_of_window (z := ⟨m.fork, next⟩) upgraded stable
-  exact hysteresis_of_advanceSlot bands advanced boundary
+  exact hysteresis_of_advanceSlot bands advanced boundary early
 
 /-- An effective balance of a state with the invariant is a whole number of increments.
 
@@ -2504,7 +2970,7 @@ theorem Run.effective_origin {x y : ForkedBeaconState preset}
     have last : n.fork ≤ m.fork ∨ (.fusaka ≤ m.fork ∧ n.fork < .glamsterdam) :=
       stable.elim (fun fixed => .inl (Nat.le_trans fixed xm))
         (fun ⟨f, e⟩ => .inr ⟨Nat.le_trans f xm, e⟩)
-    have room := Nat.lt_of_lt_of_le inside pre.registryLifecycle.size_le
+    have room := Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps pre.chainSteps)
     rcases effective_origin_step step i room last with kept | set
     · rcases ih mid with same | ⟨k, head, rest, split, eq, below⟩
       · exact .inl (kept.trans same)

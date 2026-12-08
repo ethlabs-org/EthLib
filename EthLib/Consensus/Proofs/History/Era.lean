@@ -264,27 +264,29 @@ private theorem readBlock_facts {preset : Preset} {config : Config} {fork : Fork
       Ssz.SszType.hashTreeRoot block.block.message = .ok block.root ∧
       getBlockRootAtSlot state block.slot = .ok block.root := by
   unfold readBlock at h
+  by_cases pq : .pq ≤ forkAtSlot preset config slot
+  · simp [pq, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
+  simp only [pq, ↓reduceIte, pure, Except.pure, bind, Except.bind] at h
   cases hd : Networking.Snappy.decodeFrames record.data with
-  | error e => simp [hd, bind, Except.bind, Except.mapError] at h
+  | error e => simp [hd, Except.mapError] at h
   | ok ssz =>
   cases hs : Ssz.SszType.deserialize
       (SignedBeaconBlock preset (forkAtSlot preset config slot)) ssz with
-  | error e => simp [hd, hs, bind, Except.bind, Except.mapError] at h
+  | error e => simp [hd, hs, Except.mapError] at h
   | ok b =>
   cases hr : Ssz.SszType.hashTreeRoot b.message with
   | error e =>
-    simp [hd, hs, hr, bind, Except.bind, Except.mapError, throw, throwThe,
+    simp [hd, hs, hr, Except.mapError, throw, throwThe,
       MonadExceptOf.throw] at h
     split at h <;> cases h
   | ok root =>
   cases hg : getBlockRootAtSlot state b.message.slot with
   | error e =>
-    simp [hd, hs, hr, hg, bind, Except.bind, Except.mapError, throw, throwThe,
+    simp [hd, hs, hr, hg, Except.mapError, throw, throwThe,
       MonadExceptOf.throw] at h
     split at h <;> cases h
   | ok expected =>
-  simp [hd, hs, hr, hg, bind, Except.bind, Except.mapError, throw, throwThe,
-    MonadExceptOf.throw, pure, Except.pure] at h
+  simp [hd, hs, hr, hg, Except.mapError, throw, throwThe, MonadExceptOf.throw] at h
   split at h
   · split at h
     · cases h
@@ -357,6 +359,9 @@ private theorem readGroup_facts {preset : Preset} {config : Config} {versionAt :
   rotate_left
   · rw [ite_eq_right hoff] at h; cases h
   rw [ite_eq_left hoff] at h
+  by_cases pq : .pq ≤ forkAtSlot preset config stateIndex.start
+  · simp [pq] at h
+  simp only [pq, ↓reduceIte] at h
   rcases hd : Networking.Snappy.decodeFrames stateAt.2.data with e | ssz
   · simp [hd] at h
   simp only [hd] at h

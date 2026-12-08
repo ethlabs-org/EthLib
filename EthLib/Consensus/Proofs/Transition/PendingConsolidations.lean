@@ -400,62 +400,6 @@ theorem EpochStage.Edge.samePendingQueue {f : Fork} {stage : EpochStage}
 variable {fork : Fork} {state after : BeaconState preset fork}
   {engine : ExecutionEngine preset fork}
 
-/-- A withdrawal request keeps the state, exits a reserve validator, or runs an accepted request.
-
-The reserve exit happens only from PQ.
-
-Temporary: the all-fork `withdrawalRequest_cases` of the unit-2 base (c43e9ee5e) replaces it,
-with the same disjuncts in the same order, when the bases meet (#2 7507604140). -/
-theorem withdrawalRequest_cases_atFork {s t : BeaconState preset fork}
-    {electra : .pectra ≤ fork} {request : WithdrawalRequest}
-    (ok : processWithdrawalRequest config s electra request = .ok t) :
-    t = s ∨ (.pq ≤ fork ∧
-        ∃ i, PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH s i = .ok (t, true)) ∨
-      (∃ index validator, WithdrawalAccepted config s request index validator ∧
-        initiateValidatorExit config s index = .ok t) ∨
-      ∃ index validator owed, WithdrawalAccepted config s request index validator ∧
-        requestPartialWithdrawal config s electra index validator request.amount owed = .ok t := by
-  have accepted {position : Fin s.validators.data.size} {index : ValidatorIndex}
-      (located : findValidatorByPubkey s request.validatorPubkey = some position)
-      (checked : liftAccessor (liftArith (Uint64.ofNatChecked position.val)) = .ok index)
-      (credentials : (hasExecutionWithdrawalCredential s.validators.data[position] &&
-        credentialAddress s.validators.data[position].withdrawalCredentials ==
-          request.sourceAddress) = true)
-      (allowed : canRequest config s s.validators.data[position] = .ok true) :
-      WithdrawalAccepted config s request index s.validators.data[position] := by
-    have value :=
-      (Uint64.ofNatChecked_ok_iff.mp (mapError_ok_iff.mp (liftAccessor_ok.mp checked))).2
-    simp only [Bool.and_eq_true, beq_iff_eq] at credentials
-    exact ⟨by simp [located, value], getElem?_toNat_of_ofNatChecked checked, credentials.1,
-      credentials.2, allowed⟩
-  -- Before PQ the cases are those of the request rules.
-  by_cases before : fork < .pq
-  · rcases withdrawalRequest_cases before ok with rfl | exit | withdrawal
-    · exact .inl rfl
-    · exact .inr (.inr (.inl exit))
-    · exact .inr (.inr (.inr withdrawal))
-  have pq : .pq ≤ fork := Nat.le_of_not_lt before
-  unfold processWithdrawalRequest at ok
-  simp only [pq, decide_true, Bool.true_and, bind, Except.bind, pure, Except.pure] at ok
-  repeat' split at ok
-  all_goals try first
-    | (cases ok; exact .inl rfl)
-    | (cases ok; done)
-  -- From PQ, a full exit request of a reserve validator exits it at once.
-  · cases ok
-    rename_i ran exited
-    exact .inr (.inl ⟨pq, _, (liftAccessor_ok.mp ran).trans
-      (congrArg Except.ok (Prod.ext rfl exited))⟩)
-  all_goals
-    subst_vars
-    have acceptedHere := accepted ‹findValidatorByPubkey _ _ = some _›
-      ‹liftAccessor (liftArith (Uint64.ofNatChecked _)) = _›
-      (by assumption) (by assumption)
-    first
-      | guard_hyp ok : liftAccessor (initiateValidatorExit _ _ _) = _
-        exact .inr (.inr (.inl ⟨_, _, acceptedHere, liftAccessor_ok.mp ok⟩))
-      | exact .inr (.inr (.inr ⟨_, _, _, acceptedHere, ok⟩))
-
 namespace QueueKept
 
 private theorem slash {i : ValidatorIndex} {whistleblower : Option ValidatorIndex}
@@ -546,7 +490,7 @@ private theorem reserveExit {forkEpoch : Epoch} {i : ValidatorIndex}
 private theorem withdrawalRequest {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config state electra request = .ok after) :
     QueueKept state after := by
-  rcases withdrawalRequest_cases_atFork ok with rfl | ⟨-, _, reserve⟩ | ⟨_, _, _, exited⟩ |
+  rcases withdrawalRequest_cases ok with rfl | ⟨-, _, -, reserve⟩ | ⟨_, _, _, exited⟩ |
     ⟨_, _, _, _, withdrawn⟩
   · rfl
   · exact reserveExit reserve
@@ -1527,7 +1471,7 @@ private theorem reserveExit {forkEpoch : Epoch} {i : ValidatorIndex}
 private theorem withdrawalRequest {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config state electra request = .ok after) :
     SourcesKept state after := by
-  rcases withdrawalRequest_cases_atFork ok with rfl | ⟨-, _, reserve⟩ | ⟨_, _, _, exited⟩ |
+  rcases withdrawalRequest_cases ok with rfl | ⟨-, _, -, reserve⟩ | ⟨_, _, _, exited⟩ |
     ⟨_, _, _, _, withdrawn⟩
   · exact of_data
   · exact reserveExit reserve
@@ -2830,6 +2774,62 @@ private theorem step {x y : ForkedBeaconState preset}
 
 end PendingConsolidationsOrdered
 
+/-- With eligible Heze registrations, the PQ upgrade keeps the activation of each validator with an
+assigned exit.
+
+A registered validator has no exit, so the upgrade treats this validator as unregistered.
+
+The validator also keeps its slashed flag and an assigned exit. -/
+theorem upgradeNext_pq_assigned {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (ok : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork)
+    (eligible : ∀ heze : .hegota ≤ pre.fork, pre.fork < .pq →
+      RegisteredValidatorsEligible pre.state heze)
+    (i : Nat) (v : Validator) (found : pre.state.validators.data[i]? = some v)
+    (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    ∃ w, post.val.state.validators.data[i]? = some w ∧
+      w.activationEpoch = v.activationEpoch ∧ w.slashed = v.slashed ∧
+      w.exitEpoch ≠ FAR_FUTURE_EPOCH := by
+  obtain ⟨state, upgraded, rfl, reached, crossed⟩ :=
+    PendingConsolidationsOrdered.upgradeNext_pq_cases ok pq
+  rw [reached]
+  change state.validators.data[i]? = some v at found
+  obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators crossed)
+  have inside := (Array.getElem?_eq_some_iff.mp found).1
+  have outside : i < upgraded.validators.data.size := by rw [size]; exact inside
+  -- A registered validator has no exit, so this validator is not registered.
+  have unregistered : (pqRegisteredIndices state).contains i = false := by
+    cases registered : (pqRegisteredIndices state).contains i
+    · rfl
+    · obtain ⟨r, member, named⟩ := pqRegisteredIndices_named registered
+      obtain ⟨u, read, far, -⟩ := eligible (show Fork.hegota ≤ .hegota by decide)
+        (show Fork.hegota < .pq by decide) r member
+      rw [named, found] at read
+      cases read
+      exact absurd far assigned
+  have unsigned : (pqSignerIndices config.MAX_ACTIVE_VALIDATORS state
+      (pqRegisteredIndices state)).contains i = false := by
+    cases signer : (pqSignerIndices config.MAX_ACTIVE_VALIDATORS state
+        (pqRegisteredIndices state)).contains i
+    · rfl
+    · have registered := pqSignerIndices_registered signer
+      rw [unregistered] at registered
+      cases registered
+  have computed := spec _ inside outside
+  dsimp only at computed
+  rw [unsigned, unregistered, (Array.getElem?_eq_some_iff.mp found).2] at computed
+  obtain ⟨activation, flag, exit, -, -⟩ := upgradePqValidator_assigned assigned computed
+  refine ⟨_, Array.getElem?_eq_getElem outside, activation, flag, fun far => ?_⟩
+  -- The new exit is at most the old one, which is below the sentinel.
+  have old : v.exitEpoch.toNat < FAR_FUTURE_EPOCH.toNat := by
+    have := v.exitEpoch.toNat_lt
+    have ne : v.exitEpoch.toNat ≠ FAR_FUTURE_EPOCH.toNat := fun same =>
+      assigned (UInt64.toNat_inj.mp same)
+    have top : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+    omega
+  rw [far] at exit
+  omega
+
 namespace PendingConsolidationsSound
 
 /-- The sound queue keeps the invariant of the pending consolidations. -/
@@ -2960,21 +2960,21 @@ theorem Run.pendingConsolidation_targets {g x : ForkedBeaconState preset}
 
 /-- Pending sources are distinct and retain their activation and withdrawal ordering.
 
-The delays must fit the upgrade to PQ: the unregistered withdrawal delay is no shorter than the
-withdrawal delay. -/
+When the run reaches PQ, the delays must fit the upgrade: the unregistered withdrawal delay is no
+shorter than the withdrawal delay. -/
 theorem Run.pendingConsolidation_invariant {g x : ForkedBeaconState preset}
     (run : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g)
     (electra : .pectra ≤ x.fork)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (delays : config.UpgradeDelayFits) :
+    (delays : .pq ≤ x.fork → config.UpgradeDelayFits) :
     ((x.state.pendingConsolidations electra).data.toList.map (·.sourceIndex)).Nodup ∧
     ∀ c ∈ (x.state.pendingConsolidations electra).data.toList,
       ∃ v, x.state.validators.data[c.sourceIndex.toNat]? = some v ∧
         v.activationEpoch ≤ getCurrentEpoch x.state ∧
         v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
           v.withdrawableEpoch.toNat ∧ v.exitEpoch ≠ FAR_FUTURE_EPOCH :=
-  (run.pendingConsolidationsOrdered genesis delay fun _ => delays.delay).1 electra
+  (run.pendingConsolidationsOrdered genesis delay fun pq => (delays pq).delay).1 electra
 
 /-- Every pending consolidation of a state of a run names a source inside the registry. -/
 theorem Run.pendingConsolidation_sources {g x : ForkedBeaconState preset}

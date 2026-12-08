@@ -104,6 +104,69 @@ theorem upgradeToPq_balances {config : Config} {pre : BeaconState preset .hegota
     rfl
   · simp [liftSsz, Except.mapError, bind, Except.bind] at ok
 
+/-- A successful upgrade to PQ keeps the builders, their payments and withdrawals, and the slots.
+
+It keeps the latest bid but for its blob commitments, whose list it carries to the PQ bound. -/
+theorem upgradeToPq_builderFields {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    post.slot = pre.slot ∧ post.latestBlockHeader = pre.latestBlockHeader ∧
+      post.builders (by decide) = pre.builders (by decide) ∧
+      post.builderPendingPayments (by decide) = pre.builderPendingPayments (by decide) ∧
+      post.builderPendingWithdrawals (by decide) = pre.builderPendingWithdrawals (by decide) ∧
+      post.latestExecutionPayloadBid (by decide) =
+        { pre.latestExecutionPayloadBid (by decide) with
+          blobKzgCommitments := carryList (by decide)
+            (pre.latestExecutionPayloadBid (by decide)).blobKzgCommitments } := by
+  unfold upgradeToPq at ok
+  rw [bind_ok_iff] at ok
+  obtain ⟨validators, -, ok⟩ := ok
+  dsimp only at ok
+  split at ok
+  · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+    obtain ⟨_, -, _, -, rfl⟩ := ok
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  · simp [liftSsz, Except.mapError, bind, Except.bind] at ok
+
+/-- At the upgrade to PQ, a validator keeps its slashed flag and effective balance.
+
+Its exit and withdrawable epochs can only fall, and a new exit is at most the epoch. -/
+theorem upgradePqValidator_bounds {v w : Validator} {epoch delay : Epoch}
+    {signer registered : Bool}
+    (ok : upgradePqValidator epoch delay signer registered v = .ok w) :
+    w.slashed = v.slashed ∧ w.effectiveBalance = v.effectiveBalance ∧
+      w.withdrawableEpoch.toNat ≤ v.withdrawableEpoch.toNat ∧
+      w.exitEpoch.toNat ≤ v.exitEpoch.toNat ∧
+      (w.exitEpoch = v.exitEpoch ∨ w.exitEpoch.toNat ≤ epoch.toNat) := by
+  rw [upgradePqValidator_eq ok]
+  have low (a b : Epoch) : (min a b).toNat ≤ a.toNat ∧ (min a b).toNat ≤ b.toNat := by
+    simp only [UInt64.min_def]; split <;> simp_all [UInt64.le_iff_toNat_le]; omega
+  split
+  · exact ⟨rfl, rfl, Nat.le_refl _, Nat.le_refl _, .inl rfl⟩
+  split
+  · exact ⟨rfl, rfl, Nat.le_refl _, Nat.le_refl _, .inl rfl⟩
+  split
+  · exact ⟨rfl, rfl, Nat.le_refl _, Nat.le_refl _, .inl rfl⟩
+  refine ⟨rfl, rfl, ?_, (low _ _).1, .inr (low _ _).2⟩
+  dsimp only
+  split
+  · exact Nat.le_refl _
+  · exact (low _ _).2
+
+/-- At the upgrade to PQ, each validator after it comes from the one at its index before it.
+
+The two validators are related as `upgradePqValidator_bounds` states. -/
+theorem upgradeToPq_validator_bounds {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i : Nat}
+    {w : Validator} (found : post.validators.data[i]? = some w) :
+    ∃ v, pre.validators.data[i]? = some v ∧ w.slashed = v.slashed ∧
+      w.effectiveBalance = v.effectiveBalance ∧
+      w.withdrawableEpoch.toNat ≤ v.withdrawableEpoch.toNat ∧
+      w.exitEpoch.toNat ≤ v.exitEpoch.toNat ∧
+      (w.exitEpoch = v.exitEpoch ∨ w.exitEpoch.toNat ≤ (getCurrentEpoch pre).toNat) := by
+  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators ok)
+  obtain ⟨ho, rfl⟩ := Array.getElem?_eq_some_iff.mp found
+  have hi : i < pre.validators.data.size := size ▸ ho
+  exact ⟨_, Array.getElem?_eq_getElem hi, upgradePqValidator_bounds (each i hi ho)⟩
 /-- A successful upgrade to PQ draws its lookahead on the upgraded state.
 
 The draw reads the registry, the mixes and the slot, which the upgrade has set, not the lookahead.

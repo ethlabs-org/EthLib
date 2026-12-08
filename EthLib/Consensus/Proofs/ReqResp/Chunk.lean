@@ -108,12 +108,12 @@ theorem responseChunkFork_success {digest : ForkDigest} {rest : ByteArray}
 theorem responseChunkFork_digest {digest : ForkDigest} {rest : ByteArray} {start : Epoch}
     (sends : id.sendsDigest = true)
     (found : forkOfDigest config genesisValidatorsRoot digest = some start)
-    (scheduled : start ≠ FAR_FUTURE_EPOCH) :
+    (scheduled : start ≠ FAR_FUTURE_EPOCH) (supported : ¬ .pq ≤ config.forkAtEpoch start) :
     responseChunkFork config genesisValidatorsRoot fork id
       (⟨#[ResponseCode.success.toByte]⟩ ++ ⟨digest.toArray⟩ ++ rest) =
       .ok (config.forkAtEpoch start) := by
   rw [responseChunkFork_success sends,
-    Proofs.ReqResp.Bounds.forkOfScheduledDigest_of_found found scheduled]
+    Proofs.ReqResp.Bounds.forkOfScheduledDigest_of_found found scheduled supported]
   rfl
 
 /-- The fork of a successful chunk fails when only the far future epoch has its digest.
@@ -201,6 +201,7 @@ theorem decodeChunkAtFork_response {α : Type} [SszType α] [LawfulSszType α] {
     (mem : id ∈ protocolIds fork) (sends : id.sendsDigest = true)
     (first : id.protocol.firstChunkFork ≤ config.forkAtEpoch epoch)
     (scheduled : epoch ≠ FAR_FUTURE_EPOCH)
+    (supported : ¬ .pq ≤ config.forkAtEpoch epoch)
     (h : responseDesc preset config (config.forkAtEpoch epoch) id = some (SszType.desc α))
     (wrote : SszType.serialize a = .ok data) (within : data.size ≤ config.MAX_PAYLOAD_SIZE.toNat)
     (hlimit : ∀ limit, id.protocol.sizeLimit preset config (config.forkAtEpoch epoch) =
@@ -220,7 +221,8 @@ theorem decodeChunkAtFork_response {α : Type} [SszType α] [LawfulSszType α] {
       ⟨#[ResponseCode.success.toByte]⟩ ++ ⟨digest.toArray⟩ ++ encodePayload data := rfl
   rw [bytes] at decoded ⊢
   simp only [List.contains_iff_mem.mpr mem, ↓reduceIte,
-    responseChunkFork_digest sends found early, same ▸ bounds, four, decoded, bind, Except.bind,
+    responseChunkFork_digest sends found early (same.symm ▸ supported), same ▸ bounds, four,
+    decoded, bind, Except.bind,
     Except.mapError, pure, Except.pure, same, first]
 
 /-- The payload of a successful chunk is within the bounds of the type of its fork. -/

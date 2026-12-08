@@ -69,7 +69,7 @@ def mayEnter (state : BeaconState preset fork) (heze : .hegota ≤ fork) (deposi
   -- The deposit names an XMSS public key.
   isXmssDeposit deposit &&
     -- No registration holds that key.
-    !isRegisteredXmssPubkey state heze (pqKey (depositPqData deposit)) &&
+    !isRegisteredXmssPubkey state heze (xmssPubkeyOf deposit.pubkey) &&
     -- The effective balance is at least the activation balance.
     preset.MIN_ACTIVATION_BALANCE ≤ effectiveBalance
 

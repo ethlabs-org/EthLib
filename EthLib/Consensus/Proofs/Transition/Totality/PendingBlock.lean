@@ -65,11 +65,14 @@ private theorem recentEpoch_bounds (state : BeaconState preset fork) (current : 
 /-- A pending frame keeps the committees of the previous and the current epoch. -/
 private theorem PendingFrame.committeesKept
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (frame : PendingFrame state after) (current : Bool) :
+    (before : fork < .altair) (frame : PendingFrame state after) (current : Bool) :
     CommitteesKept (if current then getCurrentEpoch state else getPreviousEpoch state)
       state after := by
   obtain ⟨low, high⟩ := recentEpoch_bounds state current
+  -- Before Altair is before PQ, for the state and for the state after it.
+  have early : fork < .pq := Nat.lt_trans before (by decide)
   exact CommitteesKept.of_activeKept apart (frame.active.mono low) frame.mixes low high
+    early early
 
 /-- A pending frame keeps the recent pending attestations well formed. -/
 private theorem PendingWellFormed.of_pendingFrame (frame : PendingFrame state after)
@@ -130,7 +133,7 @@ private theorem PendingResolved.of_pendingFrame
         getPendingAttestingIndices state attestation := by
     intro inCurrent atSlot
     unfold getPendingAttestingIndices
-    rw [frame.committeesKept apart inCurrent _ _ atSlot]
+    rw [frame.committeesKept apart before inCurrent _ _ atSlot]
   rcases member with inPrevious | inCurrent
   · rw [kept false (previous attestation inPrevious)]
     exact resolved before attestation (.inl inPrevious)
@@ -237,7 +240,7 @@ private theorem PendingResolved.of_processAttestation {parentSlot : Slot}
     intro attestation
     unfold getPendingAttestingIndices
     rw [CommitteesKept.of_eq (congrArg (·.data) registry.1) (congrArg (·.elements) registry.2)
-      _ _ _ rfl]
+      _ Iff.rfl _ _ rfl]
   rw [same]
   obtain ⟨-, -, -, -, -, ⟨committee, committeeOk, sized⟩, -⟩ :=
     processAttestation_checks before computed

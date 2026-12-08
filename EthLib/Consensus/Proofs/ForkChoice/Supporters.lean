@@ -100,9 +100,8 @@ theorem stake_supportersOf_eq_sum {node : ForkChoiceNode} {state : BeaconState p
         isActiveValidatorAtFork fork validator (getCurrentEpoch state) && !validator.slashed
     have same : entries.map (·.1) = state.validators.data.toList.zipIdx.filterMap
         fun (validator, index) =>
-          if isActiveValidatorAtFork fork validator (getCurrentEpoch state) &&
-              !validator.slashed then
-            some index.toUInt64
+          if isActiveValidatorAtFork fork validator (getCurrentEpoch state) && !validator.slashed
+          then some index.toUInt64
           else none := by
       simp only [entries, unslashedActiveBalances, List.map_filterMap]
       congr 1

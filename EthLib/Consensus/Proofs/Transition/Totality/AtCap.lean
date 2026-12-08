@@ -165,7 +165,8 @@ private theorem same_action (altair : .altair ≤ fork) (before : fork < .pectra
     subst edge
     exact ⟨rfl, rfl, rfl⟩
   case syncCommittees =>
-    simp only [altair, ↓reduceDIte] at edge
+    -- From PQ the stage keeps the state; before PQ the update writes only the committees.
+    simp only [altair] at edge
     unfold processSyncCommitteeUpdates at edge
     simp only [bind, Except.bind, pure, Except.pure] at edge
     repeat' (split at edge <;> try cases edge)
@@ -247,10 +248,11 @@ private theorem baseReward_le (altair : .altair ≤ fork) {s : BeaconState prese
 /-- From Altair, a flag takes from a validator at the cap at most its weight of a base reward.
 
 That base reward is its value at a total of one increment. -/
-private theorem flagPenalty_le (altair : .altair ≤ fork) {s : BeaconState preset fork}
+private theorem flagPenalty_le (altair : .altair ≤ fork) (early : fork < .pq)
+    {s : BeaconState preset fork}
     (within : s.RegistryWithinLimit) {flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length}
     {rewards penalties : Array Gwei}
-    (computed : getFlagIndexDeltas s altair flagIndex = .ok (rewards, penalties)) {i : Nat}
+    (computed : getFlagIndexDeltas config s altair flagIndex = .ok (rewards, penalties)) {i : Nat}
     {validator : Validator} (found : s.validators.data[i]? = some validator)
     (capped : validator.effectiveBalance = preset.MAX_EFFECTIVE_BALANCE) :
     (penalties.getD i 0).toNat ≤
@@ -259,8 +261,11 @@ private theorem flagPenalty_le (altair : .altair ≤ fork) {s : BeaconState pres
           preset.EFFECTIVE_BALANCE_INCREMENT.toNat.sqrt) *
         PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat / WEIGHT_DENOMINATOR.toNat := by
   have inside := (Array.getElem?_eq_some_iff.mp found).1
-  obtain ⟨participating, _, total, _, _, totalOk, each⟩ :=
+  obtain ⟨participating, _, _, baseTotal, _, _, _, baseTotalOk, each⟩ :=
     getFlagIndexDeltas_getD within.indexable computed
+  -- Before PQ the base reward reads the total active balance.
+  have totalOk : getTotalActiveBalance s = .ok baseTotal := by
+    rwa [getBaseRewardTotal_of_lt_pq early] at baseTotalOk
   obtain ⟨eligible, -, absent, present⟩ := each i inside
   cases eligible
   · rw [(absent rfl).2]
@@ -347,9 +352,10 @@ private theorem rewards_atCap (altair : .altair ≤ fork) (before : fork < .pect
   simp only [List.mapM_cons, List.mapM_nil, bind_ok_iff, pure, Except.pure,
     Except.ok.injEq] at flagged
   obtain ⟨⟨_, p0⟩, d0, _, ⟨⟨_, p1⟩, d1, _, ⟨⟨_, p2⟩, d2, _, rfl, rfl⟩, rfl⟩, rfl⟩ := flagged
-  have bounded0 := flagPenalty_le altair within d0 found capped
-  have bounded1 := flagPenalty_le altair within d1 found capped
-  have bounded2 := flagPenalty_le altair within d2 found capped
+  have early : fork < .pq := Nat.lt_trans before (by decide)
+  have bounded0 := flagPenalty_le altair early within d0 found capped
+  have bounded1 := flagPenalty_le altair early within d1 found capped
+  have bounded2 := flagPenalty_le altair early within d2 found capped
   have inactive := inactivityPenalty_le altair within quotients penalized found capped scored
   have weight0 : PARTICIPATION_FLAG_WEIGHTS[(⟨0, by decide⟩ :
       Fin PARTICIPATION_FLAG_WEIGHTS.length)].toNat = 14 := rfl
@@ -483,7 +489,8 @@ private theorem effective_atCap (before : fork < .pectra)
     t.validators.data[i]? = some validator := by
   have notElectra : ¬ Fork.pectra ≤ fork := Nat.not_le_of_lt before
   obtain ⟨effectiveBalance, updated, scalar⟩ :=
-    processEffectiveBalanceUpdates_effectiveBalance_eq computed found held
+    processEffectiveBalanceUpdates_effectiveBalance_eq (Nat.lt_trans before (by decide)) computed
+      found held
   simp only [withdrawalMaxEffectiveBalance, notElectra, ↓reduceIte, updatedEffectiveBalance,
     bind_ok_iff, pure, Except.pure, Except.ok.injEq] at scalar
   obtain ⟨_, _, _, _, leaves, _, rfl⟩ := scalar
@@ -538,12 +545,19 @@ theorem run_readyStages_atCap (altair : .altair ≤ fork) (before : fork < .pect
   have notElectra : ¬ Fork.pectra ≤ fork := Nat.not_le_of_lt before
   have notGloas : ¬ Fork.glamsterdam ≤ fork := fun h => notElectra (Nat.le_trans (by decide) h)
   have trace := run_ok_iff.mp computed
-  change EpochTrace _ [.justification, .inactivity, .rewards, .registry, .slashings, .eth1Reset,
-    .pendingDeposits, .pendingConsolidations, .payments, .effectiveBalances, .slashingsReset,
-    .randaoReset, .history, .participation] _ _ at trace
+  change EpochTrace _ [.justification, .inactivity, .rewards, .reserveRewards, .registry,
+    .slashings, .eth1Reset, .pendingDeposits, .pendingConsolidations, .payments,
+    .effectiveBalances, .slashingsReset, .randaoReset, .history, .participation] _ _ at trace
   cases trace; rename_i s1 e1 trace
   cases trace; rename_i s2 e2 trace
   cases trace; rename_i s3 e3 trace
+  cases trace; rename_i sR eR trace
+  -- Before PQ the reserve rewards keep the state.
+  have reserve := action_cases.mp eR
+  simp only [Edge] at reserve
+  split at reserve
+  · exact absurd (Nat.le_trans (by decide) ‹Fork.pq ≤ fork›) notElectra
+  subst reserve
   cases trace; rename_i s4 e4 trace
   cases trace; rename_i s5 e5 trace
   cases trace; rename_i s6 e6 trace

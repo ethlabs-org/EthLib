@@ -227,7 +227,8 @@ def runEpochStep {preset : Preset} {fork : Fork} (config : Config) (handler : St
     if altair : .altair ≤ fork then pure (processParticipationFlagUpdates state altair)
     else rejectArgument none s!"no epoch step participation_flag_updates at {fork.name}"
   | "sync_committee_updates" =>
-    if altair : .altair ≤ fork ∧ fork < .pq then toResult none (processSyncCommitteeUpdates state altair)
+    if altair : .altair ≤ fork ∧ fork < .pq then
+      toResult none (processSyncCommitteeUpdates state altair)
     else rejectArgument none s!"no epoch step sync_committee_updates at {fork.name}"
   | "ptc_window" =>
     if gloas : .glamsterdam ≤ fork then toResult none (liftAccessor (processPtcWindow state gloas))

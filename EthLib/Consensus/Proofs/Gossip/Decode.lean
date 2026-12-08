@@ -130,8 +130,8 @@ theorem decodeGossipAtTopic_fork_of_digest {epoch : Epoch} {digest : ForkDigest}
   rw [parseTopic_topicString_name, Except.ok.injEq, Prod.mk.injEq] at parsed
   obtain ⟨rfl, rfl⟩ := parsed
   rw [ofName?_name, Option.some.injEq] at named
-  exact ⟨forkOfScheduledDigest_eq_ok_of_computed identify computed
-    (forkOfScheduledDigest_of_found hf far), named.symm⟩
+  have recovers := forkOfDigest_recovers identify computed
+  exact ⟨by simpa [hf] using recovers, named.symm⟩
 
 /-- A message that a node serializes at the fork of an epoch decodes from the topic of its digest.
 
@@ -144,6 +144,7 @@ theorem decodeGossipAtTopic_message {α : Type} [SszType α] [LawfulSszType α] 
     (identify : digestsIdentify config genesisValidatorsRoot = true)
     (computed : computeForkDigest config genesisValidatorsRoot epoch = .ok digest)
     (scheduled : epoch ≠ FAR_FUTURE_EPOCH)
+    (supported : ¬ .pq ≤ config.forkAtEpoch epoch)
     (typed : topicDesc preset config (config.forkAtEpoch epoch) t = some (SszType.desc α))
     (wrote : SszType.serialize a = .ok data) (within : data.size ≤ config.MAX_PAYLOAD_SIZE.toNat)
     (hlimit : ∀ limit, t.sizeLimit preset config (config.forkAtEpoch epoch) = some limit →
@@ -156,7 +157,7 @@ theorem decodeGossipAtTopic_message {α : Type} [SszType α] [LawfulSszType α] 
   refine ⟨?_, read⟩
   unfold decodeGossipAtTopic
   simp only [parseTopic_topicString_name, Except.mapError, bind, Except.bind,
-    forkOfScheduledDigest_computed identify computed scheduled, ofName?_name, hb, decoded, pure,
+    forkOfScheduledDigest_computed identify computed scheduled supported, ofName?_name, hb, decoded, pure,
     Except.pure]
 
 /-- The payload of a decoded message is within the largest size of the type of its topic. -/

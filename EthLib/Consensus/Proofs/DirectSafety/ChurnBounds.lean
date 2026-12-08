@@ -55,14 +55,16 @@ theorem slashedAt_forward {x y : ForkedBeaconState preset}
   have same : u = w := Option.some.inj (uFound.symm.trans wFound)
   exact ⟨w, by simpa using Array.mem_of_getElem? wFound, same ▸ uKey.trans keyEq, wFlag⟩
 
-/-- A key of an epoch is the key of a validator active at that epoch.
+/-- A key of an epoch is the key of a validator active at that epoch, by the test of the fork.
+
+From PQ that test leaves out a replaced signer from its handover epoch.
 
 Each position of the registry must fit 64 bits. -/
 theorem mem_keysAt_epoch_of_indexable {fork : Fork} {state : BeaconState preset fork}
     (indexable : state.RegistryIndexable) (epoch : Epoch) (key : Cryptography.Bls.BLSPubkey) :
     key ∈ keysAt state (getActiveValidatorIndices state epoch) ↔
       ∃ (i : Nat) (v : Validator), state.validators.data[i]? = some v ∧ v.pubkey = key ∧
-        isActiveValidator v epoch = true := by
+        isActiveValidatorAtFork fork v epoch = true := by
   simp only [keysAt, List.mem_toFinset, List.mem_filterMap]
   constructor
   · rintro ⟨index, active, read⟩
@@ -80,8 +82,10 @@ theorem mem_keysAt_epoch {fork : Fork} {state : BeaconState preset fork}
     (early : fork < .glamsterdam) (epoch : Epoch) (key : Cryptography.Bls.BLSPubkey) :
     key ∈ keysAt state (getActiveValidatorIndices state epoch) ↔
       ∃ (i : Nat) (v : Validator), state.validators.data[i]? = some v ∧ v.pubkey = key ∧
-        isActiveValidator v epoch = true :=
-  mem_keysAt_epoch_of_indexable
+        isActiveValidator v epoch = true := by
+  -- Before PQ the test of the fork is ordinary activity.
+  have same := isActiveValidatorAtFork_before_pq (Nat.lt_trans early (by decide))
+  simpa only [same] using mem_keysAt_epoch_of_indexable
     (BeaconState.RegistryWithinLimit.indexable (state.validators.bound early)) epoch key
 
 /-- Distinct registry keys identify the boundary support with this epoch's exiting cohort.

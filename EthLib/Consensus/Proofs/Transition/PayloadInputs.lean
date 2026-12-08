@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.Frames
 public import EthLib.Consensus.Proofs.Transition.Invariants
 public import EthLib.Consensus.Proofs.Transition.ParentPayload
 import EthLib.Consensus.Proofs.Transition.Operations
+import EthLib.Consensus.Proofs.Transition.PqExitRequests
 import EthLib.Consensus.Proofs.Transition.RegistryWrites
 
 /-!
@@ -620,7 +621,9 @@ theorem processBlock_steps (gloas : .glamsterdam ≤ fork) {block : BeaconBlock 
   have syncInputs : PayloadInputs operated after := by
     split at synced
     · exact payloadInputsLaws.processSyncAggregate synced
-    · cases synced; exact .refl _
+    · simp only [pure, Except.pure, Except.ok.injEq] at synced
+      subst synced
+      exact .refl _
   have rest := voting.trans <| (payloadInputs_processOperations operatedOk).trans syncInputs
   exact ⟨parented, headed, withdrawn, bidded, _, parentOk, headedOk, withdrawnOk, biddedOk,
     rest.slot.trans randao.slot, rest.latestBlockHeader.trans randao.latestBlockHeader,

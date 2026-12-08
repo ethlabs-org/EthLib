@@ -286,8 +286,8 @@ theorem validateLightClientUpdate_nextSyncCommittee {config : Config}
 
 This gives the index hypothesis of the theorems below for a state of the fork of the slot. -/
 theorem stateForkAtSlot_gindices {config : Config} {slot : Slot} {stateFork : Fork}
-    -- Take a slot whose fork in the schedule is from Altair, and a store of that fork or later.
-    (altair : .altair ≤ stateFork) (later : stateFork ≤ fork)
+    -- Take a slot whose fork in the schedule is from Altair, and a later store before PQ.
+    (altair : .altair ≤ stateFork) (later : stateFork ≤ fork) (before : fork < .pq)
     (scheduled : config.forkAtEpoch (computeEpochAtSlot preset slot) = stateFork)
     -- The schedule must start Electra no later than Fulu, and Gloas no later than Heze.
     (electraFulu : config.ELECTRA_FORK_EPOCH ≤ config.FULU_FORK_EPOCH)
@@ -305,16 +305,18 @@ theorem stateForkAtSlot_gindices {config : Config} {slot : Slot} {stateFork : Fo
   have forkAt : stateForkAtSlot (preset := preset) (fork := fork) config slot =
       .ok (if .glamsterdam ≤ stateFork then .glamsterdam
         else if .pectra ≤ stateFork then .pectra else .altair) := by
-    simp only [stateForkAtSlot, LightClientError.requireFork, storeAltair, ↓reduceIte, bind,
+    simp only [stateForkAtSlot, LightClientError.requireFork, storeAltair, before, and_self,
+      ↓reduceIte, bind,
       Except.bind, pure, Except.pure]
     unfold Config.forkAtEpoch at scheduled
     generalize computeEpochAtSlot preset slot = epoch at scheduled ⊢
     have order : ∀ a b : Fork, (a ≤ b) = (a.ctorIdx ≤ b.ctorIdx) := fun _ _ => rfl
+    have orderLt : ∀ a b : Fork, (a < b) = (a.ctorIdx < b.ctorIdx) := fun _ _ => rfl
     split_ifs at scheduled <;> subst scheduled <;> split_ifs <;>
       first
       | rfl
       | (exfalso
-         simp only [order, Fork.ctorIdx, UInt64.le_iff_toNat_le,
+         simp only [order, orderLt, Fork.ctorIdx, UInt64.le_iff_toNat_le,
            not_and, Nat.not_le] at *
          omega)
   unfold finalizedRootGindexAtSlot currentSyncCommitteeGindexAtSlot nextSyncCommitteeGindexAtSlot
@@ -377,8 +379,8 @@ theorem validateLightClientUpdate_nextSyncCommittee_state {config : Config}
     -- This holds for an update that carries a committee branch.
     (committee : update.isSyncCommitteeUpdate = true) {stateFork : Fork}
     [LawfulSszType (BeaconState preset stateFork)] [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
-    -- Take a beacon state of a fork from Altair whose root is the attested state root.
-    (altair : .altair ≤ stateFork) (state : BeaconState preset stateFork)
+    -- Take a beacon state of a fork from Altair to Heze whose root is the attested state root.
+    (altair : .altair ≤ stateFork ∧ stateFork < .pq) (state : BeaconState preset stateFork)
     (rooted : SszType.hashTreeRoot state = .ok update.attestedHeader.beacon.stateRoot)
     -- At the attested slot, the client must read the committee at the index of that fork.
     (layout : nextSyncCommitteeGindexAtSlot (preset := preset) (fork := fork) config
@@ -415,8 +417,8 @@ theorem initializeLightClientStore_currentSyncCommittee {config : Config}
     {store : LightClientStore preset fork}
     (computed : initializeLightClientStore config trustedBlockRoot bootstrap = .ok store)
     {stateFork : Fork} [LawfulSszType (BeaconState preset stateFork)]
-    -- Take a beacon state of a fork from Altair whose root is the bootstrap header's state root.
-    [NeZero preset.SYNC_COMMITTEE_SIZE.toNat] (altair : .altair ≤ stateFork)
+    -- Take a state of a fork from Altair to Heze whose root is the bootstrap header's state root.
+    [NeZero preset.SYNC_COMMITTEE_SIZE.toNat] (altair : .altair ≤ stateFork ∧ stateFork < .pq)
     (state : BeaconState preset stateFork)
     (rooted : SszType.hashTreeRoot state = .ok bootstrap.header.beacon.stateRoot)
     -- At the slot of that header, the client must read the committee at the index of that fork.

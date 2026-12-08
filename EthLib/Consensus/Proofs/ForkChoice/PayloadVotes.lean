@@ -24,7 +24,7 @@ open Base Uint64
 
 variable {preset : Preset} {fork : Fork}
 
-/-- No vote has two winning sides when the threshold is half of the committee. -/
+/-- No vote has two winning sides when the threshold is half of the votes. -/
 theorem ptcMajority_not_both (votes : Array (Option Bool)) :
     ¬ (ptcMajority (votes.size / 2) votes true = true ∧
       ptcMajority (votes.size / 2) votes false = true) := by
@@ -59,7 +59,7 @@ theorem payloadTimeliness_of_not_verified {gloas : .glamsterdam ≤ fork} {root 
     store.payloadTimeliness gloas root timely = .ok !timely := by
   simp [payloadTimeliness, ptcVotes, found, unverified, bind, Except.bind, pure, Except.pure]
 
-/-- For a verified payload, the side of the vote with more than half of the committee wins. -/
+/-- For a verified payload, the side with more than half of the stored votes wins. -/
 theorem payloadTimeliness_of_verified {gloas : .glamsterdam ≤ fork} {root : Root}
     {timely : Bool} {votes : Array (Option Bool)}
     (found : (store.payloadTimelinessVote gloas)[root]? = some votes)
@@ -67,6 +67,16 @@ theorem payloadTimeliness_of_verified {gloas : .glamsterdam ≤ fork} {root : Ro
     store.payloadTimeliness gloas root timely =
       .ok (ptcMajority (votes.size / 2) votes timely) := by
   simp [payloadTimeliness, ptcVotes, found, verified, bind, Except.bind, pure, Except.pure]
+
+/-- With `PTC_SIZE` stored votes, the threshold is that of the committee before PQ. -/
+theorem payloadTimeliness_of_verified_of_size {gloas : .glamsterdam ≤ fork} {root : Root}
+    {timely : Bool} {votes : Array (Option Bool)}
+    (found : (store.payloadTimelinessVote gloas)[root]? = some votes)
+    (verified : store.isPayloadVerified gloas root = true)
+    (sized : votes.size = preset.PTC_SIZE.toNat) :
+    store.payloadTimeliness gloas root timely =
+      .ok (ptcMajority (ptcThreshold preset) votes timely) := by
+  rw [payloadTimeliness_of_verified found verified, sized, ptcThreshold]
 
 /-- No payload is both on time and late. -/
 theorem payloadTimeliness_not_both {gloas : .glamsterdam ≤ fork} {root : Root}
@@ -98,7 +108,7 @@ theorem payloadDataAvailability_of_not_verified {gloas : .glamsterdam ≤ fork} 
   simp [payloadDataAvailability, ptcVotes, found, unverified, bind, Except.bind, pure,
     Except.pure]
 
-/-- For a verified payload, the side of the data vote with more than half of the committee wins. -/
+/-- For a verified payload, the side of the data vote with more than half of its votes wins. -/
 theorem payloadDataAvailability_of_verified {gloas : .glamsterdam ≤ fork} {root : Root}
     {available : Bool} {votes : Array (Option Bool)}
     (found : (store.payloadDataAvailabilityVote gloas)[root]? = some votes)
@@ -106,6 +116,16 @@ theorem payloadDataAvailability_of_verified {gloas : .glamsterdam ≤ fork} {roo
     store.payloadDataAvailability gloas root available =
       .ok (ptcMajority (votes.size / 2) votes available) := by
   simp [payloadDataAvailability, ptcVotes, found, verified, bind, Except.bind, pure, Except.pure]
+
+/-- With `PTC_SIZE` stored data votes, the threshold is that of the committee before PQ. -/
+theorem payloadDataAvailability_of_verified_of_size {gloas : .glamsterdam ≤ fork} {root : Root}
+    {available : Bool} {votes : Array (Option Bool)}
+    (found : (store.payloadDataAvailabilityVote gloas)[root]? = some votes)
+    (verified : store.isPayloadVerified gloas root = true)
+    (sized : votes.size = preset.PTC_SIZE.toNat) :
+    store.payloadDataAvailability gloas root available =
+      .ok (ptcMajority (ptcThreshold preset) votes available) := by
+  rw [payloadDataAvailability_of_verified found verified, sized, ptcThreshold]
 
 /-- No blob data is both available and missing. -/
 theorem payloadDataAvailability_not_both {gloas : .glamsterdam ≤ fork} {root : Root}

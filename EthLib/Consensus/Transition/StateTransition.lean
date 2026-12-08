@@ -290,7 +290,8 @@ def processBlockAltair (config : Config) (checks : SignatureChecks)
   let state ← processOperations config checks state block.body parentSlot
   -- The sync aggregate comes last.
   if before : fork < .pq then
-    processSyncAggregate config checks state ⟨altair, before⟩ (block.body.syncAggregate ⟨altair, before⟩)
+    processSyncAggregate config checks state ⟨altair, before⟩
+      (block.body.syncAggregate ⟨altair, before⟩)
   else return state
 
 /-- The state after a block.

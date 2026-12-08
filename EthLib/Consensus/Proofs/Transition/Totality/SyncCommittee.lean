@@ -288,6 +288,27 @@ theorem getSeed_eq_of_eq {fork' : Base.Fork}
     getSeed other epoch domain = getSeed state epoch domain := by
   simp only [getSeed, getRandaoMix, mixes]
 
+/-- A validator that PQ replaces at epoch 1: activated at epoch 0, eligible again at epoch 1.
+
+It has no exit. -/
+def replacedAtOne : Validator where
+  pubkey := default
+  withdrawalCredentials := Vector.replicate 32 0
+  effectiveBalance := 0
+  slashed := false
+  activationEligibilityEpoch := 1
+  activationEpoch := 0
+  exitEpoch := FAR_FUTURE_EPOCH
+  withdrawableEpoch := FAR_FUTURE_EPOCH
+
+/-- The test of activity differs across PQ: Heze counts this validator at epoch 1, and PQ does not.
+
+So a fact that compares the active validators of two forks needs them on the same side of PQ. -/
+theorem isActiveValidatorAtFork_replacedAtOne :
+    isActiveValidatorAtFork .hegota replacedAtOne 1 = true ∧
+      isActiveValidatorAtFork .pq replacedAtOne 1 = false := by
+  decide
+
 /-- Two states with the same validators have the same active validators in each epoch.
 
 The two forks must be on the same side of PQ. -/
@@ -501,7 +522,7 @@ theorem processSyncCommitteeUpdates_ok (altair : .altair ≤ fork ∧ fork < .pq
     (members : preset.SYNC_COMMITTEE_SIZE ≠ 0)
     (drawable : (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
       SyncDrawable state) :
-    ∃ after, processSyncCommitteeUpdates state altair = .ok after := by
+    ∃ after, processSyncCommitteeUpdates state during = .ok after := by
   have sumFits : (getCurrentEpoch state).toNat + (1 : UInt64).toNat < 2 ^ 64 := by
     change _ + 1 < _
     omega

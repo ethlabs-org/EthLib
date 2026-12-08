@@ -423,9 +423,10 @@ private theorem readsAttestation_firstSeat {config : Config} {store : Store pres
   have sortedOne : sortedSet [v] = [v] := by
     simp [sortedSet, keepNew]
   have notGloas' : ¬ .glamsterdam ≤ fork := Nat.not_le_of_lt notGloas
-  simp [isValidIndexedAttestation, single, sortedOne, notGloas', getValidator, found, getDomain,
-    domainOk, rootOk, liftAccessor, liftSsz, SignatureChecks.acceptAll, bind, Except.bind, pure,
-    Except.pure, Except.mapError]
+  have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans notGloas (by decide))
+  simp [isValidIndexedAttestation, single, sortedOne, notGloas', notPq, getValidator, found,
+    getDomain, domainOk, rootOk, liftAccessor, liftSsz, SignatureChecks.acceptAll, bind,
+    Except.bind, pure, Except.pure, Except.mapError]
 
 /-- The events of a witness: wait for a time, tick, send, then let time go on. -/
 def tickSendEvents {ν μ σ : Type*} (tickTime : ℕ) (v : ν) (ticked : σ) (m : μ) :
@@ -566,7 +567,7 @@ theorem exists_votes_execution {anchorState : BeaconState preset fork}
     { aggregationBits :=
         ⟨Array.ofFn fun seat : Fin committee.size => decide (seat.val = 0),
           fun _ => by simpa using small⟩
-      data, signature := default
+      data, signature := .ofBls (Nat.lt_trans before (by decide)) default
       committeeBits := fun electra => absurd electra (Nat.not_le_of_lt before) }
   obtain ⟨indexed, reads, single⟩ : ∃ indexed,
       ReadsAttestation config .acceptAll ticked attestation indexed ∧

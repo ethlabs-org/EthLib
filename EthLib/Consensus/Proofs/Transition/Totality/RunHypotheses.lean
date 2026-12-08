@@ -59,8 +59,8 @@ structure EpochDraws (config : Config) (checks : SignatureChecks)
     ∀ ready, run (action config checks) readyStages state = .ok ready →
       ∀ validator ∈ ready.validators.data,
         ∃ point, Cryptography.Bls.G1.keyValidatePoint validator.pubkey.bytes = .ok point
-  /-- From Altair, at a sync committee period, a validator at the cap is active next epoch. -/
-  sync : .altair ≤ fork →
+  /-- Before PQ, from Altair, at a sync committee period, a cap validator is active next epoch. -/
+  sync : .altair ≤ fork ∧ fork < .pq →
     (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
     -- The state that the draw reads must hold that validator.
     ∀ ready, run (action config checks) readyStages state = .ok ready →
@@ -165,8 +165,8 @@ structure EpochDrawsEnd (config : Config) (checks : SignatureChecks)
     ∀ ready, run (action config checks) readyStages state = .ok ready →
       ∀ validator ∈ ready.validators.data,
         ∃ point, Cryptography.Bls.G1.keyValidatePoint validator.pubkey.bytes = .ok point
-  /-- From Altair, at a sync committee period, the draw of the next committee ends. -/
-  sync : .altair ≤ fork →
+  /-- Before PQ, from Altair, at a sync committee period, the draw of the next committee ends. -/
+  sync : .altair ≤ fork ∧ fork < .pq →
     (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
     ∀ ready, run (action config checks) readyStages state = .ok ready →
       -- No effective balance is above the cap of the draw.
@@ -301,8 +301,8 @@ The products of each draw fit in 64 bits. -/
 theorem EpochDraws.drawsEnd {state : BeaconState preset fork} (fits : DrawFits preset fork)
     (draws : EpochDraws config checks state) : EpochDrawsEnd config checks state where
   keys := draws.keys
-  sync altair boundary ready ran capped few room :=
-    SyncDrawEnds.of_atCap fits capped (draws.sync altair boundary ready ran) few room
+  sync during boundary ready ran capped few room :=
+    SyncDrawEnds.of_atCap fits capped (draws.sync during boundary ready ran) few room
   proposers fulu synced ran capped few :=
     ProposersDrawEnd.of_atCap fits capped (draws.proposers fulu synced ran) few
   ptc gloas moved ran capped few room :=
@@ -495,7 +495,7 @@ theorem runHypotheses_of_quiet {state : BeaconState preset .phase0} {count : Nat
       advanceSlotsAcross_quiet steps quiet (early (by omega)) computed
     -- At Phase 0 an epoch draws nothing.
     refine ⟨fun _ _ _ => ⟨fun altair => absurd altair (by decide : ¬ Fork.altair ≤ .phase0),
-      fun altair => absurd altair (by decide : ¬ Fork.altair ≤ .phase0),
+      fun during => absurd during.1 (by decide : ¬ Fork.altair ≤ .phase0),
       fun fulu => absurd fulu (by decide : ¬ Fork.fusaka ≤ .phase0),
       fun gloas => absurd gloas (by decide : ¬ Fork.glamsterdam ≤ .phase0)⟩, ?_⟩
     intro advanced advancedOk upgrading passes due

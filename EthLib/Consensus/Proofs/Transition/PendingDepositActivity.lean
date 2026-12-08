@@ -44,7 +44,7 @@ private theorem SameActive.of_validators {epoch : Epoch} {s t : BeaconState pres
   ⟨slot, fun p => by simp only [isActiveAtFork, same]⟩
 
 /-- A validator with no activation epoch is not active, at any epoch. -/
-private theorem active_false_of_far {v : Validator} {epoch : Epoch}
+theorem active_false_of_far {v : Validator} {epoch : Epoch}
     (far : v.activationEpoch = FAR_FUTURE_EPOCH) :
     isActiveValidatorAtFork fork v epoch = false := by
   have inactive : isActiveValidator v epoch = false := by

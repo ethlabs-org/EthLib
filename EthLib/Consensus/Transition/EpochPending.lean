@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Transition.Operations
 public import EthLib.Consensus.Transition.PqDepositIdentity
+public import EthLib.Consensus.Transition.PqDeposits
 
 /-!
 # `Consensus.Transition.EpochPending`

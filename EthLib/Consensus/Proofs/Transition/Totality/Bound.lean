@@ -121,6 +121,13 @@ theorem Config.divisorsPositive_mainnet : Config.mainnet.DivisorsPositive := by
 theorem Config.divisorsPositive_minimal : Config.minimal.DivisorsPositive := by
   constructor <;> decide
 
+/-- From PQ, the reserve rewards divide by a positive quotient. -/
+structure Config.PqQuotientsFit (config : Config) : Prop where
+  reserve : config.RESERVE_REWARD_QUOTIENT ≠ 0
+
+/-- The quotients of the mainnet configuration fit at PQ. -/
+theorem Config.pqQuotientsFit_mainnet : Config.mainnet.PqQuotientsFit := ⟨by decide⟩
+
 /-- The churn quotient of exits and deposits is positive.
 
 From Gloas it is the quotient of exits, and before it the quotient of the whole churn. -/

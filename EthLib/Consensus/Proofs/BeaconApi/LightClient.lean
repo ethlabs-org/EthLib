@@ -279,11 +279,11 @@ theorem IsUpdatesAnswer.length_le_limit {α : Type} {known : Std.TreeMap UInt64 
 private theorem encodeUpdateChunk_ok {config : Config} {genesisValidatorsRoot : Root}
     {fork : Fork} {update : LightClientUpdate preset fork} {chunk : ByteArray}
     (encoded : encodeUpdateChunk config genesisValidatorsRoot update = .ok chunk) :
-    ∃ digest payload, .altair ≤ fork ∧ fork = config.forkAtEpoch (contextEpoch update) ∧
+    ∃ digest payload, (.altair ≤ fork ∧ ¬ .pq ≤ fork) ∧ fork = config.forkAtEpoch (contextEpoch update) ∧
       computeForkDigest config genesisValidatorsRoot (contextEpoch update) = .ok digest ∧
       SszType.serialize update = .ok payload ∧ 4 + payload.size < 2 ^ 64 ∧
       chunk = ⟨(ByteOrder.toLE 8 (4 + payload.size)).toArray⟩ ++ ⟨digest.toArray⟩ ++ payload := by
-  by_cases altair : .altair ≤ fork
+  by_cases altair : .altair ≤ fork ∧ ¬ .pq ≤ fork
   · by_cases same : fork = config.forkAtEpoch (contextEpoch update)
     · cases digested : computeForkDigest config genesisValidatorsRoot (contextEpoch update) with
       | error fault =>
@@ -317,7 +317,7 @@ theorem checkUpdateFork_consensus {config : Config} {fork : Fork}
   by_cases same : fork = config.forkAtEpoch (contextEpoch update)
   · rw [same]
     exact Config.forkAtEpoch_consensus _
-  · by_cases altair : .altair ≤ fork <;>
+  · by_cases altair : .altair ≤ fork ∧ ¬ .pq ≤ fork <;>
       simp [checkUpdateFork, altair, same, bind, Except.bind] at checked
 
 /-- A byte read inside a piece of bytes gives the byte of that piece. -/
@@ -359,6 +359,7 @@ private theorem decodeUpdateChunksFrom_chunk {config : Config} {genesisValidator
   have named : forkOfScheduledDigest config genesisValidatorsRoot digest = .ok fork := by
     rw [same]
     exact Proofs.ReqResp.Bounds.forkOfScheduledDigest_computed identify digested scheduled
+      (same ▸ altair.2)
   have eight : (⟨(ByteOrder.toLE 8 (4 + payload.size)).toArray⟩ : ByteArray).size = 8 :=
     Vector.size_toArray _
   have four : (⟨digest.toArray⟩ : ByteArray).size = 4 := Vector.size_toArray _
@@ -464,7 +465,7 @@ private theorem encodeUpdateChunk_of_read [NeZero preset.BYTES_PER_LOGS_BLOOM.to
     (bound4 : ∀ i : Fin 4, start + 8 + i < data.size)
     (found : forkOfDigest config genesisValidatorsRoot
       (Vector.ofFn fun i : Fin 4 => data[start + 8 + i]'(bound4 i)) = some epoch)
-    (altair : .altair ≤ config.forkAtEpoch epoch) (long : 4 ≤ length)
+    (altair : .altair ≤ config.forkAtEpoch epoch ∧ ¬ .pq ≤ config.forkAtEpoch epoch) (long : 4 ≤ length)
     (inside : start + 8 + length ≤ data.size)
     (read : SszType.deserialize (LightClientUpdate preset (config.forkAtEpoch epoch))
       (data.extract (start + 12) (start + 8 + length)) = .ok update)
@@ -549,7 +550,7 @@ private theorem foldlM_of_decodeUpdateChunksFrom [NeZero preset.BYTES_PER_LOGS_B
     -- The fork is that of the first epoch with the digest.
     obtain ⟨epoch, found, -, rfl⟩ := Proofs.ReqResp.Bounds.forkOfScheduledDigest_eq_ok named
     simp only [named, Except.mapError, bind, Except.bind] at decoded
-    by_cases altair : .altair ≤ config.forkAtEpoch epoch
+    by_cases altair : .altair ≤ config.forkAtEpoch epoch ∧ ¬ .pq ≤ config.forkAtEpoch epoch
     swap
     · rw [ite_eq_right altair] at decoded
       cases decoded

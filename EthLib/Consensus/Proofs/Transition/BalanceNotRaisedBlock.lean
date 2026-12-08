@@ -21,7 +21,7 @@ Every other step of a block lowers a balance or keeps it, at every fork.
 
 So the balance of a validator that is not the proposer does not rise in the block.
 
-From Altair this also needs the validator to sign no sync aggregate.
+From Altair until PQ this also needs the validator to sign no sync aggregate.
 
 Before Heze it also needs no deposit of the block to carry its key.
 
@@ -172,8 +172,11 @@ private theorem down_processWithdrawalRequest {electra : .pectra ≤ fork}
     {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config state electra request = .ok after) (index : Nat) :
     BalanceDown index state after := by
-  rcases withdrawalRequest_cases computed with rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
+  rcases withdrawalRequest_cases computed with rfl | ⟨-, _, -, reserve⟩ |
+    ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
   · exact BalanceDown.refl _ _
+  · obtain ⟨_, _, -, -, set⟩ := PqDeposits.initiateReserveExit_success reserve
+    exact down_setValidator set index
   · exact down_initiateValidatorExit exited index
   · exact down_requestPartialWithdrawal withdrawn index
 
@@ -436,8 +439,11 @@ private theorem fixed_processWithdrawalRequest {electra : .pectra ≤ fork}
     {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config state electra request = .ok after) :
     FixedZ state after := by
-  rcases withdrawalRequest_cases computed with rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
+  rcases withdrawalRequest_cases computed with rfl | ⟨-, _, -, reserve⟩ |
+    ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
   · exact FixedZ.refl _
+  · obtain ⟨_, _, -, -, set⟩ := PqDeposits.initiateReserveExit_success reserve
+    exact fixed_setValidator set
   · exact fixed_initiateValidatorExit exited
   · exact fixed_requestPartialWithdrawal withdrawn
 
@@ -615,7 +621,8 @@ private theorem Steady.proposer
     getBeaconProposerIndex after = getBeaconProposerIndex state := by
   obtain ⟨⟨slot, lookahead, -⟩, early⟩ := steady
   refine getBeaconProposerIndex_congr_of_seed slot (fun _ => by rw [lookahead]) (fun before => ?_)
-    (fun before => (early before).1.getActiveValidatorIndicesChecked_eq (UInt64.le_refl _))
+    (fun before => (early before).1.getActiveValidatorIndicesChecked_eq (UInt64.le_refl _)
+      (Nat.lt_trans before (by decide)) (Nat.lt_trans before (by decide)))
     (fun before j inside => ?_)
   · -- The seed reads the mix one epoch beyond the seed lookahead, never that of the write.
     obtain ⟨-, mixes, -, -⟩ := early before
@@ -703,7 +710,7 @@ private theorem kept_slashValidator {slashedIndex proposer : ValidatorIndex}
     (frame_slashValidator computed).pubkeysPrefix⟩
 
 /-- A proposer slashing raises no balance other than the proposer's. -/
-private theorem kept_processProposerSlashing {slashing : ProposerSlashing}
+private theorem kept_processProposerSlashing {slashing : ProposerSlashing fork}
     {proposer : ValidatorIndex}
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (computed : processProposerSlashing config checks state slashing = .ok after)
@@ -922,7 +929,7 @@ private theorem kept_processOperations {body : BeaconBlockBody preset fork} {par
   have reads {u : BeaconState preset fork} (held : Kept index state u) :
       getBeaconProposerIndex u = .ok proposer :=
     (Steady.proposer apart held.2.1).trans read
-  have proposers {u v : BeaconState preset fork} {slashings : List ProposerSlashing}
+  have proposers {u v : BeaconState preset fork} {slashings : List (ProposerSlashing fork)}
       (held : Kept index state u)
       (ok : slashings.foldlM (processProposerSlashing config checks) u = .ok v) :
       Kept index state v :=
@@ -1045,49 +1052,88 @@ private theorem kept_processBlockExecution {body : BeaconBlockBody preset fork}
     simp only [validatorKeys, validators]
     exact List.prefix_refl _⟩
 
+/-- A step keeps a balance from rising, keeps the fields and writes a score only as a zero. -/
+private def DownZ (index : Nat) (state after : BeaconState preset fork) : Prop :=
+  BalanceDown index state after ∧ FixedZ state after
+
+private theorem DownZ.refl (index : Nat) (state : BeaconState preset fork) :
+    DownZ index state state :=
+  ⟨BalanceDown.refl _ _, FixedZ.refl _⟩
+
+private theorem DownZ.trans {index : Nat} {first second third : BeaconState preset fork}
+    (one : DownZ index first second) (two : DownZ index second third) :
+    DownZ index first third :=
+  ⟨one.1.trans two.1, one.2.trans two.2⟩
+
+private theorem DownZ.foldlM {index : Nat} {α ε : Type}
+    {step : BeaconState preset fork → α → Except ε (BeaconState preset fork)}
+    (each : ∀ s x t, step s x = .ok t → DownZ index s t) {items : List α}
+    (computed : items.foldlM step state = .ok after) : DownZ index state after :=
+  foldlM_ok_rel (DownZ index) (DownZ.refl index) DownZ.trans each computed
+
+/-- From PQ, an exit request by a PQ key keeps a balance from rising and keeps the fields. -/
+private theorem downZ_processVoluntaryExitRequest {pq : .pq ≤ fork}
+    {request : VoluntaryExitRequest} {index : Nat}
+    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
+    DownZ index state after := by
+  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, reserve⟩ | ⟨_, exited⟩
+  · exact DownZ.refl _ _
+  · obtain ⟨_, _, -, -, set⟩ := PqDeposits.initiateReserveExit_success reserve
+    exact ⟨down_setValidator set index, fixed_setValidator set⟩
+  · exact ⟨down_initiateValidatorExit exited index, fixed_initiateValidatorExit exited⟩
+
+/-- From PQ, a preregistration request writes only the list of preregistrations. -/
+private theorem downZ_processValidatorPreregistrationRequest {pq : .pq ≤ fork}
+    {request : ValidatorPreregistrationRequest} {index : Nat}
+    (computed : processValidatorPreregistrationRequest state pq request = .ok after) :
+    DownZ index state after := by
+  unfold processValidatorPreregistrationRequest at computed
+  dsimp only at computed
+  repeat' split at computed
+  all_goals first
+    | cases computed; exact DownZ.refl _ _
+    | obtain ⟨_, _, eq⟩ := bind_ok_iff.mp computed
+      cases eq
+      exact ⟨BalanceDown.of_balances rfl, FixedZ.of_eq⟩
+
 /-- From Gloas, the payload of the parent keeps a balance from rising and keeps the fields.
 
-It also writes a score only as a zero. -/
+It also writes a score only as a zero. From PQ its requests include exits by PQ keys. -/
 private theorem fixedZ_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork} {index : Nat}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     (BalanceDown index state after ∧ BlockFixed state after) ∧ ScoreZero state after := by
-  rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, _, _, _, _, _, _, _, _, _,
-      settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk,
-      exitsOk, -, -, rfl⟩
-  · exact ⟨⟨BalanceDown.refl _ _, BlockFixed.refl _⟩, ScoreZero.refl _⟩
-  have settled := settleParentPayment_eq settledOk
-  have builders {s t : BeaconState preset fork} {request : BuilderDepositRequest}
-      (ok : processBuilderDepositRequest config checks s gloas request = .ok t) :
-      BalanceDown index s t := by
-    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
-    exact BalanceDown.of_balances rfl
-  have exits {s t : BeaconState preset fork} {request : BuilderExitRequest}
-      (ok : processBuilderExitRequest config s gloas request = .ok t) : BalanceDown index s t := by
-    obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
-    exact BalanceDown.of_balances rfl
-  have fixed : FixedZ state _ :=
-    (show FixedZ state _ by rw [settled]; exact FixedZ.of_eq).trans <|
-    (FixedZ.foldlM (fun _ _ _ ok => fixed_processDepositRequest ok) depositsOk).trans <|
-    (FixedZ.foldlM (fun _ _ _ ok => fixed_processWithdrawalRequest ok) withdrawalsOk).trans <|
-    (FixedZ.foldlM (fun _ _ _ ok => fixed_processConsolidationRequest ok)
-      consolidationsOk).trans <|
-    (FixedZ.foldlM (fun _ _ _ ok => ?_) buildersOk).trans <|
-    (FixedZ.foldlM (fun _ _ _ ok => ?_) exitsOk).trans FixedZ.of_eq
-  · exact ⟨⟨(BalanceDown.of_balances (by rw [settled])).trans <|
-      (BalanceDown.foldlM (fun _ _ _ ok => down_processDepositRequest ok index) depositsOk).trans <|
-      (BalanceDown.foldlM (fun _ _ _ ok => down_processWithdrawalRequest ok index)
-        withdrawalsOk).trans <|
-      (BalanceDown.foldlM (fun _ _ _ ok => down_processConsolidationRequest ok index)
-        consolidationsOk).trans <|
-      (BalanceDown.foldlM (fun _ _ _ ok => builders ok) buildersOk).trans <|
-      (BalanceDown.foldlM (fun _ _ _ ok => exits ok) exitsOk).trans
-        (BalanceDown.of_balances rfl), fixed.1⟩, fixed.2⟩
+  suffices kept : DownZ index state after from ⟨⟨kept.1, kept.2.1⟩, kept.2.2⟩
+  rcases processParentExecutionPayload_cases computed with rfl | applied
+  · exact DownZ.refl _ _
+  obtain ⟨settled, requested, _, settledOk, ran, _, rfl⟩ :=
+    applyParentExecutionPayload_writes applied
+  refine DownZ.trans (second := requested) ?_ ⟨BalanceDown.of_balances rfl, FixedZ.of_eq⟩
+  simp only [processParentRequests, bind_ok_iff, ← Array.foldlM_toList] at ran
+  obtain ⟨_, depositsOk, _, withdrawalsOk, _, consolidationsOk, _, buildersOk, _, exitsOk, last⟩ :=
+    ran
+  have settledEq := settleParentPayment_eq settledOk
+  refine (show DownZ index state settled by
+      rw [settledEq]; exact ⟨BalanceDown.of_balances rfl, FixedZ.of_eq⟩).trans <|
+    (DownZ.foldlM (fun _ _ _ ok => ⟨down_processDepositRequest ok index,
+      fixed_processDepositRequest ok⟩) depositsOk).trans <|
+    (DownZ.foldlM (fun _ _ _ ok => ⟨down_processWithdrawalRequest ok index,
+      fixed_processWithdrawalRequest ok⟩) withdrawalsOk).trans <|
+    (DownZ.foldlM (fun _ _ _ ok => ⟨down_processConsolidationRequest ok index,
+      fixed_processConsolidationRequest ok⟩) consolidationsOk).trans <|
+    (DownZ.foldlM (fun _ _ _ ok => ?_) buildersOk).trans <|
+    (DownZ.foldlM (fun _ _ _ ok => ?_) exitsOk).trans ?_
   · obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
-    exact FixedZ.of_eq
+    exact ⟨BalanceDown.of_balances rfl, FixedZ.of_eq⟩
   · obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
-    exact FixedZ.of_eq
+    exact ⟨BalanceDown.of_balances rfl, FixedZ.of_eq⟩
+  split at last
+  · obtain ⟨_, pre, exits⟩ := bind_ok_iff.mp last
+    exact (DownZ.foldlM (fun _ _ _ ok => downZ_processValidatorPreregistrationRequest ok)
+      pre).trans
+      (DownZ.foldlM (fun _ _ _ ok => downZ_processVoluntaryExitRequest ok) exits)
+  · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
+    exact ⟨BalanceDown.of_balances rfl, FixedZ.of_eq⟩
 
 /-- From Gloas, the payload of the parent keeps a balance from rising, and keeps the fields. -/
 theorem down_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
@@ -1232,7 +1278,7 @@ theorem signers_elsewhere_of_unseated {n : Nat}
   exact (List.of_mem_zip onCommittee).1
 
 /-- The sync aggregate raises no balance other than the proposer's, whose key never signs. -/
-private theorem down_processSyncAggregate {altair : .altair ≤ fork}
+private theorem down_processSyncAggregate {altair : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset} {proposer : ValidatorIndex} {index : Nat}
     {validator : Validator}
     (computed : processSyncAggregate config checks state altair aggregate = .ok after)
@@ -1270,7 +1316,7 @@ private theorem down_processBlock
     (computed : processBlock config checks engine state block = .ok after) {index : Nat}
     {validator : Validator} (found : state.validators.data[index]? = some validator)
     (notProposer : block.proposerIndex.toNat ≠ index)
-    (unsigned : ∀ altair : .altair ≤ fork,
+    (unsigned : ∀ altair : .altair ≤ fork ∧ fork < .pq,
       ∀ member ∈ ((state.currentSyncCommittee altair).value.pubkeys.toArray.zip
         (block.body.syncAggregate altair).syncCommitteeBits.bits.toArray).toList,
         member.2 = true → member.1 ≠ validator.pubkey)
@@ -1308,7 +1354,7 @@ private theorem down_processBlock
     ((Steady.proposer apart before.2.1).trans read) notProposer atNow
     (by rw [sameKey]; exact undeposited))
   refine paid.1.trans (kept.1.trans ?_)
-  -- From Altair the sync aggregate reads the committee and the proposer of the state before.
+  -- Until PQ the sync aggregate reads the committee and proposer of the state before.
   split at synced
   · rename_i altair
     obtain ⟨final, atFinal, finalKey⟩ :=
@@ -1329,7 +1375,7 @@ This holds when the block succeeds, at every fork.
 The conditions are these:
 
 - The validator has a balance, and it is not the proposer of the block.
-- From Altair, no member that signs the sync aggregate has its key.
+- From Altair until PQ, no member that signs the sync aggregate has its key.
 - No deposit of the block carries its key.
 
 A block has no deposits from Heze.
@@ -1351,10 +1397,10 @@ theorem balanceNotRaised_processBlock
     --
     -- So the validator is not the proposer of the block.
     (notProposer : block.proposerIndex.toNat ≠ index)
-    -- From Altair, each member of the sync committee that signs earns a reward.
+    -- From Altair until PQ, each member of the sync committee that signs earns a reward.
     --
     -- So no member that signs the sync aggregate has its key.
-    (unsigned : ∀ altair : .altair ≤ fork,
+    (unsigned : ∀ altair : .altair ≤ fork ∧ fork < .pq,
       ∀ member ∈ ((state.currentSyncCommittee altair).value.pubkeys.toArray.zip
         (block.body.syncAggregate altair).syncCommitteeBits.bits.toArray).toList,
         member.2 = true → member.1 ≠ validator.pubkey)
@@ -1379,7 +1425,7 @@ theorem balance_lt_size_processBlock
     {validator : Validator} (found : state.validators.data[index]? = some validator)
     (held : index < state.balances.data.size)
     (notProposer : block.proposerIndex.toNat ≠ index)
-    (unsigned : ∀ altair : .altair ≤ fork,
+    (unsigned : ∀ altair : .altair ≤ fork ∧ fork < .pq,
       ∀ member ∈ ((state.currentSyncCommittee altair).value.pubkeys.toArray.zip
         (block.body.syncAggregate altair).syncCommitteeBits.bits.toArray).toList,
         member.2 = true → member.1 ≠ validator.pubkey)
@@ -1394,7 +1440,7 @@ theorem balance_lt_size_processBlock
 /-! ## The inactivity scores -/
 
 /-- A proposer slashing keeps the fields. -/
-private theorem fixed_processProposerSlashing {slashing : ProposerSlashing}
+private theorem fixed_processProposerSlashing {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks state slashing = .ok after) :
     FixedZ state after := by
   have slashed := slashValidator_of_processProposerSlashing computed
@@ -1475,7 +1521,7 @@ theorem scoresKept_processBlock {block : BeaconBlock preset fork}
         rw [← rest]
         exact ⟨BlockScored.of_eq rfl rfl, ScoreZero.of_scores rfl⟩)
   refine ⟨fun index inside => ?_, fun later i v found => ?_⟩
-  · -- From Altair the sync aggregate changes only the balances.
+  · -- From Altair until PQ the sync aggregate changes only the balances.
     have synced : BlockScored last after := by
       split at synced
       · obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
@@ -1485,9 +1531,11 @@ theorem scoresKept_processBlock {block : BeaconBlock preset fork}
     exact ((before.1.trans (fixed_processOperations operated).2.2.2.2).trans synced).2 index inside
   · -- A new validator takes the score zero, and no other step writes a score.
     have synced : ScoreZero last after := by
-      simp only [later, ↓reduceDIte] at synced
-      obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
-      exact ScoreZero.of_scores rfl
+      split at synced
+      · obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
+        exact ScoreZero.of_scores rfl
+      · cases synced
+        exact ScoreZero.refl _
     exact (before.2.trans ((fixedZ_processOperations operated).2.trans synced)) later i v found
 
 /-- A block keeps the inactivity score at each position of the registry before it.
@@ -1505,7 +1553,7 @@ theorem scoreKept_processBlock {block : BeaconBlock preset fork}
 /-! ## The proposer through the steps of a block -/
 
 /-- A proposer slashing keeps what the proposer of the slot reads. -/
-private theorem steady_processProposerSlashing {slashing : ProposerSlashing}
+private theorem steady_processProposerSlashing {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks state slashing = .ok after) :
     Steady state after := by
   have slashed := slashValidator_of_processProposerSlashing computed
@@ -1599,7 +1647,7 @@ theorem operationsInput_proposer
 /-- A proposer slashing raises no balance other than the proposer's, and keeps the proposer.
 
 The mixes must span more than the seed lookahead plus two epochs. -/
-theorem processProposerSlashing_balanceDown {slashing : ProposerSlashing}
+theorem processProposerSlashing_balanceDown {slashing : ProposerSlashing fork}
     {proposer : ValidatorIndex}
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (computed : processProposerSlashing config checks state slashing = .ok after)

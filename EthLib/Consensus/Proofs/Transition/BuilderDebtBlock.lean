@@ -4,6 +4,8 @@ public import EthLib.Consensus.Proofs.Transition.BuilderDebtOperations
 public import EthLib.Consensus.Proofs.Transition.BuilderDebtWithdrawals
 public import EthLib.Consensus.Proofs.Transition.ForkBoundary
 public import EthLib.Consensus.Proofs.Transition.TargetSlots
+import EthLib.Consensus.Proofs.Frames
+import EthLib.Consensus.Proofs.Transition.PqExitRequests
 
 /-!
 # Proofs: blocks and slots keep each builder's debt covered
@@ -88,18 +90,65 @@ theorem BuilderDebtCovered.upgradeToHeze {pre : BeaconState preset .glamsterdam}
   · exact holds.parentFresh p (position ▸ found)
   · exact holds.laterEmpty k fun parent found => later parent (position ▸ found)
 
+/-- The upgrade to PQ keeps each builder's debt covered.
+
+It keeps every field that the invariant reads, and the latest bid keeps its builder and value. -/
+theorem BuilderDebtCovered.upgradeToPq {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (holds : BuilderDebtCovered pre (by decide))
+    (computed : upgradeToPq config pre = .ok post) : BuilderDebtCovered post (by decide) := by
+  obtain ⟨slot, header, builders, payments, withdrawals, bid⟩ :=
+    upgradeToPq_builderFields computed
+  have position : parentPaymentPosition post = parentPaymentPosition pre := by
+    simp only [parentPaymentPosition, slotPaymentPosition, getCurrentEpoch, getPreviousEpoch,
+      slot, header]
+    rfl
+  have paymentEq : ∀ p, paymentAt post (by decide) p = paymentAt pre (by decide) p := fun _ => by
+    simp only [paymentAt, payments]
+  have total : ∀ index, pendingBuilderTotal post (by decide) index =
+      pendingBuilderTotal pre (by decide) index := fun _ => by
+    simp only [pendingBuilderTotal, payments, withdrawals]
+  have late : ∀ index, lateBidValue post (by decide) index =
+      lateBidValue pre (by decide) index := fun _ => by
+    simp only [lateBidValue, latePaymentOpen, position, paymentEq, bid]
+    rfl
+  have balance : ∀ index, builderBalance post (by decide) index =
+      builderBalance pre (by decide) index := fun _ => by
+    simp only [builderBalance, builders]
+  have withdrawal : latestBidWithdrawal post (by decide) = latestBidWithdrawal pre (by decide) := by
+    simp only [latestBidWithdrawal, bid]
+    rfl
+  refine ⟨fun index => ?_, fun index builder found exited => ?_, fun p found => ?_,
+    fun k later => ?_⟩
+  · rw [total, late, balance]
+    exact holds.covered index
+  · rw [total, late]
+    rw [builders] at found
+    exact holds.exitedClear index builder found exited
+  · rw [paymentEq, withdrawal]
+    exact holds.parentFresh p (position ▸ found)
+  · rw [paymentEq]
+    exact holds.laterEmpty k fun parent found => later parent (position ▸ found)
+
 /-! ## Blocks -/
 
-/-- The parent payload never shrinks the registry of builders. -/
-private theorem builders_size_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
-    {body : BeaconBlockBody preset fork}
-    (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
-    (state.builders gloas).data.size ≤ (after.builders gloas).data.size := by
-  rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, _, _, _, _, _, _, _, _, _,
-      settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk,
-      exitsOk, -, -, rfl⟩
-  · exact Nat.le_refl _
+/-- The payment and the requests of a full parent up to the builder exits never shrink the
+registry of builders. -/
+private theorem builders_size_parentSteps {requests : ExecutionRequests preset fork}
+    {settled deposited withdrawn consolidated builderDeposited exited : BeaconState preset fork}
+    (settledOk : settleParentPayment state gloas = .ok settled)
+    (depositsOk : requests.deposits.data.toList.foldlM
+      (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited)
+    (withdrawalsOk : requests.withdrawals.data.toList.foldlM
+      (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
+      .ok withdrawn)
+    (consolidationsOk : requests.consolidations.data.toList.foldlM
+      (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
+      .ok consolidated)
+    (buildersOk : (requests.builderDeposits gloas).data.toList.foldlM
+      (processBuilderDepositRequest config checks · gloas ·) consolidated = .ok builderDeposited)
+    (exitsOk : (requests.builderExits gloas).data.toList.foldlM
+      (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited) :
+    (state.builders gloas).data.size ≤ (exited.builders gloas).data.size := by
   have paid := settleParentPayment_builders settledOk
   -- The requests of validators keep the builder fields.
   have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
@@ -112,10 +161,41 @@ private theorem builders_size_processParentExecutionPayload {gloas : .glamsterda
     (fun _ _ _ before ok => Nat.le_trans before (processBuilderExitRequest_buildersGrow ok))
     deposited exitsOk
 
+/-- The parent payload never shrinks the registry of builders. -/
+private theorem builders_size_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
+    {body : BeaconBlockBody preset fork}
+    (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
+    (state.builders gloas).data.size ≤ (after.builders gloas).data.size := by
+  rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
+    ⟨-, -, _, _, _, _, _, _, _, _, _,
+      settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk,
+      exitsOk, -, -, rfl⟩ | ⟨-, pq, applied⟩
+  · exact Nat.le_refl _
+  · have grows := builders_size_parentSteps settledOk depositsOk withdrawalsOk consolidationsOk
+      buildersOk exitsOk
+    exact grows
+  -- From PQ the preregistrations and the voluntary exits keep the builders.
+  obtain ⟨_, _, _, _, _, exited, preregistered, requested, _, settledOk, depositsOk,
+    withdrawalsOk, consolidationsOk, buildersOk, exitsOk, preregisteredOk, requestedOk, -, rfl⟩ :=
+    applyParentExecutionPayload_ok_of_pq pq applied
+  have preregisteredSame : preregistered.builders = exited.builders :=
+    foldlM_ok_rel (fun (s t : BeaconState preset fork) => t.builders = s.builders) (fun _ => rfl)
+      (fun one two => two.trans one) (fun _ _ _ ok => by
+        obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
+        rfl) preregisteredOk
+  have requestedSame : requested.builders = preregistered.builders :=
+    foldlM_ok_rel (fun (s t : BeaconState preset fork) => t.builders = s.builders) (fun _ => rfl)
+      (fun one two => two.trans one) (fun _ _ _ ok =>
+        (writesRegistry_processVoluntaryExitRequest ok).keeps
+          (R := fun s t => t.builders = s.builders) fun _ _ => rfl) requestedOk
+  have grows := builders_size_parentSteps settledOk depositsOk withdrawalsOk consolidationsOk
+    buildersOk exitsOk
+  simpa only [requestedSame, preregisteredSame] using grows
+
 /-- The sync aggregate keeps the builder fields, the slot and the slot of the latest block. -/
-private theorem builderFrame_processSyncAggregate {altair : .altair ≤ fork}
+private theorem builderFrame_processSyncAggregate {during : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
-    (computed : processSyncAggregate config checks state altair aggregate = .ok after) :
+    (computed : processSyncAggregate config checks state during aggregate = .ok after) :
     BuilderFrame state after := by
   obtain ⟨run, rfl⟩ := processSyncAggregate_ok computed
   have folded := run.nextOk
@@ -163,13 +243,20 @@ theorem processBlock_gloas_steps (gloas : .glamsterdam ≤ fork)
       exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
     · rw [kept (Nat.le_of_not_lt before)]
       exact ⟨BuilderFrame.refl _, BlockFrame.refl _⟩
-  have syncedFrame := builderFrame_processSyncAggregate synced
+  -- Before PQ the sync aggregate follows the operations; from PQ nothing does.
+  have tail : BuilderFrame operated after ∧ BlockFrame operated after := by
+    split at synced
+    · exact ⟨builderFrame_processSyncAggregate synced, frame_processSyncAggregate synced⟩
+    · simp only [pure, Except.pure, Except.ok.injEq] at synced
+      subst synced
+      exact ⟨BuilderFrame.refl _, BlockFrame.refl _⟩
+  have syncedFrame := tail.1
   have grows := Nat.le_trans (frame_processWithdrawals withdrawnOk).registryGrows <|
     Nat.le_trans (frame_processExecutionPayloadBid biddedOk).registryGrows <|
     Nat.le_trans (frame_processRandao revealedOk).registryGrows <|
     Nat.le_trans votedFrame.2.registryGrows <|
     Nat.le_trans (frame_processOperations operatedOk).registryGrows
-      (frame_processSyncAggregate synced).registryGrows
+      tail.2.registryGrows
   refine ⟨parented, headed, withdrawn, bidded, voted, operated, _, parentOk, headedOk,
     withdrawnOk, biddedOk, revealedFrame.trans votedFrame.1, operatedOk, syncedFrame, grows, ?_⟩
   rw [← processWithdrawals_builders_size (gloas := gloas) withdrawnOk, syncedFrame.builders,
@@ -405,7 +492,7 @@ theorem BuilderDebtCovered.stateTransitions (positive : preset.PaymentQuorumPosi
 def ForkedBuilderDebtCovered (forked : ForkedBeaconState preset) : Prop :=
   ∀ gloas : .glamsterdam ≤ forked.fork, BuilderDebtCovered forked.state gloas
 
-/-- An upgrade keeps a property of the states from Gloas that the upgrade to Heze keeps.
+/-- An upgrade keeps a property of the states from Gloas that the upgrades to Heze and PQ keep.
 
 The upgrade to Gloas must establish it. -/
 private theorem upgradeNext_fromGloas
@@ -414,6 +501,9 @@ private theorem upgradeNext_fromGloas
       upgradeToGloas config checks pre = .ok post → property _ post (by decide))
     (toHeze : ∀ {pre : BeaconState preset .glamsterdam} {post : BeaconState preset .hegota},
       property _ pre (by decide) → upgradeToHeze config pre = .ok post →
+        property _ post (by decide))
+    (toPq : ∀ {pre : BeaconState preset .hegota} {post : BeaconState preset .pq},
+      property _ pre (by decide) → upgradeToPq config pre = .ok post →
         property _ post (by decide))
     {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
@@ -424,24 +514,28 @@ private theorem upgradeNext_fromGloas
   cases fork <;>
     simp only [Consensus.upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
       throwThe, MonadExceptOf.throw, reduceCtorEq] at computed
-  -- Only the upgrades to Gloas and to Heze reach a fork that has builders.
+  -- Only the upgrades to Gloas, Heze and PQ reach a fork that has builders.
   all_goals first
     | (subst computed; intro gloas; dsimp only at gloas; exact absurd gloas (by decide))
     | (obtain ⟨_, upgraded, rfl⟩ := computed
        first
         | (intro gloas; dsimp only at gloas; exact absurd gloas (by decide))
         | exact fun _ => toGloas upgraded
-        | exact fun _ => toHeze (holds (Nat.le_refl _)) upgraded)
+        | exact fun _ => toHeze (holds (Nat.le_refl _)) upgraded
+        | exact fun _ => toPq (holds (show Fork.glamsterdam ≤ Fork.hegota by decide)) upgraded)
 
 /-- The upgrades due at a slot keep a property of the states from Gloas.
 
-The upgrade to Gloas must establish it, and the upgrade to Heze keep it. -/
+The upgrade to Gloas must establish it, and the upgrades to Heze and to PQ keep it. -/
 theorem processUpgrades_fromGloas
     {property : (fork : Base.Fork) → BeaconState preset fork → .glamsterdam ≤ fork → Prop}
     (toGloas : ∀ {pre : BeaconState preset .fusaka} {post : BeaconState preset .glamsterdam},
       upgradeToGloas config checks pre = .ok post → property _ post (by decide))
     (toHeze : ∀ {pre : BeaconState preset .glamsterdam} {post : BeaconState preset .hegota},
       property _ pre (by decide) → upgradeToHeze config pre = .ok post →
+        property _ post (by decide))
+    (toPq : ∀ {pre : BeaconState preset .hegota} {post : BeaconState preset .pq},
+      property _ pre (by decide) → upgradeToPq config pre = .ok post →
         property _ post (by decide))
     {forked after : ForkedBeaconState preset}
     (holds : ∀ gloas : .glamsterdam ≤ forked.fork, property _ forked.state gloas)
@@ -450,7 +544,7 @@ theorem processUpgrades_fromGloas
   processUpgrades_induction
     (property := fun upgraded => ∀ gloas : .glamsterdam ≤ upgraded.fork,
       property _ upgraded.state gloas)
-    (fun held stepOk => upgradeNext_fromGloas toGloas toHeze held stepOk) holds computed
+    (fun held stepOk => upgradeNext_fromGloas toGloas toHeze toPq held stepOk) holds computed
 
 /-- The upgrades due at a slot keep each builder's debt covered. -/
 theorem ForkedBuilderDebtCovered.processUpgrades {forked after : ForkedBeaconState preset}
@@ -458,8 +552,8 @@ theorem ForkedBuilderDebtCovered.processUpgrades {forked after : ForkedBeaconSta
     (computed : Consensus.processUpgrades config checks forked = .ok after) :
     ForkedBuilderDebtCovered after :=
   processUpgrades_fromGloas (property := fun _ state gloas => BuilderDebtCovered state gloas)
-    builderDebtCovered_upgradeToGloas (fun held upgraded => held.upgradeToHeze upgraded) holds
-    computed
+    builderDebtCovered_upgradeToGloas (fun held upgraded => held.upgradeToHeze upgraded)
+    (fun held upgraded => held.upgradeToPq upgraded) holds computed
 
 /-- With a positive quorum, one slot keeps each builder's debt covered, with its upgrades. -/
 theorem ForkedBuilderDebtCovered.advanceSlotAcross

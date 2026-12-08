@@ -12,6 +12,7 @@ public import EthLib.Consensus.Proofs.Time
 public import EthLib.Consensus.Transition.Block
 public import EthLib.Cryptography.Proofs.Bls.SignaturesCorrect
 import EthLib.Consensus.Proofs.PayloadTimeliness
+import EthLib.Consensus.Proofs.Transition.Block
 
 /-!
 # Proofs: the duties of an honest validator
@@ -73,43 +74,51 @@ theorem isValidSignatureAtEpoch_of_signAtEpoch {α : Type} [SszType α]
     isValidSignatureAtEpoch config .bls state domainType epoch object (Signatures.skToPk key)
       signature = .ok true := by
   obtain ⟨domain, root, domained, rooted, verifies⟩ := signAtEpoch_verifies signed
-  unfold isValidSignatureAtEpoch
+  unfold isValidSignatureAtEpoch signingRootAtEpoch
   simp only [domained, rooted, bind, Except.bind, Except.mapError, pure, Except.pure]
   exact congrArg Except.ok verifies
 
-/-- A block signed by its proposer passes the check of the block's signature.
+/-- Before PQ, a block signed by its proposer passes the check of the block's BLS signature.
 
-The block must be for a slot of the current epoch, and the proposer must have the public key. -/
+The block must be for a slot of the current epoch, and the proposer must have the public key.
+
+From PQ the block carries a leanXMSS signature instead, which this BLS construction does not make.
+-/
 theorem verifyBlockSignature_of_getBlockSignature {config : Config}
     {state : BeaconState preset fork} {signed : SignedBeaconBlock preset fork}
-    {key : Signatures.SecretKey} {proposer : Validator}
+    {key : Signatures.SecretKey} {proposer : Validator} (before : fork < .pq)
     (registered : getValidator state signed.message.proposerIndex = .ok proposer)
     (owned : proposer.pubkey = Signatures.skToPk key)
     (current : computeEpochAtSlot preset signed.message.slot = getCurrentEpoch state)
-    (signedBy : getBlockSignature config state signed.message key = .ok signed.signature) :
+    (signedBy :
+      getBlockSignature config state signed.message key = .ok (signed.signature before)) :
     verifyBlockSignature config .bls state signed = .ok true := by
   unfold getBlockSignature at signedBy
   rw [current] at signedBy
   obtain ⟨domain, root, domained, rooted, verifies⟩ := signAtEpoch_verifies signedBy
+  have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
   unfold verifyBlockSignature
   -- The domain of the current epoch is the default domain of the state.
   have domainDefault : getDomain config state DOMAIN_BEACON_PROPOSER = .ok domain := domained
   simp only [liftAccessor, liftSsz, registered, domainDefault, rooted, Except.mapError, bind,
-    Except.bind, pure, Except.pure, owned, SignatureChecks.bls, verifies]
+    Except.bind, pure, Except.pure, owned, SignatureChecks.bls, verifies, notPq, ↓reduceDIte]
 
-/-- The RANDAO reveal of the proposer passes the RANDAO check of its block.
+/-- Before PQ, the BLS RANDAO reveal of the proposer passes the RANDAO check of its block.
 
 The block must be for a slot of the current epoch, and the proposer must have the public key.
 
-The processing of the reveal may still fail for another reason, never for an invalid reveal. -/
+The processing of the reveal may still fail for another reason, never for an invalid reveal.
+
+From PQ the reveal is a VRF reveal instead, which this BLS construction does not make. -/
 theorem processRandao_ne_invalidRandaoReveal {config : Config}
     {state : BeaconState preset fork} {block : BeaconBlock preset fork}
     {key : Signatures.SecretKey} {proposerIndex : ValidatorIndex} {proposer : Validator}
+    (before : fork < .pq)
     (proposes : getBeaconProposerIndex state = .ok proposerIndex)
     (registered : getValidator state proposerIndex = .ok proposer)
     (owned : proposer.pubkey = Signatures.skToPk key)
     (current : computeEpochAtSlot preset block.slot = getCurrentEpoch state)
-    (signedBy : getEpochSignature config state block key = .ok block.body.randaoReveal) :
+    (signedBy : getEpochSignature config state block key = .ok (block.body.randaoReveal before)) :
     ∀ index epoch,
       processRandao config .bls state block.body ≠ .error (.invalidRandaoReveal index epoch) := by
   intro index epoch
@@ -118,7 +127,8 @@ theorem processRandao_ne_invalidRandaoReveal {config : Config}
   obtain ⟨domain, root, domained, rooted, verifies⟩ := signAtEpoch_verifies signedBy
   have domainDefault : getDomain config state DOMAIN_RANDAO = .ok domain := domained
   unfold processRandao
-  simp only [liftAccessor, liftSsz, proposes, registered, domainDefault, rooted, Except.mapError,
+  simp only [randaoRevealValid_of_lt_pq before, liftAccessor, liftSsz, proposes, registered,
+    domainDefault, rooted, Except.mapError,
     bind, Except.bind, pure, Except.pure, owned, SignatureChecks.bls, verifies, ensure,
     ↓reduceIte]
   -- What is left reads and writes the mix of the epoch, whose errors are accessor errors.
@@ -688,7 +698,8 @@ The next period must not overflow, and the validator must exist.
 
 The answer says whether its key is in the current committee, or in the next one. -/
 theorem isAssignedToSyncCommittee_ok_iff {state : BeaconState preset fork}
-    {altair : .altair ≤ fork} {epoch : Epoch} {validatorIndex : ValidatorIndex} {b : Bool} :
+    {altair : .altair ≤ fork ∧ fork < .pq} {epoch : Epoch} {validatorIndex : ValidatorIndex}
+    {b : Bool} :
     isAssignedToSyncCommittee state altair epoch validatorIndex = .ok b ↔
       (computeSyncCommitteePeriod preset (getCurrentEpoch state)).toNat + 1 < 2 ^ 64 ∧
       ∃ validator, getValidator state validatorIndex = .ok validator ∧
@@ -748,7 +759,7 @@ theorem isAssignedToSyncCommittee_ok_iff {state : BeaconState preset fork}
 
 The next period must not overflow. -/
 theorem isAssignedToSyncCommittee_eq_error_of_ne {state : BeaconState preset fork}
-    {altair : .altair ≤ fork} {epoch : Epoch} {validatorIndex : ValidatorIndex}
+    {altair : .altair ≤ fork ∧ fork < .pq} {epoch : Epoch} {validatorIndex : ValidatorIndex}
     (fits : (computeSyncCommitteePeriod preset (getCurrentEpoch state)).toNat + 1 < 2 ^ 64)
     (notCurrent : computeSyncCommitteePeriod preset epoch ≠
       computeSyncCommitteePeriod preset (getCurrentEpoch state))
@@ -937,7 +948,7 @@ theorem not_mem_of_getPtcAssignment_none {config : Config} {state : BeaconState 
     (positive : preset.SLOTS_PER_EPOCH ≠ 0)
     (h : getPtcAssignment config state gloas epoch validatorIndex = .ok none) {slot : Slot}
     (slotEpoch : computeEpochAtSlot preset slot = epoch)
-    {committee : PayloadTimelinessCommittee preset}
+    {committee : PayloadTimelinessCommittee preset fork}
     (computed : getPtc config state gloas slot = .ok committee) :
     validatorIndex ∉ committee.toList := by
   unfold getPtcAssignment at h

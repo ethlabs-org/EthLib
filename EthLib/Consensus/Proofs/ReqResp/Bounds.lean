@@ -79,9 +79,9 @@ theorem _root_.EthLib.Consensus.BoundsError.code_gt (e : BoundsError) : 300 < e.
 /-- A digest whose first epoch is below the far future one names the fork of that epoch. -/
 theorem forkOfScheduledDigest_of_found {genesisValidatorsRoot : Root} {digest : ForkDigest}
     {start : Epoch} (found : forkOfDigest config genesisValidatorsRoot digest = some start)
-    (scheduled : start ≠ FAR_FUTURE_EPOCH) :
+    (scheduled : start ≠ FAR_FUTURE_EPOCH) (supported : ¬ .pq ≤ config.forkAtEpoch start) :
     forkOfScheduledDigest config genesisValidatorsRoot digest = .ok (config.forkAtEpoch start) := by
-  simp [forkOfScheduledDigest, found, scheduled, pure, Except.pure]
+  simp [forkOfScheduledDigest, found, scheduled, supported, pure, Except.pure]
 
 /-- A digest that only the far future epoch has is refused, with the digest. -/
 theorem forkOfScheduledDigest_unscheduled {genesisValidatorsRoot : Root} {digest : ForkDigest}
@@ -108,8 +108,10 @@ theorem forkOfScheduledDigest_eq_ok {genesisValidatorsRoot : Root} {digest : For
     by_cases far : start = FAR_FUTURE_EPOCH
     · rw [far] at hf
       simp [forkOfScheduledDigest_unscheduled hf] at h
-    · rw [forkOfScheduledDigest_of_found hf far, Except.ok.injEq] at h
-      exact ⟨start, rfl, far, h⟩
+    · by_cases pq : .pq ≤ config.forkAtEpoch start
+      · simp [forkOfScheduledDigest, hf, far, pq, throw, throwThe, MonadExceptOf.throw] at h
+      · rw [forkOfScheduledDigest_of_found hf far pq, Except.ok.injEq] at h
+        exact ⟨start, rfl, far, h⟩
 
 /-- On a chain whose digests identify their forks, the digest of an epoch names its fork.
 
@@ -117,12 +119,13 @@ The epoch is not the far future one, which no slot has. -/
 theorem forkOfScheduledDigest_computed {genesisValidatorsRoot : Root} {epoch : Epoch}
     {digest : ForkDigest} (identify : digestsIdentify config genesisValidatorsRoot = true)
     (computed : computeForkDigest config genesisValidatorsRoot epoch = .ok digest)
-    (scheduled : epoch ≠ FAR_FUTURE_EPOCH) :
+    (scheduled : epoch ≠ FAR_FUTURE_EPOCH) (supported : ¬ .pq ≤ config.forkAtEpoch epoch) :
     forkOfScheduledDigest config genesisValidatorsRoot digest = .ok (config.forkAtEpoch epoch) := by
   obtain ⟨start, found⟩ := Option.isSome_iff_exists.mp (forkOfDigest_isSome computed)
   have recovers := forkOfDigest_recovers identify computed
   rw [found, Option.map_some, Option.some.injEq] at recovers
-  rw [forkOfScheduledDigest_of_found found (forkOfDigest_ne_farFuture computed scheduled found),
+  rw [forkOfScheduledDigest_of_found found (forkOfDigest_ne_farFuture computed scheduled found)
+    (recovers.symm ▸ supported),
     recovers]
 
 /-- On a chain whose digests identify their forks, the fork of an epoch's digest is its fork. -/

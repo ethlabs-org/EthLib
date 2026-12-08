@@ -393,13 +393,19 @@ private theorem aggregateAttestation_ge {state : BeaconState preset fork}
     (electra : .pectra ≤ fork)
     (built : aggregateAttestation state optimistic attestations singles dataRoot slot
       committeeIndex = .ok aggregate) :
-    ∃ first, singles.find? (singleMatchesRequest · dataRoot slot committeeIndex) = some first ∧
-      isNodeExecutionOptimistic optimistic (attestationNode fork first.data) = false ∧
-      constructAggregateOfSingleAttestations state first.data committeeIndex singles =
-        .ok aggregate := by
+    -- At PQ the answer refuses, so a built aggregate is from before PQ.
+    ∃ before : fork < .pq,
+      ∃ first, singles.find? (singleMatchesRequest · dataRoot slot committeeIndex) = some first ∧
+        isNodeExecutionOptimistic optimistic (attestationNode fork first.data) = false ∧
+        constructAggregateOfSingleAttestations state before first.data committeeIndex singles =
+          .ok aggregate := by
   unfold aggregateAttestation at built
   have notBefore : ¬ fork < .pectra := fun h => Nat.not_le_of_lt h electra
   simp only [notBefore, ↓reduceDIte] at built
+  by_cases pq : .pq ≤ fork
+  · simp [pq] at built
+  simp only [pq, ↓reduceDIte] at built
+  refine ⟨Nat.lt_of_not_le pq, ?_⟩
   cases found : singles.find? (singleMatchesRequest · dataRoot slot committeeIndex) with
   | none => simp [found] at built
   | some first =>
@@ -426,7 +432,7 @@ theorem aggregateAttestation_matching {state : BeaconState preset fork}
     simp only [matchesRequest, Bool.and_eq_true, beq_iff_eq] at matched
     rw [sameData, attestationNode_of_lt_gloas (Nat.lt_trans before (by decide))]
     exact ⟨matched.1.1, matched.1.2, verified⟩
-  · obtain ⟨first, found, verified, made⟩ :=
+  · obtain ⟨_, first, found, verified, made⟩ :=
       aggregateAttestation_ge (Nat.not_lt.mp before) built
     have matched := List.find?_some found
     obtain ⟨_, _, _, _, _, sameData, _, _⟩ :=
@@ -462,12 +468,14 @@ theorem aggregateAttestation_construct_of_electra {state : BeaconState preset fo
     (electra : .pectra ≤ fork)
     (built : aggregateAttestation state optimistic attestations singles dataRoot slot
       committeeIndex = .ok aggregate) :
-    constructAggregateOfSingleAttestations state aggregate.data committeeIndex singles =
-      .ok aggregate := by
-  obtain ⟨first, _, _, made⟩ := aggregateAttestation_ge electra built
+    -- At PQ the answer refuses, so a built aggregate is from before PQ.
+    ∃ before : fork < .pq,
+      constructAggregateOfSingleAttestations state before aggregate.data committeeIndex singles =
+        .ok aggregate := by
+  obtain ⟨before, first, _, _, made⟩ := aggregateAttestation_ge electra built
   obtain ⟨_, _, _, _, _, sameData, _, _⟩ := constructAggregateOfSingleAttestations_spec made
   rw [sameData]
-  exact made
+  exact ⟨before, made⟩
 
 /-- Before Electra, an aggregate sets a bit exactly when an attestation with its data sets it.
 
@@ -509,7 +517,7 @@ theorem aggregateAttestation_attesters_of_electra {state : BeaconState preset fo
         ∃ single ∈ singles, single.data = aggregate.data ∧
           single.committeeIndex = committeeIndex ∧ single.attesterIndex = validatorIndex := by
   exact mem_getAttestingIndices_constructAggregateOfSingleAttestations electra
-    (aggregateAttestation_construct_of_electra electra built)
+    (aggregateAttestation_construct_of_electra electra built).2
 
 /-- From Electra, the committee bits of an aggregate mark the requested committee alone. -/
 theorem aggregateAttestation_committeeBits_of_electra {state : BeaconState preset fork}
@@ -521,7 +529,7 @@ theorem aggregateAttestation_committeeBits_of_electra {state : BeaconState prese
       committeeIndex = .ok aggregate) :
     getCommitteeIndices (aggregate.committeeBits electra) = [committeeIndex] :=
   getCommitteeIndices_constructAggregateOfSingleAttestations electra
-    (aggregateAttestation_construct_of_electra electra built)
+    (aggregateAttestation_construct_of_electra electra built).2
 
 /-- Before Electra, an aggregate of distinct honest attesters passes its indexed check.
 
@@ -572,7 +580,7 @@ theorem aggregateAttestation_valid_of_electra {config : Config}
     ∃ indexed, getIndexedAttestation state aggregate = .ok indexed ∧
       isValidIndexedAttestation config .bls state indexed = .ok true := by
   exact isValidIndexedAttestation_constructAggregateOfSingleAttestations electra honest distinct
-    registered sum bounded (aggregateAttestation_construct_of_electra electra built)
+    registered sum bounded (aggregateAttestation_construct_of_electra electra built).2
 
 /-- Before Electra, the construction of an aggregate never fails for an index out of range. -/
 private theorem constructAggregate_ne_indexOutOfRange {state : BeaconState preset fork}
@@ -599,9 +607,10 @@ private theorem constructAggregate_ne_indexOutOfRange {state : BeaconState prese
 
 That case is a committee index not below the most committees a slot can have. -/
 private theorem constructAggregateOfSingleAttestations_indexOutOfRange_iff
-    {state : BeaconState preset fork} {data : AttestationData} {committeeIndex : CommitteeIndex}
-    {singles : List SingleAttestation} :
-    (∃ index limit, constructAggregateOfSingleAttestations state data committeeIndex singles =
+    {state : BeaconState preset fork} {before : fork < .pq} {data : AttestationData}
+    {committeeIndex : CommitteeIndex} {singles : List SingleAttestation} :
+    (∃ index limit, constructAggregateOfSingleAttestations state before data committeeIndex
+      singles =
       .error (.indexOutOfRange index limit)) ↔
       preset.MAX_COMMITTEES_PER_SLOT ≤ committeeIndex := by
   unfold constructAggregateOfSingleAttestations
@@ -667,9 +676,12 @@ theorem aggregateAttestation_error_iff_of_electra {state : BeaconState preset fo
     (notInternal : code ≠ 500) :
     (∃ error, aggregateAttestation state optimistic attestations singles dataRoot slot
       committeeIndex = .error error ∧ error.code = code) ↔
-      -- Code 404 when no single attestation matches the data root, slot and committee.
-      code = 404 ∧ (¬∃ single ∈ singles, hasRoot single.data dataRoot = true ∧
+      -- Code 404 from PQ, where XMSS signatures do not aggregate.
+      --
+      -- Before PQ, code 404 when no single attestation matches the root, slot and committee.
+      code = 404 ∧ (.pq ≤ fork ∨ ¬∃ single ∈ singles, hasRoot single.data dataRoot = true ∧
         single.data.slot = slot ∧ single.committeeIndex = committeeIndex) ∨
+      fork < .pq ∧
       ∃ first, singles.find? (singleMatchesRequest · dataRoot slot committeeIndex) = some first ∧
         -- Code 503 when the node that the first match votes for is optimistic.
         (isNodeExecutionOptimistic optimistic (attestationNode fork first.data) = true ∧
@@ -685,6 +697,11 @@ theorem aggregateAttestation_error_iff_of_electra {state : BeaconState preset fo
   unfold aggregateAttestation
   have notBefore : ¬ fork < .pectra := fun h => Nat.not_le_of_lt h electra
   simp only [notBefore, ↓reduceDIte]
+  by_cases pq : .pq ≤ fork
+  · have notLt : ¬ fork < .pq := Nat.not_lt.mpr pq
+    simp [pq, notLt, noMatch, @eq_comm _ 404 code]
+  have lt : fork < .pq := Nat.lt_of_not_le pq
+  simp only [pq, lt, ↓reduceDIte, false_or, true_and]
   have unmatched : (¬∃ single ∈ singles, hasRoot single.data dataRoot = true ∧
       single.data.slot = slot ∧ single.committeeIndex = committeeIndex) ↔
       singles.find? (singleMatchesRequest · dataRoot slot committeeIndex) = none := by
@@ -735,25 +752,33 @@ theorem aggregateAttestation_internal_iff_of_electra {state : BeaconState preset
     {committeeIndex : CommitteeIndex} (electra : .pectra ≤ fork) :
     (∃ error, aggregateAttestation state optimistic attestations singles dataRoot slot
       committeeIndex = .error error ∧ error.code = 500) ↔
+      -- At PQ the answer refuses with code 404 only.
+      ∃ before : fork < .pq,
       ∃ first, singles.find? (singleMatchesRequest · dataRoot slot committeeIndex) = some first ∧
         isNodeExecutionOptimistic optimistic (attestationNode fork first.data) = false ∧
         -- It also needs a committee index below the most committees a slot can have.
         committeeIndex < preset.MAX_COMMITTEES_PER_SLOT ∧
-        ∃ fault, constructAggregateOfSingleAttestations state first.data committeeIndex singles =
-          .error fault := by
+        ∃ fault, constructAggregateOfSingleAttestations state before first.data committeeIndex
+          singles = .error fault := by
   unfold aggregateAttestation
   have notBefore : ¬ fork < .pectra := fun h => Nat.not_le_of_lt h electra
   simp only [notBefore, ↓reduceDIte]
+  by_cases pq : .pq ≤ fork
+  · have notLt : ¬ fork < .pq := Nat.not_lt.mpr pq
+    simp [pq, notLt, noMatch]
+  have lt : fork < .pq := Nat.lt_of_not_le pq
+  simp only [pq, ↓reduceDIte]
+  refine Iff.trans ?_ ⟨fun found => ⟨lt, found⟩, fun ⟨_, found⟩ => found⟩
   cases singles.find? (singleMatchesRequest · dataRoot slot committeeIndex) with
   | none => simp [noMatch]
   | some first =>
     have outside := constructAggregateOfSingleAttestations_indexOutOfRange_iff (state := state)
-      (data := first.data) (committeeIndex := committeeIndex) (singles := singles)
-    have inRangeFault : (∃ fault, constructAggregateOfSingleAttestations state first.data
+      (before := lt) (data := first.data) (committeeIndex := committeeIndex) (singles := singles)
+    have inRangeFault : (∃ fault, constructAggregateOfSingleAttestations state lt first.data
         committeeIndex singles = .error fault ∧
           ∀ index limit, fault ≠ .indexOutOfRange index limit) ↔
         committeeIndex < preset.MAX_COMMITTEES_PER_SLOT ∧
-          ∃ fault, constructAggregateOfSingleAttestations state first.data committeeIndex
+          ∃ fault, constructAggregateOfSingleAttestations state lt first.data committeeIndex
             singles = .error fault := by
       constructor
       · rintro ⟨fault, failed, inRange⟩
@@ -812,10 +837,12 @@ theorem aggregateAttestation_internal_iff_faults_of_lt_electra {state : BeaconSt
                 attestation.aggregationBits.bits.size ≠ committee.size) ∨
               -- The signature of such an attestation does not decode.
               (∃ attestation ∈ attestations.filter (·.data = first.data),
-                ∃ error, G2.uncompress attestation.signature = .error error) ∨
+                ∃ error, G2.uncompress (attestation.signature.bls
+                  (Nat.lt_trans before (by decide))) = .error error) ∨
               -- Their signatures aggregate to the point at infinity.
               Signatures.aggregate ((attestations.filter (·.data = first.data)).map
-                (·.signature)).toArray = .ok Signatures.G2_POINT_AT_INFINITY)) := by
+                (·.signature.bls (Nat.lt_trans before (by decide)))).toArray =
+                  .ok Signatures.G2_POINT_AT_INFINITY)) := by
   rw [aggregateAttestation_internal_iff_of_lt_electra before]
   refine exists_congr fun first => and_congr_right fun found => and_congr_right fun _ => ?_
   -- The first match has the requested slot and index.
@@ -842,6 +869,8 @@ theorem aggregateAttestation_internal_iff_faults_of_electra {state : BeaconState
     {committeeIndex : CommitteeIndex} (electra : .pectra ≤ fork) :
     (∃ error, aggregateAttestation state optimistic attestations singles dataRoot slot
       committeeIndex = .error error ∧ error.code = 500) ↔
+      -- At PQ the answer refuses with code 404 only.
+      fork < .pq ∧
       ∃ first, singles.find? (singleMatchesRequest · dataRoot slot committeeIndex) = some first ∧
         isNodeExecutionOptimistic optimistic (attestationNode fork first.data) = false ∧
         -- It also needs a committee index below the most committees a slot can have.
@@ -863,9 +892,9 @@ theorem aggregateAttestation_internal_iff_faults_of_electra {state : BeaconState
               Signatures.aggregate ((singles.filter (fun single =>
                 single.data = first.data ∧ single.committeeIndex = committeeIndex)).map
                   (·.signature)).toArray = .ok Signatures.G2_POINT_AT_INFINITY)) := by
-  rw [aggregateAttestation_internal_iff_of_electra electra]
-  refine exists_congr fun first => and_congr_right fun found => and_congr_right fun _ =>
-    and_congr_right fun inside => ?_
+  rw [aggregateAttestation_internal_iff_of_electra electra, ← exists_prop]
+  refine exists_congr fun _ => exists_congr fun first => and_congr_right fun found =>
+    and_congr_right fun _ => and_congr_right fun inside => ?_
   -- The first match has the requested slot.
   have matched := List.find?_some found
   simp only [singleMatchesRequest, Bool.and_eq_true, beq_iff_eq] at matched

@@ -245,8 +245,8 @@ theorem BeaconBlockBody.sized_of_lt [LawfulSszType (BeaconBlockBody preset fork)
     decide
   have requests : (SszType.desc (ExecutionRequests preset fork)).countsBounded = true := by
     unfold SszType.desc ExecutionRequests.instSszType SszType.forkContainer
-    simp [gloas, heze, noPq, SszType.container, SszFields.descs, Desc.countsBounded, Desc.allCountsBounded,
-      forkList, bound]
+    simp [gloas, heze, noPq, SszType.container, SszFields.descs, Desc.countsBounded,
+      Desc.allCountsBounded, forkList, bound]
     decide
   have payload := ExecutionPayload.countsBounded_of_lt (preset := preset) before
   unfold SszType.desc BeaconBlockBody.instSszType SszType.forkContainer

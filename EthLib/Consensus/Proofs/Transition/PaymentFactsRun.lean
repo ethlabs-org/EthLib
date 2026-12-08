@@ -33,13 +33,20 @@ private theorem upgradeNext_builders_size {pre : ForkedBeaconState preset}
     (post.val.state.builders late).data.size = (pre.state.builders early).data.size := by
   obtain ⟨fork, state⟩ := pre
   cases fork
-  -- Only Heze follows Gloas, and its upgrade carries the builders.
+  -- Heze follows Gloas, and its upgrade carries the builders.
   case glamsterdam =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     rfl
+  -- PQ follows Heze, and its upgrade carries the builders too.
   case hegota =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    dsimp only
+    rw [(upgradeToPq_builderFields upgraded).2.2.1]
+  -- PQ has no next fork, so its upgrade fails.
+  case pq =>
     simp only [upgradeNext] at computed
     cases computed
   all_goals
@@ -87,7 +94,8 @@ theorem ForkedPaymentFacts.processUpgrades {forked after : ForkedBeaconState pre
     (computed : Consensus.processUpgrades config checks forked = .ok after) :
     ForkedPaymentFacts after :=
   processUpgrades_fromGloas (property := fun _ state gloas => PaymentFacts state gloas)
-    paymentFacts_upgradeToGloas (fun held upgraded => held.upgradeToHeze upgraded) holds computed
+    paymentFacts_upgradeToGloas (fun held upgraded => held.upgradeToHeze upgraded)
+    (fun held upgraded => held.upgradeToPq upgraded) holds computed
 
 /-- With a positive quorum, one slot keeps the facts on the payments, with its upgrades. -/
 theorem ForkedPaymentFacts.advanceSlotAcross (positive : preset.PaymentQuorumPositive)

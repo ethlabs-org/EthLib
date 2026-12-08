@@ -5437,6 +5437,7 @@ From Fulu that count is zero, as `expectedDepositCount_of_fusaka` shows, so the 
 So `stateTransition_of_computeNewStateRoot` shows that a block that carries the new state root passes the full transition, checks included, and that the state after it has that root.
 It assumes a signature that passes the block signature check.
 `computeOnChainAggregate_spec` shows that the on-chain aggregate joins the network aggregates sorted by their first committee, and `committeeBits_computeOnChainAggregate` that its committee bits mark exactly those committees.
+The on-chain aggregate joins BLS signatures, so these theorems hold from Electra up to PQ; from PQ the proposer collects single attestations with `computeBlockAttestations` instead.
 Its signature is never the point at infinity: at that point there is no aggregate, and the proposer includes none.
 `computeOnChainAggregate_eq_ok_none` shows that there is no aggregate only when the signatures, in that order, aggregate to that point.
 `getExecutionRequests_eq_ok_iff` shows that the requests read from a list are exactly the requests that give that list.
@@ -6167,6 +6168,7 @@ That attestation is built by the functions of the honest validator: each honest 
 From Electra the aggregate names its one committee in its committee bits.
 The aggregate assumes that the votes of the honest members reach the aggregator in time.
 `honestAttestation_exists_ok` shows that it is built when the committee has an honest member and fits the bits of an attestation.
+It is built only before PQ (`lt_pq_of_honestAttestation`): XMSS signatures do not aggregate, and from PQ an honest proposer collects single attestations with `computeBlockAttestations` instead.
 It also assumes that the signatures of the honest members on the data do not aggregate to the point at infinity, where the aggregator broadcasts nothing.
 With the BLS checks, the signature verifies when the secret keys of the honest members do not sum to zero, and the block accepts the attestation from Altair.
 Each honest member of the committee then holds the timely target flag, under the same condition on the target root.
@@ -6176,6 +6178,7 @@ If the secret keys summed to zero, the aggregate key would be the point at infin
 From Electra a block holds at most 8 attestations on mainnet, so it carries one attestation over several committees, as EIP-7549 allows.
 The honest aggregate of a slot joins the honest attestation of each committee of the slot that has an honest member, as an honest proposer joins network aggregates.
 `honestSlotAggregate_exists_ok` shows that it is built when the committees of the slot have values and one of them has an honest member.
+It is built only before PQ (`lt_pq_of_honestSlotAggregate`), and its signature is read as the BLS aggregate.
 It assumes that the signatures of the honest members of each committee, and those of all the honest members of the slot, do not aggregate to the point at infinity.
 `aggregate_of_groups_ne_infinity` shows that the joined signature is then not that point either, since it is the aggregate of all those signatures.
 The preset must allow a committee in a slot, and before Gloas the committees of the slot must fit the bits of an attestation together.
@@ -8176,6 +8179,8 @@ The answers that hand a validator its data are in `Consensus/BeaconApi/Validator
 `producePayloadAttestationData_block` shows that the payload attestation data names the block of its slot on the chain of the head, with the two flags given.
 `aggregateAttestation_matching` shows that an aggregate has the requested data root and slot, and that its block is not optimistic.
 `aggregateAttestation_construct_of_lt_electra` and `aggregateAttestation_construct_of_electra` show that an aggregate is the honest aggregate of the guide, over the messages with its data.
+These aggregate contracts hold before PQ only: the constructions join BLS signatures, and an aggregate from Electra comes with a witness that the fork is before PQ.
+From PQ the aggregate answer always refuses with code 404, because XMSS signatures do not aggregate.
 `aggregateAttestation_bits_of_lt_electra` shows that before Electra a bit of an aggregate is set exactly when that bit of an attestation with its data is.
 `aggregateAttestation_attesters_of_electra` shows that from Electra the attesters of an aggregate are those of the single attestations with its data and committee.
 `aggregateAttestation_committeeBits_of_electra` shows that from Electra its committee bits mark the requested committee alone.
@@ -8185,6 +8190,7 @@ The answers that hand a validator its data are in `Consensus/BeaconApi/Validator
 It refuses with code 404 exactly when no attestation has the requested data root, slot and committee index.
 It refuses with code 503 exactly when the block of the first match is optimistic, and never with code 400.
 `aggregateAttestation_error_iff_of_electra` states the same from Electra, for the single attestations.
+From PQ it gives code 404 alone, and codes 503 and 400 need a fork before PQ.
 From Electra it also refuses with code 400 exactly when the block of the first match is verified and the index is out of range.
 That is, the committee index is not below `MAX_COMMITTEES_PER_SLOT`.
 A lower index never gives code 400, even when the epoch has fewer committees.
@@ -8215,6 +8221,7 @@ It checks the codes of the aggregate before Electra only, so only the theorems s
 `aggregateAttestation_internal_iff_of_lt_electra` and `aggregateAttestation_internal_iff_of_electra` state when the aggregate answer refuses with code 500.
 It refuses so exactly when the block of the first match is verified and the construction of the aggregate fails.
 From Electra that refusal also needs a committee index below `MAX_COMMITTEES_PER_SLOT`, since an index not below it gets code 400 by `aggregateAttestation_error_iff_of_electra`.
+It also needs a fork before PQ, since from PQ the answer refuses with code 404 alone.
 `exists_constructAggregate_eq_error_iff` (`Consensus/Proofs/HonestAggregation.lean`) states when the construction fails before Electra.
 The construction fails exactly when the committee has no value, an attestation with the data has bits of another size, or their aggregate signature fails or is the point at infinity.
 `exists_constructAggregateOfSingleAttestations_eq_error_iff` states it for single attestations, with the faults of the committee and the signatures.
@@ -8234,7 +8241,7 @@ The theorem gives code 500 exactly when the block of the first match is verified
 The committee has no value, or an attestation with the data of that match has bits of another size.
 The third is that the signature of such an attestation does not decode.
 The fourth is that their signatures aggregate to the point at infinity, so that there is no aggregate to serve.
-`aggregateAttestation_internal_iff_faults_of_electra` gives the same from Electra with five faults, for an index below `MAX_COMMITTEES_PER_SLOT`.
+`aggregateAttestation_internal_iff_faults_of_electra` gives the same from Electra with five faults, for an index below `MAX_COMMITTEES_PER_SLOT` and a fork before PQ.
 It combines the same lemma with `aggregateAttestation_internal_iff_of_electra`, `exists_constructAggregateOfSingleAttestations_eq_error_iff` and `mem_filter_data_committee_of_find?_singleMatchesRequest`.
 The committee has no value, an attester is outside it, or before Gloas it is above the limit of an attestation.
 The fourth is that a single attestation of the committee with the data of the first match has a signature that does not decode.

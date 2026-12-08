@@ -2,6 +2,8 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoad
 import EthLib.Consensus.Proofs.Transition.EffectiveKept
+import EthLib.Consensus.Proofs.Transition.PqDeposits
+import EthLib.Consensus.Proofs.Transition.PqRegistrations
 
 /-!
 # Proofs: a block raises the validators plus the pending deposits by a bounded amount
@@ -101,7 +103,7 @@ private theorem loadKept_slashValidator {slashedIndex : ValidatorIndex}
   exact LoadKept.of_validators
 
 /-- A proposer slashing keeps the count. -/
-theorem loadKept_processProposerSlashing {slashing : ProposerSlashing}
+theorem loadKept_processProposerSlashing {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks state slashing = .ok after) :
     LoadKept state after := by
   have slashed := slashValidator_of_processProposerSlashing computed
@@ -181,10 +183,27 @@ theorem loadKept_processWithdrawalRequest {electra : .pectra ≤ fork}
     (computed : processWithdrawalRequest config state electra request = .ok after) :
     LoadKept state after := by
   refine ⟨(sameSizes_processWithdrawalRequest computed).1, ?_⟩
-  rcases withdrawalRequest_cases computed with rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
+  rcases withdrawalRequest_cases computed with rfl | ⟨-, _, -, reserve⟩ | ⟨_, _, _, exited⟩ |
+    ⟨_, _, _, _, withdrawn⟩
   · rfl
+  · -- From PQ a reserve exit writes one validator only.
+    obtain ⟨_, _, _, _, set⟩ := PqDeposits.initiateReserveExit_success reserve
+    exact (loadKept_setValidator set).2
   · exact (loadKeptLaws.initiateValidatorExit exited).2
   · exact (loadKept_requestPartialWithdrawal withdrawn).2
+
+/-- From PQ, an exit request keeps the count.
+
+It keeps the state, exits a reserve validator, or starts an exit. -/
+private theorem loadKept_processVoluntaryExitRequest {pq : .pq ≤ fork}
+    {request : VoluntaryExitRequest}
+    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
+    LoadKept state after := by
+  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, reserve⟩ | ⟨_, exited⟩
+  · exact LoadKept.refl _
+  · obtain ⟨_, _, _, _, set⟩ := PqDeposits.initiateReserveExit_success reserve
+    exact loadKept_setValidator set
+  · exact loadKeptLaws.initiateValidatorExit exited
 
 /-- A consolidation of two validators keeps the count. -/
 theorem loadKept_queueConsolidation {electra : .pectra ≤ fork}
@@ -320,9 +339,12 @@ private theorem processDepositRequest_registryLoad_le {electra : .pectra ≤ for
     {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) :
     registryLoad after ≤ registryLoad state + 1 := by
-  obtain ⟨pushed, validators, -, -⟩ := processDepositRequest_ok computed
-  simp only [registryLoad, electra, ↓reduceDIte, pushed, validators, Array.size_push]
-  omega
+  -- From PQ a request can consume a preregistration, or leave the state when it does not match.
+  have validators := (processDepositRequest_registry_balances computed).1
+  rcases processDepositRequest_unchanged_or_push computed with rfl | pushed
+  · omega
+  · simp only [registryLoad, electra, ↓reduceDIte, pushed, validators, Array.size_push]
+    omega
 
 /-- Queueing the excess balance of a validator raises the count by at most one. -/
 private theorem queueExcessActiveBalance_registryLoad_le {electra : .pectra ≤ fork}
@@ -393,33 +415,66 @@ private theorem processParentExecutionPayload_registryLoad_le {gloas : .glamster
     registryLoad after ≤ registryLoad state +
       ((body.parentExecutionRequests gloas).deposits.data.size +
         (body.parentExecutionRequests gloas).consolidations.data.size) := by
+  -- The requests from the payment of the builder to the builder exits, common to both forms.
+  have common {settled deposited withdrawn consolidated builderDeposited exited :
+      BeaconState preset fork}
+      (settledOk : settleParentPayment state gloas = .ok settled)
+      (depositsOk : (body.parentExecutionRequests gloas).deposits.data.toList.foldlM
+        (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited)
+      (withdrawalsOk : (body.parentExecutionRequests gloas).withdrawals.data.toList.foldlM
+        (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
+        .ok withdrawn)
+      (consolidationsOk : (body.parentExecutionRequests gloas).consolidations.data.toList.foldlM
+        (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
+        .ok consolidated)
+      (buildersOk : ((body.parentExecutionRequests gloas).builderDeposits gloas).data.toList.foldlM
+        (processBuilderDepositRequest config checks · gloas ·) consolidated = .ok builderDeposited)
+      (exitsOk : ((body.parentExecutionRequests gloas).builderExits gloas).data.toList.foldlM
+        (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited) :
+      registryLoad exited ≤ registryLoad state +
+        ((body.parentExecutionRequests gloas).deposits.data.size +
+          (body.parentExecutionRequests gloas).consolidations.data.size) := by
+    have zero : LoadKept state settled := by
+      rw [settleParentPayment_eq settledOk]
+      exact LoadKept.of_validators
+    have one := foldlM_registryLoad_le
+      (fun _ _ _ ok => processDepositRequest_registryLoad_le ok) _ depositsOk
+    have two := (LoadKept.foldlM (fun _ _ _ ok => loadKept_processWithdrawalRequest ok)
+      withdrawalsOk).registryLoad_eq
+    have three := foldlM_registryLoad_le
+      (fun _ _ _ ok => processConsolidationRequest_registryLoad_le ok) _ consolidationsOk
+    have four := (LoadKept.foldlM (fun _ _ _ ok => by
+      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+      exact LoadKept.of_validators) buildersOk).registryLoad_eq
+    have five := (LoadKept.foldlM (fun _ _ _ ok => by
+      obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
+      exact LoadKept.of_validators) exitsOk).registryLoad_eq
+    have seven := zero.registryLoad_eq
+    simp only [Array.length_toList, Nat.one_mul] at one three
+    omega
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, exited, _, _, _,
+    ⟨-, -, _, _, _, _, _, exited, _, _, _,
       settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, final⟩
+      buildersOk, exitsOk, -, -, final⟩ | ⟨-, pq, applied⟩
   · omega
-  have zero : LoadKept state settled := by
-    rw [settleParentPayment_eq settledOk]
-    exact LoadKept.of_validators
-  have one := foldlM_registryLoad_le
-    (fun _ _ _ ok => processDepositRequest_registryLoad_le ok) _ depositsOk
-  have two := (LoadKept.foldlM (fun _ _ _ ok => loadKept_processWithdrawalRequest ok)
-    withdrawalsOk).registryLoad_eq
-  have three := foldlM_registryLoad_le
-    (fun _ _ _ ok => processConsolidationRequest_registryLoad_le ok) _ consolidationsOk
-  have four := (LoadKept.foldlM (fun _ _ _ ok => by
-    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
-    exact LoadKept.of_validators) buildersOk).registryLoad_eq
-  have five := (LoadKept.foldlM (fun _ _ _ ok => by
-    obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
-    exact LoadKept.of_validators) exitsOk).registryLoad_eq
-  have six : LoadKept exited after := by
-    rw [final]
-    exact LoadKept.of_validators
-  have seven := zero.registryLoad_eq
-  have eight := six.registryLoad_eq
-  simp only [Array.length_toList, Nat.one_mul] at one three
-  omega
+  · have six : LoadKept exited after := by
+      rw [final]
+      exact LoadKept.of_validators
+    have same := common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
+    have eight := six.registryLoad_eq
+    omega
+  · obtain ⟨_, _, _, _, _, exited, _, _, _, settledOk, depositsOk, withdrawalsOk,
+      consolidationsOk, buildersOk, exitsOk, preregisteredOk, requestedOk, -, final⟩ :=
+      applyParentExecutionPayload_ok_of_pq pq applied
+    have same := common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
+    -- From PQ the preregistrations write their own list, then the exit requests run.
+    have six := (LoadKept.foldlM (fun _ _ _ ok => by
+      obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
+      exact LoadKept.of_validators) preregisteredOk).trans
+      ((LoadKept.foldlM (fun _ _ _ ok => loadKept_processVoluntaryExitRequest ok)
+        requestedOk).trans (show LoadKept _ after by rw [final]; exact LoadKept.of_validators))
+    have eight := six.registryLoad_eq
+    omega
 
 /-- The operations raise the count by at most the deposits, twice from Electra, and the requests.
 

@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Transition.PqDeposits
 public import EthLib.Consensus.Proofs.Transition.EpochUpdates
+public import EthLib.Consensus.Proofs.Transition.PqReserveExit
 import Batteries.Data.UInt
 import Mathlib.Data.List.Induction
 import EthLib.Consensus.Proofs.Mutators
@@ -231,21 +232,6 @@ theorem replaceSmallest_handover
     exact ⟨_, _, mid, a, v, ‹_ = some _›, booked_gt_target ‹_ = some _›, scheduled,
       atIndex, assigned, set⟩
   · cases won
-
-/-- The fast exit writes the same next epoch in both fields and changes nothing else. -/
-theorem initiateReserveExit_success
-    (step : initiateReserveExit forkEpoch s index = .ok (t, true)) :
-    ∃ v next, getValidator s index = .ok v ∧ addChecked (getCurrentEpoch s) 1 = .ok next ∧
-      s.setValidator index { v with exitEpoch := next, withdrawableEpoch := next } = .ok t := by
-  unfold initiateReserveExit at step
-  obtain ⟨v, found, step⟩ := bind_ok_iff.mp step
-  dsimp only at step
-  split at step
-  · simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
-      Prod.mk.injEq] at step
-    obtain ⟨next, nextOk, _, set, rfl, _⟩ := step
-    exact ⟨v, next, found, nextOk, set⟩
-  · cases step
 
 /-- An unexiting replaced signer's effective balance cannot increase at an update. -/
 theorem replaced_update_le {balance result : Gwei} (old : replaced v = true)

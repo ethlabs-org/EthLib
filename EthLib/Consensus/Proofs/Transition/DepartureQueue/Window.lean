@@ -119,9 +119,12 @@ private theorem partials_entries_sum (calls : List (IndexedDepartureCall preset 
       simp [entry, unindexed, ih,
         (called.pushed pending entry).1]
 
-/-- The departure calls in the window fit the queue budget with exit churn at most `exitCap`. -/
+/-- The departure calls in the window fit the queue budget with exit churn at most `exitCap`.
+
+The run ends before PQ, whose deposits, upgrade and reserve exits move the queues otherwise. -/
 private theorem exit_calls_le_window_electra_cap {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (high cap exitCap : Nat)
+    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (targetEarly : y.fork < .pq)
+    (high cap exitCap : Nat)
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
     (exitSteps : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
@@ -155,7 +158,8 @@ private theorem exit_calls_le_window_electra_cap {x y : ForkedBeaconState preset
   have targetElectra := Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)
   obtain ⟨exits, consolidations, firsts, matched, exitTrace, consolidationTrace,
     exitRates, consolidationRates, -, entries, bound, queue⟩ :=
-    run_indexedTrace_sites_cap tail electra targetElectra cap exitCap indexable exitSteps rates
+    run_indexedTrace_sites_cap tail electra targetElectra targetEarly cap exitCap indexable
+      exitSteps rates
   have unqueued : consolidations.filterMap (·.entry) = [] :=
     List.filterMap_eq_nil_iff.mpr entries
   refine ⟨exits ++ consolidations, matched, fun _ => ?_, ?_, ?_⟩
@@ -240,7 +244,7 @@ private theorem exit_calls_le_window_electra {x y : ForkedBeaconState preset}
           config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat +
         (high + 2 - max (getCurrentEpoch x.state).toNat
           (x.state.earliestConsolidationEpoch electra).toNat) * cap :=
-  exit_calls_le_window_electra_cap tail electra high cap _
+  exit_calls_le_window_electra_cap tail electra (Nat.lt_trans early (by decide)) high cap _
     (fun {u _} _ contained =>
       let ⟨_, _, _, uEarly, _⟩ := Apriori.Internal.Run.contains_step_facts contained early
       BeaconState.RegistryWithinLimit.indexable (u.state.validators.bound uEarly))
@@ -254,9 +258,13 @@ The exit churn limit at the input of each step of the run is at most `exitCap`.
 
 The exit queue then adds at most `exitCap` for each epoch of the window.
 
-It holds at every fork from Electra when each step starts with 64-bit registry positions. -/
+It holds at every fork from Electra before PQ when each step starts with 64-bit registry
+positions.
+
+From PQ the upgrade and the reserve exits assign exits outside the queue. -/
 theorem departure_charges_le_window_electra_cap {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (high cap exitCap : Nat)
+    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (early : y.fork < .pq)
+    (high cap exitCap : Nat)
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
@@ -275,7 +283,8 @@ theorem departure_charges_le_window_electra_cap {x y : ForkedBeaconState preset}
       (high + 2 - max (getCurrentEpoch x.state).toNat
         (x.state.earliestConsolidationEpoch electra).toNat) * cap := by
   obtain ⟨calls, matched, -, -, bound⟩ :=
-    exit_calls_le_window_electra_cap tail electra high cap exitCap indexable exitRates rates
+    exit_calls_le_window_electra_cap tail electra early high cap exitCap indexable exitRates
+      rates
   exact (departureCharges_le_calls (departureCharges_run_indices tail) matched (high + 1)).trans
     bound
 
@@ -294,14 +303,17 @@ private theorem departure_charges_le_window_electra {x y : ForkedBeaconState pre
       (high + 2 - max (getCurrentEpoch x.state).toNat (x.state.earliestExitEpoch electra).toNat) *
         config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat +
       (high + 2 - max (getCurrentEpoch x.state).toNat
-        (x.state.earliestConsolidationEpoch electra).toNat) * cap :=
-  departure_charges_le_window_electra_cap tail electra high cap _
-    (fun {u _} _ contained =>
-      let ⟨_, _, _, uEarly, _⟩ := Apriori.Internal.Run.contains_step_facts contained early
-      BeaconState.RegistryWithinLimit.indexable (u.state.validators.bound uEarly))
-    (fun {_ _} _ contained _ computed =>
-      let ⟨_, _, _, uEarly, _⟩ := Apriori.Internal.Run.contains_step_facts contained early
-      exitChurnLimit_le_cap uEarly computed) rates
+        (x.state.earliestConsolidationEpoch electra).toNat) * cap := by
+  obtain ⟨calls, matched, -, -, bound⟩ :=
+    exit_calls_le_window_electra_cap tail electra (Nat.lt_trans early (by decide)) high cap _
+      (fun {u _} _ contained =>
+        let ⟨_, _, _, uEarly, _⟩ := Apriori.Internal.Run.contains_step_facts contained early
+        BeaconState.RegistryWithinLimit.indexable (u.state.validators.bound uEarly))
+      (fun {_ _} _ contained _ computed =>
+        let ⟨_, _, _, uEarly, _⟩ := Apriori.Internal.Run.contains_step_facts contained early
+        exitChurnLimit_le_cap uEarly computed) rates
+  exact (departureCharges_le_calls (departureCharges_run_indices tail) matched (high + 1)).trans
+    bound
 
 /-- Before Gloas, a step charges each departure at an exit epoch no earlier than its input epoch.
 
@@ -354,12 +366,14 @@ private theorem initialized_upgrades {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t) (targetElectra : .pectra ≤ t.fork)
     (initial : InitializedDepartureQueues (config := config) s electra) :
     InitializedDepartureQueues (config := config) t targetElectra := by
-  obtain ⟨fields, data, _, _⟩ := upgrades_departureQueues electra ok targetElectra
+  obtain ⟨fields, data, _, _⟩ :=
+    upgrades_departureQueues electra ok targetElectra (Nat.lt_trans early (by decide))
   have epoch : getCurrentEpoch t.state = getCurrentEpoch s.state := by
     simp only [getCurrentEpoch, processUpgrades_slot ok]
   have sourceEarly := Nat.lt_of_le_of_lt (processUpgrades_fork_le ok) early
   have total := total_active_congr (ActiveKept.of_validators data _) epoch
-    (by intro i _; simp only [effectiveAt, data])
+    (by intro i _; simp only [effectiveAt, data]) (Nat.lt_trans sourceEarly (by decide))
+    (Nat.lt_trans early (by decide))
   have notGloas : ¬ .glamsterdam ≤ t.fork := Nat.not_le_of_lt early
   have sourceNotGloas : ¬ .glamsterdam ≤ s.fork := Nat.not_le_of_lt sourceEarly
   have consolidation : getConsolidationChurnLimit config t.state =
@@ -588,7 +602,8 @@ theorem reachable_electra_epoch {g y : ForkedBeaconState preset}
       have slot := (frame_processBlock blockRun.processedOk).slot
       simpa only [getCurrentEpoch, slot] using previous
 
-/-- The queues carry bounded capacity at the end `y` of a run from Electra, at every fork.
+/-- The queues carry bounded capacity at the end `y` of a run from Electra, at every fork before
+PQ.
 
 The exit capacity at `y` is at most the larger of its capacity at `x` and `exitCap`.
 
@@ -598,9 +613,12 @@ Here `exitCap` bounds the exit churn where each step starts.
 
 `cap` bounds the consolidation churn at each site of the run.
 
-Each step starts with 64-bit registry positions. -/
+Each step starts with 64-bit registry positions.
+
+From PQ an admission or a refill books consolidation churn at a rate outside `rates`. -/
 theorem queueCarry_le_of_tail {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (cap exitCap : Nat)
+    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (early : y.fork < .pq)
+    (cap exitCap : Nat)
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
@@ -618,7 +636,7 @@ theorem queueCarry_le_of_tail {x y : ForkedBeaconState preset}
   obtain ⟨exits, consolidations, -, -, exitTrace, consolidationTrace, exitCalls,
     consolidationCalls, -⟩ :=
     run_indexedTrace_sites_cap tail electra
-      (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)) cap exitCap indexable
+      (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)) early cap exitCap indexable
       (fun step contained => exitRates step contained) rates
   refine ⟨exitTrace.left_le exitCap fun call member => ?_,
     consolidationTrace.left_le cap fun call member => ?_⟩
@@ -661,6 +679,7 @@ private theorem upgrades_gloas_slot {s t : ForkedBeaconState preset}
     -- Every other consensus fork moves to a fork before Gloas, or is not before Gloas.
     all_goals first
       | exact absurd before (Nat.lt_irrefl _)
+      | exact absurd (show Fork.hegota < .glamsterdam from before) (by decide)
       | (rw [← named] at nextAfter
          exact absurd nextAfter (by decide))
   | case2 s notDue =>

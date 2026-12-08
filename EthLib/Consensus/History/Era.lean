@@ -257,6 +257,7 @@ def readBlock {fork : Fork} (preset : Preset) (config : Config) (state : BeaconS
   --
   -- CompressedSignedBeaconBlock: the fork, and so the format of the block, is that of its slot.
   let blockFork := forkAtSlot preset config slot
+  if .pq ≤ blockFork then throw (.accessor (.forkNotYetSpecified blockFork))
   -- CompressedSignedBeaconBlock: `data: snappyFramed(ssz(SignedBeaconBlock))`.
   let bytes ← (Networking.Snappy.decodeFrames record.data).mapError (.frame slot)
   let block ← (Ssz.SszType.deserialize (SignedBeaconBlock preset blockFork) bytes).mapError
@@ -315,6 +316,7 @@ def readGroup (preset : Preset) (config : Config) (versionAt : Nat) (group : Lis
   let slot := stateIndex.start
   -- CompressedBeaconState: the fork, and so the format of the state, is that of its slot.
   let fork := forkAtSlot preset config slot
+  if .pq ≤ fork then throw (.accessor (.forkNotYetSpecified fork))
   -- CompressedBeaconState: `data: snappyFramed(ssz(BeaconState))`.
   let bytes ← (Networking.Snappy.decodeFrames stateAt.2.data).mapError (.frame slot)
   let state ← (Ssz.SszType.deserialize (BeaconState preset fork) bytes).mapError (.ssz slot)

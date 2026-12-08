@@ -192,7 +192,8 @@ theorem ProposersDrawEnd.of_eq {fork' : Fork}
     (ends : ProposersDrawEnd state epoch) : ProposersDrawEnd other epoch := by
   intro seed seedOk slot inEpoch
   rw [getSeed_eq_of_eq mixes] at seedOk
-  rw [getActiveValidatorIndices_eq_of_eq validators pq, proposerCandidates_eq_of_eq validators gloas,
+  rw [getActiveValidatorIndices_eq_of_eq validators pq,
+    proposerCandidates_eq_of_eq validators gloas,
     computeSlotProposer_eq_of_eq validators electra gloas]
   exact ends seed seedOk slot inEpoch
 

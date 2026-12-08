@@ -39,13 +39,15 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 /-- The active effective balances of a state as a natural number, at least one increment.
 
-It sums over the positions of the registry that are active in the current epoch.
+It sums over the positions of the registry that pass the active-index test of the current epoch.
+
+From PQ that test also leaves out a replaced signer.
 
 It is the value of each successful active-balance read, and says nothing about success. -/
 def activeBalanceTotal {fork : Fork} (state : BeaconState preset fork) : ℕ :=
   max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
     (∑ i ∈ (Finset.range state.validators.data.size).filter
-        (fun i => isActiveAt state (getCurrentEpoch state) i = true),
+        (fun i => isActiveAtFork state (getCurrentEpoch state) i = true),
       ((state.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0)
 
 /-- A successful active-balance read is the sum of the effective balances of the active validators.
@@ -59,7 +61,7 @@ theorem getTotalActiveBalance_toNat {fork : Fork} {state : BeaconState preset fo
   obtain ⟨-, lt, rfl⟩ := getTotalBalance_ok_iff.mp computed
   have sum : sumMarked state.validators.data (markIndices state.validators.data.size indices) =
       ∑ i ∈ (Finset.range state.validators.data.size).filter
-          (fun i => isActiveAt state (getCurrentEpoch state) i = true),
+          (fun i => isActiveAtFork state (getCurrentEpoch state) i = true),
         ((state.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 := by
     rw [sumMarked_eq_sum, Finset.sum_filter, Finset.sum_eq_multiset_sum, Finset.range_val,
       ← Multiset.coe_range, Multiset.map_coe, Multiset.sum_coe]
@@ -67,8 +69,13 @@ theorem getTotalActiveBalance_toNat {fork : Fork} {state : BeaconState preset fo
     refine List.map_congr_left fun j member => ?_
     have inside := List.mem_range.mp member
     -- The mark of a position is set exactly when the position is active.
-    have marked : (indices.any (·.toNat == j)) = isActiveAt state (getCurrentEpoch state) j := by
-      rw [Bool.eq_iff_iff, List.any_eq_true, isActiveAt_eq_true_iff]
+    have marked :
+        (indices.any (·.toNat == j)) = isActiveAtFork state (getCurrentEpoch state) j := by
+      have activeIff : isActiveAtFork state (getCurrentEpoch state) j = true ↔ ∃ validator,
+          state.validators.data[j]? = some validator ∧
+            isActiveValidatorAtFork fork validator (getCurrentEpoch state) = true := by
+        cases found : state.validators.data[j]? <;> simp [isActiveAtFork, found]
+      rw [Bool.eq_iff_iff, List.any_eq_true, activeIff]
       constructor
       · rintro ⟨x, member, equal⟩
         have := (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mp member
@@ -104,11 +111,15 @@ theorem syncParticipantReward_toNat {fork : Fork} {state : BeaconState preset fo
   rw [rewardValue, perValue, getTotalActiveBalance_toNat totalOk]
   rfl
 
-/-- The seats of a validator in the current sync committee: the members that hold its key. -/
+/-- The seats of a validator in the current sync committee: the members that hold its key.
+
+From PQ the state has no sync committee, so a validator has no seat. -/
 def syncSeats {fork : Fork} (state : BeaconState preset fork) (altair : .altair ≤ fork)
     (i : ℕ) : ℕ :=
-  ((state.currentSyncCommittee altair).value.pubkeys.toList.filter fun key =>
-    (state.validators.data[i]?).any (·.pubkey == key)).length
+  if before : fork < .pq then
+    ((state.currentSyncCommittee ⟨altair, before⟩).value.pubkeys.toList.filter fun key =>
+      (state.validators.data[i]?).any (·.pubkey == key)).length
+  else 0
 
 /-- The entries of a numbered list that hold a value are as many as the matches in the list. -/
 private theorem length_filter_zipIdx {α : Type} [BEq α] [LawfulBEq α] (l : List α) (x : α) :
@@ -125,12 +136,12 @@ private theorem length_filter_zipIdx {α : Type} [BEq α] [LawfulBEq α] (l : Li
 
 /-- The seats of a validator are as many as the seats that the duties of the beacon API list. -/
 theorem syncSeats_eq_length {fork : Fork} (state : BeaconState preset fork)
-    (altair : .altair ≤ fork) {i : ℕ} {validator : Validator}
+    (during : .altair ≤ fork ∧ fork < .pq) {i : ℕ} {validator : Validator}
     (found : state.validators.data[i]? = some validator) :
-    syncSeats state altair i =
-      (BeaconApi.syncSeats (state.currentSyncCommittee altair).value validator.pubkey).length := by
+    syncSeats state during.1 i =
+      (BeaconApi.syncSeats (state.currentSyncCommittee during).value validator.pubkey).length := by
   unfold syncSeats BeaconApi.syncSeats
-  rw [found, List.length_map, length_filter_zipIdx]
+  rw [dite_eq_left during.2, found, List.length_map, length_filter_zipIdx]
   rfl
 
 /-- Deltas applied in turn to one balance move it up by at most their rewards.
@@ -201,7 +212,7 @@ private theorem getTotalBalance_increments_le {fork : Fork} {state : BeaconState
       rw [beq_iff_eq] at named
       rw [named] at found
       have activeAt : isActiveAt state (getPreviousEpoch state) j = true :=
-        isActiveAt_eq_true_iff.mpr ⟨validator, found, isActive⟩
+        isActiveAt_eq_true_iff.mpr ⟨validator, found, isActiveValidator_of_atFork isActive⟩
       simp [activeAt]
     · exact Nat.zero_le _
   generalize preset.EFFECTIVE_BALANCE_INCREMENT.toNat = inc at *
@@ -231,7 +242,7 @@ private theorem processRewardsAndPenalties_balance_le_of_altair
     {after : BeaconState preset fork} (altair : .altair ≤ fork) (within : state.RegistryWithinLimit)
     (computed : processRewardsAndPenalties config state = .ok after)
     (j : Nat) (inside : j < state.validators.data.size)
-    {base : ℕ} (based : ∀ total reward, getTotalActiveBalance state = .ok total →
+    {base : ℕ} (based : ∀ total reward, getBaseRewardTotal config state = .ok total →
       getBaseReward state total j.toUInt64 = .ok reward → reward.toNat ≤ base) :
     -- The envelope reads only the effective balances, the balances and the inactivity scores.
     let inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
@@ -240,7 +251,7 @@ private theorem processRewardsAndPenalties_balance_le_of_altair
     --
     -- A successful read returns it.
     let total := max inc (∑ i ∈ (Finset.range state.validators.data.size).filter
-      (fun i => isActiveAt state (getCurrentEpoch state) i = true), effective i)
+      (fun i => isActiveAtFork state (getCurrentEpoch state) i = true), effective i)
     -- The numerator is the effective balance active in the previous epoch, in increments.
     --
     -- It is at least one.
@@ -286,19 +297,21 @@ private theorem processRewardsAndPenalties_balance_le_of_altair
     UInt64.toNat_zero] at up down
   simp only [Option.map_some, Option.getD_some, List.cons_append, List.nil_append]
   -- The reads of the deltas: the participants, the total and the base reward.
-  obtain ⟨source, sourceBalance, total', sourceOk', sourceWeighed, totalOk, sourceFacts⟩ :=
-    getFlagIndexDeltas_getD within.indexable sourceOk
-  obtain ⟨target, targetBalance, total'', targetOk', targetWeighed, totalOk', targetFacts⟩ :=
-    getFlagIndexDeltas_getD within.indexable targetOk
-  obtain ⟨head, headBalance, total''', headOk', headWeighed, totalOk'', headFacts⟩ :=
-    getFlagIndexDeltas_getD within.indexable headOk
+  obtain ⟨source, sourceBalance, total', baseTotal, sourceOk', sourceWeighed, totalOk, baseOk,
+    sourceFacts⟩ := getFlagIndexDeltas_getD within.indexable sourceOk
+  obtain ⟨target, targetBalance, total'', baseTotal', targetOk', targetWeighed, totalOk', baseOk',
+    targetFacts⟩ := getFlagIndexDeltas_getD within.indexable targetOk
+  obtain ⟨head, headBalance, total''', baseTotal'', headOk', headWeighed, totalOk'', baseOk'',
+    headFacts⟩ := getFlagIndexDeltas_getD within.indexable headOk
   obtain rfl : total' = total'' := Except.ok.inj (totalOk.symm.trans totalOk')
   obtain rfl : total' = total''' := Except.ok.inj (totalOk.symm.trans totalOk'')
+  obtain rfl : baseTotal = baseTotal' := Except.ok.inj (baseOk.symm.trans baseOk')
+  obtain rfl : baseTotal = baseTotal'' := Except.ok.inj (baseOk.symm.trans baseOk'')
   have totalValue : total'.toNat = total := getTotalActiveBalance_toNat totalOk
   -- A base reward at the validator is at most `base`, as the premise says.
-  have baseBound {base' : Gwei} (read : getBaseReward state total' j.toUInt64 = .ok base') :
+  have baseBound {base' : Gwei} (read : getBaseReward state baseTotal j.toUInt64 = .ok base') :
       base'.toNat ≤ base :=
-    based total' base' totalOk read
+    based baseTotal base' baseOk read
   -- Each participant set lies in the previous epoch, so it weighs at most the numerator.
   have numerator {flag : Fin PARTICIPATION_FLAG_WEIGHTS.length} {participants : List ValidatorIndex}
       {weight : Gwei}
@@ -315,7 +328,7 @@ private theorem processRewardsAndPenalties_balance_le_of_altair
       (listed : getUnslashedParticipatingIndices state altair flag.val.toUInt64
         (getPreviousEpoch state) = .ok participants)
       (weighed : getTotalBalance state participants = .ok weight)
-      {base' : Gwei} (based : getBaseReward state total' j.toUInt64 = .ok base') {leak : Bool}
+      {base' : Gwei} (based : getBaseReward state baseTotal j.toUInt64 = .ok base') {leak : Bool}
       (value : reward = if leak then 0 else
         base'.toNat * PARTICIPATION_FLAG_WEIGHTS[flag].toNat * (weight.toNat / inc) /
           (total'.toNat / inc * WEIGHT_DENOMINATOR.toNat)) :
@@ -341,9 +354,9 @@ private theorem processRewardsAndPenalties_balance_le_of_altair
         (getPreviousEpoch state) = .ok participants)
       (weighed : getTotalBalance state participants = .ok weight)
       (facts : ∀ j (inside : j < state.validators.data.size), ∃ eligible,
-        isEligibleValidator (getPreviousEpoch state) state.validators.data[j] = .ok eligible ∧
+        isEligibleValidator fork (getPreviousEpoch state) state.validators.data[j] = .ok eligible ∧
         (eligible = false → rewards.getD j 0 = 0 ∧ penalties.getD j 0 = 0) ∧
-        (eligible = true → ∃ base, getBaseReward state total' j.toUInt64 = .ok base ∧
+        (eligible = true → ∃ base, getBaseReward state baseTotal j.toUInt64 = .ok base ∧
           (j.toUInt64 ∈ participants → ∃ leak, isInInactivityLeak state = .ok leak ∧
             (rewards.getD j 0).toNat = (if leak then 0 else
               base.toNat * PARTICIPATION_FLAG_WEIGHTS[flag].toNat *
@@ -386,7 +399,7 @@ private theorem processRewardsAndPenalties_balance_le_of_altair
       base + effective j * score /
         (config.INACTIVITY_SCORE_BIAS.toNat *
           (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat) := by
-    rcases penaltyEntries_le (config := config) altair within.indexable totalOk sourceOk targetOk
+    rcases penaltyEntries_le (config := config) altair within.indexable baseOk sourceOk targetOk
       headOk penalized inside with zero | ⟨base', -, based, bound⟩
     · simp only at zero
       have := Nat.zero_le (effective j * score / (config.INACTIVITY_SCORE_BIAS.toNat *
@@ -429,12 +442,12 @@ theorem processRewardsAndPenalties_balance_le_of_inactivityUpdates
     (updated : processInactivityUpdates config state altair = .ok scored)
     (computed : processRewardsAndPenalties config scored = .ok after)
     (j : Nat) (inside : j < state.validators.data.size)
-    {base : ℕ} (based : ∀ total reward, getTotalActiveBalance state = .ok total →
+    {base : ℕ} (based : ∀ total reward, getBaseRewardTotal config state = .ok total →
       getBaseReward state total j.toUInt64 = .ok reward → reward.toNat ≤ base) :
     let inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
     let effective (i : Nat) := ((state.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0
     let total := max inc (∑ i ∈ (Finset.range state.validators.data.size).filter
-      (fun i => isActiveAt state (getCurrentEpoch state) i = true), effective i)
+      (fun i => isActiveAtFork state (getCurrentEpoch state) i = true), effective i)
     let num := max 1 ((∑ i ∈ (Finset.range state.validators.data.size).filter
       (fun i => isActiveAt state (getPreviousEpoch state) i = true), effective i) / inc)
     let den := max 1 (total / inc)
@@ -461,6 +474,9 @@ theorem processRewardsAndPenalties_balance_le_of_inactivityUpdates
     rw [current]
   have active (epoch : Epoch) (i : Nat) : isActiveAt scored epoch i = isActiveAt state epoch i := by
     simp only [isActiveAt, validators]
+  have activeFork (epoch : Epoch) (i : Nat) :
+      isActiveAtFork scored epoch i = isActiveAtFork state epoch i := by
+    simp only [isActiveAtFork, validators]
   -- The update raises the score of the validator by at most the score bias.
   have raised : (((scored.inactivityScores altair).data[j]?).map (·.toNat)).getD 0 ≤
       (((state.inactivityScores altair).data[j]?).map (·.toNat)).getD 0 +
@@ -484,8 +500,9 @@ theorem processRewardsAndPenalties_balance_le_of_inactivityUpdates
     rw [validators]
     exact within
   -- The update keeps the registry and the slot, so the reads of the base reward stay.
-  have totalSame : getTotalActiveBalance scored = getTotalActiveBalance state := by
-    unfold getTotalActiveBalance getActiveValidatorIndicesChecked getTotalBalance
+  have totalSame : getBaseRewardTotal config scored = getBaseRewardTotal config state := by
+    unfold getBaseRewardTotal getTotalReserveBalance getReserveValidatorIndices
+      getTotalActiveBalance getActiveValidatorIndicesChecked getTotalBalance
     simp only [current, validators]
   have baseSame (t : Gwei) :
       getBaseReward scored t j.toUInt64 = getBaseReward state t j.toUInt64 := by
@@ -495,7 +512,7 @@ theorem processRewardsAndPenalties_balance_le_of_inactivityUpdates
     (by rw [validators]; exact inside) (base := base) fun t reward totalOk read =>
       based t reward (totalSame ▸ totalOk) (baseSame t ▸ read)
   dsimp only at core
-  simp only [active, current, previous, validators, balances] at core
+  simp only [active, activeFork, current, previous, validators, balances] at core
   obtain ⟨up, down⟩ := core
   exact ⟨up, down.trans (Nat.add_le_add_left (Nat.div_le_div_right
     (Nat.mul_le_mul_left _ raised)) _)⟩
@@ -534,15 +551,15 @@ theorem Run.fork_eq_of_same_epoch {x y : ForkedBeaconState preset}
       obtain ⟨cached, next, -, rfl⟩ := advanceSlotAcross_of_same_epoch ok (same.trans midEpoch.symm)
       exact prior
 
-/-- Inside one epoch, from Altair, the keys of the current sync committee stay.
+/-- Inside one epoch, from Altair and before PQ, the keys of the current sync committee stay.
 
 Blocks keep the committee, and slots inside the epoch only cache the slot. -/
 theorem Run.currentSyncCommittee_eq_of_same_epoch {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (same : getCurrentEpoch y.state = getCurrentEpoch x.state)
-    (altair : .altair ≤ y.fork) (altair' : .altair ≤ x.fork) :
-    (y.state.currentSyncCommittee altair).value.pubkeys.toList =
-      (x.state.currentSyncCommittee altair').value.pubkeys.toList :=
-  tail.currentSyncCommittee_eq_of_same_period (by rw [same]) altair altair'
+    (during : .altair ≤ y.fork ∧ y.fork < .pq) (during' : .altair ≤ x.fork ∧ x.fork < .pq) :
+    (y.state.currentSyncCommittee during).value.pubkeys.toList =
+      (x.state.currentSyncCommittee during').value.pubkeys.toList :=
+  tail.currentSyncCommittee_eq_of_same_period (by rw [same]) during during'
 
 /-- The positions active in an epoch are the same in two registries when activity stays.
 
@@ -583,12 +600,13 @@ They also hold the same key at the position of a validator.
 
 Then the seats of that validator read the same from both states. -/
 theorem seats_eq {f h : Fork} {a : BeaconState preset f} {b : BeaconState preset h}
-    (altairA : .altair ≤ f) (altairB : .altair ≤ h) {i : ℕ}
-    (keys : (a.currentSyncCommittee altairA).value.pubkeys.toList =
-      (b.currentSyncCommittee altairB).value.pubkeys.toList)
+    (duringA : .altair ≤ f ∧ f < .pq) (duringB : .altair ≤ h ∧ h < .pq) {i : ℕ}
+    (keys : (a.currentSyncCommittee duringA).value.pubkeys.toList =
+      (b.currentSyncCommittee duringB).value.pubkeys.toList)
     (pub : (a.validators.data[i]?).map (·.pubkey) = (b.validators.data[i]?).map (·.pubkey)) :
-    syncSeats a altairA i = syncSeats b altairB i := by
+    syncSeats a duringA.1 i = syncSeats b duringB.1 i := by
   unfold syncSeats
+  rw [dite_eq_left duringA.2, dite_eq_left duringB.2]
   have any : ∀ (o : Option Validator) (key : Cryptography.Bls.BLSPubkey),
       o.any (·.pubkey == key) = (o.map (·.pubkey)).any (· == key) := by
     intro o key

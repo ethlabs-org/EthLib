@@ -74,6 +74,20 @@ theorem PaymentFacts.upgradeToHeze {pre : BeaconState preset .glamsterdam}
       obtain rfl := upgradeToHeze_ok_iff.mp computed
       exact holds.queued⟩
 
+/-- The upgrade to PQ keeps the facts on the payments. -/
+theorem PaymentFacts.upgradeToPq {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (holds : PaymentFacts pre (by decide))
+    (computed : upgradeToPq config pre = .ok post) : PaymentFacts post (by decide) :=
+  ⟨BuilderDebtCovered.upgradeToPq holds.covered computed,
+    WeightedPaymentsFunded.upgradeToPq holds.funded computed,
+    GenesisFirstHalfEmpty.upgradeToPq holds.genesis computed,
+    ValuedBidAtLatestBlock.upgradeToPq holds.bidAt computed, by
+      -- The upgrade carries the queue of builder withdrawals.
+      obtain ⟨-, -, -, -, withdrawals, -⟩ := upgradeToPq_builderFields computed
+      unfold QueuedWithdrawalsFunded at *
+      rw [withdrawals]
+      exact holds.queued⟩
+
 /-- From Gloas, with a positive quorum, one slot keeps the facts on the payments. -/
 theorem PaymentFacts.advanceSlot (positive : preset.PaymentQuorumPositive)
     {gloas : .glamsterdam ≤ fork} (holds : PaymentFacts state gloas)
