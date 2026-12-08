@@ -24,9 +24,10 @@ open Base Uint64
 
 variable {preset : Preset} {fork : Fork}
 
-/-- No vote has two winning sides when the threshold is half of the committee. -/
-theorem ptcMajority_not_both {n : Nat} (votes : Vector (Option Bool) n) :
-    ¬ (ptcMajority (n / 2) votes true = true ∧ ptcMajority (n / 2) votes false = true) := by
+/-- No vote has two winning sides when the threshold is half of the votes. -/
+theorem ptcMajority_not_both (votes : Array (Option Bool)) :
+    ¬ (ptcMajority (votes.size / 2) votes true = true ∧
+      ptcMajority (votes.size / 2) votes false = true) := by
   rintro ⟨yes, no⟩
   simp only [ptcMajority, decide_eq_true_eq] at yes no
   -- The members that vote false are among those that do not vote true.
@@ -36,7 +37,7 @@ theorem ptcMajority_not_both {n : Nat} (votes : Vector (Option Bool) n) :
     List.countP_mono_left fun vote _ isFalse => by
       simp only [beq_iff_eq] at isFalse
       simp [isFalse]
-  simp only [Vector.length_toList] at total
+  simp only [Array.length_toList] at total
   omega
 
 namespace Store
@@ -52,20 +53,30 @@ theorem payloadTimeliness_of_unknown {gloas : .glamsterdam ≤ fork} {root : Roo
 
 /-- A payload that the store has not verified is late, whatever the votes. -/
 theorem payloadTimeliness_of_not_verified {gloas : .glamsterdam ≤ fork} {root : Root}
-    {timely : Bool} {votes : Vector (Option Bool) preset.PTC_SIZE.toNat}
+    {timely : Bool} {votes : Array (Option Bool)}
     (found : (store.payloadTimelinessVote gloas)[root]? = some votes)
     (unverified : store.isPayloadVerified gloas root = false) :
     store.payloadTimeliness gloas root timely = .ok !timely := by
   simp [payloadTimeliness, ptcVotes, found, unverified, bind, Except.bind, pure, Except.pure]
 
-/-- For a verified payload, the side of the vote with more than half of the committee wins. -/
+/-- For a verified payload, the side with more than half of the stored votes wins. -/
 theorem payloadTimeliness_of_verified {gloas : .glamsterdam ≤ fork} {root : Root}
-    {timely : Bool} {votes : Vector (Option Bool) preset.PTC_SIZE.toNat}
+    {timely : Bool} {votes : Array (Option Bool)}
     (found : (store.payloadTimelinessVote gloas)[root]? = some votes)
     (verified : store.isPayloadVerified gloas root = true) :
     store.payloadTimeliness gloas root timely =
-      .ok (ptcMajority (ptcThreshold preset) votes timely) := by
+      .ok (ptcMajority (votes.size / 2) votes timely) := by
   simp [payloadTimeliness, ptcVotes, found, verified, bind, Except.bind, pure, Except.pure]
+
+/-- With `PTC_SIZE` stored votes, the threshold is that of the committee before PQ. -/
+theorem payloadTimeliness_of_verified_of_size {gloas : .glamsterdam ≤ fork} {root : Root}
+    {timely : Bool} {votes : Array (Option Bool)}
+    (found : (store.payloadTimelinessVote gloas)[root]? = some votes)
+    (verified : store.isPayloadVerified gloas root = true)
+    (sized : votes.size = preset.PTC_SIZE.toNat) :
+    store.payloadTimeliness gloas root timely =
+      .ok (ptcMajority (ptcThreshold preset) votes timely) := by
+  rw [payloadTimeliness_of_verified found verified, sized, ptcThreshold]
 
 /-- No payload is both on time and late. -/
 theorem payloadTimeliness_not_both {gloas : .glamsterdam ≤ fork} {root : Root}
@@ -90,21 +101,31 @@ theorem payloadDataAvailability_of_unknown {gloas : .glamsterdam ≤ fork} {root
 
 /-- The data of a payload that the store has not verified is missing, whatever the votes. -/
 theorem payloadDataAvailability_of_not_verified {gloas : .glamsterdam ≤ fork} {root : Root}
-    {available : Bool} {votes : Vector (Option Bool) preset.PTC_SIZE.toNat}
+    {available : Bool} {votes : Array (Option Bool)}
     (found : (store.payloadDataAvailabilityVote gloas)[root]? = some votes)
     (unverified : store.isPayloadVerified gloas root = false) :
     store.payloadDataAvailability gloas root available = .ok !available := by
   simp [payloadDataAvailability, ptcVotes, found, unverified, bind, Except.bind, pure,
     Except.pure]
 
-/-- For a verified payload, the side of the data vote with more than half of the committee wins. -/
+/-- For a verified payload, the side of the data vote with more than half of its votes wins. -/
 theorem payloadDataAvailability_of_verified {gloas : .glamsterdam ≤ fork} {root : Root}
-    {available : Bool} {votes : Vector (Option Bool) preset.PTC_SIZE.toNat}
+    {available : Bool} {votes : Array (Option Bool)}
     (found : (store.payloadDataAvailabilityVote gloas)[root]? = some votes)
     (verified : store.isPayloadVerified gloas root = true) :
     store.payloadDataAvailability gloas root available =
-      .ok (ptcMajority (ptcThreshold preset) votes available) := by
+      .ok (ptcMajority (votes.size / 2) votes available) := by
   simp [payloadDataAvailability, ptcVotes, found, verified, bind, Except.bind, pure, Except.pure]
+
+/-- With `PTC_SIZE` stored data votes, the threshold is that of the committee before PQ. -/
+theorem payloadDataAvailability_of_verified_of_size {gloas : .glamsterdam ≤ fork} {root : Root}
+    {available : Bool} {votes : Array (Option Bool)}
+    (found : (store.payloadDataAvailabilityVote gloas)[root]? = some votes)
+    (verified : store.isPayloadVerified gloas root = true)
+    (sized : votes.size = preset.PTC_SIZE.toNat) :
+    store.payloadDataAvailability gloas root available =
+      .ok (ptcMajority (ptcThreshold preset) votes available) := by
+  rw [payloadDataAvailability_of_verified found verified, sized, ptcThreshold]
 
 /-- No blob data is both available and missing. -/
 theorem payloadDataAvailability_not_both {gloas : .glamsterdam ≤ fork} {root : Root}
@@ -189,7 +210,7 @@ theorem shouldExtendPayload_of_unknown_timeliness {gloas : .glamsterdam ≤ fork
 /-- A payload that passes the first checks but has no availability votes is an error. -/
 theorem shouldExtendPayload_of_unknown_availability {gloas : .glamsterdam ≤ fork} {root : Root}
     {block : BeaconBlock preset fork} {next : Slot}
-    {timelyVotes : Vector (Option Bool) preset.PTC_SIZE.toNat}
+    {timelyVotes : Array (Option Bool)}
     (found : store.blocks[root]? = some block) (nextOk : addChecked block.slot 1 = .ok next)
     (current : store.getCurrentSlot config = .ok next)
     (verified : store.isPayloadVerified gloas root = true)

@@ -571,6 +571,8 @@ The state is the one after the block, and nothing changes at slot 0. -/
 def notifyPtcMessages (checks : SignatureChecks) (gloas : .glamsterdam ≤ fork)
     (state : BeaconState preset fork) (attestations : List (PayloadAttestation preset)) :
     Except ForkChoiceError (Store preset fork) := do
+  -- From PQ blocks carry no payload attestation, and the handler is not specified.
+  if .pq ≤ fork then throw (.accessor (.forkNotYetSpecified fork))
   -- Nothing changes at slot 0.
   if state.slot = 0 then return store
   -- Each signer of each aggregate votes in turn, as a vote from a block, with no signature.
@@ -686,7 +688,9 @@ Before Gloas the store is unchanged. -/
 def recordBlockPtcVotes (checks : SignatureChecks) (signed : SignedBeaconBlock preset fork)
     (blockRoot : Root) (state : BeaconState preset fork) :
     Except ForkChoiceError (Store preset fork) :=
-  if gloas : .glamsterdam ≤ fork then
+  -- From PQ the votes of a block are not specified, so a PQ block is not added.
+  if .pq ≤ fork then throw (.accessor (.forkNotYetSpecified fork))
+  else if gloas : .glamsterdam ≤ fork then
     -- `PTC_SIZE` empty votes on the timeliness and on the data availability of the new block.
     let noVotes := emptyPtcVotes preset fork
     let timelinessVotes := (store.payloadTimelinessVote gloas).insert blockRoot noVotes

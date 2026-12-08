@@ -136,7 +136,7 @@ def createLightClientUpdate (config : Config) {signatureFork finalizedFork : For
   ensure (computeEpochAtSlot preset attestedState.slot ≥ config.ALTAIR_FORK_EPOCH)
     (.beforeAltair (computeEpochAtSlot preset attestedState.slot) config.ALTAIR_FORK_EPOCH)
   -- The sync aggregate of the block has at least `MIN_SYNC_COMMITTEE_PARTICIPANTS` participants.
-  let aggregate := block.message.body.syncAggregate signatureAltair
+  let aggregate := block.message.body.syncAggregate signatureAltair.1
   ensure (aggregate.participants ≥ preset.MIN_SYNC_COMMITTEE_PARTICIPANTS.toNat)
     (.tooFewParticipants aggregate.participants preset.MIN_SYNC_COMMITTEE_PARTICIPANTS.toNat)
   -- The state is at the slot of its latest block header.
