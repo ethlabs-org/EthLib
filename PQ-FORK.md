@@ -1081,10 +1081,10 @@ The PQ arm of `RunBounded.of_processEpoch` and `of_processEpoch_of_run` takes `c
 RunCharged supplies it on runs; the run and chain theorems discharge it rather than assume it ([lane C `9e9504ec9`](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507374894)).
 The run uses `epochConsolidationChargeAt`, which divides the budget by `MIN_ACTIVATION_BALANCE + 1` and reads `effectiveBalanceSum ≤ budget` from `RunBounded`.
 On mainnet it is about 4.52e6 per epoch at a budget of 2^57 Gwei, so `FAR` is about 4.1e12 epochs away.
-The budget-free `epochConsolidationCharge` is about 9.454e12 per epoch, reaching `FAR` after about 1.95e6 epochs, 23.7 years.
+The budget-free `epochConsolidationCharge` is about 9.454e12 per epoch, an epoch-only envelope that reaches `FAR` after about 1.95e6 epochs from a low anchor; it is not an actual time to reach `FAR`.
 `Run.assignedProposers` and `Run.lookaheadActive` read `Run.earliestConsolidationEpoch_ne_far` at PQ, with no cursor premise.
 Discharging `consolidationRoom` from RunCharged needs the block side capped at `blockChargeAt`, 2 · (bidCap / (MIN_ACTIVATION_BALANCE + 1) + 1) = 128 per block on mainnet, from the capped effective-balance law.
-It also needs one block per slot along a run, and a per-epoch domination condition on the `RunStart` parameters: `epochConsolidationChargeAt budget + SLOTS_PER_EPOCH · blockChargeAt + 1 ≤ exitStep`.
+A proof from an older anchor with only a run charge also needs one block per slot and the per-epoch domination condition `epochConsolidationChargeAt budget + SLOTS_PER_EPOCH · blockChargeAt + 1 ≤ exitStep`; the ChainHolds step reads the weaker `epochConsolidationChargeAt budget ≤ exitStep`, since its cursor, the maximum of the queue end and the first epoch, is already below the current ceiling.
 That condition holds for a budget above about 22,196 ETH with load 0, and is proved for `RunStart.mainnet`.
 Until the charge switch and the discharge land, lane C's `consolidationRoom` input stays off this branch ([review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507585039)).
 
@@ -1111,8 +1111,8 @@ The witness theorems discharge both from their runs' fork bound ([ruling](https:
 Light client layout theorems take `HEZE_FORK_EPOCH ≤ PQ_FORK_EPOCH`, the last conjunct of `Config.ForkEpochsOrdered`, only where the scheduled fork may be PQ; with PQ at epoch 0 the finalized-root gindex is 105, not 735.
 Where the store's fork is already before PQ the conjunct is not needed and is being removed ([review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7510672163)).
 
-The run step at PQ reads `Config.PqQuotientsFit` (`RESERVE_REWARD_QUOTIENT ≠ 0`, `2 ≤ CONSOLIDATION_CHURN_LIMIT_QUOTIENT`), proved for mainnet and minimal.
-**Temporary placeholder.** Its PQ arm takes `reserveIssuanceAt config state = 0`, which fails whenever the reserve earns; lane B's reserve charge replaces it ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7509327290)).
+The run step at PQ reads `RESERVE_REWARD_QUOTIENT ≠ 0` from a named config bundle proved for mainnet and minimal; the consolidation quotient needs only the existing positivity, since the epoch caller already bounds the rate room, and `2 ≤ CONSOLIDATION_CHURN_LIMIT_QUOTIENT` stays a standalone sufficient corollary.
+**Open.** The PQ arm's reserve input must be available supply headroom including the accumulated departure wave, discharged from the ghost and potential bounds; a steady-only premise is too small, since one epoch's wave can exceed the steady term many times over (`ReserveEdgeControl.lean`) ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7509327290)).
 
 `Run.lookaheadActive` takes `.pq ≤ x.fork → PqRunCeiling config checks g x`: a finite PQ fork epoch and a charged run ceiling below `FAR` from the last pre-PQ state, the inputs of A2's near-exit transport.
 A booking with a `FAR` queue end breaks the handover fact the proof needs (`replaceSmallest_breaks_of_far`, `moveToActiveValidator_breaks_of_far`).
