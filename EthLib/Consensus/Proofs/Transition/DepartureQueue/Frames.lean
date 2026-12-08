@@ -372,16 +372,21 @@ private theorem inactivity_departureQueues {fork : Fork} {s t : BeaconState pres
     obtain ⟨_, _, _, _, rfl⟩ := ok
     rfl
 
-/-- From Electra, every epoch stage except registry updates keeps both departure queues. -/
+/-- From Electra and before PQ, every epoch stage except registry updates keeps both queues.
+
+From PQ a pending deposit that activates books consolidation churn. -/
 private theorem epochStage_departureQueues {fork : Fork} {stage : EpochStage}
-    {s t : BeaconState preset fork} (electra : .pectra ≤ fork)
+    {s t : BeaconState preset fork} (electra : .pectra ≤ fork) (early : fork < .pq)
     (edge : EpochStage.Edge config checks stage s t) (other : stage ≠ .registry) :
     departureQueues electra t = departureQueues electra s := by
+  have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt early
   have capella : .shapella ≤ fork := Nat.le_trans (by decide) electra
   have altair : .altair ≤ fork := Nat.le_trans (by decide) electra
-  cases stage <;> simp only [EpochStage.Edge, electra, capella, altair,
+  cases stage <;> simp only [EpochStage.Edge, electra, capella, altair, notPq,
     ↓reduceDIte] at edge
   case registry => exact absurd rfl other
+  case reserveRewards => exact edge ▸ rfl
+  case preregistrationExpiry => exact edge ▸ rfl
   case justification => exact justification_departureQueues electra edge
   case inactivity => exact inactivity_departureQueues electra edge
   case rewards => exact rewards_departureQueues electra edge
@@ -393,7 +398,9 @@ private theorem epochStage_departureQueues {fork : Fork} {stage : EpochStage}
       repeat' (split at edge <;> try cases edge)
       all_goals rfl
     · exact edge ▸ rfl
-  case pendingDeposits => exact pendingDeposits_departureQueues electra edge
+  case pendingDeposits =>
+    rw [processPendingDepositsAtFork_of_before _ _ _ _ early] at edge
+    exact pendingDeposits_departureQueues electra edge
   case pendingConsolidations => exact processPendingConsolidations_departureQueues electra edge
   case effectiveBalances => exact effectiveBalances_departureQueues electra edge
   case slashingsReset =>
@@ -438,17 +445,19 @@ private theorem epochStage_departureQueues {fork : Fork} {stage : EpochStage}
       rfl
     · exact edge ▸ rfl
 
-/-- Every epoch stage except registry updates assigns no exit and keeps the registry entries. -/
+/-- Before PQ, every epoch stage except registry updates assigns no exit and keeps the entries.
+-/
 private theorem epochStage_coverage {fork : Fork} {stage : EpochStage}
-    {s t : BeaconState preset fork} (edge : EpochStage.Edge config checks stage s t)
-    (other : stage ≠ .registry) :
+    {s t : BeaconState preset fork} (early : fork < .pq)
+    (edge : EpochStage.Edge config checks stage s t) (other : stage ≠ .registry) :
     DepartureCoverage (config := config) s t [] ∧ RegistryLifecycle s t := by
   cases stage
   case registry => exact absurd rfl other
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · exact ⟨pendingDeposits_coverage edge, registryLifecycle_processPendingDeposits edge⟩
+    · rw [processPendingDepositsAtFork_of_before _ _ _ _ early] at edge
+      exact ⟨pendingDeposits_coverage edge, registryLifecycle_processPendingDeposits edge⟩
     · exact edge ▸ ⟨.of_data rfl, .refl _⟩
   case effectiveBalances =>
     exact ⟨effectiveBalances_coverage edge, registryLifecycle_processEffectiveBalanceUpdates edge⟩
@@ -573,7 +582,8 @@ The upgrades are those to Fulu, Gloas and Heze.
 Gloas onboards builders, which changes only the builders and the pending deposits. -/
 private theorem upgrades_departureQueues {s t : ForkedBeaconState preset}
     (electra : .pectra ≤ s.fork)
-    (ok : processUpgrades config checks s = .ok t) (targetElectra : .pectra ≤ t.fork) :
+    (ok : processUpgrades config checks s = .ok t) (targetElectra : .pectra ≤ t.fork)
+    (early : t.fork < .pq) :
     departureQueues targetElectra t.state = departureQueues electra s.state ∧
       t.state.validators.data = s.state.validators.data ∧
       t.state.balances.data = s.state.balances.data ∧
@@ -583,9 +593,16 @@ private theorem upgrades_departureQueues {s t : ForkedBeaconState preset}
   | case1 s due ih =>
     obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
     have nextElectra := Nat.le_trans electra (Nat.le_of_lt next.property)
-    obtain ⟨queues, registry, balances, pending⟩ := ih next nextElectra rest targetElectra
+    obtain ⟨queues, registry, balances, pending⟩ := ih next nextElectra rest targetElectra early
     rw [queues, registry, balances, pending]
+    have nextEarly : next.val.fork < .pq := Nat.lt_of_le_of_lt (processUpgrades_fork_le rest) early
     obtain ⟨fork, state⟩ := s
+    -- The run ends before PQ, so this is not the upgrade from Heze.
+    have notHeze : fork ≠ .hegota := by
+      rintro rfl
+      simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
+      obtain ⟨_, -, rfl⟩ := nextOk
+      exact absurd nextEarly (by dsimp only; decide)
     have forkCases : fork = .pectra ∨ fork = .fusaka ∨ fork = .glamsterdam := by
       change Fork.pectra ≤ fork at electra
       cases fork <;> simp_all (config := { decide := true })
@@ -698,7 +715,7 @@ private theorem slashing_consolidationFrame {fork : Fork} {s t : BeaconState pre
 
 private theorem proposerSlashing_consolidationFrame {fork : Fork}
     {s t : BeaconState preset fork} (electra : .pectra ≤ fork)
-    {slashing : ProposerSlashing}
+    {slashing : ProposerSlashing fork}
     (ok : processProposerSlashing config checks s slashing = .ok t) :
     (departureQueues electra t).2.2 = (departureQueues electra s).2.2 := by
   have slashed := slashValidator_of_processProposerSlashing ok
@@ -715,13 +732,16 @@ private theorem attesterSlashing_consolidationFrame {fork : Fork}
     (fun _ => rfl) (fun one two => two.trans one)
     (fun _ _ slashed => slashing_consolidationFrame electra slashed) foldedOk
 
-/-- A withdrawal request keeps the consolidation queue, and may add a partial withdrawal. -/
+/-- Before PQ, a withdrawal request keeps the consolidation queue, and may add a partial
+withdrawal. -/
 private theorem withdrawalRequest_consolidationFrame {fork : Fork}
-    {s t : BeaconState preset fork} (electra : .pectra ≤ fork) {request : WithdrawalRequest}
+    {s t : BeaconState preset fork} (electra : .pectra ≤ fork) (early : fork < .pq)
+    {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) :
     ((departureQueues electra t).2.2.1, (departureQueues electra t).2.2.2.1) =
       ((departureQueues electra s).2.2.1, (departureQueues electra s).2.2.2.1) := by
-  rcases withdrawalRequest_cases ok with rfl | ⟨index, _, _, initiated⟩ | ⟨index, v, owed, _, paid⟩
+  rcases withdrawalRequest_cases early ok with
+    rfl | ⟨index, _, _, initiated⟩ | ⟨index, v, owed, _, paid⟩
   · rfl
   · have frame := initiateExit_consolidationFrame electra initiated
     rw [frame]
@@ -736,7 +756,7 @@ private theorem withdrawalRequest_consolidationFrame {fork : Fork}
     · cases paid; rfl
 
 private theorem epoch_consolidationFrame {fork : Fork} {s t : BeaconState preset fork}
-    (electra : .pectra ≤ fork)
+    (electra : .pectra ≤ fork) (early : fork < .pq)
     (ok : processEpoch config checks s = .ok t) :
     (departureQueues electra t).2.2 = (departureQueues electra s).2.2 := by
   apply (processEpoch_trace ok).transport
@@ -747,17 +767,18 @@ private theorem epoch_consolidationFrame {fork : Fork} {s t : BeaconState preset
   cases k
   case registry =>
     simp only [EpochStage.Edge] at edge
-    refine processRegistryUpdates_invariant_of_electra electra
+    refine processRegistryUpdates_invariant_of_electra electra early
       (fun t => (departureQueues electra t).2.2 = (departureQueues electra a).2.2)
       ?_ rfl edge
     intro _ _ c index d kept stepped
     rcases registryEntry_departureQueues electra stepped with frame | ⟨_, initiated⟩
     · exact (congrArg (fun q => q.2.2) frame).trans kept
     · exact (initiateExit_consolidationFrame electra initiated).trans kept
-  all_goals exact congrArg (fun q => q.2.2) (epochStage_departureQueues electra edge nofun)
+  all_goals
+    exact congrArg (fun q => q.2.2) (epochStage_departureQueues electra early edge nofun)
 
 private theorem slot_consolidationFrame {fork : Fork} {s t : BeaconState preset fork}
-    (electra : .pectra ≤ fork)
+    (electra : .pectra ≤ fork) (early : fork < .pq)
     (ok : advanceSlot config checks s = .ok t) :
     (departureQueues electra t).2.2 = (departureQueues electra s).2.2 := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps ok
@@ -767,7 +788,7 @@ private theorem slot_consolidationFrame {fork : Fork} {s t : BeaconState preset 
     exact cachedEq ▸ rfl
   change (departureQueues electra run.epoched).2.2 = (departureQueues electra s).2.2
   obtain ⟨_, advance⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
-  · exact (epoch_consolidationFrame electra advance).trans cachedFrame
+  · exact (epoch_consolidationFrame electra early advance).trans cachedFrame
   · rw [same]
     exact cachedFrame
 
