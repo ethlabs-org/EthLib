@@ -7,6 +7,7 @@ public import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 public import EthLib.Consensus.Proofs.Transition.FfgStake
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaised
+import EthLib.Consensus.Proofs.Transition.PqDeposits
 import EthLib.Consensus.Proofs.Transition.BalanceCappedWithdrawals
 import EthLib.Consensus.Proofs.Transition.BuilderPayments
 import EthLib.Consensus.Proofs.Transition.EpochDecomposition
@@ -758,7 +759,7 @@ private theorem syncFold_floor {j : Nat} {reward proposerReward : Nat} {chosen :
 
 That amount is at most the participant reward for each of its seats in the current committee. -/
 private theorem syncAggregate_floor {f : Fork} {s t : BeaconState preset f}
-    {altair : .altair ≤ f} {aggregate : SyncAggregate preset}
+    {altair : .altair ≤ f ∧ f < .pq} {aggregate : SyncAggregate preset}
     (computed : processSyncAggregate config checks s altair aggregate = .ok t)
     {index : Nat} {validator : Validator} (found : s.validators.data[index]? = some validator) :
     ∃ reward : Gwei, syncParticipantReward s = .ok reward ∧
@@ -998,7 +999,7 @@ private theorem block_floor {f : Fork}
         -- From Altair, the first amount is its seats times the sync participant reward.
         --
         -- That reward is read after the block.
-        (if altair : .altair ≤ f then syncSeats t altair v.toNat *
+        (if altair : .altair ≤ f ∧ f < .pq then syncSeats t altair v.toNat *
           ((syncParticipantReward t).toOption.getD 0).toNat else 0) +
         -- The second is what the queued partial withdrawals pay it.
         min (blockQueuePaid (config := config) (checks := checks) s block v)
@@ -1117,7 +1118,7 @@ private theorem block_floor {f : Fork}
         (Nat.lt_of_not_le electra) operatedOk (Array.getElem?_eq_some_iff.mp inputFound).1
         lastClear)
   have syncFloor : actualBalanceAt ⟨f, last⟩ v.toNat ≤ actualBalanceAt ⟨f, t⟩ v.toNat +
-      (if altair : .altair ≤ f then syncSeats t altair v.toNat *
+      (if altair : .altair ≤ f ∧ f < .pq then syncSeats t altair v.toNat *
         ((syncParticipantReward t).toOption.getD 0).toNat else 0) := by
     split at synced
     · rename_i altair
@@ -1135,7 +1136,7 @@ private theorem block_floor {f : Fork}
           rw [syncedEq]
           rfl
         simp only [same, rewardOk, Except.toOption, Option.getD_some]
-      simp only [altair, ↓reduceDIte, seats, ← rewardValue]
+      simp only [altair, seats, ← rewardValue]
       exact floor
     · rename_i altair
       simp only [pure, Except.pure, Except.ok.injEq] at synced
@@ -1418,13 +1419,21 @@ private theorem partialWithdrawal_queueAppend {fork : Fork} {s t : BeaconState p
   · cases ok
     exact .of_same (PartialsSame.refl s)
 
+/-- From PQ, a full exit from the reserve keeps the queue. -/
+private theorem partialsSame_initiateReserveExit {forkEpoch : Epoch} {index : ValidatorIndex}
+    (computed : PqDeposits.initiateReserveExit forkEpoch state index = .ok (after, true)) :
+    PartialsSame state after := by
+  obtain ⟨_, _, _, _, set⟩ := PqDeposits.initiateReserveExit_success computed
+  exact .of_frame fun e => departureQueues_setValidator e set
+
 private theorem withdrawalRequest_queueAppend {fork : Fork} {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) : QueueAppend s t := by
-  rcases withdrawalRequest_cases ok with same | ⟨index, _, _, exited⟩ |
+  rcases withdrawalRequest_cases ok with same | ⟨-, _, reserve⟩ | ⟨index, _, _, exited⟩ |
     ⟨index, v, owed, _, withdrawn⟩
   · subst t
     exact .of_same (PartialsSame.refl s)
+  · exact .of_same (partialsSame_initiateReserveExit reserve)
   · exact .of_same (partialsSame_initiateValidatorExit exited)
   · exact partialWithdrawal_queueAppend withdrawn
 
@@ -1516,18 +1525,50 @@ private theorem operations_queueAppend {fork : Fork} {s t : BeaconState preset f
         (BlockFrame.foldlM (fun _ _ _ called => frame_processProposerSlashing called)
           proposers).slot))) rest).1
 
-/-- From Gloas, the payload of the parent appends to the queue only entries not yet withdrawable.
+/-- A step that keeps the queue keeps what was appended to it. -/
+private theorem QueueAppend.trans_same {fork : Fork} {s t u : BeaconState preset fork}
+    (one : QueueAppend s t) (two : PartialsSame t u) : QueueAppend s u := fun electra =>
+  let ⟨added, appended, late⟩ := one electra
+  ⟨added, by rw [two electra]; exact appended, late⟩
 
-Its withdrawal requests append them, and its other steps keep the queue. -/
-private theorem parent_queueAppend {fork : Fork} {s t : BeaconState preset fork}
-    {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
-    (ok : processParentExecutionPayload config checks s gloas body = .ok t) :
-    QueueAppend s t := by
-  rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
-    ⟨-, settled, deposited, withdrawn, consolidated, builderDeposited, exited, _, _, bits,
-      settledOk,
-      depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩
-  · exact .of_same (PartialsSame.refl _)
+/-- From PQ, the preregistrations and the exit requests of a parent keep the queue. -/
+private theorem partialsSame_parentPq {fork : Fork} {exited preregistered requested :
+    BeaconState preset fork} {pq : .pq ≤ fork} {requests : ExecutionRequests preset fork}
+    (preregisteredOk : (requests.validatorPreregistrations pq).data.toList.foldlM
+      (processValidatorPreregistrationRequest · pq ·) exited = .ok preregistered)
+    (requestedOk : (requests.voluntaryExits pq).data.toList.foldlM
+      (processVoluntaryExitRequest config · pq ·) preregistered = .ok requested) :
+    PartialsSame exited requested := by
+  have first : PartialsSame exited preregistered :=
+    PartialsSame.foldlM (fun _ _ _ called => by
+      obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq called
+      exact PartialsSame.refl _) preregisteredOk
+  refine first.trans (PartialsSame.foldlM (fun _ _ _ called => ?_) requestedOk)
+  rcases processVoluntaryExitRequest_cases called with rfl | ⟨_, reserve⟩ | ⟨_, exit⟩
+  · exact PartialsSame.refl _
+  · exact partialsSame_initiateReserveExit reserve
+  · exact partialsSame_initiateValidatorExit exit
+
+/-- The requests of a full parent through its builder exits append only entries not yet
+withdrawable, and keep the slot. -/
+private theorem parent_queueAppend_requests {fork : Fork}
+    {s settled deposited withdrawn consolidated builderDeposited exited :
+      BeaconState preset fork}
+    {gloas : .glamsterdam ≤ fork} {requests : ExecutionRequests preset fork}
+    (settledOk : settleParentPayment s gloas = .ok settled)
+    (depositsOk : requests.deposits.data.toList.foldlM
+      (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited)
+    (withdrawalsOk : requests.withdrawals.data.toList.foldlM
+      (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
+      .ok withdrawn)
+    (consolidationsOk : requests.consolidations.data.toList.foldlM
+      (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
+      .ok consolidated)
+    (buildersOk : (requests.builderDeposits gloas).data.toList.foldlM
+      (processBuilderDepositRequest config checks · gloas ·) consolidated = .ok builderDeposited)
+    (exitsOk : (requests.builderExits gloas).data.toList.foldlM
+      (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited) :
+    QueueAppend s exited := by
   have settledEq := settleParentPayment_eq settledOk
   have settledSame : PartialsSame s settled := fun _ => by rw [settledEq]
   have settledSlot : settled.slot = s.slot := by rw [settledEq]
@@ -1552,9 +1593,32 @@ private theorem parent_queueAppend {fork : Fork} {s t : BeaconState preset fork}
     (fun _ _ _ called => frame_processWithdrawalRequest called) withdrawalsOk).slot
   exact ((QueueAppend.of_same (settledSame.trans deposits)).trans withdrawals (by
     simp only [getCurrentEpoch, depositedSlot, settledSlot]; exact UInt64.le_refl _)).trans
-    (.of_same (consolidations.trans (builders.trans (exits.trans fun _ => rfl)))) (by
+    (.of_same (consolidations.trans (builders.trans exits))) (by
       simp only [getCurrentEpoch, withdrawnSlot, depositedSlot, settledSlot]
       exact UInt64.le_refl _)
+
+/-- From Gloas, the payload of the parent appends to the queue only entries not yet withdrawable.
+
+Its withdrawal requests append them, and its other steps keep the queue. From PQ these include
+the preregistrations and the exit requests, which exit a validator or keep the state. -/
+private theorem parent_queueAppend {fork : Fork} {s t : BeaconState preset fork}
+    {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
+    (ok : processParentExecutionPayload config checks s gloas body = .ok t) :
+    QueueAppend s t := by
+  rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
+    ⟨-, -, settled, deposited, withdrawn, consolidated, builderDeposited, exited, _, _, bits,
+      settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩ |
+    ⟨-, pq, applied⟩
+  · exact .of_same (PartialsSame.refl _)
+  · exact (parent_queueAppend_requests settledOk depositsOk withdrawalsOk consolidationsOk
+      buildersOk exitsOk).trans_same fun _ => rfl
+  · obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, preregistered,
+      requested, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk,
+      exitsOk, preregisteredOk, requestedOk, -, rfl⟩ := applyParentExecutionPayload_ok_of_pq pq
+      applied
+    exact (parent_queueAppend_requests settledOk depositsOk withdrawalsOk consolidationsOk
+      buildersOk exitsOk).trans_same
+      ((partialsSame_parentPq preregisteredOk requestedOk).trans fun _ => rfl)
 
 /-- From Electra, the queue of a block over the state that its withdrawals start from.
 
@@ -1598,7 +1662,6 @@ private theorem block_partialLedger {fork : Fork} {s t : BeaconState preset fork
   have stateOk :
       withdrawalState (config := config) (checks := checks) s block = .ok run.headed := by
     simp only [withdrawalState, paid, bind, Except.bind, headedOk]
-  simp only [altair, ↓reduceDIte] at synced
   -- The payload of the parent appends entries not yet withdrawable, and keeps the slot.
   obtain ⟨parentAppend, parentSlot⟩ :
       QueueAppend s run.parented ∧ run.parented.slot = s.slot := by
@@ -1649,10 +1712,17 @@ private theorem block_partialLedger {fork : Fork} {s t : BeaconState preset fork
         (by rw [revealedEq])
     · rw [StateBeforeOperationsRun.result, run.votedSkipped (Nat.le_of_not_lt early), revealedEq]
   obtain ⟨new, queue, late⟩ := operations_queueAppend operatedOk electra
-  obtain ⟨_, syncedEq⟩ := processSyncAggregate_eq synced
+  -- From PQ the block has no sync aggregate, and before it the aggregate keeps the queue.
+  have syncedQueue : t.pendingPartialWithdrawals electra =
+      operated.pendingPartialWithdrawals electra := by
+    split at synced
+    · obtain ⟨_, syncedEq⟩ := processSyncAggregate_eq synced
+      rw [syncedEq]
+    · cases synced
+      rfl
   refine ⟨run.headed, partials, count, parentNew, new, stateOk, headedEpoch, headedQueue,
     parentLate, readOk, ?_, ?_⟩
-  · rw [syncedEq, ← executedQueue, ← votedQueue]
+  · rw [syncedQueue, ← executedQueue, ← votedQueue]
     exact queue
   · simpa only [getCurrentEpoch, slot] using late
 
@@ -2312,7 +2382,7 @@ theorem effectiveFall_le
     let base (i : ℕ) := ((getBaseReward state totalGwei (UInt64.ofNat i)).toOption.getD 0).toNat
     let seatReward := if .altair ≤ P.fork then ((syncParticipantReward state).toOption.getD 0).toNat
       else 0
-    let seats (i : ℕ) := if altair : .altair ≤ P.fork then
+    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .pq then
         ((state.currentSyncCommittee altair).value.pubkeys.toList.filter fun key =>
           (validator i).any (·.pubkey == key)).length
       else 0
@@ -2395,7 +2465,7 @@ theorem effectiveFall_le
   have readsAt : ∀ {w : ForkedBeaconState preset} (run : Run config checks R w),
       getCurrentEpoch w.state = getCurrentEpoch R.state →
       (w.fork = R.fork ∧ validatorKeys R.state <+: validatorKeys w.state ∧
-        ∀ (altair : .altair ≤ w.fork) (altair' : .altair ≤ R.fork),
+        ∀ (altair : .altair ≤ w.fork ∧ w.fork < .pq) (altair' : .altair ≤ R.fork ∧ R.fork < .pq),
           (w.state.currentSyncCommittee altair).value.pubkeys.toList =
             (R.state.currentSyncCommittee altair').value.pubkeys.toList) ∧
       EffectiveKept R.state w.state ∧
@@ -2491,15 +2561,15 @@ theorem effectiveFall_le
     -- The sync amount of the validator, read at any state of the epoch.
     have syncAt : ∀ {w : ForkedBeaconState preset} (toW : Run config checks R w)
         (wEpoch : getCurrentEpoch w.state = getCurrentEpoch R.state)
-        (altairW : .altair ≤ w.fork),
+        (altairW : .altair ≤ w.fork ∧ w.fork < .pq),
         syncSeats w.state altairW v.toNat *
           ((syncParticipantReward w.state).toOption.getD 0).toNat = sync v.toNat := by
       intro w toW wEpoch altairW
       obtain ⟨⟨fEq, keysW, committeeW⟩, keptW, growsW, activeW⟩ := readsAt toW wEpoch
-      have altairR : .altair ≤ R.fork := fEq ▸ altairW
-      have altairP : .altair ≤ P.fork := by rw [PT, RT]; exact altairR
+      have altairR : .altair ≤ R.fork ∧ R.fork < .pq := fEq ▸ altairW
+      have altairP : .altair ≤ P.fork ∧ P.fork < .pq := by rw [PT, RT]; exact altairR
       have seatsSame : syncSeats w.state altairW v.toNat = seats v.toNat := by
-        simp only [seats, altairP, dite_true, syncSeats]
+        simp only [seats, altairP, syncSeats]
         refine seats_eq altairW altairP ?_ ?_
         · rw [committeeW altairW altairR, committeeP altairP altairR]
         · obtain ⟨u, readW, keyW⟩ := validators_getElem?_of_validatorKeys_prefix keysW foundR
