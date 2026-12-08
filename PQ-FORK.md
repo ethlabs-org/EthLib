@@ -1130,6 +1130,19 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
   The proofs read the lifecycle of the registry only before PQ; from PQ the guard has no proof.
 - **Review:** pending an independent review.
 
+## The base reward of a block reads the curve
+
+- **Declarations:** `blockPerIncrement`, `blockRewardCap` and the theorems of `Proofs/Transition/Totality/SupplyBlock` that read them; `FlagsWithinActive` and its theorems in `Totality/FlagWeight` and `Totality/FlagsActive`; `processBlock_supplyPotential_le` and `processBlock_exits`.
+  New: `getBaseRewardTotal_congr` in `Totality/Reserve`, and `getTotalReserveBalance_processBlock`, `getTotalReserveBalance_attestationsStart` and `getBaseRewardTotal_eq_of_totals` in `Proofs/Transition/ReserveKept`.
+- **Before:** `blockPerIncrement preset state` read the base reward per increment at `getTotalActiveBalance state`.
+  From PQ the attestations read it at the curve total, which bounded the reward from above only.
+- **After:** `blockPerIncrement preset config state` reads it at `getBaseRewardTotal config state`, zero before Altair and on a read error.
+  Before PQ it is the same value, errors included, by `getBaseRewardTotal_of_lt_pq`.
+  A block keeps the curve total: the active total as before, and from PQ the reserve total through ReserveKept.
+- **Reason:** [ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7514734492); the departures bound of lane E reads the same total.
+- **Callers:** `Departures`, `ChainHolds` and `ChainBlock` pass the configuration with lane E's change to `activeBalanceAt_le_total`.
+- **Checks:** on the unit-2 base `94d530569`, `lake build --wfail` passes for ReserveKept, Totality/Reserve, SupplyBlock, FlagWeight, FlagsActive, PotentialBlock and ExitsBlock.
+
 ## The epoch of a bounded run at PQ
 
 - **Declarations:** `processEpoch_exists_ok_of_run` in `Proofs/Transition/Totality/RunStep`, and the new `Config.PqQuotientsFit` with `Config.pqQuotientsFit_mainnet` in `Proofs/Transition/Totality/Bound`.
