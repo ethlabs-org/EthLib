@@ -685,6 +685,8 @@ theorem Execution.exists_sent_of_votesBelow {anchor : Store preset fork}
   have epochFits := (computeEpochAtSlot preset attestation.data.slot).toNat_lt
   have attesters := run.getAttestingIndices_eq (attestation := attestation) (by omega)
     (UInt64.le_iff_toNat_le.mpr (by rw [activityFixedEpoch_toNat]; omega)) (by omega)
+    (fun _ => ⟨UInt64.le_iff_toNat_le.mpr (by rw [getPreviousEpoch_toNat]; omega),
+      UInt64.le_iff_toNat_le.mpr epochNat⟩)
   have boundaryIndexed : getIndexedAttestation boundary attestation = .ok indexed := by
     rw [← indexedOk]
     simp only [getIndexedAttestation, ← attesters]

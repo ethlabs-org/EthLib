@@ -351,6 +351,7 @@ theorem committees_of_runKept
         getCommitteeCountPerSlot start (getCurrentEpoch start) :=
   run.committees_count (by omega) (getCurrentEpoch_le_activityFixedEpoch start)
     (by rw [same]; omega)
+    (fun _ => ⟨same ▸ getPreviousEpoch_le w, UInt64.le_refl _⟩)
 
 /-- At a slot of the epoch, the honest block of a proposal, if there is one, keeps the walk.
 
