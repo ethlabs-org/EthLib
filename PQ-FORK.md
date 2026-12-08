@@ -67,7 +67,14 @@ The readers need a key shared through the checkpoint registry, so a weaker concl
   Lane 2's [reader analysis and tail controls](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7506394611) show containment holds at 16 and fails at 17 and 40 for `C = 12`, lookahead 4.
 - Later work: a conclusion about keys rather than indices could recover coverage under non-finality.
 - At spec `f4264c2c4` every PQ activation has its eligibility at or below finality ("Activation requires finality again at PQ" below).
-  That should remove this recency premise and the head-totality justified-switch case below. Lane 2 is checking that the transport argument needs nothing more. Until it confirms, the bounded statements stand.
+  That alone does not remove this recency premise.
+  It bounds an epoch number in one run's final state, which does not place an index in the registry of the common finalized root of two branches. That would need a fact tying the append to that prefix ([GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7519871332)).
+  The bounded transport statements stand.
+- Fast confirmation's receiver weight-existence theorem drops the premise by a local PQ argument instead.
+  In the cached balance source, split on the window index's attester record.
+  An absent record makes `attestsIn` false without reading the registry.
+  A present record is inside the cached registry by the record invariant.
+  So the accepted indices are a subset of the source's own attesting set, and its total bounds their sum.
 - [Ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507072996); [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7510736000).
 
 Committee agreement at PQ reads attesting membership from the attester records, which pruning keeps only from the epoch before the previous one: a state at epoch C keeps every record that attests at C − 2 or later.
@@ -1091,8 +1098,8 @@ It holds because each PQ activation is gated on finalized eligibility.
 The old disjunct `.pq ≤ fork ∧ PqScheduled v` is gone, and so is `PqScheduled`. Its readers (ExitCharges, BalanceBounds) used only the left disjunct.
 `PqUnqueuedExit` (activation `FAR` or exit at the PQ fork epoch) keeps its statement and still covers the exits written outside the queue: `exitUnseatedEntrants` and the immediate exit of a new deposit without an XMSS key.
 
-What it may close: the PQ recency premise on fast confirmation's registry transport, the PQ eligibility exception in `PendingTail`, and head totality's justified-switch case.
-Lane 2 checks that each pre-PQ argument needs nothing beyond this fact, and each closes only with its restated reader.
+It does not by itself close the PQ recency premise on fast confirmation's registry transport, or head totality's justified-switch case.
+Both compare registries across branches, and this fact bounds an epoch in one run; it does not say the index was present at the common prefix.
 It does not close `headRecent`, which comes from the attester-record prune, not from activation.
 
 Lane L3 (Pari), `work/pari/pq-unit3-exit-queue` `9bfbff730` and `f4096eab2` ([records](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7519371493), [ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7519445124), [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7519661652), source-only; the module's closure is not yet green).
