@@ -288,14 +288,14 @@ end BookedEligible
 
 /-- From PQ, the deposit stage is in the relation, given a PQ fork epoch below FAR. -/
 theorem bookedEligible_processPendingDeposits (pq : .pq ≤ fork)
-    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
+    (_live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
     (computed : processPendingDepositsAtFork config checks s (Nat.le_trans (by decide) pq) =
       .ok t) : BookedEligible (Nat.le_trans (by decide) pq) s t := by
   simp only [processPendingDepositsAtFork, pq, ↓reduceDIte] at computed
   exact processPendingDeposits_of (BookedEligible _) BookedEligible.refl
     (fun one two => one.trans two)
-    (fun ok => ⟨(earliestLeLaws _).applyPendingDepositPq ok, fun below =>
-      ⟨eligibleKept_applyPendingDepositPq live ok below,
+    (fun ok => ⟨(earliestLeLaws _).applyPendingDepositPq ok, fun _ =>
+      ⟨eligibleKept_applyPendingDepositPq ok,
         appendedEligible_applyPendingDepositPq ok⟩⟩)
     (fun _ _ _ => .of_booked (.of_kept (UInt64.le_refl _) (.of_data rfl)) (Nat.le_refl _))
     computed

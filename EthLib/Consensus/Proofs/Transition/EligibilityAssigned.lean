@@ -695,13 +695,9 @@ private theorem EligibleKept.push {s t : BeaconState preset fork} {x : Validator
   have inside := (Array.getElem?_eq_some_iff.mp read).1
   simp [Nat.ne_of_lt inside, read]
 
-/-- A PQ pending deposit keeps Q at every old index, given two epochs below `FAR_FUTURE_EPOCH`.
-
-They are the PQ fork epoch and the booking, the end of the consolidation queue after it. -/
+/-- A PQ pending deposit keeps Q at every old index, with no premise. -/
 theorem eligibleKept_applyPendingDepositPq {pq : .pq ≤ fork} {s t : BeaconState preset fork}
-    {d : PendingDeposit} (_live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH)
-    (run : applyPendingDepositPq config checks s pq d = .ok t)
-    (_booked : t.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≠ FAR_FUTURE_EPOCH) :
+    {d : PendingDeposit} (run : applyPendingDepositPq config checks s pq d = .ok t) :
     EligibleKept s t := by
   unfold applyPendingDepositPq at run
   dsimp only at run
@@ -767,13 +763,13 @@ end BookedKept
 /-- From PQ, the deposit stage is in the relation, given a PQ fork epoch below `FAR_FUTURE_EPOCH`.
 -/
 theorem bookedKept_processPendingDeposits (pq : .pq ≤ fork)
-    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
+    (_live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
     (computed : processPendingDepositsAtFork config checks s (Nat.le_trans (by decide) pq) =
       .ok t) : BookedKept (Nat.le_trans (by decide) pq) s t := by
   simp only [processPendingDepositsAtFork, pq, ↓reduceDIte] at computed
   exact processPendingDeposits_of (BookedKept _) BookedKept.refl (fun one two => one.trans two)
     (fun ok => ⟨(earliestLeLaws _).applyPendingDepositPq ok,
-      eligibleKept_applyPendingDepositPq live ok⟩)
+      fun _ => eligibleKept_applyPendingDepositPq ok⟩)
     (fun _ _ _ => .of_kept (UInt64.le_refl _) (.of_data rfl)) computed
 
 /-! ## A PQ epoch and a PQ slot -/
@@ -909,9 +905,11 @@ theorem eligibleKept_processBlock {engine : ExecutionEngine preset fork}
 
 /-- The upgrade to PQ keeps Q at every index, with no premise on either fork epoch.
 
-A signer keeps its epochs, and a registered or demoted validator loses its activation epoch.
+A registered validator with a finalized eligibility epoch gets an activation epoch, or keeps a
+lower one. Registration can assign or lower an activation epoch; it does not erase it.
 
-Any other validator changes only its exit and withdrawable epochs. -/
+An active validator with execution credentials and no exit keeps its epochs. Any other
+validator changes only its exit and withdrawable epochs. -/
 theorem eligibleKept_upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq}
     -- A registered validator with a finalized eligibility epoch is activated at the upgrade.
