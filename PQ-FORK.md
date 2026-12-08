@@ -683,7 +683,7 @@ The required end state is an all-fork `block_balances` with these parts:
 - sizes, activation, fresh keys and the per-index guarantees at every fork, with the witnessed reserve-exit indices carried through request, block and run composition, keeping their two next-epoch writes and activation `FAR`;
 - `SyncRewardRead` restricted to the sync era, with zero sync reward at PQ;
 - the reward read tied to the PQ curve (active plus reserve stake, `Reserve.lean:60–67`), not the active-only total.
-- `Credited.potential`, `Run.withdrawableKept_of_same_epoch` and `Run.balanceCorrections_of_same_epoch` without their guards, and a same-epoch `Step.block` control with `applySignedBlock … true = .ok`. That control is the checked counterexample for the old run statement.
+- `Credited.potential`, `Run.withdrawableKept_of_same_epoch` and `Run.balanceCorrections_of_same_epoch` without their guards. The checked counterexample for the old statements is a `processBlock` control in which one withdrawal request reserve-exits a validator from 10/10 to `e + 1`; a signed `Step.block` wrapper is optional, and without it the run statement is refuted by that control plus the fact that a successful step runs the block.
 
 The reserve-exit exception is one endpoint shape, `ReserveExitWrote epoch old new` in `PqReserveExit`: old and new activation `FAR`, and new exit and withdrawable both `epoch + 1` in natural numbers.
 It records the shape a successful reserve exit leaves; it does not prove that a request took place.
