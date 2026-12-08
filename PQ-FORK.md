@@ -737,3 +737,23 @@ The [checkpoint 8 proof branch](https://github.com/ethlabs-org/workbench/issues/
 - **Unchanged statements:** `honestAttestation_signers` and `processAttestation_honestAttestation` still take evidence of a successful build.
 - **Callers:** `LivenessBlock` and `HonestSlotAggregate` must pass the bound on their BLS paths and use the collector at PQ; this is not a pre-PQ restriction on liveness.
 - **Checks:** The checkpoint owner reports passing named targets and standard axioms on `6818efcf9`; independent review and caller builds are separate gates.
+
+### Proposer signatures and slot aggregates
+
+The [checkpoint 9 proof branch](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7502819262) keeps the state-root calculation separate from signature verification.
+
+- **State root:** `computeNewStateRoot_eq_ok_iff` uses zero BLS and XMSS signature fields, runs the transition with `validateResult = false`, and hashes the resulting state.
+- **Signed transition:** `stateTransition_of_computeNewStateRoot` covers every fork and requires verification of the block with its updated root, using BLS before PQ and XMSS from PQ.
+  The theorem does not supply a signature.
+- **Requests:** At PQ, `mem_requestTypes` adds `0x07` for preregistration and `0x09` for voluntary exit; it does not add `0x08`.
+- **On-chain BLS aggregation:** The `computeOnChainAggregate` lemmas cover Pectra through the last pre-PQ fork, including committee-bit order and the BLS point-at-infinity case.
+- **Slot aggregate:** `honestSlotAggregate` refuses at PQ before committee lookup, so `lt_pq_of_honestSlotAggregate` derives the fork bound from success.
+  `honestSlotAggregate_exists_ok` takes `beforePq`, while `honestSlotAggregate_spec` uses the successful build to project `.bls` without another premise.
+- **Callers:** The pre-Electra branch at `LivenessBlock:712` implies `beforePq`.
+  The Electra-and-later branch at `:532` must split by fork and use `computeBlockAttestations` at PQ.
+- **Checks:** Independent GPT source review accepted these helper contracts and the two corresponding `SOUNDNESS.md` sentences on `aecb18f09`.
+  The owner reports a strict named build of `HonestProposer` and `HonestSlotAggregate` with only standard axioms on the audited declarations.
+  This does not establish whole-block PQ gathering or liveness.
+
+The operations-prefix proof reuses `MarksKept` for activation and eligibility through the three successful folds.
+Its epoch bound and conclusion are unchanged.
