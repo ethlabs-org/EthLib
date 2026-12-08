@@ -752,4 +752,132 @@ theorem Run.baseRewardTotal_of_same_epoch {x y : ForkedBeaconState preset}
   subst fork
   exact getBaseRewardTotal_eq_of_totals active reserve
 
+/-! ## A step of a block keeps the reserve of its epoch -/
+
+/-- A step inside the epoch of its start keeps each old index in or out of the reserve.
+
+From PQ it appends no validator. -/
+structure ReserveShapeKept (s t : BeaconState preset fork) : Prop where
+  epoch : getCurrentEpoch t = getCurrentEpoch s
+  size : s.validators.data.size ≤ t.validators.data.size
+  kept : .pq ≤ fork → t.validators.data.size = s.validators.data.size
+  reserve : ∀ (forkEpoch : Epoch) (i : ℕ) (v : Validator), s.validators.data[i]? = some v →
+    ∃ w, t.validators.data[i]? = some w ∧
+      isReserveValidator forkEpoch w (getCurrentEpoch s) =
+        isReserveValidator forkEpoch v (getCurrentEpoch s)
+
+namespace ReserveShapeKept
+
+theorem refl (s : BeaconState preset fork) : ReserveShapeKept s s :=
+  ⟨rfl, Nat.le_refl _, fun _ => rfl, fun _ _ v found => ⟨v, found, rfl⟩⟩
+
+theorem trans {s u t : BeaconState preset fork} (one : ReserveShapeKept s u)
+    (two : ReserveShapeKept u t) : ReserveShapeKept s t where
+  epoch := two.epoch.trans one.epoch
+  size := Nat.le_trans one.size two.size
+  kept pq := (two.kept pq).trans (one.kept pq)
+  reserve forkEpoch i v found := by
+    obtain ⟨m, middle, first⟩ := one.reserve forkEpoch i v found
+    obtain ⟨w, read, second⟩ := two.reserve forkEpoch i m middle
+    rw [one.epoch] at second
+    exact ⟨w, read, second.trans first⟩
+
+/-- A step inside the epoch that keeps the validators. -/
+theorem of_validators {s t : BeaconState preset fork}
+    (same : t.validators.data = s.validators.data)
+    (epoch : getCurrentEpoch t = getCurrentEpoch s) : ReserveShapeKept s t :=
+  ⟨epoch, by rw [same], fun _ => by rw [same],
+    fun _ _ v found => ⟨v, by rw [same]; exact found, rfl⟩⟩
+
+/-- A step that keeps the validators and the slot. -/
+theorem of_data {s t : BeaconState preset fork} (same : t.validators.data = s.validators.data)
+    (slot : t.slot = s.slot) : ReserveShapeKept s t :=
+  of_validators same (by simp only [getCurrentEpoch, slot])
+
+/-- From PQ a step that keeps the reserve and the effective balances keeps the reserve total. -/
+theorem totalReserveBalance {forkEpoch : Epoch} {s t : BeaconState preset fork}
+    (kept : ReserveShapeKept s t) (effective : EffectiveKept s t) (pq : .pq ≤ fork) :
+    getTotalReserveBalance forkEpoch t = getTotalReserveBalance forkEpoch s := by
+  refine totalReserveBalance_congr kept.epoch fun k => ?_
+  cases found : s.validators.data[k]? with
+  | some v =>
+    obtain ⟨w, read, reserve⟩ := kept.reserve forkEpoch k v found
+    have balance := effective k (Array.getElem?_eq_some_iff.mp found).1
+    simp only [effectiveAt, read, found, Option.map_some, Option.getD_some] at balance
+    simp only [read, Option.map_some, reserveRead, reserve, UInt64.toNat_inj.mp balance]
+  | none =>
+    have size := kept.kept pq
+    have outside : s.validators.data.size ≤ k := by
+      simpa [Array.getElem?_eq_none_iff] using found
+    simp only [Array.getElem?_eq_none (show t.validators.data.size ≤ k by omega),
+      Option.map_none]
+
+/-- A step that keeps the reserve, the effective and the active balances keeps the reward total.
+
+That is the base reward total, at every fork. -/
+theorem baseRewardTotal {s t : BeaconState preset fork} (kept : ReserveShapeKept s t)
+    (effective : EffectiveKept s t) (active : getTotalActiveBalance t = getTotalActiveBalance s) :
+    getBaseRewardTotal config t = getBaseRewardTotal config s := by
+  unfold getBaseRewardTotal
+  rw [active]
+  split
+  · rename_i pq
+    rw [kept.totalReserveBalance effective pq]
+  · rfl
+
+end ReserveShapeKept
+
+private theorem ReserveStep.shapeKept {s t : BeaconState preset fork} (step : ReserveStep s t) :
+    ReserveShapeKept s t :=
+  ⟨by simp only [getCurrentEpoch, step.slot], step.size, step.kept, fun _ i v found => by
+    obtain ⟨w, read, shape⟩ := step.shape i v found
+    exact ⟨w, read, shape.reserve⟩⟩
+
+theorem reserveShapeKept_processProposerSlashing {slashing : ProposerSlashing fork}
+    (computed : processProposerSlashing config checks state slashing = .ok after) :
+    ReserveShapeKept state after :=
+  (reserveStep_processProposerSlashing computed).shapeKept
+
+theorem reserveShapeKept_processAttesterSlashing {slashing : AttesterSlashing preset fork}
+    (computed : processAttesterSlashing config checks state slashing = .ok after) :
+    ReserveShapeKept state after :=
+  (reserveStep_processAttesterSlashing computed).shapeKept
+
+theorem reserveShapeKept_processDeposit {before : fork < .hegota} {deposit : Deposit}
+    (computed : processDeposit config checks before state deposit = .ok after) :
+    ReserveShapeKept state after :=
+  (reserveStep_processDeposit computed).shapeKept
+
+theorem reserveShapeKept_processVoluntaryExit {signed : SignedVoluntaryExit}
+    (computed : processVoluntaryExit config checks state signed = .ok after) :
+    ReserveShapeKept state after :=
+  (reserveStep_processVoluntaryExit computed).shapeKept
+
+theorem reserveShapeKept_processBlsToExecutionChange {signed : SignedBLSToExecutionChange}
+    (computed : processBlsToExecutionChange config checks state signed = .ok after) :
+    ReserveShapeKept state after :=
+  (reserveStep_processBlsToExecutionChange computed).shapeKept
+
+theorem reserveShapeKept_processExecutionRequests {body : BeaconBlockBody preset fork}
+    {electra : .pectra ≤ fork ∧ fork < .glamsterdam}
+    (computed : processExecutionRequests config state body electra = .ok after) :
+    ReserveShapeKept state after :=
+  (reserveStep_processExecutionRequests computed).shapeKept
+
+theorem reserveShapeKept_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
+    {body : BeaconBlockBody preset fork}
+    (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
+    ReserveShapeKept state after :=
+  (processParentExecutionPayload_step_of ReserveStep ReserveStep.refl
+    (fun one two => one.trans two)
+    (fun frame same => ReserveStep.of_data (congrArg (·.data) same) frame.slot)
+    reserveStep_processWithdrawalRequest reserveStep_processConsolidationRequest
+    reserveStep_processVoluntaryExitRequest computed).shapeKept
+
+theorem reserveShapeKept_processBlock {engine : ExecutionEngine preset fork}
+    {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state block = .ok after) :
+    ReserveShapeKept state after :=
+  (reserveStep_processBlock computed).shapeKept
+
 end EthLib.Consensus
