@@ -680,10 +680,10 @@ Their readers:
 - `effectiveFall_le` takes no guard: its only link, `processOperations_floor`, has none.
 
 The 10/10 → 6/6 fall is not reachable.
-Write U for: every validator with activation `FAR` has exit `FAR` or exit at most the current epoch plus one.
-Before PQ only an active validator starts an exit; the upgrade gives a pending unregistered validator exit `E` and the reserve exit `FAR`; at PQ the unseated exit writes the current epoch and a reserve exit the next one.
-So a reachable reserve exit takes exit from `FAR`, where `Later.withdrawable` holds vacuously, or rewrites the same epoch.
-U is proved on runs from genesis (`Run.unactivatedExitsNear`, owned by b306), and `block_balances`, the two run theorems and their readers keep their old conclusions at every fork under U as an anchor premise; the parent-payload control shows U is needed ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7514467797)).
+Write U for: every validator with activation `FAR` whose exit equals its withdrawable epoch and is not `FAR` has exit at most the current epoch plus one.
+Before PQ every set exit is below its withdrawable epoch (`MIN_VALIDATOR_WITHDRAWABILITY_DELAY ≥ 1`), so the upgrade's registered non-signers, which keep their exits with activation `FAR`, lie outside U and no later write can touch them; the upgrade gives a pending unregistered validator exit `E` and withdrawable `E + UD`, and at PQ the unseated exit writes `current`/`current + MIN` and a reserve exit `E + 1`/`E + 1`.
+So a reachable reserve exit takes exit from `FAR`, where `Later.withdrawable` holds vacuously, or rewrites the same `E + 1`.
+U is proved on runs from genesis (`Run.unactivatedExitsNear`, owned by b306), and `block_balances`, the two run theorems and their readers keep their old conclusions at every fork under U as an anchor premise; the parent-payload control shows U is needed ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7514467797), [corrected form](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7514509892)).
 
 The required end state is an all-fork `block_balances` with these parts:
 - activity through `forkActiveKept_of_marks` and `forkActiveKept_processBlock`;
