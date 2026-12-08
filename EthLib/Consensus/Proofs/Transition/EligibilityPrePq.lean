@@ -439,7 +439,8 @@ theorem activatedEligible_advanceSlot_prePq (before : fork < .pq)
     ActivatedEligible s → ActivatedEligible t := by
   intro held
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
-  have cachedHolds := (frame_processSlot run.cachedOk).invariant holds
+  have cachedHolds := (frame_processSlot run.cachedOk).invariant holds fun pq =>
+    (holds.records pq).of_processSlot run.cachedOk
   obtain ⟨_, cached⟩ := processSlot_ok run.cachedOk
   have first : ActivatedEligible run.cached := qOfData (by rw [cached]) held
   have second : ActivatedEligible run.epoched := by
@@ -642,7 +643,8 @@ private theorem Run.invariant_activatedEligible {g x : ForkedBeaconState preset}
       | slot computed => exact (advanceSlotAcross_invariant holds computed).1
       | block engine signed due applied =>
         obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps applied
-        exact (frame_processBlock blockRun.processedOk).invariant holds
+        exact (frame_processBlock blockRun.processedOk).invariant holds fun pq =>
+          (holds.records pq).of_processBlock blockRun.processedOk
     rcases pqOr with pq | held
     · exact .inl (step.pq_le pq)
     · by_cases before : middle.fork < Fork.pq

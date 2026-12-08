@@ -57,7 +57,8 @@ private theorem advanceSlot_currentJustified_mono (holds : Invariant state)
   change state.currentJustifiedCheckpoint.epoch ≤ run.epoched.currentJustifiedCheckpoint.epoch
   rw [← frame.currentJustified]
   obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
-  · exact processEpoch_currentJustified_mono (frame.invariant holds) epochedOk
+  · exact processEpoch_currentJustified_mono (frame.invariant holds fun pq =>
+      (holds.records pq).of_processSlot run.cachedOk) epochedOk
   · rw [same]
     exact UInt64.le_refl _
 
@@ -189,7 +190,8 @@ private theorem advanceSlot_keeps (holds : Invariant state) (below : FinalBelow 
   obtain ⟨boundary, epochedOk⟩ | ⟨inside, same⟩ := epochIfLast_cases run.epochedOk
   · obtain ⟨justified, justifiedOk, rest⟩ := processEpoch_frame epochedOk
     obtain ⟨justifiedBelow, link⟩ :=
-      justification_step (frame.invariant holds) cachedBelow cachedLinked justifiedOk
+      justification_step (frame.invariant holds fun pq =>
+        (holds.records pq).of_processSlot run.cachedOk) cachedBelow cachedLinked justifiedOk
     have step := nextSlot_epoch_of_boundary run.next_toNat boundary
     have cachedNat := getCurrentEpoch_toNat run.cached
     rw [frame.slot] at cachedNat
