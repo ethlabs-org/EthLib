@@ -260,7 +260,7 @@ def Preset.departureWeight (preset : Preset) : Nat :=
 
 /-- Before PQ, the plain active balance in the current epoch is at most the active total. -/
 private theorem activeBalanceAt_le_total {state : BeaconState preset fork} {total : Gwei}
-    (computed : getTotalActiveBalance state = .ok total) :
+    (before : fork < .pq) (computed : getTotalActiveBalance state = .ok total) :
     activeBalanceAt state (getCurrentEpoch state) ≤ total.toNat := by
   obtain ⟨indices, checked, totalOk⟩ := bind_ok_iff.mp computed
   obtain ⟨-, fits, rfl⟩ := getTotalBalance_ok_iff.mp totalOk
@@ -285,11 +285,12 @@ private theorem activeBalanceAt_le_total {state : BeaconState preset fork} {tota
   | none => simp
   | some v =>
     by_cases active : isActiveValidator v (getCurrentEpoch state) = true
-    · have fits := lt_of_getActiveValidatorIndicesChecked_ok checked found active
+    · have fits := lt_of_getActiveValidatorIndicesChecked_ok before checked found active
       have inside := (Array.getElem?_eq_some_iff.mp found).1
       have member : j.toUInt64 ∈ indices :=
         (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mpr ⟨v, by
-          rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' fits]; exact found, active⟩
+          rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' fits]; exact found,
+          by simp [isAttestingAtFork, active]; exact fun pq => absurd pq (Nat.not_le_of_lt before)⟩
       have mark : (markIndices state.validators.data.size indices)[j]? = some true := by
         rw [getElem?_markIndices]
         simp only [inside, ↓reduceIte, Option.some.injEq, List.any_eq_true, beq_iff_eq]
@@ -472,7 +473,7 @@ theorem activeBalanceAt_le_baseRewardTotal {config : Config} {state : BeaconStat
               simp [active]
     omega
   · rw [getBaseRewardTotal_of_lt_pq (Nat.lt_of_not_le pq)] at computed
-    exact activeBalanceAt_le_total computed
+    exact activeBalanceAt_le_total (Nat.lt_of_not_le pq) computed
 
 /-- The plain stake, in increments, times the base reward of one at a curve that contains it, grows
 as the root of a budget that contains it.
