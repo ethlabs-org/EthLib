@@ -34,98 +34,6 @@ private theorem historyKept_increaseBalance {s t : BeaconState preset fork} {i :
   obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp ok
   exact ⟨rfl, rfl, rfl⟩
 
-private theorem historyKept_setValidatorAt {s t : BeaconState preset fork} {i : Nat}
-    {v : Validator} (set : s.setValidatorAt i v = .ok t) : HistoryKept s t := by
-  obtain ⟨_, rfl⟩ := setValidatorAt_ok set
-  exact ⟨rfl, rfl, rfl⟩
-
-private theorem historyKept_setValidator {s t : BeaconState preset fork} {i : ValidatorIndex}
-    {v : Validator} (set : s.setValidator i v = .ok t) : HistoryKept s t := by
-  obtain ⟨_, rfl⟩ := setValidator_ok set
-  exact ⟨rfl, rfl, rfl⟩
-
-/-- Moving a validator to active books churn and writes one validator. -/
-private theorem historyKept_moveToActiveValidator {s t : BeaconState preset fork}
-    {electra : .pectra ≤ fork} {index : ValidatorIndex} {perEpoch amount forkEpoch epoch : UInt64}
-    (run : PqDeposits.moveToActiveValidator perEpoch s electra index amount forkEpoch =
-      .ok (t, epoch)) : HistoryKept s t := by
-  simp only [PqDeposits.moveToActiveValidator, bind_ok_iff, pure, Except.pure, Except.ok.injEq,
-    Prod.mk.injEq] at run
-  obtain ⟨_, _, ⟨_, _⟩, _, _, _, _, set, rfl, rfl⟩ := run
-  -- The booking writes only the churn fields before the write of the validator.
-  have written := historyKept_setValidator set
-  exact ⟨written.1, written.2.1, written.2.2⟩
-
-/-- A replacement schedules the entrant and writes the outgoing signer's eligibility. -/
-private theorem historyKept_replaceSmallest {s t : BeaconState preset fork}
-    {electra : .pectra ≤ fork} {index : ValidatorIndex} {perEpoch amount forkEpoch : UInt64}
-    {path : PqDeposits.Admission} {won : Bool}
-    (run : PqDeposits.replaceSmallest perEpoch s electra index amount path forkEpoch =
-      .ok (t, won)) : HistoryKept s t := by
-  unfold PqDeposits.replaceSmallest at run
-  split at run
-  · cases run; exact ⟨rfl, rfl, rfl⟩
-  split at run
-  · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
-    obtain ⟨⟨mid, _⟩, booked, _, set, rfl, _⟩ := run
-    unfold PqDeposits.schedule at booked
-    obtain ⟨⟨moved, _⟩, moveOk, booked⟩ := bind_ok_iff.mp booked
-    have first := historyKept_moveToActiveValidator moveOk
-    refine HistoryKept.trans ?_ (historyKept_setValidatorAt set)
-    cases path with
-    | fromReserve => cases booked; exact first
-    | newValidator =>
-      simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
-        Prod.mk.injEq] at booked
-      obtain ⟨_, _, _, _, _, marked, rfl, rfl⟩ := booked
-      exact first.trans (historyKept_setValidator marked)
-  · cases run; exact ⟨rfl, rfl, rfl⟩
-
-/-- From PQ, a pending deposit tops up, admits a new validator, or refunds it.
-
-Each of these writes only balances, validators, churn and registrations. -/
-private theorem historyKept_applyPendingDepositPq {pq : .pq ≤ fork} {d : PendingDeposit}
-    {s t : BeaconState preset fork}
-    (run : applyPendingDepositPq config checks s pq d = .ok t) : HistoryKept s t := by
-  unfold Consensus.applyPendingDepositPq at run
-  dsimp only at run
-  split at run
-  · simp only [bind_ok_iff, liftAccessor_ok] at run
-    obtain ⟨_, _, top⟩ := run
-    unfold PqDeposits.applyTopUp at top
-    obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp top
-    have one := historyKept_increaseBalance credit
-    obtain ⟨_, _, rest⟩ := bind_ok_iff.mp rest
-    dsimp only at rest
-    split at rest
-    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
-      obtain ⟨_, _, _, _, ⟨_, _⟩, replace, rfl⟩ := rest
-      exact one.trans (historyKept_replaceSmallest replace)
-    · cases rest; exact one
-  obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
-  cases creates
-  · cases rest; exact ⟨rfl, rfl, rfl⟩
-  simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-  obtain ⟨index, _, added, add, v, _, branch⟩ := rest
-  have one : HistoryKept s added := addValidatorToRegistry_history add
-  have refund {u : BeaconState preset fork} (fast : (do
-      let w ← liftAccessor (liftArith (Uint64.addChecked (getCurrentEpoch s)
-        config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
-      liftAccessor (added.setValidator index
-        { v with exitEpoch := getCurrentEpoch s, withdrawableEpoch := w })) = .ok u) :
-      HistoryKept s u := by
-    simp only [bind_ok_iff, liftAccessor_ok] at fast
-    obtain ⟨_, _, set⟩ := fast
-    exact one.trans (historyKept_setValidator set)
-  split at branch
-  · simp only [bind_ok_iff, liftAccessor_ok] at branch
-    obtain ⟨_, _, ⟨_, won⟩, replace, finish⟩ := branch
-    cases won
-    · exact refund finish
-    cases finish
-    exact (one.trans (historyKept_replaceSmallest replace)).trans ⟨rfl, rfl, rfl⟩
-  · exact refund branch
-
 /-- The pending deposits keep the three fields, with the applicator of each fork. -/
 private theorem processPendingDepositsAtFork_history {electra : .pectra ≤ fork}
     {s t : BeaconState preset fork}
@@ -136,7 +44,7 @@ private theorem processPendingDepositsAtFork_history {electra : .pectra ≤ fork
   · rename_i pq
     exact processPendingDeposits_of (applyOne := fun s => applyPendingDepositPq config checks s pq)
       HistoryKept (fun _ => ⟨rfl, rfl, rfl⟩) (fun one two => one.trans two)
-      (fun step => historyKept_applyPendingDepositPq step) (fun _ _ _ => ⟨rfl, rfl, rfl⟩)
+      (fun step => applyPendingDepositPq_history step) (fun _ _ _ => ⟨rfl, rfl, rfl⟩)
       computed
   · exact processPendingDeposits_history computed
 

@@ -42,6 +42,11 @@ directories = [
   "tests/cryptography/bls",
 ]
 
+# The PQ fork of the consensus specification, whose PQ known answers EthLib wrote.
+[repositories."ethlabs-org/consensus-specs"]
+commit = "71f90794f23ba80499581aa84d1abddc34ea5c39"
+directories = ["tests/consensus/pq"]
+
 [repositories."ethereum/beacon-APIs"]
 commit = "2178c8426a92d514d179a8c5ef7e00e948da3a50"
 directories = ["tests/consensus/beacon_api"]
