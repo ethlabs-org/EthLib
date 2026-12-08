@@ -1668,7 +1668,8 @@ private theorem marksKept_processOperations {body : BeaconBlockBody preset fork}
     (MarksKept.foldlM (fun _ _ _ ok => marksKept_processVoluntaryExit ok) exitsOk).trans <|
     changes.trans requests
 
-private theorem marksKept_processBlock {block : BeaconBlock preset fork}
+/-- A block keeps the marks. -/
+theorem marksKept_processBlock {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
     MarksKept state after := by
   obtain ⟨_, last, started, operatedOk, -, synced⟩ := processBlock_operationsInput computed
