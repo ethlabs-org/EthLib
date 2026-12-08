@@ -240,7 +240,7 @@ private theorem committeesKept_of_parentState {caller receiver : Store preset fo
       epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     -- From PQ both heads are at most two epochs after the epoch, and the parent state's records
     -- are unique and follow activation.
-    (recent : ∀ pq : .pq ≤ fork, RecordsKept parentState pq ∧
+    (recent : ∀ pq : .pq ≤ fork, RecordsHeld parentState pq ∧
       (getCurrentEpoch callerState).toNat ≤ epoch.toNat + 2 ∧
       (getCurrentEpoch receiverState).toNat ≤ epoch.toNat + 2) :
     CommitteesKept epoch callerState receiverState ∧
@@ -343,7 +343,7 @@ private theorem supportersOf_mem_range_of_near_parent {checks : SignatureChecks}
     (near : (computeEpochAtSlot preset currentSlot).toNat ≤
       (computeEpochAtSlot preset parent.slot).toNat + 1)
     (participantsOk : store.getCommitteesBetweenSlots head startSlot lastSlot = .ok participants)
-    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq) :
+    (sound : Invariant anchorState) :
     ∀ v ∈ store.supportersOf balanceSource ⟨root, .pending⟩, v ∈ participants := by
   intro v supporter
   have found : store.blocks[root]? = some block := Store.block_ok_iff.mp blockOk
@@ -396,7 +396,7 @@ private theorem supportersOf_mem_range_of_near_parent {checks : SignatureChecks}
     origin.exists_mem_committee
   obtain ⟨kept, count⟩ := reached.committeesKept_of_voteOrigin anchorSlot minLookahead
     maxLookahead (by omega) parentFound headParent origin votedRoot voteParent (by omega)
-    targetFound headFound (by omega) (fun _ => by omega) anchorRecords
+    targetFound headFound (by omega) (fun _ => by omega) sound
   exact Store.mem_getCommitteesBetweenSlots participantsOk low high
     (Store.blockState_ok_iff.mpr headFound) (count ▸ below)
     ((kept _ _ rfl).trans committeeOk) member
@@ -556,7 +556,7 @@ private theorem caller_margin_sets {checks : SignatureChecks}
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
     (supportOk : store.scoreFromTally (store.tallyVotes source) ⟨root, .pending⟩ = .ok support)
     (adversaryOk : store.getAdversarialWeight config head source root = .ok adversary)
-    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq) :
+    (sound : Invariant anchorState) :
     ∃ startSlot advParticipants, ∃ I : Finset ValidatorIndex,
       first ≤ startSlot ∧ (startSlot ≤ last ∨ Store.activeMembers source advParticipants = ∅) ∧
       store.getCommitteesBetweenSlots head startSlot last = .ok advParticipants ∧
@@ -580,7 +580,7 @@ private theorem caller_margin_sets {checks : SignatureChecks}
     Store.exists_stake_equivocatorsOf_of_getEquivocationScore equivocationOk
   have inRange := supportersOf_mem_range_of_near_parent anchorSlot reached
     minLookahead maxLookahead ring slotOk blockOk (Store.block_ok_iff.mp parentOk) lower startLe
-    lastOk descends near participantsOk anchorRecords (balanceSource := source)
+    lastOk descends near participantsOk sound (balanceSource := source)
   have whole : ∀ v ∈ Store.activeMembers source participants,
       balanceAt source v.toNat % 100 = 0 := fun v _ =>
     Nat.mod_eq_zero_of_dvd
@@ -2121,7 +2121,7 @@ private theorem committee_reads_agree
     (lastNear : (computeEpochAtSlot preset last).toNat ≤
       (computeEpochAtSlot preset parent.slot).toNat + 1)
     -- From PQ the attester records of the anchor state are unique and follow activation.
-    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq) :
+    (sound : Invariant anchorState) :
     ((e.world k).state w).getCommitteesBetweenSlots receiverHead first last =
       ((e.world n).state u).getCommitteesBetweenSlots callerHead first last := by
   have reached := fun a ha i => e.reachable
@@ -2162,7 +2162,7 @@ private theorem committee_reads_agree
     (UInt64.le_of_eq anchorSlot) maxLookahead callerParent receiverParent
     callerParentFound receiverParentFound callerDescends receiverDescends callerStateFound
     receiverStateFound (by omega) minLookahead (by omega) (by omega) fun pq =>
-      ⟨(reached u caller n).recordsKept_of_blockState anchorRecords callerParentFound pq,
+      ⟨(reached u caller n).recordsHeld_of_blockState sound callerParentFound pq,
         by omega, by omega⟩
 
 /-- Honest stores follow the model's time of genesis once a caller holds an honest latest vote.
@@ -2641,7 +2641,7 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
     committee_reads_agree minLookahead maxLookahead ring anchored anchorSlot
       start caller receiver callerReceiver parentFound receiverParentFound callerDescends
       receiverPending slotOk currentOk (by omega)
-      (by rw [receiverEpochEq]; exact receiverNear) above endNear anchorRecords
+      (by rw [receiverEpochEq]; exact receiverNear) above endNear sound
   -- The receiver's window reads every window inside it, as the caller does near the parent.
   have firstAbove : parent.slot ≤ first := UInt64.le_iff_toNat_le.mpr (by omega)
   have inside := fun {a b : Slot} (low : first ≤ a) (high : b ≤ receiverLast) =>
@@ -2663,7 +2663,7 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
     equivocatorsIn, equivocators, apart, cover⟩ :=
     caller_margin_sets (UInt64.le_of_eq anchorSlot) (forward u caller n) callerAbsent
       minLookahead maxLookahead ring slotOk blockOk parentOk firstOk lastOk
-      headDescends callerNear registry aligned increment supportOk adversaryOk sound.records
+      headDescends callerNear registry aligned increment supportOk adversaryOk sound
   have anchorEmpty := Store.getForkchoiceStore_equivocatingIndices anchored
   have equivocatorsDishonest : ∀ v ∈ I, v ∉ J := fun v member =>
     e.equivocatingIndices_honest slots
@@ -2969,7 +2969,7 @@ public theorem Execution.honest_vote_of_caller_margin [DecidablePred (· ∈ J)]
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
     -- From PQ the attester records of the anchor state must be unique and follow activation.
-    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq)
+    (sound : Invariant anchorState)
     (start : ∀ w ∈ J, e.start w = anchor) {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ}
     {head root : Root} {source : BeaconState preset fork}
     {slot first last : Slot} {block parent : BeaconBlock preset fork} {boost maximum : Gwei}
@@ -3041,7 +3041,7 @@ public theorem Execution.honest_vote_of_caller_margin [DecidablePred (· ∈ J)]
     equivAre, apart, cover⟩ := caller_margin_sets (UInt64.le_of_eq anchorSlot) reached
       (absent u caller n callerTime) minLookahead maxLookahead ring slotOk blockOk
       parentOk firstOk lastOk headDescends nearParent registry aligned increment supportOk
-      adversaryOk anchorRecords
+      adversaryOk sound
   -- The reserve bounds the Byzantine stake of the adversary's window, which ends by `finish`.
   --
   -- The adversary's window ends by the reserve's end.

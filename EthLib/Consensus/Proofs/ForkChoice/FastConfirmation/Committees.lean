@@ -80,7 +80,7 @@ theorem Store.ForwardReachableWith.supportersOf_mem_committees_of_near
     -- The rule reads the committees in the state of the head.
     (participantsOk : store.getCommitteesBetweenSlots head startSlot lastSlot = .ok participants)
     -- From PQ the attester records of the anchor state are unique and follow activation.
-    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq) :
+    (sound : Invariant anchorState) :
     ∀ v ∈ store.supportersOf balanceSource ⟨root, .pending⟩, v ∈ participants := by
   intro v supporter
   have found : store.blocks[root]? = some block := Store.block_ok_iff.mp blockOk
@@ -122,7 +122,7 @@ theorem Store.ForwardReachableWith.supportersOf_mem_committees_of_near
     origin.exists_mem_committee
   obtain ⟨kept, count⟩ := reached.committeesKept_of_voteOrigin anchorSlot minLookahead
     maxLookahead (by omega) found descends origin votedRoot voteDescends (by omega) targetFound
-    headFound (by omega) (fun _ => by omega) anchorRecords
+    headFound (by omega) (fun _ => by omega) sound
   rw [← UInt64.le_iff_toNat_le] at low high
   exact Store.mem_getCommitteesBetweenSlots participantsOk low high
     (Store.blockState_ok_iff.mpr headFound) (count ▸ below)
@@ -153,7 +153,7 @@ theorem Store.ForwardReachableWith.supportersOf_mem_committees {checks : Signatu
     -- The rule reads the committees in the state of the head.
     (participantsOk : store.getCommitteesBetweenSlots head startSlot lastSlot = .ok participants)
     -- From PQ the attester records of the anchor state are unique and follow activation.
-    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq) :
+    (sound : Invariant anchorState) :
     ∀ v ∈ store.supportersOf balanceSource ⟨root, .pending⟩, v ∈ participants :=
   reached.supportersOf_mem_committees_of_near anchorSlot minLookahead maxLookahead ring slotOk
     blockOk startLe lastOk descends
@@ -162,7 +162,7 @@ theorem Store.ForwardReachableWith.supportersOf_mem_committees {checks : Signatu
       obtain ⟨-, value⟩ := subChecked_ok_iff.mp lastOk
       simp only [UInt64.toNat_one] at value
       omega))
-    participantsOk anchorRecords
+    participantsOk sound
 
 /-- Lemmas 4 and 3 for a confirmed block whose range of the adversary holds part of an epoch.
 
@@ -224,7 +224,7 @@ theorem Store.ForwardReachableWith.lt_two_mul_honest_supportersOf_of_partialRang
       (Store.activeMembers balanceSource participants) J
       config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat 100)
     -- From PQ the attester records of the anchor state must be unique and follow activation.
-    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq) :
+    (sound : Invariant anchorState) :
     -- A validator weighs its effective balance in the source of balances, and is active there.
     --
     -- The supporters are the validators that the tally of that source counts for the block.
@@ -234,7 +234,7 @@ theorem Store.ForwardReachableWith.lt_two_mul_honest_supportersOf_of_partialRang
   Store.lt_two_mul_honest_supportersOf_of_isOneConfirmed within slotOk blockOk parentOk boostOk
     firstOk lastOk maximumOk discountOk adversaryOk rangeOk participantsOk confirmed
     (reached.supportersOf_mem_committees anchorSlot minLookahead maxLookahead ring slotOk
-      blockOk startLe lastOk descends partialRange participantsOk anchorRecords)
+      blockOk startLe lastOk descends partialRange participantsOk sound)
     aligned increment dishonest byzantine
 
 end EthLib.Consensus
