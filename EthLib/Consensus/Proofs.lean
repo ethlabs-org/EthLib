@@ -287,6 +287,7 @@ public import EthLib.Consensus.Proofs.Transition.EligibilityAppended
 public import EthLib.Consensus.Proofs.Transition.AttesterRecords
 public import EthLib.Consensus.Proofs.Transition.AttesterRecordsEpoch
 public import EthLib.Consensus.Proofs.Transition.AttesterRecordsRun
+public import EthLib.Consensus.Proofs.Transition.AttesterRecordsWellFormed
 public import EthLib.Consensus.Proofs.Transition.EpochJustification
 public import EthLib.Consensus.Proofs.Transition.EpochParticipation
 public import EthLib.Consensus.Proofs.Transition.EpochPending
