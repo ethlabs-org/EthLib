@@ -116,33 +116,13 @@ theorem floor_le_ceiling
       (ceilingAt_mono electra high (Nat.zero_le t))))
 theorem total_same_epoch {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (_electra : .pectra ≤ x.fork)
-    (indexable : x.state.RegistryIndexable)
+    (_indexable : x.state.RegistryIndexable)
     (same : getCurrentEpoch y.state = getCurrentEpoch x.state) {total : Gwei}
     (computed : getTotalActiveBalance y.state = .ok total) :
     getTotalActiveBalance x.state = .ok total := by
-  have inside : ∀ i ∈ getActiveValidatorIndices x.state (getCurrentEpoch x.state),
-      i.toNat < x.state.validators.data.size := fun i member =>
-    lt_size_of_mem_getActiveValidatorIndices member
-  have weights := run_same_epoch_effective tail same
-  have active := (activeKept_of_chainSteps tail.chainSteps).getActiveValidatorIndices_eq
-    (getCurrentEpoch_le_activityFixedEpoch x.state)
-  have totalValue := (getTotalBalance_ok_iff_stake.mp (getTotalActiveBalance_ok computed)).2.2
-  have equal : (∑ i ∈ (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).toFinset,
-      effectiveAt y i.toNat) = ∑ i ∈
-        (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).toFinset,
-      effectiveAt x i.toNat := Finset.sum_congr rfl fun i member =>
-        weights i.toNat (inside i (List.mem_toFinset.mp member))
-  rw [same, active] at totalValue
-  change total.toNat = max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-    (∑ i ∈ (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).toFinset,
-      effectiveAt y i.toNat) at totalValue
-  rw [equal] at totalValue
-  obtain ⟨initial, initialOk, initialValue⟩ := totalActive_exists (s := x.state) indexable
-    ((Nat.le_max_right _ _).trans_lt (totalValue ▸ UInt64.toNat_lt total))
-  have values : total.toNat = initial.toNat := totalValue.trans initialValue.symm
-  have amounts : total = initial := UInt64.toNat_inj.mp values
-  simpa only [amounts] using initialOk
-
+  -- Within one epoch every state reads the same total active balance, at every fork.
+  rw [← tail.totalActive_of_same_epoch same]
+  exact computed
 theorem increment_le_reference
     (shared : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g)
@@ -188,7 +168,8 @@ def retainedFundingPotential {fork : Fork} (x : ForkedBeaconState preset)
   ∑ i ∈ Finset.range s.validators.data.size,
     (s.validators.data[i]?.map fun v =>
       if isActiveValidator v (getCurrentEpoch s) ||
-          decide (getCurrentEpoch s < v.activationEpoch) ||
+          (decide (getCurrentEpoch s < v.activationEpoch) &&
+            decide (getCurrentEpoch s < v.exitEpoch)) ||
           queue.any (fun c => c.sourceIndex.toNat == i) ||
           ((x.state.validators.data[i]?).any (fun old =>
             isActiveValidator old (getCurrentEpoch x.state) && !old.slashed) &&
@@ -224,7 +205,8 @@ theorem retainedFundingPotential_cutoff_mono {fork : Fork}
     split
     · rename_i supported
       have prior : (isActiveValidator v (getCurrentEpoch s) ||
-          decide (getCurrentEpoch s < v.activationEpoch) ||
+          (decide (getCurrentEpoch s < v.activationEpoch) &&
+            decide (getCurrentEpoch s < v.exitEpoch)) ||
           queue.any (fun c => c.sourceIndex.toNat == i) ||
           ((x.state.validators.data[i]?).any (fun old =>
             isActiveValidator old (getCurrentEpoch x.state) && !old.slashed) &&
@@ -245,10 +227,11 @@ theorem retainedFundingPotential_eligible_le {fork' fork : Fork}
     (queue : List PendingConsolidation) (cutoff : Epoch) (S : Finset Nat)
     (inside : ∀ i ∈ S, i < s.validators.data.size)
     (support : ∀ i ∈ S, ∀ w, z.validators.data[i]? = some w →
-      isEligibleValidator (getPreviousEpoch z) w = .ok true →
+      isEligibleValidator fork' (getPreviousEpoch z) w = .ok true →
       ∃ v, s.validators.data[i]? = some v ∧
         (isActiveValidator v (getCurrentEpoch s) ||
-          decide (getCurrentEpoch s < v.activationEpoch) ||
+          (decide (getCurrentEpoch s < v.activationEpoch) &&
+            decide (getCurrentEpoch s < v.exitEpoch)) ||
           queue.any (fun c => c.sourceIndex.toNat == i) ||
           ((x.state.validators.data[i]?).any (fun old =>
             isActiveValidator old (getCurrentEpoch x.state) && !old.slashed) &&
@@ -262,7 +245,7 @@ theorem retainedFundingPotential_eligible_le {fork' fork : Fork}
   cases found : z.validators.data[i]? with
   | none => simp
   | some w =>
-    cases eligible : isEligibleValidator (getPreviousEpoch z) w with
+    cases eligible : isEligibleValidator fork' (getPreviousEpoch z) w with
     | error err => simp [eligible]
     | ok flag =>
       cases flag with
@@ -274,10 +257,11 @@ theorem retainedFundingPotential_eligible_le {fork' fork : Fork}
 private theorem eligible_withdrawable_future {fork : Fork}
     {s : BeaconState preset fork} {v : Validator}
     (ordered : v.exitEpoch.toNat + 2 ≤ v.withdrawableEpoch.toNat)
-    (eligible : isEligibleValidator (getPreviousEpoch s) v = .ok true) :
+    (eligible : isEligibleValidator fork (getPreviousEpoch s) v = .ok true) :
     getCurrentEpoch s < v.withdrawableEpoch := by
-  by_cases active : isActiveValidator v (getPreviousEpoch s) = true
-  · have exit := (show v.activationEpoch ≤ getPreviousEpoch s ∧
+  by_cases active : isActiveValidatorAtFork fork v (getPreviousEpoch s) = true
+  · have active := isActiveValidator_of_atFork active
+    have exit := (show v.activationEpoch ≤ getPreviousEpoch s ∧
         getPreviousEpoch s < v.exitEpoch from by
           simpa only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] using active).2
     have previous := getPreviousEpoch_toNat s
@@ -300,12 +284,13 @@ theorem eligible_active_or_withdrawable {fork : Fork}
     (finite : getCurrentEpoch s < FAR_FUTURE_EPOCH)
     (ordered : v.exitEpoch ≠ FAR_FUTURE_EPOCH →
       v.exitEpoch.toNat + 2 ≤ v.withdrawableEpoch.toNat)
-    (eligible : isEligibleValidator (getPreviousEpoch s) v = .ok true) :
+    (eligible : isEligibleValidator fork (getPreviousEpoch s) v = .ok true) :
     isActiveValidator v (getCurrentEpoch s) = true ∨
       getCurrentEpoch s < v.withdrawableEpoch := by
   by_cases assigned : v.exitEpoch = FAR_FUTURE_EPOCH
-  · by_cases active : isActiveValidator v (getPreviousEpoch s) = true
+  · by_cases active : isActiveValidatorAtFork fork v (getPreviousEpoch s) = true
     · left
+      have active := isActiveValidator_of_atFork active
       have activation : v.activationEpoch ≤ getPreviousEpoch s := by
         have bounds : v.activationEpoch ≤ getPreviousEpoch s ∧
             getPreviousEpoch s < v.exitEpoch := by
@@ -355,13 +340,15 @@ theorem retainedFundingPotential_change {fork : Fork}
     (support : ∀ i v w, s.validators.data[i]? = some v →
       t.validators.data[i]? = some w →
       (isActiveValidator w (getCurrentEpoch t) ||
-        decide (getCurrentEpoch t < w.activationEpoch) ||
+        (decide (getCurrentEpoch t < w.activationEpoch) &&
+          decide (getCurrentEpoch t < w.exitEpoch)) ||
         queue.any (fun c => c.sourceIndex.toNat == i) ||
         ((x.state.validators.data[i]?).any (fun old =>
           isActiveValidator old (getCurrentEpoch x.state) && !old.slashed) &&
             decide (cutoff < w.withdrawableEpoch))) = true →
       (isActiveValidator v (getCurrentEpoch s) ||
-        decide (getCurrentEpoch s < v.activationEpoch) ||
+        (decide (getCurrentEpoch s < v.activationEpoch) &&
+          decide (getCurrentEpoch s < v.exitEpoch)) ||
         beforeQueue.any (fun c => c.sourceIndex.toNat == i) ||
         ((x.state.validators.data[i]?).any (fun old =>
           isActiveValidator old (getCurrentEpoch x.state) && !old.slashed) &&
@@ -399,7 +386,7 @@ theorem retainedFundingPotential_effective_updates {fork : Fork}
     have balanceInside : i < s.balances.data.size := by
       unfold BalancesMatch at matched
       omega
-    obtain ⟨effective, located, _⟩ := processEffectiveBalanceUpdates_effectiveBalance_eq
+    obtain ⟨effective, located, _⟩ := processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap
       ok found (Array.getElem?_eq_getElem balanceInside)
     obtain rfl : w = { v with effectiveBalance := effective } :=
       Option.some.inj (read.symm.trans located)

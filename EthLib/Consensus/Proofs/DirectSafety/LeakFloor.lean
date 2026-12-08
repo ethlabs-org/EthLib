@@ -243,6 +243,16 @@ private theorem epochReplay_event_slot {fork : Fork} {s : BeaconState preset for
       (fun _ held ok => record (fun _ _ ok => ?_) held ok) held step
     · exact (frame_increaseBalance (liftAccessor_ok.mp ok)).slot
     · exact (frame_decreaseBalance (liftAccessor_ok.mp ok)).slot
+  case reserveRewards =>
+    split at step
+    · rename_i pq
+      have keeps (a b : BeaconState preset fork)
+          (ok : processReserveRewards config a pq = .ok b) : b.slot = a.slot := by
+        apply edge .reserveRewards
+        simpa only [EpochStage.Edge, pq, ↓reduceDIte] using ok
+      exact record keeps held step
+    · cases step
+      exact held
   case registry => exact carry (fun _ _ ok => edge .registry ok) held step
   case slashings =>
     exact record (fun _ _ ok => edge .slashings ok) held step
@@ -340,7 +350,8 @@ private theorem step_recent {g x m n : ForkedBeaconState preset}
     simp only [getPreviousEpoch, epoch]
   obtain ⟨-, -, -, -, -, -, -, -, toBefore, during, toEnd, -⟩ :=
     step.balanceEvents_sites early holds caps.compounding replayed e member
-  obtain ⟨u, atM, vu⟩ := pre.registryLifecycle.validators i v found
+  obtain ⟨u, atM, vu⟩ := (pre.registryLifecycle
+    (Nat.lt_of_le_of_lt step.chainStep.fork_le (Nat.lt_trans early (by decide)))).validators i v found
   obtain ⟨w, atE, uw⟩ := toBefore.validators i u atM
   obtain ⟨z, atN, wz⟩ := (during.trans toEnd).validators i w atE
   have startEpoch := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
@@ -353,7 +364,7 @@ private theorem step_recent {g x m n : ForkedBeaconState preset}
   · -- A key active at an epoch up to the start stays active there through the step.
     rintro ⟨u', atM', recent⟩
     obtain rfl : u = u' := Option.some.inj (atM.symm.trans atM')
-    have kept := step.chainStep.activeKept
+    have kept := step.chainStep.activeKept_of_beforePq (Nat.lt_trans early (by decide))
     have lift (epoch : Epoch) (within : epoch.toNat ≤ (getCurrentEpoch m.state).toNat)
         (on : isActiveValidator u epoch = true) : isActiveValidator w epoch = true := by
       have atStart : isActiveAt m.state epoch i = true :=
@@ -399,7 +410,8 @@ private theorem step_floor {g x m n : ForkedBeaconState preset}
       recent
   obtain ⟨u, atM, capLe⟩ := pre.validatorCap_mono caps i v found
   obtain rfl : u = u' := Option.some.inj (atM.symm.trans atM')
-  obtain ⟨z, atN, -⟩ := (RegistryLifecycle.chainStep step.chainStep).validators i u atM
+  obtain ⟨z, atN, -⟩ := (RegistryLifecycle.chainStep step.chainStep
+    (Nat.lt_trans early (by decide))).validators i u atM
   -- The key is a validator index of the registry.
   have index : (UInt64.ofNat i).toNat = i :=
     toNat_toUInt64_of_indexable (run_justified_separated shared genesis).1.registryIndexable
@@ -412,7 +424,8 @@ private theorem step_floor {g x m n : ForkedBeaconState preset}
       have far := UInt64.le_iff_toNat_le.mp order
       have bound := getCurrentEpoch_succ_lt_farFuture twoSlots m.state
       omega
-    · have wait := reached.exit_withdrawable_delay genesis i u atM unset
+    · have wait := reached.exit_withdrawable_delay_of_lt_pq genesis
+        (Nat.lt_of_le_of_lt step.chainStep.fork_le (Nat.lt_trans early (by decide))) i u atM unset
       simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le,
         UInt64.lt_iff_toNat_lt, getPreviousEpoch_toNat] at recentM
       omega
@@ -438,11 +451,13 @@ private theorem step_floor {g x m n : ForkedBeaconState preset}
 private theorem run_recent_back {x m n : ForkedBeaconState preset}
     (pre : Run config checks x m) (step : Step config checks m n)
     (i : Nat) (v : Validator) (found : x.state.validators.data[i]? = some v)
-    (active : isActiveValidator v (getCurrentEpoch x.state) = true) :
+    (active : isActiveValidator v (getCurrentEpoch x.state) = true) (beforePq : n.fork < .pq) :
     Recent i n → Recent i m := by
   rintro ⟨z, atN, recent⟩
-  obtain ⟨u, atM, vu⟩ := pre.registryLifecycle.validators i v found
-  obtain ⟨z', atN', uz⟩ := (RegistryLifecycle.chainStep step.chainStep).validators i u atM
+  obtain ⟨u, atM, vu⟩ := (pre.registryLifecycle
+    (Nat.lt_of_le_of_lt step.chainStep.fork_le beforePq)).validators i v found
+  obtain ⟨z', atN', uz⟩ :=
+    (RegistryLifecycle.chainStep step.chainStep beforePq).validators i u atM
   obtain rfl : z = z' := Option.some.inj (atN.symm.trans atN')
   exact ⟨u, atM, recent_between_of_active x.state m.state n.state v u z vu uz
     (UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps))
@@ -486,7 +501,7 @@ private theorem run_walk {g x : ForkedBeaconState preset} (shared : Run config c
       regime.imp_left fun electra => Nat.le_trans electra (fork_le_of_chainSteps pre.chainSteps)
     have recent := step_recent shared pre genesis caps step early stepRegime addedOk i v found
       active
-    have back := run_recent_back pre step i v found active
+    have back := run_recent_back pre step i v found active (Nat.lt_trans early (by decide))
     refine ⟨linked.append (step_linked step early addedOk i), ?_, ?_, ?_⟩
     · refine List.pairwise_append.mpr ⟨order, pairwise_of_mem fun a one d two out => ?_,
         fun a one d two out => ?_⟩
