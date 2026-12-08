@@ -372,16 +372,21 @@ private theorem inactivity_departureQueues {fork : Fork} {s t : BeaconState pres
     obtain ⟨_, _, _, _, rfl⟩ := ok
     rfl
 
-/-- From Electra, every epoch stage except registry updates keeps both departure queues. -/
+/-- From Electra and before PQ, every epoch stage except registry updates keeps both queues.
+
+From PQ a pending deposit that activates books consolidation churn. -/
 private theorem epochStage_departureQueues {fork : Fork} {stage : EpochStage}
-    {s t : BeaconState preset fork} (electra : .pectra ≤ fork)
+    {s t : BeaconState preset fork} (electra : .pectra ≤ fork) (early : fork < .pq)
     (edge : EpochStage.Edge config checks stage s t) (other : stage ≠ .registry) :
     departureQueues electra t = departureQueues electra s := by
+  have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt early
   have capella : .shapella ≤ fork := Nat.le_trans (by decide) electra
   have altair : .altair ≤ fork := Nat.le_trans (by decide) electra
-  cases stage <;> simp only [EpochStage.Edge, electra, capella, altair,
+  cases stage <;> simp only [EpochStage.Edge, electra, capella, altair, notPq,
     ↓reduceDIte] at edge
   case registry => exact absurd rfl other
+  case reserveRewards => exact edge ▸ rfl
+  case preregistrationExpiry => exact edge ▸ rfl
   case justification => exact justification_departureQueues electra edge
   case inactivity => exact inactivity_departureQueues electra edge
   case rewards => exact rewards_departureQueues electra edge
@@ -393,7 +398,9 @@ private theorem epochStage_departureQueues {fork : Fork} {stage : EpochStage}
       repeat' (split at edge <;> try cases edge)
       all_goals rfl
     · exact edge ▸ rfl
-  case pendingDeposits => exact pendingDeposits_departureQueues electra edge
+  case pendingDeposits =>
+    rw [processPendingDepositsAtFork_of_before _ _ _ _ early] at edge
+    exact pendingDeposits_departureQueues electra edge
   case pendingConsolidations => exact processPendingConsolidations_departureQueues electra edge
   case effectiveBalances => exact effectiveBalances_departureQueues electra edge
   case slashingsReset =>
@@ -438,17 +445,19 @@ private theorem epochStage_departureQueues {fork : Fork} {stage : EpochStage}
       rfl
     · exact edge ▸ rfl
 
-/-- Every epoch stage except registry updates assigns no exit and keeps the registry entries. -/
+/-- Before PQ, every epoch stage except registry updates assigns no exit and keeps the entries.
+-/
 private theorem epochStage_coverage {fork : Fork} {stage : EpochStage}
-    {s t : BeaconState preset fork} (edge : EpochStage.Edge config checks stage s t)
-    (other : stage ≠ .registry) :
+    {s t : BeaconState preset fork} (early : fork < .pq)
+    (edge : EpochStage.Edge config checks stage s t) (other : stage ≠ .registry) :
     DepartureCoverage (config := config) s t [] ∧ RegistryLifecycle s t := by
   cases stage
   case registry => exact absurd rfl other
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · exact ⟨pendingDeposits_coverage edge, registryLifecycle_processPendingDeposits edge⟩
+    · rw [processPendingDepositsAtFork_of_before _ _ _ _ early] at edge
+      exact ⟨pendingDeposits_coverage edge, registryLifecycle_processPendingDeposits edge⟩
     · exact edge ▸ ⟨.of_data rfl, .refl _⟩
   case effectiveBalances =>
     exact ⟨effectiveBalances_coverage edge, registryLifecycle_processEffectiveBalanceUpdates edge⟩
@@ -545,12 +554,13 @@ private theorem SitePrefix.fold {fork : Fork} {α : Type}
 
 At every fork the limit reads only the total active balance of the current epoch. -/
 private theorem ExitRateBelow.of_prefix {fork : Fork} {s t : BeaconState preset fork}
-    {exitCap : Nat} (kept : SitePrefix s t)
+    {exitCap : Nat} (early : fork < .pq) (kept : SitePrefix s t)
     (below : ExitRateBelow config exitCap s) : ExitRateBelow config exitCap t := by
   have epoch : getCurrentEpoch t = getCurrentEpoch s := by
     simp only [getCurrentEpoch, kept.active.1]
   have total := total_active_congr
     (kept.active.2.mono (getCurrentEpoch_le_activityFixedEpoch s)) epoch kept.effective
+    early early
   intro rate computed
   apply below rate
   rw [← computed]
@@ -559,10 +569,10 @@ private theorem ExitRateBelow.of_prefix {fork : Fork} {s t : BeaconState preset 
 
 /-- A state with the same registry and slot has the same exit churn limit. -/
 private theorem ExitRateBelow.of_validators {fork : Fork} {s t : BeaconState preset fork}
-    {exitCap : Nat}
+    {exitCap : Nat} (early : fork < .pq)
     (validators : t.validators.data = s.validators.data) (slot : t.slot = s.slot)
     (below : ExitRateBelow config exitCap s) : ExitRateBelow config exitCap t :=
-  ExitRateBelow.of_prefix
+  ExitRateBelow.of_prefix early
     ⟨Nat.le_of_eq (congrArg Array.size validators).symm,
       ActiveStep.of_validators validators slot, effectiveKept_data validators⟩ below
 
@@ -573,7 +583,8 @@ The upgrades are those to Fulu, Gloas and Heze.
 Gloas onboards builders, which changes only the builders and the pending deposits. -/
 private theorem upgrades_departureQueues {s t : ForkedBeaconState preset}
     (electra : .pectra ≤ s.fork)
-    (ok : processUpgrades config checks s = .ok t) (targetElectra : .pectra ≤ t.fork) :
+    (ok : processUpgrades config checks s = .ok t) (targetElectra : .pectra ≤ t.fork)
+    (early : t.fork < .pq) :
     departureQueues targetElectra t.state = departureQueues electra s.state ∧
       t.state.validators.data = s.state.validators.data ∧
       t.state.balances.data = s.state.balances.data ∧
@@ -583,9 +594,16 @@ private theorem upgrades_departureQueues {s t : ForkedBeaconState preset}
   | case1 s due ih =>
     obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
     have nextElectra := Nat.le_trans electra (Nat.le_of_lt next.property)
-    obtain ⟨queues, registry, balances, pending⟩ := ih next nextElectra rest targetElectra
+    obtain ⟨queues, registry, balances, pending⟩ := ih next nextElectra rest targetElectra early
     rw [queues, registry, balances, pending]
+    have nextEarly : next.val.fork < .pq := Nat.lt_of_le_of_lt (processUpgrades_fork_le rest) early
     obtain ⟨fork, state⟩ := s
+    -- The run ends before PQ, so this is not the upgrade from Heze.
+    have notHeze : fork ≠ .hegota := by
+      rintro rfl
+      simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
+      obtain ⟨_, -, rfl⟩ := nextOk
+      exact absurd nextEarly (by dsimp only; decide)
     have forkCases : fork = .pectra ∨ fork = .fusaka ∨ fork = .glamsterdam := by
       change Fork.pectra ≤ fork at electra
       cases fork <;> simp_all (config := { decide := true })
@@ -613,15 +631,18 @@ private theorem upgrades_departureQueues {s t : ForkedBeaconState preset}
       exact ⟨rfl, rfl, rfl, rfl⟩
   | case2 s notDue => cases ok; exact ⟨rfl, rfl, rfl, rfl⟩
 
-/-- From Electra, the upgrades of a slot keep the registry.
+/-- From Electra, the upgrades of a slot that end before PQ keep the registry.
 
-The upgrades to Fulu, Gloas and Heze carry the validators as they are. -/
+The upgrades to Fulu, Gloas and Heze carry the validators as they are.
+
+The upgrade to PQ assigns them by role, as `computeValidators_spec`, `upgradePqValidator_eq` and
+`computeValidators_kept` state. -/
 theorem processUpgrades_validators_of_electra {s t : ForkedBeaconState preset}
     (electra : .pectra ≤ s.fork)
-    (ok : processUpgrades config checks s = .ok t) :
+    (ok : processUpgrades config checks s = .ok t) (early : t.fork < .pq) :
     t.state.validators.data = s.state.validators.data :=
   (upgrades_departureQueues electra ok
-    (Nat.le_trans electra (processUpgrades_fork_le ok))).2.1
+    (Nat.le_trans electra (processUpgrades_fork_le ok)) early).2.1
 
 private theorem sitePrefixPreRequestLaws {fork : Fork} :
     BlockPreRequestLaws config checks (@SitePrefix preset fork) where
@@ -698,7 +719,7 @@ private theorem slashing_consolidationFrame {fork : Fork} {s t : BeaconState pre
 
 private theorem proposerSlashing_consolidationFrame {fork : Fork}
     {s t : BeaconState preset fork} (electra : .pectra ≤ fork)
-    {slashing : ProposerSlashing}
+    {slashing : ProposerSlashing fork}
     (ok : processProposerSlashing config checks s slashing = .ok t) :
     (departureQueues electra t).2.2 = (departureQueues electra s).2.2 := by
   have slashed := slashValidator_of_processProposerSlashing ok
@@ -715,13 +736,16 @@ private theorem attesterSlashing_consolidationFrame {fork : Fork}
     (fun _ => rfl) (fun one two => two.trans one)
     (fun _ _ slashed => slashing_consolidationFrame electra slashed) foldedOk
 
-/-- A withdrawal request keeps the consolidation queue, and may add a partial withdrawal. -/
+/-- Before PQ, a withdrawal request keeps the consolidation queue, and may add a partial
+withdrawal. -/
 private theorem withdrawalRequest_consolidationFrame {fork : Fork}
-    {s t : BeaconState preset fork} (electra : .pectra ≤ fork) {request : WithdrawalRequest}
+    {s t : BeaconState preset fork} (electra : .pectra ≤ fork) (early : fork < .pq)
+    {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) :
     ((departureQueues electra t).2.2.1, (departureQueues electra t).2.2.2.1) =
       ((departureQueues electra s).2.2.1, (departureQueues electra s).2.2.2.1) := by
-  rcases withdrawalRequest_cases ok with rfl | ⟨index, _, _, initiated⟩ | ⟨index, v, owed, _, paid⟩
+  rcases withdrawalRequest_cases early ok with
+    rfl | ⟨index, _, _, initiated⟩ | ⟨index, v, owed, _, paid⟩
   · rfl
   · have frame := initiateExit_consolidationFrame electra initiated
     rw [frame]
@@ -736,7 +760,7 @@ private theorem withdrawalRequest_consolidationFrame {fork : Fork}
     · cases paid; rfl
 
 private theorem epoch_consolidationFrame {fork : Fork} {s t : BeaconState preset fork}
-    (electra : .pectra ≤ fork)
+    (electra : .pectra ≤ fork) (early : fork < .pq)
     (ok : processEpoch config checks s = .ok t) :
     (departureQueues electra t).2.2 = (departureQueues electra s).2.2 := by
   apply (processEpoch_trace ok).transport
@@ -747,17 +771,18 @@ private theorem epoch_consolidationFrame {fork : Fork} {s t : BeaconState preset
   cases k
   case registry =>
     simp only [EpochStage.Edge] at edge
-    refine processRegistryUpdates_invariant_of_electra electra
+    refine processRegistryUpdates_invariant_of_electra electra early
       (fun t => (departureQueues electra t).2.2 = (departureQueues electra a).2.2)
       ?_ rfl edge
     intro _ _ c index d kept stepped
     rcases registryEntry_departureQueues electra stepped with frame | ⟨_, initiated⟩
     · exact (congrArg (fun q => q.2.2) frame).trans kept
     · exact (initiateExit_consolidationFrame electra initiated).trans kept
-  all_goals exact congrArg (fun q => q.2.2) (epochStage_departureQueues electra edge nofun)
+  all_goals
+    exact congrArg (fun q => q.2.2) (epochStage_departureQueues electra early edge nofun)
 
 private theorem slot_consolidationFrame {fork : Fork} {s t : BeaconState preset fork}
-    (electra : .pectra ≤ fork)
+    (electra : .pectra ≤ fork) (early : fork < .pq)
     (ok : advanceSlot config checks s = .ok t) :
     (departureQueues electra t).2.2 = (departureQueues electra s).2.2 := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps ok
@@ -767,7 +792,7 @@ private theorem slot_consolidationFrame {fork : Fork} {s t : BeaconState preset 
     exact cachedEq ▸ rfl
   change (departureQueues electra run.epoched).2.2 = (departureQueues electra s).2.2
   obtain ⟨_, advance⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
-  · exact (epoch_consolidationFrame electra advance).trans cachedFrame
+  · exact (epoch_consolidationFrame electra early advance).trans cachedFrame
   · rw [same]
     exact cachedFrame
 
@@ -814,15 +839,20 @@ theorem run_same_epoch_effective {x y : ForkedBeaconState preset}
     ∀ i, i < x.state.validators.data.size → effectiveAt y i = effectiveAt x i :=
   Run.effectiveKept_of_same_epoch tail epoch
 
-/-- Upgrades from Electra preserve the registry, the balances and the pending consolidations. -/
+/-- Upgrades from Electra that end before PQ preserve the registry, the balances and the pending
+consolidations.
+
+The upgrade to PQ assigns the validators by role, as `computeValidators_spec`,
+`upgradePqValidator_eq` and `computeValidators_kept` state. -/
 theorem processUpgrades_retained_data {preset : Preset} {config : Config}
     {checks : SignatureChecks} {s t : ForkedBeaconState preset}
     (electra : .pectra ≤ s.fork)
-    (ok : processUpgrades config checks s = .ok t) (targetElectra : .pectra ≤ t.fork) :
+    (ok : processUpgrades config checks s = .ok t) (targetElectra : .pectra ≤ t.fork)
+    (early : t.fork < .pq) :
     t.state.validators.data = s.state.validators.data ∧
       t.state.balances.data = s.state.balances.data ∧
       (t.state.pendingConsolidations targetElectra).data =
         (s.state.pendingConsolidations electra).data :=
-  (upgrades_departureQueues electra ok targetElectra).2
+  (upgrades_departureQueues electra ok targetElectra early).2
 
 end EthLib.Consensus.DirectSafety

@@ -28,7 +28,7 @@ Not yet released.
 
 - In Lean, `epoch_lt_gloas_of_run` (`Consensus/Proofs/Transition/DepartureQueue/Window.lean`) states that a run from before Gloas that reaches Gloas starts before the Gloas fork epoch and ends at or after it.
   `fork_lt_glamsterdam_of_not_reachesGloas` (`Consensus/Proofs/DirectSafety/Apriori/Bound.lean`) follows: a run from `x` whose end lies in the window through `high + 1` ends before Gloas when `reachesGloas config x high` is false.
-  `queueCarry_le_of_tail` (`Window.lean`) bounds the capacity left in each departure queue at the end of a run from Electra, at every fork, by the larger of its capacity at the start and a cap on the churn of the run.
+  `queueCarry_le_of_tail` (`Window.lean`) bounds the capacity left in each departure queue at the end of a run from Electra, at every fork before PQ, by the larger of its capacity at the start and a cap on the churn of the run.
 
 - In Lean, `Consensus/Proofs/PayloadTimeliness.lean` shows that when a balance-weighted selection succeeds, a selection of fewer validators from the same state, candidates, seed and shuffle flag draws its first ones: `balanceWeightedSearch_take` and `computeBalanceWeightedSelection_take`.
 
@@ -2202,6 +2202,18 @@ Not yet released.
   `processEpoch_supply_le_of_signers` (`Totality/Signers.lean`) adds the same term to its bound.
   `RunBounded.of_processEpoch` (`Totality/RunBounds.lean`) and `RunBounded.of_processEpoch_of_run` (`Totality/RunStep.lean`) take `reserveFree : .pq ≤ fork → preset.reserveIssuanceAt config state = 0`.
   Before PQ the term is zero, so `reserveIssuanceAt_of_lt_pq` gives it; from PQ it stays open until the run charges the reserve issuance.
+- In Lean, eight departure-queue statements change at PQ (`Consensus/Proofs/Transition/DepartureQueue/`), as the integrator ruled.
+  From PQ, a reserve exit and the upgrade to PQ assign an exit outside the exit queue: `PqUnqueuedExit` (`Consensus/Proofs/Transition/PqUnqueuedExit.lean`) names the result.
+  - `Run.departure_charge_exit`, `Run.departure_charge_of_assigned` and `Run.departure_baseline` (`Charges.lean`) keep PQ.
+    Each equality between a charge or an inherited exit and the exit at the end of the run gains the exception `.pq ≤ y.fork ∧ PqUnqueuedExit config v`, for the record `v` at the end.
+    `Run.departure_charge_ne_of_assigned` is unchanged and holds at every fork.
+  - `processUpgrades_validators_of_electra` and `processUpgrades_retained_data` (`Frames.lean`) take `t.fork < .pq`.
+    The upgrade to PQ assigns the registry by role, as `computeValidators_spec`, `upgradePqValidator_eq` and `computeValidators_kept` state.
+  - `advanceSlotAcross_consolidationQueue` (`Sites.lean`) takes `v.fork < .pq`, since a PQ admission or refill books consolidation churn.
+  - `departure_charges_le_window_electra_cap` and `queueCarry_le_of_tail` (`Window.lean`) take `y.fork < .pq`, since from PQ exits and admissions move the queues outside the counted calls.
+  - Migration: a caller before PQ passes the bound, which it has from `… < .glamsterdam`.
+    A caller that reads one of the three charge equalities cases on the new disjunct, whose PQ arm is absurd before PQ.
+  - The controls in `review/pq-departure-queue/Controls.lean` and `blockControl_not_registryLifecycle` show each change is needed; they evaluate constructed states, not reached runs.
 - In Lean and Python, Heze gains EIP-8483, the registration of post-quantum (PQ) data.
   - A validator PQ registration request registers 64 bytes of PQ data for a validator that has not started to exit, has compounding credentials and sends it from its withdrawal address, unless the first 32 bytes are already registered.
     A builder PQ registration request registers 32 bytes for a builder that has not started to exit and sends it from its execution address, unless the data is already registered.
@@ -2284,14 +2296,14 @@ Not yet released.
   It derives from that fact and `BuilderDebtCovered` that each queued builder withdrawal names a builder of the registry.
   Migration: a caller that holds `PaymentFacts` passes its field `queued`; a caller that holds only `BuilderWithdrawalsInside` builds `WithdrawalsReady` with the anonymous constructor.
 
-- In Lean, `departure_charges_le_window_electra_cap` (`Consensus/Proofs/Transition/DepartureQueue/Window.lean`) holds at every fork from Electra: it takes, for each step of the run, that the registry positions where the step starts fit 64-bit indices (`RegistryIndexable`), in place of the hypothesis that the run ends before Gloas.
+- In Lean, `departure_charges_le_window_electra_cap` (`Consensus/Proofs/Transition/DepartureQueue/Window.lean`) holds at every fork from Electra before PQ: it takes, for each step of the run, that the registry positions where the step starts fit 64-bit indices (`RegistryIndexable`), in place of the hypothesis that the run ends before Gloas.
   The contracts `VoluntaryExitsReplay` and `WithdrawalRequestsReplay` (`Consensus/Proofs/DirectSafety/Apriori/Assembly.lean`) drop their unused hypothesis that the fork is before Gloas.
 
 - In Lean, `Step.consolidationSites` and `Run.consolidationSites` (`Consensus/Proofs/Transition/DepartureQueue/Sites.lean`) also list, from Gloas, the states at which the consolidation requests of a full parent payload run.
   Before Gloas they are unchanged.
   `departure_charges_le_window_electra_cap` and `queueCarry_le_of_tail` read them at every fork from Electra; every other public theorem that reads them still assumes a fork before Gloas.
 
-- In Lean, the departure-queue frames hold at every fork from Electra, so these theorems drop their hypothesis that the fork is before Gloas (`… < .glamsterdam`): `processUpgrades_validators_of_electra` and `processUpgrades_retained_data` (`Consensus/Proofs/Transition/DepartureQueue/Frames.lean`), `advanceSlotAcross_consolidationQueue` (`Consensus/Proofs/Transition/DepartureQueue/Sites.lean`), `processRegistryUpdates_ok_of_electra` (`Consensus/Proofs/Transition/EpochUpdates.lean`), `step_decrease_of_regime` (`Consensus/Proofs/DirectSafety/Apriori/Contracts/FirstDrop.lean`), `reservedReplay_upgrades` (`Consensus/Proofs/DirectSafety/Apriori/Assembly.lean`) and `step_flip_not_slot` (`Consensus/Proofs/ForkChoice/FastConfirmation/PinDriftBound/ExitCharges.lean`).
+- In Lean, the departure-queue frames hold at every fork from Electra before PQ, so these theorems drop their hypothesis that the fork is before Gloas (`… < .glamsterdam`): `processUpgrades_validators_of_electra` and `processUpgrades_retained_data` (`Consensus/Proofs/Transition/DepartureQueue/Frames.lean`), `advanceSlotAcross_consolidationQueue` (`Consensus/Proofs/Transition/DepartureQueue/Sites.lean`), `processRegistryUpdates_ok_of_electra` (`Consensus/Proofs/Transition/EpochUpdates.lean`), `step_decrease_of_regime` (`Consensus/Proofs/DirectSafety/Apriori/Contracts/FirstDrop.lean`), `reservedReplay_upgrades` (`Consensus/Proofs/DirectSafety/Apriori/Assembly.lean`) and `step_flip_not_slot` (`Consensus/Proofs/ForkChoice/FastConfirmation/PinDriftBound/ExitCharges.lean`).
   The upgrades to Gloas and Heze carry both departure queues, the registry, the balances and the pending consolidations.
 
 - In Lean, the proofs that read the active validators need only 64-bit registry positions (`RegistryIndexable`), not the registry limit of the preset, so they no longer depend on the bound that the registry type gives before Gloas.
