@@ -281,9 +281,11 @@ private theorem charge_epoch_start
   have same : getCurrentEpoch n.state = getCurrentEpoch a.state := UInt64.toNat_inj.mp (by omega)
   have back : n.fork ≤ z.fork := Nat.le_trans (fork_le_of_chainSteps rest.chainSteps)
     (aFork ▸ fork_le_of_chainSteps pre0.chainSteps)
-  -- the bands of hysteresis at the start of the epoch
+  -- the bands of hysteresis at the start of the epoch, which hold before PQ
+  have zEarly : z.fork < .pq := Nat.lt_of_le_of_lt (Nat.le_trans (Step.slot ok).chainStep.fork_le
+    (Nat.le_trans (fork_le_of_chainSteps rest.chainSteps) step.chainStep.fork_le)) bEarly
   have hyst := EthLib.Consensus.hysteresis_of_crossing_slot ok bands (.inl back)
-    (by omega)
+    (by omega) zEarly
   obtain ⟨insideN, effEq, floor, up, rise⟩ := charge_start_at highC rest step i
     aElectra bEarly below same hyst endEpoch charged
   exact ⟨n, pre0.snoc (Step.slot ok), rest, cut.symm, insideN, same, effEq, floor, up, rise⟩
@@ -1024,9 +1026,11 @@ private theorem split_epoch_start_data (h : Setting config checks g split fin pu
     | snoc before last =>
       have crossing := earlier last (.last before last)
       have ok := DirectSafety.Apriori.Internal.slot_of_crossing last crossing
-      apply hysteresis_of_run_slot h.genesis h.bands h.caps h.facts.activation before ok
-      exact nextSlot_boundary_of_crossing (advanceSlotAcross_cases ok).1
-        (by simpa only [getCurrentEpoch_toNat] using crossing)
+      -- The slot before `t` is at its fork, which is before PQ.
+      exact hysteresis_of_run_slot h.genesis h.bands h.caps h.facts.activation before ok
+        (nextSlot_boundary_of_crossing (advanceSlotAcross_cases ok).1
+          (by simpa only [getCurrentEpoch_toNat] using crossing))
+        (Nat.lt_of_le_of_lt last.chainStep.fork_le (Nat.lt_trans h.early (by decide)))
   have below : getCurrentEpoch p.state < FAR_FUTURE_EPOCH := UInt64.lt_iff_toNat_lt.mpr (by
     have := getCurrentEpoch_succ_lt_farFuture h.twoSlots p.state; omega)
   have qEarly : q.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps rest.chainSteps)
