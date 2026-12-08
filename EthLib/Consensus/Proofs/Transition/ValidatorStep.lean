@@ -1621,8 +1621,8 @@ private theorem CapStep.setValidatorAt {f : Fork} {s t : BeaconState preset f}
           w.withdrawableEpoch.toNat := by
       intro _ unslashed slashed
       exact Bool.noConfusion (unslashed.symm.trans slashed))
-    (assigned : v.activationEpoch ≠ FAR_FUTURE_EPOCH →
-      w.activationEpoch = v.activationEpoch := by intro _; rfl)
+    (assigned : f < .glamsterdam → v.activationEpoch ≠ FAR_FUTURE_EPOCH →
+      w.activationEpoch = v.activationEpoch := by intro _ _; rfl)
     (retired : v.exitEpoch ≤ getCurrentEpoch s → v.slashed = false →
       v.withdrawableEpoch ≤ getCurrentEpoch s →
       w.slashed = false ∧ w.exitEpoch = v.exitEpoch ∧
@@ -1660,14 +1660,14 @@ private theorem CapStep.setValidatorAt {f : Fork} {s t : BeaconState preset f}
   · obtain ⟨_, rfl⟩ := setValidatorAt_ok ok
     exact UInt64.le_refl _
   · exact Nat.le_refl _
-  · intro _ held fulu j member
+  · intro early held fulu j member
     obtain ⟨inside, rfl⟩ := setValidatorAt_ok ok
     obtain ⟨old, read, active⟩ := held fulu j member
     by_cases eq : j.toNat = i
     · have same := Option.some.inj ((getValidatorAt_eq_ok_iff.mp found).symm.trans
         (eq ▸ read))
       subst old
-      refine ⟨w, ?_, (assigned active) ▸ active⟩
+      refine ⟨w, ?_, (assigned early active) ▸ active⟩
       simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set, eq]
     · refine ⟨old, ?_, active⟩
       simpa [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
@@ -1719,14 +1719,15 @@ private theorem CapStep.setValidatorAt {f : Fork} {s t : BeaconState preset f}
     · obtain rfl := Option.some.inj (before.symm.trans after)
       exact ⟨rfl, id⟩
   case targetsAt =>
-    intro _ c held electra entry member index named
+    intro early c held electra entry member index named
     obtain ⟨inside, rfl⟩ := setValidatorAt_ok ok
     obtain ⟨old, read, active, reached⟩ := held electra entry member index named
     by_cases eq : index.toNat = i
     · have same := Option.some.inj ((getValidatorAt_eq_ok_iff.mp found).symm.trans
         (eq ▸ read))
       subst old
-      refine ⟨w, ?_, (assigned active) ▸ active, fun reach => (assigned active) ▸ reached reach⟩
+      refine ⟨w, ?_, (assigned early active) ▸ active,
+        fun reach => (assigned early active) ▸ reached reach⟩
       simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set, eq]
     · refine ⟨old, ?_, active, reached⟩
       simpa [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
@@ -1750,8 +1751,8 @@ private theorem CapStep.setValidator {f : Fork} {s t : BeaconState preset f}
           w.withdrawableEpoch.toNat := by
       intro _ unslashed slashed
       exact Bool.noConfusion (unslashed.symm.trans slashed))
-    (assigned : v.activationEpoch ≠ FAR_FUTURE_EPOCH →
-      w.activationEpoch = v.activationEpoch := by intro _; rfl)
+    (assigned : f < .glamsterdam → v.activationEpoch ≠ FAR_FUTURE_EPOCH →
+      w.activationEpoch = v.activationEpoch := by intro _ _; rfl)
     (retired : v.exitEpoch ≤ getCurrentEpoch s → v.slashed = false →
       v.withdrawableEpoch ≤ getCurrentEpoch s →
       w.slashed = false ∧ w.exitEpoch = v.exitEpoch ∧
@@ -2424,7 +2425,7 @@ private theorem CapStep.registryEntry {f : Fork} {s t : BeaconState preset f}
         exact fun flag assigned => ⟨flag, assigned, trivial⟩)
     (by intro _ unslashed slashed
         exact Bool.noConfusion (unslashed.symm.trans (records.1.symm.trans slashed)))
-    (by intro _; exact epoch)
+    (by intro _ _; exact epoch)
     (by simp only [records.1, records.2.1, records.2.2];
         exact fun _ flag _ => ⟨flag, trivial, trivial⟩)
     (frozen := fun _ => ⟨records.2.1, fun compound => by
@@ -2458,7 +2459,7 @@ private theorem CapStep.activate {f : Fork} {s t : BeaconState preset f}
   obtain ⟨old, read, _, _, set⟩ := ok
   obtain rfl : old = v := Except.ok.inj (read.symm.trans found)
   refine ⟨CapStep.setValidator found (by exact UInt64.le_refl _) (by exact id) set
-    (assigned := fun assigned => (assigned far).elim), ?_, ?_⟩
+    (assigned := fun _ assigned => (assigned far).elim), ?_, ?_⟩
   · intro held
     rw [setValidator_eq_setValidatorAt] at set
     apply held.setValidatorAt (by simpa only [getValidator_eq_getValidatorAt] using found) set
@@ -2522,7 +2523,7 @@ private theorem CapStep.registryElectra {f : Fork} {s t : BeaconState preset f}
     have eligible := (Bool.and_eq_true_iff.mp activating).2
     have set := liftAccessor_ok.mp ok
     refine ⟨CapStep.setValidatorAt found (by exact UInt64.le_refl _) (by exact id) set
-      (assigned := fun assigned => (assigned (activationEpoch_of_isEligibleForActivation
+      (assigned := fun _ assigned => (assigned (activationEpoch_of_isEligibleForActivation
         eligible)).elim), ?_, (fun _ held =>
           held.transfer (.setValidatorAt found set
             ⟨fun assigned => (assigned (activationEpoch_of_isEligibleForActivation
@@ -2565,6 +2566,59 @@ private theorem CapStep.registryElectra {f : Fork} {s t : BeaconState preset f}
       exact ⟨minimum notFar, fun _ => ⟨b, read, low⟩, unslashed⟩
   · cases ok; exact ⟨CapStepR.refl _, fun _ => id, fun _ => id, fun _ _ _ _ => Nat.le_refl _,
       fun _ _ => id⟩
+
+/-- From PQ, moving a validator to the activation queue books consolidation churn and writes its
+activation and eligibility epochs only. -/
+private theorem CapStepR.moveToActive {f : Fork} {s t : BeaconState preset f}
+    (pq : .pq ≤ f) {perEpoch amount : Gwei} {electra : .pectra ≤ f} {index : ValidatorIndex}
+    {forkEpoch epoch : Epoch}
+    (ok : PqDeposits.moveToActiveValidator perEpoch s electra index amount forkEpoch =
+      .ok (t, epoch)) : CapStepR config s t := by
+  simp only [PqDeposits.moveToActiveValidator, bind_ok_iff, liftArith, mapError_ok_iff, pure,
+    Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
+  obtain ⟨_, _, ⟨queued, left⟩, _, entrant, found, entered, set, rfl, _⟩ := ok
+  exact (CapStepR.data (s := s) (t := { s with
+      earliestConsolidationEpoch := fun _ => queued
+      consolidationBalanceToConsume := fun _ => left }) rfl rfl rfl).trans
+    (CapStep.setValidator found (by exact UInt64.le_refl _) (by exact id) set
+      (assigned := fun early => absurd (Nat.lt_of_lt_of_le early (Nat.le_trans (by decide) pq))
+        (Nat.lt_irrefl _)))
+
+/-- The refill keeps the finalized checkpoint. -/
+private theorem refill_finalized {f : Fork} {s t : BeaconState preset f}
+    {churn : Gwei} {electra : .pectra ≤ f}
+    (ok : PqDeposits.refill config churn s electra = .ok t) :
+    t.finalizedCheckpoint = s.finalizedCheckpoint := by
+  unfold PqDeposits.refill at ok
+  split at ok
+  · cases ok
+    rfl
+  refine foldlM_ok_invariant (fun b => b.finalizedCheckpoint = s.finalizedCheckpoint) ?_ rfl ok
+  intro a entry b previous step
+  simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure] at step
+  obtain ⟨_, _, ⟨moved, _⟩, moveOk, done⟩ := step
+  rw [← Except.ok.inj done]
+  simp only [PqDeposits.moveToActiveValidator, bind_ok_iff, liftArith, mapError_ok_iff, pure,
+    Except.pure, Except.ok.injEq, Prod.mk.injEq] at moveOk
+  obtain ⟨_, _, _, _, _, _, _, set, rfl, _⟩ := moveOk
+  obtain ⟨_, rfl⟩ := setValidator_ok set
+  exact previous
+
+/-- From PQ, the refill books consolidation churn and writes activation and eligibility epochs
+only. -/
+private theorem CapStepR.refill {f : Fork} {s t : BeaconState preset f} (pq : .pq ≤ f)
+    {churn : Gwei} {electra : .pectra ≤ f}
+    (ok : PqDeposits.refill config churn s electra = .ok t) : CapStepR config s t := by
+  unfold PqDeposits.refill at ok
+  split at ok
+  · cases ok
+    exact CapStepR.refl _
+  refine foldlM_ok_invariant (CapStepR config s) ?_ (CapStepR.refl s) ok
+  intro a entry b previous step
+  simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure] at step
+  obtain ⟨_, _, ⟨moved, _⟩, moveOk, done⟩ := step
+  rw [← Except.ok.inj done]
+  exact previous.trans (CapStepR.moveToActive pq moveOk)
 
 private theorem CapStepR.registry {f : Fork} {s t : BeaconState preset f}
     (ok : processRegistryUpdates config s = .ok t) :
@@ -2621,8 +2675,12 @@ private theorem CapStepR.registry {f : Fork} {s t : BeaconState preset f}
     have first : R s updated :=
       foldlM_ok_invariant (R s) (fun _ _ _ previous edge => entry previous edge) (refl s) pass
     have last : R updated t := by
-      -- PQ-OPEN: the refill step.
-      sorry
+      refine ⟨CapStepR.refill pq refilled, ?_, ?_, ?_, refill_finalized refilled, ?_⟩
+      -- PQ-OPEN: the unassigned balances, queued partial withdrawals, pre-key charges and
+      -- scheduled reserves across the refill. The refill rewrites the activation epoch of a
+      -- replaced signer to the epoch that the churn queue books, which may be later than the
+      -- current epoch, and is `FAR_FUTURE_EPOCH` when the earliest consolidation epoch is.
+      all_goals sorry
     exact trans first last
   by_cases electra : .pectra ≤ f
   · exact processRegistryUpdates_invariant_of_electra electra (Nat.lt_of_not_le pq) (R s)
