@@ -34,7 +34,7 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 theorem AttestationCheck.xmssVerified {g a : ForkedBeaconState preset} {run : Run config checks g a}
     {key : BLSPubkey} (c : AttestationCheck run key) (pq : .pq ≤ c.fork)
     (i : Fin c.indexed.attestingIndices.data.toList.length) :
-    ∃ domain root (signature : XMSSSignature),
+    ∃ domain, ∃ root, ∃ signature : XMSSSignature,
       getDomain config c.checked DOMAIN_BEACON_ATTESTER (some c.indexed.data.target.epoch) =
         .ok domain ∧ computeSigningRoot c.indexed.data domain = .ok root ∧
       (∀ j : Fin XMSS_SIGNATURE_SIZE.toNat,
@@ -562,9 +562,11 @@ theorem signedConflict_of_accountable {g x a b : ForkedBeaconState preset}
       obtain ⟨f, read⟩ := (c.lift shared).versionAt genesis
         (computeEpochAtSlot preset c.slashing.signedHeader1.message.slot)
       obtain ⟨domain₁, r₁, signing₁, rooted₁, first⟩ :=
-        (c.lift shared).signedIn headers pqHeader c.slashing.signedHeader1 (by simp [HeaderCheck.lift])
+        (c.lift shared).signedIn headers pqHeader c.slashing.signedHeader1
+          List.mem_cons_self
       obtain ⟨domain₂, r₂, signing₂, rooted₂, second⟩ :=
-        (c.lift shared).signedIn headers pqHeader c.slashing.signedHeader2 (by simp [HeaderCheck.lift])
+        (c.lift shared).signedIn headers pqHeader c.slashing.signedHeader2
+          (List.mem_cons_of_mem _ List.mem_cons_self)
       simp only [HeaderCheck.lift, CheckSite.lift] at first second read
       rw [read] at first
       rw [← conflict.1, read] at second
@@ -824,21 +826,22 @@ theorem accountable_safety_signed_third_of_beforePq {g x a b : ForkedBeaconState
 
 The deposit is one of the genesis or one that a block of the run carries.
 
-The deposit check accepts it. -/
+The deposit check accepts it, since the block is before PQ. -/
 private theorem CheckSite.deposited {g a : ForkedBeaconState preset} {eth1BlockHash : Hash32}
     {eth1Timestamp : UInt64} {deposits : Array Deposit} {phase0 : g.fork = .phase0}
     (initialized :
       initializeBeaconStateFromEth1 config checks eth1BlockHash eth1Timestamp deposits phase0 =
         .ok g.state)
-    {run : Run config checks g a} (site : CheckSite run) {key : BLSPubkey}
-    (member : key ∈ validatorKeys site.before) :
+    {run : Run config checks g a} (site : CheckSite run) (early : site.fork < .pq)
+    {key : BLSPubkey} (member : key ∈ validatorKeys site.before) :
     ∃ data : DepositData, ((∃ deposit ∈ deposits, deposit.data = data) ∨ run.Deposit data) ∧
       data.pubkey = key ∧
       isValidDepositSignature config checks data.pubkey data.withdrawalCredentials data.amount
         data.signature = .ok true := by
   obtain ⟨pre, post, same⟩ := run.contains_split _ site.member
   obtain ⟨data, input, key, accepted⟩ := (pre.depositsWitnessed initialized).keys _ member
-  refine ⟨data, input.imp_right fun earlier => ?_, key, accepted⟩
+  refine ⟨data, input.imp_right fun earlier => ?_, key,
+    accepted.resolve_right fun ⟨pq, _⟩ => Nat.not_le_of_lt early pq⟩
   rw [same, Run.deposit_append]
   exact .inl (by simp only [Run.Deposit]; exact .inl earlier)
 
@@ -860,7 +863,7 @@ theorem aggregateCalls_deposited {g a : ForkedBeaconState preset} {eth1BlockHash
       data.pubkey = key ∧
       isValidDepositSignature config checks data.pubkey data.withdrawalCredentials data.amount
         data.signature = .ok true := by
-  obtain ⟨_, c, _, _, _, keysOk, _, _, _⟩ := hcall
+  obtain ⟨_, c, early, _, _, keysOk, _, _, _⟩ := hcall
   -- The key is read from the registry of the state that the check reads.
   obtain ⟨index, -, read⟩ := Base.array_mapM_ok_mem keysOk key hkey
   simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at read
@@ -872,7 +875,7 @@ theorem aggregateCalls_deposited {g a : ForkedBeaconState preset} {eth1BlockHash
     (validatorKeys_eq_of_prefix_size c.site.frame.pubkeysPrefix c.site.sameSizes.1).trans
       (validatorKeys_eq_of_prefix_size (frame_operationsInput c.started).pubkeysPrefix
         c.started.validators_size_eq)
-  exact c.deposited initialized (keys ▸ member)
+  exact c.deposited initialized early (keys ▸ member)
 
 /-- Take an accepted check of a slashed header in a run from genesis.
 
@@ -892,7 +895,7 @@ theorem verifyCalls_deposited {g a : ForkedBeaconState preset} {eth1BlockHash : 
       data.pubkey = call.1 ∧
       isValidDepositSignature config checks data.pubkey data.withdrawalCredentials data.amount
         data.signature = .ok true := by
-  obtain ⟨_, c, _, _, _, _, _, _, _, rfl⟩ := hcall
+  obtain ⟨_, c, early, _, _, _, _, _, _, rfl⟩ := hcall
   -- The key is the one of the proposer in the registry of the state that the check reads.
   obtain ⟨validator, found, rfl⟩ := c.proposer
   have member : validator.pubkey ∈ validatorKeys c.checked :=
@@ -905,6 +908,6 @@ theorem verifyCalls_deposited {g a : ForkedBeaconState preset} {eth1BlockHash : 
         (fun _ _ _ ok => sameSizes_processProposerSlashing ok) c.earlier).1).trans
       (validatorKeys_eq_of_prefix_size (frame_operationsInput c.started).pubkeysPrefix
         c.started.validators_size_eq)
-  exact c.toCheckSite.deposited initialized (keys ▸ member)
+  exact c.toCheckSite.deposited initialized early (keys ▸ member)
 
 end EthLib.Consensus.DirectSafety
