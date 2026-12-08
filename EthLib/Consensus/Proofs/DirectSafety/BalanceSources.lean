@@ -436,34 +436,53 @@ private theorem balancesFrame_setValidator {fork : Fork} {s t : BeaconState pres
     BalancesFrame s t :=
   balancesFrame_setValidatorAt (by rwa [← setValidator_eq_setValidatorAt])
 
-/-- From PQ, a replacement books churn and writes validators, and keeps the balances. -/
-private theorem balancesFrame_replaceSmallest {fork : Fork} {s t : BeaconState preset fork}
-    {electra : .pectra ≤ fork} {index : ValidatorIndex} {perEpoch amount forkEpoch : UInt64}
-    {path : PqDeposits.Admission} {won : Bool}
-    (run : PqDeposits.replaceSmallest perEpoch s electra index amount path forkEpoch =
-      .ok (t, won)) : BalancesFrame s t := by
-  unfold PqDeposits.replaceSmallest at run
-  split at run
-  · cases run; exact ⟨rfl, rfl⟩
-  split at run
-  · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
-    obtain ⟨⟨mid, _⟩, booked, _, set, rfl, _⟩ := run
-    refine BalancesFrame.trans ?_ (balancesFrame_setValidatorAt set)
-    unfold PqDeposits.schedule at booked
-    obtain ⟨⟨moved, _⟩, moveOk, booked⟩ := bind_ok_iff.mp booked
-    have first : BalancesFrame s moved := by
-      simp only [PqDeposits.moveToActiveValidator, bind_ok_iff, pure, Except.pure,
-        Except.ok.injEq, Prod.mk.injEq] at moveOk
-      obtain ⟨_, _, ⟨_, _⟩, _, _, _, _, written, rfl, rfl⟩ := moveOk
-      exact (balancesFrame_setValidator written).trans ⟨rfl, rfl⟩
-    cases path with
-    | fromReserve => cases booked; exact first
-    | newValidator =>
-      simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
-        Prod.mk.injEq] at booked
-      obtain ⟨_, _, _, _, _, marked, rfl, rfl⟩ := booked
-      exact first.trans (balancesFrame_setValidator marked)
-  · cases run; exact ⟨rfl, rfl⟩
+/-- From PQ, a seat booking writes the churn of consolidations, a record and an activation epoch.
+
+So it keeps the balances and the size of the registry. -/
+private theorem balancesFrame_moveToAttestingSet {fork : Fork} {pq : .pq ≤ fork}
+    {s t : BeaconState preset fork} {index : ValidatorIndex} {balance : Gwei} {epoch : Epoch}
+    (ok : moveToAttestingSet config s pq index balance = .ok (t, epoch)) : BalancesFrame s t := by
+  unfold moveToAttestingSet at ok
+  obtain ⟨⟨churned, booked⟩, churnOk, rest⟩ := bind_ok_iff.mp ok
+  obtain ⟨run, same⟩ := computeConsolidationEpochAndUpdateChurn_steps churnOk
+  simp only [ConsolidationChurnRun.result, Prod.mk.injEq] at same
+  obtain ⟨rfl, rfl⟩ := same
+  obtain ⟨v, found, rest⟩ := bind_ok_iff.mp rest
+  split at rest
+  · obtain ⟨u, set, done⟩ := bind_ok_iff.mp rest
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at done
+    obtain ⟨rfl, rfl⟩ := done
+    have frame := balancesFrame_setValidator set
+    exact ⟨frame.1, frame.2⟩
+  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at rest
+    obtain ⟨rfl, rfl⟩ := rest
+    exact ⟨rfl, rfl⟩
+
+/-- From PQ, a replacement books a seat and dates a record, and keeps the balances. -/
+private theorem balancesFrame_replaceAttestingValidator {fork : Fork} {pq : .pq ≤ fork}
+    {s t : BeaconState preset fork} {replaced index : ValidatorIndex} {balance : Gwei}
+    (ok : replaceAttestingValidator config s pq replaced index balance = .ok t) :
+    BalancesFrame s t := by
+  unfold replaceAttestingValidator at ok
+  obtain ⟨⟨moved, _⟩, movedOk, rest⟩ := bind_ok_iff.mp ok
+  have first := balancesFrame_moveToAttestingSet movedOk
+  dsimp only at rest
+  split at rest
+  · split at rest
+    · simp only [pure, Except.pure, Except.ok.injEq] at rest
+      subst rest
+      exact first.trans ⟨rfl, rfl⟩
+    · cases rest
+  · cases rest
+
+/-- From PQ, the replacement of the smallest attesting validator keeps the balances. -/
+private theorem balancesFrame_replaceSmallest {fork : Fork} {pq : .pq ≤ fork}
+    {s t : BeaconState preset fork} {index : ValidatorIndex} {balance : Gwei} {won : Bool}
+    (ok : replaceSmallestAttestingValidator config s pq index balance = .ok (t, won)) :
+    BalancesFrame s t := by
+  rcases replaceSmallestAttestingValidator_cases ok with ⟨-, rfl⟩ | ⟨-, _, replaced⟩
+  · exact ⟨rfl, rfl⟩
+  · exact balancesFrame_replaceAttestingValidator replaced
 
 /-- From PQ, a pending deposit has the cases of the original applicator, then writes no balance.
 
@@ -481,39 +500,32 @@ theorem applyPendingDepositPq_cases_balances {fork : Fork} {s t : BeaconState pr
   split at computed
   · simp only [bind_ok_iff, liftAccessor_ok] at computed
     obtain ⟨index, _, top⟩ := computed
-    unfold PqDeposits.applyTopUp at top
+    unfold applyTopUp at top
     obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp top
     refine .inr (.inl ⟨index, credited, credit, ?_⟩)
-    obtain ⟨_, _, rest⟩ := bind_ok_iff.mp rest
-    dsimp only at rest
+    simp only [pure, Except.pure] at rest
     split at rest
-    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
-      obtain ⟨_, _, _, _, ⟨_, _⟩, replace, rfl⟩ := rest
-      exact balancesFrame_replaceSmallest replace
-    · cases rest; exact ⟨rfl, rfl⟩
+    · obtain ⟨_, -, ⟨_, _⟩, replacedOk, rest⟩ := bind_ok_iff.mp rest |>.imp fun _ h =>
+        h.imp_right bind_ok_iff.mp
+      cases rest
+      exact balancesFrame_replaceSmallest replacedOk
+    · cases rest
+      exact ⟨rfl, rfl⟩
   obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp computed
   cases creates
   · cases rest; exact .inl ⟨rfl, rfl⟩
   simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
   obtain ⟨index, _, added, add, v, _, branch⟩ := rest
   refine .inr (.inr ⟨added, add, ?_⟩)
-  have refund {u : BeaconState preset fork} (fast : (do
-      let w ← liftAccessor (liftArith (Uint64.addChecked (getCurrentEpoch s)
-        config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
-      liftAccessor (added.setValidator index
-        { v with exitEpoch := getCurrentEpoch s, withdrawableEpoch := w })) = .ok u) :
-      BalancesFrame added u := by
-    simp only [bind_ok_iff, liftAccessor_ok] at fast
-    obtain ⟨_, _, set⟩ := fast
-    exact balancesFrame_setValidator set
   split at branch
-  · simp only [bind_ok_iff, liftAccessor_ok] at branch
-    obtain ⟨_, _, ⟨_, won⟩, replace, finish⟩ := branch
-    cases won
-    · exact refund finish
-    cases finish
-    exact (balancesFrame_replaceSmallest replace).trans ⟨rfl, rfl⟩
-  · exact refund branch
+  · -- The registration of the key writes only the list of registrations.
+    simp only [pure, Except.pure, Except.ok.injEq] at branch
+    subst branch
+    exact ⟨rfl, rfl⟩
+  · -- Every other new validator exits at once.
+    simp only [bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff] at branch
+    obtain ⟨_, -, set⟩ := branch
+    exact balancesFrame_setValidator set
 
 /-- One pending deposit leaves the balances, raises one balance, or appends one, up to a frame.
 
