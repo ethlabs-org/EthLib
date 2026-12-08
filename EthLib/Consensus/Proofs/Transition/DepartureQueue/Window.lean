@@ -661,6 +661,7 @@ private theorem upgrades_gloas_slot {s t : ForkedBeaconState preset}
     -- Every other consensus fork moves to a fork before Gloas, or is not before Gloas.
     all_goals first
       | exact absurd before (Nat.lt_irrefl _)
+      | exact absurd (show Fork.hegota < .glamsterdam from before) (by decide)
       | (rw [← named] at nextAfter
          exact absurd nextAfter (by decide))
   | case2 s notDue =>
