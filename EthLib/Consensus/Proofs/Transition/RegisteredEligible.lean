@@ -152,8 +152,10 @@ private theorem eligible_withdrawalRequest {electra : .pectra ≤ fork} {request
     (before : fork < .pq)
     (ok : processWithdrawalRequest config state electra request = .ok after)
     (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
-  rcases withdrawalRequest_cases before ok with rfl | ⟨_, _, _, exit⟩ | ⟨_, _, _, _, partialOk⟩
+  rcases withdrawalRequest_cases ok with rfl | ⟨pq, -⟩ | ⟨_, _, _, exit⟩ |
+    ⟨_, _, _, _, partialOk⟩
   · exact held
+  · exact absurd before (Nat.not_lt_of_ge pq)
   · exact initiateValidatorExit_registeredEligible before exit held
   simp only [requestPartialWithdrawal, bind_ok_iff, liftAccessor_ok, pure, Except.pure] at partialOk
   obtain ⟨_, _, _, _, rest⟩ := partialOk
@@ -189,10 +191,13 @@ private theorem eligible_parent {checks : SignatureChecks} {gloas : .glamsterdam
     {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks state gloas body = .ok after)
     (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
-  rcases processParentExecutionPayload_ok before ok with ⟨_, _, rfl⟩ |
-    ⟨_, settled, _, _, _, _, _, _, _, _, pay, deposits, withdrawals, consolidations,
-      builders, exits, registrations, _, rfl⟩
+  rcases processParentExecutionPayload_ok ok with ⟨_, _, rfl⟩ |
+    ⟨_, -, settled, _, _, _, _, _, _, _, _, pay, deposits, withdrawals, consolidations,
+      builders, exits, registrations, _, rfl⟩ | ⟨-, pq, -⟩
   · exact held
+  -- The PQ parent path is outside: the invariant is stated before PQ.
+  rotate_left
+  · exact absurd before (Nat.not_lt_of_ge pq)
   have zero : RegisteredValidatorsEligible settled heze := by
     rw [settleParentPayment_eq pay]
     exact held

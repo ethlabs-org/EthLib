@@ -227,7 +227,8 @@ theorem EpochStage.Edge.slot_eq {stage : EpochStage} {s t : BeaconState preset f
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · exact (mutatorEpochFrameLaws.processPendingDepositsAtFork edge).toFrame.slot
+    · exact (mutatorEpochFrameLaws.processPendingDepositsAtFork
+        (fun _ => mutatorPqDepositLaws) edge).toFrame.slot
     · cases edge; rfl
   all_goals simp at ordinary
 
@@ -783,9 +784,10 @@ theorem registryLifecycle_processWithdrawalRequest (beforePq : fork < .pq)
     {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config state electra request = .ok after) :
     RegistryLifecycle state after := by
-  rcases withdrawalRequest_cases beforePq computed with
-    rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
+  rcases withdrawalRequest_cases computed with
+    rfl | ⟨pq, -⟩ | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
   · exact .refl _
+  · exact absurd beforePq (Nat.not_lt_of_ge pq)
   · exact registryLifecycle_initiateValidatorExit exited
   · exact registryLifecycle_requestPartialWithdrawal withdrawn
 
@@ -1068,8 +1070,9 @@ private theorem withdrawalRequest_cases_reserve {s t : BeaconState preset fork}
       credentials.2, allowed⟩
   -- Before PQ the cases are those of the request rules.
   by_cases before : fork < .pq
-  · rcases withdrawalRequest_cases before ok with rfl | exit | withdrawal
+  · rcases withdrawalRequest_cases ok with rfl | ⟨pq, -⟩ | exit | withdrawal
     · exact .inl rfl
+    · exact absurd before (Nat.not_lt_of_ge pq)
     · exact .inr (.inr (.inl exit))
     · exact .inr (.inr (.inr withdrawal))
   have pq : .pq ≤ fork := Nat.le_of_not_lt before
@@ -1968,12 +1971,13 @@ private theorem processWithdrawalRequest (beforePq : fork < .pq) {electra : .pec
     {request : WithdrawalRequest}
     (ok : Consensus.processWithdrawalRequest config state electra request = .ok after) :
     UnassignedKept state after := by
-  rcases withdrawalRequest_cases beforePq ok with rfl | ⟨_, _, accepted, exited⟩ |
+  rcases withdrawalRequest_cases ok with rfl | ⟨pq, -⟩ | ⟨_, _, accepted, exited⟩ |
     ⟨_, _, _, _, withdrawn⟩
   · exact refl _
+  · exact absurd beforePq (Nat.not_lt_of_ge pq)
   · exact initiateValidatorExit (config := config) (getValidator_eq_ok_iff.mpr accepted.found)
       (fun pending => Bool.false_ne_true ((inactive pending _).symm.trans
-        (isActiveValidator_of_canRequest beforePq accepted.allowed))) exited
+        (isActiveValidator_of_canRequest (.inl beforePq) accepted.allowed))) exited
   · exact requestPartialWithdrawal withdrawn
 
 private theorem queueConsolidation {electra : .pectra ≤ fork}
