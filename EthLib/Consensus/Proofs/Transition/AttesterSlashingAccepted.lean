@@ -44,17 +44,31 @@ def SignsAttestationAt (config : Config) (checks : SignatureChecks)
 private theorem sortedSet_singleton (index : ValidatorIndex) : sortedSet [index] = [index] := by
   simp [sortedSet, keepNew]
 
-/-- An indexed attestation of one validator, signed by its key, is valid.
+/-- From PQ, an XMSS signature by a validator's registered key verifies on an attestation data.
+
+The domain is the attester domain at the target epoch of the data.
+
+The signature has `XMSS_SIGNATURE_SIZE` bytes, and nothing else. -/
+def SignsAttestationAtPq (config : Config) (checks : SignatureChecks)
+    (state : BeaconState preset fork) (pq : .pq ≤ fork) (index : ValidatorIndex)
+    (data : AttestationData) (signature : XMSSSignatures preset) : Prop :=
+  ∃ domain root, ∃ size : signature.data.size = XMSS_SIGNATURE_SIZE.toNat,
+    getDomain config state DOMAIN_BEACON_ATTESTER (some data.target.epoch) = .ok domain ∧
+      computeSigningRoot data domain = .ok root ∧
+      checks.xmssVerify (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) index) root
+        (Vector.ofFn fun j => signature.data[j.val]'(Nat.lt_of_lt_of_eq j.isLt size.symm)) = true
+
+/-- Before PQ, an indexed attestation of one validator, signed by its key, is valid.
 
 From Gloas the limit of attesters must be at least one. -/
 private theorem isValidIndexedAttestation_single {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset fork} {attestation : IndexedAttestation preset fork}
-    {index : ValidatorIndex} {validator : Validator}
+    {index : ValidatorIndex} {validator : Validator} (before : fork < .pq)
     (single : attestation.attestingIndices.data.toList = [index])
     (bounded : .glamsterdam ≤ fork → 1 ≤ maxAttesters preset fork)
     (found : getValidator state index = .ok validator)
     (signs : SignsAttestationAt config checks state validator.pubkey attestation.data
-      attestation.signature) :
+      (attestation.signature.bls before)) :
     isValidIndexedAttestation config checks state attestation = .ok true := by
   obtain ⟨domain, root, domained, rooted, verifies⟩ := signs
   have passes : ¬ ([index] = [] ∨ [index] ≠ sortedSet [index] ∨
@@ -64,54 +78,61 @@ private theorem isValidIndexedAttestation_single {config : Config} {checks : Sig
     · exact List.cons_ne_nil _ _ empty
     · exact unsorted rfl
     · exact Nat.not_lt_of_ge (bounded gloas) over
+  have early : ¬ .pq ≤ fork := Nat.not_le_of_lt before
   simp only [isValidIndexedAttestation, single]
   rw [ite_eq_right passes]
   -- The key of the one index, the domain and the signing root all read as the signature needs.
-  simp [Array.mapM_eq_mapM_toList, found, domained, rooted, verifies, liftAccessor, liftSsz,
+  simp [early, Array.mapM_eq_mapM_toList, found, domained, rooted, verifies, liftAccessor, liftSsz,
     Except.mapError, bind, Except.bind, pure, Except.pure, List.mapM_cons, Functor.map,
     Except.map]
 
-/-- An attester slashing of one validator by its two signatures does what slashing it does.
+/-- From PQ, an indexed attestation of one validator, signed by its registered key, is valid.
 
-The conditions are these:
+From Gloas the limit of attesters must be at least one. -/
+private theorem isValidIndexedAttestation_single_of_pq {config : Config}
+    {checks : SignatureChecks} {state : BeaconState preset fork}
+    {attestation : IndexedAttestation preset fork} {index : ValidatorIndex} (pq : .pq ≤ fork)
+    (single : attestation.attestingIndices.data.toList = [index])
+    (bounded : .glamsterdam ≤ fork → 1 ≤ maxAttesters preset fork)
+    (signs : SignsAttestationAtPq config checks state pq index attestation.data
+      (attestation.signature.xmss pq)) :
+    isValidIndexedAttestation config checks state attestation = .ok true := by
+  obtain ⟨domain, root, size, domained, rooted, verifies⟩ := signs
+  have passes : ¬ ([index] = [] ∨ [index] ≠ sortedSet [index] ∨
+      (.glamsterdam ≤ fork ∧ maxAttesters preset fork < [index].length)) := by
+    rw [sortedSet_singleton]
+    rintro (empty | unsorted | ⟨gloas, over⟩)
+    · exact List.cons_ne_nil _ _ empty
+    · exact unsorted rfl
+    · exact Nat.not_lt_of_ge (bounded gloas) over
+  have length : attestation.attestingIndices.data.size = 1 := by
+    simpa using congrArg List.length single
+  simp only [isValidIndexedAttestation, single]
+  rw [ite_eq_right passes]
+  -- One signature of `XMSS_SIGNATURE_SIZE` bytes, for the one index, verifies.
+  simp [pq, size, domained, rooted, liftAccessor, liftSsz, Except.mapError, bind, Except.bind,
+    pure, Except.pure, List.finRange]
+  -- The one position is the first, so the signature is the whole of the bytes.
+  intro position
+  have first : position.val = 0 := by have := position.isLt; omega
+  simpa only [first, Nat.zero_mul, Nat.zero_add] using verifies
 
-- Each attestation names the validator alone, and the two data are a double or surround vote.
-- Each signature verifies in the attester domain that the state reads at its target epoch.
-- The validator is slashable at the epoch of the state.
-  It is active, not slashed and not yet withdrawable.
-- From Gloas, the limit of attesters of an indexed attestation is at least one.
-
-Then the state accepts the slashing exactly when it can slash the validator.
-
-Both then give the same result. -/
-theorem processAttesterSlashing_eq_slashValidator_of_single {config : Config}
+/-- An attester slashing of one validator with two valid attestations does what slashing it does.
+-/
+private theorem processAttesterSlashing_of_valid_single {config : Config}
     {checks : SignatureChecks}
     {state : BeaconState preset fork} {slashing : AttesterSlashing preset fork}
     {index : ValidatorIndex} {validator : Validator}
-    -- The first attestation names the validator alone, so it carries the signature of that key.
     (first : slashing.attestation1.attestingIndices.data.toList = [index])
-    -- The second attestation names the validator alone too.
     (second : slashing.attestation2.attestingIndices.data.toList = [index])
-    -- The two data are a double or surround vote.
     (conflict :
       isSlashableAttestationData slashing.attestation1.data slashing.attestation2.data = true)
     (found : getValidator state index = .ok validator)
-    -- The validator is slashable at the epoch of the state.
-    --
-    -- So it is not slashed, it is activated, and it is not yet withdrawable.
     (slashable : isSlashableValidator validator (getCurrentEpoch state) = true)
-    -- The first signature verifies in the attester domain that the state reads at its target epoch.
-    (signedFirst : SignsAttestationAt config checks state validator.pubkey
-      slashing.attestation1.data slashing.attestation1.signature)
-    -- The second signature verifies in the same way, at the target epoch of its own data.
-    (signedSecond : SignsAttestationAt config checks state validator.pubkey
-      slashing.attestation2.data slashing.attestation2.signature)
-    -- From Gloas, the limit of attesters of an indexed attestation is at least one.
-    (bounded : .glamsterdam ≤ fork → 1 ≤ maxAttesters preset fork) :
+    (valid1 : isValidIndexedAttestation config checks state slashing.attestation1 = .ok true)
+    (valid2 : isValidIndexedAttestation config checks state slashing.attestation2 = .ok true) :
     processAttesterSlashing config checks state slashing =
       liftAccessor (slashValidator config state index) := by
-  have valid1 := isValidIndexedAttestation_single first bounded found signedFirst
-  have valid2 := isValidIndexedAttestation_single second bounded found signedSecond
   -- The validators in both attestations are the one index.
   have indices : slashingIndices slashing = [index] := by
     simp [slashingIndices, first, second, sortedSet_singleton]
@@ -131,5 +152,76 @@ theorem processAttesterSlashing_eq_slashValidator_of_single {config : Config}
         Except.bind, pure, Except.pure]
     simp [processAttesterSlashing, conflict, valid1, valid2, indices, folded, ensure, bind,
       Except.bind, pure, Except.pure, liftAccessor, Except.mapError]
+
+/-- An attester slashing of one validator by its two signatures does what slashing it does.
+
+The conditions are these:
+
+- Each attestation names the validator alone, and the two data are a double or surround vote.
+- Each signature verifies in the attester domain that the state reads at its target epoch.
+- The validator is slashable at the epoch of the state.
+  It is active, not slashed and not yet withdrawable.
+- From Gloas, the limit of attesters of an indexed attestation is at least one.
+
+Then the state accepts the slashing exactly when it can slash the validator.
+
+Both then give the same result. -/
+theorem processAttesterSlashing_eq_slashValidator_of_single {config : Config}
+    {checks : SignatureChecks}
+    {state : BeaconState preset fork} {slashing : AttesterSlashing preset fork}
+    {index : ValidatorIndex} {validator : Validator} (before : fork < .pq)
+    -- The first attestation names the validator alone, so it carries the signature of that key.
+    (first : slashing.attestation1.attestingIndices.data.toList = [index])
+    -- The second attestation names the validator alone too.
+    (second : slashing.attestation2.attestingIndices.data.toList = [index])
+    -- The two data are a double or surround vote.
+    (conflict :
+      isSlashableAttestationData slashing.attestation1.data slashing.attestation2.data = true)
+    (found : getValidator state index = .ok validator)
+    -- The validator is slashable at the epoch of the state.
+    --
+    -- So it is not slashed, it is activated, and it is not yet withdrawable.
+    (slashable : isSlashableValidator validator (getCurrentEpoch state) = true)
+    -- The first signature verifies in the attester domain that the state reads at its target epoch.
+    (signedFirst : SignsAttestationAt config checks state validator.pubkey
+      slashing.attestation1.data (slashing.attestation1.signature.bls before))
+    -- The second signature verifies in the same way, at the target epoch of its own data.
+    (signedSecond : SignsAttestationAt config checks state validator.pubkey
+      slashing.attestation2.data (slashing.attestation2.signature.bls before))
+    -- From Gloas, the limit of attesters of an indexed attestation is at least one.
+    (bounded : .glamsterdam ≤ fork → 1 ≤ maxAttesters preset fork) :
+    processAttesterSlashing config checks state slashing =
+      liftAccessor (slashValidator config state index) := by
+  exact processAttesterSlashing_of_valid_single first second conflict found slashable
+    (isValidIndexedAttestation_single before first bounded found signedFirst)
+    (isValidIndexedAttestation_single before second bounded found signedSecond)
+
+/-- From PQ, an attester slashing of one validator by two XMSS signatures does what slashing does.
+
+The conditions are those of `processAttesterSlashing_eq_slashValidator_of_single`.
+
+Each signature is one XMSS signature by the key that the validator registered. -/
+theorem processAttesterSlashing_eq_slashValidator_of_single_of_pq {config : Config}
+    {checks : SignatureChecks}
+    {state : BeaconState preset fork} {slashing : AttesterSlashing preset fork}
+    {index : ValidatorIndex} {validator : Validator} (pq : .pq ≤ fork)
+    (first : slashing.attestation1.attestingIndices.data.toList = [index])
+    (second : slashing.attestation2.attestingIndices.data.toList = [index])
+    (conflict :
+      isSlashableAttestationData slashing.attestation1.data slashing.attestation2.data = true)
+    (found : getValidator state index = .ok validator)
+    (slashable : isSlashableValidator validator (getCurrentEpoch state) = true)
+    -- The first signature verifies under the registered key, in the attester domain.
+    (signedFirst : SignsAttestationAtPq config checks state pq index slashing.attestation1.data
+      (slashing.attestation1.signature.xmss pq))
+    -- The second signature verifies in the same way, at the target epoch of its own data.
+    (signedSecond : SignsAttestationAtPq config checks state pq index slashing.attestation2.data
+      (slashing.attestation2.signature.xmss pq))
+    (bounded : .glamsterdam ≤ fork → 1 ≤ maxAttesters preset fork) :
+    processAttesterSlashing config checks state slashing =
+      liftAccessor (slashValidator config state index) :=
+  processAttesterSlashing_of_valid_single first second conflict found slashable
+    (isValidIndexedAttestation_single_of_pq pq first bounded signedFirst)
+    (isValidIndexedAttestation_single_of_pq pq second bounded signedSecond)
 
 end EthLib.Consensus
