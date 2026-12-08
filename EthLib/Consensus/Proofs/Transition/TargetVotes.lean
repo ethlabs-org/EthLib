@@ -217,14 +217,17 @@ theorem processBlock_blockRoots {beaconBlock : BeaconBlock preset fork}
     (fun _ _ _ ok => (voteFrame_processAttestation ok).blockRoots) attested
   rw [tail.blockRoots, last.blockRoots, middle, first.blockRoots, head.blockRoots]
 
-/-- An attestation casts the same votes in two states with the same registry and mixes. -/
+/-- An attestation casts the same votes in two states with the same registry and mixes.
+
+From PQ the two states must also have the same attester records. -/
 theorem attestationVotes_eq_of_eq {other : BeaconState preset fork}
     (validators : other.validators.data = state.validators.data)
     (mixes : other.randaoMixes.elements = state.randaoMixes.elements)
-    (attestation : Attestation preset fork) :
+    (attestation : Attestation preset fork)
+    (records : ∀ pq, other.attesterRecords pq = state.attesterRecords pq) :
     attestationVotes other attestation = attestationVotes state attestation := by
   unfold attestationVotes
-  rw [getAttestingIndices_eq_of_eq validators mixes]
+  rw [getAttestingIndices_eq_of_eq validators mixes attestation records]
 
 /-! ## Blocks -/
 
@@ -261,7 +264,8 @@ theorem foldlM_processAttestation_votes {parentSlot : Slot}
     · exact .inl old
     · exact .inr ⟨attestation, List.mem_cons_self, mine⟩
     · rw [attestationVotes_eq_of_eq (congrArg (·.data) registry.1)
-        (congrArg (·.elements) registry.2)] at cast
+        (congrArg (·.elements) registry.2) _
+        (congrFun (processAttestation_attesterRecords stepOk))] at cast
       exact .inr ⟨other, List.mem_cons_of_mem attestation member, cast⟩
 
 /-- A block casts, where its attestations start, the votes of its attestations before it.
