@@ -2129,18 +2129,21 @@ theorem consolidationQueue_dispatch {fork : Fork} (electra : .pectra ≤ fork)
 
 /-- A slot step keeps the consolidation queue, across its epoch and its fork upgrades.
 
-It does so at every fork from Electra. -/
+It does so at every fork from Electra that ends before PQ. From PQ an admission or a refill of
+the epoch books consolidation churn. -/
 theorem advanceSlotAcross_consolidationQueue {u v : ForkedBeaconState preset}
-    (electra : .pectra ≤ u.fork) (target : .pectra ≤ v.fork)
+    (electra : .pectra ≤ u.fork) (target : .pectra ≤ v.fork) (early : v.fork < .pq)
     (ok : advanceSlotAcross config checks u = .ok v) :
     v.state.earliestConsolidationEpoch target = u.state.earliestConsolidationEpoch electra ∧
       v.state.consolidationBalanceToConsume target =
         u.state.consolidationBalanceToConsume electra := by
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
   obtain ⟨frame, _, _, _⟩ := upgrades_departureQueues (s := ⟨u.fork, advanced⟩)
-    electra upgraded target
+    electra upgraded target early
   have both := (congrArg (fun q => q.2.2) frame).trans
-    (slot_consolidationFrame electra advancedOk)
+    (slot_consolidationFrame electra
+      (Nat.lt_of_le_of_lt (processUpgrades_fork_le (forked := ⟨u.fork, advanced⟩) upgraded) early)
+      advancedOk)
   exact ⟨congrArg Prod.fst both, congrArg (fun q => q.2.1) both⟩
 
 /-- A request that grows the pending consolidations runs at a site of its block. -/

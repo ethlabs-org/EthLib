@@ -258,9 +258,13 @@ The exit churn limit at the input of each step of the run is at most `exitCap`.
 
 The exit queue then adds at most `exitCap` for each epoch of the window.
 
-It holds at every fork from Electra when each step starts with 64-bit registry positions. -/
+It holds at every fork from Electra before PQ when each step starts with 64-bit registry
+positions.
+
+From PQ the upgrade and the reserve exits assign exits outside the queue. -/
 theorem departure_charges_le_window_electra_cap {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (high cap exitCap : Nat)
+    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (early : y.fork < .pq)
+    (high cap exitCap : Nat)
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
@@ -279,7 +283,8 @@ theorem departure_charges_le_window_electra_cap {x y : ForkedBeaconState preset}
       (high + 2 - max (getCurrentEpoch x.state).toNat
         (x.state.earliestConsolidationEpoch electra).toNat) * cap := by
   obtain ⟨calls, matched, -, -, bound⟩ :=
-    exit_calls_le_window_electra_cap tail electra high cap exitCap indexable exitRates rates
+    exit_calls_le_window_electra_cap tail electra early high cap exitCap indexable exitRates
+      rates
   exact (departureCharges_le_calls (departureCharges_run_indices tail) matched (high + 1)).trans
     bound
 
@@ -596,7 +601,8 @@ theorem reachable_electra_epoch {g y : ForkedBeaconState preset}
       have slot := (frame_processBlock blockRun.processedOk).slot
       simpa only [getCurrentEpoch, slot] using previous
 
-/-- The queues carry bounded capacity at the end `y` of a run from Electra, at every fork.
+/-- The queues carry bounded capacity at the end `y` of a run from Electra, at every fork before
+PQ.
 
 The exit capacity at `y` is at most the larger of its capacity at `x` and `exitCap`.
 
@@ -606,9 +612,12 @@ Here `exitCap` bounds the exit churn where each step starts.
 
 `cap` bounds the consolidation churn at each site of the run.
 
-Each step starts with 64-bit registry positions. -/
+Each step starts with 64-bit registry positions.
+
+From PQ an admission or a refill books consolidation churn at a rate outside `rates`. -/
 theorem queueCarry_le_of_tail {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (cap exitCap : Nat)
+    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (early : y.fork < .pq)
+    (cap exitCap : Nat)
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
@@ -626,7 +635,7 @@ theorem queueCarry_le_of_tail {x y : ForkedBeaconState preset}
   obtain ⟨exits, consolidations, -, -, exitTrace, consolidationTrace, exitCalls,
     consolidationCalls, -⟩ :=
     run_indexedTrace_sites_cap tail electra
-      (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)) cap exitCap indexable
+      (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)) early cap exitCap indexable
       (fun step contained => exitRates step contained) rates
   refine ⟨exitTrace.left_le exitCap fun call member => ?_,
     consolidationTrace.left_le cap fun call member => ?_⟩
