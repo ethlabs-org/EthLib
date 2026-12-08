@@ -254,6 +254,8 @@ The two committees have slots of one epoch and indices below the committees of a
 
 The active validators times the committees of the epoch fit in 64 bits. -/
 private theorem eq_of_mem_committees {fork : Fork} {state : BeaconState preset fork}
+    -- From PQ the active indices come from the attester records, which must be unique.
+    (unique : state.AttesterRecordsUnique)
     {firstSlot secondSlot : Slot} {firstIndex secondIndex : CommitteeIndex}
     (sameEpoch : computeEpochAtSlot preset firstSlot = computeEpochAtSlot preset secondSlot)
     (firstLt : firstIndex < getCommitteeCountPerSlot state (computeEpochAtSlot preset firstSlot))
@@ -278,7 +280,7 @@ private theorem eq_of_mem_committees {fork : Fork} {state : BeaconState preset f
     obtain ⟨active, shuffled, shuffleOk⟩ := attesterShuffle_ok_of_getBeaconCommittee first
     simp only [attesterShuffle, bind_ok_iff] at shuffleOk
     obtain ⟨_, -, indices, checked, -⟩ := shuffleOk
-    have sorted := sorted_of_getActiveValidatorIndicesChecked_ok checked
+    have sorted := sorted_of_getActiveValidatorIndicesChecked_ok unique checked
     rw [getActiveValidatorIndicesChecked_ok checked] at sorted
     simpa [List.Nodup] using sorted.imp UInt64.ne_of_lt
   obtain ⟨firstSeed, firstPosition, firstCount, firstSeedOk, firstPositionEq, firstCountEq,
@@ -442,6 +444,7 @@ private theorem vote_eq_of_chainSteps {honest : Finset ValidatorIndex} {payloadV
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     {fork₁ fork₂ : Fork} {s₁ : BeaconState preset fork₁} {s₂ : BeaconState preset fork₂}
     (steps : Relation.ReflTransGen (ChainStep config checks) ⟨fork₁, s₁⟩ ⟨fork₂, s₂⟩)
+    (unique : s₁.AttesterRecordsUnique)
     (room : (getActiveValidatorIndices s₁ (getCurrentEpoch s₁)).length *
       ((getCommitteeCountPerSlot s₁ (getCurrentEpoch s₁)).toNat *
         preset.SLOTS_PER_EPOCH.toNat) < 2 ^ 64)
@@ -464,7 +467,7 @@ private theorem vote_eq_of_chainSteps {honest : Finset ValidatorIndex} {payloadV
   rw [epochs, count] at below₂
   rw [← slot₁] at below₁ room
   rw [← slot₂] at below₂
-  obtain ⟨sameSlot, sameIndex⟩ := eq_of_mem_committees (slot₁.trans slot₂.symm) below₁ below₂
+  obtain ⟨sameSlot, sameIndex⟩ := eq_of_mem_committees unique (slot₁.trans slot₂.symm) below₁ below₂
     room committee₁ committee₂ in₁ in₂
   -- The vote reads the target, the source and the head that the epoch fixes.
   --
@@ -493,11 +496,13 @@ private theorem vote_eq_of_chainSteps {honest : Finset ValidatorIndex} {payloadV
 
 The ring of RANDAO mixes spans more than the seed lookahead plus two epochs.
 
-Before each step of the run, the active validators times the committees fit in 64 bits. -/
+Before each step of the run, the active validators times the committees fit in 64 bits.
+
+The run starts from a state that keeps the invariant of the state transition. -/
 theorem Run.Honest.vote_eq {x y : ForkedBeaconState preset} {honest : Finset ValidatorIndex}
     {payloadVote : Slot → UInt64}
     {key : ValidatorIndex → Signatures.SecretKey} {run : Run config checks x y}
-    (honestRun : run.Honest config honest payloadVote key)
+    (honestRun : run.Honest config honest payloadVote key) (invariant : Invariant x.state)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (shuffleRoom : ∀ (before after : ForkedBeaconState preset)
       (step : Step config checks before after), run.Contains step →
@@ -511,12 +516,18 @@ theorem Run.Honest.vote_eq {x y : ForkedBeaconState preset} {honest : Finset Val
   obtain ⟨fork₂, s₂, _, two, second, vote₂⟩ := honestRun.honestVote member2
   have room₁ := shuffleRoom _ _ one first
   have room₂ := shuffleRoom _ _ two second
+  -- The invariant at the state of each vote keeps its attester records unique.
+  have unique₁ : s₁.AttesterRecordsUnique := fun pq =>
+    ((justified_le_of_chainSteps invariant (Run.reach_of_contains first)).1.records pq).1 pq
+  have unique₂ : s₂.AttesterRecordsUnique := fun pq =>
+    ((justified_le_of_chainSteps invariant (Run.reach_of_contains second)).1.records pq).1 pq
   rcases Run.steps_ordered first second with forward | backward
-  · exact vote_eq_of_chainSteps (s₁ := s₁) (s₂ := s₂) apart forward room₁ vote₁ vote₂ same
+  · exact vote_eq_of_chainSteps (s₁ := s₁) (s₂ := s₂) apart forward unique₁ room₁ vote₁ vote₂
+      same
   · -- The second vote comes first: its step leads on to the state of the first vote.
     have reach : Relation.ReflTransGen (ChainStep config checks) ⟨fork₂, s₂⟩ ⟨fork₁, s₁⟩ :=
       .head two.chainStep backward
-    exact (vote_eq_of_chainSteps (s₁ := s₂) (s₂ := s₁) apart reach room₂ vote₂ vote₁
+    exact (vote_eq_of_chainSteps (s₁ := s₂) (s₂ := s₁) apart reach unique₂ room₂ vote₂ vote₁
       same.symm).symm
 
 /-- Along an honest run, a vote for a later target epoch never has an earlier source.
@@ -635,6 +646,14 @@ private theorem laws {fork : Fork} :
   syncCommittees _ _ _ := of_validators
   proposerLookahead _ _ := of_validators
   ptcWindow _ _ := of_validators
+  -- From PQ these steps write neither the registry nor the slashed flags.
+  bookConsolidation _ _ _ _ _ _ _ _ _ := of_validators
+  -- From PQ, the attester record writes touch only the attester records.
+  recordsPush _ _ _ := of_validators
+  recordsPrune _ _ _ _ := of_validators
+  recordsSet _ _ _ _ := of_validators
+  preregistrationExpiry _ _ := of_validators
+  registerDepositIdentity _ _ _ _ _ _ _ := of_validators
 
 /-- A block with no proposer slashing and no attester slashing sets no slashed flag. -/
 private theorem of_processBlock {fork : Fork} {state after : BeaconState preset fork}
@@ -650,11 +669,16 @@ private theorem of_processBlock {fork : Fork} {state after : BeaconState preset 
   have first : FlagsBack state input := by
     refine started.step_of (fun s t => FlagsBack s t) refl (fun one two => one.trans two)
       (fun _ ok => processParentExecutionPayload_step_of _ refl (fun one two => one.trans two)
-        keep (laws.processWithdrawalRequest keep) (laws.processConsolidationRequest keep) ok)
+        keep (laws.processWithdrawalRequest keep) (laws.processConsolidationRequest keep)
+        (fun exited => ?_) ok)
       (fun ok => ?_)
       (fun _ ok => processBlockExecution_step_of _ refl (fun one two => one.trans two) keep
         (fun ok => laws.processWithdrawals keep ok) ok)
       (fun ok => ?_) (fun _ ok => ?_)
+    · -- From PQ, an exit request keeps the state or starts an ordinary exit.
+      rcases processVoluntaryExitRequest_cases exited with rfl | ⟨_, exiting⟩
+      · exact refl _
+      · exact of_flags (slashedFlagAt_initiateValidatorExit exiting)
     · obtain ⟨_, _, rfl⟩ := processBlockHeader_eq ok
       exact of_validators
     · obtain ⟨_, rfl⟩ := processRandao_eq ok
