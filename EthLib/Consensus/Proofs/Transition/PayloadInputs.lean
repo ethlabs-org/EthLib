@@ -137,13 +137,6 @@ theorem payloadInputsLaws : EpochFrameBaseLaws (@PayloadInputs preset fork) wher
   addValidatorToRegistry added _ := payloadInputs_addValidatorToRegistry added
   pendingDeposits _ _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-- The inputs of a payload satisfy the laws of the PQ writes of a pending deposit.
-
-Booking consolidation churn and registering a deposit identity write none of them. -/
-theorem payloadInputsPqDepositLaws : PqDepositLaws (@PayloadInputs preset fork) where
-  bookConsolidation _ _ _ _ _ _ _ _ _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  registerDepositIdentity _ _ _ _ _ _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-
 /-- A fold whose every step keeps the inputs of a payload keeps them. -/
 theorem PayloadInputs.foldlM {α ε : Type}
     {step : BeaconState preset fork → α → Except ε (BeaconState preset fork)}
@@ -187,8 +180,7 @@ theorem EpochStage.Edge.payloadInputs {config : Config} {checks : SignatureCheck
     · first
         | exact payloadInputsLaws.processInactivityUpdates edge
         | exact payloadInputsLaws.processEth1DataReset edge
-        | exact payloadInputsLaws.processPendingDepositsAtFork
-            (fun _ => payloadInputsPqDepositLaws) edge
+        | exact payloadInputsLaws.processPendingDepositsAtFork edge
         | exact payloadInputsLaws.processPendingConsolidations edge
         | exact payloadInputsLaws.processSyncCommitteeUpdates edge
         | exact payloadInputsLaws.processPtcWindow edge

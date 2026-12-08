@@ -115,11 +115,6 @@ private theorem builderEpochFrameLaws : EpochFrameLaws (@BuilderFrame preset for
   bookConsolidation _ _ _ _ _ _ _ _ _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
   registerDepositIdentity _ _ _ _ _ _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-- The PQ writes of a pending deposit keep the builder fields and the two slots. -/
-private theorem builderPqDepositLaws : PqDepositLaws (@BuilderFrame preset fork) where
-  bookConsolidation _ _ _ _ _ _ _ _ _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-  registerDepositIdentity _ _ _ _ _ _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-
 /-- Applying a pending deposit keeps the builder fields and the two slots. -/
 theorem builderFrame_applyPendingDeposit {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
@@ -138,8 +133,7 @@ theorem processEpoch_builderSplit {gloas : .glamsterdam ≤ fork}
   rw [processEpoch_of_altair altair] at computed
   obtain ⟨pending, paid, rooted, pendingOk, paidOk, middle, tail⟩ :=
     builderEpochFrameLaws.processEpochAltair_paymentSplit computed
-  obtain ⟨justified, justifiedOk, head⟩ := builderEpochFrameLaws.epochBeforePayments_split
-    (fun _ => builderPqDepositLaws) pendingOk
+  obtain ⟨justified, justifiedOk, head⟩ := builderEpochFrameLaws.epochBeforePayments_split pendingOk
   have justifiedFrame : BuilderFrame state justified := by
     obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok justifiedOk
     · exact BuilderFrame.refl _

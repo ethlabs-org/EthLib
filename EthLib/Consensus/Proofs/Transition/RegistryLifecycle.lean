@@ -227,8 +227,7 @@ theorem EpochStage.Edge.slot_eq {stage : EpochStage} {s t : BeaconState preset f
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · exact (mutatorEpochFrameLaws.processPendingDepositsAtFork
-        (fun _ => mutatorPqDepositLaws) edge).toFrame.slot
+    · exact (mutatorEpochFrameLaws.processPendingDepositsAtFork edge).toFrame.slot
     · cases edge; rfl
   all_goals simp at ordinary
 
