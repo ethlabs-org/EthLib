@@ -5607,6 +5607,9 @@ It rests on the canonical SSZ decoder and on the empty bytes being the only enco
 `signedHeader_eq_ok_iff` (`Consensus/Proofs/DataAvailability/Blob.lean`) shows that the signed header of a block carries the root of its body.
 `getValidatorsCustodyRequirement_bounds` shows that the custody requirement stays between its two bounds.
 `totalEffectiveBalance_eq_ok_iff` shows that the balance behind that requirement is the sum of the effective balances of the validators, with a repeated index counted again.
+An index outside the registry adds nothing.
+That rule follows [consensus-specs#5918](https://github.com/ethereum/consensus-specs/pull/5918), at commit `029d4c8c8`, which comes after the `v1.7.0-beta.5` release that EthLib pins.
+The beta.5 vectors do not cover the rule.
 `advertiseCustody` gives the metadata and the status of a node after it computes its custody requirement at a slot.
 A requirement above the advertised count is advertised at once: the metadata takes it with the next sequence number, and the status gives the slot as its earliest available slot (`advertiseCustody_of_lt`).
 A requirement at most the advertised count changes nothing (`advertiseCustody_of_le`), so the advertised count is the larger of the two (`advertiseCustody_custodyGroupCount`).
