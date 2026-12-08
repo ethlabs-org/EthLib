@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Accessors
+public import EthLib.Consensus.Credentials
 
 /-!
 # PQ reserve validators
@@ -122,5 +123,22 @@ def getReplaceableValidatorIndices (state : BeaconState preset fork) (pq : .pq �
   (getActiveValidatorIndices state (getCurrentEpoch state)).filter fun index =>
     hasSeat state pq index &&
       (state.validators.data[index.toNat]?.map (·.exitEpoch == FAR_FUTURE_EPOCH)).getD false
+
+/-- PQ `get_effective_balance_cap`, at spec [03c95d358]: the largest effective balance of a
+validator, above which the sweep withdraws its balance.
+
+It is the validator's effective balance while it is active without a seat, so that effective
+balance can fall but not rise; otherwise it is the maximum effective balance.
+
+An index outside the registry is an error.
+
+[03c95d358]: https://github.com/ethlabs-org/consensus-specs/blob/03c95d358cae1252f9adb5f071f339b095db0400/specs/_features/pq/beacon-chain.md#new-get_effective_balance_cap
+-/
+def getEffectiveBalanceCap (state : BeaconState preset fork) (pq : .pq ≤ fork)
+    (index : ValidatorIndex) : Except AccessorError Gwei := do
+  let some validator := state.validators.data[index.toNat]? | throw (.indexOutOfRange index)
+  if isActiveValidator validator (getCurrentEpoch state) && !hasSeat state pq index then
+    return validator.effectiveBalance
+  return getMaxEffectiveBalance preset validator
 
 end EthLib.Consensus

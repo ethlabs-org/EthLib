@@ -21,6 +21,10 @@ From Electra, the queued partial withdrawals come first.
 
 From Electra too, the largest effective balance depends on the credentials.
 
+From PQ the cap of an active validator without a seat is its effective balance.
+
+So the sweep withdraws its balance above it.
+
 Before Gloas, the payload of the block must carry exactly the withdrawals that the state expects.
 
 From Gloas the block carries no payload.
@@ -66,9 +70,9 @@ def isFullyWithdrawableValidator (fork : Base.Fork) (validator : Validator) (bal
   -- Its credentials name an address, it is withdrawable at the epoch, and its balance is positive.
   hasWithdrawalAddress fork validator && validator.withdrawableEpoch ≤ epoch && 0 < balance
 
-/-- The largest effective balance of a validator for the sweep at a fork.
+/-- The largest effective balance of a validator for the sweep at a fork, before PQ.
 
-It is the largest of the fork, from PQ too, as spec 488ade24c keeps it. -/
+From PQ the sweep reads the cap of `getEffectiveBalanceCap` instead. -/
 def sweepMaxEffectiveBalance (preset : Preset) (fork : Base.Fork) (validator : Validator) : Gwei :=
   withdrawalMaxEffectiveBalance preset fork validator
 
@@ -288,14 +292,20 @@ def getValidatorsSweepWithdrawals (state : BeaconState preset fork) (capella : .
           liftAccessor (getBalanceAfterWithdrawals state index (prior ++ withdrawals))
         -- The address in the last 20 bytes of the credentials.
         let address := credentialAddress validator.withdrawalCredentials
+        -- From PQ the cap `m` is that of spec 03c95d358, read before the withdrawal.
+        let cap ← if pq : .pq ≤ fork then liftAccessor (getEffectiveBalanceCap state pq index)
+          else pure (sweepMaxEffectiveBalance preset fork validator)
         -- A fully withdrawable validator withdraws `b`.
         let (withdrawals, withdrawalIndex) ←
           if isFullyWithdrawableValidator fork validator balance epoch then
             liftAccessor (appendWithdrawal withdrawals withdrawalIndex index address balance)
-          -- A partially withdrawable one withdraws `b - m`, for its largest effective balance `m`.
-          else if isPartiallyWithdrawableValidator preset fork validator balance then
+          -- A partially withdrawable one withdraws `b - m`, for its cap `m`.
+          --
+          -- It has a withdrawal address, its effective balance is `m`, and `b` exceeds `m`.
+          else if hasWithdrawalAddress fork validator && validator.effectiveBalance == cap &&
+              cap < balance then
             liftAccessor (appendWithdrawal withdrawals withdrawalIndex index address
-              (balance - sweepMaxEffectiveBalance preset fork validator))
+              (balance - cap))
           else pure (withdrawals, withdrawalIndex)
         -- The current validator is `i`, and the next is `(i + 1) mod n`, for `n` validators.
         let next ← liftAccessor (liftArith (addChecked index 1))

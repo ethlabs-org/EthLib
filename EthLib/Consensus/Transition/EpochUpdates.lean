@@ -355,13 +355,10 @@ def updateEffectiveBalance (state : BeaconState preset fork) (index : Nat) :
   let validator ← liftAccessor (getValidatorAt state index)
   let balance ← liftAccessor (getBalanceAt state index)
   -- The largest effective balance is that of the fork and, from Electra, of the credentials.
-  let cap := withdrawalMaxEffectiveBalance preset fork validator
-  -- From PQ an active validator without a seat can fall but not rise, as spec 488ade24c says.
-  let cap := if pq : .pq ≤ fork then
-      if isActiveValidator validator (getCurrentEpoch state) &&
-          !hasSeat state pq (index.toUInt64) then min cap validator.effectiveBalance
-      else cap
-    else cap
+  --
+  -- From PQ it is the cap of spec 03c95d358, which an active validator without a seat cannot pass.
+  let cap ← if pq : .pq ≤ fork then liftAccessor (getEffectiveBalanceCap state pq index.toUInt64)
+    else pure (withdrawalMaxEffectiveBalance preset fork validator)
   let effectiveBalance ← updatedEffectiveBalance preset cap balance validator.effectiveBalance
   liftAccessor (state.setValidatorAt index { validator with effectiveBalance })
 
