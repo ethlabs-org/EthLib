@@ -4094,6 +4094,251 @@ private theorem preKeyCharge_epochEdge {f : Fork} {a b : BeaconState preset f} {
     exact fun i => Nat.le_of_eq
       (preKeyCharge_same candidate (congrArg (·.data) validators) balances i)
 
+/-- Each validator keeps every field but its activation and eligibility epochs, and the registry
+keeps its size, the slot and the proposer lookahead.
+
+From PQ the admissions and the refill are such writes. -/
+private def EpochsOnly {f : Fork} (s t : BeaconState preset f) : Prop :=
+  t.validators.data.size = s.validators.data.size ∧ t.slot = s.slot ∧
+    t.proposerLookahead = s.proposerLookahead ∧
+    ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
+      ∃ w, t.validators.data[i]? = some w ∧ w.pubkey = v.pubkey ∧
+        w.withdrawalCredentials = v.withdrawalCredentials ∧
+        w.effectiveBalance = v.effectiveBalance ∧ w.slashed = v.slashed ∧
+        w.exitEpoch = v.exitEpoch ∧ w.withdrawableEpoch = v.withdrawableEpoch
+
+namespace EpochsOnly
+
+private theorem refl {f : Fork} (s : BeaconState preset f) : EpochsOnly s s :=
+  ⟨rfl, rfl, rfl, fun _ v found => ⟨v, found, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+
+private theorem trans {f : Fork} {s m t : BeaconState preset f} (one : EpochsOnly s m)
+    (two : EpochsOnly m t) : EpochsOnly s t := by
+  refine ⟨two.1.trans one.1, two.2.1.trans one.2.1, two.2.2.1.trans one.2.2.1, ?_⟩
+  intro i v found
+  obtain ⟨u, atM, a, b, c, d, e, g⟩ := one.2.2.2 i v found
+  obtain ⟨w, atT, a', b', c', d', e', g'⟩ := two.2.2.2 i u atM
+  exact ⟨w, atT, a'.trans a, b'.trans b, c'.trans c, d'.trans d, e'.trans e, g'.trans g⟩
+
+/-- A state whose registry, slot and lookahead are those of another. -/
+private theorem of_eq {f : Fork} {s t : BeaconState preset f}
+    (validators : t.validators = s.validators) (slot : t.slot = s.slot)
+    (cache : t.proposerLookahead = s.proposerLookahead) : EpochsOnly s t := by
+  refine ⟨by rw [validators], slot, cache, fun _ v found => ?_⟩
+  exact ⟨v, by rw [validators]; exact found, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- A write that changes only the two epochs of the validator at its position. -/
+private theorem put {f : Fork} {s t : BeaconState preset f} {i : Nat} {v w : Validator}
+    (set : s.setValidatorAt i w = .ok t) (found : s.validators.data[i]? = some v)
+    (same : w.pubkey = v.pubkey ∧ w.withdrawalCredentials = v.withdrawalCredentials ∧
+      w.effectiveBalance = v.effectiveBalance ∧ w.slashed = v.slashed ∧
+      w.exitEpoch = v.exitEpoch ∧ w.withdrawableEpoch = v.withdrawableEpoch) :
+    EpochsOnly s t := by
+  obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
+  refine ⟨by simp [BeaconState.putValidator], rfl, rfl, fun j u read => ?_⟩
+  by_cases hit : i = j
+  · subst j
+    rw [found, Option.some.injEq] at read
+    subst u
+    exact ⟨w, by simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      inside], same⟩
+  · exact ⟨u, by simpa [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      Array.getElem?_set, hit] using read, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- From PQ such a step is a cap step: no cap, exit, withdrawal or slashed flag changes, and the
+assignment facts of the step are read only before Gloas. -/
+private theorem toCapStepR {f : Fork} {s t : BeaconState preset f} (pq : .pq ≤ f)
+    (kept : EpochsOnly s t) : CapStepR config s t := by
+  obtain ⟨size, slot, _, each⟩ := kept
+  have cap (v w : Validator) (same : w.withdrawalCredentials = v.withdrawalCredentials) :
+      withdrawalMaxEffectiveBalance preset f w = withdrawalMaxEffectiveBalance preset f v := by
+    unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance hasCompoundingWithdrawalCredential
+    rw [same]
+  have late (early : f < .glamsterdam) : False :=
+    absurd (Nat.lt_of_lt_of_le early (Nat.le_trans (by decide) pq)) (Nat.lt_irrefl _)
+  refine {
+    capped := ?_
+    monotone := ?_
+    forward := ?_
+    forks := Nat.le_refl _
+    proposers := fun early => (late early).elim
+    targetsAt := fun early => (late early).elim
+    retired := ?_
+    withdrawal := ?_
+    appended := ?_
+    frozen := ?_ }
+  · intro capped w member
+    obtain ⟨i, inside, rfl⟩ := Array.getElem_of_mem member
+    have insideOld : i < s.validators.data.size := size ▸ inside
+    obtain ⟨u, read, _, credentials, effective, _⟩ :=
+      each i _ (Array.getElem?_eq_getElem insideOld)
+    rw [Array.getElem?_eq_getElem inside, Option.some.injEq] at read
+    rw [read, effective, cap _ _ credentials]
+    exact capped _ (Array.getElem_mem insideOld)
+  · intro i v found
+    obtain ⟨w, read, _, credentials, _⟩ := each i v found
+    exact ⟨w, read, UInt64.le_of_eq (cap v w credentials).symm⟩
+  · simp only [getCurrentEpoch, slot]
+    exact UInt64.le_refl _
+  · intro i v w before after _ flag _
+    obtain ⟨u, read, _, _, _, slashed, exit, withdrawable⟩ := each i v before
+    obtain rfl := Option.some.inj (read.symm.trans after)
+    exact ⟨slashed.trans flag, exit, withdrawable⟩
+  · intro i v w before after
+    obtain ⟨u, read, _, _, _, slashed, exit, withdrawable⟩ := each i v before
+    obtain rfl := Option.some.inj (read.symm.trans after)
+    refine ⟨fun flag assigned => ⟨slashed.trans flag, exit ▸ assigned, withdrawable⟩, ?_⟩
+    intro _ unslashed flag
+    exact Bool.noConfusion (unslashed.symm.trans (slashed.symm.trans flag))
+  · intro _ j w outside after _
+    have inside := (Array.getElem?_eq_some_iff.mp after).1
+    omega
+  · intro i v w before after _
+    obtain ⟨u, read, _, credentials, _, _, exit, _⟩ := each i v before
+    obtain rfl := Option.some.inj (read.symm.trans after)
+    refine ⟨exit, fun compound => ?_⟩
+    simpa only [hasCompoundingWithdrawalCredential, credentials] using compound
+
+/-- From PQ, a booking of an activation writes the churn and that validator's two epochs. -/
+private theorem moveToActive {f : Fork} {s t : BeaconState preset f}
+    {perEpoch amount : Gwei} {electra : .pectra ≤ f} {index : ValidatorIndex}
+    {forkEpoch epoch : Epoch}
+    (ok : PqDeposits.moveToActiveValidator perEpoch s electra index amount forkEpoch =
+      .ok (t, epoch)) : EpochsOnly s t := by
+  simp only [PqDeposits.moveToActiveValidator, bind_ok_iff, liftArith, mapError_ok_iff, pure,
+    Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
+  obtain ⟨_, _, ⟨queued, left⟩, _, _, found, _, set, rfl, _⟩ := ok
+  rw [setValidator_eq_setValidatorAt] at set
+  rw [getValidator_eq_getValidatorAt] at found
+  exact (of_eq (t := { s with
+      earliestConsolidationEpoch := fun _ => queued
+      consolidationBalanceToConsume := fun _ => left }) rfl rfl rfl).trans
+    (put set (getValidatorAt_eq_ok_iff.mp found) ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩)
+
+/-- From PQ, a replacement writes the churn and the two epochs of the entrant and of the
+replaced signer. -/
+private theorem replaceSmallest {f : Fork} {s t : BeaconState preset f}
+    {perEpoch amount : Gwei} {electra : .pectra ≤ f} {index : ValidatorIndex}
+    {path : PqDeposits.Admission} {forkEpoch : Epoch} {won : Bool}
+    (ok : PqDeposits.replaceSmallest perEpoch s electra index amount path forkEpoch =
+      .ok (t, won)) : EpochsOnly s t := by
+  unfold PqDeposits.replaceSmallest at ok
+  simp only [bind, Except.bind, pure, Except.pure] at ok
+  repeat' (split at ok <;> try cases ok)
+  all_goals try exact refl _
+  rename_i _ _ old i chosen _ moved scheduled _ set
+  obtain ⟨entered, epoch⟩ := moved
+  have booked : EpochsOnly s entered := by
+    unfold PqDeposits.schedule at scheduled
+    obtain ⟨⟨first, bookedEpoch⟩, firstOk, rest⟩ := bind_ok_iff.mp scheduled
+    have kept := moveToActive firstOk
+    cases path with
+    | fromReserve =>
+      simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at rest
+      exact rest.1 ▸ kept
+    | newValidator =>
+      obtain ⟨v, found, rest⟩ := bind_ok_iff.mp rest
+      obtain ⟨_, _, rest⟩ := bind_ok_iff.mp rest
+      obtain ⟨_, write, rest⟩ := bind_ok_iff.mp rest
+      simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at rest
+      obtain ⟨rfl, -⟩ := rest
+      rw [setValidator_eq_setValidatorAt] at write
+      rw [getValidator_eq_getValidatorAt] at found
+      exact kept.trans (put write (getValidatorAt_eq_ok_iff.mp found)
+        ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩)
+  -- The replaced signer keeps every field but its eligibility epoch.
+  obtain ⟨current, atCurrent, a, b, c, d, e, g⟩ :=
+    booked.2.2.2 i old (PqDeposits.replacementTarget_best chosen).1
+  exact booked.trans (put set atCurrent ⟨a.symm, b.symm, c.symm, d.symm, e.symm, g.symm⟩)
+
+end EpochsOnly
+
+/-- From PQ, one pending deposit is a cap step: it raises a balance, adds a validator, books a
+seat, or starts the exit of a new validator. -/
+private theorem CapStepR.applyPendingDepositPq {f : Fork} {s t : BeaconState preset f}
+    {pq : .pq ≤ f} {deposit : PendingDeposit}
+    (ok : Consensus.applyPendingDepositPq config checks s pq deposit = .ok t) :
+    CapStepR config s t := by
+  unfold Consensus.applyPendingDepositPq at ok
+  dsimp only at ok
+  split at ok
+  · -- A known key: the balance rises, then a refill may book it.
+    simp only [bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff] at ok
+    obtain ⟨target, _, top⟩ := ok
+    unfold PqDeposits.applyTopUp at top
+    obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp top
+    refine (CapStep.increase credit).trans ?_
+    obtain ⟨_, _, rest⟩ := bind_ok_iff.mp rest
+    simp only [bind, Except.bind, pure, Except.pure] at rest
+    repeat' (split at rest <;> try cases rest)
+    all_goals first
+      | exact CapStepR.refl _
+      | exact (EpochsOnly.replaceSmallest ‹_›).toCapStepR pq
+  · -- A new key: a validator joins at the end, and may book a seat or start to exit.
+    obtain ⟨creates, -, ok⟩ := bind_ok_iff.mp ok
+    split at ok
+    rotate_left
+    · simp only [pure, Except.pure, Except.ok.injEq] at ok
+      subst ok
+      exact CapStepR.refl _
+    obtain ⟨newIndex, indexOk, ok⟩ := bind_ok_iff.mp ok
+    obtain ⟨added, addedOk, ok⟩ := bind_ok_iff.mp ok
+    obtain ⟨v, vFound, ok⟩ := bind_ok_iff.mp ok
+    refine (CapStep.add addedOk).1.trans ?_
+    rw [liftAccessor_ok] at vFound
+    -- The new validator is the one the deposit built: unslashed, with no exit.
+    have fresh : v.slashed = false ∧ v.exitEpoch = FAR_FUTURE_EPOCH ∧
+        v.withdrawableEpoch = FAR_FUTURE_EPOCH := by
+      have position := (getIndexForNewValidator_ok_iff.mp (liftAccessor_ok.mp indexOk)).2
+      have read := getValidator_eq_ok_iff.mp vFound
+      rw [addValidatorToRegistry_validators_eq_push addedOk, position,
+        Array.getElem?_push_size, Option.some.injEq] at read
+      subst v
+      exact ⟨rfl, rfl, rfl⟩
+    have exits {withdrawable : Epoch} {later : BeaconState preset f}
+        (withdrawableOk : liftAccessor (liftArith (Uint64.addChecked (getCurrentEpoch s)
+          config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY)) = .ok withdrawable)
+        (set : liftAccessor (added.setValidator newIndex
+          { v with exitEpoch := getCurrentEpoch s, withdrawableEpoch := withdrawable }) =
+            .ok later) : CapStepR config added later := by
+      rw [liftAccessor_ok] at set
+      refine CapStep.setValidator vFound (by exact UInt64.le_refl _) (by exact id) set
+        (kept := fun flag => absurd (fresh.1.symm.trans flag) Bool.false_ne_true)
+        (retired := ?_) (frozen := fun assigned => absurd fresh.2.1 assigned)
+      intro passed _ _
+      -- An exit of `FAR_FUTURE_EPOCH` by the current epoch means that epoch is the last one.
+      rw [fresh.2.1] at passed
+      have epochAdded : getCurrentEpoch added = getCurrentEpoch s := by
+        simp only [getCurrentEpoch, addValidatorToRegistry_slot addedOk]
+      rw [epochAdded] at passed
+      have last : getCurrentEpoch s = FAR_FUTURE_EPOCH :=
+        UInt64.le_antisymm (by
+          have bound := (getCurrentEpoch s).toNat_lt
+          apply UInt64.le_iff_toNat_le.mpr
+          change _ ≤ 18446744073709551615
+          omega) passed
+      have sum :=
+        Uint64.addChecked_ok_iff.mp (mapError_ok_iff.mp (liftAccessor_ok.mp withdrawableOk))
+      rw [last] at sum
+      have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+      refine ⟨fresh.1, last.trans fresh.2.1.symm, ?_⟩
+      rw [fresh.2.2]
+      apply UInt64.toNat_inj.mp
+      change withdrawable.toNat = FAR_FUTURE_EPOCH.toNat
+      omega
+    split at ok
+    · obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+      obtain ⟨⟨scheduled, won⟩, replaceOk, ok⟩ := bind_ok_iff.mp ok
+      split at ok
+      · simp only [pure, Except.pure, Except.ok.injEq] at ok
+        subst ok
+        exact ((EpochsOnly.replaceSmallest (liftAccessor_ok.mp replaceOk)).trans
+          (EpochsOnly.of_eq rfl rfl rfl)).toCapStepR pq
+      · obtain ⟨_, withdrawableOk, ok⟩ := bind_ok_iff.mp ok
+        exact exits withdrawableOk ok
+    · obtain ⟨_, withdrawableOk, ok⟩ := bind_ok_iff.mp ok
+      exact exits withdrawableOk ok
+
 /-- The pending deposit stage at any fork: before PQ the original applicator, from PQ the PQ
 admission. -/
 private theorem CapStep.pendingAtFork {f : Fork} {s t : BeaconState preset f}
@@ -4107,8 +4352,15 @@ private theorem CapStep.pendingAtFork {f : Fork} {s t : BeaconState preset f}
             ((s.balances.data[j]?.map UInt64.toNat).getD 0))) ∧
       (BalancesMatch s → ScheduledFree s → ScheduledFree t) := by
   by_cases pq : .pq ≤ f
-  · -- PQ-OPEN: the PQ admission of pending deposits.
-    sorry
+  · unfold processPendingDepositsAtFork at ok
+    rw [dif_pos pq] at ok
+    refine ⟨processPendingDeposits_of (CapStepR config) CapStepR.refl
+      (fun one two => one.trans two) (fun admitted => CapStepR.applyPendingDepositPq admitted)
+      (fun a _ _ => CapStepR.data rfl) ok, ?_, ?_, ?_, ?_⟩
+    -- PQ-OPEN: the unassigned balances, queued partial withdrawals, pre-key charges and
+    -- scheduled reserves across the PQ admission. An admission or top-up books the activation
+    -- of the entrant and moves the eligibility epoch of the replaced signer.
+    all_goals sorry
   rw [processPendingDepositsAtFork_of_before config checks s electra (Nat.lt_of_not_le pq)] at ok
   exact CapStep.pending ok
 
