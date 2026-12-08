@@ -222,6 +222,162 @@ theorem kept_processValidatorPqRegistrationRequest {heze : .hegota ≤ fork}
     rw [Array.mem_push] at member
     exact member.imp id (fun eq => by rw [eq])
 
+/-- Before PQ, queueing a consolidation removes the registration of the source it exits. -/
+theorem kept_queueConsolidation {electra : .pectra ≤ fork} {sourceIndex : ValidatorIndex}
+    {source : Validator} {targetIndex : ValidatorIndex}
+    (computed : queueConsolidation config state electra sourceIndex source targetIndex =
+      .ok after) : Kept state after := by
+  intro holds
+  obtain ⟨run, rfl⟩ := queueConsolidation_steps computed
+  obtain ⟨inside, written⟩ := setValidator_ok run.writtenOk
+  intro heze early r member
+  have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt early
+  simp only [notPq, ↓reduceIte, Array.mem_filter, bne_iff_ne,
+    ne_eq] at member
+  obtain ⟨member, other⟩ := member
+  rw [written] at member
+  obtain ⟨v, found, far⟩ := holds heze early r member
+  refine ⟨v, ?_, far⟩
+  have apart : r.validatorIndex.toNat ≠ sourceIndex.toNat :=
+    fun same => other (UInt64.toNat_inj.mp same)
+  simp only [written, BeaconState.putValidator,
+    Serialization.Ssz.RootedForkList.data_set, Array.getElem?_set, Ne.symm apart, ↓reduceIte]
+  exact found
+
+theorem Kept.of_pq (pq : .pq ≤ fork) : Kept state after :=
+  Kept.of_not_heze fun ⟨_, early⟩ => Nat.lt_irrefl _ (Nat.lt_of_lt_of_le early pq)
+
+theorem Kept.of_lt_hegota (before : fork < .hegota) : Kept state after :=
+  Kept.of_not_heze fun ⟨heze, _⟩ => Nat.lt_irrefl _ (Nat.lt_of_lt_of_le before heze)
+
+private theorem frame_requestPartialWithdrawal {electra : .pectra ≤ fork}
+    {index : ValidatorIndex} {validator : Validator} {amount owed : Gwei}
+    (computed : requestPartialWithdrawal config state electra index validator amount owed =
+      .ok after) : Frame state after := by
+  simp only [requestPartialWithdrawal, bind_ok_iff, liftAccessor_ok, pure, Except.pure] at computed
+  obtain ⟨_, _, _, _, computed⟩ := computed
+  split at computed
+  · simp only [bind_ok_iff, liftAccessor_ok, Except.ok.injEq] at computed
+    obtain ⟨⟨_, _⟩, churned, _, _, _, _, rfl⟩ := computed
+    obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps churned
+    exact .of_eq
+  · cases computed
+    exact .refl _
+
+private theorem kept_liftInitiateValidatorExit {index : ValidatorIndex}
+    (computed : liftAccessor (initiateValidatorExit config state index) = .ok after) :
+    Kept state after :=
+  kept_initiateValidatorExit (liftAccessor_ok.mp computed)
+
+/-- A withdrawal request keeps the invariant: a full exit goes through `initiateValidatorExit`,
+and a reserve exit happens only from PQ. -/
+theorem kept_processWithdrawalRequest {electra : .pectra ≤ fork} {request : WithdrawalRequest}
+    (computed : processWithdrawalRequest config state electra request = .ok after) :
+    Kept state after := by
+  by_cases pq : .pq ≤ fork
+  · exact .of_pq pq
+  unfold processWithdrawalRequest at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  repeat' split at computed
+  all_goals first
+    | (cases computed; done)
+    | (cases computed; exact .refl _)
+    | exact (frame_requestPartialWithdrawal computed).kept
+    | exact kept_liftInitiateValidatorExit computed
+    | simp_all
+
+theorem kept_processDepositRequest {electra : .pectra ≤ fork} {request : DepositRequest}
+    (computed : processDepositRequest state electra request = .ok after) : Kept state after := by
+  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields computed
+  exact Frame.kept .of_eq
+
+theorem kept_processConsolidationRequest {electra : .pectra ≤ fork}
+    {request : ConsolidationRequest}
+    (computed : processConsolidationRequest config state electra request = .ok after) :
+    Kept state after := by
+  rcases consolidationRequest_cases computed with
+    rfl | ⟨_, _, _, switched⟩ | ⟨_, _, _, _, _, queued⟩
+  · exact .refl _
+  · obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps switched
+    obtain ⟨_, queued⟩ := queueExcessActiveBalance_writes run.queuedOk
+    have queuedStep : Frame run.switched run.queued := by
+      rw [queued]
+      exact .of_eq
+    exact ((Frame.setValidator run.validatorOk run.switchedOk rfl).trans queuedStep).kept
+  · exact kept_queueConsolidation queued
+
+private theorem kept_processBuilderDepositRequest {gloas : .glamsterdam ≤ fork}
+    {request : BuilderDepositRequest}
+    (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
+    Kept state after := by
+  unfold processBuilderDepositRequest addBuilderToRegistry at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  repeat' split at computed
+  all_goals first
+    | (cases computed; done)
+    | (cases computed; exact Frame.kept .of_eq)
+
+private theorem kept_processBuilderExitRequest {gloas : .glamsterdam ≤ fork}
+    {request : BuilderExitRequest}
+    (computed : processBuilderExitRequest config state gloas request = .ok after) :
+    Kept state after := by
+  rcases processBuilderExitRequest_cases computed with rfl | ⟨_, _, _, _, _, exited⟩
+  · exact .refl _
+  · simp only [initiateBuilderExit, bind_ok_iff] at exited
+    obtain ⟨_, _, _, _, set⟩ := exited
+    obtain ⟨_, rfl⟩ := setBuilder_ok set
+    exact Frame.kept .of_eq
+
+private theorem kept_processBuilderPqRegistrationRequest {heze : .hegota ≤ fork}
+    {request : BuilderPQRegistrationRequest}
+    (computed : processBuilderPqRegistrationRequest state heze request = .ok after) :
+    Kept state after := by
+  unfold processBuilderPqRegistrationRequest at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  repeat' split at computed
+  all_goals first
+    | (cases computed; done)
+    | (cases computed; exact Frame.kept .of_eq)
+
+/-- The requests of a parent payload keep the invariant. -/
+theorem kept_processParentRequests {gloas : .glamsterdam ≤ fork}
+    {requests : ExecutionRequests preset fork}
+    (computed : processParentRequests config checks state gloas requests = .ok after) :
+    Kept state after := by
+  by_cases pq : .pq ≤ fork
+  · exact .of_pq pq
+  unfold processParentRequests at computed
+  simp only [bind_ok_iff, ← Array.foldlM_toList, pq, ↓reduceDIte] at computed
+  obtain ⟨_, depositsOk, _, withdrawalsOk, _, consolidationsOk, _, buildersOk, _, exitsOk,
+    computed⟩ := computed
+  refine (Kept.foldlM (fun _ _ _ ok => kept_processDepositRequest ok) depositsOk).trans <|
+    (Kept.foldlM (fun _ _ _ ok => kept_processWithdrawalRequest ok) withdrawalsOk).trans <|
+    (Kept.foldlM (fun _ _ _ ok => kept_processConsolidationRequest ok) consolidationsOk).trans <|
+    (Kept.foldlM (fun _ _ _ ok => kept_processBuilderDepositRequest ok) buildersOk).trans <|
+    (Kept.foldlM (fun _ _ _ ok => kept_processBuilderExitRequest ok) exitsOk).trans ?_
+  unfold processParentPqRegistrations at computed
+  split at computed
+  · simp only [bind_ok_iff, ← Array.foldlM_toList] at computed
+    obtain ⟨_, validatorsOk, buildersOk⟩ := computed
+    exact (Kept.foldlM (fun _ _ _ ok => kept_processValidatorPqRegistrationRequest ok)
+      validatorsOk).trans
+      (Kept.foldlM (fun _ _ _ ok => kept_processBuilderPqRegistrationRequest ok) buildersOk)
+  · cases computed
+    exact .refl _
+
+/-- The parent payload of a block keeps the invariant. -/
+theorem kept_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
+    {body : BeaconBlockBody preset fork}
+    (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
+    Kept state after := by
+  rcases processParentExecutionPayload_cases computed with rfl | applied
+  · exact .refl _
+  obtain ⟨settled, _, _, paid, ran, -, rfl⟩ := applyParentExecutionPayload_writes applied
+  have settledStep : Frame state settled := by
+    rw [settleParentPayment_eq paid]
+    exact .of_eq
+  exact settledStep.kept.trans ((kept_processParentRequests ran).trans (Frame.kept .of_eq))
+
 end RegistrationsUnexited
 
 end EthLib.Consensus
