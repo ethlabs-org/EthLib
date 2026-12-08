@@ -374,13 +374,9 @@ private theorem FlagsKept.operationsInput {f : Fork} {s input : BeaconState pres
       (fun one two => one.trans two) FlagsKept.keep
       (flagsLaws.processWithdrawals FlagsKept.keep) executed)
     (fun revealed => ?_) (fun _ voted => ?_)
-  · -- From PQ, an exit request starts a reserve exit or an ordinary exit.
-    rcases processVoluntaryExitRequest_cases exited with rfl | ⟨_, reserved⟩ | ⟨_, exiting⟩
+  · -- From PQ, an exit request keeps the state or starts an ordinary exit.
+    rcases processVoluntaryExitRequest_cases exited with rfl | ⟨_, exiting⟩
     · exact fun _ => rfl
-    · obtain ⟨old, _, found, _, set⟩ := PqDeposits.initiateReserveExit_success reserved
-      rw [getValidator_eq_getValidatorAt] at found
-      rw [setValidator_eq_setValidatorAt] at set
-      exact fun i => by rw [slashedFlagAt_setValidatorAt found set rfl]
     · exact fun i => by rw [slashedFlagAt_initiateValidatorExit exiting]
   · obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed
     exact FlagsKept.of_validators
@@ -602,6 +598,8 @@ theorem Run.slashedActivated {g x : ForkedBeaconState preset}
 theorem Run.newly_slashed_initial_exited_unwithdrawable {x y : ForkedBeaconState preset}
     (run : Run config checks x y)
     (caps : CapOrder preset)
+    -- From PQ an unseated entrant exits at the current epoch, with this delay.
+    (delay : .pq ≤ y.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (i : Nat) (v w : Validator)
     (before : x.state.validators.data[i]? = some v)
     (after : y.state.validators.data[i]? = some w)
@@ -610,7 +608,7 @@ theorem Run.newly_slashed_initial_exited_unwithdrawable {x y : ForkedBeaconState
     getCurrentEpoch x.state < v.withdrawableEpoch := by
   apply UInt64.not_le.mp
   intro withdrawn
-  have flag := ((CapStep.run run caps).1.retired
+  have flag := ((CapStep.run run caps).1.retired delay
     i v w before after exited unslashed withdrawn).1
   simp [slashed] at flag
 

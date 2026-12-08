@@ -1348,7 +1348,8 @@ private theorem registryLifecycle_processSeatUpdates {pq : .pq ≤ fork}
     exact replaceAttestingValidator_of (fun a b => RegistryLifecycle a b) (fun a b => a.trans b)
       (fun h => registryLifecycle_moveToAttestingSet h) (fun _ _ => .of_data rfl) ok
 
-private theorem registryLifecycle_processRegistryUpdates_of_pq (pq : .pq ≤ fork)
+/-- From PQ, the registry updates keep the assigned epochs of every existing registry entry. -/
+theorem registryLifecycle_processRegistryUpdates_of_pq (pq : .pq ≤ fork)
     (computed : processRegistryUpdates config state = .ok after) :
     RegistryLifecycle state after := by
   unfold processRegistryUpdates at computed
@@ -1623,6 +1624,228 @@ theorem Run.registryLifecycle_of_pq {first last : ForkedBeaconState preset}
   | snoc pre step ih =>
     have middle := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
     exact ih.trans (RegistryLifecycle.chainStep_of_pq step.chainStep middle)
+
+/-! ## Runs across the upgrade to PQ
+
+The upgrade to PQ lowers an assigned activation or exit after its epoch to that epoch, as
+`upgradePqValidator_lowers_exit` and `upgradePqValidator_lowers_activation` show. Every other
+step keeps each assigned epoch. So across any run each assigned epoch is kept, or lowered to the PQ
+fork epoch from after it. -/
+
+/-- One validator, later in its life, where an assigned epoch after a bound may be lowered to it. -/
+structure ValidatorLifecycleTo (bound : Epoch) (validator later : Validator) : Prop where
+  activationEpoch : validator.activationEpoch ≠ FAR_FUTURE_EPOCH →
+    later.activationEpoch = validator.activationEpoch ∨
+      (bound < validator.activationEpoch ∧ later.activationEpoch = bound)
+  exitEpoch : validator.exitEpoch ≠ FAR_FUTURE_EPOCH →
+    later.exitEpoch = validator.exitEpoch ∨
+      (bound < validator.exitEpoch ∧ later.exitEpoch = bound)
+
+/-- An epoch that a lowering to a bound may have written: kept, or lowered from after the bound. -/
+private theorem lowered_trans {bound a b c : Epoch} (far : a ≠ FAR_FUTURE_EPOCH)
+    (one : b = a ∨ (bound < a ∧ b = bound))
+    (two : b ≠ FAR_FUTURE_EPOCH → c = b ∨ (bound < b ∧ c = bound)) :
+    c = a ∨ (bound < a ∧ c = bound) := by
+  rcases one with rfl | ⟨late, lowered⟩
+  · exact two far
+  · -- The bound is below an assigned epoch, so it is not the far future.
+    have notFar : bound ≠ FAR_FUTURE_EPOCH := fun same => by
+      have := UInt64.lt_iff_toNat_lt.mp late
+      have bounded := a.toNat_lt
+      rw [same] at this
+      change (2 ^ 64 - 1 : Nat) < a.toNat at this
+      omega
+    rcases two (lowered ▸ notFar) with kept | ⟨again, -⟩
+    · exact .inr ⟨late, kept.trans lowered⟩
+    · exact absurd (lowered ▸ again) (UInt64.lt_irrefl _)
+
+theorem ValidatorLifecycleTo.trans {bound : Epoch} {first second third : Validator}
+    (one : ValidatorLifecycleTo bound first second)
+    (two : ValidatorLifecycleTo bound second third) : ValidatorLifecycleTo bound first third where
+  activationEpoch set := lowered_trans set (one.activationEpoch set) two.activationEpoch
+  exitEpoch set := lowered_trans set (one.exitEpoch set) two.exitEpoch
+
+theorem ValidatorLifecycle.lifecycleTo {validator later : Validator}
+    (life : ValidatorLifecycle validator later) (bound : Epoch) :
+    ValidatorLifecycleTo bound validator later :=
+  ⟨fun set => .inl (life.activationEpoch set), fun set => .inl (life.exitEpoch set)⟩
+
+/-- An assigned activation never rises. -/
+theorem ValidatorLifecycleTo.activation_le {bound : Epoch} {validator later : Validator}
+    (life : ValidatorLifecycleTo bound validator later)
+    (assigned : validator.activationEpoch ≠ FAR_FUTURE_EPOCH) :
+    later.activationEpoch ≤ validator.activationEpoch := by
+  rcases life.activationEpoch assigned with same | ⟨late, lowered⟩
+  · exact same ▸ UInt64.le_refl _
+  · exact lowered ▸ UInt64.le_of_lt late
+
+/-- An assigned exit never rises. -/
+theorem ValidatorLifecycleTo.exit_le {bound : Epoch} {validator later : Validator}
+    (life : ValidatorLifecycleTo bound validator later)
+    (assigned : validator.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    later.exitEpoch ≤ validator.exitEpoch := by
+  rcases life.exitEpoch assigned with same | ⟨late, lowered⟩
+  · exact same ▸ UInt64.le_refl _
+  · exact lowered ▸ UInt64.le_of_lt late
+
+/-- An assigned activation at or below the bound is kept exactly. -/
+theorem ValidatorLifecycleTo.activation_of_le {bound : Epoch} {validator later : Validator}
+    (life : ValidatorLifecycleTo bound validator later)
+    (assigned : validator.activationEpoch ≠ FAR_FUTURE_EPOCH)
+    (low : validator.activationEpoch ≤ bound) :
+    later.activationEpoch = validator.activationEpoch :=
+  (life.activationEpoch assigned).resolve_right fun ⟨late, _⟩ =>
+    UInt64.not_le.mpr late low
+
+/-- An assigned exit at or below the bound is kept exactly. -/
+theorem ValidatorLifecycleTo.exit_of_le {bound : Epoch} {validator later : Validator}
+    (life : ValidatorLifecycleTo bound validator later)
+    (assigned : validator.exitEpoch ≠ FAR_FUTURE_EPOCH) (low : validator.exitEpoch ≤ bound) :
+    later.exitEpoch = validator.exitEpoch :=
+  (life.exitEpoch assigned).resolve_right fun ⟨late, _⟩ => UInt64.not_le.mpr late low
+
+/-- The registry of a later state, where an assigned epoch after a bound may be lowered to it.
+
+It is at least as long, and each existing validator remains at its index. -/
+structure RegistryLifecycleTo {fork' : Base.Fork} (bound : Epoch) (state : BeaconState preset fork)
+    (after : BeaconState preset fork') : Prop where
+  size_le : state.validators.data.size ≤ after.validators.data.size
+  validators : ∀ (index : Nat) (validator : Validator),
+    state.validators.data[index]? = some validator →
+      ∃ later, after.validators.data[index]? = some later ∧
+        ValidatorLifecycleTo bound validator later
+
+theorem RegistryLifecycleTo.trans {fork' fork'' : Base.Fork} {bound : Epoch}
+    {first : BeaconState preset fork} {second : BeaconState preset fork'}
+    {third : BeaconState preset fork''} (one : RegistryLifecycleTo bound first second)
+    (two : RegistryLifecycleTo bound second third) : RegistryLifecycleTo bound first third where
+  size_le := Nat.le_trans one.size_le two.size_le
+  validators index validator found := by
+    obtain ⟨middle, middleFound, oneStep⟩ := one.validators index validator found
+    obtain ⟨later, laterFound, twoStep⟩ := two.validators index middle middleFound
+    exact ⟨later, laterFound, oneStep.trans twoStep⟩
+
+theorem RegistryLifecycle.lifecycleTo {fork' : Base.Fork} {after : BeaconState preset fork'}
+    (life : RegistryLifecycle state after) (bound : Epoch) :
+    RegistryLifecycleTo bound state after :=
+  ⟨life.size_le, fun index validator found => by
+    obtain ⟨later, laterFound, step⟩ := life.validators index validator found
+    exact ⟨later, laterFound, step.lifecycleTo bound⟩⟩
+
+/-- The earlier of an epoch and a bound is the epoch, or the bound from after it. -/
+private theorem min_lowered (a bound : Epoch) :
+    min a bound = a ∨ (bound < a ∧ min a bound = bound) := by
+  rw [UInt64.min_def]
+  split
+  · exact .inl rfl
+  · rename_i high
+    exact .inr ⟨UInt64.not_le.mp high, rfl⟩
+
+/-- Control: the upgrade to PQ lowers an assigned exit after its epoch to that epoch, for an
+unregistered validator. -/
+theorem upgradePqValidator_lowers_exit {v w : Validator} {epoch finalized delay : Epoch}
+    (ok : upgradePqValidator epoch finalized delay false v = .ok w)
+    (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) (late : epoch < v.exitEpoch) :
+    w.exitEpoch = epoch ∧ w.exitEpoch ≠ v.exitEpoch := by
+  rw [upgradePqValidator_eq ok]
+  have notFar : (v.exitEpoch == FAR_FUTURE_EPOCH) = false := by simpa using assigned
+  simp only [Bool.false_eq_true, ↓reduceIte, notFar, Bool.and_false, Bool.false_and]
+  have low : min v.exitEpoch epoch = epoch := by
+    rw [UInt64.min_def]; split
+    · rename_i le; exact absurd le (UInt64.not_le.mpr late)
+    · rfl
+  exact ⟨low, fun same => by rw [low] at same; exact (UInt64.lt_irrefl _) (same ▸ late)⟩
+
+/-- Control: the upgrade to PQ lowers an assigned activation after its epoch to that epoch, for a
+registered validator with finalized eligibility. -/
+theorem upgradePqValidator_lowers_activation {v w : Validator} {epoch finalized delay : Epoch}
+    (ok : upgradePqValidator epoch finalized delay true v = .ok w)
+    (eligible : v.activationEligibilityEpoch ≤ finalized) (late : epoch < v.activationEpoch) :
+    w.activationEpoch = epoch ∧ w.activationEpoch ≠ v.activationEpoch := by
+  rw [upgradePqValidator_eq ok]
+  simp only [↓reduceIte, eligible]
+  have low : min v.activationEpoch epoch = epoch := by
+    rw [UInt64.min_def]; split
+    · rename_i le; exact absurd le (UInt64.not_le.mpr late)
+    · rfl
+  exact ⟨low, fun same => by rw [low] at same; exact (UInt64.lt_irrefl _) (same ▸ late)⟩
+
+/-- The upgrade of one validator to PQ lowers an assigned epoch after its epoch to it. -/
+theorem upgradePqValidator_lifecycleTo {v w : Validator} {epoch finalized delay : Epoch}
+    {registered : Bool} (ok : upgradePqValidator epoch finalized delay registered v = .ok w) :
+    ValidatorLifecycleTo epoch v w := by
+  rw [upgradePqValidator_eq ok]
+  split
+  · split
+    · exact ⟨fun _ => min_lowered _ _, fun _ => .inl rfl⟩
+    · exact ⟨fun _ => .inl rfl, fun _ => .inl rfl⟩
+  · split
+    · exact ⟨fun _ => .inl rfl, fun _ => .inl rfl⟩
+    · exact ⟨fun _ => .inl rfl, fun _ => min_lowered _ _⟩
+
+/-- The upgrade to PQ lowers an assigned epoch after the epoch of its Heze state to that epoch. -/
+theorem registryLifecycleTo_upgradeToPq {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    RegistryLifecycleTo (getCurrentEpoch pre) pre post := by
+  obtain ⟨size, roles⟩ := computeValidators_spec (upgradeToPq_validators ok)
+  refine ⟨Nat.le_of_eq size.symm, fun i v found => ?_⟩
+  have inside := (Array.getElem?_eq_some_iff.mp found).1
+  have outside : i < post.validators.data.size := size ▸ inside
+  refine ⟨post.validators.data[i], Array.getElem?_eq_getElem outside, ?_⟩
+  have read : pre.validators.data[i] = v := (Array.getElem?_eq_some_iff.mp found).2
+  exact read ▸ upgradePqValidator_lifecycleTo (roles i inside outside)
+
+/-- Every step of a chain keeps each assigned epoch, or lowers it to the PQ fork epoch from after
+it.
+
+Only the upgrade to PQ lowers one, and it is due at the PQ fork epoch. -/
+theorem RegistryLifecycleTo.chainStep {first last : ForkedBeaconState preset}
+    (step : ChainStep config checks first last) :
+    RegistryLifecycleTo config.PQ_FORK_EPOCH first.state last.state := by
+  cases step with
+  | slot ok =>
+    obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
+    have rest := processUpgrades_induction_due
+      (property := fun post => RegistryLifecycleTo config.PQ_FORK_EPOCH advanced post.state)
+      (fun {pre post} due before stepOk => by
+        by_cases late : .pq ≤ post.val.fork
+        · obtain ⟨heze, upgraded, rfl, reached, upgradeOk⟩ := upgradeNext_toPq stepOk late
+          have epoch := upgradeDue_pq_epoch due
+          rw [reached]
+          exact before.trans (epoch ▸ registryLifecycleTo_upgradeToPq upgradeOk)
+        · exact before.trans
+            ((registryLifecycle_upgradeNext stepOk (Nat.lt_of_not_le late)).lifecycleTo _))
+      ((RegistryLifecycle.refl advanced).lifecycleTo _) upgrades
+    exact (registryLifecycle_advanceSlot_atFork slotOk).lifecycleTo _ |>.trans rest
+  | block engine signed validate ok =>
+    obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+    exact (registryLifecycle_processBlock_atFork blockRun.processedOk).lifecycleTo _
+
+/-- Across any run, each assigned epoch is kept, or lowered to the PQ fork epoch from after it.
+
+So an assigned epoch at or below the PQ fork epoch is kept exactly. -/
+theorem Run.registryLifecycleTo {first last : ForkedBeaconState preset}
+    (run : Run config checks first last) :
+    RegistryLifecycleTo config.PQ_FORK_EPOCH first.state last.state := by
+  induction run with
+  | nil => exact (RegistryLifecycle.refl _).lifecycleTo _
+  | snoc pre step ih => exact ih.trans (RegistryLifecycleTo.chainStep step.chainStep)
+
+/-- A lifecycle up to a bound is the exact one for epochs at or below the bound. -/
+theorem ValidatorLifecycleTo.toLifecycle {bound : Epoch} {validator later : Validator}
+    (life : ValidatorLifecycleTo bound validator later)
+    (activationLow : validator.activationEpoch ≠ FAR_FUTURE_EPOCH →
+      validator.activationEpoch ≤ bound)
+    (exitLow : validator.exitEpoch ≠ FAR_FUTURE_EPOCH → validator.exitEpoch ≤ bound) :
+    ValidatorLifecycle validator later :=
+  ⟨fun set => life.activation_of_le set (activationLow set),
+    fun set => life.exit_of_le set (exitLow set)⟩
+
+/-- A run that ends before PQ meets no upgrade to PQ, so it keeps each assigned epoch exactly. -/
+theorem Run.registryLifecycleTo_of_lt {first last : ForkedBeaconState preset}
+    (run : Run config checks first last) (beforePq : last.fork < .pq) :
+    RegistryLifecycle first.state last.state :=
+  run.registryLifecycle beforePq
 
 /-! ## Admissions within one step -/
 

@@ -38,12 +38,12 @@ private theorem addChecked_one_of_subChecked {a b : Slot}
   constructor <;> omega
 
 
-/-- Each model voter is a registry index that passes the active test of its fork. -/
+/-- Each model voter is a registry index that is active, and attests from PQ. -/
 private theorem activeAtFork_of_mem_voters {state : BeaconState preset fork} {i : ℕ}
     (member : i ∈ Store.voters state) :
     i < state.validators.data.size ∧ ∃ validator,
       state.validators.data[i]? = some validator ∧
-        isActiveValidatorAtFork fork validator (getCurrentEpoch state) = true := by
+        isAttestingAtFork state i.toUInt64 validator (getCurrentEpoch state) = true := by
   simp only [Store.voters, Finset.mem_filter, Finset.mem_range] at member
   obtain ⟨lt, countsOk⟩ := member
   unfold Store.counts at countsOk
@@ -51,29 +51,63 @@ private theorem activeAtFork_of_mem_voters {state : BeaconState preset fork} {i 
   | none => simp [atIndex] at countsOk
   | some validator =>
     simp only [atIndex, Bool.and_eq_true] at countsOk
-    exact ⟨lt, validator, rfl, countsOk.1⟩
+    obtain ⟨attesting, -⟩ := countsOk
+    exact ⟨lt, validator, rfl, attesting⟩
 
-/-- Registry lookups and a checked active total supply a checked filtered total. -/
-private theorem filteredTotal_exists {state : BeaconState preset fork}
+/-- A validator that the committee weight keeps is among the active indices of the epoch.
+
+From PQ, these are the attesting set. -/
+private theorem mem_getActiveValidatorIndices_of_attestsIn {state : BeaconState preset fork}
+    {index : ValidatorIndex} {epoch : Epoch} (kept : attestsIn state index epoch = .ok true) :
+    index ∈ getActiveValidatorIndices state epoch := by
+  by_cases pq : Fork.pq ≤ fork
+  · rw [mem_getActiveValidatorIndices_pq pq]
+    cases record : getAttesterRecord? state pq index with
+    | none => simp [attestsIn, pq, record, pure, Except.pure] at kept
+    | some _ =>
+      cases found : validatorAt state index with
+      | error _ => simp [attestsIn, pq, record, found, bind, Except.bind] at kept
+      | ok _ =>
+        simpa [attestsIn, pq, record, found, bind, Except.bind, pure, Except.pure] using kept
+  · cases found : validatorAt state index with
+    | error _ => simp [attestsIn, pq, found, bind, Except.bind] at kept
+    | ok validator =>
+      simp only [attestsIn, pq, ↓reduceDIte, found, bind, Except.bind, pure, Except.pure,
+        Except.ok.injEq] at kept
+      exact mem_getActiveValidatorIndices_of_attesting (validatorAt_ok_iff.mp found)
+        (by rw [isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)]; simpa using kept)
+
+/-- Registry lookups and a checked active total supply a checked committee weight. -/
+private theorem committeeWeightOf_exists {state : BeaconState preset fork}
     {participants : Std.TreeSet ValidatorIndex} {total : Gwei}
     (read : getTotalActiveBalance state = .ok total)
-    (inside : ∀ v ∈ participants, ∃ validator, validatorAt state v = .ok validator) :
-    ∃ active result,
-      participants.toList.filterM (fun index => do
-        return isActiveValidatorAtFork fork (← validatorAt state index) (getCurrentEpoch state)) =
-        .ok active ∧ getTotalBalance state active = .ok result := by
-  obtain ⟨active, filtered⟩ := filterM_exists_ok (test := fun index => do
-    return isActiveValidatorAtFork fork (← validatorAt state index) (getCurrentEpoch state))
+    -- Each member read must name a validator.
+    --
+    -- From PQ only a member with an attester record is read.
+    (inside : ∀ v ∈ participants, (∀ pq : .pq ≤ fork, (getAttesterRecord? state pq v).isSome) →
+      ∃ validator, validatorAt state v = .ok validator) :
+    ∃ result, committeeWeightOf state participants = .ok result := by
+  obtain ⟨active, filtered⟩ := filterM_exists_ok
+    (test := fun index => attestsIn state index (getCurrentEpoch state))
     (list := participants.toList) (fun v member => by
-      obtain ⟨validator, found⟩ := inside v (Std.TreeSet.mem_toList.mp member)
-      exact ⟨isActiveValidatorAtFork fork validator (getCurrentEpoch state), by simp [found]⟩)
+      have inParticipants := Std.TreeSet.mem_toList.mp member
+      unfold attestsIn
+      split
+      · rename_i pq
+        -- A member without a record is not read; one with a record names a validator.
+        cases record : getAttesterRecord? state pq v with
+        | none => exact ⟨false, rfl⟩
+        | some _ =>
+          obtain ⟨validator, found⟩ := inside v inParticipants fun _ => by simp [record]
+          exact ⟨_, by simp only [found, bind, Except.bind, pure, Except.pure]; rfl⟩
+      · rename_i early
+        obtain ⟨validator, found⟩ := inside v inParticipants fun pq => absurd pq early
+        exact ⟨_, by simp only [found, bind, Except.bind, pure, Except.pure]; rfl⟩)
   obtain ⟨result, resultOk⟩ := getTotalBalance_exists_of_subset
-    (indices := active) (getTotalActiveBalance_ok read) (fun v member => by
-      have passed := passes_of_mem_filterM_ok filtered member
-      simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at passed
-      obtain ⟨validator, found, isActive⟩ := passed
-      exact mem_getActiveValidatorIndices_of_atFork (validatorAt_ok_iff.mp found) isActive)
-  exact ⟨active, result, filtered, resultOk⟩
+    (indices := active) (getTotalActiveBalance_ok read) (fun v member =>
+      mem_getActiveValidatorIndices_of_attestsIn (passes_of_mem_filterM_ok filtered member))
+  exact ⟨result, by simp [committeeWeightOf, filtered, resultOk, bind, Except.bind,
+    Except.mapError]⟩
 
 /-- An uncached checkpoint prefix comes from the first actual descendant's slot processing. -/
 private theorem relation_of_checkpoint_lookahead {config : Config} {checks : SignatureChecks}
@@ -168,9 +202,7 @@ private theorem pendingTailRun_checkpointPrefix {config : Config} {checks : Sign
 
 The source lookahead transports its tail, while the receiver lookahead supplies the prefix size.
 
-Historical applicability is still required separately; no validator identity is inferred.
-
-From PQ the queried epoch is less than `MAX_SEED_LOOKAHEAD + 1` epochs past the checkpoint's. -/
+Historical applicability is still required separately; no validator identity is inferred. -/
 private theorem registry_of_checkpointPrefix {config : Config} {checks : SignatureChecks}
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
     {store : Store preset fork}
@@ -194,9 +226,7 @@ private theorem registry_of_checkpointPrefix {config : Config} {checks : Signatu
     (sourceFound : store.blockStates[sourceRoot]? = some source)
     (finalized : advancedSource.finalizedCheckpoint.epoch ≤ checkpoint.epoch)
     (finite : checkpoint.epoch < FAR_FUTURE_EPOCH) :
-    ∀ epoch position, (.pq ≤ fork → epoch.toNat <
-        checkpoint.epoch.toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) →
-      isActiveAt advancedSource epoch position = true →
+    ∀ epoch position, isActiveAt advancedSource epoch position = true →
       ∃ validator, cached.validators.data[position]? = some validator := by
   -- The checkpoint block is held, so the store holds its state.
   obtain ⟨-, checkpointBlock, -, checkpointFound, -, -⟩ :=
@@ -236,8 +266,8 @@ private theorem registry_of_checkpointPrefix {config : Config} {checks : Signatu
     transport low finalized (fun i v outside found => by
       obtain ⟨inside, _⟩ := Array.getElem?_eq_some_iff.mp found
       omega)
-  intro epoch position early active
-  exact active_registry_of_pendingTail tail receiverRun.grows early active
+  intro epoch position active
+  exact active_registry_of_pendingTail tail receiverRun.grows active
 
 /-- The maximum succeeds when its arithmetic, committee, registry and total reads succeed. -/
 private theorem maximum_exists_of_total {store : Store preset fork} {head : Root}
@@ -246,17 +276,20 @@ private theorem maximum_exists_of_total {store : Store preset fork} {head : Root
     (coverage : isFullValidatorSetCovered preset first last = .ok covered)
     (windowOk : store.getCommitteesBetweenSlots head first last = .ok participants)
     (totalOk : getTotalActiveBalance state = .ok total)
-    (inside : ∀ v ∈ participants, ∃ validator, validatorAt state v = .ok validator) :
+    -- Each member read must name a validator.
+    --
+    -- From PQ only a member with an attester record is read.
+    (inside : ∀ v ∈ participants, (∀ pq : .pq ≤ fork, (getAttesterRecord? state pq v).isSome) →
+      ∃ validator, validatorAt state v = .ok validator) :
     ∃ maximum, store.computeCommitteeWeightBetweenSlots head state first last = .ok maximum := by
   by_cases empty : last < first
   · exact ⟨0, Store.computeCommitteeWeightBetweenSlots_of_gt empty⟩
   cases covered
-  · obtain ⟨active, result, filtered, resultOk⟩ := filteredTotal_exists totalOk inside
-    simp only [bind, Except.bind, pure, Except.pure] at filtered
+  · obtain ⟨result, resultOk⟩ := committeeWeightOf_exists totalOk inside
     exact ⟨result, by
       simp only [Store.computeCommitteeWeightBetweenSlots, Store.computeCommitteeWeightAndMembers,
         empty, ↓reduceIte, coverage, bind, Except.bind, Bool.false_eq_true, windowOk,
-        filtered, resultOk, Except.mapError, pure, Except.pure]⟩
+        resultOk, pure, Except.pure]⟩
   · exact ⟨total, by
       rw [Store.computeCommitteeWeightBetweenSlots_of_covered coverage]
       rw [totalOk]; rfl⟩
@@ -303,7 +336,8 @@ public theorem Store.computeCommitteeWeightBetweenSlots_exists_of_read
   cases covered
   · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok_iff] at rest
     obtain ⟨participants, windowOk, -⟩ := rest
-    exact maximum_exists_of_total coverage windowOk totalOk (inside coverage participants windowOk)
+    exact maximum_exists_of_total coverage windowOk totalOk
+      fun v member _ => inside coverage participants windowOk v member
   · exact ⟨total, by
       rw [Store.computeCommitteeWeightBetweenSlots_of_covered coverage, totalOk]; rfl⟩
 
@@ -325,7 +359,8 @@ private theorem active_of_slotCommittee {store : Store preset fork} {head : Root
   · exact old v previous
   · obtain ⟨validator, found, active⟩ := (mem_getActiveValidatorIndices within).mp
       (mem_getActiveValidatorIndices_of_getBeaconCommittee (mapError_ok_iff.mp computed) seated)
-    exact isActiveAt_eq_true_iff.mpr ⟨validator, found, isActiveValidator_of_atFork active⟩
+    exact isActiveAt_eq_true_iff.mpr
+      ⟨validator, found, isActiveValidator_of_isAttestingAtFork found active⟩
 
 /-- A window member is active in the held head state at the epoch of one of the window's slots. -/
 public theorem active_at_slot_of_committeeWindow {store : Store preset fork} {head : Root}
@@ -419,7 +454,10 @@ private theorem mem_window_of_near_vote {store : Store preset fork} {v : Validat
       ⟨parentRoot, .pending⟩ = .ok true)
     (low : first ≤ attestation.data.slot) (high : attestation.data.slot ≤ finish)
     (near : attestation.data.target.epoch.toNat ≤
-      (computeEpochAtSlot preset parent.slot).toNat + 1) :
+      (computeEpochAtSlot preset parent.slot).toNat + 1)
+    -- The anchor state keeps the invariant, so from PQ its attester records are unique and
+    -- follow activation.
+    (sound : Invariant anchorState) :
     v ∈ members := by
   have headLe := reached.forwardReachable.slot_le_of_blockState_of_getCurrentSlot
     (Store.blockState_ok_iff.mp headFound) slotRead
@@ -443,10 +481,10 @@ private theorem mem_window_of_near_vote {store : Store preset fork} {v : Validat
     maxLookahead (by omega) parentFound descends origin
     (voted := ⟨attestation.data.beaconBlockRoot, .pending⟩) rfl voteDescends
     (origin.targetEpoch ▸ near) stored (Store.blockState_ok_iff.mp headFound) (by omega)
-    -- From PQ the head can be two epochs past the parent while the vote is in its epoch.
+    -- From PQ a state keeps the records from two epochs before its own.
     --
-    -- Neither bound then follows here, so this PQ read stays open (#2 7513624923).
-    (fun _ => by done) (fun _ => by done)
+    -- The head is at most two epochs past the parent, and the vote is not before the parent.
+    (fun _ => by omega) sound
   exact Store.mem_getCommitteesBetweenSlots window low high headFound (count ▸ below)
     ((kept _ _ rfl).trans committeeOk) member
 
@@ -473,7 +511,10 @@ public theorem Execution.votersInHeadWindow_of_newlyActive {anchor : Store prese
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (newVoters : NewlyActiveVotersInHeadWindow (e := e) parentRoot first last) :
+    (newVoters : NewlyActiveVotersInHeadWindow (e := e) parentRoot first last)
+    -- The anchor state keeps the invariant, so from PQ its attester records are unique and
+    -- follow activation.
+    (sound : Invariant anchorState) :
     VotersInHeadWindow (e := e) parentRoot first last := by
   intro w honest k after time parent members v attestation inWindow
   obtain ⟨head, current, first, finish, epoch, headRead, parentFound, descends, slotRead,
@@ -486,7 +527,7 @@ public theorem Execution.votersInHeadWindow_of_newlyActive {anchor : Store prese
       (computeEpochAtSlot preset parent.slot).toNat + 1
   · exact mem_window_of_near_vote reached anchorSlot minLookahead maxLookahead ring headFound
       parentFound descends slotRead epochRead horizon firstOk window origin voteDescends low high
-      near
+      near sound
   -- The target is the current epoch, two epochs after the ancestor.
   obtain ⟨slot, slotOk, past⟩ := origin.past
   rw [slotRead, Except.ok.injEq] at slotOk
@@ -514,23 +555,18 @@ public theorem Execution.votersInHeadWindow_of_newlyActive {anchor : Store prese
       UInt64.le_iff_toNat_le.mpr (by simp only [UInt64.toNat_one]; omega)
     simp only [previous, UInt64.toNat_sub_of_le _ _ one, UInt64.toNat_one]
     omega
-  -- The head is at most two epochs past the parent, so at most one past the previous epoch.
-  have headRecent : getPreviousEpoch headState ≤ previous := by
+  -- The head is at most at the target, so at most two epochs past the previous epoch.
+  have headRecent : (getCurrentEpoch headState).toNat ≤ previous.toNat + 2 := by
     have headLe := reached.forwardReachable.slot_le_of_blockState_of_getCurrentSlot
       (Store.blockState_ok_iff.mp headFound) slotRead
     have headEpoch : (getCurrentEpoch headState).toNat ≤ epoch.toNat := by
       rw [currentNat, getCurrentEpoch_toNat]
       exact Nat.div_le_div_right (UInt64.le_iff_toNat_le.mp headLe)
-    rw [UInt64.le_iff_toNat_le, getPreviousEpoch_toNat]
     omega
   rcases reached.active_or_newlyActive_of_voteOrigin anchorSlot maxLookahead parentFound descends
       origin voteDescends (by omega) previousNat stored (Store.blockState_ok_iff.mp headFound)
-      (fun _ => headRecent)
-      -- From PQ the previous epoch is one past the parent's, so this bound never holds.
-      --
-      -- This PQ read stays open, as recorded (#2 7513624923).
-      (fun _ => by done)
-    with active | ⟨voter, voterFound, fresh⟩
+      (fun _ => headRecent) sound
+    with active | fresh | fresh
   · -- The window holds the whole epoch before the target.
     have firstNat := (addChecked_ok_iff.mp firstOk).2
     have finishNat := (subChecked_ok_iff.mp lastOk)
@@ -548,8 +584,10 @@ public theorem Execution.votersInHeadWindow_of_newlyActive {anchor : Store prese
       exact Nat.le_trans (Nat.mul_le_mul_right _ targetLe) this
     exact Store.mem_getCommitteesBetweenSlots_of_active positive window headFound
       (by omega) (by rw [previousNat]; omega) active
-  · exact newVoters w honest k after time parent members v attestation targetState voter inWindow
-      far stored voterFound fresh
+  · exact newVoters w honest k after time parent members v attestation targetState inWindow
+      far stored (.inl fresh)
+  · exact newVoters w honest k after time parent members v attestation targetState inWindow
+      far stored (.inr fresh)
 
 /-- Every child supporter lies in the actual window, through the window-membership premise. -/
 private theorem mem_window_of_mem_supporters {since last n : Nat} {u : ValidatorIndex}
@@ -800,7 +838,7 @@ private theorem toNat_mem_nodeSupporters {store : Store preset fork}
     (targetFound : store.blocks[target.root]? = some targetBlock)
     {v : ValidatorIndex} {validator : Validator}
     (atIndex : state.validators.data[v.toNat]? = some validator)
-    (active : isActiveValidatorAtFork fork validator (getCurrentEpoch state) = true)
+    (active : isAttestingAtFork state v validator (getCurrentEpoch state) = true)
     (unslashed : validator.slashed = false)
     {message : LatestMessage fork} {supported : ForkChoiceNode}
     (latest : store.latestMessages[v]? = some message)
@@ -814,7 +852,7 @@ private theorem toNat_mem_nodeSupporters {store : Store preset fork}
     (Store.isAncestor_iff_of_gloas (lower := lower) gloas targetFound descends).mp rfl⟩
   · simp only [Store.voters, Finset.mem_filter, Finset.mem_range]
     exact ⟨(Array.getElem?_eq_some_iff.mp atIndex).1, by
-      simp [Store.counts, atIndex, active, unslashed]⟩
+      simp [Store.counts, atIndex, same, active, unslashed]⟩
   · show store.latestNode v.toNat.toUInt64 = _
     rw [same]
     have notIn : v ∉ store.equivocatingIndices := by simpa using clean
@@ -1562,9 +1600,7 @@ private theorem registry_of_honest_block {store : Store preset fork}
     (sourceFound : store.blockStates[sourceRoot]? = some source)
     (sourceBound : start ≤ sourceBlock.slot)
     (finite : store.finalizedCheckpoint.epoch < FAR_FUTURE_EPOCH) :
-    ∀ epoch position, (.pq ≤ fork → epoch.toNat <
-        store.finalizedCheckpoint.epoch.toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) →
-      isActiveAt source epoch position = true →
+    ∀ epoch position, isActiveAt source epoch position = true →
       ∃ validator, cached.validators.data[position]? = some validator := by
   have finalized := (reached.reachable.ordered_finalized anchorInvariant).2 sourceFound
   have identity : lookaheadState config checks source source.slot = .ok source := by
@@ -1678,10 +1714,7 @@ public theorem _root_.EthLib.Consensus.Store.ForwardReachableWith.registered_of_
     (finalized : source.finalizedCheckpoint.epoch ≤ checkpoint.epoch)
     {position : Nat} {validator : Validator}
     (registered : source.validators.data[position]? = some validator)
-    (active : isActiveValidator validator (computeEpochAtSlot preset sourceBlock.slot) = true)
-    -- From PQ a later entrant can take a new index, so the read stays near the checkpoint.
-    (recent : .pq ≤ fork → (computeEpochAtSlot preset sourceBlock.slot).toNat <
-      checkpoint.epoch.toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) :
+    (active : isActiveValidator validator (computeEpochAtSlot preset sourceBlock.slot) = true) :
     position < cached.validators.data.size := by
   by_cases atBlock : start ≤ sourceBlock.slot
   · -- The pending tail at the checkpoint's epoch carries the position into the receiver.
@@ -1701,7 +1734,7 @@ public theorem _root_.EthLib.Consensus.Store.ForwardReachableWith.registered_of_
       exact Nat.le_trans (UInt64.le_iff_toNat_le.mp atBlock) (Nat.le_max_left _ _)
     obtain ⟨_, inside⟩ := registry_of_checkpointPrefix anchorSlot reached anchorInvariant positive
       walk found startOk bound baseFound advanced identity sourceWalk
-      sourceBlockFound sourceStart sourceFound finalized finite _ position recent
+      sourceBlockFound sourceStart sourceFound finalized finite _ position
       (isActiveAt_eq_true_iff.mpr ⟨validator, registered, active⟩)
     exact (Array.getElem?_eq_some_iff.mp inside).1
   · -- A source block before the epoch's start is the checkpoint block itself.
@@ -1766,10 +1799,7 @@ private theorem registry_of_genesis_window {anchor : Store preset fork}
     (cached : ((e.world n).state u).checkpointState
       ((e.world n).state u).justifiedCheckpoint = .ok state)
     (window : ((e.world n).state u).getCommitteesBetweenSlots head.root first last =
-      .ok members)
-    (recent : .pq ≤ fork → (computeEpochAtSlot preset last).toNat <
-      ((e.world n).state u).finalizedCheckpoint.epoch.toNat + 1 +
-        preset.MAX_SEED_LOOKAHEAD.toNat) :
+      .ok members) :
     ∀ v ∈ members, ∃ validator, validatorAt state v = .ok validator := by
   have reached := e.forwardReachableWith
     (fun w member => (anchored w member) ▸ Store.ForwardReachableWith.anchor anchorStore)
@@ -1796,8 +1826,7 @@ private theorem registry_of_genesis_window {anchor : Store preset fork}
   -- The member is active at a slot of the window, so its epoch is at most the last one's.
   obtain ⟨slot, -, slotLe, active⟩ := active_at_slot_of_committeeWindow
     (heldWithin _ _ headStateFound) (Store.blockState_ok_iff.mpr headStateFound) window v member
-  obtain ⟨validator, found⟩ := inside _ v.toNat (fun pq => Nat.lt_of_le_of_lt
-    (epoch_le_of_slot_le _ _ (UInt64.le_iff_toNat_le.mp slotLe)) (recent pq)) active
+  obtain ⟨validator, found⟩ := inside _ v.toNat active
   exact ⟨validator, validatorAt_ok_iff.mpr found⟩
 
 /-- A nonidentity head supplies registry containment through its realized finalized boundary.
@@ -1827,10 +1856,7 @@ private theorem registry_of_nongenesis_window {anchor : Store preset fork}
     (cached : ((e.world n).state u).checkpointState
       ((e.world n).state u).justifiedCheckpoint = .ok state)
     (window : ((e.world n).state u).getCommitteesBetweenSlots head.root first last =
-      .ok members)
-    (recent : .pq ≤ fork → (computeEpochAtSlot preset last).toNat <
-      ((e.world n).state u).finalizedCheckpoint.epoch.toNat + 1 +
-        preset.MAX_SEED_LOOKAHEAD.toNat) :
+      .ok members) :
     ∀ v ∈ members, ∃ validator, validatorAt state v = .ok validator := by
   have reached := e.forwardReachableWith
     (fun w member => (anchored w member) ▸ Store.ForwardReachableWith.anchor anchorStore)
@@ -1889,8 +1915,7 @@ private theorem registry_of_nongenesis_window {anchor : Store preset fork}
   -- The member is active at a slot of the window, so its epoch is at most the last one's.
   obtain ⟨slot, -, slotLe, active⟩ := active_at_slot_of_committeeWindow
     (heldWithin _ _ headStateFound) (Store.blockState_ok_iff.mpr headStateFound) window v member
-  obtain ⟨validator, held⟩ := inside _ v.toNat (fun pq => Nat.lt_of_le_of_lt
-    (epoch_le_of_slot_le _ _ (UInt64.le_iff_toNat_le.mp slotLe)) (recent pq)) active
+  obtain ⟨validator, held⟩ := inside _ v.toNat active
   exact ⟨validator, validatorAt_ok_iff.mpr held⟩
 
 /-- The actual head selects identity, genesis or finalized-prefix registry transport. -/
@@ -1916,10 +1941,7 @@ private theorem registry_of_head_window {anchor : Store preset fork}
     (cached : ((e.world n).state u).checkpointState
       ((e.world n).state u).justifiedCheckpoint = .ok state)
     (window : ((e.world n).state u).getCommitteesBetweenSlots head.root first last =
-      .ok members)
-    (recent : .pq ≤ fork → (computeEpochAtSlot preset last).toNat <
-      ((e.world n).state u).finalizedCheckpoint.epoch.toNat + 1 +
-        preset.MAX_SEED_LOOKAHEAD.toNat) :
+      .ok members) :
     ∀ v ∈ members, ∃ validator, validatorAt state v = .ok validator := by
   by_cases same : head.root = ((e.world n).state u).justifiedCheckpoint.root
   · exact registry_of_justified_window anchorStore anchored honest heldWithin same cached window
@@ -1934,10 +1956,10 @@ private theorem registry_of_head_window {anchor : Store preset fork}
   obtain ⟨headState, headStateFound, _, _⟩ := reached.reachable.blockStatesFromParents headFound
   by_cases genesis : ((e.world n).state u).finalizedCheckpoint.epoch = GENESIS_EPOCH
   · exact registry_of_genesis_window anchorStore anchored anchorInvariant anchorSlot boundary
-      positive honest heldWithin genesis unknown headFound headStateFound cached window recent
+      positive honest heldWithin genesis unknown headFound headStateFound cached window
   exact registry_of_nongenesis_window anchorStore anchored anchorInvariant anchorSlot positive
     honest heldWithin walk headRead same genesis headStateFound parentFound unknown parentNext
-    cached window recent
+    cached window
 
 /-- Held-state flags suffice for a cached checkpoint through its fixed-check lookahead origin. -/
 public theorem Execution.notSlashed_checkpointState {anchor : Store preset fork}
@@ -2021,13 +2043,7 @@ public theorem receiver_fullMaximum_of_head_window {anchor : Store preset fork}
       .ok window)
     (nonempty : first ≤ last)
     (read : ((e.world n).state u).computeCommitteeWeightBetweenSlots callerHead source
-      first last = .ok maximum)
-    -- From PQ the window ends near the receiver's finalized checkpoint.
-    --
-    -- So a later entrant cannot take a new index in it.
-    (recent : .pq ≤ fork → (computeEpochAtSlot preset finish).toNat <
-      ((e.world k).state w).finalizedCheckpoint.epoch.toNat + 1 +
-        preset.MAX_SEED_LOOKAHEAD.toNat) :
+      first last = .ok maximum) :
     (∃ result, ((e.world k).state w).computeCommitteeWeightBetweenSlots head.root state
       first finish = .ok result) ∨
     HonestCollision (e := e) time := by
@@ -2048,10 +2064,24 @@ public theorem receiver_fullMaximum_of_head_window {anchor : Store preset fork}
   obtain ⟨heldWithin, within⟩ := honestRegistries_of_gated registries w receiver k inTime
   obtain ⟨total, totalOk⟩ := getTotalActiveBalance_exists
     (within state cached) (by change _ ≤ _ at stakeBound; omega)
-  exact maximum_exists_of_total coverage windowOk totalOk
-    (registry_of_head_window anchorStore anchored sound anchorSlot boundary
+  refine maximum_exists_of_total coverage windowOk totalOk fun v member recorded => ?_
+  by_cases pq : Fork.pq ≤ fork
+  · -- From PQ a member with a record in the balance source names a validator there.
+    --
+    -- The balance source is a checkpoint state, so its records follow activation.
+    obtain ⟨record, found⟩ := Option.isSome_iff_exists.mp (recorded pq)
+    have kept := (forward w receiver k).recordsHeld_of_checkpointState sound
+      (Store.checkpointState_ok_iff.mp cached) pq
+    obtain ⟨validator, named, -⟩ := kept.1.2 record
+      (Array.mem_toList_iff.mpr (Array.mem_of_find?_eq_some found))
+    have same : record.validatorIndex = v := by simpa using Array.find?_some found
+    rw [same] at named
+    exact ⟨validator, validatorAt_ok_iff.mpr named⟩
+  · -- Before PQ the window is read in the registry of the finalized checkpoint.
+    exact registry_of_head_window anchorStore anchored sound anchorSlot boundary
       (UInt64.lt_iff_toNat_lt.mpr positive) receiver heldWithin finalizedRead parentFound
-      (absent w receiver k inTime) firstOk headOk cached windowOk recent)
+      (absent w receiver k inTime) firstOk headOk cached windowOk
+      v member
 
 /-- Before PQ, a nonempty caller range supplies arithmetic for the receiver's full-window maximum.
 
@@ -2090,11 +2120,12 @@ public theorem receiver_fullMaximum_of_head_window_of_beforePq {anchor : Store p
       first last = .ok maximum) :
     (∃ result, ((e.world k).state w).computeCommitteeWeightBetweenSlots head.root state
       first finish = .ok result) ∨
-    HonestCollision (e := e) time :=
-  receiver_fullMaximum_of_head_window anchorStore anchored sound anchorSlot boundary positive
+    HonestCollision (e := e) time := by
+  -- The general form needs no bound at any fork; `beforePq` stays for named callers.
+  have _ := beforePq
+  exact receiver_fullMaximum_of_head_window anchorStore anchored sound anchorSlot boundary positive
     ceiling registries absent caller receiver callerTime inTime finalizedRead parentOk parentSafe
     firstOk headOk cached lastOk windowOk nonempty read
-    fun pq => (Nat.not_le_of_lt beforePq pq).elim
 
 end Models.Network
 
@@ -2124,9 +2155,10 @@ public theorem Store.ForwardReachableWith.registered_of_shared_checkpoint_of_bef
     {position : Nat} {validator : Validator}
     (registered : source.validators.data[position]? = some validator)
     (active : isActiveValidator validator (computeEpochAtSlot preset sourceBlock.slot) = true) :
-    position < cached.validators.data.size :=
-  reached.registered_of_shared_checkpoint anchorSlot anchorInvariant positive walk found startOk
-    bound baseFound advanced sourceWalk sourceBlockFound sourceFound finalized registered active
-    fun pq => (Nat.not_le_of_lt beforePq pq).elim
+    position < cached.validators.data.size := by
+  -- The general form needs no bound at any fork; `beforePq` stays for named callers.
+  have _ := beforePq
+  exact reached.registered_of_shared_checkpoint anchorSlot anchorInvariant positive walk found
+    startOk bound baseFound advanced sourceWalk sourceBlockFound sourceFound finalized registered active
 
 end EthLib.Consensus
