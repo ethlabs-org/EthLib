@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.Genesis
 public import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 public import EthLib.Consensus.Proofs.Transition.Committees
 public import EthLib.Consensus.Proofs.Transition.RunKept
+public import EthLib.Consensus.Proofs.Transition.PqUnqueuedExit
 public import EthLib.Consensus.Proofs.Proposers
 public import Mathlib.Algebra.BigOperators.Group.Finset.Defs
 public import Mathlib.Data.Finset.Range
@@ -5223,10 +5224,174 @@ private theorem ScheduledFree.compoundingExcess {config : Config}
     · cases ok; exact ⟨held, bound⟩
   · cases ok; exact ⟨held, bound⟩
 
+/-- The upgrade to PQ keeps a validator's credentials, effective balance and slashed flag. It
+keeps its exit or lowers it to the upgrade epoch, keeps the withdrawable epoch of a slashed
+validator, and keeps a retired validator's exit and withdrawable epochs. -/
+private theorem upgradePqValidator_epochs {epoch delay : Epoch} {signer registered : Bool}
+    {v w : Validator} (ok : upgradePqValidator epoch delay signer registered v = .ok w) :
+    w.slashed = v.slashed ∧ w.withdrawalCredentials = v.withdrawalCredentials ∧
+      w.effectiveBalance = v.effectiveBalance ∧
+      (w.exitEpoch = v.exitEpoch ∨ w.exitEpoch = epoch) ∧ w.exitEpoch ≤ v.exitEpoch ∧
+      (v.slashed = true → w.withdrawableEpoch = v.withdrawableEpoch) ∧
+      (v.exitEpoch ≤ epoch → v.withdrawableEpoch ≤ epoch →
+        w.exitEpoch = v.exitEpoch ∧ w.withdrawableEpoch = v.withdrawableEpoch) := by
+  unfold upgradePqValidator at ok
+  simp only [pure, Except.pure, bind, Except.bind] at ok
+  split at ok
+  · cases ok
+    exact ⟨rfl, rfl, rfl, .inl rfl, UInt64.le_refl _, fun _ => rfl, fun _ _ => ⟨rfl, rfl⟩⟩
+  split at ok
+  · cases ok
+    exact ⟨rfl, rfl, rfl, .inl rfl, UInt64.le_refl _, fun _ => rfl, fun _ _ => ⟨rfl, rfl⟩⟩
+  split at ok
+  · cases ok
+    exact ⟨rfl, rfl, rfl, .inl rfl, UInt64.le_refl _, fun _ => rfl, fun _ _ => ⟨rfl, rfl⟩⟩
+  split at ok
+  · cases ok
+    refine ⟨rfl, rfl, rfl, ?_, ?_, fun _ => rfl, fun le _ => ⟨?_, rfl⟩⟩
+    · simp only [UInt64.min_def]; split <;> simp
+    · simp only [UInt64.min_def]; split <;> simp_all [UInt64.le_of_lt]
+    · simp only [UInt64.min_def]; split <;> simp_all
+  · split at ok
+    · cases ok
+    rename_i late lateOk
+    cases ok
+    have sum := Uint64.addChecked_ok_iff.mp (mapError_ok_iff.mp (liftAccessor_ok.mp lateOk))
+    refine ⟨rfl, rfl, rfl, ?_, ?_, fun s => by simp_all, fun le wd => ⟨?_, ?_⟩⟩
+    · simp only [UInt64.min_def]; split <;> simp
+    · simp only [UInt64.min_def]; split <;> simp_all [UInt64.le_of_lt]
+    · simp only [UInt64.min_def]; split <;> simp_all
+    · simp only [UInt64.min_def]
+      split
+      · rename_i small
+        have a := UInt64.le_iff_toNat_le.mp small
+        have b := UInt64.le_iff_toNat_le.mp wd
+        exact UInt64.toNat_inj.mp (by omega)
+      · rfl
+
+/-- The upgrade to PQ keeps each effective balance at most its cap, at any epoch. -/
+private theorem capped_upgradeToPq {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    (capped : ∀ v ∈ pre.validators.data,
+      v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset .hegota v) :
+    ∀ w ∈ post.validators.data,
+      w.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset .pq w := by
+  obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators ok)
+  intro w member
+  obtain ⟨i, inside, rfl⟩ := Array.getElem_of_mem member
+  have insideOld : i < pre.validators.data.size := size ▸ inside
+  have stepped := spec i insideOld inside
+  dsimp only at stepped
+  obtain ⟨_, credentials, effective, _⟩ := upgradePqValidator_epochs stepped
+  have cap : withdrawalMaxEffectiveBalance preset .pq post.validators.data[i] =
+      withdrawalMaxEffectiveBalance preset .hegota pre.validators.data[i] := by
+    unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance hasCompoundingWithdrawalCredential
+    rw [credentials]
+    rfl
+  rw [effective, cap]
+  exact capped _ (Array.getElem_mem insideOld)
+
+/-- The upgrade to PQ, at the PQ fork epoch, is a cap step: an exit it lowers is lowered to the
+fork epoch, outside the exit queue. -/
+private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    (due : getCurrentEpoch pre = config.PQ_FORK_EPOCH) (slot : post.slot = pre.slot) :
+    CapStepR config pre post := by
+  obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators ok)
+  -- Each validator is the old one through `upgradePqValidator`.
+  have each (i : Nat) (v : Validator) (before : pre.validators.data[i]? = some v) :
+      ∃ w, post.validators.data[i]? = some w ∧ ∃ signer registered,
+        upgradePqValidator (getCurrentEpoch pre)
+          config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY signer registered v = .ok w := by
+    have inside := (Array.getElem?_eq_some_iff.mp before).1
+    have outside : i < post.validators.data.size := size ▸ inside
+    have read := (Array.getElem?_eq_some_iff.mp before).2
+    have stepped := spec i inside outside
+    dsimp only at stepped
+    rw [read] at stepped
+    exact ⟨post.validators.data[i], Array.getElem?_eq_getElem outside, _, _, stepped⟩
+  have cap (v w : Validator) (same : w.withdrawalCredentials = v.withdrawalCredentials) :
+      withdrawalMaxEffectiveBalance preset .pq w =
+        withdrawalMaxEffectiveBalance preset .hegota v := by
+    unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance hasCompoundingWithdrawalCredential
+    rw [same]
+    rfl
+  refine {
+    capped := ?_
+    monotone := ?_
+    forward := ?_
+    forks := by decide
+    proposers := fun early => absurd early (by decide)
+    targetsAt := fun early => absurd early (by decide)
+    retired := ?_
+    withdrawal := ?_
+    appended := ?_
+    frozen := ?_
+    unqueued := ?_ }
+  · intro capped w member
+    obtain ⟨i, inside, rfl⟩ := Array.getElem_of_mem member
+    have insideOld : i < pre.validators.data.size := size ▸ inside
+    obtain ⟨w', read, _, _, stepped⟩ := each i _ (Array.getElem?_eq_getElem insideOld)
+    rw [Array.getElem?_eq_getElem inside, Option.some.injEq] at read
+    subst read
+    obtain ⟨_, credentials, effective, _⟩ := upgradePqValidator_epochs stepped
+    rw [effective, cap _ _ credentials]
+    exact capped _ (Array.getElem_mem insideOld)
+  · intro i v found
+    obtain ⟨w, read, _, _, stepped⟩ := each i v found
+    exact ⟨w, read, UInt64.le_of_eq
+      (cap v w (upgradePqValidator_epochs stepped).2.1).symm⟩
+  · rw [getCurrentEpoch, getCurrentEpoch, slot]
+    exact UInt64.le_refl _
+  · intro i v w before after retiredExit flag withdrawn
+    obtain ⟨w', read, _, _, stepped⟩ := each i v before
+    obtain rfl := Option.some.inj (read.symm.trans after)
+    obtain ⟨slashed, _, _, _, _, _, retired⟩ := upgradePqValidator_epochs stepped
+    exact ⟨slashed.trans flag, (retired retiredExit withdrawn).1,
+      (retired retiredExit withdrawn).2⟩
+  · intro i v w before after
+    obtain ⟨w', read, _, _, stepped⟩ := each i v before
+    obtain rfl := Option.some.inj (read.symm.trans after)
+    obtain ⟨slashed, _, _, _, lower, kept, _⟩ := upgradePqValidator_epochs stepped
+    refine ⟨fun flag assigned => ⟨slashed.trans flag, ?_, kept flag⟩, ?_⟩
+    · intro far
+      rw [far] at lower
+      exact assigned (UInt64.le_antisymm (by
+        have bound := v.exitEpoch.toNat_lt
+        apply UInt64.le_iff_toNat_le.mpr
+        change _ ≤ 18446744073709551615
+        omega) lower)
+    · intro _ unslashed flag
+      exact Bool.noConfusion (unslashed.symm.trans (slashed.symm.trans flag))
+  · intro _ j w outside after _
+    have inside := (Array.getElem?_eq_some_iff.mp after).1
+    omega
+  · intro i v w before after _
+    obtain ⟨w', read, _, _, stepped⟩ := each i v before
+    obtain rfl := Option.some.inj (read.symm.trans after)
+    obtain ⟨_, credentials, _, exit, _⟩ := upgradePqValidator_epochs stepped
+    refine ⟨?_, fun compound => ?_⟩
+    · rcases exit with same | lowered
+      · exact .inl same
+      · exact .inr ⟨Nat.le_refl _, .inr (lowered.trans due)⟩
+    · simpa only [hasCompoundingWithdrawalCredential, credentials] using compound
+  · intro i v w before after assigned
+    obtain ⟨w', read, _, _, stepped⟩ := each i v before
+    obtain rfl := Option.some.inj (read.symm.trans after)
+    obtain ⟨_, _, _, _, lower, _⟩ := upgradePqValidator_epochs stepped
+    refine ⟨fun far => ?_, fun pq => absurd pq (by decide)⟩
+    rw [far] at lower
+    exact assigned (UInt64.le_antisymm (by
+      have bound := v.exitEpoch.toNat_lt
+      apply UInt64.le_iff_toNat_le.mpr
+      change _ ≤ 18446744073709551615
+      omega) lower)
+
 private theorem CapStepR.upgrade {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
     (caps : CapOrder preset)
-    (ok : upgradeNext config checks s = .ok t) :
+    (ok : upgradeNext config checks s = .ok t)
+    (due : t.val.fork = .pq → getCurrentEpoch s.state = config.PQ_FORK_EPOCH) :
     CapStepR config s.state t.val.state ∧
       (t.val.fork < .glamsterdam → ∀ c, PartialsAt c s.state → PartialsAt c t.val.state) ∧
       (t.val.fork < .glamsterdam →
@@ -5412,9 +5577,7 @@ private theorem CapStepR.upgrade {s : ForkedBeaconState preset}
     refine ⟨?_, fun early => ((by decide : ¬ Fork.pq < .glamsterdam) early).elim,
       fun early => ((by decide : ¬ Fork.pq < .glamsterdam) early).elim,
       fun early => ((by decide : ¬ Fork.pq < .glamsterdam) early).elim⟩
-    -- PQ-OPEN: the upgrade to PQ moves the exit of a pending consolidation source, which breaks
-    -- `frozen` (PQ-FORK.md, ordered pending consolidations across PQ).
-    sorry
+    exact CapStepR.upgradeToPq upgraded (due rfl) frame.slot
 
 private theorem preKeyCharge_upgrade {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
@@ -5440,6 +5603,20 @@ private theorem preKeyCharge_upgrade {s : ForkedBeaconState preset}
   · obtain ⟨_, _, rfl⟩ := ok
     exact ((by decide : ¬ Fork.pq < .glamsterdam) early).elim
 
+/-- An upgrade to PQ that is due happens at the PQ fork epoch. -/
+private theorem upgradeDue_pq_epoch {s : ForkedBeaconState preset}
+    {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
+    (due : upgradeDue config s = true) (ok : upgradeNext config checks s = .ok t)
+    (pq : t.val.fork = .pq) : getCurrentEpoch s.state = config.PQ_FORK_EPOCH := by
+  obtain ⟨fork, state⟩ := s
+  cases fork <;>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
+      throwThe, MonadExceptOf.throw, reduceCtorEq] at ok
+  all_goals obtain ⟨_, _, rfl⟩ := ok
+  all_goals try (simp at pq; done)
+  simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true, beq_iff_eq] at due
+  exact due.2
+
 private theorem CapStep.upgrades {s t : ForkedBeaconState preset}
     (caps : CapOrder preset)
     (ok : processUpgrades config checks s = .ok t) :
@@ -5458,7 +5635,8 @@ private theorem CapStep.upgrades {s t : ForkedBeaconState preset}
   fun_induction processUpgrades config checks s generalizing t with
   | case1 s due ih =>
     obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
-    obtain ⟨first, partials, funded, scheduled⟩ := CapStepR.upgrade caps nextOk
+    obtain ⟨first, partials, funded, scheduled⟩ :=
+      CapStepR.upgrade caps nextOk (upgradeDue_pq_epoch due nextOk)
     obtain ⟨last, assigned, retained, charge, reserve⟩ := ih next rest
     exact ⟨first.trans last,
       (fun early c => assigned early c ∘ partials (Nat.lt_of_le_of_lt last.forks early) c),
@@ -6257,7 +6435,8 @@ theorem CapStep.slot {f : Fork} {s t : BeaconState preset f}
 theorem CapStep.upgrade {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
     (caps : CapOrder preset)
-    (ok : upgradeNext config checks s = .ok t) :
+    (ok : upgradeNext config checks s = .ok t)
+    (due : t.val.fork = .pq → getCurrentEpoch s.state = config.PQ_FORK_EPOCH) :
     CapStep config s.state t.val.state ∧
       (t.val.fork < .glamsterdam → AssignedPartials s.state → AssignedPartials t.val.state) ∧
       (t.val.fork < .glamsterdam →
@@ -6265,12 +6444,30 @@ theorem CapStep.upgrade {s : ForkedBeaconState preset}
           v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset s.fork v) →
         UnassignedEligibleBalance s.state → UnassignedEligibleBalance t.val.state) ∧
       (ScheduledEligibleBalance s.state → ScheduledEligibleBalance t.val.state) := by
-  obtain ⟨step, partials, funded, scheduled⟩ := CapStepR.upgrade caps ok
+  obtain ⟨step, partials, funded, scheduled⟩ := CapStepR.upgrade caps ok due
   exact ⟨step.toCapStep, fun early held => (partials early False held.at).old, funded,
     fun held early =>
       scheduled (Nat.lt_trans early (by decide))
         (fun reached => (Nat.not_le_of_lt early reached).elim)
         (held (Nat.lt_trans t.property early))⟩
+
+/-- The upgrade to the next fork keeps each effective balance at most its cap, at any epoch. -/
+theorem CapStep.upgrade_capped {s : ForkedBeaconState preset}
+    {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
+    (caps : CapOrder preset) (ok : upgradeNext config checks s = .ok t)
+    (capped : ∀ v ∈ s.state.validators.data,
+      v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset s.fork v) :
+    ∀ w ∈ t.val.state.validators.data,
+      w.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset t.val.fork w := by
+  by_cases pq : t.val.fork = .pq
+  · obtain ⟨fork, state⟩ := s
+    cases fork <;>
+      simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
+        throwThe, MonadExceptOf.throw, reduceCtorEq] at ok
+    all_goals obtain ⟨_, upgraded, rfl⟩ := ok
+    all_goals try (simp at pq; done)
+    exact capped_upgradeToPq upgraded capped
+  · exact (CapStep.upgrade caps ok (fun reached => absurd reached pq)).1.capped capped
 
 /-- Along a run, each step is a cap step, and the invariant of the transition is kept.
 
