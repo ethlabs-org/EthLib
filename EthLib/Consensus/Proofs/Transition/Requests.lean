@@ -59,6 +59,44 @@ private theorem PassRegistry.skip {c : PendingConsolidation} {rest : List Pendin
     PassRegistry (c :: rest) state result :=
   ⟨two.1, fun i away => two.2.1 i fun d member => away d (List.mem_cons_of_mem _ member), two.2.2⟩
 
+/-- A pass keeps the size of the registry. -/
+theorem PassRegistry.size_eq {consolidations : List PendingConsolidation}
+    {state result : BeaconState preset fork} (kept : PassRegistry consolidations state result) :
+    result.validators.data.size = state.validators.data.size := by
+  have atResult := kept.2.2 result.validators.data.size
+  have atState := kept.2.2 state.validators.data.size
+  apply Nat.le_antisymm
+  · apply Nat.le_of_not_lt
+    intro lt
+    rw [Array.getElem?_eq_getElem lt, Array.getElem?_eq_none (Nat.le_refl _)] at atState
+    simp at atState
+  · apply Nat.le_of_not_lt
+    intro lt
+    rw [Array.getElem?_eq_none (Nat.le_refl _), Array.getElem?_eq_getElem lt] at atResult
+    simp at atResult
+
+/-- A pass keeps each validator up to its effective balance. -/
+theorem PassRegistry.lookup {consolidations : List PendingConsolidation}
+    {state result : BeaconState preset fork} (kept : PassRegistry consolidations state result)
+    {i : Nat} {v : Validator} (found : state.validators.data[i]? = some v) :
+    ∃ w, result.validators.data[i]? = some w ∧ withoutEffective w = withoutEffective v := by
+  have erased := kept.2.2 i
+  rw [found] at erased
+  cases read : result.validators.data[i]? with
+  | none => simp [read] at erased
+  | some w =>
+    simp only [read, Option.map_some, Option.some.injEq] at erased
+    exact ⟨w, rfl, erased⟩
+
+/-- A pass keeps the activity of every position at every epoch. -/
+theorem PassRegistry.isActiveAt_eq {consolidations : List PendingConsolidation}
+    {state result : BeaconState preset fork} (kept : PassRegistry consolidations state result)
+    (epoch : Epoch) (position : Nat) :
+    isActiveAt result epoch position = isActiveAt state epoch position := by
+  have erased := congrArg (fun read => (read.map (isActiveValidator · epoch)).getD false)
+    (kept.2.2 position)
+  simpa [isActiveAt, isActiveValidator, Option.map_map, Function.comp_def] using erased
+
 /-- From PQ the frozen raise keeps the state, or writes the effective balance of its validator. -/
 theorem increaseFrozenEffectiveBalance_cases {pq : .pq ≤ fork} {index : ValidatorIndex}
     {amount : Gwei} {state after : BeaconState preset fork}
