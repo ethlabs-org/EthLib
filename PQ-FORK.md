@@ -375,10 +375,14 @@ The [sync witnesses](https://ampcode.com/artifacts/pq-synccommittee-totality-unc
 An unslashed validator at the draw cap, activated at 0 and replaced at 3, passes ordinary activity at epoch 5 but cannot sign at PQ.
 The Opus proof owners and independent Astra reviewer agree on these changes; agreement does not imply a downstream build.
 
-- `mem_getEligibleValidatorIndices_of_active`, `SyncDrawEnds.of_atCap` and `ProposersDrawEnd.of_atCap`: the activity witness changes from `isActiveValidator v epoch` to `isActiveValidatorAtFork fork v epoch`.
-  The new theorem covers PQ; the before-PQ activity equivalence recovers the old premise for earlier forks.
-- `getActiveValidatorIndices_eq_of_eq`, `SyncDrawEnds.of_eq`, `ProposersDrawEnd.of_eq`, `ProposersDrawable.of_eq`, `slotCommitteeMembers_eq_of_eq`, `PtcDrawsEnd.of_eq` and `PtcDrawable.of_eq`: the comparison now requires `.pq ≤ fork' ↔ .pq ≤ fork` in addition to the prior hypotheses.
-  Equal registries need not select equal indices or preserve draw success across the PQ boundary; the witnesses include successful Heze controls.
+- `SyncDrawEnds.of_atCap` asks for an attesting index at the draw cap (`isAttestingAtFork`), not an active validator: at PQ, equal registries can have an empty and a nonempty attesting list.
+  Record uniqueness bounds the candidate list by the registry size, separately from that witness.
+  `ProposersDrawEnd.of_atCap` reads the drawn PQ candidates and needs a registration ("Proposers and duties at the attester-record design").
+  `mem_getEligibleValidatorIndices_of_active` became `_of_attesting`.
+- `getActiveValidatorIndices_eq_of_eq`, `SyncDrawEnds.of_eq`, `ProposersDrawEnd.of_eq`, `ProposersDrawable.of_eq`, `slotCommitteeMembers_eq_of_eq`, `PtcDrawsEnd.of_eq` and `PtcDrawable.of_eq`: the comparison requires `.pq ≤ fork' ↔ .pq ≤ fork`, and from PQ equal attester records as well as equal registries.
+  Two PQ states with the same registry and different records need not select the same indices; exact record equality is enough, with no uniqueness premise.
+- `PtcDrawable` and the PTC window take record uniqueness of the source state, to bound sizes and committees; it concerns the records, not distinct PTC members, which the spec allows to repeat.
+  At the PTC draw's intermediate epoch-stage state it is the temporary run hypothesis `EpochDraws.ptcUnique`; `PtcDrawsEnd` alone does not give it, so the epoch totality reader needs uniqueness transported to that state.
 - `PtcDrawsEnd`: the selection count is `ptcSize preset fork` instead of `preset.PTC_SIZE`, as in the actual committee draw.
 - `PtcDrawsEnd.of_atCap`: the sufficient room bound uses `(ptcSize preset fork).toNat * registrySize < 2^64` instead of `preset.PTC_SIZE.toNat * registrySize < 2^64`.
   The old bound suffices on mainnet and minimal, not for arbitrary preset sizes; this does not refute termination when the new bound fails.
@@ -1143,6 +1147,20 @@ Lane L8, `work/caspar/pq-unit3-proposers-2` `7a7fedd3f` ([forms](https://github.
 `UpdateHysteresisAt` reads that cap from PQ and the withdrawal maximum before, with no new premise; `processRegistryUpdates_ok_of_pq` states the PQ registry update as prune, Electra pass, seat updates and exits of unseated entrants ([GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7521341384)).
 The epoch base laws gain the three record writes (`recordsPush`, `recordsPrune`, `recordsSet`), so every frame instance states what it does to the attester records ([GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7521341357)).
 
+### The pending-consolidation pass raises effective balances at PQ
+
+From PQ, `process_pending_consolidations` runs `increase_frozen_effective_balance` on a target without a seat (spec `42111688b`), a real write.
+- `passPendingConsolidations_kept` and `processPendingConsolidations_fields` keep the registry only before PQ; from PQ they give `PassRegistry`: every untargeted validator and every field but a target's effective balance kept.
+  Readers that threaded whole-registry equality read the fields they use through `PassRegistry.lookup` or `.size_eq`.
+- `processPendingConsolidations_effectiveSupply_eq` keeps the effective-sum equality before PQ.
+  From PQ the target is to state, for a successful pass, effective sum after ≤ before + the balance actually moved, summed over the transfers made; the bound is attained.
+  It does not give the epoch's `effectiveBalanceSum < 2^64` headroom or the per-validator cap: a balance can be credited and moved again, so the moved sum is not bounded by the starting supply.
+  Epoch totality at PQ needs a separate budget argument and, per validator, "unchanged or at most the target's credential cap" from the write; both are open.
+- `processPendingConsolidations_total` takes, from PQ, `room`: every effective balance at most its credential cap, and one cap of headroom beside the balance sum below 2^64; the raise can overflow without it (sufficient, not necessary).
+- `withdrawalRequest_cases` has three cases at every fork; the reserve fast exit is gone from the spec.
+Controls: `review/pq-unit3-requests/FrozenRaiseControl.lean`, constructed states: a target goes from 32 to 33 ETH and the effective sum from 33 to 34 ETH; a target at `2^64 − 1` overflows.
+[Rulings](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7521767818); [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7521850096).
+
 ### DirectSafety branch replay at PQ
 
 These are Pari's bc0d changes in `Apriori/Branch`, posted in [7511780410](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7511780410).
@@ -1232,6 +1250,9 @@ The same holds for the draw and payload-committee readers that compare two state
 These narrowings have an independent Claude review and a [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7510672163).
 The [Claude review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507448020) accepts each narrowing; the light-client header existence theorem and the gindex equalities also take `fork < .pq`.
 The one-validator activity control separates only the transports that compare two states on different sides of PQ; the at-cap and epoch-draw forms read fork-aware activity of one state and keep PQ coverage.
+
+The sync committee is a removed object at PQ: no PQ transition owes a sync draw, so the sync lemmas' PQ cases lose no coverage.
+The payload timeliness committee is live at PQ (`PTC_SIZE_PQ`, drawn from the concatenated beacon committees), and its draw lemmas keep PQ coverage under record equality and uniqueness ([GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7521862889)).
 
 ### Run bounds across PQ
 
