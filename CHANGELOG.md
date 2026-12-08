@@ -9,6 +9,10 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `Run.activatedEligible` (`Consensus/Proofs/Transition/EligibilityRun.lean`) states that along a run from genesis every validator with an activation epoch has an eligibility epoch, when the PQ part of the run meets `PqRunCeiling`.
+  From PQ, `forkActiveAt_advanceSlot_next` states that a slot whose start has that property keeps membership in the active indices at every epoch from the previous epoch of its end up to the epoch after the current epoch of its start, when `MAX_SEED_LOOKAHEAD` is at least one.
+  `Run.forkActiveAt_next` states the same for a PQ run whose consolidation queue ceiling is below `FAR_FUTURE_EPOCH`, given a PQ fork epoch below it.
+
 - In Lean, `funding_block_gloas` and `funding_block_extra_gloas` (`Consensus/Proofs/DirectSafety/FundingBlock.lean`) state that a block from Gloas raises the funded stake plus the deposit carry by at most the funding credits of its replay.
   The payload of the parent runs first, and its switches only lower balances (`consolidationRequest_balance`, new and public, formerly a private lemma of `IntervalBounds.lean`).
   `funding_block_events_gloas` (`IntervalFunding.lean`) states that the deposit events of such a block carry no credit.
