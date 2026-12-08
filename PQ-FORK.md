@@ -77,7 +77,9 @@ Readers that would need these as new public premises (`SiblingCap`, `SourceWindo
 Under top-N, re-entry through the seat update needs `h` finalized, which would weaken `headRecent` to "the head's finalized epoch is at most `E`".
 The top-up path still admits a replaced signer one epoch after its handover, without finality, so at spec `7375a227c` the premise stays; gating that path on finality is a one-line spec change awaiting fradamt.
 Otherwise `headRecent` is a permanent PQ break: committee membership at `E` is read only for recent votes.
-`blockRecent` widens to `E ≤ epoch(B) + 1` once Q (M1) is proved ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7513549097)).
+`blockRecent` widens to `E ≤ epoch(B) + 1` with the anchor property `ActivatedEligible`: every activated validator has an eligibility epoch other than `FAR`.
+Without it, the PQ eligibility pass gives an activated validator with eligibility `FAR` the eligibility `C + 1` and so deactivates it (control `control_m1_flip`).
+No run from genesis reaches that state, since every activation write at spec `7375a227c` sets or requires a finite eligibility; runs from genesis prove the property, and the fast-confirmation headlines, which start from an arbitrary anchor, take it as an anchor premise ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7513549097), [follow-up](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7513599336)).
 
 Head totality does not break this way on one chain.
 `isHeadWeak` (`is_head_weak`) reads the justified registry only for indices in `equivocatingIndices`.
