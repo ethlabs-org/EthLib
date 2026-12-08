@@ -195,18 +195,6 @@ private theorem pendingTail_updateRegistryEntryElectra {config : Config}
     exact False.elim (UInt64.not_lt.mpr (UInt64.le_trans eligible.2.1 finalized) beyond)
   · cases rest; exact tail
 
-/-- An active validator has an activation epoch. -/
-private theorem activation_ne_far_of_active {v : Validator} {e : Epoch}
-    (active : isActiveValidator v e = true) : v.activationEpoch ≠ FAR_FUTURE_EPOCH := by
-  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
-  intro far
-  have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-  have le := UInt64.le_iff_toNat_le.mp active.1
-  have lt := UInt64.lt_iff_toNat_lt.mp active.2
-  rw [far, farNat] at le
-  have := v.exitEpoch.toNat_lt
-  omega
-
 /-- From PQ, a refill candidate is active at the current epoch, so it has an activation epoch. -/
 private theorem activation_ne_of_isRefillCandidate {state : BeaconState preset fork}
     {pq : .pq ≤ fork} {index : ValidatorIndex} {v : Validator}
@@ -216,18 +204,7 @@ private theorem activation_ne_of_isRefillCandidate {state : BeaconState preset f
   unfold isRefillCandidate at candidate
   rw [found] at candidate
   simp only [Bool.and_eq_true] at candidate
-  exact activation_ne_far_of_active candidate.2
-
-/-- An entry is not eligible for activation if it is eligible only after a boundary.
-
-The boundary is at or past the finalized epoch. -/
-private theorem not_isEligibleForActivation_of_late {state : BeaconState preset fork}
-    {boundary : Epoch} {v : Validator} (late : boundary < v.activationEligibilityEpoch)
-    (finalized : state.finalizedCheckpoint.epoch ≤ boundary) :
-    isEligibleForActivation state v ≠ true := by
-  intro eligible
-  simp only [isEligibleForActivation, Bool.and_eq_true, decide_eq_true_eq] at eligible
-  exact UInt64.not_lt.mpr (UInt64.le_trans eligible.1 finalized) late
+  exact Internal.assigned_of_active candidate.2
 
 /-- From PQ, a seat booking keeps the tail when its entering validator is not in it.
 
@@ -818,14 +795,10 @@ private theorem active_before_pendingTail {state : BeaconState preset fork}
 
 /-- A registry at least as long as the boundary position holds each active position.
 
-The position may be active at any epoch, at every fork.
-
-The premise on the epoch from PQ is no longer needed. -/
+The position may be active at any epoch, at every fork. -/
 theorem active_registry_of_pendingTail {state cached : BeaconState preset fork}
     {epoch boundary : Epoch} {count : Nat}
     (tail : PendingTail count boundary state) (contains : count ≤ cached.validators.data.size)
-    (_early : .pq ≤ fork →
-      epoch.toNat < boundary.toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat)
     {position : Nat} (active : isActiveAt state epoch position = true) :
     ∃ validator, cached.validators.data[position]? = some validator := by
   have inside := Nat.lt_of_lt_of_le (active_before_pendingTail tail active) contains
