@@ -154,10 +154,13 @@ structure RunKept (state after : BeaconState preset fork) : Prop where
   attesting : ∀ pq : .pq ≤ fork, RecordsKept state pq → ∀ epoch ≤ activityFixedEpoch state,
     (getCurrentEpoch after).toNat ≤ epoch.toNat + 2 →
     ∀ index, isAttestingValidator after pq index epoch = isAttestingValidator state pq index epoch
+  sameEpoch : getCurrentEpoch after = getCurrentEpoch state →
+    after.attesterRecords = state.attesterRecords ∧
+      ForkActiveKept (activityFixedEpoch state) state after
 
 theorem RunKept.refl (state : BeaconState preset fork) : RunKept state state :=
   ⟨UInt64.le_refl _, Nat.le_refl _, fun _ _ => rfl, fun _ _ _ _ => rfl, fun _ kept => kept,
-    fun _ _ _ _ _ _ => rfl⟩
+    fun _ _ _ _ _ _ => rfl, fun _ => ⟨rfl, ForkActiveKept.refl _ _⟩⟩
 
 theorem RunKept.trans {first second third : BeaconState preset fork}
     (one : RunKept first second) (two : RunKept second third) : RunKept first third where
@@ -177,6 +180,16 @@ theorem RunKept.trans {first second third : BeaconState preset fork}
     exact (two.attesting pq (one.records pq kept) epoch
       (UInt64.le_trans fixed (activityFixedEpoch_mono one.later)) recent index).trans
         (one.attesting pq kept epoch fixed (by omega) index)
+  sameEpoch same := by
+    -- The middle state is in the same epoch, between the two ends.
+    have middle : getCurrentEpoch second = getCurrentEpoch first :=
+      UInt64.le_antisymm (same ▸ two.later) one.later
+    obtain ⟨recordsOne, activeOne⟩ := one.sameEpoch middle
+    obtain ⟨recordsTwo, activeTwo⟩ := two.sameEpoch (same.trans middle.symm)
+    have fixedEq : activityFixedEpoch second = activityFixedEpoch first := by
+      unfold activityFixedEpoch
+      rw [middle]
+    exact ⟨recordsTwo.trans recordsOne, activeOne.trans (fixedEq ▸ activeTwo)⟩
 
 /-- One slot is a run step.
 
@@ -192,7 +205,24 @@ theorem runKept_advanceSlot (computed : advanceSlot config checks state = .ok af
       apart _ later (UInt64.le_refl _) same.symm,
     fun early => (activeKept_advanceSlot_of_beforePq early computed).toForkActiveKept early early,
     fun _ kept => kept.advanceSlot computed,
-    fun pq kept _ fixed recent => attesting_advanceSlot pq kept computed fixed recent⟩
+    fun pq kept _ fixed recent => attesting_advanceSlot pq kept computed fixed recent,
+    fun same => by
+      obtain ⟨run, rfl⟩ := advanceSlot_steps computed
+      obtain ⟨w, cached⟩ := processSlot_ok run.cachedOk
+      obtain ⟨boundary, -⟩ | ⟨_, unchanged⟩ := epochIfLast_cases run.epochedOk
+      · -- A slot that ends an epoch moves to the next epoch.
+        have step := nextSlot_epoch_of_boundary run.next_toNat boundary
+        have sameNat := congrArg UInt64.toNat same
+        rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat] at sameNat
+        change run.next.toNat / preset.SLOTS_PER_EPOCH.toNat = _ at sameNat
+        omega
+      · -- Otherwise the slot writes neither records nor validators.
+        refine ⟨?_, fun _ _ _ => ?_⟩
+        · change run.epoched.attesterRecords = _
+          rw [unchanged, cached]
+        · change isActiveAtFork run.epoched _ _ = _
+          rw [unchanged, cached]
+          rfl⟩
 
 /-- A block is a run step.
 
@@ -207,7 +237,8 @@ theorem runKept_processBlock {block : BeaconBlock preset fork}
     fun epoch apart => mixesKeptBut_processBlock computed epoch fun eq =>
       apart _ (UInt64.le_refl _) (same ▸ UInt64.le_refl _) eq.symm,
     fun _ => forkActiveKept_processBlock computed, fun _ kept => kept.processBlock computed,
-    fun pq _ _ fixed _ => attesting_processBlock pq computed fixed⟩
+    fun pq _ _ fixed _ => attesting_processBlock pq computed fixed,
+    fun _ => ⟨attesterRecords_processBlock computed, forkActiveKept_processBlock computed⟩⟩
 
 /-- Some count of slots is a run step. -/
 private theorem runKept_advanceSlots :
@@ -329,11 +360,34 @@ theorem RunKept.activeIndices (run : RunKept state after) {epoch : Epoch}
     exact ⟨(run.active early epoch fixed).getActiveValidatorIndices_eq,
       (run.active early epoch fixed).getActiveValidatorIndicesChecked_eq⟩
 
-/-- A run keeps the active indices and the attester seed of each early enough epoch.
+/-- A run within one epoch keeps the active indices of each epoch up to the fixed epoch of its
+start, by plain and by checked read.
+
+It writes no attester record, so it needs no condition on them. -/
+theorem RunKept.activeIndices_of_sameEpoch (run : RunKept state after)
+    (same : getCurrentEpoch after = getCurrentEpoch state) {epoch : Epoch}
+    (fixed : epoch ≤ activityFixedEpoch state) :
+    getActiveValidatorIndices after epoch = getActiveValidatorIndices state epoch ∧
+      getActiveValidatorIndicesChecked after epoch =
+        getActiveValidatorIndicesChecked state epoch := by
+  obtain ⟨records, active⟩ := run.sameEpoch same
+  by_cases pq : .pq ≤ fork
+  · have attesting : ∀ index, isAttestingValidator after pq index epoch =
+        isAttestingValidator state pq index epoch := fun index =>
+      isAttestingValidator_congr pq (by unfold getAttesterRecord?; rw [records])
+        (by simpa [isActiveAtFork, isActiveAt] using active epoch fixed index.toNat)
+    have eq : getActiveValidatorIndices after epoch = getActiveValidatorIndices state epoch := by
+      simp only [getActiveValidatorIndices, pq, ↓reduceDIte, getAttesterIndices, records,
+        attesting]
+    refine ⟨eq, ?_⟩
+    unfold getActiveValidatorIndicesChecked
+    simp only [pq, ↓reduceIte, eq]
+  · exact ⟨(active epoch fixed).getActiveValidatorIndices_eq,
+      (active epoch fixed).getActiveValidatorIndicesChecked_eq⟩
+
+/-- A run that keeps the active indices of an early enough epoch also keeps its attester seed.
 
 The epoch is at most the start's current epoch plus `MIN_SEED_LOOKAHEAD`.
-
-The epoch must also be at most the fixed epoch of activity of the start.
 
 The run must end before the mix that the seed of the epoch reads is written again. -/
 private theorem RunKept.seedKept (run : RunKept state after)
@@ -342,16 +396,16 @@ private theorem RunKept.seedKept (run : RunKept state after)
     --
     -- That mix is final if the epoch is at most `MIN_SEED_LOOKAHEAD` after the epoch of the start.
     (final : epoch.toNat ≤ (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat)
-    (fixed : epoch ≤ activityFixedEpoch state)
-    (recent : (∀ pq : .pq ≤ fork,
-      RecordsKept state pq ∧ (getCurrentEpoch after).toNat ≤ epoch.toNat + 2))
+    -- The run keeps the active indices of the epoch.
+    (indices : getActiveValidatorIndices after epoch = getActiveValidatorIndices state epoch ∧
+      getActiveValidatorIndicesChecked after epoch = getActiveValidatorIndicesChecked state epoch)
     -- A run keeps that mix while it stays within the ring of mixes.
     (inRing : (getCurrentEpoch after).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
       epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) :
     getActiveValidatorIndices after epoch = getActiveValidatorIndices state epoch ∧
       getActiveValidatorIndicesChecked after epoch = getActiveValidatorIndicesChecked state epoch ∧
       getSeed after epoch DOMAIN_BEACON_ATTESTER = getSeed state epoch DOMAIN_BEACON_ATTESTER := by
-  obtain ⟨active, checked⟩ := run.activeIndices fixed recent
+  obtain ⟨active, checked⟩ := indices
   refine ⟨active, checked,
     getSeed_eq_of_mix _ fun shifted reads => run.mixes shifted fun written low high same => ?_⟩
   have lowLe := UInt64.le_iff_toNat_le.mp low
@@ -377,7 +431,7 @@ theorem RunKept.committeesKept (run : RunKept state after)
     (∀ pq : .pq ≤ fork,
       RecordsKept state pq ∧ (getCurrentEpoch after).toNat ≤ epoch.toNat + 2) →
     CommitteesKept epoch state after := fun recent =>
-  let ⟨active, checked, seed⟩ := run.seedKept final fixed recent inRing
+  let ⟨active, checked, seed⟩ := run.seedKept final (run.activeIndices fixed recent) inRing
   CommitteesKept.of_seed active checked seed
 
 /-- A run keeps the attesters of each attestation of an early enough epoch.
@@ -394,7 +448,7 @@ theorem RunKept.getAttestingIndices_eq (run : RunKept state after)
     (∀ pq : .pq ≤ fork, RecordsKept state pq ∧ (getCurrentEpoch after).toNat ≤
       (computeEpochAtSlot preset attestation.data.slot).toNat + 2) →
     getAttestingIndices after attestation = getAttestingIndices state attestation := fun recent =>
-  let ⟨active, checked, seed⟩ := run.seedKept final fixed recent inRing
+  let ⟨active, checked, seed⟩ := run.seedKept final (run.activeIndices fixed recent) inRing
   getAttestingIndices_eq_of_seed active checked seed
 
 /-- A run through the next epoch keeps the attesters of a pending attestation of its start.
@@ -434,6 +488,23 @@ theorem RunKept.committees_count (run : RunKept state after) {epoch : Epoch}
   refine ⟨run.committeesKept final fixed inRing recent, ?_⟩
   unfold getCommitteeCountPerSlot
   rw [(run.activeIndices fixed recent).1]
+
+/-- A run within one epoch keeps the committees of an epoch, and their count per slot.
+
+It needs no condition on the attester records, since it writes none. -/
+theorem RunKept.committees_count_of_sameEpoch (run : RunKept state after)
+    (same : getCurrentEpoch after = getCurrentEpoch state) {epoch : Epoch}
+    (final : epoch.toNat ≤ (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat)
+    (fixed : epoch ≤ activityFixedEpoch state)
+    (inRing : (getCurrentEpoch after).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
+      epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) :
+    CommitteesKept epoch state after ∧
+      getCommitteeCountPerSlot after epoch = getCommitteeCountPerSlot state epoch := by
+  have indices := run.activeIndices_of_sameEpoch same fixed
+  obtain ⟨active, checked, seed⟩ := run.seedKept final indices inRing
+  refine ⟨CommitteesKept.of_seed active checked seed, ?_⟩
+  unfold getCommitteeCountPerSlot
+  rw [indices.1]
 
 /-- Two runs from one state agree on the committees of an epoch, and on their count per slot.
 
