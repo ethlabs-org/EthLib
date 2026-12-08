@@ -1140,4 +1140,4 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
 - **Temporary:** `reserveFree : .pq ≤ fork → preset.reserveIssuanceAt config state = 0` is false whenever the reserve earns.
   It stands in for the reserve charge of the run, and goes when lane B's run charge lands.
 - **Callers:** `ChainHolds:1109` passes the same `reserveFree` and `consolidationRoom` as at `:825`, and the quotients of its configuration.
-- **Checks:** a real build of `RunStep` is blocked upstream; the headroom derivation elaborates in a scratch file against `EpochElectra`.
+- **Checks:** `lake build --wfail` of `RunStep` passes on the unit-2 base with its real imports.

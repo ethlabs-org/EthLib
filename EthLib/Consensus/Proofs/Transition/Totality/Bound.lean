@@ -121,18 +121,15 @@ theorem Config.divisorsPositive_mainnet : Config.mainnet.DivisorsPositive := by
 theorem Config.divisorsPositive_minimal : Config.minimal.DivisorsPositive := by
   constructor <;> decide
 
-/-- From PQ, the reserve rewards divide by a positive quotient.
-
-The churn quotient of consolidations is at least 2, so a deposit bid plus the churn fits. -/
+/-- From PQ, the reserve rewards divide by a positive quotient. -/
 structure Config.PqQuotientsFit (config : Config) : Prop where
   reserve : config.RESERVE_REWARD_QUOTIENT ≠ 0
-  consolidation : 2 ≤ config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT
 
 /-- The quotients of the mainnet configuration fit at PQ. -/
-theorem Config.pqQuotientsFit_mainnet : Config.mainnet.PqQuotientsFit := ⟨by decide, by decide⟩
+theorem Config.pqQuotientsFit_mainnet : Config.mainnet.PqQuotientsFit := ⟨by decide⟩
 
 /-- The quotients of the minimal configuration fit at PQ. -/
-theorem Config.pqQuotientsFit_minimal : Config.minimal.PqQuotientsFit := ⟨by decide, by decide⟩
+theorem Config.pqQuotientsFit_minimal : Config.minimal.PqQuotientsFit := ⟨by decide⟩
 
 /-- The churn quotient of exits and deposits is positive.
 

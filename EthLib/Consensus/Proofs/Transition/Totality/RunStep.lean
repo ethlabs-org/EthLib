@@ -477,11 +477,15 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
           have seats := Nat.min_le_left config.MAX_ACTIVE_VALIDATORS.toNat
             state.validators.data.size
           unfold consolidationCursor epochConsolidationChargeAt bidCap at room
-          rw [UInt64.toNat_max, firstIs]
+          have maxLe : (max (state.earliestConsolidationEpoch electra) firstEpoch).toNat ≤
+              max (state.earliestConsolidationEpoch electra).toNat firstEpoch.toNat := by
+            rw [UInt64.max_def]
+            split <;> omega
+          rw [firstIs] at maxLe
           omega
         exact processEpoch_total_of_pq pq conditions.positive conditions.configPositive
           conditions.roots conditions.bands fitted conditions.half
-          conditions.lookahead conditions.members last room (by omega) (by omega)
+          conditions.lookahead last room (by omega) (by omega)
           (loadLe.trans load.1) shaped.balancesMatch shaped.participationMatches
           shaped.inactivityScoresMatch shaped.capped summedLe tripled funded (holds.scores _)
           scoreRoom active
@@ -495,11 +499,11 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
           (shaped.inside electra) slashedFits slashedProduct halfway
           (by have := holds.summaries capella; omega) (fun _ => conditions.slots)
           conditions.caps.compounding (loadLe.trans load.2.2)
-          (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ loadLe) loadRoom.1)
-          (fun _ => ⟨Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ loadLe) (loadRoom.2.1 _),
+          (fun _ => ⟨Nat.lt_of_le_of_lt
+            (Nat.mul_le_mul (by unfold ptcSize; split <;> omega) loadLe) loadRoom.2.1,
             Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ loadLe))
               loadRoom.2.2⟩)
-          draws.proposers draws.ptc quotients.reserve quotients.consolidation headroom
+          draws.proposers draws.ptc quotients.reserve headroom
       have beforePq : fork < .pq := Nat.lt_of_not_le pq
       exact processEpoch_total_of_electra electra beforePq conditions.positive
         conditions.configPositive
@@ -842,7 +846,7 @@ theorem runConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40)
     load := by dsimp only [RunStart.mainnet]; decide
     loadRoom := by
       dsimp only [RunStart.mainnet]
-      exact ⟨by decide, fun fork => by cases fork <;> decide, by decide⟩
+      exact ⟨by decide, by decide, by decide⟩
     slotRoom := by
       have a : Preset.mainnet.MIN_SEED_LOOKAHEAD.toNat = 1 := by decide
       have b : Preset.mainnet.SLOTS_PER_EPOCH.toNat = 32 := by decide
