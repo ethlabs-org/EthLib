@@ -91,6 +91,10 @@ theorem depositCarryLaws : EpochStepLaws (fork := fork) (preset := preset)
   syncCommittees _ _ _ := rfl
   proposerLookahead _ _ := rfl
   ptcWindow _ _ := rfl
+  -- From PQ, booking churn writes only the two consolidation fields.
+  bookConsolidation _ _ _ _ _ _ _ _ _ _ := rfl
+  -- From PQ, the expiry writes only the preregistrations.
+  preregistrationExpiry _ _ := rfl
 
 /-- Every epoch stage other than the pending deposits keeps the deposit balance to consume. -/
 theorem EpochStage.Edge.depositCarry {stage : EpochStage}
@@ -102,7 +106,7 @@ theorem EpochStage.Edge.depositCarry {stage : EpochStage}
   -- The laws leave out justification, the payments and the rotation of the flags.
   cases stage
   case justification | payments | participation =>
-    exact (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.1
+    exact (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.1
   case pendingDeposits => exact absurd rfl other
   all_goals exact absurd ⟨nofun, nofun, nofun, nofun⟩ ordinary
 
@@ -161,6 +165,16 @@ private theorem kept_upgradeNext {s : ForkedBeaconState preset}
   · obtain ⟨_, upgraded, rfl⟩ := ok
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     rfl
+  -- PQ copies the carry of the Heze state into its first state.
+  · obtain ⟨_, upgraded, rfl⟩ := ok
+    simp only [upgradeToPq, bind_ok_iff] at upgraded
+    obtain ⟨_, _, upgraded⟩ := upgraded
+    split at upgraded
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, exists_eq_left'] at upgraded
+      -- A lookahead drawn after the copy, as from 8bcc4c8f3, writes only the lookahead.
+      obtain ⟨_, _, rfl⟩ := upgraded
+      rfl
+    · cases upgraded
 
 /-- The upgrades of a slot keep the deposit carry, at every fork. -/
 theorem depositCarry_processUpgrades {s t : ForkedBeaconState preset}
