@@ -8,7 +8,7 @@ import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.Committees
 import Batteries.Data.UInt
 -- `withdrawalRequest_cases_reserve` splits a withdrawal request at every fork, and
--- `registryLifecycle_requestPartialWithdrawal` keeps the registry of its partial case.
+-- `refillCandidate_exitEpoch` and `mem_refillEntries` read the PQ refill candidates.
 import all EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 
 /-!
@@ -275,13 +275,6 @@ private theorem PqKeep.setFields {f : Fork} {s t : BeaconState preset f} {i : Na
     obtain rfl : v' = v := Option.some.inj (found'.symm.trans found)
     exact ⟨by rw [exit]; exact assigned, .inl ⟨exit, fun far =>
       ⟨by rw [activation]; exact far, withdrawable⟩⟩⟩
-
-/-- A write at an index whose old record had no exit. -/
-private theorem PqKeep.setUnassigned {f : Fork} {s t : BeaconState preset f} {i : Nat}
-    {r : Validator} (set : s.setValidatorAt i r = .ok t)
-    (far : ∀ v, s.validators.data[i]? = some v → v.exitEpoch = FAR_FUTURE_EPOCH) :
-    PqKeep config s t :=
-  .setValidatorAt set fun v found assigned => absurd (far v found) assigned
 
 private theorem pqKeep_initiateValidatorExit {f : Fork} {s t : BeaconState preset f}
     {index : ValidatorIndex} (computed : initiateValidatorExit config s index = .ok t) :

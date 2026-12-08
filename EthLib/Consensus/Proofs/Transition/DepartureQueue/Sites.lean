@@ -628,7 +628,7 @@ private theorem callsFrom_of_sites {fork : Fork} {s : BeaconState preset fork}
 
 Their rates stay within the bound that each of their states keeps. -/
 private theorem exit_sites_bounds {fork : Fork} {s : BeaconState preset fork}
-    (exitCap : Nat) (below : ExitRateBelow config exitCap s)
+    (early : fork < .pq) (exitCap : Nat) (below : ExitRateBelow config exitCap s)
     {calls : List (IndexedDepartureCall preset config)}
     (sites : ∀ called ∈ calls, ∃ site : BeaconState preset fork, SitePrefix s site ∧
       site.slot = s.slot ∧ exitChurnLimit config site = .ok called.call.rate ∧
@@ -640,7 +640,7 @@ private theorem exit_sites_bounds {fork : Fork} {s : BeaconState preset fork}
   · obtain ⟨site, _, slot, _, first⟩ := sites called member
     exact ⟨site, slot, first⟩
   · obtain ⟨_, kept, _, rate, _⟩ := sites called member
-    exact ExitRateBelow.of_prefix kept below _ rate
+    exact ExitRateBelow.of_prefix early kept below _ rate
 
 /-- From Electra, an epoch calls the exit queue only in its registry updates.
 
@@ -734,8 +734,8 @@ private theorem epoch_indexedTrace {fork : Fork} {s t : BeaconState preset fork}
     registry_fold_exit_sites electra
       (by unfold BeaconState.RegistryIndexable; rw [same]; exact indexable) later entries
   have belowRewarded : ExitRateBelow config exitCap rewarded :=
-    ExitRateBelow.of_validators (congrArg (·.data) same) slot below
-  obtain ⟨firsts, rates⟩ := exit_sites_bounds exitCap belowRewarded sites
+    ExitRateBelow.of_validators early (congrArg (·.data) same) slot below
+  obtain ⟨firsts, rates⟩ := exit_sites_bounds early exitCap belowRewarded sites
   obtain ⟨trace, coverage, partials⟩ := cut calls queued covered appended
   refine ⟨calls, ?_, trace, coverage, rates, partials⟩
   simpa only [getCurrentEpoch, slot] using firsts
@@ -759,7 +759,7 @@ private theorem slot_indexedTrace {fork : Fork} {s t : BeaconState preset fork}
   obtain ⟨_, advance⟩ | ⟨_, same⟩ := epochIfLast_cases advance
   · obtain ⟨calls, firsts, trace, covered, rates, appended⟩ :=
       epoch_indexedTrace electra early (by exact indexable) exitCap
-        (ExitRateBelow.of_validators (by rfl) (by rfl) below) advance
+        (ExitRateBelow.of_validators early (by rfl) (by rfl) below) advance
     exact ⟨calls, firsts, trace, covered, rates, appended⟩
   · rw [AdvanceSlotRun.result, same]
     exact ⟨[], by simp [DepartureCallsFrom], .nil _ _, .of_data rfl, by simp, .of_kept rfl⟩
@@ -1950,7 +1950,8 @@ private theorem block_indexedTrace_sites {fork : Fork} (electra : .pectra ≤ fo
           exits.filterMap (·.entry) := by
   obtain ⟨sites, exits, consolidations, witnessed⟩ :=
     block_departure_sites electra early indexable ok
-  obtain ⟨exitFrom, exitRates⟩ := exit_sites_bounds exitCap below witnessed.exitSources
+  obtain ⟨exitFrom, exitRates⟩ :=
+    exit_sites_bounds early exitCap below witnessed.exitSources
   have consolidationFrom := callsFrom_of_sites (s := s) (calls := consolidations) fun called mem =>
     let ⟨site, _, slot, _, first⟩ := witnessed.consolidationSources called mem
     ⟨site, slot, first⟩
@@ -2129,8 +2130,9 @@ theorem consolidationQueue_dispatch {fork : Fork} (electra : .pectra ≤ fork)
 
 /-- A slot step keeps the consolidation queue, across its epoch and its fork upgrades.
 
-It does so at every fork from Electra that ends before PQ. From PQ an admission or a refill of
-the epoch books consolidation churn. -/
+It does so at every fork from Electra, when the step ends before PQ.
+
+From PQ an admission or a refill of the epoch books consolidation churn. -/
 theorem advanceSlotAcross_consolidationQueue {u v : ForkedBeaconState preset}
     (electra : .pectra ≤ u.fork) (target : .pectra ≤ v.fork) (early : v.fork < .pq)
     (ok : advanceSlotAcross config checks u = .ok v) :
@@ -2544,9 +2546,13 @@ theorem consolidationSite_epoch_total {x y : ForkedBeaconState preset}
                 (getCurrentEpoch_le_activityFixedEpoch x.state))
               (epoch.symm.trans same)
               (run_same_epoch_effective pre (epoch.symm.trans same))
+              (Nat.lt_of_le_of_lt (fork_le_of_chainSteps pre.chainSteps)
+                (Nat.lt_trans middleEarly (by decide)))
+              (Nat.lt_trans middleEarly (by decide))
             have second := total_active_congr
               (kept.active.2.mono (getCurrentEpoch_le_activityFixedEpoch before)) epoch
-              kept.effective
+              kept.effective (Nat.lt_trans middleEarly (by decide))
+              (Nat.lt_trans middleEarly (by decide))
             exact second.trans first
 
 /-- A consolidation site reads the consolidation churn of the input state of a step of the run. -/
@@ -2577,7 +2583,8 @@ theorem consolidationSite_rate {x y : ForkedBeaconState preset}
             simp only [getCurrentEpoch, kept.active.1]
           have total := total_active_congr
             (kept.active.2.mono (getCurrentEpoch_le_activityFixedEpoch before)) epoch
-            kept.effective
+            kept.effective (Nat.lt_trans middleEarly (by decide))
+            (Nat.lt_trans middleEarly (by decide))
           refine ⟨_, _, _, .last pre (.block engine signed due applied), id, ?_⟩
           intro rate computed
           have notGloas : ¬ .glamsterdam ≤ fork := Nat.not_le_of_lt middleEarly
@@ -2586,12 +2593,13 @@ theorem consolidationSite_rate {x y : ForkedBeaconState preset}
             getActivationExitChurnLimit, getBalanceChurnLimit, total]
 
 private theorem exit_site_total_eq {fork : Fork} {s site : BeaconState preset fork}
-    (kept : SitePrefix s site) :
+    (early : fork < .pq) (kept : SitePrefix s site) :
     getTotalActiveBalance site = getTotalActiveBalance s := by
   have epoch : getCurrentEpoch site = getCurrentEpoch s := by
     simp only [getCurrentEpoch, kept.active.1]
   exact total_active_congr
     (kept.active.2.mono (getCurrentEpoch_le_activityFixedEpoch s)) epoch kept.effective
+    early early
 
 private theorem block_exit_sites {fork : Fork} (electra : .pectra ≤ fork)
     (early : fork < .glamsterdam) {engine : ExecutionEngine preset fork}

@@ -372,7 +372,8 @@ private theorem initialized_upgrades {s t : ForkedBeaconState preset}
     simp only [getCurrentEpoch, processUpgrades_slot ok]
   have sourceEarly := Nat.lt_of_le_of_lt (processUpgrades_fork_le ok) early
   have total := total_active_congr (ActiveKept.of_validators data _) epoch
-    (by intro i _; simp only [effectiveAt, data])
+    (by intro i _; simp only [effectiveAt, data]) (Nat.lt_trans sourceEarly (by decide))
+    (Nat.lt_trans early (by decide))
   have notGloas : ¬ .glamsterdam ≤ t.fork := Nat.not_le_of_lt early
   have sourceNotGloas : ¬ .glamsterdam ≤ s.fork := Nat.not_le_of_lt sourceEarly
   have consolidation : getConsolidationChurnLimit config t.state =

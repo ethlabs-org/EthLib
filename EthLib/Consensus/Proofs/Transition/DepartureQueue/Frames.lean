@@ -554,12 +554,13 @@ private theorem SitePrefix.fold {fork : Fork} {α : Type}
 
 At every fork the limit reads only the total active balance of the current epoch. -/
 private theorem ExitRateBelow.of_prefix {fork : Fork} {s t : BeaconState preset fork}
-    {exitCap : Nat} (kept : SitePrefix s t)
+    {exitCap : Nat} (early : fork < .pq) (kept : SitePrefix s t)
     (below : ExitRateBelow config exitCap s) : ExitRateBelow config exitCap t := by
   have epoch : getCurrentEpoch t = getCurrentEpoch s := by
     simp only [getCurrentEpoch, kept.active.1]
   have total := total_active_congr
     (kept.active.2.mono (getCurrentEpoch_le_activityFixedEpoch s)) epoch kept.effective
+    early early
   intro rate computed
   apply below rate
   rw [← computed]
@@ -568,10 +569,10 @@ private theorem ExitRateBelow.of_prefix {fork : Fork} {s t : BeaconState preset 
 
 /-- A state with the same registry and slot has the same exit churn limit. -/
 private theorem ExitRateBelow.of_validators {fork : Fork} {s t : BeaconState preset fork}
-    {exitCap : Nat}
+    {exitCap : Nat} (early : fork < .pq)
     (validators : t.validators.data = s.validators.data) (slot : t.slot = s.slot)
     (below : ExitRateBelow config exitCap s) : ExitRateBelow config exitCap t :=
-  ExitRateBelow.of_prefix
+  ExitRateBelow.of_prefix early
     ⟨Nat.le_of_eq (congrArg Array.size validators).symm,
       ActiveStep.of_validators validators slot, effectiveKept_data validators⟩ below
 
