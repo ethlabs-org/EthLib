@@ -104,7 +104,7 @@ theorem activeCount_le_countPath {g x z : ForkedBeaconState preset}
   have within := z.state.validators.bound (Nat.lt_trans early (by decide))
   have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
   have later := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps tail.chainSteps)
-  have life := tail.registryLifecycle
+  have life := tail.registryLifecycle (Nat.lt_trans early (by decide))
   refine Nat.le_trans ?_ (windowActivations_le_countPath shared genesis tail early)
   have nodup : (getActiveValidatorIndices z.state (getCurrentEpoch z.state)).Nodup :=
     (getActiveValidatorIndices_sorted within _).imp fun {a b} less (same : a = b) => by
@@ -115,6 +115,7 @@ theorem activeCount_le_countPath {g x z : ForkedBeaconState preset}
   obtain ⟨j, chosen, rfl⟩ := Finset.mem_image.mp member
   obtain ⟨v, found, active⟩ := (mem_getActiveValidatorIndices within).mp
     (List.mem_toFinset.mp chosen)
+  rw [isActiveValidatorAtFork_before_pq (Nat.lt_trans early (by decide))] at active
   have activated := Consensus.Internal.assigned_of_active active
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq,
     UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt] at active
@@ -202,7 +203,7 @@ theorem active_recent_window_keys {g x y : ForkedBeaconState preset}
     change current.toNat ≠ 18446744073709551615 at different
     omega
   have later := currentEpoch_le_of_chainSteps tail.chainSteps
-  have life := tail.registryLifecycle
+  have life := tail.registryLifecycle (Nat.lt_trans early (by decide))
   have subset : activeKeys x.state ∪ (recentKeys y.state \
       (keysAt x.state (getActiveValidatorIndices x.state (getPreviousEpoch x.state)) \
         activeKeys x.state)) ⊆ indices.image key := by
