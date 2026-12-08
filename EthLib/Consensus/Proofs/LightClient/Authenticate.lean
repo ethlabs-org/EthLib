@@ -378,8 +378,8 @@ theorem validateLightClientUpdate_nextSyncCommittee_state {config : Config}
     -- This holds for an update that carries a committee branch.
     (committee : update.isSyncCommitteeUpdate = true) {stateFork : Fork}
     [LawfulSszType (BeaconState preset stateFork)] [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
-    -- Take a beacon state of a fork from Altair whose root is the attested state root.
-    (altair : .altair ≤ stateFork) (state : BeaconState preset stateFork)
+    -- Take a beacon state of a fork from Altair to Heze whose root is the attested state root.
+    (altair : .altair ≤ stateFork ∧ stateFork < .pq) (state : BeaconState preset stateFork)
     (rooted : SszType.hashTreeRoot state = .ok update.attestedHeader.beacon.stateRoot)
     -- At the attested slot, the client must read the committee at the index of that fork.
     (layout : nextSyncCommitteeGindexAtSlot (preset := preset) (fork := fork) config
@@ -416,8 +416,8 @@ theorem initializeLightClientStore_currentSyncCommittee {config : Config}
     {store : LightClientStore preset fork}
     (computed : initializeLightClientStore config trustedBlockRoot bootstrap = .ok store)
     {stateFork : Fork} [LawfulSszType (BeaconState preset stateFork)]
-    -- Take a beacon state of a fork from Altair whose root is the bootstrap header's state root.
-    [NeZero preset.SYNC_COMMITTEE_SIZE.toNat] (altair : .altair ≤ stateFork)
+    -- Take a state of a fork from Altair to Heze whose root is the bootstrap header's state root.
+    [NeZero preset.SYNC_COMMITTEE_SIZE.toNat] (altair : .altair ≤ stateFork ∧ stateFork < .pq)
     (state : BeaconState preset stateFork)
     (rooted : SszType.hashTreeRoot state = .ok bootstrap.header.beacon.stateRoot)
     -- At the slot of that header, the client must read the committee at the index of that fork.
