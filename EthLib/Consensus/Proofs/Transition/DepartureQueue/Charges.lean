@@ -303,6 +303,57 @@ private theorem exitsAssigned_run {x y : ForkedBeaconState preset}
   | nil => exact .refl _
   | snoc pre step ih => exact ih.trans (exitsAssigned_chainStep step.chainStep)
 
+/-- Every recorded charge names an exit that is still assigned at the endpoint, at every fork. -/
+private theorem departure_charge_exit_assigned {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (charge : DepartureCharge)
+    (member : charge ∈ tail.departureCharges) :
+    ∃ v, y.state.validators.data[charge.index]? = some v ∧ v.exitEpoch ≠ FAR_FUTURE_EPOCH := by
+  induction tail with
+  | nil => simp [Run.departureCharges] at member
+  | snoc pre step ih =>
+    rcases List.mem_append.mp member with earlier | latest
+    · obtain ⟨v, found, assigned⟩ := ih earlier
+      exact (exitsAssigned_chainStep step.chainStep).validators charge.index v found assigned
+    · obtain ⟨⟨old, i⟩, _, added⟩ := List.mem_filterMap.mp latest
+      dsimp only at added
+      split at added
+      · cases added
+      · rename_i v found
+        split at added
+        · rename_i assigned
+          cases Option.some.inj added
+          simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at assigned
+          exact ⟨v, found, assigned.2⟩
+        · cases added
+
+/-- Before PQ, every recorded charge names an exit that remains assigned at the endpoint. -/
+private theorem departure_charge_exit_of_beforePq {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (beforePq : y.fork < .pq) (charge : DepartureCharge)
+    (member : charge ∈ tail.departureCharges) :
+    ∃ v, y.state.validators.data[charge.index]? = some v ∧
+      v.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ v.exitEpoch.toNat = charge.epoch := by
+  induction tail with
+  | nil => simp [Run.departureCharges] at member
+  | snoc pre step ih =>
+    rcases List.mem_append.mp member with earlier | latest
+    · obtain ⟨v, found, assigned, epoch⟩ :=
+        ih (Nat.lt_of_le_of_lt step.chainStep.fork_le beforePq) earlier
+      obtain ⟨w, foundLater, kept⟩ :=
+        (RegistryLifecycle.chainStep step.chainStep beforePq).validators charge.index v found
+      exact ⟨w, foundLater, by simpa [kept.exitEpoch assigned] using assigned,
+        by simpa [kept.exitEpoch assigned] using epoch⟩
+    · obtain ⟨⟨old, i⟩, _, added⟩ := List.mem_filterMap.mp latest
+      dsimp only at added
+      split at added
+      · cases added
+      · rename_i v found
+        split at added
+        · rename_i assigned
+          cases Option.some.inj added
+          simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at assigned
+          exact ⟨v, found, assigned.2, rfl⟩
+        · cases added
+
 /-- An existing validator whose exit becomes assigned has a charge at that exit epoch. -/
 theorem _root_.EthLib.Consensus.Run.departure_charge_of_assigned
     {x y : ForkedBeaconState preset} (tail : Run config checks x y)

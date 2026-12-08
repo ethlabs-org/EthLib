@@ -1,6 +1,9 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.DepartureQueue.Charges
+-- `departure_charge_exit_assigned` keeps a charged exit assigned at every fork, and
+-- `departure_charge_exit_of_beforePq` keeps its epoch before PQ.
+import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Charges
 import EthLib.Consensus.Proofs.Transition.BlockStep
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
@@ -60,7 +63,8 @@ theorem departureCharges_run_indices {x y : ForkedBeaconState preset}
     intro i earlier j latest
     obtain ⟨one, oneMember, rfl⟩ := List.mem_map.mp earlier
     obtain ⟨two, twoMember, rfl⟩ := List.mem_map.mp latest
-    obtain ⟨v, found, assigned, _⟩ := pre.departure_charge_exit one oneMember
+    -- The charged exit stays assigned at every fork, so the step charges it no more.
+    obtain ⟨v, found, assigned⟩ := departure_charge_exit_assigned pre one oneMember
     have single := (Run.nil.snoc step).departure_charge_ne_of_assigned
       one.index v found assigned two (by simpa [Run.departureCharges] using twoMember)
     exact Ne.symm single
@@ -740,7 +744,8 @@ private theorem charge_count_le_cohort {x y : ForkedBeaconState preset}
       rcases List.mem_append.mp inside with chosen | old
       · obtain ⟨charge, picked, rfl⟩ := List.mem_map.mp chosen
         obtain ⟨chargeMember, same⟩ := List.mem_filter.mp picked
-        obtain ⟨v, found, _, exit⟩ := tail.departure_charge_exit charge chargeMember
+        obtain ⟨v, found, _, exit⟩ :=
+          departure_charge_exit_of_beforePq tail beforePq charge chargeMember
         exact ⟨v, found, by simpa [exit] using same⟩
       · obtain ⟨v, found, exit⟩ := member old
         have assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH := fun far => finite (by rw [← exit, far])
@@ -814,7 +819,7 @@ private theorem charges_le_window_of_cohorts {x y : ForkedBeaconState preset}
     by_cases empty : tail.departureCharges.countP (fun charge => charge.epoch == epoch) = 0
     · rw [empty]; exact Nat.zero_le _
     obtain ⟨charge, member, same⟩ := List.countP_pos_iff.mp (Nat.pos_of_ne_zero empty)
-    obtain ⟨v, found, finite, exit⟩ := tail.departure_charge_exit charge member
+    obtain ⟨v, found, finite, exit⟩ := departure_charge_exit_of_beforePq tail beforePq charge member
     have exit : v.exitEpoch.toNat = epoch := exit.trans (beq_iff_eq.mp same)
     have predicates : (fun w : Validator => w.exitEpoch.toNat == epoch) =
         (fun w => w.exitEpoch == v.exitEpoch) := by
