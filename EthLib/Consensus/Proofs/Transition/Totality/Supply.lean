@@ -562,24 +562,18 @@ theorem processEpoch_supply_le {config : Config} {checks : SignatureChecks}
         getTotalBalance state indices = .ok (participatingBalance flagIndex))
     -- No flag of the previous epoch may have been set by more balance than is active.
     (kept : ∀ flagIndex, participatingBalance flagIndex ≤ total)
-    -- The curve of the base reward and its reward per increment.
-    {curve rate : Gwei} (curved : getBaseRewardTotal config state = .ok curve)
-    (per : getBaseRewardPerIncrement preset curve = .ok rate)
     (computed : processEpoch config checks state = .ok after) :
     balanceSum after + pendingDepositSum after ≤
       balanceSum state + pendingDepositSum state + preset.epochIssuance total.toNat +
-        preset.reserveIssuance
-          (reserveEffectiveSum config.PQ_FORK_EPOCH state (getPreviousEpoch state))
-          rate.toNat := by
+        preset.reserveIssuanceAt config state := by
   obtain ⟨rewarded, reserved, head, reservedOk, tail⟩ := processEpoch_cut .reserveRewards computed
   -- From Altair, the rewards of the three flags raise the supply by at most the issuance.
   have raised := supply_le_of_head altair within increment perIncrement active weighed kept head
   -- The reserve rewards credit at most the reserve issuance, and keep the queue.
   --
-  -- Before PQ they credit nothing, and the reserve issuance only loosens the bound.
-  obtain ⟨-, queue, scaled⟩ := reserveRewards_balanceSum_le_of_head altair within active
-    (signed_of_weighed altair weighed kept) curved per head (action_cases.mp reservedOk)
-  have credits := le_add_reserveIssuance scaled
+  -- Before PQ they credit nothing, and the reserve issuance is zero.
+  obtain ⟨-, queue, credits⟩ := reserveRewards_balanceSum_le_of_head altair within active
+    (signed_of_weighed altair weighed kept) increment perIncrement head (action_cases.mp reservedOk)
   have pending := pendingDepositSum_eq_of_pendingDeposits queue
   -- The pending deposits move amounts from the queue to the balances, or drop them.
   --
