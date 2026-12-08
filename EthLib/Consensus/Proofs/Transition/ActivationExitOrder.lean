@@ -117,28 +117,22 @@ private def Reached (epoch : Epoch) (v : Validator) : Prop :=
 private def Activated (config : Config) (s : BeaconState preset fork) : Prop :=
   ∀ v ∈ s.validators.data, Reached (getCurrentEpoch s) v ∨ Unq config fork v
 
-/-- A validator with an assigned activation was eligible by an epoch.
+/-- A validator with an assigned activation was eligible by an epoch, at every fork. -/
+private def Elig (bound : Epoch) (v : Validator) : Prop :=
+  v.activationEpoch ≠ FAR_FUTURE_EPOCH → v.activationEligibilityEpoch ≤ bound
 
-From PQ its eligibility may instead come with its activation already scheduled.
-
-Then an unassigned eligibility comes only with an activation that the epoch has reached. -/
-private def Elig (f : Base.Fork) (bound epoch : Epoch) (v : Validator) : Prop :=
-  (v.activationEpoch ≠ FAR_FUTURE_EPOCH → v.activationEligibilityEpoch ≤ bound) ∨
-    (.pq ≤ f ∧ PqScheduled preset v ∧
-      (v.activationEligibilityEpoch = FAR_FUTURE_EPOCH → v.activationEpoch ≤ epoch))
-
-/-- Every validator with an assigned activation was eligible by the finalized epoch, up to PQ. -/
+/-- Every validator with an assigned activation was eligible by the finalized epoch. -/
 private def Eligible (s : BeaconState preset fork) : Prop :=
   ∀ v ∈ s.validators.data,
-    Elig (preset := preset) fork s.finalizedCheckpoint.epoch (getCurrentEpoch s) v
+    Elig s.finalizedCheckpoint.epoch v
 
 /-- From PQ, the current epoch has reached the PQ fork epoch. -/
 private def ForkReached (config : Config) (s : BeaconState preset fork) : Prop :=
   .pq ≤ fork → config.PQ_FORK_EPOCH ≤ getCurrentEpoch s
 
 /-- A write of one validator keeps its eligibility below the bound, if it was below it. -/
-private abbrev EligibleStep (bound epoch : Epoch) (old v : Validator) : Prop :=
-  Elig (preset := preset) fork bound epoch old → Elig (preset := preset) fork bound epoch v
+private abbrev EligibleStep (bound : Epoch) (old v : Validator) : Prop :=
+  Elig bound old → Elig bound v
 
 /-- A step after which the properties hold.
 
@@ -167,28 +161,13 @@ private theorem keepW {P : Validator → Prop} {f : Base.Fork} {old v : Validato
 private theorem noUnq {f : Base.Fork} {v : Validator} (early : f < .pq) : ¬ Unq config f v :=
   fun ⟨pq, _⟩ => absurd pq (Nat.not_le_of_lt early)
 
-/-- An epoch that a checked increment returns is after the epoch. -/
-private theorem lt_of_next {e next : Epoch}
-    (ok : liftAccessor (liftArith (addChecked e 1)) = (.ok next : Except TransitionError Epoch)) :
-    e < next := by
-  have lifted := liftAccessor_ok.mp ok
-  simp only [liftArith, mapError_ok_iff] at lifted
-  have sum := (Uint64.addChecked_ok_iff.mp lifted).2
-  rw [UInt64.lt_iff_toNat_lt, sum, UInt64.toNat_one]
-  omega
-
-private theorem eligibleStep_queue {bound epoch : Epoch} {old : Validator} (next : Epoch)
-    (queued : old.activationEligibilityEpoch = FAR_FUTURE_EPOCH) (later : epoch < next) :
-    EligibleStep (preset := preset) (fork := fork) bound epoch old
-      { old with activationEligibilityEpoch := next } := by
-  rintro (held | ⟨pq, -, reached⟩)
-  · refine .inl fun assigned => ?_
-    have below := held assigned
-    rw [queued] at below
-    exact UInt64.le_trans (far_max next) below
-  · -- A scheduled activation with no eligibility is reached, so the new eligibility follows it.
-    have le := reached queued
-    exact .inr ⟨pq, .inl (UInt64.lt_of_le_of_lt le later), fun _ => le⟩
+private theorem eligibleStep_queue {bound : Epoch} {old : Validator} (next : Epoch)
+    (queued : old.activationEligibilityEpoch = FAR_FUTURE_EPOCH) :
+    EligibleStep bound old { old with activationEligibilityEpoch := next } := by
+  intro held assigned
+  have below := held assigned
+  rw [queued] at below
+  exact UInt64.le_trans (far_max next) below
 
 private theorem addValidator_keeps {pubkey : BLSPubkey} {withdrawalCredentials : Bytes32}
     {amount : Gwei}
@@ -238,10 +217,7 @@ private theorem of_data_le {g : Fork} {t : BeaconState preset g}
     fun _ h v member => (h v (same ▸ member)).imp id (unq_mono forkLe),
     fun h v member => (h v (same ▸ member)).imp id (unq_mono forkLe), finalized,
     fun r pq => UInt64.le_trans (r (reach pq)) epoch,
-    fun _ h v member => (h v (same ▸ member)).imp
-      (fun held assigned => UInt64.le_trans (held assigned) finalized)
-      (fun ⟨pq, scheduled, reached⟩ => ⟨Nat.le_trans pq forkLe, scheduled,
-        fun far => UInt64.le_trans (reached far) epoch⟩),
+    fun _ h v member assigned => UInt64.le_trans (h v (same ▸ member) assigned) finalized,
     fun h v member => ⟨(h v (same ▸ member)).1,
       fun unslashed assigned => ((h v (same ▸ member)).2 unslashed assigned).imp id
         (unq_mono forkLe)⟩,
@@ -271,8 +247,7 @@ private theorem setValidatorAt {i : Nat} {old v : Validator}
     (keeps : Ord config fork old → Ord config fork v)
     (delays : Delayed config old ∨ Unq config fork old → Delayed config v ∨ Unq config fork v)
     (gaps : Gap preset old ∨ Unq config fork old → Gap preset v ∨ Unq config fork v)
-    (eligibles : EligibleStep (preset := preset) (fork := fork) state.finalizedCheckpoint.epoch
-      (getCurrentEpoch state) old v)
+    (eligibles : EligibleStep state.finalizedCheckpoint.epoch old v)
     (uppers : Upper config fork old → Upper config fork v := by exact id)
     (reaches : Gap preset old ∨ Unq config fork old →
       Reached (getCurrentEpoch state) old ∨ Unq config fork old →
@@ -304,8 +279,7 @@ private theorem setValidator {i : ValidatorIndex} {old v : Validator}
     (keeps : Ord config fork old → Ord config fork v)
     (delays : Delayed config old ∨ Unq config fork old → Delayed config v ∨ Unq config fork v)
     (gaps : Gap preset old ∨ Unq config fork old → Gap preset v ∨ Unq config fork v)
-    (eligibles : EligibleStep (preset := preset) (fork := fork) state.finalizedCheckpoint.epoch
-      (getCurrentEpoch state) old v)
+    (eligibles : EligibleStep state.finalizedCheckpoint.epoch old v)
     (uppers : Upper config fork old → Upper config fork v := by exact id)
     (reaches : Gap preset old ∨ Unq config fork old →
       Reached (getCurrentEpoch state) old ∨ Unq config fork old →
@@ -320,8 +294,7 @@ private theorem setValidatorAt_epochs {i : Nat} {old v : Validator}
     (set : state.setValidatorAt i v = .ok after)
     (epochs : v.activationEpoch = old.activationEpoch ∧ v.exitEpoch = old.exitEpoch ∧
       v.withdrawableEpoch = old.withdrawableEpoch ∧ v.slashed = old.slashed)
-    (eligibles : EligibleStep (preset := preset) (fork := fork) state.finalizedCheckpoint.epoch
-      (getCurrentEpoch state) old v) :
+    (eligibles : EligibleStep state.finalizedCheckpoint.epoch old v) :
     Kept config state after := by
   obtain ⟨a, e, w, s⟩ := epochs
   apply setValidatorAt found set _ _ _ eligibles _ (fun _ h => ?_) <;>
@@ -339,7 +312,7 @@ private theorem setValidatorAt_same {i : Nat} {old v : Validator}
   obtain ⟨a, e, w, s, l⟩ := epochs
   apply setValidatorAt_epochs found set ⟨a, e, w, s⟩
   intro held
-  simp only [Elig, PqScheduled, a, l] at held ⊢
+  simp only [Elig, a, l] at held ⊢
   exact held
 
 private theorem setValidator_same {i : ValidatorIndex} {old v : Validator}
@@ -360,7 +333,7 @@ private theorem ofNew {t : BeaconState preset fork} {N : Validator → Prop}
     (del : ExitDelay config state → ∀ w, N w → Delayed config w ∨ Unq config fork w)
     (gap : ExitGap config state → ∀ w, N w → Gap preset w ∨ Unq config fork w)
     (elig : ForkReached config state → Eligible state → ∀ w, N w →
-      Elig (preset := preset) fork state.finalizedCheckpoint.epoch (getCurrentEpoch state) w)
+      Elig state.finalizedCheckpoint.epoch w)
     (up : ExitUpper config state → ∀ w, N w → Upper config fork w)
     (reach : ExitGap config state → Activated config state → ∀ w, N w →
       Reached (getCurrentEpoch state) w ∨ Unq config fork w) :
@@ -377,8 +350,8 @@ private theorem ofNew {t : BeaconState preset fork} {N : Validator → Prop}
   · exact del h x new
   · exact h x member
   · exact gap h x new
-  · rw [finalized, epochEq]; exact h x member
-  · rw [finalized, epochEq]; exact elig r h x new
+  · rw [finalized]; exact h x member
+  · rw [finalized]; exact elig r h x new
   · exact h x member
   · exact up h x new
   · rw [epochEq]; exact h x member
@@ -392,7 +365,7 @@ private theorem ofMembers {t : BeaconState preset fork} {w : Validator}
     (del : ExitDelay config state → Delayed config w ∨ Unq config fork w)
     (gap : ExitGap config state → Gap preset w ∨ Unq config fork w)
     (elig : ForkReached config state → Eligible state →
-      Elig (preset := preset) fork state.finalizedCheckpoint.epoch (getCurrentEpoch state) w)
+      Elig state.finalizedCheckpoint.epoch w)
     (up : ExitUpper config state → Upper config fork w)
     (reach : ExitGap config state → Activated config state →
       Reached (getCurrentEpoch state) w ∨ Unq config fork w) :
@@ -426,8 +399,8 @@ private theorem append {v : Validator}
   · exact .inl fun assigned => absurd pending assigned
   · exact h w member
   · exact .inl fun assigned => absurd pending assigned
-  · rw [finalized, epochEq]; exact h w member
-  · exact .inl fun assigned => absurd unassigned assigned
+  · rw [finalized]; exact h w member
+  · exact fun assigned => absurd unassigned assigned
   · exact h w member
   · exact ⟨fun _ => unwithdrawable, fun _ assigned => absurd pending assigned⟩
   · rw [epochEq]; exact h w member
@@ -769,8 +742,8 @@ private theorem activateAtGenesis {index : Nat} (early : fork < .pq)
     change 0 + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ _
     omega
   · exact fun w => .inl (w.resolve_right none)
-  · exact fun _ => .inl fun _ => by change (0 : UInt64) ≤ _; exact UInt64.zero_le
-  · exact fun w => .inl (w.resolve_right fun ⟨pq, _⟩ => absurd pq (Nat.not_le_of_lt early))
+  · exact fun _ _ => by change (0 : UInt64) ≤ _; exact UInt64.zero_le
+  · exact id
   · exact fun ⟨one, two⟩ => ⟨one, fun u a => .inl ((two u a).resolve_right none)⟩
   · exact fun ⟨one, two⟩ => ⟨one, fun u a => .inl ((two u a).resolve_right none)⟩
   · exact fun _ _ => .inl fun _ => by change (0 : UInt64) ≤ _; exact UInt64.zero_le
@@ -790,16 +763,15 @@ private theorem updateRegistryEntry {index : Nat}
       obtain ⟨_, _, rfl⟩ := queuedOk
       exact ⟨rfl, rfl, rfl, rfl⟩
     · cases queuedOk; exact ⟨rfl, rfl, rfl, rfl⟩
-  have eligibles : EligibleStep (preset := preset) (fork := fork)
-      state.finalizedCheckpoint.epoch (getCurrentEpoch state) v queued := by
+  have eligibles : EligibleStep state.finalizedCheckpoint.epoch v queued := by
     unfold queueForActivation at queuedOk
     split at queuedOk
     · rename_i queue
       simp only [bind_ok_iff, pure, Except.pure] at queuedOk
-      obtain ⟨_, next, queuedOk⟩ := queuedOk
+      obtain ⟨_, _, queuedOk⟩ := queuedOk
       cases queuedOk
       simp only [isEligibleForActivationQueue, Bool.and_eq_true, beq_iff_eq] at queue
-      exact eligibleStep_queue _ queue.1 (lt_of_next next)
+      exact eligibleStep_queue _ queue.1
     · cases queuedOk; exact fun held => held
   have first := setValidatorAt_epochs (config := config) found markedOk epochs eligibles
   split at ok
@@ -822,10 +794,10 @@ private theorem updateRegistryEntryElectra {epoch : Epoch} {index : Nat}
   split at ok
   · rename_i queue
     simp only [bind_ok_iff] at ok
-    obtain ⟨_, next, set⟩ := ok
+    obtain ⟨_, _, set⟩ := ok
     simp only [isEligibleForActivationQueue, Bool.and_eq_true, beq_iff_eq] at queue
     exact setValidatorAt_epochs found (liftAccessor_ok.mp set) ⟨rfl, rfl, rfl, rfl⟩
-      (eligibleStep_queue _ queue.1 (lt_of_next next))
+      (eligibleStep_queue _ queue.1)
   split at ok
   · rename_i active
     simp only [bind_ok_iff, liftAccessor_ok] at ok
@@ -846,7 +818,7 @@ private theorem updateRegistryEntryElectra {epoch : Epoch} {index : Nat}
     refine setValidatorAt found (liftAccessor_ok.mp ok) (fun w => .inl ?_)
       (fun w => .inl (w.resolve_right none))
       (fun w => .inl fun assigned => absurd (gap_far (w.resolve_right none) far) assigned)
-      (fun _ => .inl fun _ => ?_)
+      (fun _ _ => ?_)
       (fun ⟨one, two⟩ => ⟨one, fun u a => .inl ((two u a).resolve_right none)⟩)
       (fun g _ => .inl fun assigned => absurd (gap_far (g.resolve_right none) far) assigned)
     · change epoch ≤ v.exitEpoch
@@ -881,7 +853,7 @@ private theorem foldActivateValidator (early : fork < .pq) :
         exact far_max _))
       (fun w => .inl (w.resolve_right none))
       (fun w => .inl fun assigned => absurd (gap_far (w.resolve_right none) farOld) assigned)
-      (fun _ => .inl fun _ => by subst equal; exact low)
+      (fun _ _ => by subst equal; exact low)
       (fun ⟨one, two⟩ => ⟨one, fun u a => .inl ((two u a).resolve_right none)⟩)
       (fun g _ => .inl fun assigned => absurd (gap_far (g.resolve_right none) farOld) assigned)
     refine kept.trans (foldActivateValidator early restUnique (fun other member => ?_) tail)
@@ -919,7 +891,7 @@ private theorem moveToAttestingSet {index : ValidatorIndex} {amount : Gwei} {epo
     obtain ⟨exitFar, eligible⟩ := entrant v found unassigned
     refine first.trans (setValidator (old := v) found set (fun _ => .inl ?_)
       (fun _ => .inl fun assigned => absurd exitFar assigned)
-      (fun _ => .inl fun assigned => absurd exitFar assigned) (fun _ => .inl fun _ => eligible)
+      (fun _ => .inl fun assigned => absurd exitFar assigned) (fun _ _ => eligible)
       (fun held => ⟨held.1, fun _ assigned => absurd exitFar assigned⟩)
       (fun _ _ => .inl fun assigned => absurd exitFar assigned))
     rw [exitFar]
@@ -1176,7 +1148,7 @@ private theorem exitUnseatedEntrants (pq : .pq ≤ fork)
         { v with exitEpoch := getCurrentEpoch state, withdrawableEpoch := w } :=
       ⟨pq, .inl chosen.2.2⟩
     refine setValidatorAt found set (fun _ => .inr unq) (fun _ => .inr unq)
-      (fun _ => .inr unq) (fun _ => .inl fun assigned => absurd chosen.2.2 assigned) ?_
+      (fun _ => .inr unq) (fun _ assigned => absurd chosen.2.2 assigned) ?_
       (fun _ _ => .inr unq)
     refine fun _ => ⟨fun far => ?_, fun _ _ => .inr unq⟩
     -- An exit at the largest epoch leaves no room for a delay, so the withdrawable is it too.
@@ -1275,7 +1247,7 @@ private theorem applyPendingDepositPq {deposit : PendingDeposit} (pq : .pq ≤ f
         deposit.withdrawalCredentials deposit.amount with
         exitEpoch := getCurrentEpoch state, withdrawableEpoch := w } := ⟨pq, .inl rfl⟩
     refine appended.trans (setValidator readNew set (fun _ => .inr unq) (fun _ => .inr unq)
-      (fun _ => .inr unq) (fun _ => .inl fun assigned => absurd rfl assigned) ?_
+      (fun _ => .inr unq) (fun _ assigned => absurd rfl assigned) ?_
       (fun _ _ => .inr unq))
     refine fun _ => ⟨fun far => ?_, fun _ _ => .inr unq⟩
     -- An exit at the largest epoch leaves no room for a delay, so the withdrawable is it too.
@@ -1309,7 +1281,7 @@ private theorem queuePreActivation {electra : .pectra ≤ fork} {index : Validat
   obtain ⟨_, rfl⟩ := setBalance_ok set₁
   exact (of_data (state := state)).trans <|
     (setValidator (config := config) (old := v) (by exact found) set₂ id id id
-      (fun _ => .inl fun assigned => absurd (waiting v found) assigned)).trans of_data
+      (fun _ assigned => absurd (waiting v found) assigned)).trans of_data
 
 /-- Putting a validator back into the queue leaves the activation epoch of each validator. -/
 private theorem queuePreActivation_activation {electra : .pectra ≤ fork}
@@ -1367,8 +1339,8 @@ private theorem upgradePqOne {epoch finalized : Epoch} {registered : Bool} {v w 
     (config.UpgradeDelayFits → Delayed config v ∨ Unq config .hegota v →
       Delayed config w ∨ Unq config .pq w) ∧
     (Gap preset v ∨ Unq config .hegota v → Gap preset w ∨ Unq config .pq w) ∧
-    (Elig (preset := preset) .hegota finalized epoch v →
-      Elig (preset := preset) .pq finalized epoch w) ∧
+    (Elig finalized v →
+      Elig finalized w) ∧
     (Upper config .hegota v → Upper config .pq w) ∧
     (Reached epoch v ∨ Unq config .hegota v → Reached epoch w ∨ Unq config .pq w) := by
   have early : Fork.hegota < .pq := by decide
@@ -1381,14 +1353,14 @@ private theorem upgradePqOne {epoch finalized : Epoch} {registered : Bool} {v w 
       (config.UpgradeDelayFits → Delayed config v ∨ Unq config .hegota v →
         Delayed config w ∨ Unq config .pq w) ∧
       (Gap preset v ∨ Unq config .hegota v → Gap preset w ∨ Unq config .pq w) ∧
-      (Elig (preset := preset) .hegota finalized epoch v →
-        Elig (preset := preset) .pq finalized epoch w) ∧
+      (Elig finalized v →
+        Elig finalized w) ∧
       (Upper config .hegota v → Upper config .pq w) ∧
       (Reached epoch v ∨ Unq config .hegota v → Reached epoch w ∨ Unq config .pq w) := by
     subst kept
     exact ⟨fun h => .inl (h.resolve_right off), fun _ h => .inl (h.resolve_right off),
       fun h => .inl (h.resolve_right off),
-      fun h => .inl (h.resolve_right fun ⟨p, _⟩ => absurd p (by decide)),
+      id,
       fun ⟨a, b⟩ => ⟨a, fun u e => .inl ((b u e).resolve_right off)⟩,
       fun h => .inl (h.resolve_right off)⟩
   cases registered
@@ -1401,7 +1373,7 @@ private theorem upgradePqOne {epoch finalized : Epoch} {registered : Bool} {v w 
       have minNat : (min v.activationEpoch epoch).toNat =
           min v.activationEpoch.toNat epoch.toNat := UInt64.toNat_min _ _
       refine ⟨fun h => .inl ?_, fun _ h => .inl (h.resolve_right off), fun h => .inl ?_,
-        fun _ => .inl fun _ => eligible,
+        fun _ _ => eligible,
         fun ⟨a, b⟩ => ⟨a, fun u e => .inl ((b u e).resolve_right off)⟩,
         fun _ => .inl fun _ => ?_⟩
       · have old := UInt64.le_iff_toNat_le.mp (h.resolve_right off)
@@ -1438,7 +1410,7 @@ private theorem upgradePqOne {epoch finalized : Epoch} {registered : Bool} {v w 
     have unq {u : Validator} (exit : u.exitEpoch = min v.exitEpoch epoch) :
         Unq config .pq u := ⟨pq, .inr (exit.trans (lowered.trans due))⟩
     refine ⟨fun _ => .inr (unq rfl), fun _ _ => .inr (unq rfl), fun _ => .inr (unq rfl),
-      fun h => .inl (h.resolve_right fun ⟨p, _⟩ => absurd p (by decide)),
+      id,
       fun ⟨first, _⟩ => ⟨fun exited => ?_, fun _ _ => .inr (unq rfl)⟩,
       fun _ => .inr (unq rfl)⟩
     have exitedNat := congrArg UInt64.toNat exited
@@ -1464,7 +1436,7 @@ private theorem upgradePqOne {epoch finalized : Epoch} {registered : Bool} {v w 
     have off {u : Validator} : ¬ Unq config .hegota u := noUnq early
     refine ⟨fun h => .inl (h.resolve_right off), fun fits h => .inl fun assigned => ?_,
       fun h => .inl (h.resolve_right off),
-      fun h => .inl (h.resolve_right fun ⟨p, _⟩ => absurd p (by decide)),
+      id,
       fun ⟨first, second⟩ => ⟨fun exited => ?_, fun unslashed assigned => ?_⟩,
       fun h => .inl (h.resolve_right off)⟩
     · have old := (h.resolve_right off) assigned
@@ -1518,7 +1490,7 @@ private theorem upgradePq {pre : BeaconState preset .hegota} {post : BeaconState
   · exact (upgradePqOne (preset := preset) due one).2.1
       (fits (by decide) (Nat.le_refl _)) (h v old)
   · exact (upgradePqOne (preset := preset) due one).2.2.1 (h v old)
-  · rw [frame.finalized, epochEq]; exact (upgradePqOne (preset := preset) due one).2.2.2.1 (h v old)
+  · rw [frame.finalized]; exact (upgradePqOne (preset := preset) due one).2.2.2.1 (h v old)
   · exact (upgradePqOne (preset := preset) due one).2.2.2.2.1 (h v old)
   · rw [epochEq]; exact (upgradePqOne (preset := preset) due one).2.2.2.2.2 (h v old)
 
@@ -1947,19 +1919,15 @@ theorem Run.exit_activated {first last : ForkedBeaconState preset}
 
 /-- From genesis, a validator with an assigned activation was eligible by the finalized epoch.
 
-From PQ, its eligibility may instead come with its activation already scheduled. -/
+This holds at every fork. -/
 theorem Run.eligibility_le_finalized {first last : ForkedBeaconState preset}
     (run : Run config checks first last)
     (genesis : Genesis (config := config) (checks := checks) first) :
     ∀ (i : Nat) (v : Validator), last.state.validators.data[i]? = some v →
       v.activationEpoch ≠ FAR_FUTURE_EPOCH →
-        v.activationEligibilityEpoch ≤ last.state.finalizedCheckpoint.epoch ∨
-          (.pq ≤ last.fork ∧ PqScheduled preset v) := by
-  intro i v found assigned
-  rcases (run.activationExitDelay genesis).2.2.2.1 v (Array.mem_of_getElem? found) with
-    eligible | ⟨pq, scheduled, _⟩
-  · exact .inl (eligible assigned)
-  · exact .inr ⟨pq, scheduled⟩
+        v.activationEligibilityEpoch ≤ last.state.finalizedCheckpoint.epoch := by
+  intro i v found
+  exact (run.activationExitDelay genesis).2.2.2.1 v (Array.mem_of_getElem? found)
 
 /-- Before PQ, each assigned exit reached from genesis waits the withdrawal delay.
 
