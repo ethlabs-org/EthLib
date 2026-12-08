@@ -297,7 +297,7 @@ theorem processPayloadAttestation_eq {config : Config} {checks : SignatureChecks
     after = state := by
   unfold processPayloadAttestation at computed
   split at computed
-  · simp [throw, throwThe, MonadExceptOf.throw] at computed
+  · simp [throw, throwThe, MonadExceptOf.throw, MonadExcept.throw, bind, Except.bind] at computed
   simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
   obtain ⟨_, _, _, _, _, _, _, _, _, _, same⟩ := computed
   exact same.symm

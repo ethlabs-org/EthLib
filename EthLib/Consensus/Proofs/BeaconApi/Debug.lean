@@ -449,12 +449,12 @@ theorem ptcCounts_le (root : Root)
     have availableYes := List.countP_le_length (p := (· == some true)) (l := available.toList)
     simp only [Array.length_toList] at voted availableYes
     refine ⟨?_, ?_, ?_⟩
-    · exact Nat.le_trans UInt64.toNat_ofNat_le (voted.trans timelySized)
+    · exact Nat.le_trans UInt64.toNat_ofNat_le (Nat.le_trans voted timelySized)
     · rw [UInt64.le_iff_toNat_le]
       simp only [UInt64.toNat_ofNat']
       rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
       exact yes
-    · exact Nat.le_trans UInt64.toNat_ofNat_le (availableYes.trans availableSized)
+    · exact Nat.le_trans UInt64.toNat_ofNat_le (Nat.le_trans availableYes availableSized)
   · simp [ptcCounts, gloas]
 
 /-- Before Gloas the three counts are zero. -/

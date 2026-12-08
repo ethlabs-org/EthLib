@@ -93,7 +93,7 @@ theorem parentRequestsRoot_of_before {parentBid : ExecutionPayloadBid preset for
       else .error (.preForkParentPqRegistrations requests.pqCount) := by
   by_cases none : requests.pqCount = 0 <;>
     simp [parentRequestsRoot, heze, before, none, ensure, bind, Except.bind,
-      Nat.not_le_of_lt early]
+      show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt early]
 
 /-- The requests for any other full parent take their own root. -/
 theorem parentRequestsRoot_of_not_before {parentBid : ExecutionPayloadBid preset fork}
@@ -101,7 +101,8 @@ theorem parentRequestsRoot_of_not_before {parentBid : ExecutionPayloadBid preset
     (late : ¬(.hegota ≤ fork ∧ computeEpochAtSlot preset parentBid.slot < config.HEZE_FORK_EPOCH)) :
     parentRequestsRoot config parentBid gloas requests =
       liftSsz (Serialization.Ssz.SszType.hashTreeRoot requests) := by
-  simp only [parentRequestsRoot, late, Nat.not_le_of_lt early, ↓reduceIte, ↓reduceDIte]
+  simp only [parentRequestsRoot, late, show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt early,
+    ↓reduceIte, ↓reduceDIte]
 
 /-- A full parent settles the payment of its builder, then runs each list of its requests in order.
 

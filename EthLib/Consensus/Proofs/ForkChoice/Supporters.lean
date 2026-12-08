@@ -26,7 +26,7 @@ variable {preset : Preset} {fork : Fork}
 /-- An index that names a validator active and not slashed is in the unslashed active list. -/
 theorem mem_unslashedActiveBalances_of_found {state : BeaconState preset fork} {v : ValidatorIndex}
     {validator : Validator} (found : state.validators.data[v.toNat]? = some validator)
-    (active : isActiveValidator validator (getCurrentEpoch state) = true)
+    (active : isActiveValidatorAtFork fork validator (getCurrentEpoch state) = true)
     (slashed : validator.slashed = false) :
     v ∈ (unslashedActiveBalances state).map (·.1) := by
   simp only [List.mem_map, unslashedActiveBalances, List.mem_filterMap,
@@ -42,7 +42,8 @@ theorem mem_unslashedActiveBalances_iff {state : BeaconState preset fork}
     (within : state.RegistryWithinLimit) {v : ValidatorIndex} :
     v ∈ (unslashedActiveBalances state).map (·.1) ↔
       ∃ validator, state.validators.data[v.toNat]? = some validator ∧
-        isActiveValidator validator (getCurrentEpoch state) = true ∧ validator.slashed = false := by
+        isActiveValidatorAtFork fork validator (getCurrentEpoch state) = true ∧
+          validator.slashed = false := by
   refine ⟨fun member => ?_, fun ⟨validator, found, active, slashed⟩ =>
     mem_unslashedActiveBalances_of_found found active slashed⟩
   simp only [List.mem_map, unslashedActiveBalances, List.mem_filterMap,
@@ -95,11 +96,12 @@ theorem stake_supportersOf_eq_sum {node : ForkChoiceNode} {state : BeaconState p
   -- The positions are distinct.
   have distinct : (entries.map (·.1)).Nodup := by
     have sorted := validatorPositions_sorted within
-      fun validator => isActiveValidator validator (getCurrentEpoch state) && !validator.slashed
+      fun validator =>
+        isActiveValidatorAtFork fork validator (getCurrentEpoch state) && !validator.slashed
     have same : entries.map (·.1) = state.validators.data.toList.zipIdx.filterMap
         fun (validator, index) =>
-          if isActiveValidator validator (getCurrentEpoch state) && !validator.slashed then
-            some index.toUInt64
+          if isActiveValidatorAtFork fork validator (getCurrentEpoch state) && !validator.slashed
+          then some index.toUInt64
           else none := by
       simp only [entries, unslashedActiveBalances, List.map_filterMap]
       congr 1

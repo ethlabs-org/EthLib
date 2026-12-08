@@ -165,7 +165,7 @@ theorem action_of_lt_startsAt {config : Config} {checks : SignatureChecks} {stag
   cases stage <;> simp only [startsAt] at early off
   all_goals first
     | exact absurd early (Nat.not_lt_zero _)
-    | simp only [action, off, ↓reduceDIte, pure, Except.pure]
+    | simp only [action, off, false_and, ↓reduceDIte, pure, Except.pure]
 
 /-- Remove accessor lifting and resolve each stage's fork guard. -/
 theorem action_cases {config : Config} {checks : SignatureChecks} {stage : EpochStage}
