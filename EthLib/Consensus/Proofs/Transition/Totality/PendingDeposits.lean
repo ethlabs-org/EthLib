@@ -318,23 +318,35 @@ theorem processPendingDeposits_depositBalanceToConsume_le {config : Config}
   rw [carriedEq]
   split <;> omega
 
-/-- A pass over the pending consolidations changes only the balances. -/
+/-- The fields of a state that the pending consolidations keep, beside the registry. -/
+private def ConsolidationFields (state after : BeaconState preset fork) : Prop :=
+  after.previousEpochParticipation = state.previousEpochParticipation ∧
+    after.currentEpochParticipation = state.currentEpochParticipation ∧
+    after.inactivityScores = state.inactivityScores ∧
+    after.pendingDeposits = state.pendingDeposits ∧
+    after.depositBalanceToConsume = state.depositBalanceToConsume ∧
+    after.historicalSummaries = state.historicalSummaries ∧
+    after.slashings = state.slashings ∧ after.historicalRoots = state.historicalRoots
+
+private theorem ConsolidationFields.trans {state middle after : BeaconState preset fork}
+    (one : ConsolidationFields state middle) (two : ConsolidationFields middle after) :
+    ConsolidationFields state after :=
+  ⟨two.1.trans one.1, two.2.1.trans one.2.1, two.2.2.1.trans one.2.2.1,
+    two.2.2.2.1.trans one.2.2.2.1, two.2.2.2.2.1.trans one.2.2.2.2.1,
+    two.2.2.2.2.2.1.trans one.2.2.2.2.2.1, two.2.2.2.2.2.2.1.trans one.2.2.2.2.2.2.1,
+    two.2.2.2.2.2.2.2.trans one.2.2.2.2.2.2.2⟩
+
+/-- A pass over the pending consolidations changes only the balances, and from PQ the effective
+balances of its targets. -/
 private theorem passPendingConsolidations_fields {nextEpoch : Epoch} :
     ∀ {consolidations : List PendingConsolidation} {state : BeaconState preset fork}
       {result : BeaconState preset fork × Nat},
       passPendingConsolidations nextEpoch state consolidations = .ok result →
-      result.1.validators = state.validators ∧
-        result.1.previousEpochParticipation = state.previousEpochParticipation ∧
-        result.1.currentEpochParticipation = state.currentEpochParticipation ∧
-        result.1.inactivityScores = state.inactivityScores ∧
-        result.1.pendingDeposits = state.pendingDeposits ∧
-        result.1.depositBalanceToConsume = state.depositBalanceToConsume ∧
-        result.1.historicalSummaries = state.historicalSummaries ∧
-        result.1.slashings = state.slashings ∧ result.1.historicalRoots = state.historicalRoots
+      ConsolidationFields state result.1
   | [], _, _, computed => by
     simp only [passPendingConsolidations, pure, Except.pure, Except.ok.injEq] at computed
     subst computed
-    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   | consolidation :: rest, state, result, computed => by
     unfold passPendingConsolidations at computed
     simp only [bind, Except.bind, pure, Except.pure] at computed
@@ -348,7 +360,7 @@ private theorem passPendingConsolidations_fields {nextEpoch : Epoch} :
       exact (passPendingConsolidations_fields (consolidations := rest) recur :)
     split at computed
     · cases computed
-      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     split at computed
     · cases computed
     split at computed
@@ -357,20 +369,44 @@ private theorem passPendingConsolidations_fields {nextEpoch : Epoch} :
     split at computed
     · cases computed
     rename_i raised raisedOk
+    have moved : ConsolidationFields state raised := by
+      obtain ⟨_, lowerSet⟩ := decreaseBalance_ok (liftAccessor_ok.mp loweredOk)
+      obtain ⟨_, rfl⟩ := setBalance_ok lowerSet
+      obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp (liftAccessor_ok.mp raisedOk)
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    -- From PQ the frozen raise of the target writes only its validator.
     split at computed
-    · cases computed
-    rename_i recur
-    cases computed
-    obtain ⟨_, lowerSet⟩ := decreaseBalance_ok (liftAccessor_ok.mp loweredOk)
-    obtain ⟨_, rfl⟩ := setBalance_ok lowerSet
-    obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp (liftAccessor_ok.mp raisedOk)
-    exact (passPendingConsolidations_fields (consolidations := rest) recur :)
+    · rename_i pq
+      split at computed
+      · cases computed
+      rename_i stepped steppedOk
+      split at computed
+      · cases computed
+      rename_i recur
+      cases computed
+      have raise : ConsolidationFields raised stepped := by
+        rcases increaseFrozenEffectiveBalance_cases (liftAccessor_ok.mp steppedOk) with
+          rfl | ⟨_, _, _, set⟩
+        · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+        · obtain ⟨_, rfl⟩ := setValidator_ok set
+          exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      have rest := passPendingConsolidations_fields recur
+      exact moved.trans (raise.trans rest)
+    · split at computed
+      · cases computed
+      rename_i recur
+      cases computed
+      have rest := passPendingConsolidations_fields recur
+      exact moved.trans rest
 
-/-- The pending consolidations change only the balances and their own queue. -/
+/-- The pending consolidations change only the balances and their own queue.
+
+Before PQ they keep the registry. From PQ they may raise the effective balance of a target without
+a seat (spec 42111688b), so the registry is kept as `PassRegistry` states. -/
 theorem processPendingConsolidations_fields {electra : .pectra ≤ fork}
     {state after : BeaconState preset fork}
     (computed : processPendingConsolidations state electra = .ok after) :
-    after.validators = state.validators ∧
+    PassRegistry (state.pendingConsolidations electra).data.toList state after ∧
       after.previousEpochParticipation = state.previousEpochParticipation ∧
       after.currentEpochParticipation = state.currentEpochParticipation ∧
       after.inactivityScores = state.inactivityScores ∧
@@ -378,6 +414,7 @@ theorem processPendingConsolidations_fields {electra : .pectra ≤ fork}
       after.depositBalanceToConsume = state.depositBalanceToConsume ∧
       after.historicalSummaries = state.historicalSummaries ∧
       after.slashings = state.slashings ∧ after.historicalRoots = state.historicalRoots := by
+  refine ⟨(processPendingConsolidations_kept computed).1, ?_⟩
   simp only [processPendingConsolidations, bind, Except.bind, pure, Except.pure] at computed
   split at computed
   · cases computed
@@ -991,9 +1028,11 @@ theorem processPendingBalances_total_of_beforePq (config : Config) (checks : Sig
         rw [consolidations]
         intro consolidation member
         have := inside electra consolidation member
-        omega) (by rw [epoch]; exact fits)
-    obtain ⟨validators, previous, current, scores, pending, churn, -⟩ :=
+        omega) (by rw [epoch]; exact fits) (fun pq => absurd pq (Nat.not_le_of_lt beforePq))
+    obtain ⟨registry, previous, current, scores, pending, churn, -⟩ :=
       processPendingConsolidations_fields afterOk
+    -- Before PQ the pass keeps the registry.
+    have validators := registry.1 beforePq
     have summedAfter := (processPendingConsolidations_kept afterOk).2
     refine ⟨after, by simp only [processPendingDepositsAtFork_of_before _ _ _ _ beforePq,
       depositedOk, afterOk, bind, Except.bind], ?_,
