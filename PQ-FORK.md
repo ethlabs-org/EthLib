@@ -655,11 +655,14 @@ The replacement above stays required and open, owned by Pari's b306.
 A successful block keeps the lifecycle from the parent result through the remaining operations (`EffectiveFall.lean:1121–1129`), so the assigned exit stays 6 and the lifecycle conjunct fails.
 The exited index has activation `FAR`, so it cannot be slashed in that block, and its shortened withdrawable epoch also breaks `Later.withdrawable`.
 The parent control does not supply a successful header, bid and rest of block: a whole-block `processBlock = .ok` witness is still open.
-On unit 2, `block_balances` takes `fork < .pq` as a temporary cut, threaded through `Steady`, `Kept`, `credited_join` and `BranchLedger`'s `Run.withdrawableKept_of_same_epoch` and `Run.balanceCorrections_of_same_epoch`.
-Its readers differ:
-- `effectiveFall_le` stays all-fork: it reads the parent ledger, the post-parent lifecycle and `exitsOrdered`, not the narrowed theorems.
-- `quorumDrift_le_quorumReserve` reads numerical projections; it keeps an all-fork route once its reward bounds are proved.
-- `effectiveRise_le`, `RegistryKept.kept_block` and `Run.registryKept` consume withdrawability, corrections and the lifecycle; they take the temporary guard until the exception-aware form lands.
+On unit 2 (Pari `06c5e4e75`), these take `fork < .pq` as temporary cuts:
+- `block_balances`, refuted at PQ as above.
+- `Run.withdrawableKept_of_same_epoch`: the same reserve exit shortens a withdrawable epoch within one epoch.
+- `Run.balanceCorrections_of_same_epoch` and `processOperations_floor`: the witness does not refute them; their proofs read `Reads`, which ties rewards to the active-only total instead of the PQ curve.
+
+Their readers:
+- `effectiveRise_le`, `Run.registryKept` and `quorumDrift_le_quorumReserve` take the temporary guard and lose PQ coverage until the end state lands.
+- `effectiveFall_le` takes no guard. It reaches `processOperations_floor` through `block_floor`, so `processOperations_floor` is proved at every fork first, with the reward read tied to the PQ curve.
 
 The required end state is an all-fork `block_balances` with these parts:
 - activity through `forkActiveKept_of_marks` and `forkActiveKept_processBlock`;
