@@ -48,6 +48,14 @@ open Base
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
+/-- Before PQ the pointwise order of activation and exit has no exception. -/
+private theorem activationExitOrder_of_lt_pq {f : Fork} {s : BeaconState preset f}
+    (early : f < .pq)
+    (ordered : ∀ v ∈ s.validators.data,
+      v.activationEpoch ≤ v.exitEpoch ∨ (.pq ≤ f ∧ PqUnqueuedExit config v)) :
+    ActivationExitOrder s := fun v member =>
+  (ordered v member).resolve_right fun escaped => absurd escaped.1 (Nat.not_le_of_lt early)
+
 /-- At genesis, each validator's effective balance is at most the cap of its credentials. -/
 theorem Genesis.effectiveBalance_capped {g : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) :
@@ -4440,11 +4448,10 @@ private theorem CapStepR.applyPendingDepositPq {f : Fork} {s t : BeaconState pre
     by_cases candidate : PqDeposits.refillCandidate config.PQ_FORK_EPOCH credited v = true
     swap
     · simp only [Bool.not_eq_true] at candidate
-      simp only [candidate, Bool.not_false, Bool.false_eq_true, ↓reduceIte,
-        Except.ok.injEq] at rest
+      simp only [candidate, Bool.false_eq_true, ↓reduceIte, Except.ok.injEq] at rest
       subst rest
       exact CapStepR.refl _
-    simp only [candidate, Bool.not_true] at rest
+    simp only [candidate] at rest
     -- A refill candidate has no exit.
     have far : v.exitEpoch = FAR_FUTURE_EPOCH := by
       unfold PqDeposits.refillCandidate at candidate
@@ -4545,7 +4552,7 @@ private theorem CapStep.pendingAtFork {f : Fork} {s t : BeaconState preset f}
       (f < .pq → BalancesMatch s → ScheduledFree s → ScheduledFree t) := by
   by_cases pq : .pq ≤ f
   · unfold processPendingDepositsAtFork at ok
-    rw [dif_pos pq] at ok
+    simp only [pq, ↓reduceDIte] at ok
     refine ⟨processPendingDeposits_of (CapStepR config) CapStepR.refl
       (fun one two => one.trans two) (fun admitted => CapStepR.applyPendingDepositPq admitted)
       (fun a _ _ => CapStepR.data rfl) ok, ?_, ?_, ?_, ?_⟩
@@ -5787,7 +5794,8 @@ private theorem CapStep.run_of {g s t : ForkedBeaconState preset}
       | block engine signed due ok =>
         obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
         exact (CapStepR.block caps.compounding blockRun.processedOk).2.2.1 early
-          ((shared.append pre).activationExitOrder genesis) valid.exitsOrdered assigned
+          (activationExitOrder_of_lt_pq (Nat.lt_trans early (by decide))
+            ((shared.append pre).activationExitOrder genesis)) valid.exitsOrdered assigned
           finiteBefore capped
           valid.balancesMatch
           (validatorKeys_prefix_and_distinct_of_genesis_chainSteps initialized
@@ -5850,7 +5858,8 @@ private theorem run_scheduled_walk {g x : ForkedBeaconState preset}
       | block engine signed due ok =>
         obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
         exact (CapStepR.block caps.compounding blockRun.processedOk).2.2.2.2
-          before (pre.activationExitOrder genesis) valid.exitsOrdered (assigned True partials)
+          before (activationExitOrder_of_lt_pq (Nat.lt_trans before (by decide))
+            (pre.activationExitOrder genesis)) valid.exitsOrdered (assigned True partials)
           capped valid.balancesMatch
           (by obtain ⟨_, _, _, _, initialized⟩ := genesis
               exact (validatorKeys_prefix_and_distinct_of_genesis_chainSteps initialized
@@ -6011,7 +6020,9 @@ private theorem preKeyCharge_epoch {f : Fork} {s t : BeaconState preset f}
     have finiteA : getCurrentEpoch a < FAR_FUTURE_EPOCH := by
       simpa only [getCurrentEpoch, slot] using finite
     have scheduleStep := epoch_schedule_step edge first
-    refine ⟨scheduleStep.1, edge.slot_eq.trans slot, edge.activationExitOrder activationOrder,
+    refine ⟨scheduleStep.1, edge.slot_eq.trans slot,
+      activationExitOrder_of_lt_pq (config := config) (Nat.lt_trans early (by decide))
+        (edge.activationExitOrder fun v member => .inl (activationOrder v member)),
       ?_, scheduleStep.2 valid checkpoint, ?_⟩
     · by_cases justification : k = .justification
       · subst k
@@ -6251,7 +6262,9 @@ theorem preKeyCharge_run {g x u : ForkedBeaconState preset}
             exact targets
           have epoch := preKeyCharge_epoch previous.1 earlyA caps.activation aligned
             (minimum_cap caps) cacheValid
-            (by simpa only [ActivationExitOrder, validators] using ordered) cacheTargets
+            (by simpa only [ActivationExitOrder, validators] using
+              activationExitOrder_of_lt_pq (Nat.lt_trans earlyA (by decide)) ordered)
+            cacheTargets
             (held.transfer (congrArg (·.data) validators) (fun i v amount found pending read low =>
               ⟨amount, by rw [balances]; exact read, low⟩))
             (by simpa only [getCurrentEpoch, slot] using finiteA) candidate
