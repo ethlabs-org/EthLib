@@ -208,7 +208,9 @@ def epochProposers (state : BeaconState preset fork) (epoch : Epoch) :
     -- Before Fulu: the current epoch only, else code 400, EthLib's choice.
     unless epoch = current do throw (invalidEpoch epoch)
     -- The proposers drawn for the current epoch; a failure gives code 500.
-    let proposers ← (getBeaconProposerIndices state epoch).mapError fun _ =>
+    --
+    -- Before Fulu the draw reads no PQ fork epoch, so `FAR_FUTURE_EPOCH` stands for it.
+    let proposers ← (getBeaconProposerIndices FAR_FUTURE_EPOCH state epoch).mapError fun _ =>
       internalError "no proposers"
     return proposers.toList
 

@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.PayloadTimeliness
+public import EthLib.Consensus.Reserve
 
 /-!
 # `Consensus.Proposers`
@@ -18,6 +19,8 @@ The draw walks the candidates in shuffled order, each with a chance that grows w
 From Gloas the draw is a balance-weighted selection of one candidate, on the same random bytes.
 
 From Gloas a slashed validator is not a candidate.
+
+From PQ a registered validator of the reserve is also a candidate.
 
 A 64-bit overflow, or a slot with no candidate, is an error.
 
@@ -75,10 +78,41 @@ def proposerCandidates (state : BeaconState preset fork) (active : Array Validat
       | none => true
   else active
 
-/-- The proposers of the slots of an epoch. -/
-def getBeaconProposerIndices (state : BeaconState preset fork) (epoch : Epoch) :
+/-- From PQ: the candidates to propose in an epoch, in registry order, with `PQ_FORK_EPOCH`.
+
+A candidate is unslashed, and active or a registered validator of the reserve.
+
+This is the candidate list of PQ `get_beacon_proposer_indices` at spec [664da33b8] and [904f6fdda].
+
+An index of `2^64` or more is an error.
+
+[664da33b8]: https://github.com/ethlabs-org/consensus-specs/blob/664da33b8f4a954519628f110edc2b7aeb1ffb28/specs/_features/pq/beacon-chain.md#modified-get_beacon_proposer_indices
+[904f6fdda]: https://github.com/ethlabs-org/consensus-specs/blob/904f6fddaca4cc42827d7486c43f2fd28b0ff933/specs/_features/pq/beacon-chain.md#modified-get_beacon_proposer_indices
+-/
+def pqProposerCandidates (pqForkEpoch : Epoch) (state : BeaconState preset fork)
+    (pq : .pq ≤ fork) (epoch : Epoch) : Except AccessorError (Array ValidatorIndex) := do
+  -- The indices that a validator PQ registration names.
+  let registered := (state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.foldl
+    (fun (indices : Std.TreeSet Nat) r => indices.insert r.validatorIndex.toNat) {}
+  let candidates := state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
+    -- An unslashed validator, active at the epoch, or in the reserve with a registered key.
+    if !validator.slashed && (isActiveValidatorAtFork fork validator epoch ||
+        (isReserveValidator pqForkEpoch validator epoch && registered.contains index))
+    then some index else none
+  return (← liftArith (candidates.mapM ofNatChecked)).toArray
+
+/-- The proposers of the slots of an epoch, with `PQ_FORK_EPOCH` for the PQ candidates.
+
+From PQ the candidates also include the registered validators of the reserve. -/
+def getBeaconProposerIndices (pqForkEpoch : Epoch) (state : BeaconState preset fork)
+    (epoch : Epoch) :
     Except AccessorError (Vector ValidatorIndex preset.SLOTS_PER_EPOCH.toNat) := do
-  -- The candidates among the active validators of the epoch, and its seed for proposers.
+  -- From PQ the candidates are the active and the registered reserve validators, unslashed.
+  if pq : .pq ≤ fork then
+    let candidates ← pqProposerCandidates pqForkEpoch state pq epoch
+    let seed ← getSeed state epoch DOMAIN_BEACON_PROPOSER
+    return ← computeProposerIndices state epoch seed candidates
+  -- Before PQ, the candidates among the active validators of the epoch, and its seed.
   let active ← getActiveValidatorIndicesChecked state epoch
   let seed ← getSeed state epoch DOMAIN_BEACON_PROPOSER
   computeProposerIndices state epoch seed (proposerCandidates state active.toArray)
@@ -86,7 +120,8 @@ def getBeaconProposerIndices (state : BeaconState preset fork) (epoch : Epoch) :
 /-- From Fulu: the proposers of the current epoch and of each epoch of the seed lookahead.
 
 An epoch past `2^64 - 1` is an error. -/
-def initializeProposerLookahead (state : BeaconState preset fork) : Except AccessorError
+def initializeProposerLookahead (pqForkEpoch : Epoch) (state : BeaconState preset fork) :
+    Except AccessorError
     (Vector ValidatorIndex
       ((preset.MIN_SEED_LOOKAHEAD.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat)) := do
   -- The proposers of epochs `e` to `e + MIN_SEED_LOOKAHEAD` in turn, for the epoch `e`.
@@ -94,21 +129,22 @@ def initializeProposerLookahead (state : BeaconState preset fork) : Except Acces
   -- EIP-7917 specifies that lookahead.
   let epochs ← (Vector.range (preset.MIN_SEED_LOOKAHEAD.toNat + 1)).mapM fun offset => do
     let epoch ← liftArith (addChecked (getCurrentEpoch state) offset.toUInt64)
-    getBeaconProposerIndices state epoch
+    getBeaconProposerIndices pqForkEpoch state epoch
   return epochs.flatten
 
 /-- The state with its lookahead of proposers moved by one epoch, as [EIP-7917] specifies.
 
 [EIP-7917]: https://eips.ethereum.org/EIPS/eip-7917#specification
 -/
-def processProposerLookahead (state : BeaconState preset fork) (fulu : .fusaka ≤ fork) :
+def processProposerLookahead (pqForkEpoch : Epoch) (state : BeaconState preset fork)
+    (fulu : .fusaka ≤ fork) :
     Except AccessorError (BeaconState preset fork) := do
   let lookahead := state.proposerLookahead fulu
   let perEpoch := preset.SLOTS_PER_EPOCH.toNat
   -- The proposers of epoch `e + MIN_SEED_LOOKAHEAD + 1`, for the current epoch `e`.
   let epoch ← liftArith do
     addChecked (← addChecked (getCurrentEpoch state) preset.MIN_SEED_LOOKAHEAD) 1
-  let last ← getBeaconProposerIndices state epoch
+  let last ← getBeaconProposerIndices pqForkEpoch state epoch
   -- The lookahead drops its first `SLOTS_PER_EPOCH` entries, and those proposers join its end.
   let moved := Vector.ofFn fun (position : Fin _) =>
     if kept : position.val + perEpoch < lookahead.size then lookahead[position.val + perEpoch]

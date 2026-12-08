@@ -155,7 +155,7 @@ def processEpochAltair (config : Config) (checks : SignatureChecks)
   let state ← if before : fork < .pq then processSyncCommitteeUpdates state ⟨altair, before⟩
     else pure state
   -- From Fulu, the lookahead of proposers moves on, as EIP-7917 specifies.
-  let state ← (if fulu : .fusaka ≤ fork then liftAccessor (processProposerLookahead state fulu)
+  let state ← (if fulu : .fusaka ≤ fork then liftAccessor (processProposerLookahead config.PQ_FORK_EPOCH state fulu)
     else pure state)
   -- From Gloas, the window of payload committees moves on, as EIP-7732 specifies.
   let state ← if gloas : .glamsterdam ≤ fork then liftAccessor (processPtcWindow state gloas)

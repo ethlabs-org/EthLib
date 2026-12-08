@@ -336,7 +336,7 @@ def upgradeToFulu (config : Config) (pre : BeaconState preset .pectra) :
   -- The fields carry over.
   let post := carryFields config .fusaka pre (by decide) (by decide)
   -- The proposers of the current epoch and of the lookahead are computed on the new state.
-  let lookahead ← liftAccessor (initializeProposerLookahead post)
+  let lookahead ← liftAccessor (initializeProposerLookahead config.PQ_FORK_EPOCH post)
   return { post with proposerLookahead := fun _ => lookahead }
 
 /-- Whether a queue of deposits holds one for a key with a valid signature. -/

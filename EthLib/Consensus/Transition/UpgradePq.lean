@@ -61,7 +61,13 @@ def computeValidators (maxActive : UInt64) (withdrawabilityDelay : Epoch)
 
 The proposers of the upgrade epoch and of the lookahead are drawn again on the upgraded state.
 
-So each of them signs, and the upgrade fails when no registered validator is active. -/
+They are drawn as at every later epoch, from the active and the registered reserve validators.
+
+So each of them is registered, and the upgrade fails when no validator is registered.
+
+Spec [4eacf6f86] draws the upgrade lookahead this way.
+
+[4eacf6f86]: https://github.com/ethlabs-org/consensus-specs/blob/4eacf6f863610553dc99d37e8dec863883ba6d7a/specs/_features/pq/fork.md -/
 def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
     Except TransitionError (BeaconState preset .pq) := do
   let validators ← computeValidators config.MAX_ACTIVE_VALIDATORS
@@ -127,7 +133,7 @@ def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
     builderPqRegistrations := fun _ => pre.builderPqRegistrations (by decide)
     validatorPreregistrations := fun _ => ⟨#[]⟩ }
   -- The proposers of the upgrade epoch and of the lookahead, with the seeds of the Heze state.
-  let lookahead ← liftAccessor (initializeProposerLookahead post)
+  let lookahead ← liftAccessor (initializeProposerLookahead config.PQ_FORK_EPOCH post)
   return { post with proposerLookahead := fun _ => lookahead }
 
 end EthLib.Consensus

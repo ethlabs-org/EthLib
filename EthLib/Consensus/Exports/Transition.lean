@@ -247,7 +247,7 @@ def runEpochStep {preset : Preset} {fork : Fork} (config : Config) (handler : St
     else rejectArgument none s!"no epoch step pending_consolidations at {fork.name}"
   | "proposer_lookahead" =>
     if fulu : .fusaka ≤ fork then
-      toResult none (liftAccessor (processProposerLookahead state fulu))
+      toResult none (liftAccessor (processProposerLookahead config.PQ_FORK_EPOCH state fulu))
     else rejectArgument none s!"no epoch step proposer_lookahead at {fork.name}"
   | handler => rejectArgument none s!"no epoch step {handler}"
 
