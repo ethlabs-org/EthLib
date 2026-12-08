@@ -486,6 +486,129 @@ theorem reserveRewards_balanceSum_le_of_head {config : Config} {checks : Signatu
   · subst edge
     exact ⟨rfl, rfl, Nat.le_add_right _ _⟩
 
+/-! ## The reserve that leaves the curve
+
+The reserve rewards pay the reserve of the previous epoch at the rate of the curve, which reads the
+active set and the reserve of the current epoch.
+
+A validator of the previous reserve is still on the curve when it is active or in the reserve now.
+
+The rest leaves the reserve at the current epoch without joining the active set: its exit epoch is
+the current epoch. A validator is in the reserve only before its exit epoch, so it leaves once for
+each exit epoch it reaches. -/
+
+/-- The effective balances of the validators in the reserve at the previous epoch that are neither
+in the reserve nor active at the current epoch: the reserve that leaves the curve. -/
+def reserveDepartingSum (pqForkEpoch : Epoch) (state : BeaconState preset fork) : Nat :=
+  ((state.validators.data.toList.filter fun validator =>
+    isReserveValidator pqForkEpoch validator (getPreviousEpoch state) &&
+      !isReserveValidator pqForkEpoch validator (getCurrentEpoch state) &&
+      !isActiveValidatorAtFork fork validator (getCurrentEpoch state)).map
+    (·.effectiveBalance.toNat)).sum
+
+/-- A filter whose members pass one of three others sums to at most their three sums. -/
+private theorem sum_filter_le_three {α : Type} (f : α → Nat) (p q r t : α → Bool)
+    (cover : ∀ a, p a = true → q a = true ∨ r a = true ∨ t a = true) :
+    ∀ l : List α, ((l.filter p).map f).sum ≤
+      ((l.filter q).map f).sum + ((l.filter r).map f).sum + ((l.filter t).map f).sum
+  | [] => by simp
+  | a :: rest => by
+    have ih := sum_filter_le_three f p q r t cover rest
+    by_cases first : p a = true
+    · rcases cover a first with hit | hit | hit <;>
+        by_cases q a = true <;> by_cases r a = true <;> by_cases t a = true <;>
+        simp_all <;> omega
+    · simp only [List.filter_cons, first, Bool.false_eq_true, ↓reduceIte]
+      by_cases q a = true <;> by_cases r a = true <;> by_cases t a = true <;>
+        simp_all <;> omega
+
+/-- The reserve of the previous epoch is at most the active set and the reserve of the current
+epoch, plus the reserve that leaves the curve. -/
+theorem reserveEffectiveSum_previous_le (pqForkEpoch : Epoch) :
+    reserveEffectiveSum pqForkEpoch state (getPreviousEpoch state) ≤
+      activeEffectiveSum state (getCurrentEpoch state) +
+        reserveEffectiveSum pqForkEpoch state (getCurrentEpoch state) +
+        reserveDepartingSum pqForkEpoch state := by
+  unfold reserveEffectiveSum activeEffectiveSum reserveDepartingSum
+  refine sum_filter_le_three _ _ _ _ _ (fun validator held => ?_) _
+  by_cases active : isActiveValidatorAtFork fork validator (getCurrentEpoch state) = true
+  · exact .inl active
+  by_cases reserve : isReserveValidator pqForkEpoch validator (getCurrentEpoch state) = true
+  · exact .inr (.inl reserve)
+  · right; right
+    simp_all
+
+/-- From PQ, the curve is at least the active set and the reserve of the current epoch. -/
+theorem le_getBaseRewardTotal_sums {config : Config} (pq : .pq ≤ fork)
+    (within : state.RegistryWithinLimit) (summed : effectiveBalanceSum state < 2 ^ 64)
+    {curve : Gwei} (curved : getBaseRewardTotal config state = .ok curve) :
+    activeEffectiveSum state (getCurrentEpoch state) +
+      reserveEffectiveSum config.PQ_FORK_EPOCH state (getCurrentEpoch state) ≤ curve.toNat := by
+  obtain ⟨active, activeOk, -, -⟩ := getTotalActiveBalance_exists_ok within summed
+  have activeValue := getTotalActiveBalance_toNat within activeOk
+  obtain ⟨reserve, reserveOk, reserveValue⟩ :=
+    getTotalReserveBalance_eq within config.PQ_FORK_EPOCH summed
+  unfold getBaseRewardTotal at curved
+  simp only [activeOk, pq, ↓reduceIte, reserveOk, bind, Except.bind, liftArith,
+    Except.mapError] at curved
+  split at curved
+  · cases curved
+  · rename_i sum summedOk
+    cases curved
+    obtain ⟨-, value⟩ := addChecked_ok_iff.mp summedOk
+    rw [value, activeValue, reserveValue]
+    omega
+
+/-- The reserve issuance grows with the reserve it pays. -/
+theorem reserveIssuance_mono {low high rate : Nat} (le : low ≤ high) :
+    preset.reserveIssuance low rate ≤ preset.reserveIssuance high rate := by
+  unfold Preset.reserveIssuance
+  exact Nat.div_le_div_right (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _
+    (Nat.div_le_div_right le)))
+
+/-- The reserve issuance of a state pays at most the curve and the reserve that leaves it.
+
+In a steady state no reserve leaves the curve, and the reserve rewards pay at most the curve at its
+own rate. An exit wave adds the stake that leaves, once, at the rate of the curve that remains. -/
+theorem reserveIssuanceAt_le_departing {config : Config} (within : state.RegistryWithinLimit)
+    (summed : effectiveBalanceSum state < 2 ^ 64) {curve rate : Gwei}
+    (curved : getBaseRewardTotal config state = .ok curve)
+    (per : getBaseRewardPerIncrement preset curve = .ok rate) :
+    preset.reserveIssuanceAt config state ≤ preset.reserveIssuance
+      (curve.toNat + reserveDepartingSum config.PQ_FORK_EPOCH state) rate.toNat := by
+  by_cases before : fork < .pq
+  · rw [reserveIssuanceAt_of_lt_pq before]
+    exact Nat.zero_le _
+  have pq : .pq ≤ fork := Nat.le_of_not_lt before
+  rw [reserveIssuanceAt_eq pq curved per]
+  refine reserveIssuance_mono ?_
+  have split := reserveEffectiveSum_previous_le (state := state) config.PQ_FORK_EPOCH
+  have curveLe := le_getBaseRewardTotal_sums pq within summed curved
+  omega
+
+/-- From PQ, a validator that leaves the curve at an epoch leaves at its exit epoch.
+
+It is in the reserve at the epoch before, and neither in the reserve nor active at the epoch. -/
+theorem exitEpoch_eq_of_departing (pq : .pq ≤ fork) {pqForkEpoch previous current : Epoch}
+    {validator : Validator} (next : previous.toNat + 1 = current.toNat)
+    (before : isReserveValidator pqForkEpoch validator previous = true)
+    (left : isReserveValidator pqForkEpoch validator current = false)
+    (inactive : isActiveValidatorAtFork fork validator current = false) :
+    validator.exitEpoch = current := by
+  apply UInt64.toNat_inj.mp
+  simp only [isActiveValidatorAtFork, pq, ↓reduceIte, isActiveValidator, Bool.and_eq_false_iff,
+    Bool.not_eq_false', Bool.and_eq_true, decide_eq_true_eq, decide_eq_false_iff_not] at inactive
+  unfold isReserveValidator hasSeatValidator at before left
+  simp only [UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le] at *
+  have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  have bounded := validator.activationEpoch.toNat_lt
+  have farIff : validator.activationEpoch = FAR_FUTURE_EPOCH ↔
+      validator.activationEpoch.toNat = 2 ^ 64 - 1 := by
+    rw [← far]
+    exact ⟨congrArg _, UInt64.toNat_inj.mp⟩
+  split at before <;> split at left <;> simp_all [bne_iff_ne] <;>
+    (try have same := congrArg UInt64.toNat before.2.2.2) <;> omega
+
 /-! ## Totality -/
 
 /-- A bound on the reserve credit of one validator: the base reward bound times the weights of the
