@@ -338,12 +338,13 @@ private theorem Execution.mem_window_of_target {anchor : Store preset fork}
         headState ∧
       getCommitteeCountPerSlot headState (computeEpochAtSlot preset attestation.data.slot) =
         getCommitteeCountPerSlot targetState (computeEpochAtSlot preset attestation.data.slot) := by
-    rcases inReach with near | atOrAfter
-    · exact reached.committeesKept_of_voteOrigin anchorSlot minLookahead maxLookahead (by omega)
-        rootFound headDescends origin rfl voteDescends
-        (by rw [voteEpoch]; exact near rootBlock rootFound) targetFound headFound
-        (by rw [voteEpoch]; omega)
-    · -- The state of the target checkpoint runs on to the state of the head.
+    -- When the head block is in the current epoch, the state of the target checkpoint runs on to
+    -- the state of the head.
+    have fromCheckpoint (atOrAfter : first ≤ headBlock.slot) :
+        CommitteesKept (computeEpochAtSlot preset attestation.data.slot) targetState headState ∧
+          getCommitteeCountPerSlot headState (computeEpochAtSlot preset attestation.data.slot) =
+            getCommitteeCountPerSlot targetState
+              (computeEpochAtSlot preset attestation.data.slot) := by
       have startOk : computeStartSlotAtEpoch preset attestation.data.target.epoch = .ok first := by
         rw [targetEpoch]
         exact firstOk
@@ -352,11 +353,47 @@ private theorem Execution.mem_window_of_target {anchor : Store preset fork}
         rw [targetEq]
         exact headTarget
       have run := reached.runKept_of_checkpointState anchorSlot checkpoint headBlockFound startOk
-        (atOrAfter headBlock headBlockFound) targetFound headFound
+        atOrAfter targetFound headFound
       -- The target state is in the epoch of the vote or a later one.
       have targetEpochLe := reached.epoch_le_of_checkpointState targetFound origin.targetEpoch
+      -- From PQ the run reads the vote's epoch, which is that of the head and of the target state.
+      have headAt : getCurrentEpoch headState = computeEpochAtSlot preset attestation.data.slot :=
+        UInt64.le_antisymm (UInt64.le_iff_toNat_le.mpr (by rw [voteEpoch]; exact headCurrent))
+          (UInt64.le_trans (UInt64.le_iff_toNat_le.mpr targetEpochLe) run.later)
       exact run.committees_count (by omega) (le_activityFixedEpoch maxLookahead (by omega))
-        (by rw [voteEpoch]; omega)
+        (by rw [voteEpoch]; omega) fun _ =>
+          ⟨UInt64.le_iff_toNat_le.mpr (by rw [getPreviousEpoch_toNat, headAt]; omega),
+            UInt64.le_iff_toNat_le.mpr targetEpochLe⟩
+    rcases inReach with near | atOrAfter
+    · by_cases late : first ≤ headBlock.slot
+      · exact fromCheckpoint late
+      -- From PQ the head state is in the vote's epoch or the one before it.
+      have headRecent : .pq ≤ fork →
+          getPreviousEpoch headState ≤ computeEpochAtSlot preset attestation.data.slot :=
+        fun _ => UInt64.le_iff_toNat_le.mpr (by rw [getPreviousEpoch_toNat, voteEpoch]; omega)
+      by_cases blockAtVote : computeEpochAtSlot preset attestation.data.slot ≤
+          computeEpochAtSlot preset rootBlock.slot
+      · exact reached.committeesKept_of_voteOrigin anchorSlot minLookahead maxLookahead (by omega)
+          rootFound headDescends origin rfl voteDescends
+          (by rw [voteEpoch]; exact near rootBlock rootFound) targetFound headFound
+          (by rw [voteEpoch]; omega) headRecent fun _ => blockAtVote
+      by_cases pq : .pq ≤ fork
+      · -- Open PQ arm (workbench #2, 7513624923): the target block is in the epoch before the vote,
+        -- and the head block before the start of the vote's epoch.
+        --
+        -- `blockRecent` needs the vote's epoch at most that of the target block.
+        --
+        -- It holds once a reachable state has no activated validator with eligibility
+        -- `FAR_FUTURE_EPOCH` and the activation balance.
+        refine reached.committeesKept_of_voteOrigin anchorSlot minLookahead maxLookahead (by omega)
+          rootFound headDescends origin rfl voteDescends
+          (by rw [voteEpoch]; exact near rootBlock rootFound) targetFound headFound
+          (by rw [voteEpoch]; omega) headRecent fun _ => ?_
+      · exact reached.committeesKept_of_voteOrigin anchorSlot minLookahead maxLookahead (by omega)
+          rootFound headDescends origin rfl voteDescends
+          (by rw [voteEpoch]; exact near rootBlock rootFound) targetFound headFound
+          (by rw [voteEpoch]; omega) headRecent fun before => absurd before pq
+    · exact fromCheckpoint (atOrAfter headBlock headBlockFound)
   obtain ⟨kept, count⟩ := agree
   -- The slot of the vote is in the range that the rule reads.
   have low : first ≤ attestation.data.slot := by
@@ -514,7 +551,7 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
     exact List.mem_toFinset.mpr (mem_of_filterM_ok countedOk member)
   have countedFound : ∀ v ∈ counted, ∃ validator,
       state.validators.data[v.toNat]? = some validator ∧
-      isActiveValidator validator (getCurrentEpoch state) = true := by
+      isActiveValidatorAtFork fork validator (getCurrentEpoch state) = true := by
     intro v member
     apply (mem_iff_of_getActiveValidatorIndicesChecked_ok activeOk).mp
     rw [activeEq]
