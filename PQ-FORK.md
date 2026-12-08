@@ -1468,3 +1468,10 @@ For example, at fork epoch 10 with delay 4, exit 20 and withdrawable 24 become e
 The end state is the no-crossing guard `y.fork < .pq ∨ .pq ≤ x.fork`, or both `life` and `withdrawable` adapted to the bound.
 The stage form is a proof gap, not a falsity: its PQ arm waits on a public `Edge.registryLifecycle_atFork` and a lemma that `applyPendingDepositPq` keeps withdrawable epochs.
 Eight PinDriftBound readers pass a pre-PQ bound already in scope ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7531992439); GPT review aea8).
+
+### Window assignments from a PQ start
+
+`Run.windowAssignments_le_initial_add_new` takes `beforePq : x.fork < .pq` on the start of the run; runs that cross into PQ from an earlier start keep coverage.
+From PQ the right side's `activeCount` counts attesting keys, while the left side counts every active position, including reserve keys.
+For example, a PQ state with two active, non-exiting validators, one named by an attester record and one an unregistered execution-credential reserve, counts 2 on the left of the empty run and 1 + 0 + 0 on the right; this is a constructed state, not a run from genesis.
+An all-fork version that counts active registry positions on the right holds by the same partition, with a different right side ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7533532116); GPT review aea8).
