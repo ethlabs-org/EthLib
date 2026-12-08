@@ -500,6 +500,11 @@ theorem RunBounded.of_processEpoch_of_run {start : RunStart}
     (signers : SignersWithinActive state)
     -- From PQ the run does not yet charge the reserve issuance, so it must be zero there.
     (reserveFree : .pq ≤ fork → preset.reserveIssuanceAt config state = 0)
+    -- From PQ the consolidation cursor plus the charge of an epoch must fit the next ceiling.
+    (consolidationRoom : ∀ pq : .pq ≤ fork,
+      consolidationCursor (Nat.le_trans (by decide) pq) state +
+          epochConsolidationChargeAt preset config budget ≤
+        start.ceilingAt preset budget (elapsed + 1))
     (computed : processEpoch config checks state = .ok after) :
     RunBounded config start budget (elapsed + 1) after := by
   have summedLe := holds.effective_le conditions (Nat.le_of_lt counted)
@@ -510,7 +515,8 @@ theorem RunBounded.of_processEpoch_of_run {start : RunStart}
     (holds.size_le.trans conditions.load.1) (increment_pos conditions.positive)
     conditions.fit.perIncrement (by omega)
     (max_le ((le_max_left _ _).trans conditions.effectiveStart) summedLe)
-    shaped.participationMatches resolved signers reserveFree first conditions.minimum
+    shaped.participationMatches resolved signers reserveFree consolidationRoom first
+    conditions.minimum
     conditions.maximum (by omega) conditions.churnRoom computed
 
 /-- Before Altair, the flags of each pending attestation of the previous epoch are computed.
