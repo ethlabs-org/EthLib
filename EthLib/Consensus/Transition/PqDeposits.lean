@@ -100,11 +100,4 @@ def applyTopUp (config : Config) (state : BeaconState preset fork) (pq : .pq ≤
   let seatBalance ← getSeatEffectiveBalance state index
   return (← replaceSmallestAttestingValidator config state pq index seatBalance).1
 
-namespace PqDeposits
-
-/-- Replacement records the handover in the old signer's eligibility epoch. -/
-def replaced (v : Validator) : Bool := v.activationEpoch < v.activationEligibilityEpoch
-
-end PqDeposits
-
 end EthLib.Consensus

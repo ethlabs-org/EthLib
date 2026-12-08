@@ -50,8 +50,7 @@ def canRequest (config : Config) (state : BeaconState preset fork) (validator : 
     Except TransitionError Bool := do
   -- The validator is active in the current epoch, and its exit epoch is `FAR_FUTURE_EPOCH`.
   let epoch := getCurrentEpoch state
-  let canExit := isActiveValidatorAtFork fork validator epoch || (.pq ≤ fork && PqDeposits.replaced validator)
-  if !canExit || validator.exitEpoch != FAR_FUTURE_EPOCH then
+  if !isActiveValidatorAtFork fork validator epoch || validator.exitEpoch != FAR_FUTURE_EPOCH then
     return false
   -- It has been active for `SHARD_COMMITTEE_PERIOD` epochs at least.
   let eligible ←
