@@ -780,11 +780,7 @@ def RunStart.mainnet (startEpoch : Nat) : RunStart :=
     -- The consolidation churn is at most the budget over `2^16`, about 2,199 ETH an epoch.
     --
     -- At most 8 validators of 32 ETH enter in an epoch, each with a band of 1.25 ETH.
-    consolidationChurn := 2 ^ 41, entrantBands := 8 * (125 * 10 ^ 7),
-    -- The steady reserve issuance at the curve bound of `2^58` Gwei is about 28.99 ETH an epoch.
-    --
-    -- The reserve issuance of the start stake and its start rises is about 439,286 ETH, once.
-    reserveSteady := 29 * 10 ^ 9, reserveStart := 44 * 10 ^ 13 }
+    consolidationChurn := 2 ^ 41, entrantBands := 8 * (125 * 10 ^ 7) }
 
 /-- On mainnet the conditions hold for a supply of 36 million ETH and a budget of `2^57` Gwei.
 
