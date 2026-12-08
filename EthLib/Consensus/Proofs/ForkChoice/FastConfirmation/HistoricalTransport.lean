@@ -222,8 +222,8 @@ private theorem registry_of_checkpointPrefix {config : Config} {checks : Signatu
     transport low finalized (fun i v outside found => by
       obtain ⟨inside, _⟩ := Array.getElem?_eq_some_iff.mp found
       omega)
-  intro epoch position _ active
-  exact active_registry_of_pendingTail tail receiverRun.grows active
+  intro epoch position early active
+  exact active_registry_of_pendingTail tail receiverRun.grows early active
 
 /-- The maximum succeeds when its arithmetic, committee, registry and total reads succeed. -/
 private theorem maximum_exists_of_total {store : Store preset fork} {head : Root}
