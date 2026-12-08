@@ -345,7 +345,7 @@ private theorem funding_withdrawal_request {fork : Fork} {a b : BeaconState pres
   have matchedB := (frame_processWithdrawalRequest ok).balancesMatch matched
   have slot := (frame_processWithdrawalRequest ok).slot
   have support : SupportBack a b := by
-    rcases withdrawalRequest_cases_atFork ok with rfl | ⟨_, _, reserved⟩ |
+    rcases withdrawalRequest_cases ok with rfl | ⟨_, _, _, reserved⟩ |
       ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
     · exact .of_life (.refl _) rfl
     · exact (funding_reserve_exit reserved).1

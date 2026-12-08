@@ -2258,7 +2258,7 @@ theorem coverage_withdrawal_request {fork : Fork} {s t : BeaconState preset fork
     {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) :
     t.balances = s.balances := by
-  rcases withdrawalRequest_cases_atFork ok with rfl | ⟨_, _, reserved⟩ | ⟨_, _, _, exited⟩ |
+  rcases withdrawalRequest_cases ok with rfl | ⟨_, _, _, reserved⟩ | ⟨_, _, _, exited⟩ |
     ⟨_, _, _, _, withdrawn⟩
   · rfl
   · -- From PQ a reserve exit writes only the validator.
