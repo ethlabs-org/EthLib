@@ -802,7 +802,7 @@ theorem epochBalanceReplay_result_before {fork : Fork} (s t : BeaconState preset
   have validators : ready.validators = middle.validators :=
     betweenSame.2.1.trans (paidEdge.validators_eq ⟨nofun, nofun, nofun⟩)
   have balances : ready.balances = middle.balances :=
-    betweenSame.1.trans (paidEdge.balances_eq ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩)
+    betweenSame.1.trans (paidEdge.balances_eq ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩)
   have updatedEdge := EpochStage.action_cases.mp updatedOk
   change processEffectiveBalanceUpdates ready = .ok updated at updatedEdge
   -- The update reads only the registry and the balances, so it runs alike from the replay end.
@@ -2757,13 +2757,13 @@ private theorem coverage_epoch {fork : Fork} {s : BeaconState preset fork}
   case justification =>
     exact balanceChain_carry (fun _ _ ok => EpochStage.Edge.balances_eq (config := config)
       (checks := checks) (stage := .justification) ok
-      ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩) held step
+      ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩) held step
   case inactivity =>
     split at step
     · rename_i altair
       exact balanceChain_carry (fun _ _ ok => EpochStage.Edge.balances_eq (checks := checks)
         (stage := .inactivity) (by simp only [EpochStage.Edge, altair, ↓reduceDIte]; exact ok)
-        ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩) held step
+        ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩) held step
     · cases step; exact held
   case rewards =>
     obtain ⟨added, events, chain⟩ := replayRewards_chain step
@@ -2777,7 +2777,7 @@ private theorem coverage_epoch {fork : Fork} {s : BeaconState preset fork}
       exact balanceChain_carry (fun _ _ ok => EpochStage.Edge.balances_eq (config := config)
         (checks := checks) (stage := .eth1Reset)
         (by simp only [EpochStage.Edge, before, ↓reduceDIte]; exact ok)
-        ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩) held step
+        ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩) held step
     · cases step; exact held
   case pendingDeposits =>
     split at step
