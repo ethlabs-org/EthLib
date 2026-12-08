@@ -467,6 +467,188 @@ theorem kept_processBlock {engine : ExecutionEngine preset fork} {block : Beacon
       obtain ⟨_, rfl⟩ := processSyncAggregate_eq ok
       exact Frame.kept .of_eq) computed
 
+private theorem frame_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubkey}
+    {withdrawalCredentials : Bytes32} {amount : Gwei}
+    (added : addValidatorToRegistry state pubkey withdrawalCredentials amount = .ok after) :
+    Frame state after := by
+  refine Frame.push (addValidatorToRegistry_validators_eq_push added) ?_
+  unfold addValidatorToRegistry at added
+  split at added
+  · simp only [addValidatorToRegistryAltair, liftAccessor_ok, bind_ok_iff, pure, Except.pure,
+      Except.ok.injEq] at added
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := added
+    rfl
+  · split at added
+    · cases added
+      rfl
+    · cases added
+
+/-! ## Epochs -/
+
+private theorem kept_updateRegistryEntryElectra {activationEpoch : Epoch} {index : Nat}
+    (computed : updateRegistryEntryElectra config activationEpoch state index = .ok after) :
+    Kept state after := by
+  simp only [updateRegistryEntryElectra, bind_ok_iff, liftAccessor_ok] at computed
+  obtain ⟨validator, found, computed⟩ := computed
+  split at computed
+  · simp only [bind_ok_iff, liftAccessor_ok] at computed
+    obtain ⟨_, _, set⟩ := computed
+    exact (Frame.setValidatorAt found set rfl).kept
+  split at computed
+  · simp only [bind_ok_iff, liftAccessor_ok] at computed
+    obtain ⟨_, _, exited⟩ := computed
+    exact kept_initiateValidatorExit exited
+  split at computed
+  · rw [liftAccessor_ok] at computed
+    exact (Frame.setValidatorAt found computed rfl).kept
+  · simp only [pure, Except.pure, Except.ok.injEq] at computed
+    exact computed ▸ .refl _
+
+/-- Each epoch stage keeps the invariant. -/
+theorem kept_edge {k : EpochStage} (edge : EpochStage.Edge config checks k state after) :
+    Kept state after := by
+  by_cases pq : .pq ≤ fork
+  · exact .of_pq pq
+  rcases Nat.lt_or_ge fork.ctorIdx Fork.hegota.ctorIdx with before | heze
+  · exact .of_lt_hegota before
+  have beforePq : fork < .pq := Nat.lt_of_not_le pq
+  have electra : .pectra ≤ fork := Nat.le_trans (by decide) heze
+  cases k
+  case registry =>
+    exact processRegistryUpdates_invariant_of_electra electra beforePq (Kept state)
+      (fun _ _ _ _ _ before ok => before.trans (kept_updateRegistryEntryElectra ok))
+      (.refl _) edge
+  case pendingDeposits =>
+    simp only [EpochStage.Edge] at edge
+    split at edge
+    · rw [processPendingDepositsAtFork_of_before _ _ _ _ beforePq] at edge
+      exact Frame.kept <| processPendingDeposits_of Frame Frame.refl (fun one two => one.trans two)
+        (fun applied => by
+          rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+          · exact .refl _
+          · exact .increaseBalance raised
+          · exact frame_addValidatorToRegistry added)
+        (fun _ _ _ => .of_eq) edge
+    · exact absurd electra ‹_›
+  case effectiveBalances =>
+    refine processEffectiveBalanceUpdates_induction (Kept state)
+      (fun _ _ _ before ok => before.trans ?_) (.refl state) edge
+    simp only [updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at ok
+    obtain ⟨_, found, _, _, _, _, set⟩ := ok
+    exact (Frame.setValidatorAt found set rfl).kept
+  case pendingConsolidations =>
+    simp only [EpochStage.Edge] at edge
+    split at edge
+    · simp only [processPendingConsolidations, bind, Except.bind, pure, Except.pure] at edge
+      split at edge
+      · cases edge
+      split at edge
+      · cases edge
+      rename_i passed
+      cases edge
+      exact Frame.kept <| (passPendingConsolidations_of Frame Frame.refl
+        (fun one two => one.trans two) (fun _ => True)
+        (fun _ _ _ lowered raised => (Frame.decreaseBalance lowered).trans
+          (Frame.increaseBalance raised)) (fun _ _ => trivial) passed).2.trans .of_eq
+    · exact absurd electra ‹_›
+  case rewards =>
+    rw [processRewardsAndPenalties_frame edge]
+    exact Frame.kept .of_eq
+  case slashings =>
+    rw [processSlashings_frame edge]
+    exact Frame.kept .of_eq
+  all_goals simp only [EpochStage.Edge] at edge
+  case reserveRewards =>
+    split at edge
+    · exact absurd ‹_› pq
+    · subst edge
+      exact .refl _
+  case justification =>
+    obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok edge
+    · exact .refl _
+    · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+      rw [← rest]
+      exact Frame.kept .of_eq
+  case inactivity =>
+    split at edge
+    · rw [processInactivityUpdates_frame edge]
+      exact Frame.kept .of_eq
+    · subst edge
+      exact .refl _
+  case eth1Reset =>
+    split at edge
+    · rw [processEth1DataReset_frame edge]
+      exact Frame.kept .of_eq
+    · subst edge
+      exact .refl _
+  case payments =>
+    split at edge
+    · rw [processBuilderPendingPayments_eq edge]
+      exact Frame.kept .of_eq
+    · subst edge
+      exact .refl _
+  case slashingsReset =>
+    obtain ⟨_, _, _, _, rfl⟩ := processSlashingsReset_eq edge
+    exact Frame.kept .of_eq
+  case randaoReset =>
+    obtain ⟨_, _, _, _, _, _, rfl⟩ := processRandaoMixesReset_eq edge
+    exact Frame.kept .of_eq
+  case history =>
+    split at edge
+    · unfold processHistoricalSummariesUpdate at edge
+      simp only [bind, Except.bind, pure, Except.pure] at edge
+      repeat' (split at edge <;> try cases edge)
+      all_goals exact Frame.kept .of_eq
+    · unfold processHistoricalRootsUpdate at edge
+      simp only [bind_ok_iff, liftAccessor_ok] at edge
+      obtain ⟨_, _, edge⟩ := edge
+      split at edge
+      · simp only [bind_ok_iff, liftSsz_ok, pure, Except.pure, Except.ok.injEq] at edge
+        obtain ⟨_, _, _, _, rfl⟩ := edge
+        exact Frame.kept .of_eq
+      · cases edge
+        exact .refl _
+  case participation =>
+    split at edge
+    · subst edge
+      exact Frame.kept .of_eq
+    · exact .of_lt_hegota (Nat.lt_of_lt_of_le (Nat.lt_of_not_le ‹_›) (by decide))
+  case syncCommittees =>
+    split at edge
+    · unfold processSyncCommitteeUpdates at edge
+      simp only [bind, Except.bind, pure, Except.pure] at edge
+      repeat' (split at edge <;> try cases edge)
+      all_goals exact Frame.kept .of_eq
+    · subst edge
+      exact .refl _
+  case proposerLookahead =>
+    split at edge
+    · simp only [processProposerLookahead, bind_ok_iff, pure, Except.pure,
+        Except.ok.injEq] at edge
+      obtain ⟨_, _, _, _, rfl⟩ := edge
+      exact Frame.kept .of_eq
+    · subst edge
+      exact .refl _
+  case ptcWindow =>
+    split at edge
+    · simp only [processPtcWindow, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at edge
+      obtain ⟨_, _, _, _, rfl⟩ := edge
+      exact Frame.kept .of_eq
+    · subst edge
+      exact .refl _
+  case preregistrationExpiry =>
+    split at edge
+    · exact absurd ‹_› pq
+    · subst edge
+      exact .refl _
+
+/-- The epoch step keeps the invariant. -/
+theorem kept_processEpoch (computed : processEpoch config checks state = .ok after) :
+    Kept state after := by
+  apply (processEpoch_trace computed).transport Kept Kept.refl (fun a b => a.trans b)
+  intro k _ a b ok
+  exact kept_edge (EpochStage.action_cases.mp ok)
+
 end RegistrationsUnexited
 
 end EthLib.Consensus
