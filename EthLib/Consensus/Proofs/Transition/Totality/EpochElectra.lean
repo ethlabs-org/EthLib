@@ -1081,7 +1081,7 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
         beforePq
       omega)
     (active := active) (weighed := weighed) (keys := fun _ => keys)
-    (syncEnds := fun _ => syncEnds)
+    (syncEnds := fun _ => syncEnds beforePq)
   all_goals assumption
 
 /-- From PQ, the epoch transition succeeds under bounds on the state and a reserve of the cursor.
