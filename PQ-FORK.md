@@ -648,7 +648,8 @@ The replacement must keep the ordinary per-index `Later` and fresh cases at ever
 It must compose across requests; before PQ only the ordinary cases apply.
 `BlockCredits.block_balances` passes `Lives` and `RegistryLifecycle` to `BranchLedger`; `DirectSafety/Includable` uses `Ages` to reason about slashability of assigned active validators.
 Neither caller supplies a global invariant about assigned reserve exits.
-The exact `BlockLedger` build stopped in `Invariants`, `EpochParticipation` and `Totality.SyncCommittee` before elaborating this theorem; no replacement proof or caller build is approved yet.
+On unit 2, Pari's `dff011f0a` keeps `fork < .pq` on this theorem as a temporary cut, so `BlockLedger` builds; its docstring must say the cut is temporary.
+The replacement above stays required and open, owned by Pari's b306.
 
 ### The honest proposer opens a leaf of its registered VRF tree
 
@@ -996,6 +997,9 @@ These follow the executed spec and are unchanged before PQ.
 - `rewardPasses` and `attestationCredit` take the configuration and read `getBaseRewardTotal`, as `processAttestationAltair` does.
 - `mem_keysAt_epoch_of_indexable` concludes `isActiveValidatorAtFork`, because replaced signers are not active at PQ.
 - `activeBalanceTotal` sums over `isActiveAtFork`.
+- `activeBalanceTotal_eq` takes `ForkActiveAt (getCurrentEpoch a) a s` instead of `ActiveKept (activityFixedEpoch a) a s`, at every fork.
+  `ActiveKept` compares plain activity, which a replacement mark leaves unchanged while the fork-aware total drops the replaced validator: at epoch 1, eligibility 0 against 1 with activation 0 and exit `FAR`.
+  A pre-PQ caller derives the new premise from `ActiveKept` (Pari `dff011f0a`).
   At epoch 5 a validator with activation 0, eligibility 5 and exit `FAR` is active by `isActiveAt` but not at PQ.
 - `processRewardsAndPenalties_balance_le_of_inactivityUpdates` reads the base reward at `getBaseRewardTotal config`.
 - [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7510672163).
@@ -1066,7 +1070,7 @@ No separate PQ law bundle or fork-scoped premise remains ([ruling](https://githu
 
 ### Sync committee readers at PQ
 
-The PQ state has no sync committees, so these readers take `fork < .pq`: `isAssignedToSyncCommittee`, `Exports.altairOf`, `syncRewardSeats`, `syncCommitteeRewards`, `LightClientError.specifiedFork` and `lightClientGindices_eq_of_glamsterdam_le`.
+The PQ state has no sync committees, so these readers take `fork < .pq`: `processSyncAggregate_kept` and `ledger_processSyncAggregate` (their `processSyncAggregate` call needs it by type), `isAssignedToSyncCommittee`, `Exports.altairOf`, `syncRewardSeats`, `syncCommitteeRewards`, `LightClientError.specifiedFork` and `lightClientGindices_eq_of_glamsterdam_le`.
 No PQ object exists for them to describe.
 The same holds for the draw and payload-committee readers that compare two states only when both are on the same side of PQ: `getActiveValidatorIndices_eq_of_eq`, `SyncDrawEnds.of_eq`, `ProposersDrawEnd.of_eq`, `ProposersDrawable.of_eq`, the `of_atCap` forms, `EpochDraws.proposers` and the PTC readers at `cfa0f2cb7`.
 These narrowings have an independent Claude review and a [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7510672163).
