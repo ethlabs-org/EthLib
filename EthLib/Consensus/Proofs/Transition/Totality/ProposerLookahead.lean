@@ -88,7 +88,7 @@ theorem ProposersDrawEnd.of_atCap {state : BeaconState preset fork} {epoch : Epo
     (fits : DrawFits preset fork)
     (capped : ∀ validator ∈ state.validators.data,
       validator.effectiveBalance.toNat ≤ drawCap preset fork)
-    (full : ∃ validator ∈ state.validators.data, isActiveValidator validator epoch ∧
+    (full : ∃ validator ∈ state.validators.data, isActiveValidatorAtFork fork validator epoch ∧
       (.glamsterdam ≤ fork → validator.slashed = false) ∧
       validator.effectiveBalance.toNat = drawCap preset fork)
     (few : state.validators.data.size ≤ 2 ^ 40) :
@@ -180,17 +180,18 @@ private theorem proposerCandidates_eq_of_eq {fork' : Fork}
 
 /-- The draws of the proposers still end on a state with the same validators and mixes.
 
-The two forks must be on the same side of Electra, and on the same side of Gloas. -/
+The two forks must be on the same side of Electra, of Gloas and of PQ. -/
 theorem ProposersDrawEnd.of_eq {fork' : Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'} {epoch : Epoch}
     (validators : other.validators.data = state.validators.data)
     (mixes : other.randaoMixes.elements = state.randaoMixes.elements)
     (electra : .pectra ≤ fork' ↔ .pectra ≤ fork)
-    (gloas : .glamsterdam ≤ fork' ↔ .glamsterdam ≤ fork)
+    (gloas : .glamsterdam ≤ fork' ↔ .glamsterdam ≤ fork) (pq : .pq ≤ fork' ↔ .pq ≤ fork)
     (ends : ProposersDrawEnd state epoch) : ProposersDrawEnd other epoch := by
   intro seed seedOk slot inEpoch
   rw [getSeed_eq_of_eq mixes] at seedOk
-  rw [getActiveValidatorIndices_eq_of_eq validators, proposerCandidates_eq_of_eq validators gloas,
+  rw [getActiveValidatorIndices_eq_of_eq validators pq,
+    proposerCandidates_eq_of_eq validators gloas,
     computeSlotProposer_eq_of_eq validators electra gloas]
   exact ends seed seedOk slot inEpoch
 
@@ -207,15 +208,15 @@ structure ProposersDrawable (state : BeaconState preset fork) (epoch : Epoch) : 
 
 /-- The proposers of an epoch stay drawable on a state with the same validators and mixes.
 
-The two forks must be on the same side of Electra, and on the same side of Gloas. -/
+The two forks must be on the same side of Electra, of Gloas and of PQ. -/
 theorem ProposersDrawable.of_eq {fork' : Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'} {epoch : Epoch}
     (validators : other.validators.data = state.validators.data)
     (mixes : other.randaoMixes.elements = state.randaoMixes.elements)
     (electra : .pectra ≤ fork' ↔ .pectra ≤ fork)
-    (gloas : .glamsterdam ≤ fork' ↔ .glamsterdam ≤ fork)
+    (gloas : .glamsterdam ≤ fork' ↔ .glamsterdam ≤ fork) (pq : .pq ≤ fork' ↔ .pq ≤ fork)
     (drawable : ProposersDrawable state epoch) : ProposersDrawable other epoch :=
-  ⟨validators ▸ drawable.few, drawable.ends.of_eq validators mixes electra gloas⟩
+  ⟨validators ▸ drawable.few, drawable.ends.of_eq validators mixes electra gloas pq⟩
 
 /-- The proposers of an epoch are drawn under bounds, when the draws of the epoch end.
 

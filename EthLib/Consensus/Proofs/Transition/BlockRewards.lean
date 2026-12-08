@@ -154,12 +154,12 @@ theorem syncParticipantReward_mul_lt {reward : Gwei}
   simp only [UInt64.size] at wide
   omega
 
-/-- The sync aggregate step, from Altair, at each balance.
+/-- The sync aggregate step, from Altair and before PQ, at each balance.
 
 No addition overflows. -/
 theorem processSyncAggregate_balance {config : Config} {checks : SignatureChecks}
-    {altair : .altair ≤ fork} {aggregate : SyncAggregate preset}
-    (computed : processSyncAggregate config checks state altair aggregate = .ok after) :
+    {during : .altair ≤ fork ∧ fork < .pq} {aggregate : SyncAggregate preset}
+    (computed : processSyncAggregate config checks state during aggregate = .ok after) :
     ∃ (reward proposerReward : Gwei) (members : Array ValidatorIndex) (chosen : ValidatorIndex),
       -- The participant reward is the total base reward of a slot, weighted.
       --
@@ -173,7 +173,7 @@ theorem processSyncAggregate_balance {config : Config} {checks : SignatureChecks
       proposerReward.toNat =
         reward.toNat * PROPOSER_WEIGHT.toNat / (WEIGHT_DENOMINATOR.toNat - PROPOSER_WEIGHT.toNat) ∧
       -- The members are the first validators that hold the keys of the committee, in its order.
-      (state.currentSyncCommittee altair).value.pubkeys.toArray.mapM
+      (state.currentSyncCommittee during).value.pubkeys.toArray.mapM
         (validatorIndexOfPubkey state) = .ok members ∧
       -- The proposer is the one of the state before the step, read only when a member signed.
       ((∃ member ∈ (members.zip aggregate.syncCommitteeBits.bits.toArray).toList,

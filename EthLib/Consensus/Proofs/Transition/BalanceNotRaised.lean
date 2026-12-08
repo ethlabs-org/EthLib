@@ -687,7 +687,8 @@ theorem sameBalancesRegistryScores_tail (altair : .altair ≤ fork)
     subst edge
     exact ⟨rfl, rfl, rfl⟩
   case syncCommittees =>
-    simp only [altair, ↓reduceDIte] at edge
+    -- From PQ the stage keeps the state; before PQ the update writes only the committees.
+    simp only [altair] at edge
     unfold processSyncCommitteeUpdates at edge
     simp only [bind, Except.bind, pure, Except.pure] at edge
     repeat' (split at edge <;> try cases edge)
