@@ -13,6 +13,7 @@ import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 import EthLib.Consensus.Proofs.Transition.SyncCommitteeProvenance
 public import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaised
+import EthLib.Consensus.Proofs.Transition.PqDeposits
 import EthLib.Consensus.Proofs.Transition.EpochPending
 import Batteries.Data.UInt
 
@@ -533,13 +534,37 @@ private theorem effectiveKept_partial {f : Fork} {s t : BeaconState preset f}
     EffectiveKept s t :=
   effectiveKept_data (congrArg (·.data) (requestPartialWithdrawal_kept ok).1)
 
+/-- From PQ, a full exit from the reserve rewrites only the exit epochs of one validator.
+
+It keeps every effective balance, the sizes and the balances. -/
+private theorem effectiveKept_reserveExit {f : Fork} {s t : BeaconState preset f}
+    {forkEpoch : Epoch} {index : ValidatorIndex}
+    (ok : PqDeposits.initiateReserveExit forkEpoch s index = .ok (t, true)) :
+    EffectiveKept s t ∧ SameSizes s t ∧ t.balances = s.balances := by
+  obtain ⟨_, _, found, _, set⟩ := PqDeposits.initiateReserveExit_success ok
+  refine ⟨effectiveKept_setValidator found set rfl, sameSizes_setValidator set, ?_⟩
+  obtain ⟨_, rfl⟩ := setValidator_ok set
+  rfl
+
 theorem effectiveKept_withdrawalRequest {f : Fork} {s t : BeaconState preset f}
     {electra : .pectra ≤ f} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) : EffectiveKept s t := by
-  rcases withdrawalRequest_cases ok with rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
+  rcases withdrawalRequest_cases ok with rfl | ⟨-, _, reserve⟩ | ⟨_, _, _, exited⟩ |
+    ⟨_, _, _, _, withdrawn⟩
   · exact EffectiveKept.refl _
+  · exact (effectiveKept_reserveExit reserve).1
   · exact effectiveKept_exit exited
   · exact effectiveKept_partial withdrawn
+
+/-- From PQ, an exit request keeps every effective balance and the size of the registry. -/
+theorem effectiveKept_voluntaryExitRequest {f : Fork} {s t : BeaconState preset f}
+    {pq : .pq ≤ f} {request : VoluntaryExitRequest}
+    (ok : processVoluntaryExitRequest config s pq request = .ok t) :
+    EffectiveKept s t ∧ t.validators.data.size = s.validators.data.size := by
+  rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩ | ⟨_, exited⟩
+  · exact ⟨EffectiveKept.refl _, rfl⟩
+  · exact ⟨(effectiveKept_reserveExit exited).1, (effectiveKept_reserveExit exited).2.1.1⟩
+  · exact ⟨effectiveKept_exit exited, (sameSizes_initiateValidatorExit exited).1⟩
 
 /-- The payload of the parent keeps the size of the registry and each effective balance in it. -/
 theorem effectiveKept_parentPayload {f : Fork} {s t : BeaconState preset f}
@@ -555,7 +580,8 @@ theorem effectiveKept_parentPayload {f : Fork} {s t : BeaconState preset f}
     (fun requested => ⟨effectiveKept_withdrawalRequest requested,
       (sameSizes_processWithdrawalRequest requested).1⟩)
     (fun requested => ⟨effectiveKept_consolidationRequest requested,
-      (sameSizes_processConsolidationRequest requested).1⟩) ok
+      (sameSizes_processConsolidationRequest requested).1⟩)
+    (fun requested => effectiveKept_voluntaryExitRequest requested) ok
 
 theorem effectiveKept_depositRequest {f : Fork} {s t : BeaconState preset f}
     {electra : .pectra ≤ f} {request : DepositRequest}
@@ -1814,7 +1840,7 @@ private theorem balanceDrift_old_key {f h : Fork} {s : BeaconState preset f}
     exact ⟨j, by simpa [validatorKeys] using inside, v, found, by simpa [found] using later⟩
 
 private theorem admissionFunded_sync {f : Fork} {s t : BeaconState preset f}
-    {n : Nat} {altair : .altair ≤ f} {aggregate : SyncAggregate preset}
+    {n : Nat} {altair : .altair ≤ f ∧ f < .pq} {aggregate : SyncAggregate preset}
     (holds : AdmissionFunded n s)
     (old : ∀ key ∈ (s.currentSyncCommittee altair).value.pubkeys.toArray,
       ∀ index, validatorIndexOfPubkey s key = .ok index → index.toNat < n)
@@ -1923,8 +1949,11 @@ private theorem admissionFunded_withdrawalRequest {f : Fork} {s t : BeaconState 
     {n : Nat} {electra : .pectra ≤ f} {request : WithdrawalRequest}
     (holds : AdmissionFunded n s)
     (ok : processWithdrawalRequest config s electra request = .ok t) : AdmissionFunded n t := by
-  rcases withdrawalRequest_cases ok with rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
+  rcases withdrawalRequest_cases ok with rfl | ⟨-, _, reserve⟩ | ⟨_, _, _, exited⟩ |
+    ⟨_, _, _, _, withdrawn⟩
   · exact holds
+  · have write := effectiveKept_reserveExit reserve
+    exact admissionFunded_kept holds write.1 write.2.1.1 write.2.2
   · exact admissionFunded_exit holds exited
   · exact admissionFunded_partial holds withdrawn
 
@@ -1982,8 +2011,10 @@ private theorem admissionFunded_consolidationRequest {f : Fork} {s t : BeaconSta
       · exact Or.inr (UInt64.not_lt.mpr h)
       · exact Or.inl h
     have valid := switch.valid
-    simp only [isValidSwitchToCompoundingRequest, inactive, Bool.and_false, Bool.false_and,
-      Bool.false_eq_true] at valid
+    simp only [isValidSwitchToCompoundingRequest, Bool.and_eq_true] at valid
+    have active := isActiveValidator_of_atFork valid.1.2
+    rw [inactive] at active
+    cases active
   · exact admissionFunded_consolidate holds accepted.sourceAt queued
 
 private theorem admissionFunded_requests {f : Fork} {s t : BeaconState preset f}
@@ -2083,12 +2114,12 @@ The sync aggregate then pays only validators whose keys were in the registry bef
 private theorem admissionFunded_block {f : Fork} {s t : BeaconState preset f}
     {engine : ExecutionEngine preset f} {block : BeaconBlock preset f}
     (matched : BalancesMatch s)
-    (keys : ∀ altair : .altair ≤ f,
+    (keys : ∀ altair : .altair ≤ f ∧ f < .pq,
       ∀ key ∈ (s.currentSyncCommittee altair).value.pubkeys.toList, key ∈ validatorKeys s)
     (ok : processBlock config checks engine s block = .ok t) :
     AdmissionFunded s.validators.data.size t := by
   obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput ok
-  have head (altair : .altair ≤ f) :
+  have head (altair : .altair ≤ f ∧ f < .pq) :
       input.currentSyncCommittee altair = s.currentSyncCommittee altair :=
     OperationsInput.step_of (fun a b : BeaconState preset f =>
         b.currentSyncCommittee altair = a.currentSyncCommittee altair) (fun _ => rfl)
