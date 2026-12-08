@@ -3,6 +3,7 @@ module
 public import EthLib.Base.Proofs.MapM
 public import EthLib.Consensus.Proofs.PayloadTimeliness
 public import EthLib.Consensus.Proposers
+import Std.Data.TreeSet.Lemmas
 
 /-!
 # Proofs: the proposers of an epoch
@@ -172,20 +173,88 @@ theorem computeProposerIndex_of_computeBalanceWeightedSelection
   · simp [empty, fits, bind, Except.bind, throw, throwThe, MonadExcept.throw,
       MonadExceptOf.throw] at computed
 
-/-- From Gloas, each proposer of an epoch is active in it and is not slashed. -/
+/-- A key is in a set built by inserting the keys of a list exactly when it started there or a
+member of the list names it. -/
+private theorem contains_foldl_insert {α : Type} (g : α → Nat) (l : List α)
+    (init : Std.TreeSet Nat) (k : Nat) :
+    (l.foldl (fun (keys : Std.TreeSet Nat) r => keys.insert (g r)) init).contains k = true ↔
+      init.contains k = true ∨ ∃ r ∈ l, g r = k := by
+  induction l generalizing init with
+  | nil => simp
+  | cons r rest ih =>
+    rw [List.foldl_cons, ih, Std.TreeSet.contains_insert]
+    simp only [Bool.or_eq_true, beq_iff_eq, Std.compare_eq_iff_eq]
+    constructor
+    · rintro ((named | kept) | ⟨r', later, named⟩)
+      · exact .inr ⟨r, List.mem_cons_self, named⟩
+      · exact .inl kept
+      · exact .inr ⟨r', List.mem_cons_of_mem _ later, named⟩
+    · rintro (kept | ⟨r', member, named⟩)
+      · exact .inl (.inr kept)
+      · rcases List.mem_cons.mp member with rfl | later
+        · exact .inl (.inl named)
+        · exact .inr ⟨r', later, named⟩
+
+/-- From PQ, each candidate to propose names an unslashed validator that is active in the epoch
+and has a PQ registration. -/
+theorem pqProposerCandidates_spec (pq : .pq ≤ fork) {epoch : Epoch}
+    {candidates : Array ValidatorIndex}
+    (computed : pqProposerCandidates state pq epoch = .ok candidates)
+    {index : ValidatorIndex} (member : index ∈ candidates) :
+    ∃ validator, state.validators.data[index.toNat]? = some validator ∧
+      isActiveValidator validator epoch = true ∧ validator.slashed = false ∧
+      ∃ r ∈ (state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data,
+        r.validatorIndex.toNat = index.toNat := by
+  simp only [pqProposerCandidates, bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure,
+    Except.ok.injEq] at computed
+  obtain ⟨values, converted, rfl⟩ := computed
+  obtain ⟨small, rfl⟩ := mapM_ofNatChecked_eq_ok_iff.mp converted
+  obtain ⟨n, listed, rfl⟩ := List.mem_map.mp (List.mem_toArray.mp member)
+  have fits := small n listed
+  have back : n.toUInt64.toNat = n := UInt64.toNat_ofNat_of_lt' fits
+  rw [back]
+  simp only [List.mem_filterMap, List.mem_zipIdx_iff_getElem?, Prod.exists,
+    Option.ite_none_right_eq_some, Option.some.injEq, Bool.and_eq_true,
+    Bool.not_eq_true'] at listed
+  obtain ⟨validator, position, found, ⟨⟨active, registered⟩, unslashed⟩, rfl⟩ := listed
+  refine ⟨validator, by simpa using found, active, unslashed, ?_⟩
+  rw [← Array.foldl_toList] at registered
+  obtain none | ⟨r, inside, named⟩ := (contains_foldl_insert _ _ _ _).mp registered
+  · simp at none
+  · exact ⟨r, Array.mem_toList_iff.mp inside, named⟩
+
+/-- From Gloas, each proposer of an epoch is not slashed, and before PQ it is among the active
+indices of the epoch.
+
+From PQ the active indices are the attesting set, and a registered reserve validator can propose
+without being in it; `pqProposerCandidates_spec` gives its activity there. -/
 theorem getBeaconProposerIndices_spec (gloas : .glamsterdam ≤ fork) {epoch : Epoch}
     {proposers : Vector ValidatorIndex preset.SLOTS_PER_EPOCH.toNat}
     (computed : getBeaconProposerIndices state epoch = .ok proposers) :
-    ∀ proposer ∈ proposers.toList, proposer ∈ getActiveValidatorIndices state epoch ∧
+    ∀ proposer ∈ proposers.toList,
+      (fork < .pq → proposer ∈ getActiveValidatorIndices state epoch) ∧
       ∀ validator, state.validators.data[proposer.toNat]? = some validator →
         validator.slashed = false := by
+  unfold getBeaconProposerIndices at computed
+  split at computed
+  · -- From PQ the candidates are unslashed, active and registered.
+    rename_i pq
+    obtain ⟨candidates, candidatesOk, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨seed, -, drawn⟩ := bind_ok_iff.mp computed
+    intro proposer member
+    obtain ⟨validator, found, -, unslashed, -⟩ :=
+      pqProposerCandidates_spec pq candidatesOk
+        (mem_of_computeProposerIndices drawn proposer member)
+    refine ⟨fun early => absurd pq (Nat.not_le_of_lt early), fun other read => ?_⟩
+    rw [Option.some.inj (read.symm.trans found)]
+    exact unslashed
   obtain ⟨active, checked, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨seed, -, drawn⟩ := bind_ok_iff.mp computed
   intro proposer member
   obtain ⟨listed, unslashed⟩ :=
     proposerCandidates_spec gloas (mem_of_computeProposerIndices drawn proposer member)
   rw [← getActiveValidatorIndicesChecked_ok checked]
-  exact ⟨List.mem_toArray.mp listed, unslashed⟩
+  exact ⟨fun _ => List.mem_toArray.mp listed, unslashed⟩
 
 /-- Each proposer of an epoch names a validator of the registry that is active in that epoch. -/
 theorem getBeaconProposerIndices_active {epoch : Epoch}
@@ -194,6 +263,16 @@ theorem getBeaconProposerIndices_active {epoch : Epoch}
     ∀ proposer ∈ proposers.toList, ∃ validator,
       state.validators.data[proposer.toNat]? = some validator ∧
         isActiveValidator validator epoch = true := by
+  unfold getBeaconProposerIndices at computed
+  split at computed
+  · rename_i pq
+    obtain ⟨candidates, candidatesOk, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨seed, -, drawn⟩ := bind_ok_iff.mp computed
+    intro proposer member
+    obtain ⟨validator, found, active, -⟩ :=
+      pqProposerCandidates_spec pq candidatesOk
+        (mem_of_computeProposerIndices drawn proposer member)
+    exact ⟨validator, found, active⟩
   obtain ⟨active, checked, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨seed, -, drawn⟩ := bind_ok_iff.mp computed
   intro proposer member
