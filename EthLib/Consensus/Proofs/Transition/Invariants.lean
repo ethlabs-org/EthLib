@@ -2580,6 +2580,358 @@ theorem frame_processBlock {block : BeaconBlock preset fork}
   obtain ⟨_, _, first, operated, last⟩ := processBlock_split computed
   exact first.toFrame.trans <| (frame_processOperations operated).trans last.toFrame
 
+/-! ## The attester records of a block
+
+A block writes no attester record, so each of its steps keeps the records. -/
+
+/-- A step keeps the attester records. -/
+private abbrev RecordsKept (s t : BeaconState preset fork) : Prop :=
+  t.attesterRecords = s.attesterRecords
+
+private theorem records_setValidator {index : ValidatorIndex} {validator : Validator}
+    (set : state.setValidator index validator = .ok after) : RecordsKept state after := by
+  obtain ⟨_, rfl⟩ := setValidator_ok set
+  rfl
+
+private theorem records_increaseBalance {index : ValidatorIndex} {delta : Gwei}
+    (computed : increaseBalance state index delta = .ok after) : RecordsKept state after := by
+  rw [increaseBalance_frame computed]
+
+private theorem records_decreaseBalance {index : ValidatorIndex} {delta : Gwei}
+    (computed : decreaseBalance state index delta = .ok after) : RecordsKept state after := by
+  obtain ⟨_, set⟩ := decreaseBalance_ok computed
+  obtain ⟨_, rfl⟩ := setBalance_ok set
+  rfl
+
+private theorem records_exitQueue {exitBalance : Gwei} {exitEpoch : Epoch}
+    (computed : exitQueue config state exitBalance = .ok (after, exitEpoch)) :
+    RecordsKept state after := by
+  unfold exitQueue at computed
+  split at computed
+  · obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps computed
+    rfl
+  · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+    obtain ⟨_, _, rfl, _⟩ := computed
+    rfl
+
+private theorem records_computeExitEpochForValidator {index : ValidatorIndex} {amount : Gwei}
+    {epoch : Epoch}
+    (computed : computeExitEpochForValidator config state index amount = .ok (after, epoch)) :
+    RecordsKept state after := by
+  unfold computeExitEpochForValidator at computed
+  repeat' split at computed
+  all_goals first
+    | exact records_exitQueue computed
+    | (simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+       obtain ⟨_, _, rfl, _⟩ := computed
+       rfl)
+
+private theorem records_initiateValidatorExit {index : ValidatorIndex}
+    (computed : initiateValidatorExit config state index = .ok after) :
+    RecordsKept state after := by
+  obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
+  · rfl
+  · have chosen : RecordsKept (removeValidatorPqRegistration state index) queued :=
+      records_computeExitEpochForValidator queue
+    exact (records_setValidator set).trans chosen
+
+private theorem records_slashValidator {slashedIndex : ValidatorIndex}
+    {whistleblowerIndex : Option ValidatorIndex}
+    (computed : slashValidator config state slashedIndex whistleblowerIndex = .ok after) :
+    RecordsKept state after := by
+  obtain ⟨run, rfl⟩ := slashValidator_ok computed
+  rw [run.result_writes]
+  have marked : RecordsKept run.exited run.marked := records_setValidator run.markedOk
+  have slashed : RecordsKept run.marked { run.marked with slashings := run.slashings } := rfl
+  exact ((((records_increaseBalance run.lastOk).trans (records_increaseBalance run.raisedOk)).trans
+    (records_decreaseBalance run.loweredOk)).trans (slashed.trans marked)).trans
+    (records_initiateValidatorExit run.exitedOk)
+
+/-- A proposer slashing keeps the attester records. -/
+theorem attesterRecords_processProposerSlashing {slashing : ProposerSlashing fork}
+    (computed : processProposerSlashing config checks state slashing = .ok after) :
+    after.attesterRecords = state.attesterRecords :=
+  records_slashValidator (slashValidator_of_processProposerSlashing computed)
+
+private theorem records_slashIfSlashable {step next : BeaconState preset fork × Bool}
+    {index : ValidatorIndex} (computed : slashIfSlashable config step index = .ok next) :
+    RecordsKept step.1 next.1 := by
+  obtain ⟨state, slashedAny⟩ := step
+  obtain ⟨run, rfl⟩ := slashIfSlashable_steps computed
+  exact run.result_of slashedAny (P := fun t => RecordsKept state t) rfl
+    fun _ _ slashed => records_slashValidator slashed
+
+/-- An attester slashing keeps the attester records. -/
+theorem attesterRecords_processAttesterSlashing {slashing : AttesterSlashing preset fork}
+    (computed : processAttesterSlashing config checks state slashing = .ok after) :
+    after.attesterRecords = state.attesterRecords := by
+  have folded := foldlM_slashIfSlashable_of_processAttesterSlashing computed
+  exact foldlM_ok_invariant (fun step => RecordsKept state step.1)
+    (fun _ _ _ before ok => (records_slashIfSlashable ok).trans before)
+    (show RecordsKept state (state, false).1 from rfl) folded
+
+private theorem records_processDepositRequest {electra : .pectra ≤ fork}
+    {request : DepositRequest}
+    (computed : processDepositRequest state electra request = .ok after) :
+    RecordsKept state after := by
+  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields computed
+  rfl
+
+private theorem records_requestPartialWithdrawal {electra : .pectra ≤ fork}
+    {index : ValidatorIndex} {validator : Validator} {amount owed : Gwei}
+    (computed : requestPartialWithdrawal config state electra index validator amount owed =
+      .ok after) :
+    RecordsKept state after := by
+  simp only [Consensus.requestPartialWithdrawal, bind_ok_iff, liftAccessor_ok, pure, Except.pure]
+    at computed
+  obtain ⟨_, _, _, _, computed⟩ := computed
+  split at computed
+  · simp only [bind_ok_iff, liftAccessor_ok, Except.ok.injEq] at computed
+    obtain ⟨⟨churnedState, _⟩, churned, _, _, pending, appended, rfl⟩ := computed
+    have first : RecordsKept state churnedState := by
+      split at churned
+      · exact records_computeExitEpochForValidator churned
+      · obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps churned
+        rfl
+    exact first
+  · cases computed
+    rfl
+
+private theorem records_processWithdrawalRequest {electra : .pectra ≤ fork}
+    {request : WithdrawalRequest}
+    (computed : processWithdrawalRequest config state electra request = .ok after) :
+    RecordsKept state after := by
+  rcases withdrawalRequest_cases computed with
+    rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
+  · rfl
+  · exact records_initiateValidatorExit exited
+  · exact records_requestPartialWithdrawal withdrawn
+
+private theorem records_queueExcessActiveBalance {electra : .pectra ≤ fork}
+    {index : ValidatorIndex}
+    (computed : queueExcessActiveBalance state electra index = .ok after) :
+    RecordsKept state after := by
+  obtain ⟨_, rfl⟩ := queueExcessActiveBalance_writes computed
+  rfl
+
+private theorem records_processConsolidationRequest {electra : .pectra ≤ fork}
+    {request : ConsolidationRequest}
+    (computed : processConsolidationRequest config state electra request = .ok after) :
+    RecordsKept state after := by
+  rcases consolidationRequest_cases computed with rfl | ⟨_, _, _, switched⟩ |
+    ⟨_, _, _, _, _, queued⟩
+  · rfl
+  · obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps switched
+    exact (records_queueExcessActiveBalance run.queuedOk).trans
+      (records_setValidator run.switchedOk)
+  · obtain ⟨run, rfl⟩ := queueConsolidation_steps queued
+    show run.written.attesterRecords = state.attesterRecords
+    exact (records_setValidator run.writtenOk).trans rfl
+
+private theorem records_processVoluntaryExitRequest {pq : .pq ≤ fork}
+    {request : VoluntaryExitRequest}
+    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
+    RecordsKept state after := by
+  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
+  · rfl
+  · exact records_initiateValidatorExit exited
+
+private theorem records_foldlM {α ε : Type} {step : BeaconState preset fork → α → Except ε _}
+    (keeps : ∀ s a t, step s a = .ok t → RecordsKept s t) {xs : List α}
+    (ok : xs.foldlM step state = .ok after) : RecordsKept state after :=
+  foldlM_ok_rel RecordsKept (fun _ => rfl) (fun one two => two.trans one) keeps ok
+
+private theorem records_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
+    {body : BeaconBlockBody preset fork}
+    (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
+    RecordsKept state after := by
+  have upToBuilders : ∀ {requests : ExecutionRequests preset fork}
+      {settled deposited withdrawn consolidated builderDeposited exited},
+      settleParentPayment state gloas = .ok settled →
+      requests.deposits.data.toList.foldlM
+        (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited →
+      requests.withdrawals.data.toList.foldlM
+        (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
+        .ok withdrawn →
+      requests.consolidations.data.toList.foldlM
+        (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
+        .ok consolidated →
+      (requests.builderDeposits gloas).data.toList.foldlM
+        (processBuilderDepositRequest config checks · gloas ·) consolidated =
+        .ok builderDeposited →
+      (requests.builderExits gloas).data.toList.foldlM
+        (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited →
+      RecordsKept state exited := fun {_ settled deposited withdrawn consolidated builderDeposited
+        exited} settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk => by
+    have one : RecordsKept state settled := by rw [settleParentPayment_eq settledOk]
+    have two : RecordsKept settled deposited :=
+      records_foldlM (fun _ _ _ ok => records_processDepositRequest ok) depositsOk
+    have three : RecordsKept deposited withdrawn :=
+      records_foldlM (fun _ _ _ ok => records_processWithdrawalRequest ok) withdrawalsOk
+    have four : RecordsKept withdrawn consolidated :=
+      records_foldlM (fun _ _ _ ok => records_processConsolidationRequest ok) consolidationsOk
+    have five : RecordsKept consolidated builderDeposited := records_foldlM (fun _ _ _ ok => by
+      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+      rfl) buildersOk
+    have six : RecordsKept builderDeposited exited := records_foldlM (fun _ _ _ ok => by
+      obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
+      rfl) exitsOk
+    exact six.trans (five.trans (four.trans (three.trans (two.trans one))))
+  rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
+    ⟨-, -, _, _, _, _, _, _, _, _, _,
+      settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk,
+      exitsOk, -, -, rfl⟩ | ⟨-, pq, applied⟩
+  · rfl
+  · have kept := upToBuilders settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
+      exitsOk
+    exact kept
+  obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+    buildersOk, exitsOk, preregisteredOk, requestedOk, -, rfl⟩ :=
+    applyParentExecutionPayload_ok_of_pq pq applied
+  have builders := upToBuilders settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
+    exitsOk
+  have preregistered := records_foldlM (fun _ _ _ ok => by
+    obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
+    rfl) preregisteredOk
+  have requested := records_foldlM
+    (fun _ _ _ ok => records_processVoluntaryExitRequest ok) requestedOk
+  exact requested.trans (preregistered.trans builders)
+
+private theorem records_processBlockExecution {body : BeaconBlockBody preset fork}
+    {bellatrix : .bellatrix ≤ fork}
+    (computed : processBlockExecution config checks engine state body bellatrix = .ok after) :
+    RecordsKept state after :=
+  processBlockExecution_of_writes RecordsKept rfl (fun one two => two.trans one)
+    (fun withdrawn => processWithdrawals_of RecordsKept rfl
+      (fun _ applied => applyExpectedWithdrawals_of_setters RecordsKept (fun _ => rfl)
+        (fun one two => two.trans one)
+        (fun ok => by rw [applyWithdrawal_eq ok])
+        (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
+        (fun _ _ => rfl) applied) withdrawn)
+    (fun _ _ => rfl) computed
+
+/-- The steps of a block before its operations keep the attester records. -/
+theorem attesterRecords_operationsInput {engine : ExecutionEngine preset fork}
+    {block : BeaconBlock preset fork} {input : BeaconState preset fork}
+    (started : OperationsInput config checks engine state block input) :
+    input.attesterRecords = state.attesterRecords :=
+  started.step_of RecordsKept (fun _ => rfl) (fun one two => two.trans one)
+    (fun _ ok => records_processParentExecutionPayload ok)
+    (fun headed => by
+      obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed
+      rfl)
+    (fun _ ok => records_processBlockExecution ok)
+    (fun revealed => by
+      obtain ⟨_, rfl⟩ := processRandao_eq revealed
+      rfl)
+    (fun _ voted => by
+      obtain ⟨_, _, rest⟩ := processEth1Data_eq voted
+      rw [← rest])
+
+private theorem records_processAttestation {attestation : Attestation preset fork}
+    {parentSlot : Slot}
+    (computed : processAttestation config checks state parentSlot attestation = .ok after) :
+    RecordsKept state after := by
+  by_cases altair : Fork.altair ≤ fork
+  · rw [processAttestation_of_altair altair] at computed
+    obtain ⟨_, _, _, raised, raisedOk, written⟩ := processAttestationAltair_writes computed
+    rw [written]
+    have participation : RecordsKept state
+        (setEpochParticipation state
+          (attestation.data.target.epoch == getCurrentEpoch state) ‹_›) := by
+      unfold setEpochParticipation
+      split <;> rfl
+    exact (records_increaseBalance raisedOk).trans participation
+  obtain ⟨_, _, _, _, _, recorded, _⟩ :=
+    processAttestation_records (Nat.lt_of_not_le altair) computed
+  have kept := recordPendingAttestation_ok recorded
+  split at kept
+  all_goals
+    obtain ⟨_, rest⟩ := kept
+    rw [← rest]
+
+private theorem records_addValidatorToRegistry {pubkey : BLSPubkey}
+    {withdrawalCredentials : Bytes32} {amount : Gwei}
+    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount = .ok after) :
+    RecordsKept state after := by
+  unfold addValidatorToRegistry at computed
+  split at computed
+  · simp only [addValidatorToRegistryAltair, liftAccessor_ok, bind_ok_iff, pure, Except.pure,
+      Except.ok.injEq] at computed
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := computed
+    rfl
+  split at computed
+  · cases computed
+    rfl
+  · cases computed
+
+private theorem records_applyPendingDeposit {deposit : PendingDeposit}
+    (computed : applyPendingDeposit config checks state deposit = .ok after) :
+    RecordsKept state after := by
+  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  · rfl
+  · exact records_increaseBalance raised
+  · exact records_addValidatorToRegistry added
+
+private theorem records_processDeposit {before : fork < .hegota} {deposit : Deposit}
+    (computed : processDeposit config checks before state deposit = .ok after) :
+    RecordsKept state after := by
+  obtain ⟨_, _, next, _, applied⟩ := processDeposit_ok computed
+  have kept : RecordsKept { state with eth1DepositIndex := fun _ => next } after := by
+    rcases applyDeposit_cases applied with rfl | ⟨_, _, _, rfl | ⟨-, added⟩, -, rfl⟩ | ⟨_, ok⟩
+    · rfl
+    · rfl
+    · have middle := records_addValidatorToRegistry added
+      exact middle
+    · exact records_applyPendingDeposit ok
+  exact kept
+
+private theorem records_processVoluntaryExit {signed : SignedVoluntaryExit}
+    (computed : processVoluntaryExit config checks state signed = .ok after) :
+    RecordsKept state after := by
+  unfold processVoluntaryExit at computed
+  simp only [bind_ok_iff, ensure_ok_iff, liftAccessor_ok, liftSsz_ok] at computed
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, exited⟩ := computed
+  exact records_initiateValidatorExit exited
+
+private theorem records_processBlsToExecutionChange {signed : SignedBLSToExecutionChange}
+    (computed : processBlsToExecutionChange config checks state signed = .ok after) :
+    RecordsKept state after := by
+  obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok computed
+  exact records_setValidator run.nextOk
+
+private theorem records_processExecutionRequests {body : BeaconBlockBody preset fork}
+    {electra : .pectra ≤ fork ∧ fork < .glamsterdam}
+    (computed : processExecutionRequests config state body electra = .ok after) :
+    RecordsKept state after :=
+  processExecutionRequests_step_of RecordsKept (fun _ => rfl) (fun one two => two.trans one)
+    (fun ok => records_processDepositRequest ok) (fun ok => records_processWithdrawalRequest ok)
+    (fun ok => records_processConsolidationRequest ok) computed
+
+/-- A block keeps the attester records: none of its steps writes one. -/
+theorem attesterRecords_processBlock {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state block = .ok after) :
+    after.attesterRecords = state.attesterRecords := by
+  obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput computed
+  obtain ⟨_, _, _, proposersOk, slashingsOk, attestedOk, rest⟩ :=
+    processOperations_folds_of RecordsKept (fun _ => rfl) (fun one two => two.trans one)
+      (fun ok => records_processDeposit ok) (fun ok => records_processVoluntaryExit ok)
+      (fun ok => records_processBlsToExecutionChange ok)
+      (fun ok => records_processExecutionRequests ok) operated
+  have tail : RecordsKept last after := by
+    split at synced
+    · obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
+      rfl
+    · cases synced
+      rfl
+  have proposed := records_foldlM (fun _ _ _ ok => attesterRecords_processProposerSlashing ok)
+    proposersOk
+  have slashed := records_foldlM (fun _ _ _ ok => attesterRecords_processAttesterSlashing ok)
+    slashingsOk
+  have attested := records_foldlM (fun _ _ _ ok => records_processAttestation ok) attestedOk
+  exact tail.trans (rest.trans (attested.trans (slashed.trans (proposed.trans
+    (attesterRecords_operationsInput started)))))
+
 /-! ## Relations through the steps of an epoch -/
 
 /-- Joining the activation queue keeps the validator, or sets its activation eligibility epoch. -/
