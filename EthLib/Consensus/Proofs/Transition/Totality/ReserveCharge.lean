@@ -228,20 +228,34 @@ theorem queueRoom_spend
     · omega
     · split <;> omega
 
+/-- The lift a pending consolidation can still apply: the effective balances of their sources.
+
+From PQ the frozen raise lifts a target without a seat by its source. -/
+def pendingLifts (state : BeaconState preset fork) : Nat :=
+  if electra : .pectra ≤ fork then
+    ((state.pendingConsolidations electra).data.toList.map fun pending =>
+      ((state.validators.data[pending.sourceIndex.toNat]?).map
+        (·.effectiveBalance.toNat)).getD 0).sum
+  else 0
+
+/-- The lift by hysteresis the validator at a position can still apply.
+
+It is its balance above its effective balance, for an activated validator with an exit. -/
+def excessAt (state : BeaconState preset fork) (position : Nat) : Nat :=
+  match state.validators.data[position]?, state.balances.data[position]? with
+  | some v, some b =>
+    if v.activationEpoch != FAR_FUTURE_EPOCH && v.exitEpoch != FAR_FUTURE_EPOCH then
+      b.toNat - v.effectiveBalance.toNat
+    else 0
+  | _, _ => 0
+
 /-- The lifts a state can still apply to the stake with an exit.
 
 A pending consolidation can raise its target by its source.
 
 A validator with an exit can raise its effective balance by hysteresis up to its balance. -/
 def liftsLeft (state : BeaconState preset fork) : Nat :=
-  (if electra : .pectra ≤ fork then
-    ((state.pendingConsolidations electra).data.toList.map fun pending =>
-      ((state.validators.data[pending.sourceIndex.toNat]?).map
-        (·.effectiveBalance.toNat)).getD 0).sum
-  else 0) +
-  (((state.validators.data.toList.zip state.balances.data.toList).filter fun entry =>
-    entry.1.activationEpoch != FAR_FUTURE_EPOCH && entry.1.exitEpoch != FAR_FUTURE_EPOCH).map
-      fun entry => entry.2.toNat - entry.1.effectiveBalance.toNat).sum
+  pendingLifts state + ((List.range state.validators.data.size).map (excessAt state)).sum
 
 /-- The potential of a state for the window through `high`.
 
@@ -271,6 +285,44 @@ def ChargeStep (config : Config) (budget high : Nat) {f h : Base.Fork}
   windowStake t (getCurrentEpoch t).toNat high + departed + chargePotential config budget high t ≤
     windowStake s (getCurrentEpoch s).toNat high + chargePotential config budget high s + credits
 
+/-- Writing one entry that a filter drops adds at most the new entry to the filtered sum. -/
+private theorem sum_filter_set_le {α : Type} (f : α → Nat) (p : α → Bool) (w : α) :
+    ∀ (l : List α) (i : Nat), (∀ a ∈ l[i]?, p a = false) →
+      (((l.set i w).filter p).map f).sum ≤ ((l.filter p).map f).sum + (if p w then f w else 0)
+  | [], _, _ => by simp
+  | a :: rest, 0, dropped => by
+    have old : p a = false := dropped a (by simp)
+    by_cases new : p w = true
+    · simp [old, new]
+      omega
+    · simp [old, new]
+  | a :: rest, i + 1, dropped => by
+    have ih := sum_filter_set_le f p w rest i (fun b member => dropped b (by simpa using member))
+    by_cases kept : p a = true <;> simp [kept] <;> omega
+
+/-- A sum over positions that grows only at one position grows by at most its new value there. -/
+private theorem sum_range_le_of_ne (g h : Nat → Nat) (i : Nat) (others : ∀ j, j ≠ i → g j ≤ h j) :
+    ∀ n, ((List.range n).map g).sum ≤ ((List.range n).map h).sum + (if i < n then g i else 0)
+  | 0 => by simp
+  | n + 1 => by
+    have ih := sum_range_le_of_ne g h i others n
+    simp only [List.range_succ, List.map_append, List.sum_append, List.map_cons, List.map_nil,
+      List.sum_cons, List.sum_nil, Nat.add_zero]
+    by_cases here : n = i
+    · subst here
+      simp only [Nat.lt_irrefl, ↓reduceIte, Nat.add_zero] at ih
+      simp only [Nat.lt_succ_self, ↓reduceIte]
+      omega
+    · have step := others n here
+      by_cases inside : i < n
+      · simp only [inside, ↓reduceIte] at ih
+        simp only [Nat.lt_succ_of_lt inside, ↓reduceIte]
+        omega
+      · have notInside : ¬ i < n + 1 := by omega
+        simp only [inside, ↓reduceIte, Nat.add_zero] at ih
+        simp only [notInside, ↓reduceIte, Nat.add_zero]
+        omega
+
 /-- A filter whose test is the disjoint union of two others sums to their two sums. -/
 private theorem sum_filter_split {α : Type} (f : α → Nat) (p q r : α → Bool)
     (union : ∀ a, p a = (q a || r a)) (apart : ∀ a, ¬ (q a = true ∧ r a = true)) :
@@ -295,7 +347,7 @@ theorem ChargeStep.of_same {config : Config} {budget high : Nat} {s t : BeaconSt
         t.earliestConsolidationEpoch electra = s.earliestConsolidationEpoch electra ∧
         t.consolidationBalanceToConsume electra = s.consolidationBalanceToConsume electra) :
     ChargeStep config budget high s t 0 0 := by
-  unfold ChargeStep chargePotential liftsLeft windowStake
+  unfold ChargeStep chargePotential liftsLeft pendingLifts excessAt windowStake
   by_cases electra : Fork.pectra ≤ fork
   · obtain ⟨pending, earliest, left, earliestC, leftC⟩ := queues electra
     simp only [electra, ↓reduceDIte, validators, balances, epoch, pending, earliest, left,
@@ -339,7 +391,7 @@ theorem ChargeStep.of_next_epoch {config : Config} {budget high : Nat}
   unfold ChargeStep
   rw [landed, split]
   have room : chargePotential config budget high t ≤ chargePotential config budget high s := by
-    unfold chargePotential liftsLeft
+    unfold chargePotential liftsLeft pendingLifts excessAt
     by_cases electra : Fork.pectra ≤ fork
     · obtain ⟨pending, earliest, left, earliestC, leftC⟩ := queues electra
       simp only [electra, ↓reduceDIte, validators, balances, pending, earliest, left, earliestC,
@@ -355,6 +407,156 @@ theorem ChargeStep.of_next_epoch {config : Config} {budget high : Nat}
         (show (getCurrentEpoch s).toNat + 1 ≤ (getCurrentEpoch s).toNat + 1 + 1 by omega)
       omega
     · simp only [electra, ↓reduceDIte, validators, balances, Nat.le_refl]
+  omega
+
+/-- The balance of the validator at a position above its effective balance. -/
+def bookingExcess (state : BeaconState preset fork) (position : Nat) : Nat :=
+  match state.validators.data[position]?, state.balances.data[position]? with
+  | some v, some b => b.toNat - v.effectiveBalance.toNat
+  | _, _ => 0
+
+/-- From Electra, the start of an exit is a charge step, with no departure.
+
+The exit queue lands the effective balance of the validator in the window only if its room allows.
+
+The step credits the balance of the validator above its effective balance, which can now lift it.
+
+The window must end before `FAR_FUTURE_EPOCH`, and the exit churn must be within its envelope. -/
+theorem ChargeStep.initiateValidatorExit {config : Config} {budget high : Nat}
+    {s t : BeaconState preset fork} (electra : .pectra ≤ fork) {index : ValidatorIndex}
+    (below : high < 2 ^ 64 - 1)
+    (envelope : ∀ churn, exitChurnLimit config s = .ok churn →
+      churn.toNat ≤ exitChurnEnvelope config budget)
+    (ok : Consensus.initiateValidatorExit config s index = .ok t) :
+    ChargeStep config budget high s t 0 (bookingExcess s index.toNat) := by
+  obtain ⟨v, found, ⟨_, rfl⟩ | ⟨far, queued, exitEpoch, withdrawable, queue, _, set⟩⟩ :=
+    initiateValidatorExit_ok ok
+  · unfold ChargeStep
+    omega
+  have read := getValidator_eq_ok_iff.mp found
+  simp only [exitQueue, electra, ↓reduceDIte] at queue
+  obtain ⟨run, same⟩ := computeExitEpochAndUpdateChurn_steps queue
+  simp only [ExitChurnRun.result, Prod.mk.injEq] at same
+  obtain ⟨rfl, rfl⟩ := same
+  obtain ⟨inside, tEq⟩ := setValidator_ok set
+  -- The exit queue spends its room by at least what the exit lands in the window.
+  obtain ⟨after, spent, -⟩ := churnQueue_spend run.placed
+  have first := (computeActivationExitEpoch_ok_iff.mp run.firstEpochOk).2
+  dsimp only [removeValidatorPqRegistration] at after spent first
+  have churned : run.perEpochChurn.toNat ≤ exitChurnEnvelope config budget :=
+    envelope _ run.perEpochChurnOk
+  have room := queueRoom_spend (earliest := (s.earliestExitEpoch electra).toNat)
+    (left := (s.exitBalanceToConsume electra).toNat) (c := run.perEpochChurn.toNat)
+    (low := (getCurrentEpoch s).toNat + 1) (high := high)
+    (churn := exitChurnEnvelope config budget) (first := run.firstEpoch.toNat)
+    (base := (max (s.earliestExitEpoch electra) run.firstEpoch).toNat)
+    (avail := (if s.earliestExitEpoch electra < max (s.earliestExitEpoch electra) run.firstEpoch
+      then run.perEpochChurn else s.exitBalanceToConsume electra).toNat)
+    (earliest' := run.epoch.toNat) (left' := run.left.toNat) (amount := v.effectiveBalance.toNat)
+    (by simp only [getCurrentEpoch] at first ⊢; omega) churned
+    (by
+      rw [UInt64.max_def, Nat.max_def]
+      split
+      · rename_i le
+        have := UInt64.le_iff_toNat_le.mp le
+        rw [ite_eq_left this]
+      · rename_i gt
+        have := UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp gt)
+        rw [ite_eq_right (by omega)])
+    (by
+      by_cases lt : s.earliestExitEpoch electra <
+          max (s.earliestExitEpoch electra) run.firstEpoch
+      · simp only [lt, ↓reduceIte]
+        rw [ite_eq_left (UInt64.lt_iff_toNat_lt.mp lt)]
+      · simp only [lt, ↓reduceIte]
+        rw [ite_eq_right_iff.mpr (fun h => absurd (UInt64.lt_iff_toNat_lt.mpr h) lt)])
+    (UInt64.le_iff_toNat_le.mp after) spent
+  -- The written validator keeps all but its exit and withdrawable epochs.
+  have readNew : ∀ j, (((s.validators.set index.toNat
+      { v with exitEpoch := run.epoch, withdrawableEpoch := withdrawable } inside).data)[j]?) =
+      if index.toNat = j then
+        some { v with exitEpoch := run.epoch, withdrawableEpoch := withdrawable }
+      else s.validators.data[j]? := by
+    intro j
+    simp only [Serialization.Ssz.RootedForkList.data_set, Array.getElem?_set]
+  have validatorsT : t.validators.data = (s.validators.set index.toNat
+      { v with exitEpoch := run.epoch, withdrawableEpoch := withdrawable } inside).data := by
+    rw [tEq]
+    rfl
+  have balancesT : t.balances = s.balances := by rw [tEq]; rfl
+  have epochT : getCurrentEpoch t = getCurrentEpoch s := by rw [tEq]; rfl
+  have pendingT : t.pendingConsolidations electra = s.pendingConsolidations electra := by
+    rw [tEq]
+    rfl
+  have exitT :
+      t.earliestExitEpoch electra = run.epoch ∧ t.exitBalanceToConsume electra = run.left := by
+    rw [tEq]
+    exact ⟨rfl, rfl⟩
+  have consolidationT :
+      t.earliestConsolidationEpoch electra = s.earliestConsolidationEpoch electra ∧
+      t.consolidationBalanceToConsume electra = s.consolidationBalanceToConsume electra := by
+    rw [tEq]
+    exact ⟨rfl, rfl⟩
+  have sizeT : t.validators.data.size = s.validators.data.size := by
+    rw [validatorsT]
+    simp
+  clear tEq set
+  -- The exit lands the effective balance of the validator only if it lands in the window.
+  have landed : windowStake t (getCurrentEpoch t).toNat high ≤
+      windowStake s (getCurrentEpoch s).toNat high +
+        (if run.epoch.toNat ≤ high then v.effectiveBalance.toNat else 0) := by
+    unfold windowStake
+    rw [validatorsT, epochT, Serialization.Ssz.RootedForkList.data_set, Array.toList_set]
+    refine (sum_filter_set_le _ _ _ _ index.toNat (fun a member => ?_)).trans
+      (Nat.add_le_add_left ?_ _)
+    · have atIndex : s.validators.data.toList[index.toNat]? = some v := by
+        simpa using read
+      rw [atIndex, Option.mem_some_iff] at member
+      subst member
+      have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+      simp only [far, farNat, Bool.and_eq_false_iff, decide_eq_false_iff_not, Nat.not_le]
+      exact .inr below
+    · split
+      · rename_i kept
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at kept
+        simp only [kept.2, ↓reduceIte, Nat.le_refl]
+      · exact Nat.zero_le _
+  -- The exit keeps every effective balance, so it keeps the pending lifts.
+  have effective : ∀ j : Nat,
+      (t.validators.data[j]?).map (fun x : Validator => x.effectiveBalance.toNat) =
+      (s.validators.data[j]?).map (fun x : Validator => x.effectiveBalance.toNat) := by
+    intro j
+    rw [validatorsT, readNew]
+    split
+    · rename_i same
+      subst same
+      simp [read]
+    · rfl
+  have pending : pendingLifts t = pendingLifts s := by
+    unfold pendingLifts
+    simp only [electra, ↓reduceDIte, pendingT, effective]
+  -- The exit adds the excess of the validator, and keeps every other.
+  have others : ∀ j, j ≠ index.toNat → excessAt t j ≤ excessAt s j := by
+    intro j other
+    unfold excessAt
+    rw [validatorsT, readNew, balancesT, ite_eq_right (Ne.symm other)]
+  have mine : excessAt t index.toNat ≤ bookingExcess s index.toNat := by
+    unfold excessAt bookingExcess
+    rw [validatorsT, readNew, balancesT, ite_eq_left rfl, read]
+    cases s.balances.data[index.toNat]? with
+    | none => exact Nat.le_refl _
+    | some b =>
+      dsimp only
+      split <;> omega
+  have excess := sum_range_le_of_ne (excessAt t) (excessAt s) index.toNat others
+    s.validators.data.size
+  have lifts : liftsLeft t ≤ liftsLeft s + bookingExcess s index.toNat := by
+    unfold liftsLeft
+    rw [pending, sizeT]
+    split at excess <;> omega
+  unfold ChargeStep chargePotential
+  simp only [electra, ↓reduceDIte, exitT.1, exitT.2, consolidationT.1, consolidationT.2, epochT]
+  rw [epochT] at landed
   omega
 
 /-- Two charge steps make one, with the departures and the credits of both. -/
