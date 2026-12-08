@@ -1229,3 +1229,16 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
   No PQ lemma for chains keeps activity or the lifecycle yet.
   No witness against the statement from PQ is known.
 - **Callers:** Keys:4505 and CreditBudgets:2090 run before Gloas and pass their bound through `Nat.lt_trans`.
+
+## Pin drift setting reads before PQ
+
+- **Declarations:** in `Proofs/ForkChoice/FastConfirmation/PinDriftBound/Setting`, `Internal.block_gross_keys`, `Internal.block_step_gross_keys`, `Internal.credited_piece`, `Internal.credited_pieces_seated`, `Internal.seat_union_card`, `Internal.active_of_activeVoters` and the new `Setting.beforePq`.
+  In `PinDriftBound/CreditBudgets`, `Internal.activated_of_activeVoters` and `Internal.activated_of_quorum`.
+- **Before:** the sync committee binders took `.altair ≤ f`, and the three activity readers held at every fork.
+- **After:** the sync committee binders take `.altair ≤ f ∧ f < .pq`, and the three activity readers take a first premise `before : fork < .pq`.
+- **Reason for the sync binders:** the PQ state has no sync committee, so the accessors of the specification changed and the old binders no longer type-check.
+- **Reason for the activity readers:** from PQ the active list is the attesting set, not the validators active at the epoch.
+  The whole pin drift chain already runs under the `early` bound of `Run.start_state`, so the premise loses nothing on its readers.
+  A PQ port of the pin drift bound is a later row, if wanted.
+- **Callers:** every reader is in `PinDriftBound` and passes `h.beforePq`, which `Setting.early` gives.
+- **Review:** with the Keys row.
