@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.Accessors
 public import EthLib.Consensus.Proofs.Transition.UpgradePq
 import Std.Data.TreeSet.Lemmas
 import EthLib.Consensus.Proofs.Mutators
+public import EthLib.Consensus.Transition.PqRegistrations
 
 /-!
 # Control: the Heze to PQ upgrade can lower the departure count
@@ -375,6 +376,68 @@ theorem registrationsUnexited_initiateValidatorExit {fork : Fork} {config : Conf
   simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
     Array.getElem?_set, Ne.symm apart, ↓reduceIte]
   exact found
+
+private theorem unexited_with {fork : Fork} {state : BeaconState preset fork}
+    (heze : .hegota ≤ fork) (holds : RegistrationsUnexited state) {v : UInt64}
+    (index : v.toNat < state.validators.data.size)
+    (far : state.validators.data[v.toNat].exitEpoch = FAR_FUTURE_EPOCH)
+    {regs : Array ValidatorPQRegistration}
+    (sub : ∀ r ∈ regs, r ∈ (state.validatorPqRegistrations heze).data ∨ r.validatorIndex = v) :
+    RegistrationsUnexited { state with validatorPqRegistrations := fun _ => ⟨regs⟩ } := by
+  intro heze' early r member
+  rcases sub r member with old | rfl
+  · exact holds heze' early r old
+  · exact ⟨_, Array.getElem?_eq_getElem index, far⟩
+
+/-- Writer check: a Heze registration request registers only a validator that has not started
+to exit, so the invariant is kept. -/
+theorem registrationsUnexited_processValidatorPqRegistrationRequest {fork : Fork}
+    {state after : BeaconState preset fork} {heze : .hegota ≤ fork}
+    {request : ValidatorPQRegistrationRequest} (holds : RegistrationsUnexited state)
+    (computed : processValidatorPqRegistrationRequest state heze request = .ok after) :
+    RegistrationsUnexited after := by
+  unfold processValidatorPqRegistrationRequest at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  repeat' split at computed
+  all_goals first
+    | (cases computed; exact holds)
+    | (cases computed; done)
+    | skip
+  case h_1 =>
+    rename_i _ position _ _ v conv far _ _ _ _ _ _
+    have index : v.toNat = position.val := by
+      cases h : Uint64.ofNatChecked position.val with
+      | error e => simp [liftAccessor, liftArith, Except.mapError, h] at conv
+      | ok k =>
+        simp [liftAccessor, liftArith, Except.mapError, h] at conv
+        subst conv
+        exact (Uint64.ofNatChecked_ok_iff.mp h).2
+    have inside : v.toNat < state.validators.data.size := index ▸ position.isLt
+    have far' : state.validators.data[v.toNat].exitEpoch = FAR_FUTURE_EPOCH := by
+      simp only [index]
+      simpa using far
+    cases computed
+    apply unexited_with heze holds inside far'
+    intro r member
+    exact (Array.mem_or_eq_of_mem_set member).imp id (fun eq => by rw [eq])
+  case h_2 =>
+    rename_i _ position _ _ v conv far _ _ _ _ _
+    have index : v.toNat = position.val := by
+      cases h : Uint64.ofNatChecked position.val with
+      | error e => simp [liftAccessor, liftArith, Except.mapError, h] at conv
+      | ok k =>
+        simp [liftAccessor, liftArith, Except.mapError, h] at conv
+        subst conv
+        exact (Uint64.ofNatChecked_ok_iff.mp h).2
+    have inside : v.toNat < state.validators.data.size := index ▸ position.isLt
+    have far' : state.validators.data[v.toNat].exitEpoch = FAR_FUTURE_EPOCH := by
+      simp only [index]
+      simpa using far
+    cases computed
+    apply unexited_with heze holds inside far'
+    intro r member
+    rw [Array.mem_push] at member
+    exact member.imp id (fun eq => by rw [eq])
 
 end DepartureControl
 
