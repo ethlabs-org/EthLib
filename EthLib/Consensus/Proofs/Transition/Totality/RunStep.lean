@@ -346,8 +346,18 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
     (signers : SignersWithinActive state) (draws : EpochDrawsEnd config checks state)
     -- Before Altair, the epoch is within the epoch limit.
     (limit : fork < .altair → (getCurrentEpoch state).toNat ≤ preset.epochLimitBeforeAltair)
-    -- From PQ the run does not yet show that the epoch succeeds, so the caller must.
-    (pqTotal : .pq ≤ fork → ∃ after, processEpoch config checks state = .ok after) :
+    -- From PQ the run does not yet charge the reserve issuance, so it must be zero there.
+    (reserveFree : .pq ≤ fork → preset.reserveIssuanceAt config state = 0)
+    -- From PQ the reserve rewards divide by a positive quotient.
+    --
+    -- The churn quotient of consolidations is at least 2.
+    (pqQuotients : .pq ≤ fork →
+      config.RESERVE_REWARD_QUOTIENT ≠ 0 ∧ 2 ≤ config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)
+    -- From PQ the consolidation cursor plus the charge of an epoch must fit the next ceiling.
+    (consolidationRoom : ∀ pq : .pq ≤ fork,
+      consolidationCursor (Nat.le_trans (by decide) pq) state +
+          epochConsolidationChargeAt preset config budget ≤
+        start.ceilingAt preset budget (elapsed + 1)) :
     ∃ after, processEpoch config checks state = .ok after := by
   have le := Nat.le_of_lt counted
   have summedLe := holds.effective_le conditions le
@@ -441,7 +451,55 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
         Nat.mul_le_mul_right _ (by omega)
       have loadRoom := conditions.loadRoom
       by_cases pq : Fork.pq ≤ fork
-      · exact pqTotal pq
+      · -- From PQ the reserve issuance is zero, so the supply bound is the one before PQ.
+        have supply : balanceSum state + pendingDepositSum state +
+            preset.epochIssuance total.toNat + preset.reserveIssuanceAt config state < 2 ^ 63 := by
+          rw [reserveFree pq, Nat.add_zero]
+          exact supply
+        -- The run charge of the consolidation queue leaves room for the bookings of the epoch.
+        have headroom : ∀ firstEpoch,
+            computeActivationExitEpoch preset (getCurrentEpoch state) = .ok firstEpoch →
+            (max (state.earliestConsolidationEpoch electra) firstEpoch).toNat +
+              effectiveBalanceSum state / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) +
+              min config.MAX_ACTIVE_VALIDATORS.toNat state.validators.data.size +
+              preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+                (max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+                  preset.MIN_ACTIVATION_BALANCE.toNat /
+                  (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) < 2 ^ 64 := by
+          intro firstEpoch firstOk
+          have room := consolidationRoom pq
+          have succ : start.ceilingAt preset budget (elapsed + 1) =
+              start.ceilingAt preset budget elapsed + start.exitStep preset budget := by
+            simp only [RunStart.ceilingAt, Nat.add_mul, Nat.one_mul, Nat.add_assoc]
+          have firstIs := (computeActivationExitEpoch_ok_iff.mp firstOk).2
+          have divLe := Nat.div_le_div_right
+            (c := preset.MIN_ACTIVATION_BALANCE.toNat + 1) summedLe
+          have seats := Nat.min_le_left config.MAX_ACTIVE_VALIDATORS.toNat
+            state.validators.data.size
+          unfold consolidationCursor epochConsolidationChargeAt bidCap at room
+          rw [UInt64.toNat_max, firstIs]
+          omega
+        exact processEpoch_total_of_pq pq conditions.positive conditions.configPositive
+          conditions.roots conditions.bands fitted conditions.half
+          conditions.lookahead conditions.members last room (by omega) (by omega)
+          (loadLe.trans load.1) shaped.balancesMatch shaped.participationMatches
+          shaped.inactivityScoresMatch shaped.capped summedLe tripled funded (holds.scores _)
+          scoreRoom active
+          (fun flagIndex => ⟨indices flagIndex, listed flagIndex, weighed flagIndex⟩)
+          (fun flagIndex => (signers total active).2 altair flagIndex _ _ (listed flagIndex)
+            (weighed flagIndex))
+          supply invariant.ordered invariant.settled
+          (ceiling := start.ceilingAt preset budget elapsed + 1) (by omega) (holds.queue electra)
+          (fun validator member set => (holds.exits validator member set).trans (Nat.le_succ _))
+          (by omega) conditions.minimum conditions.maximum exitCarried depositCarried
+          (shaped.inside electra) slashedFits slashedProduct halfway
+          (by have := holds.summaries capella; omega) (fun _ => conditions.slots)
+          conditions.caps.compounding (loadLe.trans load.2.2)
+          (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ loadLe) loadRoom.1)
+          (fun _ => ⟨Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ loadLe) (loadRoom.2.1 _),
+            Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ loadLe))
+              loadRoom.2.2⟩)
+          draws.proposers draws.ptc (pqQuotients pq).1 (pqQuotients pq).2 headroom
       have beforePq : fork < .pq := Nat.lt_of_not_le pq
       exact processEpoch_total_of_electra electra beforePq conditions.positive
         conditions.configPositive
