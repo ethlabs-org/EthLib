@@ -2722,20 +2722,19 @@ private theorem upgrade {pre : ForkedBeaconState preset}
     (eligible : ∀ heze : .hegota ≤ pre.fork, pre.fork < .pq →
       RegisteredValidatorsEligible pre.state heze)
     (aligned : bound ≤ (getCurrentEpoch pre.state).toNat)
-    (delays : pre.fork < .pq → .pq ≤ post.val.fork →
+    (crossing : pre.fork < .pq → .pq ≤ post.val.fork →
       config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
-        config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+        config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ∧
+        0 < config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (ok : upgradeNext config checks pre = .ok post) :
     PendingConsolidationsOrdered config bound post.val.state ∧ PendingApart post.val.state := by
   by_cases pq : .pq ≤ post.val.fork
   · obtain ⟨state, upgraded, rfl, reached, crossed⟩ := upgradeNext_pq_cases ok pq
-    have longer := delays (show Fork.hegota < .pq by decide) pq
+    obtain ⟨longer, positive⟩ := crossing (show Fork.hegota < .pq by decide) pq
     rw [reached]
     exact upgradeToPq_ordered crossed holds
       (eligible (show Fork.hegota ≤ .hegota by decide) (show Fork.hegota < .pq by decide)) aligned
-      longer
-      (Nat.lt_of_lt_of_le delay longer)
+      longer positive
   exact upgradeNext_pending
     (P := fun s => PendingConsolidationsOrdered config bound s ∧ PendingApart s)
     (fun _ before => ⟨⟨fun electra => absurd electra (Nat.not_le_of_lt before),
@@ -2768,10 +2767,10 @@ private theorem upgrades {forked upgraded : ForkedBeaconState preset}
     (eligible : ∀ heze : .hegota ≤ forked.fork, forked.fork < .pq →
       RegisteredValidatorsEligible forked.state heze)
     (aligned : bound ≤ (getCurrentEpoch forked.state).toNat)
-    (delays : forked.fork < .pq → .pq ≤ upgraded.fork →
+    (crossing : forked.fork < .pq → .pq ≤ upgraded.fork →
       config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
-        config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+        config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ∧
+        0 < config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (ok : processUpgrades config checks forked = .ok upgraded) :
     PendingConsolidationsOrdered config bound upgraded.state ∧ PendingApart upgraded.state := by
   -- Each state keeps the slot, and the registrations stay eligible until PQ.
@@ -2789,8 +2788,8 @@ private theorem upgrades {forked upgraded : ForkedBeaconState preset}
         fun heze before => upgradeNext_registeredEligible step heze before, fun reached => ?_⟩
       exact upgrade (ordered (Nat.le_trans (Nat.le_of_lt post.property) reached)) eligiblePre
         (by rw [epoch]; exact aligned)
-        (fun before pq => delays (Nat.lt_of_le_of_lt early before) (Nat.le_trans pq reached))
-        delay step)
+        (fun before pq => crossing (Nat.lt_of_le_of_lt early before) (Nat.le_trans pq reached))
+        step)
     ⟨Nat.le_refl _, rfl, eligible, fun _ => holds⟩ ok
   exact all.2.2.2 (Nat.le_refl _)
 
@@ -2812,7 +2811,9 @@ private theorem step {x y : ForkedBeaconState preset}
     have initial := advance holds slotOk
     have rest := upgrades (forked := ⟨x.fork, advanced⟩) initial
       (fun heze before => advanceSlot_registeredEligible before slotOk (eligible heze before))
-      (Nat.le_refl _) delays delay upgraded
+      (Nat.le_refl _)
+      (fun before pq => let longer := delays before pq; ⟨longer, Nat.lt_of_lt_of_le delay longer⟩)
+      upgraded
     rw [show getCurrentEpoch y.state = getCurrentEpoch advanced from
       congrArg (computeEpochAtSlot preset) (processUpgrades_slot upgraded)]
     exact rest
@@ -2848,18 +2849,18 @@ theorem advanceSlot (holds : PendingConsolidationsSound config state)
 
 The registrations of a Heze state must be eligible.
 
-An upgrade to PQ needs a positive withdrawal delay and an unregistered delay no shorter. -/
+An upgrade to PQ needs a positive unregistered delay, no shorter than the withdrawal delay. -/
 theorem processUpgrades {forked upgraded : ForkedBeaconState preset}
     (holds : PendingConsolidationsSound config forked.state)
     (eligible : ∀ heze : .hegota ≤ forked.fork, forked.fork < .pq →
       RegisteredValidatorsEligible forked.state heze)
-    (delays : forked.fork < .pq → .pq ≤ upgraded.fork →
+    (crossing : forked.fork < .pq → .pq ≤ upgraded.fork →
       config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
-        config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+        config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ∧
+        0 < config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (ok : processUpgrades config checks forked = .ok upgraded) :
     PendingConsolidationsSound config upgraded.state := by
-  have rest := PendingConsolidationsOrdered.upgrades holds eligible (Nat.le_refl _) delays delay ok
+  have rest := PendingConsolidationsOrdered.upgrades holds eligible (Nat.le_refl _) crossing ok
   rw [PendingConsolidationsSound, show getCurrentEpoch upgraded.state = getCurrentEpoch forked.state
     from congrArg (computeEpochAtSlot preset) (processUpgrades_slot ok)]
   exact rest
@@ -3130,9 +3131,9 @@ private theorem AppendsActive.trans {f : Fork} {s u t : BeaconState preset f}
   · obtain ⟨w, read, later, assigned, active⟩ := new' c fresh
     exact ⟨w, read, epoch ▸ later, assigned, active⟩
 
-/-- A block step: the frame, the registry lifecycle and the growth of the queue. -/
+/-- A block step: the frame, the registry lifecycle before PQ and the growth of the queue. -/
 def RiseStep {f : Fork} (s t : BeaconState preset f) : Prop :=
-  Frame s t ∧ RegistryLifecycle s t ∧ Grows s t
+  Frame s t ∧ (f < .pq → RegistryLifecycle s t) ∧ Grows s t
 
 /-- A block step that appends to the queue, at every fork. -/
 private def AppendStep {f : Fork} (s t : BeaconState preset f) : Prop :=
@@ -3379,18 +3380,18 @@ theorem grows_processBlock {engine : ExecutionEngine preset f}
   let ⟨frame, life, appends⟩ := appends_processBlock delay ok
   ⟨frame, life, appends.grows⟩
 
-/-- A block from Altair keeps the frame and the lifecycle.
+/-- A block from Altair keeps the frame, and the lifecycle before PQ.
 
 It appends to the queue of pending consolidations. -/
 theorem appendStep_processBlock {engine : ExecutionEngine preset f}
-    {block : BeaconBlock preset f} (altair : .altair ≤ f)
+    {block : BeaconBlock preset f} (_altair : .altair ≤ f)
     (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (ok : processBlock config checks engine s block = .ok t) :
-    Frame s t ∧ RegistryLifecycle s t ∧ Appends s t :=
+    Frame s t ∧ (f < .pq → RegistryLifecycle s t) ∧ Appends s t :=
   let ⟨frame, _, appends⟩ := appends_processBlock delay ok
-  ⟨frame, registryLifecycle_processBlock ok, appends⟩
+  ⟨frame, fun beforePq => registryLifecycle_processBlock beforePq ok, appends⟩
 
-/-- A block from Altair keeps the frame and the lifecycle, and its queue only grows. -/
+/-- A block from Altair keeps the frame, and the lifecycle before PQ; its queue only grows. -/
 theorem riseStep_processBlock {engine : ExecutionEngine preset f}
     {block : BeaconBlock preset f} (altair : .altair ≤ f)
     (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
