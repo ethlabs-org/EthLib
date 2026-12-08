@@ -193,7 +193,7 @@ theorem funding_before_of {fork : Fork} {s t : BeaconState preset fork}
       processSlashings a = .ok b → potential b ≤ potential a)
     (pendingBound : ∀ {a b} (electra : .pectra ≤ fork), a.slot = s.slot →
       s.validators.data.size ≤ a.validators.data.size → BalancesMatch a → ExitsOrdered a →
-      ActivationExitOrder a → PendingConsolidationInvariant config a →
+      PendingConsolidationInvariant config a →
       processPendingBalances config checks a = .ok b →
       ∃ deposited, processPendingDeposits config checks a electra = .ok deposited ∧
         processPendingConsolidations deposited electra = .ok b ∧
@@ -201,7 +201,7 @@ theorem funding_before_of {fork : Fork} {s t : BeaconState preset fork}
           potential a + (a.depositBalanceToConsume electra).toNat + cap +
             withdrawnConsolidationCredit ⟨.deposits, ⟨fork, a⟩, ⟨fork, deposited⟩, 0, 0⟩)
     (matched : BalancesMatch s) (ordered : ExitsOrdered s)
-    (activation : ActivationExitOrder s) (pending : PendingConsolidationInvariant config s)
+    (pending : PendingConsolidationInvariant config s)
     (ok : epochBeforePayments config checks s = .ok t)
     (events : List (BalanceEvent preset))
     (replayed : epochBalanceReplay (config := config) (checks := checks) s = .ok (t, events)) :
@@ -237,7 +237,6 @@ theorem funding_before_of {fork : Fork} {s t : BeaconState preset fork}
           EpochStage.Edge config checks k a b → P a → P b) (start : P s) : P reset :=
       trace.transport (fun a b => P a → P b) (fun _ => id) (fun one two => two ∘ one)
         (fun _ _ _ _ computed => step (EpochStage.action_cases.mp computed)) start
-    have resetActivation := kept (fun edge => edge.activationExitOrder) activation
     have resetPending := kept (fun edge => edge.pendingConsolidationInvariant) pending
     -- After justification, the stages up to the eth1 reset are mutator frames.
     obtain ⟨carry, frame, resetMatch⟩ := funding_epoch_prefix electra
@@ -254,8 +253,7 @@ theorem funding_before_of {fork : Fork} {s t : BeaconState preset fork}
     have resetSlot : reset.slot = s.slot := frame.slot.trans
       (justifiedOk.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.2
     obtain ⟨deposited', depositedOk', _, pendingFunding⟩ := pendingBound electra resetSlot
-      (justifiedSize.trans frame.registryGrows) resetMatch resetOrder resetActivation
-      resetPending pendingOk
+      (justifiedSize.trans frame.registryGrows) resetMatch resetOrder resetPending pendingOk
     rw [Except.ok.inj (depositedOk'.symm.trans depositedOk), carry] at pendingFunding
     simp only [electra, ↓reduceDIte, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
       fundingCredit, fundingCarry, ↓reduceIte, Nat.add_zero]
@@ -276,7 +274,7 @@ private theorem funding_before {fork : Fork} {s t : BeaconState preset fork}
     (indexable : s.RegistryIndexable)
     (delay : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (matched : BalancesMatch s) (ordered : ExitsOrdered s)
-    (activation : ActivationExitOrder s) (pending : PendingConsolidationInvariant config s)
+    (pending : PendingConsolidationInvariant config s)
     (ok : epochBeforePayments config checks s = .ok t)
     (events : List (BalanceEvent preset))
     (replayed : epochBalanceReplay (config := config) (checks := checks) s = .ok (t, events)) :
@@ -290,9 +288,9 @@ private theorem funding_before {fork : Fork} {s t : BeaconState preset fork}
       change a.validators.data.size ≤ 2 ^ 64
       rw [size]
       exact indexable) ok)
-    (fun electra _ _ matched ordered activation pending ok =>
-      funding_pending_balances electra gloas flag delay matched ordered activation pending ok)
-    matched ordered activation pending ok events replayed
+    (fun electra _ _ matched ordered pending ok =>
+      funding_pending_balances electra gloas flag delay matched ordered pending ok)
+    matched ordered pending ok events replayed
 
 /-- The stages after the effective-balance update keep the funding and the deposit carry. -/
 private theorem funding_late_of {fork : Fork} {s t : BeaconState preset fork}
@@ -388,7 +386,6 @@ theorem funding_epoch {fork : Fork} {s t middle : BeaconState preset fork}
     (indexable : s.RegistryIndexable)
     (delay : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (matched : BalancesMatch s) (ordered : ExitsOrdered s)
-    (activation : ActivationExitOrder s)
     (pending : PendingConsolidationInvariant config s)
     (ok : processEpoch config checks s = .ok t)
     (events : List (BalanceEvent preset))
@@ -398,7 +395,7 @@ theorem funding_epoch {fork : Fork} {s t middle : BeaconState preset fork}
         (events.map fundingCredit).sum := by
   apply funding_epoch_of (fun a => fundedStake ⟨fork, a⟩) funding_stage
     (fun events ok replayed => funding_before gloas flag indexable delay matched ordered
-      activation pending ok events replayed)
+      pending ok events replayed)
     (fun {a b} _ updatedEdge => ?_) matched ok events replayed
   have sources : fundingSources b = fundingSources a := by
     unfold fundingSources

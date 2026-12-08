@@ -287,7 +287,6 @@ theorem funding_slot {x y : ForkedBeaconState preset}
     (indexable : x.state.RegistryIndexable)
     (delay : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (matched : BalancesMatch x.state) (ordered : ExitsOrdered x.state)
-    (activation : ActivationExitOrder x.state)
     (pending : PendingConsolidationInvariant config x.state)
     (ok : advanceSlotAcross config checks x = .ok y)
     (events : List (BalanceEvent preset))
@@ -306,7 +305,7 @@ theorem funding_slot {x y : ForkedBeaconState preset}
     (by rw [cachedEq]; exact indexable) delay
     ((frame_processSlot cachedOk).balancesMatch matched)
     ((frame_processSlot cachedOk).exitsOrdered ordered)
-    (by rw [cachedEq]; exact activation) (by rw [cachedEq]; exact pending)
+    (by rw [cachedEq]; exact pending)
     epochOk added replay
 
 end EthLib.Consensus.DirectSafety

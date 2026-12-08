@@ -3761,6 +3761,10 @@ def depositWindow (x : ForkedBeaconState preset) (high : Nat) : Nat :=
 
 /-- Funding that can still support active stake, including queued consolidation sources.
 
+A future activation counts only while the validator has not exited.
+
+From PQ an entrant that loses admission keeps activation `FAR_FUTURE_EPOCH` and exits at once.
+
 The maximum retains effective stake above actual balance without counting all registry entries. -/
 def fundedStake (x : ForkedBeaconState preset) : Nat :=
   (x.state.validators.data.toList.zipIdx.map fun (v, i) =>
@@ -3768,7 +3772,8 @@ def fundedStake (x : ForkedBeaconState preset) : Nat :=
       (x.state.pendingConsolidations electra).data.any (fun c => c.sourceIndex.toNat == i)
       else false
     if isActiveValidator v (getCurrentEpoch x.state) ||
-        getCurrentEpoch x.state < v.activationEpoch || pending then
+        (getCurrentEpoch x.state < v.activationEpoch &&
+          getCurrentEpoch x.state < v.exitEpoch) || pending then
       max (effectiveAt x i) (actualBalanceAt x i)
     else 0).sum
 
@@ -3843,7 +3848,8 @@ theorem funding_active_le (x : ForkedBeaconState preset)
   unfold fundedStake
   rw [funding_sum_zipIdx x.state.validators.data.toList (fun v i =>
     if isActiveValidator v (getCurrentEpoch x.state) ||
-        decide (getCurrentEpoch x.state < v.activationEpoch) ||
+        (decide (getCurrentEpoch x.state < v.activationEpoch) &&
+          decide (getCurrentEpoch x.state < v.exitEpoch)) ||
         (if electra : .pectra ≤ x.fork then
           (x.state.pendingConsolidations electra).data.any (fun c => c.sourceIndex.toNat == i)
           else false) then max (effectiveAt x i) (actualBalanceAt x i) else 0)]
@@ -3917,6 +3923,42 @@ theorem funding_lifecycle_support {v w : Validator} {before after : Epoch}
     have old := UInt64.le_iff_toNat_le.mp oldActivation
     omega
 
+/-- `funding_lifecycle_support` for a future activation that has not exited. -/
+theorem funding_lifecycle_support_unexited {v w : Validator} {before after : Epoch}
+    (life : ValidatorLifecycle v w) (epochs : before.toNat ≤ after.toNat)
+    (active : isActiveValidator w after = true ∨
+      (after < w.activationEpoch ∧ after < w.exitEpoch)) :
+    isActiveValidator v before = true ∨
+      (before < v.activationEpoch ∧ before < v.exitEpoch) := by
+  have exits : after < w.exitEpoch := by
+    rcases active with active | future
+    · simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
+      exact active.2
+    · exact future.2
+  have farValue : (UInt64.ofNat (2 ^ 64 - 1)).toNat = 18446744073709551615 := rfl
+  have exit : before < v.exitEpoch := by
+    by_cases assigned : v.exitEpoch = FAR_FUTURE_EPOCH
+    · have beyond := UInt64.lt_iff_toNat_lt.mp exits
+      have bound := w.exitEpoch.toNat_lt
+      rw [UInt64.lt_iff_toNat_lt, assigned]
+      simp only [FAR_FUTURE_EPOCH]
+      omega
+    · rw [life.exitEpoch assigned] at exits
+      exact UInt64.lt_iff_toNat_lt.mpr (lt_of_le_of_lt epochs
+        (UInt64.lt_iff_toNat_lt.mp exits))
+  rcases funding_lifecycle_support life epochs (active.imp id And.left) with old | future
+  · exact Or.inl old
+  · exact Or.inr ⟨future, exit⟩
+
+/-- Under `ActivationExitOrder`, every future activation is unexited.
+
+So before PQ the funded stake counts the same validators as without the exit test. -/
+theorem funding_future_unexited {fork : Fork} {s : BeaconState preset fork}
+    (order : ∀ v ∈ s.validators.data, v.activationEpoch ≤ v.exitEpoch) {v : Validator}
+    (member : v ∈ s.validators.data) {epoch : Epoch} (future : epoch < v.activationEpoch) :
+    epoch < v.exitEpoch :=
+  UInt64.lt_of_lt_of_le future (order v member)
+
 private theorem funding_source_inactive (v : Validator) (current next : Epoch)
     (nextEq : next.toNat = current.toNat + 1)
     (delay : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -3935,7 +3977,8 @@ def fundingPotential {fork : Fork} (s : BeaconState preset fork)
   ∑ i ∈ Finset.range s.validators.data.size,
     (s.validators.data[i]?.map fun v =>
       if isActiveValidator v (getCurrentEpoch s) ||
-          decide (getCurrentEpoch s < v.activationEpoch) ||
+          (decide (getCurrentEpoch s < v.activationEpoch) &&
+            decide (getCurrentEpoch s < v.exitEpoch)) ||
           queue.any (fun c => c.sourceIndex.toNat == i) then
         max (effectiveAt ⟨fork, s⟩ i) (actualBalanceAt ⟨fork, s⟩ i)
       else 0).getD 0
@@ -3950,7 +3993,8 @@ theorem fundingPotential_eq {fork : Fork} (s : BeaconState preset fork) :
   unfold fundedStake fundingSources
   rw [funding_sum_zipIdx s.validators.data.toList (fun v i =>
     if isActiveValidator v (getCurrentEpoch s) ||
-        decide (getCurrentEpoch s < v.activationEpoch) ||
+        (decide (getCurrentEpoch s < v.activationEpoch) &&
+          decide (getCurrentEpoch s < v.exitEpoch)) ||
         (if electra : .pectra ≤ fork then
           (s.pendingConsolidations electra).data.any (fun c => c.sourceIndex.toNat == i)
           else false)
@@ -3977,6 +4021,7 @@ theorem fundingPotential_mono {fork : Fork} (s : BeaconState preset fork)
       exact List.any_eq_true.mpr ⟨c, included c member, eq⟩
     cases active : isActiveValidator v (getCurrentEpoch s) <;>
       cases future : decide (getCurrentEpoch s < v.activationEpoch) <;>
+      cases exit : decide (getCurrentEpoch s < v.exitEpoch) <;>
       cases queued : one.any (fun c => c.sourceIndex.toNat == i) <;>
       simp_all
 
@@ -3993,7 +4038,8 @@ theorem fundingPotential_change {fork : Fork} {s t : BeaconState preset fork}
     (pending : ∀ i, queue.any (fun c => c.sourceIndex.toNat == i) = true →
       beforeQueue.any (fun c => c.sourceIndex.toNat == i) = true ∨
         ∃ v, s.validators.data[i]? = some v ∧
-          (isActiveValidator v (getCurrentEpoch s) = true ∨ getCurrentEpoch s < v.activationEpoch))
+          (isActiveValidator v (getCurrentEpoch s) = true ∨
+            (getCurrentEpoch s < v.activationEpoch ∧ getCurrentEpoch s < v.exitEpoch)))
     (funding : ∀ i, max (effectiveAt ⟨fork, t⟩ i) (actualBalanceAt ⟨fork, t⟩ i) ≤
       max (effectiveAt ⟨fork, s⟩ i) (actualBalanceAt ⟨fork, s⟩ i) + credits i) :
     fundingPotential t queue ≤ fundingPotential s beforeQueue +
@@ -4007,14 +4053,16 @@ theorem fundingPotential_change {fork : Fork} {s t : BeaconState preset fork}
   obtain ⟨w, read, lifecycle⟩ := life.validators i _ found
   simp only [found, read, Option.map_some, Option.getD_some]
   by_cases chosen : (isActiveValidator w (getCurrentEpoch t) ||
-      decide (getCurrentEpoch t < w.activationEpoch) ||
+      (decide (getCurrentEpoch t < w.activationEpoch) &&
+        decide (getCurrentEpoch t < w.exitEpoch)) ||
       queue.any (fun c => c.sourceIndex.toNat == i)) = true
   · have prior : (isActiveValidator s.validators.data[i] (getCurrentEpoch s) ||
-        decide (getCurrentEpoch s < s.validators.data[i].activationEpoch) ||
+        (decide (getCurrentEpoch s < s.validators.data[i].activationEpoch) &&
+          decide (getCurrentEpoch s < s.validators.data[i].exitEpoch)) ||
         beforeQueue.any (fun c => c.sourceIndex.toNat == i)) = true := by
-      simp only [Bool.or_eq_true, decide_eq_true_eq] at chosen ⊢
+      simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at chosen ⊢
       rcases chosen with recent | queued
-      · exact Or.inl (funding_lifecycle_support lifecycle epochs recent)
+      · exact Or.inl (funding_lifecycle_support_unexited lifecycle epochs recent)
       · rcases pending i queued with queued | ⟨v, same, recent⟩
         · exact Or.inr queued
         · have equal := Option.some.inj (found.symm.trans same)
@@ -4051,14 +4099,16 @@ private theorem funding_append {fork : Fork} {s t : BeaconState preset fork}
   have old : (∑ i ∈ Finset.range s.validators.data.size,
       ((s.validators.data.push v)[i]?.map fun w =>
         if isActiveValidator w (getCurrentEpoch t) ||
-            decide (getCurrentEpoch t < w.activationEpoch) ||
+            (decide (getCurrentEpoch t < w.activationEpoch) &&
+              decide (getCurrentEpoch t < w.exitEpoch)) ||
             queue.any (fun c => c.sourceIndex.toNat == i) then
           max (effectiveAt ⟨fork, t⟩ i) (actualBalanceAt ⟨fork, t⟩ i)
         else 0).getD 0) =
       ∑ i ∈ Finset.range s.validators.data.size,
         (s.validators.data[i]?.map fun w =>
           if isActiveValidator w (getCurrentEpoch s) ||
-              decide (getCurrentEpoch s < w.activationEpoch) ||
+              (decide (getCurrentEpoch s < w.activationEpoch) &&
+                decide (getCurrentEpoch s < w.exitEpoch)) ||
               queue.any (fun c => c.sourceIndex.toNat == i) then
             max (effectiveAt ⟨fork, s⟩ i) (actualBalanceAt ⟨fork, s⟩ i)
           else 0).getD 0 := by
@@ -4118,12 +4168,14 @@ private theorem fundingPotential_transfer {fork : Fork} {s t : BeaconState prese
     fundingPotential t rest ≤ fundingPotential s (c :: rest) := by
   let before := fun i => (s.validators.data[i]?.map fun w =>
     if isActiveValidator w (getCurrentEpoch s) ||
-        decide (getCurrentEpoch s < w.activationEpoch) ||
+        (decide (getCurrentEpoch s < w.activationEpoch) &&
+          decide (getCurrentEpoch s < w.exitEpoch)) ||
         (c :: rest).any (fun d => d.sourceIndex.toNat == i) then
       max (effectiveAt ⟨fork, s⟩ i) (actualBalanceAt ⟨fork, s⟩ i) else 0).getD 0
   let after := fun i => (t.validators.data[i]?.map fun w =>
     if isActiveValidator w (getCurrentEpoch t) ||
-        decide (getCurrentEpoch t < w.activationEpoch) ||
+        (decide (getCurrentEpoch t < w.activationEpoch) &&
+          decide (getCurrentEpoch t < w.exitEpoch)) ||
         rest.any (fun d => d.sourceIndex.toNat == i) then
       max (effectiveAt ⟨fork, t⟩ i) (actualBalanceAt ⟨fork, t⟩ i) else 0).getD 0
   have epoch : getCurrentEpoch t = getCurrentEpoch s := by simp [getCurrentEpoch, slot]
@@ -4140,8 +4192,8 @@ private theorem fundingPotential_transfer {fork : Fork} {s t : BeaconState prese
         obtain ⟨d, member, eq⟩ := List.any_eq_true.mp yes
         exact absent d member (UInt64.toNat_inj.mp (by simpa using eq))
       simp only [after, before, registry, epoch, found, Option.map_some, Option.getD_some,
-        inactive, UInt64.not_lt.mpr activated, decide_false, Bool.false_or, noSource,
-        Bool.false_eq_true, ↓reduceIte, List.any_cons, beq_self_eq_true, Bool.true_or,
+        inactive, UInt64.not_lt.mpr activated, decide_false, Bool.false_and, Bool.false_or,
+        noSource, Bool.false_eq_true, ↓reduceIte, List.any_cons, beq_self_eq_true, Bool.true_or,
         Nat.zero_add]
       have eff : effectiveAt ⟨fork, s⟩ c.sourceIndex.toNat = v.effectiveBalance.toNat := by
         simp [effectiveAt, found]
@@ -4431,7 +4483,8 @@ private theorem funding_supported_balance_change {fork : Fork} {s t : BeaconStat
       ∑ i ∈ Finset.range s.validators.data.size,
         (s.validators.data[i]?.map fun v =>
           if isActiveValidator v (getCurrentEpoch s) ||
-              decide (getCurrentEpoch s < v.activationEpoch) ||
+              (decide (getCurrentEpoch s < v.activationEpoch) &&
+                decide (getCurrentEpoch s < v.exitEpoch)) ||
               queue.any (fun c => c.sourceIndex.toNat == i) then
             actualBalanceAt ⟨fork, t⟩ i - actualBalanceAt ⟨fork, s⟩ i
           else 0).getD 0 := by
@@ -4449,16 +4502,14 @@ private theorem funding_supported_balance_change {fork : Fork} {s t : BeaconStat
     split <;> omega
 
 private theorem funding_withdrawn_support (v : Validator) (epoch : Epoch)
-    (ordered : v.exitEpoch ≤ v.withdrawableEpoch)
-    (activated : v.activationEpoch ≤ epoch) (withdrawn : v.withdrawableEpoch ≤ epoch) :
-    isActiveValidator v epoch = false ∧ ¬ epoch < v.activationEpoch := by
+    (ordered : v.exitEpoch ≤ v.withdrawableEpoch) (withdrawn : v.withdrawableEpoch ≤ epoch) :
+    isActiveValidator v epoch = false ∧ ¬ epoch < v.exitEpoch := by
   have exited : v.exitEpoch ≤ epoch := UInt64.le_trans ordered withdrawn
-  exact ⟨by simp [isActiveValidator, UInt64.not_lt.mpr exited], UInt64.not_lt.mpr activated⟩
+  exact ⟨by simp [isActiveValidator, UInt64.not_lt.mpr exited], UInt64.not_lt.mpr exited⟩
 
 private theorem funding_balance_selection {fork : Fork} {s t : BeaconState preset fork}
     (queue : List PendingConsolidation) (registry : t.validators = s.validators)
-    (slot : t.slot = s.slot) (ordered : ExitsOrdered s)
-    (activation : ∀ v ∈ s.validators.data, v.activationEpoch ≤ v.exitEpoch) :
+    (slot : t.slot = s.slot) (ordered : ExitsOrdered s) :
     fundingPotential t queue ≤ fundingPotential s queue +
       ∑ i ∈ Finset.range s.validators.data.size,
         (s.validators.data[i]?.map fun v =>
@@ -4477,11 +4528,8 @@ private theorem funding_balance_selection {fork : Fork} {s t : BeaconState prese
     simp only [Option.map_some, Option.getD_some]
     by_cases withdrawn : v.withdrawableEpoch ≤ getCurrentEpoch s
     · have member := Array.mem_of_getElem? found
-      have activated := UInt64.le_trans (activation v member)
-        (UInt64.le_trans (ordered v member) withdrawn)
-      obtain ⟨inactive, notFuture⟩ := funding_withdrawn_support v _
-        (ordered v member) activated withdrawn
-      simp [withdrawn, inactive, notFuture]
+      obtain ⟨inactive, exited⟩ := funding_withdrawn_support v _ (ordered v member) withdrawn
+      simp [withdrawn, inactive, exited]
     · simp only [withdrawn, ↓reduceIte]
       split <;> omega
 
@@ -4517,7 +4565,6 @@ private theorem funding_withdrawn_change {fork : Fork} {s t : BeaconState preset
     (status : depositTargetStatus s nextEpoch deposit.pubkey = .ok (exited, true))
     (nextEq : nextEpoch.toNat = (getCurrentEpoch s).toNat + 1)
     (ordered : ExitsOrdered s)
-    (activation : ∀ v ∈ s.validators.data, v.activationEpoch ≤ v.exitEpoch)
     (ok : applyPendingDeposit config checks s deposit = .ok t) :
     fundingPotential t queue ≤ fundingPotential s queue +
       ∑ i ∈ Finset.range s.validators.data.size,
@@ -4535,7 +4582,7 @@ private theorem funding_withdrawn_change {fork : Fork} {s t : BeaconState preset
   obtain ⟨position, found⟩ := known
   have registry : t.validators = s.validators := (applyPendingDeposit_known found ok).2
   apply (funding_balance_selection queue registry (frame_applyPendingDeposit ok).slot
-    ordered activation).trans
+    ordered).trans
   apply Nat.add_le_add_left
   apply Finset.sum_le_sum
   intro i _
@@ -4560,13 +4607,12 @@ private theorem funding_withdrawn_selected {fork : Fork} {s t : BeaconState pres
     (status : depositTargetStatus s nextEpoch deposit.pubkey = .ok (exited, true))
     (nextEq : nextEpoch.toNat = (getCurrentEpoch s).toNat + 1)
     (ordered : ExitsOrdered s)
-    (activation : ∀ v ∈ s.validators.data, v.activationEpoch ≤ v.exitEpoch)
     (selected : ∀ i, i ∉ indices → queue.any (fun c => c.sourceIndex.toNat == i) = true →
       ∀ v, s.validators.data[i]? = some v → ¬ v.withdrawableEpoch < nextEpoch)
     (ok : applyPendingDeposit config checks s deposit = .ok t) :
     fundingPotential t queue ≤ fundingPotential s queue +
       ∑ i ∈ indices, (actualBalanceAt ⟨fork, t⟩ i - actualBalanceAt ⟨fork, s⟩ i) := by
-  apply (funding_withdrawn_change queue status nextEq ordered activation ok).trans
+  apply (funding_withdrawn_change queue status nextEq ordered ok).trans
   apply Nat.add_le_add_left
   calc
     _ ≤ ∑ i ∈ Finset.range s.validators.data.size,
@@ -4620,7 +4666,6 @@ private theorem funding_pass_potential {fork : Fork} {stop : PendingDeposit → 
       {count : Nat} {postponed : Array PendingDeposit} {pass},
       passPendingDeposits config checks stop nextEpoch available s processed count postponed
         deposits = .ok pass → BalancesMatch s → ExitsOrdered s →
-      (∀ v ∈ s.validators.data, v.activationEpoch ≤ v.exitEpoch) →
       nextEpoch.toNat = (getCurrentEpoch s).toNat + 1 →
       (∀ i, i ∉ indices → queue.any (fun c => c.sourceIndex.toNat == i) = true →
         ∀ v, s.validators.data[i]? = some v → ¬ v.withdrawableEpoch < nextEpoch) →
@@ -4628,9 +4673,9 @@ private theorem funding_pass_potential {fork : Fork} {stop : PendingDeposit → 
         fundingPotential s queue + pass.1.processed.toNat +
           ∑ i ∈ indices,
             (actualBalanceAt ⟨fork, pass.1.state⟩ i - actualBalanceAt ⟨fork, s⟩ i)
-  | [], _, _, _, _, _, ok, _, _, _, _, _ => by cases ok; simp
+  | [], _, _, _, _, _, ok, _, _, _, _ => by cases ok; simp
   | deposit :: rest, s, processed, count, postponed, pass, ok, matched, ordered,
-      activation, nextEq, selected => by
+      nextEq, selected => by
     unfold passPendingDeposits at ok
     simp only [bind, Except.bind, pure, Except.pure] at ok
     split at ok
@@ -4650,13 +4695,12 @@ private theorem funding_pass_potential {fork : Fork} {stop : PendingDeposit → 
       have frame := frame_applyPendingDeposit credited
       have epoch : getCurrentEpoch t = getCurrentEpoch s := by simp [getCurrentEpoch, frame.slot]
       have ih := funding_pass_potential queue indices (deposits := rest) passed
-        (frame.balancesMatch matched) (frame.exitsOrdered ordered)
-        (ActivationExitOrder.applyPendingDeposit activation credited) (epoch ▸ nextEq)
+        (frame.balancesMatch matched) (frame.exitsOrdered ordered) (epoch ▸ nextEq)
         (fun i outside pending => funding_deposit_selection credited i (selected i outside pending))
       have one := funding_withdrawn_selected queue indices (exited := status.1)
         (by
           have equal : status = (status.1, true) := by cases status; simp_all
-          exact equal ▸ (liftAccessor_ok.mp statusOk)) nextEq ordered activation selected credited
+          exact equal ▸ (liftAccessor_ok.mp statusOk)) nextEq ordered selected credited
       have sums : (∑ i ∈ indices, (actualBalanceAt ⟨fork, t⟩ i - actualBalanceAt ⟨fork, s⟩ i)) +
           (∑ i ∈ indices,
             (actualBalanceAt ⟨fork, result.1.state⟩ i - actualBalanceAt ⟨fork, t⟩ i)) =
@@ -4676,7 +4720,7 @@ private theorem funding_pass_potential {fork : Fork} {stop : PendingDeposit → 
       rename_i passed
       cases ok
       exact funding_pass_potential queue indices (deposits := rest) passed
-        matched ordered activation nextEq selected
+        matched ordered nextEq selected
     split at ok
     · cases ok
     rename_i total totalOk
@@ -4692,8 +4736,7 @@ private theorem funding_pass_potential {fork : Fork} {stop : PendingDeposit → 
     have frame := frame_applyPendingDeposit credited
     have epoch : getCurrentEpoch t = getCurrentEpoch s := by simp [getCurrentEpoch, frame.slot]
     have ih := funding_pass_potential queue indices (deposits := rest) passed
-      (frame.balancesMatch matched) (frame.exitsOrdered ordered)
-      (ActivationExitOrder.applyPendingDeposit activation credited) (epoch ▸ nextEq)
+      (frame.balancesMatch matched) (frame.exitsOrdered ordered) (epoch ▸ nextEq)
       (fun i outside pending => funding_deposit_selection credited i (selected i outside pending))
     have one := funding_pending_deposit queue matched credited
     have spent := (Uint64.addChecked_ok_iff.mp
@@ -4713,7 +4756,6 @@ private theorem funding_pending_potential {fork : Fork} {s t : BeaconState prese
     (electra : .pectra ≤ fork) (gloas : Bool) (flag : gloas = false → fork < .glamsterdam)
     (queue : List PendingConsolidation) (indices : Finset Nat)
     (matched : BalancesMatch s) (ordered : ExitsOrdered s)
-    (activation : ∀ v ∈ s.validators.data, v.activationEpoch ≤ v.exitEpoch)
     (selected : ∀ i, i ∉ indices → queue.any (fun c => c.sourceIndex.toNat == i) = true →
       ∀ v, s.validators.data[i]? = some v →
         (getCurrentEpoch s).toNat < v.withdrawableEpoch.toNat)
@@ -4727,7 +4769,7 @@ private theorem funding_pending_potential {fork : Fork} {s t : BeaconState prese
   have nextEq := (Uint64.addChecked_ok_iff.mp (mapError_ok_iff.mp nextOk)).2
   simp only [UInt64.toNat_one] at nextEq
   have bound := funding_pass_potential queue indices passed matched ordered
-    activation nextEq (by
+    nextEq (by
       intro i outside pending v read
       have later := selected i outside pending v read
       rw [UInt64.lt_iff_toNat_lt]
@@ -4763,7 +4805,6 @@ The churn is at most the deposit cap, whose flag must be set from Gloas on. -/
 theorem funding_pending_funded_extra {fork : Fork} {s t : BeaconState preset fork}
     (electra : .pectra ≤ fork) (gloas : Bool) (flag : gloas = false → fork < .glamsterdam)
     (matched : BalancesMatch s) (ordered : ExitsOrdered s)
-    (activation : ∀ v ∈ s.validators.data, v.activationEpoch ≤ v.exitEpoch)
     (extra : List PendingConsolidation)
     (later : ∀ d ∈ extra, ∀ v, s.validators.data[d.sourceIndex.toNat]? = some v →
       (getCurrentEpoch s).toNat < v.withdrawableEpoch.toNat)
@@ -4777,7 +4818,7 @@ theorem funding_pending_funded_extra {fork : Fork} {s t : BeaconState preset for
       v.withdrawableEpoch.toNat ≤ (getCurrentEpoch s).toNat ∧
         (s.pendingConsolidations electra).data.any (fun c => c.sourceIndex.toNat == i)).getD false
   have bound := funding_pending_potential electra gloas flag
-    ((s.pendingConsolidations electra).data.toList ++ extra) indices matched ordered activation
+    ((s.pendingConsolidations electra).data.toList ++ extra) indices matched ordered
     (by
       intro i outside pending v read
       rw [List.any_append, Bool.or_eq_true] at pending
@@ -4817,7 +4858,6 @@ theorem funding_pending_funded_extra {fork : Fork} {s t : BeaconState preset for
 private theorem funding_pending_funded {fork : Fork} {s t : BeaconState preset fork}
     (electra : .pectra ≤ fork) (gloas : Bool) (flag : gloas = false → fork < .glamsterdam)
     (matched : BalancesMatch s) (ordered : ExitsOrdered s)
-    (activation : ∀ v ∈ s.validators.data, v.activationEpoch ≤ v.exitEpoch)
     (ok : processPendingDeposits config checks s electra = .ok t) :
     fundedStake ⟨fork, t⟩ + (t.depositBalanceToConsume electra).toNat ≤
       fundedStake ⟨fork, s⟩ + (s.depositBalanceToConsume electra).toNat +
@@ -4825,7 +4865,7 @@ private theorem funding_pending_funded {fork : Fork} {s t : BeaconState preset f
         withdrawnConsolidationCredit ⟨.deposits, ⟨fork, s⟩, ⟨fork, t⟩, 0, 0⟩ := by
   rw [← fundingPotential_eq s, ← fundingPotential_eq t]
   simpa only [List.append_nil] using funding_pending_funded_extra electra gloas flag matched ordered
-    activation [] (by simp) ok
+    [] (by simp) ok
 
 /-- The pending deposits and consolidations raise the funding by at most one epoch of churn.
 
@@ -4836,7 +4876,6 @@ theorem funding_pending_balances {fork : Fork} {s t : BeaconState preset fork}
     (electra : .pectra ≤ fork) (gloas : Bool) (flag : gloas = false → fork < .glamsterdam)
     (delay : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (matched : BalancesMatch s) (ordered : ExitsOrdered s)
-    (activation : ActivationExitOrder s)
     (pending : PendingConsolidationInvariant config s)
     (ok : processPendingBalances config checks s = .ok t) :
     ∃ deposited, processPendingDeposits config checks s electra = .ok deposited ∧
@@ -4847,7 +4886,7 @@ theorem funding_pending_balances {fork : Fork} {s t : BeaconState preset fork}
           withdrawnConsolidationCredit ⟨.deposits, ⟨fork, s⟩, ⟨fork, deposited⟩, 0, 0⟩ := by
   simp only [processPendingBalances, electra, ↓reduceDIte, bind_ok_iff] at ok
   obtain ⟨deposited, depositedOk, consolidatedOk⟩ := ok
-  have deposit := funding_pending_funded electra gloas flag matched ordered activation
+  have deposit := funding_pending_funded electra gloas flag matched ordered
     depositedOk
   have consolidate := funding_consolidations_invariant electra delay
     (pending.pendingDeposits depositedOk) consolidatedOk

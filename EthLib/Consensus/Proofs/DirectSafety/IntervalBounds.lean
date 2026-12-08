@@ -60,7 +60,7 @@ theorem funding_step_of_run {g a b : ForkedBeaconState preset}
   cases step with
   | slot ok =>
     exact funding_slot gloas flag holds.registryIndexable delay holds.balancesMatch
-      holds.exitsOrdered (reachable.activationExitOrder genesis)
+      holds.exitsOrdered
       (fun witness => reachable.pendingConsolidation_invariant genesis witness (by omega))
       ok added addedOk
   | @block fork start _ engine signed due ok =>
