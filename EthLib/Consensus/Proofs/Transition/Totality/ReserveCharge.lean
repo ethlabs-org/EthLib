@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.ReserveCredits
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 public import EthLib.Consensus.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.Requests
+import EthLib.Consensus.Proofs.Transition.AttesterRecords
 
 /-!
 # Proofs: the reserve that leaves the curve over a run
@@ -840,6 +841,182 @@ theorem ChargeStep.processConsolidationRequest {config : Config} {budget high : 
   · exact ⟨0, ChargeStep.switchToCompoundingValidator switched, .inl rfl⟩
   · exact ⟨_, ChargeStep.queueConsolidation electra below envelope accepted.sourceAt
       accepted.sourceStays queued, .inr ⟨sourceIndex, source, accepted.sourceAt, rfl⟩⟩
+
+/-- The credit of the activation of the validator at a position, which a seat booking can write.
+
+A validator with an exit but no activation enters the window and the lifts when it activates.
+
+It credits its effective balance and its balance above it. -/
+def entryCredit (state : BeaconState preset fork) (position : Nat) : Nat :=
+  match state.validators.data[position]? with
+  | some v =>
+    if v.activationEpoch = FAR_FUTURE_EPOCH ∧ v.exitEpoch ≠ FAR_FUTURE_EPOCH then
+      v.effectiveBalance.toNat + bookingExcess state position
+    else 0
+  | none => 0
+
+/-- From PQ, a seat booking is a charge step, with no departure.
+
+It spends consolidation churn, which lands nothing, and may activate the validator.
+
+The step credits that activation by `entryCredit`.
+
+A replacement is a booking with a write to the attester records, which a charge does not read.
+
+The window must end before `FAR_FUTURE_EPOCH`.
+
+The consolidation churn must be within its envelope. -/
+theorem ChargeStep.moveToAttestingSet {config : Config} {budget high : Nat}
+    {s t : BeaconState preset fork} {pq : .pq ≤ fork} {index : ValidatorIndex}
+    {balance : Gwei} {epoch : Epoch} (below : high < 2 ^ 64 - 1)
+    (envelope : ∀ churn, getConsolidationChurnLimit config s = .ok churn →
+      churn.toNat ≤ consolidationChurnEnvelope config budget)
+    (ok : Consensus.moveToAttestingSet config s pq index balance = .ok (t, epoch)) :
+    ChargeStep config budget high s t 0 (entryCredit s index.toNat) := by
+  have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
+  obtain ⟨v, read, each⟩ := moveToAttestingSet_validators ok
+  unfold Consensus.moveToAttestingSet at ok
+  obtain ⟨⟨booked, e⟩, churned, rest⟩ := bind_ok_iff.mp ok
+  obtain ⟨run, same⟩ := computeConsolidationEpochAndUpdateChurn_steps churned
+  simp only [ConsolidationChurnRun.result, Prod.mk.injEq] at same
+  obtain ⟨rfl, rfl⟩ := same
+  -- The booking spends the room of the consolidation queue.
+  have first := (computeActivationExitEpoch_ok_iff.mp run.firstEpochOk).2
+  have room := queueRoom_churnQueue (churn := consolidationChurnEnvelope config budget)
+    (high := high) (low := (getCurrentEpoch s).toNat + 1)
+    run.placed (by omega) (envelope _ run.perEpochChurnOk)
+  -- The booking writes no balance, exit queue or pending consolidation, and keeps the slot.
+  have fields : t.balances = s.balances ∧ getCurrentEpoch t = getCurrentEpoch s ∧
+      t.pendingConsolidations electra = s.pendingConsolidations electra ∧
+      t.earliestExitEpoch electra = s.earliestExitEpoch electra ∧
+      t.exitBalanceToConsume electra = s.exitBalanceToConsume electra ∧
+      t.earliestConsolidationEpoch electra = run.epoch ∧
+      t.consolidationBalanceToConsume electra = run.left := by
+    obtain ⟨w, -, rest⟩ := bind_ok_iff.mp rest
+    split at rest
+    · obtain ⟨u, set, rest⟩ := bind_ok_iff.mp rest
+      simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at rest
+      obtain ⟨rfl, -⟩ := rest
+      obtain ⟨_, rfl⟩ := setValidator_ok set
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at rest
+      obtain ⟨rfl, -⟩ := rest
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  obtain ⟨balancesT, epochT, pendingT, exitT, exitLeftT, consolidationT, consolidationLeftT⟩ :=
+    fields
+  have inside := (Array.getElem?_eq_some_iff.mp read).1
+  -- The booking writes the activation epoch of the validator, if it has none.
+  have listT : t.validators.data.toList = s.validators.data.toList.set index.toNat
+      (if v.activationEpoch = FAR_FUTURE_EPOCH then { v with activationEpoch := epoch }
+        else v) := by
+    refine List.ext_getElem? fun j => ?_
+    rw [Array.getElem?_toList, each j, List.getElem?_set, Array.getElem?_toList]
+    by_cases here : j = index.toNat
+    · subst here
+      simp [inside]
+    · simp [here, Ne.symm here]
+  have sizeT : t.validators.data.size = s.validators.data.size := by
+    simpa using congrArg List.length listT
+  have effective : ∀ j : Nat,
+      (t.validators.data[j]?).map (fun x : Validator => x.effectiveBalance.toNat) =
+      (s.validators.data[j]?).map (fun x : Validator => x.effectiveBalance.toNat) := by
+    intro j
+    rw [each j]
+    split
+    · rename_i here
+      subst here
+      rw [read]
+      split <;> rfl
+    · rfl
+  have pending : pendingLifts t = pendingLifts s := by
+    unfold pendingLifts
+    simp only [electra, ↓reduceDIte, pendingT, effective]
+  by_cases act : v.activationEpoch = FAR_FUTURE_EPOCH
+  · -- The validator activates: it lands in the window and lifts only if it has an exit.
+    have credit : entryCredit s index.toNat = if v.exitEpoch ≠ FAR_FUTURE_EPOCH then
+        v.effectiveBalance.toNat + bookingExcess s index.toNat else 0 := by
+      unfold entryCredit
+      simp only [read, act, true_and]
+    have landed : windowStake t (getCurrentEpoch s).toNat high ≤
+        windowStake s (getCurrentEpoch s).toNat high +
+          (if v.exitEpoch ≠ FAR_FUTURE_EPOCH then v.effectiveBalance.toNat else 0) := by
+      unfold windowStake
+      rw [listT, ite_eq_left act]
+      refine (sum_filter_set_le _ _ _ _ index.toNat (fun a member => ?_)).trans
+        (Nat.add_le_add_left ?_ _)
+      · have atIndex : s.validators.data.toList[index.toNat]? = some v := by
+          simpa using read
+        rw [atIndex, Option.mem_some_iff] at member
+        subst member
+        simp [act]
+      · split
+        · rename_i kept
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at kept
+          by_cases far : v.exitEpoch = FAR_FUTURE_EPOCH
+          · have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+            rw [far, farNat] at kept
+            omega
+          · simp only [far, ne_eq, not_false_eq_true, ↓reduceIte, Nat.le_refl]
+        · exact Nat.zero_le _
+    have others : ∀ j, j ≠ index.toNat → excessAt t j ≤ excessAt s j := by
+      intro j other
+      unfold excessAt
+      rw [each j, ite_eq_right other, balancesT]
+    have mine : excessAt t index.toNat ≤
+        (if v.exitEpoch ≠ FAR_FUTURE_EPOCH then bookingExcess s index.toNat else 0) := by
+      unfold excessAt bookingExcess
+      rw [each, ite_eq_left rfl, read, balancesT, ite_eq_left act]
+      cases s.balances.data[index.toNat]? with
+      | none => simp
+      | some b =>
+        by_cases far : v.exitEpoch = FAR_FUTURE_EPOCH
+        · simp [far]
+        · simp only [far, ne_eq, not_false_eq_true, ↓reduceIte]
+          simp
+          split <;> omega
+    have old : excessAt s index.toNat = 0 := by
+      unfold excessAt
+      rw [read]
+      split <;> simp_all
+    have excess := sum_range_le_of_ne (excessAt t) (excessAt s) index.toNat others
+      s.validators.data.size
+    have lifts : liftsLeft t ≤ liftsLeft s +
+        (if v.exitEpoch ≠ FAR_FUTURE_EPOCH then bookingExcess s index.toNat else 0) := by
+      unfold liftsLeft
+      rw [pending, sizeT]
+      split at excess <;> omega
+    unfold ChargeStep chargePotential
+    simp only [electra, ↓reduceDIte, exitT, exitLeftT, consolidationT, consolidationLeftT, epochT,
+      credit]
+    split at landed <;> split at lifts <;> simp_all <;> omega
+  · -- The validator is already active, so only the room of the queue changes.
+    have dataT : t.validators.data = s.validators.data := by
+      apply Array.ext'
+      rw [listT, ite_eq_right act]
+      refine List.ext_getElem? fun j => ?_
+      rw [List.getElem?_set]
+      by_cases here : index.toNat = j
+      · subst here
+        simp only [Array.getElem?_toList, read, Array.length_toList, inside, ↓reduceIte]
+      · simp [here]
+    have credit : entryCredit s index.toNat = 0 := by
+      unfold entryCredit
+      simp only [read, act, false_and, ↓reduceIte]
+    have sameExcess : excessAt t = excessAt s := by
+      funext j
+      unfold excessAt
+      rw [dataT, balancesT]
+    have lifts : liftsLeft t = liftsLeft s := by
+      unfold liftsLeft
+      rw [pending, sizeT, sameExcess]
+    have stake : windowStake t (getCurrentEpoch s).toNat high =
+        windowStake s (getCurrentEpoch s).toNat high := by
+      unfold windowStake
+      rw [dataT]
+    unfold ChargeStep chargePotential
+    simp only [electra, ↓reduceDIte, exitT, exitLeftT, consolidationT, consolidationLeftT, epochT,
+      credit, lifts, stake]
+    omega
 
 /-- Two charge steps make one, with the departures and the credits of both. -/
 theorem ChargeStep.trans {config : Config} {budget high : Nat} {f g h : Base.Fork}
