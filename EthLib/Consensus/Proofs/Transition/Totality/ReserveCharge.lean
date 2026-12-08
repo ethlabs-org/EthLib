@@ -251,13 +251,19 @@ def pendingLifts (state : BeaconState preset fork) : Nat :=
       sourceLift state pending.sourceIndex.toNat).sum
   else 0
 
-/-- The lift by hysteresis the validator at a position can still apply.
+/-- The lift by hysteresis the validator at a position can still apply to a window.
 
-It is its balance above its effective balance, for an activated validator with an exit. -/
-def excessAt (state : BeaconState preset fork) (position : Nat) : Nat :=
+The window runs from the current epoch through `high`.
+
+It is the balance above the effective balance of an activated validator with its exit there.
+
+A validator outside the window lands nothing in it, whatever its effective balance. -/
+def excessAt (state : BeaconState preset fork) (high position : Nat) : Nat :=
   match state.validators.data[position]?, state.balances.data[position]? with
   | some v, some b =>
-    if v.activationEpoch != FAR_FUTURE_EPOCH && v.exitEpoch != FAR_FUTURE_EPOCH then
+    if v.activationEpoch != FAR_FUTURE_EPOCH &&
+        decide ((getCurrentEpoch state).toNat ≤ v.exitEpoch.toNat) &&
+        decide (v.exitEpoch.toNat ≤ high) then
       b.toNat - v.effectiveBalance.toNat
     else 0
   | _, _ => 0
@@ -266,9 +272,9 @@ def excessAt (state : BeaconState preset fork) (position : Nat) : Nat :=
 
 A pending consolidation can raise its target by its source.
 
-A validator with an exit can raise its effective balance by hysteresis up to its balance. -/
-def liftsLeft (state : BeaconState preset fork) : Nat :=
-  pendingLifts state + ((List.range state.validators.data.size).map (excessAt state)).sum
+A validator with an exit in the window can rise by hysteresis up to its balance. -/
+def liftsLeft (state : BeaconState preset fork) (high : Nat) : Nat :=
+  pendingLifts state + ((List.range state.validators.data.size).map (excessAt state high)).sum
 
 /-- The potential of a state for the window through `high`.
 
@@ -283,7 +289,7 @@ def chargePotential (config : Config) (budget high : Nat) (state : BeaconState p
       queueRoom (state.earliestConsolidationEpoch electra).toNat
         (state.consolidationBalanceToConsume electra).toNat
         (consolidationChurnEnvelope config budget) ((getCurrentEpoch state).toNat + 1) high
-  else 0) + liftsLeft state
+  else 0) + liftsLeft state high
 
 /-- One step of a run charges the reserve that leaves the curve to the potential.
 
@@ -399,7 +405,7 @@ theorem ChargeStep.of_keys {config : Config} {budget high : Nat} {s t : BeaconSt
           (v.activationEpoch, v.exitEpoch, v.effectiveBalance)) =
         (s.validators.data[j]?).map (fun v : Validator =>
           (v.activationEpoch, v.exitEpoch, v.effectiveBalance)))
-    (excess : ∀ j, excessAt t j ≤ excessAt s j)
+    (excess : ∀ j, excessAt t high j ≤ excessAt s high j)
     (balances : ∀ j : Nat, ((t.balances.data[j]?).map (fun x : Gwei => x.toNat)).getD 0 ≤
       ((s.balances.data[j]?).map (fun x : Gwei => x.toNat)).getD 0)
     (epoch : getCurrentEpoch t = getCurrentEpoch s)
@@ -491,8 +497,25 @@ theorem ChargeStep.of_next_epoch {config : Config} {budget high : Nat}
     rw [validators]
   unfold ChargeStep
   rw [landed, split]
+  -- The window of the excesses starts one epoch later, so it drops the exits at the epoch left.
+  have later : ∀ j, excessAt t high j ≤ excessAt s high j := by
+    intro j
+    unfold excessAt
+    rw [validators, balances, next]
+    split
+    · split
+      · rename_i kept
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at kept
+        split
+        · exact Nat.le_refl _
+        · rename_i dropped
+          simp only [Bool.and_eq_true, decide_eq_true_eq, not_and] at dropped
+          exact absurd kept.2 (dropped ⟨kept.1.1, by omega⟩)
+      · exact Nat.zero_le _
+    · exact Nat.le_refl _
+  have excesses := sum_range_le _ _ later s.validators.data.size
   have room : chargePotential config budget high t ≤ chargePotential config budget high s := by
-    unfold chargePotential liftsLeft pendingLifts sourceLift excessAt
+    unfold chargePotential liftsLeft pendingLifts sourceLift
     by_cases electra : Fork.pectra ≤ fork
     · obtain ⟨pending, earliest, left, earliestC, leftC⟩ := queues electra
       simp only [electra, ↓reduceDIte, validators, balances, pending, earliest, left, earliestC,
@@ -507,7 +530,8 @@ theorem ChargeStep.of_next_epoch {config : Config} {budget high : Nat}
         (churn := consolidationChurnEnvelope config budget) (high := high)
         (show (getCurrentEpoch s).toNat + 1 ≤ (getCurrentEpoch s).toNat + 1 + 1 by omega)
       omega
-    · simp only [electra, ↓reduceDIte, validators, balances, Nat.le_refl]
+    · simp only [electra, ↓reduceDIte, validators, Nat.zero_add]
+      omega
   omega
 
 /-- A placement by a churn queue spends the room of the queue by what it lands in the window.
@@ -564,8 +588,9 @@ private theorem exitWritten {s t : BeaconState preset fork} {index : Nat} {v : V
         (t.validators.data[j]?).map (fun x : Validator => x.effectiveBalance.toNat) =
           (s.validators.data[j]?).map (fun x : Validator => x.effectiveBalance.toNat)) ∧
       t.validators.data.size = s.validators.data.size ∧
-      ((List.range s.validators.data.size).map (excessAt t)).sum ≤
-        ((List.range s.validators.data.size).map (excessAt s)).sum + bookingExcess s index := by
+      ((List.range s.validators.data.size).map (excessAt t high)).sum ≤
+        ((List.range s.validators.data.size).map (excessAt s high)).sum +
+          bookingExcess s index := by
   -- The written validator keeps all but its exit and withdrawable epochs.
   have readNew : ∀ j, (((s.validators.set index
       { v with exitEpoch := exit, withdrawableEpoch := withdrawable } inside).data)[j]?) =
@@ -609,11 +634,11 @@ private theorem exitWritten {s t : BeaconState preset fork} {index : Nat} {v : V
       simp [read]
     · rfl
   -- The write adds the excess of the validator, and keeps every other.
-  have others : ∀ j, j ≠ index → excessAt t j ≤ excessAt s j := by
+  have others : ∀ j, j ≠ index → excessAt t high j ≤ excessAt s high j := by
     intro j other
     unfold excessAt
-    rw [validatorsT, readNew, balancesT, ite_eq_right (Ne.symm other)]
-  have mine : excessAt t index ≤ bookingExcess s index := by
+    rw [validatorsT, readNew, balancesT, ite_eq_right (Ne.symm other), epochT]
+  have mine : excessAt t high index ≤ bookingExcess s index := by
     unfold excessAt bookingExcess
     rw [validatorsT, readNew, balancesT, ite_eq_left rfl, read]
     cases s.balances.data[index]? with
@@ -621,7 +646,7 @@ private theorem exitWritten {s t : BeaconState preset fork} {index : Nat} {v : V
     | some b =>
       dsimp only
       split <;> omega
-  have excess := sum_range_le_of_ne (excessAt t) (excessAt s) index others
+  have excess := sum_range_le_of_ne (excessAt t high) (excessAt s high) index others
     s.validators.data.size
   refine ⟨landed, effective, sizeT, ?_⟩
   split at excess <;> omega
@@ -681,7 +706,7 @@ theorem ChargeStep.initiateValidatorExit {config : Config} {budget high : Nat}
   have pending : pendingLifts t = pendingLifts s := by
     unfold pendingLifts sourceLift
     simp only [electra, ↓reduceDIte, pendingT, effective, balancesT]
-  have lifts : liftsLeft t ≤ liftsLeft s + bookingExcess s index.toNat := by
+  have lifts : liftsLeft t high ≤ liftsLeft s high + bookingExcess s index.toNat := by
     unfold liftsLeft
     rw [pending, sizeT]
     omega
@@ -768,8 +793,9 @@ theorem ChargeStep.queueConsolidation {config : Config} {budget high : Nat}
     | some b =>
       simp only [Option.map_some, Option.getD_some]
       omega
-  have lifts : liftsLeft run.result ≤
-      liftsLeft s + source.effectiveBalance.toNat + 2 * bookingExcess s sourceIndex.toNat := by
+  have lifts : liftsLeft run.result high ≤
+      liftsLeft s high + source.effectiveBalance.toNat +
+        2 * bookingExcess s sourceIndex.toNat := by
     unfold liftsLeft
     rw [pending, sizeT]
     omega
@@ -855,7 +881,7 @@ theorem ChargeStep.switchToCompoundingValidator {config : Config} {budget high :
       rfl
     · rfl
   · unfold excessAt
-    rw [readT, balancesT]
+    rw [readT, balancesT, epoch]
     by_cases here : j = index.toNat
     · subst here
       simp only [↓reduceIte, read, balanceRead]
@@ -1010,11 +1036,11 @@ theorem ChargeStep.moveToAttestingSet {config : Config} {budget high : Nat}
             omega
           · simp only [far, ne_eq, not_false_eq_true, ↓reduceIte, Nat.le_refl]
         · exact Nat.zero_le _
-    have others : ∀ j, j ≠ index.toNat → excessAt t j ≤ excessAt s j := by
+    have others : ∀ j, j ≠ index.toNat → excessAt t high j ≤ excessAt s high j := by
       intro j other
       unfold excessAt
-      rw [each j, ite_eq_right other, balancesT]
-    have mine : excessAt t index.toNat ≤
+      rw [each j, ite_eq_right other, balancesT, epochT]
+    have mine : excessAt t high index.toNat ≤
         (if v.exitEpoch ≠ FAR_FUTURE_EPOCH then bookingExcess s index.toNat else 0) := by
       unfold excessAt bookingExcess
       rw [each, ite_eq_left rfl, read, balancesT, ite_eq_left act]
@@ -1022,17 +1048,23 @@ theorem ChargeStep.moveToAttestingSet {config : Config} {budget high : Nat}
       | none => simp
       | some b =>
         by_cases far : v.exitEpoch = FAR_FUTURE_EPOCH
-        · simp [far]
+        · have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+          simp only [far, ne_eq, not_true_eq_false, ↓reduceIte]
+          split
+          · rename_i kept
+            simp only [Bool.and_eq_true, decide_eq_true_eq, farNat] at kept
+            omega
+          · exact Nat.le_refl _
         · simp only [far, ne_eq, not_false_eq_true, ↓reduceIte]
           simp
           split <;> omega
-    have old : excessAt s index.toNat = 0 := by
+    have old : excessAt s high index.toNat = 0 := by
       unfold excessAt
       rw [read]
       split <;> simp_all
-    have excess := sum_range_le_of_ne (excessAt t) (excessAt s) index.toNat others
+    have excess := sum_range_le_of_ne (excessAt t high) (excessAt s high) index.toNat others
       s.validators.data.size
-    have lifts : liftsLeft t ≤ liftsLeft s +
+    have lifts : liftsLeft t high ≤ liftsLeft s high +
         (if v.exitEpoch ≠ FAR_FUTURE_EPOCH then bookingExcess s index.toNat else 0) := by
       unfold liftsLeft
       rw [pending, sizeT]
@@ -1054,11 +1086,11 @@ theorem ChargeStep.moveToAttestingSet {config : Config} {budget high : Nat}
     have credit : entryCredit s index.toNat = 0 := by
       unfold entryCredit
       simp only [read, act, false_and, ↓reduceIte]
-    have sameExcess : excessAt t = excessAt s := by
+    have sameExcess : excessAt t high = excessAt s high := by
       funext j
       unfold excessAt
-      rw [dataT, balancesT]
-    have lifts : liftsLeft t = liftsLeft s := by
+      rw [dataT, balancesT, epochT]
+    have lifts : liftsLeft t high = liftsLeft s high := by
       unfold liftsLeft
       rw [pending, sizeT, sameExcess]
     have stake : windowStake t (getCurrentEpoch s).toNat high =
@@ -1108,7 +1140,7 @@ theorem chargePotential_le {config : Config} {budget high : Nat}
     chargePotential config budget high state ≤
       (high - (getCurrentEpoch state).toNat + 1) *
         (exitChurnEnvelope config budget + consolidationChurnEnvelope config budget) +
-        queueCarry state + liftsLeft state := by
+        queueCarry state + liftsLeft state high := by
   unfold chargePotential queueCarry
   split
   · have exit := queueRoom_le (state.earliestExitEpoch ‹_›).toNat
@@ -1135,7 +1167,7 @@ theorem ChargeStep.departed_le_churn {config : Config} {budget high : Nat} {f h 
     departed ≤ effectiveBalanceSum s +
       (high - (getCurrentEpoch s).toNat + 1) *
         (exitChurnEnvelope config budget + consolidationChurnEnvelope config budget) +
-      queueCarry s + liftsLeft s + credits := by
+      queueCarry s + liftsLeft s high + credits := by
   have bound := run.departed_le
   have stake := windowStake_le_effectiveBalanceSum (state := s) (getCurrentEpoch s).toNat high
   have potential := chargePotential_le (config := config) (budget := budget) ahead (state := s)
