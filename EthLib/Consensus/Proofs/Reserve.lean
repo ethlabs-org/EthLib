@@ -7,7 +7,8 @@ public import EthLib.Consensus.Reserve
 # Proofs: the PQ effective balance cap
 
 The effective balance update takes its cap from `effectiveBalanceCapOf` on the validator it read.
-The sweep takes it from `getEffectiveBalanceCap`, which reads the registry again.
+The sweep takes it from `getEffectiveBalanceCap`, which first looks the validator up in the registry.
+In both, `hasSeat` reads the registry for the exit test.
 At a position below `2^64` both give the same cap.
 -/
 
