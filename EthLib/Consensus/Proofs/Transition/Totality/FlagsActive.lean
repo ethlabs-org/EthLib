@@ -556,7 +556,7 @@ theorem FlagsActive.of_advanceSlot_except (holds : FlagsActive state)
     exact ⟨fun _ => this.1, fun _ => this.2⟩
 
 /-- Before PQ, one slot keeps the flags set only at active validators. -/
-private theorem flagsActive_advanceSlot_of_beforePq (beforePq : fork < .pq)
+theorem FlagsActive.of_advanceSlot_of_lt_pq (beforePq : fork < .pq)
     (holds : FlagsActive state)
     (computed : advanceSlot config checks state = .ok after) : FlagsActive after :=
   (holds.of_advanceSlot_except (slotActivityKept_of_beforePq beforePq computed)
@@ -781,7 +781,7 @@ The pending attestations must be well formed, which puts their slots in the prev
 The upgrade must end before PQ.
 
 The upgrade to PQ keeps the flags of a validator whose activation it removes. -/
-private theorem flagsActive_upgradeNext_of_beforePq {pre : ForkedBeaconState preset}
+theorem FlagsActive.of_upgradeNext_of_lt_pq {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (beforePq : post.val.fork < .pq)
     (holds : FlagsActive pre.state) (wellFormed : PendingWellFormed pre.state)
@@ -972,7 +972,7 @@ theorem FlagsActive.of_upgradeNext_except {pre : ForkedBeaconState preset}
         PqExitCapped (getCurrentEpoch pre.state) pre.state post.val.state j)
       post.val.state := by
   by_cases beforePq : post.val.fork < .pq
-  · exact (flagsActive_upgradeNext_of_beforePq beforePq holds wellFormed computed).except _ _
+  · exact (FlagsActive.of_upgradeNext_of_lt_pq beforePq holds wellFormed computed).except _ _
   have slot := (upgradeFrame_upgradeNext computed).slot
   obtain ⟨fork, pre⟩ := pre
   cases fork
@@ -994,7 +994,7 @@ theorem FlagsActive.of_upgradeNext_except {pre : ForkedBeaconState preset}
 /-- The upgrades due at a slot keep the flags set only at active validators.
 
 The pending attestations before them must be well formed, and the upgrades must end before PQ. -/
-private theorem flagsActive_processUpgrades_of_beforePq {forked after : ForkedBeaconState preset}
+theorem FlagsActive.of_processUpgrades_of_lt_pq {forked after : ForkedBeaconState preset}
     (beforePq : after.fork < .pq)
     (holds : FlagsActive forked.state) (wellFormed : PendingWellFormed forked.state)
     (computed : processUpgrades config checks forked = .ok after) : FlagsActive after.state :=
@@ -1002,7 +1002,7 @@ private theorem flagsActive_processUpgrades_of_beforePq {forked after : ForkedBe
     (property := fun forked => forked.fork < .pq →
       FlagsActive forked.state ∧ PendingWellFormed forked.state)
     (fun {_ post} held stepOk early =>
-      ⟨flagsActive_upgradeNext_of_beforePq early (held (Nat.lt_trans post.2 early)).1
+      ⟨FlagsActive.of_upgradeNext_of_lt_pq early (held (Nat.lt_trans post.2 early)).1
         (held (Nat.lt_trans post.2 early)).2 stepOk,
       PendingWellFormed.of_altair (upgradeNext_altair stepOk).1 _⟩)
     (fun _ => ⟨holds, wellFormed⟩) computed beforePq).1
@@ -1011,15 +1011,15 @@ private theorem flagsActive_processUpgrades_of_beforePq {forked after : ForkedBe
 
 The pending attestations of the state before must be well formed, and the step must end before PQ.
 -/
-private theorem chainStep_flagsActive_of_beforePq {forked after : ForkedBeaconState preset}
+theorem ChainStep.flagsActive_of_lt_pq {forked after : ForkedBeaconState preset}
     (step : ChainStep config checks forked after) (beforePq : after.fork < .pq)
     (holds : FlagsActive forked.state)
     (wellFormed : PendingWellFormed forked.state) : FlagsActive after.state := by
   cases step with
   | slot computed =>
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
-    exact flagsActive_processUpgrades_of_beforePq (forked := ⟨_, advanced⟩) beforePq
-      (flagsActive_advanceSlot_of_beforePq (Nat.lt_of_le_of_lt
+    exact FlagsActive.of_processUpgrades_of_lt_pq (forked := ⟨_, advanced⟩) beforePq
+      (FlagsActive.of_advanceSlot_of_lt_pq (Nat.lt_of_le_of_lt
         (processUpgrades_fork_le (forked := ⟨_, advanced⟩) upgraded) beforePq) holds advancedOk)
       (wellFormed.of_advanceSlot advancedOk) upgraded
   | block _ _ _ computed =>
@@ -1052,7 +1052,7 @@ The pending attestations at its start must be well formed.
 The least inclusion delay must be positive; it is one slot on mainnet and minimal.
 
 The run must end before PQ. -/
-private theorem flagsActive_of_chainSteps_of_beforePq
+theorem flagsActive_of_chainSteps_of_lt_pq
     (delay : 0 < preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat)
     {first last : ForkedBeaconState preset}
     (steps : Relation.ReflTransGen (ChainStep config checks) first last)
@@ -1062,22 +1062,29 @@ private theorem flagsActive_of_chainSteps_of_beforePq
   induction steps with
   | refl => exact holds
   | tail before step held =>
-    exact chainStep_flagsActive_of_beforePq step beforePq
+    exact ChainStep.flagsActive_of_lt_pq step beforePq
       (held (Nat.lt_of_le_of_lt step.fork_le beforePq))
       (pendingWellFormed_of_chainSteps delay before wellFormed)
 
-/-! ## The steps at every fork, outside the positions whose activity they end -/
+/-! ## The steps at every fork, outside the flags whose activity they end -/
 
-/-- A position whose activity a step ends, at an epoch up to the current epoch of its first state.
+/-- A position where a step leaves a set flag of the previous epoch on an inactive validator.
 
-It is active at that epoch in the first state and not in the last.
-
-Before PQ no step has such a position.
-
-From PQ the upgrade and a refill may make one. -/
-def StepExcepted {f g : Fork} (s : BeaconState preset f) (t : BeaconState preset g) (j : Nat) :
+The position was active at the epoch of the flag before the step, and is not after it. -/
+def PreviousLoss {f g : Fork} (s : BeaconState preset f) (t : BeaconState preset g) (j : Nat) :
     Prop :=
-  ∃ epoch, epoch ≤ getCurrentEpoch s ∧ isActiveAt s epoch j = true ∧ isActiveAt t epoch j = false
+  ∃ (altair : .altair ≤ g) (flags : ParticipationFlags), flags ≠ 0 ∧
+    (t.previousEpochParticipation altair).data[j]? = some flags ∧
+    isActiveAt s (getPreviousEpoch t) j = true ∧ isActiveAt t (getPreviousEpoch t) j = false
+
+/-- A position where a step leaves a set flag of the current epoch on an inactive validator.
+
+The position was active at the epoch of the flag before the step, and is not after it. -/
+def CurrentLoss {f g : Fork} (s : BeaconState preset f) (t : BeaconState preset g) (j : Nat) :
+    Prop :=
+  ∃ (altair : .altair ≤ g) (flags : ParticipationFlags), flags ≠ 0 ∧
+    (t.currentEpochParticipation altair).data[j]? = some flags ∧
+    isActiveAt s (getCurrentEpoch t) j = true ∧ isActiveAt t (getCurrentEpoch t) j = false
 
 /-- Wider exceptions keep the flags active outside them. -/
 theorem FlagsActiveExcept.mono {skipPrevious skipCurrent widerPrevious widerCurrent : Nat → Prop}
@@ -1089,14 +1096,29 @@ theorem FlagsActiveExcept.mono {skipPrevious skipCurrent widerPrevious widerCurr
     ⟨fun outside => (holds altair j flags validator present nonzero).1 (outside ∘ previous j),
       fun outside => (holds altair j flags validator present nonzero).2 (outside ∘ current j)⟩
 
-/-- Outside the exceptions of a step, a position stays active at an epoch up to the current one. -/
-private theorem isActiveValidator_of_not_stepExcepted {f g : Fork} {s : BeaconState preset f}
-    {t : BeaconState preset g} {epoch : Epoch} {j : Nat} (le : epoch ≤ getCurrentEpoch s)
-    (active : isActiveAt s epoch j = true) (outside : ¬ StepExcepted s t j) {w : Validator}
-    (present : t.validators.data[j]? = some w) : isActiveValidator w epoch = true := by
-  have kept : isActiveAt t epoch j = true := by
-    cases now : isActiveAt t epoch j
-    · exact absurd ⟨epoch, le, active, now⟩ outside
+/-- A flag of the previous epoch outside the losses of a step sits at an active validator. -/
+private theorem isActiveValidator_of_not_previousLoss {f g : Fork} {s : BeaconState preset f}
+    {t : BeaconState preset g} {altair : .altair ≤ g} {j : Nat} {flags : ParticipationFlags}
+    (found : (t.previousEpochParticipation altair).data[j]? = some flags) (nonzero : flags ≠ 0)
+    (active : isActiveAt s (getPreviousEpoch t) j = true) (outside : ¬ PreviousLoss s t j)
+    {w : Validator} (present : t.validators.data[j]? = some w) :
+    isActiveValidator w (getPreviousEpoch t) = true := by
+  have kept : isActiveAt t (getPreviousEpoch t) j = true := by
+    cases now : isActiveAt t (getPreviousEpoch t) j
+    · exact absurd ⟨altair, flags, nonzero, found, active, now⟩ outside
+    · rfl
+  simpa [isActiveAt, present] using kept
+
+/-- A flag of the current epoch outside the losses of a step sits at an active validator. -/
+private theorem isActiveValidator_of_not_currentLoss {f g : Fork} {s : BeaconState preset f}
+    {t : BeaconState preset g} {altair : .altair ≤ g} {j : Nat} {flags : ParticipationFlags}
+    (found : (t.currentEpochParticipation altair).data[j]? = some flags) (nonzero : flags ≠ 0)
+    (active : isActiveAt s (getCurrentEpoch t) j = true) (outside : ¬ CurrentLoss s t j)
+    {w : Validator} (present : t.validators.data[j]? = some w) :
+    isActiveValidator w (getCurrentEpoch t) = true := by
+  have kept : isActiveAt t (getCurrentEpoch t) j = true := by
+    cases now : isActiveAt t (getCurrentEpoch t) j
+    · exact absurd ⟨altair, flags, nonzero, found, active, now⟩ outside
     · rfl
   simpa [isActiveAt, present] using kept
 
@@ -1120,20 +1142,46 @@ private theorem FlagsActiveExcept.current_at {skipPrevious skipCurrent : Nat →
   have present := Array.getElem?_eq_getElem inside
   simpa [isActiveAt, present] using (holds altair j flags _ present nonzero).2 outside found
 
-/-- One slot keeps the flags set only at active validators, outside the exceptions.
+/-- The exceptions after one slot, from those before it.
 
-These are the exceptions it had, and those of the slot. -/
+Inside an epoch they stay.
+
+At the end of an epoch the current exceptions and the slot's losses become the previous ones.
+
+No current flag is then excepted. -/
+def slotExceptions (s t : BeaconState preset fork) (skipPrevious skipCurrent : Nat → Prop) :
+    (Nat → Prop) × (Nat → Prop) :=
+  if getCurrentEpoch t = getCurrentEpoch s then (skipPrevious, skipCurrent)
+  else (fun j => skipCurrent j ∨ PreviousLoss s t j, fun _ => False)
+
+/-- Inside an epoch a slot keeps the exceptions. -/
+theorem slotExceptions_of_same {s t : BeaconState preset fork}
+    {skipPrevious skipCurrent : Nat → Prop}
+    (same : getCurrentEpoch t = getCurrentEpoch s) :
+    slotExceptions s t skipPrevious skipCurrent = (skipPrevious, skipCurrent) := by
+  simp only [slotExceptions, same, ↓reduceIte]
+
+/-- At the end of an epoch a slot drops the previous exceptions and moves the current ones.
+
+So an exception lasts through at most two ends of an epoch, unless a later step makes it again. -/
+theorem slotExceptions_of_rotation {s t : BeaconState preset fork}
+    {skipPrevious skipCurrent : Nat → Prop} (changed : getCurrentEpoch t ≠ getCurrentEpoch s) :
+    slotExceptions s t skipPrevious skipCurrent =
+      (fun j => skipCurrent j ∨ PreviousLoss s t j, fun _ => False) := by
+  simp only [slotExceptions, changed, ↓reduceIte]
+
+/-- One slot keeps the flags set only at active validators, at every fork, outside the exceptions.
+
+These are the exceptions before it, moved by `slotExceptions`. -/
 theorem FlagsActiveExcept.of_advanceSlot {skipPrevious skipCurrent : Nat → Prop}
     (holds : FlagsActiveExcept skipPrevious skipCurrent state)
     (computed : advanceSlot config checks state = .ok after) :
-    FlagsActiveExcept (fun j => skipPrevious j ∨ skipCurrent j ∨ StepExcepted state after j)
-      skipCurrent after := by
+    FlagsActiveExcept (slotExceptions state after skipPrevious skipCurrent).1
+      (slotExceptions state after skipPrevious skipCurrent).2 after := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
   obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
   have epochOk := run.epochedOk
   rw [cachedEq] at epochOk
-  intro altair j flags validator present nonzero
-  have inside : j < run.epoched.validators.data.size := (Array.getElem?_eq_some_iff.mp present).1
   obtain ⟨boundary, epochOk⟩ | ⟨notBoundary, same⟩ := epochIfLast_cases epochOk
   · -- The new previous epoch is the epoch that ends.
     have previous : getPreviousEpoch run.result = getCurrentEpoch state := by
@@ -1141,38 +1189,45 @@ theorem FlagsActiveExcept.of_advanceSlot {skipPrevious skipCurrent : Nat → Pro
       rw [getPreviousEpoch_toNat, getCurrentEpoch_toNat, getCurrentEpoch_toNat]
       exact (congrArg (· - 1) (nextSlot_epoch_of_boundary run.next_toNat boundary)).trans
         (Nat.add_sub_cancel _ _)
+    have changed : getCurrentEpoch run.result ≠ getCurrentEpoch state := fun eq => by
+      have epochs := congrArg UInt64.toNat eq
+      rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat] at epochs
+      exact Nat.succ_ne_self _
+        ((nextSlot_epoch_of_boundary run.next_toNat boundary).symm.trans epochs)
+    rw [slotExceptions_of_rotation changed]
+    intro altair j flags validator present nonzero
+    have inside : j < run.epoched.validators.data.size := (Array.getElem?_eq_some_iff.mp present).1
     obtain ⟨moved, unset⟩ := processEpoch_flags altair epochOk nonzero inside
     refine ⟨fun outside found => ?_, fun _ found => absurd found unset⟩
     obtain ⟨old, inside'⟩ := moved found
-    have active := holds.current_at (fun c => outside (.inr (.inl c))) old nonzero inside'
-    rw [previous]
-    exact isActiveValidator_of_not_stepExcepted (UInt64.le_refl _) active
-      (fun e => outside (.inr (.inr e))) present
-  · rw [AdvanceSlotRun.result, same] at present ⊢
-    have epoch : computeEpochAtSlot preset run.next = computeEpochAtSlot preset state.slot := by
+    have active := holds.current_at (fun excepted => outside (.inl excepted)) old nonzero inside'
+    rw [← previous] at active
+    exact isActiveValidator_of_not_previousLoss found nonzero active
+      (fun lost => outside (.inr lost)) present
+  · have epoch : computeEpochAtSlot preset run.next = computeEpochAtSlot preset state.slot := by
       unfold computeEpochAtSlot
       rw [← UInt64.toNat_inj, UInt64.toNat_div, UInt64.toNat_div]
       exact nextSlot_epoch_of_inside run.next_toNat notBoundary
+    rw [slotExceptions_of_same (by simpa [getCurrentEpoch, AdvanceSlotRun.result] using epoch)]
+    intro altair j flags validator present nonzero
+    rw [AdvanceSlotRun.result, same] at present ⊢
     have := holds altair j flags validator present nonzero
     simp only [getPreviousEpoch, getCurrentEpoch] at this ⊢
     rw [epoch]
-    exact ⟨fun outside => this.1 fun p => outside (.inl p), this.2⟩
+    exact this
 
 /-- One slot keeps the flags set only at active validators, at every fork.
 
-The exceptions are the positions whose activity the slot ends, at an epoch up to its current one.
+At the end of an epoch the exceptions are the losses of the slot.
 
-Before PQ there are none; from PQ a refill may move a handed-over signer. -/
+These are the flags it moves to the previous epoch at a validator that it deactivates there.
+
+Before PQ there are none; from PQ a refill may make one. -/
 theorem FlagsActive.of_advanceSlot (holds : FlagsActive state)
     (computed : advanceSlot config checks state = .ok after) :
-    FlagsActiveExcept (StepExcepted state after) (fun _ => False) after :=
-  ((holds.except (fun _ => False) (fun _ => False)).of_advanceSlot computed).mono
-    (fun _ excepted => by
-      rcases excepted with excepted | excepted | excepted
-      · exact excepted.elim
-      · exact excepted.elim
-      · exact excepted)
-    (fun _ => id)
+    FlagsActiveExcept (slotExceptions state after (fun _ => False) (fun _ => False)).1
+      (slotExceptions state after (fun _ => False) (fun _ => False)).2 after :=
+  (holds.except _ _).of_advanceSlot computed
 
 /-- A block keeps the flags set only at active validators, outside the same exceptions.
 
@@ -1244,11 +1299,11 @@ theorem FlagsActiveExcept.of_processBlock {engine : ExecutionEngine preset fork}
       exact holds.current_at outside old' nonzero inside''
     · rwa [headCurrent, headKept _ (UInt64.le_refl _)] at fresh
 
-/-- The upgrade to PQ keeps the flags active, outside the positions whose activity it ends. -/
-private theorem stepExcepted_upgradeToPq {pre : BeaconState preset .hegota}
+/-- The upgrade to PQ keeps the flags active, outside the flags whose activity it ends. -/
+private theorem lossExcepted_upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (holds : FlagsActive pre)
     (computed : upgradeToPq config pre = .ok post) (slot : post.slot = pre.slot) :
-    FlagsActiveExcept (StepExcepted pre post) (StepExcepted pre post) post := by
+    FlagsActiveExcept (PreviousLoss pre post) (CurrentLoss pre post) post := by
   have lists := upgradeToPq_participation computed
   obtain ⟨size, -⟩ := computeValidators_spec (upgradeToPq_validators computed)
   have currentEq : getCurrentEpoch post = getCurrentEpoch pre := by
@@ -1260,35 +1315,41 @@ private theorem stepExcepted_upgradeToPq {pre : BeaconState preset .hegota}
     rw [← size]
     exact (Array.getElem?_eq_some_iff.mp found).1
   refine ⟨fun outside flagged => ?_, fun outside flagged => ?_⟩
-  · rw [show (post.previousEpochParticipation altair).data = _ from lists.1] at flagged
-    rw [previousEq]
-    exact isActiveValidator_of_not_stepExcepted (getPreviousEpoch_le pre)
-      (holds.previous_at flagged nonzero inside) outside found
-  · rw [show (post.currentEpochParticipation altair).data = _ from lists.2] at flagged
-    rw [currentEq]
-    exact isActiveValidator_of_not_stepExcepted (UInt64.le_refl _)
-      (holds.current_at flagged nonzero inside) outside found
+  · have old : (pre.previousEpochParticipation (by decide)).data[j]? = some flags := by
+      rw [show (post.previousEpochParticipation altair).data = _ from lists.1] at flagged
+      exact flagged
+    have active := holds.previous_at old nonzero inside
+    rw [← previousEq] at active
+    exact isActiveValidator_of_not_previousLoss flagged nonzero active outside found
+  · have old : (pre.currentEpochParticipation (by decide)).data[j]? = some flags := by
+      rw [show (post.currentEpochParticipation altair).data = _ from lists.2] at flagged
+      exact flagged
+    have active := holds.current_at old nonzero inside
+    rw [← currentEq] at active
+    exact isActiveValidator_of_not_currentLoss flagged nonzero active outside found
 
 /-- An upgrade keeps the flags set only at active validators, at every fork.
 
-The exceptions are the positions whose activity the upgrade ends.
+The exceptions are the flags whose activity the upgrade ends.
+
+From Heze to PQ such a flag sits at a validator that the upgrade deactivates at the flag's epoch.
 
 Before PQ there are none. -/
 theorem FlagsActive.of_upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (holds : FlagsActive pre.state) (wellFormed : PendingWellFormed pre.state)
     (computed : upgradeNext config checks pre = .ok post) :
-    FlagsActiveExcept (StepExcepted pre.state post.val.state)
-      (StepExcepted pre.state post.val.state) post.val.state := by
+    FlagsActiveExcept (PreviousLoss pre.state post.val.state)
+      (CurrentLoss pre.state post.val.state) post.val.state := by
   by_cases beforePq : post.val.fork < .pq
-  · exact (flagsActive_upgradeNext_of_beforePq beforePq holds wellFormed computed).except _ _
+  · exact (FlagsActive.of_upgradeNext_of_lt_pq beforePq holds wellFormed computed).except _ _
   have slot := (upgradeFrame_upgradeNext computed).slot
   obtain ⟨fork, pre⟩ := pre
   cases fork
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    exact stepExcepted_upgradeToPq holds upgraded slot
+    exact lossExcepted_upgradeToPq holds upgraded slot
   -- Every other upgrade ends before PQ.
   case phase0 | dencun | pectra | fusaka | glamsterdam =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
@@ -1352,14 +1413,12 @@ private theorem upgradeNext_flags_of_pq {pre : ForkedBeaconState preset}
 
 /-- The upgrades due at a slot keep the flags set only at active validators, at every fork.
 
-The exceptions are the positions whose activity the upgrades end.
-
-Before PQ there are none. -/
+The exceptions are the flags whose activity the upgrades end. Before PQ there are none. -/
 theorem FlagsActive.of_processUpgrades {forked after : ForkedBeaconState preset}
     (holds : FlagsActive forked.state) (wellFormed : PendingWellFormed forked.state)
     (computed : processUpgrades config checks forked = .ok after) :
-    FlagsActiveExcept (StepExcepted forked.state after.state)
-      (StepExcepted forked.state after.state) after.state := by
+    FlagsActiveExcept (PreviousLoss forked.state after.state)
+      (CurrentLoss forked.state after.state) after.state := by
   -- Before PQ the flags stay active and activity stays; from PQ each flag was active before.
   have kept := processUpgrades_induction
     (property := fun x => x.state.slot = forked.state.slot ∧
@@ -1373,7 +1432,7 @@ theorem FlagsActive.of_processUpgrades {forked after : ForkedBeaconState preset}
       have currentEq : getCurrentEpoch pre.state = getCurrentEpoch forked.state := by
         simp only [getCurrentEpoch, held.1]
       refine ⟨slot, fun late => ?_, fun late => ?_⟩
-      · refine ⟨flagsActive_upgradeNext_of_beforePq late flagged formed stepOk,
+      · refine ⟨FlagsActive.of_upgradeNext_of_lt_pq late flagged formed stepOk,
           PendingWellFormed.of_altair (upgradeNext_altair stepOk).1 _, active.trans ?_⟩
         refine (activeKept_upgradeNext stepOk late).mono ?_
         rw [← currentEq]
@@ -1398,73 +1457,106 @@ theorem FlagsActive.of_processUpgrades {forked after : ForkedBeaconState preset}
   by_cases early : after.fork < .pq
   · exact (kept.2.1 early).1.except _ _
   have sourced := kept.2.2 (Nat.le_of_not_lt early)
-  have currentEq : getCurrentEpoch after.state = getCurrentEpoch forked.state := by
-    simp only [getCurrentEpoch, kept.1]
   intro altair j flags w found nonzero
   have inside := (Array.getElem?_eq_some_iff.mp found).1
   refine ⟨fun outside flagged => ?_, fun outside flagged => ?_⟩
-  · refine isActiveValidator_of_not_stepExcepted ?_ ((sourced altair j flags nonzero inside).1
-      flagged) outside found
-    rw [← currentEq]
-    exact getPreviousEpoch_le _
-  · refine isActiveValidator_of_not_stepExcepted ?_ ((sourced altair j flags nonzero inside).2
-      flagged) outside found
-    rw [currentEq]
-    exact UInt64.le_refl _
+  · exact isActiveValidator_of_not_previousLoss flagged nonzero
+      ((sourced altair j flags nonzero inside).1 flagged) outside found
+  · exact isActiveValidator_of_not_currentLoss flagged nonzero
+      ((sourced altair j flags nonzero inside).2 flagged) outside found
 
-/-- The positions that a slot step of a chain excepts.
+/-- The upgrades due at a slot keep the flags active outside the exceptions, at every fork.
 
-The slot reaches `advanced`, and the upgrades due there reach `after`.
+The exceptions before them stay, and the upgrades add their losses.
 
-They are the positions whose activity the slot or the upgrades end. -/
-def SlotStepExcepted (config : Config) (checks : SignatureChecks)
-    (forked after : ForkedBeaconState preset) (j : Nat) : Prop :=
-  ∃ advanced, advanceSlot config checks forked.state = .ok advanced ∧
-    processUpgrades config checks ⟨forked.fork, advanced⟩ = .ok after ∧
-    (StepExcepted forked.state advanced j ∨ StepExcepted advanced after.state j)
+The flags must all be active before PQ; there are no exceptions there. -/
+theorem FlagsActiveExcept.of_processUpgrades {forked after : ForkedBeaconState preset}
+    {skipPrevious skipCurrent : Nat → Prop}
+    (early : forked.fork < .pq → FlagsActive forked.state)
+    (holds : FlagsActiveExcept skipPrevious skipCurrent forked.state)
+    (wellFormed : PendingWellFormed forked.state)
+    (computed : processUpgrades config checks forked = .ok after) :
+    FlagsActiveExcept (fun j => skipPrevious j ∨ PreviousLoss forked.state after.state j)
+      (fun j => skipCurrent j ∨ CurrentLoss forked.state after.state j) after.state := by
+  by_cases before : forked.fork < .pq
+  · exact (FlagsActive.of_processUpgrades (early before) wellFormed computed).mono
+      (fun _ lost => .inr lost) (fun _ lost => .inr lost)
+  · -- From PQ no upgrade follows.
+    have same := processUpgrades_eq_of_fork_le computed
+      (Nat.le_trans (le_pq _) (Nat.le_of_not_lt before))
+    subst same
+    exact holds.mono (fun _ excepted => .inl excepted) (fun _ excepted => .inl excepted)
 
-/-- One step of a chain keeps the flags set only at active validators, at every fork.
+/-- Before PQ the upgrades due at a slot keep the flags all active. -/
+theorem FlagsActive.of_processUpgrades_early {forked after : ForkedBeaconState preset}
+    (early : forked.fork < .pq → FlagsActive forked.state)
+    (wellFormed : PendingWellFormed forked.state)
+    (computed : processUpgrades config checks forked = .ok after) :
+    after.fork < .pq → FlagsActive after.state := fun before =>
+  FlagsActive.of_processUpgrades_of_lt_pq before
+    (early (Nat.lt_of_le_of_lt (processUpgrades_fork_le computed) before)) wellFormed computed
 
-The exceptions are those of a slot step: the positions whose activity it ends.
+/-- A run of steps of a chain, with the exceptions of the flags that it carries.
 
-A block step adds none.
+The exceptions follow the given steps.
 
-The pending attestations of the state before must be well formed. -/
-theorem ChainStep.flagsActive {forked after : ForkedBeaconState preset}
-    (step : ChainStep config checks forked after) (holds : FlagsActive forked.state)
-    (wellFormed : PendingWellFormed forked.state) :
-    FlagsActiveExcept (SlotStepExcepted config checks forked after)
-      (SlotStepExcepted config checks forked after) after.state := by
-  cases step with
-  | slot computed =>
-    obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
-    by_cases early : forked.fork < .pq
-    · exact (FlagsActive.of_processUpgrades (forked := ⟨_, advanced⟩)
-        (flagsActive_advanceSlot_of_beforePq early holds advancedOk)
-        (wellFormed.of_advanceSlot advancedOk) upgraded).mono
-        (fun _ excepted => ⟨advanced, advancedOk, upgraded, .inr excepted⟩)
-        (fun _ excepted => ⟨advanced, advancedOk, upgraded, .inr excepted⟩)
-    · -- From PQ no upgrade follows, so the slot is the whole step.
-      have same : after = ⟨forked.fork, advanced⟩ := processUpgrades_eq_of_fork_le upgraded
-        (Nat.le_trans (le_pq _) (Nat.le_of_not_lt early))
-      subst same
-      exact (holds.of_advanceSlot advancedOk).mono
-        (fun _ excepted => ⟨advanced, advancedOk, upgraded, .inl excepted⟩)
-        (fun _ excepted => excepted.elim)
-  | block _ _ _ computed =>
-    obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps computed
-    exact ((holds.except _ _).of_processBlock blockRun.processedOk).mono
-      (fun _ excepted => excepted) (fun _ excepted => excepted)
+- A slot moves them by `slotExceptions` and adds the losses of the upgrades due after it.
+- A block keeps them. -/
+inductive FlagsRun (config : Config) (checks : SignatureChecks) (first : ForkedBeaconState preset) :
+    ForkedBeaconState preset → (Nat → Prop) → (Nat → Prop) → Prop where
+  /-- No step: no exception. -/
+  | refl : FlagsRun config checks first first (fun _ => False) (fun _ => False)
+  /-- A slot, then the upgrades due at the slot it reaches. -/
+  | slot {last after : ForkedBeaconState preset} {advanced : BeaconState preset last.fork}
+      {skipPrevious skipCurrent : Nat → Prop}
+      (run : FlagsRun config checks first last skipPrevious skipCurrent)
+      (advancedOk : advanceSlot config checks last.state = .ok advanced)
+      (upgraded : processUpgrades config checks ⟨last.fork, advanced⟩ = .ok after) :
+      FlagsRun config checks first after
+        (fun j => (slotExceptions last.state advanced skipPrevious skipCurrent).1 j ∨
+          PreviousLoss advanced after.state j)
+        (fun j => (slotExceptions last.state advanced skipPrevious skipCurrent).2 j ∨
+          CurrentLoss advanced after.state j)
+  /-- A block at the slot of the state. -/
+  | block {fork : Fork} {state after : BeaconState preset fork}
+      {skipPrevious skipCurrent : Nat → Prop}
+      (run : FlagsRun config checks first ⟨fork, state⟩ skipPrevious skipCurrent)
+      (engine : ExecutionEngine preset fork) (signed : SignedBeaconBlock preset fork)
+      (validateResult : Bool)
+      (computed : applySignedBlock config checks engine state signed validateResult = .ok after) :
+      FlagsRun config checks first ⟨fork, after⟩ skipPrevious skipCurrent
 
-/-- The positions that a run of steps of a chain excepts: those of each of its slot steps. -/
-def ChainExcepted (config : Config) (checks : SignatureChecks)
-    (first last : ForkedBeaconState preset) (j : Nat) : Prop :=
-  ∃ s t, Relation.ReflTransGen (ChainStep config checks) first s ∧
-    SlotStepExcepted config checks s t j ∧ Relation.ReflTransGen (ChainStep config checks) t last
+/-- A run with its exceptions is a run of steps of the chain. -/
+theorem FlagsRun.chainSteps {first last : ForkedBeaconState preset}
+    {skipPrevious skipCurrent : Nat → Prop}
+    (run : FlagsRun config checks first last skipPrevious skipCurrent) :
+    Relation.ReflTransGen (ChainStep config checks) first last := by
+  induction run with
+  | refl => exact .refl
+  | slot _ advancedOk upgraded steps =>
+    refine steps.tail (.slot ?_)
+    simp only [advanceSlotAcross, advancedOk, upgraded, bind, Except.bind]
+  | block _ engine signed validateResult computed steps =>
+    exact steps.tail (.block engine signed validateResult computed)
+
+/-- Each run of steps of a chain carries exceptions. -/
+theorem FlagsRun.of_chainSteps {first last : ForkedBeaconState preset}
+    (steps : Relation.ReflTransGen (ChainStep config checks) first last) :
+    ∃ skipPrevious skipCurrent, FlagsRun config checks first last skipPrevious skipCurrent := by
+  induction steps with
+  | refl => exact ⟨_, _, .refl⟩
+  | tail _ step held =>
+    obtain ⟨_, _, run⟩ := held
+    cases step with
+    | slot computed =>
+      obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
+      exact ⟨_, _, run.slot advancedOk upgraded⟩
+    | block engine signed validateResult computed =>
+      exact ⟨_, _, run.block engine signed validateResult computed⟩
 
 /-- A run of steps of a chain keeps the flags set only at active validators, at every fork.
 
-The exceptions are those of its slot steps.
+The exceptions are those that the run carries.
 
 Before PQ there are none.
 
@@ -1472,40 +1564,58 @@ The pending attestations at its start must be well formed.
 
 The least inclusion delay must be positive; it is one slot on mainnet and minimal. -/
 theorem flagsActive_of_chainSteps (delay : 0 < preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat)
-    {first last : ForkedBeaconState preset}
-    (steps : Relation.ReflTransGen (ChainStep config checks) first last)
+    {first last : ForkedBeaconState preset} {skipPrevious skipCurrent : Nat → Prop}
+    (run : FlagsRun config checks first last skipPrevious skipCurrent)
     (holds : FlagsActive first.state) (wellFormed : PendingWellFormed first.state) :
-    FlagsActiveExcept (ChainExcepted config checks first last)
-      (ChainExcepted config checks first last) last.state := by
-  induction steps with
+    FlagsActiveExcept skipPrevious skipCurrent last.state := by
+  induction run with
   | refl => exact holds.except _ _
-  | @tail middle next before step held =>
-    -- The exceptions of the run so far stay exceptions of the longer run.
-    have grow : ∀ j, ChainExcepted config checks first middle j →
-        ChainExcepted config checks first next j :=
-      fun _ ⟨s, t, start, excepted, rest⟩ => ⟨s, t, start, excepted, rest.tail step⟩
-    have own : ∀ j, SlotStepExcepted config checks middle next j →
-        ChainExcepted config checks first next j :=
-      fun _ excepted => ⟨middle, next, before, excepted, .refl⟩
-    by_cases early : middle.fork < .pq
-    · exact (step.flagsActive
-        (flagsActive_of_chainSteps_of_beforePq delay before early holds wellFormed)
-        (pendingWellFormed_of_chainSteps delay before wellFormed)).mono own own
-    cases step with
-    | slot computed =>
-      obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
-      have same : next = ⟨middle.fork, advanced⟩ := processUpgrades_eq_of_fork_le upgraded
+  | @slot last after advanced _ _ run advancedOk upgraded held =>
+    by_cases early : last.fork < .pq
+    · -- Before PQ the flags are all active, and only the upgrades may end an activity.
+      have flagged := flagsActive_of_chainSteps_of_lt_pq delay run.chainSteps early holds
+        wellFormed
+      exact (FlagsActive.of_processUpgrades (forked := ⟨_, advanced⟩)
+        (FlagsActive.of_advanceSlot_of_lt_pq early flagged advancedOk)
+        ((pendingWellFormed_of_chainSteps delay run.chainSteps wellFormed).of_advanceSlot
+          advancedOk) upgraded).mono (fun _ lost => .inr lost) (fun _ lost => .inr lost)
+    · -- From PQ no upgrade follows, so the slot is the whole step.
+      have same : after = ⟨last.fork, advanced⟩ := processUpgrades_eq_of_fork_le upgraded
         (Nat.le_trans (le_pq _) (Nat.le_of_not_lt early))
       subst same
-      exact (held.of_advanceSlot advancedOk).mono
-        (fun j excepted => by
-          rcases excepted with old | old | fresh
-          · exact grow j old
-          · exact grow j old
-          · exact own j ⟨advanced, advancedOk, upgraded, .inl fresh⟩)
-        grow
-    | block _ _ _ computed =>
-      obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps computed
-      exact (held.of_processBlock blockRun.processedOk).mono grow grow
+      exact (held.of_advanceSlot advancedOk).mono (fun _ excepted => .inl excepted)
+        (fun _ excepted => .inl excepted)
+  | block _ _ _ _ computed held =>
+    obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps computed
+    exact held.of_processBlock blockRun.processedOk
+
+/-- One step of a chain keeps the flags set only at active validators, at every fork.
+
+The exceptions are those that the step carries as a run of one step.
+
+The pending attestations of the state before must be well formed. -/
+theorem ChainStep.flagsActive {forked after : ForkedBeaconState preset}
+    (step : ChainStep config checks forked after) (holds : FlagsActive forked.state)
+    (wellFormed : PendingWellFormed forked.state) :
+    ∃ skipPrevious skipCurrent, FlagsRun config checks forked after skipPrevious skipCurrent ∧
+      FlagsActiveExcept skipPrevious skipCurrent after.state := by
+  cases step with
+  | slot computed =>
+    obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
+    refine ⟨_, _, FlagsRun.refl.slot advancedOk upgraded, ?_⟩
+    by_cases early : forked.fork < .pq
+    · exact (FlagsActive.of_processUpgrades (forked := ⟨_, advanced⟩)
+        (FlagsActive.of_advanceSlot_of_lt_pq early holds advancedOk)
+        (wellFormed.of_advanceSlot advancedOk) upgraded).mono (fun _ lost => .inr lost)
+        (fun _ lost => .inr lost)
+    · have same : after = ⟨forked.fork, advanced⟩ := processUpgrades_eq_of_fork_le upgraded
+        (Nat.le_trans (le_pq _) (Nat.le_of_not_lt early))
+      subst same
+      exact ((holds.except _ _).of_advanceSlot advancedOk).mono (fun _ excepted => .inl excepted)
+        (fun _ excepted => .inl excepted)
+  | block engine signed validateResult computed =>
+    obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps computed
+    exact ⟨_, _, FlagsRun.refl.block engine signed validateResult computed,
+      (holds.except _ _).of_processBlock blockRun.processedOk⟩
 
 end EthLib.Consensus
