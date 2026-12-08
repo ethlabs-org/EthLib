@@ -1109,7 +1109,7 @@ A consolidation-pairing invariant and that amortisation lemma, in progress, repl
 The cursor input waits on `blockChargeAt`: with the uncapped block charge, the left side of the domination condition is about 249 times the exit step at a budget of 2^57.
 The witness theorems discharge both from their runs' fork bound ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508223658)).
 Light client layout theorems take `HEZE_FORK_EPOCH ≤ PQ_FORK_EPOCH`, the last conjunct of `Config.ForkEpochsOrdered`, only where the scheduled fork may be PQ; with PQ at epoch 0 the finalized-root gindex is 105, not 735.
-Where the store's fork is already before PQ the conjunct is not needed and is being removed ([review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7510672163)).
+On this branch the stores are not restricted to before PQ, so the conjunct stays; on unit 2, where the store's fork is before PQ, it is removed without narrowing ([review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7510672163)).
 
 The run step at PQ reads `RESERVE_REWARD_QUOTIENT ≠ 0` from a named config bundle proved for mainnet and minimal; the consolidation quotient needs only the existing positivity, since the epoch caller already bounds the rate room, and `2 ≤ CONSOLIDATION_CHURN_LIMIT_QUOTIENT` stays a standalone sufficient corollary.
 **Open.** The PQ arm's reserve input must be available supply headroom including the accumulated departure wave, discharged from the ghost and potential bounds; a steady-only premise is too small, since one epoch's wave can exceed the steady term many times over (`ReserveEdgeControl.lean`) ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7509327290)).
