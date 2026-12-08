@@ -165,7 +165,14 @@ private theorem active_eq_of_common_origin {anchor : Store preset fork}
     (countDescends : ((e.world n).state u).isAncestor ⟨countHead, .pending⟩
       ⟨origin, .pending⟩ = .ok true)
     (otherDescends : ((e.world k).state w).isAncestor ⟨otherHead, .pending⟩
-      ⟨origin, .pending⟩ = .ok true) :
+      ⟨origin, .pending⟩ = .ok true)
+    -- From PQ a run keeps activity only in its recent window.
+    --
+    -- So each state is at most one epoch past the origin's.
+    (countRecent : .pq ≤ fork →
+      getPreviousEpoch countState ≤ computeEpochAtSlot preset originBlock.slot)
+    (otherRecent : .pq ≤ fork →
+      getPreviousEpoch otherState ≤ computeEpochAtSlot preset originBlock.slot) :
     getActiveValidatorIndices countState (computeEpochAtSlot preset originBlock.slot) =
       getActiveValidatorIndices otherState (computeEpochAtSlot preset originBlock.slot) := by
   have reached := e.reachable (fun a ha => (start a ha) ▸ Store.Reachable.anchor anchored) n u
@@ -203,8 +210,42 @@ private theorem active_eq_of_common_origin {anchor : Store preset fork}
     Store.getAncestor_of_isAncestor otherKnown otherDescends
   have otherRun := reachedOther.runKept_of_getAncestor (UInt64.le_of_eq anchorSlot) otherWalk
     (Store.blockState_ok_iff.mp otherRead) (otherRoot ▸ commonOtherHeld)
-  exact ((run.trans pulled).active.getActiveValidatorIndices_eq fixed).trans
-    (otherRun.active.getActiveValidatorIndices_eq fixed).symm
+  -- The origin's epoch is the current epoch of the common state, the top of the recent window.
+  have current : computeEpochAtSlot preset originBlock.slot ≤ getCurrentEpoch common := by
+    simp only [getCurrentEpoch, originSlot]
+    exact UInt64.le_refl _
+  exact (((run.trans pulled).active _ fixed fun pq =>
+      ⟨countRecent pq, current⟩).getActiveValidatorIndices_eq).trans
+    ((otherRun.active _ fixed fun pq =>
+      ⟨otherRecent pq, current⟩).getActiveValidatorIndices_eq).symm
+
+/-- Before PQ, two honest stores agree on an epoch's active validators below a common origin.
+
+A run keeps activity up to its fixed epoch, so no bound on the heads' epochs is needed. -/
+private theorem active_eq_of_common_origin_of_beforePq {anchor : Store preset fork}
+    (beforePq : fork < .pq)
+    (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot = anchorState.slot)
+    {u w : ValidatorIndex} (caller : u ∈ J) (receiver : w ∈ J)
+    {n k : ℕ}
+    (same : ∀ (r : Root) left right, ((e.world n).state u).blocks[r]? = some left →
+      ((e.world k).state w).blocks[r]? = some right → left = right)
+    {origin : Root} {originBlock otherOrigin : BeaconBlock preset fork}
+    (originKnown : ((e.world n).state u).blocks[origin]? = some originBlock)
+    (otherKnown : ((e.world k).state w).blocks[origin]? = some otherOrigin)
+    {countHead otherHead : Root} {countState otherState : BeaconState preset fork}
+    (countRead : ((e.world n).state u).getPulledUpHeadState config countHead = .ok countState)
+    (otherRead : ((e.world k).state w).blockState otherHead = .ok otherState)
+    (countDescends : ((e.world n).state u).isAncestor ⟨countHead, .pending⟩
+      ⟨origin, .pending⟩ = .ok true)
+    (otherDescends : ((e.world k).state w).isAncestor ⟨otherHead, .pending⟩
+      ⟨origin, .pending⟩ = .ok true) :
+    getActiveValidatorIndices countState (computeEpochAtSlot preset originBlock.slot) =
+      getActiveValidatorIndices otherState (computeEpochAtSlot preset originBlock.slot) :=
+  active_eq_of_common_origin anchored start anchorSlot caller receiver same originKnown otherKnown
+    countRead otherRead countDescends otherDescends
+    (fun pq => (Nat.not_le_of_lt beforePq pq).elim)
+    (fun pq => (Nat.not_le_of_lt beforePq pq).elim)
 
 /-- A store read at a slot start reads each later slot start of the model's clock. -/
 private theorem slot_at_later_start (slots : 0 < config.SLOT_DURATION_MS)
@@ -271,13 +312,7 @@ private theorem duty_of_active {anchor : Store preset fork} {time : ℕ}
   rw [Store.isAncestor_getHead_root headOk] at pendingDescends
   obtain ⟨otherOrigin, otherKnown⟩ := Store.held_of_isAncestor descends
   obtain ⟨headState, headStateOk⟩ := headState_of_descends forwardK otherKnown pendingDescends
-  have activeEq := active_eq_of_common_origin anchored start anchorSlot caller caller
-    same originKnown otherKnown countRead headStateOk countDescends pendingDescends
-  rw [originEpoch] at activeEq
   have stateEpoch := forwardN.pulledUpHeadState_epoch positive epochOk countRead
-  have activeAt : v ∈ getActiveValidatorIndices headState epoch := by
-    rw [← activeEq, ← stateEpoch]
-    exact List.mem_toFinset.mp active
   have firstNat := (computeStartSlotAtEpoch_ok_iff.mp firstOk).2
   have boundaryNat := (computeStartSlotAtEpoch_ok_iff.mp boundaryOk).2
   have nextNat := (addChecked_ok_iff.mp nextOk).2
@@ -285,6 +320,25 @@ private theorem duty_of_active {anchor : Store preset fork} {time : ℕ}
   have lastPos := (subChecked_ok_iff.mp lastOk).1
   simp only [UInt64.toNat_one] at nextNat lastNat lastPos
   have past : last < boundary := UInt64.lt_iff_toNat_lt.mpr (by omega)
+  have epochBoundary := computeEpochAtSlot_computeStartSlotAtEpoch
+    (UInt64.lt_iff_toNat_lt.mpr positive) boundaryOk
+  -- The counted state is in the origin's epoch, and the head state at most one epoch later.
+  have countRecent : getPreviousEpoch state ≤ computeEpochAtSlot preset originBlock.slot := by
+    have counted := congrArg UInt64.toNat stateEpoch
+    rw [UInt64.le_iff_toNat_le, getPreviousEpoch_toNat, originEpoch]
+    omega
+  have headRecent : getPreviousEpoch headState ≤ computeEpochAtSlot preset originBlock.slot := by
+    have le := forwardK.forwardReachable.headState_epoch_le slotOk headStateOk
+    rw [epochBoundary] at le
+    rw [UInt64.le_iff_toNat_le, getPreviousEpoch_toNat, originEpoch]
+    omega
+  have activeEq := active_eq_of_common_origin anchored start anchorSlot caller caller
+    same originKnown otherKnown countRead headStateOk countDescends pendingDescends
+    (fun _ => countRecent) (fun _ => headRecent)
+  rw [originEpoch] at activeEq
+  have activeAt : v ∈ getActiveValidatorIndices headState epoch := by
+    rw [← activeEq, ← stateEpoch]
+    exact List.mem_toFinset.mp active
   -- The head state's registry is within the limit: by its type before Gloas, held from Gloas.
   have within : headState.RegistryWithinLimit := by
     by_cases gloas : .glamsterdam ≤ fork
@@ -294,8 +348,6 @@ private theorem duty_of_active {anchor : Store preset fork} {time : ℕ}
     headStateOk within slotOk past
   have member := Store.mem_getCommitteesBetweenSlots_of_active positive read headStateOk
     (by omega) (by rw [← nextNat, ← boundaryNat]; omega) activeAt
-  have epochBoundary := computeEpochAtSlot_computeStartSlotAtEpoch
-    (UInt64.lt_iff_toNat_lt.mpr positive) boundaryOk
   have epochFirst := computeEpochAtSlot_computeStartSlotAtEpoch
     (UInt64.lt_iff_toNat_lt.mpr positive) firstOk
   obtain ⟨slot, index, low, high, duty⟩ := (windows u caller k kBound hd boundary first last
@@ -1575,11 +1627,22 @@ private theorem late_current_receiver_source {anchor : Store preset fork} {Δ ti
       ((e.world k).state w).isAncestor ⟨P, .pending⟩ ⟨seed, .pending⟩ = .ok true →
       ∀ v ∈ voters, v ∈ getActiveValidatorIndices Ps target.epoch := by
     intro P Ps stored above v member
+    have pulledEpoch := forwardQ.pulledUpHeadState_epoch positive epochQ pulledOk
+    -- The record's counted state is in the target's epoch.
+    have pulledRecent : getPreviousEpoch pulled ≤ computeEpochAtSlot preset originBlock.slot := by
+      have counted := congrArg UInt64.toNat pulledEpoch
+      rw [UInt64.le_iff_toNat_le, getPreviousEpoch_toNat, originEpochNat, targetEpoch]
+      omega
+    -- From PQ a run keeps activity only while it ends at most one epoch past the target's.
+    --
+    -- A block above the seed can be later, and no premise in scope bounds its epoch.
+    have stateRecent : .pq ≤ fork →
+        getPreviousEpoch Ps ≤ computeEpochAtSlot preset originBlock.slot := by
+      intro pq
     have eq := active_eq_of_common_origin anchorStore anchored anchorSlot caller
       receiver sameQK originHeldQ originHeldK pulledOk (Store.blockState_ok_iff.mpr stored)
-      originBelow (aboveOriginOf above)
+      originBelow (aboveOriginOf above) (fun _ => pulledRecent) stateRecent
     rw [originEpochNat] at eq
-    have pulledEpoch := forwardQ.pulledUpHeadState_epoch positive epochQ pulledOk
     have act := (members v member).2.1
     simp only [activeVoters, List.mem_toFinset, pulledEpoch] at act
     rw [← eq, targetEpoch]
