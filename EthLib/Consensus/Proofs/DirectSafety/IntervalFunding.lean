@@ -89,7 +89,7 @@ def replayDeltas {fork : Fork} (penaltySource : BalanceSource)
 def replayRewards {fork : Fork} (pre : BalanceReplay preset fork) :
     Except TransitionError (BalanceReplay preset fork) := do
   if getCurrentEpoch pre.1 = GENESIS_EPOCH then return pre
-  let ordinary ← rewardPasses pre.1
+  let ordinary ← rewardPasses config pre.1
   let inactivity ← getInactivityPenaltyDeltas config pre.1
   if .altair ≤ fork then
     let pre ← ordinary.foldlM (fun pre deltas => replayDeltas .penalties deltas pre) pre
@@ -125,7 +125,7 @@ def epochReplayAction {fork : Fork} (stage : EpochStage) (pre : BalanceReplay pr
   -- Pending deposits and pending consolidations record their consumed amounts.
   | .pendingDeposits =>
     if electra : .pectra ≤ fork then do
-      let deposited ← processPendingDeposits config checks pre.1 electra
+      let deposited ← processPendingDepositsAtFork config checks pre.1 electra
       return (deposited, pre.2 ++ [⟨.deposits, ⟨fork, pre.1⟩, ⟨fork, deposited⟩,
         consumedDeposits pre.1 deposited electra, 0⟩])
     else pure pre
@@ -199,13 +199,14 @@ def blockBalanceReplay {fork : Fork} (early : fork < .glamsterdam)
       (processAttesterSlashing config checks · sl) pre) pre
   let pre ← block.body.attestations.data.toList.foldlM (fun pre att =>
     recordBalance .rewards (fun site => do
-      return (← attestationCredit site att s.latestBlockHeader.slot, 0))
+      return (← attestationCredit config site att s.latestBlockHeader.slot, 0))
       (processAttestation config checks · s.latestBlockHeader.slot att) pre) pre
   let pre ← (block.body.deposits before).data.toList.foldlM (fun pre dep =>
     recordBalance .deposits (fun _ => pure (if fork < .pectra then dep.data.amount.toNat else 0, 0))
       (processDeposit config checks before · dep) pre) pre
-  let pre ← carryBalance (fun s => block.body.voluntaryExits.data.foldlM
-    (processVoluntaryExit config checks) s) pre
+  let pre ← carryBalance (fun s =>
+    (block.body.voluntaryExits (Nat.lt_trans early (by decide))).data.foldlM
+      (processVoluntaryExit config checks) s) pre
   let pre ← carryBalance (processBlsToExecutionChanges config checks · block.body) pre
   let pre ← if electra : .pectra ≤ fork then do
       let requests := block.body.executionRequests ⟨electra, early⟩
@@ -220,9 +221,9 @@ def blockBalanceReplay {fork : Fork} (early : fork < .glamsterdam)
           | some i => actualBalanceAt ⟨fork, s⟩ i.val - preset.MIN_ACTIVATION_BALANCE.toNat))
           (processConsolidationRequest config · electra request) pre) pre
     else pure pre
-  if altair : .altair ≤ fork then
+  if during : .altair ≤ fork ∧ fork < .pq then
     recordBalance .sync syncAggregateLimits
-      (processSyncAggregate config checks · altair (block.body.syncAggregate altair)) pre
+      (processSyncAggregate config checks · during (block.body.syncAggregate during)) pre
   else pure pre
 
 /-- From Gloas: the replay of the payload of the parent, with one event per consolidation request.
@@ -256,7 +257,11 @@ def parentBalanceReplay {fork : Fork} (gloas : .glamsterdam ≤ fork)
       (processBuilderDepositRequest config checks · gloas ·) s
     let s ← (requests.builderExits gloas).data.toList.foldlM
       (processBuilderExitRequest config · gloas ·) s
-    let s ← processParentPqRegistrations s requests
+    let s ← if pq : .pq ≤ fork then do
+        let s ← (requests.validatorPreregistrations pq).data.foldlM
+          (processValidatorPreregistrationRequest · pq ·) s
+        (requests.voluntaryExits pq).data.foldlM (processVoluntaryExitRequest config · pq ·) s
+      else processParentPqRegistrations s requests
     let bits ← liftAccessor
       (writeCircular (s.executionPayloadAvailability gloas).bits parentSlot true)
     return { s with
@@ -309,16 +314,20 @@ def gloasBlockBalanceReplay {fork : Fork} (gloas : .glamsterdam ≤ fork)
       (processAttesterSlashing config checks · sl) pre) pre
   let pre ← block.body.attestations.data.toList.foldlM (fun pre att =>
     recordBalance .rewards (fun site => do
-      return (← attestationCredit site att s.latestBlockHeader.slot, 0))
+      return (← attestationCredit config site att s.latestBlockHeader.slot, 0))
       (processAttestation config checks · s.latestBlockHeader.slot att) pre) pre
-  let pre ← carryBalance (fun s => block.body.voluntaryExits.data.foldlM
-    (processVoluntaryExit config checks) s) pre
-  let pre ← carryBalance (processBlsToExecutionChanges config checks · block.body) pre
-  let pre ← carryBalance (fun s => (block.body.payloadAttestations gloas).data.foldlM
-    (processPayloadAttestation config checks · gloas ·) s) pre
-  have altair : .altair ≤ fork := Nat.le_trans (by decide) gloas
-  recordBalance .sync syncAggregateLimits
-    (processSyncAggregate config checks · altair (block.body.syncAggregate altair)) pre
+  -- From PQ the block holds no voluntary exit, credential change, payload attestation or sync
+  -- aggregate.
+  if before : fork < .pq then
+    let pre ← carryBalance (fun s => (block.body.voluntaryExits before).data.foldlM
+      (processVoluntaryExit config checks) s) pre
+    let pre ← carryBalance (processBlsToExecutionChanges config checks · block.body) pre
+    let pre ← carryBalance (fun s => (block.body.payloadAttestations ⟨gloas, before⟩).data.foldlM
+      (processPayloadAttestation config checks · gloas ·) s) pre
+    have during : .altair ≤ fork ∧ fork < .pq := ⟨Nat.le_trans (by decide) gloas, before⟩
+    recordBalance .sync syncAggregateLimits
+      (processSyncAggregate config checks · during (block.body.syncAggregate during)) pre
+  else pure pre
 
 private theorem replay_fold_result {α : Type} {fork : Fork}
     (action : BeaconState preset fork → α → Except TransitionError (BeaconState preset fork))
@@ -833,7 +842,7 @@ private theorem slashingLimits_result {fork : Fork} (s : BeaconState preset fork
   exact ⟨_, validators, computed, rfl⟩
 
 private theorem proposerLimits_result {fork : Fork} {s t : BeaconState preset fork}
-    {sl : ProposerSlashing} (ok : processProposerSlashing config checks s sl = .ok t) :
+    {sl : ProposerSlashing fork} (ok : processProposerSlashing config checks s sl = .ok t) :
     ∃ limit, slashingLimits [sl.signedHeader1.message.proposerIndex] s = .ok limit := by
   obtain ⟨run, -⟩ := processProposerSlashing_steps ok
   apply slashingLimits_result
@@ -865,7 +874,7 @@ private theorem attesterLimits_result {fork : Fork} {s t : BeaconState preset fo
 private theorem attestationCredit_result {fork : Fork} {s t : BeaconState preset fork}
     {att : Attestation preset fork} {parent : Slot}
     (ok : processAttestation config checks s parent att = .ok t) :
-    ∃ credit, attestationCredit s att parent = .ok credit := by
+    ∃ credit, attestationCredit config s att parent = .ok credit := by
   by_cases altair : Fork.altair ≤ fork
   · rw [processAttestation_of_altair altair, processAttestationAltair_eq_ok_iff] at ok
     obtain ⟨-, earned, _, total, attesters, updated, numerator, _, _, earnedOk, -, -, totalOk,
@@ -877,8 +886,8 @@ private theorem attestationCredit_result {fork : Fork} {s t : BeaconState preset
     exact ⟨0, rfl⟩
 
 private theorem syncAggregateLimits_result {fork : Fork} {s t : BeaconState preset fork}
-    {altair : .altair ≤ fork} {aggregate : SyncAggregate preset}
-    (ok : processSyncAggregate config checks s altair aggregate = .ok t) :
+    {during : .altair ≤ fork ∧ fork < .pq} {aggregate : SyncAggregate preset}
+    (ok : processSyncAggregate config checks s during aggregate = .ok t) :
     ∃ limit, syncAggregateLimits s = .ok limit := by
   obtain ⟨run, -⟩ := processSyncAggregate_ok ok
   simp only [syncAggregateLimits, run.rewardOk, run.proposerRewardOk, bind, Except.bind, pure,
@@ -989,7 +998,7 @@ theorem blockBalanceReplay_result {fork : Fork} (s t : BeaconState preset fork)
   obtain ⟨attestedEvents, attestedReplay⟩ := replay_fold_result
     (processAttestation config checks · s.latestBlockHeader.slot ·)
     (fun pre att => recordBalance .rewards (fun site => do
-      return (← attestationCredit site att s.latestBlockHeader.slot, 0))
+      return (← attestationCredit config site att s.latestBlockHeader.slot, 0))
       (processAttestation config checks · s.latestBlockHeader.slot att) pre)
     (fun site att result step events => recordBalance_result step (by
       obtain ⟨credit, computed⟩ := attestationCredit_result step
@@ -1040,9 +1049,9 @@ theorem blockBalanceReplay_result {fork : Fork} (s t : BeaconState preset fork)
     · simp only [pure, Except.pure, Except.ok.injEq] at requestsOk
       exact ⟨depositEvents, by simp only [h, ↓reduceDIte, requestsOk]; rfl⟩
   obtain ⟨requestEvents, requestsReplay⟩ := requestReplay
-  have syncedReplay : ∃ events, (if altair : Fork.altair ≤ fork then
+  have syncedReplay : ∃ events, (if during : Fork.altair ≤ fork ∧ fork < .pq then
       recordBalance .sync syncAggregateLimits
-        (processSyncAggregate config checks · altair (block.body.syncAggregate altair))
+        (processSyncAggregate config checks · during (block.body.syncAggregate during))
         (operated, requestEvents)
       else pure (operated, requestEvents)) =
         (Except.ok (t, events) : Except TransitionError _) := by
@@ -1058,7 +1067,7 @@ theorem blockBalanceReplay_result {fork : Fork} (s t : BeaconState preset fork)
   have eth1Replay := carryBalance_result (action := (processEth1Data before · block.body))
     eth1Ok executionEvents
   have exitReplay := carryBalance_result
-    (action := fun site => block.body.voluntaryExits.data.foldlM
+    (action := fun site => (block.body.voluntaryExits (Nat.lt_trans early (by decide))).data.foldlM
       (processVoluntaryExit config checks) site)
     (by simpa only [← Array.foldlM_toList] using exitedOk) depositEvents
   have changeReplay := carryBalance_result
@@ -1198,7 +1207,7 @@ theorem gloasBlockBalanceReplay_result {fork : Fork} (s t : BeaconState preset f
   obtain ⟨attestedEvents, attestedReplay⟩ := replay_fold_result
     (processAttestation config checks · s.latestBlockHeader.slot ·)
     (fun pre att => recordBalance .rewards (fun site => do
-      return (← attestationCredit site att s.latestBlockHeader.slot, 0))
+      return (← attestationCredit config site att s.latestBlockHeader.slot, 0))
       (processAttestation config checks · s.latestBlockHeader.slot att) pre)
     (fun site att result step events => recordBalance_result step (by
       obtain ⟨credit, computed⟩ := attestationCredit_result step
@@ -1636,7 +1645,7 @@ theorem sync_bounds_combined {fork : Fork} {s t : BeaconState preset fork}
 
 /-- A proposer slashing moves balances within the limits of its proposer. -/
 theorem proposer_slashing_bounds {fork : Fork} {s t : BeaconState preset fork}
-    (sl : ProposerSlashing) (ok : processProposerSlashing config checks s sl = .ok t) :
+    (sl : ProposerSlashing fork) (ok : processProposerSlashing config checks s sl = .ok t) :
     ∃ credit debit,
       slashingLimits [sl.signedHeader1.message.proposerIndex] s = .ok (credit, debit) ∧
       balanceCredits s t ≤ credit ∧ balanceDebits s t ≤ debit := by
@@ -1846,7 +1855,7 @@ private theorem slashingLimits_supported {fork : Fork} {s t : BeaconState preset
 /-- A slashing's credit limit is supported by the indices it newly slashes. -/
 theorem slashingLimits_support {fork : Fork} {s t : BeaconState preset fork}
     {indices : List ValidatorIndex} {credit debit : Nat}
-    (site : (∃ sl : ProposerSlashing, indices = [sl.signedHeader1.message.proposerIndex] ∧
+    (site : (∃ sl : ProposerSlashing fork, indices = [sl.signedHeader1.message.proposerIndex] ∧
       processProposerSlashing config checks s sl = .ok t) ∨
       (∃ sl : AttesterSlashing preset fork, indices = slashingIndices sl ∧
         processAttesterSlashing config checks s sl = .ok t))
@@ -2007,7 +2016,7 @@ private theorem parentBalanceReplay_bounded {fork : Fork} {gloas : .glamsterdam 
 
 /-- A recorded proposer slashing keeps a bounded replay bounded. -/
 private theorem replayBounded_proposer {fork : Fork} {pre post : BalanceReplay preset fork}
-    (sl : ProposerSlashing) (initial : ReplayBounded pre)
+    (sl : ProposerSlashing fork) (initial : ReplayBounded pre)
     (ok : recordBalance .slashings (slashingLimits [sl.signedHeader1.message.proposerIndex])
       (processProposerSlashing config checks · sl) pre = .ok post) : ReplayBounded post := by
   apply recordBalance_matched _ _ _ (fun _ _ ok => (frame_processProposerSlashing ok).balancesMatch)
@@ -2033,7 +2042,7 @@ private theorem replayBounded_attester {fork : Fork} {pre post : BalanceReplay p
 private theorem replayBounded_attestation {fork : Fork} {pre post : BalanceReplay preset fork}
     {parent : Slot} (att : Attestation preset fork) (initial : ReplayBounded pre)
     (ok : recordBalance .rewards (fun site => do
-        return (← attestationCredit site att parent, 0))
+        return (← attestationCredit config site att parent, 0))
       (processAttestation config checks · parent att) pre = .ok post) :
     ReplayBounded post := by
   apply recordBalance_matched _ _ _ (fun _ _ ok => (frame_processAttestation ok).balancesMatch)
