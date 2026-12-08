@@ -110,7 +110,7 @@ theorem blockToLightClientHeader_valid [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat
     rw [proved, Except.ok.injEq] at proved'
     subst rooted' proved'
     unfold isValidLightClientHeader
-    simp only [LightClientError.requireFork, altair, ↓reduceIte, gloas, dite_true,
+    simp only [LightClientError.requireFork, altair, and_self, ↓reduceIte, gloas, dite_true,
       gloasStarted gloas, branchVector_toList fits, valid, bind, Except.bind,
       LightClientError.liftRoot, Except.mapError]
   · rw [dite_eq_right gloas] at rest
@@ -167,9 +167,9 @@ theorem blockToLightClientHeader_valid [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat
           Except.bind, pure, Except.pure]
       unfold isValidLightClientHeader
       rw [executionRoot]
-      simp only [LightClientError.requireFork, altair, ↓reduceIte, gloas, capella, dite_false,
-        dite_true, UInt64.not_lt.mpr started, below, bind, Except.bind, pure, Except.pure,
-        LightClientError.liftRoot, Except.mapError, branchVector_toList fits]
+      simp only [LightClientError.requireFork, altair, and_self, ↓reduceIte, gloas, capella,
+        dite_false, dite_true, UInt64.not_lt.mpr started, below, bind, Except.bind, pure,
+        Except.pure, LightClientError.liftRoot, Except.mapError, branchVector_toList fits]
       split_ifs with deneb early
       · exact absurd early.1 (UInt64.not_lt.mpr (denebStarted deneb))
       · simp [climbs]
@@ -201,7 +201,7 @@ theorem blockToLightClientHeader_beacon {config : Config} {block : SignedBeaconB
     | (obtain ⟨_, -, _, -, rfl⟩ := rest; rfl)
     | (obtain ⟨_, -, _, -, _, -, rfl⟩ := rest; rfl)
 
-/-- A block of a fork from Altair has a light client header, under any schedule.
+/-- A block of a fork from Altair to Heze has a light client header, under any schedule.
 
 It needs the sizes of the preset in the block to be nonzero.
 
@@ -209,7 +209,8 @@ From Gloas the body must be sized, so that it has a root. -/
 theorem blockToLightClientHeader_exists [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
     [NeZero preset.SYNC_COMMITTEE_SIZE.toNat] [NeZero preset.MAX_COMMITTEES_PER_SLOT.toNat]
     [NeZero preset.PTC_SIZE.toNat]
-    {config : Config} (altair : .altair ≤ fork) (block : SignedBeaconBlock preset fork)
+    {config : Config} (altair : .altair ≤ fork) (pq : fork < .pq)
+    (block : SignedBeaconBlock preset fork)
     (sized : .glamsterdam ≤ fork → SszType.Sized block.message.body) :
     ∃ header, blockToLightClientHeader config block = .ok header := by
   -- Before Gloas the preset bounds every count of the body.
@@ -225,7 +226,7 @@ theorem blockToLightClientHeader_exists [NeZero preset.BYTES_PER_LOGS_BLOOM.toNa
     have long : proof.length = Nat.log2 (executionBranchGindex fork) := by
       rw [computeMerkleProof_length block.message.body (by decide) proved]
       simp [executionBranchGindex, gloas]
-    simp [LightClientError.specifiedFork, altair, gloas, bodyRooted, proved, branchVector,
+    simp [LightClientError.specifiedFork, altair, pq, gloas, bodyRooted, proved, branchVector,
       Base.exactArray, Base.exactArray?, long, LightClientError.liftRoot, Except.mapError, bind,
       Except.bind, pure, Except.pure]
   · by_cases capella : Fork.shapella ≤ fork
@@ -244,11 +245,11 @@ theorem blockToLightClientHeader_exists [NeZero preset.BYTES_PER_LOGS_BLOOM.toNa
       have long : proof.length = Nat.log2 (executionBranchGindex fork) := by
         rw [computeMerkleProof_length block.message.body (by decide) proved]
         simp [executionBranchGindex, gloas]
-      simp [LightClientError.specifiedFork, altair, gloas, capella, bodyRooted, made, proved,
+      simp [LightClientError.specifiedFork, altair, pq, gloas, capella, bodyRooted, made, proved,
         branchVector, Base.exactArray, Base.exactArray?, long, LightClientError.liftRoot,
         Except.mapError, bind, Except.bind, pure, Except.pure]
       split <;> simp
-    · simp [LightClientError.specifiedFork, altair, gloas, capella, bodyRooted,
+    · simp [LightClientError.specifiedFork, altair, pq, gloas, capella, bodyRooted,
         LightClientError.liftRoot, Except.mapError, bind, Except.bind, pure, Except.pure]
 
 /-- A state gives the bootstrap of a block when it passes the checks of the bootstrap on that block.
@@ -259,8 +260,8 @@ theorem createLightClientBootstrap_exists [NeZero preset.BYTES_PER_LOGS_BLOOM.to
     [NeZero preset.PTC_SIZE.toNat]
     [LawfulSszType (BeaconState preset fork)] {config : Config} {state : BeaconState preset fork}
     {block : SignedBeaconBlock preset fork} {header : BeaconBlockHeader}
-    -- It needs the fork to be from Altair.
-    (altair : .altair ≤ fork)
+    -- It needs the fork to be from Altair to Heze.
+    (altair : .altair ≤ fork) (before : fork < .pq)
     -- It needs the state to be from the Altair fork epoch on.
     (fromAltair : config.ALTAIR_FORK_EPOCH ≤ computeEpochAtSlot preset state.slot)
     -- It needs the state to sit at the slot of its latest block header.
@@ -277,11 +278,11 @@ theorem createLightClientBootstrap_exists [NeZero preset.BYTES_PER_LOGS_BLOOM.to
   have blockRooted : SszType.hashTreeRoot block.message = .ok blockRoot :=
     ofBlock.symm.trans headerRooted
   obtain ⟨lightHeader, madeHeader⟩ :=
-    blockToLightClientHeader_exists (config := config) altair block
+    blockToLightClientHeader_exists (config := config) altair before block
       (fun _ => BeaconBlock.sized_body (SszType.sized_of_hashTreeRoot blockRooted))
   -- A committee is a fixed number of keys, so it has a root.
   obtain ⟨node, nodeRooted⟩ := SszType.hashTreeRoot_total
-    (SszType.sized_of_countsBounded rfl (state.currentSyncCommittee altair))
+    (SszType.sized_of_countsBounded rfl (state.currentSyncCommittee ⟨altair, before⟩))
   -- The header of the state holds the root of the state, so the state is sized.
   have stateSized : SszType.Sized state := by
     unfold BeaconState.blockHeader at headed
@@ -292,10 +293,11 @@ theorem createLightClientBootstrap_exists [NeZero preset.BYTES_PER_LOGS_BLOOM.to
   have named := currentSyncCommitteeGindexAtSlot_named layout
   obtain ⟨-, proof, -, proved, -⟩ :=
     computeMerkleProof_isValidNormalizedMerkleBranch state stateSized named
-      (BeaconState.nodeRoot_currentSyncCommittee altair state (fun _ => stateSized) nodeRooted)
+      (BeaconState.nodeRoot_currentSyncCommittee ⟨altair, before⟩ state (fun _ => stateSized)
+        nodeRooted)
   have long := computeMerkleProof_length state named proved
   unfold createLightClientBootstrap
-  simp [LightClientError.specifiedFork, altair, Base.ensure, eq_true fromAltair,
+  simp [LightClientError.specifiedFork, altair, before, Base.ensure, eq_true fromAltair,
     eq_true atBlock, headed, headerRooted, blockRooted, layout, madeHeader, proved, branchVector,
     Base.exactArray, Base.exactArray?, long, LightClientError.liftRoot, Except.mapError, bind,
     Except.bind, pure, Except.pure]
@@ -344,10 +346,11 @@ theorem bootstrapFor_valid [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
     by_contra other
     simp [other] at served
   rw [ite_eq_right (not_not.mpr scheduled)] at served
-  have created : createLightClientBootstrap config state ⟨block, Vector.replicate 96 0⟩ =
-      .ok bootstrap := by
+  have created : createLightClientBootstrap config state
+      ⟨block, fun _ => Vector.replicate 96 0, fun _ => Vector.replicate _ 0⟩ = .ok bootstrap := by
     revert served
-    cases createLightClientBootstrap config state ⟨block, Vector.replicate 96 0⟩ <;>
+    cases createLightClientBootstrap config state
+        ⟨block, fun _ => Vector.replicate 96 0, fun _ => Vector.replicate _ 0⟩ <;>
       simp [Except.mapError]
   clear served
   unfold createLightClientBootstrap at created
@@ -366,7 +369,7 @@ theorem bootstrapFor_valid [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
   have layout : currentSyncCommitteeGindexAtSlot (preset := preset) (fork := fork) config
       header.beacon.slot = .ok (currentSyncCommitteeGindex fork) := by
     rw [beacon]
-    exact (stateForkAtSlot_gindices altair (Nat.le_refl _) scheduled ordered.2.2.1
+    exact (stateForkAtSlot_gindices altair.1 (Nat.le_refl _) altair.2 scheduled ordered.2.2.1
       ordered.2.2.2.2.1 ordered.2.2.2.2.2).2.1
   -- The node built the branch at an index of the same depth, so at that same index.
   have sameIndex : gindex = currentSyncCommitteeGindex fork := by
@@ -395,7 +398,8 @@ theorem bootstrapFor_valid [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
   rw [hashTreeRoot_rooted] at nodeRooted
   have stateRoot : header.beacon.stateRoot = block.stateRoot := by rw [beacon]
   unfold initializeLightClientStore
-  simp only [LightClientError.requireFork, altair, ↓reduceIte, valid, trusted, nodeRooted, layout,
+  simp only [LightClientError.requireFork, altair, and_self, ↓reduceIte, valid, trusted,
+    nodeRooted, layout,
     stateRoot, branchVector_toList fits, climbs, LightClientError.liftRoot, Except.mapError,
     Base.ensure, bind, Except.bind, pure, Except.pure]
   exact ⟨_, rfl⟩
@@ -477,7 +481,7 @@ theorem bootstrapFor_of_lt_altair {config : Config} {store : Store preset fork}
     have notStarted : ¬config.ALTAIR_FORK_EPOCH ≤ computeEpochAtSlot preset state.slot :=
       UInt64.not_le.mpr early
     by_cases scheduled : config.forkAtEpoch (computeEpochAtSlot preset block.slot) = fork
-    · by_cases altair : .altair ≤ fork
+    · by_cases altair : .altair ≤ fork ∧ fork < .pq
       · simp [bootstrapFor, held, heldState, scheduled, createLightClientBootstrap,
           LightClientError.specifiedFork, altair, Base.ensure, notStarted, bind,
           Except.bind, Except.mapError]

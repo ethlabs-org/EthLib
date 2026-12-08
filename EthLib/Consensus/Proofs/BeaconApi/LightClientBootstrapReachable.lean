@@ -74,9 +74,9 @@ theorem bootstrapFor_valid_of_reachable [NeZero preset.BYTES_PER_LOGS_BLOOM.toNa
 
 It needs the state type to be lawful, and the sizes of the preset in the block to be nonzero.
 
-It holds for a store of any fork from Altair.
+It holds for a store of any fork from Altair to Heze.
 
-It holds under any schedule that puts Electra at or before Fulu, and Gloas at or before Heze. -/
+It holds under any schedule that starts Electra by Fulu, Gloas by Heze, and Heze by PQ. -/
 theorem bootstrapFor_ok_of_reachable [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
     [NeZero preset.SYNC_COMMITTEE_SIZE.toNat] [NeZero preset.MAX_COMMITTEES_PER_SLOT.toNat]
     [NeZero preset.PTC_SIZE.toNat]
@@ -95,6 +95,8 @@ theorem bootstrapFor_ok_of_reachable [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
     (gloasHeze : config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH)
     -- It puts Heze at or before PQ.
     (hezePq : config.HEZE_FORK_EPOCH ≤ config.PQ_FORK_EPOCH)
+    -- The store is of a fork before PQ, whose states hold the sync committees.
+    (before : fork < .pq)
     {root : Root} {block : BeaconBlock preset fork} {state : BeaconState preset fork}
     (held : store.blocks[root]? = some block) (heldState : store.blockStates[root]? = some state)
     -- That state is from the Altair fork epoch on.
@@ -107,7 +109,7 @@ theorem bootstrapFor_ok_of_reachable [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
   -- The schedule gives the fork of the store at an epoch from Altair on, so it is from Altair.
   have altair : Fork.altair ≤ fork :=
     scheduled ▸ Config.le_forkAtEpoch (fork := .altair) rfl (atBlock ▸ fromAltair)
-  have layout := (stateForkAtSlot_gindices altair (Nat.le_refl _) (atBlock ▸ scheduled)
+  have layout := (stateForkAtSlot_gindices altair (Nat.le_refl _) before (atBlock ▸ scheduled)
     electraFulu gloasHeze hezePq).2.1
   -- The state gives the header of the block, since its root is the state root of the block.
   have stated : SszType.hashTreeRoot state = .ok block.stateRoot :=
@@ -121,7 +123,8 @@ theorem bootstrapFor_ok_of_reachable [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
         state.latestBlockHeader.bodyRoot := by
     rw [← slotHeld, ← proposerHeld, ← parentHeld]
   obtain ⟨bootstrap, created⟩ := createLightClientBootstrap_exists
-    (block := ⟨block, Vector.replicate 96 0⟩) altair fromAltair (atBlock.trans slotHeld.symm)
+    (block := ⟨block, fun _ => Vector.replicate 96 0, fun _ => Vector.replicate _ 0⟩) altair before
+    fromAltair (atBlock.trans slotHeld.symm)
     headed (same ▸ BeaconBlock.hashTreeRoot_header bodyHeld) layout
   refine ⟨bootstrap, ?_⟩
   simp [bootstrapFor, held, heldState, scheduled, created, Except.mapError]
@@ -149,6 +152,8 @@ theorem bootstrapFor_error_iff_of_reachable [NeZero preset.BYTES_PER_LOGS_BLOOM.
     (gloasHeze : config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH)
     -- It puts Heze at or before PQ.
     (hezePq : config.HEZE_FORK_EPOCH ≤ config.PQ_FORK_EPOCH)
+    -- The store is of a fork before PQ, whose states hold the sync committees.
+    (before : fork < .pq)
     {root : Root} {block : BeaconBlock preset fork} {state : BeaconState preset fork}
     -- The store holds the block and the post state of the root.
     (held : store.blocks[root]? = some block) (heldState : store.blockStates[root]? = some state)
@@ -159,7 +164,7 @@ theorem bootstrapFor_error_iff_of_reachable [NeZero preset.BYTES_PER_LOGS_BLOOM.
   constructor
   · intro refused scheduled
     obtain ⟨bootstrap, served⟩ := bootstrapFor_ok_of_reachable reachable anchorSlot
-      anchorHeader electraFulu gloasHeze hezePq held heldState fromAltair scheduled
+      anchorHeader electraFulu gloasHeze hezePq before held heldState fromAltair scheduled
     rw [served] at refused
     cases refused
   · intro other
