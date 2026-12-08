@@ -2608,7 +2608,8 @@ private theorem CapStep.registryElectra {f : Fork} {s t : BeaconState preset f}
     refine ⟨CapStep.setValidatorAt found (by exact UInt64.le_refl _) (by exact id) set
       (assigned := fun _ assigned => (assigned (activationEpoch_of_isEligibleForActivation
         eligible)).elim)
-      (unqueued := fun assigned => ⟨assigned, fun pq => absurd pq (Nat.not_le_of_lt early)⟩), ?_, (fun _ held =>
+      (unqueued := fun assigned => ⟨assigned, fun pq => absurd pq (Nat.not_le_of_lt early)⟩),
+      ?_, (fun _ held =>
           held.transfer (.setValidatorAt found set
             ⟨fun assigned => (assigned (activationEpoch_of_isEligibleForActivation
               eligible)).elim, fun _ => rfl⟩)
@@ -2995,7 +2996,8 @@ private theorem CapStepR.registry {f : Fork} {s t : BeaconState preset f}
         (fun later => (electra later).elim),
         (frame_activateValidator ok).finalized, ?_⟩
       intro _ finite funded held
-      apply (CapStep.activate (config := config) found far (Nat.lt_of_not_le pq) ok).2.2 ?_ funded held
+      apply (CapStep.activate (config := config) found far (Nat.lt_of_not_le pq) ok).2.2 ?_
+        funded held
       obtain ⟨position, queued, equal, read, eligible⟩ :=
         mem_activationQueue (List.mem_of_mem_take member)
       have inside := (Array.getElem?_eq_some_iff.mp read).1
