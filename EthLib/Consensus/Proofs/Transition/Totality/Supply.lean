@@ -228,13 +228,7 @@ theorem rewardReads_congr {other : BeaconState preset fork}
         getUnslashedParticipatingIndices state altair flagIndex epoch) ∧
       getPreviousEpoch other = getPreviousEpoch state := by
   -- The active set at every epoch is the same.
-  have active : ∀ epoch, getActiveValidatorIndices other epoch =
-      getActiveValidatorIndices state epoch := by
-    intro epoch
-    by_cases pq : Fork.pq ≤ fork
-    · simp only [getActiveValidatorIndices, pq, ↓reduceDIte, getAttesterIndices,
-        isAttestingValidator, getAttesterRecord?, records pq, validators]
-    · simp only [getActiveValidatorIndices, pq, ↓reduceDIte, validators]
+  have active := getActiveValidatorIndices_congr validators records
   refine ⟨?_, fun indices => ?_, fun altair flagIndex epoch => ?_, ?_⟩
   · simp only [getTotalActiveBalance, getActiveValidatorIndicesChecked, getTotalBalance,
       getCurrentEpoch, validators, slot, active]

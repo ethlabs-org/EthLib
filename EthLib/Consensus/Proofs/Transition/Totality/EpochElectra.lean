@@ -408,7 +408,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     -- The rewards read the registry of the state, which justification and the scores keep.
     --
     -- So the room at PQ is at most the increment plus the sum of the effective balances.
-    (fun pq => BaseRewardRoom.of_deficit pq (by
+    (fun _ => BaseRewardRoom.of_deficit (by
       have same : effectiveBalanceSum inactive = effectiveBalanceSum state := by
         unfold effectiveBalanceSum
         rw [frame2, frame1]
@@ -448,7 +448,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
           rw [weights, denominator] at half ⊢
           omega)
         (by rw [frame3, frame2]; exact finalized1) (by rw [frame3, frame2, frame1]; exact sized)
-        (BaseRewardRoom.of_deficit pq (by
+        (BaseRewardRoom.of_deficit (by
           have same : effectiveBalanceSum rewarded = effectiveBalanceSum state := by
             unfold effectiveBalanceSum
             rw [validatorsRewarded]

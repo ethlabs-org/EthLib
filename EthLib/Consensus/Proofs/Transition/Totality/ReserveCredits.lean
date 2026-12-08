@@ -169,7 +169,7 @@ theorem processReserveRewards_balanceSum_le {config : Config} {pq : .pq ≤ fork
     (computed : processReserveRewards config state pq = .ok after) :
     after.validators = state.validators ∧ after.pendingDeposits = state.pendingDeposits ∧
       balanceSum after * 64 ≤ balanceSum state * 64 +
-        reserveEffectiveSum config.PQ_FORK_EPOCH state (getPreviousEpoch state) /
+        reserveEffectiveSum state (getPreviousEpoch state) /
           preset.EFFECTIVE_BALANCE_INCREMENT.toNat * perIncrement.toNat * 54 := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
   unfold processReserveRewards at computed
@@ -241,7 +241,7 @@ theorem processReserveRewards_balanceSum_le {config : Config} {pq : .pq ≤ fork
   refine ⟨validators, pending, Nat.le_trans bound (Nat.add_le_add_left ?_ _)⟩
   -- The whole increments of the reserve add up to at most its sum in whole increments.
   have summed : (indices.map (effectiveAt state)).sum =
-      reserveEffectiveSum config.PQ_FORK_EPOCH state (getPreviousEpoch state) :=
+      reserveEffectiveSum state (getPreviousEpoch state) :=
     sum_getReserveValidatorIndices indicesOk
   have floors := sum_map_div_le (effectiveAt state) preset.EFFECTIVE_BALANCE_INCREMENT.toNat
     indices
@@ -249,12 +249,14 @@ theorem processReserveRewards_balanceSum_le {config : Config} {pq : .pq ≤ fork
   rw [Nat.zero_add, sum_map_mul_right, sum_map_mul_right]
   exact Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ floors)
 
-/-- Two states with the same registry, slot and flags read the same totals for the reserve rewards.
+/-- Two states with the same registry, records, slot and flags read the same reserve totals.
 
 These are the active total, the total of indices, the participating indices, the previous epoch,
 the curve and the reserve sums. -/
 theorem reserveReads_congr {config : Config} {other : BeaconState preset fork}
-    (validators : other.validators = state.validators) (slot : other.slot = state.slot)
+    (validators : other.validators = state.validators)
+    (records : ∀ pq : .pq ≤ fork, other.attesterRecords pq = state.attesterRecords pq)
+    (slot : other.slot = state.slot)
     (previous : other.previousEpochParticipation = state.previousEpochParticipation)
     (current : other.currentEpochParticipation = state.currentEpochParticipation) :
     getTotalActiveBalance other = getTotalActiveBalance state ∧
@@ -263,24 +265,26 @@ theorem reserveReads_congr {config : Config} {other : BeaconState preset fork}
         getUnslashedParticipatingIndices state altair flagIndex epoch) ∧
       getPreviousEpoch other = getPreviousEpoch state ∧
       getBaseRewardTotal config other = getBaseRewardTotal config state ∧
-      (∀ pqForkEpoch epoch, reserveEffectiveSum pqForkEpoch other epoch =
-        reserveEffectiveSum pqForkEpoch state epoch) := by
-  refine ⟨?_, fun indices => ?_, fun altair flagIndex epoch => ?_, ?_, ?_, fun _ _ => ?_⟩
+      (∀ epoch, reserveEffectiveSum other epoch = reserveEffectiveSum state epoch) := by
+  -- The active set at every epoch is the same.
+  have active := getActiveValidatorIndices_congr validators records
+  refine ⟨?_, fun indices => ?_, fun altair flagIndex epoch => ?_, ?_,
+    getBaseRewardTotal_congr validators records (by simp only [getCurrentEpoch, slot]),
+    fun epoch => ?_⟩
   · simp only [getTotalActiveBalance, getActiveValidatorIndicesChecked, getTotalBalance,
-      getCurrentEpoch, validators, slot]
+      getCurrentEpoch, validators, slot, active]
     rfl
   · simp only [getTotalBalance, validators]
   · simp only [getUnslashedParticipatingIndices, getActiveValidatorIndicesChecked, getValidator,
-      getPreviousEpoch, getCurrentEpoch, validators, slot, previous, current]
+      getPreviousEpoch, getCurrentEpoch, validators, slot, previous, current, active]
     rfl
   · simp only [getPreviousEpoch, getCurrentEpoch, slot]
-  · simp only [getBaseRewardTotal, getTotalReserveBalance, getReserveValidatorIndices,
-      getTotalActiveBalance, getActiveValidatorIndicesChecked, getTotalBalance, getCurrentEpoch,
-      validators, slot]
-    rfl
-  · simp only [reserveEffectiveSum, validators]
+  · have entry : reserveEntry other epoch = reserveEntry state epoch := by
+      funext entry
+      simp only [reserveEntry, validators, active]
+    simp only [reserveEffectiveSum, entry, validators]
 
-/-- From Altair, the steps of an epoch up to the rewards keep the registry, the slot and the flags.
+/-- From Altair, the steps of an epoch up to the rewards keep the registry, records, slot and flags.
 
 They are justification and finalization, the update of the inactivity scores, and the rewards. -/
 theorem EpochTrace.rewardReads {config : Config} {checks : SignatureChecks}
@@ -289,7 +293,8 @@ theorem EpochTrace.rewardReads {config : Config} {checks : SignatureChecks}
       state after) :
     after.validators = state.validators ∧ after.slot = state.slot ∧
       after.previousEpochParticipation = state.previousEpochParticipation ∧
-      after.currentEpochParticipation = state.currentEpochParticipation := by
+      after.currentEpochParticipation = state.currentEpochParticipation ∧
+      ∀ pq : .pq ≤ fork, after.attesterRecords pq = state.attesterRecords pq := by
   obtain _ | ⟨justifiedOk, trace⟩ := trace
   obtain _ | ⟨scoredOk, trace⟩ := trace
   obtain _ | ⟨rewardedOk, trace⟩ := trace
@@ -306,11 +311,17 @@ theorem EpochTrace.rewardReads {config : Config} {checks : SignatureChecks}
   have slot := processJustificationAndFinalization_slot justifiedEq
   have scoredFrame := processInactivityUpdates_frame scoredEq
   have rewardedFrame := processRewardsAndPenalties_frame rewardedEq
-  refine ⟨?_, ?_, ?_, ?_⟩
+  have records : ∀ pq : .pq ≤ fork, justified.attesterRecords pq = state.attesterRecords pq := by
+    obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok justifiedEq
+    · exact fun _ => rfl
+    · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+      exact fun _ => by rw [← rest]
+  refine ⟨?_, ?_, ?_, ?_, fun pq => ?_⟩
   · rw [rewardedFrame, scoredFrame]; exact validators
   · rw [rewardedFrame, scoredFrame]; exact slot
   · rw [rewardedFrame, scoredFrame]; exact previous
   · rw [rewardedFrame, scoredFrame]; exact current
+  · rw [rewardedFrame, scoredFrame]; exact records pq
 
 /-- The flags bound of `processEpoch_supply_le`, one balance per flag, gives the bound for every
 list of participating indices. -/
@@ -360,7 +371,7 @@ def Preset.reserveIssuanceAt (preset : Preset) (config : Config)
   | .ok curve =>
     match getBaseRewardPerIncrement preset curve with
     | .ok rate => preset.reserveIssuance
-        (reserveEffectiveSum config.PQ_FORK_EPOCH state (getPreviousEpoch state)) rate.toNat
+        (reserveEffectiveSum state (getPreviousEpoch state)) rate.toNat
     | .error _ => 0
   | .error _ => 0
 
@@ -369,7 +380,7 @@ theorem reserveIssuanceAt_eq {config : Config} {curve rate : Gwei} (pq : .pq ≤
     (curved : getBaseRewardTotal config state = .ok curve)
     (per : getBaseRewardPerIncrement preset curve = .ok rate) :
     preset.reserveIssuanceAt config state = preset.reserveIssuance
-      (reserveEffectiveSum config.PQ_FORK_EPOCH state (getPreviousEpoch state)) rate.toNat := by
+      (reserveEffectiveSum state (getPreviousEpoch state)) rate.toNat := by
   have notBefore : ¬ fork < .pq := Nat.not_lt_of_le pq
   unfold Preset.reserveIssuanceAt
   simp only [notBefore, ↓reduceIte, curved, per]
@@ -462,9 +473,9 @@ theorem reserveRewards_balanceSum_le_of_head {config : Config} {checks : Signatu
       balanceSum reserved ≤ balanceSum rewarded + preset.reserveIssuanceAt config state := by
   simp only [EpochStage.Edge] at edge
   split at edge
-  · obtain ⟨validators, slot, previous, current⟩ := head.rewardReads altair
+  · obtain ⟨validators, slot, previous, current, records⟩ := head.rewardReads altair
     obtain ⟨activeSame, totalSame, indicesSame, previousSame, curveSame, reserveSame⟩ :=
-      reserveReads_congr (config := config) validators slot previous current
+      reserveReads_congr (config := config) validators records slot previous current
     have issued : preset.reserveIssuanceAt config rewarded =
         preset.reserveIssuanceAt config state := by
       unfold Preset.reserveIssuanceAt
@@ -685,7 +696,7 @@ theorem processReserveRewards_total {config : Config} {pq : .pq ≤ fork}
       simp only [listed, weighed, liftOk, okBind]
       rfl
   obtain ⟨indices, indicesOk, distinct, inside⟩ :=
-    getReserveValidatorIndices_exists_ok within config.PQ_FORK_EPOCH (getPreviousEpoch state)
+    getReserveValidatorIndices_exists_ok within (getPreviousEpoch state)
   rw [totalOk, liftOk, okBind, curveOk, liftOk, okBind, partsOk, okBind, indicesOk, liftOk, okBind]
   -- Each reserve validator is credited once, from a balance at most the ceiling.
   refine Exists.imp (fun after (held : _ ∧ (_ ∧ _ ∧ _)) => ⟨held.1, held.2.2.2⟩)
