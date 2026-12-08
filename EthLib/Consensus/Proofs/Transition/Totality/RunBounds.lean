@@ -277,7 +277,8 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     omega
   · by_cases pq : .pq ≤ fork
     · -- From PQ the epoch moves the queue end by at most the charge of an epoch.
-      have charged := (processEpoch_consolidation_chargedAt electra budgetLe computed).2
+      have charged := (processEpoch_consolidation_chargedAt electra budgetLe invariant.records
+        computed).2
       have room := consolidationRoom pq
       unfold consolidationCursor at room
       omega
