@@ -2274,7 +2274,7 @@ private theorem admissionFunded_partial {f : Fork} {s t : BeaconState preset f}
   simpa only [AdmissionFunded, effectiveAt, actualBalanceAt, validators, balances] using holds
 
 private theorem admissionFunded_withdrawalRequest {f : Fork} {s t : BeaconState preset f}
-    {n : Nat} {electra : .pectra ≤ f} {request : WithdrawalRequest} (beforePq : f < .pq)
+    {n : Nat} {electra : .pectra ≤ f} {request : WithdrawalRequest} (_beforePq : f < .pq)
     (holds : AdmissionFunded n s)
     (ok : processWithdrawalRequest config s electra request = .ok t) : AdmissionFunded n t := by
   rcases withdrawalRequest_cases ok with rfl | ⟨-, _, reserve⟩ | ⟨_, _, _, exited⟩ |
