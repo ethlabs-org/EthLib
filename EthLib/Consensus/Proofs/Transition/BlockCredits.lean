@@ -1172,7 +1172,7 @@ They also include the proposer share of the sync aggregate, which no participant
 From Gloas the consolidation requests run in the payload of the parent, before the header.
 
 From PQ a reserve exit in that payload may write a validator never activated. -/
-theorem block_balances {engine : ExecutionEngine preset fork}
+theorem block_balances_but {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork}
     (matched : BalancesMatch s) (computed : processBlock config checks engine s block = .ok t) :
     ∃ (paid conv slashed keys : Finset ValidatorIndex)

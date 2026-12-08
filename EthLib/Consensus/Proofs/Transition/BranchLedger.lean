@@ -60,7 +60,7 @@ variable {fork : Fork}
 
 Its registry grows and keeps activity and effective balances.
 
-The field `early` is a temporary cut until the PQ form of `block_balances`. -/
+The field `early` is a temporary cut until the PQ form of the branch ledger. -/
 private structure Within (a s : BeaconState preset fork) : Prop where
   early : fork < .pq
   size : a.validators.data.size ≤ s.validators.data.size
@@ -350,7 +350,7 @@ private theorem Tally.block {a s t : BeaconState preset fork} {engine : Executio
   obtain ⟨paid, cv, slashed, blockKeys, sync, other, slash, blockDep, proposer, credit, share,
     ledger, paidCard, convCard, credited, depositedB, keysCard, indexB, penalized, newly, rewards,
     earlyB, syncRead, -, potential, livesB, unactivatedB, eligibleB⟩ :=
-    block_balances tally.matched computed
+    block_balances_but tally.matched computed
   have frame := frame_processBlock computed
   have steady : Steady s t := ⟨stepKeeps_processBlock computed, effectiveKept_processBlock computed,
     marksKept_processBlock computed, reserveShapeKept_processBlock computed⟩
@@ -607,7 +607,7 @@ end Epoch
 
 /-- Before PQ, the tally of a run inside one epoch, read at its last state.
 
-The guard `early` is a temporary cut until the PQ form of `block_balances`. -/
+The guard `early` is a temporary cut until the PQ form of the branch ledger. -/
 private theorem Run.tally {F : Fork} {a : BeaconState preset F} {y : ForkedBeaconState preset}
     (early : F < .pq) (tail : Run config checks ⟨F, a⟩ y)
     (same : getCurrentEpoch y.state = getCurrentEpoch a) (matched : BalancesMatch a) :
@@ -640,7 +640,7 @@ private theorem Run.tally {F : Fork} {a : BeaconState preset F} {y : ForkedBeaco
 
 Its withdrawable epoch only rises, and moves only for a slashed validator.
 
-The guard `early` is a temporary cut until the PQ form of `block_balances`. -/
+The guard `early` is a temporary cut until the PQ form of the branch ledger. -/
 theorem Run.withdrawableKept_of_same_epoch {x y : ForkedBeaconState preset}
     (early : x.fork < .pq) (tail : Run config checks x y)
     (same : getCurrentEpoch y.state = getCurrentEpoch x.state) (matched : BalancesMatch x.state) :
@@ -671,7 +671,7 @@ Read at the last state of the run:
 - A converted balance ends within the activation balance above its later credits.
 - Effective balances stay.
 
-The guard `early` is a temporary cut until the PQ form of `block_balances`. -/
+The guard `early` is a temporary cut until the PQ form of the branch ledger. -/
 theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
     (early : x.fork < .pq) (tail : Run config checks x y)
     (same : getCurrentEpoch y.state = getCurrentEpoch x.state)
