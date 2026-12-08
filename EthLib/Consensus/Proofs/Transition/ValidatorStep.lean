@@ -4914,7 +4914,8 @@ private theorem CapStepR.slot {f : Fork} {s t : BeaconState preset f}
   have cache := run.cachedOk
   have advance := run.epochedOk
   rw [cachedEq] at cache advance
-  have cachedInvariant := (frame_processSlot cache).invariant
+  have cachedInvariant := fun (valid : Invariant s) => (frame_processSlot cache).invariant valid
+    fun pq => (valid.records pq).of_processSlot cache
   obtain ⟨boundary, advance⟩ | ⟨_, unchanged⟩ := epochIfLast_cases advance
   · obtain ⟨step, partials, funded, scheduled⟩ := CapStepR.epoch advance
     have same : run.epoched.slot = s.slot := by
