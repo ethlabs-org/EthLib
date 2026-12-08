@@ -194,14 +194,33 @@ theorem Ledger.zero_right {fork : Fork} {s u t : BeaconState preset fork}
     Ledger s t paid conv sync other slash := by
   simpa using one.trans two
 
-/-- Two states agree on the total when they agree on activity and the effective balances. -/
+/-- Two states agree on the total when they agree on the active indices and the effective balances.
+
+The active indices are those of the fork, at the current epoch. -/
 theorem activeBalanceTotal_eq {fork : Fork} {a s : BeaconState preset fork}
     (epoch : getCurrentEpoch s = getCurrentEpoch a)
-    (active : ActiveKept (activityFixedEpoch a) a s) (kept : EffectiveKept a s)
+    (active : ForkActiveAt (getCurrentEpoch a) a s) (kept : EffectiveKept a s)
     (size : a.validators.data.size ≤ s.validators.data.size) :
     activeBalanceTotal s = activeBalanceTotal a := by
   unfold activeBalanceTotal
-  rw [epoch, activeSum_eq (fun i => active _ (getCurrentEpoch_le_activityFixedEpoch a) i) kept size]
+  rw [epoch]
+  -- A position past the registry is inactive, so both filters pick the same positions.
+  have filter : (Finset.range s.validators.data.size).filter
+      (fun i => isActiveAtFork s (getCurrentEpoch a) i = true) =
+      (Finset.range a.validators.data.size).filter
+        (fun i => isActiveAtFork a (getCurrentEpoch a) i = true) := by
+    ext i
+    simp only [Finset.mem_filter, Finset.mem_range, active i]
+    constructor
+    · rintro ⟨-, hit⟩
+      refine ⟨Nat.lt_of_not_le fun outside => ?_, hit⟩
+      simp [isActiveAtFork, Array.getElem?_eq_none outside] at hit
+    · rintro ⟨inside, hit⟩
+      exact ⟨Nat.lt_of_lt_of_le inside size, hit⟩
+  rw [filter]
+  congr 1
+  refine Finset.sum_congr rfl fun i member => ?_
+  exact kept i (Finset.mem_range.mp (Finset.mem_filter.mp member).1)
 
 /-- A successful read of the participant reward of the sync committee at a state. -/
 def SyncRewardRead {fork : Fork} (a : BeaconState preset fork) : Prop :=
@@ -444,7 +463,7 @@ private theorem lives_slashValidator {slashedIndex : ValidatorIndex}
     (registryLifecycle_initiateValidatorExit run.exitedOk) slashed).of_data_right
       (congrArg (·.data) same)
 
-theorem lives_processProposerSlashing {slashing : ProposerSlashing}
+theorem lives_processProposerSlashing {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks s slashing = .ok t) : Lives s t := by
   have slashed := slashValidator_of_processProposerSlashing computed
   exact lives_slashValidator slashed
@@ -496,11 +515,13 @@ theorem lives_processVoluntaryExit {signed : SignedVoluntaryExit}
     (computed : processVoluntaryExit config checks s signed = .ok t) : Lives s t :=
   lives_initiateValidatorExit (processVoluntaryExit_initiates computed)
 
-private theorem lives_processWithdrawalRequest {electra : .pectra ≤ fork}
-    {request : WithdrawalRequest}
+private theorem lives_processWithdrawalRequest (beforePq : fork < .pq)
+    {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config s electra request = .ok t) : Lives s t := by
-  rcases withdrawalRequest_cases computed with rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, requested⟩
+  rcases withdrawalRequest_cases computed with rfl | ⟨pq, -⟩ | ⟨_, _, _, exited⟩ |
+    ⟨_, _, _, _, requested⟩
   · exact Lives.refl _
+  · exact absurd beforePq (Nat.not_lt_of_ge pq)
   · exact lives_initiateValidatorExit exited
   · exact Lives.of_data (congrArg (·.data) (requestPartialWithdrawal_kept requested).1)
 
@@ -535,7 +556,8 @@ private theorem lives_processConsolidationRequest {electra : .pectra ≤ fork}
 /-- Deposit, withdrawal and consolidation requests, in turn, keep each old validator later.
 
 They activate no new validator. -/
-private theorem lives_requests {electra : .pectra ≤ fork} {deposits : List DepositRequest}
+private theorem lives_requests (beforePq : fork < .pq) {electra : .pectra ≤ fork}
+    {deposits : List DepositRequest}
     {withdrawals : List WithdrawalRequest} {consolidations : List ConsolidationRequest}
     {deposited withdrawn : BeaconState preset fork}
     (depositsOk : deposits.foldlM (processDepositRequest · electra ·) s = .ok deposited)
@@ -547,15 +569,16 @@ private theorem lives_requests {electra : .pectra ≤ fork} {deposits : List Dep
   have deposits := foldlM_ok_rel (fun a b : BeaconState preset fork => b.validators = a.validators)
     (fun _ => rfl) (fun one two => two.trans one)
     (fun _ _ _ ok => (processDepositRequest_registry_balances ok).1) depositsOk
-  have withdrawals := Lives.foldlM (fun _ _ _ ok => ⟨lives_processWithdrawalRequest ok,
-    registryLifecycle_processWithdrawalRequest ok,
+  have withdrawals := Lives.foldlM (fun _ _ _ ok => ⟨lives_processWithdrawalRequest beforePq ok,
+    registryLifecycle_processWithdrawalRequest beforePq ok,
     .of_frame (frame_processWithdrawalRequest ok).toFrame⟩)
     withdrawalsOk
   have consolidations := Lives.foldlM (fun _ _ _ ok => ⟨lives_processConsolidationRequest ok,
     registryLifecycle_processConsolidationRequest ok,
     .of_frame (frame_processConsolidationRequest ok).toFrame⟩) consolidationsOk
   exact Lives.of_data_left (congrArg (·.data) deposits) <| withdrawals.trans consolidations
-    (RegistryLifecycle.foldlM (fun _ _ _ ok => registryLifecycle_processWithdrawalRequest ok)
+    (RegistryLifecycle.foldlM
+      (fun _ _ _ ok => registryLifecycle_processWithdrawalRequest beforePq ok)
       withdrawalsOk)
     (.of_frame (Frame.foldlM (fun _ _ _ ok => (frame_processConsolidationRequest ok).toFrame)
       consolidationsOk))
@@ -565,19 +588,24 @@ theorem lives_processExecutionRequests {body : BeaconBlockBody preset fork}
     (computed : processExecutionRequests config s body electra = .ok t) : Lives s t := by
   simp only [processExecutionRequests, bind_ok_iff, ← Array.foldlM_toList] at computed
   obtain ⟨_, depositsOk, _, withdrawalsOk, consolidationsOk⟩ := computed
-  exact lives_requests depositsOk withdrawalsOk consolidationsOk
+  exact lives_requests (Nat.lt_trans electra.2 (by decide)) depositsOk withdrawalsOk
+    consolidationsOk
 
-/-- From Gloas, after the payload of the parent, an old validator read at both ends is later.
+/-- From Gloas until PQ, an old validator read at both ends of the parent payload is later.
 
-A new validator is not activated. -/
-theorem lives_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
-    {body : BeaconBlockBody preset fork}
+A new validator is not activated.
+
+From PQ a reserve exit can move a set exit to an earlier epoch, as in the registry lifecycle. -/
+theorem lives_processParentExecutionPayload (beforePq : fork < .pq)
+    {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks s gloas body = .ok t) :
     Lives s t := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, consolidated, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk,
-      consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, -, settled, _, _, consolidated, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk,
+      consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩ | ⟨-, pq, -⟩
   · exact Lives.refl _
+  rotate_left
+  · exact absurd beforePq (Nat.not_lt_of_ge pq)
   -- Settling the payment and the requests of builders keeps the registry of validators.
   have builders := foldlM_ok_invariant
     (fun u : BeaconState preset fork => u.validators = consolidated.validators)
@@ -590,7 +618,7 @@ theorem lives_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
       obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
       exact before) builders exitsOk
   exact Lives.of_data_left (u := settled) (by rw [settleParentPayment_eq settledOk])
-    ((lives_requests depositsOk withdrawalsOk consolidationsOk).of_data_right
+    ((lives_requests beforePq depositsOk withdrawalsOk consolidationsOk).of_data_right
       (congrArg (·.data) exits))
 
 /-- An unslashed validator, active by an epoch, whose exit is unset or not yet withdrawable. -/
@@ -986,7 +1014,7 @@ private theorem ledger_slashValidator {r u w : BeaconState preset fork} {index :
 The penalty is read at the effective balance of that validator.
 
 The slashing credits the whistleblower reward to the proposer of the slot. -/
-theorem ledger_processProposerSlashing {slashing : ProposerSlashing}
+theorem ledger_processProposerSlashing {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks s slashing = .ok t) :
     ∃ (proposer slashed : ValidatorIndex) (validator : Validator),
       getBeaconProposerIndex s = .ok proposer ∧
@@ -1301,6 +1329,14 @@ private theorem Ledger.exit {i : ValidatorIndex}
       (by rw [getValidator_of_validators_eq same.1]; exact found) (by rfl) set
     simpa only [Finset.empty_union, add_zero] using one.trans two
 
+/-- From PQ, a reserve exit moves no balance, and keeps the credentials. -/
+private theorem Ledger.reserveExit {forkEpoch : Epoch} {i : ValidatorIndex}
+    (computed : PqDeposits.initiateReserveExit forkEpoch s i = .ok (t, true)) :
+    Ledger s t ∅ ∅ 0 0 0 := by
+  obtain ⟨v, next, found, _, set⟩ := PqDeposits.initiateReserveExit_success computed
+  exact Ledger.setValidator (new := { v with exitEpoch := next, withdrawableEpoch := next }) found
+    rfl set
+
 theorem ledger_processVoluntaryExit {signed : SignedVoluntaryExit}
     (computed : processVoluntaryExit config checks s signed = .ok t) : Ledger s t ∅ ∅ 0 0 0 :=
   Ledger.exit (processVoluntaryExit_initiates computed)
@@ -1448,8 +1484,10 @@ theorem ledger_depositWithdrawalRequests {electra : .pectra ≤ fork}
       (by rw [(processDepositRequest_registry_balances ok).1])) depositsOk
   have two : Ledger deposited withdrawn ∅ ∅ 0 0 0 := by
     refine Ledger.foldlM (fun _ _ _ ok => ?_) withdrawalsOk
-    rcases withdrawalRequest_cases ok with rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, requested⟩
+    rcases withdrawalRequest_cases ok with rfl | ⟨-, _, -, reserve⟩ | ⟨_, _, _, exited⟩ |
+      ⟨_, _, _, _, requested⟩
     · exact Ledger.refl _
+    · exact Ledger.reserveExit reserve
     · exact Ledger.exit exited
     -- A partial withdrawal keeps the registry and the balances.
     · have kept := requestPartialWithdrawal_kept requested
@@ -1526,28 +1564,64 @@ theorem ledger_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     ∃ conv : Finset ValidatorIndex, Ledger s t ∅ conv 0 0 0 ∧
       conv.card ≤ preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat := by
   have bound := (processParentExecutionPayload_counts computed).2.1
-  rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
-  · exact ⟨∅, Ledger.refl _, Nat.zero_le _⟩
-  -- Settling the payment and the requests of builders keeps the balances and the validators.
-  have settledEq := settleParentPayment_eq settledOk
-  have settle := Ledger.of_eq (s := s) (t := settled) (by rw [settledEq]) (by rw [settledEq])
-  have builders := Ledger.foldlM (fun _ _ _ ok => by
-    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
-    exact Ledger.of_eq rfl rfl) buildersOk
-  have exits := Ledger.foldlM (fun _ _ _ ok => by
-    obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
-    exact Ledger.of_eq rfl rfl) exitsOk
-  obtain ⟨conv, requests, card⟩ := ledger_requests depositsOk withdrawalsOk consolidationsOk
-  refine ⟨conv, ?_, ?_⟩
-  · exact ((settle.zero_left requests).zero_right builders).zero_right exits |>.zero_right
-      (Ledger.of_eq rfl rfl)
-  · simp only [Array.length_toList] at card
+  -- Settling the payment and the requests of builders keep the balances and the validators.
+  have common
+      {settled deposited withdrawn consolidated builderDeposited exited : BeaconState preset fork}
+      (settledOk : settleParentPayment s gloas = .ok settled)
+      (depositsOk : (body.parentExecutionRequests gloas).deposits.data.toList.foldlM
+        (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited)
+      (withdrawalsOk : (body.parentExecutionRequests gloas).withdrawals.data.toList.foldlM
+        (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
+          .ok withdrawn)
+      (consolidationsOk : (body.parentExecutionRequests gloas).consolidations.data.toList.foldlM
+        (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
+          .ok consolidated)
+      (buildersOk : ((body.parentExecutionRequests gloas).builderDeposits gloas).data.toList.foldlM
+        (processBuilderDepositRequest config checks · gloas ·) consolidated = .ok builderDeposited)
+      (exitsOk : ((body.parentExecutionRequests gloas).builderExits gloas).data.toList.foldlM
+        (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited) :
+      ∃ conv : Finset ValidatorIndex, Ledger s exited ∅ conv 0 0 0 ∧
+        conv.card ≤ preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat := by
+    have settledEq := settleParentPayment_eq settledOk
+    have settle := Ledger.of_eq (s := s) (t := settled) (by rw [settledEq]) (by rw [settledEq])
+    have builders := Ledger.foldlM (fun _ _ _ ok => by
+      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+      exact Ledger.of_eq rfl rfl) buildersOk
+    have exits := Ledger.foldlM (fun _ _ _ ok => by
+      obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
+      exact Ledger.of_eq rfl rfl) exitsOk
+    obtain ⟨conv, requests, card⟩ := ledger_requests depositsOk withdrawalsOk consolidationsOk
+    refine ⟨conv, ((settle.zero_left requests).zero_right builders).zero_right exits, ?_⟩
+    simp only [Array.length_toList] at card
     omega
+  rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
+    ⟨-, -, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, -, -, rfl⟩ | ⟨-, pq, applied⟩
+  · exact ⟨∅, Ledger.refl _, Nat.zero_le _⟩
+  · obtain ⟨conv, ledger, card⟩ :=
+      common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
+    exact ⟨conv, ledger.zero_right (Ledger.of_eq rfl rfl), card⟩
+  -- From PQ a preregistration writes only its list, and an exit request moves no balance.
+  obtain ⟨_, _, _, _, _, exited, preregistered, requested, _, settledOk, depositsOk,
+    withdrawalsOk, consolidationsOk, buildersOk, exitsOk, preregisteredOk, requestedOk, -,
+    rfl⟩ := applyParentExecutionPayload_ok_of_pq pq applied
+  obtain ⟨conv, ledger, card⟩ :=
+    common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
+  have preregisteredLedger : Ledger exited preregistered ∅ ∅ 0 0 0 :=
+    Ledger.foldlM (fun _ _ _ ok => by
+      obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
+      exact Ledger.of_eq rfl rfl) preregisteredOk
+  have requestedLedger : Ledger preregistered requested ∅ ∅ 0 0 0 :=
+    Ledger.foldlM (fun _ _ _ ok => by
+      rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, reserve⟩ | ⟨_, exited⟩
+      · exact Ledger.refl _
+      · exact Ledger.reserveExit reserve
+      · exact Ledger.exit exited) requestedOk
+  exact ⟨conv, ((ledger.zero_right preregisteredLedger).zero_right requestedLedger).zero_right
+    (Ledger.of_eq rfl rfl), card⟩
 
 /-- The sync aggregate step keeps the registry and the current sync committee. -/
-theorem processSyncAggregate_kept {altair : .altair ≤ fork}
+theorem processSyncAggregate_kept {altair : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
     (computed : processSyncAggregate config checks s altair aggregate = .ok t) :
     t.validators = s.validators ∧ t.currentSyncCommittee = s.currentSyncCommittee := by
@@ -1636,7 +1710,7 @@ It charges each member for each seat it did not sign.
 
 The proposer of the slot earns its share for each signed seat, which no participant amount counts.
 -/
-theorem ledger_processSyncAggregate {altair : .altair ≤ fork}
+theorem ledger_processSyncAggregate {altair : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
     (computed : processSyncAggregate config checks s altair aggregate = .ok t) :
     ∃ (proposer : ValidatorIndex) (reward : Gwei) (share : ℕ) (sync : ValidatorIndex → ℕ),
@@ -1645,7 +1719,7 @@ theorem ledger_processSyncAggregate {altair : .altair ≤ fork}
       share ≤ preset.SYNC_COMMITTEE_SIZE.toNat *
         (reward.toNat * PROPOSER_WEIGHT.toNat /
           (WEIGHT_DENOMINATOR.toNat - PROPOSER_WEIGHT.toNat)) ∧
-      (∀ v, sync v ≤ syncSeats t altair v.toNat * reward.toNat) ∧
+      (∀ v, sync v ≤ syncSeats t altair.1 v.toNat * reward.toNat) ∧
       Ledger s t ∅ ∅ sync (fun v => if v = proposer then share else 0) 0 := by
   obtain ⟨reward, proposerReward, members, chosen, rewardOk, proposerValue, membersOk, signed,
     balances⟩ := processSyncAggregate_balance computed
@@ -1671,7 +1745,7 @@ theorem ledger_processSyncAggregate {altair : .altair ≤ fork}
     exact Nat.mul_le_mul_right _ ((List.countP_le_length).trans pairsLength)
   · intro v
     dsimp only
-    rw [Nat.mul_comm (syncSeats t altair v.toNat)]
+    rw [Nat.mul_comm (syncSeats t altair.1 v.toNat)]
     apply Nat.mul_le_mul_left
     rw [Array.mapM_eq_mapM_toList] at membersOk
     cases listed : (s.currentSyncCommittee altair).value.pubkeys.toArray.toList.mapM
@@ -1691,7 +1765,7 @@ theorem ledger_processSyncAggregate {altair : .altair ≤ fork}
           (p := fun m : ValidatorIndex => decide (m.toNat = v.toNat))
       have seats := countP_validatorIndexOfPubkey_le v listed
       rw [pairsDef, Array.toList_zip]
-      simp only [syncSeats, kept.1, kept.2]
+      simp only [syncSeats, kept.1, kept.2, altair.2, ↓reduceDIte]
       exact zipped.trans seats
   · have bounds := fun v : ValidatorIndex =>
       foldl_syncReward_bounds reward.toNat proposerReward.toNat chosen v.toNat pairs
@@ -1826,6 +1900,9 @@ theorem indexKeptLaws : EpochFrameLaws (@IndexKept preset fork) where
   syncCommittees _ _ _ := rfl
   proposerLookahead _ _ := rfl
   ptcWindow _ _ := rfl
+  bookConsolidation _ _ _ _ _ _ _ _ _ _ := rfl
+  preregistrationExpiry _ _ := rfl
+  registerDepositIdentity _ _ _ _ _ _ _ := rfl
 
 private theorem indexKept_slashValidator {slashedIndex : ValidatorIndex}
     {whistleblowerIndex : Option ValidatorIndex}
@@ -1842,7 +1919,7 @@ private theorem indexKept_slashValidator {slashedIndex : ValidatorIndex}
     (indexKept_increaseBalance run.lastOk).trans cancelled
   rfl
 
-theorem indexKept_processProposerSlashing {slashing : ProposerSlashing}
+theorem indexKept_processProposerSlashing {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks s slashing = .ok t) : IndexKept s t :=
   indexKept_slashValidator (slashValidator_of_processProposerSlashing computed)
 
