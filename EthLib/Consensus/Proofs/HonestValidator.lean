@@ -1162,8 +1162,9 @@ theorem getUpcomingProposalSlots_spec {state : BeaconState preset fork}
 
 /-- From Gloas: a signed payload attestation message passes the check at the epoch of its slot. -/
 theorem isValidSignatureAtSlot_getPayloadAttestationMessageSignature
-    {config : Config} {state : BeaconState preset fork} {message : PayloadAttestationMessage}
-    {key : Signatures.SecretKey} {signature : BLSSignature}
+    {config : Config} {state : BeaconState preset fork}
+    {message : PayloadAttestationMessage fork} {key : Signatures.SecretKey}
+    {signature : BLSSignature}
     (signed : getPayloadAttestationMessageSignature config state message key = .ok signature) :
     isValidSignatureAtSlot config .bls state DOMAIN_PTC_ATTESTER message.data.slot message.data
       (Signatures.skToPk key) signature = .ok true :=
@@ -1176,7 +1177,8 @@ The fork choice checks it as an indexed vote whose one signer is the validator.
 The validator must have the public key of the secret key. -/
 theorem isValidIndexedPayloadAttestation_getPayloadAttestationMessageSignature
     {config : Config} {state : BeaconState preset fork}
-    {message : PayloadAttestationMessage} {key : Signatures.SecretKey} {signature : BLSSignature}
+    {message : PayloadAttestationMessage fork} {key : Signatures.SecretKey}
+    {signature : BLSSignature}
     (signed : getPayloadAttestationMessageSignature config state message key = .ok signature)
     {validator : Validator} (found : getValidator state message.validatorIndex = .ok validator)
     (keyed : validator.pubkey = Signatures.skToPk key) (bound : 0 < preset.PTC_SIZE.toNat) :
@@ -1206,18 +1208,21 @@ The handler of the message also needs a known block, the slot of the state and a
 The validator must have the public key of the secret key. -/
 theorem validatePtcMessage_getPayloadAttestationMessageSignature
     {config : Config} {store : Store preset fork} {state : BeaconState preset fork}
-    {message : PayloadAttestationMessage} {key : Signatures.SecretKey} {signature : BLSSignature}
+    {message : PayloadAttestationMessage fork} {key : Signatures.SecretKey}
+    {signature : BLSSignature} (before : fork < .pq)
     (signed : getPayloadAttestationMessageSignature config state message key = .ok signature)
     {validator : Validator} (found : getValidator state message.validatorIndex = .ok validator)
     (keyed : validator.pubkey = Signatures.skToPk key) (bound : 0 < preset.PTC_SIZE.toNat)
     (current : store.getCurrentSlot config = .ok message.data.slot) :
-    store.validatePtcMessage config .bls state { message with signature } bound = .ok () := by
+    store.validatePtcMessage config .bls state { message with signature := fun _ => signature }
+      bound = .ok () := by
   have valid :=
     isValidIndexedPayloadAttestation_getPayloadAttestationMessageSignature signed found keyed
       bound
+  have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt before
   unfold Store.validatePtcMessage
-  simp only [current, bind, Except.bind, ne_eq, not_true_eq_false, ite_false, valid,
-    Except.mapError, pure, Except.pure]
+  simp only [current, bind, Except.bind, ne_eq, not_true_eq_false, ite_false, notPq,
+    ↓reduceDIte, valid, Except.mapError, pure, Except.pure]
   rfl
 
 /-- The root of preferences reads only the root of the genesis validators of the state. -/

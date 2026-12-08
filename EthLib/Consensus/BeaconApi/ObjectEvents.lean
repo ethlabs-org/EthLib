@@ -89,7 +89,8 @@ inductive ObjectEvent (preset : Preset) (fork : Fork) where
   | executionPayloadBid (gloas : .glamsterdam ≤ fork)
     (signed : SignedExecutionPayloadBid preset fork)
   /-- From Gloas: a payload vote that passed gossip. -/
-  | payloadAttestationMessage (gloas : .glamsterdam ≤ fork) (message : PayloadAttestationMessage)
+  | payloadAttestationMessage (gloas : .glamsterdam ≤ fork)
+    (message : PayloadAttestationMessage fork)
   /-- From Gloas: proposer preferences that passed gossip. -/
   | proposerPreferences (gloas : .glamsterdam ≤ fork) (signed : SignedProposerPreferences)
 

@@ -64,7 +64,8 @@ inductive GossipMessage (preset : Preset) (fork : Fork) where
   | executionPayloadEnvelope (gloas : .glamsterdam ≤ fork)
     (signed : SignedExecutionPayloadEnvelope preset fork)
   /-- From Gloas: a vote of the payload timeliness committee. -/
-  | payloadAttestationMessage (gloas : .glamsterdam ≤ fork) (message : PayloadAttestationMessage)
+  | payloadAttestationMessage (gloas : .glamsterdam ≤ fork)
+    (message : PayloadAttestationMessage fork)
   /-- From Gloas: a signed bid of a builder. -/
   | executionPayloadBid (gloas : .glamsterdam ≤ fork)
     (signed : SignedExecutionPayloadBid preset fork)

@@ -425,11 +425,13 @@ def getContributionAndProofSignature (config : Config) (state : BeaconState pres
   signAtEpoch config state DOMAIN_CONTRIBUTION_AND_PROOF
     (computeEpochAtSlot preset contributionAndProof.contribution.slot) contributionAndProof key
 
-/-- From Gloas: the signature of the data of a payload attestation message, at its slot's epoch.
+/-- From Gloas to PQ: the BLS signature of the data of a payload attestation message, at its
+slot's epoch.
 
-The message names its validator, but the signature covers only the data. -/
+The message names its validator, but the signature covers only the data.
+From PQ the message carries a leanXMSS signature, which a BLS key does not make. -/
 def getPayloadAttestationMessageSignature (config : Config) (state : BeaconState preset fork)
-    (message : PayloadAttestationMessage) (key : Signatures.SecretKey) :
+    (message : PayloadAttestationMessage fork) (key : Signatures.SecretKey) :
     Except ValidatorDutyError BLSSignature :=
   -- The signature of the data alone under the PTC attester domain at the epoch of its slot.
   signAtEpoch config state DOMAIN_PTC_ATTESTER (computeEpochAtSlot preset message.data.slot)

@@ -5,6 +5,7 @@ import EthLib.Consensus.Shuffle
 import EthLib.Cryptography.Hash.Sha256
 import EthLib.Cryptography.Kzg.Polynomials
 import EthLib.Cryptography.Kzg.TrustedSetup
+import EthLib.Consensus.ForkChoice.Handlers
 import EthLib.Consensus.Transition.Basic
 import EthLib.Consensus.Transition.Payload
 import EthLib.Consensus.Transition.Requests
@@ -214,6 +215,15 @@ def pqEnvelopeSignature (root : System.FilePath) : IO Tally :=
     (Consensus.verifyExecutionPayloadEnvelopeSignature Consensus.Config.minimal
       Consensus.SignatureChecks.bls state (by decide) signed).toOption
 
+/-- The leanXMSS check of a PTC message that PQ `on_payload_attestation_message` runs. -/
+def pqPtcMessageSignature (root : System.FilePath) : IO Tally :=
+  pqSignatureCases root "payload_attestation_message" fun pre signed => do
+    let state ← pqState pre
+    let message ← (Serialization.Ssz.SszType.deserialize
+      (Consensus.PayloadAttestationMessage .pq) signed).toOption
+    (Consensus.isValidPtcMessageXmssSignature Consensus.Config.minimal
+      Consensus.SignatureChecks.bls state (by decide) message).toOption
+
 /-- The embedded KZG setup decodes, lies in the subgroup, and its two bases of `G1` agree.
 
 Every monomial `G1` point, Lagrange `G1` point and `G2` point is checked in the subgroup.
@@ -276,4 +286,5 @@ public def main (args : List String) : IO UInt32 := do
   let e ← KnownAnswers.report "pq-pending-consolidations"
     (KnownAnswers.pqPendingConsolidations root)
   let f ← KnownAnswers.report "pq-envelope-signature" (KnownAnswers.pqEnvelopeSignature root)
-  return if a && b && c && d && e && f then 0 else 1
+  let g ← KnownAnswers.report "pq-ptc-message-signature" (KnownAnswers.pqPtcMessageSignature root)
+  return if a && b && c && d && e && f && g then 0 else 1

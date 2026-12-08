@@ -133,3 +133,44 @@ def test_execution_payload_envelope_signature(spec, state):
     for name, case, expected in cases:
         assert spec.verify_execution_payload_envelope_signature(state, case) == expected
         _write_signed_case("execution_payload_envelope", name, state, case, expected)
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_payload_attestation_message_signature(spec, state):
+    """The leanXMSS signature check of a PTC message, as `on_payload_attestation_message` runs it.
+
+    It verifies over the data under `DOMAIN_PTC_ATTESTER` at the epoch of its slot, under the
+    XMSS key of the validator.
+    A signature at a reserved leaf, or by another key, fails.
+    """
+    index = spec.ValidatorIndex(0)
+    data = spec.PayloadAttestationData(
+        beacon_block_root=spec.Root(b"\x22" * 32),
+        slot=state.slot,
+        payload_present=True,
+        blob_data_available=True,
+    )
+    domain = spec.get_domain(state, spec.DOMAIN_PTC_ATTESTER, spec.compute_epoch_at_slot(data.slot))
+    signing_root = spec.compute_signing_root(data, domain)
+
+    def message(privkey, leaf):
+        signature = xmss.Sign(get_xmss_privkey(privkey), leaf, signing_root)
+        return spec.PayloadAttestationMessage(
+            validator_index=index, data=data, signature=spec.XMSSSignature(signature)
+        )
+
+    def verifies(ptc_message):
+        # The check of `on_payload_attestation_message`, line for line.
+        pubkey = spec.get_validator_xmss_pubkey(state, ptc_message.validator_index)
+        return spec.xmss_verify(pubkey, signing_root, ptc_message.signature)
+
+    unreserved = int(spec.XMSS_RESERVED_LEAVES)
+    cases = [
+        ("valid", message(privkeys[index], unreserved), True),
+        ("reserved_leaf", message(privkeys[index], 0), False),
+        ("other_key", message(privkeys[index + 1], unreserved), False),
+    ]
+    for name, case, expected in cases:
+        assert verifies(case) == expected
+        _write_signed_case("payload_attestation_message", name, state, case, expected)

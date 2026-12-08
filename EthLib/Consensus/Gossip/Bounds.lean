@@ -62,7 +62,7 @@ def GossipTopic.messageDesc (preset : Preset) (fork : Fork) : GossipTopic → De
   | .dataColumnSidecar _ => SszType.desc (DataColumnSidecar preset fork)
   | .executionPayloadBid => SszType.desc (SignedExecutionPayloadBid preset fork)
   | .executionPayload => SszType.desc (SignedExecutionPayloadEnvelope preset fork)
-  | .payloadAttestationMessage => SszType.desc PayloadAttestationMessage
+  | .payloadAttestationMessage => SszType.desc (PayloadAttestationMessage fork)
   | .proposerPreferences => SszType.desc SignedProposerPreferences
 
 /-- The SSZ type of the message of a topic at a fork, if the fork lists the topic. -/

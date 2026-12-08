@@ -187,7 +187,8 @@ inductive PoolRequest (preset : Preset) (fork : Fork) where
   /-- From Altair: sync committee messages. -/
   | syncCommitteeMessages (altair : .altair ≤ fork) (items : List SyncCommitteeMessage)
   /-- From Gloas: payload votes. -/
-  | payloadAttestations (gloas : .glamsterdam ≤ fork) (items : List PayloadAttestationMessage)
+  | payloadAttestations (gloas : .glamsterdam ≤ fork)
+    (items : List (PayloadAttestationMessage fork))
   /-- Aggregates. -/
   | aggregateAndProofs (items : List (SignedAggregateAndProof preset fork))
   /-- From Altair: contributions. -/

@@ -188,7 +188,7 @@ def containerOf (preset : Preset) (fork : Fork) (name : String) : Option BeaconC
   | "PayloadAttestationData", _, fork =>
     if .glamsterdam ≤ fork then some ⟨PayloadAttestationData⟩ else none
   | "PayloadAttestationMessage", _, fork =>
-    if .glamsterdam ≤ fork then some ⟨PayloadAttestationMessage⟩ else none
+    if .glamsterdam ≤ fork then some ⟨PayloadAttestationMessage fork⟩ else none
   | "PayloadAttestation", preset, fork =>
     if .glamsterdam ≤ fork then some ⟨PayloadAttestation preset⟩ else none
   | "IndexedPayloadAttestation", preset, fork =>
