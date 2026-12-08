@@ -12,29 +12,31 @@ public import Mathlib.Data.List.Forall2
 /-!
 # Proofs: the PQ attestations of an honest block
 
-From PQ an honest proposer collects single attestations into groups, one group for each root of
-attestation data, with the routine `computeBlockAttestations`.
+From PQ an honest proposer collects single attestations with the routine `computeBlockAttestations`.
 
-It skips a single that fails a check, one whose attester its group already has, and a new root
-once the groups reach `MAX_ATTESTATIONS_ELECTRA`. It stops once it holds
-`MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signatures.
+It puts them into groups, one group for each root of attestation data.
+
+It skips a single that fails a check, and one whose attester its group already has.
+
+It also skips a new root once the groups reach `MAX_ATTESTATIONS_ELECTRA`.
+
+It stops once it holds `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signatures.
 
 This file proves three facts about a successful run.
 
-* `computeBlockAttestations_groups`: each emitted attestation is the group of its ordered
-  members, with their committees, distinct seats, bits and signatures.
-* `computeBlockAttestations_covers`: each eligible single of a prefix is covered, when the
-  eligible pairs of that prefix fit both caps.
-* `computeBlockAttestations_ok`: the run succeeds when every check reads, the data of one root
-  agree, and the signature cap fits an attestation.
+* `computeBlockAttestations_groups`: each emitted attestation is the group of its ordered members.
+  It has their committees, distinct seats, bits and signatures.
+* `computeBlockAttestations_covers`: each eligible single of a prefix is covered.
+  That needs the eligible pairs of that prefix to fit both caps.
+* `computeBlockAttestations_ok`: the run succeeds when every check reads.
+  It also needs the data of one root to agree, and the signature cap to fit an attestation.
 
 It also gives the reads of the attestation step of an emitted group.
 
-* `collectCheck_of_pqSignedDuty`: a duty signed with the registered XMSS key of its attester is
-  eligible.
+* `collectCheck_of_pqSignedDuty`: a duty signed with the attester's registered XMSS key is eligible.
 * `CollectedGroup.transport`: a group keeps its facts in a state with the same reads.
-* `CollectedGroup.reads`: the step reads of a group pass: its committees, its signers in order of
-  index, and its signatures.
+* `CollectedGroup.reads`: the step reads of a group pass.
+  They are its committees, its signers in order of index, and its signatures.
 -/
 
 @[expose] public section
@@ -50,8 +52,9 @@ abbrev CollectorGroup := Root × AttestationData × List SingleAttestationPq
 
 /-- The checks of the collector on one single attestation, in its order, without its two caps.
 
-It gives the root of the data of an eligible single, and nothing for a single the collector
-skips. It fails when a read on the branch of the single fails. -/
+It gives the root of the data of an eligible single, and nothing for a single the collector skips.
+
+It fails when a read on the branch of the single fails. -/
 def collectCheck (config : Config) (checks : SignatureChecks) (state : BeaconState preset .pq)
     (s : SingleAttestationPq) : Except ProposerError (Option Root) := do
   let epoch := computeEpochAtSlot preset s.data.slot
@@ -85,8 +88,11 @@ def groupSeats (committees : List (Array ValidatorIndex)) : List ValidatorIndex 
 
 /-- One emitted attestation and the ordered members of its group.
 
-The data is the data that the group keeps. The committees are those that the emission reads,
-in its order. The bits mark the seats of the members. -/
+The data is the data that the group keeps.
+
+The committees are those that the emission reads, in its order.
+
+The bits mark the seats of the members. -/
 def CollectedGroup (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset .pq) (singles : List SingleAttestationPq)
     (data : AttestationData) (members : List SingleAttestationPq)
@@ -171,8 +177,7 @@ def collectAdmit (groups : Array CollectorGroup) (count : Nat) (s : SingleAttest
     if groups.size == preset.MAX_ATTESTATIONS_ELECTRA.toNat then (groups, count)
     else (groups.push (r, s.data, [s]), count + 1)
 
-/-- A step of the loop stops at the signature cap, skips a single that is not eligible, or
-admits an eligible one. -/
+/-- A loop step stops at the signature cap, skips an ineligible single, or admits one. -/
 theorem collectBody_ok {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {s : SingleAttestationPq} {groups : Array CollectorGroup}
     {count : Nat} {step : ForInStep (Array CollectorGroup × Nat)}
@@ -363,8 +368,9 @@ private theorem admittedPairs_set_perm {l : List CollectorGroup} {i : Nat} (hi :
     List.cons_append, List.append_assoc]
   exact List.perm_middle
 
-/-- An admission keeps the invariant, keeps the pairs held, and holds the pair of the single
-unless the group cap rejects a new root. -/
+/-- An admission keeps the invariant and the pairs held.
+
+It holds the pair of the single, unless the group cap rejects a new root. -/
 theorem CollectInv.admit {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {read : List SingleAttestationPq}
     {groups : Array CollectorGroup} {count : Nat}
@@ -500,8 +506,9 @@ def CollectCov (config : Config) (checks : SignatureChecks) (state : BeaconState
     ∀ r, collectCheck config checks state v = .ok (some r) →
       (r, v.attesterIndex) ∈ admittedPairs groups.toList
 
-/-- Coverage carries to one more single, when the pairs held grow and that single, if eligible
-and inside `pre`, is held. -/
+/-- Coverage carries to one more single, when the pairs held grow.
+
+That single, if eligible and inside `pre`, must be held. -/
 private theorem CollectCov.step {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {pre read : List SingleAttestationPq}
     {groups groups' : Array CollectorGroup} {x : SingleAttestationPq}
@@ -528,8 +535,9 @@ private theorem CollectCov.step {config : Config} {checks : SignatureChecks}
 
 /-- A successful loop ends in groups that keep the invariant over some prefix of the input.
 
-When the eligible pairs of a prefix `pre` fit both caps, the groups hold the pair of every
-eligible single of `pre`. -/
+When the eligible pairs of a prefix `pre` fit both caps, the groups hold the pair of each of them.
+
+Those are the pairs of the eligible singles of `pre`. -/
 theorem collect_loop {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {pre suf : List SingleAttestationPq}
     {out : Array CollectorGroup × Nat}
@@ -693,8 +701,11 @@ theorem size_foldl_signatures (acc : Array UInt8) (l : List SingleAttestationPq)
     simp only [Array.size_append, Vector.size_toArray, List.length_cons, Nat.succ_mul]
     omega
 
-/-- An emitted attestation has the data of its group, the bits of its seats in the committees it
-reads, and the signatures of its members in order of index. -/
+/-- An emitted attestation has the data of its group.
+
+Its bits are those of its seats in the committees it reads.
+
+Its signatures are those of its members, in order of index. -/
 theorem emitGroup_ok {state : BeaconState preset .pq} {key : Root} {data : AttestationData}
     {members : List SingleAttestationPq} {a : Attestation preset .pq}
     (emitted : emitGroup state (key, data, members) = .ok a) :
@@ -723,8 +734,9 @@ theorem emitGroup_ok {state : BeaconState preset .pq} {key : Root} {data : Attes
 
 /-! ## Distinct seats -/
 
-/-- A beacon committee has no repeated member: `getBeaconCommittee_nodup` of
-`Proofs/Accessors.lean`, which is private there.
+/-- A beacon committee has no repeated member.
+
+This is `getBeaconCommittee_nodup` of `Proofs/Accessors.lean`, which is private there.
 
 Its index must be below the count of its slot, and the registry must stay within its limit.
 
@@ -828,8 +840,13 @@ theorem computeBlockAttestations_eq {config : Config} {checks : SignatureChecks}
 
 /-! ## The collector -/
 
-/-- An eligible single has a committee index below the count of its slot, a committee with its
-attester, a domain and signing root that its signature verifies at, and the root of its data. -/
+/-- An eligible single has a committee index below the count of its slot.
+
+Its committee holds its attester.
+
+It has a domain and a signing root, at which its signature verifies.
+
+Its data has a root. -/
 theorem collectCheck_some {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {s : SingleAttestationPq} {r : Root}
     (eligible : collectCheck config checks state s = .ok (some r)) :
@@ -1029,12 +1046,15 @@ private theorem collectedGroup_of_inv {config : Config} {checks : SignatureCheck
 
 /-- Every successful run of the collector emits its groups in order, within both caps.
 
-Each group has ordered members, which are eligible singles of the input with the data of the
-group, the committees that the emission reads, distinct seats that hold every member, the bits
-of those seats, and the signatures of its members in order of index.
+Each group has ordered members, which are eligible singles of the input with the data of the group.
 
-The registry must stay within its limit, with room for the committees of an epoch, and eligible
-singles with one data root must have one data. -/
+It has the committees that the emission reads, and distinct seats that hold every member.
+
+It has the bits of those seats, and the signatures of its members in order of index.
+
+The registry must stay within its limit, with room for the committees of an epoch.
+
+Eligible singles with one data root must have one data. -/
 theorem computeBlockAttestations_covers {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {pre suf : List SingleAttestationPq}
     {out : Array (Attestation preset .pq)}
@@ -1088,8 +1108,11 @@ theorem computeBlockAttestations_groups {config : Config} {checks : SignatureChe
     computed within room (by simp [demandPairs]) (by simp [demandPairs]) sameData
   exact ⟨groups, collected⟩
 
-/-- The collector succeeds when every read of its checks succeeds, eligible singles with one data
-root have one data, and the signature cap fits the signatures of an attestation. -/
+/-- The collector succeeds when every read of its checks succeeds.
+
+Eligible singles with one data root must have one data.
+
+The signature cap must fit the signatures of an attestation. -/
 theorem computeBlockAttestations_ok {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
     (reads : ∀ s ∈ singles, ∃ result, collectCheck config checks state s = .ok result)
@@ -1145,8 +1168,9 @@ theorem CollectedGroup.count_bits {config : Config} {checks : SignatureChecks}
   rw [bits, ← Array.count_toList, Array.toList_map, List.toList_toArray]
   exact count_pqGroupBits members (groupSeats committees) distinct covered
 
-/-- The emitted groups give the premise of `signatureCount_of_pqGroups`, for a body whose
-attestations are the output. -/
+/-- The emitted groups give the premise of `signatureCount_of_pqGroups`.
+
+The body must have the output as its attestations. -/
 theorem CollectedGroups.counts {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
     {groups : List (AttestationData × List SingleAttestationPq)}
@@ -1160,8 +1184,9 @@ theorem CollectedGroups.counts {config : Config} {checks : SignatureChecks}
 
 /-! ## The preset bounds -/
 
-/-- The registry within its limit leaves room for the committees of every epoch, when the limit
-leaves that room. -/
+/-- The registry within its limit leaves room for the committees of every epoch.
+
+The limit must leave that room. -/
 theorem committeeRoom_of_within {state : BeaconState preset .pq}
     (within : state.RegistryWithinLimit)
     (limitRoom : preset.VALIDATOR_REGISTRY_LIMIT.toNat *
@@ -1230,8 +1255,9 @@ private theorem filterMap_zipIdx_increasing (bits : List Bool) (start : Nat)
         · have := above index member
           omega
 
-/-- Committee bits that mark the members of a strictly increasing list below their size name
-that list. -/
+/-- Committee bits that mark the members of a strictly increasing list name that list.
+
+The members must be below the size of the bits. -/
 theorem getCommitteeIndices_ofFn_contains {count : UInt64} {indices : List CommitteeIndex}
     (increasing : indices.Pairwise (· < ·)) (inside : ∀ index ∈ indices, index < count) :
     getCommitteeIndices (⟨Vector.ofFn fun i : Fin count.toNat =>
@@ -1285,8 +1311,9 @@ theorem committeeAttesters_of_split {f : ValidatorIndex → Bool}
     obtain ⟨seat, inside, rfl⟩ := Array.mem_iff_getElem.mp member
     exact ⟨seat, inside, rfl, by rw [read seat inside]; exact set⟩
 
-/-- From Electra, committees of a slot with a marked member each, and bits for their members,
-pass the size check of an attestation. -/
+/-- From Electra, committees of a slot with bits for their members pass the size check.
+
+Each committee must have a marked member. -/
 theorem attestationCommitteesSize_of_split {fork : Fork} {state : BeaconState preset fork}
     (within : state.RegistryWithinLimit) {data : AttestationData}
     (slotEpoch : data.target.epoch = computeEpochAtSlot preset data.slot)
@@ -1365,8 +1392,7 @@ theorem sortedAttesters_increasing {members : List SingleAttestationPq}
   exact (sorted.and nodup).imp fun ⟨le, ne⟩ =>
     UInt64.lt_of_le_of_ne (by simpa using le) ne
 
-/-- Byte `i * n + j` of signatures of `n` bytes each, concatenated, is byte `j` of signature
-`i`. -/
+/-- Byte `i * n + j` of signatures of `n` bytes each, concatenated, is byte `j` of signature `i`. -/
 theorem getElem_flatMap_signatures (l : List SingleAttestationPq) {i j : Nat}
     (hi : i < l.length) (hj : j < XMSS_SIGNATURE_SIZE.toNat)
     (h : i * XMSS_SIGNATURE_SIZE.toNat + j < (l.flatMap fun m => m.signature.toList).length) :
@@ -1402,11 +1428,13 @@ private theorem sortedSet_eq_self' {indices : List ValidatorIndex}
     (sorted : indices.Pairwise (· < ·)) : sortedSet indices = indices :=
   (sorted.eq_of_mem_iff (sortedSet_sorted _) fun _ => mem_sortedSet.symm).symm
 
-/-- From PQ, an emitted group passes the reads of its attestation step on the state that it was
-collected on: its committees, its signers in order of index, and its signatures.
+/-- From PQ, an emitted group passes the reads of its attestation step on its collection state.
 
-The registry stays within its limit, the slot has at least one committee position, the
-signature cap fits an attestation, and the target is the epoch of the slot. -/
+They are its committees, its signers in order of index, and its signatures.
+
+The registry stays within its limit, and the slot has at least one committee position.
+
+The signature cap fits an attestation, and the target is the epoch of the slot. -/
 theorem CollectedGroup.reads {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
     {data : AttestationData} {members : List SingleAttestationPq}
@@ -1588,9 +1616,16 @@ theorem CollectedGroup.reads {config : Config} {checks : SignatureChecks}
 
 /-- From PQ: an attester duty that its validator signed with its registered XMSS key.
 
-The single names a committee position below the count of its slot, whose committee holds the
-attester. The registry holds a registration of the attester, the first match, whose key verifies
-the signature at the attester signing root of the data, with the domain of its target epoch.
+The single names a committee position below the count of its slot.
+
+The committee at that position holds the attester.
+
+The registry holds a registration of the attester, and the first match is used.
+
+Its key verifies the signature at the attester signing root of the data.
+
+That root has the domain of the target epoch of the data.
+
 The data has a root. -/
 structure PqSignedDuty (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset .pq) (s : SingleAttestationPq) : Prop where
@@ -1637,8 +1672,9 @@ theorem collectCheck_of_pqSignedDuty {config : Config} {checks : SignatureChecks
 
 /-- The reads of the collector at one epoch of attestation data, kept from one state to another.
 
-The committees of the slots of the epoch, the count of committees of a slot, the attester domain
-of the epoch and the PQ registrations are the same. -/
+The committees of the slots of the epoch and the count of committees of a slot are the same.
+
+So are the attester domain of the epoch and the PQ registrations. -/
 structure AttesterReadsKept (config : Config) (epoch : Epoch) (s t : BeaconState preset .pq) :
     Prop where
   /-- The committees of the slots of the epoch. -/
@@ -1818,9 +1854,9 @@ theorem PqRegistrationsKept.foldlM {α ε : Type}
   foldlM_ok_invariant (fun u => PqRegistrationsKept s u)
     (fun u x u' before ok => before.trans (kept u x u' ok)) (PqRegistrationsKept.refl s) computed
 
-/-- The proposer slashings, the attester slashings and a prefix of the attestations of a block
-keep the PQ registrations: the state before operations and the input of the next attestation
-have the same registrations. -/
+/-- The slashings and a prefix of the attestations of a block keep the PQ registrations.
+
+So the state before operations and the input of the next attestation have the same ones. -/
 theorem pqRegistrationsKept_operationsPrefix {checks : SignatureChecks} {parentSlot : Slot}
     {proposerSlashings : List (ProposerSlashing .pq)}
     {attesterSlashings : List (AttesterSlashing preset .pq)}

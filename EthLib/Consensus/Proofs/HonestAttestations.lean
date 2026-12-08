@@ -39,8 +39,9 @@ So it assumes that those votes reach the aggregator in time.
 
 From Electra it names one committee, as [EIP-7549] specifies.
 
-From PQ there is none: XMSS signatures do not aggregate, and an honest proposer collects the
-single attestations itself with `computeBlockAttestations`.
+From PQ there is none, since XMSS signatures do not aggregate.
+
+An honest proposer then collects the single attestations itself with `computeBlockAttestations`.
 
 [EIP-7549]: https://eips.ethereum.org/EIPS/eip-7549#consensus-layer
 -/

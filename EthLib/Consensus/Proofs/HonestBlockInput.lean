@@ -59,8 +59,7 @@ The restrictions are these, both from Gloas:
 
 From PQ the RANDAO reveal is a VRF reveal, not a BLS signature, as EIP-8530 asks.
 
-From PQ the body has no place for exits, changes of credentials, the sync aggregate or
-payload votes.
+From PQ the body has no exits, changes of credentials, sync aggregate or payload votes.
 -/
 structure HonestBlock (config : Config) (state : BeaconState preset fork)
     (key : Signatures.SecretKey) (block : BeaconBlock preset fork) : Prop where
