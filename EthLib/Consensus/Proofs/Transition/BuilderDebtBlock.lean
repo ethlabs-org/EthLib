@@ -4,6 +4,8 @@ public import EthLib.Consensus.Proofs.Transition.BuilderDebtOperations
 public import EthLib.Consensus.Proofs.Transition.BuilderDebtWithdrawals
 public import EthLib.Consensus.Proofs.Transition.ForkBoundary
 public import EthLib.Consensus.Proofs.Transition.TargetSlots
+import EthLib.Consensus.Proofs.Frames
+import EthLib.Consensus.Proofs.Transition.PqExitRequests
 
 /-!
 # Proofs: blocks and slots keep each builder's debt covered
@@ -90,16 +92,24 @@ theorem BuilderDebtCovered.upgradeToHeze {pre : BeaconState preset .glamsterdam}
 
 /-! ## Blocks -/
 
-/-- The parent payload never shrinks the registry of builders. -/
-private theorem builders_size_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
-    {body : BeaconBlockBody preset fork}
-    (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
-    (state.builders gloas).data.size ≤ (after.builders gloas).data.size := by
-  rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, _, _, _, _, _, _, _, _, _,
-      settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk,
-      exitsOk, -, -, rfl⟩
-  · exact Nat.le_refl _
+/-- The payment and the requests of a full parent up to the builder exits never shrink the
+registry of builders. -/
+private theorem builders_size_parentSteps {requests : ExecutionRequests preset fork}
+    {settled deposited withdrawn consolidated builderDeposited exited : BeaconState preset fork}
+    (settledOk : settleParentPayment state gloas = .ok settled)
+    (depositsOk : requests.deposits.data.toList.foldlM
+      (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited)
+    (withdrawalsOk : requests.withdrawals.data.toList.foldlM
+      (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
+      .ok withdrawn)
+    (consolidationsOk : requests.consolidations.data.toList.foldlM
+      (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
+      .ok consolidated)
+    (buildersOk : (requests.builderDeposits gloas).data.toList.foldlM
+      (processBuilderDepositRequest config checks · gloas ·) consolidated = .ok builderDeposited)
+    (exitsOk : (requests.builderExits gloas).data.toList.foldlM
+      (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited) :
+    (state.builders gloas).data.size ≤ (exited.builders gloas).data.size := by
   have paid := settleParentPayment_builders settledOk
   -- The requests of validators keep the builder fields.
   have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
@@ -111,6 +121,37 @@ private theorem builders_size_processParentExecutionPayload {gloas : .glamsterda
     (fun s => (state.builders gloas).data.size ≤ (s.builders gloas).data.size)
     (fun _ _ _ before ok => Nat.le_trans before (processBuilderExitRequest_buildersGrow ok))
     deposited exitsOk
+
+/-- The parent payload never shrinks the registry of builders. -/
+private theorem builders_size_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
+    {body : BeaconBlockBody preset fork}
+    (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
+    (state.builders gloas).data.size ≤ (after.builders gloas).data.size := by
+  rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
+    ⟨-, -, _, _, _, _, _, _, _, _, _,
+      settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk,
+      exitsOk, -, -, rfl⟩ | ⟨-, pq, applied⟩
+  · exact Nat.le_refl _
+  · have grows := builders_size_parentSteps settledOk depositsOk withdrawalsOk consolidationsOk
+      buildersOk exitsOk
+    exact grows
+  -- From PQ the preregistrations and the voluntary exits keep the builders.
+  obtain ⟨_, _, _, _, _, exited, preregistered, requested, _, settledOk, depositsOk,
+    withdrawalsOk, consolidationsOk, buildersOk, exitsOk, preregisteredOk, requestedOk, -, rfl⟩ :=
+    applyParentExecutionPayload_ok_of_pq pq applied
+  have preregisteredSame : preregistered.builders = exited.builders :=
+    foldlM_ok_rel (fun (s t : BeaconState preset fork) => t.builders = s.builders) (fun _ => rfl)
+      (fun one two => two.trans one) (fun _ _ _ ok => by
+        obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
+        rfl) preregisteredOk
+  have requestedSame : requested.builders = preregistered.builders :=
+    foldlM_ok_rel (fun (s t : BeaconState preset fork) => t.builders = s.builders) (fun _ => rfl)
+      (fun one two => two.trans one) (fun _ _ _ ok =>
+        (writesRegistry_processVoluntaryExitRequest ok).keeps
+          (R := fun s t => t.builders = s.builders) fun _ _ => rfl) requestedOk
+  have grows := builders_size_parentSteps settledOk depositsOk withdrawalsOk consolidationsOk
+    buildersOk exitsOk
+  simpa only [requestedSame, preregisteredSame] using grows
 
 /-- The sync aggregate keeps the builder fields, the slot and the slot of the latest block. -/
 private theorem builderFrame_processSyncAggregate {during : .altair ≤ fork ∧ fork < .pq}

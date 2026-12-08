@@ -8,6 +8,7 @@ public import EthLib.Consensus.Proofs.SyncCommittee
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.RegistryWrites
+import EthLib.Consensus.Proofs.Transition.PqExitRequests
 import EthLib.Consensus.Proofs.Transition.RunKept
 
 /-!

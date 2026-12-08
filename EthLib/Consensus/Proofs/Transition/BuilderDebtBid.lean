@@ -3,6 +3,8 @@ module
 public import EthLib.Consensus.Proofs.Transition.BuilderDebtSlots
 public import EthLib.Consensus.Proofs.Transition.BuilderRequests
 public import EthLib.Consensus.Proofs.Transition.PayloadInputs
+import EthLib.Consensus.Proofs.Transition.PqReserveExit
+import EthLib.Consensus.Proofs.Transition.PqRegistrations
 
 /-!
 # Proofs: from the parent payload to the bid, a block keeps each builder's debt covered
@@ -195,13 +197,35 @@ private theorem builderFrame_requestPartialWithdrawal {electra : .pectra ≤ for
   · cases computed
     exact BuilderFrame.refl _
 
+/-- From PQ, a preregistration request keeps the builder fields and the two slots. -/
+theorem builderFrame_processValidatorPreregistrationRequest {pq : .pq ≤ fork}
+    {request : ValidatorPreregistrationRequest}
+    (computed : processValidatorPreregistrationRequest state pq request = .ok after) :
+    BuilderFrame state after := by
+  obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq computed
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- From PQ, a voluntary exit request keeps the builder fields and the two slots. -/
+theorem builderFrame_processVoluntaryExitRequest {pq : .pq ≤ fork}
+    {request : VoluntaryExitRequest}
+    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
+    BuilderFrame state after := by
+  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, reserved⟩ | ⟨_, exited⟩
+  · exact BuilderFrame.refl _
+  · obtain ⟨_, _, _, _, set⟩ := PqDeposits.initiateReserveExit_success reserved
+    exact builderFrame_setValidator set
+  · exact builderFrame_initiateValidatorExit exited
+
 /-- A withdrawal request keeps the builder fields and the two slots. -/
 theorem builderFrame_processWithdrawalRequest {electra : .pectra ≤ fork}
     {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config state electra request = .ok after) :
     BuilderFrame state after := by
-  rcases withdrawalRequest_cases computed with rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
+  rcases withdrawalRequest_cases computed with rfl | ⟨-, _, reserve⟩ | ⟨_, _, _, exited⟩ |
+    ⟨_, _, _, _, withdrawn⟩
   · exact BuilderFrame.refl _
+  · obtain ⟨_, _, _, _, set⟩ := PqDeposits.initiateReserveExit_success reserve
+    exact builderFrame_setValidator set
   · exact builderFrame_initiateValidatorExit exited
   · exact builderFrame_requestPartialWithdrawal withdrawn
 
@@ -451,8 +475,8 @@ theorem BuilderDebtCovered.processParentExecutionPayload {gloas : .glamsterdam �
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     BuilderDebtSettled after gloas := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, requested, _, _, _, settledOk, depositsOk, withdrawalsOk,
-      consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, -, settled, _, _, _, _, requested, _, _, _, settledOk, depositsOk, withdrawalsOk,
+      consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩ | ⟨-, pq, applied⟩
   · -- An empty parent leaves the state as it is.
     --
     -- Its payload never pays.
@@ -462,6 +486,19 @@ theorem BuilderDebtCovered.processParentExecutionPayload {gloas : .glamsterdam �
   -- On a full parent, the payment has settled, or the late path has queued the parent bid value.
   --
   -- The requests of validators keep the builder fields.
+  · have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
+    have paid := holds.settleParentPayment newer settledOk
+    have validators := BuilderDebtSettled.of_eq (state := settled) frame.slot frame.builders
+      frame.payments frame.withdrawals paid
+    have deposited := foldlM_ok_invariant (fun s => BuilderDebtSettled s gloas)
+      (fun _ _ _ before ok => before.processBuilderDepositRequest ok) validators buildersOk
+    have exited := foldlM_ok_invariant (fun s => BuilderDebtSettled s gloas)
+      (fun _ _ _ before ok => before.processBuilderExitRequest ok) deposited exitsOk
+    exact BuilderDebtSettled.of_eq (state := requested) rfl rfl rfl rfl exited
+  -- From PQ the preregistrations and the voluntary exits follow; they keep the builder fields.
+  obtain ⟨settled, _, _, _, _, exitedState, _, requested, _, settledOk, depositsOk,
+    withdrawalsOk, consolidationsOk, buildersOk, exitsOk, preregisteredOk, requestedOk, -, rfl⟩ :=
+    applyParentExecutionPayload_ok_of_pq pq applied
   have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
   have paid := holds.settleParentPayment newer settledOk
   have validators := BuilderDebtSettled.of_eq (state := settled) frame.slot frame.builders
@@ -470,7 +507,14 @@ theorem BuilderDebtCovered.processParentExecutionPayload {gloas : .glamsterdam �
     (fun _ _ _ before ok => before.processBuilderDepositRequest ok) validators buildersOk
   have exited := foldlM_ok_invariant (fun s => BuilderDebtSettled s gloas)
     (fun _ _ _ before ok => before.processBuilderExitRequest ok) deposited exitsOk
-  exact BuilderDebtSettled.of_eq (state := requested) rfl rfl rfl rfl exited
+  have pqFrame : BuilderFrame exitedState requested :=
+    (BuilderFrame.foldlM (fun _ _ _ ok => builderFrame_processValidatorPreregistrationRequest ok)
+      preregisteredOk).trans
+    (BuilderFrame.foldlM (fun _ _ _ ok => builderFrame_processVoluntaryExitRequest ok)
+      requestedOk)
+  have requestedHolds := BuilderDebtSettled.of_eq pqFrame.slot pqFrame.builders pqFrame.payments
+    pqFrame.withdrawals exited
+  exact BuilderDebtSettled.of_eq (state := requested) rfl rfl rfl rfl requestedHolds
 
 /-! ## The header -/
 
