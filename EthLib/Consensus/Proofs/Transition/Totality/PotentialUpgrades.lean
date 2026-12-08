@@ -93,45 +93,6 @@ private theorem supplyPotential_le_of_kept {fork post : Fork} {state : BeaconSta
   rw [validators, balances, slashedBalanceSum_eq_of_slashings slashings]
   omega
 
-/-- At the upgrade to PQ, a validator keeps its slashed flag and effective balance.
-
-Its exit and withdrawable epochs can only fall, and a new exit is at most the epoch. -/
-private theorem upgradePqValidator_bounds {v w : Validator} {epoch delay : Epoch}
-    {signer registered : Bool}
-    (ok : upgradePqValidator epoch delay signer registered v = .ok w) :
-    w.slashed = v.slashed ∧ w.effectiveBalance = v.effectiveBalance ∧
-      w.withdrawableEpoch.toNat ≤ v.withdrawableEpoch.toNat ∧
-      w.exitEpoch.toNat ≤ v.exitEpoch.toNat ∧
-      (w.exitEpoch = v.exitEpoch ∨ w.exitEpoch.toNat ≤ epoch.toNat) := by
-  rw [upgradePqValidator_eq ok]
-  have low (a b : Epoch) : (min a b).toNat ≤ a.toNat ∧ (min a b).toNat ≤ b.toNat := by
-    simp only [UInt64.min_def]; split <;> simp_all [UInt64.le_iff_toNat_le]; omega
-  split
-  · exact ⟨rfl, rfl, Nat.le_refl _, Nat.le_refl _, .inl rfl⟩
-  split
-  · exact ⟨rfl, rfl, Nat.le_refl _, Nat.le_refl _, .inl rfl⟩
-  split
-  · exact ⟨rfl, rfl, Nat.le_refl _, Nat.le_refl _, .inl rfl⟩
-  refine ⟨rfl, rfl, ?_, (low _ _).1, .inr (low _ _).2⟩
-  dsimp only
-  split
-  · exact Nat.le_refl _
-  · exact (low _ _).2
-
-/-- At the upgrade to PQ, each validator after it is a validator before it at the same index,
-with the bounds of `upgradePqValidator_bounds`. -/
-private theorem upgradeToPq_validator {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i : Nat}
-    {w : Validator} (found : post.validators.data[i]? = some w) :
-    ∃ v, pre.validators.data[i]? = some v ∧ w.slashed = v.slashed ∧
-      w.effectiveBalance = v.effectiveBalance ∧
-      w.withdrawableEpoch.toNat ≤ v.withdrawableEpoch.toNat ∧
-      w.exitEpoch.toNat ≤ v.exitEpoch.toNat ∧
-      (w.exitEpoch = v.exitEpoch ∨ w.exitEpoch.toNat ≤ (getCurrentEpoch pre).toNat) := by
-  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators ok)
-  obtain ⟨ho, rfl⟩ := Array.getElem?_eq_some_iff.mp found
-  have hi : i < pre.validators.data.size := size ▸ ho
-  exact ⟨_, Array.getElem?_eq_getElem hi, upgradePqValidator_bounds (each i hi ho)⟩
 /-- A share does not grow when the slashed flag and the effective balance stay.
 
 The exit and withdrawable epochs must not rise. -/
