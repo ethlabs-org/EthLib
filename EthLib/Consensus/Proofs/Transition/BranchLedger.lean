@@ -67,10 +67,11 @@ private structure Within (a s : BeaconState preset fork) : Prop where
   epoch : getCurrentEpoch s = getCurrentEpoch a
   active : ActiveKept (activityFixedEpoch a) a s
   effective : EffectiveKept a s
+  marks : MarksKept a s
 
 /-- Every state is within its own epoch. -/
 private theorem Within.refl (a : BeaconState preset fork) (early : fork < .pq) : Within a a :=
-  ⟨early, Nat.le_refl _, rfl, ActiveKept.refl _ _, EffectiveKept.refl _⟩
+  ⟨early, Nat.le_refl _, rfl, ActiveKept.refl _ _, EffectiveKept.refl _, MarksKept.refl _⟩
 
 /-- A steady step stays within the epoch. -/
 private theorem Within.steady {a s t : BeaconState preset fork} (w : Within a s)
@@ -85,6 +86,7 @@ private theorem Within.steady {a s t : BeaconState preset fork} (w : Within a s)
     rw [fixed] at step
     exact w.active.trans step
   effective := EffectiveKept.trans w.effective kept.effective w.size
+  marks := w.marks.trans kept.marks
 
 /-- The effective balances below the registry size of the start, read as options. -/
 private theorem Within.effective_map {a s : BeaconState preset fork} (w : Within a s) (j : ℕ)
@@ -101,15 +103,15 @@ private theorem Within.effective_map {a s : BeaconState preset fork} (w : Within
 private theorem Within.activeBalanceTotal {a s : BeaconState preset fork} (w : Within a s) :
     activeBalanceTotal s = activeBalanceTotal a :=
   activeBalanceTotal_eq w.epoch
-    (w.active.toForkActiveKept w.early w.early _ (getCurrentEpoch_le_activityFixedEpoch a))
+    (forkActiveKept_of_marks w.active w.marks _ (getCurrentEpoch_le_activityFixedEpoch a))
     w.effective w.size
 
 /-- A state within the epoch reads the total of the start, with its errors. -/
 private theorem Within.total {a s : BeaconState preset fork} (w : Within a s) :
     getTotalActiveBalance s = getTotalActiveBalance a :=
-  DirectSafety.total_active_congr
-    (w.active.mono (getCurrentEpoch_le_activityFixedEpoch a)) w.epoch w.effective w.early
-    w.early
+  DirectSafety.total_active_congr_atFork
+    ((forkActiveKept_of_marks w.active w.marks).mono (getCurrentEpoch_le_activityFixedEpoch a))
+    w.epoch w.effective
 
 /-- A state within the epoch reads the participant reward of the start. -/
 private theorem Within.read {a s : BeaconState preset fork} (w : Within a s) :
@@ -346,7 +348,8 @@ private theorem Tally.block {a s t : BeaconState preset fork} {engine : Executio
     earlyB, syncRead, potential, livesB, lifeB, eligibleB⟩ :=
     block_balances tally.within.early tally.matched computed
   have frame := frame_processBlock computed
-  have steady : Steady s t := ⟨stepKeeps_processBlock computed, effectiveKept_processBlock computed⟩
+  have steady : Steady s t := ⟨stepKeeps_processBlock computed, effectiveKept_processBlock computed,
+    marksKept_processBlock computed⟩
   have within := tally.within.steady steady
   have committee : ∀ during : .altair ≤ fork ∧ fork < .pq,
       t.currentSyncCommittee during = s.currentSyncCommittee during :=

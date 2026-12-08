@@ -281,26 +281,30 @@ structure Kept (s t : BeaconState preset fork) : Prop where
   effective : EffectiveKept s t
   lifecycle : RegistryLifecycle s t
   lives : Lives s t
+  marks : MarksKept s t
 
 private theorem Kept.refl (s : BeaconState preset fork) : Kept s s :=
   ⟨Frame.refl s, PayloadInputs.refl s, StepKeeps.refl s, EffectiveKept.refl s, .refl s,
-    Lives.refl s⟩
+    Lives.refl s, MarksKept.refl s⟩
 
 private theorem Kept.trans (one : Kept s u) (two : Kept u t) : Kept s t :=
   ⟨one.frame.trans two.frame, one.inputs.trans two.inputs, one.keeps.trans two.keeps,
     EffectiveKept.trans one.effective two.effective one.keeps.1,
     one.lifecycle.trans two.lifecycle,
-    one.lives.trans two.lives one.lifecycle (.of_frame two.frame)⟩
+    one.lives.trans two.lives one.lifecycle (.of_frame two.frame), one.marks.trans two.marks⟩
 
 /-- A step that keeps the slot, activity up to the fixed epoch and effective balances. -/
 structure Steady (s t : BeaconState preset fork) : Prop where
   keeps : StepKeeps s t
   effective : EffectiveKept s t
+  marks : MarksKept s t
 
 private theorem Steady.trans (one : Steady s u) (two : Steady u t) : Steady s t :=
-  ⟨one.keeps.trans two.keeps, EffectiveKept.trans one.effective two.effective one.keeps.1⟩
+  ⟨one.keeps.trans two.keeps, EffectiveKept.trans one.effective two.effective one.keeps.1,
+    one.marks.trans two.marks⟩
 
-private theorem Kept.steady (kept : Kept s t) : Steady s t := ⟨kept.keeps, kept.effective⟩
+private theorem Kept.steady (kept : Kept s t) : Steady s t :=
+  ⟨kept.keeps, kept.effective, kept.marks⟩
 
 /-- The effective balances below the old registry size, read as options. -/
 private theorem Steady.effective_map (kept : Steady s t) (j : ℕ)
@@ -317,23 +321,20 @@ private theorem Steady.effective_map (kept : Steady s t) (j : ℕ)
 theorem Steady.epoch (kept : Steady s t) : getCurrentEpoch t = getCurrentEpoch s := by
   simp only [getCurrentEpoch, kept.keeps.2.1]
 
-/-- Before PQ a steady step keeps the total active balance.
-
-The guard `early` is a temporary cut until the PQ form of `block_balances`. -/
-private theorem Steady.activeBalanceTotal (kept : Steady s t) (early : fork < .pq) :
+/-- A steady step keeps the total active balance, read by the active test of its fork. -/
+private theorem Steady.activeBalanceTotal (kept : Steady s t) :
     activeBalanceTotal t = activeBalanceTotal s :=
   activeBalanceTotal_eq kept.epoch
-    (kept.keeps.2.2.toForkActiveKept early early _ (getCurrentEpoch_le_activityFixedEpoch s))
+    (forkActiveKept_of_marks kept.keeps.2.2 kept.marks _
+      (getCurrentEpoch_le_activityFixedEpoch s))
     kept.effective kept.keeps.1
 
-/-- Before PQ a steady step keeps the read of the total active balance, with its errors.
-
-The guard `early` is a temporary cut until the PQ form of `block_balances`. -/
-private theorem Steady.total (kept : Steady s t) (early : fork < .pq) :
+/-- A steady step keeps the read of the total active balance, with its errors. -/
+private theorem Steady.total (kept : Steady s t) :
     getTotalActiveBalance t = getTotalActiveBalance s :=
-  DirectSafety.total_active_congr
-    (kept.keeps.2.2.mono (getCurrentEpoch_le_activityFixedEpoch s)) kept.epoch kept.effective
-    early early
+  DirectSafety.total_active_congr_atFork
+    ((forkActiveKept_of_marks kept.keeps.2.2 kept.marks).mono
+      (getCurrentEpoch_le_activityFixedEpoch s)) kept.epoch kept.effective
 
 /-- The base rewards that a kept step reads at the active validators.
 
@@ -355,10 +356,8 @@ theorem lt_size_of_isActiveAt_recent {a : BeaconState preset fork} {i : ℕ}
     | none => simp [found] at active
     | some _ => exact (Array.getElem?_eq_some_iff.mp found).1
 
-/-- Before PQ a steady step keeps the base rewards read at the active validators.
-
-The guard `early` is a temporary cut until the PQ form of `block_balances`. -/
-private theorem Steady.reads (kept : Steady s t) (early : fork < .pq) {base : ℕ → ℕ}
+/-- A steady step keeps the base rewards read at the active validators. -/
+private theorem Steady.reads (kept : Steady s t) {base : ℕ → ℕ}
     (reads : Reads s base) : Reads t base := by
   intro index total reward recent totalOk rewardOk
   have previous : getPreviousEpoch t = getPreviousEpoch s := by
@@ -368,15 +367,13 @@ private theorem Steady.reads (kept : Steady s t) (early : fork < .pq) {base : �
     exact UInt64.le_trans (getPreviousEpoch_le s) fixed
   rw [previous, kept.epoch, kept.keeps.2.2 _ previousLe, kept.keeps.2.2 _ fixed] at recent
   have inside := lt_size_of_isActiveAt_recent recent
-  rw [kept.activeBalanceTotal early] at totalOk
+  rw [kept.activeBalanceTotal] at totalOk
   rw [← getBaseReward_congr inside (kept.effective_map _ inside)] at rewardOk
   exact reads index total reward recent totalOk rewardOk
 
-/-- Before PQ a kept step keeps the base rewards read at the active validators.
-
-The guard `early` is a temporary cut until the PQ form of `block_balances`. -/
-private theorem Kept.reads (kept : Kept s t) (early : fork < .pq) {base : ℕ → ℕ}
-    (reads : Reads s base) : Reads t base := kept.steady.reads early reads
+/-- A kept step keeps the base rewards read at the active validators. -/
+private theorem Kept.reads (kept : Kept s t) {base : ℕ → ℕ}
+    (reads : Reads s base) : Reads t base := kept.steady.reads reads
 
 /-- A kept step keeps the proposer of the slot. -/
 private theorem Kept.proposer (kept : Kept s t) :
@@ -398,14 +395,15 @@ private theorem kept_processProposerSlashing {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks s slashing = .ok t) : Kept s t :=
   ⟨(frame_processProposerSlashing computed).toFrame, payloadInputs_processProposerSlashing computed,
     stepKeeps_processProposerSlashing computed, effectiveKept_proposerSlashing computed,
-    registryLifecycle_processProposerSlashing computed, lives_processProposerSlashing computed⟩
+    registryLifecycle_processProposerSlashing computed, lives_processProposerSlashing computed,
+    marksKept_processProposerSlashing computed⟩
 
 private theorem kept_processAttesterSlashing {slashing : AttesterSlashing preset fork}
     (computed : processAttesterSlashing config checks s slashing = .ok t) : Kept s t :=
   ⟨(frame_processAttesterSlashing computed).toFrame,
     payloadInputs_processAttesterSlashing computed, stepKeeps_processAttesterSlashing computed,
     effectiveKept_attesterSlashing computed, registryLifecycle_processAttesterSlashing computed,
-    lives_processAttesterSlashing computed⟩
+    lives_processAttesterSlashing computed, marksKept_processAttesterSlashing computed⟩
 
 private theorem kept_processAttestation {attestation : Attestation preset fork} {parent : Slot}
     (computed : processAttestation config checks s parent attestation = .ok t) : Kept s t :=
@@ -413,19 +411,22 @@ private theorem kept_processAttestation {attestation : Attestation preset fork} 
     stepKeeps_processAttestation computed,
     effectiveKept_data (by rw [(processAttestation_registry computed).1]),
     registryLifecycle_processAttestation computed,
-    Lives.of_data (by rw [(processAttestation_registry computed).1])⟩
+    Lives.of_data (by rw [(processAttestation_registry computed).1]),
+    marksKept_processAttestation computed⟩
 
 private theorem kept_processDeposit {before : fork < .hegota} {deposit : Deposit}
     (computed : processDeposit config checks before s deposit = .ok t) : Kept s t :=
   ⟨(frame_processDeposit computed).toFrame, payloadInputs_processDeposit computed,
     stepKeeps_processDeposit computed, effectiveKept_processDeposit computed,
-    registryLifecycle_processDeposit computed, lives_processDeposit computed⟩
+    registryLifecycle_processDeposit computed, lives_processDeposit computed,
+    marksKept_processDeposit computed⟩
 
 private theorem kept_processVoluntaryExit {signed : SignedVoluntaryExit}
     (computed : processVoluntaryExit config checks s signed = .ok t) : Kept s t :=
   ⟨(frame_processVoluntaryExit computed).toFrame, payloadInputsLaws.processVoluntaryExit computed,
     stepKeeps_processVoluntaryExit computed, effectiveKept_voluntaryExit computed,
-    registryLifecycle_processVoluntaryExit computed, lives_processVoluntaryExit computed⟩
+    registryLifecycle_processVoluntaryExit computed, lives_processVoluntaryExit computed,
+    marksKept_processVoluntaryExit computed⟩
 
 private theorem kept_processBlsToExecutionChanges {body : BeaconBlockBody preset fork}
     (computed : processBlsToExecutionChanges config checks s body = .ok t) : Kept s t := by
@@ -437,7 +438,8 @@ private theorem kept_processBlsToExecutionChanges {body : BeaconBlockBody preset
       effectiveKept_blsChange ok, registryLifecycle_processBlsToExecutionChange ok,
       (by obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok ok
           exact Lives.setValidator run.validatorOk run.nextOk
-            ⟨rfl, fun _ => ⟨UInt64.le_refl _, .inr rfl⟩⟩)⟩)
+            ⟨rfl, fun _ => ⟨UInt64.le_refl _, .inr rfl⟩⟩),
+      marksKept_processBlsToExecutionChange ok⟩)
       computed
   · cases computed; exact Kept.refl _
 
@@ -447,7 +449,7 @@ private theorem kept_processExecutionRequests {body : BeaconBlockBody preset for
   ⟨(frame_processExecutionRequests computed).toFrame,
     payloadInputs_processExecutionRequests computed, stepKeeps_processExecutionRequests computed,
     effectiveKept_requests computed, registryLifecycle_processExecutionRequests computed,
-    lives_processExecutionRequests computed⟩
+    lives_processExecutionRequests computed, marksKept_processExecutionRequests computed⟩
 
 end KeptSteps
 
@@ -656,7 +658,7 @@ private theorem Credited.trans {proposer proposer' : ValidatorIndex} {credit cre
         cases this
   · intro early altair base count big reads support
     have first := one.potential early altair base count big reads support
-    have second := two.potential early altair base count big (one.kept.reads early reads)
+    have second := two.potential early altair base count big (one.kept.reads reads)
       fun i outside =>
       support i (Nat.le_trans one.kept.frame.registryGrows outside)
     rw [Nat.add_mul]
@@ -1099,7 +1101,8 @@ variable {fork : Fork} {s t : BeaconState preset fork}
 
 private theorem steady_of_validators (validators : t.validators.data = s.validators.data)
     (slot : t.slot = s.slot) : Steady s t :=
-  ⟨StepKeeps.of_validators validators slot, effectiveKept_data validators⟩
+  ⟨StepKeeps.of_validators validators slot, effectiveKept_data validators,
+    MarksKept.of_data validators⟩
 
 private theorem steady_processBlockHeader {block : BeaconBlock preset fork}
     (computed : processBlockHeader s block = .ok t) : Steady s t := by
@@ -1116,13 +1119,13 @@ private theorem steady_processEth1Data {before : fork < .hegota}
     (computed : processEth1Data before s body = .ok t) : Steady s t :=
   ⟨stepKeeps_processEth1Data computed, effectiveKept_data (by
     obtain ⟨_, _, rest⟩ := processEth1Data_eq computed
-    rw [← rest])⟩
+    rw [← rest]), marksKept_processEth1Data computed⟩
 
 private theorem steady_processBlockExecution {engine : ExecutionEngine preset fork}
     {body : BeaconBlockBody preset fork} {bellatrix : .bellatrix ≤ fork}
     (computed : processBlockExecution config checks engine s body bellatrix = .ok t) :
     Steady s t := by
-  refine ⟨stepKeeps_processBlockExecution computed, ?_⟩
+  refine ⟨stepKeeps_processBlockExecution computed, ?_, marksKept_processBlockExecution computed⟩
   exact effectiveKept_data (congrArg (·.data) (processBlockExecution_validators computed))
 
 private theorem kept_processSyncAggregate {altair : .altair ≤ fork ∧ fork < .pq}
@@ -1132,7 +1135,8 @@ private theorem kept_processSyncAggregate {altair : .altair ≤ fork ∧ fork < 
     stepKeeps_processSyncAggregate computed,
     effectiveKept_data (congrArg (·.data) (processSyncAggregate_kept computed).1),
     .of_data (by rw [(processSyncAggregate_kept computed).1]),
-    Lives.of_data (by rw [(processSyncAggregate_kept computed).1])⟩
+    Lives.of_data (by rw [(processSyncAggregate_kept computed).1]),
+    MarksKept.of_data (by rw [(processSyncAggregate_kept computed).1])⟩
 
 /-- The balances of a block, read at each validator.
 
@@ -1221,8 +1225,9 @@ theorem block_balances (beforePq : fork < .pq) {engine : ExecutionEngine preset 
       obtain ⟨conv, ledger, count⟩ := ledger_processParentExecutionPayload paidOk
       have effective := effectiveKept_parentPayload paidOk
       refine ⟨conv, ledger, by simpa [gloas] using count,
-        ⟨⟨Nat.le_of_eq effective.2.symm, ?_⟩, effective.1⟩,
-        lives_processParentExecutionPayload beforePq paidOk, ?_⟩
+        ⟨⟨Nat.le_of_eq effective.2.symm, ?_⟩, effective.1,
+          marksKept_processParentExecutionPayload paidOk⟩,
+        (livesBut_processParentExecutionPayload paidOk).lives beforePq, ?_⟩
       · exact processParentExecutionPayload_step_of ActiveStep ActiveStep.refl ActiveStep.trans
           (fun frame validators =>
             ActiveStep.of_validators (congrArg (·.data) validators) frame.slot)
@@ -1306,7 +1311,7 @@ theorem block_balances (beforePq : fork < .pq) {engine : ExecutionEngine preset 
       obtain ⟨proposer', reward, share, sync, rewardOk, read', shareBound, seats, syncLedger⟩ :=
         ledger_processSyncAggregate synced
       have totalSame : activeBalanceTotal operated = activeBalanceTotal s :=
-        (steadyVoted.trans ops.kept.steady).activeBalanceTotal beforePq
+        (steadyVoted.trans ops.kept.steady).activeBalanceTotal
       obtain ⟨rewardValue, syncRead⟩ := syncRewardRead_of_ok rewardOk
       rw [syncRewardAt, totalSame, ← syncRewardAt] at rewardValue
       refine ⟨proposer', share, sync, read', syncLedger, kept_processSyncAggregate synced,
@@ -1316,7 +1321,7 @@ theorem block_balances (beforePq : fork < .pq) {engine : ExecutionEngine preset 
       refine ⟨fun v => by simpa using seats v, shareBound, ?_⟩
       obtain ⟨reward', rewardOk'⟩ := syncRead
       exact ⟨reward', (syncParticipantReward_congr
-        ((steadyVoted.trans ops.kept.steady).total beforePq).symm).trans rewardOk'⟩
+        (steadyVoted.trans ops.kept.steady).total.symm).trans rewardOk'⟩
     · rename_i notDuring
       have notAltair : ¬.altair ≤ fork := fun altair => notDuring ⟨altair, beforePq⟩
       cases synced
@@ -1414,7 +1419,7 @@ theorem block_balances (beforePq : fork < .pq) {engine : ExecutionEngine preset 
     obtain ⟨syncZero, shareZero⟩ := syncEarly notAltair
     refine ⟨by rw [syncZero]; simp, shareZero, ops.early notAltair⟩
   · intro altair' base count big reads support
-    have votedReads : Reads run.result base := steadyVoted.reads beforePq reads
+    have votedReads : Reads run.result base := steadyVoted.reads reads
     -- The steps before the operations keep both lists of flags, so the potential stays.
     have first :
         recentFlagSum s altair' base count ≤ recentFlagSum run.result altair' base count := by
