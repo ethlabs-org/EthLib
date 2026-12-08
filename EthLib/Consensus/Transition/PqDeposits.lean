@@ -105,10 +105,6 @@ namespace PqDeposits
 /-- Replacement records the handover in the old signer's eligibility epoch. -/
 def replaced (v : Validator) : Bool := v.activationEpoch < v.activationEligibilityEpoch
 
-/-- The old signer stays active up to, but not including, the handover epoch. -/
-def active (v : Validator) (epoch : Epoch) : Bool :=
-  !(replaced v && v.activationEligibilityEpoch ≤ epoch) && isActiveValidator v epoch
-
 end PqDeposits
 
 end EthLib.Consensus
