@@ -190,6 +190,23 @@ private theorem kept_of_eq {xs ys : Array ParticipationFlags} (same : ys = xs) :
     ∀ (i : Nat) flags, ys[i]? = some flags → xs[i]? = some flags ∨ flags = 0 :=
   fun _ _ found => .inl (same ▸ found)
 
+/-- A successful upgrade to PQ carries both lists of participation flags. -/
+private theorem upgradeToPq_participation {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    (post.previousEpochParticipation (by decide)).data =
+        (pre.previousEpochParticipation (by decide)).data ∧
+      (post.currentEpochParticipation (by decide)).data =
+        (pre.currentEpochParticipation (by decide)).data := by
+  unfold upgradeToPq at ok
+  rw [bind_ok_iff] at ok
+  obtain ⟨validators, -, ok⟩ := ok
+  dsimp only at ok
+  split at ok
+  · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+    obtain ⟨_, -, _, -, rfl⟩ := ok
+    exact ⟨rfl, rfl⟩
+  · simp [liftSsz, Except.mapError, bind, Except.bind] at ok
+
 /-- Each upgrade keeps the absence of signers, and of signers in the current epoch. -/
 private theorem upgradeNext_quiet {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
@@ -274,6 +291,13 @@ private theorem upgradeNext_quiet {pre : ForkedBeaconState preset}
     obtain rfl := upgradeToHeze_ok_iff.mp afterOk
     exact quiet_of_flags (fork := .glamsterdam) (fork' := .hegota) (by decide) (by decide)
       (kept_of_eq rfl) (kept_of_eq rfl)
+  | hegota =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨after, afterOk, rfl⟩ := computed
+    -- The upgrade to PQ carries both lists of flags.
+    obtain ⟨previous, current⟩ := upgradeToPq_participation afterOk
+    exact quiet_of_flags (fork := .hegota) (fork' := .pq) (by decide) (by decide)
+      (kept_of_eq previous) (kept_of_eq current)
   | _ => cases computed
 
 /-- The upgrades due at a slot keep the absence of signers in the current epoch. -/
