@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.Transition.Trace
 public import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 public import EthLib.Consensus.Proofs.Transition.Genesis
+public import EthLib.Consensus.Proofs.Transition.PqUnqueuedExit
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaised
 import EthLib.Consensus.Proofs.Transition.Committees
 import EthLib.Consensus.Proofs.Transition.EpochPending
@@ -2959,21 +2960,21 @@ theorem Run.pendingConsolidation_targets {g x : ForkedBeaconState preset}
 
 /-- Pending sources are distinct and retain their activation and withdrawal ordering.
 
-Past PQ, the unregistered withdrawal delay must be no shorter than the withdrawal delay. -/
+The delays must fit the upgrade to PQ: the unregistered withdrawal delay is no shorter than the
+withdrawal delay. -/
 theorem Run.pendingConsolidation_invariant {g x : ForkedBeaconState preset}
     (run : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g)
     (electra : .pectra ≤ x.fork)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (delays : .pq ≤ x.fork → config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
-      config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
+    (delays : config.UpgradeDelayFits) :
     ((x.state.pendingConsolidations electra).data.toList.map (·.sourceIndex)).Nodup ∧
     ∀ c ∈ (x.state.pendingConsolidations electra).data.toList,
       ∃ v, x.state.validators.data[c.sourceIndex.toNat]? = some v ∧
         v.activationEpoch ≤ getCurrentEpoch x.state ∧
         v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
           v.withdrawableEpoch.toNat ∧ v.exitEpoch ≠ FAR_FUTURE_EPOCH :=
-  (run.pendingConsolidationsOrdered genesis delay delays).1 electra
+  (run.pendingConsolidationsOrdered genesis delay fun _ => delays.delay).1 electra
 
 /-- Every pending consolidation of a state of a run names a source inside the registry. -/
 theorem Run.pendingConsolidation_sources {g x : ForkedBeaconState preset}
