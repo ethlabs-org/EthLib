@@ -595,7 +595,9 @@ theorem Execution.exists_sent_of_votesBelow {anchor : Store preset fork}
     (cast : vote ∈ ((e.world k).state w).votesBelow config checks root)
     (target : ((e.world k).state w).getCheckpointBlock root vote.2.target.epoch =
       .ok vote.2.target.root)
-    (slotOk : ((e.world k).state w).getCurrentSlot config = .ok slot) :
+    (slotOk : ((e.world k).state w).getCurrentSlot config = .ok slot)
+    -- From PQ the attester records of the anchor state are unique and follow activation.
+    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq) :
     ∃ m ∈ (e.world k).sent, vote ∈ statements config checks anchorState anchorBlock m ∧
       -- The slot of the vote is before the store's current slot, by the inclusion delay.
       vote.2.slot < slot := by
@@ -683,10 +685,19 @@ theorem Execution.exists_sent_of_votesBelow {anchor : Store preset fork}
     · rw [current]
       omega
   have epochFits := (computeEpochAtSlot preset attestation.data.slot).toNat_lt
+  -- From PQ the target state's records are unique and follow activation, as the anchor's are.
+  have boundaryRecords : ∀ pq : .pq ≤ fork, RecordsKept boundary pq := by
+    intro pq
+    have baseRecords := reachable.recordsKept_of_blockState anchorRecords baseFound pq
+    unfold lookaheadState at boundaryOk
+    split at boundaryOk
+    · exact (runKept_processSlots (mapError_ok_iff.mp boundaryOk)).records pq baseRecords
+    · simp only [pure, Except.pure, Except.ok.injEq] at boundaryOk
+      subst boundaryOk
+      exact baseRecords
   have attesters := run.getAttestingIndices_eq (attestation := attestation) (by omega)
     (UInt64.le_iff_toNat_le.mpr (by rw [activityFixedEpoch_toNat]; omega)) (by omega)
-    (fun _ => ⟨UInt64.le_iff_toNat_le.mpr (by rw [getPreviousEpoch_toNat]; omega),
-      UInt64.le_iff_toNat_le.mpr epochNat⟩)
+    (fun pq => ⟨boundaryRecords pq, by omega⟩)
   have boundaryIndexed : getIndexedAttestation boundary attestation = .ok indexed := by
     rw [← indexedOk]
     simp only [getIndexedAttestation, ← attesters]

@@ -362,6 +362,48 @@ theorem stake_le_of_getTotalBalance {balanceSource : BeaconState preset fork}
   rw [total]
   exact le_max_of_le_right (stake_mono fun v member => List.mem_toFinset.mpr (among v member))
 
+/-- A validator that the source of balances holds, and that counts in its active stake, attests
+there by the filter of the store: active before PQ, attesting from PQ. -/
+theorem attestsIn_of_attesting {balanceSource : BeaconState preset fork} {v : ValidatorIndex}
+    {validator : Validator} {epoch : Epoch}
+    (found : balanceSource.validators.data[v.toNat]? = some validator)
+    (attesting : isAttestingAtFork balanceSource v validator epoch = true) :
+    attestsIn balanceSource v epoch = .ok true := by
+  unfold attestsIn
+  split
+  · rename_i pq
+    have counts : isAttestingValidator balanceSource pq v epoch = true := by
+      simpa [isAttestingAtFork, pq] using attesting
+    obtain ⟨record, -, recordFound, -⟩ := (isAttestingValidator_eq_true_iff pq).mp counts
+    simp [recordFound, validatorAt, getValidator, Except.mapError, found, counts, bind,
+      Except.bind, pure, Except.pure]
+  · rename_i pq
+    rw [isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)] at attesting
+    simp [validatorAt, getValidator, Except.mapError, found, attesting, bind, Except.bind, pure,
+      Except.pure]
+
+/-- A validator that the filter of the store passes is held by the source of balances, and counts
+in its active stake: active before PQ, attesting from PQ. -/
+theorem exists_attesting_of_attestsIn {balanceSource : BeaconState preset fork}
+    {v : ValidatorIndex} {epoch : Epoch} (computed : attestsIn balanceSource v epoch = .ok true) :
+    ∃ validator, balanceSource.validators.data[v.toNat]? = some validator ∧
+      isAttestingAtFork balanceSource v validator epoch = true := by
+  unfold attestsIn at computed
+  split at computed
+  · rename_i pq
+    split at computed
+    · simp [pure, Except.pure] at computed
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+      obtain ⟨validator, found, attesting⟩ := computed
+      exact ⟨validator, validatorAt_ok_iff.mp found,
+        by simpa [isAttestingAtFork, pq] using attesting⟩
+  · rename_i pq
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨validator, found, active⟩ := computed
+    refine ⟨validator, validatorAt_ok_iff.mp found, ?_⟩
+    rw [isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)]
+    simpa using active.symm
+
 /-- A range with a whole epoch weighs at least the total stake of the active validators.
 
 A validator weighs its effective balance in the source of balances.
@@ -386,7 +428,8 @@ theorem stake_le_computeCommitteeWeightBetweenSlots_of_covered {head : Root}
 
 A member weighs its effective balance in the source of balances.
 
-It is active when that source holds it, active in the epoch of that source.
+It counts when that source holds it and it counts in the active stake there, in the epoch of that
+source: before PQ it is active, from PQ it attests.
 
 Each member of the set must be in every set of members that the store reads for the range. -/
 theorem stake_le_computeCommitteeWeightBetweenSlots_of_reads {head : Root}
@@ -398,7 +441,7 @@ theorem stake_le_computeCommitteeWeightBetweenSlots_of_reads {head : Root}
       store.getCommitteesBetweenSlots head startSlot endSlot = .ok participants →
         v ∈ participants) ∧ ∃ validator,
       balanceSource.validators.data[v.toNat]? = some validator ∧
-        isActiveValidatorAtFork fork validator (getCurrentEpoch balanceSource) = true) :
+        isAttestingAtFork balanceSource v validator (getCurrentEpoch balanceSource) = true) :
     stake (fun v => balanceAt balanceSource v.toNat) W ≤ weight.toNat := by
   by_cases empty : endSlot < startSlot
   · have : W = ∅ := Finset.eq_empty_of_forall_notMem fun v member => by
@@ -409,8 +452,8 @@ theorem stake_le_computeCommitteeWeightBetweenSlots_of_reads {head : Root}
   by_cases whole : isFullValidatorSetCovered preset startSlot endSlot = .ok true
   · refine (stake_mono fun v member => List.mem_toFinset.mpr ?_).trans
       (stake_le_computeCommitteeWeightBetweenSlots_of_covered whole weightOk)
-    obtain ⟨-, validator, atIndex, isActive⟩ := inside v member
-    exact mem_getActiveValidatorIndices_of_atFork atIndex isActive
+    obtain ⟨-, validator, atIndex, attesting⟩ := inside v member
+    exact mem_getActiveValidatorIndices_of_attesting atIndex attesting
   have notGt : ¬startSlot > endSlot := empty
   simp only [computeCommitteeWeightBetweenSlots, bind_ok_iff, pure, Except.pure,
     Except.ok.injEq] at weightOk
@@ -419,23 +462,25 @@ theorem stake_le_computeCommitteeWeightBetweenSlots_of_reads {head : Root}
   obtain ⟨covered, coveredOk, weightOk⟩ := weightOk
   cases covered
   · -- The members of the committees count once each, when active.
-    simp only [Bool.false_eq_true, ↓reduceIte, bind_ok_iff, mapError_ok_iff] at weightOk
-    obtain ⟨found, foundOk, active, activeOk, total, totalOk, final⟩ := weightOk
+    simp only [Bool.false_eq_true, ↓reduceIte, bind_ok_iff] at weightOk
+    obtain ⟨found, foundOk, total, weighed, final⟩ := weightOk
     simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at final
     obtain ⟨rfl, -⟩ := final
+    simp only [committeeWeightOf, bind_ok_iff, mapError_ok_iff] at weighed
+    obtain ⟨active, activeOk, totalOk⟩ := weighed
     refine stake_le_of_getTotalBalance totalOk fun v member => ?_
-    obtain ⟨inParticipants, validator, atIndex, isActive⟩ := inside v member
-    refine mem_filterM_ok_of_test activeOk
-      (Std.TreeSet.mem_toList.mpr (inParticipants found foundOk)) ?_
-    simp [validatorAt, getValidator, Except.mapError, atIndex, isActive, bind, Except.bind, pure,
-      Except.pure]
+    obtain ⟨inParticipants, validator, atIndex, attesting⟩ := inside v member
+    exact mem_filterM_ok_of_test activeOk
+      (Std.TreeSet.mem_toList.mpr (inParticipants found foundOk))
+      (attestsIn_of_attesting atIndex attesting)
   · exact absurd coveredOk whole
 
 /-- The store's weight of the committees of a range covers the stake of their active members.
 
 A member weighs its effective balance in the source of balances.
 
-It is active when that source holds it, active in the epoch of that source. -/
+It counts when that source holds it and it counts in the active stake there, in the epoch of that
+source: before PQ it is active, from PQ it attests. -/
 theorem stake_le_computeCommitteeWeightBetweenSlots {head : Root}
     {balanceSource : BeaconState preset fork} {startSlot endSlot : Slot}
     {participants : Std.TreeSet ValidatorIndex} {weight : Gwei} {W : Finset ValidatorIndex}
@@ -444,7 +489,7 @@ theorem stake_le_computeCommitteeWeightBetweenSlots {head : Root}
       .ok weight)
     (inside : ∀ v ∈ W, v ∈ participants ∧ ∃ validator,
       balanceSource.validators.data[v.toNat]? = some validator ∧
-        isActiveValidatorAtFork fork validator (getCurrentEpoch balanceSource) = true) :
+        isAttestingAtFork balanceSource v validator (getCurrentEpoch balanceSource) = true) :
     -- The store weighs the committees of a range exactly.
     --
     -- It reads the effective balances of their active members.
@@ -468,10 +513,12 @@ theorem exists_stake_of_getNodeSupportBetweenSlots {head : Root}
     ∃ (participants : Std.TreeSet ValidatorIndex) (voters : Finset ValidatorIndex),
       store.getCommitteesBetweenSlots head startSlot endSlot = .ok participants ∧
       (∀ v, v ∈ voters ↔ v ∈ participants ∧
-        -- The source of balances holds a voter, not slashed and active in the epoch of that source.
+        -- The source of balances holds a voter, not slashed and counting in its active stake.
+        --
+        -- Before PQ it is active in the epoch of that source, and from PQ it attests there.
         (∃ validator, balanceSource.validators.data[v.toNat]? = some validator ∧
           validator.slashed = false ∧
-          isActiveValidatorAtFork fork validator (getCurrentEpoch balanceSource) = true) ∧
+          isAttestingAtFork balanceSource v validator (getCurrentEpoch balanceSource) = true) ∧
         -- The store does not know a voter to equivocate.
         v ∉ store.equivocatingIndices ∧
         -- The latest message of a voter supports one of the nodes, not a descendant of one.
@@ -486,16 +533,16 @@ theorem exists_stake_of_getNodeSupportBetweenSlots {head : Root}
   have kept : ∀ v, v ∈ counted ↔ v ∈ participants ∧
       ∃ validator, balanceSource.validators.data[v.toNat]? = some validator ∧
         validator.slashed = false ∧
-        isActiveValidatorAtFork fork validator (getCurrentEpoch balanceSource) = true := by
+        isAttestingAtFork balanceSource v validator (getCurrentEpoch balanceSource) = true := by
     intro v
     constructor
     · intro member
       have passes := passes_of_mem_filterM_ok countedOk member
       simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Bool.and_eq_true,
         Bool.not_eq_true'] at passes
-      obtain ⟨validator, found, unslashed, isActive⟩ := passes
+      obtain ⟨validator, found, unslashed, attesting⟩ := passes
       exact ⟨Std.TreeSet.mem_toList.mp (mem_of_filterM_ok countedOk member), validator,
-        validatorAt_ok_iff.mp found, unslashed, isActive⟩
+        validatorAt_ok_iff.mp found, unslashed, attesting⟩
     · rintro ⟨inside, validator, found, unslashed, isActive⟩
       refine mem_filterM_ok_of_test countedOk (Std.TreeSet.mem_toList.mpr inside) ?_
       simp [validatorAt, getValidator, Except.mapError, found, unslashed, isActive, bind,

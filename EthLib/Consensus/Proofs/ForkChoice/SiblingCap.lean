@@ -109,14 +109,15 @@ private theorem isFullValidatorSetCovered_eq_false {head : Root} {state : Beacon
 
 /-- The store's weight of the committees of a range covers the stake of a set of validators.
 
-Each member of the set must be active in the source of balances.
+Each member of the set must count in the active stake of the source of balances: before PQ it is
+active there, from PQ it attests.
 
 When the range holds no whole epoch, each must be in every set of members read for the range. -/
 private theorem stake_le_of_active_of_reads {head : Root} {state : BeaconState preset fork}
     {startSlot endSlot : Slot} {weight : Gwei} {W : Finset ValidatorIndex}
     (weightOk : store.computeCommitteeWeightBetweenSlots head state startSlot endSlot = .ok weight)
     (active : ∀ v ∈ W, ∃ validator, state.validators.data[v.toNat]? = some validator ∧
-      isActiveValidator validator (getCurrentEpoch state) = true)
+      isAttestingAtFork state v validator (getCurrentEpoch state) = true)
     (reads : ¬ isFullValidatorSetCovered preset startSlot endSlot = .ok true → ∀ v ∈ W,
       ∀ participants, store.getCommitteesBetweenSlots head startSlot endSlot = .ok participants →
         v ∈ participants) :
@@ -125,9 +126,8 @@ private theorem stake_le_of_active_of_reads {head : Root} {state : BeaconState p
   -- A range with a whole epoch counts every active validator.
   · refine (stake_mono fun v member => List.mem_toFinset.mpr ?_).trans
       (Store.stake_le_computeCommitteeWeightBetweenSlots_of_covered whole weightOk)
-    obtain ⟨validator, atIndex, isActive⟩ := active v member
-    exact mem_getActiveValidatorIndices_of_isActiveAt
-      (isActiveAt_eq_true_iff.mpr ⟨validator, atIndex, isActive⟩)
+    obtain ⟨validator, atIndex, attesting⟩ := active v member
+    exact mem_getActiveValidatorIndices_of_attesting atIndex attesting
   -- A range without a whole epoch counts the members of its committees.
   --
   -- The store reads those committees in the state of the head.
@@ -199,7 +199,9 @@ private theorem mem_committees_of_voteOrigin {checks : SignatureChecks}
     (participantsOk : store.getCommitteesBetweenSlots head firstSlot lastSlot = .ok participants)
     (origin : store.VoteOrigin config v attestation)
     (above : (Store.blockTree lower).Ancestor (some child)
-      (some attestation.data.beaconBlockRoot)) :
+      (some attestation.data.beaconBlockRoot))
+    -- From PQ the attester records of the anchor state must be unique and follow activation.
+    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq) :
     v ∈ participants := by
   obtain ⟨low, high⟩ := Store.slot_mem_range_of_voteOrigin lower parentFound childFound childParent
     slotOk firstOk lastOk origin above
@@ -239,7 +241,7 @@ private theorem mem_committees_of_voteOrigin {checks : SignatureChecks}
   obtain ⟨kept, count⟩ := reached.committeesKept_of_voteOrigin anchorSlot minLookahead
     maxLookahead (by omega) parentFound descends origin
     (voted := ⟨attestation.data.beaconBlockRoot, .pending⟩) rfl voteDescends voteNear targetFound
-    headFound (by omega)
+    headFound (by omega) (fun _ => by omega) anchorRecords
   rw [← UInt64.le_iff_toNat_le] at low high
   exact Store.mem_getCommitteesBetweenSlots participantsOk low high
     (Store.blockState_ok_iff.mpr headFound) (count ▸ below)
@@ -314,11 +316,11 @@ theorem Store.not_mem_supporters_of_mem_parentVotersOf {lower : store.ParentsBel
   exact not_mem_supporters_of_latest isChild honest latest voteRoot
 
 /-- Each model voter is a registry index that is active in the balance state. -/
-theorem Store.active_of_mem_voters {state : BeaconState preset fork} {i : ℕ}
+theorem Store.attesting_of_mem_voters {state : BeaconState preset fork} {i : ℕ}
     (member : i ∈ Store.voters state) :
     i < state.validators.data.size ∧ ∃ validator,
       state.validators.data[i]? = some validator ∧
-        isActiveValidator validator (getCurrentEpoch state) = true := by
+        isAttestingAtFork state i.toUInt64 validator (getCurrentEpoch state) = true := by
   simp only [Store.voters, Finset.mem_filter, Finset.mem_range] at member
   obtain ⟨lt, countsOk⟩ := member
   unfold Store.counts at countsOk
@@ -326,7 +328,7 @@ theorem Store.active_of_mem_voters {state : BeaconState preset fork} {i : ℕ}
   | none => simp [atIndex] at countsOk
   | some validator =>
     simp only [atIndex, Bool.and_eq_true] at countsOk
-    exact ⟨lt, validator, rfl, isActiveValidator_of_atFork countsOk.1⟩
+    exact ⟨lt, validator, rfl, countsOk.1⟩
 
 /-- Two siblings and a set supporting neither weigh at most a finite window, plus one boost.
 
@@ -373,7 +375,7 @@ theorem Store.weight_add_weight_add_stake_le_stake_withBoost_of_isChild {β : Ty
     intro i member
     have member : i ∈ Store.voters state := by
       rcases Finset.mem_union.mp member with h | h <;> exact Finset.mem_of_mem_filter _ h
-    exact toNat_toUInt64_of_lt within (Store.active_of_mem_voters member).1
+    exact toNat_toUInt64_of_lt within (Store.attesting_of_mem_voters member).1
   -- A latest vote cannot lie in the subtrees of two distinct children.
   --
   -- So the supporters of the two siblings are disjoint.
@@ -457,7 +459,9 @@ theorem Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     -- The ring of mixes must be longer than the minimum lookahead plus two epochs.
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    -- A validator counts in the given state when it is active and not slashed there.
+    -- A validator counts in the given state when it counts in its active stake and is not slashed.
+    --
+    -- Before PQ it counts when it is active there, and from PQ when it attests.
     --
     -- Its stake is its effective balance.
     --
@@ -485,14 +489,18 @@ theorem Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost
     {N : Finset ValidatorIndex}
     -- Each validator of the set must count in that range.
     --
-    -- It must be active in the source, and a member of its committees.
+    -- It must count in the active stake of the source, and be a member of its committees.
+    --
+    -- Before PQ it counts when it is active there, and from PQ when it attests.
     (inside : ∀ v ∈ N, (∀ participants,
       store.getCommitteesBetweenSlots head firstSlot lastSlot = .ok participants →
         v ∈ participants) ∧ ∃ validator,
       state.validators.data[v.toNat]? = some validator ∧
-        isActiveValidator validator (getCurrentEpoch state) = true)
+        isAttestingAtFork state v validator (getCurrentEpoch state) = true)
     (neither : ∀ v ∈ N, v.toNat ∉ supporters (voters state) (view lower nodes) (some root) ∧
-      v.toNat ∉ supporters (voters state) (view lower nodes) sibling) :
+      v.toNat ∉ supporters (voters state) (view lower nodes) sibling)
+    -- From PQ the attester records of the anchor state must be unique and follow activation.
+    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq) :
     weight (voters state).insertNone (boostStake (balanceAt state) score)
         ((view lower nodes).withBoost boosted) (some root) +
       weight (voters state).insertNone (boostStake (balanceAt state) score)
@@ -513,12 +521,12 @@ theorem Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost
     (fun _ member => Finset.mem_union_right _ member) neither
   suffices bound : stake (fun v => balanceAt state v.toNat) window ≤ maximumSupport.toNat by
     exact cap.trans (Nat.add_le_add_right bound score)
-  -- Each supporter counts in the state: it is in the registry and active there.
+  -- Each supporter counts in the state: it is in the registry and in the active stake there.
   have voter : ∀ i ∈ S ∪ S', i < state.validators.data.size ∧ ∃ validator,
       state.validators.data[i]? = some validator ∧
-        isActiveValidator validator (getCurrentEpoch state) = true := by
+        isAttestingAtFork state i.toUInt64 validator (getCurrentEpoch state) = true := by
     intro i member
-    apply Store.active_of_mem_voters
+    apply Store.attesting_of_mem_voters
     rcases Finset.mem_union.mp member with h | h <;> exact Finset.mem_of_mem_filter _ h
   have back : ∀ i ∈ S ∪ S', i.toUInt64.toNat = i := fun i member =>
     toNat_toUInt64_of_lt within (voter i member).1
@@ -549,7 +557,7 @@ theorem Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost
   exact mem_committees_of_voteOrigin lower anchorSlot reached minLookahead maxLookahead
     ring parentFound childFound childParent descends slotOk firstOk lastOk
     (isFullValidatorSetCovered_eq_false maximumOk (UInt64.le_trans low high) whole)
-    participantsOk origin above
+    participantsOk origin above anchorRecords
 
 /-- Two children of a block and the rule's discount weigh at most its count, plus a boost score.
 
@@ -571,7 +579,9 @@ theorem Store.ForwardReachableWith.weight_add_weight_le_withBoost
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     -- The ring of mixes must be longer than the minimum lookahead plus two epochs.
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    -- A validator counts in the given state when it is active and not slashed there.
+    -- A validator counts in the given state when it counts in its active stake and is not slashed.
+    --
+    -- Before PQ it counts when it is active there, and from PQ when it attests.
     --
     -- Its stake is its effective balance.
     --
@@ -596,7 +606,9 @@ theorem Store.ForwardReachableWith.weight_add_weight_le_withBoost
     (lastOk : subChecked currentSlot 1 = .ok lastSlot)
     (maximumOk : store.computeCommitteeWeightBetweenSlots head state firstSlot lastSlot =
       .ok maximumSupport)
-    (discountOk : store.computeEmptySlotSupportDiscount config head state root = .ok discount) :
+    (discountOk : store.computeEmptySlotSupportDiscount config head state root = .ok discount)
+    -- From PQ the attester records of the anchor state must be unique and follow activation.
+    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq) :
     weight (voters state).insertNone (boostStake (balanceAt state) score)
         ((view lower nodes).withBoost boosted) (some root) +
       weight (voters state).insertNone (boostStake (balanceAt state) score)
@@ -632,6 +644,7 @@ theorem Store.ForwardReachableWith.weight_add_weight_le_withBoost
       ⟨Store.not_mem_supporters_of_mem_parentVotersOf
         (Store.blockTree_isChild_iff.mpr ⟨block, found, rfl⟩) member,
       Store.not_mem_supporters_of_mem_parentVotersOf (mem_children.mp siblingChild).2 member⟩)
+    anchorRecords
   omega
 
 end EthLib.Consensus

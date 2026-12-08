@@ -80,7 +80,9 @@ private theorem getCurrentTargetScore_eq_stake
     (stateOk : store.getPulledUpHeadState config head = .ok state)
     (targetOk : store.getCurrentTarget config head = .ok target)
     (totalOk : getTotalActiveBalance state = .ok total)
-    (scoreOk : store.getCurrentTargetScore config head = .ok score) :
+    (scoreOk : store.getCurrentTargetScore config head = .ok score)
+    -- From PQ the attester records of the state are unique.
+    (unique : state.AttesterRecordsUnique) :
     ∃ counted : List ValidatorIndex,
       (getActiveValidatorIndices state (getCurrentEpoch state)).filterM
         (fun index => return !(← validatorAt state index).slashed) =
@@ -97,7 +99,7 @@ private theorem getCurrentTargetScore_eq_stake
   obtain ⟨active, activeOk, _⟩ := totalOk
   -- The active indices are sorted, so without duplicates, and a filter keeps that.
   have distinct : (getActiveValidatorIndices state (getCurrentEpoch state)).Nodup := by
-    have sorted := sorted_of_getActiveValidatorIndicesChecked_ok activeOk
+    have sorted := sorted_of_getActiveValidatorIndicesChecked_ok unique activeOk
     rw [getActiveValidatorIndicesChecked_ok activeOk] at sorted
     exact sorted.imp UInt64.ne_of_lt
   have keptDistinct := (sublist_of_filterM_ok countedOk).nodup distinct
@@ -266,6 +268,8 @@ This holds when the block of the target is near, or when the head is in the curr
 private theorem Execution.mem_window_of_target {anchor : Store preset fork}
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
+    -- From PQ the attester records of the anchor state must be unique and follow activation.
+    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq)
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     -- The head state must be before the mix that the seed of the epoch reads is written again.
@@ -342,7 +346,7 @@ private theorem Execution.mem_window_of_target {anchor : Store preset fork}
     · exact reached.committeesKept_of_voteOrigin anchorSlot minLookahead maxLookahead (by omega)
         rootFound headDescends origin rfl voteDescends
         (by rw [voteEpoch]; exact near rootBlock rootFound) targetFound headFound
-        (by rw [voteEpoch]; omega)
+        (by rw [voteEpoch]; omega) (fun _ => by rw [voteEpoch]; omega) anchorRecords
     · -- The state of the target checkpoint runs on to the state of the head.
       have startOk : computeStartSlotAtEpoch preset attestation.data.target.epoch = .ok first := by
         rw [targetEpoch]
@@ -356,7 +360,9 @@ private theorem Execution.mem_window_of_target {anchor : Store preset fork}
       -- The target state is in the epoch of the vote or a later one.
       have targetEpochLe := reached.epoch_le_of_checkpointState targetFound origin.targetEpoch
       exact run.committees_count (by omega) (le_activityFixedEpoch maxLookahead (by omega))
-        (by rw [voteEpoch]; omega)
+        (by rw [voteEpoch]; omega) fun pq =>
+          ⟨reached.recordsKept_of_checkpointState anchorRecords targetFound pq,
+            by rw [voteEpoch]; omega⟩
   obtain ⟨kept, count⟩ := agree
   -- The slot of the vote is in the range that the rule reads.
   have low : first ≤ attestation.data.slot := by
@@ -390,6 +396,8 @@ For a head with a block in the current epoch, or a block at most one epoch back,
 private theorem Execution.mem_window_of_target_or_stale {anchor : Store preset fork}
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
+    -- From PQ the attester records of the anchor state must be unique and follow activation.
+    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq)
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 1 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
@@ -410,7 +418,7 @@ private theorem Execution.mem_window_of_target_or_stale {anchor : Store preset f
     v ∈ participants := by
   by_cases atOrAfter : ∀ headBlock : BeaconBlock preset fork,
       ((e.world k).state w).blocks[head.root]? = some headBlock → first ≤ headBlock.slot
-  · exact Execution.mem_window_of_target anchored start anchorSlot minLookahead
+  · exact Execution.mem_window_of_target anchored start anchorSlot anchorRecords minLookahead
       maxLookahead ring honest slotOk firstOk lastOk windowOk targetOk origin (.inr atOrAfter)
   -- The block of the head is before the start of the epoch, so it is the block of the target.
   obtain ⟨headBlock, headFound, below⟩ : ∃ headBlock : BeaconBlock preset fork,
@@ -435,7 +443,7 @@ private theorem Execution.mem_window_of_target_or_stale {anchor : Store preset f
     exact rooted.symm
   by_cases near : (computeEpochAtSlot preset slot).toNat ≤
       (computeEpochAtSlot preset headBlock.slot).toNat + 1
-  · refine Execution.mem_window_of_target anchored start anchorSlot minLookahead
+  · refine Execution.mem_window_of_target anchored start anchorSlot anchorRecords minLookahead
       maxLookahead ring honest slotOk firstOk lastOk windowOk targetOk origin (.inl ?_)
     intro rootBlock found
     rw [rootIsHead, headFound, Option.some.injEq] at found
@@ -487,14 +495,16 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
   obtain rfl := Except.ok.inj (lastOk'.symm.trans lastOk)
   obtain ⟨byzantine, remaining⟩ := bounds state total soFar slot epochStart' lastSlot'
     participants stateOk totalOk slotOk startOk lastOk soFarOk participantsOk
-  have aligned := (e.reachable (fun w honest => (start w honest) ▸ Store.Reachable.anchor anchored)
-    n u caller).getPulledUpHeadState_aligned sound maxAligned stateOk
+  have pulled := (e.reachable (fun w honest => (start w honest) ▸ Store.Reachable.anchor anchored)
+    n u caller).getPulledUpHeadState_invariant sound stateOk
+  have aligned := pulled.aligned maxAligned
+  have unique : state.AttesterRecordsUnique := fun pq => (pulled.records pq).1 pq
   have dishonest : ∀ v ∈ ((e.world n).state u).equivocatingIndices, v ∉ J :=
     e.equivocatingIndices_honest slots (fun w honest v member => by
       rw [start w honest, Store.getForkchoiceStore_equivocatingIndices anchored] at member
       simp at member) n caller
   obtain ⟨counted, countedOk, _, scoreEq⟩ :=
-    Store.getCurrentTargetScore_eq_stake stateOk targetOk totalOk scoreOk
+    Store.getCurrentTargetScore_eq_stake stateOk targetOk totalOk scoreOk unique
   let scored := counted.toFinset.filter fun index => (match
       ((e.world n).state u).latestMessages[index]? with
     | none => false
@@ -514,7 +524,7 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
     exact List.mem_toFinset.mpr (mem_of_filterM_ok countedOk member)
   have countedFound : ∀ v ∈ counted, ∃ validator,
       state.validators.data[v.toNat]? = some validator ∧
-      isActiveValidator validator (getCurrentEpoch state) = true := by
+      isAttestingAtFork state v validator (getCurrentEpoch state) = true := by
     intro v member
     apply (mem_iff_of_getActiveValidatorIndicesChecked_ok activeOk).mp
     rw [activeEq]
@@ -548,7 +558,7 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
       rw [targetEq]
       exact targetOk
     exact Store.mem_activeMembers.mpr
-      ⟨Execution.mem_window_of_target_or_stale anchored start anchorSlot minLookahead
+      ⟨Execution.mem_window_of_target_or_stale anchored start anchorSlot sound.records minLookahead
         maxLookahead ring stale caller bounded headRead slotOk startOk lastOk participantsOk
         currentTarget origin,
         countedFound v (List.mem_toFinset.mp (Finset.mem_filter.mp member).1)⟩
@@ -600,8 +610,13 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
     cases same
     simp only [Bool.and_eq_true] at flags
     apply List.mem_toFinset.mpr
-    simp only [getActiveValidatorIndices, List.mem_filterMap, Option.ite_none_right_eq_some,
-      Option.some.injEq, Prod.exists]
+    -- From PQ it attests, which is membership; before PQ it is active at its position.
+    by_cases pq : .pq ≤ fork
+    · exact (mem_getActiveValidatorIndices_pq pq).mpr
+        (by simpa [isAttestingAtFork, pq] using flags.1)
+    rw [isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)] at flags
+    simp only [getActiveValidatorIndices, pq, ↓reduceDIte, List.mem_filterMap,
+      Option.ite_none_right_eq_some, Option.some.injEq, Prod.exists]
     exact ⟨validator, position, inZip, flags.1, rfl⟩
   -- A scored voter is in the committees, so no honest scored voter is outside them.
   have disjoint : Disjoint honest outside := by
