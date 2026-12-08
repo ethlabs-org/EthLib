@@ -1731,6 +1731,22 @@ private theorem upgradeNext_pq_cases {pre : ForkedBeaconState preset}
       | (obtain ⟨_, -, rfl⟩ := computed; exact absurd pq (by dsimp only; decide))
       | cases computed
 
+/-- An upgrade that reaches PQ is the upgrade to PQ of a Heze state. -/
+theorem upgradeNext_toPq {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (computed : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork) :
+    ∃ (state : BeaconState preset .hegota) (upgraded : BeaconState preset .pq),
+      pre = ⟨.hegota, state⟩ ∧ post.val = ⟨.pq, upgraded⟩ ∧
+        upgradeToPq config state = .ok upgraded :=
+  upgradeNext_pq_cases computed pq
+
+/-- The upgrade to PQ is due only at the PQ fork epoch. -/
+theorem upgradeDue_pq_epoch {heze : BeaconState preset .hegota}
+    (due : upgradeDue config ⟨.hegota, heze⟩ = true) :
+    getCurrentEpoch heze = config.PQ_FORK_EPOCH := by
+  simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true, beq_iff_eq] at due
+  exact due.2
+
 /-- The upgrade to PQ starts from Heze, and gives each validator the epochs of its role.
 
 At each index, `upgradePqValidator` moves the activation of a registered validator with finalized
@@ -1836,6 +1852,49 @@ theorem activeKept_of_chainSteps_of_beforePq {first last : ForkedBeaconState pre
     (beforePq : last.fork < .pq) :
     ActiveKept (activityFixedEpoch first.state) first.state last.state :=
   (chainSteps_kept steps).2 beforePq
+
+/-- From PQ no upgrade is due, so the upgrades of a slot keep the state. -/
+theorem processUpgrades_eq_of_pq {forked after : ForkedBeaconState preset}
+    (pq : .pq ≤ forked.fork) (computed : processUpgrades config checks forked = .ok after) :
+    after = forked := by
+  refine processUpgrades_induction (property := fun upgraded => upgraded = forked)
+    (fun {pre post} same stepOk => ?_) rfl computed
+  subst same
+  -- An upgrade past PQ starts at Heze, which is before PQ.
+  obtain ⟨_, _, start, -, -⟩ :=
+    upgradeNext_pq_cases stepOk (Nat.le_trans pq (Nat.le_of_lt post.2))
+  rw [start] at pq
+  exact absurd pq (by dsimp only; decide)
+
+/-- From PQ, one step of a chain keeps activity up to the current epoch plus
+`MAX_SEED_LOOKAHEAD`.
+
+No upgrade is due, a slot keeps activity, and so does a block. -/
+theorem ChainStep.activeKept_of_pq {forked after : ForkedBeaconState preset}
+    (step : ChainStep config checks forked after) (pq : .pq ≤ forked.fork) :
+    ActiveKept (activityFixedEpoch forked.state) forked.state after.state := by
+  cases step with
+  | slot computed =>
+    obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
+    obtain rfl := processUpgrades_eq_of_pq (forked := ⟨forked.fork, advanced⟩) pq upgraded
+    exact activeKept_advanceSlot advancedOk
+  | block engine signed validateResult computed =>
+    obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps computed
+    exact (stepKeeps_processBlock blockRun.processedOk).2.2
+
+/-- From PQ, a run of steps of a chain keeps activity up to the fixed epoch of its start.
+
+The upgrade to PQ moves activations and exits to its epoch, so a run that crosses it need not. -/
+theorem activeKept_of_chainSteps_of_pq {first last : ForkedBeaconState preset}
+    (steps : Relation.ReflTransGen (ChainStep config checks) first last)
+    (pq : .pq ≤ first.fork) :
+    ActiveKept (activityFixedEpoch first.state) first.state last.state := by
+  induction steps using Relation.ReflTransGen.head_induction_on with
+  | refl => exact ActiveKept.refl _ _
+  | head step rest more =>
+    have later := (chainStep_kept step).2.2
+    exact (step.activeKept_of_pq pq).trans
+      ((more (Nat.le_trans pq step.fork_le)).mono (activityFixedEpoch_mono later))
 
 /-- One step of a chain does not move the current epoch back. -/
 theorem ChainStep.currentEpoch_le {forked after : ForkedBeaconState preset}

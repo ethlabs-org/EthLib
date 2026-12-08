@@ -999,7 +999,7 @@ def consensus_process_operation(name: str, fork: str, handler: str, pre: bytes, 
     ...
 
 def consensus_process_epoch(name: str, fork: str, handler: str, pre: bytes, config: dict[str, Any] | None, /) -> bytes:
-    """The state after one step of the epoch transition of a handler of the vectors, as SSZ bytes."""
+    """The SSZ state after one epoch step, or the whole transition for the PQ `epoch` handler."""
     ...
 
 def consensus_rewards_deltas(name: str, fork: str, component: str, pre: bytes, config: dict[str, Any] | None, /) -> bytes:
@@ -1291,7 +1291,7 @@ def consensus_is_better_update(name: str, fork: str, old_fork: str, config: dict
     ...
 
 def consensus_genesis_block(name: str, fork: str, state: bytes, /) -> bytes:
-    """The genesis block of a state, given as bytes, with a signature of zero bytes."""
+    """The genesis block of a state, given as bytes, with a signature of all zero bytes."""
     ...
 
 def consensus_create_light_client_bootstrap(name: str, fork: str, config: dict[str, Any] | None, state: bytes, block: bytes, /) -> bytes:

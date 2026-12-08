@@ -1190,7 +1190,8 @@ private theorem registry_charge_of (h : Setting config checks g split fin pulled
     intro w foundW
     have eqW : w = ww := Option.some.inj (foundW.symm.trans foundQ)
     have lateA : (getCurrentEpoch a.state).toNat < old.withdrawableEpoch.toNat :=
-      Internal.newly_slashed_unwithdrawable h.genesis h.caps (shared.append (fromFin.append front))
+      Internal.newly_slashed_unwithdrawable h.genesis h.caps
+      (fun _ => Internal.Setting.delay h) (shared.append (fromFin.append front))
         step
         foundA foundB cleanA markedB
     have kept := Run.registryKept

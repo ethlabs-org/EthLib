@@ -93,6 +93,8 @@ inductive ValidatorDutyError where
   | pendingPayloadStatus (slot headSlot : Slot)
   /-- The aggregate signature is the point at infinity, so the aggregate is not broadcast. -/
   | aggregateAtInfinity
+  /-- From PQ the message needs a leanXMSS signature, and EthLib has no XMSS signer. -/
+  | noXmssSigner
 
 /-- The code of an error at the C boundary, one for each constructor. -/
 def ValidatorDutyError.code : ValidatorDutyError → UInt32
@@ -110,6 +112,7 @@ def ValidatorDutyError.code : ValidatorDutyError → UInt32
   | .indexOutOfRange .. => 12
   | .pendingPayloadStatus .. => 13
   | .aggregateAtInfinity => 14
+  | .noXmssSigner => 15
 
 /-- The message of an error, with the values that its check compared. -/
 instance : ToString ValidatorDutyError where
@@ -136,6 +139,7 @@ instance : ToString ValidatorDutyError where
       s!"the head block at slot {headSlot}, not the slot {slot} of the vote, " ++
         "has a pending payload status"
     | .aggregateAtInfinity => "the aggregate signature is the point at infinity"
+    | .noXmssSigner => "no XMSS signer: from PQ the message needs a leanXMSS signature"
 
 /-! ## Assignments -/
 
@@ -455,11 +459,13 @@ def getProposerPreferencesSignature (config : Config) (state : BeaconState prese
 The dependent root is the block that fixes the proposers of the epoch of the slot, on that chain.
 
 The signature is BLS. From PQ the preferences need a leanXMSS signature, which a BLS key does not
-make, so their XMSS signature holds zero bytes only. -/
+make, so the duty fails with `noXmssSigner`. -/
 def getSignedProposerPreferences (config : Config) (store : Store preset fork)
     (state : BeaconState preset fork) (headRoot : Root) (proposalSlot : Slot)
     (validatorIndex : ValidatorIndex) (feeRecipient : ExecutionAddress) (targetGasLimit : UInt64)
     (key : Signatures.SecretKey) : Except ValidatorDutyError (SignedProposerPreferences fork) := do
+  -- From PQ a BLS key cannot sign the preferences.
+  if pq : .pq ≤ fork then throw .noXmssSigner else
   -- The dependent root of the epoch of the proposal slot, on the chain of the head.
   let dependentRoot ← (store.getShufflingDependentRoot headRoot
     (computeEpochAtSlot preset proposalSlot)).mapError .forkChoice
@@ -467,6 +473,6 @@ def getSignedProposerPreferences (config : Config) (store : Store preset fork)
   let message := { dependentRoot, proposalSlot, validatorIndex, feeRecipient, targetGasLimit }
   -- The preferences with their signature.
   let signature ← getProposerPreferencesSignature config state message key
-  return ⟨message, fun _ => signature, fun _ => Vector.replicate _ 0⟩
+  return ⟨message, fun _ => signature, fun pq' => absurd pq' pq⟩
 
 end EthLib.Consensus
