@@ -94,7 +94,7 @@ theorem mem_of_computeBalanceWeightedSelection {state : BeaconState preset fork}
 
 /-- Each member of the payload committee of a slot is on a beacon committee of the slot. -/
 theorem mem_of_computePtc {state : BeaconState preset fork} {slot : Slot}
-    {committee : PayloadTimelinessCommittee preset}
+    {committee : PayloadTimelinessCommittee preset fork}
     (computed : computePtc state slot = .ok committee) :
     ∃ members, slotCommitteeMembers state slot = .ok members ∧
       ∀ index ∈ committee.toList, index ∈ members := by
@@ -105,7 +105,7 @@ theorem mem_of_computePtc {state : BeaconState preset fork} {slot : Slot}
   exact found
 
 /-- Each attester of a committee is a member of it. -/
-theorem mem_of_ptcAttesters {committee : PayloadTimelinessCommittee preset}
+theorem mem_of_ptcAttesters {committee : PayloadTimelinessCommittee preset fork}
     {bits : PayloadTimelinessCommitteeBits preset} {index : ValidatorIndex}
     (member : index ∈ ptcAttesters committee bits) : index ∈ committee.toList := by
   simp only [ptcAttesters, List.mem_filterMap] at member
@@ -295,8 +295,10 @@ theorem processPayloadAttestation_eq {config : Config} {checks : SignatureChecks
     {attestation : PayloadAttestation preset}
     (computed : processPayloadAttestation config checks state gloas attestation = .ok after) :
     after = state := by
-  simp only [processPayloadAttestation, bind_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at computed
+  unfold processPayloadAttestation at computed
+  split at computed
+  · simp [throw, throwThe, MonadExceptOf.throw] at computed
+  simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
   obtain ⟨_, _, _, _, _, _, _, _, _, _, same⟩ := computed
   exact same.symm
 
@@ -603,7 +605,7 @@ The slot must be from the fork, in the current epoch or the lookahead.
 
 The window must fit in 64 bits, and so must the last epoch of the lookahead. -/
 theorem getPtc_initializePtcWindow {config : Config} {state : BeaconState preset fork}
-    {gloas : .glamsterdam ≤ fork} {window : PayloadTimelinessCommitteeWindow preset}
+    {gloas : .glamsterdam ≤ fork} {window : PayloadTimelinessCommitteeWindow preset fork}
     (initialized : initializePtcWindow state = .ok window) {slot : Slot}
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     (forkEpoch : config.GLOAS_FORK_EPOCH ≤ computeEpochAtSlot preset slot)

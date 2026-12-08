@@ -423,30 +423,38 @@ theorem nodeView_ptcCounts {tally : Except ForkChoiceError VoteTally} {node : Fo
   obtain ⟨_, -, _, -, _, -, _, -, rfl⟩ := made
   rfl
 
-/-- Each count is at most the size of the committee.
+/-- Each count is at most the size of the committee, when the votes read have at most that size.
 
 The votes for on time are among the recorded votes. -/
-theorem ptcCounts_le (root : Root) :
+theorem ptcCounts_le (root : Root)
+    -- Each vote of the store keeps the length of its block's committee.
+    (sized : ∀ gloas : .glamsterdam ≤ fork,
+      (((store.payloadTimelinessVote gloas)[root]?).getD (emptyPtcVotes preset fork)).size ≤
+          preset.PTC_SIZE.toNat ∧
+        (((store.payloadDataAvailabilityVote gloas)[root]?).getD
+          (emptyPtcVotes preset fork)).size ≤ preset.PTC_SIZE.toNat) :
     (ptcCounts store root).1.toNat ≤ preset.PTC_SIZE.toNat ∧
       (ptcCounts store root).2.1 ≤ (ptcCounts store root).1 ∧
       (ptcCounts store root).2.2.toNat ≤ preset.PTC_SIZE.toNat := by
   by_cases gloas : .glamsterdam ≤ fork
-  · simp only [ptcCounts, gloas, ↓reduceDIte]
-    generalize ((store.payloadTimelinessVote gloas)[root]?).getD _ = timely
+  · obtain ⟨timelySized, availableSized⟩ := sized gloas
+    simp only [ptcCounts, gloas, ↓reduceDIte]
+    generalize ((store.payloadTimelinessVote gloas)[root]?).getD _ = timely at timelySized
     generalize ((store.payloadDataAvailabilityVote gloas)[root]?).getD _ = available
+      at availableSized
     have fits := preset.PTC_SIZE.toNat_lt
     have voted := List.countP_le_length (p := (·.isSome)) (l := timely.toList)
     have yes : timely.toList.countP (· == some true) ≤ timely.toList.countP (·.isSome) :=
       List.countP_mono_left fun x _ h => by simp_all
     have availableYes := List.countP_le_length (p := (· == some true)) (l := available.toList)
-    simp only [Vector.length_toList] at voted availableYes
+    simp only [Array.length_toList] at voted availableYes
     refine ⟨?_, ?_, ?_⟩
-    · exact Nat.le_trans UInt64.toNat_ofNat_le voted
+    · exact Nat.le_trans UInt64.toNat_ofNat_le (voted.trans timelySized)
     · rw [UInt64.le_iff_toNat_le]
       simp only [UInt64.toNat_ofNat']
       rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
       exact yes
-    · exact Nat.le_trans UInt64.toNat_ofNat_le availableYes
+    · exact Nat.le_trans UInt64.toNat_ofNat_le (availableYes.trans availableSized)
   · simp [ptcCounts, gloas]
 
 /-- Before Gloas the three counts are zero. -/

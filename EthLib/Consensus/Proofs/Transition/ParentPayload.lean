@@ -70,7 +70,7 @@ theorem processParentExecutionPayload_counts {body : BeaconBlockBody preset fork
     refine ⟨by simp [withdrawals], by simp [consolidations], by simp [builderDeposits],
       by simp [exits], fun heze => ?_⟩
     simp only [heze, ↓reduceDIte] at registrations
-    omega
+    split at registrations <;> omega
   -- A full parent checks the root of its requests, then their counts.
   · simp only [bind_ok_iff, ensure_ok_iff, applyParentExecutionPayload, checkCount] at computed
     obtain ⟨_, -, _, -, _, withdrawals, _, consolidations, _, builderDeposits, _, exits, _,
@@ -78,29 +78,30 @@ theorem processParentExecutionPayload_counts {body : BeaconBlockBody preset fork
     refine ⟨withdrawals, consolidations, builderDeposits, exits, fun heze => ?_⟩
     simp only [ExecutionRequests.checkPqCounts, heze, ↓reduceDIte, bind_ok_iff, checkCount,
       ensure_ok_iff] at registrations
-    obtain ⟨_, validators, builders⟩ := registrations
+    obtain ⟨_, validators, _, builders, -⟩ := registrations
     exact ⟨validators, builders⟩
 
 /-- From Heze, the requests for a full parent of a slot before the fork take the Gloas root.
 
 They must hold no PQ registration, or the step fails with their number. -/
 theorem parentRequestsRoot_of_before {parentBid : ExecutionPayloadBid preset fork}
-    {requests : ExecutionRequests preset fork} (heze : .hegota ≤ fork)
+    {requests : ExecutionRequests preset fork} (heze : .hegota ≤ fork) (early : fork < .pq)
     (before : computeEpochAtSlot preset parentBid.slot < config.HEZE_FORK_EPOCH) :
     parentRequestsRoot config parentBid gloas requests =
       if requests.pqCount = 0 then
         liftSsz (Serialization.Ssz.SszType.hashTreeRoot (requests.toGloas gloas))
       else .error (.preForkParentPqRegistrations requests.pqCount) := by
   by_cases none : requests.pqCount = 0 <;>
-    simp [parentRequestsRoot, heze, before, none, ensure, bind, Except.bind]
+    simp [parentRequestsRoot, heze, before, none, ensure, bind, Except.bind,
+      Nat.not_le_of_lt early]
 
 /-- The requests for any other full parent take their own root. -/
 theorem parentRequestsRoot_of_not_before {parentBid : ExecutionPayloadBid preset fork}
-    {requests : ExecutionRequests preset fork}
+    {requests : ExecutionRequests preset fork} (early : fork < .pq)
     (late : ¬(.hegota ≤ fork ∧ computeEpochAtSlot preset parentBid.slot < config.HEZE_FORK_EPOCH)) :
     parentRequestsRoot config parentBid gloas requests =
       liftSsz (Serialization.Ssz.SszType.hashTreeRoot requests) := by
-  simp only [parentRequestsRoot, late, ↓reduceIte]
+  simp only [parentRequestsRoot, late, Nat.not_le_of_lt early, ↓reduceIte, ↓reduceDIte]
 
 /-- A full parent settles the payment of its builder, then runs each list of its requests in order.
 

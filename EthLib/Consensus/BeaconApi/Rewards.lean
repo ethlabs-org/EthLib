@@ -369,7 +369,7 @@ def SyncCommitteeReward.toJson (entry : SyncCommitteeReward) : Json :=
   .mkObj [("validator_index", uintJson entry.validatorIndex), ("reward", intJson entry.reward)]
 
 /-- From Altair: the seats of the sync committee, in committee order. -/
-def syncRewardSeats (state : BeaconState preset fork) (altair : .altair ≤ fork)
+def syncRewardSeats (state : BeaconState preset fork) (altair : .altair ≤ fork ∧ fork < .pq)
     (aggregate : SyncAggregate preset) :
     Except TransitionError (List (ValidatorIndex × Bool)) := do
   -- The first validator that holds the key of each seat of the current committee.
@@ -392,7 +392,7 @@ def seatsReward (reward : Gwei) (seats : List (ValidatorIndex × Bool)) (index :
 /-- From Altair: what each named member of the sync committee earned or paid in a block.
 
 The state is the one that the sync aggregate step of the block reads. -/
-def syncCommitteeRewards (state : BeaconState preset fork) (altair : .altair ≤ fork)
+def syncCommitteeRewards (state : BeaconState preset fork) (altair : .altair ≤ fork ∧ fork < .pq)
     (aggregate : SyncAggregate preset) (ids : List ValidatorId) :
     Except TransitionError (List SyncCommitteeReward) := do
   let seats ← syncRewardSeats state altair aggregate
@@ -424,7 +424,7 @@ The rewards do not check the signature of the aggregate, which the block passed.
 def syncCommitteeRewardsResponse (state : BeaconState preset fork)
     (aggregate : SyncAggregate preset) (ids : List ValidatorId) :
     Except ErrorMessage ApiEnvelope := do
-  if altair : .altair ≤ fork then
+  if altair : .altair ≤ fork ∧ fork < .pq then
     -- A failure of the rewards computation gives code 500.
     let entries ← (syncCommitteeRewards state altair aggregate ids).mapError
       fun _ => internalError "no sync committee rewards"
@@ -494,10 +494,10 @@ def blockRewards (config : Config) (checks : SignatureChecks)
   -- The step itself never runs here.
   --
   -- Before Altair the other operations never run either, and this part is zero.
-  let syncAggregate ← if altair : .altair ≤ fork then do
+  let syncAggregate ← if altair : .altair ≤ fork ∧ fork < .pq then do
       let operated ← processOperations config checks start body parentSlot
       let share ← syncProposerReward (← syncParticipantReward operated)
-      let signed := (body.syncAggregate altair).syncCommitteeBits.bits.toArray.countP id
+      let signed := (body.syncAggregate altair.1).syncCommitteeBits.bits.toArray.countP id
       liftAccessor (liftArith (mulChecked share signed.toUInt64))
     else pure 0
   -- Each other part is the rise of the proposer's balance over the operations of its kind.

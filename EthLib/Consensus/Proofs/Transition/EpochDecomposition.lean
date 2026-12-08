@@ -101,7 +101,8 @@ def action (config : Config) (checks : SignatureChecks) (stage : EpochStage)
     if altair : .altair ≤ fork then pure (processParticipationFlagUpdates state altair)
     else processParticipationRecordUpdates state (Nat.lt_of_not_le altair)
   | .syncCommittees =>
-    if altair : .altair ≤ fork then processSyncCommitteeUpdates state altair else pure state
+    if during : .altair ≤ fork ∧ fork < .pq then processSyncCommitteeUpdates state during
+    else pure state
   | .proposerLookahead =>
     if fulu : .fusaka ≤ fork then liftAccessor (processProposerLookahead state fulu)
     else pure state
@@ -137,7 +138,7 @@ def Edge (config : Config) (checks : SignatureChecks) (stage : EpochStage)
     if h : .altair ≤ fork then processParticipationFlagUpdates s h = t
     else processParticipationRecordUpdates s (Nat.lt_of_not_le h) = .ok t
   | .syncCommittees =>
-    if h : .altair ≤ fork then processSyncCommitteeUpdates s h = .ok t else s = t
+    if h : .altair ≤ fork ∧ fork < .pq then processSyncCommitteeUpdates s h = .ok t else s = t
   | .proposerLookahead =>
     if h : .fusaka ≤ fork then processProposerLookahead s h = .ok t else s = t
   | .ptcWindow =>
@@ -302,8 +303,10 @@ theorem processEpochAltair_eq_run (config : Config) (checks : SignatureChecks)
       run (action config checks) epochStages state := by
   by_cases electra : Fork.pectra ≤ fork <;>
     by_cases capella : Fork.shapella ≤ fork <;>
+    by_cases before : fork < Fork.pq <;>
     simp [processEpochAltair, processPendingBalances, run, epochStages, prefixStages,
-      middleStages, tailStages, List.foldlM_cons, action, altair, electra, capella, bind_assoc]
+      middleStages, tailStages, List.foldlM_cons, action, altair, electra, capella, before,
+      bind_assoc]
 
 /-- From Altair, the epoch transition is the one of Altair and later forks. -/
 theorem processEpoch_of_altair {config : Config} {checks : SignatureChecks}
@@ -648,14 +651,16 @@ theorem processEpochAltair_eq_epochBeforePayments_bind (config : Config) (checks
       let state ← if capella : .shapella ≤ fork then processHistoricalSummariesUpdate state capella
         else processHistoricalRootsUpdate state (Nat.lt_of_not_le capella)
       let state := processParticipationFlagUpdates state altair
-      let state ← processSyncCommitteeUpdates state altair
+      let state ← if before : fork < .pq then processSyncCommitteeUpdates state ⟨altair, before⟩
+        else pure state
       let state ← (if fulu : .fusaka ≤ fork then liftAccessor (processProposerLookahead state fulu)
         else pure state)
       if gloas : .glamsterdam ≤ fork then liftAccessor (processPtcWindow state gloas)
       else pure state) := by
   rw [processEpochAltair_eq_run, epochBeforePayments_eq_run]
   by_cases capella : Fork.shapella ≤ fork <;>
+    by_cases before : fork < Fork.pq <;>
     simp [epochStages, run, List.foldlM_append, middleStages, tailStages,
-      List.foldlM_cons, action, altair, capella]
+      List.foldlM_cons, action, altair, capella, before]
 
 end EthLib.Consensus
