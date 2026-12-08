@@ -97,9 +97,11 @@ theorem upgradeToPq_validators {config : Config} {pre : BeaconState preset .hego
   dsimp only at ok
   split at ok
   · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
-    obtain ⟨_, -, _, -, rfl⟩ := ok
+    obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
     exact computed
-  · simp [liftSsz, Except.mapError, bind, Except.bind] at ok
+  · revert ok
+    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
+      simp [liftSsz, Except.mapError, bind, Except.bind]
 
 /-- A successful upgrade to PQ carries the balances. -/
 theorem upgradeToPq_balances {config : Config} {pre : BeaconState preset .hegota}
@@ -111,9 +113,11 @@ theorem upgradeToPq_balances {config : Config} {pre : BeaconState preset .hegota
   dsimp only at ok
   split at ok
   · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
-    obtain ⟨_, -, _, -, rfl⟩ := ok
+    obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
     rfl
-  · simp [liftSsz, Except.mapError, bind, Except.bind] at ok
+  · revert ok
+    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
+      simp [liftSsz, Except.mapError, bind, Except.bind]
 
 /-- A successful upgrade to PQ keeps the builders, their payments and withdrawals, and the slots.
 
@@ -134,9 +138,11 @@ theorem upgradeToPq_builderFields {config : Config} {pre : BeaconState preset .h
   dsimp only at ok
   split at ok
   · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
-    obtain ⟨_, -, _, -, rfl⟩ := ok
+    obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-  · simp [liftSsz, Except.mapError, bind, Except.bind] at ok
+  · revert ok
+    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
+      simp [liftSsz, Except.mapError, bind, Except.bind]
 
 /-- At the upgrade to PQ, a validator keeps its slashed flag and effective balance.
 
@@ -189,9 +195,11 @@ theorem upgradeToPq_proposerLookahead {config : Config} {pre : BeaconState prese
   dsimp only at ok
   split at ok
   · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
-    obtain ⟨_, -, _, drawn, rfl⟩ := ok
+    obtain ⟨_, -, _, -, _, drawn, rfl⟩ := ok
     exact drawn
-  · simp [liftSsz, Except.mapError, bind, Except.bind] at ok
+  · revert ok
+    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
+      simp [liftSsz, Except.mapError, bind, Except.bind]
 
 /-! ## The attester records of the upgrade -/
 
@@ -254,6 +262,19 @@ theorem pqSignerIndices_spec (maxActive : UInt64) (pre : BeaconState preset .heg
   simp only [Array.length_toList] at inside
   rw [Array.getElem?_eq_getElem inside, read, Array.getElem_toList]
 
+/-- A successful `computeAttesterRecords` checks every registration against the registry.
+
+Its records are those of the attesting set, in index order. -/
+theorem computeAttesterRecords_ok {maxActive : UInt64} {pre : BeaconState preset .hegota}
+    {records : Array AttesterRecord}
+    (computed : computeAttesterRecords maxActive pre = .ok records) :
+    records = ((pqSignerIndices maxActive pre (pqRegisteredIndices pre)).toList.map fun index =>
+      (⟨index.toUInt64, GENESIS_EPOCH, FAR_FUTURE_EPOCH⟩ : AttesterRecord)).toArray := by
+  unfold computeAttesterRecords at computed
+  obtain ⟨_, -, last⟩ := bind_ok_iff.mp computed
+  simp only [pure, Except.pure, Except.ok.injEq] at last
+  exact last.symm
+
 /-- The attester records of the upgrade to PQ.
 
 There are at most `maxActive` of them, in strictly increasing index order.
@@ -261,18 +282,19 @@ There are at most `maxActive` of them, in strictly increasing index order.
 Each starts at the genesis epoch with no exit.
 
 Each names a registered validator of the registry, active at the upgrade epoch. -/
-theorem computeAttesterRecords_spec (maxActive : UInt64) (pre : BeaconState preset .hegota) :
-    (computeAttesterRecords maxActive pre).size ≤ maxActive.toNat ∧
-      ((computeAttesterRecords maxActive pre).toList.map (·.validatorIndex.toNat)).Pairwise
-        (· < ·) ∧
-      ∀ record ∈ computeAttesterRecords maxActive pre,
+theorem computeAttesterRecords_spec {maxActive : UInt64} {pre : BeaconState preset .hegota}
+    {records : Array AttesterRecord}
+    (computed : computeAttesterRecords maxActive pre = .ok records) :
+    records.size ≤ maxActive.toNat ∧
+      (records.toList.map (·.validatorIndex.toNat)).Pairwise (· < ·) ∧
+      ∀ record ∈ records,
         record.attesterActivationEpoch = GENESIS_EPOCH ∧
           record.attesterExitEpoch = FAR_FUTURE_EPOCH ∧
           record.validatorIndex.toNat ∈ pqRegisteredIndices pre ∧
           ∃ v, pre.validators.data[record.validatorIndex.toNat]? = some v ∧
             isActiveValidator v (getCurrentEpoch pre) = true := by
   obtain ⟨size, members⟩ := pqSignerIndices_spec maxActive pre (pqRegisteredIndices pre)
-  unfold computeAttesterRecords
+  rw [computeAttesterRecords_ok computed]
   generalize hSigners : pqSignerIndices maxActive pre (pqRegisteredIndices pre) = signers
     at size members
   -- Each index fits 64 bits, so its record names it.
@@ -302,16 +324,17 @@ On an arbitrary Heze state this needs two facts, which every reached state has.
 A registered validator has no exit, since Heze removes the registration of one that exits.
 
 A slashed validator has an exit. -/
-theorem computeAttesterRecords_unslashed (maxActive : UInt64) (pre : BeaconState preset .hegota)
+theorem computeAttesterRecords_unslashed {maxActive : UInt64} {pre : BeaconState preset .hegota}
+    {records : Array AttesterRecord}
+    (computed : computeAttesterRecords maxActive pre = .ok records)
     (unexited : ∀ index ∈ pqRegisteredIndices pre, ∀ v, pre.validators.data[index]? = some v →
       v.exitEpoch = FAR_FUTURE_EPOCH)
     (slashedExit : ∀ (index : Nat) v, pre.validators.data[index]? = some v → v.slashed = true →
       v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
-    ∀ record ∈ computeAttesterRecords maxActive pre, ∃ v,
+    ∀ record ∈ records, ∃ v,
       pre.validators.data[record.validatorIndex.toNat]? = some v ∧ v.slashed = false := by
   intro record member
-  obtain ⟨-, -, registered, v, found, -⟩ :=
-    (computeAttesterRecords_spec maxActive pre).2.2 record member
+  obtain ⟨-, -, registered, v, found, -⟩ := (computeAttesterRecords_spec computed).2.2 record member
   refine ⟨v, found, ?_⟩
   cases flag : v.slashed
   · rfl
@@ -320,8 +343,8 @@ theorem computeAttesterRecords_unslashed (maxActive : UInt64) (pre : BeaconState
 /-- A successful upgrade to PQ holds the attester records of `computeAttesterRecords`. -/
 theorem upgradeToPq_attesterRecords {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
-    (post.attesterRecords (by decide)).data =
-      computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre := by
+    computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre =
+      .ok (post.attesterRecords (by decide)).data := by
   unfold upgradeToPq at ok
   rw [bind_ok_iff] at ok
   obtain ⟨validators, -, ok⟩ := ok
@@ -329,8 +352,10 @@ theorem upgradeToPq_attesterRecords {config : Config} {pre : BeaconState preset 
   split at ok
   · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure,
       Except.ok.injEq] at ok
-    obtain ⟨_, -, _, -, rfl⟩ := ok
-    rfl
-  · simp [liftSsz, Except.mapError, bind, Except.bind] at ok
+    obtain ⟨_, recorded, _, -, _, -, rfl⟩ := ok
+    exact recorded
+  · revert ok
+    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
+      simp [liftSsz, Except.mapError, bind, Except.bind]
 
 end EthLib.Consensus
