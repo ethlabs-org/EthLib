@@ -2166,4 +2166,43 @@ theorem processEpoch_consolidation_chargedAt {config : Config} {checks : Signatu
   exact Nat.le_trans envelope
     (Nat.add_le_add_left (Nat.le_trans seats (Nat.le_add_left _ _)) _)
 
+/-- The most that one epoch can move the consolidation cursor, with capped effective balances.
+
+Each seat and each deposit bid books at most `bidCap`, at a churn above the activation balance.
+
+On mainnet it is `(2^14 + 16) * (2048 / 32 + 1)`, which is 1,049,600 epochs.
+
+With 32 blocks of at most `blockChargeCapped` each, an epoch charges the queue 1,053,696 epochs.
+
+`FAR_FUTURE_EPOCH` is then about `1.75e13` epochs away, about `2e8` years. -/
+def epochConsolidationChargeCapped (preset : Preset) (config : Config) : Nat :=
+  (config.MAX_ACTIVE_VALIDATORS.toNat + preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat) *
+    (bidCap preset / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1)
+
+/-- From Electra, one epoch keeps or raises the end of the consolidation queue.
+
+The new end is at most the later of the old end and the first activation epoch, plus a charge.
+
+The charge is the capped charge of an epoch.
+
+From PQ the records must be kept and the effective balances capped, as on every reached state. -/
+theorem processEpoch_consolidation_chargedCapped {config : Config} {checks : SignatureChecks}
+    (electra : .pectra ≤ fork) (kept : ∀ pq : .pq ≤ fork, RecordsKept state pq)
+    (capped : .pq ≤ fork → EffectiveBalancesCapped state)
+    (computed : processEpoch config checks state = .ok after) :
+    state.earliestConsolidationEpoch electra ≤ after.earliestConsolidationEpoch electra ∧
+      (after.earliestConsolidationEpoch electra).toNat ≤
+        max (state.earliestConsolidationEpoch electra).toNat
+          ((getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) +
+        epochConsolidationChargeCapped preset config := by
+  refine ⟨processEpoch_earliestConsolidationEpoch_le computed electra, ?_⟩
+  have envelope := processEpoch_consolidationCursor_envelope electra kept capped computed
+  have seats := Nat.mul_le_mul_right
+    (bidCap preset / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1)
+    (Nat.add_le_add_right (Nat.min_le_left config.MAX_ACTIVE_VALIDATORS.toNat
+      state.validators.data.size) preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat)
+  unfold consolidationCursor at envelope
+  unfold epochConsolidationChargeCapped
+  exact Nat.le_trans envelope (Nat.add_le_add_left seats _)
+
 end EthLib.Consensus
