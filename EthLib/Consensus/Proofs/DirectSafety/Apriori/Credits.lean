@@ -188,12 +188,12 @@ private theorem attestation_flagPotential {f : Fork} {u u' : BeaconState preset 
     (altair : .altair ≤ f)
     {att : Attestation preset f} {parent : Slot} {credit : Nat}
     (ok : processAttestation config checks u parent att = .ok u')
-    (credited : attestationCredit u att parent = .ok credit)
+    (credited : attestationCredit config u att parent = .ok credit)
     {previous current : Finset ValidatorIndex} {base : ValidatorIndex → Nat}
     (previousActive : ∀ i ∈ getActiveValidatorIndices u (getPreviousEpoch u), i ∈ previous)
     (currentActive : ∀ i ∈ getActiveValidatorIndices u (getCurrentEpoch u), i ∈ current)
     (based : ∀ total i reward, i ∈ previous ∨ i ∈ current →
-      getTotalActiveBalance u = .ok total → getBaseReward u total i = .ok reward →
+      getBaseRewardTotal config u = .ok total → getBaseReward u total i = .ok reward →
       reward.toNat ≤ base i) :
     flagPotential previous current base ⟨f, u⟩ + 448 * credit ≤
       flagPotential previous current base ⟨f, u'⟩ := by
@@ -204,7 +204,7 @@ private theorem attestation_flagPotential {f : Fork} {u u' : BeaconState preset 
     processAttestationAltair_reads ok
   rw [final]
   -- The credit is the numerator over `448`, rounding down.
-  have value : attestationCredit u att parent = .ok (numerator /
+  have value : attestationCredit config u att parent = .ok (numerator /
       ((WEIGHT_DENOMINATOR - PROPOSER_WEIGHT) * WEIGHT_DENOMINATOR / PROPOSER_WEIGHT)).toNat := by
     simp only [attestationCredit, altair, ↓reduceDIte, liftAccessor, earnedOk, totalOk,
       attestersOk, Except.mapError, bind, Except.bind, flagsOk]
@@ -436,7 +436,7 @@ private theorem block_credits_generic {f : Fork} {b t : BeaconState preset f}
     (_attest : ∀ {u u' : BeaconState preset f} {att : Attestation preset f} {credit : Nat},
       EffectiveKept b u → ActiveStep b u →
       processAttestation config checks u b.latestBlockHeader.slot att = .ok u' →
-      attestationCredit u att b.latestBlockHeader.slot = .ok credit →
+      attestationCredit config u att b.latestBlockHeader.slot = .ok credit →
       flagPotential previous current base ⟨f, u⟩ + 448 * credit ≤
         flagPotential previous current base ⟨f, u'⟩),
     flagPotential previous current base ⟨f, b⟩ + 448 * sourceCredits .rewards events ≤
@@ -451,7 +451,8 @@ private theorem block_credits_generic {f : Fork} {b t : BeaconState preset f}
       0 < preset.SLOTS_PER_EPOCH.toNat := by
   have normalized := replay
   unfold blockBalanceReplay at normalized
-  simp only [altair, ↓reduceDIte] at normalized
+  have pqEarly : f < .pq := Nat.lt_trans early (by decide)
+  simp only [altair, pqEarly, and_self, ↓reduceDIte] at normalized
   simp only [← bind_assoc, except_dite_bind] at normalized
   simp only [bind_assoc] at normalized
   simp only [bind_ok_iff, ensure_ok_iff] at normalized
@@ -705,23 +706,29 @@ private theorem step_credits_generic {r m l : ForkedBeaconState preset}
     obtain ⟨read, readPer, readOk, readComputed, credits⟩ :=
       block_credits_generic mEarly altair replay
     have whole := pre.snoc (.block engine signed due ok)
+    -- The run is before Gloas, so before PQ, at both ends.
+    have fPq : f < .pq := Nat.lt_trans mEarly (by decide)
+    have rPq : r.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps pre.chainSteps) fPq
     refine ⟨effectiveEnd, ?_⟩
     have rootRead : getTotalActiveBalance r.state = .ok read :=
       (total_active_congr
-        ((activeKept_of_chainSteps whole.chainSteps).mono
+        ((activeKept_of_chainSteps_of_beforePq whole.chainSteps
+          (Nat.lt_trans early (by decide))).mono
           (getCurrentEpoch_le_activityFixedEpoch _)) same
-        effectiveEnd).symm.trans readOk
+        effectiveEnd rPq fPq).symm.trans readOk
     refine ⟨.inl ⟨read, readPer, rootRead, readComputed⟩, ?_⟩
     intro total perIncrement totalOk per previous current base previousEq currentEq baseEq
     have equal : read = total := Except.ok.inj (rootRead.symm.trans totalOk)
     subst read
     -- The block starts with the effective balances, the activity and the total of `r`.
     have effective := prefixEffective
-    have activeR := activeKept_of_chainSteps pre.chainSteps
+    have activeR := activeKept_of_chainSteps_of_beforePq pre.chainSteps
+      (Nat.lt_trans mEarly (by decide))
     have sizeR := registryGrows_of_chainSteps pre.chainSteps
     have totalBefore : getTotalActiveBalance before = .ok total :=
       (total_active_congr
-        (activeR.mono (getCurrentEpoch_le_activityFixedEpoch _)) mEpoch effective).trans totalOk
+        (activeR.mono (getCurrentEpoch_le_activityFixedEpoch _)) mEpoch effective rPq
+          fPq).trans totalOk
     have afterSlot := (frame_processBlock processed).slot
     have insideR : ∀ i ∈ previous ∪ current, i.toNat < r.state.validators.data.size := by
       intro i member
@@ -733,7 +740,7 @@ private theorem step_credits_generic {r m l : ForkedBeaconState preset}
         (siteEffective : EffectiveKept before u) (siteActive : ActiveStep before u)
         (attested : processAttestation config checks u before.latestBlockHeader.slot att =
           .ok u')
-        (credited : attestationCredit u att before.latestBlockHeader.slot = .ok credit) :
+        (credited : attestationCredit config u att before.latestBlockHeader.slot = .ok credit) :
         flagPotential previous current base ⟨f, u⟩ + 448 * credit ≤
           flagPotential previous current base ⟨f, u'⟩ := by
       have uEpoch : getCurrentEpoch u = getCurrentEpoch r.state := by
@@ -742,15 +749,16 @@ private theorem step_credits_generic {r m l : ForkedBeaconState preset}
       have reads (epoch : Epoch) (low : epoch ≤ getCurrentEpoch r.state) :
           getActiveValidatorIndices u epoch = getActiveValidatorIndices r.state epoch := by
         rw [siteActive.2.getActiveValidatorIndices_eq (UInt64.le_trans low
-            (mEpoch ▸ getCurrentEpoch_le_activityFixedEpoch before)),
+            (mEpoch ▸ getCurrentEpoch_le_activityFixedEpoch before)) fPq fPq,
           activeR.getActiveValidatorIndices_eq
-            (UInt64.le_trans low (getCurrentEpoch_le_activityFixedEpoch _))]
+            (UInt64.le_trans low (getCurrentEpoch_le_activityFixedEpoch _)) rPq fPq]
       have previousSame : getPreviousEpoch u = getPreviousEpoch r.state := by
         simp only [getPreviousEpoch, uEpoch]
       have siteTotal : getTotalActiveBalance u = .ok total :=
         (total_active_congr
           (siteActive.2.mono (getCurrentEpoch_le_activityFixedEpoch _))
-          (by simp only [getCurrentEpoch, siteActive.1]) siteEffective).trans totalBefore
+          (by simp only [getCurrentEpoch, siteActive.1]) siteEffective fPq fPq).trans
+          totalBefore
       refine attestation_flagPotential altair attested credited
         (fun i member => by
           rw [previousSame, reads _ (getPreviousEpoch_le _)] at member
@@ -759,6 +767,7 @@ private theorem step_credits_generic {r m l : ForkedBeaconState preset}
           rw [uEpoch, reads _ (UInt64.le_refl _)] at member
           exact currentEq ▸ List.mem_toFinset.mpr member)
         (fun total' i reward member totalU rewardOk => ?_)
+      rw [getBaseRewardTotal_of_lt_pq (Nat.lt_trans mEarly (by decide))] at totalU
       obtain rfl := Except.ok.inj (totalU.symm.trans siteTotal)
       obtain ⟨v, found, value⟩ := getBaseReward_eq_mul_of_altair altair per rewardOk
       have small := insideR i (Finset.mem_union.mpr member)
@@ -1036,8 +1045,10 @@ theorem epoch_total_transport {r s : ForkedBeaconState preset}
   have effective := (epoch_credits_generic inner altair early same high replayed).1
   have rEarly := Nat.lt_of_le_of_lt (fork_le_of_chainSteps inner.chainSteps) early
   exact (total_active_congr
-    ((activeKept_of_chainSteps inner.chainSteps).mono
-      (getCurrentEpoch_le_activityFixedEpoch _)) same effective).symm.trans computed
+    ((activeKept_of_chainSteps_of_beforePq inner.chainSteps
+      (Nat.lt_trans early (by decide))).mono
+      (getCurrentEpoch_le_activityFixedEpoch _)) same effective
+    (Nat.lt_trans rEarly (by decide)) (Nat.lt_trans early (by decide))).symm.trans computed
 
 end
 
