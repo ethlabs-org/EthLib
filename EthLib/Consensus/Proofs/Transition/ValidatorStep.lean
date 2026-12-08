@@ -3831,7 +3831,7 @@ private theorem epoch_schedule_step {f : Fork} {s a b : BeaconState preset f}
 
 private theorem preKeyCharge_epochEdge {f : Fork} {a b : BeaconState preset f} {k : EpochStage}
     (edge : EpochStage.Edge config checks k a b) (other : k ≠ .pendingDeposits)
-    (electra : .pectra ≤ f) (indexable : a.RegistryIndexable)
+    (early : f < .pq) (electra : .pectra ≤ f) (indexable : a.RegistryIndexable)
     (activation : preset.MAX_EFFECTIVE_BALANCE ≤ preset.MIN_ACTIVATION_BALANCE)
     (held : UnassignedEligibleBalance a) (targets : AssignedTargets a)
     (finite : a.finalizedCheckpoint.epoch < FAR_FUTURE_EPOCH)
@@ -3848,9 +3848,14 @@ private theorem preKeyCharge_epochEdge {f : Fork} {a b : BeaconState preset f} {
   case pendingConsolidations =>
     simp only [EpochStage.Edge, electra, ↓reduceDIte] at edge
     exact preKeyCharge_consolidations candidate targets edge
+  case reserveRewards =>
+    -- Before PQ the reserve rewards change nothing.
+    simp only [EpochStage.Edge, Nat.not_le_of_lt early, ↓reduceDIte] at edge
+    subst edge
+    exact fun _ => Nat.le_refl _
   all_goals
     obtain ⟨validators, balances, _⟩ :=
-      edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
+      edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
     exact fun i => Nat.le_of_eq
       (preKeyCharge_same candidate (congrArg (·.data) validators) balances i)
 
@@ -3944,7 +3949,7 @@ private theorem CapStep.epochEdge {f : Fork} {a b : BeaconState preset f} {k : E
         b.pendingPartialWithdrawals = a.pendingPartialWithdrawals by
       have step : CapStepR config a b :=
         CapStepR.data (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun⟩))
-        (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.2 fields.1
+        edge.slot_eq fields.1
         (fun fwd _ held => held.transfer (.of_data (congrArg (·.data)
           (edge.validators_eq ⟨nofun, nofun, nofun⟩))) fwd
           (fun _ _ member => (edge.samePendingQueue nofun) ▸ member))
@@ -4047,7 +4052,7 @@ private theorem CapStep.epoch_of {f : Fork} {s t : BeaconState preset f}
       · by_cases justification : k = .justification
         · subst k
           obtain ⟨validators, balances, _⟩ :=
-            edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
+            edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
           simpa only [BalancesMatch, validators, balances] using (id : BalancesMatch a → _)
         · exact (EpochStage.Edge.frame edge justification).balancesMatch
       · intro early activation aligned caps matched targets held
@@ -4066,9 +4071,15 @@ private theorem CapStep.epoch_of {f : Fork} {s t : BeaconState preset f}
             | exact (CapStep.pending edge).2.1 matched held
             | exact held.consolidations targets edge
           · cases edge; exact held
+        case reserveRewards =>
+          -- Before PQ the reserve rewards change nothing.
+          simp only [EpochStage.Edge, Nat.not_le_of_lt (Nat.lt_trans early (by decide)),
+            ↓reduceDIte] at edge
+          subst edge
+          exact held
         all_goals
           obtain ⟨validators, balances, _⟩ :=
-            edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
+            edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
           exact held.transfer (congrArg (·.data) validators)
             (fun _ _ b _ _ read low => ⟨b, by rw [balances]; exact read, low⟩)
   have whole := (processEpoch_trace ok).induction_on
@@ -4162,9 +4173,15 @@ private theorem CapStepR.epoch {f : Fork} {s t : BeaconState preset f}
             · exact input.consolidations (previous.targetsAt early True targets) edge
             · subst b
               exact input
+          case reserveRewards =>
+            -- Before PQ the reserve rewards change nothing.
+            simp only [EpochStage.Edge, Nat.not_le_of_lt (Nat.lt_trans early (by decide)),
+              ↓reduceDIte] at edge
+            subst edge
+            exact input
           all_goals
             obtain ⟨validators, balances, _⟩ :=
-              edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
+              edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
             exact input.reframe (by simp only [getCurrentEpoch, slotStep, Nat.le_refl])
               (by simp only [getCurrentEpoch, slotStep, Nat.le_refl])
               (congrArg (·.data) validators) (congrArg (·.data) balances)
@@ -4180,8 +4197,8 @@ private theorem CapStepR.epoch {f : Fork} {s t : BeaconState preset f}
         · have input : ScheduledFree a ((getCurrentEpoch s).toNat + 1) := by
             simpa only [List.mem_cons, eq_comm, effective, before, false_or, or_false,
               ↓reduceIte] using reserve
-          have late : k ≠ .rewards ∧ k ≠ .registry ∧ k ≠ .slashings ∧
-              k ≠ .pendingDeposits ∧ k ≠ .pendingConsolidations := by
+          have late : k ≠ .rewards ∧ k ≠ .reserveRewards ∧ k ≠ .registry ∧
+              k ≠ .slashings ∧ k ≠ .pendingDeposits ∧ k ≠ .pendingConsolidations := by
             simp only [EpochStage.epochStages, EpochStage.prefixStages,
               EpochStage.middleStages, EpochStage.tailStages, List.cons_append,
               List.nil_append, List.suffix_cons_iff, List.suffix_nil, List.cons.injEq,
@@ -4191,7 +4208,7 @@ private theorem CapStepR.epoch {f : Fork} {s t : BeaconState preset f}
             all_goals simp_all
           obtain ⟨validators, balances, _⟩ :=
             edge.records ⟨late.1, late.2.1, late.2.2.1, late.2.2.2.1,
-              late.2.2.2.2, effective⟩
+              late.2.2.2.2.1, late.2.2.2.2.2, effective⟩
           have output := input.reframe (Nat.le_refl _)
             (by simp only [getCurrentEpoch, slotStep, Nat.le_refl])
             (congrArg (·.data) validators) (congrArg (·.data) balances)
@@ -5077,7 +5094,7 @@ private theorem preKeyCharge_epoch {f : Fork} {s t : BeaconState preset f}
       ?_, scheduleStep.2 valid checkpoint, ?_⟩
     · by_cases justification : k = .justification
       · subst k
-        obtain ⟨validators, _, _⟩ := edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
+        obtain ⟨validators, _, _⟩ := edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
         simpa only [ExitsOrdered, validators] using exits
       · exact (EpochStage.Edge.frame edge justification).exitsOrdered exits
     · by_cases pending : k = .pendingDeposits
@@ -5097,7 +5114,8 @@ private theorem preKeyCharge_epoch {f : Fork} {s t : BeaconState preset f}
         omega
       · have indexable : a.RegistryIndexable :=
           BeaconState.RegistryWithinLimit.indexable (a.validators.bound early)
-        have keywise := preKeyCharge_epochEdge edge pending electra indexable activation
+        have keywise := preKeyCharge_epochEdge edge pending (Nat.lt_trans early (by decide))
+          electra indexable activation
           (funded early activation aligned.1 minimum valid.balancesMatch targets held)
           (previous.targets early targets) (UInt64.lt_of_le_of_lt checkpoint finite)
           candidate
