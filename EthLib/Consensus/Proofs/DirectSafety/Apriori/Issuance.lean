@@ -313,7 +313,7 @@ A key that is not eligible, or whose eligibility cannot be decided, counts nothi
 def eligibleWeight (state : BeaconState preset fork) (j : Nat) : Nat :=
   match state.validators.data[j]? with
   | some validator =>
-    match isEligibleValidator (getPreviousEpoch state) validator with
+    match isEligibleValidator fork (getPreviousEpoch state) validator with
     | .ok true => validator.effectiveBalance.toNat
     | _ => 0
   | none => 0
@@ -434,9 +434,9 @@ theorem replayRewards_passes (altair : .altair ≤ fork)
     (later : getCurrentEpoch state ≠ GENESIS_EPOCH) {post : BalanceReplay preset fork}
     (replayed : replayRewards (config := config) (state, []) = .ok post) :
     ∃ source target head inactivity first second third,
-      getFlagIndexDeltas state altair ⟨0, by decide⟩ = .ok source ∧
-      getFlagIndexDeltas state altair ⟨1, by decide⟩ = .ok target ∧
-      getFlagIndexDeltas state altair ⟨2, by decide⟩ = .ok head ∧
+      getFlagIndexDeltas config state altair ⟨0, by decide⟩ = .ok source ∧
+      getFlagIndexDeltas config state altair ⟨1, by decide⟩ = .ok target ∧
+      getFlagIndexDeltas config state altair ⟨2, by decide⟩ = .ok head ∧
       getInactivityPenaltyDeltas config state = .ok inactivity ∧
       replayDeltas .penalties source (state, []) = .ok first ∧
       replayDeltas .penalties target first = .ok second ∧
@@ -472,9 +472,9 @@ theorem replayRewards_credit_sum (altair : .altair ≤ fork)
     (replayed : replayRewards (config := config) (state, []) = .ok (after, events)) :
     (getCurrentEpoch state = GENESIS_EPOCH ∧ (events.map (·.creditLimit)).sum = 0) ∨
       ∃ source target head : Array Gwei × Array Gwei,
-        getFlagIndexDeltas state altair ⟨0, by decide⟩ = .ok source ∧
-        getFlagIndexDeltas state altair ⟨1, by decide⟩ = .ok target ∧
-        getFlagIndexDeltas state altair ⟨2, by decide⟩ = .ok head ∧
+        getFlagIndexDeltas config state altair ⟨0, by decide⟩ = .ok source ∧
+        getFlagIndexDeltas config state altair ⟨1, by decide⟩ = .ok target ∧
+        getFlagIndexDeltas config state altair ⟨2, by decide⟩ = .ok head ∧
         (events.map (·.creditLimit)).sum =
           ((List.range state.validators.data.size).map fun i => (source.1.getD i 0).toNat).sum +
           ((List.range state.validators.data.size).map fun i => (target.1.getD i 0).toNat).sum +
@@ -522,13 +522,13 @@ theorem replayRewards_credits_le (altair : .altair ≤ fork)
     exact Nat.zero_le _
   -- Each flag pays at most its weight times the square of its increments.
   have flag {index : Fin PARTICIPATION_FLAG_WEIGHTS.length} {deltas : Array Gwei × Array Gwei}
-      (computed : getFlagIndexDeltas state altair index = .ok deltas) :
+      (computed : getFlagIndexDeltas config state altair index = .ok deltas) :
       ((List.range state.validators.data.size).map fun i => (deltas.1.getD i 0).toNat).sum *
           (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * 64) ≤
         PARTICIPATION_FLAG_WEIGHTS[index].toNat * perIncrement.toNat *
           (P / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) ^ 2 := by
     obtain ⟨rewards, penalties⟩ := deltas
-    obtain ⟨flagged, balance, total', flaggedOk, weighed, totalOk, -⟩ :=
+    obtain ⟨flagged, balance, total', -, flaggedOk, weighed, totalOk, -, -⟩ :=
       getFlagIndexDeltas_getD indexable computed
     obtain rfl : total' = total := Except.ok.inj (totalOk.symm.trans active)
     have bound := getFlagIndexDeltas_rewards_le indexable computed flaggedOk weighed active per
@@ -557,10 +557,10 @@ private theorem replayRewards_penalty_entries (altair : .altair ≤ fork)
     (replayed : replayRewards (config := config) (state, []) = .ok rewarded) :
     (∀ j, (rewarded.2.map (penaltyDebit j)).sum = 0) ∨
       ∃ (total : Gwei) (source target head inactivity : Array Gwei × Array Gwei),
-        getTotalActiveBalance state = .ok total ∧
-        getFlagIndexDeltas state altair ⟨0, by decide⟩ = .ok source ∧
-        getFlagIndexDeltas state altair ⟨1, by decide⟩ = .ok target ∧
-        getFlagIndexDeltas state altair ⟨2, by decide⟩ = .ok head ∧
+        getBaseRewardTotal config state = .ok total ∧
+        getFlagIndexDeltas config state altair ⟨0, by decide⟩ = .ok source ∧
+        getFlagIndexDeltas config state altair ⟨1, by decide⟩ = .ok target ∧
+        getFlagIndexDeltas config state altair ⟨2, by decide⟩ = .ok head ∧
         getInactivityPenaltyDeltas config state = .ok inactivity ∧
         ∀ j, (rewarded.2.map (penaltyDebit j)).sum ≤
           (source.2.getD j 0).toNat + (target.2.getD j 0).toNat +
@@ -572,10 +572,11 @@ private theorem replayRewards_penalty_entries (altair : .altair ≤ fork)
     exact .inl (by intro j; rfl)
   obtain ⟨source, target, head, inactivity, first, second, third, sourceOk, targetOk, headOk,
     inactivityOk, firstOk, secondOk, thirdOk, last⟩ := replayRewards_passes altair genesis replayed
-  obtain ⟨total, totalOk⟩ : ∃ total, getTotalActiveBalance state = .ok total := by
+  -- The flag pass reads the total that the base reward reads.
+  obtain ⟨total, totalOk⟩ : ∃ total, getBaseRewardTotal config state = .ok total := by
     have read := sourceOk
     simp only [getFlagIndexDeltas, bind_ok_iff] at read
-    obtain ⟨_, _, _, _, total, totalOk, _⟩ := read
+    obtain ⟨_, _, _, _, _, _, total, totalOk, _⟩ := read
     exact ⟨total, liftAccessor_ok.mp totalOk⟩
   refine .inr ⟨total, source, target, head, inactivity, totalOk, sourceOk, targetOk, headOk,
     inactivityOk, ?_⟩
@@ -592,7 +593,7 @@ theorem replayRewards_penalty_scalar_cases (altair : .altair ≤ fork)
     (indexable : state.RegistryIndexable) {post : BalanceReplay preset fork}
     (replayed : replayRewards (config := config) (state, []) = .ok post)
     (S : Finset Nat) (inside : ∀ j ∈ S, j < state.validators.data.size) :
-    (∃ total perIncrement, getTotalActiveBalance state = .ok total ∧
+    (∃ total perIncrement, getBaseRewardTotal config state = .ok total ∧
       getBaseRewardPerIncrement preset total = .ok perIncrement) ∨
       (∑ j ∈ S, (post.2.map (penaltyDebit j)).sum) = 0 := by
   rcases replayRewards_penalty_entries altair replayed with quiet |
@@ -616,7 +617,8 @@ theorem replayRewards_penalty_scalar_cases (altair : .altair ≤ fork)
 
 `E` is the eligible effective stake of `S` at the input of the pass.
 
-`T` is the total active balance there.
+`T` is the total that the base reward reads there: the active balance, and from PQ also the
+reserve balance.
 
 ```text
 debits of S <= (W_source + W_target) * BASE_REWARD_FACTOR * E / (WEIGHT_DENOMINATOR * isqrt T)
@@ -627,7 +629,7 @@ theorem passPenalties_le (altair : .altair ≤ fork) (indexable : state.Registry
     {rewarded : BalanceReplay preset fork}
     -- The pass is replayed from `state`, after the update of the inactivity scores.
     (replayed : replayRewards (config := config) (state, []) = .ok rewarded)
-    (active : getTotalActiveBalance state = .ok total) (S : Finset Nat)
+    (active : getBaseRewardTotal config state = .ok total) (S : Finset Nat)
     (inside : ∀ j ∈ S, j < state.validators.data.size) {maxScore : Nat}
     -- Each score of `S` must be at most `maxScore`.
     (capped : ∀ j ∈ S, ∀ score : UInt64,
@@ -671,10 +673,18 @@ theorem passPenalties_le (altair : .altair ≤ fork) (indexable : state.Registry
   generalize hfactor : preset.BASE_REWARD_FACTOR.toNat = factor
   generalize hroot : total.toNat.sqrt = root
   let weight := eligibleWeight state
+  -- A key eligible at its position is active or slashed, so `isEligibleValidator` passes it.
   have heligible : ∀ j (inside : j < state.validators.data.size),
-      isEligibleValidator (getPreviousEpoch state) state.validators.data[j] = .ok true →
+      eligibleAtPosition state state.validators.data[j] j = true →
         weight j = state.validators.data[j].effectiveBalance.toNat := fun j inside eligible => by
-    simp only [weight, eligibleWeight, Array.getElem?_eq_getElem inside, eligible]
+    have passes : isEligibleValidator fork (getPreviousEpoch state) state.validators.data[j] =
+        .ok true := by
+      rw [isEligibleValidator_getPreviousEpoch]
+      rcases eligibleAtPosition_active_or_slashed (Array.getElem?_eq_getElem inside) eligible with
+        active | ⟨slashed, late⟩
+      · simp [isActiveValidatorAtFork, active]
+      · simp [slashed, late]
+    simp only [weight, eligibleWeight, Array.getElem?_eq_getElem inside, passes]
   -- Each key's debits are at most the bound of its own weight.
   have point : ∀ j ∈ S, (rewarded.2.map (penaltyDebit j)).sum ≤
       weight j / increment * (increment * factor / root) * weights / denominator +
