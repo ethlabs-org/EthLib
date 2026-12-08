@@ -8,8 +8,8 @@ import EthLib.Consensus.Proofs.Transition.ConsolidationMono
 /-!
 # Proofs: well-formed attester records over a slot
 
-From PQ a slot keeps the attester records well formed, with no ceiling, once the end of the
-consolidation queue after it is below `FAR_FUTURE_EPOCH`. Each booking of a seat lands no later
+From PQ a slot keeps the attester records well formed once the end of the consolidation queue
+after it is below `FAR_FUTURE_EPOCH`. Each booking of a seat lands no later
 than that end, so it is below `FAR_FUTURE_EPOCH` too.
 
 At an epoch boundary the prune moves the counting invariant to the current epoch, and the rest of
@@ -1279,8 +1279,9 @@ theorem RecordsCountedAt.of_same {config : Config} {c : Nat} {pq : .pq ≤ fork}
   · rw [validators]; exact holds.activated r (same ▸ member)
   · rw [same, earliest, exits]; exact holds.counted
 
-/-- From PQ, a slot keeps the attester records well formed, with no ceiling, once the end of the
-consolidation queue after it is below `FAR_FUTURE_EPOCH`. -/
+/-- From PQ, a slot keeps the attester records well formed once the end of the consolidation
+queue after it is below `FAR_FUTURE_EPOCH`: the count is kept only while the last booking is not
+`FAR_FUTURE_EPOCH`. -/
 theorem RecordsWellFormed.of_advanceSlot {config : Config} {checks : SignatureChecks}
     {s t : BeaconState preset fork} {pq : .pq ≤ fork} (wf : RecordsWellFormed config s pq)
     (indexable : s.RegistryIndexable)
