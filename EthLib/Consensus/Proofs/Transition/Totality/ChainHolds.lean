@@ -1280,7 +1280,7 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
   have supplyBefore := charge.supply
   have potentialBefore := charge.potential
   -- The upgrades keep who left the active set: before PQ they keep activity, and the upgrade to
-  -- PQ reads eligible Heze registrations.
+  -- PQ preserves every departure before its epoch.
   have departed := processUpgrades_departedSince computed startEpoch
   have fresh : FreshCharge start step budget startEpoch blocks after.state whistled raised := by
     refine ⟨charge.quotient, slashedEq.trans_le charge.slashed, ?_, ?_⟩ <;>
