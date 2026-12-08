@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.EpochRewards
 public import EthLib.Consensus.Proofs.Transition.EpochDecomposition
 public import EthLib.Consensus.Proofs.Transition.Totality.Reserve
 public import EthLib.Consensus.Proofs.Transition.Totality.Rewards
+import EthLib.Base.Proofs.Nat
 import EthLib.Consensus.Proofs.Transition.Invariants
 
 /-!
@@ -477,6 +478,327 @@ theorem reserveRewards_balanceSum_le_of_head {config : Config} {checks : Signatu
     exact signed altair flagIndex indices balance listed summed
   · subst edge
     exact ⟨rfl, rfl, Nat.le_add_right _ _⟩
+
+/-! ## The reserve that leaves the curve
+
+The reserve rewards pay the reserve of the previous epoch at the rate of the curve, which reads the
+active set and the reserve of the current epoch.
+
+A validator of the previous reserve is still on the curve when it is active or in the reserve now.
+
+The rest leaves the reserve at the current epoch without joining the active set: its exit epoch is
+the current epoch. A validator is in the reserve only before its exit epoch, so it leaves once for
+each exit epoch it reaches. -/
+
+/-- The effective balances of the validators in the reserve at the previous epoch that are neither
+in the reserve nor active at the current epoch: the reserve that leaves the curve. -/
+def reserveDepartingSum (pqForkEpoch : Epoch) (state : BeaconState preset fork) : Nat :=
+  ((state.validators.data.toList.filter fun validator =>
+    isReserveValidator pqForkEpoch validator (getPreviousEpoch state) &&
+      !isReserveValidator pqForkEpoch validator (getCurrentEpoch state) &&
+      !isActiveValidatorAtFork fork validator (getCurrentEpoch state)).map
+    (·.effectiveBalance.toNat)).sum
+
+/-- A filter whose members pass one of three others sums to at most their three sums. -/
+private theorem sum_filter_le_three {α : Type} (f : α → Nat) (p q r t : α → Bool)
+    (cover : ∀ a, p a = true → q a = true ∨ r a = true ∨ t a = true) :
+    ∀ l : List α, ((l.filter p).map f).sum ≤
+      ((l.filter q).map f).sum + ((l.filter r).map f).sum + ((l.filter t).map f).sum
+  | [] => by simp
+  | a :: rest => by
+    have ih := sum_filter_le_three f p q r t cover rest
+    by_cases first : p a = true
+    · rcases cover a first with hit | hit | hit <;>
+        by_cases q a = true <;> by_cases r a = true <;> by_cases t a = true <;>
+        simp_all <;> omega
+    · simp only [List.filter_cons, first, Bool.false_eq_true, ↓reduceIte]
+      by_cases q a = true <;> by_cases r a = true <;> by_cases t a = true <;>
+        simp_all <;> omega
+
+/-- The reserve of the previous epoch is at most the active set and the reserve of the current
+epoch, plus the reserve that leaves the curve. -/
+theorem reserveEffectiveSum_previous_le (pqForkEpoch : Epoch) :
+    reserveEffectiveSum pqForkEpoch state (getPreviousEpoch state) ≤
+      activeEffectiveSum state (getCurrentEpoch state) +
+        reserveEffectiveSum pqForkEpoch state (getCurrentEpoch state) +
+        reserveDepartingSum pqForkEpoch state := by
+  unfold reserveEffectiveSum activeEffectiveSum reserveDepartingSum
+  refine sum_filter_le_three _ _ _ _ _ (fun validator held => ?_) _
+  by_cases active : isActiveValidatorAtFork fork validator (getCurrentEpoch state) = true
+  · exact .inl active
+  by_cases reserve : isReserveValidator pqForkEpoch validator (getCurrentEpoch state) = true
+  · exact .inr (.inl reserve)
+  · right; right
+    simp_all
+
+/-- From PQ, the curve is at least the active set and the reserve of the current epoch. -/
+theorem le_getBaseRewardTotal_sums {config : Config} (pq : .pq ≤ fork)
+    (within : state.RegistryWithinLimit) (summed : effectiveBalanceSum state < 2 ^ 64)
+    {curve : Gwei} (curved : getBaseRewardTotal config state = .ok curve) :
+    activeEffectiveSum state (getCurrentEpoch state) +
+      reserveEffectiveSum config.PQ_FORK_EPOCH state (getCurrentEpoch state) ≤ curve.toNat := by
+  obtain ⟨active, activeOk, -, -⟩ := getTotalActiveBalance_exists_ok within summed
+  have activeValue := getTotalActiveBalance_toNat_of_within within activeOk
+  obtain ⟨reserve, reserveOk, reserveValue⟩ :=
+    getTotalReserveBalance_eq within config.PQ_FORK_EPOCH summed
+  unfold getBaseRewardTotal at curved
+  simp only [activeOk, pq, ↓reduceIte, reserveOk, bind, Except.bind, liftArith,
+    Except.mapError] at curved
+  split at curved
+  · cases curved
+  · rename_i sum summedOk
+    cases curved
+    obtain ⟨-, value⟩ := addChecked_ok_iff.mp summedOk
+    rw [value, activeValue, reserveValue]
+    omega
+
+/-- The reserve issuance grows with the reserve it pays. -/
+theorem reserveIssuance_mono {low high rate : Nat} (le : low ≤ high) :
+    preset.reserveIssuance low rate ≤ preset.reserveIssuance high rate := by
+  unfold Preset.reserveIssuance
+  exact Nat.div_le_div_right (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _
+    (Nat.div_le_div_right le)))
+
+/-- The reserve issuance of a state pays at most the curve and the reserve that leaves it.
+
+In a steady state no reserve leaves the curve, and the reserve rewards pay at most the curve at its
+own rate. An exit wave adds the stake that leaves, once, at the rate of the curve that remains. -/
+theorem reserveIssuanceAt_le_departing {config : Config} (within : state.RegistryWithinLimit)
+    (summed : effectiveBalanceSum state < 2 ^ 64) {curve rate : Gwei}
+    (curved : getBaseRewardTotal config state = .ok curve)
+    (per : getBaseRewardPerIncrement preset curve = .ok rate) :
+    preset.reserveIssuanceAt config state ≤ preset.reserveIssuance
+      (curve.toNat + reserveDepartingSum config.PQ_FORK_EPOCH state) rate.toNat := by
+  by_cases before : fork < .pq
+  · rw [reserveIssuanceAt_of_lt_pq before]
+    exact Nat.zero_le _
+  have pq : .pq ≤ fork := Nat.le_of_not_lt before
+  rw [reserveIssuanceAt_eq pq curved per]
+  refine reserveIssuance_mono ?_
+  have split := reserveEffectiveSum_previous_le (state := state) config.PQ_FORK_EPOCH
+  have curveLe := le_getBaseRewardTotal_sums pq within summed curved
+  omega
+
+/-- From PQ, a validator that leaves the curve at an epoch leaves at its exit epoch.
+
+It is in the reserve at the epoch before, and neither in the reserve nor active at the epoch. -/
+theorem exitEpoch_eq_of_departing (pq : .pq ≤ fork) {pqForkEpoch previous current : Epoch}
+    {validator : Validator} (next : previous.toNat + 1 = current.toNat)
+    (before : isReserveValidator pqForkEpoch validator previous = true)
+    (left : isReserveValidator pqForkEpoch validator current = false)
+    (inactive : isActiveValidatorAtFork fork validator current = false) :
+    validator.exitEpoch = current := by
+  apply UInt64.toNat_inj.mp
+  simp only [isActiveValidatorAtFork, pq, ↓reduceIte, isActiveValidator, Bool.and_eq_false_iff,
+    Bool.not_eq_false', Bool.and_eq_true, decide_eq_true_eq, decide_eq_false_iff_not] at inactive
+  unfold isReserveValidator hasSeatValidator at before left
+  simp only [UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le] at *
+  have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  have bounded := validator.activationEpoch.toNat_lt
+  have farIff : validator.activationEpoch = FAR_FUTURE_EPOCH ↔
+      validator.activationEpoch.toNat = 2 ^ 64 - 1 := by
+    rw [← far]
+    exact ⟨congrArg _, UInt64.toNat_inj.mp⟩
+  split at before <;> split at left <;> simp_all [bne_iff_ne] <;>
+    (try have same := congrArg UInt64.toNat before.2.2.2) <;> omega
+
+/-- The reserve issuance of a sum is at most the issuances of its parts, plus one rate and two for
+the rounding. -/
+theorem reserveIssuance_add_le (low high rate : Nat) :
+    preset.reserveIssuance (low + high) rate ≤
+      preset.reserveIssuance low rate + preset.reserveIssuance high rate + rate + 2 := by
+  unfold Preset.reserveIssuance
+  have split : (low + high) / preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤
+      low / preset.EFFECTIVE_BALANCE_INCREMENT.toNat +
+        high / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1 := by
+    rcases Nat.eq_zero_or_pos preset.EFFECTIVE_BALANCE_INCREMENT.toNat with zero | positive
+    · simp [zero]
+    · have := Nat.add_div (a := low) (b := high) positive
+      split at this <;> omega
+  generalize low / preset.EFFECTIVE_BALANCE_INCREMENT.toNat = x at split ⊢
+  generalize high / preset.EFFECTIVE_BALANCE_INCREMENT.toNat = y at split ⊢
+  generalize (low + high) / preset.EFFECTIVE_BALANCE_INCREMENT.toNat = z at split ⊢
+  have scaled : z * rate * 54 ≤ x * rate * 54 + y * rate * 54 + rate * 54 := by
+    have := Nat.mul_le_mul_right (rate * 54) split
+    simp only [Nat.add_mul, Nat.one_mul, Nat.mul_assoc] at this ⊢
+    omega
+  omega
+
+/-- The reserve issuance of the curve at its own rate is at most the issuance bound of the curve:
+the base reward factor times two more than its root, times 54/64. -/
+theorem reserveIssuance_curve_le {curve rate : Gwei}
+    (per : getBaseRewardPerIncrement preset curve = .ok rate) :
+    preset.reserveIssuance curve.toNat rate.toNat ≤
+      preset.BASE_REWARD_FACTOR.toNat * (Nat.sqrt curve.toNat + 2) * 54 / 64 := by
+  have rateValue := toNat_getBaseRewardPerIncrement per
+  unfold Preset.reserveIssuance
+  refine Nat.div_le_div_right (Nat.mul_le_mul_right _ ?_)
+  rw [rateValue]
+  rcases Nat.eq_zero_or_pos curve.toNat with zero | positive
+  · simp [zero]
+  have rootPositive : 0 < Nat.sqrt curve.toNat := Nat.sqrt_pos.mpr positive
+  -- The curve is below the square of its root plus one.
+  have below : curve.toNat ≤ Nat.sqrt curve.toNat * (Nat.sqrt curve.toNat + 2) := by
+    have := Nat.lt_succ_sqrt curve.toNat
+    rw [Nat.succ_eq_add_one, Nat.add_mul, Nat.mul_add, Nat.mul_add] at this
+    rw [Nat.mul_add]
+    omega
+  calc curve.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
+        (preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat /
+          Nat.sqrt curve.toNat)
+      ≤ curve.toNat * preset.BASE_REWARD_FACTOR.toNat / Nat.sqrt curve.toNat :=
+        Base.div_mul_div_le_mul_div _ _ _ _
+    _ ≤ Nat.sqrt curve.toNat * ((Nat.sqrt curve.toNat + 2) * preset.BASE_REWARD_FACTOR.toNat) /
+          Nat.sqrt curve.toNat := by
+        refine Nat.div_le_div_right ?_
+        rw [← Nat.mul_assoc]
+        exact Nat.mul_le_mul_right _ below
+    _ = preset.BASE_REWARD_FACTOR.toNat * (Nat.sqrt curve.toNat + 2) := by
+        rw [Nat.mul_div_cancel_left _ rootPositive, Nat.mul_comm]
+
+/-- The reserve issuance of a state splits into the issuance bound of its curve, the reserve that
+leaves the curve at the curve's rate, and the rounding of one rate and two.
+
+Before PQ it is zero. -/
+theorem reserveIssuanceAt_le_split {config : Config} (within : state.RegistryWithinLimit)
+    (summed : effectiveBalanceSum state < 2 ^ 64) {curve rate : Gwei}
+    (curved : getBaseRewardTotal config state = .ok curve)
+    (per : getBaseRewardPerIncrement preset curve = .ok rate) :
+    preset.reserveIssuanceAt config state ≤
+      preset.BASE_REWARD_FACTOR.toNat * (Nat.sqrt curve.toNat + 2) * 54 / 64 +
+        preset.reserveIssuance (reserveDepartingSum config.PQ_FORK_EPOCH state) rate.toNat +
+        rate.toNat + 2 := by
+  have bound := reserveIssuanceAt_le_departing within summed curved per
+  have split := reserveIssuance_add_le (preset := preset) curve.toNat
+    (reserveDepartingSum config.PQ_FORK_EPOCH state) rate.toNat
+  have onCurve := reserveIssuance_curve_le per
+  omega
+
+/-! ## The stake-based wave charge
+
+A run charges the reserve that leaves the curve by its stake, into a ghost accumulator, as it
+charges the whistleblower rewards. Each epoch adds the departing stake at the largest rate of the
+curve, the rate at a curve of one increment. -/
+
+/-- The largest base reward per increment: the rate at a curve of one increment. -/
+def Preset.rateCeiling (preset : Preset) : Nat :=
+  preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat /
+    preset.EFFECTIVE_BALANCE_INCREMENT.toNat.sqrt
+
+/-- What one epoch adds to the ghost: the departing stake at the largest rate. -/
+def Preset.reserveWave (preset : Preset) (config : Config) (state : BeaconState preset fork) :
+    Nat :=
+  preset.reserveIssuance (reserveDepartingSum config.PQ_FORK_EPOCH state) preset.rateCeiling
+
+/-- The reserve issuance grows with the rate. -/
+theorem reserveIssuance_mono_rate {reserve low high : Nat} (le : low ≤ high) :
+    preset.reserveIssuance reserve low ≤ preset.reserveIssuance reserve high := by
+  unfold Preset.reserveIssuance
+  exact Nat.div_le_div_right (Nat.mul_le_mul_right _ (Nat.mul_le_mul_left _ le))
+
+/-- From the epoch split, the reserve issuance of a state is at most the steady bound of its curve,
+the wave it adds to the ghost, and the rounding at the largest rate.
+
+The curve must have a rate; its success follows from `perIncrement`. -/
+theorem reserveIssuanceAt_le_wave {config : Config} (within : state.RegistryWithinLimit)
+    (summed : effectiveBalanceSum state < 2 ^ 64)
+    (positive : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
+    (perIncrement :
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
+    {curve : Gwei} (curved : getBaseRewardTotal config state = .ok curve)
+    (low : preset.EFFECTIVE_BALANCE_INCREMENT ≤ curve) :
+    preset.reserveIssuanceAt config state ≤
+      preset.BASE_REWARD_FACTOR.toNat * (Nat.sqrt curve.toNat + 2) * 54 / 64 +
+        preset.reserveWave config state + preset.rateCeiling + 2 := by
+  obtain ⟨rate, per, rateLe⟩ := getBaseRewardPerIncrement_le positive perIncrement low
+  have split := reserveIssuanceAt_le_split within summed curved per
+  have wave := reserveIssuance_mono_rate (preset := preset)
+    (reserve := reserveDepartingSum config.PQ_FORK_EPOCH state) rateLe
+  unfold Preset.reserveWave Preset.rateCeiling
+  omega
+
+/-! ## The ghost total telescopes against the stake that has not exited
+
+The stake that has not exited by an epoch falls by at least the departing stake when the epoch
+arrives, since a departing validator exits at that epoch. So over a run the departing stake is at
+most the starting stake that has not exited, plus every rise of that stake between epochs: the
+top-ups, deposits and effective balance rises of validators that have not exited. -/
+
+/-- The effective balances of the validators whose exit epoch is after an epoch. -/
+def unexitedStake (state : BeaconState preset fork) (epoch : Nat) : Nat :=
+  ((state.validators.data.toList.filter fun validator => epoch < validator.exitEpoch.toNat).map
+    (·.effectiveBalance.toNat)).sum
+
+/-- A filter that implies a second and excludes a third, with the third inside the second, sums to
+at most the second less the third. -/
+private theorem sum_filter_add_le {α : Type} (f : α → Nat) (p q r : α → Bool)
+    (inside : ∀ a, p a = true → q a = true ∧ r a = false) (sub : ∀ a, r a = true → q a = true) :
+    ∀ l : List α, ((l.filter p).map f).sum + ((l.filter r).map f).sum ≤ ((l.filter q).map f).sum
+  | [] => by simp
+  | a :: rest => by
+    have ih := sum_filter_add_le f p q r inside sub rest
+    by_cases hp : p a = true
+    · obtain ⟨hq, hr⟩ := inside a hp
+      simp [hp, hq, hr]
+      omega
+    · by_cases hr : r a = true
+      · simp [hp, hr, sub a hr]
+        omega
+      · by_cases hq : q a = true
+        · simp_all; omega
+        · simp_all
+
+/-- From PQ, at an epoch after genesis, the departing stake is at most the fall of the stake that has
+not exited, from the epoch before to the epoch. -/
+theorem reserveDepartingSum_add_le (pq : .pq ≤ fork) (pqForkEpoch : Epoch)
+    (next : (getPreviousEpoch state).toNat + 1 = (getCurrentEpoch state).toNat) :
+    reserveDepartingSum pqForkEpoch state + unexitedStake state (getCurrentEpoch state).toNat ≤
+      unexitedStake state (getPreviousEpoch state).toNat := by
+  unfold reserveDepartingSum unexitedStake
+  refine sum_filter_add_le _ _ _ _ (fun validator held => ?_) (fun validator later => ?_) _
+  · simp only [Bool.and_eq_true, Bool.not_eq_true'] at held
+    obtain ⟨⟨before, left⟩, inactive⟩ := held
+    have exit := exitEpoch_eq_of_departing pq next before left inactive
+    simp only [decide_eq_true_eq, decide_eq_false_iff_not, exit]
+    omega
+  · simp only [decide_eq_true_eq] at later ⊢
+    omega
+
+/-- Over a run of epochs, the departing stake telescopes.
+
+`departing k` is at most `before k - after k`, and `before (k + 1)` exceeds `after k` by at most
+`rise k`. Then the departing stake of the first `n` epochs is at most `before 0` plus the rises. -/
+theorem sum_departing_le_telescope (departing before after rise : Nat → Nat)
+    (fall : ∀ k, departing k + after k ≤ before k)
+    (grow : ∀ k, before (k + 1) ≤ after k + rise k) :
+    ∀ n, ((List.range n).map departing).sum + before n ≤
+      before 0 + ((List.range n).map rise).sum := by
+  intro n
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    have := fall n
+    have := grow n
+    simp only [List.range_succ, List.map_append, List.map_cons, List.map_nil, List.sum_append,
+      List.sum_cons, List.sum_nil] at ih ⊢
+    omega
+
+/-- The stake that has not exited is at most the sum of the effective balances. -/
+theorem unexitedStake_le_effectiveBalanceSum (epoch : Nat) :
+    unexitedStake state epoch ≤ effectiveBalanceSum state := by
+  unfold unexitedStake effectiveBalanceSum
+  exact sum_map_filter_le
+
+/-- The stake that has not exited falls as the epoch grows. -/
+theorem unexitedStake_anti {early late : Nat} (le : early ≤ late) :
+    unexitedStake state late ≤ unexitedStake state early := by
+  unfold unexitedStake
+  have := sum_filter_add_le (·.effectiveBalance.toNat)
+    (fun _ => false) (fun validator : Validator => decide (early < validator.exitEpoch.toNat))
+    (fun validator => decide (late < validator.exitEpoch.toNat)) (fun _ held => by cases held)
+    (fun validator later => by simp only [decide_eq_true_eq] at later ⊢; omega)
+    state.validators.data.toList
+  simpa using this
 
 /-! ## Totality -/
 
