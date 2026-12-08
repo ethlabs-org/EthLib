@@ -342,7 +342,7 @@ private theorem RunBounded.of_processBlock {fork : Fork} {engine : ExecutionEngi
     (capLe : balanceSum state + pendingDepositSum state + blockDepositAmount block.body +
       (slashedBalanceSum after - slashedBalanceSum state) /
         (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat +
-      blockRewardCap preset state ≤ budget)
+      blockRewardCap preset config state ≤ budget)
     -- The effective balances after the block are within their caps.
     (shaped : Shaped state) (cappedAfter : EffectiveBalancesCapped after)
     -- The current epoch plus one plus the longest lookahead is at most the exit ceiling.
@@ -511,11 +511,12 @@ private theorem ChainCharge.of_processBlock {fork : Fork} {engine : ExecutionEng
     -- The state has its shape, the caps of the preset are in order, and slashed validators exit.
     (shaped : Shaped state) (caps : CapOrder preset) (exiting : SlashedExitAssigned state)
     (withdrawable : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (charge : ChainCharge start step budget startEpoch blocks state whistled raised)
+    (charge : ChainCharge config start step budget startEpoch blocks state whistled raised)
     -- After the block, flags are set only at active validators, and effective balances capped.
     (flagsAfter : FlagsActive after) (cappedAfter : EffectiveBalancesCapped after)
     (computed : processBlock config checks engine state block = .ok after) :
-    ChainCharge (start.spend (blockSpend block.body)) (step.spend (blockSpend block.body)) budget
+    ChainCharge config (start.spend (blockSpend block.body))
+      (step.spend (blockSpend block.body)) budget
       startEpoch (blocks + 1) after
       (whistled + (slashedBalanceSum after - slashedBalanceSum state) /
         (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat)
@@ -552,16 +553,16 @@ private theorem ChainCharge.of_processBlock {fork : Fork} {engine : ExecutionEng
   have sharesLe := Nat.mul_le_mul_right (departingAt state (getCurrentEpoch state).toNat) shareLe
   rw [Nat.mul_assoc] at sharesLe
   have share := Nat.div_mul_le_self
-    (flagRewardWeight preset (blockPerIncrement preset state) after -
-      flagRewardWeight preset (blockPerIncrement preset state) state) 448
+    (flagRewardWeight preset (blockPerIncrement preset config state) after -
+      flagRewardWeight preset (blockPerIncrement preset config state) state) 448
   have cappedBefore := Nat.min_le_left
-    (flagRewardWeight preset (blockPerIncrement preset state) state)
+    (flagRewardWeight preset (blockPerIncrement preset config state) state)
     (448 * (step.rewards +
       preset.departureReward * departingAt state (getCurrentEpoch state).toNat))
-  have weightCapped : min (flagRewardWeight preset (blockPerIncrement preset state) after)
+  have weightCapped : min (flagRewardWeight preset (blockPerIncrement preset config state) after)
       (448 * (step.rewards +
         preset.departureReward * departingAt state (getCurrentEpoch state).toNat)) =
-      flagRewardWeight preset (blockPerIncrement preset state) after :=
+      flagRewardWeight preset (blockPerIncrement preset config state) after :=
     Nat.min_eq_left (by omega)
   -- A slashing pays at most the rise of the slashed balances over 512.
   have whistle := covers.whistle_le fork (slashedBalanceSum after - slashedBalanceSum state)
@@ -786,7 +787,7 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
   have coversSupply := covers.supply
   have supplyBefore := charge.supply
   have capped := Nat.min_le_right
-    (flagRewardWeight preset (blockPerIncrement preset advanced) advanced)
+    (flagRewardWeight preset (blockPerIncrement preset config advanced) advanced)
     (448 * (step.rewards +
       preset.departureReward * departingAt advanced (getCurrentEpoch advanced).toNat))
   have issuanceLe := Nat.mul_le_mul_right (preset.epochIssuanceBeforeAltair budget) le
@@ -804,7 +805,7 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
         blockSpend, Nat.add_mul, Nat.one_mul] at supplyAfter ⊢
       rw [epochEq, departedAfter, departingAfter] at supplyAfter
       have cappedAfter := Nat.min_le_right
-        (flagRewardWeight preset (blockPerIncrement preset after) after)
+        (flagRewardWeight preset (blockPerIncrement preset config after) after)
         (448 * (step.rewards +
           preset.departureReward * departingAt advanced (getCurrentEpoch advanced).toNat))
       omega)
@@ -994,7 +995,7 @@ private theorem slashingTurn_balanceRoom {start : RunStart} {step : BlockStep}
   have depositsLe := deposits.trans covers.deposits
   have supplyBefore := charge.supply
   have capped := Nat.min_le_right
-    (flagRewardWeight preset (blockPerIncrement preset advanced) advanced)
+    (flagRewardWeight preset (blockPerIncrement preset config advanced) advanced)
     (448 * (step.rewards +
       preset.departureReward * departingAt advanced (getCurrentEpoch advanced).toNat))
   simp only [RunStart.afterBlocks] at supplyBefore

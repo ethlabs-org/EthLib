@@ -446,7 +446,8 @@ So the supply and the potential count that weight, capped.
 The cap is the rewards of one epoch, plus a share for each validator that leaves at the epoch.
 
 Those that left in past epochs count in the bound so far. -/
-structure ChainCharge (start : RunStart) (step : BlockStep) (budget startEpoch blocks : Nat)
+structure ChainCharge (config : Config) (start : RunStart) (step : BlockStep)
+    (budget startEpoch blocks : Nat)
     {fork : Fork} (state : BeaconState preset fork) (whistled raised : Nat) : Prop where
   /-- A whistleblower reward is at most the slashed effective balance over 512. -/
   quotient : 512 * whistled ≤ raised
@@ -461,7 +462,7 @@ structure ChainCharge (start : RunStart) (step : BlockStep) (budget startEpoch b
     448 * ((start.afterBlocks step blocks).supply + ((getCurrentEpoch state).toNat - startEpoch) *
       (step.rewards + preset.epochIssuanceBeforeAltair budget) + whistled +
         preset.departureReward * departedSince state startEpoch) +
-    min (flagRewardWeight preset (blockPerIncrement preset state) state)
+    min (flagRewardWeight preset (blockPerIncrement preset config state) state)
       (448 * (step.rewards +
         preset.departureReward * departingAt state (getCurrentEpoch state).toNat))
   /-- Times 448, the potential without the slashed balances, plus their rise, is within a bound.
@@ -475,7 +476,7 @@ structure ChainCharge (start : RunStart) (step : BlockStep) (budget startEpoch b
       ((getCurrentEpoch state).toNat - startEpoch) *
         (step.rewards + preset.epochIssuanceBeforeAltair budget) + whistled +
           preset.departureReward * departedSince state startEpoch) +
-    min (flagRewardWeight preset (blockPerIncrement preset state) state)
+    min (flagRewardWeight preset (blockPerIncrement preset config state) state)
       (448 * (step.rewards +
         preset.departureReward * departingAt state (getCurrentEpoch state).toNat))
 
@@ -520,7 +521,8 @@ structure ChainHolds (config : Config) (start : RunStart) (step : BlockStep)
   /-- Some whistleblower rewards and some rise of the slashed balances bound the slashings so far.
 
   The supply and the potential stay within the bounds that they raise. -/
-  charged : ∃ whistled raised, ChainCharge start step budget startEpoch blocks state whistled raised
+  charged : ∃ whistled raised,
+    ChainCharge config start step budget startEpoch blocks state whistled raised
   /-- Each slashed validator has an assigned exit. -/
   exiting : SlashedExitAssigned state
   /-- The pending consolidations are ordered, and each names two different validators. -/
@@ -542,7 +544,7 @@ theorem ChainCharge.zero {start : RunStart} {step : BlockStep} {budget startEpoc
         preset.epochIssuanceBeforeAltair budget)
     (slashed : slashedBalanceSum state ≤ start.slashed) (matched : BalancesMatch state)
     (budgeted : effectiveBalanceSum state ≤ budget) :
-    ChainCharge start step budget startEpoch 0 state 0 0 := by
+    ChainCharge config start step budget startEpoch 0 state 0 0 := by
   have shared := sharedPotential_le_supply state (getCurrentEpoch state).toNat matched
   have slack : (if fork < .pectra then budget else 0) ≤ budget := by split <;> omega
   have split := Nat.mul_add ((getCurrentEpoch state).toNat - startEpoch) step.rewards
@@ -560,7 +562,7 @@ The shares of the validators that left the active set, or leave now, must fit th
 theorem ChainCharge.le_top {start : RunStart} {step : BlockStep}
     {budget epochs startEpoch blocks whistled raised : Nat} {fork : Fork}
     {state : BeaconState preset fork}
-    (charge : ChainCharge start step budget startEpoch blocks state whistled raised)
+    (charge : ChainCharge config start step budget startEpoch blocks state whistled raised)
     (within : blocks ≤ preset.chainBlocks epochs)
     (le : (getCurrentEpoch state).toNat - startEpoch ≤ epochs)
     (departed : preset.departureReward *
@@ -572,7 +574,7 @@ theorem ChainCharge.le_top {start : RunStart} {step : BlockStep}
   have quotient := charge.quotient
   -- The capped weight is at most the rewards of one epoch and the shares leaving now, times 448.
   have capped := Nat.min_le_right
-    (flagRewardWeight preset (blockPerIncrement preset state) state)
+    (flagRewardWeight preset (blockPerIncrement preset config state) state)
     (448 * (step.rewards +
       preset.departureReward * departingAt state (getCurrentEpoch state).toNat))
   rw [Nat.mul_add] at departed
@@ -698,7 +700,7 @@ private theorem FreshCharge.charge {start : RunStart} {step : BlockStep}
     {budget startEpoch blocks whistled raised : Nat} {fork : Fork}
     {state : BeaconState preset fork}
     (fresh : FreshCharge start step budget startEpoch blocks state whistled raised) :
-    ChainCharge start step budget startEpoch blocks state whistled raised := by
+    ChainCharge config start step budget startEpoch blocks state whistled raised := by
   have supply := fresh.supply
   have potential := fresh.potential
   exact ⟨fresh.quotient, fresh.slashed, by omega, by omega⟩
@@ -851,7 +853,7 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
     -- Before the epoch, the capped weight is at most the rewards of one epoch.
     obtain ⟨whistled, raised, charge⟩ := cachedHolds.charged
     have capped := Nat.min_le_right
-      (flagRewardWeight preset (blockPerIncrement preset slotRun.cached) slotRun.cached)
+      (flagRewardWeight preset (blockPerIncrement preset config slotRun.cached) slotRun.cached)
       (448 * (step.rewards +
         preset.departureReward * departingAt slotRun.cached (getCurrentEpoch slotRun.cached).toNat))
     -- The validators that leave at the epoch it ends join those that left before.
