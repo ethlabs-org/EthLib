@@ -102,6 +102,14 @@ def processValidatorPreregistrationRequest (state : BeaconState preset fork) (pq
   let expiry ← liftAccessor (liftArith (addChecked (getCurrentEpoch state) preset.PREREGISTRATION_EXPIRY_EPOCHS))
   return { state with validatorPreregistrations := fun _ => ⟨entries.push ⟨request, expiry⟩⟩ }
 
+/-- Expire bindings against the latest payload bid, which can lag behind the beacon state. -/
+def processPreregistrationExpiry (state : BeaconState preset fork) (pq : .pq ≤ fork) :
+    BeaconState preset fork :=
+  let bid := state.latestExecutionPayloadBid (Nat.le_trans (by decide) pq)
+  let epoch := computeEpochAtSlot preset bid.slot
+  { state with validatorPreregistrations := fun _ =>
+      ⟨(state.validatorPreregistrations pq).data.filter (epoch < ·.expiryEpoch)⟩ }
+
 /-- From PQ: request an exit by the registered XMSS key, without changing an unknown key. -/
 def processVoluntaryExitRequest (config : Config) (state : BeaconState preset fork)
     (pq : .pq ≤ fork) (request : VoluntaryExitRequest) : Except TransitionError (BeaconState preset fork) := do

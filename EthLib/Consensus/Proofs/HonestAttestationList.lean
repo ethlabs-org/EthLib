@@ -173,24 +173,21 @@ private theorem processAttestation_raise {budget scoreBound : Nat} {checks : Sig
       reward.toNat ≤ state.validators.data.size * (64 * preset.baseRewardCeiling) / 448 := by
   rw [processAttestation_of_altair altair] at computed
   -- The proposer reward comes last but for the payments.
-  obtain ⟨-, earned, indexed, total, attesters, updated, numerator, proposer, raised, -, indexedOk,
-    validOk, totalOk, attestersOk, folded, -, raisedOk, written⟩ :=
+  obtain ⟨-, earned, -, total, attesters, updated, numerator, proposer, raised, -, -,
+    -, totalOk, attestersOk, folded, -, raisedOk, written⟩ :=
     processAttestationAltair_reads computed
-  obtain ⟨named, namedOk, indices⟩ := getAttestingIndices_of_getIndexedAttestation indexedOk
-  rw [attestersOk, Except.ok.injEq] at namedOk
-  subst namedOk
   -- The attesters are distinct validators of the registry, so there are at most that many.
   have inside : ∀ attester ∈ attesters, attester.toNat < state.validators.data.size :=
-    fun attester member =>
-      isValidIndexedAttestation_lt_size validOk attester (by rw [indices]; simpa using member)
+    fun _ member => lt_size_of_mem_getActiveValidatorIndices
+      (mem_getActiveValidatorIndices_of_getAttestingIndices attestersOk member)
   have counted := Nat.mul_le_mul_right (64 * preset.baseRewardCeiling)
     (length_le_of_toNat_nodup (getAttestingIndices_nodup attestersOk) inside)
-  -- The total active balance is the one that the budget bounds, so each base reward is small.
+  -- The successful base total includes at least the floored active balance.
   obtain ⟨other, otherOk, low, -⟩ := getTotalActiveBalance_exists_ok holds.within
     (Nat.lt_of_le_of_lt holds.effectiveBalanceSum_le (by omega))
-  rw [totalOk, Except.ok.injEq] at otherOk
-  subst otherOk
-  have baseOk := getBaseReward_exists_le altair holds increment scaled fits low
+  have baseLow := UInt64.le_iff_toNat_le.mpr
+    ((UInt64.le_iff_toNat_le.mp low).trans (le_getBaseRewardTotal otherOk totalOk))
+  have baseOk := getBaseReward_exists_le altair holds increment scaled fits baseLow
   obtain ⟨previousSize, currentSize⟩ := participation altair
   have sized : (if (attestation.data.target.epoch == getCurrentEpoch state) = true then
       state.currentEpochParticipation altair

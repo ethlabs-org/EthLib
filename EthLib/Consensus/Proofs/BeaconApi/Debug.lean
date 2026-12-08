@@ -14,7 +14,11 @@ Before Gloas each block has exactly one view, which the API calls full.
 
 When some leaf is viable, the block of the head is one of the leaves that the API gives.
 
-The three counts of the payload committee are those of the block, at most the size of the committee.
+The three counts of the payload committee are those of the block.
+
+Each count is at most the length of the vote list it reads.
+
+The bound by the size of the committee needs vote lists no longer than that size.
 -/
 
 @[expose] public section
@@ -423,26 +427,60 @@ theorem nodeView_ptcCounts {tally : Except ForkChoiceError VoteTally} {node : Fo
   obtain ⟨_, -, _, -, _, -, _, -, rfl⟩ := made
   rfl
 
-/-- Each count is at most the size of the committee, when the votes read have at most that size.
+/-- From Gloas each count is at most the length of the vote list it reads, whatever that length.
+
+A missing list reads as the empty votes of the committee at the fork. -/
+theorem ptcCounts_le_size (gloas : .glamsterdam ≤ fork) (root : Root) :
+    (ptcCounts store root).1.toNat ≤
+        (((store.payloadTimelinessVote gloas)[root]?).getD (emptyPtcVotes preset fork)).size ∧
+      (ptcCounts store root).2.1.toNat ≤
+        (((store.payloadTimelinessVote gloas)[root]?).getD (emptyPtcVotes preset fork)).size ∧
+      (ptcCounts store root).2.2.toNat ≤
+        (((store.payloadDataAvailabilityVote gloas)[root]?).getD
+          (emptyPtcVotes preset fork)).size := by
+  simp only [ptcCounts, gloas, ↓reduceDIte]
+  generalize ((store.payloadTimelinessVote gloas)[root]?).getD _ = timely
+  generalize ((store.payloadDataAvailabilityVote gloas)[root]?).getD _ = available
+  -- A count never exceeds the length of its list, and the conversion to 64 bits only lowers it.
+  have voted := List.countP_le_length (p := (·.isSome)) (l := timely.toList)
+  have yes := List.countP_le_length (p := (· == some true)) (l := timely.toList)
+  have availableYes := List.countP_le_length (p := (· == some true)) (l := available.toList)
+  simp only [Array.length_toList] at voted yes availableYes
+  exact ⟨Nat.le_trans UInt64.toNat_ofNat_le voted, Nat.le_trans UInt64.toNat_ofNat_le yes,
+    Nat.le_trans UInt64.toNat_ofNat_le availableYes⟩
+
+/-- Each count is at most the size of the committee at the fork.
 
 The votes for on time are among the recorded votes. -/
 theorem ptcCounts_le (root : Root)
-    -- Each vote of the store keeps the length of its block's committee.
+    -- The store holds no vote list for the block longer than the committee at its fork.
+    --
+    -- The handlers allocate that length, but the store type does not bound it.
     (sized : ∀ gloas : .glamsterdam ≤ fork,
-      (((store.payloadTimelinessVote gloas)[root]?).getD (emptyPtcVotes preset fork)).size ≤
-          preset.PTC_SIZE.toNat ∧
-        (((store.payloadDataAvailabilityVote gloas)[root]?).getD
-          (emptyPtcVotes preset fork)).size ≤ preset.PTC_SIZE.toNat) :
-    (ptcCounts store root).1.toNat ≤ preset.PTC_SIZE.toNat ∧
+      (∀ votes ∈ (store.payloadTimelinessVote gloas)[root]?,
+        votes.size ≤ (ptcSize preset fork).toNat) ∧
+      ∀ votes ∈ (store.payloadDataAvailabilityVote gloas)[root]?,
+        votes.size ≤ (ptcSize preset fork).toNat) :
+    (ptcCounts store root).1.toNat ≤ (ptcSize preset fork).toNat ∧
       (ptcCounts store root).2.1 ≤ (ptcCounts store root).1 ∧
-      (ptcCounts store root).2.2.toNat ≤ preset.PTC_SIZE.toNat := by
+      (ptcCounts store root).2.2.toNat ≤ (ptcSize preset fork).toNat := by
   by_cases gloas : .glamsterdam ≤ fork
-  · obtain ⟨timelySized, availableSized⟩ := sized gloas
-    simp only [ptcCounts, gloas, ↓reduceDIte]
+  · simp only [ptcCounts, gloas, ↓reduceDIte]
+    -- A missing list reads as the empty votes, which have exactly the committee size.
+    have getSized : ∀ found : Option (Array (Option Bool)),
+        (∀ votes ∈ found, votes.size ≤ (ptcSize preset fork).toNat) →
+        (found.getD (emptyPtcVotes preset fork)).size ≤ (ptcSize preset fork).toNat := by
+      intro found bound
+      cases found with
+      | none => simp [emptyPtcVotes]
+      | some votes => exact bound votes rfl
+    have timelySized := getSized _ (sized gloas).1
+    have availableSized := getSized _ (sized gloas).2
     generalize ((store.payloadTimelinessVote gloas)[root]?).getD _ = timely at timelySized
     generalize ((store.payloadDataAvailabilityVote gloas)[root]?).getD _ = available
       at availableSized
-    have fits := preset.PTC_SIZE.toNat_lt
+    -- The committee size fits in 64 bits, so no count wraps.
+    have fits := (ptcSize preset fork).toNat_lt
     have voted := List.countP_le_length (p := (·.isSome)) (l := timely.toList)
     have yes : timely.toList.countP (· == some true) ≤ timely.toList.countP (·.isSome) :=
       List.countP_mono_left fun x _ h => by simp_all

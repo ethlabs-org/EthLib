@@ -141,13 +141,14 @@ theorem processRewardsAndPenalties_of_leak {config : Config} (altair : .altair �
     (within : state.RegistryWithinLimit) (leak : isInInactivityLeak state = .ok true)
     (updated : processInactivityUpdates config state altair = .ok scored)
     (computed : processRewardsAndPenalties config scored = .ok after) :
-    ∃ total source target, getTotalActiveBalance state = .ok total ∧
+    -- From PQ the base reward reads the active and reserve balances together.
+    ∃ total source target, getBaseRewardTotal config state = .ok total ∧
       getUnslashedParticipatingIndices state altair TIMELY_SOURCE_FLAG_INDEX
         (getPreviousEpoch state) = .ok source ∧
       getUnslashedParticipatingIndices state altair TIMELY_TARGET_FLAG_INDEX
         (getPreviousEpoch state) = .ok target ∧
       ∀ j (inside : j < state.validators.data.size), ∃ eligible,
-        isEligibleValidator (getPreviousEpoch state) state.validators.data[j] = .ok eligible ∧
+        isEligibleValidator fork (getPreviousEpoch state) state.validators.data[j] = .ok eligible ∧
         -- A validator that is not eligible keeps its balance and its score.
         (eligible = false → after.balances.data[j]? = state.balances.data[j]? ∧
           (after.inactivityScores altair).data[j]? = (state.inactivityScores altair).data[j]?) ∧
@@ -201,11 +202,11 @@ theorem processRewardsAndPenalties_of_leak {config : Config} (altair : .altair �
   have keptScores := congrFun (congrArg (fun s => s.inactivityScores)
     (processRewardsAndPenalties_frame computed)) altair
   have present := balances_present_of_altair altair (by exact later) computed
-  obtain ⟨source, _, total, sourceOk', -, totalOk, sourceFacts⟩ :=
+  obtain ⟨source, _, _, total, sourceOk', -, -, totalOk, sourceFacts⟩ :=
     getFlagIndexDeltas_getD (by exact within.indexable) sourceOk
-  obtain ⟨target, _, total', targetOk', -, totalOk', targetFacts⟩ :=
+  obtain ⟨target, _, _, total', targetOk', -, -, totalOk', targetFacts⟩ :=
     getFlagIndexDeltas_getD (by exact within.indexable) targetOk
-  obtain ⟨head, _, total'', -, -, totalOk'', headFacts⟩ :=
+  obtain ⟨head, _, _, total'', -, -, -, totalOk'', headFacts⟩ :=
     getFlagIndexDeltas_getD (by exact within.indexable) headOk
   obtain rfl : total = total' := Except.ok.inj (totalOk.symm.trans totalOk')
   obtain rfl : total = total'' := Except.ok.inj (totalOk.symm.trans totalOk'')

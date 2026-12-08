@@ -81,7 +81,19 @@ theorem processParentExecutionPayload_counts {body : BeaconBlockBody preset fork
     obtain ⟨_, validators, _, builders, -⟩ := registrations
     exact ⟨validators, builders⟩
 
-/-- From Heze, the requests for a full parent of a slot before the fork take the Gloas root.
+/-- At PQ a pre-fork parent commits to Heze requests. Both PQ-only lists must be empty. -/
+theorem parentRequestsRoot_of_pq {parentBid : ExecutionPayloadBid preset fork}
+    {requests : ExecutionRequests preset fork} (pq : .pq ≤ fork) :
+    parentRequestsRoot config parentBid gloas requests =
+      (if computeEpochAtSlot preset parentBid.slot < config.PQ_FORK_EPOCH then do
+        checkCount (requests.voluntaryExits pq).data.size 0
+        checkCount (requests.validatorPreregistrations pq).data.size 0
+        liftSsz (Serialization.Ssz.SszType.hashTreeRoot
+          (requests.toHeze (Nat.le_trans (by decide) pq)))
+      else liftSsz (Serialization.Ssz.SszType.hashTreeRoot requests)) := by
+  simp only [parentRequestsRoot, pq, ↓reduceDIte]
+
+/-- At Heze, the requests for a full parent from before Heze take the Gloas root.
 
 They must hold no PQ registration, or the step fails with their number. -/
 theorem parentRequestsRoot_of_before {parentBid : ExecutionPayloadBid preset fork}
@@ -95,7 +107,7 @@ theorem parentRequestsRoot_of_before {parentBid : ExecutionPayloadBid preset for
     simp [parentRequestsRoot, heze, before, none, ensure, bind, Except.bind,
       show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt early]
 
-/-- The requests for any other full parent take their own root. -/
+/-- Before PQ, the requests take their own root unless Heze needs the Gloas root. -/
 theorem parentRequestsRoot_of_not_before {parentBid : ExecutionPayloadBid preset fork}
     {requests : ExecutionRequests preset fork} (early : fork < .pq)
     (late : ¬(.hegota ≤ fork ∧ computeEpochAtSlot preset parentBid.slot < config.HEZE_FORK_EPOCH)) :
@@ -104,7 +116,7 @@ theorem parentRequestsRoot_of_not_before {parentBid : ExecutionPayloadBid preset
   simp only [parentRequestsRoot, late, show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt early,
     ↓reduceIte, ↓reduceDIte]
 
-/-- A full parent settles the payment of its builder, then runs each list of its requests in order.
+/-- From Gloas through Heze, a full parent settles the builder payment, then runs its requests.
 
 The checks of the counts of the requests come before, and are left out here. -/
 theorem applyParentExecutionPayload_ok {requests : ExecutionRequests preset fork}
@@ -201,6 +213,7 @@ A full parent settles the payment of its builder, then runs each list of its req
 
 The checks of the root and the counts of the requests come before, and are left out here. -/
 theorem processParentExecutionPayload_ok {body : BeaconBlockBody preset fork}
+    (beforePq : fork < .pq)
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     ((body.signedExecutionPayloadBid gloas).message.parentBlockHash ≠
         (state.latestExecutionPayloadBid gloas).blockHash ∧
@@ -258,17 +271,44 @@ theorem processParentExecutionPayload_ok {body : BeaconBlockBody preset fork}
   · exact .inr (.inl ⟨Decidable.of_not_not full, Nat.lt_of_not_le pq,
       applyParentExecutionPayload_ok (Nat.lt_of_not_le pq) applied⟩)
 
+/-- At every fork from Gloas, the final writes use the state returned by the parent requests. -/
+theorem applyParentExecutionPayload_writes {requests : ExecutionRequests preset fork}
+    (computed : applyParentExecutionPayload config checks state gloas requests = .ok after) :
+    ∃ settled requested bits,
+      settleParentPayment state gloas = .ok settled ∧
+      processParentRequests config checks settled gloas requests = .ok requested ∧
+      writeCircular (requested.executionPayloadAvailability gloas).bits
+        state.latestBlockHeader.slot true = .ok bits ∧
+      after = { requested with
+        executionPayloadAvailability := fun _ => ⟨bits⟩
+        latestBlockHash := fun _ => (state.latestExecutionPayloadBid gloas).blockHash } := by
+  simp only [applyParentExecutionPayload, bind_ok_iff, pure, Except.pure, Except.ok.injEq]
+    at computed
+  obtain ⟨_, -, _, -, _, -, _, -, _, -, settled, paid, requested, ran, bits, written, rfl⟩ :=
+    computed
+  exact ⟨settled, requested, bits, paid, ran, liftAccessor_ok.mp written, rfl⟩
+
+/-- From Gloas on, an empty parent keeps the state and a full parent applies its requests. -/
+theorem processParentExecutionPayload_cases {body : BeaconBlockBody preset fork}
+    (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
+    after = state ∨ applyParentExecutionPayload config checks state gloas
+      (body.parentExecutionRequests gloas) = .ok after := by
+  unfold processParentExecutionPayload at computed
+  dsimp only at computed
+  split at computed
+  · obtain ⟨_, _, eq⟩ := bind_ok_iff.mp computed
+    cases eq
+    exact .inl rfl
+  · simp only [bind_ok_iff] at computed
+    obtain ⟨_, _, _, _, applied⟩ := computed
+    exact .inr applied
+
 /-- A full parent makes the hash of its bid the latest block hash. -/
 theorem applyParentExecutionPayload_latestBlockHash {requests : ExecutionRequests preset fork}
     (computed : applyParentExecutionPayload config checks state gloas requests = .ok after) :
     after.latestBlockHash gloas = (state.latestExecutionPayloadBid gloas).blockHash := by
-  by_cases pq : .pq ≤ fork
-  · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ :=
-      applyParentExecutionPayload_ok_of_pq pq computed
-    rfl
-  · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ :=
-      applyParentExecutionPayload_ok (Nat.lt_of_not_le pq) computed
-    rfl
+  obtain ⟨_, _, _, _, _, _, rfl⟩ := applyParentExecutionPayload_writes computed
+  rfl
 
 /-- A full parent marks its slot as having a payload.
 
@@ -277,13 +317,8 @@ theorem applyParentExecutionPayload_available {requests : ExecutionRequests pres
     (computed : applyParentExecutionPayload config checks state gloas requests = .ok after) :
     (after.executionPayloadAvailability gloas).bits[
       (state.latestBlockHeader.slot % preset.SLOTS_PER_HISTORICAL_ROOT).toNat]? = some true := by
-  by_cases pq : .pq ≤ fork
-  · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, written, rfl⟩ :=
-      applyParentExecutionPayload_ok_of_pq pq computed
-    exact getElem?_writeCircular written
-  · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, written, rfl⟩ :=
-      applyParentExecutionPayload_ok (Nat.lt_of_not_le pq) computed
-    exact getElem?_writeCircular written
+  obtain ⟨_, _, _, _, _, written, rfl⟩ := applyParentExecutionPayload_writes computed
+  exact getElem?_writeCircular written
 
 /-- The payment of the parent's builder changes only the queues of builder payments and withdrawals.
 -/

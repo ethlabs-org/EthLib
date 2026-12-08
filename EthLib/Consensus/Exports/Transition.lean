@@ -82,7 +82,7 @@ def runOperation {preset : Preset} {fork : Fork} (config : Config) (checks : Sig
     toResult none (processBlockHeader state (← decodeInput (BeaconBlock preset fork) operation))
   | "proposer_slashing" => do
     toResult none (processProposerSlashing config checks state
-      (← decodeInput ProposerSlashing operation))
+      (← decodeInput (ProposerSlashing fork) operation))
   | "attester_slashing" => do
     toResult none (processAttesterSlashing config checks state
       (← decodeInput (AttesterSlashing preset fork) operation))
@@ -118,7 +118,8 @@ def runOperation {preset : Preset} {fork : Fork} (config : Config) (checks : Sig
         toResult none (processWithdrawals state capella fun _ => payload)
     else rejectArgument none s!"no operation withdrawals at {fork.name}"
   | "bls_to_execution_change" =>
-    if .shapella ≤ fork then do
+    -- From PQ a block holds no change of credentials.
+    if .shapella ≤ fork ∧ fork < .pq then do
       toResult none (processBlsToExecutionChange config checks state
         (← decodeInput SignedBLSToExecutionChange operation))
     else rejectArgument none s!"no operation bls_to_execution_change at {fork.name}"
@@ -137,8 +138,9 @@ def runOperation {preset : Preset} {fork : Fork} (config : Config) (checks : Sig
         (← decodeInput ConsolidationRequest operation))
     else rejectArgument none s!"no operation consolidation_request at {fork.name}"
   | "payload_attestation" =>
-    if gloas : .glamsterdam ≤ fork then do
-      toResult none (processPayloadAttestation config checks state gloas
+    -- From PQ a block holds no payload vote.
+    if gloas : .glamsterdam ≤ fork ∧ fork < .pq then do
+      toResult none (processPayloadAttestation config checks state gloas.1
         (← decodeInput (PayloadAttestation preset) operation))
     else rejectArgument none s!"no operation payload_attestation at {fork.name}"
   | "execution_payload_bid" =>
@@ -200,6 +202,9 @@ def runEpochStep {preset : Preset} {fork : Fork} (config : Config) (handler : St
     if altair : .altair ≤ fork then toResult none (processInactivityUpdates config state altair)
     else rejectArgument none s!"no epoch step inactivity_updates at {fork.name}"
   | "rewards_and_penalties" => toResult none (processRewardsAndPenalties config state)
+  | "reserve_rewards" =>
+    if pq : .pq ≤ fork then toResult none (processReserveRewards config state pq)
+    else rejectArgument none s!"no epoch step reserve_rewards at {fork.name}"
   | "registry_updates" => toResult none (processRegistryUpdates config state)
   | "slashings" => toResult none (processSlashings state)
   | "eth1_data_reset" =>
@@ -251,7 +256,9 @@ def processOperationOf
     (args : String × String × String × ByteArray × ByteArray × Option PyValue × Bool × Bool) :
     Result ByteArray := do
   let (name, fork, handler, pre, operation, replacements, verify, executionValid) := args
-  let (preset, fork) ← transitionPresetAndFork name.toUTF8 fork.toUTF8
+  let preset ← presetOf name
+  let fork ← if (handler = "withdrawals" ∨ handler = "attestation") ∧ fork = Fork.pq.name then
+    pure .pq else forkOf fork.toUTF8
   let config ← configWithValue name replacements
   let checks := if verify then SignatureChecks.bls else SignatureChecks.acceptAll
   if .glamsterdam ≤ fork ∧ handler ∉ gloasOperations then
@@ -271,19 +278,24 @@ The last argument is the answer of the execution layer to a payload. -/
 @[export eth_consensus_process_operation]
 def processOperationExport (args : PyValue) : Result PyValue := pyExport processOperationOf args
 
-/-- The state after one step of the epoch transition of a handler of the vectors, as SSZ bytes. -/
+/-- The SSZ state after one epoch step, or the whole transition for the PQ `epoch` handler. -/
 def processEpochOf
     (args : String × String × String × ByteArray × Option PyValue) :
     Result ByteArray := do
   let (name, fork, handler, pre, replacements) := args
-  let (preset, fork) ← transitionPresetAndFork name.toUTF8 fork.toUTF8
+  -- PQ exposes the two reward steps and the transition that runs them in order.
+  let (preset, fork) ← if handler ∈ ["reserve_rewards", "rewards_and_penalties", "epoch"] ∧
+      fork = Fork.pq.name then
+    pure (← presetOf (← nameOf name.toUTF8), .pq)
+  else transitionPresetAndFork name.toUTF8 fork.toUTF8
   let config ← configWithValue name replacements
   let state ← decodeInput (BeaconState preset fork) pre
-  let after ← runEpochStep config handler state
+  let after ← if fork = .pq ∧ handler = "epoch" then toResult none (processEpoch config .bls state)
+    else runEpochStep config handler state
   toResult none ((SszType.serialize after).mapError fun e =>
     UnreadArgument.mk s!"state rejected: {reprStr e}")
 
-/-- The state after one step of the epoch transition of a handler of the vectors, as SSZ bytes.
+/-- The SSZ state after one epoch step, or the whole transition for the PQ `epoch` handler.
 
 The preset, the configuration and the fork are named by `str`, and the handler too.
 
@@ -348,6 +360,7 @@ def forkBefore : Fork → Result Fork
   | .fusaka => pure .pectra
   | .glamsterdam => pure .fusaka
   | .hegota => pure .glamsterdam
+  | .pq => pure .hegota
   | fork => rejectArgument none s!"no upgrade to {fork.name}"
 
 /-- The state that the upgrade to a fork makes of a state of the fork before, as SSZ bytes. -/
@@ -357,7 +370,7 @@ def upgradeStateOf
   let (name, fork, pre, replacements, verify) := args
   let preset ← presetOf name
   -- The name is read as it is: a fork that is not a consensus fork, such as BPO2, has no upgrade.
-  let previous ← forkBefore (← forkUpTo .hegota fork.toUTF8)
+  let previous ← forkBefore (← forkUpTo .pq fork.toUTF8)
   let config ← configWithValue name replacements
   let checks := if verify then SignatureChecks.bls else SignatureChecks.acceptAll
   let state ← decodeInput (BeaconState preset previous) pre
@@ -369,7 +382,7 @@ def upgradeStateOf
 
 The preset, the configuration and the target fork are named by `str`.
 
-The upgrades are those from Altair to Heze, each from the consensus fork before it.
+The upgrades are those from Altair through PQ, each from the consensus fork before it.
 
 The signature checks of the deposits at the upgrade to Gloas run unless the last argument is false.
 -/

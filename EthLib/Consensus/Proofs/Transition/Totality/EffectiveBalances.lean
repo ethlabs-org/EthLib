@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.EpochUpdates
+public import EthLib.Consensus.Transition.Withdrawals
 
 /-!
 # Proofs: the update of the effective balances succeeds
@@ -97,7 +98,9 @@ private theorem updateEffectiveBalance_ok {index : Nat}
     after.balances = state.balances ∧ ∃ validator balance effectiveBalance,
       state.validators.data[index]? = some validator ∧
         state.balances.data[index]? = some balance ∧
-        updatedEffectiveBalance preset (withdrawalMaxEffectiveBalance preset fork validator)
+        updatedEffectiveBalance preset
+          (if .pq ≤ fork then PqDeposits.effectiveBalanceCap preset validator
+            else withdrawalMaxEffectiveBalance preset fork validator)
           balance validator.effectiveBalance = .ok effectiveBalance ∧
         ∀ j, after.validators.data[j]? = if index = j
           then some { validator with effectiveBalance } else state.validators.data[j]? := by
@@ -126,7 +129,9 @@ private theorem updateEffectiveBalance_exists_ok {index : Nat} (bands : preset.H
   have read : getBalanceAt state index = .ok state.balances.data[index] := by
     rw [getBalanceAt_eq_ok_iff, Array.getElem?_eq_getElem balanceLt]
   obtain ⟨effectiveBalance, updated⟩ := updatedEffectiveBalance_exists_ok
-    (largest := withdrawalMaxEffectiveBalance preset fork state.validators.data[index]) bands
+    (largest := if .pq ≤ fork
+      then PqDeposits.effectiveBalanceCap preset state.validators.data[index]
+      else withdrawalMaxEffectiveBalance preset fork state.validators.data[index]) bands
     (balances _ (Array.getElem_mem balanceLt)) (effective _ (Array.getElem_mem lt))
   have set : state.setValidatorAt index
       { state.validators.data[index] with effectiveBalance } =
@@ -194,14 +199,16 @@ theorem processEffectiveBalanceUpdates_owned
 
 /-- A successful pass applies the scalar effective-balance update at each validator's index.
 
-It uses the original validator and balance, and keeps every other field of that validator. -/
-theorem processEffectiveBalanceUpdates_effectiveBalance_eq
+Its cap is the one that the pass reads at the fork, which at PQ can freeze the effective balance. -/
+private theorem processEffectiveBalanceUpdates_effectiveBalance_eq_capped
     (computed : processEffectiveBalanceUpdates state = .ok after) {index : Nat}
     {validator : Validator} (found : state.validators.data[index]? = some validator)
     {balance : Gwei} (owned : state.balances.data[index]? = some balance) :
     ∃ effectiveBalance : Gwei,
       after.validators.data[index]? = some { validator with effectiveBalance } ∧
-        updatedEffectiveBalance preset (withdrawalMaxEffectiveBalance preset fork validator)
+        updatedEffectiveBalance preset
+          (if .pq ≤ fork then PqDeposits.effectiveBalanceCap preset validator
+            else withdrawalMaxEffectiveBalance preset fork validator)
           balance validator.effectiveBalance = .ok effectiveBalance := by
   unfold processEffectiveBalanceUpdates at computed
   have inside := (Array.getElem?_eq_some_iff.mp found).1
@@ -237,8 +244,9 @@ theorem processEffectiveBalanceUpdates_effectiveBalance_eq
   subst amount
   -- Distinct indices keep this result from being overwritten by a later step.
   let H : Nat → Option Validator → Option Validator := fun _ current => current.map fun old =>
-    match updatedEffectiveBalance preset (withdrawalMaxEffectiveBalance preset fork old) balance
-        old.effectiveBalance with
+    match updatedEffectiveBalance preset
+        (if .pq ≤ fork then PqDeposits.effectiveBalanceCap preset old
+          else withdrawalMaxEffectiveBalance preset fork old) balance old.effectiveBalance with
     | .ok effectiveBalance => { old with effectiveBalance }
     | .error _ => old
   obtain ⟨-, -, changed⟩ := foldlM_ok_pointwise
@@ -262,14 +270,48 @@ theorem processEffectiveBalanceUpdates_effectiveBalance_eq
   rw [changed index (List.mem_range.mpr inside) rfl, found]
   exact ⟨effectiveBalance, by simp only [H, Option.map_some, scalar], scalar⟩
 
+/-- Before PQ, a successful pass applies the scalar effective-balance update at each index.
+
+It uses the original validator and balance, and keeps every other field of that validator.
+
+At PQ the cap of the update can freeze the effective balance, so this cap does not hold there. -/
+theorem processEffectiveBalanceUpdates_effectiveBalance_eq (beforePq : fork < .pq)
+    (computed : processEffectiveBalanceUpdates state = .ok after) {index : Nat}
+    {validator : Validator} (found : state.validators.data[index]? = some validator)
+    {balance : Gwei} (owned : state.balances.data[index]? = some balance) :
+    ∃ effectiveBalance : Gwei,
+      after.validators.data[index]? = some { validator with effectiveBalance } ∧
+        updatedEffectiveBalance preset (withdrawalMaxEffectiveBalance preset fork validator)
+          balance validator.effectiveBalance = .ok effectiveBalance := by
+  have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt beforePq
+  simpa only [notPq, ↓reduceIte] using
+    processEffectiveBalanceUpdates_effectiveBalance_eq_capped computed found owned
+
+/-- A successful pass applies the scalar effective-balance update at each validator's index.
+
+The cap is the largest effective balance of the sweep for the validator at the input of the pass.
+
+From PQ it is the frozen cap, and before it the largest effective balance of the fork. -/
+theorem processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap
+    (computed : processEffectiveBalanceUpdates state = .ok after) {index : Nat}
+    {validator : Validator} (found : state.validators.data[index]? = some validator)
+    {balance : Gwei} (owned : state.balances.data[index]? = some balance) :
+    ∃ effectiveBalance : Gwei,
+      after.validators.data[index]? = some { validator with effectiveBalance } ∧
+        updatedEffectiveBalance preset (sweepMaxEffectiveBalance preset fork validator)
+          balance validator.effectiveBalance = .ok effectiveBalance :=
+  processEffectiveBalanceUpdates_effectiveBalance_eq_capped computed found owned
+
 /-- After the update, each validator keeps every field except its effective balance.
 
 The new effective balance is the old one, or at most the balance.
 
 In the second case it is also at most the largest effective balance of the validator.
 
-The largest value is that of the fork, which from Electra depends on the credentials. -/
-theorem processEffectiveBalanceUpdates_effectiveBalance
+The largest value is that of the fork, which from Electra depends on the credentials.
+
+The theorem holds before PQ, where no cap freezes the effective balance. -/
+theorem processEffectiveBalanceUpdates_effectiveBalance (beforePq : fork < .pq)
     (computed : processEffectiveBalanceUpdates state = .ok after) {index : Nat}
     {validator : Validator} (found : state.validators.data[index]? = some validator)
     {balance : Gwei} (owned : state.balances.data[index]? = some balance) :
@@ -279,7 +321,7 @@ theorem processEffectiveBalanceUpdates_effectiveBalance
           effectiveBalance ≤ balance ∧
             effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork validator) := by
   obtain ⟨effectiveBalance, updated, computed⟩ :=
-    processEffectiveBalanceUpdates_effectiveBalance_eq computed found owned
+    processEffectiveBalanceUpdates_effectiveBalance_eq beforePq computed found owned
   exact ⟨effectiveBalance, updated, updatedEffectiveBalance_eq_or_le computed⟩
 
 /-! ## The update reads only the registry and the balances -/

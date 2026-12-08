@@ -517,6 +517,8 @@ theorem runHypotheses_of_quiet_altair {forked : ForkedBeaconState preset} {count
           rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt]
           omega
         have active := UInt64.le_iff_toNat_le.mp holds.atCap.active
+        -- Before PQ, activity at the fork is plain activity.
+        rw [isActiveValidatorAtFork_before_pq (Nat.lt_trans holds.before (by decide))]
         simp only [isActiveValidator, holds.atCap.staying, Bool.and_eq_true, decide_eq_true_eq,
           UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt, epoch, next]
         refine ⟨by omega, ?_⟩

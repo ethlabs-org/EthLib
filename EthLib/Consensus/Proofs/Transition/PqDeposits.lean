@@ -51,7 +51,7 @@ theorem reserve_of_unscheduled (current : epoch < FAR_FUTURE_EPOCH)
     change 2 ^ 64 - 1 ≤ _ at ordered
     change _ = 2 ^ 64 - 1
     omega
-  simp [reserve, replaced, pending, EthLib.Consensus.hasSeatValidator, isReserveValidator,
+  simp [reserve, pending, EthLib.Consensus.hasSeatValidator, isReserveValidator,
     unexiting, far, current, UInt64.not_le.mpr current,
     UInt64.not_lt.mpr (UInt64.le_of_lt eligible)]
 
@@ -391,14 +391,14 @@ theorem entrant_not_replaceable (live : getCurrentEpoch s < FAR_FUTURE_EPOCH)
   have late : ¬ FAR_FUTURE_EPOCH ≤ getCurrentEpoch s := by grind
   simp [replaceable, active, isActiveValidator, fresh, late]
 
-/-- The outgoing write leaves the entrant activated at the booked epoch. -/
-theorem replaceSmallest_entrant_final (found : getValidator s index = .ok v)
+private theorem replacement_entry (found : getValidator s index = .ok v)
     (live : getCurrentEpoch s < FAR_FUTURE_EPOCH)
     (caller : v.activationEpoch = FAR_FUTURE_EPOCH ∨ refillCandidate forkEpoch s v = true)
     (won : replaceSmallest perEpoch s electra index amount path forkEpoch = .ok (t, true)) :
     ∃ mid activation entrant,
       schedule perEpoch s electra index amount path forkEpoch = .ok (mid, activation) ∧
-      getValidator t index = .ok entrant ∧ entrant.activationEpoch = activation := by
+      getValidator t index = .ok entrant ∧ getValidator mid index = .ok entrant ∧
+      entrant.activationEpoch = activation := by
   obtain ⟨old, i, mid, activation, entrant, chosen, _, scheduled, atIndex, assigned, set⟩ :=
     replaceSmallest_handover won
   obtain ⟨target, eligible, _⟩ := replacementTarget_best chosen
@@ -409,8 +409,31 @@ theorem replaceSmallest_entrant_final (found : getValidator s index = .ok v)
     rw [entrant_not_replaceable live caller] at eligible
     cases eligible
   obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
-  refine ⟨mid, activation, entrant, scheduled, ?_, assigned⟩
+  refine ⟨mid, activation, entrant, scheduled, ?_, atIndex, assigned⟩
   simpa [getValidator, BeaconState.putValidator, distinct, Ne.symm distinct] using atIndex
+
+/-- The outgoing write leaves the entrant activated at the booked epoch. -/
+theorem replaceSmallest_entrant_final (found : getValidator s index = .ok v)
+    (live : getCurrentEpoch s < FAR_FUTURE_EPOCH)
+    (caller : v.activationEpoch = FAR_FUTURE_EPOCH ∨ refillCandidate forkEpoch s v = true)
+    (won : replaceSmallest perEpoch s electra index amount path forkEpoch = .ok (t, true)) :
+    ∃ mid activation entrant,
+      schedule perEpoch s electra index amount path forkEpoch = .ok (mid, activation) ∧
+      getValidator t index = .ok entrant ∧ entrant.activationEpoch = activation := by
+  obtain ⟨m, a, w, booked, final, _, epochEq⟩ := replacement_entry found live caller won
+  exact ⟨m, a, w, booked, final, epochEq⟩
+
+/-- Admission of a newly appended validator leaves its next-epoch marker in the final registry. -/
+theorem replaceSmallest_new_marker (found : getValidator s index = .ok v)
+    (fresh : v.activationEpoch = FAR_FUTURE_EPOCH) (live : getCurrentEpoch s < FAR_FUTURE_EPOCH)
+    (won : replaceSmallest perEpoch s electra index amount .newValidator forkEpoch = .ok (t, true)) :
+    ∃ entered, getValidator t index = .ok entered ∧
+      addChecked (getCurrentEpoch s) 1 = .ok entered.activationEligibilityEpoch := by
+  obtain ⟨_, _, entered, booked, final, read, _⟩ := replacement_entry found live (.inl fresh) won
+  obtain ⟨_, _, _, read', _, _, _, marker⟩ := schedule_entry booked
+  rw [read] at read'
+  cases read'
+  exact ⟨entered, final, marker nofun⟩
 
 /-- Moving one validator to active preserves every index and exit epoch. Only the moved index
 can change activation, and a returning candidate with assigned activation must be replaced. -/
@@ -489,5 +512,60 @@ theorem refill_candidate_at_visit (config : Config) {i : Nat} {before : BeaconSt
     exact (List.pairwise_append.mp unique).2.2 i (List.mem_map.mpr ⟨_, mem, rfl⟩) i (by simp) rfl
   obtain ⟨read, guard⟩ := moveToActiveValidator_other distinct moved
   exact ⟨read.trans held.1, (guard v).trans held.2⟩
+
+/-- A top-up that changes an assigned activation has an actual booking at the credited index.
+It preserves every original exit epoch, including unassigned exits. -/
+theorem applyTopUp_frame {churn} (ok : applyTopUp forkEpoch churn s electra index amount = .ok t) :
+    t.validators.data.size = s.validators.data.size ∧
+      ∀ i old, s.validators.data[i]? = some old → ∃ next, t.validators.data[i]? = some next ∧
+        next.exitEpoch = old.exitEpoch ∧ (old.activationEpoch ≠ FAR_FUTURE_EPOCH →
+          next.activationEpoch ≠ old.activationEpoch → i = index.toNat ∧ replaced old = true ∧
+            ∃ credited rate mid bid, increaseBalance s index amount = .ok credited ∧
+              churn credited = .ok rate ∧ refillCandidate forkEpoch credited old = true ∧
+              moveToActiveValidator rate credited electra index bid forkEpoch =
+                .ok (mid, next.activationEpoch)) := by
+  unfold applyTopUp at ok
+  obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp ok
+  obtain ⟨entrant, found, rest⟩ := bind_ok_iff.mp rest
+  have same : credited.validators = s.validators := by
+    obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp credit
+    rfl
+  dsimp only at rest
+  split at rest
+  · rename_i candidate
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+    obtain ⟨balance, _, rate, rateOk, ⟨_, won⟩, replacedOk, rfl⟩ := rest
+    unfold replaceSmallest at replacedOk
+    split at replacedOk
+    · cases replacedOk; simp [same]; exact fun _ v h => ⟨v, h, rfl, by simp⟩
+    split at replacedOk
+    · rename_i target chosen
+      simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at replacedOk
+      obtain ⟨⟨mid, a⟩, booked, _, write, rfl, _⟩ := replacedOk
+      unfold schedule at booked
+      obtain ⟨⟨_, _⟩, moved, eq⟩ := bind_ok_iff.mp booked
+      cases eq
+      obtain ⟨size, entries⟩ := moveToActiveValidator_frame moved
+      obtain ⟨targetRead, targetOk, _⟩ := replacementTarget_best chosen
+      obtain ⟨_, rfl⟩ := setValidatorAt_ok write
+      constructor
+      · simpa [BeaconState.putValidator, same] using size
+      intro i old read
+      rw [← same] at read
+      obtain ⟨next, nextRead, exitEq, activation⟩ := entries i old read
+      by_cases hit : target = i
+      · subst i
+        rw [read] at targetRead
+        cases targetRead
+        simp [BeaconState.putValidator]
+      · refine ⟨next, ?_, exitEq, ?_⟩
+        · simpa [BeaconState.putValidator, hit] using nextRead
+        intro assigned changed
+        obtain ⟨rfl, e, returned⟩ := activation changed
+        rw [getValidator_eq_ok_iff.mp found] at read
+        cases read
+        exact ⟨rfl, returned candidate assigned, _, _, _, _, credit, rateOk, candidate, e.symm ▸ moved⟩
+    · cases replacedOk; simp [same]; exact fun _ v h => ⟨v, h, rfl, by simp⟩
+  · cases rest; simp [same]; exact fun _ v h => ⟨v, h, rfl, by simp⟩
 
 end EthLib.Consensus.PqDeposits

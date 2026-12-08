@@ -184,7 +184,7 @@ def computeCommitteeWeightAndMembers (head : Root) (balanceSource : BeaconState 
   -- It counts when it is active in the current epoch of the source of balances.
   let epoch := getCurrentEpoch balanceSource
   let active ← participants.toList.filterM fun index =>
-    return isActiveValidator (← validatorAt balanceSource index) epoch
+    return isActiveValidatorAtFork fork (← validatorAt balanceSource index) epoch
   -- The total of their effective balances there, at least `EFFECTIVE_BALANCE_INCREMENT`.
   return (← (getTotalBalance balanceSource active).mapError .accessor, some participants)
 
@@ -224,7 +224,7 @@ def getNodeSupportBetweenSlots (head : Root) (balanceSource : BeaconState preset
   let epoch := getCurrentEpoch balanceSource
   let counted ← participants.toList.filterM fun index => do
     let validator ← validatorAt balanceSource index
-    return !validator.slashed && isActiveValidator validator epoch
+    return !validator.slashed && isActiveValidatorAtFork fork validator epoch
   -- The sum of their effective balances, over those whose latest vote supports a listed node.
   sumGwei counted fun index => do
     match store.latestMessages[index]? with
@@ -244,7 +244,7 @@ def getEquivocationScoreOf (balanceSource : BeaconState preset fork)
   let epoch := getCurrentEpoch balanceSource
   let equivocators := participants.toList.filter (· ∈ store.equivocatingIndices)
   let active ← equivocators.filterM fun index => do
-    return isActiveValidator (← validatorAt balanceSource index) epoch
+    return isActiveValidatorAtFork fork (← validatorAt balanceSource index) epoch
   -- The sum of their effective balances there.
   sumGwei active fun index => return (← validatorAt balanceSource index).effectiveBalance
 

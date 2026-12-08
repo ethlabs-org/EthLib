@@ -65,7 +65,7 @@ structure EpochDraws (config : Config) (checks : SignatureChecks)
     -- The state that the draw reads must hold that validator.
     ∀ ready, run (action config checks) readyStages state = .ok ready →
       ∃ validator ∈ ready.validators.data,
-        isActiveValidator validator (getCurrentEpoch state + 1) ∧
+        isActiveValidatorAtFork fork validator (getCurrentEpoch state + 1) ∧
           validator.effectiveBalance.toNat = drawCap preset fork
   /-- From Fulu, a validator at the cap is active one epoch past the seed lookahead. -/
   proposers : .fusaka ≤ fork → ∀ synced,
@@ -197,7 +197,7 @@ structure EpochDrawsEnd (config : Config) (checks : SignatureChecks)
       --
       -- The registry holds at most `2^40` validators.
       --
-      -- The size of a payload committee at the fork, times the validators, is below `2^64`.
+      -- The size of a payload committee of the fork, times the validators, is below `2^64`.
       (∀ validator ∈ moved.validators.data,
         validator.effectiveBalance.toNat ≤ drawCap preset fork) →
       moved.validators.data.size ≤ 2 ^ 40 →
@@ -322,22 +322,27 @@ theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
   cases fork with
   | phase0 =>
     obtain ⟨keys, full⟩ := draws
+    -- Before PQ, activity at the fork is plain activity.
+    obtain ⟨validator, member, active, atCap⟩ := full
     exact ⟨keys, fun capped few room => SyncDrawEnds.of_atCap (fits _) capped
-      (by
-        obtain ⟨validator, member, active, atCap⟩ := full
-        exact ⟨validator, member, by rwa [isActiveValidatorAtFork_before_pq (by decide)], atCap⟩)
-      few room⟩
+      ⟨validator, member, (by rw [isActiveValidatorAtFork_before_pq (by decide)]; exact active),
+        atCap⟩ few room⟩
   | pectra =>
     -- Before Gloas no candidate is dropped for being slashed.
     exact fun offset le capped few => ProposersDrawEnd.of_atCap (fits _) capped
       (by
         obtain ⟨validator, member, active, atCap⟩ := draws offset le
-        exact ⟨validator, member, by rwa [isActiveValidatorAtFork_before_pq (by decide)],
+        -- Before PQ, activity at the fork is plain activity.
+        exact ⟨validator, member,
+          (by rw [isActiveValidatorAtFork_before_pq (by decide)]; exact active),
           fun gloas => absurd gloas (by decide), atCap⟩)
       few
   | fusaka =>
     exact fun offset le capped few room =>
-      PtcDrawsEnd.of_atCap (fits _) capped (draws offset le) few room
+      -- Before PQ, a payload timeliness committee has `PTC_SIZE` members.
+      PtcDrawsEnd.of_atCap (fits _) capped (draws offset le) few (by
+        have early : ¬ Fork.pq ≤ Fork.fusaka := by decide
+        simpa [ptcSize, early] using room)
   | glamsterdam => exact draws
   | _ => trivial
 

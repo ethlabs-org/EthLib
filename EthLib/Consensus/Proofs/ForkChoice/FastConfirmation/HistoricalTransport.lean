@@ -764,7 +764,7 @@ private theorem toNat_mem_nodeSupporters {store : Store preset fork}
     (targetFound : store.blocks[target.root]? = some targetBlock)
     {v : ValidatorIndex} {validator : Validator}
     (atIndex : state.validators.data[v.toNat]? = some validator)
-    (active : isActiveValidator validator (getCurrentEpoch state) = true)
+    (active : isActiveValidatorAtFork fork validator (getCurrentEpoch state) = true)
     (unslashed : validator.slashed = false)
     {message : LatestMessage fork} {supported : ForkChoiceNode}
     (latest : store.latestMessages[v]? = some message)

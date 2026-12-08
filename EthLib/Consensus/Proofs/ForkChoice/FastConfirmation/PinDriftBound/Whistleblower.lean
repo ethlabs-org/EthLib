@@ -2574,7 +2574,18 @@ private theorem charge_due (h : Setting config checks g split fin pulled anc cou
     selected
   have stopElectra : .pectra ≤ stop.state.fork :=
     Nat.le_trans electra (fork_le_of_chainSteps stop.pre.chainSteps)
-  have activated := step.chainStep.exit_assigned_activated stopElectra atStop atNext unset assigned
+  have nextEarly : next.fork < .pq :=
+    Nat.lt_of_le_of_lt (fork_le_of_chainSteps remaining.chainSteps)
+      (Nat.lt_trans h.early (by decide))
+  -- Before PQ only the first of the three ways to assign an exit applies.
+  have activated : v.activationEpoch ≤ getCurrentEpoch stop.state.state := by
+    rcases step.chainStep.exit_assigned_activated stopElectra atStop atNext unset assigned with
+      activated | ⟨-, -, -, -, -, -, -, -, upgraded, -⟩ | ⟨pq, -⟩
+    · exact activated
+    · rw [upgraded] at nextEarly
+      exact absurd nextEarly (Nat.lt_irrefl _)
+    · exact absurd (Nat.lt_of_le_of_lt (Nat.le_trans pq step.chainStep.fork_le) nextEarly)
+        (Nat.lt_irrefl _)
   have activatedNat := UInt64.le_iff_toNat_le.mp activated
   have toCounted := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps stop.post.chainSteps)
   simp only at toCounted

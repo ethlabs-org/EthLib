@@ -47,19 +47,20 @@ theorem not_since_of_before_altair {added : Base.Fork} (before : fork < .altair)
 
 /-- The empty body of a block before Altair, whose root the empty genesis header holds. -/
 def emptyBody (before : fork < .altair) : BeaconBlockBody preset fork where
-  randaoReveal := Vector.replicate 96 0
+  randaoReveal := fun _ => Vector.replicate 96 0
+  vrfReveal := fun since => (not_since_of_before_altair before (by decide) since).elim
   eth1Data := fun _ => ⟨Vector.replicate 32 0, 0, Vector.replicate 32 0⟩
   graffiti := Vector.replicate 32 0
   proposerSlashings := ⟨#[], fun _ => by simp⟩
   attesterSlashings := ⟨#[], fun _ => by simp⟩
   attestations := ⟨#[], fun _ => by simp⟩
   deposits := fun _ => ⟨#[], fun _ => by simp⟩
-  voluntaryExits := ⟨#[], fun _ => by simp⟩
-  syncAggregate := fun since => (not_since_of_before_altair before (by decide) since).elim
+  voluntaryExits := fun _ => ⟨#[], fun _ => by simp⟩
+  syncAggregate := fun during => (not_since_of_before_altair before (by decide) during.1).elim
   executionPayload := fun during =>
     (not_since_of_before_altair before (by decide) during.1).elim
   blsToExecutionChanges := fun since =>
-    (not_since_of_before_altair before (by decide) since).elim
+    (not_since_of_before_altair before (by decide) since.1).elim
   blobKzgCommitments := fun during =>
     (not_since_of_before_altair before (by decide) during.1).elim
   executionRequests := fun during =>
@@ -67,7 +68,7 @@ def emptyBody (before : fork < .altair) : BeaconBlockBody preset fork where
   signedExecutionPayloadBid := fun since =>
     (not_since_of_before_altair before (by decide) since).elim
   payloadAttestations := fun since =>
-    (not_since_of_before_altair before (by decide) since).elim
+    (not_since_of_before_altair before (by decide) since.1).elim
   parentExecutionRequests := fun since =>
     (not_since_of_before_altair before (by decide) since).elim
 

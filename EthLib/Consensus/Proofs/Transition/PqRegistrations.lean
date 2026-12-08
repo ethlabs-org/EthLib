@@ -22,6 +22,52 @@ open Base
 
 variable {preset : Preset} {fork : Base.Fork} {state after : BeaconState preset fork}
 
+/-- A deposit that mismatches its preregistration leaves the state unchanged.
+
+A match removes the preregistration before the deposit joins the queue.
+
+Without a matching key the deposit takes the ordinary append path.
+
+Only a successful append gives a post-state on either append path. -/
+theorem processDepositRequest_success_iff (electra : .pectra ≤ fork) (request : DepositRequest) :
+    processDepositRequest state electra request = .ok after ↔
+      let appended := fun (s : BeaconState preset fork) =>
+        let recorded := recordDepositRequestsStart s request.index
+        ∃ pending, appendWithinLimit (recorded.pendingDeposits electra)
+            ⟨request.pubkey, request.withdrawalCredentials, request.amount, request.signature,
+              state.slot⟩ = .ok pending ∧
+          { recorded with pendingDeposits := fun _ => pending } = after
+      if pq : .pq ≤ fork then
+        if PqDepositIdentity.isXmssPubkey request.pubkey then
+          let key := PqDepositIdentity.xmssPubkeyOf request.pubkey
+          let entries := (state.validatorPreregistrations pq).data
+          match entries.find? (·.pubkey == key) with
+          | none => appended state
+          | some entry => if preregistrationMatches entry request then
+              appended { state with
+                validatorPreregistrations := fun _ => ⟨entries.filter (·.pubkey != key)⟩ }
+            else state = after
+        else appended state
+      else appended state := by
+  have slot (s : BeaconState preset fork) :
+      (recordDepositRequestsStart s request.index).slot = s.slot := by
+    unfold recordDepositRequestsStart
+    split <;> first | rfl | split <;> rfl
+  by_cases pq : .pq ≤ fork
+  · cases key : PqDepositIdentity.isXmssPubkey request.pubkey with
+    | false => simp [processDepositRequest, pq, key, liftAccessor, mapError_ok_iff,
+        addPendingDeposit, bind_ok_iff, pure, Except.pure, slot]
+    | true =>
+      cases found : (state.validatorPreregistrations pq).data.find?
+          (·.pubkey == PqDepositIdentity.xmssPubkeyOf request.pubkey) with
+      | none => simp [processDepositRequest, pq, key, found, liftAccessor, mapError_ok_iff,
+          addPendingDeposit, bind_ok_iff, pure, Except.pure, slot]
+      | some entry => cases matchesEntry : preregistrationMatches entry request <;>
+          simp [processDepositRequest, pq, key, found, matchesEntry, liftAccessor, mapError_ok_iff,
+            addPendingDeposit, bind_ok_iff, pure, Except.pure, slot]
+  · simp [processDepositRequest, pq, liftAccessor, mapError_ok_iff, addPendingDeposit,
+      bind_ok_iff, pure, Except.pure, slot]
+
 /-- A validator PQ registration request writes only the registrations of validators. -/
 theorem processValidatorPqRegistrationRequest_eq {heze : .hegota ≤ fork}
     {request : ValidatorPQRegistrationRequest}

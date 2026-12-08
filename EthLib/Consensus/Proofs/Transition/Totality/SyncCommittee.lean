@@ -290,7 +290,7 @@ theorem getSeed_eq_of_eq {fork' : Base.Fork}
 
 /-- Two states with the same validators have the same active validators in each epoch.
 
-The two forks must be on the same side of PQ, which adds replacement to the test of activity. -/
+The two forks must be on the same side of PQ. -/
 theorem getActiveValidatorIndices_eq_of_eq {fork' : Base.Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'}
     (validators : other.validators.data = state.validators.data)
@@ -364,7 +364,7 @@ theorem SyncDrawEnds.of_atCap {state : BeaconState preset fork} {epoch : Epoch}
 
 /-- The draw of a sync committee still ends on a state with the same validators and mixes.
 
-The two forks must be on the same side of Electra and on the same side of PQ. -/
+The two forks must be on the same side of Electra, and on the same side of PQ. -/
 theorem SyncDrawEnds.of_eq {fork' : Base.Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'} {epoch : Epoch}
     (validators : other.validators.data = state.validators.data)
@@ -488,7 +488,7 @@ structure SyncDrawable (state : BeaconState preset fork) : Prop where
 /-- From Altair and before PQ, the sync committee update succeeds under bounds on the state.
 
 The state must allow the draw only when the next epoch starts a period, the only time it draws. -/
-theorem processSyncCommitteeUpdates_ok (during : .altair ≤ fork ∧ fork < .pq)
+theorem processSyncCommitteeUpdates_ok (altair : .altair ≤ fork ∧ fork < .pq)
     {state : BeaconState preset fork}
     -- The epoch after the current one, plus the length of the history of mixes, stays below `2^64`.
     --
@@ -513,7 +513,7 @@ theorem processSyncCommitteeUpdates_ok (during : .altair ≤ fork ∧ fork < .pq
     obtain ⟨keys, few, ends⟩ := drawable boundary
     -- The committee is drawn from a state that differs only in its current committee.
     obtain ⟨committee, drawn⟩ := getNextSyncCommittee_ok
-      (state := { state with currentSyncCommittee := fun _ => state.nextSyncCommittee during })
+      (state := { state with currentSyncCommittee := fun _ => state.nextSyncCommittee altair })
       epochRoom lookahead keys few (ends.of_eq rfl rfl Iff.rfl Iff.rfl) members
     simp only [drawn]
     exact ⟨_, rfl⟩

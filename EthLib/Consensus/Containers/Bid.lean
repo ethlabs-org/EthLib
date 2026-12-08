@@ -88,12 +88,14 @@ end ExecutionPayloadBid
 structure SignedExecutionPayloadBid (preset : Preset) (fork : Fork) where
   /-- The bid. -/
   message : ExecutionPayloadBid preset fork
-  /-- The signature of the bid by the builder. -/
-  signature : BLSSignature
+  /-- Before PQ: the BLS signature of the bid by the builder. -/
+  signature : Until .pq fork BLSSignature
+  /-- From PQ: the leanXMSS signature of the bid by the builder. -/
+  xmssSignature : Since .pq fork XMSSSignature
 
 instance {preset : Preset} {fork : Fork} : SszType (SignedExecutionPayloadBid preset fork) :=
-  .container ["message", "signature"] (fun s => (s.message, s.signature))
-    (fun (message, signature) => ⟨message, signature⟩)
+  .container ["message", "signature"] (fun s => (s.message, s.signature, s.xmssSignature))
+    (fun (message, signature, xmssSignature) => ⟨message, signature, xmssSignature⟩)
 
 /-- The payload of a beacon block, with its requests, as its builder reveals them. -/
 structure ExecutionPayloadEnvelope (preset : Preset) (fork : Fork) where

@@ -51,6 +51,34 @@ theorem hasEth1WithdrawalCredential_executionCredentials (validator : Validator)
       { validator with withdrawalCredentials := executionCredentials address } = true := by
   simp [hasEth1WithdrawalCredential, executionCredentials_prefix]
 
+/-! ## The largest effective balance of the sweep -/
+
+/-- Before PQ, the sweep reads the largest effective balance of the fork. -/
+theorem sweepMaxEffectiveBalance_of_lt_pq (before : fork < .pq) (validator : Validator) :
+    sweepMaxEffectiveBalance preset fork validator =
+      withdrawalMaxEffectiveBalance preset fork validator := by
+  unfold sweepMaxEffectiveBalance
+  split
+  · exact absurd ‹_› (Nat.not_le_of_lt before)
+  · rfl
+
+/-- An effective balance within the largest of the fork is within the largest of the sweep.
+
+From PQ the sweep may stop at the effective balance itself, which is within it too. -/
+theorem effectiveBalance_le_sweepMaxEffectiveBalance {validator : Validator}
+    (capped : validator.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork validator) :
+    validator.effectiveBalance ≤ sweepMaxEffectiveBalance preset fork validator := by
+  unfold sweepMaxEffectiveBalance
+  split
+  · rename_i pq
+    -- From PQ the cap of the credentials is the largest effective balance of the fork.
+    have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
+    unfold PqDeposits.effectiveBalanceCap
+    split
+    · exact UInt64.le_refl _
+    · simpa [withdrawalMaxEffectiveBalance, electra] using capped
+  · exact capped
+
 /-! ## Changes of BLS credentials -/
 
 /-- The four values of a successful change of BLS credentials, each with the fact that gives it.

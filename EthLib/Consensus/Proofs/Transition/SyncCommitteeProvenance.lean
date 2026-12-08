@@ -141,10 +141,13 @@ private theorem processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
   · have first : SameSyncCommittees state settled := by
       rw [settleParentPayment_eq settledOk]
       exact ⟨rfl, rfl, rfl⟩
-    have kept := first.trans <|
+    -- From PQ a deposit request can consume a preregistration, outside the registry frame.
+    have deposited : SameSyncCommittees settled _ :=
+      SameSyncCommittees.laws.foldlM (fun _ _ _ ok => by
+        obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields ok
+        exact ⟨rfl, rfl, rfl⟩) depositsOk
+    have kept := (first.trans deposited).trans <|
       (of_writes <| (WritesRegistry.laws.foldlM
-        (fun _ _ _ ok => writesRegistry_processDepositRequest ok) depositsOk).trans <|
-        (WritesRegistry.laws.foldlM
           (fun _ _ _ ok => writesRegistry_processWithdrawalRequest ok) withdrawalsOk).trans <|
         WritesRegistry.laws.foldlM
           (fun _ _ _ ok => writesRegistry_processConsolidationRequest ok) consolidationsOk).trans <|

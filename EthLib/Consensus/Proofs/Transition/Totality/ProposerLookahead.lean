@@ -79,6 +79,8 @@ def ProposersDrawEnd (state : BeaconState preset fork) (epoch : Epoch) : Prop :=
 
 /-- The draws of the proposers of an epoch end when an active validator is at the cap.
 
+It is active as its fork tests, so from PQ it has not been replaced.
+
 From Gloas that validator is not slashed, since a slashed one is no candidate.
 
 No effective balance is above the cap, and the registry holds at most `2^40` validators.

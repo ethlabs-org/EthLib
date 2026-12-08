@@ -224,7 +224,9 @@ theorem shouldExtendPayload_of_unknown_availability {gloas : .glamsterdam ≤ fo
 
 /-- Once the votes are read, the rule is the votes, then the boosted block.
 
-The answers `timely` and `available` are those of the two votes of the committee. -/
+The answers `timely` and `available` are those of the two votes of the committee.
+
+From PQ, votes that pass extend the payload only with the margin of both votes. -/
 theorem shouldExtendPayload_of_votes {gloas : .glamsterdam ≤ fork} {root : Root}
     {block : BeaconBlock preset fork} {next : Slot} {timely available : Bool}
     (found : store.blocks[root]? = some block) (nextOk : addChecked block.slot 1 = .ok next)
@@ -233,8 +235,12 @@ theorem shouldExtendPayload_of_votes {gloas : .glamsterdam ≤ fork} {root : Roo
     (timelyOk : store.payloadTimeliness gloas root true = .ok timely)
     (availableOk : store.payloadDataAvailability gloas root true = .ok available) :
     store.shouldExtendPayload config gloas root =
-      -- Votes that both pass, or no boosted block, extend the payload.
-      if (timely && available) = true ∨ store.proposerBoostRoot = Vector.replicate 32 0 then
+      -- Votes that both pass, with the margin from PQ, or no boosted block, extend the payload.
+      if ((timely && available) && (decide (fork < .pq) ||
+          ((store.payloadTimelinessVote gloas)[root]?.any (hasPayloadVoteMargin config) &&
+            (store.payloadDataAvailabilityVote gloas)[root]?.any
+              (hasPayloadVoteMargin config)))) = true ∨
+          store.proposerBoostRoot = Vector.replicate 32 0 then
         .ok true
       else (do
         -- So does a boosted block that does not build on this block.
@@ -242,9 +248,20 @@ theorem shouldExtendPayload_of_votes {gloas : .glamsterdam ≤ fork} {root : Roo
         if proposerBlock.parentRoot ≠ root then return true
         -- Else the boosted block decides, by whether it builds on the full node.
         store.isParentNodeFull proposerBlock) := by
-  by_cases votes : (timely && available) = true <;>
-    simp [shouldExtendPayload, Store.block, found, nextOk, current, verified,
-      timelyOk, availableOk, votes, Except.mapError, bind, Except.bind, pure, Except.pure]
+  -- Both votes succeeded, so the store holds both vote lists.
+  cases timelyFound : (store.payloadTimelinessVote gloas)[root]? with
+  | none => simp [payloadTimeliness_of_unknown timelyFound] at timelyOk
+  | some timelyVotes =>
+  cases availableFound : (store.payloadDataAvailabilityVote gloas)[root]? with
+  | none => simp [payloadDataAvailability_of_unknown availableFound] at availableOk
+  | some availableVotes =>
+  cases timely <;> cases available <;>
+    by_cases early : fork < .pq <;>
+    by_cases margin : (hasPayloadVoteMargin config timelyVotes &&
+      hasPayloadVoteMargin config availableVotes) = true <;>
+    by_cases boost : store.proposerBoostRoot = Vector.replicate 32 0 <;>
+    simp_all [shouldExtendPayload, Store.block, ptcVotes, Except.mapError, bind, Except.bind, pure,
+      Except.pure]
 
 /-- Votes that both pass, or no boosted block, extend a payload that passes the first checks. -/
 theorem shouldExtendPayload_of_votes_or_no_boost {gloas : .glamsterdam ≤ fork} {root : Root}
@@ -254,7 +271,11 @@ theorem shouldExtendPayload_of_votes_or_no_boost {gloas : .glamsterdam ≤ fork}
     (verified : store.isPayloadVerified gloas root = true)
     (timelyOk : store.payloadTimeliness gloas root true = .ok timely)
     (availableOk : store.payloadDataAvailability gloas root true = .ok available)
-    (passed : (timely && available) = true ∨ store.proposerBoostRoot = Vector.replicate 32 0) :
+    (passed : ((timely && available) && (decide (fork < .pq) ||
+        ((store.payloadTimelinessVote gloas)[root]?.any (hasPayloadVoteMargin config) &&
+          (store.payloadDataAvailabilityVote gloas)[root]?.any
+            (hasPayloadVoteMargin config)))) = true ∨
+        store.proposerBoostRoot = Vector.replicate 32 0) :
     store.shouldExtendPayload config gloas root = .ok true := by
   rw [shouldExtendPayload_of_votes found nextOk current verified timelyOk availableOk,
     ite_eq_left_of_eq_true _ _ (eq_true passed)]

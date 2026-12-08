@@ -259,7 +259,11 @@ theorem requiredEarliestSlot_toNat {config : Config} {fork : Base.Fork}
 
 Unless it is the genesis block, the signature of its proposer verifies.
 
-The key is that of the proposer in the anchor state.
+Before PQ the signature is BLS, under the key of the proposer in the anchor state.
+
+From PQ it is leanXMSS, under the XMSS key that the anchor state registers for the proposer index.
+
+An anchor state before Heze has no such key, so it rejects a PQ block.
 
 The domain is that of proposers at the fork version of the epoch of the block. -/
 theorem backfillBlock_ok {blockFork : Base.Fork} {config : Config} {checks : SignatureChecks}
@@ -273,7 +277,11 @@ theorem backfillBlock_ok {blockFork : Base.Fork} {config : Config} {checks : Sig
           (config.computeForkVersion (computeEpochAtSlot preset signed.message.slot))
           anchorState.genesisValidatorsRoot = .ok domain ∧
         computeSigningRoot signed.message domain = .ok signingRoot ∧
-        checks.verify proposer.pubkey (packBytes signingRoot) signed.signature = true) := by
+        if pq : .pq ≤ blockFork then ∃ heze : .hegota ≤ fork,
+          checks.xmssVerify (getValidatorXmssPubkey anchorState heze signed.message.proposerIndex)
+            signingRoot (signed.xmssSignature pq) = true
+        else checks.verify proposer.pubkey (packBytes signingRoot)
+          (signed.signature (Nat.lt_of_not_le pq)) = true) := by
   unfold backfillBlock at computed
   cases rooted : ResponseBlock.ofSigned signed with
   | error e => simp [rooted, Except.mapError, bind, Except.bind] at computed
@@ -303,15 +311,55 @@ theorem backfillBlock_ok {blockFork : Base.Fork} {config : Config} {checks : Sig
               | error e => simp [signedRoot] at computed
               | ok signingRoot =>
                 simp only [signedRoot] at computed
-                split at computed
-                · rename_i valid
-                  simp only [pure, Except.pure, Except.ok.injEq] at computed
-                  subst computed
-                  exact ⟨rfl, same, lower, fun _ => ⟨proposer, domain, signingRoot, rfl, rfl,
-                    signedRoot, by simpa using valid⟩⟩
-                · simp [throw, throwThe, MonadExceptOf.throw] at computed
+                -- The check accepted the signature of the scheme of the fork of the block.
+                by_cases pq : .pq ≤ blockFork
+                · by_cases heze : .hegota ≤ fork
+                  · simp only [pq, heze, ↓reduceDIte] at computed
+                    split at computed
+                    · rename_i valid
+                      cases computed
+                      refine ⟨rfl, same, lower, fun _ => ⟨proposer, domain, signingRoot, rfl,
+                        rfl, signedRoot, ?_⟩⟩
+                      simp only [pq, ↓reduceDIte]
+                      exact ⟨heze, valid⟩
+                    · simp [throw, throwThe, MonadExceptOf.throw] at computed
+                  · simp [pq, heze, throw, throwThe, MonadExceptOf.throw] at computed
+                · simp only [pq, ↓reduceDIte] at computed
+                  split at computed
+                  · rename_i valid
+                    cases computed
+                    refine ⟨rfl, same, lower, fun _ => ⟨proposer, domain, signingRoot, rfl,
+                      rfl, signedRoot, ?_⟩⟩
+                    simp only [pq, ↓reduceDIte]
+                    exact valid
+                  · simp [throw, throwThe, MonadExceptOf.throw] at computed
       · simp [throw, throwThe, MonadExceptOf.throw] at computed
     · simp [throw, throwThe, MonadExceptOf.throw] at computed
+
+/-- Before PQ, a backfilled block other than genesis carries a BLS signature of its proposer.
+
+This is `backfillBlock_ok` with the fork of the block before PQ. -/
+theorem backfillBlock_ok_of_lt_pq {blockFork : Base.Fork} {config : Config}
+    {checks : SignatureChecks} {anchorState : BeaconState preset fork} {expected : Root}
+    {childSlot : Slot} {signed : SignedBeaconBlock preset blockFork} {block : ResponseBlock}
+    (before : blockFork < .pq)
+    (computed : backfillBlock config checks anchorState expected childSlot signed = .ok block) :
+    ResponseBlock.ofSigned signed = .ok block ∧ block.root = expected ∧ block.slot < childSlot ∧
+      (block.slot ≠ GENESIS_SLOT → ∃ proposer domain signingRoot,
+        getValidator anchorState signed.message.proposerIndex = .ok proposer ∧
+        computeDomain config DOMAIN_BEACON_PROPOSER
+          (config.computeForkVersion (computeEpochAtSlot preset signed.message.slot))
+          anchorState.genesisValidatorsRoot = .ok domain ∧
+        computeSigningRoot signed.message domain = .ok signingRoot ∧
+        checks.verify proposer.pubkey (packBytes signingRoot)
+          (signed.signature before) = true) := by
+  obtain ⟨rooted, same, lower, signs⟩ := backfillBlock_ok computed
+  refine ⟨rooted, same, lower, fun notGenesis => ?_⟩
+  obtain ⟨proposer, domain, signingRoot, found, domained, rootOk, valid⟩ := signs notGenesis
+  refine ⟨proposer, domain, signingRoot, found, domained, rootOk, ?_⟩
+  split at valid
+  · exact absurd ‹_› (Nat.not_le_of_lt before)
+  · exact valid
 
 /-- Each backfilled block passed the checks of one block, the signature of its proposer among them.
 

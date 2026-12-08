@@ -147,7 +147,7 @@ theorem isActiveAt_of_mem_supportersOf {state : BeaconState preset fork} {node :
   obtain ⟨⟨index, gwei⟩, ⟨inside, -⟩, rfl⟩ := member
   obtain ⟨validator, found, active, -⟩ :=
     (mem_unslashedActiveBalances_iff within).mp (List.mem_map.mpr ⟨_, inside, rfl⟩)
-  simp [isActiveAt, found, active]
+  simp [isActiveAt, found, isActiveValidator_of_atFork active]
 
 end Store
 

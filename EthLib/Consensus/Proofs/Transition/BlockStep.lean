@@ -48,7 +48,7 @@ structure BlockPreRequestLaws (config : Config) (checks : SignatureChecks)
     (R : BeaconState preset fork → BeaconState preset fork → Prop) : Prop where
   refl : ∀ s, R s s
   trans : ∀ {s t u}, R s t → R t u → R s u
-  proposerSlashing : ∀ {s t} {slashing : ProposerSlashing},
+  proposerSlashing : ∀ {s t} {slashing : ProposerSlashing fork},
     processProposerSlashing config checks s slashing = .ok t → R s t
   attesterSlashing : ∀ {s t} {slashing : AttesterSlashing preset fork},
     processAttesterSlashing config checks s slashing = .ok t → R s t
@@ -76,7 +76,7 @@ private theorem operations_first_folds_of
     (R : BeaconState preset fork → BeaconState preset fork → Prop)
     (refl : ∀ s, R s s)
     (trans : ∀ {s t u}, R s t → R t u → R s u)
-    (proposer : ∀ {s t} {slashing : ProposerSlashing},
+    (proposer : ∀ {s t} {slashing : ProposerSlashing fork},
       processProposerSlashing config checks s slashing = .ok t → R s t)
     (attester : ∀ {s t} {slashing : AttesterSlashing preset fork},
       processAttesterSlashing config checks s slashing = .ok t → R s t)
@@ -101,7 +101,7 @@ theorem processOperations_parts_of
     (Prefix Suffix : BeaconState preset fork → BeaconState preset fork → Prop)
     (prefixRefl : ∀ s, Prefix s s)
     (prefixTrans : ∀ {s t u}, Prefix s t → Prefix t u → Prefix s u)
-    (proposer : ∀ {s t} {slashing : ProposerSlashing},
+    (proposer : ∀ {s t} {slashing : ProposerSlashing fork},
       processProposerSlashing config checks s slashing = .ok t → Prefix s t)
     (attester : ∀ {s t} {slashing : AttesterSlashing preset fork},
       processAttesterSlashing config checks s slashing = .ok t → Prefix s t)
@@ -154,7 +154,7 @@ theorem preRequests {body : BeaconBlockBody preset fork} {parentSlot : Slot}
       (processAttestation config checks · parentSlot ·) slashings = .ok attested)
     (depositedOk : (body.deposits before).data.toList.foldlM
       (processDeposit config checks before) attested = .ok deposited)
-    (exitedOk : body.voluntaryExits.data.toList.foldlM
+    (exitedOk : (body.voluntaryExits (Nat.lt_trans before (by decide))).data.toList.foldlM
       (processVoluntaryExit config checks) deposited = .ok exited)
     (changedOk : processBlsToExecutionChanges config checks exited body = .ok after) :
     R state after := by
@@ -207,7 +207,7 @@ theorem processBlock_parts_of
       OperationsInput config checks engine state block first ∧
       processOperations config checks first block.body state.latestBlockHeader.slot = .ok last ∧
       (if during : .altair ≤ fork ∧ fork < .pq then
-        processSyncAggregate config checks last during (block.body.syncAggregate during.1)
+        processSyncAggregate config checks last during (block.body.syncAggregate during)
       else pure last) = .ok after ∧
       Head state first ∧ Operations first last ∧ Tail last after := by
   obtain ⟨first, last, started, operated, -, synced⟩ := processBlock_operationsInput computed

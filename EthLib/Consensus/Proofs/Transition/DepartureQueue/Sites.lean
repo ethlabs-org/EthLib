@@ -1034,7 +1034,8 @@ private theorem executionRequests_sites {fork : Fork} (electra : .pectra ≤ for
         computeActivationExitEpoch preset (getCurrentEpoch site) = .ok called.call.first := by
   have depositData : deposited.validators = s.validators :=
     foldlM_ok_invariant (fun t => t.validators = s.validators)
-      (fun _ _ _ kept ok => (processDepositRequest_ok ok).2.1.trans kept) rfl depositedOk
+      (fun _ _ _ kept ok => (processDepositRequest_registry_balances ok).1.trans kept) rfl
+      depositedOk
   have depositedIndexable : deposited.RegistryIndexable := by
     unfold BeaconState.RegistryIndexable
     rw [depositData]

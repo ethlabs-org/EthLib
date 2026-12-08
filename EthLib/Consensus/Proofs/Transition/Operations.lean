@@ -4,6 +4,7 @@ public import EthLib.Base.Proofs.MapM
 public import EthLib.Base.Proofs.Uint64
 public import EthLib.Consensus.Proofs.Transition.Block
 public import EthLib.Consensus.Proofs.Transition.BuilderRequests
+public import EthLib.Consensus.Proofs.Transition.PqRegistrations
 public import EthLib.Consensus.Proofs.Transition.Withdrawals
 public import EthLib.Consensus.Transition.Operations
 import EthLib.Consensus.Proofs.PayloadTimeliness
@@ -641,7 +642,7 @@ theorem processAttestationAltair_eq_ok_iff {attestation : Attestation preset for
         -- Its indexed form passes the signature check.
         getIndexedAttestation state attestation = .ok indexed ∧
         isValidIndexedAttestation config checks state indexed = .ok true ∧
-        getTotalActiveBalance state = .ok total ∧
+        getBaseRewardTotal config state = .ok total ∧
         getAttestingIndices state attestation = .ok attesters ∧
         -- Each attester gets the flags it earned in the epoch of the target.
         --
@@ -708,6 +709,12 @@ theorem processAttestationAltair_eq_ok_iff {attestation : Attestation preset for
         simp only [gloas, ↓reduceDIte] at final
         simp [final, pure, Except.pure]
 
+/-- Before PQ the total that the base reward reads is the total active balance. -/
+theorem getBaseRewardTotal_of_lt_pq {config : Config} (early : fork < .pq) :
+    getBaseRewardTotal config state = getTotalActiveBalance state := by
+  unfold getBaseRewardTotal
+  simp only [show ¬Fork.pq ≤ fork from Nat.not_le_of_lt early, ↓reduceIte, bind_pure]
+
 /-- From Altair, an attestation that passes meets its checks, and each of its reads succeeds.
 
 After the proposer reward it writes only the pending payments of the builders. -/
@@ -728,7 +735,7 @@ theorem processAttestationAltair_reads {attestation : Attestation preset fork}
         (state.slot - attestation.data.slot) parentSlot = .ok earned ∧
       getIndexedAttestation state attestation = .ok indexed ∧
       isValidIndexedAttestation config checks state indexed = .ok true ∧
-      getTotalActiveBalance state = .ok total ∧
+      getBaseRewardTotal config state = .ok total ∧
       getAttestingIndices state attestation = .ok attesters ∧
       attesters.foldlM (addAttesterFlags state total earned)
         ((if attestation.data.target.epoch == getCurrentEpoch state then
@@ -808,6 +815,8 @@ theorem processAttestationAltair_reads_of_lt_gloas {attestation : Attestation pr
   have notGloas : ¬.glamsterdam ≤ fork := Nat.not_le_of_lt early
   rw [dite_eq_right notGloas] at final
   subst final
+  -- Before PQ the base reward reads the total active balance.
+  rw [getBaseRewardTotal_of_lt_pq (Nat.lt_trans early (by decide))] at totalOk
   exact ⟨checked, earned, indexed, total, attesters, updated, numerator, proposer, earnedOk,
     indexedOk, validOk, totalOk, attestersOk, folded, proposerOk, raisedOk⟩
 
@@ -1601,15 +1610,16 @@ theorem recordDepositRequestsStart_of_fusaka (fulu : .fusaka ≤ fork) {index : 
   unfold recordDepositRequestsStart
   rw [dite_eq_right fun electra => Nat.lt_irrefl _ (Nat.lt_of_lt_of_le electra.2 fulu)]
 
-/-- From Fulu, a deposit request only joins its deposit to the pending deposits.
+/-- From Fulu through Heze, a deposit request only joins its deposit to the pending deposits.
 
 The deposit takes the current slot. -/
 theorem processDepositRequest_of_fusaka {electra : .pectra ≤ fork} (fulu : .fusaka ≤ fork)
-    {request : DepositRequest} :
+    (before : fork < .pq) {request : DepositRequest} :
     processDepositRequest state electra request =
       liftAccessor (addPendingDeposit state electra ⟨request.pubkey,
         request.withdrawalCredentials, request.amount, request.signature, state.slot⟩) := by
-  rw [processDepositRequest, recordDepositRequestsStart_of_fusaka fulu]
+  simp only [processDepositRequest, dite_eq_right (not_switch_of_lt before),
+    recordDepositRequestsStart_of_fusaka fulu]
 
 /-- From Fulu, a deposit request keeps the start index of the deposit requests.
 
@@ -1618,17 +1628,65 @@ theorem depositRequestsStartIndex_processDepositRequest_of_fusaka {electra : .pe
     (fulu : .fusaka ≤ fork) {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) :
     after.depositRequestsStartIndex = state.depositRequestsStartIndex := by
-  simp only [processDepositRequest_of_fusaka fulu, liftAccessor_ok, addPendingDeposit,
+  by_cases pq : .pq ≤ fork
+  · funext during
+    exact False.elim (Nat.not_lt_of_ge (Nat.le_trans (by decide : Fork.hegota ≤ .pq) pq) during.2)
+  simp only [processDepositRequest, dite_eq_right pq, recordDepositRequestsStart_of_fusaka fulu,
+    liftAccessor_ok, addPendingDeposit,
     bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
   obtain ⟨_, _, rfl⟩ := computed
   rfl
 
-/-- From Electra, a deposit request joins the end of the pending deposits, at the current slot.
+/-- A successful deposit request can change only preregistrations, the start index and the queue. -/
+theorem processDepositRequest_fields {electra : .pectra ≤ fork} {request : DepositRequest}
+    (computed : processDepositRequest state electra request = .ok after) :
+    ∃ regs start pending, after = { state with
+      validatorPreregistrations := regs, depositRequestsStartIndex := start,
+      pendingDeposits := pending } := by
+  have run := (processDepositRequest_success_iff electra request).mp computed
+  dsimp only at run
+  repeat' split at run
+  all_goals first
+    | exact ⟨_, _, _, run.symm⟩
+    | obtain ⟨pending, _, rfl⟩ := run
+      unfold recordDepositRequestsStart
+      repeat' split
+      all_goals exact ⟨_, _, _, rfl⟩
+
+/-- A successful deposit request keeps the validator registry and balances at every fork. -/
+theorem processDepositRequest_registry_balances {electra : .pectra ≤ fork}
+    {request : DepositRequest}
+    (computed : processDepositRequest state electra request = .ok after) :
+    after.validators = state.validators ∧ after.balances = state.balances := by
+  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields computed
+  exact ⟨rfl, rfl⟩
+
+/-- A successful deposit request leaves the state unchanged or appends its deposit. -/
+theorem processDepositRequest_unchanged_or_push {electra : .pectra ≤ fork}
+    {request : DepositRequest}
+    (computed : processDepositRequest state electra request = .ok after) :
+    after = state ∨ (after.pendingDeposits electra).data = (state.pendingDeposits electra).data.push
+      ⟨request.pubkey, request.withdrawalCredentials, request.amount, request.signature,
+        state.slot⟩ := by
+  have kept (s : BeaconState preset fork) :
+      (recordDepositRequestsStart s request.index).pendingDeposits = s.pendingDeposits := by
+    obtain ⟨_, eq⟩ := recordDepositRequestsStart_eq (state := s) (index := request.index)
+    rw [eq]
+  have run := (processDepositRequest_success_iff electra request).mp computed
+  dsimp only at run
+  repeat' split at run
+  all_goals first
+    | exact .inl run.symm
+    | obtain ⟨_, appended, rfl⟩ := run
+      exact .inr (by simpa only [kept] using appendWithinLimit_data appended)
+
+/-- From Electra through Heze, a deposit request appends a pending deposit at the current slot.
 
 The registry and the balances stay.
 
 Every other field stays too, except the start index of the deposit requests. -/
 theorem processDepositRequest_ok {electra : .pectra ≤ fork} {request : DepositRequest}
+    (beforePq : fork < .pq)
     (computed : processDepositRequest state electra request = .ok after) :
     (after.pendingDeposits electra).data = (state.pendingDeposits electra).data.push
         ⟨request.pubkey, request.withdrawalCredentials, request.amount, request.signature,
@@ -1638,7 +1696,8 @@ theorem processDepositRequest_ok {electra : .pectra ≤ fork} {request : Deposit
         after = { state with depositRequestsStartIndex := start, pendingDeposits := pending } := by
   obtain ⟨start, recorded⟩ :=
     recordDepositRequestsStart_eq (state := state) (index := request.index)
-  simp only [processDepositRequest, recorded, liftAccessor_ok, addPendingDeposit, bind_ok_iff,
+  simp only [processDepositRequest, dite_eq_right (not_switch_of_lt beforePq), recorded,
+    liftAccessor_ok, addPendingDeposit, bind_ok_iff,
     pure, Except.pure, Except.ok.injEq] at computed
   obtain ⟨pending, appended, rfl⟩ := computed
   exact ⟨appendWithinLimit_data appended, rfl, rfl, start, fun _ => pending, rfl⟩
@@ -1822,15 +1881,17 @@ structure OperationsGloasRun (config : Config) (checks : SignatureChecks)
     body.attesterSlashings.data.size ≤ preset.MAX_ATTESTER_SLASHINGS_ELECTRA.toNat
   /-- The block holds at most the limit of attestations. -/
   attestationsBounded : body.attestations.data.size ≤ preset.MAX_ATTESTATIONS_ELECTRA.toNat
+  /-- From PQ the attestations and both sides of each attester slashing share a signature limit. -/
+  signaturesBounded : .pq ≤ fork →
+    getAttestationSignatureCount body ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
   /-- The block holds at most the limit of voluntary exits. -/
-  voluntaryExitsBounded : body.voluntaryExits.data.size ≤ preset.MAX_VOLUNTARY_EXITS.toNat
+  voluntaryExitsBounded : body.exits.size ≤ preset.MAX_VOLUNTARY_EXITS.toNat
   /-- The block holds at most the limit of changes of BLS credentials. -/
   blsToExecutionChangesBounded :
-    (body.blsToExecutionChanges (Nat.le_trans (by decide) gloas)).data.size ≤
-      preset.MAX_BLS_TO_EXECUTION_CHANGES.toNat
+    body.credentialChanges.size ≤ preset.MAX_BLS_TO_EXECUTION_CHANGES.toNat
   /-- The block holds at most the limit of payload attestations. -/
   payloadAttestationsBounded :
-    (body.payloadAttestations gloas).data.size ≤ preset.MAX_PAYLOAD_ATTESTATIONS.toNat
+    body.payloadVotes.size ≤ preset.MAX_PAYLOAD_ATTESTATIONS.toNat
   /-- The proposer slashings run in order. -/
   proposerSlashedOk : body.proposerSlashings.data.toList.foldlM
     (processProposerSlashing config checks) state = .ok proposerSlashed
@@ -1841,13 +1902,13 @@ structure OperationsGloasRun (config : Config) (checks : SignatureChecks)
   attestedOk : body.attestations.data.toList.foldlM
     (processAttestation config checks · parentSlot ·) attesterSlashed = .ok attested
   /-- The voluntary exits run in order. -/
-  exitedOk : body.voluntaryExits.data.toList.foldlM
+  exitedOk : body.exits.toList.foldlM
     (processVoluntaryExit config checks) attested = .ok exited
   /-- The changes of BLS credentials run in order. -/
-  changedOk : (body.blsToExecutionChanges (Nat.le_trans (by decide) gloas)).data.toList.foldlM
+  changedOk : body.credentialChanges.toList.foldlM
     (processBlsToExecutionChange config checks) exited = .ok changed
   /-- The payload attestations run in order. -/
-  payloadAttestedOk : (body.payloadAttestations gloas).data.toList.foldlM
+  payloadAttestedOk : body.payloadVotes.toList.foldlM
     (processPayloadAttestation config checks · gloas ·) changed = .ok payloadAttested
 
 /-- The state after the operations of a block from Gloas. -/
@@ -1877,32 +1938,61 @@ theorem processOperationsGloas_steps {body : BeaconBlockBody preset fork}
     (computed : processOperationsGloas config checks state body gloas parentSlot = .ok after) :
     ∃ run : OperationsGloasRun config checks state body gloas parentSlot, after = run.result := by
   unfold processOperationsGloas at computed
-  simp only [bind_ok_iff, checkCount, ensure_ok_iff, ← Array.foldlM_toList] at computed
-  obtain ⟨_, deposits, _, proposers, _, attesters, _, attestations, _, exits, _, changes, _,
-    payloads, proposerSlashed, proposerSlashedOk, attesterSlashed, attesterSlashedOk, attested,
-    attestedOk, exited, exitedOk, changed, changedOk, paid⟩ := computed
-  refine ⟨⟨proposerSlashed, attesterSlashed, attested, exited, changed, after, fun before => ?_,
-    proposers, attesters, attestations, exits, changes, payloads, proposerSlashedOk,
-    attesterSlashedOk, attestedOk, exitedOk, changedOk, paid⟩, rfl⟩
-  -- Before Heze the check of the deposits runs, and it passes.
-  simp only [before, ↓reduceDIte, ensure_ok_iff] at deposits
-  exact deposits
+  simp only [bind_unit_ok_iff, checkCount, ensure_ok_iff] at computed
+  obtain ⟨deposit, proposers, attesters, attestations, tail⟩ := computed
+  have noDeposit (before : fork < .hegota) : (body.deposits before).data.size = 0 := by
+    simpa only [before, ↓reduceDIte, ensure_ok_iff] using deposit
+  have capella : .shapella ≤ fork := Nat.le_trans (by decide) gloas
+  by_cases before : fork < .pq
+  · have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
+    simp only [before, notPq, ↓reduceIte, ↓reduceDIte, bind_unit_ok_iff, ensure_ok_iff,
+      ← Array.foldlM_toList] at tail
+    obtain ⟨exits, changes, payloads, folds⟩ := tail
+    simp only [bind_ok_iff] at folds
+    obtain ⟨p, hp, s, hs, a, ha, e, he, c, hc, hv⟩ := folds
+    refine ⟨⟨p, s, a, e, c, after, noDeposit, proposers, attesters, attestations,
+      fun pq => absurd pq (Nat.not_le_of_lt before), ?_, ?_, ?_, hp, hs, ha, ?_, ?_, ?_⟩, rfl⟩ <;>
+      simp only [BeaconBlockBody.exits, BeaconBlockBody.credentialChanges,
+        BeaconBlockBody.payloadVotes, before, capella, gloas, and_self, ↓reduceDIte] <;> assumption
+  · have pq : .pq ≤ fork := Nat.le_of_not_gt before
+    simp only [pq, before, ↓reduceIte, ↓reduceDIte, ensure_ok_iff, bind_ok_iff,
+      ← Array.foldlM_toList, pure, Except.pure, Except.ok.injEq] at tail
+    obtain ⟨_, budget, p, hp, s, hs, a, ha, rfl⟩ := tail
+    refine ⟨⟨p, s, a, a, a, a, noDeposit, proposers, attesters, attestations, fun _ => budget,
+      ?_, ?_, ?_, hp, hs, ha, ?_, ?_, ?_⟩, rfl⟩ <;>
+      simp [BeaconBlockBody.exits, BeaconBlockBody.credentialChanges, BeaconBlockBody.payloadVotes,
+        before, pure, Except.pure]
 
 /-- From Gloas: given a run, the operations of a block succeed and return its result. -/
 theorem processOperationsGloas_eq_result {body : BeaconBlockBody preset fork}
     {gloas : .glamsterdam ≤ fork}
     (run : OperationsGloasRun config checks state body gloas parentSlot) :
     processOperationsGloas config checks state body gloas parentSlot = .ok run.result := by
-  unfold processOperationsGloas
-  -- Before Heze the block holds no deposit, and from Heze no check of the deposits runs.
-  split <;>
-  -- Each check of a limit passes, and each fold reads its state from the run.
-  simp only [run.noDeposit, ensure, checkCount, run.proposerSlashingsBounded,
-    run.attesterSlashingsBounded, run.attestationsBounded, run.voluntaryExitsBounded,
-    run.blsToExecutionChangesBounded, run.payloadAttestationsBounded, ← Array.foldlM_toList,
-    run.proposerSlashedOk, run.attesterSlashedOk, run.attestedOk, run.exitedOk, run.changedOk,
-    ↓reduceIte, pure, Except.pure, bind, Except.bind] <;>
-  exact run.payloadAttestedOk
+  have capella : .shapella ≤ fork := Nat.le_trans (by decide) gloas
+  have exits := run.voluntaryExitsBounded
+  have changes := run.blsToExecutionChangesBounded
+  have payloads := run.payloadAttestationsBounded
+  have he := run.exitedOk
+  have hc := run.changedOk
+  have hv := run.payloadAttestedOk
+  by_cases before : fork < .pq <;>
+    simp only [BeaconBlockBody.exits, BeaconBlockBody.credentialChanges,
+      BeaconBlockBody.payloadVotes, before, capella, gloas, and_true, and_false, ↓reduceDIte,
+      Array.toList_empty,
+      List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at exits changes payloads he hc hv
+  · have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
+    unfold processOperationsGloas
+    split <;> simp [*, run.noDeposit, checkCount, ensure, run.proposerSlashingsBounded,
+      run.attesterSlashingsBounded, run.attestationsBounded, ← Array.foldlM_toList,
+      run.proposerSlashedOk, run.attesterSlashedOk, run.attestedOk, OperationsGloasRun.result,
+      bind, Except.bind, pure, Except.pure]
+  · have pq : .pq ≤ fork := Nat.le_of_not_gt before
+    have budget := run.signaturesBounded pq
+    unfold processOperationsGloas
+    split <;> simp [*, run.noDeposit, checkCount, ensure, run.proposerSlashingsBounded,
+      run.attesterSlashingsBounded, run.attestationsBounded, ← Array.foldlM_toList,
+      run.proposerSlashedOk, run.attesterSlashedOk, run.attestedOk, OperationsGloasRun.result,
+      bind, Except.bind, pure, Except.pure]
 
 /-- From Gloas, a successful step of the operations of a block is a run of the operations of Gloas.
 

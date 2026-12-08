@@ -769,7 +769,9 @@ theorem runConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40)
     slashed := fun fork => by dsimp only [RunStart.mainnet]; cases fork <;> decide
     history := by dsimp only [RunStart.mainnet]; decide
     load := by dsimp only [RunStart.mainnet]; decide
-    loadRoom := by dsimp only [RunStart.mainnet]; decide
+    loadRoom := by
+      dsimp only [RunStart.mainnet]
+      exact ⟨by decide, fun fork => by cases fork <;> decide, by decide⟩
     slotRoom := by
       have a : Preset.mainnet.MIN_SEED_LOOKAHEAD.toNat = 1 := by decide
       have b : Preset.mainnet.SLOTS_PER_EPOCH.toNat = 32 := by decide

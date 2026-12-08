@@ -2,8 +2,10 @@ module
 
 public import EthLib.Consensus.Participation
 public import EthLib.Consensus.PayloadTimeliness
+public import EthLib.Consensus.Reserve
 public import EthLib.Consensus.Transition.Block
 public import EthLib.Consensus.Transition.BuilderRequests
+public import EthLib.Consensus.Transition.PqDepositIdentity
 public import EthLib.Consensus.Transition.Requests
 public import EthLib.Consensus.Transition.Withdrawals
 public import EthLib.Serialization.Ssz.Merkle.Branch
@@ -296,7 +298,9 @@ def processAttestationAltair (config : Config) (checks : SignatureChecks)
     let participation := if current then state.currentEpochParticipation altair
       else state.previousEpochParticipation altair
     -- Each attester gets the flags it earned, and the numerator `n` sums the rewards of new flags.
-    let total ← liftAccessor (getTotalActiveBalance state)
+    --
+    -- From PQ the base rewards read the active and reserve balances together.
+    let total ← liftAccessor (getBaseRewardTotal config state)
     let attesters ← liftAccessor (getAttestingIndices state attestation)
     let (updated, numerator) ←
       attesters.foldlM (addAttesterFlags state total earned) (participation, 0)
@@ -537,16 +541,29 @@ def recordDepositRequestsStart (state : BeaconState preset fork) (index : UInt64
     else state
   else state
 
+/-- Whether the deposit supplies both values bound by the preregistration of its XMSS key. -/
+def preregistrationMatches (entry : ValidatorPreregistration) (request : DepositRequest) : Bool :=
+  request.withdrawalCredentials == entry.withdrawalCredentials &&
+    (Vector.ofFn fun i : Fin 32 => request.signature[i.val]) == entry.vrfRoot
+
 /-- From Electra: the state after a deposit that the execution layer requests, as [EIP-6110] adds.
 
 [EIP-6110]: https://eips.ethereum.org/EIPS/eip-6110#consensus-layer
 -/
 def processDepositRequest (state : BeaconState preset fork) (electra : .pectra ≤ fork)
-    (request : DepositRequest) : Except TransitionError (BeaconState preset fork) :=
+    (request : DepositRequest) : Except TransitionError (BeaconState preset fork) := do
+  let mut state := state
+  if pq : .pq ≤ fork then
+    if PqDepositIdentity.isXmssPubkey request.pubkey then
+      let key := PqDepositIdentity.xmssPubkeyOf request.pubkey
+      let entries := (state.validatorPreregistrations pq).data
+      if let some entry := entries.find? (·.pubkey == key) then
+        unless preregistrationMatches entry request do return state
+        state := { state with validatorPreregistrations := fun _ => ⟨entries.filter (·.pubkey != key)⟩ }
   -- In Electra the first request records its index as the start of the requests.
   --
   -- From Fulu nothing is recorded.
-  let state := recordDepositRequestsStart state request.index
+  state := recordDepositRequestsStart state request.index
   -- The deposit joins the pending deposits, at the current slot.
   liftAccessor (addPendingDeposit state electra
     ⟨request.pubkey, request.withdrawalCredentials, request.amount, request.signature, state.slot⟩)
@@ -665,10 +682,16 @@ def processBlsToExecutionChanges (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (body : BeaconBlockBody preset fork) :
     Except TransitionError (BeaconState preset fork) :=
   -- From Capella each change of the block, in order.
-  if capella : .shapella ≤ fork then
-    (body.blsToExecutionChanges capella).data.foldlM (processBlsToExecutionChange config checks)
+  if during : .shapella ≤ fork ∧ fork < .pq then
+    (body.blsToExecutionChanges during).data.foldlM (processBlsToExecutionChange config checks)
       state
   else pure state
+
+/-- Count set aggregation bits and both lists of indices in each attester slashing. -/
+def getAttestationSignatureCount (body : BeaconBlockBody preset fork) : Nat :=
+  body.attestations.data.foldl (fun n a => n + a.aggregationBits.bits.count true) 0 +
+    body.attesterSlashings.data.foldl (fun n s => n + s.attestation1.attestingIndices.data.size +
+      s.attestation2.attestingIndices.data.size) 0
 
 /-- From Gloas: the state after the operations of a block.
 
@@ -686,24 +709,29 @@ def processOperationsGloas (config : Config) (checks : SignatureChecks)
         (.wrongDepositCount (body.deposits before).data.size 0)
     else pure ())
   have capella : .shapella ≤ fork := Nat.le_trans (by decide) gloas
-  let changes := (body.blsToExecutionChanges capella).data
-  let payloadAttestations := (body.payloadAttestations gloas).data
   -- Each list holds at most its limit per block, a check that EIP-7688 asks of a progressive list.
   checkCount body.proposerSlashings.data.size preset.MAX_PROPOSER_SLASHINGS
   checkCount body.attesterSlashings.data.size preset.MAX_ATTESTER_SLASHINGS_ELECTRA
   checkCount body.attestations.data.size preset.MAX_ATTESTATIONS_ELECTRA
-  checkCount body.voluntaryExits.data.size preset.MAX_VOLUNTARY_EXITS
-  checkCount changes.size preset.MAX_BLS_TO_EXECUTION_CHANGES
-  checkCount payloadAttestations.size preset.MAX_PAYLOAD_ATTESTATIONS
+  if .pq ≤ fork then
+    checkCount (getAttestationSignatureCount body) preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK
+  if before : fork < .pq then
+    checkCount (body.voluntaryExits before).data.size preset.MAX_VOLUNTARY_EXITS
+    checkCount (body.blsToExecutionChanges ⟨capella, before⟩).data.size preset.MAX_BLS_TO_EXECUTION_CHANGES
+    checkCount (body.payloadAttestations ⟨gloas, before⟩).data.size preset.MAX_PAYLOAD_ATTESTATIONS
   -- The proposer slashings, the attester slashings, then the attestations.
   let state ← body.proposerSlashings.data.foldlM (processProposerSlashing config checks) state
   let state ← body.attesterSlashings.data.foldlM (processAttesterSlashing config checks) state
   -- The attestations read the slot of the parent block, for their payload vote.
   let state ← body.attestations.data.foldlM (processAttestation config checks · parentSlot ·) state
   -- The voluntary exits and the changes of credentials follow, and the payload attestations last.
-  let state ← body.voluntaryExits.data.foldlM (processVoluntaryExit config checks) state
-  let state ← changes.foldlM (processBlsToExecutionChange config checks) state
-  payloadAttestations.foldlM (processPayloadAttestation config checks · gloas ·) state
+  if before : fork < .pq then
+    let state ← (body.voluntaryExits before).data.foldlM (processVoluntaryExit config checks) state
+    let state ← (body.blsToExecutionChanges ⟨capella, before⟩).data.foldlM
+      (processBlsToExecutionChange config checks) state
+    (body.payloadAttestations ⟨gloas, before⟩).data.foldlM
+      (processPayloadAttestation config checks · gloas ·) state
+  else pure state
 
 /-- The state after the operations of a block. -/
 def processOperations (config : Config) (checks : SignatureChecks)
@@ -724,7 +752,8 @@ def processOperations (config : Config) (checks : SignatureChecks)
     let state ←
       body.attestations.data.foldlM (processAttestation config checks · parentSlot ·) state
     let state ← deposits.foldlM (processDeposit config checks before) state
-    let state ← body.voluntaryExits.data.foldlM (processVoluntaryExit config checks) state
+    let state ← (body.voluntaryExits (Nat.lt_trans before (by decide))).data.foldlM
+      (processVoluntaryExit config checks) state
     -- From Capella the changes of BLS credentials follow.
     let state ← processBlsToExecutionChanges config checks state body
     -- From Electra the requests of the execution layer run last.
