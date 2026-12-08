@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.Transition.AttesterRecordsRun
 import EthLib.Consensus.Proofs.Transition.EpochUpdates
 import EthLib.Consensus.Proofs.Transition.EpochPending
+import EthLib.Consensus.Proofs.Transition.ConsolidationMono
 
 /-!
 # Proofs: well-formed attester records over a slot
@@ -1319,5 +1320,137 @@ theorem RecordsWellFormed.of_advanceSlot {config : Config} {checks : SignatureCh
     exact cHolds.of_same (show run.epoched.attesterRecords = _ by rw [same])
       (show run.epoched.validators = _ by rw [same])
       (show run.epoched.earliestConsolidationEpoch = _ by rw [same])
+
+/-- From PQ, a slot never lowers the end of the consolidation queue. -/
+theorem advanceSlot_earliest_le {config : Config} {checks : SignatureChecks}
+    {s t : BeaconState preset fork} (pq : .pq ≤ fork) (indexable : s.RegistryIndexable)
+    (computed : advanceSlot config checks s = .ok t) :
+    s.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≤
+      t.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) := by
+  obtain ⟨run, rfl⟩ := advanceSlot_steps computed
+  obtain ⟨w, cachedEq⟩ := processSlot_ok run.cachedOk
+  have cEarliest : run.cached.earliestConsolidationEpoch = s.earliestConsolidationEpoch := by
+    rw [cachedEq]
+  have cIndexable : run.cached.RegistryIndexable := by
+    unfold BeaconState.RegistryIndexable at indexable ⊢
+    rw [show run.cached.validators = s.validators by rw [cachedEq]]
+    exact indexable
+  have live : getCurrentEpoch run.cached < FAR_FUTURE_EPOCH := by
+    have sum : run.next.toNat = run.cached.slot.toNat + 1 := by
+      rw [show run.cached.slot = s.slot by rw [cachedEq]]; exact run.next_toNat
+    have bound := run.next.toNat_lt
+    rw [UInt64.lt_iff_toNat_lt]
+    simp only [getCurrentEpoch, computeEpochAtSlot, UInt64.toNat_div]
+    have := Nat.div_le_self run.cached.slot.toNat preset.SLOTS_PER_EPOCH.toNat
+    change _ < 2 ^ 64 - 1
+    omega
+  rw [← cEarliest]
+  rcases epochIfLast_cases run.epochedOk with ⟨-, epochOk⟩ | ⟨-, same⟩
+  · exact (processEpoch_counted pq cIndexable live epochOk).2.1
+  · change _ ≤ run.epoched.earliestConsolidationEpoch _
+    rw [same]
+    exact UInt64.le_refl _
+
+/-- No fork follows PQ. -/
+theorem fork_le_pq (f : Base.Fork) : f ≤ .pq := by cases f <;> decide
+
+/-- From PQ, a step of a chain never lowers the end of the consolidation queue. -/
+theorem ChainStep.earliest_le {config : Config} {checks : SignatureChecks}
+    {x y : ForkedBeaconState preset} (step : ChainStep config checks x y)
+    (holds : Invariant x.state) (pqx : .pq ≤ x.fork) (pqy : .pq ≤ y.fork) :
+    x.state.earliestConsolidationEpoch (Nat.le_trans (by decide) pqx) ≤
+      y.state.earliestConsolidationEpoch (Nat.le_trans (by decide) pqy) := by
+  cases step with
+  | block engine signed _ computed =>
+    obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps computed
+    exact earliestLe_processBlock pqx blockRun.processedOk
+  | slot computed =>
+    obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
+    cases processUpgrades_eq_of_fork_le upgraded (Nat.le_trans (fork_le_pq _) pqx)
+    exact advanceSlot_earliest_le pqx holds.registryIndexable advancedOk
+
+/-- An upgrade keeps the records well formed: only the upgrade to PQ reaches PQ. -/
+theorem RecordsWellFormed.of_upgradeNext {config : Config} {checks : SignatureChecks}
+    {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (computed : upgradeNext config checks pre = .ok post) :
+    ∀ pq, RecordsWellFormed config post.val.state pq := by
+  intro pq
+  obtain ⟨fork, state⟩ := pre
+  cases fork
+  case hegota =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    exact .of_upgradeToPq upgraded
+  case pq =>
+    simp only [upgradeNext] at computed
+    cases computed
+  all_goals
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    first
+      | (obtain ⟨_, -, rfl⟩ := computed; exact absurd pq (by dsimp only; decide))
+      | cases computed
+
+/-- The upgrades of a slot keep the records well formed. -/
+theorem RecordsWellFormed.of_processUpgrades {config : Config} {checks : SignatureChecks}
+    {forked after : ForkedBeaconState preset}
+    (computed : processUpgrades config checks forked = .ok after) :
+    (∀ pq : .pq ≤ forked.fork, RecordsWellFormed config forked.state pq) →
+      ∀ pq : .pq ≤ after.fork, RecordsWellFormed config after.state pq := by
+  fun_induction processUpgrades config checks forked generalizing after with
+  | case1 forked _ more =>
+    obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp computed
+    exact fun _ => more next rest (RecordsWellFormed.of_upgradeNext nextOk)
+  | case2 forked _ =>
+    cases computed
+    exact id
+
+/-! ## A chain and a run -/
+
+/-- One step of a chain keeps the attester records well formed, once the end of the
+consolidation queue after it is below `FAR_FUTURE_EPOCH`. The step that crosses into PQ writes
+well-formed records. -/
+theorem ChainStep.recordsWellFormed {config : Config} {checks : SignatureChecks}
+    {x y : ForkedBeaconState preset} (step : ChainStep config checks x y)
+    (holds : Invariant x.state) (pq : .pq ≤ y.fork)
+    (wf : x.fork < .pq ∨ ∃ pqx, RecordsWellFormed config x.state pqx)
+    (booked : y.state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≠
+      FAR_FUTURE_EPOCH) :
+    RecordsWellFormed config y.state pq := by
+  cases step with
+  | block engine signed _ computed =>
+    obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps computed
+    rcases wf with early | ⟨_, wf⟩
+    · exact absurd pq (Nat.not_le_of_lt early)
+    · exact wf.of_processBlock blockRun.processedOk
+  | slot computed =>
+    obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
+    rcases wf with early | ⟨pqx, wf⟩
+    · exact RecordsWellFormed.of_processUpgrades upgraded
+        (fun pq' => absurd pq' (Nat.not_le_of_lt early)) pq
+    · cases processUpgrades_eq_of_fork_le upgraded (Nat.le_trans (fork_le_pq _) pqx)
+      exact wf.of_advanceSlot holds.registryIndexable booked advancedOk
+
+/-- Every PQ state of a run keeps the attester records well formed, once the end of the
+consolidation queue at its last state is below `FAR_FUTURE_EPOCH`: that end never moves back. -/
+theorem Run.recordsWellFormed {config : Config} {checks : SignatureChecks}
+    {first last : ForkedBeaconState preset} (holds : Invariant first.state)
+    (wf : first.fork < .pq ∨ ∃ pqf, RecordsWellFormed config first.state pqf)
+    (run : Run config checks first last) (pq : .pq ≤ last.fork)
+    (booked : last.state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≠
+      FAR_FUTURE_EPOCH) :
+    RecordsWellFormed config last.state pq := by
+  induction run with
+  | nil =>
+    rcases wf with early | ⟨_, wf⟩
+    · exact absurd pq (Nat.not_le_of_lt early)
+    · exact wf
+  | @snoc middle _ pre step ih =>
+    have middleHolds := Run.invariant holds pre
+    refine step.chainStep.recordsWellFormed middleHolds pq ?_ booked
+    by_cases mpq : .pq ≤ middle.fork
+    · exact .inr ⟨mpq, ih mpq (ne_far_of_le
+        (step.chainStep.earliest_le middleHolds mpq pq) booked)⟩
+    · exact .inl (Nat.lt_of_not_le mpq)
 
 end EthLib.Consensus
