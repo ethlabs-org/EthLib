@@ -181,7 +181,8 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     --
     -- So the consolidation cursor plus that charge must be at most the next exit ceiling.
     --
-    -- The run charge of the consolidation queue gives it. Before PQ the queue end stays.
+    -- It is an open input, like the reserve issuance: the exit ceiling of the run does not yet
+    -- cover the charge. Before PQ the queue end stays.
     (consolidationRoom : ∀ pq : .pq ≤ fork,
       consolidationCursor (Nat.le_trans (by decide) pq) state +
           epochConsolidationChargeAt preset config budget ≤
