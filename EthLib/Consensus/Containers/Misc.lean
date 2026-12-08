@@ -87,6 +87,31 @@ instance : SszType Validator :=
       ⟨pubkey, withdrawalCredentials, effectiveBalance, slashed, activationEligibilityEpoch,
         activationEpoch, exitEpoch, withdrawableEpoch⟩)
 
+/-- From PQ: when a validator attests, as PQ `AttesterRecord` at spec [488ade24c] defines it.
+
+A validator attests from its attester activation epoch until its attester exit epoch, while active.
+
+A record whose attester exit epoch is `FAR_FUTURE_EPOCH` holds a seat in the attesting set.
+
+A record with an earlier attester exit epoch hands its seat over at that epoch.
+
+[488ade24c]: https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/beacon-chain.md#attesterrecord
+-/
+structure AttesterRecord where
+  /-- The validator. -/
+  validatorIndex : ValidatorIndex
+  /-- The epoch at which it joins the attesting set. -/
+  attesterActivationEpoch : Epoch
+  /-- The epoch at which it leaves the attesting set. -/
+  attesterExitEpoch : Epoch
+  deriving DecidableEq, Repr, Inhabited
+
+instance : SszType AttesterRecord :=
+  .container ["validator_index", "attester_activation_epoch", "attester_exit_epoch"]
+    (fun r => (r.validatorIndex, r.attesterActivationEpoch, r.attesterExitEpoch))
+    (fun (validatorIndex, attesterActivationEpoch, attesterExitEpoch) =>
+      ⟨validatorIndex, attesterActivationEpoch, attesterExitEpoch⟩)
+
 /-- What an attestation votes for: a head block, and a source and target checkpoint. -/
 structure AttestationData where
   /-- The slot of the attestation. -/

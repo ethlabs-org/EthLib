@@ -125,7 +125,8 @@ def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
     ptcWindow := fun _ => .ofVector committees
     validatorPqRegistrations := fun _ => pre.validatorPqRegistrations (by decide)
     builderPqRegistrations := fun _ => pre.builderPqRegistrations (by decide)
-    validatorPreregistrations := fun _ => ⟨#[]⟩ }
+    validatorPreregistrations := fun _ => ⟨#[]⟩
+    attesterRecords := fun _ => ⟨#[]⟩ }
   -- The proposers of the upgrade epoch and of the lookahead, with the seeds of the Heze state.
   let lookahead ← liftAccessor (initializeProposerLookahead post)
   return { post with proposerLookahead := fun _ => lookahead }
