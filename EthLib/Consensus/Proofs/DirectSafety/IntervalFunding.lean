@@ -5345,6 +5345,227 @@ theorem funding_block_events_gloas {fork : Fork} {s : BeaconState preset fork}
   · cases ok
     exact rewardedZero
 
+/-- No event of a replay comes from the reserve. -/
+private def NoReserveEvents (events : List (BalanceEvent preset)) : Prop :=
+  ∀ e ∈ events, e.source ≠ .reserve
+
+private theorem noReserve_carry {fork : Fork}
+    {action : BeaconState preset fork → Except TransitionError (BeaconState preset fork)}
+    {pre post : BalanceReplay preset fork} (initial : NoReserveEvents pre.2)
+    (ok : carryBalance action pre = .ok post) : NoReserveEvents post.2 := by
+  simp only [carryBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+  obtain ⟨_, _, rfl⟩ := ok
+  exact initial
+
+private theorem noReserve_record {fork : Fork} {source : BalanceSource}
+    {limits : BeaconState preset fork → Except TransitionError (Nat × Nat)}
+    {action : BeaconState preset fork → Except TransitionError (BeaconState preset fork)}
+    {pre post : BalanceReplay preset fork} (notReserve : source ≠ .reserve)
+    (initial : NoReserveEvents pre.2)
+    (ok : recordBalance source limits action pre = .ok post) : NoReserveEvents post.2 := by
+  simp only [recordBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+  obtain ⟨_, _, _, _, rfl⟩ := ok
+  intro e member
+  rcases List.mem_append.mp member with old | new
+  · exact initial e old
+  · obtain rfl := List.mem_singleton.mp new
+    exact notReserve
+
+/-- Before Gloas, a block records no reserve event. -/
+private theorem noReserve_block_events {fork : Fork} {s : BeaconState preset fork}
+    (early : fork < .glamsterdam) (engine : ExecutionEngine preset fork)
+    (block : BeaconBlock preset fork) {post : BalanceReplay preset fork}
+    (ok : blockBalanceReplay (config := config) (checks := checks)
+      early engine s block = .ok post) : NoReserveEvents post.2 := by
+  have ordinary {pre post : BalanceReplay preset fork} {source : BalanceSource}
+      {limits : BeaconState preset fork → Except TransitionError (Nat × Nat)}
+      {action : BeaconState preset fork → Except TransitionError (BeaconState preset fork)}
+      (notReserve : source ≠ .reserve) (initial : NoReserveEvents pre.2)
+      (ok : recordBalance source limits action pre = .ok post) : NoReserveEvents post.2 :=
+    noReserve_record notReserve initial ok
+  unfold blockBalanceReplay at ok
+  obtain ⟨headed, headedOk, rest⟩ := bind_ok_iff.mp ok
+  have headedZero := noReserve_carry (by simp [NoReserveEvents]) headedOk
+  by_cases bellatrix : .bellatrix ≤ fork
+  case' pos =>
+    simp only [bellatrix, ↓reduceDIte] at rest
+    obtain ⟨executed, executedOk, rest⟩ := bind_ok_iff.mp rest
+    have executedZero := ordinary (by decide : BalanceSource.withdrawals ≠ .reserve)
+      headedZero executedOk
+  case' neg =>
+    simp only [bellatrix, ↓reduceDIte, pure, Except.pure, bind_ok_iff,
+      Except.ok.injEq, exists_eq_left'] at rest
+    have executedZero := headedZero
+  all_goals
+    try simp only [bind_ok_iff] at rest
+    obtain ⟨randao, randaoOk, voted, votedOk, expected, _, _, _,
+      proposed, proposedOk, attested, attestedOk, rewarded, rewardedOk, deposited, depositOk,
+      exited, exitOk, changed, changedOk, rest⟩ := rest
+    have randaoZero := noReserve_carry executedZero randaoOk
+    have votedZero := noReserve_carry randaoZero votedOk
+    have proposedZero := foldlM_ok_invariant (fun p => NoReserveEvents p.2)
+      (fun _ _ _ h ok => ordinary (by decide : BalanceSource.slashings ≠ .reserve) h ok)
+      votedZero proposedOk
+    have attestedZero := foldlM_ok_invariant (fun p => NoReserveEvents p.2)
+      (fun _ _ _ h ok => ordinary (by decide : BalanceSource.slashings ≠ .reserve) h ok)
+      proposedZero attestedOk
+    have rewardedZero := foldlM_ok_invariant (fun p => NoReserveEvents p.2)
+      (fun _ _ _ h ok => ordinary (by decide : BalanceSource.rewards ≠ .reserve) h ok)
+      attestedZero rewardedOk
+    have depositedZero := foldlM_ok_invariant (fun p => NoReserveEvents p.2)
+      (fun _ _ _ h ok => ordinary (by decide : BalanceSource.deposits ≠ .reserve) h ok)
+      rewardedZero depositOk
+    have exitedZero := noReserve_carry depositedZero exitOk
+    have changedZero := noReserve_carry exitedZero changedOk
+    by_cases electra : .pectra ≤ fork
+    case' pos =>
+      simp only [electra, ↓reduceDIte, bind_ok_iff] at rest
+      obtain ⟨deposits, depositRequestOk, withdrawals, withdrawalOk,
+        requested, consolidations, rest⟩ := rest
+      have depositsZero := noReserve_carry changedZero depositRequestOk
+      have withdrawalsZero := noReserve_carry depositsZero withdrawalOk
+      have requestedZero := foldlM_ok_invariant (fun p => NoReserveEvents p.2)
+        (fun _ _ _ h ok => ordinary (by decide : BalanceSource.excess ≠ .reserve) h ok)
+        withdrawalsZero consolidations
+    case' neg =>
+      simp only [electra, ↓reduceDIte, pure, Except.pure, bind_ok_iff,
+        Except.ok.injEq, exists_eq_left'] at rest
+      have requestedZero := changedZero
+    all_goals
+      split at rest
+      · exact ordinary (by decide : BalanceSource.sync ≠ .reserve) requestedZero rest
+      · cases rest; exact requestedZero
+
+/-- From Gloas, a block records no reserve event. -/
+private theorem noReserve_block_events_gloas {fork : Fork} {s : BeaconState preset fork}
+    (gloas : .glamsterdam ≤ fork) (engine : ExecutionEngine preset fork)
+    (block : BeaconBlock preset fork) {post : BalanceReplay preset fork}
+    (ok : gloasBlockBalanceReplay (config := config) (checks := checks)
+      gloas engine s block = .ok post) : NoReserveEvents post.2 := by
+  have ordinary {pre post : BalanceReplay preset fork} {source : BalanceSource}
+      {limits : BeaconState preset fork → Except TransitionError (Nat × Nat)}
+      {action : BeaconState preset fork → Except TransitionError (BeaconState preset fork)}
+      (notReserve : source ≠ .reserve) (initial : NoReserveEvents pre.2)
+      (ok : recordBalance source limits action pre = .ok post) : NoReserveEvents post.2 :=
+    noReserve_record notReserve initial ok
+  unfold gloasBlockBalanceReplay at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨paid, paidOk, headed, headedOk, executed, executedOk, randao, randaoOk, voted, votedOk,
+    proposed, proposedOk, attested, attestedOk, rewarded, rewardedOk, ok⟩ := ok
+  -- The parent records only events of the excess source.
+  have paidZero : NoReserveEvents paid.2 := fun event member selected =>
+    ((parentBalanceReplay_sources paidOk event member).elim (by simp) fun excess =>
+      absurd (excess.symm.trans selected) (by decide))
+  have headedZero := noReserve_carry paidZero headedOk
+  have executedZero := ordinary (by decide : BalanceSource.withdrawals ≠ .reserve)
+    headedZero executedOk
+  have randaoZero := noReserve_carry executedZero randaoOk
+  have votedZero : NoReserveEvents voted.2 := by
+    split at votedOk
+    · exact noReserve_carry randaoZero votedOk
+    · cases votedOk; exact randaoZero
+  have proposedZero := foldlM_ok_invariant (fun p => NoReserveEvents p.2)
+    (fun _ _ _ h ok => ordinary (by decide : BalanceSource.slashings ≠ .reserve) h ok)
+    votedZero proposedOk
+  have attestedZero := foldlM_ok_invariant (fun p => NoReserveEvents p.2)
+    (fun _ _ _ h ok => ordinary (by decide : BalanceSource.slashings ≠ .reserve) h ok)
+    proposedZero attestedOk
+  have rewardedZero := foldlM_ok_invariant (fun p => NoReserveEvents p.2)
+    (fun _ _ _ h ok => ordinary (by decide : BalanceSource.rewards ≠ .reserve) h ok)
+    attestedZero rewardedOk
+  -- From PQ the attestations end the block.
+  split at ok
+  · simp only [bind_ok_iff] at ok
+    obtain ⟨exited, exitOk, changed, changedOk, witnessed, witnessedOk, ok⟩ := ok
+    have exitedZero := noReserve_carry rewardedZero exitOk
+    have changedZero := noReserve_carry exitedZero changedOk
+    have witnessedZero := noReserve_carry changedZero witnessedOk
+    exact ordinary (by decide : BalanceSource.sync ≠ .reserve) witnessedZero ok
+  · cases ok
+    exact rewardedZero
+
+/-- Before PQ, the epoch replay records no reserve event. -/
+private theorem noReserve_epoch {fork : Fork} {s : BeaconState preset fork}
+    (before : fork < .pq) {post : BalanceReplay preset fork}
+    (ok : epochBalanceReplay (config := config) (checks := checks) s = .ok post) :
+    NoReserveEvents post.2 := by
+  have notPq : ¬ .pq ≤ fork := Nat.not_le.mpr before
+  refine (epochBalanceReplay_trace ok).transport
+    (fun a b : BalanceReplay preset fork => NoReserveEvents a.2 → NoReserveEvents b.2)
+    (fun _ => id) (fun one two held => two (one held)) ?_ (by simp [NoReserveEvents])
+  intro k _ pre after step held
+  cases k <;> simp only [epochReplayAction, notPq, ↓reduceDIte] at step
+  case justification | registry => exact noReserve_carry held step
+  case inactivity | eth1Reset =>
+    split at step
+    · exact noReserve_carry held step
+    · cases step; exact held
+  case rewards =>
+    exact replayRewards_induction (fun pre => NoReserveEvents pre.2)
+      (fun prior ok => noReserve_record (by decide) prior ok)
+      (fun penalty prior ok => noReserve_record
+        (by rcases penalty with rfl | rfl <;> decide) prior ok) held step
+  case slashings => exact noReserve_record (by decide) held step
+  case pendingDeposits | pendingConsolidations =>
+    split at step
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
+      obtain ⟨_, _, rfl⟩ := step
+      intro e member
+      rcases List.mem_append.mp member with old | new
+      · exact held e old
+      · obtain rfl := List.mem_singleton.mp new
+        nofun
+    · cases step; exact held
+  all_goals cases step; exact held
+
+/-- A step that starts before PQ records no reserve event.
+
+The reserve stage of the epoch replay runs only from PQ, and no block or upgrade records one. -/
+theorem _root_.EthLib.Consensus.Step.balanceEvents_no_reserve {x y : ForkedBeaconState preset}
+    (step : Step config checks x y) (before : x.fork < .pq)
+    {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
+    ∀ e ∈ events, e.source ≠ .reserve := by
+  cases step with
+  | @block fork start _ engine signed due ok =>
+    simp only [Step.balanceEvents] at replayed
+    split at replayed
+    · obtain ⟨post, postOk, last⟩ := bind_ok_iff.mp replayed
+      obtain rfl := Except.ok.inj last
+      exact noReserve_block_events ‹_› engine signed.message postOk
+    · obtain ⟨post, postOk, last⟩ := bind_ok_iff.mp replayed
+      obtain rfl := Except.ok.inj last
+      exact noReserve_block_events_gloas _ engine signed.message postOk
+  | slot ok =>
+    simp only [Step.balanceEvents] at replayed
+    obtain ⟨cached, -, rest⟩ := bind_ok_iff.mp replayed
+    obtain ⟨next, -, rest⟩ := bind_ok_iff.mp rest
+    -- The epoch replay runs only at the last slot of an epoch; the crossings follow.
+    have crossingsOnly {u : ForkedBeaconState preset} (crossings : List (BalanceEvent preset))
+        (ok : upgradeBalanceReplay (config := config) (checks := checks) u = .ok crossings) :
+        ∀ e ∈ crossings, e.source ≠ .reserve := fun e member => by
+      rw [upgradeBalanceReplay_crossing ok e member]
+      decide
+    split at rest
+    · obtain ⟨post, postOk, rest⟩ := bind_ok_iff.mp rest
+      obtain ⟨epochEvents, epochOk, rest⟩ := bind_ok_iff.mp rest
+      obtain rfl := Except.ok.inj epochOk
+      obtain ⟨advanced, -, rest⟩ := bind_ok_iff.mp rest
+      obtain ⟨crossings, crossingOk, rest⟩ := bind_ok_iff.mp rest
+      obtain rfl := Except.ok.inj rest
+      intro e member
+      rcases List.mem_append.mp member with epoch | crossing
+      · exact noReserve_epoch before postOk e epoch
+      · exact crossingsOnly crossings crossingOk e crossing
+    · obtain ⟨epochEvents, epochOk, rest⟩ := bind_ok_iff.mp rest
+      obtain rfl := Except.ok.inj epochOk
+      obtain ⟨advanced, -, rest⟩ := bind_ok_iff.mp rest
+      obtain ⟨crossings, crossingOk, rest⟩ := bind_ok_iff.mp rest
+      obtain rfl := Except.ok.inj rest
+      intro e member
+      rcases List.mem_append.mp member with epoch | crossing
+      · cases epoch
+      · exact crossingsOnly crossings crossingOk e crossing
+
 private theorem funding_no_deposit_credit {events : List (BalanceEvent preset)}
     (bounded : EventsBounded events) (zero : funding_no_deposits events) :
     (events.map funding_deposit_credit).sum = 0 := by
