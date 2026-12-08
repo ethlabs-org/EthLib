@@ -307,9 +307,17 @@ def penaltyDebit (j : Nat) (event : BalanceEvent preset) : Nat :=
     actualBalanceAt event.before j - actualBalanceAt event.after j
   else 0
 
-/-- The effective balance of a key that is eligible for the rewards of the previous epoch.
+/-- The effective balance of a key that passes `isEligibleValidator` for the previous epoch.
 
-A key that is not eligible, or whose eligibility cannot be decided, counts nothing. -/
+A key that fails it, or whose test cannot be decided, counts nothing.
+
+From PQ this is an upper bound on the eligible stake, not the eligibility of the rewards pass.
+
+An unslashed reserve validator that is active but has no attester record counts here.
+
+`getEligibleValidatorIndices` leaves that validator out.
+
+The bounds below need only that each key the pass finds eligible counts its effective balance. -/
 def eligibleWeight (state : BeaconState preset fork) (j : Nat) : Nat :=
   match state.validators.data[j]? with
   | some validator =>
