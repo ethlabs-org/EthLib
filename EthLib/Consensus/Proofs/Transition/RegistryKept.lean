@@ -290,10 +290,14 @@ The withdrawable epoch of a key with an assigned exit can only rise, and only fo
 
 The state invariant holds at the start.
 
-The guard `beforePq` is a temporary cut. A run that crosses the upgrade to PQ fails: the upgrade
-lowers an assigned exit after the PQ fork epoch to it (`upgradePqValidator_lowers_exit`). Its end
-state is the no-crossing guard `y.fork < .pq ∨ .pq ≤ x.fork`, or `life` restated as
-`RegistryLifecycleTo PQ_FORK_EPOCH`, whichever the readers need. -/
+The guard `beforePq` is a temporary cut. A run that crosses the upgrade to PQ can fail two fields.
+The upgrade lowers an assigned exit after the PQ fork epoch to that epoch
+(`upgradePqValidator_lowers_exit`), which breaks `life`. For an unregistered, unslashed key with
+an assigned exit, it also sets the withdrawable epoch to the minimum of the old one and the fork
+epoch plus the delay (`upgradePqValidator_eq`), which breaks `withdrawable`. For example, with the
+fork at epoch 10 and a delay of 4, exit 20 and withdrawable 24 become exit 10 and withdrawable 14.
+Its end state is the no-crossing guard `y.fork < .pq ∨ .pq ≤ x.fork`, or both `life` and
+`withdrawable` adapted to the upgrade. -/
 theorem Run.registryKept {x y : ForkedBeaconState preset}
     (holds : Invariant x.state) (tail : Run config checks x y) (beforePq : y.fork < .pq) :
     RegistryKept x.state y.state := by
