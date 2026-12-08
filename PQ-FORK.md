@@ -1434,3 +1434,11 @@ On runs from genesis, callers supply `sound` from `Run.invariant`, so no headlin
 `DebugReachable` starts from an arbitrary anchor, so `sound` is a real premise for it even before PQ.
 `receiver_fullMaximum_of_head_window` and `registered_of_shared_checkpoint` no longer take `recent`; their pre-PQ wrappers keep the `beforePq` binder for named callers.
 `NewlyActiveVotersInHeadWindow` gains a PQ case: a voter whose attester record first attests at the target. That is a run assumption at PQ that genesis does not imply, since `moveToAttestingSet` can start a record without changing a finite activation ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7517863053); GPT review 8a4e, [#13](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7531530364)).
+
+### Near-exit transport without the handover marker
+
+`PqDeposits.replaced` is gone, so the near-exit transport no longer has a handover case.
+`Transported` drops its `∨ (replaced v ∧ eligibility < current)` disjunct and concludes plain activity, and `NearExitKept.transport` and NearExitRun's `transport_of_split`/`transport_of_pqRun` conclude `isActiveAtFork b e i = true`.
+`NearExitKept` and `WriteKept` are mixed changes: their transport is stronger, and they lose the separate backwards marker and eligibility guarantee that `replaced` gave.
+`HandoverKept`, `NearExitKept.handover`, `handover_of_split`, `bookedValidator` and the step lemmas for `moveToActiveValidator`, the schedule and `replaceSmallest` are removed with those functions; nothing outside the two modules read them.
+The private `nearExitKept_stage` is gone, and with it a derivation for an arbitrary intermediate stage; the whole-epoch result follows from the aggregate laws ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7529822470); GPT review 8a4e).
