@@ -744,9 +744,10 @@ private theorem withdrawalRequest_consolidationFrame {fork : Fork}
     (ok : processWithdrawalRequest config s electra request = .ok t) :
     ((departureQueues electra t).2.2.1, (departureQueues electra t).2.2.2.1) =
       ((departureQueues electra s).2.2.1, (departureQueues electra s).2.2.2.1) := by
-  rcases withdrawalRequest_cases early ok with
-    rfl | ⟨index, _, _, initiated⟩ | ⟨index, v, owed, _, paid⟩
+  rcases withdrawalRequest_cases ok with
+    rfl | ⟨pq, _⟩ | ⟨index, _, _, initiated⟩ | ⟨index, v, owed, _, paid⟩
   · rfl
+  · exact absurd pq (Nat.not_le_of_lt early)
   · have frame := initiateExit_consolidationFrame electra initiated
     rw [frame]
   · simp only [requestPartialWithdrawal, bind_ok_iff, liftAccessor_ok] at paid

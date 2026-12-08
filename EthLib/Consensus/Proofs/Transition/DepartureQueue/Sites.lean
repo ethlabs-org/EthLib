@@ -574,10 +574,11 @@ private theorem withdrawal_request_exit_site {fork : Fork} {s t : BeaconState pr
       DepartureCoverage s t calls ∧ PartialsAppended electra s t calls ∧
       ∀ called ∈ calls, exitChurnLimit config s = .ok called.call.rate ∧
         computeActivationExitEpoch preset (getCurrentEpoch s) = .ok called.call.first := by
-  rcases withdrawalRequest_cases early ok with same | ⟨index, _, _, exited⟩ |
+  rcases withdrawalRequest_cases ok with same | ⟨pq, _⟩ | ⟨index, _, _, exited⟩ |
     ⟨index, v, owed, _, withdrawn⟩
   · subst t
     exact ⟨[], .nil _ _, .of_data rfl, .of_kept rfl, by simp⟩
+  · exact absurd pq (Nat.not_le_of_lt early)
   · obtain ⟨calls, trace, appended, sites, covered⟩ := initiate_exit_site electra exited
     exact ⟨calls, trace, DepartureCoverage.of_accessor indexable covered, appended, sites⟩
   · obtain ⟨registry, calls, trace, appended, sites⟩ := partial_exit_site electra withdrawn
@@ -1479,14 +1480,17 @@ private theorem parentPayload_sites {fork : Fork} (electra : .pectra ≤ fork)
         SitePrefix s site ∧ site.slot = s.slot ∧
         exitChurnLimit config site = .ok called.call.rate ∧
         computeActivationExitEpoch preset (getCurrentEpoch site) = .ok called.call.first := by
-  rcases processParentExecutionPayload_ok early ok with ⟨empty, _, rfl⟩ |
-    ⟨full, settled, deposited, withdrawn, consolidated, builderDeposited, exited, _, _, bits,
-      settledOk, depositedOk, withdrawnOk, consolidatedOk, buildersOk, exitsOk, -, -, parentedEq⟩
+  rcases processParentExecutionPayload_ok ok with ⟨empty, _, rfl⟩ |
+    ⟨full, -, settled, deposited, withdrawn, consolidated, builderDeposited, exited, _, _, bits,
+      settledOk, depositedOk, withdrawnOk, consolidatedOk, buildersOk, exitsOk, -, -, parentedEq⟩ |
+    ⟨_, pq, _⟩
   -- An empty parent runs no request.
   · refine ⟨[], ?_, [], [], .of_data rfl, .nil _ _, .nil _ _, .of_kept rfl, by simp,
       by simp [ConsolidationCallSites], by simp, by simp⟩
     simp only [parentConsolidationSites, ne_eq, empty, not_false_eq_true, ↓reduceIte, pure,
       Except.pure]
+  -- A PQ parent does not occur before PQ.
+  on_goal 2 => exact absurd pq (Nat.not_le_of_lt early)
   obtain ⟨settledPrefix, settledData, settledQueues⟩ := settle_sitePrefix electra settledOk
   have settledIndexable : settled.RegistryIndexable := by
     unfold BeaconState.RegistryIndexable
