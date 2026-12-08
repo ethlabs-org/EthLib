@@ -170,7 +170,8 @@ theorem processEpoch_earliestConsolidationEpoch {config : Config} {checks : Sign
       exact congrArg (·.earliestConsolidationEpoch) restored
   case pendingDeposits =>
     split at edge
-    · exact (consolidationLaws beforePq).processPendingDepositsAtFork edge
+    · exact (consolidationLaws beforePq).processPendingDepositsAtFork
+        (fun pq => absurd pq (Nat.not_le_of_lt beforePq)) edge
     · exact edge ▸ rfl
   all_goals exact absurd ⟨nofun, nofun, nofun, nofun⟩ ordinary
 
@@ -1300,7 +1301,9 @@ theorem processEpoch_earliestConsolidationEpoch_le {config : Config} {checks : S
   by_cases deposits : stage = .pendingDeposits
   · subst deposits
     simp only [Edge, electra, ↓reduceDIte] at edge
-    exact consolidationRaisedLaws.processPendingDepositsAtFork edge
+    exact consolidationRaisedLaws.processPendingDepositsAtFork
+      (fun _ => ⟨consolidationRaisedLaws.bookConsolidation,
+        fun _ _ _ _ _ _ _ _ => UInt64.le_refl _⟩) edge
   by_cases registry : stage = .registry
   · subst registry
     exact consolidationRaisedLaws.toEpochStepLaws.epochEdge (stage := .registry)
