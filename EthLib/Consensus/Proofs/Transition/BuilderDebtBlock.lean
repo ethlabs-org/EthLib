@@ -113,9 +113,9 @@ private theorem builders_size_processParentExecutionPayload {gloas : .glamsterda
     deposited exitsOk
 
 /-- The sync aggregate keeps the builder fields, the slot and the slot of the latest block. -/
-private theorem builderFrame_processSyncAggregate {altair : .altair ≤ fork}
+private theorem builderFrame_processSyncAggregate {during : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
-    (computed : processSyncAggregate config checks state altair aggregate = .ok after) :
+    (computed : processSyncAggregate config checks state during aggregate = .ok after) :
     BuilderFrame state after := by
   obtain ⟨run, rfl⟩ := processSyncAggregate_ok computed
   have folded := run.nextOk
@@ -149,7 +149,7 @@ theorem processBlock_gloas_steps (gloas : .glamsterdam ≤ fork)
       -- The number of builders after the header is that after the block.
       (headed.builders gloas).data.size = (after.builders gloas).data.size := by
   obtain ⟨parented, headed, withdrawn, bidded, revealed, voted, operated, _, parentOk, headedOk,
-    withdrawnOk, biddedOk, revealedOk, votedOk, kept, operatedOk, synced⟩ :=
+    withdrawnOk, biddedOk, revealedOk, votedOk, kept, operatedOk, synced, skipped⟩ :=
     processBlock_gloas_ok gloas computed
   have revealedFrame : BuilderFrame bidded revealed := by
     obtain ⟨_, rfl⟩ := processRandao_eq revealedOk
@@ -163,13 +163,20 @@ theorem processBlock_gloas_steps (gloas : .glamsterdam ≤ fork)
       exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
     · rw [kept (Nat.le_of_not_lt before)]
       exact ⟨BuilderFrame.refl _, BlockFrame.refl _⟩
-  have syncedFrame := builderFrame_processSyncAggregate synced
+  -- Before PQ the sync aggregate follows the operations; from PQ nothing does.
+  have tail : BuilderFrame operated after ∧ BlockFrame operated after := by
+    by_cases before : fork < .pq
+    · exact ⟨builderFrame_processSyncAggregate (synced before),
+        frame_processSyncAggregate (synced before)⟩
+    · rw [skipped (Nat.le_of_not_lt before)]
+      exact ⟨BuilderFrame.refl _, BlockFrame.refl _⟩
+  have syncedFrame := tail.1
   have grows := Nat.le_trans (frame_processWithdrawals withdrawnOk).registryGrows <|
     Nat.le_trans (frame_processExecutionPayloadBid biddedOk).registryGrows <|
     Nat.le_trans (frame_processRandao revealedOk).registryGrows <|
     Nat.le_trans votedFrame.2.registryGrows <|
     Nat.le_trans (frame_processOperations operatedOk).registryGrows
-      (frame_processSyncAggregate synced).registryGrows
+      tail.2.registryGrows
   refine ⟨parented, headed, withdrawn, bidded, voted, operated, _, parentOk, headedOk,
     withdrawnOk, biddedOk, revealedFrame.trans votedFrame.1, operatedOk, syncedFrame, grows, ?_⟩
   rw [← processWithdrawals_builders_size (gloas := gloas) withdrawnOk, syncedFrame.builders,
