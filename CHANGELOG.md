@@ -9,6 +9,15 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `Consensus/Proofs/LivenessWindow.lean` states the gathering contract under the least inclusion delay, two slots from PQ by EIP-8530.
+  `GathersIncludedVotes` requires a step to give the timely target flag to each honest member of each committee of each slot of `IncludableSlot`.
+  Such a slot is at least the delay and at most the gap before the state.
+  It is in the current epoch, or in the previous one where a selector `late` takes it.
+  `IncludedVotesGathered` requires those flags at a state for its current-epoch slots at least the delay before it.
+  `PreviousVotesGathered` requires them for chosen slots of the previous epoch.
+  With no `late` slot and a delay of at most one slot, they give `GathersVotes` and `VotesGathered`.
+  With no `late` slot, the honest votes and steps are those of `HonestVote` and `Step.Honest`.
+
 - In Lean, `syncCommitteeRewardsResponse_of_not` (`Consensus/Proofs/BeaconApi/Rewards.lean`) shows that the sync committee rewards answer has code 400 outside Altair to Heze.
   Before Altair and from PQ a block has no sync aggregate, and from PQ a state has no sync committee either.
 
