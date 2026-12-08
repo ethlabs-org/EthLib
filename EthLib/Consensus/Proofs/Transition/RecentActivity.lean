@@ -6,6 +6,8 @@ import EthLib.Consensus.Proofs.Transition.PqDeposits
 import EthLib.Consensus.Proofs.Time
 import Batteries.Data.UInt
 
+/-! # Active validator membership at recent epochs -/
+
 @[expose] public section
 
 namespace EthLib.Consensus
@@ -66,7 +68,8 @@ private theorem recent_move {churn amount : Gwei} {marker booked : Epoch} {idx :
     · simp only [isRefillCandidate] at eligible
       split at eligible
       · contradiction
-      simp only [isEligibleForActivation, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at eligible
+      simp only [isEligibleForActivation, Bool.and_eq_true, beq_iff_eq,
+        decide_eq_true_eq] at eligible
       have notFar : ¬ FAR_FUTURE_EPOCH ≤ getCurrentEpoch state := by
         rw [UInt64.le_iff_toNat_le]; change ¬ 2^64-1 ≤ _; have := first.toNat_lt; omega
       simp [isActiveValidatorAtFork, pq, isActiveValidator, eligible.1.2, notFar]
@@ -101,8 +104,10 @@ private theorem recent_exit {idx : ValidatorIndex}
   have read : getValidator queued idx = .ok v := by rw [queuedEq]; exact found
   rw [setValidator_eq_setValidatorAt] at set
   refine first.trans (Recent.setAt (getValidator_eq_ok_iff.mp read) ?_ set)
-  have epoch : getCurrentEpoch queued = getCurrentEpoch state := congrArg (computeEpochAtSlot preset) first.1
-  have ordinary := isActiveValidator_eq_of_exit (old := v) (validator := { v with exitEpoch, withdrawableEpoch := withdrawable })
+  have epoch : getCurrentEpoch queued = getCurrentEpoch state :=
+    congrArg (computeEpochAtSlot preset) first.1
+  have ordinary := isActiveValidator_eq_of_exit (old := v)
+    (validator := { v with exitEpoch, withdrawableEpoch := withdrawable })
     rfl far (activityFixedEpoch_lt_of_toNat_lt later) (getCurrentEpoch_le_activityFixedEpoch state)
   rw [epoch]
   unfold isActiveValidatorAtFork
@@ -132,7 +137,8 @@ private theorem recent_registry (pq : .pq ≤ fork)
     exact recent_exit (liftAccessor_ok.mp exited)
   split at action
   · rename_i eligible
-    exact False.elim ((Nat.not_lt_of_ge pq) (decide_eq_true_eq.mp (Bool.and_eq_true_iff.mp eligible).1))
+    exact False.elim ((Nat.not_lt_of_ge pq)
+      (decide_eq_true_eq.mp (Bool.and_eq_true_iff.mp eligible).1))
   · cases action; exact .of_data rfl rfl
 
 private theorem recent_epoch (pq : .pq ≤ fork)
@@ -144,7 +150,8 @@ private theorem recent_epoch (pq : .pq ≤ fork)
   have capella : .shapella ≤ fork := Nat.le_trans (by decide) pq
   have early : ¬ fork < .pq := Nat.not_lt_of_ge pq
   have late : ¬ fork < .hegota := Nat.not_lt_of_ge (Nat.le_trans (by decide) pq)
-  apply (processEpoch_trace step).transport Recent (fun _ => Recent.of_data rfl rfl) (fun a b => a.trans b)
+  apply (processEpoch_trace step).transport Recent (fun _ => Recent.of_data rfl rfl)
+    (fun a b => a.trans b)
   intro k _ s t action
   have edge := EpochStage.action_cases.mp action
   cases k <;> simp only [EpochStage.Edge, pq, electra, altair, capella, gloas, fulu, early,
@@ -155,7 +162,8 @@ private theorem recent_epoch (pq : .pq ≤ fork)
   case inactivity => rw [processInactivityUpdates_frame edge]; exact .of_data rfl rfl
   case rewards => rw [processRewardsAndPenalties_frame edge]; exact .of_data rfl rfl
   case reserveRewards =>
-    apply processReserveRewards_rel Recent (fun _ => Recent.of_data rfl rfl) (fun a b => a.trans b) _ edge
+    apply processReserveRewards_rel Recent (fun _ => Recent.of_data rfl rfl)
+      (fun a b => a.trans b) _ edge
     intro _ _ _ _ inc
     obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
     exact .of_data rfl rfl
@@ -176,8 +184,12 @@ private theorem recent_epoch (pq : .pq ≤ fork)
     obtain ⟨v, found, _, _, effectiveBalance, _, set⟩ := update
     exact prior.trans (Recent.setAt (w := { v with effectiveBalance })
       (getValidatorAt_eq_ok_iff.mp found) rfl set)
-  case slashingsReset => obtain ⟨_, _, _, _, rfl⟩ := processSlashingsReset_eq edge; exact .of_data rfl rfl
-  case randaoReset => obtain ⟨_, _, _, _, _, _, rfl⟩ := processRandaoMixesReset_eq edge; exact .of_data rfl rfl
+  case slashingsReset =>
+    obtain ⟨_, _, _, _, rfl⟩ := processSlashingsReset_eq edge
+    exact .of_data rfl rfl
+  case randaoReset =>
+    obtain ⟨_, _, _, _, _, _, rfl⟩ := processRandaoMixesReset_eq edge
+    exact .of_data rfl rfl
   case history =>
     unfold processHistoricalSummariesUpdate at edge
     simp only [bind, Except.bind, pure, Except.pure] at edge
@@ -189,7 +201,9 @@ private theorem recent_epoch (pq : .pq ≤ fork)
     obtain ⟨_, _, _, _, rfl⟩ := edge; exact .of_data rfl rfl
   all_goals subst t; exact .of_data rfl rfl
 
-/-- At an epoch boundary, the only epoch in the shared recent interval is the one just ended. -/
+/-- At every fork, a slot keeps active index membership at each epoch both states see as recent.
+
+At an epoch boundary the shared interval contains only the epoch just ended. -/
 theorem forkActiveAt_advanceSlot
     (computed : advanceSlot config checks state = .ok after) {epoch : Epoch}
     (low : getPreviousEpoch after ≤ epoch) (high : epoch ≤ getCurrentEpoch state) :
