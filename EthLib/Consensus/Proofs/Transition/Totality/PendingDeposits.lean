@@ -643,6 +643,7 @@ theorem applyPendingDepositPq_total_of_bids {config : Config} (checks : Signatur
       (n + 1) * k < 2 ^ 64)
     -- The active set of the state is dominated by that of the input of the epoch.
     (dominated : PqDeposits.ActiveDominated (getCurrentEpoch state) input state)
+    -- The effective balances of the input sum to less than `2^64`, so its churn fits in 64 bits.
     (inputSum : effectiveBalanceSum input < 2 ^ 64) :
     ∃ t, applyPendingDepositPq config checks state pq d = .ok t ∧
       (max (t.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first).toNat +
