@@ -969,7 +969,7 @@ public theorem Execution.honestHeadsCover_of_historical_anchor [DecidablePred (�
     maxLookahead ring
     admitted half votes fits prompt windows
     (Execution.votersInHeadWindow_of_newlyActive anchored start (UInt64.le_of_eq anchorSlot)
-      fit.positive minLookahead maxLookahead ring newVoters)
+      fit.positive minLookahead maxLookahead ring newVoters sound)
     anchored sound anchorSlot anchorBoundary
     start caller callerUpToDate headNode slotOk beginOk timeEq blockOk parentOk sourceOk boostOk
     firstOk lastOk beforeOk maximumOk parentParticipantsOk registry aligned increment supportOk
@@ -1120,7 +1120,7 @@ public theorem Execution.honestHeadsCover_of_signed_justification [DecidablePred
     maxLookahead ring
     admitted half votes fits prompt windows
     (Execution.votersInHeadWindow_of_newlyActive anchored start (UInt64.le_of_eq anchorSlot)
-      positive minLookahead maxLookahead ring newVoters)
+      positive minLookahead maxLookahead ring newVoters sound)
     anchored sound anchorSlot anchorBoundary
     start caller callerUpToDate headNode slotOk beginOk timeEq blockOk parentOk sourceOk boostOk
     firstOk lastOk beforeOk maximumOk parentParticipantsOk registry aligned increment supportOk
@@ -1619,7 +1619,7 @@ public theorem Execution.honestHeadsCover_of_checked_call [DecidablePred (· ∈
       maxLookahead ring
       admitted half votes fits prompt windows
       (Execution.votersInHeadWindow_of_newlyActive anchored start (UInt64.le_of_eq anchorSlot)
-        fit.positive minLookahead maxLookahead ring newVoters)
+        fit.positive minLookahead maxLookahead ring newVoters sound)
       anchored sound anchorSlot anchorBoundary start caller callerUpToDate ⟨_, headOk, rfl⟩ slotOk
       beginOk timeEq blockOk parentOk sourceOk boostOk firstOk lastOk beforeOk maximumOk
       parentParticipantsOk registry aligned increment supportOk discountOk adversaryOk marginLt

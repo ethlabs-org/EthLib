@@ -195,12 +195,8 @@ private theorem Kept.partialWithdrawal {electra : .pectra ≤ fork} {index : Val
 
 private theorem Kept.withdrawalRequest {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) : Kept s t := by
-  rcases withdrawalRequest_cases ok with rfl | ⟨-, _, -, reserve⟩ | ⟨_, _, _, exited⟩ |
-    ⟨_, _, _, _, withdrawn⟩
+  rcases withdrawalRequest_cases ok with rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
   · exact Kept.refl _
-  · -- From PQ a full exit of a reserve validator writes only that validator.
-    obtain ⟨_, _, _, _, set⟩ := PqDeposits.initiateReserveExit_success reserve
-    exact Kept.setValidator set
   · exact Kept.exit exited
   · exact Kept.partialWithdrawal withdrawn
 
@@ -409,11 +405,9 @@ private theorem parentPayload_rel (R : BeaconState preset fork → BeaconState p
     · -- A preregistration writes only the list of preregistrations.
       obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
       exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    · -- An exit request keeps the state, exits a reserve validator, or starts an exit.
-      rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, fast⟩ | ⟨_, exit⟩
+    · -- An exit request keeps the state or starts an exit.
+      rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exit⟩
       · exact Kept.refl _
-      · obtain ⟨_, _, _, _, set⟩ := PqDeposits.initiateReserveExit_success fast
-        exact Kept.setValidator set
       · exact Kept.exit exit
 
 /-- From Gloas, the payload of the parent keeps the facts. -/
