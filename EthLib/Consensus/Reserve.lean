@@ -127,7 +127,8 @@ def getReplaceableValidatorIndices (state : BeaconState preset fork) (pq : .pq â
 /-- The body of PQ `get_effective_balance_cap`, at spec [03c95d358], for a validator already read.
 
 The caller passes the validator at `index`.
-The effective balance update uses it so that the cap reads the same validator as the update.
+The active test and the maximum read that validator.
+The seat test `hasSeat` still reads the registry at `index` for the validator's exit epoch.
 
 [03c95d358]: https://github.com/ethlabs-org/consensus-specs/blob/03c95d358cae1252f9adb5f071f339b095db0400/specs/_features/pq/beacon-chain.md#new-get_effective_balance_cap
 -/
