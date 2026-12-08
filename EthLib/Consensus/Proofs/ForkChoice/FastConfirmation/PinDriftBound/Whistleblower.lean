@@ -568,7 +568,7 @@ private theorem created_active (h : Setting config checks g split fin pulled anc
     ⟨UInt64.ofNat i, UInt64.toNat_ofNat_of_lt' below⟩
   subst hvi
   have member_active : v ∈ activeVoters counted :=
-    List.mem_toFinset.mpr (mem_getActiveValidatorIndices_of_isActiveAt active)
+    List.mem_toFinset.mpr (mem_getActiveValidatorIndices_of_isActiveAt h.beforePq active)
   have activated := Internal.activated_of_activeVoters h.beforePq h.countedIndexable member_active
   have absent : split.validators.data.size ≤ v.toNat := Nat.le_of_not_lt created
   have key := Internal.key_of_lowGain h lowGain
@@ -593,7 +593,9 @@ private theorem created_active (h : Setting config checks g split fin pulled anc
     obtain ⟨u, found, far, reached⟩ := Step.slashed_activated step
       (Nat.le_trans electra (fork_le_of_chainSteps pre'.chainSteps)) bEarly h.caps
           (Internal.Setting.delay h) finite v.toNat
-      (((shared.append fromFin).append pre').exit_activated h.genesis v.toNat) flag
+      (fun u found assigned => ((shared.append fromFin).append pre').exit_activated h.genesis
+        v.toNat u found assigned |>.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt
+          (Nat.lt_trans (Nat.lt_of_le_of_lt step.chainStep.fork_le bEarly) (by decide)))) flag
     have := ahead a before u found far
     have := UInt64.le_iff_toNat_le.mp reached
     omega
@@ -913,8 +915,9 @@ private theorem slashedC_retained (h : Setting config checks g split fin pulled 
   have finSplit := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps fromFin.chainSteps)
   simp only at finSplit
   have shallow := h.shallow
-  have slashC := tailC.newly_slashed_withdrawableEpoch h.caps
-    (Internal.Setting.delay h) i.toNat vS wC foundS foundC unslashedS slashedAtC
+  have slashC := tailC.newly_slashed_withdrawableEpoch h.caps (Internal.Setting.delay h)
+    (slashedStart (h.toFin.some.append h.fromFin.some) h.genesis h.caps (Internal.Setting.delay h))
+    i.toNat vS wC foundS foundC unslashedS slashedAtC
   have late : (getCurrentEpoch pulled).toNat + 1 <
       wC.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by
     by_cases unset : vS.exitEpoch = FAR_FUTURE_EPOCH
@@ -927,10 +930,10 @@ private theorem slashedC_retained (h : Setting config checks g split fin pulled 
       have start := Run.departureCharges_epoch_ge_start tailC electra h.early c mem
       simp only at start
       omega
-    · obtain ⟨wL, foundL, kept⟩ := tailC.registryLifecycle.validators i.toNat vS foundS
+    · obtain ⟨wL, foundL, kept⟩ := (tailC.registryLifecycle h.beforePq).validators i.toNat vS foundS
       obtain rfl : wL = wC := Option.some.inj (foundL.symm.trans foundC)
       have exitC := congrArg UInt64.toNat (kept.exitEpoch unset)
-      obtain ⟨wR, foundR, keptR⟩ := tail.registryLifecycle.validators i.toNat vS foundS
+      obtain ⟨wR, foundR, keptR⟩ := (tail.registryLifecycle h.beforePq).validators i.toNat vS foundS
       have exitR := congrArg UInt64.toNat (keptR.exitEpoch unset)
       by_cases far : (getCurrentEpoch pulled).toNat + 1 < wR.exitEpoch.toNat
       · omega
@@ -1157,7 +1160,7 @@ private theorem newlySlashed_inactive_charged
   obtain ⟨u, foundS⟩ : ∃ u, split.validators.data[i]? = some u :=
     ⟨_, Array.getElem?_eq_getElem inside⟩
   have cleanU : u.slashed = false := by simpa [foundS] using unslashedS
-  obtain ⟨wc, foundC, lifeC⟩ := tailC.registryLifecycle.validators i u foundS
+  obtain ⟨wc, foundC, lifeC⟩ := (tailC.registryLifecycle h.beforePq).validators i u foundS
   have markedC : wc.slashed = true := by simpa [foundC] using slashedC
   by_cases unset : u.exitEpoch = FAR_FUTURE_EPOCH
   · have assigned : wc.exitEpoch ≠ FAR_FUTURE_EPOCH :=
@@ -1167,13 +1170,14 @@ private theorem newlySlashed_inactive_charged
       tailC.departure_charge_of_assigned i u wc foundS foundC unset assigned
     exact ⟨c, inRun, index⟩
   exfalso
-  obtain ⟨w, foundP, lifeP⟩ := tail.registryLifecycle.validators i u foundS
+  obtain ⟨w, foundP, lifeP⟩ := (tail.registryLifecycle h.beforePq).validators i u foundS
   have exitP : w.exitEpoch = u.exitEpoch := lifeP.exitEpoch unset
   have exitC : wc.exitEpoch = u.exitEpoch := lifeC.exitEpoch unset
   have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
   have belowS := getCurrentEpoch_succ_lt_farFuture h.twoSlots split
   have activated : u.activationEpoch.toNat ≤ (getCurrentEpoch split).toNat :=
-    UInt64.le_iff_toNat_le.mp ((toFin.append fromFin).exit_activated h.genesis i u foundS unset)
+    UInt64.le_iff_toNat_le.mp ((toFin.append fromFin).exit_activated h.genesis i u foundS unset
+      |>.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforePq))
   have actAssigned : u.activationEpoch ≠ FAR_FUTURE_EPOCH := fun same => by
     rw [same] at activated
     omega
@@ -1185,9 +1189,10 @@ private theorem newlySlashed_inactive_charged
   · by_cases early : u.exitEpoch.toNat ≤ (getCurrentEpoch pulled).toNat + 1
     · -- R keeps the key unslashed and exits it by its next epoch, so `exitedSlashable` counts it
       apply notES
-      have delayS := (toFin.append fromFin).withdrawable_eq_exit_delay h.genesis i u foundS cleanU
-      have delayP := ((toFin.append fromFin).append tail).withdrawable_eq_exit_delay h.genesis i w
-        foundP slashedP
+      have delayS := (toFin.append fromFin).withdrawable_eq_exit_delay_of_lt_pq h.genesis
+        h.beforePq i u foundS cleanU
+      have delayP := ((toFin.append fromFin).append tail).withdrawable_eq_exit_delay_of_lt_pq
+        h.genesis h.beforePq i w foundP slashedP
       have unassigned : u.exitEpoch.toNat ≠ 2 ^ 64 - 1 := fun same =>
         unset (UInt64.toNat_inj.mp (by rw [same, far]))
       have positive := (Internal.Setting.delay h)
@@ -1265,7 +1270,8 @@ theorem envelope_of_clean_fin (h : Setting config checks g split fin pulled anc 
       · exact slashedLateSplit inSplit
       · have after := firstAfter split fromFin tail rfl inSplit
         have finalizedNat := UInt64.le_iff_toNat_le.mp h.finalized
-        exact Internal.slashed_withdrawable_of_clean h fromC v clean insideC
+        exact Internal.slashed_withdrawable_of_clean h (h.toFin.some.append toC) fromC v clean
+          insideC
           (UInt64.le_iff_toNat_le.mpr (by omega))
     have envC := Internal.envelope_of_voter h fromFin tail replayedF replayed v toC fromC cutC clean
       slashedLate insideC (Or.inr floorStart) (fun w fw clean' =>
@@ -1337,8 +1343,8 @@ private theorem induced_debited (h : Setting config checks g split fin pulled an
   have envelope := Internal.envelope_of_clean_fin h fromFin tail replayedF' replayed' v
     (Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps tail.chainSteps))
     (fun u foundU => Internal.unslashed_of_run fromFin foundU cleanSplit)
-    (fun splitSize => Internal.slashed_withdrawable_of_clean h tail v cleanSplit splitSize
-      h.finalized) late
+    (fun splitSize => Internal.slashed_withdrawable_of_clean h
+      (h.toFin.some.append fromFin) tail v cleanSplit splitSize h.finalized) late
   have incBig := h.facts.incrementSize
   have hW : Internal.slashW (pinTerms config pulled anc fin) v.toNat <
       preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by omega
@@ -2234,8 +2240,9 @@ private theorem created_credC_le (h : Setting config checks g split fin pulled a
   -- from the step on, the key is exited and not withdrawable through C
   have exited := Internal.exitEpoch_toNat_lt_of_ne_far set
   have held : (getCurrentEpoch counted).toNat < w.withdrawableEpoch.toNat := by
-    have delay := (((shared.append fromFin).append pre).snoc step).exit_withdrawable_delay
-      h.genesis v.toNat w foundB set
+    have delay := (((shared.append fromFin).append pre).snoc step).exit_withdrawable_delay_of_lt_pq
+      h.genesis (Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) h.beforePq) v.toNat w
+      foundB set
     have shallow := h.shallow
     have near := h.near
     have called := UInt64.le_iff_toNat_le.mp (Internal.Setting.called h)
@@ -2582,19 +2589,16 @@ private theorem charge_due (h : Setting config checks g split fin pulled anc cou
   -- Before PQ only the first of the three ways to assign an exit applies.
   have activated : v.activationEpoch ≤ getCurrentEpoch stop.state.state := by
     rcases step.chainStep.exit_assigned_activated stopElectra atStop atNext unset assigned with
-      activated | ⟨-, -, -, -, -, -, -, -, upgraded, -⟩ | ⟨pq, -⟩
+      activated | ⟨pq, -⟩
     · exact activated
-    · rw [upgraded] at nextEarly
-      exact absurd nextEarly (Nat.lt_irrefl _)
-    · exact absurd (Nat.lt_of_le_of_lt (Nat.le_trans pq step.chainStep.fork_le) nextEarly)
-        (Nat.lt_irrefl _)
+    · exact absurd (Nat.lt_of_le_of_lt pq nextEarly) (Nat.lt_irrefl _)
   have activatedNat := UInt64.le_iff_toNat_le.mp activated
   have toCounted := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps stop.post.chainSteps)
   simp only at toCounted
   have stepLow := DirectSafety.Run.departureCharges_epoch_ge_start (Run.nil.snoc step) stopElectra
     (Nat.lt_of_le_of_lt (fork_le_of_chainSteps remaining.chainSteps) h.early) c
     (by simpa [Run.departureCharges] using inStep)
-  obtain ⟨last, located, kept⟩ := stop.post.registryLifecycle.validators i v atStop
+  obtain ⟨last, located, kept⟩ := (stop.post.registryLifecycle h.beforePq).validators i v atStop
   have below := getCurrentEpoch_succ_lt_farFuture h.twoSlots stop.state.state
   have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
   have sameActivation := kept.activationEpoch (fun same => by
@@ -2609,7 +2613,7 @@ private theorem charge_due (h : Setting config checks g split fin pulled anc cou
     · exact absurd (isActiveAt_eq_true_iff.mpr ⟨last, located, now⟩) inactive
   simp only [isActiveValidator, Bool.and_eq_false_iff, decide_eq_false_iff_not] at notActive
   have due : c.epoch ≤ (getCurrentEpoch counted).toNat := by
-    rw [← epochC]
+    rw [← epochC.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforePq)]
     rcases notActive with late | exited
     · exact absurd (UInt64.le_iff_toNat_le.mpr (by rw [sameActivation]; omega)) late
     · exact Nat.le_of_not_lt fun lt => exited (UInt64.lt_iff_toNat_lt.mpr lt)
@@ -2873,7 +2877,8 @@ private theorem bF_zero_of_active (h : Setting config checks g split fin pulled 
       simp only [Option.any_some, decide_eq_false_iff_not]
       intro exited
       obtain ⟨w0, foundFin, kept⟩ := Internal.exit_kept_of_le_fin h found exited
-      have inactive := Internal.inactive_of_exited h.twoSlots (fromFin.append tailC) foundFin
+      have inactive := Internal.inactive_of_exited h.twoSlots (fromFin.append tailC) h.beforePq
+        foundFin
         (by rw [kept]; exact exited)
       simp only at inactive
       rw [inactive] at active
@@ -2961,7 +2966,7 @@ private theorem free_slashable (h : Setting config checks g split fin pulled anc
   have oldFound := Array.getElem?_eq_getElem inside
   have oldUnslashed : split.validators.data[i].slashed = false := by
     simpa [oldFound] using unslashedS
-  obtain ⟨w, foundR, -⟩ := rp.registryLifecycle.validators i _ oldFound
+  obtain ⟨w, foundR, -⟩ := (rp.registryLifecycle h.beforePq).validators i _ oldFound
   have unslashedR : w.slashed = false := by
     by_contra slashed
     exact notSlashedR (Internal.slashedRB_of_newly_slashed h oldFound foundR oldUnslashed
@@ -2972,7 +2977,7 @@ private theorem free_slashable (h : Setting config checks g split fin pulled anc
     · have bound := (Internal.tight_iff config pulled anc fin).mp tight
       have memberAC : (UInt64.ofNat i : ValidatorIndex) ∈ countedActiveVoters counted := by
         simpa [countedActiveVoters, activeVoters] using mem_getActiveValidatorIndices_of_isActiveAt
-          (by rw [roundTrip]; exact active)
+          h.beforePq (by rw [roundTrip]; exact active)
       have le := Internal.activation_le_of_active h (by omega) memberAC (by rw [roundTrip]; exact
         foundR)
       omega
@@ -3298,7 +3303,7 @@ private theorem whistle_free (h : Setting config checks g split fin pulled anc c
     refine free_k7 _ fun v member => ?_
     obtain ⟨inSC, ⟨⟨-, active⟩, -⟩⟩ := Finset.mem_filter.mp member
     refine ⟨by simpa [countedActiveVoters, activeVoters] using
-      mem_getActiveValidatorIndices_of_isActiveAt active, ?_⟩
+      mem_getActiveValidatorIndices_of_isActiveAt h.beforePq active, ?_⟩
     intro quorum
     have flag := (Finset.mem_filter.mp inSC).2.1
     simp only [countedQuorum, quorumVoters, Finset.mem_filter] at quorum
@@ -3680,7 +3685,7 @@ theorem budget_fall (h : Setting config checks g split fin pulled anc counted V)
     simpa [activeVoters] using (h.voting v voter).1
   obtain ⟨validator, found, active⟩ := (mem_getActiveValidatorIndices within).mp listed
   exact Internal.mem_positions_filter config pulled anc fin found
-    (isActiveAt_eq_true_iff.mpr ⟨validator, found, active⟩)
+    (isActiveAt_eq_true_iff.mpr ⟨validator, found, by simpa [h.beforePq] using active⟩)
 
 /-- The quorum reserve covers the stake that joins the active set. -/
 theorem budget_joining : (pinTerms config pulled anc fin).joining ≤

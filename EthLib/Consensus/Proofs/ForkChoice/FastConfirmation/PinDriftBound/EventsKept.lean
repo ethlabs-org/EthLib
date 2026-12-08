@@ -126,8 +126,8 @@ private theorem replayRewards_grew {f : Fork} {p q : BalanceReplay preset f}
 
 /-- Each stage of an epoch before the pending deposits keeps the registry. -/
 private theorem replay_stage {f : Fork} {k : EpochStage}
-    (member : k ∈ [EpochStage.justification, .inactivity, .rewards, .registry, .slashings,
-      .eth1Reset]) {p q : BalanceReplay preset f}
+    (member : k ∈ [EpochStage.justification, .inactivity, .rewards, .reserveRewards, .registry,
+      .slashings, .eth1Reset]) {p q : BalanceReplay preset f}
     (ok : epochReplayAction (config := config) (checks := checks) k p = .ok q) : Grew p q := by
   have sizeOf : ∀ {k' : EpochStage} (e : EpochStage.Edge config checks k' p.1 q.1),
       (k' ≠ .registry ∧ k' ≠ .pendingDeposits ∧ k' ≠ .effectiveBalances ∧
@@ -138,7 +138,7 @@ private theorem replay_stage {f : Fork} {k : EpochStage}
       (size : q.1.validators.data.size = p.1.validators.data.size) : Grew p q :=
     ⟨edge.registryKept, edge.slot_eq, size, fun e member => .inl (same ▸ member)⟩
   simp only [List.mem_cons, List.not_mem_nil, or_false] at member
-  rcases member with rfl | rfl | rfl | rfl | rfl | rfl
+  rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · simp only [epochReplayAction] at ok
     obtain ⟨action, same⟩ := PinDrift.Internal.carryBalance_cases ok
     exact ofEdge action same
@@ -155,6 +155,23 @@ private theorem replay_stage {f : Fork} {k : EpochStage}
       exact Grew.refl _
   · simp only [epochReplayAction] at ok
     exact replayRewards_grew ok
+  -- From PQ the reserve rewards record one reserve event.
+  · simp only [epochReplayAction] at ok
+    split at ok
+    · rename_i pq
+      obtain ⟨_, _, _, action, events⟩ := recordBalance_single ok
+      have edge : EpochStage.Edge config checks .reserveRewards p.1 q.1 := by
+        simp only [EpochStage.Edge, pq, ↓reduceDIte]; exact action
+      exact ⟨edge.registryKept, edge.slot_eq, sizeOf edge ⟨nofun, nofun, nofun, fun _ => nofun⟩,
+        fun e member => by
+          rcases PinDrift.Internal.mem_or_source_of_append events rfl member with old | new
+          · exact .inl old
+          · refine .inr ?_
+            rw [new]
+            exact (show BalanceSource.reserve ≠ .deposits by decide)⟩
+    · simp only [pure, Except.pure, Except.ok.injEq] at ok
+      subst ok
+      exact Grew.refl _
   · simp only [epochReplayAction] at ok
     obtain ⟨action, same⟩ := PinDrift.Internal.carryBalance_cases ok
     exact ofEdge action same (sameSizes_processRegistryUpdates (config := config)
@@ -236,8 +253,8 @@ theorem Step.deposit_input {u w : ForkedBeaconState preset}
     exact RegistryKept.of_data rfl
   have cachedSlot : cached.slot = u.state.slot := (frame_processSlot cachedOk).slot
   have trace := epochBalanceReplay_trace recordOk
-  change EpochTrace _ ([EpochStage.justification, .inactivity, .rewards, .registry, .slashings,
-    .eth1Reset] ++ [.pendingDeposits, .pendingConsolidations]) _ _ at trace
+  change EpochTrace _ ([EpochStage.justification, .inactivity, .rewards, .reserveRewards,
+    .registry, .slashings, .eth1Reset] ++ [.pendingDeposits, .pendingConsolidations]) _ _ at trace
   obtain ⟨six, head, rest⟩ := EpochTrace.append_iff.mp trace
   have grew : Grew (cached, []) six := head.transport (fun p q => Grew p q) Grew.refl Grew.trans
     (fun _ member _ _ computed => replay_stage member computed)
@@ -263,20 +280,23 @@ theorem Step.deposit_input {u w : ForkedBeaconState preset}
             rfl
           have same : getCurrentEpoch six.1 = getCurrentEpoch u.state := by
             simp only [getCurrentEpoch, grew.slot, cachedSlot]
+          have uBefore : u.fork < .pq := Nat.lt_trans
+            (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le early) (by decide)
+          rw [processPendingDepositsAtFork_of_before _ _ _ _ uBefore] at depositOk
           have deposits : PinDrift.Internal.ExitsStay six.1 deposited := fun i v found =>
             ⟨v, processPendingDeposits_getElem? depositOk i v found, rfl, rfl⟩
           have consolidations : PinDrift.Internal.ExitsStay deposited consolidated :=
             PinDrift.Internal.ExitsStay.of_data (congrArg (·.data)
-              (processPendingConsolidations_fields consolidatedOk).1)
+              ((processPendingConsolidations_fields consolidatedOk).1.1 uBefore))
           have updates : PinDrift.Internal.ExitsStay consolidated updated := fun i v found => by
             obtain ⟨balance, owned⟩ := processEffectiveBalanceUpdates_owned updatedOk found
             obtain ⟨_, read, -⟩ :=
-              processEffectiveBalanceUpdates_effectiveBalance_eq updatedOk found owned
+              processEffectiveBalanceUpdates_effectiveBalance_eq uBefore updatedOk found owned
             exact ⟨_, read, rfl, rfl⟩
           have upgraded : PinDrift.Internal.ExitsStay updated w.state :=
             PinDrift.Internal.ExitsStay.of_data
             ((processUpgrades_validators_of_electra (s := ⟨u.fork, advanced⟩) electraU
-              upgrades).trans (congrArg (·.data) validatorsEq))
+              upgrades (Nat.lt_trans early (by decide))).trans (congrArg (·.data) validatorsEq))
           have crossed : (getCurrentEpoch u.state).toNat < (getCurrentEpoch w.state).toNat := by
             rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat,
               (processUpgrades_slot upgrades).trans nextSlot,

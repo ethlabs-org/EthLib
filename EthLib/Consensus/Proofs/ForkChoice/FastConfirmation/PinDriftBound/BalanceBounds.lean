@@ -1617,7 +1617,8 @@ theorem c_ceiling (h : Setting config checks g split fin pulled anc counted V)
       Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps pre.chainSteps)
     obtain ⟨preMem, postMem⟩ := flip_path_mem pre step post cut
     have notSlot := Internal.step_flip_not_slot step
-      (Nat.le_trans h.electra (fork_le_of_chainSteps pre.chainSteps)) i insideM
+      (Nat.le_trans h.electra (fork_le_of_chainSteps pre.chainSteps))
+      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) h.beforePq) i insideM
       (Nat.not_lt.mpr flatM) largeN
     have capMin : PinTerms.capAt (⟨fork, split⟩ : ForkedBeaconState preset) i =
         preset.MIN_ACTIVATION_BALANCE.toNat := by omega
@@ -2002,12 +2003,12 @@ theorem capAt_le_capMax {z : ForkedBeaconState preset} (caps : CapOrder preset)
 
 /-- A key with an assigned exit epoch is inactive at every epoch from the exit on, along a run.
 
-The run keeps an assigned exit epoch. -/
+The run keeps an assigned exit epoch, and ends before PQ. -/
 theorem inactive_from_exit {x y : ForkedBeaconState preset} (tail : Run config checks x y)
-    {i : ℕ} {v : Validator} (found : x.state.validators.data[i]? = some v)
+    (early : y.fork < .pq) {i : ℕ} {v : Validator} (found : x.state.validators.data[i]? = some v)
     (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) {e : Epoch} (reached : v.exitEpoch ≤ e) :
     isActiveAt y.state e i = false := by
-  obtain ⟨later, foundLater, kept⟩ := tail.registryLifecycle.validators i v found
+  obtain ⟨later, foundLater, kept⟩ := (tail.registryLifecycle early).validators i v found
   have inactive : isActiveValidator later e = false := by
     unfold isActiveValidator
     simp
@@ -2061,13 +2062,17 @@ theorem exited_ceiling (h : Setting config checks g split fin pulled anc counted
     have within := BeaconState.registryWithinLimit_of_lt
       (Nat.lt_of_le_of_lt (fork_le_of_chainSteps r2.chainSteps) h.early) zs
     have index : i.toUInt64.toNat = i := toNat_toUInt64_of_lt within
-      (Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp found).1 r1.registryLifecycle.size_le)
+      (Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp found).1
+        (registryGrows_of_chainSteps r1.chainSteps))
     have previous := getPreviousEpoch_toNat zs
     have epochs := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps r1.chainSteps)
     simp only at epochs
-    have inactive := Internal.inactive_from_exit r1 found notFar (e := getPreviousEpoch zs)
+    have zBefore : zf < .pq := Nat.lt_trans
+      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps r2.chainSteps) h.early) (by decide)
+    have inactive := Internal.inactive_from_exit r1 zBefore found notFar (e := getPreviousEpoch zs)
       (UInt64.le_iff_toNat_le.mpr (by omega))
     obtain ⟨v, foundV, isActive⟩ := (mem_getActiveValidatorIndices within).mp active
+    simp only [isAttestingAtFork_of_lt zBefore] at isActive
     rw [index] at foundV
     have := isActiveAt_eq_true_iff.mpr ⟨v, foundV, isActive⟩
     rw [inactive] at this
@@ -2262,13 +2267,10 @@ theorem charge_activated {x y : ForkedBeaconState preset} (electra : .pectra ≤
   refine ⟨a, b, pre, step, post, split, v, w, found, later, unset, set, ?_, amount, epoch⟩
   rcases step.chainStep.exit_assigned_activated
       (Nat.le_trans electra (fork_le_of_chainSteps pre.chainSteps))
-      found later unset set with activated | ⟨-, -, -, -, -, -, -, -, upgraded, -⟩ | ⟨pq, -⟩
+      found later unset set with activated | ⟨pq, -⟩
   · exact activated
-  -- The other two ways reach PQ, which the run does not.
-  · rw [upgraded] at bLate
-    exact absurd (Nat.lt_of_le_of_lt bLate beforePq) (Nat.lt_irrefl _)
-  · exact absurd (Nat.lt_of_le_of_lt (Nat.le_trans pq (Nat.le_trans step.chainStep.fork_le bLate))
-      beforePq) (Nat.lt_irrefl _)
+  -- The other way reaches PQ, which the run does not.
+  · exact absurd (Nat.lt_of_le_of_lt (Nat.le_trans pq bLate) beforePq) (Nat.lt_irrefl _)
 
 /-- A charged key activated at the finalized state, and by R's epoch at C, is active at R.
 
@@ -2292,13 +2294,15 @@ theorem activated_key_at_pulled (h : Setting config checks g split fin pulled an
   obtain ⟨toPulled⟩ := h.toPulled
   have near := h.near
   -- the key at the split, at R and at C, with the activation of the finalized state
-  obtain ⟨x, foundSplit, lifeFin⟩ := fromFin.registryLifecycle.validators v.toNat w found
-  obtain ⟨u, foundPulled, lifeSplit⟩ := toPulled.registryLifecycle.validators v.toNat x foundSplit
+  obtain ⟨x, foundSplit, lifeFin⟩ :=
+    (fromFin.registryLifecycle h.beforePq).validators v.toNat w found
+  obtain ⟨u, foundPulled, lifeSplit⟩ :=
+    (toPulled.registryLifecycle h.beforePq).validators v.toNat x foundSplit
   have actSplit : x.activationEpoch = w.activationEpoch := lifeFin.activationEpoch activated
   have actPulled : u.activationEpoch = w.activationEpoch :=
     (lifeSplit.activationEpoch (actSplit ▸ activated)).trans actSplit
   obtain ⟨c, foundCounted, lifeAll⟩ :=
-    (fromFin.append tailC).registryLifecycle.validators v.toNat w found
+    ((fromFin.append tailC).registryLifecycle h.beforePq).validators v.toNat w found
   have actCounted : c.activationEpoch = w.activationEpoch := lifeAll.activationEpoch activated
   have atPulled : u.activationEpoch.toNat ≤ (getCurrentEpoch pulled).toNat := by
     rw [actPulled, ← actCounted]
@@ -2576,7 +2580,7 @@ private theorem exitQ_potential (h : Setting config checks g split fin pulled an
         ∀ u, m.state.validators.data[v.toNat]? = some u →
           (getCurrentEpoch pulled).toNat + 1 < u.withdrawableEpoch.toNat := by
     intro m n b step a _ w found
-    obtain ⟨last, located, kept⟩ := a.registryLifecycle.validators v.toNat w found
+    obtain ⟨last, located, kept⟩ := (a.registryLifecycle h.beforePq).validators v.toNat w found
     by_cases e : w.exitEpoch = FAR_FUTURE_EPOCH
     · rw [e]
       exact .inl (getCurrentEpoch_succ_lt_farFuture h.twoSlots pulled)
@@ -3293,15 +3297,15 @@ private theorem floorC_stay (h : Setting config checks g split fin pulled anc co
     have alignedM := ((toFin.append before).invariant h.genesis.invariant).effective_aligned
         h.aligned i.toNat
     have gap := add_le_of_lt_of_aligned alignedM aligned (by omega)
-    rcases before.effective_origin (.inl (Nat.le_refl _)) i.toNat inside with same | ⟨w, pre, post,
-        hpre, hm, hle⟩
+    rcases before.effective_origin_of_lt (.inl (Nat.le_refl _)) h.beforePq i.toNat inside with
+      same | ⟨w, pre, post, hpre, hm, hle⟩
     · omega
     have oldModulus : effectiveAt w i.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 := hm ▸
         alignedM
     have wSame := Internal.fork_eq_of_run pre post (Nat.le_refl _)
     obtain ⟨wF, wS⟩ := w
     obtain rfl : fork = wF := wSame.symm
-    obtain ⟨valW, initialW, -⟩ := pre.registryLifecycle.validators i.toNat val initial
+    obtain ⟨valW, initialW, -⟩ := (pre.registryLifecycle h.beforePq).validators i.toNat val initial
     have hwhole : (pre.append (post.snoc step)).append (after.append rest) =
         fromFin.append tailC := by
       show ((pre.append post).snoc step).append (after.append rest) = _
@@ -3404,8 +3408,8 @@ theorem retained_of_exit (h : Setting config checks g split fin pulled anc count
   intro m n before step after _ w _
   refine .inr fun u foundU => ?_
   have holds := Run.invariant (Genesis.invariant h.genesis) (toFin.append before)
-  obtain ⟨last, located, kept⟩ := ((Run.nil.snoc step).append after).registryLifecycle.validators
-    i.toNat u foundU
+  obtain ⟨last, located, kept⟩ :=
+    (((Run.nil.snoc step).append after).registryLifecycle h.beforePq).validators i.toNat u foundU
   by_cases unset : u.exitEpoch = FAR_FUTURE_EPOCH
   · have ordered := holds.exitsOrdered u (Array.mem_of_getElem? foundU)
     rw [unset] at ordered
@@ -3414,7 +3418,9 @@ theorem retained_of_exit (h : Setting config checks g split fin pulled anc count
     omega
   · have same := congrArg UInt64.toNat (kept.exitEpoch unset)
     have lastEq : last = wE := Option.some.inj (located.symm.trans foundE)
-    have delayed := (toFin.append before).exit_withdrawable_delay h.genesis i.toNat u foundU unset
+    have delayed := (toFin.append before).exit_withdrawable_delay_of_lt_pq h.genesis
+      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps ((Run.nil.snoc step).append after).chainSteps)
+        h.beforePq) i.toNat u foundU unset
     subst lastEq
     omega
 
@@ -3451,10 +3457,11 @@ theorem exit_kept_of_le_fin (h : Setting config checks g split fin pulled anc co
     by_cases unset : u.exitEpoch = FAR_FUTURE_EPOCH
     · obtain ⟨charge, member, -, epoch⟩ := (fromFin.append toPulled).departure_charge_of_assigned
         i u w foundFin foundPulled unset assigned
+      replace epoch := epoch.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforePq)
       have := late charge member
       omega
     · obtain ⟨last, located, kept⟩ :=
-        (fromFin.append toPulled).registryLifecycle.validators i u foundFin
+        ((fromFin.append toPulled).registryLifecycle h.beforePq).validators i u foundFin
       have lastEq : last = w := Option.some.inj (located.symm.trans foundPulled)
       rw [← lastEq]
       exact (kept.exitEpoch unset).symm
@@ -3695,7 +3702,7 @@ private theorem V_left (h : Setting config checks g split fin pulled anc counted
       by_contra later
       apply notAC
       simpa [countedActiveVoters, activeVoters] using mem_getActiveValidatorIndices_of_isActiveAt
-        (isActiveAt_eq_true_iff.mpr ⟨u, foundU, by
+        h.beforePq (isActiveAt_eq_true_iff.mpr ⟨u, foundU, by
           simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq,
             UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt]
           omega⟩)
@@ -3718,7 +3725,7 @@ private theorem V_left (h : Setting config checks g split fin pulled anc counted
         obtain ⟨x, found, -, epoch⟩ := Run.departure_charge_exit tailC c' mem'
         rw [idx'] at found
         obtain rfl : x = u := Option.some.inj (found.symm.trans foundU)
-        exact epoch
+        exact epoch.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforePq)
       have startC := DirectSafety.Run.departureCharges_epoch_ge_start tailC
         h.electra h.early c mem
       simp only at startC

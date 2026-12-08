@@ -1241,4 +1241,8 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
   The whole pin drift chain already runs under the `early` bound of `Run.start_state`, so the premise loses nothing on its readers.
   A PQ port of the pin drift bound is a later row, if wanted.
 - **Callers:** every reader is in `PinDriftBound` and passes `h.beforePq`, which `Setting.early` gives.
+- **Further readers:** `Internal.step_flip_not_slot`, `Internal.inactive_from_exit`, `Internal.inactive_of_exited` and `Internal.exited_not_proposer` take a bound before PQ on the state they read.
+  Each passes it to an upstream lemma that now takes it: `processUpgrades_validators_of_electra` or `Run.registryLifecycle`.
+- **Start invariant:** `Run.newly_slashed_withdrawableEpoch` takes the start invariant of slashed and registered keys, and `Internal.slashedStart` gives it from a run from genesis.
+  So `Internal.slashed_withdrawable_of_clean` takes a run from genesis to its start state.
 - **Review:** with the Keys row.
