@@ -1750,11 +1750,9 @@ theorem epochPrefix_slashedSpan {x outer : ForkedBeaconState preset}
     (depositsOk : EpochStage.Edge config checks .pendingDeposits reset deposited) :
     ∀ (i : Nat) (v w : Validator), x.state.validators.data[i]? = some v →
       deposited.validators.data[i]? = some w → v.slashed = true →
-      v.exitEpoch ≠ FAR_FUTURE_EPOCH →
         w.slashed = true ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
-          v.withdrawableEpoch ≤ w.withdrawableEpoch := fun i v w before after slashed _ =>
-  Run.slashed_withdrawableEpoch_mono_epoch run caps start cached
-    (epoch.depositTrace depositsOk) i v w before after slashed
+          v.withdrawableEpoch ≤ w.withdrawableEpoch :=
+  Run.slashed_withdrawableEpoch_mono_epoch run caps start cached (epoch.depositTrace depositsOk)
 
 /-- Support at the epoch after `c` is support at `c`, or an activation exactly at that epoch.
 

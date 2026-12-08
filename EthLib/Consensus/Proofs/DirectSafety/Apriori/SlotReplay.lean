@@ -536,7 +536,8 @@ private theorem reservedReplay_slot_last {g x : ForkedBeaconState preset} {fork 
       suffixTrace cachedReserve assignment cachedErasure prior cachedRetired cachedCover
       cachedFuture startLife (UInt64.lt_of_le_of_lt startCurrent finite) startCurrent ordered
       exits finite delayed delayTwo activationOrder nextOk twoSlots capped unique apart sources
-      initialZero slashedSpan horizon (Run.pendingConsolidationsOrdered shared genesis delay)
+      initialZero (fun i v w before after slashed _ => slashedSpan i v w before after slashed)
+      horizon (Run.pendingConsolidationsOrdered shared genesis delay)
       (run_slashed_exit_assigned shared genesis caps delay)
       provenance
   -- The pass keeps a sublist of the queue, and pays from states with the pass input's registry.
