@@ -46,16 +46,16 @@ theorem BeaconState.names_nodup : (BeaconState.names fork).Nodup := by
       "builders", "next_withdrawal_builder_index", "execution_payload_availability",
       "builder_pending_payments", "builder_pending_withdrawals", "latest_execution_payload_bid",
       "payload_expected_withdrawals", "ptc_window", "validator_pq_registrations",
-      "builder_pq_registrations"] :
+      "builder_pq_registrations", "validator_preregistrations"] :
       List String).Nodup := by decide
   refine all.sublist ?_
   unfold BeaconState.names
-  exact (((((((((((((((List.Sublist.refl _).append (untilNames_sublist _)).append
+  exact (((((((((((((((((List.Sublist.refl _).append (untilNames_sublist _)).append
     (List.Sublist.refl _)).append (untilNames_sublist _)).append (sinceNames_sublist _)).append
     (List.Sublist.refl _)).append (sinceNames_sublist _)).append (duringNames_sublist _)).append
-    (sinceNames_sublist _)).append (sinceNames_sublist _)).append (duringNames_sublist _)).append
-    (sinceNames_sublist _)).append (sinceNames_sublist _)).append (sinceNames_sublist _)).append
-    (sinceNames_sublist _))
+    (duringNames_sublist _)).append (sinceNames_sublist _)).append (sinceNames_sublist _)).append
+    (duringNames_sublist _)).append (sinceNames_sublist _)).append (sinceNames_sublist _)).append
+    (sinceNames_sublist _)).append (sinceNames_sublist _)).append (sinceNames_sublist _))
 
 /-- At Fulu, the fields of a state are those of Electra and the proposer lookahead. -/
 theorem BeaconState.names_fusaka :
