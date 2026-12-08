@@ -46,7 +46,7 @@ theorem BeaconState.names_nodup : (BeaconState.names fork).Nodup := by
       "builders", "next_withdrawal_builder_index", "execution_payload_availability",
       "builder_pending_payments", "builder_pending_withdrawals", "latest_execution_payload_bid",
       "payload_expected_withdrawals", "ptc_window", "validator_pq_registrations",
-      "builder_pq_registrations", "validator_preregistrations"] :
+      "builder_pq_registrations", "validator_preregistrations", "attester_records"] :
       List String).Nodup := by decide
   refine all.sublist ?_
   unfold BeaconState.names
@@ -238,7 +238,7 @@ variable [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat] [NeZero preset.SYNC_COMMITTE
   [NeZero (ptcSize preset fork).toNat] [NeZero (2 * preset.SLOTS_PER_EPOCH.toNat)]
   [NeZero ((preset.MIN_SEED_LOOKAHEAD.toNat + 2) * preset.SLOTS_PER_EPOCH.toNat)]
 
--- The fields of every fork make a tuple of forty-nine, beyond the default size of the search.
+-- The fields of every fork make a tuple of fifty, beyond the default size of the search.
 set_option synthInstance.maxSize 512 in
 instance : LawfulSszType (BeaconState preset fork) :=
   .forkContainer
