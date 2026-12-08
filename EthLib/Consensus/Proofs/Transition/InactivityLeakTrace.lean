@@ -78,22 +78,19 @@ theorem leakEpoch_processEpoch (altair : .altair ≤ fork)
       after.balances.data[index]? = some settled ∧ settled ≤ balance ∧
       -- Its new effective balance is the update of the old one from that balance.
       --
-      -- The update uses the cap of the validator as it enters the update.
+      -- The cap of the update is the largest effective balance of its credentials.
       --
-      -- That validator is the one after the epoch, with its effective balance from before.
-      --
-      -- Before PQ the cap is the largest effective balance of its credentials.
-      --
-      -- From PQ it also reads its activation and exit epochs.
-      updatedEffectiveBalance preset (sweepMaxEffectiveBalance preset fork
-          { now with effectiveBalance := validator.effectiveBalance })
-        settled validator.effectiveBalance = .ok effective ∧
+      -- From PQ it is instead its own effective balance while it is active without a seat.
+      (∃ cap, (cap = validator.effectiveBalance ∨
+          cap = withdrawalMaxEffectiveBalance preset fork validator) ∧
+        (fork < .pq → cap = withdrawalMaxEffectiveBalance preset fork validator) ∧
+        updatedEffectiveBalance preset cap settled validator.effectiveBalance = .ok effective) ∧
       after.validators.data[index]? = some now ∧ now.effectiveBalance = effective ∧
       -- It keeps its key and its withdrawal credentials.
       now.pubkey = validator.pubkey ∧
       now.withdrawalCredentials = validator.withdrawalCredentials ∧
       -- Suppose also that it is eligible.
-      (isEligibleValidator fork (getPreviousEpoch state) validator = .ok true →
+      (eligibleAtPosition state validator index = true →
         -- Suppose also that its flags of the previous epoch lack the timely target.
         (∀ flags, (state.previousEpochParticipation altair).data[index]? = some flags →
           hasFlag flags TIMELY_TARGET_FLAG_INDEX = false) →
@@ -158,7 +155,12 @@ theorem leakEpoch_processEpoch (altair : .altair ≤ fork)
   obtain ⟨total, source, target, -, -, targetOk, facts⟩ :=
     processRewardsAndPenalties_of_leak altair withinJustified leaking scoredOk rewardedOk
   obtain ⟨isEligible, eligibleOk, notEligible, active⟩ := facts index insideJustified
-  rw [atJustified, previousEq] at eligibleOk
+  -- Justification writes only checkpoints, which eligibility does not read.
+  have eligibleSame : eligibleAtPosition justified validator index =
+      eligibleAtPosition state validator index := by
+    rw [processJustificationAndFinalization_eq justifiedOk]
+    rfl
+  rw [atJustified, eligibleSame] at eligibleOk
   -- The later steps raise no balance, and the update of the effective balances keeps them.
   obtain ⟨settled, owned⟩ := balance_of_processEffectiveBalanceUpdates updatedOk
     (Array.getElem?_eq_some_iff.mp atKept).1
@@ -181,8 +183,13 @@ theorem leakEpoch_processEpoch (altair : .altair ≤ fork)
       exact Nat.sub_le _ _
   obtain ⟨balance, atBalance, earlierLower⟩ := rewardsLower
   -- The update reads the cap of the validator as it enters the pass.
-  obtain ⟨effective, atUpdated, effectiveOk⟩ :=
-    processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap updatedOk atKept owned
+  obtain ⟨cap, effective, capCases, capEarly, atUpdated, effectiveOk⟩ :=
+    processEffectiveBalanceUpdates_effectiveBalance_eq_cap updatedOk atKept owned
+  -- The validator at the update has the effective balance and credentials of the start.
+  have capSame := withdrawalMaxEffectiveBalance_of_credentials (preset := preset) (fork := fork)
+    keptCredentials
+  rw [keptEffective, capSame] at capCases
+  rw [capSame] at capEarly
   rw [keptEffective] at effectiveOk
   -- The key of the validator stays at its position through the epoch.
   obtain ⟨justified'', justifiedOk'', frame⟩ := processEpoch_frame computed
@@ -201,18 +208,13 @@ theorem leakEpoch_processEpoch (altair : .altair ≤ fork)
     exact atBalance
   · rw [afterBalances, processEffectiveBalanceUpdates_balances updatedOk]
     exact owned
-  · -- Restoring the old effective balance gives back the validator that entered the update.
-    have entry : ({ { kept with effectiveBalance := effective } with
-        effectiveBalance := validator.effectiveBalance } : Validator) = kept := by
-      rw [← keptEffective]
-    rw [entry]
-    exact effectiveOk
+  · exact ⟨cap, capCases, capEarly, effectiveOk⟩
   · rw [afterValidators]
     exact atUpdated
   intro eligible untimely
   rw [eligible] at eligibleOk
   obtain ⟨base, balance', rewardedBalance, score, score', -, atBalance', atRewarded, atScore,
-    atScore', scoreEq, balanceEq⟩ := active (Except.ok.inj eligibleOk).symm
+    atScore', scoreEq, balanceEq⟩ := active eligibleOk.symm
   obtain rfl : balance' = balance := Option.some.inj (atBalance'.symm.trans atBalance)
   rw [atRewarded, Option.some.injEq] at atEarlier
   subst atEarlier
@@ -274,13 +276,14 @@ theorem leakEpoch_advanceSlot (altair : .altair ≤ fork)
     ∃ balance settled effective now,
       state.balances.data[index]? = some balance ∧
       after.balances.data[index]? = some settled ∧ settled ≤ balance ∧
-      updatedEffectiveBalance preset (sweepMaxEffectiveBalance preset fork
-          { now with effectiveBalance := validator.effectiveBalance })
-        settled validator.effectiveBalance = .ok effective ∧
+      (∃ cap, (cap = validator.effectiveBalance ∨
+          cap = withdrawalMaxEffectiveBalance preset fork validator) ∧
+        (fork < .pq → cap = withdrawalMaxEffectiveBalance preset fork validator) ∧
+        updatedEffectiveBalance preset cap settled validator.effectiveBalance = .ok effective) ∧
       after.validators.data[index]? = some now ∧ now.effectiveBalance = effective ∧
       now.pubkey = validator.pubkey ∧
       now.withdrawalCredentials = validator.withdrawalCredentials ∧
-      (isEligibleValidator fork (getPreviousEpoch state) validator = .ok true →
+      (eligibleAtPosition state validator index = true →
         (∀ flags, (state.previousEpochParticipation altair).data[index]? = some flags →
           hasFlag flags TIMELY_TARGET_FLAG_INDEX = false) →
         ∃ score score',
