@@ -2395,16 +2395,17 @@ private theorem slot_step_targets {g x m last : ForkedBeaconState preset}
 
 /-- A block keeps the shape of the queue: it only appends entries that are new since X. -/
 private theorem block_step {f : Fork} {e0 : Epoch} {L : List PendingConsolidation} {n : ℕ}
-    (electra : .pectra ≤ f)
+    (electra : .pectra ≤ f) (early : f < .glamsterdam)
     (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {engine : ExecutionEngine preset f} {signed : SignedBeaconBlock preset f}
     {s t : BeaconState preset f}
     (ok : applySignedBlock config checks engine s signed true = .ok t)
     (started : e0 ≤ getCurrentEpoch s) (shape : Shape L e0 n s) : Shape L e0 n t := by
   obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-  have grown := ConsolidationQueueRise.appendStep_processBlock (Nat.le_trans (by decide) electra)
-    delay blockRun.processedOk
-  exact shape.grow electra grown.2.2 grown.2.1 started
+  have grown := ConsolidationQueueRise.appends_processBlock delay blockRun.processedOk
+  -- The run stays before Gloas, so the block keeps the lifecycle of every source.
+  have life := registryLifecycle_processBlock (Nat.lt_trans early (by decide)) blockRun.processedOk
+  exact shape.grow electra grown.2.2 life started
 
 /-- The consolidation credits of a run from X to the targets in `T` are within the caps.
 
@@ -2459,7 +2460,7 @@ private theorem run_credits_targets {g x y : ForkedBeaconState preset}
               (capBound x high)).sum := by
       cases step with
       | block engine signed due ok =>
-        refine ⟨0, block_step inFork (by omega) ok started shape, fun {added} addedOk T => ?_⟩
+        refine ⟨0, block_step inFork beforeFork (by omega) ok started shape, fun {added} addedOk T => ?_⟩
         have none : (added.filter (·.source = .consolidations)) = [] :=
           List.filter_eq_nil_iff.mpr fun e member => by
             simpa using PinDrift.Internal.blockReplay_noConsolidations inFork early engine _ _
