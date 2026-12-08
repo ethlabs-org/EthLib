@@ -81,6 +81,22 @@ def processSlot (state : BeaconState preset fork) :
   -- From Gloas the payload of slot `s + 1` is marked as not yet available.
   processNextPayloadAvailability state
 
+/-- Run the pending deposit queue with the admission rules of the state's fork. -/
+def processPendingDepositsAtFork (config : Config) (checks : SignatureChecks)
+    (state : BeaconState preset fork) (electra : .pectra ≤ fork) :=
+  if pq : .pq ≤ fork then
+    processPendingDeposits config checks state electra
+      (fun s => applyPendingDepositPq config checks s pq)
+  else processPendingDeposits config checks state electra
+
+/-- Before PQ the pending deposit stage uses the original applicator. -/
+theorem processPendingDepositsAtFork_of_before (config : Config) (checks : SignatureChecks)
+    (state : BeaconState preset fork) (electra : .pectra ≤ fork) (before : fork < .pq) :
+    processPendingDepositsAtFork config checks state electra =
+      processPendingDeposits config checks state electra := by
+  have off : ¬ .pq ≤ fork := Nat.not_le_of_lt before
+  simp only [processPendingDepositsAtFork, off, ↓reduceDIte]
+
 /-- From Electra: the state after the pending deposits, then the pending consolidations.
 
 The two queues are those of [EIP-7251].
@@ -91,10 +107,8 @@ def processPendingBalances (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) : Except TransitionError (BeaconState preset fork) :=
   -- From Electra the two queues of EIP-7251 apply: the pending deposits, then the consolidations.
   if electra : .pectra ≤ fork then do
-    let applyOne := if pq : .pq ≤ fork then fun s => applyPendingDepositPq config checks s pq
-      else applyPendingDeposit config checks
-    processPendingConsolidations (← processPendingDeposits config checks state electra applyOne)
-      electra
+    let deposited ← processPendingDepositsAtFork config checks state electra
+    processPendingConsolidations deposited electra
   -- Before Electra neither queue exists, and the state stays the same.
   else pure state
 

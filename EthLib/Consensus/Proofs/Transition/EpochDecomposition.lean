@@ -84,7 +84,7 @@ def action (config : Config) (checks : SignatureChecks) (stage : EpochStage)
   | .eth1Reset =>
     if before : fork < .hegota then processEth1DataReset before state else pure state
   | .pendingDeposits =>
-    if electra : .pectra ≤ fork then processPendingDeposits config checks state electra
+    if electra : .pectra ≤ fork then processPendingDepositsAtFork config checks state electra
     else pure state
   | .pendingConsolidations =>
     if electra : .pectra ≤ fork then processPendingConsolidations state electra else pure state
@@ -122,7 +122,7 @@ def Edge (config : Config) (checks : SignatureChecks) (stage : EpochStage)
   | .eth1Reset =>
     if h : fork < .hegota then processEth1DataReset h s = .ok t else s = t
   | .pendingDeposits =>
-    if h : .pectra ≤ fork then processPendingDeposits config checks s h = .ok t else s = t
+    if h : .pectra ≤ fork then processPendingDepositsAtFork config checks s h = .ok t else s = t
   | .pendingConsolidations =>
     if h : .pectra ≤ fork then processPendingConsolidations s h = .ok t else s = t
   | .payments =>
