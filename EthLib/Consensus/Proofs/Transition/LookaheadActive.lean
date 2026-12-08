@@ -154,14 +154,27 @@ private theorem LookaheadActive.upgradeNext {pre : ForkedBeaconState preset}
     (h : LookaheadActive pre.state) (ok : upgradeNext config checks pre = .ok post) :
     LookaheadActive post.val.state := by
   by_cases early : .fusaka ≤ pre.fork
-  · -- From Fulu, each entry and the validator it names are those of the state before.
+  · by_cases reached : post.val.fork = .pq
+    · -- The upgrade to PQ draws the lookahead from its own registry, which starts the invariant.
+      intro late k inside e he
+      obtain ⟨epoch, proposers, epochNat, computed, member⟩ :=
+        initializeProposerLookahead_drawn (upgradeNext_proposerLookahead_redraw ok reached late)
+          k inside
+      obtain rfl : e = epoch := UInt64.toNat_inj.mp (by rw [he, epochNat])
+      obtain ⟨validator, found, active⟩ := getBeaconProposerIndices_active computed _ member
+      exact isActiveAt_eq_true_iff.mpr ⟨validator, found, active⟩
+    -- From Fulu, each entry and the validator it names are those of the state before.
     intro late k inside e he
     have held := h early k inside e (by
       rw [he]
       simp only [getCurrentEpoch, (upgradeFrame_upgradeNext ok).slot])
-    rw [upgradeNext_proposerLookahead ok early]
+    rw [upgradeNext_proposerLookahead ok early reached]
     unfold isActiveAt at held ⊢
-    rw [upgradeNext_validators_of_electra (Nat.le_trans (by decide) early) ok]
+    have below : post.val.fork < .pq := by
+      generalize post.val.fork = fork at reached
+      revert reached
+      cases fork <;> decide
+    rw [upgradeNext_validators_of_electra (Nat.le_trans (by decide) early) ok below]
     exact held
   · -- Before Fulu, only the upgrade to Fulu reaches a fork with a lookahead.
     obtain ⟨fork, state⟩ := pre

@@ -129,9 +129,18 @@ private theorem assignedProposers_upgradeNext {pre : ForkedBeaconState preset}
     (held : AssignedProposers pre.state) (ok : upgradeNext config checks pre = .ok post) :
     AssignedProposers post.val.state := by
   by_cases early : .fusaka ≤ pre.fork
-  -- From Fulu the upgrades to Gloas and to Heze copy the lookahead.
-  · exact held.transfer (registryLifecycle_upgradeNext ok)
-      (fun _ => ⟨early, upgradeNext_proposerLookahead ok early⟩)
+  · by_cases reached : post.val.fork = .pq
+    -- The upgrade to PQ draws the lookahead from its own registry.
+    · intro late i member
+      exact initializeProposerLookahead_assigned
+        (upgradeNext_proposerLookahead_redraw ok reached late) i member
+    -- From Fulu the upgrades to Gloas and to Heze copy the lookahead.
+    · have below : post.val.fork < .pq := by
+        generalize post.val.fork = fork at reached
+        revert reached
+        cases fork <;> decide
+      exact held.transfer (registryLifecycle_upgradeNext ok below)
+        (fun _ => ⟨early, upgradeNext_proposerLookahead ok early reached⟩)
   -- The upgrade to Fulu draws the lookahead from its registry.
   · intro late i member
     obtain ⟨fork, state⟩ := pre
