@@ -2091,17 +2091,6 @@ private theorem balanceDrift_upgrade_active {s : ForkedBeaconState preset}
   · obtain ⟨_, upgraded, rfl⟩ := ok
     exact effectiveAt_upgradeToPq upgraded i
 
-/-- From PQ no upgrade follows, so the upgrades keep the state. -/
-private theorem processUpgrades_eq_of_pq {s t : ForkedBeaconState preset}
-    (ok : processUpgrades config checks s = .ok t) (late : ¬s.fork < .pq) : t = s := by
-  unfold processUpgrades at ok
-  split at ok
-  · obtain ⟨later, _, _⟩ := bind_ok_iff.mp ok
-    have top : later.val.fork ≤ .pq := by cases later.val.fork <;> decide
-    exact absurd (Nat.lt_of_lt_of_le later.property top) late
-  · cases ok
-    rfl
-
 theorem balanceDrift_upgrades_active {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t)
     (i : Nat) (v : Validator) (found : s.state.validators.data[i]? = some v)
@@ -2116,7 +2105,7 @@ theorem balanceDrift_upgrades_active {s t : ForkedBeaconState preset}
         (registryLifecycle_upgradeNext nextOk early).validators i v found
       exact (ih next rest w located (by rwa [lifecycle.activationEpoch activated])).trans
         (balanceDrift_upgrade_active nextOk i v found activated)
-    · rw [processUpgrades_eq_of_pq rest early]
+    · rw [processUpgrades_eq_of_pq (Nat.le_of_not_lt early) rest]
       exact balanceDrift_upgrade_active nextOk i v found activated
   | case2 s notDue => cases ok; rfl
 
@@ -2178,7 +2167,8 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_balanceFloor
             (registryLifecycle_advanceSlot early advanced).validators i w located
           exact balanceDrift_upgrades_active upgraded i a read
             (by rw [life.activationEpoch (assigned early)]; exact assigned early)
-        · rw [processUpgrades_eq_of_pq upgraded early]
+        · rw [processUpgrades_eq_of_pq (forked := ⟨middle.fork, next⟩) (Nat.le_of_not_lt early)
+            upgraded]
       rwa [kept]
 
 /-- An effective-balance loss is at most a drop less the initial headroom, and one increment.
@@ -2333,7 +2323,8 @@ private theorem effectiveAt_eq_of_balanceBand_outside
             (registryLifecycle_advanceSlot early advanced).validators i w located
           exact balanceDrift_upgrades_active upgraded i a read
             (by rw [life.activationEpoch (assigned early)]; exact assigned early)
-        · rw [processUpgrades_eq_of_pq upgraded early]
+        · rw [processUpgrades_eq_of_pq (forked := ⟨middle.fork, next⟩) (Nat.le_of_not_lt early)
+            upgraded]
       rw [kept]
       exact updated.trans prior
 
@@ -2556,7 +2547,8 @@ private theorem balanceDrift_escape_run {x y : ForkedBeaconState preset}
             (registryLifecycle_advanceSlot early advanced).validators i w located
           exact balanceDrift_upgrades_active upgraded i a read
             (by rw [life.activationEpoch (assigned early)]; exact assigned early)
-        · rw [processUpgrades_eq_of_pq upgraded early]
+        · rw [processUpgrades_eq_of_pq (forked := ⟨middle.fork, next⟩) (Nat.le_of_not_lt early)
+            upgraded]
       rw [kept]
       refine ⟨updated.1, fun above => ?_⟩
       rcases updated.2 above with earlier | ⟨peak, capped⟩
