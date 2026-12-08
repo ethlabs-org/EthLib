@@ -315,6 +315,7 @@ public import EthLib.Consensus.Proofs.Transition.IncludedTargetVotes
 public import EthLib.Consensus.Proofs.Transition.Invariants
 public import EthLib.Consensus.Proofs.Transition.LookaheadActive
 public import EthLib.Consensus.Proofs.Transition.MixesKept
+public import EthLib.Consensus.Proofs.Transition.NearExitHandover
 public import EthLib.Consensus.Proofs.Transition.NearExitTransport
 public import EthLib.Consensus.Proofs.Transition.Operations
 public import EthLib.Consensus.Proofs.Transition.ParentPayload
