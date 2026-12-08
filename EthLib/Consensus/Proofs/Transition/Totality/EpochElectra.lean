@@ -224,7 +224,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     (half : preset.rewardsCeiling budget < 2 ^ 63)
     -- The seed lookahead is shorter than the history of mixes, and a sync committee is not empty.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (members : preset.SYNC_COMMITTEE_SIZE ≠ 0)
+    (members : fork < .pq → preset.SYNC_COMMITTEE_SIZE ≠ 0)
     -- The step runs at the last slot of an epoch.
     (last : (state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0)
     -- The slot plus the slots of the history of roots fits in 64 bits.
@@ -312,7 +312,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     -- The validators plus the pending deposits number at most `2^40`.
     (few : registryLoad state ≤ 2 ^ 40)
     -- That number times the size of a sync committee fits in 64 bits.
-    (syncRoom : preset.SYNC_COMMITTEE_SIZE.toNat * registryLoad state < 2 ^ 64)
+    (syncRoom : fork < .pq → preset.SYNC_COMMITTEE_SIZE.toNat * registryLoad state < 2 ^ 64)
     -- From Gloas, so does that number times the size of a payload committee.
     --
     -- From Gloas, so does it times the committees per slot plus one, times the slots of an epoch.
@@ -824,7 +824,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
         synced.validators = flagged.validators ∧ synced.slot = flagged.slot := by
     by_cases during : .altair ≤ fork ∧ fork < .pq
     · obtain ⟨synced, ok⟩ := processSyncCommitteeUpdates_ok during
-        (by rw [currentEpochFlagged]; omega) lookahead members
+        (by rw [currentEpochFlagged]; omega) lookahead (members during.2)
         (fun boundary => by
           have boundary :
               (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 := by
@@ -839,7 +839,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
             fewFlagged
             (by
               rw [validatorsFlagged]
-              exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ size10) syncRoom))
+              exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ size10) (syncRoom during.2)))
       refine ⟨synced,
         action_cases.mpr (by simp only [Edge, during, and_self, ↓reduceDIte]; exact ok), ?_⟩
       unfold processSyncCommitteeUpdates at ok
@@ -1077,7 +1077,7 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
         beforePq
       omega)
     (active := active) (weighed := weighed) (keys := fun _ => keys)
-    (syncEnds := fun _ => syncEnds)
+    (syncEnds := fun _ => syncEnds) (members := fun _ => members) (syncRoom := fun _ => syncRoom)
   all_goals assumption
 
 /-- From PQ, the epoch transition succeeds under bounds on the state and a reserve of the cursor.
@@ -1098,9 +1098,8 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
     (fit : RewardsFit preset config budget (scoreBound + config.INACTIVITY_SCORE_BIAS.toNat))
     -- The ceiling on the balances after the rewards is below `2^63`.
     (half : preset.rewardsCeiling budget < 2 ^ 63)
-    -- The seed lookahead is shorter than the history of mixes, and a sync committee is not empty.
+    -- The seed lookahead is shorter than the history of mixes.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (members : preset.SYNC_COMMITTEE_SIZE ≠ 0)
     -- The step runs at the last slot of an epoch.
     (last : (state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0)
     -- The slot plus the slots of the history of roots fits in 64 bits.
@@ -1191,8 +1190,6 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
     (activationCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     -- The validators plus the pending deposits number at most `2^40`.
     (few : registryLoad state ≤ 2 ^ 40)
-    -- That number times the size of a sync committee fits in 64 bits.
-    (syncRoom : preset.SYNC_COMMITTEE_SIZE.toNat * registryLoad state < 2 ^ 64)
     -- From Gloas, so does that number times the size of a payload committee.
     --
     -- From Gloas, so does it times the committees per slot plus one, times the slots of an epoch.
@@ -1237,6 +1234,8 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
     (weighed := weighed) (supply := supply)
     (keys := fun before => absurd pq (Nat.not_le_of_lt before))
     (syncEnds := fun before => absurd pq (Nat.not_le_of_lt before))
+    (members := fun before => absurd pq (Nat.not_le_of_lt before))
+    (syncRoom := fun before => absurd pq (Nat.not_le_of_lt before))
   all_goals assumption
 
 end EthLib.Consensus
