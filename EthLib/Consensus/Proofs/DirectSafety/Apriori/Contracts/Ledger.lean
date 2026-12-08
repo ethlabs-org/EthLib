@@ -279,6 +279,19 @@ private theorem mem_active_of_carrier {x : ForkedBeaconState preset} {carrier : 
   · rw [isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)]
     exact active
 
+/-- A sum over the distinct entries of a list is at most the sum over the list. -/
+private theorem sum_toFinset_le_map_sum {α : Type} [DecidableEq α] (xs : List α) (g : α → Nat) :
+    (∑ a ∈ xs.toFinset, g a) ≤ (xs.map g).sum := by
+  induction xs with
+  | nil => simp
+  | cons a rest ih =>
+    rw [List.toFinset_cons, List.map_cons, List.sum_cons]
+    by_cases member : a ∈ rest.toFinset
+    · rw [Finset.insert_eq_of_mem member]
+      omega
+    · rw [Finset.sum_insert member]
+      omega
+
 /-- A sum over keys active at `x` is at most the sum over the active indices. -/
 theorem initial_active_sum_le
     {x : ForkedBeaconState preset} (carrier : Finset Nat)
@@ -288,8 +301,6 @@ theorem initial_active_sum_le
     -- From PQ the active indices are the attesters, so each member of the carrier attests.
     (atPq : .pq ≤ x.fork → ∀ i ∈ carrier, ∀ v, x.state.validators.data[i]? = some v →
       isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true)
-    -- From PQ the attester records are unique; before PQ there are none.
-    (records : x.state.AttesterRecordsUnique)
     (f : Nat → Nat) :
     (∑ i ∈ carrier, f i) ≤
       ((getActiveValidatorIndices x.state (getCurrentEpoch x.state)).map fun i =>
@@ -307,11 +318,7 @@ theorem initial_active_sum_le
     exact (mem_getActiveValidatorIndices_of_indexable indexable).mpr
       ⟨v, by simpa only [numeric i inside] using found,
         mem_active_of_carrier atPq inside found enabled⟩
-  have unique :=
-    (getActiveValidatorIndices_sorted_of_indexable indexable records
-      (getCurrentEpoch x.state)).imp
-      (fun {a b} less (same : a = b) => by subst same; exact UInt64.lt_irrefl _ less)
-  rw [← List.sum_toFinset _ unique]
+  refine le_trans ?_ (sum_toFinset_le_map_sum _ _)
   have sumImage : (carrier.image UInt64.ofNat).sum (fun idx => f idx.toNat) =
       ∑ i ∈ carrier, f i := by
     rw [Finset.sum_image]
@@ -330,11 +337,9 @@ theorem initial_active_slack_le
       isActiveValidator v (getCurrentEpoch x.state) = true)
     -- From PQ the active indices are the attesters, so each member of the carrier attests.
     (atPq : .pq ≤ x.fork → ∀ i ∈ carrier, ∀ v, x.state.validators.data[i]? = some v →
-      isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true)
-    -- From PQ the attester records are unique; before PQ there are none.
-    (records : x.state.AttesterRecordsUnique) :
+      isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true) :
     (∑ i ∈ carrier, (effectiveAt x i - actualBalanceAt x i)) ≤ startSlack x :=
-  initial_active_sum_le carrier indexable active atPq records
+  initial_active_sum_le carrier indexable active atPq
     fun i => effectiveAt x i - actualBalanceAt x i
 theorem initial_unslashed_debit_le
     {x : ForkedBeaconState preset} (carrier : Finset Nat)
@@ -344,8 +349,6 @@ theorem initial_unslashed_debit_le
     -- From PQ the active indices are the attesters, so each member of the carrier attests.
     (atPq : .pq ≤ x.fork → ∀ i ∈ carrier, ∀ v, x.state.validators.data[i]? = some v →
       isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true)
-    -- From PQ the attester records are unique; before PQ there are none.
-    (records : x.state.AttesterRecordsUnique)
     (debit : Nat → Nat) :
     (∑ i ∈ carrier, debit i) ≤
       ((getActiveValidatorIndices x.state (getCurrentEpoch x.state)).map fun i =>
@@ -364,11 +367,7 @@ theorem initial_unslashed_debit_le
     exact (mem_getActiveValidatorIndices_of_indexable indexable).mpr
       ⟨v, by simpa only [numeric i inside] using found,
         mem_active_of_carrier atPq inside found enabled⟩
-  have unique :=
-    (getActiveValidatorIndices_sorted_of_indexable indexable records
-      (getCurrentEpoch x.state)).imp
-      (fun {a b} less (same : a = b) => by subst same; exact UInt64.lt_irrefl _ less)
-  rw [← List.sum_toFinset _ unique]
+  refine le_trans ?_ (sum_toFinset_le_map_sum _ _)
   have sumImage : (carrier.image UInt64.ofNat).sum (fun idx =>
       if (x.state.validators.data[idx.toNat]?.map (·.slashed)).getD true then 0
         else debit idx.toNat) = ∑ i ∈ carrier, debit i := by

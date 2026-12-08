@@ -1228,14 +1228,23 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
 - **Before:** a carrier of keys active at `x` fits the sum over the active indices of `x`, with no premise on records.
 - **After:** each takes the guarded `atPq : .pq ≤ x.fork → …`: from PQ each carried key attests, `isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true`.
   For `initialOwnership_exists` and `reservedFrame_initial` the guard covers every key active at `x`.
-  The three Ledger theorems, `slack_penalty_bounds` and `producer_le_cohort` also take `records : x.state.AttesterRecordsUnique`, which is vacuous before PQ.
-  The run-level callers discharge it from `Invariant.records`.
+  `producer_le_cohort` also takes `records : x.state.AttesterRecordsUnique`, which is vacuous before PQ.
+  The three Ledger theorems and `slack_penalty_bounds` need no `records`: a sum over the distinct active indices is at most the sum over the list.
 - **Reason:** from PQ the active indices read the attester records, so their membership is attesting and their order needs unique records.
   A reserve validator is active by its epochs but does not attest, so it is in the carrier but not in the indices.
   This is read from the definitions; there is no kernel-checked control.
 - **Callers:** every caller is before Gloas and passes `absurd` for `atPq`.
   These are `Contracts/Cohorts` `source_resource_budgets`, `Penalties` `anchor_floor_core`, `Producers:430` and `:494`, and `SlotReplay:962`.
-  `Common:641`, `Penalties:699` and `anchor_floor_core` pass `records` before PQ by `attesterRecordsUnique_of_lt`.
+  The callers of `producer_le_cohort` are `Common:641` and `Penalties:713`, which pass `records` before PQ by `attesterRecordsUnique_of_lt`, and `Penalties:1700`, which forwards it.
+
+## Retained funding needs a pending activation to exit later
+
+- **Declarations:** in `Proofs/DirectSafety/Apriori/Contracts/Producers`: `retainedFundingPotential`, and the `support` premises of `retainedFundingPotential_eligible_le` and `retainedFundingPotential_change`.
+- **Before:** a key counts as retained when `getCurrentEpoch s < v.activationEpoch`.
+- **After:** a pending activation counts only with a future exit, `getCurrentEpoch s < v.activationEpoch ∧ getCurrentEpoch s < v.exitEpoch`.
+  So the support premises are stronger: they must show the exit is still ahead.
+- **Reason:** from PQ the upgrade can exit a key that never activated, so a pending activation alone no longer keeps its funding.
+- **Callers:** the `Producers` funding proofs, which read the support from the registry lifecycle.
 
 ## A departure charge needs a run that does not cross into PQ
 

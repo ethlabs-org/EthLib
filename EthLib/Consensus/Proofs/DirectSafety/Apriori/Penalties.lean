@@ -1928,7 +1928,6 @@ private theorem anchor_floor_core {g x r : ForkedBeaconState preset} {high : Nat
   have slack := initial_active_slack_le R xIndexable (fun i member => by
     obtain ⟨v, found, active, _⟩ := cohort i (inCohort i member)
     exact ⟨v, found, active⟩) (absurd · (Nat.not_le_of_lt xPq))
-    (x.state.attesterRecordsUnique_of_lt xPq)
   have slashing := slashing R flag (Finset.filter_subset _ _)
   -- One increment per key, at most one key per active key at `x`.
   have count : R.card ≤ finalKeyCount preset (referenceStake x) (referenceCount x)

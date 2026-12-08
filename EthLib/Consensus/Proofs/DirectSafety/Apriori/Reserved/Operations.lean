@@ -131,8 +131,7 @@ private theorem initialOwnership_card {x : ForkedBeaconState preset} (high : Nat
     -- From PQ each key active at `x` attests.
     (atPq : .pq ≤ x.fork → ∀ (i : Nat) (v : Validator), x.state.validators.data[i]? = some v →
       isActiveValidator v (getCurrentEpoch x.state) = true →
-      isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true)
-    (records : x.state.AttesterRecordsUnique) :
+      isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true) :
     (initialOwnership x high).issued.card ≤ initialCappedExcess x + preActiveStake x +
         dueConsolidationCredits x (driftHorizon x high) + pendingSourceExcess x high := by
   -- Its first pot is the capped excess of the keys active at `x`.
@@ -181,7 +180,7 @@ private theorem initialOwnership_card {x : ForkedBeaconState preset} (high : Nat
       rw [Finset.sum_filter]
       exact Finset.sum_congr rfl fun i _ => by simp [initialPot]
     rw [rewrite]
-    refine initial_active_sum_le _ indexable ?_ (fun pq i member v found => ?_) records
+    refine initial_active_sum_le _ indexable ?_ (fun pq i member v found => ?_)
       fun i => potential x i - effectiveAt x i
     · intro i member
       obtain ⟨_, active⟩ := Finset.mem_filter.mp member
@@ -361,8 +360,6 @@ theorem initialOwnership_exists {g x : ForkedBeaconState preset}
   have valid := initialOwnership_valid x high
   have invariant := (run_justified_separated shared genesis).1
   have indexable := invariant.registryIndexable
-  -- The run keeps the attester records unique.
-  have records : x.state.AttesterRecordsUnique := fun pq => (invariant.records pq).1 pq
   have unique := shared.pubkeysDistinct genesis
   -- The capped excess of an active key is held at its endpoint.
   have excess : ∀ i v, x.state.validators.data[i]? = some v →
@@ -447,7 +444,7 @@ theorem initialOwnership_exists {g x : ForkedBeaconState preset}
     exact ⟨j, by rw [List.getElem?_eq_getElem inside, atJ]⟩
   have epochLe : (getCurrentEpoch x.state).toNat ≤ horizonEnd x high := by unfold horizonEnd; omega
   refine ⟨initialOwnership x high, rfl, ⟨valid, rfl,
-    initialOwnership_card high indexable atPq records,
+    initialOwnership_card high indexable atPq,
     fun token member => ?_, fun token member => ?_, fun i => rfl⟩,
     valid, by simp [initialOwnership], fun i => ?_, fun i ref _ _ => ?_,
     fun i initial v found active _ _ readU _ => ?_, fun i pending _ _ v found => ?_,

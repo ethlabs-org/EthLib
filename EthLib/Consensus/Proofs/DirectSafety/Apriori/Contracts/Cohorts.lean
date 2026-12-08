@@ -940,11 +940,9 @@ private theorem source_resource_budgets
     exact ⟨v, found, enabled⟩
   have invariant := (run_justified_separated shared supported.1).1
   have indexable := invariant.registryIndexable
-  -- The run keeps the attester records unique.
-  have records : x.state.AttesterRecordsUnique := fun pq => (invariant.records pq).1 pq
   -- Before PQ the active indices hold every active key.
   have startPq : ¬ .pq ≤ x.fork := Nat.not_le_of_lt (Nat.lt_trans startEarly (by decide))
-  have slack := initial_active_slack_le carrier indexable activeOnly (absurd · startPq) records
+  have slack := initial_active_slack_le carrier indexable activeOnly (absurd · startPq)
   have prefixPenalty := prefix_resource_sum_le carrier parts events
     (fun i => floorPenaltyDebit i) included
   have allPenalty : (events.map fun e => ∑ i ∈ carrier, floorPenaltyDebit i e).sum ≤
@@ -957,7 +955,7 @@ private theorem source_resource_budgets
     | cons e events ih =>
       simp only [List.map_cons, List.sum_cons]
       exact Nat.add_le_add (initial_unslashed_debit_le carrier indexable active
-        (absurd · startPq) records (fun i => floorPenaltyDebit i e)) ih
+        (absurd · startPq) (fun i => floorPenaltyDebit i e)) ih
   refine ⟨?_, ?_, initial_active_carrier_card_le carrier
     (shared.pubkeysDistinct supported.1) startEarly activeOnly⟩
   · calc
@@ -1622,8 +1620,6 @@ theorem NewCohortCuts.slack_penalty_bounds
     -- From PQ each member of the cohort attests.
     (atPq : .pq ≤ x.fork → ∀ i ∈ cohort.cohort, ∀ v, x.state.validators.data[i]? = some v →
       isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true)
-    -- From PQ the attester records are unique; before PQ there are none.
-    (records : x.state.AttesterRecordsUnique)
     (parts : Nat → List (BalanceEvent preset)) (events : List (BalanceEvent preset))
     (included : ∀ i ∈ cohort.cohort, parts i <+: events) :
     (∑ i ∈ cohort.cohort, (effectiveAt x i - actualBalanceAt x i)) ≤ startSlack x ∧
@@ -1644,7 +1640,7 @@ theorem NewCohortCuts.slack_penalty_bounds
       exact ⟨selected.1.1, by cases clean : v.slashed <;> simp_all⟩
   refine ⟨initial_active_slack_le cohort.cohort indexable (fun i member => by
     obtain ⟨v, found, enabled, _⟩ := active i member
-    exact ⟨v, found, enabled⟩) atPq records, ?_⟩
+    exact ⟨v, found, enabled⟩) atPq, ?_⟩
   have prefixes := prefix_resource_sum_le cohort.cohort parts events
     (fun i => floorPenaltyDebit i) included
   have total : (events.map fun e => ∑ i ∈ cohort.cohort, floorPenaltyDebit i e).sum ≤
@@ -1657,7 +1653,7 @@ theorem NewCohortCuts.slack_penalty_bounds
     | cons e events ih =>
       simp only [List.map_cons, List.sum_cons]
       exact Nat.add_le_add (initial_unslashed_debit_le cohort.cohort indexable active atPq
-        records (fun i => floorPenaltyDebit i e)) ih
+        (fun i => floorPenaltyDebit i e)) ih
   exact prefixes.trans total
 theorem NewCohortAllocation.loss_boundary_bound
     {x y : ForkedBeaconState preset} {tail : Run config checks x y}

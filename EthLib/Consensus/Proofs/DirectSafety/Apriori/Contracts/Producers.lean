@@ -431,8 +431,7 @@ theorem NewCohortCuts.debit_budget_of_penaltyProducer
     (run_justified_separated shared supported.1).1.registryIndexable
     (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt
       (fork_le_of_chainSteps tail.chainSteps) supported.2.2.2.2.1) (by decide))))
-    (fun pq => ((run_justified_separated shared supported.1).1.records pq).1 pq) parts events
-    (fun i _ => included i)
+    parts events (fun i _ => included i)
   have numeric := producer shared tail high supported twoSlots events replayed
   have horizon : ix x y + 1 ≤ driftHorizon x high + 1 := by
     have endpoint := supported.2.2.2.2.2.1
@@ -498,8 +497,7 @@ private theorem NewCohortCuts.allocation_of_replay
     (run_justified_separated shared supported.1).1.registryIndexable
     (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt
       (fork_le_of_chainSteps tail.chainSteps) supported.2.2.2.2.1) (by decide))))
-    (fun pq => ((run_justified_separated shared supported.1).1.records pq).1 pq) parts events
-    (fun i _ => included i)
+    parts events (fun i _ => included i)
   have numeric := producer shared tail high supported twoSlots events replayed
   have horizon : ix x y + 1 ≤ driftHorizon x high + 1 := by
     have endpoint := supported.2.2.2.2.2.1
