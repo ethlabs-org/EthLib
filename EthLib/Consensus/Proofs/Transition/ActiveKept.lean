@@ -1903,6 +1903,21 @@ theorem getAttestingIndices_attestationsStart
       head.marks) head.mixes attested
     attestation member
 
+/-- The steps of a block before its attestations keep the slot and activity at each fork.
+
+Activity is that of the fork, up to the fixed epoch of the state before the block. -/
+theorem forkActiveKept_attestationsStart {engine : ExecutionEngine preset fork}
+    {state input proposersDone first : BeaconState preset fork}
+    {block : BeaconBlock preset fork}
+    (started : OperationsInput config checks engine state block input)
+    (proposers : block.body.proposerSlashings.data.toList.foldlM
+      (processProposerSlashing config checks) input = .ok proposersDone)
+    (slashings : block.body.attesterSlashings.data.toList.foldlM
+      (processAttesterSlashing config checks) proposersDone = .ok first) :
+    first.slot = state.slot ∧ ForkActiveKept (activityFixedEpoch state) state first :=
+  have votes := beforeVotes_attestationsStart started proposers slashings
+  ⟨votes.frame.slot, forkActiveKept_of_marks votes.step.2.2 votes.marks⟩
+
 /-- A block runs its attestations in order, between two block frames.
 
 Where they start, the attesters of each of them are those of the state before the block.
@@ -2722,5 +2737,25 @@ theorem activeStep_processConsolidationRequest {electra : .pectra ≤ fork}
     (computed : processConsolidationRequest config state electra request = .ok after) :
     ActiveStep state after :=
   (blockKeeps_processConsolidationRequest computed).1.2
+
+/-- From PQ, a full exit of a reserve validator keeps the slot and activity.
+
+The validator has no activation epoch, so it is active in no epoch, before and after. -/
+theorem activeStep_initiateReserveExit {forkEpoch : Epoch} {index : ValidatorIndex}
+    (computed : PqDeposits.initiateReserveExit forkEpoch state index = .ok (after, true)) :
+    ActiveStep state after :=
+  (stepKeeps_initiateReserveExit computed).2
+
+/-- From PQ, a voluntary exit request keeps the slot and activity.
+
+It keeps the state, exits a reserve validator at once, or starts an ordinary exit. -/
+theorem activeStep_processVoluntaryExitRequest {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
+    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
+    ActiveStep state after := by
+  rcases voluntaryExitRequest_cases_atFork computed with rfl | ⟨_, reserve⟩ |
+    ⟨_, _, _, _, exited⟩
+  · exact ActiveStep.refl _
+  · exact activeStep_initiateReserveExit reserve
+  · exact (stepKeeps_initiateValidatorExit exited).2
 
 end EthLib.Consensus
