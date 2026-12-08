@@ -321,7 +321,8 @@ theorem PendingVoted.of_advanceSlot {votes : Set (ValidatorIndex × AttestationD
     (computed : advanceSlot config checks state = .ok after) :
     PendingVoted votes after := by
   have committees := fun {epoch : Epoch} =>
-    committeesKept_advanceSlot (epoch := epoch) (Nat.lt_trans before (by decide)) apart computed
+    committeesKept_advanceSlot (epoch := epoch) apart computed
+      (fun pq => absurd (Nat.lt_of_le_of_lt pq before) (by decide))
   intro before' current pending member
   rcases recentPending_advanceSlot before computed with
     ⟨previousEq, justified, moved, emptied⟩ |

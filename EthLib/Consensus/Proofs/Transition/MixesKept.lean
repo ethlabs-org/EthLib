@@ -193,7 +193,7 @@ theorem committeesKept_processBlock
   exact CommitteesKept.of_forkActiveAt apart active (mixesKeptBut_processBlock computed) high
     (by omega) (records := fun _ _ => by rw [attesterRecords_processBlock computed])
 
-/-- Before PQ, one slot keeps the committees of each epoch that both states see as recent.
+/-- A slot that keeps the attester records keeps the committees of each epoch recent in both.
 
 Such an epoch is at most the current epoch before the slot.
 
@@ -202,9 +202,10 @@ It is at least the previous epoch after it.
 There must be more than `MIN_SEED_LOOKAHEAD + 2` epochs of mixes.
 
 From PQ the committees read the attester records, which the epoch can write. -/
-theorem committeesKept_advanceSlot (early : fork < .pq)
+theorem committeesKept_advanceSlot
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (computed : advanceSlot config checks state = .ok after) {epoch : Epoch}
+    (computed : advanceSlot config checks state = .ok after)
+    (records : ∀ pq, after.attesterRecords pq = state.attesterRecords pq) {epoch : Epoch}
     (low : getPreviousEpoch after ≤ epoch) (high : epoch ≤ getCurrentEpoch state) :
     CommitteesKept epoch state after := by
   have slots := advanceSlot_slot computed
@@ -218,6 +219,6 @@ theorem committeesKept_advanceSlot (early : fork < .pq)
   -- The slot writes at most the mix of the epoch it reaches, which the seed never reads.
   exact CommitteesKept.of_forkActiveAt apart (forkActiveAt_advanceSlot computed low high)
     (mixesKeptBut_advanceSlot computed) (UInt64.le_iff_toNat_le.mpr (by omega)) (by omega)
-    (records := fun pq _ => absurd (Nat.lt_of_lt_of_le early pq) (Nat.lt_irrefl _))
+    (records := fun _ pq => records pq)
 
 end EthLib.Consensus
