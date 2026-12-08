@@ -911,16 +911,20 @@ The replacement for the FAR-activation suffix is recorded under "Fast confirmati
 
 ### Reserve and upgrade exits outside the queue
 
-Two PQ writes set an exit epoch without the exit queue.
+Three PQ writes set an exit epoch without the exit queue.
 `initiateReserveExit` sets exit and withdrawable to `epoch + 1` on a validator with activation `FAR`.
+A losing PQ admission sets exit to the current epoch and withdrawable to the current epoch plus `MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, with activation `FAR`.
 `upgradePqValidator` lowers a non-signer's exit to the fork epoch `E`, also on validators not yet activated.
-Both break facts that every queued exit satisfies, so one exception covers them:
+They break facts that every queued exit satisfies, so one exception covers them:
 
 ```text
 PqUnqueuedExit config v :=
-  (v.activationEpoch = FAR ∧ v.withdrawableEpoch = v.exitEpoch)   -- reserve exit
-  ∨ v.exitEpoch = config.PQ_FORK_EPOCH                             -- upgrade lowering
+  v.activationEpoch = FAR                      -- reserve exit, losing admission
+  ∨ v.exitEpoch = config.PQ_FORK_EPOCH         -- upgrade lowering
 ```
+
+The exception covers every never-activated validator at PQ; the properties it excuses all concern validators without an activation.
+Control for the losing admission: `losing_admission_exit` ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508034756)).
 
 Each affected statement becomes `old ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)`, so its content before PQ is unchanged.
 The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `ActivationExitOrder` read the same definition.
