@@ -914,6 +914,10 @@ PqUnqueuedExit config v :=
 ```
 
 Each affected statement becomes `old ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)`, so its content before PQ is unchanged.
+The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `ActivationExitOrder` read the same definition.
+
+- `ChainStep.exit_assigned_activated` and the private `ExitsStart` take the same exception.
+  Control: `control_reserveExit_unactivated`: at epoch 5 a reserve validator with every epoch `FAR` takes a reserve exit without being activated.
 
 - `ActivationExitOrder`: `Kept.order`, `gap`, `activated` and `delay`, and `Run.activationExitOrder`, `Run.exit_activation_gap`, `Run.exit_activated`, `Run.exit_withdrawable_delay`, `Run.withdrawable_eq_exit_delay` and `Run.exitWithdrawableOrder`.
   Control: `activationExitOrder_obstruction` (workbench `a3dba80a6`): validator 0 goes from `FAR`/`FAR`/`FAR` to exit 11, withdrawable 11 at epoch 10.
@@ -963,11 +967,18 @@ These follow the executed spec and are unchanged before PQ.
 - `processRewardsAndPenalties_balance_le_of_inactivityUpdates` reads the base reward at `getBaseRewardTotal config`.
 - Independent GPT review pending.
 
+### Parent payload steps at PQ
+
+`processParentExecutionPayload_step_of` takes one more per-request premise, `exit`, for `processVoluntaryExitRequest`, beside `withdrawal` and `consolidation`.
+Before PQ it is vacuous; at PQ it is the step the payload runs, discharged by `frame_processVoluntaryExitRequest` and `sameSizes_processVoluntaryExitRequest`.
+Preregistrations write only the preregistration list, so they pass through the existing frame premise.
+
 ### Sync committee readers at PQ
 
 The PQ state has no sync committees, so these readers take `fork < .pq`: `isAssignedToSyncCommittee`, `Exports.altairOf`, `syncRewardSeats`, `syncCommitteeRewards`, `LightClientError.specifiedFork` and `lightClientGindices_eq_of_glamsterdam_le`.
 No PQ object exists for them to describe.
-Independent GPT review pending.
+The same holds for the draw and payload-committee readers that compare two states only when both are on the same side of PQ: `getActiveValidatorIndices_eq_of_eq`, `SyncDrawEnds.of_eq`, `ProposersDrawEnd.of_eq`, `ProposersDrawable.of_eq`, the `of_atCap` forms, `EpochDraws.proposers` and the PTC readers at `cfa0f2cb7`.
+These narrowings land on one independent Claude review; a GPT review is owed before any upstream use.
 
 ### Run bounds across PQ
 
