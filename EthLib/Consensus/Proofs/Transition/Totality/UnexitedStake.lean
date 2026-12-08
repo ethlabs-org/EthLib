@@ -16,7 +16,8 @@ epoch past the epoch. This file bounds the rise of each step, as a measure on th
 nothing about where the stake comes from.
 
 - A step that keeps each effective balance and each assigned exit epoch does not raise it.
-- The pending deposits raise it by at most the amounts of the deposits they apply.
+- The pending deposits raise it by at most the churn they take, which with the churn carried over
+  is at most the churn available.
 - The update of the effective balances raises it by at most the rises of the effective balances of
   the validators that have not exited.
 - The upgrade to PQ does not raise it, since it only lowers exit epochs.
@@ -363,7 +364,8 @@ private theorem keeps_replaceSmallest {state after : BeaconState preset fork}
 
 /-- A validator added at the end of the registry raises the measure by at most its effective
 balance. -/
-private theorem unexitedStake_push_le {state after : BeaconState preset fork} {validator : Validator}
+private theorem unexitedStake_push_le {state after : BeaconState preset fork}
+    {validator : Validator}
     (pushed : after.validators.data = state.validators.data.push validator) (epoch : Nat) :
     unexitedStake after epoch ≤ unexitedStake state epoch + validator.effectiveBalance.toNat := by
   unfold unexitedStake
@@ -476,36 +478,204 @@ private theorem unexitedStake_applyPendingDepositPq_le {config : Config}
     exact Nat.le_trans (unexitedStake_le_of_lowers (keeps_replaceSmallest replace).lowers epoch) one
   · exact refund branch
 
-/-- The pending deposits of an epoch raise the stake that has not exited by at most the amounts of
-the deposits that they apply, which are some of the deposits of the queue, in order. -/
+/-- Before PQ, a deposit to a key that the registry holds is a top-up, which writes no effective
+balance. -/
+private theorem unexitedStake_applyPendingDeposit_known {config : Config}
+    {checks : SignatureChecks} {state after : BeaconState preset fork} {deposit : PendingDeposit}
+    (known : (state.validators.data.findIdx? (·.pubkey == deposit.pubkey)).isSome)
+    (computed : applyPendingDeposit config checks state deposit = .ok after) (epoch : Nat) :
+    unexitedStake after epoch ≤ unexitedStake state epoch := by
+  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨⟨fresh, -⟩, -⟩
+  · exact Nat.le_refl _
+  · rw [unexitedStake, increaseBalance_validators raised]
+    exact Nat.le_refl _
+  · -- A new validator needs a key that no validator has.
+    exfalso
+    rw [Array.findIdx?_isSome, Array.any_eq_true] at known
+    obtain ⟨position, inside, same⟩ := known
+    exact fresh (List.mem_map.mpr ⟨_, Array.mem_toList_iff.mpr (Array.getElem_mem inside),
+      beq_iff_eq.mp same⟩)
+
+/-- From PQ, a deposit to a key that the registry holds is a top-up, which writes a balance and may
+book a seat. -/
+private theorem unexitedStake_applyPendingDepositPq_known {config : Config}
+    {checks : SignatureChecks} {state after : BeaconState preset fork} {pq : .pq ≤ fork}
+    {deposit : PendingDeposit}
+    (known : (state.validators.data.findIdx? (·.pubkey == deposit.pubkey)).isSome)
+    (computed : applyPendingDepositPq config checks state pq deposit = .ok after) (epoch : Nat) :
+    unexitedStake after epoch ≤ unexitedStake state epoch := by
+  unfold applyPendingDepositPq at computed
+  dsimp only at computed
+  split at computed
+  · simp only [bind_ok_iff, liftAccessor_ok] at computed
+    obtain ⟨_, _, top⟩ := computed
+    unfold PqDeposits.applyTopUp at top
+    obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp top
+    have one : Keeps state credited := Keeps.of_validators (increaseBalance_validators credit)
+    obtain ⟨_, _, rest⟩ := bind_ok_iff.mp rest
+    dsimp only at rest
+    split at rest
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+      obtain ⟨_, _, _, _, ⟨_, _⟩, replace, rfl⟩ := rest
+      exact unexitedStake_le_of_lowers (one.trans (keeps_replaceSmallest replace)).lowers epoch
+    · cases rest
+      exact unexitedStake_le_of_lowers one.lowers epoch
+  · rename_i missing
+    exfalso
+    obtain ⟨position, found⟩ := Option.isSome_iff_exists.mp known
+    exact missing position found
+
+/-- A deposit pass to a withdrawn validator reads a key that the registry holds. -/
+private theorem isSome_findIdx_of_withdrawn {state : BeaconState preset fork} {nextEpoch : Epoch}
+    {pubkey : Cryptography.Bls.BLSPubkey} {exited : Bool}
+    (status : depositTargetStatus state nextEpoch pubkey = .ok (exited, true)) :
+    (state.validators.data.findIdx? (·.pubkey == pubkey)).isSome := by
+  unfold depositTargetStatus at status
+  split at status
+  · rename_i found
+    rw [found]
+    rfl
+  · cases status
+
+/-- A pass over the pending deposits raises the measure by at most the churn it takes.
+
+Each deposit that takes churn raises it by at most its amount, a deposit to a withdrawn validator
+does not raise it, and a postponed deposit writes nothing. The pass keeps the churn it takes within
+the churn available. -/
+private theorem passPendingDeposits_rise {config : Config} {checks : SignatureChecks}
+    {stop : PendingDeposit → Bool} {nextEpoch : Epoch} {available : Gwei} {epoch : Nat}
+    {applyOne : BeaconState preset fork → PendingDeposit →
+      Except TransitionError (BeaconState preset fork)}
+    (counted : ∀ s d t, applyOne s d = .ok t →
+      unexitedStake t epoch ≤ unexitedStake s epoch + d.amount.toNat)
+    (toppedUp : ∀ s d t, (s.validators.data.findIdx? (·.pubkey == d.pubkey)).isSome →
+      applyOne s d = .ok t → unexitedStake t epoch ≤ unexitedStake s epoch) :
+    ∀ {deposits : List PendingDeposit} {state : BeaconState preset fork} {processed : Gwei}
+      {count : Nat} {postponed : Array PendingDeposit} {pass},
+      passPendingDeposits config checks stop nextEpoch available state processed count postponed
+        deposits applyOne = .ok pass →
+      unexitedStake pass.1.state epoch + processed.toNat ≤
+          unexitedStake state epoch + pass.1.processed.toNat ∧
+        (processed ≤ available → pass.1.processed ≤ available)
+  | [], _, _, _, _, _, computed => by
+    simp only [passPendingDeposits, pure, Except.pure, Except.ok.injEq] at computed
+    subst computed
+    exact ⟨Nat.le_refl _, id⟩
+  | deposit :: rest, state, processed, count, postponed, pass, computed => by
+    unfold passPendingDeposits at computed
+    simp only [bind, Except.bind, pure, Except.pure] at computed
+    split at computed
+    · cases computed
+      exact ⟨Nat.le_refl _, id⟩
+    split at computed
+    · cases computed
+    rename_i targetStatus status
+    obtain ⟨exited, withdrawn⟩ := targetStatus
+    rw [liftAccessor_ok] at status
+    dsimp only at computed
+    split at computed
+    · -- A withdrawn validator is topped up, outside the churn.
+      rename_i isWithdrawn
+      subst isWithdrawn
+      split at computed
+      · cases computed
+      rename_i next step
+      split at computed
+      · cases computed
+      rename_i inner more
+      cases computed
+      dsimp only
+      have ih := passPendingDeposits_rise counted toppedUp more
+      have top := toppedUp state deposit next (isSome_findIdx_of_withdrawn status) step
+      exact ⟨by have := ih.1; omega, ih.2⟩
+    split at computed
+    · -- A deposit to a validator that exits is postponed.
+      split at computed
+      · cases computed
+      rename_i inner more
+      cases computed
+      dsimp only
+      exact passPendingDeposits_rise counted toppedUp more
+    -- Any other deposit takes its amount of churn.
+    split at computed
+    · cases computed
+    rename_i total added
+    rw [liftAccessor_ok, liftArith, mapError_ok_iff, Uint64.addChecked_ok_iff] at added
+    split at computed
+    · cases computed
+      exact ⟨Nat.le_refl _, id⟩
+    rename_i fits
+    split at computed
+    · cases computed
+    rename_i next step
+    split at computed
+    · cases computed
+    rename_i inner more
+    cases computed
+    dsimp only
+    have ih := passPendingDeposits_rise counted toppedUp more
+    have one := counted state deposit next step
+    have within : total ≤ available := UInt64.not_lt.mp fits
+    exact ⟨by have := ih.1; have := added.2; omega, fun _ => ih.2 within⟩
+
+/-- The pending deposits of an epoch raise the stake that has not exited by at most the churn that
+they take.
+
+That churn, plus the churn that carries over to the next epoch, is at most the churn carried in
+plus the churn of deposits of the epoch.
+
+A deposit that takes churn raises the stake by at most its amount. A deposit to a withdrawn
+validator is a top-up, which writes no effective balance, and a postponed deposit writes nothing. -/
 theorem unexitedStake_processPendingDepositsAtFork_le {config : Config}
     {checks : SignatureChecks} {state after : BeaconState preset fork} {electra : .pectra ≤ fork}
     (computed : processPendingDepositsAtFork config checks state electra = .ok after)
     (epoch : Nat) :
-    ∃ applied : List PendingDeposit, applied.Sublist (state.pendingDeposits electra).data.toList ∧
-      unexitedStake after epoch ≤
-        unexitedStake state epoch + (applied.map (·.amount.toNat)).sum := by
-  -- A pass with an applicator that raises the measure by at most each amount.
+    ∃ (churn : Gwei) (processed : Nat), depositChurnLimit config state = .ok churn ∧
+      processed + (after.depositBalanceToConsume electra).toNat ≤
+        (state.depositBalanceToConsume electra).toNat + churn.toNat ∧
+      unexitedStake after epoch ≤ unexitedStake state epoch + processed := by
+  -- A pass with an applicator that raises the measure by at most each amount, and not at all for a
+  -- known key.
   have pass : ∀ {applyOne : BeaconState preset fork → PendingDeposit →
       Except TransitionError (BeaconState preset fork)},
       (∀ s d t, applyOne s d = .ok t → unexitedStake t epoch ≤ unexitedStake s epoch +
         d.amount.toNat) →
+      (∀ s d t, (s.validators.data.findIdx? (·.pubkey == d.pubkey)).isSome →
+        applyOne s d = .ok t → unexitedStake t epoch ≤ unexitedStake s epoch) →
       processPendingDeposits config checks state electra applyOne = .ok after →
-      ∃ applied : List PendingDeposit,
-        applied.Sublist (state.pendingDeposits electra).data.toList ∧
-          unexitedStake after epoch ≤
-            unexitedStake state epoch + (applied.map (·.amount.toNat)).sum := by
-    intro applyOne step done
-    obtain ⟨run, rfl⟩ := processPendingDeposits_applied done
-    refine ⟨run.applied, ?_, ?_⟩
-    · rw [run.split]
-      exact run.appliedSublist.trans (List.sublist_append_left _ _)
-    · exact foldlM_ok_le_add_sum (fun s => unexitedStake s epoch) (·.amount.toNat) step
-        run.applies
+      ∃ (churn : Gwei) (processed : Nat), depositChurnLimit config state = .ok churn ∧
+        processed + (after.depositBalanceToConsume electra).toNat ≤
+          (state.depositBalanceToConsume electra).toNat + churn.toNat ∧
+        unexitedStake after epoch ≤ unexitedStake state epoch + processed := by
+    intro applyOne counted toppedUp done
+    unfold processPendingDeposits at done
+    simp only [bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff] at done
+    obtain ⟨_, -, churn, churnOk, available, availableOk, _, -, pass, passed, carriedOk⟩ := done
+    rw [Uint64.addChecked_ok_iff] at availableOk
+    have rise := passPendingDeposits_rise counted toppedUp passed
+    have within := UInt64.le_iff_toNat_le.mp (rise.2 UInt64.zero_le)
+    have risen : unexitedStake pass.1.state epoch ≤
+        unexitedStake state epoch + pass.1.processed.toNat := by
+      simpa using rise.1
+    refine ⟨churn, pass.1.processed.toNat, churnOk, ?_⟩
+    split at carriedOk
+    · -- With the churn reached, the churn not taken carries over.
+      obtain ⟨carried, carriedIs, finished⟩ := bind_ok_iff.mp carriedOk
+      simp only [pure, Except.pure, Except.ok.injEq] at finished
+      subst finished
+      rw [liftAccessor_ok, mapError_ok_iff, Uint64.subChecked_ok_iff] at carriedIs
+      exact ⟨by dsimp only; have := carriedIs.2; omega, risen⟩
+    · -- Else none carries over.
+      obtain ⟨carried, carriedIs, finished⟩ := bind_ok_iff.mp carriedOk
+      simp only [pure, Except.pure, Except.ok.injEq] at carriedIs finished
+      subst finished carriedIs
+      exact ⟨by dsimp only; simp; omega, risen⟩
   unfold processPendingDepositsAtFork at computed
   split at computed
-  · exact pass (fun _ _ _ ok => unexitedStake_applyPendingDepositPq_le ok epoch) computed
-  · exact pass (fun _ _ _ ok => unexitedStake_applyPendingDeposit_le ok epoch) computed
+  · exact pass (fun _ _ _ ok => unexitedStake_applyPendingDepositPq_le ok epoch)
+      (fun _ _ _ known ok => unexitedStake_applyPendingDepositPq_known known ok epoch) computed
+  · exact pass (fun _ _ _ ok => unexitedStake_applyPendingDeposit_le ok epoch)
+      (fun _ _ _ known ok => unexitedStake_applyPendingDeposit_known known ok epoch) computed
 
 /-- Two registries of the same size whose validators have the same exit epoch at each index. -/
 private def SameExits {fork' : Fork} (state : BeaconState preset fork)
