@@ -288,6 +288,43 @@ theorem departure_charges_le_window_electra_cap {x y : ForkedBeaconState preset}
   exact (departureCharges_le_calls (departureCharges_run_indices tail) matched (high + 1)).trans
     bound
 
+/-- The departure calls of a run from Electra to before PQ, with both queue traces.
+
+Each charge of the run is one of the calls, with its index, epoch and amount.
+
+The exit calls trace the exit queue of `x`, and the other calls trace its consolidation queue.
+
+Each exit call has rate at most `exitCap`, and each consolidation call at most `cap`. -/
+theorem Run.departureCallTraces {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (early : y.fork < .pq)
+    (cap exitCap : Nat)
+    (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
+      tail.Contains step → u.state.RegistryIndexable)
+    (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
+      tail.Contains step → ∀ rate : Gwei,
+        exitChurnLimit config u.state = .ok rate → rate.toNat ≤ exitCap)
+    (rates : ∀ site ∈ tail.consolidationSites,
+      ∀ (_h : .pectra ≤ site.fork) (rate : Gwei),
+        getConsolidationChurnLimit config site.state = .ok rate → rate.toNat ≤ cap) :
+    ∃ exits consolidations : List (IndexedDepartureCall preset config),
+      (∀ charge ∈ tail.departureCharges, ∃ called ∈ exits ++ consolidations,
+        called.index = some charge.index ∧ called.call.epoch.toNat = charge.epoch ∧
+          called.call.amount.toNat = charge.amount) ∧
+      (∃ epoch left, DepartureQueueTrace (x.state.earliestExitEpoch electra)
+        (x.state.exitBalanceToConsume electra) (exits.map (·.call)) epoch left) ∧
+      (∃ epoch left, DepartureQueueTrace (x.state.earliestConsolidationEpoch electra)
+        (x.state.consolidationBalanceToConsume electra) (consolidations.map (·.call)) epoch
+          left) ∧
+      (∀ called ∈ exits, called.call.rate.toNat ≤ exitCap) ∧
+      (∀ called ∈ consolidations, called.call.rate.toNat ≤ cap) := by
+  obtain ⟨exits, consolidations, -, matched, exitTrace, consolidationTrace,
+    exitCalls, consolidationCalls, -⟩ :=
+    run_indexedTrace_sites_cap tail electra
+      (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)) early cap exitCap indexable
+      (fun step contained => exitRates step contained) rates
+  exact ⟨exits, consolidations, matched, ⟨_, _, exitTrace⟩, ⟨_, _, consolidationTrace⟩,
+    exitCalls, consolidationCalls⟩
+
 /-- Post-Electra departures spend only carry-in capacity and eligible epochs in the window. -/
 private theorem departure_charges_le_window_electra {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (electra : .pectra ≤ x.fork)
