@@ -4,12 +4,16 @@ public import EthLib.Consensus.Proofs.Proposers
 public import EthLib.Consensus.Proofs.Transition.ActiveKept
 public import EthLib.Consensus.Proofs.Transition.ConsolidationMono
 public import EthLib.Consensus.Proofs.Transition.ForkBoundary
+public import EthLib.Consensus.Proofs.Transition.PqDeposits
 public import EthLib.Consensus.Proofs.Transition.SyncCommitteeProvenance
 import EthLib.Consensus.Proofs.Accessors
+import EthLib.Consensus.Proofs.Churn
+import EthLib.Consensus.Proofs.Time
 import EthLib.Consensus.Proofs.Transition.EligibilityPrePq
 import EthLib.Consensus.Proofs.Transition.NearExitHandover
 import EthLib.Consensus.Proofs.Transition.NearExitRun
 import EthLib.Consensus.Proofs.Transition.ProposerLookahead
+import Batteries.Data.UInt
 
 /-!
 # Proofs: each proposer of the lookahead is active in its epoch along a run
@@ -549,5 +553,36 @@ theorem LookaheadActive.proposer_active {state : BeaconState preset fork}
       (state.validators.bound early)).mp (mem_getActiveValidatorIndices_of_getBeaconProposerIndex
         fulu ok)
     exact isActiveAt_eq_true_iff.mpr ⟨validator, found, isActiveValidator_of_atFork active⟩
+
+/-! ## Control -/
+
+/-- Control, on an arbitrary state: a booking moves the entrant's activation past the lookahead.
+
+So a validator that an entry names, active at the entry's epoch, is inactive there afterwards.
+
+From PQ only Q and the handover after the entry keep the refill from booking such a validator.
+
+This is not a run from genesis. -/
+theorem moveToActiveValidator_unactivates {s t : BeaconState preset fork}
+    {electra : .pectra ≤ fork} {index : ValidatorIndex} {perEpoch amount forkEpoch epoch : UInt64}
+    (moved : PqDeposits.moveToActiveValidator perEpoch s electra index amount forkEpoch =
+      .ok (t, epoch))
+    {e : Epoch} (inside : e.toNat ≤ (getCurrentEpoch s).toNat + preset.MAX_SEED_LOOKAHEAD.toNat) :
+    ∃ w, getValidator t index = .ok w ∧ isActiveValidator w e = false := by
+  obtain ⟨_, entered, _, final, assigned, _⟩ := PqDeposits.moveToActiveValidator_entry moved
+  have copy := moved
+  simp only [PqDeposits.moveToActiveValidator, bind_ok_iff, liftArith, mapError_ok_iff, pure,
+    Except.pure, Except.ok.injEq, Prod.mk.injEq] at copy
+  obtain ⟨first, firstOk, ⟨atEpoch, _⟩, queued, _, _, _, _, _, rfl⟩ := copy
+  -- The booking is at or after the first activation epoch, one past the lookahead.
+  have firstValue := (computeActivationExitEpoch_ok_iff.mp firstOk).2
+  have later := (churnQueue_spend queued).1
+  rw [UInt64.le_iff_toNat_le, UInt64.toNat_max] at later
+  refine ⟨entered, final, ?_⟩
+  simp only [isActiveValidator, Bool.and_eq_false_iff, decide_eq_false_iff_not]
+  left
+  rw [assigned, UInt64.le_iff_toNat_le]
+  show ¬ atEpoch.toNat ≤ e.toNat
+  omega
 
 end EthLib.Consensus
