@@ -327,7 +327,9 @@ The guard `early` is a temporary cut until the PQ form of `block_balances`. -/
 private theorem Steady.activeBalanceTotal (kept : Steady s t) (early : fork < .pq) :
     activeBalanceTotal t = activeBalanceTotal s :=
   activeBalanceTotal_eq kept.epoch
-    (kept.keeps.2.2.toForkActiveKept early early _ (getCurrentEpoch_le_activityFixedEpoch s))
+    ((kept.keeps.2.2.toForkActiveKept early early).getActiveValidatorIndices_eq
+      (getCurrentEpoch_le_activityFixedEpoch s) (records := fun pq => absurd pq
+        (Nat.not_le_of_lt early)))
     kept.effective kept.keeps.1
 
 /-- Before PQ a steady step keeps the read of the total active balance, with its errors.

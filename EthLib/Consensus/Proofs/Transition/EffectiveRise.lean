@@ -1168,13 +1168,6 @@ theorem effectiveRise_le
     rw [totalPR, ← totalZR, ← totalResetZ]
     exact resetTotal
   have totalGweiEq : totalGwei = T := by simp only [totalGwei, state, totalOk]; rfl
-  have totalR : total = max inc
-      (∑ i ∈ (Finset.range r.validators.data.size).filter (fun i => isActiveAt r e i = true),
-        ((r.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0) := by
-    rw [← sumPR e fixedNow, show total = T.toNat by simp only [total, totalGweiEq],
-      getTotalActiveBalance_toNat totalOk, activeBalanceTotal, epochP]
-    simp only [isActiveAtFork_of_early earlyF]
-    rfl
   have numR : num = max 1
       ((∑ i ∈ (Finset.range r.validators.data.size).filter
         (fun i => isActiveAt r (getPreviousEpoch r) i = true),
@@ -1218,10 +1211,6 @@ theorem effectiveRise_le
     have same : ∀ i, isActiveAt justified ep i = isActiveAt zs ep i := fun i => by
       simp only [isActiveAt, Jvalidators]
     simp only [same, Jvalidators]
-  have totalJ : max inc (∑ i ∈ (Finset.range justified.validators.data.size).filter
-      (fun i => isActiveAt justified (getCurrentEpoch justified) i = true),
-      ((justified.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0) = total := by
-    rw [sumJ, JEpoch, sumZR e fixedNow, totalR]
   have numJ : max 1 ((∑ i ∈ (Finset.range justified.validators.data.size).filter
       (fun i => isActiveAt justified (getPreviousEpoch justified) i = true),
       ((justified.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0) / inc) = num := by
@@ -1279,6 +1268,12 @@ theorem effectiveRise_le
     rw [← getBaseReward_congr insideP mapEq] at read
     simp only [base, totalGweiEq, state, ← Nat.toUInt64_eq, read, Except.toOption,
       Option.getD_some, le_refl]
+  -- The rewards read the total of `P`, from the state after justification.
+  have totalJ : activeBalanceTotal justified = total := by
+    have read : getTotalActiveBalance justified = .ok T := by
+      rw [totalJZ, totalZR, ← totalPR, totalOk]
+    rw [← getTotalActiveBalance_toNat read, show total = T.toNat by
+      simp only [total, totalGweiEq]]
   have rewardBound : ∀ i < r.validators.data.size, actualBalanceAt ⟨F, rewarded⟩ i ≤
       actualBalanceAt ⟨F, zs⟩ i + flagP i := by
     intro i inside
@@ -1288,7 +1283,6 @@ theorem effectiveRise_le
       withinJ scoredOk rewardedOk i insideJ (base := base i)
       (baseRead i inside)).1
     dsimp only at bound
-    simp only [isActiveAtFork_of_early earlyF] at bound
     rw [totalJ, numJ, balJ] at bound
     simp only [flagEq, altair, ↓reduceIte, den, flagWeight]
     exact bound
