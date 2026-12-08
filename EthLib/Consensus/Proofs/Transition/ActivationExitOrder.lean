@@ -631,56 +631,6 @@ private theorem initiateReserveExit {forkEpoch : Epoch} {index : ValidatorIndex}
       (fun _ => ⟨fun same => same, fun _ _ => .inr unq⟩) (fun _ _ => .inr unq)
   · simp [pure, Except.pure] at ok
 
-/-- A withdrawal request keeps the state, exits from the reserve from PQ, or runs the rules. -/
-private theorem withdrawalRequest_cases_atFork {s t : BeaconState preset fork}
-    {electra : .pectra ≤ fork} {request : WithdrawalRequest}
-    (ok : Consensus.processWithdrawalRequest config s electra request = .ok t) :
-    t = s ∨ (.pq ≤ fork ∧
-        ∃ i, PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH s i = .ok (t, true)) ∨
-      (∃ index validator, WithdrawalAccepted config s request index validator ∧
-        Consensus.initiateValidatorExit config s index = .ok t) ∨
-      ∃ index validator owed, WithdrawalAccepted config s request index validator ∧
-        requestPartialWithdrawal config s electra index validator request.amount owed = .ok t := by
-  have accepted {position : Fin s.validators.data.size} {index : ValidatorIndex}
-      (located : findValidatorByPubkey s request.validatorPubkey = some position)
-      (checked : liftAccessor (liftArith (ofNatChecked position.val)) = .ok index)
-      (credentials : (hasExecutionWithdrawalCredential s.validators.data[position] &&
-        credentialAddress s.validators.data[position].withdrawalCredentials ==
-          request.sourceAddress) = true)
-      (allowed : canRequest config s s.validators.data[position] = .ok true) :
-      WithdrawalAccepted config s request index s.validators.data[position] := by
-    have value := (ofNatChecked_ok_iff.mp (mapError_ok_iff.mp (liftAccessor_ok.mp checked))).2
-    simp only [Bool.and_eq_true, beq_iff_eq] at credentials
-    exact ⟨by simp [located, value], getElem?_toNat_of_ofNatChecked checked, credentials.1,
-      credentials.2, allowed⟩
-  -- Before PQ the cases are those of the request rules.
-  by_cases before : fork < .pq
-  · rcases withdrawalRequest_cases before ok with rfl | exit | withdrawal
-    · exact .inl rfl
-    · exact .inr (.inr (.inl exit))
-    · exact .inr (.inr (.inr withdrawal))
-  have pq : .pq ≤ fork := Nat.le_of_not_lt before
-  unfold Consensus.processWithdrawalRequest at ok
-  simp only [pq, decide_true, Bool.true_and, bind, Except.bind, pure, Except.pure] at ok
-  repeat' split at ok
-  all_goals try first
-    | (cases ok; exact .inl rfl)
-    | (cases ok; done)
-  -- From PQ, a full exit request of a reserve validator exits it at once.
-  · cases ok
-    rename_i ran exited
-    exact .inr (.inl ⟨pq, _, (liftAccessor_ok.mp ran).trans
-      (congrArg Except.ok (Prod.ext rfl exited))⟩)
-  all_goals
-    subst_vars
-    have acceptedHere := accepted ‹findValidatorByPubkey _ _ = some _›
-      ‹liftAccessor (liftArith (ofNatChecked _)) = _›
-      (by assumption) (by assumption)
-    first
-      | guard_hyp ok : liftAccessor (Consensus.initiateValidatorExit _ _ _) = _
-        exact .inr (.inr (.inl ⟨_, _, acceptedHere, liftAccessor_ok.mp ok⟩))
-      | exact .inr (.inr (.inr ⟨_, _, _, acceptedHere, ok⟩))
-
 /-- A request that may exit its validator was activated by the current epoch, at every fork.
 
 It has been active for `SHARD_COMMITTEE_PERIOD` epochs, with no overflow. -/
@@ -701,7 +651,7 @@ private theorem activationLe_of_canRequest {v : Validator}
 private theorem processWithdrawalRequest {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : Consensus.processWithdrawalRequest config state electra request = .ok after) :
     Kept config state after := by
-  rcases withdrawalRequest_cases_atFork ok with rfl | ⟨pq, _, reserve⟩ |
+  rcases withdrawalRequest_cases ok with rfl | ⟨pq, _, reserve⟩ |
     ⟨_, _, accepted, exited⟩ | ⟨_, _, _, requested, withdrawn⟩
   · exact refl _
   · exact initiateReserveExit pq reserve
