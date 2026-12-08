@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.EligibilityAssigned
+import EthLib.Consensus.Proofs.Transition.ConsolidationMono
 import EthLib.Consensus.Proofs.Mutators
 import EthLib.Consensus.Proofs.Churn
 import EthLib.Consensus.Proofs.Time
@@ -19,7 +20,7 @@ A2 says a validator active at an epoch up to the fixed epoch stays active, or ha
 
 The handover clause says a handover up to the fixed epoch was already there, so A2 composes.
 
-Both hold at old indices where Q holds, for PQ steps; a block step takes the queue end as a premise.
+Both hold at old indices where Q holds, for PQ slots, blocks and state transitions.
 -/
 
 @[expose] public section
@@ -780,7 +781,7 @@ theorem nearExitKept_advanceSlot (pq : .pq ≤ fork)
 
 A block keeps activity up to the fixed epoch, and both handover epochs of every validator.
 
-The premise about the queue end is the producer `earliestLe_processBlock`, not yet proved. -/
+At PQ, `earliestLe_processBlock` gives the premise; see `nearExitKept_processBlock_pq`. -/
 theorem nearExitKept_processBlock {electra : .pectra ≤ fork}
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     {s t : BeaconState preset fork} (earliest : EarliestLe electra s t)
@@ -839,6 +840,23 @@ theorem nearExitKept_stateTransition (pq : .pq ≤ fork)
   obtain ⟨run, rfl⟩ := stateTransition_steps computed
   exact (nearExitKept_processSlots pq live run.advancedOk).trans
     (nearExitKept_processBlock (blockEarliest run.processedOk) run.processedOk)
+
+/-- From PQ, a block is in the relation, with no premise. -/
+theorem nearExitKept_processBlock_pq (pq : .pq ≤ fork) {engine : ExecutionEngine preset fork}
+    {block : BeaconBlock preset fork} {s t : BeaconState preset fork}
+    (computed : processBlock config checks engine s block = .ok t) :
+    NearExitKept (Nat.le_trans (by decide) pq) s t :=
+  nearExitKept_processBlock (earliestLe_processBlock pq computed) computed
+
+/-- From PQ, the state transition of a block is in the relation, given a PQ fork epoch below FAR.
+-/
+theorem nearExitKept_stateTransition_pq (pq : .pq ≤ fork)
+    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {engine : ExecutionEngine preset fork}
+    {signed : SignedBeaconBlock preset fork} {validateResult : Bool}
+    {s t : BeaconState preset fork}
+    (computed : stateTransition config checks engine s signed validateResult = .ok t) :
+    NearExitKept (Nat.le_trans (by decide) pq) s t :=
+  nearExitKept_stateTransition pq live (fun ok => earliestLe_processBlock pq ok) computed
 
 /-! ## A2 under Q, with the handover clause -/
 
