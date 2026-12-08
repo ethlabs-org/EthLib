@@ -29,225 +29,238 @@ theorem consolidationChurn_total {config : Config} {state : BeaconState preset f
   · rw [toNat_roundToIncrement, UInt64.toNat_div]
     exact Nat.le_trans (Nat.sub_le ..) (Nat.div_le_self ..)
 
-/-- Booking a validator consumes at most its amount in churns plus one epoch of room.
+/-- A seat books its balance on the consolidation churn, with room for later bookings.
 
-The remaining room is available to the next booking, whatever balance the queue carried. -/
-theorem moveToActiveValidator_total {state : BeaconState preset fork} {electra : .pectra ≤ fork}
-    {index : ValidatorIndex} {first perEpoch amount forkEpoch : UInt64} {remaining : Nat}
+The validator joins at the epoch of the booking, which the queue then holds as its earliest. -/
+theorem moveToAttestingSet_total {config : Config} {state : BeaconState preset fork}
+    (pq : .pq ≤ fork) {electra : .pectra ≤ fork} {index : ValidatorIndex}
+    {first churn amount : UInt64} {remaining : Nat}
     (start : computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first)
-    (inside : index.toNat < state.validators.data.size) (positive : 0 < perEpoch.toNat)
+    (churnOk : getConsolidationChurnLimit config state = .ok churn)
+    (inside : index.toNat < state.validators.data.size) (positive : 0 < churn.toNat)
     (room : (max (state.earliestConsolidationEpoch electra) first).toNat +
-      amount.toNat / perEpoch.toNat + 1 + remaining < 2 ^ 64)
-    (balanceRoom : amount.toNat + perEpoch.toNat ≤ 2 ^ 64) :
-    ∃ after epoch, moveToActiveValidator perEpoch state electra index amount forkEpoch =
-        .ok (after, epoch) ∧ after.earliestConsolidationEpoch electra = epoch ∧
-      first ≤ epoch ∧ epoch.toNat + remaining < 2 ^ 64 ∧ after.slot = state.slot := by
+      amount.toNat / churn.toNat + 1 + remaining < 2 ^ 64)
+    (balanceRoom : amount.toNat + churn.toNat ≤ 2 ^ 64) :
+    ∃ after epoch, moveToAttestingSet config state pq index amount = .ok (after, epoch) ∧
+      after.earliestConsolidationEpoch electra = epoch ∧ first ≤ epoch ∧
+      epoch.toNat + remaining < 2 ^ 64 := by
   obtain ⟨epoch, left, booked⟩ := churnQueue_exists_ok
     (churnLeft := state.consolidationBalanceToConsume electra) positive (by omega :
       (max (state.earliestConsolidationEpoch electra) first).toNat +
-        amount.toNat / perEpoch.toNat + 1 < 2 ^ 64) balanceRoom
+        amount.toNat / churn.toNat + 1 < 2 ^ 64) balanceRoom
   obtain ⟨placed, spent, last⟩ := churnQueue_spend booked
   have placedNat := UInt64.le_iff_toNat_le.mp placed
-  have nonneg := Nat.zero_le (amount.toNat / perEpoch.toNat)
+  have nonneg := Nat.zero_le (amount.toNat / churn.toNat)
   have fits : epoch.toNat + remaining < 2 ^ 64 := by
     rcases last with same | below
     · rw [same]; omega
-    · have step := epochs_le_div_add_one positive (Nat.le_refl perEpoch.toNat)
+    · have step := epochs_le_div_add_one positive (Nat.le_refl churn.toNat)
           (epochs := epoch.toNat - (max (state.earliestConsolidationEpoch electra) first).toNat)
           (amount := amount.toNat) (by omega) below
       omega
-  unfold moveToActiveValidator
-  simp only [start, booked, liftArith, Except.mapError, bind, Except.bind]
-  simp only [getValidator, Array.getElem?_eq_getElem inside, BeaconState.setValidator, inside,
-    ↓reduceDIte, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq]
-  refine ⟨_, epoch, ⟨rfl, rfl⟩, rfl, ?_, fits, rfl⟩
-  rw [UInt64.toNat_max] at placedNat
-  exact UInt64.le_iff_toNat_le.mpr (by omega)
+  have later : first ≤ epoch := by
+    rw [UInt64.toNat_max] at placedNat
+    exact UInt64.le_iff_toNat_le.mpr (by omega)
+  unfold moveToAttestingSet computeConsolidationEpochAndUpdateChurn
+  simp only [start, churnOk, booked, liftArith, Except.mapError, bind, Except.bind, pure,
+    Except.pure]
+  simp only [getValidator, Array.getElem?_eq_getElem inside]
+  split
+  · simp only [BeaconState.setValidator, inside, ↓reduceDIte]
+    exact ⟨_, epoch, rfl, rfl, later, fits⟩
+  · exact ⟨_, epoch, rfl, rfl, later, fits⟩
 
-/-- A replacement needs room for a booking only if churn permits it and a target exists. -/
-theorem replaceSmallest_total {state : BeaconState preset fork} {electra : .pectra ≤ fork}
-    {index : ValidatorIndex} {first perEpoch amount forkEpoch : UInt64} {remaining : Nat}
-    (path : Admission) (inside : index.toNat < state.validators.data.size)
-    (reserve : (max (state.earliestConsolidationEpoch electra) first).toNat + remaining < 2 ^ 64)
-    (booking : preset.MIN_ACTIVATION_BALANCE < perEpoch →
-      (replacementTarget state.validators.data (getCurrentEpoch state) amount).isSome →
-      computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first ∧
-      (max (state.earliestConsolidationEpoch electra) first).toNat + amount.toNat / perEpoch.toNat
-        + 1 + remaining < 2 ^ 64 ∧ amount.toNat + perEpoch.toNat ≤ 2 ^ 64) :
-    ∃ after won, replaceSmallest perEpoch state electra index amount path forkEpoch =
-      .ok (after, won) ∧
+/-- A replacement books the entering balance as a seat does, and ends a record of a seated
+validator, which therefore has one. -/
+theorem replaceAttestingValidator_total {config : Config} {state : BeaconState preset fork}
+    (pq : .pq ≤ fork) {electra : .pectra ≤ fork} {replaced index : ValidatorIndex}
+    {first churn amount : UInt64} {remaining : Nat}
+    (seated : hasSeat state pq replaced = true)
+    (start : computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first)
+    (churnOk : getConsolidationChurnLimit config state = .ok churn)
+    (inside : index.toNat < state.validators.data.size) (positive : 0 < churn.toNat)
+    (room : (max (state.earliestConsolidationEpoch electra) first).toNat +
+      amount.toNat / churn.toNat + 1 + remaining < 2 ^ 64)
+    (balanceRoom : amount.toNat + churn.toNat ≤ 2 ^ 64) :
+    ∃ after, replaceAttestingValidator config state pq replaced index amount = .ok after ∧
       (max (after.earliestConsolidationEpoch electra) first).toNat + remaining < 2 ^ 64 := by
-  unfold replaceSmallest
+  obtain ⟨moved, epoch, movedOk, booked, later, fits⟩ :=
+    moveToAttestingSet_total pq (electra := electra) start churnOk inside positive room balanceRoom
+  have records := (moveToAttestingSet_writes movedOk).2
+  -- The replaced validator has a record, which the booking keeps.
+  have held : ∃ r ∈ (state.attesterRecords pq).data, (r.validatorIndex == replaced) = true := by
+    unfold hasSeat getAttesterRecord? at seated
+    split at seated
+    · rename_i r _ found _
+      exact ⟨r, Array.mem_of_find?_eq_some found,
+        Array.find?_some (p := fun x : AttesterRecord => x.validatorIndex == replaced) found⟩
+    · cases seated
+  obtain ⟨r, member, named⟩ := held
+  have exists_ : ((moved.attesterRecords pq).data.findIdx?
+      (·.validatorIndex == replaced)).isSome := by
+    rw [Array.findIdx?_isSome, Array.any_eq_true]
+    obtain ⟨i, bound, eq⟩ := Array.mem_iff_getElem.mp member
+    refine ⟨i, by rw [records, Array.size_push]; omega, ?_⟩
+    simp only [records, Array.getElem_push_lt bound, eq, named]
+  obtain ⟨position, located⟩ := Option.isSome_iff_exists.mp exists_
+  obtain ⟨entering, found⟩ : ∃ entering,
+      getAttesterRecord? moved pq index = some entering := by
+    unfold getAttesterRecord?
+    apply Option.isSome_iff_exists.mp
+    rw [Array.find?_isSome]
+    exact ⟨_, by rw [records]; exact Array.mem_push_self, by simp⟩
+  unfold replaceAttestingValidator
+  simp only [movedOk, found, located, bind, Except.bind, pure, Except.pure]
+  refine ⟨_, rfl, ?_⟩
+  change (max (moved.earliestConsolidationEpoch electra) first).toNat + remaining < 2 ^ 64
+  rw [booked, UInt64.toNat_max, Nat.max_eq_left (UInt64.le_iff_toNat_le.mp later)]
+  exact fits
+
+/-- The smallest choice keeps one of the entries that it reads, or its start. -/
+private theorem foldl_smallest_mem :
+    ∀ (entries : List (ValidatorIndex × Gwei)) (init : Option (ValidatorIndex × Gwei))
+      (result : ValidatorIndex × Gwei),
+      entries.foldl (fun best entry =>
+        match best with
+        | none => some entry
+        | some old =>
+          if entry.2 < old.2 || (entry.2 == old.2 && old.1 < entry.1) then some entry else best)
+        init = some result →
+      result ∈ entries ∨ init = some result
+  | [], _, _, done => .inr done
+  | e :: rest, init, result, done => by
+    rcases foldl_smallest_mem rest _ result done with member | start
+    · exact .inl (List.mem_cons_of_mem _ member)
+    · cases init with
+      | none => cases start; exact .inl List.mem_cons_self
+      | some old =>
+        dsimp only at start
+        split at start
+        · cases start; exact .inl List.mem_cons_self
+        · exact .inr start
+
+/-- A replacement needs room for a booking only if the churn of consolidations passes the
+activation balance. -/
+theorem replaceSmallestAttestingValidator_total {config : Config}
+    {state : BeaconState preset fork} (pq : .pq ≤ fork) {electra : .pectra ≤ fork}
+    {index : ValidatorIndex} {first churn amount : UInt64} {remaining : Nat}
+    (churnOk : getConsolidationChurnLimit config state = .ok churn)
+    (inside : index.toNat < state.validators.data.size)
+    (reserve : (max (state.earliestConsolidationEpoch electra) first).toNat + remaining < 2 ^ 64)
+    (booking : preset.MIN_ACTIVATION_BALANCE < churn →
+      computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first ∧
+      (max (state.earliestConsolidationEpoch electra) first).toNat + amount.toNat / churn.toNat
+        + 1 + remaining < 2 ^ 64 ∧ amount.toNat + churn.toNat ≤ 2 ^ 64) :
+    ∃ after won,
+      replaceSmallestAttestingValidator config state pq index amount = .ok (after, won) ∧
+      (max (after.earliestConsolidationEpoch electra) first).toNat + remaining < 2 ^ 64 := by
+  -- Each replaceable validator is in the registry, so the balances of all of them read.
+  obtain ⟨pairs, mapped⟩ := mapM_exists_ok (xs := getReplaceableValidatorIndices state pq)
+    (f := fun holder : ValidatorIndex => (do
+      return (holder, (← getValidator state holder).effectiveBalance) :
+        Except AccessorError (ValidatorIndex × Gwei))) (fun holder member => by
+      obtain ⟨-, -, v, found, -⟩ := mem_getReplaceableValidatorIndices member
+      exact ⟨(holder, v.effectiveBalance), by
+        simp [getValidator, found, bind, Except.bind, pure, Except.pure]⟩)
+  unfold replaceSmallestAttestingValidator
+  simp only [churnOk, bind, Except.bind]
   split
   · exact ⟨_, _, rfl, reserve⟩
   rename_i enabled
-  split <;> try exact ⟨_, _, rfl, reserve⟩
-  rename_i old i target
-  rw [UInt64.le_iff_toNat_le] at enabled
-  obtain ⟨start, room, balanceRoom⟩ := booking (UInt64.lt_iff_toNat_lt.mpr (by omega))
-    (by simp [target])
-  have size := Array.getElem?_eq_some_iff.mp (replacementTarget_best target).1 |>.1
-  obtain ⟨moved, epoch, ok, booked, later, fits, -⟩ := moveToActiveValidator_total
-    (forkEpoch := forkEpoch) start inside (by omega) room balanceRoom
-  have len := (moveToActiveValidator_frame ok).1
-  have bound : (max (moved.earliestConsolidationEpoch electra) first).toNat + remaining <
-      2 ^ 64 := by rwa [booked, UInt64.toNat_max, Nat.max_eq_left (UInt64.le_iff_toNat_le.mp later)]
-  have next := (computeActivationExitEpoch_ok_iff.mp start).1
-  cases path <;> simp only [schedule, ok, bind, Except.bind, pure, Except.pure]
-  · have read : index.toNat < moved.validators.data.size := len ▸ inside
-    simp only [getValidator, Array.getElem?_eq_getElem read, liftArith, Except.mapError,
-      addChecked_of_lt (by simp; omega : (getCurrentEpoch state).toNat + (1 : UInt64).toNat <
-        2 ^ 64), BeaconState.setValidator, read, ↓reduceDIte]
-    simp only [BeaconState.setValidatorAt, BeaconState.putValidator,
-      Serialization.Ssz.RootedForkList.data_set,
-      Array.size_set, show i < moved.validators.data.size by omega, ↓reduceDIte]
-    exact ⟨_, _, rfl, bound⟩
-  · simp only [BeaconState.setValidatorAt, show i < moved.validators.data.size by omega,
-      ↓reduceDIte]
-    exact ⟨_, _, rfl, bound⟩
-
-/-- A top-up bids the capped balance after credit, including the balance before the deposit. -/
-private theorem applyTopUp_total {config : Config} {state : BeaconState preset fork}
-    {electra : .pectra ≤ fork} {index : ValidatorIndex} {first amount : UInt64} {remaining : Nat}
-    (pq : .pq ≤ fork) (quotient : config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT ≠ 0)
-    (within : state.RegistryWithinLimit) (summed : effectiveBalanceSum state < 2 ^ 64)
-    (idx : index.toNat < state.validators.data.size) (bal : index.toNat < state.balances.data.size)
-    (funded : state.balances.data[index.toNat].toNat + amount.toNat < 2 ^ 64)
-    (reserve : (max (state.earliestConsolidationEpoch electra) first).toNat + remaining < 2 ^ 64)
-    (booking :
-      let bid := min (roundToIncrement preset (state.balances.data[index.toNat] + amount))
-        (getMaxEffectiveBalance preset state.validators.data[index.toNat])
-      refillCandidate config.PQ_FORK_EPOCH state state.validators.data[index.toNat] →
-      ∀ rate, getConsolidationChurnLimit config state = .ok rate →
-        preset.MIN_ACTIVATION_BALANCE < rate →
-        (replacementTarget state.validators.data (getCurrentEpoch state) bid).isSome →
-        computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first ∧
-        (max (state.earliestConsolidationEpoch electra) first).toNat + bid.toNat / rate.toNat +
-          1 + remaining < 2 ^ 64 ∧ bid.toNat + rate.toNat ≤ 2 ^ 64) :
-    ∃ after, applyTopUp config.PQ_FORK_EPOCH (getConsolidationChurnLimit config) state electra
-      index amount = .ok after ∧
-      (max (after.earliestConsolidationEpoch electra) first).toNat + remaining < 2 ^ 64 := by
-  let balance := state.balances.data[index.toNat] + amount
-  let credited := state.putBalance index.toNat bal balance
-  have credit : increaseBalance state index amount = .ok credited :=
-    increaseBalance_eq_ok_iff.mpr ⟨bal, funded, rfl⟩
-  have read : getValidator credited index = .ok state.validators.data[index.toNat] := by
-    simp [getValidator, credited, BeaconState.putBalance, idx]
-  unfold applyTopUp
-  simp only [credit, read, bind, Except.bind]
+  have mapped' := mapped
+  simp only [bind, Except.bind] at mapped'
+  simp only [mapped']
   split
-  · rename_i candidate
-    have readBalance : getBalance credited index = .ok balance := by
-      simp [getBalance, credited, BeaconState.putBalance]
-    obtain ⟨rate, _, rateOk, -⟩ := consolidationChurn_total (config := config) pq quotient
-      within summed
-    have rateCredit : getConsolidationChurnLimit config credited = .ok rate := rateOk
-    obtain ⟨after, won, replaced, bound⟩ := replaceSmallest_total (state := credited)
-      (forkEpoch := config.PQ_FORK_EPOCH) .fromReserve idx reserve (booking candidate rate rateOk)
-    exact ⟨after, by simp only [readBalance, balance, rateCredit, replaced, pure, Except.pure],
-      bound⟩
-  · exact ⟨_, rfl, reserve⟩
+  · rename_i smallest smallestBalance chosen
+    split
+    · exact ⟨_, _, rfl, reserve⟩
+    -- The chosen entry belongs to a seated validator.
+    have member := (foldl_smallest_mem pairs none _ chosen).resolve_right (by simp)
+    obtain ⟨holder, held, made⟩ := mapM_ok_mem mapped _ member
+    obtain ⟨v, -, made⟩ := bind_ok_iff.mp made
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at made
+    obtain ⟨rfl, -⟩ := made
+    have seated := (mem_getReplaceableValidatorIndices held).2.1
+    have open_ := UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp enabled)
+    obtain ⟨start, room, balanceRoom⟩ := booking (UInt64.not_le.mp enabled)
+    obtain ⟨after, replacedOk, bound⟩ := replaceAttestingValidator_total pq
+      (electra := electra) seated start churnOk inside (by omega) room balanceRoom
+    exact ⟨after, true, by simp only [replacedOk, pure, Except.pure], bound⟩
+  · exact ⟨_, _, rfl, reserve⟩
 
-/-- A reserve top-up consumes at most one capped bid's allowance out of the remaining entries.
+/-- A top-up consumes at most one seat's allowance out of the remaining entries.
 
-The active total, and so the churn that it reads, is bounded by a given number. -/
+The seat balance is the larger of the effective balance and the capped balance after credit.
+
+The caller bounds the seat balance plus each churn that books a refill candidate. -/
 theorem applyTopUp_total_of_active {config : Config} {state : BeaconState preset fork}
     {electra : .pectra ≤ fork} {index : ValidatorIndex} {first amount : UInt64} {n : Nat}
     (pq : .pq ≤ fork) (quotient : config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT ≠ 0)
     (within : state.RegistryWithinLimit) (summed : effectiveBalanceSum state < 2 ^ 64)
     (idx : index.toNat < state.validators.data.size) (bal : index.toNat < state.balances.data.size)
     (funded : state.balances.data[index.toNat].toNat + amount.toNat < 2 ^ 64)
-    {k : Nat} {R : Nat}
-    -- The active total of the registry is at most `R`.
-    (active : ∀ total, getTotalActiveBalance state = .ok total → total.toNat ≤ R)
-    (allowance : (getMaxEffectiveBalance preset state.validators.data[index.toNat]).toNat /
-      (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1 ≤ k)
+    {k : Nat}
+    (allowance :
+      let v := state.validators.data[index.toNat]
+      (max v.effectiveBalance (min (roundToIncrement preset
+        (state.balances.data[index.toNat] + amount)) (getMaxEffectiveBalance preset v))).toNat /
+        (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1 ≤ k)
     (room : (max (state.earliestConsolidationEpoch electra) first).toNat + (n + 1) * k < 2 ^ 64)
     (book :
-      let bid := min (roundToIncrement preset (state.balances.data[index.toNat] + amount))
-        (getMaxEffectiveBalance preset state.validators.data[index.toNat])
-      refillCandidate config.PQ_FORK_EPOCH state state.validators.data[index.toNat] →
-      (replacementTarget state.validators.data (getCurrentEpoch state) bid).isSome →
+      let v := state.validators.data[index.toNat]
       computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first ∧
-        bid.toNat + R / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat ≤ 2 ^ 64) :
-    ∃ after, applyTopUp config.PQ_FORK_EPOCH (getConsolidationChurnLimit config) state electra
-      index amount = .ok after ∧
+        ∀ churn, getConsolidationChurnLimit config state = .ok churn →
+          isRefillCandidate state pq index = true → preset.MIN_ACTIVATION_BALANCE < churn →
+          (max v.effectiveBalance (min (roundToIncrement preset
+            (state.balances.data[index.toNat] + amount)) (getMaxEffectiveBalance preset v))).toNat +
+            churn.toNat ≤ 2 ^ 64) :
+    ∃ after, applyTopUp config state pq index amount = .ok after ∧
       (max (after.earliestConsolidationEpoch electra) first).toNat + n * k < 2 ^ 64 := by
   rw [Nat.succ_mul] at room
-  apply applyTopUp_total pq quotient within summed idx bal funded (by omega)
-  dsimp only
-  intro candidate rate computed enabled target
-  obtain ⟨start, fits⟩ := book candidate target
-  obtain ⟨total, totalOk, _, _⟩ := getTotalActiveBalance_exists_ok within summed
-  have upper : total.toNat ≤ R := active total totalOk
-  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
-  simp only [getConsolidationChurnLimit, gloas, ↓reduceIte, totalOk, liftArith, divChecked,
-    quotient, Except.mapError, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at computed
-  subst rate
-  let bid := min (roundToIncrement preset (state.balances.data[index.toNat] + amount))
-      (getMaxEffectiveBalance preset state.validators.data[index.toNat])
-  have cap := UInt64.le_iff_toNat_le.mp (show bid ≤ _ from Std.min_le_right ..)
-  have enabledNat := UInt64.lt_iff_toNat_lt.mp enabled
-  have cost := (Nat.div_le_div_right (c := (roundToIncrement preset
-      (total / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)).toNat) cap).trans
-    (Nat.div_le_div_left (show preset.MIN_ACTIVATION_BALANCE.toNat + 1 ≤ _ by omega) (by omega))
-  have rateBound :=
-    Nat.div_le_div_right (c := config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat) upper
-  refine ⟨start, ?_, ?_⟩
-  · change _ + bid.toNat / _ + 1 + n * k < _; omega
-  · rw [toNat_roundToIncrement, UInt64.toNat_div]
-    exact (Nat.add_le_add_left ((Nat.sub_le ..).trans rateBound) _).trans fits
-
-/-- Refill spends at most the sum of the selected entries' booking bounds.
-
-The caller can reserve room for pending deposits later in the epoch. -/
-theorem refill_total {config : Config} {state : BeaconState preset fork} {electra : .pectra ≤ fork}
-    {first perEpoch : UInt64} {remaining : Nat}
-    (start : computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first)
-    (small : state.validators.data.size < 2 ^ 64)
-    (room : (max (state.earliestConsolidationEpoch electra) first).toNat +
-      ((refillEntries config state).map fun e =>
-        e.1.effectiveBalance.toNat / perEpoch.toNat + 1).sum + remaining < 2 ^ 64)
-    (balances : ∀ e ∈ refillEntries config state, e.1.effectiveBalance.toNat + perEpoch.toNat ≤
-      2 ^ 64) :
-    ∃ after, refill config perEpoch state electra = .ok after ∧
-      (max (after.earliestConsolidationEpoch electra) first).toNat + remaining < 2 ^ 64 := by
-  unfold refill
+  let v := state.validators.data[index.toNat]
+  let balance := state.balances.data[index.toNat] + amount
+  let credited := state.putBalance index.toNat bal balance
+  let seat := max v.effectiveBalance (min (roundToIncrement preset balance)
+    (getMaxEffectiveBalance preset v))
+  have credit : increaseBalance state index amount = .ok credited :=
+    increaseBalance_eq_ok_iff.mpr ⟨bal, funded, rfl⟩
+  have seatOk : getSeatEffectiveBalance credited index = .ok seat := by
+    simp [getSeatEffectiveBalance, getValidator, getBalance, credited, BeaconState.putBalance,
+      idx, seat, v, balance, roundToIncrement, bind, Except.bind, pure, Except.pure]
+  obtain ⟨rate, total, rateOk, -⟩ := consolidationChurn_total (config := config) pq quotient
+    within summed
+  have rateCredit : getConsolidationChurnLimit config credited = .ok rate := rateOk
+  unfold applyTopUp
+  simp only [credit, bind, Except.bind]
   split
-  · exact ⟨_, rfl, by omega⟩
-  rename_i enabled
-  have positive : 0 < perEpoch.toNat := by
-    rw [UInt64.le_iff_toNat_le] at enabled
+  swap
+  · refine ⟨_, rfl, ?_⟩
+    change (max (state.earliestConsolidationEpoch electra) first).toNat + _ < _
     omega
-  have members : ∀ e ∈ refillEntries config state, e.2 < state.validators.data.size := by
-    intro ⟨v, i⟩ member
-    dsimp only [refillEntries] at member
-    split at member
-    · cases member
-    have mem := (List.mem_filter.mp (List.mem_mergeSort.mp (List.mem_of_mem_take member))).1
-    have entry := List.mk_mem_zipIdx_iff_getElem?.mp mem
-    exact List.getElem?_eq_some_iff.mp entry |>.1
-  generalize h : refillEntries config state = entries at room balances members ⊢
-  clear h
-  induction entries generalizing state with
-  | nil => exact ⟨_, rfl, by simpa using room⟩
-  | cons e rest ih =>
-    have i := members e List.mem_cons_self
-    have index := toNat_toUInt64 (n := e.2) (by omega)
-    simp only [List.map_cons, List.sum_cons] at room
-    obtain ⟨next, epoch, moved, booked, later, budget, slot⟩ := moveToActiveValidator_total
-      (forkEpoch := config.PQ_FORK_EPOCH) (amount := e.1.effectiveBalance) start
-      (index := e.2.toUInt64) (by simpa only [index] using i) positive
-      (remaining := (rest.map fun e => e.1.effectiveBalance.toNat / perEpoch.toNat + 1).sum +
-        remaining) (by omega) (balances _ List.mem_cons_self)
-    have size := (moveToActiveValidator_frame moved).1
-    have same : getCurrentEpoch next = getCurrentEpoch state := by simp only [getCurrentEpoch, slot]
-    obtain ⟨after, pass, bound⟩ := ih (state := next) (same ▸ start) (by omega)
-      (by rw [booked, UInt64.toNat_max, Nat.max_eq_left (UInt64.le_iff_toNat_le.mp later)]; omega)
-      (fun a ha => balances a (List.mem_cons_of_mem _ ha))
-      (fun a ha => size ▸ members a (List.mem_cons_of_mem _ ha))
-    refine ⟨after, ?_, bound⟩
-    simpa only [List.foldlM_cons, ofNatChecked_of_lt (by omega : e.2 < 2 ^ 64), liftArith,
-      Except.mapError, bind, Except.bind, moved, pure, Except.pure] using pass
-
-end EthLib.Consensus.PqDeposits
+  rename_i candidate
+  simp only [seatOk]
+  obtain ⟨after, won, replaced, bound⟩ := replaceSmallestAttestingValidator_total
+    (state := credited) (amount := seat) (remaining := n * k) pq (electra := electra) rateCredit
+    idx (by change (max (state.earliestConsolidationEpoch electra) first).toNat + _ < _; omega)
+    (by
+      intro enabled
+      obtain ⟨start, fits⟩ := book
+      have fits := fits rate rateOk candidate enabled
+      obtain ⟨total, totalOk, _, _⟩ := getTotalActiveBalance_exists_ok within summed
+      have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
+      have computed := rateOk
+      simp only [getConsolidationChurnLimit, gloas, ↓reduceIte, totalOk, liftArith, divChecked,
+        quotient, Except.mapError, bind, Except.bind, pure, Except.pure,
+        Except.ok.injEq] at computed
+      subst rate
+      have enabledNat := UInt64.lt_iff_toNat_lt.mp enabled
+      have cost := Nat.div_le_div_left (a := seat.toNat) (show
+        preset.MIN_ACTIVATION_BALANCE.toNat + 1 ≤ (roundToIncrement preset
+          (total / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)).toNat by omega) (by omega)
+      refine ⟨start, ?_, fits⟩
+      · change (max (state.earliestConsolidationEpoch electra) first).toNat + seat.toNat / _ + 1 +
+          n * k < _
+        have charge : seat.toNat / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1 ≤ k :=
+          allowance
+        omega)
+  exact ⟨after, by simp only [replaced, pure, Except.pure], bound⟩
