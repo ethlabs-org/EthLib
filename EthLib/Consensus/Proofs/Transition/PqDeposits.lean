@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Transition.PqDeposits
+public import EthLib.Consensus.Transition.EpochUpdates
 public import EthLib.Consensus.Proofs.Churn
 public import EthLib.Consensus.Proofs.Mutators
 import EthLib.Base.Proofs.MapM
@@ -355,5 +356,72 @@ theorem increaseFrozenEffectiveBalance_writes {pq : .pq ≤ fork} {index : Valid
   refine ⟨seatKept_setValidator set, ?_⟩
   obtain ⟨_, rfl⟩ := setValidator_ok set
   rfl
+
+/-! ## The PQ registry updates -/
+
+/-- The pruning of the attester records writes only the records. -/
+theorem pruneAttesterRecords_eq {pq : .pq ≤ fork}
+    (computed : pruneAttesterRecords state pq = .ok after) :
+    ∃ records, after = { state with attesterRecords := records } := by
+  unfold pruneAttesterRecords at computed
+  obtain ⟨_, _, done⟩ := bind_ok_iff.mp computed
+  cases done
+  exact ⟨_, rfl⟩
+
+/-- A relation holds across the seat updates when it holds across each move to the attesting
+set and each replacement. -/
+theorem processSeatUpdates_of (R : BeaconState preset fork → BeaconState preset fork → Prop)
+    (refl : ∀ s, R s s) (trans : ∀ {s m t}, R s m → R m t → R s t)
+    (move : ∀ {s t : BeaconState preset fork} {pq : .pq ≤ fork} {index : ValidatorIndex}
+      {effectiveBalance : Gwei} {epoch : Epoch},
+      moveToAttestingSet config s pq index effectiveBalance = .ok (t, epoch) → R s t)
+    (replace : ∀ {s t : BeaconState preset fork} {pq : .pq ≤ fork}
+      {replaced index : ValidatorIndex} {effectiveBalance : Gwei},
+      replaceAttestingValidator config s pq replaced index effectiveBalance = .ok t → R s t)
+    {pq : .pq ≤ fork} (computed : processSeatUpdates config state pq = .ok after) :
+    R state after := by
+  unfold processSeatUpdates at computed
+  obtain ⟨_, _, computed⟩ := bind_ok_iff.mp computed
+  split at computed
+  · cases computed
+    exact refl _
+  obtain ⟨_, _, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨seated, seatedOk, replacedOk⟩ := bind_ok_iff.mp computed
+  refine trans (foldlM_ok_rel R refl trans (fun s _ t step => ?_) seatedOk)
+    (foldlM_ok_rel R refl trans (fun s _ t step => ?_) replacedOk)
+  · obtain ⟨_, _, step⟩ := bind_ok_iff.mp step
+    obtain ⟨⟨moved, _⟩, movedOk, done⟩ := bind_ok_iff.mp step
+    cases done
+    exact move movedOk
+  · obtain ⟨_, _, step⟩ := bind_ok_iff.mp step
+    exact replace step
+
+/-- A relation holds across the exits of the unseated entrants when it holds across each.
+
+Each sets the exit and withdrawable epochs of an eligible validator with no exit.
+
+The exit epoch is the current epoch of the state before the step. -/
+theorem exitUnseatedEntrants_of (R : BeaconState preset fork → BeaconState preset fork → Prop)
+    (refl : ∀ s, R s s) (trans : ∀ {s m t}, R s m → R m t → R s t)
+    (exit : ∀ {s t : BeaconState preset fork} {position : Nat} {v : Validator}
+      {withdrawable : Epoch},
+      getValidatorAt s position = .ok v → v.exitEpoch = FAR_FUTURE_EPOCH →
+      isEligibleForActivation s v = true →
+      addChecked (getCurrentEpoch state) config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY =
+        .ok withdrawable →
+      s.setValidatorAt position
+          { v with exitEpoch := getCurrentEpoch state, withdrawableEpoch := withdrawable } =
+        .ok t → R s t)
+    (computed : exitUnseatedEntrants config state = .ok after) : R state after := by
+  unfold exitUnseatedEntrants at computed
+  refine foldlM_ok_rel R refl trans (fun s _ t step => ?_) computed
+  obtain ⟨v, found, step⟩ := bind_ok_iff.mp step
+  split at step
+  · rename_i chosen
+    simp only [Bool.and_eq_true, beq_iff_eq] at chosen
+    obtain ⟨withdrawable, sum, set⟩ := bind_ok_iff.mp step
+    exact exit found chosen.1 chosen.2 (by simpa [liftArith, mapError_ok_iff] using sum) set
+  · cases step
+    exact refl _
 
 end EthLib.Consensus
