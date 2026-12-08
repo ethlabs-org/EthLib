@@ -1249,28 +1249,36 @@ private theorem intervalLoss_sites_justification {fork : Fork}
     rw [← rest]
     exact ⟨.of_data rfl, rfl, id, id, Nat.le_refl _, .of_data rfl⟩
 
-/-- A later state keeps each withdrawable epoch, or sets it after `bound`. -/
+/-- A later state keeps each withdrawable epoch, or sets it after `bound`.
+
+From PQ the later state may also set it otherwise: an unseated entrant exits at once. -/
 private def intervalLoss_Late (bound : Nat) {f g : Fork} (s : BeaconState preset f)
     (t : BeaconState preset g) : Prop :=
   ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
     ∃ w : Validator, t.validators.data[i]? = some w ∧
-      (w.withdrawableEpoch = v.withdrawableEpoch ∨ bound < w.withdrawableEpoch.toNat)
+      (w.withdrawableEpoch = v.withdrawableEpoch ∨ bound < w.withdrawableEpoch.toNat ∨
+        .pq ≤ g)
 
 private theorem intervalLoss_Late.refl (bound : Nat) {f : Fork} (s : BeaconState preset f) :
     intervalLoss_Late bound s s := fun _ v found => ⟨v, found, .inl rfl⟩
 
 private theorem intervalLoss_Late.trans {bound : Nat} {f g h : Fork} {s : BeaconState preset f}
     {t : BeaconState preset g} {u : BeaconState preset h}
-    (one : intervalLoss_Late bound s t) (two : intervalLoss_Late bound t u) :
+    (one : intervalLoss_Late bound s t) (two : intervalLoss_Late bound t u)
+    (le : g ≤ h := by first | exact Nat.le_refl _ | decide) :
     intervalLoss_Late bound s u := by
   intro i v found
   obtain ⟨w, middle, first⟩ := one i v found
   obtain ⟨z, last, second⟩ := two i w middle
   refine ⟨z, last, ?_⟩
-  rcases second with same | late
+  rcases second with same | late | pq
   · rw [same]
-    exact first
-  · exact .inr late
+    rcases first with kept | late | pq
+    · exact .inl kept
+    · exact .inr (.inl late)
+    · exact .inr (.inr (Nat.le_trans pq le))
+  · exact .inr (.inl late)
+  · exact .inr (.inr pq)
 
 private theorem intervalLoss_Late.of_data {bound : Nat} {f g : Fork} {s : BeaconState preset f}
     {t : BeaconState preset g} (same : t.validators.data = s.validators.data) :
@@ -1493,11 +1501,13 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
   case registry =>
     exact lateHeld.carry (fun t ok i v found => by
       by_cases far : v.exitEpoch = FAR_FUTURE_EPOCH
-      · obtain ⟨w, read, kept | late⟩ :=
+      · obtain ⟨w, read, kept | late | ⟨pq, -⟩⟩ :=
           processRegistryUpdates_withdrawableEpoch_of_unassigned_late electra ok i v found far
         · exact ⟨w, read, .inl kept⟩
         · rw [epoch]
-          exact ⟨w, read, .inr late⟩
+          exact ⟨w, read, .inr (.inl late)⟩
+        -- From PQ an unseated entrant, never activated, exits at once.
+        · exact ⟨w, read, .inr (.inr pq)⟩
       · obtain ⟨w, read, same⟩ :=
           processRegistryUpdates_withdrawableEpoch_of_assigned electra ok i v found far
         exact ⟨w, read, .inl same⟩) step
@@ -2170,7 +2180,7 @@ private theorem intervalLoss_step_sites {x y : ForkedBeaconState preset}
             preset.MAX_SEED_LOOKAHEAD.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
             x.state cached := .of_data (by rw [cachedEq])
         rw [← first.epoch]
-        exact cachedLate.trans ((sites.2.2 electra).2 e member)
+        exact cachedLate.trans ((sites.2.2 electra).2 e member) first.fork_le
     · exact crossingBound e member
 
 /-- At every fork, a replay event inherits registry, exit-order, balance and epoch bounds. -/
@@ -3441,11 +3451,14 @@ theorem _root_.EthLib.Consensus.Step.consolidation_withdrawable {x y : ForkedBea
     ∃ u : Validator, e.before.state.validators.data[i]? = some u ∧
       (u.withdrawableEpoch = v.withdrawableEpoch ∨
         (getCurrentEpoch e.before.state).toNat + 1 < u.withdrawableEpoch.toNat) := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, late⟩ :=
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, forkLe, _, _, _, _, _, late⟩ :=
     (intervalLoss_step_sites step holds replayed).1 e member
-  obtain ⟨u, read, same | after⟩ := late source i v found
+  obtain ⟨u, read, same | after | pq⟩ := late source i v found
   · exact ⟨u, read, .inl same⟩
   · exact ⟨u, read, .inr (by omega)⟩
+  -- Before Gloas the event is not at PQ.
+  · exact absurd (Nat.lt_of_le_of_lt forkLe _early) (Nat.not_lt_of_le (Nat.le_trans
+      (by decide) pq))
 
 private theorem intervalLoss_event_nondebit {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y)
@@ -4420,6 +4433,7 @@ private theorem funding_deposit_le_churnWindow {g x y : ForkedBeaconState preset
             false then 0 else actualBalanceAt e.after i - actualBalanceAt e.before i
       else 0).sum ≤ depositChurnWindow (config := config) x high events :=
   funding_deposit_capacity_rate shared tail genesis high endEpoch events replayed
+    (fun pq => absurd (Nat.lt_of_lt_of_le early (by decide)) (Nat.not_lt_of_le pq))
     (activationExitRate (config := config) x high events)
     (fun _ step contained aFork _ cached reset _ validators slot trace churnOk => by
       obtain ⟨_, read, bound⟩ := depositChurn_le_activationExitChurn
