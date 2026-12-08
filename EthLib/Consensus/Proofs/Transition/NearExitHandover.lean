@@ -47,8 +47,9 @@ def Transported (s t : BeaconState preset fork) : Prop :=
 
 /-- The handover clause at the old indices that meet Q.
 
-A replaced validator of the second state with a handover up to the fixed epoch of the first had the
-same handover in the first. -/
+A replaced validator of the second state may have a handover up to the fixed epoch of the first.
+
+Then it had the same handover in the first. -/
 def HandoverKept (s t : BeaconState preset fork) : Prop :=
   ∀ (i : Nat) (v w : Validator), s.validators.data[i]? = some v →
     t.validators.data[i]? = some w → AssignedEligible v → PqDeposits.replaced w = true →
@@ -57,8 +58,7 @@ def HandoverKept (s t : BeaconState preset fork) : Prop :=
 
 /-- A2 under Q, with the handover clause, between two states of one PQ run.
 
-The current epoch never moves back, the registry never shrinks, and neither does the end of the
-consolidation queue.
+The current epoch, the registry and the end of the consolidation queue never move back.
 
 Once that end is below `FAR_FUTURE_EPOCH`, Q, A2 and the handover clause hold at old indices. -/
 def NearExitKept (electra : .pectra ≤ fork) (s t : BeaconState preset fork) : Prop :=
@@ -123,8 +123,8 @@ theorem trans {electra : .pectra ≤ fork} {a m b : BeaconState preset fork}
     obtain ⟨old, sameOne⟩ := handOne i v w read mid held replacedMid (sameTwo ▸ low)
     exact ⟨old, sameTwo.trans sameOne⟩
 
-/-- A step that keeps the registry, moves the current epoch on and keeps the queue end or moves it
-on is in the relation. -/
+/-- A step that keeps the registry and moves neither the epoch nor the queue end back is related.
+-/
 theorem of_data {electra : .pectra ≤ fork} {s t : BeaconState preset fork}
     (same : t.validators.data = s.validators.data)
     (later : getCurrentEpoch s ≤ getCurrentEpoch t) (earliest : EarliestLe electra s t) :
@@ -157,8 +157,8 @@ def WriteKept (s : BeaconState preset fork) (old w : Validator) : Prop :=
       PqDeposits.replaced old = true ∧
         w.activationEligibilityEpoch = old.activationEligibilityEpoch)
 
-/-- A step that writes at most one position, within one slot, is in the relation when the write
-keeps Q, A2 and the handover clause there. -/
+/-- A step within one slot that writes at most one position is related, if that write is kept.
+-/
 theorem NearExitKept.point {electra : .pectra ≤ fork} {s t : BeaconState preset fork} {p : Nat}
     {old w : Validator} (slot : t.slot = s.slot)
     (size : s.validators.data.size ≤ t.validators.data.size)
@@ -210,8 +210,7 @@ theorem isActiveValidatorAtFork_of_far {v : Validator} {e : Epoch}
   unfold isActiveValidatorAtFork
   split <;> simp [inactive]
 
-/-- A write that keeps both epochs of the handover, and plain activity up to the fixed epoch,
-keeps Q, A2 and the handover clause. -/
+/-- A write that keeps both handover epochs and plain activity up to the fixed epoch is kept. -/
 theorem writeKept_of_marks {s : BeaconState preset fork} {old w : Validator}
     (activation : w.activationEpoch = old.activationEpoch)
     (eligibility : w.activationEligibilityEpoch = old.activationEligibilityEpoch)
@@ -240,8 +239,7 @@ theorem writeKept_of_unassigned {s : BeaconState preset fork} {old w : Validator
     rw [UInt64.lt_iff_toNat_lt, far] at replacedLast
     omega
 
-/-- A write of one position, at the same slot, is in the relation when it keeps Q, A2 and the
-handover clause there. -/
+/-- A write of one position at the same slot is related, if that write is kept. -/
 theorem NearExitKept.setValidatorAt {electra : .pectra ≤ fork} {s t : BeaconState preset fork}
     {p : Nat} {old w : Validator} (found : s.validators.data[p]? = some old)
     (set : s.setValidatorAt p w = .ok t)
@@ -403,8 +401,9 @@ theorem nearExitKept_schedule {perEpoch amount forkEpoch : Gwei}
     have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
     have bound := a.toNat_lt
     simp only [UInt64.toNat_one] at nextNat
-    refine ⟨.point (w := { bookedValidator before a forkEpoch with activationEligibilityEpoch := next })
-      slot (by simp [BeaconState.putValidator, size]) earliest
+    refine ⟨.point
+      (w := { bookedValidator before a forkEpoch with activationEligibilityEpoch := next }) slot
+      (by simp [BeaconState.putValidator, size]) earliest
       (fun j other => by
         simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
           Ne.symm other, others j other]) found
@@ -459,8 +458,9 @@ private theorem activation_far_of_candidate {forkEpoch : Epoch} {s : BeaconState
 
 /-- A replacement is in the relation, given a marker below FAR.
 
-The outgoing validator's new handover is the booking, after the fixed epoch, so it stays active up
-to that epoch; Q at it needs the booking, the end of the queue, below FAR. -/
+The outgoing validator's new handover is the booking, after the fixed epoch.
+
+So it stays active up to that epoch, and Q at it needs the booking, the queue end, below FAR. -/
 theorem nearExitKept_replaceSmallest {perEpoch amount forkEpoch : Gwei}
     {s t : BeaconState preset fork} {electra : .pectra ≤ fork} {index : ValidatorIndex}
     {path : PqDeposits.Admission} {won : Bool} (live : forkEpoch ≠ FAR_FUTURE_EPOCH)
@@ -597,5 +597,274 @@ theorem nearExitKept_applyPendingDepositPq {pq : .pq ≤ fork} {s t : BeaconStat
       cases read
       exact fresh
   · exact exitKept branch
+
+/-- At PQ, a visit of the registry pass is in the relation.
+
+Under Q the queue write reaches only a validator with no activation epoch. -/
+theorem nearExitKept_updateRegistryEntryElectra (pq : .pq ≤ fork) {electra : .pectra ≤ fork}
+    {s t : BeaconState preset fork} {position : Nat}
+    (step : updateRegistryEntryElectra config 0 s position = .ok t) :
+    NearExitKept electra s t := by
+  simp only [updateRegistryEntryElectra, bind_ok_iff, liftAccessor_ok] at step
+  obtain ⟨v, found, step⟩ := step
+  split at step
+  · rename_i queue
+    simp only [isEligibleForActivationQueue, Bool.and_eq_true, beq_iff_eq] at queue
+    simp only [bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff] at step
+    obtain ⟨_, _, set⟩ := step
+    refine .setValidatorAt (getValidatorAt_eq_ok_iff.mp found) set fun _ held => ?_
+    have far : v.activationEpoch = FAR_FUTURE_EPOCH :=
+      Classical.byContradiction fun assigned => held assigned queue.1
+    exact writeKept_of_unassigned far far held
+  split at step
+  · obtain ⟨_, _, exited⟩ := bind_ok_iff.mp step
+    exact nearExitKept_initiateValidatorExit (liftAccessor_ok.mp exited)
+  split at step
+  · rename_i eligible
+    exact False.elim ((Nat.not_lt_of_ge pq)
+      (decide_eq_true_eq.mp (Bool.and_eq_true_iff.mp eligible).1))
+  · cases step
+    exact .refl _
+
+/-- At PQ, the registry stage is in the relation, given a PQ fork epoch below FAR. -/
+theorem nearExitKept_processRegistryUpdates (pq : .pq ≤ fork) {electra : .pectra ≤ fork}
+    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
+    (computed : processRegistryUpdates config s = .ok t) : NearExitKept electra s t := by
+  obtain ⟨updated, _, pass, _, refill⟩ := processRegistryUpdates_ok_of_pq pq computed
+  have first : NearExitKept electra s updated :=
+    foldlM_ok_invariant (NearExitKept electra s)
+      (fun _ _ _ held step => held.trans (nearExitKept_updateRegistryEntryElectra pq step))
+      (.refl _) pass
+  refine first.trans ?_
+  unfold PqDeposits.refill at refill
+  split at refill
+  · cases refill
+    exact .refl _
+  apply foldlM_ok_invariant_of_visits (NearExitKept electra updated) _ (.refl _) refill
+  intro u entry next visit held step
+  obtain ⟨w, i⟩ := entry
+  obtain ⟨atI, candidate⟩ := PqDeposits.refill_candidate_at_visit config visit
+  simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at step
+  obtain ⟨index, converted, ⟨_, _⟩, moved, rfl⟩ := step
+  have indexNat : index.toNat = i := (ofNatChecked_ok_iff.mp converted).2
+  refine held.trans (nearExitKept_moveToActiveValidator live (fun v read => ?_) moved)
+  rw [indexNat, atI] at read
+  cases read
+  exact candidate
+
+/-- From PQ, the deposit stage is in the relation, given a PQ fork epoch below FAR. -/
+theorem nearExitKept_processPendingDeposits (pq : .pq ≤ fork)
+    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
+    (computed : processPendingDepositsAtFork config checks s (Nat.le_trans (by decide) pq) =
+      .ok t) : NearExitKept (Nat.le_trans (by decide) pq) s t := by
+  simp only [processPendingDepositsAtFork, pq, ↓reduceDIte] at computed
+  exact processPendingDeposits_of (NearExitKept _) NearExitKept.refl
+    (fun one two => one.trans two) (fun ok => nearExitKept_applyPendingDepositPq live ok)
+    (fun _ _ _ => .of_validators rfl rfl rfl) computed
+
+/-- From PQ, each stage of an epoch is in the relation, given a PQ fork epoch below FAR. -/
+private theorem nearExitKept_stage (pq : .pq ≤ fork)
+    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {k : EpochStage}
+    {s t : BeaconState preset fork} (action : EpochStage.action config checks k s = .ok t) :
+    NearExitKept (Nat.le_trans (by decide) pq) s t := by
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+  have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
+  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
+  have fulu : .fusaka ≤ fork := Nat.le_trans (by decide) pq
+  have capella : .shapella ≤ fork := Nat.le_trans (by decide) pq
+  have early : ¬ fork < .pq := Nat.not_lt_of_ge pq
+  have late : ¬ fork < .hegota := Nat.not_lt_of_ge (Nat.le_trans (by decide) pq)
+  have laws := (earliestLeLaws (preset := preset) (Nat.le_trans (by decide) pq)).toEpochStepLaws
+  have edge := EpochStage.action_cases.mp action
+  by_cases deposits : k = .pendingDeposits
+  · subst deposits
+    simp only [EpochStage.Edge, electra, ↓reduceDIte] at edge
+    exact nearExitKept_processPendingDeposits pq live edge
+  have earliest : EarliestLe (Nat.le_trans (by decide) pq) s t := by
+    by_cases ordinary : k ≠ .justification ∧ k ≠ .payments ∧ k ≠ .participation
+    · exact laws.epochEdge ⟨ordinary.1, ordinary.2.1, ordinary.2.2, deposits⟩ action
+    cases k <;> simp only [EpochStage.Edge, gloas, altair, ↓reduceDIte] at edge
+    case justification =>
+      obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok edge
+      · exact UInt64.le_refl _
+      · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+        apply earliestLe_eq
+        rw [← rest]
+    case payments => exact earliestLe_eq (by rw [processBuilderPendingPayments_eq edge])
+    case participation => exact earliestLe_eq (by rw [← edge]; rfl)
+    all_goals exact absurd ⟨nofun, nofun, nofun⟩ ordinary
+  -- A stage that keeps the registry and the slot is in the relation.
+  have same {u : BeaconState preset fork} (validators : t.validators.data = s.validators.data)
+      (slot : t.slot = s.slot) : NearExitKept (Nat.le_trans (by decide) pq) s t :=
+    .of_data validators (by simp only [getCurrentEpoch, slot]; exact UInt64.le_refl _) earliest
+  cases k <;> simp only [EpochStage.Edge, pq, electra, altair, capella, gloas, fulu, early,
+    late, and_false, ↓reduceDIte] at edge
+  case justification =>
+    exact same (u := s)
+      (congrArg (·.data) (processJustificationAndFinalization_keeps edge).2.2.2.2.2.1)
+      (processJustificationAndFinalization_slot edge)
+  case inactivity => rw [processInactivityUpdates_frame edge]; exact .of_validators rfl rfl rfl
+  case rewards => rw [processRewardsAndPenalties_frame edge]; exact .of_validators rfl rfl rfl
+  case reserveRewards =>
+    apply processReserveRewards_rel (NearExitKept _) NearExitKept.refl
+      (fun a b => a.trans b) _ edge
+    intro _ _ _ _ inc
+    obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
+    exact .of_validators rfl rfl rfl
+  case registry => exact nearExitKept_processRegistryUpdates pq live edge
+  case slashings => rw [processSlashings_frame edge]; exact .of_validators rfl rfl rfl
+  case pendingDeposits => exact absurd rfl deposits
+  case pendingConsolidations =>
+    exact same (u := s) (congrArg (·.data) (processPendingConsolidations_kept edge).1)
+      (frame_processPendingConsolidations edge).slot
+  case payments => rw [processBuilderPendingPayments_eq edge]; exact .of_validators rfl rfl rfl
+  case effectiveBalances =>
+    apply processEffectiveBalanceUpdates_induction (NearExitKept _ s) _ (.refl _) edge
+    intro current i next prior update
+    simp only [updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at update
+    obtain ⟨v, found, _, _, effectiveBalance, _, set⟩ := update
+    exact prior.trans (.setValidatorAt (w := { v with effectiveBalance })
+      (getValidatorAt_eq_ok_iff.mp found) set fun _ => writeKept_of_marks rfl rfl fun _ _ => rfl)
+  case slashingsReset =>
+    obtain ⟨_, _, _, _, rfl⟩ := processSlashingsReset_eq edge
+    exact .of_validators rfl rfl rfl
+  case randaoReset =>
+    obtain ⟨_, _, _, _, _, _, rfl⟩ := processRandaoMixesReset_eq edge
+    exact .of_validators rfl rfl rfl
+  case history =>
+    unfold processHistoricalSummariesUpdate at edge
+    simp only [bind, Except.bind, pure, Except.pure] at edge
+    repeat' (split at edge <;> try cases edge)
+    all_goals exact .of_validators rfl rfl rfl
+  case proposerLookahead | ptcWindow =>
+    first | unfold processProposerLookahead at edge | unfold processPtcWindow at edge
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at edge
+    obtain ⟨_, _, _, _, rfl⟩ := edge; exact .of_validators rfl rfl rfl
+  all_goals subst t; exact .of_validators rfl rfl rfl
+
+/-- From PQ, an epoch is in the relation, given a PQ fork epoch below FAR. -/
+theorem nearExitKept_processEpoch (pq : .pq ≤ fork)
+    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
+    (computed : processEpoch config checks s = .ok t) :
+    NearExitKept (Nat.le_trans (by decide) pq) s t :=
+  (processEpoch_trace computed).transport (NearExitKept _) NearExitKept.refl
+    (fun one two => one.trans two) fun _ _ _ _ action => nearExitKept_stage pq live action
+
+/-- From PQ, a slot is in the relation, given a PQ fork epoch below FAR. -/
+theorem nearExitKept_advanceSlot (pq : .pq ≤ fork)
+    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
+    (computed : advanceSlot config checks s = .ok t) :
+    NearExitKept (Nat.le_trans (by decide) pq) s t := by
+  obtain ⟨run, rfl⟩ := advanceSlot_steps computed
+  obtain ⟨_, cached⟩ := processSlot_ok run.cachedOk
+  have first : NearExitKept (Nat.le_trans (by decide) pq) s run.cached := by
+    rw [cached]; exact .of_validators rfl rfl rfl
+  have second : NearExitKept (Nat.le_trans (by decide) pq) run.cached run.epoched ∧
+      run.epoched.slot = s.slot := by
+    have cachedSlot : run.cached.slot = s.slot := by rw [cached]
+    obtain ⟨_, crossed⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    · obtain ⟨_, justifiedOk, later⟩ := processEpoch_frame crossed
+      refine ⟨nearExitKept_processEpoch pq live crossed, ?_⟩
+      rw [later.toFrame.slot, processJustificationAndFinalization_slot justifiedOk, cachedSlot]
+    · rw [same]
+      exact ⟨.refl _, cachedSlot⟩
+  refine first.trans (second.1.trans (.of_data rfl ?_ (UInt64.le_refl _)))
+  rw [UInt64.le_iff_toNat_le, getCurrentEpoch_toNat, getCurrentEpoch_toNat]
+  exact Nat.div_le_div_right (by
+    change run.epoched.slot.toNat ≤ run.next.toNat
+    have := run.next_toNat
+    rw [second.2]
+    omega)
+
+/-- A block is in the relation once it keeps the end of the consolidation queue or moves it on.
+
+A block keeps activity up to the fixed epoch, and both handover epochs of every validator.
+
+The premise about the queue end is the producer `earliestLe_processBlock`, not yet proved. -/
+theorem nearExitKept_processBlock {electra : .pectra ≤ fork}
+    {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
+    {s t : BeaconState preset fork} (earliest : EarliestLe electra s t)
+    (computed : processBlock config checks engine s block = .ok t) :
+    NearExitKept electra s t := by
+  have frame := frame_processBlock computed
+  have active := forkActiveKept_processBlock computed
+  refine ⟨by simp only [getCurrentEpoch, frame.slot]; exact UInt64.le_refl _,
+    frame.registryGrows, earliest, fun _ =>
+    ⟨eligibleKept_processBlock computed, fun i _ _ _ e le _ was => .inl ?_,
+      fun i v w read read' _ replacedLast _ => ?_⟩⟩
+  · rw [active e le i]
+    exact was
+  · obtain ⟨x, later, activation, eligibility⟩ := marksKept_processBlock computed i v read
+    rw [later] at read'
+    cases read'
+    unfold PqDeposits.replaced at replacedLast ⊢
+    rw [activation, eligibility] at replacedLast
+    exact ⟨replacedLast, eligibility⟩
+
+/-- From PQ, some count of slots is in the relation, given a PQ fork epoch below FAR. -/
+private theorem nearExitKept_advanceSlots (pq : .pq ≤ fork)
+    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) :
+    ∀ {count : Nat} {s t : BeaconState preset fork},
+      advanceSlots config checks count s = .ok t →
+        NearExitKept (Nat.le_trans (by decide) pq) s t
+  | 0, s, t, computed => by
+    simp only [advanceSlots, pure, Except.pure, Except.ok.injEq] at computed
+    exact computed ▸ .refl s
+  | count + 1, s, t, computed => by
+    simp only [advanceSlots, bind_ok_iff] at computed
+    obtain ⟨next, nextOk, rest⟩ := computed
+    exact (nearExitKept_advanceSlot pq live nextOk).trans (nearExitKept_advanceSlots pq live rest)
+
+/-- From PQ, advancing to a later slot is in the relation, given a PQ fork epoch below FAR. -/
+theorem nearExitKept_processSlots (pq : .pq ≤ fork)
+    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {slot : Slot}
+    {s t : BeaconState preset fork} (computed : processSlots config checks s slot = .ok t) :
+    NearExitKept (Nat.le_trans (by decide) pq) s t := by
+  simp only [processSlots, bind_ok_iff, ensure_ok_iff] at computed
+  obtain ⟨-, -, advanced⟩ := computed
+  exact nearExitKept_advanceSlots pq live advanced
+
+/-- From PQ, the state transition of a block is in the relation.
+
+It needs a PQ fork epoch below FAR, and blocks that never move the queue end back. -/
+theorem nearExitKept_stateTransition (pq : .pq ≤ fork)
+    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {engine : ExecutionEngine preset fork}
+    (blockEarliest : ∀ {s t : BeaconState preset fork} {block : BeaconBlock preset fork},
+      processBlock config checks engine s block = .ok t →
+        EarliestLe (Nat.le_trans (by decide) pq) s t)
+    {signed : SignedBeaconBlock preset fork} {validateResult : Bool}
+    {s t : BeaconState preset fork}
+    (computed : stateTransition config checks engine s signed validateResult = .ok t) :
+    NearExitKept (Nat.le_trans (by decide) pq) s t := by
+  obtain ⟨run, rfl⟩ := stateTransition_steps computed
+  exact (nearExitKept_processSlots pq live run.advancedOk).trans
+    (nearExitKept_processBlock (blockEarliest run.processedOk) run.processedOk)
+
+/-! ## A2 under Q, with the handover clause -/
+
+/-- A2 under Q, at an old index whose validator meets Q in the first state.
+
+The states are related, and the end of the consolidation queue in the second is below FAR. -/
+theorem NearExitKept.transport {electra : .pectra ≤ fork} {a b : BeaconState preset fork}
+    (kept : NearExitKept electra a b)
+    (below : b.earliestConsolidationEpoch electra ≠ FAR_FUTURE_EPOCH)
+    {i : Nat} {v : Validator} (read : a.validators.data[i]? = some v)
+    (held : AssignedEligible v) {e : Epoch} (le : e ≤ activityFixedEpoch a)
+    (guard : (getCurrentEpoch b).toNat ≤ (activityFixedEpoch a).toNat + 1)
+    (active : isActiveAtFork a e i = true) :
+    isActiveAtFork b e i = true ∨
+      (PqDeposits.replaced v = true ∧ v.activationEligibilityEpoch < getCurrentEpoch b) :=
+  (kept.2.2.2 below).2.1 i v read held e le guard active
+
+/-- The handover clause under Q: a handover up to the fixed epoch of the first state was there. -/
+theorem NearExitKept.handover {electra : .pectra ≤ fork} {a b : BeaconState preset fork}
+    (kept : NearExitKept electra a b)
+    (below : b.earliestConsolidationEpoch electra ≠ FAR_FUTURE_EPOCH)
+    {i : Nat} {v w : Validator} (read : a.validators.data[i]? = some v)
+    (later : b.validators.data[i]? = some w) (held : AssignedEligible v)
+    (replacedLast : PqDeposits.replaced w = true)
+    (low : w.activationEligibilityEpoch ≤ activityFixedEpoch a) :
+    PqDeposits.replaced v = true ∧ w.activationEligibilityEpoch = v.activationEligibilityEpoch :=
+  (kept.2.2.2 below).2.2 i v w read later held replacedLast low
 
 end EthLib.Consensus
