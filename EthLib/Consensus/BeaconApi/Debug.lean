@@ -90,7 +90,9 @@ structure ChainHead where
   root : Root
   /-- The slot of that block. -/
   slot : Slot
-  /-- Whether the execution chain that one of its leaves ends at is not yet verified. -/
+  /-- The status of the payload of the leaf, as the API names it. -/
+  payloadStatus : PayloadStatus
+  /-- Whether the execution chain that the leaf ends at is not yet verified. -/
   executionOptimistic : Bool
   deriving DecidableEq, Repr
 
@@ -309,18 +311,12 @@ def nodeViews (config : Config) (store : Store preset fork)
 def chainHeads (config : Config) (store : Store preset fork)
     (optimistic : OptimisticStore preset fork) : Except ForkChoiceError (List ChainHead) := do
   let leaves ← viewLeaves store config
-  -- The source gives a root per head and no payload status; EthLib lists each block once.
-  --
-  -- A block of Gloas is listed when its empty or its full node is a leaf.
-  (leaves.map (·.root)).eraseDups.mapM fun root => do
-    let block ← store.block root
-    -- The flag is set when the chain that one of its leaves ends at is optimistic.
-    --
-    -- The chain ends where the node that the API names ends: a block before Gloas is full.
-    let validities ← (leaves.filter (·.root = root)).mapM fun leaf =>
-      nodeValidity optimistic ⟨leaf.root, viewStatus store config leaf⟩
-    -- The source: the root, the slot and the optimistic flag of the head.
-    return { root, slot := block.slot, executionOptimistic := validities.contains .optimistic }
+  leaves.mapM fun leaf => do
+    let block ← store.block leaf.root
+    let status := viewStatus store config leaf
+    let validity ← nodeValidity optimistic ⟨leaf.root, status⟩
+    return { root := leaf.root, slot := block.slot, payloadStatus := status,
+             executionOptimistic := validity == .optimistic }
 
 /-! ## Responses -/
 
@@ -354,6 +350,7 @@ def ForkChoiceNodeView.toJson (view : ForkChoiceNodeView) : Json :=
 /-- The JSON object of a leaf. -/
 def ChainHead.toJson (head : ChainHead) : Json :=
   Json.mkObj [("root", .str (toHex ⟨head.root.toArray⟩)), ("slot", uintJson head.slot),
+    ("payload_status", .str (payloadStatusName head.payloadStatus)),
     ("execution_optimistic", .bool head.executionOptimistic)]
 
 /-- The response of the fork choice endpoint, or the error with code 500. -/
