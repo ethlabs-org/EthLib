@@ -1434,6 +1434,7 @@ theorem ReservedReplay.fresh_not_initial {g x y : ForkedBeaconState preset} {hig
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
     (electra : .pectra ≤ x.fork)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delays : .pq ≤ x.fork → config.UpgradeDelayFits)
     (history : ReservedReplay (config := config) (checks := checks) x high rounding
       x (getCurrentEpoch x.state) y (getCurrentEpoch y.state) 0 0 0
       events (initialTags (x.state.pendingConsolidations electra).data.toList) final
@@ -1442,7 +1443,7 @@ theorem ReservedReplay.fresh_not_initial {g x y : ForkedBeaconState preset} {hig
     ∀ pair ∈ allPayments, ((∃ n, pair.1.tag = .fresh n) ↔
       (x.state.pendingConsolidations electra).data.toList.any
         (fun c => c.sourceIndex.toNat == pair.2.source) = false) := by
-  have invariant := shared.pendingConsolidation_invariant genesis electra delay
+  have invariant := shared.pendingConsolidation_invariant genesis electra delay delays
   have initialKnown :
       TagsKnown x (initialTags (x.state.pendingConsolidations electra).data.toList) := by
     intro tag member
@@ -1645,7 +1646,7 @@ def ProposerSlashingReplay : Prop :=
   ∀ (x : ForkedBeaconState preset) (high : Nat) (rounding : Nat → Nat) {fork : Fork}
     (electra : .pectra ≤ fork)
     (_delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    {s t : BeaconState preset fork} (slashing : ProposerSlashing) {credit debit : Nat},
+    {s t : BeaconState preset fork} (slashing : ProposerSlashing fork) {credit debit : Nat},
     slashingLimits [slashing.signedHeader1.message.proposerIndex] s = .ok (credit, debit) →
     processProposerSlashing config checks s slashing = .ok t →
     OperationReplay (config := config) (checks := checks) x high rounding electra s t
