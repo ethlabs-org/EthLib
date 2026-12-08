@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalStatements
 public import EthLib.Consensus.Proofs.Transition.IncludedTargetVotes
+import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
 import EthLib.Consensus.Proofs.ForkChoice.RealizedJustification
 
 /-!
@@ -235,9 +236,10 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
             (decide (computeEpochAtSlot preset seedBlock.slot = target.epoch)),
           pending.data.target = target ∧
           ∃ indices, getPendingAttestingIndices seedState pending = .ok indices ∧ v ∈ indices)
-    -- The voters are active at the target epoch in each block state above the seed.
+    -- The voters are active at the target epoch in each block state above the seed in its epoch.
     (active : ∀ (P : Root) (Ps : BeaconState preset fork), store.blockStates[P]? = some Ps →
       store.isAncestor ⟨P, .pending⟩ ⟨seed, .pending⟩ = .ok true →
+      getCurrentEpoch Ps = getCurrentEpoch seedState →
       ∀ v ∈ voters, v ∈ getActiveValidatorIndices Ps target.epoch)
     -- A counted state above the seed in its epoch weighs the voters at two thirds, unslashed.
     (quorum : ∀ (P : Root) (Ps W : BeaconState preset fork) (total : Gwei),
@@ -322,16 +324,16 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
     have activeW : ∀ v ∈ voters, v ∈ getActiveValidatorIndices W target.epoch := by
       intro v member
       rcases shape with same | ⟨_, ok⟩
-      · exact same ▸ active P Ps stored aboveSeed v member
-      · -- From PQ the run keeps activity from the previous epoch of `W` up to the epoch of `Ps`.
+      · exact same ▸ active P Ps stored aboveSeed epochP v member
+      · -- From PQ the run keeps who attests while `W` is at most two epochs after the target.
         --
-        -- Both are in the seed's epoch, which is the target epoch or the one after it.
-        rw [((runKept_processSlots ok).active target.epoch
+        -- `W` is in the seed's epoch, which is the target epoch or the one after it.
+        rw [((runKept_processSlots ok).activeIndices
           (UInt64.le_trans (by rw [epochP, seedEpochEq]; exact seedLower)
-            (getCurrentEpoch_le_activityFixedEpoch Ps)) fun _ =>
-          ⟨UInt64.le_iff_toNat_le.mpr (by rw [getPreviousEpoch_toNat, epochSeed]; omega),
-            by rw [epochP, seedEpochEq]; exact seedLower⟩).getActiveValidatorIndices_eq]
-        exact active P Ps stored aboveSeed v member
+            (getCurrentEpoch_le_activityFixedEpoch Ps)) fun pq =>
+          ⟨reachable.recordsHeld_of_blockState sound stored pq,
+            by rw [epochSeed]; omega⟩).1]
+        exact active P Ps stored aboveSeed epochP v member
     have epochWNat : (getCurrentEpoch W).toNat ≤ target.epoch.toNat + 1 := by
       rw [epochSeed]
       omega
@@ -339,7 +341,7 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
       fun v member => ⟨by rw [list]; exact activeW v member, clean v member, ?_⟩⟩
     rcases seedVotes with ⟨altair, flags⟩ | ⟨before, pendings⟩
     · exact .inl ⟨altair, flagsW altair v.toNat (lt_size_of_mem_getActiveValidatorIndices
-        (active seed seedState seedStored seedSelf v member)) (flags v member)⟩
+        (active seed seedState seedStored seedSelf rfl v member)) (flags v member)⟩
     · obtain ⟨pending, pendingMember, pendingTarget, indices, indicesOk, mem⟩ :=
         pendings v member
       obtain ⟨-, slotEpoch⟩ := reachable.pendingAtOwnEpoch sound seedStored before
@@ -349,7 +351,8 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
         by rw [pendingTarget], indices, ?_, mem⟩
       rw [run.getPendingAttestingIndices_eq retained
         (by rw [slotEpoch, pendingTarget, seedEpochEq]; exact seedLower)
-        (by rw [slotEpoch, pendingTarget]; exact epochWNat)]
+        (by rw [slotEpoch, pendingTarget]; exact epochWNat)
+        fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_of_lt_of_le before (by decide)))]
       exact indicesOk
   -- The tip's walk reaches the seed's root, at a node of some payload status.
   obtain ⟨seedNode, tipWalk, seedNodeRoot⟩ := Store.getAncestor_of_isAncestor seedHeld tipAbove

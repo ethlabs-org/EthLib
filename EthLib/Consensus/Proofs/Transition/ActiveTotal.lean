@@ -346,35 +346,62 @@ private theorem edge_kept (pq : .pq ≤ fork) {stage : EpochStage} {s t : Beacon
   exact .of_same records' (edge.validators_eq ⟨registry, deposits, notUpdates,
     fun _ => consolidations⟩) slot
 
+/-- At the far-future epoch no validator attests, since none is active then. -/
+private theorem not_attesting_far {pq : .pq ≤ fork} {s : BeaconState preset fork} {epoch : Epoch}
+    (far : ¬ epoch < FAR_FUTURE_EPOCH) (i : ValidatorIndex) :
+    isAttestingValidator s pq i epoch = false := by
+  apply Bool.eq_false_iff.mpr
+  intro attesting
+  obtain ⟨-, active⟩ := isAttestingValidator_iff.mp attesting
+  simp only [isActiveAt] at active
+  cases found : s.validators.data[i.toNat]? with
+  | none => simp [found] at active
+  | some v =>
+    simp only [found, Option.map_some, Option.getD_some, isActiveValidator, Bool.and_eq_true,
+      decide_eq_true_eq] at active
+    apply far
+    refine UInt64.lt_of_lt_of_le active.2 (UInt64.le_iff_toNat_le.mpr ?_)
+    have := v.exitEpoch.toNat_lt_size
+    simp only [UInt64.size] at this
+    change _ ≤ 2 ^ 64 - 1
+    omega
+
 /-- From PQ, the epoch stages before the effective-balance updates keep the total active balance.
 
 The attesting set at the current epoch and the effective balance of each of its validators stay.
 
 The records must be kept, and every position must fit 64 bits.
 
-The epoch must be before the far future, as at the start of each epoch of a run. -/
+At the far-future epoch no validator attests, and both totals are the floor. -/
 theorem EpochTrace.totalActive_eq_of_pq {pq : .pq ≤ fork} {stages : List EpochStage}
     {s t : BeaconState preset fork}
     (holds : RecordsKept s pq) (indexable : s.RegistryIndexable)
-    (live : getCurrentEpoch s < FAR_FUTURE_EPOCH)
     (before : stages <+: EpochStage.stagesBefore .effectiveBalances)
     (trace : EpochTrace (EpochStage.action config checks) stages s t) :
     getTotalActiveBalance t = getTotalActiveBalance s := by
-  have kept := trace.transport (Kept pq) Kept.refl (fun one two => one.trans two)
-    fun k member _ _ computed =>
-      edge_kept pq (EpochStage.action_cases.mp computed) (before.subset member)
-  obtain ⟨slot, attesting, effective, -, -⟩ := kept holds indexable live
-  exact getTotalActiveBalance_eq_of_attesting pq slot attesting effective
+  by_cases live : getCurrentEpoch s < FAR_FUTURE_EPOCH
+  · have kept := trace.transport (Kept pq) Kept.refl (fun one two => one.trans two)
+      fun k member _ _ computed =>
+        edge_kept pq (EpochStage.action_cases.mp computed) (before.subset member)
+    obtain ⟨slot, attesting, effective, -, -⟩ := kept holds indexable live
+    exact getTotalActiveBalance_eq_of_attesting pq slot attesting effective
+  · -- Every stage keeps the slot, so the epoch stays the far future.
+    have slot : t.slot = s.slot := EpochTrace.transport
+      (R := fun a b : BeaconState preset fork => b.slot = a.slot) (fun _ => rfl)
+      (fun one two => two.trans one)
+      (fun _ _ _ _ computed => (EpochStage.action_cases.mp computed).slot_eq) trace
+    refine getTotalActiveBalance_eq_of_attesting pq slot (fun i => ?_) (fun i attesting => ?_)
+    · rw [not_attesting_far live, not_attesting_far live]
+    · exact absurd attesting (by rw [not_attesting_far live]; decide)
 
 /-- From PQ, an epoch reaches its effective-balance updates with the total of its start. -/
 theorem processEpoch_totalActive_before_updates {pq : .pq ≤ fork} {s t : BeaconState preset fork}
     (holds : RecordsKept s pq) (indexable : s.RegistryIndexable)
-    (live : getCurrentEpoch s < FAR_FUTURE_EPOCH)
     (computed : processEpoch config checks s = .ok t) :
     ∃ before, EpochTrace (EpochStage.action config checks)
         (EpochStage.stagesBefore .effectiveBalances) s before ∧
       getTotalActiveBalance before = getTotalActiveBalance s := by
   obtain ⟨before, -, head, -, -⟩ := processEpoch_cut .effectiveBalances computed
-  exact ⟨before, head, head.totalActive_eq_of_pq holds indexable live (List.prefix_refl _)⟩
+  exact ⟨before, head, head.totalActive_eq_of_pq holds indexable (List.prefix_refl _)⟩
 
 end EthLib.Consensus

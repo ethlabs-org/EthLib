@@ -4,9 +4,13 @@ public import EthLib.Consensus.Proofs.Transition.ActiveTotal
 import EthLib.Base.Proofs.Toolchain.ListControl
 
 /-!
-# Without unique records, the registry updates can change the total active balance
+# Without unique records, the prune of the registry updates changes who attests
 
 Control for the premise `RecordsKept` of `EpochTrace.totalActive_eq_of_pq`, on a constructed state.
+
+It separates that premise at the prune step only.
+
+It does not run the scheduled prefix of the epoch, and it does not compute either total.
 
 The state is group 1's `q1`, at epoch 10 on the minimal preset, and it is not a run from genesis.
 
@@ -16,7 +20,9 @@ Its first record ended at epoch 9, and its second covers epoch 10, so it does no
 
 `prune_q2` runs the prune, the first step of the registry updates, which drops the first record.
 
-`duplicate_raises_total` shows that validator 1 then joins the active indices with its 32 ETH.
+`prune_adds_attester` shows that validator 1 then joins the active indices with its 32 ETH.
+
+No other validator attests, so by inspection the total goes from the floor of 1 ETH to 32 ETH.
 
 `duplicate_not_unique` shows that the records of the state are not unique.
 -/
@@ -139,15 +145,15 @@ theorem prune_q2 : pruneAttesterRecords q2 (by decide) = .ok pruned := by
 
 /-- Before the prune, validator 1 of `q2` is not among the active indices of epoch 10.
 
-After it, validator 1 is among them, with its 32 ETH, so the total active balance changes. -/
-theorem duplicate_raises_total :
+After it, validator 1 is among them, with its 32 ETH. -/
+theorem prune_adds_attester :
     (1 : ValidatorIndex) ∉ getActiveValidatorIndices q2 (getCurrentEpoch q2) ∧
       (1 : ValidatorIndex) ∈ getActiveValidatorIndices pruned (getCurrentEpoch q2) ∧
       pruned.validators.data[1]?.map (·.effectiveBalance) = some 32000000000 := by
   rw [mem_getActiveValidatorIndices_pq (by decide), mem_getActiveValidatorIndices_pq (by decide)]
   exact ⟨by decide, rfl, rfl⟩
 
-#print axioms duplicate_raises_total
+#print axioms prune_adds_attester
 
 /-- The records of `q2` name validator 1 twice. -/
 theorem duplicate_not_unique : ¬ q2.AttesterRecordsUnique :=
