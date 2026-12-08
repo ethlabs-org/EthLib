@@ -118,16 +118,19 @@ specifies.
 [488ade24c]: https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/beacon-chain.md#new-process_seat_updates
 -/
 
-/-- PQ `prune_attester_records`, at spec 488ade24c: the state without the records that no longer
-attest at the current epoch or later.
+/-- PQ `prune_attester_records`, at spec d4173f7d2: the state without the records that no longer
+attest at the previous epoch or later.
 
 The remaining records keep their order. -/
 def pruneAttesterRecords (state : BeaconState preset fork) (pq : .pq ≤ fork) :
     Except AccessorError (BeaconState preset fork) := do
-  let epoch := getCurrentEpoch state
+  -- From spec d4173f7d2 the records are kept until they stop attesting at the previous epoch.
+  let epoch := getPreviousEpoch state
+  -- An expired record goes without a read of its validator, as the spec's `and` short-circuits.
   let kept ← (state.attesterRecords pq).data.filterM fun record => do
+    if record.attesterExitEpoch ≤ epoch then return false
     let validator ← getValidator state record.validatorIndex
-    return epoch < record.attesterExitEpoch && epoch < validator.exitEpoch
+    return epoch < validator.exitEpoch
   return { state with attesterRecords := fun _ => ⟨kept⟩ }
 
 /-- PQ `process_seat_updates`, at spec 488ade24c: the seats go to the top seat candidates.
@@ -157,12 +160,13 @@ def processSeatUpdates (config : Config) (state : BeaconState preset fork) (pq :
   let displaced := (outside.mergeSort fun (b, i) (c, j) => b < c || (b == c && j ≤ i)).map (·.2)
   -- Newcomers take the free seats first, in rank order.
   let state ← (newcomers.take freeSeats).foldlM (init := state) fun state index => do
-    let validator ← getValidator state index
-    return (← moveToAttestingSet config state pq index validator.effectiveBalance).1
+    -- From spec d4173f7d2 the churn books the effective balance it has once it takes the seat.
+    let seatBalance ← getSeatEffectiveBalance state index
+    return (← moveToAttestingSet config state pq index seatBalance).1
   -- Each remaining newcomer replaces the next displaced holder.
   ((newcomers.drop freeSeats).zip displaced).foldlM (init := state) fun state (index, replaced) => do
-    let validator ← getValidator state index
-    replaceAttestingValidator config state pq replaced index validator.effectiveBalance
+    let seatBalance ← getSeatEffectiveBalance state index
+    replaceAttestingValidator config state pq replaced index seatBalance
 
 /-- PQ `exit_unseated_entrants`, at spec 488ade24c: the validators eligible for activation that won
 no seat exit, without exit churn, so the sweep refunds them. -/

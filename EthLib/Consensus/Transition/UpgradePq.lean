@@ -75,12 +75,19 @@ def computeValidators (withdrawabilityDelay : Epoch) (pre : BeaconState preset .
 /-- PQ `compute_attester_records`, at spec [488ade24c]: one record for each validator of the
 attesting set at the upgrade, in index order, attesting from `GENESIS_EPOCH` with no exit.
 
+A registration that names no validator is an error, where the spec fails.
+
 [488ade24c]: https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/fork.md#new-compute_attester_records
 -/
 def computeAttesterRecords (maxActive : UInt64) (pre : BeaconState preset .hegota) :
-    Array AttesterRecord :=
+    Except TransitionError (Array AttesterRecord) := do
+  let registered := pqRegisteredIndices pre
+  -- The spec reads the validator of every registration, so one outside the registry is an error.
+  for index in registered do
+    unless index < pre.validators.data.size do
+      throw (.accessor (.indexOutOfRange index.toUInt64))
   -- The selected indices in increasing order, each attesting from `GENESIS_EPOCH` with no exit.
-  ((pqSignerIndices maxActive pre (pqRegisteredIndices pre)).toList.map fun index =>
+  return ((pqSignerIndices maxActive pre registered).toList.map fun index =>
     (⟨index.toUInt64, GENESIS_EPOCH, FAR_FUTURE_EPOCH⟩ : AttesterRecord)).toArray
 
 /-- Upgrade a Heze state at the PQ boundary, applying the validator assignments in registry order.
@@ -92,6 +99,7 @@ active. -/
 def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
     Except TransitionError (BeaconState preset .pq) := do
   let validators ← computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre
+  let records ← computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre
   let bid := pre.latestExecutionPayloadBid (by decide)
   let window := pre.ptcWindow (by decide)
   let n := preset.PTC_SIZE_PQ.toNat
@@ -152,7 +160,7 @@ def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
     validatorPqRegistrations := fun _ => pre.validatorPqRegistrations (by decide)
     builderPqRegistrations := fun _ => pre.builderPqRegistrations (by decide)
     validatorPreregistrations := fun _ => ⟨#[]⟩
-    attesterRecords := fun _ => ⟨computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre⟩ }
+    attesterRecords := fun _ => ⟨records⟩ }
   -- The proposers of the upgrade epoch and of the lookahead, with the seeds of the Heze state.
   let lookahead ← liftAccessor (initializeProposerLookahead post)
   return { post with proposerLookahead := fun _ => lookahead }
