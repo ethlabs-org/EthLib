@@ -547,6 +547,24 @@ theorem amortised_of_effectiveKept {s t : BeaconState preset fork} (epoch : Nat)
   rw [creditT, potentialT, potentialS]
   omega
 
+/-- A sum over the unexited validators falls as the epoch grows. -/
+theorem unexitedSum_anti (state : BeaconState preset fork) (f : Nat → Nat) {early late : Nat}
+    (le : early ≤ late) : unexitedSum state late f ≤ unexitedSum state early f := by
+  unfold unexitedSum
+  refine sum_map_le_sum_map _ fun i _ => ?_
+  unfold unexitedAt
+  cases state.validators.data[i]? with
+  | none => simp
+  | some v =>
+    by_cases later : late < v.exitEpoch.toNat
+    · simp [later, show early < v.exitEpoch.toNat by omega]
+    · simp [later]
+
+/-- The potential falls as the epoch grows, so a read at a later epoch carries over. -/
+theorem gapPotentialSum_anti (state : BeaconState preset fork) {early late : Nat}
+    (le : early ≤ late) : gapPotentialSum state late ≤ gapPotentialSum state early :=
+  unexitedSum_anti state _ le
+
 /-! ## Composition and the factor -/
 
 /-- Two stretches compose: the rises and the credits add, and the potential between them cancels.
