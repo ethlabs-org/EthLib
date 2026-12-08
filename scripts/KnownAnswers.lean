@@ -5,7 +5,10 @@ import EthLib.Consensus.Shuffle
 import EthLib.Cryptography.Hash.Sha256
 import EthLib.Cryptography.Kzg.Polynomials
 import EthLib.Cryptography.Kzg.TrustedSetup
+import EthLib.Consensus.ForkChoice.Handlers
+import EthLib.Consensus.Gossip.ProposerPreferences
 import EthLib.Consensus.Transition.Basic
+import EthLib.Consensus.Transition.Payload
 import EthLib.Consensus.Transition.Requests
 
 /-!
@@ -182,6 +185,65 @@ def pqPendingConsolidations (root : System.FilePath) : IO Tally := do
     tally := tally.add case.toString ok
   return tally
 
+/-- The cases of one PQ signature check: a state, a signed object and the verdict.
+
+Each case directory holds `pre.ssz`, the signed object in `signed_<kind>.ssz` and a `data.yaml`
+with the `output`.
+-/
+def pqSignatureCases (root : System.FilePath) (kind : String)
+    (verdict : ByteArray → ByteArray → Option Bool) : IO Tally := do
+  let mut tally : Tally := {}
+  for case in ← caseDirs (root / "tests/consensus/pq/minimal/pq/signatures" / kind) do
+    let pre ← IO.FS.readBinFile (case / "pre.ssz")
+    let signed ← IO.FS.readBinFile (case / s!"signed_{kind}.ssz")
+    let yaml ← IO.FS.readFile (case / "data.yaml")
+    let ok := match field yaml "output", verdict pre signed with
+      | some output, some got => got == (output == "true")
+      | _, _ => false
+    tally := tally.add case.toString ok
+  return tally
+
+/-- The PQ state of the minimal preset that a case holds, or none when it does not decode. -/
+def pqState (bytes : ByteArray) : Option (Consensus.BeaconState Consensus.Preset.minimal .pq) :=
+  (Serialization.Ssz.SszType.deserialize _ bytes).toOption
+
+/-- PQ `verify_execution_payload_envelope_signature`, with the real signature checks. -/
+def pqEnvelopeSignature (root : System.FilePath) : IO Tally :=
+  pqSignatureCases root "execution_payload_envelope" fun pre signed => do
+    let state ← pqState pre
+    let signed ← (Serialization.Ssz.SszType.deserialize
+      (Consensus.SignedExecutionPayloadEnvelope Consensus.Preset.minimal .pq) signed).toOption
+    (Consensus.verifyExecutionPayloadEnvelopeSignature Consensus.Config.minimal
+      Consensus.SignatureChecks.bls state (by decide) signed).toOption
+
+/-- The leanXMSS check of a PTC message that PQ `on_payload_attestation_message` runs. -/
+def pqPtcMessageSignature (root : System.FilePath) : IO Tally :=
+  pqSignatureCases root "payload_attestation_message" fun pre signed => do
+    let state ← pqState pre
+    let message ← (Serialization.Ssz.SszType.deserialize
+      (Consensus.PayloadAttestationMessage .pq) signed).toOption
+    (Consensus.isValidPtcMessageXmssSignature Consensus.Config.minimal
+      Consensus.SignatureChecks.bls state (by decide) message).toOption
+
+/-- The configuration of the PQ tests of the specification: every fork at epoch 0. -/
+def pqTestConfig : Consensus.Config :=
+  { Consensus.Config.minimal with
+    ALTAIR_FORK_EPOCH := 0, BELLATRIX_FORK_EPOCH := 0, CAPELLA_FORK_EPOCH := 0,
+    DENEB_FORK_EPOCH := 0, ELECTRA_FORK_EPOCH := 0, FULU_FORK_EPOCH := 0, GLOAS_FORK_EPOCH := 0,
+    HEZE_FORK_EPOCH := 0, PQ_FORK_EPOCH := 0 }
+
+/-- The leanXMSS check of the `proposer_preferences` gossip topic.
+
+The signing root reads the fork version of the proposal epoch from the schedule, so the cases run
+with the schedule of the tests that wrote them. -/
+def pqProposerPreferencesSignature (root : System.FilePath) : IO Tally :=
+  pqSignatureCases root "proposer_preferences" fun pre signed => do
+    let state ← pqState pre
+    let signed ← (Serialization.Ssz.SszType.deserialize
+      (Consensus.SignedProposerPreferences .pq) signed).toOption
+    (Consensus.isValidProposerPreferencesSignature pqTestConfig Consensus.SignatureChecks.bls
+      state signed).toOption
+
 /-- The embedded KZG setup decodes, lies in the subgroup, and its two bases of `G1` agree.
 
 Every monomial `G1` point, Lagrange `G1` point and `G2` point is checked in the subgroup.
@@ -243,4 +305,8 @@ public def main (args : List String) : IO UInt32 := do
   let d ← KnownAnswers.report "pq-xmss-verify" (KnownAnswers.pqXmssVerify root)
   let e ← KnownAnswers.report "pq-pending-consolidations"
     (KnownAnswers.pqPendingConsolidations root)
-  return if a && b && c && d && e then 0 else 1
+  let f ← KnownAnswers.report "pq-envelope-signature" (KnownAnswers.pqEnvelopeSignature root)
+  let g ← KnownAnswers.report "pq-ptc-message-signature" (KnownAnswers.pqPtcMessageSignature root)
+  let h ← KnownAnswers.report "pq-proposer-preferences-signature"
+    (KnownAnswers.pqProposerPreferencesSignature root)
+  return if a && b && c && d && e && f && g && h then 0 else 1

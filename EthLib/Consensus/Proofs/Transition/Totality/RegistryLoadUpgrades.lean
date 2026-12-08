@@ -365,6 +365,9 @@ private theorem upgradeToPq_registryLoad_le {pre : BeaconState preset .hegota}
     unfold upgradeToPq at computed
     rw [bind_ok_iff] at computed
     obtain ⟨_, -, computed⟩ := computed
+    -- The attester records are computed next; they do not touch the queue either.
+    rw [bind_ok_iff] at computed
+    obtain ⟨_, -, computed⟩ := computed
     dsimp only at computed
     split at computed
     · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure,

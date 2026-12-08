@@ -118,7 +118,9 @@ def getExecutionPayloadBidSignature {stateFork : Base.Fork} (config : Config)
   -- The BLS signature of that root with the key.
   (Signatures.sign key (packBytes root)).mapError .bls
 
-/-- The signature of an envelope by a builder with a secret key. -/
+/-- Before PQ: the signature of an envelope by a builder with a BLS secret key.
+
+From PQ the envelope carries a leanXMSS signature, which a BLS key does not make. -/
 def getExecutionPayloadEnvelopeSignature (config : Config) (state : BeaconState preset fork)
     (envelope : ExecutionPayloadEnvelope preset fork) (key : Signatures.SecretKey) :
     Except BuilderSigningError BLSSignature := do
