@@ -1117,6 +1117,32 @@ It does not close `headRecent`, which comes from the attester-record prune, not 
 
 Lane L3 (Pari), `work/pari/pq-unit3-exit-queue` `9bfbff730` and `f4096eab2` ([records](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7519371493), [ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7519445124), [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7519661652), source-only; the module's closure is not yet green).
 
+### Proposers and duties at the attester-record design
+
+From PQ, the proposer draw takes keys that are active, registered and unslashed, while `getActiveValidatorIndices` is the attesting set.
+A registered reserve key is active with no attester record, so it can be drawn from outside the attesting set.
+- `getBeaconProposerIndices_spec` concludes membership in the active indices only before PQ.
+  `pqProposerCandidates_spec` keeps the PQ coverage: each candidate is found, active, unslashed and registered.
+  `getBeaconProposerIndices_active` (plain activity) holds at every fork.
+  Control: one active, registered, unslashed key with no attester record is a candidate while the attesting set is empty (kernel-checked); the draw succeeding is checked with `#eval` only.
+- `dutiesResponse_sync_unknown` takes `fork < .pq`.
+  From PQ the state holds no sync committee, and `dutiesResponse_sync_of_pq` gives the PQ answer, the outside-period error, for every PQ state.
+- `Run.lookaheadActive` drops its `PqRunCeiling` premise, a widening.
+- `ProposersDrawEnd.of_atCap` needs a PQ registration conjunct: a key at the draw cap with no registration leaves no candidate, and the draw fails (kernel-checked control).
+  This is a debt on the run hypotheses: `RunHypotheses.draws.proposers` carries it until a run lemma proves that a registered key exists at PQ.
+- `EpochDraws.ptcUnique` is a temporary run hypothesis: record uniqueness at the intermediate epoch-stage state the PTC draw reads.
+  L1's record lemmas give uniqueness at whole-step boundaries; the field goes once they reach the epoch stages.
+- `getCommitteeAssignment_unique`, `_exists` and `Duties.dutiesResponse_attester_error[_code]` take `AttesterRecordsUnique`, which `attesterRecordsUnique_of_lt` proves before PQ and `RecordsWellFormed.unique` from PQ.
+  Duplicate records make the attesting list longer than the registry, which the shuffle and committee arithmetic read.
+
+Lane L8, `work/caspar/pq-unit3-proposers-2` `7a7fedd3f` ([forms](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7520593163), [ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7521228833), [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7521341386)).
+
+### Effective-balance updates read the PQ cap
+
+`updateEffectiveBalance` reads the PQ cap on the validator it already holds, `effectiveBalanceCapOf`, equal to `getEffectiveBalanceCap` at every index below 2^64 (`effectiveBalanceCapOf_eq`); runs get that bound from `RegistryIndexable`, since the progressive registry list carries no 2^40 bound in its type ([GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7521038425)).
+`UpdateHysteresisAt` reads that cap from PQ and the withdrawal maximum before, with no new premise; `processRegistryUpdates_ok_of_pq` states the PQ registry update as prune, Electra pass, seat updates and exits of unseated entrants ([GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7521341384)).
+The epoch base laws gain the three record writes (`recordsPush`, `recordsPrune`, `recordsSet`), so every frame instance states what it does to the attester records ([GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7521341357)).
+
 ### DirectSafety branch replay at PQ
 
 These are Pari's bc0d changes in `Apriori/Branch`, posted in [7511780410](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7511780410).
@@ -1256,8 +1282,7 @@ On this branch the stores are not restricted to before PQ, so the conjunct stays
 The run step at PQ reads `RESERVE_REWARD_QUOTIENT ≠ 0` from a named config bundle proved for mainnet and minimal; the consolidation quotient needs only the existing positivity, since the epoch caller already bounds the rate room, and `2 ≤ CONSOLIDATION_CHURN_LIMIT_QUOTIENT` stays a standalone sufficient corollary.
 **Open.** The PQ arm's reserve input must be available supply headroom including the accumulated departure wave, discharged from the ghost and potential bounds; a steady-only premise is too small, since one epoch's wave can exceed the steady term many times over (`ReserveEdgeControl.lean`) ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7509327290)).
 
-`Run.lookaheadActive` takes `.pq ≤ x.fork → PqRunCeiling config checks g x`: a finite PQ fork epoch and a charged run ceiling below `FAR` from the last pre-PQ state, the inputs of A2's near-exit transport.
-A booking with a `FAR` queue end breaks the handover fact the proof needs (`replaceSmallest_breaks_of_far`, `moveToActiveValidator_breaks_of_far`).
+`Run.lookaheadActive` takes no PQ premise at the attester-record design: the handover it guarded is gone, so `PqRunCeiling` is no longer read there ("Proposers and duties at the attester-record design").
 The reserve terms (28.993 ETH an epoch and a one-time start term) are charged only from the PQ epoch, so the mainnet configuration, which schedules no PQ, keeps its 2.25M-epoch run horizon; a PQ-scheduled configuration states its own post-PQ horizon with a kernel-checked room, under the kept 2^57 budget ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7510018529)).
 
 `validatorStatus_unique_of_run` assumes, for the queried validator, `.pq ≤ fork ∧ PqUnqueuedExit config v → activationEpoch ≤ exitEpoch`, which tests the actual order only inside the exception; a validator whose exit precedes its activation is both pending and exited.
