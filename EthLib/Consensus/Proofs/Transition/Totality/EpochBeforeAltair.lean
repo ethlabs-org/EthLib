@@ -140,16 +140,18 @@ theorem effectiveBalance_le_effectiveBalanceSum {validator : Validator}
     validator.effectiveBalance.toNat ≤ effectiveBalanceSum state :=
   List.le_sum_of_mem (List.mem_map_of_mem (Array.mem_toList_iff.mpr member))
 
-/-- Two states with the same registry and RANDAO mixes agree on the signers of a pending vote. -/
+/-- Before Altair, equal registries and RANDAO mixes give the same signers of a pending vote. -/
 private theorem getPendingAttestingIndices_eq_of_eq {other : BeaconState preset fork}
-    (validators : other.validators.data = state.validators.data)
+    (before : fork < .altair) (validators : other.validators.data = state.validators.data)
     (mixes : other.randaoMixes.elements = state.randaoMixes.elements)
     (attestation : PendingAttestation preset) :
     getPendingAttestingIndices other attestation =
       getPendingAttestingIndices state attestation := by
   unfold getPendingAttestingIndices getBeaconCommittee attesterShuffle getCommitteeCountPerSlot
     getActiveValidatorIndices getActiveValidatorIndicesChecked getSeed getRandaoMix
-  simp only [validators, mixes]
+  -- Before PQ the active indices read the registry, not the attester records.
+  have early : ¬Fork.pq ≤ fork := fun pq => absurd (Nat.lt_of_le_of_lt pq before) (by decide)
+  simp only [validators, mixes, early, ↓reduceDIte, ↓reduceIte]
 
 /-- Before Altair, the epoch transition succeeds under bounds.
 
@@ -256,7 +258,7 @@ theorem processEpoch_total_of_lt_altair {config : Config} {checks : SignatureChe
   have resolved1 : PendingResolved justified := by
     intro early attestation member
     rw [previous1, current1] at member
-    rw [getPendingAttestingIndices_eq_of_eq (other := justified) (state := state)
+    rw [getPendingAttestingIndices_eq_of_eq (other := justified) (state := state) early
       (by rw [validators1]) (by rw [mixes1])]
     exact resolved early attestation member
   have wellFormed1 : PendingWellFormed justified := by
