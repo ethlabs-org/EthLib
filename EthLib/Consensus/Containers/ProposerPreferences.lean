@@ -48,16 +48,23 @@ instance : SszType ProposerPreferences :=
     (fun (dependentRoot, proposalSlot, validatorIndex, feeRecipient, targetGasLimit) =>
       ⟨dependentRoot, proposalSlot, validatorIndex, feeRecipient, targetGasLimit⟩)
 
-/-- Preferences with the signature of their proposer. -/
-structure SignedProposerPreferences where
+/-- Preferences with the signature of their proposer.
+
+From PQ the signature is leanXMSS, as PQ `SignedProposerPreferences` at spec [71f90794f] specifies.
+
+[71f90794f]: https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/p2p-interface.md#modified-signedproposerpreferences
+-/
+structure SignedProposerPreferences (fork : Fork) where
   /-- The preferences. -/
   message : ProposerPreferences
-  /-- The signature of the preferences by the proposer. -/
-  signature : BLSSignature
+  /-- Before PQ: the BLS signature of the preferences by the proposer. -/
+  signature : Until .pq fork BLSSignature
+  /-- From PQ: the leanXMSS signature of the preferences by the proposer. -/
+  xmssSignature : Since .pq fork XMSSSignature
   deriving DecidableEq
 
-instance : SszType SignedProposerPreferences :=
-  .container ["message", "signature"] (fun s => (s.message, s.signature))
-    (fun (message, signature) => ⟨message, signature⟩)
+instance {fork : Fork} : SszType (SignedProposerPreferences fork) :=
+  .container ["message", "signature"] (fun s => (s.message, s.signature, s.xmssSignature))
+    (fun (message, signature, xmssSignature) => ⟨message, signature, xmssSignature⟩)
 
 end EthLib.Consensus

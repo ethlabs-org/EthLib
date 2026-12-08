@@ -752,7 +752,8 @@ private theorem registryLifecycle_requestPartialWithdrawal {electra : .pectra �
   · cases computed
     exact .refl _
 
-theorem registryLifecycle_processWithdrawalRequest (_beforePq : fork < .pq)
+/-- A withdrawal request keeps the lifecycle, at every fork. -/
+private theorem registryLifecycle_processWithdrawalRequest_atFork
     {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config state electra request = .ok after) :
     RegistryLifecycle state after := by
@@ -761,6 +762,12 @@ theorem registryLifecycle_processWithdrawalRequest (_beforePq : fork < .pq)
   · exact .refl _
   · exact registryLifecycle_initiateValidatorExit exited
   · exact registryLifecycle_requestPartialWithdrawal withdrawn
+
+theorem registryLifecycle_processWithdrawalRequest (_beforePq : fork < .pq)
+    {electra : .pectra ≤ fork} {request : WithdrawalRequest}
+    (computed : processWithdrawalRequest config state electra request = .ok after) :
+    RegistryLifecycle state after :=
+  registryLifecycle_processWithdrawalRequest_atFork computed
 
 private theorem registryLifecycle_queueExcessActiveBalance {electra : .pectra ≤ fork}
     {index : ValidatorIndex}
@@ -1393,38 +1400,42 @@ private theorem registryLifecycle_applyPendingDepositPq {pq : .pq ≤ fork} {d :
   obtain ⟨_, _, set⟩ := branch
   exact .setValidator found set ⟨fun _ => rfl, fun assigned => absurd far assigned⟩
 
-/-- Every epoch stage keeps the assigned epochs of each validator with an assigned exit.
+/-- Every epoch stage keeps the lifecycle, at every fork.
 
 From PQ the seat pass and the admissions write activations only from the far future, and the
-unseated entrants get exits only from the far future. -/
-theorem EpochStage.Edge.finiteExitLifecycle {k : EpochStage}
-    (edge : EpochStage.Edge config checks k state after) : FiniteExitLifecycle state after := by
+unseated entrants get exits only from the far future. The pending consolidations keep every
+epoch. -/
+private theorem EpochStage.Edge.registryLifecycle_atFork {k : EpochStage}
+    (edge : EpochStage.Edge config checks k state after) : RegistryLifecycle state after := by
   by_cases beforePq : fork < .pq
-  · exact (edge.registryLifecycle beforePq).finiteExit
+  · exact edge.registryLifecycle beforePq
   have pq : .pq ≤ fork := Nat.le_of_not_lt beforePq
   cases k
-  case registry => exact (registryLifecycle_processRegistryUpdates_of_pq pq edge).finiteExit
+  case registry => exact registryLifecycle_processRegistryUpdates_of_pq pq edge
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
     · simp only [processPendingDepositsAtFork, pq, ↓reduceDIte] at edge
-      exact (processPendingDeposits_of
+      exact processPendingDeposits_of
         (applyOne := fun s => applyPendingDepositPq config checks s pq)
         (fun a b => RegistryLifecycle a b) .refl (fun one two => one.trans two)
         (fun step => registryLifecycle_applyPendingDepositPq step)
-        (fun _ _ _ => .of_data rfl) edge).finiteExit
+        (fun _ _ _ => .of_data rfl) edge
     · exact edge ▸ .refl _
-  case effectiveBalances =>
-    exact (registryLifecycle_processEffectiveBalanceUpdates edge).finiteExit
+  case effectiveBalances => exact registryLifecycle_processEffectiveBalanceUpdates edge
   case pendingConsolidations =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · exact (RegistryLifecycle.of_pass (processPendingConsolidations_kept edge).1).finiteExit
+    · exact RegistryLifecycle.of_pass (processPendingConsolidations_kept edge).1
     · subst edge
-      exact (RegistryLifecycle.refl _).finiteExit
+      exact .refl _
   all_goals
-    exact (RegistryLifecycle.of_data
-      (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩))).finiteExit
+    exact .of_data (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩))
+
+/-- Every epoch stage keeps the assigned epochs of each validator with an assigned exit. -/
+theorem EpochStage.Edge.finiteExitLifecycle {k : EpochStage}
+    (edge : EpochStage.Edge config checks k state after) : FiniteExitLifecycle state after :=
+  edge.registryLifecycle_atFork.finiteExit
 
 /-- Before PQ, the epoch step keeps the lifecycle, stage by stage of the epoch schedule. -/
 theorem registryLifecycle_processEpoch (beforePq : fork < .pq)
@@ -1534,6 +1545,84 @@ theorem Run.registryLifecycle {first last : ForkedBeaconState preset}
   | snoc pre step ih =>
     have middle := Nat.lt_of_le_of_lt step.chainStep.fork_le beforePq
     exact (ih middle).trans (RegistryLifecycle.chainStep step.chainStep beforePq)
+
+/-! ## Runs from PQ
+
+The upgrade to PQ moves activations and exits to its epoch. A run that starts at PQ never meets it,
+and each of its steps keeps the lifecycle. -/
+
+/-- From PQ, an exit request keeps the state or starts an ordinary exit. -/
+private theorem registryLifecycle_processVoluntaryExitRequest {pq : .pq ≤ fork}
+    {request : VoluntaryExitRequest}
+    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
+    RegistryLifecycle state after := by
+  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
+  · exact .refl _
+  · exact registryLifecycle_initiateValidatorExit exited
+
+/-- A block keeps the lifecycle, at every fork. -/
+private theorem registryLifecycle_processBlock_atFork {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state block = .ok after) :
+    RegistryLifecycle state after :=
+  registryLifecycleBlockLaws.processBlock
+    (fun started => BlockInputLaws.walk
+      { refl := .refl
+        trans := fun one two => one.trans two
+        parentPayload := fun computed =>
+          processParentExecutionPayload_step_of RegistryLifecycle .refl
+            (fun one two => one.trans two) (fun _ same => .of_data (by rw [same]))
+            (fun ok => registryLifecycle_processWithdrawalRequest_atFork ok)
+            (fun ok => registryLifecycle_processConsolidationRequest ok)
+            (fun ok => registryLifecycle_processVoluntaryExitRequest ok) computed
+        header := registryLifecycle_processBlockHeader
+        execution := fun ok => .of_data (congrArg (·.data) (processBlockExecution_validators ok))
+        randao := registryLifecycle_processRandao
+        eth1 := registryLifecycle_processEth1Data } started)
+    (fun ok => by
+      obtain ⟨_, rfl⟩ := processSyncAggregate_eq ok
+      exact .of_data rfl) computed
+
+/-- A slot keeps the lifecycle, at every fork. -/
+private theorem registryLifecycle_advanceSlot_atFork
+    (computed : advanceSlot config checks state = .ok after) :
+    RegistryLifecycle state after := by
+  obtain ⟨run, rfl⟩ := advanceSlot_steps computed
+  have cachedKept : RegistryLifecycle state run.cached := by
+    obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
+    rw [cachedEq]
+    exact .of_data rfl
+  have epochedKept : RegistryLifecycle run.cached run.epoched := by
+    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    · apply (processEpoch_trace epochedOk).transport RegistryLifecycle .refl
+        (fun a b => a.trans b)
+      intro k _ a b ok
+      exact (EpochStage.action_cases.mp ok).registryLifecycle_atFork
+    · rw [same]
+      exact .refl _
+  exact cachedKept.trans (epochedKept.trans (.of_data rfl))
+
+/-- From PQ, every step of a chain keeps the lifecycle of the validators. -/
+theorem RegistryLifecycle.chainStep_of_pq {first last : ForkedBeaconState preset}
+    (step : ChainStep config checks first last) (pq : .pq ≤ first.fork) :
+    RegistryLifecycle first.state last.state := by
+  cases step with
+  | slot ok =>
+    obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
+    obtain rfl := processUpgrades_eq_of_pq (forked := ⟨first.fork, advanced⟩) pq upgrades
+    exact registryLifecycle_advanceSlot_atFork slotOk
+  | block engine signed validate ok =>
+    obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+    exact registryLifecycle_processBlock_atFork blockRun.processedOk
+
+/-- A run that starts at PQ preserves the assigned epochs of every existing registry entry. -/
+theorem Run.registryLifecycle_of_pq {first last : ForkedBeaconState preset}
+    (run : Run config checks first last) (pq : .pq ≤ first.fork) :
+    RegistryLifecycle first.state last.state := by
+  induction run with
+  | nil => exact .refl _
+  | snoc pre step ih =>
+    have middle := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    exact ih.trans (RegistryLifecycle.chainStep_of_pq step.chainStep middle)
 
 /-! ## Admissions within one step -/
 
