@@ -66,6 +66,51 @@ private theorem moveBalance_exists_ok (state : BeaconState preset fork)
   · simp only [down, up, bind, Except.bind]
   · omega
 
+/-- From PQ each effective balance is within its largest, and that largest fits beside the
+balance sum. The frozen raise of a target then has room. -/
+private def FrozenRoom (state : BeaconState preset fork) : Prop :=
+  .pq ≤ fork → ∀ v ∈ state.validators.data,
+    v.effectiveBalance ≤ getMaxEffectiveBalance preset v ∧
+      (getMaxEffectiveBalance preset v).toNat + balanceSum state < 2 ^ 64
+
+/-- From PQ the frozen raise succeeds with room, and keeps the balances, the size of the registry
+and the room. -/
+private theorem increaseFrozen_exists_ok (pq : .pq ≤ fork) (state : BeaconState preset fork)
+    (target : ValidatorIndex) (amount : Gwei)
+    (inside : target.toNat < state.validators.data.size)
+    (enough : amount.toNat ≤ balanceSum state) (room : FrozenRoom state) :
+    ∃ after, increaseFrozenEffectiveBalance state pq target amount = .ok after ∧
+      after.balances = state.balances ∧
+      after.validators.data.size = state.validators.data.size ∧ FrozenRoom after := by
+  let v := state.validators.data[target.toNat]
+  have found : getValidator state target = .ok v := by
+    simp [getValidator, Array.getElem?_eq_getElem inside, v]
+  obtain ⟨capped, fitsMax⟩ := room pq v (Array.getElem_mem inside)
+  have fits : v.effectiveBalance.toNat + amount.toNat < 2 ^ 64 := by
+    have := UInt64.le_iff_toNat_le.mp capped
+    omega
+  unfold increaseFrozenEffectiveBalance
+  simp only [found, bind, Except.bind, pure, Except.pure]
+  split
+  · exact ⟨state, rfl, rfl, rfl, room⟩
+  split
+  · exact ⟨state, rfl, rfl, rfl, room⟩
+  simp only [liftArith, addChecked_of_lt fits, Except.mapError]
+  rw [setValidator_eq_setValidatorAt]
+  unfold BeaconState.setValidatorAt
+  simp only [inside, ↓reduceDIte]
+  refine ⟨_, rfl, rfl, by simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set], ?_⟩
+  intro _ u member
+  have sum : balanceSum (state.putValidator target.toNat inside
+      { v with effectiveBalance := min (v.effectiveBalance + amount -
+        amount % preset.EFFECTIVE_BALANCE_INCREMENT) (getMaxEffectiveBalance preset v) }) =
+      balanceSum state := rfl
+  rw [sum]
+  simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set] at member
+  rcases Array.mem_or_eq_of_mem_set member with old | rfl
+  · exact room pq u old
+  · exact ⟨Std.min_le_right, fitsMax⟩
+
 private theorem passPendingConsolidations_exists_ok (nextEpoch : Epoch)
     (consolidations : List PendingConsolidation) :
     ∀ (state : BeaconState preset fork), BalancesMatch state →
@@ -73,11 +118,12 @@ private theorem passPendingConsolidations_exists_ok (nextEpoch : Epoch)
       (∀ consolidation ∈ consolidations,
         consolidation.sourceIndex.toNat < state.validators.data.size ∧
           consolidation.targetIndex.toNat < state.validators.data.size) →
+      FrozenRoom state →
       ∃ result, passPendingConsolidations nextEpoch state consolidations = .ok result := by
   induction consolidations with
-  | nil => intro state _ _ _; exact ⟨(state, 0), rfl⟩
+  | nil => intro state _ _ _ _; exact ⟨(state, 0), rfl⟩
   | cons consolidation rest ih =>
-    intro state matched budget inside
+    intro state matched budget inside room
     have indices := inside consolidation List.mem_cons_self
     let source := state.validators.data[consolidation.sourceIndex.toNat]
     have found : getValidator state consolidation.sourceIndex = .ok source := by
@@ -87,7 +133,7 @@ private theorem passPendingConsolidations_exists_ok (nextEpoch : Epoch)
           consolidation.targetIndex.toNat < state.validators.data.size :=
       fun c member => inside c (List.mem_cons_of_mem _ member)
     by_cases slashed : source.slashed = true
-    · obtain ⟨result, passed⟩ := ih state matched budget restInside
+    · obtain ⟨result, passed⟩ := ih state matched budget restInside room
       refine ⟨(result.1, result.2 + 1), ?_⟩
       simp [passPendingConsolidations, found, slashed, liftAccessor, Except.mapError,
         bind, Except.bind, pure, Except.pure, passed]
@@ -104,8 +150,40 @@ private theorem passPendingConsolidations_exists_ok (nextEpoch : Epoch)
         obtain ⟨after, moved, sizes, validators, total⟩ := moveBalance_exists_ok state
           consolidation.sourceIndex consolidation.targetIndex (min balance source.effectiveBalance)
           balance read Std.min_le_left (by unfold BalancesMatch at matched; omega) budget
-        obtain ⟨result, passed⟩ := ih after (balancesMatch_of_sameSizes sizes matched)
-          (by rwa [total]) (by simpa only [validators] using restInside)
+        -- The transfer keeps the registry and the balance sum, so it keeps the room.
+        have roomAfter : FrozenRoom after := by
+          intro pq u member
+          rw [total]
+          exact room pq u (by rwa [validators] at member)
+        have enough : (min balance source.effectiveBalance).toNat ≤ balanceSum after := by
+          rw [total]
+          exact Nat.le_trans (UInt64.le_iff_toNat_le.mp Std.min_le_left)
+            (balance_le_balanceSum state sourceInside)
+        have targetInside : consolidation.targetIndex.toNat < after.validators.data.size := by
+          rw [validators]
+          exact indices.2
+        -- From PQ the frozen raise of the target follows, and it has room.
+        obtain ⟨stepped, steppedOk, steppedSame, steppedMatched, steppedSum, steppedSize,
+            steppedRoom⟩ :
+            ∃ stepped, (∀ pq : .pq ≤ fork, increaseFrozenEffectiveBalance after pq
+              consolidation.targetIndex (min balance source.effectiveBalance) = .ok stepped) ∧
+              (¬ .pq ≤ fork → stepped = after) ∧ BalancesMatch stepped ∧
+              balanceSum stepped = balanceSum state ∧
+              stepped.validators.data.size = state.validators.data.size ∧ FrozenRoom stepped := by
+          by_cases pq : .pq ≤ fork
+          · obtain ⟨stepped, ok, balances, size, kept⟩ := increaseFrozen_exists_ok pq after
+              consolidation.targetIndex _ targetInside enough roomAfter
+            refine ⟨stepped, fun _ => ok, fun early => absurd pq early, ?_, ?_, ?_, kept⟩
+            · have := balancesMatch_of_sameSizes sizes matched
+              unfold BalancesMatch at this ⊢
+              rw [balances, size, this]
+            · simp only [balanceSum, balances]
+              exact total
+            · rw [size, validators]
+          · exact ⟨after, fun late => absurd late pq, fun _ => rfl,
+              balancesMatch_of_sameSizes sizes matched, total, by rw [validators], roomAfter⟩
+        obtain ⟨result, passed⟩ := ih stepped steppedMatched (by rwa [steppedSum])
+          (by simpa only [steppedSize] using restInside) steppedRoom
         refine ⟨(result.1, result.2 + 1), ?_⟩
         simp only [passPendingConsolidations, found, liftAccessor, Except.mapError,
           bind, Except.bind, notSlashed, Bool.false_eq_true, ↓reduceIte, early, read]
@@ -116,7 +194,10 @@ private theorem passPendingConsolidations_exists_ok (nextEpoch : Epoch)
           have raised : increaseBalance lower consolidation.targetIndex
               (min balance source.effectiveBalance) = .ok after := by
             simpa [lowered, bind, Except.bind] using moved
-          simp [raised, passed, pure, Except.pure]
+          by_cases pq : .pq ≤ fork
+          · simp [raised, pq, steppedOk pq, passed, pure, Except.pure]
+          · obtain rfl := steppedSame pq
+            simp [raised, pq, passed, pure, Except.pure]
 
 /-- From Electra, pending consolidations succeed under index and balance bounds.
 
@@ -124,20 +205,27 @@ The registry has one balance per validator, and the sum of those balances is bel
 
 Both indices of every queued consolidation must be in that registry.
 
-The current epoch plus one must fit in 64 bits. -/
+The current epoch plus one must fit in 64 bits.
+
+From PQ the pass raises the effective balance of a target without a seat (spec 42111688b). Each
+effective balance must then be within its largest, and that largest must fit beside the balance
+sum. -/
 theorem processPendingConsolidations_total (state : BeaconState preset fork)
     (electra : .pectra ≤ fork) (matched : BalancesMatch state)
     (budget : balanceSum state < 2 ^ 64)
     (inside : ∀ consolidation ∈ (state.pendingConsolidations electra).data,
       consolidation.sourceIndex.toNat < state.validators.data.size ∧
         consolidation.targetIndex.toNat < state.validators.data.size)
-    (fits : (getCurrentEpoch state).toNat + 1 < 2 ^ 64) :
+    (fits : (getCurrentEpoch state).toNat + 1 < 2 ^ 64)
+    (room : .pq ≤ fork → ∀ v ∈ state.validators.data,
+      v.effectiveBalance ≤ getMaxEffectiveBalance preset v ∧
+        (getMaxEffectiveBalance preset v).toNat + balanceSum state < 2 ^ 64) :
     ∃ after, processPendingConsolidations state electra = .ok after := by
   have next : addChecked (getCurrentEpoch state) 1 = .ok (getCurrentEpoch state + 1) :=
     addChecked_of_lt (by simpa using fits)
   obtain ⟨⟨after, read⟩, passed⟩ := passPendingConsolidations_exists_ok
     (getCurrentEpoch state + 1) (state.pendingConsolidations electra).data.toList state matched
-    budget (by simpa using inside)
+    budget (by simpa using inside) room
   simp only [processPendingConsolidations, next, liftAccessor, liftArith, Except.mapError,
     bind, Except.bind, passed]
   exact ⟨_, rfl⟩
