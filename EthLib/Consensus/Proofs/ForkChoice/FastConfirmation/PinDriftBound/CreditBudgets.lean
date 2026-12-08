@@ -2087,7 +2087,8 @@ theorem created_start (h : Setting config checks g split fin pulled anc counted 
     simp only [splitAbsent] at found
     cases found
   obtain ⟨z, pre, post, v0, vy, splitEq, found0, foundY, sameAct, actEq, -⟩ :=
-    Internal.Run.start_state tailC h.window v.toNat pending ⟨w, foundC, neFar, lowC⟩ ordered
+    Internal.Run.start_state tailC (Nat.lt_trans h.early (by decide)) h.window v.toNat pending
+      ⟨w, foundC, neFar, lowC⟩ ordered
   obtain rfl := Option.some.inj (foundY.symm.trans foundC)
   have actNeFar : v0.activationEpoch ≠ FAR_FUTURE_EPOCH := fun same =>
     neFar (sameAct.symm.trans same)
