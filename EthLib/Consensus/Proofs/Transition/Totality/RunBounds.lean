@@ -47,6 +47,14 @@ structure RunStart where
   exitChurn : Nat
   /-- A bound on the sum of the slashed balances. -/
   slashed : Nat
+  /-- A bound on the stake that has not exited, at the start. -/
+  unexited : Nat
+  /-- A bound on the gaps of the start registry: each balance above its effective balance. -/
+  gaps : Nat
+  /-- One upward hysteresis band for each validator of the start registry. -/
+  bands : Nat
+  /-- A bound on the deposit balance carried into the first epoch. -/
+  carry : Nat
 
 /-- The rise of the exit ceiling in one epoch.
 
