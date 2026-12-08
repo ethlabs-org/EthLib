@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.BeaconApi.Registries
 public import EthLib.Consensus.Proofs.BeaconApi.Validators
 public import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
+import EthLib.Consensus.Proofs.Transition.ChainRoots
 
 /-!
 # Proofs: one status per validator of a state that a run from genesis reaches
@@ -22,44 +23,48 @@ open Base
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
-/-- On a state of a run from a genesis, a validator whose exit was queued has exactly one status.
+/-- On a state of a run from a genesis, a validator has exactly one status.
 
 It holds at every epoch and for every balance.
 
-The genesis is built from deposits, and the withdrawal delays fit the upgrade to PQ.
+The genesis is built from deposits.
 
-From PQ a validator may exit outside the queue, and then two statuses can hold. -/
+From PQ an exit outside the queue may come before the activation, which the premise excludes. -/
 theorem validatorStatus_unique_of_run {g x : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) (run : Run config checks g x)
-    (fits : config.UpgradeDelayFits) {validator : Validator}
+    (genesis : Genesis config checks g) (run : Run config checks g x) {validator : Validator}
     (member : validator ∈ x.state.validators.data)
-    (queued : ¬(.pq ≤ x.fork ∧ PqUnqueuedExit config validator)) (balance : Gwei)
-    (epoch : Epoch) (status : ValidatorStatus) :
+    (pqOrder : .pq ≤ x.fork ∧ PqUnqueuedExit config validator →
+      validator.activationEpoch ≤ validator.exitEpoch)
+    (balance : Gwei) (epoch : Epoch) (status : ValidatorStatus) :
     status.Holds validator balance epoch ↔ validatorStatus validator balance epoch = status :=
-  validatorStatus_unique ((run.activationExitOrder genesis validator member).resolve_right queued)
-    ((run.exitWithdrawableOrder genesis fits validator member).resolve_right queued) status
+  -- A queued exit comes after the activation; the premise covers the other exits.
+  validatorStatus_unique ((run.activationExitOrder genesis validator member).elim id pqOrder)
+    -- Every valid block keeps each exit no later than its withdrawable epoch.
+    ((run.invariant genesis.invariant).exitsOrdered validator member) status
 
-/-- On a state of a run from a genesis, an entry whose exit was queued has one status.
+/-- On a state of a run from a genesis, an entry of the validators answer has one status.
 
 It is the only status whose condition holds at the current epoch.
 
-The genesis is built from deposits, and the withdrawal delays fit the upgrade to PQ. -/
+The genesis is built from deposits.
+
+From PQ an exit outside the queue may come before the activation, which the premise excludes. -/
 theorem stateValidators_status_unique_of_run {g x : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (run : Run config checks g x)
-    (fits : config.UpgradeDelayFits) {ids : List ValidatorId} {filter : StatusFilter}
-    {entry : ValidatorResponse} (answered : entry ∈ stateValidators x.state ids filter)
-    (queued : ¬(.pq ≤ x.fork ∧ PqUnqueuedExit config entry.validator))
+    {ids : List ValidatorId} {filter : StatusFilter} {entry : ValidatorResponse}
+    (answered : entry ∈ stateValidators x.state ids filter)
+    (pqOrder : .pq ≤ x.fork ∧ PqUnqueuedExit config entry.validator →
+      entry.validator.activationEpoch ≤ entry.validator.exitEpoch)
     (status : ValidatorStatus) :
     status.Holds entry.validator entry.balance (getCurrentEpoch x.state) ↔
       entry.status = status := by
   obtain ⟨-, found, -, current, -⟩ := stateValidators_mem.mp answered
   rw [current]
-  exact validatorStatus_unique_of_run genesis run fits (Array.mem_of_getElem? found) queued _ _
-    status
+  exact validatorStatus_unique_of_run genesis run (Array.mem_of_getElem? found) pqOrder _ _ status
 
-/-- From PQ, a validator with an exit outside the queue can have two statuses.
+/-- From PQ, an exit outside the queue can come before the activation, and two statuses hold.
 
-It is never activated but has an exit, so it is both queued and exited. -/
+The witness exits at epoch 5 with its activation at the far future epoch. -/
 theorem validatorStatus_pqUnqueuedExit_overlap (config : Config) :
     ∃ (validator : Validator) (epoch : Epoch), PqUnqueuedExit config validator ∧
       ValidatorStatus.pendingQueued.Holds validator 32 epoch ∧
