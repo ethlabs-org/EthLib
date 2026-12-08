@@ -524,8 +524,7 @@ Before PQ the signature is checked as an indexed vote with the validator as its 
 
 From PQ the leanXMSS signature verifies under the XMSS key of the validator. -/
 def validatePtcMessage (checks : SignatureChecks) (state : BeaconState preset fork)
-    (message : PayloadAttestationMessage fork) (bound : 0 < preset.PTC_SIZE.toNat) :
-    Except ForkChoiceError Unit := do
+    (message : PayloadAttestationMessage fork) : Except ForkChoiceError Unit := do
   -- The vote is for the current slot.
   let currentSlot ← store.getCurrentSlot config
   if message.data.slot ≠ currentSlot then
@@ -536,12 +535,17 @@ def validatePtcMessage (checks : SignatureChecks) (state : BeaconState preset fo
       throw (.invalidPayloadAttestation message.validatorIndex message.data.slot)
   else
     -- Its signature is valid as an indexed vote with the validator as its only signer.
-    let indexed : IndexedPayloadAttestation preset :=
-      ⟨⟨#[message.validatorIndex], by simpa using Nat.succ_le_of_lt bound⟩, message.data,
-        message.signature (Nat.lt_of_not_le pq)⟩
-    let valid ← (isValidIndexedPayloadAttestation config checks state indexed).mapError .transition
-    unless valid do
-      throw (.invalidPayloadAttestation message.validatorIndex message.data.slot)
+    --
+    -- That vote needs a committee of at least one position.
+    if bound : 0 < preset.PTC_SIZE.toNat then
+      let indexed : IndexedPayloadAttestation preset :=
+        ⟨⟨#[message.validatorIndex], by simpa using Nat.succ_le_of_lt bound⟩, message.data,
+          message.signature (Nat.lt_of_not_le pq)⟩
+      let valid ← (isValidIndexedPayloadAttestation config checks state indexed).mapError
+        .transition
+      unless valid do
+        throw (.invalidPayloadAttestation message.validatorIndex message.data.slot)
+    else throw (.invalidPayloadAttestation message.validatorIndex message.data.slot)
 
 /-- The store with both votes of a payload vote at the given positions, for its block.
 
@@ -584,8 +588,7 @@ def onPayloadAttestationMessage (checks : SignatureChecks) (gloas : .glamsterdam
   if positions.isEmpty then throw (.notInPtc message.validatorIndex)
   -- A vote from the wire is for the current slot, with a valid signature.
   let () ← if isFromBlock && decide (fork < .pq) then pure () else
-    if bound : 0 < preset.PTC_SIZE.toNat then store.validatePtcMessage config checks state message bound
-    else throw (.invalidPayloadAttestation message.validatorIndex message.data.slot)
+    store.validatePtcMessage config checks state message
   -- The vote sets both votes of the validator, at each of its positions.
   store.recordPtcVotes gloas message.data positions
 
