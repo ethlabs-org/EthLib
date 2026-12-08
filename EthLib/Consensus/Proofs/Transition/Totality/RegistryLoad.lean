@@ -202,29 +202,6 @@ private theorem processPendingDeposits_load_le
     simp only [electra, ↓reduceDIte, Array.size_append, List.size_toArray]
     omega
 
-/-- A booking of the PQ churn keeps the size of the registry. -/
-private theorem replaceSmallest_validators_size {perEpoch amount : Gwei} {electra : .pectra ≤ fork}
-    {index : ValidatorIndex} {path : PqDeposits.Admission} {forkEpoch : Epoch} {won : Bool}
-    (computed : PqDeposits.replaceSmallest perEpoch state electra index amount path forkEpoch =
-      .ok (after, won)) :
-    after.validators.data.size = state.validators.data.size := by
-  unfold PqDeposits.replaceSmallest at computed
-  split at computed
-  · cases computed; rfl
-  split at computed
-  · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
-    obtain ⟨⟨mid, _⟩, scheduled, _, set, rfl, _⟩ := computed
-    rw [(sameSizes_setValidatorAt set).1]
-    obtain ⟨⟨moved, _⟩, moveOk, rest⟩ := bind_ok_iff.mp scheduled
-    have movedSize := (PqDeposits.moveToActiveValidator_frame moveOk).1
-    cases path with
-    | fromReserve => cases rest; exact movedSize
-    | newValidator =>
-      simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at rest
-      obtain ⟨_, _, _, _, _, entered, rfl, _⟩ := rest
-      exact (sameSizes_setValidator entered).1.trans movedSize
-  · cases computed; rfl
-
 /-- From PQ a pending deposit adds at most one validator. -/
 private theorem applyPendingDepositPq_validators_size_le {pq : .pq ≤ fork}
     {deposit : PendingDeposit}
@@ -236,7 +213,7 @@ private theorem applyPendingDepositPq_validators_size_le {pq : .pq ≤ fork}
   -- A top-up keeps the size of the registry.
   · simp only [bind_ok_iff, liftAccessor_ok] at computed
     obtain ⟨_, _, topUp⟩ := computed
-    exact Nat.le_succ_of_le (Nat.le_of_eq (PqDeposits.applyTopUp_frame topUp).1)
+    exact Nat.le_succ_of_le (Nat.le_of_eq (seatKept_applyTopUp topUp).1)
   · obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp computed
     cases creates
     · cases rest; exact Nat.le_succ _
@@ -247,14 +224,9 @@ private theorem applyPendingDepositPq_validators_size_le {pq : .pq ≤ fork}
       rw [addValidatorToRegistry_validators_eq_push add, Array.size_push]
     rw [← pushed]
     split at branch
-    · simp only [bind_ok_iff, liftAccessor_ok] at branch
-      obtain ⟨_, _, ⟨scheduled, won⟩, replace, finish⟩ := branch
-      cases won
-      · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok_iff, liftAccessor_ok] at finish
-        obtain ⟨_, _, set⟩ := finish
-        exact Nat.le_of_eq ((sameSizes_setValidator set).1.trans (by rfl))
-      · cases finish
-        exact Nat.le_of_eq (replaceSmallest_validators_size (after := scheduled) replace)
+    -- A registered key only records its registration.
+    · cases branch; exact Nat.le_refl _
+    -- Any other new key exits at once.
     · simp only [bind_ok_iff, liftAccessor_ok] at branch
       obtain ⟨_, _, set⟩ := branch
       exact Nat.le_of_eq (sameSizes_setValidator set).1

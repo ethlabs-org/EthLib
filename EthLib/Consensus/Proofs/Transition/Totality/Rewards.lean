@@ -437,10 +437,8 @@ theorem toNat_div_le_budgetIncrements {amount : Gwei} {budget : Nat}
 
 /-- From PQ, the room the base reward curve needs at the current epoch.
 
-The active total is floored at one increment, and the reserve is added to it.
-
-The configuration is no longer read: the reserve does not depend on `PQ_FORK_EPOCH`. -/
-def BaseRewardRoom (_config : Config) (state : BeaconState preset fork) : Prop :=
+The active total is floored at one increment, and the reserve is added to it. -/
+def BaseRewardRoom (state : BeaconState preset fork) : Prop :=
   max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (activeEffectiveSum state (getCurrentEpoch state)) +
     reserveEffectiveSum state (getCurrentEpoch state) < 2 ^ 64
 
@@ -452,7 +450,7 @@ The registry must stay within its limit, and its effective balances must fit 64 
 theorem getBaseRewardTotal_ok_iff_room {config : Config} (pq : .pq ≤ fork)
     (within : state.RegistryWithinLimit) (summed : effectiveBalanceSum state < 2 ^ 64) :
     (∃ total, getBaseRewardTotal config state = .ok total ∧
-      preset.EFFECTIVE_BALANCE_INCREMENT ≤ total) ↔ BaseRewardRoom config state := by
+      preset.EFFECTIVE_BALANCE_INCREMENT ≤ total) ↔ BaseRewardRoom state := by
   obtain ⟨active, activeOk, low, -⟩ := getTotalActiveBalance_exists_ok within summed
   have activeValue := getTotalActiveBalance_eq_activeEffectiveSum activeOk
   obtain ⟨reserve, reserveOk, reserveValue⟩ := getTotalReserveBalance_eq within summed
@@ -477,10 +475,10 @@ theorem getBaseRewardTotal_ok_iff_room {config : Config} (pq : .pq ≤ fork)
 /-- The effective balances plus the floor deficit of the active total give the room.
 
 The active and reserve validators are disjoint, so their sum is at most the effective balances. -/
-theorem BaseRewardRoom.of_deficit {config : Config}
+theorem BaseRewardRoom.of_deficit
     (guard : effectiveBalanceSum state + (preset.EFFECTIVE_BALANCE_INCREMENT.toNat -
       activeEffectiveSum state (getCurrentEpoch state)) < 2 ^ 64) :
-    BaseRewardRoom config state := by
+    BaseRewardRoom state := by
   have apart := activeSum_add_reserveSum_le (state := state) (getCurrentEpoch state)
   unfold BaseRewardRoom
   omega
@@ -728,7 +726,7 @@ theorem processRewardsAndPenalties_total {config : Config} {budget scoreBound : 
     -- From PQ the base reward reads the active total, floored at one increment, plus the reserve.
     --
     -- That sum must fit, exactly when the read of the total succeeds.
-    (pqRoom : .pq ≤ fork → BaseRewardRoom config state) :
+    (pqRoom : .pq ≤ fork → BaseRewardRoom state) :
     ∃ after, processRewardsAndPenalties config state = .ok after ∧
       ∀ balance ∈ after.balances.data, balance.toNat ≤ preset.rewardsCeiling budget := by
   by_cases genesis : getCurrentEpoch state = GENESIS_EPOCH
