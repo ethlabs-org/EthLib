@@ -202,7 +202,7 @@ private theorem charge_start_at
     -- A run leads from `n` to the step's start `a`, inside one epoch.
     (highC : ℕ) {n a b : ForkedBeaconState preset} (rest : Run config checks n a)
     (step : Step config checks a b) (i : ℕ)
-    (aElectra : .pectra ≤ a.fork)
+    (aElectra : .pectra ≤ a.fork) (bEarly : b.fork < .pq)
     (below : getCurrentEpoch a.state < FAR_FUTURE_EPOCH)
     -- The state `n` has the bands of hysteresis.
     (same : getCurrentEpoch n.state = getCurrentEpoch a.state) (hyst : Hysteresis n.state)
@@ -222,8 +222,15 @@ private theorem charge_start_at
   -- the key is active at the charge, so it is in the registry at the start of the epoch
   obtain ⟨v, w, found, later, unset, assigned⟩ := Internal.charge_exits step charged
   have far := unset v found
-  have activated := step.chainStep.exit_assigned_activated aElectra
-    found later far assigned
+  -- Before PQ only the first of the three ways to assign an exit applies.
+  have activated : v.activationEpoch ≤ getCurrentEpoch a.state := by
+    rcases step.chainStep.exit_assigned_activated aElectra found later far assigned with
+      activated | ⟨-, -, -, -, -, -, -, -, upgraded, -⟩ | ⟨pq, -⟩
+    · exact activated
+    · rw [upgraded] at bEarly
+      exact absurd bEarly (Nat.lt_irrefl _)
+    · exact absurd (Nat.lt_of_le_of_lt (Nat.le_trans pq step.chainStep.fork_le) bEarly)
+        (Nat.lt_irrefl _)
   have activeA : isActiveAt a.state (getCurrentEpoch a.state) i = true := by
     refine isActiveAt_eq_true_iff.mpr ⟨v, found, ?_⟩
     simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, far]
@@ -254,7 +261,7 @@ private theorem charge_epoch_start
     (bands : preset.IncrementWithinUpwardBand) (electra : .pectra ≤ fork)
     (highC : ℕ) {a b : ForkedBeaconState preset} (aFork : a.fork = fork)
     (pre : Run config checks ⟨fork, split⟩ a) (step : Step config checks a b) (i : ℕ)
-    (below : getCurrentEpoch a.state < FAR_FUTURE_EPOCH)
+    (bEarly : b.fork < .pq) (below : getCurrentEpoch a.state < FAR_FUTURE_EPOCH)
     (started : (getCurrentEpoch split).toNat < (getCurrentEpoch a.state).toNat)
     (endEpoch : (getCurrentEpoch a.state).toNat ≤ highC + 1)
     (charged : step.departureCharges.any (·.index == i) = true) :
@@ -281,7 +288,7 @@ private theorem charge_epoch_start
   have hyst := EthLib.Consensus.hysteresis_of_crossing_slot ok bands (.inl back)
     (by omega)
   obtain ⟨insideN, effEq, floor, up, rise⟩ := charge_start_at highC rest step i
-    aElectra below same hyst endEpoch charged
+    aElectra bEarly below same hyst endEpoch charged
   exact ⟨n, pre0.snoc (Step.slot ok), rest, cut.symm, insideN, same, effEq, floor, up, rise⟩
 
 /-- The switch case of the start of the epoch. -/
@@ -879,7 +886,10 @@ private theorem charge_effective_bound (h : Setting config checks g split fin pu
   have epochLe := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps afterCharge.chainSteps)
   exact charge_effective_bound_of h (shared.append fromFin) yFork tailY highC endEpochY replayedY
     pre step post site hcharge
-    (charge_epoch_start h.bands h.electra highC aFork pre step v.toNat below started
+    (charge_epoch_start h.bands h.electra highC aFork pre step v.toNat
+      (Nat.lt_of_le_of_lt
+        (Nat.le_trans (fork_le_of_chainSteps post.chainSteps) (Nat.le_of_eq yFork))
+        (Nat.lt_trans h.early (by decide))) below started
       (epochLe.trans endEpochY) hcharge) held
 
 /-- A charged previous-only key is not withdrawable at C, in the state after its charge step.
@@ -1022,8 +1032,10 @@ private theorem split_epoch_start_data (h : Setting config checks g split fin pu
         (by simpa only [getCurrentEpoch_toNat] using crossing)
   have below : getCurrentEpoch p.state < FAR_FUTURE_EPOCH := UInt64.lt_iff_toNat_lt.mpr (by
     have := getCurrentEpoch_succ_lt_farFuture h.twoSlots p.state; omega)
+  have qEarly : q.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps rest.chainSteps)
+    (Nat.lt_trans h.early (by decide))
   obtain ⟨insideT, effEq, floor, up, rise⟩ := charge_start_at highC (pre.append cf) step
-    v.toNat pElectra below sameT hystT pEpoch charged
+    v.toNat pElectra qEarly below sameT hystT pEpoch charged
   exact ⟨⟨fork, t⟩, Run.nil, pre.append cf, Run.nil_append _, insideT, sameT, effEq, floor, up,
     rise⟩
 
@@ -1943,8 +1955,8 @@ private theorem whist_created (h : Setting config checks g split fin pulled anc 
   obtain ⟨c, cMember, cIndex, -⟩ := Internal.Run.charge_of_exit tailC electra h.early i unset _
     foundC exitAssigned
   obtain ⟨a, b, pre, step, post, -, vv, ww, found, foundB, -, set, activated, -, -⟩ :=
-    Internal.charge_activated (x := ⟨fork, split⟩) electra tailC c (tailC.departure_charge_site c
-      cMember)
+    Internal.charge_activated (x := ⟨fork, split⟩) electra tailC
+      (Nat.lt_trans h.early (by decide)) c (tailC.departure_charge_site c cMember)
   rw [cIndex] at found foundB
   obtain ⟨wc, foundWc, lifeB⟩ := post.registryLifecycle.validators i ww foundB
   have sameWc : wc = counted.validators.data[i] :=

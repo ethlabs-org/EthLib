@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.ActiveKept
+public import EthLib.Consensus.Proofs.Transition.RecentActivity
 import EthLib.Consensus.Proofs.Frames
 
 /-!
@@ -185,11 +186,12 @@ theorem committeesKept_processBlock
     CommitteesKept epoch state after := by
   have previous := getPreviousEpoch_toNat state
   have lowNat := UInt64.le_iff_toNat_le.mp low
+  -- The block keeps membership in the active indices, at every fork, up to the fixed epoch.
+  have active := forkActiveKept_processBlock computed epoch
+    (UInt64.le_trans high (getCurrentEpoch_le_activityFixedEpoch state))
   -- The block writes at most the mix of the current epoch, which the seed never reads.
-  exact CommitteesKept.of_activeKept apart
-    ((activeKept_processBlock computed).mono
-      (UInt64.le_trans high (getCurrentEpoch_le_activityFixedEpoch state)))
-    (mixesKeptBut_processBlock computed) high (by omega)
+  exact CommitteesKept.of_forkActiveAt apart active (mixesKeptBut_processBlock computed) high
+    (by omega)
 
 /-- One slot keeps the committees of each epoch that both states see as recent, at every fork.
 
@@ -212,9 +214,7 @@ theorem committeesKept_advanceSlot
   have lowNat := UInt64.le_iff_toNat_le.mp low
   have highNat := UInt64.le_iff_toNat_le.mp high
   -- The slot writes at most the mix of the epoch it reaches, which the seed never reads.
-  exact CommitteesKept.of_activeKept apart
-    ((activeKept_advanceSlot computed).mono
-      (UInt64.le_trans high (getCurrentEpoch_le_activityFixedEpoch state)))
+  exact CommitteesKept.of_forkActiveAt apart (forkActiveAt_advanceSlot computed low high)
     (mixesKeptBut_advanceSlot computed) (UInt64.le_iff_toNat_le.mpr (by omega)) (by omega)
 
 end EthLib.Consensus

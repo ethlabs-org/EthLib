@@ -49,17 +49,8 @@ theorem BeaconBlock.genesis_fields {stateRoot : Root} {block : BeaconBlock prese
 
 /-- The field names of a body are distinct at every fork. -/
 theorem BeaconBlockBody.names_nodup : (BeaconBlockBody.names fork).Nodup := by
-  have all : (["randao_reveal", "eth1_data", "graffiti", "proposer_slashings",
-      "attester_slashings", "attestations", "deposits", "voluntary_exits", "sync_aggregate",
-      "execution_payload", "bls_to_execution_changes", "blob_kzg_commitments",
-      "execution_requests", "signed_execution_payload_bid", "payload_attestations",
-      "parent_execution_requests"] : List String).Nodup := by decide
-  refine all.sublist ?_
-  unfold BeaconBlockBody.names
-  exact ((((((((((List.Sublist.refl _).append (untilNames_sublist _)).append
-    (List.Sublist.refl _)).append (untilNames_sublist _)).append (List.Sublist.refl _)).append
-    (duringNames_sublist _)).append (duringNames_sublist _)).append (sinceNames_sublist _)).append
-    (duringNames_sublist _)).append (duringNames_sublist _)).append (sinceNames_sublist _)
+  -- Check each fork's own list rather than duplicating the field names here.
+  cases fork <;> decide
 
 /-- At Fulu, the fields of a body are those of Electra, in their order. -/
 theorem BeaconBlockBody.names_fusaka :
@@ -229,16 +220,28 @@ theorem BeaconBlockBody.sized_of_lt [LawfulSszType (BeaconBlockBody preset fork)
     split
     · exact product _ _
     · exact bound _
+  -- Before PQ the descriptor is the fixed BLS signature, not a byte list with a preset limit.
+  have signature : (SszType.desc (AttestationSignature preset fork)).countsBounded = true := by
+    have chosen : ∀ (d : Decidable (Fork.pq ≤ fork)),
+        Desc.countsBounded (@SszType.desc _
+          (@instSszTypeIte _ d (XMSSSignatures preset) Cryptography.Bls.BLSSignature _ _)) =
+            true := by
+      intro d
+      cases d
+      · change (SszType.desc Cryptography.Bls.BLSSignature).countsBounded = true
+        decide
+      · exact (noPq ‹Fork.pq ≤ fork›).elim
+    exact chosen _
   -- The nested containers whose limits the preset sets.
   have attestation : (SszType.desc (Attestation preset fork)).countsBounded = true := by
     unfold SszType.desc Attestation.instSszType SszType.forkContainer
     by_cases electra : Fork.pectra ≤ fork <;>
       simp [gloas, electra, SszType.container, SszFields.descs, Desc.countsBounded,
-        Desc.allCountsBounded, forkBitlist, attesters] <;> decide
+        Desc.allCountsBounded, forkBitlist, attesters, signature] <;> decide
   have indexed : (SszType.desc (IndexedAttestation preset fork)).countsBounded = true := by
     unfold SszType.desc instSszTypeIndexedAttestation SszType.forkContainer
     simp [gloas, SszType.container, SszFields.descs, Desc.countsBounded,
-      Desc.allCountsBounded, forkList, attesters]
+      Desc.allCountsBounded, forkList, attesters, signature]
     decide
   have requests : (SszType.desc (ExecutionRequests preset fork)).countsBounded = true := by
     unfold SszType.desc ExecutionRequests.instSszType SszType.forkContainer
@@ -252,7 +255,7 @@ theorem BeaconBlockBody.sized_of_lt [LawfulSszType (BeaconBlockBody preset fork)
     by_cases electra : Fork.pectra ≤ fork <;>
     simp [SszType.desc, SszType.container, SszFields.descs, Desc.countsBounded,
       Desc.allCountsBounded, altair, bellatrix, capella, deneb, electra, gloas, before, beforeHeze,
-      beforePq, bound, attestation, indexed, requests, payload, Desc.uint64]
+      beforePq, noPq, bound, attestation, indexed, requests, payload, Desc.uint64]
 
 /-- The body of a sized block is sized. -/
 theorem BeaconBlock.sized_body {block : BeaconBlock preset fork} (sized : SszType.Sized block) :
@@ -289,15 +292,9 @@ instance : LawfulSszType (BeaconBlockBody preset fork) :=
             by simp [BeaconBlockBody.activeFields, pq, heze, maxActiveFields], ?_⟩ <;>
           simp [BeaconBlockBody.activeFields, SszFields.descs, altair, capella, gloas, heze, pq,
             not_lt_of_switch, lt_of_not_switch])
-    ⟨by
-      by_cases altair : Fork.altair ≤ fork <;> by_cases bellatrix : Fork.bellatrix ≤ fork <;>
-        by_cases capella : Fork.shapella ≤ fork <;> by_cases deneb : Fork.dencun ≤ fork <;>
-        by_cases electra : Fork.pectra ≤ fork <;> by_cases gloas : Fork.glamsterdam ≤ fork <;>
-        by_cases heze : Fork.hegota ≤ fork <;>
-        simp [BeaconBlockBody.names, sinceNames, untilNames, duringNames, SszFields.descs,
-          altair, bellatrix, capella, deneb, electra, gloas, heze, not_lt_of_switch,
-          lt_of_not_switch] <;> split <;> rfl,
-     by simp [BeaconBlockBody.names],
+    -- At a concrete fork the presence of each field reduces independently of the preset.
+    ⟨by cases fork <;> rfl,
+     by cases fork <;> decide,
      BeaconBlockBody.names_nodup⟩
     (fun _ => rfl) (fun _ => rfl)
 
@@ -305,6 +302,7 @@ instance : LawfulSszType (BeaconBlock preset fork) :=
   .container ⟨rfl, by simp, by decide⟩ (fun _ => rfl) (fun _ => rfl)
 
 instance : LawfulSszType (SignedBeaconBlock preset fork) :=
-  .container ⟨rfl, by simp, by decide⟩ (fun _ => rfl) (fun _ => rfl)
+  .container ⟨by rw [SszFields.descs_signed_length]; rfl, by simp, by decide⟩ (fun _ => rfl)
+    (fun _ => rfl)
 
 end EthLib.Consensus

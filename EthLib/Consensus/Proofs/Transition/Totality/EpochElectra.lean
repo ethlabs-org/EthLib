@@ -201,7 +201,7 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
     -- From Gloas, so does that number times the size of a payload committee.
     --
     -- From Gloas, so does it times the committees per slot plus one, times the slots of an epoch.
-    (ptcRoom : .glamsterdam ≤ fork → preset.PTC_SIZE.toNat * registryLoad state < 2 ^ 64 ∧
+    (ptcRoom : .glamsterdam ≤ fork → (ptcSize preset fork).toNat * registryLoad state < 2 ^ 64 ∧
       registryLoad state * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
         preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     -- When the next epoch starts a sync committee period, take the state reached before that draw.
@@ -236,7 +236,7 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
         (∀ validator ∈ moved.validators.data,
           validator.effectiveBalance.toNat ≤ drawCap preset fork) →
         moved.validators.data.size ≤ 2 ^ 40 →
-        preset.PTC_SIZE.toNat * moved.validators.data.size < 2 ^ 64 →
+        (ptcSize preset fork).toNat * moved.validators.data.size < 2 ^ 64 →
         PtcDrawsEnd moved (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)) :
     ∃ after, processEpoch config checks state = .ok after := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) electra
@@ -284,6 +284,15 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
     (by rw [frame2, frame1]; exact funded) scored2 (by rw [frame2]; exact finalized1)
     (fun altair => by rw [scoresSize2, frame2, frame1]; exact scoresMatch altair)
     (by rw [frame2, frame1]; exact sized)
+    -- The rewards read the registry of the state, which justification and the scores keep.
+    --
+    -- So the room at PQ is at most the increment plus the sum of the effective balances.
+    (fun pq => BaseRewardRoom.of_deficit pq (by
+      have same : effectiveBalanceSum inactive = effectiveBalanceSum state := by
+        unfold effectiveBalanceSum
+        rw [frame2, frame1]
+      rw [same]
+      omega))
   have frame3 := processRewardsAndPenalties_frame rewardedOk
   have matched3 : BalancesMatch rewarded :=
     (frame_processRewardsAndPenalties rewardedOk).balancesMatch
@@ -587,33 +596,41 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
         .nil)))))))))))))
   -- The sync committee is drawn at the end of a period, from the state the steps reach.
   have validatorsFlagged : flagged.validators = updated.validators := validators13
-  obtain ⟨synced, syncedOk⟩ := processSyncCommitteeUpdates_ok altair
-    (by rw [currentEpochFlagged]; omega) lookahead members
-    (fun boundary => by
-      have boundary : (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 :=
-        by rw [← currentEpochFlagged]; exact boundary
-      have ran := run_ok_iff.mpr readyTrace
-      have fewFlagged : flagged.validators.data.size ≤ 2 ^ 40 := by
-        rw [validatorsFlagged]
-        omega
-      refine ⟨keys boundary flagged ran, fewFlagged, ?_⟩
-      rw [currentEpochFlagged]
-      exact syncEnds boundary flagged ran (by rw [validatorsFlagged]; exact capped10) fewFlagged
-        (by
-          rw [validatorsFlagged]
-          exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ size10) syncRoom))
+  -- Before PQ the sync committee is drawn at the end of a period; from PQ the step is skipped.
+  obtain ⟨synced, syncedOk, validatorsSyncedFlagged, slotSynced⟩ : ∃ synced,
+      action config checks .syncCommittees flagged = .ok synced ∧
+        synced.validators = flagged.validators ∧ synced.slot = flagged.slot := by
+    by_cases during : .altair ≤ fork ∧ fork < .pq
+    · obtain ⟨synced, ok⟩ := processSyncCommitteeUpdates_ok during
+        (by rw [currentEpochFlagged]; omega) lookahead members
+        (fun boundary => by
+          have boundary :
+              (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 := by
+            rw [← currentEpochFlagged]; exact boundary
+          have ran := run_ok_iff.mpr readyTrace
+          have fewFlagged : flagged.validators.data.size ≤ 2 ^ 40 := by
+            rw [validatorsFlagged]
+            omega
+          refine ⟨keys boundary flagged ran, fewFlagged, ?_⟩
+          rw [currentEpochFlagged]
+          exact syncEnds boundary flagged ran (by rw [validatorsFlagged]; exact capped10) fewFlagged
+            (by
+              rw [validatorsFlagged]
+              exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ size10) syncRoom))
+      refine ⟨synced,
+        action_cases.mpr (by simp only [Edge, during, and_self, ↓reduceDIte]; exact ok), ?_⟩
+      unfold processSyncCommitteeUpdates at ok
+      simp only [bind, Except.bind, pure, Except.pure] at ok
+      repeat' (split at ok <;> try cases ok)
+      all_goals exact ⟨rfl, rfl⟩
+    · exact ⟨flagged, action_cases.mpr (by simp only [Edge, during, ↓reduceDIte]), rfl, rfl⟩
   have validatorsSynced : synced.validators = updated.validators := by
-    rw [← validatorsFlagged]
-    unfold processSyncCommitteeUpdates at syncedOk
-    simp only [bind, Except.bind, pure, Except.pure] at syncedOk
-    repeat' (split at syncedOk <;> try cases syncedOk)
-    all_goals rfl
+    rw [validatorsSyncedFlagged, validatorsFlagged]
   have syncedTrace : EpochTrace (action config checks) (readyStages ++ [.syncCommittees])
       state synced :=
-    append_iff.mpr ⟨flagged, readyTrace,
-      .cons (action_cases.mpr (by simp only [Edge, altair, ↓reduceDIte]; exact syncedOk)) .nil⟩
+    append_iff.mpr ⟨flagged, readyTrace, .cons syncedOk .nil⟩
   have currentEpochSynced : getCurrentEpoch synced = getCurrentEpoch state := by
-    simp only [getCurrentEpoch, (frame_processSyncCommitteeUpdates syncedOk).slot]
+    simp only [getCurrentEpoch, slotSynced]
     exact currentEpochFlagged
   -- From Fulu the lookahead of the proposers moves by one epoch.
   obtain ⟨moved, movedOk, slotMoved, validatorsMoved⟩ : ∃ moved,
@@ -665,15 +682,22 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
           exact capped10)
       exact ⟨windowed, action_cases.mpr (by simp only [Edge, gloas, ↓reduceDIte]; exact ok)⟩
     · exact ⟨moved, action_cases.mpr (by simp only [Edge, gloas, ↓reduceDIte])⟩
-  refine ⟨windowed, ?_⟩
-  have whole : epochStages = readyStages ++ [.syncCommittees, .proposerLookahead, .ptcWindow] :=
-    rfl
+  -- From PQ the expired preregistrations are dropped; before PQ the stage keeps the state.
+  obtain ⟨expired, expiredOk⟩ : ∃ expired,
+      action config checks .preregistrationExpiry windowed = .ok expired := by
+    by_cases pq : Fork.pq ≤ fork
+    · exact ⟨processPreregistrationExpiry windowed pq,
+        action_cases.mpr (by simp only [Edge, pq, ↓reduceDIte])⟩
+    · exact ⟨windowed, action_cases.mpr (by simp only [Edge, pq, ↓reduceDIte])⟩
+  refine ⟨expired, ?_⟩
+  have whole : epochStages = readyStages ++
+      [.syncCommittees, .proposerLookahead, .ptcWindow, .preregistrationExpiry] := rfl
   rw [processEpoch_eq_run, whole]
   obtain ⟨middle, ready, last⟩ := append_iff.mp movedTrace
   obtain _ | ⟨first, rest⟩ := last
   obtain _ | ⟨second, rest⟩ := rest
   cases rest
   exact run_ok_iff.mpr (append_iff.mpr ⟨middle, ready,
-    .cons first (.cons second (.cons windowedOk .nil))⟩)
+    .cons first (.cons second (.cons windowedOk (.cons expiredOk .nil)))⟩)
 
 end EthLib.Consensus

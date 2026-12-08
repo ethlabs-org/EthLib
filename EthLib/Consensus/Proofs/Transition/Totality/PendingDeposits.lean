@@ -556,7 +556,7 @@ theorem processPendingDeposits_total (config : Config) (checks : SignatureChecks
   · subst rest
     exact bounded
 
-/-- From Electra, the pending deposits and then the pending consolidations succeed under bounds.
+/-- From Electra until PQ, the pending deposits and then the pending consolidations succeed under bounds.
 
 The bounds are those of the pending deposits.
 
@@ -567,8 +567,8 @@ From Electra, the churn quotient of deposits must not be 0.
 Before Electra the step returns the state unchanged.
 
 The state after it keeps the bounds that the pending deposits keep. -/
-theorem processPendingBalances_total (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset fork)
+theorem processPendingBalances_total_of_beforePq (config : Config) (checks : SignatureChecks)
+    (state : BeaconState preset fork) (beforePq : fork < .pq)
     -- From Electra, the churn quotient of deposits must not be 0.
     (quotient : .pectra ≤ fork → (if .glamsterdam ≤ fork then config.CHURN_LIMIT_QUOTIENT_GLOAS
       else config.CHURN_LIMIT_QUOTIENT) ≠ 0)
@@ -616,7 +616,8 @@ theorem processPendingBalances_total (config : Config) (checks : SignatureChecks
     obtain ⟨validators, previous, current, scores, pending, churn, -⟩ :=
       processPendingConsolidations_fields afterOk
     have summedAfter := (processPendingConsolidations_kept afterOk).2
-    refine ⟨after, by simp only [depositedOk, afterOk, bind, Except.bind], ?_,
+    refine ⟨after, by simp only [processPendingDepositsAtFork_of_before _ _ _ _ beforePq,
+      depositedOk, afterOk, bind, Except.bind], ?_,
       (frame_processPendingConsolidations afterOk).balancesMatch matched', ?_, ?_, ?_, ?_, ?_⟩
     · unfold registryLoad at loaded' ⊢
       rw [validators, pending]

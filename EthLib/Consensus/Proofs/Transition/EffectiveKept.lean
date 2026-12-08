@@ -560,7 +560,7 @@ theorem effectiveKept_parentPayload {f : Fork} {s t : BeaconState preset f}
 theorem effectiveKept_depositRequest {f : Fork} {s t : BeaconState preset f}
     {electra : .pectra ≤ f} {request : DepositRequest}
     (ok : processDepositRequest s electra request = .ok t) : EffectiveKept s t := by
-  obtain ⟨-, -, -, _, _, rfl⟩ := processDepositRequest_ok ok
+  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields ok
   exact EffectiveKept.refl _
 
 theorem effectiveKept_requests {f : Fork} {s t : BeaconState preset f}
@@ -1999,7 +1999,7 @@ private theorem admissionFunded_requests {f : Fork} {s t : BeaconState preset f}
     processExecutionRequests_step_of (fun a b => Funded a → Funded b) (fun _ prior => prior)
       (fun one two prior => two (one prior))
       (fun ok prior => by
-        obtain ⟨_, validators, balances, -⟩ := processDepositRequest_ok ok
+        obtain ⟨validators, balances⟩ := processDepositRequest_registry_balances ok
         exact ⟨by simpa only [AdmissionFunded, effectiveAt, actualBalanceAt, validators, balances]
             using prior.1,
           by simpa only [validators] using prior.2⟩)

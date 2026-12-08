@@ -48,9 +48,9 @@ def _root_.EthLib.Consensus.Run.SlashingEvidence {g a : ForkedBeaconState preset
 Each check is for `key`, the key of the proposer at the state of the check, and accepted. -/
 structure HeaderCheck {g a : ForkedBeaconState preset} (run : Run config checks g a)
     (key : BLSPubkey) extends CheckSite run where
-  pre : List ProposerSlashing
-  post : List ProposerSlashing
-  slashing : ProposerSlashing
+  pre : List (ProposerSlashing fork)
+  post : List (ProposerSlashing fork)
+  slashing : ProposerSlashing fork
   checked : BeaconState preset fork
   next : BeaconState preset fork
   split : signed.message.body.proposerSlashings.data.toList = pre ++ slashing :: post
@@ -63,7 +63,7 @@ structure HeaderCheck {g a : ForkedBeaconState preset} (run : Run config checks 
   second : checkHeaderSignature config checks checked key slashing.signedHeader2 = .ok ()
 
 /-- Two different headers of one proposer at one slot, as a proposer slashing requires. -/
-def ProposerConflict (slashing : ProposerSlashing) : Prop :=
+def ProposerConflict {fork : Fork} (slashing : ProposerSlashing fork) : Prop :=
   slashing.signedHeader1.message.slot = slashing.signedHeader2.message.slot ∧
     slashing.signedHeader1.message.proposerIndex =
       slashing.signedHeader2.message.proposerIndex ∧
@@ -465,11 +465,11 @@ theorem _root_.EthLib.Consensus.Run.headerCheck_of_proposerSlashing
     {due : upgradeDue config ⟨fork, before⟩ = false}
     {applied : applySignedBlock config checks engine before signed true = .ok after}
     (member : run.Contains (.block engine signed due applied))
-    {slashing : ProposerSlashing}
+    {slashing : ProposerSlashing fork}
     (included : slashing ∈ signed.message.body.proposerSlashings.data.toList) {v : Validator}
     (found : before.validators.data[slashing.signedHeader1.message.proposerIndex.toNat]? =
       some v) :
-    ∃ c : HeaderCheck run v.pubkey, c.slashing = slashing ∧ ProposerConflict slashing := by
+    ∃ c : HeaderCheck run v.pubkey, HEq c.slashing slashing ∧ ProposerConflict c.slashing := by
   obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps applied
   have processed := blockRun.processedOk
   obtain ⟨input, _, _, _, started, proposers, -⟩ := processBlock_folds processed
@@ -491,6 +491,6 @@ theorem _root_.EthLib.Consensus.Run.headerCheck_of_proposerSlashing
   rw [key] at oneOk twoOk
   exact ⟨⟨⟨fork, before, _, engine, signed, due, applied, member, input, started⟩, pre, post,
     slashing, checked, next, split, earlier, processedP, ⟨current, foundCurrent, currentKey⟩,
-    oneOk, twoOk⟩, rfl, steps.sameSlot, steps.sameProposer, steps.distinct⟩
+    oneOk, twoOk⟩, HEq.rfl, steps.sameSlot, steps.sameProposer, steps.distinct⟩
 
 end EthLib.Consensus.DirectSafety
