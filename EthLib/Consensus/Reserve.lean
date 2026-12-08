@@ -124,6 +124,19 @@ def getReplaceableValidatorIndices (state : BeaconState preset fork) (pq : .pq �
     hasSeat state pq index &&
       (state.validators.data[index.toNat]?.map (·.exitEpoch == FAR_FUTURE_EPOCH)).getD false
 
+/-- The body of PQ `get_effective_balance_cap`, at spec [03c95d358], for a validator already read.
+
+The caller passes the validator at `index`.
+The effective balance update uses it so that the cap reads the same validator as the update.
+
+[03c95d358]: https://github.com/ethlabs-org/consensus-specs/blob/03c95d358cae1252f9adb5f071f339b095db0400/specs/_features/pq/beacon-chain.md#new-get_effective_balance_cap
+-/
+def effectiveBalanceCapOf (state : BeaconState preset fork) (pq : .pq ≤ fork)
+    (index : ValidatorIndex) (validator : Validator) : Gwei :=
+  if isActiveValidator validator (getCurrentEpoch state) && !hasSeat state pq index then
+    validator.effectiveBalance
+  else getMaxEffectiveBalance preset validator
+
 /-- PQ `get_effective_balance_cap`, at spec [03c95d358]: the largest effective balance of a
 validator, above which the sweep withdraws its balance.
 
@@ -137,8 +150,6 @@ An index outside the registry is an error.
 def getEffectiveBalanceCap (state : BeaconState preset fork) (pq : .pq ≤ fork)
     (index : ValidatorIndex) : Except AccessorError Gwei := do
   let some validator := state.validators.data[index.toNat]? | throw (.indexOutOfRange index)
-  if isActiveValidator validator (getCurrentEpoch state) && !hasSeat state pq index then
-    return validator.effectiveBalance
-  return getMaxEffectiveBalance preset validator
+  return effectiveBalanceCapOf state pq index validator
 
 end EthLib.Consensus
