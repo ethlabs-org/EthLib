@@ -645,25 +645,19 @@ theorem Lives.back (lives : Lives s t) (life : RegistryLifecycle s t)
 
 /-! ### From PQ: later validators, except at authorized reserve exits -/
 
-/-- One validator later inside the epoch `E`, or from PQ an authorized reserve exit there.
+/-- One validator later inside the epoch `E`, or from PQ the write shape of a reserve exit there.
 
 A later validator also keeps a set exit.
 
-The exception keeps the room after `E`, so the exit that it writes is set. -/
+The second disjunct states only the shape of the write, not that an authorized request made it. -/
 def LaterBut (fork : Fork) (E : Epoch) (old w : Validator) : Prop :=
   (Later old w ∧ (old.exitEpoch ≠ FAR_FUTURE_EPOCH → w.exitEpoch = old.exitEpoch)) ∨
-    (.pq ≤ fork ∧ ReserveExitWrote E old w ∧ E.toNat + 1 < FAR_FUTURE_EPOCH.toNat)
-
-/-- A later validator, or from PQ a reserve exit at the epoch. -/
-theorem LaterBut.reserveOr {E : Epoch} {old w : Validator} (later : LaterBut fork E old w) :
-    (Later old w ∧ (old.exitEpoch ≠ FAR_FUTURE_EPOCH → w.exitEpoch = old.exitEpoch)) ∨
-      (.pq ≤ fork ∧ ReserveExitWrote E old w) :=
-  later.imp id fun ⟨pq, wrote, _⟩ => ⟨pq, wrote⟩
+    (.pq ≤ fork ∧ ReserveExitWrote E old w)
 
 /-- A later validator keeps its activation epoch. -/
 theorem LaterBut.activation {E : Epoch} {old w : Validator} (later : LaterBut fork E old w) :
     w.activationEpoch = old.activationEpoch := by
-  rcases later with ⟨later, -⟩ | ⟨-, wrote, -⟩
+  rcases later with ⟨later, -⟩ | ⟨-, wrote⟩
   · exact later.activation
   · exact wrote.2.1.trans wrote.1.symm
 
@@ -702,17 +696,17 @@ private theorem LaterBut.trans {E : Epoch} {a b c : Validator} (one : LaterBut f
     (record : b.activationEpoch = FAR_FUTURE_EPOCH →
       RecordKept b c ∨ (.pq ≤ fork ∧ ReserveExitWrote E b c)) :
     LaterBut fork E a c := by
-  rcases one with ⟨first, firstExit⟩ | ⟨pq, wrote, room⟩ <;>
-    rcases two with ⟨second, secondExit⟩ | ⟨pq', wrote', room'⟩
+  rcases one with ⟨first, firstExit⟩ | ⟨pq, wrote⟩ <;>
+    rcases two with ⟨second, secondExit⟩ | ⟨pq', wrote'⟩
   · exact .inl ⟨first.trans second firstExit slashed, fun set => by
       rw [secondExit (by rw [firstExit set]; exact set), firstExit set]⟩
-  · exact .inr ⟨pq', wrote'.after first.activation, room'⟩
+  · exact .inr ⟨pq', wrote'.after first.activation⟩
   -- After a reserve exit the validator was never activated, so the frame keeps its record.
   · rcases record wrote.2.1 with kept | ⟨-, wrote'⟩
-    · exact .inr ⟨pq, wrote.then kept.activation kept.exit kept.withdrawable, room⟩
-    · exact .inr ⟨pq, wrote'.after (wrote.2.1.trans wrote.1.symm), room⟩
+    · exact .inr ⟨pq, wrote.then kept.activation kept.exit kept.withdrawable⟩
+    · exact .inr ⟨pq, wrote'.after (wrote.2.1.trans wrote.1.symm)⟩
   -- Of two reserve exits, the later write is the result.
-  · exact .inr ⟨pq', wrote'.after (wrote.2.1.trans wrote.1.symm), room'⟩
+  · exact .inr ⟨pq', wrote'.after (wrote.2.1.trans wrote.1.symm)⟩
 
 /-- Two registries later inside the epoch `E`.
 
@@ -922,13 +916,9 @@ private theorem livesBut_initiateReserveExit {forkEpoch : Epoch} {index : Valida
       ⟨rfl, by rw [top, exitFar], by rw [top, ← pending.2, exitFar], rfl⟩
     exact ⟨livesBut_setValidator found set (.inl ⟨⟨rfl, fun set => absurd exitFar set⟩,
       fun set => absurd exitFar set⟩), unactivated_setValidator found set fun _ => .inl kept⟩
-  · have room : (getCurrentEpoch s).toNat + 1 < FAR_FUTURE_EPOCH.toNat := by
-      have bound := next.toNat_lt
-      have ne : next.toNat ≠ FAR_FUTURE_EPOCH.toNat := fun same => top (UInt64.toNat_inj.mp same)
-      omega
-    have wrote : ReserveExitWrote (getCurrentEpoch s) v
+  · have wrote : ReserveExitWrote (getCurrentEpoch s) v
         { v with exitEpoch := next, withdrawableEpoch := next } := ⟨far, far, sum, sum⟩
-    exact ⟨livesBut_setValidator found set (.inr ⟨pq, wrote, room⟩),
+    exact ⟨livesBut_setValidator found set (.inr ⟨pq, wrote⟩),
       unactivated_setValidator found set fun _ => .inr ⟨pq, wrote⟩⟩
 
 /-! ### The parent payload -/
