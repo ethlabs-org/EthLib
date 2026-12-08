@@ -591,16 +591,16 @@ theorem stepKeeps_processBlockExecution {body : BeaconBlockBody preset fork}
     StepKeeps state after :=
   (blockKeeps_processBlockExecution computed).1
 
-private theorem blockKeeps_processSyncAggregate {altair : .altair ≤ fork}
+private theorem blockKeeps_processSyncAggregate {during : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
-    (computed : processSyncAggregate config checks state altair aggregate = .ok after) :
+    (computed : processSyncAggregate config checks state during aggregate = .ok after) :
     BlockKeeps state after := by
   obtain ⟨_, rfl⟩ := processSyncAggregate_eq computed
   exact BlockKeeps.of_validators
 
-theorem stepKeeps_processSyncAggregate {altair : .altair ≤ fork}
+theorem stepKeeps_processSyncAggregate {during : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
-    (computed : processSyncAggregate config checks state altair aggregate = .ok after) :
+    (computed : processSyncAggregate config checks state during aggregate = .ok after) :
     StepKeeps state after :=
   (blockKeeps_processSyncAggregate computed).1
 
@@ -733,7 +733,7 @@ private theorem blockKeeps_processBlock {block : BeaconBlock preset fork}
     (fun _ ok => blockKeeps_processParentExecutionPayload ok)
     (fun ok => blockKeeps_processBlockHeader ok) (fun _ ok => blockKeeps_processBlockExecution ok)
     (fun ok => blockKeeps_processRandao ok) (fun _ ok => blockKeeps_processEth1Data ok)
-  -- From Altair the sync aggregate comes last.
+  -- From Altair and before PQ the sync aggregate comes last.
   have tail : BlockKeeps last after := by
     split at synced
     · exact blockKeeps_processSyncAggregate synced
@@ -794,7 +794,7 @@ private theorem blockKeeps_updateRegistryEntryElectra {activationEpoch : Epoch} 
       simpa [getValidator_eq_getValidatorAt, indexEq] using found
     obtain rfl := Except.ok.inj (read.symm.trans same)
     simp only [Bool.and_eq_true] at active
-    exact activationLe_of_active active.1
+    exact activationLe_of_active (isActiveValidator_of_atFork active.1)
   split at computed
   · rename_i eligible
     simp only [isEligibleForActivation, Bool.and_eq_true, beq_iff_eq] at eligible
