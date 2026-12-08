@@ -108,6 +108,7 @@ theorem parentRequestsRoot_of_not_before {parentBid : ExecutionPayloadBid preset
 
 The checks of the counts of the requests come before, and are left out here. -/
 theorem applyParentExecutionPayload_ok {requests : ExecutionRequests preset fork}
+    (early : fork < .pq)
     (computed : applyParentExecutionPayload config checks state gloas requests = .ok after) :
     ∃ settled deposited withdrawn consolidated builderDeposited exited validatorRegistrations
       builderRegistrations bits,
@@ -141,7 +142,8 @@ theorem applyParentExecutionPayload_ok {requests : ExecutionRequests preset fork
         executionPayloadAvailability := fun _ => ⟨bits⟩
         latestBlockHash := fun _ => (state.latestExecutionPayloadBid gloas).blockHash } := by
   simp only [bind_ok_iff, applyParentExecutionPayload, processParentRequests, pure, Except.pure,
-    Except.ok.injEq, ← Array.foldlM_toList] at computed
+    Except.ok.injEq, ← Array.foldlM_toList, show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt early,
+    ↓reduceDIte] at computed
   obtain ⟨_, -, _, -, _, -, _, -, _, -, settled, settledOk, _, ⟨deposited, depositsOk,
     withdrawn, withdrawalsOk, consolidated, consolidationsOk, builderDeposited, buildersOk,
     exited, exitsOk, registered⟩, bits, written, rfl⟩ := computed
@@ -150,6 +152,46 @@ theorem applyParentExecutionPayload_ok {requests : ExecutionRequests preset fork
   exact ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited,
     validatorRegistrations, builderRegistrations, bits, settledOk, depositsOk, withdrawalsOk,
     consolidationsOk, buildersOk, exitsOk, registered, liftAccessor_ok.mp written, rfl⟩
+
+/-- From PQ, a full parent settles its builder's payment and runs its requests in order.
+
+After the builder exits come the preregistrations, then the voluntary exits. -/
+theorem applyParentExecutionPayload_ok_of_pq {requests : ExecutionRequests preset fork}
+    (pq : .pq ≤ fork)
+    (computed : applyParentExecutionPayload config checks state gloas requests = .ok after) :
+    ∃ settled deposited withdrawn consolidated builderDeposited exited preregistered requested
+      bits,
+      settleParentPayment state gloas = .ok settled ∧
+      requests.deposits.data.toList.foldlM
+        (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited ∧
+      requests.withdrawals.data.toList.foldlM
+        (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
+        .ok withdrawn ∧
+      requests.consolidations.data.toList.foldlM
+        (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
+        .ok consolidated ∧
+      (requests.builderDeposits gloas).data.toList.foldlM
+        (processBuilderDepositRequest config checks · gloas ·) consolidated =
+        .ok builderDeposited ∧
+      (requests.builderExits gloas).data.toList.foldlM
+        (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited ∧
+      (requests.validatorPreregistrations pq).data.toList.foldlM
+        (processValidatorPreregistrationRequest · pq ·) exited = .ok preregistered ∧
+      (requests.voluntaryExits pq).data.toList.foldlM
+        (processVoluntaryExitRequest config · pq ·) preregistered = .ok requested ∧
+      writeCircular (requested.executionPayloadAvailability gloas).bits
+        state.latestBlockHeader.slot true = .ok bits ∧
+      after = { requested with
+        executionPayloadAvailability := fun _ => ⟨bits⟩
+        latestBlockHash := fun _ => (state.latestExecutionPayloadBid gloas).blockHash } := by
+  simp only [bind_ok_iff, applyParentExecutionPayload, processParentRequests, pure, Except.pure,
+    Except.ok.injEq, ← Array.foldlM_toList, pq, ↓reduceDIte] at computed
+  obtain ⟨_, -, _, -, _, -, _, -, _, -, settled, settledOk, _, ⟨deposited, depositsOk,
+    withdrawn, withdrawalsOk, consolidated, consolidationsOk, builderDeposited, buildersOk,
+    exited, exitsOk, preregistered, preregisteredOk, requestedOk⟩, bits, written, rfl⟩ := computed
+  exact ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, preregistered,
+    _, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk,
+    preregisteredOk, requestedOk, liftAccessor_ok.mp written, rfl⟩
 
 /-- A parent payload step that succeeds finds the parent empty or full.
 
@@ -164,7 +206,7 @@ theorem processParentExecutionPayload_ok {body : BeaconBlockBody preset fork}
         (state.latestExecutionPayloadBid gloas).blockHash ∧
       (body.parentExecutionRequests gloas).isEmpty gloas = true ∧ after = state) ∨
     ((body.signedExecutionPayloadBid gloas).message.parentBlockHash =
-        (state.latestExecutionPayloadBid gloas).blockHash ∧
+        (state.latestExecutionPayloadBid gloas).blockHash ∧ fork < .pq ∧
       ∃ settled deposited withdrawn consolidated builderDeposited exited validatorRegistrations
         builderRegistrations bits,
         settleParentPayment state gloas = .ok settled ∧
@@ -195,7 +237,12 @@ theorem processParentExecutionPayload_ok {body : BeaconBlockBody preset fork}
           validatorPqRegistrations := validatorRegistrations
           builderPqRegistrations := builderRegistrations
           executionPayloadAvailability := fun _ => ⟨bits⟩
-          latestBlockHash := fun _ => (state.latestExecutionPayloadBid gloas).blockHash }) := by
+          latestBlockHash := fun _ => (state.latestExecutionPayloadBid gloas).blockHash }) ∨
+    -- From PQ a full parent runs the preregistrations and the voluntary exits instead.
+    ((body.signedExecutionPayloadBid gloas).message.parentBlockHash =
+        (state.latestExecutionPayloadBid gloas).blockHash ∧ .pq ≤ fork ∧
+      applyParentExecutionPayload config checks state gloas (body.parentExecutionRequests gloas) =
+        .ok after) := by
   unfold processParentExecutionPayload at computed
   dsimp only at computed
   split at computed
@@ -206,15 +253,22 @@ theorem processParentExecutionPayload_ok {body : BeaconBlockBody preset fork}
   rename_i full
   simp only [bind_ok_iff, ensure_ok_iff] at computed
   obtain ⟨_, -, -, -, applied⟩ := computed
-  exact .inr ⟨Decidable.of_not_not full, applyParentExecutionPayload_ok applied⟩
+  by_cases pq : .pq ≤ fork
+  · exact .inr (.inr ⟨Decidable.of_not_not full, pq, applied⟩)
+  · exact .inr (.inl ⟨Decidable.of_not_not full, Nat.lt_of_not_le pq,
+      applyParentExecutionPayload_ok (Nat.lt_of_not_le pq) applied⟩)
 
 /-- A full parent makes the hash of its bid the latest block hash. -/
 theorem applyParentExecutionPayload_latestBlockHash {requests : ExecutionRequests preset fork}
     (computed : applyParentExecutionPayload config checks state gloas requests = .ok after) :
     after.latestBlockHash gloas = (state.latestExecutionPayloadBid gloas).blockHash := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ :=
-    applyParentExecutionPayload_ok computed
-  rfl
+  by_cases pq : .pq ≤ fork
+  · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ :=
+      applyParentExecutionPayload_ok_of_pq pq computed
+    rfl
+  · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ :=
+      applyParentExecutionPayload_ok (Nat.lt_of_not_le pq) computed
+    rfl
 
 /-- A full parent marks its slot as having a payload.
 
@@ -223,9 +277,13 @@ theorem applyParentExecutionPayload_available {requests : ExecutionRequests pres
     (computed : applyParentExecutionPayload config checks state gloas requests = .ok after) :
     (after.executionPayloadAvailability gloas).bits[
       (state.latestBlockHeader.slot % preset.SLOTS_PER_HISTORICAL_ROOT).toNat]? = some true := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, written, rfl⟩ :=
-    applyParentExecutionPayload_ok computed
-  exact getElem?_writeCircular written
+  by_cases pq : .pq ≤ fork
+  · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, written, rfl⟩ :=
+      applyParentExecutionPayload_ok_of_pq pq computed
+    exact getElem?_writeCircular written
+  · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, written, rfl⟩ :=
+      applyParentExecutionPayload_ok (Nat.lt_of_not_le pq) computed
+    exact getElem?_writeCircular written
 
 /-- The payment of the parent's builder changes only the queues of builder payments and withdrawals.
 -/
