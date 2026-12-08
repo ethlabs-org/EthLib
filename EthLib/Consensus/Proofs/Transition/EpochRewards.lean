@@ -555,7 +555,8 @@ theorem getFlagIndexDeltas_reward {altair : .altair ≤ fork}
   have inside : index.toNat < state.validators.data.size := (Array.getElem?_eq_some_iff.mp read).1
   have sorted := getEligibleValidatorIndices_sorted listed
   obtain ⟨first, last, rfl⟩ :=
-    List.append_of_mem (mem_getEligibleValidatorIndices_of_active listed read isActive)
+    List.append_of_mem (mem_getEligibleValidatorIndices_of_active listed read
+      (isActiveValidator_of_atFork isActive))
   rw [List.pairwise_append, List.pairwise_cons] at sorted
   have notFirst : index ∉ first :=
     fun mem => UInt64.lt_irrefl _ (sorted.2.2 index mem index List.mem_cons_self)

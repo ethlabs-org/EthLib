@@ -98,6 +98,13 @@ def isActiveValidator (validator : Validator) (epoch : Epoch) : Bool :=
   -- `activation ≤ e < exit`, for the epoch `e`.
   validator.activationEpoch ≤ epoch && epoch < validator.exitEpoch
 
+/-- At PQ a validator can leave the active set through replacement as well as exit. -/
+def isActiveValidatorAtFork (fork : Base.Fork) (v : Validator) (epoch : Epoch) : Bool :=
+  if .pq ≤ fork then
+    !(v.activationEpoch < v.activationEligibilityEpoch && v.activationEligibilityEpoch ≤ epoch) &&
+      isActiveValidator v epoch
+  else isActiveValidator v epoch
+
 variable {preset : Preset} {fork : Base.Fork}
 
 /-- The epoch of the slot of a state. -/
@@ -118,7 +125,7 @@ def getActiveValidatorIndices (state : BeaconState preset fork) (epoch : Epoch) 
     List ValidatorIndex :=
   -- The positions in the registry of the validators active in the epoch.
   state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
-    if isActiveValidator validator epoch then some index.toUInt64 else none
+    if isActiveValidatorAtFork fork validator epoch then some index.toUInt64 else none
 
 /-- An error of a 64-bit operation, as an error of an accessor. -/
 def liftArith {α : Type} (result : Except ArithError α) : Except AccessorError α :=
@@ -130,7 +137,7 @@ An inactive position is not converted, so it needs no bound. -/
 def getActiveValidatorIndicesChecked (state : BeaconState preset fork) (epoch : Epoch) :
     Except AccessorError (List ValidatorIndex) :=
   liftArith ((state.validators.data.toList.zipIdx.filterMap fun (validator, position) =>
-    if isActiveValidator validator epoch then some position else none).mapM ofNatChecked)
+    if isActiveValidatorAtFork fork validator epoch then some position else none).mapM ofNatChecked)
 
 /-- The marks of the validators at some indices: one flag per validator of the registry.
 
