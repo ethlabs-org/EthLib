@@ -2842,10 +2842,11 @@ private theorem ExitFarFrom.of_epoch {n : ℕ} {f : Fork} {s t : BeaconState pre
     exact atReset.of_deposits edge
   have atConsolidated : ExitFarFrom n consolidated :=
     atDeposited.of_data (congrArg (·.data)
-      ((EpochStage.action_cases.mp consolidatedOk).validators_eq ⟨nofun, nofun, nofun⟩))
+      ((EpochStage.action_cases.mp consolidatedOk).validators_eq
+        ⟨nofun, nofun, nofun, fun _ => nofun⟩))
   have atSettled : ExitFarFrom n settled :=
     atConsolidated.of_data (congrArg (·.data) ((EpochTrace.records (by decide) between).1.trans
-      ((EpochStage.action_cases.mp paidOk).validators_eq ⟨nofun, nofun, nofun⟩)))
+      ((EpochStage.action_cases.mp paidOk).validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩)))
   have atUpdated : ExitFarFrom n updated :=
     atSettled.of_updates (EpochStage.action_cases.mp updatedOk)
   -- The stages after the update keep the validators.
