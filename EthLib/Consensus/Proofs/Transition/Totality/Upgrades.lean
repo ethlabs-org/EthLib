@@ -71,7 +71,7 @@ theorem upgradeToFulu_ok {pre : BeaconState preset .pectra}
     (fun offset le => by
       rw [epoch]
       exact ProposersDrawable.of_eq (state := pre) rfl rfl (by decide) (by decide) (by decide)
-        (drawable offset le))
+        (fun late _ => absurd late (by decide)) (drawable offset le))
   refine ⟨{ carryFields config .fusaka pre (by decide) (by decide) with
     proposerLookahead := fun _ => proposers }, ?_⟩
   simp only [upgradeToFulu, liftAccessor, drawn, Except.mapError, bind, Except.bind, pure,

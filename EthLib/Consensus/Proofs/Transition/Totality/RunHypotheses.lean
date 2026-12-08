@@ -76,6 +76,10 @@ structure EpochDraws (config : Config) (checks : SignatureChecks)
           (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1) ∧
           -- From Gloas, that validator must also be unslashed.
           (.glamsterdam ≤ fork → validator.slashed = false) ∧
+          -- From PQ, a registration must name its position.
+          (∀ pq : .pq ≤ fork,
+            ∃ r ∈ (synced.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data,
+              synced.validators.data[r.validatorIndex.toNat]? = some validator) ∧
           validator.effectiveBalance.toNat = drawCap preset fork
   /-- From Gloas, in each slot of that epoch, a member of the beacon committees is at the cap. -/
   ptc : .glamsterdam ≤ fork → ∀ moved,
@@ -331,7 +335,7 @@ theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
         -- Before PQ, activity at the fork is plain activity.
         exact ⟨validator, member,
           (by rw [isActiveValidatorAtFork_before_pq (by decide)]; exact active),
-          fun gloas => absurd gloas (by decide), atCap⟩)
+          fun gloas => absurd gloas (by decide), fun pq => absurd pq (by decide), atCap⟩)
       few
   | fusaka =>
     exact fun offset le capped few room =>

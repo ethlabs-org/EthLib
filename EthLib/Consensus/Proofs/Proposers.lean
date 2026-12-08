@@ -223,6 +223,58 @@ theorem pqProposerCandidates_spec (pq : .pq ≤ fork) {epoch : Epoch}
   · simp at none
   · exact ⟨r, Array.mem_toList_iff.mp inside, named⟩
 
+/-- From PQ, the candidates to propose are read when every position fits in 64 bits.
+
+They are at most the validators of the registry. -/
+theorem pqProposerCandidates_ok (pq : .pq ≤ fork) (epoch : Epoch)
+    (fits : state.validators.data.size ≤ 2 ^ 64) :
+    ∃ candidates, pqProposerCandidates state pq epoch = .ok candidates ∧
+      candidates.size ≤ state.validators.data.size := by
+  unfold pqProposerCandidates
+  simp only [bind, Except.bind, liftArith, Except.mapError, pure, Except.pure]
+  rw [(mapM_ofNatChecked_eq_ok_iff (entries := List.filterMap _ _)
+    (values := List.map Nat.toUInt64 _)).mpr ⟨?_, rfl⟩]
+  · refine ⟨_, rfl, ?_⟩
+    simp only [List.size_toArray, List.length_map]
+    exact Nat.le_trans (List.length_filterMap_le _ _) (by simp)
+  -- Each entry is a position of the registry.
+  intro n member
+  obtain ⟨⟨validator, position⟩, listed, named⟩ := List.mem_filterMap.mp member
+  have read := List.mem_zipIdx_iff_getElem?.mp listed
+  have bound : position < state.validators.data.size := by
+    simp only [Array.getElem?_toList] at read
+    exact (Array.getElem?_eq_some_iff.mp read).1
+  dsimp only at named
+  split at named
+  · cases named
+    exact Nat.lt_of_lt_of_le bound fits
+  · cases named
+
+/-- From PQ, a position of an unslashed validator that is active in the epoch and named by a
+PQ registration is a candidate to propose. -/
+theorem mem_pqProposerCandidates (pq : .pq ≤ fork) {epoch : Epoch}
+    {candidates : Array ValidatorIndex}
+    (computed : pqProposerCandidates state pq epoch = .ok candidates)
+    {position : Nat} {validator : Validator}
+    (found : state.validators.data[position]? = some validator)
+    (active : isActiveValidator validator epoch = true) (unslashed : validator.slashed = false)
+    (registered : ∃ r ∈ (state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data,
+      r.validatorIndex.toNat = position) :
+    position.toUInt64 ∈ candidates := by
+  simp only [pqProposerCandidates, bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure,
+    Except.ok.injEq] at computed
+  obtain ⟨values, converted, rfl⟩ := computed
+  obtain ⟨-, rfl⟩ := mapM_ofNatChecked_eq_ok_iff.mp converted
+  refine List.mem_toArray.mpr (List.mem_map.mpr ⟨position, ?_, rfl⟩)
+  obtain ⟨r, member, named⟩ := registered
+  have contained := (contains_foldl_insert (fun r : ValidatorPQRegistration =>
+      r.validatorIndex.toNat) _ {} position).mpr
+    (.inr ⟨r, Array.mem_toList_iff.mpr member, named⟩)
+  rw [Array.foldl_toList] at contained
+  refine List.mem_filterMap.mpr ⟨(validator, position), ?_, ?_⟩
+  · exact List.mem_zipIdx_iff_getElem?.mpr (by simpa using found)
+  · simp [active, unslashed, contained]
+
 /-- From Gloas, each proposer of an epoch is not slashed, and before PQ it is among the active
 indices of the epoch.
 
