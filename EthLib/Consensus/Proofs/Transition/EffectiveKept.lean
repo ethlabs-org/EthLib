@@ -1355,6 +1355,38 @@ theorem Run.effectiveKept_of_same_epoch {x y : ForkedBeaconState preset}
       exact prior)
     _tail _same
 
+/-- Within one epoch, every state keeps the active indices of that epoch, at every fork.
+
+Only blocks change the registry within an epoch, and a block keeps membership in the active
+indices up to its fixed epoch. -/
+theorem Run.forkActiveKept_of_same_epoch {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y)
+    (same : getCurrentEpoch y.state = getCurrentEpoch x.state) :
+    ForkActiveKept (getCurrentEpoch x.state) x.state y.state := by
+  refine Run.induction_of_same_epoch (fun z _ => getCurrentEpoch z.state = getCurrentEpoch x.state →
+      ForkActiveKept (getCurrentEpoch x.state) x.state z.state)
+    (fun _ => ForkActiveKept.refl _ _) ?_ ?_ tail same same
+  · intro _ s t _ _ _ ok _ prior epoch
+    obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
+    have slot := (frame_processBlock run.processedOk).slot
+    have before : getCurrentEpoch s = getCurrentEpoch x.state := by
+      rw [← epoch]; simp only [getCurrentEpoch, slot]
+    exact (prior before).trans ((forkActiveKept_processBlock run.processedOk).mono
+      (before ▸ getCurrentEpoch_le_activityFixedEpoch s))
+  · intro _ _ _ _ _ _ lastEq cachedOk kept prior epoch
+    subst lastEq
+    obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
+    exact prior (kept.symm.trans epoch)
+
+/-- Within one epoch, every state reads the same total active balance, errors included, at every
+fork. -/
+theorem Run.totalActive_of_same_epoch {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y)
+    (same : getCurrentEpoch y.state = getCurrentEpoch x.state) :
+    getTotalActiveBalance y.state = getTotalActiveBalance x.state :=
+  DirectSafety.total_active_congr_atFork (tail.forkActiveKept_of_same_epoch same) same
+    (tail.effectiveKept_of_same_epoch same)
+
 /-- Within one epoch, an existing index cannot gain effective balance. -/
 theorem Run.effectiveAt_le_of_same_epoch {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
