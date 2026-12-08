@@ -3338,15 +3338,18 @@ private theorem intervalLoss_execution_balance {fork : Fork} {s t : BeaconState 
     refine .inl ⟨.inl (Nat.lt_of_not_le capella), fun i => ?_⟩
     rw [written, same]
 
-/-- At every fork, only reward, sync, slashing, deposit and consolidation events have credit. -/
+/-- At every fork, only reward, sync, slashing, deposit and consolidation events have credit.
+
+From PQ the reserve rewards also have credit. -/
 theorem _root_.EthLib.Consensus.Step.balanceEvents_credit_sources_any_fork
     {x y : ForkedBeaconState preset} (step : Step config checks x y) (holds : Invariant x.state)
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
     ∀ e ∈ events, x.fork ≤ e.before.fork ∧
       (0 < e.creditLimit → e.source = .rewards ∨ e.source = .sync ∨
-        e.source = .slashings ∨ e.source = .deposits ∨ e.source = .consolidations) := by
+        e.source = .slashings ∨ e.source = .deposits ∨ e.source = .consolidations ∨
+        (.pq ≤ y.fork ∧ e.source = .reserve)) := by
   intro e member
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, kind, _, _, _, fork, _⟩ :=
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, forkLe, kind, _, _, _, fork, _⟩ :=
     (intervalLoss_step_sites step holds replayed).1 e member
   refine ⟨fork, ?_⟩
   intro positive
@@ -3354,30 +3357,48 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_credit_sources_any_fork
       e.source = .inactivity ∨ e.source = .crossing) → e.creditLimit = 0 := by
     rcases kind with crossing | block | epoch
     · exact fun _ => crossing.2.2.2
-    · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, zero⟩ := block
+    · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, zero, _⟩ := block
       exact zero
-    · exact epoch.2.2.2.2
+    · exact epoch.2.2.2.2.1
+  -- A reserve event runs from PQ, in an epoch.
+  have reserve : e.source = .reserve → .pq ≤ y.fork := by
+    intro source
+    rcases kind with crossing | block | epoch
+    · rw [crossing.1] at source; cases source
+    · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, notReserve⟩ := block
+      exact absurd source notReserve
+    · exact Nat.le_trans (epoch.2.2.2.2.2 source) forkLe
   cases source : e.source <;> simp_all
 
 /-- Before Heze, only reward, sync, slashing, deposit and consolidation events have credit. -/
 theorem _root_.EthLib.Consensus.Step.balanceEvents_credit_sources_of_lt_hegota
     {x y : ForkedBeaconState preset} (step : Step config checks x y)
-    (_early : y.fork < .hegota) (holds : Invariant x.state)
+    (early : y.fork < .hegota) (holds : Invariant x.state)
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
     ∀ e ∈ events, x.fork ≤ e.before.fork ∧
       (0 < e.creditLimit → e.source = .rewards ∨ e.source = .sync ∨
-        e.source = .slashings ∨ e.source = .deposits ∨ e.source = .consolidations) :=
-  step.balanceEvents_credit_sources_any_fork holds replayed
+        e.source = .slashings ∨ e.source = .deposits ∨ e.source = .consolidations) := by
+  intro e member
+  obtain ⟨fork, credit⟩ := step.balanceEvents_credit_sources_any_fork holds replayed e member
+  refine ⟨fork, fun positive => ?_⟩
+  rcases credit positive with h | h | h | h | h | ⟨pq, _⟩
+  any_goals simp only [h, true_or, or_true]
+  exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))
 
 /-- Before Gloas, only reward, sync, slashing, deposit and consolidation events have credit. -/
 theorem _root_.EthLib.Consensus.Step.balanceEvents_credit_sources
     {x y : ForkedBeaconState preset} (step : Step config checks x y)
-    (_early : y.fork < .glamsterdam) (holds : Invariant x.state)
+    (early : y.fork < .glamsterdam) (holds : Invariant x.state)
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
     ∀ e ∈ events, x.fork ≤ e.before.fork ∧
       (0 < e.creditLimit → e.source = .rewards ∨ e.source = .sync ∨
-        e.source = .slashings ∨ e.source = .deposits ∨ e.source = .consolidations) :=
-  step.balanceEvents_credit_sources_any_fork holds replayed
+        e.source = .slashings ∨ e.source = .deposits ∨ e.source = .consolidations) := by
+  intro e member
+  obtain ⟨fork, credit⟩ := step.balanceEvents_credit_sources_any_fork holds replayed e member
+  refine ⟨fork, fun positive => ?_⟩
+  rcases credit positive with h | h | h | h | h | ⟨pq, _⟩
+  any_goals simp only [h, true_or, or_true]
+  exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))
 
 /-- At every fork, the withdrawals event of a block starts after the header.
 
