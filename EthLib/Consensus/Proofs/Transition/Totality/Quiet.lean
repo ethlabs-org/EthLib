@@ -203,9 +203,11 @@ private theorem upgradeToPq_participation {config : Config} {pre : BeaconState p
   dsimp only at ok
   split at ok
   · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
-    obtain ⟨_, -, _, -, rfl⟩ := ok
+    obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
     exact ⟨rfl, rfl⟩
-  · simp [liftSsz, Except.mapError, bind, Except.bind] at ok
+  · revert ok
+    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
+      simp [liftSsz, Except.mapError, bind, Except.bind]
 
 /-- Each upgrade keeps the absence of signers, and of signers in the current epoch. -/
 private theorem upgradeNext_quiet {pre : ForkedBeaconState preset}
