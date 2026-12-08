@@ -1132,6 +1132,44 @@ theorem departures_le_budget {g x y : ForkedBeaconState preset}
 
 /-! ## The ceiling of the funding -/
 
+/-- `funding_run_bound`, where each step's bound may also use that the step ends by the fork of `y`.
+-/
+private theorem funding_run_bound_by_fork (potential : ForkedBeaconState preset → Nat)
+    (spent gained : BalanceEvent preset → Nat) {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
+    (high : Nat) (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    (events : List (BalanceEvent preset)) (replayed : tail.balanceEvents high = .ok events)
+    (stepBound : ∀ {a b : ForkedBeaconState preset}, Run config checks x a →
+      ∀ (step : Step config checks a b), b.fork ≤ y.fork → (gloas = false → b.fork < .glamsterdam) →
+      ∀ added, step.balanceEvents = .ok added →
+      potential b + (added.map spent).sum ≤ potential a +
+        ((getCurrentEpoch b.state).toNat - (getCurrentEpoch a.state).toNat) *
+          depositCapFor config gloas + (added.map gained).sum) :
+    potential y + (events.map spent).sum ≤ potential x +
+      ((getCurrentEpoch y.state).toNat - (getCurrentEpoch x.state).toNat) *
+        depositCapFor config gloas + (events.map gained).sum := by
+  induction tail generalizing events with
+  | nil => cases replayed; simp
+  | @snoc middle last pre step ih =>
+    have beforeFork : middle.fork ≤ last.fork := step.chainStep.fork_le
+    have beforeEpoch := UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le
+    have within := beforeEpoch.trans endEpoch
+    simp only [Run.balanceEvents, bind_ok_iff] at replayed
+    obtain ⟨prior, priorOk, rest⟩ := replayed
+    simp only [within, ↓reduceIte, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+    obtain ⟨added, addedOk, rfl⟩ := rest
+    -- The steps of the prefix end by the fork of `middle`, so by that of `last`.
+    have previous := ih (fun off => Nat.lt_of_le_of_lt beforeFork (flag off)) within prior
+      priorOk (fun before inner fork => stepBound before inner (Nat.le_trans fork beforeFork))
+    have latest := stepBound pre step (Nat.le_refl _) flag added addedOk
+    have start : (getCurrentEpoch x.state).toNat ≤ (getCurrentEpoch middle.state).toNat :=
+      UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
+    have count : (getCurrentEpoch last.state).toNat - (getCurrentEpoch x.state).toNat =
+        ((getCurrentEpoch middle.state).toNat - (getCurrentEpoch x.state).toNat) +
+        ((getCurrentEpoch last.state).toNat - (getCurrentEpoch middle.state).toNat) := by omega
+    rw [count, Nat.add_mul, List.map_append, List.sum_append, List.map_append, List.sum_append]
+    omega
+
 /-- The funding at a state `y` of a branch from `v` is at most its start bound plus the churn.
 
 The funding is the funded stake plus the deposit carry, and `start` bounds it at `v`.
@@ -1146,13 +1184,12 @@ theorem funding_le_ceiling {g v y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
     (delay : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    -- From PQ the upgrade delays fit; a run before Gloas needs this only with `gloas`.
-    (delays : gloas = true → config.UpgradeDelayFits)
-    -- From PQ each epoch boundary of the run reads its signers within the active stake.
-    --
-    -- A run before Gloas reaches no PQ state, so it needs this only with `gloas`.
-    (signers : gloas = true → ∀ {a : ForkedBeaconState preset}, Run config checks v a →
-      .pq ≤ a.fork →
+    -- When `y` is from PQ, the upgrade delays fit.
+    (delays : .pq ≤ y.fork → config.UpgradeDelayFits)
+    -- When `y` is from PQ, each epoch boundary from PQ on a run from `v` that ends by the fork of
+    -- `y` reads its signers within the active stake.
+    (signers : .pq ≤ y.fork → ∀ {a : ForkedBeaconState preset}, Run config checks v a →
+      a.fork ≤ y.fork → .pq ≤ a.fork →
       (a.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot a.state = .ok cached → SignersWithinActive cached)
     (high : Nat) (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
@@ -1161,19 +1198,14 @@ theorem funding_le_ceiling {g v y : ForkedBeaconState preset}
     fundedStake y + fundingCarry y ≤
       start + ((getCurrentEpoch y.state).toNat - (getCurrentEpoch v.state).toNat) *
         depositCapFor config gloas + (events.map fundingCredit).sum := by
-  have bound := funding_run_bound (fun s => fundedStake s + fundingCarry s) (fun _ => 0)
-    fundingCredit tail gloas flag high endEpoch events replayed (fun pre step flag added ok => by
+  have bound := funding_run_bound_by_fork (fun s => fundedStake s + fundingCarry s) (fun _ => 0)
+    fundingCredit tail gloas flag high endEpoch events replayed
+    (fun pre step bFork flag added ok => by
+      -- The step starts by the fork of `y`, so a PQ start makes `y` a PQ state.
+      have aFork := Nat.le_trans step.chainStep.fork_le bFork
       simpa using funding_step_of_run (shared.append pre) genesis step gloas flag delay
-        (fun pq => by
-          cases gloas with
-          | false => exact absurd pq (Nat.not_le_of_lt (Nat.lt_of_le_of_lt
-              step.chainStep.fork_le (Nat.lt_trans (flag rfl) (by decide))))
-          | true => exact delays rfl)
-        (fun pq => by
-          cases gloas with
-          | false => exact absurd pq (Nat.not_le_of_lt (Nat.lt_of_le_of_lt
-              step.chainStep.fork_le (Nat.lt_trans (flag rfl) (by decide))))
-          | true => exact signers rfl pre pq) added ok)
+        (fun pq => delays (Nat.le_trans pq aFork))
+        (fun pq => signers (Nat.le_trans pq aFork) pre aFork pq) added ok)
   rw [show ∀ l : List (BalanceEvent preset), (l.map fun _ => 0).sum = 0 by simp,
     Nat.add_zero] at bound
   omega
