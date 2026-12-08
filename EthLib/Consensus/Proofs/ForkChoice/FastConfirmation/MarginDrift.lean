@@ -585,14 +585,19 @@ theorem runFallWithin_of_balanceFall {source : BeaconState preset fork} {fall : 
     rw [← Finset.sum_add_distrib]
     exact Finset.sum_le_sum pointwise
   -- The scheduled exits count each exiting validator once.
-  have exits : stake exit p ≤ exitReserveWithin source 4 := by
-    unfold exitReserveWithin stake
+  have scheduled : stake exit p ≤ stake (fun v => balanceAt source v.toNat) exiting := by
+    unfold stake
     refine le_of_le_of_eq (Finset.sum_le_sum_of_ne_zero fun v _ ne => ?_)
       (Finset.sum_congr rfl fun v member => ?_)
     · by_contra out
       exact ne (by rw [exitEq]; exact ite_eq_right out)
     · rw [exitEq]
       exact ite_eq_left member
+  -- The reserve also counts the handovers that PQ schedules.
+  have exits : stake exit p ≤ exitReserveWithin source 4 := by
+    refine Nat.le_trans scheduled (stake_mono fun v member => ?_)
+    rw [Finset.mem_filter] at member ⊢
+    exact ⟨member.1, by simp [member.2]⟩
   omega
 
 /-- A seed lookahead of at least four bounds the active rise by joins plus the effective rise. -/

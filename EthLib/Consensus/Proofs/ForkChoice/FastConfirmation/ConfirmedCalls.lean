@@ -1995,15 +1995,15 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
     runReserve).resolve_right collision
   have within := source_within ctx nBound sourceOk parentOk onChain.1
   rcases Execution.receiverWindowExitsNear_of_sourceOnParentChain ctx.anchored ctx.start
-      ctx.anchorSlot ctx.positive ctx.exitWindow ctx.caller callerTime sourceOk within
-      parentOk firstOk onChain parentCovers
+      ctx.anchorSlot ctx.sound.records ctx.positive ctx.exitWindow ctx.caller callerTime sourceOk
+      within parentOk firstOk onChain parentCovers
     with exits | collision
   swap
   · exact .inr (.inl (collisionAt collision))
   -- The source reads of the member's later windows at time T, or a collision.
   rcases Execution.sourceWindowReadsAbove_of_sourceOnParentChain ctx.anchored ctx.start
-      ctx.anchorSlot ctx.positive ctx.exitWindow ctx.caller callerTime sourceOk within
-      parentOk onChain (fun w hw k c s le => ctx.ceiling w hw k c s (le.trans hT))
+      ctx.anchorSlot ctx.sound.records ctx.positive ctx.exitWindow ctx.caller callerTime sourceOk
+      within parentOk onChain (fun w hw k c s le => ctx.ceiling w hw k c s (le.trans hT))
       (fun gloas => e.honestRegistries_of_room ctx.slots gloas ctx.anchored ctx.start
         (UInt64.le_of_eq ctx.anchorSlot) ctx.sound
         (fun w hw k ep le => ctx.bounded w hw k ep (le.trans hT)) (ctx.room gloas))
