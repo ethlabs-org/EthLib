@@ -216,7 +216,10 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
     -- No bound on the state makes a draw end, so that is assumed.
     --
     -- Each draw also needs a validator at its cap, which the steps take as an assumption.
-    (syncEnds : (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
+    --
+    -- The sync committees, which PQ removes, are drawn only before PQ.
+    (syncEnds : fork < .pq →
+      (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
       ∀ ready, run (action config checks) readyStages state = .ok ready →
         (∀ validator ∈ ready.validators.data,
           validator.effectiveBalance.toNat ≤ drawCap preset fork) →
@@ -604,7 +607,7 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
             omega
           refine ⟨keys boundary flagged ran, fewFlagged, ?_⟩
           rw [currentEpochFlagged]
-          exact syncEnds boundary flagged ran (by rw [validatorsFlagged]; exact capped10)
+          exact syncEnds before boundary flagged ran (by rw [validatorsFlagged]; exact capped10)
             fewFlagged (by
               rw [validatorsFlagged]
               exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ size10) syncRoom))
