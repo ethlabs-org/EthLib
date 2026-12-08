@@ -1294,17 +1294,12 @@ private theorem partialsEpochFrameLaws : EpochFrameLaws (@PartialsSame preset fo
   ptcWindow _ _ := fun _ => rfl
   preregistrationExpiry _ _ := fun _ => rfl
 
-/-- The PQ writes of a pending deposit book churn or register a key, and keep the queue. -/
-private theorem partialsPqDepositLaws : PqDepositLaws (@PartialsSame preset fork) where
-  bookConsolidation _ _ _ _ _ _ _ _ _ _ := fun _ => rfl
-  registerDepositIdentity _ _ _ _ _ _ _ := fun _ => rfl
-
 /-- From Altair, the epoch transition keeps the queue. -/
 private theorem partialsSame_processEpoch (altair : .altair ≤ fork)
     (computed : processEpoch config checks state = .ok after) : PartialsSame state after := by
   rw [processEpoch_of_altair altair] at computed
   obtain ⟨justified, rooted, justifiedOk, head, tail⟩ :=
-    partialsEpochFrameLaws.processEpochAltair_rotationSplit (fun _ => partialsPqDepositLaws)
+    partialsEpochFrameLaws.processEpochAltair_rotationSplit
       (fun _ ok => by rw [processBuilderPendingPayments_eq ok]; exact fun _ => rfl) computed
   exact (PartialsSame.of_frame fun e => justification_departureQueues e justifiedOk).trans <|
     head.trans <|
