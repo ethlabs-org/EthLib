@@ -1019,7 +1019,10 @@ private theorem processUpgrades_departedSince {forked after : ForkedBeaconState 
 
 When the slot it reaches starts an epoch, a stronger bound on the supply holds there.
 
-That bound counts the rewards of the past epochs, and not of the current one. -/
+That bound counts the rewards of the past epochs, and not of the current one.
+
+From PQ it takes `ReserveFree`, which makes it vacuous at PQ whenever the reserve earns, until
+L5's reserve charge removes it. -/
 private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
     {budget epochs lastEpoch startEpoch blocks : Nat} {fork : Fork}
     {state advanced : BeaconState preset fork}
@@ -1029,6 +1032,9 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
     (within : (state.slot.toNat + 1) / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
     (signers : (state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot state = .ok cached → SignersWithinActive cached)
+    (reserveFree : (state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
+      ∀ cached, processSlot state = .ok cached → .pq ≤ fork →
+        preset.reserveIssuanceAt config cached = 0)
     (computed : advanceSlot config checks state = .ok advanced) :
     ChainHolds config start step budget startEpoch blocks advanced ∧
       (advanced.slot.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 →
@@ -1094,9 +1100,9 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
       have := congrArg UInt64.toNat boundary
       rwa [UInt64.toNat_mod, sum] at this
     -- The epoch keeps the bounds at the rewards of the epochs so far, one epoch further on.
-    -- OPEN (ruling 7511754536): from PQ the reserve issuance is the input `reserveRoom` replaces.
+    -- From PQ the reserve issuance is a premise until the run charges it.
     have reserveOpen : .pq ≤ fork → preset.reserveIssuanceAt config slotRun.cached = 0 :=
-      ?reserveFree
+      reserveFree boundaryNat slotRun.cached slotRun.cachedOk
     have reserveZero : preset.reserveIssuanceAt config slotRun.cached = 0 := by
       by_cases pq : .pq ≤ fork
       · exact reserveOpen pq
@@ -1305,7 +1311,10 @@ The epoch of the next slot is at most the first epoch of the chain plus the numb
 
 The chain then ends by the last epoch of the conditions.
 
-At the end of an epoch, the signers hold at most the active balance. -/
+At the end of an epoch, the signers hold at most the active balance.
+
+From PQ it takes `ReserveFree`, which makes it vacuous at PQ whenever the reserve earns, until
+L5's reserve charge removes it. -/
 theorem ChainHolds.of_advanceSlotAcross {start : RunStart} {step : BlockStep}
     {budget epochs lastEpoch startEpoch blocks : Nat} {forked next : ForkedBeaconState preset}
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
@@ -1314,6 +1323,12 @@ theorem ChainHolds.of_advanceSlotAcross {start : RunStart} {step : BlockStep}
     (within : (forked.state.slot.toNat + 1) / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
     (signers : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot forked.state = .ok cached → SignersWithinActive cached)
+    -- From PQ, at the end of an epoch, the reserve issues nothing.
+    --
+    -- This is a temporary cut until the run charges the reserve issuance.
+    (reserveFree : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
+      ∀ cached, processSlot forked.state = .ok cached → .pq ≤ forked.fork →
+        preset.reserveIssuanceAt config cached = 0)
     -- An upgrade to PQ needs a positive unregistered delay, at least the withdrawal delay.
     (delays : config.UpgradeDelayFits)
     (computed : advanceSlotAcross config checks forked = .ok next) :
@@ -1323,7 +1338,7 @@ theorem ChainHolds.of_advanceSlotAcross {start : RunStart} {step : BlockStep}
     rw [getCurrentEpoch_toNat, advanceSlot_slot advancedOk]
     exact within
   obtain ⟨advancedHolds, fresh⟩ :=
-    ChainHolds.of_advanceSlot conditions fits holds within signers advancedOk
+    ChainHolds.of_advanceSlot conditions fits holds within signers reserveFree advancedOk
   -- A slot that starts an epoch crossed it, so the epoch processing left no signer in it.
   have quiet : advanced.slot.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 →
       QuietCurrent advanced ∧ 0 < (getCurrentEpoch advanced).toNat := by
@@ -1338,7 +1353,21 @@ theorem ChainHolds.of_advanceSlotAcross {start : RunStart} {step : BlockStep}
   exact ChainHolds.of_processUpgrades (forked := ⟨forked.fork, advanced⟩) conditions fits
     advancedEpoch advancedHolds fresh delays quiet upgraded
 
-/-- One slot of a chain succeeds, with the upgrades due at the slot it reaches. -/
+/-- From PQ, at the end of each epoch that a run of slots reaches, the reserve issues nothing.
+
+It makes the theorems that take it vacuous at PQ, whenever the reserve earns, until L5's reserve
+charge removes it. Before PQ it holds and is discharged inside. -/
+def ReserveFree (config : Config) (checks : SignatureChecks) (forked : ForkedBeaconState preset)
+    (count : Nat) : Prop :=
+  ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
+    (reached.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
+    ∀ cached, processSlot reached.state = .ok cached → .pq ≤ reached.fork →
+      preset.reserveIssuanceAt config cached = 0
+
+/-- One slot of a chain succeeds, with the upgrades due at the slot it reaches.
+
+From PQ it takes `ReserveFree`, which makes it vacuous at PQ whenever the reserve earns, until
+L5's reserve charge removes it. -/
 theorem ChainHolds.advanceSlotAcross_exists_ok
     [∀ fork, Serialization.Ssz.LawfulSszType (BeaconState preset fork)]
     [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
@@ -1359,6 +1388,12 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
     -- Blocks carry attestations, so this is a hypothesis at every epoch, not only early on.
     (signers : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot forked.state = .ok cached → SignersWithinActive cached)
+    -- From PQ, at the end of an epoch, the reserve issues nothing.
+    --
+    -- This is a temporary cut until the run charges the reserve issuance.
+    (reserveFree : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
+      ∀ cached, processSlot forked.state = .ok cached → .pq ≤ forked.fork →
+        preset.reserveIssuanceAt config cached = 0)
     -- The quotients that PQ reads fit.
     (quotients : config.PqQuotientsFit)
     -- At the end of an epoch, the draws of the epoch transition end.
@@ -1411,12 +1446,12 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
         (by rw [cachedEpoch]; exact run.first_le_ceilingAt fits holds.started)
         (signers boundary cached cachedOk)
         (draws boundary cached cachedOk) (fun before => cachedEpoch ▸ limit before)
-        ?reserveFree quotients
+        (reserveFree boundary cached cachedOk) quotients
         (fun pq => consolidationRoom_of_bounded pq cachedBounded
           (by rw [cachedEpoch]; exact run.first_le_ceilingAt fits holds.started)
           (conditions.consolidationFits_at blocks _))
   have advancedHolds :=
-    (ChainHolds.of_advanceSlot conditions fits holds within signers advancedOk).1
+    (ChainHolds.of_advanceSlot conditions fits holds within signers reserveFree advancedOk).1
   have advancedEpoch : (getCurrentEpoch advanced).toNat ≤ startEpoch + epochs := by
     rw [getCurrentEpoch_toNat, advanceSlot_slot advancedOk]
     exact within
