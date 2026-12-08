@@ -1018,6 +1018,12 @@ Both changes need operation-level controls before they land.
 No run proves that condition; it can fail when a signer exits at the epoch boundary, and the run and chain theorems already take it at every fork in the same per-slot form.
 So this reuses the chain headline's existing run hypothesis; cutting the theorem to before PQ was rejected ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507870906)).
 
+### Funded stake at PQ
+
+At PQ a rejected entrant exits at once, yet a later top-up outside the churn raised `fundedStake`: the control `RejectedTopUpControl` moves it from 1 to 10 Gwei against a bound of 2.
+`fundedStake` now counts a future activation only while the validator has not exited.
+Before PQ, `ActivationExitOrder` makes this the same value, so readers change by an equality or one conjunct ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508472722); GPT review pending).
+
 ### Pending deposit laws at PQ
 
 Three `Invariants` theorems generic in a relation `R` take `pql : .pq ≤ fork → PqDepositLaws R`.
