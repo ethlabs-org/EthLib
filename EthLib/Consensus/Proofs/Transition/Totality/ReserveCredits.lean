@@ -591,7 +591,7 @@ theorem le_getBaseRewardTotal_sums {config : Config} (pq : .pq ≤ fork)
     activeEffectiveSum state (getCurrentEpoch state) +
       reserveEffectiveSum config.PQ_FORK_EPOCH state (getCurrentEpoch state) ≤ curve.toNat := by
   obtain ⟨active, activeOk, -, -⟩ := getTotalActiveBalance_exists_ok within summed
-  have activeValue := getTotalActiveBalance_toNat within activeOk
+  have activeValue := getTotalActiveBalance_toNat_of_within within activeOk
   obtain ⟨reserve, reserveOk, reserveValue⟩ :=
     getTotalReserveBalance_eq within config.PQ_FORK_EPOCH summed
   unfold getBaseRewardTotal at curved
