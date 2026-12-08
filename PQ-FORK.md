@@ -1300,6 +1300,7 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
 - **Reason:** three PQ stages of the epoch are not ported to the reserved replay.
   - The pending deposits run `applyPendingDepositPq`: top-ups move keys to the attesting set, XMSS keys register, and other new keys are created exited. The deposit frame of `Reserved/Operations` reads the pre-PQ applicator only.
   - The pending consolidations raise the frozen effective balance of a seatless target by the moved amount. The pass facts of `Reserved/Epoch` read an unchanged registry.
+    The raise does not break the reserve cut or the covers: `review/pq-unit3-epoch/FrozenRaiseCoverControl.lean` shows that it adds at most the moved amount, and the payment gives the target that many tokens at the endpoint.
   - The effective-balance updates cap a seatless active key at its own effective balance.
   The reserve rewards stage writes only balances and records one reserve event, so it is a frame step; the registry, slashings and eth1 reset stages keep the lifecycle through `EpochStage.Edge.registryLifecycle_atFork`.
   `startBeforePq` is needed because the pending-consolidation order at `x` bounds an unslashed source's withdrawable epoch only before PQ.
