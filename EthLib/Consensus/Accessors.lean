@@ -98,12 +98,12 @@ def isActiveValidator (validator : Validator) (epoch : Epoch) : Bool :=
   -- `activation ≤ e < exit`, for the epoch `e`.
   validator.activationEpoch ≤ epoch && epoch < validator.exitEpoch
 
-/-- At PQ a validator can leave the active set through replacement as well as exit. -/
-def isActiveValidatorAtFork (fork : Base.Fork) (v : Validator) (epoch : Epoch) : Bool :=
-  if .pq ≤ fork then
-    !(v.activationEpoch < v.activationEligibilityEpoch && v.activationEligibilityEpoch ≤ epoch) &&
-      isActiveValidator v epoch
-  else isActiveValidator v epoch
+/-- Whether a validator is active in an epoch at a fork: the same at every fork.
+
+From PQ a validator leaves the attesting set through its attester record, not by losing activity.
+-/
+def isActiveValidatorAtFork (_fork : Base.Fork) (v : Validator) (epoch : Epoch) : Bool :=
+  isActiveValidator v epoch
 
 variable {preset : Preset} {fork : Base.Fork}
 
