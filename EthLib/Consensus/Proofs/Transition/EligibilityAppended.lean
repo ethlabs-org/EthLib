@@ -380,7 +380,11 @@ private theorem sizeLeLaws :
   increaseBalance ok := Nat.le_of_eq (congrArg (·.data.size) (increaseBalance_validators ok))
   decreaseBalance ok := Nat.le_of_eq (congrArg (·.data.size) (decreaseBalance_validators ok))
   initiateValidatorExit ok := Nat.le_of_eq (sameSizes_initiateValidatorExit ok).1
-  bookConsolidation _ _ _ _ _ _ _ _ _ _ := Nat.le_refl _
+  bookConsolidation _ _ _ _ _ _ _ _ _ := Nat.le_refl _
+  -- From PQ, the attester record writes touch only the attester records.
+  recordsPush _ _ _ := Nat.le_refl _
+  recordsPrune _ _ _ _ := Nat.le_refl _
+  recordsSet _ _ _ _ := Nat.le_refl _
   eth1DataVotes _ _ := Nat.le_refl _
   inactivityScores _ _ := Nat.le_refl _
   slashings _ _ := Nat.le_refl _
