@@ -2195,6 +2195,11 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, `processEpoch_supply_le` (`Consensus/Proofs/Transition/Totality/Supply.lean`) adds the reserve issuance to its bound on the supply.
+  From PQ the reserve rewards credit balances.
+  It takes the curve of the base reward and its reward per increment (`curved`, `per`), and adds `preset.reserveIssuance (reserveEffectiveSum config.PQ_FORK_EPOCH state (getPreviousEpoch state)) rate.toNat` to the bound.
+  Before PQ the reserve rewards credit nothing, and the added term only loosens the bound.
+  `supply_le_of_mem_stagesBetween` now reads the stages between the reserve rewards and the effective balance updates.
 - In Lean and Python, Heze gains EIP-8483, the registration of post-quantum (PQ) data.
   - A validator PQ registration request registers 64 bytes of PQ data for a validator that has not started to exit, has compounding credentials and sends it from its withdrawal address, unless the first 32 bytes are already registered.
     A builder PQ registration request registers 32 bytes for a builder that has not started to exit and sends it from its execution address, unless the data is already registered.
