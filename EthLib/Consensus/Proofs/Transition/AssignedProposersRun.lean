@@ -31,11 +31,9 @@ private theorem assignedProposers_processEpoch {fork : Fork} {s t : BeaconState 
   · obtain ⟨m, looked, -, mLook, draw, validators, lookEq, -⟩ :=
       processEpoch_lookahead_cut fulu ok
     -- The state before the draw has the lookahead of the start and the registry of the end.
-    have before : AssignedProposers m := by
-      by_cases beforePq : fork < .pq
-      · exact held.transfer
-          ((registryLifecycle_processEpoch beforePq ok).trans (.of_data validators.symm))
-          (fun late => ⟨late, congrFun mLook late⟩)
+    have before : AssignedProposers m :=
+      held.transfer ((registryLifecycle_processEpoch_atFork ok).trans (.of_data validators.symm))
+        (fun late => ⟨late, congrFun mLook late⟩)
     -- The draw is the lookahead stage, which keeps the validators.
     have edge : EpochStage.Edge config checks .proposerLookahead m looked := by
       simp only [EpochStage.Edge, fulu, ↓reduceDIte]
