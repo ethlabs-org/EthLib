@@ -513,7 +513,7 @@ theorem Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost
       store.getCommitteesBetweenSlots head firstSlot lastSlot = .ok participants →
         v ∈ participants) ∧ ∃ validator,
       state.validators.data[v.toNat]? = some validator ∧
-        isActiveValidator validator (getCurrentEpoch state) = true)
+        isActiveValidatorAtFork fork validator (getCurrentEpoch state) = true)
     (neither : ∀ v ∈ N, v.toNat ∉ supporters (voters state) (view lower nodes) (some root) ∧
       v.toNat ∉ supporters (voters state) (view lower nodes) sibling) :
     weight (voters state).insertNone (boostStake (balanceAt state) score)
