@@ -879,7 +879,7 @@ private theorem pendingTail_epochStage {config : Config} {checks : SignatureChec
   case effectiveBalances => exact pendingTail_processEffectiveBalanceUpdates edge tail
   all_goals
     exact pendingTail_of_validators
-      (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun⟩)) tail
+      (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩)) tail
 
 /-- A schedule without justification or registry updates transports the pending tail.
 
@@ -931,7 +931,7 @@ private theorem epochPrefix_kept {config : Config} {checks : SignatureChecks}
     · subst edge; exact ⟨rfl, rfl⟩
   all_goals first
     | rw [processRewardsAndPenalties_frame edge]; exact ⟨rfl, rfl⟩
-    | exact ⟨edge.validators_eq ⟨nofun, nofun, nofun⟩,
+    | exact ⟨edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩,
         (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.2⟩
 
 /-- Every stage after justification preserves the finalized checkpoint exactly. -/

@@ -4534,31 +4534,31 @@ private theorem CapStep.epochEdge {f : Fork} {a b : BeaconState preset f} {k : E
     exact ⟨(CapStep.effective edge).1, fun _ => (CapStep.effective (config := config) edge).2.2.1⟩
   case rewards =>
     have step : CapStepR config a b :=
-      CapStepR.data (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun⟩))
+      CapStepR.data (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩))
       (by simp only [EpochStage.Edge] at edge; rw [processRewardsAndPenalties_frame edge])
       (by rw [processRewardsAndPenalties_frame edge])
       (fun fwd _ held => held.transfer (.of_data (congrArg (·.data)
-        (edge.validators_eq ⟨nofun, nofun, nofun⟩))) fwd
+        (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩))) fwd
         (fun _ _ member => (edge.samePendingQueue nofun) ▸ member))
     refine ⟨step, ?_⟩
     intro _ _ held
     apply held.transfer (.of_data (congrArg (·.data)
-      (edge.validators_eq ⟨nofun, nofun, nofun⟩))) step.forward
+      (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩))) step.forward
     intro electra entry member
     rw [processRewardsAndPenalties_frame edge] at member
     exact member
   case slashings =>
     have step : CapStepR config a b :=
-      CapStepR.data (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun⟩))
+      CapStepR.data (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩))
       (by simp only [EpochStage.Edge] at edge; rw [processSlashings_frame edge])
       (by rw [processSlashings_frame edge])
       (fun fwd _ held => held.transfer (.of_data (congrArg (·.data)
-        (edge.validators_eq ⟨nofun, nofun, nofun⟩))) fwd
+        (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩))) fwd
         (fun _ _ member => (edge.samePendingQueue nofun) ▸ member))
     refine ⟨step, ?_⟩
     intro _ _ held
     apply held.transfer (.of_data (congrArg (·.data)
-      (edge.validators_eq ⟨nofun, nofun, nofun⟩))) step.forward
+      (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩))) step.forward
     intro electra entry member
     rw [processSlashings_frame edge] at member
     exact member
@@ -4582,8 +4582,8 @@ private theorem CapStep.epochEdge {f : Fork} {a b : BeaconState preset f} {k : E
           fun reach => activation ▸ UInt64.le_trans (active reach) fwd⟩
       · cases edge; exact held
     have step : CapStepR config a b := by
-      refine CapStepR.data (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun⟩))
-        ?_ ?_ targets
+      refine CapStepR.data
+        (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩)) ?_ ?_ targets
       · simp only [EpochStage.Edge] at edge
         split at edge
         · exact (frame_processPendingConsolidations edge).slot
@@ -4595,7 +4595,7 @@ private theorem CapStep.epochEdge {f : Fork} {a b : BeaconState preset f} {k : E
     refine ⟨step, ?_⟩
     · intro _ _ held
       apply held.transfer (.of_data (congrArg (·.data)
-      (edge.validators_eq ⟨nofun, nofun, nofun⟩))) step.forward
+      (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩))) step.forward
       simp only [EpochStage.Edge] at edge
       split at edge
       · rw [processPendingConsolidations_pendingPartialWithdrawals edge]
@@ -4615,13 +4615,13 @@ private theorem CapStep.epochEdge {f : Fork} {a b : BeaconState preset f} {k : E
     suffices fields : b.proposerLookahead = a.proposerLookahead ∧
         b.pendingPartialWithdrawals = a.pendingPartialWithdrawals by
       have step : CapStepR config a b :=
-        CapStepR.data (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun⟩))
+        CapStepR.data (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩))
         edge.slot_eq fields.1
         (fun fwd _ held => held.transfer (.of_data (congrArg (·.data)
-          (edge.validators_eq ⟨nofun, nofun, nofun⟩))) fwd
+          (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩))) fwd
           (fun _ _ member => (edge.samePendingQueue nofun) ▸ member))
       exact ⟨step, fun _ _ held => held.transfer (.of_data (congrArg (·.data)
-      (edge.validators_eq ⟨nofun, nofun, nofun⟩))) step.forward
+      (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩))) step.forward
         (by rw [fields.2]; exact fun _ _ => id)⟩
     constructor <;>
     simp only [EpochStage.Edge] at edge
