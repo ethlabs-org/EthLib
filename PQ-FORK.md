@@ -984,10 +984,10 @@ Controls: `UpgradeControl.lean` and `SlotControl.lean` (`c88c982d`), constructed
 
 - `EpochStage.Edge.balances_eq` also excludes `reserveRewards`; control `balances_eq_six_fails`.
 - `DirectSafety.total_active_congr` is false at PQ under `ActiveKept`.
-  `total_active_congr_atFork` takes `ForkActiveKept` at every fork; the old name takes `fork < .pq`.
+  `total_active_congr_atFork` takes `ForkActiveKept` at every fork; the old name needs both endpoint forks before PQ.
 - The hysteresis theorems fail at PQ under a frozen cap.
-  `updateHysteresisAt_*` hold at every fork; `hysteresis_of_advanceSlot`, `_of_processSlots`, `_of_run_slot` and `_of_crossing_slot` take `fork < .pq`.
-- Branch `work/caspar/pq-effective-kept` `57500f4da`; independent GPT review pending.
+  `updateHysteresisAt_*` hold at every fork for `advanceSlot` and `processSlots`; the run and crossing forms `_of_run_slot` and `_of_crossing_slot` keep `fork < .pq` legacy conclusions, and their `UpdateHysteresisAt` corollaries are being added.
+- Branch `work/caspar/pq-effective-kept` `12b5d3516`; [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7510769850).
 
 ### Fork-aware totals in reward and churn readers
 
@@ -1021,7 +1021,7 @@ Both changes need operation-level controls before they land.
 
 ### Signers within the active balance at PQ
 
-`Run.balanceEvents_bounded_any_fork` bounds the reserve event with `SignersWithinActive` at each slot's cached state, required only for its PQ steps.
+`Run.balanceEvents_bounded_any_fork` bounds the reserve event with `SignersWithinActive` at the cached state of the selected PQ epoch boundaries.
 No run proves that condition; it can fail when a signer exits at the epoch boundary, and the run and chain theorems already take it at every fork in the same per-slot form.
 So this reuses the chain headline's existing run hypothesis; cutting the theorem to before PQ was rejected ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507870906)).
 
@@ -1029,7 +1029,7 @@ So this reuses the chain headline's existing run hypothesis; cutting the theorem
 
 At PQ a rejected entrant exits at once, yet a later top-up outside the churn raised `fundedStake`: the control `RejectedTopUpControl` moves it from 1 to 10 Gwei against a bound of 2.
 `fundedStake` now counts a future activation only while the validator has not exited.
-`retainedFundingPotential` takes the same condition, `cur < exitEpoch`.
+`retainedFundingPotential` is to take the same condition on its future-activation disjunct only, keeping queued sources; ruled, not yet implemented.
 Before PQ, `ActivationExitOrder` makes this the same value, so readers change by an equality or one conjunct ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508472722); GPT review pending).
 
 ### Window assignments at PQ
@@ -1042,7 +1042,7 @@ The independent GPT review rejected the cut on the end fork, since only the firs
 
 `processEpoch_total_of_electra` takes `fork < .pq`; at PQ its premises leave no room for the deposit cursor.
 `processEpoch_total_of_pq` covers PQ with lane B's reserve-reward premises and the cursor headroom; the narrowing lands with it.
-`processPendingDepositsPq_total` reads actual bids: its `room` premise becomes `rates`, and `funded` becomes `< 2^63`, with the conclusion unchanged ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508714652)).
+`processPendingDepositsPq_total` reads actual bids: its `room` premise becomes the arithmetic `rates` condition, and `funded` becomes `< 2^63`, with the conclusion unchanged; `2 ≤ CONSOLIDATION_CHURN_LIMIT_QUOTIENT` is a sufficient corollary, not a required premise ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508714652)).
 
 ### Upgrade frame for generic upgrade properties
 
@@ -1068,10 +1068,11 @@ The one-validator activity control separates only the transports that compare tw
 `RunBounded` stays at every fork.
 Before PQ, `reserveIssuanceAt_of_lt_pq` discharges the reserve term; at PQ the arm stays open until the run charge is proved.
 The run charge tracks departing reserve stake, not a count of departures times a maximum balance.
-On mainnet it is about 832,603 ETH per year for the steady curve term at 35.2M ETH active, about 1.7M ETH at the budget 2^57 Gwei.
+The charged steady term reads the curve bound `max(inc, budget) + budget`, 2^58 Gwei at the budget 2^57: 28.993 ETH an epoch, about 2,382,519 ETH a year.
+For comparison, a reward curve (active plus current reserve stake) of 35.2M ETH gives about 832,603 ETH a year; that is the actual steady payment at today's size, not the charged bound.
 It adds 0.0017 ETH per ETH of departing reserve stake and 166 ETH of rounding per year ([lane B, `5f4b4df48`](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507144166)).
 The steady term matches the existing issuance bound, 54/64 of about 166 · sqrt(35.2M) ≈ 986,000 ETH; the rejected uniform charge was about 2e10 ETH per year.
-Over two weeks the steady term is about 32,000 ETH, under 0.1% of active stake.
+Over two weeks the charged steady term is about 91,000 ETH, about 0.26% of 35.2M ETH.
 The epoch rewards and the reserve term each count the curve, so the charge is up to twice the joint issuance; this factor is accepted looseness.
 Lifting `processBlock_reachedExitsKept` to runs and bounding the ghost total are open.
 The PQ arm of `RunBounded.of_processEpoch` and `of_processEpoch_of_run` takes `consolidationRoom`: the cursor before the epoch plus one epoch's consolidation charge is at most `ceilingAt` of the next epoch.
@@ -1097,8 +1098,10 @@ It cannot be derived from deposit inflow and issuance as stated: a consolidation
 A per-epoch, per-validator hysteresis term would be true but vacuous, about 1.4M ETH of lift per epoch on today's registry.
 A single band per validator is also too small: a frozen-cap reserve validator at 64 ETH rises 32 ETH in one update (`thaw_step`), and a repeatable cycle gains 1 ETH for 0.52 ETH of inflow (`oscillation_cycle`).
 So the bound charges the start registry's gaps between balance and effective balance plus one band per validator, and a constant multiple of inflow.
-The constant is `HYSTERESIS_UPWARD_MULTIPLIER / (HYSTERESIS_UPWARD_MULTIPLIER − HYSTERESIS_QUOTIENT)`, 5 on mainnet; a kernel control reaches 3.99999997 against its supremum of 4, and the amortisation lemma that proves it is the open item; on mainnet the charge is about 1.74M ETH a year, against a steady reserve term of 1.68M.
-A cumulative bound cannot be carried step by step, so the chain carries a per-step form, `rise ≤ (Φ s − Φ t) + factor · inflow`, with Φ the potential over gaps between balance and effective balance; summed over a run it gives the cumulative bound, and it is assumed as the bundle `LiftAmortised` until its lemmas land.
+The constant is `HYSTERESIS_UPWARD_MULTIPLIER / (HYSTERESIS_UPWARD_MULTIPLIER − HYSTERESIS_QUOTIENT)`, 5 on mainnet; a kernel control reaches 3.99999997 against its supremum of 4, and the amortisation lemma that proves it is the open item; on mainnet this wave charge is about 1.74M ETH a year, beside the charged steady term of about 2.38M.
+A cumulative bound cannot be carried step by step, so the chain carries a per-step form without subtraction, `k · rise + Φ t ≤ Φ s + U · credit`, with `U` the upward band, `k = U − increment`, and Φ the scaled potential over gaps between balance and effective balance; summed over a run it gives the cumulative bound, and it is assumed as the bundle `LiftAmortised` until its lemmas land.
+The proved pieces are in `GapAmortised.lean` (`8bc204a8`); the run inflow and step wiring are open, and the cumulative bound is not proved on runs.
+The deposit part is proved separately: a pass raises unexited effective stake by at most the amount it processed (`UnexitedStake.lean`, `fb555ab08`).
 The per-epoch allowances live in `RunStart` (consolidation churn 2,199 ETH, deposit churn 256 ETH, issuance, entrant bands 8 × 1.25 ETH on mainnet), because a run of slots uses `BlockStep.zero`; the reserve charge is a per-epoch `RunStart` field `reserveSteady` for the curve term plus a one-time start term for the ghost totals, which `reserveRoom` reads per epoch.
 A consolidation-pairing invariant and that amortisation lemma, in progress, replace the field ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508893015)).
 The cursor input waits on `blockChargeAt`: with the uncapped block charge, the left side of the domination condition is about 249 times the exit step at a budget of 2^57.
