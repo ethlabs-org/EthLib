@@ -88,27 +88,13 @@ private theorem CappedNotLowered.mono {index : Nat} {cap smaller : Gwei}
   rw [UInt64.toNat_min, UInt64.toNat_min] at lowNat ⊢
   omega
 
-/-- The sweep caps a balance no lower than the lesser of the largest and the effective balance.
-
-Before PQ it is the largest effective balance; from PQ it is that or the effective balance. -/
+/-- The lesser of the largest and the effective balance is at most the largest of the sweep. -/
 private theorem min_withdrawalMax_effective_le_sweepMax (validator : Validator) :
     min (withdrawalMaxEffectiveBalance preset fork validator) validator.effectiveBalance ≤
       sweepMaxEffectiveBalance preset fork validator := by
   refine UInt64.le_iff_toNat_le.mpr ?_
-  rw [UInt64.toNat_min]
-  unfold sweepMaxEffectiveBalance
-  split
-  · rename_i pq
-    have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
-    unfold PqDeposits.effectiveBalanceCap
-    split
-    · exact Nat.min_le_right _ _
-    · have same : getMaxEffectiveBalance preset validator =
-          withdrawalMaxEffectiveBalance preset fork validator := by
-        simp [withdrawalMaxEffectiveBalance, electra]
-      rw [same]
-      exact Nat.min_le_left _ _
-  · exact Nat.min_le_left _ _
+  rw [UInt64.toNat_min, sweepMaxEffectiveBalance_eq]
+  exact Nat.min_le_left _ _
 
 /-- The cap that a block keeps under the balance of a voter.
 
@@ -857,16 +843,21 @@ private theorem capped_processBlockExecution {body : BeaconBlockBody preset fork
     (unwithdrawable : getCurrentEpoch state < validator.withdrawableEpoch)
     (unqueued : ∀ electra : .pectra ≤ fork,
       ∀ pending ∈ (state.pendingPartialWithdrawals electra).data,
-        pending.validatorIndex.toNat ≠ index) :
-    CappedNotLowered index (sweepMaxEffectiveBalance preset fork validator) state after := by
+        pending.validatorIndex.toNat ≠ index)
+    -- The cap is at most the largest effective balance.
+    --
+    -- From PQ it is also at most the effective balance of an active validator without a seat.
+    {cap : Gwei} (below : cap ≤ sweepMaxEffectiveBalance preset fork validator)
+    (frozen : ∀ pq : .pq ≤ fork, isActiveValidator validator (getCurrentEpoch state) = true →
+      hasSeat state pq index.toUInt64 = false → cap ≤ validator.effectiveBalance) :
+    CappedNotLowered index cap state after := by
   have withdrawals {t : BeaconState preset fork} {capella : .shapella ≤ fork}
       {payload : Until .glamsterdam fork (ExecutionPayload preset fork)}
       (ok : processWithdrawals state capella payload = .ok t) :
-      CappedNotLowered index (sweepMaxEffectiveBalance preset fork validator) state t :=
-    -- The sweep takes only the part of a balance above the largest effective balance of the sweep.
-    processWithdrawals_capped ok found unwithdrawable unqueued
-  exact processBlockExecution_of_writes
-    (CappedNotLowered index (sweepMaxEffectiveBalance preset fork validator))
+      CappedNotLowered index cap state t :=
+    -- The sweep takes only the part of a balance above the cap that it reads.
+    processWithdrawals_capped ok found unwithdrawable unqueued below frozen
+  exact processBlockExecution_of_writes (CappedNotLowered index cap)
     (CappedNotLowered.refl _ _ _) (fun one two => one.trans two) withdrawals
     (fun _ _ => CappedNotLowered.of_balances rfl _ _) computed
 
@@ -1055,13 +1046,24 @@ private theorem cappedNotLowered_processBlock_sweep {block : BeaconBlock preset 
   have epoch : getCurrentEpoch run.headed = getCurrentEpoch state := by
     simp only [getCurrentEpoch, header.2.1, paid.2.1]
   -- From Bellatrix the execution part runs, with the withdrawals from Capella.
-  have execution : CappedNotLowered index (sweepMaxEffectiveBalance preset fork voter)
+  have execution : CappedNotLowered index (voterCap (preset := preset) (fork := fork) validator)
       run.headed run.executed ∧ run.executed.validators = run.headed.validators ∧
       run.executed.currentSyncCommittee = run.headed.currentSyncCommittee := by
     by_cases bellatrix : .bellatrix ≤ fork
     · have executionOk := run.executedOk bellatrix
+      -- From PQ the cap of the voter is at most its effective balance.
+      have frozen : ∀ pq : .pq ≤ fork,
+          voterCap (preset := preset) (fork := fork) validator ≤ voter.effectiveBalance := by
+        intro pq
+        unfold voterCap
+        simp only [pq, ↓reduceIte]
+        rw [like.2.1]
+        apply UInt64.le_iff_toNat_le.mpr
+        rw [UInt64.toNat_min]
+        exact Nat.min_le_right _ _
       exact ⟨capped_processBlockExecution executionOk atHeaded
-        (by rw [epoch]; exact like.2.2.2.2) (header.1.2.2 (pendingParented unqueued)),
+        (by rw [epoch]; exact like.2.2.2.2) (header.1.2.2 (pendingParented unqueued))
+        like.2.2.2.1 (fun pq _ _ => frozen pq),
         processBlockExecution_validators executionOk,
         (down_processBlockExecution (index := index) executionOk).2.2.2.1⟩
     · rw [run.executedBefore (Nat.lt_of_not_le bellatrix)]
@@ -1106,7 +1108,7 @@ private theorem cappedNotLowered_processBlock_sweep {block : BeaconBlock preset 
   have early : CappedNotLowered index (voterCap (preset := preset) (fork := fork) validator)
       state run.headed := fun earlier atEarlier =>
     ⟨earlier, header.1.1.trans (balanceParented.trans atEarlier), UInt64.le_refl _⟩
-  refine ⟨early.trans ((execution.1.mono like.2.2.2.1).trans (whole.capped _)), ?_⟩
+  refine ⟨early.trans (execution.1.trans (whole.capped _)), ?_⟩
   obtain ⟨now, atNow, key, cap⟩ := whole.2 voter atExecuted
   have effective := effectiveKept_processBlock computed index
     (Array.getElem?_eq_some_iff.mp found).1
@@ -1355,7 +1357,7 @@ theorem voterSteps_kept_of_lt_pq (before : fork < .pq) {index : Nat}
       split
       · rename_i pq
         exact absurd (Nat.lt_of_lt_of_le before pq) (Nat.lt_irrefl _)
-      · exact UInt64.le_of_eq (sweepMaxEffectiveBalance_of_lt_pq before validator).symm)
+      · exact UInt64.le_of_eq (sweepMaxEffectiveBalance_eq validator).symm)
     steps found keyed
 
 end EthLib.Consensus

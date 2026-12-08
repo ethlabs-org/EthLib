@@ -430,7 +430,8 @@ theorem churn_le_of_computeWeakSubjectivityPeriod_lt_electra {config : Config}
   generalize countEq : (getActiveValidatorIndices state (getCurrentEpoch state)).length = N
     at totalLe largeBalances
   have hNat : (getActiveValidatorIndices state (getCurrentEpoch state)).length.toUInt64.toNat =
-      N := countEq ▸ toNat_length_getActiveValidatorIndices within _
+      N := countEq ▸ toNat_length_getActiveValidatorIndices within
+        (state.attesterRecordsUnique_of_lt (Nat.lt_trans before (by decide))) _
   obtain ⟨-, hAverage⟩ := divChecked_ok_iff.mp averageOk
   have ht : (average / ETH_TO_GWEI).toNat = total.toNat / N / ETH_TO_GWEI.toNat := by
     rw [UInt64.toNat_div, hAverage, hNat]

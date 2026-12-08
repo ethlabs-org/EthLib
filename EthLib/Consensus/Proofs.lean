@@ -285,6 +285,8 @@ public import EthLib.Consensus.Proofs.Transition.EligibilityAssigned
 public import EthLib.Consensus.Proofs.Transition.EligibilityPrePq
 public import EthLib.Consensus.Proofs.Transition.EligibilityAppended
 public import EthLib.Consensus.Proofs.Transition.AttesterRecords
+public import EthLib.Consensus.Proofs.Transition.AttesterRecordsEpoch
+public import EthLib.Consensus.Proofs.Transition.AttesterRecordsRun
 public import EthLib.Consensus.Proofs.Transition.EpochJustification
 public import EthLib.Consensus.Proofs.Transition.EpochParticipation
 public import EthLib.Consensus.Proofs.Transition.EpochPending
@@ -345,6 +347,7 @@ public import EthLib.Consensus.Proofs.Transition.PqDeposits
 public import EthLib.Consensus.Proofs.Transition.PqExitRequests
 public import EthLib.Consensus.Proofs.Transition.PqRanking
 public import EthLib.Consensus.Proofs.Transition.PqRegistrations
+public import EthLib.Consensus.Proofs.Transition.PqRegistryWithdrawable
 public import EthLib.Consensus.Proofs.Transition.PqReserveExit
 public import EthLib.Consensus.Proofs.Transition.PqSeatWrites
 public import EthLib.Consensus.Proofs.Transition.PqUnqueuedExit

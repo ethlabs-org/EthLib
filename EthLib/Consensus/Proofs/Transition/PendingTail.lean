@@ -1102,7 +1102,7 @@ theorem pendingTailRun_processBlock {config : Config} {checks : SignatureChecks}
     (ok : processBlock config checks engine s block = .ok t) : PendingTailRun count epoch s t := by
   have frame := frame_processBlock ok
   refine ⟨(runKept_processBlock ok).later, fun inv =>
-    ⟨frame.invariant inv, ?_,
+    ⟨frame.invariant inv fun pq => (inv.records pq).of_processBlock ok, ?_,
       fun _ _ tail => pendingTail_processBlock ok finite tail⟩⟩
   rw [frame.finalized]
   exact UInt64.le_refl _

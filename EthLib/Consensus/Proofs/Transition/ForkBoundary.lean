@@ -427,7 +427,7 @@ theorem upgradeNext_invariant {pre : ForkedBeaconState preset}
     Invariant post.val.state ∧
       post.val.state.finalizedCheckpoint = pre.state.finalizedCheckpoint := by
   have frame := upgradeFrame_upgradeNext computed
-  exact ⟨frame.invariant holds, frame.finalized⟩
+  exact ⟨frame.invariant holds (RecordsKept.of_upgradeNext computed), frame.finalized⟩
 
 /-- The upgrades due at a slot keep a property of states that each due upgrade keeps. -/
 theorem processUpgrades_induction_due {property : ForkedBeaconState preset → Prop}
@@ -533,7 +533,8 @@ theorem stateTransitionAcross_invariant {fork : Fork} {engine : ExecutionEngine 
   obtain ⟨run, rfl⟩ := applySignedBlock_steps applied
   have blockOk := run.processedOk
   have frame := frame_processBlock blockOk
-  refine ⟨frame.invariant advancedHolds, ?_⟩
+  refine ⟨frame.invariant advancedHolds fun pq =>
+    (advancedHolds.records pq).of_processBlock blockOk, ?_⟩
   rw [frame.finalized]
   exact first
 
