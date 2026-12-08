@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.DirectSafety.IntervalFunding
 public import EthLib.Consensus.Proofs.Transition.SyncAggregate
 import EthLib.Consensus.Proofs.Transition.PqRegistrations
+import EthLib.Consensus.Proofs.Transition.ReachedExitKept
 import Batteries.Data.UInt
 
 /-!
@@ -28,19 +29,40 @@ noncomputable section
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
   {extra : List PendingConsolidation}
 
+/-- Each validator that supports funding after a step supported it before. -/
+private def SupportBack {fork : Fork} (s t : BeaconState preset fork) : Prop :=
+  ∀ (i : Nat) (v w : Validator), s.validators.data[i]? = some v →
+    t.validators.data[i]? = some w →
+    (isActiveValidator w (getCurrentEpoch t) = true ∨
+      (getCurrentEpoch t < w.activationEpoch ∧ getCurrentEpoch t < w.exitEpoch)) →
+    isActiveValidator v (getCurrentEpoch s) = true ∨
+      (getCurrentEpoch s < v.activationEpoch ∧ getCurrentEpoch s < v.exitEpoch)
+
+/-- A lifecycle within one slot carries support back. -/
+private theorem SupportBack.of_life {fork : Fork} {s t : BeaconState preset fork}
+    (life : RegistryLifecycle s t) (slot : t.slot = s.slot) : SupportBack s t := by
+  intro i v w found read recent
+  obtain ⟨later, laterRead, lifecycle⟩ := life.validators i v found
+  obtain rfl : later = w := Option.some.inj (laterRead.symm.trans read)
+  have epoch : getCurrentEpoch t = getCurrentEpoch s := by simp [getCurrentEpoch, slot]
+  rw [epoch] at recent
+  exact funding_lifecycle_support_unexited lifecycle (Nat.le_refl _) recent
+
 private theorem funding_block_change {fork : Fork} {s t : BeaconState preset fork}
-    (life : RegistryLifecycle s t)
+    (life : SupportBack s t)
     (size : t.validators.data.size = s.validators.data.size) (matched : BalancesMatch t)
-    (slot : t.slot = s.slot) (effective : EffectiveKept s t)
+    (effective : EffectiveKept s t)
     (pending : ∀ i, (fundingSources t).any (fun c => c.sourceIndex.toNat == i) = true →
       (fundingSources s).any (fun c => c.sourceIndex.toNat == i) = true ∨
       ∃ v, s.validators.data[i]? = some v ∧
-        (isActiveValidator v (getCurrentEpoch s) = true ∨ getCurrentEpoch s < v.activationEpoch)) :
+        (isActiveValidator v (getCurrentEpoch s) = true ∨
+          (getCurrentEpoch s < v.activationEpoch ∧ getCurrentEpoch s < v.exitEpoch))) :
     fundingPotential t (fundingSources t ++ extra) ≤
       fundingPotential s (fundingSources s ++ extra) + balanceCredits s t := by
-  have bound := fundingPotential_change (fundingSources t ++ extra) (fundingSources s ++ extra)
+  have bound := fundingPotential_change_of_support (fundingSources t ++ extra)
+    (fundingSources s ++ extra)
     (fun i => actualBalanceAt ⟨fork, t⟩ i - actualBalanceAt ⟨fork, s⟩ i)
-    size life (by simp [getCurrentEpoch, slot]) (fun i queued => by
+    size life (fun i queued => by
       -- The fixed extra supports are the same on both sides.
       rw [List.any_append, Bool.or_eq_true] at queued
       rcases queued with queued | queued
@@ -70,7 +92,7 @@ private theorem funding_block_kept {fork : Fork} {s t : BeaconState preset fork}
     (sources : fundingSources t = fundingSources s) :
     fundingPotential t (fundingSources t ++ extra) ≤
       fundingPotential s (fundingSources s ++ extra) + balanceCredits s t := by
-  apply funding_block_change life size matched slot effective
+  apply funding_block_change (SupportBack.of_life life slot) size matched effective
   intro i pending
   exact Or.inl (sources ▸ pending)
 
@@ -92,14 +114,15 @@ private theorem funding_request_support {fork : Fork} {s t : BeaconState preset 
         (fun c => c.sourceIndex.toNat == i) = true ∨
       ∃ v, s.validators.data[i]? = some v ∧
         (isActiveValidator v (getCurrentEpoch s) = true ∨
-          getCurrentEpoch s < v.activationEpoch) := by
+          (getCurrentEpoch s < v.activationEpoch ∧ getCurrentEpoch s < v.exitEpoch)) := by
   have kept (queue : SamePendingQueue s t) : ∀ i,
       (t.pendingConsolidations electra).data.toList.any
         (fun c => c.sourceIndex.toNat == i) = true →
       (s.pendingConsolidations electra).data.toList.any
         (fun c => c.sourceIndex.toNat == i) = true ∨
       ∃ v, s.validators.data[i]? = some v ∧
-        (isActiveValidator v (getCurrentEpoch s) = true ∨ getCurrentEpoch s < v.activationEpoch) :=
+        (isActiveValidator v (getCurrentEpoch s) = true ∨
+          (getCurrentEpoch s < v.activationEpoch ∧ getCurrentEpoch s < v.exitEpoch)) :=
     fun _ h => Or.inl (by simpa only [show t.pendingConsolidations = s.pendingConsolidations
       from queue] using h)
   have queued {sourceIndex targetIndex : ValidatorIndex} {source : Validator}
@@ -112,7 +135,7 @@ private theorem funding_request_support {fork : Fork} {s t : BeaconState preset 
         (fun c => c.sourceIndex.toNat == i) = true ∨
       ∃ v, s.validators.data[i]? = some v ∧
         (isActiveValidator v (getCurrentEpoch s) = true ∨
-          getCurrentEpoch s < v.activationEpoch) := by
+          (getCurrentEpoch s < v.activationEpoch ∧ getCurrentEpoch s < v.exitEpoch)) := by
     obtain ⟨run, rfl⟩ := queueConsolidation_steps ok
     obtain ⟨_, written⟩ := setValidator_ok run.writtenOk
     have push := appendWithinLimit_data run.pendingOk
@@ -251,6 +274,109 @@ private theorem funding_block_same {fork : Fork} {s t : BeaconState preset fork}
   simpa only [balanceCredits, actualBalanceAt, balances, Nat.sub_self,
     Finset.sum_const_zero, Nat.add_zero] using
     funding_block_kept life size matched slot effective (funding_sources_kept queue)
+
+/-- `funding_block_same` with the support carried back directly. -/
+private theorem funding_block_same_support {fork : Fork} {s t : BeaconState preset fork}
+    (matched : BalancesMatch t)
+    (support : SupportBack s t) (size : t.validators.data.size = s.validators.data.size)
+    (effective : EffectiveKept s t) (queue : SamePendingQueue s t)
+    (balances : t.balances = s.balances) :
+    fundingPotential t (fundingSources t ++ extra) ≤
+      fundingPotential s (fundingSources s ++ extra) := by
+  have sources := funding_sources_kept (s := s) (t := t) fun _ => queue
+  have bound := funding_block_change (extra := extra) support size matched effective
+    (fun i pending => Or.inl (sources ▸ pending))
+  simpa only [balanceCredits, actualBalanceAt, balances, Nat.sub_self,
+    Finset.sum_const_zero, Nat.add_zero] using bound
+
+/-- From PQ, a fast exit from the reserve moves the exit of a validator with no activation to the
+next epoch, which keeps its support in the current epoch. -/
+private theorem funding_reserve_exit {fork : Fork} {s t : BeaconState preset fork}
+    {forkEpoch : Epoch} {index : ValidatorIndex}
+    (ok : PqDeposits.initiateReserveExit forkEpoch s index = .ok (t, true)) :
+    SupportBack s t ∧ t.validators.data.size = s.validators.data.size ∧ t.slot = s.slot ∧
+      t.balances = s.balances ∧ SamePendingQueue s t ∧ EffectiveKept s t := by
+  unfold PqDeposits.initiateReserveExit at ok
+  obtain ⟨v, found, ok⟩ := bind_ok_iff.mp ok
+  dsimp only at ok
+  split at ok
+  · rename_i guard
+    simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
+      Prod.mk.injEq] at ok
+    obtain ⟨next, nextOk, _, set, rfl, _⟩ := ok
+    have far := PqDeposits.activationEpoch_of_reserveExit guard
+    have reserve : PqDeposits.reserve forkEpoch v (getCurrentEpoch s) = true := by
+      simp only [Bool.and_eq_true] at guard
+      exact guard.1.1
+    have later := PqDeposits.lt_exitEpoch_of_reserve reserve
+    have nextEq := (Uint64.addChecked_ok_iff.mp nextOk).2
+    simp only [UInt64.toNat_one] at nextEq
+    have read : s.validators.data[index.toNat]? = some v := getValidator_eq_ok_iff.mp found
+    have effective := effectiveKept_setValidator found set rfl
+    obtain ⟨inside, rfl⟩ := setValidator_ok set
+    refine ⟨?_, by simp [BeaconState.putValidator], rfl, rfl, rfl, effective⟩
+    intro i u w old new recent
+    have epoch : getCurrentEpoch (s.putValidator index.toNat inside
+        { v with exitEpoch := next, withdrawableEpoch := next }) = getCurrentEpoch s := rfl
+    rw [epoch] at recent
+    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      Array.getElem?_set] at new
+    split at new
+    · rename_i same
+      subst same
+      obtain rfl : u = v := Option.some.inj (old.symm.trans read)
+      have farValue : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+      have bound := next.toNat_lt
+      refine .inr ⟨?_, later⟩
+      rw [far, UInt64.lt_iff_toNat_lt, farValue]
+      omega
+    · obtain rfl : u = w := Option.some.inj (old.symm.trans new)
+      exact recent
+  · cases ok
+
+/-- At any fork a withdrawal request keeps the balances and does not raise the potential.
+
+From PQ it may exit a reserve validator at once. -/
+private theorem funding_withdrawal_request {fork : Fork} {a b : BeaconState preset fork}
+    {electra : .pectra ≤ fork} {request : WithdrawalRequest} (matched : BalancesMatch a)
+    (ok : processWithdrawalRequest config a electra request = .ok b) :
+    BalancesMatch b ∧ fundingPotential b (fundingSources b ++ extra) ≤
+      fundingPotential a (fundingSources a ++ extra) := by
+  have matchedB := (frame_processWithdrawalRequest ok).balancesMatch matched
+  have slot := (frame_processWithdrawalRequest ok).slot
+  have support : SupportBack a b := by
+    rcases withdrawalRequest_cases ok with rfl | ⟨_, _, _, reserved⟩ |
+      ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
+    · exact .of_life (.refl _) rfl
+    · exact (funding_reserve_exit reserved).1
+    · exact .of_life (registryLifecycle_initiateValidatorExit exited) slot
+    · exact .of_life (.of_data (congrArg (·.data) (requestPartialWithdrawal_kept withdrawn).1))
+        slot
+  exact ⟨matchedB, funding_block_same_support matchedB support
+    (sameSizes_processWithdrawalRequest ok).1 (effectiveKept_withdrawalRequest ok)
+    (SamePendingQueue.withdrawalRequest ok) (coverage_withdrawal_request ok)⟩
+
+/-- From PQ an exit request by registered key keeps the balances and does not raise the
+potential. -/
+private theorem funding_exit_request {fork : Fork} {a b : BeaconState preset fork}
+    {pq : .pq ≤ fork} {request : VoluntaryExitRequest} (matched : BalancesMatch a)
+    (ok : processVoluntaryExitRequest config a pq request = .ok b) :
+    BalancesMatch b ∧ fundingPotential b (fundingSources b ++ extra) ≤
+      fundingPotential a (fundingSources a ++ extra) := by
+  rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, reserved⟩ | ⟨_, exited⟩
+  · exact ⟨matched, Nat.le_refl _⟩
+  · obtain ⟨support, size, -, balances, queue, effective⟩ := funding_reserve_exit reserved
+    have matchedB : BalancesMatch b := by
+      unfold BalancesMatch at matched ⊢
+      rw [balances, size, matched]
+    exact ⟨matchedB, funding_block_same_support matchedB support size effective queue balances⟩
+  · have frame := frame_initiateValidatorExit exited
+    have kept := initiateValidatorExit_balances_eq_and_pendingConsolidations_eq exited
+    have matchedB := frame.balancesMatch matched
+    exact ⟨matchedB, funding_block_same_support matchedB
+      (.of_life (registryLifecycle_initiateValidatorExit exited) frame.slot)
+      (sameSizes_initiateValidatorExit exited).1 (effectiveKept_exit exited)
+      kept.2 kept.1⟩
 
 private def FundingReplay (extra : List PendingConsolidation) {fork : Fork}
     (s : BeaconState preset fork)
@@ -481,9 +607,9 @@ private theorem funding_block_replay {fork : Fork} {s : BeaconState preset fork}
     · cases action; exact ⟨matched, Nat.le_refl _⟩
   -- The sync aggregate, which runs from Altair on, ends the replay.
   have synced {requested : BalanceReplay preset fork} (initial : FundingReplay extra s requested)
-      (ok : (if altair : .altair ≤ fork then
+      (ok : (if during : .altair ≤ fork ∧ fork < .pq then
         recordBalance .sync syncAggregateLimits
-          (processSyncAggregate config checks · altair (block.body.syncAggregate altair)) requested
+          (processSyncAggregate config checks · during (block.body.syncAggregate during)) requested
         else pure requested) = .ok post) : FundingReplay extra s post := by
     split at ok
     · exact funding_block_record_kept (by decide) (by decide)
@@ -518,23 +644,18 @@ private theorem funding_block_replay {fork : Fork} {s : BeaconState preset fork}
     have withdrawalsBound : FundingReplay extra s withdrawals := by
       apply funding_block_carry _ depositsBound withdrawalOk
       intro a b h ok
-      exact funding_block_fold (fun _ _ _ h ok =>
-          ⟨(frame_processWithdrawalRequest ok).balancesMatch h,
-            funding_block_same ((frame_processWithdrawalRequest ok).balancesMatch h)
-              (registryLifecycle_processWithdrawalRequest ok)
-              (sameSizes_processWithdrawalRequest ok).1
-              (frame_processWithdrawalRequest ok).slot (effectiveKept_withdrawalRequest ok)
-              (fun _ => SamePendingQueue.withdrawalRequest ok)
-              (coverage_withdrawal_request ok)⟩)
+      exact funding_block_fold (fun _ _ _ h ok => funding_withdrawal_request h ok)
         h (by simpa only [← Array.foldlM_toList] using ok)
     have requestedBound := foldlM_ok_invariant (FundingReplay extra s)
       (fun _ request _ h ok => funding_block_record
         (fun _ _ ok => (frame_processConsolidationRequest ok).balancesMatch)
         (fun a b h ok => by
-          simpa using funding_block_change (registryLifecycle_processConsolidationRequest ok)
+          simpa using funding_block_change
+            (.of_life (registryLifecycle_processConsolidationRequest ok)
+              (frame_processConsolidationRequest ok).slot)
             (sameSizes_processConsolidationRequest ok).1
             ((frame_processConsolidationRequest ok).balancesMatch h)
-            (frame_processConsolidationRequest ok).slot (effectiveKept_consolidationRequest ok)
+            (effectiveKept_consolidationRequest ok)
             (by simpa only [fundingSources, electra, ↓reduceDIte] using
               funding_request_support ok)) h ok) withdrawalsBound consolidations
     exact synced requestedBound ok
@@ -558,9 +679,9 @@ private theorem funding_consolidation_request {fork : Fork} {a b : BeaconState p
       fundingPotential a (fundingSources a ++ extra) := by
   have matchedB := (frame_processConsolidationRequest ok).balancesMatch matched
   have bound := funding_block_change (extra := extra)
-    (registryLifecycle_processConsolidationRequest ok)
-    (sameSizes_processConsolidationRequest ok).1 matchedB
-    (frame_processConsolidationRequest ok).slot (effectiveKept_consolidationRequest ok)
+    (.of_life (registryLifecycle_processConsolidationRequest ok)
+      (frame_processConsolidationRequest ok).slot)
+    (sameSizes_processConsolidationRequest ok).1 matchedB (effectiveKept_consolidationRequest ok)
     (by simpa only [fundingSources, electra, ↓reduceDIte] using funding_request_support ok)
   -- Each balance stays or falls, so the request credits nothing.
   have zero : balanceCredits a b = 0 := by
@@ -584,12 +705,17 @@ private theorem funding_parent_replay {fork : Fork} {s : BeaconState preset fork
   obtain ⟨parented, parentedOk, ok⟩ := bind_ok_iff.mp ok
   dsimp only at ok
   split at ok
-  · rename_i empty
+  · -- An empty parent keeps the state.
+    rename_i empty
     cases ok
-    rcases processParentExecutionPayload_ok parentedOk with ⟨-, -, rfl⟩ | ⟨full, -⟩ | ⟨full, -⟩
-    · exact initial
-    · exact absurd full empty
-    · exact absurd full empty
+    have same : parented = pre.1 := by
+      unfold processParentExecutionPayload at parentedOk
+      simp only [empty, ne_eq, not_false_eq_true, ↓reduceIte, bind_ok_iff, pure, Except.pure,
+        Except.ok.injEq] at parentedOk
+      obtain ⟨_, -, rfl⟩ := parentedOk
+      rfl
+    rw [same]
+    exact initial
   obtain ⟨carried, carriedOk, rest⟩ := bind_ok_iff.mp ok
   obtain ⟨recorded, recordedOk, last⟩ := bind_ok_iff.mp rest
   have carriedBound : FundingReplay extra s carried := by
@@ -614,15 +740,8 @@ private theorem funding_parent_replay {fork : Fork} {s : BeaconState preset fork
             (processDepositRequest_registry_balances ok).2⟩)
       settledBound.1 depositsOk
     -- The withdrawal requests keep the balances.
-    have withdrawalsBound := funding_block_fold (extra := extra) (fun a _ b h ok =>
-        ⟨(frame_processWithdrawalRequest ok).balancesMatch h,
-          funding_block_same ((frame_processWithdrawalRequest ok).balancesMatch h)
-            (registryLifecycle_processWithdrawalRequest ok)
-            (sameSizes_processWithdrawalRequest ok).1
-            (frame_processWithdrawalRequest ok).slot (effectiveKept_withdrawalRequest ok)
-            (fun _ => SamePendingQueue.withdrawalRequest ok)
-            (coverage_withdrawal_request ok)⟩)
-      depositsBound.1 withdrawalsOk
+    have withdrawalsBound := funding_block_fold (extra := extra)
+      (fun _ _ _ h ok => funding_withdrawal_request h ok) depositsBound.1 withdrawalsOk
     exact ⟨withdrawalsBound.1, withdrawalsBound.2.trans (depositsBound.2.trans settledBound.2)⟩
   -- Each consolidation request is charged with the excess of its source, and raises nothing.
   have recordedBound : FundingReplay extra s recorded :=
@@ -636,10 +755,8 @@ private theorem funding_parent_replay {fork : Fork} {s : BeaconState preset fork
       carriedBound recordedOk
   apply funding_block_carry _ recordedBound last
   intro a b matched step
-  simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
-  obtain ⟨builderDeposited, buildersOk, exited, exitsOk, registered, registeredOk, bits, -, rfl⟩ := step
-  -- The registration requests do not touch balances or the funding queues.
-  obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq registeredOk
+  obtain ⟨builderDeposited, buildersOk, step⟩ := bind_ok_iff.mp step
+  obtain ⟨exited, exitsOk, step⟩ := bind_ok_iff.mp step
   -- The requests of builders write only the registry of builders.
   have buildersBound := funding_block_fold (extra := extra) (fun a _ b h ok => by
       obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
@@ -647,9 +764,40 @@ private theorem funding_parent_replay {fork : Fork} {s : BeaconState preset fork
   have exitsBound := funding_block_fold (extra := extra) (fun a _ b h ok => by
       obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
       exact ⟨h, (fundingPotential_same rfl rfl rfl rfl).le⟩) buildersBound.1 exitsOk
-  -- The record of the payload writes only its bit and the latest block hash.
-  exact ⟨exitsBound.1, (fundingPotential_same rfl rfl rfl rfl).le.trans
-    (exitsBound.2.trans buildersBound.2)⟩
+  split at step
+  · -- From PQ the preregistrations write only their list, and the exit requests by registered
+    -- key only start exits.
+    rename_i pq
+    obtain ⟨preregistered, preregisteredOk, step⟩ := bind_ok_iff.mp step
+    obtain ⟨registered, requestsOk, step⟩ := bind_ok_iff.mp step
+    obtain ⟨bits, -, step⟩ := bind_ok_iff.mp step
+    simp only [pure, Except.pure, Except.ok.injEq] at step
+    subst step
+    have preregisteredBound := funding_block_fold (extra := extra)
+      (step := fun a x => processValidatorPreregistrationRequest a pq x) (fun a _ b h ok => by
+        unfold processValidatorPreregistrationRequest at ok
+        dsimp only at ok
+        repeat' split at ok
+        all_goals first
+          | cases ok; exact ⟨h, Nat.le_refl _⟩
+          | obtain ⟨_, _, eq⟩ := bind_ok_iff.mp ok
+            cases eq
+            exact ⟨h, (fundingPotential_same rfl rfl rfl rfl).le⟩) exitsBound.1
+      (by simpa only [← Array.foldlM_toList] using preregisteredOk)
+    have requestsBound := funding_block_fold (extra := extra)
+      (fun _ _ _ h ok => funding_exit_request h ok) preregisteredBound.1
+      (by simpa only [← Array.foldlM_toList] using requestsOk)
+    -- The record of the payload writes only its bit and the latest block hash.
+    exact ⟨requestsBound.1, (fundingPotential_same rfl rfl rfl rfl).le.trans
+      (requestsBound.2.trans (preregisteredBound.2.trans (exitsBound.2.trans buildersBound.2)))⟩
+  · -- Before PQ the registration requests touch no balance or funding queue.
+    obtain ⟨registered, registeredOk, step⟩ := bind_ok_iff.mp step
+    obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq registeredOk
+    obtain ⟨bits, -, step⟩ := bind_ok_iff.mp step
+    simp only [pure, Except.pure, Except.ok.injEq] at step
+    subst step
+    exact ⟨exitsBound.1, (fundingPotential_same rfl rfl rfl rfl).le.trans
+      (exitsBound.2.trans buildersBound.2)⟩
 
 /-- From Gloas, the funding replay of a block, stage by stage. -/
 private theorem funding_block_replay_gloas {fork : Fork} {s : BeaconState preset fork}
@@ -729,54 +877,60 @@ private theorem funding_block_replay_gloas {fork : Fork} {s : BeaconState preset
       (fun _ _ ok => effectiveKept_data (by rw [(processAttestation_registry ok).1]))
       (fun _ _ ok electra => SamePendingQueue.attestation electra ok) h ok) attestedBound
       rewardedOk
-  obtain ⟨exited, exitOk, ok⟩ := bind_ok_iff.mp ok
-  have exitOne {a b : BeaconState preset fork} {signed : SignedVoluntaryExit}
-      (h : BalancesMatch a) (ok : processVoluntaryExit config checks a signed = .ok b) :
-      BalancesMatch b ∧ fundingPotential b (fundingSources b ++ extra) ≤
-        fundingPotential a (fundingSources a ++ extra) :=
-    ⟨(frame_processVoluntaryExit ok).balancesMatch h,
-      funding_block_same ((frame_processVoluntaryExit ok).balancesMatch h)
-        (registryLifecycle_processVoluntaryExit ok) (sameSizes_processVoluntaryExit ok).1
-        (frame_processVoluntaryExit ok).slot (effectiveKept_voluntaryExit ok)
-        (fun _ => SamePendingQueue.voluntary ok)
-        (initiateValidatorExit_balances_eq_and_pendingConsolidations_eq
-          (processVoluntaryExit_initiates ok)).1⟩
-  have exitedBound := funding_block_carry
-    (fun _ _ h ok => funding_block_fold (fun _ _ _ h ok => exitOne h ok) h
-      (by simpa only [← Array.foldlM_toList] using ok)) rewardedBound exitOk
-  obtain ⟨changed, changedOk, ok⟩ := bind_ok_iff.mp ok
-  have changedBound : FundingReplay extra s changed := by
-    apply funding_block_carry _ exitedBound changedOk
-    intro a b matched action
-    unfold processBlsToExecutionChanges at action
-    split at action
-    · exact funding_block_fold (fun _ _ _ h ok =>
-        ⟨(frame_processBlsToExecutionChange ok).balancesMatch h,
-          funding_block_same ((frame_processBlsToExecutionChange ok).balancesMatch h)
-            (registryLifecycle_processBlsToExecutionChange ok)
-            (sameSizes_processBlsToExecutionChange ok).1
-            (frame_processBlsToExecutionChange ok).slot (effectiveKept_blsChange ok)
-            (fun _ => SamePendingQueue.bls ok) (coverage_bls ok)⟩) matched
+  -- From PQ the block holds no voluntary exit, credential change, payload attestation or sync
+  -- aggregate.
+  split at ok
+  · rename_i before
+    obtain ⟨exited, exitOk, ok⟩ := bind_ok_iff.mp ok
+    have exitOne {a b : BeaconState preset fork} {signed : SignedVoluntaryExit}
+        (h : BalancesMatch a) (ok : processVoluntaryExit config checks a signed = .ok b) :
+        BalancesMatch b ∧ fundingPotential b (fundingSources b ++ extra) ≤
+          fundingPotential a (fundingSources a ++ extra) :=
+      ⟨(frame_processVoluntaryExit ok).balancesMatch h,
+        funding_block_same ((frame_processVoluntaryExit ok).balancesMatch h)
+          (registryLifecycle_processVoluntaryExit ok) (sameSizes_processVoluntaryExit ok).1
+          (frame_processVoluntaryExit ok).slot (effectiveKept_voluntaryExit ok)
+          (fun _ => SamePendingQueue.voluntary ok)
+          (initiateValidatorExit_balances_eq_and_pendingConsolidations_eq
+            (processVoluntaryExit_initiates ok)).1⟩
+    have exitedBound := funding_block_carry
+      (fun _ _ h ok => funding_block_fold (fun _ _ _ h ok => exitOne h ok) h
+        (by simpa only [← Array.foldlM_toList] using ok)) rewardedBound exitOk
+    obtain ⟨changed, changedOk, ok⟩ := bind_ok_iff.mp ok
+    have changedBound : FundingReplay extra s changed := by
+      apply funding_block_carry _ exitedBound changedOk
+      intro a b matched action
+      unfold processBlsToExecutionChanges at action
+      split at action
+      · exact funding_block_fold (fun _ _ _ h ok =>
+          ⟨(frame_processBlsToExecutionChange ok).balancesMatch h,
+            funding_block_same ((frame_processBlsToExecutionChange ok).balancesMatch h)
+              (registryLifecycle_processBlsToExecutionChange ok)
+              (sameSizes_processBlsToExecutionChange ok).1
+              (frame_processBlsToExecutionChange ok).slot (effectiveKept_blsChange ok)
+              (fun _ => SamePendingQueue.bls ok) (coverage_bls ok)⟩) matched
+          (by simpa only [← Array.foldlM_toList] using action)
+      · cases action; exact ⟨matched, Nat.le_refl _⟩
+    obtain ⟨witnessed, witnessedOk, ok⟩ := bind_ok_iff.mp ok
+    -- A payload attestation changes nothing in the state.
+    have witnessedBound : FundingReplay extra s witnessed := by
+      apply funding_block_carry _ changedBound witnessedOk
+      intro a b matched action
+      have same : b = a := foldlM_ok_rel (fun a b : BeaconState preset fork => b = a)
+        (fun _ => rfl) (fun one two => two.trans one)
+        (fun _ _ _ ok => processPayloadAttestation_eq ok)
         (by simpa only [← Array.foldlM_toList] using action)
-    · cases action; exact ⟨matched, Nat.le_refl _⟩
-  obtain ⟨witnessed, witnessedOk, ok⟩ := bind_ok_iff.mp ok
-  -- A payload attestation changes nothing in the state.
-  have witnessedBound : FundingReplay extra s witnessed := by
-    apply funding_block_carry _ changedBound witnessedOk
-    intro a b matched action
-    have same : b = a := foldlM_ok_rel (fun a b : BeaconState preset fork => b = a)
-      (fun _ => rfl) (fun one two => two.trans one)
-      (fun _ _ _ ok => processPayloadAttestation_eq ok)
-      (by simpa only [← Array.foldlM_toList] using action)
-    subst same
-    exact ⟨matched, Nat.le_refl _⟩
-  -- The sync aggregate ends the replay.
-  exact funding_block_record_kept (by decide) (by decide)
-    (fun _ _ ok => (frame_processSyncAggregate ok).toFrame)
-    (fun _ _ ok => by obtain ⟨_, rfl⟩ := processSyncAggregate_eq ok; exact .of_data rfl)
-    (fun _ _ ok => (sameSizes_processSyncAggregate ok).1)
-    (fun _ _ ok => by obtain ⟨_, rfl⟩ := processSyncAggregate_eq ok; exact effectiveKept_data)
-    (fun _ _ ok _ => by obtain ⟨_, rfl⟩ := processSyncAggregate_eq ok; rfl) witnessedBound ok
+      subst same
+      exact ⟨matched, Nat.le_refl _⟩
+    -- The sync aggregate ends the replay.
+    exact funding_block_record_kept (by decide) (by decide)
+      (fun _ _ ok => (frame_processSyncAggregate ok).toFrame)
+      (fun _ _ ok => by obtain ⟨_, rfl⟩ := processSyncAggregate_eq ok; exact .of_data rfl)
+      (fun _ _ ok => (sameSizes_processSyncAggregate ok).1)
+      (fun _ _ ok => by obtain ⟨_, rfl⟩ := processSyncAggregate_eq ok; exact effectiveKept_data)
+      (fun _ _ ok _ => by obtain ⟨_, rfl⟩ := processSyncAggregate_eq ok; rfl) witnessedBound ok
+  · cases ok
+    exact rewardedBound
 
 /-- A block preserves funding except for its recorded external credits.
 

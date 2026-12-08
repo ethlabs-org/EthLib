@@ -207,8 +207,8 @@ theorem segment_passDebit_le_guarded {m n : ForkedBeaconState preset}
     Nat.zero_add, Nat.add_zero]
   -- The pass reads the registry, the slot and the scores of `u`, after one update of the scores.
   obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
-  have one := justified.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
-  have two := scored.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
+  have one := justified.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
+  have two := scored.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
   have validators : pass.validators = u.state.validators := two.1.trans one.1
   have slot : pass.slot = u.state.slot := two.2.2.2.2.trans one.2.2.2.2
   have passEpoch : getCurrentEpoch pass = getCurrentEpoch u.state := by
