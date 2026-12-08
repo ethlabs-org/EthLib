@@ -358,4 +358,52 @@ theorem upgradeToPq_attesterRecords {config : Config} {pre : BeaconState preset 
     cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
       simp [liftSsz, Except.mapError, bind, Except.bind]
 
+/-- The upgrade to PQ never raises an activation epoch.
+
+A registered validator takes the least of its activation and the upgrade epoch, or keeps it. -/
+theorem upgradePqValidator_activation_le {v w : Validator} {epoch finalized delay : Epoch}
+    {registered : Bool} (ok : upgradePqValidator epoch finalized delay registered v = .ok w) :
+    w.activationEpoch.toNat ≤ v.activationEpoch.toNat := by
+  rw [upgradePqValidator_eq ok]
+  split
+  · split
+    · dsimp only
+      simp only [UInt64.min_def]
+      split <;> simp_all [UInt64.le_iff_toNat_le] <;> omega
+    · exact Nat.le_refl _
+  split
+  · exact Nat.le_refl _
+  · exact Nat.le_refl _
+
+/-- After the upgrade to PQ, each attester record names a validator of the registry.
+
+Its activation epoch is set: the validator was active at the upgrade, which raises no activation.
+-/
+theorem upgradeToPq_records_activated {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    ∀ record ∈ (post.attesterRecords (by decide)).data, ∃ w,
+      post.validators.data[record.validatorIndex.toNat]? = some w ∧
+        w.activationEpoch ≠ FAR_FUTURE_EPOCH := by
+  intro record member
+  obtain ⟨-, -, -, v, found, active⟩ :=
+    (computeAttesterRecords_spec (upgradeToPq_attesterRecords ok)).2.2 record member
+  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators ok)
+  have inside := (Array.getElem?_eq_some_iff.mp found).1
+  have outside : record.validatorIndex.toNat < post.validators.data.size := size ▸ inside
+  have read : pre.validators.data[record.validatorIndex.toNat] = v := by
+    rw [Array.getElem?_eq_getElem inside] at found
+    exact Option.some.inj found
+  have step := each _ inside outside
+  rw [read] at step
+  refine ⟨_, Array.getElem?_eq_getElem outside, fun far => ?_⟩
+  have lowered := upgradePqValidator_activation_le step
+  -- Active at the upgrade: the activation is at most the epoch, which is below the exit.
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
+  have activated := UInt64.le_iff_toNat_le.mp active.1
+  have below := UInt64.lt_iff_toNat_lt.mp active.2
+  have top := v.exitEpoch.toNat_lt
+  have value : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  rw [far, value] at lowered
+  omega
+
 end EthLib.Consensus
