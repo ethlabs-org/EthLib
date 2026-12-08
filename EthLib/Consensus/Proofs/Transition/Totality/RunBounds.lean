@@ -53,8 +53,10 @@ structure RunStart where
   gaps : Nat
   /-- One upward hysteresis band for each validator of the start registry. -/
   bands : Nat
-  /-- A bound on the deposit balance carried into the first epoch. -/
-  carry : Nat
+  /-- A bound on the consolidation churn of each epoch. -/
+  consolidationChurn : Nat
+  /-- One upward hysteresis band for each validator that can enter in an epoch. -/
+  entrantBands : Nat
 
 /-- The rise of the exit ceiling in one epoch.
 
