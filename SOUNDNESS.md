@@ -4448,14 +4448,15 @@ The store checks a vote against the committees in the state of its target, while
 In a store with a forward clock, `Store.ForwardReachable.votesHaveOrigins` gives each latest vote the facts of its attestation.
 From those facts, `VoteOrigin.exists_mem_committee` (`Consensus/Proofs/ForkChoice/VoteOrigins.lean`) places the voter in a committee of the slot of its attestation, in the state of its target.
 `mem_getCommitteesBetweenSlots` (`Consensus/Proofs/ForkChoice/FastConfirmation/Basic.lean`) places each member of a committee of a slot of the range, in the state of the head, among the members that the rule reads.
-`Store.ForwardReachableWith.supportersOf_mem_committees` (`Consensus/Proofs/ForkChoice/FastConfirmation/Committees.lean`) proves the assumption for a range with part of an epoch, when the head descends from the block.
+`Store.ForwardReachableWith.supportersOf_mem_committees_of_lt_pq` (`Consensus/Proofs/ForkChoice/FastConfirmation/Committees.lean`) proves the assumption for a range with part of an epoch, when the head descends from the block.
+It holds before PQ only, a temporary cut: from PQ a vote one epoch after the block reads the committees past the window that a run keeps.
 It needs a store built with a forward clock and one setting of the signature checks, as on an honest node.
 Such a range ends at most one epoch after its start, so the vote of each supporter is at most one epoch after the block.
 `Store.ForwardReachable.slot_le_of_blockState_of_getCurrentSlot` (`Consensus/Proofs/ForkChoice/BlockStates.lean`) puts each block state of a store with a forward clock at or before the current slot.
 So the state of the head is at most one epoch after the vote.
 `Store.ForwardReachableWith.committeesKept_of_voteOrigin` (`Consensus/Proofs/ForkChoice/CommitteeAgreement.lean`) then makes the state of the target and the state of the head agree on the count and the committees of the slot of the vote.
-`Store.ForwardReachableWith.supportersOf_mem_committees` also needs an anchor block not after its state, the start of the range at or before the block, both lookaheads of the seed at least one epoch, and a ring of mixes longer than the minimum lookahead plus two epochs; both presets satisfy the last two.
-`Store.ForwardReachableWith.lt_two_mul_honest_supportersOf_of_partialRange` is the corollary without the assumption.
+`Store.ForwardReachableWith.supportersOf_mem_committees_of_lt_pq` also needs an anchor block not after its state, the start of the range at or before the block, both lookaheads of the seed at least one epoch, and a ring of mixes longer than the minimum lookahead plus two epochs; both presets satisfy the last two.
+`Store.ForwardReachableWith.lt_two_mul_honest_supportersOf_of_partialRange_of_lt_pq` is the corollary without the assumption.
 The corollaries apply `lt_two_mul_honest_supportersOf_of_weighed`, which builds those sets for any `W` that holds the supporters and the active members of the committees, and whose stake the weight covers.
 `lt_two_mul_honest_supportersOf_of_covered` drops that assumption when the range of the adversary holds a whole epoch.
 Its set `W` is then every validator active in the source of balances, which holds each supporter.
@@ -4526,7 +4527,7 @@ The receiver's block handler then validates the delivered block as the voter's d
 `BlocksAdmitted` assumes the rest: that a block that passes validation also passes the remaining steps of the block handler.
 
 `Execution.isAncestor_getHead_of_historical_anchor` in `Consensus/Proofs/ForkChoice/FastConfirmation/HistoricalAnchor.lean` derives later head ancestry from a guarded historical margin.
-It applies `Execution.source_surplus_or_historical_evidence`, which derives the receiver's source-weight surplus from the caller's checked reads, rather than assuming that surplus.
+It applies `Execution.source_surplus_or_historical_evidence_of_lt_pq`, which derives the receiver's source-weight surplus from the caller's checked reads, rather than assuming that surplus.
 The conclusion retains alternatives: a collision between blocks held by honest stores, or `HistoricalDirectSafetyEvidence`.
 That evidence is the alternative of `Execution.finalized_prefix_or_accountable`: for two runs from the anchor to held states, the direct-safety stake inequality or hash evidence.
 It also records that the store's later justified root does not read its earlier finalized root, so it is false whenever that read succeeds.
@@ -4745,7 +4746,7 @@ Three times their stake is at least three times the computed support plus the ma
 `quorum_of_no_conflicting_checkpoint` takes that count as a hypothesis and, when the one-third test passes, applies it; it does not show that the target is justified.
 `quorum_of_current_target` applies the count in the same way when the two-thirds test passes.
 Then three times the voters' stake is at least twice the total active balance plus the margin of the count.
-`Execution.honestTargetVotes_of_byzantineStakeAtMost` (`Consensus/Proofs/ForkChoice/FastConfirmation/TargetCount.lean`) derives the count from `TargetCountBounds`.
+`Execution.honestTargetVotes_of_byzantineStakeAtMost_of_lt_pq` (`Consensus/Proofs/ForkChoice/FastConfirmation/TargetCount.lean`) derives the count from `TargetCountBounds`, before PQ only, as a temporary cut.
 `TargetCountBounds` is stated for the pulled-up state of the head.
 It assumes that the Byzantine stake is at most the threshold share of the active members of the committees so far, as in Assumption 2.
 Those are the committees of the epoch so far.
@@ -4813,7 +4814,7 @@ Every up-to-date honest head descends from the confirmed root from the call up t
 It replaces `consistent` and `leaf` of `Execution.honestHeadsCover_of_signed_justification` by the checks that the call passed and their inputs.
 Its other premises are those of that headline, with the root fixed to the root that the call stores.
 The root is held by every up-to-date honest store from the call on.
-An honest supporter behind the caller's margin sent a vote above the root before the call's slot (`Execution.honest_vote_of_caller_margin`).
+An honest supporter behind the caller's margin sent a vote above the root before the call's slot (`Execution.honest_vote_of_caller_margin_of_lt_pq`, before PQ only for now).
 `Execution.rootHeld_of_honest_vote` then delivers the root.
 `Execution.rootViableAt_of_checked` in the same file gives the root's viability at each time.
 A justified checkpoint of the call's epoch or before is comparable with the root (`Execution.justified_comparable_of_checked`).
@@ -4940,7 +4941,7 @@ From Gloas it takes three premises, each saying nothing before Gloas.
 `supply` is a `CheckpointHeadWeightCeiling`: each weight of the weak-head test at an honest justified state through the limit is at most 2·10^17 Gwei.
 A private step of the same file shows that each call keeps the call invariant, given the invariant at every earlier call.
 The call invariant and the walk of a call are in `ConfirmedCalls.lean`.
-From Altair the step derives quorum drift with `Execution.quorumDriftWithin`; at every fork it derives the honest target count with `Execution.honestTargetVotes_of_byzantineStakeAtMost`.
+From Altair the step derives quorum drift with `Execution.quorumDriftWithin`; it derives the honest target count with `Execution.honestTargetVotes_of_byzantineStakeAtMost_of_lt_pq`, before PQ only for now.
 The endpoint assumes quorum drift only before Altair and does not assume the honest target count.
 Its parameter facts include `CapOrder` and `ActivationWithinMaxEffective`, which the drift bound reads.
 For the seed lookahead it takes `Preset.SeedLookaheadAtLeastThree` instead, a lookahead of at least three epochs.

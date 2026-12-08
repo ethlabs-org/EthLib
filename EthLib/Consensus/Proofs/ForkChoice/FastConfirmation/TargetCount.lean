@@ -264,6 +264,7 @@ private theorem Execution.exists_attestation_of_latestMessages {anchor : Store p
 This holds when the block of the target is near, or when the head is in the current epoch.
 -/
 private theorem Execution.mem_window_of_target {anchor : Store preset fork}
+    (before : fork < .pq)
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
@@ -338,12 +339,13 @@ private theorem Execution.mem_window_of_target {anchor : Store preset fork}
         headState ∧
       getCommitteeCountPerSlot headState (computeEpochAtSlot preset attestation.data.slot) =
         getCommitteeCountPerSlot targetState (computeEpochAtSlot preset attestation.data.slot) := by
-    rcases inReach with near | atOrAfter
-    · exact reached.committeesKept_of_voteOrigin anchorSlot minLookahead maxLookahead (by omega)
-        rootFound headDescends origin rfl voteDescends
-        (by rw [voteEpoch]; exact near rootBlock rootFound) targetFound headFound
-        (by rw [voteEpoch]; omega)
-    · -- The state of the target checkpoint runs on to the state of the head.
+    -- When the head block is in the current epoch, the state of the target checkpoint runs on to
+    -- the state of the head.
+    have fromCheckpoint (atOrAfter : first ≤ headBlock.slot) :
+        CommitteesKept (computeEpochAtSlot preset attestation.data.slot) targetState headState ∧
+          getCommitteeCountPerSlot headState (computeEpochAtSlot preset attestation.data.slot) =
+            getCommitteeCountPerSlot targetState
+              (computeEpochAtSlot preset attestation.data.slot) := by
       have startOk : computeStartSlotAtEpoch preset attestation.data.target.epoch = .ok first := by
         rw [targetEpoch]
         exact firstOk
@@ -352,11 +354,37 @@ private theorem Execution.mem_window_of_target {anchor : Store preset fork}
         rw [targetEq]
         exact headTarget
       have run := reached.runKept_of_checkpointState anchorSlot checkpoint headBlockFound startOk
-        (atOrAfter headBlock headBlockFound) targetFound headFound
+        atOrAfter targetFound headFound
       -- The target state is in the epoch of the vote or a later one.
       have targetEpochLe := reached.epoch_le_of_checkpointState targetFound origin.targetEpoch
+      -- From PQ the run reads the vote's epoch, which is that of the head and of the target state.
+      have headAt : getCurrentEpoch headState = computeEpochAtSlot preset attestation.data.slot :=
+        UInt64.le_antisymm (UInt64.le_iff_toNat_le.mpr (by rw [voteEpoch]; exact headCurrent))
+          (UInt64.le_trans (UInt64.le_iff_toNat_le.mpr targetEpochLe) run.later)
       exact run.committees_count (by omega) (le_activityFixedEpoch maxLookahead (by omega))
-        (by rw [voteEpoch]; omega)
+        (by rw [voteEpoch]; omega) fun _ =>
+          ⟨UInt64.le_iff_toNat_le.mpr (by rw [getPreviousEpoch_toNat, headAt]; omega),
+            UInt64.le_iff_toNat_le.mpr targetEpochLe⟩
+    rcases inReach with near | atOrAfter
+    · by_cases late : first ≤ headBlock.slot
+      · exact fromCheckpoint late
+      -- From PQ the head state is in the vote's epoch or the one before it.
+      have headRecent : .pq ≤ fork →
+          getPreviousEpoch headState ≤ computeEpochAtSlot preset attestation.data.slot :=
+        fun _ => UInt64.le_iff_toNat_le.mpr (by rw [getPreviousEpoch_toNat, voteEpoch]; omega)
+      by_cases blockAtVote : computeEpochAtSlot preset attestation.data.slot ≤
+          computeEpochAtSlot preset rootBlock.slot
+      · exact reached.committeesKept_of_voteOrigin anchorSlot minLookahead maxLookahead (by omega)
+          rootFound headDescends origin rfl voteDescends
+          (by rw [voteEpoch]; exact near rootBlock rootFound) targetFound headFound
+          (by rw [voteEpoch]; omega) headRecent fun _ => blockAtVote
+      by_cases pq : .pq ≤ fork
+      · exact absurd pq (Nat.not_le_of_lt before)
+      · exact reached.committeesKept_of_voteOrigin anchorSlot minLookahead maxLookahead (by omega)
+          rootFound headDescends origin rfl voteDescends
+          (by rw [voteEpoch]; exact near rootBlock rootFound) targetFound headFound
+          (by rw [voteEpoch]; omega) headRecent fun before => absurd before pq
+    · exact fromCheckpoint (atOrAfter headBlock headBlockFound)
   obtain ⟨kept, count⟩ := agree
   -- The slot of the vote is in the range that the rule reads.
   have low : first ≤ attestation.data.slot := by
@@ -388,6 +416,7 @@ Then the premise on stale heads gives the membership.
 For a head with a block in the current epoch, or a block at most one epoch back, it is proved.
 -/
 private theorem Execution.mem_window_of_target_or_stale {anchor : Store preset fork}
+    (before : fork < .pq)
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
@@ -410,7 +439,7 @@ private theorem Execution.mem_window_of_target_or_stale {anchor : Store preset f
     v ∈ participants := by
   by_cases atOrAfter : ∀ headBlock : BeaconBlock preset fork,
       ((e.world k).state w).blocks[head.root]? = some headBlock → first ≤ headBlock.slot
-  · exact Execution.mem_window_of_target anchored start anchorSlot minLookahead
+  · exact Execution.mem_window_of_target before anchored start anchorSlot minLookahead
       maxLookahead ring honest slotOk firstOk lastOk windowOk targetOk origin (.inr atOrAfter)
   -- The block of the head is before the start of the epoch, so it is the block of the target.
   obtain ⟨headBlock, headFound, below⟩ : ∃ headBlock : BeaconBlock preset fork,
@@ -435,7 +464,7 @@ private theorem Execution.mem_window_of_target_or_stale {anchor : Store preset f
     exact rooted.symm
   by_cases near : (computeEpochAtSlot preset slot).toNat ≤
       (computeEpochAtSlot preset headBlock.slot).toNat + 1
-  · refine Execution.mem_window_of_target anchored start anchorSlot minLookahead
+  · refine Execution.mem_window_of_target before anchored start anchorSlot minLookahead
       maxLookahead ring honest slotOk firstOk lastOk windowOk targetOk origin (.inl ?_)
     intro rootBlock found
     rw [rootIsHead, headFound, Option.some.injEq] at found
@@ -446,9 +475,12 @@ private theorem Execution.mem_window_of_target_or_stale {anchor : Store preset f
 
 /-- Honest validators hold the count that the rule makes for the target, with a margin.
 
-The count follows from a bound on the Byzantine stake. -/
-theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· ∈ J)]
-    {anchor : Store preset fork}
+The count follows from a bound on the Byzantine stake.
+
+Before PQ only, a temporary cut (workbench #2, 7514521082): the all-fork form returns once the PQ
+arm where the target block is one epoch before the vote closes. -/
+theorem Execution.honestTargetVotes_of_byzantineStakeAtMost_of_lt_pq [DecidablePred (· ∈ J)]
+    {anchor : Store preset fork} (before : fork < .pq)
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     -- The anchor's invariant and the preset's aligned maximum balances give aligned balances.
@@ -514,7 +546,7 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
     exact List.mem_toFinset.mpr (mem_of_filterM_ok countedOk member)
   have countedFound : ∀ v ∈ counted, ∃ validator,
       state.validators.data[v.toNat]? = some validator ∧
-      isActiveValidator validator (getCurrentEpoch state) = true := by
+      isActiveValidatorAtFork fork validator (getCurrentEpoch state) = true := by
     intro v member
     apply (mem_iff_of_getActiveValidatorIndicesChecked_ok activeOk).mp
     rw [activeEq]
@@ -548,7 +580,7 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
       rw [targetEq]
       exact targetOk
     exact Store.mem_activeMembers.mpr
-      ⟨Execution.mem_window_of_target_or_stale anchored start anchorSlot minLookahead
+      ⟨Execution.mem_window_of_target_or_stale before anchored start anchorSlot minLookahead
         maxLookahead ring stale caller bounded headRead slotOk startOk lastOk participantsOk
         currentTarget origin,
         countedFound v (List.mem_toFinset.mp (Finset.mem_filter.mp member).1)⟩

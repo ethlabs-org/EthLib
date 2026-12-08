@@ -2195,6 +2195,8 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, these theorems now hold before PQ only, under new names with the suffix `_of_lt_pq` and a first premise `before : fork < .pq`, as a temporary cut: `Store.ForwardReachableWith.supportersOf_mem_committees_of_near`, `Store.ForwardReachableWith.supportersOf_mem_committees` and `Store.ForwardReachableWith.lt_two_mul_honest_supportersOf_of_partialRange` (`Consensus/Proofs/ForkChoice/FastConfirmation/Committees.lean`), and `Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost` and `Store.ForwardReachableWith.weight_add_weight_le_withBoost` (`Consensus/Proofs/ForkChoice/SiblingCap.lean`), `Execution.honestTargetVotes_of_byzantineStakeAtMost` (`Consensus/Proofs/ForkChoice/FastConfirmation/TargetCount.lean`), and `Execution.source_surplus_or_historical_evidence_with`, `Execution.source_surplus_or_historical_evidence` and `Execution.honest_vote_of_caller_margin` (`Consensus/Proofs/ForkChoice/FastConfirmation/SourceWindowMargin.lean`).
+  From PQ a vote one epoch after the block reads committees outside the window that a run keeps; the all-fork forms return once that case is proved.
 - In Lean, the supply bound of a block (`Consensus/Proofs/Transition/Totality/SupplyBlock.lean`) holds at every fork with PQ.
   `flags_proposerSlashing` takes a `ProposerSlashing fork`, `syncStart_same` takes `.altair ≤ fork ∧ fork < .pq`, the guard of the sync aggregate, and `RequestsStart` reads the voluntary exits of the body before PQ.
   The bounds themselves do not change: from PQ the attestations read the base reward of the curve, which is at most that of the total active balance.

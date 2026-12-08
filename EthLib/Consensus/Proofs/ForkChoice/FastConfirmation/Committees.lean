@@ -53,9 +53,12 @@ theorem epochAtSlot_le_of_not_isFullValidatorSetCovered {startSlot endSlot slot 
       Nat.div_le_div_right (by omega)
     _ = startSlot.toNat / preset.SLOTS_PER_EPOCH.toNat + 1 := Nat.add_div_right _ positive
 
-/-- Each supporter of a block is a member of the committees that the rule reads for a range. -/
-theorem Store.ForwardReachableWith.supportersOf_mem_committees_of_near
-    {checks : SignatureChecks}
+/-- Each supporter of a block is a member of the committees that the rule reads for a range.
+
+Before PQ only, a temporary cut (workbench #2, 7514521082): the all-fork form returns once the PQ
+arm where the vote is one epoch after the block closes. -/
+theorem Store.ForwardReachableWith.supportersOf_mem_committees_of_near_of_lt_pq
+    {checks : SignatureChecks} (before : fork < .pq)
     -- The anchor block is not after its state.
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     -- The store is built with one setting of the checks.
@@ -118,16 +121,36 @@ theorem Store.ForwardReachableWith.supportersOf_mem_committees_of_near
   -- The target state and the head state agree on the committees of the vote.
   obtain ⟨targetState, index, committee, targetFound, below, committeeOk, member⟩ :=
     origin.exists_mem_committee
-  obtain ⟨kept, count⟩ := reached.committeesKept_of_voteOrigin anchorSlot minLookahead
-    maxLookahead (by omega) found descends origin votedRoot voteDescends (by omega) targetFound
-    headFound (by omega)
+  -- From PQ the head state is in the vote's epoch or the one after it.
+  have headRecent : .pq ≤ fork →
+      getPreviousEpoch headState ≤ computeEpochAtSlot preset attestation.data.slot :=
+    fun _ => UInt64.le_iff_toNat_le.mpr (by rw [getPreviousEpoch_toNat]; omega)
+  have agree : CommitteesKept (computeEpochAtSlot preset attestation.data.slot) targetState
+        headState ∧
+      getCommitteeCountPerSlot headState (computeEpochAtSlot preset attestation.data.slot) =
+        getCommitteeCountPerSlot targetState (computeEpochAtSlot preset attestation.data.slot) := by
+    by_cases blockAtVote : computeEpochAtSlot preset attestation.data.slot ≤
+        computeEpochAtSlot preset block.slot
+    · exact reached.committeesKept_of_voteOrigin anchorSlot minLookahead maxLookahead (by omega)
+        found descends origin votedRoot voteDescends (by omega) targetFound headFound (by omega)
+        headRecent fun _ => blockAtVote
+    by_cases pq : .pq ≤ fork
+    · exact absurd pq (Nat.not_le_of_lt before)
+    · exact reached.committeesKept_of_voteOrigin anchorSlot minLookahead maxLookahead (by omega)
+        found descends origin votedRoot voteDescends (by omega) targetFound headFound (by omega)
+        headRecent fun before => absurd before pq
+  obtain ⟨kept, count⟩ := agree
   rw [← UInt64.le_iff_toNat_le] at low high
   exact Store.mem_getCommitteesBetweenSlots participantsOk low high
     (Store.blockState_ok_iff.mpr headFound) (count ▸ below)
     ((kept _ _ rfl).trans committeeOk) member
 
-/-- Each supporter of a block is a member of the committees that the rule reads for a range. -/
-theorem Store.ForwardReachableWith.supportersOf_mem_committees {checks : SignatureChecks}
+/-- Each supporter of a block is a member of the committees that the rule reads for a range.
+
+Before PQ only, a temporary cut (workbench #2, 7514521082): the all-fork form returns once the PQ
+arm where the vote is one epoch after the block closes. -/
+theorem Store.ForwardReachableWith.supportersOf_mem_committees_of_lt_pq {checks : SignatureChecks}
+    (before : fork < .pq)
     -- The anchor block is not after its state.
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     -- The store is built with one setting of the checks.
@@ -151,8 +174,8 @@ theorem Store.ForwardReachableWith.supportersOf_mem_committees {checks : Signatu
     -- The rule reads the committees in the state of the head.
     (participantsOk : store.getCommitteesBetweenSlots head startSlot lastSlot = .ok participants) :
     ∀ v ∈ store.supportersOf balanceSource ⟨root, .pending⟩, v ∈ participants :=
-  reached.supportersOf_mem_committees_of_near anchorSlot minLookahead maxLookahead ring slotOk
-    blockOk startLe lastOk descends
+  reached.supportersOf_mem_committees_of_near_of_lt_pq before anchorSlot minLookahead maxLookahead
+    ring slotOk blockOk startLe lastOk descends
     -- A range without a whole epoch ends at most one epoch after its start.
     (epochAtSlot_le_of_not_isFullValidatorSetCovered partialRange (by
       obtain ⟨-, value⟩ := subChecked_ok_iff.mp lastOk
@@ -164,9 +187,13 @@ theorem Store.ForwardReachableWith.supportersOf_mem_committees {checks : Signatu
 
 Here `W` is the active members of the committees of the range, as in Section 2.1 of the paper.
 
-Each supporter is a member of those committees, which the theorem proves, not assumes. -/
-theorem Store.ForwardReachableWith.lt_two_mul_honest_supportersOf_of_partialRange
+Each supporter is a member of those committees, which the theorem proves, not assumes.
+
+Before PQ only, a temporary cut (workbench #2, 7514521082): the all-fork form returns once the PQ
+arm where the vote is one epoch after the block closes. -/
+theorem Store.ForwardReachableWith.lt_two_mul_honest_supportersOf_of_partialRange_of_lt_pq
     {checks : SignatureChecks} {J : Set ValidatorIndex} [DecidablePred (· ∈ J)]
+    (before : fork < .pq)
     -- The anchor block must not be after its state.
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     -- The store must be built with one setting of the checks.
@@ -227,8 +254,8 @@ theorem Store.ForwardReachableWith.lt_two_mul_honest_supportersOf_of_partialRang
         {v ∈ store.supportersOf balanceSource ⟨root, .pending⟩ | v ∈ J} :=
   Store.lt_two_mul_honest_supportersOf_of_isOneConfirmed within slotOk blockOk parentOk boostOk
     firstOk lastOk maximumOk discountOk adversaryOk rangeOk participantsOk confirmed
-    (reached.supportersOf_mem_committees anchorSlot minLookahead maxLookahead ring slotOk
-      blockOk startLe lastOk descends partialRange participantsOk)
+    (reached.supportersOf_mem_committees_of_lt_pq before anchorSlot minLookahead maxLookahead ring
+      slotOk blockOk startLe lastOk descends partialRange participantsOk)
     aligned increment dishonest byzantine
 
 end EthLib.Consensus
