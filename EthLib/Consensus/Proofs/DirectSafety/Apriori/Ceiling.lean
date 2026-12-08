@@ -995,8 +995,9 @@ theorem newly_slashed_count_le {g x y : ForkedBeaconState preset}
 
 /-- A delayed-slashing site keeps the withdrawal bound of a newly slashed Run prefix.
 
-The epoch prefix starts after slot processing, and may hold any stages, the PQ reserve rewards
-among them. -/
+The epoch prefix starts after slot processing, and may hold any stages.
+
+The PQ reserve rewards can be among them. -/
 private theorem newly_slashed_epoch_prefix {x m : ForkedBeaconState preset}
     (pre : Run config checks x m) (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
