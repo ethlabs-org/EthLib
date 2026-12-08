@@ -122,8 +122,8 @@ private theorem pending_key_claim (h : Setting config checks g split fin pulled 
   have electra : .pectra ≤ fork := h.electra
   obtain ⟨c, cMember, cIndex⟩ := charged
   obtain ⟨a, b, pre, step, post, split', vv, w, found, foundB, unset, set, activated, amount,
-    epoch⟩ := Internal.charge_activated (x := ⟨fork, split⟩) electra tailC c
-    (tailC.departure_charge_site c cMember)
+    epoch⟩ := Internal.charge_activated (x := ⟨fork, split⟩) electra tailC
+    (Nat.lt_trans h.early (by decide)) c (tailC.departure_charge_site c cMember)
   rw [cIndex] at found foundB
   -- the charge counts, so `exitQ` is its amount
   have exitQEq : Internal.exitQ tailC v.toNat = c.amount := by

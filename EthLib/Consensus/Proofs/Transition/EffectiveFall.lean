@@ -1201,6 +1201,8 @@ private theorem partialsEpochFrameLaws : EpochFrameLaws (@PartialsSame preset fo
   initiateValidatorExit := partialsSame_initiateValidatorExit
   addValidatorToRegistry := fun computed _ =>
     .of_frame fun e => addValidator_departureQueues e computed
+  registerDepositIdentity _ _ _ _ _ _ _ := fun _ => rfl
+  bookConsolidation _ _ _ _ _ _ _ _ _ _ := fun _ => rfl
   eth1DataVotes _ _ := fun _ => rfl
   inactivityScores _ _ := fun _ => rfl
   slashings _ _ := fun _ => rfl
@@ -1213,6 +1215,7 @@ private theorem partialsEpochFrameLaws : EpochFrameLaws (@PartialsSame preset fo
   syncCommittees _ _ _ := fun _ => rfl
   proposerLookahead _ _ := fun _ => rfl
   ptcWindow _ _ := fun _ => rfl
+  preregistrationExpiry _ _ := fun _ => rfl
 
 /-- From Altair, the epoch transition keeps the queue. -/
 private theorem partialsSame_processEpoch (altair : .altair ≤ fork)
