@@ -357,8 +357,11 @@ theorem RunKept.activeIndices (run : RunKept state after) {epoch : Epoch}
     exact getActiveValidatorIndices_eq_of_attesting pq kept.1 (run.records pq kept).1
       (run.attesting pq kept epoch fixed near)
   · have early := Nat.lt_of_not_le pq
-    exact ⟨(run.active early epoch fixed).getActiveValidatorIndices_eq,
-      (run.active early epoch fixed).getActiveValidatorIndicesChecked_eq⟩
+    -- Before PQ there are no attester records to agree on.
+    exact ⟨(run.active early epoch fixed).getActiveValidatorIndices_eq
+        (records := fun pq => absurd pq (Nat.not_le_of_lt early)),
+      (run.active early epoch fixed).getActiveValidatorIndicesChecked_eq
+        (records := fun pq => absurd pq (Nat.not_le_of_lt early))⟩
 
 /-- A run within one epoch keeps the active indices of each epoch up to the fixed epoch of its
 start, by plain and by checked read.
@@ -382,8 +385,10 @@ theorem RunKept.activeIndices_of_sameEpoch (run : RunKept state after)
     refine ⟨eq, ?_⟩
     unfold getActiveValidatorIndicesChecked
     simp only [pq, ↓reduceIte, eq]
-  · exact ⟨(active epoch fixed).getActiveValidatorIndices_eq,
-      (active epoch fixed).getActiveValidatorIndicesChecked_eq⟩
+  · exact ⟨(active epoch fixed).getActiveValidatorIndices_eq
+        (records := fun _ _ => congrFun records _),
+      (active epoch fixed).getActiveValidatorIndicesChecked_eq
+        (records := fun _ _ => congrFun records _)⟩
 
 /-- A run that keeps the active indices of an early enough epoch also keeps its attester seed.
 
