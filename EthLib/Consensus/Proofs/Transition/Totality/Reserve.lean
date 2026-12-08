@@ -373,6 +373,14 @@ theorem sum_getReserveValidatorIndices
       rw [List.filter_map, List.map_map]
       rfl
 
+/-- Two states with one registry at one epoch read the same base reward total, errors included. -/
+theorem getBaseRewardTotal_congr {config : Config} {other : BeaconState preset fork}
+    (validators : other.validators = state.validators)
+    (epoch : getCurrentEpoch other = getCurrentEpoch state) :
+    getBaseRewardTotal config other = getBaseRewardTotal config state := by
+  simp only [getBaseRewardTotal, getTotalReserveBalance, getReserveValidatorIndices,
+    getTotalActiveBalance, getActiveValidatorIndicesChecked, getTotalBalance, epoch, validators]
+
 /-- From PQ, the reserve total is the reserve effective sum at the current epoch.
 
 It succeeds when the effective balances fit 64 bits. -/
