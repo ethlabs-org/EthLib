@@ -1046,7 +1046,7 @@ These follow the executed spec and are unchanged before PQ.
 
 - `rewardPasses` and `attestationCredit` take the configuration and read `getBaseRewardTotal`, as `processAttestationAltair` does.
 - `mem_keysAt_epoch_of_indexable` concludes `isActiveValidatorAtFork`, because replaced signers are not active at PQ.
-- `Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost` (SiblingCap) asks its voters to be active at the fork: committee weight counts only fork-active validators, so a replaced signer past its handover would count in the stake but add no weight. Its only caller already supplies the fork-aware test (Pari `73dab6f51`).
+- `Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost` (SiblingCap) asks its voters to be active at the fork: committee weight counts only fork-active validators, so a replaced signer past its handover would count in the stake but add no weight. Its only caller already supplies the fork-aware test (Pari `73dab6f51`). At PQ epoch 2 a replaced signer (activation 0, eligibility 1, exit `FAR`, 32 increments) adds 32 to the stake while the whole-epoch maximum is the one-increment floor ([GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7513974446)).
 - `activeBalanceTotal` sums over `isActiveAtFork`.
 - `activeBalanceTotal_eq` takes `ForkActiveAt (getCurrentEpoch a) a s` instead of `ActiveKept (activityFixedEpoch a) a s`, at every fork.
   `ActiveKept` compares plain activity, which a replacement mark leaves unchanged while the fork-aware total drops the replaced validator: at epoch 1, eligibility 0 against 1 with activation 0 and exit `FAR`.
