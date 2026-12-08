@@ -142,7 +142,7 @@ theorem processEffectiveBalanceUpdates_effectiveBalanceSum_le (matched : Balance
   have owned := Array.getElem?_eq_getElem (xs := state.balances.data)
     (by rw [matched]; exact inside)
   obtain ⟨effectiveBalance, updated, scalar⟩ :=
-    processEffectiveBalanceUpdates_effectiveBalance_eq computed found owned
+    processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap computed found owned
   rw [updated, owned]
   exact updatedEffectiveBalance_mul_le (aligned _ (Array.getElem_mem _)) scalar
 
@@ -273,7 +273,10 @@ theorem supply_le_of_action {config : Config} {checks : SignatureChecks}
     · rename_i electra
       unfold pendingDepositSum
       simp only [electra, ↓reduceDIte]
-      exact processPendingDeposits_total_le edge
+      unfold processPendingDepositsAtFork at edge
+      split at edge
+      · exact processPendingDeposits_total_le_of balanceSum_applyPendingDepositPq_le edge
+      · exact processPendingDeposits_total_le edge
     · subst edge
       exact Nat.le_refl _
   case payments =>

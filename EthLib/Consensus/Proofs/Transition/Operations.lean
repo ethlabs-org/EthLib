@@ -1107,7 +1107,7 @@ theorem addValidatorToRegistry_push {pubkey : BLSPubkey}
     · cases computed
 
 /-- A new validator raises the sum of the balances by at most its amount. -/
-private theorem balanceSum_addValidatorToRegistry_le {pubkey : BLSPubkey}
+theorem balanceSum_addValidatorToRegistry_le {pubkey : BLSPubkey}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount = .ok after) :
     balanceSum after ≤ balanceSum state + amount.toNat := by
