@@ -900,6 +900,39 @@ theorem sum_reserveIssuanceAt_le {config : Config} {budget ghost : Nat}
         reserveDepartingSum config.PQ_FORK_EPOCH))).sum := rfl
   omega
 
+/-! ## The allowance of the rises of the unexited stake
+
+The run allows the unexited stake to rise by its start gaps and bands, and per epoch by the inflow
+weighted by a factor of the hysteresis. The factor is `HYSTERESIS_UPWARD_MULTIPLIER` over
+`HYSTERESIS_UPWARD_MULTIPLIER - HYSTERESIS_QUOTIENT`: an effective balance rises when the balance
+passes the upward band, at most the gain since it was last set plus a rounding gap below one
+increment. The downward multiplier does not enter: a fall sets the effective balance to the rounded
+balance, which leaves the same gap. -/
+
+/-- The numerator of the hysteresis factor on the inflow. -/
+def Preset.liftFactorNum (preset : Preset) : Nat := preset.HYSTERESIS_UPWARD_MULTIPLIER.toNat
+
+/-- The denominator of the hysteresis factor on the inflow. -/
+def Preset.liftFactorDen (preset : Preset) : Nat :=
+  preset.HYSTERESIS_UPWARD_MULTIPLIER.toNat - preset.HYSTERESIS_QUOTIENT.toNat
+
+/-- On mainnet the factor is 5 over 1. -/
+theorem Preset.liftFactor_mainnet :
+    Preset.mainnet.liftFactorNum = 5 ∧ Preset.mainnet.liftFactorDen = 1 := by decide
+
+/-- A pending deposit to a withdrawn target credits outside the churn, but not the unexited stake:
+under `ExitsOrdered`, a target whose withdrawable epoch is below the next epoch has exited by the
+current one. -/
+theorem not_unexited_of_withdrawn {validator : Validator} {current : Epoch}
+    (ordered : validator.exitEpoch ≤ validator.withdrawableEpoch)
+    (next : current.toNat + 1 < 2 ^ 64)
+    (withdrawn : validator.withdrawableEpoch < current + 1) :
+    ¬ current.toNat < validator.exitEpoch.toNat := by
+  have le := UInt64.le_iff_toNat_le.mp ordered
+  have lt := UInt64.lt_iff_toNat_lt.mp withdrawn
+  rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt next] at lt
+  omega
+
 /-! ## Totality -/
 
 /-- A bound on the reserve credit of one validator: the base reward bound times the weights of the
