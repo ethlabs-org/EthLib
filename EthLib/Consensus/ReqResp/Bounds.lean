@@ -83,6 +83,8 @@ inductive BoundsError where
 
   An epoch has at least two slots, so no slot has that epoch, and no payload has the digest. -/
   | unscheduledDigest (digest : ForkDigest)
+  /-- The digest names a fork whose wire types the decoder does not implement. -/
+  | forkNotSpecified (fork : Fork)
   deriving DecidableEq, Repr
 
 /-- The stable code of an error, one per constructor.
@@ -98,6 +100,7 @@ def BoundsError.code : BoundsError → UInt32
   | .topicNotAtFork .. => 303
   | .unknownDigest _ => 305
   | .unscheduledDigest _ => 306
+  | .forkNotSpecified _ => 307
 
 /-- The message of an error, with the protocol or the topic and the fork. -/
 instance : ToString BoundsError where
@@ -108,6 +111,7 @@ instance : ToString BoundsError where
     | .unknownDigest digest => s!"no epoch of the chain has the digest {hexString digest.toList}"
     | .unscheduledDigest digest =>
       s!"only the far future epoch has the digest {hexString digest.toList}"
+    | .forkNotSpecified fork => s!"message types are not specified for {fork.name}"
 
 /-- The code and the message of an error, as the C exports return them. -/
 def BoundsError.fault (error : BoundsError) : UInt32 × String :=
@@ -126,6 +130,7 @@ def forkOfScheduledDigest (config : Config) (genesisValidatorsRoot : Root)
   -- So no message has a digest that only the far future epoch has.
   | some start =>
     if start = FAR_FUTURE_EPOCH then throw (.unscheduledDigest digest)
+    else if .pq ≤ config.forkAtEpoch start then throw (.forkNotSpecified (config.forkAtEpoch start))
     else pure (config.forkAtEpoch start)
   -- No epoch of the chain has the digest, so it names no type and no bounds.
   | none => throw (.unknownDigest digest)
