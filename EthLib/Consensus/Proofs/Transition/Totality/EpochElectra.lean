@@ -7,6 +7,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.PtcWindow
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryElectra
 public import EthLib.Consensus.Proofs.Transition.Totality.Supply
 import EthLib.Consensus.Proofs.Transition.Totality.PendingDepositsPq
+import EthLib.Consensus.Proofs.Transition.Totality.RegistryPq
 
 /-!
 # Proofs: the epoch transition succeeds from Electra

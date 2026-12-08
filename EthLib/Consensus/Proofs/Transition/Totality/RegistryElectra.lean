@@ -735,4 +735,56 @@ theorem initiateValidatorExit_total_of_electra {config : Config}
     (by omega)
   exact ⟨after, ok⟩
 
+/-- From Electra, the pass of the registry updates succeeds at any activation epoch.
+
+The bounds are those of `processRegistryUpdates_total_of_electra`, at every fork from Electra.
+
+PQ runs this pass with activation epoch 0 before its refill. -/
+theorem foldlM_updateRegistryEntryElectra_total {config : Config}
+    (state : BeaconState preset fork) (electra : .pectra ≤ fork) (activationEpoch : Epoch)
+    (quotient : (if .glamsterdam ≤ fork then config.CHURN_LIMIT_QUOTIENT_GLOAS
+      else config.CHURN_LIMIT_QUOTIENT) ≠ 0)
+    (within : state.RegistryWithinLimit) (summed : effectiveBalanceSum state < 2 ^ 64)
+    (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT)
+    (minimum : preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA)
+    (maximum :
+      preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT)
+    (ceiling : Nat)
+    (first : (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ ceiling)
+    (queued : (state.earliestExitEpoch electra).toNat ≤ ceiling)
+    (exits : ∀ validator ∈ state.validators.data, validator.exitEpoch ≠ FAR_FUTURE_EPOCH →
+      validator.exitEpoch.toNat ≤ ceiling)
+    (room : ceiling + exitCost preset state + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat <
+      2 ^ 64 - 1)
+    (carried : (state.exitBalanceToConsume electra).toNat + 3 * exitChurnCeiling config state <
+      2 ^ 64) :
+    ∃ after, (List.range state.validators.data.size).foldlM
+        (updateRegistryEntryElectra config activationEpoch) state = .ok after ∧
+      (after.earliestExitEpoch electra).toNat + exitCost preset after ≤
+        ceiling + exitCost preset state ∧
+      (∀ validator ∈ after.validators.data, validator.exitEpoch ≠ FAR_FUTURE_EPOCH →
+        validator.exitEpoch.toNat + exitCost preset after ≤ ceiling + exitCost preset state) ∧
+      (after.exitBalanceToConsume electra).toNat ≤
+        max (state.exitBalanceToConsume electra).toNat (exitChurnCeiling config state) ∧
+      after.slot = state.slot ∧ after.balances = state.balances ∧
+      after.validators.data.map (·.effectiveBalance) =
+        state.validators.data.map (·.effectiveBalance) := by
+  have kept : Kept config electra state state ceiling :=
+    ⟨rfl, rfl, rfl, queued, exits, Nat.le_max_left _ _⟩
+  rw [exitCost_eq_exitCostAt] at room
+  obtain ⟨after, folded, later, afterKept, potential⟩ :=
+    foldlM_updateRegistryEntryElectra_kept (activationEpoch := activationEpoch)
+      List.nodup_range quotient within summed increment minimum maximum carried
+      (List.range state.validators.data.size) state ceiling
+      (fun _ member => ⟨List.mem_range.mp member, member⟩) first kept room
+  have size := afterKept.size
+  obtain ⟨slot, balances, effective, earliest, afterExits, left⟩ := afterKept
+  have owed : exitCost preset after = exitCostAt after (List.range state.validators.data.size) :=
+    by rw [exitCost_eq_exitCostAt after, size]
+  rw [exitCost_eq_exitCostAt state]
+  refine ⟨after, folded, by omega, fun validator member finite => ?_, left, slot, balances,
+    effective⟩
+  have := afterExits validator member finite
+  omega
+
 end EthLib.Consensus
