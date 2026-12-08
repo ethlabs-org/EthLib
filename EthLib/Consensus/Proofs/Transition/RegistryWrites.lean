@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Frames
 public import EthLib.Consensus.Proofs.Transition.Requests
+import EthLib.Consensus.Proofs.Transition.PqReserveExit
 
 /-!
 # Proofs: the deposits and the requests write only the registry fields
@@ -86,8 +87,11 @@ theorem writesRegistry_processWithdrawalRequest {electra : .pectra ≤ fork}
     {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config state electra request = .ok after) :
     WritesRegistry state after := by
-  rcases withdrawalRequest_cases computed with rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
+  rcases withdrawalRequest_cases computed with rfl | ⟨-, _, reserve⟩ | ⟨_, _, _, exited⟩ |
+    ⟨_, _, _, _, withdrawn⟩
   · exact .refl _
+  · obtain ⟨_, _, _, _, set⟩ := PqDeposits.initiateReserveExit_success reserve
+    exact writesRegistry_setValidator set
   · exact writesRegistry_initiateValidatorExit exited
   · exact writesRegistry_requestPartialWithdrawal withdrawn
 
