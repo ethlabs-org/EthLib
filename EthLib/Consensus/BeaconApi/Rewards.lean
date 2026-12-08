@@ -368,17 +368,21 @@ def SyncCommitteeReward.fits (entry : SyncCommitteeReward) : Bool :=
 def SyncCommitteeReward.toJson (entry : SyncCommitteeReward) : Json :=
   .mkObj [("validator_index", uintJson entry.validatorIndex), ("reward", intJson entry.reward)]
 
-/-- From Altair: the seats of the sync committee, in committee order. -/
+/-- From Altair: the seats of the sync committee, in committee order.
+
+From PQ the state holds no sync committee, so there are no seats. -/
 def syncRewardSeats (state : BeaconState preset fork) (altair : .altair ≤ fork)
     (aggregate : SyncAggregate preset) :
     Except TransitionError (List (ValidatorIndex × Bool)) := do
-  -- The first validator that holds the key of each seat of the current committee.
-  --
-  -- A key that no validator holds is an error.
-  let members ← (state.currentSyncCommittee altair).value.pubkeys.toArray.mapM
-    (validatorIndexOfPubkey state)
-  -- With the bit of the seat in the aggregate: set when its member signed.
-  return (members.zip aggregate.syncCommitteeBits.bits.toArray).toList
+  if before : fork < .pq then
+    -- The first validator that holds the key of each seat of the current committee.
+    --
+    -- A key that no validator holds is an error.
+    let members ← (state.currentSyncCommittee ⟨altair, before⟩).value.pubkeys.toArray.mapM
+      (validatorIndexOfPubkey state)
+    -- With the bit of the seat in the aggregate: set when its member signed.
+    return (members.zip aggregate.syncCommitteeBits.bits.toArray).toList
+  else return []
 
 /-- The net reward of one seat: the participant reward if it signed, and minus it otherwise. -/
 def seatReward (reward : Gwei) (signed : Bool) : Int :=
@@ -412,7 +416,7 @@ def syncCommitteeRewards (state : BeaconState preset fork) (altair : .altair ≤
   return named.map fun index =>
     { validatorIndex := index, reward := seatsReward reward seats index }
 
-/-- The error of a block that has no sync aggregate, before Altair, with code 400. -/
+/-- The error of a block with no sync rewards, before Altair or from PQ, with code 400. -/
 def invalidSyncRewardsRequest : ErrorMessage :=
   { code := 400, message := "Invalid request to retrieve sync committee rewards info" }
 
@@ -424,9 +428,9 @@ The rewards do not check the signature of the aggregate, which the block passed.
 def syncCommitteeRewardsResponse (state : BeaconState preset fork)
     (aggregate : SyncAggregate preset) (ids : List ValidatorId) :
     Except ErrorMessage ApiEnvelope := do
-  if altair : .altair ≤ fork then
+  if altair : .altair ≤ fork ∧ fork < .pq then
     -- A failure of the rewards computation gives code 500.
-    let entries ← (syncCommitteeRewards state altair aggregate ids).mapError
+    let entries ← (syncCommitteeRewards state altair.1 aggregate ids).mapError
       fun _ => internalError "no sync committee rewards"
     -- The response types give each reward 64 bits.
     --
@@ -434,6 +438,8 @@ def syncCommitteeRewardsResponse (state : BeaconState preset fork)
     ensure (entries.all (·.fits)) rewardOutOfRange
     return { data := .arr (entries.map (·.toJson)).toArray }
   -- A state before Altair, whose block has no sync aggregate: code 400 with the source's example.
+  --
+  -- From PQ the state holds no sync committee, and the block transition skips the sync aggregate.
   --
   -- EthLib's choice, since the source does not say what such a block gives.
   else throw invalidSyncRewardsRequest
@@ -494,10 +500,12 @@ def blockRewards (config : Config) (checks : SignatureChecks)
   -- The step itself never runs here.
   --
   -- Before Altair the other operations never run either, and this part is zero.
-  let syncAggregate ← if altair : .altair ≤ fork then do
+  --
+  -- From PQ the block transition skips the sync aggregate, and this part is zero.
+  let syncAggregate ← if altair : .altair ≤ fork ∧ fork < .pq then do
       let operated ← processOperations config checks start body parentSlot
       let share ← syncProposerReward (← syncParticipantReward operated)
-      let signed := (body.syncAggregate altair).syncCommitteeBits.bits.toArray.countP id
+      let signed := (body.syncAggregate altair.1).syncCommitteeBits.bits.toArray.countP id
       liftAccessor (liftArith (mulChecked share signed.toUInt64))
     else pure 0
   -- Each other part is the rise of the proposer's balance over the operations of its kind.

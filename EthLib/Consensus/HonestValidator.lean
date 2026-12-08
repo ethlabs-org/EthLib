@@ -270,7 +270,9 @@ def getUpcomingProposalSlots (state : BeaconState preset fork) (gloas : .glamste
 
 /-- From Altair: whether a validator serves on the sync committee of the period of an epoch.
 
-It fails for a period other than the current one or the next. -/
+It fails for a period other than the current one or the next.
+
+From PQ the state holds no sync committee, so it fails for every period. -/
 def isAssignedToSyncCommittee (state : BeaconState preset fork) (altair : .altair ≤ fork)
     (epoch : Epoch) (validatorIndex : ValidatorIndex) : Except ValidatorDutyError Bool := do
   -- The period `p = floor(e / EPOCHS_PER_SYNC_COMMITTEE_PERIOD)` of the epoch `e`.
@@ -281,14 +283,18 @@ def isAssignedToSyncCommittee (state : BeaconState preset fork) (altair : .altai
   let nextPeriod ← (addChecked currentPeriod 1).mapError .arith
   unless period = currentPeriod ∨ period = nextPeriod do
     throw (.periodOutOfRange period currentPeriod)
-  -- The key of the validator.
-  let pubkey := (← (getValidator state validatorIndex).mapError .accessor).pubkey
-  -- In period `q` the key is in the current committee.
-  if period = currentPeriod then
-    return (state.currentSyncCommittee altair).value.pubkeys.contains pubkey
-  -- In period `q + 1` the key is in the next committee.
-  else
-    return (state.nextSyncCommittee altair).value.pubkeys.contains pubkey
+  -- Before PQ the state holds the two committees.
+  if before : fork < .pq then
+    -- The key of the validator.
+    let pubkey := (← (getValidator state validatorIndex).mapError .accessor).pubkey
+    -- In period `q` the key is in the current committee.
+    if period = currentPeriod then
+      return (state.currentSyncCommittee ⟨altair, before⟩).value.pubkeys.contains pubkey
+    -- In period `q + 1` the key is in the next committee.
+    else
+      return (state.nextSyncCommittee ⟨altair, before⟩).value.pubkeys.contains pubkey
+  -- From PQ it holds none, so no period is in range, as in `syncCommitteeOfPeriod`.
+  else throw (.periodOutOfRange period currentPeriod)
 
 /-- From Altair: the sync committee subnets of a validator for its messages of a slot.
 
