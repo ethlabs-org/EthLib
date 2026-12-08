@@ -239,12 +239,22 @@ theorem processBlock_attestation_checked
     · simp only [altair, ↓reduceIte]
       exact ⟨(processAttestation_registry processedA).1.trans midKept.1,
         (processAttestation_registry processedA).2.trans midKept.2⟩
+  -- Up to the check, so are the attester records.
+  have midRecords : mid.attesterRecords = slashingsDone.attesterRecords :=
+    foldlM_ok_rel (fun a b : BeaconState preset fork => b.attesterRecords = a.attesterRecords)
+      (fun _ => rfl) (fun one two => two.trans one)
+      (fun _ _ _ ok => processAttestation_attesterRecords ok) earlier
+  have keptRecords : (if .altair ≤ fork then mid else next).attesterRecords =
+      slashingsDone.attesterRecords := by
+    split
+    · exact midRecords
+    · exact (processAttestation_attesterRecords processedA).trans midRecords
   -- The attesters at the check are those of the state before the block.
   obtain ⟨indexed, indexedOk, valid⟩ := processAttestation_checked processedA
   have attesters : getAttestingIndices (if .altair ≤ fork then mid else next) attestation =
       getAttestingIndices state attestation :=
     (getAttestingIndices_eq_of_eq (congrArg (·.data) kept.1)
-      (congrArg (·.elements) kept.2) attestation).trans same
+      (congrArg (·.elements) kept.2) attestation (congrFun keptRecords)).trans same
   have before : getIndexedAttestation state attestation = .ok indexed := by
     rw [← indexedOk]
     simp only [getIndexedAttestation, attesters]

@@ -240,7 +240,7 @@ private theorem PendingResolved.of_processAttestation {parentSlot : Slot}
     intro attestation
     unfold getPendingAttestingIndices
     rw [CommitteesKept.of_eq (congrArg (·.data) registry.1) (congrArg (·.elements) registry.2)
-      _ Iff.rfl _ _ rfl]
+      _ Iff.rfl (fun pq _ => absurd (Nat.lt_of_le_of_lt pq before) (by decide)) _ _ rfl]
   rw [same]
   obtain ⟨-, -, -, -, -, ⟨committee, committeeOk, sized⟩, -⟩ :=
     processAttestation_checks before computed

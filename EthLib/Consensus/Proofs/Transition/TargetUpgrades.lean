@@ -163,6 +163,7 @@ theorem TargetFlagsVoted.of_upgradeToAltair {pre : BeaconState preset .phase0}
         holds (by decide) false first (listed first List.mem_cons_self)
       have committees : CommitteesKept first.data.target.epoch pre state :=
         CommitteesKept.of_eq validators mixes _
+          (records := fun pq _ => absurd pq (by decide))
       have attestersPre : getPendingAttestingIndices pre first = .ok attesters := by
         unfold getPendingAttestingIndices at attestersOk ⊢
         rw [← committees _ _ slotEpoch]

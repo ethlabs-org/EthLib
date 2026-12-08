@@ -837,6 +837,7 @@ theorem stateBeforeOperations_honestBlock_deposits [LawfulSszType (BeaconBlockBo
     -- Both states are at one fork with one registry, so they test activity alike.
     exact CommitteesKept.of_forkActiveAt apart
       (fun position => by simp only [isActiveAtFork, validators]) mixes high (by omega)
+      (records := fun _ _ => by rw [attesterRecords_operationsInput started])
   -- The deposits read the deposit index, the deposit contract data and the start of requests.
   · intro early
     unfold expectedDepositCount

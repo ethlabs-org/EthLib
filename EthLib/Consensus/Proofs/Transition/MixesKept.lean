@@ -191,7 +191,7 @@ theorem committeesKept_processBlock
     (UInt64.le_trans high (getCurrentEpoch_le_activityFixedEpoch state))
   -- The block writes at most the mix of the current epoch, which the seed never reads.
   exact CommitteesKept.of_forkActiveAt apart active (mixesKeptBut_processBlock computed) high
-    (by omega)
+    (by omega) (records := fun _ _ => by rw [attesterRecords_processBlock computed])
 
 /-- One slot keeps the committees of each epoch that both states see as recent, at every fork.
 

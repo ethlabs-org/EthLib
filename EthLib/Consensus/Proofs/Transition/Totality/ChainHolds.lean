@@ -597,8 +597,8 @@ private theorem PendingResolved.of_processSlot {fork : Fork}
   refine ⟨signers, ?_⟩
   unfold getPendingAttestingIndices at ok ⊢
   rw [CommitteesKept.of_eq (state := state) (other := cached) (by rw [cachedEq])
-    (by rw [cachedEq]) (computeEpochAtSlot preset attestation.data.slot) attestation.data.slot
-    attestation.data.index rfl]
+    (by rw [cachedEq]) (computeEpochAtSlot preset attestation.data.slot)
+    (records := fun _ _ => by rw [cachedEq]) attestation.data.slot attestation.data.index rfl]
   exact ok
 
 /-- The caching of a slot keeps the facts of a chain. -/

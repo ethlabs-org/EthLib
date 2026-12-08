@@ -1083,6 +1083,27 @@ theorem processAttestation_registry {parentSlot : Slot} {attestation : Attestati
       rw [← rest]
       exact ⟨rfl, rfl⟩
 
+/-- An attestation keeps the attester records, at every fork. -/
+theorem processAttestation_attesterRecords {parentSlot : Slot}
+    {attestation : Attestation preset fork}
+    (computed : processAttestation config checks state parentSlot attestation = .ok after) :
+    after.attesterRecords = state.attesterRecords := by
+  by_cases altair : Fork.altair ≤ fork
+  · rw [processAttestation_of_altair altair] at computed
+    obtain ⟨_, _, _, raised, raisedOk, written⟩ := processAttestationAltair_writes computed
+    -- The flags and the proposer reward leave the records alone, and so does a payment.
+    obtain ⟨_, set⟩ := increaseBalance_ok raisedOk
+    obtain ⟨_, rfl⟩ := setBalance_ok set
+    rw [written]
+    unfold setEpochParticipation
+    split <;> rfl
+  · obtain ⟨_, -, -, -, -, recorded, -⟩ :=
+      processAttestation_records (Nat.lt_of_not_le altair) computed
+    have kept := recordPendingAttestation_ok recorded
+    split at kept <;>
+    · obtain ⟨_, rest⟩ := kept
+      rw [← rest]
+
 /-- An attestation that the step accepts has its slot in the previous or the current epoch.
 
 That holds at every fork. -/

@@ -583,7 +583,7 @@ private theorem processJustificationAndFinalization_rewardFields
 
 /-- Two states with the same registry and mixes have the same unslashed signers of any votes. -/
 private theorem getUnslashedAttestingIndices_congr {other : BeaconState preset fork}
-    (validators : other.validators = state.validators)
+    (before : fork < .altair) (validators : other.validators = state.validators)
     (mixes : other.randaoMixes = state.randaoMixes)
     (attestations : Array (PendingAttestation preset)) :
     getUnslashedAttestingIndices other attestations =
@@ -591,7 +591,9 @@ private theorem getUnslashedAttestingIndices_congr {other : BeaconState preset f
   have committees : ∀ slot index,
       getBeaconCommittee other slot index = getBeaconCommittee state slot index :=
     fun slot index => (CommitteesKept.of_eq (congrArg (·.data) validators)
-      (congrArg (·.elements) mixes) _) slot index rfl
+      (congrArg (·.elements) mixes) _
+      (records := fun pq _ => absurd (Nat.lt_of_le_of_lt pq before) (by decide)))
+      slot index rfl
   have pending : getPendingAttestingIndices other = getPendingAttestingIndices state :=
     funext fun attestation => by simp only [getPendingAttestingIndices, committees]
   simp only [getUnslashedAttestingIndices, unslashedAmong, pending, getValidator, validators]
@@ -652,7 +654,7 @@ theorem measure_le_of_head_of_lt_altair {config : Config} {checks : SignatureChe
   have raised := processRewardsAndPenalties_measure_le_of_lt_altair raise before
     (by unfold BeaconState.RegistryWithinLimit; rw [validators]; exact within) increment
     rewardedEq (activeSame.trans active) matchingSame
-    ((getUnslashedAttestingIndices_congr validators mixes attestations).trans listed)
+    ((getUnslashedAttestingIndices_congr before validators mixes attestations).trans listed)
     ((totalSame attesters).trans weighed) kept
   rw [reads validators balances pending] at raised
   exact raised
