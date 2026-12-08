@@ -436,6 +436,11 @@ private theorem exact_epoch {fork : Fork} {s : BeaconState preset fork}
       (fun penalty prior ok => exact_record (by rcases penalty with rfl | rfl <;> decide)
         prior ok) held step
   case slashings => exact exact_record (by decide) held step
+  -- From PQ the reserve rewards credit balances; they never debit a consolidation.
+  case reserveRewards =>
+    split at step
+    · exact exact_record (by decide) held step
+    · cases step; exact held
   case pendingDeposits =>
     split at step
     · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
