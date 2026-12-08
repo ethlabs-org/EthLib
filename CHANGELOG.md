@@ -9,6 +9,17 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, from PQ an honest proposer gathers the votes that its block may carry (`Consensus/Proofs/LivenessWindow.lean`, [#5627](https://github.com/ethereum/EthLib/issues/5627)).
+  These are votes of the current epoch, and of the slots of the previous epoch that a selector `late` takes.
+  `IncludableSlot` names such a slot: it is before the state, by at least the least inclusion delay and at most the gap.
+  `exists_honestBlock_gathersIncludedVotes` concludes `ProposesIncluded`: a block of the proposer passes the step of a run.
+  That step is a `Step.HonestRecent`, whose votes are `HonestRecentVote`s, and it meets `GathersIncludedVotes`.
+  The theorem reads the conditions of a proposal and the leanXMSS key pairs of the honest members and of the proposer.
+  It also reads the STARK assumptions on the aggregator and the merger.
+  The conditions state the payload votes, the room of the shuffle and the sizes of the committees for the current epoch only.
+  So the theorem also asks for them at the slots of the previous epoch.
+  `committees_exists_ok` (`Consensus/Proofs/LivenessBlock.lean`) is now public, for this reader.
+
 - In Lean, from PQ an honest proposer's block passes the step of a run, and the honest aggregate of a slot is built (`Consensus/Proofs/HonestBlock.lean`, `Consensus/Proofs/HonestSlotAggregate.lean`, [#5627](https://github.com/ethereum/EthLib/issues/5627)).
   `applySignedBlock_of_processBlock_of_pq_le` sets the state root of a block that passes its steps, and signs it with leanXMSS at a leaf.
   The step of a run with the same checks then gives the same state.

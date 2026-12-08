@@ -230,7 +230,7 @@ private theorem exists_window (state : BeaconState preset fork) (gap : Nat)
 /-- The committees of a slot all have values, when one of them has a member.
 
 The active validators times the committees of the epoch of the slot must fit in 64 bits. -/
-private theorem committees_exists_ok {state : BeaconState preset fork} {slot : Slot}
+theorem committees_exists_ok {state : BeaconState preset fork} {slot : Slot}
     {index : CommitteeIndex} {members : Array ValidatorIndex} {member : ValidatorIndex}
     (committeeOk : getBeaconCommittee config state slot index = .ok members)
       (seated : member ∈ members)
