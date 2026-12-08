@@ -586,8 +586,9 @@ private theorem funding_parent_replay {fork : Fork} {s : BeaconState preset fork
   split at ok
   · rename_i empty
     cases ok
-    rcases processParentExecutionPayload_ok parentedOk with ⟨-, -, rfl⟩ | ⟨full, -⟩
+    rcases processParentExecutionPayload_ok parentedOk with ⟨-, -, rfl⟩ | ⟨full, -⟩ | ⟨full, -⟩
     · exact initial
+    · exact absurd full empty
     · exact absurd full empty
   obtain ⟨carried, carriedOk, rest⟩ := bind_ok_iff.mp ok
   obtain ⟨recorded, recordedOk, last⟩ := bind_ok_iff.mp rest
