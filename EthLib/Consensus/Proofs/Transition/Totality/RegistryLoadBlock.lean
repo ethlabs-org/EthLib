@@ -103,7 +103,7 @@ private theorem loadKept_slashValidator {slashedIndex : ValidatorIndex}
   exact LoadKept.of_validators
 
 /-- A proposer slashing keeps the count. -/
-theorem loadKept_processProposerSlashing {slashing : ProposerSlashing}
+theorem loadKept_processProposerSlashing {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks state slashing = .ok after) :
     LoadKept state after := by
   have slashed := slashValidator_of_processProposerSlashing computed
@@ -339,9 +339,12 @@ private theorem processDepositRequest_registryLoad_le {electra : .pectra ≤ for
     {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) :
     registryLoad after ≤ registryLoad state + 1 := by
-  obtain ⟨pushed, validators, -, -⟩ := processDepositRequest_ok computed
-  simp only [registryLoad, electra, ↓reduceDIte, pushed, validators, Array.size_push]
-  omega
+  -- From PQ a request can consume a preregistration, or leave the state when it does not match.
+  have validators := (processDepositRequest_registry_balances computed).1
+  rcases processDepositRequest_unchanged_or_push computed with rfl | pushed
+  · omega
+  · simp only [registryLoad, electra, ↓reduceDIte, pushed, validators, Array.size_push]
+    omega
 
 /-- Queueing the excess balance of a validator raises the count by at most one. -/
 private theorem queueExcessActiveBalance_registryLoad_le {electra : .pectra ≤ fork}
