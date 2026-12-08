@@ -4,7 +4,7 @@ import EthLib.Consensus.Proofs.Transition.Totality.PendingDeposits
 # From PQ a top-up seat bid can overrun the consolidation epochs
 
 Arbitrary-state control for the form of `applyPendingDepositPq_total_of_bids` before its
-`capped` and `seats` premises. One constructed PQ state `q0` at epoch 10, on the minimal preset
+`capped` premise. One constructed PQ state `q0` at epoch 10, on the minimal preset
 and config. It is not a run from genesis. The file has no `module` header, so the kernel
 reads the bodies of the definitions it evaluates. The sorts of the active indices are rewritten
 to insertion sorts, which the kernel reduces.
@@ -130,9 +130,9 @@ theorem failed_iff (s : BeaconState Preset.minimal .pq) :
   cases applyPendingDepositPq Config.minimal SignatureChecks.acceptAll s (by decide) d <;>
     simp [failed]
 
-/-- `q0` and `d` meet the premises of the form before `capped` and `seats`, and the deposit fails.
+/-- `q0` and `d` meet the premises of the form before `capped`, and the deposit fails.
 
-The effective balances are below `2^63`, so `seats` holds and only `capped` fails. -/
+The effective balances are below `2^63`, so only `capped` fails. -/
 theorem seat_bid_overflows :
     BalancesMatch q0 ∧ ParticipationMatches q0 ∧ InactivityScoresMatch q0 ∧
       q0.validators.data.size < Preset.minimal.VALIDATOR_REGISTRY_LIMIT.toNat ∧

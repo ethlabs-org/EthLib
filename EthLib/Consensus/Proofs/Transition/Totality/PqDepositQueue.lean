@@ -192,16 +192,14 @@ theorem replaceSmallestAttestingValidator_total {config : Config}
 
 The seat balance is the larger of the effective balance and the capped balance after credit.
 
-The active total, and so the churn that it reads, is bounded by a given number. -/
+The caller bounds the seat balance plus each churn that books a refill candidate. -/
 theorem applyTopUp_total_of_active {config : Config} {state : BeaconState preset fork}
     {electra : .pectra ≤ fork} {index : ValidatorIndex} {first amount : UInt64} {n : Nat}
     (pq : .pq ≤ fork) (quotient : config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT ≠ 0)
     (within : state.RegistryWithinLimit) (summed : effectiveBalanceSum state < 2 ^ 64)
     (idx : index.toNat < state.validators.data.size) (bal : index.toNat < state.balances.data.size)
     (funded : state.balances.data[index.toNat].toNat + amount.toNat < 2 ^ 64)
-    {k : Nat} {R : Nat}
-    -- The active total of the registry is at most `R`.
-    (active : ∀ total, getTotalActiveBalance state = .ok total → total.toNat ≤ R)
+    {k : Nat}
     (allowance :
       let v := state.validators.data[index.toNat]
       (max v.effectiveBalance (min (roundToIncrement preset
@@ -211,9 +209,11 @@ theorem applyTopUp_total_of_active {config : Config} {state : BeaconState preset
     (book :
       let v := state.validators.data[index.toNat]
       computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first ∧
-        (max v.effectiveBalance (min (roundToIncrement preset
-          (state.balances.data[index.toNat] + amount)) (getMaxEffectiveBalance preset v))).toNat +
-          R / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat ≤ 2 ^ 64) :
+        ∀ churn, getConsolidationChurnLimit config state = .ok churn →
+          isRefillCandidate state pq index = true → preset.MIN_ACTIVATION_BALANCE < churn →
+          (max v.effectiveBalance (min (roundToIncrement preset
+            (state.balances.data[index.toNat] + amount)) (getMaxEffectiveBalance preset v))).toNat +
+            churn.toNat ≤ 2 ^ 64) :
     ∃ after, applyTopUp config state pq index amount = .ok after ∧
       (max (after.earliestConsolidationEpoch electra) first).toNat + n * k < 2 ^ 64 := by
   rw [Nat.succ_mul] at room
@@ -237,6 +237,7 @@ theorem applyTopUp_total_of_active {config : Config} {state : BeaconState preset
   · refine ⟨_, rfl, ?_⟩
     change (max (state.earliestConsolidationEpoch electra) first).toNat + _ < _
     omega
+  rename_i candidate
   simp only [seatOk]
   obtain ⟨after, won, replaced, bound⟩ := replaceSmallestAttestingValidator_total
     (state := credited) (amount := seat) (remaining := n * k) pq (electra := electra) rateCredit
@@ -244,8 +245,8 @@ theorem applyTopUp_total_of_active {config : Config} {state : BeaconState preset
     (by
       intro enabled
       obtain ⟨start, fits⟩ := book
+      have fits := fits rate rateOk candidate enabled
       obtain ⟨total, totalOk, _, _⟩ := getTotalActiveBalance_exists_ok within summed
-      have upper : total.toNat ≤ R := active total totalOk
       have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
       have computed := rateOk
       simp only [getConsolidationChurnLimit, gloas, ↓reduceIte, totalOk, liftArith, divChecked,
@@ -256,14 +257,10 @@ theorem applyTopUp_total_of_active {config : Config} {state : BeaconState preset
       have cost := Nat.div_le_div_left (a := seat.toNat) (show
         preset.MIN_ACTIVATION_BALANCE.toNat + 1 ≤ (roundToIncrement preset
           (total / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)).toNat by omega) (by omega)
-      have rateBound :=
-        Nat.div_le_div_right (c := config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat) upper
-      refine ⟨start, ?_, ?_⟩
+      refine ⟨start, ?_, fits⟩
       · change (max (state.earliestConsolidationEpoch electra) first).toNat + seat.toNat / _ + 1 +
           n * k < _
         have charge : seat.toNat / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1 ≤ k :=
           allowance
-        omega
-      · rw [toNat_roundToIncrement, UInt64.toNat_div]
-        exact (Nat.add_le_add_left ((Nat.sub_le ..).trans rateBound) _).trans fits)
+        omega)
   exact ⟨after, by simp only [replaced, pure, Except.pure], bound⟩
