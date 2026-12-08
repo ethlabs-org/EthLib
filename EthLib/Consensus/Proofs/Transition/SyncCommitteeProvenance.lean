@@ -948,8 +948,7 @@ private theorem processEpochStep
     split at edge
     · refine ⟨fun held => ?_, slot, fun _ => keeps nofun⟩
       exact held.transfer (keeps nofun)
-        (mutatorEpochFrameLaws.processPendingDepositsAtFork (fun _ => mutatorPqDepositLaws)
-          edge).pubkeysPrefix life
+        (mutatorEpochFrameLaws.processPendingDepositsAtFork edge).pubkeysPrefix life
     · subst edge
       exact CommitteeStep.refl _
   case pendingConsolidations =>

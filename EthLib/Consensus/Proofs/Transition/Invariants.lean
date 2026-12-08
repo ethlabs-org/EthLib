@@ -919,7 +919,7 @@ structure EpochFrameBaseLaws (R : BeaconState preset fork → BeaconState preset
     (index : ValidatorIndex) (deposit : PendingDeposit),
     PqDepositIdentity.isXmssDeposit deposit = true →
     PqDepositIdentity.isRegisteredXmssPubkey s (Nat.le_trans (by decide) pq)
-      (pqKey (PqDepositIdentity.depositPqData deposit)) = false →
+      (PqDepositIdentity.xmssPubkeyOf deposit.pubkey) = false →
     index.toNat + 1 = s.validators.data.size → R s
       (PqDepositIdentity.registerDepositIdentity s (Nat.le_trans (by decide) pq) index deposit)
   pendingDeposits : ∀ state deposits carried, R state
@@ -932,32 +932,6 @@ They are the laws of the steps and the base laws of the frame.
 They leave out justification, the builder payments and the rotation of the flags. -/
 structure EpochFrameLaws (R : BeaconState preset fork → BeaconState preset fork → Prop) : Prop
     extends EpochStepLaws R, EpochFrameBaseLaws R
-
-/-- The two writes of a PQ pending deposit that no other law of an epoch step covers.
-
-A PQ deposit books churn of the consolidation queue before it updates a validator.
-
-It also registers the XMSS key of a new validator in the registrations.
-
-Only the pending deposits of an epoch from PQ need them. -/
-structure PqDepositLaws (R : BeaconState preset fork → BeaconState preset fork → Prop) : Prop where
-  -- PQ refill and deposit admission book churn before updating the selected validator.
-  bookConsolidation : ∀ (state : BeaconState preset fork) (pq : .pq ≤ fork)
-    {first perEpoch amount epoch left}, preset.MIN_ACTIVATION_BALANCE < perEpoch →
-    computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first →
-    churnQueue (state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first perEpoch
-      (state.consolidationBalanceToConsume (Nat.le_trans (by decide) pq)) amount =
-        .ok (epoch, left) →
-    R state { state with earliestConsolidationEpoch := fun _ => epoch,
-                         consolidationBalanceToConsume := fun _ => left }
-  -- Only a new XMSS key at the last validator index can be registered by a PQ deposit.
-  registerDepositIdentity : ∀ (s : BeaconState preset fork) (pq : .pq ≤ fork)
-    (index : ValidatorIndex) (deposit : PendingDeposit),
-    PqDepositIdentity.isXmssDeposit deposit = true →
-    PqDepositIdentity.isRegisteredXmssPubkey s (Nat.le_trans (by decide) pq)
-      (PqDepositIdentity.xmssPubkeyOf deposit.pubkey) = false →
-    index.toNat + 1 = s.validators.data.size → R s
-      (PqDepositIdentity.registerDepositIdentity s (Nat.le_trans (by decide) pq) index deposit)
 
 /-- The mutator frame satisfies the frame laws of the epoch steps.
 
@@ -986,11 +960,6 @@ theorem mutatorEpochFrameLaws : EpochFrameLaws (@MutatorFrame preset fork) where
   ptcWindow _ _ := ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
   preregistrationExpiry _ _ := ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
   bookConsolidation _ _ _ _ _ _ _ _ _ _ := ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
-
-/-- The mutator frame satisfies the laws of the PQ writes of a pending deposit. -/
-theorem mutatorPqDepositLaws : PqDepositLaws (@MutatorFrame preset fork) where
-  bookConsolidation _ _ _ _ _ _ _ _ _ _ := ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
-  registerDepositIdentity _ _ _ _ _ _ _ := ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
 
 /-- The block frame satisfies the frame laws of the epoch steps, since each mutator frame is one. -/
 theorem blockEpochFrameLaws : EpochFrameLaws (@BlockFrame preset fork) where
@@ -1026,13 +995,6 @@ theorem blockEpochFrameLaws : EpochFrameLaws (@BlockFrame preset fork) where
     (mutatorEpochFrameLaws.preregistrationExpiry state pq).toBlockFrame
   bookConsolidation s pq _ _ _ _ _ guard first booked :=
     (mutatorEpochFrameLaws.bookConsolidation s pq guard first booked).toBlockFrame
-
-/-- The block frame satisfies the laws of the PQ writes of a pending deposit. -/
-theorem blockPqDepositLaws : PqDepositLaws (@BlockFrame preset fork) where
-  bookConsolidation s pq _ _ _ _ _ guard first booked :=
-    (mutatorPqDepositLaws.bookConsolidation s pq guard first booked).toBlockFrame
-  registerDepositIdentity s pq i d xmss unused last :=
-    (mutatorPqDepositLaws.registerDepositIdentity s pq i d xmss unused last).toBlockFrame
 
 /-- Two relations that satisfy the laws of the steps satisfy them together. -/
 theorem EpochStepLaws.and {R S : BeaconState preset fork → BeaconState preset fork → Prop}
@@ -3063,7 +3025,7 @@ private theorem activationWrite {i : ValidatorIndex} {old v : Validator}
     simp [BeaconState.putValidator, inside, val, same]
   · simp [BeaconState.putValidator, eq]
 
-private theorem pqMove (pql : PqDepositLaws R) {pq : .pq ≤ fork} {index : ValidatorIndex}
+private theorem pqMove {pq : .pq ≤ fork} {index : ValidatorIndex}
     {rate amount epoch forkEpoch : UInt64}
     (positive : preset.MIN_ACTIVATION_BALANCE < rate)
     (run : PqDeposits.moveToActiveValidator rate state (Nat.le_trans (by decide) pq) index amount
@@ -3073,14 +3035,14 @@ private theorem pqMove (pql : PqDepositLaws R) {pq : .pq ≤ fork} {index : Vali
   simp only [PqDeposits.moveToActiveValidator, bind_ok_iff, liftArith, mapError_ok_iff,
     pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
   obtain ⟨_, first, ⟨atEpoch, left⟩, booked, old, found, _, set, rfl, _⟩ := run
-  exact ⟨laws.trans (pql.bookConsolidation state pq positive first booked)
+  exact ⟨laws.trans (laws.bookConsolidation state pq positive first booked)
     (laws.setValidator_of_sameBalance set found rfl rfl fun ord =>
       ord old (mem_of_getValidator found)),
     activationWrite (state := { state with
       earliestConsolidationEpoch := fun _ => atEpoch, consolidationBalanceToConsume := fun _ => left
     }) found set rfl⟩
 
-private theorem pqSchedule (pql : PqDepositLaws R) {pq : .pq ≤ fork} {index : ValidatorIndex}
+private theorem pqSchedule {pq : .pq ≤ fork} {index : ValidatorIndex}
     {rate amount epoch forkEpoch : UInt64}
     {path : PqDeposits.Admission} (positive : preset.MIN_ACTIVATION_BALANCE < rate)
     (run : PqDeposits.schedule rate state (Nat.le_trans (by decide) pq) index amount path
@@ -3088,7 +3050,7 @@ private theorem pqSchedule (pql : PqDepositLaws R) {pq : .pq ≤ fork} {index : 
     R state after ∧ after.validators.data.map depositFields =
       state.validators.data.map depositFields := by
   obtain ⟨⟨mid, a⟩, moved, rest⟩ := bind_ok_iff.mp run
-  obtain ⟨step, fields⟩ := laws.pqMove pql (pq := pq) positive moved
+  obtain ⟨step, fields⟩ := laws.pqMove (pq := pq) positive moved
   cases path with
   | fromReserve => cases rest; exact ⟨step, fields⟩
   | newValidator =>
@@ -3097,7 +3059,7 @@ private theorem pqSchedule (pql : PqDepositLaws R) {pq : .pq ≤ fork} {index : 
     exact ⟨laws.trans step (laws.setValidator_of_sameBalance set found rfl rfl fun ord =>
       ord old (mem_of_getValidator found)), (activationWrite found set rfl).trans fields⟩
 
-private theorem pqReplace (pql : PqDepositLaws R) {pq : .pq ≤ fork} {index : ValidatorIndex}
+private theorem pqReplace {pq : .pq ≤ fork} {index : ValidatorIndex}
     {rate amount forkEpoch : UInt64}
     {path : PqDeposits.Admission} {won : Bool}
     (run : PqDeposits.replaceSmallest rate state (Nat.le_trans (by decide) pq) index amount path
@@ -3110,7 +3072,7 @@ private theorem pqReplace (pql : PqDepositLaws R) {pq : .pq ≤ fork} {index : V
   · rename_i old i chosen
     simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
     obtain ⟨⟨mid, a⟩, scheduled, _, set, rfl, _⟩ := run
-    obtain ⟨step, fields⟩ := laws.pqSchedule pql (pq := pq) (UInt64.not_le.mp ‹_›) scheduled
+    obtain ⟨step, fields⟩ := laws.pqSchedule (pq := pq) (UInt64.not_le.mp ‹_›) scheduled
     have atOld := (PqDeposits.replacementTarget_best chosen).1
     have read := congrArg (·[i]?) fields
     simp only [Array.getElem?_map, atOld, Option.map_some] at read
@@ -3127,7 +3089,7 @@ private theorem pqReplace (pql : PqDepositLaws R) {pq : .pq ≤ fork} {index : V
       simpa [BeaconState.putValidator] using congrArg Array.size fields
   · cases run; exact ⟨laws.refl _, rfl⟩
 
-private theorem applyPendingDepositPq (pql : PqDepositLaws R) {pq : .pq ≤ fork} {d : PendingDeposit}
+private theorem applyPendingDepositPq {pq : .pq ≤ fork} {d : PendingDeposit}
     (run : Consensus.applyPendingDepositPq config checks state pq d = .ok after) :
     R state after := by
   unfold Consensus.applyPendingDepositPq at run
@@ -3143,7 +3105,7 @@ private theorem applyPendingDepositPq (pql : PqDepositLaws R) {pq : .pq ≤ fork
     · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
       obtain ⟨_, _, _, _, ⟨_, _⟩, replace, rfl⟩ := rest
       exact laws.trans (laws.increaseBalance credit)
-        (laws.pqReplace pql (pq := pq) replace).1
+        (laws.pqReplace (pq := pq) replace).1
     · cases rest; exact laws.increaseBalance credit
   · rename_i absent
     have fresh : d.pubkey ∉ validatorKeys state := by
@@ -3176,9 +3138,9 @@ private theorem applyPendingDepositPq (pql : PqDepositLaws R) {pq : .pq ≤ fork
       cases won
       · exact fastExit finish
       cases finish
-      obtain ⟨step, size⟩ := laws.pqReplace pql (pq := pq) replace
+      obtain ⟨step, size⟩ := laws.pqReplace (pq := pq) replace
       simp only [PqDepositIdentity.mayEnter, Bool.and_eq_true, Bool.not_eq_true'] at may
-      refine laws.trans step (pql.registerDepositIdentity scheduled pq index d may.1.1 ?_ ?_)
+      refine laws.trans step (laws.registerDepositIdentity scheduled pq index d may.1.1 ?_ ?_)
       · unfold PqDepositIdentity.isRegisteredXmssPubkey
         rw [PqDeposits.replaceSmallest_registrations replace]
         exact may.1.2
@@ -3186,19 +3148,15 @@ private theorem applyPendingDepositPq (pql : PqDepositLaws R) {pq : .pq ≤ fork
           (getIndexForNewValidator_ok_iff.mp indexOk).2]
     · exact fastExit branch
 
-/-- The pending deposits of an epoch carry the relation, with the PQ applicator from PQ.
-
-The writes of the PQ applicator that no other law covers are those of `PqDepositLaws`.
-
-Before PQ the pending deposits need no more than the laws of the frame. -/
-theorem processPendingDepositsAtFork (pql : .pq ≤ fork → PqDepositLaws R) {electra : .pectra ≤ fork}
+/-- The pending deposits of an epoch carry the relation, with the PQ applicator from PQ. -/
+theorem processPendingDepositsAtFork {electra : .pectra ≤ fork}
     (computed : Consensus.processPendingDepositsAtFork config checks state electra = .ok after) :
     R state after := by
   unfold Consensus.processPendingDepositsAtFork at computed
   split at computed
   · rename_i pq
     exact processPendingDeposits_of R laws.refl laws.trans
-      (fun ok => laws.applyPendingDepositPq (pql pq) ok) laws.pendingDeposits computed
+      (fun ok => laws.applyPendingDepositPq (pq := pq) ok) laws.pendingDeposits computed
   · exact laws.processPendingDeposits computed
 
 end EpochFrameBaseLaws
@@ -3210,20 +3168,20 @@ variable {R : BeaconState preset fork → BeaconState preset fork → Prop}
 
 include laws
 
-theorem processPendingBalances (pql : .pq ≤ fork → PqDepositLaws R)
+theorem processPendingBalances
     (computed : Consensus.processPendingBalances config checks state = .ok after) :
     R state after := by
   unfold Consensus.processPendingBalances at computed
   split at computed
   · simp only [bind_ok_iff] at computed
     obtain ⟨_, deposited, consolidated⟩ := computed
-    exact laws.trans (laws.processPendingDepositsAtFork pql deposited)
+    exact laws.trans (laws.processPendingDepositsAtFork deposited)
       (laws.processPendingConsolidations consolidated)
   · simp only [pure, Except.pure, Except.ok.injEq] at computed
     exact computed ▸ laws.refl _
 
 /-- The steps of an epoch before the payments are justification, then steps in the relation. -/
-theorem epochBeforePayments_split (pql : .pq ≤ fork → PqDepositLaws R)
+theorem epochBeforePayments_split
     (computed : epochBeforePayments config checks state = .ok after) :
     ∃ justified, processJustificationAndFinalization state = .ok justified ∧
       R justified after := by
@@ -3238,7 +3196,7 @@ theorem epochBeforePayments_split (pql : .pq ≤ fork → PqDepositLaws R)
       have edge := EpochStage.action_cases.mp ok
       simp only [EpochStage.Edge] at edge
       split at edge
-      · exact laws.processPendingDepositsAtFork pql edge
+      · exact laws.processPendingDepositsAtFork edge
       · exact edge ▸ laws.refl _
     refine laws.toEpochStepLaws.epochEdge ⟨?_, ?_, ?_, deposits⟩ ok <;> rintro rfl <;>
       simp at member
@@ -3246,7 +3204,7 @@ theorem epochBeforePayments_split (pql : .pq ≤ fork → PqDepositLaws R)
 /-- From Altair, the epoch is justification, then steps in the relation, then the flag rotation.
 
 Then steps in the relation follow it, assuming the builder payments are in the relation. -/
-theorem processEpochAltair_rotationSplit (pql : .pq ≤ fork → PqDepositLaws R)
+theorem processEpochAltair_rotationSplit
     (payments : ∀ {state after : BeaconState preset fork} (gloas : .glamsterdam ≤ fork),
       processBuilderPendingPayments state gloas = .ok after → R state after)
     {altair : .altair ≤ fork}
@@ -3255,7 +3213,7 @@ theorem processEpochAltair_rotationSplit (pql : .pq ≤ fork → PqDepositLaws R
       R justified rooted ∧ R (processParticipationFlagUpdates rooted altair) after := by
   obtain ⟨pending, paid, rooted, initial, payment, middle, tail⟩ :=
     laws.processEpochAltair_paymentSplit computed
-  obtain ⟨justified, first, head⟩ := laws.epochBeforePayments_split pql initial
+  obtain ⟨justified, first, head⟩ := laws.epochBeforePayments_split initial
   have paidStep : R pending paid := by
     split at payment
     · exact payments _ (liftAccessor_ok.mp payment)
@@ -3378,7 +3336,7 @@ theorem frame_processPendingConsolidations {electra : .pectra ≤ fork}
 theorem frame_processPendingBalances
     (computed : processPendingBalances config checks state = .ok after) :
     MutatorFrame state after :=
-  mutatorEpochFrameLaws.processPendingBalances (fun _ => mutatorPqDepositLaws) computed
+  mutatorEpochFrameLaws.processPendingBalances computed
 
 theorem frame_processHistoricalSummariesUpdate {capella : .shapella ≤ fork}
     (computed : processHistoricalSummariesUpdate state capella = .ok after) :
@@ -3416,7 +3374,7 @@ theorem processEpochAltair_split {altair : .altair ≤ fork}
     ∃ justified rooted, processJustificationAndFinalization state = .ok justified ∧
       MutatorFrame justified rooted ∧
       MutatorFrame (processParticipationFlagUpdates rooted altair) after := by
-  exact mutatorEpochFrameLaws.processEpochAltair_rotationSplit (fun _ => mutatorPqDepositLaws)
+  exact mutatorEpochFrameLaws.processEpochAltair_rotationSplit
     (fun _ ok => frame_processBuilderPendingPayments ok) computed
 
 /-- From Altair, the epoch transition is justification, then steps that form an epoch frame. -/
@@ -3775,8 +3733,7 @@ theorem EpochStage.Edge.frame {f : Fork} {a b : BeaconState preset f} {k : Epoch
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · exact (mutatorEpochFrameLaws.processPendingDepositsAtFork (fun _ => mutatorPqDepositLaws)
-        edge).toFrame
+    · exact (mutatorEpochFrameLaws.processPendingDepositsAtFork edge).toFrame
     · cases edge; exact Frame.refl _
   all_goals exact (ordinary ⟨nofun, nofun, nofun⟩).elim
 
