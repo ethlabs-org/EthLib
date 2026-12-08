@@ -1164,8 +1164,9 @@ theorem funding_le_ceiling {g v y : ForkedBeaconState preset}
     (delay : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- When `y` is from PQ, the upgrade delays fit.
     (delays : .pq ≤ y.fork → config.UpgradeDelayFits)
-    -- When `y` is from PQ, each epoch boundary from PQ on a run from `v` that ends by the fork of
-    -- `y` reads its signers within the active stake.
+    -- When `y` is from PQ, the signers stay within the active stake at each PQ epoch boundary.
+    --
+    -- The boundaries are those of the runs from `v` that end by the fork of `y`.
     (signers : .pq ≤ y.fork → ∀ {a : ForkedBeaconState preset}, Run config checks v a →
       a.fork ≤ y.fork → .pq ≤ a.fork →
       (a.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
