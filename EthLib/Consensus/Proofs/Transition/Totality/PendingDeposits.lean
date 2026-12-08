@@ -3,6 +3,8 @@ module
 public import EthLib.Consensus.Proofs.Containers.Misc
 public import EthLib.Consensus.Proofs.Transition.EpochPending
 public import EthLib.Consensus.Proofs.Transition.Totality.Consolidations
+public import EthLib.Consensus.Proofs.Transition.Totality.PqDepositCreditFrame
+public import EthLib.Consensus.Proofs.Transition.Totality.PqDepositQueue
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoad
 
 /-!
@@ -181,30 +183,31 @@ The balances plus the amounts left must be below `2^64`, and so must the churn u
 
 Each list of the registry must have one entry for each validator. -/
 private theorem passPendingDeposits_exists_ok (config : Config) (checks : SignatureChecks)
-    (stop : PendingDeposit → Bool) (nextEpoch : Epoch) (available : Gwei) :
+    (stop : PendingDeposit → Bool) (nextEpoch : Epoch) (available : Gwei)
+    (applyOne : BeaconState preset fork → PendingDeposit → Except TransitionError
+      (BeaconState preset fork)) (ready : BeaconState preset fork → List PendingDeposit → Nat → Prop)
+    (smallState : ∀ s d ds c, ready s (d :: ds) c → s.validators.data.size < 2 ^ 64)
+    (postpone : ∀ s d ds c, ready s (d :: ds) c → ready s ds (c+1))
+    (creditHead : ∀ s d ds c, c < preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat →
+      ready s (d :: ds) c → ∃ t, applyOne s d = .ok t ∧ ready t ds (c+1)) :
     ∀ (deposits : List PendingDeposit) (state : BeaconState preset fork) (processed : Gwei)
       (count : Nat) (postponed : Array PendingDeposit),
-      BalancesMatch state → ParticipationMatches state → InactivityScoresMatch state →
-      state.validators.data.size + deposits.length ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat →
-      balanceSum state + pendingAmount deposits < 2 ^ 64 →
+      ready state deposits count →
       processed.toNat + pendingAmount deposits < 2 ^ 64 →
       ∃ pass, passPendingDeposits config checks stop nextEpoch available state processed count
-        postponed deposits = .ok pass
-  | [], _, _, _, _, _, _, _, _, _, _ => ⟨_, rfl⟩
-  | deposit :: rest, state, processed, count, postponed, matched, sized, scored, room, funded,
-      used => by
-    have limit := preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt
-    have small : state.validators.data.size < 2 ^ 64 := by
-      simp only [List.length_cons] at room
-      omega
+        postponed deposits applyOne = .ok pass
+  | [], _, _, _, _, _, _ => ⟨_, rfl⟩
+  | deposit :: rest, state, processed, count, postponed, prepared, used => by
+    have small := smallState _ _ _ _ prepared
     have split : pendingAmount (deposit :: rest) = deposit.amount.toNat + pendingAmount rest := by
       simp [pendingAmount]
-    rw [split] at funded used
-    simp only [List.length_cons] at room
+    rw [split] at used
     unfold passPendingDeposits
     simp only [bind, Except.bind, pure, Except.pure]
     split
     · exact ⟨_, rfl⟩
+    rename_i continues
+    simp only [Bool.or_eq_true, decide_eq_true_eq, not_or, Nat.not_le] at continues
     have status : liftAccessor (depositTargetStatus state nextEpoch deposit.pubkey) =
         .ok (match state.validators.data.find? (·.pubkey == deposit.pubkey) with
           | some validator => (decide (validator.exitEpoch.toNat < 2 ^ 64 - 1),
@@ -220,18 +223,14 @@ private theorem passPendingDeposits_exists_ok (config : Config) (checks : Signat
     obtain ⟨exited, withdrawn⟩ := tests
     -- A deposit that the pass credits keeps the bounds for the deposits after it.
     have credit : ∀ processed' : Gwei, processed'.toNat + pendingAmount rest < 2 ^ 64 →
-        ∃ next, applyPendingDeposit config checks state deposit = .ok next ∧
+        ∃ next, applyOne state deposit = .ok next ∧
           ∃ pass, passPendingDeposits config checks stop nextEpoch available next processed'
-            (count + 1) postponed rest = .ok pass := by
+            (count + 1) postponed rest applyOne = .ok pass := by
       intro processed' fits
-      obtain ⟨next, nextOk⟩ := applyPendingDeposit_exists_ok config checks deposit matched sized
-        scored (by omega) (by omega)
-      have grown := (applyPendingDeposit_validators_size_le_and_mem nextOk).1
-      have raised := balanceSum_applyPendingDeposit_le nextOk
-      have kept := applyPendingDeposit_matches nextOk sized scored
+      obtain ⟨next, nextOk, restReady⟩ := creditHead _ _ _ _ continues.2 prepared
       exact ⟨next, nextOk, passPendingDeposits_exists_ok config checks stop nextEpoch available
-        rest next processed' (count + 1) postponed ((applyPendingDeposit_kept nextOk).1 matched)
-        kept.1 kept.2 (by omega) (by omega) fits⟩
+        applyOne ready smallState postpone creditHead rest next processed' (count + 1) postponed
+        restReady fits⟩
     cases withdrawn
     · cases exited
       · have summed : liftAccessor (liftArith (addChecked processed deposit.amount)) =
@@ -247,8 +246,8 @@ private theorem passPendingDeposits_exists_ok (config : Config) (checks : Signat
           simp only [nextOk, passOk]
           exact ⟨_, rfl⟩
       · obtain ⟨pass, passOk⟩ := passPendingDeposits_exists_ok config checks stop nextEpoch
-          available rest state processed (count + 1) (postponed.push deposit) matched sized scored
-          (by omega) (by omega) (by omega)
+          available applyOne ready smallState postpone creditHead rest state processed (count + 1)
+          (postponed.push deposit) (postpone _ _ _ _ prepared) (by omega)
         simp only [Bool.false_eq_true, ↓reduceIte, passOk]
         exact ⟨_, rfl⟩
     · obtain ⟨next, nextOk, pass, passOk⟩ := credit processed (by omega)
@@ -405,6 +404,232 @@ theorem getValidatorFromDeposit_effectiveBalance_le (pubkey : Cryptography.Bls.B
   have mod : amount % preset.EFFECTIVE_BALANCE_INCREMENT ≤ amount := Base.Uint64.mod_le _ _
   exact UInt64.le_trans Std.min_le_left (UInt64.sub_le mod)
 
+/-- A PQ deposit that creates a validator either books its bid or starts its exit. -/
+private theorem newDepositPq_total {config : Config} {checks : SignatureChecks}
+    {state : BeaconState preset fork} {pq : .pq ≤ fork} {d : PendingDeposit}
+    {first : Epoch} {remaining : Nat}
+    (unknown : state.validators.data.findIdx? (·.pubkey == d.pubkey) = none)
+    (matched : BalancesMatch state) (sized : ParticipationMatches state)
+    (scored : InactivityScoresMatch state)
+    (room : state.validators.data.size < preset.VALIDATOR_REGISTRY_LIMIT.toNat)
+    (summed : effectiveBalanceSum state + d.amount.toNat < 2 ^ 64)
+    (quotient : config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT ≠ 0)
+    (delay : (getCurrentEpoch state).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat <
+      2 ^ 64)
+    (reserve : (max (state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first).toNat
+      + remaining < 2 ^ 64)
+    (start : computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first)
+    (booking : let bid := (getValidatorFromDeposit preset fork d.pubkey d.withdrawalCredentials
+        d.amount).effectiveBalance.toNat
+      (max (state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first).toNat +
+        bid / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1 + remaining < 2 ^ 64 ∧
+      bid + max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state + d.amount.toNat) /
+        config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat ≤ 2 ^ 64) :
+    ∃ after, applyPendingDepositPq config checks state pq d = .ok after ∧
+      (max (after.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first).toNat +
+        remaining < 2 ^ 64 := by
+  obtain ⟨valid, sig⟩ := isValidDepositSignature_exists_ok config checks d.pubkey
+    d.withdrawalCredentials d.amount d.signature
+  obtain ⟨creates, verdict⟩ : ∃ creates, PqDepositIdentity.createsValidator config checks d =
+      .ok creates := by
+    unfold PqDepositIdentity.createsValidator
+    split
+    · exact ⟨false, rfl⟩
+    split
+    · exact ⟨true, rfl⟩
+    · exact ⟨valid, sig⟩
+  unfold applyPendingDepositPq
+  simp only [unknown, verdict, bind, Except.bind]
+  cases creates
+  · exact ⟨_, rfl, reserve⟩
+  obtain ⟨added, addedOk⟩ := addValidatorToRegistry_exists_ok matched sized scored room
+    d.pubkey d.withdrawalCredentials d.amount
+  let v := getValidatorFromDeposit preset fork d.pubkey d.withdrawalCredentials d.amount
+  have pushed := addValidatorToRegistry_validators_eq_push addedOk
+  have small := Nat.lt_trans room preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt
+  let index := state.validators.data.size.toUInt64
+  have nat : index.toNat = state.validators.data.size := toNat_toUInt64 small
+  have inside : index.toNat < added.validators.data.size := by rw [nat, pushed]; simp
+  have idx : liftAccessor (getIndexForNewValidator state) = .ok index := by
+    simp [getIndexForNewValidator, ofNatChecked_of_lt small, liftAccessor, liftArith,
+      Except.mapError, index]
+  have read : liftAccessor (getValidator added index) = .ok v := by
+    simp [getValidator, pushed, nat, liftAccessor, Except.mapError, v]
+  have queue : added.earliestConsolidationEpoch = state.earliestConsolidationEpoch := by
+    unfold addValidatorToRegistry at addedOk
+    simp only [show .altair ≤ fork from Nat.le_trans (by decide) pq, ↓reduceDIte,
+      addValidatorToRegistryAltair, liftAccessor_ok, bind_ok_iff, pure, Except.pure,
+      Except.ok.injEq] at addedOk
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := addedOk
+    rfl
+  have held : (max (added.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first).toNat +
+      remaining < 2 ^ 64 := by rw [queue]; exact reserve
+  simp only [↓reduceIte, idx, addedOk, read]
+  have exitOk : ∃ t, (do
+      let w ← liftAccessor (liftArith (addChecked (getCurrentEpoch state)
+        config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
+      liftAccessor (added.setValidator index
+        { v with exitEpoch := getCurrentEpoch state, withdrawableEpoch := w })) = .ok t ∧
+      (max (t.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first).toNat +
+        remaining < 2 ^ 64 := by
+    simp only [addChecked_of_lt delay, liftAccessor, liftArith, Except.mapError, bind,
+      Except.bind, BeaconState.setValidator, inside, ↓reduceDIte]
+    exact ⟨_, rfl, held⟩
+  split
+  · rename_i eligible
+    have growth : effectiveBalanceSum added ≤ effectiveBalanceSum state + d.amount.toNat := by
+      have le := UInt64.le_iff_toNat_le.mp (getValidatorFromDeposit_effectiveBalance_le
+        (preset := preset) (fork := fork) d.pubkey d.withdrawalCredentials d.amount)
+      unfold effectiveBalanceSum at summed ⊢
+      rw [pushed, Array.toList_push, List.map_append, List.sum_append_nat]
+      simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]; omega
+    have within : added.RegistryWithinLimit := by
+      unfold BeaconState.RegistryWithinLimit; rw [pushed, Array.size_push]; omega
+    obtain ⟨rate, _, rateOk, -⟩ := PqDeposits.consolidationChurn_total pq quotient within
+      (growth.trans_lt summed)
+    obtain ⟨after, won, booked, bound⟩ := PqDeposits.replaceSmallest_total
+      (forkEpoch := config.PQ_FORK_EPOCH) (perEpoch := rate) (amount := v.effectiveBalance)
+      .newValidator inside held
+      (by
+        intro enabled _
+        have epoch : getCurrentEpoch added = getCurrentEpoch state := by
+          simp only [getCurrentEpoch, addValidatorToRegistry_slot addedOk]
+        refine ⟨epoch ▸ start, ?_, ?_⟩
+        · rw [queue]
+          have en := UInt64.lt_iff_toNat_lt.mp enabled
+          have div := Nat.div_le_div_left (a := v.effectiveBalance.toNat)
+            (show preset.MIN_ACTIVATION_BALANCE.toNat + 1 ≤ rate.toNat by omega) (by omega)
+          change _ + v.effectiveBalance.toNat / rate.toNat + 1 + remaining < _
+          have h := booking.1; dsimp only [v] at *; omega
+        · obtain ⟨total, totalOk, _, floor⟩ := getTotalActiveBalance_exists_ok within
+            (growth.trans_lt summed)
+          have upper : total.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+              (effectiveBalanceSum state + d.amount.toNat) := by rcases floor with rfl | le <;> omega
+          have rateEq := rateOk
+          simp only [getConsolidationChurnLimit, show .glamsterdam ≤ fork from Nat.le_trans (by decide) pq,
+            ↓reduceIte, totalOk, liftArith, divChecked, quotient, Except.mapError, bind, Except.bind,
+            pure, Except.pure, Except.ok.injEq] at rateEq
+          rw [← rateEq, toNat_roundToIncrement, UInt64.toNat_div]
+          exact (Nat.add_le_add_left ((Nat.sub_le ..).trans
+            (Nat.div_le_div_right (c := config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat) upper)) _).trans booking.2)
+    have rate' := liftAccessor_ok.mpr rateOk
+    have booked' := liftAccessor_ok.mpr booked
+    simp only [rate', v, booked']
+    cases won
+    · exact exitOk
+    · exact ⟨PqDepositIdentity.registerDepositIdentity after (Nat.le_trans (by decide) pq) index d,
+        rfl, bound⟩
+  · exact exitOk
+
+/-- One PQ credit spends at most one booking allowance and leaves the suffix reserve intact. -/
+theorem applyPendingDepositPq_total_of_input {config : Config} (checks : SignatureChecks)
+    {state : BeaconState preset fork} (pq : .pq ≤ fork) (d : PendingDeposit)
+    (matched : BalancesMatch state) (sized : ParticipationMatches state)
+    (scored : InactivityScoresMatch state)
+    (room : state.validators.data.size < preset.VALIDATOR_REGISTRY_LIMIT.toNat)
+    (funded : balanceSum state + d.amount.toNat < 2 ^ 64)
+    (summed : effectiveBalanceSum state + d.amount.toNat < 2 ^ 64)
+    (quotient : config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT ≠ 0)
+    (delay : (getCurrentEpoch state).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64)
+    {first : Epoch} (start : computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first)
+    {cap n k : Nat} (caps : ∀ v, (getMaxEffectiveBalance preset v).toNat ≤ cap)
+    (cost : cap / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1 ≤ k)
+    (reserve : (max (state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first).toNat +
+      (n+1)*k < 2 ^ 64)
+    (fits : cap + max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state + d.amount.toNat) /
+      config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat ≤ 2 ^ 64) :
+    ∃ t, applyPendingDepositPq config checks state pq d = .ok t ∧
+      (max (t.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first).toNat + n*k < 2 ^ 64 := by
+  have allowance : ∀ a ≤ cap, a / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1 ≤ k := by
+    intro a le
+    exact (Nat.add_le_add_right (Nat.div_le_div_right le) 1).trans cost
+  cases found : state.validators.data.findIdx? (·.pubkey == d.pubkey) with
+  | none =>
+    rw [Nat.succ_mul] at reserve
+    apply newDepositPq_total found matched sized scored room summed quotient delay (by omega) start
+    let v := getValidatorFromDeposit preset fork d.pubkey d.withdrawalCredentials d.amount
+    have capped := getValidatorFromDeposit_capped (preset := preset) (fork := fork) d.pubkey d.withdrawalCredentials d.amount
+    have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
+    simp only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte] at capped
+    have le : v.effectiveBalance.toNat ≤ cap := (UInt64.le_iff_toNat_le.mp capped).trans (caps v)
+    have charge := allowance _ le
+    change _ + v.effectiveBalance.toNat / _ + 1 + n*k < _ ∧ v.effectiveBalance.toNat + _ ≤ _
+    constructor <;> omega
+  | some i =>
+    obtain ⟨inside, _⟩ := Array.findIdx?_eq_some_iff_getElem.mp found
+    have small := inside.trans (room.trans preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt)
+    have eq := toNat_toUInt64 small
+    have idx : i.toUInt64.toNat < state.validators.data.size := by rwa [eq]
+    have bal : i.toUInt64.toNat < state.balances.data.size := by unfold BalancesMatch at matched; omega
+    have le := balance_le_balanceSum state bal
+    obtain ⟨t, applied, held⟩ := PqDeposits.applyTopUp_total_of_input (index := i.toUInt64)
+      (amount := d.amount) pq quotient (Nat.le_of_lt room) (by omega) idx bal (by omega)
+      (allowance _ (caps _)) reserve (by
+        dsimp only
+        intro _ _
+        refine ⟨start, ?_⟩
+        have bid := UInt64.le_iff_toNat_le.mp (show min
+          (roundToIncrement preset (state.balances.data[i.toUInt64.toNat] + d.amount))
+          (getMaxEffectiveBalance preset state.validators.data[i.toUInt64.toNat]) ≤ _ from Std.min_le_right ..)
+        exact (Nat.add_le_add (bid.trans (caps _)) (Nat.div_le_div_right
+          (max_le_max_left _ (Nat.le_add_right ..)))).trans fits)
+    exact ⟨t, by simp [applyPendingDepositPq, found, ofNatChecked_of_lt small, liftAccessor, liftArith,
+      Except.mapError, bind, Except.bind, applied], held⟩
+
+/-- A PQ pass reserves at most one booking per deposit it can read this epoch. -/
+theorem passPendingDepositsPq_total {config : Config} (checks : SignatureChecks)
+    (state : BeaconState preset fork) (pq : .pq ≤ fork) (ds : List PendingDeposit)
+    (stop : PendingDeposit → Bool) (nextEpoch : Epoch) (available : Gwei)
+    (matched : BalancesMatch state) (sized : ParticipationMatches state)
+    (scored : InactivityScoresMatch state) (capped : EffectiveBalancesCapped state)
+    (loaded : state.validators.data.size + ds.length ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat)
+    (funded : balanceSum state + pendingAmount ds < 2 ^ 64)
+    (summed : effectiveBalanceSum state + pendingAmount ds < 2 ^ 64)
+    (quotient : config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT ≠ 0)
+    (delay : (getCurrentEpoch state).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64)
+    {first : Epoch} (start : computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first)
+    {cap k : Nat} (caps : ∀ v, (getMaxEffectiveBalance preset v).toNat ≤ cap)
+    (cost : cap / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1 ≤ k)
+    (reserve : (max (state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first).toNat +
+      min ds.length preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat * k < 2 ^ 64)
+    (fits : cap + max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state + pendingAmount ds) /
+      config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat ≤ 2 ^ 64) :
+    ∃ pass, passPendingDeposits config checks stop nextEpoch available state 0 0 #[] ds
+      (fun s => applyPendingDepositPq config checks s pq) = .ok pass := by
+  let e : .pectra ≤ fork := Nat.le_trans (by decide) pq
+  let limit := preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat
+  let ready (s : BeaconState preset fork) (rest : List PendingDeposit) (c : Nat) :=
+    BalancesMatch s ∧ ParticipationMatches s ∧ InactivityScoresMatch s ∧ EffectiveBalancesCapped s ∧
+    s.validators.data.size + rest.length ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat ∧
+    balanceSum s + pendingAmount rest < 2 ^ 64 ∧
+    effectiveBalanceSum s + pendingAmount rest ≤ effectiveBalanceSum state + pendingAmount ds ∧
+    getCurrentEpoch s = getCurrentEpoch state ∧
+    (max (s.earliestConsolidationEpoch e) first).toNat + min rest.length (limit-c)*k < 2 ^ 64
+  apply passPendingDeposits_exists_ok config checks stop nextEpoch available _ ready
+  · rintro s d rest c ⟨_, _, _, _, load, _⟩
+    exact (Nat.le_trans (Nat.le_add_right ..) load).trans_lt preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt
+  · rintro s d rest c ⟨m, p, i, b, load, f, sum, epoch, held⟩
+    have split : pendingAmount (d :: rest) = d.amount.toNat + pendingAmount rest := by simp [pendingAmount]
+    simp only [split, List.length_cons] at load f sum held
+    have less := Nat.mul_le_mul_right k (show min rest.length (limit-(c+1)) ≤
+      min (rest.length+1) (limit-c) by omega)
+    exact ⟨m, p, i, b, by omega, by omega, by omega, epoch, by omega⟩
+  · rintro s d rest c below ⟨m, p, i, b, load, f, sum, epoch, held⟩
+    have split : pendingAmount (d :: rest) = d.amount.toNat + pendingAmount rest := by simp [pendingAmount]
+    simp only [split, List.length_cons] at load f sum held
+    change c < limit at below
+    rw [show min (rest.length+1) (limit-c) = min rest.length (limit-(c+1))+1 by omega] at held
+    obtain ⟨t, applied, held'⟩ := applyPendingDepositPq_total_of_input checks pq d m p i (by omega)
+      (by omega) (by omega) quotient (epoch ▸ delay) (epoch ▸ start) caps cost held
+      ((Nat.add_le_add_left (Nat.div_le_div_right (max_le_max_left _
+        (show effectiveBalanceSum s + d.amount.toNat ≤ effectiveBalanceSum state + pendingAmount ds by omega))) cap).trans fits)
+    obtain ⟨m', p', i', b', _, grown, raised, eff, _, slot⟩ :=
+      applyPendingDepositPq_prefix_fields applied m p i b
+    exact ⟨t, applied, m', p', i', b', by omega, by omega, by omega,
+      (by simpa only [getCurrentEpoch, slot] using epoch), held'⟩
+  · exact ⟨matched, sized, scored, capped, loaded, funded, le_rfl, rfl, by simpa [limit, e] using reserve⟩
+  · simpa using Nat.lt_of_le_of_lt (Nat.le_add_left _ _) funded
+
 /-- A pending deposit keeps each effective balance at most the largest one of its validator. -/
 private theorem applyPendingDeposit_capped {config : Config} {checks : SignatureChecks}
     {state after : BeaconState preset fork} {deposit : PendingDeposit}
@@ -516,11 +741,32 @@ theorem processPendingDeposits_total (config : Config) (checks : SignatureChecks
   -- Each new validator takes the place of a deposit that leaves the queue.
   --
   -- So the bound on the validators plus the pending deposits leaves room for it.
+  let ready (s : BeaconState preset fork) (ds : List PendingDeposit) (_ : Nat) :=
+    BalancesMatch s ∧ ParticipationMatches s ∧ InactivityScoresMatch s ∧
+    s.validators.data.size + ds.length ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat ∧
+    balanceSum s + pendingAmount ds < 2 ^ 64
   obtain ⟨pass, passOk⟩ := passPendingDeposits_exists_ok config checks
     (depositWaits state (state.finalizedCheckpoint.epoch * preset.SLOTS_PER_EPOCH))
     (getCurrentEpoch state + 1) (state.depositBalanceToConsume electra + churn)
-    (state.pendingDeposits electra).data.toList state 0 0 #[] matched sized scored
-    (by simpa using load) (by omega) (by simpa using Nat.lt_of_le_of_lt (Nat.le_add_left _ _) sums)
+    (applyPendingDeposit config checks) ready (by
+      rintro s d ds c ⟨_, _, _, r, _⟩; omega) (by
+      rintro s d ds c ⟨m, p, i, r, f⟩
+      simp [pendingAmount] at f
+      exact ⟨m, p, i, by simp at r; omega, by unfold pendingAmount; omega⟩) (by
+      rintro s d ds c _ ⟨m, p, i, r, f⟩
+      simp only [List.length_cons] at r
+      have split : pendingAmount (d :: ds) = d.amount.toNat + pendingAmount ds := by
+        simp [pendingAmount]
+      rw [split] at f
+      obtain ⟨t, applied⟩ := applyPendingDeposit_exists_ok config checks d m p i (by omega)
+        (by omega)
+      have grown := (applyPendingDeposit_validators_size_le_and_mem applied).1
+      have raised := balanceSum_applyPendingDeposit_le applied
+      have flags := applyPendingDeposit_matches applied p i
+      exact ⟨t, applied, (applyPendingDeposit_kept applied).1 m, flags.1, flags.2, by omega,
+        by omega⟩) (state.pendingDeposits electra).data.toList state 0 0 #[]
+    ⟨matched, sized, scored, by simpa using load, sums⟩
+    (by simpa using Nat.lt_of_le_of_lt (Nat.le_add_left _ _) sums)
   have used := passPendingDeposits_processed_le passOk (UInt64.zero_le)
   obtain ⟨after, computed⟩ : ∃ after, processPendingDeposits config checks state electra =
       .ok after := by
