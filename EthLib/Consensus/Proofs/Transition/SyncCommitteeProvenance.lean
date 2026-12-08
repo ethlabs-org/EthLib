@@ -8,6 +8,7 @@ public import EthLib.Consensus.Proofs.SyncCommittee
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.RegistryWrites
+import EthLib.Consensus.Proofs.Transition.PqDeposits
 import EthLib.Consensus.Proofs.Transition.RunKept
 
 /-!
@@ -108,6 +109,19 @@ private theorem SameSyncCommittees.foldlM {α ε : Type}
     (ok : items.foldlM step state = .ok after) : SameSyncCommittees state after :=
   laws.foldlM keeps ok
 
+/-- From PQ, a voluntary exit request writes at most the registry fields.
+
+TODO(unit 2): drop for T-ed3487b7's shared lemma in PqRegistrations once it lands. -/
+private theorem writesRegistry_processVoluntaryExitRequest {pq : .pq ≤ fork}
+    {request : VoluntaryExitRequest}
+    (ok : processVoluntaryExitRequest config state pq request = .ok after) :
+    WritesRegistry state after := by
+  rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, reserved⟩ | ⟨_, exited⟩
+  · exact .refl _
+  · obtain ⟨_, _, _, _, set⟩ := PqDeposits.initiateReserveExit_success reserved
+    exact writesRegistry_setValidator set
+  · exact writesRegistry_initiateValidatorExit exited
+
 namespace SameSyncCommittees
 
 private theorem processBuilderDepositRequest {gloas : .glamsterdam ≤ fork}
@@ -135,8 +149,8 @@ private theorem processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     (ok : Consensus.processParentExecutionPayload config checks state gloas body = .ok after) :
     SameSyncCommittees state after := by
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, -, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk,
+      consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩ | ⟨-, pq, applied⟩
   · exact .refl _
   · have first : SameSyncCommittees state settled := by
       rw [settleParentPayment_eq settledOk]
@@ -150,6 +164,30 @@ private theorem processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
           (fun _ _ _ ok => writesRegistry_processConsolidationRequest ok) consolidationsOk).trans <|
       (foldlM (fun _ _ _ ok => processBuilderDepositRequest ok) buildersOk).trans <|
       foldlM (fun _ _ _ ok => processBuilderExitRequest ok) exitsOk
+    exact kept
+  -- From PQ the preregistrations and the voluntary exits follow the builder exits.
+  · obtain ⟨settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk,
+      consolidationsOk, buildersOk, exitsOk, preregisteredOk, requestedOk, -, rfl⟩ :=
+      applyParentExecutionPayload_ok_of_pq pq applied
+    have first : SameSyncCommittees state settled := by
+      rw [settleParentPayment_eq settledOk]
+      exact ⟨rfl, rfl, rfl⟩
+    have kept := first.trans <|
+      (of_writes <| (WritesRegistry.laws.foldlM
+        (fun _ _ _ ok => writesRegistry_processDepositRequest ok) depositsOk).trans <|
+        (WritesRegistry.laws.foldlM
+          (fun _ _ _ ok => writesRegistry_processWithdrawalRequest ok) withdrawalsOk).trans <|
+        WritesRegistry.laws.foldlM
+          (fun _ _ _ ok => writesRegistry_processConsolidationRequest ok) consolidationsOk).trans <|
+      (foldlM (fun _ _ _ ok => processBuilderDepositRequest ok) buildersOk).trans <|
+      (foldlM (fun _ _ _ ok => processBuilderExitRequest ok) exitsOk).trans <|
+      -- A preregistration writes only the preregistrations.
+      (foldlM (fun _ _ _ ok => by
+        obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
+        exact ⟨rfl, rfl, rfl⟩) preregisteredOk).trans <|
+      of_writes (WritesRegistry.laws.foldlM
+        (fun _ _ _ ok => writesRegistry_processVoluntaryExitRequest ok) requestedOk)
+    -- The record of the payload writes neither committee nor the lookahead.
     exact kept
 
 private theorem applyExpectedWithdrawals {capella : .shapella ≤ fork}
