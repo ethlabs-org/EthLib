@@ -98,4 +98,25 @@ theorem SignatureChecks.not_verifySoundOn_acceptAll (key : Cryptography.Bls.BLSP
     ¬SignatureChecks.acceptAll.VerifySoundOn (· = (key, message, signature)) fun _ _ => False :=
   fun sound => sound key message signature rfl rfl
 
+/-- The assumption that the zero XMSS key accepts no signature, for a given set of calls only.
+
+From PQ a validator with no registration reads the zero key, so the assumption keeps it out.
+
+It is not over every input: for leanXMSS no proof excludes a signature under the zero key. -/
+def SignatureChecks.XmssZeroKeyRejectsOn (checks : SignatureChecks)
+    -- Each call holds the message and the signature.
+    --
+    -- The set can be the calls that a run made.
+    (calls : Base.Bytes32 × XMSSSignature → Prop) : Prop :=
+  ∀ message signature, calls (message, signature) →
+    checks.xmssVerify (Vector.replicate 32 0) message signature = false
+
+/-- The assumption on a set of calls has content: the checks that accept everything fail it.
+
+The set holds one call. -/
+theorem SignatureChecks.not_xmssZeroKeyRejectsOn_acceptAll (message : Base.Bytes32)
+    (signature : XMSSSignature) :
+    ¬SignatureChecks.acceptAll.XmssZeroKeyRejectsOn (· = (message, signature)) :=
+  fun rejects => Bool.noConfusion (rejects message signature rfl)
+
 end EthLib.Consensus
