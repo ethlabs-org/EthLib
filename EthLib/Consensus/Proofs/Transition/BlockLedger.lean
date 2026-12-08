@@ -515,13 +515,12 @@ theorem lives_processVoluntaryExit {signed : SignedVoluntaryExit}
     (computed : processVoluntaryExit config checks s signed = .ok t) : Lives s t :=
   lives_initiateValidatorExit (processVoluntaryExit_initiates computed)
 
-private theorem lives_processWithdrawalRequest (beforePq : fork < .pq)
+private theorem lives_processWithdrawalRequest
     {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config s electra request = .ok t) : Lives s t := by
-  rcases withdrawalRequest_cases computed with rfl | ⟨pq, -⟩ | ⟨_, _, _, exited⟩ |
+  rcases withdrawalRequest_cases computed with rfl | ⟨_, _, _, exited⟩ |
     ⟨_, _, _, _, requested⟩
   · exact Lives.refl _
-  · exact absurd beforePq (Nat.not_lt_of_ge pq)
   · exact lives_initiateValidatorExit exited
   · exact Lives.of_data (congrArg (·.data) (requestPartialWithdrawal_kept requested).1)
 
@@ -569,7 +568,7 @@ private theorem lives_requests (beforePq : fork < .pq) {electra : .pectra ≤ fo
   have deposits := foldlM_ok_rel (fun a b : BeaconState preset fork => b.validators = a.validators)
     (fun _ => rfl) (fun one two => two.trans one)
     (fun _ _ _ ok => (processDepositRequest_registry_balances ok).1) depositsOk
-  have withdrawals := Lives.foldlM (fun _ _ _ ok => ⟨lives_processWithdrawalRequest beforePq ok,
+  have withdrawals := Lives.foldlM (fun _ _ _ ok => ⟨lives_processWithdrawalRequest ok,
     registryLifecycle_processWithdrawalRequest beforePq ok,
     .of_frame (frame_processWithdrawalRequest ok).toFrame⟩)
     withdrawalsOk
@@ -1333,14 +1332,6 @@ private theorem Ledger.exit {i : ValidatorIndex}
       (by rw [getValidator_of_validators_eq same.1]; exact found) (by rfl) set
     simpa only [Finset.empty_union, add_zero] using one.trans two
 
-/-- From PQ, a reserve exit moves no balance, and keeps the credentials. -/
-private theorem Ledger.reserveExit {forkEpoch : Epoch} {i : ValidatorIndex}
-    (computed : PqDeposits.initiateReserveExit forkEpoch s i = .ok (t, true)) :
-    Ledger s t ∅ ∅ 0 0 0 := by
-  obtain ⟨v, next, found, _, set⟩ := PqDeposits.initiateReserveExit_success computed
-  exact Ledger.setValidator (new := { v with exitEpoch := next, withdrawableEpoch := next }) found
-    rfl set
-
 theorem ledger_processVoluntaryExit {signed : SignedVoluntaryExit}
     (computed : processVoluntaryExit config checks s signed = .ok t) : Ledger s t ∅ ∅ 0 0 0 :=
   Ledger.exit (processVoluntaryExit_initiates computed)
@@ -1488,10 +1479,9 @@ theorem ledger_depositWithdrawalRequests {electra : .pectra ≤ fork}
       (by rw [(processDepositRequest_registry_balances ok).1])) depositsOk
   have two : Ledger deposited withdrawn ∅ ∅ 0 0 0 := by
     refine Ledger.foldlM (fun _ _ _ ok => ?_) withdrawalsOk
-    rcases withdrawalRequest_cases ok with rfl | ⟨-, _, -, reserve⟩ | ⟨_, _, _, exited⟩ |
+    rcases withdrawalRequest_cases ok with rfl | ⟨_, _, _, exited⟩ |
       ⟨_, _, _, _, requested⟩
     · exact Ledger.refl _
-    · exact Ledger.reserveExit reserve
     · exact Ledger.exit exited
     -- A partial withdrawal keeps the registry and the balances.
     · have kept := requestPartialWithdrawal_kept requested
@@ -1617,9 +1607,8 @@ theorem ledger_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
       exact Ledger.of_eq rfl rfl) preregisteredOk
   have requestedLedger : Ledger preregistered requested ∅ ∅ 0 0 0 :=
     Ledger.foldlM (fun _ _ _ ok => by
-      rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, reserve⟩ | ⟨_, exited⟩
+      rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
       · exact Ledger.refl _
-      · exact Ledger.reserveExit reserve
       · exact Ledger.exit exited) requestedOk
   exact ⟨conv, ((ledger.zero_right preregisteredLedger).zero_right requestedLedger).zero_right
     (Ledger.of_eq rfl rfl), card⟩

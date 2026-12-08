@@ -36,6 +36,8 @@ theorem processPendingDepositsPq_total (config : Config) (checks : SignatureChec
     (sized : ParticipationMatches state) (scored : InactivityScoresMatch state)
     -- Each effective balance is within its cap.
     (capped : EffectiveBalancesCapped state)
+    -- Each effective balance is below `2^63`, which bounds each seat bid.
+    (small : ∀ v ∈ state.validators.data, v.effectiveBalance.toNat < 2 ^ 63)
     -- The balances plus the amounts in the queue must be below `2^63`, which bounds each bid.
     (funded : balanceSum state + pendingDepositSum state < 2 ^ 63)
     -- So must the effective balances plus those amounts.
@@ -118,7 +120,7 @@ theorem processPendingDepositsPq_total (config : Config) (checks : SignatureChec
     (state.pendingDeposits electra).data.toList
     (depositWaits state (state.finalizedCheckpoint.epoch * preset.SLOTS_PER_EPOCH))
     (getCurrentEpoch state + 1) (state.depositBalanceToConsume electra + churn)
-    matched sized scored capped (by simpa using load) funded summed consolidation delay
+    matched sized scored capped small (by simpa using load) funded summed consolidation delay
     start caps (Nat.le_refl _) (by omega) rates
   have used := passPendingDeposits_processed_le passOk (UInt64.zero_le)
   obtain ⟨after, computed⟩ : ∃ after, processPendingDepositsAtFork config checks state electra =
