@@ -650,7 +650,7 @@ theorem Execution.exists_sent_of_votesBelow {anchor : Store preset fork}
       .ok vote.2.target.root)
     (slotOk : ((e.world k).state w).getCurrentSlot config = .ok slot)
     -- From PQ the attester records of the anchor state are unique and follow activation.
-    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq) :
+    (sound : Invariant anchorState) :
     ∃ m ∈ (e.world k).sent, vote ∈ statements config checks anchorState anchorBlock m ∧
       -- The slot of the vote is before the store's current slot, by the inclusion delay.
       vote.2.slot < slot := by
@@ -739,9 +739,9 @@ theorem Execution.exists_sent_of_votesBelow {anchor : Store preset fork}
       omega
   have epochFits := (computeEpochAtSlot preset attestation.data.slot).toNat_lt
   -- From PQ the target state's records are unique and follow activation, as the anchor's are.
-  have boundaryRecords : ∀ pq : .pq ≤ fork, RecordsKept boundary pq := by
+  have boundaryRecords : ∀ pq : .pq ≤ fork, RecordsHeld boundary pq := by
     intro pq
-    have baseRecords := reachable.recordsKept_of_blockState anchorRecords baseFound pq
+    have baseRecords := reachable.recordsHeld_of_blockState sound baseFound pq
     unfold lookaheadState at boundaryOk
     split at boundaryOk
     · exact (runKept_processSlots (mapError_ok_iff.mp boundaryOk)).records pq baseRecords

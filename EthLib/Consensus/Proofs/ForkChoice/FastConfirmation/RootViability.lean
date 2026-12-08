@@ -210,7 +210,7 @@ private theorem active_eq_of_common_origin {anchor : Store preset fork}
     Store.getAncestor_of_isAncestor otherKnown otherDescends
   have otherRun := reachedOther.runKept_of_getAncestor (UInt64.le_of_eq anchorSlot) otherWalk
     (Store.blockState_ok_iff.mp otherRead) (otherRoot ▸ commonOtherHeld)
-  have commonRecords := reached.recordsKept_of_blockState sound.records commonHeld
+  have commonRecords := reached.recordsHeld_of_blockState sound commonHeld
   exact ((run.trans pulled).activeIndices fixed fun pq =>
       ⟨commonRecords pq, (recent pq).1⟩).1.trans
     (otherRun.activeIndices fixed fun pq => ⟨commonRecords pq, (recent pq).2⟩).1.symm
@@ -311,8 +311,8 @@ private theorem duty_of_active {anchor : Store preset fork} {time : ℕ}
     · exact (registries gloas u caller k kBound) _ _ (Store.blockState_ok_iff.mp headStateOk)
     · exact BeaconState.registryWithinLimit_of_lt (Nat.lt_of_not_le gloas) headState
   have unique : headState.AttesterRecordsUnique := fun pq =>
-    (forwardK.reachable.recordsKept_of_blockState sound.records
-      (Store.blockState_ok_iff.mp headStateOk) pq).1 pq
+    (forwardK.reachable.recordsHeld_of_blockState sound
+      (Store.blockState_ok_iff.mp headStateOk) pq).1.1 pq
   obtain ⟨participants, read⟩ := Store.getCommitteesBetweenSlots_exists (first := first) fit
     headStateOk within unique slotOk past
   have member := Store.mem_getCommitteesBetweenSlots_of_active positive read headStateOk

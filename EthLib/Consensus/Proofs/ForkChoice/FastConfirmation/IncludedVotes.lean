@@ -331,7 +331,7 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
         rw [((runKept_processSlots ok).activeIndices
           (UInt64.le_trans (by rw [epochP, seedEpochEq]; exact seedLower)
             (getCurrentEpoch_le_activityFixedEpoch Ps)) fun pq =>
-          ⟨reachable.recordsKept_of_blockState sound.records stored pq,
+          ⟨reachable.recordsHeld_of_blockState sound stored pq,
             by rw [epochSeed]; omega⟩).1]
         exact active P Ps stored aboveSeed epochP v member
     have epochWNat : (getCurrentEpoch W).toNat ≤ target.epoch.toNat + 1 := by

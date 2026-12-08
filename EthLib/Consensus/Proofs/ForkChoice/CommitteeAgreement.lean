@@ -137,31 +137,27 @@ private theorem Store.ForwardReachableWith.runs_of_voteOrigin {checks : Signatur
     exact .inr ⟨above, reached.runKept_of_checkpointState anchorSlot checkpoint headBlockFound
       startOk (UInt64.le_trans (UInt64.le_of_lt above) headAbove) targetFound headFound⟩
 
-/-- In a reachable store, each block state has attester records that are unique and follow
-activation, when the anchor state has.
+/-- In a reachable store, each block state holds its records, when the anchor state keeps the
+invariant of the transition.
 
 That holds trivially before PQ. -/
-theorem Store.Reachable.recordsKept_of_blockState
+theorem Store.Reachable.recordsHeld_of_blockState
     (reachable : Store.Reachable config anchorState anchorBlock store)
-    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq) {root : Root}
+    (sound : Invariant anchorState) {root : Root}
     {state : BeaconState preset fork} (found : store.blockStates[root]? = some state) :
-    ∀ pq : .pq ≤ fork, RecordsKept state pq :=
-  reachable.blockState_induction reachable.blockStatesFromParents
-    (fun _ state => ∀ pq : .pq ≤ fork, RecordsKept state pq) (fun _ _ => anchorRecords)
-    (fun _ _ _ _ _ _ _ _ _ _ _ _ _ transition previous pq =>
-      (runKept_stateTransition transition).records pq (previous pq))
-    found
+    ∀ pq : .pq ≤ fork, RecordsHeld state pq :=
+  RecordsHeld.of_invariant ((reachable.ordered sound).2 found)
 
-/-- In a store reached from an anchor, each checkpoint state has attester records that are unique
-and follow activation, when the anchor state has. -/
-theorem Store.ForwardReachableWith.recordsKept_of_checkpointState {checks : SignatureChecks}
+/-- In a store reached from an anchor, each checkpoint state holds its records, when the anchor
+state keeps the invariant of the transition. -/
+theorem Store.ForwardReachableWith.recordsHeld_of_checkpointState {checks : SignatureChecks}
     (reached : Store.ForwardReachableWith config checks anchorState anchorBlock store)
-    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq) {checkpoint : Checkpoint}
+    (sound : Invariant anchorState) {checkpoint : Checkpoint}
     {state : BeaconState preset fork}
     (found : store.checkpointStates[checkpoint]? = some state) :
-    ∀ pq : .pq ≤ fork, RecordsKept state pq := by
+    ∀ pq : .pq ≤ fork, RecordsHeld state pq := by
   obtain ⟨base, _, baseFound, _, fromBlock⟩ := reached.checkpointStatesFromBlocks found
-  have baseRecords := reached.reachable.recordsKept_of_blockState anchorRecords baseFound
+  have baseRecords := reached.reachable.recordsHeld_of_blockState sound baseFound
   rcases fromBlock with ⟨_, rfl⟩ | ⟨-, _, -, slotsOk⟩
   · exact baseRecords
   · exact fun pq => (runKept_processSlots slotsOk).records pq (baseRecords pq)
@@ -212,12 +208,12 @@ theorem Store.ForwardReachableWith.committeesKept_of_voteOrigin {checks : Signat
     (headRecent : .pq ≤ fork → (getCurrentEpoch headState).toNat ≤
       (computeEpochAtSlot preset attestation.data.slot).toNat + 2)
     -- From PQ the attester records of the anchor state are unique and follow activation.
-    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq) :
+    (sound : Invariant anchorState) :
     CommitteesKept (computeEpochAtSlot preset attestation.data.slot) targetState headState ∧
       getCommitteeCountPerSlot headState (computeEpochAtSlot preset attestation.data.slot) =
         getCommitteeCountPerSlot targetState (computeEpochAtSlot preset attestation.data.slot) := by
   have reachable := reached.reachable
-  have targetRecords := reached.recordsKept_of_checkpointState anchorRecords targetFound
+  have targetRecords := reached.recordsHeld_of_checkpointState sound targetFound
   -- The target state is the state of the target block, perhaps processed to the start.
   obtain ⟨base, start, baseFound, startOk, fromBlock⟩ :=
     reached.checkpointStatesFromBlocks targetFound
@@ -238,7 +234,7 @@ theorem Store.ForwardReachableWith.committeesKept_of_voteOrigin {checks : Signat
         (getCurrentEpoch common).toNat + preset.MIN_SEED_LOOKAHEAD.toNat := by omega
     have fixed := le_activityFixedEpoch (state := common)
       (epoch := computeEpochAtSlot preset attestation.data.slot) maxLookahead (by omega)
-    have commonRecords := reachable.recordsKept_of_blockState anchorRecords commonFound
+    have commonRecords := reachable.recordsHeld_of_blockState sound commonFound
     rcases fromBlock with ⟨baseLe, rfl⟩ | ⟨-, _, -, slotsOk⟩
     · by_cases anchor : targetBlock = anchorBlock
       · -- The target block is the anchor, and its state runs on to the head.
@@ -299,7 +295,7 @@ theorem Store.ForwardReachableWith.active_or_newlyActive_of_voteOrigin {checks :
     -- So the head state is at most two epochs after the epoch before the target.
     (headRecent : .pq ≤ fork → (getCurrentEpoch headState).toNat ≤ previous.toNat + 2)
     -- From PQ the attester records of the anchor state are unique and follow activation.
-    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq) :
+    (sound : Invariant anchorState) :
     validator ∈ getActiveValidatorIndices headState previous ∨
       (∃ voter : Validator, targetState.validators.data[validator.toNat]? = some voter ∧
         voter.activationEpoch = attestation.data.target.epoch) ∨
@@ -307,7 +303,7 @@ theorem Store.ForwardReachableWith.active_or_newlyActive_of_voteOrigin {checks :
         getAttesterRecord? targetState pq validator = some record ∧
           record.attesterActivationEpoch = attestation.data.target.epoch := by
   have reachable := reached.reachable
-  have targetRecords := reached.recordsKept_of_checkpointState anchorRecords targetFound
+  have targetRecords := reached.recordsHeld_of_checkpointState sound targetFound
   -- The target state is the state of the target block, perhaps processed to the start.
   obtain ⟨base, start, baseFound, startOk, fromBlock⟩ :=
     reached.checkpointStatesFromBlocks targetFound
@@ -329,7 +325,7 @@ theorem Store.ForwardReachableWith.active_or_newlyActive_of_voteOrigin {checks :
         exact epoch_le_of_slot_le _ _ (UInt64.le_iff_toNat_le.mp commonLe)
       have fixed := le_activityFixedEpoch (state := common) (epoch := previous) maxLookahead
         (by omega)
-      have commonRecords := reachable.recordsKept_of_blockState anchorRecords commonFound
+      have commonRecords := reachable.recordsHeld_of_blockState sound commonFound
       obtain ⟨-, startValue⟩ := computeStartSlotAtEpoch_ok_iff.mp startOk
       -- The target state is at the start of the target epoch, unless it is the anchor state.
       have baseToTarget : RunKept base targetState ∧ (targetState.slot.toNat ≤ start.toNat ∨

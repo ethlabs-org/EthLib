@@ -201,7 +201,7 @@ private theorem mem_committees_of_voteOrigin {checks : SignatureChecks}
     (above : (Store.blockTree lower).Ancestor (some child)
       (some attestation.data.beaconBlockRoot))
     -- From PQ the attester records of the anchor state must be unique and follow activation.
-    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq) :
+    (sound : Invariant anchorState) :
     v ∈ participants := by
   obtain ⟨low, high⟩ := Store.slot_mem_range_of_voteOrigin lower parentFound childFound childParent
     slotOk firstOk lastOk origin above
@@ -241,7 +241,7 @@ private theorem mem_committees_of_voteOrigin {checks : SignatureChecks}
   obtain ⟨kept, count⟩ := reached.committeesKept_of_voteOrigin anchorSlot minLookahead
     maxLookahead (by omega) parentFound descends origin
     (voted := ⟨attestation.data.beaconBlockRoot, .pending⟩) rfl voteDescends voteNear targetFound
-    headFound (by omega) (fun _ => by omega) anchorRecords
+    headFound (by omega) (fun _ => by omega) sound
   rw [← UInt64.le_iff_toNat_le] at low high
   exact Store.mem_getCommitteesBetweenSlots participantsOk low high
     (Store.blockState_ok_iff.mpr headFound) (count ▸ below)
@@ -502,7 +502,7 @@ theorem Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost
     (neither : ∀ v ∈ N, v.toNat ∉ supporters (voters state) (view lower nodes) (some root) ∧
       v.toNat ∉ supporters (voters state) (view lower nodes) sibling)
     -- From PQ the attester records of the anchor state must be unique and follow activation.
-    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq) :
+    (sound : Invariant anchorState) :
     weight (voters state).insertNone (boostStake (balanceAt state) score)
         ((view lower nodes).withBoost boosted) (some root) +
       weight (voters state).insertNone (boostStake (balanceAt state) score)
@@ -559,7 +559,7 @@ theorem Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost
   exact mem_committees_of_voteOrigin lower anchorSlot reached minLookahead maxLookahead
     ring parentFound childFound childParent descends slotOk firstOk lastOk
     (isFullValidatorSetCovered_eq_false maximumOk (UInt64.le_trans low high) whole)
-    participantsOk origin above anchorRecords
+    participantsOk origin above sound
 
 /-- Two children of a block and the rule's discount weigh at most its count, plus a boost score.
 
@@ -610,7 +610,7 @@ theorem Store.ForwardReachableWith.weight_add_weight_le_withBoost
       .ok maximumSupport)
     (discountOk : store.computeEmptySlotSupportDiscount config head state root = .ok discount)
     -- From PQ the attester records of the anchor state must be unique and follow activation.
-    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq) :
+    (sound : Invariant anchorState) :
     weight (voters state).insertNone (boostStake (balanceAt state) score)
         ((view lower nodes).withBoost boosted) (some root) +
       weight (voters state).insertNone (boostStake (balanceAt state) score)
@@ -646,7 +646,7 @@ theorem Store.ForwardReachableWith.weight_add_weight_le_withBoost
       ⟨Store.not_mem_supporters_of_mem_parentVotersOf
         (Store.blockTree_isChild_iff.mpr ⟨block, found, rfl⟩) member,
       Store.not_mem_supporters_of_mem_parentVotersOf (mem_children.mp siblingChild).2 member⟩)
-    anchorRecords
+    sound
   omega
 
 end EthLib.Consensus

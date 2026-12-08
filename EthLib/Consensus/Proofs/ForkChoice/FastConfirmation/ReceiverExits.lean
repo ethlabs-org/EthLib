@@ -33,10 +33,11 @@ It counts the active validators whose exit epoch is at most `epochs` after the c
 From PQ it also counts each attesting validator whose first attester record ends by then.
 That is a handover that the source already scheduled.
 
-Every exit or handover placed at the source or later lands at least `MAX_SEED_LOOKAHEAD + 1`
-epochs after it.
-
-So when `MAX_SEED_LOOKAHEAD` is at least that number, no other validator leaves by then. -/
+Take a validator in the source's attesting set, and a run from the source that keeps the
+source's active indices, as a run of covered blocks does.
+An exit or handover that the run places for it lands at least `MAX_SEED_LOOKAHEAD + 1` epochs
+after the source's epoch.
+So within `epochs ≤ MAX_SEED_LOOKAHEAD` epochs no other current attester leaves. -/
 def exitReserveWithin (source : BeaconState preset fork) (epochs : ℕ) : ℕ :=
   stake (fun v => balanceAt source v.toNat)
     {v ∈ activeVoters source | ((source.validators.data[v.toNat]?).any fun validator =>
@@ -45,10 +46,11 @@ def exitReserveWithin (source : BeaconState preset fork) (epochs : ℕ) : ℕ :=
         record.attesterExitEpoch.toNat ≤ (getCurrentEpoch source).toNat + epochs
       else false}
 
-/-- A bound on the reserve over `epochs` epochs, at a total active balance, from Gloas.
+/-- The base value of a bound on the reserve over `epochs` epochs, at a total active balance,
+from Gloas.
 
 From PQ the handovers that the source already scheduled add to it.
-That the reserve stays within this bound is not proved here. -/
+It is not a proved cap: that the reserve stays within it is open. -/
 def exitReserveBoundWithin (config : Config) (p : Preset) (total : Gwei) (epochs : ℕ) : ℕ :=
   -- Each epoch adds the exit churn and the consolidation churn of that balance.
   --
@@ -58,9 +60,10 @@ def exitReserveBoundWithin (config : Config) (p : Preset) (total : Gwei) (epochs
     (roundToIncrement p (total / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)).toNat) +
   2 * p.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
 
-/-- On mainnet, with 16384 seats of 2048 ETH, the bound over three epochs is 8704 ETH.
+/-- On mainnet, with 16384 seats of 2048 ETH, the base value over three epochs is 8704 ETH.
 
-That is three epochs of 1024 ETH of exit churn and 512 ETH of consolidation churn, then 4096 ETH. -/
+That is three epochs of 1024 ETH of exit churn and 512 ETH of consolidation churn, then 4096 ETH.
+It is a known answer for the formula, not a proved cap on the reserve. -/
 theorem exitReserveBoundWithin_mainnet :
     exitReserveBoundWithin Config.mainnet Preset.mainnet (16384 * 2048 * 10 ^ 9) 3 =
       8704 * 10 ^ 9 := by
@@ -218,7 +221,7 @@ The caller's and the receiver's stores must agree on their blocks. -/
 private theorem Execution.headRun_of_sourceOnParentChain {anchor : Store preset fork}
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot = anchorState.slot)
-    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq)
+    (sound : Invariant anchorState)
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     {u w : ValidatorIndex} (caller : u ∈ J) (receiver : w ∈ J) {n k : ℕ}
     (same : ∀ (r : Root) left right, ((e.world n).state u).blocks[r]? = some left →
@@ -232,7 +235,7 @@ private theorem Execution.headRun_of_sourceOnParentChain {anchor : Store preset 
     (descends : ((e.world k).state w).isAncestor head ⟨parentRoot, .pending⟩ = .ok true) :
     ∃ headState, ((e.world k).state w).blockStates[head.root]? = some headState ∧
       RunKept source headState ∧ getCurrentEpoch source = checkpoint.epoch ∧
-      ∀ pq : .pq ≤ fork, RecordsKept source pq := by
+      ∀ pq : .pq ≤ fork, RecordsHeld source pq := by
   have reached (a : ValidatorIndex) (honest : a ∈ J) (i : ℕ) :=
     e.reachable (fun a ha => (start a ha) ▸ Store.Reachable.anchor anchored) i a honest
   have forward := e.forwardReachableWith
@@ -287,9 +290,9 @@ private theorem Execution.headRun_of_sourceOnParentChain {anchor : Store preset 
     Except.ok.inj (boundaryStateOk.symm.trans sourceComputed)
   subst sameSource
   -- The checkpoint block's state has the anchor's records, and the lookahead keeps them.
-  have records : ∀ pq : .pq ≤ fork, RecordsKept boundaryState pq := by
+  have records : ∀ pq : .pq ≤ fork, RecordsHeld boundaryState pq := by
     intro pq
-    have baseRecords := (reached w receiver k).recordsKept_of_blockState anchorRecords baseFound pq
+    have baseRecords := (reached w receiver k).recordsHeld_of_blockState sound baseFound pq
     unfold lookaheadState at boundaryStateOk
     split at boundaryStateOk
     · exact (runKept_processSlots (mapError_ok_iff.mp boundaryStateOk)).records pq baseRecords
@@ -317,7 +320,7 @@ theorem Execution.receiverWindowExitsNear_of_sourceOnParentChain
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot = anchorState.slot)
     -- From PQ the anchor's records are unique and follow activation.
-    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq)
+    (sound : Invariant anchorState)
     -- The bound needs a seed lookahead of at least three.
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) (fixedWindow : preset.SeedLookaheadAtLeastThree)
     {time : ℕ} {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ}
@@ -355,7 +358,7 @@ theorem Execution.receiverWindowExitsNear_of_sourceOnParentChain
   have descends : ((e.world k).state w).isAncestor head ⟨block.parentRoot, .pending⟩ = .ok true :=
     parentCovers _ lowK (by omega) w receiver k head rfl upToDate headOk
   obtain ⟨headState, headStateFound, run, sourceEpoch, records⟩ :=
-    e.headRun_of_sourceOnParentChain anchored start anchorSlot anchorRecords positive caller
+    e.headRun_of_sourceOnParentChain anchored start anchorSlot sound positive caller
       receiver same sourceOk parentOk onChain descends
   -- The head state is at or before the receiver's current slot.
   have headLe := (e.forwardReachableWith
@@ -413,7 +416,7 @@ theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot = anchorState.slot)
     -- From PQ the anchor's records are unique and follow activation.
-    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq)
+    (sound : Invariant anchorState)
     -- The members' activity needs a seed lookahead of at least three.
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) (fixedWindow : preset.SeedLookaheadAtLeastThree)
     {time : ℕ} {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ}
@@ -424,11 +427,7 @@ theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain
     (within : source.RegistryWithinLimit)
     (parentOk : ((e.world n).state u).block parentRoot = .ok parent)
     (onChain : SourceOnParentChain ((e.world n).state u) checkpoint parentRoot parent)
-    (ceiling : CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) time)
-    -- From Gloas, honest registries must stay within the limit through `time`.
-    --
-    -- The proof no longer reads it; dropping it waits for a ruling.
-    (_registries : .glamsterdam ≤ fork → HonestRegistriesWithinLimit (e := e) time) :
+    (ceiling : CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) time) :
     SourceWindowReadsAbove (e := e) parentRoot parent n time source ∨
       HonestCollision (e := e) time := by
   -- The honest stores by the horizon agree on their blocks, or two of them collide.
@@ -439,7 +438,7 @@ theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain
   intro w receiver k head state current first finish maximum lowK highK headOk descends currentOk
     firstOk finishOk stateOk read
   obtain ⟨headState, headStateFound, run, sourceEpoch, records⟩ :=
-    e.headRun_of_sourceOnParentChain anchored start anchorSlot anchorRecords positive caller
+    e.headRun_of_sourceOnParentChain anchored start anchorSlot sound positive caller
       receiver (agree u caller w receiver n k callerTime highK) sourceOk parentOk onChain descends
   -- The head state is at or before the receiver's current slot.
   have headLe := (e.forwardReachableWith

@@ -30,19 +30,42 @@ open Base
 variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : SignatureChecks}
   {engine : ExecutionEngine preset fork} {state after : BeaconState preset fork}
 
-/-- A slot keeps the attester records unique and following activation. -/
-theorem RecordsKept.advanceSlot {pq : .pq ≤ fork} (kept : RecordsKept state pq)
-    (computed : advanceSlot config checks state = .ok after) : RecordsKept after pq :=
-  ⟨BeaconState.AttesterRecordsUnique.of_advanceSlot pq kept.1 kept.2 computed,
-    RecordsFollowActivation.of_advanceSlot pq kept.2 computed⟩
+/-- From PQ, the attester records of a state are unique and follow activation, and each position
+of its registry fits a 64-bit index. -/
+def RecordsHeld (state : BeaconState preset fork) (pq : .pq ≤ fork) : Prop :=
+  RecordsKept state pq ∧ state.RegistryIndexable
 
-/-- A block keeps the attester records unique and following activation. -/
-theorem RecordsKept.processBlock {block : BeaconBlock preset fork} {pq : .pq ≤ fork}
-    (kept : RecordsKept state pq)
+/-- A state that keeps the invariant of the transition holds its records. -/
+theorem RecordsHeld.of_invariant (holds : Invariant state) (pq : .pq ≤ fork) :
+    RecordsHeld state pq :=
+  ⟨holds.records pq, holds.registryIndexable⟩
+
+/-- A slot keeps a registry that fits 64-bit indices. -/
+private theorem registryIndexable_advanceSlot (holds : state.RegistryIndexable)
+    (computed : advanceSlot config checks state = .ok after) : after.RegistryIndexable := by
+  obtain ⟨run, rfl⟩ := advanceSlot_steps computed
+  obtain ⟨w, cached⟩ := processSlot_ok run.cachedOk
+  have cachedHolds : run.cached.RegistryIndexable := by
+    rw [cached]
+    exact holds
+  change run.epoched.RegistryIndexable
+  rcases epochIfLast_cases run.epochedOk with ⟨_, crossed⟩ | ⟨_, same⟩
+  · exact processEpoch_registryIndexable cachedHolds crossed
+  · rw [same]
+    exact cachedHolds
+
+/-- A slot keeps the records held. -/
+theorem RecordsHeld.advanceSlot {pq : .pq ≤ fork} (held : RecordsHeld state pq)
+    (computed : advanceSlot config checks state = .ok after) : RecordsHeld after pq :=
+  ⟨RecordsKept.of_advanceSlot pq held.1 held.2 computed,
+    registryIndexable_advanceSlot held.2 computed⟩
+
+/-- A block keeps the records held. -/
+theorem RecordsHeld.processBlock {block : BeaconBlock preset fork} {pq : .pq ≤ fork}
+    (held : RecordsHeld state pq)
     (computed : processBlock config checks engine state block = .ok after) :
-    RecordsKept after pq :=
-  ⟨BeaconState.AttesterRecordsUnique.of_processBlock pq kept.1 kept.2 computed,
-    RecordsFollowActivation.of_processBlock pq kept.2 computed⟩
+    RecordsHeld after pq :=
+  ⟨held.1.of_processBlock computed, (frame_processBlock computed).registryIndexable held.2⟩
 
 /-- From PQ, two states with unique records and the same attesting set at an epoch have the same
 active indices at it, by plain and by checked read. -/
@@ -138,9 +161,10 @@ Each RANDAO mix is kept at a position that no epoch between the two current epoc
 
 Before PQ it keeps activity up to the fixed epoch.
 
-From PQ it keeps the attester records unique and following activation. With such records at the
-start, it keeps who attests at each epoch up to the fixed epoch, as long as the end is at most two
-epochs after it: a state prunes the records that no longer attest at its previous epoch. -/
+From PQ it keeps the records held: unique, following activation, on a registry of 64-bit indices.
+With such records at the start, it keeps who attests at each epoch up to the fixed epoch, as
+long as the end is at most two epochs after it: a state prunes the records that no longer attest
+at its previous epoch. -/
 structure RunKept (state after : BeaconState preset fork) : Prop where
   later : getCurrentEpoch state ≤ getCurrentEpoch after
   grows : state.validators.data.size ≤ after.validators.data.size
@@ -150,8 +174,8 @@ structure RunKept (state after : BeaconState preset fork) : Prop where
           epoch % preset.EPOCHS_PER_HISTORICAL_VECTOR) →
     readCircular after.randaoMixes.elements epoch = readCircular state.randaoMixes.elements epoch
   active : fork < .pq → ∀ epoch ≤ activityFixedEpoch state, ForkActiveAt epoch state after
-  records : ∀ pq : .pq ≤ fork, RecordsKept state pq → RecordsKept after pq
-  attesting : ∀ pq : .pq ≤ fork, RecordsKept state pq → ∀ epoch ≤ activityFixedEpoch state,
+  records : ∀ pq : .pq ≤ fork, RecordsHeld state pq → RecordsHeld after pq
+  attesting : ∀ pq : .pq ≤ fork, RecordsHeld state pq → ∀ epoch ≤ activityFixedEpoch state,
     (getCurrentEpoch after).toNat ≤ epoch.toNat + 2 →
     ∀ index, isAttestingValidator after pq index epoch = isAttestingValidator state pq index epoch
   sameEpoch : getCurrentEpoch after = getCurrentEpoch state →
@@ -205,7 +229,7 @@ theorem runKept_advanceSlot (computed : advanceSlot config checks state = .ok af
       apart _ later (UInt64.le_refl _) same.symm,
     fun early => (activeKept_advanceSlot_of_beforePq early computed).toForkActiveKept early early,
     fun _ kept => kept.advanceSlot computed,
-    fun pq kept _ fixed recent => attesting_advanceSlot pq kept computed fixed recent,
+    fun pq kept _ fixed recent => attesting_advanceSlot pq kept.1 computed fixed recent,
     fun same => by
       obtain ⟨run, rfl⟩ := advanceSlot_steps computed
       obtain ⟨w, cached⟩ := processSlot_ok run.cachedOk
@@ -348,13 +372,13 @@ two epochs after the epoch. -/
 theorem RunKept.activeIndices (run : RunKept state after) {epoch : Epoch}
     (fixed : epoch ≤ activityFixedEpoch state)
     (recent : (∀ pq : .pq ≤ fork,
-      RecordsKept state pq ∧ (getCurrentEpoch after).toNat ≤ epoch.toNat + 2)) :
+      RecordsHeld state pq ∧ (getCurrentEpoch after).toNat ≤ epoch.toNat + 2)) :
     getActiveValidatorIndices after epoch = getActiveValidatorIndices state epoch ∧
       getActiveValidatorIndicesChecked after epoch =
         getActiveValidatorIndicesChecked state epoch := by
   by_cases pq : .pq ≤ fork
   · obtain ⟨kept, near⟩ := recent pq
-    exact getActiveValidatorIndices_eq_of_attesting pq kept.1 (run.records pq kept).1
+    exact getActiveValidatorIndices_eq_of_attesting pq kept.1.1 (run.records pq kept).1.1
       (run.attesting pq kept epoch fixed near)
   · have early := Nat.lt_of_not_le pq
     -- Before PQ there are no attester records to agree on.
@@ -434,7 +458,7 @@ theorem RunKept.committeesKept (run : RunKept state after)
     (inRing : (getCurrentEpoch after).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
       epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) :
     (∀ pq : .pq ≤ fork,
-      RecordsKept state pq ∧ (getCurrentEpoch after).toNat ≤ epoch.toNat + 2) →
+      RecordsHeld state pq ∧ (getCurrentEpoch after).toNat ≤ epoch.toNat + 2) →
     CommitteesKept epoch state after := fun recent =>
   let ⟨active, checked, seed⟩ := run.seedKept final (run.activeIndices fixed recent) inRing
   CommitteesKept.of_seed active checked seed
@@ -450,7 +474,7 @@ theorem RunKept.getAttestingIndices_eq (run : RunKept state after)
     (inRing : (getCurrentEpoch after).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
       (computeEpochAtSlot preset attestation.data.slot).toNat +
         preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) :
-    (∀ pq : .pq ≤ fork, RecordsKept state pq ∧ (getCurrentEpoch after).toNat ≤
+    (∀ pq : .pq ≤ fork, RecordsHeld state pq ∧ (getCurrentEpoch after).toNat ≤
       (computeEpochAtSlot preset attestation.data.slot).toNat + 2) →
     getAttestingIndices after attestation = getAttestingIndices state attestation := fun recent =>
   let ⟨active, checked, seed⟩ := run.seedKept final (run.activeIndices fixed recent) inRing
@@ -467,7 +491,7 @@ theorem RunKept.getPendingAttestingIndices_eq (run : RunKept state after)
     (starts : computeEpochAtSlot preset pending.data.slot ≤ getCurrentEpoch state)
     (ends : (getCurrentEpoch after).toNat ≤
       (computeEpochAtSlot preset pending.data.slot).toNat + 1)
-    (records : ∀ pq : .pq ≤ fork, RecordsKept state pq) :
+    (records : ∀ pq : .pq ≤ fork, RecordsHeld state pq) :
     getPendingAttestingIndices after pending = getPendingAttestingIndices state pending := by
   have startsNat := UInt64.le_iff_toNat_le.mp starts
   have committees : CommitteesKept (computeEpochAtSlot preset pending.data.slot) state after :=
@@ -486,7 +510,7 @@ theorem RunKept.committees_count (run : RunKept state after) {epoch : Epoch}
     (inRing : (getCurrentEpoch after).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
       epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) :
     (∀ pq : .pq ≤ fork,
-      RecordsKept state pq ∧ (getCurrentEpoch after).toNat ≤ epoch.toNat + 2) →
+      RecordsHeld state pq ∧ (getCurrentEpoch after).toNat ≤ epoch.toNat + 2) →
     CommitteesKept epoch state after ∧
       getCommitteeCountPerSlot after epoch = getCommitteeCountPerSlot state epoch := by
   intro recent
@@ -527,7 +551,7 @@ theorem RunKept.committees_agree {common other : BeaconState preset fork}
       epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (otherInRing : (getCurrentEpoch other).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
       epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) :
-    (∀ pq : .pq ≤ fork, RecordsKept common pq ∧ (getCurrentEpoch state).toNat ≤ epoch.toNat + 2 ∧
+    (∀ pq : .pq ≤ fork, RecordsHeld common pq ∧ (getCurrentEpoch state).toNat ≤ epoch.toNat + 2 ∧
       (getCurrentEpoch other).toNat ≤ epoch.toNat + 2) →
     CommitteesKept epoch state other ∧
       getCommitteeCountPerSlot other epoch = getCommitteeCountPerSlot state epoch := by
