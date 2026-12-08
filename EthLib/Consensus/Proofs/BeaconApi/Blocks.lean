@@ -36,17 +36,19 @@ open Base Cryptography.Kzg
 
 variable {preset : Preset} {fork : Fork}
 
-/-- The header of a signed block has the root of the block, and carries its signature. -/
+/-- The header of a signed block has the root of the block, and carries its signatures.
+
+Before PQ that is its BLS signature, and from PQ its XMSS signature. -/
 theorem signedHeader_root {block : SignedBeaconBlock preset fork}
     {header : SignedBeaconBlockHeader fork} (computed : block.signedHeader = .ok header) :
     Serialization.Ssz.SszType.hashTreeRoot header.message = blockRoot block ∧
-      header.signature = block.signature := by
+      header.signature = block.signature ∧ header.xmssSignature = block.xmssSignature := by
   cases rooted : Serialization.Ssz.SszType.hashTreeRoot block.message.body with
   | error e => simp [SignedBeaconBlock.signedHeader, rooted, bind, Except.bind] at computed
   | ok bodyRoot =>
     simp [SignedBeaconBlock.signedHeader, rooted, bind, Except.bind, pure, Except.pure] at computed
     subst computed
-    exact ⟨BeaconBlock.hashTreeRoot_header rooted, rfl⟩
+    exact ⟨BeaconBlock.hashTreeRoot_header rooted, rfl, rfl⟩
 
 /-- From Bellatrix to Fulu, a signed block always has a blinded form. -/
 theorem blindedBlock_total (block : SignedBeaconBlock preset fork) (range : HasBuilderApi fork) :

@@ -186,8 +186,7 @@ The signature is checked on the state at the slot of the block, whose proposer t
 
 The logs bloom of the preset is not empty, as in every preset of the source. -/
 theorem submitBlindedBlockStatus_of_signature [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
-    [NeZero preset.SYNC_COMMITTEE_SIZE.toNat] [NeZero preset.MAX_COMMITTEES_PER_SLOT.toNat]
-    [NeZero preset.PTC_SIZE.toNat] {version : SubmitVersion}
+    {version : SubmitVersion}
     {pre : BeaconState preset fork}
     (slots : processSlots config checks state signed.message.slot = .ok pre)
     (proposer : getBeaconProposerIndex pre = .ok signed.message.proposerIndex)
@@ -197,7 +196,7 @@ theorem submitBlindedBlockStatus_of_signature [NeZero preset.BYTES_PER_LOGS_BLOO
   cases made : signed.unblind range payload with
   | error e => simp
   | ok full =>
-    have sig := verifyBlockSignature_unblind (config := config) (checks := checks) made proposer
+    have sig := verifyBlockSignature_unblind_of_ok made proposer bad
     have slot := unblind_slot made
     cases run : stateTransition config checks engine state full with
     | error e => cases payloadTimeMatches config state range full.message <;> simp [run]
@@ -205,7 +204,7 @@ theorem submitBlindedBlockStatus_of_signature [NeZero preset.BYTES_PER_LOGS_BLOO
       exfalso
       have fail : stateTransition config checks engine state full = .error
           (.invalidBlockSignature full.message.proposerIndex full.message.slot) := by
-        simp only [stateTransition, applySignedBlock, checkBlockSignature, slot, slots, sig, bad,
+        simp only [stateTransition, applySignedBlock, checkBlockSignature, slot, slots, sig,
           bind, Except.bind, pure, Except.pure, ensure]
         simp
       rw [fail] at run
