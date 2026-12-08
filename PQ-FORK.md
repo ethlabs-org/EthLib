@@ -1078,8 +1078,10 @@ These cuts exist only because of the old PQ encoding: replaced signers, refill r
 
 - `WithdrawalRequestsReplay` and `QuietStep.withdrawalRequest` take `fork < .pq` (control: the 10/10 → 6/6 reserve exit).
 - `reservedReplay_registrySlashings_frame` takes `fork < .pq` (refill rewrites activation and eligibility).
+- `reservedReplay_epochPrefixDeposits_facts` takes `fork < .pq`, inherited from the frame above.
 - `initialOwnership_exists` and `initialOwnership_endpointCover` take `fork < .pq`; at the re-pin they are re-checked rather than removed, since a reserve validator is active but outside the attesting total.
 - `reservedReplay_upgrades` takes `fork < .pq` because the upgrade still writes exits and activations in both designs; its end state is an across-upgrade form that names those writes, owed when SlotReplay's guard lifts.
+- `reservedReplay_epochNext` takes `fork < .pq` at both ends because the effective-balance freeze and the guarded delay conjunct of `PendingConsolidationsOrdered` hold only before PQ; at the re-pin the freeze moves to validators without a seat, and the end state reads that cap and `PendingWithdrawOrdered`, owed when the slot replay's guard lifts ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7515556245)).
 
 ### DirectSafety branch replay at PQ
 
