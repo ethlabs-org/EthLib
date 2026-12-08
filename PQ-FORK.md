@@ -1132,7 +1132,7 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
 
 ## The epoch of a bounded run at PQ
 
-- **Declarations:** `processEpoch_exists_ok_of_run` in `Proofs/Transition/Totality/RunStep`, and the new `Config.PqQuotientsFit` with `Config.pqQuotientsFit_mainnet` and `Config.pqQuotientsFit_minimal` in `Proofs/Transition/Totality/Bound`.
+- **Declarations:** `processEpoch_exists_ok_of_run` in `Proofs/Transition/Totality/RunStep`, and the new `Config.PqQuotientsFit` with `Config.pqQuotientsFit_mainnet` in `Proofs/Transition/Totality/Bound`.
 - **Before:** the theorem read `processEpoch_total_of_electra` at every fork from Electra.
 - **After:** before PQ it passes `beforePq` to `processEpoch_total_of_electra`.
   From PQ it reads `processEpoch_total_of_pq` and takes `quotients : config.PqQuotientsFit`, `reserveFree` and `consolidationRoom`.
