@@ -258,10 +258,11 @@ def Preset.departureWeight (preset : Preset) : Nat :=
   (preset.largestEffectiveBalance + preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1) /
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.largestPerIncrement * 54
 
-/-- The active balance at the current epoch is at most the total active balance. -/
-private theorem activeBalanceAt_le_total {state : BeaconState preset fork} {total : Gwei}
+/-- The effective balances active at the fork in the current epoch are at most the active total.
+-/
+private theorem activeEffectiveSum_le_total {state : BeaconState preset fork} {total : Gwei}
     (computed : getTotalActiveBalance state = .ok total) :
-    activeBalanceAt state (getCurrentEpoch state) ≤ total.toNat := by
+    activeEffectiveSum state (getCurrentEpoch state) ≤ total.toNat := by
   obtain ⟨indices, checked, totalOk⟩ := bind_ok_iff.mp computed
   obtain ⟨-, fits, rfl⟩ := getTotalBalance_ok_iff.mp totalOk
   have marked : sumMarked state.validators.data
@@ -273,16 +274,18 @@ private theorem activeBalanceAt_le_total {state : BeaconState preset fork} {tota
       simp only [UInt64.le_iff_toNat_le, Nat.toUInt64_eq, UInt64.toNat_ofNat',
         Nat.mod_eq_of_lt fits] at h ⊢ <;> omega
   refine le_trans ?_ marked
-  have split := sum_map_ite_eq_sum_filter (isActiveValidator · (getCurrentEpoch state) = true)
+  have split := sum_map_ite_eq_sum_filter
+    (isActiveValidatorAtFork fork · (getCurrentEpoch state) = true)
     (·.effectiveBalance.toNat) state.validators.data.toList
   simp only [Bool.decide_eq_true] at split
-  rw [activeBalanceAt, ← split, ← sum_map_range_getElem?, Array.length_toList, sumMarked_eq_sum]
+  rw [activeEffectiveSum, ← split, ← sum_map_range_getElem?, Array.length_toList,
+    sumMarked_eq_sum]
   refine sum_map_le_sum_map fun j _ => ?_
   rw [Array.getElem?_toList]
   cases found : state.validators.data[j]? with
   | none => simp
   | some v =>
-    by_cases active : isActiveValidator v (getCurrentEpoch state) = true
+    by_cases active : isActiveValidatorAtFork fork v (getCurrentEpoch state) = true
     · have fits := lt_of_getActiveValidatorIndicesChecked_ok checked found active
       have inside := (Array.getElem?_eq_some_iff.mp found).1
       have member : j.toUInt64 ∈ indices :=
@@ -295,31 +298,147 @@ private theorem activeBalanceAt_le_total {state : BeaconState preset fork} {tota
       simp [active, mark]
     · simp [active]
 
-/-- The increments active now, times the base reward of one, grow as the root of the budget. -/
-private theorem div_mul_blockPerIncrement_le {state : BeaconState preset fork} {budget : Nat}
+/-- A successful checked fold over registry positions reads the sum of their effective balances.
+-/
+private theorem foldlM_reserveSum_value {state : BeaconState preset fork} :
+    ∀ (indices : List ValidatorIndex) (sum total : Gwei),
+      indices.foldlM (fun sum index => do
+          let some validator := state.validators.data[index.toNat]? |
+            throw (AccessorError.indexOutOfRange index)
+          liftArith (Base.Uint64.addChecked sum validator.effectiveBalance)) sum = .ok total →
+      total.toNat = sum.toNat + ((indices.map fun index =>
+          ((state.validators.data[index.toNat]?).map (·.effectiveBalance.toNat)).getD 0).sum)
+  | [], sum, total, computed => by
+    simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at computed
+    subst computed
+    simp
+  | index :: rest, sum, total, computed => by
+    rw [List.foldlM_cons] at computed
+    obtain ⟨next, nextOk, restOk⟩ := bind_ok_iff.mp computed
+    cases read : state.validators.data[index.toNat]? with
+    | none => simp [read, throw, throwThe, MonadExceptOf.throw] at nextOk
+    | some validator =>
+      simp only [read, liftArith, mapError_ok_iff] at nextOk
+      obtain ⟨-, value⟩ := Base.Uint64.addChecked_ok_iff.mp nextOk
+      have tail := foldlM_reserveSum_value rest next total restOk
+      simp only [List.map_cons, List.sum_cons, read, Option.map_some, Option.getD_some]
+      omega
+
+/-- A plain-active validator is active at the fork, or a replaced signer in the reserve. -/
+private theorem active_or_reserve {v : Validator} {epoch pqForkEpoch : Epoch}
+    (active : isActiveValidator v epoch = true) :
+    isActiveValidatorAtFork fork v epoch = true ∨
+      isReserveValidator pqForkEpoch v epoch = true := by
+  by_cases pq : Fork.pq ≤ fork
+  · by_cases replaced : v.activationEpoch < v.activationEligibilityEpoch ∧
+        v.activationEligibilityEpoch ≤ epoch
+    · right
+      have exit : epoch < v.exitEpoch := by
+        simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
+        exact active.2
+      simp [isReserveValidator, replaced.1, replaced.2, exit]
+    · left
+      simp only [isActiveValidatorAtFork, pq, ↓reduceIte, active, Bool.and_true,
+        Bool.not_eq_true', Bool.and_eq_false_iff, decide_eq_false_iff_not]
+      by_cases first : v.activationEpoch < v.activationEligibilityEpoch
+      · exact .inr fun second => replaced ⟨first, second⟩
+      · exact .inl first
+  · left
+    rw [isActiveValidatorAtFork_before_pq (Nat.lt_of_not_le pq)]
+    exact active
+
+/-- A filtered sum whose members pass one of two other filters is at most their two sums. -/
+private theorem sum_filter_le_two {α : Type} (f : α → Nat) (p q r : α → Bool)
+    (cover : ∀ a, p a = true → q a = true ∨ r a = true) :
+    ∀ l : List α, ((l.filter p).map f).sum ≤
+      ((l.filter q).map f).sum + ((l.filter r).map f).sum
+  | [] => by simp
+  | a :: rest => by
+    have ih := sum_filter_le_two f p q r cover rest
+    by_cases hp : p a = true
+    · rcases cover a hp with hq | hr
+      · by_cases hr : r a = true <;> simp [hp, hq, hr] <;> omega
+      · by_cases hq : q a = true <;> simp [hp, hq, hr] <;> omega
+    · by_cases hq : q a = true <;> by_cases hr : r a = true <;>
+        simp [hp, hq, hr] <;> omega
+
+/-- The plain active balance in the current epoch is at most the total that the base reward curve
+reads, when that read succeeds.
+
+Before PQ that total is the active total. From PQ a plain-active validator is either active at the
+fork, in the active sum, or a replaced signer from its handover until its exit, in the reserve sum.
+-/
+theorem activeBalanceAt_le_baseRewardTotal {config : Config} {state : BeaconState preset fork}
+    {total : Gwei} (computed : getBaseRewardTotal config state = .ok total) :
+    activeBalanceAt state (getCurrentEpoch state) ≤ total.toNat := by
+  have split := sum_filter_le_two (·.effectiveBalance.toNat)
+    (isActiveValidator · (getCurrentEpoch state))
+    (isActiveValidatorAtFork fork · (getCurrentEpoch state))
+    (isReserveValidator config.PQ_FORK_EPOCH · (getCurrentEpoch state))
+    (fun _ active => active_or_reserve active) state.validators.data.toList
+  rw [← activeBalanceAt, ← activeEffectiveSum, ← reserveEffectiveSum] at split
+  by_cases pq : Fork.pq ≤ fork
+  · unfold getBaseRewardTotal at computed
+    obtain ⟨active, activeOk, rest⟩ := bind_ok_iff.mp computed
+    simp only [pq, ↓reduceIte] at rest
+    obtain ⟨reserve, reserveOk, sumOk⟩ := bind_ok_iff.mp rest
+    simp only [liftArith, mapError_ok_iff] at sumOk
+    obtain ⟨-, value⟩ := Base.Uint64.addChecked_ok_iff.mp sumOk
+    have activeLe := activeEffectiveSum_le_total activeOk
+    obtain ⟨indices, indicesOk, folded⟩ := bind_ok_iff.mp reserveOk
+    have reserveValue := foldlM_reserveSum_value indices 0 reserve folded
+    rw [UInt64.toNat_zero, Nat.zero_add, sum_getReserveValidatorIndices indicesOk] at reserveValue
+    omega
+  · rw [getBaseRewardTotal_of_lt_pq (Nat.lt_of_not_le pq)] at computed
+    have activeLe := activeEffectiveSum_le_total computed
+    have same : activeBalanceAt state (getCurrentEpoch state) =
+        activeEffectiveSum state (getCurrentEpoch state) := by
+      unfold activeBalanceAt activeEffectiveSum
+      simp only [isActiveValidatorAtFork_before_pq (Nat.lt_of_not_le pq)]
+    omega
+
+/-- The plain stake, in increments, times the base reward of one at a curve that contains it, grows
+as the root of a budget that contains it.
+
+The rate reads the curve, which can exceed the budget; the bound reads the stake instead. -/
+private theorem div_mul_perIncrement_le {stake curve budget increment factor : Nat}
+    (contained : stake ≤ curve) (budgeted : stake ≤ budget) :
+    stake / increment * (increment * factor / Nat.sqrt curve) ≤
+      factor * (Nat.sqrt budget + 2) := by
+  rcases Nat.eq_zero_or_pos stake with zero | positive
+  · simp [zero]
+  · have rootLe : Nat.sqrt stake ≤ Nat.sqrt curve := Nat.sqrt_le_sqrt contained
+    have rootPos : 0 < Nat.sqrt stake := Nat.sqrt_pos.mpr positive
+    have rate : increment * factor / Nat.sqrt curve ≤ increment * factor / Nat.sqrt stake :=
+      Nat.div_le_div_left rootLe rootPos
+    exact (Nat.mul_le_mul_left _ rate).trans ((div_mul_div_sqrt_le positive _).trans
+      (Nat.mul_le_mul_left _ (Nat.add_le_add_right (Nat.sqrt_le_sqrt budgeted) 2)))
+
+/-- The plain stake now, in increments, times the base reward of one, grows as the root of the
+budget.
+
+The base reward reads the total of the curve, which from PQ adds the reserve. -/
+private theorem div_mul_blockPerIncrement_le {config : Config} {state : BeaconState preset fork}
+    {budget : Nat}
     (budgeted : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) ≤ budget) :
     activeBalanceAt state (getCurrentEpoch state) / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
-        blockPerIncrement preset state ≤
+        blockPerIncrement preset config state ≤
       preset.BASE_REWARD_FACTOR.toNat * (Nat.sqrt budget + 2) := by
   unfold blockPerIncrement
   by_cases altair : .altair ≤ fork
   · simp only [altair, ↓reduceIte]
-    cases totalState : getTotalActiveBalance state with
+    cases totalState : getBaseRewardTotal config state with
     | error => simp
     | ok total =>
-      obtain ⟨-, high⟩ := getTotalActiveBalance_bounds totalState
-      have totalLe : total.toNat ≤ budget := le_trans high budgeted
-      have activeLe := activeBalanceAt_le_total totalState
       cases perState : getBaseRewardPerIncrement preset total with
       | error => simp [perState]
       | ok per =>
         simp only [perState]
         rw [toNat_getBaseRewardPerIncrement perState]
-        rcases Nat.eq_zero_or_pos total.toNat with zero | positive
-        · simp [zero]
-        · exact (Nat.mul_le_mul_right _ (Nat.div_le_div_right activeLe)).trans
-            ((div_mul_div_sqrt_le positive _).trans
-              (Nat.mul_le_mul_left _ (Nat.add_le_add_right (Nat.sqrt_le_sqrt totalLe) 2)))
+        have plain : activeBalanceAt state (getCurrentEpoch state) ≤ effectiveBalanceSum state :=
+          sum_map_filter_le
+        exact div_mul_perIncrement_le (activeBalanceAt_le_baseRewardTotal totalState)
+          (plain.trans ((le_max_right _ _).trans budgeted))
   · simp [altair]
 
 /-- A sum over a divisor is at most the sum of the quotients plus one. -/
@@ -387,17 +506,17 @@ The others are the validators that leave the active set at the current epoch, on
 Flags must be set only at active validators, and the effective balances within their caps.
 
 The budget covers one increment and the effective balances. -/
-theorem flagRewardWeight_le_departing {state : BeaconState preset fork} {budget : Nat}
-    (flags : FlagsActive state) (capped : EffectiveBalancesCapped state)
+theorem flagRewardWeight_le_departing {config : Config} {state : BeaconState preset fork}
+    {budget : Nat} (flags : FlagsActive state) (capped : EffectiveBalancesCapped state)
     (budgeted : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) ≤ budget) :
-    flagRewardWeight preset (blockPerIncrement preset state) state ≤
+    flagRewardWeight preset (blockPerIncrement preset config state) state ≤
       attestationWeightBound preset budget +
         preset.departureWeight * departingAt state (getCurrentEpoch state).toNat := by
   have weight := FlagsWithinActive.of_flagsActive flags
   unfold FlagsWithinActive at weight
   have previous := activeBalanceAt_previous_le capped
-  have current := div_mul_blockPerIncrement_le budgeted
-  have perLe := blockPerIncrement_le state
+  have current := div_mul_blockPerIncrement_le (config := config) budgeted
+  have perLe := blockPerIncrement_le config state
   unfold attestationWeightBound Preset.departureWeight
   rw [Nat.mul_comm _ (departingAt _ _)]
   exact weight_arith weight previous current perLe
