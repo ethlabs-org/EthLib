@@ -179,7 +179,7 @@ private theorem getValidatorsSweepWithdrawals_loop_floor {state : BeaconState pr
       have capLe : target = index → floor ≤ cap.toNat := by
         rintro rfl
         have read := liftAccessor_ok.mp capOk
-        simp only [getEffectiveBalanceCap, found, pure, Except.pure] at read
+        simp only [getEffectiveBalanceCap, effectiveBalanceCapOf, found, pure, Except.pure] at read
         split at read
         · rename_i frozenCase
           cases read
