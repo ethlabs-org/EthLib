@@ -496,6 +496,8 @@ theorem RunBounded.of_processEpoch_of_run {start : RunStart}
     (first : (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
       start.ceilingAt preset budget elapsed)
     (signers : SignersWithinActive state)
+    -- From PQ the run does not yet charge the reserve issuance, so it must be zero there.
+    (reserveFree : .pq ≤ fork → preset.reserveIssuanceAt config state = 0)
     (computed : processEpoch config checks state = .ok after) :
     RunBounded config start budget (elapsed + 1) after := by
   have summedLe := holds.effective_le conditions (Nat.le_of_lt counted)
@@ -506,8 +508,8 @@ theorem RunBounded.of_processEpoch_of_run {start : RunStart}
     (holds.size_le.trans conditions.load.1) (increment_pos conditions.positive)
     conditions.fit.perIncrement (by omega)
     (max_le ((le_max_left _ _).trans conditions.effectiveStart) summedLe)
-    shaped.participationMatches resolved signers first conditions.minimum conditions.maximum
-    (by omega) conditions.churnRoom computed
+    shaped.participationMatches resolved signers reserveFree first conditions.minimum
+    conditions.maximum (by omega) conditions.churnRoom computed
 
 /-- Before Altair, the flags of each pending attestation of the previous epoch are computed.
 

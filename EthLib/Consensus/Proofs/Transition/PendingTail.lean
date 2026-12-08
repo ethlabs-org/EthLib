@@ -588,7 +588,7 @@ private theorem epochPrefix_kept {config : Config} {checks : SignatureChecks}
   all_goals first
     | rw [processRewardsAndPenalties_frame edge]; exact ⟨rfl, rfl⟩
     | exact ⟨edge.validators_eq ⟨nofun, nofun, nofun⟩,
-        (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.2⟩
+        (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.2⟩
 
 /-- Every stage after justification preserves the finalized checkpoint exactly. -/
 private theorem finalized_epochTrace {config : Config} {checks : SignatureChecks}
