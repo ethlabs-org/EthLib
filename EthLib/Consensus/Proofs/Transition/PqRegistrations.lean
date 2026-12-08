@@ -368,7 +368,7 @@ theorem initiateValidatorExit_registeredEligible {heze : .hegota ≤ fork} {inde
     (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
   · exact held
-  obtain ⟨_, _, rfl⟩ := computeExitEpochForValidator_eq queue
+  obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
   obtain ⟨inside, rfl⟩ := setValidator_ok set
   intro r member
   change r ∈ (if .pq ≤ fork then state.validatorPqRegistrations heze else
