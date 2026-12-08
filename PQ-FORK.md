@@ -945,9 +945,9 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
   `PqScheduled` holds for a replaced signer, whose eligibility marks the handover, and for an entrant scheduled through churn, whose activation is at least its eligibility plus `MAX_SEED_LOOKAHEAD`.
   Control: `eligible_obstruction`: a winning admission at epoch 10 with finalized 0 writes eligibility 11 and activation 15, and the replaced signer gets eligibility 15.
 - `CapStep.frozen`: `old exit = new exit ∨ (.pq ≤ f ∧ PqUnqueuedExit config new)`.
-  `CapStep.withdrawal.1` concludes `w.withdrawableEpoch = v.withdrawableEpoch ∨ (.pq ≤ h ∧ PqUnqueuedExit config w)` for slashed validators with an assigned exit.
+  `CapStep.withdrawal.1` concludes `w.withdrawableEpoch = v.withdrawableEpoch ∨ (.pq ≤ h ∧ w.activationEpoch = FAR)` for slashed validators with an assigned exit, since the upgrade keeps a slashed validator's withdrawable epoch.
   `CapStep.run` and `Run.validatorCap_mono` keep their statements.
-  `Run.newly_slashed_withdrawableEpoch`, `Run.slashed_withdrawableEpoch_mono_epoch` and `Run.slashed_withdrawable_eq` take `SlashedActivated` (a slashed validator is activated) of the run's first state, with `RegisteredValidatorsEligible` when that state is between Heze and PQ; `Run.slashedActivated` proves both from genesis, so a slashed validator never falls under the exception ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7509455034)).
+  `Run.newly_slashed_withdrawableEpoch`, `Run.slashed_withdrawableEpoch_mono_epoch` and `Run.slashed_withdrawable_eq` take `SlashedActivated` (a slashed validator has an assigned exit and an assigned activation) of the run's first state, with `RegisteredValidatorsEligible` when that state is between Heze and PQ; `Run.slashedActivated` proves both from genesis, so a slashed validator never falls under the exception ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7509455034)).
   Control: `reserveExit_breaks_capStep` (`44e608fbb`): a slashed reserve validator goes from 14/14 to 11/11.
   `CapStep.upgrade` takes `t.val.fork = .pq → currentEpoch = PQ_FORK_EPOCH`, since a bare `upgradeNext` does not check the epoch.
   `processUpgrades` calls `upgradeNext` only when `upgradeDue` holds, which fixes that epoch, so run-level readers prove the premise.
