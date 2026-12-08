@@ -356,6 +356,72 @@ theorem ChargeStep.of_same {config : Config} {budget high : Nat} {s t : BeaconSt
       earliestC, leftC, Nat.add_zero, Nat.le_refl]
   · simp only [electra, ↓reduceDIte, validators, balances, epoch, Nat.add_zero, Nat.le_refl]
 
+/-- A sum over positions is at most another when it is at each position. -/
+private theorem sum_range_le (g h : Nat → Nat) (le : ∀ j, g j ≤ h j) :
+    ∀ n, ((List.range n).map g).sum ≤ ((List.range n).map h).sum
+  | 0 => by simp
+  | n + 1 => by
+    have ih := sum_range_le g h le n
+    have here := le n
+    simp only [List.range_succ, List.map_append, List.sum_append, List.map_cons, List.map_nil,
+      List.sum_cons, List.sum_nil, Nat.add_zero]
+    omega
+
+/-- A step that keeps what a charge reads of the records, the queues and the epoch is a charge step.
+
+It reads the activation epoch, the exit epoch and the effective balance of each validator.
+
+It has no departure and no credit when no excess grows. -/
+theorem ChargeStep.of_keys {config : Config} {budget high : Nat} {s t : BeaconState preset fork}
+    (keys : ∀ j : Nat,
+      (t.validators.data[j]?).map (fun v : Validator =>
+          (v.activationEpoch, v.exitEpoch, v.effectiveBalance)) =
+        (s.validators.data[j]?).map (fun v : Validator =>
+          (v.activationEpoch, v.exitEpoch, v.effectiveBalance)))
+    (excess : ∀ j, excessAt t j ≤ excessAt s j)
+    (epoch : getCurrentEpoch t = getCurrentEpoch s)
+    (queues : ∀ electra : .pectra ≤ fork,
+      t.pendingConsolidations electra = s.pendingConsolidations electra ∧
+        t.earliestExitEpoch electra = s.earliestExitEpoch electra ∧
+        t.exitBalanceToConsume electra = s.exitBalanceToConsume electra ∧
+        t.earliestConsolidationEpoch electra = s.earliestConsolidationEpoch electra ∧
+        t.consolidationBalanceToConsume electra = s.consolidationBalanceToConsume electra) :
+    ChargeStep config budget high s t 0 0 := by
+  let key := fun v : Validator => (v.activationEpoch, v.exitEpoch, v.effectiveBalance)
+  have listed : t.validators.data.toList.map key = s.validators.data.toList.map key :=
+    List.ext_getElem? fun j => by simpa only [List.getElem?_map, Array.getElem?_toList] using keys j
+  have sizes : t.validators.data.size = s.validators.data.size := by
+    simpa using congrArg List.length listed
+  -- The window reads only the keys.
+  have window : ∀ (state : BeaconState preset fork) (low : Nat), windowStake state low high =
+      (((state.validators.data.toList.map key).filter fun k =>
+        k.1 != FAR_FUTURE_EPOCH && decide (low ≤ k.2.1.toNat) &&
+          decide (k.2.1.toNat ≤ high)).map (·.2.2.toNat)).sum := by
+    intro state low
+    unfold windowStake
+    rw [List.filter_map, List.map_map]
+    rfl
+  have stake : windowStake t (getCurrentEpoch s).toNat high =
+      windowStake s (getCurrentEpoch s).toNat high := by
+    rw [window, window, listed]
+  -- The pending lifts read only the effective balances.
+  have effective : ∀ j : Nat,
+      (t.validators.data[j]?).map (fun x : Validator => x.effectiveBalance.toNat) =
+      (s.validators.data[j]?).map (fun x : Validator => x.effectiveBalance.toNat) := by
+    intro j
+    have := congrArg (Option.map fun k : Epoch × Epoch × Gwei => k.2.2.toNat) (keys j)
+    rw [Option.map_map, Option.map_map] at this
+    exact this
+  have excesses := sum_range_le _ _ excess s.validators.data.size
+  unfold ChargeStep chargePotential liftsLeft pendingLifts
+  by_cases electra : Fork.pectra ≤ fork
+  · obtain ⟨pending, earliest, left, earliestC, leftC⟩ := queues electra
+    simp only [electra, ↓reduceDIte, pending, earliest, left, earliestC, leftC, effective, epoch,
+      sizes, stake]
+    omega
+  · simp only [electra, ↓reduceDIte, sizes, epoch, stake]
+    omega
+
 /-- A step that keeps everything a charge reads but moves the epoch on by one is a charge step.
 
 What lands at the epoch it leaves departs, and the window of the queues starts one epoch later. -/
@@ -664,6 +730,116 @@ theorem ChargeStep.queueConsolidation {config : Config} {budget high : Nat}
   simp only [electra, ↓reduceDIte, exitT.1, exitT.2, consolidationT.1, consolidationT.2, epochT]
   rw [epochT] at landed
   omega
+
+/-- From Electra, a switch to compounding credentials is a charge step, with no departure.
+
+It writes only credentials, and it lowers a balance above `MIN_ACTIVATION_BALANCE` to it. -/
+theorem ChargeStep.switchToCompoundingValidator {config : Config} {budget high : Nat}
+    {s t : BeaconState preset fork} {electra : .pectra ≤ fork} {index : ValidatorIndex}
+    (ok : Consensus.switchToCompoundingValidator s electra index = .ok t) :
+    ChargeStep config budget high s t 0 0 := by
+  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps ok
+  have read := getValidator_eq_ok_iff.mp run.validatorOk
+  obtain ⟨inside, switched⟩ := setValidator_ok run.switchedOk
+  obtain ⟨queue, queued⟩ := queueExcessActiveBalance_steps run.queuedOk
+  have validatorsQ : queue.result.validators = run.switched.validators := by
+    rw [queue.result_writes]
+  have queuesQ : ∀ electra : .pectra ≤ fork,
+      queue.result.pendingConsolidations electra = run.switched.pendingConsolidations electra ∧
+        queue.result.earliestExitEpoch electra = run.switched.earliestExitEpoch electra ∧
+        queue.result.exitBalanceToConsume electra = run.switched.exitBalanceToConsume electra ∧
+        queue.result.earliestConsolidationEpoch electra =
+          run.switched.earliestConsolidationEpoch electra ∧
+        queue.result.consolidationBalanceToConsume electra =
+          run.switched.consolidationBalanceToConsume electra ∧
+        queue.result.slot = run.switched.slot := by
+    intro _
+    rw [queue.result_writes]
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  -- The switch writes the credentials of one record, and the queueing writes no record.
+  have readT : ∀ j, run.queued.validators.data[j]? =
+      if index.toNat = j then
+        some { run.validator with withdrawalCredentials :=
+          run.validator.withdrawalCredentials.set 0 COMPOUNDING_WITHDRAWAL_PREFIX[0] }
+      else s.validators.data[j]? := by
+    intro j
+    rw [queued, validatorsQ, switched]
+    simp only [BeaconState.putValidator,
+      Serialization.Ssz.RootedForkList.data_set, Array.getElem?_set]
+  have balancesS : run.switched.balances = s.balances := by
+    rw [switched]
+    rfl
+  have balanceRead : s.balances.data[index.toNat]? = some queue.balance := by
+    rw [← balancesS]
+    exact getBalance_eq_ok_iff.mp queue.balanceOk
+  have balancesT : ∀ j, run.queued.balances.data[j]? =
+      if j = index.toNat then some (min queue.balance preset.MIN_ACTIVATION_BALANCE)
+      else s.balances.data[j]? := by
+    intro j
+    rw [queued, queue.getElem?_balances_result, balancesS]
+  have same : ∀ electra : .pectra ≤ fork,
+      run.queued.pendingConsolidations electra = s.pendingConsolidations electra ∧
+        run.queued.earliestExitEpoch electra = s.earliestExitEpoch electra ∧
+        run.queued.exitBalanceToConsume electra = s.exitBalanceToConsume electra ∧
+        run.queued.earliestConsolidationEpoch electra = s.earliestConsolidationEpoch electra ∧
+        run.queued.consolidationBalanceToConsume electra =
+          s.consolidationBalanceToConsume electra := by
+    intro electra
+    obtain ⟨a, b, c, d, e, -⟩ := queuesQ electra
+    rw [queued, a, b, c, d, e, switched]
+    exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  have epoch : getCurrentEpoch run.queued = getCurrentEpoch s := by
+    have slot := (queuesQ electra).2.2.2.2.2
+    unfold getCurrentEpoch
+    rw [queued, slot, switched]
+    rfl
+  refine ChargeStep.of_keys (fun j => ?_) (fun j => ?_) epoch same
+  · rw [readT]
+    split
+    · rename_i here
+      subst here
+      rw [read]
+      rfl
+    · rfl
+  · unfold excessAt
+    rw [readT, balancesT]
+    by_cases here : j = index.toNat
+    · subst here
+      simp only [↓reduceIte, read, balanceRead]
+      have low : (min queue.balance preset.MIN_ACTIVATION_BALANCE).toNat ≤ queue.balance.toNat := by
+        rw [UInt64.min_def]
+        split
+        · exact Nat.le_refl _
+        · rename_i above
+          exact Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp above))
+      split <;> omega
+    · rw [ite_eq_right (Ne.symm here), ite_eq_right here]
+
+/-- From Electra, a consolidation request is a charge step, with no departure.
+
+A request that queues a consolidation credits its source as `ChargeStep.queueConsolidation` does.
+
+Every other request credits nothing.
+
+The window must end before `FAR_FUTURE_EPOCH`.
+
+The consolidation churn must be within its envelope. -/
+theorem ChargeStep.processConsolidationRequest {config : Config} {budget high : Nat}
+    {s t : BeaconState preset fork} {electra : .pectra ≤ fork} {request : ConsolidationRequest}
+    (below : high < 2 ^ 64 - 1)
+    (envelope : ∀ churn, getConsolidationChurnLimit config s = .ok churn →
+      churn.toNat ≤ consolidationChurnEnvelope config budget)
+    (ok : Consensus.processConsolidationRequest config s electra request = .ok t) :
+    ∃ credits, ChargeStep config budget high s t 0 credits ∧
+      (credits = 0 ∨ ∃ (sourceIndex : ValidatorIndex) (source : Validator),
+        s.validators.data[sourceIndex.toNat]? = some source ∧
+          credits = source.effectiveBalance.toNat + bookingExcess s sourceIndex.toNat) := by
+  rcases consolidationRequest_cases ok with rfl | ⟨_, _, _, switched⟩ |
+    ⟨sourceIndex, source, _, _, accepted, queued⟩
+  · exact ⟨0, ChargeStep.of_same rfl rfl rfl fun _ => ⟨rfl, rfl, rfl, rfl, rfl⟩, .inl rfl⟩
+  · exact ⟨0, ChargeStep.switchToCompoundingValidator switched, .inl rfl⟩
+  · exact ⟨_, ChargeStep.queueConsolidation electra below envelope accepted.sourceAt
+      accepted.sourceStays queued, .inr ⟨sourceIndex, source, accepted.sourceAt, rfl⟩⟩
 
 /-- Two charge steps make one, with the departures and the credits of both. -/
 theorem ChargeStep.trans {config : Config} {budget high : Nat} {f g h : Base.Fork}
