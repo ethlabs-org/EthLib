@@ -230,6 +230,10 @@ private theorem notifyPtcMessages_keeps {checks : SignatureChecks}
     (notified : a.notifyPtcMessages config checks gloas state attestations = .ok after) :
     Fixes a after := by
   unfold notifyPtcMessages at notified
+  -- From PQ the handler fails, so an accepted notification is before PQ.
+  by_cases pq : .pq ≤ fork
+  · simp [pq, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at notified
+  simp only [pq, ↓reduceIte] at notified
   split at notified
   · simp only [pure, Except.pure, Except.ok.injEq] at notified
     subst notified
@@ -249,9 +253,12 @@ private theorem recordBlockPtcVotes_entries {checks : SignatureChecks}
       ((after.payloadTimelinessVote gloas)[blockRoot]?).isSome ∧
         ((after.payloadDataAvailabilityVote gloas)[blockRoot]?).isSome := by
   unfold recordBlockPtcVotes at recorded
+  -- From PQ the votes of a block are not specified, so a PQ block fails here.
+  by_cases pq : .pq ≤ fork
+  · simp [pq, throw, throwThe, MonadExceptOf.throw] at recorded
+  simp only [pq, ↓reduceIte] at recorded
   split at recorded
-  · dsimp only at recorded
-    have kept := notifyPtcMessages_keeps recorded
+  · have kept := notifyPtcMessages_keeps recorded
     refine ⟨Fixes.trans ?_ kept, fun g => ⟨(kept.1.2.2 g).2.1 _ isSome_insert_self,
       (kept.1.2.2 g).2.2 _ isSome_insert_self⟩⟩
     exact ⟨⟨fun _ h => h, fun _ h => h, fun g =>
