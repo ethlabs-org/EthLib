@@ -2195,6 +2195,8 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, the `retired` field of `CapStep` (`Consensus/Proofs/Transition/ValidatorStep.lean`), `Run.retired_validator` and `processBlock_retired_validator` (`RetiredValidator.lean`), `Run.newly_slashed_initial_exited_unwithdrawable` (`SlashedExit.lean`) and `newly_slashed_unwithdrawable` (`ForkChoice/FastConfirmation/PinDriftBound/ExitCharges.lean`) take `delay : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat`.
+  From PQ an unseated entrant exits at the current epoch outside the exit queue, and with no delay at the last epoch its withdrawable epoch moves.
 - In Lean, `processWithdrawals_capped`, `getExpectedWithdrawals_capped` and `getValidatorsSweepWithdrawals_loop_capped` (`Consensus/Proofs/Transition/BalanceCappedWithdrawals.lean`) keep `min balance cap` for a cap that the caller chooses.
   They take `below : cap ≤ sweepMaxEffectiveBalance preset fork validator`, and `frozen`: from PQ, an active validator without a seat has `cap ≤ validator.effectiveBalance`.
   From PQ the sweep pays such a validator the excess above its effective balance, so the largest effective balance no longer bounds what it keeps.

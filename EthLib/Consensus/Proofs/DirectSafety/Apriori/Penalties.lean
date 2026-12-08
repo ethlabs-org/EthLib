@@ -1250,6 +1250,7 @@ private theorem retained_block_sources {fork : Fork} {s t : BeaconState preset f
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     (x : ForkedBeaconState preset) (cutoff : Epoch)
     (order : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
+    (delay : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (ok : processBlock config checks engine s block = .ok t)
     (ordered : ExitsOrdered s)
     (oldSize : x.state.validators.data.size ≤ s.validators.data.size)
@@ -1279,7 +1280,7 @@ private theorem retained_block_sources {fork : Fork} {s t : BeaconState preset f
       intro withdrawn
       have reached := UInt64.le_trans withdrawn cutoffLe
       have exited := UInt64.le_trans (ordered _ (Array.getElem_mem inside)) reached
-      have kept := processBlock_retired_validator order ok i _ w found read exited
+      have kept := processBlock_retired_validator order delay ok i _ w found read exited
         (Bool.eq_false_iff.mpr slashed) reached
       rw [kept.2.2] at later
       exact absurd later (UInt64.not_lt.mpr withdrawn)
@@ -1312,7 +1313,9 @@ private theorem retained_block {fork : Fork} {s t : BeaconState preset fork}
     BeaconState.RegistryWithinLimit.indexable (s.validators.bound early)
   have tIndexable : t.RegistryIndexable :=
     BeaconState.RegistryWithinLimit.indexable (t.validators.bound early)
-  have sources := retained_block_sources x cutoff order ok ordered oldSize cutoffLe slashedBound
+  have sources := retained_block_sources x cutoff order
+    (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))) ok ordered oldSize
+    cutoffLe slashedBound
   have bound := funding_block_extra (extra := retainedSources x s cutoff) early matched engine
     block ok events replayed
   have carry := depositCarry_processBlock ok
@@ -1542,6 +1545,7 @@ private theorem eligible_le_retained_anchor {g x r z y : ForkedBeaconState prese
         intro withdrawn
         have exited := UInt64.le_trans (exits _ (Array.mem_of_getElem? foundR)) withdrawn
         have stays := inner.retired_validator caps
+          (fun _ => Nat.lt_of_lt_of_le (by decide) guard.2.2.2.2.2.2.2.2.2.1)
           i v w' foundR foundZ exited (Bool.eq_false_iff.mpr slashed) withdrawn
         rw [stays.2.2] at notWithdrawable
         exact absurd (UInt64.lt_of_lt_of_le notWithdrawable withdrawn) (UInt64.lt_irrefl _)
