@@ -2195,6 +2195,8 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, `processEpoch_exists_ok_of_run` (`Consensus/Proofs/Transition/Totality/RunStep.lean`) holds at every fork.
+  From PQ it reads `processEpoch_total_of_pq`, with three inputs read only from PQ: `reserveFree`, `pqQuotients` and `consolidationRoom`.
 - In Lean, `processEpoch_supply_le` (`Consensus/Proofs/Transition/Totality/Supply.lean`) adds the reserve issuance to its bound on the supply.
   From PQ the reserve rewards credit balances.
   It adds `preset.reserveIssuanceAt config state` to the bound, which is zero before PQ (`Consensus/Proofs/Transition/Totality/ReserveCredits.lean`).
