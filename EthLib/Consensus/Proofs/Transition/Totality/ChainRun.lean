@@ -489,7 +489,7 @@ theorem chainConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 4
     · dsimp only
       decide
     · dsimp only
-      exact ⟨by decide, fun fork => by cases fork <;> decide, by decide⟩
+      exact ⟨by decide, by decide, by decide⟩
     · rw [seed, slots, roots]
       omega
     · rw [seed, mixes, slashings]

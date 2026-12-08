@@ -106,6 +106,7 @@ def altairWitnessState : BeaconState Preset.mainnet .altair where
   payloadExpectedWithdrawals := fun since => absurd since (by decide)
   ptcWindow := fun since => absurd since (by decide)
   validatorPqRegistrations := fun since => absurd since (by decide)
+  validatorPreregistrations := fun since => absurd since (by decide)
   builderPqRegistrations := fun since => absurd since (by decide)
 
 /-- The key of the witness passes validation. -/
