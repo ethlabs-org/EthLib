@@ -439,4 +439,174 @@ theorem amortised_processEffectiveBalanceUpdates
       unexitedSum s epoch (fun i => effectiveAtNat t i - effectiveAtNat s i) by omega)
   omega
 
+/-! ## Stretches without an update of the effective balances -/
+
+/-- A sum over the unexited validators of a state, over any range that covers its registry. -/
+private theorem unexitedSum_eq_range (state : BeaconState preset fork) (epoch : Nat)
+    (f : Nat → Nat) {long : Nat} (le : state.validators.data.size ≤ long) :
+    unexitedSum state epoch f = ((List.range long).map fun i =>
+      if unexitedAt state epoch i then f i else 0).sum := by
+  unfold unexitedSum
+  refine sum_range_extend le fun i past => ?_
+  have none : state.validators.data[i]? = none := Array.getElem?_eq_none past
+  simp [unexitedAt, none]
+
+/-- (C) A stretch that keeps the effective balance at each existing position, adds positions only
+with an effective balance at most their balance, and lets no position re-enter the unexited set,
+raises the potential by at most `U` per Gwei credited. -/
+theorem amortised_of_effectiveKept {s t : BeaconState preset fork} (epoch : Nat)
+    (sized : s.balances.data.size = s.validators.data.size)
+    (grows : s.validators.data.size ≤ t.validators.data.size)
+    (kept : ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
+      ∃ w, t.validators.data[i]? = some w ∧ w.effectiveBalance = v.effectiveBalance ∧
+        (epoch < w.exitEpoch.toNat → epoch < v.exitEpoch.toNat))
+    (entrants : ∀ (i : Nat) (w : Validator), s.validators.data.size ≤ i →
+      t.validators.data[i]? = some w → w.effectiveBalance.toNat ≤ balanceAtNat t i) :
+    (preset.upwardBand - preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
+        (unexitedStake t epoch - unexitedStake s epoch) + gapPotentialSum t epoch ≤
+      gapPotentialSum s epoch + preset.upwardBand * credited s t epoch := by
+  generalize hk : preset.upwardBand - preset.EFFECTIVE_BALANCE_INCREMENT.toNat = k
+  -- The terms of the four sums, over the registry of `t`.
+  let A := fun i => if unexitedAt t epoch i then effectiveAtNat t i else 0
+  let B := fun i => if unexitedAt s epoch i then effectiveAtNat s i else 0
+  let P := fun i => if unexitedAt t epoch i then preset.gapPotential (gapAt t i) else 0
+  let Q := fun i => if unexitedAt s epoch i then preset.gapPotential (gapAt s i) else 0
+  let C := fun i => if unexitedAt t epoch i then balanceAtNat t i - balanceAtNat s i else 0
+  have term : ∀ i, k * (A i - B i) + P i ≤ Q i + preset.upwardBand * C i := by
+    intro i
+    simp only [A, B, P, Q, C]
+    rcases Nat.lt_or_ge i s.validators.data.size with old | new
+    · -- An existing position keeps its effective balance and does not re-enter.
+      obtain ⟨v, found⟩ : ∃ v, s.validators.data[i]? = some v :=
+        ⟨_, Array.getElem?_eq_getElem old⟩
+      obtain ⟨w, read, same, back⟩ := kept i v found
+      have effEq : effectiveAtNat t i = effectiveAtNat s i := by
+        simp [effectiveAtNat, read, found, same]
+      by_cases inT : unexitedAt t epoch i = true
+      · have inS : unexitedAt s epoch i = true := by
+          simp only [unexitedAt, read, found, Option.map_some, Option.getD_some,
+            decide_eq_true_eq] at inT ⊢
+          exact back inT
+        simp only [inT, inS, ↓reduceIte, gapAt, effEq, Nat.sub_self, Nat.mul_zero, Nat.zero_add]
+        exact Nat.le_trans (gapPotential_mono (by omega))
+          (gapPotential_add_le (balanceAtNat s i - effectiveAtNat s i)
+            (balanceAtNat t i - balanceAtNat s i))
+      · simp only [inT, Bool.false_eq_true, ↓reduceIte, Nat.zero_sub, Nat.mul_zero,
+          Nat.add_zero]
+        exact Nat.zero_le _
+    · -- A new position: its effective balance is at most its balance, which is all credit.
+      have noneS : s.validators.data[i]? = none := Array.getElem?_eq_none new
+      have noBalance : balanceAtNat s i = 0 := by
+        simp [balanceAtNat, Array.getElem?_eq_none (show s.balances.data.size ≤ i by omega)]
+      have outS : unexitedAt s epoch i = false := by simp [unexitedAt, noneS]
+      simp only [outS, Bool.false_eq_true, ↓reduceIte, Nat.sub_zero, Nat.zero_add, noBalance]
+      by_cases inT : unexitedAt t epoch i = true
+      · obtain ⟨w, read⟩ : ∃ w, t.validators.data[i]? = some w := by
+          cases h : t.validators.data[i]? with
+          | none => simp [unexitedAt, h] at inT
+          | some w => exact ⟨w, rfl⟩
+        have funded : effectiveAtNat t i ≤ balanceAtNat t i := by
+          simpa [effectiveAtNat, read] using entrants i w new read
+        simp only [inT, ↓reduceIte, gapAt]
+        have bound := gapPotential_le_scaled (preset := preset)
+          (balanceAtNat t i - effectiveAtNat t i)
+        rw [hk] at bound
+        have whole : k * effectiveAtNat t i + k * (balanceAtNat t i - effectiveAtNat t i) =
+            k * balanceAtNat t i := by
+          rw [← Nat.mul_add]
+          congr 1
+          omega
+        have smaller : k * balanceAtNat t i ≤ preset.upwardBand * balanceAtNat t i :=
+          Nat.mul_le_mul_right _ (by omega)
+        omega
+      · simp only [inT, Bool.false_eq_true, ↓reduceIte, Nat.mul_zero, Nat.add_zero,
+          Nat.le_refl]
+  -- Sum the terms over the registry of `t`.
+  have summed := sum_map_le_sum_map (List.range t.validators.data.size) fun i _ => term i
+  rw [sum_map_add, sum_map_add, sum_map_mul_left, sum_map_mul_left] at summed
+  have rise : (List.map A (List.range t.validators.data.size)).sum ≤
+      (List.map B (List.range t.validators.data.size)).sum +
+        (List.map (fun i => A i - B i) (List.range t.validators.data.size)).sum := by
+    rw [← sum_map_add]
+    exact sum_map_le_sum_map _ fun i _ => by omega
+  have stakeT : unexitedStake t epoch = (List.map A (List.range t.validators.data.size)).sum := by
+    rw [unexitedStake_eq_unexitedSum]
+    rfl
+  have stakeS : unexitedStake s epoch = (List.map B (List.range t.validators.data.size)).sum := by
+    rw [unexitedStake_eq_unexitedSum, unexitedSum_eq_range _ _ _ grows]
+  have potentialT : gapPotentialSum t epoch =
+      (List.map P (List.range t.validators.data.size)).sum := rfl
+  have potentialS : gapPotentialSum s epoch =
+      (List.map Q (List.range t.validators.data.size)).sum := by
+    unfold gapPotentialSum
+    rw [unexitedSum_eq_range _ _ _ grows]
+  have creditT : credited s t epoch = (List.map C (List.range t.validators.data.size)).sum := rfl
+  have scaled := Nat.mul_le_mul_left k
+    (show unexitedStake t epoch - unexitedStake s epoch ≤
+      (List.map (fun i => A i - B i) (List.range t.validators.data.size)).sum by omega)
+  rw [creditT, potentialT, potentialS]
+  omega
+
+/-! ## Composition and the factor -/
+
+/-- Two stretches compose: the rises and the credits add, and the potential between them cancels.
+-/
+theorem amortised_trans {k U lifted lifted' credit credit' start middle finish : Nat}
+    (first : k * lifted + middle ≤ start + U * credit)
+    (second : k * lifted' + finish ≤ middle + U * credit') :
+    k * (lifted + lifted') + finish ≤ start + U * (credit + credit') := by
+  rw [Nat.mul_add, Nat.mul_add]
+  omega
+
+/-- A run closes against its start: with the potential at its start bounded by (A), the rises are
+at most the start gaps plus `U / (U - inc)` times the credits. -/
+theorem amortised_close (state : BeaconState preset fork) (epoch : Nat)
+    {lifted credit finish : Nat}
+    (run : (preset.upwardBand - preset.EFFECTIVE_BALANCE_INCREMENT.toNat) * lifted + finish ≤
+      gapPotentialSum state epoch + preset.upwardBand * credit) :
+    (preset.upwardBand - preset.EFFECTIVE_BALANCE_INCREMENT.toNat) * lifted ≤
+      (preset.upwardBand - preset.EFFECTIVE_BALANCE_INCREMENT.toNat) * gapSum state epoch +
+        preset.upwardBand * credit := by
+  have start := gapPotentialSum_le state epoch
+  omega
+
+/-- When the hysteresis quotient divides the increment, the factor `U / (U - inc)` is
+`liftFactorNum / liftFactorDen`, that is `HYSTERESIS_UPWARD_MULTIPLIER /
+(HYSTERESIS_UPWARD_MULTIPLIER - HYSTERESIS_QUOTIENT)`: the bound holds with those in place of
+`U` and `U - inc`. -/
+theorem liftFactor_of_scaled
+    (divides : (preset.EFFECTIVE_BALANCE_INCREMENT / preset.HYSTERESIS_QUOTIENT).toNat *
+      preset.HYSTERESIS_QUOTIENT.toNat = preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    (band : preset.EFFECTIVE_BALANCE_INCREMENT.toNat < preset.upwardBand)
+    {lifted gaps credit : Nat}
+    (scaled : (preset.upwardBand - preset.EFFECTIVE_BALANCE_INCREMENT.toNat) * lifted ≤
+      (preset.upwardBand - preset.EFFECTIVE_BALANCE_INCREMENT.toNat) * gaps +
+        preset.upwardBand * credit) :
+    preset.liftFactorDen * lifted ≤
+      preset.liftFactorDen * gaps + preset.liftFactorNum * credit := by
+  unfold Preset.upwardBand at band scaled
+  unfold Preset.liftFactorDen Preset.liftFactorNum
+  rw [← divides] at band scaled
+  generalize (preset.EFFECTIVE_BALANCE_INCREMENT / preset.HYSTERESIS_QUOTIENT).toNat = h
+    at band scaled
+  generalize preset.HYSTERESIS_UPWARD_MULTIPLIER.toNat = up at band scaled ⊢
+  generalize preset.HYSTERESIS_QUOTIENT.toNat = q at band scaled ⊢
+  have positive : 0 < h := by
+    rcases Nat.eq_zero_or_pos h with zero | positive
+    · simp [zero] at band
+    · exact positive
+  rw [← Nat.mul_sub] at scaled
+  refine Nat.le_of_mul_le_mul_left ?_ positive
+  rw [Nat.mul_add, ← Nat.mul_assoc, ← Nat.mul_assoc, ← Nat.mul_assoc]
+  exact scaled
+
+/-- On mainnet the quotient divides the increment and the increment is below the upward band. -/
+theorem mainnet_amortised_premises :
+    (Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT / Preset.mainnet.HYSTERESIS_QUOTIENT).toNat *
+        Preset.mainnet.HYSTERESIS_QUOTIENT.toNat =
+      Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat ∧
+    0 < Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat ∧
+    Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat < Preset.mainnet.upwardBand := by
+  decide
+
 end EthLib.Consensus
