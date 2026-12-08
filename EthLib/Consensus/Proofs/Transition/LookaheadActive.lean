@@ -114,10 +114,13 @@ private theorem LookaheadActive.advanceSlot
         (getCurrentEpoch state).toNat + 1 := by
       simp only [getCurrentEpoch_toNat]
       exact nextSlot_epoch_of_boundary run.next_toNat end_
+    -- Before PQ the epoch step keeps the activity of each epoch up to the fixed epoch.
     have kept : ActiveKept (activityFixedEpoch state) state
-        run.result :=
-      (ActiveKept.of_validators rfl _).trans
-        ((activeKept_processEpoch epochedOk).trans (ActiveKept.of_validators rfl _))
+        run.result := by
+      by_cases beforePq : fork < .pq
+      · exact (ActiveKept.of_validators rfl _).trans
+          ((activeKept_processEpoch_of_beforePq beforePq epochedOk).trans
+            (ActiveKept.of_validators rfl _))
     rw [show run.result.proposerLookahead fulu =
       looked.proposerLookahead fulu from congrFun lookEq fulu, spec k inside]
     split
@@ -154,14 +157,27 @@ private theorem LookaheadActive.upgradeNext {pre : ForkedBeaconState preset}
     (h : LookaheadActive pre.state) (ok : upgradeNext config checks pre = .ok post) :
     LookaheadActive post.val.state := by
   by_cases early : .fusaka ≤ pre.fork
-  · -- From Fulu, each entry and the validator it names are those of the state before.
+  · by_cases reached : post.val.fork = .pq
+    · -- The upgrade to PQ draws the lookahead from its own registry, which starts the invariant.
+      intro late k inside e he
+      obtain ⟨epoch, proposers, epochNat, computed, member⟩ :=
+        initializeProposerLookahead_drawn (upgradeNext_proposerLookahead_redraw ok reached late)
+          k inside
+      obtain rfl : e = epoch := UInt64.toNat_inj.mp (by rw [he, epochNat])
+      obtain ⟨validator, found, active⟩ := getBeaconProposerIndices_active computed _ member
+      exact isActiveAt_eq_true_iff.mpr ⟨validator, found, active⟩
+    -- From Fulu, each entry and the validator it names are those of the state before.
     intro late k inside e he
     have held := h early k inside e (by
       rw [he]
       simp only [getCurrentEpoch, (upgradeFrame_upgradeNext ok).slot])
-    rw [upgradeNext_proposerLookahead ok early]
+    rw [upgradeNext_proposerLookahead ok early reached]
     unfold isActiveAt at held ⊢
-    rw [upgradeNext_validators_of_electra (Nat.le_trans (by decide) early) ok]
+    have below : post.val.fork < .pq := by
+      generalize post.val.fork = fork at reached
+      revert reached
+      cases fork <;> decide
+    rw [upgradeNext_validators_of_electra (Nat.le_trans (by decide) early) ok below]
     exact held
   · -- Before Fulu, only the upgrade to Fulu reaches a fork with a lookahead.
     obtain ⟨fork, state⟩ := pre
@@ -229,8 +245,9 @@ theorem LookaheadActive.proposer_active {state : BeaconState preset fork}
         _ (by rw [Nat.div_eq_of_lt small]; rfl)
   · -- Before Fulu the proposer is sampled from the active indices, in a bounded registry.
     have early : fork < .glamsterdam := Nat.lt_trans (Nat.lt_of_not_le fulu) (by decide)
-    exact isActiveAt_eq_true_iff.mpr ((mem_getActiveValidatorIndices
+    obtain ⟨validator, found, active⟩ := (mem_getActiveValidatorIndices
       (state.validators.bound early)).mp (mem_getActiveValidatorIndices_of_getBeaconProposerIndex
-        fulu ok))
+        fulu ok)
+    exact isActiveAt_eq_true_iff.mpr ⟨validator, found, isActiveValidator_of_atFork active⟩
 
 end EthLib.Consensus
