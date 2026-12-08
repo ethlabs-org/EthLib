@@ -101,7 +101,7 @@ Lean callers supply the fork to `SignedBeaconBlockHeader` and `ProposerSlashing`
 
 This section records the review-only extraction on `review/fradamt/pq-ordered-minimal`, based on `12175143ab9`.
 It is not a landed change, and no downstream consumer is replayed against it.
-Every control named here is a kernel check about arbitrary states or constructed states, in `review/pq-ordered-controls/Controls.lean` and `BlockControl.lean`; none is a run reached from genesis.
+The controls in `review/pq-ordered-controls/Controls.lean` and `BlockControl.lean` are kernel checks about arbitrary states or one constructed state; none of them exhibits a run reached from genesis. The mainnet and minimal corollaries in `Controls.lean` are a different kind: they are universal over every run from genesis, and exhibit none.
 
 ### Epoch records without the reserve rewards
 
@@ -109,7 +109,10 @@ Every control named here is a kernel check about arbitrary states or constructed
 - **Before:** the three excluded six stages: the rewards, the registry, slashings, both pending stages and effective balances.
 - **After:** they also exclude `.reserveRewards`. The conclusion is unchanged: the validators, balances, pending consolidations, deposit carry and slot are kept.
 - **Reason:** at PQ the reserve rewards raise balances, so a stage claim that keeps the balances is false for that stage.
-- **Callers:** each caller proves a seventh `stage ≠ .reserveRewards` conjunct; `samePendingQueue` in `PendingConsolidations` does. Other external callers are not migrated.
+- **Callers:** each caller must prove a seventh `stage ≠ .reserveRewards` conjunct. `samePendingQueue` in `PendingConsolidations` does; no other caller is migrated, so these sites at `12175143ab9` no longer typecheck:
+  - 59 six-`nofun` tuples in 16 modules: `Apriori/Branch` (3), `Apriori/Ceiling` (2), `Apriori/Reserved/Epoch` (3), `Apriori/Reserved/Operations` (1), `Apriori/Whistleblower` (6), `FundingEpoch` (10), `IntervalFunding` (4), `PinDriftBound/Band` (2), `PinDriftBound/Keys` (5), `DepositCarryCore` (1), `EffectiveFall` (4), `EffectiveKept` (3), `EffectiveRise` (5), `PendingTail` (1), `Totality/PotentialEpochSteps` (3) and `ValidatorStep` (6).
+  - 12 explicit six-conjunct sites: `Apriori/Penalties:1036`, `Apriori/Reserved/Epoch:782` and `:960`, `FundingEpoch:167`, `:185`, `:301` and `:323`, `PinDriftBound/Keys:2813`, `EffectiveKept:839`, `ValidatorStep:4183`, and `Totality/EpochExits:305` and `:403`.
+  - Callers that pass a stage list with `by decide` keep working.
 - **Checks:** `RegistryLifecycle` builds with `--wfail` as part of the checks below.
 - **Review:** box review approved the seventh exclusion for the five-field records; this extraction awaits review.
 
@@ -130,7 +133,7 @@ Every control named here is a kernel check about arbitrary states or constructed
 - **Before:** none.
 - **After:** every epoch stage keeps the size and both assigned epochs of each validator whose exit is assigned; every block keeps those of each validator whose activation is assigned. Both hold at every fork.
 - **Reason:** refill and admission write activations only of validators with no exit, and the reserve exit guard admits only a validator with activation `FAR`.
-- **Callers:** `PendingConsolidations`. The both-assigned relation and its chain forms stay on the lifecycle lane for `EffectiveKept`.
+- **Callers:** `PendingConsolidations`. The both-assigned relation (`AssignedLifecycle` and its chain and run forms) is not in this extraction. Its only known reader is `EffectiveKept.lean:918` on `work/fradamt/pq-effective-signed` (`8560f6bcd`), which reads only `(assignedLifecycle_advanceSlot ok).size_le`. `advanceSlot_registryGrows` (`ActiveKept:1192`) already gives that size bound, so that reader does not need the relation. No other reader of the relation is known.
 - **Checks:** below.
 - **Review:** pending.
 
