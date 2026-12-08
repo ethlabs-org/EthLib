@@ -58,6 +58,13 @@ private theorem StepKeeps.of_step (grows : state.validators.data.size ≤ after.
     (step : ActiveStep state after) : StepKeeps state after :=
   ⟨grows, step⟩
 
+/-- A pass over pending consolidations keeps the size of the registry and activity. -/
+private theorem StepKeeps.of_pass {consolidations : List PendingConsolidation}
+    (kept : PassRegistry consolidations state after) (slot : after.slot = state.slot) :
+    StepKeeps state after :=
+  ⟨Nat.le_of_eq kept.size_eq.symm, slot,
+    fun epoch _ position => kept.isActiveAt_eq epoch position⟩
+
 theorem StepKeeps.of_validators
     (validators : after.validators.data = state.validators.data := by rfl)
     (slot : after.slot = state.slot := by rfl) : StepKeeps state after :=
@@ -1204,7 +1211,7 @@ private theorem blockKeeps_processEpochAltair {altair : .altair ≤ fork} (befor
     · exact edge ▸ BlockKeeps.refl _
   · split at edge
     · exact BlockKeeps.of_validators
-        (by rw [(processPendingConsolidations_kept edge).1])
+        (by rw [(processPendingConsolidations_kept edge).1.1 beforePq])
         (frame_processPendingConsolidations edge).slot
     · exact edge ▸ BlockKeeps.refl _
   · split at edge
@@ -1285,8 +1292,7 @@ private theorem stepKeeps_processEpochAltair {altair : .altair ≤ fork}
   case effectiveBalances => exact (blockKeeps_processEffectiveBalanceUpdates edge).1
   all_goals first
     | exact edge ▸ StepKeeps.refl _
-    | exact StepKeeps.of_validators
-        (by rw [(processPendingConsolidations_kept edge).1])
+    | exact StepKeeps.of_pass (processPendingConsolidations_kept edge).1
         (frame_processPendingConsolidations edge).slot
     | (rw [processBuilderPendingPayments_eq edge]; exact StepKeeps.of_validators)
     | (obtain ⟨_, _, _, _, rfl⟩ := processSlashingsReset_eq edge; exact StepKeeps.of_validators)
@@ -2534,10 +2540,14 @@ private theorem exitsOr_processEpochAltair {altair : .altair ≤ fork} (electra 
     case pendingDeposits =>
       simp only [processPendingDepositsAtFork, pq, ↓reduceDIte] at edge
       exact processPendingDeposits_of
-        (applyOne := fun s => applyPendingDepositPq config checks s pq) OldExitsKept (fun _ => .of_data) (fun a b => a.trans b)
+        (applyOne := fun s => applyPendingDepositPq config checks s pq) OldExitsKept
+        (fun _ => .of_data) (fun a b => a.trans b)
         (fun h => oldExits_applyPendingDepositPq h) (fun _ _ _ => .of_data) edge
     case pendingConsolidations =>
-      exact .of_data (congrArg (·.data) (processPendingConsolidations_kept edge).1)
+      -- From PQ the pass may raise an effective balance, and it keeps every exit.
+      intro i v read
+      obtain ⟨w, found, same⟩ := (processPendingConsolidations_kept edge).1.lookup read
+      exact ⟨w, found, by simpa using congrArg Validator.exitEpoch same⟩
     case payments => rw [processBuilderPendingPayments_eq edge]; exact .of_data
     case effectiveBalances =>
       intro i v read

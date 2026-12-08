@@ -3182,6 +3182,50 @@ theorem processInactivityUpdates {altair : .altair ≤ fork}
   rw [processInactivityUpdates_frame computed]
   exact laws.inactivityScores _ _
 
+/-- From PQ the frozen raise writes one effective balance, a whole number of increments. -/
+theorem increaseFrozenEffectiveBalance {pq : .pq ≤ fork} {index : ValidatorIndex}
+    {amount : Gwei}
+    (computed : Consensus.increaseFrozenEffectiveBalance state pq index amount = .ok after) :
+    R state after := by
+  unfold Consensus.increaseFrozenEffectiveBalance at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  split at computed
+  · cases computed
+  rename_i validator found
+  split at computed
+  · cases computed
+    exact laws.refl _
+  split at computed
+  · cases computed
+    exact laws.refl _
+  split at computed
+  · cases computed
+  rename_i sum summed
+  refine laws.setValidator computed found rfl rfl
+    (fun ordered => ordered validator (mem_of_getValidator found)) fun maxAligned holds => ?_
+  -- The raise `e + a - a mod i` is whole when `e` is, and so is the largest effective balance.
+  have whole := holds validator (mem_of_getValidator found)
+  have cap : getMaxEffectiveBalance preset validator % preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
+    unfold getMaxEffectiveBalance
+    split <;> first | exact maxAligned.2.2 | exact maxAligned.2.1
+  rw [liftArith, mapError_ok_iff, addChecked_ok_iff] at summed
+  have added := summed.2
+  have raised : (sum - amount % preset.EFFECTIVE_BALANCE_INCREMENT) %
+      preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
+    apply UInt64.toNat_inj.mp
+    have wholeNat := congrArg UInt64.toNat whole
+    simp only [UInt64.toNat_mod, UInt64.toNat_ofNat, Nat.zero_mod] at wholeNat ⊢
+    have small : (amount % preset.EFFECTIVE_BALANCE_INCREMENT).toNat ≤ sum.toNat := by
+      rw [UInt64.toNat_mod, added]
+      exact Nat.le_trans (Nat.mod_le _ _) (Nat.le_add_left _ _)
+    rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr small), UInt64.toNat_mod, added,
+      Nat.add_sub_assoc (Nat.mod_le _ _)]
+    rw [Nat.add_mod, wholeNat, Nat.zero_add, Nat.mod_mod, Nat.sub_mod_eq_zero_of_mod_eq (by simp)]
+  simp only [UInt64.min_def]
+  split
+  · exact raised
+  · exact cap
+
 theorem passPendingConsolidations {nextEpoch : Epoch}
     {consolidations : List PendingConsolidation} {state : BeaconState preset fork}
     {result : BeaconState preset fork × Nat}
@@ -3189,7 +3233,8 @@ theorem passPendingConsolidations {nextEpoch : Epoch}
     R state result.1 :=
   (passPendingConsolidations_of R laws.refl laws.trans (fun _ => True)
     (fun _ _ _ lowered raised => laws.trans (laws.decreaseBalance lowered)
-      (laws.increaseBalance raised)) (fun _ _ => trivial) computed).2
+      (laws.increaseBalance raised)) (fun _ _ frozen => laws.increaseFrozenEffectiveBalance frozen)
+    (fun _ _ => trivial) computed).2
 
 theorem processPendingConsolidations {electra : .pectra ≤ fork}
     (computed : Consensus.processPendingConsolidations state electra = .ok after) :
