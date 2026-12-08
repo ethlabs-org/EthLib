@@ -996,57 +996,12 @@ theorem churnQueue_onto_far {first : UInt64} (early : first.toNat ≤ 2 ^ 64 - 2
   simp only [churnQueue, later]
   rfl
 
-/-- Control, on an arbitrary PQ state: an anchor whose queue end is one booking below FAR lets a
-single deposit or refill booking land on FAR.
-
-The state is arbitrary but for its queue end, `2^64 - 2`, its churn left, zero, and a current epoch
-whose first epoch is below FAR.
-
-The booking's amount and rate are one epoch of churn, `2^35`, above `MIN_ACTIVATION_BALANCE`. -/
-theorem moveToActiveValidator_onto_far {s : BeaconState preset fork} {electra : .pectra ≤ fork}
-    {index : ValidatorIndex} {v : Validator} {forkEpoch : Epoch}
-    (anchor : s.earliestConsolidationEpoch electra = FAR_FUTURE_EPOCH - 1)
-    (empty : s.consolidationBalanceToConsume electra = 0)
-    (early : (getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ 2 ^ 64 - 2)
-    (found : getValidator s index = .ok v) :
-    ∃ t, PqDeposits.moveToActiveValidator (2 ^ 35) s electra index (2 ^ 35) forkEpoch =
-        .ok (t, FAR_FUTURE_EPOCH) ∧ t.earliestConsolidationEpoch electra = FAR_FUTURE_EPOCH := by
-  obtain ⟨first, firstOk⟩ : ∃ first,
-      computeActivationExitEpoch preset (getCurrentEpoch s) = .ok first := by
-    refine ⟨⟨⟨(getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat, by omega⟩⟩, ?_⟩
-    rw [computeActivationExitEpoch_ok_iff]
-    exact ⟨by omega, rfl⟩
-  have firstValue := (computeActivationExitEpoch_ok_iff.mp firstOk).2
-  have queued := churnQueue_onto_far (first := first) (by omega)
-  have inside := (Array.getElem?_eq_some_iff.mp (getValidator_eq_ok_iff.mp found)).1
-  let booked : BeaconState preset fork := { s with
-    earliestConsolidationEpoch := fun _ => FAR_FUTURE_EPOCH
-    consolidationBalanceToConsume := fun _ => 0 }
-  have read : getValidator booked index = .ok v :=
-    (getValidator_of_validators_eq rfl index).trans found
-  refine ⟨booked.putValidator index.toNat inside { v with
-    activationEpoch := FAR_FUTURE_EPOCH
-    activationEligibilityEpoch :=
-      if PqDeposits.replaced v then forkEpoch else v.activationEligibilityEpoch }, ?_, rfl⟩
-  simp only [PqDeposits.moveToActiveValidator, liftArith, firstOk, anchor, empty, queued,
-    bind, Except.bind, Except.mapError, pure, Except.pure]
-  change (do
-      let entrant ← getValidator booked index
-      let entered ← booked.setValidator index { entrant with
-        activationEpoch := FAR_FUTURE_EPOCH
-        activationEligibilityEpoch :=
-          if PqDeposits.replaced entrant then forkEpoch else entrant.activationEligibilityEpoch }
-      pure (entered, FAR_FUTURE_EPOCH) : Except AccessorError _) = _
-  rw [read]
-  simp only [bind, Except.bind, setValidator_eq_setValidatorAt, BeaconState.setValidatorAt,
-    show index.toNat < booked.validators.data.size from inside, ↓reduceDIte, pure, Except.pure]
-
 /-- Separation: the horizon premise excludes every anchor one booking below FAR.
 
 An anchor whose queue end is `2^64 - 2` has a horizon ceiling of at least FAR, once one epoch with
 a positive charge is reserved, so `Run.horizon_ne_far` cannot apply to it.
 
-`moveToActiveValidator_onto_far` shows that such an anchor can book onto FAR. -/
+`churnQueue_onto_far` shows that one booking from such an anchor lands on FAR. -/
 theorem horizonCeiling_far_of_anchor {epochCharge horizon blocks : Nat}
     {a : ForkedBeaconState preset} (anchor : queueEnd a = FAR_FUTURE_EPOCH.toNat - 1)
     (charged : 1 ≤ epochCharge) (reserved : 1 ≤ horizon) :
