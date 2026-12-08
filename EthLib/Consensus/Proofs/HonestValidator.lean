@@ -1286,7 +1286,9 @@ theorem getSignedProposerPreferences_ok {config : Config}
       signed.message.feeRecipient = feeRecipient ∧
       signed.message.targetGasLimit = targetGasLimit ∧
       isValidProposerPreferencesSignature config .bls state signed = .ok true := by
+  have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt before
   unfold getSignedProposerPreferences at made
+  simp only [notPq, ↓reduceDIte] at made
   obtain ⟨dependentRoot, rooted, made⟩ := bind_ok_iff.mp made
   rw [mapError_ok_iff] at rooted
   obtain ⟨signature, signedBy, made⟩ := bind_ok_iff.mp made
