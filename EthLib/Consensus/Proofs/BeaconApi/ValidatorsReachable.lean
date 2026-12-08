@@ -3,7 +3,6 @@ module
 public import EthLib.Consensus.Proofs.BeaconApi.Registries
 public import EthLib.Consensus.Proofs.BeaconApi.Validators
 public import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
-import EthLib.Consensus.Proofs.Transition.ChainRoots
 
 /-!
 # Proofs: one status per validator of a state that a run from genesis reaches
@@ -39,8 +38,7 @@ theorem validatorStatus_unique_of_run {g x : ForkedBeaconState preset}
     status.Holds validator balance epoch ↔ validatorStatus validator balance epoch = status :=
   -- A queued exit comes after the activation; the premise covers the other exits.
   validatorStatus_unique ((run.activationExitOrder genesis validator member).elim id pqOrder)
-    -- Every valid block keeps each exit no later than its withdrawable epoch.
-    ((run.invariant genesis.invariant).exitsOrdered validator member) status
+    (run.exitWithdrawableOrder genesis validator member) status
 
 /-- On a state of a run from a genesis, an entry of the validators answer has one status.
 
