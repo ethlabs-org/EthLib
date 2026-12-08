@@ -222,23 +222,13 @@ theorem getValidatorsSweepWithdrawals_loop_processed {prior : Array Withdrawal} 
     · simp only [pure, Except.pure, Except.ok.injEq] at computed
       subst computed
       simp
-    · simp only [bind_ok_iff] at computed
-      obtain ⟨_, _, _, _, computed⟩ := computed
-      split at computed
-      · simp only [bind_ok_iff, liftAccessor_ok] at computed
-        obtain ⟨_, _, _, _, rest⟩ := computed
-        have := getValidatorsSweepWithdrawals_loop_processed visits _ _ _ _ rest
+    · -- Every visit reads the validator, its balance and its cap, may append, then recurses.
+      repeat' (first
+        | obtain ⟨_, _, computed⟩ := bind_ok_iff.mp computed
+        | split at computed)
+      all_goals
+        have := getValidatorsSweepWithdrawals_loop_processed visits _ _ _ _ computed
         omega
-      · split at computed
-        · simp only [bind_ok_iff, liftAccessor_ok] at computed
-          obtain ⟨_, _, _, _, rest⟩ := computed
-          have := getValidatorsSweepWithdrawals_loop_processed visits _ _ _ _ rest
-          omega
-        · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, exists_eq_left']
-            at computed
-          obtain ⟨_, _, rest⟩ := computed
-          have := getValidatorsSweepWithdrawals_loop_processed visits _ _ _ _ rest
-          omega
 
 /-- The sweep of builders visits at most the visits it is given. -/
 theorem getBuildersSweepWithdrawals_loop_processed {gloas : .glamsterdam ≤ fork}
@@ -372,21 +362,118 @@ theorem getExpectedWithdrawals_bounds {capella : .shapella ≤ fork}
 
 /-! ## What the sweep pays each validator -/
 
+/-- The cap that the sweep reads for a validator at an index: from PQ the cap of
+`getEffectiveBalanceCap`, before PQ the largest effective balance of the fork. -/
+def SweepCap (state : BeaconState preset fork) (index : ValidatorIndex) (validator : Validator)
+    (cap : Gwei) : Prop :=
+  if pq : .pq ≤ fork then getEffectiveBalanceCap state pq index = .ok cap
+  else cap = sweepMaxEffectiveBalance preset fork validator
+
 /-- What the sweep pays one validator, after the withdrawals of the payload before it.
 
 The validator's balance left after those withdrawals is the amount it can still withdraw.
 
 A fully withdrawable validator withdraws all of it.
 
-Otherwise a partially withdrawable one withdraws the part above its largest effective balance. -/
+Otherwise one with an address whose effective balance is its cap withdraws the part above the
+cap. -/
 private def SweepPays (state : BeaconState preset fork) (epoch : Epoch) (before : Array Withdrawal)
     (withdrawal : Withdrawal) : Prop :=
   ∃ validator left, getValidator state withdrawal.validatorIndex = .ok validator ∧
     getBalanceAfterWithdrawals state withdrawal.validatorIndex before = .ok left ∧
     ((isFullyWithdrawableValidator fork validator left epoch = true ∧ withdrawal.amount = left) ∨
-      (isFullyWithdrawableValidator fork validator left epoch = false ∧
-        isPartiallyWithdrawableValidator preset fork validator left = true ∧
-        withdrawal.amount = left - sweepMaxEffectiveBalance preset fork validator))
+      (isFullyWithdrawableValidator fork validator left epoch = false ∧ ∃ cap,
+        SweepCap state withdrawal.validatorIndex validator cap ∧
+        hasWithdrawalAddress fork validator = true ∧ validator.effectiveBalance = cap ∧
+        cap < left ∧ withdrawal.amount = left - cap))
+
+/-- One visit of the sweep, with room for a withdrawal.
+
+It reads the validator, the balance left after the earlier withdrawals, and the cap of the
+validator. It then pays in full, pays the excess above the cap, or pays nothing, and moves on to
+the next validator. -/
+private theorem getValidatorsSweepWithdrawals_loop_step {prior : Array Withdrawal} {epoch : Epoch}
+    {count limit visits : Nat} {withdrawals : Array Withdrawal} {next : WithdrawalIndex}
+    {index : ValidatorIndex} {processed : Nat} {result : Array Withdrawal × WithdrawalIndex × Nat}
+    (room : ¬limit ≤ prior.size + withdrawals.size)
+    (computed : getValidatorsSweepWithdrawals.loop state prior epoch count limit (visits + 1)
+      withdrawals next index processed = .ok result) :
+    ∃ validator left cap appended following following',
+      getValidator state index = .ok validator ∧
+      getBalanceAfterWithdrawals state index (prior ++ withdrawals) = .ok left ∧
+      SweepCap state index validator cap ∧
+      ((isFullyWithdrawableValidator fork validator left epoch = true ∧
+          appendWithdrawal withdrawals next index (credentialAddress validator.withdrawalCredentials)
+            left = .ok (appended, following)) ∨
+        (isFullyWithdrawableValidator fork validator left epoch = false ∧
+          (hasWithdrawalAddress fork validator && validator.effectiveBalance == cap &&
+            decide (cap < left)) = true ∧
+          appendWithdrawal withdrawals next index (credentialAddress validator.withdrawalCredentials)
+            (left - cap) = .ok (appended, following)) ∨
+        (isFullyWithdrawableValidator fork validator left epoch = false ∧
+          (hasWithdrawalAddress fork validator && validator.effectiveBalance == cap &&
+            decide (cap < left)) = false ∧
+          appended = withdrawals ∧ following = next)) ∧
+      liftAccessor (liftArith (addChecked index 1)) = .ok following' ∧
+      getValidatorsSweepWithdrawals.loop state prior epoch count limit visits appended following
+        (following'.toNat % count).toUInt64 (processed + 1) = .ok result := by
+  simp only [getValidatorsSweepWithdrawals.loop, room, ↓reduceIte] at computed
+  obtain ⟨validator, validatorOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨left, leftOk, computed⟩ := bind_ok_iff.mp computed
+  -- The cap: from PQ the one `getEffectiveBalanceCap` reads, before PQ the largest one.
+  obtain ⟨cap, capIs, computed⟩ : ∃ cap, SweepCap state index validator cap ∧
+      (if isFullyWithdrawableValidator fork validator left epoch then do
+          let paid ← liftAccessor (appendWithdrawal withdrawals next index
+            (credentialAddress validator.withdrawalCredentials) left)
+          let following ← liftAccessor (liftArith (addChecked index 1))
+          getValidatorsSweepWithdrawals.loop state prior epoch count limit visits paid.1 paid.2
+            (following.toNat % count).toUInt64 (processed + 1)
+        else if (hasWithdrawalAddress fork validator && validator.effectiveBalance == cap &&
+            decide (cap < left)) = true then do
+          let paid ← liftAccessor (appendWithdrawal withdrawals next index
+            (credentialAddress validator.withdrawalCredentials) (left - cap))
+          let following ← liftAccessor (liftArith (addChecked index 1))
+          getValidatorsSweepWithdrawals.loop state prior epoch count limit visits paid.1 paid.2
+            (following.toNat % count).toUInt64 (processed + 1)
+        else do
+          let paid ← (pure (withdrawals, next) :
+            Except TransitionError (Array Withdrawal × WithdrawalIndex))
+          let following ← liftAccessor (liftArith (addChecked index 1))
+          getValidatorsSweepWithdrawals.loop state prior epoch count limit visits paid.1 paid.2
+            (following.toNat % count).toUInt64 (processed + 1)) = .ok result := by
+    split at computed
+    · rename_i pq
+      obtain ⟨cap, capOk, computed⟩ := bind_ok_iff.mp computed
+      exact ⟨cap, by simpa [SweepCap, pq] using liftAccessor_ok.mp capOk, computed⟩
+    · rename_i early
+      first
+        | obtain ⟨cap, capOk, computed⟩ := bind_ok_iff.mp computed
+          simp only [pure, Except.pure, Except.ok.injEq] at capOk
+          exact ⟨cap, by simp [SweepCap, early, capOk], computed⟩
+        | exact ⟨_, by simp [SweepCap, early], computed⟩
+  refine ⟨validator, left, cap, ?_⟩
+  split at computed
+  · rename_i full
+    obtain ⟨⟨appended, following⟩, appendOk, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨following', nextOk, rest⟩ := bind_ok_iff.mp computed
+    exact ⟨appended, following, following', liftAccessor_ok.mp validatorOk,
+      liftAccessor_ok.mp leftOk, capIs, .inl ⟨full, liftAccessor_ok.mp appendOk⟩, nextOk, rest⟩
+  · rename_i notFull
+    split at computed
+    · rename_i excess
+      obtain ⟨⟨appended, following⟩, appendOk, computed⟩ := bind_ok_iff.mp computed
+      obtain ⟨following', nextOk, rest⟩ := bind_ok_iff.mp computed
+      exact ⟨appended, following, following', liftAccessor_ok.mp validatorOk,
+        liftAccessor_ok.mp leftOk, capIs,
+        .inr (.inl ⟨by simpa using notFull, excess, liftAccessor_ok.mp appendOk⟩), nextOk, rest⟩
+    · rename_i noExcess
+      obtain ⟨⟨appended, following⟩, kept, computed⟩ := bind_ok_iff.mp computed
+      simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at kept
+      obtain ⟨following', nextOk, rest⟩ := bind_ok_iff.mp computed
+      exact ⟨appended, following, following', liftAccessor_ok.mp validatorOk,
+        liftAccessor_ok.mp leftOk, capIs,
+        .inr (.inr ⟨by simpa using notFull, by simpa using noExcess, kept.1.symm, kept.2.symm⟩),
+        nextOk, rest⟩
 
 /-- Two positions of a sweep that wraps around a registry name different validators.
 
@@ -428,13 +515,15 @@ private theorem getValidatorsSweepWithdrawals_loop_pays {prior : Array Withdrawa
     exact ⟨pays, distinct⟩
   | visits + 1, withdrawals, next, index, processed, _, position, room, pays, named, distinct,
       computed => by
-    simp only [getValidatorsSweepWithdrawals.loop] at computed
-    split at computed
-    · simp only [pure, Except.pure, Except.ok.injEq] at computed
+    by_cases spare : limit ≤ prior.size + withdrawals.size
+    · simp only [getValidatorsSweepWithdrawals.loop, spare, ↓reduceIte, pure, Except.pure,
+        Except.ok.injEq] at computed
       subst computed
       exact ⟨pays, distinct⟩
-    simp only [bind_ok_iff, liftAccessor_ok] at computed
-    obtain ⟨validator, validatorOk, left, leftOk, computed⟩ := computed
+    obtain ⟨validator, left, cap, appended, following, nextIndex, validatorOk, leftOk, capIs, kind,
+      nextOk, rest⟩ := getValidatorsSweepWithdrawals_loop_step spare computed
+    simp only [liftAccessor_ok, liftArith, mapError_ok_iff, addChecked_ok_iff] at nextOk
+    obtain ⟨_, nextValue⟩ := nextOk
     -- The next visit is the next validator of the registry, wrapping at its end.
     have advance : ∀ following : ValidatorIndex, following.toNat = index.toNat + 1 →
         ((following.toNat % state.validators.data.size).toUInt64).toNat =
@@ -448,9 +537,9 @@ private theorem getValidatorsSweepWithdrawals_loop_pays {prior : Array Withdrawa
         appendWithdrawal withdrawals next index (credentialAddress validator.withdrawalCredentials)
           amount = .ok (appended, following) →
         (isFullyWithdrawableValidator fork validator left epoch = true ∧ amount = left) ∨
-          (isFullyWithdrawableValidator fork validator left epoch = false ∧
-            isPartiallyWithdrawableValidator preset fork validator left = true ∧
-            amount = left - sweepMaxEffectiveBalance preset fork validator) →
+          (isFullyWithdrawableValidator fork validator left epoch = false ∧ ∃ cap,
+            SweepCap state index validator cap ∧ hasWithdrawalAddress fork validator = true ∧
+            validator.effectiveBalance = cap ∧ cap < left ∧ amount = left - cap) →
         (∀ k (inside : k < appended.size),
           SweepPays state epoch (prior ++ appended.extract 0 k) appended[k]) ∧
         (∀ k (inside : k < appended.size), ∃ t < processed + 1,
@@ -486,32 +575,22 @@ private theorem getValidatorsSweepWithdrawals_loop_pays {prior : Array Withdrawa
         obtain ⟨t, earlier, value⟩ := named k (by simpa using inside)
         rw [← found, value, isLast, position] at equal
         exact mod_ne_of_lt earlier (by omega) equal
-    split at computed
-    · rename_i full
-      simp only [bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff,
-        addChecked_ok_iff] at computed
-      obtain ⟨⟨appended, following⟩, appendedOk, nextIndex, ⟨_, nextValue⟩, rest⟩ := computed
-      obtain ⟨pays', named', distinct'⟩ := append appendedOk (.inl ⟨full, rfl⟩)
+    rcases kind with ⟨full, appendedOk⟩ | ⟨notFull, excess, appendedOk⟩ |
+      ⟨notFull, noExcess, rfl, rfl⟩
+    · obtain ⟨pays', named', distinct'⟩ := append appendedOk (.inl ⟨full, rfl⟩)
       exact getValidatorsSweepWithdrawals_loop_pays within first visits _ _ _ _
         (advance nextIndex (by simpa using nextValue)) (by omega) pays' named' distinct' rest
-    · rename_i notFull
-      split at computed
-      · rename_i excess
-        simp only [bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff,
-          addChecked_ok_iff] at computed
-        obtain ⟨⟨appended, following⟩, appendedOk, nextIndex, ⟨_, nextValue⟩, rest⟩ := computed
-        obtain ⟨pays', named', distinct'⟩ :=
-          append appendedOk (.inr ⟨by simpa using notFull, excess, rfl⟩)
-        exact getValidatorsSweepWithdrawals_loop_pays within first visits _ _ _ _
-          (advance nextIndex (by simpa using nextValue)) (by omega) pays' named' distinct' rest
-      · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, exists_eq_left',
-          liftAccessor_ok, liftArith, mapError_ok_iff, addChecked_ok_iff] at computed
-        obtain ⟨nextIndex, ⟨_, nextValue⟩, rest⟩ := computed
-        exact getValidatorsSweepWithdrawals_loop_pays within first visits _ _ _ _
-          (advance nextIndex (by simpa using nextValue)) (by omega) pays
-          (fun k inside => by
-            obtain ⟨t, earlier, value⟩ := named k inside
-            exact ⟨t, by omega, value⟩) distinct rest
+    · simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at excess
+      obtain ⟨⟨address, capped⟩, above⟩ := excess
+      obtain ⟨pays', named', distinct'⟩ :=
+        append appendedOk (.inr ⟨notFull, cap, capIs, address, capped, above, rfl⟩)
+      exact getValidatorsSweepWithdrawals_loop_pays within first visits _ _ _ _
+        (advance nextIndex (by simpa using nextValue)) (by omega) pays' named' distinct' rest
+    · exact getValidatorsSweepWithdrawals_loop_pays within first visits _ _ _ _
+        (advance nextIndex (by simpa using nextValue)) (by omega) pays
+        (fun k inside => by
+          obtain ⟨t, earlier, value⟩ := named k inside
+          exact ⟨t, by omega, value⟩) distinct rest
 
 /-- A sweep that starts past the registry pays nothing, or fails at its first visit. -/
 private theorem getValidatorsSweepWithdrawals_loop_outside {prior : Array Withdrawal}
@@ -570,12 +649,13 @@ theorem getValidatorsSweepWithdrawals_pays {capella : .shapella ≤ fork}
         -- A fully withdrawable validator withdraws all of that balance.
         ((isFullyWithdrawableValidator fork validator left (getCurrentEpoch state) = true ∧
             sweep[k].amount = left) ∨
-          -- Otherwise a partially withdrawable one withdraws a part of it.
+          -- Otherwise one with an address whose effective balance is its cap withdraws a part.
           --
-          -- That part is what lies above its largest effective balance.
+          -- That part is what lies above the cap.
           (isFullyWithdrawableValidator fork validator left (getCurrentEpoch state) = false ∧
-            isPartiallyWithdrawableValidator preset fork validator left = true ∧
-            sweep[k].amount = left - sweepMaxEffectiveBalance preset fork validator))) ∧
+            ∃ cap, SweepCap state sweep[k].validatorIndex validator cap ∧
+              hasWithdrawalAddress fork validator = true ∧ validator.effectiveBalance = cap ∧
+              cap < left ∧ sweep[k].amount = left - cap))) ∧
     -- The sweep names each validator at most once.
     (sweep.toList.map (·.validatorIndex.toNat)).Nodup :=
   getValidatorsSweepWithdrawals_sweepPays within computed
@@ -614,7 +694,7 @@ theorem withdrawnFrom_split {sweep : Array Withdrawal}
 
 /-- A validator that the sweep pays withdraws, in all, its balance or its excess.
 
-The excess is the part above its largest effective balance.
+The excess is the part above its cap, which is its effective balance.
 
 All its other withdrawals come before the sweep pays it. -/
 private theorem withdrawnFrom_of_sweepPays {epoch : Epoch} {prior sweep : Array Withdrawal}
@@ -628,11 +708,12 @@ private theorem withdrawnFrom_of_sweepPays {epoch : Epoch} {prior sweep : Array 
         .ok left ∧
       ((isFullyWithdrawableValidator fork validator left epoch = true ∧
           withdrawnFrom (prior ++ sweep) sweep[k].validatorIndex = balance.toNat) ∨
-        (isFullyWithdrawableValidator fork validator left epoch = false ∧
-          isPartiallyWithdrawableValidator preset fork validator left = true ∧
-          withdrawnFrom (prior ++ sweep) sweep[k].validatorIndex = balance.toNat -
-            (sweepMaxEffectiveBalance preset fork validator).toNat ∧
-          (sweepMaxEffectiveBalance preset fork validator).toNat < balance.toNat)) := by
+        (isFullyWithdrawableValidator fork validator left epoch = false ∧ ∃ cap,
+          SweepCap state sweep[k].validatorIndex validator cap ∧
+          hasWithdrawalAddress fork validator = true ∧ validator.effectiveBalance = cap ∧
+          cap < left ∧
+          withdrawnFrom (prior ++ sweep) sweep[k].validatorIndex = balance.toNat - cap.toNat ∧
+          cap.toNat < balance.toNat)) := by
   obtain ⟨validator, left, validatorOk, leftOk, kind⟩ := pays k inside
   obtain ⟨balance, found, sum⟩ := getBalanceAfterWithdrawals_ok leftOk
   -- The sweep pays no later withdrawal to this validator.
@@ -643,17 +724,15 @@ private theorem withdrawnFrom_of_sweepPays {epoch : Epoch} {prior sweep : Array 
     congr 1
     exact withdrawnFrom_split distinct inside
   refine ⟨validator, balance, left, validatorOk, found, leftOk, ?_⟩
-  rcases kind with ⟨full, amount⟩ | ⟨notFull, excess, amount⟩
+  rcases kind with ⟨full, amount⟩ | ⟨notFull, excess⟩
   · refine .inl ⟨full, ?_⟩
     rw [total, amount]
     omega
-  · simp only [isPartiallyWithdrawableValidator, Bool.and_eq_true, decide_eq_true_eq]
-      at excess
-    have above := UInt64.lt_iff_toNat_lt.mp excess.2
-    refine .inr ⟨notFull, ?_, ?_, by omega⟩
-    · simp [isPartiallyWithdrawableValidator, excess.1.1, excess.1.2, excess.2]
-    · rw [total, amount, UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt excess.2)]
-      omega
+  · obtain ⟨cap, capIs, address, capped, below, amount⟩ := excess
+    have above := UInt64.lt_iff_toNat_lt.mp below
+    refine .inr ⟨notFull, cap, capIs, address, capped, below, ?_, by omega⟩
+    rw [total, amount, UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt below)]
+    omega
 
 /-- For a registry within its limit, the sweep leaves each validator it pays at a fixed balance. -/
 theorem processWithdrawals_sweep {capella : .shapella ≤ fork}
@@ -683,10 +762,11 @@ theorem processWithdrawals_sweep {capella : .shapella ≤ fork}
       -- A validator that the sweep pays in full ends the step at zero.
       ((isFullyWithdrawableValidator fork validator left (getCurrentEpoch state) = true ∧
           final = 0) ∨
-        -- One that it pays partially ends at exactly its largest effective balance.
+        -- One that it pays partially ends at exactly its cap, which is its effective balance.
         (isFullyWithdrawableValidator fork validator left (getCurrentEpoch state) = false ∧
-          isPartiallyWithdrawableValidator preset fork validator left = true ∧
-          final = sweepMaxEffectiveBalance preset fork validator)) := by
+          ∃ cap, SweepCap state sweep[k].validatorIndex validator cap ∧
+            hasWithdrawalAddress fork validator = true ∧ validator.effectiveBalance = cap ∧
+            cap < left ∧ final = cap)) := by
   intro k inside
   obtain ⟨pays, distinct⟩ := getValidatorsSweepWithdrawals_sweepPays within sweepOk
   obtain ⟨validator, balance, left, validatorOk, found, leftOk, kind⟩ :=
@@ -705,9 +785,10 @@ theorem processWithdrawals_sweep {capella : .shapella ≤ fork}
       rw [read, Option.map_some, Option.some.injEq] at lowered
       exact ⟨final, rfl, lowered⟩
   refine ⟨validator, left, final, validatorOk, leftOk, finalFound, ?_⟩
-  rcases kind with ⟨full, total⟩ | ⟨notFull, excess, total, above⟩
+  rcases kind with ⟨full, total⟩ | ⟨notFull, cap, capIs, address, capped, below, total, above⟩
   · exact .inl ⟨full, UInt64.toNat_inj.mp (by rw [finalValue, total]; simp)⟩
-  · exact .inr ⟨notFull, excess, UInt64.toNat_inj.mp (by rw [finalValue, total]; omega)⟩
+  · exact .inr ⟨notFull, cap, capIs, address, capped, below,
+      UInt64.toNat_inj.mp (by rw [finalValue, total]; omega)⟩
 
 /-! ## What a queued partial withdrawal pays -/
 
