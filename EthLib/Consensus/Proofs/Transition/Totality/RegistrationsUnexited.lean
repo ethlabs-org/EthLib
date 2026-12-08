@@ -649,6 +649,76 @@ theorem kept_processEpoch (computed : processEpoch config checks state = .ok aft
   intro k _ a b ok
   exact kept_edge (EpochStage.action_cases.mp ok)
 
+/-! ## Slots, upgrades and runs -/
+
+/-- One slot keeps the invariant, through its epoch step if it has one. -/
+theorem kept_advanceSlot (computed : advanceSlot config checks state = .ok after) :
+    Kept state after := by
+  obtain ⟨run, rfl⟩ := advanceSlot_steps computed
+  have cached : Kept state run.cached := by
+    obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
+    rw [cachedEq]
+    exact Frame.kept .of_eq
+  have epoched : Kept run.cached run.epoched := by
+    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    · exact kept_processEpoch epochedOk
+    · rw [same]
+      exact .refl _
+  exact cached.trans (epoched.trans (Frame.kept .of_eq))
+
+/-- The upgrade to Heze starts with no registration. -/
+theorem upgradeHezeFields_unexited (pre : BeaconState preset .glamsterdam) :
+    RegistrationsUnexited (upgradeHezeFields config pre) := by
+  intro _ _ r member
+  simp [upgradeHezeFields] at member
+
+/-- An upgrade gives a state that satisfies the invariant: only Heze reads it, and it starts with
+no registration. -/
+theorem unexited_upgradeNext {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (computed : upgradeNext config checks pre = .ok post) :
+    RegistrationsUnexited post.val.state := by
+  obtain ⟨fork, state⟩ := pre
+  cases fork <;>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
+      throwThe, MonadExceptOf.throw, reduceCtorEq] at computed
+  case glamsterdam =>
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    obtain rfl := upgradeToHeze_ok_iff.mp upgraded
+    exact upgradeHezeFields_unexited _
+  all_goals
+    obtain ⟨_, _, rfl⟩ := computed
+    exact of_not_heze (by dsimp only; decide) _
+
+/-- The upgrades due at a slot keep the invariant. -/
+theorem unexited_processUpgrades {forked after : ForkedBeaconState preset}
+    (holds : RegistrationsUnexited forked.state)
+    (computed : processUpgrades config checks forked = .ok after) :
+    RegistrationsUnexited after.state :=
+  processUpgrades_induction (property := fun f => RegistrationsUnexited f.state)
+    (fun _ next => unexited_upgradeNext next) holds computed
+
+/-- Each step of a run keeps the invariant. -/
+theorem Step.registrationsUnexited {first last : ForkedBeaconState preset}
+    (step : Step config checks first last) (holds : RegistrationsUnexited first.state) :
+    RegistrationsUnexited last.state := by
+  cases step with
+  | slot ok =>
+    obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
+    exact unexited_processUpgrades (forked := ⟨first.fork, advanced⟩)
+      (kept_advanceSlot slotOk holds) upgrades
+  | block engine signed due ok =>
+    obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
+    exact kept_processBlock run.processedOk holds
+
 end RegistrationsUnexited
+
+/-- A run keeps the invariant from its first state. -/
+theorem Run.registrationsUnexited {first last : ForkedBeaconState preset}
+    (run : Run config checks first last) (start : RegistrationsUnexited first.state) :
+    RegistrationsUnexited last.state := by
+  induction run with
+  | nil => exact start
+  | snoc _ step ih => exact RegistrationsUnexited.Step.registrationsUnexited step ih
 
 end EthLib.Consensus
