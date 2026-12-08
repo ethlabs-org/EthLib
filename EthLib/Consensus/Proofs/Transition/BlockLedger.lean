@@ -752,6 +752,78 @@ theorem LivesBut.lives {E : Epoch} (beforePq : fork < .pq) (lives : LivesBut E s
     · exact absurd beforePq (Nat.not_lt_of_ge pq)
   fresh := lives.fresh
 
+/-- A registry that lives on but for reserve exits, then one that lives on with its lifecycle.
+
+A reserve exit writes only validators never activated, and the frame over both steps reads them. -/
+theorem LivesBut.of_parts {E : Epoch} (one : LivesBut E s u) (two : Lives u t)
+    (life : RegistryLifecycle u t) (slashed : SlashedPersistence u t)
+    (unactivated : UnactivatedKept E s t) : LivesBut E s t where
+  size := Nat.le_trans one.size life.size_le
+  later index old w found read := by
+    by_cases far : old.activationEpoch = FAR_FUTURE_EPOCH
+    -- A validator never activated keeps its record over both, or a reserve exit writes it.
+    · obtain ⟨n, read', kept⟩ := unactivated.records index old found far
+      obtain rfl := Option.some.inj (read'.symm.trans read)
+      rcases kept with kept | wrote
+      · exact .inl ⟨⟨kept.activation, fun _ => ⟨by rw [kept.withdrawable]; exact UInt64.le_refl _,
+          .inr kept.withdrawable⟩⟩, fun _ => kept.exit⟩
+      · exact .inr wrote
+    -- An activated validator takes the ordinary arm of the first part: no reserve exit writes it.
+    · have inside := (Array.getElem?_eq_some_iff.mp found).1
+      cases middle : u.validators.data[index]? with
+      | none =>
+        have := Array.getElem?_eq_none_iff.mp middle
+        have := one.size
+        omega
+      | some m =>
+        rcases one.later index old m found middle with ⟨first, firstExit⟩ | ⟨-, wrote⟩
+        · obtain ⟨m', middle', kept⟩ := life.validators index m middle
+          obtain rfl := Option.some.inj (middle'.symm.trans read)
+          refine .inl ⟨first.trans (two.later index m _ middle read) firstExit fun flag => ?_,
+            fun set => ?_⟩
+          · obtain ⟨w', read', marked⟩ := slashed index m middle flag
+            rw [read, Option.some.injEq] at read'
+            exact read' ▸ marked
+          · rw [kept.exitEpoch (by rw [firstExit set]; exact set), firstExit set]
+        · exact absurd wrote.1 far
+  fresh index w none read := by
+    cases middle : u.validators.data[index]? with
+    | none => exact two.fresh index w middle read
+    | some m =>
+      rw [(two.later index m w middle read).activation]
+      exact one.fresh index m none middle
+
+/-- An eligible validator of a registry that lives on but for reserve exits was eligible before.
+
+An eligible validator is activated, so the ordinary arm reads it, with its exit kept. -/
+theorem LivesBut.back {E E' : Epoch} (lives : LivesBut E s t) (slashed : SlashedPersistence s t)
+    {i : ℕ} {w : Validator} (found : t.validators.data[i]? = some w) (eligible : Eligible E' w) :
+    ∃ old, s.validators.data[i]? = some old ∧ Eligible E' old := by
+  obtain ⟨unslashed, active, below, window⟩ := eligible
+  have assigned : w.activationEpoch ≠ FAR_FUTURE_EPOCH := fun far => by
+    rw [far] at active
+    exact absurd (UInt64.lt_of_le_of_lt active below) (UInt64.lt_irrefl _)
+  cases read : s.validators.data[i]? with
+  | none => exact absurd (lives.fresh i w read found) assigned
+  | some old =>
+    rcases lives.later i old w read found with ⟨step, exitKept⟩ | ⟨-, wrote⟩
+    · refine ⟨old, rfl, ?_, step.activation ▸ active, below, ?_⟩
+      · cases flag : old.slashed
+        · rfl
+        · obtain ⟨w', read', marked⟩ := slashed i old read flag
+          rw [found, Option.some.injEq] at read'
+          rw [read', marked] at unslashed; cases unslashed
+      · by_cases far : old.exitEpoch = FAR_FUTURE_EPOCH
+        · exact Or.inl far
+        · right
+          rcases window with exitFar | early
+          · exact absurd ((exitKept far).symm.trans exitFar) far
+          · obtain ⟨-, moved⟩ := step.withdrawable far
+            rcases moved with flag | same
+            · rw [flag] at unslashed; cases unslashed
+            · rw [← same]; exact early
+    · exact absurd wrote.2.1 assigned
+
 /-! ### The frame of validators never activated, from the guards -/
 
 /-- A write at one index reads the new record there and the old one elsewhere. -/

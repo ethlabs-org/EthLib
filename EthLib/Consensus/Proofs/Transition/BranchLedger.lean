@@ -278,8 +278,8 @@ private structure Tally (config : Config) (a s : BeaconState preset fork) (n : �
   idle : n = 0 → credits = 0
   propsPos : props.Nonempty → 0 < credits ∨ 0 < shares ∨ sl.Nonempty
   syncRead : .altair ≤ fork → 0 < n → SyncRewardRead a
-  lives : Lives a s
-  life : RegistryLifecycle a s
+  lives : LivesBut (getCurrentEpoch a) a s
+  unactivated : UnactivatedKept (getCurrentEpoch a) a s
   persists : SlashedPersistence a s
   eligible : ∀ v ∈ sl, ∃ old, a.validators.data[v.toNat]? = some old ∧
     Eligible (getCurrentEpoch a) old
@@ -310,8 +310,8 @@ private theorem Tally.start (a : BeaconState preset fork) (early : fork < .pq)
   idle _ := rfl
   propsPos h := absurd h (by simp)
   syncRead _ h := absurd h (Nat.lt_irrefl 0)
-  lives := Lives.refl a
-  life := .refl a
+  lives := .refl _ a
+  unactivated := .refl _ a
   persists := .refl a
   eligible v member := absurd member (Finset.notMem_empty v)
   depZero _ _ := rfl
@@ -333,8 +333,8 @@ private theorem Tally.slot {a s cached : BeaconState preset fork} {next : Slot} 
     within := { tally.within with epoch := epoch.trans tally.within.epoch
                                   active := tally.within.active
                                   reserve := tally.within.reserve.trans (.of_validators rfl epoch) }
-    lives := tally.lives.of_data_right rfl
-    life := tally.life.trans (.of_data rfl)
+    lives := tally.lives.trans (.of_data rfl) (.of_data rfl) (.of_data rfl)
+    unactivated := tally.unactivated.trans (.of_data rfl)
     persists := tally.persists.trans (.of_data rfl) }
 
 /-- A block extends the tally by one block. -/
@@ -349,8 +349,8 @@ private theorem Tally.block {a s t : BeaconState preset fork} {engine : Executio
       Tally config a t (n + 1) deb' conv' props' sl' pc' credits' shares' keys' dep' := by
   obtain ⟨paid, cv, slashed, blockKeys, sync, other, slash, blockDep, proposer, credit, share,
     ledger, paidCard, convCard, credited, depositedB, keysCard, indexB, penalized, newly, rewards,
-    earlyB, syncRead, -, potential, livesB, lifeB, eligibleB⟩ :=
-    block_balances tally.within.early tally.matched computed
+    earlyB, syncRead, -, potential, livesB, unactivatedB, eligibleB⟩ :=
+    block_balances tally.matched computed
   have frame := frame_processBlock computed
   have steady : Steady s t := ⟨stepKeeps_processBlock computed, effectiveKept_processBlock computed,
     marksKept_processBlock computed, reserveShapeKept_processBlock computed⟩
@@ -432,8 +432,9 @@ private theorem Tally.block {a s t : BeaconState preset fork} {engine : Executio
       propsPos := ?_
       syncRead := fun altair _ =>
         tally.within.read.mp (syncRead ⟨altair, tally.within.early⟩)
-      lives := tally.lives.trans livesB tally.life (.of_frame frame)
-      life := tally.life.trans lifeB
+      lives := tally.lives.trans (tally.within.epoch ▸ livesB) (.of_frame frame)
+        (tally.within.epoch ▸ unactivatedB)
+      unactivated := tally.unactivated.trans (tally.within.epoch ▸ unactivatedB)
       persists := tally.persists.trans (.of_frame frame)
       eligible := ?_
       depZero := ?_
@@ -573,7 +574,7 @@ private theorem Tally.block {a s t : BeaconState preset fork} {engine : Executio
     · exact tally.eligible v old
     · obtain ⟨w, found, eligible⟩ := eligibleB v fresh
       rw [tally.within.epoch] at eligible
-      exact tally.lives.back tally.life tally.persists found eligible
+      exact tally.lives.back tally.persists found eligible
   · intro v notIn
     simp only [Finset.mem_union, not_or] at notIn
     rw [tally.depZero v notIn.1, depositedB v notIn.2]
@@ -647,7 +648,7 @@ theorem Run.withdrawableKept_of_same_epoch {x y : ForkedBeaconState preset}
   obtain ⟨F, a⟩ := x
   dsimp only at early
   obtain ⟨b, rfl, _, _, _, _, _, _, _, _, _, tally⟩ := Run.tally early tail same matched
-  exact tally.lives.withdrawableKept
+  exact (tally.lives.lives early).withdrawableKept
 
 /-! ## The branch corrections -/
 
