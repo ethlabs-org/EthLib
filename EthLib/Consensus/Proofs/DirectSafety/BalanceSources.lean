@@ -969,6 +969,12 @@ private theorem SettledKept.of_validators {fork : Fork} {a b : BeaconState prese
     SettledKept a b :=
   .of_each slot fun _ w read before => before w (validators ▸ read)
 
+/-- A state with the same registry and slot keeps `ActiveNotWithdrawable`. -/
+theorem ActiveNotWithdrawable.of_validators {fork : Fork} {a b : BeaconState preset fork}
+    (validators : b.validators = a.validators) (slot : b.slot = a.slot)
+    (held : ActiveNotWithdrawable a) : ActiveNotWithdrawable b :=
+  (SettledKept.of_validators (by rw [validators]) slot).2 held
+
 /-- A write of one validator keeps the order when the written validator is settled.
 
 It may assume that the validator it replaces was settled. -/
