@@ -76,7 +76,8 @@ theorem PendingResolved.of_advanceSlot
         getPendingAttestingIndices state attestation := by
     intro epoch atSlot low high
     unfold getPendingAttestingIndices
-    rw [committeesKept_advanceSlot apart computed low high _ _ atSlot]
+    rw [committeesKept_advanceSlot (Nat.lt_trans before (by decide)) apart computed low high _ _
+      atSlot]
   rcases advanceSlot_pending before computed with ⟨same, keptPrevious, keptCurrent⟩ |
     ⟨step, moved, emptied⟩
   · rw [keptPrevious, keptCurrent] at member
