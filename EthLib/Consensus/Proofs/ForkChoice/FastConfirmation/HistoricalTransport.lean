@@ -459,8 +459,9 @@ private theorem mem_window_of_near_vote {store : Store preset fork} {v : Validat
     (low : first ≤ attestation.data.slot) (high : attestation.data.slot ≤ finish)
     (near : attestation.data.target.epoch.toNat ≤
       (computeEpochAtSlot preset parent.slot).toNat + 1)
-    -- From PQ the attester records of the anchor state are unique and follow activation.
-    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq) :
+    -- The anchor state keeps the invariant, so from PQ its attester records are unique and
+    -- follow activation.
+    (sound : Invariant anchorState) :
     v ∈ members := by
   have headLe := reached.forwardReachable.slot_le_of_blockState_of_getCurrentSlot
     (Store.blockState_ok_iff.mp headFound) slotRead
@@ -487,7 +488,7 @@ private theorem mem_window_of_near_vote {store : Store preset fork} {v : Validat
     -- From PQ a state keeps the records from two epochs before its own.
     --
     -- The head is at most two epochs past the parent, and the vote is not before the parent.
-    (fun _ => by omega) anchorRecords
+    (fun _ => by omega) sound.records
   exact Store.mem_getCommitteesBetweenSlots window low high headFound (count ▸ below)
     ((kept _ _ rfl).trans committeeOk) member
 
@@ -515,8 +516,9 @@ public theorem Execution.votersInHeadWindow_of_newlyActive {anchor : Store prese
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (newVoters : NewlyActiveVotersInHeadWindow (e := e) parentRoot first last)
-    -- From PQ the attester records of the anchor state are unique and follow activation.
-    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq) :
+    -- The anchor state keeps the invariant, so from PQ its attester records are unique and
+    -- follow activation.
+    (sound : Invariant anchorState) :
     VotersInHeadWindow (e := e) parentRoot first last := by
   intro w honest k after time parent members v attestation inWindow
   obtain ⟨head, current, first, finish, epoch, headRead, parentFound, descends, slotRead,
@@ -529,7 +531,7 @@ public theorem Execution.votersInHeadWindow_of_newlyActive {anchor : Store prese
       (computeEpochAtSlot preset parent.slot).toNat + 1
   · exact mem_window_of_near_vote reached anchorSlot minLookahead maxLookahead ring headFound
       parentFound descends slotRead epochRead horizon firstOk window origin voteDescends low high
-      near anchorRecords
+      near sound
   -- The target is the current epoch, two epochs after the ancestor.
   obtain ⟨slot, slotOk, past⟩ := origin.past
   rw [slotRead, Except.ok.injEq] at slotOk
@@ -567,7 +569,7 @@ public theorem Execution.votersInHeadWindow_of_newlyActive {anchor : Store prese
     omega
   rcases reached.active_or_newlyActive_of_voteOrigin anchorSlot maxLookahead parentFound descends
       origin voteDescends (by omega) previousNat stored (Store.blockState_ok_iff.mp headFound)
-      (fun _ => headRecent) anchorRecords
+      (fun _ => headRecent) sound.records
     with active | fresh | fresh
   · -- The window holds the whole epoch before the target.
     have firstNat := (addChecked_ok_iff.mp firstOk).2
@@ -2061,9 +2063,7 @@ public theorem receiver_fullMaximum_of_head_window {anchor : Store preset fork}
       .ok window)
     (nonempty : first ≤ last)
     (read : ((e.world n).state u).computeCommitteeWeightBetweenSlots callerHead source
-      first last = .ok maximum)
-    -- From PQ the attester records of the anchor state are unique and follow activation.
-    (anchorRecords : ∀ pq : .pq ≤ fork, RecordsKept anchorState pq) :
+      first last = .ok maximum) :
     (∃ result, ((e.world k).state w).computeCommitteeWeightBetweenSlots head.root state
       first finish = .ok result) ∨
     HonestCollision (e := e) time := by
@@ -2090,7 +2090,7 @@ public theorem receiver_fullMaximum_of_head_window {anchor : Store preset fork}
     --
     -- The balance source is a checkpoint state, so its records follow activation.
     obtain ⟨record, found⟩ := Option.isSome_iff_exists.mp (recorded pq)
-    have kept := (forward w receiver k).recordsKept_of_checkpointState anchorRecords
+    have kept := (forward w receiver k).recordsKept_of_checkpointState sound.records
       (Store.checkpointState_ok_iff.mp cached) pq
     obtain ⟨validator, named, -⟩ := kept.2 record
       (Array.mem_toList_iff.mpr (Array.mem_of_find?_eq_some found))
@@ -2144,7 +2144,6 @@ public theorem receiver_fullMaximum_of_head_window_of_beforePq {anchor : Store p
   receiver_fullMaximum_of_head_window anchorStore anchored sound anchorSlot boundary positive
     ceiling registries absent caller receiver callerTime inTime finalizedRead parentOk parentSafe
     firstOk headOk cached lastOk windowOk nonempty read
-    fun pq => (Nat.not_le_of_lt beforePq pq).elim
 
 end Models.Network
 
