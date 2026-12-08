@@ -901,7 +901,8 @@ private theorem updateEffectiveBalance_write {fork : Fork} {s t : BeaconState pr
         .ok next ∧
       CapReads s t ∧ t.balances = s.balances ∧
       ∀ k, t.validators.data[k]? =
-        if k = index then some { old with effectiveBalance := next } else s.validators.data[k]? := by
+        if k = index then some { old with effectiveBalance := next }
+        else s.validators.data[k]? := by
   simp only [updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at ok
   obtain ⟨old, found, balance, read, next, updated, set⟩ := ok
   obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
