@@ -1238,15 +1238,15 @@ theorem activeKept_processBlock {block : BeaconBlock preset fork}
 /-- A step that keeps the activation and eligibility epochs of each validator it had.
 
 Validators it adds may have any epochs. -/
-private def MarksKept (state after : BeaconState preset fork) : Prop :=
+def MarksKept (state after : BeaconState preset fork) : Prop :=
   ∀ (i : Nat) (v : Validator), state.validators.data[i]? = some v →
     ∃ w, after.validators.data[i]? = some w ∧ w.activationEpoch = v.activationEpoch ∧
       w.activationEligibilityEpoch = v.activationEligibilityEpoch
 
-private theorem MarksKept.refl (state : BeaconState preset fork) : MarksKept state state :=
+theorem MarksKept.refl (state : BeaconState preset fork) : MarksKept state state :=
   fun _ v found => ⟨v, found, rfl, rfl⟩
 
-private theorem MarksKept.trans {first second third : BeaconState preset fork}
+theorem MarksKept.trans {first second third : BeaconState preset fork}
     (one : MarksKept first second) (two : MarksKept second third) : MarksKept first third := by
   intro i v found
   obtain ⟨m, middle, a, e⟩ := one i v found
@@ -1338,12 +1338,12 @@ private theorem marksKept_slashValidator {slashedIndex : ValidatorIndex}
   rw [done, run.result_writes]
   exact MarksKept.refl _
 
-private theorem marksKept_processProposerSlashing {slashing : ProposerSlashing fork}
+theorem marksKept_processProposerSlashing {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks state slashing = .ok after) :
     MarksKept state after :=
   marksKept_slashValidator (slashValidator_of_processProposerSlashing computed)
 
-private theorem marksKept_processAttesterSlashing {slashing : AttesterSlashing preset fork}
+theorem marksKept_processAttesterSlashing {slashing : AttesterSlashing preset fork}
     (computed : processAttesterSlashing config checks state slashing = .ok after) :
     MarksKept state after :=
   foldlM_slashIfSlashable_rel MarksKept MarksKept.refl .trans
@@ -1564,7 +1564,7 @@ private theorem marksKept_processParentExecutionPayload {gloas : .glamsterdam �
 
 /-- Two states of one fork with the same activity up to an epoch, and the same activation and
 eligibility epochs at each validator of the first, agree on the active indices up to it. -/
-private theorem forkActiveKept_of_marks {bound : Epoch} (active : ActiveKept bound state after)
+theorem forkActiveKept_of_marks {bound : Epoch} (active : ActiveKept bound state after)
     (marks : MarksKept state after) : ForkActiveKept bound state after := by
   intro epoch le position
   have same := active epoch le position
@@ -1606,7 +1606,7 @@ private theorem marksKept_processEth1Data {before : fork < .hegota}
   rw [← rest]
   exact MarksKept.of_data
 
-private theorem marksKept_processAttestation {attestation : Attestation preset fork}
+theorem marksKept_processAttestation {attestation : Attestation preset fork}
     {parentSlot : Slot}
     (computed : processAttestation config checks state parentSlot attestation = .ok after) :
     MarksKept state after :=
