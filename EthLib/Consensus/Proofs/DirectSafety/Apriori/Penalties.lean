@@ -340,7 +340,10 @@ private theorem segment_penalties_core {g x m n : ForkedBeaconState preset}
     ⟨total, perIncrement, passTotal, per⟩ | quiet
   swap
   · omega
-  have totalOk : getTotalActiveBalance m.state = .ok total := totalSame.symm.trans passTotal
+  -- Before PQ the base reward total is the total active balance.
+  have passActive : getTotalActiveBalance pass = .ok total :=
+    getBaseRewardTotal_of_lt_pq (Nat.lt_trans uEarly (by decide)) ▸ passTotal
+  have totalOk : getTotalActiveBalance m.state = .ok total := totalSame.symm.trans passActive
   have syncLe := syncCredits total perIncrement totalOk per
   have uIndex : ix x u = ix x m := by
     unfold ix
@@ -353,7 +356,7 @@ private theorem segment_penalties_core {g x m n : ForkedBeaconState preset}
     refine le_of_eq_of_le (Finset.sum_congr rfl fun j _ => ?_) bound
     simp only [eligibleWeight, getPreviousEpoch, getCurrentEpoch, registry.1, registry.2]
   have envelope := epoch_penalty_envelope (x := x) (high := high) (t := ix x m) altair
-    passIndexable rewardedOk passTotal (penaltyCohort x)
+    passIndexable rewardedOk passActive passTotal (penaltyCohort x)
     (fun j member => Nat.lt_of_lt_of_le (penaltyCohort_inside member) sizes)
     (fun j member score found => by
       have bound := referenceScores_le (toM.append inner) altairX uEarly

@@ -1325,3 +1325,13 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
   `Run.pendingConsolidation_invariant` reads `delays` from PQ.
   `ProposerSlashing` is indexed by the fork.
 - **Callers:** applied in this row: `SlotReplay:256` and `:715` pass `absurd` before Glamsterdam, and `Assembly:2270` reads the new `ProposerSlashingReplay`.
+
+## The penalty envelope reads the base reward total
+
+- **Declaration:** `epoch_penalty_envelope` in `Proofs/DirectSafety/Apriori/Contracts/Producers`.
+- **Before:** it read the total active balance, `active : getTotalActiveBalance state = .ok total`.
+- **After:** it keeps `active` and also takes `{baseTotal : Gwei} (based : getBaseRewardTotal config state = .ok baseTotal)`. The conclusion is unchanged.
+- **Reason:** `passPenalties_le` in `Issuance` reads the base reward total, which from PQ adds the reserve.
+  That total is at least the active total (`le_getBaseRewardTotal`), so the penalties it bounds fit the envelope at the active total.
+  Before PQ the two totals are equal (`getBaseRewardTotal_of_lt_pq`).
+- **Callers:** applied in this row: `Penalties:358` passes the pass's base reward total and the active total it reads from it before PQ.
