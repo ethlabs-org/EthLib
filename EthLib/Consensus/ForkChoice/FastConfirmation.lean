@@ -101,6 +101,36 @@ def validatorAt (state : BeaconState preset fork) (index : ValidatorIndex) :
     Except ForkChoiceError Validator :=
   (getValidator state index).mapError .accessor
 
+/-- Whether a committee member counts in the active stake of a source of balances at an epoch.
+
+Before PQ it is read from the registry, and counts when it is active.
+
+From PQ a member with no attester record does not count, and is not read, as PQ
+`is_attesting_validator` at spec 03c95d358 returns first; one with a record is read, and counts when
+it attests. -/
+def attestsIn (balanceSource : BeaconState preset fork) (index : ValidatorIndex) (epoch : Epoch) :
+    Except ForkChoiceError Bool :=
+  if pq : .pq ≤ fork then
+    match getAttesterRecord? balanceSource pq index with
+    | none => return false
+    | some _ => do
+      let _ ← validatorAt balanceSource index
+      return isAttestingValidator balanceSource pq index epoch
+  else do return isActiveValidatorAtFork fork (← validatorAt balanceSource index) epoch
+
+/-- The weight of a set of committee members in a source of balances.
+
+A member counts when it is active in the current epoch of the source; from PQ when it attests there,
+as PQ `compute_committee_weight_between_slots` at spec 03c95d358 says, and a member without a
+record is not read.
+
+The total is at least `EFFECTIVE_BALANCE_INCREMENT`. -/
+def committeeWeightOf (balanceSource : BeaconState preset fork)
+    (participants : Std.TreeSet ValidatorIndex) : Except ForkChoiceError Gwei := do
+  let epoch := getCurrentEpoch balanceSource
+  let active ← participants.toList.filterM fun index => attestsIn balanceSource index epoch
+  (getTotalBalance balanceSource active).mapError .accessor
+
 namespace Store
 
 variable (config : Config) (store : Store preset fork)
@@ -181,15 +211,7 @@ def computeCommitteeWeightAndMembers (head : Root) (balanceSource : BeaconState 
     return (← (getTotalActiveBalance balanceSource).mapError .accessor, none)
   -- Else each member of the committees counts once.
   let participants ← store.getCommitteesBetweenSlots head startSlot endSlot
-  -- It counts when it is active in the current epoch of the source of balances.
-  let epoch := getCurrentEpoch balanceSource
-  --
-  -- From PQ it counts when it attests there, as PQ `compute_committee_weight_between_slots` at
-  -- spec 488ade24c says.
-  let active ← participants.toList.filterM fun index =>
-    return isAttestingAtFork balanceSource index (← validatorAt balanceSource index) epoch
-  -- The total of their effective balances there, at least `EFFECTIVE_BALANCE_INCREMENT`.
-  return (← (getTotalBalance balanceSource active).mapError .accessor, some participants)
+  return (← committeeWeightOf balanceSource participants, some participants)
 
 /-- The weight of the committees of the slots from a start to an end, both included. -/
 def computeCommitteeWeightBetweenSlots (head : Root) (balanceSource : BeaconState preset fork)
@@ -247,10 +269,9 @@ def getEquivocationScoreOf (balanceSource : BeaconState preset fork)
   -- The equivocators of the set that are active in the current epoch of the source of balances.
   let epoch := getCurrentEpoch balanceSource
   let equivocators := participants.toList.filter (· ∈ store.equivocatingIndices)
-  -- From PQ an equivocator must attest there, as PQ `get_equivocation_score` at spec 488ade24c
-  -- says.
-  let active ← equivocators.filterM fun index => do
-    return isAttestingAtFork balanceSource index (← validatorAt balanceSource index) epoch
+  -- From PQ an equivocator must attest there, as PQ `get_equivocation_score` at spec 03c95d358
+  -- says, and one without a record is not read.
+  let active ← equivocators.filterM fun index => attestsIn balanceSource index epoch
   -- The sum of their effective balances there.
   sumGwei active fun index => return (← validatorAt balanceSource index).effectiveBalance
 
