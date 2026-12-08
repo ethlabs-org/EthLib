@@ -276,6 +276,8 @@ public import EthLib.Consensus.Proofs.Transition.DepositCarry
 public import EthLib.Consensus.Proofs.Transition.EffectiveFall
 public import EthLib.Consensus.Proofs.Transition.EffectiveRise
 public import EthLib.Consensus.Proofs.Transition.EligibilityAssigned
+public import EthLib.Consensus.Proofs.Transition.EligibilityPrePq
+public import EthLib.Consensus.Proofs.Transition.EligibilityAppended
 public import EthLib.Consensus.Proofs.Transition.EpochJustification
 public import EthLib.Consensus.Proofs.Transition.EpochParticipation
 public import EthLib.Consensus.Proofs.Transition.EpochPending
