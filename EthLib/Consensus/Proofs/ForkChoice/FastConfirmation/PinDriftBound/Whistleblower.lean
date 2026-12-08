@@ -1193,7 +1193,7 @@ private theorem newlySlashed_inactive_charged
       have openS : (getCurrentEpoch split).toNat < u.withdrawableEpoch.toNat := by
         by_cases exited : u.exitEpoch ≤ getCurrentEpoch split
         · exact UInt64.lt_iff_toNat_lt.mp (tailC.newly_slashed_initial_exited_unwithdrawable
-            h.caps i u wc foundS foundC cleanU markedC exited)
+            h.caps (fun _ => Internal.Setting.delay h) i u wc foundS foundC cleanU markedC exited)
         · have later := UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp exited)
           rcases delayS with ⟨same, -⟩ | same
           · exact absurd same unset
