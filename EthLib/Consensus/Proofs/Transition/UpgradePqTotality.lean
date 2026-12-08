@@ -15,31 +15,32 @@ namespace EthLib.Consensus
 open Base Uint64
 
 /-- One validator's upgrade fails only on an unslashed forced exit whose late epoch overflows. -/
-theorem upgradePqValidator_exists_ok_iff {epoch delay : Epoch} {signer registered : Bool}
+theorem upgradePqValidator_exists_ok_iff {epoch finalized delay : Epoch} {registered : Bool}
     {v : Validator} :
-    (∃ w, upgradePqValidator epoch delay signer registered v = .ok w) ↔
-      (signer = false → registered = false →
+    (∃ w, upgradePqValidator epoch finalized delay registered v = .ok w) ↔
+      (registered = false →
         (isActiveValidator v epoch && v.exitEpoch == FAR_FUTURE_EPOCH &&
           hasExecutionWithdrawalCredential v) = false →
         v.slashed = false → epoch.toNat + delay.toNat < 2 ^ 64) := by
-  -- Each role is a case: signer, registered, kept active, then slashed or unslashed exit.
+  -- Each role is a case: registered with or without a finalized eligibility, kept, or exited.
   --
   -- Only the last case reaches the checked sum, so only it depends on the bound.
-  cases signer <;> cases registered <;>
+  cases registered <;>
     cases keeps : (isActiveValidator v epoch && v.exitEpoch == FAR_FUTURE_EPOCH &&
       hasExecutionWithdrawalCredential v) <;>
     cases h : v.slashed <;> by_cases fit : epoch.toNat + delay.toNat < 2 ^ 64 <;>
-    simp [upgradePqValidator, keeps, h, fit, liftAccessor, liftArith, addChecked,
+    by_cases finalizedLe : v.activationEligibilityEpoch ≤ finalized <;>
+    simp [upgradePqValidator, keeps, h, fit, finalizedLe, liftAccessor, liftArith, addChecked,
       Except.mapError, bind, Except.bind, pure, Except.pure]
 
 /-- The registry upgrade succeeds exactly when each unslashed forced exit can add the delay. -/
-theorem computeValidators_exists_ok_iff {cap : UInt64} {delay : Epoch}
+theorem computeValidators_exists_ok_iff {delay : Epoch}
     {pre : BeaconState preset .hegota} :
-    (∃ out, computeValidators cap delay pre = .ok out) ↔
+    (∃ out, computeValidators delay pre = .ok out) ↔
       ∀ (i : Nat) (hi : i < pre.validators.data.size),
         let keys := pqRegisteredIndices pre
         let v := pre.validators.data[i]
-        (pqSignerIndices cap pre keys).contains i = false → keys.contains i = false →
+        keys.contains i = false →
           (isActiveValidator v (getCurrentEpoch pre) && v.exitEpoch == FAR_FUTURE_EPOCH &&
             hasExecutionWithdrawalCredential v) = false →
           v.slashed = false → (getCurrentEpoch pre).toNat + delay.toNat < 2 ^ 64 := by
@@ -57,10 +58,10 @@ theorem computeValidators_exists_ok_iff {cap : UInt64} {delay : Epoch}
     exact upgradePqValidator_exists_ok_iff.mpr (fits i hi)
 
 /-- The registry upgrade succeeds when the current epoch plus the delay fits in 64 bits. -/
-theorem computeValidators_exists_ok_of_lt {cap : UInt64} {delay : Epoch}
+theorem computeValidators_exists_ok_of_lt {delay : Epoch}
     {pre : BeaconState preset .hegota}
     (fit : (getCurrentEpoch pre).toNat + delay.toNat < 2 ^ 64) :
-    ∃ out, computeValidators cap delay pre = .ok out :=
-  computeValidators_exists_ok_iff.mpr fun _ _ _ _ _ _ => fit
+    ∃ out, computeValidators delay pre = .ok out :=
+  computeValidators_exists_ok_iff.mpr fun _ _ _ _ _ => fit
 
 end EthLib.Consensus
