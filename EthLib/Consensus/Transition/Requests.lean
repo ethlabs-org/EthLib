@@ -221,6 +221,10 @@ def passPendingConsolidations (nextEpoch : Epoch) (state : BeaconState preset fo
     let moved := min balance source.effectiveBalance
     let state ← liftAccessor (decreaseBalance state consolidation.sourceIndex moved)
     let state ← liftAccessor (increaseBalance state consolidation.targetIndex moved)
+    -- From PQ a target without a seat also gains effective balance, as spec 42111688b says.
+    let state ← if pq : .pq ≤ fork then
+        liftAccessor (increaseFrozenEffectiveBalance state pq consolidation.targetIndex moved)
+      else pure state
     let (state, read) ← passPendingConsolidations nextEpoch state rest
     return (state, read + 1)
 
