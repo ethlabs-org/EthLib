@@ -85,13 +85,11 @@ theorem activeTotal_le_of_dominated {epoch : Epoch} {input s : BeaconState prese
     (dominated : ActiveDominated epoch input s) (active : getTotalActiveBalance s = .ok total) :
     total.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum input) := by
   refine activeTotal_le_input active fun i hi => ?_
-  simp only [getActiveValidatorIndices, List.mem_filterMap, Option.ite_none_right_eq_some,
-    Option.some.injEq, List.mem_zipIdx_iff_getElem?, Prod.exists] at hi
-  obtain ⟨v, position, found, isActive, rfl⟩ := hi
-  have found : s.validators.data[position]? = some v := by simpa using found
-  have inside : position < s.validators.data.size := (Array.getElem?_eq_some_iff.mp found).1
-  rw [toNat_toUInt64_of_lt within inside]
-  obtain ⟨w, foundInput, _, le⟩ := dominated position v found (same ▸ isActive)
+  -- An index of the active set is active, at every fork.
+  obtain ⟨v, found, attesting⟩ := (mem_getActiveValidatorIndices within).mp hi
+  have isActive : isActiveValidatorAtFork fork v epoch = true :=
+    same ▸ isActiveValidator_of_isAttestingAtFork found attesting
+  obtain ⟨w, foundInput, _, le⟩ := dominated i.toNat v found isActive
   simp only [balanceAt, found, foundInput, Option.map_some, Option.getD_some]
   exact le
 
@@ -114,7 +112,8 @@ theorem applyPendingDepositPq_activeDominated {config : Config} {checks : Signat
   intro i v found active
   have same := (applyPendingDepositPq_forkActiveAt ok).2 i
   have activeAfter : isActiveAtFork t (getCurrentEpoch s) i = true := by
-    simp [isActiveAtFork, found, active]
+    simp only [isActiveAtFork, found, Option.map_some, Option.getD_some]
+    exact active
   rw [same] at activeAfter
   obtain ⟨w, foundBefore, activeBefore⟩ : ∃ w, s.validators.data[i]? = some w ∧
       isActiveValidatorAtFork fork w (getCurrentEpoch s) = true := by
