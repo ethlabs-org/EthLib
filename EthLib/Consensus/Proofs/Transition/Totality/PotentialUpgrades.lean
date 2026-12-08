@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.Shape
 import EthLib.Consensus.Proofs.Containers.State
 import EthLib.Consensus.Proofs.Transition.ForkBoundary
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
+import EthLib.Consensus.Proofs.Transition.UpgradePq
 
 /-!
 # Proofs: an upgrade raises the supply potential only by the excess of slashed balances
@@ -91,6 +92,107 @@ private theorem supplyPotential_le_of_kept {fork post : Fork} {state : BeaconSta
   unfold supplyPotential
   rw [validators, balances, slashedBalanceSum_eq_of_slashings slashings]
   omega
+
+/-- At the upgrade to PQ, a validator keeps its slashed flag and effective balance.
+
+Its exit and withdrawable epochs can only fall, and a new exit is at most the epoch. -/
+private theorem upgradePqValidator_bounds {v w : Validator} {epoch delay : Epoch}
+    {signer registered : Bool}
+    (ok : upgradePqValidator epoch delay signer registered v = .ok w) :
+    w.slashed = v.slashed ∧ w.effectiveBalance = v.effectiveBalance ∧
+      w.withdrawableEpoch.toNat ≤ v.withdrawableEpoch.toNat ∧
+      w.exitEpoch.toNat ≤ v.exitEpoch.toNat ∧
+      (w.exitEpoch = v.exitEpoch ∨ w.exitEpoch.toNat ≤ epoch.toNat) := by
+  rw [upgradePqValidator_eq ok]
+  have low (a b : Epoch) : (min a b).toNat ≤ a.toNat ∧ (min a b).toNat ≤ b.toNat := by
+    simp only [UInt64.min_def]; split <;> simp_all [UInt64.le_iff_toNat_le]; omega
+  split
+  · exact ⟨rfl, rfl, Nat.le_refl _, Nat.le_refl _, .inl rfl⟩
+  split
+  · exact ⟨rfl, rfl, Nat.le_refl _, Nat.le_refl _, .inl rfl⟩
+  split
+  · exact ⟨rfl, rfl, Nat.le_refl _, Nat.le_refl _, .inl rfl⟩
+  refine ⟨rfl, rfl, ?_, (low _ _).1, .inr (low _ _).2⟩
+  dsimp only
+  split
+  · exact Nat.le_refl _
+  · exact (low _ _).2
+
+/-- At the upgrade to PQ, each validator after it is a validator before it at the same index,
+with the bounds of `upgradePqValidator_bounds`. -/
+private theorem upgradeToPq_validator {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i : Nat}
+    {w : Validator} (found : post.validators.data[i]? = some w) :
+    ∃ v, pre.validators.data[i]? = some v ∧ w.slashed = v.slashed ∧
+      w.effectiveBalance = v.effectiveBalance ∧
+      w.withdrawableEpoch.toNat ≤ v.withdrawableEpoch.toNat ∧
+      w.exitEpoch.toNat ≤ v.exitEpoch.toNat ∧
+      (w.exitEpoch = v.exitEpoch ∨ w.exitEpoch.toNat ≤ (getCurrentEpoch pre).toNat) := by
+  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators ok)
+  obtain ⟨ho, rfl⟩ := Array.getElem?_eq_some_iff.mp found
+  have hi : i < pre.validators.data.size := size ▸ ho
+  exact ⟨_, Array.getElem?_eq_getElem hi, upgradePqValidator_bounds (each i hi ho)⟩
+/-- A share does not grow when the slashed flag and the effective balance stay.
+
+The exit and withdrawable epochs must not rise. -/
+private theorem potentialShare_le_of_lower {v w : Validator} (slashed : w.slashed = v.slashed)
+    (effective : w.effectiveBalance = v.effectiveBalance)
+    (withdrawable : w.withdrawableEpoch.toNat ≤ v.withdrawableEpoch.toNat)
+    (exit : w.exitEpoch.toNat ≤ v.exitEpoch.toNat) (balance epoch : Nat) :
+    potentialShare w balance epoch ≤ potentialShare v balance epoch := by
+  -- An exit below a set exit is set, since the far future epoch is the largest.
+  have set : v.exitEpoch ≠ FAR_FUTURE_EPOCH → w.exitEpoch ≠ FAR_FUTURE_EPOCH := by
+    intro unset same
+    apply unset
+    have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+    have top := v.exitEpoch.toNat_lt
+    rw [same] at exit
+    exact UInt64.toNat_inj.mp (by omega)
+  unfold potentialShare
+  rw [slashed, effective]
+  by_cases zero : v.slashed = true
+  · simp [zero]
+  simp only [zero, Bool.false_eq_true, ↓reduceIte]
+  by_cases old : v.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ v.withdrawableEpoch.toNat ≤ epoch
+  · rw [ite_eq_left_of_eq_true _ _ (eq_true ⟨set old.1, Nat.le_trans withdrawable old.2⟩),
+      ite_eq_left_of_eq_true _ _ (eq_true old)]
+  · rw [ite_eq_right_of_eq_false _ _ (eq_false old)]
+    split
+    · exact Nat.le_max_left _ _
+    · exact Nat.le_refl _
+
+/-- The upgrade to PQ does not raise the supply potential at any epoch.
+
+It carries the balances, the pending deposits and the slashings, and no share grows. -/
+private theorem upgradeToPq_supplyPotential_le {config : Config}
+    {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
+    (ok : upgradeToPq config pre = .ok post) (epoch : Nat) :
+    supplyPotential post epoch ≤ supplyPotential pre epoch := by
+  have size := (computeValidators_spec (upgradeToPq_validators ok)).1
+  have balances := upgradeToPq_balances ok
+  obtain ⟨pending, slashings⟩ : (post.pendingDeposits (by decide)).data =
+      (pre.pendingDeposits (by decide)).data ∧ post.slashings = pre.slashings := by
+    unfold upgradeToPq at ok
+    rw [bind_ok_iff] at ok
+    obtain ⟨validators, -, ok⟩ := ok
+    dsimp only at ok
+    split at ok
+    · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure,
+        Except.ok.injEq] at ok
+      obtain ⟨_, -, _, -, rfl⟩ := ok
+      exact ⟨rfl, rfl⟩
+    · simp [liftSsz, Except.mapError, bind, Except.bind] at ok
+  unfold supplyPotential
+  rw [slashedBalanceSum_eq_of_slashings slashings, pendingDepositSum_of_electra (fork := Fork.pq)
+    (by decide), pendingDepositSum_of_electra (fork := Fork.hegota) (by decide), pending, balances,
+    size]
+  refine Nat.add_le_add_left (sum_map_le_sum_map fun j _ => ?_) _
+  cases found : post.validators.data[j]? with
+  | none => exact Nat.zero_le _
+  | some w =>
+    obtain ⟨v, old, slashed, effective, withdrawable, exit, -⟩ := upgradeToPq_validator ok found
+    rw [old]
+    exact potentialShare_le_of_lower slashed effective withdrawable exit _ _
 
 /-- A state with the same registry and balances queues the same slashed balances. -/
 private theorem slashedExcess_eq_of_kept {fork post : Fork} {state : BeaconState preset fork}
@@ -458,6 +560,11 @@ theorem upgradeNext_supplyPotential_le {pre : ForkedBeaconState preset}
     obtain ⟨validators, balances, -⟩ := upgradeHezeFields_lists (config := config) state
     exact (supplyPotential_le_of_kept validators balances rfl (Nat.le_of_eq rfl) epoch).trans
       (Nat.le_add_right _ _)
+  -- The upgrade to PQ lowers exits and withdrawals, so no share grows.
+  case hegota =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    exact (upgradeToPq_supplyPotential_le upgraded epoch).trans (Nat.le_add_right _ _)
   all_goals simp only [upgradeNext] at computed; cases computed
 
 /-- An upgrade before Deneb keeps the balances that the upgrade to Electra would queue. -/
