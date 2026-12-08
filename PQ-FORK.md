@@ -649,6 +649,7 @@ It must compose across requests; before PQ only the ordinary cases apply.
 `BlockCredits.block_balances` passes `Lives` and `RegistryLifecycle` to `BranchLedger`; `DirectSafety/Includable` uses `Ages` to reason about slashability of assigned active validators.
 Neither caller supplies a global invariant about assigned reserve exits.
 On unit 2, Pari's `dff011f0a` keeps `fork < .pq` on this theorem as a temporary cut, so `BlockLedger` builds; its docstring must say the cut is temporary.
+b306's `livesBut_processParentExecutionPayload` replaces the cut: it holds at every fork from Gloas with the reserve-exit shape as its exception, taking `2 ≤ SLOTS_PER_EPOCH`, from which `getCurrentEpoch_succ_lt_farFuture` gives the room for `epoch + 1` ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7513176802)).
 The replacement above stays required and open, owned by Pari's b306.
 
 `BlockCredits.block_balances` concludes `Lives s t ∧ RegistryLifecycle s t`, so the same reserve exit falsifies it at PQ.
@@ -675,6 +676,7 @@ The required end state is an all-fork `block_balances` with these parts:
 
 The reserve-exit exception is one endpoint shape, `ReserveExitWrote epoch old new` in `PqReserveExit`: old and new activation `FAR`, and new exit and withdrawable both `epoch + 1` in natural numbers.
 It records the shape a successful reserve exit leaves; it does not prove that a request took place.
+Activation `FAR` follows from the exit's guard: outside the replaced arm, `is_reserve_validator` requires `epoch < exit`, and then holding no seat means activation `FAR` (`initiate_reserve_exit` at `4eacf6f86`). The write sets exit and withdrawable to the same `epoch + 1`.
 The per-index clauses of `Lives` and `RegistryLifecycle` both read `old clause ∨ (.pq ≤ fork ∧ ∃ e, start ≤ e ≤ end ∧ ReserveExitWrote e old new)`.
 Composition does not follow from the two contracts alone.
 For example, at epoch 5, with activation `FAR` throughout, 10/10 becomes 6/6, and a later pair 6/6 → 6/7 with the validator slashed satisfies both `Later` and `ValidatorLifecycle`; the composite is neither ordinary nor the shape.
