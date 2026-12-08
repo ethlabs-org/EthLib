@@ -56,7 +56,9 @@ A slashed validator is left out, and the indices increase. -/
 def unslashedActiveBalances (state : BeaconState preset fork) : List (ValidatorIndex × Gwei) :=
   -- Each validator active in the current epoch and not slashed, with its effective balance.
   state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
-    if isActiveValidatorAtFork fork validator (getCurrentEpoch state) && !validator.slashed then
+    -- From PQ the active validators are the attesting set, as `get_active_validator_indices` says.
+    if isAttestingAtFork state index.toUInt64 validator (getCurrentEpoch state) &&
+        !validator.slashed then
       some (index.toUInt64, validator.effectiveBalance)
     else none
 

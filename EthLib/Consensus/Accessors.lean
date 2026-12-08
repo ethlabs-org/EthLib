@@ -175,6 +175,14 @@ def isRegisteredValidator (state : BeaconState preset fork) (pq : .pq ≤ fork)
   (state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.any
     (·.validatorIndex == index)
 
+/-- Whether a validator counts in the active stake of a state at an epoch.
+
+Before PQ it is active; from PQ it is in the attesting set, as `is_attesting_validator` says. -/
+def isAttestingAtFork (state : BeaconState preset fork) (index : ValidatorIndex)
+    (validator : Validator) (epoch : Epoch) : Bool :=
+  if pq : .pq ≤ fork then isAttestingValidator state pq index epoch
+  else isActiveValidator validator epoch
+
 /-- The indices of the validators active in an epoch, in increasing order.
 
 From PQ they are the attesting set: the validators of the attester records that attest at the

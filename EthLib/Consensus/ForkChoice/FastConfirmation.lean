@@ -183,8 +183,11 @@ def computeCommitteeWeightAndMembers (head : Root) (balanceSource : BeaconState 
   let participants ← store.getCommitteesBetweenSlots head startSlot endSlot
   -- It counts when it is active in the current epoch of the source of balances.
   let epoch := getCurrentEpoch balanceSource
+  --
+  -- From PQ it counts when it attests there, as PQ `compute_committee_weight_between_slots` at
+  -- spec 488ade24c says.
   let active ← participants.toList.filterM fun index =>
-    return isActiveValidatorAtFork fork (← validatorAt balanceSource index) epoch
+    return isAttestingAtFork balanceSource index (← validatorAt balanceSource index) epoch
   -- The total of their effective balances there, at least `EFFECTIVE_BALANCE_INCREMENT`.
   return (← (getTotalBalance balanceSource active).mapError .accessor, some participants)
 
@@ -224,7 +227,8 @@ def getNodeSupportBetweenSlots (head : Root) (balanceSource : BeaconState preset
   let epoch := getCurrentEpoch balanceSource
   let counted ← participants.toList.filterM fun index => do
     let validator ← validatorAt balanceSource index
-    return !validator.slashed && isActiveValidatorAtFork fork validator epoch
+    -- From PQ it must attest there, as PQ `get_node_support_between_slots` at spec 488ade24c says.
+    return !validator.slashed && isAttestingAtFork balanceSource index validator epoch
   -- The sum of their effective balances, over those whose latest vote supports a listed node.
   sumGwei counted fun index => do
     match store.latestMessages[index]? with
@@ -243,8 +247,10 @@ def getEquivocationScoreOf (balanceSource : BeaconState preset fork)
   -- The equivocators of the set that are active in the current epoch of the source of balances.
   let epoch := getCurrentEpoch balanceSource
   let equivocators := participants.toList.filter (· ∈ store.equivocatingIndices)
+  -- From PQ an equivocator must attest there, as PQ `get_equivocation_score` at spec 488ade24c
+  -- says.
   let active ← equivocators.filterM fun index => do
-    return isActiveValidatorAtFork fork (← validatorAt balanceSource index) epoch
+    return isAttestingAtFork balanceSource index (← validatorAt balanceSource index) epoch
   -- The sum of their effective balances there.
   sumGwei active fun index => return (← validatorAt balanceSource index).effectiveBalance
 
