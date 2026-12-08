@@ -83,8 +83,7 @@ private theorem epochReplay_events_core {f : Fork} (altair : .altair ≤ f)
       replayRewards (config := config) (pass, []) = .ok rewarded ∧
       -- Its events are those of the rewards pass, replayed from the state after the score update.
       post.2 = rewarded.2 ++ later ∧
-      -- They are followed by slashing, deposit and consolidation events, and from PQ reserve
-      -- events.
+      -- They are followed by slashing, deposit, consolidation and, from PQ, reserve events.
       (∀ e ∈ later, e.source = .slashings ∨ e.source = .deposits ∨ e.source = .consolidations ∨
         (.pq ≤ f ∧ e.source = .reserve)) ∧
       -- The rewards pass records reward, penalty and inactivity events only.
