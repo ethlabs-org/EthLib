@@ -203,9 +203,7 @@ private theorem activation_ne_far_of_slashable {v : Validator} {e : Epoch}
   simp only [isSlashableValidator, Bool.and_eq_true, decide_eq_true_eq] at slashable
   exact activation_ne_far slashable.1.2 slashable.2
 
-/-- A validator that may request an exit has an activation epoch.
-
-It is active, or from PQ it was replaced, so its activation is before its eligibility. -/
+/-- A validator that may request an exit is active, so it has an activation epoch. -/
 private theorem activation_ne_far_of_canRequest {v : Validator}
     (allowed : canRequest config state v = .ok true) : v.activationEpoch ≠ FAR_FUTURE_EPOCH := by
   unfold canRequest at allowed
@@ -213,32 +211,9 @@ private theorem activation_ne_far_of_canRequest {v : Validator}
   split at allowed
   · cases allowed
   · rename_i guard
-    have canExit : (isActiveValidatorAtFork fork v (getCurrentEpoch state) ||
-        (decide (Fork.pq ≤ fork) && PqDeposits.replaced v)) = true := by
-      revert guard
-      cases (isActiveValidatorAtFork fork v (getCurrentEpoch state) ||
-        (decide (Fork.pq ≤ fork) && PqDeposits.replaced v)) <;> simp
-    rcases Bool.or_eq_true_iff.mp canExit with active | replaced
-    · exact activation_ne_far_of_active (isActiveValidator_of_atFork active)
-    · have earlier := (Bool.and_eq_true_iff.mp replaced).2
-      simp only [PqDeposits.replaced, decide_eq_true_eq] at earlier
-      exact ne_far_of_lt earlier
-
-/-- The guard of a reserve exit puts the exit after the epoch, at the withdrawable epoch. -/
-private theorem reserve_pending {forkEpoch e : Epoch} {v : Validator}
-    (guard : (PqDeposits.reserve forkEpoch v e && !PqDeposits.hasSeatValidator v e &&
-      !PqDeposits.replaced v) = true) :
-    e < v.exitEpoch ∧ v.exitEpoch = v.withdrawableEpoch := by
-  simp only [Bool.and_eq_true, Bool.not_eq_true'] at guard
-  obtain ⟨⟨reserve, -⟩, notReplaced⟩ := guard
-  simp only [PqDeposits.reserve, isReserveValidator] at reserve
-  simp only [PqDeposits.replaced, decide_eq_false_iff_not] at notReplaced
-  simp only [notReplaced, ↓reduceIte] at reserve
-  split at reserve
-  · cases reserve
-  split at reserve
-  · cases reserve
-  simpa using reserve
+    have active : isActiveValidator v (getCurrentEpoch state) = true := by
+      cases h : isActiveValidator v (getCurrentEpoch state) <;> simp_all
+    exact activation_ne_far_of_active active
 
 /-! ## The operations of a block -/
 
@@ -369,51 +344,12 @@ private theorem switchToCompoundingValidator {electra : .pectra ≤ fork} {index
   exact (setValidator run.validatorOk run.switchedOk rfl rfl
     fun _ => .inl ⟨rfl, rfl, rfl, rfl⟩).trans (queueExcessActiveBalance run.queuedOk)
 
-/-- From PQ, a reserve exit writes the next epoch into both fields of a reserve validator.
-
-Its guard admits only a validator with no activation epoch, whose exit is after the epoch and
-equals its withdrawable epoch.
-
-When the next epoch is the far future epoch, those were it already, so the record is kept. -/
-private theorem initiateReserveExit {forkEpoch : Epoch} {index : ValidatorIndex} {exited : Bool}
-    (pq : .pq ≤ fork)
-    (ok : PqDeposits.initiateReserveExit forkEpoch state index = .ok (after, exited)) :
-    Kept state after := by
-  unfold PqDeposits.initiateReserveExit at ok
-  obtain ⟨v, found, ok⟩ := bind_ok_iff.mp ok
-  dsimp only at ok
-  split at ok
-  · rename_i guard
-    simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
-      Prod.mk.injEq] at ok
-    obtain ⟨next, nextOk, _, set, rfl, -⟩ := ok
-    have far := PqDeposits.activationEpoch_of_reserveExit guard
-    have pending := reserve_pending guard
-    have sum := (Uint64.addChecked_ok_iff.mp nextOk).2
-    rw [UInt64.toNat_one] at sum
-    have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-    refine setValidator found set rfl rfl fun _ => ?_
-    by_cases top : next = FAR_FUTURE_EPOCH
-    -- The next epoch is the last one, so the exit and the withdrawable epoch were it already.
-    · have exitFar : v.exitEpoch = FAR_FUTURE_EPOCH := by
-        have lt := UInt64.lt_iff_toNat_lt.mp pending.1
-        have bound := v.exitEpoch.toNat_lt
-        rw [top] at sum
-        apply UInt64.toNat_inj.mp
-        omega
-      exact .inl ⟨rfl, by rw [top, exitFar], by rw [top, ← pending.2, exitFar], rfl⟩
-    · exact .inr ⟨pq, far, far, sum, sum⟩
-  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
-    obtain ⟨rfl, -⟩ := ok
-    exact refl _
-
 private theorem processWithdrawalRequest {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : Consensus.processWithdrawalRequest config state electra request = .ok after) :
     Kept state after := by
-  rcases withdrawalRequest_cases ok with rfl | ⟨pq, _, -, reserve⟩ |
-    ⟨_, _, accepted, exited⟩ | ⟨_, _, _, requested, withdrawn⟩
+  rcases withdrawalRequest_cases ok with rfl | ⟨_, _, accepted, exited⟩ |
+    ⟨_, _, _, requested, withdrawn⟩
   · exact refl _
-  · exact initiateReserveExit pq reserve
   · exact initiateValidatorExit (getValidator_eq_ok_iff.mpr accepted.found)
       (activation_ne_far_of_canRequest accepted.allowed) exited
   · have inside := requested.lt_size
@@ -430,12 +366,8 @@ private theorem processVoluntaryExitRequest {pq : .pq ≤ fork} {request : Volun
   all_goals try first
     | (cases ok; done)
     | (cases ok; exact refl _)
-  -- A reserve exit.
-  · rename_i _ _ _ _ _ _ _ _ ran exited
-    cases ok
-    exact initiateReserveExit pq (liftAccessor_ok.mp ran)
   -- An ordinary exit of a validator that may request it.
-  · rename_i _ _ _ _ v read _ _ _ _ _ _ canOk allowed _ _ _ _
+  · rename_i _ _ _ _ v read _ _ canOk allowed _ _ _ _
     subst allowed
     exact initiateValidatorExit (liftAccessor_ok.mp read) (activation_ne_far_of_canRequest canOk)
       (liftAccessor_ok.mp ok)
@@ -461,7 +393,7 @@ private theorem processConsolidationRequest {electra : .pectra ≤ fork}
   · exact refl _
   · exact switchToCompoundingValidator switched
   · exact queueConsolidation accepted.sourceAt
-      (activation_ne_far_of_active accepted.sourceActive) queued
+      (activation_ne_far_of_active accepted.sourceActiveAtFork) queued
 
 private theorem processDepositRequest {electra : .pectra ≤ fork} {request : DepositRequest}
     (ok : Consensus.processDepositRequest state electra request = .ok after) :
