@@ -1425,3 +1425,12 @@ Mainnet's delay is 256 epochs, so no real configuration loses coverage; the coun
 It already reads the pre-PQ effective-balance cap, and from PQ the frozen raise breaks the effective-balance chain under it ("The pending consolidations raise only reserve effective balances").
 Its one caller, Ledger:120, supplies the bound from its existing `fork < .glamsterdam`, so no reader above Ledger gains a premise.
 In Ownership, `exitsFall_initiateReserveExit` is removed with the reserve exit; `Run.exitsFall` (assigned exits never rise) is proved at every fork, the PQ crossing included ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7529828945); GPT review aea8).
+
+### Fork-choice head totality takes a sound anchor
+
+`HistoricalTransport`, `HeadTotality` and `DebugReachable` take `sound : Invariant` of their anchor in place of the narrower `anchorRecords` premise, because the slot step needs `RegistryIndexable`, which `RecordsHeld` includes.
+The public headers that change are HistoricalTransport:514, HeadTotality:843 and :910, `getWeight_exists_of_gloas`, `getHead_exists_of_gloas`, `forkChoiceResponse_exists_ok_of_gloas` and `votersInHeadWindow_of_newlyActive`.
+On runs from genesis, callers supply `sound` from `Run.invariant`, so no headline gains a premise there.
+`DebugReachable` starts from an arbitrary anchor, so `sound` is a real premise for it even before PQ.
+`receiver_fullMaximum_of_head_window` and `registered_of_shared_checkpoint` no longer take `recent`; their pre-PQ wrappers keep the `beforePq` binder for named callers.
+`NewlyActiveVotersInHeadWindow` gains a PQ case: a voter whose attester record first attests at the target. That is a run assumption at PQ that genesis does not imply, since `moveToAttestingSet` can start a record without changing a finite activation ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7517863053); GPT review 8a4e, [#13](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7531530364)).
