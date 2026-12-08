@@ -652,10 +652,22 @@ On unit 2, Pari's `dff011f0a` keeps `fork < .pq` on this theorem as a temporary 
 The replacement above stays required and open, owned by Pari's b306.
 
 `BlockCredits.block_balances` concludes `Lives s t ∧ RegistryLifecycle s t`, so the same reserve exit falsifies it at PQ.
-`processBlock` runs the parent payload, and only a slashing in the same block can raise that validator's withdrawable epoch again, so a successful block without one keeps it at the shortened epoch; a whole-block kernel control is still to be built.
+A successful block keeps the lifecycle from the parent result through the remaining operations (`EffectiveFall.lean:1121–1129`), so the assigned exit stays 6 and the lifecycle conjunct fails.
+The exited index has activation `FAR`, so it cannot be slashed in that block, and its shortened withdrawable epoch also breaks `Later.withdrawable`.
+The parent control does not supply a successful header, bid and rest of block: a whole-block `processBlock = .ok` witness is still open.
 On unit 2, `block_balances` takes `fork < .pq` as a temporary cut, threaded through `Steady`, `Kept`, `credited_join` and `BranchLedger`'s `Run.withdrawableKept_of_same_epoch` and `Run.balanceCorrections_of_same_epoch`.
-Each reader that takes the guard because of it (`QuorumDriftBound`, `EffectiveRise`, `EffectiveFall`, `RegistryKept`) loses PQ coverage until the end state lands.
-The required end state is an all-fork `block_balances` whose activity argument carries `ForkActiveKept` through `MarksKept`, and whose ledger part uses the reserve-exit exception above; owned by Pari's b306, with the `marksKept_*` lemmas made public by the `ActiveKept` owner.
+Its readers differ:
+- `effectiveFall_le` stays all-fork: it reads the parent ledger, the post-parent lifecycle and `exitsOrdered`, not the narrowed theorems.
+- `quorumDrift_le_quorumReserve` reads numerical projections; it keeps an all-fork route once its reward bounds are proved.
+- `effectiveRise_le`, `RegistryKept.kept_block` and `Run.registryKept` consume withdrawability, corrections and the lifecycle; they take the temporary guard until the exception-aware form lands.
+
+The required end state is an all-fork `block_balances` with these parts:
+- activity through `forkActiveKept_of_marks` and `forkActiveKept_processBlock`;
+- sizes, activation, fresh keys and the per-index guarantees at every fork, with the witnessed reserve-exit indices carried through request, block and run composition, keeping their two next-epoch writes and activation `FAR`;
+- `SyncRewardRead` restricted to the sync era, with zero sync reward at PQ;
+- the reward read tied to the PQ curve (active plus reserve stake, `Reserve.lean:60–67`), not the active-only total.
+
+It is owned by Pari's b306, with the `marksKept_*` lemmas made public by the `ActiveKept` owner ([GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7511821862)).
 
 ### The honest proposer opens a leaf of its registered VRF tree
 
@@ -1009,6 +1021,20 @@ These follow the executed spec and are unchanged before PQ.
   At epoch 5 a validator with activation 0, eligibility 5 and exit `FAR` is active by `isActiveAt` but not at PQ.
 - `processRewardsAndPenalties_balance_le_of_inactivityUpdates` reads the base reward at `getBaseRewardTotal config`.
 - [GPT review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7510672163).
+
+
+### DirectSafety branch replay at PQ
+
+These are Pari's bc0d changes in `Apriori/Branch`, posted in [7511780410](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7511780410).
+
+- `pass_kept_of_effective` and `pass_kept` conclude `ForkActiveKept (getCurrentEpoch r.state) r.state pass` at every fork, through `Run.forkActiveKept_of_same_epoch`; no cut.
+- `epochReplay_events` takes `fork < .pq` as a temporary cut.
+  At PQ the epoch's reserve stage records `.reserve` balance events, which its disjunction of later sources excludes; the reserve-stage control (`ReserveEdgeControl.lean`, `17a3cafc3`) changes three 32 ETH balances by 8,693,836 Gwei each.
+  End state: the disjunction gains a `.reserve` case at PQ, and `Penalties`, `Ceiling` and `PinDriftBound/Keys` handle it.
+- `previousStake_le_start` takes `fork < .pq` as a temporary cut, and only if a checked counterexample at PQ is posted; otherwise it is proved at every fork.
+  At PQ a signer replaced at the current epoch is inactive at the fork but active by plain activity, so the split by `previousOnlyStake` is no longer exact.
+  End state: the split uses fork-aware activity at every fork. Its only caller, `Ceiling:557`, is before PQ.
+- `Run.pendingConsolidation_invariant` takes `.pq ≤ x.fork → config.UpgradeDelayFits` instead of an unconditional bundle, as `Run.pendingConsolidationsOrdered` does; a run that ends before PQ never crosses the upgrade.
 
 ### Parent payload steps at PQ
 
