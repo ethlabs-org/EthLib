@@ -831,12 +831,12 @@ private theorem prefix_withdrawable {fork : Fork}
   have one := epoch.justifiedOk.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
   have two := epoch.scoredOk.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
   have three := EpochStage.Edge.validators_eq (stage := .rewards) (config := config)
-    (checks := checks) epoch.rewardedOk ⟨nofun, nofun, nofun⟩
+    (checks := checks) epoch.rewardedOk ⟨nofun, nofun, nofun, fun _ => nofun⟩
   have threeSlot := (frame_processRewardsAndPenalties epoch.rewardedOk).slot
   have fourSlot := (frame_processRegistryUpdates epoch.registeredOk).slot
   have fourSize := (sameSizes_processRegistryUpdates epoch.registeredOk).1
   have five := EpochStage.Edge.validators_eq (stage := .slashings) (config := config)
-    (checks := checks) epoch.slashedOk ⟨nofun, nofun, nofun⟩
+    (checks := checks) epoch.slashedOk ⟨nofun, nofun, nofun, fun _ => nofun⟩
   have fiveSlot := (frame_processSlashings epoch.slashedOk).slot
   have six := epoch.resetOk.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
   have sameEpoch : getCurrentEpoch reset = getCurrentEpoch s := by
