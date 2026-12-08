@@ -48,8 +48,8 @@ The next epoch is counted in `Nat`, so it does not wrap near the far future epoc
 
 /-- A reserve exit followed by a step that keeps the three epochs of the validator.
 
-An ordinary step keeps them: the activation stays, the assigned exit stays, and the
-withdrawable epoch stays, since a validator that was never activated cannot be slashed. -/
+A validated block operation keeps them: its guards admit no slashing or exit of a validator that
+was never activated. The equalities come from that frame, not from a lifecycle relation alone. -/
 theorem ReserveExitWrote.then {epoch : Epoch} {old middle new : Validator}
     (wrote : ReserveExitWrote epoch old middle)
     (activation : new.activationEpoch = middle.activationEpoch)
