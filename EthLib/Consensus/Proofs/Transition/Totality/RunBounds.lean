@@ -172,6 +172,10 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     --
     -- No theorem derives that condition, which a run takes as an assumption.
     (signers : SignersWithinActive state)
+    -- From PQ the run does not yet charge the reserve issuance, so it must be zero there.
+    --
+    -- Before PQ it is zero.
+    (reserveFree : .pq ≤ fork → preset.reserveIssuanceAt config state = 0)
     -- The current epoch plus one plus the seed lookahead must be at most the exit ceiling.
     (first : (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
       start.ceilingAt preset budget elapsed)
@@ -192,6 +196,11 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
   have effectiveLe := processEpoch_effectiveBalanceSum_le invariant aligned computed
   have supplyLe := processEpoch_supply_le_of_signers within increment perIncrement summed budgeted
     sized resolved signers computed
+  have reserveZero : preset.reserveIssuanceAt config state = 0 := by
+    by_cases before : fork < .pq
+    · exact reserveIssuanceAt_of_lt_pq before
+    · exact reserveFree (Nat.le_of_not_lt before)
+  rw [reserveZero, Nat.add_zero] at supplyLe
   have rootsLe := processEpoch_historicalRoots_size_le computed
   have slashedLe := processEpoch_slashedBalanceSum_le computed
   -- The weight of the registry load is at least one, so the registry size is within the bound.
