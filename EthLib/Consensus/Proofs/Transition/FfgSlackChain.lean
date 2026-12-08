@@ -488,7 +488,8 @@ theorem invariant_justified_of_chainStep {forked after : ForkedBeaconState prese
     obtain ⟨run, rfl⟩ := applySignedBlock_steps applied
     have blockOk := run.processedOk
     have frame := frame_processBlock blockOk
-    exact ⟨frame.invariant holds, early.of_frame frame, separated.of_frame frame⟩
+    exact ⟨frame.invariant holds fun pq => (holds.records pq).of_processBlock blockOk,
+      early.of_frame frame, separated.of_frame frame⟩
 
 /-- One step of a chain keeps the properties of its states.
 

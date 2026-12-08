@@ -612,7 +612,8 @@ private theorem ChainHolds.of_processSlot {start : RunStart} {step : BlockStep}
   have voted := holds.voted.of_processSlot computed
   have blocksLe := holds.counted
   have bounded := holds.bounded.of_processSlot computed
-  have invariant := frame.invariant holds.invariant
+  have invariant := frame.invariant holds.invariant fun pq =>
+    (holds.invariant.records pq).of_processSlot computed
   have early := holds.early.of_frame frame
   obtain ⟨whistled, raised, charge⟩ := holds.charged
   obtain ⟨_, rfl⟩ := processSlot_ok computed
