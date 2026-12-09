@@ -169,6 +169,10 @@ Retired or changed by the port of the base reward total and the handover (r614, 
   `getAttestingIndices_eq_of_foldlM` takes `sets : SetsKept state first` in place of the retired attester records, from `Transition.SetsKeptBlock` (`setsKept_processBlock` and the steps before the votes).
   `upgradeNext_validators_of_pq` states the validators through the consolidation merge (L2's r672 form, ported unchanged); `ChainStep.exit_assigned_activated` keeps its statement.
 
+- `Transition.RegistryLifecycle` follows the ring epoch: the reserve and seat stages retire, so `EpochStage.Edge.records`, `EpochStage.records_other_of_mem` and `EpochTrace.records` exclude six stages (no `reserveRewards`), `EpochStage.Edge.records` and `EpochStage.Edge.validators_eq` drop their `seats` premise, and `registryLifecycle_seatPass` retires; the attesting set update keeps the five fields.
+  The PQ upgrade reads the ring's `upgradePqValidator`, which takes no finalized epoch and keeps every activation: `upgradePqValidator_lowers_exit` and `upgradePqValidator_lifecycleTo` drop `finalized` (and `lowers_exit` its now-unneeded `assigned`), and `upgradePqValidator_lowers_activation` retires, since no activation is lowered.
+  Through the merge, `registryLifecycleTo_upgradeToPq`, `RegistryLifecycleTo.chainStep` and `Run.registryLifecycleTo` take L2's `registered : RegisteredValidatorsEligible` premise (main-line dee774720, ported), with `ChainStep.registeredEligible` and `Run.registryLifecycleTo_of_genesis`.
+
 ## The upgrade band through the consolidation merge needs three conditions
 
 - **Declaration:** `Hysteresis.upgrade` (`Proofs/Transition/Upgrade`). Its conclusion `HysteresisUnraised after.state` is unchanged.
