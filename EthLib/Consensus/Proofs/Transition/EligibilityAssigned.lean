@@ -600,7 +600,8 @@ theorem eligibleKept_applyPendingDeposit {s t : BeaconState preset fork} {d : Pe
   applyPendingDeposit_of EligibleKept EligibleKept.refl (fun one two => one.trans two)
     (fun h => .of_data (congrArg (·.data) (increaseBalance_validators h)))
     (fun h => .push (addValidatorToRegistry_validators_eq_push h)) (fun _ _ _ _ => .of_data rfl)
-    (fun _ added position read _ written => .of_exitAtOnce added position read written)
+    (fun {_ _ _ _ _ _ _ _ _} _ added position read _ written =>
+      .of_exitAtOnce added position read written)
     run
 
 /-- The end of the consolidation queue moves on, and Q holds at every old index below FAR.

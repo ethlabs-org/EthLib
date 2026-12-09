@@ -91,7 +91,7 @@ theorem applyPendingDeposit_forkActiveAt {s t : BeaconState preset fork} {d : Pe
       · simp [atEnd])
     (fun _ _ _ _ => .of_validators rfl rfl)
     -- The exit write keeps the new validator inactive, since it never activates.
-    (fun {a b t pk wc am} _ added position read _ written => by
+    (fun {a b t pk wc am _ _ _} _ added position read _ written => by
       have before := addValidatorToRegistry_validators_eq_push added
       have after := (exitAtOnce_spec added position read written).1
       obtain ⟨_, rfl⟩ := setValidator_ok written
@@ -99,10 +99,8 @@ theorem applyPendingDeposit_forkActiveAt {s t : BeaconState preset fork} {d : Pe
       unfold isActiveAtFork
       rw [after, before, Array.getElem?_push, Array.getElem?_push]
       by_cases atEnd : p = a.validators.data.size
-      · have far : (getValidatorFromDeposit preset fork pk wc am).activationEpoch =
-            FAR_FUTURE_EPOCH := rfl
-        simp [atEnd, active_false_of_far far, active_false_of_far (v := { _ with
-          exitEpoch := _, withdrawableEpoch := _ }) far]
+      · simp only [atEnd, ↓reduceIte, Option.map_some, Option.getD_some]
+        rw [active_false_of_far rfl, active_false_of_far rfl]
       · simp [atEnd]) run
 
 end EthLib.Consensus
