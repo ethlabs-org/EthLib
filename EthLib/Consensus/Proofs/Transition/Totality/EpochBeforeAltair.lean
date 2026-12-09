@@ -321,7 +321,8 @@ theorem processEpoch_total_of_lt_altair {config : Config} {checks : SignatureChe
   -- So the bounds on the effective balances, the slashed balances and the history carry over.
   --
   -- The balances stay at most the ceiling of the rewards.
-  obtain ⟨slashed, slashedOk⟩ := processSlashings_total positive
+  obtain ⟨slashed, slashedOk⟩ :=
+    processSlashings_total_of_lt (Nat.lt_trans before (by decide)) positive
     (by unfold BeaconState.RegistryWithinLimit; rw [size3]; exact within) matched3
     (by rw [sum3]; have := fit.budget_lt; omega) below3
     (by unfold slashedBalanceSum; rw [slashings3, slashings2]; exact slashedFits)
