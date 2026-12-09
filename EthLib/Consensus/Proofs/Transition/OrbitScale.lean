@@ -170,7 +170,7 @@ theorem AttestingSet.toNat_scaled {set : AttestingSet preset} {delta : Gwei}
 
 /-- Ported from L6's `scaleOrbitDeltas_issuance_le` (ring model, d762ba938) to arrays.
 
-With orbit rewards at most `r` and a fitting scaling, the scaled orbit rewards total at most `C * r`.
+With orbit rewards at most `r` and a fitting scaling, the scaled rewards total at most `C * r`.
 
 Its `K` entries are each at most `r * C / K`. -/
 theorem scaleOrbitDeltas_issuance_le {set : AttestingSet preset} {rewards : Array Gwei} {r : Nat}
