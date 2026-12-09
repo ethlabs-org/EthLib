@@ -50,6 +50,13 @@ theorem upgradePqValidator_eq {v w : Validator} {epoch delay : Epoch} {registere
   · simp only [upgradePqValidator, ite_true, pure, Except.pure, Except.ok.injEq] at ok ⊢
     exact ok.symm
 
+/-- The upgrade keeps every validator's activation epoch. -/
+theorem upgradePqValidator_activationEpoch {v w : Validator} {epoch delay : Epoch}
+    {registered : Bool} (ok : upgradePqValidator epoch delay registered v = .ok w) :
+    w.activationEpoch = v.activationEpoch := by
+  rw [upgradePqValidator_eq ok]
+  split <;> rfl
+
 /-- At every old index the four fields outside the epoch assignments remain equal. -/
 theorem computeValidators_kept {pre : BeaconState preset .hegota} {out : Array Validator}
     (ok : computeValidators delay pre = .ok out) (i : Nat) (hi : i < pre.validators.data.size)
