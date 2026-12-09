@@ -247,8 +247,8 @@ theorem pq_lowers :
 
 #print axioms pq_lowers
 
-/-- pq-cl's cap-floor candidate 671d9d0e1: a compounding stored cap below 2048 ETH reads as 2048 ETH.
--/
+/-- pq-cl's cap-floor candidate 671d9d0e1: a compounding stored cap below 2048 ETH reads as
+2048 ETH. -/
 def capFloor (v : Validator) : Gwei :=
   if hasCompoundingWithdrawalCredential v then
     max (withdrawalMaxEffectiveBalance Preset.minimal .pq v)
