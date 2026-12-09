@@ -844,7 +844,8 @@ theorem epochRewards_le {m n : ForkedBeaconState preset}
         exact Nat.zero_le _
       subst eventsEq
       obtain ⟨just, pass, rewarded, later, justified, scored, rewardedOk, recordedEq,
-        laterSources, -⟩ := epochReplay_events altair (epochBalanceReplay_trace recordOk)
+        laterSources, -⟩ := epochReplay_events_of_lt_pq altair (Nat.lt_trans mEarly (by decide))
+          (epochBalanceReplay_trace recordOk)
       simp only at recordedEq
       subst recordedEq
       have laterQuiet : (later.map (rewardCredit v)).sum = 0 :=
