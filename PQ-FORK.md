@@ -113,6 +113,13 @@ Five modules fail in elaboration, each at its first error:
   `getTotalActiveBalance_exists_of_lt` keeps the old statement before PQ. Its reader `Ghost.computeProposerScore_exists` takes the same two premises. On runs, inRange comes from `Run.attestingSetsWellFormed`, and the current-epoch held from `Run.attestingSetHeld_current` (the library port of R3's `RingHolds`).
 - `Consensus.Proofs.Transition.UpgradePq` :26, `pqSignerIndices` is gone.
 
+Two transition laws change statement at PQ (R3, r728–r731, `work/fradamt/pq-ring-r718`):
+
+- `Transition.AttestingKept`: the records traversal goes, since the ring removes the records. The old `processEpoch_attesting` kept who attests at every epoch from `c - 1` to the fixed epoch. **It is false at `c - 1`:** the update writes `w = c + MIN_SEED_LOOKAHEAD + 1 = c + 2` into slot `(c + 2) % 3 = (c - 1) % 3`. So after any successful PQ epoch with `c ≥ 1` and `fork ≤ c - 1`, the read of `c - 1` fails with `attestingSetNotHeld (c - 1) (c + 2)`, where before it returned the set.
+  `processEpoch_getAttestingSet_exact` states the reads after the epoch exactly. Before the fork epoch or outside the slot of `w`, the read is unchanged. In that slot from the fork on, `w` reads the set written, and every other epoch fails with `attestingSetNotHeld e w`. `processEpoch_attesting_window` keeps who attests at `c` and `c + 1`. Readers of the previous epoch read it before the update, as `process_rewards_and_penalties` does.
+- `Transition.AttestationAccepted`: from PQ the flag reward is `get_attester_base_reward`, which scales an orbit attester's base reward by `C / K`, multiplying before it divides. **The old `processAttestation_exists_ok` is false at PQ:** its `room` charges `registry × 64 × baseRewardCeiling`, linear in the registry, while orbit rewards reach `baseRewardCeiling × C / K`. At mainnet (1.1M validators, `C / K` ≈ 538, ceiling 1.66e10) the registry-wide charge with the scaled ceiling is 6.28e20 > 2^64, even with budget 0. Also `B × (2^31 − 1) > 2^64`, so a `2^31` bound on `C` cannot make the product safe.
+  The theorem now takes a reward `ceiling`, a `rewards` premise over the actual attesters, and `room` over the actual attesters. `processAttestation_exists_ok_of_lt` keeps its statement. `processAttestation_exists_ok_of_pq` derives the target set from the attestation's own indices (`getAttestingSet_of_getAttestingIndices`) and discharges `rewards` with the ceiling `max B (B * C / K)` (`attesterRewardAt_le`, Nat division). It requires `B * C < 2^64` only when an attester is in the orbit. For illustration only: 8,192 attesters × 64 × 538 × 1.66e10 = 4.68e18 < 2^64.
+
 Six import a removed library module:
 
 - `Consensus.Proofs.Reserve` imports the removed `Consensus.Reserve`
