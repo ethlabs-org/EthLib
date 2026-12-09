@@ -2777,7 +2777,7 @@ theorem Run.consolidation_credits_le_X_targets {g x y : ForkedBeaconState preset
 /-! ## A validator created in a step has no exit assigned -/
 
 /-- Every validator from position `n` on has no exit epoch assigned. -/
-private def ExitFarFrom (n : ℕ) {f : Fork} (s : BeaconState preset f) : Prop :=
+def ExitFarFrom (n : ℕ) {f : Fork} (s : BeaconState preset f) : Prop :=
   ∀ i v, n ≤ i → s.validators.data[i]? = some v → v.exitEpoch = FAR_FUTURE_EPOCH
 
 /-- A state with the same registry has no exit assigned from position `n` either. -/
@@ -2952,7 +2952,7 @@ private theorem OperationsInput.size_eq {f : Fork} {engine : ExecutionEngine pre
 /-- From Electra, a step that ends before PQ leaves every validator it creates with no exit epoch.
 
 From Gloas the parent payload runs first, and it appends no validator. -/
-private theorem ExitFarFrom.of_chainStep {a b : ForkedBeaconState preset}
+theorem ExitFarFrom.of_chainStep {a b : ForkedBeaconState preset}
     (step : ChainStep config checks a b) (electra : .pectra ≤ a.fork)
     (early : b.fork < .pq) : ExitFarFrom a.state.validators.data.size b.state := by
   have earlyA : a.fork < .pq := Nat.lt_of_le_of_lt step.fork_le early
