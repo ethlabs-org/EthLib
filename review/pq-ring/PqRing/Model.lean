@@ -4,8 +4,6 @@ import EthLib.Consensus.Participation
 import EthLib.Consensus.WeakSubjectivity
 import EthLib.Consensus.Transition.EpochRewards
 import EthLib.Consensus.Transition.UpgradePq
-import EthLib.Consensus.Transition.PqRegistrations
-import EthLib.Consensus.Transition.BuilderRequests
 import Mathlib.Data.List.Dedup
 
 /-!
@@ -562,69 +560,6 @@ def computeUpgradeAttestingSet (config : Config) (rc : RingConfig) (post : RingS
   let core := (getCoreEntrants post [] candidates).take config.MAX_ACTIVE_VALIDATORS.toNat
   computeAttestingSet rc post epoch (core.mergeSort (· ≤ ·)) candidates
 
-/-- `merge_consolidation_registrations` (fork.md :145–206): consolidate each validator that
-registered a consolidation entry into its target, and remove every consolidation entry.
-
-A target qualifies if it holds a key registration, has compounding credentials and the source's
-withdrawal address. The target takes the source's balance; the source is exited at the upgrade
-epoch with no balance and no effective balance. Each target's effective balance is then set from
-its balance, up to `MAX_EFFECTIVE_BALANCE_PQ`, and a target above `MAX_EFFECTIVE_BALANCE_ELECTRA`
-stores `MAX_EFFECTIVE_BALANCE_PQ` as its maximum. Pending consolidations into a source and partial
-withdrawals of a source move to its target. `target_of` is a list of (source, target) pairs; a
-later entry for a source replaces the earlier one, as a dict assignment does. -/
-def mergeConsolidationRegistrations (pre : BeaconState preset .hegota) :
-    Except RingError (BeaconState preset .hegota) := do
-  let epoch := getCurrentEpoch pre
-  let registrations := (pre.validatorPqRegistrations (by decide)).data.toList
-  let keyHolders := (registrations.filter (!isPqConsolidation ·.pqData)).map (·.validatorIndex)
-  let (pre, targetOf) ← registrations.foldlM
-      (init := (pre, ([] : List (ValidatorIndex × ValidatorIndex))))
-      fun (pre, targetOf) registration => do
-    if !isPqConsolidation registration.pqData then return (pre, targetOf)
-    -- `validator_pubkeys.index(target_pubkey)`; the merge changes no public key.
-    let some position := findValidatorByPubkey pre (pqConsolidationTarget registration.pqData)
-      | return (pre, targetOf)
-    let target ← arith (ofNatChecked position.val)
-    let source := registration.validatorIndex
-    let targetValidator ← accessor (getValidator pre target)
-    let sourceValidator ← accessor (getValidator pre source)
-    if !keyHolders.contains target then return (pre, targetOf)
-    if !hasCompoundingWithdrawalCredential targetValidator then return (pre, targetOf)
-    if credentialAddress targetValidator.withdrawalCredentials !=
-        credentialAddress sourceValidator.withdrawalCredentials then return (pre, targetOf)
-    let pre ← accessor (increaseBalance pre target (← accessor (getBalance pre source)))
-    let pre ← accessor (pre.setBalance source 0)
-    let pre ← accessor (pre.setValidator source
-      { sourceValidator with effectiveBalance := 0, exitEpoch := epoch, withdrawableEpoch := epoch })
-    return (pre, targetOf.filter (·.1 != source) ++ [(source, target)])
-  -- `for target in set(target_of.values())`: each target once; the order does not matter.
-  let pre ← (targetOf.map (·.2)).dedup.foldlM (init := pre) fun pre target => do
-    let balance ← accessor (getBalance pre target)
-    let targetValidator ← accessor (getValidator pre target)
-    let effectiveBalance := min (balance - balance % preset.EFFECTIVE_BALANCE_INCREMENT)
-      preset.MAX_EFFECTIVE_BALANCE_PQ
-    let targetValidator := { targetValidator with effectiveBalance }
-    -- A target consolidated above the default cap keeps its effective balance.
-    let targetValidator := if effectiveBalance > preset.MAX_EFFECTIVE_BALANCE_ELECTRA then
-        setMaxEffectiveBalance preset targetValidator preset.MAX_EFFECTIVE_BALANCE_PQ
-      else targetValidator
-    accessor (pre.setValidator target targetValidator)
-  let lookup (index : ValidatorIndex) : Option ValidatorIndex :=
-    (targetOf.find? (·.1 == index)).map (·.2)
-  let kept := (pre.validatorPqRegistrations (by decide)).data.filter (!isPqConsolidation ·.pqData)
-  let consolidations := (pre.pendingConsolidations (by decide)).data.map fun consolidation =>
-    match lookup consolidation.targetIndex with
-    | some target => { consolidation with targetIndex := target }
-    | none => consolidation
-  let withdrawals := (pre.pendingPartialWithdrawals (by decide)).data.map fun withdrawal =>
-    match lookup withdrawal.validatorIndex with
-    | some target => { withdrawal with validatorIndex := target }
-    | none => withdrawal
-  return { pre with
-    validatorPqRegistrations := fun _ => ⟨kept⟩
-    pendingConsolidations := fun _ => ⟨consolidations, fun h => absurd h (by decide)⟩
-    pendingPartialWithdrawals := fun _ => ⟨withdrawals, fun h => absurd h (by decide)⟩ }
-
 /-- The ring's part of `upgrade_to_pq`: the sets of the upgrade epoch and the next. Those of the
 two epochs before stay the SSZ default, so those epochs are left to Heze. -/
 def upgradeAttestingSets (config : Config) (rc : RingConfig) (post : BeaconState preset .pq) :
@@ -635,13 +570,12 @@ def upgradeAttestingSets (config : Config) (rc : RingConfig) (post : BeaconState
   [epoch, next].foldlM (init := s) fun s nextEpoch => do
     return s.withSet nextEpoch (← computeUpgradeAttestingSet config rc s nextEpoch)
 
-/-- `upgrade_to_pq` for the ring: `merge_consolidation_registrations` on the Heze state, EthLib's
-`upgradeToPq` for the rest of the PQ state, then the attesting sets of the upgrade epoch and the
-next. EthLib's `upgradeToPq` does not merge (UpgradePq.lean:161); the code mirror (R5) adds it. Its
-attester records stay in the wrapped state, and nothing here reads them. -/
+/-- `upgrade_to_pq` for the ring: EthLib's `upgradeToPq`, which first runs
+`mergeConsolidationRegistrations` (fork.md :145–206, `EthLib.Consensus.Transition.UpgradeMerge`),
+then the attesting sets of the upgrade epoch and the next. The attester records that
+`upgradeToPq` still writes stay in the wrapped state, and nothing here reads them. -/
 def upgradeToPqRing (config : Config) (rc : RingConfig) (pre : BeaconState preset .hegota) :
     Except RingError (RingState preset) := do
-  let pre ← mergeConsolidationRegistrations pre
   let post ← transition (upgradeToPq config pre)
   upgradeAttestingSets config rc post
 
