@@ -13,8 +13,8 @@ The core and the orbit that `processAttestingSetUpdate` writes, read against the
   core, and it has at most `ORBIT_SIZE` members (:12–14, :260–268).
 - `coreEntryBalance` is what the admitted entrants left of the entry budget, when an entrant
   waits for more, and 0 otherwise (:202–225).
-- Every core of the ring stays within `MAX_ACTIVE_VALIDATORS`, and the core and the orbit
-  written are sorted by index (:173–191, :243, :268).
+- Every core of the ring stays within `MAX_ACTIVE_VALIDATORS`; the core written is strictly
+  increasing by index and the orbit sorted (:173–191, :243, :268).
 
 Orbit no-duplicates is L8's (r570), and the bounds on `coreEntryBalance` are R4's.
 
@@ -441,17 +441,20 @@ theorem processAttestingSetUpdate_coreBounded {s t : RingState preset}
     simp only [sets]
     simpa only [RingState.setAt, Fin.getElem_fin] using bounded e
 
-/-- **Order.** The core and the orbit written for the update epoch are sorted by index. -/
+/-- **Order.** The core written for the update epoch is strictly increasing by index, as it has
+no duplicates, and the orbit is sorted by index. -/
 theorem processAttestingSetUpdate_sorted {s t : RingState preset}
     (computed : processAttestingSetUpdate config rc s = .ok t) :
-    ∃ epoch, updateEpoch s epoch ∧ (t.setAt epoch).core.Pairwise (· ≤ ·) ∧
+    ∃ epoch, updateEpoch s epoch ∧ (t.setAt epoch).core.Pairwise (· < ·) ∧
       (t.setAt epoch).orbit.Pairwise (· ≤ ·) := by
   obtain ⟨epoch, s', core, orbit, count, upd, coreOk, orbitOk, -, rfl⟩ :=
     processAttestingSetUpdate_eq computed
+  have nodup := (computeCore_core coreOk).1
   obtain ⟨-, -, before, budget, admitted, waiting, -, -, -, -, rfl⟩ :=
     computeCore_coreEntryBalance coreOk
   refine ⟨epoch, upd, ?_⟩
   simp only [setAt_withSet]
-  exact ⟨sorted_byIndex _, (computeOrbit_spec orbitOk).2.2⟩
+  exact ⟨((sorted_byIndex _).and nodup).imp fun ⟨le, ne⟩ => UInt64.lt_of_le_of_ne le ne,
+    (computeOrbit_spec orbitOk).2.2⟩
 
 end EthLib.Consensus.Ring
