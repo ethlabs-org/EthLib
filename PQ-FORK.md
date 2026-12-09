@@ -373,7 +373,24 @@ The mainnet theorems keep their premises, but their `ChainHolds` anchor must now
   At the mainnet top load of 37,781,504 validators, the departure bound needs 18,876,240,124,313,600 Gwei at 2048 ETH and 75,504,960,421,691,392 Gwei at 8192 ETH, against `departures` = 19,000,000,000,000,000.
   Raising `departures` raises the top of the potential by about 5.7·10^16 Gwei, so `whistle` and `slashed` would then fail too.
   The form is workbench#13 7562715744, accepted with changes in r679.
-- **Open:** a mainnet step for chains that reach PQ, `BlockStep.mainnetPq` with `top := .pq` and constants recomputed at 8192 ETH, is the next row.
+- **Chains that reach PQ: `BlockStep.mainnetPq`** (`top := .pq`, r679) reads 8192 ETH, with `blockStep_covers_mainnetPq`, `chainConditions_mainnetPq` and `processSlotsAcross_exists_ok_of_chain_mainnetPq`.
+  Its anchor may be at PQ and its chain may cross into PQ; the run still cuts the rewards of an epoch that ends at PQ (`EpochsBeforePq`).
+  Keeping the mainnet allowance does not fit: `departures` would need 75,504,960,421,691,392 Gwei, which lifts the top supply to about 1.141·10^17 Gwei, above the 1.081·10^17 that `supplyRatio` allows at the `2^57` budget.
+  So the step halves the load allowance to `2^23`, and the top load falls from 37,781,504 to 21,004,288.
+
+  | Bound | `BlockStep.mainnet` (2048 ETH) | `BlockStep.mainnetPq` (8192 ETH) |
+  |---|---|---|
+  | Departure share per validator | 499,615,900 Gwei | 1,998,463,598 Gwei (×4) |
+  | `departures` | 19·10^15 (needs 18,876,240,124,313,600) | 42·10^15 (needs 41,976,304,969,908,224), ×2.21 |
+  | Load allowance of the chain | `2^24` | `2^23` (half) |
+  | Slashings of one block (`2^10` names) | 2,097,152 ETH | 8,388,608 ETH (×4) |
+  | `whistle` = 778·10^12, slack | 5.08·10^16 | 2.15·10^16 |
+  | `slashed` = 4·10^17, slack | 5.25·10^16 | 2.32·10^16 |
+  | `ceiling` = `2^32`, used | 2,487,772,501 | 2,471,093,589 (8193 increments per join, from 2049) |
+  | Top supply | 57,105,359,000,000,000 | 80,105,359,000,000,000 |
+  | `supplyRatio` slack | 5.08·10^16 | 2.78·10^16 |
+
+  `whistle`, `slashed`, `ceiling`, `cap`, `rewards`, `supply` and `effective` keep their mainnet values.
 
 ### Registry totality for generic configurations
 
