@@ -75,7 +75,7 @@ private theorem getActiveValidatorIndicesChecked_eq_of_eq {fork' : Fork}
   · have late' := pq.mpr late
     unfold getActiveValidatorIndicesChecked
     obtain ⟨forkEpoch, sets⟩ := records late late'
-    simp only [late, late', ↓reduceDIte, getAttestingSet, forkEpoch, sets]
+    simp only [late, late', ↓reduceDIte, getAttestingSet, sets]
   · have early' : ¬ .pq ≤ fork' := fun late' => late (pq.mp late')
     unfold getActiveValidatorIndicesChecked
     simp only [late, early', ↓reduceDIte, validators]
@@ -139,7 +139,7 @@ theorem PtcDrawable.of_eq {fork' : Fork}
       getAttestingSet other late' epoch = getAttestingSet state (pq.mp late') epoch :=
     fun late' epoch => by
       obtain ⟨forkEpoch, sets⟩ := records (pq.mp late') late'
-      simp only [getAttestingSet, forkEpoch, sets]
+      simp only [getAttestingSet, sets]
   ⟨drawable.ends.of_eq validators mixes electra pq records,
     fun late' epoch set read => drawable.nodup (pq.mp late') epoch set (readEq late' epoch ▸ read),
     fun late' epoch set read => validators ▸ drawable.inRange (pq.mp late') epoch set
