@@ -16,12 +16,16 @@ The move books the seat balance of the entering validator.
 
 The seat updates of an epoch are the only path that replaces a holder.
 
-There the replaced holder's effective balance is at most the booked seat balance, read in the state
-that runs the replacement.
+There the replaced holder's effective balance is at most the booked seat balance.
+
+Both are read in the state that runs the replacement.
 
 The replaced holder is outside the top seat candidates, and the entering one is inside them.
+
 The ranking orders by effective balance from the largest.
+
 A holder that is not a candidate is below `MIN_ACTIVATION_BALANCE`, which every candidate reaches.
+
 The seat balance is at least the effective balance.
 -/
 

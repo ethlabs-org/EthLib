@@ -728,9 +728,11 @@ private theorem pruneAttesterRecords_total {s : BeaconState preset fork} {pq : .
   exact ⟨_, pruned, SeatStep.of_records s records, earliest, validators,
     held.of_kept (.of_data (congrArg (·.data) validators)) fun r member => sub.subset member⟩
 
-/-- The exits of the unseated entrants succeed when the current epoch plus the withdrawability
-delay fits and every position fits 64 bits. They keep the slot, the balances, the effective
-balances and the cursor. -/
+/-- The exits of the unseated entrants succeed under two bounds.
+
+The current epoch plus the withdrawability delay fits, and every position fits 64 bits.
+
+They keep the slot, the balances, the effective balances and the cursor. -/
 private theorem exitUnseatedEntrants_total {config : Config} {s : BeaconState preset fork}
     {pq : .pq ≤ fork} (within : s.RegistryWithinLimit)
     (delay : (getCurrentEpoch s).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat <
@@ -902,8 +904,9 @@ private theorem updateRegistryEntryElectra_cursor {config : Config} {activationE
 
 They are that pass alone, with the activation epoch 0; the seat pass is the `.seats` stage.
 
-They keep the slot, the balances, the effective balances and the consolidation cursor, and the
-records follow activation after them when they did before. -/
+They keep the slot, the balances, the effective balances and the consolidation cursor.
+
+The records follow activation after them when they did before. -/
 theorem processRegistryUpdates_total_of_pq {config : Config}
     (state : BeaconState preset fork) (pq : .pq ≤ fork)
     -- The churn quotient of exits is not 0.
@@ -954,9 +957,13 @@ theorem processRegistryUpdates_total_of_pq {config : Config}
 
 It is the `.seats` stage: the prune, the seat updates, then the exits of unseated entrants.
 
-The records follow activation, so the prune reads only validators of the registry and the
-newcomers have no record. Each seat books its seat balance, at most the effective balance plus
-the balance, and the headroom of the consolidation cursor covers those bids and a reserve. -/
+The records follow activation, so the prune reads only validators of the registry.
+
+For the same reason the newcomers have no record.
+
+Each seat books its seat balance, at most the effective balance plus the balance.
+
+The headroom of the consolidation cursor covers those bids and a reserve. -/
 theorem seatPass_total_of_pq {config : Config}
     (state : BeaconState preset fork) (pq : .pq ≤ fork)
     -- The churn quotient of consolidations is not 0.

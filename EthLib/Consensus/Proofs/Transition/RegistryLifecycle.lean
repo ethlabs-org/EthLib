@@ -343,8 +343,9 @@ theorem EpochStage.records_other_of_mem {stage : EpochStage} {stages : List Epoc
 
 /-- A trace of stages other than eight keeps five fields.
 
-The eight: both reward stages, the registry, slashings, both pending stages, the seat pass and
-effective balances.
+Six of the eight are both reward stages, the registry, slashings and both pending stages.
+
+The other two are the seat pass and effective balances.
 
 The fields are the validators, balances, pending consolidations, deposit carry and slot. -/
 theorem EpochTrace.records {stages : List EpochStage} {s t : BeaconState preset fork}
@@ -372,9 +373,9 @@ theorem EpochTrace.records {stages : List EpochStage} {s t : BeaconState preset 
 
 The three are registry updates, pending deposits and effective-balance updates.
 
-The first PQ stage is the pending consolidations, which may raise the effective balance of a
-target. The target has no seat (spec 42111688b), so the stage keeps the registry only as
-`PassRegistry`.
+The first PQ stage is the pending consolidations, which may raise the effective balance of a target.
+
+The target has no seat (spec 42111688b), so the stage keeps the registry only as `PassRegistry`.
 
 The second PQ stage is the seat pass, which writes activation and exit epochs. -/
 theorem EpochStage.Edge.validators_eq {stage : EpochStage} {s t : BeaconState preset fork}

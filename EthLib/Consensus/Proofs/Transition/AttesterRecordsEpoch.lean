@@ -299,9 +299,13 @@ theorem EpochStage.Edge.activityStep {config : Config} {checks : SignatureChecks
 
 /-! ## An epoch -/
 
-/-- What a stage after the registry updates keeps, from a state before the last epoch with an
-indexable registry and unique records that follow activation: the slot, every activation epoch,
-both properties and the indexable registry. -/
+/-- What a stage after the registry updates keeps, from a state that meets three conditions.
+
+The state is before the last epoch and has an indexable registry.
+
+Its records are unique and follow activation.
+
+The stage keeps the slot, every activation epoch, both properties and the indexable registry. -/
 private def FollowStep (pq : .pq ≤ fork) (a b : BeaconState preset fork) : Prop :=
   getCurrentEpoch a < FAR_FUTURE_EPOCH → a.validators.data.size ≤ 2 ^ 64 →
     Unique (records a pq) → RecordsFollowActivation a pq →

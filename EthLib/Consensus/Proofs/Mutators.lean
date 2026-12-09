@@ -1241,8 +1241,9 @@ theorem switchToCompoundingValidator_cases {state after : BeaconState preset for
 
 The second case is the PQ raise of a compounding validator's stored maximum.
 
-It writes the validator back with new credentials, and every other field and the rest of the
-state stay. -/
+It writes the validator back with new credentials.
+
+Every other field of the validator and the rest of the state stay. -/
 theorem switchToCompoundingValidator_run_or_credentials {state after : BeaconState preset fork}
     {electra : .pectra ≤ fork} {index : ValidatorIndex}
     (computed : switchToCompoundingValidator state electra index = .ok after) :

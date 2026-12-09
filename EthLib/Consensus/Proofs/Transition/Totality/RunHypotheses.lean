@@ -51,8 +51,9 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 
 Each draw reads the state that the stages before it reach.
 
-From PQ the cap is `MAX_EFFECTIVE_BALANCE_PQ`, so the draws of proposers and payload committees
-take their end as the premise. -/
+From PQ the cap is `MAX_EFFECTIVE_BALANCE_PQ`.
+
+So the draws of proposers and payload committees take their end as the premise. -/
 structure EpochDraws (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) : Prop where
   /-- From Altair, at a sync committee period, every key that the draw reads is valid. -/
@@ -505,16 +506,6 @@ theorem Preset.epochLimitBeforeAltair_mainnet :
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   simp only [Preset.epochLimitBeforeAltair, Preset.baseRewardBoundBeforeAltair, root]
   decide
-
-/-- The largest effective balance that the limit before Altair reads at a fork.
-
-Before PQ use master's maximum over all pre-PQ forks; from PQ use the current all-fork maximum.
-
-It is not the cap of the fork itself: Phase 0 reads 2048 ETH, though its cap is 32 ETH. -/
-def Preset.largestEffectiveBalanceAt (preset : Preset) (fork : Base.Fork) : Nat :=
-  if .pq ≤ fork then preset.largestEffectiveBalance
-  else max preset.MAX_EFFECTIVE_BALANCE.toNat
-    (max preset.MIN_ACTIVATION_BALANCE.toNat preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
 
 /-- The limit before Altair, read at `largestEffectiveBalanceAt`.
 

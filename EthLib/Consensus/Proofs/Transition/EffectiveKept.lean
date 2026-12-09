@@ -1134,8 +1134,11 @@ private theorem effectiveKept_pendingDepositsAtFork {f : Fork} {s t : BeaconStat
 
 The registry keeps its size.
 
-A later validator has at least the smaller of its old effective balance and its largest
-effective balance at the fork, which from PQ reads its stored maximum.
+A later validator has at least the smaller of two values.
+
+They are its old effective balance and its largest effective balance at the fork.
+
+From PQ, that largest effective balance reads its stored maximum.
 
 A validator outside the reserve at the input keeps its effective balance.
 
@@ -1166,8 +1169,9 @@ theorem ReserveRaised.eq_of_lt {f : Fork} {c b : BeaconState preset f}
 
 /-! ## From PQ, the seat pass keeps each effective balance and each credential -/
 
-/-- What the seat pass keeps: the size of the registry, the balances, and the effective balance
-and credentials of each validator. -/
+/-- What the seat pass keeps: the size of the registry and the balances.
+
+It also keeps the effective balance and credentials of each validator. -/
 private def SeatPassKept {f : Fork} (a b : BeaconState preset f) : Prop :=
   b.validators.data.size = a.validators.data.size ∧ b.balances = a.balances ∧
     ∀ (i : Nat) (v : Validator), a.validators.data[i]? = some v →
@@ -1186,8 +1190,11 @@ private theorem SeatPassKept.trans {f : Fork} {a b d : BeaconState preset f}
 
 /-- From PQ, the seat pass keeps the registry up to activation and exit epochs, and the balances.
 
-The prune writes only records, the seat updates write activation epochs and records, and the
-unseated entrants get exit and withdrawable epochs. -/
+The prune writes only records.
+
+The seat updates write activation epochs and records.
+
+The unseated entrants get exit and withdrawable epochs. -/
 private theorem seatPassKept_seats {f : Fork} {s t : BeaconState preset f}
     (edge : EpochStage.Edge config checks .seats s t) : SeatPassKept s t := by
   simp only [EpochStage.Edge] at edge
@@ -1321,8 +1328,9 @@ private theorem getMaxEffectiveBalance_withoutEffective {v w : Validator}
   unfold getMaxEffectiveBalance
   rw [compounding]
 
-/-- The largest effective balance of a validator at a fork reads its credentials, not its
-effective balance. -/
+/-- The largest effective balance of a validator at a fork reads its credentials.
+
+It does not read its effective balance. -/
 private theorem withdrawalMax_withoutEffective {f : Fork} {v w : Validator}
     (same : withoutEffective w = withoutEffective v) :
     withdrawalMaxEffectiveBalance preset f w = withdrawalMaxEffectiveBalance preset f v := by
@@ -1486,8 +1494,9 @@ private theorem effectiveKept_beforeConsolidations {f : Fork} {s c : BeaconState
 
 /-- The stages before payments keep each effective balance up to the pending consolidations.
 
-From PQ the pending consolidations raise only validators of the reserve, and the seat pass after
-them keeps each effective balance and each cap.
+From PQ the pending consolidations raise only validators of the reserve.
+
+The seat pass after them keeps each effective balance and each cap.
 
 Before them, registry updates and pending deposits keep existing effective balances.
 
@@ -1543,8 +1552,9 @@ From them to the update, from PQ, only validators of the reserve rise.
 
 The stages after the update keep the validators and the balances.
 
-The input `before` of the update is the state after the stages before it, and the stages after it
-lead from its output `after` to `t`. -/
+The input `before` of the update is the state after the stages before it.
+
+The stages after the update lead from its output `after` to `t`. -/
 theorem balanceDrift_epoch_cut {f : Fork} {s t : BeaconState preset f}
     (ok : processEpoch config checks s = .ok t) :
     ∃ c before after,
@@ -1561,8 +1571,11 @@ theorem balanceDrift_epoch_cut {f : Fork} {s t : BeaconState preset f}
   obtain ⟨before, after, middle, updated, tail⟩ :=
     EpochTrace.cut_after (first := .pendingConsolidations) (last := .effectiveBalances)
       (by decide) rest
-  -- Between the two run the seat pass, which keeps each effective balance and each cap, and the
-  -- builder payments, which keep the validators.
+  -- Between the two run the seat pass and the builder payments.
+  --
+  -- The seat pass keeps each effective balance and each cap.
+  --
+  -- The builder payments keep the validators.
   have same : SeatPassKept next before := by
     refine EpochTrace.transport (R := SeatPassKept) SeatPassKept.refl
       (fun one two => one.trans two) (fun k member a b computed => ?_) middle
@@ -1578,8 +1591,9 @@ theorem balanceDrift_epoch_cut {f : Fork} {s t : BeaconState preset f}
   have last := balanceDrift_late tail
   have updated := EpochStage.action_cases.mp updated
   have kept := effectiveKept_beforeConsolidations (List.prefix_refl _) head
-  -- The stages before the update are those before the pending consolidations, those, then the
-  -- stages between.
+  -- The stages before the update come in three parts.
+  --
+  -- They are the stages before the pending consolidations, that stage, then the stages between.
   have prefix_ : EpochTrace (EpochStage.action config checks)
       (EpochStage.stagesBefore .effectiveBalances) s before := by
     rw [show EpochStage.stagesBefore .effectiveBalances =
@@ -2217,8 +2231,9 @@ private theorem balanceDrift_reference_update {f : Fork} {s t : BeaconState pres
       · rw [largest]
         omega
 
-/-- An epoch keeps an effective balance at least a level at most a funded reference, or the cap
-after it. -/
+/-- An epoch keeps an effective balance at least a level, or at least the cap after it.
+
+The level is at most a funded reference. -/
 private theorem balanceDrift_reference_epoch {f : Fork} {s t : BeaconState preset f}
     (ok : processEpoch config checks s = .ok t)
     (i : Nat) (inside : i < s.validators.data.size) (reference : Gwei)
@@ -2239,8 +2254,9 @@ private theorem balanceDrift_reference_epoch {f : Fork} {s t : BeaconState prese
   rw [capT, effective]
   omega
 
-/-- A slot keeps an effective balance at least a level at most a funded reference, or the cap
-after it. -/
+/-- A slot keeps an effective balance at least a level, or at least the cap after it.
+
+The level is at most a funded reference. -/
 private theorem balanceDrift_reference_slot {f : Fork} {s t : BeaconState preset f}
     (ok : advanceSlot config checks s = .ok t)
     (i : Nat) (inside : i < s.validators.data.size) (reference : Gwei)
@@ -2391,13 +2407,21 @@ theorem _root_.EthLib.Consensus.Run.capAt_balancePath_of_pq_start
     obtain ⟨z, readZ, mono'⟩ := (Internal.CapStep.slot advanced).1.stored qPq i w read
     simpa [capAt, readZ] using UInt64.le_iff_toNat_le.mp (UInt64.le_trans mono mono')
 
-/-- An effective balance stays at or above a reference while the balance does, or at or above a cap
-on the way, at every fork.
+/-- At every fork, an effective balance stays at or above a reference while the balance does.
+
+Otherwise it stays at or above a cap on the way.
 
 So it stays at least the smaller of the reference and the smallest cap on the balance path.
-From PQ the cap of a compounding validator is its stored maximum. In a constructed state below the
-reference, the update lowers the effective balance to it
-(`review/pq-unit3-receiver/FloorCapControl.lean`); whether a reachable run does is open.
+
+From PQ the cap of a compounding validator is its stored maximum.
+
+In a constructed state, that cap is below the reference.
+
+There the update lowers the effective balance to it.
+
+The control is `review/pq-unit3-receiver/FloorCapControl.lean`.
+
+Whether a reachable run does so is open.
 
 The balance path holds every state where an update of the effective balances reads the balance. -/
 theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_balanceFloor
@@ -2467,8 +2491,9 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_balanceFloor
   obtain ⟨m, atY, -, origin⟩ := level
   exact origin.imp (fun low => low.trans atY) fun ⟨p, member, low⟩ => ⟨p, member, low.trans atY⟩
 
-/-- The same floor as a minimum: an effective balance stays at least the smaller of a reference
-and every cap on the balance path. -/
+/-- The same floor as a minimum.
+
+An effective balance stays at least the smaller of a reference and every cap on the balance path. -/
 theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_min_capAt
     {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
@@ -2538,8 +2563,9 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_balanceFloor_of_pq_start
   · exact (UInt64.le_iff_toNat_le.mp cap).trans
       ((tail.capAt_balancePath_of_pq_start caps start found p member).trans low)
 
-/-- An effective-balance loss is at most a drop less the initial headroom, and one increment, or
-the effective balance ends at least a cap on the way.
+/-- An effective-balance loss is at most a drop less the initial headroom, and one increment.
+
+Otherwise the effective balance ends at least a cap on the way.
 
 The drop bounds how far the balance falls below its value at `x`, at every state of the path.
 
@@ -2587,8 +2613,9 @@ theorem effective_loss_from_floor {x y : ForkedBeaconState preset}
   · left
     omega
 
-/-- Before PQ, an effective-balance loss is at most a drop less the initial headroom, and one
-increment. -/
+/-- Before PQ, an effective-balance loss has a bound.
+
+The bound is a drop less the initial headroom, and one increment. -/
 theorem effective_loss_from_floor_of_lt_pq {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
@@ -2951,9 +2978,13 @@ From PQ the validator may instead be in the reserve at some state of the run.
 
 There the pending consolidations can raise it, and a later update can round it below its value.
 
-From PQ a cap on the path may also be below its value. In a constructed state, the update lowers
-the effective balance to a stored maximum below it
-(`review/pq-unit3-receiver/FloorCapControl.lean`); whether a reachable run does is open. -/
+From PQ a cap on the path may also be below its value.
+
+In a constructed state, the update lowers the effective balance to a stored maximum below it.
+
+The control is `review/pq-unit3-receiver/FloorCapControl.lean`.
+
+Whether a reachable run does so is open. -/
 theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_noEscape
     {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (holds : Invariant x.state)

@@ -334,8 +334,8 @@ theorem processRegistryUpdates_total_of_lt_electra {config : Config}
   refine ⟨after, ?_, lastBounds⟩
   have notElectra : ¬Fork.pectra ≤ fork := Nat.not_le_of_lt before
   have notPq : ¬Fork.pq ≤ fork := fun pq => notElectra (Nat.le_trans (by decide) pq)
-  simp only [processRegistryUpdates, notPq, notElectra, ↓reduceIte, registeredOk, liftAccessor, limitOk,
-    Except.mapError, bind, Except.bind]
+  simp only [processRegistryUpdates, notPq, notElectra, ↓reduceIte, registeredOk, liftAccessor,
+    limitOk, Except.mapError, bind, Except.bind]
   exact activated
 
 end EthLib.Consensus

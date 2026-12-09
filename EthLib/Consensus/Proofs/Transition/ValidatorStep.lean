@@ -3109,7 +3109,8 @@ private theorem CapStepR.exitUnseatedEntrants {f : Fork} {s t : BeaconState pres
         (w := { v with exitEpoch := getCurrentEpoch s, withdrawableEpoch := withdrawable })
         found (UInt64.le_refl _) id set
         (fun _ assigned => absurd far assigned)
-        (retired := fun delay before => absurd (far ▸ before) (UInt64.not_le.mpr (below (delay pq))))
+        (retired := fun delay before =>
+          absurd (far ▸ before) (UInt64.not_le.mpr (below (delay pq))))
         (frozen := fun assigned => absurd far assigned)
         (unqueued := fun assigned => absurd far assigned)
       obtain ⟨_, rfl⟩ := setValidatorAt_ok set
@@ -3304,8 +3305,9 @@ private theorem preKeyCharge_excess {f : Fork} {s t : BeaconState preset f}
 
 /-- From Electra, switching a validator's credential prefix to compounding never lowers its cap.
 
-From PQ that holds for a source without compounding credentials, whose cap is the activation
-balance before the switch. -/
+From PQ that holds for a source without compounding credentials.
+
+The cap of such a source is the activation balance before the switch. -/
 private theorem cap_le_switched {f : Fork} (caps : CapOrder preset) (electra : .pectra ≤ f)
     {v : Validator} (path : ¬(.pq ≤ f ∧ hasCompoundingWithdrawalCredential v = true)) :
     withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset f

@@ -845,8 +845,9 @@ private theorem ExitsKept.of_edge {config : Config} {checks : SignatureChecks}
     exact ExitEpochsKept.refl _ s
   cases stage
   case seats =>
-    -- From PQ the prune writes no validator, the seat updates book only activations, and the
-    -- unseated entrants exit at the current epoch.
+    -- From PQ the prune writes no validator, and the seat updates book only activations.
+    --
+    -- The unseated entrants exit at the current epoch.
     simp only [Edge] at edge
     split at edge
     · obtain ⟨pruned, seated, prunedOk, seatedOk, exitedOk⟩ := edge
@@ -1344,8 +1345,7 @@ theorem bidCapAt_le_largest (fork : Base.Fork) :
 private def EffectiveBelow (s : BeaconState preset fork) : Prop :=
   ∀ v ∈ s.validators.data, v.effectiveBalance.toNat ≤ bidCapAt preset fork
 
-/-- From Electra, the bound of a validator's effective balance is at most the largest bid of its
-fork.
+/-- From Electra, the bound of a validator's effective balance is at most its fork's largest bid.
 
 From PQ a compounding bound also covers `MAX_EFFECTIVE_BALANCE_ELECTRA`, within `bidCap`. -/
 theorem capBoundAt_le_bidCapAt (electra : .pectra ≤ fork) (v : Validator) :
@@ -1934,8 +1934,7 @@ theorem processEpoch_earliestConsolidationEpoch_le {config : Config} {checks : S
     (congrFun (edge.earliestConsolidationEpoch_eq ⟨registry, deposits⟩ fun _ => seats).2
       electra).symm
 
-/-- Stages other than the registry updates, the pending deposits and the seat pass keep the
-cursor. -/
+/-- Stages keep the cursor, except the registry updates, the pending deposits and the seat pass. -/
 private theorem EpochTrace.consolidationCursor_eq {config : Config} {checks : SignatureChecks}
     {stages : List EpochStage} {s t : BeaconState preset fork} (electra : .pectra ≤ fork)
     (other : ∀ stage ∈ stages, stage ≠ .registry ∧ stage ≠ .pendingDeposits ∧ stage ≠ .seats)
@@ -1984,8 +1983,11 @@ private theorem exitUnseatedEntrants_cursor {config : Config} {electra : .pectra
       computed
   simp only [consolidationCursor, getCurrentEpoch, kept.1, kept.2]
 
-/-- A pending deposit adds at most one validator, keeps the slot and the end of the consolidation
-queue, and from Electra keeps every effective balance at most `bidCapAt`.
+/-- A pending deposit adds at most one validator.
+
+It keeps the slot and the end of the consolidation queue.
+
+From Electra it keeps every effective balance at most `bidCapAt`.
 
 A new validator's effective balance is within its credential cap. -/
 private theorem applyPendingDeposit_cursorStep {config : Config} {checks : SignatureChecks}
@@ -2017,11 +2019,13 @@ private theorem applyPendingDeposit_cursorStep {config : Config} {checks : Signa
   · exact kept
   · exact kept
 
-/-- From Electra, the pending deposits of an epoch add at most `MAX_PENDING_DEPOSITS_PER_EPOCH`
-validators.
+/-- From Electra, the pending deposits of an epoch keep the slot.
 
-They keep the slot and the end of the consolidation queue, and every effective balance at most
-`bidCapAt`. From PQ they keep the records unique and following activation. -/
+They add at most `MAX_PENDING_DEPOSITS_PER_EPOCH` validators.
+
+They keep the end of the consolidation queue, and every effective balance at most `bidCapAt`.
+
+From PQ they keep the records unique and following activation. -/
 private theorem pendingDeposits_cursorStep {config : Config} {checks : SignatureChecks}
     {s t : BeaconState preset fork} {electra : .pectra ≤ fork}
     (computed : processPendingDepositsAtFork config checks s electra = .ok t) :
@@ -2529,8 +2533,9 @@ That bound is read on the state it starts from.
 
 From PQ only the seat bookings book consolidation churn, at the churn of the state after the prune.
 
-The stages before them keep the total active balance, so that churn is at most the bound of the
-input.
+The stages before them keep the total active balance.
+
+Therefore that churn is at most the bound of the input.
 
 Before PQ no stage writes the field.
 

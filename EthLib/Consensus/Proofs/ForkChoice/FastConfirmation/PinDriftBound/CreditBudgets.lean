@@ -3100,7 +3100,7 @@ theorem slash_floor_across (h : Setting config checks g split fin pulled anc cou
         exact wide (pre.append before) toM u foundU)
     rw [ite_eq_right startSlashed] at floor1
     have floor2 := slashedTail (pre.append (pre'.snoc step)) post ok2 valN foundN slashedN
-    have capMono := Internal.cap_le_cap_of_run h.caps (pre'.snoc step) v.toNat
+    have capMono := Internal.cap_le_cap_of_run_of_lt_pq h.caps (pre'.snoc step) v.toNat h.beforePq
     rw [atZ] at capMono
     rw [evEq]
     simp only [List.map_append, List.sum_append] at floor1 floor2 ⊢

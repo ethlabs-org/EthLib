@@ -369,8 +369,9 @@ private theorem kept_seatPass {config : Config} {pq : .pq ≤ fork}
     (fun found _ _ _ set => kept_setValidatorAt set found ⟨rfl, rfl, rfl, rfl⟩) exited
   exact prune.trans (seats.trans exits)
 
-/-- From PQ, the seat pass keeps each validator's key, effective balance and credentials, the
-balances and the pending consolidations. -/
+/-- From PQ, the seat pass keeps each validator's key, effective balance and credentials.
+
+It also keeps the balances and the pending consolidations. -/
 theorem seatPass_kept {config : Config} {pq : .pq ≤ fork}
     {pruned seated : BeaconState preset fork}
     (prunedOk : pruneAttesterRecords state pq = .ok pruned)
@@ -381,8 +382,9 @@ theorem seatPass_kept {config : Config} {pq : .pq ≤ fork}
   ⟨(kept_seatPass prunedOk seatedOk exited).1, (kept_seatPass prunedOk seatedOk exited).2.1,
     (kept_seatPass prunedOk seatedOk exited).2.2.2.1⟩
 
-/-- From PQ, the seat pass keeps the slashed balances, the flags, the scores, the historical roots
-and summaries, and the churn carried for deposits. -/
+/-- From PQ, the seat pass keeps the slashed balances, the flags and the scores.
+
+It also keeps the historical roots and summaries, and the churn carried for deposits. -/
 theorem seatPass_fields {config : Config} {pq : .pq ≤ fork}
     {pruned seated : BeaconState preset fork}
     (prunedOk : pruneAttesterRecords state pq = .ok pruned)
@@ -1152,8 +1154,9 @@ private theorem processEpochAltair_walk {altair : .altair ≤ fork}
         fun untargeted => lower (untargeted electra), scores⟩
     · subst edge
       exact ⟨.of_eq rfl, fun _ => BalanceNotRaised.refl index _, rfl⟩
-  -- From PQ the seat pass keeps each validator's key, effective balance and credentials, the
-  -- balances and the scores.
+  -- From PQ the seat pass keeps each validator's key, effective balance and credentials.
+  --
+  -- It also keeps the balances and the scores.
   have seatedKept : ValidatorsKept consolidated seated ∧
       seated.balances = consolidated.balances ∧
       seated.inactivityScores = consolidated.inactivityScores := by

@@ -386,7 +386,7 @@ private theorem replay_stage_noSync {fork : Fork} {k : EpochStage}
     NoSync p → NoSync q := by
   intro held
   simp only [EpochStage.prefixStages, List.mem_cons, List.not_mem_nil, or_false] at member
-  rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · simp only [epochReplayAction] at ok
     exact held.carry ok
   · simp only [epochReplayAction] at ok
@@ -414,6 +414,10 @@ private theorem replay_stage_noSync {fork : Fork} {k : EpochStage}
     · simp only [pure, Except.pure, Except.ok.injEq] at ok
       subst ok
       exact held
+  rotate_left 2
+  -- The seat pass is carried, so it records nothing.
+  · simp only [epochReplayAction] at ok
+    exact held.carry ok
   -- The pending deposits and the pending consolidations each append one event of their source.
   all_goals
     simp only [epochReplayAction] at ok

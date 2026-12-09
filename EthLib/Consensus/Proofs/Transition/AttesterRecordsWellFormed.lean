@@ -556,8 +556,9 @@ theorem RecordsQuietStep.of_addValidatorToRegistry {s t : BeaconState preset for
   have inside := (Array.getElem?_eq_some_iff.mp found).1
   simp [Nat.ne_of_lt inside, found]
 
-/-- A pending deposit is quiet: it writes a balance, appends a validator or appends a
-registration. -/
+/-- A pending deposit is quiet.
+
+It writes a balance, appends a validator or appends a registration. -/
 theorem RecordsQuietStep.of_applyPendingDeposit {config : Config} {checks : SignatureChecks}
     {s t : BeaconState preset fork} {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks s deposit = .ok t) : RecordsQuietStep s t :=
@@ -1078,8 +1079,11 @@ theorem processSeatUpdates_countStep {config : Config} {c : Nat} {u t : BeaconSt
 
 /-- From PQ, the registry updates keep the counting invariant of the previous epoch.
 
-They keep the slot and never lower the end of the consolidation queue. From b002504af they only set
-eligibility epochs and eject; the prune that moves the invariant runs in the seat pass. -/
+They keep the slot and never lower the end of the consolidation queue.
+
+From b002504af they only set eligibility epochs and eject.
+
+The prune that moves the invariant runs in the seat pass. -/
 theorem processRegistryUpdates_counted {config : Config} {s t : BeaconState preset fork}
     (pq : .pq ≤ fork) (live : getCurrentEpoch s < FAR_FUTURE_EPOCH)
     (computed : processRegistryUpdates config s = .ok t) :
@@ -1105,8 +1109,11 @@ theorem processRegistryUpdates_counted {config : Config} {s t : BeaconState pres
         ⟨calm.mono (Nat.sub_le _ 1), slot⟩) computed rfl
   exact ⟨pass.2, pass.1.earliest, fun holds => holds.calm pass.1 (by omega)⟩
 
-/-- From PQ, a stage other than the seat pass keeps the slot, never lowers the end of the
-consolidation queue, keeps the registry indexable, and keeps the invariant of the previous epoch. -/
+/-- From PQ, a stage other than the seat pass keeps the slot and the registry indexable.
+
+It never lowers the end of the consolidation queue.
+
+It keeps the invariant of the previous epoch. -/
 private theorem stage_counted_previous {config : Config} {checks : SignatureChecks}
     {k : EpochStage} {a b : BeaconState preset fork} (pq : .pq ≤ fork) (seats : k ≠ .seats)
     (ok : EpochStage.action config checks k a = .ok b) :
@@ -1204,11 +1211,13 @@ private theorem stage_counted_previous {config : Config} {checks : SignatureChec
   rw [validators]
   exact id
 
-/-- From PQ, an epoch moves the counting invariant from the previous epoch to the current one. It
-keeps the slot and never lowers the end of the consolidation queue.
+/-- From PQ, an epoch moves the counting invariant from the previous epoch to the current one.
 
-The stages up to the seat pass keep the invariant of the previous epoch, the prune of the seat
-pass moves it, and the stages after keep it at the current epoch. -/
+It keeps the slot and never lowers the end of the consolidation queue.
+
+The stages up to the seat pass keep the invariant of the previous epoch.
+
+The prune of the seat pass moves it, and the stages after keep it at the current epoch. -/
 theorem processEpoch_counted {config : Config} {checks : SignatureChecks}
     {s t : BeaconState preset fork} (pq : .pq ≤ fork) (indexable : s.RegistryIndexable)
     (live : getCurrentEpoch s < FAR_FUTURE_EPOCH)

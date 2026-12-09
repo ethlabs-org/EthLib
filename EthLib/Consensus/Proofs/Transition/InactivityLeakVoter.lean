@@ -896,8 +896,9 @@ theorem voterEpoch_processEpoch (altair : .altair ≤ fork)
         (processPendingConsolidations_kept edge).1.1⟩
     · subst edge
       exact ⟨.refl index _, BalanceNotLowered.refl index _, fun _ => rfl⟩
-  -- From PQ the seat pass keeps each validator's key, effective balance and credentials, and the
-  -- balances.
+  -- From PQ the seat pass keeps each validator's key, effective balance and credentials.
+  --
+  -- It also keeps the balances.
   have seatedKept : ValidatorsKept consolidated seated ∧
       seated.balances = consolidated.balances := by
     have edge := EpochStage.action_cases.mp seatedOk

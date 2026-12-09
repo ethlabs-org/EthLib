@@ -255,8 +255,9 @@ private theorem pendingConsolidations_kept {pq : .pq ≤ fork} {electra : .pectr
   repeat' (split at computed <;> try cases computed)
   exact pass ‹_›
 
-/-- From PQ, every epoch stage before the effective-balance updates but the seat pass keeps what
-`KeptCore` keeps. -/
+/-- This covers the epoch stages before the effective-balance updates, except the seat pass.
+
+From PQ, each of them keeps what `KeptCore` keeps. -/
 private theorem edge_core (pq : .pq ≤ fork) {stage : EpochStage} {s t : BeaconState preset fork}
     (edge : EpochStage.Edge config checks stage s t)
     (member : stage ∈ EpochStage.stagesBefore .effectiveBalances) (seats : stage ≠ .seats) :

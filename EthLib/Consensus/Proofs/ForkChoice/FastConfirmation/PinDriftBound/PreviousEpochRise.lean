@@ -326,7 +326,7 @@ private theorem charge_flip (h : Setting config checks g split fin pulled anc co
     Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps r.chainSteps)
   obtain ⟨kindC, -, -⟩ := Internal.capAt_kind (z := cs) h i inside
   obtain ⟨kindA, -, -⟩ := Internal.capAt_kind (z := as) h i insideA
-  have capMono := Internal.cap_le_cap_of_run h.caps r i
+  have capMono := Internal.cap_le_cap_of_run_of_lt_pq h.caps r i h.beforePq
   have minMax := UInt64.le_iff_toNat_le.mp h.caps.compounding
   have capC : PinTerms.capAt (⟨fork, cs⟩ : ForkedBeaconState preset) i =
       preset.MIN_ACTIVATION_BALANCE.toNat := by omega
@@ -554,7 +554,8 @@ private theorem charge_rise_fold (h : Setting config checks g split fin pulled a
   · rw [Run.balancePath_append] at hz
     rcases List.mem_append.mp hz with head | tail
     · simp only [Run.balancePath, List.mem_append, List.mem_singleton] at head
-      have capA := Internal.cap_le_cap_of_run h.caps (Run.nil.snoc step) i
+      have capA := Internal.cap_le_cap_of_run_of_lt_pq h.caps (Run.nil.snoc step) i
+        (bFork ▸ h.beforePq)
       rcases head with rfl | onStep
       · exact capA
       · rcases stepPath z onStep with rfl | rfl
@@ -818,8 +819,8 @@ private theorem charge_effective_bound_of
           (registryGrows_of_chainSteps (Run.nil.snoc step : Run config checks a b).chainSteps)
       obtain ⟨_, foundB⟩ : ∃ w, b.state.validators.data[v.toNat]? = some w :=
         ⟨_, Array.getElem?_eq_getElem insideB⟩
-      have capMono := Internal.cap_le_cap_of_run h.caps (Run.nil.snoc step : Run config checks a b)
-        v.toNat
+      have capMono := Internal.cap_le_cap_of_run_of_lt_pq h.caps
+        (Run.nil.snoc step : Run config checks a b) v.toNat (bFork ▸ h.beforePq)
       obtain ⟨capAmin, large⟩ : PinTerms.capAt a v.toNat = preset.MIN_ACTIVATION_BALANCE.toNat ∧
           preset.MIN_ACTIVATION_BALANCE.toNat < PinTerms.capAt b v.toNat := by
         have ca := Internal.capAt_of_found (aFork ▸ electra) (aFork ▸ h.beforePq) foundA

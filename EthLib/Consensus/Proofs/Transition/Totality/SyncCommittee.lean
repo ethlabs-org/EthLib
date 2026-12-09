@@ -223,7 +223,8 @@ theorem proposerDraw_eq_of_electra_iff {fork' : Base.Fork}
 
 The two forks must be on the same side of Electra and of PQ. -/
 private theorem balanceWeightedSearch_eq_of_electra_iff {fork' : Base.Fork}
-    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (pq : .pq ≤ fork' ↔ .pq ≤ fork) (indices : Array ValidatorIndex)
+    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (pq : .pq ≤ fork' ↔ .pq ≤ fork)
+    (indices : Array ValidatorIndex)
     (balances : Array Gwei) (order : Nat → Nat) (seed : Bytes32) (size : Nat) :
     ∀ left, ∀ {selected : Array ValidatorIndex} {bound : selected.size ≤ size} {i : Nat}
       (random' : { random // random = drawHash fork' seed i })

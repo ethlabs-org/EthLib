@@ -151,17 +151,21 @@ private theorem DepartureQueueTrace.cut_le {earliest epoch : Epoch} {available l
         · rw [ite_eq_right opened] at whole
           omega
 
-/-- Every charge of a run from a state reached from genesis is at most the Electra cap. -/
+/-- Before PQ, every charge of a run from a state reached from genesis is at most the Electra cap.
+
+From PQ a compounding validator can hold `MAX_EFFECTIVE_BALANCE_PQ`. -/
 private theorem charge_amount_le {g w x : ForkedBeaconState preset}
     (shared : Run config checks g w) (suffix : Run config checks w x)
-    (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset) :
+    (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    (early : x.fork < .pq) :
     ∀ c ∈ suffix.departureCharges, c.amount ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
   induction suffix with
   | nil => simp [Run.departureCharges]
   | @snoc middle last pre step ih =>
     intro charge member
+    have middleEarly : middle.fork < .pq := Nat.lt_of_le_of_lt step.chainStep.fork_le early
     rcases List.mem_append.mp member with earlier | latest
-    · exact ih charge earlier
+    · exact ih middleEarly charge earlier
     · obtain ⟨⟨old, i⟩, present, added⟩ := List.mem_filterMap.mp latest
       dsimp only at added
       split at added
@@ -170,16 +174,18 @@ private theorem charge_amount_le {g w x : ForkedBeaconState preset}
         · cases Option.some.inj added
           have found : middle.state.validators.data[i]? = some old := by
             simpa only [Array.getElem?_toList] using List.mem_zipIdx_iff_getElem?.mp present
-          -- The charge is an effective balance of a state reached from genesis.
-          have capped := UInt64.le_iff_toNat_le.mp ((shared.append pre).effectiveBalance_capped
-            genesis caps old (Array.mem_of_getElem? found))
-          have largest := withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset
-            middle.fork old
+          -- The charge is an effective balance of a state reached from genesis, before PQ.
+          have capped := UInt64.le_iff_toNat_le.mp
+            ((shared.append pre).effectiveBalance_capped_of_lt_pq genesis caps middleEarly old
+              (Array.mem_of_getElem? found))
+          have cap := UInt64.le_iff_toNat_le.mp
+            (withdrawalMaxEffectiveBalance_le_capMaxAt caps middle.fork old)
           have activation := UInt64.le_iff_toNat_le.mp caps.activation
           have compounding := UInt64.le_iff_toNat_le.mp caps.compounding
-          unfold Preset.largestEffectiveBalance at largest
+          have notPq : ¬ Fork.pq ≤ middle.fork := Nat.not_le_of_lt middleEarly
+          simp only [capMaxAt, notPq, ↓reduceIte] at cap
           dsimp only
-          omega
+          split at cap <;> omega
         · cases added
 
 /-- An exit after the epoch of `x` that is scheduled at `x` has a charge in the run from `w`.
@@ -402,7 +408,8 @@ theorem exitCarryExcess_le_of_settled {g w x : ForkedBeaconState preset}
       obtain ⟨inRun, window⟩ := List.mem_filter.mp member
       simp only [decide_eq_true_eq] at window
       obtain ⟨called, present, index, epoch, amount⟩ := matched charge inRun
-      have capped := charge_amount_le shared suffix genesis caps charge inRun
+      have capped := charge_amount_le shared suffix genesis caps
+        (Nat.lt_trans early (by decide)) charge inRun
       refine ⟨called, List.mem_filter.mpr ⟨present, ?_⟩, index, epoch, amount⟩
       simp only [decide_eq_true_eq]
       omega) (high + 1)

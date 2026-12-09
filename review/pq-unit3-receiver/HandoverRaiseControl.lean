@@ -5,28 +5,37 @@ import EthLib.Consensus.Transition.EpochUpdates
 /-!
 # From PQ a consolidation raises a seatless handover holder from 32 ETH to 8192 ETH
 
-Arbitrary-state control for the handover form `risesHandover` of the receiver row. It says that
-a replaced seat holder's effective balance at the source is at most its effective balance at the
-handover plus `R`.
+Arbitrary-state control for the handover form `risesHandover` of the receiver row.
 
-One constructed PQ state `p0` at slot 80, epoch 10, on the minimal preset. It is not a run from
-genesis.
+It is a bound on a replaced seat holder.
 
-- Validator 0, the holder H: compounding, with a stored maximum of 8192 ETH, active, not
-  exiting, 32 ETH balance and effective balance. Its first attester record joins at epoch 0 and
-  leaves at epoch 10. That is the shape `replaceAttestingValidator` leaves: it writes the attester
-  exit epoch of the replaced record, not the validator's exit epoch. The record attests at the
-  previous epoch 9, so pruning against the previous epoch keeps it.
-- Validator 1, the source S: 8160 ETH balance and effective balance, exit epoch 5 and withdrawable
-  epoch 9.
+Its effective balance at the source is at most its effective balance at the handover plus `R`.
+
+One constructed PQ state `p0` at slot 80, epoch 10, on the minimal preset.
+
+It is not a run from genesis.
+
+- Validator 0, the holder H: compounding, with a stored maximum of 8192 ETH, active, not exiting.
+  H has 32 ETH balance and effective balance.
+  Its first attester record joins at epoch 0 and leaves at epoch 10.
+  That is the shape `replaceAttestingValidator` leaves.
+  It writes the attester exit epoch of the replaced record, not the validator's exit epoch.
+  The record attests at the previous epoch 9, so pruning against the previous epoch keeps it.
+- Validator 1, the source S: 8160 ETH balance and effective balance.
+  S has exit epoch 5 and withdrawable epoch 9.
 - One pending consolidation moves S to H.
 
-`holder_reserve_seatless` shows that H holds a handed-over record, is in the reserve at epoch 10
-and holds no seat. `handover_raised_to_8192` shows that one `processPendingConsolidations` raises
-H's effective balance from 32 ETH to 8192 ETH, by `increaseFrozenEffectiveBalance`.
+`holder_reserve_seatless` shows that H holds a handed-over record.
 
-If H had 32 ETH at its handover, `risesHandover` needs `R ≥ 8160 ETH`, which is
-`MAX_EFFECTIVE_BALANCE_PQ - 32 ETH`.
+It also shows that H is in the reserve at epoch 10 and holds no seat.
+
+`handover_raised_to_8192` shows what one `processPendingConsolidations` does to H.
+
+It raises H's effective balance from 32 ETH to 8192 ETH, by `increaseFrozenEffectiveBalance`.
+
+If H had 32 ETH at its handover, `risesHandover` needs `R ≥ 8160 ETH`.
+
+That bound is `MAX_EFFECTIVE_BALANCE_PQ - 32 ETH`.
 -/
 
 namespace EthLib.Consensus.HandoverRaiseControl
@@ -122,8 +131,13 @@ def p0 : BeaconState Preset.minimal .pq where
   validatorPreregistrations := fun _ => ⟨#[]⟩
   attesterRecords := fun _ => ⟨#[handedOver]⟩
 
-/-- H's first record has a finite attester exit epoch, 10. H attested at the previous epoch 9; at
-epoch 10 it is in the reserve and holds no seat. Its maximum is 8192 ETH. -/
+/-- H's first record has a finite attester exit epoch, 10.
+
+H attested at the previous epoch 9.
+
+At epoch 10 it is in the reserve and holds no seat.
+
+Its maximum is 8192 ETH. -/
 theorem holder_reserve_seatless :
     getAttesterRecord? p0 (by decide) 0 = some handedOver ∧
       handedOver.attesterExitEpoch ≠ FAR_FUTURE_EPOCH ∧
@@ -161,19 +175,38 @@ theorem handover_raised_to_8192 :
 The guard `c < handover.epoch` alone does not make `risesHandover` hold with `R = 0`.
 
 A handed-over holder still attests until its record ends, so it may exit voluntarily before then.
-If the consolidation epoch that ends its record is far enough away, it can be withdrawn before that
-epoch. A deposit to a withdrawn validator is credited outside the churn. The holder is then not
-active, so its update cap is its maximum and not its effective balance.
 
-`q0` is that last epoch: a PQ state at epoch 10 in which W, validator 0, exited at epoch 5 and is
-withdrawn from epoch 9. The sweep has already taken its balance, so W has 0 ETH balance and
-effective balance. Pruning has removed its record. A pending deposit of 2048 ETH names W's key.
+The consolidation epoch that ends its record can be far enough away.
+
+Then the holder can be withdrawn before that epoch.
+
+A deposit to a withdrawn validator is credited outside the churn.
+
+The holder is then not active, so its update cap is its maximum and not its effective balance.
+
+`q0` is that last epoch: a PQ state at epoch 10.
+
+In `q0`, W, validator 0, exited at epoch 5 and is withdrawn from epoch 9.
+
+The sweep has already taken its balance, so W has 0 ETH balance and effective balance.
+
+Pruning has removed its record.
+
+A pending deposit of 2048 ETH names W's key.
+
 Validator 1, A, is a seated attester that keeps the active total above 0.
 
-`withdrawn_holder_rises` runs the pending deposits, then the effective balance update. W ends
-with 2048 ETH of effective balance while it is not active. A run whose handover of W books its
-charge at 32 ETH, with the end of W's record after epoch 10, breaks the guarded premise with
-`R = 0`. That run is reasoned from the rules; this control checks only its last epoch.
+`withdrawn_holder_rises` runs the pending deposits, then the effective balance update.
+
+W ends with 2048 ETH of effective balance while it is not active.
+
+Take a run whose handover of W books its charge at 32 ETH.
+
+In that run, W's record ends after epoch 10.
+
+That run breaks the guarded premise with `R = 0`.
+
+That run is reasoned from the rules; this control checks only its last epoch.
 -/
 
 /-- Compounding credentials with no stored maximum, so the maximum is 2048 ETH. -/
@@ -202,14 +235,16 @@ def q0 : BeaconState Preset.minimal .pq :=
     pendingConsolidations := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
     attesterRecords := fun _ => ⟨#[⟨1, 0, FAR_FUTURE_EPOCH⟩]⟩ }
 
-/-- What the control reads of W: its balance, its effective balance, and whether it is active at
-epoch 10. -/
+/-- What the control reads of W: its balance, its effective balance, and whether it is active.
+
+The activity check is at epoch 10. -/
 def readWithdrawn (state : BeaconState Preset.minimal .pq) : Option (Gwei × Gwei × Bool) := do
   let validator ← state.validators.data[0]?
   return (← state.balances.data[0]?, validator.effectiveBalance, isActiveValidator validator 10)
 
-/-- W starts at 0 ETH, the deposit credits 2048 ETH, and the update raises W's effective balance
-to 2048 ETH while W is not active. -/
+/-- W starts at 0 ETH, and the deposit credits 2048 ETH.
+
+The update raises W's effective balance to 2048 ETH while W is not active. -/
 theorem withdrawn_holder_rises :
     readWithdrawn q0 = some (0, 0, false) ∧
       (processPendingDeposits Config.minimal .bls q0 (by decide) >>=

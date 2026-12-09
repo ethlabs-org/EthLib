@@ -1052,9 +1052,13 @@ theorem horizonCeiling_far_of_anchor {epochCharge horizon blocks : Nat}
 
 /-! ## Capped charges
 
-When every effective balance is within its credential cap, a booking amount is at most
-`bidCapAt` of its fork, and so at most `bidCapAt preset .pq`, since from PQ a stored cap reaches
-`MAX_EFFECTIVE_BALANCE_PQ`.
+Suppose that every effective balance is within its credential cap.
+
+Then a booking amount is at most `bidCapAt` of its fork.
+
+From PQ a stored cap reaches `MAX_EFFECTIVE_BALANCE_PQ`.
+
+So the amount is also at most `bidCapAt preset .pq`.
 
 A request then charges at most `requestChargeCapped`, 256 epochs on mainnet.
 

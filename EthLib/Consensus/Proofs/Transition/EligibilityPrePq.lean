@@ -561,8 +561,7 @@ private theorem finalized_ne_far {state : BeaconState preset fork} (holds : Inva
   ne_far_of_le_previous
     (UInt64.le_trans (UInt64.le_trans holds.ordered.1 holds.ordered.2) holds.settled)
 
-/-- Under the invariant all three checkpoint epochs are at most the previous epoch, so below
-FAR. -/
+/-- Under the invariant all three checkpoint epochs are at most the previous epoch, so below FAR. -/
 private theorem checkpoints_ne_far {state : BeaconState preset fork} (holds : Invariant state) :
     state.previousJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
       state.currentJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
@@ -696,10 +695,13 @@ theorem Run.activatedEligible_firstPq {g x y : ForkedBeaconState preset}
 
 /-- From PQ, a step from a state with the invariant keeps Q, unless an epoch is one slot.
 
-No upgrade is due from PQ, so a slot step is one slot. The invariant keeps the three checkpoint
-epochs below FAR, which the seat pass of an epoch needs. A late registration in a block sets an
-eligibility epoch to the epoch after the current one, which is not FAR unless an epoch is one
-slot. -/
+No upgrade is due from PQ, so a slot step is one slot.
+
+The invariant keeps the three checkpoint epochs below FAR, which the seat pass of an epoch needs.
+
+A late registration in a block sets an eligibility epoch to the epoch after the current one.
+
+That epoch is not FAR unless an epoch is one slot. -/
 theorem Step.activatedEligible_of_pq (slots : preset.SLOTS_PER_EPOCH ≠ 1)
     {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (pq : .pq ≤ x.fork) (holds : Invariant x.state)
