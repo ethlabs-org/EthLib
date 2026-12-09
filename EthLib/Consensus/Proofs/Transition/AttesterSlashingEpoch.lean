@@ -66,8 +66,16 @@ theorem isValidIndexedAttestation_of_indicesWellShaped_eq_false
     {attestation : IndexedAttestation preset fork}
     (bad : indicesWellShaped attestation = false) :
     isValidIndexedAttestation config checks state attestation = .ok false := by
+  -- The type of the indices bounds their count, so only the first two shapes can fail.
+  have early : attestation.attestingIndices.data.toList = [] ∨
+      attestation.attestingIndices.data.toList ≠
+        sortedSet attestation.attestingIndices.data.toList := by
+    rcases indicesWellShaped_eq_false_iff.mp bad with empty | unsorted | ⟨-, over⟩
+    · exact .inl empty
+    · exact .inr unsorted
+    · exact absurd (by simpa using attestation.attestingIndices.bound) (Nat.not_le_of_lt over)
   unfold isValidIndexedAttestation
-  rw [ite_eq_left_of_eq_true _ _ (eq_true (indicesWellShaped_eq_false_iff.mp bad))]
+  rw [ite_eq_left_of_eq_true _ _ (eq_true early)]
   rfl
 
 /-- A key read at indices that each name a validator gives the keys of those validators, in order.

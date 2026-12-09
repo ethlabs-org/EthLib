@@ -210,10 +210,17 @@ theorem BeaconBlockBody.sized_of_lt [LawfulSszType (BeaconBlockBody preset fork)
     intro α _ n
     rw [desc_forkList before]
     rfl
-  have forkBitlist : ∀ {n : Nat},
-      (SszType.desc (ForkBitlist .glamsterdam fork n)).countsBounded = decide (n < 2 ^ 256) := by
+  have limitedForkList : ∀ {α : Type} [SszType α] {n : Nat},
+      (SszType.desc (LimitedForkList .glamsterdam fork α n)).countsBounded
+        = (decide (n < 2 ^ 256) && (SszType.desc α).countsBounded) := by
+    intro α _ n
+    rw [desc_limitedForkList before]
+    rfl
+  have limitedForkBitlist : ∀ {n : Nat},
+      (SszType.desc (LimitedForkBitlist .glamsterdam fork n)).countsBounded =
+        decide (n < 2 ^ 256) := by
     intro n
-    rw [desc_forkBitlist before]
+    simp only [SszType.desc, gloas, ite_false]
     rfl
   have attesters : maxAttesters preset fork < 2 ^ 256 := by
     unfold maxAttesters
@@ -237,16 +244,16 @@ theorem BeaconBlockBody.sized_of_lt [LawfulSszType (BeaconBlockBody preset fork)
     unfold SszType.desc Attestation.instSszType SszType.forkContainer
     by_cases electra : Fork.pectra ≤ fork <;>
       simp [gloas, electra, SszType.container, SszFields.descs, Desc.countsBounded,
-        Desc.allCountsBounded, forkBitlist, attesters, signature] <;> decide
+        Desc.allCountsBounded, limitedForkBitlist, attesters, signature] <;> decide
   have indexed : (SszType.desc (IndexedAttestation preset fork)).countsBounded = true := by
     unfold SszType.desc instSszTypeIndexedAttestation SszType.forkContainer
     simp [gloas, SszType.container, SszFields.descs, Desc.countsBounded,
-      Desc.allCountsBounded, forkList, attesters, signature]
+      Desc.allCountsBounded, limitedForkList, attesters, signature]
     decide
   have requests : (SszType.desc (ExecutionRequests preset fork)).countsBounded = true := by
     unfold SszType.desc ExecutionRequests.instSszType SszType.forkContainer
     simp [gloas, heze, noPq, SszType.container, SszFields.descs, Desc.countsBounded,
-      Desc.allCountsBounded, forkList, bound]
+      Desc.allCountsBounded, forkList, limitedForkList, bound]
     decide
   have payload := ExecutionPayload.countsBounded_of_lt (preset := preset) before
   unfold SszType.desc BeaconBlockBody.instSszType SszType.forkContainer
