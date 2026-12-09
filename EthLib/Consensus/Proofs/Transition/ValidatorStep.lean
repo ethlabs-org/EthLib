@@ -4543,9 +4543,7 @@ private theorem CapStep.pendingAtFork {f : Fork} {s t : BeaconState preset f}
     refine ⟨processPendingDeposits_of (CapStepR config) CapStepR.refl
       (fun one two => one.trans two) (fun admitted => CapStepR.applyPendingDepositPq admitted)
       (fun a _ _ => CapStepR.data rfl) ok, ?_, ?_, ?_, ?_⟩
-    -- From PQ an admission or a top-up can book a replaced signer later or at
-    -- `FAR_FUTURE_EPOCH`, so these facts are stated only before PQ
-    -- (`review/pq-validator-caps/BookingControl.lean`).
+    -- These facts are stated only before PQ; PQ-FORK gives why, under the `CapStep` companions.
     all_goals exact fun early => absurd pq (Nat.not_le_of_lt early)
   rw [processPendingDepositsAtFork_of_before config checks s electra (Nat.lt_of_not_le pq)] at ok
   obtain ⟨step, funded, partials, charge, scheduled⟩ := CapStep.pending ok

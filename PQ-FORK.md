@@ -1060,7 +1060,9 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
   The second concludes the slashings-vector bound `∨ …` for a newly slashed one.
   `CapStep.unqueued` gains a third conjunct, which `trans` reads: from PQ, a validator with an assigned exit and activation `FAR` keeps activation `FAR`.
   `CapStep.run` and `Run.validatorCap_mono` keep their statements.
-  Control: `reserveExit_breaks_capStep` (`44e608fbb`): a slashed reserve validator goes from 14/14 to 11/11.
+  Not forced on the current mechanism (workbench#13/7545323330): its control, `reserveExit_breaks_capStep` (`44e608fbb`), ran the reserve exit that unit 3 removed.
+  No PQ step lemma of `ValidatorStep` builds the activation-`FAR` case of `withdrawal` or `frozen`; only `CapStep.trans` carries it.
+  The exit that the upgrade lowers still needs the `exit = PQ_FORK_EPOCH` case of `frozen`, with control `upgrade_lowers_assigned_exit` (`8fd8e28e0`).
 - `SlashedActivated state` states that every slashed validator has an exit and an activation other than `FAR`.
   `Run.newly_slashed_withdrawableEpoch`, `Run.slashed_withdrawableEpoch_mono_epoch` and `Run.slashed_withdrawable_eq` take `start : SlashedActivated x.state ∧ ∀ heze, x.fork < .pq → RegisteredValidatorsEligible x.state heze` and exclude the exception with it.
   The latter two drop their premise that the queried validator has an assigned exit, since `start` supplies it.
@@ -1076,8 +1078,11 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
   The last case states that the validator before the reserve exit was never activated; proving the exception about the validator after the block needs a frame over the later block steps, which is open.
 - The `CapStep` companions `AssignedPartials`, `UnassignedEligibleBalance` and `ScheduledFree` take `f < .pq`; every reader is before Gloas.
   The pre-key charge conjunct of `CapStep.registry` takes `f < .pq`.
-  Control: `booking_raises_preKeyCharge`: at a `FAR` booking the charge of a replaced signer rises from 32 to 64 ETH.
-  Controls: `booking_unassigns_partial`, `booking_unassigns_underfunded` (both with a `FAR` consolidation cursor) and `booking_schedules_underfunded` (an ordinary cursor).
+  `UnassignedEligibleBalance` is forced, by `registry_exits_unseated` and `refund_breaks_unassignedEligibleBalance` (`review/pq-validator-caps/UnseatedRefundControl.lean`).
+  There the registry stage exits an unseated entrant with no activation, and at its withdrawable epoch the sweep withdraws its whole balance.
+  The old controls of the other three cuts ran `moveToActiveValidator`, which unit 3 removed.
+  `moveToAttestingSet` writes an activation only when it is `FAR`.
+  So the pre-key charge conjunct, `AssignedPartials` and `ScheduledFree` are not known to be forced on the current mechanism (workbench#13/7545323330, reasoned and not kernel-checked).
 - `processUpgrades_validators_of_electra` and `processUpgrades_retained_data` take `post.fork < .pq`, as `upgradeNext_validators_of_electra` does.
 - `advanceSlotAcross_consolidationQueue`, `departure_charges_le_window_electra_cap` and `queueCarry_le_of_tail` take `fork < .pq`.
   At PQ, admissions book consolidation churn and reserve exits spend none.
