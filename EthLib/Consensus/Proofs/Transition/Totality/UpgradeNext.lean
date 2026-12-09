@@ -184,9 +184,10 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
 The restart needs room for the first exit epoch after the upgrade epoch, nonzero churn quotients
 and a total active balance (`restartDepartureQueues_exists_ok`). With every effective balance of
 `pre` at most `MAX_EFFECTIVE_BALANCE_PQ`, the merge keeps that bound
-(`mergeConsolidationRegistrations_keeps`) and the upgrade keeps each effective balance, so the total
-is at most `MAX_ACTIVE_VALIDATORS` records of that bound. On mainnet that product is `2^14`
-records of 8,192 ETH, or 8,192 · 10^9 Gwei each: 134,217,728,000,000,000 Gwei, below `2^57`. -/
+(`mergeConsolidationRegistrations_keeps`) and the upgrade keeps each effective balance, so the sum
+of active effective balances is at most `MAX_ACTIVE_VALIDATORS` records of that bound. On mainnet
+that product is `2^14` records of 8,192 ETH, or 8,192 · 10^9 Gwei each:
+134,217,728,000,000,000 Gwei, below `2^57`. -/
 theorem upgradeToPq_exists_ok_of_capped {pre : BeaconState preset .hegota}
     (slots : preset.SLOTS_PER_EPOCH ≠ 0)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
