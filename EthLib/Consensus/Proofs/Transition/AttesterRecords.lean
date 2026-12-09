@@ -1124,18 +1124,36 @@ theorem ActivityStep.of_updateRegistryEntryElectra {config : Config} (pq : .pq �
 
 /-- The exit of unseated entrants keeps the records and every activation epoch. -/
 theorem ActivityStep.of_exitUnseatedEntrants {config : Config} {s t : BeaconState preset fork}
-    (computed : exitUnseatedEntrants config s = .ok t) : ActivityStep s t := by
+    {pq : .pq ≤ fork} (computed : exitUnseatedEntrants config s pq = .ok t) : ActivityStep s t := by
   unfold exitUnseatedEntrants at computed
   refine foldlM_ok_rel ActivityStep ActivityStep.refl (fun one two => one.trans two)
     (fun w position w' step => ?_) computed
   obtain ⟨v, found, step⟩ := bind_ok_iff.mp step
   have read := getValidatorAt_eq_ok_iff.mp found
+  -- A validator already exiting is kept.
   split at step
-  · obtain ⟨_, -, set⟩ := bind_ok_iff.mp step
-    exact .of_setValidatorAt read (by rfl) set
   · simp only [pure, Except.pure, Except.ok.injEq] at step
     subst step
     exact .refl _
+  -- The test for an unregistered entrant reads the state and writes nothing.
+  have exitOrKeep : ∀ unregistered : Bool,
+      (if (unregistered || isEligibleForActivation w v) = true then do
+          let withdrawableEpoch ←
+            liftArith (addChecked (getCurrentEpoch s) config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY)
+          w.setValidatorAt position { v with exitEpoch := getCurrentEpoch s, withdrawableEpoch }
+        else pure w) = .ok w' → ActivityStep w w' := by
+    intro unregistered computed
+    split at computed
+    · obtain ⟨_, -, set⟩ := bind_ok_iff.mp computed
+      exact .of_setValidatorAt read (by rfl) set
+    · simp only [pure, Except.pure, Except.ok.injEq] at computed
+      subst computed
+      exact .refl _
+  dsimp only at step
+  split at step
+  · obtain ⟨_, -, step⟩ := bind_ok_iff.mp step
+    exact exitOrKeep _ step
+  · exact exitOrKeep _ step
 
 /-- From PQ, a registry entry update keeps the size of the registry. -/
 theorem size_updateRegistryEntryElectra {config : Config} {s t : BeaconState preset fork}
@@ -1156,39 +1174,23 @@ theorem size_updateRegistryEntryElectra {config : Config} {s t : BeaconState pre
   · simp only [pure, Except.pure, Except.ok.injEq] at computed
     rw [computed]
 
-/-- From PQ, the registry updates keep the records unique and following activation, with no
-ceiling: their prune keeps a sublist, the registry pass and the exits of unseated entrants write
-no record and no activation, and the seat updates move only validators with no record. -/
+/-- From PQ, the registry updates keep the records unique and following activation.
+
+From b002504af they are the registry pass alone, which writes no record and no activation.
+
+The prune, the seat updates and the exits of unseated entrants run after the consolidations. -/
 theorem processRegistryUpdates_follow {config : Config} {s t : BeaconState preset fork}
     (pq : .pq ≤ fork) (unique : Unique (records s pq)) (held : RecordsFollowActivation s pq)
-    (indexable : s.validators.data.size ≤ 2 ^ 64) (live : getCurrentEpoch s < FAR_FUTURE_EPOCH)
+    (_indexable : s.validators.data.size ≤ 2 ^ 64) (_live : getCurrentEpoch s < FAR_FUTURE_EPOCH)
     (computed : processRegistryUpdates config s = .ok t) :
     Unique (records t pq) ∧ RecordsFollowActivation t pq ∧ ActivationKept s t ∧
       t.slot = s.slot := by
-  simp only [processRegistryUpdates, pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok] at computed
-  obtain ⟨pruned, prunedOk, updated, pass, seated, seatedOk, exited⟩ := computed
-  obtain ⟨sub, -, -, prunedSlot, prunedValidators⟩ := pruneAttesterRecords_records prunedOk
-  have pUnique : Unique (records pruned pq) := unique.sublist sub
-  have pHeld : RecordsFollowActivation pruned pq :=
-    held.of_kept (.of_data (congrArg (·.data) prunedValidators)) fun r member => sub.subset member
-  have passStep : ActivityStep pruned updated :=
+  simp only [processRegistryUpdates, pq, ↓reduceIte] at computed
+  have passStep : ActivityStep s t :=
     foldlM_ok_rel ActivityStep ActivityStep.refl (fun one two => one.trans two)
-      (fun _ _ _ ok => .of_updateRegistryEntryElectra pq ok) pass
-  have passSize : updated.validators.data.size = pruned.validators.data.size :=
-    foldlM_ok_rel (fun a b : BeaconState preset fork => b.validators.data.size = a.validators.data.size)
-      (fun _ => rfl) (fun one two => two.trans one)
-      (fun _ _ _ ok => size_updateRegistryEntryElectra ok) pass
-  obtain ⟨uUnique, uHeld⟩ := passStep.follow pUnique pHeld
-  have uEpoch : getCurrentEpoch updated = getCurrentEpoch s := by
-    simp only [getCurrentEpoch, passStep.slot, prunedSlot]
-  obtain ⟨sUnique, sHeld, sKept, -, seatSlot⟩ := processSeatUpdates_follow uUnique uHeld
-    (by rw [passSize, prunedValidators]; exact indexable) (uEpoch ▸ live) seatedOk
-  have exitStep := ActivityStep.of_exitUnseatedEntrants exited
-  obtain ⟨tUnique, tHeld⟩ := exitStep.follow sUnique sHeld
-  refine ⟨tUnique, tHeld, ?_, ?_⟩
-  · exact (ActivationKept.of_data (congrArg (·.data) prunedValidators)).trans
-      (passStep.kept.trans (sKept.trans exitStep.kept))
-  · rw [exitStep.slot, seatSlot, passStep.slot, prunedSlot]
+      (fun _ _ _ ok => .of_updateRegistryEntryElectra pq ok) computed
+  obtain ⟨tUnique, tHeld⟩ := passStep.follow unique held
+  exact ⟨tUnique, tHeld, passStep.kept, passStep.slot⟩
 
 /-- An attesting validator has a record, and its activation epoch has come. -/
 theorem attesting_facts {s : BeaconState preset fork} {pq : .pq ≤ fork} {i : ValidatorIndex}
@@ -1218,98 +1220,6 @@ theorem foldl_keep_or_take {α : Type} (f : Option α → α → Option α)
       · exact .inr (Option.some.inj (took.symm.trans first) ▸ List.mem_cons_self ..)
       · exact .inl (kept.symm.trans first)
     · exact .inr (List.mem_cons_of_mem _ inner)
-
-/-- A replacement of the smallest holder by a validator with no record keeps the records unique
-and following activation. -/
-theorem replaceSmallest_follow {config : Config} {s t : BeaconState preset fork}
-    {pq : .pq ≤ fork} {index : ValidatorIndex} {balance : Gwei} {won : Bool}
-    (unique : Unique (records s pq)) (held : RecordsFollowActivation s pq)
-    (fresh : index ∉ (records s pq).map (·.validatorIndex))
-    (ok : replaceSmallestAttestingValidator config s pq index balance = .ok (t, won)) :
-    Unique (records t pq) ∧ RecordsFollowActivation t pq ∧ ActivationKept s t ∧
-      t.slot = s.slot := by
-  unfold replaceSmallestAttestingValidator at ok
-  obtain ⟨churn, -, ok⟩ := bind_ok_iff.mp ok
-  split at ok
-  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
-    obtain ⟨rfl, -⟩ := ok
-    exact ⟨unique, held, .refl _, rfl⟩
-  obtain ⟨replaceable, mapped, ok⟩ := bind_ok_iff.mp ok
-  split at ok
-  rotate_left
-  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
-    obtain ⟨rfl, -⟩ := ok
-    exact ⟨unique, held, .refl _, rfl⟩
-  rename_i smallest smallestBalance best
-  split at ok
-  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
-    obtain ⟨rfl, -⟩ := ok
-    exact ⟨unique, held, .refl _, rfl⟩
-  obtain ⟨t', replace, last⟩ := bind_ok_iff.mp ok
-  simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at last
-  obtain ⟨rfl, -⟩ := last
-  -- The smallest holder is a replaceable validator: it attests at the current epoch.
-  have inList : (smallest, smallestBalance) ∈ replaceable :=
-    (foldl_keep_or_take _ (fun b x => by
-      split
-      · exact .inl rfl
-      · split <;> simp) replaceable none _ best).resolve_left (by simp)
-  obtain ⟨holder, member, made⟩ := mapM_ok_mem mapped _ inList
-  obtain ⟨_, -, made⟩ := bind_ok_iff.mp made
-  simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at made
-  obtain ⟨rfl, -⟩ := made
-  unfold getReplaceableValidatorIndices at member
-  have attesting := (mem_getActiveValidatorIndices_pq pq).mp (List.mem_filter.mp member).1
-  obtain ⟨inIdx, v, read, low, high⟩ := attesting_facts attesting
-  obtain ⟨tUnique, tHeld, kept, -⟩ := replaceAttestingValidator_follow unique held fresh inIdx
-    ⟨v, read, fun far => by
-      have a := UInt64.le_iff_toNat_le.mp low
-      have b := UInt64.lt_iff_toNat_lt.mp high
-      have c := v.exitEpoch.toNat_lt
-      rw [far] at a
-      change 2 ^ 64 - 1 ≤ _ at a
-      omega⟩ replace
-  obtain ⟨-, -, -, -, -, -, -, -, slot⟩ := replaceAttestingValidator_records fresh inIdx replace
-  exact ⟨tUnique, tHeld, kept, slot⟩
-
-/-- A top-up keeps the records unique and following activation, with its refill. -/
-theorem applyTopUp_follow {config : Config} {s t : BeaconState preset fork}
-    {pq : .pq ≤ fork} {index : ValidatorIndex} {amount : Gwei}
-    (unique : Unique (records s pq)) (held : RecordsFollowActivation s pq)
-    (ok : applyTopUp config s pq index amount = .ok t) :
-    Unique (records t pq) ∧ RecordsFollowActivation t pq ∧ ActivationKept s t ∧
-      t.slot = s.slot := by
-  unfold applyTopUp at ok
-  obtain ⟨raised, raisedOk, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨_, _, raisedEq⟩ := increaseBalance_eq_ok_iff.mp raisedOk
-  have sameRecords : records raised pq = records s pq := by rw [raisedEq]; rfl
-  have sameSlot : raised.slot = s.slot := by rw [raisedEq]; rfl
-  have kept : ActivationKept s raised := .of_data (by rw [raisedEq]; rfl)
-  have rUnique : Unique (records raised pq) := sameRecords ▸ unique
-  have rHeld : RecordsFollowActivation raised pq :=
-    held.of_kept kept fun r member => sameRecords ▸ member
-  split at ok
-  rotate_left
-  · simp only [pure, Except.pure, Except.ok.injEq] at ok
-    subst ok
-    exact ⟨rUnique, rHeld, kept, sameSlot⟩
-  rename_i refill
-  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨⟨t', won⟩, replaced, last⟩ := bind_ok_iff.mp ok
-  simp only [pure, Except.pure, Except.ok.injEq] at last
-  subst last
-  have fresh : index ∉ (records raised pq).map (·.validatorIndex) := by
-    intro inIdx
-    unfold isRefillCandidate at refill
-    split at refill
-    · exact absurd refill (by simp)
-    · have contained : (getAttesterIndices raised pq).contains index = true :=
-        List.elem_eq_true_of_mem inIdx
-      simp only [Bool.and_eq_true, Bool.not_eq_true'] at refill
-      rw [contained] at refill
-      exact absurd refill.1.1.2 (by simp)
-  obtain ⟨tUnique, tHeld, tKept, tSlot⟩ := replaceSmallest_follow rUnique rHeld fresh replaced
-  exact ⟨tUnique, tHeld, kept.trans tKept, tSlot.trans sameSlot⟩
 
 /-! ## The upgrade to PQ -/
 
