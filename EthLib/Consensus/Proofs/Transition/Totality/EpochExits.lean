@@ -1344,17 +1344,16 @@ theorem bidCapAt_le_largest (fork : Base.Fork) :
 private def EffectiveBelow (s : BeaconState preset fork) : Prop :=
   ∀ v ∈ s.validators.data, v.effectiveBalance.toNat ≤ bidCapAt preset fork
 
-/-- From Electra, effective balances within their credential caps are at most `bidCapAt`. -/
-private theorem EffectiveBelow.of_capped {s : BeaconState preset fork} (electra : .pectra ≤ fork)
-    (capped : EffectiveBalancesCapped s) : EffectiveBelow s := by
-  intro v member
-  have cap := UInt64.le_iff_toNat_le.mp (capped v member)
+/-- From Electra, the bound of a validator's effective balance is at most the largest bid of its
+fork.
+
+From PQ a compounding bound also covers `MAX_EFFECTIVE_BALANCE_ELECTRA`, within `bidCap`. -/
+theorem capBoundAt_le_bidCapAt (electra : .pectra ≤ fork) (v : Validator) :
+    (capBoundAt preset fork v).toNat ≤ bidCapAt preset fork := by
   have within := withdrawalMaxEffectiveBalance_le_bidCapAt (preset := preset) electra v
-  refine Nat.le_trans cap ?_
   unfold capBoundAt
   split
   · rename_i pq
-    -- From PQ a compounding bound also covers `MAX_EFFECTIVE_BALANCE_ELECTRA`, within `bidCap`.
     have electraCap : preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ bidCapAt preset fork := by
       unfold bidCapAt bidCap
       simp only [pq.1, ↓reduceIte]
@@ -1362,6 +1361,13 @@ private theorem EffectiveBelow.of_capped {s : BeaconState preset fork} (electra 
     simp only [max]
     split <;> assumption
   · exact within
+
+/-- From Electra, effective balances within their credential caps are at most `bidCapAt`. -/
+private theorem EffectiveBelow.of_capped {s : BeaconState preset fork} (electra : .pectra ≤ fork)
+    (capped : EffectiveBalancesCapped s) : EffectiveBelow s := by
+  intro v member
+  exact Nat.le_trans (UInt64.le_iff_toNat_le.mp (capped v member))
+    (capBoundAt_le_bidCapAt electra v)
 
 /-- A state with the same effective balances keeps them at most `bidCapAt`. -/
 private theorem EffectiveBelow.of_effective {s t : BeaconState preset fork}
