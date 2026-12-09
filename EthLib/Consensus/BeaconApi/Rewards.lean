@@ -176,6 +176,9 @@ def attestationRewards (config : Config) (state : BeaconState preset fork)
     -- From Altair: the deltas of the three flags, in the order the transition applies them.
     let flags ← (List.finRange PARTICIPATION_FLAG_WEIGHTS.length).mapM
       (getFlagIndexDeltas config state altair)
+    -- From PQ the flag deltas of the previous epoch's orbit are scaled, as the transition scales
+    -- them; the inactivity deltas are not (WIP mirror of pq-fast/gloas-min-ring fa80959a1).
+    let flags ← if pq : .pq ≤ fork then flags.mapM (scaleOrbitDeltas state pq) else pure flags
     -- Each part is the reward minus the penalty of its flag.
     let flag (flagIndex : UInt64) (position : Nat) :=
       netDelta (flags.getD flagIndex.toNat (#[], #[])) position
@@ -224,7 +227,12 @@ def attestingBalance (state : BeaconState preset fork)
 
 /-- From Altair: the reward of one flag for an eligible validator that set it.
 
-It is what the transition gives a validator that set it, at the participation of the epoch. -/
+It is what the transition gives a validator that set it, at the participation of the epoch.
+
+From PQ it is the reward of a core validator of that effective balance: EthLib's convention, since
+the source defines no ideal reward for the ring. The transition scales an orbit validator's flag
+reward by the orbit's candidates over its size, and this ideal reward is not scaled, even when the
+validator that represents the balance is in the orbit. -/
 def idealFlagReward (config : Config) (state : BeaconState preset fork) (altair : .altair ≤ fork)
     (flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length) (index : ValidatorIndex) :
     Except TransitionError Gwei := do
