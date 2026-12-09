@@ -22,14 +22,15 @@ private theorem applyPendingDeposit_slashings {state after : BeaconState preset 
     {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     after.slashings = state.slashings := by
-  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨_, state', added, rest⟩
+  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
+    ⟨-, _, added, rfl | ⟨_, _, -, rfl⟩⟩
   · rfl
   · obtain ⟨_, set⟩ := increaseBalance_ok raised
     obtain ⟨_, rfl⟩ := setBalance_ok set
     rfl
-  · -- From PQ a registration may follow, which keeps the slashed balances.
-    rcases rest with same | ⟨_, _, _, same⟩ <;> subst same <;>
-      exact (addValidatorToRegistry_history added).1
+  · exact (addValidatorToRegistry_history added).1
+  -- A PQ registration writes only the registrations.
+  · exact (addValidatorToRegistry_history added).1
 
 /-- A fork before Altair is not at least Electra. -/
 private theorem not_pectra_of_lt_altair {fork : Base.Fork} (before : fork < .altair) :
@@ -73,14 +74,15 @@ private theorem balanceSum_genesisDeposit_le {state after : BeaconState preset f
     have := balanceSum_applyPendingDeposit_le applied
     refine ⟨(applyPendingDeposit_slashings applied).trans slashings, by omega, ?_⟩
     intro pending
-    rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ | ⟨_, added', added, rest⟩
+    rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ |
+      ⟨-, _, added, rfl | ⟨_, _, pq, -⟩⟩
     · exact pending
     · simpa only [increaseBalance_validators raised] using pending
-    · -- From PQ a registration may follow, which keeps the registry.
-      have registry : after.validators = added'.validators := by
-        rcases rest with same | ⟨_, _, _, same⟩ <;> subst same <;> rfl
-      intro v member
-      rw [registry, addValidatorToRegistry_validators_eq_push added, Array.mem_push] at member
+    -- A PQ registration cannot happen before Altair.
+    rotate_left
+    · exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans before (by decide)))
+    · intro v member
+      rw [addValidatorToRegistry_validators_eq_push added, Array.mem_push] at member
       rcases member with old | rfl
       · exact pending v old
       · exact ⟨rfl, rfl, rfl⟩
@@ -480,8 +482,8 @@ theorem initializeBeaconStateFromEth1_withinBudget {eth1BlockHash : Hash32}
       rw [balances]
       omega
     have notPq : ¬Fork.pq ≤ fork := fun pq => notElectra (Nat.le_trans (by decide) pq)
-    simp only [withdrawalMaxEffectiveBalance, notPq, decide_false, Bool.false_and,
-      Bool.false_eq_true, notElectra, ↓reduceIte]
+    simp only [withdrawalMaxEffectiveBalance, notPq, notElectra, decide_false, Bool.false_and,
+      Bool.false_eq_true, ↓reduceIte]
     exact (bounded i inside _ (Array.getElem?_eq_getElem balanceInside)).1
   · change stakeSum activated + pendingDepositSum activated ≤ budget
     have zero : pendingDepositSum activated = 0 := by
