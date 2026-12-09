@@ -474,7 +474,8 @@ def applyPendingDeposit (config : Config) (checks : SignatureChecks)
       -- A new XMSS validator is registered, and the registry updates queue it.
       if PqDepositIdentity.mayEnter added heze deposit v.effectiveBalance then
         return PqDepositIdentity.registerDepositIdentity added heze index deposit
-      -- Every other new validator stays unregistered; the next seat pass exits it.
+      -- Every other new validator stays unregistered; it is activated as idle stake, as
+      -- `apply_pending_deposit` at spec fa80959a1 says.
       return added
     else do
       -- A new key gets a new validator if the deposit carries its signature.
