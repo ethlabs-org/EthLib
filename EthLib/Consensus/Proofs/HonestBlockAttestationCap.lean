@@ -5,12 +5,15 @@ public import EthLib.Consensus.Proofs.HonestBlockAttestations
 /-!
 # Proofs: the caps of a PQ block's attestations
 
-From PQ an honest block carries at most `MAX_ATTESTATIONS_ELECTRA` attestations, and at most
-`MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signers across them, as the PQ validator guide states
-(validator.md:345–347).
+From PQ an honest block carries at most `MAX_ATTESTATIONS_ELECTRA` attestations.
 
-After missed slots the honest votes of a gap can exceed those caps, so one block cannot carry them
-all.
+Across them it carries at most `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signers.
+
+The PQ validator guide states both caps (validator.md:345–347).
+
+After missed slots the honest votes of a gap can exceed those caps.
+
+One block then cannot carry them all.
 -/
 
 @[expose] public section
@@ -33,8 +36,20 @@ private theorem sum_count_le_of_forall₂ {out : List (Attestation preset .pq)}
       (List.toFinset_card_le _).trans (by simp)
     omega
 
-/-- From PQ, the attestations of a block that `computeBlockAttestations` builds are at most
-`MAX_ATTESTATIONS_ELECTRA`, and their signers at most `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`.
+/-- The emitted groups set at most `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` bits in total. -/
+theorem CollectedGroups.signers_le {config : Config} {checks : SignatureChecks}
+    {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
+    {groups : List (AttestationData × List SingleAttestationPq)}
+    {out : Array (Attestation preset .pq)}
+    (collected : CollectedGroups config checks state singles groups out) :
+    (out.toList.map (·.aggregationBits.bits.count true)).sum ≤
+      preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat := by
+  refine (sum_count_le_of_forall₂ (CollectedGroups.counts collected)).trans ?_
+  simpa [List.map_map, Function.comp_def] using collected.2.1
+
+/-- From PQ, `computeBlockAttestations` builds at most `MAX_ATTESTATIONS_ELECTRA` attestations.
+
+Their signers number at most `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`.
 
 The premises are those of `computeBlockAttestations_groups`. -/
 theorem computeBlockAttestations_caps {config : Config} {checks : SignatureChecks}
@@ -52,9 +67,6 @@ theorem computeBlockAttestations_caps {config : Config} {checks : SignatureCheck
   obtain ⟨groups, collected⟩ :=
     computeBlockAttestations_groups computed within unique room sameData
   have lengths := collected.2.2.length_eq
-  refine ⟨by rw [← Array.length_toList, ← lengths]; exact collected.1, ?_⟩
-  have counted := (CollectedGroups.counts collected)
-  refine (sum_count_le_of_forall₂ counted).trans ?_
-  simpa [List.map_map, Function.comp_def] using collected.2.1
+  exact ⟨by rw [← Array.length_toList, ← lengths]; exact collected.1, collected.signers_le⟩
 
 end EthLib.Consensus
