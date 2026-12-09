@@ -217,6 +217,29 @@ structure ReserveAllowance where
   /-- The steady bound of the curve and the rounding at each epoch boundary, in Gwei. -/
   steady : Nat
 
+/-- A bound on the stake of the validators that leave the curve at one epoch boundary, in Gwei.
+
+Each queue reads its churn at booking, from the total then, which is at most the budget.
+
+So it is not bounded by the curve now.
+
+From Electra, it is one exit churn, and from Gloas, also one consolidation churn.
+
+Each churn is at most the larger of its floor and the budget over its quotients.
+
+An exit assigned before Electra adds a cohort of validators at the activation balance.
+
+Its churn reads the active count at booking, so any upper bound `active` on that count works. -/
+def Preset.leaverBound (preset : Preset) (config : Config) (budget active : Nat) : Nat :=
+  max config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat
+      config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat +
+    config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat +
+    budget / config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat +
+    budget / config.CHURN_LIMIT_QUOTIENT.toNat +
+    budget / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat +
+    max 1 (max config.MIN_PER_EPOCH_CHURN_LIMIT.toNat
+        (active / config.CHURN_LIMIT_QUOTIENT.toNat)) * preset.MIN_ACTIVATION_BALANCE.toNat
+
 /-- A bound on the rewards that the blocks of one epoch pay their proposers, at a budget.
 
 From PQ a block has no sync aggregate.
@@ -225,36 +248,16 @@ Its proposer earns `54 / 448` of the base rewards of the flags it sets, for at m
 
 Each base reward is the effective balance times the factor, over the square root of the curve.
 
-The validators that set flags in an epoch and are missing from the curve left by a queue.
+The flag setters have at most twice the curve, and the leavers of `Preset.leaverBound`.
 
-So their effective balances are at most the curve, one exit churn and one consolidation churn.
-
-An exit assigned before Electra adds a cohort of validators at the activation balance.
-
-It is at most `cohortCap config active`, for a bound `active` on the active validators then.
-
-Each churn is at most the larger of its floor and the curve over its quotients.
-
-Over the square root of the curve, the floor is at most itself over the root of an increment.
-
-The rest is at most the square root of the budget over the quotient.
+The square root of the curve is at least that of one increment, and at most that of the budget.
 
 The bound holds for one block, and for all the blocks of an epoch, since each flag is set once. -/
 def Preset.blockIssuance (preset : Preset) (config : Config) (budget active : Nat) : Nat :=
-  54 * preset.BASE_REWARD_FACTOR.toNat * 2 *
-      (Nat.sqrt budget +
-        max config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat
-            config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat /
-          Nat.sqrt preset.EFFECTIVE_BALANCE_INCREMENT.toNat +
-        Nat.sqrt budget / config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat +
-        config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat /
-          Nat.sqrt preset.EFFECTIVE_BALANCE_INCREMENT.toNat +
-        Nat.sqrt budget / config.CHURN_LIMIT_QUOTIENT.toNat +
-        Nat.sqrt budget / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat +
-        max 1 (max config.MIN_PER_EPOCH_CHURN_LIMIT.toNat
-            (active / config.CHURN_LIMIT_QUOTIENT.toNat)) * preset.MIN_ACTIVATION_BALANCE.toNat /
-          Nat.sqrt preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 2) / 448 + 1
-
+  54 * preset.BASE_REWARD_FACTOR.toNat *
+      (2 * Nat.sqrt budget +
+        preset.leaverBound config budget active /
+          Nat.sqrt preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 8) / 448 + 1
 
 /-- A credit, with the share of a slashing that it adds to the charge. -/
 def Preset.withSlashShare (preset : Preset) (credit : Nat) : Nat :=
@@ -586,7 +589,7 @@ def Preset.upgradeExitRewards (preset : Preset) : Nat :=
 def Preset.reserveStart (preset : Preset) (config : Config) (budget active high : Nat)
     (chained : Bool) (cur : Nat) : Nat :=
   (high + 1 - cur) * preset.reserveSteady (preset.reserveAllowance config budget active chained) +
-    (3 * budget + 6 * (budget / preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat) +
+    (5 * budget + 6 * (2 * budget / preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat) +
         4 * preset.VALIDATOR_REGISTRY_LIMIT.toNat +
         preset.PENDING_CONSOLIDATIONS_LIMIT.toNat *
           (4 + preset.withShare preset.largestEffectiveBalance) +
@@ -597,14 +600,16 @@ def Preset.reserveStart (preset : Preset) (config : Config) (budget active high 
         (high + 1 - cur) * (preset.reserveAllowance config budget active chained).epoch) *
       preset.reserveScaleNum / preset.reserveScaleDen
 
-/-- The reserve potential of a state funded by a budget is at most the start bound at its epoch.
+/-- The reserve potential of a state funded by twice a budget is at most the start bound.
+
+The start bound is read at the state's epoch.
 
 The pending consolidations must have distinct sources.
 
 The churn left in the consolidation queue must fit in the budget. -/
 theorem reservePotential_le_start {config : Config} {budget active high : Nat} {chained : Bool}
     (within : state.RegistryWithinLimit)
-    (funded : stakeSum state + pendingDepositSum state ≤ budget)
+    (funded : stakeSum state + pendingDepositSum state ≤ 2 * budget)
     (distinct : ∀ electra : .pectra ≤ fork,
       ((state.pendingConsolidations electra).data.toList.map (·.sourceIndex.toNat)).Nodup)
     (carried : ∀ electra : .pectra ≤ fork,
@@ -623,7 +628,7 @@ theorem reservePotential_le_start {config : Config} {budget active high : Nat} {
     have shares := slashShares_le_stakeSum (state := state)
     have divided := Nat.div_le_div_right
       (c := preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat)
-      (show stakeSum state ≤ budget by omega)
+      (show stakeSum state ≤ 2 * budget by omega)
     have room : consolidationRoom config budget high state ≤
         (high - (getCurrentEpoch state).toNat + 1) * consolidationChurnEnvelope config budget +
           budget := by
@@ -645,8 +650,8 @@ theorem reservePotential_le_start {config : Config} {budget active high : Nat} {
       · exact Nat.zero_le _
     have sized : state.validators.data.size ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat := within
     have chain := chainRises_le (high := high) queued
-    have charge : reserveCharge config budget high state ≤ 3 * budget +
-        6 * (budget / preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat) +
+    have charge : reserveCharge config budget high state ≤ 5 * budget +
+        6 * (2 * budget / preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat) +
         4 * preset.VALIDATOR_REGISTRY_LIMIT.toNat +
         preset.PENDING_CONSOLIDATIONS_LIMIT.toNat *
           (4 + preset.withShare preset.largestEffectiveBalance) +
