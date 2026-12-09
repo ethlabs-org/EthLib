@@ -820,7 +820,7 @@ theorem registryLifecycle_processConsolidationRequest {electra : .pectra ≤ for
 
 /-- From PQ, a late registration keeps the lifecycle: it writes only the eligibility epoch of one
 validator, then appends a registration. -/
-private theorem registryLifecycle_lateRegistration {pq : .pq ≤ fork}
+theorem registryLifecycle_lateRegistration {pq : .pq ≤ fork}
     {request : ValidatorPQRegistrationRequest}
     (computed : processValidatorPqRegistrationRequestPq state pq request = .ok after) :
     RegistryLifecycle state after := by
