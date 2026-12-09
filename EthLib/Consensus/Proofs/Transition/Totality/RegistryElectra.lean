@@ -44,6 +44,83 @@ def exitChurnCeiling (config : Config) (state : BeaconState preset fork) : Nat :
   config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat + effectiveBalanceSum state +
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat
 
+/-- From Electra, a bound on one consolidation churn of a state, read from its effective balances.
+
+It bounds the churn at every fork.
+
+The total active balance is at most the larger of one increment and the effective balance sum. -/
+def consolidationChurnCeiling (config : Config) (state : BeaconState preset fork) : Nat :=
+  max (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
+      (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) /
+        config.CHURN_LIMIT_QUOTIENT.toNat))
+    (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) /
+      config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat)
+
+/-- The bound on one consolidation churn grows with the effective balances. -/
+theorem consolidationChurnCeiling_mono {config : Config} {f g : Fork} {a : BeaconState preset f}
+    {b : BeaconState preset g} (grows : effectiveBalanceSum a ≤ effectiveBalanceSum b) :
+    consolidationChurnCeiling config a ≤ consolidationChurnCeiling config b := by
+  unfold consolidationChurnCeiling
+  have le : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum a) ≤
+      max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum b) :=
+    max_le_max (Nat.le_refl _) grows
+  exact max_le_max (max_le_max (Nat.le_refl _) (Nat.div_le_div_right le))
+    (Nat.div_le_div_right le)
+
+/-- A consolidation churn that is computed is at most the bound read from the same state. -/
+theorem getConsolidationChurnLimit_le_ceiling {config : Config} {s : BeaconState preset fork}
+    {churn : Gwei}
+    (computed : getConsolidationChurnLimit config s = .ok churn) :
+    churn.toNat ≤ consolidationChurnCeiling config s := by
+  have round (x : Gwei) : (roundToIncrement preset x).toNat ≤ x.toNat := by
+    unfold roundToIncrement
+    have : x % preset.EFFECTIVE_BALANCE_INCREMENT ≤ x :=
+      UInt64.le_iff_toNat_le.mpr (by rw [UInt64.toNat_mod]; exact Nat.mod_le _ _)
+    rw [UInt64.toNat_sub_of_le _ _ this]
+    exact Nat.sub_le _ _
+  unfold getConsolidationChurnLimit at computed
+  unfold consolidationChurnCeiling
+  split at computed
+  · simp only [liftArith, bind_ok_iff, mapError_ok_iff, Uint64.divChecked_ok_iff, pure,
+      Except.pure, Except.ok.injEq] at computed
+    obtain ⟨total, totalOk, share, ⟨-, value⟩, rfl⟩ := computed
+    have totalLe := (getTotalActiveBalance_bounds totalOk).2
+    have := round share
+    have := Nat.div_le_div_right (c := config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat) totalLe
+    omega
+  · simp only [getActivationExitChurnLimit, bind_ok_iff, pure, Except.pure,
+      Except.ok.injEq] at computed
+    obtain ⟨whole, wholeOk, part, ⟨again, againOk, rfl⟩, rfl⟩ := computed
+    obtain rfl : again = whole := Except.ok.inj (againOk.symm.trans wholeOk)
+    obtain ⟨total, totalOk, -, rfl⟩ := getBalanceChurnLimit_ok_iff.mp wholeOk
+    have totalLe := (getTotalActiveBalance_bounds totalOk).2
+    have rounded := round (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
+      (total / config.CHURN_LIMIT_QUOTIENT))
+    rw [UInt64.toNat_max, UInt64.toNat_div] at rounded
+    have := Nat.div_le_div_right (c := config.CHURN_LIMIT_QUOTIENT.toNat) totalLe
+    rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [UInt64.toNat_min]; omega))]
+    omega
+
+/-- A bound on one consolidation churn, for effective balances that sum to at most the budget.
+
+It is the consolidation churn envelope at the budget, or at one increment when that is larger. -/
+def consolidationChurnBound (preset : Preset) (config : Config) (budget : Nat) : Nat :=
+  max (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
+      (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget / config.CHURN_LIMIT_QUOTIENT.toNat))
+    (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget /
+      config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat)
+
+/-- Effective balances within the budget keep the churn ceiling within the bound at the budget. -/
+theorem consolidationChurnCeiling_le_bound {config : Config} {state : BeaconState preset fork}
+    {budget : Nat} (budgeted : effectiveBalanceSum state ≤ budget) :
+    consolidationChurnCeiling config state ≤ consolidationChurnBound preset config budget := by
+  unfold consolidationChurnCeiling consolidationChurnBound
+  have le : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) ≤
+      max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget :=
+    max_le_max (Nat.le_refl _) budgeted
+  exact max_le_max (max_le_max (Nat.le_refl _) (Nat.div_le_div_right le))
+    (Nat.div_le_div_right le)
+
 /-- The queue succeeds when its churn is positive and an amount plus one churn is at most `2^64`.
 
 The later of the two epochs plus the amount in churns, plus one, must fit too. -/

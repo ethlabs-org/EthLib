@@ -702,7 +702,11 @@ theorem JustifyingSetsAgreeOnAt.of_ne_upgrade {block : Root → β}
 /-- The sets that the justifying steps read, the balances and the votes of a run meet the hypotheses
 of one of its steps, at every fork.
 
-The justifying steps of each checkpoint must read one set. -/
+The justifying steps of each checkpoint must read one set.
+
+Superseded by the run-indexed `SlackStepHypotheses.of_justifyingSetOn`, which readers use.
+
+`JustifyingSetsAgree` is a root-binding hypothesis over paths, kept for history only. -/
 theorem SlackStepHypotheses.of_justifyingSet
     {first forked after last : ForkedBeaconState preset}
     (agree : JustifyingSetsAgree config checks block first last)
@@ -765,7 +769,11 @@ at every fork.
 
 The validator sets are those that the justifying steps read, which must agree for each checkpoint.
 
-The weights and the votes are those of `slackJustifiedCheckpoints_activeSetAt_of_chainSteps`. -/
+The weights and the votes are those of `slackJustifiedCheckpoints_activeSetAt_of_chainSteps`.
+
+Superseded by the run-indexed `slackJustifiedCheckpoints_justifyingSet_on`, which readers use.
+
+`JustifyingSetsAgree` is a root-binding hypothesis over paths, kept for history only. -/
 theorem slackJustifiedCheckpoints_justifyingSet_of_chainSteps
     -- An epoch must have at least one slot, and the buffer of roots must cover two epochs.
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)

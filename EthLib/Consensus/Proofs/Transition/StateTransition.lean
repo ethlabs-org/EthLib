@@ -677,4 +677,12 @@ theorem stateTransition_ok {signed : SignedBeaconBlock preset fork} {validateRes
   exact ⟨run.advanced, run.advancedOk, run.advanced_slot, run.signatureOk, run.processedOk,
     run.rootOk⟩
 
+/-- Before PQ the pending deposit stage uses the original applicator. -/
+theorem processPendingDepositsAtFork_of_before (config : Config) (checks : SignatureChecks)
+    (state : BeaconState preset fork) (electra : .pectra ≤ fork) (before : fork < .pq) :
+    processPendingDepositsAtFork config checks state electra =
+      processPendingDeposits config checks state electra := by
+  have off : ¬ .pq ≤ fork := Nat.not_le_of_lt before
+  simp only [processPendingDepositsAtFork, off, ↓reduceDIte]
+
 end EthLib.Consensus

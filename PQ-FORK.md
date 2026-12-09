@@ -1,5 +1,65 @@
 # Minimal PQ fork
 
+## Summary for the gloas-min landing
+
+This summary repeats, in short, what the entries below record; each item links to its entry.
+
+### What unit 3 proves at PQ
+
+- The FFG chain theorems on the justifying sets hold through the upgrade, on a run from the Phase 0 genesis: `slackJustifiedCheckpoints_justifyingSet_on`, `slackFinalized_justifyingSet_on` and `slackFinalized_justifyingSet_on_of_subset` ([entry](#the-ffg-chain-theorems-read-the-justifying-sets)).
+- The near exit reserve bound `Run.exitReserveWithin_le` holds from Electra at every fork, PQ included ([entry](#the-near-exit-reserve-bound-holds-from-electra-with-one-fork-schedule-cut)).
+- A run is total through the Heze to PQ upgrade: `upgradeToPq_exists_ok`, and `UpgradeReady` has its PQ arm ([entry](#run-bounds-across-pq)).
+- An honest block applies at PQ under the XMSS signer premise: `applySignedBlock_of_processBlock_pq`, and the PQ arm of `exists_signed_of_processBlock` ([entry](#the-honest-proposers-xmss-block-signature-verifies-an-assumption)).
+- `active_of_run` holds at PQ on a run that does not cross the upgrade ([entry](#activity-along-a-run-is-lifted-to-pq)).
+- `processPendingBalances_total` covers every fork ([entry](#pending-balance-totality-at-every-fork)).
+- `lives_processParentExecutionPayload` holds at every fork from Gloas: no parent request lowers an assigned exit ([entry](#no-parent-request-lowers-an-assigned-exit)).
+- Within a PQ epoch a balance stays within the hysteresis band plus the block credits ([entry](#within-a-pq-epoch-a-balance-stays-within-the-band-plus-the-block-credits)).
+- The reserve potential bounds the reserve issuance of a run by a static start bound; the per-step payment is not yet proved ([entry](#the-reserve-potential-pays-the-reserve-issuance-of-a-run)).
+
+### Assumptions that PQ headline theorems still carry
+
+| Premise | Mainnet value or reason | Discharge, or open | Review |
+|---|---|---|---|
+| `boundary` at `PQ_FORK_EPOCH - 1` (FFG) | forced by the spec: the upgrade gives attester records only to its signers, so an unregistered active validator splits the two reads of that epoch ([entry](#the-ffg-chain-theorems-read-the-justifying-sets)) | open by design; lifting it would change the model | 9762: control ACCEPT, docs ACCEPT-WITH-CHANGE (#13/7544134527), docs fixed in `de6d6aab6` |
+| `separated : ForkEpochsSeparated` | excludes one slot that upgrades to both Electra and PQ; no planned network does ([entry](#the-near-exit-reserve-bound-holds-from-electra-with-one-fork-schedule-cut)) | none needed on mainnet; minimal never starts Electra | aea8 ACCEPT on F2's receiver bound (#13/7544104925) |
+| `HonestXmssBlockSignature` (Model B; `xmssSigns` in `LivenessBlock`) | the honest proposer's leanXMSS block signature verifies, as `get_block_signature` computes it ([entry](#the-honest-proposers-xmss-block-signature-verifies-an-assumption)) | `honestXmssBlockSignature_of_honestSigner` under Model A, given the registered key, an unreserved leaf and the block's epoch | Model B: a5f9 ACCEPT-WITH-CHANGE (#13/7543395608), docs fixed in `921cd6d48`; Model A: a5f9 ACCEPT at `4d7bed142` (#13/7544164513), re-checked at `c701bc5b8` (#13/7545557858) |
+| `xmssVotes` (PQ GathersVotes arm) | the attester analogue of Model B (#13/7545829829) | open; pending row (Q-mono's PQ GathersVotes arm, #13/7545829829) | pending |
+| `distinctRoots`, restated as a collision disjunct (r415) | the collector groups votes by data root; the restated form concludes the gathering or two different `AttestationData` of one epoch with one root | pending row (Q-mono's PQ GathersVotes arm, restated per r415, #13/7546013105) | pending |
+| `covered` (block credits) | bounds the leavers of a boundary; read by the band row's `leavers` ([entry](#within-a-pq-epoch-a-balance-stays-within-the-band-plus-the-block-credits)) | open; pending row (T-6de4662d, discharge (a1) by `Run.leaverStake_le`, #13/7545925474) | pending |
+| `attestingTotal` | at most `2^14 · 2048` ETH of attesting balance; booked part at most 2,560 ETH per epoch (#13/7545583926) | discharged by `RecordsWellFormed.counted`, through `getTotalActiveBalance_le_of_wellFormed`; pending row `work/caspar/pq-unit3-seating` | comes with T-bdd057f0's `seating_le` review |
+| `chained = false` (no chained consolidations) | a behaviour premise, not a protocol fact: no booking whose source has a consolidation pending into it ([entry](#the-reserve-potential-pays-the-reserve-issuance-of-a-run)) | open by design; the main bound (`chained = true`) does without it | proposed corollary |
+| `reserveFree` | false whenever the reserve earns, so the PQ part of each chain theorem is vacuous then ([entry](#run-bounds-across-pq)) | temporary; group 1 replaces it with the reserve potential (r403) | ruling #2/7507072996 |
+| ghost total of `unexitedStake` rises (`RunConditions`) | about 1.74M ETH a year on mainnet, with a constant 5 read from the source ([entry](#run-bounds-across-pq)) | open until the amortisation lemma | ruling #2/7508893015 |
+| `rises` and `risesHandover` | a departing or replaced validator's effective balance rises by at most `R` ([entry](#the-near-exit-reserve-bound-holds-from-electra-with-one-fork-schedule-cut)) | open; documented as open in its entry | `risesHandover`: aea8 ACCEPT of F2's receiver bound (#13/7544104925) |
+| `PqUpgradeReady` | the spec asks for a registered validator at the upgrade (fork.md:78–79) ([entry](#run-bounds-across-pq)) | a premise; no Heze invariant gives it | form and ruling linked in the entry |
+| `ProposersDrawEnd` at the upgrade | a hypothesis, as at the other upgrades ([entry](#run-bounds-across-pq)) | `UpgradeDraws` from a registered validator at the cap | 8a4e ACCEPT-WITH-CHANGE (#13/7543438316), re-review ACCEPT at `74b444a16` (#13/7543749440) |
+| `ptcPq`, `pqDelayRoom` | mainnet: 128 ≤ 512; a last epoch up to `2^40 + 2.25e6` ([entry](#run-bounds-across-pq)) | fields of `RunConditions`, which a run supplies | 8a4e ACCEPT-WITH-CHANGE on L7's (B) branch at `5e4337928` (#13/7543438316) |
+
+### Properties that break at PQ
+
+The [forced rows](#forced-rows-the-evidence-for-each-r394-audit) list 77 public theorems that take `fork < .pq`, each with its evidence and verdict.
+- Removed by the spec, BLS signatures and aggregates: 16 rows.
+- Removed by the spec, other objects (sync committee, light client, payload attestations in blocks, the BLS RANDAO reveal): 13 rows.
+- Broken, with a control or a checked witness: 15 rows.
+- Broken, with a cited reason and no kernel control yet: 16 rows, `isValidIndexedAttestation_lt_size` included.
+- Pre-PQ facts by design: 15 rows.
+- Not forced: `reservedReplay_upgrades`, being widened (r410), and `getSignedProposerPreferences_ok`, not translated at PQ.
+- `exists_honestBlock_gathersVotes` keeps `beforePq`: a PQ block cannot gather every vote of a long gap ([entry](#an-honest-pq-block-cannot-gather-every-vote-of-a-long-gap)); the BLS signer cut is [here](#the-signed-honest-block-holds-before-pq-a-temporary-cut).
+
+### Spec functions not yet translated at PQ
+
+Every PQ function that signs with `xmss_sign` is missing at PQ or errors there, and the export `getValidatorSignatureOf` still returns BLS signatures at PQ ([list](#spec-functions-not-yet-translated-at-pq)).
+
+### Mainnet figures
+
+- Reserve start bound at L5's landing head `871121181`, without / with chained consolidations ([entry](#the-reserve-potential-pays-the-reserve-issuance-of-a-run); a5f9 ACCEPT and evaluation, #13/7546139084):
+  - one year at a budget of `2^58`: 6.67M / 25.10M ETH;
+  - twelve years at `2^57`: 28.29M / 249.5M ETH, 19.63% / 173.13% of the budget, so the bound with chains is vacuous there.
+- Caveat: the figures take `registry = budget / 32 ETH`; a run supplies `registry` from its load, `2^22` on mainnet, which is below that, so they are upper bounds for the mainnet run (r417).
+- The steady reserve run charge is about 832,603 ETH a year at 35.2M ETH active ([entry](#run-bounds-across-pq)).
+
+## Background
+
 The validator selection at the fork follows [2de2179fd](https://github.com/ethlabs-org/consensus-specs/tree/2de2179fd22d56d18ed8d7c6bc4cd2abdef66c14/specs/_features/pq).
 The mainnet and minimal parameters match [9b5bf5750](https://github.com/ethlabs-org/consensus-specs/tree/9b5bf5750816cf64f62f4810deeefbf4e21a5369).
 The parameter maps alone do not enable the fork.
@@ -423,11 +483,13 @@ Its `ptcRoom` uses the actual count times `registryLoad state`, which bounds the
 These are sufficient bounds on the number of draws, not necessary conditions for termination.
 Neither `EpochDraws.drawsEnd` nor `DrawsAtCap.drawsEnd` needs the draft `ptcSmall` premise or `ptcSize_le_presets`.
 
-`RunConditions.loadRoom` replaces `preset.PTC_SIZE.toNat * start.load < 2 ^ 64` with `∀ fork, (ptcSize preset fork).toNat * start.load < 2 ^ 64`.
+`RunConditions.loadRoom` replaces `preset.PTC_SIZE.toNat * start.load < 2 ^ 64` with `(max preset.PTC_SIZE preset.PTC_SIZE_PQ).toNat * start.load < 2 ^ 64` (`Totality/RunStep.lean:115–133`).
 Its sync and geometry conditions do not change.
-This certificate covers every fork, so it strengthens the old generic starting condition even for a run that ends before PQ.
-Mainnet and minimal recover it from the registry load bound of `2^40`.
-For a PQ count of `2^63`, load 2 exhausts the arithmetic room despite the old bound; load 1 fits even when `ptcSmall` fails.
+The same bundle requires `ptcPq : PTC_SIZE_PQ ≤ PTC_SIZE`, so the max equals the old `PTC_SIZE` for every admissible `RunConditions`.
+A PQ size of `2^63` with load 2 separates only the isolated products; it violates `ptcPq`, so it does not separate the full bundles.
+The field gives enough arithmetic room; it is not necessary for a particular draw to end.
+On mainnet the product is `512 · 2^22 = 2^31`, far below `2^64`; at the general load cap of `2^40` it is at most `2^49` on mainnet and `2^44` on minimal.
+Review: 9762 ACCEPT of the arithmetic, ACCEPT-WITH-CHANGE of this wording, applied here ([#13/7546585822](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7546585822)).
 
 An independent OpenAI reviewer approved the Anthropic-authored contracts at `d58c6f455` and checked the arithmetic controls at `3b5c3a08`.
 The changes affect `RunStep`, `ChainHolds` and their mainnet instances; `Run`, `AltairWitness` and the two `Upgrades` transports need proof changes only.
@@ -860,7 +922,7 @@ This is an assumption, not a proof, like the honest XMSS votes above.
 
 ### Spec functions not yet translated at PQ
 
-Every PQ spec function that takes `privkey` or calls `xmss_sign` is missing at PQ, or errors there.
+Every PQ spec function that takes `privkey` or calls `xmss_sign` is missing at PQ, or errors there until it is translated.
 The specification layer models no key derivation from `privkey: Bytes32`, and has no `xmss_sign`.
 The proofs-side model `Xmss.HonestSigner.sign` signs with an already-derived key and a 32-bit leaf, so it is not a translation.
 
@@ -879,24 +941,25 @@ The list, from the pinned specs:
   Today: `getSignedProposerPreferences` in `HonestValidator.lean` throws `.noXmssSigner` at PQ.
   Before PQ it signs with BLS through `getProposerPreferencesSignature`.
 - **`get_block_signature`** ([validator.md:515–527](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#signature)).
-  Today: no PQ form.
-  `getBlockSignature` takes a BLS `SecretKey` and returns a `BLSSignature` at every fork, so at PQ it returns a signature that no PQ block carries.
+  Today: errors at PQ.
+  `getBlockSignature` signs with a BLS `SecretKey` before PQ, and throws `.noXmssSigner` from PQ, since no PQ block carries a BLS signature.
   The proofs-side `honestSignerBlockSignature` models it for a derived key; see the section above.
 - **`get_attestation_signature`** ([validator.md:541–553](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#signature-1)).
-  Today: no PQ form.
-  `getAttestationSignature` returns a `BLSSignature` at every fork; a PQ `SingleAttestationPq` carries an `XMSSSignature`.
+  Today: errors at PQ.
+  `getAttestationSignature` signs with BLS before PQ, and throws `.noXmssSigner` from PQ; a PQ `SingleAttestationPq` carries an `XMSSSignature`.
 - **`get_payload_attestation_message_signature`** ([validator.md:575–587](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#constructing-the-payloadattestationmessage)).
-  Today: no PQ form.
-  `getPayloadAttestationMessageSignature` returns a `BLSSignature` from Gloas on, PQ included.
+  Today: errors at PQ.
+  `getPayloadAttestationMessageSignature` signs with BLS from Gloas to PQ, and throws `.noXmssSigner` from PQ.
 - **`get_execution_payload_bid_signature`** ([builder.md:32–48](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/builder.md#constructing-the-signedexecutionpayloadbid)).
-  Today: no PQ form.
-  `getExecutionPayloadBidSignature` in `HonestBuilder.lean` signs with BLS; its doc comment says so.
+  Today: errors at PQ.
+  `getExecutionPayloadBidSignature` in `HonestBuilder.lean` signs with BLS before PQ, and throws `BuilderSigningError.noXmssSigner` for a PQ bid.
 - **`get_execution_payload_envelope_signature`** ([builder.md:55–67](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/builder.md#constructing-the-signedexecutionpayloadenvelope)).
-  Today: no PQ form.
-  `getExecutionPayloadEnvelopeSignature` in `HonestBuilder.lean` signs with BLS; its doc comment says so.
+  Today: errors at PQ.
+  `getExecutionPayloadEnvelopeSignature` in `HonestBuilder.lean` signs with BLS before PQ, and throws `BuilderSigningError.noXmssSigner` from PQ.
 
-The export `getValidatorSignatureOf` reaches the BLS forms of the block, attestation and payload attestation duties at a PQ fork too.
-Its PQ results are BLS signatures, not the spec's.
+The export `getValidatorSignatureOf` does not reach PQ: `forkOf` accepts forks only up to Heze (`forkUpTo .hegota`), so it rejects `pq` as not yet specified.
+Once the export accepts `pq`, these duties return the library's `.noXmssSigner` error there.
+The three generic request-root equalities and the private attestation signing equality require `fork < .pq`.
 
 ### Canonical PQ body wire and signature coverage
 
@@ -1326,7 +1389,7 @@ From cursor-a, `processEpoch_consolidation_charged` reads `RecordsKept` at the s
 `Run.runCharged`, `Run.earliestConsolidationEpoch_ne_far`, `Run.horizon` and `Run.horizon_ne_far` take `Invariant` at the anchor and read the records along the run.
 `Run.split_ne_far` reads the invariant from genesis, so its statement is unchanged; `NearExitKept.transport_of_pqRun` takes `Invariant` at its PQ anchor.
 
-`RunConditions.loadRoom` bounds the committee load with `max PTC_SIZE PTC_SIZE_PQ`, so it covers the PQ committee size; mainnet and minimal are unchanged, checked by `decide` ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508087068); GPT review pending).
+`RunConditions.loadRoom` bounds the committee load with `max PTC_SIZE PTC_SIZE_PQ`, so it covers the PQ committee size; mainnet and minimal are unchanged, checked by `decide` ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508087068); 9762 ACCEPT, [#13/7546585822](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7546585822)).
 
 The ChainHolds route to PQ takes per-epoch inputs, `ChainEpochInputs`, vacuous before PQ.
 The reserve input charges `reserveIssuanceAt` against lane B's stake-based charge in `potentialTop` and `ChainCharge`; an equality to zero was rejected, because the reserve earns at PQ.
@@ -1371,15 +1434,17 @@ Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/wo
 - **Declarations:** `processOperations_currentSyncCommittee`, `processOperations_syncCommittee_activation_assigned`, `processBlockExecution_currentSyncCommittee`, `processParentExecutionPayload_currentSyncCommittee`, `processBlock_currentSyncCommittee`, `Run.syncCommittee_activation_bounded`, `Run.syncCommittee_activation_assigned`, `Run.syncCommittee_keys`, `Run.currentSyncCommittee_eq_of_same_period` and `Run.currentSyncCommittee_eq_nextSyncCommittee_of_next_period`, in `Proofs/Transition/SyncCommitteeProvenance`.
 - **Before:** each took `.altair ≤ fork`, or `.altair ≤ x.fork` and `.altair ≤ y.fork` for a run.
 - **After:** each takes the guard of the sync committee fields, `.altair ≤ fork ∧ fork < .pq`, for every state it reads; the conclusions are unchanged.
+  For the two run comparisons the guards at the two endpoints are not independent: fork monotonicity gives the inner halves from `.altair ≤ x.fork` and `y.fork < .pq`.
 - **Reason:** the sync committee fields exist only from Altair to before PQ, so the old statements no longer type-check.
   Kernel-checked controls: the guard holds at Altair and Heze and has no proof at PQ; every lookup on a PQ state refuses with code 400; at Heze the epoch of the state selects the current committee.
-- **Callers:** `SyncCommitteesReachable:34` passes the narrowed guard, and `syncCommitteesResponse_error_code_of_run` keeps its statement.
-  Readers to migrate are in `EffectiveKept`, `ValidatorStep`, `HonestBlock`, `BranchLedger`, `EpochReads` and the fast-confirmation `PinDriftBound` files.
+- **Callers:** `SyncCommitteesReachable:34` passes the narrowed guard inside its keys callback, and `syncCommitteesResponse_error_code_of_run` keeps its all-fork statement.
+  The code 400 is the implementation's lookup behaviour, not a status code that the PQ spec prescribes.
+  Readers include `EffectiveKept`, `ValidatorStep`, `HonestBlock`, `BranchLedger`, `EpochReads` and the fast-confirmation `PinDriftBound` files; current callers already pass the guard.
 - **Checks:** on `d7fc7e88c`, `lake build --wfail` passes for both modules with their real imports.
   `lake exe check-decls` on both reports 0 findings.
   `#print axioms` gives only `propext`, `Classical.choice` and `Quot.sound` for each public theorem.
   The proofs read the lifecycle of the registry only before PQ; from PQ the guard has no proof.
-- **Review:** pending an independent review.
+- **Review:** 9762 ACCEPT of all ten guards, since PQ removes the fields (beacon-chain.md:220–222 at `71f90794f`); ACCEPT-WITH-CHANGE of the wording, applied here ([#13/7546585822](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7546585822)).
 
 ## The base reward of a block reads the curve
 
@@ -1435,6 +1500,49 @@ Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/wo
   It stands in for the reserve charge of the run, and goes when lane B's run charge lands.
 - **Callers:** `ChainHolds:1109` passes the same `reserveFree` and `consolidationRoom` as at `:825`, and the quotients of its configuration.
 - **Checks:** `lake build --wfail` of `RunStep` passes on the unit-2 base with its real imports.
+
+## The upward band of hysteresis fails at PQ, and a per-validator band replaces it
+
+- **Declarations:** in `Proofs/Transition/EffectiveKept`:
+  - new `updateHysteresisAt_of_advanceSlot_of_exit`, `updateHysteresisAt_of_processSlots_of_exit` and `updateHysteresisAt_of_advanceSlotAcross_of_pq`;
+  - new `Hysteresis.updateHysteresisAt`, the bridge from the old premise before PQ;
+  - `updateHysteresisAt_of_advanceSlot` and `updateHysteresisAt_of_processSlots` keep their statements and follow from the `_of_exit` forms.
+- **Before:** the boundary state of an epoch satisfied `Hysteresis`, whose `up` arm reads the largest effective balance as the cap.
+- **After:** from PQ the boundary state satisfies `UpdateHysteresisAt` at every validator whose exit epoch is not the new epoch.
+  That band reads the cap of the effective-balance update, which freezes an active validator without a seat at its effective balance.
+- **Reason:** the `up` arm of `Hysteresis` is false at PQ.
+  The update freezes a reserve validator's effective balance while its balance can grow, by a top-up or by reserve rewards.
+- **Evidence:** control `review/pq-unit3-quorum-drift/HysteresisControl.lean` at `f6d3b5549`, kernel-checked on one constructed minimal PQ state that is not a run from genesis.
+  - `hysteresis_up_fails`: a compounding reserve validator with a 32 ETH effective balance and a 132 ETH balance breaks the `up` arm.
+  - `updateHysteresisAt_holds`: the band at the update cap holds there, because the cap is frozen.
+  - `updateHysteresisAt_fails_at_exit`: with exit epoch at the current epoch the validator is inactive, its cap is the largest, and the band at the update cap fails.
+    So the boundary lemmas leave out a validator that exits at the new epoch.
+- **Why the split is by exit epoch:** between the update and the next slot the records and `hasSeat`'s record test do not change.
+  So a frozen cap unfreezes only through an exit at exactly the new epoch.
+  `OutsideReserve` at either end does not exclude that validator.
+  At the new epoch it is inactive, and a replaced attester exiting at the new epoch is not in the reserve at the old one.
+  Such a validator is active at no later epoch, so `effectiveRise_le` never reads its band.
+- **Scope:** these lemmas cover slot steps that start and end at PQ.
+  Until the upgrade slot (`middle.fork < .pq ≤ last.fork`) has its own form, the QuorumDrift PQ forms start at the first PQ epoch boundary.
+
+## Within a PQ epoch a balance stays within the band plus the block credits
+
+- **Declarations:** new in `Proofs/Transition/HysteresisBand`:
+  - `Step.blockGain`, `Run.blockGain`, `Run.proposedCount`, `slashedEffectiveSum` and `whistleblowerShare`;
+  - `Run.balance_le_band_of_epochStart`, `Run.blockGain_le_of_blockBound`, `Run.blockGain_le_creditBound` and `Run.balance_le_band_creditBound`.
+- **Statement:** a run from genesis that stays in the epoch of its first state `e`, from PQ, at a validator below its update cap at `e` and with `UpdateHysteresisAt` there.
+  At each later state its effective balance is unchanged, and its balance is at most the effective balance, plus `upwardBand`, plus `creditBound budget leavers` for each block it proposes, plus `whistleblowerShare` of the last state.
+- **Premises at each block step of the run (`run.Contains`):** the base reward total `T'` at the state before the block reads and lies between one increment and `budget`.
+  The increments of the validators whose flags the block changes, times the increment, are at most `2 T' + leavers` (`processBlock_balance_le_creditBound`, `Totality/ReservePotentialSteps`).
+  `setterIncrements` counts a validator twice when the block changes its flags in both recent epochs.
+  The premises bind only the steps of the given run, not other runs from `e` or blocks outside a signed step.
+  There is no bound on the global total `T` and no `ExitsOrdered` premise; `BalancesMatch` comes from genesis.
+- **Reason:** from PQ a block raises a balance only in these writes of spec dd4341ea7.
+  - `process_attestation` pays the proposer of the slot (gloas/beacon-chain.md:2474).
+  - `slash_validator` pays the proposer and the whistleblower, which is the proposer unless one is given (gloas/beacon-chain.md:1570–1576); no slashing operation of a block gives one.
+  - PQ `process_block` runs no sync aggregate (_features/pq/beacon-chain.md:2007–2025).
+  The per-block whistleblower shares add up to at most one share of the slashed effective balances at the last state: a block keeps the effective balances and the previously set slashed flags, and a slot step within the epoch keeps the registry.
+- **Open:** `leavers` is a premise until the run corollary of `covered` lands; the mainnet figure per booking follows from it.
 
 ## The pending consolidations raise only reserve effective balances
 
@@ -1689,6 +1797,8 @@ Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/wo
   Before PQ it holds by `JustifyingSetsAgree.of_beforePq`.
   From PQ it is a premise, and it is the first premise of the FFG theorems that binds a checkpoint root to a validator set.
   The multi-branch theorems retain `agree`; chain runs carry no Store collision evidence (workbench#13/7529897782).
+  It is a root-binding hypothesis over paths, recorded for history only (r415 item 3, #13/7546181580).
+  The three path-based theorems that take it, `SlackStepHypotheses.of_justifyingSet`, `slackJustifiedCheckpoints_justifyingSet_of_chainSteps` and `slackFinalized_justifyingSet_of_chainSteps`, stay public and say in their docstrings that the run-indexed `_on` forms supersede them.
 - **Crossing excluded: one chain across the upgrade breaks `agree`** (workbench#13/7530077835).
   The step at the end of the last Heze epoch reads every validator active then.
   The first PQ step reads the same epoch as its previous epoch, through the attester records, which `computeAttesterRecords` makes only for the selected registered validators.
