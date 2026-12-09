@@ -531,6 +531,15 @@ theorem Preset.epochLimitBeforeAltairAt_of_pq {preset : Preset} {fork : Base.For
   simp only [Preset.epochLimitBeforeAltairAt, Preset.largestEffectiveBalanceAt, pq, ↓reduceIte,
     Preset.epochLimitBeforeAltair]
 
+/-- Before PQ, the limit read at a fork does not depend on the fork. -/
+theorem Preset.epochLimitBeforeAltairAt_eq_of_lt_pq {preset : Preset} {f g : Base.Fork}
+    (early : f < .pq) (earlier : g < .pq) :
+    preset.epochLimitBeforeAltairAt f = preset.epochLimitBeforeAltairAt g := by
+  have notF : ¬Fork.pq ≤ f := Nat.not_le_of_lt early
+  have notG : ¬Fork.pq ≤ g := Nat.not_le_of_lt earlier
+  simp only [Preset.epochLimitBeforeAltairAt, Preset.largestEffectiveBalanceAt, notF, notG,
+    ↓reduceIte]
+
 /-- On mainnet, for a fork before PQ, the limit is at least `9 * 10^6` epochs, about 109 years.
 
 This is the old statement: the largest cap before PQ is the 2048 ETH of Electra. -/
@@ -543,15 +552,54 @@ theorem Preset.epochLimitBeforeAltairAt_mainnet_of_lt_pq {fork : Base.Fork}
     ↓reduceIte, Preset.baseRewardBoundBeforeAltair, root]
   decide
 
+/-- When seven base rewards fit, the penalties before Altair fit up to the limit read at a fork.
+
+It is `penalties_lt_of_le_epochLimitBeforeAltair` at `largestEffectiveBalanceAt`. -/
+theorem Preset.penalties_lt_of_le_epochLimitBeforeAltairAt {preset : Preset} {fork : Base.Fork}
+    {epochBound : Nat} (within : epochBound ≤ preset.epochLimitBeforeAltairAt fork)
+    (rewards : 7 * preset.baseRewardBoundBeforeAltair (preset.largestEffectiveBalanceAt fork) <
+      2 ^ 64) :
+    7 * preset.baseRewardBoundBeforeAltair (preset.largestEffectiveBalanceAt fork) +
+      preset.largestEffectiveBalanceAt fork * epochBound < 2 ^ 64 := by
+  -- The cap times the limit is at most the room left by the seven rewards.
+  have scaled := Nat.mul_le_mul_left (preset.largestEffectiveBalanceAt fork) within
+  have floor := Nat.mul_div_le (2 ^ 64 - 1 -
+    7 * preset.baseRewardBoundBeforeAltair (preset.largestEffectiveBalanceAt fork))
+    (preset.largestEffectiveBalanceAt fork)
+  unfold Preset.epochLimitBeforeAltairAt at scaled
+  omega
+
+/-- The largest effective balance read at a fork is at most the largest of every fork. -/
+theorem Preset.largestEffectiveBalanceAt_le (preset : Preset) (fork : Base.Fork) :
+    preset.largestEffectiveBalanceAt fork ≤ preset.largestEffectiveBalance := by
+  unfold Preset.largestEffectiveBalanceAt Preset.largestEffectiveBalance
+  split <;> omega
+
+/-- The limit read at a fork is at least the fork-free limit, when the balance it reads is positive.
+
+It reads a smaller largest effective balance, so it divides less room by less. -/
+theorem Preset.epochLimitBeforeAltair_le_At {preset : Preset} {fork : Base.Fork}
+    (positive : 0 < preset.largestEffectiveBalanceAt fork) :
+    preset.epochLimitBeforeAltair ≤ preset.epochLimitBeforeAltairAt fork := by
+  have le := preset.largestEffectiveBalanceAt_le fork
+  -- Seven base rewards at the smaller balance leave at least as much room.
+  have bound : preset.baseRewardBoundBeforeAltair (preset.largestEffectiveBalanceAt fork) ≤
+      preset.baseRewardBoundBeforeAltair preset.largestEffectiveBalance :=
+    Nat.div_le_div_right (Nat.div_le_div_right (Nat.mul_le_mul_right _ le))
+  unfold Preset.epochLimitBeforeAltair Preset.epochLimitBeforeAltairAt
+  exact Nat.div_le_div (by omega) le (Nat.pos_iff_ne_zero.mp positive)
+
 /-- A run that starts before Altair ends at an epoch within the limit before Altair.
 
 Before Altair, the inactivity penalty grows with the epochs since the last finality.
 
-It fits when the epoch is at most a limit, at least `2 * 10^6` epochs on mainnet. -/
+It fits when the epoch is at most the limit read at the fork of the start.
+
+Before PQ that limit is at least `9 * 10^6` epochs on mainnet. -/
 def EpochLimitBeforeAltair (forked : ForkedBeaconState preset) (count : Nat) : Prop :=
   forked.fork < .altair →
     (forked.state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat ≤
-      preset.epochLimitBeforeAltair
+      preset.epochLimitBeforeAltairAt forked.fork
 
 /-! ## The four hold together -/
 
@@ -611,7 +659,7 @@ theorem runHypotheses_of_quiet {state : BeaconState preset .phase0} {count : Nat
     (before : (state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat <
       config.ALTAIR_FORK_EPOCH.toNat)
     (limit : (state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat ≤
-      preset.epochLimitBeforeAltair) :
+      preset.epochLimitBeforeAltairAt .phase0) :
     -- No one signs in the run, so the signers hold at most the total active balance.
     SignersEarly config checks ⟨.phase0, state⟩ count ∧
       -- An epoch before Altair draws nothing.
@@ -678,7 +726,7 @@ theorem runHypotheses_mainnet {state : BeaconState Preset.mainnet .phase0} {coun
       EpochLimitBeforeAltair (preset := Preset.mainnet) ⟨.phase0, state⟩ count := by
   have epochLength : Preset.mainnet.SLOTS_PER_EPOCH.toNat = 32 := rfl
   have altair : Config.mainnet.ALTAIR_FORK_EPOCH.toNat = 74240 := rfl
-  have limit := Preset.epochLimitBeforeAltair_mainnet
+  have limit := Preset.epochLimitBeforeAltairAt_mainnet_of_lt_pq (fork := .phase0) (by decide)
   exact runHypotheses_of_quiet quiet (by rw [epochLength, altair]; exact before)
     (by rw [epochLength]; omega)
 

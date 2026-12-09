@@ -190,7 +190,7 @@ theorem RunHolds.advanceSlotAcross_exists_ok
         upgradeDue config upgrading = true → UpgradeDrawsEnd upgrading)
     -- Before Altair, the epoch is within the limit before Altair.
     (limit : forked.fork < .altair →
-      (getCurrentEpoch forked.state).toNat ≤ preset.epochLimitBeforeAltair) :
+      (getCurrentEpoch forked.state).toNat ≤ preset.epochLimitBeforeAltairAt forked.fork) :
     ∃ next, advanceSlotAcross config checks forked = .ok next := by
   exact ChainHolds.advanceSlotAcross_exists_ok (conditions.toChain consolidation) fits
     (holds.toChainHolds (holds.budgeted conditions within)) sized within
@@ -242,7 +242,7 @@ theorem advanceSlotsAcross_of_step {Holds Ahead : ForkedBeaconState preset → P
       (forked.state.slot.toNat + 1) / preset.SLOTS_PER_EPOCH.toNat ≤ lastEpoch →
       Ahead forked →
       (forked.fork < .altair →
-        (getCurrentEpoch forked.state).toNat ≤ preset.epochLimitBeforeAltair) →
+        (getCurrentEpoch forked.state).toNat ≤ preset.epochLimitBeforeAltairAt forked.fork) →
       ∃ next, advanceSlotAcross config checks forked = .ok next ∧ Holds next) :
     -- The run starts from a state with the fact.
     --
@@ -263,7 +263,7 @@ theorem advanceSlotsAcross_of_step {Holds Ahead : ForkedBeaconState preset → P
     have stepWithin : (forked.state.slot.toNat + 1) / preset.SLOTS_PER_EPOCH.toNat ≤ lastEpoch :=
       (Nat.div_le_div_right (by omega)).trans within
     have stepLimit : forked.fork < .altair →
-        (getCurrentEpoch forked.state).toNat ≤ preset.epochLimitBeforeAltair := fun before => by
+        (getCurrentEpoch forked.state).toNat ≤ preset.epochLimitBeforeAltairAt forked.fork := fun before => by
       rw [getCurrentEpoch_toNat]
       exact (Nat.div_le_div_right (by omega)).trans (limit before)
     obtain ⟨next, nextOk, nextHolds⟩ :=
@@ -285,7 +285,11 @@ theorem advanceSlotsAcross_of_step {Holds Ahead : ForkedBeaconState preset → P
         ahead (steps + 1) (by omega) reached (shifted reachedOk))
       (fun before => by
         rw [nextSlot, Nat.add_right_comm, Nat.add_assoc]
-        exact limit (Nat.lt_of_le_of_lt nextFork before))
+        -- Both forks are before Altair, so before PQ, where the limit does not read the fork.
+        have early := Nat.lt_of_le_of_lt nextFork before
+        rw [Preset.epochLimitBeforeAltairAt_eq_of_lt_pq (Nat.lt_trans before (by decide))
+          (Nat.lt_trans early (by decide))]
+        exact limit early)
     exact ⟨after, by simp only [advanceSlotsAcross, nextOk, bind, Except.bind]; exact afterOk,
       afterHolds⟩
 

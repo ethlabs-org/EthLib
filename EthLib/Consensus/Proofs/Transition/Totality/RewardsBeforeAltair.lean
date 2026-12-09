@@ -37,32 +37,34 @@ def Preset.baseRewardBoundBeforeAltair (preset : Preset) (balance : Nat) : Nat :
 
 The budget bounds the balances and the sum of the effective balances.
 
-The epoch bound bounds the current epoch, and so the delay of finality. -/
-structure RewardsFitBeforeAltair (preset : Preset) (budget epochBound : Nat) : Prop where
-  -- The largest cap times the base reward factor must fit.
-  product : preset.largestEffectiveBalance * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64
+The epoch bound bounds the current epoch, and so the delay of finality.
+
+The cap bounds each effective balance; by default it is the largest cap of every fork. -/
+structure RewardsFitBeforeAltair (preset : Preset) (budget epochBound : Nat)
+    (cap : Nat := preset.largestEffectiveBalance) : Prop where
+  -- The cap times the base reward factor must fit.
+  product : cap * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64
   -- A balance of the budget plus all the rewards of a validator must fit.
   --
   -- The rewards of the source, target and head votes are each at most one product.
   --
-  -- That product is the bound on the base reward of the largest cap.
+  -- That product is the bound on the base reward of the cap.
   --
   -- That product is multiplied by the increments of the budget.
   --
   -- The inclusion rewards of a validator are at most the bound on the base reward of the budget.
-  rewards : budget + 3 * preset.baseRewardBoundBeforeAltair preset.largestEffectiveBalance *
+  rewards : budget + 3 * preset.baseRewardBoundBeforeAltair cap *
     preset.budgetIncrements budget + preset.baseRewardBoundBeforeAltair budget < 2 ^ 64
   -- All the penalties of a validator must fit.
   --
-  -- They are at most seven bounds on the base reward of the largest cap.
+  -- They are at most seven bounds on the base reward of the cap.
   --
-  -- They add the largest cap times the epoch bound.
-  penalties : 7 * preset.baseRewardBoundBeforeAltair preset.largestEffectiveBalance +
-    preset.largestEffectiveBalance * epochBound < 2 ^ 64
+  -- They add the cap times the epoch bound.
+  penalties : 7 * preset.baseRewardBoundBeforeAltair cap + cap * epochBound < 2 ^ 64
 
 /-- Under the bounds before Altair, the budget is below 2^64. -/
-theorem RewardsFitBeforeAltair.budget_lt {preset : Preset} {budget epochBound : Nat}
-    (fit : RewardsFitBeforeAltair preset budget epochBound) : budget < 2 ^ 64 := by
+theorem RewardsFitBeforeAltair.budget_lt {preset : Preset} {budget epochBound cap : Nat}
+    (fit : RewardsFitBeforeAltair preset budget epochBound cap) : budget < 2 ^ 64 := by
   have := fit.rewards
   omega
 
@@ -94,16 +96,19 @@ theorem rewardsFitBeforeAltair_minimal :
 
 /-- Before Altair, a ceiling on the balances after the rewards of one epoch.
 
-It is the budget plus a bound on all the rewards that one validator can earn in the epoch. -/
-def Preset.rewardsCeilingBeforeAltair (preset : Preset) (budget : Nat) : Nat :=
+It is the budget plus a bound on all the rewards that one validator can earn in the epoch.
+
+The cap bounds each effective balance; by default it is the largest cap of every fork. -/
+def Preset.rewardsCeilingBeforeAltair (preset : Preset) (budget : Nat)
+    (cap : Nat := preset.largestEffectiveBalance) : Nat :=
   -- The source, target and head votes each earn at most one product.
   --
-  -- That product is the bound on the base reward of the largest cap.
+  -- That product is the bound on the base reward of the cap.
   --
   -- That product is multiplied by the increments of the budget.
   --
   -- The inclusion rewards earn at most the bound on the base reward of the budget.
-  budget + 3 * preset.baseRewardBoundBeforeAltair preset.largestEffectiveBalance *
+  budget + 3 * preset.baseRewardBoundBeforeAltair cap *
     preset.budgetIncrements budget + preset.baseRewardBoundBeforeAltair budget
 
 /-- On mainnet, the ceiling after the rewards of a budget of 2^57 Gwei is below 2^63. -/
@@ -122,7 +127,7 @@ theorem rewardsCeilingBeforeAltair_minimal :
   simp only [Preset.rewardsCeilingBeforeAltair, Preset.baseRewardBoundBeforeAltair, root]
   decide
 
-variable {preset : Preset} {fork : Base.Fork} {state : BeaconState preset fork}
+variable {preset : Preset} {fork : Base.Fork} {state : BeaconState preset fork} {cap : Nat}
 
 /-- Before Altair, each recent pending attestation is as inclusion in a block stored it.
 
@@ -160,20 +165,20 @@ private theorem sum_map_baseRewardBoundBeforeAltair_le {α : Type} (balance : α
   rw [← sum_map_mul_right]
   exact sum_map_div_le (fun x => balance x * preset.BASE_REWARD_FACTOR.toNat) _ list
 
-/-- Before Altair, the base reward of a validator under the largest cap succeeds.
+/-- Before Altair, the base reward of a validator under the cap succeeds.
 
 The total must be at least one positive increment.
 
-The largest cap times the base reward factor must fit.
+The cap times the base reward factor must fit.
 
 The reward is then at most the bound at the effective balance of the validator. -/
 private theorem getBaseReward_le_of_lt_altair (before : fork < .altair)
     (positive : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
-    (product : preset.largestEffectiveBalance * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
+    (product : cap * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
     {total : Gwei} (low : preset.EFFECTIVE_BALANCE_INCREMENT ≤ total)
     {index : ValidatorIndex} {validator : Validator}
     (found : state.validators.data[index.toNat]? = some validator)
-    (capped : validator.effectiveBalance.toNat ≤ preset.largestEffectiveBalance) :
+    (capped : validator.effectiveBalance.toNat ≤ cap) :
     ∃ base, getBaseReward state total index = .ok base ∧
       base.toNat ≤ preset.baseRewardBoundBeforeAltair validator.effectiveBalance.toNat := by
   -- A base reward is an effective balance times a fixed factor, over the square root of the total.
@@ -621,7 +626,7 @@ private theorem getInclusionDelayDeltas_exists_le {budget : Nat} (before : fork 
 
 /-- Before Altair, one inactivity penalty succeeds at an index with a zero entry.
 
-The base reward must succeed, at most a bound, and the effective balance at most the largest cap.
+The base reward must succeed, at most a bound, and the effective balance at most the cap.
 
 The delay of finality must be at most an epoch bound.
 
@@ -629,14 +634,14 @@ It keeps the size of the penalties. -/
 private theorem addInactivityPenalty_exists_ok {total delay : Gwei} {targetMatched : Array Bool}
     {penalties : Array Gwei} {index : ValidatorIndex} {validator : Validator} {base : Gwei}
     {ceiling epochBound : Nat} (found : state.validators.data[index.toNat]? = some validator)
-    (capped : validator.effectiveBalance.toNat ≤ preset.largestEffectiveBalance)
+    (capped : validator.effectiveBalance.toNat ≤ cap)
     (based : getBaseReward state total index = .ok base) (baseLe : base.toNat ≤ ceiling)
     (delayLe : delay.toNat ≤ epochBound)
-    (fits : 4 * ceiling + preset.largestEffectiveBalance * epochBound < 2 ^ 64)
+    (fits : 4 * ceiling + cap * epochBound < 2 ^ 64)
     (inside : index.toNat < penalties.size) (zero : penalties.getD index.toNat 0 = 0) :
     ∃ next, addInactivityPenalty state total delay targetMatched penalties index = .ok next ∧
       next.size = penalties.size := by
-  -- Four bounds on base rewards plus the largest cap times the epoch bound must fit.
+  -- Four bounds on base rewards plus the cap times the epoch bound must fit.
   have perEpoch : BASE_REWARDS_PER_EPOCH.toNat = 4 := rfl
   have full : BASE_REWARDS_PER_EPOCH.toNat * base.toNat < 2 ^ 64 := by
     rw [perEpoch]
@@ -681,32 +686,32 @@ The step must run at the last slot of an epoch, and the buffer of block roots mu
 
 Each base reward of the registry must succeed, at most a bound.
 
-Each penalty is then at most four such bounds plus the largest cap times an epoch bound. -/
+Each penalty is then at most four such bounds plus the cap times an epoch bound. -/
 private theorem getInactivityPenaltyDeltas_exists_le {config : Config} {ceiling epochBound : Nat}
     (before : fork < .altair) (roots : preset.RootsReachPreviousEpoch)
     (last : (state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0)
     (room : state.slot.toNat + preset.SLOTS_PER_HISTORICAL_ROOT.toNat < 2 ^ 64)
     (horizon : (getCurrentEpoch state).toNat ≤ epochBound) (within : state.RegistryWithinLimit)
     (capped : ∀ validator ∈ state.validators.data,
-      validator.effectiveBalance.toNat ≤ preset.largestEffectiveBalance)
+      validator.effectiveBalance.toNat ≤ cap)
     (finalized : FinalizedSettled state) (resolved : PendingResolved state) {total : Gwei}
     (totalOk : getTotalActiveBalance state = .ok total)
     (baseOk : ∀ index : ValidatorIndex, index.toNat < state.validators.data.size →
       ∃ base, getBaseReward state total index = .ok base ∧ base.toNat ≤ ceiling)
-    (fits : 4 * ceiling + preset.largestEffectiveBalance * epochBound < 2 ^ 64) :
+    (fits : 4 * ceiling + cap * epochBound < 2 ^ 64) :
     ∃ rewards penalties, getInactivityPenaltyDeltas config state = .ok (rewards, penalties) ∧
       ∀ j < state.validators.data.size,
-        (penalties.getD j 0).toNat ≤ 4 * ceiling + preset.largestEffectiveBalance * epochBound := by
+        (penalties.getD j 0).toNat ≤ 4 * ceiling + cap * epochBound := by
   have notAltair : ¬ .altair ≤ fork := Nat.not_le_of_lt before
   have leakOk := isInInactivityLeak_eq_ok finalized
   have delayOk := getFinalityDelay_eq_ok finalized
   -- The inactivity penalty multiplies an effective balance by the delay of finality.
   --
-  -- Each effective balance must be at most the largest cap.
+  -- Each effective balance must be at most the cap.
   --
   -- The delay is at most the current epoch, which must be at most the epoch bound.
   --
-  -- Four bounds on base rewards plus the largest cap times the epoch bound must fit.
+  -- Four bounds on base rewards plus the cap times the epoch bound must fit.
   have delayLe : (getPreviousEpoch state - state.finalizedCheckpoint.epoch).toNat ≤
       epochBound := by
     rw [UInt64.toNat_sub_of_le _ _ finalized, getPreviousEpoch_toNat]
@@ -816,7 +821,8 @@ theorem processRewardsAndPenalties_total_of_lt_altair {config : Config} {budget 
     -- An epoch of the preset must have two slots at least.
     --
     -- Its buffer of block roots must reach the epoch before, and the bounds must fit.
-    (roots : preset.RootsReachPreviousEpoch) (fit : RewardsFitBeforeAltair preset budget epochBound)
+    (roots : preset.RootsReachPreviousEpoch)
+    (fit : RewardsFitBeforeAltair preset budget epochBound cap)
     -- The step must run at the last slot of an epoch.
     (last : (state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0)
     -- The slot plus the length of that buffer must be below 2^64.
@@ -825,9 +831,9 @@ theorem processRewardsAndPenalties_total_of_lt_altair {config : Config} {budget 
     (horizon : (getCurrentEpoch state).toNat ≤ epochBound)
     -- The registry must stay within its limit, with one balance for each validator.
     (within : state.RegistryWithinLimit) (matched : BalancesMatch state)
-    -- Each effective balance must be at most the largest cap, as the cap of its validator is.
+    -- Each effective balance must be at most the cap.
     (capped : ∀ validator ∈ state.validators.data,
-      validator.effectiveBalance.toNat ≤ preset.largestEffectiveBalance)
+      validator.effectiveBalance.toNat ≤ cap)
     -- The sum of the effective balances must be at most the budget.
     (summed : effectiveBalanceSum state ≤ budget)
     -- Each balance must be at most the budget.
@@ -840,7 +846,7 @@ theorem processRewardsAndPenalties_total_of_lt_altair {config : Config} {budget 
     (wellFormed : PendingWellFormed state) :
     ∃ after, processRewardsAndPenalties config state = .ok after ∧
       ∀ balance ∈ after.balances.data,
-        balance.toNat ≤ preset.rewardsCeilingBeforeAltair budget := by
+        balance.toNat ≤ preset.rewardsCeilingBeforeAltair budget cap := by
   by_cases genesis : getCurrentEpoch state = GENESIS_EPOCH
   · refine ⟨state, processRewardsAndPenalties_genesis config genesis, fun balance member => ?_⟩
     have := funded balance member
@@ -852,7 +858,7 @@ theorem processRewardsAndPenalties_total_of_lt_altair {config : Config} {budget 
   rw [Nat.mul_assoc] at rewardsFit
   obtain ⟨total, totalOk, low, -⟩ :=
     getTotalActiveBalance_exists_ok within (Nat.lt_of_le_of_lt summed budgetLt)
-  -- Each base reward succeeds, at most its bound, and so at most the bound at the largest cap.
+  -- Each base reward succeeds, at most its bound, and so at most the bound at the cap.
   have baseAt : ∀ (index : ValidatorIndex) (validator : Validator),
       state.validators.data[index.toNat]? = some validator →
       ∃ base, getBaseReward state total index = .ok base ∧
@@ -861,13 +867,13 @@ theorem processRewardsAndPenalties_total_of_lt_altair {config : Config} {budget 
       fit.product low found (capped _ (Array.mem_of_getElem? found))
   have baseOk : ∀ index : ValidatorIndex, index.toNat < state.validators.data.size →
       ∃ base, getBaseReward state total index = .ok base ∧
-        base.toNat ≤ preset.baseRewardBoundBeforeAltair preset.largestEffectiveBalance :=
+        base.toNat ≤ preset.baseRewardBoundBeforeAltair cap :=
     fun index lt => by
       obtain ⟨base, based, baseLe⟩ := baseAt index _ (Array.getElem?_eq_getElem lt)
       exact ⟨base, based,
         le_trans baseLe (baseRewardBoundBeforeAltair_mono (capped _ (Array.getElem_mem lt)))⟩
   have one := one_le_budgetIncrements positive.increment budget
-  have productFits : preset.baseRewardBoundBeforeAltair preset.largestEffectiveBalance *
+  have productFits : preset.baseRewardBoundBeforeAltair cap *
       preset.budgetIncrements budget < 2 ^ 64 := by omega
   -- The source, target and head deltas read the matching votes of the previous epoch.
   have previousResolved : ∀ attestation ∈ (state.previousEpochAttestations before).data,

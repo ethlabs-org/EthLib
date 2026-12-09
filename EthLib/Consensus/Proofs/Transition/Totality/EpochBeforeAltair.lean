@@ -159,7 +159,7 @@ The preset has circular buffers of slashed balances and of RANDAO mixes.
 
 Both must have a positive length, and the churn quotient of the configuration must not be 0. -/
 theorem processEpoch_total_of_lt_altair {config : Config} {checks : SignatureChecks}
-    {budget epochBound ceiling : Nat}
+    {budget epochBound ceiling cap : Nat}
     [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat]
     [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]
     -- The divisors of the preset must be positive.
@@ -173,9 +173,9 @@ theorem processEpoch_total_of_lt_altair {config : Config} {checks : SignatureChe
     -- The hysteresis bands of the preset must be below 2^63.
     (roots : preset.RootsReachPreviousEpoch) (bands : preset.HysteresisBandsBelow)
     -- The rewards and penalties must fit in 64 bits under the budget and the epoch bound.
-    (fit : RewardsFitBeforeAltair preset budget epochBound)
+    (fit : RewardsFitBeforeAltair preset budget epochBound cap)
     -- The ceiling of the balances after the rewards must be below 2^63.
-    (half : preset.rewardsCeilingBeforeAltair budget < 2 ^ 63)
+    (half : preset.rewardsCeilingBeforeAltair budget cap < 2 ^ 63)
     -- The transition must run at the last slot of an epoch.
     (last : (state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0)
     -- The slot plus the length of the buffer of block roots must be below 2^64.
@@ -184,9 +184,9 @@ theorem processEpoch_total_of_lt_altair {config : Config} {checks : SignatureChe
     (horizon : (getCurrentEpoch state).toNat ≤ epochBound)
     -- The registry must stay within its limit, with one balance for each validator.
     (within : state.RegistryWithinLimit) (matched : BalancesMatch state)
-    -- Each effective balance must be at most the largest cap.
+    -- Each effective balance must be at most the cap.
     (capped : ∀ validator ∈ state.validators.data,
-      validator.effectiveBalance.toNat ≤ preset.largestEffectiveBalance)
+      validator.effectiveBalance.toNat ≤ cap)
     -- The sum of the effective balances must be at most the budget.
     (summed : effectiveBalanceSum state ≤ budget)
     -- One increment plus the sum of the effective balances, times three, must be below 2^64.
@@ -234,7 +234,7 @@ theorem processEpoch_total_of_lt_altair {config : Config} {checks : SignatureChe
     have := roots.reach
     have := roots.twoSlots
     omega
-  have budgetLe : budget ≤ preset.rewardsCeilingBeforeAltair budget := by
+  have budgetLe : budget ≤ preset.rewardsCeilingBeforeAltair budget cap := by
     unfold Preset.rewardsCeilingBeforeAltair
     omega
   -- Justification and finalization change only the checkpoints and their bits.
@@ -335,7 +335,7 @@ theorem processEpoch_total_of_lt_altair {config : Config} {checks : SignatureChe
   have matched4 : BalancesMatch slashed :=
     (frame_processSlashings slashedOk).balancesMatch matched3
   have lowered4 : ∀ balance ∈ slashed.balances.data,
-      balance.toNat ≤ preset.rewardsCeilingBeforeAltair budget := by
+      balance.toNat ≤ preset.rewardsCeilingBeforeAltair budget cap := by
     obtain ⟨_, _, _, _, _, each⟩ := processSlashings_balances_toNat_of_lt_electra electra slashedOk
     intro balance member
     obtain ⟨i, inside, rfl⟩ := Array.getElem_of_mem member

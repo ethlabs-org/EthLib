@@ -92,10 +92,12 @@ structure RunConditions (preset : Preset) (config : Config) (start : RunStart)
   horizon : ∀ f, f < .pq → epochs ≤ preset.horizon config start.scores (capMaxAt preset f).toNat
   /-- Before PQ, the ceiling on the balances after the rewards is below `2^63`. -/
   half : ∀ f, f < .pq → preset.rewardsCeiling budget (capMaxAt preset f).toNat < 2 ^ 63
-  /-- Before Altair, the rewards fit for the budget up to the epoch limit. -/
-  fitBefore : RewardsFitBeforeAltair preset budget preset.epochLimitBeforeAltair
+  /-- Before Altair, the rewards fit for the budget up to the epoch limit, both read at the fork. -/
+  fitBefore : ∀ f, f < .altair → RewardsFitBeforeAltair preset budget
+    (preset.epochLimitBeforeAltairAt f) (preset.largestEffectiveBalanceAt f)
   /-- Before Altair, the ceiling on the balances after the rewards is below `2^63`. -/
-  halfBefore : preset.rewardsCeilingBeforeAltair budget < 2 ^ 63
+  halfBefore : ∀ f, f < .altair →
+    preset.rewardsCeilingBeforeAltair budget (preset.largestEffectiveBalanceAt f) < 2 ^ 63
   /-- The exit ceiling at the start covers the first epoch, plus one and the longest seed lookahead.
 
   The first epoch of the run is the last epoch less the number of epochs. -/
@@ -225,22 +227,18 @@ private theorem RunBounded.funded (holds : RunBounded config start budget elapse
   have := conditions.supply_le_budget
   omega
 
-/-- Each effective balance of a shaped state is at most the largest cap. -/
-private theorem Shaped.le_largest (shaped : Shaped state) :
+/-- Before PQ, each effective balance of a shaped state is at most the largest one read there. -/
+private theorem Shaped.le_largestAt (shaped : Shaped state) (early : fork < .pq) :
     ∀ validator ∈ state.validators.data,
-      validator.effectiveBalance.toNat ≤ preset.largestEffectiveBalance := by
+      validator.effectiveBalance.toNat ≤ preset.largestEffectiveBalanceAt fork := by
   intro validator member
   refine (UInt64.le_iff_toNat_le.mp (shaped.capped validator member)).trans ?_
-  have within := withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork validator
-  -- From PQ a compounding bound also covers `MAX_EFFECTIVE_BALANCE_ELECTRA`, within the largest.
-  have electra : preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ preset.largestEffectiveBalance := by
-    unfold Preset.largestEffectiveBalance
-    omega
-  unfold capBoundAt
-  split
-  · simp only [max]
-    split <;> assumption
-  · exact within
+  have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt early
+  -- Before PQ the bound is the cap, one of the three caps that the largest reads there.
+  rw [capBoundAt_of_lt_pq early]
+  simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, Preset.largestEffectiveBalanceAt,
+    notPq, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+  split <;> (try split) <;> omega
 
 /-- Before Electra, each effective balance of a shaped state is at most the cap of the draw. -/
 private theorem Shaped.le_drawCap_of_lt_electra (shaped : Shaped state) (before : fork < .pectra) :
@@ -379,7 +377,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
     -- The run assumes both.
     (signers : SignersWithinActive state) (draws : EpochDrawsEnd config checks state)
     -- Before Altair, the epoch is within the epoch limit.
-    (limit : fork < .altair → (getCurrentEpoch state).toNat ≤ preset.epochLimitBeforeAltair)
+    (limit : fork < .altair → (getCurrentEpoch state).toNat ≤ preset.epochLimitBeforeAltairAt fork)
     -- From PQ the run does not yet charge the reserve issuance, so it must be zero there.
     --
     -- This is a placeholder for the reserve charge of the run, false whenever the reserve earns.
@@ -541,11 +539,12 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
         (draws.sync ⟨altair, Nat.lt_trans before (by decide)⟩)
   · have before : fork < .altair := Nat.lt_of_not_le altair
     have product := holds.product conditions shaped (Nat.lt_trans before (by decide)) le
-    exact processEpoch_total_of_lt_altair (epochBound := preset.epochLimitBeforeAltair)
+    exact processEpoch_total_of_lt_altair (epochBound := preset.epochLimitBeforeAltairAt fork)
       (ceiling := start.ceilingAt preset budget elapsed) before conditions.positive
-      conditions.configPositive.churn conditions.roots conditions.bands conditions.fitBefore
-      conditions.halfBefore last room
-      (limit before) within shaped.balancesMatch shaped.le_largest summedLe tripled funded
+      conditions.configPositive.churn conditions.roots conditions.bands
+      (conditions.fitBefore fork before) (conditions.halfBefore fork before) last room
+      (limit before) within shaped.balancesMatch
+      (shaped.le_largestAt (Nat.lt_trans before (by decide))) summedLe tripled funded
       invariant.ordered invariant.settled resolved wellFormed first holds.exits (by omega)
       slashedFits slashedProduct halfway product (by omega)
 
@@ -818,6 +817,13 @@ theorem RunBounded.consolidationChurn_le_mainnet {startEpoch elapsed : Nat}
     (state.consolidationBalanceToConsume electra).toNat ≤ 2 ^ 57 :=
   holds.consolidationChurn_le_budget (by simp [RunStart.mainnet]) (by decide) (by decide) electra
 
+/-- On mainnet, before Altair, the largest effective balance read at the fork is 2048 ETH. -/
+private theorem largestEffectiveBalanceAt_mainnet_of_lt_altair {f : Fork} (before : f < .altair) :
+    Preset.mainnet.largestEffectiveBalanceAt f = 2048 * 10 ^ 9 := by
+  have notPq : ¬Fork.pq ≤ f := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
+  simp only [Preset.largestEffectiveBalanceAt, notPq, ↓reduceIte]
+  decide
+
 /-- On mainnet the conditions hold for a supply of 36 million ETH and a budget of `2^57` Gwei.
 
 The run crosses `2.25 * 10^6` epochs, from any epoch up to `2^40`. -/
@@ -825,7 +831,6 @@ theorem runConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40)
     RunConditions Preset.mainnet Config.mainnet (RunStart.mainnet startEpoch) (2 ^ 57) 2250000
       (startEpoch + 2250000) := by
   have root : Nat.sqrt (2 ^ 57) = 379625062 := (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
-  have fitBefore := rewardsFitBeforeAltair_mainnet
   exact {
     positive := Preset.divisorsPositive_mainnet
     configPositive := Config.divisorsPositive_mainnet
@@ -855,10 +860,20 @@ theorem runConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40)
         (by dsimp only [RunStart.mainnet]; decide))
     horizon := fun _ early => Preset.horizon_mainnet early
     half := fun _ early => rewardsCeiling_mainnet early
-    fitBefore := ⟨fitBefore.product, fitBefore.rewards,
-      Preset.penalties_lt_of_le_epochLimitBeforeAltair le_rfl
-        (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) fitBefore.penalties)⟩
-    halfBefore := rewardsCeilingBeforeAltair_mainnet
+    -- Before Altair the largest effective balance read at the fork is the 2048 ETH of Electra.
+    fitBefore := fun f before => by
+      have largest := largestEffectiveBalanceAt_mainnet_of_lt_altair before
+      have increment : (Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat).sqrt = 31622 :=
+        (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+      refine ⟨?_, ?_, Preset.penalties_lt_of_le_epochLimitBeforeAltairAt le_rfl ?_⟩ <;>
+        simp only [largest, Preset.baseRewardBoundBeforeAltair, increment] <;> decide
+    halfBefore := fun f before => by
+      have largest := largestEffectiveBalanceAt_mainnet_of_lt_altair before
+      have increment : (Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat).sqrt = 31622 :=
+        (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+      simp only [Preset.rewardsCeilingBeforeAltair, largest, Preset.baseRewardBoundBeforeAltair,
+        increment]
+      decide
     firstStart := by
       show startEpoch + 2250000 - 2250000 + 1 + Preset.mainnet.MAX_SEED_LOOKAHEAD.toNat ≤
         startEpoch + 2 ^ 20

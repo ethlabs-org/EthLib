@@ -1435,7 +1435,7 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
         upgradeDue config upgrading = true → UpgradeDrawsEnd upgrading)
     -- Before Altair, the epoch is within the limit before Altair.
     (limit : forked.fork < .altair →
-      (getCurrentEpoch forked.state).toNat ≤ preset.epochLimitBeforeAltair) :
+      (getCurrentEpoch forked.state).toNat ≤ preset.epochLimitBeforeAltairAt forked.fork) :
     ∃ next, advanceSlotAcross config checks forked = .ok next := by
   have started := holds.started
   have stateEpoch := getCurrentEpoch_toNat forked.state
