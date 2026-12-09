@@ -492,16 +492,18 @@ def applyPendingDeposit (config : Config) (checks : SignatureChecks)
       let added ← addValidatorToRegistry state deposit.pubkey deposit.withdrawalCredentials
         deposit.amount
       -- A new XMSS validator whose key no registration holds is registered whatever its balance,
-      -- and the registry updates queue it. Any other new validator has no key, so it exits at
-      -- once and the sweep refunds it: one branch or the other, as `apply_pending_deposit` at
-      -- spec 0272625d3 says (838e0dff4, WIP mirror of pq-fast/gloas-min-ring 0272625d3).
+      -- and the registry updates queue it. Any other new validator, for which the deposit appends
+      -- no registration, exits at once and the sweep refunds it: one branch or the other, as
+      -- `apply_pending_deposit` at spec 0272625d3 says (838e0dff4, WIP mirror of
+      -- pq-fast/gloas-min-ring 0272625d3).
       if PqDepositIdentity.mayEnter added heze deposit then
         return PqDepositIdentity.registerDepositIdentity added heze index deposit
       let epoch := getCurrentEpoch added
       let withdrawableEpoch ←
         liftAccessor (liftArith (addChecked epoch config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
       let validator ← liftAccessor (getValidator added index)
-      liftAccessor (added.setValidator index { validator with exitEpoch := epoch, withdrawableEpoch })
+      liftAccessor
+        (added.setValidator index { validator with exitEpoch := epoch, withdrawableEpoch })
     else do
       -- A new key gets a new validator if the deposit carries its signature.
       --
