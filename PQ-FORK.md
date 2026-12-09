@@ -751,6 +751,18 @@ A validator of the window is active at the source.
 Either its own exit epoch is in the window, or, from PQ, its first attester record ends in the window.
 The first is a departure charge and the second a handover charge, so each window validator has one call.
 
+### A lost Heze registration is bounded at the upgrade's state with an exact ejection term
+
+`RegistrationsKeptHeze` bounds the stake of registrations lost before the upgrade (r595, r687, r688).
+At the last Heze run state `s`, `Run.lostStake_le` reads `Run.exitReserveWithin_le` with r489's excess `R`.
+At the state `pre` the upgrade reads, `Run.lostStake_pre_le` adds three exact terms weighed at `pre`.
+They are the rise of the keys lost at `s`, the keys deleted on the last Heze slot, and the keys that became active on it.
+r595's one-epoch form, one exit churn plus `R`, does not hold.
+The registry ejects every active key at or below `EJECTION_BALANCE` in one epoch, with no limit.
+`ejectedControl` checks in the kernel that 357 such keys outweigh that form on mainnet at a total of 35.2M ETH.
+It is an arithmetic control on the right-hand side, not a state.
+`Run.ejectedStake_le` bounds the deleted keys by `EJECTION_BALANCE + R` each, with `R` the rise from the tested effective balance.
+
 ### Fast confirmation uses activity at the balance source's fork
 
 `ForkChoice/FastConfirmation.lean` uses `isActiveValidatorAtFork fork` at the balance source's current epoch for partial committee weight (line 187), support (227) and equivocation (247).

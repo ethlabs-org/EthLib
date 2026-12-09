@@ -719,6 +719,451 @@ theorem _root_.EthLib.Consensus.Run.lostStake_le {g x : ForkedBeaconState preset
   exact Models.stake_mono
     (Run.lostRegistrations_subset_exitWindow shared genesis tail heze before delay)
 
+/-! ## H2 at the state the upgrade reads (r687)
+
+The upgrade reads `pre`, the result of the last Heze slot from `s`.
+
+A registration lost at `pre` was lost at `s`, deleted on that slot, or newly active there.
+
+`lostRegistrations_pre_subset` states this.
+
+The stake of each part is weighed at `pre`.
+
+One exit churn does not bound the keys ejected on that slot (`ejectedControl`).
+
+The registry ejects every active key at or below `EJECTION_BALANCE`, with no limit. -/
+
+/-- The indices active at the current epoch of a state. -/
+noncomputable def activeAt (s : BeaconState preset fork) : Finset ValidatorIndex :=
+  (Consensus.getActiveValidatorIndices s (getCurrentEpoch s)).toFinset
+
+open Classical in
+/-- The indices active at both ends whose registration the slot from `s` to `pre` deletes. -/
+noncomputable def ejected (s pre : BeaconState preset fork) : Finset ValidatorIndex :=
+  (activeAt pre).filter fun i => i ∈ activeAt s ∧ RegisteredAt s i ∧ ¬ RegisteredAt pre i
+
+open Classical in
+/-- The indices active at `pre` and not at `s`, whatever epoch scheduled their activation. -/
+noncomputable def activated (s pre : BeaconState preset fork) : Finset ValidatorIndex :=
+  (activeAt pre).filter fun i => i ∉ activeAt s
+
+/-- The rise of the effective balances of the keys lost at `s`, from `s` to `pre`. -/
+noncomputable def lostGrowth {f : Fork} (x : BeaconState preset f)
+    (s pre : BeaconState preset fork) : ℕ :=
+  ∑ i ∈ lostRegistrations x s, (balanceAt pre i.toNat - balanceAt s i.toNat)
+
+open Classical in
+/-- **(a′1), the sets.** A registration lost at `pre` falls in one of three parts.
+
+It was lost at `s`, deleted on the slot to `pre`, or its index became active on that slot.
+
+This holds for any two states.
+
+Each endpoint tests activity at its own current epoch. -/
+theorem lostRegistrations_pre_subset {f : Fork} (x : BeaconState preset f)
+    (s pre : BeaconState preset fork) :
+    lostRegistrations x pre ⊆ lostRegistrations x s ∪ ejected s pre ∪ activated s pre := by
+  intro i lost
+  obtain ⟨activePre, registered, unregistered⟩ := Finset.mem_filter.mp lost
+  by_cases activeS : i ∈ activeAt s
+  · by_cases kept : RegisteredAt s i
+    · exact Finset.mem_union_left _ (Finset.mem_union_right _
+        (Finset.mem_filter.mpr ⟨activePre, activeS, kept, unregistered⟩))
+    · exact Finset.mem_union_left _ (Finset.mem_union_left _
+        (Finset.mem_filter.mpr ⟨activeS, registered, kept⟩))
+  · exact Finset.mem_union_right _ (Finset.mem_filter.mpr ⟨activePre, activeS⟩)
+
+open Classical in
+/-- **(a′1), the stake.** The stake lost at `pre`, weighed at `pre`, has four exact parts.
+
+They are the stake lost at `s`, the rise of those keys from `s` to `pre`, and two stakes at `pre`.
+
+The two are the stakes of the deleted keys and of the newly active keys.
+
+It takes no premise. -/
+theorem lostStake_pre_le {f : Fork} (x : BeaconState preset f) (s pre : BeaconState preset fork) :
+    lostStake x pre ≤ lostStake x s + lostGrowth x s pre +
+      Models.stake (fun i => balanceAt pre i.toNat) (ejected s pre) +
+      Models.stake (fun i => balanceAt pre i.toNat) (activated s pre) := by
+  let w := fun i : ValidatorIndex => balanceAt pre i.toNat
+  have cover := Models.stake_mono (w := w) (lostRegistrations_pre_subset x s pre)
+  have split := (Models.stake_union_le (w := w) _ (activated s pre)).trans
+    (Nat.add_le_add_right (Models.stake_union_le (w := w) (lostRegistrations x s)
+      (ejected s pre)) _)
+  -- At `pre` a key lost at `s` weighs its weight at `s` and its rise.
+  have grown : Models.stake w (lostRegistrations x s) ≤ lostStake x s + lostGrowth x s pre := by
+    unfold lostStake lostGrowth Models.stake
+    rw [← Finset.sum_add_distrib]
+    exact Finset.sum_le_sum fun i _ => by simp only [w]; omega
+  change Models.stake w (lostRegistrations x pre) ≤ lostStake x s + lostGrowth x s pre +
+    Models.stake w (ejected s pre) + Models.stake w (activated s pre)
+  omega
+
+/-! ### The slot to `pre` ejects only at or below `EJECTION_BALANCE` -/
+
+/-- The key at a position meets `good` on its exit and effective balance.
+
+Otherwise `e0` is at most `EJECTION_BALANCE`. -/
+private def Kept (config : Config) (good : Epoch → Gwei → Prop) (e0 : Gwei) (i : Nat)
+    (t : BeaconState preset fork) : Prop :=
+  (∃ w, t.validators.data[i]? = some w ∧ good w.exitEpoch w.effectiveBalance) ∨
+    e0 ≤ config.EJECTION_BALANCE
+
+private theorem kept_putValidator {good : Epoch → Gwei → Prop} {e0 : Gwei} {i position : Nat}
+    {t : BeaconState preset fork} {old new : Validator}
+    (inside : position < t.validators.data.size)
+    (read : t.validators.data[position]? = some old)
+    (keeps : position = i → good old.exitEpoch old.effectiveBalance →
+      good new.exitEpoch new.effectiveBalance)
+    (held : Kept config good e0 i t) :
+    Kept config good e0 i (t.putValidator position inside new) := by
+  rcases held with ⟨w, found, isGood⟩ | low
+  · refine .inl ?_
+    by_cases same : position = i
+    · subst same
+      obtain rfl := Option.some.inj (read.symm.trans found)
+      exact ⟨new, by simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set],
+        keeps rfl isGood⟩
+    · exact ⟨w, by simpa [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+        Array.getElem?_set, same] using found, isGood⟩
+  · exact .inr low
+
+private theorem kept_of_validators {good : Epoch → Gwei → Prop} {e0 : Gwei} {i : Nat}
+    {t u : BeaconState preset fork} (same : u.validators.data = t.validators.data)
+    (held : Kept config good e0 i t) : Kept config good e0 i u := by
+  unfold Kept at held ⊢
+  rw [same]
+  exact held
+
+/-- A registry entry keeps the key, or ejects it when `good` forces `e0` to the ejection balance. -/
+private theorem kept_registryEntry {good : Epoch → Gwei → Prop} {e0 : Gwei} {i : Nat}
+    (ejects : ∀ ep e, good ep e → e ≤ config.EJECTION_BALANCE → e0 ≤ config.EJECTION_BALANCE)
+    {activationEpoch : Epoch} {t u : BeaconState preset fork} {j : Nat}
+    (step : updateRegistryEntryElectra config activationEpoch t j = .ok u)
+    (held : Kept config good e0 i t) : Kept config good e0 i u := by
+  simp only [updateRegistryEntryElectra, bind_ok_iff, liftAccessor_ok] at step
+  obtain ⟨v, read, step⟩ := step
+  have found := getValidatorAt_eq_ok_iff.mp read
+  split at step
+  · simp only [bind_ok_iff, liftAccessor_ok] at step
+    obtain ⟨_, _, write⟩ := step
+    obtain ⟨inside, rfl⟩ := setValidatorAt_ok write
+    exact kept_putValidator inside found (fun _ => id) held
+  split at step
+  · rename_i _ eject
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at eject
+    simp only [bind_ok_iff, liftAccessor_ok, liftArith, Except.mapError] at step
+    obtain ⟨index, converted, exit⟩ := step
+    have toNat : index.toNat = j := by
+      cases checked : Uint64.ofNatChecked j with
+      | error => simp [checked] at converted
+      | ok b =>
+        simp only [checked, Except.ok.injEq] at converted
+        subst converted
+        exact (Uint64.ofNatChecked_ok_iff.mp checked).2
+    obtain ⟨validator, atIndex, ⟨_, rfl⟩ | ⟨_, queued, exitEpoch, withdrawable, queue, _, set⟩⟩ :=
+      initiateValidatorExit_ok exit
+    · exact held
+    obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+    obtain ⟨inside, rfl⟩ := setValidator_ok set
+    have atIndex' := getValidator_eq_ok_iff.mp atIndex
+    subst toNat
+    by_cases same : index.toNat = i
+    · subst same
+      rcases held with ⟨w, wFound, isGood⟩ | low
+      · obtain rfl := Option.some.inj (found.symm.trans wFound)
+        exact .inr (ejects _ _ isGood eject.2)
+      · exact .inr low
+    · exact kept_putValidator (t := removeValidatorPqRegistration t index) inside atIndex'
+        (fun eq => absurd eq same) (kept_of_validators rfl held)
+  split at step
+  · obtain ⟨inside, rfl⟩ := setValidatorAt_ok (liftAccessor_ok.mp step)
+    exact kept_putValidator inside found (fun _ => id) held
+  · cases step
+    exact held
+
+/-- One Heze epoch stage keeps the key.
+
+Two premises say how `good` meets the registry and the effective-balance update. -/
+private theorem kept_stage {good : Epoch → Gwei → Prop} {e0 : Gwei} {i : Nat}
+    (heze : .hegota ≤ fork) (before : fork < .pq) {stage : EpochStage}
+    (ejects : stage = .registry →
+      ∀ ep e, good ep e → e ≤ config.EJECTION_BALANCE → e0 ≤ config.EJECTION_BALANCE)
+    (balances : stage = .effectiveBalances → ∀ ep e e', good ep e → good ep e')
+    {t u : BeaconState preset fork} (action : EpochStage.action config checks stage t = .ok u)
+    (held : Kept config good e0 i t) : Kept config good e0 i u := by
+  have edge := EpochStage.action_cases.mp action
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) heze
+  have capella : .shapella ≤ fork := Nat.le_trans (by decide) heze
+  have electra : .pectra ≤ fork := Nat.le_trans (by decide) heze
+  have fulu : .fusaka ≤ fork := Nat.le_trans (by decide) heze
+  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) heze
+  have late : ¬ fork < .hegota := Nat.not_lt_of_ge heze
+  cases stage <;> simp only [EpochStage.Edge, altair, capella, electra, fulu, gloas,
+    late, ↓reduceDIte] at edge
+  case justification => rw [processJustificationAndFinalization_eq edge]; exact held
+  case inactivity => rw [processInactivityUpdates_frame edge]; exact held
+  case rewards => rw [processRewardsAndPenalties_frame edge]; exact held
+  case registry =>
+    exact processRegistryUpdates_invariant_of_electra electra before (Kept config good e0 i)
+      (fun _ _ _ _ _ prior step => kept_registryEntry (ejects rfl) step prior) held edge
+  case slashings => rw [processSlashings_frame edge]; exact held
+  case eth1Reset => exact edge ▸ held
+  case reserveRewards =>
+    split at edge
+    · rename_i pq
+      exact absurd pq (Nat.not_le_of_lt before)
+    · exact edge ▸ held
+  case preregistrationExpiry =>
+    split at edge
+    · rename_i pq
+      exact absurd pq (Nat.not_le_of_lt before)
+    · exact edge ▸ held
+  case seats =>
+    split at edge
+    · rename_i pq
+      exact absurd pq (Nat.not_le_of_lt before)
+    · exact edge ▸ held
+  case pendingDeposits =>
+    rw [processPendingDepositsAtFork_of_before _ _ _ _ before] at edge
+    let R := fun a b : BeaconState preset fork =>
+      Kept config good e0 i a → Kept config good e0 i b
+    refine processPendingDeposits_of R (fun _ => id) (fun a b => b ∘ a) ?_ (fun _ _ _ => id)
+      edge held
+    intro a b _ step prior
+    rcases applyPendingDeposit_cases step with rfl | ⟨_, raised⟩ |
+      ⟨-, _, added, rfl | ⟨_, _, pq, -⟩⟩
+    · exact prior
+    · rw [increaseBalance_frame raised]; exact prior
+    · have pushed := addValidatorToRegistry_validators_eq_push added
+      have kept : ∀ p, p < a.validators.data.size →
+          b.validators.data[p]? = a.validators.data[p]? := fun p inside => by
+        rw [pushed, Array.getElem?_push, ite_eq_right (Nat.ne_of_lt inside)]
+      rcases prior with ⟨w, found, isGood⟩ | low
+      · exact .inl ⟨w, (kept i (Array.getElem?_eq_some_iff.mp found).1).trans found, isGood⟩
+      · exact .inr low
+    · exact absurd pq (Nat.not_le_of_lt before)
+  case pendingConsolidations =>
+    simp only [processPendingConsolidations, bind_ok_iff, pure, Except.pure] at edge
+    obtain ⟨_, _, ⟨_, _⟩, passed, eq⟩ := edge
+    cases eq
+    let R := fun a b : BeaconState preset fork =>
+      Kept config good e0 i a → Kept config good e0 i b
+    exact (passPendingConsolidations_of R (fun _ => id) (fun a b => b ∘ a) (fun _ => True)
+      (fun _ _ _ lowered raised => by
+        rw [increaseBalance_frame raised]
+        obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp lowered
+        exact id)
+      (fun pq _ _ => absurd before (Nat.not_lt_of_ge pq)) (fun _ _ => trivial) passed).2 held
+  case payments => rw [processBuilderPendingPayments_eq edge]; exact held
+  case effectiveBalances =>
+    refine processEffectiveBalanceUpdates_induction (Kept config good e0 i) ?_ held edge
+    intro _ _ _ prior step
+    simp only [updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at step
+    obtain ⟨_, read, _, _, _, _, write⟩ := step
+    obtain ⟨inside, rfl⟩ := setValidatorAt_ok write
+    exact kept_putValidator inside (getValidatorAt_eq_ok_iff.mp read)
+      (fun _ isGood => balances rfl _ _ _ isGood) prior
+  case slashingsReset =>
+    obtain ⟨_, _, _, _, rfl⟩ := processSlashingsReset_eq edge; exact held
+  case randaoReset =>
+    obtain ⟨_, _, _, _, _, _, rfl⟩ := processRandaoMixesReset_eq edge; exact held
+  case history =>
+    obtain ⟨_, updated⟩ := processHistoricalSummariesUpdate_eq edge
+    split at updated
+    · obtain ⟨_, _, _, _, _, same⟩ := updated
+      rw [← same] at held
+      exact held
+    · exact updated ▸ held
+  case participation => subst u; exact held
+  case syncCommittees =>
+    unfold processSyncCommitteeUpdates at edge
+    simp only [bind, Except.bind, pure, Except.pure] at edge
+    repeat' (split at edge <;> try cases edge)
+    all_goals exact held
+  case proposerLookahead =>
+    simp only [processProposerLookahead, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at edge
+    obtain ⟨_, _, _, _, rfl⟩ := edge
+    exact held
+  case ptcWindow =>
+    simp only [processPtcWindow, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at edge
+    obtain ⟨_, _, _, _, rfl⟩ := edge
+    exact held
+
+/-- A Heze epoch that assigns an exit to a key without one ejects it.
+
+The registry tests its effective balance at the start of the epoch against `EJECTION_BALANCE`.
+
+No stage before the registry writes an effective balance, so the tested balance is `v`'s. -/
+private theorem epoch_ejects (heze : .hegota ≤ fork) (before : fork < .pq)
+    {s t : BeaconState preset fork} (ok : processEpoch config checks s = .ok t) {i : Nat}
+    {v w : Validator} (initial : s.validators.data[i]? = some v)
+    (unset : v.exitEpoch = FAR_FUTURE_EPOCH)
+    (final : t.validators.data[i]? = some w) (assigned : w.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    v.effectiveBalance ≤ config.EJECTION_BALANCE := by
+  obtain ⟨middle, next, head, updated, tail⟩ := processEpoch_cut .effectiveBalances ok
+  -- Before the update the key has no exit and its effective balance, or was ejected.
+  let early := fun (ep : Epoch) (e : Gwei) => ep = FAR_FUTURE_EPOCH ∧ e = v.effectiveBalance
+  have toMiddle : Kept config early v.effectiveBalance i middle :=
+    head.transport (fun a b => Kept config early v.effectiveBalance i a →
+        Kept config early v.effectiveBalance i b) (fun _ => id) (fun a b => b ∘ a)
+      (fun stage member a b action => kept_stage heze before
+        (fun _ _ _ isGood low => isGood.2 ▸ low)
+        (fun eq => absurd (eq ▸ member) (by decide)) action)
+      (.inl ⟨v, initial, unset, rfl⟩)
+  -- From the update on, the key keeps no exit, or was ejected.
+  let later := fun (ep : Epoch) (_ : Gwei) => ep = FAR_FUTURE_EPOCH
+  have weaken : Kept config later v.effectiveBalance i middle := by
+    rcases toMiddle with ⟨u, found, isGood⟩ | low
+    · exact .inl ⟨u, found, isGood.1⟩
+    · exact .inr low
+  have toNext : Kept config later v.effectiveBalance i next :=
+    kept_stage heze before (fun eq => by cases eq) (fun _ _ _ _ => id) updated weaken
+  have toEnd : Kept config later v.effectiveBalance i t :=
+    tail.transport (fun a b => Kept config later v.effectiveBalance i a →
+        Kept config later v.effectiveBalance i b) (fun _ => id) (fun a b => b ∘ a)
+      (fun stage member a b action => kept_stage heze before
+        (fun eq => absurd (eq ▸ member) (by decide)) (fun _ _ _ _ => id) action) toNext
+  rcases toEnd with ⟨u, found, unchanged⟩ | low
+  · obtain rfl := Option.some.inj (found.symm.trans final)
+    exact absurd unchanged assigned
+  · exact low
+
+/-- A Heze slot that assigns an exit to a key without one ejects it.
+
+It tests the effective balance at the start of the slot. -/
+theorem advanceSlot_ejects (heze : .hegota ≤ fork) (before : fork < .pq)
+    (ok : advanceSlot config checks state = .ok after) {i : Nat}
+    {v w : Validator} (initial : state.validators.data[i]? = some v)
+    (unset : v.exitEpoch = FAR_FUTURE_EPOCH)
+    (final : after.validators.data[i]? = some w) (assigned : w.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    v.effectiveBalance ≤ config.EJECTION_BALANCE := by
+  obtain ⟨run, rfl⟩ := advanceSlot_steps ok
+  have cached : run.cached.validators.data[i]? = some v := by
+    obtain ⟨_, written⟩ := processSlot_ok run.cachedOk
+    rw [written]
+    exact initial
+  rcases epochIfLast_cases run.epochedOk with ⟨_, epoch⟩ | ⟨_, same⟩
+  · exact epoch_ejects heze before epoch cached unset final assigned
+  · have kept : run.epoched.validators.data[i]? = some v := same ▸ cached
+    exact absurd (Option.some.inj (kept.symm.trans final) ▸ unset) assigned
+
+open Classical in
+/-- **The witness of a deletion.** Take the last Heze slot from a run state `s` to `pre`.
+
+Each key in `ejected s pre` had no exit at `s` and has one at `pre`.
+
+It was ejected at its effective balance at `s`, which is at most `EJECTION_BALANCE`.
+
+Its registration at `s` names a key with no exit (`Run.registeredEligible`).
+
+At `pre` it is no longer registered, so its exit is assigned (`advanceSlot_held`).
+
+The slot assigns that exit only by the ejection test (`advanceSlot_ejects`). -/
+theorem _root_.EthLib.Consensus.Run.ejected_exit {g : ForkedBeaconState preset}
+    {s pre : BeaconState preset fork}
+    (run : Run config checks g ⟨fork, s⟩) (genesis : Genesis config checks g)
+    (heze : .hegota ≤ fork) (before : fork < .pq)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (slot : advanceSlot config checks s = .ok pre) {i : ValidatorIndex}
+    (member : i ∈ ejected s pre) :
+    ∃ v w, s.validators.data[i.toNat]? = some v ∧ v.exitEpoch = FAR_FUTURE_EPOCH ∧
+      pre.validators.data[i.toNat]? = some w ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+      v.effectiveBalance ≤ config.EJECTION_BALANCE := by
+  obtain ⟨-, -, registered, unregistered⟩ := Finset.mem_filter.mp member
+  obtain ⟨heze', any⟩ := id registered
+  obtain ⟨r, inRegs, named⟩ := Array.any_eq_true'.mp any
+  obtain ⟨v, initial, unset, -⟩ := run.registeredEligible genesis heze' before r inRegs
+  rw [eq_of_beq named] at initial
+  obtain ⟨w, final, assigned⟩ :=
+    (advanceSlot_held heze before delay slot (.inl registered)).resolve_left unregistered
+  exact ⟨v, w, initial, unset, final, assigned,
+    advanceSlot_ejects heze before slot initial unset final assigned⟩
+
+open Classical in
+/-- **(a′2).** Let each deleted key rise by at most `R` from its tested effective balance.
+
+Then each weighs at most `EJECTION_BALANCE + R` at `pre`.
+
+The registry tests the effective balance that the key has at `s` (`Run.ejected_exit`). -/
+theorem _root_.EthLib.Consensus.Run.ejectedStake_le {g : ForkedBeaconState preset}
+    {s pre : BeaconState preset fork}
+    (run : Run config checks g ⟨fork, s⟩) (genesis : Genesis config checks g)
+    (heze : .hegota ≤ fork) (before : fork < .pq)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (slot : advanceSlot config checks s = .ok pre) (R : ℕ)
+    (rises : ∀ i ∈ ejected s pre, balanceAt pre i.toNat ≤ balanceAt s i.toNat + R) :
+    Models.stake (fun i => balanceAt pre i.toNat) (ejected s pre) ≤
+      (ejected s pre).card * (config.EJECTION_BALANCE.toNat + R) := by
+  rw [Models.stake, ← smul_eq_mul, ← Finset.sum_const]
+  refine Finset.sum_le_sum fun i member => ?_
+  obtain ⟨v, -, initial, -, -, -, low⟩ :=
+    run.ejected_exit genesis heze before delay slot member
+  have tested : balanceAt s i.toNat ≤ config.EJECTION_BALANCE.toNat := by
+    simp only [balanceAt, initial, Option.map_some, Option.getD_some]
+    exact UInt64.le_iff_toNat_le.mp low
+  have := rises i member
+  omega
+
+open Classical in
+/-- **H2 at `pre`.** Take a run from Heze to `s` before PQ, then the last Heze slot to `pre`.
+
+The stake lost at `pre` fits H2's bound at `s` and three exact terms at `pre`.
+
+They are the rise of the keys lost at `s`, the deleted keys, and the newly active keys. -/
+theorem _root_.EthLib.Consensus.Run.lostStake_pre_le {g x : ForkedBeaconState preset}
+    {source pre : BeaconState preset fork}
+    (genesis : Genesis config checks g) (shared : Run config checks g x)
+    (tail : Run config checks x ⟨fork, source⟩) (heze : .hegota ≤ x.fork) (before : fork < .pq)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (separated : config.ForkEpochsSeparated) (caps : CapOrder preset)
+    (order : Models.Network.ExitChurnOrder config)
+    {T : Gwei}
+    (totals : ∀ {z : ForkedBeaconState preset} (pre : Run config checks g z)
+      (post : Run config checks z ⟨fork, source⟩), pre.append post = shared.append tail →
+        .pectra ≤ z.fork →
+        ∀ total, Consensus.getTotalActiveBalance z.state = .ok total → total.toNat ≤ T.toNat)
+    (R : ℕ)
+    (rises : ∀ charge ∈ (shared.append tail).departureCharges,
+      balanceAt source charge.index ≤ charge.amount + R)
+    (finite : (getCurrentEpoch source).toNat + lostHorizon x.state source <
+      FAR_FUTURE_EPOCH.toNat) :
+    lostStake x.state pre ≤
+      Models.Network.exitReserveBoundWithin config preset fork T (lostHorizon x.state source) +
+        lostHorizon x.state source *
+          max 1 (DirectSafety.cohortCap config source.validators.data.size) *
+          preset.MAX_EFFECTIVE_BALANCE.toNat +
+        R * Models.Network.exitCountWithin source (lostHorizon x.state source) +
+        lostGrowth x.state source pre +
+        Models.stake (fun i => balanceAt pre i.toNat) (ejected source pre) +
+        Models.stake (fun i => balanceAt pre i.toNat) (activated source pre) := by
+  have atS := Run.lostStake_le genesis shared tail heze before delay separated caps order totals
+    R rises finite
+  have split := Ring.lostStake_pre_le x.state source pre
+  omega
+
+/-- **The control.** It takes mainnet, a total of 35.2M ETH, `R = 0` and no key lost at `s`.
+
+There 357 keys at `EJECTION_BALANCE` outweigh r595's one-epoch form at `s`.
+
+That form is H2's bound over no epoch, 4096 ETH of overshoot, plus one exit churn.
+
+`exitReserveBoundWithin` over one epoch bounds it with one exit and one consolidation churn.
+
+That is 5707 ETH.
+
+The 357 keys weigh 5712 ETH.
+
+This is an arithmetic control on the right-hand side, not a state.
+
+The registry ejects every active key at or below `EJECTION_BALANCE` in one epoch, with no limit.
+-/
+theorem ejectedControl :
+    Models.Network.exitReserveBoundWithin Config.mainnet Preset.mainnet .hegota
+        (35200000 * 10 ^ 9) 1 <
+      357 * Config.mainnet.EJECTION_BALANCE.toNat := by
+  decide
+
 /-! ## The PQ arm and the upgrade -/
 
 /-- The upgrade to PQ carries the registrations of the Heze state over. -/
