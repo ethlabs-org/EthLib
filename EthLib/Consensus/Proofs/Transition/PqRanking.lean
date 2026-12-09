@@ -120,7 +120,8 @@ theorem Run.pqSigner_afterSlot {preset : Preset} {config : Config} {checks : Sig
     (∃ r ∈ (next.validatorPqRegistrations (by decide)).data, r.validatorIndex.toNat = i) ∧
       ∃ v, next.validators.data[i]? = some v ∧ isActiveValidator v (getCurrentEpoch next) = true ∧
         v.exitEpoch = FAR_FUTURE_EPOCH ∧ v.slashed = false ∧
-        hasCompoundingWithdrawalCredential v = true ∧
+        hasExecutionWithdrawalCredential v = true ∧
+        v.effectiveBalance ≤ getMaxEffectiveBalance preset v ∧
         v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
   obtain ⟨registered, v, found, active⟩ := pqSignerIndices_eligible selected
   simp only [pqRegisteredIndices, ← Array.foldl_toList, contains_index, Std.TreeSet.contains_emptyc,

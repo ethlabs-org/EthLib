@@ -59,8 +59,8 @@ theorem queueConsolidation_registeredEligible {electra : .pectra ≤ fork}
 
 private theorem eligible_setValidatorAt {i : Nat} {v w : Validator}
     (read : getValidatorAt state i = .ok v) (write : state.setValidatorAt i w = .ok after)
-    (keeps : v.exitEpoch = FAR_FUTURE_EPOCH → hasCompoundingWithdrawalCredential v = true →
-      w.exitEpoch = FAR_FUTURE_EPOCH ∧ hasCompoundingWithdrawalCredential w = true)
+    (keeps : v.exitEpoch = FAR_FUTURE_EPOCH → hasExecutionWithdrawalCredential v = true →
+      w.exitEpoch = FAR_FUTURE_EPOCH ∧ hasExecutionWithdrawalCredential w = true)
     (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
   obtain ⟨inside, rfl⟩ := setValidatorAt_ok write
   intro r member
@@ -108,9 +108,10 @@ private theorem eligible_blsChange {checks : SignatureChecks} {signed : SignedBL
   rw [setValidator_eq_setValidatorAt] at write
   apply eligible_setValidatorAt read write _ held
   intro _ compound
-  -- The change applies only to a BLS credential, which cannot already be compounding.
-  simp only [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential,
-    run.blsPrefix] at compound
+  -- The change applies only to a BLS credential, which is not an execution credential.
+  simp only [hasExecutionWithdrawalCredential, hasEth1WithdrawalCredential,
+    hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, run.blsPrefix]
+    at compound
   contradiction
 
 private theorem eligible_operations {checks : SignatureChecks} {body : BeaconBlockBody preset fork}
@@ -181,7 +182,8 @@ private theorem eligible_consolidationRequest {electra : .pectra ≤ fork} (befo
     rw [getValidator_eq_getValidatorAt] at read
     rw [setValidator_eq_setValidatorAt] at write
     exact eligible_setValidatorAt read write (fun a _ => ⟨a, by
-      simp [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential]⟩) held
+      simp [hasExecutionWithdrawalCredential, hasCompoundingWithdrawalCredential,
+        isCompoundingWithdrawalCredential]⟩) held
   · exact queueConsolidation_registeredEligible before queue held
 
 private theorem eligible_parent {checks : SignatureChecks} {gloas : .glamsterdam ≤ fork}
