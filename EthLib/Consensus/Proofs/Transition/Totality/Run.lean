@@ -227,7 +227,7 @@ theorem RunHolds.of_advanceSlotAcross {start : RunStart}
   obtain ⟨quietCurrent, quiet⟩ := holds.quiet_of_advanceSlotAcross computed
   exact RunHolds.of_chainHolds (ChainHolds.of_advanceSlotAcross (conditions.toChain consolidation)
     fits (holds.toChainHolds (holds.budgeted conditions within)) within (holds.signers signers)
-    reserveFree delays computed)
+    reserveFree (fun _ => delays) computed)
     quietCurrent quiet
 
 /-- A run of slots succeeds and keeps a fact when each of its slot advances does. -/

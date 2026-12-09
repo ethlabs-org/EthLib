@@ -109,7 +109,8 @@ theorem processAttestation_collectedGroup {budget scoreBound : Nat} {config : Co
           (data.target.epoch == getCurrentEpoch t)) m.attesterIndex.toNat) := by
   have sameData := group.1
   obtain ⟨committeesOk, indicesOk, valid⟩ :=
-    (group.transport kept).reads holds.within positions signatureBudget few slotEpoch payload
+    (group.transport kept).reads holds.within positions signatureBudget few slotEpoch
+      payload
   obtain ⟨after, processed, flags⟩ := processAttestation_exists_ok (by decide) parentSlot roots
     (fun _ => gloasRoots) slotRoom increment scaled holds participation room (fun _ => pqRoom)
     (sameData ▸ recent) (sameData ▸ slotEpoch) (sameData ▸ past) (sameData ▸ early)
@@ -181,11 +182,23 @@ theorem attesterReadsKept_operationsPrefix {parentSlot : Slot}
   have active := forkActiveKept_of_marks keeps.2.2 marks
   have le : epoch ≤ activityFixedEpoch s :=
     UInt64.le_trans atMost (getCurrentEpoch_le_activityFixedEpoch s)
-  have indices := active.getActiveValidatorIndices_eq le
+  -- The slashings and the attestations keep the attester records.
+  let kept (w : BeaconState preset .pq) := w.attesterRecords = s.attesterRecords
+  have records : t.attesterRecords = s.attesterRecords :=
+    foldlM_ok_invariant kept
+      (fun _ _ _ before ok => (attesterRecords_processAttestation ok).trans before)
+      (foldlM_ok_invariant kept
+        (fun _ _ _ before ok => (attesterRecords_processAttesterSlashing ok).trans before)
+        (foldlM_ok_invariant kept
+          (fun _ _ _ before ok => (attesterRecords_processProposerSlashing ok).trans before)
+          rfl proposers) attesters) earlier
+  have indices := active.getActiveValidatorIndices_eq le (records := fun _ _ => congrFun records _)
   have seed : getSeed t epoch DOMAIN_BEACON_ATTESTER = getSeed s epoch DOMAIN_BEACON_ATTESTER :=
     getSeed_eq_of_mix _ fun _ _ => by rw [inputs.randaoMixes]
   refine AttesterReadsKept.of_frames
-    (CommitteesKept.of_seed indices (active.getActiveValidatorIndicesChecked_eq le) seed)
+    (CommitteesKept.of_seed indices
+      (active.getActiveValidatorIndicesChecked_eq le (records := fun _ _ => congrFun records _))
+      seed)
     (by simp only [getCommitteeCountPerSlot, indices]) frame.forkVersions
     frame.genesisValidatorsRoot (pqRegistrationsKept_operationsPrefix proposers attesters earlier)
 
