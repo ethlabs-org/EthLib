@@ -7,7 +7,7 @@ import EthLib.Consensus.Proofs.Transition.PqDeposits
 import EthLib.Consensus.Proofs.Churn
 
 /-!
-# Fields preserved by a successful PQ pending deposit
+# Fields preserved by a successful pending deposit
 -/
 
 @[expose] public section
@@ -39,53 +39,6 @@ private theorem set_fields {i : ValidatorIndex} {v w : Validator}
   obtain ⟨h, rfl⟩ := setValidator_ok set
   obtain ⟨_, rfl⟩ := Array.getElem?_eq_some_iff.mp (getValidator_eq_ok_iff.mp read)
   exact put_fields h w same
-
-/-- From PQ, a seat booking keeps the fields.
-
-It writes the churn of consolidations, the attester records and an activation epoch only. -/
-private theorem move_fields {config : Config} {pq : .pq ≤ fork} {i : ValidatorIndex}
-    {amount : Gwei} {epoch : Epoch}
-    (ok : moveToAttestingSet config s pq i amount = .ok (t, epoch)) : fields t = fields s := by
-  unfold moveToAttestingSet at ok
-  obtain ⟨⟨churned, booked⟩, churnOk, rest⟩ := bind_ok_iff.mp ok
-  obtain ⟨run, same⟩ := computeConsolidationEpochAndUpdateChurn_steps churnOk
-  simp only [ConsolidationChurnRun.result, Prod.mk.injEq] at same
-  obtain ⟨rfl, rfl⟩ := same
-  obtain ⟨v, found, rest⟩ := bind_ok_iff.mp rest
-  split at rest
-  · obtain ⟨u, set, done⟩ := bind_ok_iff.mp rest
-    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at done
-    obtain ⟨rfl, rfl⟩ := done
-    exact (set_fields found set rfl).trans rfl
-  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at rest
-    obtain ⟨rfl, rfl⟩ := rest
-    rfl
-
-/-- From PQ, a replacement books a seat and dates a record, so it keeps the fields. -/
-private theorem replaceAttesting_fields {config : Config} {pq : .pq ≤ fork}
-    {replaced i : ValidatorIndex} {amount : Gwei}
-    (ok : replaceAttestingValidator config s pq replaced i amount = .ok t) :
-    fields t = fields s := by
-  unfold replaceAttestingValidator at ok
-  obtain ⟨⟨moved, _⟩, movedOk, rest⟩ := bind_ok_iff.mp ok
-  have first := move_fields movedOk
-  dsimp only at rest
-  split at rest
-  · split at rest
-    · simp only [pure, Except.pure, Except.ok.injEq] at rest
-      subst rest
-      exact first
-    · cases rest
-  · cases rest
-
-/-- From PQ, the replacement of the smallest attesting validator keeps the fields. -/
-private theorem replacement_fields {config : Config} {pq : .pq ≤ fork} {i : ValidatorIndex}
-    {amount : Gwei} {won : Bool}
-    (ok : replaceSmallestAttestingValidator config s pq i amount = .ok (t, won)) :
-    fields t = fields s := by
-  rcases replaceSmallestAttestingValidator_cases ok with ⟨-, rfl⟩ | ⟨-, _, replaced⟩
-  · rfl
-  · exact replaceAttesting_fields replaced
 
 private def Credit (s t : BeaconState preset fork) (amount : Gwei) : Prop :=
   BalancesMatch t ∧ ParticipationMatches t ∧ InactivityScoresMatch t ∧ EffectiveBalancesCapped t ∧
@@ -211,15 +164,16 @@ private theorem credit_add {d : PendingDeposit} (altair : .altair ≤ fork)
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := ok
     exact fun _ => rfl
 
-/-- A successful PQ pending deposit grows the registry by at most one validator.
+/-- A successful pending deposit grows the registry by at most one validator.
 
 The effective balances stay capped.
 
-Neither balance sum grows by more than the deposit, even if its top-up bids the whole balance.
--/
+Neither balance sum grows by more than the deposit.
+
+It holds from Altair, where the participation and inactivity lists exist. -/
 theorem applyPendingDepositPq_prefix_fields {config : Config} {checks : SignatureChecks}
-    {s t : BeaconState preset fork} {pq : .pq ≤ fork} {d : PendingDeposit}
-    (ok : applyPendingDepositPq config checks s pq d = .ok t)
+    {s t : BeaconState preset fork} {d : PendingDeposit} (altair : .altair ≤ fork)
+    (ok : applyPendingDeposit config checks s d = .ok t)
     (matched : BalancesMatch s) (sized : ParticipationMatches s)
     (scored : InactivityScoresMatch s) (capped : EffectiveBalancesCapped s) :
     BalancesMatch t ∧ ParticipationMatches t ∧ InactivityScoresMatch t ∧ EffectiveBalancesCapped t ∧
@@ -230,94 +184,48 @@ theorem applyPendingDepositPq_prefix_fields {config : Config} {checks : Signatur
     (∀ e : .pectra ≤ fork, t.pendingConsolidations e = s.pendingConsolidations e) ∧
     t.slot = s.slot := by
   change Credit s t d.amount
-  unfold applyPendingDepositPq at ok
-  dsimp only at ok
-  split at ok
-  · simp only [bind_ok_iff, liftAccessor_ok] at ok
-    obtain ⟨i, _, top⟩ := ok
-    unfold applyTopUp at top
-    obtain ⟨u, raised, rest⟩ := bind_ok_iff.mp top
-    have credit : Credit s u d.amount := by
-      have sum := balanceSum_increaseBalance raised
-      have m := balancesMatch_of_sameSizes (sameSizes_increaseBalance raised) matched
-      obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
-      exact ⟨m, sized, scored, capped, Nat.le_refl _, Nat.le_succ _, Nat.le_of_eq sum,
-        Nat.le_add_right _ _, fun _ => rfl, rfl⟩
-    simp only [pure, Except.pure] at rest
-    split at rest
-    · obtain ⟨_, -, ⟨_, _⟩, replacedOk, rest⟩ := bind_ok_iff.mp rest |>.imp fun _ h =>
-        h.imp_right bind_ok_iff.mp
-      cases rest
-      exact credit.of_fields (replacement_fields replacedOk)
-    · cases rest; exact credit
-  · obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp ok
-    cases creates
-    · cases rest
-      exact ⟨matched, sized, scored, capped, Nat.le_refl _, Nat.le_succ _, Nat.le_add_right _ _,
-        Nat.le_add_right _ _, fun _ => rfl, rfl⟩
-    simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-    obtain ⟨i, _, added, add, v, found, branch⟩ := rest
-    have credit := credit_add (d := d) (Nat.le_trans (by decide) pq) add matched sized scored capped
-    split at branch
-    · -- A new XMSS validator is registered, which writes only the registrations.
-      cases branch
-      exact credit
-    · simp only [bind_ok_iff, liftAccessor_ok] at branch
-      obtain ⟨_, _, set⟩ := branch
-      exact credit.of_fields (set_fields found set rfl)
+  rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
+    ⟨-, _, add, rfl | ⟨_, _, -, rfl⟩⟩
+  · exact ⟨matched, sized, scored, capped, Nat.le_refl _, Nat.le_succ _, Nat.le_add_right _ _,
+      Nat.le_add_right _ _, fun _ => rfl, rfl⟩
+  · have sum := balanceSum_increaseBalance raised
+    have m := balancesMatch_of_sameSizes (sameSizes_increaseBalance raised) matched
+    obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
+    exact ⟨m, sized, scored, capped, Nat.le_refl _, Nat.le_succ _, Nat.le_of_eq sum,
+      Nat.le_add_right _ _, fun _ => rfl, rfl⟩
+  · exact credit_add altair add matched sized scored capped
+  -- A new validator that registers its PQ data writes only the registrations.
+  · exact (credit_add altair add matched sized scored capped).of_fields rfl
 
-/-- A successful PQ pending deposit keeps the history and the effective balances. -/
+/-- A successful pending deposit keeps the history and the effective balances. -/
 private theorem applyPendingDepositPq_kin {config : Config} {checks : SignatureChecks}
-    {s t : BeaconState preset fork} {pq : .pq ≤ fork} {d : PendingDeposit}
-    (ok : applyPendingDepositPq config checks s pq d = .ok t) : Kin s t d.amount := by
-  unfold applyPendingDepositPq at ok
-  dsimp only at ok
-  split at ok
-  · simp only [bind_ok_iff, liftAccessor_ok] at ok
-    obtain ⟨i, _, top⟩ := ok
-    unfold applyTopUp at top
-    obtain ⟨u, raised, rest⟩ := bind_ok_iff.mp top
-    have kin : Kin s u d.amount := by
-      obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
-      exact ⟨⟨rfl, rfl, rfl⟩, fun v mem => Or.inl ⟨v, mem, rfl⟩, fun p w h => ⟨w, h, rfl⟩⟩
-    simp only [pure, Except.pure] at rest
-    split at rest
-    · obtain ⟨_, -, ⟨_, _⟩, replacedOk, rest⟩ := bind_ok_iff.mp rest |>.imp fun _ h =>
-        h.imp_right bind_ok_iff.mp
-      cases rest
-      exact kin.of_fields (replacement_fields replacedOk)
-    · cases rest; exact kin
-  · obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp ok
-    cases creates
-    · cases rest
-      exact ⟨⟨rfl, rfl, rfl⟩, fun v mem => Or.inl ⟨v, mem, rfl⟩, fun p w h => ⟨w, h, rfl⟩⟩
-    simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-    obtain ⟨i, _, added, add, v, found, branch⟩ := rest
-    have kin := kin_add (d := d) add
-    split at branch
-    · -- A new XMSS validator is registered, which writes only the registrations.
-      cases branch
-      exact kin
-    · simp only [bind_ok_iff, liftAccessor_ok] at branch
-      obtain ⟨_, _, set⟩ := branch
-      exact kin.of_fields (set_fields found set rfl)
+    {s t : BeaconState preset fork} {d : PendingDeposit}
+    (ok : applyPendingDeposit config checks s d = .ok t) : Kin s t d.amount := by
+  rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
+    ⟨-, _, add, rfl | ⟨_, _, -, rfl⟩⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, fun v mem => Or.inl ⟨v, mem, rfl⟩, fun p w h => ⟨w, h, rfl⟩⟩
+  · obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
+    exact ⟨⟨rfl, rfl, rfl⟩, fun v mem => Or.inl ⟨v, mem, rfl⟩, fun p w h => ⟨w, h, rfl⟩⟩
+  · exact kin_add add
+  -- A new validator that registers its PQ data writes only the registrations.
+  · exact (kin_add add).of_fields rfl
 
-/-- A successful PQ pending deposit keeps the slashed balances and the historical roots.
+/-- A successful pending deposit keeps the slashed balances and the historical roots.
 
 It also keeps the historical summaries. -/
 theorem applyPendingDepositPq_history {config : Config} {checks : SignatureChecks}
-    {s t : BeaconState preset fork} {pq : .pq ≤ fork} {d : PendingDeposit}
-    (ok : applyPendingDepositPq config checks s pq d = .ok t) :
+    {s t : BeaconState preset fork} {d : PendingDeposit}
+    (ok : applyPendingDeposit config checks s d = .ok t) :
     t.slashings = s.slashings ∧ t.historicalRoots = s.historicalRoots ∧
       t.historicalSummaries = s.historicalSummaries :=
   (applyPendingDepositPq_kin ok).1
 
-/-- A successful PQ pending deposit keeps each effective balance below a bound.
+/-- A successful pending deposit keeps each effective balance below a bound.
 
 The bound must be above each effective balance before and above the amount. -/
 theorem applyPendingDepositPq_effectiveBalance_lt {config : Config} {checks : SignatureChecks}
-    {s t : BeaconState preset fork} {pq : .pq ≤ fork} {d : PendingDeposit} {bound : Nat}
-    (ok : applyPendingDepositPq config checks s pq d = .ok t)
+    {s t : BeaconState preset fork} {d : PendingDeposit} {bound : Nat}
+    (ok : applyPendingDeposit config checks s d = .ok t)
     (old : ∀ v ∈ s.validators.data, v.effectiveBalance.toNat < bound)
     (amount : d.amount.toNat < bound) :
     ∀ v ∈ t.validators.data, v.effectiveBalance.toNat < bound := by
@@ -328,12 +236,12 @@ theorem applyPendingDepositPq_effectiveBalance_lt {config : Config} {checks : Si
     exact balance ▸ old w hw
   · exact Nat.lt_of_le_of_lt (UInt64.le_iff_toNat_le.mp small) amount
 
-/-- A successful PQ pending deposit keeps the effective balance at each position of the registry.
+/-- A successful pending deposit keeps the effective balance at each position of the registry.
 
 The registry may grow at its end. -/
 theorem applyPendingDepositPq_effectiveBalance_at {config : Config} {checks : SignatureChecks}
-    {s t : BeaconState preset fork} {pq : .pq ≤ fork} {d : PendingDeposit}
-    (ok : applyPendingDepositPq config checks s pq d = .ok t) (p : Nat) (w : Validator)
+    {s t : BeaconState preset fork} {d : PendingDeposit}
+    (ok : applyPendingDeposit config checks s d = .ok t) (p : Nat) (w : Validator)
     (found : s.validators.data[p]? = some w) :
     ∃ v, t.validators.data[p]? = some v ∧ v.effectiveBalance = w.effectiveBalance :=
   (applyPendingDepositPq_kin ok).2.2 p w found
