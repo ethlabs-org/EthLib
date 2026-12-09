@@ -31,8 +31,8 @@ theorem mem_unslashedActiveBalances_of_found {state : BeaconState preset fork} {
     {validator : Validator} (found : state.validators.data[v.toNat]? = some validator)
     (attesting : isAttestingAtFork state v validator (getCurrentEpoch state) = true)
     (slashed : validator.slashed = false) :
-    v ∈ (unslashedActiveBalances state).map (·.1) := by
-  simp only [List.mem_map, unslashedActiveBalances, List.mem_filterMap,
+    v ∈ (unslashedActiveList state).map (·.1) := by
+  simp only [List.mem_map, unslashedActiveList, List.mem_filterMap,
     Option.ite_none_right_eq_some, Option.some.injEq, Prod.exists]
   refine ⟨v, validator.effectiveBalance, ⟨validator, v.toNat,
     List.mem_zipIdx_iff_getElem?.mpr (by simpa using found), by simp [attesting, slashed], ?_⟩,
@@ -47,13 +47,13 @@ It counts when it is active before PQ, and when it attests from PQ.
 The registry must stay within the limit of the preset, so that indices keep their value. -/
 theorem mem_unslashedActiveBalances_iff {state : BeaconState preset fork}
     (within : state.RegistryWithinLimit) {v : ValidatorIndex} :
-    v ∈ (unslashedActiveBalances state).map (·.1) ↔
+    v ∈ (unslashedActiveList state).map (·.1) ↔
       ∃ validator, state.validators.data[v.toNat]? = some validator ∧
         isAttestingAtFork state v validator (getCurrentEpoch state) = true ∧
           validator.slashed = false := by
   refine ⟨fun member => ?_, fun ⟨validator, found, attesting, slashed⟩ =>
     mem_unslashedActiveBalances_of_found found attesting slashed⟩
-  simp only [List.mem_map, unslashedActiveBalances, List.mem_filterMap,
+  simp only [List.mem_map, unslashedActiveList, List.mem_filterMap,
     Option.ite_none_right_eq_some, Option.some.injEq, Prod.exists] at member
   obtain ⟨_, _, ⟨validator, position, inZip, flags, same⟩, rfl⟩ := member
   cases same
@@ -74,7 +74,7 @@ variable (store : Store preset fork)
 They are active and not slashed in that state, and their latest vote counts for the node. -/
 def supportersOf (state : BeaconState preset fork) (node : ForkChoiceNode) :
     Finset ValidatorIndex :=
-  (((unslashedActiveBalances state).filter (store.voteCountsFor node ·.1)).map (·.1)).toFinset
+  (((unslashedActiveList state).filter (store.voteCountsFor node ·.1)).map (·.1)).toFinset
 
 variable {store}
 
@@ -86,13 +86,13 @@ The registry of the state must stay within the limit of the preset. -/
 theorem stake_supportersOf_eq_sum {node : ForkChoiceNode} {state : BeaconState preset fork}
     (within : state.RegistryWithinLimit) :
     stake (fun v => balanceAt state v.toNat) (store.supportersOf state node) =
-      ((unslashedActiveBalances state).map fun entry =>
+      ((unslashedActiveList state).map fun entry =>
         if store.voteCountsFor node entry.1 then entry.2.toNat else 0).sum := by
-  set entries := unslashedActiveBalances state
+  set entries := unslashedActiveList state
   -- Each entry is a position of the registry with its effective balance.
   have balance : ∀ entry ∈ entries, balanceAt state entry.1.toNat = entry.2.toNat := by
     rintro ⟨index, gwei⟩ member
-    simp only [entries, unslashedActiveBalances, List.mem_filterMap, Option.ite_none_right_eq_some,
+    simp only [entries, unslashedActiveList, List.mem_filterMap, Option.ite_none_right_eq_some,
       Option.some.injEq, Prod.mk.injEq, Prod.exists] at member
     obtain ⟨validator, i, inZip, -, rfl, rfl⟩ := member
     have found := (List.mem_zipIdx_iff_getElem?.mp inZip)
@@ -113,7 +113,7 @@ theorem stake_supportersOf_eq_sum {node : ForkChoiceNode} {state : BeaconState p
       have limit := preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt
       have bound : state.validators.data.size ≤ _ := within
       omega
-    simp only [entries, unslashedActiveBalances, List.map_filterMap]
+    simp only [entries, unslashedActiveList, List.map_filterMap]
     refine (List.Pairwise.filterMap _ ?_ (List.Pairwise.and_mem.mp base)).imp UInt64.ne_of_lt
     rintro ⟨v, i⟩ ⟨w, j⟩ ⟨mi, mj, lt⟩ a ha b hb
     dsimp only at ha hb
@@ -140,7 +140,11 @@ theorem stake_supportersOf {node : ForkChoiceNode} {state : BeaconState preset f
     {score : Gwei} (within : state.RegistryWithinLimit)
     (computed : store.getAttestationScore node state = .ok score) :
     stake (fun v => balanceAt state v.toNat) (store.supportersOf state node) = score.toNat := by
-  rw [stake_supportersOf_eq_sum within, store.getAttestationScore_toNat_eq_sum computed]
+  -- A computed score read the balances, and a successful read is the total list.
+  obtain ⟨balances, read⟩ := store.unslashedActiveBalances_ok_of_getAttestationScore computed
+  have listed := unslashedActiveBalances_eq_list read
+  subst listed
+  rw [stake_supportersOf_eq_sum within, store.getAttestationScore_toNat_eq_sum read computed]
 
 /-- The vote of each supporter of a node counts for that node. -/
 theorem voteCountsFor_of_mem_supportersOf {state : BeaconState preset fork}
