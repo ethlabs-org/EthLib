@@ -119,6 +119,9 @@ These revisions are not a single passing build.
   The approved bound is in the return type of the draft, before `∀ heze`; it is not a checked combined proof or a concrete run witness.
 - `slashValidator_registeredEligible`: the draft adds `fork < .pq` to the unchanged preservation conclusion; slashing registered validator 0 assigned exit epoch 70 without removing its registration.
 - `processBlock_registeredEligible`: the draft adds the same bound; a successful PQ block with a self-build bid and a voluntary exit for validator 0 assigned exit epoch 70 and retained the registration.
+  That witness no longer applies: the PQ block body carries no voluntary exits (`voluntaryExits : Until .pq fork …`, `Containers/Block.lean:120`).
+  The cut is still forced through a slashing in the block: from PQ `removeValidatorPqRegistration` keeps the list (`Mutators.lean:163–169`), so `slashValidator` reaches `initiateValidatorExit`, which assigns a finite exit and keeps the registration.
+  The kernel control for the block slashing is T-bdd057f0's (#13 r399); this entry cites it once it lands.
   The theorem permits the witness's `acceptAll` signature checks and constant-true engine; this is not a claim about a BLS-valid block.
 - `processRegistryUpdates_registeredEligible`: the draft adds the same bound; the complete registry update ejected validator 0 at epoch 70 and retained the registration.
   Each transition was evaluated separately on the same minimal PQ input at `263eb5fe`: one active registered compounding validator, 16 ETH effective, exit initially `FAR`.
@@ -250,15 +253,18 @@ No epoch budget or carried premise follows without a proof that the booking fold
 ### Active indices and fork-indexed data
 
 `isActiveValidator` checks the activation and exit epochs; the PQ index list also excludes a replaced signer from its replacement epoch onward.
-For example, at epoch 5 a validator with activation 0, eligibility 5 and exit `FAR` passes the old test but not `isActiveValidatorAtFork .pq`.
-This example explains each predicate substitution below in `Proofs.Accessors`.
+`isActiveValidatorAtFork` no longer reads its fork: it is `isActiveValidator` (`Accessors.lean:105–106`), so "fork-aware activity" below is ordinary activity.
+From PQ, `getActiveValidatorIndicesChecked` returns `.ok` of the record-based indices, with no conversion to 64 bits (`Accessors.lean:213–214`).
 
 - `mem_getActiveValidatorIndices_of_isActiveAt`: ordinary activity implies membership only with the added `fork < .pq` premise; `mem_getActiveValidatorIndices_of_atFork` takes fork-aware activity instead.
   Readers to migrate include fast-confirmation indicators, sets, receiver exits, historical transport, margin drift, balance bounds, whistleblower and exit charges; also committee agreement, head totality, sibling cap and the inactivity-leak voter.
 - `getActiveValidatorIndicesChecked_eq_ok_iff`: success with the pure list is equivalent to every fork-active position fitting in 64 bits, instead of every ordinarily active position.
 - `getActiveValidatorIndicesChecked_error`: the statement is unchanged (the only error is overflow); its proof filters by fork-aware activity.
-- `getActiveValidatorIndicesChecked_eq_error`: an out-of-range fork-active position now implies overflow, in place of an out-of-range ordinarily active position.
-- `lt_of_getActiveValidatorIndicesChecked_ok`: proving an active position fits the index now takes fork-aware activity.
+- `getActiveValidatorIndicesChecked_eq_error`: an out-of-range active position implies overflow only before PQ.
+  From PQ the read never fails, so the overflow conclusion is false whenever an active position reaches `2^64`.
+- `lt_of_getActiveValidatorIndicesChecked_ok`: a successful read bounds every active position by `2^64` only before PQ.
+  From PQ the read succeeds without converting any position, so success bounds none.
+  The kernel control for the PQ read is T-bdd057f0's (#13 r399); this entry cites it once it lands.
 - `mem_iff_of_getActiveValidatorIndicesChecked_ok`: membership is equivalent to an indexed validator satisfying fork-aware activity.
 - `mem_getActiveValidatorIndices_of_indexable`: the membership characterization under indexability uses fork-aware activity.
 - `mem_getActiveValidatorIndices`: the membership characterization under the registry size bound uses fork-aware activity.
@@ -979,7 +985,7 @@ Neither a whole successful epoch nor a reached-run counterexample was checked.
 
 The legacy applicator preserves `ExitFarFrom`; the PQ dispatcher need not.
 A fresh losing applicant exits at the current epoch.
-The public `charge_of_exit` reader already ends before Gloas and needs no new restriction.
+`Run.charge_of_exit` takes `y.fork < .pq`: from PQ an exit can come without a departure charge, through the losing admission (`EpochPending.lean:63–69`), the unseated entrants (`EpochUpdates.lean:173–182`) or the upgrade lowering (`UpgradePq.lean:52–64`); its readers end before Gloas.
 For generic invariant transport, prove preservation for the selected applicator on successful calls.
 The PQ case must cover booking, insertion, refund and identity registration; it cannot assume arbitrary writes preserve the relation.
 
@@ -993,14 +999,15 @@ The replacement for the FAR-activation suffix is recorded under "Fast confirmati
 ### Reserve and upgrade exits outside the queue
 
 Three PQ writes set an exit epoch without the exit queue.
-`initiateReserveExit` sets exit and withdrawable to `epoch + 1` on a validator with activation `FAR`.
-A losing PQ admission sets exit to the current epoch and withdrawable to the current epoch plus `MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, with activation `FAR`.
-`upgradePqValidator` lowers a non-signer's exit to the fork epoch `E`, also on validators not yet activated.
+A new deposit that may not enter is exited at once: exit at the current epoch and withdrawable `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` later, with activation `FAR` (`applyPendingDepositPq`, `EpochPending.lean:63–69`).
+`exitUnseatedEntrants` exits each validator eligible for activation that won no seat in the same way, also with activation `FAR` (`EpochUpdates.lean:173–182`).
+`upgradePqValidator` lowers a non-signer's exit to the fork epoch `E`, also on validators not yet activated (`UpgradePq.lean:52–64`).
+Unit 3 removed the earlier reserve exit, `initiateReserveExit` (`86d9cd5fd`); the facts below fail through these three writes.
 They break facts that every queued exit satisfies, so one exception covers them:
 
 ```text
 PqUnqueuedExit config v :=
-  v.activationEpoch = FAR                      -- reserve exit, losing admission
+  v.activationEpoch = FAR                      -- losing admission, unseated entrant
   ∨ v.exitEpoch = config.PQ_FORK_EPOCH         -- upgrade lowering
 ```
 
@@ -1049,7 +1056,7 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
   Controls: `booking_unassigns_partial`, `booking_unassigns_underfunded` (both with a `FAR` consolidation cursor) and `booking_schedules_underfunded` (an ordinary cursor).
 - `processUpgrades_validators_of_electra` and `processUpgrades_retained_data` take `post.fork < .pq`, as `upgradeNext_validators_of_electra` does.
 - `advanceSlotAcross_consolidationQueue`, `departure_charges_le_window_electra_cap` and `queueCarry_le_of_tail` take `fork < .pq`.
-  At PQ, admissions book consolidation churn and reserve exits spend none.
+  At PQ, admissions book consolidation churn, and the losing admission, the unseated entrants and the upgrade lowering assign exits without spending exit churn.
   The PQ churn bounds are the charged cursor bound and RunCharged; every reader of these three ends before Gloas.
   Controls: `upgrade_lowers_assigned_exit`, `upgrade_assigns_exit_without_churn` and `admission_moves_consolidation_queue` (`8fd8e28e0`).
 - `validatorStatus_unique_of_run` and `stateValidators_status_unique_of_run` (Beacon API) take `pqOrder : .pq ≤ fork ∧ PqUnqueuedExit config v → v.activationEpoch ≤ v.exitEpoch` for the queried validator.
@@ -1108,7 +1115,7 @@ From PQ, `exitUnseatedEntrants` also exits registered entrants that win no seat,
 At PQ, a pending deposit with an XMSS key creates a validator without a BLS signature check.
 So `DepositsWitnessed.keys` concludes a valid BLS deposit signature or, at PQ, an XMSS key; `Run.depositsWitnessed_of_before` keeps the old statement.
 Both changes need operation-level controls before they land.
-`PinDrift.Internal.charge_activated` takes `y.fork < .pq`, because a reserve exit assigns an exit to a validator with activation `FAR`; its readers end before Gloas.
+`PinDrift.Internal.charge_activated` takes `y.fork < .pq`, because from PQ a losing admission (`EpochPending.lean:63–69`) or an unseated entrant (`EpochUpdates.lean:173–182`) gets an exit with activation `FAR`; its readers end before Gloas.
 `cappedNotLowered_processBlock` and `voterSteps_kept` read the cap `min W effectiveBalance`, because the PQ sweep may cap at the effective balance; their `_of_lt_pq` forms keep the old text.
 `ChainReaches` is unchanged; the chain theorems take one premise over every reached state for the PQ epoch inputs ([rulings](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507939159), [deposits](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507948904)).
 
@@ -1610,7 +1617,7 @@ The classes come from the audit table in #13/7541244242 and #13/7541244711; path
 - `bootstrapFor_ok_of_reachable` and `bootstrapFor_error_iff_of_reachable`: forced, since PQ removes the light client protocol.
 
 `DirectSafety/Includable`
-- `singleAttesterSlashing`: forced, since it builds a slashing from two BLS signatures, and PQ slashings carry STARK proofs.
+- `singleAttesterSlashing`: forced, since it builds a slashing from two BLS signatures, and PQ indexed attestations carry `XMSSSignatures` (beacon-chain.md:495 at `71f90794f`).
 - `processAttesterSlashing_single_eq_slashValidator` and its `_run` form: covered by `_of_pq` and `_run_of_pq`.
 
 `DirectSafety/IntervalFunding`
