@@ -2,7 +2,13 @@
 
 This is the list of properties EthLib states for the core + orbit ring (#13 r551). The design is pq-cl `investigations/uniform-dynasties/orbit-structure.md` at a28d10b ("the sketch"; `:N` is a line of that file). The model is `PqRing.Model` ([`PqRing/Model.lean`](PqRing/Model.lean)), on `work/fradamt/pq-ring-model`.
 
-The model `PqRing.Model` translates consensus-specs `pq-fast/gloas-min-ring` at 7d9ddc33e (on b002504af) line for line (#13 r588, r617, r630, r657, r682, r697). Rows still cite the sketch's lines; the model name column names the translated spec function.
+The model `PqRing.Model` translates consensus-specs `pq-fast/gloas-min-ring` at 0272625d3 (on b002504af) line for line (#13 r588, r617, r630, r657, r682, r697, r705). Rows still cite the sketch's lines; the model name column names the translated spec function.
+
+**What changed from 7d9ddc33e to 0272625d3 (r705).**
+- **One branch for a new validator's deposit (838e0dff4):** an XMSS deposit with a new key registers; any other new validator exits. The old rule also kept a validator whose index a registration already named; under registrations inside the registry no registration names the new index, so the two agree. `is_registered_validator` goes. The model has no deposit function; the Deposits row reads EthLib's `applyPendingDeposit` on the mirror.
+- **Proposers are drawn from `get_attesting_candidates` (b471df7f2):** the same set and order as before. `getBeaconProposerIndices` now calls `getAttestingCandidates`.
+- **`is_attesting_validator` goes (3795e1411):** `isAttestingValidator` is removed from the model; read membership in `getActiveValidatorIndices`.
+- Not modelled: the gossip rule that ignores a target two epochs before the head state's (20877fe42) and the restored warning not to fast-confirm across the upgrade (0272625d3). The rest are refactors, docs and tests.
 
 **What changed from 1dd41bfa6 to 7d9ddc33e (r697).**
 - **Free seats refill at no charge (ee145c6a8).** A seat freed by an exit or a slashing takes the largest waiting entrant with no budget; the budget meters displacement only. `can_enter_core` and `enter_core` now act on a full core only and no longer read `CORE_SIZE` (`canEnterCore s core index`, `enterCore s core index`). The leak still blocks all entry. Kernel control: `admitEntrants_freeSeat`.
