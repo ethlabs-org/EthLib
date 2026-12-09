@@ -10,7 +10,7 @@ import EthLib.Consensus.Proofs.Transition.BranchLedger
 import EthLib.Consensus.Proofs.Transition.ChainRoots
 import EthLib.Consensus.Proofs.Transition.EpochPending
 import EthLib.Consensus.Proofs.Transition.ForkBoundary
-import EthLib.Consensus.Proofs.Transition.PendingConsolidations
+import all EthLib.Consensus.Proofs.Transition.PendingConsolidations
 import EthLib.Consensus.Proofs.Transition.StateTransition
 import EthLib.Consensus.Proofs.Transition.Totality.EffectiveBalances
 
@@ -176,6 +176,22 @@ theorem EpochStage.Edge.registryKept {fork : Fork} {k : EpochStage} {s t : Beaco
     simp only [EpochStage.Edge] at edge
     split at edge
     · exact RegistryKept.of_pass (processPendingConsolidations_kept edge).1
+    · exact edge ▸ RegistryKept.of_data rfl
+  case seats =>
+    have slashed : SlashedPersistence s t := .of_frame (edge.frame (by decide))
+    simp only [EpochStage.Edge] at edge
+    split at edge
+    -- From PQ an unseated entrant exits only when it has no exit, so an assigned exit keeps its
+    -- withdrawable epoch.
+    · obtain ⟨_, _, prunedOk, seatedOk, exited⟩ := edge
+      refine ⟨life, slashed, fun i v w found read assigned => ?_⟩
+      obtain ⟨w', read', le, same⟩ :=
+        WithdrawalKept.seatPass prunedOk seatedOk exited i v found assigned
+      rw [read, Option.some.injEq] at read'
+      subst read'
+      cases flag : w.slashed
+      · exact ⟨le, .inr (same flag).2⟩
+      · exact ⟨le, .inl rfl⟩
     · exact edge ▸ RegistryKept.of_data rfl
   all_goals exact RegistryKept.of_data (congrArg (·.data) (edge.validators_eq ⟨nofun,
     nofun, nofun, fun _ => nofun⟩))
