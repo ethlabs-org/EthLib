@@ -91,7 +91,12 @@ inductive PaymentPass {fork : Fork} (next : Epoch) :
       (due : v.withdrawableEpoch ≤ next) (balance : getBalance s c.sourceIndex = .ok b)
       (debited : decreaseBalance s c.sourceIndex (min b v.effectiveBalance) = .ok d)
       (credited : increaseBalance d c.targetIndex (min b v.effectiveBalance) = .ok u)
-      (rest : PaymentPass next u cs t n payments) :
+      -- From PQ the pass also raises the frozen effective balance of a seatless reserve target.
+      (raised : (if pq : .pq ≤ fork then
+          liftAccessor
+            (increaseFrozenEffectiveBalance u pq c.targetIndex (min b v.effectiveBalance))
+        else pure u) = (.ok u' : Except TransitionError (BeaconState preset fork)))
+      (rest : PaymentPass next u' cs t n payments) :
       PaymentPass next s (c :: cs) t (n + 1)
         (⟨c.sourceIndex.toNat, c.targetIndex.toNat, (min b v.effectiveBalance).toNat,
           next.toNat, ⟨fork, s⟩, ⟨fork, u⟩⟩ :: payments)
@@ -163,7 +168,12 @@ inductive TaggedPass {fork : Fork} (next : Epoch) :
       (balance : getBalance s tag.entry.sourceIndex = .ok b)
       (debited : decreaseBalance s tag.entry.sourceIndex (min b v.effectiveBalance) = .ok d)
       (credited : increaseBalance d tag.entry.targetIndex (min b v.effectiveBalance) = .ok u)
-      (rest : TaggedPass next u tags t suffix consumed payments) :
+      -- From PQ the pass also raises the frozen effective balance of a seatless reserve target.
+      (raised : (if pq : .pq ≤ fork then
+          liftAccessor (increaseFrozenEffectiveBalance u pq tag.entry.targetIndex
+            (min b v.effectiveBalance))
+        else pure u) = (.ok u' : Except TransitionError (BeaconState preset fork)))
+      (rest : TaggedPass next u' tags t suffix consumed payments) :
       TaggedPass next s (tag :: tags) t suffix (tag :: consumed)
         ((tag, ⟨tag.entry.sourceIndex.toNat, tag.entry.targetIndex.toNat,
           (min b v.effectiveBalance).toNat, next.toNat, ⟨fork, s⟩, ⟨fork, u⟩⟩) :: payments)
@@ -530,6 +540,11 @@ inductive ReservedPayments (x : ForkedBeaconState preset) (high : Nat) (rounding
       (balance : getBalance s tag.entry.sourceIndex = .ok b)
       (debited : decreaseBalance s tag.entry.sourceIndex (min b v.effectiveBalance) = .ok d)
       (credited : increaseBalance d tag.entry.targetIndex (min b v.effectiveBalance) = .ok u)
+      -- From PQ the pass also raises the frozen effective balance of a seatless reserve target.
+      (raised : (if pq : .pq ≤ fork then
+          liftAccessor (increaseFrozenEffectiveBalance u pq tag.entry.targetIndex
+            (min b v.effectiveBalance))
+        else pure u) = (.ok u' : Except TransitionError (BeaconState preset fork)))
       (reserve : ReserveCut x high ⟨fork, s⟩ next ((tag :: tags).map (·.entry)) before)
       (assignment : AssignmentCut rounding (tag :: tags) before)
       (round : allocation.sourceRound = rounding tag.entry.sourceIndex.toNat)
@@ -541,7 +556,7 @@ inductive ReservedPayments (x : ForkedBeaconState preset) (high : Nat) (rounding
         | .initial _ => allocation.baseline = 0
         | .fresh _ => allocation.baseline ≤ tag.amount + allocation.sourceRound ∧
             before.original tag.entry.sourceIndex.toNat ≤ tag.amount + allocation.sourceRound)
-      (rest : ReservedPayments x high rounding next (position + 1) u tags t suffix payments
+      (rest : ReservedPayments x high rounding next (position + 1) u' tags t suffix payments
             allocations
         middle after) :
       ReservedPayments x high rounding next position s (tag :: tags) t suffix
@@ -887,7 +902,7 @@ theorem ReservedPayments.paired_rounds
   | nil => exact .nil
   | waiting => exact .nil
   | slashed _ _ _ _ _ ih => exact ih
-  | paid _ _ _ _ _ _ _ _ round _ _ _ ih => exact .cons round ih
+  | paid _ _ _ _ _ _ _ _ _ round _ _ _ ih => exact .cons round ih
 theorem ReservedEvent.paired_rounds
     {tagged : List (TaggedEntry × Payment preset)}
     (event : ReservedEvent x high eventPosition paymentPosition rounding e
@@ -927,7 +942,7 @@ theorem ReservedPayments.paired_releases
   | nil => exact .nil
   | waiting => exact .nil
   | slashed _ _ _ _ _ ih => exact ih
-  | paid _ _ _ _ _ _ _ _ _ moved baseline _ ih =>
+  | paid _ _ _ _ _ _ _ _ _ _ moved baseline _ ih =>
     refine .cons ⟨?_, moved.2.2.choose_spec.choose_spec.2.2.2.2.2.1⟩ ih
     split <;> simp_all
 theorem ReservedEvent.paired_releases
