@@ -194,6 +194,30 @@ These revisions are not a single passing build.
 - `queueConsolidation_registeredEligible`: the same preservation conclusion for successful consolidation now requires `fork < .pq`.
   PQ can retain the source registration while assigning the source a finite exit epoch; `eligible_consolidationRequest` must distinguish the forks.
 
+### The upgrade merges consolidation entries first and restarts the departure queues
+
+`upgradeToPq` is now `mergeConsolidationRegistrations`, then `upgradeToPqMerged` (the former body), then `restartDepartureQueues`.
+- **The merge** (`Transition/UpgradeMerge.lean`, consensus-specs fa80959a1 fork.md:145–206): each validator whose registration is a consolidation entry is consolidated into its target, with no churn, if the target holds a key registration, has compounding credentials and the same withdrawal address.
+  - The target takes the source's balance, its effective balance is set from that balance up to `MAX_EFFECTIVE_BALANCE_PQ`, and above `MAX_EFFECTIVE_BALANCE_ELECTRA` it stores `MAX_EFFECTIVE_BALANCE_PQ` as its maximum.
+  - The source exits at the upgrade epoch with no balance and no effective balance.
+  - Pending consolidations into a source and partial withdrawals of a source move to its target.
+  - Every consolidation entry is removed, so each registration left holds a key.
+  - It fails where the specification fails on a generic preset: `SLOTS_PER_EPOCH = 0` (the epoch, read at entry), `EFFECTIVE_BALANCE_INCREMENT = 0` (only when a target is rounded), and a maximum whose count of increments needs more than 16 bits (only when a maximum is stored). Mainnet and minimal reach none of them.
+- **The restart** (b002504af fork.md:341–347 and :384–385): both earliest epochs become `compute_activation_exit_epoch` of the upgrade epoch, and the two balances to consume become the exit and consolidation churn limits of the PQ state. Before, the Heze values were copied.
+- **Changed statements** (Proofs/Transition/UpgradePq; each now takes `merged` with `mergeConsolidationRegistrations pre = .ok merged`, which `upgradeToPq_merged` provides):
+  - `upgradeToPq_validators`: `computeValidators … pre = .ok post.validators.data` becomes `computeValidators … merged = .ok post.validators.data`.
+  - `upgradeToPq_balances`: `post.balances.data = pre.balances.data` becomes `= merged.balances.data`.
+  - `upgradeToPq_validator_bounds`: the validator before is read in `merged`, not `pre`; the epoch bound still reads `getCurrentEpoch pre`.
+  - `upgradeToPq_attesterRecords`: `computeAttesterRecords … pre` becomes `computeAttesterRecords … merged`.
+  - `upgradeToPq_exists_ok` (Totality/UpgradeNext) adds three premises: `SLOTS_PER_EPOCH ≠ 0`, no consolidation entry (so the merge keeps the state, `mergeConsolidationRegistrations_eq_self`), and that the restart succeeds on the merged upgrade's result. The old statement is `upgradeToPqMerged_exists_ok`.
+  - `upgradeToPq_earliestConsolidationEpoch` (ConsolidationMono) no longer holds: the earliest consolidation epoch is reset, not copied. `upgradeToPq_departureQueues` states the new values.
+  - Unchanged statements, new proofs: `upgradeToPq_builderFields`, `upgradeToPq_proposerLookahead` (the lookahead does not read the queues, `initializeProposerLookahead_queues`), `upgradeToPq_records_activated`.
+- **Readers to port:** the files that use those lemmas or unfold `upgradeToPq`; those that unfold it are marked †.
+  - DirectSafety: Apriori/Contracts/FirstDrop, Apriori/Ownership, FundingSlot †, IntervalFunding.
+  - Transition: ActivationExitOrder, ActiveKept, AttesterRecords †, BuilderDebtBlock, ConsolidationMono †, DepartureQueue/Charges, DepartureQueue/SeatRecords, DepartureQueue/Seats †, DepositCarryCore †, EffectiveKept, EligibilityAppended, EligibilityAssigned, ForkBoundary †, ForkVersions †, PaymentFactsRun, PaymentReleaseInvariants, PaymentReleaseRun, PendingConsolidations †, ProposerLookahead, ReachedExitKept, RegistryLifecycle, RootLinks †, Upgrade, ValidatorStep.
+  - Totality: FlagsActive †, FlagsAttesting †, PotentialUpgrades †, Quiet †, RegistryLoadUpgrades †, RunUpgrades †, Shape †, UpgradeNext †.
+  - The departure queues across the upgrade are read by ConsolidationMono `upgradeToPq_earliestConsolidationEpoch` (and its reader ConsolidationSplit:136), PendingConsolidations' private `upgradeToPq_copied` (:2466) and `upgradeToPq_pendingConsolidations` (:1955, :3475; the merge also moves pending consolidation targets), and DepartureQueue/Seats' private `upgradeToPq_queues`.
+
 ### Epoch and deposit transitions
 
 - `processRegistryUpdates_ok_of_electra`: from Electra onward, success used to imply exactly the Electra per-index fold; now that equation also requires `fork < .pq`.
@@ -1050,6 +1074,14 @@ The list, from the pinned specs:
 - **`get_execution_payload_envelope_signature`** ([builder.md:55–67](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/builder.md#constructing-the-signedexecutionpayloadenvelope)).
   Today: errors at PQ.
   `getExecutionPayloadEnvelopeSignature` in `HonestBuilder.lean` signs with BLS before PQ, and throws `BuilderSigningError.noXmssSigner` from PQ.
+
+`merge_consolidation_registrations` (fork.md:145–206, since d296c473b) is not translated: `upgradeToPq` copies the Heze registrations verbatim, consolidation entries included (UpgradePq.lean:161).
+Owner: R1 (T-01a25b67-b759), as the first row after the b002504af gate; the ring model and R5's mirror reuse it.
+Until then the line at :1698 ("that lemma lands with the merge") is open.
+
+`upgrade_to_pq` resets the departure queues (fork.md:341–347, :384–385): earliest_exit_epoch and earliest_consolidation_epoch become compute_activation_exit_epoch(epoch), and exit/consolidation_balance_to_consume are initialized from the upgraded state's churn limits.
+`upgradeToPq` copies the four Heze values instead (UpgradePq.lean:143–146).
+Owner: R1, in the same post-gate upgrade row as the merge.
 
 The export `getValidatorSignatureOf` does not reach PQ: `forkOf` accepts forks only up to Heze (`forkUpTo .hegota`), so it rejects `pq` as not yet specified.
 Once the export accepts `pq`, these duties return the library's `.noXmssSigner` error there.
