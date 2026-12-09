@@ -42,23 +42,33 @@ follow Electra's `process_registry_updates` again (`PqRing.Model.processRegistry
 - `finalized < FAR_FUTURE_EPOCH` for Q, as in r483. On a run it is `checkpoints_ne_far` of the
   run invariant, as `Run.activatedEligible` uses it.
 - `finalizedMonotone` and `noLateRegistration` in `candidate_iff_of_activated`. A PQ late
-  registration sets `activation_eligibility_epoch = current + 1` on an active validator, which
-  `noLateRegistration` excludes; R2's late-registration route (`PqRing.Registration`) covers that
-  case.
+  registration sets `activation_eligibility_epoch = current + 1` on an active validator (PQ
+  :2339–2347). `noLateRegistration` is field equality (the eligibility epoch still equals the one
+  finalized at activation), not the absence of a registration event: a later rewrite can itself
+  become finalized, and R2's late-registration route (`PqRing.Registration`) covers that case.
 - `registrationsInRegistry` (every registration index is below the registry size) for
   `applyPendingDeposit_registered_nodup`. It is a run invariant, to be discharged by L8's
   `RegistrationsAppend`.
 
 ## Timeline
 
-A deposit applied by `process_pending_deposits` at the transition out of epoch `E₀` appends a
-validator with eligibility `FAR_FUTURE_EPOCH`. Registry updates run before pending deposits, so
-the next pass, at the transition out of `E₀ + 1`, queues it with eligibility `E₀ + 2`. It is
-activated by the first pass, at the transition out of some `E'`, whose finalized epoch is at least
-`E₀ + 2`, at `E' + 1 + MAX_SEED_LOOKAHEAD`, and it is a candidate from that epoch on (while not
-exiting or slashed). The attesting-set update of that transition fixes epoch `E' + 2`, before the
-activation, so the validator first enters a set computed at the transition out of its activation
-epoch minus 2.
+This is a deterministic corollary for one path: a successful deposit at the transition out of
+epoch `E₀` that appends a new XMSS validator and registers it (D1). It holds only while that
+validator still meets the queue guard (`activation_eligibility_epoch = FAR_FUTURE_EPOCH` and
+`MIN_ACTIVATION_BALANCE` ≤ effective balance) at the next successful registry pass.
+
+- Registry updates run before pending deposits (pinned PQ beacon-chain.md :1658–1677), so that
+  next pass, at the transition out of `E₀ + 1`, sets eligibility `E₀ + 2` (D4).
+- If a later pass, at the transition out of some `E'`, activates it, the activation epoch is
+  `A = E' + 1 + MAX_SEED_LOOKAHEAD` (D5).
+- With `MIN_SEED_LOOKAHEAD = 1`, the attesting-set update at the transition out of `A − 2` is the
+  first that considers it, for epoch `A` (:1741–1750). It does so only if the validator is then
+  still registered, its eligibility finalized, active at `A` and unslashed (`get_attesting_candidates`,
+  :1209ff).
+- Being a candidate does not mean being selected: core admission and the orbit draw can both miss
+  it (`compute_attesting_set`, :1552–1568).
+- A scheduled exit alone does not end candidacy before the exit epoch: candidacy reads activity
+  at the epoch, not whether an exit is assigned.
 -/
 
 namespace EthLib.Consensus.Ring
@@ -322,8 +332,8 @@ theorem initiateValidatorExit_frame {u u' : RingState preset} {index : Validator
 `current`, activation epoch `activation` and finalized epoch `finalized`.
 
 - queue: `v` joins the activation queue, with eligibility `current + 1`;
-- eject: `v` is active at or below `EJECTION_BALANCE` and starts to exit, its eligibility and
-  activation epochs kept;
+- eject: `v` is active at or below `EJECTION_BALANCE`, so the pass calls `initiateValidatorExit`
+  (which leaves an exit already assigned as it is), its eligibility and activation epochs kept;
 - activate: `v` passes the activation test, so it is activated at `activation`;
 - keep: none of these. -/
 def RegistryOutcome (config : Config) (current activation finalized : Epoch) (v w : Validator) :
@@ -508,8 +518,8 @@ theorem processRegistryUpdates_activation_eligible {s t : RingState preset}
 /-- D7. Once activated with its eligibility epoch finalized, a registered validator is a
 candidate exactly when it is active and not slashed. The premises are named for a run:
 `eligibleAtActivation` is what D5 gives at the activating pass; `finalizedMonotone` that the
-finalized epoch did not fall since; `noLateRegistration` that no PQ late registration of the
-validator since rewrote its eligibility epoch (R2's route covers that case). -/
+finalized epoch did not fall since; `noLateRegistration` that its eligibility epoch still
+equals that one (field equality; a late registration that rewrote it is R2's route). -/
 theorem candidate_iff_of_activated {t : RingState preset} {i : ValidatorIndex} {w : Validator}
     {eligibility finalized₀ : Epoch} (at_i : t.beacon.validators.data[i.toNat]? = some w)
     (eligibleAtActivation : eligibility ≤ finalized₀)
