@@ -1808,7 +1808,7 @@ theorem registryLifecycleTo_upgradeToPq {pre : BeaconState preset .hegota}
   exact merged.trans (upgradePqValidator_lifecycleTo role)
 
 /-- A chain step keeps the registered validators of Heze unexited, once it starts with them so. -/
-private theorem ChainStep.registeredEligible {first last : ForkedBeaconState preset}
+theorem ChainStep.registeredEligible {first last : ForkedBeaconState preset}
     (step : ChainStep config checks first last)
     (registered : ∀ heze : .hegota ≤ first.fork, first.fork < .pq →
       RegisteredValidatorsEligible first.state heze) :
