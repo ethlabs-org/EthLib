@@ -84,6 +84,8 @@ Retired or changed by the port of the base reward total and the handover (r614, 
 - `Transition.WithdrawalAmounts` and `Transition.BalanceCappedWithdrawals` follow the sweep of e181c0d1e (r650, r652): the sweep reads `sweepMaxEffectiveBalance` at every fork, with no freeze cap.
   `SweepCap` is that cap at every fork, with its signature unchanged.
   `getValidatorsSweepWithdrawals_loop_capped`, `getExpectedWithdrawals_capped` and `processWithdrawals_capped` drop their `frozen` premise on active validators without a seat, so each statement is stronger; `below : cap ≤ sweepMaxEffectiveBalance` suffices.
+- `Transition.Requests` follows the consolidation pass of e181c0d1e, which has no freeze cap (retirement map §1, form [#13/7562321595](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7562321595)): a transfer is a debit and then a credit at every fork.
+  `increaseFrozenEffectiveBalance_cases` retires. `passPendingConsolidations_of` drops its `frozen` callback, and its conclusion is unchanged. `PassRegistry` keeps its statement.
 
 ## Summary for the gloas-min landing
 
