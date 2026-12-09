@@ -8,8 +8,13 @@ Arbitrary-state control for `Run.effectiveAt_ge_of_balanceFloor` and the forms o
 One constructed PQ state at epoch 10, on the minimal preset. It is not a run from genesis.
 
 Validator 0, V: compounding, with a stored maximum of 64 ETH, active, seated (its first record has
-no attester exit). It has an effective balance of 100 ETH and a balance of 102 ETH. The upgrade to
-PQ leaves such a validator: before PQ its cap is 2048 ETH, from PQ it is the stored maximum.
+no attester exit). It has an effective balance of 100 ETH and a balance of 102 ETH. Before PQ its
+cap is 2048 ETH, from PQ it is the stored maximum.
+
+This is a lemma-level obstruction, not a refutation of the old run theorem. The state's stored
+maximum is already below the reference, so it fails the old starting-cap premise. The control runs
+the update and the switch directly, not as a run that crosses into PQ. Whether a reachable run
+breaks the old floor is open.
 
 - `floor_breaks`: the reference is 100 ETH. The balance of 102 ETH is above it, and so is the
   effective balance of 100 ETH. The update leaves the upward band and sets the effective balance to
