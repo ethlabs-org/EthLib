@@ -194,6 +194,23 @@ These revisions are not a single passing build.
 - `queueConsolidation_registeredEligible`: the same preservation conclusion for successful consolidation now requires `fork < .pq`.
   PQ can retain the source registration while assigning the source a finite exit epoch; `eligible_consolidationRequest` must distinguish the forks.
 
+### The upgrade merges consolidation entries first
+
+`upgradeToPq` now runs `mergeConsolidationRegistrations` (`Transition/UpgradeMerge.lean`) on the Heze state before anything else, as consensus-specs fa80959a1 fork.md:145–206 does.
+- **What the merge does:** each validator whose registration is a consolidation entry is consolidated into its target, with no churn, if the target holds a key registration, has compounding credentials and the same withdrawal address.
+  - The target takes the source's balance, its effective balance is set from that balance up to `MAX_EFFECTIVE_BALANCE_PQ`, and above `MAX_EFFECTIVE_BALANCE_ELECTRA` it stores `MAX_EFFECTIVE_BALANCE_PQ` as its maximum.
+  - The source exits at the upgrade epoch with no balance and no effective balance.
+  - Pending consolidations into a source and partial withdrawals of a source move to its target.
+  - Every consolidation entry is removed, so each registration left holds a key.
+- **Where it fails:** where the specification fails on a generic preset: `SLOTS_PER_EPOCH = 0` (the epoch, read at entry), `EFFECTIVE_BALANCE_INCREMENT = 0` (only when a target is rounded), and a maximum whose count of increments needs more than 16 bits (only when a maximum is stored). Mainnet and minimal reach none of them.
+- **What breaks:** the upgrade lemmas of `Proofs/Transition/UpgradePq.lean` read the old shape, with no merge step: `upgradeToPq_validators` (:100), `upgradeToPq_balances` (:116), `upgradeToPq_builderFields` (:141) and `upgradeToPq_proposerLookahead` (:198) fail, and `upgradeToPq_validator_bounds`, `upgradeToPq_attesterRecords` and `upgradeToPq_records_activated` follow them.
+  - `upgradeToPq_validators` and `upgradeToPq_balances` change statement: their conclusions hold on the merged state, not on `pre`.
+  - `upgradeToPq_builderFields` and `upgradeToPq_proposerLookahead` read fields the merge keeps (slot, block header, builders and their payments, the bid, and the post state), so they need a proof change only.
+- **Readers:** the files that use those lemmas or unfold `upgradeToPq`. Those that unfold it are marked †.
+  - DirectSafety: Apriori/Contracts/FirstDrop, Apriori/Ownership, FundingSlot †, IntervalFunding.
+  - Transition: ActivationExitOrder, ActiveKept, AttesterRecords †, BuilderDebtBlock, ConsolidationMono †, DepartureQueue/Charges, DepartureQueue/SeatRecords, DepartureQueue/Seats †, DepositCarryCore †, EffectiveKept, EligibilityAppended, EligibilityAssigned, ForkBoundary †, ForkVersions †, PaymentFactsRun, PaymentReleaseInvariants, PaymentReleaseRun, PendingConsolidations †, ProposerLookahead, ReachedExitKept, RegistryLifecycle, RootLinks †, Upgrade, ValidatorStep.
+  - Totality: FlagsActive †, FlagsAttesting †, PotentialUpgrades †, Quiet †, RegistryLoadUpgrades †, RunUpgrades †, Shape †, UpgradeNext † (`upgradeToPq_exists_ok` also needs the merge to succeed).
+
 ### Epoch and deposit transitions
 
 - `processRegistryUpdates_ok_of_electra`: from Electra onward, success used to imply exactly the Electra per-index fold; now that equation also requires `fork < .pq`.
