@@ -1523,7 +1523,8 @@ Registrations enter only through block operations, and `RunConditions` and `RunB
   From PQ the reserve issuance of an epoch is at most the steady bound of its curve plus a wave, the issuance at the largest rate of the reserve that leaves the curve.
   The potential pays both, one state at a time, with the issuance rate κ of departing stake scaled by `1 / (1 − κ)`.
   On mainnet κ is about 0.0017077.
-- **Headline:** with the allowance from preset limits, the start bound is 4.60M ETH for one year at a budget of `2^58`, 1.6% of the budget, and 25.75M ETH for 12 years at `2^57`, 17.9%.
+- **Headline:** with the allowance from preset limits, the start bound is 4.82M ETH for one year at a budget of `2^58`, 1.7% of the budget.
+  For 12 years at `2^57` it is 27.58M ETH, 19.1%.
   Most of it is the steady curve term.
   Deposits made during a run add 1,711 ETH per 1M ETH.
 - **Callers:** none yet; the run wiring of group 1 replaces `reserveFree` with the potential.
