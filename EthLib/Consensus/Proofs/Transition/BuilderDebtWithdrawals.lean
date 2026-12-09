@@ -470,7 +470,19 @@ theorem BuilderDebtSettled.processWithdrawals {gloas : .glamsterdam ≤ fork}
     unfold pendingBuilderTotal
     rw [payments, queue]
     omega
-  refine ⟨fun index => ?_, fun index builder found exited => ?_, fun position later => ?_⟩
+  refine ⟨fun index => ?_, fun index builder found exited => ?_, fun position later => ?_,
+    fun early index builder found exited => ?_⟩
+  rotate_left 3
+  · -- Before PQ, a builder that has started exiting owed nothing, and the step adds nothing.
+    have epoch := epochs index.toNat
+    rw [found] at epoch
+    cases read : (state.builders gloas).data[index.toNat]? with
+    | none => rw [read] at epoch; cases epoch
+    | some old =>
+      rw [read, Option.map_some, Option.map_some, Option.some.injEq] at epoch
+      have := holds.exitedClearBeforePq early index old read (epoch ▸ exited)
+      have := total index
+      omega
   · have before := total index
     cases read : (state.builders gloas).data[index.toNat]? with
     | none =>

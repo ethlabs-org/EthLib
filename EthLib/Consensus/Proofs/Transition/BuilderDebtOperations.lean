@@ -168,7 +168,12 @@ theorem BuilderDebtCovered.cancelProposerPayments {gloas : .glamsterdam ≤ fork
       (EthLib.Consensus.cancelProposerPayments state gloas proposer) =
       parentPaymentPosition state := rfl
   refine ⟨fun index => ?_, fun index builder found exited => ?_, fun parent found => ?_,
-    fun k later => ?_⟩
+    fun k later => ?_, fun early index builder found exited => ?_⟩
+  rotate_left 4
+  · have lower := pendingBuilderTotal_add_lateBidValue_cancelProposerPayments_le
+      (proposer := proposer) holds.parentFresh index
+    have := holds.exitedClearBeforePq early index builder found exited
+    omega
   · exact Nat.le_trans
       (pendingBuilderTotal_add_lateBidValue_cancelProposerPayments_le holds.parentFresh index)
       (holds.covered index)
@@ -413,7 +418,10 @@ private theorem BuilderDebtCovered.recordPaymentWeight (positive : preset.Paymen
     obtain ⟨_, sameOk⟩ := recordPaymentWeight_sameSlot computed
     simp [isAttestationSameSlot, getBlockRootAtSlot, equal, started, bind, Except.bind] at sameOk
   refine ⟨fun index => ?_, fun index builder found exited => ?_, fun parent found => ?_,
-    fun k later => ?_⟩
+    fun k later => ?_, fun early index builder found exited => ?_⟩
+  rotate_left 4
+  · rw [total, late]
+    exact holds.exitedClearBeforePq early index builder (by rwa [builders] at found) exited
   · rw [total, late, balance]
     exact holds.covered index
   · -- Weight changes no withdrawal of a payment.
