@@ -2323,7 +2323,7 @@ private theorem slot_step_targets {g x m last : ForkedBeaconState preset}
       epochBalanceReplay_result_before run.cached run.epoched epochOk
     obtain ⟨reset, deposited, ⟨stages, rewardEvents, limit, rewardReplay, reserveEvents,
       reserveReplay, _⟩, depositedOk, consolidatedOk, recordedEq⟩ :=
-      funding_epoch_site cutOk recordOk
+      funding_epoch_site (Nat.lt_trans beforeFork (by decide)) cutOk recordOk
     have trace7 := stages.depositTrace depositedOk
     simp only [EpochStage.Edge, mFork, ↓reduceDIte] at consolidatedOk
     simp only [mFork, ↓reduceDIte] at recordedEq
