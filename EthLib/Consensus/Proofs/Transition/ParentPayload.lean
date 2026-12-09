@@ -169,8 +169,8 @@ After the builder exits come the preregistrations, then the voluntary exits. -/
 theorem applyParentExecutionPayload_ok_of_pq {requests : ExecutionRequests preset fork}
     (pq : .pq ≤ fork)
     (computed : applyParentExecutionPayload config checks state gloas requests = .ok after) :
-    ∃ settled deposited withdrawn consolidated builderDeposited exited preregistered requested
-      bits,
+    ∃ settled deposited withdrawn consolidated builderDeposited exited registered preregistered
+      requested bits,
       settleParentPayment state gloas = .ok settled ∧
       requests.deposits.data.toList.foldlM
         (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited ∧
@@ -185,8 +185,10 @@ theorem applyParentExecutionPayload_ok_of_pq {requests : ExecutionRequests prese
         .ok builderDeposited ∧
       (requests.builderExits gloas).data.toList.foldlM
         (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited ∧
+      (requests.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.toList.foldlM
+        (processValidatorPqRegistrationRequestPq · pq ·) exited = .ok registered ∧
       (requests.validatorPreregistrations pq).data.toList.foldlM
-        (processValidatorPreregistrationRequest · pq ·) exited = .ok preregistered ∧
+        (processValidatorPreregistrationRequest · pq ·) registered = .ok preregistered ∧
       (requests.voluntaryExits pq).data.toList.foldlM
         (processVoluntaryExitRequest config · pq ·) preregistered = .ok requested ∧
       writeCircular (requested.executionPayloadAvailability gloas).bits
@@ -198,10 +200,11 @@ theorem applyParentExecutionPayload_ok_of_pq {requests : ExecutionRequests prese
     Except.ok.injEq, ← Array.foldlM_toList, pq, ↓reduceDIte] at computed
   obtain ⟨settled, settledOk, _, ⟨deposited, depositsOk,
     withdrawn, withdrawalsOk, consolidated, consolidationsOk, builderDeposited, buildersOk,
-    exited, exitsOk, preregistered, preregisteredOk, requestedOk⟩, bits, written, rfl⟩ := computed
-  exact ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, preregistered,
-    _, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk,
-    preregisteredOk, requestedOk, liftAccessor_ok.mp written, rfl⟩
+    exited, exitsOk, registered, registeredOk, preregistered, preregisteredOk, requestedOk⟩,
+    bits, written, rfl⟩ := computed
+  exact ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, registered,
+    preregistered, _, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk,
+    exitsOk, registeredOk, preregisteredOk, requestedOk, liftAccessor_ok.mp written, rfl⟩
 
 /-- A parent payload step that succeeds finds the parent empty or full.
 
@@ -357,5 +360,41 @@ theorem settleParentPayment_payments
 theorem settleParentPayment_builders (computed : settleParentPayment state gloas = .ok after) :
     after.builders = state.builders := by
   rw [settleParentPayment_eq computed]
+
+/-- From PQ, a late registration keeps the state, or writes the eligibility epoch of one
+validator of the registry and appends a registration of it.
+
+That validator passed every check of `lateRegistrationAccepted`, so it had no registration, and
+its eligibility epoch becomes the next epoch. -/
+theorem processValidatorPqRegistrationRequestPq_eq {pq : .pq ≤ fork}
+    {request : ValidatorPQRegistrationRequest}
+    (computed : processValidatorPqRegistrationRequestPq state pq request = .ok after) :
+    after = state ∨ ∃ (position : Nat) (inside : position < state.validators.data.size)
+      (index : ValidatorIndex) (eligibility : Epoch),
+      index.toNat = position ∧
+      lateRegistrationAccepted state pq state.validators.data[position] index request = true ∧
+      eligibility.toNat = (getCurrentEpoch state).toNat + 1 ∧
+      after = writeLateRegistration state pq position inside index eligibility request.pqData := by
+  unfold processValidatorPqRegistrationRequestPq at computed
+  cases found : findValidatorByPubkey state request.validatorPubkey with
+  | none =>
+    simp only [found, pure, Except.pure, Except.ok.injEq] at computed
+    exact .inl computed.symm
+  | some position =>
+    simp only [found, bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff] at computed
+    obtain ⟨index, indexOk, computed⟩ := computed
+    have indexNat := (Uint64.ofNatChecked_ok_iff.mp indexOk).2
+    by_cases accepted :
+        lateRegistrationAccepted state pq state.validators.data[position] index request = true
+    · simp only [accepted, ↓reduceIte, bind_ok_iff, liftAccessor_ok, mapError_ok_iff, pure,
+        Except.pure, Except.ok.injEq] at computed
+      obtain ⟨eligibility, added, rfl⟩ := computed
+      exact .inr ⟨position.val, position.isLt, index, eligibility, indexNat, accepted,
+        (Uint64.addChecked_ok_iff.mp added).2, rfl⟩
+    · have refused : lateRegistrationAccepted state pq state.validators.data[position] index
+          request = false := by simpa using accepted
+      simp only [refused, ↓reduceIte, Bool.false_eq_true, pure, Except.pure,
+        Except.ok.injEq] at computed
+      exact .inl computed.symm
 
 end EthLib.Consensus

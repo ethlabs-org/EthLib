@@ -330,8 +330,15 @@ theorem payloadInputs_applyParentExecutionPayload {requests : ExecutionRequests 
   have allKept : PayloadInputs state requested := by
     apply kept.trans
     split at last
-    · obtain ⟨_, pre, voluntary⟩ := bind_ok_iff.mp last
-      apply PayloadInputs.trans (PayloadInputs.foldlM ?_ pre) (PayloadInputs.foldlM ?_ voluntary)
+    · obtain ⟨_, registered, rest⟩ := bind_ok_iff.mp last
+      obtain ⟨_, pre, voluntary⟩ := bind_ok_iff.mp rest
+      refine PayloadInputs.trans (PayloadInputs.foldlM ?_ registered) <|
+        PayloadInputs.trans (PayloadInputs.foldlM ?_ pre) (PayloadInputs.foldlM ?_ voluntary)
+      · -- A late registration writes one eligibility epoch and the registrations only.
+        intro a req b ok
+        rcases processValidatorPqRegistrationRequestPq_eq ok with rfl | ⟨_, _, _, _, -, -, -, rfl⟩
+        · exact .refl _
+        · constructor <;> rfl
       · intro a req b ok
         unfold processValidatorPreregistrationRequest at ok
         dsimp only at ok

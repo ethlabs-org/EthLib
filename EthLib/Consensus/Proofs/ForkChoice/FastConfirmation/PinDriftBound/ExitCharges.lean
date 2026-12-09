@@ -2143,7 +2143,8 @@ theorem late_or_pending (h : Setting config checks g split fin pulled anc counte
     · refine .inl ((Internal.lateB_iff config pulled anc fin i).mpr ⟨w, found, by omega, ?_⟩)
       rw [far, farNat]
       omega
-  · have eligible := Run.eligibility_le_finalized ((rf.append rs).append rp) h.genesis i w found far
+  · have eligible := Run.eligibility_le_finalized_of_lt_pq ((rf.append rs).append rp) h.genesis
+      h.beforePq i w found far
     have eligNat : w.activationEligibilityEpoch.toNat ≤ pulled.finalizedCheckpoint.epoch.toNat :=
       UInt64.le_iff_toNat_le.mp eligible
     have finCur := UInt64.le_iff_toNat_le.mp (Internal.finalized_le_current h)
