@@ -2195,6 +2195,9 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, `Preset.upgradeExitRewards` (`Consensus/Proofs/Transition/Totality/ReservePotential.lean`) is removed, and `Preset.reserveStart` no longer adds it.
+  From spec 0c2ecc651 the attesting set starts at the upgrade epoch, so the epoch before the upgrade pays no flag reward after it.
+  `Preset.reserveAllowance` reads `capMaxAt preset .pq` in its booking and chained terms, and the pending lift and the chain rise read `withdrawalMaxEffectiveBalance`, so the potential and its start bound are larger from spec d296c473b.
 - In Lean, the `retired` field of `CapStep` (`Consensus/Proofs/Transition/ValidatorStep.lean`), `Run.retired_validator` and `processBlock_retired_validator` (`RetiredValidator.lean`), `Run.newly_slashed_initial_exited_unwithdrawable` (`SlashedExit.lean`) and `newly_slashed_unwithdrawable` (`ForkChoice/FastConfirmation/PinDriftBound/ExitCharges.lean`) take `delay : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat`.
   From PQ an unseated entrant exits at the current epoch outside the exit queue, and with no delay at the last epoch its withdrawable epoch moves.
 - In Lean, `processWithdrawals_capped`, `getExpectedWithdrawals_capped` and `getValidatorsSweepWithdrawals_loop_capped` (`Consensus/Proofs/Transition/BalanceCappedWithdrawals.lean`) keep `min balance cap` for a cap that the caller chooses.
