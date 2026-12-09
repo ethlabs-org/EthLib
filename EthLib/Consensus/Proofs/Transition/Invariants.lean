@@ -2662,10 +2662,9 @@ theorem updateRegistryEntryElectra {activationEpoch : Epoch} {index : Nat}
 theorem processRegistryUpdates
     (computed : Consensus.processRegistryUpdates config state = .ok after) : R state after := by
   by_cases electra : .pectra ≤ fork
-  · -- From Electra, PQ included, one pass over the registry at the first activation epoch.
-    simp only [Consensus.processRegistryUpdates, electra, ↓reduceIte, bind_ok_iff] at computed
-    obtain ⟨_, _, folded⟩ := computed
-    exact laws.foldlM (fun _ _ _ ok => laws.updateRegistryEntryElectra ok) folded
+  · exact processRegistryUpdates_invariant_of_electra electra (R state)
+      (fun _ _ _ _ _ before ok => laws.trans before (laws.updateRegistryEntryElectra ok))
+      (laws.refl state) computed
   obtain ⟨updated, _, updatedOk, _, activated⟩ :=
     processRegistryUpdates_ok_of_lt_electra (Nat.lt_of_not_le electra) computed
   exact laws.trans (laws.foldlM (fun _ _ _ ok => laws.updateRegistryEntry ok) updatedOk)

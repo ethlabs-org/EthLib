@@ -984,7 +984,7 @@ private theorem registry_unassigned (electra : .pectra ≤ fork)
     have mid := foldlM_ok_invariant P (step 0) init (processRegistryUpdates_ok_of_pq pq ok)
     exact ⟨mid.1, mid.2.1, fun i v read _ =>
       PqRegistryWithdrawable.withdrawableEpoch_of_unassigned_late_pq pq ok i v read⟩
-  · have all := processRegistryUpdates_invariant_of_electra electra (Nat.lt_of_not_le pq) P
+  · have all := processRegistryUpdates_invariant_of_electra electra P
       (fun activationEpoch _ => step activationEpoch) init ok
     refine ⟨all.1, all.2.1, fun i v read far => ?_⟩
     obtain ⟨w, last, kept | late⟩ := all.2.2.2.1 i v read far

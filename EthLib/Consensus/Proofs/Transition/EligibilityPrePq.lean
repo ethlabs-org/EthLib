@@ -224,7 +224,7 @@ theorem activatedEligible_processRegistryUpdates_prePq (before : fork < .pq)
     ActivatedEligible s → ActivatedEligible t := by
   intro held
   by_cases electra : Fork.pectra ≤ fork
-  · obtain ⟨_, _, pass⟩ := processRegistryUpdates_ok_of_electra electra before computed
+  · obtain ⟨_, _, pass⟩ := processRegistryUpdates_ok_of_electra electra computed
     -- Each visit keeps the finalized checkpoint, which the next visit reads.
     have kept := foldlM_ok_invariant
       (fun u => EligibleKept s u ∧ u.validators.data.size = s.validators.data.size ∧
