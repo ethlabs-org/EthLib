@@ -406,11 +406,14 @@ theorem deposit_credit_bound {fork : Fork} (s t : BeaconState preset fork)
         simp [old j (Finset.mem_range.mp hj)]
       rw [zero]
       simp [actualBalanceAt, balances]
-  rcases applyPendingDeposit_cases ok with rfl | ⟨_, added⟩ | ⟨_, ok⟩
+  rcases applyPendingDeposit_cases ok with rfl | ⟨_, added⟩ |
+    ⟨-, pushed, addOk, rfl | ⟨_, _, -, rfl⟩⟩
   · simp [balanceCredits, balanceDebits]
   · have bounds := credits_increase added
     exact ⟨bounds.2, bounds.1.le⟩
-  · exact append (addValidatorToRegistry_push ok «matches»).2
+  · exact append (addValidatorToRegistry_push addOk «matches»).2
+  -- A registration writes only the list of registrations.
+  · exact append (addValidatorToRegistry_push addOk «matches»).2
 
 /-- Deposits retained or postponed by the real pass are not charged in this interval. -/
 def consumedDeposits {fork : Fork} (s t : BeaconState preset fork) (electra : .pectra ≤ fork) :
@@ -476,61 +479,9 @@ private theorem balancesFrame_replaceAttestingValidator {fork : Fork} {pq : .pq 
     · cases rest
   · cases rest
 
-/-- From PQ, the replacement of the smallest attesting validator keeps the balances. -/
-private theorem balancesFrame_replaceSmallest {fork : Fork} {pq : .pq ≤ fork}
-    {s t : BeaconState preset fork} {index : ValidatorIndex} {balance : Gwei} {won : Bool}
-    (ok : replaceSmallestAttestingValidator config s pq index balance = .ok (t, won)) :
-    BalancesFrame s t := by
-  rcases replaceSmallestAttestingValidator_cases ok with ⟨-, rfl⟩ | ⟨-, _, replaced⟩
-  · exact ⟨rfl, rfl⟩
-  · exact balancesFrame_replaceAttestingValidator replaced
-
-/-- From PQ, a pending deposit has the cases of the original applicator, then writes no balance.
-
-Replacement, registration and the fast exit change no balance and no registry size. -/
-theorem applyPendingDepositPq_cases_balances {fork : Fork} {s t : BeaconState preset fork}
-    {pq : .pq ≤ fork} {deposit : PendingDeposit}
-    (computed : applyPendingDepositPq config checks s pq deposit = .ok t) :
-    BalancesFrame s t ∨
-      (∃ (index : ValidatorIndex) (u : BeaconState preset fork),
-        increaseBalance s index deposit.amount = .ok u ∧ BalancesFrame u t) ∨
-      ∃ u, addValidatorToRegistry s deposit.pubkey deposit.withdrawalCredentials
-        deposit.amount = .ok u ∧ BalancesFrame u t := by
-  unfold applyPendingDepositPq at computed
-  dsimp only at computed
-  split at computed
-  · simp only [bind_ok_iff, liftAccessor_ok] at computed
-    obtain ⟨index, _, top⟩ := computed
-    unfold applyTopUp at top
-    obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp top
-    refine .inr (.inl ⟨index, credited, credit, ?_⟩)
-    simp only [pure, Except.pure] at rest
-    split at rest
-    · obtain ⟨_, -, ⟨_, _⟩, replacedOk, rest⟩ := bind_ok_iff.mp rest |>.imp fun _ h =>
-        h.imp_right bind_ok_iff.mp
-      cases rest
-      exact balancesFrame_replaceSmallest replacedOk
-    · cases rest
-      exact ⟨rfl, rfl⟩
-  obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp computed
-  cases creates
-  · cases rest; exact .inl ⟨rfl, rfl⟩
-  simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-  obtain ⟨index, _, added, add, v, _, branch⟩ := rest
-  refine .inr (.inr ⟨added, add, ?_⟩)
-  split at branch
-  · -- The registration of the key writes only the list of registrations.
-    simp only [pure, Except.pure, Except.ok.injEq] at branch
-    subst branch
-    exact ⟨rfl, rfl⟩
-  · -- Every other new validator exits at once.
-    simp only [bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff] at branch
-    obtain ⟨_, -, set⟩ := branch
-    exact balancesFrame_setValidator set
-
 /-- One pending deposit leaves the balances, raises one balance, or appends one, up to a frame.
 
-Both applicators, before and from PQ, have this shape. -/
+From PQ a new validator may then register, which writes no balance. -/
 private def DepositStep {fork : Fork} (s : BeaconState preset fork) (d : PendingDeposit)
     (t : BeaconState preset fork) : Prop :=
   BalancesFrame s t ∨
@@ -542,10 +493,13 @@ private def DepositStep {fork : Fork} (s : BeaconState preset fork) (d : Pending
 private theorem depositStep_applyPendingDeposit {fork : Fork} {s t : BeaconState preset fork}
     {d : PendingDeposit} (ok : applyPendingDeposit config checks s d = .ok t) :
     DepositStep s d t := by
-  rcases applyPendingDeposit_cases ok with rfl | ⟨index, raised⟩ | ⟨_, added⟩
+  rcases applyPendingDeposit_cases ok with rfl | ⟨index, raised⟩ |
+    ⟨-, added, addedOk, rfl | ⟨_, _, -, rfl⟩⟩
   · exact .inl ⟨rfl, rfl⟩
   · exact .inr (.inl ⟨index, t, raised, rfl, rfl⟩)
-  · exact .inr (.inr ⟨t, added, rfl, rfl⟩)
+  · exact .inr (.inr ⟨t, addedOk, rfl, rfl⟩)
+  -- A registration writes only the list of registrations.
+  · exact .inr (.inr ⟨added, addedOk, rfl, rfl⟩)
 
 /-- A frame keeps every quantity read from the balances. -/
 private theorem BalancesFrame.reads {fork : Fork} {u t : BeaconState preset fork}
@@ -683,8 +637,7 @@ theorem pending_deposit_rises {fork : Fork} (s t : BeaconState preset fork)
 
 /-- At every fork, the executed pending-deposit stage raises few balances.
 
-Before PQ it is the original pass. From PQ the same pass runs another applicator, whose
-replacement, registration and fast exit write no balance. -/
+From b002504af every fork runs the same pass, whose registration writes no balance. -/
 theorem pending_deposit_rises_atFork {fork : Fork} (s t : BeaconState preset fork)
     («matches» : BalancesMatch s)
     (electra : .pectra ≤ fork)
@@ -692,13 +645,8 @@ theorem pending_deposit_rises_atFork {fork : Fork} (s t : BeaconState preset for
     balanceDebits s t = 0 ∧ balanceCredits s t ≤ consumedDeposits s t electra ∧
       ((Finset.range t.balances.data.size).filter fun i =>
         actualBalanceAt ⟨fork, s⟩ i < actualBalanceAt ⟨fork, t⟩ i).card ≤
-          preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat := by
-  unfold processPendingDepositsAtFork at ok
-  split at ok
-  · exact pending_deposit_rises_of s t «matches» electra
-      (fun step => .elim (applyPendingDepositPq_cases_balances step) .inl
-        (fun rest => .inr rest)) ok
-  · exact pending_deposit_rises s t «matches» electra ok
+          preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat :=
+  pending_deposit_rises s t «matches» electra ok
 
 /-- This covers top-ups and withdrawn-key exceptions without charging an unprocessed queue. -/
 theorem pending_deposit_bound {fork : Fork} (s t : BeaconState preset fork)
@@ -1109,105 +1057,48 @@ private theorem settledKept_updateRegistryEntryElectra {fork : Fork} (pq : .pq �
 
 /-- From PQ, the registry updates keep `ActiveNotWithdrawable` when the delay is positive.
 
-The pruning writes only the records.
-
-The seat pass books activations after the current epoch.
-
-The unseated entrants that exit were never activated. -/
+From b002504af they set eligibility and eject, with no activations; the seat pass runs later. -/
 theorem activeNotWithdrawable_processRegistryUpdates {fork : Fork} (pq : .pq ≤ fork)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {a b : BeaconState preset fork} (computed : processRegistryUpdates config a = .ok b) :
     b.slot = a.slot ∧ (ActiveNotWithdrawable a → ActiveNotWithdrawable b) := by
   unfold processRegistryUpdates at computed
-  simp only [pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok] at computed
-  obtain ⟨pruned, pruneOk, updated, passOk, seated, seatOk, exitOk⟩ := computed
-  have prune : SettledKept a pruned := by
-    unfold pruneAttesterRecords at pruneOk
-    obtain ⟨_, _, done⟩ := bind_ok_iff.mp pruneOk
-    simp only [pure, Except.pure, Except.ok.injEq] at done
-    subst done
-    exact .of_validators rfl rfl
-  have pass : SettledKept pruned updated :=
-    foldlM_ok_invariant (SettledKept pruned)
-      (fun _ _ _ held step => held.trans (settledKept_updateRegistryEntryElectra pq delay step))
-      (.refl _) passOk
-  have unseated : SettledKept seated b := by
-    have exits := exitUnseatedEntrants_unactivated exitOk
-    refine .of_each (mutatorEpochFrameLaws.exitUnseatedEntrants exitOk).slot
-      fun i w read before => ?_
-    have inside : i < seated.validators.data.size := by
-      have := (Array.getElem?_eq_some_iff.mp read).1
-      have := exits.1
-      omega
-    obtain ⟨x, later, activation, rest⟩ :=
-      exits.2 i (seated.validators.data[i]) (Array.getElem?_eq_getElem inside)
-    rw [read, Option.some.injEq] at later
-    subst later
-    rcases rest with same | ⟨far, -⟩
-    · rw [same]
-      exact before _ (Array.getElem?_eq_getElem inside)
-    · exact settled_of_far (activation.trans far) _
-  exact (prune.trans (pass.trans ((settledKept_seatBooked
-    (processSeatUpdates_seatBooked seatOk)).trans unseated)))
+  simp only [pq, ↓reduceIte] at computed
+  exact foldlM_ok_invariant (SettledKept a)
+    (fun _ _ _ held step => held.trans (settledKept_updateRegistryEntryElectra pq delay step))
+    (.refl _) computed
 
-/-- From PQ, a pending deposit keeps the order.
+/-- A pending deposit keeps the order.
 
-A top-up credits a balance and may book a seat, and a new validator is not yet active. -/
-private theorem settledKept_applyPendingDepositPq {fork : Fork} {pq : .pq ≤ fork}
-    {deposit : PendingDeposit} {a b : BeaconState preset fork}
-    (computed : applyPendingDepositPq config checks a pq deposit = .ok b) : SettledKept a b := by
-  unfold applyPendingDepositPq at computed
-  dsimp only at computed
-  split at computed
-  · simp only [bind_ok_iff, liftAccessor_ok] at computed
-    obtain ⟨_, _, top⟩ := computed
-    exact applyTopUp_of SettledKept SettledKept.refl (fun one two => one.trans two)
-      (fun raise => .of_validators (by rw [increaseBalance_validators raise])
-        (by obtain ⟨_, set⟩ := increaseBalance_ok raise; exact setBalance_slot set))
-      (fun move => settledKept_moveToAttestingSet move)
-      (fun _ _ => .of_validators rfl rfl) top
-  obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp computed
-  cases creates
-  · cases rest
-    exact .refl _
-  simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-  obtain ⟨index, indexOk, added, add, v, found, branch⟩ := rest
-  have pushed := addValidatorToRegistry_validators_eq_push add
-  have addedSlot := (activeStep_addValidatorToRegistry add).1
-  -- The new validator has no activation epoch, so it is active in no epoch.
-  have grown : SettledKept a added := by
-    refine .of_each addedSlot fun i w read before => ?_
-    rw [pushed, Array.getElem?_push] at read
-    split at read
-    · rw [Option.some.injEq] at read
-      subst read
-      exact settled_of_far rfl _
-    · exact before w read
-  have far : v.activationEpoch = FAR_FUTURE_EPOCH := by
-    have read := getValidator_eq_ok_iff.mp found
-    rw [pushed, (getIndexForNewValidator_ok_iff.mp indexOk).2] at read
-    simp only [Array.getElem?_push_size, Option.some.injEq] at read
-    rw [← read]
-    rfl
-  refine grown.trans ?_
-  split at branch
-  · simp only [pure, Except.pure, Except.ok.injEq] at branch
-    subst branch
-    exact .of_validators rfl rfl
-  simp only [bind_ok_iff, liftAccessor_ok] at branch
-  obtain ⟨_, _, set⟩ := branch
-  obtain ⟨inside, rfl⟩ := setValidator_ok set
-  exact .put inside fun _ => settled_of_far (by exact far) _
+A credit keeps the validators, and a new validator is not yet active.
+
+A registration writes only the registrations. -/
+private theorem settledKept_applyPendingDeposit {fork : Fork} {deposit : PendingDeposit}
+    {a b : BeaconState preset fork}
+    (computed : applyPendingDeposit config checks a deposit = .ok b) : SettledKept a b :=
+  applyPendingDeposit_of SettledKept SettledKept.refl (fun one two => one.trans two)
+    (fun raise => .of_validators (by rw [increaseBalance_validators raise])
+      (by obtain ⟨_, set⟩ := increaseBalance_ok raise; exact setBalance_slot set))
+    (fun add => by
+      have pushed := addValidatorToRegistry_validators_eq_push add
+      -- The new validator has no activation epoch, so it is active in no epoch.
+      refine .of_each (activeStep_addValidatorToRegistry add).1 fun i w read before => ?_
+      rw [pushed, Array.getElem?_push] at read
+      split at read
+      · rw [Option.some.injEq] at read
+        subst read
+        exact settled_of_far rfl _
+      · exact before w read)
+    (fun _ _ _ _ => .of_validators rfl rfl) computed
 
 /-- From PQ, the pending deposits keep `ActiveNotWithdrawable`. -/
-theorem activeNotWithdrawable_processPendingDepositsAtFork {fork : Fork} (pq : .pq ≤ fork)
+theorem activeNotWithdrawable_processPendingDepositsAtFork {fork : Fork} (_pq : .pq ≤ fork)
     {electra : .pectra ≤ fork} {a b : BeaconState preset fork}
     (computed : processPendingDepositsAtFork config checks a electra = .ok b) :
     b.slot = a.slot ∧ (ActiveNotWithdrawable a → ActiveNotWithdrawable b) := by
-  simp only [processPendingDepositsAtFork, pq, ↓reduceDIte] at computed
-  exact processPendingDeposits_of (applyOne := fun s => applyPendingDepositPq config checks s pq)
-    SettledKept SettledKept.refl (fun one two => one.trans two)
-    (fun step => settledKept_applyPendingDepositPq step)
+  unfold processPendingDepositsAtFork at computed
+  exact processPendingDeposits_of SettledKept SettledKept.refl (fun one two => one.trans two)
+    (fun step => settledKept_applyPendingDeposit step)
     (fun _ _ _ => .of_validators rfl rfl) computed
 
 /-- Withdrawals debit at most their amounts, and credit nothing.
