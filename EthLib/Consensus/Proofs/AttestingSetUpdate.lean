@@ -299,38 +299,89 @@ The bound over a window of updates, and the weak subjectivity period it gives, a
 def coreBalanceSum (entered : List (ValidatorIndex × Gwei)) : Nat :=
   (entered.map (·.2.toNat)).sum
 
+/-- A run of successful admission steps of the entry loop.
+
+`AdmitSteps config state core budget entered reached remaining` admits `entered` in order.
+
+It takes the core from `core` to `reached`, and the budget from `budget` to `remaining`.
+
+Each step checks `canEnterCore` and a balance within the budget left.
+
+It then enters the core and subtracts the balance, as `admitEntrants` does for an admitted entrant.
+-/
+inductive AdmitSteps (config : Config) (state : BeaconState preset fork) :
+    List ValidatorIndex → Gwei → List (ValidatorIndex × Gwei) → List ValidatorIndex → Gwei → Prop
+  | nil (core : List ValidatorIndex) (budget : Gwei) :
+      AdmitSteps config state core budget [] core budget
+  | cons {core next reached : List ValidatorIndex} {budget remaining balance : Gwei}
+      {index : ValidatorIndex} {rest : List (ValidatorIndex × Gwei)}
+      (admitted : canEnterCore config state core index = .ok true)
+      (balanceOk : effectiveBalanceAt state index = .ok balance)
+      (fits : balance.toNat ≤ budget.toNat)
+      (entered : enterCore config state core index = .ok next)
+      (steps : AdmitSteps config state next (budget - balance) rest reached remaining) :
+      AdmitSteps config state core budget ((index, balance) :: rest) reached remaining
+
+/-- Admission steps spend exactly the balances they admit. -/
+theorem AdmitSteps.budget_eq {state : BeaconState preset fork}
+    {core reached : List ValidatorIndex} {budget remaining : Gwei}
+    {entered : List (ValidatorIndex × Gwei)}
+    (steps : AdmitSteps config state core budget entered reached remaining) :
+    remaining.toNat + (entered.map (·.2.toNat)).sum = budget.toNat := by
+  induction steps with
+  | nil => simp
+  | cons _ _ fits _ _ ih =>
+    rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr fits)] at ih
+    simp only [List.map_cons, List.sum_cons]
+    omega
+
+/-- Every member of the core that admission steps reach was in the starting core, or admitted. -/
+theorem AdmitSteps.members {state : BeaconState preset fork}
+    {core reached : List ValidatorIndex} {budget remaining : Gwei}
+    {entered : List (ValidatorIndex × Gwei)}
+    (steps : AdmitSteps config state core budget entered reached remaining) :
+    ∀ index ∈ reached, index ∈ core ∨ ∃ p ∈ entered, p.1 = index := by
+  induction steps with
+  | nil => exact fun index member => .inl member
+  | @cons core next reached budget remaining balance index rest _ _ _ entered _ ih =>
+    intro i member
+    rcases ih i member with old | ⟨p, inRest, rfl⟩
+    · rcases enterCore_eq entered with ⟨-, rfl⟩ | ⟨-, lowest, -, rfl⟩
+      · rcases List.mem_insert_iff.mp old with rfl | old
+        · exact .inr ⟨(i, balance), List.mem_cons_self .., rfl⟩
+        · exact .inl old
+      · rcases List.mem_insert_iff.mp old with rfl | old
+        · exact .inr ⟨(i, balance), List.mem_cons_self .., rfl⟩
+        · exact .inl (List.mem_of_mem_erase old)
+    · exact .inr ⟨p, List.mem_cons_of_mem _ inRest, rfl⟩
+
 /-- The trace of the entry loop.
 
-It admits a prefix `entered` of the entrants, each with its effective balance, in order.
+It admits a prefix `entered` of the entrants, by successful admission steps (`AdmitSteps`).
 
-Every member of the core it returns was in the core it started from, or was admitted.
+Those steps take its core and budget to `reached` and `remaining`.
 
-What it admits, plus the budget it keeps, is at most its budget.
-
-It stops in one of three ways, at the first entrant it does not admit, if any:
+It returns `reached`, and stops in one of three ways, at the first entrant it does not admit:
 - the entrants run out, and it keeps 0;
-- that entrant cannot enter the core reached by then (`break`), and it keeps 0;
-- that entrant's effective balance exceeds the budget left, and it keeps that budget exactly. -/
+- that entrant cannot enter `reached` (`break`), and it keeps 0;
+- that entrant can enter `reached`, but its balance exceeds `remaining`; it keeps `remaining`. -/
 theorem admitEntrants_budget {state : BeaconState preset fork} :
     ∀ {core entrants core' : List ValidatorIndex} {budget kept : Gwei},
       admitEntrants config state core entrants budget = .ok (core', kept) →
-      ∃ entered : List (ValidatorIndex × Gwei),
+      ∃ (entered : List (ValidatorIndex × Gwei)) (remaining : Gwei),
         entered.map (·.1) = entrants.take entered.length ∧
-        (∀ p ∈ entered, effectiveBalanceAt state p.1 = .ok p.2) ∧
-        (∀ index ∈ core', index ∈ core ∨ ∃ p ∈ entered, p.1 = index) ∧
-        kept.toNat + coreBalanceSum entered ≤ budget.toNat ∧
+        AdmitSteps config state core budget entered core' remaining ∧
         ((entered.length = entrants.length ∧ kept = 0) ∨
-          (∃ head reached, entrants[entered.length]? = some head ∧
-            (∀ index ∈ reached, index ∈ core ∨ ∃ p ∈ entered, p.1 = index) ∧
-            canEnterCore config state reached head = .ok false ∧ kept = 0) ∨
+          (∃ head, entrants[entered.length]? = some head ∧
+            canEnterCore config state core' head = .ok false ∧ kept = 0) ∨
           (∃ head balance, entrants[entered.length]? = some head ∧
-            effectiveBalanceAt state head = .ok balance ∧ kept.toNat < balance.toNat ∧
-            kept.toNat + coreBalanceSum entered = budget.toNat))
+            canEnterCore config state core' head = .ok true ∧
+            effectiveBalanceAt state head = .ok balance ∧
+            remaining.toNat < balance.toNat ∧ kept = remaining))
   | core, [], core', budget, kept, computed => by
     simp only [admitEntrants, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
     obtain ⟨rfl, rfl⟩ := computed
-    exact ⟨[], rfl, by simp, fun index member => .inl member, by simp [coreBalanceSum],
-      .inl ⟨rfl, rfl⟩⟩
+    exact ⟨[], budget, rfl, .nil core budget, .inl ⟨rfl, rfl⟩⟩
   | core, index :: rest, core', budget, kept, computed => by
     simp only [admitEntrants, bind, Except.bind] at computed
     split at computed
@@ -342,8 +393,10 @@ theorem admitEntrants_budget {state : BeaconState preset fork} :
       simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
       obtain ⟨rfl, rfl⟩ := computed
       have no : admitted = false := by simpa using blocked
-      exact ⟨[], rfl, by simp, fun index member => .inl member, by simp [coreBalanceSum],
-        .inr (.inl ⟨index, core, rfl, fun i member => .inl member, no ▸ admittedOk, rfl⟩)⟩
+      exact ⟨[], budget, rfl, .nil core budget, .inr (.inl ⟨index, rfl, no ▸ admittedOk, rfl⟩)⟩
+    rename_i allowed
+    have yes : admitted = true := by simpa using allowed
+    subst yes
     split at computed
     · cases computed
     rename_i balance balanceOk
@@ -352,54 +405,43 @@ theorem admitEntrants_budget {state : BeaconState preset fork} :
       rename_i waits
       simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
       obtain ⟨rfl, rfl⟩ := computed
-      exact ⟨[], rfl, by simp, fun index member => .inl member, by simp [coreBalanceSum],
-        .inr (.inr ⟨index, balance, rfl, balanceOk, UInt64.lt_iff_toNat_lt.mp waits,
-          by simp [coreBalanceSum]⟩)⟩
+      exact ⟨[], budget, rfl, .nil core budget, .inr (.inr ⟨index, balance, rfl, admittedOk,
+        balanceOk, UInt64.lt_iff_toNat_lt.mp waits, rfl⟩)⟩
     rename_i fits
     split at computed
     · cases computed
-    rename_i entered enteredOk
+    rename_i next nextOk
     -- The entrant enters, and the rest of the loop runs on what is left of the budget.
     have le : balance.toNat ≤ budget.toNat :=
       Nat.le_of_not_lt fun lt => fits (UInt64.lt_iff_toNat_lt.mpr lt)
-    have sub : (budget - balance).toNat = budget.toNat - balance.toNat :=
-      UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr le)
-    -- Every member of the core after the entry was in the core before, or is the entrant.
-    have step : ∀ i ∈ entered, i ∈ core ∨ i = index := by
-      intro i member
-      rcases enterCore_eq enteredOk with ⟨-, rfl⟩ | ⟨-, lowest, -, rfl⟩
-      · rcases List.mem_insert_iff.mp member with rfl | old
-        · exact .inr rfl
-        · exact .inl old
-      · rcases List.mem_insert_iff.mp member with rfl | old
-        · exact .inr rfl
-        · exact .inl (List.mem_of_mem_erase old)
-    obtain ⟨more, morePrefix, moreValid, moreCore, moreSum, stop⟩ := admitEntrants_budget computed
-    -- What the rest admits sits in the core before, or is the entrant, or is admitted later.
-    have lift : ∀ (reached : List ValidatorIndex),
-        (∀ i ∈ reached, i ∈ entered ∨ ∃ p ∈ more, p.1 = i) →
-          ∀ i ∈ reached, i ∈ core ∨ ∃ p ∈ (index, balance) :: more, p.1 = i := by
-      intro reached inside i member
-      rcases inside i member with old | ⟨p, inMore, rfl⟩
-      · rcases step i old with old | rfl
-        · exact .inl old
-        · exact .inr ⟨(i, balance), List.mem_cons_self .., rfl⟩
-      · exact .inr ⟨p, List.mem_cons_of_mem _ inMore, rfl⟩
-    refine ⟨(index, balance) :: more, by simp [morePrefix], fun p member => ?_,
-      lift core' moreCore, ?_, ?_⟩
-    · rcases List.mem_cons.mp member with rfl | member
-      · exact balanceOk
-      · exact moreValid p member
-    · simp only [coreBalanceSum, List.map_cons, List.sum_cons] at moreSum ⊢
-      omega
-    · simp only [List.length_cons, List.getElem?_cons_succ]
-      rcases stop with ⟨length, zero⟩ | ⟨head, reached, atHead, inside, blocked, zero⟩ |
-          ⟨head, headBalance, atHead, headOk, below, exact⟩
-      · exact .inl ⟨by omega, zero⟩
-      · exact .inr (.inl ⟨head, reached, atHead, lift reached inside, blocked, zero⟩)
-      · refine .inr (.inr ⟨head, headBalance, atHead, headOk, below, ?_⟩)
-        simp only [coreBalanceSum, List.map_cons, List.sum_cons] at exact ⊢
-        omega
+    obtain ⟨more, remaining, morePrefix, moreSteps, stop⟩ := admitEntrants_budget computed
+    refine ⟨(index, balance) :: more, remaining, by simp [morePrefix],
+      .cons admittedOk balanceOk le nextOk moreSteps, ?_⟩
+    simp only [List.length_cons, List.getElem?_cons_succ]
+    rcases stop with ⟨length, zero⟩ | blocked | waits
+    · exact .inl ⟨by omega, zero⟩
+    · exact .inr (.inl blocked)
+    · exact .inr (.inr waits)
+
+/-- What the entry loop admits, plus the budget it keeps, is at most its budget.
+
+Every member of the core it returns was in the core it starts from, or was admitted. -/
+theorem admitEntrants_le {state : BeaconState preset fork}
+    {core entrants core' : List ValidatorIndex} {budget kept : Gwei}
+    (computed : admitEntrants config state core entrants budget = .ok (core', kept)) :
+    ∃ entered : List (ValidatorIndex × Gwei),
+      (∀ index ∈ core', index ∈ core ∨ ∃ p ∈ entered, p.1 = index) ∧
+      kept.toNat + coreBalanceSum entered ≤ budget.toNat := by
+  obtain ⟨entered, remaining, -, steps, stop⟩ := admitEntrants_budget computed
+  have spent := steps.budget_eq
+  refine ⟨entered, steps.members, ?_⟩
+  unfold coreBalanceSum
+  rcases stop with ⟨-, rfl⟩ | ⟨-, -, -, rfl⟩ | ⟨-, -, -, -, -, -, rfl⟩
+  · simp only [show (0 : Gwei).toNat = 0 from rfl]
+    omega
+  · simp only [show (0 : Gwei).toNat = 0 from rfl]
+    omega
+  · omega
 
 /-- The checked sum of the effective balances of a list, from a start, lists each balance. -/
 theorem foldlM_effectiveBalance_ok {state : BeaconState preset fork} :
