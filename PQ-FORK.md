@@ -1701,8 +1701,10 @@ A verdict cited for an all-fork sibling covers that sibling, not the guarded cor
 Twenty-nine of these rows had no cross-family review on record until the r384 batch (#13/7543827038).
 That batch gives 18 ACCEPT and 11 ACCEPT-WITH-CHANGE, all documentation only; the changes are applied in this file.
 Five rows carry only an integrator ruling.
-`FlagsAttesting.of_lt_pq` and `ReserveRaised.eq_of_lt` are confirmed forced rather than covered, so 37 rows are covered.
-The 9762 table names `activatedEligible_processRegistryUpdates_prePq` and `activatedEligible_processEpoch_prePq` in place of `Step.activatedEligible_of_prePq` and `Run.activatedEligible_prePq`; the last two compose the reviewed step lemmas.
+`FlagsAttesting.of_lt_pq` and `ReserveRaised.eq_of_lt` are confirmed forced rather than covered.
+`Run.activatedEligible_prePq` has no PQ sibling past the first PQ state: the audit table named a `Run.activatedEligible` that does not exist, so the row is T?.
+That leaves 36 covered rows.
+The 9762 table names `activatedEligible_processRegistryUpdates_prePq` and `activatedEligible_processEpoch_prePq` in place of `Step.activatedEligible_of_prePq` and `Run.activatedEligible_prePq`; the last two compose the reviewed step lemmas, and the named all-fork `Step.activatedEligible` and `Run.activatedEligible` do not exist.
 
 | Theorem | Covered by | Landed | Review |
 |---|---|---|---|
@@ -1724,8 +1726,8 @@ The 9762 table names `activatedEligible_processRegistryUpdates_prePq` and `activ
 | `effective_gain_from_balance_of_lt` | `effective_gain_from_balance` | 09036f696 | a5f9 ACCEPT, #13/7543787031 |
 | `Run.effective_origin_of_lt` | `Run.effective_origin`, with the `tail.ReserveOn i` disjunct | 09036f696 | a5f9 ACCEPT-WITH-CHANGE, #13/7543787031 |
 | `activatedEligible_advanceSlot_prePq` | `activatedEligible_advanceSlot`, conditional on two FAR premises | b925babe6 | 9762 ACCEPT-WITH-CHANGE, #13/7543799691 |
-| `Step.activatedEligible_of_prePq` | `Step.activatedEligible` | b925babe6 | 9762, through the reviewed step lemmas, #13/7543799691 |
-| `Run.activatedEligible_prePq` | `Run.activatedEligible` | b925babe6 | 9762, through the reviewed step lemmas, #13/7543799691 |
+| `Step.activatedEligible_of_prePq` | the PQ steps `activatedEligible_advanceSlot` and `activatedEligible_processBlock`, conditional on two FAR premises | b925babe6 | 9762, through the reviewed step lemmas, #13/7543799691 |
+| `Run.activatedEligible_prePq` | T?: `Run.activatedEligible_firstPq` covers the first PQ state only; no run-level PQ form exists | b925babe6 | 9762, through the reviewed step lemmas, #13/7543799691 |
 | `getTotalActiveBalance_toNat_of_lt_pq` | `getTotalActiveBalance_toNat` | abb15616b | GPT ACCEPT, #2/7524427850 |
 | `eligibleAtPosition_of_lt` | the PQ branch of `eligibleAtPosition` | 4320281cb | integrator ruling only, #2/7519605682 |
 | `exists_exitEpoch_eq_of_mem_sdiff_active_of_beforePq` | `exists_exitEpoch_eq_of_mem_sdiff_active` | 12175143a | a5f9 ACCEPT of the all-fork form, #2/7528324899 |
