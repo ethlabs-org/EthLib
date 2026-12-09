@@ -55,10 +55,13 @@ instance (preset : Preset) (current epoch : Epoch) :
   unfold InAssertWindow
   infer_instance
 
-/-- From the fork, with no overflow, the read is the assert, then `getAttestingSet`. -/
+/-- From the fork, with no overflow, the read is the assert, then `getAttestingSet`.
+
+The upper sum is read only when the first comparison passes, as Python's `and` short-circuits. -/
 theorem getActiveValidatorIndices_eq {s : RingState preset} {epoch : Epoch}
     (fork : ¬ epoch < s.beacon.forkVersions.epoch) (low : epoch.toNat + 2 < 2 ^ 64)
-    (high : (getCurrentEpoch s.beacon).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 < 2 ^ 64) :
+    (high : (getCurrentEpoch s.beacon).toNat ≤ epoch.toNat + 2 →
+      (getCurrentEpoch s.beacon).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 < 2 ^ 64) :
     getActiveValidatorIndices s epoch =
       if InAssertWindow preset (getCurrentEpoch s.beacon) epoch then do
         let set ← getAttestingSet s epoch
@@ -68,13 +71,24 @@ theorem getActiveValidatorIndices_eq {s : RingState preset} {epoch : Epoch}
   have one : (1 : UInt64).toNat = 1 := rfl
   have sumLow : (epoch + 2).toNat = epoch.toNat + 2 := by
     rw [UInt64.toNat_add, two, Nat.mod_eq_of_lt low]
+  have lowOk : addChecked epoch 2 = .ok (epoch + 2) := addChecked_of_lt (by rw [two]; exact low)
+  by_cases first : (getCurrentEpoch s.beacon).toNat ≤ epoch.toNat + 2
+  case neg =>
+    -- The first comparison fails, so the upper sum is never read.
+    have fails : ¬ getCurrentEpoch s.beacon ≤ epoch + 2 := by
+      rw [UInt64.le_iff_toNat_le, sumLow]
+      exact first
+    have outside : ¬ InAssertWindow preset (getCurrentEpoch s.beacon) epoch :=
+      fun window => first window.1
+    simp [getActiveValidatorIndices, fork, arith, lowOk, fails, outside, bind, Except.bind,
+      Except.mapError, throw, throwThe, MonadExceptOf.throw]
+  have high := high first
   have sumMid : (getCurrentEpoch s.beacon + preset.MIN_SEED_LOOKAHEAD).toNat =
       (getCurrentEpoch s.beacon).toNat + preset.MIN_SEED_LOOKAHEAD.toNat := by
     rw [UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)]
   have sumHigh : (getCurrentEpoch s.beacon + preset.MIN_SEED_LOOKAHEAD + 1).toNat =
       (getCurrentEpoch s.beacon).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 := by
     rw [UInt64.toNat_add, sumMid, one, Nat.mod_eq_of_lt high]
-  have lowOk : addChecked epoch 2 = .ok (epoch + 2) := addChecked_of_lt (by rw [two]; exact low)
   have midOk : addChecked (getCurrentEpoch s.beacon) preset.MIN_SEED_LOOKAHEAD =
       .ok (getCurrentEpoch s.beacon + preset.MIN_SEED_LOOKAHEAD) := addChecked_of_lt (by omega)
   have highOk : addChecked (getCurrentEpoch s.beacon + preset.MIN_SEED_LOOKAHEAD) 1 =
@@ -83,8 +97,7 @@ theorem getActiveValidatorIndices_eq {s : RingState preset} {epoch : Epoch}
   simp only [getActiveValidatorIndices, fork, ↓reduceIte, arith, lowOk, midOk, highOk, bind,
     pure, Except.bind, Except.pure, Except.mapError, throw, throwThe, MonadExceptOf.throw,
     UInt64.le_iff_toNat_le, sumLow, sumHigh]
-  by_cases first : (getCurrentEpoch s.beacon).toNat ≤ epoch.toNat + 2 <;>
-    by_cases second : epoch.toNat ≤
+  by_cases second : epoch.toNat ≤
       (getCurrentEpoch s.beacon).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <;>
     simp [InAssertWindow, first, second]
 
@@ -114,7 +127,8 @@ theorem getActiveValidatorIndices_beforeFork {s : RingState preset} {epoch : Epo
 Its result is the sorted core and orbit of the set that `getAttestingSet` returns. -/
 theorem getActiveValidatorIndices_ok_iff {s : RingState preset} {epoch : Epoch}
     (fork : ¬ epoch < s.beacon.forkVersions.epoch) (low : epoch.toNat + 2 < 2 ^ 64)
-    (high : (getCurrentEpoch s.beacon).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 < 2 ^ 64)
+    (high : (getCurrentEpoch s.beacon).toNat ≤ epoch.toNat + 2 →
+      (getCurrentEpoch s.beacon).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 < 2 ^ 64)
     {indices : List ValidatorIndex} :
     getActiveValidatorIndices s epoch = .ok indices ↔
       InAssertWindow preset (getCurrentEpoch s.beacon) epoch ∧
@@ -129,7 +143,8 @@ theorem getActiveValidatorIndices_ok_iff {s : RingState preset} {epoch : Epoch}
 /-- W0: from the fork, with no overflow, the read fails the assert exactly outside the window. -/
 theorem getActiveValidatorIndices_outside_iff {s : RingState preset} {epoch : Epoch}
     (fork : ¬ epoch < s.beacon.forkVersions.epoch) (low : epoch.toNat + 2 < 2 ^ 64)
-    (high : (getCurrentEpoch s.beacon).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 < 2 ^ 64) :
+    (high : (getCurrentEpoch s.beacon).toNat ≤ epoch.toNat + 2 →
+      (getCurrentEpoch s.beacon).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 < 2 ^ 64) :
     getActiveValidatorIndices s epoch =
         .error (.epochOutsideRing epoch (getCurrentEpoch s.beacon)) ↔
       ¬ InAssertWindow preset (getCurrentEpoch s.beacon) epoch := by
@@ -143,6 +158,25 @@ theorem getActiveValidatorIndices_outside_iff {s : RingState preset} {epoch : Ep
       simp [bind, Except.bind]
     | ok set => simp [bind, Except.bind, pure, Except.pure]
   · simp [window]
+
+/-- W0, stale: from the fork, an in-window read of a slot holding another epoch fails as stale.
+
+This is fix (a): the read fails with `staleAttestingSet`, with no overflow. -/
+theorem getActiveValidatorIndices_stale {s : RingState preset} {epoch : Epoch}
+    (fork : ¬ epoch < s.beacon.forkVersions.epoch) (low : epoch.toNat + 2 < 2 ^ 64)
+    (high : (getCurrentEpoch s.beacon).toNat ≤ epoch.toNat + 2 →
+      (getCurrentEpoch s.beacon).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 < 2 ^ 64)
+    (window : InAssertWindow preset (getCurrentEpoch s.beacon) epoch)
+    (stale : (s.setAt epoch).epoch ≠ epoch) :
+    getActiveValidatorIndices s epoch =
+      .error (.staleAttestingSet epoch (s.setAt epoch).epoch) := by
+  have read :
+      getAttestingSet s epoch = .error (.staleAttestingSet epoch (s.setAt epoch).epoch) := by
+    unfold getAttestingSet
+    simp [fork, stale]
+    rfl
+  rw [getActiveValidatorIndices_eq fork low high]
+  simp [window, read, bind, Except.bind]
 
 /-! ## W1: four epochs, four slots -/
 
@@ -188,12 +222,13 @@ theorem epochOutsideRing_below {s : RingState preset} {epoch : Epoch}
 The model raises an arithmetic error there, which Python's unbounded integers do not. -/
 theorem epochOutsideRing_above {s : RingState preset} {epoch : Epoch}
     (fork : ¬ epoch < s.beacon.forkVersions.epoch) (low : epoch.toNat + 2 < 2 ^ 64)
-    (high : (getCurrentEpoch s.beacon).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 < 2 ^ 64)
     (above : (getCurrentEpoch s.beacon).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
       epoch.toNat) :
     getActiveValidatorIndices s epoch =
       .error (.epochOutsideRing epoch (getCurrentEpoch s.beacon)) := by
-  exact (getActiveValidatorIndices_outside_iff fork low high).mpr
+  -- `above` puts `current + MIN_SEED_LOOKAHEAD + 1` below an epoch, so it fits in 64 bits.
+  have high := epoch.toNat_lt
+  exact (getActiveValidatorIndices_outside_iff fork low (fun _ => by omega)).mpr
     (fun window => by unfold InAssertWindow at window; omega)
 
 /-! ## The aliasing control: the fifth epoch of the assert -/
@@ -288,13 +323,38 @@ theorem fixed_rejects_alias {s : RingState preset} {low high : Epoch}
     simp only [RingState.setAt, ringPosition_add_four (by omega : high.toNat = low.toNat + 4)]
   rw [getAttestingSet_of_not_inWindow hold forkHigh outside, slot, (hold low fork).mpr inside]
 
+/-- Control, with fix (a): under R3's `RingHolds`, the active indices at `current + 2` are stale.
+
+That read passes the assert.
+
+Its slot holds the set of `current - 2`. -/
+theorem getActiveValidatorIndices_rejects_alias {s : RingState preset} {low high : Epoch}
+    (hold : RingHolds s (getCurrentEpoch s.beacon).toNat)
+    (fork : s.beacon.forkVersions.epoch ≤ low) (lookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
+    (lowAt : low.toNat + 2 = (getCurrentEpoch s.beacon).toNat)
+    (highAt : high.toNat = (getCurrentEpoch s.beacon).toNat + 2)
+    (fits : (getCurrentEpoch s.beacon).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 < 2 ^ 64)
+    (room : (getCurrentEpoch s.beacon).toNat + 4 < 2 ^ 64) :
+    getActiveValidatorIndices s high = .error (.staleAttestingSet high low) := by
+  have window := (inAssertWindow_ends (preset := preset) lookahead lowAt highAt).2
+  have forkHigh : ¬ high < s.beacon.forkVersions.epoch := by
+    intro early
+    have := UInt64.lt_iff_toNat_lt.mp early
+    have := UInt64.le_iff_toNat_le.mp fork
+    omega
+  rw [getActiveValidatorIndices_eq forkHigh (by omega) (fun _ => fits),
+    fixed_rejects_alias hold fork lowAt highAt]
+  simp [window, bind, Except.bind]
+
 /-! ## FC1: fast confirmation reads inside the window -/
 
 /-- FC1: from the current epoch `c`, each epoch from `c - 2` to `c` passes the assert.
 
-A pulled-up head state has the store's epoch (`Store.ForwardReachable.pulledUpHeadState_epoch`).
+It proves the range arithmetic, not a pulled-up call.
 
-So fast confirmation's reads of the current epoch and the two before it are inside the window.
+The epoch bridge is `Store.ForwardReachable.pulledUpHeadState_epoch` (CheckpointBlocks:1443–1450).
+
+A pulled-up head state has the store's epoch, so reads from `c - 2` to `c` are inside the window.
 -/
 theorem fastConfirmation_inAssertWindow {current epoch : Epoch}
     (low : current.toNat ≤ epoch.toNat + 2) (high : epoch.toNat ≤ current.toNat) :
