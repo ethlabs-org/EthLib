@@ -138,61 +138,6 @@ private theorem Sized.of_increaseBalance {s t : BeaconState preset fork} {index 
   obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp computed
   exact sized.of_sizes rfl (by simp [BeaconState.putBalance])
 
-/-- A write of one validator at an index keeps the facts. -/
-private theorem Sized.of_setValidator {s t : BeaconState preset fork} {index : ValidatorIndex}
-    {validator : Validator} (computed : s.setValidator index validator = .ok t)
-    (sized : Sized s) : Sized t := by
-  obtain ⟨_, rfl⟩ := setValidator_ok computed
-  exact sized.of_sizes (sameSizes_putValidator _ _ _).1 rfl
-
-/-- From PQ, a seat booking writes the churn of consolidations, a record and an activation epoch.
-
-So it keeps the facts. -/
-private theorem Sized.of_moveToAttestingSet {pq : .pq ≤ fork} {s t : BeaconState preset fork}
-    {index : ValidatorIndex} {balance : Gwei} {epoch : Epoch}
-    (ok : moveToAttestingSet config s pq index balance = .ok (t, epoch)) (sized : Sized s) :
-    Sized t := by
-  unfold moveToAttestingSet at ok
-  obtain ⟨⟨churned, booked⟩, churnOk, rest⟩ := bind_ok_iff.mp ok
-  obtain ⟨run, same⟩ := computeConsolidationEpochAndUpdateChurn_steps churnOk
-  simp only [ConsolidationChurnRun.result, Prod.mk.injEq] at same
-  obtain ⟨rfl, rfl⟩ := same
-  obtain ⟨v, found, rest⟩ := bind_ok_iff.mp rest
-  split at rest
-  · obtain ⟨u, set, done⟩ := bind_ok_iff.mp rest
-    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at done
-    obtain ⟨rfl, rfl⟩ := done
-    exact Sized.of_setValidator set sized.of_eq
-  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at rest
-    obtain ⟨rfl, rfl⟩ := rest
-    exact sized.of_eq
-
-/-- From PQ, a replacement books a seat and dates a record, so it keeps the facts. -/
-private theorem Sized.of_replaceAttestingValidator {pq : .pq ≤ fork}
-    {s t : BeaconState preset fork} {replaced index : ValidatorIndex} {balance : Gwei}
-    (ok : replaceAttestingValidator config s pq replaced index balance = .ok t)
-    (sized : Sized s) : Sized t := by
-  unfold replaceAttestingValidator at ok
-  obtain ⟨⟨moved, _⟩, movedOk, rest⟩ := bind_ok_iff.mp ok
-  have first := sized.of_moveToAttestingSet movedOk
-  dsimp only at rest
-  split at rest
-  · split at rest
-    · simp only [pure, Except.pure, Except.ok.injEq] at rest
-      subst rest
-      exact first.of_eq
-    · cases rest
-  · cases rest
-
-/-- From PQ, the replacement of the smallest attesting validator keeps the facts. -/
-private theorem Sized.of_replaceSmallest {pq : .pq ≤ fork} {s t : BeaconState preset fork}
-    {index : ValidatorIndex} {balance : Gwei} {won : Bool}
-    (ok : replaceSmallestAttestingValidator config s pq index balance = .ok (t, won))
-    (sized : Sized s) : Sized t := by
-  rcases replaceSmallestAttestingValidator_cases ok with ⟨-, rfl⟩ | ⟨-, _, replaced⟩
-  · exact sized
-  · exact sized.of_replaceAttestingValidator replaced
-
 /-- A new validator adds one entry to each list, and keeps the queue of consolidations. -/
 private theorem Sized.of_addValidatorToRegistry {s t : BeaconState preset fork}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
@@ -209,68 +154,26 @@ private theorem Sized.of_addValidatorToRegistry {s t : BeaconState preset fork}
   have held := sized.inside electra c member
   exact ⟨Nat.lt_of_lt_of_le held.1 grows, Nat.lt_of_lt_of_le held.2 grows⟩
 
-/-- From PQ, a pending deposit tops up, admits a new validator, or refunds it.
+/-- A pending deposit tops up a balance, adds a validator, or registers a key.
 
 Each of these keeps the facts other than the caps. -/
-private theorem Sized.of_applyPendingDepositPq {pq : .pq ≤ fork} {d : PendingDeposit}
-    {s t : BeaconState preset fork}
-    (run : applyPendingDepositPq config checks s pq d = .ok t) (sized : Sized s) : Sized t := by
-  unfold Consensus.applyPendingDepositPq at run
-  dsimp only at run
-  split at run
-  · -- A top-up credits the balance, and a refill candidate then bids for a seat.
-    simp only [bind_ok_iff, liftAccessor_ok] at run
-    obtain ⟨_, _, top⟩ := run
-    unfold applyTopUp at top
-    obtain ⟨u, raised, rest⟩ := bind_ok_iff.mp top
-    have one := sized.of_increaseBalance raised
-    simp only [pure, Except.pure] at rest
-    split at rest
-    · obtain ⟨_, -, ⟨_, _⟩, replacedOk, rest⟩ := bind_ok_iff.mp rest |>.imp fun _ h =>
-        h.imp_right bind_ok_iff.mp
-      cases rest
-      exact one.of_replaceSmallest replacedOk
-    · cases rest
-      exact one
-  · obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
-    cases creates
-    · cases rest
-      exact sized
-    simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-    obtain ⟨index, _, added, add, v, _, branch⟩ := rest
-    have one := sized.of_addValidatorToRegistry add
-    split at branch
-    · -- The registration of the key writes only the list of registrations.
-      simp only [pure, Except.pure, Except.ok.injEq] at branch
-      subst branch
-      exact one.of_eq
-    · -- Every other new validator exits at once.
-      simp only [bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff] at branch
-      obtain ⟨_, -, set⟩ := branch
-      exact one.of_setValidator set
+private theorem Sized.of_applyPendingDeposit {d : PendingDeposit} {s t : BeaconState preset fork}
+    (run : applyPendingDeposit config checks s d = .ok t) (sized : Sized s) : Sized t :=
+  applyPendingDeposit_of (fun s t => Sized s → Sized t) (fun _ => id)
+    (fun one two held => two (one held)) (fun raised held => held.of_increaseBalance raised)
+    (fun added held => held.of_addValidatorToRegistry added)
+    -- The registration of the key writes only the list of registrations.
+    (fun _ _ _ _ held => held.of_eq) run sized
 
-/-- The pending deposits keep the facts other than the caps, with the applicator of each fork.
--/
+/-- The pending deposits keep the facts other than the caps, at every fork. -/
 private theorem Sized.of_processPendingDepositsAtFork {electra : .pectra ≤ fork}
     {s t : BeaconState preset fork}
     (computed : processPendingDepositsAtFork config checks s electra = .ok t) (sized : Sized s) :
     Sized t := by
   unfold processPendingDepositsAtFork at computed
-  split at computed
-  · rename_i pq
-    exact processPendingDeposits_of (applyOne := fun s => applyPendingDepositPq config checks s pq)
-      (fun s t => Sized s → Sized t) (fun _ => id) (fun one two held => two (one held))
-      (fun step held => held.of_applyPendingDepositPq step) (fun _ _ _ held => held.of_eq)
-      computed sized
-  · have frame := frame_processPendingDeposits computed
-    have flags := processPendingDeposits_matches computed sized.participationMatches
-      sized.inactivityScoresMatch
-    refine ⟨balancesMatch_processPendingDeposits computed sized.balancesMatch, flags.1, flags.2,
-      fun electra consolidation member => ?_⟩
-    rw [processPendingDeposits_pendingConsolidations computed] at member
-    have held := sized.inside electra consolidation member
-    exact ⟨Nat.lt_of_lt_of_le held.1 frame.registryGrows,
-      Nat.lt_of_lt_of_le held.2 frame.registryGrows⟩
+  exact processPendingDeposits_of (fun s t => Sized s → Sized t) (fun _ => id)
+    (fun one two held => two (one held)) (fun step held => held.of_applyPendingDeposit step)
+    (fun _ _ _ held => held.of_eq) computed sized
 
 /-- One stage of the epoch keeps the facts other than the caps. -/
 private theorem Sized.of_action {stage : EpochStage} {s t : BeaconState preset fork}
@@ -321,6 +224,16 @@ private theorem Sized.of_action {stage : EpochStage} {s t : BeaconState preset f
     split at edge
     · rw [processEth1DataReset_frame edge]
       exact shaped.of_eq
+    · subst edge
+      exact shaped
+  -- From PQ the seat pass keeps the sizes, the balances, the flags, the scores and the queue.
+  case seats =>
+    split at edge
+    · obtain ⟨_, _, prunedOk, seatedOk, exitedOk⟩ := edge
+      have sizes := sameSizes_seatPass prunedOk seatedOk exitedOk
+      obtain ⟨-, -, consolidations⟩ := seatPass_kept prunedOk seatedOk exitedOk
+      obtain ⟨-, previous, current, scores, -⟩ := seatPass_fields prunedOk seatedOk exitedOk
+      exact shaped.of_sizes sizes.1 sizes.2 previous current scores consolidations
     · subst edge
       exact shaped
   -- A deposit appends one entry to each list.
