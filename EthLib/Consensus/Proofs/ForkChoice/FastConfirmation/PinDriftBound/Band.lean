@@ -6,6 +6,7 @@ import EthLib.Consensus.Proofs.Transition.InactivityLeakBound
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDriftBound
 import EthLib.Consensus.Proofs.Transition.SlashedFlags
 import EthLib.Consensus.Proofs.Transition.LookaheadActive
+import EthLib.Consensus.Proofs.Transition.RegisteredEligible
 import EthLib.Consensus.Proofs.DirectSafety.Apriori.BlockFold
 public import EthLib.Consensus.Proofs.DirectSafety.Apriori.Ownership
 import Mathlib.Algebra.Order.Floor.Div
@@ -87,6 +88,16 @@ theorem fresh_unslashed {g m n : ForkedBeaconState preset}
       exact taken j v read key
     | earlier inner _ => cases inner
 
+/-- A state reached from genesis has its slashed keys activated and its registrations eligible.
+
+That is the start premise of `Run.newly_slashed_withdrawableEpoch`. -/
+theorem slashedStart {g x : ForkedBeaconState preset} (run : Run config checks g x)
+    (genesis : Genesis config checks g) (caps : CapOrder preset)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
+    SlashedActivated x.state ∧ ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
+      RegisteredValidatorsEligible x.state heze :=
+  ⟨run.slashedActivated genesis caps delay, run.registeredEligible genesis⟩
+
 /-- A key that R slashed and C did not has waited the slashings vector. -/
 theorem slashed_waits {g : ForkedBeaconState preset}
     {split pulled counted : BeaconState preset fork}
@@ -109,8 +120,9 @@ theorem slashed_waits {g : ForkedBeaconState preset}
   by_cases inside : i < split.validators.data.size
   · have oldFound := Array.getElem?_eq_getElem inside
     cases oldSlashed : split.validators.data[i].slashed
-    · exact (toPulled.newly_slashed_withdrawableEpoch caps
-        withdrawDelay i _ validator oldFound found oldSlashed slashed).2
+    · exact (toPulled.newly_slashed_withdrawableEpoch caps withdrawDelay
+        (slashedStart toSplit genesis caps withdrawDelay) i _ validator oldFound found oldSlashed
+        slashed).2
     -- A run keeps every slashing.
     --
     -- So the counting state would hold a key slashed at the split slashed.
@@ -125,8 +137,9 @@ theorem slashed_waits {g : ForkedBeaconState preset}
       ⟨_, Array.getElem?_eq_getElem arrived⟩
     have unslashedAtN := PinDrift.Internal.fresh_unslashed (toSplit.append pre) step genesis
       (Nat.le_of_not_lt notYet) arrivedFound
-    have delayed := (post.newly_slashed_withdrawableEpoch caps
-      withdrawDelay i w validator arrivedFound found unslashedAtN slashed).2
+    have delayed := (post.newly_slashed_withdrawableEpoch caps withdrawDelay
+      (slashedStart ((toSplit.append pre).snoc step) genesis caps withdrawDelay) i w validator
+      arrivedFound found unslashedAtN slashed).2
     have forward : (getCurrentEpoch split).toNat ≤ (getCurrentEpoch n.state).toNat :=
       UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps (pre.snoc step).chainSteps)
     omega
@@ -207,8 +220,8 @@ theorem segment_passDebit_le_guarded {m n : ForkedBeaconState preset}
     Nat.zero_add, Nat.add_zero]
   -- The pass reads the registry, the slot and the scores of `u`, after one update of the scores.
   obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
-  have one := justified.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
-  have two := scored.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
+  have one := justified.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
+  have two := scored.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
   have validators : pass.validators = u.state.validators := two.1.trans one.1
   have slot : pass.slot = u.state.slot := two.2.2.2.2.trans one.2.2.2.2
   have passEpoch : getCurrentEpoch pass = getCurrentEpoch u.state := by
@@ -238,9 +251,12 @@ theorem segment_passDebit_le_guarded {m n : ForkedBeaconState preset}
       have : old.toNat = score := by simp [scoreDef, altairU, olds]
       omega)
   simp only [Finset.sum_singleton] at bound
+  have notPq : ¬ .pq ≤ u.fork := Nat.not_le_of_lt (Nat.lt_trans uEarly (by decide))
+  -- Before PQ the base reward reads the total active balance.
   have totalU : getTotalActiveBalance u.state = .ok total := by
+    rw [getBaseRewardTotal_of_lt_pq (Nat.lt_trans uEarly (by decide))] at passTotal
     simpa only [getTotalActiveBalance, getActiveValidatorIndicesChecked, getTotalBalance,
-      validators, passEpoch] using passTotal
+      validators, passEpoch, notPq, ↓reduceIte] using passTotal
   refine bound.trans (le_trans ?_ (rate inner boundary rfl
     (UInt64.lt_iff_toNat_lt.mp crossing) ⟨total, perIncrement, totalU, perOk⟩))
   -- The pass's reads are those of `u`.

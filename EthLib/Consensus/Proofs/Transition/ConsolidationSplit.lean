@@ -7,6 +7,7 @@ import all EthLib.Consensus.Proofs.Transition.ConsolidationMono
 import EthLib.Consensus.Proofs.Transition.Upgrade
 import EthLib.Consensus.Proofs.Transition.UpgradePq
 import EthLib.Consensus.Proofs.Transition.ForkBoundary
+import EthLib.Consensus.Proofs.Transition.ChainRoots
 import Batteries.Data.UInt
 
 /-!
@@ -170,9 +171,12 @@ private theorem advanceSlot_epoch_le {fork : Base.Fork} {s a : BeaconState prese
 /-- The slot that crosses into PQ, from any fork: the run bound starts at its first PQ state.
 
 Its queue end is at most the later of the queue end before and the first epoch, plus the charge
-of the epoch that the slot may run. Upgrades that share a slot are all covered. -/
+of the epoch that the slot may run. Upgrades that share a slot are all covered.
+
+A PQ state before the slot must keep its attester records. -/
 theorem runCharged_advanceSlotAcross_into {epochCharge : Nat}
     (law : EpochCharged preset config checks epochCharge) {x y : ForkedBeaconState preset}
+    (holds : ∀ pq : .pq ≤ x.fork, RecordsKept x.state pq)
     (ok : advanceSlotAcross config checks x = .ok y) (pq : .pq ≤ y.fork) :
     RunCharged epochCharge 0 x y := by
   obtain ⟨fork, s⟩ := x
@@ -187,7 +191,7 @@ theorem runCharged_advanceSlotAcross_into {epochCharge : Nat}
           ((getCurrentEpoch advanced).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) +
         epochCharge * ((getCurrentEpoch advanced).toNat - (getCurrentEpoch s).toNat) := by
     by_cases electra : .pectra ≤ fork
-    · obtain ⟨_, low, high⟩ := advanceSlot_charged law electra advancedOk
+    · obtain ⟨_, low, high⟩ := advanceSlot_charged law electra holds advancedOk
       have before : queueEnd ⟨fork, s⟩ = (s.earliestConsolidationEpoch electra).toNat := by
         unfold queueEnd; rw [dite_eq_left electra]
       have after :
@@ -223,9 +227,13 @@ theorem Run.split_firstPq {epochCharge : Nat}
   -- A block keeps the fork, so the step into PQ is a slot.
   have crossing : RunCharged epochCharge 0 x p := by
     cases step with
-    | slot ok => exact runCharged_advanceSlotAcross_into law ok pqp
+    | slot ok =>
+      exact runCharged_advanceSlotAcross_into law (fun pq => absurd pq (Nat.not_le_of_lt before))
+        ok pqp
     | block _ _ _ _ => exact absurd pqp (Nat.not_le_of_lt before)
-  simpa using crossing.trans (Run.runCharged law pqp suffix)
+  -- The first PQ state is reached from genesis, so it keeps the invariant.
+  have holds := Run.invariant genesis.invariant (pre.snoc step)
+  simpa using crossing.trans (Run.runCharged law pqp holds suffix)
 
 /-- With a ceiling strictly below FAR, read from the last state before PQ, the last state of the
 PQ run has a queue end below FAR, and the first PQ state has Q. -/
