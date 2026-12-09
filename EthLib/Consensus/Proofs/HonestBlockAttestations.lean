@@ -627,11 +627,14 @@ def emitGroup (state : BeaconState preset .pq) :
       bits := bits ++ committee.map (fun v => members.any (fun m => m.attesterIndex == v))
     let ordered := members.mergeSort fun a b => a.attesterIndex ≤ b.attesterIndex
     let bytes := ordered.foldl (fun acc s => acc ++ s.signature.toArray) #[]
-    if h : bytes.size ≤ preset.MAX_VALIDATORS_PER_COMMITTEE.toNat *
-        preset.MAX_COMMITTEES_PER_SLOT.toNat * XMSS_SIGNATURE_SIZE.toNat then
-      return ⟨⟨bits, nofun⟩, data, (⟨bytes, h⟩ : XMSSSignatures preset),
-        fun _ => ⟨Vector.ofFn fun i => committees.contains i.val.toUInt64⟩⟩
-    else throw (.tooManyBits members.length (maxAttesters preset .pq))
+    -- The bits fit the limit of an attestation, and the signatures fit theirs.
+    if fits : bits.size ≤ maxAttesters preset .pq then
+      if h : bytes.size ≤ preset.MAX_VALIDATORS_PER_COMMITTEE.toNat *
+          preset.MAX_COMMITTEES_PER_SLOT.toNat * XMSS_SIGNATURE_SIZE.toNat then
+        return ⟨⟨bits, fits⟩, data, (⟨bytes, h⟩ : XMSSSignatures preset),
+          fun _ => ⟨Vector.ofFn fun i => committees.contains i.val.toUInt64⟩⟩
+      else throw (.tooManyBits members.length (maxAttesters preset .pq))
+    else throw (.tooManyBits bits.size (maxAttesters preset .pq))
 
 /-! ## The emission of a group -/
 
@@ -723,13 +726,16 @@ theorem emitGroup_ok {state : BeaconState preset .pq} {key : Root} {data : Attes
   simp only [emitGroup] at emitted
   obtain ⟨bits, looped, emitted⟩ := bind_ok_iff.mp emitted
   obtain ⟨committees, reads, rfl⟩ := committees_loop looped
+  -- The bits fit, then the signatures fit; otherwise the emission fails.
   split at emitted
-  · simp only [pure, Except.pure, Except.ok.injEq] at emitted
-    subst emitted
-    refine ⟨committees, reads, rfl, by simp, rfl, ?_⟩
-    change List.foldl (fun acc (s : SingleAttestationPq) => acc ++ s.signature.toArray) #[]
-      (members.mergeSort fun a b => decide (a.attesterIndex ≤ b.attesterIndex)) = _
-    rw [foldl_signatures, Array.empty_append]
+  · split at emitted
+    · simp only [pure, Except.pure, Except.ok.injEq] at emitted
+      subst emitted
+      refine ⟨committees, reads, rfl, by simp, rfl, ?_⟩
+      change List.foldl (fun acc (s : SingleAttestationPq) => acc ++ s.signature.toArray) #[]
+        (members.mergeSort fun a b => decide (a.attesterIndex ≤ b.attesterIndex)) = _
+      rw [foldl_signatures, Array.empty_append]
+    · cases emitted
   · cases emitted
 
 /-! ## Distinct seats -/
@@ -1113,17 +1119,46 @@ theorem computeBlockAttestations_groups {config : Config} {checks : SignatureChe
     computed within unique room (by simp [demandPairs]) (by simp [demandPairs]) sameData
   exact ⟨groups, collected⟩
 
+/-- A group of a successful collector loop holds eligible singles of the input with its data. -/
+theorem collected_group_members {config : Config} {checks : SignatureChecks}
+    {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
+    {st : Array CollectorGroup × Nat}
+    (looped : forIn singles ((#[] : Array CollectorGroup), 0) (collectBody config checks state) =
+      .ok st)
+    (sameData : SameDataAtRoot config checks state singles)
+    {key : Root} {data : AttestationData} {members : List SingleAttestationPq}
+    (gIn : (key, data, members) ∈ st.1.toList) :
+    ∀ m ∈ members, m ∈ singles ∧ m.data = data ∧
+      collectCheck config checks state m = .ok (some key) := by
+  obtain ⟨⟨read, readPrefix, inv⟩, -⟩ := collect_loop (pre := []) (suf := singles) looped
+    (by simp [demandPairs]) (by simp [demandPairs])
+  obtain ⟨-, ⟨w, wIn, wData⟩, eligible⟩ := inv.group _ gIn
+  intro m mIn
+  exact ⟨readPrefix.subset (eligible m mIn).1,
+    (sameData m (readPrefix.subset (eligible m mIn).1) w (readPrefix.subset (eligible w wIn).1)
+      key (eligible m mIn).2 (eligible w wIn).2).trans wData, (eligible m mIn).2⟩
+
 /-- The collector succeeds when every read of its checks succeeds.
 
 Eligible singles with one data root must have one data.
 
-The signature cap must fit the signatures of an attestation. -/
+The signature cap must fit the signatures of an attestation.
+
+The committees of each group that the collector loop forms must fit the bits of an attestation.
+
+The emission checks that (`HonestProposer.lean:353–368`). -/
 theorem computeBlockAttestations_ok {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
     (reads : ∀ s ∈ singles, ∃ result, collectCheck config checks state s = .ok result)
     (sameData : SameDataAtRoot config checks state singles)
     (budget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
-      preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat) :
+      preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
+    (committeesFit : ∀ st, forIn singles ((#[] : Array CollectorGroup), 0)
+        (collectBody config checks state) = .ok st →
+      ∀ key data members, (key, data, members) ∈ st.1.toList →
+      ∀ committees, List.Forall₂ (fun i c => getBeaconCommittee state data.slot i = .ok c)
+        (sortedSet (members.map (·.committeeIndex))) committees →
+      (committees.map Array.size).sum ≤ maxAttesters preset .pq) :
     ∃ out, computeBlockAttestations config checks state singles = .ok out := by
   obtain ⟨st, looped⟩ := forIn_exists_ok ((#[] : Array CollectorGroup), 0)
     fun s mem acc => collectBody_exists_ok (reads s mem) acc
@@ -1145,6 +1180,12 @@ theorem computeBlockAttestations_ok {config : Config} {checks : SignatureChecks}
         rw [memberData m mIn] at committeeOk
         exact ⟨committee, committeeOk⟩
     rw [loopOk]
+    -- The bits are the seats of the group's committees, which fit.
+    obtain ⟨committees, committeesRead, bitsEq⟩ := committees_loop loopOk
+    have bitsFit : bits.size ≤ maxAttesters preset .pq := by
+      have sum := committeesFit st looped key data members gIn' committees committeesRead
+      rw [bitsEq]
+      simpa [groupSeats, List.length_flatMap] using sum
     -- The members number at most the pairs held, so at most the signature cap.
     have few : members.length ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat := by
       refine Nat.le_trans (length_le_admittedPairs gIn') ?_
@@ -1156,7 +1197,7 @@ theorem computeBlockAttestations_ok {config : Config} {checks : SignatureChecks}
           XMSS_SIGNATURE_SIZE.toNat := by
       rw [size_foldl_signatures, List.length_mergeSort, Array.size_empty, Nat.zero_add]
       exact Nat.mul_le_mul_right _ (few.trans budget)
-    simp only [bind, Except.bind, fits, ↓reduceDIte]
+    simp only [bind, Except.bind, bitsFit, fits, ↓reduceDIte]
     exact ⟨_, rfl⟩
   exact ⟨out, by rw [computeBlockAttestations_eq, looped]; exact emitted⟩
 
@@ -1466,9 +1507,9 @@ theorem CollectedGroup.reads {config : Config} {checks : SignatureChecks}
     (group : CollectedGroup config checks state singles data members a)
     (_within : state.RegistryWithinLimit)
     (positions : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat)
-    (budget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
+    (_budget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
       preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
-    (few : members.length ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
+    (_few : members.length ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
     (slotEpoch : data.target.epoch = computeEpochAtSlot preset data.slot)
     (payload : data.index < 2) :
     checkAttestationCommittees state a = .ok () ∧
@@ -1571,9 +1612,10 @@ theorem CollectedGroup.reads {config : Config} {checks : SignatureChecks}
     simp only [attestersOk, bind, Except.bind, pure, Except.pure, attestersEq]
   refine ⟨committeesOk, indicesOk, ?_⟩
   -- The indexed attestation keeps the signers, the data and the signatures.
-  have fitsPq : Fork.pq < .glamsterdam →
-      (sorted.map (·.attesterIndex)).length ≤ maxAttesters preset .pq :=
-    fun h => absurd h (by decide)
+  --
+  -- The signers are at most the bits, which the type bounds.
+  have fitsPq : (sorted.map (·.attesterIndex)).length ≤ maxAttesters preset .pq :=
+    Nat.le_trans (length_getAttestingIndices_le indicesOk) a.aggregationBits.bound
   refine ⟨_, by
     simp only [getIndexedAttestation, indicesOk, bind, Except.bind, indexedAttestationOf]
     rw [dite_eq_left fitsPq]
@@ -1587,20 +1629,14 @@ theorem CollectedGroup.reads {config : Config} {checks : SignatureChecks}
   have increasing := sortedAttesters_increasing distinct
   unfold isValidIndexedAttestation
   simp only [List.toList_toArray]
+  -- The type of the indices bounds their count, so only the first two shapes are checked.
   have shape : ¬(sorted.map (·.attesterIndex) = [] ∨
-      sorted.map (·.attesterIndex) ≠ sortedSet (sorted.map (·.attesterIndex)) ∨
-      Fork.glamsterdam ≤ Fork.pq ∧
-        maxAttesters preset Fork.pq < (sorted.map (·.attesterIndex)).length) := by
-    rintro (empty | unsorted | ⟨-, over⟩)
+      sorted.map (·.attesterIndex) ≠ sortedSet (sorted.map (·.attesterIndex))) := by
+    rintro (empty | unsorted)
     · have lengths := congrArg List.length empty
       rw [List.length_map, sortedLength, List.length_nil, List.length_eq_zero_iff] at lengths
       exact nonempty lengths
     · exact unsorted (sortedSet_eq_self' increasing).symm
-    · rw [List.length_map, sortedLength] at over
-      have maxEq : maxAttesters preset Fork.pq =
-          preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat := by
-        simp [maxAttesters, show Fork.pectra ≤ Fork.pq by decide]
-      omega
   have size : (a.signature.xmss (Nat.le_refl _)).data.size =
       (sorted.map (·.attesterIndex)).length * XMSS_SIGNATURE_SIZE.toNat := by
     rw [signatures, List.size_toArray, length_flatMap_signatures, List.length_map]

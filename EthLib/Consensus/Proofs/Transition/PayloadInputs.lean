@@ -163,6 +163,14 @@ theorem EpochStage.Edge.payloadInputs {config : Config} {checks : SignatureCheck
   case rewards => exact payloadInputsLaws.processRewardsAndPenalties edge
   case registry => exact payloadInputsLaws.processRegistryUpdates edge
   case slashings => exact payloadInputsLaws.processSlashings edge
+  case seats =>
+    -- From PQ the prune, the seat updates and the exits of unseated entrants.
+    split at edge
+    · obtain ⟨_, _, pruned, seated, exited⟩ := edge
+      exact (payloadInputsLaws.pruneAttesterRecords pruned).trans
+        ((payloadInputsLaws.processSeatUpdates seated).trans
+          (payloadInputsLaws.exitUnseatedEntrants exited))
+    · exact edge ▸ PayloadInputs.refl _
   case effectiveBalances => exact payloadInputsLaws.processEffectiveBalanceUpdates edge
   case slashingsReset => exact payloadInputsLaws.processSlashingsReset edge
   case payments =>
