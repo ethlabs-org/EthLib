@@ -218,6 +218,8 @@ Retired or changed by the port of the base reward total and the handover (r614, 
   `eligibleKept_updateRegistryEntryElectra` (PQ, no premise) retires; `eligibleKept_updateRegistryEntryElectra_of_finalized` covers every fork.
   `eligibleKept_seatPass` retires with the seat pass. `processEpoch_of_stages_finalized` offers the finalized premise to `.registry` in place of `.seats`.
   `eligibleKept_upgradeToPq` keeps its `finalized` premise unused, since the ring's upgrade activates no one.
+- `Transition.NearExitHandover` follows the same registry pass: `nearExitKept_updateRegistryEntryElectra` and `nearExitKept_processRegistryUpdates` take `finalized : s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH`.
+  The control's state has its consolidation queue end at 0, below FAR, and the write keeps it, so the relation demands Q there, which `entry_breaks_q` refutes. The epoch, slot and transition forms already take the old checkpoints and keep their statements.
 
 ## The upgrade band through the consolidation merge needs three conditions
 
