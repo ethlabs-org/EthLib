@@ -2186,6 +2186,19 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   Deposits made during a run add 1,713 ETH per 1M ETH, with the shares they bring when they land.
 - **Callers:** none yet; the run wiring of group 1 replaces `reserveFree` with the potential.
 
+## The epoch funding replay reads the seat pass
+
+- **Declarations:** `epochReplayAction` and `funding_epoch_site` (`Proofs/DirectSafety/IntervalFunding`), `funding_before_of` and `funding_epoch_of` (`Proofs/DirectSafety/FundingEpoch`).
+- **New:** `funding_epoch_site_seats`, `EpochStage.Edge.seats_sameSizes` and `EpochStage.Edge.seats_balances`.
+- **Before:** the replay of the stages before the payments skipped `.seats`, and `funding_epoch_site` ended with the pending consolidations at the state before the payments.
+- **After:** `epochReplayAction` carries `.seats` through `EpochStage.action` and records no event.
+  `funding_epoch_site_seats` gives the seat edge between the consolidations and the state before the payments, at every fork.
+  `funding_epoch_site` keeps its statement under `early : fork < .pq`; its readers have `fork < .glamsterdam`.
+  `funding_before_of` and `funding_epoch_of` exclude `.seats` from `ordinary`, and `funding_before_of` takes a `seats` bound on the potential with the carry (class (a)).
+- **Reason:** spec [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md) runs the seat pass after the pending consolidations (r539).
+  It writes activations and exits only from the far future, and keeps every balance and the deposit carry, so the funding does not rise there (`funding_seats`).
+  The forms are on workbench#13 (7555202896, 7555487379; r543, r549).
+
 ## The upgrade-slot band skips a validator whose cap rises at PQ
 
 - **Declarations:** `Hysteresis.upgrade` (`Proofs/Transition/Upgrade`), `hysteresis_of_run_slot` and `updateHysteresisAt_of_run_slot` (`Proofs/Transition/EffectiveKept`).
