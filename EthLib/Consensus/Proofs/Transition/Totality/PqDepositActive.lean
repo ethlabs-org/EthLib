@@ -122,7 +122,7 @@ theorem applyPendingDepositPq_activeDominated {config : Config} {checks : Signat
     | some w =>
       simp only [isActiveAtFork, h, Option.map_some, Option.getD_some] at activeAfter
       exact ⟨w, rfl, activeAfter⟩
-  obtain ⟨v', foundAfter, eff⟩ := applyPendingDepositPq_effectiveBalance_at ok i w foundBefore
+  obtain ⟨v', foundAfter, eff⟩ := applyPendingDeposit_effectiveBalance_at ok i w foundBefore
   rw [found] at foundAfter
   cases foundAfter
   exact ⟨w, foundBefore, activeBefore, Nat.le_of_eq (congrArg UInt64.toNat eff)⟩

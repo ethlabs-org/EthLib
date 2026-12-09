@@ -7,7 +7,7 @@ import EthLib.Consensus.Proofs.Transition.PqDeposits
 import EthLib.Consensus.Proofs.Churn
 
 /-!
-# Fields preserved by a successful PQ pending deposit
+# Fields preserved by a successful pending deposit
 -/
 
 @[expose] public section
@@ -164,14 +164,14 @@ private theorem credit_add {d : PendingDeposit} (altair : .altair ≤ fork)
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := ok
     exact fun _ => rfl
 
-/-- From PQ, a successful pending deposit grows the registry by at most one validator.
+/-- From Altair, a successful pending deposit grows the registry by at most one validator.
 
 The effective balances stay capped.
 
 Neither balance sum grows by more than the deposit.
 -/
 theorem applyPendingDeposit_prefix_fields {config : Config} {checks : SignatureChecks}
-    {s t : BeaconState preset fork} (pq : .pq ≤ fork) {d : PendingDeposit}
+    {s t : BeaconState preset fork} (altair : .altair ≤ fork) {d : PendingDeposit}
     (ok : applyPendingDeposit config checks s d = .ok t)
     (matched : BalancesMatch s) (sized : ParticipationMatches s)
     (scored : InactivityScoresMatch s) (capped : EffectiveBalancesCapped s) :
@@ -195,7 +195,7 @@ theorem applyPendingDeposit_prefix_fields {config : Config} {checks : SignatureC
   -- A registration writes only the registrations, so it keeps the credit of the validator added.
   all_goals
     subst same
-    have credit := credit_add (d := d) (Nat.le_trans (by decide) pq) add matched sized scored capped
+    have credit := credit_add (d := d) altair add matched sized scored capped
     exact credit
 
 /-- A successful pending deposit keeps the history and the effective balances. -/

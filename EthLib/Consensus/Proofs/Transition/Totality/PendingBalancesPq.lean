@@ -135,16 +135,6 @@ structure PendingBalancesPqInputs (config : Config) (state : BeaconState preset 
   funded : balanceSum state + pendingDepositSum state < 2 ^ 63
   /-- The effective balances plus the amounts in the queue fit in 64 bits. -/
   summed : effectiveBalanceSum state + pendingDepositSum state < 2 ^ 64
-  /-- The current epoch plus the withdrawability delay fits in 64 bits. -/
-  delay : (getCurrentEpoch state).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat <
-    2 ^ 64
-  /-- The cursor leaves room for one booking of the larger cap per deposit read in an epoch. -/
-  reserve : ∀ pq : .pq ≤ fork, ∀ first,
-    computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first →
-    (max (state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first).toNat +
-      preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
-        ((capMaxAt preset .pq).toNat /
-          (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) < 2 ^ 64
 
 /-- The PQ inputs from the state fields alone.
 
@@ -152,18 +142,10 @@ For a concrete preset and configuration, `decide` proves the constants. -/
 theorem PendingBalancesPqInputs.ofState {config : Config} {state : BeaconState preset fork}
     (funded : balanceSum state + pendingDepositSum state < 2 ^ 63)
     (summed : effectiveBalanceSum state + pendingDepositSum state < 2 ^ 64)
-    (delay : (getCurrentEpoch state).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat <
-      2 ^ 64)
-    (reserve : ∀ pq : .pq ≤ fork, ∀ first,
-      computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first →
-      (max (state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first).toNat +
-        preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
-          ((capMaxAt preset .pq).toNat /
-            (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) < 2 ^ 64)
     (constants : PendingBalancesPqConstants preset config :=
       by exact ⟨by decide, by decide, by decide, ⟨by decide, by decide, by decide⟩⟩) :
     PendingBalancesPqInputs config state :=
-  ⟨constants, funded, summed, delay, reserve⟩
+  ⟨constants, funded, summed⟩
 
 /-- At every fork, the pending deposits and then the pending consolidations succeed under bounds.
 
@@ -211,46 +193,23 @@ theorem processPendingBalances_total (config : Config) (checks : SignatureChecks
   · have inputs := pqInputs pq
     have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
     have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
-    obtain ⟨first, start⟩ : ∃ first,
-        computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first := by
-      have room := inputs.constants.lookahead
-      have := inputs.delay
-      exact ⟨((getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat).toUInt64,
-        computeActivationExitEpoch_ok_iff.mpr ⟨by omega, by
-          change (_ % 2 ^ 64) = _
-          exact Nat.mod_eq_of_lt (by omega)⟩⟩
     obtain ⟨deposited, depositedOk, loaded', matched', sized', scored', capped', frame,
       consolidations⟩ :=
       processPendingDepositsPq_total config checks state pq
         (by simpa only [gloas, ↓reduceIte] using quotient electra) loaded matched sized scored
         capped inputs.funded inputs.summed (churned electra) fits finalized
-        (by have := inputs.constants.consolidation; intro zero; rw [zero] at this; contradiction)
-        inputs.delay start inputs.constants.order (inputs.reserve pq first start)
-        (by
-          -- A quotient of at least 2 halves a 64-bit stake below `2^63`.
-          have two := inputs.constants.consolidation
-          have increment := preset.EFFECTIVE_BALANCE_INCREMENT.toNat_lt
-          have half : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) /
-              config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat ≤
-              max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) / 2 :=
-            Nat.div_le_div_left two (by decide)
-          have below : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) <
-              2 ^ 64 := max_lt increment summed
-          omega)
     -- The deposits raise the balances by at most the amounts they take from the queue.
     have sums : balanceSum deposited + pendingDepositSum deposited ≤
         balanceSum state + pendingDepositSum state := by
       have pqOk := depositedOk
       unfold processPendingDepositsAtFork at pqOk
-      simp only [pq, ↓reduceDIte] at pqOk
-      have total := processPendingDeposits_total_le_of balanceSum_applyPendingDepositPq_le pqOk
+      have total := processPendingDeposits_total_le_of balanceSum_applyPendingDeposit_le pqOk
       unfold pendingDepositSum
       simpa only [electra, ↓reduceDIte] using total
     have carried : (deposited.depositBalanceToConsume electra).toNat ≤
         (state.depositBalanceToConsume electra).toNat + depositChurnCap config fork := by
       have pqOk := depositedOk
       unfold processPendingDepositsAtFork at pqOk
-      simp only [pq, ↓reduceDIte] at pqOk
       exact processPendingDeposits_depositBalanceToConsume_le_of pqOk
     have epoch : getCurrentEpoch deposited = getCurrentEpoch state := by
       simp only [getCurrentEpoch, frame.toFrame.slot]
