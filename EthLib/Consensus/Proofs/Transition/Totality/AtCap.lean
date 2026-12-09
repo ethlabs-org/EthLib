@@ -490,7 +490,7 @@ private theorem effective_atCap (before : fork < .pectra)
   have notElectra : ¬ Fork.pectra ≤ fork := Nat.not_le_of_lt before
   have notPq : ¬ Fork.pq ≤ fork := fun pq => notElectra (Nat.le_trans (by decide) pq)
   obtain ⟨effectiveBalance, updated, scalar⟩ :=
-    processEffectiveBalanceUpdates_effectiveBalance_eq (Nat.lt_trans before (by decide)) computed
+    processEffectiveBalanceUpdates_effectiveBalance_eq computed
       found held
   simp only [withdrawalMaxEffectiveBalance, notElectra, notPq, decide_false, Bool.false_and,
     Bool.false_eq_true, ↓reduceIte, updatedEffectiveBalance, bind_ok_iff, pure, Except.pure,
