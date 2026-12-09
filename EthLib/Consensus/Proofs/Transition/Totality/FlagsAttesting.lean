@@ -1,7 +1,6 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.Totality.FlagsActive
-public import EthLib.Consensus.Proofs.Transition.AttesterRecords
 public import EthLib.Consensus.Proofs.Transition.AttestingKept
 import EthLib.Consensus.Proofs.Transition.EligibilityAppended
 public import EthLib.Consensus.Proofs.Transition.Totality.Quiet

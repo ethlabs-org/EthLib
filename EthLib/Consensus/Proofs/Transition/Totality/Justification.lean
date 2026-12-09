@@ -199,8 +199,10 @@ private theorem weighJustificationAndFinalization_exists_ok {total previous curr
 
 The signers of each attestation must succeed.
 
-The unslashed signers are then validators of the registry. -/
-theorem getUnslashedAttestingIndices_exists_ok
+The unslashed signers are then validators of the registry.
+
+The fork is before PQ, where pending attestations live. -/
+theorem getUnslashedAttestingIndices_exists_ok (early : fork < .pq)
     {attestations : Array (PendingAttestation preset)}
     (resolved : ∀ attestation ∈ attestations,
       ∃ signers, getPendingAttestingIndices state attestation = .ok signers) :
@@ -213,7 +215,7 @@ theorem getUnslashedAttestingIndices_exists_ok
     intro index member
     obtain ⟨list, listMember, indexMember⟩ := List.mem_flatten.mp member
     obtain ⟨attestation, attestationMember, computed⟩ := mapM_ok_mem listsOk list listMember
-    exact getPendingAttestingIndices_lt computed index indexMember
+    exact getPendingAttestingIndices_lt early computed index indexMember
   obtain ⟨unslashed, unslashedOk⟩ := filterM_exists_ok (list := sortedSet lists.flatten)
     (test := fun index => do return !(← getValidator state index).slashed)
     fun index member => by
@@ -234,13 +236,14 @@ The signers of each attestation must succeed.
 The sum of the effective balances must be below 2^64.
 
 The balance is then at most one increment or that sum, whichever is larger. -/
-private theorem getAttestingBalance_exists_ok (summed : effectiveBalanceSum state < 2 ^ 64)
+private theorem getAttestingBalance_exists_ok (early : fork < .pq)
+    (summed : effectiveBalanceSum state < 2 ^ 64)
     {attestations : Array (PendingAttestation preset)}
     (resolved : ∀ attestation ∈ attestations,
       ∃ signers, getPendingAttestingIndices state attestation = .ok signers) :
     ∃ total, getAttestingBalance state attestations = .ok total ∧
       total.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) := by
-  obtain ⟨attesters, attestersOk, inside⟩ := getUnslashedAttestingIndices_exists_ok resolved
+  obtain ⟨attesters, attestersOk, inside⟩ := getUnslashedAttestingIndices_exists_ok early resolved
   obtain ⟨total, totalOk, bounded⟩ := getTotalBalance_exists_ok inside summed
   refine ⟨total, ?_, bounded⟩
   unfold getAttestingBalance
@@ -396,10 +399,10 @@ theorem processJustificationAndFinalization_total
     obtain ⟨current, currentOk, currentIn⟩ :=
       getMatchingTargetAttestations_exists_ok before (.inr rfl) currentRoot
     obtain ⟨previousBalance, previousBalanceOk, previousLe⟩ := getAttestingBalance_exists_ok
-      fitsSum fun attestation member =>
+      (Nat.lt_trans before (by decide)) fitsSum fun attestation member =>
         resolved before attestation (mem_recent_of_mem_source (previousIn _ member))
     obtain ⟨currentBalance, currentBalanceOk, currentLe⟩ := getAttestingBalance_exists_ok
-      fitsSum fun attestation member =>
+      (Nat.lt_trans before (by decide)) fitsSum fun attestation member =>
         resolved before attestation (mem_recent_of_mem_source (currentIn _ member))
     obtain ⟨after, weighOk⟩ := weighed previousBalance currentBalance (by omega) (by omega)
     exact ⟨after, bind_ok_iff.mpr ⟨_, previousOk,

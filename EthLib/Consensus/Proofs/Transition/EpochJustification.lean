@@ -47,10 +47,14 @@ theorem getMatchingSourceAttestations_epoch {before : fork < .altair} {epoch : E
   obtain ⟨_, recent, _⟩ := computed
   exact recent
 
-/-- Each attester of a pending attestation is in the registry.
+/-- Each attester of a pending attestation is in the registry, before PQ.
 
-It is a member of a committee, so an active validator. -/
-theorem getPendingAttestingIndices_lt {attestation : PendingAttestation preset}
+It is a member of a committee, so an active validator.
+
+From PQ the committee comes from an attesting set.
+
+A pending attestation exists only before Altair. -/
+theorem getPendingAttestingIndices_lt (early : fork < .pq) {attestation : PendingAttestation preset}
     {attesters : List ValidatorIndex}
     (ok : getPendingAttestingIndices state attestation = .ok attesters) :
     ∀ index ∈ attesters, index.toNat < state.validators.data.size := by
@@ -60,7 +64,7 @@ theorem getPendingAttestingIndices_lt {attestation : PendingAttestation preset}
   -- The attester sits in the committee, whose members are active, so in range.
   have active := mem_getActiveValidatorIndices_of_getBeaconCommittee committeeOk
     (mem_of_committeeAttesters attestersOk member)
-  exact lt_size_of_mem_getActiveValidatorIndices active
+  exact lt_size_of_mem_getActiveValidatorIndices (AttestingSetsInRange.of_lt early state) active
 
 /-- A justified checkpoint is that of its epoch.
 

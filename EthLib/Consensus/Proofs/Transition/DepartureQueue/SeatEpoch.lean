@@ -7,7 +7,6 @@ import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Sites
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Charges
 import all EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.ActiveTotal
-import EthLib.Consensus.Proofs.Transition.AttesterRecordsWellFormed
 import EthLib.Consensus.Proofs.Transition.PendingDepositActivity
 import EthLib.Consensus.Proofs.Transition.Totality.PqDepositCreditFrame
 

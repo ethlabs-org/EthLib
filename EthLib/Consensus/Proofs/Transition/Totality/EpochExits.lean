@@ -4,16 +4,12 @@ public import EthLib.Consensus.Proofs.Transition.EpochDecomposition
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryElectra
 import Batteries.Data.UInt
 import EthLib.Consensus.Proofs.Transition.PendingDepositActivity
-import EthLib.Consensus.Proofs.Transition.PqDeposits
-import EthLib.Consensus.Proofs.Transition.PqSeatWrites
 import EthLib.Consensus.Proofs.Churn
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.ActiveTotal
 import EthLib.Consensus.Proofs.Transition.AttestingKept
-import EthLib.Consensus.Proofs.Transition.AttesterRecordsEpoch
 import EthLib.Consensus.Proofs.Transition.Totality.Bound
 import EthLib.Consensus.Proofs.Transition.Totality.PqDepositCreditFrame
-public import EthLib.Consensus.Proofs.Transition.AttesterRecords
 
 /-!
 # Proofs: the exit queue after one epoch
@@ -144,9 +140,8 @@ private theorem consolidationLaws (beforePq : fork < .pq) :
   registerDepositIdentity _ _ _ _ _ _ _ := rfl
   preregistrationExpiry _ _ := rfl
   bookConsolidation _ pq := absurd pq (Nat.not_le_of_lt beforePq)
-  recordsPush _ _ _ := rfl
-  recordsPrune _ _ _ _ := rfl
-  recordsSet _ _ _ _ := rfl
+  coreEntryBalance _ _ := rfl
+  attestingSets _ _ := rfl
 
 /-- Before PQ, no step of an epoch moves the end of the consolidation queue.
 
@@ -416,9 +411,8 @@ private theorem carryLaws (beforePq : fork < .pq) :
   registerDepositIdentity _ _ _ _ _ _ _ := rfl
   preregistrationExpiry _ _ := rfl
   bookConsolidation _ pq := absurd pq (Nat.not_le_of_lt beforePq)
-  recordsPush _ _ _ := rfl
-  recordsPrune _ _ _ _ := rfl
-  recordsSet _ _ _ _ := rfl
+  coreEntryBalance _ _ := rfl
+  attestingSets _ _ := rfl
 
 /-- Before PQ, no step of an epoch moves the consolidation churn carried.
 
@@ -1562,7 +1556,7 @@ private theorem processSeatUpdates_cursorCarry {config : Config} {pq : .pq ≤ f
     ((∀ v ∈ s.validators.data, v.effectiveBalance.toNat ≤ bidCapAt preset fork) →
       ∀ v ∈ t.validators.data, v.effectiveBalance.toNat ≤ bidCapAt preset fork) ∧
     (∃ bookings : List (Nat × Nat),
-      bookings.length ≤ min config.MAX_ACTIVE_VALIDATORS.toNat s.validators.data.size ∧
+      bookings.length ≤ min config.CORE_SIZE.toNat s.validators.data.size ∧
       (∀ booking ∈ bookings, preset.MIN_ACTIVATION_BALANCE.toNat < booking.2 ∧
         booking.1 < 2 ^ 64 ∧
         ((∀ v ∈ s.validators.data, v.effectiveBalance.toNat ≤ bidCapAt preset fork) →
@@ -1705,7 +1699,7 @@ private theorem processSeatUpdates_cursorCarry {config : Config} {pq : .pq ≤ f
       heldS replacedOk
   -- At most one booking per newcomer, and the newcomers are among the top candidates.
   have topLength : (getTopSeatCandidates config s pq).length ≤
-      min config.MAX_ACTIVE_VALIDATORS.toNat s.validators.data.size := by
+      min config.CORE_SIZE.toNat s.validators.data.size := by
     unfold getTopSeatCandidates
     simp only [List.length_take, List.length_mergeSort]
     have := List.length_filter_le (isSeatCandidate s pq)
@@ -1744,7 +1738,7 @@ theorem processSeatUpdates_consolidationCursor {config : Config} {pq : .pq ≤ f
     ((∀ v ∈ s.validators.data, v.effectiveBalance.toNat ≤ bidCapAt preset fork) →
       ∀ v ∈ t.validators.data, v.effectiveBalance.toNat ≤ bidCapAt preset fork) ∧
     ∃ bookings : List (Nat × Nat),
-      bookings.length ≤ min config.MAX_ACTIVE_VALIDATORS.toNat s.validators.data.size ∧
+      bookings.length ≤ min config.CORE_SIZE.toNat s.validators.data.size ∧
       (∀ booking ∈ bookings, preset.MIN_ACTIVATION_BALANCE.toNat < booking.2 ∧
         booking.1 < 2 ^ 64 ∧
         ((∀ v ∈ s.validators.data, v.effectiveBalance.toNat ≤ bidCapAt preset fork) →
@@ -1903,9 +1897,8 @@ private theorem consolidationRaisedLaws : EpochFrameLaws (fork := fork) (preset 
   ptcWindow _ _ _ := UInt64.le_refl _
   preregistrationExpiry _ _ _ := UInt64.le_refl _
   pendingDeposits _ _ _ _ := UInt64.le_refl _
-  recordsPush _ _ _ _ := UInt64.le_refl _
-  recordsPrune _ _ _ _ _ := UInt64.le_refl _
-  recordsSet _ _ _ _ _ := UInt64.le_refl _
+  coreEntryBalance _ _ _ := UInt64.le_refl _
+  attestingSets _ _ _ := UInt64.le_refl _
 
 /-- No step of an epoch lowers the end of the consolidation queue, at every fork. -/
 theorem processEpoch_earliestConsolidationEpoch_le {config : Config} {checks : SignatureChecks}
@@ -2110,7 +2103,7 @@ private theorem EffectiveBelow.of_processPendingConsolidations {s t : BeaconStat
 
 /-- From Electra, one epoch moves the consolidation cursor by at most the charges of its bookings.
 
-The seat bookings fill at most `MAX_ACTIVE_VALIDATORS` seats, and the deposit bookings number at
+The seat bookings fill at most `CORE_SIZE` seats, and the deposit bookings number at
 most `MAX_PENDING_DEPOSITS_PER_EPOCH`. Every churn is above the least activation balance.
 
 From PQ the records must be kept, as on every reached state. -/
@@ -2122,7 +2115,7 @@ theorem processEpoch_consolidationCursor_le {config : Config} {checks : Signatur
         booking.1 < 2 ^ 64 ∧
         ((∀ v ∈ state.validators.data, v.effectiveBalance.toNat ≤ bidCapAt preset fork) →
           booking.1 ≤ bidCapAt preset fork)) ∧
-      refill.length ≤ min config.MAX_ACTIVE_VALIDATORS.toNat state.validators.data.size ∧
+      refill.length ≤ min config.CORE_SIZE.toNat state.validators.data.size ∧
       (∀ booking ∈ deposits, preset.MIN_ACTIVATION_BALANCE.toNat < booking.2 ∧
         booking.1 < 2 ^ 64 ∧
         ((∀ v ∈ state.validators.data, v.effectiveBalance.toNat ≤ bidCapAt preset fork) →
@@ -2248,21 +2241,21 @@ theorem processEpoch_consolidationCursor_le {config : Config} {checks : Signatur
   have afterLe : (after.earliestConsolidationEpoch electra).toNat ≤
       consolidationCursor electra after := Nat.le_max_left _ _
   have split := List.take_append_drop
-    (min config.MAX_ACTIVE_VALIDATORS.toNat state.validators.data.size) bookings
+    (min config.CORE_SIZE.toNat state.validators.data.size) bookings
   have each : ∀ booking ∈ bookings, preset.MIN_ACTIVATION_BALANCE.toNat < booking.2 ∧
       booking.1 < 2 ^ 64 ∧
       ((∀ v ∈ state.validators.data, v.effectiveBalance.toNat ≤ bidCapAt preset fork) →
         booking.1 ≤ bidCapAt preset fork) := fun booking member => by
     obtain ⟨above, small, capped⟩ := bookingsEach booking member
     exact ⟨above, small, capped ∘ prunedBelow⟩
-  refine ⟨bookings.take (min config.MAX_ACTIVE_VALIDATORS.toNat state.validators.data.size),
-    bookings.drop (min config.MAX_ACTIVE_VALIDATORS.toNat state.validators.data.size),
+  refine ⟨bookings.take (min config.CORE_SIZE.toNat state.validators.data.size),
+    bookings.drop (min config.CORE_SIZE.toNat state.validators.data.size),
     fun booking member => each booking (List.mem_of_mem_take member),
     by simp, fun booking member => each booking (List.mem_of_mem_drop member), ?_, ?_⟩
   · simp only [List.length_drop]
-    have := Nat.min_le_left config.MAX_ACTIVE_VALIDATORS.toNat
+    have := Nat.min_le_left config.CORE_SIZE.toNat
       pruned.validators.data.size
-    have := Nat.min_le_right config.MAX_ACTIVE_VALIDATORS.toNat
+    have := Nat.min_le_right config.CORE_SIZE.toNat
       pruned.validators.data.size
     omega
   rw [split]
@@ -2302,10 +2295,10 @@ theorem bookingCost_le_sum {bookings : List (Nat × Nat)} {least : Nat}
 /-- The most that one epoch can move the consolidation cursor, from the preset and config alone.
 
 Each booking costs at most the largest amount in the least churn above the activation balance,
-plus one epoch. The refill fills at most `MAX_ACTIVE_VALIDATORS` seats, and the pending deposits
+plus one epoch. The refill fills at most `CORE_SIZE` seats, and the pending deposits
 book at most `MAX_PENDING_DEPOSITS_PER_EPOCH` bids. -/
 def epochConsolidationCharge (preset : Preset) (config : Config) : Nat :=
-  (config.MAX_ACTIVE_VALIDATORS.toNat + preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat) *
+  (config.CORE_SIZE.toNat + preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat) *
     ((2 ^ 64 - 1) / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1)
 
 /-- From Electra, one epoch raises the consolidation cursor by at most an envelope of the state.
@@ -2320,7 +2313,7 @@ theorem processEpoch_consolidationCursor_envelope {config : Config} {checks : Si
     (capped : .pq ≤ fork → EffectiveBalancesCapped state)
     (computed : processEpoch config checks state = .ok after) :
     (after.earliestConsolidationEpoch electra).toNat ≤ consolidationCursor electra state +
-      (min config.MAX_ACTIVE_VALIDATORS.toNat state.validators.data.size +
+      (min config.CORE_SIZE.toNat state.validators.data.size +
           preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat) *
         (bidCapAt preset fork / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) := by
   obtain ⟨refill, deposits, refillEach, refillLength, depositsEach, depositsLength, cursor⟩ :=
@@ -2354,7 +2347,7 @@ theorem processEpoch_consolidationCursor_envelope {config : Config} {checks : Si
 /-- The envelope of a state is at most the charge of an epoch. -/
 theorem consolidationEnvelope_le_epochConsolidationCharge (config : Config)
     (state : BeaconState preset fork) :
-    (min config.MAX_ACTIVE_VALIDATORS.toNat state.validators.data.size +
+    (min config.CORE_SIZE.toNat state.validators.data.size +
           preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat) *
         (bidCapAt preset fork / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) ≤
       epochConsolidationCharge preset config := by
@@ -2400,8 +2393,8 @@ theorem processEpoch_consolidation_charged {config : Config} {checks : Signature
   have charged := bookingCost_le_length_mul bound
   rw [List.length_append] at charged
   have lengths : refill.length + deposits.length ≤
-      config.MAX_ACTIVE_VALIDATORS.toNat + preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat := by
-    have := Nat.min_le_left config.MAX_ACTIVE_VALIDATORS.toNat state.validators.data.size
+      config.CORE_SIZE.toNat + preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat := by
+    have := Nat.min_le_left config.CORE_SIZE.toNat state.validators.data.size
     omega
   have scaled := Nat.mul_le_mul_right
     ((2 ^ 64 - 1) / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) lengths
@@ -2416,7 +2409,7 @@ Each seat and each deposit bid books at most `bidCap`, at a churn above the acti
 The budget term is kept from the earlier charge, whose refill sum it bounded. -/
 def epochConsolidationChargeAt (preset : Preset) (config : Config) (budget : Nat) : Nat :=
   budget / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) +
-    (config.MAX_ACTIVE_VALIDATORS.toNat + preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat) *
+    (config.CORE_SIZE.toNat + preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat) *
       (bidCapAt preset .pq / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1)
 
 /-- From Electra, one epoch keeps or raises the end of the consolidation queue.
@@ -2439,7 +2432,7 @@ theorem processEpoch_consolidation_chargedAt {config : Config} {checks : Signatu
   refine ⟨processEpoch_earliestConsolidationEpoch_le computed electra, ?_⟩
   have envelope := processEpoch_consolidationCursor_envelope electra kept capped computed
   have seats := Nat.mul_le_mul
-    (Nat.add_le_add_right (Nat.min_le_left config.MAX_ACTIVE_VALIDATORS.toNat
+    (Nat.add_le_add_right (Nat.min_le_left config.CORE_SIZE.toNat
       state.validators.data.size) preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat)
     (Nat.add_le_add_right (Nat.div_le_div_right
       (c := preset.MIN_ACTIVATION_BALANCE.toNat + 1)
@@ -2459,7 +2452,7 @@ With 32 blocks of at most `blockChargeCapped` each, an epoch charges the queue 1
 
 From a low anchor, `FAR_FUTURE_EPOCH` is then about `1.75e13` epochs away, about `2e8` years. -/
 def epochConsolidationChargeCapped (preset : Preset) (config : Config) : Nat :=
-  (config.MAX_ACTIVE_VALIDATORS.toNat + preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat) *
+  (config.CORE_SIZE.toNat + preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat) *
     (bidCapAt preset .pq / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1)
 
 /-- From Electra, one epoch keeps or raises the end of the consolidation queue.
@@ -2481,7 +2474,7 @@ theorem processEpoch_consolidation_chargedCapped {config : Config} {checks : Sig
   refine ⟨processEpoch_earliestConsolidationEpoch_le computed electra, ?_⟩
   have envelope := processEpoch_consolidationCursor_envelope electra kept capped computed
   have seats := Nat.mul_le_mul
-    (Nat.add_le_add_right (Nat.min_le_left config.MAX_ACTIVE_VALIDATORS.toNat
+    (Nat.add_le_add_right (Nat.min_le_left config.CORE_SIZE.toNat
       state.validators.data.size) preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat)
     (Nat.add_le_add_right (Nat.div_le_div_right
       (c := preset.MIN_ACTIVATION_BALANCE.toNat + 1)

@@ -87,30 +87,42 @@ instance : SszType Validator :=
       ⟨pubkey, withdrawalCredentials, effectiveBalance, slashed, activationEligibilityEpoch,
         activationEpoch, exitEpoch, withdrawableEpoch⟩)
 
-/-- From PQ: when a validator attests, as PQ `AttesterRecord` at spec [488ade24c] defines it.
+/-- From PQ: `AttestingSetIndices`, the indices of the validators of the core or of the orbit of an
+attesting set, at most `ATTESTING_SET_LIMIT` (WIP mirror of pq-fast/gloas-min-ring 1dd41bfa6). -/
+abbrev AttestingSetIndices (preset : Preset) :=
+  LimitedProgressiveList ValidatorIndex preset.ATTESTING_SET_LIMIT.toNat
 
-A validator attests from its attester activation epoch until its attester exit epoch, while active.
+/-- From PQ: the attesting set of an epoch, as PQ `AttestingSet` defines it.
 
-A record whose attester exit epoch is `FAR_FUTURE_EPOCH` holds a seat in the attesting set.
+WIP mirror of pq-fast/gloas-min-ring [1dd41bfa6].
 
-A record with an earlier attester exit epoch hands its seat over at that epoch.
+It holds the validators of the core and of the orbit, each in the order of their indices, and the
+number of candidates the orbit was drawn from, which scales its rewards.
 
-[488ade24c]: https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/beacon-chain.md#attesterrecord
+[1dd41bfa6]: https://github.com/ethlabs-org/consensus-specs/blob/1dd41bfa6/specs/_features/pq/beacon-chain.md#attestingset
 -/
-structure AttesterRecord where
-  /-- The validator. -/
-  validatorIndex : ValidatorIndex
-  /-- The epoch at which it joins the attesting set. -/
-  attesterActivationEpoch : Epoch
-  /-- The epoch at which it leaves the attesting set. -/
-  attesterExitEpoch : Epoch
-  deriving DecidableEq, Repr, Inhabited
+structure AttestingSet (preset : Preset) where
+  /-- The epoch of the set. -/
+  epoch : Epoch
+  /-- The validators of the core, in the order of their indices. -/
+  core : AttestingSetIndices preset
+  /-- The validators of the orbit, in the order of their indices. -/
+  orbit : AttestingSetIndices preset
+  /-- The number of candidates the orbit was drawn from. -/
+  orbitCandidateCount : UInt64
+  deriving DecidableEq
 
-instance : SszType AttesterRecord :=
-  .container ["validator_index", "attester_activation_epoch", "attester_exit_epoch"]
-    (fun r => (r.validatorIndex, r.attesterActivationEpoch, r.attesterExitEpoch))
-    (fun (validatorIndex, attesterActivationEpoch, attesterExitEpoch) =>
-      ⟨validatorIndex, attesterActivationEpoch, attesterExitEpoch⟩)
+/-- `AttestingSet(epoch=epoch)`: the attesting set of an epoch with no validator. -/
+def AttestingSet.empty {preset : Preset} (epoch : Epoch) : AttestingSet preset :=
+  ⟨epoch, ⟨#[], Nat.zero_le _⟩, ⟨#[], Nat.zero_le _⟩, 0⟩
+
+/-- The SSZ default: the empty attesting set of epoch 0. -/
+instance {preset : Preset} : Inhabited (AttestingSet preset) := ⟨.empty 0⟩
+
+instance {preset : Preset} : SszType (AttestingSet preset) :=
+  .container ["epoch", "core", "orbit", "orbit_candidate_count"]
+    (fun s => (s.epoch, s.core, s.orbit, s.orbitCandidateCount))
+    (fun (epoch, core, orbit, orbitCandidateCount) => ⟨epoch, core, orbit, orbitCandidateCount⟩)
 
 /-- What an attestation votes for: a head block, and a source and target checkpoint. -/
 structure AttestationData where

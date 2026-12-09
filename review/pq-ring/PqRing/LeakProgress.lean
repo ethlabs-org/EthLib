@@ -21,35 +21,52 @@ structure HeadUpdate (s next : RingState preset) (i : ValidatorIndex) (fresh : G
   pred : arith (subChecked epoch 1) = .ok prev
   read : getAttestingSet s prev = .ok set
   first : getCoreEntrants s ((set.core.filter (candidates.contains ·)).dedup) candidates = i :: tail
-  can : canEnterCore rc s ((set.core.filter (candidates.contains ·)).dedup) i = .ok true
+  can : ¬ (set.core.filter (candidates.contains ·)).dedup.length < rc.CORE_SIZE.toNat →
+    canEnterCore s ((set.core.filter (candidates.contains ·)).dedup) i = .ok true
   churn : getCoreEntryChurnLimit config s = .ok fresh
   ok : updateCore config rc s epoch candidates = .ok (out, final)
   carry : next.coreEntryBalance = out.coreEntryBalance
 
-/-- The first entrant is admitted on a particular iteration: its `enterCore` succeeds and the
-loop continues from that core with its balance debited. -/
+/-- Admission is one iteration: a free seat takes the head without a debit, or a full seat
+takes it through `enterCore` and debits its effective balance. -/
 def HeadUpdate.Admits {s next : RingState preset} {i fresh} (u : HeadUpdate s next i fresh config rc) : Prop :=
+  let core := (u.set.core.filter (u.candidates.contains ·)).dedup
+  if core.length < rc.CORE_SIZE.toNat then
+    ∃ last saved, admitEntrants rc s (core.insert i) u.tail (s.coreEntryBalance + fresh) =
+      .ok (last, saved) ∧ u.final = last.mergeSort (· ≤ ·)
+  else
   ∃ (newCore last : List ValidatorIndex) (saved : Option Gwei),
-    enterCore rc s ((u.set.core.filter (u.candidates.contains ·)).dedup) i = .ok newCore ∧
+    enterCore s core i = .ok newCore ∧
     admitEntrants rc s newCore u.tail (s.coreEntryBalance + fresh - effectiveBalanceOf s i) =
       .ok (last, saved) ∧ u.final = last.mergeSort (· ≤ ·)
 
 private theorem HeadUpdate.waits {s next : RingState preset} {i fresh}
     (u : HeadUpdate s next i fresh config rc) (noLeak : isInInactivityLeak s.beacon = .ok false)
     (wait : ¬ u.Admits) : next.coreEntryBalance.toNat = s.coreEntryBalance.toNat + fresh.toNat ∧
-      next.coreEntryBalance < effectiveBalanceOf s i := by
+      next.coreEntryBalance < effectiveBalanceOf s i ∧
+      ¬ (u.set.core.filter (u.candidates.contains ·)).dedup.length < rc.CORE_SIZE.toNat := by
   have ok := u.ok
   simp only [updateCore, u.pred, u.read, transition, noLeak, Except.mapError, u.churn, u.first,
     bind, Except.bind, Bool.false_eq_true, ↓reduceIte] at ok
   by_cases fits : s.coreEntryBalance.toNat + fresh.toNat < 2 ^ 64
-  · simp only [arith, addChecked, fits, ↓reduceIte, Except.mapError, admitEntrants,
-      u.can] at ok
+  · simp only [arith, addChecked, fits, ↓reduceIte, Except.mapError, admitEntrants] at ok
+    by_cases free : (u.set.core.filter (u.candidates.contains ·)).dedup.length < rc.CORE_SIZE.toNat
+    · exfalso
+      apply wait
+      simp only [HeadUpdate.Admits, free, ↓reduceIte]
+      simp only [free, ↓reduceIte, pure, Except.pure] at ok
+      split at ok <;> try contradiction
+      rename_i pair h
+      obtain ⟨last, saved⟩ := pair
+      exact ⟨_, _, h, (congrArg Prod.snd (Except.ok.inj ok)).symm⟩
+    simp only [free, ↓reduceIte, u.can free] at ok
     by_cases short : s.coreEntryBalance + fresh < effectiveBalanceOf s i
     · simp [short, bind, Except.bind, pure, Except.pure] at ok
       rw [u.carry, ← ok.1]
-      exact ⟨(UInt64.toNat_add ..).trans (Nat.mod_eq_of_lt fits), short⟩
+      exact ⟨(UInt64.toNat_add ..).trans (Nat.mod_eq_of_lt fits), short, free⟩
     · exfalso
       apply wait
+      simp only [HeadUpdate.Admits, free, ↓reduceIte]
       simp only [short, ↓reduceIte, bind, Except.bind] at ok
       split at ok <;> try contradiction
       rename_i pair h
@@ -58,6 +75,12 @@ private theorem HeadUpdate.waits {s next : RingState preset} {i fresh}
       split at h <;> try contradiction
       exact ⟨_, last, saved, by assumption, h, (congrArg Prod.snd (Except.ok.inj ok)).symm⟩
   · simp [arith, addChecked, fits, Except.mapError] at ok
+
+/-- A leak-free update admits the first entrant into an open seat even if its credit is zero. -/
+theorem head_admitted_free {s next : RingState preset} {i fresh} (u : HeadUpdate s next i fresh config rc)
+    (noLeak : isInInactivityLeak s.beacon = .ok false)
+    (free : (u.set.core.filter (u.candidates.contains ·)).dedup.length < rc.CORE_SIZE.toNat) : u.Admits :=
+  Classical.byContradiction fun wait => (u.waits noLeak wait).2.2 free
 
 /-- A persistently eligible first entrant cannot wait through `k` consecutive leak-free updates
 whose actual credits cover its balance. With constant balance `b`, zero initial credit and
@@ -80,7 +103,7 @@ theorem head_admitted_without_leak {k : Nat} {s : Nat → RingState preset} {i :
   cases k with
   | zero => omega
   | succ n =>
-    have h := ((u n (by omega)).waits (noLeak n (by omega)) (absent n (by omega))).2
+    have h := ((u n (by omega)).waits (noLeak n (by omega)) (absent n (by omega))).2.1
     rw [← acc _ (by omega)] at enough
     exact (Nat.not_le_of_lt (UInt64.lt_iff_toNat_lt.mp h)) enough
 

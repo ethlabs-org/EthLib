@@ -292,27 +292,75 @@ theorem getSeed_eq_of_eq {fork' : Base.Fork}
 
 The two forks must be on the same side of PQ.
 
-From PQ the active validators are the attesting set, so the attester records must agree too.
+From PQ the active validators are the attesting sets, so the fork epoch and the attesting sets must
+agree too.
 Before PQ that premise is empty, and a fork below PQ discharges it by default. -/
 theorem getActiveValidatorIndices_eq_of_eq {fork' : Base.Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'}
     (validators : other.validators.data = state.validators.data)
     (pq : .pq ≤ fork' ↔ .pq ≤ fork)
     (records : ∀ (late : .pq ≤ fork) (late' : .pq ≤ fork'),
-      (other.attesterRecords late').data = (state.attesterRecords late).data := by
+      other.forkVersions.epoch = state.forkVersions.epoch ∧
+        other.attestingSets late' = state.attestingSets late := by
       intro late; exact absurd late (by decide))
     (epoch : Epoch) :
     getActiveValidatorIndices other epoch = getActiveValidatorIndices state epoch := by
   by_cases late : .pq ≤ fork
   · have late' := pq.mpr late
-    simp only [getActiveValidatorIndices, late, late', ↓reduceDIte, getAttesterIndices,
-      isAttestingValidator, getAttesterRecord?, records late late', validators]
+    obtain ⟨forkEpoch, sets⟩ := records late late'
+    simp only [getActiveValidatorIndices, late, late', ↓reduceDIte, getAttestingSet, forkEpoch,
+      sets]
   · have early' : ¬ .pq ≤ fork' := fun late' => late (pq.mp late')
     unfold getActiveValidatorIndices
     rw [dite_eq_right late, dite_eq_right early', validators]
     rfl
 
 /-! ## The draw of a sync committee ends -/
+
+/-- A balance-weighted selection that succeeds has a candidate, and has read the validator of
+every candidate. -/
+theorem reads_of_computeBalanceWeightedSelection {state : BeaconState preset fork}
+    {indices : Array ValidatorIndex} {seed : Bytes32} {size : UInt64} {shuffleIndices : Bool}
+    {result : Vector ValidatorIndex size.toNat}
+    (computed :
+      computeBalanceWeightedSelection state indices seed size shuffleIndices = .ok result) :
+    indices.size ≠ 0 ∧
+      ∀ index ∈ indices, ∃ validator, state.validators.data[index.toNat]? = some validator := by
+  by_cases empty : indices.size = 0
+  · simp [computeBalanceWeightedSelection, empty, bind, Except.bind, throw, throwThe,
+      MonadExcept.throw, MonadExceptOf.throw] at computed
+  refine ⟨empty, fun index member => ?_⟩
+  by_cases fits : indices.size < 2 ^ 64
+  swap
+  · have large : ¬indices.size < 18446744073709551616 := fits
+    simp [computeBalanceWeightedSelection, empty, large, bind, Except.bind, throw, throwThe,
+      MonadExcept.throw, MonadExceptOf.throw] at computed
+  -- The selection maps each candidate to the effective balance of its validator first.
+  simp only [computeBalanceWeightedSelection, empty, fits, ↓reduceIte, bind, Except.bind, pure,
+    Except.pure] at computed
+  split at computed
+  · cases computed
+  rename_i balances mapped
+  rw [Array.mapM_eq_mapM_toList] at mapped
+  simp only [Functor.map, Except.map] at mapped
+  split at mapped
+  · cases mapped
+  rename_i values listed
+  obtain ⟨_, read⟩ := mapM_ok_of_mem listed index (Array.mem_toList_iff.mpr member)
+  split at read
+  · cases read
+  rename_i validator found
+  unfold getValidator at found
+  split at found
+  · exact ⟨_, by assumption⟩
+  · cases found
+
+/-- From PQ a state holds the attesting set of an epoch whose active indices are not empty. -/
+theorem AttestingSetHeld.of_mem {state : BeaconState preset fork} {epoch : Epoch}
+    {index : ValidatorIndex} (member : index ∈ getActiveValidatorIndices state epoch) :
+    AttestingSetHeld state epoch := fun pq => by
+  obtain ⟨attestingSet, read, -⟩ := (mem_getActiveValidatorIndices_pq pq).mp member
+  exact ⟨attestingSet, read⟩
 
 /-- The draw of a sync committee for an epoch ends, at the seed of that epoch.
 
@@ -339,7 +387,7 @@ theorem SyncDrawEnds.of_atCap {state : BeaconState preset fork} {epoch : Epoch}
     (fits : DrawFits preset fork)
     (capped : ∀ validator ∈ state.validators.data,
       validator.effectiveBalance.toNat ≤ drawCap preset fork)
-    (unique : state.AttesterRecordsUnique)
+    (nodup : AttestingSetsNodup state) (inRange : AttestingSetsInRange state)
     (full : ∃ index validator, state.validators.data[index.toNat]? = some validator ∧
       isAttestingAtFork state index validator epoch = true ∧
       validator.effectiveBalance.toNat = drawCap preset fork)
@@ -347,20 +395,28 @@ theorem SyncDrawEnds.of_atCap {state : BeaconState preset fork} {epoch : Epoch}
     (room : preset.SYNC_COMMITTEE_SIZE.toNat * state.validators.data.size < 2 ^ 64) :
     SyncDrawEnds state epoch := by
   intro seed _
-  have checked := getActiveValidatorIndicesChecked_of_size_le (state := state) (by omega) epoch
-  have lengthLe := length_getActiveValidatorIndices_le state unique epoch
+  -- At PQ the witness attests, so the state holds the attesting set of the epoch.
+  have held : AttestingSetHeld state epoch := by
+    obtain ⟨index, validator, -, attesting, -⟩ := full
+    by_cases pq : Fork.pq ≤ fork
+    · refine AttestingSetHeld.of_mem (index := index) ?_
+      simpa [isAttestingAtFork, pq] using attesting
+    · exact AttestingSetHeld.of_lt (Nat.lt_of_not_le pq) state epoch
+  have checked := getActiveValidatorIndicesChecked_of_size_le (state := state) (by omega) held
+  have lengthLe := length_getActiveValidatorIndices_le state nodup inRange epoch
   exact computeBalanceWeightedSelection_ok (state := state)
     (indices := (getActiveValidatorIndices state epoch).toArray)
     (seed := seed) (size := preset.SYNC_COMMITTEE_SIZE) (shuffleIndices := true) fits
     (fun index member => by
       obtain ⟨validator, read, _⟩ :=
-        (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mp (List.mem_toArray.mp member)
+        (mem_iff_of_getActiveValidatorIndicesChecked_ok inRange checked).mp
+          (List.mem_toArray.mp member)
       exact ⟨validator, by unfold getValidator; rw [read],
         capped validator (Array.mem_of_getElem? read)⟩)
     (by
       obtain ⟨index, validator, read, attesting, atCap⟩ := full
       exact ⟨index, List.mem_toArray.mpr
-        ((mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mpr ⟨_, read, attesting⟩),
+        ((mem_iff_of_getActiveValidatorIndicesChecked_ok inRange checked).mpr ⟨_, read, attesting⟩),
         _, by unfold getValidator; rw [read], atCap⟩)
     (by simp only [List.size_toArray]; omega)
     (by
@@ -377,7 +433,8 @@ theorem SyncDrawEnds.of_eq {fork' : Base.Fork}
     (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (pq : .pq ≤ fork' ↔ .pq ≤ fork)
     (ends : SyncDrawEnds state epoch)
     (records : ∀ (late : .pq ≤ fork) (late' : .pq ≤ fork'),
-      (other.attesterRecords late').data = (state.attesterRecords late).data := by
+      other.forkVersions.epoch = state.forkVersions.epoch ∧
+        other.attestingSets late' = state.attestingSets late := by
       intro late; exact absurd late (by decide)) :
     SyncDrawEnds other epoch := by
   intro seed seedOk
@@ -403,9 +460,17 @@ private theorem getNextSyncCommitteeIndices_ok {state : BeaconState preset fork}
   rw [oneNat] at epochNat
   obtain ⟨seed, seedOk⟩ := getSeed_ok (state := state) (epoch := getCurrentEpoch state + 1)
     DOMAIN_SYNC_COMMITTEE (by rw [epochNat]; omega) lookahead
-  have checked := getActiveValidatorIndicesChecked_of_size_le (state := state) (by omega)
-    (getCurrentEpoch state + 1)
   obtain ⟨out, selected⟩ := ends seed seedOk
+  -- The draw has a candidate, so at PQ the state holds the attesting set of the epoch.
+  have held : AttestingSetHeld state (getCurrentEpoch state + 1) := by
+    have nonempty := (reads_of_computeBalanceWeightedSelection selected).1
+    obtain ⟨index, member⟩ : ∃ index,
+        index ∈ getActiveValidatorIndices state (getCurrentEpoch state + 1) := by
+      cases listed : getActiveValidatorIndices state (getCurrentEpoch state + 1) with
+      | nil => simp [listed] at nonempty
+      | cons first _ => exact ⟨first, List.mem_cons_self⟩
+    exact AttestingSetHeld.of_mem member
+  have checked := getActiveValidatorIndicesChecked_of_size_le (state := state) (by omega) held
   refine ⟨out, ?_⟩
   simp only [getNextSyncCommitteeIndices, liftArith, Uint64.addChecked_of_lt sumFits, seedOk,
     checked, selected, bind, Except.bind, Except.mapError]
@@ -447,17 +512,26 @@ theorem getNextSyncCommittee_ok {state : BeaconState preset fork}
     (members : preset.SYNC_COMMITTEE_SIZE ≠ 0) :
     ∃ committee, getNextSyncCommittee state = .ok committee := by
   obtain ⟨indices, drawn⟩ := getNextSyncCommitteeIndices_ok epochRoom lookahead few ends
-  have checked := getActiveValidatorIndicesChecked_of_size_le (state := state) (by omega)
-    (getCurrentEpoch state + 1)
+  -- The draw ends, so it has read the validator of every active index of the next epoch.
+  have inRegistry : ∀ index ∈ getActiveValidatorIndices state (getCurrentEpoch state + 1),
+      ∃ validator, state.validators.data[index.toNat]? = some validator := by
+    have oneNat : (1 : UInt64).toNat = 1 := rfl
+    have sumFits : (getCurrentEpoch state).toNat + (1 : UInt64).toNat < 2 ^ 64 := by
+      rw [oneNat]; omega
+    have epochNat := Uint64.toNat_add_of_lt sumFits
+    rw [oneNat] at epochNat
+    obtain ⟨seed, seedOk⟩ := getSeed_ok (state := state) (epoch := getCurrentEpoch state + 1)
+      DOMAIN_SYNC_COMMITTEE (by rw [epochNat]; omega) lookahead
+    obtain ⟨_, selected⟩ := ends seed seedOk
+    exact fun index member =>
+      (reads_of_computeBalanceWeightedSelection selected).2 index (List.mem_toArray.mpr member)
   -- Each drawn member is active next epoch, so it names a validator of the registry.
   have each : ∀ i : Fin preset.SYNC_COMMITTEE_SIZE.toNat, ∃ validator,
       state.validators.data[indices[i].toNat]? = some validator := by
     intro i
     have active := mem_getNextSyncCommitteeIndices drawn indices[i]
       (Vector.mem_toList_iff.mpr (Vector.getElem_mem i.isLt))
-    obtain ⟨validator, read, _⟩ :=
-      (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mp active
-    exact ⟨validator, read⟩
+    exact inRegistry _ active
   let chosen := fun i => Classical.choose (each i)
   have chosenRead : ∀ i, state.validators.data[indices[i].toNat]? = some (chosen i) :=
     fun i => Classical.choose_spec (each i)
@@ -522,7 +596,8 @@ theorem processSyncCommitteeUpdates_ok (altair : .altair ≤ fork ∧ fork < .pq
     -- The committee is drawn from a state that differs only in its current committee.
     obtain ⟨committee, drawn⟩ := getNextSyncCommittee_ok
       (state := { state with currentSyncCommittee := fun _ => state.nextSyncCommittee altair })
-      epochRoom lookahead keys few (ends.of_eq rfl rfl Iff.rfl Iff.rfl fun _ _ => rfl) members
+      epochRoom lookahead keys few (ends.of_eq rfl rfl Iff.rfl Iff.rfl fun _ _ => ⟨rfl, rfl⟩)
+      members
     simp only [drawn]
     exact ⟨_, rfl⟩
   · exact ⟨_, rfl⟩

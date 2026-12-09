@@ -4,7 +4,6 @@ public import EthLib.Consensus.Proofs.Proposers
 public import EthLib.Consensus.Proofs.Transition.ActiveKept
 public import EthLib.Consensus.Proofs.Transition.ConsolidationMono
 public import EthLib.Consensus.Proofs.Transition.ForkBoundary
-public import EthLib.Consensus.Proofs.Transition.PqDeposits
 public import EthLib.Consensus.Proofs.Transition.SyncCommitteeProvenance
 import EthLib.Consensus.Proofs.Accessors
 import EthLib.Consensus.Proofs.Time

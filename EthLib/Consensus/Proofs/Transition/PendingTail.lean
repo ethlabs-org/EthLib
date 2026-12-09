@@ -4,7 +4,6 @@ public import EthLib.Consensus.Proofs.Transition.FfgStake
 public import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 public import EthLib.Consensus.Proofs.Transition.RunKept
 import EthLib.Consensus.Proofs.Transition.ActiveKept
-import EthLib.Consensus.Proofs.Transition.PqSeatWrites
 
 /-!
 # Proofs: registry entries past a boundary stay pending through slots and blocks
@@ -465,7 +464,7 @@ private theorem pendingTail_processRegistryUpdatesElectra {config : Config}
     PendingTail count epoch after := by
   by_cases pq : .pq ≤ fork
   · exact pendingTail_processRegistryUpdatesPq pq run boundary finalized tail
-  have result := processRegistryUpdates_invariant_of_electra electra (Nat.lt_of_not_le pq)
+  have result := processRegistryUpdates_invariant_of_electra electra
     (fun s => PendingTail count epoch s ∧ s.slot = state.slot ∧
       s.finalizedCheckpoint = state.finalizedCheckpoint)
     (fun _ _ s i t before ok => by

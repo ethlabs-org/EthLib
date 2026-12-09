@@ -890,17 +890,6 @@ theorem consolidationRequest_potential {epoch : Nat} {s t : BeaconState preset f
   · have valid := accepted.valid
     simp only [isValidSwitchToCompoundingRequest, Bool.and_eq_true, beq_iff_eq] at valid
     obtain ⟨⟨⟨-, eth1⟩, -⟩, far⟩ := valid
-    rw [Bool.or_eq_true] at eth1
-    rcases eth1 with eth1 | raise
-    swap
-    · -- Raising a compounding validator's stored maximum changes only its credentials.
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at raise
-      have read := getValidator_eq_ok_iff.mpr accepted.found
-      rw [switchToCompoundingValidator, read, ok_bind, ite_eq_left raise.1] at switched
-      obtain ⟨inside, rfl⟩ := setValidator_ok switched
-      refine ⟨rfl, supplyPotential_putValidator _ inside _ epoch fun balance => ?_⟩
-      rw [(Array.getElem?_eq_some_iff.mp accepted.found).2]
-      exact Nat.le_refl _
     have member := Array.mem_of_getElem? accepted.found
     -- A slashed validator has an exit, so this one is not slashed.
     have unslashed : validator.slashed = false := by
@@ -910,9 +899,8 @@ theorem consolidationRequest_potential {epoch : Nat} {s t : BeaconState preset f
     -- From Electra, credentials with an address cap the stake at the least balance to activate.
     have small : validator.effectiveBalance.toNat ≤ preset.MIN_ACTIVATION_BALANCE.toNat := by
       have bound := shape.capped validator member
-      simp [capBoundAt_of_not_compounding (not_compounding_of_eth1 eth1),
-        withdrawalMaxEffectiveBalance, electra, getMaxEffectiveBalance,
-        not_compounding_of_eth1 eth1] at bound
+      simp only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte, getMaxEffectiveBalance,
+        not_compounding_of_eth1 eth1, Bool.false_eq_true] at bound
       exact UInt64.le_iff_toNat_le.mp bound
     exact switchToCompounding_potential accepted.found unslashed far small switched epoch
   · exact queueConsolidation_potential accepted.sourceStays accepted.sourceAt queued epoch
@@ -927,7 +915,7 @@ theorem potentialRise_consolidationRequest {epoch : Nat} {s t : BeaconState pres
   obtain ⟨slashings, le⟩ := consolidationRequest_potential shape ok
   exact PotentialRiseOn.of_le (P := PotentialShape epoch) slashings
     (fun held => ⟨PotentialShape.of_capStep (frame_processConsolidationRequest ok).toFrame
-      (CapStep.consolidationRequest caps ok).1 delay held, le⟩) shape
+      (CapStep.consolidationRequest caps.compounding ok).1 delay held, le⟩) shape
 
 /-! ## The steps before the operations -/
 
@@ -1133,7 +1121,7 @@ theorem applyDeposit_potential {s t : BeaconState preset fork}
     t.slashings = s.slashings ∧
       supplyPotential t epoch ≤ supplyPotential s epoch + amount.toNat := by
   rcases applyDeposit_cases ok with rfl | ⟨electra, middle, pending, added, pushed, rfl⟩ |
-    ⟨early, applied⟩
+    ⟨-, applied⟩
   · exact ⟨rfl, Nat.le_add_right _ _⟩
   · -- From Electra a new validator starts at zero, and the amount waits in the queue.
     have first : middle.slashings = s.slashings ∧
@@ -1159,8 +1147,7 @@ theorem applyDeposit_potential {s t : BeaconState preset fork}
     have := first.2
     omega
   · -- Before Electra the amount joins a balance, or a new validator.
-    rcases applyPendingDeposit_cases_of_lt_pq (Nat.lt_trans early (by decide)) applied with
-      rfl | ⟨_, raised⟩ | ⟨-, addedOk⟩
+    rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ | ⟨-, addedOk⟩
     · exact ⟨rfl, Nat.le_add_right _ _⟩
     · obtain ⟨-, slashings, -, bound⟩ := increaseBalance_potential raised epoch
       exact ⟨slashings, bound⟩

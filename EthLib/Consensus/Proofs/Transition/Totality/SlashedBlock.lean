@@ -13,7 +13,6 @@ import EthLib.Consensus.Proofs.Transition.EpochPending
 import EthLib.Consensus.Proofs.Transition.Invariants
 import EthLib.Consensus.Proofs.Transition.Operations
 import EthLib.Consensus.Proofs.Transition.ParentPayload
-import EthLib.Consensus.Proofs.Transition.PqDeposits
 import EthLib.Consensus.Proofs.Transition.PqRegistrations
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.Requests
@@ -254,14 +253,11 @@ private theorem same_deposit {s t : BeaconState preset fork} {before : fork < .h
   · rfl
   · have kept := same_add added
     exact kept
-  · rcases applyPendingDeposit_cases pending with rfl | ⟨_, raised⟩ |
-      ⟨_, _, added, rfl | ⟨_, _, -, rfl⟩⟩
+  · rcases applyPendingDeposit_cases pending with rfl | ⟨_, raised⟩ | ⟨_, added⟩
     · rfl
     · have kept := same_increase raised
       exact kept
-    -- A registration writes only the registrations.
-    all_goals
-      have kept := same_add added
+    · have kept := same_add added
       exact kept
 
 private theorem same_attestation {s t : BeaconState preset fork}
@@ -644,17 +640,8 @@ private theorem Bounded.of_capped {state : BeaconState preset fork}
   | some validator =>
     simp only [Option.map_some, Option.getD_some]
     have within := capped validator (Array.mem_of_getElem? read)
-    refine (UInt64.le_iff_toNat_le.mp within).trans ?_
-    -- The bound is the cap, or from PQ at most the larger of it and the Electra cap.
-    unfold capBoundAt
-    have cap := withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork validator
-    split
-    · rw [UInt64.max_def]
-      split
-      · unfold Preset.largestEffectiveBalance
-        omega
-      · exact cap
-    · exact cap
+    exact (UInt64.le_iff_toNat_le.mp within).trans
+      (withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork validator)
 
 /-- A step that keeps the earlier effective balances and adds no validator keeps the bound. -/
 private theorem Bounded.of_kept {a b : BeaconState preset fork} (bounded : Bounded a)

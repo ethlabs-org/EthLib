@@ -172,7 +172,7 @@ def committeePositions (state : BeaconState preset fork) (epoch : Epoch) :
   -- The `SLOTS_PER_EPOCH` slots of the epoch `e`, from slot `e * SLOTS_PER_EPOCH`.
   let slots ← (epochSlots preset epoch).mapError .arith
   -- The count `c` of committees per slot in `e`.
-  let perSlot := getCommitteeCountPerSlot state epoch
+  let perSlot ← (getCommitteeCountPerSlotChecked state epoch).mapError .accessor
   -- Each slot with each index `i`, for `0 ≤ i < c`, slot by slot.
   return slots.flatMap fun slot =>
     (List.range perSlot.toNat).map fun index => (slot, index.toUInt64)
@@ -208,7 +208,8 @@ def getCommitteeAssignment (state : BeaconState preset fork) (epoch : Epoch)
     | positions@(_ :: _) =>
       let (active, shuffled) ← (attesterShuffle state epoch).mapError .accessor
       -- The first committee of `e` that holds the validator, slot by slot and index by index.
-      findCommitteeOf preset validatorIndex (getCommitteeCountPerSlot state epoch) active shuffled
+      findCommitteeOf preset validatorIndex
+        (← (getCommitteeCountPerSlotChecked state epoch).mapError .accessor) active shuffled
         positions
   -- An epoch after `n` is an error.
   else throw (.epochTooFar epoch nextEpoch)

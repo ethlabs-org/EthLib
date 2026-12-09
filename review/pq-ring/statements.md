@@ -2,7 +2,12 @@
 
 This is the list of properties EthLib states for the core + orbit ring (#13 r551). The design is pq-cl `investigations/uniform-dynasties/orbit-structure.md` at a28d10b ("the sketch"; `:N` is a line of that file). The model is `PqRing.Model` ([`PqRing/Model.lean`](PqRing/Model.lean)), on `work/fradamt/pq-ring-model`.
 
-The model `PqRing.Model` translates consensus-specs `pq-fast/gloas-min-ring` at 1dd41bfa6 (on b002504af) line for line (#13 r588, r617, r630, r657, r682). Rows still cite the sketch's lines; the model name column names the translated spec function.
+The model `PqRing.Model` translates consensus-specs `pq-fast/gloas-min-ring` at 7d9ddc33e (on b002504af) line for line (#13 r588, r617, r630, r657, r682, r697). Rows still cite the sketch's lines; the model name column names the translated spec function.
+
+**What changed from 1dd41bfa6 to 7d9ddc33e (r697).**
+- **Free seats refill at no charge (ee145c6a8).** A seat freed by an exit or a slashing takes the largest waiting entrant with no budget; the budget meters displacement only. `can_enter_core` and `enter_core` now act on a full core only and no longer read `CORE_SIZE` (`canEnterCore s core index`, `enterCore s core index`). The leak still blocks all entry. Kernel control: `admitEntrants_freeSeat`.
+- **The WSP weighs exit churn 1, not 2/3 (ee145c6a8):** an exit also frees a core seat, which refills at once.
+- 7d9ddc33e is docs only.
 
 **What changed from ff6b25d3e to 1dd41bfa6 (r682).**
 - **Three sets, not four (512002a6f).** The state holds the sets of the previous, current and next epochs. The upgrade leaves only F−1 empty.
@@ -50,7 +55,7 @@ The ring removes these (sketch :27–40, :322). Their rows on pin-b002504 are no
 | R2 | fradamt box, pq-ring-finality | snapshot rule, the orbit-v2 counterexample, `PqRing.Registration`, the PQ arm of `RegistrationsKept`, proposers are candidates (r588) |
 | R3 | T-01a25b72-60d8 | slot well-formedness and `staleAttestingSet` (r565) |
 | R4 | T-01a25b72-67f0 | admission bound, WS, departure bound with chains (r564, r565) |
-| lane E | Caspar | membership well-formedness (r565); `PqRing.CoreEntry` K1–K3, N1–N2 proved at 1414dba3f |
+| lane E | Caspar | membership well-formedness `PqRing.Membership` M1–M4 (r565) and `PqRing.CoreEntry` K1–K3, N1–N2, restated on R1's model 614fbb01a (ff6b25d3e) at e68725776, accepted by aea8 (r671); N1 control `PqRing.CoreEntryControl` |
 | group 1 | Caspar | rows R4 does not hold, starting with the crossing port, after EpochExits (r565) |
 | L6 | Caspar | orbit issuance, `PqRing.OrbitIssuance` (r559, r564) |
 | L8 | Caspar | upgrade sets U1–U6 (r558); the PQ late-registration port into EthLib; `KeysKept` (r564) |
@@ -85,10 +90,10 @@ Each family keeps its statement. The column "Ring change" says what reads differ
 | **No exiting entrant.** Every validator that enters the core has `exit_epoch = FAR_FUTURE_EPOCH` | :61, :149–160 | `getCoreEntrants` | lane E |
 | **Slots hold their epoch.** After `initialRingState`, `upgradeAttestingSets` and each `processAttestingSetUpdate`, every slot read in the window holds that epoch's set. An in-window read succeeds, and a stale slot fails with `staleAttestingSet` | :118–125, fix (a) | `getAttestingSet`, `RingState.withSet` | R3 (r565); green at pq-ring-wf 8ed6498db8746 (r571) |
 | **Accumulator bound.** `coreEntryBalance < MAX_EFFECTIVE_BALANCE_PQ` after every update, given EB ≤ `MAX_EFFECTIVE_BALANCE_PQ` | :57–59, :202–225 | `admitEntrants`, `updateCore` | R4 |
-| **Entry budget.** Over Δe consecutive updates, the EB that enters the core is ≤ `coreEntryBalance₀ + Σ churn_e / 2 − coreEntryBalance_Δe`, so it is < `MAX_EFFECTIVE_BALANCE_PQ + Δe · max churn / 2`. In one epoch it is < `MAX_EFFECTIVE_BALANCE_PQ` + one budget (:65) | :59, :65, :194–199 | `getCoreEntryChurnLimit`, `admitEntrants` | R4 |
-| **No deadlock.** A waiting entrant of EB b that stays first in actual entrant order and can enter is admitted in one iteration within ⌈b / (churn/2)⌉ consecutive leak-free updates at constant positive entry credit churn/2. A leak resets the budget. The theorem does not promise retention | :56, :60 | `head_admitted_without_leak` | R4 |
+| **Entry budget.** Gross EB admitted by displacement plus closing credit is at most opening credit plus the sum of fresh entry credits (half consolidation churn per leak-free update). A vacancy refills without charge, so this is not a bound on all entering EB | ee145c6a8 | `update_displacement`, `displacement_window` | R4 |
+| **No deadlock.** Outside a leak, the first entrant fills a vacancy immediately. Otherwise an entrant of EB b that stays first in actual entrant order and can displace the lowest incumbent enters within ⌈b / r⌉ consecutive leak-free updates at constant fresh credit r > 0. A leak resets the budget. Admission in one iteration does not guarantee retention | :56, :60 | `head_admitted_without_leak` | R4 |
 | **Current target during a leak.** A genuine quorum requires positive raw set stake and 3 × raw timely unslashed voting stake ≥ 2 × raw set stake. The inequality suffices for one successful inner weighing with a supplied previous balance. The converse fails: a 1 ETH set with no votes passes the floored reads. This theorem runs no outer genesis skip and proves no finalization | Altair, `weigh_justification_and_finalization` | `current_justified_of_target_quorum` | R4 |
-| **WS term.** The swap budget enters the WS delta at weight 1 (Neon, :47); the WS period on core stake | :44–54 | `computeWeakSubjectivityPeriod`, `getCoreEntryChurnLimit`, the ring churn readers | R4 |
+| **WS period.** At 33.7M ETH of core-plus-orbit stake, mainnet gives **1,150 epochs (5.11 days)** with exit weight 1, previously **1,348 epochs (5.99 days)** at weight 2/3. Exit, activation, consolidation and displacement entry churn are 1,028, 256, 514 and 257 ETH per epoch; only the activation term is divided by three | ee145c6a8 | `mainnet_period_full_exit` | R4 |
 | **Departure bound with chains** | none (pin work carried to the ring) | — | R4 |
 | **Registration ends at the upgrade** (e181c0d1e, replacing the snapshot rule). No validator registers after the upgrade, and the upgrade exits every unregistered one, so every validator active from F on holds the key it had at the upgrade. A conflict whose last shared finalized checkpoint is at or after F holds the counted stake accountable; one whose last shared checkpoint is before F need not (fork.md, `upgrade_to_pq` note) | :128–146 | `computeValidators`, `upgradeToPqRing`, `getAttestingCandidates` | R2 |
 | **The counterexample to orbit-v2.** Under `eligibility < epoch` (f5eee2265 beacon-chain.md:1354), one active validator late-registers key A on one branch and key B on another, and both enter the orbit | :23 | a control against orbit-v2, not this model | R2 (accepted, r563) |

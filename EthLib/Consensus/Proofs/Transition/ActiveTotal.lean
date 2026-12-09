@@ -1,7 +1,6 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.AttestingKept
-public import EthLib.Consensus.Proofs.Transition.AttesterRecordsEpoch
 public import EthLib.Consensus.Proofs.Transition.FfgStake
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaised

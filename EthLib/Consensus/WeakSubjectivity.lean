@@ -1,6 +1,6 @@
 module
 
-public import EthLib.Consensus.Churn
+public import EthLib.Consensus.AttestingSets
 public import EthLib.Consensus.ForkChoice.Store
 
 /-!
@@ -136,7 +136,8 @@ So a state without active validators has no period, nor has a churn quotient of 
 def computeWeakSubjectivityPeriodPhase0 (config : Config) (state : BeaconState preset fork) :
     Except WeakSubjectivityError Epoch := do
   -- `N` is the number of validators active in the current epoch.
-  let N := (getActiveValidatorIndices state (getCurrentEpoch state)).length.toUInt64
+  let N ← (ofNatChecked (← (getActiveValidatorIndicesChecked state (getCurrentEpoch state)).mapError
+    .accessor).length).mapError .arith
   -- `t = floor(floor(B / N) / ETH_TO_GWEI)`, for the total active balance `B`.
   let total ← (getTotalActiveBalance state).mapError .accessor
   let t := (← (divChecked total N).mapError .arith) / ETH_TO_GWEI
@@ -175,7 +176,7 @@ def computeWeakSubjectivityPeriodElectra (config : Config) (state : BeaconState 
 
 /-- From Gloas: the churn that the period counts, a weighted sum of the three churns.
 
-[EIP-8061] gives the weights.
+[EIP-8061] gives the weights. From PQ the core entry churn adds a fourth term, at weight 1.
 
 [EIP-8061]: https://eips.ethereum.org/EIPS/eip-8061#churn-computations
 -/
@@ -188,7 +189,13 @@ def gloasWeightedChurn (config : Config) (state : BeaconState preset fork) :
   -- The churn is `floor(2 * E / 3) + floor(A / 3) + C`, as EIP-8061 specifies.
   let exitPart := (← (mulChecked 2 exit).mapError .arith) / 3
   let sum ← (addChecked exitPart (activation / 3)).mapError .arith
-  (addChecked sum consolidation).mapError .arith
+  let sum ← (addChecked sum consolidation).mapError .arith
+  -- From PQ the core entry churn adds at weight 1, as PQ `compute_weak_subjectivity_period` at
+  -- spec 1dd41bfa6 says (WIP mirror of pq-fast/gloas-min-ring 1dd41bfa6).
+  if .pq ≤ fork then
+    let coreEntry ← (getCoreEntryChurnLimit config state).mapError .accessor
+    (addChecked sum coreEntry).mapError .arith
+  else return sum
 
 /-- From Gloas: the weak subjectivity period of a state, with the weighted churn. -/
 def computeWeakSubjectivityPeriodGloas (config : Config) (state : BeaconState preset fork) :

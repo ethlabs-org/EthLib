@@ -13,8 +13,6 @@ import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 import EthLib.Consensus.Proofs.Transition.SyncCommitteeProvenance
 public import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaised
-import EthLib.Consensus.Proofs.Transition.PqDeposits
-import EthLib.Consensus.Proofs.Transition.PqSeatWrites
 import EthLib.Consensus.Proofs.Transition.EpochPending
 import EthLib.Consensus.Proofs.Transition.ActiveTotal
 public import EthLib.Consensus.Proofs.Transition.Invariants
@@ -877,7 +875,7 @@ theorem hysteresis_of_advanceSlot (bands : preset.IncrementWithinUpwardBand)
     (computed : advanceSlot config checks state = .ok after)
     (boundary : after.slot % preset.SLOTS_PER_EPOCH = 0) (early : fork < .pq := by decide) :
     Hysteresis after :=
-  hysteresis_of_updateHysteresisAt early
+  hysteresis_of_updateHysteresisAt
     (updateHysteresisAt_of_advanceSlot bands computed boundary early)
 
 /-- A slot step of a run from genesis to an epoch's first slot ends within the bands of hysteresis.
@@ -986,7 +984,7 @@ theorem hysteresis_of_processSlots (bands : preset.IncrementWithinUpwardBand)
     {slot : Slot} (computed : processSlots config checks state slot = .ok after)
     (boundary : slot % preset.SLOTS_PER_EPOCH = 0) (early : fork < .pq := by decide) :
     Hysteresis after :=
-  hysteresis_of_updateHysteresisAt early
+  hysteresis_of_updateHysteresisAt
     (updateHysteresisAt_of_processSlots bands computed boundary early)
 
 end Epochs

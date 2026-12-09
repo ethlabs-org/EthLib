@@ -212,7 +212,10 @@ def decodeGossipInput {preset : Preset} {fork : Fork} (topic : String) (input : 
     else rejectArgument none "changes of BLS credentials travel only from Capella"
   | "beacon_block" => return .beaconBlock (← decodeInput (SignedBeaconBlock preset fork) input.data)
   | "beacon_attestation" =>
-    if electra : .pectra ≤ fork then
+    -- From PQ a subnet vote carries one XMSS signature.
+    if pq : .pq ≤ fork then
+      return .singleAttestationPq pq (← decodeInput SingleAttestationPq input.data) input.subnetId
+    else if electra : .pectra ≤ fork then
       return .singleAttestation electra (← decodeInput SingleAttestation input.data) input.subnetId
     else
       return .beaconAttestation (Nat.lt_of_not_le electra)

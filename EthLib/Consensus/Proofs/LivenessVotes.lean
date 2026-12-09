@@ -6,7 +6,6 @@ public import EthLib.Consensus.Proofs.Transition.EpochJustification
 public import EthLib.Consensus.Proofs.Transition.FfgFreshVotes
 import EthLib.Consensus.Proofs.ForkChoice.RealizedJustification
 import EthLib.Consensus.Proofs.Transition.SlashedFlags
-import EthLib.Consensus.Proofs.Transition.AttesterRecordsRun
 
 /-!
 # Proofs: the votes of an honest continuation count for the target and add no slashable pair
@@ -648,9 +647,8 @@ private theorem laws {fork : Fork} :
   proposerLookahead _ _ := of_validators
   ptcWindow _ _ := of_validators
   registerDepositIdentity _ _ _ _ _ _ _ := of_validators
-  recordsPush _ _ _ := of_validators
-  recordsPrune _ _ _ _ := of_validators
-  recordsSet _ _ _ _ := of_validators
+  coreEntryBalance _ _ := of_validators
+  attestingSets _ _ := of_validators
   preregistrationExpiry _ _ := of_validators
   bookConsolidation _ _ _ _ _ _ _ _ _ := of_validators
 

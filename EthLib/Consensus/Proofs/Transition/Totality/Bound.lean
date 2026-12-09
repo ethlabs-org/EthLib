@@ -122,12 +122,15 @@ theorem Config.divisorsPositive_mainnet : Config.mainnet.DivisorsPositive := by
 theorem Config.divisorsPositive_minimal : Config.minimal.DivisorsPositive := by
   constructor <;> decide
 
-/-- From PQ, the reserve rewards divide by a positive quotient. -/
-structure Config.PqQuotientsFit (config : Config) : Prop where
-  reserve : config.RESERVE_REWARD_QUOTIENT ≠ 0
+/-- From PQ, the quotients that the epoch reads fit.
+
+The ring at spec 0ea9ee01d reads no PQ quotient, so this asks nothing.
+
+It used to ask for a positive `RESERVE_REWARD_QUOTIENT`, which the ring removes. -/
+structure Config.PqQuotientsFit (config : Config) : Prop
 
 /-- The quotients of the mainnet configuration fit at PQ. -/
-theorem Config.pqQuotientsFit_mainnet : Config.mainnet.PqQuotientsFit := ⟨by decide⟩
+theorem Config.pqQuotientsFit_mainnet : Config.mainnet.PqQuotientsFit := ⟨⟩
 
 /-- The churn quotient of exits and deposits is positive.
 
@@ -404,22 +407,25 @@ private theorem sumMarked_le_effectiveBalanceSum {state : BeaconState preset for
 
 The registry must stay within its limit.
 
+From PQ the attesting set of the current epoch must be held, and its members in the registry.
+
 The total is then one increment, or at least one increment and at most that sum. -/
 theorem getTotalActiveBalance_exists_ok {state : BeaconState preset fork}
-    (within : state.RegistryWithinLimit) (summed : effectiveBalanceSum state < 2 ^ 64) :
+    (within : state.RegistryWithinLimit) (summed : effectiveBalanceSum state < 2 ^ 64)
+    (inRange : AttestingSetsInRange state) (held : AttestingSetHeld state (getCurrentEpoch state)) :
     ∃ total, getTotalActiveBalance state = .ok total ∧
       preset.EFFECTIVE_BALANCE_INCREMENT ≤ total ∧
       (total = preset.EFFECTIVE_BALANCE_INCREMENT ∨ total.toNat ≤ effectiveBalanceSum state) := by
   have inside : ∀ i ∈ getActiveValidatorIndices state (getCurrentEpoch state),
       i.toNat < state.validators.data.size := by
-    exact fun i member => lt_size_of_mem_getActiveValidatorIndices member
+    exact fun i member => lt_size_of_mem_getActiveValidatorIndices inRange member
   have lt := Nat.lt_of_le_of_lt (sumMarked_le_effectiveBalanceSum (state := state)
     (markIndices state.validators.data.size
       (getActiveValidatorIndices state (getCurrentEpoch state)))) summed
   have ok : getTotalActiveBalance state = .ok (max preset.EFFECTIVE_BALANCE_INCREMENT
       (sumMarked state.validators.data (markIndices state.validators.data.size
         (getActiveValidatorIndices state (getCurrentEpoch state)))).toUInt64) := by
-    rw [getTotalActiveBalance, getActiveValidatorIndicesChecked_of_within within]
+    rw [getTotalActiveBalance, getActiveValidatorIndicesChecked_of_within within held]
     exact getTotalBalance_ok_iff.mpr ⟨inside, lt, rfl⟩
   refine ⟨_, ok, le_getTotalBalance (getTotalActiveBalance_ok ok), ?_⟩
   rw [UInt64.max_def]
@@ -428,6 +434,18 @@ theorem getTotalActiveBalance_exists_ok {state : BeaconState preset fork}
     rw [Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt lt]
     exact sumMarked_le_effectiveBalanceSum _
   · exact .inl rfl
+
+/-- Before PQ, the total active balance succeeds when the effective balances sum below 2^64.
+
+No attesting set is read. -/
+theorem getTotalActiveBalance_exists_ok_of_lt {state : BeaconState preset fork}
+    (before : fork < .pq) (within : state.RegistryWithinLimit)
+    (summed : effectiveBalanceSum state < 2 ^ 64) :
+    ∃ total, getTotalActiveBalance state = .ok total ∧
+      preset.EFFECTIVE_BALANCE_INCREMENT ≤ total ∧
+      (total = preset.EFFECTIVE_BALANCE_INCREMENT ∨ total.toNat ≤ effectiveBalanceSum state) :=
+  getTotalActiveBalance_exists_ok within summed (AttestingSetsInRange.of_lt before state)
+    (AttestingSetHeld.of_lt before state _)
 
 /-- A total active balance is at least one increment.
 

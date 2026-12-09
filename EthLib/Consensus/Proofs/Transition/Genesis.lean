@@ -48,7 +48,6 @@ theorem emptyGenesisState_invariant (before : fork < .altair) (genesisTime : UIn
   partialWithdrawalsInside electra :=
     absurd before (Nat.not_lt_of_le (Nat.le_trans (by decide) electra))
   registryIndexable := by simp [BeaconState.RegistryIndexable, emptyGenesisState]
-  records := RecordsKept.of_lt (Nat.lt_trans before (by decide))
 
 theorem EpochFrameLaws.genesisDeposit
     {R : BeaconState preset fork → BeaconState preset fork → Prop} (laws : EpochFrameLaws R)
@@ -96,7 +95,7 @@ private theorem Invariant.withGenesisValidatorsRoot {root : Root} (holds : Invar
     Invariant { state with genesisValidatorsRoot := root } :=
   ⟨holds.balancesMatch, holds.exitsOrdered, holds.ordered, holds.settled, holds.aligned,
     holds.sweepStartInside, holds.builderSweepStartInside, holds.partialWithdrawalsInside,
-    holds.registryIndexable, fun pq => (holds.records pq).of_same rfl (.of_data rfl)⟩
+    holds.registryIndexable⟩
 
 /-- The genesis state built from deposits, one stage at a time.
 
@@ -199,7 +198,6 @@ theorem initializeBeaconStateFromEth1_invariant {eth1BlockHash : Hash32} {eth1Ti
   --
   -- Its checkpoints all have the genesis epoch, so they are in order and settled.
   exact (frame.invariant (emptyGenesisState_invariant (lt_altair_of_phase0 phase0) _ _ _ _)
-    (RecordsKept.of_lt (Nat.lt_trans (lt_altair_of_phase0 phase0) (by decide)))
     ).withGenesisValidatorsRoot
 
 /-- A candidate state launches the chain exactly when it is late enough.
