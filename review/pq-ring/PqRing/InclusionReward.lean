@@ -153,8 +153,9 @@ theorem attestationProposerReward_le {s : RingState preset} {targetEpoch : Epoch
 
 Each set flag of position `j` holds `R j · w_f`, a bound on the numerator its setting adds.
 
-A call adds its numerator to the potential, so over an epoch the numerators sum to at most the
-potential of all flags. -/
+A call raises the potential by at least its numerator.
+
+So over an epoch the numerators sum to at most the potential of all flags. -/
 
 /-- The potential of one position's flags: `Σ_f [f set] · R j · w_f`. -/
 def flagPotential (R : Nat → Nat) (j : Nat) (flags : ParticipationFlags) : Nat :=
