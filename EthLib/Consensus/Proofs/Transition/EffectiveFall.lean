@@ -145,10 +145,10 @@ field, a rise bounded by its gain in balance, and a value within its largest eff
 private def RaiseFunded {f : Fork} (j : ℕ) (s t : BeaconState preset f) : Prop :=
   ∀ v, s.validators.data[j]? = some v → ∃ w, t.validators.data[j]? = some w ∧
     w = { v with effectiveBalance := w.effectiveBalance } ∧
-    (v.effectiveBalance.toNat ≤ (getMaxEffectiveBalance preset v).toNat →
+    (v.effectiveBalance.toNat ≤ (withdrawalMaxEffectiveBalance preset f v).toNat →
       v.effectiveBalance.toNat ≤ w.effectiveBalance.toNat) ∧
     w.effectiveBalance.toNat ≤
-      max v.effectiveBalance.toNat (getMaxEffectiveBalance preset v).toNat ∧
+      max v.effectiveBalance.toNat (withdrawalMaxEffectiveBalance preset f v).toNat ∧
     w.effectiveBalance.toNat + actualBalanceAt ⟨f, s⟩ j ≤
       v.effectiveBalance.toNat + actualBalanceAt ⟨f, t⟩ j
 
@@ -164,13 +164,15 @@ private theorem RaiseFunded.trans {f : Fork} {j : ℕ} {a b c : BeaconState pres
   intro v found
   obtain ⟨u, atU, sameU, upU, capU, fundU⟩ := one v found
   obtain ⟨w, atW, sameW, upW, capW, fundW⟩ := two u atU
-  have maxSame : getMaxEffectiveBalance preset u = getMaxEffectiveBalance preset v := by
+  have maxSame :
+      withdrawalMaxEffectiveBalance preset f u = withdrawalMaxEffectiveBalance preset f v := by
     rw [sameU]; rfl
   rw [maxSame] at upW capW
   -- Within its largest value the effective balance stays there, so it only rises.
   refine ⟨w, atW, by rw [sameW, sameU], fun low => ?_, ?_, by omega⟩
   · have := upU low
-    have : u.effectiveBalance.toNat ≤ (getMaxEffectiveBalance preset v).toNat := by omega
+    have : u.effectiveBalance.toNat ≤ (withdrawalMaxEffectiveBalance preset f v).toNat := by
+      omega
     have := upW this
     omega
   · omega
@@ -219,7 +221,7 @@ private theorem raiseFunded_credit {f : Fork} {j : ℕ} {s u t : BeaconState pre
     simp only [ite_true] at balance
     refine ⟨{ v with effectiveBalance :=
         (min (sum - amount % preset.EFFECTIVE_BALANCE_INCREMENT)
-          (getMaxEffectiveBalance preset v)) },
+          (withdrawalMaxEffectiveBalance preset f v)) },
       by simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set],
       rfl, fun low => ?_, ?_, ?_⟩ <;> simp only [UInt64.toNat_min, subNat]
     · omega
@@ -387,8 +389,8 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
   match run with
   | { justified, justifiedOk, scored, scoredOk, rewarded, rewardedOk, reserved, reservedOk,
       registered, registeredOk, slashed, slashedOk, reset, resetOk, deposited, depositedOk,
-      consolidated, consolidatedOk, paid, paidOk, settled, settledOk := between, updated,
-      updatedOk, laterOk := trace, .. } => ?_
+      consolidated, consolidatedOk, seated, seatedOk, paid, paidOk, settled,
+      settledOk := between, updated, updatedOk, laterOk := trace, .. } => ?_
   have justifiedEdge := EpochStage.action_cases.mp justifiedOk
   -- From PQ the rewards of the reserve only raise balances.
   have reservedEdge := EpochStage.action_cases.mp reservedOk
@@ -474,12 +476,29 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
       (frame_processRegistryUpdates registeredEq).slot.trans reservedSlot
   -- The validator keeps its effective balance, flag and credentials up to the update.
   have consolidatedEdge := EpochStage.action_cases.mp consolidatedOk
-  have settledSame : settled.validators = consolidated.validators ∧
-      settled.balances = consolidated.balances := by
+  -- From PQ the seat pass keeps each validator's effective balance and credentials.
+  have seatedSame : ValidatorsKept consolidated seated ∧
+      seated.balances = consolidated.balances ∧
+      seated.validators.data.size = consolidated.validators.data.size := by
+    have edge := EpochStage.action_cases.mp seatedOk
+    simp only [EpochStage.Edge] at edge
+    split at edge
+    · obtain ⟨_, _, prunedOk, betweenOk, afterOk⟩ := edge
+      obtain ⟨kept, balances, -⟩ := seatPass_kept prunedOk betweenOk afterOk
+      exact ⟨kept, balances, (sameSizes_seatPass prunedOk betweenOk afterOk).1⟩
+    · subst edge
+      exact ⟨ValidatorsKept.refl _, rfl, rfl⟩
+  have settledSame : ValidatorsKept consolidated settled ∧
+      settled.balances = consolidated.balances ∧
+      settled.validators.data.size = consolidated.validators.data.size := by
     have edge := EpochStage.action_cases.mp paidOk
     have later := sameBalancesRegistryScores_between between
-    exact ⟨later.2.1.trans (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩),
-      later.1.trans (edge.balances_eq ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩)⟩
+    have validators := later.2.1.trans (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩)
+    refine ⟨seatedSame.1.trans (ValidatorsKept.of_eq validators),
+      (later.1.trans (edge.balances_eq ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩)).trans
+        seatedSame.2.1, ?_⟩
+    rw [validators]
+    exact seatedSame.2.2
   have keptAll : ValidatorsKept reserved deposited :=
     registryKept.trans <|
       (ValidatorsKept.of_eq (congrArg BeaconState.validators slashedFrame)).trans <|
@@ -568,9 +587,7 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
   have consolidatedStep := consolidatedPair.1
   obtain ⟨raisedKept, atConsolidated, sameRaised, upRaised, capRaised, fundRaised⟩ :=
     consolidatedPair.2.1 kept atKept
-  have atSettled : settled.validators.data[i]? = some raisedKept := by
-    rw [settledSame.1]
-    exact atConsolidated
+  obtain ⟨settledKept, atSettled, sameSettled⟩ := settledSame.1 i raisedKept atConsolidated
   -- The balance after the rewards reaches the update, no lower.
   have notLowered : BalanceNotLowered i rewarded settled :=
     (reservedKept.2.1 i).trans <|
@@ -579,7 +596,7 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
         by rw [slashedBalance]; exact atEarlier, UInt64.le_refl _⟩ :
           BalanceNotLowered i registered slashed) <|
       (BalanceNotLowered.of_balances resetSame.2.1 i).trans <| depositedStep.2.1.trans <|
-      consolidatedStep.trans (BalanceNotLowered.of_balances settledSame.2 i)
+      consolidatedStep.trans (BalanceNotLowered.of_balances settledSame.2.1 i)
   have notLoweredDeposited : BalanceNotLowered i rewarded deposited :=
     (reservedKept.2.1 i).trans <|
     (BalanceNotLowered.of_balances (processRegistryUpdates_balances registeredEq) i).trans <|
@@ -615,7 +632,7 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
       · exact (frame_processPendingConsolidations edge).balancesMatch depositedMatch
       · subst edge; exact depositedMatch
     unfold BalancesMatch at consolidatedMatch ⊢
-    rw [settledSame.1, settledSame.2]
+    rw [settledSame.2.2, settledSame.2.1]
     exact consolidatedMatch
   obtain ⟨settledBalance, owned⟩ : ∃ b, settled.balances.data[i]? = some b :=
     ⟨_, Array.getElem?_eq_getElem (by
@@ -625,52 +642,34 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
   obtain ⟨cap, effective, capCases, -, atUpdated, effectiveOk⟩ :=
     processEffectiveBalanceUpdates_effectiveBalance_eq_cap updatedEq atSettled owned
   -- From Electra the largest effective balance is that of the credentials.
-  have largestOld : old.effectiveBalance.toNat ≤ (getMaxEffectiveBalance preset kept).toNat ∨
-      raisedKept = kept := by
-    by_cases electra : .pectra ≤ f
-    · left
-      have largest : old.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset f kept := by
-        rw [withdrawalMaxEffectiveBalance_of_credentials sameKept.2.2.1]
-        exact capped
-      simpa [withdrawalMaxEffectiveBalance, electra, UInt64.le_iff_toNat_le] using largest
-    · right
-      have same := consolidatedPair.2.2 electra
-      rw [same, atKept, Option.some.injEq] at atConsolidated
-      exact atConsolidated.symm
+  have largestOld :
+      old.effectiveBalance.toNat ≤ (withdrawalMaxEffectiveBalance preset f kept).toNat := by
+    rw [withdrawalMaxEffectiveBalance_of_credentials sameKept.2.2.1]
+    exact UInt64.le_iff_toNat_le.mp capped
   -- The consolidations raise the effective balance only, and only within what they credit.
   have rise : old.effectiveBalance.toNat ≤ raisedKept.effectiveBalance.toNat := by
-    rcases largestOld with low | same
-    · rw [← sameKept.2.1] at low ⊢
-      exact upRaised low
-    · rw [same, sameKept.2.1]
+    rw [← sameKept.2.1] at largestOld ⊢
+    exact upRaised largestOld
   have raisedCapped : raisedKept.effectiveBalance.toNat ≤
       (withdrawalMaxEffectiveBalance preset f raisedKept).toNat := by
     have credentials : raisedKept.withdrawalCredentials = old.withdrawalCredentials := by
       rw [sameRaised]; exact sameKept.2.2.1
     rw [withdrawalMaxEffectiveBalance_of_credentials credentials]
     have oldCap := UInt64.le_iff_toNat_le.mp capped
-    rcases largestOld with low | same
-    · by_cases electra : .pectra ≤ f
-      · have maxSame : getMaxEffectiveBalance preset kept =
-            withdrawalMaxEffectiveBalance preset f old := by
-          rw [← withdrawalMaxEffectiveBalance_of_credentials sameKept.2.2.1]
-          simp [withdrawalMaxEffectiveBalance, electra]
-        rw [maxSame] at capRaised
-        rw [sameKept.2.1] at capRaised
-        omega
-      · have same := consolidatedPair.2.2 electra
-        rw [same, atKept, Option.some.injEq] at atConsolidated
-        rw [← atConsolidated, sameKept.2.1]
-        exact oldCap
-    · rw [same, sameKept.2.1]
-      exact oldCap
+    rw [withdrawalMaxEffectiveBalance_of_credentials sameKept.2.2.1, sameKept.2.1] at capRaised
+    omega
   -- The cap of the update is the largest effective balance, or from PQ a frozen one.
-  have sweepCapped : raisedKept.effectiveBalance ≤ cap := by
+  -- The seat pass keeps the effective balance and the credentials up to the update.
+  have settledCapped : settledKept.effectiveBalance.toNat ≤
+      (withdrawalMaxEffectiveBalance preset f settledKept).toNat := by
+    rw [withdrawalMaxEffectiveBalance_of_credentials sameSettled.2.2.1, sameSettled.2.1]
+    exact raisedCapped
+  have sweepCapped : settledKept.effectiveBalance ≤ cap := by
     rcases capCases with frozen | largestCap
     · rw [frozen]
       exact UInt64.le_refl _
     · rw [largestCap]
-      exact UInt64.le_iff_toNat_le.mpr raisedCapped
+      exact UInt64.le_iff_toNat_le.mpr settledCapped
   have fall := updatedEffectiveBalance_fall bands sweepCapped effectiveOk
   have effectiveT : effectiveAt ⟨f, t⟩ i = effective.toNat := by
     simp [effectiveAt, tailSame, atUpdated]
@@ -690,8 +689,9 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
       obtain ⟨later, atLater, le⟩ := notLoweredDeposited earlier atRewarded
       simpa [actualBalanceAt, atRewarded, atLater] using UInt64.le_iff_toNat_le.mp le
   have settledActual : actualBalanceAt ⟨f, consolidated⟩ i = settledBalance.toNat := by
-    simp [actualBalanceAt, ← settledSame.2, owned]
+    simp [actualBalanceAt, ← settledSame.2.1, owned]
   rw [sameKept.2.1, settledActual] at fundRaised
+  rw [sameSettled.2.1] at fall
   rw [effectiveT]
   exact fallGap_raise rise fundRaised lowDeposited fall
 
