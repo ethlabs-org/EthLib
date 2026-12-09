@@ -1700,3 +1700,91 @@ The classes come from the audit table in #13/7541244242 and #13/7541244711; path
 `Transition/Totality/FlagsAttesting`
 - `FlagsAttesting.of_lt_pq`: forced, since the flags attest vacuously before PQ.
 - `flagsAttesting_of_chainSteps_of_lt_pq`: covered by `flagsAttesting_of_chainSteps`, which holds at every fork.
+
+## Forced rows: the evidence for each (r394 audit)
+
+Each public theorem below takes a `… < .pq` binder because its statement is false at PQ, is about an object PQ removes, or is a pre-PQ fact by design.
+Spec lines are in `specs/_features/pq/` of ethlabs consensus-specs `pq-fast/gloas-min` at `71f90794f`.
+The landing commit is the one that added the binder.
+A row marked "no kernel control yet" rests on the cited reason only.
+The review column records what is on file; the r402 batch assigns the rest.
+
+| Theorem | Evidence | Landed | Review |
+|---|---|---|---|
+| `getActiveValidatorIndicesChecked_eq_error` | broken: from PQ the checked read returns the record indices unconverted (`Accessors.lean:213–214`), so it never overflows; control by T-bdd057f0 pending | `75c7db9d2` | pending |
+| `lt_of_getActiveValidatorIndicesChecked_ok` | broken: as the row above; success bounds no position; control by T-bdd057f0 pending | `75c7db9d2` | pending |
+| `dutiesResponse_sync_unknown` | removed: no sync committees (beacon-chain.md:220) | `d47bd19c4` | pending |
+| `bootstrapFor_ok_of_reachable` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | pending |
+| `bootstrapFor_error_iff_of_reachable` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | pending |
+| `reservedReplay_upgrades` | broken: the upgrade lowers exits (`UpgradePq.lean:52–64`); control `upgrade_lowers_assigned_exit` (`8fd8e28e0`) | `1905b7c8c` | pending |
+| `singleAttesterSlashing` | removed: PQ indexed attestations carry `XMSSSignatures` (beacon-chain.md:495) | `29229a911` | pending |
+| `Step.balanceEvents_no_reserve` | by design: reserve events start at PQ | `8af1dc0ca` | pending |
+| `xmssVoteCalls_before` | by design: no XMSS call before PQ | `0785096f4` | pending |
+| `xmssHeaderCalls_before` | by design: no XMSS call before PQ | `2fe5b7e35` | pending |
+| `charge_activated` | broken: a validator gets an exit with activation `FAR` through the losing admission (`EpochPending.lean:63–69`), the unseated entrants (`EpochUpdates.lean:173–182`) or the upgrade lowering (`UpgradePq.lean:52–64`); no kernel control yet | `33b496ab5` | pending |
+| `Run.charge_of_exit` | broken: an exit can come without a departure charge, through the losing admission (`EpochPending.lean:63–69`), the unseated entrants (`EpochUpdates.lean:173–182`) or the upgrade lowering (`UpgradePq.lean:52–64`); no kernel control yet | `88c373f90` | pending |
+| `onPayloadAttestationMessage_from_block` | removed: blocks carry no payload attestations (beacon-chain.md:222–225) | `909674fcb` | pending |
+| `notifyPtcMessages_of_zero` | removed: blocks carry no payload attestations (beacon-chain.md:222–225) | `5d37b687b` | pending |
+| `syncCommitteeAtSlot_of_period` | removed: no sync committees (beacon-chain.md:220) | `646cf9943` | pending |
+| `lt_of_mem_getCommitteeIndices_constructAggregateOfSingleAttestations` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `bca743201` | pending |
+| `isValidIndexedAttestation_of_fastAggregateVerify` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `bca743201` | pending |
+| `isValidIndexedAttestation_constructAggregateOfSingleAttestations` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `bca743201` | pending |
+| `validateAggregateInCommittee_constructAggregateOfSingleAttestations_eq_accept` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `bca743201` | pending |
+| `AttestationSignature.bls_ofBls` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `249995bfa` | pending |
+| `mapM_sign_eq_of_forall₂` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `249995bfa` | pending |
+| `fastAggregateVerify_getAggregateSignature` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `249995bfa` | pending |
+| `constructAggregateOfSingleAttestations_spec` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `249995bfa` | pending |
+| `honestAttestation_exists_ok` | removed: the BLS aggregate (beacon-chain.md:133–134); the helper refuses at PQ before committee lookup | `6818efcf9` | pending |
+| `verifyExecutionPayloadBidSignature_of_sign` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `59163810e` | pending |
+| `verifyExecutionPayloadEnvelopeSignature_of_sign` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `57e7b6f59` | pending |
+| `honestSlotAggregate_exists_ok` | removed: the BLS aggregate (beacon-chain.md:133–134); the helper refuses at PQ before committee lookup | `aecb18f09` | GPT ACCEPT, `aecb18f09` |
+| `verifyBlockSignature_of_getBlockSignature` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `bca743201` | pending |
+| `processRandao_ne_invalidRandaoReveal` | removed: the RANDAO reveal is a VRF proof (beacon-chain.md:520) | `bca743201` | pending |
+| `validatePtcMessage_getPayloadAttestationMessageSignature` | removed: PTC votes stay but carry leanXMSS signatures (beacon-chain.md:133–134, 222–225) | `909674fcb` | pending |
+| `isValidProposerPreferencesSignature_of_sign` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `8d49521ae` | pending |
+| `getSignedProposerPreferences_ok` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `8d49521ae` | pending |
+| `stateForkAtSlot_gindices` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | pending |
+| `lightClientGindices_eq_of_glamsterdam_le` | removed: no sync committees (beacon-chain.md:220) | `fcd9b4289` | Claude only; GPT owed |
+| `getLcExecutionRoot_rebuild` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | pending |
+| `LightClientHeader.isValidLightClientHeader_toGloas` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | pending |
+| `LightClientHeader.isValidLightClientHeader_upgrade` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | pending |
+| `activeKept_upgradeNext` | broken: the upgrade reassigns epochs; see `upgradeNext_validators_of_electra` and control `upgrade_lowers_assigned_exit` (`8fd8e28e0`) | `20f04ebfc` | pending |
+| `upgradeNext_validators_of_electra` | broken: a registered validator with activation 0 outside the signer cut becomes a reserve with activation `FAR` (`UpgradePq.lean:52–64`); no kernel control yet | `5039fb50a` | pending |
+| `isValidIndexedAttestation_lt_size` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `343763a6a` | pending |
+| `RecordsKept.of_lt` | by design: no attester records before PQ | `96b18c81c` | pending |
+| `randaoRevealValid_of_lt_pq` | removed: the RANDAO reveal is a VRF proof (beacon-chain.md:520) | `eb2e09a34` | pending |
+| `Run.split_firstPq` | by design: the split at the first PQ state | `d3b694f82` | pending |
+| `Run.split_ne_far` | by design: the pre-PQ half of the split | `d3b694f82` | pending |
+| `processUpgrades_validators_of_electra` | broken: controls `upgrade_lowers_assigned_exit`, `upgrade_assigns_exit_without_churn` (`8fd8e28e0`) | `07f6a344a` | GPT pending |
+| `processUpgrades_retained_data` | broken: as the row above | `07f6a344a` | GPT pending |
+| `advanceSlotAcross_consolidationQueue` | broken: control `admission_moves_consolidation_queue` (`8fd8e28e0`) | `07f6a344a` | GPT pending |
+| `departure_charges_le_window_electra_cap` | broken: controls `upgrade_assigns_exit_without_churn`, `admission_moves_consolidation_queue` (`8fd8e28e0`) | `07f6a344a` | GPT pending |
+| `queueCarry_le_of_tail` | broken: as the row above | `07f6a344a` | GPT pending |
+| `ReserveRaised.eq_of_lt` | by design: no reserve before PQ | `09036f696` | pending |
+| `OutsideReserve.of_lt` | by design: no reserve before PQ | `09036f696` | pending |
+| `Run.outsideAll_of_lt` | by design: no reserve before PQ | `09036f696` | pending |
+| `activatedEligible_processRegistryUpdates_prePq` | by design: the pre-PQ half of Q | `b925babe6` | pending |
+| `activatedEligible_processEpoch_prePq` | by design: the pre-PQ half of Q | `b925babe6` | pending |
+| `Run.activatedEligible_firstPq` | by design: the step into PQ | `b925babe6` | pending |
+| `updateRegistryEntryElectra_breaks_of_finalized_far` | by design: a control for the forks from Electra to Heze | `b925babe6` | pending |
+| `processRegistryUpdates_ok_of_electra` | broken: Lean execution of the registry stage at `35659128482` (executable, not kernel) | `6e6936b5c` | pending |
+| `processRegistryUpdates_invariant_of_electra` | broken: refill can consume churn that the Electra fold keeps; no kernel control yet | `6e6936b5c` | pending |
+| `hysteresis_of_updateHysteresisAt` | broken: a compounding reserve at 32 ETH effective and 40 ETH actual stays at 32 ETH (see `processEffectiveBalanceUpdates_hysteresis`); no kernel control yet | `6e6936b5c` | pending |
+| `processEffectiveBalanceUpdates_hysteresis` | broken: the same 32 versus 40 ETH reserve; no kernel control yet | `6e6936b5c` | pending |
+| `NearExitKept.transport_of_split` | by design: starts before PQ and splits at the first PQ state | `3d3501c02` | pending |
+| `processDepositRequest_of_fusaka` | broken: a mismatching XMSS request leaves the state unchanged; no kernel control yet | `75ab0a830` | pending |
+| `processDepositRequest_ok` | broken: the slot-7 request, checked by Lean reduction | `57ae316d2` | pending |
+| `parentRequestsRoot_of_before` | broken: the Heze-parent exit count, prefix check at `41ec304f` | `646cf9943` | pending |
+| `parentRequestsRoot_of_not_before` | broken: one preregistration changes the count from 0 to 1; no kernel control yet | `646cf9943` | pending |
+| `applyParentExecutionPayload_ok` | broken: as the row above; no kernel control yet | `0ac4f881e` | pending |
+| `initiateValidatorExit_registeredEligible` | broken: the `slashValidator` witness at `263eb5fe` runs through it | `8f8d23e78` | reviewed, family not stated |
+| `queueConsolidation_registeredEligible` | broken: the source keeps its registration with a finite exit; no kernel control yet | `b72c4bbb6` | pending |
+| `slashValidator_registeredEligible` | broken: executable witness at `263eb5fe` | `b72c4bbb6` | reviewed, family not stated |
+| `processBlock_registeredEligible` | broken: a block slashing, as `slashValidator`; control by T-bdd057f0 pending | `b72c4bbb6` | reviewed, family not stated |
+| `processRegistryUpdates_registeredEligible` | broken: executable witness at `263eb5fe` | `b72c4bbb6` | reviewed, family not stated |
+| `registryLifecycle_upgradeNext` | broken: the upgrade lowers exits; control `upgrade_lowers_assigned_exit` (`8fd8e28e0`) | `b72c4bbb6` | pending |
+| `writesRegistry_processDepositRequest` | broken: the slot-7 request, checked by Lean reduction | `20ca840a8` | OpenAI ACCEPT, `3dc3d9cbd` |
+| `processEffectiveBalanceUpdates_effectiveBalance_eq` | broken: owner kernel check, 35 versus 32 ETH | `db6010b0e` | OpenAI ACCEPT |
+| `processEffectiveBalanceUpdates_effectiveBalance` | broken: the same kernel check | `db6010b0e` | OpenAI ACCEPT |
+| `processEpoch_earliestConsolidationEpoch` | broken: the registry-stage execution at `35659128482` moves the cursor from 0 to 15 | `9084ac0a5` | pending |
+| `FlagsAttesting.of_lt_pq` | by design: vacuous before PQ | `2be4c338c` | pending |
