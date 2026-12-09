@@ -23,19 +23,18 @@ open Base Uint64
 
 variable {preset : Preset} {fork : Base.Fork} {state after : BeaconState preset fork}
 
+-- The state and the index stay as named arguments for callers, though the cap reads neither.
+set_option linter.unusedVariables false in
 /-- The cap of the update of one effective balance at a registry position, as the update reads it.
 
-It is the largest effective balance of the validator.
-
-From PQ an active validator without a seat has its own effective balance as its cap instead. -/
+It is the largest effective balance of the validator, at every fork. -/
 abbrev effectiveBalanceUpdateCap (state : BeaconState preset fork) (index : Nat)
     (validator : Validator) : Gwei :=
-  if pq : .pq ≤ fork then effectiveBalanceCapOf state pq index.toUInt64 validator
-  else withdrawalMaxEffectiveBalance preset fork validator
+  withdrawalMaxEffectiveBalance preset fork validator
 
 /-- The cap of an update is the effective balance of the validator or its largest one.
 
-Before PQ it is the largest one. -/
+It is the largest one, at every fork. -/
 theorem effectiveBalanceUpdateCap_cases (state : BeaconState preset fork) (index : Nat)
     (validator : Validator) :
     (effectiveBalanceUpdateCap state index validator = validator.effectiveBalance ∨
@@ -43,45 +42,22 @@ theorem effectiveBalanceUpdateCap_cases (state : BeaconState preset fork) (index
         withdrawalMaxEffectiveBalance preset fork validator) ∧
     (fork < .pq → effectiveBalanceUpdateCap state index validator =
       withdrawalMaxEffectiveBalance preset fork validator) := by
-  unfold effectiveBalanceUpdateCap
-  refine ⟨?_, fun early => ?_⟩
-  · split
-    · rename_i pq
-      have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
-      unfold effectiveBalanceCapOf
-      split
-      · exact .inl rfl
-      · exact .inr (by simp [withdrawalMaxEffectiveBalance, electra])
-    · exact .inr rfl
-  · exact dite_eq_right_of_eq_false (eq_false (Nat.not_le_of_lt early))
+  exact ⟨.inr rfl, fun _ => rfl⟩
 
-/-- What the cap of an update reads: the slot, the attester records and the exit epochs. -/
+/-- What the cap of an update read before e181c0d1e: the slot and the exit epochs. -/
 structure CapReads {fork : Fork} (s t : BeaconState preset fork) : Prop where
   slot : t.slot = s.slot
-  records : t.attesterRecords = s.attesterRecords
   exits : ∀ k : Nat, (t.validators.data[k]?).map (fun v : Validator => v.exitEpoch) =
     (s.validators.data[k]?).map (fun v : Validator => v.exitEpoch)
 
-/-- Two states with the same reads give every update the same cap. -/
+/-- Two states with the same reads give every update the same cap.
+
+The cap reads neither state, so the reads are not needed. -/
 theorem effectiveBalanceUpdateCap_congr {s t : BeaconState preset fork}
     (reads : CapReads s t) (index : Nat) (v : Validator) :
     effectiveBalanceUpdateCap t index v = effectiveBalanceUpdateCap s index v := by
-  unfold effectiveBalanceUpdateCap
-  split
-  · rename_i pq
-    have epoch : getCurrentEpoch t = getCurrentEpoch s := by simp only [getCurrentEpoch, reads.slot]
-    have seat : hasSeat t pq index.toUInt64 = hasSeat s pq index.toUInt64 := by
-      have exit := reads.exits index.toUInt64.toNat
-      unfold hasSeat getAttesterRecord?
-      rw [reads.records, epoch]
-      cases ht : t.validators.data[index.toUInt64.toNat]? <;>
-        cases hs : s.validators.data[index.toUInt64.toNat]? <;>
-        simp only [ht, hs, Option.map_none, Option.map_some, reduceCtorEq,
-          Option.some.injEq] at exit ⊢
-      cases Array.find? (fun x => x.validatorIndex == index.toUInt64)
-        (s.attesterRecords pq).data <;> simp only [exit]
-    simp only [effectiveBalanceCapOf, epoch, seat]
-  · rfl
+  cases reads
+  rfl
 
 /-- The two bands of hysteresis of a preset are each below 2^63 Gwei.
 
@@ -177,7 +153,7 @@ private theorem updateEffectiveBalance_capReads {index : Nat}
   obtain ⟨validator, found, balance, read, effectiveBalance, updated, set⟩ := computed
   obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
   have oldAt : state.validators.data[index]? = some validator := getValidatorAt_eq_ok_iff.mp found
-  refine ⟨rfl, rfl, fun k => ?_⟩
+  refine ⟨rfl, fun k => ?_⟩
   by_cases same : k = index
   · subst k
     simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set, oldAt]
@@ -291,9 +267,8 @@ private theorem processEffectiveBalanceUpdates_effectiveBalance_eq_capped
   -- The steps before keep what the cap reads.
   have middleReads : CapReads state middle :=
     foldlM_ok_rel (fun a b : BeaconState preset fork => CapReads a b)
-      (fun _ => ⟨rfl, rfl, fun _ => rfl⟩)
-      (fun one two => ⟨two.slot.trans one.slot, two.records.trans one.records,
-        fun k => (two.exits k).trans (one.exits k)⟩)
+      (fun _ => ⟨rfl, fun _ => rfl⟩)
+      (fun one two => ⟨two.slot.trans one.slot, fun k => (two.exits k).trans (one.exits k)⟩)
       (fun _ _ _ step => updateEffectiveBalance_capReads step) prefixOk
   have notEarlier : ∀ j ∈ (List.range state.validators.data.size).take index, j ≠ index := by
     intro j member
@@ -332,8 +307,7 @@ private theorem processEffectiveBalanceUpdates_effectiveBalance_eq_capped
       ⟨sizes.trans (sameSizes_updateEffectiveBalance step),
         (updateEffectiveBalance_ok step).1.trans kept,
         have two := updateEffectiveBalance_capReads step
-        ⟨two.slot.trans reads.slot, two.records.trans reads.records,
-          fun k => (two.exits k).trans (reads.exits k)⟩⟩)
+        ⟨two.slot.trans reads.slot, fun k => (two.exits k).trans (reads.exits k)⟩⟩)
     (fun j member current _ ⟨sizes, _⟩ step other => by
       obtain ⟨-, _, _, _, _, _, _, view⟩ := updateEffectiveBalance_ok step
       simp only [view, show j ≠ index from other, ite_false])
@@ -345,16 +319,14 @@ private theorem processEffectiveBalanceUpdates_effectiveBalance_eq_capped
       subst owner
       rw [effectiveBalanceUpdateCap_congr reads] at updated
       simp only [view, ite_true, located, H, Option.map_some, updated])
-    ⟨SameSizes.refl state, rfl, ⟨rfl, rfl, fun _ => rfl⟩⟩ computed
+    ⟨SameSizes.refl state, rfl, ⟨rfl, fun _ => rfl⟩⟩ computed
   rw [changed index (List.mem_range.mpr inside) rfl, found]
   exact ⟨effectiveBalance, by simp only [H, Option.map_some, scalar], scalar⟩
 
-/-- Before PQ, a successful pass applies the scalar effective-balance update at each index.
+/-- A successful pass applies the scalar effective-balance update at each index, at every fork.
 
-It uses the original validator and balance, and keeps every other field of that validator.
-
-At PQ the cap of the update can freeze the effective balance, so this cap does not hold there. -/
-theorem processEffectiveBalanceUpdates_effectiveBalance_eq (beforePq : fork < .pq)
+It uses the original validator and balance, and keeps every other field of that validator. -/
+theorem processEffectiveBalanceUpdates_effectiveBalance_eq
     (computed : processEffectiveBalanceUpdates state = .ok after) {index : Nat}
     {validator : Validator} (found : state.validators.data[index]? = some validator)
     {balance : Gwei} (owned : state.balances.data[index]? = some balance) :
@@ -362,15 +334,12 @@ theorem processEffectiveBalanceUpdates_effectiveBalance_eq (beforePq : fork < .p
       after.validators.data[index]? = some { validator with effectiveBalance } ∧
         updatedEffectiveBalance preset (withdrawalMaxEffectiveBalance preset fork validator)
           balance validator.effectiveBalance = .ok effectiveBalance := by
-  rw [← (effectiveBalanceUpdateCap_cases state index validator).2 beforePq]
   exact processEffectiveBalanceUpdates_effectiveBalance_eq_capped computed found owned
 
 /-- A successful pass applies the scalar effective-balance update at each validator's index.
 
-The cap is the one the update reads for the validator at the input of the pass.
-
-From PQ an active validator without a seat has its own effective balance as its cap; otherwise
-the cap is the largest effective balance of the fork. -/
+The cap is the one the update reads for the validator at the input of the pass: the largest
+effective balance of the fork. -/
 theorem processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap
     (computed : processEffectiveBalanceUpdates state = .ok after) {index : Nat}
     {validator : Validator} (found : state.validators.data[index]? = some validator)
@@ -383,8 +352,7 @@ theorem processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap
 
 /-- A successful pass applies the scalar effective-balance update at each validator's index.
 
-Its cap is the largest effective balance of the validator, or from PQ, for an active validator
-without a seat, its own effective balance. -/
+Its cap is the largest effective balance of the validator. -/
 theorem processEffectiveBalanceUpdates_effectiveBalance_eq_cap {fork : Fork}
     {state after : BeaconState preset fork}
     (computed : processEffectiveBalanceUpdates state = .ok after) {index : Nat}
@@ -408,10 +376,8 @@ The new effective balance is the old one, or at most the balance.
 
 In the second case it is also at most the largest effective balance of the validator.
 
-The largest value is that of the fork, which from Electra depends on the credentials.
-
-The theorem holds before PQ, where no cap freezes the effective balance. -/
-theorem processEffectiveBalanceUpdates_effectiveBalance (beforePq : fork < .pq)
+The largest value is that of the fork, which from Electra depends on the credentials. -/
+theorem processEffectiveBalanceUpdates_effectiveBalance
     (computed : processEffectiveBalanceUpdates state = .ok after) {index : Nat}
     {validator : Validator} (found : state.validators.data[index]? = some validator)
     {balance : Gwei} (owned : state.balances.data[index]? = some balance) :
@@ -421,20 +387,17 @@ theorem processEffectiveBalanceUpdates_effectiveBalance (beforePq : fork < .pq)
           effectiveBalance ≤ balance ∧
             effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork validator) := by
   obtain ⟨effectiveBalance, updated, computed⟩ :=
-    processEffectiveBalanceUpdates_effectiveBalance_eq beforePq computed found owned
+    processEffectiveBalanceUpdates_effectiveBalance_eq computed found owned
   exact ⟨effectiveBalance, updated, updatedEffectiveBalance_eq_or_le computed⟩
 
 /-! ## The update reads only the registry and the balances -/
 
 /-- The update of one effective balance reads the registry and the balances.
 
-From PQ its cap also reads the slot and the attester records.
-
 It writes only the registry.
 
-So it runs the same on any state that carries the same registry and balances, slot and records. -/
+So it runs the same on any state that carries the same registry and balances. -/
 theorem updateEffectiveBalance_transplant {index : Nat} (other : BeaconState preset fork)
-    (reads : .pq ≤ fork → other.slot = state.slot ∧ other.attesterRecords = state.attesterRecords)
     (computed : updateEffectiveBalance state index = .ok after) :
     updateEffectiveBalance
         { other with validators := state.validators, balances := state.balances } index =
@@ -442,25 +405,12 @@ theorem updateEffectiveBalance_transplant {index : Nat} (other : BeaconState pre
   simp only [updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at computed ⊢
   obtain ⟨validator, found, balance, read, effectiveBalance, updated, set⟩ := computed
   obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
-  -- The cap reads the same slot, records and exit epochs on both states.
-  have same : effectiveBalanceUpdateCap
-      { other with validators := state.validators, balances := state.balances } index validator =
-        effectiveBalanceUpdateCap state index validator := by
-    by_cases pq : .pq ≤ fork
-    · obtain ⟨slot, records⟩ := reads pq
-      exact effectiveBalanceUpdateCap_congr (s := state)
-        (t := { other with validators := state.validators, balances := state.balances })
-        ⟨slot, records, fun _ => rfl⟩ index validator
-    · simp only [effectiveBalanceUpdateCap, pq, ↓reduceDIte]
-  simp only [effectiveBalanceUpdateCap] at same
-  rw [← same] at updated
   refine ⟨validator, getValidatorAt_eq_ok_iff.mpr (getValidatorAt_eq_ok_iff.mp found), balance,
     getBalanceAt_eq_ok_iff.mpr (getBalanceAt_eq_ok_iff.mp read), effectiveBalance, updated, ?_⟩
   simp only [BeaconState.setValidatorAt, inside, ↓reduceDIte, BeaconState.putValidator]
 
 private theorem foldlM_updateEffectiveBalance_transplant (other : BeaconState preset fork) :
     ∀ {indices : List Nat} {state after : BeaconState preset fork},
-      (.pq ≤ fork → other.slot = state.slot ∧ other.attesterRecords = state.attesterRecords) →
       indices.foldlM updateEffectiveBalance state = .ok after →
       indices.foldlM updateEffectiveBalance
           { other with validators := state.validators, balances := state.balances } =
@@ -468,27 +418,21 @@ private theorem foldlM_updateEffectiveBalance_transplant (other : BeaconState pr
   intro indices
   induction indices with
   | nil =>
-    intro state after _ computed
+    intro state after computed
     cases computed
     rfl
   | cons index rest ih =>
-    intro state after same computed
+    intro state after computed
     rw [List.foldlM_cons] at computed ⊢
     obtain ⟨middle, step, folded⟩ := bind_ok_iff.mp computed
-    rw [updateEffectiveBalance_transplant other same step]
-    have reads := updateEffectiveBalance_capReads step
-    exact ih (fun pq => ⟨(same pq).1.trans reads.slot.symm,
-      (same pq).2.trans reads.records.symm⟩) folded
+    rw [updateEffectiveBalance_transplant other step]
+    exact ih folded
 
 /-- The update of the effective balances runs alike on states with equal registries and balances.
-
-From PQ the states must also have the same slot and attester records, which the cap reads;
-before PQ that premise holds by the fork.
 
 On the second state it changes only the registry, to the registry of the first result. -/
 theorem processEffectiveBalanceUpdates_congr {other : BeaconState preset fork}
     (validators : other.validators = state.validators) (balances : other.balances = state.balances)
-    (reads : .pq ≤ fork → other.slot = state.slot ∧ other.attesterRecords = state.attesterRecords)
     (computed : processEffectiveBalanceUpdates state = .ok after) :
     processEffectiveBalanceUpdates other = .ok { other with validators := after.validators } := by
   have same : other =
@@ -499,6 +443,6 @@ theorem processEffectiveBalanceUpdates_congr {other : BeaconState preset fork}
     rw [processEffectiveBalanceUpdates_balances computed, ← balances]
   unfold processEffectiveBalanceUpdates at computed ⊢
   rw [kept, same]
-  exact foldlM_updateEffectiveBalance_transplant other reads computed
+  exact foldlM_updateEffectiveBalance_transplant other computed
 
 end EthLib.Consensus

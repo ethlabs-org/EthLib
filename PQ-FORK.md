@@ -93,6 +93,8 @@ Retired or changed by the port of the base reward total and the handover (r614, 
 - `Transition.EpochUpdates` follows the update and the registry pass of e181c0d1e (r650, r664): `UpdateHysteresisAt` reads `withdrawalMaxEffectiveBalance` at every fork, `processRegistryUpdates_ok_of_pq` gives the Electra pass with the computed activation epoch, and `sameSizes_seatPass` is retired with the seat pass.
   `hysteresis_of_updateHysteresisAt` and `processEffectiveBalanceUpdates_hysteresis` drop their premise `fork < .pq` and hold at every fork.
   `processRegistryUpdates_ok_of_electra` and `processRegistryUpdates_invariant_of_electra` drop it too and hold from Electra onward, including PQ.
+- `Transition.Totality.EffectiveBalances` follows the update of ff6b25d3e, which is unchanged since e181c0d1e (r680): `effectiveBalanceUpdateCap` is `withdrawalMaxEffectiveBalance` at every fork, and `CapReads` drops `records`.
+  `processEffectiveBalanceUpdates_effectiveBalance_eq` and `processEffectiveBalanceUpdates_effectiveBalance` drop `fork < .pq` and hold at every fork, and `updateEffectiveBalance_transplant` and `processEffectiveBalanceUpdates_congr` drop their slot-and-records premise.
 
 ## Summary for the gloas-min landing
 
