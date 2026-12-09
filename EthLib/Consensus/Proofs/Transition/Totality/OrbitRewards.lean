@@ -120,7 +120,7 @@ theorem getFlagIndexDeltas_le_of_within {config : Config} (pq : .pq ≤ fork)
     (previousHeld : AttestingSetHeld state (getPreviousEpoch state))
     (ratio : PrevSetStakeWithin state pq) {bound : Nat}
     (baseLe : ∀ {baseTotal base : Gwei} {index : ValidatorIndex},
-      getBaseRewardTotal config state = .ok baseTotal →
+      index.toNat < state.validators.data.size → getBaseRewardTotal config state = .ok baseTotal →
       getBaseReward state baseTotal index = .ok base → base.toNat ≤ bound)
     {flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length} {rewards penalties : Array Gwei}
     (computed : getFlagIndexDeltas config state altair flagIndex = .ok (rewards, penalties))
@@ -164,7 +164,8 @@ theorem getFlagIndexDeltas_le_of_within {config : Config} (pq : .pq ≤ fork)
   · obtain ⟨zeroR, zeroP⟩ := notEligible rfl
     simp [zeroR, zeroP]
   obtain ⟨base, baseOk, present, absent⟩ := isEligible rfl
-  have baseBound := baseLe baseTotalOk baseOk
+  have baseBound := baseLe (by rw [toNat_toUInt64_of_lt within inside]; exact inside)
+    baseTotalOk baseOk
   have weighted : base.toNat * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat ≤
       bound * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat := Nat.mul_le_mul_right _ baseBound
   by_cases member : j.toUInt64 ∈ participating
