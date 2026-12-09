@@ -1,18 +1,19 @@
 import PqRing.Membership
-import PqRing.EnterCoreControl
 
 /-!
 # The ring's core entry rows (lane E, #13 r576)
 
-How `computeCore` moves the core from one epoch to the next, against `PqRing.Model` and pq-cl
-`investigations/uniform-dynasties/orbit-structure.md` at [a28d10b].
+How `updateCore` moves the core from one epoch to the next, against `PqRing.Model` (spec
+ff6b25d3e) and pq-cl `investigations/uniform-dynasties/orbit-structure.md` at [a28d10b]. The
+previous core is the one `getAttestingSet` returns for the epoch before: the empty set before the
+fork, otherwise the ring slot, which must hold that epoch.
 
 - **Core monotone in candidacy** (:173–191, :210–211): the new core is the previous core less
   non-candidates, plus entrants, less displaced members. A member is displaced only when the core
   is full, it ranks lowest (smallest effective balance, highest index on a tie), and the entrant's
   effective balance is strictly larger. Kernel control: `PqRing.EnterCoreControl`.
 - **No exiting entrant** (:61, :149–160): every validator that enters the core has
-  `exit_epoch = FAR_FUTURE_EPOCH`. Kernel control: `CoreEntryControl` below.
+  `exit_epoch = FAR_FUTURE_EPOCH`. Kernel control: `PqRing.CoreEntryControl`.
 
 [a28d10b]: https://github.com/ethlabs-org/pq-cl/blob/a28d10b/investigations/uniform-dynasties/orbit-structure.md
 -/
@@ -22,12 +23,6 @@ namespace EthLib.Consensus.Ring
 open Base Uint64
 
 variable {preset : Preset} {config : Config} {rc : RingConfig}
-
-/-- The previous core's members that are still candidates, each once: where `computeCore`
-starts. -/
-def keptCore (s : RingState preset) (before : Epoch) (candidates : List ValidatorIndex) :
-    List ValidatorIndex :=
-  ((s.setAt before).core.filter (candidates.contains ·)).dedup
 
 /-! ## The lowest-ranked core member -/
 
@@ -88,10 +83,10 @@ private theorem getSmallestCoreValidatorIndex_least {s : RingState preset}
 displaces the core member that ranks lowest, whose effective balance is strictly smaller. -/
 theorem enterCore_displaces {s : RingState preset} {core core' : List ValidatorIndex}
     {index : ValidatorIndex}
-    (admitted : canEnterCore config s core index = .ok true)
-    (computed : enterCore config s core index = .ok core') :
-    (core.length < config.MAX_ACTIVE_VALIDATORS.toNat ∧ core' = core.insert index) ∨
-      (config.MAX_ACTIVE_VALIDATORS.toNat ≤ core.length ∧
+    (admitted : canEnterCore rc s core index = .ok true)
+    (computed : enterCore rc s core index = .ok core') :
+    (core.length < rc.CORE_SIZE.toNat ∧ core' = core.insert index) ∨
+      (rc.CORE_SIZE.toNat ≤ core.length ∧
         ∃ x ∈ core, core' = (core.erase x).insert index ∧
           effectiveBalanceOf s x < effectiveBalanceOf s index ∧
           ∀ y ∈ core, ranksBelow s y x = false) := by
@@ -103,7 +98,7 @@ theorem enterCore_displaces {s : RingState preset} {core core' : List ValidatorI
     rename_i x xOk
     simp only [pure, Except.pure, Except.ok.injEq] at computed
     -- With the core full, `canEnterCore` compared the entrant with this same smallest member.
-    have notFree : ¬ core.length < config.MAX_ACTIVE_VALIDATORS.toNat := Nat.not_lt.mpr full
+    have notFree : ¬ core.length < rc.CORE_SIZE.toNat := Nat.not_lt.mpr full
     simp only [canEnterCore, notFree, ↓reduceIte, bind, Except.bind, xOk, pure, Except.pure,
       Except.ok.injEq, decide_eq_true_eq] at admitted
     exact .inr ⟨full, x, getSmallestCoreValidatorIndex_mem xOk, computed.symm, admitted,
@@ -115,9 +110,9 @@ theorem enterCore_displaces {s : RingState preset} {core core' : List ValidatorI
 /-- Along the admissions of the loop, each member of the final core was in the starting core or
 was admitted, and a starting member that leaves was displaced by an admitted entrant with strictly
 more effective balance. -/
-private theorem AdmitChain.members {s : RingState preset}
+theorem AdmitChain.members {s : RingState preset}
     {core entered core' : List ValidatorIndex}
-    (chain : AdmitChain config s core entered core') :
+    (chain : AdmitChain rc s core entered core') :
     (∀ i ∈ core', i ∈ core ∨ i ∈ entered) ∧
       ∀ i ∈ core, i ∉ core' → ∃ j ∈ entered, effectiveBalanceOf s i < effectiveBalanceOf s j := by
   induction chain with
@@ -156,7 +151,7 @@ and a core member that leaves was outranked: some entrant has strictly more effe
 balance. -/
 theorem admitEntrants_members {s : RingState preset}
     {core entrants core' : List ValidatorIndex} {budget : Gwei} {waiting : Option Gwei}
-    (computed : admitEntrants config s core entrants budget = .ok (core', waiting)) :
+    (computed : admitEntrants rc s core entrants budget = .ok (core', waiting)) :
     (∀ i ∈ core', i ∈ core ∨ i ∈ entrants) ∧
       ∀ i ∈ core, i ∉ core' →
         ∃ j ∈ entrants, effectiveBalanceOf s i < effectiveBalanceOf s j := by
@@ -172,19 +167,20 @@ theorem admitEntrants_members {s : RingState preset}
 /-- **K3, core monotone in candidacy.** The new core holds the previous core's members that are
 still candidates, less those displaced, plus entrants. A previous member that is still a candidate
 and leaves was outranked by an entrant with strictly more effective balance. -/
-theorem computeCore_members {s s' : RingState preset} {epoch : Epoch}
+theorem updateCore_members {s s' : RingState preset} {epoch : Epoch}
     {candidates core : List ValidatorIndex}
-    (computed : computeCore config s epoch candidates = .ok (s', core)) :
-    ∃ before, subChecked epoch 1 = .ok before ∧
-      (∀ i ∈ core, i ∈ keptCore s before candidates ∨
-        i ∈ getCoreEntrants s (keptCore s before candidates) candidates) ∧
-      ∀ i ∈ (s.setAt before).core, i ∈ candidates → i ∉ core →
-        ∃ j ∈ getCoreEntrants s (keptCore s before candidates) candidates,
+    (computed : updateCore config rc s epoch candidates = .ok (s', core)) :
+    ∃ before previous, subChecked epoch 1 = .ok before ∧ getAttestingSet s before = .ok previous ∧
+      (∀ i ∈ core, i ∈ keptCore previous candidates ∨
+        i ∈ getCoreEntrants s (keptCore previous candidates) candidates) ∧
+      ∀ i ∈ previous.core, i ∈ candidates → i ∉ core →
+        ∃ j ∈ getCoreEntrants s (keptCore previous candidates) candidates,
           effectiveBalanceOf s i < effectiveBalanceOf s j := by
-  obtain ⟨-, -, before, budget, admitted, waiting, subOk, -, admittedOk, -, rfl⟩ :=
-    computeCore_coreEntryBalance computed
+  obtain ⟨-, -, before, previous, churn, budget, admitted, waiting, subOk, previousOk, -, -,
+    admittedOk, -, rfl⟩ := updateCore_coreEntryBalance computed
   obtain ⟨from_, displaced⟩ := admitEntrants_members admittedOk
-  refine ⟨before, subOk, fun i member => from_ i ((List.mergeSort_perm _ _).mem_iff.mp member),
+  refine ⟨before, previous, subOk, previousOk,
+    fun i member => from_ i ((List.mergeSort_perm _ _).mem_iff.mp member),
     fun i member candidate out => displaced i ?_ fun inAdmitted =>
       out ((List.mergeSort_perm _ _).mem_iff.mpr inAdmitted)⟩
   -- A previous member that is still a candidate is kept at the start.
@@ -192,13 +188,13 @@ theorem computeCore_members {s s' : RingState preset} {epoch : Epoch}
 
 /-- **N1, no exiting entrant.** Every member of the new core that was not in the previous core
 has no exit epoch. -/
-theorem computeCore_entrant_notExiting {s s' : RingState preset} {epoch : Epoch}
+theorem updateCore_entrant_notExiting {s s' : RingState preset} {epoch : Epoch}
     {candidates core : List ValidatorIndex}
-    (computed : computeCore config s epoch candidates = .ok (s', core)) :
-    ∃ before, subChecked epoch 1 = .ok before ∧
-      ∀ i ∈ core, i ∉ (s.setAt before).core → exitEpochOf s i = FAR_FUTURE_EPOCH := by
-  obtain ⟨before, subOk, from_, -⟩ := computeCore_members computed
-  refine ⟨before, subOk, fun i member outside => ?_⟩
+    (computed : updateCore config rc s epoch candidates = .ok (s', core)) :
+    ∃ before previous, subChecked epoch 1 = .ok before ∧ getAttestingSet s before = .ok previous ∧
+      ∀ i ∈ core, i ∉ previous.core → exitEpochOf s i = FAR_FUTURE_EPOCH := by
+  obtain ⟨before, previous, subOk, previousOk, from_, -⟩ := updateCore_members computed
+  refine ⟨before, previous, subOk, previousOk, fun i member outside => ?_⟩
   rcases from_ i member with kept | entrant
   · -- A kept member was in the previous core.
     unfold keptCore at kept
@@ -210,46 +206,18 @@ theorem computeCore_entrant_notExiting {s s' : RingState preset} {epoch : Epoch}
     exact passed.2
 
 /-- **N2, no exiting entrant, per update.** Every member of the core written for the update
-epoch that was not in the core of the epoch before has no exit epoch. -/
+epoch that was not in the previous core, as `getAttestingSet` reads it, has no exit epoch. -/
 theorem processAttestingSetUpdate_entrant_notExiting {s t : RingState preset}
     (computed : processAttestingSetUpdate config rc s = .ok t) :
-    ∃ epoch before, updateEpoch s epoch ∧ subChecked epoch 1 = .ok before ∧
-      ∀ i ∈ (t.setAt epoch).core, i ∉ (s.setAt before).core →
-        exitEpochOf s i = FAR_FUTURE_EPOCH := by
-  obtain ⟨epoch, s', core, orbit, count, upd, coreOk, -, -, rfl⟩ :=
+    ∃ epoch before previous, updateEpoch s epoch ∧ subChecked epoch 1 = .ok before ∧
+      getAttestingSet s before = .ok previous ∧
+      ∀ i ∈ (t.setAt epoch).core, i ∉ previous.core → exitEpochOf s i = FAR_FUTURE_EPOCH := by
+  obtain ⟨epoch, s', core, orbit, count, upd, coreOk, -, -, -, -, rfl⟩ :=
     processAttestingSetUpdate_eq computed
-  obtain ⟨before, subOk, notExiting⟩ := computeCore_entrant_notExiting coreOk
-  refine ⟨epoch, before, upd, subOk, ?_⟩
+  obtain ⟨before, previous, subOk, previousOk, notExiting⟩ :=
+    updateCore_entrant_notExiting coreOk
+  refine ⟨epoch, before, previous, upd, subOk, previousOk, ?_⟩
   rw [setAt_withSet]
   exact notExiting
 
 end EthLib.Consensus.Ring
-
-/-! ## Control: an exiting validator does not enter the core
-
-Kernel-checked, on the state of `PqRing.EnterCoreControl`: a minimal PQ state with validators 0
-and 1 in the core (32 and 2048 ETH) and validator 2 (64 ETH) as the would-be entrant. With
-validator 2 exiting at epoch 20, `getCoreEntrants` skips it; with no exit it is the one entrant.
-This is the filter N1 reads (sketch :149–160). -/
-
-namespace EthLib.Consensus.Ring.CoreEntryControl
-
-open Base EnterCoreControl
-
-/-- `s0` with validator 2 exiting at epoch 20. -/
-def exitingState : BeaconState Preset.minimal .pq :=
-  { s0 with validators := .ofData #[validatorWith 7 32000000000, validatorWith 8 2048000000000,
-      { validatorWith 9 64000000000 with exitEpoch := 20 }] (fun h => absurd h (by decide)) }
-
-/-- The ring over `exitingState`. -/
-def exitingRing : RingState Preset.minimal := initialRingState exitingState
-
-/-- With validator 2 exiting, no candidate outside the core `[0, 1]` is an entrant. -/
-theorem getCoreEntrants_skips_exiting : getCoreEntrants exitingRing [0, 1] [0, 1, 2] = [] := by
-  decide +kernel
-
-/-- With validator 2 not exiting, it is the one entrant. -/
-theorem getCoreEntrants_takes_live : getCoreEntrants ring [0, 1] [0, 1, 2] = [2] := by
-  decide +kernel
-
-end EthLib.Consensus.Ring.CoreEntryControl

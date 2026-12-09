@@ -4,16 +4,19 @@ import EthLib.Base.Proofs.Uint64
 /-!
 # The ring's membership rows (lane E, #13 r565)
 
-The core and the orbit that `processAttestingSetUpdate` writes, read against the model sketch
-`PqRing.Model` (pq-cl `investigations/uniform-dynasties/orbit-structure.md` at [a28d10b]).
+The core and the orbit that `processAttestingSetUpdate` writes, read against `PqRing.Model`, the
+translation of consensus-specs `pq-fast/gloas-min-ring` at ff6b25d3e (pq-cl
+`investigations/uniform-dynasties/orbit-structure.md` at [a28d10b] is the sketch it began as).
 
 - The core holds registered attesting candidates of its epoch, with no duplicates (:10–14,
-  :228–243).
+  :228–243). A candidate is registered, active at the epoch and unslashed
+  (`isAttestingCandidate_eq_true_iff`); registration ends at the upgrade, so there is no finality
+  gate.
 - The orbit is drawn from the pool, the candidates outside the core, so it is disjoint from the
   core, and it has at most `ORBIT_SIZE` members (:12–14, :260–268).
 - `coreEntryBalance` is what the admitted entrants left of the entry budget, when an entrant
   waits for more, and 0 otherwise (:202–225).
-- Every core of the ring stays within `MAX_ACTIVE_VALIDATORS`; the core written is strictly
+- Every core of the ring stays within `CORE_SIZE`; the core written is strictly
   increasing by index and the orbit sorted (:173–191, :243, :268).
 
 Orbit no-duplicates is L8's (r570), and the bounds on `coreEntryBalance` are R4's.
@@ -35,23 +38,33 @@ variable {preset : Preset} {config : Config} {rc : RingConfig}
 def updateEpoch (s : RingState preset) (epoch : Epoch) : Prop :=
   epoch.toNat = (getCurrentEpoch s.beacon).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1
 
-/-- The attesting candidates of `s` at `epoch`, in registration order. -/
-def candidatesAt (s : RingState preset) (epoch : Epoch) : List ValidatorIndex :=
-  (registeredIndices s).filter (isAttestingCandidate s · epoch)
+/-- An attesting candidate at `epoch` is a validator of the registry that is active at `epoch` and
+not slashed. -/
+theorem isAttestingCandidate_eq_true_iff {s : RingState preset} {i : ValidatorIndex}
+    {epoch : Epoch} :
+    isAttestingCandidate s i epoch = true ↔ ∃ v, s.beacon.validators.data[i.toNat]? = some v ∧
+      isActiveValidator v epoch = true ∧ v.slashed = false := by
+  unfold isAttestingCandidate
+  split <;> simp_all
+
+/-- The previous core's members that are still candidates, each once: where `updateCore` starts.
+`previous` is the set that `getAttestingSet` returns for the epoch before. -/
+def keptCore (previous : AttestingSet) (candidates : List ValidatorIndex) : List ValidatorIndex :=
+  (previous.core.filter (candidates.contains ·)).dedup
 
 /-! ## Entry accounting -/
 
 /-- The admissions of the entry loop, in order: from `core`, each entrant of `entered` passes
 `canEnterCore` against the core so far and `enterCore` adds it, ending at `core'`. -/
-inductive AdmitChain (config : Config) (s : RingState preset) :
+inductive AdmitChain (rc : RingConfig) (s : RingState preset) :
     List ValidatorIndex → List ValidatorIndex → List ValidatorIndex → Prop where
-  | nil (core : List ValidatorIndex) : AdmitChain config s core [] core
+  | nil (core : List ValidatorIndex) : AdmitChain rc s core [] core
   | cons {core next core' : List ValidatorIndex} {index : ValidatorIndex}
       {entered : List ValidatorIndex}
-      (admitted : canEnterCore config s core index = .ok true)
-      (added : enterCore config s core index = .ok next)
-      (rest : AdmitChain config s next entered core') :
-      AdmitChain config s core (index :: entered) core'
+      (admitted : canEnterCore rc s core index = .ok true)
+      (added : enterCore rc s core index = .ok next)
+      (rest : AdmitChain rc s next entered core') :
+      AdmitChain rc s core (index :: entered) core'
 
 /-- **Entry accounting, one loop.** The loop admits the entrants of a prefix `entered`, in order,
 by `canEnterCore` and `enterCore` from `core` to the core it returns, and their effective balances
@@ -62,16 +75,16 @@ sum to at most the budget. It stops at the first entrant it does not admit:
 So `entered` is the loop's own admissions, the displaced included. -/
 theorem admitEntrants_spent {s : RingState preset}
     {core entrants core' : List ValidatorIndex} {budget : Gwei} {waiting : Option Gwei}
-    (computed : admitEntrants config s core entrants budget = .ok (core', waiting)) :
-    ∃ entered rest, entrants = entered ++ rest ∧ AdmitChain config s core entered core' ∧
+    (computed : admitEntrants rc s core entrants budget = .ok (core', waiting)) :
+    ∃ entered rest, entrants = entered ++ rest ∧ AdmitChain rc s core entered core' ∧
       (entered.map (effectiveBalanceOf s · |>.toNat)).sum ≤ budget.toNat ∧
       (∀ kept, waiting = some kept →
         kept.toNat = budget.toNat - (entered.map (effectiveBalanceOf s · |>.toNat)).sum ∧
-        ∃ next later, rest = next :: later ∧ canEnterCore config s core' next = .ok true ∧
+        ∃ next later, rest = next :: later ∧ canEnterCore rc s core' next = .ok true ∧
           kept < effectiveBalanceOf s next) ∧
       (waiting = none →
         rest = [] ∨ ∃ next later, rest = next :: later ∧
-          canEnterCore config s core' next = .ok false) := by
+          canEnterCore rc s core' next = .ok false) := by
   induction entrants generalizing core budget with
   | nil =>
     simp only [admitEntrants, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
@@ -118,42 +131,52 @@ theorem admitEntrants_spent {s : RingState preset}
       simp only [List.map_cons, List.sum_cons]
       omega
 
-/-- **`coreEntryBalance` matches the admitted entrants.** `computeCore` changes the ring only in
-`coreEntryBalance`. It keeps the previous core's members that remain candidates, runs the entry
-loop on its entrants with the entry budget of `s`, and keeps what the loop returns for a
-waiting entrant, or 0. With `admitEntrants_spent`, that is the budget less the effective
-balances of the admitted entrants, exactly when the next entrant waits for more. -/
-theorem computeCore_coreEntryBalance {s s' : RingState preset} {epoch : Epoch}
+/-- **`coreEntryBalance` matches the admitted entrants.** `updateCore` changes the ring only in
+`coreEntryBalance`. It reads the previous set with `getAttestingSet` at the epoch before, keeps its
+core's members that remain candidates, runs the entry loop on its entrants with the entry budget
+`coreEntryBalance + getCoreEntryChurnLimit`, and keeps what the loop returns for a waiting
+entrant, or 0. With `admitEntrants_spent`, that is the budget less the effective balances of the
+admitted entrants, exactly when the next entrant waits for more. -/
+theorem updateCore_coreEntryBalance {s s' : RingState preset} {epoch : Epoch}
     {candidates core : List ValidatorIndex}
-    (computed : computeCore config s epoch candidates = .ok (s', core)) :
+    (computed : updateCore config rc s epoch candidates = .ok (s', core)) :
     s'.beacon = s.beacon ∧ s'.attestingSets = s.attestingSets ∧
-      ∃ before budget admitted waiting,
+      ∃ before previous churn budget admitted waiting,
         subChecked epoch 1 = .ok before ∧
-        getCoreEntryBudget config s = .ok budget ∧
-        admitEntrants config s
-            (((s.setAt before).core.filter (candidates.contains ·)).dedup)
-            (getCoreEntrants s
-              (((s.setAt before).core.filter (candidates.contains ·)).dedup) candidates)
-            budget = .ok (admitted, waiting) ∧
+        getAttestingSet s before = .ok previous ∧
+        getCoreEntryChurnLimit config s = .ok churn ∧
+        addChecked s.coreEntryBalance churn = .ok budget ∧
+        admitEntrants rc s (keptCore previous candidates)
+            (getCoreEntrants s (keptCore previous candidates) candidates) budget =
+          .ok (admitted, waiting) ∧
         s'.coreEntryBalance = waiting.getD 0 ∧ core = admitted.mergeSort (· ≤ ·) := by
-  simp only [computeCore, bind, Except.bind, arith, Except.mapError] at computed
-  split at computed
-  · cases computed
-  rename_i before beforeOk
-  split at computed
-  · cases computed
-  rename_i budget budgetOk
-  split at computed
-  · cases computed
-  rename_i result admittedOk
+  simp only [updateCore, bind, Except.bind, arith, Except.mapError] at computed
+  cases subOk : subChecked epoch 1 with
+  | error => simp only [subOk] at computed; cases computed
+  | ok before =>
+  simp only [subOk] at computed
+  cases previousOk : getAttestingSet s before with
+  | error => simp only [previousOk] at computed; cases computed
+  | ok previous =>
+  simp only [previousOk] at computed
+  cases churnOk : getCoreEntryChurnLimit config s with
+  | error => simp only [churnOk] at computed; cases computed
+  | ok churn =>
+  simp only [churnOk] at computed
+  cases addOk : addChecked s.coreEntryBalance churn with
+  | error => simp only [addOk] at computed; cases computed
+  | ok budget =>
+  simp only [addOk] at computed
+  cases admittedOk : admitEntrants rc s (keptCore previous candidates)
+      (getCoreEntrants s (keptCore previous candidates) candidates) budget with
+  | error => simp only [keptCore] at admittedOk; simp only [admittedOk] at computed; cases computed
+  | ok result =>
   obtain ⟨admitted, waiting⟩ := result
-  simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+  simp only [keptCore] at admittedOk
+  simp only [admittedOk, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
   obtain ⟨rfl, rfl⟩ := computed
-  have subOk : subChecked epoch 1 = .ok before := by
-    split at beforeOk
-    · cases beforeOk
-    · rename_i same; cases beforeOk; exact same
-  exact ⟨rfl, rfl, before, budget, admitted, waiting, subOk, budgetOk, admittedOk, rfl, rfl⟩
+  exact ⟨rfl, rfl, before, previous, churn, budget, admitted, waiting, rfl, previousOk,
+    rfl, addOk, admittedOk, rfl, rfl⟩
 
 /-! ## Plumbing -/
 
@@ -187,15 +210,45 @@ private theorem mapM_ok {α β ε : Type} {f : α → Except ε β} :
     · obtain ⟨w, wMem, wOk⟩ := from_ z inner
       exact ⟨w, List.mem_cons_of_mem _ wMem, wOk⟩
 
+/-- `computeAttestingSet`, step by step: the orbit drawn from the pool, the pool's size, and the
+SSZ limit on both lists. -/
+private theorem computeAttestingSet_eq {s : RingState preset} {epoch : Epoch}
+    {core candidates : List ValidatorIndex} {set : AttestingSet}
+    (computed : computeAttestingSet rc s epoch core candidates = .ok set) :
+    ∃ orbit count, computeOrbit rc s epoch (candidates.filter (!core.contains ·)) = .ok orbit ∧
+      count.toNat = (candidates.filter (!core.contains ·)).length ∧
+      core.length ≤ ATTESTING_SET_LIMIT ∧ orbit.length ≤ ATTESTING_SET_LIMIT ∧
+      set = ⟨epoch, core, orbit, count⟩ := by
+  simp only [computeAttestingSet, bind, Except.bind, arith, Except.mapError] at computed
+  cases orbitOk : computeOrbit rc s epoch (candidates.filter (!core.contains ·)) with
+  | error => simp only [orbitOk] at computed; cases computed
+  | ok orbit =>
+  simp only [orbitOk] at computed
+  cases countOk : ofNatChecked (candidates.filter (!core.contains ·)).length with
+  | error => simp only [countOk] at computed; cases computed
+  | ok count =>
+  simp only [countOk] at computed
+  split at computed
+  · cases computed
+  rename_i coreFits
+  split at computed
+  · cases computed
+  rename_i orbitFits
+  simp only [pure, Except.pure, Except.ok.injEq] at computed
+  exact ⟨orbit, count, rfl, (ofNatChecked_ok_iff.mp countOk).2, Nat.le_of_not_lt coreFits,
+    Nat.le_of_not_lt orbitFits, computed.symm⟩
+
 /-- `processAttestingSetUpdate`, step by step: the update epoch, the core, the orbit drawn from
-the pool, the pool's size, and the one slot written. -/
+the pool, the pool's size, the SSZ limit on both lists, and the one slot written. -/
 theorem processAttestingSetUpdate_eq {s t : RingState preset}
     (computed : processAttestingSetUpdate config rc s = .ok t) :
     ∃ epoch s' core orbit count, updateEpoch s epoch ∧
-      computeCore config s epoch (candidatesAt s epoch) = .ok (s', core) ∧
-      computeOrbit rc s' epoch ((candidatesAt s epoch).filter (!core.contains ·)) = .ok orbit ∧
-      count.toNat = ((candidatesAt s epoch).filter (!core.contains ·)).length ∧
-      t = s'.withSet epoch ⟨core, orbit, count, epoch⟩ := by
+      updateCore config rc s epoch (getAttestingCandidates s epoch) = .ok (s', core) ∧
+      computeOrbit rc s' epoch ((getAttestingCandidates s epoch).filter (!core.contains ·)) =
+        .ok orbit ∧
+      count.toNat = ((getAttestingCandidates s epoch).filter (!core.contains ·)).length ∧
+      core.length ≤ ATTESTING_SET_LIMIT ∧ orbit.length ≤ ATTESTING_SET_LIMIT ∧
+      t = s'.withSet epoch ⟨epoch, core, orbit, count⟩ := by
   simp only [processAttestingSetUpdate, bind, Except.bind, arith, Except.mapError] at computed
   cases first : addChecked (getCurrentEpoch s.beacon) preset.MIN_SEED_LOOKAHEAD with
   | error => simp only [first] at computed; cases computed
@@ -204,29 +257,36 @@ theorem processAttestingSetUpdate_eq {s t : RingState preset}
   | error => simp only [first, second] at computed; cases computed
   | ok epoch =>
   simp only [first, second] at computed
-  have cdef : (registeredIndices s).filter (fun x => isAttestingCandidate s x epoch) =
-      candidatesAt s epoch := rfl
-  rw [cdef] at computed
-  cases coreOk : computeCore config s epoch (candidatesAt s epoch) with
+  cases coreOk : updateCore config rc s epoch (getAttestingCandidates s epoch) with
   | error => simp only [coreOk] at computed; cases computed
   | ok result =>
   obtain ⟨s', core⟩ := result
   simp only [coreOk] at computed
-  cases orbitOk : computeOrbit rc s' epoch ((candidatesAt s epoch).filter (!core.contains ·)) with
-  | error => simp only [orbitOk] at computed; cases computed
-  | ok orbit =>
-  simp only [orbitOk] at computed
-  cases countOk : ofNatChecked ((candidatesAt s epoch).filter (!core.contains ·)).length with
-  | error => simp only [countOk] at computed; cases computed
-  | ok count =>
-  simp only [countOk, pure, Except.pure, Except.ok.injEq] at computed
+  cases setOk : computeAttestingSet rc s' epoch core (getAttestingCandidates s epoch) with
+  | error => simp only [setOk] at computed; cases computed
+  | ok set =>
+  simp only [setOk, pure, Except.pure, Except.ok.injEq] at computed
+  obtain ⟨orbit, count, orbitOk, countEq, coreFits, orbitFits, rfl⟩ :=
+    computeAttestingSet_eq setOk
   have one := (Uint64.addChecked_ok_iff.mp first).2
   have two := (Uint64.addChecked_ok_iff.mp second).2
-  refine ⟨epoch, s', core, orbit, count, ?_, coreOk, orbitOk, (ofNatChecked_ok_iff.mp countOk).2,
+  refine ⟨epoch, s', core, orbit, count, ?_, coreOk, orbitOk, countEq, coreFits, orbitFits,
     computed.symm⟩
   unfold updateEpoch
   rw [two, one]
   rfl
+
+/-- `getAttestingSet` returns the empty set of the epoch, before the fork, or the ring slot. -/
+theorem getAttestingSet_eq {s : RingState preset} {epoch : Epoch} {set : AttestingSet}
+    (computed : getAttestingSet s epoch = .ok set) :
+    set = .empty epoch ∨ set = s.setAt epoch := by
+  simp only [getAttestingSet, bind, Except.bind, pure, Except.pure] at computed
+  split at computed
+  · exact .inl (Except.ok.inj computed).symm
+  split at computed
+  · simp only [Except.ok.injEq] at computed
+    exact .inr computed.symm
+  · cases computed
 
 /-- The smallest core validator is a core validator. -/
 theorem getSmallestCoreValidatorIndex_mem {s : RingState preset}
@@ -256,9 +316,9 @@ theorem getSmallestCoreValidatorIndex_mem {s : RingState preset}
 /-- `enterCore` adds the entrant to the core, after removing a core member when the core is
 full. -/
 private theorem enterCore_eq {s : RingState preset} {core core' : List ValidatorIndex}
-    {index : ValidatorIndex} (computed : enterCore config s core index = .ok core') :
-    (core' = core.insert index ∧ core.length < config.MAX_ACTIVE_VALIDATORS.toNat) ∨
-      (config.MAX_ACTIVE_VALIDATORS.toNat ≤ core.length ∧
+    {index : ValidatorIndex} (computed : enterCore rc s core index = .ok core') :
+    (core' = core.insert index ∧ core.length < rc.CORE_SIZE.toNat) ∨
+      (rc.CORE_SIZE.toNat ≤ core.length ∧
         ∃ x ∈ core, core' = (core.erase x).insert index) := by
   simp only [enterCore, bind, Except.bind] at computed
   split at computed
@@ -276,10 +336,10 @@ private theorem enterCore_eq {s : RingState preset} {core core' : List Validator
 private theorem admitEntrants_of {s : RingState preset} (P : ValidatorIndex → Prop)
     (Q : List ValidatorIndex → Prop)
     (step : ∀ {core core' : List ValidatorIndex} {index : ValidatorIndex}, P index → Q core →
-      enterCore config s core index = .ok core' → Q core') :
+      enterCore rc s core index = .ok core' → Q core') :
     ∀ {core entrants core' : List ValidatorIndex} {budget : Gwei} {waiting : Option Gwei},
       Q core → (∀ i ∈ entrants, P i) →
-      admitEntrants config s core entrants budget = .ok (core', waiting) → Q core'
+      admitEntrants rc s core entrants budget = .ok (core', waiting) → Q core'
   | core, [], core', budget, waiting, held, _, computed => by
     simp only [admitEntrants, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
     exact computed.1 ▸ held
@@ -305,13 +365,13 @@ private theorem mem_getCoreEntrants {s : RingState preset} {core candidates : Li
   unfold getCoreEntrants at member
   exact (List.mem_filter.mp ((List.mergeSort_perm _ _).mem_iff.mp member)).1
 
-/-- The core that `computeCore` returns holds candidates, each once. -/
-private theorem computeCore_core {s s' : RingState preset} {epoch : Epoch}
+/-- The core that `updateCore` returns holds candidates, each once. -/
+private theorem updateCore_core {s s' : RingState preset} {epoch : Epoch}
     {candidates core : List ValidatorIndex}
-    (computed : computeCore config s epoch candidates = .ok (s', core)) :
+    (computed : updateCore config rc s epoch candidates = .ok (s', core)) :
     core.Nodup ∧ ∀ i ∈ core, i ∈ candidates := by
-  obtain ⟨-, -, before, budget, admitted, waiting, -, -, admittedOk, -, rfl⟩ :=
-    computeCore_coreEntryBalance computed
+  obtain ⟨-, -, before, previous, churn, budget, admitted, waiting, -, -, -, -, admittedOk, -,
+    rfl⟩ := updateCore_coreEntryBalance computed
   have held := admitEntrants_of (· ∈ candidates)
     (fun core => core.Nodup ∧ ∀ i ∈ core, i ∈ candidates)
     (fun {core core' index} entrant ⟨nodup, inside⟩ entered => by
@@ -373,9 +433,9 @@ theorem processAttestingSetUpdate_core {s t : RingState preset}
     ∃ epoch, updateEpoch s epoch ∧ (t.setAt epoch).core.Nodup ∧
       ∀ i ∈ (t.setAt epoch).core,
         i ∈ registeredIndices s ∧ isAttestingCandidate s i epoch = true := by
-  obtain ⟨epoch, s', core, orbit, count, upd, coreOk, -, -, rfl⟩ :=
+  obtain ⟨epoch, s', core, orbit, count, upd, coreOk, -, -, -, -, rfl⟩ :=
     processAttestingSetUpdate_eq computed
-  obtain ⟨nodup, inside⟩ := computeCore_core coreOk
+  obtain ⟨nodup, inside⟩ := updateCore_core coreOk
   refine ⟨epoch, upd, ?_, fun i member => ?_⟩
   · rw [setAt_withSet]
     exact nodup
@@ -391,11 +451,11 @@ theorem processAttestingSetUpdate_orbit {s t : RingState preset}
       (∀ i ∈ (t.setAt epoch).orbit, i ∈ registeredIndices s ∧
         isAttestingCandidate s i epoch = true ∧ i ∉ (t.setAt epoch).core) ∧
       (t.setAt epoch).orbitCandidateCount.toNat =
-        ((candidatesAt s epoch).filter (!(t.setAt epoch).core.contains ·)).length ∧
+        ((getAttestingCandidates s epoch).filter (!(t.setAt epoch).core.contains ·)).length ∧
       (t.setAt epoch).orbit.length =
         min rc.ORBIT_SIZE.toNat (t.setAt epoch).orbitCandidateCount.toNat ∧
       (t.setAt epoch).orbit.length ≤ rc.ORBIT_SIZE.toNat := by
-  obtain ⟨epoch, s', core, orbit, count, upd, -, orbitOk, countEq, rfl⟩ :=
+  obtain ⟨epoch, s', core, orbit, count, upd, -, orbitOk, countEq, -, -, rfl⟩ :=
     processAttestingSetUpdate_eq computed
   obtain ⟨len, inPool, -⟩ := computeOrbit_spec orbitOk
   refine ⟨epoch, upd, ?_⟩
@@ -409,20 +469,21 @@ theorem processAttestingSetUpdate_orbit {s t : RingState preset}
 
 /-! ## Core size and order -/
 
-/-- Every slot of the ring holds a core of at most `MAX_ACTIVE_VALIDATORS` validators. -/
-def RingState.CoreBounded (config : Config) (s : RingState preset) : Prop :=
-  ∀ epoch, (s.setAt epoch).core.length ≤ config.MAX_ACTIVE_VALIDATORS.toNat
+/-- Every slot of the ring holds a core of at most `CORE_SIZE` validators. -/
+def RingState.CoreBounded (rc : RingConfig) (s : RingState preset) : Prop :=
+  ∀ epoch, (s.setAt epoch).core.length ≤ rc.CORE_SIZE.toNat
 
-/-- **Core size, one step.** The core that `computeCore` returns is no longer than
-`MAX_ACTIVE_VALIDATORS` or the previous core, whichever is longer. -/
-theorem computeCore_length {s s' : RingState preset} {epoch : Epoch}
+/-- **Core size, one step.** The core that `updateCore` returns is no longer than `CORE_SIZE` or
+the previous core, whichever is longer. The previous core is the one `getAttestingSet` reads for
+the epoch before. -/
+theorem updateCore_length {s s' : RingState preset} {epoch : Epoch}
     {candidates core : List ValidatorIndex}
-    (computed : computeCore config s epoch candidates = .ok (s', core)) :
-    ∃ before, subChecked epoch 1 = .ok before ∧
-      core.length ≤ max config.MAX_ACTIVE_VALIDATORS.toNat (s.setAt before).core.length := by
-  obtain ⟨-, -, before, budget, admitted, waiting, subOk, -, admittedOk, -, rfl⟩ :=
-    computeCore_coreEntryBalance computed
-  refine ⟨before, subOk, ?_⟩
+    (computed : updateCore config rc s epoch candidates = .ok (s', core)) :
+    ∃ before previous, subChecked epoch 1 = .ok before ∧ getAttestingSet s before = .ok previous ∧
+      core.length ≤ max rc.CORE_SIZE.toNat previous.core.length := by
+  obtain ⟨-, -, before, previous, churn, budget, admitted, waiting, subOk, previousOk, -, -,
+    admittedOk, -, rfl⟩ := updateCore_coreEntryBalance computed
+  refine ⟨before, previous, subOk, previousOk, ?_⟩
   rw [(List.mergeSort_perm _ _).length_eq]
   have insertLe : ∀ (l : List ValidatorIndex) (a : ValidatorIndex),
       (l.insert a).length ≤ l.length + 1 := fun l a => by
@@ -430,7 +491,7 @@ theorem computeCore_length {s s' : RingState preset} {epoch : Epoch}
     · rw [List.insert_of_mem mem]; omega
     · simp [List.insert_of_not_mem mem]
   exact admitEntrants_of (fun _ => True)
-    (fun core => core.length ≤ max config.MAX_ACTIVE_VALIDATORS.toNat (s.setAt before).core.length)
+    (fun core => core.length ≤ max rc.CORE_SIZE.toNat previous.core.length)
     (fun {core core' index} _ held entered => by
       rcases enterCore_eq entered with ⟨rfl, free⟩ | ⟨full, x, mem, rfl⟩
       · have := insertLe core index
@@ -445,23 +506,26 @@ theorem computeCore_length {s s' : RingState preset} {epoch : Epoch}
 
 /-- **Core size.** The ring starts with empty cores. -/
 theorem initialRingState_coreBounded (post : BeaconState preset .pq) :
-    (initialRingState post).CoreBounded config := fun epoch => by
+    (initialRingState post).CoreBounded rc := fun epoch => by
   simp [initialRingState, RingState.setAt, AttestingSet.empty]
 
-/-- **Core size.** `processAttestingSetUpdate` keeps every core within `MAX_ACTIVE_VALIDATORS`. -/
+/-- **Core size.** `processAttestingSetUpdate` keeps every core within `CORE_SIZE`. -/
 theorem processAttestingSetUpdate_coreBounded {s t : RingState preset}
     (computed : processAttestingSetUpdate config rc s = .ok t)
-    (bounded : s.CoreBounded config) : t.CoreBounded config := by
-  obtain ⟨epoch, s', core, orbit, count, -, coreOk, -, -, rfl⟩ :=
+    (bounded : s.CoreBounded rc) : t.CoreBounded rc := by
+  obtain ⟨epoch, s', core, orbit, count, -, coreOk, -, -, -, -, rfl⟩ :=
     processAttestingSetUpdate_eq computed
-  obtain ⟨-, sets, -⟩ := computeCore_coreEntryBalance coreOk
-  obtain ⟨before, -, length⟩ := computeCore_length coreOk
+  obtain ⟨-, sets, -⟩ := updateCore_coreEntryBalance coreOk
+  obtain ⟨before, previous, -, previousOk, length⟩ := updateCore_length coreOk
+  -- The previous core is empty before the fork, or the ring slot of the epoch before.
+  have previousLe : previous.core.length ≤ rc.CORE_SIZE.toNat := by
+    rcases getAttestingSet_eq previousOk with rfl | rfl
+    · simp [AttestingSet.empty]
+    · exact bounded before
   intro e
   simp only [RingState.setAt, RingState.withSet, Fin.getElem_fin]
   by_cases same : (ringPosition epoch).val = (ringPosition e).val
   · simp only [same, Vector.getElem_set_self]
-    have := bounded before
-    simp only [RingState.setAt, Fin.getElem_fin] at this length
     omega
   · rw [Vector.getElem_set_ne _ _ same]
     simp only [sets]
@@ -473,11 +537,11 @@ theorem processAttestingSetUpdate_sorted {s t : RingState preset}
     (computed : processAttestingSetUpdate config rc s = .ok t) :
     ∃ epoch, updateEpoch s epoch ∧ (t.setAt epoch).core.Pairwise (· < ·) ∧
       (t.setAt epoch).orbit.Pairwise (· ≤ ·) := by
-  obtain ⟨epoch, s', core, orbit, count, upd, coreOk, orbitOk, -, rfl⟩ :=
+  obtain ⟨epoch, s', core, orbit, count, upd, coreOk, orbitOk, -, -, -, rfl⟩ :=
     processAttestingSetUpdate_eq computed
-  have nodup := (computeCore_core coreOk).1
-  obtain ⟨-, -, before, budget, admitted, waiting, -, -, -, -, rfl⟩ :=
-    computeCore_coreEntryBalance coreOk
+  have nodup := (updateCore_core coreOk).1
+  obtain ⟨-, -, before, previous, churn, budget, admitted, waiting, -, -, -, -, -, -, rfl⟩ :=
+    updateCore_coreEntryBalance coreOk
   refine ⟨epoch, upd, ?_⟩
   simp only [setAt_withSet]
   exact ⟨((sorted_byIndex _).and nodup).imp fun ⟨le, ne⟩ => UInt64.lt_of_le_of_ne le ne,
