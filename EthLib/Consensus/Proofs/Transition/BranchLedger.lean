@@ -102,14 +102,6 @@ private theorem Within.effective_map {a s : BeaconState preset fork} (w : Within
     Option.map_some, Option.getD_some] at same ⊢
   exact congrArg some (UInt64.toNat_inj.mp same.symm)
 
-/-- Activity kept up to an epoch is the activity that the active indices test, at every fork. -/
-private theorem forkActiveKept_of_activeKept {a s : BeaconState preset fork} {bound : Epoch}
-    (kept : ActiveKept bound a s) : ForkActiveKept bound a s := by
-  intro epoch le position
-  have same := kept epoch le position
-  simp only [isActiveAt] at same
-  simpa only [isActiveAtFork, isActiveValidatorAtFork] using same
-
 /-- A state within the epoch has the total active balance of the start. -/
 private theorem Within.activeBalanceTotal {a s : BeaconState preset fork} (w : Within a s) :
     activeBalanceTotal s = activeBalanceTotal a :=
