@@ -631,8 +631,7 @@ theorem processEpoch_registryCut {config : Config} {checks : SignatureChecks}
 
 /-- The RANDAO reset separates the balance updates from history and rotation.
 
-After the reset come history, rotation, the committee updates, the attesting set and
-preregistration expiry. -/
+After the reset come history, rotation, the committees, the attesting set and the expiry. -/
 theorem processEpoch_randaoCut {config : Config} {checks : SignatureChecks}
     {state after : BeaconState preset fork}
     (computed : processEpoch config checks state = .ok after) :
