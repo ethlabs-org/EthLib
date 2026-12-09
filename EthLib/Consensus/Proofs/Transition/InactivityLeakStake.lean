@@ -39,6 +39,8 @@ Twice the active balance is then at most three times the balance of the voters. 
 theorem twoThirds_of_effectiveBalance_le {voters : List ValidatorIndex} {absents : List Nat}
     -- The registry must stay within its limit, so that each position is its own index.
     {threshold : Nat} {total voterTotal : Gwei} (within : state.RegistryWithinLimit)
+    -- From PQ the active balance counts the attesting set, whose members are registered and active.
+    (inRange : AttestingSetsInRange state) (activeSets : AttestingSetsActive state)
     -- The active balance counts the effective balance of each active validator.
     (active : getTotalActiveBalance state = .ok total)
     (voting : getTotalBalance state voters = .ok voterTotal)
@@ -62,9 +64,9 @@ theorem twoThirds_of_effectiveBalance_le {voters : List ValidatorIndex} {absents
       voters.toFinset ∪ absentSet := by
     intro index listed
     obtain ⟨validator, found, attesting⟩ :=
-      (mem_getActiveValidatorIndices within).mp (List.mem_toFinset.mp listed)
+      (mem_getActiveValidatorIndices within inRange).mp (List.mem_toFinset.mp listed)
     -- An index that counts in the active stake is active, at every fork.
-    have isActive := isActiveValidator_of_isAttestingAtFork found attesting
+    have isActive := isActiveValidator_of_isAttestingAtFork activeSets found attesting
     have lt : index.toNat < state.validators.data.size := (Array.getElem?_eq_some_iff.mp found).1
     have same : index.toNat.toUInt64 = index := by simp
     rw [Array.getElem?_eq_getElem lt, Option.some.injEq] at found
@@ -112,7 +114,10 @@ theorem twoThirds_of_leak {voters : List ValidatorIndex} {absents : List Nat}
     -- The registry must stay within its limit.
     --
     -- Each total balance is at least one increment, as in the justification test.
-    (within : state.RegistryWithinLimit) (active : getTotalActiveBalance state = .ok total)
+    (within : state.RegistryWithinLimit)
+    -- From PQ the active balance counts the attesting set, whose members are registered and active.
+    (inRange : AttestingSetsInRange state) (activeSets : AttestingSetsActive state)
+    (active : getTotalActiveBalance state = .ok total)
     -- The voters are meant to be the unslashed attesters of the target, but any list works.
     --
     -- The voters need not be active, so their balance may count inactive validators.
@@ -173,7 +178,8 @@ theorem twoThirds_of_leak {voters : List ValidatorIndex} {absents : List Nat}
     --
     -- It is at most three times the balance of the voters.
     2 * total.toNat ≤ 3 * voterTotal.toNat := by
-  refine twoThirds_of_effectiveBalance_le (threshold := threshold) within active voting covered
+  refine twoThirds_of_effectiveBalance_le (threshold := threshold) within inRange activeSets
+    active voting covered
     (fun j absent inside => ?_) strong
   rw [final j absent inside]
   have := bounded j absent
