@@ -9,10 +9,10 @@ import Mathlib.Data.List.Dedup
 /-!
 # The PQ attesting-set ring (core + orbit), from the spec branch
 
-This file translates the ring of consensus-specs `pq-fast/gloas-min-ring` at [fa80959a1] (WIP,
+This file translates the ring of consensus-specs `pq-fast/gloas-min-ring` at [0ea9ee01d] (WIP,
 one commit on b002504af) line for line, on the b002504af PQ state of this branch. It began as a
 sketch of pq-cl `investigations/uniform-dynasties/orbit-structure.md` at a28d10b. `beacon-chain.md`,
-`fork.md` and `weak-subjectivity.md` below are the files of `specs/_features/pq` at fa80959a1.
+`fork.md` and `weak-subjectivity.md` below are the files of `specs/_features/pq` at 0ea9ee01d.
 
 Ring lanes state their properties against these names in their own files under
 `review/pq-ring/PqRing/` (#13 r554). A rename needs a ruling on #13. The code mirror of these
@@ -30,8 +30,8 @@ functions in `EthLib.Consensus` (R5, `work/fradamt/pq-ring`) uses the same names
   formulas of `EthLib.Consensus.Churn` over that total. Only the base reward reads all active
   stake (`getTotalActiveStake`).
 - `ORBIT_SIZE` is a configuration value of the spec that `EthLib.Consensus.Config` lacks, so it is
-  a field of `RingConfig`. `MAX_ACTIVE_VALIDATORS` is 6144 in the spec and still `2^14` in
-  `Config.mainnet` and `Config.minimal`; `ringMainnetConfig` and `ringMinimalConfig` carry 6144.
+  a field of `RingConfig`, and so is `CORE_SIZE`, which `Config` still calls
+  `MAX_ACTIVE_VALIDATORS` (with the top-N value `2^14`); the ring reads only `RingConfig.CORE_SIZE`.
 - Python sets are lists without duplicates: `set(a) & set(b)` is `(a.filter (b.contains ·)).dedup`,
   `set.add` is `List.insert`, `set.remove` is `List.erase`.
 - A validator read at an index outside the registry raises in Python. The predicates below return
@@ -47,7 +47,7 @@ functions in `EthLib.Consensus` (R5, `work/fradamt/pq-ring`) uses the same names
 `process_ptc_window`. The model does not yet place it in the epoch schedule of
 `EthLib.Consensus.Transition`.
 
-[fa80959a1]: https://github.com/ethlabs-org/consensus-specs/tree/fa80959a1/specs/_features/pq
+[0ea9ee01d]: https://github.com/ethlabs-org/consensus-specs/tree/0ea9ee01d/specs/_features/pq
 -/
 
 namespace EthLib.Consensus.Ring
@@ -63,22 +63,34 @@ def ATTESTING_SET_EPOCHS : Nat := 4
 /-- `DOMAIN_ORBIT`: the seed domain of the orbit draw, `0x12000000`. -/
 def DOMAIN_ORBIT : DomainType := #v[0x12, 0x00, 0x00, 0x00]
 
-/-- The ring's configuration value that `Config` lacks. -/
+/-- `ATTESTING_SET_LIMIT`: the SSZ limit of the core and of the orbit (`AttestingSetIndices`),
+`2^14` in both presets. -/
+def ATTESTING_SET_LIMIT : Nat := 2 ^ 14
+
+/-- The ring's configuration values that `Config` lacks. -/
 structure RingConfig where
+  /-- `CORE_SIZE`: the size of the core. -/
+  CORE_SIZE : UInt64
   /-- `ORBIT_SIZE`: the most validators drawn into the orbit of an epoch. -/
   ORBIT_SIZE : UInt64
 
-/-- The mainnet ring configuration: `ORBIT_SIZE = 2^11`. -/
-def RingConfig.mainnet : RingConfig := ⟨2 ^ 11⟩
+/-- The spec's requirement on the configuration: `CORE_SIZE + ORBIT_SIZE ≤ ATTESTING_SET_LIMIT`. -/
+def RingConfig.Valid (rc : RingConfig) : Prop :=
+  rc.CORE_SIZE.toNat + rc.ORBIT_SIZE.toNat ≤ ATTESTING_SET_LIMIT
 
-/-- The minimal ring configuration: `ORBIT_SIZE = 2^11`, as on mainnet. -/
-def RingConfig.minimal : RingConfig := ⟨2 ^ 11⟩
+/-- The mainnet ring configuration (configs/mainnet.yaml): `CORE_SIZE = 6144`, `ORBIT_SIZE = 2^11`. -/
+def RingConfig.mainnet : RingConfig := ⟨6144, 2 ^ 11⟩
 
-/-- The mainnet configuration with the ring's core of 6144 (configs/mainnet.yaml). -/
-def ringMainnetConfig : Config := { Config.mainnet with MAX_ACTIVE_VALIDATORS := 6144 }
+/-- The minimal ring configuration (configs/minimal.yaml), the same as mainnet. -/
+def RingConfig.minimal : RingConfig := ⟨6144, 2 ^ 11⟩
 
-/-- The minimal configuration with the ring's core of 6144 (configs/minimal.yaml). -/
-def ringMinimalConfig : Config := { Config.minimal with MAX_ACTIVE_VALIDATORS := 6144 }
+/-- The mainnet ring configuration meets the spec's requirement: 6144 + 2048 ≤ 16384. -/
+theorem RingConfig.mainnet_valid : RingConfig.mainnet.Valid := by
+  unfold RingConfig.Valid; decide
+
+/-- The minimal ring configuration meets the spec's requirement. -/
+theorem RingConfig.minimal_valid : RingConfig.minimal.Valid := by
+  unfold RingConfig.Valid; decide
 
 /-- `AttestingSet`: the epoch, the core and the orbit of that epoch, and how many validators the
 orbit was drawn from. -/
@@ -110,6 +122,8 @@ inductive RingError where
   | staleAttestingSet (epoch stored : Epoch)
   /-- `min` over an empty core. -/
   | emptyCore
+  /-- A core or orbit longer than `ATTESTING_SET_LIMIT`, which SSZ rejects. -/
+  | attestingSetFull (length : Nat)
   /-- A list read at a position past its end. -/
   | positionOutOfRange (position : UInt64) (length : Nat)
   deriving Repr
@@ -151,7 +165,7 @@ def effectiveBalanceOf (s : RingState preset) (index : ValidatorIndex) : Gwei :=
 def exitEpochOf (s : RingState preset) (index : ValidatorIndex) : Epoch :=
   (s.beacon.validators.data[index.toNat]?.map (·.exitEpoch)).getD FAR_FUTURE_EPOCH
 
-/-! ## Predicates (beacon-chain.md :1014–1058) -/
+/-! ## Predicates (beacon-chain.md) -/
 
 /-- `has_finalized_registration`: the validator's eligibility epoch, which a late registration
 also sets, is at or before the finalized epoch. -/
@@ -170,7 +184,7 @@ def isAttestingCandidate (s : RingState preset) (index : ValidatorIndex) (epoch 
     else hasFinalizedRegistration s index
   | none => false
 
-/-! ## Accessors (beacon-chain.md :1131–1240) -/
+/-! ## Accessors (beacon-chain.md) -/
 
 /-- `get_attesting_set`: the set of `epoch`. Before the fork it is `AttestingSet(epoch=epoch)`;
 otherwise the ring slot must hold the set of `epoch`. -/
@@ -262,7 +276,7 @@ def computeWeakSubjectivityPeriod (config : Config) (s : RingState preset) :
   let delta ← arith (addChecked delta (← getCoreEntryChurnLimit config s))
   arith (balanceChurnPeriod config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY t delta)
 
-/-! ## The core (beacon-chain.md :1286–1336, :1473–1527) -/
+/-! ## The core (beacon-chain.md) -/
 
 /-- `get_core_entrants`: the candidates outside `core` that are not exiting, by effective
 balance from the largest, then by index. The sort is stable, as Python's `sorted`. -/
@@ -290,16 +304,16 @@ def getSmallestCoreValidatorIndex (s : RingState preset) (core : List ValidatorI
 
 /-- `can_enter_core`: a free place, or more effective balance than the smallest core validator.
 The core validator wins a tie. -/
-def canEnterCore (config : Config) (s : RingState preset) (core : List ValidatorIndex)
+def canEnterCore (rc : RingConfig) (s : RingState preset) (core : List ValidatorIndex)
     (index : ValidatorIndex) : Except RingError Bool := do
-  if core.length < config.MAX_ACTIVE_VALIDATORS.toNat then return true
+  if core.length < rc.CORE_SIZE.toNat then return true
   let smallest ← getSmallestCoreValidatorIndex s core
   return effectiveBalanceOf s smallest < effectiveBalanceOf s index
 
 /-- `enter_core`: add `index`, in place of the smallest core validator if the core is full. -/
-def enterCore (config : Config) (s : RingState preset) (core : List ValidatorIndex)
+def enterCore (rc : RingConfig) (s : RingState preset) (core : List ValidatorIndex)
     (index : ValidatorIndex) : Except RingError (List ValidatorIndex) := do
-  let core ← if config.MAX_ACTIVE_VALIDATORS.toNat ≤ core.length then
+  let core ← if rc.CORE_SIZE.toNat ≤ core.length then
       pure (core.erase (← getSmallestCoreValidatorIndex s core))
     else pure core
   return core.insert index
@@ -308,32 +322,32 @@ def enterCore (config : Config) (s : RingState preset) (core : List ValidatorInd
 
 It returns the core and, when an entrant waits for budget (`balance > budget`), the budget kept
 for it. It returns `none` when the entrants run out or one cannot outrank the core (`break`). -/
-def admitEntrants (config : Config) (s : RingState preset) :
+def admitEntrants (rc : RingConfig) (s : RingState preset) :
     List ValidatorIndex → List ValidatorIndex → Gwei →
       Except RingError (List ValidatorIndex × Option Gwei)
   | core, [], _ => return (core, none)
   | core, index :: rest, budget => do
-    if !(← canEnterCore config s core index) then return (core, none)
+    if !(← canEnterCore rc s core index) then return (core, none)
     let balance := effectiveBalanceOf s index
     -- Keep the budget for the entrant that waits.
     if budget < balance then return (core, some budget)
-    let core ← enterCore config s core index
+    let core ← enterCore rc s core index
     -- `balance ≤ budget`, so the subtraction does not wrap.
-    admitEntrants config s core rest (budget - balance)
+    admitEntrants rc s core rest (budget - balance)
 
 /-- `update_core`: the core of the epoch before, less those no longer candidates, with entrants
 that outrank its smallest validators, as the entry budget allows. It writes
 `core_entry_balance`: the kept budget when an entrant waits, 0 otherwise. The core is sorted. -/
-def updateCore (config : Config) (s : RingState preset) (epoch : Epoch)
+def updateCore (config : Config) (rc : RingConfig) (s : RingState preset) (epoch : Epoch)
     (candidates : List ValidatorIndex) :
     Except RingError (RingState preset × List ValidatorIndex) := do
   let previous := (← getAttestingSet s (← arith (subChecked epoch 1))).core
   let core := (previous.filter (candidates.contains ·)).dedup
   let budget ← arith (addChecked s.coreEntryBalance (← getCoreEntryChurnLimit config s))
-  let (core, waiting) ← admitEntrants config s core (getCoreEntrants s core candidates) budget
+  let (core, waiting) ← admitEntrants rc s core (getCoreEntrants s core candidates) budget
   return ({ s with coreEntryBalance := waiting.getD 0 }, core.mergeSort (· ≤ ·))
 
-/-! ## The orbit and the set (beacon-chain.md :1528–1570) -/
+/-! ## The orbit and the set (beacon-chain.md) -/
 
 /-- `compute_orbit`: `ORBIT_SIZE` validators of `pool`, drawn uniformly without replacement,
 sorted. Draw `i` is `pool[compute_shuffled_index(i, len(pool), seed)]`. -/
@@ -356,16 +370,19 @@ def computeAttestingSet (rc : RingConfig) (s : RingState preset) (epoch : Epoch)
   let pool := candidates.filter (!core.contains ·)
   let orbit ← computeOrbit rc s epoch pool
   let count ← arith (ofNatChecked pool.length)
+  -- `AttestingSetIndices` holds at most `ATTESTING_SET_LIMIT` indices.
+  if ATTESTING_SET_LIMIT < core.length then throw (.attestingSetFull core.length)
+  if ATTESTING_SET_LIMIT < orbit.length then throw (.attestingSetFull orbit.length)
   return ⟨epoch, core, orbit, count⟩
 
-/-! ## The epoch steps (beacon-chain.md :1682–1752) -/
+/-! ## The epoch steps (beacon-chain.md) -/
 
 /-- `process_attesting_set_update`: fix the attesting set of the epoch after next. -/
 def processAttestingSetUpdate (config : Config) (rc : RingConfig) (s : RingState preset) :
     Except RingError (RingState preset) := do
   let epoch ← arith (do addChecked (← addChecked (getCurrentEpoch s.beacon) preset.MIN_SEED_LOOKAHEAD) 1)
   let candidates := getAttestingCandidates s epoch
-  let (s, core) ← updateCore config s epoch candidates
+  let (s, core) ← updateCore config rc s epoch candidates
   return s.withSet epoch (← computeAttestingSet rc s epoch core candidates)
 
 /-- `scale_orbit_deltas`: the deltas with those of the previous epoch's orbit times
@@ -465,10 +482,10 @@ def processRewardsAndPenalties (config : Config) (s : RingState preset) :
 
 /-! ## Exits and registry updates
 
-fa80959a1 drops the PQ modification of `process_registry_updates` (b002504af :1843–1870, "no
+0ea9ee01d drops the PQ modification of `process_registry_updates` (b002504af :1843–1870, "no
 activations"), so the ring runs Electra's pass. Its exit books churn of the attesting set's total
 (Gloas `compute_exit_epoch_and_update_churn` over `getExitChurnLimit`), and at PQ an exit keeps the
-registration (beacon-chain.md :1396–1423). `EthLib.Consensus.processRegistryUpdates` does not
+registration (beacon-chain.md). `EthLib.Consensus.processRegistryUpdates` does not
 serve: at `.pq` it takes the b002504af branch with no activations, and its exits read the
 record-based total. -/
 
@@ -494,7 +511,7 @@ def initiateValidatorExit (config : Config) (s : RingState preset) (index : Vali
   let beacon ← accessor (s.beacon.setValidator index { validator with exitEpoch, withdrawableEpoch })
   return { s with beacon }
 
-/-- `process_registry_updates` (Electra, unmodified at PQ in fa80959a1): one pass over the
+/-- `process_registry_updates` (Electra, unmodified at PQ in 0ea9ee01d): one pass over the
 registry that queues, ejects and activates. The attesting sets and `core_entry_balance` stay. -/
 def processRegistryUpdates (config : Config) (s : RingState preset) :
     Except RingError (RingState preset) := do
@@ -552,23 +569,23 @@ def initialRingState (post : BeaconState preset .pq) : RingState preset :=
   ⟨post, Vector.replicate ATTESTING_SET_EPOCHS (.empty 0), 0⟩
 
 /-- `compute_upgrade_attesting_set`: the set of `epoch` at the upgrade, the largest
-`MAX_ACTIVE_VALIDATORS` candidates as the core, with no entry budget, and an orbit drawn from the
+`CORE_SIZE` candidates as the core, with no entry budget, and an orbit drawn from the
 others. -/
-def computeUpgradeAttestingSet (config : Config) (rc : RingConfig) (post : RingState preset)
+def computeUpgradeAttestingSet (rc : RingConfig) (post : RingState preset)
     (epoch : Epoch) : Except RingError AttestingSet := do
   let candidates := getAttestingCandidates post epoch
-  let core := (getCoreEntrants post [] candidates).take config.MAX_ACTIVE_VALIDATORS.toNat
+  let core := (getCoreEntrants post [] candidates).take rc.CORE_SIZE.toNat
   computeAttestingSet rc post epoch (core.mergeSort (· ≤ ·)) candidates
 
 /-- The ring's part of `upgrade_to_pq`: the sets of the upgrade epoch and the next. Those of the
 two epochs before stay the SSZ default, so those epochs are left to Heze. -/
-def upgradeAttestingSets (config : Config) (rc : RingConfig) (post : BeaconState preset .pq) :
+def upgradeAttestingSets (rc : RingConfig) (post : BeaconState preset .pq) :
     Except RingError (RingState preset) := do
   let s := initialRingState post
   let epoch := getCurrentEpoch post
   let next ← arith (addChecked epoch 1)
   [epoch, next].foldlM (init := s) fun s nextEpoch => do
-    return s.withSet nextEpoch (← computeUpgradeAttestingSet config rc s nextEpoch)
+    return s.withSet nextEpoch (← computeUpgradeAttestingSet rc s nextEpoch)
 
 /-- `upgrade_to_pq` for the ring: EthLib's `upgradeToPq`, which first runs
 `mergeConsolidationRegistrations` (fork.md :145–206, `EthLib.Consensus.Transition.UpgradeMerge`),
@@ -577,6 +594,6 @@ then the attesting sets of the upgrade epoch and the next. The attester records 
 def upgradeToPqRing (config : Config) (rc : RingConfig) (pre : BeaconState preset .hegota) :
     Except RingError (RingState preset) := do
   let post ← transition (upgradeToPq config pre)
-  upgradeAttestingSets config rc post
+  upgradeAttestingSets rc post
 
 end EthLib.Consensus.Ring
