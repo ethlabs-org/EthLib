@@ -1282,7 +1282,9 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
   The upgrade lowering exits a validator appended in the last epoch before PQ, which is neither registered nor active.
   So both a PQ slot and the slot that crosses into PQ break them; their content before PQ is master's.
   Controls: `blsDeposit_exits` and `upgrade_exits_fresh` (`review/pq-unit3-new-unassigned/NewUnassignedControl.lean`): validator 0 is created with exit 10 at epoch 10, and a fresh validator goes to exit 10 at the upgrade at epoch 10.
-  At the epoch-deposits pin a new unregistered validator stays unassigned until the next registry update, so the PQ slot case may lift; the upgrade still exits it, so the crossing slot stays cut.
+  The epoch-deposits pin removes the deposit break: a new unregistered validator stays unassigned until the next registry update, so `blsDeposit_exits` no longer applies there.
+  So the port tries the lift for slots that do not cross, to `n.fork < .pq ∨ .pq ≤ m.fork`.
+  The upgrade still exits such a validator and `upgrade_exits_fresh` is unaffected, so the upgrade break and the cut of the crossing slot stay.
 - All controls are constructed states.
   The reached path is the designed reserve exit of an unscheduled reserve validator.
 - [Ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507041001); independent GPT review pending.
