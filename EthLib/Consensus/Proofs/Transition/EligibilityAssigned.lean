@@ -759,10 +759,9 @@ theorem of_kept {electra : .pectra ≤ fork} {s t : BeaconState preset fork}
 
 end BookedKept
 
-/-- From PQ, the deposit stage is in the relation, given a PQ fork epoch below `FAR_FUTURE_EPOCH`.
--/
-theorem bookedKept_processPendingDeposits (pq : .pq ≤ fork)
-    (_live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
+/-- From PQ, the deposit stage is in the relation. -/
+theorem bookedKept_processPendingDeposits_of_pq (pq : .pq ≤ fork)
+    {s t : BeaconState preset fork}
     (computed : processPendingDepositsAtFork config checks s (Nat.le_trans (by decide) pq) =
       .ok t) : BookedKept (Nat.le_trans (by decide) pq) s t := by
   simp only [processPendingDepositsAtFork, pq, ↓reduceDIte] at computed
@@ -770,6 +769,15 @@ theorem bookedKept_processPendingDeposits (pq : .pq ≤ fork)
     (fun ok => ⟨(earliestLeLaws _).applyPendingDepositPq ok,
       fun _ => eligibleKept_applyPendingDepositPq ok⟩)
     (fun _ _ _ => .of_kept (UInt64.le_refl _) (.of_data rfl)) computed
+
+/-- From PQ, the deposit stage is in the relation, given a PQ fork epoch below `FAR_FUTURE_EPOCH`.
+
+The premise is unused; `bookedKept_processPendingDeposits_of_pq` drops it. -/
+theorem bookedKept_processPendingDeposits (pq : .pq ≤ fork)
+    (_live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
+    (computed : processPendingDepositsAtFork config checks s (Nat.le_trans (by decide) pq) =
+      .ok t) : BookedKept (Nat.le_trans (by decide) pq) s t :=
+  bookedKept_processPendingDeposits_of_pq pq computed
 
 /-! ## A PQ epoch and a PQ slot -/
 
@@ -842,13 +850,12 @@ private theorem eligibleKept_stage (pq : .pq ≤ fork) {k : EpochStage}
     obtain ⟨_, _, _, _, rfl⟩ := edge; exact .of_data rfl
   all_goals subst t; exact .of_data rfl
 
-/-- From PQ, each stage of an epoch is in the relation, given a PQ fork epoch below FAR.
+/-- From PQ, each stage of an epoch is in the relation.
 
 Only the registry and deposit stages write epochs of a validator.
 
 The effective balance stage writes only effective balances. -/
-private theorem bookedKept_stage (pq : .pq ≤ fork)
-    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {k : EpochStage}
+private theorem bookedKept_stage (pq : .pq ≤ fork) {k : EpochStage}
     {s t : BeaconState preset fork} (action : EpochStage.action config checks k s = .ok t) :
     BookedKept (Nat.le_trans (by decide) pq) s t := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
@@ -856,11 +863,11 @@ private theorem bookedKept_stage (pq : .pq ≤ fork)
   have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
   have laws := (earliestLeLaws (preset := preset) (Nat.le_trans (by decide) pq)).toEpochStepLaws
   have edge := EpochStage.action_cases.mp action
-  -- The deposit stage carries its own premise.
+  -- The deposit stage has its own lemma.
   by_cases deposits : k = .pendingDeposits
   · subst deposits
     simp only [EpochStage.Edge, electra, ↓reduceDIte] at edge
-    exact bookedKept_processPendingDeposits pq live edge
+    exact bookedKept_processPendingDeposits_of_pq pq edge
   -- The other stages keep the end of the queue or move it on, and keep Q.
   have earliest : EarliestLe (Nat.le_trans (by decide) pq) s t := by
     by_cases ordinary : k ≠ .justification ∧ k ≠ .payments ∧ k ≠ .participation
@@ -877,19 +884,26 @@ private theorem bookedKept_stage (pq : .pq ≤ fork)
     all_goals exact absurd ⟨nofun, nofun, nofun⟩ ordinary
   exact .of_kept earliest (eligibleKept_stage pq deposits action)
 
-/-- From PQ, an epoch is in the relation, given a PQ fork epoch below `FAR_FUTURE_EPOCH`.
+/-- From PQ, an epoch is in the relation.
 
 The end of the queue never moves back within the epoch. -/
-theorem bookedKept_processEpoch (pq : .pq ≤ fork)
-    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
+theorem bookedKept_processEpoch_of_pq (pq : .pq ≤ fork) {s t : BeaconState preset fork}
     (computed : processEpoch config checks s = .ok t) :
     BookedKept (Nat.le_trans (by decide) pq) s t :=
   (processEpoch_trace computed).transport (BookedKept _) BookedKept.refl
-    (fun one two => one.trans two) fun _ _ _ _ action => bookedKept_stage pq live action
+    (fun one two => one.trans two) fun _ _ _ _ action => bookedKept_stage pq action
 
-/-- From PQ, a slot is in the relation, given a PQ fork epoch below `FAR_FUTURE_EPOCH`. -/
-theorem bookedKept_advanceSlot (pq : .pq ≤ fork)
-    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
+/-- From PQ, an epoch is in the relation, given a PQ fork epoch below `FAR_FUTURE_EPOCH`.
+
+The premise is unused; `bookedKept_processEpoch_of_pq` drops it. -/
+theorem bookedKept_processEpoch (pq : .pq ≤ fork)
+    (_live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
+    (computed : processEpoch config checks s = .ok t) :
+    BookedKept (Nat.le_trans (by decide) pq) s t :=
+  bookedKept_processEpoch_of_pq pq computed
+
+/-- From PQ, a slot is in the relation. -/
+theorem bookedKept_advanceSlot_of_pq (pq : .pq ≤ fork) {s t : BeaconState preset fork}
     (computed : advanceSlot config checks s = .ok t) :
     BookedKept (Nat.le_trans (by decide) pq) s t := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
@@ -898,10 +912,19 @@ theorem bookedKept_advanceSlot (pq : .pq ≤ fork)
     .of_kept (earliestLe_eq (by rw [cached])) (.of_data (by rw [cached]))
   have second : BookedKept (Nat.le_trans (by decide) pq) run.cached run.epoched := by
     obtain ⟨_, crossed⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
-    · exact bookedKept_processEpoch pq live crossed
+    · exact bookedKept_processEpoch_of_pq pq crossed
     · rw [same]
       exact .refl _
   exact first.trans (second.trans (.of_kept (earliestLe_eq rfl) (.of_data rfl)))
+
+/-- From PQ, a slot is in the relation, given a PQ fork epoch below `FAR_FUTURE_EPOCH`.
+
+The premise is unused; `bookedKept_advanceSlot_of_pq` drops it. -/
+theorem bookedKept_advanceSlot (pq : .pq ≤ fork)
+    (_live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
+    (computed : advanceSlot config checks s = .ok t) :
+    BookedKept (Nat.le_trans (by decide) pq) s t :=
+  bookedKept_advanceSlot_of_pq pq computed
 
 /-! ## A block and the PQ upgrade keep Q, with no premise -/
 
