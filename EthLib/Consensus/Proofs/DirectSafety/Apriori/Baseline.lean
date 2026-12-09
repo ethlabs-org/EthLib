@@ -86,7 +86,7 @@ Afterwards the balance is below the new effective balance plus one increment.
 
 The caps rule out the capped branch. -/
 private theorem effective_drop_balance_lt {fork : Fork} {s t : BeaconState preset fork}
-    (ok : processEffectiveBalanceUpdates s = .ok t)
+    (beforePq : fork < .pq) (ok : processEffectiveBalanceUpdates s = .ok t)
     (caps : ∀ v ∈ s.validators.data,
       v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork v)
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat) (i : Nat)
@@ -100,7 +100,7 @@ private theorem effective_drop_balance_lt {fork : Fork} {s t : BeaconState prese
     | none => simp [effectiveAt, found] at drop
     | some v =>
       obtain ⟨e, after, updated⟩ :=
-        processEffectiveBalanceUpdates_effectiveBalance_eq ok found read
+        processEffectiveBalanceUpdates_effectiveBalance_eq beforePq ok found read
       have cap := UInt64.le_iff_toNat_le.mp (caps v (Array.mem_of_getElem? found))
       simp only [effectiveAt, after, found, Option.map_some, Option.getD_some] at drop ⊢
       simp only [actualBalanceAt, read, Option.map_some, Option.getD_some]
@@ -160,6 +160,8 @@ theorem reservedReplay_epochNext_lowered {fork : Fork}
     {s reset deposited consolidated z : BeaconState preset fork}
     {next : Epoch}
     (electra : .pectra ≤ fork) (early : fork < .glamsterdam) (matched : BalancesMatch s)
+    -- The window starts before PQ as well.
+    (startBeforePq : x.fork < .pq)
     (epoch : ReplayedPrefix config checks s reset)
     (depositsOk : EpochStage.Edge config checks .pendingDeposits reset deposited)
     (consolidationsOk : EpochStage.Edge config checks .pendingConsolidations deposited consolidated)
@@ -244,7 +246,8 @@ theorem reservedReplay_epochNext_lowered {fork : Fork}
                 preset.EFFECTIVE_BALANCE_INCREMENT.toNat else 0)) := by
   obtain ⟨u, suffix, consumed, payments, allocations, final, pass, validators, balances, history,
       frame, counted, retiredZ, coverZ, futureZ⟩ :=
-    reservedReplay_epochNext (callPosition := callPosition) electra
+    reservedReplay_epochNext (callPosition := callPosition) (Nat.lt_trans early (by decide))
+      startBeforePq electra
       (BeaconState.RegistryWithinLimit.indexable (s.validators.bound early)) matched epoch
       depositsOk consolidationsOk
       trace reserve assignment erasure prior retired startCover startFuture startLife startFinite
@@ -259,7 +262,8 @@ theorem reservedReplay_epochNext_lowered {fork : Fork}
   · intro increment down before i
     -- The prefix keeps effective balances and caps up to the consolidation output.
     have prefixOk := epoch.epochBeforePayments depositsOk consolidationsOk
-    have kept := effectiveKept_epochBeforePayments prefixOk
+    have kept :=
+      effectiveKept_epochBeforePayments_of_lt prefixOk (Nat.lt_trans early (by decide))
     have capsC := capped_epochBeforePayments prefixOk caps
     obtain ⟨q, updated, zValidators, zBalances⟩ := epochSuffix_effective early trace
     have lowered : final.original i ≤ owned.original i := history.counters_original.2.2.1 i
@@ -277,7 +281,8 @@ theorem reservedReplay_epochNext_lowered {fork : Fork}
         simp [effectiveAt, none] at drop
       have same := kept i inside
       have dropC : effectiveAt ⟨fork, q⟩ i < effectiveAt ⟨fork, consolidated⟩ i := by omega
-      have bound := effective_drop_balance_lt updated capsC increment i dropC
+      have bound := effective_drop_balance_lt (Nat.lt_trans early (by decide)) updated capsC
+        increment i dropC
       rw [ite_eq_left (Or.inr drop)]
       omega
     · by_cases flagged : down i
@@ -449,10 +454,19 @@ theorem RoundLedger.sourceFalling_of_firstDown
     | some u =>
       simp only [h, Option.any_some, Bool.and_eq_true, beq_iff_eq] at reference
       exact ⟨u, rfl, reference.2⟩
-  obtain ⟨final, finalFound, finalLife⟩ := rest.registryLifecycle.validators i w after
+  -- A run never unassigns an exit: it keeps the exit, or lowers it to the PQ fork epoch.
+  obtain ⟨final, finalFound, finalLife⟩ := rest.registryLifecycleTo.validators i w after
   have finalAssigned : final.exitEpoch ≠ FAR_FUTURE_EPOCH := by
-    rw [finalLife.exitEpoch assigned]
-    exact assigned
+    rcases finalLife.exitEpoch assigned with same | ⟨late, lowered⟩
+    · rw [same]
+      exact assigned
+    · rw [lowered]
+      intro far
+      rw [far] at late
+      have below := UInt64.lt_iff_toNat_lt.mp late
+      have bounded := w.exitEpoch.toNat_lt
+      change (2 ^ 64 - 1 : Nat) < w.exitEpoch.toNat at below
+      omega
   -- Its stop holds a charge, since its exit goes from FAR at `x` to assigned at `y`.
   obtain ⟨c, chosen, _⟩ :=
     (ledger.stops i).charge_of_new_exit initialFound finalFound initialUnset finalAssigned
@@ -486,9 +500,16 @@ theorem RoundLedger.sourceFalling_of_firstDown
         exact absurd unset assigned'
       · rw [← earlier]
         exact firstDown_append pre r' i drop
-    · obtain ⟨later, laterFound, life⟩ := r.registryLifecycle.validators i w' atNext
+    · -- A run keeps an assigned exit or lowers it to the PQ fork epoch, so it stays assigned.
+      obtain ⟨later, laterFound, life⟩ := r.registryLifecycleTo.validators i w' atNext
       obtain rfl := Option.some.inj (laterFound.symm.trans before)
-      exact absurd ((life.exitEpoch assigned').symm.trans unset) assigned'
+      rcases life.exitEpoch assigned' with same | ⟨late, lowered⟩
+      · exact absurd (same.symm.trans unset) assigned'
+      · rw [← lowered, unset] at late
+        have below := UInt64.lt_iff_toNat_lt.mp late
+        have bounded := w'.exitEpoch.toNat_lt
+        change (2 ^ 64 - 1 : Nat) < w'.exitEpoch.toNat at below
+        omega
   refine (ledger.exactSourceCarrier i).mpr ⟨(Array.getElem?_eq_some_iff.mp initialFound).1,
     reference, ?_, firstDown⟩
   simp [atStop, clean]
