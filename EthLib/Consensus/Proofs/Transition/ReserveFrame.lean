@@ -303,10 +303,13 @@ private theorem addValidator {pubkey : BLSPubkey} {credentials : Bytes32} {amoun
 private theorem applyPendingDeposit {deposit : PendingDeposit}
     (ok : Consensus.applyPendingDeposit config checks state deposit = .ok after) :
     Kept state after := by
-  rcases applyPendingDeposit_cases ok with rfl | ⟨_, ok⟩ | ⟨_, ok⟩
+  rcases applyPendingDeposit_cases ok with rfl | ⟨_, ok⟩ | ⟨_, _, added, rfl | registered⟩
   · exact refl _
   · exact increaseBalance ok
-  · exact addValidator ok
+  · exact addValidator added
+  -- From PQ the registration writes only the registrations.
+  · obtain ⟨_, _, _, rfl⟩ := registered
+    exact (addValidator added).trans of_data
 
 private theorem applyDeposit {pubkey : BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     {signature : BLSSignature}

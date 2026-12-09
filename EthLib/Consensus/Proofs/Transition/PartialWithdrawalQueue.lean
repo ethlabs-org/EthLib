@@ -234,10 +234,14 @@ theorem pendingDeposit_departureQueues {fork : Fork} {s t : BeaconState preset f
     (electra : .pectra ≤ fork) {deposit : PendingDeposit}
     (ok : applyPendingDeposit config checks s deposit = .ok t) :
     departureQueues electra t = departureQueues electra s := by
-  rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ | ⟨_, added, addOk, rest⟩
   · rfl
   · exact departureQueues_increase electra raised
-  · exact addValidator_departureQueues electra added
+  -- From PQ the deposit may also register its identity, which writes only the registrations.
+  · have queues := addValidator_departureQueues electra addOk
+    rcases rest with rfl | ⟨_, _, _, rfl⟩
+    · exact queues
+    · exact queues
 
 /-- Crediting pending deposits preserves both departure queues. -/
 theorem pendingDeposits_departureQueues {fork : Fork} {s t : BeaconState preset fork}

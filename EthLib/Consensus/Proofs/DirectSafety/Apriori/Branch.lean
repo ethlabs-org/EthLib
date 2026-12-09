@@ -100,7 +100,12 @@ private theorem epochReplay_events_core {f : Fork} (altair : .altair ≤ f)
   cases trace with | cons seven trace =>
   cases trace with | cons eight trace =>
   cases trace with | cons nine trace =>
+  cases trace with | cons ten trace =>
   cases trace
+  -- The seat pass records nothing.
+  simp only [epochReplayAction, carryBalance, bind_ok_iff, pure, Except.pure,
+    Except.ok.injEq] at ten
+  obtain ⟨_, _, rfl⟩ := ten
   simp only [epochReplayAction, carryBalance, bind_ok_iff, pure, Except.pure,
     Except.ok.injEq] at one
   obtain ⟨just, justOk, rfl⟩ := one
@@ -456,6 +461,12 @@ private theorem epochBalanceReplay_deposits {checks : SignatureChecks}
           (fun o => (frame_processPendingConsolidations consolidated).exitsOrdered o) (by simp)
       · cases step
         exact held
+    case seats =>
+      exact carried (k := .seats) held EpochStage.action_cases.mp
+        (fun ok => (mutatorEpochFrameLaws.toEpochStepLaws.epochEdge (stage := .seats)
+          ⟨nofun, nofun, nofun, nofun⟩ ok).toFrame.balancesMatch)
+        (fun ok o => (mutatorEpochFrameLaws.toEpochStepLaws.epochEdge (stage := .seats)
+          ⟨nofun, nofun, nofun, nofun⟩ ok).toFrame.exitsOrdered o) step
     all_goals simp [EpochStage.prefixStages] at member
   exact ⟨done.2.1, fun matched ordered => (done.2.2 matched ordered).2.2⟩
 
