@@ -845,7 +845,7 @@ private theorem cut_balance_core (h : Setting config checks g split fin pulled a
   have electra : .pectra ≤ fork := h.electra
   have capSplit : PinTerms.capAt (⟨fork, split⟩ : ForkedBeaconState preset) v.toNat ≤
       PinTerms.capAt (⟨fork, pulled⟩ : ForkedBeaconState preset) v.toNat :=
-    Internal.cap_le_cap_of_run h.caps toPulled v.toNat
+    Internal.cap_le_cap_of_run_of_lt_pq h.caps toPulled v.toNat h.beforePq
   -- the largest effective balance on R's run
   obtain ⟨M, hM⟩ : ∃ M, M = ((fromFin.append tail).balancePath.map
       fun z => effectiveAt z v.toNat).foldl max 0 := ⟨_, rfl⟩
@@ -883,14 +883,14 @@ private theorem cut_balance_core (h : Setting config checks g split fin pulled a
   have capped : ∀ z ∈ fromC.balancePath, effectiveAt z v.toNat ≤ PinTerms.capAt z v.toNat := by
     intro z member
     obtain ⟨zs, rfl, ⟨r1⟩, -⟩ := Internal.balancePath_state fromC member
-    exact Internal.effective_le_cap_at (toFin.append (toC.append r1)) h.genesis h.caps
-      v.toNat
+    exact Internal.effective_le_cap_at_of_lt_pq (toFin.append (toC.append r1)) h.genesis h.caps
+      v.toNat h.beforePq
   have capCeil : ∀ z ∈ fromC.balancePath,
       PinTerms.capAt z v.toNat ≤ PinTerms.capAt (⟨fork, pulled⟩ : ForkedBeaconState preset)
         v.toNat := by
     intro z member
     obtain ⟨zs, rfl, -, ⟨r2⟩⟩ := Internal.balancePath_state fromC member
-    exact Nat.le_trans (Internal.cap_le_cap_of_run h.caps r2 v.toNat) capSplit
+    exact Nat.le_trans (Internal.cap_le_cap_of_run_of_lt_pq h.caps r2 v.toNat h.beforePq) capSplit
   obtain ⟨-, sameC, afterC, -⟩ := Internal.effective_ceiling_flip h fromC
     (Run.invariant h.genesis.invariant (toFin.append toC)) v.toNat insideC Bc
     (PinTerms.capAt (⟨fork, pulled⟩ : ForkedBeaconState preset) v.toNat) capped capCeil ceil
@@ -903,8 +903,8 @@ private theorem cut_balance_core (h : Setting config checks g split fin pulled a
         obtain ⟨front, atHead⟩ := Run.balancePath_head fromC
         rw [atHead]
         exact List.mem_cons_self)
-      have capAtC := Internal.effective_le_cap_at (toFin.append toC) h.genesis h.caps
-        v.toNat
+      have capAtC := Internal.effective_le_cap_at_of_lt_pq (toFin.append toC) h.genesis h.caps
+        v.toNat h.beforePq
       change effectiveAt (⟨fork, split⟩ : ForkedBeaconState preset) v.toNat ≤ _
       omega
     · exact afterC (by omega)
@@ -1220,7 +1220,7 @@ private theorem cut_whistle (h : Setting config checks g split fin pulled anc co
   -- That balance is the one at the split.
   --
   -- It changes only at an epoch update, and `pre` is in one epoch.
-  refine (slashing_credits_le toB pre h.genesis h.early h.caps.compounding high endEpoch
+  refine (slashing_credits_le toB pre h.genesis h.early h.caps high endEpoch
     (Finset.range pulled.validators.data.size)
     (fun j => if P j then balanceAt split j / quotient else 0) ?_ replayed).trans ?_
   · intro a a' step contained j inside flip
@@ -2476,9 +2476,10 @@ theorem earlier_charge (h : Setting config checks g split fin pulled anc counted
   have toCC : Run config checks ⟨fork, split⟩ cc := pre0.snoc (Step.slot ok)
   have cFork : fork ≤ cc.fork := fork_le_of_chainSteps toCC.chainSteps
   have startEff : effectiveAt cc i ≤ PinTerms.capAt cc i :=
-    Internal.effective_le_cap_at (shared.append (fromFin.append toCC)) h.genesis h.caps i
+    Internal.effective_le_cap_at_of_lt_pq (shared.append (fromFin.append toCC)) h.genesis h.caps i
+      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail2.chainSteps) aPq)
   have capCC : PinTerms.capAt cc i ≤ PinTerms.capAt a i :=
-    Internal.cap_le_cap_of_run h.caps tail2 i
+    Internal.cap_le_cap_of_run_of_lt_pq h.caps tail2 i aPq
   have alignedCap : PinTerms.capAt a i % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 := by
     have := congrArg UInt64.toNat
       (withdrawalMaxEffectiveBalance_aligned (fork := a.fork) h.aligned old)
@@ -2553,9 +2554,10 @@ theorem earlier_charge (h : Setting config checks g split fin pulled anc counted
     -- the run from the switch to the key's state, at its cap
     obtain ⟨-, ceil2⟩ := ceiling_run h (toCC.append (pre1.snoc step1)) post1 aEarly aFork i
       insideS' highC (by omega) near (PinTerms.capAt a i) capEnd alignedCap
-      (Nat.le_trans (Internal.effective_le_cap_at (shared.append (fromFin.append
-        (toCC.append (pre1.snoc step1)))) h.genesis h.caps i)
-        (Internal.cap_le_cap_of_run h.caps post1 i))
+      (Nat.le_trans (Internal.effective_le_cap_at_of_lt_pq (shared.append (fromFin.append
+        (toCC.append (pre1.snoc step1)))) h.genesis h.caps i
+          (Nat.lt_of_le_of_lt s'Fork h.beforePq))
+        (Internal.cap_le_cap_of_run_of_lt_pq h.caps post1 i aPq))
       (effectiveAt cc i + Internal.stepCredit (fun _ => true) (fun _ => true) i step1) (by omega)
       (Internal.capCeil_path post1 h.caps (Nat.le_trans aFork
         (fork_le_of_chainSteps (toCC.append (pre1.snoc step1)).chainSteps)) i)

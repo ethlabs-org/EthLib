@@ -1102,8 +1102,9 @@ theorem _root_.EthLib.Consensus.processOperations_floor {fork : Fork}
     (electra : .pectra ≤ fork) (matched : BalancesMatch s)
     (computed : processOperations config checks s body parentSlot = .ok t)
     {v : ValidatorIndex} {val : Validator} (found : s.validators.data[v.toNat]? = some val)
-    -- Its effective balance is within its largest.
-    (capped : val.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork val)
+    -- Without compounding credentials, its effective balance is within its largest.
+    (capped : hasCompoundingWithdrawalCredential val = false →
+      val.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork val)
     (unslashed : ∀ w, t.validators.data[v.toNat]? = some w → w.slashed = false) :
     min (actualBalanceAt ⟨fork, s⟩ v.toNat) val.effectiveBalance.toNat ≤
       actualBalanceAt ⟨fork, t⟩ v.toNat := by
@@ -1128,9 +1129,9 @@ theorem _root_.EthLib.Consensus.processOperations_floor {fork : Fork}
     -- So its effective balance is within the activation balance, where its balance is left.
     have lowered := ops.ledger.lowered v converted (Finset.notMem_empty v)
     have fresh := ops.ledger.fresh v converted val found
-    have cap := UInt64.le_iff_toNat_le.mp capped
+    have cap := UInt64.le_iff_toNat_le.mp (capped fresh)
     simp only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte, getMaxEffectiveBalance,
-      fresh, Bool.false_eq_true] at cap
+      fresh, Bool.and_false, Bool.false_eq_true] at cap
     simp only [Pi.zero_apply, noSlash] at lowered
     omega
   · have down := ops.ledger.down v (Finset.notMem_empty v) converted

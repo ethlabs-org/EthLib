@@ -680,7 +680,13 @@ private theorem scheduled_effective_le_cap {g x y : ForkedBeaconState preset}
     effectiveAt y i ≤ (withdrawalMaxEffectiveBalance preset x.fork v).toNat := by
   obtain ⟨genesis, _, caps, _, early, endEpoch, guard⟩ := supported
   obtain ⟨w, read, credentials⟩ := tail.compounding_of_exit_assigned caps i v found assigned
-  have cap := (shared.append tail).effectiveBalance_capped genesis caps w
+  -- The branch ends before Gloas, so before PQ, where the bound of the run is the cap.
+  have yEarly : y.fork < .pq := Nat.lt_trans early (by decide)
+  have xEarly : x.fork < .pq :=
+    Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) yEarly
+  have yNotPq : ¬ Fork.pq ≤ y.fork := Nat.not_le_of_lt yEarly
+  have xNotPq : ¬ Fork.pq ≤ x.fork := Nat.not_le_of_lt xEarly
+  have cap := (shared.append tail).effectiveBalance_capped_of_lt_pq genesis caps yEarly w
       (Array.mem_of_getElem? read)
   have atEnd : effectiveAt y i = w.effectiveBalance.toNat := by simp [effectiveAt, read]
   -- Before Electra, the guard keeps the whole window before the fork.
@@ -692,8 +698,8 @@ private theorem scheduled_effective_le_cap {g x y : ForkedBeaconState preset}
     rcases regime with electra | before
     · have later : Fork.pectra ≤ y.fork :=
         Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)
-      simp only [withdrawalMaxEffectiveBalance, later, electra, ↓reduceIte,
-        getMaxEffectiveBalance]
+      simp only [withdrawalMaxEffectiveBalance, later, electra, yNotPq, xNotPq, decide_false,
+        Bool.false_and, Bool.false_eq_true, ↓reduceIte, getMaxEffectiveBalance]
       by_cases compound : hasCompoundingWithdrawalCredential w = true
       · simp only [compound, credentials compound, ↓reduceIte]
         exact UInt64.le_refl _
@@ -704,7 +710,8 @@ private theorem scheduled_effective_le_cap {g x y : ForkedBeaconState preset}
     · have xBefore := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) before
       have yNot : ¬ Fork.pectra ≤ y.fork := Nat.not_le_of_gt before
       have xNot : ¬ Fork.pectra ≤ x.fork := Nat.not_le_of_gt xBefore
-      simp only [withdrawalMaxEffectiveBalance, yNot, xNot, ↓reduceIte]
+      simp only [withdrawalMaxEffectiveBalance, yNot, xNot, yNotPq, xNotPq, decide_false,
+        Bool.false_and, Bool.false_eq_true, ↓reduceIte]
       exact UInt64.le_refl _
   rw [atEnd]
   exact (UInt64.le_iff_toNat_le.mp cap).trans (UInt64.le_iff_toNat_le.mp kept)
@@ -973,6 +980,8 @@ theorem reservedReplay_consolidationRequest {fork : Fork} {s t : BeaconState pre
     (life : RegistryLifecycle x.state s)
     (electra : .pectra ≤ fork)
     (ok : processConsolidationRequest config s electra request = .ok t)
+    -- From PQ the switch inside the request can raise a stored cap.
+    (early : fork < .pq)
     (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     -- An accepted source is active with no exit.
     --
@@ -1166,7 +1175,7 @@ theorem reservedReplay_consolidationRequest {fork : Fork} {s t : BeaconState pre
       omega
     refine ⟨queue ++ [tag], [called], owned, by simpa only [List.append_nil] using replay, last,
       RetiredActivated.lifecycle (registryLifecycle_processConsolidationRequest ok) retired,
-      endpointCover_processConsolidationRequest compounding ok cover,
+      endpointCover_processConsolidationRequest compounding ok early cover,
       futureCover_queueConsolidation found active queued future, trace, sites, fresh, .inr ?_⟩
     -- The queued request appends one pending consolidation.
     have grown := congrArg List.length (queueConsolidation_pendingConsolidations queued)

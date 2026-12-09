@@ -311,10 +311,7 @@ private theorem pendingRaise_registry {fork : Fork} {u u' : BeaconState preset f
   · obtain ⟨w, effective, wasAt, rfl, kept⟩ := lookup i validator located
     rcases kept with rfl | ⟨pq, _, _, _, capped⟩
     · exact caps i w wasAt
-    · -- From PQ the largest effective balance reads the credentials, which the raise keeps.
-      have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
-      show effective ≤ withdrawalMaxEffectiveBalance preset fork w
-      simp only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte]
+    · -- The raise stays within the largest effective balance, which reads the credentials.
       exact capped
 
 /-- The frozen raise keeps each validator, with its activation epoch, up to its effective balance.
@@ -931,10 +928,12 @@ private theorem reservedFrame_records_stage {x : ForkedBeaconState preset} {high
       stage ≠ .effectiveBalances)
     (reserve : ReserveCut x high ⟨fork, s⟩ epoch (queue.map (·.entry)) owned)
     (assignment : AssignmentCut rounding queue owned)
-    (erasure : QueueErasure queue (pendingQueue ⟨fork, s⟩)) :
+    (erasure : QueueErasure queue (pendingQueue ⟨fork, s⟩))
+    (notSeats : stage ≠ .seats := by decide) :
     ReservedFrame (config := config) (checks := checks) x high rounding
       ⟨fork, s⟩ ⟨fork, t⟩ epoch epoch queue owned owned := by
-  obtain ⟨validators, balances, sameQueue, _, _⟩ := (EpochStage.action_cases.mp ok).records other
+  obtain ⟨validators, balances, sameQueue, _, _⟩ :=
+    (EpochStage.action_cases.mp ok).records other notSeats
   have queueEq : pendingQueue ⟨fork, t⟩ = pendingQueue ⟨fork, s⟩ := by
     simp only [pendingQueue, sameQueue]
   exact ⟨.cons (.epoch silent ok) .nil, UInt64.le_refl _, OwnedFrame.refl reserve.1, assignment,
@@ -1116,10 +1115,11 @@ private theorem covers_records_stage {x : ForkedBeaconState preset} {fork : Fork
     (step : EpochStage.action config checks stage u = .ok v)
     (other : stage ≠ .rewards ∧ stage ≠ .reserveRewards ∧ stage ≠ .registry ∧
       stage ≠ .slashings ∧ stage ≠ .pendingDeposits ∧ stage ≠ .pendingConsolidations ∧
-      stage ≠ .effectiveBalances) :
+      stage ≠ .effectiveBalances) (notSeats : stage ≠ .seats := by decide) :
     (EndpointCoverAll x ⟨fork, u⟩ owned → EndpointCoverAll x ⟨fork, v⟩ owned) ∧
       (FutureEffectiveCover x ⟨fork, u⟩ owned → FutureEffectiveCover x ⟨fork, v⟩ owned) := by
-  obtain ⟨validators, balances, _, _, slot⟩ := (EpochStage.action_cases.mp step).records other
+  obtain ⟨validators, balances, _, _, slot⟩ :=
+    (EpochStage.action_cases.mp step).records other notSeats
   exact ⟨endpointCoverAll_records validators balances slot,
     futureCover_records validators (by simp only [getCurrentEpoch, slot]; exact UInt64.le_refl _)⟩
 
@@ -1161,7 +1161,7 @@ private theorem reservedFrame_epochSuffix_lifecycle {x : ForkedBeaconState prese
   -- The third is the endpoint cover at the input of that update.
   --
   -- The payments stage keeps that endpoint cover from the start.
-  change EpochTrace _ (EpochStage.stagesAfter .pendingConsolidations) _ _ at trace
+  change EpochTrace _ (EpochStage.stagesAfter .seats) _ _ at trace
   -- The payments come right after the consolidations, and the update right after the payments.
   obtain ⟨_, _, empty, paid, trace⟩ := trace.cut_after (last := .payments) (by decide)
   change EpochTrace _ [] _ _ at empty
@@ -1191,12 +1191,13 @@ private theorem reservedFrame_epochSuffix_lifecycle {x : ForkedBeaconState prese
       one.2.2.2.trans two.2.2.2⟩)
     fun stage member u v step => by
       have other := EpochStage.records_other_of_mem (by decide) member
+      have notSeats : stage ≠ .seats := by rintro rfl; exact absurd member (by decide)
       have silent : SilentStage stage := by
         cases stage <;> first | exact absurd member (by decide) | constructor
-      have covers := covers_records_stage (x := x) (owned := owned) step other
+      have covers := covers_records_stage (x := x) (owned := owned) step other notSeats
       exact ⟨fun frame => frame.trans (reservedFrame_records_stage (config := config)
           (checks := checks) silent step other frame.2.2.2.2.2.2.2.2 frame.2.2.2.2.1
-          frame.2.2.2.2.2.2.1),
+          frame.2.2.2.2.2.2.1 notSeats),
         covers.1, covers.2, (EpochStage.action_cases.mp step).registryLifecycle beforePq⟩
   -- The payments stage keeps the records.
   --
@@ -1910,16 +1911,23 @@ private theorem reservedReplay_epochReserved {fork : Fork}
   -- The pending consolidations keep the registry.
   --
   -- The reserve cut at the next epoch stays the caller's, for that ownership.
-  have before := epoch.epochBeforePayments depositsOk consolidationsOk
+  --
+  -- Before PQ the seat pass keeps the state.
+  have seatsOk : EpochStage.Edge config checks .seats consolidated consolidated := by
+    simp only [EpochStage.Edge, show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt beforePq,
+      ↓reduceDIte]
+  have before := epoch.epochBeforePayments depositsOk consolidationsOk seatsOk
   have kept : consolidated.validators = deposited.validators :=
     (processPendingConsolidations_kept
       (by simpa only [EpochStage.Edge, electra, ↓reduceDIte] using consolidationsOk)).1.1 beforePq
   have capsD : ∀ (i : Nat) (w : Validator), deposited.validators.data[i]? = some w →
       w.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork w := by
     intro i w found
-    apply capped_epochBeforePayments before caps
-    rw [kept]
-    exact Array.mem_of_getElem? found
+    -- Before PQ the bound of the run is the cap.
+    have bounded := capped_epochBeforePayments before
+      (fun v member => (capBoundAt_of_lt_pq beforePq v).symm ▸ caps v member) w
+      (by rw [kept]; exact Array.mem_of_getElem? found)
+    rwa [capBoundAt_of_lt_pq beforePq] at bounded
   obtain ⟨after, history, counters, originalSame, current, futureD, exitsD, slotD, lifeD,
       delayedD, rest⟩ :=
     reservedReplay_epoch_facts beforePq (callPosition := callPosition) electra indexable matched
