@@ -1275,13 +1275,20 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
 - `validatorStatus_unique_of_run` and `stateValidators_status_unique_of_run` (Beacon API) take `pqOrder : .pq ≤ fork ∧ PqUnqueuedExit config v → v.activationEpoch ≤ v.exitEpoch` for the queried validator.
   An exit outside the queue can come before the activation, and then two statuses hold; the exit to withdrawable order is the plain `Run.exitWithdrawableOrder`, so `fits` is not needed.
   Control: `validatorStatus_pqUnqueuedExit_overlap`: eligibility 9, activation `FAR`, exit 5 and withdrawable 300 are both pending queued and exited at epoch 7.
-- Master's `advanceSlotAcross_new_validators_unassigned`, `Step.new_validators_unassigned_any_fork` and `UnassignedKept.upgradeNext` ([#5780](https://github.com/ethereum/EthLib/pull/5780), after the fork's merge base) take `n.fork < .pq` (`post.val.fork < .pq` for the upgrade).
-  They say that a step leaves every validator it appends with activation and exit `FAR`.
-  Two of the writes above break that in the step that appends the validator.
+- Master's `advanceSlotAcross_new_validators_unassigned`, `Step.new_validators_unassigned_any_fork` and `UnassignedKept.upgradeNext` ([#5780](https://github.com/ethereum/EthLib/pull/5780), after the fork's merge base) take a guard on the destination fork.
+  `advanceSlotAcross_new_validators_unassigned` takes `n.fork < .pq`, and `UnassignedKept.upgradeNext` takes `post.val.fork < .pq`.
+  `Step.new_validators_unassigned_any_fork` takes `n.fork < .pq` for a slot step only; a block step needs nothing, since from Gloas a block appends no validator.
+  The first two say that a step leaves every validator it appends with activation and exit `FAR`.
   In the pending deposits of an epoch step, the losing admission exits a new validator that is not registered.
-  The upgrade lowering exits a validator appended in the last epoch before PQ, which is neither registered nor active.
-  So both a PQ slot and the slot that crosses into PQ break them; their content before PQ is master's.
-  Controls: `blsDeposit_exits` and `upgrade_exits_fresh` (`review/pq-unit3-new-unassigned/NewUnassignedControl.lean`): validator 0 is created with exit 10 at epoch 10, and a fresh validator goes to exit 10 at the upgrade at epoch 10.
+  So a PQ slot can append a validator with an assigned exit.
+  At the upgrade, `upgradePqValidator` exits a validator that is neither registered nor active.
+  For the append-only theorems that matters only for a validator appended in the same slot, in the epoch step before the upgrade.
+  `UnassignedKept.upgradeNext` says more: every unassigned suffix stays unassigned, so a validator appended in an earlier step and still unassigned breaks it too.
+  Their content before PQ is master's.
+  Controls (`review/pq-unit3-new-unassigned/NewUnassignedControl.lean`) separate the local writes, not successful whole steps:
+  - `blsDeposit_exits` runs the PQ deposit applicator on a state with an empty registry and queue, and validator 0 gets exit 10;
+  - `upgrade_exits_fresh` runs the per-validator upgrade on one validator, which goes to exit 10.
+  No reachability claim follows from them.
   The epoch-deposits pin removes the deposit break: a new unregistered validator stays unassigned until the next registry update, so `blsDeposit_exits` no longer applies there.
   So the port tries the lift for slots that do not cross, to `n.fork < .pq ∨ .pq ≤ m.fork`.
   The upgrade still exits such a validator and `upgrade_exits_fresh` is unaffected, so the upgrade break and the cut of the crossing slot stay.

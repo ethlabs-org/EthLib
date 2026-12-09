@@ -2,31 +2,35 @@ import EthLib.Consensus.Transition.EpochPending
 import EthLib.Consensus.Transition.UpgradePq
 
 /-!
-# From PQ a new validator can get an assigned exit in the step that appends it
+# From PQ two local writes assign an exit to a validator that has none
 
-Arbitrary-state control for two theorems from master #5780:
+Arbitrary-state control for the cuts of three theorems from master #5780:
 
 - `advanceSlotAcross_new_validators_unassigned`;
-- `Step.new_validators_unassigned_any_fork`.
+- `Step.new_validators_unassigned_any_fork`, whose slot case it reads;
+- `UnassignedKept.upgradeNext`.
 
-Both say that a step leaves every validator it appends with activation and exit `FAR_FUTURE_EPOCH`.
+The first two say that a step leaves each validator it appends with no activation and no exit.
 
-At the current pin two PQ paths break that.
+The third says that an upgrade keeps every unassigned suffix of the registry.
 
 The file has no `module` header, so the kernel reads the bodies of the definitions it evaluates.
 
-- `blsDeposit_exits`: the PQ state `q0` is at epoch 10, with an empty registry.
-  A pending deposit with a BLS key and a signature the checks accept creates validator 0.
-  It is not registered, so `applyPendingDepositPq` exits it at once, at epoch 10.
-- `upgrade_exits_fresh`: the PQ upgrade at epoch 10 exits a validator that is unregistered.
-  Such a validator was appended in the last epoch before the upgrade, and is not active.
+- `blsDeposit_exits` tests the PQ deposit applicator, not a whole slot.
+  The PQ state `q0` is at epoch 10, with an empty registry and an empty queue.
+  The deposit is passed to `applyPendingDepositPq` on its own.
+  A deposit with a BLS key and a signature the checks accept creates validator 0.
+  It is not registered, so the applicator exits it at once, at epoch 10.
+- `upgrade_exits_fresh` tests the per-validator upgrade, not `upgradeNext` or a crossing slot.
+  `upgradePqValidator` exits a validator that is neither registered nor active.
+  A validator is in that state when the registry appends it.
   Its exit becomes 10.
 
-The pending deposits run in the epoch step of a slot, and the upgrade runs in a slot.
+The pending deposits run in the epoch step of a slot, and the upgrade maps every validator.
 
-So a slot step at PQ, or one that crosses into PQ, can append a validator with an assigned exit.
+So each control separates the local write behind one guard.
 
-Neither control builds a run from genesis or evaluates a whole slot.
+Neither is a successful whole step, a run from genesis or a reachability claim.
 -/
 
 namespace EthLib.Consensus.NewUnassignedControl
