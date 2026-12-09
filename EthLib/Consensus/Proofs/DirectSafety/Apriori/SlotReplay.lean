@@ -552,8 +552,7 @@ private theorem reservedReplay_slot_last {g x : ForkedBeaconState preset} {fork 
       (Nat.lt_trans earlyX (by decide)) epoch depositsOk consolidationsOk
       suffixTrace cachedReserve assignment cachedErasure prior cachedRetired cachedCover
       cachedFuture startLife (UInt64.lt_of_le_of_lt startCurrent finite) startCurrent ordered
-      exits finite delayed delayTwo (fun v member => .inl (activationOrder v member)) nextOk
-      twoSlots capped unique apart sources
+      exits finite delayed delayTwo activationOrder nextOk twoSlots capped unique apart sources
       initialZero slashedSpan horizon
       (Run.pendingConsolidationsOrdered shared genesis delay
         fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans earlyX (by decide))))
@@ -906,11 +905,13 @@ theorem reservedReplay_switchToCompounding {fork : Fork} {s t : BeaconState pres
     erasureT
   have futureT : FutureEffectiveCover x ⟨fork, t⟩ owned := by
     apply futureCover_mono (u := ⟨fork, s⟩) ?_ (fun _ => Nat.le_refl _) future
-    intro i w found later clean notExited
+    intro i w found later current clean notExited
     obtain ⟨w₀, _, found₀, rfl, _⟩ := lookup i w found
-    refine ⟨w₀, found₀, ?_, clean, notExited, rfl, (effective i).le⟩
-    rw [← epoch]
-    exact later
+    refine ⟨w₀, found₀, ?_, ?_, clean, notExited, rfl, (effective i).le⟩
+    · rw [← epoch]
+      exact later
+    · rw [← epoch]
+      exact current
   refine ⟨?_, frameT, retired.lifecycle (registryLifecycle_switchToCompoundingValidator ok),
     endpointCover_switch compounding ok cover, futureT⟩
   obtain ⟨source, eventBefore, eventAfter, credit, debit⟩ := e
@@ -1324,14 +1325,15 @@ theorem operationReplay_deposit {x : ForkedBeaconState preset} {high : Nat}
     · obtain ⟨_, _, _, balance⟩ := appended i v (Nat.le_of_not_lt inside) found
       rw [balance, Nat.zero_min]
       exact Nat.zero_le _
-  · intro i v found later clean notExited
+  · intro i v found later current clean notExited
     by_cases inside : i < a.validators.data.size
     · have effective : effectiveAt (⟨fork, b⟩ : ForkedBeaconState preset) i =
           effectiveAt ⟨fork, a⟩ i := by
         simp only [effectiveAt, keptValidator i inside]
       rw [keptValidator i inside] at found
       rw [effective]
-      exact future i v found (by rw [← epoch]; exact later) clean notExited
+      exact future i v found (by rw [← epoch]; exact later) (by rw [← epoch]; exact current) clean
+        notExited
     · obtain ⟨zero, _, _, _⟩ := appended i v (Nat.le_of_not_lt inside) found
       simp [effectiveAt, found, zero]
   · intro i v found flag
