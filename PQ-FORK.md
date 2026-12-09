@@ -924,16 +924,19 @@ Its PQ results are BLS signatures, not the spec's.
 
 - **Scope of the liveness headline:** `exists_honestBlock_gathersVotesPq` covers gaps of at most `MAX_ATTESTATIONS_ELECTRA` (8) slots, the bound that `ProposalConditions.capacity` states at PQ.
   A longer gap is covered only at block level, by `processBlock_honestBlock_gathersTimely` in `Proofs/HonestBlockAttestationOrder`, and only in its source-timely slots ([#13 r428](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7548493335)).
-- **The block-level theorem:** for any honest PQ block whose attestations are the collector's output on guide-ordered singles, of a gap of any length, `processBlock` succeeds.
-  After it, the attesters of a prefix of the timely singles hold the target flag.
-  That prefix holds at least `min(MAX_ATTESTATION_SIGNATURES_PER_BLOCK, eligible timely pairs)` eligible pairs.
-  The flag needs the target root of the single to match the state's root of that epoch, as in `processBlock_honestBlock_collected`.
-  The other disjunct is a data root collision, as below.
-- **The guide's order** ([validator.md:348–361](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#attestations)) ranks singles by class: the previous slot, then those still timely for the source flag (inclusion delay at most `integer_squareroot(SLOTS_PER_EPOCH)`), then the rest.
+- **The block-level theorem:** `processBlock_honestBlock_gathersTimely` holds for a gap of any length, and concerns `processBlock` only, not a signed liveness step.
+  Under the block-processing premises, for collector output on class-ordered singles with one data per slot and the stated epoch, delay, source and index conditions, the covered timely prefix contains at least min(signature cap, distinct collector-eligible timely (data root, attester) pairs).
+  Each eligible prefix single with a matching target root has its target flag after processing, or two input data collide.
+  The collision is an alternative to the whole success arm, and its two data need not be current-epoch votes.
+  The count is of pairs, not of distinct newly flagged validators: the collector checks membership and signature and deduplicates pairs, but checks neither prior credit nor a matching target.
+- **The guide's order** ([validator.md:348–361](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#attestations)) ranks singles by class: the previous slot, then those still timely for the source flag (inclusion delay at most `integer_squareroot(SLOTS_PER_EPOCH)`), then the rest, with a previous-epoch target first.
   It orders no slots within one class, so an honest proposer may break those ties any way.
-- **What it fixes:** `computeBlockAttestations_covers_timely` in `Proofs/HonestBlockAttestationOrder` covers a prefix of the timely singles up to the signature cap, for any input.
-  Under `GuideOrdered`, `mem_timelySingles_of_guideOrdered` puts every timely single in that prefix.
-  The timely slots are at most `integer_squareroot(SLOTS_PER_EPOCH)`, 5 on mainnet and 2 on minimal, so they fit `MAX_ATTESTATIONS_ELECTRA`.
+  `GuideOrdered` is the guide's across-slot class order, including that previous-epoch priority among the remaining singles.
+  The guide also omits singles that earn no new flag and puts denser data first within a slot (validator.md:350–358).
+  The theorem does not check the former; the latter is vacuous under one data per slot.
+- **Timely segment and covered prefix:** under `GuideOrdered`, `mem_timelySingles_of_guideOrdered` puts every timely single in the initial timely segment, and `timelySingles_eq_filter_of_guideOrdered` makes that segment the full timely filter.
+  `computeBlockAttestations_covers_timely` covers a prefix of that segment, which may be shorter: ordering does not put every timely single in the covered prefix.
+  The timely slots are at most `integer_squareroot(SLOTS_PER_EPOCH)`, 5 on mainnet and 2 on minimal, so with one data per slot their roots fit `MAX_ATTESTATIONS_ELECTRA`.
 - **The unordered remainder:** the other `MAX_ATTESTATIONS_ELECTRA − integer_squareroot(SLOTS_PER_EPOCH)` groups go to slots of the later classes in an order the guide leaves open.
   So no bound that holds for every guide-respecting input covers them, and a gap longer than the timely window is only partly covered ([#13 r409](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7545550127)).
 - **No hash injectivity:** the collector groups singles by data root, so `computeBlockAttestations_covers_timely_or_collision` concludes the cover or two singles of the input with different data and the same `hash_tree_root`.

@@ -21,7 +21,7 @@ only what the order fixes: the singles still timely for the source flag.
 * `computeBlockAttestations_covers_timely`: the block covers a prefix of the timely singles that
   holds as many eligible pairs as the signature cap allows, up to all of them.
 * `computeBlockAttestations_covers_timely_or_collision`: the same cover, or a data root collision.
-* `processBlock_honestBlock_gathersTimely`: a block flags the timely attesters, up to the cap.
+* `processBlock_honestBlock_gathersTimely`: the covered timely prefix is flagged, or a collision.
 -/
 
 @[expose] public section
@@ -47,7 +47,7 @@ def guideClass (state : BeaconState preset .pq) (single : SingleAttestationPq) :
   else if timelyAt state single then 1
   else if computeEpochAtSlot preset single.data.slot < getCurrentEpoch state then 2 else 3
 
-/-- The singles follow the guide's order: their classes never decrease along the list.
+/-- The singles follow the guide's across-slot class order: classes never decrease along the list.
 
 The guide orders no slots within one class, so this is all its order fixes across slots. -/
 def GuideOrdered (state : BeaconState preset .pq) (singles : List SingleAttestationPq) : Prop :=
@@ -344,9 +344,11 @@ theorem computeBlockAttestations_covers_timely_or_collision {config : Config}
     (fun sameData => computeBlockAttestations_covers_timely computed within unique room sameData
       timelyFit past oneData) id
 
-/-- From PQ, a block of guide-ordered singles flags their timely attesters up to the cap.
+/-- From PQ, `processBlock` flags the covered timely prefix of class-ordered singles, or collides.
 
-Or two singles of the input have different data with the same `hash_tree_root`.
+The prefix holds at least min(signature cap, eligible timely (data root, attester) pairs) pairs.
+
+Each eligible single of it with a matching target root has its flag; the count is of pairs.
 
 The gap before the block may be of any length; only the source-timely singles are covered.
 
