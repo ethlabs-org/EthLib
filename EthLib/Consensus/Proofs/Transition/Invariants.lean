@@ -2906,13 +2906,6 @@ theorem processAttestingSetUpdate {pq : .pq ≤ fork}
       exact ⟨_, rfl⟩
   exact laws.trans (laws.coreEntryBalance _ _) (laws.attestingSets _ _)
 
-theorem processPtcWindow {gloas : .glamsterdam ≤ fork}
-    (computed : Consensus.processPtcWindow state gloas = .ok after) : R state after := by
-  simp only [Consensus.processPtcWindow, bind_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at computed
-  obtain ⟨_, _, _, _, rfl⟩ := computed
-  exact (laws.ptcWindow _ _)
-
 end EpochBaseLaws
 
 namespace EpochStepLaws
