@@ -1157,8 +1157,9 @@ private theorem registry_exact_early (before : fork < .pectra)
 
 /-- From PQ, the seat pass keeps each validator that has an exit.
 
-The pruning writes only the records, the seats write activations only, and an unseated entrant
-exits only when it has no exit. -/
+The pruning writes only the records, and the seats write activations only.
+
+An unseated entrant exits only when it has no exit. -/
 private theorem seatPass {pq : .pq ≤ fork} {pruned seated : BeaconState preset fork}
     (prunedOk : pruneAttesterRecords state pq = .ok pruned)
     (seatedOk : processSeatUpdates config pruned pq = .ok seated)
