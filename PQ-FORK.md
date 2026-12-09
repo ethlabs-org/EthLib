@@ -90,6 +90,9 @@ Retired or changed by the port of the base reward total and the handover (r614, 
 - `Transition.WithdrawalAmounts` and `Transition.BalanceCappedWithdrawals` follow the sweep of e181c0d1e (r650, r652): the sweep reads `sweepMaxEffectiveBalance` at every fork, with no freeze cap.
   `SweepCap` is that cap at every fork, with its signature unchanged.
   `getValidatorsSweepWithdrawals_loop_capped`, `getExpectedWithdrawals_capped` and `processWithdrawals_capped` drop their `frozen` premise on active validators without a seat, so each statement is stronger; `below : cap ≤ sweepMaxEffectiveBalance` suffices.
+- `Transition.EpochUpdates` follows the update and the registry pass of e181c0d1e (r650, r664): `UpdateHysteresisAt` reads `withdrawalMaxEffectiveBalance` at every fork, `processRegistryUpdates_ok_of_pq` gives the Electra pass with the computed activation epoch, and `sameSizes_seatPass` is retired with the seat pass.
+  `hysteresis_of_updateHysteresisAt` and `processEffectiveBalanceUpdates_hysteresis` drop their premise `fork < .pq` and hold at every fork.
+  `processRegistryUpdates_ok_of_electra` and `processRegistryUpdates_invariant_of_electra` drop it too and hold from Electra onward, including PQ.
 
 ## Summary for the gloas-min landing
 

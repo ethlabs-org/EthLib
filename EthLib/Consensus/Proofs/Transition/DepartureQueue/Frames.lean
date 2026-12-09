@@ -779,7 +779,7 @@ private theorem epoch_consolidationFrame {fork : Fork} {s t : BeaconState preset
   cases k
   case registry =>
     simp only [EpochStage.Edge] at edge
-    refine processRegistryUpdates_invariant_of_electra electra early
+    refine processRegistryUpdates_invariant_of_electra electra
       (fun t => (departureQueues electra t).2.2 = (departureQueues electra a).2.2)
       ?_ rfl edge
     intro _ _ c index d kept stepped
