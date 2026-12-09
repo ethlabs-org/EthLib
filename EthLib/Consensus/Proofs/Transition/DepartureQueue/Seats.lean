@@ -124,4 +124,127 @@ private theorem run_seats_of_steps {x y : ForkedBeaconState preset}
       exact (List.mem_append.mp member).elim
         (firstConsolidationRates called) (lastConsolidationRates called)
 
+/-- The upgrade to PQ carries both departure queues. -/
+private theorem upgradeToPq_queues {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    post.earliestExitEpoch (by decide) = pre.earliestExitEpoch (by decide) ∧
+      post.exitBalanceToConsume (by decide) = pre.exitBalanceToConsume (by decide) ∧
+      post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) ∧
+      post.consolidationBalanceToConsume (by decide) =
+        pre.consolidationBalanceToConsume (by decide) := by
+  unfold upgradeToPq at ok
+  rw [bind_ok_iff] at ok
+  obtain ⟨validators, -, ok⟩ := ok
+  dsimp only at ok
+  split at ok
+  · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure,
+      Except.ok.injEq] at ok
+    obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
+    exact ⟨rfl, rfl, rfl, rfl⟩
+  · revert ok
+    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
+      simp [liftSsz, Except.mapError, bind, Except.bind]
+
+/-- Each validator keeps its exit, or gets one at most a bound. -/
+private structure ExitsLowered {f h : Fork} (bound : Nat) (s : BeaconState preset f)
+    (t : BeaconState preset h) : Prop where
+  size_le : s.validators.data.size ≤ t.validators.data.size
+  validators : ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
+    ∃ w, t.validators.data[i]? = some w ∧
+      (w.exitEpoch = v.exitEpoch ∨ w.exitEpoch.toNat ≤ bound)
+
+private theorem ExitsLowered.of_data {f h : Fork} {s : BeaconState preset f}
+    {t : BeaconState preset h} (bound : Nat) (same : t.validators.data = s.validators.data) :
+    ExitsLowered bound s t :=
+  ⟨Nat.le_of_eq (by rw [same]), fun _ v found => ⟨v, by rw [same]; exact found, .inl rfl⟩⟩
+
+private theorem ExitsLowered.trans {f g h : Fork} {s : BeaconState preset f}
+    {t : BeaconState preset g} {u : BeaconState preset h} {bound : Nat}
+    (one : ExitsLowered bound s t) (two : ExitsLowered bound t u) : ExitsLowered bound s u :=
+  ⟨Nat.le_trans one.size_le two.size_le, fun i v found => by
+    obtain ⟨m, middle, first⟩ := one.validators i v found
+    obtain ⟨w, last, second⟩ := two.validators i m middle
+    refine ⟨w, last, ?_⟩
+    rcases second with same | low
+    · rcases first with same' | low'
+      · exact .inl (same.trans same')
+      · exact .inr (by rw [same]; exact low')
+    · exact .inr low⟩
+
+/-- The upgrade to PQ keeps each exit, or lowers it to its current epoch. -/
+private theorem upgradeToPq_exitsLowered {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    ExitsLowered (getCurrentEpoch pre).toNat pre post := by
+  obtain ⟨size, roles⟩ := computeValidators_spec (upgradeToPq_validators ok)
+  refine ⟨Nat.le_of_eq size.symm, fun i v found => ?_⟩
+  have inside := (Array.getElem?_eq_some_iff.mp found).1
+  have outside : i < post.validators.data.size := size ▸ inside
+  refine ⟨post.validators.data[i], Array.getElem?_eq_getElem outside, ?_⟩
+  have read : pre.validators.data[i] = v := (Array.getElem?_eq_some_iff.mp found).2
+  have written := upgradePqValidator_eq (roles i inside outside)
+  rw [read] at written
+  rw [written]
+  split
+  · split <;> exact .inl rfl
+  · split
+    · exact .inl rfl
+    · exact .inr (UInt64.le_iff_toNat_le.mp Std.min_le_right)
+
+/-- From Electra, the upgrades of a slot carry both queues, and keep or lower each exit to the
+current epoch.
+
+Only the upgrade to PQ lowers an exit. -/
+private theorem upgrades_crossing {s t : ForkedBeaconState preset}
+    (electra : .pectra ≤ s.fork) (ok : processUpgrades config checks s = .ok t) :
+    ∃ targetElectra : .pectra ≤ t.fork,
+      t.state.earliestExitEpoch targetElectra = s.state.earliestExitEpoch electra ∧
+      t.state.exitBalanceToConsume targetElectra = s.state.exitBalanceToConsume electra ∧
+      t.state.earliestConsolidationEpoch targetElectra =
+        s.state.earliestConsolidationEpoch electra ∧
+      t.state.consolidationBalanceToConsume targetElectra =
+        s.state.consolidationBalanceToConsume electra ∧
+      ExitsLowered (getCurrentEpoch s.state).toNat s.state t.state := by
+  fun_induction processUpgrades config checks s generalizing t with
+  | case1 s due ih =>
+    obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
+    have nextElectra := Nat.le_trans electra (Nat.le_of_lt next.property)
+    have epoch : getCurrentEpoch next.val.state = getCurrentEpoch s.state := by
+      simp only [getCurrentEpoch, (upgradeFrame_upgradeNext nextOk).slot]
+    obtain ⟨targetElectra, e₁, b₁, e₂, b₂, lowered⟩ := ih next nextElectra rest
+    rw [epoch] at lowered
+    obtain ⟨fork, state⟩ := s
+    change Fork.pectra ≤ fork at electra
+    have forkCases : fork = .pectra ∨ fork = .fusaka ∨ fork = .glamsterdam ∨
+        fork = .hegota := by
+      cases fork <;> simp_all (config := { decide := true })
+      all_goals cases nextOk
+    refine ⟨targetElectra, ?_⟩
+    rcases forkCases with rfl | rfl | rfl | rfl
+    · simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
+      obtain ⟨_, upgraded, rfl⟩ := nextOk
+      have data := (upgradeToFulu_spec upgraded).1
+      simp only [upgradeToFulu, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at upgraded
+      obtain ⟨_, _, rfl⟩ := upgraded
+      exact ⟨e₁, b₁, e₂, b₂, (ExitsLowered.of_data _ data).trans lowered⟩
+    · simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
+      obtain ⟨_, upgraded, rfl⟩ := nextOk
+      have data := (upgradeToGloas_spec upgraded).1
+      unfold upgradeToGloas at upgraded
+      obtain ⟨root, -, rest⟩ := bind_ok_iff.mp upgraded
+      obtain ⟨window, -, onboarded⟩ := bind_ok_iff.mp rest
+      obtain ⟨⟨builders, pending, rfl⟩, -⟩ := onboardBuildersFromPendingDeposits_spec onboarded
+      exact ⟨e₁, b₁, e₂, b₂, (ExitsLowered.of_data _ data).trans lowered⟩
+    · simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
+      obtain ⟨_, upgraded, rfl⟩ := nextOk
+      obtain rfl := upgradeToHeze_ok_iff.mp upgraded
+      exact ⟨e₁, b₁, e₂, b₂, (ExitsLowered.of_data _ (upgradeHezeFields_lists _).1).trans lowered⟩
+    · simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
+      obtain ⟨_, upgraded, rfl⟩ := nextOk
+      obtain ⟨q₁, q₂, q₃, q₄⟩ := upgradeToPq_queues upgraded
+      exact ⟨e₁.trans q₁, b₁.trans q₂, e₂.trans q₃, b₂.trans q₄,
+        (upgradeToPq_exitsLowered upgraded).trans lowered⟩
+  | case2 s notDue =>
+    cases ok
+    exact ⟨electra, rfl, rfl, rfl, rfl, ExitsLowered.of_data _ rfl⟩
+
 end EthLib.Consensus.DirectSafety
