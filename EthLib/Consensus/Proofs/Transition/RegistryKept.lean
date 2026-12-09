@@ -10,7 +10,7 @@ import EthLib.Consensus.Proofs.Transition.BranchLedger
 import EthLib.Consensus.Proofs.Transition.ChainRoots
 import EthLib.Consensus.Proofs.Transition.EpochPending
 import EthLib.Consensus.Proofs.Transition.ForkBoundary
-import EthLib.Consensus.Proofs.Transition.PendingConsolidations
+import all EthLib.Consensus.Proofs.Transition.PendingConsolidations
 import EthLib.Consensus.Proofs.Transition.StateTransition
 import EthLib.Consensus.Proofs.Transition.Totality.EffectiveBalances
 
@@ -130,76 +130,21 @@ private theorem WithdrawableSame.of_data {fork : Fork} {s t : BeaconState preset
     (same : t.validators.data = s.validators.data) : WithdrawableSame s t :=
   fun _ v found => ⟨v, by rw [same]; exact found, rfl⟩
 
-/-- A move to the attesting set writes at most an activation epoch. -/
-private theorem withdrawableSame_moveToAttestingSet {fork : Fork} {pq : .pq ≤ fork}
-    {s t : BeaconState preset fork} {index : ValidatorIndex} {balance : Gwei} {epoch : Epoch}
-    (moved : moveToAttestingSet config s pq index balance = .ok (t, epoch)) :
-    WithdrawableSame s t := by
-  obtain ⟨v, read, each⟩ := moveToAttestingSet_validators moved
-  intro i u found
-  rw [each i]
-  split
-  · rename_i same
-    subst same
-    obtain rfl : u = v := Option.some.inj (found.symm.trans read)
-    refine ⟨_, rfl, ?_⟩
-    split <;> rfl
-  · exact ⟨u, found, rfl⟩
+/-- A pending deposit keeps the withdrawable epoch at each existing position.
 
-/-- From PQ a pending deposit keeps the withdrawable epoch at each existing position. -/
-private theorem withdrawableSame_applyPendingDepositPq {fork : Fork} {pq : .pq ≤ fork}
+It raises a balance, or adds a validator past the old registry, which may then register. -/
+private theorem withdrawableSame_applyPendingDeposit {fork : Fork}
     {s t : BeaconState preset fork} {d : PendingDeposit}
-    (ok : applyPendingDepositPq config checks s pq d = .ok t) : WithdrawableSame s t := by
-  have replace {a b : BeaconState preset fork} {replaced index : ValidatorIndex}
-      {balance : Gwei}
-      (done : replaceAttestingValidator config a pq replaced index balance = .ok b) :
-      WithdrawableSame a b :=
-    replaceAttestingValidator_of WithdrawableSame (fun one two => one.trans two)
-      (fun moved => withdrawableSame_moveToAttestingSet moved)
-      (fun _ _ => .of_data rfl) done
-  unfold applyPendingDepositPq at ok
-  dsimp only at ok
-  split at ok
-  · simp only [bind_ok_iff, liftAccessor_ok] at ok
-    obtain ⟨_, _, top⟩ := ok
-    unfold applyTopUp at top
-    simp only [bind_ok_iff] at top
-    obtain ⟨credited, credit, rest⟩ := top
-    have first : WithdrawableSame s credited :=
-      .of_data (congrArg (·.data) (increaseBalance_validators credit))
-    split at rest
-    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
-      obtain ⟨_, _, ⟨_, _⟩, replaceOk, rfl⟩ := rest
-      rcases replaceSmallestAttestingValidator_cases replaceOk with ⟨-, rfl⟩ | ⟨-, _, done⟩
-      · exact first
-      · exact first.trans (replace done)
-    · simp only [pure, Except.pure, Except.ok.injEq] at rest
-      exact rest ▸ first
-  obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp ok
-  cases creates
-  · cases rest
-    exact .refl _
-  simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-  obtain ⟨index, indexOk, added, add, v, _, branch⟩ := rest
-  have fresh := (getIndexForNewValidator_ok_iff.mp indexOk).2
-  have pushed := addValidatorToRegistry_validators_eq_push add
-  have one : WithdrawableSame s added := fun i old found => by
-    have lt := (Array.getElem?_eq_some_iff.mp found).1
-    refine ⟨old, ?_, rfl⟩
-    rw [pushed, Array.getElem?_push_lt lt, ← found, Array.getElem?_eq_getElem lt]
-  split at branch
-  -- A registered key only records its registration.
-  · cases branch
-    exact one.trans (.of_data rfl)
-  -- Any other new key exits at once; the write is past the old registry.
-  · simp only [bind_ok_iff, liftAccessor_ok] at branch
-    obtain ⟨_, _, set⟩ := branch
-    obtain ⟨inside, rfl⟩ := setValidator_ok set
-    intro i old found
-    obtain ⟨w, read, same⟩ := one i old found
-    have lt := (Array.getElem?_eq_some_iff.mp found).1
-    have other : index.toNat ≠ i := by omega
-    exact ⟨w, by simpa [BeaconState.putValidator, other] using read, same⟩
+    (ok : applyPendingDeposit config checks s d = .ok t) : WithdrawableSame s t :=
+  applyPendingDeposit_of WithdrawableSame WithdrawableSame.refl (fun one two => one.trans two)
+    (fun raised => .of_data (congrArg (·.data) (increaseBalance_validators raised)))
+    (fun added i old found => by
+      have lt := (Array.getElem?_eq_some_iff.mp found).1
+      refine ⟨old, ?_, rfl⟩
+      rw [addValidatorToRegistry_validators_eq_push added, Array.getElem?_push_lt lt, ← found,
+        Array.getElem?_eq_getElem lt])
+    -- A registration writes only the registrations.
+    (fun _ _ _ _ => .of_data rfl) ok
 
 /-- Each epoch stage preserves the registry facts. -/
 theorem EpochStage.Edge.registryKept {fork : Fork} {k : EpochStage} {s t : BeaconState preset fork}
@@ -218,14 +163,9 @@ theorem EpochStage.Edge.registryKept {fork : Fork} {k : EpochStage} {s t : Beaco
       have frame := (mutatorEpochFrameLaws.processPendingDepositsAtFork edge).toFrame
       refine RegistryKept.of_withdrawable life (.of_frame frame) ?_
       unfold processPendingDepositsAtFork at edge
-      split at edge
-      · rename_i pq
-        exact processPendingDeposits_of
-          (applyOne := fun s => applyPendingDepositPq config checks s pq) WithdrawableSame
-          WithdrawableSame.refl (fun one two => one.trans two)
-          (fun step => withdrawableSame_applyPendingDepositPq step)
-          (fun _ _ _ => .of_data rfl) edge
-      · exact fun i v found => ⟨v, processPendingDeposits_getElem? edge i v found, rfl⟩
+      exact processPendingDeposits_of WithdrawableSame WithdrawableSame.refl
+        (fun one two => one.trans two) (fun step => withdrawableSame_applyPendingDeposit step)
+        (fun _ _ _ => .of_data rfl) edge
     · exact edge ▸ RegistryKept.of_data rfl
   case effectiveBalances =>
     simp only [EpochStage.Edge] at edge
@@ -236,6 +176,22 @@ theorem EpochStage.Edge.registryKept {fork : Fork} {k : EpochStage} {s t : Beaco
     simp only [EpochStage.Edge] at edge
     split at edge
     · exact RegistryKept.of_pass (processPendingConsolidations_kept edge).1
+    · exact edge ▸ RegistryKept.of_data rfl
+  case seats =>
+    have slashed : SlashedPersistence s t := .of_frame (edge.frame (by decide))
+    simp only [EpochStage.Edge] at edge
+    split at edge
+    -- From PQ an unseated entrant exits only when it has no exit, so an assigned exit keeps its
+    -- withdrawable epoch.
+    · obtain ⟨_, _, prunedOk, seatedOk, exited⟩ := edge
+      refine ⟨life, slashed, fun i v w found read assigned => ?_⟩
+      obtain ⟨w', read', le, same⟩ :=
+        WithdrawalKept.seatPass prunedOk seatedOk exited i v found assigned
+      rw [read, Option.some.injEq] at read'
+      subst read'
+      cases flag : w.slashed
+      · exact ⟨le, .inr (same flag).2⟩
+      · exact ⟨le, .inl rfl⟩
     · exact edge ▸ RegistryKept.of_data rfl
   all_goals exact RegistryKept.of_data (congrArg (·.data) (edge.validators_eq ⟨nofun,
     nofun, nofun, fun _ => nofun⟩))
