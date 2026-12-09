@@ -9,7 +9,7 @@ import Std.Data.TreeSet.Lemmas
 
 The registry keeps its indices, BLS keys, credentials, effective balances and slashing flags.
 
-The attester records name at most `MAX_ACTIVE_VALIDATORS` validators, in index order.
+The attester records name at most `CORE_SIZE` validators, in index order.
 
 Each is registered and active at the upgrade.
 -/
@@ -100,7 +100,7 @@ theorem upgradeToPq_validators {config : Config} {pre : BeaconState preset .hego
     obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
     exact computed
   · revert ok
-    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
+    cases computeAttesterRecords config.CORE_SIZE pre <;>
       simp [liftSsz, Except.mapError, bind, Except.bind]
 
 /-- A successful upgrade to PQ carries the balances. -/
@@ -116,7 +116,7 @@ theorem upgradeToPq_balances {config : Config} {pre : BeaconState preset .hegota
     obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
     rfl
   · revert ok
-    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
+    cases computeAttesterRecords config.CORE_SIZE pre <;>
       simp [liftSsz, Except.mapError, bind, Except.bind]
 
 /-- A successful upgrade to PQ keeps the builders, their payments and withdrawals, and the slots.
@@ -141,7 +141,7 @@ theorem upgradeToPq_builderFields {config : Config} {pre : BeaconState preset .h
     obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
   · revert ok
-    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
+    cases computeAttesterRecords config.CORE_SIZE pre <;>
       simp [liftSsz, Except.mapError, bind, Except.bind]
 
 /-- At the upgrade to PQ, a validator keeps its slashed flag and effective balance.
@@ -198,7 +198,7 @@ theorem upgradeToPq_proposerLookahead {config : Config} {pre : BeaconState prese
     obtain ⟨_, -, _, -, _, drawn, rfl⟩ := ok
     exact drawn
   · revert ok
-    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
+    cases computeAttesterRecords config.CORE_SIZE pre <;>
       simp [liftSsz, Except.mapError, bind, Except.bind]
 
 /-! ## The attester records of the upgrade -/
@@ -343,7 +343,7 @@ theorem computeAttesterRecords_unslashed {maxActive : UInt64} {pre : BeaconState
 /-- A successful upgrade to PQ holds the attester records of `computeAttesterRecords`. -/
 theorem upgradeToPq_attesterRecords {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
-    computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre =
+    computeAttesterRecords config.CORE_SIZE pre =
       .ok (post.attesterRecords (by decide)).data := by
   unfold upgradeToPq at ok
   rw [bind_ok_iff] at ok
@@ -355,7 +355,7 @@ theorem upgradeToPq_attesterRecords {config : Config} {pre : BeaconState preset 
     obtain ⟨_, recorded, _, -, _, -, rfl⟩ := ok
     exact recorded
   · revert ok
-    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
+    cases computeAttesterRecords config.CORE_SIZE pre <;>
       simp [liftSsz, Except.mapError, bind, Except.bind]
 
 /-- The upgrade to PQ never raises an activation epoch.

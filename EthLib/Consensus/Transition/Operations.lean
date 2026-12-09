@@ -470,12 +470,12 @@ def applyPendingDeposit (config : Config) (checks : SignatureChecks)
       let index ← liftAccessor (getIndexForNewValidator state)
       let added ← addValidatorToRegistry state deposit.pubkey deposit.withdrawalCredentials
         deposit.amount
-      let v ← liftAccessor (getValidator added index)
-      -- A new XMSS validator is registered, and the registry updates queue it.
-      if PqDepositIdentity.mayEnter added heze deposit v.effectiveBalance then
+      -- A new XMSS validator is registered whatever its balance, and the registry updates queue
+      -- it.
+      if PqDepositIdentity.mayEnter added heze deposit then
         return PqDepositIdentity.registerDepositIdentity added heze index deposit
       -- Every other new validator stays unregistered; it is activated as idle stake, as
-      -- `apply_pending_deposit` at spec fa80959a1 says.
+      -- `apply_pending_deposit` at spec 0ea9ee01d says.
       return added
     else do
       -- A new key gets a new validator if the deposit carries its signature.

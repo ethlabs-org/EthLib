@@ -1741,7 +1741,7 @@ private theorem upgradeToPq_pendingConsolidations {pre : BeaconState preset .heg
     obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
     rfl
   · revert ok
-    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
+    cases computeAttesterRecords config.CORE_SIZE pre <;>
       simp [liftSsz, Except.mapError, bind, Except.bind]
 
 /-- The PQ upgrade copies the slot and the earliest consolidation epoch. -/
@@ -1758,7 +1758,7 @@ private theorem upgradeToPq_copied {pre : BeaconState preset .hegota}
     obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
     exact ⟨rfl, rfl⟩
   · revert ok
-    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
+    cases computeAttesterRecords config.CORE_SIZE pre <;>
       simp [liftSsz, Except.mapError, bind, Except.bind]
 
 /-- A fold of insertions contains only the keys of its start and the inserted keys. -/

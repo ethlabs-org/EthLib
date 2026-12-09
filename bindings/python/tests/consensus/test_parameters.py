@@ -40,7 +40,7 @@ def pq_config(name: str) -> dict[str, JsonValue]:
         "PQ_FORK_VERSION": {"mainnet": "0xef000000", "minimal": "0xef000001"}[name],
         "PQ_FORK_EPOCH": "18446744073709551615",
         "UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY": "16384",
-        "MAX_ACTIVE_VALIDATORS": "6144",
+        "CORE_SIZE": "6144",
         "ORBIT_SIZE": "2048",
     }
 
@@ -49,6 +49,7 @@ def pq_preset(name: str) -> dict[str, JsonValue]:
     return {
         "PTC_SIZE_PQ": {"mainnet": "128", "minimal": "8"}[name],
         "ATTESTING_SET_EPOCHS": "4",
+        "ATTESTING_SET_LIMIT": "16384",
         "MAX_EFFECTIVE_BALANCE_PQ": "8192000000000",
         "MAX_ATTESTATION_SIGNATURES_PER_BLOCK": {"mainnet": "1024", "minimal": "128"}[name],
         "MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD": "16",
