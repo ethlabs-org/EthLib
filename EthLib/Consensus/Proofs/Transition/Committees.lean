@@ -1003,13 +1003,10 @@ theorem pendingFrame_processDeposit (before : fork < .altair) {deposit : Deposit
     subst recorded
     exact Keeps.of_eq rfl rfl rfl rfl rfl
   have parts : Keeps middle after := by
-    rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ |
-      ⟨-, _, added, rfl | ⟨_, _, pq, -⟩⟩
+    rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ | ⟨_, added⟩
     · exact Keeps.refl _
     · exact keeps_increaseBalance raised
     · exact keeps_addValidatorToRegistry before added
-    -- A PQ registration cannot happen before Altair.
-    · exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans before (by decide)))
   exact PendingFrame.of_keeps frame (kept.trans parts)
 
 private theorem pendingFrame_processVoluntaryExit {signed : SignedVoluntaryExit}
