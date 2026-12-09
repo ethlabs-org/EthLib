@@ -54,10 +54,12 @@ theorem processPendingDepositsPq_total (config : Config) (checks : SignatureChec
       2 ^ 64)
     -- The first epoch that an activation can take.
     {first : Epoch} (start : computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first)
-    -- The cursor leaves room for one booking of the larger cap per deposit read in an epoch.
+    -- The caps of the preset are ordered, so from PQ every cap is at most the PQ one.
+    (order : CapOrder preset)
+    -- The cursor leaves room for one booking of the PQ cap per deposit read in an epoch.
     (reserve : (max (state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq))
       first).toNat + preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
-        (max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat /
+        ((capMaxAt preset .pq).toNat /
           (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) < 2 ^ 64)
     -- A bid below `2^63` plus the consolidation churn of the active stake fits in 64 bits.
     (rates : 2 ^ 63 + max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) /
@@ -100,17 +102,17 @@ theorem processPendingDepositsPq_total (config : Config) (checks : SignatureChec
       .ok (state.finalizedCheckpoint.epoch * preset.SLOTS_PER_EPOCH) := by
     simp [computeStartSlotAtEpoch, mulChecked_of_lt finalized, liftAccessor, liftArith,
       Except.mapError]
-  -- Every validator has a cap of at most the larger of the two caps.
-  have caps : ∀ validator, (getMaxEffectiveBalance preset validator).toNat ≤
-      max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat := by
+  -- From PQ every validator has a cap of at most the PQ cap.
+  have caps : ∀ validator, (withdrawalMaxEffectiveBalance preset fork validator).toNat ≤
+      (capMaxAt preset .pq).toNat := by
     intro validator
-    unfold getMaxEffectiveBalance
-    split
-    · exact Nat.le_max_left _ _
-    · exact Nat.le_max_right _ _
+    have := UInt64.le_iff_toNat_le.mp
+      (withdrawalMaxEffectiveBalance_le_capMaxAt order fork validator)
+    have self : Fork.pq ≤ Fork.pq := by decide
+    simpa only [capMaxAt, pq, self, ↓reduceIte] using this
   -- The pass reads at most the deposits per epoch, so the reserve covers each of their bookings.
   have read := Nat.mul_le_mul_right
-    (max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat /
+    ((capMaxAt preset .pq).toNat /
       (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1)
     (Nat.min_le_right (state.pendingDeposits electra).data.toList.length
       preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat)
