@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.HonestBlockAttestations
 public import EthLib.Consensus.Proofs.Transition.AttestationAccepted
 public import EthLib.Consensus.Proofs.Transition.Committees
 public import EthLib.Consensus.Proofs.Transition.ActiveKept
+import EthLib.Consensus.Proofs.Transition.SetsKeptBlock
 
 /-!
 # Proofs: the attestation step of an emitted PQ group
@@ -86,9 +87,22 @@ theorem processAttestation_collectedGroup {budget scoreBound : Nat} {config : Co
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
     (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
     (holds : WithinBudget budget scoreBound t)
+    (inRange : AttestingSetsInRange t)
     (participation : ParticipationMatches t)
-    (room : budget + t.validators.data.size * (64 * preset.baseRewardCeiling) < 2 ^ 64)
     (pqRoom : BaseRewardRoom t)
+    -- With the target's set `(C, K)` and `B = baseRewardCeiling`: `B * C` fits when an attester
+    -- is in the orbit, and the budget plus `64 * max B (B * C / K)` per attester fits.
+    (fits : ∀ attestingSet attesters,
+      getAttestingSet t (by decide) data.target.epoch = .ok attestingSet →
+      getAttestingIndices t a = .ok attesters →
+      (∃ attester ∈ attesters, attestingSet.orbit.data.contains attester = true) →
+      preset.baseRewardCeiling * attestingSet.orbitCandidateCount.toNat < 2 ^ 64)
+    (room : ∀ attestingSet attesters,
+      getAttestingSet t (by decide) data.target.epoch = .ok attestingSet →
+      getAttestingIndices t a = .ok attesters →
+      budget + attesters.length * (64 * max preset.baseRewardCeiling
+        (preset.baseRewardCeiling * attestingSet.orbitCandidateCount.toNat /
+          attestingSet.orbit.data.size)) < 2 ^ 64)
     (recent : data.target.epoch = getPreviousEpoch t ∨ data.target.epoch = getCurrentEpoch t)
     (slotEpoch : data.target.epoch = computeEpochAtSlot preset data.slot)
     (past : data.slot.toNat < t.slot.toNat)
@@ -111,15 +125,14 @@ theorem processAttestation_collectedGroup {budget scoreBound : Nat} {config : Co
   obtain ⟨committeesOk, indicesOk, valid⟩ :=
     (group.transport kept).reads holds.within positions signatureBudget few slotEpoch
       payload
-  obtain ⟨after, processed, flags⟩ := processAttestation_exists_ok (by decide) parentSlot roots
-    (fun _ => gloasRoots) slotRoom increment scaled holds participation room (fun _ => pqRoom)
-    (sameData ▸ recent) (sameData ▸ slotEpoch) (sameData ▸ past) (sameData ▸ early)
-    (fun before => absurd before (by decide)) committeesOk (sameData ▸ source)
-    (fun _ same => sameData ▸ payloadIndex (sameData ▸ same)) paid valid proposer
+  subst sameData
+  obtain ⟨after, processed, flags⟩ := processAttestation_exists_ok_of_pq (by decide) parentSlot
+    roots (fun _ => gloasRoots) slotRoom increment scaled holds participation inRange pqRoom fits
+    room recent slotEpoch past early (fun before => absurd before (by decide)) committeesOk source
+    (fun _ same => payloadIndex same) paid valid proposer
   refine ⟨after, processed, indicesOk, fun rooted m mIn => ?_⟩
-  have flag := flags _ indicesOk (sameData ▸ rooted) m.attesterIndex
+  exact flags _ indicesOk rooted m.attesterIndex
     (List.mem_map.mpr ⟨m, List.mem_mergeSort.mpr mIn, rfl⟩)
-  rwa [sameData] at flag
 
 /-! ## The reads kept through the operations before an attestation -/
 
@@ -182,25 +195,21 @@ theorem attesterReadsKept_operationsPrefix {parentSlot : Slot}
   have active := forkActiveKept_of_marks keeps.2.2 marks
   have le : epoch ≤ activityFixedEpoch s :=
     UInt64.le_trans atMost (getCurrentEpoch_le_activityFixedEpoch s)
-  -- The slashings and the attestations keep the attester records.
-  let kept (w : BeaconState preset .pq) := w.attesterRecords = s.attesterRecords
-  have records : t.attesterRecords = s.attesterRecords :=
-    foldlM_ok_invariant kept
-      (fun _ _ _ before ok => (attesterRecords_processAttestation ok).trans before)
-      (foldlM_ok_invariant kept
-        (fun _ _ _ before ok => (attesterRecords_processAttesterSlashing ok).trans before)
-        (foldlM_ok_invariant kept
-          (fun _ _ _ before ok => (attesterRecords_processProposerSlashing ok).trans before)
-          rfl proposers) attesters) earlier
-  have indices := active.getActiveValidatorIndices_eq le (records := fun _ _ => congrFun records _)
+  -- The slashings and the attestations keep the attesting sets and the fork epoch.
+  have sets : SetsKept s t :=
+    (foldlM_rel SetsKept.refl (fun one two => one.trans two)
+      (fun _ _ _ ok => setsKept_processProposerSlashing ok) proposers).trans <|
+    (foldlM_rel SetsKept.refl (fun one two => one.trans two)
+      (fun _ _ _ ok => setsKept_processAttesterSlashing ok) attesters).trans <|
+    foldlM_rel SetsKept.refl (fun one two => one.trans two)
+      (fun _ _ _ ok => setsKept_processAttestation ok) earlier
+  have checked := active.getActiveValidatorIndicesChecked_eq le
+    (sets := fun pq _ => sets.getAttestingSet_eq pq epoch)
   have seed : getSeed t epoch DOMAIN_BEACON_ATTESTER = getSeed s epoch DOMAIN_BEACON_ATTESTER :=
     getSeed_eq_of_mix _ fun _ _ => by rw [inputs.randaoMixes]
   refine AttesterReadsKept.of_frames
-    (CommitteesKept.of_seed indices
-      (active.getActiveValidatorIndicesChecked_eq le (records := fun _ _ => congrFun records _))
-      seed)
-    (by simp only [getCommitteeCountPerSlotChecked,
-      active.getActiveValidatorIndicesChecked_eq le (records := fun _ _ => congrFun records _)])
+    (CommitteesKept.of_seed checked seed)
+    (by simp only [getCommitteeCountPerSlotChecked, checked])
     frame.forkVersions
     frame.genesisValidatorsRoot (pqRegistrationsKept_operationsPrefix proposers attesters earlier)
 
