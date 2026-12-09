@@ -1089,7 +1089,15 @@ private theorem settledKept_applyPendingDeposit {fork : Fork} {deposit : Pending
         subst read
         exact settled_of_far rfl _
       · exact before w read)
-    (fun _ _ _ _ => .of_validators rfl rfl) computed
+    (fun _ _ _ _ => .of_validators rfl rfl)
+    (fun _ added position read _ written => by
+      -- From PQ the exit write touches only the validator just added, which never activated.
+      obtain ⟨inside, rfl⟩ := setValidator_ok written
+      refine SettledKept.put inside fun _ => settled_of_far ?_ _
+      rw [getValidator_eq_ok_iff, addValidatorToRegistry_validators_eq_push added, position,
+        Array.getElem?_push_size, Option.some.injEq] at read
+      subst read
+      simp [getValidatorFromDeposit]) computed
 
 /-- From PQ, the pending deposits keep `ActiveNotWithdrawable`. -/
 theorem activeNotWithdrawable_processPendingDepositsAtFork {fork : Fork} (_pq : .pq ≤ fork)
