@@ -2575,4 +2575,19 @@ theorem activeStep_processVoluntaryExitRequest {pq : .pq ≤ fork} {request : Vo
   · exact ActiveStep.refl _
   · exact (stepKeeps_initiateValidatorExit exited).2
 
+/-- From PQ a late registration keeps the slot and activity: it writes only the eligibility epoch
+of one validator. -/
+theorem activeStep_lateRegistration {pq : .pq ≤ fork}
+    {request : ValidatorPQRegistrationRequest}
+    (computed : processValidatorPqRegistrationRequestPq state pq request = .ok after) :
+    ActiveStep state after := by
+  rcases processValidatorPqRegistrationRequestPq_eq computed with rfl |
+    ⟨position, inside, -, eligibility, -, -, -, rfl⟩
+  · exact .refl _
+  refine ⟨rfl, fun epoch _ j => ?_⟩
+  by_cases at_ : j = position
+  · subst at_
+    simp [isActiveAt, isActiveValidator, writeLateRegistration, BeaconState.putValidator, inside]
+  · simp [isActiveAt, writeLateRegistration, BeaconState.putValidator, Ne.symm at_]
+
 end EthLib.Consensus

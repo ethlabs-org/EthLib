@@ -431,21 +431,6 @@ private theorem flagsFrame_lateRegistration {pq : .pq ≤ fork}
   exact ⟨fun found => ⟨by simpa [writeLateRegistration, BeaconState.putValidator] using found, lt'⟩,
     fun found => ⟨by simpa [writeLateRegistration, BeaconState.putValidator] using found, lt'⟩⟩
 
-/-- From PQ a late registration keeps the slot and activity: it writes only the eligibility epoch
-of one validator. -/
-private theorem activeStep_lateRegistration {pq : .pq ≤ fork}
-    {request : ValidatorPQRegistrationRequest}
-    (computed : processValidatorPqRegistrationRequestPq state pq request = .ok after) :
-    ActiveStep state after := by
-  rcases processValidatorPqRegistrationRequestPq_eq computed with rfl |
-    ⟨position, inside, -, eligibility, -, -, -, rfl⟩
-  · exact .refl _
-  refine ⟨rfl, fun epoch _ j => ?_⟩
-  by_cases at_ : j = position
-  · subst at_
-    simp [isActiveAt, isActiveValidator, writeLateRegistration, BeaconState.putValidator, inside]
-  · simp [isActiveAt, writeLateRegistration, BeaconState.putValidator, Ne.symm at_]
-
 /-- A block frame that keeps the registry keeps the slot and activity. -/
 private theorem activeStep_keep {state after : BeaconState preset fork}
     (frame : BlockFrame state after) (validators : after.validators = state.validators) :
