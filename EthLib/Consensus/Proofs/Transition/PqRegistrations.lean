@@ -149,13 +149,62 @@ private theorem nodup_map_push {α β : Type} [BEq β] [LawfulBEq β] {keys : α
   simp only [List.map_cons, List.map_nil, List.mem_singleton] at named
   exact fun equal => key_not_mem fresh (named ▸ equal ▸ mem)
 
+/-- Writing an entry over the entry of its owner keeps the keys distinct, when no entry of
+another owner has its key. -/
+private theorem nodup_map_set_others {α β γ : Type} [BEq β] [LawfulBEq β] [BEq γ] [LawfulBEq γ]
+    {keys : α → β} {owner : α → γ} {list : Array α} {found : Fin list.size} {item : α}
+    (distinct : (list.toList.map keys).Nodup) (owners : (list.toList.map owner).Nodup)
+    (hit : owner list[found] = owner item)
+    (fresh : ¬(list.any fun x => owner x != owner item && keys x == keys item) = true) :
+    ((list.set found item found.isLt).toList.map keys).Nodup := by
+  -- An entry at another position has another owner, so its key is not the new key.
+  have other : ∀ n (inside : n < list.size), n ≠ found.val → keys list[n] ≠ keys item := by
+    intro n inside apart same
+    have differ : owner list[n] ≠ owner item := by
+      intro equal
+      apply apart
+      exact owners.eq_of_getElem_eq (by simp [inside]) (by simp)
+        (by simp [equal.trans hit.symm])
+    apply fresh
+    rw [Array.any_eq_true]
+    exact ⟨n, inside, by simp [differ, same]⟩
+  rw [Array.toList_set, List.map_set, List.nodup_iff_eq_of_getElem_eq]
+  intro i j hi hj same
+  simp only [List.length_set, List.length_map, Array.length_toList] at hi hj
+  simp only [List.getElem_set, List.getElem_map, Array.getElem_toList] at same
+  split_ifs at same with fi fj fj
+  · omega
+  · exact (other j hj (by omega) same.symm).elim
+  · exact (other i hi (by omega) same).elim
+  · exact distinct.eq_of_getElem_eq (by simpa using hi) (by simpa using hj) (by simpa using same)
+
+/-- Appending an entry whose owner has no entry keeps the keys distinct, when no entry of
+another owner has its key. -/
+private theorem nodup_map_push_others {α β γ : Type} [BEq β] [LawfulBEq β] [BEq γ]
+    [LawfulBEq γ] {keys : α → β} {owner : α → γ} {list : Array α} {item : α}
+    (distinct : (list.toList.map keys).Nodup)
+    (miss : list.findFinIdx? (fun x => owner x == owner item) = none)
+    (fresh : ¬(list.any fun x => owner x != owner item && keys x == keys item) = true) :
+    ((list.push item).toList.map keys).Nodup := by
+  refine nodup_map_push distinct fun hit => fresh ?_
+  rw [Array.findFinIdx?_eq_none_iff] at miss
+  rw [Array.any_eq_true] at hit ⊢
+  obtain ⟨n, inside, same⟩ := hit
+  have other : ¬owner list[n] = owner item := fun equal =>
+    miss list[n] (Array.getElem_mem inside) (by simp [equal])
+  refine ⟨n, inside, ?_⟩
+  simp only [Bool.and_eq_true, bne_iff_ne, ne_eq]
+  exact ⟨other, same⟩
+
 /-- A validator PQ registration request keeps the first 32 bytes of the registered data distinct.
 
 So, from registrations with distinct keys, no two validators come to hold the same PQ key. -/
 theorem processValidatorPqRegistrationRequest_keys_nodup {heze : .hegota ≤ fork}
     {request : ValidatorPQRegistrationRequest}
     (computed : processValidatorPqRegistrationRequest state heze request = .ok after)
-    (distinct : ((state.validatorPqRegistrations heze).data.toList.map (pqKey ·.pqData)).Nodup) :
+    (distinct : ((state.validatorPqRegistrations heze).data.toList.map (pqKey ·.pqData)).Nodup)
+    -- A validator may overwrite its own entry, so the owners must be distinct too.
+    (indices : ((state.validatorPqRegistrations heze).data.toList.map (·.validatorIndex)).Nodup) :
     ((after.validatorPqRegistrations heze).data.toList.map (pqKey ·.pqData)).Nodup := by
   unfold processValidatorPqRegistrationRequest at computed
   simp only [bind, Except.bind, pure, Except.pure] at computed
@@ -164,10 +213,13 @@ theorem processValidatorPqRegistrationRequest_keys_nodup {heze : .hegota ≤ for
   all_goals try dsimp only
   all_goals first
     | with_reducible exact distinct
-    | (refine nodup_map_set (keys := fun r : ValidatorPQRegistration => pqKey r.pqData) distinct ?_
-       assumption)
-    | (refine nodup_map_push (keys := fun r : ValidatorPQRegistration => pqKey r.pqData) distinct ?_
-       assumption)
+    | (rename_i fresh _ found hit
+       exact nodup_map_set_others (keys := fun r : ValidatorPQRegistration => pqKey r.pqData)
+         (owner := (·.validatorIndex)) distinct indices
+         (by simpa using (Array.findFinIdx?_eq_some_iff.mp hit).1) fresh)
+    | (rename_i fresh _ miss
+       exact nodup_map_push_others (keys := fun r : ValidatorPQRegistration => pqKey r.pqData)
+         (owner := (·.validatorIndex)) distinct miss fresh)
 
 /-- A builder PQ registration request keeps the registered data of builders distinct. -/
 theorem processBuilderPqRegistrationRequest_data_nodup {heze : .hegota ≤ fork}
@@ -302,7 +354,7 @@ theorem processParentPqRegistrations_distinct {requests : ExecutionRequests pres
   have first : Keeps state middle := foldlM_ok_rel Keeps refl trans (fun s _ t step held => by
     obtain ⟨keys, indices, data, pubkeys⟩ := held
     obtain ⟨_, rfl⟩ := processValidatorPqRegistrationRequest_eq step
-    exact ⟨processValidatorPqRegistrationRequest_keys_nodup step keys,
+    exact ⟨processValidatorPqRegistrationRequest_keys_nodup step keys indices,
       processValidatorPqRegistrationRequest_indices_nodup step indices, data, pubkeys⟩) validators
   have second : Keeps middle after := foldlM_ok_rel Keeps refl trans (fun s _ t step held => by
     obtain ⟨keys, indices, data, pubkeys⟩ := held
@@ -311,18 +363,18 @@ theorem processParentPqRegistrations_distinct {requests : ExecutionRequests pres
       processBuilderPqRegistrationRequest_pubkeys_nodup step pubkeys⟩) builders
   exact second (first distinct)
 
-/-- Each registration names a validator with compounding credentials and no assigned exit. -/
+/-- Each registration names a validator with execution credentials and no assigned exit. -/
 def RegisteredValidatorsEligible (state : BeaconState preset fork) (heze : .hegota ≤ fork) : Prop :=
   ∀ r ∈ (state.validatorPqRegistrations heze).data, ∃ v,
     state.validators.data[r.validatorIndex.toNat]? = some v ∧
-    v.exitEpoch = FAR_FUTURE_EPOCH ∧ hasCompoundingWithdrawalCredential v = true
+    v.exitEpoch = FAR_FUTURE_EPOCH ∧ hasExecutionWithdrawalCredential v = true
 
 private theorem registeredAt {pos : Fin state.validators.data.size} {idx : UInt64}
     (checked : liftAccessor (liftArith (Uint64.ofNatChecked pos.val)) = .ok idx)
     (stays : (state.validators.data[pos].exitEpoch == FAR_FUTURE_EPOCH) = true)
-    (compound : hasCompoundingWithdrawalCredential state.validators.data[pos] = true) :
+    (compound : hasExecutionWithdrawalCredential state.validators.data[pos] = true) :
     ∃ v, state.validators.data[idx.toNat]? = some v ∧ v.exitEpoch = FAR_FUTURE_EPOCH ∧
-      hasCompoundingWithdrawalCredential v = true := by
+      hasExecutionWithdrawalCredential v = true := by
   have same := (Uint64.ofNatChecked_ok_iff.mp (mapError_ok_iff.mp (mapError_ok_iff.mp checked))).2
   rw [same]
   exact ⟨_, Array.getElem?_eq_getElem pos.isLt, eq_of_beq stays, compound⟩

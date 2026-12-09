@@ -585,7 +585,7 @@ structure ChainHolds (config : Config) (start : RunStart) (step : BlockStep)
   queued : PendingConsolidationsSound config state
   /-- Each validator with a participation flag set is active at the epoch of the flag. -/
   flagged : FlagsActive state
-  /-- From Heze and before PQ, each registered validator has compounding credentials and no exit.
+  /-- From Heze and before PQ, each registered validator has execution credentials and no exit.
   -/
   registrations : ∀ heze : .hegota ≤ fork, fork < .pq → RegisteredValidatorsEligible state heze
 

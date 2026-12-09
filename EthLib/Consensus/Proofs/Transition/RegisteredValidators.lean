@@ -10,7 +10,7 @@ import EthLib.Consensus.Proofs.Transition.Upgrade
 /-!
 # Registered validators before the PQ fork
 
-From genesis through Heze, every registered validator has compounding credentials and no exit.
+From genesis through Heze, every registered validator has execution credentials and no exit.
 -/
 
 @[expose] public section
@@ -41,7 +41,7 @@ theorem Run.registeredValidator {g : ForkedBeaconState preset} {pre : BeaconStat
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (r : ValidatorPQRegistration) (mem : r ∈ (pre.validatorPqRegistrations (by decide)).data) :
     ∃ v, pre.validators.data[r.validatorIndex.toNat]? = some v ∧ v.exitEpoch = FAR_FUTURE_EPOCH ∧
-      v.slashed = false ∧ hasCompoundingWithdrawalCredential v = true := by
+      v.slashed = false ∧ hasExecutionWithdrawalCredential v = true := by
   obtain ⟨v, found, stays, compound⟩ :=
     run.registeredEligible genesis (Nat.le_refl _) (show Fork.hegota < .pq by decide) r mem
   exact ⟨v, found, stays, (run.unassignedExit genesis caps delay found stays).2, compound⟩
@@ -65,13 +65,18 @@ theorem Run.registeredValidator_afterSlot {g : ForkedBeaconState preset}
     (slot : advanceSlot config checks pre = .ok next) (r : ValidatorPQRegistration)
     (mem : r ∈ (next.validatorPqRegistrations (by decide)).data) :
     ∃ v, next.validators.data[r.validatorIndex.toNat]? = some v ∧ v.exitEpoch = FAR_FUTURE_EPOCH ∧
-      v.slashed = false ∧ hasCompoundingWithdrawalCredential v = true ∧
+      v.slashed = false ∧ hasExecutionWithdrawalCredential v = true ∧
+      v.effectiveBalance ≤ getMaxEffectiveBalance preset v ∧
       v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
   obtain ⟨v, found, stays, compound⟩ := advanceSlot_registeredEligible (by decide) slot
     (run.registeredEligible genesis (Nat.le_refl _) (show Fork.hegota < .pq by decide)) r mem
   have kept := (Internal.CapStep.run run caps).1.trans (Internal.CapStep.slot slot).1
   have bound := kept.capped genesis.effectiveBalance_capped v (Array.mem_of_getElem? found)
-  refine ⟨v, found, stays, ?_, compound, ?_⟩
+  -- The cap is `MAX_EFFECTIVE_BALANCE_ELECTRA` with compounding credentials, and
+  -- `MIN_ACTIVATION_BALANCE`, which is at most it, with `0x01` credentials.
+  have exact : v.effectiveBalance ≤ getMaxEffectiveBalance preset v := by
+    simpa [withdrawalMaxEffectiveBalance, show Fork.pectra ≤ .hegota by decide] using bound
+  refine ⟨v, found, stays, ?_, compound, exact, ?_⟩
   · cases flag : v.slashed with
     | false => rfl
     | true =>
@@ -82,7 +87,9 @@ theorem Run.registeredValidator_afterSlot {g : ForkedBeaconState preset}
         exact (kept.appended delay _ v (Array.getElem?_eq_none_iff.mp old) found flag stays).elim
       | some w => exact (((kept.withdrawal _ w v old found).2 delay
           (clean _ (Array.mem_of_getElem? old)) flag).1 stays).elim
-  · simpa [withdrawalMaxEffectiveBalance, show Fork.pectra ≤ .hegota by decide,
-      getMaxEffectiveBalance, compound] using bound
+  · unfold getMaxEffectiveBalance at exact
+    split at exact
+    · exact exact
+    · exact UInt64.le_trans exact caps.compounding
 
 end EthLib.Consensus
