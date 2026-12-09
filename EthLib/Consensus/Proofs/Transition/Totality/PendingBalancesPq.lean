@@ -49,7 +49,8 @@ theorem capped_increaseFrozenEffectiveBalance (electra : .pectra ≤ fork)
   simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set] at member
   rcases Array.mem_or_eq_of_mem_set member with old | rfl
   · exact capped validator old
-  · simp only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte]
+  · refine UInt64.le_trans ?_ (withdrawalMaxEffectiveBalance_le_capBoundAt _)
+    simp only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte]
     exact Std.min_le_right
 
 /-- From Electra, the pending consolidations keep each effective balance within its largest one.
