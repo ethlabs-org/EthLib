@@ -349,7 +349,7 @@ theorem no_crossing_of_regime
     ∀ e ∈ events, e.source ≠ .crossing := by
   have holds := (run_justified_separated (shared.append pre) genesis).1
   intro e member crossing
-  have facts := step.balanceEvents_sites early holds caps.compounding replayed e member
+  have facts := step.balanceEvents_sites early holds caps replayed e member
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, crossingWindow⟩ := facts
   have window := crossingWindow.2 crossing
   rcases regime with later | before
