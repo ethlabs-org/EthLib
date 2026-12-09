@@ -739,14 +739,18 @@ The integrator accepts the [HonestBlock form](https://github.com/ethlabs-org/wor
 - **Cut:** `applySignedBlock_of_processBlock` takes `before : fork < .pq`.
   Its conclusion signs the block with `getBlockSignature`, which is BLS.
 - **Obstruction (arbitrary state):** From PQ `verifyBlockSignature` reads only `xmssSignature`, and the model has no honest leanXMSS signer.
-- **Control:** The kernel-checked `pqBlockSignature_ignores_bls` is in the HonestBlock form.
+- **Scope of the cut:** The cut is justified for the existing premise, which gives the proposer only a BLS key.
+  A different PQ theorem that takes a valid XMSS signature as a witness may still hold.
+- **Control:** `pqBlockSignature_ignores_bls` in `review/pq-unit3-honest-block/BlockSignatureControl.lean` is kernel-checked, outside the library build.
   At fork `.pq`, for any checks, state and message, two BLS fields give the same `verifyBlockSignature` result.
 - **Liveness callers:** `exists_signed_of_processBlock` and `exists_honestBlock_gathersVotes` take `beforePq`.
   From PQ the honest BLS attestations and slot aggregates also refuse, so no vote is gathered there.
   `PlausibleLiveness` discharges the bound from `conditions.beforeGloas` and keeps its statements.
 - **Sync window:** `processBlock_honestBlock`, `processBlock_honestBlock_honestSlotAggregate` and `ProposalConditions.syncKeys` ask for the sync keys only when `.altair ≤ fork ∧ fork < .pq`.
   That is where a sync committee exists, so the guard weakens each premise.
-- **VRF leaf:** The two block theorems take `inTree` from PQ, as the section on the VRF tree describes; both keep PQ coverage.
+- **VRF leaf:** The two block theorems take `inTree` from PQ: the slot is below `2^VRF_TREE_DEPTH`.
+  That is the domain of the honest VRF tree: below it the honest reveal opens a committed leaf.
+  It is not a range check of the header or of the verifier.
 - **Removal:** Lift the cut and the liveness `beforePq` when an honest XMSS block signer is modelled, with the witness that the previous section describes.
 
 ### Canonical PQ body wire and signature coverage
