@@ -409,15 +409,37 @@ theorem upgradeToPqMerged_records_activated {config : Config} {pre : BeaconState
 
 /-! ## The upgrade to PQ: the merge of consolidation entries, then the merged upgrade -/
 
-/-- A successful upgrade to PQ merges the consolidation entries, then upgrades the merged state. -/
+/-- A successful upgrade to PQ merges the consolidation entries, upgrades the merged state, and
+restarts the departure queues. -/
 theorem upgradeToPq_merged {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
-    ∃ merged, mergeConsolidationRegistrations pre = .ok merged ∧
-      upgradeToPqMerged config merged = .ok post := by
+    ∃ merged mid, mergeConsolidationRegistrations pre = .ok merged ∧
+      upgradeToPqMerged config merged = .ok mid ∧ restartDepartureQueues config mid = .ok post := by
   unfold upgradeToPq at ok
-  rw [bind_ok_iff] at ok
-  obtain ⟨merged, computed, ok⟩ := ok
-  exact ⟨merged, mapError_ok_iff.mp computed, ok⟩
+  simp only [bind_ok_iff] at ok
+  obtain ⟨merged, computed, mid, upgraded, restarted⟩ := ok
+  exact ⟨merged, mid, mapError_ok_iff.mp computed, upgraded, restarted⟩
+
+/-- Restarting the departure queues writes only the four fields of the queues. -/
+theorem restartDepartureQueues_frame {config : Config} {mid post : BeaconState preset .pq}
+    (ok : restartDepartureQueues config mid = .ok post) :
+    ∃ exit earliestExit consolidation earliestConsolidation, post = { mid with
+      exitBalanceToConsume := exit, earliestExitEpoch := earliestExit,
+      consolidationBalanceToConsume := consolidation,
+      earliestConsolidationEpoch := earliestConsolidation } := by
+  unfold restartDepartureQueues at ok
+  simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+  obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
+  exact ⟨_, _, _, _, rfl⟩
+
+/-- The lookahead of proposers does not read the departure queues. -/
+theorem initializeProposerLookahead_queues {fork : Base.Fork} (s : BeaconState preset fork)
+    (exit earliestExit consolidation earliestConsolidation) :
+    initializeProposerLookahead { s with
+      exitBalanceToConsume := exit, earliestExitEpoch := earliestExit,
+      consolidationBalanceToConsume := consolidation,
+      earliestConsolidationEpoch := earliestConsolidation } = initializeProposerLookahead s :=
+  rfl
 
 /-- Two Heze states that agree on the slot, the block header, the builders and their payments
 and withdrawals, and the latest bid. -/
@@ -500,20 +522,22 @@ theorem upgradeToPq_validators {config : Config} {pre merged : BeaconState prese
     (merge : mergeConsolidationRegistrations pre = .ok merged) :
     computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY merged =
       .ok post.validators.data := by
-  obtain ⟨m, mok, upgraded⟩ := upgradeToPq_merged ok
+  obtain ⟨m, mid, mok, upgraded, restarted⟩ := upgradeToPq_merged ok
   rw [merge] at mok
   cases mok
-  exact upgradeToPqMerged_validators upgraded
+  obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+  exact upgradeToPqMerged_validators (post := mid) upgraded
 
 /-- A successful upgrade to PQ carries the balances of the merged state. -/
 theorem upgradeToPq_balances {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (merge : mergeConsolidationRegistrations pre = .ok merged) :
     post.balances.data = merged.balances.data := by
-  obtain ⟨m, mok, upgraded⟩ := upgradeToPq_merged ok
+  obtain ⟨m, mid, mok, upgraded, restarted⟩ := upgradeToPq_merged ok
   rw [merge] at mok
   cases mok
-  exact upgradeToPqMerged_balances upgraded
+  obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+  exact upgradeToPqMerged_balances (post := mid) upgraded
 
 /-- A successful upgrade to PQ keeps the builders, their payments and withdrawals, and the slots.
 
@@ -528,18 +552,21 @@ theorem upgradeToPq_builderFields {config : Config} {pre : BeaconState preset .h
         { pre.latestExecutionPayloadBid (by decide) with
           blobKzgCommitments :=
             (pre.latestExecutionPayloadBid (by decide)).blobKzgCommitments.cast .pq } := by
-  obtain ⟨merged, merge, upgraded⟩ := upgradeToPq_merged ok
+  obtain ⟨merged, mid, merge, upgraded, restarted⟩ := upgradeToPq_merged ok
+  obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
   obtain ⟨slot, header, builders, payments, withdrawals, bid⟩ :=
     mergeConsolidationRegistrations_frame merge
   rw [← slot, ← header, ← builders, ← payments, ← withdrawals, ← bid]
-  exact upgradeToPqMerged_builderFields upgraded
+  exact upgradeToPqMerged_builderFields (post := mid) upgraded
 
 /-- A successful upgrade to PQ draws its lookahead on the upgraded state. -/
 theorem upgradeToPq_proposerLookahead {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     initializeProposerLookahead post = .ok (post.proposerLookahead (by decide)) := by
-  obtain ⟨_, -, upgraded⟩ := upgradeToPq_merged ok
-  exact upgradeToPqMerged_proposerLookahead upgraded
+  obtain ⟨_, mid, -, upgraded, restarted⟩ := upgradeToPq_merged ok
+  obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+  rw [initializeProposerLookahead_queues]
+  exact upgradeToPqMerged_proposerLookahead (post := mid) upgraded
 
 /-- At the upgrade to PQ, each validator after it comes from the one at its index in the merged
 state, as `upgradePqValidator_bounds` relates them. -/
@@ -552,11 +579,12 @@ theorem upgradeToPq_validator_bounds {config : Config} {pre merged : BeaconState
       w.withdrawableEpoch.toNat ≤ v.withdrawableEpoch.toNat ∧
       w.exitEpoch.toNat ≤ v.exitEpoch.toNat ∧
       (w.exitEpoch = v.exitEpoch ∨ w.exitEpoch.toNat ≤ (getCurrentEpoch pre).toNat) := by
-  obtain ⟨m, mok, upgraded⟩ := upgradeToPq_merged ok
+  obtain ⟨m, mid, mok, upgraded, restarted⟩ := upgradeToPq_merged ok
   rw [merge] at mok
   cases mok
+  obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
   rw [← mergeConsolidationRegistrations_epoch merge]
-  exact upgradeToPqMerged_validator_bounds upgraded found
+  exact upgradeToPqMerged_validator_bounds (post := mid) upgraded found
 
 /-- A successful upgrade to PQ holds the attester records of `computeAttesterRecords` on the
 merged state. -/
@@ -565,10 +593,11 @@ theorem upgradeToPq_attesterRecords {config : Config} {pre merged : BeaconState 
     (merge : mergeConsolidationRegistrations pre = .ok merged) :
     computeAttesterRecords config.MAX_ACTIVE_VALIDATORS merged =
       .ok (post.attesterRecords (by decide)).data := by
-  obtain ⟨m, mok, upgraded⟩ := upgradeToPq_merged ok
+  obtain ⟨m, mid, mok, upgraded, restarted⟩ := upgradeToPq_merged ok
   rw [merge] at mok
   cases mok
-  exact upgradeToPqMerged_attesterRecords upgraded
+  obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+  exact upgradeToPqMerged_attesterRecords (post := mid) upgraded
 
 /-- After the upgrade to PQ, each attester record names a validator of the registry with an
 activation epoch. -/
@@ -577,7 +606,66 @@ theorem upgradeToPq_records_activated {config : Config} {pre : BeaconState prese
     ∀ record ∈ (post.attesterRecords (by decide)).data, ∃ w,
       post.validators.data[record.validatorIndex.toNat]? = some w ∧
         w.activationEpoch ≠ FAR_FUTURE_EPOCH := by
-  obtain ⟨_, -, upgraded⟩ := upgradeToPq_merged ok
-  exact upgradeToPqMerged_records_activated upgraded
+  obtain ⟨_, mid, -, upgraded, restarted⟩ := upgradeToPq_merged ok
+  obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+  exact upgradeToPqMerged_records_activated (post := mid) upgraded
+
+/-- The churn limits do not read the departure queues. -/
+theorem churnLimits_queues {fork : Base.Fork} (config : Config) (s : BeaconState preset fork)
+    (exit earliestExit consolidation earliestConsolidation) :
+    let t := { s with
+      exitBalanceToConsume := exit, earliestExitEpoch := earliestExit,
+      consolidationBalanceToConsume := consolidation,
+      earliestConsolidationEpoch := earliestConsolidation }
+    getExitChurnLimit config t = getExitChurnLimit config s ∧
+      getConsolidationChurnLimit config t = getConsolidationChurnLimit config s :=
+  ⟨rfl, rfl⟩
+
+/-- The upgrade to PQ restarts the departure queues (spec b002504af, fork.md :341–347 and
+:384–385): both earliest epochs are the first epoch an exit can take after the upgrade epoch, and
+the balances to consume are the churn limits of the PQ state. -/
+theorem upgradeToPq_departureQueues {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    ∃ first, computeActivationExitEpoch preset (getCurrentEpoch pre) = .ok first ∧
+      post.earliestExitEpoch (by decide) = first ∧
+      post.earliestConsolidationEpoch (by decide) = first ∧
+      getExitChurnLimit config post = .ok (post.exitBalanceToConsume (by decide)) ∧
+      getConsolidationChurnLimit config post = .ok (post.consolidationBalanceToConsume (by decide)) := by
+  obtain ⟨merged, mid, merge, upgraded, restarted⟩ := upgradeToPq_merged ok
+  have slot : mid.slot = pre.slot :=
+    (upgradeToPqMerged_builderFields upgraded).1.trans (mergeConsolidationRegistrations_frame merge).1
+  unfold restartDepartureQueues at restarted
+  simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at restarted
+  obtain ⟨first, computed, exit, exitOk, consolidation, consolidationOk, rfl⟩ := restarted
+  refine ⟨first, ?_, rfl, rfl, ?_, ?_⟩
+  · simpa [liftAccessor, liftArith, mapError_ok_iff, getCurrentEpoch, slot] using computed
+  -- The churn limits read neither queue (`churnLimits_queues`), so they are those of `post`.
+  · exact mapError_ok_iff.mp exitOk
+  · exact mapError_ok_iff.mp consolidationOk
+
+/-- A fold whose every step returns its state unchanged returns its start. -/
+private theorem foldlM_ok_self {α β ε : Type} {g : β → α → Except ε β} {b : β} :
+    ∀ {xs : List α}, (∀ x ∈ xs, g b x = .ok b) → xs.foldlM g b = .ok b
+  | [], _ => rfl
+  | x :: rest, same => by
+    rw [List.foldlM_cons, same x List.mem_cons_self]
+    exact foldlM_ok_self fun y member => same y (List.mem_cons_of_mem _ member)
+
+/-- With no consolidation entry, the merge changes nothing.
+
+`SLOTS_PER_EPOCH` is not zero, so the epoch it reads at entry exists. -/
+theorem mergeConsolidationRegistrations_eq_self {pre : BeaconState preset .hegota}
+    (slots : preset.SLOTS_PER_EPOCH ≠ 0)
+    (keys : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, isPqConsolidation r.pqData = false) :
+    mergeConsolidationRegistrations pre = .ok pre := by
+  unfold mergeConsolidationRegistrations
+  simp only [liftArith, divChecked, slots, ite_false, Except.mapError, bind, Except.bind]
+  rw [foldlM_ok_self (fun r member => by
+    simp [keys r (Array.mem_toList_iff.mp member), pure, Except.pure])]
+  simp only [List.map_nil, List.eraseDups_nil, List.foldlM_nil, pure, Except.pure]
+  -- No source has a target, so no pending entry moves.
+  simp only [List.find?_nil, Option.map_none, Array.map_id_fun', id_eq]
+  -- Every entry holds a key, so the filter keeps them all.
+  rw [Array.filter_eq_self.mpr (fun r member => by simp [keys r member])]
 
 end EthLib.Consensus
