@@ -1147,6 +1147,14 @@ private theorem blockKeeps_epochTrace (altair : .altair ≤ fork) {stages : List
   trace.transport BlockKeeps BlockKeeps.refl (fun a b => a.trans b)
     fun _ _ _ _ ok => blockKeeps_stage altair ok
 
+/-- From Altair, a trace of epoch stages keeps the slot, the registry and activity.
+
+Activity is kept up to the fixed epoch of its first state. -/
+theorem stepKeeps_epochTrace (altair : .altair ≤ fork) {stages : List EpochStage}
+    (trace : EpochTrace (EpochStage.action config checks) stages state after) :
+    StepKeeps state after :=
+  (blockKeeps_epochTrace altair trace).1
+
 /-- From Altair, any trace of epoch stages keeps activity up to the fixed epoch of its first state.
 
 A prefix of the epoch up to the attesting set update is such a trace, and so is the rest of the

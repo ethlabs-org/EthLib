@@ -186,7 +186,8 @@ theorem processEpoch_total_of_altair_of_lt_electra {config : Config} {checks : S
   have finalized1 :=
     processJustificationAndFinalization_finalizedSettled ordered settled justifiedOk
   -- The update of the scores changes only the scores, each by at most the bias.
-  obtain ⟨inactive, inactiveOk⟩ := processInactivityUpdates_total config altair within1
+  obtain ⟨inactive, inactiveOk⟩ := processInactivityUpdates_total_of_lt
+    (Nat.lt_trans before (by decide)) config altair within1
     finalized1 scoresMatch1 sized1 (fun score member => by
       rw [scores1] at member
       have := scored score member
@@ -197,15 +198,14 @@ theorem processEpoch_total_of_altair_of_lt_electra {config : Config} {checks : S
   have validators2 : inactive.validators = state.validators := by rw [frame2]; exact validators1
   have slot2 : inactive.slot = state.slot := by rw [frame2]; exact slot1
   -- The rewards and penalties change only the balances, each to at most the ceiling.
-  obtain ⟨rewarded, rewardedOk, ceilinged⟩ := processRewardsAndPenalties_total altair positive
+  obtain ⟨rewarded, rewardedOk, ceilinged⟩ := processRewardsAndPenalties_total_of_lt
+    (Nat.lt_trans before (by decide)) altair positive
     configPositive fit (by rw [frame2]; exact within1) (by rw [frame2]; exact matched1)
     (by rw [validators2]; exact capped)
     (by unfold effectiveBalanceSum; rw [validators2]; exact summed)
     (by rw [frame2, balances1]; exact funded) scored2 (by rw [frame2]; exact finalized1)
     (fun altair => by rw [scoresSize2, frame2]; exact scoresMatch1 altair)
     (by rw [frame2]; exact sized1)
-    -- Before Electra the fork is before PQ, so the room at PQ is not needed.
-    (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans before (by decide))))
   have frame3 := processRewardsAndPenalties_frame rewardedOk
   have validators3 : rewarded.validators = state.validators := by rw [frame3]; exact validators2
   have slot3 : rewarded.slot = state.slot := by rw [frame3]; exact slot2
