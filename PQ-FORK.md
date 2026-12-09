@@ -759,8 +759,11 @@ At the state `pre` the upgrade reads, `Run.lostStake_pre_le` adds three exact te
 They are the rise of the keys lost at `s`, the keys deleted on the last Heze slot, and the keys that became active on it.
 r595's one-epoch form, one exit churn plus `R`, does not hold.
 The registry ejects every active key at or below `EJECTION_BALANCE` in one epoch, with no limit.
-`ejectedControl` checks in the kernel that 357 such keys outweigh that form on mainnet at a total of 35.2M ETH.
-It is an arithmetic control on the right-hand side, not a state.
+`ejectedControl` is a registry-pass witness on a constructed mainnet Heze state, not an `advanceSlot` or a run from genesis (r696).
+The state holds 357 distinct registered active keys at `EJECTION_BALANCE`, with no exit and no key lost at it, so `E = 0`; `R = 0`.
+`processRegistryUpdates` succeeds on it, and each key ends active, unregistered and at 16 ETH: it is in `ejected` and in `lostRegistrations`.
+Their stake, 5712 ETH, exceeds `exitReserveBoundWithin` over one epoch at `T` = 35.2M ETH, 5707 ETH, which bounds the old form; `T` bounds the state's total of 5712 ETH.
+`ejectedArithmetic` checks the same comparison on its own.
 `Run.ejectedStake_le` bounds the deleted keys by `EJECTION_BALANCE + R` each, with `R` the rise from the tested effective balance.
 
 ### Fast confirmation uses activity at the balance source's fork

@@ -5,6 +5,7 @@ import EthLib.Consensus.Proofs.Transition.FfgStake
 import EthLib.Consensus.Proofs.Transition.ChainRoots
 import EthLib.Consensus.Proofs.Transition.DepartureQueue.Charges
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ExitReserveBound
+import EthLib.Consensus.Proofs.Transition.Totality.RegistryElectra
 
 /-!
 # RegistrationsKept, the Heze arm: a lost registration is an exit
@@ -1142,7 +1143,9 @@ theorem _root_.EthLib.Consensus.Run.lostStake_pre_le {g x : ForkedBeaconState pr
   have split := Ring.lostStake_pre_le x.state source pre
   omega
 
-/-- **The control.** It takes mainnet, a total of 35.2M ETH, `R = 0` and no key lost at `s`.
+/-- **The arithmetic of the control.** It takes mainnet, a total of 35.2M ETH and `R = 0`.
+
+No key is lost at `s`.
 
 There 357 keys at `EJECTION_BALANCE` outweigh r595's one-epoch form at `s`.
 
@@ -1154,15 +1157,431 @@ That is 5707 ETH.
 
 The 357 keys weigh 5712 ETH.
 
-This is an arithmetic control on the right-hand side, not a state.
-
-The registry ejects every active key at or below `EJECTION_BALANCE` in one epoch, with no limit.
--/
-theorem ejectedControl :
+`ejectedControl` builds a registry pass with these 357 keys. -/
+theorem ejectedArithmetic :
     Models.Network.exitReserveBoundWithin Config.mainnet Preset.mainnet .hegota
         (35200000 * 10 ^ 9) 1 <
       357 * Config.mainnet.EJECTION_BALANCE.toNat := by
   decide
+
+/-! ### The control: a registry pass that ejects 357 registered keys -/
+
+/-- Before PQ, a state whose registrations do not name `k` keeps that after one is removed. -/
+private theorem unregistered_removeValidatorPqRegistration (before : fork < .pq)
+    {t : BeaconState preset fork} {index k : ValidatorIndex} (unregistered : ¬ RegisteredAt t k) :
+    ¬ RegisteredAt (removeValidatorPqRegistration t index) k := by
+  rintro ⟨heze, any⟩
+  apply unregistered
+  refine ⟨heze, ?_⟩
+  change (if .pq ≤ fork then t.validatorPqRegistrations heze else
+    ⟨(t.validatorPqRegistrations heze).data.filter (·.validatorIndex != index)⟩ :
+      ValidatorPQRegistrations).data.any (·.validatorIndex == k) = true at any
+  rw [ite_eq_right (show ¬ .pq ≤ fork from Nat.not_le_of_lt before)] at any
+  obtain ⟨r, member, same⟩ := Array.any_eq_true'.mp any
+  exact Array.any_eq_true'.mpr ⟨r, (Array.mem_filter.mp member).1, same⟩
+
+/-- Before PQ, removing the registration of `k` leaves `k` unregistered. -/
+private theorem unregistered_removeValidatorPqRegistration_self (before : fork < .pq)
+    {t : BeaconState preset fork} {k : ValidatorIndex} :
+    ¬ RegisteredAt (removeValidatorPqRegistration t k) k := by
+  rintro ⟨heze, any⟩
+  change (if .pq ≤ fork then t.validatorPqRegistrations heze else
+    ⟨(t.validatorPqRegistrations heze).data.filter (·.validatorIndex != k)⟩ :
+      ValidatorPQRegistrations).data.any (·.validatorIndex == k) = true at any
+  rw [ite_eq_right (show ¬ .pq ≤ fork from Nat.not_le_of_lt before)] at any
+  obtain ⟨r, member, same⟩ := Array.any_eq_true'.mp any
+  have kept := (Array.mem_filter.mp member).2
+  simp only [bne_iff_ne, ne_eq] at kept
+  exact kept (by simpa using same)
+
+/-- The registry entry at another position keeps the key at `k` and the slot.
+
+It also keeps `k` unregistered. -/
+private theorem entry_other {a : Epoch} (before : fork < .pq) {t u : BeaconState preset fork}
+    {j : Nat} {k : ValidatorIndex}
+    (step : updateRegistryEntryElectra config a t j = .ok u) (other : j ≠ k.toNat) :
+    u.validators.data[k.toNat]? = t.validators.data[k.toNat]? ∧ u.slot = t.slot ∧
+      (¬ RegisteredAt t k → ¬ RegisteredAt u k) := by
+  simp only [updateRegistryEntryElectra, bind_ok_iff, liftAccessor_ok] at step
+  obtain ⟨v, -, step⟩ := step
+  split at step
+  · simp only [bind_ok_iff, liftAccessor_ok] at step
+    obtain ⟨_, _, write⟩ := step
+    obtain ⟨inside, rfl⟩ := setValidatorAt_ok write
+    exact ⟨by simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      other], rfl, id⟩
+  split at step
+  · simp only [bind_ok_iff, liftAccessor_ok, liftArith, Except.mapError] at step
+    obtain ⟨index, converted, exit⟩ := step
+    have toNat : index.toNat = j := by
+      cases checked : Uint64.ofNatChecked j with
+      | error => simp [checked] at converted
+      | ok b =>
+        simp only [checked, Except.ok.injEq] at converted
+        subst converted
+        exact (Uint64.ofNatChecked_ok_iff.mp checked).2
+    obtain ⟨validator, -, ⟨_, rfl⟩ | ⟨_, queued, exitEpoch, withdrawable, queue, _, set⟩⟩ :=
+      initiateValidatorExit_ok exit
+    · exact ⟨rfl, rfl, id⟩
+    obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+    obtain ⟨inside, rfl⟩ := setValidator_ok set
+    refine ⟨by simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      toNat, other], rfl, fun unregistered => ?_⟩
+    exact unregistered_removeValidatorPqRegistration (t := t) (index := index) before unregistered
+  split at step
+  · obtain ⟨inside, rfl⟩ := setValidatorAt_ok (liftAccessor_ok.mp step)
+    exact ⟨by simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      other], rfl, id⟩
+  · cases step
+    exact ⟨rfl, rfl, id⟩
+
+/-- Entries at other positions keep the key at `k` and the slot.
+
+They also keep `k` unregistered. -/
+private theorem fold_others {a : Epoch} (before : fork < .pq) {k : ValidatorIndex} :
+    ∀ {xs : List Nat} {t u : BeaconState preset fork}, (∀ j ∈ xs, j ≠ k.toNat) →
+      xs.foldlM (updateRegistryEntryElectra config a) t = .ok u →
+      u.validators.data[k.toNat]? = t.validators.data[k.toNat]? ∧ u.slot = t.slot ∧
+        (¬ RegisteredAt t k → ¬ RegisteredAt u k)
+  | [], _, _, _, ok => by
+    simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at ok
+    subst ok
+    exact ⟨rfl, rfl, id⟩
+  | j :: rest, _, _, others, ok => by
+    rw [List.foldlM_cons, bind_ok_iff] at ok
+    obtain ⟨_, first, ok⟩ := ok
+    obtain ⟨e1, s1, r1⟩ := entry_other before first (others j List.mem_cons_self)
+    obtain ⟨e2, s2, r2⟩ := fold_others before
+      (fun j' member => others j' (List.mem_cons_of_mem _ member)) ok
+    exact ⟨e2.trans e1, s2.trans s1, r2 ∘ r1⟩
+
+/-- The entry at `k` ejects an active key with no exit at or below `EJECTION_BALANCE`.
+
+Its exit is after the current epoch, and its registration is removed. -/
+private theorem entry_self {a : Epoch} (electra : .pectra ≤ fork) (before : fork < .pq)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    {t u : BeaconState preset fork} {k : ValidatorIndex} {v : Validator}
+    (found : t.validators.data[k.toNat]? = some v) (unset : v.exitEpoch = FAR_FUTURE_EPOCH)
+    (queue : isEligibleForActivationQueue preset fork v = false)
+    (active : isActiveValidator v (getCurrentEpoch t) = true)
+    (low : v.effectiveBalance ≤ config.EJECTION_BALANCE)
+    (step : updateRegistryEntryElectra config a t k.toNat = .ok u) :
+    ∃ w, u.validators.data[k.toNat]? = some w ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+      (getCurrentEpoch t).toNat < w.exitEpoch.toNat ∧
+      w.effectiveBalance = v.effectiveBalance ∧ w.activationEpoch = v.activationEpoch ∧
+      u.slot = t.slot ∧ ¬ RegisteredAt u k := by
+  simp only [updateRegistryEntryElectra, bind_ok_iff, liftAccessor_ok] at step
+  obtain ⟨v', read, step⟩ := step
+  obtain rfl := Option.some.inj ((getValidatorAt_eq_ok_iff.mp read).symm.trans found)
+  rw [ite_eq_right_of_eq_false _ _ (by simp [queue]),
+    ite_eq_left_of_eq_true _ _ (by simp [isActiveValidatorAtFork, active, low])] at step
+  simp only [bind_ok_iff, liftAccessor_ok, liftArith, Except.mapError,
+    Uint64.ofNatChecked_toNat] at step
+  obtain ⟨index, converted, exit⟩ := step
+  cases converted
+  obtain ⟨validator, atIndex, ⟨assigned, -⟩ | ⟨_, queued, exitEpoch, withdrawable, queued', added,
+    set⟩⟩ := initiateValidatorExit_ok exit
+  · obtain rfl := Option.some.inj ((getValidator_eq_ok_iff.mp atIndex).symm.trans found)
+    exact absurd unset assigned
+  obtain rfl := Option.some.inj ((getValidator_eq_ok_iff.mp atIndex).symm.trans found)
+  have churn := queued'
+  simp only [exitQueue, electra, ↓reduceDIte] at churn
+  have first := (computeExitEpochAndUpdateChurn_first churn).1
+  obtain ⟨_, _, rfl⟩ := exitQueue_eq queued'
+  obtain ⟨inside, rfl⟩ := setValidator_ok set
+  have far : exitEpoch ≠ FAR_FUTURE_EPOCH := by
+    intro far
+    have fits := (Uint64.addChecked_ok_iff.mp added).1
+    rw [far] at fits
+    change 18446744073709551615 + _ < 18446744073709551616 at fits
+    omega
+  refine ⟨{ validator with exitEpoch, withdrawableEpoch := withdrawable },
+    by simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set], far, ?_, rfl,
+    rfl, rfl, unregistered_removeValidatorPqRegistration_self before⟩
+  change (getCurrentEpoch t).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ exitEpoch.toNat at first
+  show (getCurrentEpoch t).toNat < exitEpoch.toNat
+  omega
+
+/-- `List.range n` is the positions before `i`, then `i`, then the positions after it. -/
+private theorem range_split {n i : Nat} (inside : i < n) :
+    List.range n = List.range i ++ i :: List.range' (i + 1) (n - i - 1) := by
+  rw [List.range_eq_range', List.range_eq_range']
+  have whole : n = i + (n - i - 1 + 1) := by omega
+  conv_lhs => rw [whole, ← List.range'_append_1]
+  rw [List.range'_succ]
+  simp only [Nat.zero_add]
+
+/-- From Electra before PQ, the registry pass ejects a key at or below `EJECTION_BALANCE`.
+
+The key is active, has no exit, and cannot join the activation queue.
+
+Its exit is after the current epoch, and its effective balance and activation stay.
+
+Its registration is gone. -/
+private theorem registryPass_ejects {a : Epoch} (electra : .pectra ≤ fork) (before : fork < .pq)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    {t u : BeaconState preset fork} {k : ValidatorIndex} {v : Validator}
+    (found : t.validators.data[k.toNat]? = some v) (unset : v.exitEpoch = FAR_FUTURE_EPOCH)
+    (queue : isEligibleForActivationQueue preset fork v = false)
+    (active : isActiveValidator v (getCurrentEpoch t) = true)
+    (low : v.effectiveBalance ≤ config.EJECTION_BALANCE)
+    (folded : (List.range t.validators.data.size).foldlM
+      (updateRegistryEntryElectra config a) t = .ok u) :
+    ∃ w, u.validators.data[k.toNat]? = some w ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+      (getCurrentEpoch t).toNat < w.exitEpoch.toNat ∧
+      w.effectiveBalance = v.effectiveBalance ∧ w.activationEpoch = v.activationEpoch ∧
+      u.slot = t.slot ∧ ¬ RegisteredAt u k := by
+  have inside := (Array.getElem?_eq_some_iff.mp found).1
+  rw [range_split inside, List.foldlM_append, bind_ok_iff] at folded
+  obtain ⟨m, head, rest⟩ := folded
+  rw [List.foldlM_cons, bind_ok_iff] at rest
+  obtain ⟨m', middle, tail⟩ := rest
+  obtain ⟨e1, s1, -⟩ := fold_others (k := k) before (fun j member => by
+    have := List.mem_range.mp member; omega) head
+  have epoch : getCurrentEpoch m = getCurrentEpoch t := by
+    simp only [getCurrentEpoch, s1]
+  obtain ⟨w, f2, far, later, balance, activation, s2, unregistered⟩ :=
+    entry_self electra before delay (e1.trans found) unset queue (by rw [epoch]; exact active)
+      low middle
+  obtain ⟨e3, s3, r3⟩ := fold_others (k := k) before (fun j member => by
+    have := (List.mem_range'_1.mp member).1; omega) tail
+  exact ⟨w, e3.trans f2, far, by rw [← epoch]; exact later, balance, activation,
+    s3.trans (s2.trans s1), r3 unregistered⟩
+
+/-- No registration is lost between a state and itself. -/
+theorem lostRegistrations_self (s : BeaconState preset fork) : lostRegistrations s s = ∅ := by
+  classical
+  unfold lostRegistrations
+  exact Finset.filter_false_of_mem fun _ _ held => held.2 held.1
+
+namespace EjectControl
+
+open Uint64 Serialization.Ssz
+
+/-- The number of keys of the control. -/
+abbrev keys : Nat := 357
+
+/-- Their total active balance: 5712 ETH. -/
+abbrev total : Gwei := 5712000000000
+
+/-- The bound on the totals of the run, as in `ejectedArithmetic`: 35.2M ETH. -/
+abbrev bound : Gwei := 35200000 * 10 ^ 9
+
+/-- An active key at `EJECTION_BALANCE`, with no exit and no place in the activation queue. -/
+def key : Validator :=
+  ⟨⟨Vector.replicate 48 1⟩, Vector.replicate 32 0, 16000000000, false, 0, 0, FAR_FUTURE_EPOCH,
+    FAR_FUTURE_EPOCH⟩
+
+/-- A bid with no value, to fill the bid field of the state. -/
+def anyBid : ExecutionPayloadBid Preset.mainnet .hegota where
+  parentBlockHash := Vector.replicate 32 9
+  parentBlockRoot := Vector.replicate 32 4
+  blockHash := Vector.replicate 32 1
+  prevRandao := Vector.replicate 32 5
+  feeRecipient := Vector.replicate 20 0
+  gasLimit := 0
+  builderIndex := BUILDER_INDEX_SELF_BUILD
+  slot := 0
+  value := 0
+  executionPayment := 0
+  blobKzgCommitments := ⟨#[], Nat.zero_le _⟩
+  executionRequestsRoot := Vector.replicate 32 0
+
+/-- A closed mainnet Heze state at slot 0 with `keys` copies of `key`, each registered. -/
+def start : BeaconState Preset.mainnet .hegota where
+  genesisTime := 0
+  genesisValidatorsRoot := Vector.replicate 32 0
+  slot := 0
+  forkVersions := ⟨Vector.replicate 4 0, Vector.replicate 4 0, 0⟩
+  latestBlockHeader := ⟨0, 0, Vector.replicate 32 6, Vector.replicate 32 0, Vector.replicate 32 8⟩
+  blockRoots := .ofVector (Vector.replicate _ (Vector.replicate 32 4))
+  stateRoots := .ofVector (Vector.replicate _ (Vector.replicate 32 0))
+  historicalRoots := ⟨#[], Nat.zero_le _⟩
+  eth1Data := fun h => absurd h (by decide)
+  eth1DataVotes := fun h => absurd h (by decide)
+  eth1DepositIndex := fun h => absurd h (by decide)
+  validators := .ofData (Array.replicate keys key) (fun h => absurd h (by decide))
+  balances := ⟨Array.replicate keys 16000000000, fun h => absurd h (by decide)⟩
+  randaoMixes := .ofVector (Vector.replicate _ (Vector.replicate 32 5))
+  slashings := .ofVector (Vector.replicate _ 0)
+  previousEpochAttestations := fun h => absurd h (by decide)
+  currentEpochAttestations := fun h => absurd h (by decide)
+  previousEpochParticipation := fun _ => ⟨Array.replicate keys 0, fun h => absurd h (by decide)⟩
+  currentEpochParticipation := fun _ => ⟨Array.replicate keys 0, fun h => absurd h (by decide)⟩
+  justificationBits := ⟨Vector.replicate _ false⟩
+  previousJustifiedCheckpoint := ⟨0, Vector.replicate 32 0⟩
+  currentJustifiedCheckpoint := ⟨0, Vector.replicate 32 0⟩
+  finalizedCheckpoint := ⟨0, Vector.replicate 32 0⟩
+  inactivityScores := fun _ => ⟨Array.replicate keys 0, fun h => absurd h (by decide)⟩
+  currentSyncCommittee := fun _ => .of (SyncCommittee.empty Preset.mainnet)
+  nextSyncCommittee := fun _ => .of (SyncCommittee.empty Preset.mainnet)
+  latestExecutionPayloadHeader := fun h => absurd h.2 (by decide)
+  latestBlockHash := fun _ => Vector.replicate 32 9
+  nextWithdrawalIndex := fun _ => 0
+  nextWithdrawalValidatorIndex := fun _ => 0
+  historicalSummaries := fun _ => ⟨#[], Nat.zero_le _⟩
+  depositRequestsStartIndex := fun h => absurd h.2 (by decide)
+  depositBalanceToConsume := fun _ => 0
+  exitBalanceToConsume := fun _ => 0
+  earliestExitEpoch := fun _ => 0
+  consolidationBalanceToConsume := fun _ => 0
+  earliestConsolidationEpoch := fun _ => 0
+  pendingDeposits := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
+  pendingPartialWithdrawals := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
+  pendingConsolidations := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
+  proposerLookahead := fun _ => Vector.replicate _ 0
+  builders := fun _ => ⟨#[]⟩
+  nextWithdrawalBuilderIndex := fun _ => 0
+  executionPayloadAvailability := fun _ => ⟨Vector.replicate _ false⟩
+  builderPendingPayments := fun _ => .ofVector (Vector.replicate _ BuilderPendingPayment.empty)
+  builderPendingWithdrawals := fun _ => ⟨#[]⟩
+  latestExecutionPayloadBid := fun _ => anyBid
+  payloadExpectedWithdrawals := fun _ => ⟨#[], Nat.zero_le _⟩
+  ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
+  validatorPqRegistrations := fun _ =>
+    ⟨(Array.range keys).map fun i => ⟨i.toUInt64, Vector.replicate 64 3⟩⟩
+  builderPqRegistrations := fun _ => ⟨#[]⟩
+  validatorPreregistrations := fun h => absurd h (by decide)
+  attesterRecords := fun h => absurd h (by decide)
+
+end EjectControl
+
+/-- A position of the control fits a 64-bit index and keeps its value. -/
+private theorem EjectControl.index {i : Nat} (inside : i < EjectControl.keys) :
+    (i.toUInt64 : ValidatorIndex).toNat = i := by
+  simp only [Nat.toUInt64_eq, UInt64.toNat_ofNat']
+  exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le inside (by decide))
+
+/-- The control's registry holds `key` at each of its positions. -/
+private theorem EjectControl.found {i : Nat} (inside : i < EjectControl.keys) :
+    EjectControl.start.validators.data[(i.toUInt64 : ValidatorIndex).toNat]? =
+      some EjectControl.key := by
+  rw [EjectControl.index inside]
+  show (Array.replicate EjectControl.keys EjectControl.key)[i]? = some EjectControl.key
+  simp [inside]
+
+open EjectControl in
+/-- **The control, a registry pass.** It is a closed mainnet Heze state at slot 0.
+
+It holds 357 distinct registered active keys at `EJECTION_BALANCE`, with no exit.
+
+No key is lost at it.
+
+It is a constructed state, not a run from genesis.
+
+The step is the epoch's registry pass (`processRegistryUpdates`), not a whole `advanceSlot`.
+
+The pass succeeds and ejects every key.
+
+Each key ends active, unregistered and at its effective balance of 16 ETH.
+
+So each is in `ejected` and in `lostRegistrations` of the two states.
+
+Their stake, 5712 ETH, exceeds r595's one-epoch form with `R = 0` and `E = 0`.
+
+That form is at most `exitReserveBoundWithin` over one epoch at `T` = 35.2M ETH: 5707 ETH.
+
+`T` bounds the total of the state, 5712 ETH, as `Run.exitReserveWithin_le` asks. -/
+theorem ejectedControl :
+    ∃ pre, Consensus.processRegistryUpdates Config.mainnet start = .ok pre ∧
+      Consensus.getTotalActiveBalance start = .ok total ∧ total.toNat ≤ bound.toNat ∧
+      lostRegistrations start start = ∅ ∧
+      (∀ i < keys, (i.toUInt64 : ValidatorIndex) ∈ ejected start pre ∧
+        (i.toUInt64 : ValidatorIndex) ∈ lostRegistrations start pre) ∧
+      Models.Network.exitReserveBoundWithin Config.mainnet Preset.mainnet .hegota bound 1 <
+        lostStake start pre := by
+  classical
+  have exits : ∀ validator ∈ start.validators.data, validator.exitEpoch ≠ FAR_FUTURE_EPOCH →
+      validator.exitEpoch.toNat ≤ 5 := by
+    intro validator member assigned
+    have same : validator = key := (Array.mem_replicate.mp member).2
+    subst same
+    exact absurd rfl assigned
+  obtain ⟨pre, ok, -, -, -, slot, -, balances⟩ :=
+    processRegistryUpdates_total_of_electra (config := Config.mainnet) start (by decide)
+      (by decide) (by decide)
+      (by unfold BeaconState.RegistryWithinLimit; decide +kernel) (by decide +kernel)
+      (by decide) (by decide) (by decide) 5 (by decide +kernel) (by decide +kernel) exits
+      (by decide +kernel) (by decide +kernel)
+  obtain ⟨activation, -, folded⟩ :=
+    processRegistryUpdates_ok_of_electra (by decide) (by decide) ok
+  have size : pre.validators.data.size = keys := by
+    have same := congrArg Array.size balances
+    rw [Array.size_map, Array.size_map] at same
+    rw [same]
+    exact Array.size_replicate
+  have epoch : getCurrentEpoch pre = 0 := by
+    simp only [getCurrentEpoch, slot]
+    rfl
+  -- Each key of the control ends ejected, active, unregistered and at 16 ETH.
+  have each (i : Nat) (inside : i < keys) :
+      ∃ w, pre.validators.data[i]? = some w ∧ (0 : Nat) < w.exitEpoch.toNat ∧
+        w.effectiveBalance = 16000000000 ∧ w.activationEpoch = 0 ∧
+        ¬ RegisteredAt pre (i.toUInt64 : ValidatorIndex) := by
+    obtain ⟨w, final, -, later, balance, activated, -, unregistered⟩ :=
+      registryPass_ejects (k := i.toUInt64) (by decide) (by decide) (by decide)
+        (found inside) rfl (by decide) (by decide) (by decide) folded
+    rw [index inside] at final
+    exact ⟨w, final, later, balance, activated, unregistered⟩
+  -- A key is active at both states and registered at the first.
+  have activeState (i : Nat) (inside : i < keys) :
+      (i.toUInt64 : ValidatorIndex) ∈ activeAt start := by
+    unfold activeAt
+    rw [List.mem_toFinset, mem_getActiveValidatorIndices_of_indexable
+      (by unfold BeaconState.RegistryIndexable; decide +kernel)]
+    refine ⟨key, found inside, ?_⟩
+    simp only [isAttestingAtFork, show ¬ Fork.pq ≤ Fork.hegota by decide, ↓reduceDIte]
+    decide
+  have activePre (i : Nat) (inside : i < keys) :
+      (i.toUInt64 : ValidatorIndex) ∈ activeAt pre := by
+    obtain ⟨w, final, later, -, activated, -⟩ := each i inside
+    unfold activeAt
+    rw [List.mem_toFinset, mem_getActiveValidatorIndices_of_indexable
+      (by unfold BeaconState.RegistryIndexable; rw [size]; decide)]
+    refine ⟨w, by rw [index inside]; exact final, ?_⟩
+    simp only [isAttestingAtFork, show ¬ Fork.pq ≤ Fork.hegota by decide, ↓reduceDIte,
+      isActiveValidator, epoch, activated, Bool.and_eq_true, decide_eq_true_eq]
+    refine ⟨UInt64.le_refl _, ?_⟩
+    rw [UInt64.lt_iff_toNat_lt]
+    simpa using later
+  have registered (i : Nat) (inside : i < keys) :
+      RegisteredAt start (i.toUInt64 : ValidatorIndex) :=
+    ⟨by decide, Array.any_eq_true'.mpr ⟨⟨i.toUInt64, Vector.replicate 64 3⟩,
+      Array.mem_map.mpr ⟨i, Array.mem_range.mpr inside, rfl⟩, by simp⟩⟩
+  have lost (i : Nat) (inside : i < keys) :
+      (i.toUInt64 : ValidatorIndex) ∈ lostRegistrations start pre := by
+    obtain ⟨-, -, -, -, -, unregistered⟩ := each i inside
+    exact Finset.mem_filter.mpr ⟨activePre i inside, registered i inside, unregistered⟩
+  have gone (i : Nat) (inside : i < keys) : ¬ RegisteredAt pre (i.toUInt64 : ValidatorIndex) := by
+    obtain ⟨-, -, -, -, -, unregistered⟩ := each i inside
+    exact unregistered
+  refine ⟨pre, ok, by decide +kernel, by decide, lostRegistrations_self start,
+    fun i inside => ⟨Finset.mem_filter.mpr ⟨activePre i inside, activeState i inside,
+      registered i inside, gone i inside⟩, lost i inside⟩, ?_⟩
+  -- The keys weigh 16 ETH each at the end, and they are all lost.
+  have weighs : Models.stake (fun i : ValidatorIndex => balanceAt pre i.toNat)
+      ((Finset.range keys).image fun i => (i.toUInt64 : ValidatorIndex)) =
+        keys * 16000000000 := by
+    unfold Models.stake
+    rw [Finset.sum_image fun a member b member' same => by
+      have := congrArg UInt64.toNat same
+      rwa [index (Finset.mem_range.mp member), index (Finset.mem_range.mp member')] at this]
+    rw [Finset.sum_congr rfl fun i member => by
+      obtain ⟨w, final, -, balance, -, -⟩ := each i (Finset.mem_range.mp member)
+      show balanceAt pre (i.toUInt64 : ValidatorIndex).toNat = 16000000000
+      simp only [balanceAt, index (Finset.mem_range.mp member), final, balance,
+        Option.map_some, Option.getD_some]
+      rfl]
+    simp
+  have covered := Models.stake_mono (w := fun i : ValidatorIndex => balanceAt pre i.toNat)
+    (show (Finset.range keys).image (fun i => (i.toUInt64 : ValidatorIndex)) ⊆
+      lostRegistrations start pre from fun j member => by
+        obtain ⟨i, inside, rfl⟩ := Finset.mem_image.mp member
+        exact lost i (Finset.mem_range.mp inside))
+  have rhs : Models.Network.exitReserveBoundWithin Config.mainnet Preset.mainnet .hegota bound 1 <
+      keys * 16000000000 := by decide
+  unfold lostStake
+  omega
 
 /-! ## The PQ arm and the upgrade -/
 
