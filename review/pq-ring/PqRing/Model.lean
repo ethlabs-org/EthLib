@@ -667,8 +667,14 @@ def computeBuilderPendingPayments (pre : BeaconState preset .hegota) :
 It merges the consolidation entries (EthLib's `mergeConsolidationRegistrations`), builds the PQ
 state with the ring's `compute_validators`, resets the departure-queue epochs, writes the
 attesting sets of the upgrade epoch and the next, draws the proposer lookahead, and sets the
-balances to consume from the churn limits of the attesting set. The fields it carries are those
-of EthLib's `upgradeToPqMerged`. EthLib's attester records are empty; nothing here reads them. -/
+balances to consume from the churn limits of the attesting set.
+
+The fields it carries (the fork versions, the balances, the participation, the payload and PTC
+fields, the registrations) come from EthLib's `upgradeToPqMerged` on the merged state, so that the
+model builds on both EthLib bases. That call can fail where the spec does not: on the main line,
+at its own proposer draw, at a registration outside the registry, or at `epoch +
+UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` overflowing for a validator that the ring keeps.
+Any attester records or attesting sets it writes into the beacon state stay unread. -/
 def upgradeToPqRing (config : Config) (rc : RingConfig) (pre : BeaconState preset .hegota) :
     Except RingError (RingState preset) := do
   -- `epoch = heze.get_current_epoch(pre)`; the merge below fails first for `SLOTS_PER_EPOCH = 0`.
@@ -680,68 +686,22 @@ def upgradeToPqRing (config : Config) (rc : RingConfig) (pre : BeaconState prese
   let payments ← computeBuilderPendingPayments pre
   let builderWithdrawals ← computeBuilderPendingWithdrawals pre
   let first ← arith (computeActivationExitEpoch preset epoch)
-  let bid := pre.latestExecutionPayloadBid (by decide)
-  let window := pre.ptcWindow (by decide)
-  let n := preset.PTC_SIZE_PQ.toNat
-  let committees ← if fits : n ≤ preset.PTC_SIZE.toNat then
-    pure (window.elements.map fun committee => (committee.take n).cast (Nat.min_eq_left fits))
-  else transition (liftSsz (.error (.count n preset.PTC_SIZE.toNat)))
-  let post : BeaconState preset .pq := {
-    genesisTime := pre.genesisTime
-    genesisValidatorsRoot := pre.genesisValidatorsRoot
-    slot := pre.slot
-    forkVersions := ⟨pre.forkVersions.currentVersion, config.PQ_FORK_VERSION, epoch⟩
-    latestBlockHeader := pre.latestBlockHeader
-    blockRoots := pre.blockRoots
-    stateRoots := pre.stateRoots
-    historicalRoots := pre.historicalRoots
-    eth1Data := fun before => absurd before (by decide)
-    eth1DataVotes := fun before => absurd before (by decide)
-    eth1DepositIndex := fun before => absurd before (by decide)
+  -- The fields the ring carries from the Heze state are those of EthLib's `upgradeToPqMerged`,
+  -- which both EthLib bases export (the b002504af main line and the ring mirror); the ring's
+  -- own fields are written over them. So this also fails where `upgradeToPqMerged` fails:
+  -- see the note above.
+  let base ← transition (upgradeToPqMerged config pre)
+  let post : BeaconState preset .pq := { base with
     validators := .ofData validators fun before => absurd before (by decide)
-    balances := carryList (by decide) pre.balances
-    randaoMixes := pre.randaoMixes
-    slashings := pre.slashings
-    previousEpochAttestations := fun before => absurd before (by decide)
-    currentEpochAttestations := fun before => absurd before (by decide)
-    previousEpochParticipation := fun _ => carryList (by decide) (pre.previousEpochParticipation (by decide))
-    currentEpochParticipation := fun _ => carryList (by decide) (pre.currentEpochParticipation (by decide))
-    justificationBits := pre.justificationBits
-    previousJustifiedCheckpoint := pre.previousJustifiedCheckpoint
-    currentJustifiedCheckpoint := pre.currentJustifiedCheckpoint
-    finalizedCheckpoint := pre.finalizedCheckpoint
-    inactivityScores := fun _ => carryList (by decide) (pre.inactivityScores (by decide))
-    currentSyncCommittee := fun during => absurd during.2 (by decide)
-    nextSyncCommittee := fun during => absurd during.2 (by decide)
-    latestExecutionPayloadHeader := fun during => absurd during.2 (by decide)
-    latestBlockHash := fun _ => pre.latestBlockHash (by decide)
-    nextWithdrawalIndex := fun _ => pre.nextWithdrawalIndex (by decide)
-    nextWithdrawalValidatorIndex := fun _ => pre.nextWithdrawalValidatorIndex (by decide)
-    historicalSummaries := fun _ => pre.historicalSummaries (by decide)
-    depositRequestsStartIndex := fun during => absurd during.2 (by decide)
-    depositBalanceToConsume := fun _ => pre.depositBalanceToConsume (by decide)
     -- The departure queues start again (fork.md, `upgrade_to_pq`).
     exitBalanceToConsume := fun _ => 0
     earliestExitEpoch := fun _ => first
     consolidationBalanceToConsume := fun _ => 0
     earliestConsolidationEpoch := fun _ => first
-    pendingDeposits := fun _ => carryList (by decide) (pre.pendingDeposits (by decide))
-    pendingPartialWithdrawals := fun _ => carryList (by decide) (pre.pendingPartialWithdrawals (by decide))
-    pendingConsolidations := fun _ => carryList (by decide) (pre.pendingConsolidations (by decide))
     proposerLookahead := fun _ => Vector.replicate _ 0
     builders := fun _ => builders
-    nextWithdrawalBuilderIndex := fun _ => pre.nextWithdrawalBuilderIndex (by decide)
-    executionPayloadAvailability := fun _ => pre.executionPayloadAvailability (by decide)
     builderPendingPayments := fun _ => payments
-    builderPendingWithdrawals := fun _ => builderWithdrawals
-    latestExecutionPayloadBid := fun _ =>
-      { bid with blobKzgCommitments := bid.blobKzgCommitments.cast .pq }
-    payloadExpectedWithdrawals := fun _ => (pre.payloadExpectedWithdrawals (by decide)).cast .pq
-    ptcWindow := fun _ => .ofVector committees
-    validatorPqRegistrations := fun _ => pre.validatorPqRegistrations (by decide)
-    builderPqRegistrations := fun _ => pre.builderPqRegistrations (by decide)
-    validatorPreregistrations := fun _ => ⟨#[]⟩
-    attesterRecords := fun _ => ⟨#[]⟩ }
+    builderPendingWithdrawals := fun _ => builderWithdrawals }
   -- The attesting sets of the upgrade epoch and the next.
   let s ← upgradeAttestingSets rc post
   -- The proposers of the upgrade epoch and the next.
