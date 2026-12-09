@@ -141,6 +141,10 @@ Retired or changed by the port of the base reward total and the handover (r614, 
   Until those land, the two premises are open on runs.
   `processRegistryUpdates_total_of_pq` also drops `maximum`, which only the churn before Gloas reads, and the shared proof takes it as `fork < .glamsterdam → …`.
   The readers EpochElectra:526, ChainBlock:1162 and EpochExits:1004, which must now supply the pair, are not verified.
+- `Transition.Totality.PqDepositQueue` (r692): `PqDeposits.consolidationChurn_total` takes `inRange` and `held` from the current attesting set (r643 class b), since the PQ consolidation churn reads the total active balance.
+  It is a PQ-only statement (`pq : .pq ≤ fork`), so an `_of_lt` corollary would be vacuous and none is added.
+  `moveToAttestingSet_total` and `replaceAttestingValidator_total` are retired with the seat refill. On the ring the attesting-set update (`processAttestingSetUpdate`, core entry by `getCoreEntryChurnLimit`) admits validators and books no consolidation churn.
+  No totality lemma for `processAttestingSetUpdate` exists on pq-ring 165eb0c8f; that totality is open.
 
 ## Summary for the gloas-min landing
 
