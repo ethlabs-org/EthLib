@@ -1829,6 +1829,47 @@ theorem Hysteresis.of_data {other : Fork} {next : BeaconState preset other}
     rw [balances] at read
     exact holds.down position validator balance found read
 
+/-- The bands of hysteresis, where from PQ the upward band skips a validator whose cap has risen.
+
+From [b002504af], bytes 1 and 2 of compounding credentials store a cap read from PQ.
+
+It is at most `MAX_EFFECTIVE_BALANCE_PQ`.
+
+At the PQ upgrade such a cap can rise above the cap before.
+
+The balance can then be far above the effective balance, so the upward band can fail.
+
+Every effective balance stays within the downward band.
+
+[b002504af]: https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#modified-get_max_effective_balance -/
+structure HysteresisUnraised (state : BeaconState preset fork) : Prop where
+  up : ∀ (position : Nat) (validator : Validator) (balance : Gwei),
+    state.validators.data[position]? = some validator →
+    state.balances.data[position]? = some balance →
+    -- From PQ, the cap of the validator has not risen.
+    (.pq ≤ fork → ¬ capRaised preset validator) →
+    validator.effectiveBalance < withdrawalMaxEffectiveBalance preset fork validator →
+    balance.toNat ≤ validator.effectiveBalance.toNat + preset.upwardBand
+  down : ∀ (position : Nat) (validator : Validator) (balance : Gwei),
+    state.validators.data[position]? = some validator →
+    state.balances.data[position]? = some balance →
+    validator.effectiveBalance.toNat ≤ balance.toNat + preset.downwardBand
+
+/-- The bands of hysteresis give the bands that skip the validators whose cap has risen. -/
+theorem Hysteresis.unraised (holds : Hysteresis state) : HysteresisUnraised state where
+  up position validator balance found read _ below :=
+    holds.up position validator balance found read below
+  down := holds.down
+
+/-- Without a validator whose cap has risen from PQ, the bands that skip them are the bands. -/
+theorem HysteresisUnraised.hysteresis (holds : HysteresisUnraised state)
+    (unraised : .pq ≤ fork → ∀ validator ∈ state.validators.data, ¬ capRaised preset validator) :
+    Hysteresis state where
+  up position validator balance found read below :=
+    holds.up position validator balance found read
+      (fun pq => unraised pq validator (Array.mem_of_getElem? found)) below
+  down := holds.down
+
 /-- Both bands at one position, using the cap applied by the effective-balance update.
 
 From PQ that cap is `effectiveBalanceCapOf` on the validator at the position. -/
@@ -1976,6 +2017,24 @@ theorem Hysteresis.updateHysteresisAt_any (holds : Hysteresis state) :
     · exact absurd below (Std.lt_irrefl)
     · have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
       simpa only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte] using below
+  · exact below
+
+/-- These bands give the band at the update cap where the validator's cap has not risen at PQ. -/
+theorem HysteresisUnraised.updateHysteresisAt (holds : HysteresisUnraised state) (i : Nat)
+    (unraised : .pq ≤ fork →
+      ∀ validator, state.validators.data[i]? = some validator → ¬ capRaised preset validator) :
+    UpdateHysteresisAt state i := by
+  intro validator balance found read
+  refine ⟨fun below => holds.up i validator balance found read
+      (fun pq => unraised pq validator found) ?_,
+    holds.down i validator balance found read⟩
+  split at below
+  · next pq =>
+    -- A frozen cap is the effective balance itself, so it is not above it.
+    unfold effectiveBalanceCapOf at below
+    split at below
+    · exact absurd below (Std.lt_irrefl)
+    · exact below
   · exact below
 
 /-- Before PQ, the update establishes hysteresis with respect to the withdrawal cap. -/

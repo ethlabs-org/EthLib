@@ -75,7 +75,8 @@ private theorem run_boundaryEpoch {g : ForkedBeaconState preset}
       --
       -- An upgrade keeps them, since every effective balance is at most its cap.
       · exact ⟨last.state, fun _ => rfl, rfl,
-          hysteresis_of_run_slot genesis bands caps activation pre ok first earlyMiddle,
+          hysteresis_of_run_slot genesis bands caps activation pre ok first earlyMiddle
+            fun pq => absurd pq (Nat.not_le_of_lt early),
           ⟨pre.snoc (.slot ok)⟩, ⟨.nil⟩⟩
       -- Any other state is in the epoch of the state before its last step, at the same fork.
       · have next := (advanceSlotAcross_cases ok).1
