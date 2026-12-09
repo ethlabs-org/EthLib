@@ -103,6 +103,29 @@ theorem verifyBlockSignature_of_getBlockSignature {config : Config}
   simp only [liftAccessor, liftSsz, registered, domainDefault, rooted, Except.mapError, bind,
     Except.bind, pure, Except.pure, owned, SignatureChecks.bls, verifies, notPq, ↓reduceDIte]
 
+/-- From PQ, the assumption that the honest proposer's leanXMSS signature of a block verifies.
+
+It is an assumption about the signer, not a proof: PQ-FORK.md argues it against the spec. -/
+def HonestXmssBlockSignature (config : Config) (state : BeaconState preset fork)
+    (pq : .pq ≤ fork) (block : BeaconBlock preset fork) (signature : XMSSSignature) : Prop :=
+  -- The proposer domain of the current epoch, and the signing root of the block under it.
+  ∃ domain root, getDomain config state DOMAIN_BEACON_PROPOSER = .ok domain ∧
+    computeSigningRoot block domain = .ok root ∧
+    -- The real verifier accepts the signature under the key that the state registers.
+    leanXmssVerify (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq)
+      block.proposerIndex) root signature = true
+
+/-- From PQ, a block whose leanXMSS signature is the honest proposer's passes the signature check.
+-/
+theorem verifyBlockSignature_of_honestXmss {config : Config} {state : BeaconState preset fork}
+    {signed : SignedBeaconBlock preset fork} (pq : .pq ≤ fork)
+    (honest : HonestXmssBlockSignature config state pq signed.message (signed.xmssSignature pq)) :
+    verifyBlockSignature config .bls state signed = .ok true := by
+  obtain ⟨domain, root, domained, rooted, verifies⟩ := honest
+  unfold verifyBlockSignature
+  simp only [liftAccessor, liftSsz, domained, rooted, Except.mapError, bind, Except.bind, pure,
+    Except.pure, pq, ↓reduceDIte, SignatureChecks.bls, verifies]
+
 /-- Before PQ, the BLS RANDAO reveal of the proposer passes the RANDAO check of its block.
 
 The block must be for a slot of the current epoch, and the proposer must have the public key.
