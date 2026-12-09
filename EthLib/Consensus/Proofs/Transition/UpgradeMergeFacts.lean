@@ -444,6 +444,53 @@ theorem upgradeToPq_exit_of_far {config : Config} {pre : BeaconState preset .heg
   · rw [source, Std.min_self] at exit
     exact .inr (exit.elim id id)
 
+/-- Each registration after the merge was a registration before it.
+
+The merge drops the consolidation entries and keeps the others. -/
+theorem mergeConsolidationRegistrations_registrations {pre merged : BeaconState preset .hegota}
+    (ok : mergeConsolidationRegistrations pre = .ok merged) :
+    ∀ r ∈ (merged.validatorPqRegistrations (by decide)).data,
+      r ∈ (pre.validatorPqRegistrations (by decide)).data := by
+  unfold mergeConsolidationRegistrations at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨epoch, -, ok⟩ := ok
+  obtain ⟨⟨first, targetOf⟩, firstFold, ok⟩ := ok
+  obtain ⟨second, secondFold, ok⟩ := ok
+  simp only [pure, Except.pure, Except.ok.injEq] at ok
+  subst ok
+  have one : MergeShape pre first := by
+    refine foldlM_ok_invariant
+      (fun (bt : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) =>
+        MergeShape pre bt.1) ?_ (b := (pre, [])) (.refl pre) firstFold
+    intro ⟨b, t⟩ registration ⟨b', t'⟩ held step
+    unfold mergeConsolidationEntry at step
+    dsimp only at held step ⊢
+    repeat' first
+      | (simp only [bind_ok_iff] at step)
+      | (split at step)
+      | (obtain ⟨_, _, step⟩ := step)
+    all_goals try
+      simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at step
+      obtain ⟨rfl, -⟩ := step
+    all_goals first
+      | exact held
+      | exact held.trans (.source_step (by assumption) (by assumption) (by assumption))
+  have two : MergeShape first second := by
+    refine foldlM_ok_invariant (fun b => MergeShape first b) ?_ (.refl first) secondFold
+    intro b target b' held step
+    unfold setTargetEffectiveBalance at step
+    repeat' first
+      | (simp only [bind_ok_iff] at step)
+      | (split at step)
+      | (obtain ⟨_, _, step⟩ := step)
+    all_goals first
+      | (obtain ⟨_, rfl⟩ := setValidator_ok step
+         exact held.trans (.putValidator _ _ _ _))
+      | (simp [throw, throwThe, MonadExceptOf.throw] at step; done)
+  obtain ⟨vs, bs, rfl⟩ := one.trans two
+  intro r member
+  exact (Array.mem_filter.mp member).1
+
 /-- The exit and withdrawable epochs at a position: kept, or set to `e` from no exit. -/
 def ExitsFromFar (e : Epoch) (v w : Validator) : Prop :=
   (w.exitEpoch = v.exitEpoch ∧ w.withdrawableEpoch = v.withdrawableEpoch) ∨
