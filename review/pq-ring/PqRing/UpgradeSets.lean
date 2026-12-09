@@ -8,8 +8,8 @@ import EthLib.Base.Proofs.Uint64
 Ring rows U1–U6 and M5 of L8 (#13 r554, r558, r570), against `PqRing.Model`, which translates
 pq-cl `investigations/uniform-dynasties/orbit-structure.md` at a28d10b (":N" is a line of it).
 
-**This file states the rows for review (GPT a5f9, r568, r570).** Every proof is `sorry` until the
-review settles the forms; no statement here is claimed proved.
+**This file states the rows for review (GPT a5f9, r568, r570, r585).** U1, U2, U3 and U5 are
+proved; the burst and M5 are still `sorry`.
 
 - U1, U2, U5: the sets that `upgradeAttestingSet` writes for one epoch (:303–313).
 - U3: the slots of F+2 and F+3, which hold F−2 and F−1, stay empty (:82).
@@ -171,6 +171,7 @@ theorem upgradeAttestingSets_shape {config : Config} {rc : RingConfig}
   obtain ⟨_, _, -, -, rfl⟩ := upgradeAttestingSet_spec firstOk
   obtain ⟨_, _, -, -, rfl⟩ := upgradeAttestingSet_spec ok
   have nextEq : next = F + 1 := by
+    show next = getCurrentEpoch post + 1
     have := (Uint64.addChecked_ok_iff.mp (Base.mapError_ok_iff.mp nextOk)).2
     apply UInt64.toNat_inj.mp
     rw [this, UInt64.toNat_add, UInt64.toNat_one]
@@ -192,7 +193,9 @@ theorem upgradeAttestingSets_shape {config : Config} {rc : RingConfig}
     omega
   have zero : F + 0 = F := by simp
   have position : ∀ k : UInt64, k.toNat < 4 → k.toNat ≠ 0 →
-      ringPosition (F + k) ≠ ringPosition F := fun k hk nz => zero ▸ apart k 0 hk (by decide) nz
+      ringPosition (F + k) ≠ ringPosition F := fun k hk nz => by
+    have h := apart k 0 hk (by decide) nz
+    rwa [zero] at h
   refine ⟨rfl, rfl, ?_, ?_, ?_, ?_⟩
   · rw [setAt_withSet_of_ne _ _ (position 1 (by decide) (by decide)).symm, setAt_withSet_self]
   · rw [setAt_withSet_self]
