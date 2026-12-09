@@ -1169,8 +1169,7 @@ theorem applyPendingDeposit {deposit : PendingDeposit}
     simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
     obtain ⟨index, indexOk, added, add, branch⟩ := rest
     refine laws.trans (laws.addValidatorToRegistry add fresh) ?_
-    -- An unregistered new validator exits at once, with the withdrawal delay, unless a
-    -- registration names its index (spec e181c0d1e).
+    -- A new validator that no registration names exits at once, with the withdrawal delay.
     have exits : ∀ {entered : BeaconState preset fork},
         (if isRegisteredValidator entered pq index then pure entered else do
           let withdrawableEpoch ← liftAccessor (liftArith
