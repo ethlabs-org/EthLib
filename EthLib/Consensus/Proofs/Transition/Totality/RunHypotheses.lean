@@ -32,7 +32,7 @@ The chance that such a draw fails is small but not zero, so the end of each draw
 
 Before Altair, the inactivity penalty grows with the epochs since the last finality.
 
-It fits when the epoch is at most a limit, about `9 * 10^6` epochs on mainnet.
+It fits when the epoch is at most a limit, at least `2 * 10^6` epochs on mainnet.
 
 A run that stays before Altair on a quiet state meets all four, since nothing is drawn there.
 -/
@@ -496,19 +496,53 @@ theorem Preset.penalties_lt_of_le_epochLimitBeforeAltair {preset : Preset} {epoc
   unfold Preset.epochLimitBeforeAltair at scaled
   omega
 
-/-- On mainnet, the limit before Altair is at least `9 * 10^6` epochs, about 109 years. -/
+/-- On mainnet, the limit before Altair is at least `2 * 10^6` epochs, about 24 years.
+
+It reads the largest cap of every fork, the 8192 ETH of PQ. -/
 theorem Preset.epochLimitBeforeAltair_mainnet :
-    9000000 ≤ Preset.mainnet.epochLimitBeforeAltair := by
+    2000000 ≤ Preset.mainnet.epochLimitBeforeAltair := by
   have root : (Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat).sqrt = 31622 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   simp only [Preset.epochLimitBeforeAltair, Preset.baseRewardBoundBeforeAltair, root]
+  decide
+
+/-- The largest cap of the effective balance that a validator can reach at a fork.
+
+Before PQ it is the largest cap before PQ; from PQ it is the largest cap of every fork. -/
+def Preset.largestEffectiveBalanceAt (preset : Preset) (fork : Base.Fork) : Nat :=
+  if .pq ≤ fork then preset.largestEffectiveBalance
+  else max preset.MAX_EFFECTIVE_BALANCE.toNat
+    (max preset.MIN_ACTIVATION_BALANCE.toNat preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+
+/-- The limit before Altair, read at the largest cap of a fork. -/
+def Preset.epochLimitBeforeAltairAt (preset : Preset) (fork : Base.Fork) : Nat :=
+  (2 ^ 64 - 1 -
+      7 * preset.baseRewardBoundBeforeAltair (preset.largestEffectiveBalanceAt fork)) /
+    preset.largestEffectiveBalanceAt fork
+
+/-- From PQ, the limit read at the fork is the limit before Altair. -/
+theorem Preset.epochLimitBeforeAltairAt_of_pq {preset : Preset} {fork : Base.Fork}
+    (pq : .pq ≤ fork) : preset.epochLimitBeforeAltairAt fork = preset.epochLimitBeforeAltair := by
+  simp only [Preset.epochLimitBeforeAltairAt, Preset.largestEffectiveBalanceAt, pq, ↓reduceIte,
+    Preset.epochLimitBeforeAltair]
+
+/-- On mainnet, for a fork before PQ, the limit is at least `9 * 10^6` epochs, about 109 years.
+
+This is the old statement: the largest cap before PQ is the 2048 ETH of Electra. -/
+theorem Preset.epochLimitBeforeAltairAt_mainnet_of_lt_pq {fork : Base.Fork}
+    (before : fork < .pq) : 9000000 ≤ Preset.mainnet.epochLimitBeforeAltairAt fork := by
+  have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt before
+  have root : (Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat).sqrt = 31622 :=
+    (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+  simp only [Preset.epochLimitBeforeAltairAt, Preset.largestEffectiveBalanceAt, notPq,
+    ↓reduceIte, Preset.baseRewardBoundBeforeAltair, root]
   decide
 
 /-- A run that starts before Altair ends at an epoch within the limit before Altair.
 
 Before Altair, the inactivity penalty grows with the epochs since the last finality.
 
-It fits when the epoch is at most a limit, about `9 * 10^6` epochs on mainnet. -/
+It fits when the epoch is at most a limit, at least `2 * 10^6` epochs on mainnet. -/
 def EpochLimitBeforeAltair (forked : ForkedBeaconState preset) (count : Nat) : Prop :=
   forked.fork < .altair →
     (forked.state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat ≤
