@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoadUpgrades
 public import EthLib.Consensus.Proofs.Transition.Totality.RunBounds
 import Batteries.Data.UInt
+import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 import EthLib.Consensus.Proofs.Transition.UpgradePq
 
 /-!
@@ -58,6 +59,8 @@ private theorem upgradeToPq_carried {config : Config} {pre : BeaconState preset 
       post.exitBalanceToConsume (by decide) = pre.exitBalanceToConsume (by decide) ∧
       post.consolidationBalanceToConsume (by decide) =
         pre.consolidationBalanceToConsume (by decide) ∧
+      (post.pendingConsolidations (by decide)).data =
+        (pre.pendingConsolidations (by decide)).data ∧
       post.earliestExitEpoch (by decide) = pre.earliestExitEpoch (by decide) ∧
       post.earliestConsolidationEpoch (by decide) =
         pre.earliestConsolidationEpoch (by decide) ∧
@@ -70,7 +73,7 @@ private theorem upgradeToPq_carried {config : Config} {pre : BeaconState preset 
   · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure,
       Except.ok.injEq] at ok
     obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
-    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   · revert ok
     cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
       simp [liftSsz, Except.mapError, bind, Except.bind]
@@ -455,7 +458,7 @@ private theorem RunBounded.of_early {fork post : Fork} {state : BeaconState pres
     fun electra => absurd electra notElectra, fun electra => absurd electra notElectra,
     by rw [roots]; exact holds.roots, summaries,
     fun electra => absurd electra notElectra, fun electra => absurd electra notElectra,
-    fun electra => absurd electra notElectra,
+    fun electra => absurd electra notElectra, fun electra => absurd electra notElectra,
     (slashedBalanceSum_eq_of_slashings slashings).trans_le holds.slashed⟩
   · rw [balanceSum_eq_of_data balances, pendingDepositSum_of_lt early]
     have := holds.supply
@@ -487,6 +490,8 @@ private theorem RunBounded.of_carried {fork post : Fork} {state : BeaconState pr
       after.exitBalanceToConsume later = state.exitBalanceToConsume earlier)
     (consolidationChurn : ∀ (later : .pectra ≤ post) (earlier : .pectra ≤ fork),
       after.consolidationBalanceToConsume later = state.consolidationBalanceToConsume earlier)
+    (pendingConsolidations : ∀ (later : .pectra ≤ post) (earlier : .pectra ≤ fork),
+      (after.pendingConsolidations later).data = (state.pendingConsolidations earlier).data)
     (queue : ∀ (later : .pectra ≤ post) (earlier : .pectra ≤ fork),
       after.earliestExitEpoch later = state.earliestExitEpoch earlier)
     (consolidations : ∀ (later : .pectra ≤ post) (earlier : .pectra ≤ fork),
@@ -505,6 +510,8 @@ private theorem RunBounded.of_carried {fork post : Fork} {state : BeaconState pr
     fun later => by rw [exitChurn later electra]; exact holds.exitChurn electra,
     fun later => by
       rw [consolidationChurn later electra]; exact holds.consolidationChurn electra,
+    fun later => by
+      rw [pendingConsolidations later electra]; exact holds.consolidationQueue electra,
     (slashedBalanceSum_eq_of_slashings slashings).trans_le holds.slashed⟩
   rw [scores later altair] at member
   exact holds.scores altair score member
@@ -571,6 +578,7 @@ private theorem RunBounded.of_upgradeToElectra {pre : BeaconState preset .dencun
     fun _ => by rw [depositChurn]; exact Nat.zero_le _, fun _ => ?_,
     fun _ => consolidationChurn.trans
       ((consolidationChurnCeiling_le_bound budgeted).trans (le_max_right _ _)),
+    QueueCapped.of_lt_gloas after (by decide),
     (slashedBalanceSum_eq_of_slashings slashings).trans_le holds.slashed⟩
   · rw [scores] at member
     exact holds.scores (by decide) score member
@@ -592,7 +600,7 @@ private theorem RunBounded.of_upgradeToFulu {pre : BeaconState preset .pectra}
   obtain ⟨_, -, rfl⟩ := computed
   exact holds.of_carried (by decide) (Nat.le_of_eq rfl) effective load holds.exits
     (fun _ _ => rfl) rfl (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
-    (fun _ _ => rfl) (fun _ _ => rfl) rfl
+    (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) rfl
 
 /-- The upgrade to Gloas keeps the bounds, since its onboarding only removes pending deposits. -/
 private theorem RunBounded.of_upgradeToGloas {pre : BeaconState preset .fusaka}
@@ -616,7 +624,7 @@ private theorem RunBounded.of_upgradeToGloas {pre : BeaconState preset .fusaka}
   exact holds.of_carried (by decide)
     (by rw [pendingDepositSum_of_electra (by decide)]; exact supply) effective load holds.exits
     (fun _ _ => rfl) rfl (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
-    (fun _ _ => rfl) (fun _ _ => rfl) rfl
+    (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) rfl
 
 /-- An upgrade keeps the bounds of a run, with the same number of epochs.
 
@@ -675,7 +683,7 @@ theorem RunBounded.of_upgradeNext {start : RunStart} {budget elapsed : Nat}
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact holds.of_carried (by dsimp only; decide) (Nat.le_of_eq rfl) effective load holds.exits
       (fun _ _ => rfl) rfl (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
-      (fun _ _ => rfl) (fun _ _ => rfl) rfl
+      (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) rfl
   -- The upgrade to PQ carries the balances, the queues and the churn.
   --
   -- It only lowers an exit, and a new exit is at most the current epoch, below the ceiling.
@@ -683,11 +691,11 @@ theorem RunBounded.of_upgradeNext {start : RunStart} {budget elapsed : Nat}
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
     obtain ⟨balances, pending, scores, roots, summaries, deposit, exitChurn, consolidationChurn,
-      queue, consolidations, slashings⟩ := upgradeToPq_carried upgraded
+      pendingConsolidations, queue, consolidations, slashings⟩ := upgradeToPq_carried upgraded
     dsimp only at holds first effective load ⊢
     refine holds.of_carried (by decide) ?_ effective load ?_ (fun _ _ => scores) roots
       (fun _ _ => summaries) (fun _ _ => deposit) (fun _ _ => exitChurn)
-      (fun _ _ => consolidationChurn) (fun _ _ => queue)
+      (fun _ _ => consolidationChurn) (fun _ _ => pendingConsolidations) (fun _ _ => queue)
       (fun _ _ => consolidations) slashings
     · rw [balanceSum_eq_of_data balances, pendingDepositSum_of_electra (fork := Fork.pq)
         (by decide), pendingDepositSum_of_electra (fork := Fork.hegota) (by decide), pending]
@@ -803,7 +811,7 @@ theorem upgradeNext_supply_le {pre : ForkedBeaconState preset}
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    obtain ⟨balances, pending, -, -, -, -, -, -, -, -, slashings⟩ := upgradeToPq_carried upgraded
+    obtain ⟨balances, pending, -, -, -, -, -, -, -, -, -, slashings⟩ := upgradeToPq_carried upgraded
     refine ⟨Nat.le_of_eq ?_, slashedBalanceSum_eq_of_slashings slashings⟩
     dsimp only
     rw [balanceSum_eq_of_data balances, pendingDepositSum_of_electra (fork := Fork.pq) (by decide),

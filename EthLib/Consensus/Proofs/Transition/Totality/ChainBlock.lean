@@ -470,7 +470,7 @@ private theorem RunBounded.of_processBlock {fork : Fork} {engine : ExecutionEngi
   refine ⟨?_, effectiveField, loadField, ?_, fun validator member set =>
     (exitsLe validator member set).trans reachedLe,
     fun electra => ((queuesLe electra).1.trans reachedLe).trans (Nat.le_succ _),
-    fun electra => (queuesLe electra).2.trans reachedLe, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    fun electra => (queuesLe electra).2.trans reachedLe, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · exact supplied effectiveAfterLe
   · -- A block keeps each inactivity score or sets it to zero.
     intro altair score member
@@ -503,6 +503,8 @@ private theorem RunBounded.of_processBlock {fork : Fork} {engine : ExecutionEngi
       baseRun.minimum baseRun.maximum activationIncrement withdrawable electra
     exact churned.trans (max_le (holds.consolidationChurn electra)
       ((consolidationChurnCeiling_le_bound effectiveAfterLe).trans (le_max_right _ _)))
+  · -- A request joins the queue only while it is below its limit.
+    exact QueueCapped.processBlock holds.consolidationQueue withdrawable computed
   · exact slashedAfter
 
 /-- A block keeps what the slashings of a chain charged, with one more block and its spend.

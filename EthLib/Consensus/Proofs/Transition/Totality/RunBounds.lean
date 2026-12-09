@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.EpochBounds
 public import EthLib.Consensus.Proofs.Transition.Totality.EpochExits
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoadChain
 public import EthLib.Consensus.Proofs.Transition.Totality.Signers
+import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 
 /-!
 # Proofs: the bounds of a run of slots, with parameters that grow per epoch
@@ -136,6 +137,9 @@ structure RunBounded (config : Config) (start : RunStart) (budget elapsed : Nat)
   consolidationChurn : ∀ electra : .pectra ≤ fork,
     (state.consolidationBalanceToConsume electra).toNat ≤
       max start.consolidationChurn (consolidationChurnBound preset config budget)
+  /-- From Electra, the pending consolidations number at most their limit. -/
+  consolidationQueue : ∀ electra : .pectra ≤ fork,
+    (state.pendingConsolidations electra).data.size ≤ preset.PENDING_CONSOLIDATIONS_LIMIT.toNat
   /-- The sum of the slashed balances does not grow. -/
   slashed : slashedBalanceSum state ≤ start.slashed
 
@@ -161,7 +165,7 @@ theorem RunBounded.of_processSlot {config : Config} {start : RunStart} {budget e
   obtain ⟨_, rfl⟩ := processSlot_ok computed
   exact ⟨holds.supply, holds.effective, holds.load, holds.scores, holds.exits, holds.queue,
     holds.consolidations, holds.roots, holds.summaries, holds.depositChurn, holds.exitChurn,
-    holds.consolidationChurn, holds.slashed⟩
+    holds.consolidationChurn, holds.consolidationQueue, holds.slashed⟩
 
 /-- A new slot number keeps the bounds of a run, since none of them reads the slot. -/
 theorem RunBounded.withSlot {config : Config} {start : RunStart} {budget elapsed : Nat}
@@ -169,7 +173,7 @@ theorem RunBounded.withSlot {config : Config} {start : RunStart} {budget elapsed
     RunBounded config start budget elapsed { state with slot := slot } := by
   exact ⟨holds.supply, holds.effective, holds.load, holds.scores, holds.exits, holds.queue,
     holds.consolidations, holds.roots, holds.summaries, holds.depositChurn, holds.exitChurn,
-    holds.consolidationChurn, holds.slashed⟩
+    holds.consolidationChurn, holds.consolidationQueue, holds.slashed⟩
 
 /-- One epoch keeps the bounds of a run, one epoch further on.
 
@@ -293,7 +297,7 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     fun electra => (processEpoch_consolidationBalanceToConsume_le electra invariant.records
       computed).trans (max_le (holds.consolidationChurn electra)
         ((consolidationChurnCeiling_le_bound budgetLe).trans (le_max_right _ _))),
-    slashedLe.trans holds.slashed⟩
+    QueueCapped.processEpoch holds.consolidationQueue computed, slashedLe.trans holds.slashed⟩
   · exact supplyAfter
   · -- The effective balances follow the balances, which the bound on the supply covers.
     exact .inr (effectiveLe.trans (Nat.mul_le_mul_right _
