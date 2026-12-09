@@ -39,6 +39,17 @@ def joiningStake (state : BeaconState preset fork) : ℕ :=
         isActiveAt state (getCurrentEpoch state + 1) i = true,
     balanceAt state i
 
+/-- From PQ, the stake of the validators active at the current epoch whose first attester record
+starts at the next epoch.
+
+They enter the attesting set, and so the total, at the next epoch. -/
+def seatingStake (state : BeaconState preset fork) (pq : .pq ≤ fork) : ℕ :=
+  ∑ i ∈ Finset.range state.validators.data.size with
+      isActiveAt state (getCurrentEpoch state) i = true ∧
+        (getAttesterRecord? state pq (UInt64.ofNat i)).any
+          (·.attesterActivationEpoch == getCurrentEpoch state + 1) = true,
+    balanceAt state i
+
 /-- The stake by which the quorum of a call can drift from its state to a later state of its chain.
 
 It bounds the drift from Altair. -/
@@ -144,10 +155,7 @@ def quorumReserve (config : Config) (state ancestor : BeaconState preset fork) :
   -- From PQ the total reads the attesting set.
   --
   -- A validator already active whose seat starts at the next epoch enters it.
-  let seating := if pq : .pq ≤ fork then
-      ∑ i ∈ positions with current i ∧ (getAttesterRecord? state pq (UInt64.ofNat i)).any
-        (·.attesterActivationEpoch == epoch + 1), effective i
-    else 0
+  let seating := if pq : .pq ≤ fork then seatingStake state pq else 0
   -- The gain counts validators that join the active set, and the band-crossing rises of the others.
   let gain := joining + seating + min headroom (crossing + (recipients + debited) *
     preset.upwardBand + debited * creditMax + transfers + depositGain)
