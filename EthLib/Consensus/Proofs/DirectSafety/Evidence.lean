@@ -219,9 +219,8 @@ private theorem slashedKeptLaws :
   -- From PQ these steps write neither the registry nor the slashed flags.
   bookConsolidation _ _ _ _ _ _ _ _ _ := of_validators
   -- From PQ, the attester record writes touch only the attester records.
-  recordsPush _ _ _ := of_validators
-  recordsPrune _ _ _ _ := of_validators
-  recordsSet _ _ _ _ := of_validators
+  coreEntryBalance _ _ := of_validators
+  attestingSets _ _ := of_validators
   preregistrationExpiry _ _ := of_validators
   registerDepositIdentity _ _ _ _ _ _ _ := of_validators
 

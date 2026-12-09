@@ -590,7 +590,7 @@ private theorem churns_exists_ok {state : BeaconState preset .pectra}
     (within : state.RegistryWithinLimit) (summed : effectiveBalanceSum state < 2 ^ 64) :
     (∃ churn, getActivationExitChurnLimit config state = .ok churn) ∧
       ∃ churn, getConsolidationChurnLimit config state = .ok churn := by
-  obtain ⟨total, totalOk, -⟩ := getTotalActiveBalance_exists_ok within summed
+  obtain ⟨total, totalOk, -⟩ := getTotalActiveBalance_exists_ok_of_lt (by decide) within summed
   refine ⟨?_, ?_⟩ <;>
     simp only [getActivationExitChurnLimit, getConsolidationChurnLimit, getBalanceChurnLimit,
       totalOk, show ¬Fork.glamsterdam ≤ Fork.pectra from by decide, ↓reduceIte, liftArith,
