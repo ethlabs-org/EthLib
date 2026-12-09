@@ -192,6 +192,10 @@ structure AttestationReadsKept (state input : BeaconState preset fork) : Prop wh
     (inside : position < 2 * preset.SLOTS_PER_EPOCH.toNat),
     (input.builderPendingPayments gloas)[position].weight.toNat ≤
       (state.builderPendingPayments gloas)[position].weight.toNat
+  /-- From Heze the PQ registrations are the same; PQ attestations read their keys. -/
+  registrations : input.validatorPqRegistrations = state.validatorPqRegistrations
+  /-- The attester records are the same; from PQ the active indices read them. -/
+  records : input.attesterRecords = state.attesterRecords
 
 /-! ## The fields that the steps before the operations keep -/
 
@@ -836,7 +840,9 @@ theorem stateBeforeOperations_honestBlock_deposits [LawfulSszType (BeaconBlockBo
   refine ⟨⟨frame.slot, validators, frame.previousJustified, frame.currentJustified,
     frame.blockRoots, (congrArg BeaconState.previousEpochParticipation rest).trans previousE,
     (congrArg BeaconState.currentEpochParticipation rest).trans currentE, frame.forkVersions,
-    frame.genesisValidatorsRoot, ?_, ?_, sync, ?_, ?_⟩, indexI, eth1Same, pendingI, scoresI⟩
+    frame.genesisValidatorsRoot, ?_, ?_, sync, ?_, ?_,
+    (congrArg BeaconState.validatorPqRegistrations rest).trans registrationsE,
+    attesterRecords_operationsInput started⟩, indexI, eth1Same, pendingI, scoresI⟩
   -- The committees read the registry and mixes that the RANDAO step does not write.
   · intro epoch low high
     have previous := getPreviousEpoch_toNat state
