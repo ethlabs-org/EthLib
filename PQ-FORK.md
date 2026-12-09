@@ -63,6 +63,13 @@ Retired or changed by the port of the base reward total and the handover (r614, 
 - `FastConfirmation.HandoverBooking` keeps only `effectiveAtIndex`. Retired with the seat handover (no `moveToAttestingSet`, `replaceAttestingValidator` or `processSeatUpdates` at fa80959a1): `effectiveAtIndex_le_of_top`, `effectiveAtIndex_moveToAttestingSet`, `effectiveAtIndex_replaceAttestingValidator`, `processSeatUpdates_of_booked` and the private ranking lemmas.
 - `Totality.Bound` `Config.PqQuotientsFit` asks nothing: the ring reads no PQ quotient, and it no longer asks for a positive `RESERVE_REWARD_QUOTIENT`, which the ring removes (r625). `Run`, `RunStep`, `ChainHolds` and `ChainRun` keep their statements and their `quotients` premise.
 - `Transition.EpochDecomposition` follows the epoch of spec 0ea9ee01d (r628, r629): `EpochStage` drops `reserveRewards` and `seats` and adds `attestingSetUpdate` (`processAttestingSetUpdate`) after `proposerLookahead` and before `ptcWindow`, with `preregistrationExpiry` last. `prefixStages` has eight stages, so `EpochPrefix`, `EpochPaymentsRun`, `epochBeforePayments`, `EpochPrefix.epochBeforePayments`, `EpochTrace.through_effectiveBalances`, `processEpoch_registryCut` and `processEpoch_randaoCut` lose the reserve and seat states and their equations, and the last two name the attesting set update.
+- `Transition.Operations` follows the new-validator arm of spec e181c0d1e (r653, forms [#13/7561420072](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7561420072) and [#13/7561551023](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7561551023)).
+  From PQ a new validator that may not enter is added and then exits at once: `setValidator` writes its exit epoch as the current epoch and its withdrawable epoch `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` later.
+  `applyPendingDeposit_new_pq` now gives the index from `getIndexForNewValidator` and two arms: registration when it may enter, or the exit write when it may not.
+  `applyPendingDeposit_new_arms`, `_new_cases` and `_cases` gain a third tail, the exit write at the index of the added validator, under `.pq ≤ fork`.
+  `applyPendingDeposit_new_valid` states that the validator pushed is the deposit's validator, or from PQ that validator with other exit and withdrawable epochs.
+  `applyPendingDeposit_of` takes an `exitAtOnce` premise for that write.
+  `_new_cases_of_lt_pq` and `_cases_of_lt_pq` keep their statements. The new `exitAtOnce_spec` gives the registry and balances after the write.
 
 ## Summary for the gloas-min landing
 
