@@ -1263,14 +1263,19 @@ private theorem upgradeToPq_record {config : Config} {pre : BeaconState preset .
     r.attesterActivationEpoch = GENESIS_EPOCH ∧ r.attesterExitEpoch = FAR_FUTURE_EPOCH ∧
       ∃ w, post.validators.data[r.validatorIndex.toNat]? = some w ∧
         w.activationEpoch ≠ FAR_FUTURE_EPOCH ∧ getCurrentEpoch pre < w.exitEpoch := by
-  have computed := upgradeToPq_attesterRecords ok
+  -- The upgrade reads the merged state, which has the slot of `pre`.
+  obtain ⟨merged, mok, upgraded⟩ := upgradeToPq_merged ok
+  have epoch : getCurrentEpoch merged = getCurrentEpoch pre := by
+    simp only [getCurrentEpoch, (mergeConsolidationRegistrations_frame mok).1]
+  rw [← epoch]
+  have computed := upgradeToPqMerged_attesterRecords upgraded
   obtain ⟨-, -, each⟩ := computeAttesterRecords_spec computed
   obtain ⟨act, exit, registered, v, found, active⟩ := each r (by simpa [records] using member)
-  obtain ⟨size, assigned⟩ := computeValidators_spec (upgradeToPq_validators ok)
-  have inside : r.validatorIndex.toNat < pre.validators.data.size :=
+  obtain ⟨size, assigned⟩ := computeValidators_spec (upgradeToPqMerged_validators upgraded)
+  have inside : r.validatorIndex.toNat < merged.validators.data.size :=
     (Array.getElem?_eq_some_iff.mp found).1
   have inPost : r.validatorIndex.toNat < post.validators.data.size := size ▸ inside
-  have atPre : pre.validators.data[r.validatorIndex.toNat] = v := by
+  have atPre : merged.validators.data[r.validatorIndex.toNat] = v := by
     simpa [Array.getElem?_eq_getElem inside] using found
   have eq := upgradePqValidator_eq (assigned _ inside inPost)
   rw [atPre] at eq
@@ -1283,7 +1288,7 @@ private theorem upgradeToPq_record {config : Config} {pre : BeaconState preset .
     omega
   refine ⟨act, exit, post.validators.data[r.validatorIndex.toNat], by simp [inPost], ?_⟩
   rw [eq]
-  have registeredTrue : (pqRegisteredIndices pre).contains r.validatorIndex.toNat = true :=
+  have registeredTrue : (pqRegisteredIndices merged).contains r.validatorIndex.toNat = true :=
     Std.TreeSet.contains_iff_mem.mpr registered
   simp only [registeredTrue, ite_true]
   split
@@ -1302,7 +1307,8 @@ theorem attesterRecordsUnique_of_upgradeToPq {config : Config} {pre : BeaconStat
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     post.AttesterRecordsUnique := by
   intro pq
-  obtain ⟨-, ordered, -⟩ := computeAttesterRecords_spec (upgradeToPq_attesterRecords ok)
+  obtain ⟨_, -, upgraded⟩ := upgradeToPq_merged ok
+  obtain ⟨-, ordered, -⟩ := computeAttesterRecords_spec (upgradeToPqMerged_attesterRecords upgraded)
   have nodup : ((post.attesterRecords (by decide)).data.toList.map
       (·.validatorIndex.toNat)).Nodup := ordered.nodup
   unfold getAttesterIndices
@@ -1322,19 +1328,10 @@ seat, of distinct validators that are activated and do not exit before the upgra
 theorem RecordsWellFormed.of_upgradeToPq {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     RecordsWellFormed config post (by decide) := by
-  have computed := upgradeToPq_attesterRecords ok
-  obtain ⟨few, -, -⟩ := computeAttesterRecords_spec computed
+  obtain ⟨_, -, upgraded⟩ := upgradeToPq_merged ok
+  obtain ⟨few, -, -⟩ := computeAttesterRecords_spec (upgradeToPqMerged_attesterRecords upgraded)
   have slot : getCurrentEpoch post = getCurrentEpoch pre := by
-    unfold upgradeToPq at ok
-    obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
-    obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
-    dsimp only at ok
-    split at ok
-    · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure,
-        Except.ok.injEq] at ok
-      obtain ⟨_, -, _, -, rfl⟩ := ok
-      rfl
-    · simp [liftSsz, Except.mapError, bind, Except.bind] at ok
+    simp only [getCurrentEpoch, (upgradeToPq_builderFields ok).1]
   refine ⟨attesterRecordsUnique_of_upgradeToPq ok, fun r member => ?_, fun _ member => ?_, ?_⟩
   · obtain ⟨-, -, w, found, -⟩ := upgradeToPq_record ok member
     exact (Array.getElem?_eq_some_iff.mp found).1
