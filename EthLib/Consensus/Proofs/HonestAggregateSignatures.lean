@@ -75,7 +75,7 @@ theorem isValidIndexedAttestation_of_fastAggregateVerify {config : Config}
     (computed : getAttestingIndices state attestation = .ok indices)
     (sameData : attestation.data = data) (permuted : indices.Perm signers)
     (nonempty : signers ≠ [])
-    (bounded : .glamsterdam ≤ fork → signers.length ≤ maxAttesters preset fork)
+    (_bounded : .glamsterdam ≤ fork → signers.length ≤ maxAttesters preset fork)
     (registered : ∀ index ∈ signers, ∃ validator,
       getValidator state index = .ok validator ∧ validator.pubkey = Signatures.skToPk (key index))
     (domained :
@@ -125,16 +125,12 @@ theorem isValidIndexedAttestation_of_fastAggregateVerify {config : Config}
   have readIndices : indexed.attestingIndices.data.toList = indices := by
     rw [sameIndices]
   rw [readIndices]
-  have passes : ¬ (indices = [] ∨ indices ≠ sortedSet indices ∨
-      (.glamsterdam ≤ fork ∧ maxAttesters preset fork < indices.length)) := by
+  -- The type of the indices bounds their count, so only the first two shapes are checked.
+  have passes : ¬ (indices = [] ∨ indices ≠ sortedSet indices) := by
     intro bad
-    rcases bad with empty | unsorted | ⟨gloas, over⟩
+    rcases bad with empty | unsorted
     · exact nonemptyIndices empty
     · exact unsorted fixed
-    · have lengthBound : indices.length ≤ maxAttesters preset fork := by
-        rw [permuted.length_eq]
-        exact bounded gloas
-      exact Nat.not_lt_of_ge lengthBound over
   rw [ite_eq_right passes, keysOf]
   simpa only [indexedData, sameData, domained, rooted, liftAccessor, liftSsz, Except.mapError,
     bind, Except.bind, pure, Except.pure, SignatureChecks.bls, indexedSignature]
