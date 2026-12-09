@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.ForkChoice.Head
+public import EthLib.Consensus.Proofs.Accessors
 import EthLib.Base.Proofs.MapM
 import Std.Data.TreeMap.Lemmas
 
@@ -14,6 +15,12 @@ The count over the tally checks each group once, in the order of its first vote.
 It agrees with a count over the validators in order.
 
 The results agree in every case: the same sum, the same overflow and the same first error.
+
+From PQ the spec read of the unslashed active validators can raise.
+
+`unslashedActiveList` is the same list read through the total active indices, for proofs.
+
+A successful read is that list, and the read succeeds when the current attesting set is held.
 -/
 
 @[expose] public section
@@ -23,6 +30,54 @@ namespace EthLib.Consensus
 open Base
 
 variable {preset : Preset} {fork : Fork}
+
+/-- The index and effective balance of each unslashed validator active in the epoch of a state.
+
+**Not the spec function from PQ:** it reads the total `getActiveValidatorIndices`, so it is
+defined where `unslashedActiveBalances` raises. Where that read succeeds, the two agree. -/
+def unslashedActiveList (state : BeaconState preset fork) : List (ValidatorIndex × Gwei) :=
+  let epoch := getCurrentEpoch state
+  -- From PQ, the marks of the total active indices of the current epoch.
+  let attesting := if .pq ≤ fork then
+      some (markIndices state.validators.data.size (getActiveValidatorIndices state epoch))
+    else none
+  state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
+    let active := match attesting with
+      | some marks => marks.getD index false
+      | none => isActiveValidator validator epoch
+    if active && !validator.slashed then some (index.toUInt64, validator.effectiveBalance)
+    else none
+
+/-- The read of the unslashed active validators succeeds when the current attesting set is held.
+
+It is then the total list. -/
+theorem unslashedActiveBalances_ok {state : BeaconState preset fork}
+    (held : AttestingSetHeld state (getCurrentEpoch state)) :
+    unslashedActiveBalances state = .ok (unslashedActiveList state) := by
+  unfold unslashedActiveBalances unslashedActiveList
+  by_cases pq : Fork.pq ≤ fork
+  · have checked : getActiveValidatorIndicesChecked state (getCurrentEpoch state) =
+        .ok (getActiveValidatorIndices state (getCurrentEpoch state)) :=
+      getActiveValidatorIndicesChecked_eq_ok_iff.mpr (.inl ⟨pq, held⟩)
+    simp only [pq, ↓reduceIte, checked, bind, Except.bind, pure, Except.pure]
+  · simp only [pq, ↓reduceIte, bind, Except.bind, pure, Except.pure]
+
+/-- A successful read of the unslashed active validators is the total list. -/
+theorem unslashedActiveBalances_eq_list {state : BeaconState preset fork}
+    {balances : List (ValidatorIndex × Gwei)}
+    (read : unslashedActiveBalances state = .ok balances) : balances = unslashedActiveList state := by
+  -- A successful read held the attesting set, from PQ.
+  have held : AttestingSetHeld state (getCurrentEpoch state) := by
+    intro pq
+    unfold unslashedActiveBalances at read
+    simp only [pq, ↓reduceIte, bind, Except.bind] at read
+    unfold getActiveValidatorIndicesChecked at read
+    simp only [dite_eq_left pq, bind, Except.bind] at read
+    cases attesting : getAttestingSet state pq (getCurrentEpoch state) with
+    | error e => simp [attesting] at read
+    | ok attestingSet => exact ⟨attestingSet, rfl⟩
+  rw [unslashedActiveBalances_ok held, Except.ok.injEq] at read
+  exact read.symm
 
 namespace Store
 

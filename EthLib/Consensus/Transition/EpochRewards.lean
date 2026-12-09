@@ -390,14 +390,14 @@ def applyAllDeltas (state : BeaconState preset fork) (deltas : Array Gwei × Arr
   -- Each validator of the registry, by increasing index.
   (List.range state.validators.data.size).foldlM (applyDeltas deltas.1 deltas.2) state
 
-/-- PQ `scale_orbit_deltas`, at spec [0ea9ee01d] (WIP mirror of pq-fast/gloas-min-ring
-0ea9ee01d): the deltas with those of the previous epoch's orbit scaled by its candidates over its
+/-- PQ `scale_orbit_deltas`, at spec [e181c0d1e] (WIP mirror of pq-fast/gloas-min-ring
+e181c0d1e): the deltas with those of the previous epoch's orbit scaled by its candidates over its
 size.
 
 Each orbit validator's reward and penalty become `delta * orbit_candidate_count // len(orbit)`.
 An index past the end of the deltas, or a 64-bit overflow, is an error.
 
-[0ea9ee01d]: https://github.com/ethlabs-org/consensus-specs/blob/0ea9ee01d/specs/_features/pq/beacon-chain.md#new-scale_orbit_deltas
+[e181c0d1e]: https://github.com/ethlabs-org/consensus-specs/blob/e181c0d1e/specs/_features/pq/beacon-chain.md#new-scale_orbit_deltas
 -/
 def scaleOrbitDeltas (state : BeaconState preset fork) (pq : .pq ≤ fork)
     (deltas : Array Gwei × Array Gwei) : Except TransitionError (Array Gwei × Array Gwei) := do
@@ -419,7 +419,7 @@ def scaleOrbitDeltas (state : BeaconState preset fork) (pq : .pq ≤ fork)
 The genesis epoch changes nothing.
 
 From PQ the flag deltas of the previous epoch's orbit are scaled, and the inactivity penalties are
-not, as PQ `process_rewards_and_penalties` at spec 0ea9ee01d says. -/
+not, as PQ `process_rewards_and_penalties` at spec e181c0d1e says. -/
 def processRewardsAndPenalties (config : Config) (state : BeaconState preset fork) :
     Except TransitionError (BeaconState preset fork) :=
   -- The genesis epoch has no previous epoch to reward, and changes nothing.
@@ -429,7 +429,7 @@ def processRewardsAndPenalties (config : Config) (state : BeaconState preset for
     let flagDeltas ← (List.finRange PARTICIPATION_FLAG_WEIGHTS.length).mapM
       (getFlagIndexDeltas config state altair)
     -- From PQ each flag's deltas are scaled for the orbit (WIP mirror of pq-fast/gloas-min-ring
-    -- 0ea9ee01d).
+    -- e181c0d1e).
     let flagDeltas ← if pq : .pq ≤ fork then flagDeltas.mapM (scaleOrbitDeltas state pq)
       else pure flagDeltas
     let inactivityDeltas ← getInactivityPenaltyDeltas config state
