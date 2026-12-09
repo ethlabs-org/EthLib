@@ -292,6 +292,7 @@ public import EthLib.Consensus.Proofs.Transition.ActiveTotal
 public import EthLib.Consensus.Proofs.Transition.AttestingKept
 public import EthLib.Consensus.Proofs.Transition.AttesterRecordsEpoch
 public import EthLib.Consensus.Proofs.Transition.AttesterRecordsRun
+public import EthLib.Consensus.Proofs.Transition.AttestersRegistered
 public import EthLib.Consensus.Proofs.Transition.AttesterRecordsWellFormed
 public import EthLib.Consensus.Proofs.Transition.AttesterRecordsCeiling
 public import EthLib.Consensus.Proofs.Transition.EpochJustification
