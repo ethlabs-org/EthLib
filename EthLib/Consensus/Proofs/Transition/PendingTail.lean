@@ -624,6 +624,44 @@ private theorem pendingTail_processVoluntaryExit {config : Config} {checks : Sig
     (tail : PendingTail count epoch state) : PendingTail count epoch after :=
   pendingTail_initiateValidatorExit (processVoluntaryExit_initiates run) tail
 
+/-- From PQ, a late registration keeps the pending suffix.
+
+It writes the eligibility epoch of an active validator.
+
+That validator has an activation epoch, so it is no tail entry. -/
+private theorem pendingTail_processValidatorPqRegistrationRequestPq
+    {state after : BeaconState preset fork} {pq : .pq ≤ fork}
+    {request : ValidatorPQRegistrationRequest} {count : Nat} {epoch : Epoch}
+    (run : processValidatorPqRegistrationRequestPq state pq request = .ok after)
+    (tail : PendingTail count epoch state) : PendingTail count epoch after := by
+  rcases processValidatorPqRegistrationRequestPq_eq run with rfl |
+    ⟨position, inside, index, eligibility, -, accepted, -, rfl⟩
+  · exact tail
+  -- The registrant is active, so its activation epoch is not `FAR_FUTURE_EPOCH`.
+  have active : isActiveValidator state.validators.data[position] (getCurrentEpoch state) := by
+    unfold lateRegistrationAccepted at accepted
+    simp only [Bool.and_eq_true] at accepted
+    exact accepted.1.1.1.1.1.1.1.1.1
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
+  have assigned : state.validators.data[position].activationEpoch ≠ FAR_FUTURE_EPOCH := by
+    intro far
+    have low := UInt64.le_iff_toNat_le.mp active.1
+    have high := UInt64.lt_iff_toNat_lt.mp active.2
+    have bounded := state.validators.data[position].exitEpoch.toNat_lt
+    rw [far] at low
+    have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+    omega
+  have set : state.setValidatorAt position
+      { state.validators.data[position] with activationEligibilityEpoch := eligibility } =
+      .ok (state.putValidator position inside
+        { state.validators.data[position] with activationEligibilityEpoch := eligibility }) := by
+    simp [BeaconState.setValidatorAt, inside]
+  -- The registration writes the registrations and no validator.
+  have written := pendingTail_setValidatorAt_of
+    (getValidatorAt_eq_ok_iff.mpr (Array.getElem?_eq_getElem inside)) set
+    (fun entry => absurd entry.2 assigned) tail
+  exact pendingTail_of_validators rfl written
+
 /-- A credential change leaves both activation fields unchanged. -/
 private theorem pendingTail_processBlsToExecutionChange {config : Config}
     {checks : SignatureChecks} {state after : BeaconState preset fork}
@@ -815,7 +853,8 @@ private theorem pendingTail_processBlock {config : Config} {checks : SignatureCh
         (fun _ same tail => pendingTail_of_validators (congrArg (·.data) same) tail)
         (fun ok tail => pendingTail_processWithdrawalRequest ok tail)
         (fun ok tail => pendingTail_processConsolidationRequest ok tail)
-        (fun ok tail => pendingTail_processVoluntaryExitRequest ok tail) ok)
+        (fun ok tail => pendingTail_processVoluntaryExitRequest ok tail)
+        (fun ok tail => pendingTail_processValidatorPqRegistrationRequestPq ok tail) ok)
       (fun headed tail => by
         obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed
         exact tail)
