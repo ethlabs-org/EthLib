@@ -88,18 +88,18 @@ instance : SszType Validator :=
         activationEpoch, exitEpoch, withdrawableEpoch⟩)
 
 /-- From PQ: `AttestingSetIndices`, the indices of the validators of the core or of the orbit of an
-attesting set, at most `ATTESTING_SET_LIMIT` (WIP mirror of pq-fast/gloas-min-ring e181c0d1e). -/
+attesting set, at most `ATTESTING_SET_LIMIT` (WIP mirror of pq-fast/gloas-min-ring ff6b25d3e). -/
 abbrev AttestingSetIndices (preset : Preset) :=
   LimitedProgressiveList ValidatorIndex preset.ATTESTING_SET_LIMIT.toNat
 
 /-- From PQ: the attesting set of an epoch, as PQ `AttestingSet` defines it.
 
-WIP mirror of pq-fast/gloas-min-ring [e181c0d1e].
+WIP mirror of pq-fast/gloas-min-ring [ff6b25d3e].
 
 It holds the validators of the core and of the orbit, each in the order of their indices, and the
 number of candidates the orbit was drawn from, which scales its rewards.
 
-[e181c0d1e]: https://github.com/ethlabs-org/consensus-specs/blob/e181c0d1e/specs/_features/pq/beacon-chain.md#attestingset
+[ff6b25d3e]: https://github.com/ethlabs-org/consensus-specs/blob/ff6b25d3e/specs/_features/pq/beacon-chain.md#attestingset
 -/
 structure AttestingSet (preset : Preset) where
   /-- The epoch of the set. -/

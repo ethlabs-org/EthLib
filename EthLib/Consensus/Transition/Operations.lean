@@ -475,8 +475,8 @@ def applyPendingDeposit (config : Config) (checks : SignatureChecks)
       if PqDepositIdentity.mayEnter added heze deposit then
         return PqDepositIdentity.registerDepositIdentity added heze index deposit
       -- Every other new validator has no key, so it exits at once and the sweep refunds it, as
-      -- `apply_pending_deposit` at spec e181c0d1e says (WIP mirror of pq-fast/gloas-min-ring
-      -- e181c0d1e). The index is new, so no earlier registration names it.
+      -- `apply_pending_deposit` at spec ff6b25d3e says (WIP mirror of pq-fast/gloas-min-ring
+      -- ff6b25d3e). The index is new, so no earlier registration names it.
       let epoch := getCurrentEpoch added
       let withdrawableEpoch ←
         liftAccessor (liftArith (addChecked epoch config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
