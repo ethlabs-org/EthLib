@@ -4,21 +4,26 @@ import EthLib.Consensus.Transition.EpochUpdates
 /-!
 # Across the PQ upgrade the first update lowers an effective balance to a stored cap below it
 
-Crossing control for the old floor of `Run.effectiveAt_ge_of_balanceFloor` (r604). The states are
-constructed: a Heze state at slot 80, epoch 10, with epoch 10 finalized, on the minimal preset, and
+Crossing control for the old floor of `Run.effectiveAt_ge_of_balanceFloor` (r604), for the
+b002504af pin; spec 01c5c8943 has a different cap rule. It is a constructed control, not a run
+counterexample. The states are constructed: a Heze state at slot 80, epoch 10, with epoch 10 finalized, on the minimal preset, and
 the PQ state that the upgrade's validator and record computations give. They are not a run from
 genesis, and the upgrade is run through `computeValidators` and `computeAttesterRecords`, not
 through `processUpgrades`; the template is `CapAboveControl` (work/caspar/pq-d296-cap-controls).
 
-V is registered, compounding, with bytes 1 and 2 of its credentials storing 64 ETH. A deposit can
-carry such bytes before PQ, since Heze reads only byte 0. V has 100 ETH effective and 102 ETH.
+V is registered, compounding, with bytes 1 and 2 of its credentials storing 64 ETH. That credential
+pattern is admissible through a new-key deposit: the deposit contract, then a Fulu deposit
+request, then Heze `apply_pending_deposit`, which verifies the signature over the full credentials,
+then Electra `get_validator_from_deposit`, which stores them verbatim. It is not a top-up rewrite,
+and the whole fixture is not shown reachable. V has 100 ETH effective and 102 ETH.
 
 - `heze_cap`: at Heze V's cap is 2048 ETH, so the reference of 100 ETH meets the old premise.
 - `upgrade_keeps` and `upgrade_seats`: the upgrade keeps V and gives it a seat.
 - `pq_lowers`: after the upgrade V's cap is 64 ETH, and the first PQ update lowers its effective
   balance from 100 ETH to 64 ETH while its balance stays at 102 ETH.
-- `capFloor_keeps`: with pq-cl's cap-floor candidate 671d9d0e1, a stored cap below 2048 ETH read as
-  2048 ETH, the same update gives 102 ETH. The candidate is not in the model; `capFloor` writes it
+- `capFloor_not_lowered`: with pq-cl's cap-floor candidate 671d9d0e1, a stored cap below 2048 ETH
+  read as 2048 ETH, the same update raises the effective balance from 100 ETH to 102 ETH, so it
+  stays at least the reference. The candidate is not in the model; `capFloor` writes it
   here, and the update is the model's `updatedEffectiveBalance` with that cap.
 
 The file has no `module` header, so the kernel reads the bodies of the definitions it evaluates.
@@ -255,8 +260,9 @@ def capFloor (v : Validator) : Gwei :=
       Preset.minimal.MAX_EFFECTIVE_BALANCE_ELECTRA
   else withdrawalMaxEffectiveBalance Preset.minimal .pq v
 
-/-- With the cap floor, the same update gives 102 ETH, above the 100 ETH reference. -/
-theorem capFloor_keeps :
+/-- With the cap floor, the same update raises the effective balance from 100 ETH to 102 ETH, so
+it is not lowered below the 100 ETH reference. -/
+theorem capFloor_not_lowered :
     capFloor floored = 2048000000000 ∧
       updatedEffectiveBalance Preset.minimal (capFloor floored) 102000000000 100000000000 =
         .ok 102000000000 := by
@@ -269,6 +275,6 @@ theorem capFloor_keeps :
   cases updatedEffectiveBalance Preset.minimal (capFloor floored) 102000000000 100000000000 <;>
     simp
 
-#print axioms capFloor_keeps
+#print axioms capFloor_not_lowered
 
 end EthLib.Consensus.CrossingFloorControl
