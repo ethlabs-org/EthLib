@@ -336,6 +336,13 @@ Their callers in `Apriori/Penalties` already have it.
 They read `processConsolidationRequest_validatorCap_mono`, which needs the whole order, and before Gloas the bound is the cap.
 Their callers pass `caps` instead of `caps.compounding`.
 
+**The pin drift bound splits its cap readers at PQ (r671, r675).**
+From PQ a compounding key may keep `MAX_EFFECTIVE_BALANCE_ELECTRA` above its stored cap (r547), so `PinTerms.capAt`, which reads `withdrawalMaxEffectiveBalance`, can fall at the upgrade.
+`PinDrift.Internal.effective_le_cap_at` splits into `effective_le_capBound_at`, which bounds the effective balance by `capBoundAt` at every fork, and `effective_le_cap_at_of_lt_pq`, which keeps the `capAt` bound before PQ.
+`PinDrift.Internal.cap_le_cap_of_run` splits into `cap_le_cap_of_run_of_lt_pq` for a run that ends before PQ and `cap_le_cap_of_run_of_pq` for a run that starts from PQ, read from `Run.withdrawalMax_mono_of_pq`.
+Only a run across the upgrade is excluded.
+The callers in `BalanceBounds`, `ActiveRise`, `HeaderSupplies`, `PreviousEpochRise` and `CreditBudgets` take the pre-PQ forms, and `capCeil_path`, whose run keeps its fork, takes either form.
+
 ### The epoch limit before Altair reads the 8192 ETH cap
 
 `Preset.epochLimitBeforeAltair` divides by `largestEffectiveBalance`, which now includes `MAX_EFFECTIVE_BALANCE_PQ` (8192 ETH).
