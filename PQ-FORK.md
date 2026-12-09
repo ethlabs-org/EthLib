@@ -467,21 +467,20 @@ The six declarations inspected in isolation used only the standard axioms; the t
 Each public statement change requires a checked counterexample or a clear reason and agreement from an independent reviewer of the other model family.
 Record the old and new statement, reason, replacement and affected callers; prefer retaining PQ coverage and using existing laws.
 
-### Pending-balance totality before PQ
+### Pending-balance totality at every fork
 
-The reviewed producer at `c9c3e1a55` renames `processPendingBalances_total` to `processPendingBalances_total_of_beforePq`.
-Callers supply `beforePq : fork < .pq` after `state`; all other arguments and postconditions are unchanged.
-There are no in-repository callers of the old name.
-`EpochElectra` calls the distinct theorem `processPendingDeposits_total`.
+`processPendingBalances_total` (Totality/PendingBalancesPq) covers every fork, with the old premises and the guarded `pqInputs : .pq ≤ fork → PendingBalancesPqInputs config state`; its conclusion is the old one.
+`processPendingBalances_total_of_beforePq` keeps its statement and is now its corollary.
 
-At epoch 2, a new 1-Gwei XMSS deposit can require immediate exit.
-With withdrawal delay `2^64 - 1`, the plain deposit pass succeeds but the PQ pass overflows while setting the withdrawal epoch.
-The [checked example](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7499984750) satisfies every old premise; it is not a canonical configuration or a run from genesis.
-No all-fork replacement is established: it still needs input bounds for the arithmetic of immediate exits and successive refill bookings.
-
-OpenAI authored the change and [Claude Opus approved it](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7500096047).
-The producer passed its strict module build (1769 jobs) using only the standard three axioms for the renamed theorem.
-Applications at minimal Heze and mainnet Electra typechecked; this does not establish PQ totality or a downstream build.
+- **Why PQ needs more:** at epoch 2, a new 1-Gwei XMSS deposit can require immediate exit.
+  With withdrawal delay `2^64 - 1`, the plain deposit pass succeeds but the PQ pass overflows while setting the withdrawal epoch ([checked example](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7499984750), not a canonical configuration or a run from genesis).
+  The field `delay` excludes it.
+- **State fields:** `funded` (balances plus queue below `2^63`, which bounds each PQ bid, #2/7508714652), `summed` (effective balances plus queue below `2^64`), `delay` (current epoch plus withdrawal delay below `2^64`) and `reserve` (the consolidation cursor leaves one booking per deposit read).
+  These are the inputs of `processPendingDepositsPq_total` that the old premises do not give.
+- **Constants:** `PendingBalancesPqConstants` holds a consolidation quotient of at least 2, the seed lookahead plus one within the withdrawal delay, `MAX_EFFECTIVE_BALANCE_ELECTRA < 2^63` and the activation balance within it.
+  `decide` proves them for mainnet and minimal (`PendingBalancesPqConstants.mainnet`, `.minimal`), and `PendingBalancesPqInputs.ofState` takes only the state fields when the constants decide.
+- **Derived, not assumed:** the consolidation `rates` bound follows from the old `summed` and a quotient of at least 2, and the first activation epoch follows from `delay` and the lookahead constant.
+- **Helpers:** `processPendingDeposits_pass_writes` (EpochPending) is public, and EpochElectra's `capped_increaseFrozenEffectiveBalance` and `capped_processPendingConsolidations` moved, public and unchanged, into the new module ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7541380097)).
 
 ### Beacon API vote counts on arbitrary stores
 
@@ -1068,7 +1067,10 @@ Preregistrations write only the preregistration list, so they pass through the e
 
 At PQ, `removeValidatorPqRegistration` leaves the list unchanged, so an exiting registered validator keeps its registration.
 So `RegisteredValidatorsEligible` (registered implies unexited and compounding) is carried only before PQ: `Run.registeredEligible` and its step lemmas take `fork < .pq`.
+These include `advanceSlot_registeredEligible`, whose epoch runs the registry stage of the `processRegistryUpdates_registeredEligible` counterexample, and `upgradeNext_registeredEligible`, which has no premise on the state before the upgrade.
+From PQ, `exitUnseatedEntrants` also exits registered entrants that win no seat, and keeps their registrations.
 `ChainHolds` and `RunHolds` gain the field `registrations : ∀ heze, fork < .pq → RegisteredValidatorsEligible state heze`, which the Heze to PQ upgrade reads.
+`registryLifecycle_processParentExecutionPayload_atFork` keeps the registry lifecycle at every fork: a PQ voluntary exit request only runs `initiateValidatorExit`, which leaves an assigned exit unchanged; the old name keeps `fork < .pq`.
 At PQ, a pending deposit with an XMSS key creates a validator without a BLS signature check.
 So `DepositsWitnessed.keys` concludes a valid BLS deposit signature or, at PQ, an XMSS key; `Run.depositsWitnessed_of_before` keeps the old statement.
 Both changes need operation-level controls before they land.

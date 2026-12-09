@@ -7,6 +7,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.PtcWindow
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryElectra
 public import EthLib.Consensus.Proofs.Transition.Totality.Supply
 import EthLib.Consensus.Proofs.Transition.ActiveTotal
+import EthLib.Consensus.Proofs.Transition.Totality.PendingBalancesPq
 import EthLib.Consensus.Proofs.Transition.Totality.PendingDepositsPq
 import EthLib.Consensus.Proofs.Transition.Totality.PqDepositPostconditions
 import EthLib.Consensus.Proofs.Transition.Totality.RegistryPq
@@ -195,57 +196,6 @@ private theorem sweepMaxEffectiveBalance_le_drawCap (electra : .pectra ≤ fork)
   -- The cap of the sweep is the largest effective balance of the fork, at every fork.
   unfold sweepMaxEffectiveBalance
   exact withdrawalMaxEffectiveBalance_le_drawCap electra activationCap validator
-
-/-- From Electra, the frozen raise keeps each effective balance within its largest one.
-
-It writes the least of the raised balance and the largest one of the same credentials. -/
-private theorem capped_increaseFrozenEffectiveBalance (electra : .pectra ≤ fork)
-    {pq : .pq ≤ fork} {index : ValidatorIndex} {amount : Gwei} {s t : BeaconState preset fork}
-    (computed : increaseFrozenEffectiveBalance s pq index amount = .ok t)
-    (capped : EffectiveBalancesCapped s) : EffectiveBalancesCapped t := by
-  unfold increaseFrozenEffectiveBalance at computed
-  simp only [bind, Except.bind, pure, Except.pure] at computed
-  split at computed
-  · cases computed
-  split at computed
-  · cases computed
-    exact capped
-  split at computed
-  · cases computed
-    exact capped
-  split at computed
-  · cases computed
-  obtain ⟨_, rfl⟩ := setValidator_ok computed
-  intro validator member
-  simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set] at member
-  rcases Array.mem_or_eq_of_mem_set member with old | rfl
-  · exact capped validator old
-  · simp only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte]
-    exact Std.min_le_right
-
-/-- From Electra, the pending consolidations keep each effective balance within its largest one.
-
-The transfers write only balances, and each frozen raise stays within the cap. -/
-private theorem capped_processPendingConsolidations (electra : .pectra ≤ fork)
-    {s t : BeaconState preset fork}
-    (computed : processPendingConsolidations s electra = .ok t)
-    (capped : EffectiveBalancesCapped s) : EffectiveBalancesCapped t := by
-  simp only [processPendingConsolidations, bind, Except.bind, pure, Except.pure] at computed
-  split at computed
-  · cases computed
-  split at computed
-  · cases computed
-  rename_i passed
-  cases computed
-  have kept := (passPendingConsolidations_of
-    (fun a b : BeaconState preset fork => EffectiveBalancesCapped a → EffectiveBalancesCapped b)
-    (fun _ holds => holds) (fun one two holds => two (one holds)) (fun _ => True)
-    (fun _ _ _ lowered raised holds validator member => by
-      rw [increaseBalance_validators raised, decreaseBalance_validators lowered] at member
-      exact holds validator member)
-    (fun _ _ raised holds => capped_increaseFrozenEffectiveBalance electra raised holds)
-    (fun _ _ => trivial) passed).2 capped
-  exact kept
 
 /-- From Electra, the epoch transition succeeds under bounds on the state and, from PQ, a reserve.
 
