@@ -5,6 +5,7 @@ public import EthLib.Consensus.Transition.ForkBoundary
 public import EthLib.Consensus.Proofs.Transition.BlockCredits
 public import EthLib.Consensus.Proofs.Transition.BalanceNotRaisedBlock
 public import EthLib.Consensus.Proofs.Transition.EligibilityAppended
+public import EthLib.Consensus.Proofs.Transition.PayloadInputs
 import Mathlib.Tactic.Ring
 import Mathlib.Tactic.Linarith
 
@@ -421,5 +422,79 @@ theorem processBlock_balance_le_creditBound {fork : Fork} (pq : .pq ≤ fork)
   have bounded := credit_le_creditBound positive floor funded perOk weighed covered
   have at_ := rise i
   split at at_ <;> split <;> omega
+
+
+/-! ## The block step of the potential -/
+
+/-- A block uses up the block of its slot: one block fewer is still to come. -/
+theorem blocksLeft_processBlock {fork : Fork} {engine : ExecutionEngine preset fork}
+    {block : BeaconBlock preset fork} {s t : BeaconState preset fork} (high : Nat)
+    (ok : processBlock config checks engine s block = .ok t) :
+    blocksLeft high t + 1 = blocksLeft high s := by
+  obtain ⟨atSlot, newer, -⟩ := processBlock_parentRoot ok
+  obtain ⟨_, -, header⟩ := latestBlockHeader_processBlock ok
+  have slot := (frame_processBlock ok).slot
+  unfold blocksLeft
+  rw [slot, header]
+  have before : s.latestBlockHeader.slot ≠ s.slot := by
+    intro same
+    rw [same, atSlot] at newer
+    exact absurd newer (UInt64.lt_irrefl _)
+  simp only [atSlot, ↓reduceIte, before]
+
+
+/-- A sum over a list of the first positions is the sum over their range. -/
+private theorem list_sum_range (f : Nat → Nat) (n : Nat) :
+    ((List.range n).map f).sum = ∑ i ∈ Finset.range n, f i := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    rw [List.range_succ, List.map_append, List.sum_append, ih, Finset.sum_range_succ]
+    simp
+
+/-- A step that keeps the slot, the size, the effective balances and the assigned exits is bounded.
+
+It raises the live stake by at most what it raises the balances.
+
+Each balance after is at most the balance before plus a gain at its position. -/
+theorem liveStake_le_of_gains {fork : Fork} {s t : BeaconState preset fork} (gain : Nat → Nat)
+    (slot : t.slot = s.slot) (size : t.validators.data.size = s.validators.data.size)
+    (matched : BalancesMatch s) (effective : EffectiveKept s t) (life : RegistryLifecycle s t)
+    (raised : ∀ i, actualBalanceAt ⟨fork, t⟩ i ≤ actualBalanceAt ⟨fork, s⟩ i + gain i) :
+    liveStake t ≤ liveStake s + ∑ i ∈ Finset.range s.validators.data.size, gain i := by
+  have epoch : getCurrentEpoch t = getCurrentEpoch s := by simp only [getCurrentEpoch, slot]
+  unfold liveStake
+  rw [size, list_sum_range, list_sum_range, ← Finset.sum_add_distrib]
+  refine Finset.sum_le_sum fun i member => ?_
+  have inside := Finset.mem_range.mp member
+  obtain ⟨v, found⟩ : ∃ v, s.validators.data[i]? = some v := ⟨_, Array.getElem?_eq_getElem inside⟩
+  obtain ⟨w, later, lifecycle⟩ := life.validators i v found
+  have held : i < s.balances.data.size := by rw [matched]; exact inside
+  obtain ⟨b, balance⟩ : ∃ b, s.balances.data[i]? = some b := ⟨_, Array.getElem?_eq_getElem held⟩
+  have sameEB : w.effectiveBalance.toNat = v.effectiveBalance.toNat := by
+    have := effective i inside
+    simpa [effectiveAt, later, found] using this
+  have rise := raised i
+  simp only [actualBalanceAt, balance, Option.map_some, Option.getD_some] at rise
+  unfold liveStakeAt
+  rw [later, found, balance, epoch]
+  cases after : t.balances.data[i]? with
+  | none => exact Nat.zero_le _
+  | some c =>
+    simp only [after, Option.map_some, Option.getD_some] at rise
+    simp only
+    split
+    · rename_i liveAfter
+      have liveBefore : (getCurrentEpoch s).toNat ≤ v.exitEpoch.toNat := by
+        by_cases far : v.exitEpoch = FAR_FUTURE_EPOCH
+        · have below := (getCurrentEpoch s).toNat_lt
+          have top : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+          rw [far, top]
+          omega
+        · rw [← lifecycle.exitEpoch far]; exact liveAfter
+      simp only [liveBefore, ↓reduceIte]
+      rw [sameEB]
+      omega
+    · exact Nat.zero_le _
 
 end EthLib.Consensus
