@@ -3,6 +3,7 @@ import PqRing.Finality
 import EthLib.Consensus.Proofs.Transition.RegisteredEligible
 import EthLib.Consensus.Proofs.Transition.FfgStake
 import EthLib.Consensus.Proofs.Transition.ChainRoots
+import EthLib.Consensus.Proofs.Transition.DepartureQueue.Charges
 
 /-!
 # RegistrationsKept, the Heze arm: a lost registration is an exit
@@ -23,6 +24,7 @@ This file states the exits that break it.
 - `lostRegistrations x y`: the indices registered at `x`, active at `y` and not registered at `y`.
 - **H1** (`Run.lostRegistration_exit`): on a run from Heze before PQ, a lost index had no exit.
 - At `y` the lost index has an exit after the current epoch.
+- `Run.lostRegistration_charged`: the run charges that exit (`Run.departureCharges`).
 - **H3** (`registration_crossing`): across the upgrade, with R2's PQ arm, three cases remain.
 - A registration at `x` is kept, lost before the upgrade, or its index is inactive there.
 
@@ -589,6 +591,26 @@ theorem _root_.EthLib.Consensus.Run.lostRegistration_exit {g x y : ForkedBeaconS
   have live := isActiveValidator_of_isAttestingAtFork found' attesting
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at live
   exact live.2
+
+open Classical in
+/-- **H1, booked.** Each lost registration is charged by the run, at the exit it books.
+
+The charge is the departure charge of the step that assigns the exit, from no exit at `x`. -/
+theorem _root_.EthLib.Consensus.Run.lostRegistration_charged {g x y : ForkedBeaconState preset}
+    (shared : Run config checks g x) (genesis : Genesis config checks g)
+    (tail : Run config checks x y) (heze : .hegota ≤ x.fork) (before : y.fork < .pq)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    {i : ValidatorIndex} (lost : i ∈ lostRegistrations x.state y.state) :
+    ∃ w, y.state.validators.data[i.toNat]? = some w ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+      getCurrentEpoch y.state < w.exitEpoch ∧
+      ∃ c ∈ tail.departureCharges, c.index = i.toNat ∧ c.epoch = w.exitEpoch.toNat := by
+  obtain ⟨⟨v, initial, unset⟩, w, found, assigned, later⟩ :=
+    Run.lostRegistration_exit shared genesis tail heze before delay lost
+  obtain ⟨c, member, index, epoch⟩ :=
+    tail.departure_charge_of_assigned i.toNat v w initial found unset assigned
+  -- Before PQ no exit is outside the queue.
+  exact ⟨w, found, assigned, later, c, member, index,
+    epoch.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt before)⟩
 
 /-! ## The PQ arm and the upgrade -/
 
