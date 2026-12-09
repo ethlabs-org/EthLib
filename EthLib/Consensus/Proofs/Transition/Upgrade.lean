@@ -1774,7 +1774,7 @@ theorem Hysteresis.upgrade {forked after : ForkedBeaconState preset}
     -- A consolidation target at the PQ upgrade is within one increment of its balance.
     (bands : preset.IncrementWithinUpwardBand)
     -- Each validator holds at most one registration, so the merge recounts every target.
-    (owners : ∀ heze : .hegota ≤ forked.fork,
+    (owners : ∀ heze : .hegota ≤ forked.fork, forked.fork < .pq →
       ((forked.state.validatorPqRegistrations heze).data.toList.map (·.validatorIndex)).Nodup)
     -- Each effective balance must be at most its largest value before the upgrades.
     (capped : ∀ validator ∈ forked.state.validators.data,
@@ -1782,7 +1782,7 @@ theorem Hysteresis.upgrade {forked after : ForkedBeaconState preset}
     (computed : processUpgrades config checks forked = .ok after) :
     HysteresisUnraised after.state :=
   -- The other upgrades keep the balances, effective balances and credentials.
-  (banded_processUpgrades electraFloor electraCap pqCap bands (fun heze _ => owners heze)
+  (banded_processUpgrades electraFloor electraCap pqCap bands owners
     ⟨holds.unraised, fun _ => capped⟩ computed).1
 
 end EthLib.Consensus

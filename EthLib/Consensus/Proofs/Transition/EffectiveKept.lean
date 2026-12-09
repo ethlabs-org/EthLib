@@ -19,6 +19,7 @@ import EthLib.Consensus.Proofs.Transition.EpochPending
 import EthLib.Consensus.Proofs.Transition.ActiveTotal
 public import EthLib.Consensus.Proofs.Transition.Invariants
 import Batteries.Data.UInt
+import EthLib.Consensus.Proofs.Transition.RegistrationOwners
 
 /-!
 # Effective-balance changes from the actual balance path
@@ -900,7 +901,10 @@ theorem hysteresisUnraised_of_run_slot {g middle last : ForkedBeaconState preset
   exact Hysteresis.upgrade (forked := ⟨middle.fork, advanced⟩)
     (hysteresis_of_advanceSlot bands advancedOk (kept ▸ first) early)
     (caps.maxEffective_eq activation)
-    caps.compounding
+    caps.compounding caps.pq bands
+    -- From Heze, the run keeps one registration per validator, and so does the slot.
+    (fun heze _ => advanceSlot_ownersDistinct early advancedOk
+      (run.validatorPqOwnersDistinct genesis heze early))
     (fun v member => capBoundAt_of_lt_pq early v ▸
       advanceSlot_capped advancedOk (run.effectiveBalance_le_capBoundAt genesis caps) v member)
     upgraded

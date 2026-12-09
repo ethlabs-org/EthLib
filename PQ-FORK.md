@@ -2344,7 +2344,8 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 - **After:** it also takes three conditions, and its reader (`hysteresisUnraised_of_run_slot`, EffectiveKept) has each:
   - `pqCap : MAX_EFFECTIVE_BALANCE_ELECTRA ≤ MAX_EFFECTIVE_BALANCE_PQ`, which is `CapOrder.pq` of the reader's `caps`;
   - `bands : preset.IncrementWithinUpwardBand`, which the reader already carries;
-  - `owners`: at a Heze start state, the owners of the validator registrations are distinct. `Run.validatorPqOwnersDistinct` gives it on runs.
+  - `owners : ∀ heze, forked.fork < .pq → …Nodup`: at a Heze start state, the owners of the validator registrations are distinct. `Run.validatorPqOwnersDistinct` gives it on runs; EffectiveKept carries it to the advanced state with `advanceSlot_ownersDistinct`.
+  The `pqCap` caller passes `caps.pq`, which projects `CapOrder` at the call site; a `CapOrder` argument would import it into Upgrade and its 68 downstream modules (r665).
 - **Reason:** spec [fa80959a1](https://github.com/ethlabs-org/consensus-specs/blob/fa80959a1/specs/_features/pq/fork.md#new-merge_consolidation_registrations) (fork.md :145–206) runs `merge_consolidation_registrations` before `compute_validators`.
   The merge gives each target the sources' balances and recounts the target's effective balance once, as `min(b − b % inc, MAX_EFFECTIVE_BALANCE_PQ)`, and stores the PQ cap only when that is above the Electra cap.
   Every other position keeps its validator and balance, or ends with neither (a source).
