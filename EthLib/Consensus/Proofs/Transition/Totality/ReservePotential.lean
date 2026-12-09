@@ -257,7 +257,7 @@ def Preset.blockIssuance (preset : Preset) (config : Config) (budget active : Na
   54 * preset.BASE_REWARD_FACTOR.toNat *
       (2 * Nat.sqrt budget +
         preset.leaverBound config budget active /
-          Nat.sqrt preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 6) / 448 + 1
+          Nat.sqrt preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 8) / 448 + 1
 
 /-- A credit, with the share of a slashing that it adds to the charge. -/
 def Preset.withSlashShare (preset : Preset) (credit : Nat) : Nat :=
