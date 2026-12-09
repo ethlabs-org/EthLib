@@ -90,18 +90,22 @@ private theorem latestBlockHeader_upgradeNext {pre : ForkedBeaconState preset}
     rfl
   case hegota =>
     obtain ⟨after, upgraded, rfl⟩ := computed
-    -- The PQ fork specification's upgrade_to_pq copies the header.
-    unfold upgradeToPq at upgraded
-    obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
-    dsimp only at upgraded
+    -- The PQ fork specification's upgrade_to_pq merges the consolidation entries, which keeps
+    -- the header, copies the header, then restarts the departure queues.
+    obtain ⟨merged, mid, mergedOk, core, restarted⟩ := upgradeToPq_merged upgraded
+    obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+    rw [← (mergeConsolidationRegistrations_frame mergedOk).2.1]
+    unfold upgradeToPqMerged at core
+    obtain ⟨_, -, core⟩ := bind_ok_iff.mp core
+    dsimp only at core
     -- The upgrade fails if a PQ payload committee does not fit.
-    split at upgraded
+    split at core
     · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure,
-        Except.pure, Except.ok.injEq] at upgraded
-      obtain ⟨_, -, _, -, _, -, rfl⟩ := upgraded
+        Except.pure, Except.ok.injEq] at core
+      obtain ⟨_, -, _, -, _, -, rfl⟩ := core
       rfl
-    · revert upgraded
-      cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS before <;>
+    · revert core
+      cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS merged <;>
         simp [liftSsz, Except.mapError, bind, Except.bind]
 
 /-- The upgrades due at a slot keep the latest block header. -/
