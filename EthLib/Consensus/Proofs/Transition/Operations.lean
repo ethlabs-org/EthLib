@@ -1174,8 +1174,11 @@ theorem applyDeposit_new_valid {pubkey : BLSPubkey} {withdrawalCredentials : Byt
   have notAltair : ¬Fork.altair ≤ fork := fun le => Nat.lt_irrefl _ (Nat.lt_of_lt_of_le before le)
   have notHeze : ¬Fork.hegota ≤ fork := fun le =>
     Nat.lt_irrefl _ (Nat.lt_of_lt_of_le (Nat.lt_trans before (by decide)) le)
+  have notPq : ¬Fork.pq ≤ fork := fun le =>
+    Nat.lt_irrefl _ (Nat.lt_of_lt_of_le (Nat.lt_trans before (by decide)) le)
   simp only [applyDeposit, notElectra, ↓reduceDIte, applyPendingDeposit, new, valid, bind,
-    Except.bind, ↓reduceIte, addValidatorToRegistry, notAltair, notHeze, false_and] at computed
+    Except.bind, ↓reduceIte, addValidatorToRegistry, notAltair, notHeze, notPq,
+    false_and] at computed
   split at computed
   · cases computed
     exact ⟨rfl, rfl⟩
@@ -1189,28 +1192,144 @@ theorem applyDeposit_new_invalid {pubkey : BLSPubkey} {withdrawalCredentials : B
       .ok false) :
     applyDeposit config checks state pubkey withdrawalCredentials amount signature = .ok state := by
   have notElectra : ¬Fork.pectra ≤ fork := fun le => Nat.lt_irrefl _ (Nat.lt_of_lt_of_le before le)
-  simp [applyDeposit, applyPendingDeposit, notElectra, new, invalid, bind, Except.bind, pure,
-    Except.pure]
+  have notPq : ¬Fork.pq ≤ fork := fun le =>
+    Nat.lt_irrefl _ (Nat.lt_of_lt_of_le (Nat.lt_trans before (by decide)) le)
+  simp [applyDeposit, applyPendingDeposit, notElectra, notPq, new, invalid, bind, Except.bind,
+    pure, Except.pure]
+
+/-- From PQ, a deposit to a new key without BLS credentials changes nothing, or adds a validator.
+
+The validator added may then register.
+
+It adds one only when `PqDepositIdentity.createsValidator` accepts the deposit. -/
+theorem applyPendingDeposit_new_pq {deposit : PendingDeposit} (pq : .pq ≤ fork)
+    (new : state.validators.data.findIdx? (·.pubkey == deposit.pubkey) = none)
+    (notBls : ¬(.hegota ≤ fork ∧ deposit.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0]))
+    (computed : applyPendingDeposit config checks state deposit = .ok after) :
+    (after = state ∧ PqDepositIdentity.createsValidator config checks deposit = .ok false) ∨
+      PqDepositIdentity.createsValidator config checks deposit = .ok true ∧
+        ∃ added, addValidatorToRegistry state deposit.pubkey deposit.withdrawalCredentials
+            deposit.amount = .ok added ∧
+          (after = added ∨ ∃ (heze : .hegota ≤ fork) (index : ValidatorIndex),
+            after = PqDepositIdentity.registerDepositIdentity added heze index deposit) := by
+  simp only [applyPendingDeposit, new, notBls, pq, ↓reduceIte, ↓reduceDIte] at computed
+  obtain ⟨created, accepted, computed⟩ := bind_ok_iff.mp computed
+  cases created
+  -- The deposit creates no validator.
+  · simp only [pure, Except.pure, bind, Except.bind] at computed
+    exact .inl ⟨(Except.ok.inj computed).symm, accepted⟩
+  simp only [↓reduceIte, pure, Except.pure, bind_ok_iff] at computed
+  obtain ⟨index, -, added, addedOk, _, -, computed⟩ := computed
+  refine .inr ⟨accepted, added, addedOk, ?_⟩
+  split at computed
+  · exact .inr ⟨_, index, (Except.ok.inj computed).symm⟩
+  · exact .inl (Except.ok.inj computed).symm
+
+/-- A deposit that `createsValidator` accepts has a valid signature, or is an XMSS deposit. -/
+theorem createsValidator_true {deposit : PendingDeposit}
+    (accepted : PqDepositIdentity.createsValidator config checks deposit = .ok true) :
+    isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
+        deposit.amount deposit.signature = .ok true ∨
+      PqDepositIdentity.isXmssDeposit deposit = true := by
+  unfold PqDepositIdentity.createsValidator at accepted
+  by_cases bls : (deposit.withdrawalCredentials[0] == BLS_WITHDRAWAL_PREFIX[0]) = true
+  · simp [bls, pure, Except.pure] at accepted
+  by_cases xmss : PqDepositIdentity.isXmssDeposit deposit = true
+  · exact .inr xmss
+  · simp only [bls, xmss, Bool.false_eq_true, ↓reduceIte] at accepted
+    exact .inl accepted
+
+/-- A deposit that `createsValidator` turns down has BLS credentials, or a bad BLS signature.
+
+In the second case it is no XMSS deposit. -/
+theorem createsValidator_false {deposit : PendingDeposit}
+    (refused : PqDepositIdentity.createsValidator config checks deposit = .ok false) :
+    deposit.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0] ∨
+      PqDepositIdentity.isXmssDeposit deposit = false ∧
+        isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
+          deposit.amount deposit.signature = .ok false := by
+  unfold PqDepositIdentity.createsValidator at refused
+  by_cases bls : (deposit.withdrawalCredentials[0] == BLS_WITHDRAWAL_PREFIX[0]) = true
+  · exact .inl (beq_iff_eq.mp bls)
+  by_cases xmss : PqDepositIdentity.isXmssDeposit deposit = true
+  · simp [bls, xmss, pure, Except.pure] at refused
+  · simp only [bls, xmss, Bool.false_eq_true, ↓reduceIte] at refused
+    exact .inr ⟨by simpa using xmss, refused⟩
+
+/-- A successful deposit to a key that no validator has changes nothing, or adds a validator.
+
+It changes nothing when the signature is invalid and, from PQ, it is no XMSS deposit.
+
+From Heze it also changes nothing for BLS withdrawal credentials.
+
+Otherwise it adds a validator, which from PQ may then register its PQ data. -/
+theorem applyPendingDeposit_new_arms {deposit : PendingDeposit}
+    (new : state.validators.data.findIdx? (·.pubkey == deposit.pubkey) = none)
+    (computed : applyPendingDeposit config checks state deposit = .ok after) :
+    after = state ∧
+        ((isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
+            deposit.amount deposit.signature = .ok false ∧
+          (.pq ≤ fork → PqDepositIdentity.isXmssDeposit deposit = false)) ∨
+        .hegota ≤ fork ∧ deposit.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0]) ∨
+      ¬(.hegota ≤ fork ∧ deposit.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0]) ∧
+        (isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
+            deposit.amount deposit.signature = .ok true ∨
+          .pq ≤ fork ∧ PqDepositIdentity.isXmssDeposit deposit = true) ∧
+        ∃ added, addValidatorToRegistry state deposit.pubkey deposit.withdrawalCredentials
+            deposit.amount = .ok added ∧
+          (after = added ∨ ∃ (heze : .hegota ≤ fork) (index : ValidatorIndex), .pq ≤ fork ∧
+            after = PqDepositIdentity.registerDepositIdentity added heze index deposit) := by
+  by_cases bls : .hegota ≤ fork ∧ deposit.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0]
+  · simp only [applyPendingDeposit, new, bls, and_self, ↓reduceIte, pure, Except.pure,
+      Except.ok.injEq] at computed
+    exact .inl ⟨computed.symm, .inr bls⟩
+  by_cases pq : .pq ≤ fork
+  · rcases applyPendingDeposit_new_pq pq new bls computed with ⟨rfl, refused⟩ |
+      ⟨accepted, added, addedOk, outcome⟩
+    · refine .inl ⟨rfl, ?_⟩
+      rcases createsValidator_false refused with credentials | ⟨xmss, invalid⟩
+      · exact absurd ⟨Nat.le_trans (by decide) pq, credentials⟩ bls
+      · exact .inl ⟨invalid, fun _ => xmss⟩
+    have checked : isValidDepositSignature config checks deposit.pubkey
+        deposit.withdrawalCredentials deposit.amount deposit.signature = .ok true ∨
+        .pq ≤ fork ∧ PqDepositIdentity.isXmssDeposit deposit = true := by
+      rcases createsValidator_true accepted with valid | xmss
+      · exact .inl valid
+      · exact .inr ⟨pq, xmss⟩
+    refine .inr ⟨bls, checked, added, addedOk, ?_⟩
+    rcases outcome with same | ⟨heze, index, same⟩
+    · exact .inl same
+    · exact .inr ⟨heze, index, pq, same⟩
+  simp only [applyPendingDeposit, new, bls, pq, ↓reduceIte, ↓reduceDIte] at computed
+  obtain ⟨verdict, accepted, computed⟩ := bind_ok_iff.mp computed
+  split at computed
+  · rename_i valid
+    exact .inr ⟨bls, .inl (by rw [accepted, valid]), after, computed, .inl rfl⟩
+  · rename_i invalid
+    cases computed
+    simp only [Bool.not_eq_true] at invalid
+    subst invalid
+    exact .inl ⟨rfl, .inl ⟨accepted, fun early => absurd early pq⟩⟩
 
 /-- A credited deposit keeps one balance for each validator, and the deposit data. -/
 theorem applyPendingDeposit_kept {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     (BalancesMatch state → BalancesMatch after) ∧
       after.eth1DepositIndex = state.eth1DepositIndex ∧ after.eth1Data = state.eth1Data := by
-  unfold applyPendingDeposit at computed
-  split at computed
-  · split at computed
-    · cases computed
-      exact ⟨id, rfl, rfl⟩
-    simp only [bind, Except.bind] at computed
-    split at computed
-    · cases computed
-    split at computed
-    · exact ⟨balancesMatch_addValidatorToRegistry computed, addValidatorToRegistry_eth1 computed⟩
-    · cases computed
-      exact ⟨id, rfl, rfl⟩
-  · simp only [liftAccessor_ok, bind_ok_iff] at computed
-    obtain ⟨_, _, computed⟩ := computed
+  cases found : state.validators.data.findIdx? (·.pubkey == deposit.pubkey) with
+  | none =>
+    -- A registration writes only the registrations, so both added states read alike.
+    rcases applyPendingDeposit_new_arms found computed with ⟨rfl, -⟩ |
+      ⟨-, -, added, addedOk, same | ⟨heze, index, -, same⟩⟩
+    · exact ⟨id, rfl, rfl⟩
+    · rw [same]
+      exact ⟨balancesMatch_addValidatorToRegistry addedOk, addValidatorToRegistry_eth1 addedOk⟩
+    · rw [same]
+      have matched := balancesMatch_addValidatorToRegistry addedOk
+      have eth1 := addValidatorToRegistry_eth1 addedOk
+      exact ⟨fun holds => matched holds, eth1.1, eth1.2⟩
+  | some _ =>
+    obtain ⟨_, -, computed⟩ := applyPendingDeposit_known_increase found computed
     refine ⟨balancesMatch_of_sameSizes (sameSizes_increaseBalance computed), ?_⟩
     obtain ⟨_, set⟩ := increaseBalance_ok computed
     obtain ⟨_, rfl⟩ := setBalance_ok set
@@ -1258,23 +1377,20 @@ theorem applyPendingDeposit_blsValidator {deposit : PendingDeposit} (heze : .heg
     {validator : Validator} (found : after.validators.data[i]? = some validator)
     (bls : validator.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0]) :
     state.validators.data[i]? = some validator := by
-  unfold applyPendingDeposit at computed
-  split at computed
-  · split at computed
-    · cases computed
-      exact found
-    rename_i notBls
-    simp only [bind, Except.bind] at computed
-    split at computed
-    · cases computed
-    split at computed
-    · refine (addValidatorToRegistry_validator computed found).resolve_right fun added => ?_
-      subst added
+  cases located : state.validators.data.findIdx? (·.pubkey == deposit.pubkey) with
+  | none =>
+    rcases applyPendingDeposit_new_arms located computed with ⟨rfl, -⟩ |
+      ⟨notBls, -, added, addedOk, same | ⟨_, _, -, same⟩⟩
+    · exact found
+    all_goals
+      -- A registration writes only the registrations, so it reads the validators added.
+      rw [same] at found
+      have inAdded : added.validators.data[i]? = some validator := found
+      refine (addValidatorToRegistry_validator addedOk inAdded).resolve_right fun eq => ?_
+      subst eq
       exact notBls ⟨heze, bls⟩
-    · cases computed
-      exact found
-  · simp only [liftAccessor_ok, bind_ok_iff] at computed
-    obtain ⟨_, _, computed⟩ := computed
+  | some _ =>
+    obtain ⟨_, -, computed⟩ := applyPendingDeposit_known_increase located computed
     obtain ⟨_, set⟩ := increaseBalance_ok computed
     obtain ⟨_, rfl⟩ := setBalance_ok set
     exact found
@@ -1283,12 +1399,15 @@ theorem applyPendingDeposit_blsValidator {deposit : PendingDeposit} (heze : .heg
 
 No validator has its key.
 
-Its signature is invalid or, from Heze, it has BLS withdrawal credentials. -/
+Its signature is invalid and, from PQ, it is no XMSS deposit.
+
+Or, from Heze, it has BLS withdrawal credentials. -/
 def DepositDroppable (config : Config) (checks : SignatureChecks) (state : BeaconState preset fork)
     (deposit : PendingDeposit) : Prop :=
   state.validators.data.findIdx? (·.pubkey == deposit.pubkey) = none ∧
-    (isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
-        deposit.amount deposit.signature = .ok false ∨
+    ((isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
+        deposit.amount deposit.signature = .ok false ∧
+      (.pq ≤ fork → PqDepositIdentity.isXmssDeposit deposit = false)) ∨
       .hegota ≤ fork ∧ deposit.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0])
 
 /-- A deposit droppable at a state is droppable at an earlier one whose validators all stay. -/
@@ -1305,8 +1424,20 @@ private theorem DepositDroppable.of_kept {earlier : BeaconState preset fork}
 theorem applyPendingDeposit_of_droppable {deposit : PendingDeposit}
     (droppable : DepositDroppable config checks state deposit) :
     applyPendingDeposit config checks state deposit = .ok state := by
-  obtain ⟨new, invalid | ⟨heze, bls⟩⟩ := droppable
-  · simp [applyPendingDeposit, new, invalid, bind, Except.bind, pure, Except.pure]
+  obtain ⟨new, ⟨invalid, notXmss⟩ | ⟨heze, bls⟩⟩ := droppable
+  · by_cases bls : .hegota ≤ fork ∧ deposit.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0]
+    · exact applyPendingDeposit_of_blsCredentials bls.1 new bls.2
+    by_cases pq : .pq ≤ fork
+    · -- From PQ the deposit is no XMSS deposit, so it needs its signature.
+      have notBlsBeq : (deposit.withdrawalCredentials[0] == BLS_WITHDRAWAL_PREFIX[0]) = false :=
+        beq_eq_false_iff_ne.mpr fun same => bls ⟨Nat.le_trans (by decide) pq, same⟩
+      have refused : PqDepositIdentity.createsValidator config checks deposit = .ok false := by
+        unfold PqDepositIdentity.createsValidator
+        simp only [notBlsBeq, notXmss pq, Bool.false_eq_true, ↓reduceIte]
+        exact invalid
+      simp only [applyPendingDeposit, new, bls, pq, ↓reduceIte, ↓reduceDIte, refused, bind,
+        Except.bind, Bool.false_eq_true, pure, Except.pure]
+    · simp [applyPendingDeposit, new, bls, pq, invalid, bind, Except.bind, pure, Except.pure]
   · exact applyPendingDeposit_of_blsCredentials heze new bls
 
 /-- A deposit adds its amount to the sum of the balances, or it is droppable and changes nothing.
@@ -1317,45 +1448,36 @@ theorem balanceSum_applyPendingDeposit {deposit : PendingDeposit}
     (holds : BalancesMatch state) :
     balanceSum after = balanceSum state + deposit.amount.toNat ∨
       after = state ∧ DepositDroppable config checks state deposit := by
-  unfold applyPendingDeposit at computed
-  split at computed
-  · rename_i unknown
-    split at computed
-    · rename_i bls
-      cases computed
-      exact .inr ⟨rfl, unknown, .inr bls⟩
-    simp only [bind_ok_iff] at computed
-    obtain ⟨valid, checked, computed⟩ := computed
-    split at computed
-    · have pushed := (addValidatorToRegistry_push computed holds).2
-      exact .inl (by simp [balanceSum, pushed])
-    · rename_i invalid
-      simp only [pure, Except.pure, Except.ok.injEq] at computed
-      simp only [Bool.not_eq_true] at invalid
-      subst invalid
-      exact .inr ⟨computed.symm, unknown, .inl checked⟩
-  · simp only [liftAccessor_ok, bind_ok_iff] at computed
-    obtain ⟨_, _, computed⟩ := computed
+  cases located : state.validators.data.findIdx? (·.pubkey == deposit.pubkey) with
+  | none =>
+    rcases applyPendingDeposit_new_arms located computed with ⟨rfl, dropped⟩ |
+      ⟨-, -, added, addedOk, same | ⟨_, _, -, same⟩⟩
+    · exact .inr ⟨rfl, located, dropped⟩
+    all_goals
+      rw [same]
+      have pushed := (addValidatorToRegistry_push addedOk holds).2
+      have sum : balanceSum added = balanceSum state + deposit.amount.toNat := by
+        simp [balanceSum, pushed]
+      exact .inl sum
+  | some _ =>
+    obtain ⟨_, -, computed⟩ := applyPendingDeposit_known_increase located computed
     exact .inl (balanceSum_increaseBalance computed)
 
 /-- A deposit raises the sum of the balances by at most its amount. -/
 theorem balanceSum_applyPendingDeposit_le {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     balanceSum after ≤ balanceSum state + deposit.amount.toNat := by
-  unfold applyPendingDeposit at computed
-  split at computed
-  · split at computed
-    · cases computed
-      exact Nat.le_add_right _ _
-    simp only [bind_ok_iff] at computed
-    obtain ⟨_, _, computed⟩ := computed
-    split at computed
-    · exact balanceSum_addValidatorToRegistry_le computed
-    · simp only [pure, Except.pure, Except.ok.injEq] at computed
-      subst computed
-      exact Nat.le_add_right _ _
-  · simp only [liftAccessor_ok, bind_ok_iff] at computed
-    obtain ⟨_, _, computed⟩ := computed
+  cases located : state.validators.data.findIdx? (·.pubkey == deposit.pubkey) with
+  | none =>
+    rcases applyPendingDeposit_new_arms located computed with ⟨rfl, -⟩ |
+      ⟨-, -, added, addedOk, same | ⟨_, _, -, same⟩⟩
+    · exact Nat.le_add_right _ _
+    all_goals
+      rw [same]
+      have le := balanceSum_addValidatorToRegistry_le addedOk
+      exact le
+  | some _ =>
+    obtain ⟨_, -, computed⟩ := applyPendingDeposit_known_increase located computed
     exact Nat.le_of_eq (balanceSum_increaseBalance computed)
 
 /-- A valid deposit to a new key adds its validator and its amount at the ends of their lists.
@@ -1373,13 +1495,44 @@ theorem applyPendingDeposit_new_valid {deposit : PendingDeposit}
     after.validators.data = state.validators.data.push (getValidatorFromDeposit preset fork
         deposit.pubkey deposit.withdrawalCredentials deposit.amount) ∧
       after.balances.data = state.balances.data.push deposit.amount := by
-  simp only [applyPendingDeposit, new, notBls, ↓reduceIte, bind, Except.bind, valid] at computed
-  exact addValidatorToRegistry_push computed holds
+  rcases applyPendingDeposit_new_arms new computed with ⟨rfl, ⟨invalid, -⟩ | bls⟩ |
+    ⟨-, -, added, addedOk, same | ⟨_, _, -, same⟩⟩
+  · rw [valid] at invalid
+    cases invalid
+  · exact absurd bls notBls
+  all_goals
+    rw [same]
+    have pushed := addValidatorToRegistry_push addedOk holds
+    exact pushed
 
 /-- A successful deposit to a key that no validator has changes nothing, or adds a validator.
 
-It adds one at the end of the registry only when the deposit check accepts the deposit. -/
+It adds one at the end of the registry only when the deposit has a valid signature.
+
+From PQ an XMSS deposit needs no signature.
+
+From PQ the validator may then register its PQ data. -/
 theorem applyPendingDeposit_new_cases {deposit : PendingDeposit}
+    (new : state.validators.data.findIdx? (·.pubkey == deposit.pubkey) = none)
+    (computed : applyPendingDeposit config checks state deposit = .ok after) :
+    after = state ∨
+      (isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
+          deposit.amount deposit.signature = .ok true ∨
+        .pq ≤ fork ∧ PqDepositIdentity.isXmssDeposit deposit = true) ∧
+        ∃ added, addValidatorToRegistry state deposit.pubkey deposit.withdrawalCredentials
+            deposit.amount = .ok added ∧
+          (after = added ∨ ∃ (heze : .hegota ≤ fork) (index : ValidatorIndex), .pq ≤ fork ∧
+            after = PqDepositIdentity.registerDepositIdentity added heze index deposit) := by
+  rcases applyPendingDeposit_new_arms new computed with ⟨rfl, -⟩ |
+    ⟨-, accepted, added, addedOk, rfl | ⟨heze, index, pq, rfl⟩⟩
+  · exact .inl rfl
+  · exact .inr ⟨accepted, _, addedOk, .inl rfl⟩
+  · exact .inr ⟨accepted, _, addedOk, .inr ⟨heze, index, pq, rfl⟩⟩
+
+/-- Before PQ, a successful deposit to a new key changes nothing, or adds a validator.
+
+It adds one at the end of the registry only when the deposit check accepts the deposit. -/
+theorem applyPendingDeposit_new_cases_of_lt_pq {deposit : PendingDeposit} (before : fork < .pq)
     (new : state.validators.data.findIdx? (·.pubkey == deposit.pubkey) = none)
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     after = state ∨
@@ -1387,17 +1540,14 @@ theorem applyPendingDeposit_new_cases {deposit : PendingDeposit}
           deposit.amount deposit.signature = .ok true ∧
         addValidatorToRegistry state deposit.pubkey deposit.withdrawalCredentials
           deposit.amount = .ok after := by
-  simp only [applyPendingDeposit, new] at computed
-  split at computed
-  · cases computed
-    exact .inl rfl
-  simp only [bind_ok_iff] at computed
-  obtain ⟨verdict, accepted, computed⟩ := computed
-  split at computed
-  · rename_i valid
-    exact .inr ⟨by rw [accepted, valid], computed⟩
-  · cases computed
-    exact .inl rfl
+  have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
+  rcases applyPendingDeposit_new_cases new computed with rfl |
+    ⟨valid | ⟨pq, -⟩, added, addedOk, rfl | ⟨-, -, pq, -⟩⟩
+  · exact .inl rfl
+  · exact .inr ⟨valid, addedOk⟩
+  · exact absurd pq notPq
+  · exact absurd pq notPq
+  · exact absurd pq notPq
 
 /-- A pending deposit changes nothing, raises a balance, or adds a fresh key. -/
 theorem applyPendingDeposit_cases {deposit : PendingDeposit}
@@ -1411,22 +1561,74 @@ theorem applyPendingDeposit_cases {deposit : PendingDeposit}
     -- The third case adds a validator at the end of the registry.
     --
     -- No other validator has its key, and the deposit check accepts the deposit.
+    --
+    -- From PQ an XMSS deposit needs no signature.
+    --
+    -- From PQ the validator may then register its PQ data.
     ((deposit.pubkey ∉ validatorKeys state ∧
-        isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
-          deposit.amount deposit.signature = .ok true) ∧
-      addValidatorToRegistry state deposit.pubkey deposit.withdrawalCredentials deposit.amount =
-        .ok after) := by
+        (isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
+            deposit.amount deposit.signature = .ok true ∨
+          .pq ≤ fork ∧ PqDepositIdentity.isXmssDeposit deposit = true)) ∧
+      ∃ added, addValidatorToRegistry state deposit.pubkey deposit.withdrawalCredentials
+          deposit.amount = .ok added ∧
+        (after = added ∨ ∃ (heze : .hegota ≤ fork) (index : ValidatorIndex), .pq ≤ fork ∧
+          after = PqDepositIdentity.registerDepositIdentity added heze index deposit)) := by
   cases found : state.validators.data.findIdx? (·.pubkey == deposit.pubkey) with
   | none =>
-    rcases applyPendingDeposit_new_cases found computed with rfl | ⟨valid, added⟩
+    rcases applyPendingDeposit_new_cases found computed with rfl | ⟨accepted, added⟩
     · exact .inl rfl
     -- No validator has the key, since the search for it finds none.
-    refine .inr (.inr ⟨⟨?_, valid⟩, added⟩)
+    refine .inr (.inr ⟨⟨?_, accepted⟩, added⟩)
     simp only [Array.findIdx?_eq_none_iff, beq_eq_false_iff_ne] at found
     simpa [validatorKeys, List.mem_map] using found
   | some _ =>
     obtain ⟨index, -, raised⟩ := applyPendingDeposit_known_increase found computed
     exact .inr (.inl ⟨index, raised⟩)
+
+/-- Before PQ, a pending deposit changes nothing, raises a balance, or adds a fresh key.
+
+This is the form of `applyPendingDeposit_cases` before PQ, where no deposit registers. -/
+theorem applyPendingDeposit_cases_of_lt_pq {deposit : PendingDeposit} (before : fork < .pq)
+    (computed : applyPendingDeposit config checks state deposit = .ok after) :
+    after = state ∨
+    (∃ index : ValidatorIndex, increaseBalance state index deposit.amount = .ok after) ∨
+    ((deposit.pubkey ∉ validatorKeys state ∧
+        isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
+          deposit.amount deposit.signature = .ok true) ∧
+      addValidatorToRegistry state deposit.pubkey deposit.withdrawalCredentials deposit.amount =
+        .ok after) := by
+  have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
+  rcases applyPendingDeposit_cases computed with same | raised |
+    ⟨⟨unknown, valid | ⟨pq, -⟩⟩, added, addedOk, rfl | ⟨-, -, pq, -⟩⟩
+  · exact .inl same
+  · exact .inr (.inl raised)
+  · exact .inr (.inr ⟨⟨unknown, valid⟩, addedOk⟩)
+  · exact absurd pq notPq
+  · exact absurd pq notPq
+  · exact absurd pq notPq
+
+/-- A pending deposit keeps the state, raises a balance, or adds a validator.
+
+From PQ the validator added may then register.
+
+A relation that holds across each of these holds across the deposit. -/
+theorem applyPendingDeposit_of (R : BeaconState preset fork → BeaconState preset fork → Prop)
+    (refl : ∀ s, R s s) (trans : ∀ {s m t}, R s m → R m t → R s t)
+    (increase : ∀ {s t : BeaconState preset fork} {index : ValidatorIndex} {amount : Gwei},
+      increaseBalance s index amount = .ok t → R s t)
+    (add : ∀ {s t : BeaconState preset fork} {pubkey : BLSPubkey} {credentials : Bytes32}
+      {amount : Gwei}, addValidatorToRegistry s pubkey credentials amount = .ok t → R s t)
+    (register : ∀ (s : BeaconState preset fork) (heze : .hegota ≤ fork) (index : ValidatorIndex)
+      (deposit : PendingDeposit),
+      R s (PqDepositIdentity.registerDepositIdentity s heze index deposit))
+    {deposit : PendingDeposit}
+    (computed : applyPendingDeposit config checks state deposit = .ok after) : R state after := by
+  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
+    ⟨-, added, addedOk, rfl | ⟨heze, index, -, rfl⟩⟩
+  · exact refl _
+  · exact increase raised
+  · exact add addedOk
+  · exact trans (add addedOk) (register _ heze index deposit)
 
 /-- A block deposit changes nothing, queues a pending deposit, or applies at once.
 
@@ -1478,12 +1680,22 @@ theorem applyPendingDeposit_validators_size_le_and_mem {deposit : PendingDeposit
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     after.validators.data.size ≤ state.validators.data.size + 1 ∧
       ∀ validator ∈ state.validators.data, validator ∈ after.validators.data := by
-  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
+    ⟨_, added, addedOk, same | ⟨_, _, -, same⟩⟩
   · exact ⟨Nat.le_succ _, fun _ member => member⟩
   · rw [increaseBalance_validators raised]
     exact ⟨Nat.le_succ _, fun _ member => member⟩
-  · rw [addValidatorToRegistry_validators_eq_push added]
-    exact ⟨by simp, fun _ member => Array.mem_push.mpr (.inl member)⟩
+  all_goals
+    -- A registration writes only the registrations, so it keeps the validators added.
+    rw [same]
+    have pushed := addValidatorToRegistry_validators_eq_push addedOk
+    have kept : ∀ v ∈ state.validators.data, v ∈ added.validators.data := fun _ member => by
+      rw [pushed]
+      exact Array.mem_push.mpr (.inl member)
+    have size : added.validators.data.size ≤ state.validators.data.size + 1 := by
+      rw [pushed]
+      simp
+    exact ⟨size, kept⟩
 
 /-- A deposit to a known key raises the balance at the index of that key by its amount.
 

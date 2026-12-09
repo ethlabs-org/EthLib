@@ -37,11 +37,11 @@ This summary repeats, in short, what the entries below record; each item links t
 
 ### Properties that break at PQ
 
-The [forced rows](#forced-rows-the-evidence-for-each-r394-audit) list 77 public theorems that take `fork < .pq`, each with its evidence and verdict.
+The [forced rows](#forced-rows-the-evidence-for-each-r394-audit) list 78 public theorems that take `fork < .pq`, each with its evidence and verdict.
 - Removed by the spec, BLS signatures and aggregates: 16 rows.
 - Removed by the spec, other objects (sync committee, light client, payload attestations in blocks, the BLS RANDAO reveal): 13 rows.
 - Broken, with a control or a checked witness: 15 rows.
-- Broken, with a cited reason and no kernel control yet: 16 rows, `isValidIndexedAttestation_lt_size` included.
+- Broken, with a cited reason and no kernel control yet: 17 rows, `isValidIndexedAttestation_lt_size` and `topicBound_eq_pectra` included.
 - Pre-PQ facts by design: 15 rows.
 - Not forced: `reservedReplay_upgrades`, being widened (r410), and `getSignedProposerPreferences_ok`, not translated at PQ.
 - `exists_honestBlock_gathersVotes` keeps `beforePq`: a PQ block cannot gather every vote of a long gap ([entry](#an-honest-pq-block-cannot-gather-every-vote-of-a-long-gap)); the BLS signer cut is [here](#the-signed-honest-block-holds-before-pq-a-temporary-cut).
@@ -160,7 +160,7 @@ These revisions are not a single passing build.
   For an unregistered, unslashed key with an assigned exit, the upgrade also sets the withdrawable epoch to the minimum of the old one and the fork epoch plus the delay, which breaks `withdrawable` (`upgradePqValidator_eq`).
   For example, with the fork at epoch 10 and a delay of 4, exit 20 and withdrawable 24 become exit 10 and withdrawable 14.
   This example is about one validator; it is not a run witness.
-  From PQ the stage form reads the at-fork stage lifecycle and the fact that `applyPendingDepositPq` keeps the withdrawable epoch at each existing position.
+  From PQ the stage form reads the at-fork stage lifecycle and the fact that `applyPendingDeposit` keeps the withdrawable epoch at each existing position.
 - `Run.lookaheadActive`: retain `LookaheadActive x.state` for every fork; do not introduce a PQ exception for the upgrade.
   At `01c5c8943` the specification draws the upgrade lookahead from the post-upgrade signers with the same seeds instead of copying the Heze lookahead.
   This requires a nonempty signer draw and does not change the PTC window rule.
@@ -918,7 +918,29 @@ This is an assumption, not a proof, like the honest XMSS votes above.
 - **No state-level control:** a counterexample on a concrete `BeaconState` would need committees from `get_beacon_committee`, whose shuffle does not reduce in the kernel.
   So the evidence is the cap lemma and the arithmetic, not a state.
 - **Scope:** `exists_honestBlock_gathersVotes` keeps `beforePq` and its statement.
-  The PQ form, which gathers only what the caps allow, is the row of [#13 r404](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544255577), with its form in [7544482616](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544482616).
+- **PQ arm:** `exists_honestBlock_gathersVotesPq` in `Proofs/LivenessBlock`.
+  It concludes the honest step with `GathersVotesPq`: after the block at least `min(MAX_ATTESTATION_SIGNATURES_PER_BLOCK, |gapVoters|)` honest voters of the gap hold the timely target flag.
+  The row is [#13 r404](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544255577), with its form in [7544482616](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544482616) and the rulings in r407, r413 and r415.
+- **Or a hash collision, as a disjunct of the conclusion, not a premise.**
+  The other disjunct gives two slots of the current epoch before the state, with honest vote data (`IsVoteData`) that differ but have one `hash_tree_root`.
+  The collector groups singles by data root (validator.md:281–347), so such a collision would merge two slots under one data.
+  The library assumes no injectivity of `hash_tree_root`, so the theorem returns the collision instead of excluding it.
+- **Not covered: a gap of more than `MAX_ATTESTATIONS_ELECTRA` slots.**
+  The arm holds only when the gap is at most `MAX_ATTESTATIONS_ELECTRA` (8) slots, which `ProposalConditions.capacity` states at PQ.
+  Then every data group fits, and any order of the singles admits them up to the signature cap.
+  Over a longer gap the guide's own sentence applies, "the single attestations of several slots wait for one block and can exceed these limits" (validator.md:345–347).
+  Which votes a block keeps then depends on its priority order (validator.md:348–361), which lane E's arm encodes.
+- **Premises discharged by a named law:**
+  - `committeeRoom`: `committeeRoom_of_within`, from `RegistryWithinLimit` and `mainnet_limitRoom` or `minimal_limitRoom`.
+  - `signatureBudget`: `mainnet_signatureBudget` or `minimal_signatureBudget`.
+  - `unique`: `Run.attesterRecordsUnique`, on every state of a run from a state that meets `Invariant`.
+  - `pqRoom`: `BaseRewardRoom.of_deficit`, from a bound on the sum of the effective balances.
+- **Premises assumed:**
+  - `inTree`: the slot is below `2^VRF_TREE_DEPTH`, the bound that `processBlock_honestBlock` also takes, since the honest reveal of a later slot opens no leaf.
+  - `xmssSigns` (Model A): the proposer holds the key that the state registers for it, at an unreserved leaf.
+    The honest-signer model finds its signature of each honest block.
+    `honestXmssBlockSignature_of_honestSigner` proves that the found signature verifies.
+  - `xmssVotes`: the leanXMSS signature of each honest voter of the gap on its vote root verifies under its registered key, the attester analogue of Model B.
 
 ### Spec functions not yet translated at PQ
 
@@ -960,6 +982,45 @@ The list, from the pinned specs:
 The export `getValidatorSignatureOf` does not reach PQ: `forkOf` accepts forks only up to Heze (`forkUpTo .hegota`), so it rejects `pq` as not yet specified.
 Once the export accepts `pq`, these duties return the library's `.noXmssSigner` error there.
 The three generic request-root equalities and the private attestation signing equality require `fork < .pq`.
+
+#### Fork-choice rules across the upgrade
+
+The specification pinned at `b002504af` adds two fork-choice rules at the upgrade ([fork-choice.md:34–45](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/fork-choice.md#L34-L45), workbench#13 r433).
+They are not translated, because the store is single-fork.
+
+- **Owner:** lane D (T-01a253c0-14af, Caspar side).
+- **End state:** a store over either fork, translated with the port of that specification.
+- **Upgrade on read.** Every state from before the upgrade that fork choice or fast confirmation reads is replaced by `upgrade_to_pq` of a copy of it.
+  A checkpoint state of an epoch before the upgrade is upgraded in its own epoch.
+  Any other state is first processed by Heze up to the upgrade epoch.
+  Today: `Store preset fork` holds its blocks, block states and checkpoint states at one fork, and `computeCheckpointState` advances a block state with no upgrade.
+- **Pre-PQ attestations ignored.** An attestation whose target epoch is before `PQ_FORK_EPOCH` is ignored.
+  Today: `validateOnAttestation` has no such check, and a single-fork PQ store holds no Heze state.
+- **Scope of the store theorems.** They hold for a single-fork store: its anchor and every block are of one fork, so none of them crosses the upgrade.
+- **Fast confirmation across the upgrade.** The specification itself says fast confirmation should not confirm a block across the upgrade until the justified checkpoint is at or after the upgrade epoch ([fork.md:71–77](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/fork.md#L71-L77)).
+  The fast-confirmation theorems state nothing across the upgrade either, so this cut matches the specification.
+
+### A long gap is covered only in its source-timely slots
+
+- **Scope of the liveness headline:** `exists_honestBlock_gathersVotesPq` covers gaps of at most `MAX_ATTESTATIONS_ELECTRA` (8) slots, the bound that `ProposalConditions.capacity` states at PQ.
+  A longer gap is covered only at block level, by `processBlock_honestBlock_gathersTimely` in `Proofs/HonestBlockAttestationOrder`, and only in its source-timely slots ([#13 r428](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7548493335)).
+- **The block-level theorem:** `processBlock_honestBlock_gathersTimely` holds for a gap of any length, and concerns `processBlock` only, not a signed liveness step.
+  Under the block-processing premises, for collector output on class-ordered singles with one data per slot and the stated epoch, delay, source and index conditions, the covered timely prefix contains at least min(signature cap, distinct collector-eligible timely (data root, attester) pairs).
+  Each eligible prefix single with a matching target root has its target flag after processing, or two input data collide.
+  The collision is an alternative to the whole success arm, and its two data need not be current-epoch votes.
+  The count is of pairs, not of distinct newly flagged validators: the collector checks membership and signature and deduplicates pairs, but checks neither prior credit nor a matching target.
+- **The guide's order** ([validator.md:348–361](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#attestations)) ranks singles by class: the previous slot, then those still timely for the source flag (inclusion delay at most `integer_squareroot(SLOTS_PER_EPOCH)`), then the rest, with a previous-epoch target first.
+  It orders no slots within one class, so an honest proposer may break those ties any way.
+  `GuideOrdered` is the guide's across-slot class order, including that previous-epoch priority among the remaining singles.
+  The guide also omits singles that earn no new flag and puts denser data first within a slot (validator.md:350–358).
+  The theorem does not check the former; the latter is vacuous under one data per slot.
+- **Timely segment and covered prefix:** under `GuideOrdered`, `mem_timelySingles_of_guideOrdered` puts every timely single in the initial timely segment, and `timelySingles_eq_filter_of_guideOrdered` makes that segment the full timely filter.
+  `computeBlockAttestations_covers_timely` covers a prefix of that segment, which may be shorter: ordering does not put every timely single in the covered prefix.
+  The timely slots are at most `integer_squareroot(SLOTS_PER_EPOCH)`, 5 on mainnet and 2 on minimal, so with one data per slot their roots fit `MAX_ATTESTATIONS_ELECTRA`.
+- **The unordered remainder:** the other `MAX_ATTESTATIONS_ELECTRA − integer_squareroot(SLOTS_PER_EPOCH)` groups go to slots of the later classes in an order the guide leaves open.
+  So no bound that holds for every guide-respecting input covers them, and a gap longer than the timely window is only partly covered ([#13 r409](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7545550127)).
+- **No hash injectivity:** the collector groups singles by data root, so `computeBlockAttestations_covers_timely_or_collision` concludes the cover or two singles of the input with different data and the same `hash_tree_root`.
+  The collision is a disjunct of the conclusion, not an assumption ([#13 r415](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7546013105)).
 
 ### Canonical PQ body wire and signature coverage
 
@@ -1152,11 +1213,11 @@ Neither a whole successful epoch nor a reached-run counterexample was checked.
 The legacy applicator preserves `ExitFarFrom`; the PQ dispatcher need not.
 A fresh losing applicant exits at the current epoch.
 `Run.charge_of_exit` takes `y.fork < .pq`, for two writes from PQ.
-The losing admission (`EpochPending.lean:63–69`) creates a validator already exited, which no departure charge records.
+Before b002504af the losing admission created a validator already exited, which no departure charge records; from b002504af the upgrade lowering alone breaks it.
 The upgrade lowering rewrites an existing finite exit to a different finite epoch, and records no new charge at the new epoch (`upgrade_lowers_assigned_exit`, `review/pq-departure-queue/Controls.lean:35`); this needs a run that begins before the first assignment, as `unset` asks.
 The unseated entrants do not break it: their move from `FAR` to a finite exit on an existing validator is a departure charge, even without queue churn; its readers end before Gloas.
 For generic invariant transport, prove preservation for the selected applicator on successful calls.
-The PQ case must cover booking, insertion, refund and identity registration; it cannot assume arbitrary writes preserve the relation.
+The PQ case must cover insertion and identity registration; it cannot assume arbitrary writes preserve the relation.
 
 In `PendingTail`, `epochPrefix_kept` covers justification, inactivity, ordinary rewards and reserve rewards.
 Reserve credits change balances only, so the prefix still preserves validators and the slot.
@@ -1165,13 +1226,37 @@ The private epoch stage and trace proofs carry `finalized ≤ epoch`; they have 
 A winning fresh PQ admission can schedule a newly appended validator.
 The replacement for the FAR-activation suffix is recorded under "Fast confirmation registry transport is bounded at PQ".
 
+### The epoch schedule gains the seat pass as its own stage
+
+- From PQ the seat pass runs after the pending consolidations and before the builder payments ([b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#L1772-L1782), pq/beacon-chain.md:1772–1782), as `processEpochAltair` does since 83681aae8.
+- `EpochStage` (`Proofs/Transition/EpochDecomposition`) gains `.seats` between `.pendingConsolidations` and `.payments`, and `prefixStages` ends with it. Its action and `Edge` are the prune, `processSeatUpdates` and `exitUnseatedEntrants` from PQ, and the identity before PQ (`startsAt` is PQ).
+- `epochBeforePayments` runs the seat pass after `processPendingBalances`, so it is still the run of `prefixStages`, now ten stages.
+- Statement changes:
+  - `EpochPrefix.epochBeforePayments` takes `seatsOk : Edge … .seats consolidated seated` and ends at `seated`;
+  - `EpochTrace.through_effectiveBalances` names `seated` with `action … .seats consolidated = .ok seated`, and the payments read `seated`;
+  - `EpochPaymentsRun` gains the fields `seated` and `seatedOk`, and `paidOk` reads `seated`;
+  - `processEpoch_registryCut` lists `.seats` after `.pendingConsolidations`.
+- `processEpoch_trace`, `processEpoch_cut`, `processEpoch_eq_run` and `action_cases` keep their statements.
+- Ruled at r475 ([#13/7551487155](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7551487155)), in the form [#13/7551433038](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7551433038).
+
+## The PQ deposit port of b002504af
+
+- **Spec:** `apply_pending_deposit` (beacon-chain.md:2001–2039), `exit_unseated_entrants` (:1971–1984) and the order of `process_epoch` (:1766–1783), at ethlabs consensus-specs b002504af.
+- **Deposits:** one `applyPendingDeposit` serves every fork. From PQ a new key needs no signature when it is an XMSS deposit, and its validator registers when `mayEnter` holds. A known key is credited at every fork.
+  A new validator that does not register is no longer exited by the deposit.
+- **Removed, as the spec removes them:** `applyPendingDepositPq`, `applyTopUp`, `replaceSmallestAttestingValidator` and `getReplaceableValidatorIndices`. A top-up no longer books a refill.
+  `processPendingDepositsAtFork` is the pass over the queue at every fork, and `processPendingDepositsAtFork_of_before` holds by `rfl`.
+- **Changed exit helper:** `exitUnseatedEntrants` takes `pq`. It skips a validator already exiting first, then exits an entrant that never activated and holds no registration, or one eligible for activation; it reads the index through `ofNatChecked` only for the never-activated case.
+- **Order of the epoch:** from PQ `processRegistryUpdates` sets eligibility and ejects only. The seat pass (`pruneAttesterRecords`, `processSeatUpdates`, `exitUnseatedEntrants`) runs after the pending consolidations and before the builder payments and the effective-balance updates.
+- **Older entries:** where this file names the losing admission or a top-up booking, it describes the code before b002504af. The statements those entries cut keep their binders until their owners revisit them.
+
 ### Reserve and upgrade exits outside the queue
 
-Three PQ writes set an exit epoch without the exit queue.
-A new deposit that may not enter is exited at once: exit at the current epoch and withdrawable `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` later, with activation `FAR` (`applyPendingDepositPq`, `EpochPending.lean:63–69`).
-`exitUnseatedEntrants` exits each validator eligible for activation that won no seat in the same way, also with activation `FAR` (`EpochUpdates.lean:173–182`).
+Two PQ writes set an exit epoch without the exit queue.
+`exitUnseatedEntrants` exits each validator eligible for activation that won no seat: exit at the current epoch and withdrawable `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` later, with activation `FAR` (`EpochUpdates.lean`, spec b002504af :1971–1984).
+From b002504af it also exits a validator that entered by deposit and did not register, again with activation `FAR`; the deposit itself no longer exits it.
 `upgradePqValidator` lowers a non-signer's exit to the fork epoch `E`, also on validators not yet activated (`UpgradePq.lean:52–64`).
-Unit 3 removed the earlier reserve exit, `initiateReserveExit` (`86d9cd5fd`); the facts below fail through these three writes.
+Unit 3 removed the earlier reserve exit, `initiateReserveExit` (`86d9cd5fd`), and b002504af removed the exit of a new deposit; the facts below fail through these two writes.
 They break facts that every queued exit satisfies, so one exception covers them:
 
 ```text
@@ -1547,10 +1632,21 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 
 ## Honest aggregates fit the attestation bits at every fork
 
-- `exists_constructAggregateOfSingleAttestations_eq_error_iff` and `aggregateAttestation_internal_iff_faults_of_electra` name the fault `maxAttesters preset fork < committee.size` at every fork; before, only `fork < .glamsterdam`.
-- `honestAttestation_exists_ok` and `honestSlotAggregate_exists_ok` take `fits` at every fork, without the `fork < .glamsterdam →` guard.
-- Reason: [43baf66f3](https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/beacon-chain.md#attestation) (upstream #5642) gives `aggregation_bits` its limit at every fork, so the constructors check the fit from Gloas too; form [#13/7549768393](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7549768393), accepted at r442.
-- Readers: `LivenessBlock` passes the fit it already proves without the guard.
+- **Type limit, every fork:** [43baf66f3](https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/beacon-chain.md#attestation) (upstream #5642) gives `aggregation_bits` the limit `MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT` at every fork, so the constructors check the fit from Gloas too.
+- **Helper scope, before PQ:** the honest aggregation helpers build BLS aggregates, so they apply from Electra (or Phase 0) to Heze only; from PQ they take `beforePq`.
+- `exists_constructAggregateOfSingleAttestations_eq_error_iff` and `aggregateAttestation_internal_iff_faults_of_electra` name the fault `maxAttesters preset fork < committee.size` without the old `fork < .glamsterdam` guard.
+- `honestAttestation_exists_ok` takes `fits` without that guard.
+- `honestSlotAggregate_exists_ok` takes `fits` over the committees with an honest member only, since only they contribute bits ([gloas/beacon-chain.md:193–199](https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/beacon-chain.md#L193-L199)).
+  `honestSlotAggregate_exists_ok_of_slot_fits` keeps the all-slot sum as a sufficient premise.
+- Forms: [#13/7549768393](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7549768393) (r442); `honestSlotAggregate_exists_ok` reworked per 8a4e at r453.
+- Readers: `LivenessBlock` uses the all-slot corollary, which it already proves.
+
+## The column builder bounds its rows from Gloas
+
+- `getDataColumnSidecars_exists_ok` and `getDataColumnSidecars_exists_ok_of_computed` take `within`: from Gloas, at most `MAX_BLOB_COMMITMENTS_PER_BLOCK` rows (or blobs).
+- Reason: [43baf66f3](https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/beacon-chain.md) (upstream #5642) gives the cells and proofs of a column that limit at every fork, so `getDataColumnSidecars` throws past it from Gloas (`DataAvailability/Column.lean:361`); before Gloas the bound follows from the commitment count.
+- Control: `review/pq-unit3-column-limit/ColumnLimitControl.lean`, kernel-checked: at Gloas with a limit of one, two full rows fail and one row builds.
+- Form accepted by the integrator; no outside readers.
 
 ## The base reward of a block reads the curve
 
@@ -1762,7 +1858,7 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   Before PQ the cuts leave each statement as it was.
   `start` is a new premise at every fork: it holds on a run from genesis, by `Run.slashedActivated` and `Run.registeredEligible`, but not on an arbitrary state before PQ.
 - **Reason:** three PQ stages of the epoch are not ported to the reserved replay.
-  - The pending deposits run `applyPendingDepositPq`: a top-up may move a key to the attesting set, XMSS keys register, and other new keys are created exited. The deposit frame of `Reserved/Operations` reads the pre-PQ applicator only.
+  - The pending deposits run the PQ arm of `applyPendingDeposit`: XMSS keys register, and other new keys stay unregistered until the seat pass exits them. The deposit frame of `Reserved/Operations` reads the pre-PQ arm only.
   - The pending consolidations raise the frozen effective balance of a seatless reserve target (`Requests:218–223`, `PqDeposits:113–123`). A successful raise adds at most the moved amount, rounded down to whole increments and capped at the largest effective balance. The pass facts of `Reserved/Epoch` read an unchanged registry.
     The raise does not break the reserve cut or the covers: `review/pq-unit3-epoch/FrozenRaiseCoverControl.lean` shows that it adds at most the moved amount, and the payment gives the target that many tokens at the endpoint.
   - The effective-balance updates cap a seatless active key at its own effective balance.
@@ -1979,6 +2075,40 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   The upgrade's exits outside the queue cost 32,743 ETH once.
   Deposits made during a run add 1,713 ETH per 1M ETH, with the shares they bring when they land.
 - **Callers:** none yet; the run wiring of group 1 replaces `reserveFree` with the potential.
+
+## Gossip count checks and size caps removed (#5642)
+
+Spec [43baf66f3](https://github.com/ethlabs-org/consensus-specs/tree/43baf66f35721c603706efe226dca56092f65ce4) carries upstream #5642 (2465d6cdb).
+Each progressive list has a LIMIT, enforced when SSZ decodes it, and the model holds that limit in the type of the list (715f4e75d).
+So gossip drops `verify_block_body_operation_limits`, `verify_execution_requests_limits` and the type-specific size presets (990f1a0be); the rows below follow.
+
+What the validators accept now:
+- **Block gossip rejects a PQ block with more than `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` attestation signatures.**
+  This check is restored: the old PQ spec made it inside `verify_block_body_operation_limits`, which the model did not check at gossip.
+- **The attester slashing and bid topics decode up to their type bounds, within `MAX_PAYLOAD_SIZE`** (10 MiB on mainnet).
+  Before PQ their types have the sizes of the removed caps, so nothing changes: 2097616 and 196932 bytes on mainnet, and 16829 for the aggregate topic.
+  From PQ an attester slashing carries one XMSS signature for each index, so its type allows 632291608 bytes on mainnet, and the decoder accepts up to `MAX_PAYLOAD_SIZE`.
+  The attester slashing topic still rejects a slashing whose two index lists hold more than `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` in total (`Gossip/Operations.lean:100`).
+  A PQ bid decodes up to its type size, 199240 bytes, where the model kept the Gloas cap of 196932.
+- **The aggregate topic has no PQ form in the spec.** pq/p2p-interface.md removes `beacon_aggregate_and_proof` at PQ, but the model still lists it at every fork (`Config.gossipTopics`).
+  So its PQ bound, 315113825 bytes for the type on mainnet, is model-only and states nothing about the spec.
+- **From PQ an attestation subnet carries the XMSS `SingleAttestation`** (pq/beacon-chain.md, `SingleAttestation`): `GossipTopic.messageDesc` now reads `SingleAttestationPq` from PQ, where it read the BLS `SingleAttestation` of Electra.
+- **The removed count checks accepted every decoded message**, since no list of a decoded message exceeds its limit.
+  An over-limit list now fails at decoding instead of at a REJECT, so the envelope and block topics accept no message that they rejected before.
+
+| Theorem | Change | Reason |
+|---|---|---|
+| `checkExecutionRequestsLimits_eq_accept` | removed | the spec removes `verify_execution_requests_limits`; the type bounds each list of requests |
+| `checkExecutionRequestsLimits_ne_ignore` | removed | as the row above |
+| `checkExecutionRequestsLimits_of_onBlock` | removed | as the row above |
+| `checkBlockBodyLimits_of_onBlock` | removed; `attestationSignatureCount_le_of_onBlock` states the one count check that remains | the spec removes `verify_block_body_operation_limits` |
+| `validateExecutionPayloadEnvelope_eq`, `validateExecutionPayloadEnvelope_eq_accept` | the request-count and withdrawal-count links leave the chain and the conjunction | the envelope topic checks neither count |
+| `validateGloasBeaconBlock_eq`, `validateGloasBeaconBlock_eq_accept` | the two count links become one: from PQ, at most `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` attestation signatures | pq/p2p-interface.md, `validate_beacon_block_gossip` |
+| `sizeLimit_ne_none_iff` | only the data column sidecar topics have a size limit | the four size presets are removed |
+| `topicBound_eq_pectra` | takes `before : fork < .pq` | from PQ the attester slashing type is larger than at Electra, and an attestation subnet carries the XMSS single attestation (above) |
+
+`validateExecutionPayloadEnvelope_ignored`, `isPayloadVerified_of_validateGloasBeaconBlock` and `validateGloasBeaconBlock_reject_of_onBlock` keep their statements.
+The type sizes come from `Desc.maxSize` evaluated with `lake env lean` at b40235f83, for the mainnet and minimal presets ([#13/7549218708](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7549218708)).
 
 ## Pre-PQ statements with no other entry, by file
 
@@ -2252,4 +2382,5 @@ The review column links the verdict for each row.
 | `processEffectiveBalanceUpdates_effectiveBalance_eq` | broken: owner kernel check, 35 versus 32 ETH | `db6010b0e` | OpenAI ACCEPT |
 | `processEffectiveBalanceUpdates_effectiveBalance` | broken: the same kernel check | `db6010b0e` | OpenAI ACCEPT |
 | `processEpoch_earliestConsolidationEpoch` | broken: a newcomer taking a free seat books consolidation churn (`Transition/EpochUpdates.lean:144–169`, `Transition/PqDeposits.lean:40–51`), and the rest of the epoch cannot undo it; no kernel control yet | `9084ac0a5` | a5f9 ACCEPT-WITH-CHANGE, #13/7545641340 |
+| `topicBound_eq_pectra` | broken: without the removed size cap, a PQ attester slashing has a larger type, 632291608 bytes on mainnet against 2097616 at Electra, and a PQ subnet attestation is the XMSS `SingleAttestationPq` ([entry](#gossip-count-checks-and-size-caps-removed-5642)); evaluated, no kernel control yet | `work/caspar/pq-pin-gossip` | GPT pending |
 | `FlagsAttesting.of_lt_pq` | by design: vacuous before PQ | `2be4c338c` | aea8 ACCEPT (F), #13/7543806582 |

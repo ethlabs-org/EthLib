@@ -399,4 +399,16 @@ theorem progressiveList_size_eq_zero_iff {α : Type} [SszType α] [LawfulSszType
   cases list
   simp [Array.size_eq_zero_iff]
 
+/-- The empty limited progressive list has empty SSZ bytes, those of the list without a limit. -/
+theorem serialize_limitedProgressiveList_empty {α : Type} [SszType α] [LawfulSszType α]
+    {limit : Nat} :
+    SszType.serialize (⟨#[], Nat.zero_le _⟩ : LimitedProgressiveList α limit) = .ok .empty :=
+  serialize_progressiveList_empty (α := α)
+
+/-- A limited progressive list with SSZ bytes is empty exactly when its bytes are. -/
+theorem limitedProgressiveList_size_eq_zero_iff {α : Type} [SszType α] [LawfulSszType α]
+    {limit : Nat} {list : LimitedProgressiveList α limit} {data : ByteArray}
+    (wrote : SszType.serialize list = .ok data) : list.data.size = 0 ↔ data.size = 0 :=
+  progressiveList_size_eq_zero_iff (list := ⟨list.data⟩) wrote
+
 end EthLib.Serialization.Ssz

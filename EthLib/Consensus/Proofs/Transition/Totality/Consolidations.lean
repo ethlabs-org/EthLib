@@ -70,8 +70,8 @@ private theorem moveBalance_exists_ok (state : BeaconState preset fork)
 balance sum. The frozen raise of a target then has room. -/
 private def FrozenRoom (state : BeaconState preset fork) : Prop :=
   .pq ≤ fork → ∀ v ∈ state.validators.data,
-    v.effectiveBalance ≤ getMaxEffectiveBalance preset v ∧
-      (getMaxEffectiveBalance preset v).toNat + balanceSum state < 2 ^ 64
+    v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork v ∧
+      (withdrawalMaxEffectiveBalance preset fork v).toNat + balanceSum state < 2 ^ 64
 
 /-- From PQ the frozen raise succeeds with room, and keeps the balances, the size of the registry
 and the room. -/
@@ -102,8 +102,9 @@ private theorem increaseFrozen_exists_ok (pq : .pq ≤ fork) (state : BeaconStat
   refine ⟨_, rfl, rfl, by simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set], ?_⟩
   intro _ u member
   have sum : balanceSum (state.putValidator target.toNat inside
-      { v with effectiveBalance := min (v.effectiveBalance + amount -
-        amount % preset.EFFECTIVE_BALANCE_INCREMENT) (getMaxEffectiveBalance preset v) }) =
+      { v with effectiveBalance :=
+          (min (v.effectiveBalance + amount - amount % preset.EFFECTIVE_BALANCE_INCREMENT)
+            (withdrawalMaxEffectiveBalance preset fork v)) }) =
       balanceSum state := rfl
   rw [sum]
   simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set] at member
@@ -218,8 +219,8 @@ theorem processPendingConsolidations_total (state : BeaconState preset fork)
         consolidation.targetIndex.toNat < state.validators.data.size)
     (fits : (getCurrentEpoch state).toNat + 1 < 2 ^ 64)
     (room : .pq ≤ fork → ∀ v ∈ state.validators.data,
-      v.effectiveBalance ≤ getMaxEffectiveBalance preset v ∧
-        (getMaxEffectiveBalance preset v).toNat + balanceSum state < 2 ^ 64) :
+      v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork v ∧
+        (withdrawalMaxEffectiveBalance preset fork v).toNat + balanceSum state < 2 ^ 64) :
     ∃ after, processPendingConsolidations state electra = .ok after := by
   have next : addChecked (getCurrentEpoch state) 1 = .ok (getCurrentEpoch state + 1) :=
     addChecked_of_lt (by simpa using fits)
@@ -289,18 +290,20 @@ private theorem increaseFrozen_effectiveBalanceSum_le {pq : .pq ≤ fork} {index
     exact Option.some.inj read
   -- The new effective balance is at most the old one plus the amount.
   have raisedLe : (min (sum - amount % preset.EFFECTIVE_BALANCE_INCREMENT)
-      (getMaxEffectiveBalance preset v)).toNat ≤ v.effectiveBalance.toNat + amount.toNat := by
+      (withdrawalMaxEffectiveBalance preset fork v)).toNat ≤
+        v.effectiveBalance.toNat + amount.toNat := by
     have small : (amount % preset.EFFECTIVE_BALANCE_INCREMENT).toNat ≤ sum.toNat := by
       rw [UInt64.toNat_mod, summed.2]
       exact Nat.le_trans (Nat.mod_le _ _) (Nat.le_add_left _ _)
     have below := UInt64.le_iff_toNat_le.mp
       (Std.min_le_left (a := sum - amount % preset.EFFECTIVE_BALANCE_INCREMENT)
-        (b := getMaxEffectiveBalance preset v))
+        (b := withdrawalMaxEffectiveBalance preset fork v))
     rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr small), summed.2] at below
     omega
   have changed := sum_set_add' (l := state.validators.data.toList.map (·.effectiveBalance.toNat))
     (i := index.toNat) (by simpa using inside)
-    (min (sum - amount % preset.EFFECTIVE_BALANCE_INCREMENT) (getMaxEffectiveBalance preset v)).toNat
+    (min (sum - amount % preset.EFFECTIVE_BALANCE_INCREMENT)
+      (withdrawalMaxEffectiveBalance preset fork v)).toNat
   unfold effectiveBalanceSum BeaconState.putValidator
   simp only [Serialization.Ssz.RootedForkList.data_set, Array.toList_set, List.map_set]
   simp only [List.getElem!_eq_getElem?_getD, List.getElem?_map, Array.getElem?_toList,
