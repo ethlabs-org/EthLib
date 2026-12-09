@@ -2744,7 +2744,9 @@ theorem effectiveFall_le
     -- The hysteresis holds at `R`.
     --
     -- The registry at `y` is within its limit.
-    (hysteresis : Hysteresis R.state) (within : y.state.RegistryWithinLimit)
+    (hysteresis : ∀ i, (.pq ≤ R.fork → ∀ v, R.state.validators.data[i]? = some v →
+        v.exitEpoch ≠ getCurrentEpoch R.state) → UpdateHysteresisAt R.state i)
+    (within : y.state.RegistryWithinLimit)
     (boundaryEpoch : getCurrentEpoch T.state = getCurrentEpoch R.state)
     (callEpoch : getCurrentEpoch P.state = getCurrentEpoch R.state)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
@@ -2938,7 +2940,11 @@ theorem effectiveFall_le
     have invR := reach_invariant genesis history
     obtain ⟨balR, readR⟩ : ∃ b, R.state.balances.data[v.toNat]? = some b :=
       ⟨_, Array.getElem?_eq_getElem (by rw [invR.balancesMatch]; exact insideR)⟩
-    have hysR := hysteresis.down v.toNat valR balR foundR readR
+    -- The validator is active at the epoch, so its exit is later, and its band holds.
+    have hysR := (hysteresis v.toNat (fun _ w found => by
+      obtain rfl : w = valR := Option.some.inj (found.symm.trans foundR)
+      simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at isActiveR
+      exact fun same => UInt64.lt_irrefl _ (same ▸ isActiveR.2)) valR balR foundR readR).2
     have actualR : actualBalanceAt R v.toNat = balR.toNat := by
       simp [actualBalanceAt, readR]
     rw [hEB] at hysR
