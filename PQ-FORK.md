@@ -298,6 +298,28 @@ All four `EffectiveKept` callers quantify over arbitrary forks.
 For `balanceDrift_reference_update` and `balanceDrift_escape_update`, the reference bound against the withdrawal cap does not imply the same bound against the reserve cap.
 This is a proof gap, not a counterexample to either caller.
 
+### The cap law reads `capBoundAt` from PQ
+
+From PQ a compounding validator's cap is the maximum stored in its credentials ([b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#modified-get_max_effective_balance)).
+A stored cap can be below the 2048 ETH that the same validator had before PQ, so the upgrade can leave an effective balance above its cap.
+So the steps keep `capBoundAt` instead of the cap (r530, #13/7553842171).
+Before PQ, `capBoundAt` is the cap (`capBoundAt_of_lt_pq`).
+From PQ it is the larger of the cap and `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+`CapStep.capped`, `CapStep.monotone`, `CapStep.upgrade_capped` and `EffectiveBalancesCapped` read it.
+r446's form bounded the balance by the effective balance at the first PQ state, which no step relation can carry.
+
+The bound does not fall at any step, so `CapStep.monotone` holds across the upgrade with no exception (`capBoundAt_fork_mono`).
+`capBoundAt_le_capMaxAt` bounds it by the largest cap of the fork under `CapOrder`.
+
+**Coverage.** At PQ the per-validator law is `EB ≤ max(cap, 2048 ETH)`.
+It is weaker than `EB ≤ cap` for every validator whose PQ cap is below 2048 ETH:
+- a compounding validator whose stored cap fell below 2048 ETH, the case of controls (b) and (c);
+- a validator without compounding credentials, whose cap is `MIN_ACTIVATION_BALANCE`, 32 ETH at every fork from Electra.
+
+For the second case, r446's form also gave 32 ETH, so `capBoundAt` is weaker there too.
+With the cap floor (671d9d0e1) the first case goes away, but the second stays.
+`withdrawalMaxEffectiveBalance_le_capBoundAt` and `capBoundAt_of_lt_pq` relate the two bounds.
+
 ### Registry totality for generic configurations
 
 `processRegistryUpdates_total_of_electra` gains `fork < .pq` after its Electra lower bound; its success and post-state conclusions stay unchanged.
