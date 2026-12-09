@@ -1110,10 +1110,17 @@ It is an addition: `Run.departureCallTraces_ofStepRates` keeps `y.fork < .pq` an
 - **Unqueued exits:** A departure is matched to a call, or its exit is at most the current epoch at the end.
   The upgrade, the unseated entrants and the created-exited deposits write such exits.
 - **Records premise:** Each step from PQ takes `RecordsWellFormed` at its input.
-  `Run.recordsWellFormed` discharges it on runs from genesis.
-  Without unique records, the epoch prune could drop a validator's first record and expose a second one with a finite exit.
-  That would be a handover with no booking, and the active set would grow before the bookings read the churn.
-  This failure comes from reading the code of the prune and of `replaceAttestingValidator`, not from a built state.
+  The trace reads its `unique` and `activated` fields; `Run.handover_charge_of_finite` reads only `unique`.
+  The reasons below come from reading the code of the prune and of `replaceAttestingValidator`, not from a built state.
+  They motivate the record conditions; they do not show that each field of the bundle is needed.
+  - The prune alone cannot uncover a finite exit behind a first record with exit `FAR_FUTURE_EPOCH`.
+    It drops such a record only when the validator itself has exited, and then it drops every record of that validator.
+  - Without unique records, the prune can drop an expired finite first record and uncover a different finite exit.
+    It can also uncover an active record, which then counts toward the churn that the bookings read.
+  - A replacement reads the entrant's first record after the booking appends one.
+    Without `activated`, an entrant could already hold a record, and the replaced exit would not be the booked epoch.
+  - **Discharge:** On a run from genesis, `Run.recordsWellFormed` gives the premise at each PQ step input.
+    It also needs that input's `earliestConsolidationEpoch ≠ FAR_FUTURE_EPOCH`, a condition on the caller, not on the trace.
 - **Endpoint records:** `Run.handover_charge_of_finite` charges a handover for each finite first-record exit at a PQ endpoint of a run from before PQ.
 - **Callers:** none yet; F2's PQ receiver bound reads both.
 
