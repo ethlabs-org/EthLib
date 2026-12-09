@@ -6,9 +6,9 @@ import EthLib.Consensus.Transition.EpochUpdates
 
 Crossing control for the old floor of `Run.effectiveAt_ge_of_balanceFloor` (r604), for the
 b002504af pin. Spec 01c5c8943, an older ancestor of b002504af with the reserve-era cap rule,
-reads the cap differently. It is a constructed control, not a run counterexample. The states are constructed: a Heze state at slot 80, epoch 10, with epoch 10
-finalized, on the minimal preset, and the PQ state that the upgrade's validator and record
-computations give. They are not a run from
+reads the cap differently. It is a constructed control, not a run counterexample. The states are
+constructed: a Heze state at slot 80, epoch 10, with epoch 10 finalized, on the minimal preset, and
+the PQ state that the upgrade's validator and record computations give. They are not a run from
 genesis, and the upgrade is run through `computeValidators` and `computeAttesterRecords`, not
 through `processUpgrades`; the template is `CapAboveControl` (work/caspar/pq-d296-cap-controls).
 
