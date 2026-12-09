@@ -1239,6 +1239,14 @@ The replacement for the FAR-activation suffix is recorded under "Fast confirmati
 - `processEpoch_trace`, `processEpoch_cut`, `processEpoch_eq_run` and `action_cases` keep their statements.
 - Ruled at r475 ([#13/7551487155](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7551487155)), in the form [#13/7551433038](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7551433038).
 
+## The PQ registry totality splits at the seat stage
+
+- Since the seat pass is its own epoch stage (`.seats`, after the pending consolidations), the PQ registry updates are the Electra pass alone ([b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#L1772-L1782), pq/beacon-chain.md:1772–1782).
+- `processRegistryUpdates_total_of_pq` (`Totality/RegistryPq`) keeps the premises of that pass and drops the seat premises (`consolidation`, `held`, `matched`, `funded`, `start`, `headroom`).
+  It concludes the slot, the balances and the effective balances, the consolidation cursor unchanged, and `RecordsFollowActivation state pq → RecordsFollowActivation after pq`.
+- `seatPass_total_of_pq` is new: from the seat premises, with `delay` and `live` in place of the pass's `room`, the prune, `processSeatUpdates` and `exitUnseatedEntrants` succeed. It keeps the slot, the balances and the effective balances, and leaves the reserve on the cursor.
+- `exitUnseatedEntrants` reads a position through `ofNatChecked` (83681aae8), so the seat pass also takes `RegistryWithinLimit`.
+
 ## The PQ deposit port of b002504af
 
 - **Spec:** `apply_pending_deposit` (beacon-chain.md:2001–2039), `exit_unseated_entrants` (:1971–1984) and the order of `process_epoch` (:1766–1783), at ethlabs consensus-specs b002504af.
@@ -1321,6 +1329,23 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
 - `validatorStatus_unique_of_run` and `stateValidators_status_unique_of_run` (Beacon API) take `pqOrder : .pq ≤ fork ∧ PqUnqueuedExit config v → v.activationEpoch ≤ v.exitEpoch` for the queried validator.
   An exit outside the queue can come before the activation, and then two statuses hold; the exit to withdrawable order is the plain `Run.exitWithdrawableOrder`, so `fits` is not needed.
   Control: `validatorStatus_pqUnqueuedExit_overlap`: eligibility 9, activation `FAR`, exit 5 and withdrawable 300 are both pending queued and exited at epoch 7.
+- Master's `advanceSlotAcross_new_validators_unassigned`, `Step.new_validators_unassigned_any_fork` and `UnassignedKept.upgradeNext` ([#5780](https://github.com/ethereum/EthLib/pull/5780), after the fork's merge base) take a guard on the destination fork.
+  `advanceSlotAcross_new_validators_unassigned` takes `n.fork < .pq`, and `UnassignedKept.upgradeNext` takes `post.val.fork < .pq`.
+  `Step.new_validators_unassigned_any_fork` takes `n.fork < .pq` for a slot step only; a block step needs nothing, since from Gloas a block appends no validator.
+  The first two say that a step leaves every validator it appends with activation and exit `FAR`.
+  In the pending deposits of an epoch step, the losing admission exits a new validator that is not registered.
+  So a PQ slot can append a validator with an assigned exit.
+  At the upgrade, `upgradePqValidator` exits a validator that is neither registered nor active.
+  For the append-only theorems that matters only for a validator appended in the same slot, in the epoch step before the upgrade.
+  `UnassignedKept.upgradeNext` says more: every unassigned suffix stays unassigned, so a validator appended in an earlier step and still unassigned breaks it too.
+  Their content before PQ is master's.
+  Controls (`review/pq-unit3-new-unassigned/NewUnassignedControl.lean`) separate the local writes, not successful whole steps:
+  - `blsDeposit_exits` runs the PQ deposit applicator on a state with an empty registry and queue, and validator 0 gets exit 10;
+  - `upgrade_exits_fresh` runs the per-validator upgrade on one validator, which goes to exit 10.
+  No reachability claim follows from them.
+  The epoch-deposits pin removes the deposit break: a new unregistered validator stays unassigned until the next registry update, so `blsDeposit_exits` no longer applies there.
+  So the port tries the lift for slots that do not cross, to `n.fork < .pq ∨ .pq ≤ m.fork`.
+  The upgrade still exits such a validator and `upgrade_exits_fresh` is unaffected, so the upgrade break and the cut of the crossing slot stay.
 - All controls are constructed states.
   The reached path is the designed reserve exit of an unscheduled reserve validator.
 - [Ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507041001); independent GPT review pending.
@@ -1647,8 +1672,8 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 
 ## Honest aggregates fit the attestation bits at every fork
 
-- **Type limit, every fork:** [43baf66f3](https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/beacon-chain.md#attestation) (upstream #5642) gives `aggregation_bits` the limit `MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT` at every fork, so the constructors check the fit from Gloas too.
-- **Helper scope, before PQ:** the honest aggregation helpers build BLS aggregates, so they apply from Electra (or Phase 0) to Heze only; from PQ they take `beforePq`.
+- **Type limit, every fork:** `maxAttesters preset fork` (`Containers/Attestation.lean:41–44`) is `MAX_VALIDATORS_PER_COMMITTEE` before Electra ([phase0/beacon-chain.md:204–210](https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/phase0/beacon-chain.md#L204-L210)) and `MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT` from Electra ([electra/beacon-chain.md:147–153](https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/electra/beacon-chain.md#L147-L153)); [43baf66f3](https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/beacon-chain.md#attestation) (upstream #5642) keeps that limit from Gloas too, so the constructors check the fit at every fork.
+- **Helper scope:** the honest aggregation helpers build BLS aggregates and take `beforePq`, which excludes PQ.
 - `exists_constructAggregateOfSingleAttestations_eq_error_iff` and `aggregateAttestation_internal_iff_faults_of_electra` name the fault `maxAttesters preset fork < committee.size` without the old `fork < .glamsterdam` guard.
 - `honestAttestation_exists_ok` takes `fits` without that guard.
 - `honestSlotAggregate_exists_ok` takes `fits` over the committees with an honest member only, since only they contribute bits ([gloas/beacon-chain.md:193–199](https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/beacon-chain.md#L193-L199)).
@@ -1656,11 +1681,20 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 - Forms: [#13/7549768393](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7549768393) (r442); `honestSlotAggregate_exists_ok` reworked per 8a4e at r453.
 - Readers: `LivenessBlock` uses the all-slot corollary, which it already proves.
 
+## The honest block collector needs each group's committees to fit
+
+- `computeBlockAttestations_ok` takes `committeesFit`: for each group `(key, data, members)` of a successful collector loop, the sizes of the committees at `sortedSet (members.map (·.committeeIndex))` sum to at most `maxAttesters preset .pq`.
+- Reason: upstream #5642 gives `aggregation_bits` its limit at every fork, so the emission of a group fails when its committees exceed it (`HonestProposer.lean:353–368`); the premise is that check, on the groups the loop actually forms.
+- Form: 8a4e rejected an all-slot premise (r515) and a premise over any eligible same-data singles (r523), since the signature cap can stop the loop early.
+- `collected_group_members` gives the eligible same-data members of such a group, so a stronger bound over all such members implies the premise.
+- Readers: `LivenessBlock` proves the bound for any eligible same-data members, from the voters' seats (`seatOf`), `ProposalConditions.committeeSizes` and the count of committees, and applies it through `collected_group_members`; it has no new premise.
+
 ## The column builder bounds its rows from Gloas
 
-- `getDataColumnSidecars_exists_ok` and `getDataColumnSidecars_exists_ok_of_computed` take `within`: from Gloas, at most `MAX_BLOB_COMMITMENTS_PER_BLOCK` rows (or blobs).
+- `getDataColumnSidecars_exists_ok` and `getDataColumnSidecars_exists_ok_of_computed` take `within`: from Gloas and with `NUMBER_OF_COLUMNS ≠ 0`, at most `MAX_BLOB_COMMITMENTS_PER_BLOCK` rows (or blobs), the limit of a column ([gloas/p2p-interface.md:84–101](https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/p2p-interface.md#L84-L101)).
+- With no column the builder returns no sidecar (`Column.lean:332–352`), so the premise does not ask for the bound there (8a4e, r487).
 - Reason: [43baf66f3](https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/beacon-chain.md) (upstream #5642) gives the cells and proofs of a column that limit at every fork, so `getDataColumnSidecars` throws past it from Gloas (`DataAvailability/Column.lean:361`); before Gloas the bound follows from the commitment count.
-- Control: `review/pq-unit3-column-limit/ColumnLimitControl.lean`, kernel-checked: at Gloas with a limit of one, two full rows fail and one row builds.
+- Control: `review/pq-unit3-column-limit/ColumnLimitControl.lean`, kernel-checked: at Gloas with a limit of one, two full rows fail and one row builds; with no column two empty rows build.
 - Form accepted by the integrator; no outside readers.
 
 ## The base reward of a block reads the curve
@@ -2090,6 +2124,25 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   The upgrade's exits outside the queue cost 32,743 ETH once.
   Deposits made during a run add 1,713 ETH per 1M ETH, with the shares they bring when they land.
 - **Callers:** none yet; the run wiring of group 1 replaces `reserveFree` with the potential.
+
+## The upgrade-slot band skips a validator whose cap rises at PQ
+
+- **Declarations:** `Hysteresis.upgrade` (`Proofs/Transition/Upgrade`), `hysteresis_of_run_slot` and `updateHysteresisAt_of_run_slot` (`Proofs/Transition/EffectiveKept`).
+- **New:** `HysteresisUnraised` with `Hysteresis.unraised`, `HysteresisUnraised.hysteresis` and `HysteresisUnraised.updateHysteresisAt` (`Proofs/Transition/EpochUpdates`), and `hysteresisUnraised_of_run_slot`.
+  They read `capRaised` from `Proofs/Accessors` (efb91e612).
+- **Before:** `Hysteresis.upgrade` concluded `Hysteresis after.state`, and `hysteresis_of_run_slot` concluded `Hysteresis last.state` for every slot from before PQ.
+  `updateHysteresisAt_of_run_slot` concluded `UpdateHysteresisAt last.state i` at every position.
+- **After:** `Hysteresis.upgrade` concludes `HysteresisUnraised after.state`, whose upward band skips, from PQ, a validator with `capRaised`.
+  `hysteresis_of_run_slot` takes `unraised : .pq ≤ last.fork → ∀ v ∈ last.state.validators.data, ¬ capRaised preset v` and still concludes `Hysteresis last.state`.
+  `updateHysteresisAt_of_run_slot` gives the band at each position whose validator has not had its cap raised, and the downward band at every position.
+  Before PQ nothing changes, and the two readers (QuorumDrift, PreviousEpochRise) discharge `unraised` from their own `fork < .pq`.
+- **Reason:** spec [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#modified-get_max_effective_balance) reads the cap from bytes 1 and 2 of compounding credentials from PQ.
+  A stored cap above `MAX_EFFECTIVE_BALANCE_ELECTRA` rises at the upgrade, which keeps the effective balance and the balance, so the upward band can fail at once.
+  A cap that falls keeps the band, since the band is then read against a smaller cap (r450; the falling-cap step is L2's `banded_keep_fall`, r452).
+  The forms are on workbench#13 (7550157264).
+- **Evidence:** arbitrary-state control `review/pq-b002-upgrade-band/CapCrossingControl.lean`, kernel-checked on a constructed minimal Heze state at slot 80 that is not a run from genesis.
+  Validator 0 stores 8192 ETH, with effective balance 2048 ETH and balance 2100 ETH; the Heze bands hold (`pre_bands`).
+  After the upgrade its band fails (`raised_band_fails`, `raised_hysteresis_fails`); validator 1 stores 100 ETH, and its band holds (`fallen_band_holds`).
 
 ## Gossip count checks and size caps removed (#5642)
 

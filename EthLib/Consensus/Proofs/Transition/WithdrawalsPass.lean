@@ -964,15 +964,22 @@ private theorem applyExpectedWithdrawals_ok (fits : preset.WithdrawalsFit)
         obtain ⟨i, inside, rfl⟩ := Array.getElem_of_mem member
         have := getExpectedWithdrawals_index expectedOk i inside
         omega
+  -- The expected withdrawals fit the payload, so the state records them.
+  have recordFits : expected.withdrawals.size ≤ preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat := by
+    omega
+  let recorded : BeaconState preset fork := { indexed with
+    payloadExpectedWithdrawals := fun _ => ⟨expected.withdrawals, recordFits⟩ }
+  have recordedOk : updatePayloadExpectedWithdrawals indexed gloas expected.withdrawals =
+      .ok recorded := by
+    simp [updatePayloadExpectedWithdrawals, recordFits, recorded]
   unfold applyExpectedWithdrawals
   rw [appliedOk, ok_bind, indexedOk, ok_bind]
-  simp only [gloas, electra, ↓reduceDIte]
+  simp only [gloas, electra, ↓reduceDIte, recordedOk, ok_bind, pure, Except.pure]
   -- The sweep of builders moves on from a start inside their registry.
   obtain ⟨swept, sweptOk, sweptValidators, sweptStart⟩ :=
     updateNextWithdrawalBuilderIndex_exists (gloas := gloas)
       (state := updatePendingPartialWithdrawals (updateBuilderPendingWithdrawals
-        (updatePayloadExpectedWithdrawals indexed gloas expected.withdrawals) gloas
-        expected.processedBuilderWithdrawalsCount) electra
+        recorded gloas expected.processedBuilderWithdrawalsCount) electra
         expected.processedPartialWithdrawalsCount)
       (count := expected.processedBuildersSweepCount)
       (by
