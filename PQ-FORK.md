@@ -1460,14 +1460,12 @@ On mainnet that is 4,503,599 + 1,049,600 = 5,553,199 epochs of cursor per epoch,
 `of_advanceSlot`, `of_advanceSlotAcross` and `advanceSlotAcross_exists_ok` take `reserveFree`, which tests only a reached PQ epoch boundary and is proved before PQ, so pre-PQ runs carry no obligation.
 **Temporary cut, vacuous at PQ.** `reserveFree` is false whenever the reserve earns, so these theorems and their run readers say nothing about PQ runs that pay reserve rewards; L5's reserve charge removes it ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7529897782); GPT review a5f9).
 
-### Registry kept before PQ
+### Registry kept on runs on one side of PQ
 
-**Temporary cuts.** `Run.registryKept` takes `beforePq : y.fork < .pq`, and `EpochStage.Edge.registryKept` takes `beforePq : fork < .pq`.
-Across the upgrade the run form can fail in two fields: `upgradePqValidator_eq` lowers an unregistered, unslashed validator's assigned exit to the fork epoch and its withdrawable epoch to `min(old, fork epoch + delay)`.
-For example, at fork epoch 10 with delay 4, exit 20 and withdrawable 24 become exit 10 and withdrawable 14; this is a validator-level example, not a run witness.
-The end state is the no-crossing guard `y.fork < .pq ∨ .pq ≤ x.fork`, or both `life` and `withdrawable` adapted to the bound.
-The stage form is a proof gap, not a falsity: its PQ arm waits on a public `Edge.registryLifecycle_atFork` and a lemma that `applyPendingDepositPq` keeps withdrawable epochs.
-Eight PinDriftBound readers pass a pre-PQ bound already in scope ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7531992439); GPT review aea8).
+`EpochStage.Edge.registryKept` holds at every fork: from PQ the deposit stage keeps the withdrawable epoch of every existing position through top-ups and seat moves, and a key created already exited gets `current + MIN_VALIDATOR_WITHDRAWABILITY_DELAY` only at its new index.
+`Run.registryKept` takes `sides : y.fork < .pq ∨ .pq ≤ x.fork`, so runs entirely before PQ and runs entirely from PQ keep it.
+A run that crosses into PQ is excluded: `upgradePqValidator_eq` lowers an unregistered, unslashed validator's assigned exit to the fork epoch and its withdrawable epoch to `min(old, fork epoch + delay)`; for example, at fork epoch 10 with delay 4, exit 20 and withdrawable 24 become 10 and 14 (a validator-level example, not a run witness).
+Eight PinDriftBound readers pass `.inl` from a pre-PQ bound already in scope ([forms](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7540016770); GPT review 8a4e).
 
 ### Window assignments from a PQ start
 
@@ -1508,7 +1506,7 @@ Collection lemmas over arbitrary states (`groupSeats_nodup`, `computeBlockAttest
 
 ### Unit 3 integration head is green
 
-At `work/fradamt/pq-unit3-exec` 8a211f887 the full `lake build --wfail` passes from a fresh tree with no stubs (12297 jobs, 0 errors, 0 warnings), `lake exe check-decls` reports 150539 declarations with 0 findings, and `scripts/soundness_facts.py --check` passes ([gate](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7537750965)).
+At `work/fradamt/pq-unit3-exec` 6ccdbba5a the full `lake build --wfail` passes from a fresh tree with no stubs (12291 jobs, 0 errors, 0 warnings), `lake exe check-decls` reports 150724 declarations with 0 findings, and `scripts/soundness_facts.py --check` passes ([gate](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7540975473)).
 The attester-record structure `QuietStep` in `AttesterRecordsWellFormed` is renamed `RecordsQuietStep`, so it no longer clashes with the upstream inductive `QuietStep` in `InactivityLeakBetween`.
 The temporary cuts recorded above remain open; each names the row that removes it.
 
