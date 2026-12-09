@@ -170,14 +170,24 @@ theorem consolidationRequest_balance {fork : Fork}
         (actualBalanceAt ⟨fork, t⟩ i =
             min (actualBalanceAt ⟨fork, s⟩ i) preset.MIN_ACTIVATION_BALANCE.toNat ∧
           ∃ v, s.validators.data[i]? = some v ∧ hasEth1WithdrawalCredential v = true) := by
-    have eth1 : hasEth1WithdrawalCredential v = true := by
-      simp only [isValidSwitchToCompoundingRequest, Bool.and_eq_true] at valid
-      exact valid.1.1.2
-    rcases switchToCompoundingValidator_run_or_credentials switched with
-        ⟨run, after⟩ | ⟨rv, rc, rRead, rWrite⟩
-    case inr =>
-      obtain ⟨_, setOk⟩ := setValidator_ok rWrite
-      exact .inl (by rw [setOk]; rfl)
+    rcases switchToCompoundingValidator_cases switched with ⟨run, after, electraPath⟩ |
+      ⟨-, w, -, -, written⟩
+    swap
+    · -- From PQ a compounding validator changes only its credentials, so the balances stay.
+      obtain ⟨_, rfl⟩ := setValidator_ok written
+      exact .inl rfl
+    -- On the Electra path the validator is not compounding from PQ, so the check gives `0x01`.
+    have same : run.validator = v := by
+      have read := getValidator_eq_ok_iff.mp run.validatorOk
+      rw [found] at read
+      exact (Option.some.inj read).symm
+    subst same
+    have eth1 : hasEth1WithdrawalCredential run.validator = true := by
+      simp only [isValidSwitchToCompoundingRequest, Bool.and_eq_true, Bool.or_eq_true,
+        decide_eq_true_eq] at valid
+      rcases valid.1.1.2 with eth1 | ⟨⟨pq, compounding⟩, _⟩
+      · exact eth1
+      · exact absurd ⟨pq, compounding⟩ electraPath
     obtain ⟨queue, queued⟩ := queueExcessActiveBalance_steps run.queuedOk
     obtain ⟨_, setOk⟩ := setValidator_ok run.switchedOk
     -- The new credentials keep the balances.
@@ -192,7 +202,7 @@ theorem consolidationRequest_balance {fork : Fork}
     · subst same
       have read := getBalance_eq_ok_iff.mp queue.balanceOk
       rw [kept] at read
-      refine .inr ⟨?_, v, found, eth1⟩
+      refine .inr ⟨?_, run.validator, found, eth1⟩
       simp [actualBalanceAt, read, balances, UInt64.toNat_min]
     · left
       simp [actualBalanceAt, balances, Ne.symm same]
