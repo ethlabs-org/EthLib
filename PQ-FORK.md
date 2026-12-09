@@ -1585,6 +1585,7 @@ It is proved for the mutator and block frames, so callers prove it for their rel
 The module `Totality.PotentialPqDeposits` and its two public theorems, `applyPendingDepositPq_potential` and `supplyPotential_processPendingDepositsPq`, are retired with `applyPendingDepositPq` (r642, r652).
 From b002504af the deposit pass applies the one `applyPendingDeposit` at every fork.
 The replacement is the fork-generic `sharedPotential_processPendingDeposits` in `Totality.PotentialEpochSteps`, which its only reader, `sharedPotential_edge`, now reads at every fork.
+The old PQ theorem also kept the slashed balances; its reader used that equality only to cancel the slashed term against `supplyPotential_eq_shared`, and the reader's conclusion never asked for it, so no replacement is needed.
 The `.seats` arm of `sharedPotential_edge` is proof-only: bookings write records and activation epochs, and unseated entrants exit from no exit.
 
 ### Sync committee readers at PQ
