@@ -47,6 +47,14 @@ Six import a removed library module:
 - `Consensus.Proofs.Transition.PqSeatWrites` imports the removed `Consensus.Transition.PqDeposits`
 - `Consensus.Proofs.Transition.Totality.Reserve` imports the removed `Consensus.Reserve`
 
+Retired or changed by the port of the base reward total and the handover (r614, r615, forms [#13/7559891757](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7559891757)):
+
+- `Totality.Reserve` reads `getTotalActiveStake`, the base reward total of fa80959a1, in place of the reserve sum.
+  Retired with the reserve: `reserveEntry`, `getReserveValidatorIndices_exists_ok`, `getTotalReserveBalance_le`, `getTotalReserveBalance_eq`, `sum_getReserveValidatorIndices`, `reserveEffectiveSum`, `activeSum_add_reserveSum_le`, `reserveDepartingSum`, `reserveEffectiveSum_previous_le`, `getBaseRewardTotal_le_deficit` and the private `foldlM_reserveSum_ok`.
+  New: `stakeEffectiveSum`, `stakeEffectiveSum_le` and `getTotalActiveStake_exists_ok`. `getBaseRewardTotal_le_sum` and `_le` keep their statements.
+  `getBaseRewardTotal_congr` drops its `records` premise. `sumMarked_le_of_previous` bounds by `stakeEffectiveSum` at the current epoch plus `exitingStake`, in place of the active and reserve sums, whose sum on the pin it equals.
+- `FastConfirmation.HandoverBooking` keeps only `effectiveAtIndex`. Retired with the seat handover (no `moveToAttestingSet`, `replaceAttestingValidator` or `processSeatUpdates` at fa80959a1): `effectiveAtIndex_le_of_top`, `effectiveAtIndex_moveToAttestingSet`, `effectiveAtIndex_replaceAttestingValidator`, `processSeatUpdates_of_booked` and the private ranking lemmas.
+
 ## Summary for the gloas-min landing
 
 This summary repeats, in short, what the entries below record; each item links to its entry.
