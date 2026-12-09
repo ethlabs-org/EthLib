@@ -354,7 +354,8 @@ private theorem listed_executionRequests {body : BeaconBlockBody preset fork}
 
 Each step other than a consolidation request keeps the registry size and the lists.
 
-From PQ the preregistrations and the voluntary exit requests of the payload run last. -/
+From PQ the late registrations, the preregistrations and the voluntary exit requests of the
+payload run last. -/
 private theorem parentPayload_rel (R : BeaconState preset fork → BeaconState preset fork → Prop)
     (refl : ∀ a, R a a) (trans : ∀ {a b c}, R a b → R b c → R a c)
     (kept : ∀ {a b}, Kept a b → R a b)
@@ -402,13 +403,19 @@ private theorem parentPayload_rel (R : BeaconState preset fork → BeaconState p
   · exact refl _
   · exact trans (common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk)
       (kept ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
-  · obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, preregisteredOk, requestedOk, -, rfl⟩ :=
+  · obtain ⟨_, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, registeredOk, preregisteredOk, requestedOk, -, rfl⟩ :=
       applyParentExecutionPayload_ok_of_pq pq applied
     refine trans (common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk) <|
+      trans (fold (fun _ _ _ ok => kept ?_) registeredOk) <|
       trans (fold (fun _ _ _ ok => kept ?_) preregisteredOk) <|
       trans (fold (fun _ _ _ ok => kept ?_) requestedOk)
         (kept ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
+    · -- A late registration writes one eligibility epoch in place and appends a registration.
+      rcases processValidatorPqRegistrationRequestPq_eq ok with rfl | ⟨_, _, _, _, -, -, -, rfl⟩
+      · exact Kept.refl _
+      · exact ⟨by simp [writeLateRegistration, BeaconState.putValidator], rfl, rfl, rfl, rfl,
+          rfl, rfl, rfl⟩
     · -- A preregistration writes only the list of preregistrations.
       obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
       exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩

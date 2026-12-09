@@ -88,14 +88,29 @@ end UnactivatedKept
 
 /-! ## The steps of a block -/
 
-/-- A step inside a block: it keeps the slot, the marks and each never activated validator. -/
+/-- Each validator keeps its position and its activation epoch.
+
+From PQ a late registration writes an eligibility epoch, so the step does not read it. -/
+private def ActivationsKept (s t : BeaconState preset fork) : Prop :=
+  ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
+    ∃ w, t.validators.data[i]? = some w ∧ w.activationEpoch = v.activationEpoch
+
+private theorem ActivationsKept.trans {s m t : BeaconState preset fork}
+    (one : ActivationsKept s m) (two : ActivationsKept m t) : ActivationsKept s t := by
+  intro i v found
+  obtain ⟨u, mid, first⟩ := one i v found
+  obtain ⟨w, last, second⟩ := two i u mid
+  exact ⟨w, last, second.trans first⟩
+
+/-- A step inside a block: it keeps the slot, the activations and each never activated
+validator. -/
 private def Kept (s t : BeaconState preset fork) : Prop :=
-  UnactivatedKept (getCurrentEpoch s) s t ∧ t.slot = s.slot ∧ MarksKept s t
+  UnactivatedKept (getCurrentEpoch s) s t ∧ t.slot = s.slot ∧ ActivationsKept s t
 
 namespace Kept
 
 private theorem refl (s : BeaconState preset fork) : Kept s s :=
-  ⟨.refl _ s, rfl, .refl s⟩
+  ⟨.refl _ s, rfl, fun _ v found => ⟨v, found, rfl⟩⟩
 
 private theorem trans {s m t : BeaconState preset fork} (one : Kept s m) (two : Kept m t) :
     Kept s t := by
@@ -106,7 +121,7 @@ private theorem trans {s m t : BeaconState preset fork} (one : Kept s m) (two : 
 private theorem of_data {t : BeaconState preset fork}
     (same : t.validators.data = state.validators.data := by rfl)
     (slot : t.slot = state.slot := by rfl) : Kept state t :=
-  ⟨.of_data same, slot, fun _ v found => ⟨v, by rw [same]; exact found, rfl, rfl⟩⟩
+  ⟨.of_data same, slot, fun _ v found => ⟨v, by rw [same]; exact found, rfl⟩⟩
 
 private theorem foldlM {α ε : Type} {step : BeaconState preset fork → α → Except ε _}
     (keeps : ∀ s a t, step s a = .ok t → Kept s t) {xs : List α}
@@ -119,7 +134,6 @@ A never activated validator keeps its record, or from PQ a reserve exit writes i
 private theorem setValidatorAt {i : Nat} {old v : Validator}
     (found : getValidatorAt state i = .ok old) (set : state.setValidatorAt i v = .ok after)
     (activation : v.activationEpoch = old.activationEpoch)
-    (eligibility : v.activationEligibilityEpoch = old.activationEligibilityEpoch)
     (keeps : old.activationEpoch = FAR_FUTURE_EPOCH →
       RecordKept old v ∨ (.pq ≤ fork ∧ ReserveExitWrote (getCurrentEpoch state) old v)) :
     Kept state after := by
@@ -142,18 +156,17 @@ private theorem setValidatorAt {i : Nat} {old v : Validator}
     · exact ⟨v, written, keeps far⟩
     · exact ⟨u, same, .inl (.refl u)⟩
   · rcases read j u at_j with ⟨-, rfl, written⟩ | same
-    · exact ⟨v, written, activation, eligibility⟩
-    · exact ⟨u, same, rfl, rfl⟩
+    · exact ⟨v, written, activation⟩
+    · exact ⟨u, same, rfl⟩
 
 private theorem setValidator {i : ValidatorIndex} {old v : Validator}
     (found : getValidator state i = .ok old) (set : state.setValidator i v = .ok after)
     (activation : v.activationEpoch = old.activationEpoch)
-    (eligibility : v.activationEligibilityEpoch = old.activationEligibilityEpoch)
     (keeps : old.activationEpoch = FAR_FUTURE_EPOCH →
       RecordKept old v ∨ (.pq ≤ fork ∧ ReserveExitWrote (getCurrentEpoch state) old v)) :
     Kept state after :=
   setValidatorAt (by rwa [← getValidator_eq_getValidatorAt])
-    (by rwa [← setValidator_eq_setValidatorAt]) activation eligibility keeps
+    (by rwa [← setValidator_eq_setValidatorAt]) activation keeps
 
 /-- A step that appends one validator and keeps the others and the slot. -/
 private theorem push {t : BeaconState preset fork} {w : Validator}
@@ -166,7 +179,7 @@ private theorem push {t : BeaconState preset fork} {w : Validator}
     rwa [Array.getElem?_eq_getElem inside] at at_j
   exact ⟨⟨by rw [pushed, Array.size_push]; omega,
     fun j u at_j _ => ⟨u, read j u at_j, .inl (.refl u)⟩⟩, slot,
-    fun j u at_j => ⟨u, read j u at_j, rfl, rfl⟩⟩
+    fun j u at_j => ⟨u, read j u at_j, rfl⟩⟩
 
 end Kept
 
@@ -230,7 +243,7 @@ private theorem initiateValidatorExit {i : ValidatorIndex} {v : Validator}
   have same := (exitQueue_validators_removed queue).1
   have removed : Kept state (removeValidatorPqRegistration state i) := of_data
   exact removed.trans <| (of_data (congrArg (·.data) same) (frame_exitQueue queue).slot).trans <|
-    setValidator ((getValidator_of_validators_eq same i).trans read) set rfl rfl
+    setValidator ((getValidator_of_validators_eq same i).trans read) set rfl
       fun far => absurd far assigned
 
 private theorem increaseBalance {i : ValidatorIndex} {amount : Gwei}
@@ -250,11 +263,11 @@ private theorem slashValidator {i : ValidatorIndex} {v : Validator}
   obtain ⟨run, rfl⟩ := slashValidator_ok ok
   have exited := initiateValidatorExit found assigned run.exitedOk
   -- The exit keeps the activation epoch of the validator.
-  obtain ⟨w, read, activation, -⟩ := exited.2.2 i.toNat v (getValidator_eq_ok_iff.mp found)
+  obtain ⟨w, read, activation⟩ := exited.2.2 i.toNat v (getValidator_eq_ok_iff.mp found)
   have equal : w = run.validator :=
     Option.some.inj (read.symm.trans (getValidator_eq_ok_iff.mp run.validatorOk))
   subst equal
-  have first := exited.trans (setValidator run.validatorOk run.markedOk rfl rfl
+  have first := exited.trans (setValidator run.validatorOk run.markedOk rfl
     fun far => absurd (far ▸ activation.symm) (Ne.symm (Ne.symm assigned)))
   have second := (of_data (state := run.marked)
     (t := { run.marked with slashings := run.slashings })).trans
@@ -332,7 +345,7 @@ private theorem processBlsToExecutionChange {signed : SignedBLSToExecutionChange
     (ok : Consensus.processBlsToExecutionChange config checks state signed = .ok after) :
     Kept state after := by
   obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok ok
-  exact setValidator run.validatorOk run.nextOk rfl rfl fun _ => .inl ⟨rfl, rfl, rfl, rfl⟩
+  exact setValidator run.validatorOk run.nextOk rfl fun _ => .inl ⟨rfl, rfl, rfl, rfl⟩
 
 private theorem queueExcessActiveBalance {electra : .pectra ≤ fork} {index : ValidatorIndex}
     (ok : Consensus.queueExcessActiveBalance state electra index = .ok after) :
@@ -345,8 +358,8 @@ private theorem switchToCompoundingValidator {electra : .pectra ≤ fork} {index
     Kept state after := by
   rcases switchToCompoundingValidator_run_or_credentials ok with
       ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
-  case inr => exact setValidator rRead rWrite rfl rfl fun _ => .inl ⟨rfl, rfl, rfl, rfl⟩
-  exact (setValidator run.validatorOk run.switchedOk rfl rfl
+  case inr => exact setValidator rRead rWrite rfl fun _ => .inl ⟨rfl, rfl, rfl, rfl⟩
+  exact (setValidator run.validatorOk run.switchedOk rfl
     fun _ => .inl ⟨rfl, rfl, rfl, rfl⟩).trans (queueExcessActiveBalance run.queuedOk)
 
 private theorem processWithdrawalRequest {electra : .pectra ≤ fork} {request : WithdrawalRequest}
@@ -387,7 +400,7 @@ private theorem queueConsolidation {electra : .pectra ≤ fork}
   obtain ⟨run, rfl⟩ := queueConsolidation_steps ok
   exact (of_data (state := state) (t := run.churn.result.1) rfl).trans <|
     (setValidator (old := source) (getValidator_eq_ok_iff.mpr (by simpa using found))
-      run.writtenOk rfl rfl fun far => absurd far assigned).trans of_data
+      run.writtenOk rfl fun far => absurd far assigned).trans of_data
 
 private theorem processConsolidationRequest {electra : .pectra ≤ fork}
     {request : ConsolidationRequest}
@@ -415,6 +428,43 @@ private theorem processExecutionRequests {body : BeaconBlockBody preset fork}
   exact (foldlM (fun _ _ _ ok => processDepositRequest ok) deposits).trans <|
     (foldlM (fun _ _ _ ok => processWithdrawalRequest ok) withdrawals).trans
       (foldlM (fun _ _ _ ok => processConsolidationRequest ok) consolidations)
+
+/-- A late registration is accepted only for an active validator. -/
+private theorem lateRegistrationAccepted_active {pq : .pq ≤ fork} {v : Validator}
+    {index : ValidatorIndex} {request : ValidatorPQRegistrationRequest}
+    (accepted : lateRegistrationAccepted state pq v index request = true) :
+    isActiveValidator v (getCurrentEpoch state) = true := by
+  unfold lateRegistrationAccepted at accepted
+  simp only [Bool.and_eq_true] at accepted
+  exact accepted.1.1.1.1.1.1.1.1.1
+
+/-- From PQ, a late registration writes the eligibility epoch of an active validator.
+
+That validator has an activation epoch, which the write keeps, and it appends a registration. -/
+private theorem lateRegistration {pq : .pq ≤ fork} {request : ValidatorPQRegistrationRequest}
+    (ok : processValidatorPqRegistrationRequestPq state pq request = .ok after) :
+    Kept state after := by
+  rcases processValidatorPqRegistrationRequestPq_eq ok with rfl |
+    ⟨position, inside, index, eligibility, -, accepted, -, rfl⟩
+  · exact refl _
+  -- The registrant is active, so its activation epoch is not `FAR_FUTURE_EPOCH`.
+  have active := lateRegistrationAccepted_active accepted
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
+  have assigned : state.validators.data[position].activationEpoch ≠ FAR_FUTURE_EPOCH := by
+    intro far
+    have low := UInt64.le_iff_toNat_le.mp active.1
+    have high := UInt64.lt_iff_toNat_lt.mp active.2
+    have bounded := state.validators.data[position].exitEpoch.toNat_lt
+    rw [far] at low
+    have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+    omega
+  have set : state.setValidatorAt position
+      { state.validators.data[position] with activationEligibilityEpoch := eligibility } =
+      .ok (state.putValidator position inside
+        { state.validators.data[position] with activationEligibilityEpoch := eligibility }) := by
+    simp [BeaconState.setValidatorAt, inside]
+  exact (setValidatorAt (getValidatorAt_eq_ok_iff.mpr (Array.getElem?_eq_getElem inside)) set
+    rfl fun far => absurd far assigned).trans of_data
 
 /-- From Gloas, the payload of the parent block. -/
 private theorem processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
