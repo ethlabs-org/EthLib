@@ -1526,11 +1526,13 @@ Registrations enter only through block operations, and `RunConditions` and `RunB
 - **Protocol property: chained consolidations.** A validator that is the target of a pending consolidation can book its own consolidation before the first one is processed.
   The stake that arrives later departs again with it, so chained consolidations let stake depart faster than the consolidation churn suggests.
   The main bound (`chained = true`) charges each such booking up to the largest effective balance.
-  The corollary (`chained = false`) assumes no booking whose source has a consolidation pending into it.
+  The proposed corollary (`chained = false`) assumes no booking whose source has a consolidation pending into it.
   That premise is a behaviour assumption, not a fact of the protocol.
-- **Headline (static start bound only; the run charge awaits review):** at a budget of `2^58`, one year costs 23.57M ETH (8.2% of the budget) with chains, and 5.15M ETH (1.8%) without.
-  Over 12 years at `2^57` the bound with chains is 247.6M ETH, above the budget of 144M ETH, so it is vacuous there; without chains it is 26.44M ETH (18.4%).
+- **Headline (static start bound only; the per-step payment is unproved until the slot, block and upgrade steps exist):** at a budget of `2^58`, one year costs 24.04M ETH (8.3% of the budget) with chains, and 5.61M ETH (1.9%) under the proposed no-chain corollary.
+  Over 12 years at `2^57` the bound with chains is 248.5M ETH, above the budget of 144M ETH, so it is vacuous there; under the proposed corollary it is 27.36M ETH (19.0%).
   Most of the bound without chains is the steady curve term.
+  The figures take `active = budget / 32 ETH` for the cohort term of `Preset.blockIssuance`.
+  Chains already pending at the start of a run cost at most `PENDING_CONSOLIDATIONS_LIMIT` times the largest cap, about 0.92M ETH after κ.
   The upgrade's exits outside the queue cost 32,743 ETH once.
   Deposits made during a run add 1,711 ETH per 1M ETH.
 - **Callers:** none yet; the run wiring of group 1 replaces `reserveFree` with the potential.
