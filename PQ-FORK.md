@@ -1417,3 +1417,49 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
 - **Start invariant:** `Run.newly_slashed_withdrawableEpoch` takes the start invariant of slashed and registered keys, and `Internal.slashedStart` gives it from a run from genesis.
   So `Internal.slashed_withdrawable_of_clean` takes a run from genesis to its start state.
 - **Review:** with the Keys row.
+
+## The reserved epoch replay admits an unqueued PQ exit in the activation order
+
+- **Declarations:** `reservedReplay_epochPrefixDeposits_facts` and `reservedReplay_epochNext` in `Proofs/DirectSafety/Apriori/Reserved/Epoch`, and `reservedReplay_epochNext_lowered` in `Baseline`.
+- **Before:** the order conclusion of `reservedReplay_epochPrefixDeposits_facts` and the `activationOrder` premise of the other two read `v.activationEpoch ≤ v.exitEpoch` for every validator.
+- **After:** each reads `v.activationEpoch ≤ v.exitEpoch ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)`, the form `EpochStage.Edge.activationExitOrder` keeps.
+  Before PQ the disjunct is false, so the statement is the old one; the replay still takes its `beforePq` cut.
+- **Reason:** from PQ a pending deposit with a new key that may not enter creates a validator exited at the current epoch, with activation `FAR_FUTURE_EPOCH` (`EpochPending:56–67`).
+  The spec does this by design (beacon-chain.md:1928–1931 at 71f90794f).
+- **Callers:** applied in this row: `SlotReplay` passes the run's order as the left disjunct and discards the conclusion; `Baseline:254` forwards the premise.
+
+## The future cover asks that the exit is still ahead
+
+- **Declarations:** `FutureEffectiveCover` and the `lookup` premise of `futureCover_mono` in `Proofs/DirectSafety/Apriori/Reserved/Operations`.
+- **Before:** the cover bounded the effective balance of every unslashed key with `getCurrentEpoch u.state < v.activationEpoch` and an exit after the window start.
+- **After:** its guard also asks `getCurrentEpoch u.state < v.exitEpoch`. `futureCover_mono`'s `lookup` takes that guard and returns it for the earlier key.
+  Before PQ it follows from `activationEpoch ≤ exitEpoch`, so the cover is the same.
+  The private `futureCover_effective` no longer reads the activation order; it reads the new guard.
+- **Reason:** from PQ a pending deposit with a key that may not enter creates a key `K` exited at once, with activation `FAR_FUTURE_EPOCH`.
+  Once `K` is withdrawable, a top-up is credited outside the churn and mints no endpoint token, and the effective-balance update raises `K`'s effective balance to the top-up.
+  So the old cover fails at `K`.
+  This is a guard of the proof, not a spec issue: `K` never activates or gets a seat, since refill and seat candidates need `exitEpoch = FAR_FUTURE_EPOCH` (`Reserve:67–91`).
+  Every reader of an effective balance reads an active set, and before PQ an exited, withdrawable validator's top-up behaves the same way.
+  `review/pq-unit3-reserved/CreatedExitedControl.lean` checks each stage of the witness: the created key (`createdExited_written`, `createdExited_order`), the unfunded top-up (`fundingDeposit_withdrawn`) and the raise (`raise_unfunded`).
+  Only these stage witnesses are kernel-checked: the branch-conditional writes and their order, the zero-funding calculation and one scalar update of the effective balance.
+  The control does not cover a joined pass, nor a run from genesis to the failing bound.
+- **Callers:** applied in this row: `futureCover_records`, `futureCover_of_kept`, `futureCover_credit`, `initialOwnership_futureCover` (Operations), `futureCover_transfer` and the next-epoch cut (Epoch), `futureCover_queueConsolidation` (Common), and two SlotReplay readers.
+
+## The pending-consolidation pass reads the frozen raise
+
+- **Declarations:** `PaymentPass.paid`, `TaggedPass.paid` and `ReservedPayments.paid` in `Proofs/DirectSafety/Apriori/Ownership`; `TaggedPass.pass_shape` and `TaggedPass.suffix_drop` in `Proofs/DirectSafety/Apriori/Reserved/Operations`.
+- **Before:** each `paid` step continued from the state after the credit, `u`. `pass_shape` and `suffix_drop` stated `t.validators = s.validators`, and `pass_shape` stated `w.validators = s.validators` for the state `w` before each payment.
+- **After:** each `paid` step takes `raised : (if pq : .pq ≤ fork then liftAccessor (increaseFrozenEffectiveBalance u pq target moved) else pure u) = .ok u'` and continues from `u'`.
+  The payment record keeps `after := ⟨fork, u⟩`, because the raise moves no balance.
+  `pass_shape` and `suffix_drop` state `∀ i, (t.validators.data[i]?).map withoutEffective = (s.validators.data[i]?).map withoutEffective`, upstream's `PassRegistry` form, and `pass_shape` states the same for each `w`.
+  Before PQ `u' = u`, and the old equalities follow from `(passPendingConsolidations_kept ok).1.1 beforePq`.
+- **Reason:** from PQ the pass raises the frozen effective balance of a seatless reserve target after each credit (`Requests:218–223`, `PqDeposits:113–123`), so the next step starts from the raised state and the registry changes in that effective balance.
+- **Proof:** the private `TaggedPass.reserved_of_pass` no longer takes `beforePq`.
+  `pendingRaise_kept` gives the raise's effect: balances, slot and each field other than an effective balance stay, and only an active target rises, by at most the moved amount, within its largest effective balance.
+  `reserveCut_pendingPaid` carries the reserve cut through the payment and the raise together.
+  The raise adds at most the moved amount to the target's effective balance, and `OwnedTransfer` gives the target that many held and endpoint tokens.
+  Each clause that reads an effective balance is a private lemma: `reserveCut_transfer_reference`, `_scheduled`, `_idle`, `_activePending` and `_endpoint`.
+  The endpoint cover reads no effective balance, and the future cover guards no active key, so `endpointCover_pendingRaise` and `futureCover_pendingRaise` carry them across the raise.
+  The private `processPendingConsolidations_reserved` and `reservedEvent_consolidations` no longer take `beforePq`.
+  The step writes only the remaining queue after its pass (`Requests:229–241`), so its registry equals the pass's at every fork, raises included; the proof reads this from the step's definition, as `PotentialEpochSteps:583–605` does.
+- **Callers:** applied in this row: `TaggedPass.unique` (Common) and `ReservedPayments.paired_rounds` and `paired_releases` (Ownership) take the new field; `SlotReplay` reads the payment's withdrawal epoch through the `withoutEffective` view; Epoch's erasure reads only the `dropWhile` part of `suffix_drop`.

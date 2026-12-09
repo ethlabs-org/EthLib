@@ -948,7 +948,7 @@ private theorem futureCover_queueConsolidation {x : ForkedBeaconState preset} {f
   obtain ⟨_, slot, _, _, _, _, atSource, others⟩ := queueConsolidation_facts found ok
   have epoch : getCurrentEpoch t = getCurrentEpoch s := by simp only [getCurrentEpoch, slot]
   refine futureCover_mono (u := ⟨fork, s⟩) ?_ (fun _ => Nat.le_refl _) future
-  intro k w read waiting clean notExited
+  intro k w read waiting current clean notExited
   by_cases same : k = sourceIndex.toNat
   · -- The source activated by the current epoch, so it is not waiting.
     subst same
@@ -957,7 +957,7 @@ private theorem futureCover_queueConsolidation {x : ForkedBeaconState preset} {f
     simp only [epoch] at waiting
     exact absurd active.1 (UInt64.not_le.mpr waiting)
   · have before : s.validators.data[k]? = some w := (others k same) ▸ read
-    refine ⟨w, before, epoch ▸ waiting, clean, notExited, rfl, ?_⟩
+    refine ⟨w, before, epoch ▸ waiting, epoch ▸ current, clean, notExited, rfl, ?_⟩
     simp [effectiveAt, read, before]
 
 /-- The reserved replay of one consolidation request of a block.
@@ -1578,7 +1578,7 @@ theorem TaggedPass.unique {fork : Fork} {next : Epoch} {s t t' : BeaconState pre
       cases found.symm.trans found'
       rw [slashed'] at unslashed
       cases unslashed
-    | paid found' _ due _ _ _ _ =>
+    | paid found' _ due _ _ _ _ _ =>
       cases found.symm.trans found'
       have lower := UInt64.lt_iff_toNat_lt.mp later
       have upper := UInt64.le_iff_toNat_le.mp due
@@ -1592,11 +1592,11 @@ theorem TaggedPass.unique {fork : Fork} {next : Epoch} {s t t' : BeaconState pre
     | slashed _ _ rest' =>
       obtain ⟨rfl, rfl, rfl, rfl⟩ := ih rest'
       exact ⟨rfl, rfl, rfl, rfl⟩
-    | paid found' unslashed' _ _ _ _ _ =>
+    | paid found' unslashed' _ _ _ _ _ _ =>
       cases found.symm.trans found'
       rw [slashed] at unslashed'
       cases unslashed'
-  | paid found unslashed due balance debited credited _ ih =>
+  | paid found unslashed due balance debited credited raised _ ih =>
     cases two with
     | waiting found' _ later' =>
       cases found.symm.trans found'
@@ -1607,11 +1607,12 @@ theorem TaggedPass.unique {fork : Fork} {next : Epoch} {s t t' : BeaconState pre
       cases found.symm.trans found'
       rw [slashed'] at unslashed
       cases unslashed
-    | paid found' _ _ balance' debited' credited' rest' =>
+    | paid found' _ _ balance' debited' credited' raised' rest' =>
       cases found.symm.trans found'
       cases balance.symm.trans balance'
       cases debited.symm.trans debited'
       cases credited.symm.trans credited'
+      cases raised.symm.trans raised'
       obtain ⟨rfl, rfl, rfl, rfl⟩ := ih rest'
       exact ⟨rfl, rfl, rfl, rfl⟩
 

@@ -120,10 +120,10 @@ private theorem futureCover_transfer {x u v : ForkedBeaconState preset} {positio
     (cover : FutureEffectiveCover x u before) :
     FutureEffectiveCover x v after := by
   have targetEndpoint := (ownedTransfer_held transfer apart).2.1
-  intro i w found later clean notExited
+  intro i w found later current clean notExited
   have foundU : u.state.validators.data[i]? = some w := registry ▸ found
   have laterU : getCurrentEpoch u.state < w.activationEpoch := epochs ▸ later
-  have was := cover i w foundU laterU clean notExited
+  have was := cover i w foundU laterU (epochs ▸ current) clean notExited
   have effective : effectiveAt v i = effectiveAt u i := by simp only [effectiveAt, registry]
   rw [effective]
   by_cases source : i = p.source
@@ -240,10 +240,6 @@ private theorem endpointCover_effective {x : ForkedBeaconState preset} {fork : F
 private theorem futureCover_effective {x : ForkedBeaconState preset} {fork : Fork}
     {u v : BeaconState preset fork} {o : Ownership}
     (ok : processEffectiveBalanceUpdates u = .ok v) (matched : BalancesMatch u)
-    -- A validator still to activate has not reached its exit.
-    --
-    -- That holds since its activation is at most its exit.
-    (activation : ∀ w ∈ u.validators.data, w.activationEpoch ≤ w.exitEpoch)
     -- The endpoint cover bounds a new effective balance, which is at most the balance and the cap.
     (endpoint : EndpointCoverAll x ⟨fork, u⟩ o)
     (cover : FutureEffectiveCover x ⟨fork, u⟩ o) : FutureEffectiveCover x ⟨fork, v⟩ o := by
@@ -254,23 +250,23 @@ private theorem futureCover_effective {x : ForkedBeaconState preset} {fork : For
   have epoch : getCurrentEpoch v = getCurrentEpoch u := by
     rw [frame]
     rfl
-  intro i w found later clean notExited
+  intro i w found later current clean notExited
   obtain ⟨w₀, balance, e, foundU, owned, rfl, cases⟩ :=
     processEffectiveBalanceUpdates_lookup ok matched i w found
+  -- The guard keeps the exit ahead, at every fork.
+  have currentU : getCurrentEpoch u < w₀.exitEpoch := epoch ▸ current
   have effective : effectiveAt (⟨fork, v⟩ : ForkedBeaconState preset) i = e.toNat := by
     simp [effectiveAt, found]
   have laterU : getCurrentEpoch u < w₀.activationEpoch := epoch ▸ later
   rw [effective]
   rcases cases with same | ⟨lowBalance, lowCap⟩
-  · have was := cover i w₀ foundU laterU clean notExited
+  · have was := cover i w₀ foundU laterU currentU clean notExited
     have old : effectiveAt (⟨fork, u⟩ : ForkedBeaconState preset) i =
         w₀.effectiveBalance.toNat := by simp [effectiveAt, foundU]
     have lowered := UInt64.le_iff_toNat_le.mp same
     dsimp only
     omega
-  · have current : getCurrentEpoch u ≤ w₀.exitEpoch := UInt64.le_of_lt
-      (UInt64.lt_of_lt_of_le laterU (activation w₀ (Array.mem_of_getElem? foundU)))
-    have bound := endpoint i w₀ foundU clean notExited current
+  · have bound := endpoint i w₀ foundU clean notExited (UInt64.le_of_lt currentU)
     have actual : actualBalanceAt (⟨fork, u⟩ : ForkedBeaconState preset) i = balance.toNat := by
       simp [actualBalanceAt, owned]
     have toBalance := UInt64.le_iff_toNat_le.mp lowBalance
@@ -280,12 +276,108 @@ private theorem futureCover_effective {x : ForkedBeaconState preset} {fork : For
     dsimp only
     omega
 
+/-- The frozen raise of a paid pending consolidation keeps the registry facts that a pass reads.
+
+They read the epochs of each validator, which the raise keeps.
+
+They also read its largest effective balance, which bounds the raise. -/
+private theorem pendingRaise_registry {fork : Fork} {u u' : BeaconState preset fork}
+    {target : ValidatorIndex} {amount : Gwei}
+    (raised : (if pq : .pq ≤ fork then
+        liftAccessor (increaseFrozenEffectiveBalance u pq target amount)
+      else pure u) = (.ok u' : Except TransitionError (BeaconState preset fork)))
+    (exits : ExitsOrdered u)
+    (activationOrder : ∀ v ∈ u.validators.data, v.activationEpoch ≤ v.exitEpoch)
+    (delay : ∀ (i : Nat) (w : Validator), u.validators.data[i]? = some w →
+      w.exitEpoch ≠ FAR_FUTURE_EPOCH → w.exitEpoch.toNat + 2 ≤ w.withdrawableEpoch.toNat)
+    (caps : ∀ (i : Nat) (w : Validator), u.validators.data[i]? = some w →
+      w.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork w) :
+    ExitsOrdered u' ∧ (∀ v ∈ u'.validators.data, v.activationEpoch ≤ v.exitEpoch) ∧
+      (∀ (i : Nat) (w : Validator), u'.validators.data[i]? = some w →
+        w.exitEpoch ≠ FAR_FUTURE_EPOCH → w.exitEpoch.toNat + 2 ≤ w.withdrawableEpoch.toNat) ∧
+      ∀ (i : Nat) (w : Validator), u'.validators.data[i]? = some w →
+        w.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork w := by
+  obtain ⟨_, _, _, _, lookup⟩ := pendingRaise_kept raised
+  refine ⟨fun validator member => ?_, fun validator member => ?_, fun i validator located => ?_,
+    fun i validator located => ?_⟩
+  · obtain ⟨i, located⟩ := Array.mem_iff_getElem?.mp member
+    obtain ⟨w, _, wasAt, rfl, _⟩ := lookup i validator located
+    exact exits w (Array.mem_of_getElem? wasAt)
+  · obtain ⟨i, located⟩ := Array.mem_iff_getElem?.mp member
+    obtain ⟨w, _, wasAt, rfl, _⟩ := lookup i validator located
+    exact activationOrder w (Array.mem_of_getElem? wasAt)
+  · obtain ⟨w, _, wasAt, rfl, _⟩ := lookup i validator located
+    exact delay i w wasAt
+  · obtain ⟨w, effective, wasAt, rfl, kept⟩ := lookup i validator located
+    rcases kept with rfl | ⟨pq, _, _, _, capped⟩
+    · exact caps i w wasAt
+    · -- From PQ the largest effective balance reads the credentials, which the raise keeps.
+      have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
+      show effective ≤ withdrawalMaxEffectiveBalance preset fork w
+      simp only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte]
+      exact capped
+
+/-- The frozen raise keeps each validator, with its activation epoch, up to its effective balance.
+-/
+private theorem pendingRaise_activation {fork : Fork} {u u' : BeaconState preset fork}
+    {target : ValidatorIndex} {amount : Gwei}
+    (raised : (if pq : .pq ≤ fork then
+        liftAccessor (increaseFrozenEffectiveBalance u pq target amount)
+      else pure u) = (.ok u' : Except TransitionError (BeaconState preset fork)))
+    {i : Nat} {w : Validator} (found : u.validators.data[i]? = some w) :
+    ∃ w', u'.validators.data[i]? = some w' ∧ w'.activationEpoch = w.activationEpoch := by
+  have erased := (pendingRaise_kept raised).2.2.2.1 i
+  rw [found] at erased
+  cases located : u'.validators.data[i]? with
+  | none => simp [located] at erased
+  | some w' =>
+    simp only [located, Option.map_some, Option.some.injEq] at erased
+    exact ⟨w', rfl, congrArg (·.activationEpoch) erased⟩
+
+/-- The frozen raise keeps the endpoint cover, which reads no effective balance. -/
+private theorem endpointCover_pendingRaise {x : ForkedBeaconState preset} {fork : Fork}
+    {u u' : BeaconState preset fork} {target : ValidatorIndex} {amount : Gwei} {owned : Ownership}
+    (raised : (if pq : .pq ≤ fork then
+        liftAccessor (increaseFrozenEffectiveBalance u pq target amount)
+      else pure u) = (.ok u' : Except TransitionError (BeaconState preset fork)))
+    (cover : EndpointCoverAll x ⟨fork, u⟩ owned) : EndpointCoverAll x ⟨fork, u'⟩ owned := by
+  obtain ⟨balances, slot, _, _, lookup⟩ := pendingRaise_kept raised
+  intro i validator located clean notExited current
+  obtain ⟨w, _, wasAt, rfl, _⟩ := lookup i validator located
+  have bound := cover i w wasAt clean notExited
+    (by simpa only [getCurrentEpoch, slot] using current)
+  simp only [actualBalanceAt, balances] at bound ⊢
+  exact bound
+
+/-- The frozen raise keeps the future cover.
+
+It raises only an active target, and the cover guards no key that has activated. -/
+private theorem futureCover_pendingRaise {x : ForkedBeaconState preset} {fork : Fork}
+    {u u' : BeaconState preset fork} {target : ValidatorIndex} {amount : Gwei} {owned : Ownership}
+    (raised : (if pq : .pq ≤ fork then
+        liftAccessor (increaseFrozenEffectiveBalance u pq target amount)
+      else pure u) = (.ok u' : Except TransitionError (BeaconState preset fork)))
+    (future : FutureEffectiveCover x ⟨fork, u⟩ owned) :
+    FutureEffectiveCover x ⟨fork, u'⟩ owned := by
+  obtain ⟨_, slot, _, _, lookup⟩ := pendingRaise_kept raised
+  have epoch : getCurrentEpoch u' = getCurrentEpoch u := by simp only [getCurrentEpoch, slot]
+  intro i validator located later current clean notExited
+  obtain ⟨w, effective, wasAt, rfl, kept⟩ := lookup i validator located
+  have laterU : getCurrentEpoch u < w.activationEpoch := by
+    rw [← epoch]
+    exact later
+  rcases kept with rfl | ⟨_, _, active, _, _⟩
+  · have bound := future i w wasAt laterU (by rw [← epoch]; exact current) clean notExited
+    simpa only [effectiveAt, located, wasAt, Option.map_some, Option.getD_some] using bound
+  · -- An active target has activated by the current epoch.
+    simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
+    exact absurd active.1 (UInt64.not_le.mpr laterU)
+
 /-- A successful pending-consolidation pass over a tagged queue is a tagged pass.
 
 Its payments carry the reserve cut, the ownership and both covers. -/
 private theorem TaggedPass.reserved_of_pass {x : ForkedBeaconState preset} {high : Nat}
     {rounding : Nat → Nat} {fork : Fork} {next : Epoch} {eventPosition position : Nat}
-    (beforePq : fork < .pq)
     {s : BeaconState preset fork} {queue : List TaggedEntry}
     {result : BeaconState preset fork × Nat} {before : Ownership}
     (passed : passPendingConsolidations next s (queue.map (·.entry)) = .ok result)
@@ -387,13 +479,30 @@ private theorem TaggedPass.reserved_of_pass {x : ForkedBeaconState preset} {high
     · cases passed
     rename_i u creditedOk
     have credited := liftAccessor_ok.mp creditedOk
-    -- Before PQ the pass raises no frozen effective balance.
-    split at passed
-    · exact absurd ‹_› (Nat.not_le_of_lt beforePq)
-    split at passed
-    · cases passed
-    rename_i recur
-    cases passed
+    -- From PQ the pass also raises the target's frozen effective balance.
+    obtain ⟨u', raised, _, recur, rfl⟩ : ∃ u', (if pq : .pq ≤ fork then
+          liftAccessor (increaseFrozenEffectiveBalance u pq tag.entry.targetIndex
+            (min b v.effectiveBalance))
+        else pure u) = (.ok u' : Except TransitionError (BeaconState preset fork)) ∧
+        ∃ rest, passPendingConsolidations next u' (tags.map (·.entry)) = .ok rest ∧
+          result = (rest.1, rest.2 + 1) := by
+      split at passed
+      · rename_i pq
+        split at passed
+        · cases passed
+        rename_i u' raisedOk
+        split at passed
+        · cases passed
+        rename_i recur
+        cases passed
+        exact ⟨u', by simpa only [pq, ↓reduceDIte] using raisedOk, _, recur, rfl⟩
+      · rename_i early
+        split at passed
+        · cases passed
+        rename_i recur
+        cases passed
+        exact ⟨u, by simp only [early, ↓reduceDIte]; rfl, _, recur, rfl⟩
+    obtain ⟨_, raisedSlot, _, _, _⟩ := pendingRaise_kept raised
     -- Any other source pays its target.
     have different := apart tag List.mem_cons_self
     have apartNat := fun same => different (UInt64.toNat_inj.mp same)
@@ -409,33 +518,43 @@ private theorem TaggedPass.reserved_of_pass {x : ForkedBeaconState preset} {high
       obtain ⟨other, inside, entryEq⟩ := List.mem_map.mp member
       exact (List.nodup_cons.mp unique).1
         (List.mem_map.mpr ⟨other, inside, (congrArg (·.sourceIndex) entryEq).trans same⟩)
-    have cut := reserveCut_pendingTransfer found debited credited moved different exits due
+    have cut := reserveCut_pendingPaid found debited credited raised moved different exits due
       gone absent reserve
     have assigned := assignmentCut_transport assignment original (List.sublist_cons_self _ _)
-    have covered := endpointCover_pendingTransfer found debited credited moved different nextOk
-      twoSlots exits delay due cover
-    have futureCovered := futureCover_pendingTransfer found debited credited moved different nextOk
-      twoSlots exits activationOrder delay due future
+    have covered := endpointCover_pendingRaise raised
+      (endpointCover_pendingTransfer found debited credited moved different nextOk twoSlots exits
+        delay due cover)
+    have futureCovered := futureCover_pendingRaise raised
+      (futureCover_pendingTransfer found debited credited moved different nextOk twoSlots exits
+        activationOrder delay due future)
     obtain ⟨w, lookup, activation⟩ := sources tag List.mem_cons_self
     rw [read] at lookup
     cases lookup
-    have activated := RetiredActivated.transfer retired
-      (RegistryLifecycle.of_data (congrArg (·.data) validators)) _ read activation moved
+    have activated : RetiredActivated u' middle.retired := by
+      intro i member
+      obtain ⟨old, located, assigned⟩ := RetiredActivated.transfer retired
+        (RegistryLifecycle.of_data (congrArg (·.data) validators)) _ read activation moved i member
+      obtain ⟨w', raisedAt, same⟩ := pendingRaise_activation raised located
+      exact ⟨w', raisedAt, same ▸ assigned⟩
+    obtain ⟨exits', activationOrder', delay', caps'⟩ := pendingRaise_registry raised
+      (by simpa only [ExitsOrdered, validators] using exits)
+      (by simpa only [validators] using activationOrder)
+      (by simpa only [validators] using delay) (by simpa only [validators] using caps)
     obtain ⟨suffix, consumed, payments, allocations, after, tagged, read', history, finalCut,
         finalAssignment, finalCounters, finalCover, finalRetired, finalOwned, finalBaselines,
         finalSlot, finalFuture⟩ :=
       ih recur cut assigned (counters.transfer moved)
-        (by simpa only [getCurrentEpoch, slot] using nextOk)
-        (by simpa only [ExitsOrdered, validators] using exits)
-        (by simpa only [validators] using activationOrder)
-        (by simpa only [validators] using delay) (by simpa only [validators] using caps)
-        (List.nodup_cons.mp unique).2
+        (by simpa only [getCurrentEpoch, raisedSlot, slot] using nextOk)
+        exits' activationOrder' delay' caps' (List.nodup_cons.mp unique).2
         (fun other member => apart other (List.mem_cons_of_mem _ member))
         (fun other member n initial => Nat.eq_zero_of_le_zero
           ((original _).trans_eq (initialZero other (List.mem_cons_of_mem _ member) n initial)))
         covered futureCovered activated
         (fun other member => by
-          simpa only [validators] using sources other (List.mem_cons_of_mem _ member))
+          obtain ⟨w', located, assigned⟩ := sources other (List.mem_cons_of_mem _ member)
+          obtain ⟨w'', raisedAt, same⟩ :=
+            pendingRaise_activation raised (by simpa only [validators] using located)
+          exact ⟨w'', raisedAt, same ▸ assigned⟩)
     have release : match tag.tag with
         | .initial _ => allocation.baseline = 0
         | .fresh _ => allocation.baseline ≤ tag.amount + allocation.sourceRound ∧
@@ -447,11 +566,11 @@ private theorem TaggedPass.reserved_of_pass {x : ForkedBeaconState preset} {high
         rw [round]
         exact ⟨(baseline ▸ Nat.min_le_right _ _).trans bound, bound⟩
     refine ⟨suffix, tag :: consumed, _ :: payments, allocation :: allocations, after,
-      .paid found unslashed due balance debited credited tagged, by simp [read'],
-      .paid found unslashed due balance debited credited reserve assignment round moved release
-        history,
+      .paid found unslashed due balance debited credited raised tagged, by simp [read'],
+      .paid found unslashed due balance debited credited raised reserve assignment round moved
+        release history,
       finalCut, finalAssignment, ?_, finalCover, finalRetired, .cons moved finalOwned,
-      .cons ?_ finalBaselines, finalSlot.trans slot, finalFuture⟩
+      .cons ?_ finalBaselines, finalSlot.trans (raisedSlot.trans slot), finalFuture⟩
     · simpa only [List.length_cons, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
         using finalCounters
     · cases taggedTag : tag.tag with
@@ -513,7 +632,6 @@ Its end state has the step's validators and balances.
 Its suffix erases the step's queue. -/
 private theorem processPendingConsolidations_reserved {x : ForkedBeaconState preset} {high : Nat}
     {rounding : Nat → Nat} {fork : Fork} {next : Epoch} {eventPosition position : Nat}
-    (beforePq : fork < .pq)
     {s t : BeaconState preset fork} {electra : .pectra ≤ fork} {queue : List TaggedEntry}
     {before : Ownership}
     (ok : processPendingConsolidations s electra = .ok t)
@@ -568,12 +686,27 @@ private theorem processPendingConsolidations_reserved {x : ForkedBeaconState pre
   rw [← nextEq, ← actual] at passOk
   obtain ⟨suffix, consumed, payments, allocations, after, tagged, _, history, cut, assigned,
       counted, covered, activated, owned, baselines, slot, future'⟩ :=
-    TaggedPass.reserved_of_pass beforePq (eventPosition := eventPosition) passOk reserve assignment
+    TaggedPass.reserved_of_pass (eventPosition := eventPosition) passOk reserve assignment
       counters nextOk finite twoSlots exits activationOrder delay caps unique apart initialZero
       cover future retired sources
-  have validators : t.validators = result.1.validators :=
-    ((processPendingConsolidations_kept ok).1.1 beforePq).trans
-      ((passPendingConsolidations_kept passOk).1.1 beforePq).symm
+  -- The step writes only the remaining queue after its pass, so it keeps the pass's registry.
+  have validators : t.validators = result.1.validators := by
+    obtain ⟨other, passedOther, same⟩ : ∃ other, passPendingConsolidations next s
+        (queue.map (·.entry)) = .ok other ∧ t.validators = other.1.validators := by
+      simp only [processPendingConsolidations, bind, Except.bind, pure, Except.pure] at ok
+      split at ok
+      · cases ok
+      rename_i nextOkStep
+      have added := liftAccessor_ok.mp nextOkStep
+      rw [liftArith, mapError_ok_iff] at added
+      cases added.symm.trans nextOk
+      split at ok
+      · cases ok
+      rename_i passedNext
+      cases ok
+      exact ⟨_, by rw [actual]; exact passedNext, rfl⟩
+    obtain rfl := Except.ok.inj (passOk.symm.trans passedOther)
+    exact same
   exact ⟨result.1, suffix, consumed, payments, allocations, after, tagged, validators, balances,
     processPendingConsolidations_erasure ok tagged nextOk incoming, history, cut, assigned,
     counted, covered, activated, owned, baselines, slot, future'⟩
@@ -600,7 +733,6 @@ They are the actual tagged pass, its end state with the step's records, and the 
 They also include the event's ownership, cuts and covers. -/
 private theorem reservedEvent_consolidations {x : ForkedBeaconState preset} {high : Nat}
     {rounding : Nat → Nat} {fork : Fork} {next : Epoch} {eventPosition position : Nat}
-    (beforePq : fork < .pq)
     {s t : BeaconState preset fork} {queue : List TaggedEntry} {before : Ownership}
     (electra : .pectra ≤ fork)
     (ok : processPendingConsolidations s electra = .ok t)
@@ -639,7 +771,7 @@ private theorem reservedEvent_consolidations {x : ForkedBeaconState preset} {hig
   obtain ⟨u, suffix, consumed, payments, allocations, after, pass, validators, balances,
       outgoing, history, cut, assigned, counted, covered, activated, owned, baselines, slot,
       finalFuture⟩ :=
-    processPendingConsolidations_reserved beforePq (eventPosition := eventPosition) ok incoming
+    processPendingConsolidations_reserved (eventPosition := eventPosition) ok incoming
       reserve assignment counters nextOk (nextEpoch_lt_farFuture twoSlots nextOk) twoSlots exits
       activationOrder delay caps unique apart initialZero cover future retired sources
   have slotEq : t.slot = u.slot := (frame_processPendingConsolidations ok).slot.trans slot.symm
@@ -1083,11 +1215,10 @@ private theorem reservedFrame_epochSuffix_lifecycle {x : ForkedBeaconState prese
     (((EpochStage.action_cases.mp paid).registryLifecycle beforePq).trans
       ((EpochStage.action_cases.mp updated).registryLifecycle beforePq)).trans later.2.2.2
   refine ⟨later.1 (one.trans two), fun matched endpoint => ?_,
-    fun matched activation endpoint future => ?_, life⟩
+    fun matched _ endpoint future => ?_, life⟩
   · exact later.2.1
       (endpointCover_effective updatedOk (matchedPaid matched) (c0.1 endpoint))
-  · exact later.2.2.1 (futureCover_effective updatedOk (matchedPaid matched)
-      (fun v member => activation v (by rw [← validators]; exact member)) (c0.1 endpoint)
+  · exact later.2.2.1 (futureCover_effective updatedOk (matchedPaid matched) (c0.1 endpoint)
       (c0.2 future))
 
 /-- Support at the epoch after `c` puts the exit after `c`.
@@ -1169,7 +1300,7 @@ private theorem reservedEvent_consolidations_suffix_retired {x : ForkedBeaconSta
   -- The suffix then keeps the frame and both covers at `after`.
   obtain ⟨u, suffix, consumed, payments, allocations, after, pass, validators, balances, outgoing,
       event, counted, cut, covered, retiredT, futureT⟩ :=
-    reservedEvent_consolidations beforePq (eventPosition := eventPosition) (position := position)
+    reservedEvent_consolidations (eventPosition := eventPosition) (position := position)
       electra ok
       incoming reserve
       assignment counters nextOk twoSlots exits activationOrder delay caps unique apart
@@ -1437,16 +1568,24 @@ theorem reservedReplay_epochPrefixDeposits_facts {fork : Fork}
         v.exitEpoch ≠ FAR_FUTURE_EPOCH →
           v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
             v.withdrawableEpoch.toNat) ∧
-      ((∀ v ∈ s.validators.data, v.activationEpoch ≤ v.exitEpoch) →
-        ∀ v ∈ t.validators.data, v.activationEpoch ≤ v.exitEpoch) := by
+      -- From PQ a pending deposit may create a key exited before it activates.
+      ((∀ v ∈ s.validators.data,
+          v.activationEpoch ≤ v.exitEpoch ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)) →
+        ∀ v ∈ t.validators.data,
+          v.activationEpoch ≤ v.exitEpoch ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)) := by
   obtain ⟨after, history, frame, erasureT, counters, matchedT, retiredT, cover, future, slotT,
       lifeT, exitsT, delayT, activationT, _⟩ :=
     reservedReplay_epochPrefixDeposits_owned beforePq (callPosition := callPosition) electra
       indexable
       matched epoch deposits reserve
       assignment erasure prior retired startLife startFinite ordered exits finite delayed delayTwo
+  -- Before PQ no key is an unqueued PQ exit.
+  have plain (order : ∀ v ∈ s.validators.data,
+      v.activationEpoch ≤ v.exitEpoch ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)) :
+      ∀ v ∈ s.validators.data, v.activationEpoch ≤ v.exitEpoch := fun v member =>
+    (order v member).resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt beforePq)
   exact ⟨after, history, frame, erasureT, counters, matchedT, retiredT, cover, future, slotT, lifeT,
-    exitsT, delayT, activationT⟩
+    exitsT, delayT, fun order v member => .inl (activationT (plain order) v member)⟩
 
 /-- The pending consolidations and the silent suffix of the epoch, as one reserved replay.
 
@@ -1946,7 +2085,9 @@ private theorem reserveCut_next {x : ForkedBeaconState preset} {fork : Fork}
     rcases supportedAt_next step supported with old | ⟨clean, activates, notExited⟩
     · exact endpoint i v found old notPrevious
     · have exitNat := UInt64.lt_iff_toNat_lt.mp notExited
-      exact future i v found activates clean (UInt64.lt_iff_toNat_lt.mpr (by omega))
+      exact future i v found activates
+        (UInt64.lt_iff_toNat_lt.mpr (by change (getCurrentEpoch s).toNat < _; omega)) clean
+        (UInt64.lt_iff_toNat_lt.mpr (by omega))
 
 /-- The reserve cut at the next epoch, at the pending-consolidation input `u` of an epoch.
 
@@ -2075,7 +2216,9 @@ theorem reservedReplay_epochNext {fork : Fork}
         v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
           v.withdrawableEpoch.toNat)
     (delayTwo : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (activationOrder : ∀ v ∈ s.validators.data, v.activationEpoch ≤ v.exitEpoch)
+    -- From PQ a pending deposit may create a key exited before it activates.
+    (activationOrder : ∀ v ∈ s.validators.data,
+      v.activationEpoch ≤ v.exitEpoch ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v))
     (nextOk : Uint64.addChecked (getCurrentEpoch s) 1 = .ok next)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (caps : ∀ v ∈ s.validators.data,
@@ -2135,7 +2278,9 @@ theorem reservedReplay_epochNext {fork : Fork}
       epoch
       depositsOk consolidationsOk
         trace reserve assignment erasure prior retired startCover startFuture startLife startFinite
-        startCurrent ordered exits finite delayed delayTwo activationOrder nextOk twoSlots caps
+        startCurrent ordered exits finite delayed delayTwo
+        (fun v member => (activationOrder v member).resolve_right
+          fun pq => absurd pq.1 (Nat.not_le_of_lt beforePq)) nextOk twoSlots caps
         unique apart sources initialZero slashedSpan
   -- The consolidation input is in the epoch of `s`.
   have epochD : getCurrentEpoch deposited = getCurrentEpoch s := by
