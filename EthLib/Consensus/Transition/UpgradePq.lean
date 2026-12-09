@@ -11,7 +11,7 @@ import Std.Data.TreeSet
 The [fork specification] keeps BLS identifiers and reads signing keys from Heze's registrations.
 
 It also forms the attesting sets of the upgrade epoch and the next, as `upgrade_to_pq` at the WIP
-mirror of pq-fast/gloas-min-ring fa80959a1 does.
+mirror of pq-fast/gloas-min-ring 0ea9ee01d does.
 
 [fork specification]: https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/fork.md#new-compute_validators
 -/
@@ -61,16 +61,16 @@ def computeValidators (withdrawabilityDelay : Epoch) (pre : BeaconState preset .
     upgradePqValidator (getCurrentEpoch pre) pre.finalizedCheckpoint.epoch withdrawabilityDelay
       (registered.contains i) v
 
-/-- PQ `compute_upgrade_attesting_set`, at spec [fa80959a1] (WIP mirror of
-pq-fast/gloas-min-ring fa80959a1): the attesting set of an epoch at the upgrade, with the largest
+/-- PQ `compute_upgrade_attesting_set`, at spec [0ea9ee01d] (WIP mirror of
+pq-fast/gloas-min-ring 0ea9ee01d): the attesting set of an epoch at the upgrade, with the largest
 candidates as the core, with no entry budget, and an orbit drawn from the others.
 
-[fa80959a1]: https://github.com/ethlabs-org/consensus-specs/blob/fa80959a1/specs/_features/pq/fork.md#new-compute_upgrade_attesting_set
+[0ea9ee01d]: https://github.com/ethlabs-org/consensus-specs/blob/0ea9ee01d/specs/_features/pq/fork.md#new-compute_upgrade_attesting_set
 -/
 def computeUpgradeAttestingSet (config : Config) (post : BeaconState preset .pq) (epoch : Epoch) :
-    Except AccessorError AttestingSet := do
+    Except AccessorError (AttestingSet preset) := do
   let candidates ← getAttestingCandidates post (Nat.le_refl _) epoch
-  let core := (← getCoreEntrants post [] candidates).take config.MAX_ACTIVE_VALIDATORS.toNat
+  let core := (← getCoreEntrants post [] candidates).take config.CORE_SIZE.toNat
   computeAttestingSet config post epoch core.mergeSort candidates
 
 /-- Upgrade a Heze state at the PQ boundary, applying the validator assignments in registry order,
@@ -150,7 +150,7 @@ def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
     attestingSets := fun _ => Vector.replicate _ default
     coreEntryBalance := fun _ => 0 }
   -- The attesting sets of the upgrade epoch and the next. Those of the two epochs before stay
-  -- empty, so those epochs are left to Heze (WIP mirror of pq-fast/gloas-min-ring fa80959a1).
+  -- empty, so those epochs are left to Heze (WIP mirror of pq-fast/gloas-min-ring 0ea9ee01d).
   let epoch := getCurrentEpoch pre
   let post ← liftAccessor <| [epoch, ← liftAccessor (liftArith (addChecked epoch 1))].foldlM
     (init := post) fun post nextEpoch => do

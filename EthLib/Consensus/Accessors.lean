@@ -97,7 +97,7 @@ inductive AccessorError where
   It holds the epoch read and the epoch of the stored set. -/
   | attestingSetNotHeld (epoch stored : Epoch)
   /-- From PQ: the smallest validator of an empty core, where Python's `min` in
-  `get_smallest_core_validator_index` raises (spec fa80959a1, pq/beacon-chain.md:1318). -/
+  `get_smallest_core_validator_index` raises (spec 0ea9ee01d, pq/beacon-chain.md:1337). -/
   | emptyCore
   deriving DecidableEq, Repr
 
@@ -138,15 +138,15 @@ def readCircular {α : Type} {n : UInt64} (buffer : Vector α n.toNat) (i : UInt
 
 /-! ## PQ attesting sets
 
-WIP mirror of pq-fast/gloas-min-ring [fa80959a1]. The state holds the attesting set of each epoch
+WIP mirror of pq-fast/gloas-min-ring [0ea9ee01d]. The state holds the attesting set of each epoch
 from two before the current one to the next, at the position of the epoch modulo
 `ATTESTING_SET_EPOCHS`. The attesting set of an epoch is its core and its orbit.
 
-[fa80959a1]: https://github.com/ethlabs-org/consensus-specs/blob/fa80959a1/specs/_features/pq/beacon-chain.md#new-get_attesting_set
+[0ea9ee01d]: https://github.com/ethlabs-org/consensus-specs/blob/0ea9ee01d/specs/_features/pq/beacon-chain.md#new-get_attesting_set
 -/
 
-/-- PQ `get_attesting_set`, at spec fa80959a1 (WIP mirror of pq-fast/gloas-min-ring
-fa80959a1): the attesting set of an epoch.
+/-- PQ `get_attesting_set`, at spec 0ea9ee01d (WIP mirror of pq-fast/gloas-min-ring
+0ea9ee01d): the attesting set of an epoch.
 
 Before the upgrade no validator attests, so the set is empty.
 
@@ -154,7 +154,7 @@ From the upgrade epoch the state must hold the set of the epoch: the spec's asse
 stored set has that epoch is an error here. A buffer of length zero is a division-by-zero
 error, as Python's `epoch % 0` is. -/
 def getAttestingSet (state : BeaconState preset fork) (pq : .pq ≤ fork) (epoch : Epoch) :
-    Except AccessorError AttestingSet := do
+    Except AccessorError (AttestingSet preset) := do
   if epoch < state.forkVersions.epoch then return .empty epoch
   let n := preset.ATTESTING_SET_EPOCHS
   let attestingSet ← readCircular (n := n) (state.attestingSets pq) epoch
@@ -165,7 +165,8 @@ def getAttestingSet (state : BeaconState preset fork) (pq : .pq ≤ fork) (epoch
 /-- The validators of an attesting set, core and orbit together, sorted.
 
 PQ `get_active_validator_indices` returns `sorted(list(core) + list(orbit))`. -/
-def AttestingSet.members (attestingSet : AttestingSet) : List ValidatorIndex :=
+def AttestingSet.members {preset : Preset} (attestingSet : AttestingSet preset) :
+    List ValidatorIndex :=
   (attestingSet.core.data.toList ++ attestingSet.orbit.data.toList).mergeSort
 
 /-- PQ `is_registered_validator`: whether a validator PQ registration names the validator. -/
@@ -174,16 +175,16 @@ def isRegisteredValidator (state : BeaconState preset fork) (pq : .pq ≤ fork)
   (state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.any
     (·.validatorIndex == index)
 
-/-- PQ `has_finalized_registration`, at spec fa80959a1 (WIP mirror of pq-fast/gloas-min-ring
-fa80959a1): the validator's eligibility epoch, which a late registration sets to the epoch after
+/-- PQ `has_finalized_registration`, at spec 0ea9ee01d (WIP mirror of pq-fast/gloas-min-ring
+0ea9ee01d): the validator's eligibility epoch, which a late registration sets to the epoch after
 it, is at most the finalized epoch.
 
 The caller passes the validator at the index. -/
 def hasFinalizedRegistration (state : BeaconState preset fork) (validator : Validator) : Bool :=
   validator.activationEligibilityEpoch ≤ state.finalizedCheckpoint.epoch
 
-/-- PQ `is_attesting_candidate`, at spec fa80959a1 (WIP mirror of pq-fast/gloas-min-ring
-fa80959a1): the registered validator can be in the attesting set at an epoch.
+/-- PQ `is_attesting_candidate`, at spec 0ea9ee01d (WIP mirror of pq-fast/gloas-min-ring
+0ea9ee01d): the registered validator can be in the attesting set at an epoch.
 
 It is active at the epoch, not slashed, and its registration is finalized. The caller passes the
 validator at the index. -/
@@ -192,8 +193,8 @@ def isAttestingCandidate (state : BeaconState preset fork) (validator : Validato
   if !isActiveValidator validator epoch || validator.slashed then false
   else hasFinalizedRegistration state validator
 
-/-- PQ `get_attesting_candidates`, at spec fa80959a1 (WIP mirror of pq-fast/gloas-min-ring
-fa80959a1): the registered validators that can be in the attesting set at an epoch, in the order
+/-- PQ `get_attesting_candidates`, at spec 0ea9ee01d (WIP mirror of pq-fast/gloas-min-ring
+0ea9ee01d): the registered validators that can be in the attesting set at an epoch, in the order
 of the registrations.
 
 A registration that names no validator is an error, where the spec fails. -/
@@ -210,8 +211,8 @@ proofs state their properties with. **Not the spec function from PQ:** it return
 `get_attesting_set` raises. The executable spec reads `getActiveValidatorIndicesChecked`.
 
 From PQ they are the attesting set of the epoch, its core and its orbit, sorted, as PQ
-`get_active_validator_indices` at spec fa80959a1 reads them (WIP mirror of
-pq-fast/gloas-min-ring fa80959a1).
+`get_active_validator_indices` at spec 0ea9ee01d reads them (WIP mirror of
+pq-fast/gloas-min-ring 0ea9ee01d).
 
 Before PQ, an active position of `2^64` or more wraps modulo `2^64`, where the specification fails.
 -/
@@ -253,8 +254,8 @@ def getActiveValidatorIndicesChecked (state : BeaconState preset fork) (epoch : 
   liftArith ((state.validators.data.toList.zipIdx.filterMap fun (validator, position) =>
     if isActiveValidatorAtFork fork validator epoch then some position else none).mapM ofNatChecked)
 
-/-- PQ `is_attesting_validator`, at spec fa80959a1 (WIP mirror of pq-fast/gloas-min-ring
-fa80959a1): whether a validator is in the attesting set of an epoch,
+/-- PQ `is_attesting_validator`, at spec 0ea9ee01d (WIP mirror of pq-fast/gloas-min-ring
+0ea9ee01d): whether a validator is in the attesting set of an epoch,
 `index in get_active_validator_indices(state, epoch)`. -/
 def isAttestingValidator (state : BeaconState preset fork) (index : ValidatorIndex)
     (epoch : Epoch) : Except AccessorError Bool := do

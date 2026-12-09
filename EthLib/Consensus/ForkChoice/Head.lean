@@ -55,7 +55,7 @@ variable {preset : Preset} {fork : Fork}
 A slashed validator is left out, and the indices increase.
 
 From PQ the active validators are the attesting set, as `get_active_validator_indices` at spec
-fa80959a1 says, and a state that does not hold the set of its epoch is an error. -/
+0ea9ee01d says, and a state that does not hold the set of its epoch is an error. -/
 def unslashedActiveBalances (state : BeaconState preset fork) :
     Except AccessorError (List (ValidatorIndex × Gwei)) := do
   let epoch := getCurrentEpoch state
