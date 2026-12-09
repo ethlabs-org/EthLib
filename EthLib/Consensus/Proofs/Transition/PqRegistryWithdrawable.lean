@@ -5,6 +5,7 @@ import EthLib.Consensus.Proofs.Churn
 import EthLib.Consensus.Proofs.Mutators
 import EthLib.Consensus.Proofs.Time
 import EthLib.Consensus.Proofs.Transition.Block
+import EthLib.Consensus.Proofs.Transition.EpochUpdates
 import Mathlib.Tactic.Set
 
 /-!
@@ -170,40 +171,17 @@ theorem withdrawableEpoch_of_unassigned_late_pq (pq : .pq ≤ fork)
           config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < w.withdrawableEpoch.toNat ∨
         (.pq ≤ fork ∧ v.activationEpoch = FAR_FUTURE_EPOCH ∧
           w.activationEpoch = FAR_FUTURE_EPOCH)) := by
-  simp only [processRegistryUpdates, pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨pruned, prunedOk, updated, pass, seated, seatedOk, exited⟩ := ok
   set bound := (getCurrentEpoch state).toNat + preset.MAX_SEED_LOOKAHEAD.toNat +
     config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
-  -- Pruning writes only the records.
-  have pruneRel : Rel bound state pruned := by
-    unfold pruneAttesterRecords at prunedOk
-    obtain ⟨_, _, done⟩ := bind_ok_iff.mp prunedOk
-    cases done
-    exact .refl _ _
-  -- The pass relates each step, at the epoch of the state.
-  have passRel : Rel bound pruned updated := by
-    refine foldlM_ok_invariant (Rel bound pruned) (fun a _ b held step => ?_) (.refl _ _) pass
+  -- From PQ the registry stage is the pass alone; the seats have their own stage.
+  have passRel : Rel bound state after := by
+    refine foldlM_ok_invariant (Rel bound state) (fun a _ b held step => ?_) (.refl _ _)
+      (processRegistryUpdates_ok_of_pq pq ok)
     have one := Rel.registryEntry pq step
-    rw [epoch_eq (held.1.trans pruneRel.1)] at one
+    rw [epoch_eq held.1] at one
     exact held.trans one
-  obtain ⟨y, atUpdated, inv⟩ := (pruneRel.trans passRel).2.2 i v found
-  -- The seat updates write only activation epochs, from FAR.
-  obtain ⟨-, -, seats⟩ := processSeatUpdates_seatBooked seatedOk
-  obtain ⟨z, atSeated, zy, act⟩ := seats i y atUpdated
-  have zWithdrawable : z.withdrawableEpoch = y.withdrawableEpoch := by
-    rw [← zy]
-  -- The exits of the unseated entrants write only validators with no activation epoch.
-  obtain ⟨-, exits⟩ := exitUnseatedEntrants_unactivated exited
-  obtain ⟨w, atAfter, wz, same | ⟨far, -⟩⟩ := exits i z atSeated
-  · subst same
-    refine ⟨w, atAfter, ?_⟩
-    rcases inv.2 with kept | late
-    · exact .inl (zWithdrawable.trans kept)
-    · exact .inr (.inl (zWithdrawable ▸ late))
-  · refine ⟨w, atAfter, .inr (.inr ⟨pq, ?_, wz.trans far⟩)⟩
-    rcases act with same | ⟨yFar, -⟩
-    · rw [← inv.1, ← same, far]
-    · rw [← inv.1, yFar]
+  obtain ⟨w, atAfter, inv⟩ := passRel.2.2 i v found
+  exact ⟨w, atAfter, inv.2.imp_right .inl⟩
 
 theorem Inv.mono {small large : Nat} (le : small ≤ large) {x y : Validator}
     (inv : Inv large x y) : Inv small x y :=
@@ -218,24 +196,48 @@ theorem Rel.mono {small large : Nat} (le : small ≤ large) {s t : BeaconState p
 /-- With a positive delay, the exits of the unseated entrants keep each activation epoch, and
 keep each withdrawable epoch or set it past the current epoch. -/
 theorem Rel.exitUnseatedEntrants (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY)
-    {s t : BeaconState preset fork} (computed : exitUnseatedEntrants config s = .ok t) :
+    {s t : BeaconState preset fork} {pq : .pq ≤ fork}
+    (computed : exitUnseatedEntrants config s pq = .ok t) :
     Rel (getCurrentEpoch s).toNat s t := by
   unfold EthLib.Consensus.exitUnseatedEntrants at computed
   refine foldlM_ok_invariant (Rel (getCurrentEpoch s).toNat s)
     (fun a position b held step => held.trans ?_) (.refl _ _) computed
   obtain ⟨v, found, step⟩ := bind_ok_iff.mp step
-  split at step
-  · obtain ⟨withdrawable, sum, set⟩ := bind_ok_iff.mp step
+  -- An exit sets the withdrawable epoch past the current epoch.
+  have write : ∀ {u : BeaconState preset fork},
+      (liftArith (addChecked (getCurrentEpoch s) config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY) >>=
+        fun withdrawableEpoch => a.setValidatorAt position
+          { v with exitEpoch := getCurrentEpoch s, withdrawableEpoch }) = .ok u →
+      Rel (getCurrentEpoch s).toNat a u := by
+    intro u step
+    obtain ⟨withdrawable, sum, set⟩ := bind_ok_iff.mp step
     have value := (addChecked_ok_iff.mp (by simpa [liftArith, mapError_ok_iff] using sum)).2
     have positive := UInt64.lt_iff_toNat_lt.mp delay
     simp only [UInt64.toNat_zero] at positive
     refine .setValidatorAt found set ⟨rfl, .inr ?_⟩
-    have same := congrArg UInt64.toNat (epoch_eq (s := s) (t := a) held.1)
     show (getCurrentEpoch s).toNat < withdrawable.toNat
     omega
+  -- A validator already exiting stays as it is.
+  split at step
   · cases step
     exact .refl _ _
+  dsimp only at step
+  split at step
+  · -- A validator never activated: its index is read, then the test.
+    obtain ⟨_, _, step⟩ := bind_ok_iff.mp step
+    obtain ⟨_, _, step⟩ := bind_ok_iff.mp step
+    split at step
+    · exact write step
+    · cases step
+      exact .refl _ _
+  · obtain ⟨_, _, step⟩ := bind_ok_iff.mp step
+    split at step
+    · exact write step
+    · cases step
+      exact .refl _ _
 
+-- `delay` stays so that existing readers keep their arguments, named ones included.
+set_option linter.unusedVariables false in
 /-- From PQ, with a positive delay, the registry updates keep the withdrawable epoch of a
 validator, or set it past the current epoch. -/
 theorem withdrawableEpoch_of_unassigned_pq (pq : .pq ≤ fork)
@@ -246,35 +248,17 @@ theorem withdrawableEpoch_of_unassigned_pq (pq : .pq ≤ fork)
     ∃ w : Validator, after.validators.data[i]? = some w ∧
       (w.withdrawableEpoch = v.withdrawableEpoch ∨
         getCurrentEpoch state < w.withdrawableEpoch) := by
-  simp only [processRegistryUpdates, pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨pruned, prunedOk, updated, pass, seated, seatedOk, exited⟩ := ok
   set bound := (getCurrentEpoch state).toNat + preset.MAX_SEED_LOOKAHEAD.toNat +
     config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
-  have pruneRel : Rel bound state pruned := by
-    unfold pruneAttesterRecords at prunedOk
-    obtain ⟨_, _, done⟩ := bind_ok_iff.mp prunedOk
-    cases done
-    exact .refl _ _
-  have passRel : Rel bound pruned updated := by
-    refine foldlM_ok_invariant (Rel bound pruned) (fun a _ b held step => ?_) (.refl _ _) pass
+  -- From PQ the registry stage is the pass alone; the seats have their own stage.
+  have passRel : Rel bound state after := by
+    refine foldlM_ok_invariant (Rel bound state) (fun a _ b held step => ?_) (.refl _ _)
+      (processRegistryUpdates_ok_of_pq pq ok)
     have one := Rel.registryEntry pq step
-    rw [epoch_eq (held.1.trans pruneRel.1)] at one
+    rw [epoch_eq held.1] at one
     exact held.trans one
-  obtain ⟨y, atUpdated, inv⟩ := (pruneRel.trans passRel).2.2 i v found
-  -- The seat updates keep every withdrawable epoch and the slot.
-  obtain ⟨seatSlot, -, seats⟩ := processSeatUpdates_seatBooked seatedOk
-  obtain ⟨z, atSeated, zy, -⟩ := seats i y atUpdated
-  have zWithdrawable : z.withdrawableEpoch = y.withdrawableEpoch := by rw [← zy]
-  -- The exits keep it, or set it past the current epoch.
-  have exitRel := Rel.exitUnseatedEntrants delay exited
-  have slot : seated.slot = state.slot :=
-    seatSlot.trans ((pruneRel.trans passRel).1)
-  rw [epoch_eq slot] at exitRel
-  obtain ⟨w, atAfter, -, kept | late⟩ := exitRel.2.2 i z atSeated
-  · refine ⟨w, atAfter, ?_⟩
-    rcases inv.2 with same | far
-    · exact .inl (kept.trans (zWithdrawable.trans same))
-    · exact .inr (UInt64.lt_iff_toNat_lt.mpr (by rw [kept, zWithdrawable]; omega))
-  · exact ⟨w, atAfter, .inr (UInt64.lt_iff_toNat_lt.mpr late)⟩
+  obtain ⟨w, atAfter, inv⟩ := passRel.2.2 i v found
+  refine ⟨w, atAfter, inv.2.imp_right fun late => UInt64.lt_iff_toNat_lt.mpr ?_⟩
+  omega
 
 end EthLib.Consensus.PqRegistryWithdrawable

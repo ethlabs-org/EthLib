@@ -84,10 +84,14 @@ theorem depositTargetStatus_applyPendingDeposit {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     depositTargetStatus after = depositTargetStatus state := by
   funext nextEpoch pubkey
-  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
+    ⟨_, _, added, same | ⟨_, _, -, same⟩⟩
   · rfl
   · simp only [depositTargetStatus, getValidator, increaseBalance_validators raised]
-  · have pushed := addValidatorToRegistry_validators_eq_push added
+  -- A registration writes only the registrations, so both added states read alike.
+  all_goals
+    subst same
+    have pushed := addValidatorToRegistry_validators_eq_push added
     -- The new validator has no exit before the far future, and no epoch passes the far future.
     have far : ¬FAR_FUTURE_EPOCH < nextEpoch := by
       rw [UInt64.lt_iff_toNat_lt]
@@ -95,7 +99,8 @@ theorem depositTargetStatus_applyPendingDeposit {deposit : PendingDeposit}
       have : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
       omega
     have small := addValidatorToRegistry_size_lt added
-    simp only [depositTargetStatus, getValidator, pushed, Array.findIdx?_push]
+    simp only [depositTargetStatus, getValidator, PqDepositIdentity.registerDepositIdentity,
+      pushed, Array.findIdx?_push]
     cases found : state.validators.data.findIdx? (·.pubkey == pubkey) with
     | some position =>
       -- The validator found before keeps its position, below the new one.
@@ -846,12 +851,19 @@ theorem processPendingDeposits_getElem? {fork : Fork} {s t : BeaconState preset 
     (fun _ => id) (fun one two => two ∘ one) ?_ (fun _ _ _ => id) ok found
   -- A top-up keeps the registry, and a new validator goes after every existing index.
   intro _ _ _ step previous
-  rcases applyPendingDeposit_cases step with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  rcases applyPendingDeposit_cases step with rfl | ⟨_, raised⟩ |
+    ⟨_, _, added, same | ⟨_, _, -, same⟩⟩
   · exact previous
   · rw [increaseBalance_validators raised]
     exact previous
-  · have inside := (Array.getElem?_eq_some_iff.mp previous).1
-    rw [addValidatorToRegistry_validators_eq_push added, Array.getElem?_push]
+  all_goals
+    subst same
+    have inside := (Array.getElem?_eq_some_iff.mp previous).1
+    have pushed := addValidatorToRegistry_validators_eq_push added
+    change _ = _ at pushed
+    try simp only [PqDepositIdentity.registerDepositIdentity]
+    show (_ : BeaconState preset fork).validators.data[_]? = _
+    rw [pushed, Array.getElem?_push]
     simp only [Nat.ne_of_lt inside, ↓reduceIte]
     exact previous
 
@@ -873,11 +885,15 @@ theorem addValidatorToRegistry_pendingConsolidations {pubkey : Cryptography.Bls.
 theorem applyPendingDeposit_pendingConsolidations {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     after.pendingConsolidations = state.pendingConsolidations := by
-  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
+    ⟨_, _, added, same | ⟨_, _, -, same⟩⟩
   · rfl
   · obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
     rfl
-  · exact addValidatorToRegistry_pendingConsolidations added
+  all_goals
+    subst same
+    have kept := addValidatorToRegistry_pendingConsolidations added
+    exact kept
 
 /-- The pending deposits of an epoch keep the pending consolidations. -/
 theorem processPendingDeposits_pendingConsolidations {electra : .pectra ≤ fork}
@@ -911,11 +927,15 @@ theorem applyPendingDeposit_history {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     after.slashings = state.slashings ∧ after.historicalRoots = state.historicalRoots ∧
       after.historicalSummaries = state.historicalSummaries := by
-  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
+    ⟨_, _, added, same | ⟨_, _, -, same⟩⟩
   · exact ⟨rfl, rfl, rfl⟩
   · obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
     exact ⟨rfl, rfl, rfl⟩
-  · exact addValidatorToRegistry_history added
+  all_goals
+    subst same
+    have kept := addValidatorToRegistry_history added
+    exact kept
 
 /-- The pending deposits of an epoch keep the slashed balances and the historical roots.
 
@@ -1086,121 +1106,6 @@ theorem processPendingDeposits_total_le {electra : .pectra ≤ fork}
     balanceSum after + pendingAmount (after.pendingDeposits electra).data.toList ≤
       balanceSum state + pendingAmount (state.pendingDeposits electra).data.toList :=
   processPendingDeposits_total_le_of balanceSum_applyPendingDeposit_le computed
-
-/-- A write of one validator keeps the balances. -/
-private theorem balanceSum_setValidator {s t : BeaconState preset fork} {i : ValidatorIndex}
-    {v : Validator} (set : s.setValidator i v = .ok t) : balanceSum t = balanceSum s := by
-  obtain ⟨_, rfl⟩ := setValidator_ok set
-  rfl
-
-/-- A write of one validator at a position keeps the balances. -/
-private theorem balanceSum_setValidatorAt {s t : BeaconState preset fork} {i : Nat}
-    {v : Validator} (set : s.setValidatorAt i v = .ok t) : balanceSum t = balanceSum s := by
-  obtain ⟨_, rfl⟩ := setValidatorAt_ok set
-  rfl
-
-/-- The registration of a deposit's key keeps the balances. -/
-private theorem balanceSum_registerDepositIdentity (s : BeaconState preset fork)
-    (heze : .hegota ≤ fork) (index : ValidatorIndex) (deposit : PendingDeposit) :
-    balanceSum (PqDepositIdentity.registerDepositIdentity s heze index deposit) = balanceSum s :=
-  rfl
-
-/-- From PQ, a move to the attesting set books churn and writes records and validators, and
-keeps the balances. -/
-private theorem balanceSum_moveToAttestingSet {s t : BeaconState preset fork} {pq : .pq ≤ fork}
-    {index : ValidatorIndex} {effectiveBalance : Gwei} {epoch : Epoch}
-    (run : moveToAttestingSet config s pq index effectiveBalance = .ok (t, epoch)) :
-    balanceSum t = balanceSum s := by
-  unfold moveToAttestingSet at run
-  obtain ⟨⟨mid, _⟩, booked, run⟩ := bind_ok_iff.mp run
-  have first : balanceSum mid = balanceSum s := by
-    unfold balanceSum
-    rw [(computeConsolidationEpochAndUpdateChurn_earliest booked).2.2]
-  dsimp only at run
-  obtain ⟨_, _, run⟩ := bind_ok_iff.mp run
-  split at run
-  · obtain ⟨_, set, run⟩ := bind_ok_iff.mp run
-    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
-    obtain ⟨rfl, _⟩ := run
-    exact (balanceSum_setValidator set).trans first
-  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
-    obtain ⟨rfl, _⟩ := run
-    exact first
-
-/-- From PQ, a replacement of the smallest attesting validator keeps the balances. -/
-private theorem balanceSum_replaceSmallest {s t : BeaconState preset fork} {pq : .pq ≤ fork}
-    {index : ValidatorIndex} {effectiveBalance : Gwei} {won : Bool}
-    (run : replaceSmallestAttestingValidator config s pq index effectiveBalance =
-      .ok (t, won)) : balanceSum t = balanceSum s := by
-  unfold replaceSmallestAttestingValidator at run
-  obtain ⟨_, _, run⟩ := bind_ok_iff.mp run
-  split at run
-  · cases run; rfl
-  obtain ⟨_, _, run⟩ := bind_ok_iff.mp run
-  split at run
-  · split at run
-    · cases run; rfl
-    obtain ⟨replaced, replace, run⟩ := bind_ok_iff.mp run
-    cases run
-    unfold replaceAttestingValidator at replace
-    obtain ⟨⟨moved, _⟩, moveOk, replace⟩ := bind_ok_iff.mp replace
-    dsimp only at replace
-    split at replace
-    · split at replace
-      · simp only [pure, Except.pure, Except.ok.injEq] at replace
-        subst replace
-        rw [← balanceSum_moveToAttestingSet moveOk]; rfl
-      · cases replace
-    · cases replace
-  · cases run; rfl
-
-/-- From PQ, a pending deposit raises the balances by at most its amount. -/
-theorem balanceSum_applyPendingDepositPq_le {pq : .pq ≤ fork} {deposit : PendingDeposit}
-    (computed : applyPendingDepositPq config checks state pq deposit = .ok after) :
-    balanceSum after ≤ balanceSum state + deposit.amount.toNat := by
-  unfold applyPendingDepositPq at computed
-  dsimp only at computed
-  split at computed
-  · -- A top-up credits the amount, then may book a seat, which writes no balance.
-    simp only [bind_ok_iff, liftAccessor_ok] at computed
-    obtain ⟨_, _, top⟩ := computed
-    unfold applyTopUp at top
-    obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp top
-    have one := balanceSum_increaseBalance credit
-    split at rest
-    · obtain ⟨_, _, rest⟩ := bind_ok_iff.mp rest
-      obtain ⟨⟨_, _⟩, replace, rest⟩ := bind_ok_iff.mp rest
-      simp only [pure, Except.pure, Except.ok.injEq] at rest
-      subst rest
-      have kept := balanceSum_replaceSmallest replace
-      omega
-    · cases rest
-      exact Nat.le_of_eq one
-  obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp computed
-  cases creates
-  · cases rest
-    exact Nat.le_add_right _ _
-  -- A new key adds its validator with the amount, then registers its key or starts its exit.
-  simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-  obtain ⟨index, _, added, add, v, _, branch⟩ := rest
-  have one := balanceSum_addValidatorToRegistry_le add
-  have refund {u : BeaconState preset fork} (fast : (do
-      let w ← liftAccessor (liftArith (Uint64.addChecked (getCurrentEpoch state)
-        config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
-      liftAccessor (added.setValidator index
-        { v with exitEpoch := getCurrentEpoch state, withdrawableEpoch := w })) = .ok u) :
-      balanceSum u ≤ balanceSum state + deposit.amount.toNat := by
-    simp only [bind_ok_iff, liftAccessor_ok] at fast
-    obtain ⟨_, _, set⟩ := fast
-    rw [balanceSum_setValidator set]
-    exact one
-  split at branch
-  · simp only [pure, Except.pure, Except.ok.injEq] at branch
-    subst branch
-    -- The registration of the key writes no balance.
-    rw [balanceSum_registerDepositIdentity]
-    exact one
-  · exact refund branch
 
 /-- A deposit waits when its slot is after `finalizedSlot`.
 

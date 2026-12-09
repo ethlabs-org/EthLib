@@ -526,7 +526,9 @@ private theorem effectiveKept_excess {f : Fork} {s t : BeaconState preset f}
 private theorem effectiveKept_compounding {f : Fork} {s t : BeaconState preset f}
     {electra : .pectra ≤ f} {index : ValidatorIndex}
     (ok : switchToCompoundingValidator s electra index = .ok t) : EffectiveKept s t := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps ok
+  rcases switchToCompoundingValidator_run_or_credentials ok with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr => exact effectiveKept_setValidator rRead rWrite rfl
   exact EffectiveKept.trans (effectiveKept_setValidator run.validatorOk run.switchedOk rfl)
     (effectiveKept_excess run.queuedOk)
     (Nat.le_of_eq (sameSizes_setValidator run.switchedOk).1.symm)
@@ -2976,7 +2978,13 @@ private theorem admissionFunded_compounding {f : Fork} {s t : BeaconState preset
   have size := (switchToCompoundingValidator_compounding ok).1.1
   have kept := effectiveKept_compounding ok
   have balances : ∀ i, n ≤ i → t.balances.data[i]? = s.balances.data[i]? := by
-    obtain ⟨run, after⟩ := switchToCompoundingValidator_steps ok
+    rcases switchToCompoundingValidator_run_or_credentials ok with
+        ⟨run, after⟩ | ⟨rv, rc, rRead, rWrite⟩
+    case inr =>
+      obtain ⟨_, switched⟩ := setValidator_ok rWrite
+      intro i _
+      rw [switched]
+      rfl
     obtain ⟨queue, queued⟩ := queueExcessActiveBalance_steps run.queuedOk
     obtain ⟨_, switched⟩ := setValidator_ok run.switchedOk
     -- The new credentials keep the balances.
