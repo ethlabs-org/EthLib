@@ -106,7 +106,7 @@ private theorem getAttestationScore_exists
         (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset ∧
       score.toNat = stake (fun v => balanceAt state v.toNat) (store.supportersOf state node) := by
   -- Each counted vote names a held block, so its check can be computed.
-  have checked : ∀ entry ∈ unslashedActiveBalances state, ∀ message,
+  have checked : ∀ entry ∈ unslashedActiveList state, ∀ message,
       store.latestMessages[entry.1]? = some message →
       store.equivocatingIndices.contains entry.1 = false →
       ∃ d, (store.getSupportedNode message >>= (store.isAncestor · node)) = .ok d := by
@@ -121,7 +121,7 @@ private theorem getAttestationScore_exists
       (start := supported) (by rw [getSupportedNode_root supportedOk]; exact votedFound)
     exact ⟨d, by rw [supportedOk]; exact dOk⟩
   -- The counted balances are the stake of the supporters, all of them active.
-  have bound : ((unslashedActiveBalances state).map fun entry =>
+  have bound : ((unslashedActiveList state).map fun entry =>
       if store.voteCountsFor node entry.1 then entry.2.toNat else 0).sum ≤
       stake (fun v => balanceAt state v.toNat)
         (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset := by
@@ -129,10 +129,10 @@ private theorem getAttestationScore_exists
     exact stake_mono fun v member => List.mem_toFinset.mpr (mem_active_of_supporter within member)
   rw [store.getAttestationScore_eq_of_checked checked]
   dsimp only
-  have fits : ¬ 2 ^ 64 ≤ ((unslashedActiveBalances state).map fun entry =>
+  have fits : ¬ 2 ^ 64 ≤ ((unslashedActiveList state).map fun entry =>
       if store.voteCountsFor node entry.1 then entry.2.toNat else 0).sum := by omega
   simp only [fits, ↓reduceIte]
-  have scoreEq := UInt64.toNat_ofNat_of_lt' (n := ((unslashedActiveBalances state).map fun entry =>
+  have scoreEq := UInt64.toNat_ofNat_of_lt' (n := ((unslashedActiveList state).map fun entry =>
       if store.voteCountsFor node entry.1 then entry.2.toNat else 0).sum)
     (by simp only [UInt64.size]; omega)
   exact ⟨_, rfl, by rw [scoreEq]; exact bound, by rw [scoreEq, stake_supportersOf_eq_sum within]⟩

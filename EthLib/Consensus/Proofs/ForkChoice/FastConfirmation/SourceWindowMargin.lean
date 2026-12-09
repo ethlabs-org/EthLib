@@ -1223,7 +1223,7 @@ private theorem latest_rank_of_signed {Δ : ℕ} (sync : e.Synchronous Δ)
 private theorem active_of_mem_supportersOf {store : Store preset fork}
     {state : BeaconState preset fork} {node : ForkChoiceNode} {v : ValidatorIndex}
     (member : v ∈ store.supportersOf state node) :
-    v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset := by
+    v ∈ ((unslashedActiveList state).map (·.1)).toFinset := by
   simp only [Store.supportersOf, List.mem_toFinset, List.mem_map, List.mem_filter] at member
   obtain ⟨entry, ⟨inList, -⟩, rfl⟩ := member
   exact List.mem_toFinset.mpr (List.mem_map.mpr ⟨entry, inList, rfl⟩)
@@ -1662,7 +1662,7 @@ private theorem honest_unslashedActive_of_checkpointState {time : ℕ}
     (sourceOk : ((e.world n).state u).checkpointState checkpoint = .ok source)
     {participants : Std.TreeSet ValidatorIndex} {v : ValidatorIndex} (honest : v ∈ J)
     (member : v ∈ Store.activeMembers source participants) :
-    v ∈ ((unslashedActiveBalances source).map (·.1)).toFinset := by
+    v ∈ ((unslashedActiveList source).map (·.1)).toFinset := by
   have unslashed := Execution.notSlashed_checkpointState anchored start caller
     (fun root base found => counted u caller n base callerTime ⟨root, base, found, .inl rfl⟩)
     sourceOk v honest
@@ -2050,7 +2050,7 @@ private theorem receiver_window_member_reaches {Δ : ℕ} (sync : e.Synchronous 
     (windowOk : ((e.world k).state w).getCommitteesBetweenSlots receiverHead.root slot finish =
       .ok window)
     {source : BeaconState preset fork}
-    (active : v ∈ ((unslashedActiveBalances source).map (·.1)).toFinset)
+    (active : v ∈ ((unslashedActiveList source).map (·.1)).toFinset)
     (member : v ∈ window) :
     (v ∈ ((e.world k).state w).supportersOf source ⟨root, .pending⟩ ∨
       ((e.world k).state w).isAncestor
@@ -2191,9 +2191,9 @@ private theorem genesis_of_honest_latest {Δ time : ℕ}
 /-- On validators the source counts as unslashed and active, its counted weight is its balance. -/
 private theorem stake_counted_eq {source : BeaconState preset fork}
     {S : Finset ValidatorIndex}
-    (inside : ∀ v ∈ S, v ∈ ((unslashedActiveBalances source).map (·.1)).toFinset) :
+    (inside : ∀ v ∈ S, v ∈ ((unslashedActiveList source).map (·.1)).toFinset) :
     Models.stake (fun v =>
-        if v ∈ ((unslashedActiveBalances source).map (·.1)).toFinset
+        if v ∈ ((unslashedActiveList source).map (·.1)).toFinset
         then balanceAt source v.toNat else 0) S =
       Models.stake (fun v => balanceAt source v.toNat) S :=
   Finset.sum_congr rfl fun v member => by simp only [inside v member, ↓reduceIte]
@@ -2507,11 +2507,11 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
         computeProposerScore config source = .ok sourceScore ∧
         sourceMaximum.toNat + sourceScore.toNat + shift <
           2 * Models.stake (fun v =>
-            if v ∈ ((unslashedActiveBalances source).map (·.1)).toFinset
+            if v ∈ ((unslashedActiveList source).map (·.1)).toFinset
             then balanceAt source v.toNat else 0)
             {v ∈ ((e.world k).state w).supportersOf source ⟨root, .pending⟩ | v ∈ J} +
           Models.stake (fun v =>
-            if v ∈ ((unslashedActiveBalances source).map (·.1)).toFinset
+            if v ∈ ((unslashedActiveList source).map (·.1)).toFinset
             then balanceAt source v.toNat else 0)
             {v ∈ ((e.world k).state w).parentVotersOf source participants block parent |
               v ∈ J}) ∨
@@ -2936,11 +2936,11 @@ public theorem Execution.source_surplus_or_historical_evidence [DecidablePred (�
         computeProposerScore config source = .ok sourceScore ∧
         sourceMaximum.toNat + sourceScore.toNat + shift <
           2 * Models.stake (fun v =>
-            if v ∈ ((unslashedActiveBalances source).map (·.1)).toFinset
+            if v ∈ ((unslashedActiveList source).map (·.1)).toFinset
             then balanceAt source v.toNat else 0)
             {v ∈ ((e.world k).state w).supportersOf source ⟨root, .pending⟩ | v ∈ J} +
           Models.stake (fun v =>
-            if v ∈ ((unslashedActiveBalances source).map (·.1)).toFinset
+            if v ∈ ((unslashedActiveList source).map (·.1)).toFinset
             then balanceAt source v.toNat else 0)
             {v ∈ ((e.world k).state w).parentVotersOf source participants block parent |
               v ∈ J}) ∨
