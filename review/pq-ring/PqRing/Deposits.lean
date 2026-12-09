@@ -1,42 +1,48 @@
 import PqRing.Model
-import PqRing.EnterCoreControl
 import EthLib.Consensus.Proofs.Transition.Operations
 import EthLib.Consensus.Proofs.Mutators
 
 /-!
 # A deposit's registration, and when it makes an attesting candidate (lane R3, Deposits row)
 
-At PQ (consensus-specs fa80959a1) a deposit to a new XMSS key registers its validator when the key
-is not registered yet and the new validator's effective balance is at least
-`MIN_ACTIVATION_BALANCE` (`apply_pending_deposit`, beacon-chain.md :1754–1800). That function is
-unchanged from b002504af, so `EthLib.Consensus.applyPendingDeposit` at `.pq` is it. Activations
-follow Electra's `process_registry_updates` again (`PqRing.Model.processRegistryUpdates`).
+At PQ (consensus-specs 1dd41bfa6, as at e181c0d1e) a deposit to a new XMSS key registers its
+validator whenever the key is not registered yet, whatever its balance. A new validator that then
+has no registration (a non-XMSS key, or an XMSS key registered already) exits at once: its exit
+epoch is the current epoch and it is withdrawable `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` later. A
+new index that an older registration already names is not exited (the spec's
+`is_registered_validator` check after the append, r667). The function is R5's mirror of
+`apply_pending_deposit` in `EthLib.Consensus.applyPendingDeposit` (`work/fradamt/pq-ring`).
+Activations follow Electra's `process_registry_updates` (`PqRing.Model.processRegistryUpdates`),
+and a candidate is any validator active at the epoch and not slashed, in index order.
 
 ## Results
 
-- **Deposits.** `applyPendingDeposit_newKey`: a deposit to a new key changes nothing, or appends
-  its validator; it appends the validator's registration exactly when the deposit is XMSS, the key
-  is unregistered and the effective balance is at least `MIN_ACTIVATION_BALANCE`.
-  `applyPendingDeposit_knownKey`: a deposit to a known key changes no validator and no
-  registration. `applyPendingDeposit_newKey_not_candidate`: the new validator is no candidate at
-  any epoch; it has every epoch at `FAR_FUTURE_EPOCH`.
+- **Deposits.** `applyPendingDeposit_newKey` (D1): a deposit to a new key changes nothing, or
+  appends its validator at index `i`, the registry size. It appends the registration
+  `⟨i, depositPqData d⟩` exactly when the deposit is XMSS and its key is unregistered
+  (`depositRegisters`). The appended validator is the deposit's validator if it registers or an
+  older registration names `i`, and otherwise that validator with exit epoch `current` and
+  withdrawable epoch `current + MIN_VALIDATOR_WITHDRAWABILITY_DELAY`.
+  `applyPendingDeposit_knownKey` (D2): a deposit to a known key changes no validator and no
+  registration. `applyPendingDeposit_newKey_not_candidate` (D3): the new index is no candidate
+  at any epoch; its activation epoch is `FAR_FUTURE_EPOCH` in every arm.
+  `applyPendingDeposit_registered_nodup` (D1′): registration indices stay without duplicates.
 - **Registry pass.** `processRegistryUpdates_validator`: each validator ends the pass in one of
-  four outcomes (`RegistryOutcome`): queued, with eligibility `current + 1`; ejected, with its
-  eligibility and activation epochs kept; activated at `computeActivationExitEpoch current` by
-  the activation test; or unchanged. The finalized checkpoint, the registrations, the attesting
-  sets and the entry balance stay. `processRegistryUpdates_queue` (D4) and
-  `processRegistryUpdates_activation` (D5) read off the queue and activation outcomes.
-  EthLib proper still runs b002504af's "no activations" PQ branch; R5's mirror removes it.
-- **Q.** `processRegistryUpdates_activation_eligible`: an activation has an eligibility epoch at
-  or below the finalized epoch, so, if the finalized epoch is below `FAR_FUTURE_EPOCH`, one other
-  than `FAR_FUTURE_EPOCH`. `Q_fails_at_far_finality` checks in the kernel that the premise is
-  needed.
-- **Candidacy.** `mem_getAttestingCandidates_iff` unfolds candidacy.
-  `not_candidate_of_unactivated`: no candidate before its activation.
-  `candidate_iff_of_activated`: once activated, a registered validator is a candidate exactly
-  when it is active and not slashed, given that the finalized epoch did not fall and that no late
-  registration rewrote its eligibility epoch since.
-
+  four outcomes (`RegistryOutcome`): queued, with eligibility `current + 1`; ejected (the pass
+  calls `initiateValidatorExit`), with its eligibility and activation epochs kept; activated at
+  `computeActivationExitEpoch current` by the activation test; or unchanged. The finalized
+  checkpoint, the registrations, the attesting sets and the entry balance stay.
+  `processRegistryUpdates_queue` (D4) and `processRegistryUpdates_activation` (D5) read off the
+  queue and activation outcomes.
+- **Q.** `processRegistryUpdates_activation_eligible` (D6): an activation has an eligibility
+  epoch at or below the finalized epoch, so, if the finalized epoch is below `FAR_FUTURE_EPOCH`,
+  one other than `FAR_FUTURE_EPOCH`. `Q_fails_at_far_finality` checks in the kernel that the
+  premise is needed.
+- **Candidacy.** `mem_getAttestingCandidates_iff` (D7): for an indexable registry, `i` is a
+  candidate at `e` exactly when its validator is active at `e` and not slashed. Registration and
+  finalized eligibility are no longer read. `not_candidate_of_exit_le_activation`: a validator
+  whose exit epoch is at or before its activation epoch is never a candidate, so a validator
+  exited at deposit stays out even if the registry pass later queues and activates it.
 - **Key ownership (documented property, upstream EIP-8530 behaviour).** The first depositor to
   an XMSS-derived key holds it, unless a preregistration binding exists (EIP-8205): a deposit to a
   name that exists is credited whatever its credentials. Since spec 0ea9ee01d that costs one
@@ -49,32 +55,29 @@ follow Electra's `process_registry_updates` again (`PqRing.Model.processRegistry
 
 - `finalized < FAR_FUTURE_EPOCH` for Q, as in r483. On a run it is `checkpoints_ne_far` of the
   run invariant, as `Run.activatedEligible` uses it.
-- `finalizedMonotone` and `noLateRegistration` in `candidate_iff_of_activated`. A PQ late
-  registration sets `activation_eligibility_epoch = current + 1` on an active validator (PQ
-  :2339–2347). `noLateRegistration` is field equality (the eligibility epoch still equals the one
-  finalized at activation), not the absence of a registration event: a later rewrite can itself
-  become finalized, and R2's late-registration route (`PqRing.Registration`) covers that case.
+- `fits` (registry size ≤ `2^64`) for candidacy: a position of `2^64` or more wraps onto another
+  index, where the spec fails. On a run it holds because `getIndexForNewValidator` refuses a
+  registry of `2^64`.
 - `registrationsInRegistry` (every registration index is below the registry size) for
   `applyPendingDeposit_registered_nodup`. It is a run invariant, to be discharged by L8's
   `RegistrationsAppend`.
 
 ## Timeline
 
-This is a deterministic corollary for one path: a successful deposit at the transition out of
-epoch `E₀` that appends a new XMSS validator and registers it (D1). It holds only while that
-validator still meets the queue guard (`activation_eligibility_epoch = FAR_FUTURE_EPOCH` and
-`MIN_ACTIVATION_BALANCE` ≤ effective balance) at the next successful registry pass.
+A deterministic corollary for one path: a successful deposit at the transition out of epoch `E₀`
+that appends a new XMSS validator and registers it (D1). Registration no longer implies an
+activation balance; the queue guard still needs `activation_eligibility_epoch = FAR_FUTURE_EPOCH`
+and `MIN_ACTIVATION_BALANCE` ≤ effective balance at a successful registry pass.
 
-- Registry updates run before pending deposits (pinned PQ beacon-chain.md :1658–1677), so that
-  next pass, at the transition out of `E₀ + 1`, sets eligibility `E₀ + 2` (D4).
+- Registry updates run before pending deposits, so the first pass that can queue it is at the
+  transition out of `E₀ + 1`, which sets eligibility `E₀ + 2` (D4) if the guard holds then. An
+  underfunded registered validator waits at eligibility `FAR_FUTURE_EPOCH` until a top-up.
 - If a later pass, at the transition out of some `E'`, activates it, the activation epoch is
   `A = E' + 1 + MAX_SEED_LOOKAHEAD` (D5).
 - With `MIN_SEED_LOOKAHEAD = 1`, the attesting-set update at the transition out of `A − 2` is the
-  first that considers it, for epoch `A` (:1741–1750). It does so only if the validator is then
-  still registered, its eligibility finalized, active at `A` and unslashed (`get_attesting_candidates`,
-  :1209ff).
+  first that considers it, for epoch `A`, provided it is then active at `A` and unslashed.
 - Being a candidate does not mean being selected: core admission and the orbit draw can both miss
-  it (`compute_attesting_set`, :1552–1568).
+  it (`compute_attesting_set`).
 - A scheduled exit alone does not end candidacy before the exit epoch: candidacy reads activity
   at the epoch, not whether an exit is assigned.
 -/
@@ -91,10 +94,18 @@ variable {preset : Preset} {config : Config}
 abbrev registrationsOf (b : BeaconState preset .pq) : Array ValidatorPQRegistration :=
   (b.validatorPqRegistrations (by decide)).data
 
-/-- Whether the new validator of deposit `d`, with effective balance `eb`, registers. -/
-def depositRegisters (b : BeaconState preset .pq) (d : PendingDeposit) (eb : Gwei) : Bool :=
-  isXmssDeposit d && !isRegisteredXmssPubkey b (by decide) (xmssPubkeyOf d.pubkey) &&
-    preset.MIN_ACTIVATION_BALANCE ≤ eb
+/-- Whether the new validator of deposit `d` registers: an XMSS deposit whose key no
+registration holds. -/
+def depositRegisters (b : BeaconState preset .pq) (d : PendingDeposit) : Bool :=
+  isXmssDeposit d && !isRegisteredXmssPubkey b (by decide) (xmssPubkeyOf d.pubkey)
+
+/-- The validator a deposit creates. -/
+abbrev depositValidator (d : PendingDeposit) : Validator :=
+  getValidatorFromDeposit preset .pq d.pubkey d.withdrawalCredentials d.amount
+
+/-- Whether an older registration names index `i`. -/
+def namedBefore (b : BeaconState preset .pq) (i : ValidatorIndex) : Bool :=
+  (registrationsOf b).any (·.validatorIndex == i)
 
 /-- A new validator keeps the registrations. -/
 theorem addValidatorToRegistry_registrations {b b' : BeaconState preset .pq} {pubkey}
@@ -107,65 +118,77 @@ theorem addValidatorToRegistry_registrations {b b' : BeaconState preset .pq} {pu
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := h
   rfl
 
-/-- D1. A deposit to a key that no validator has changes nothing, or appends its validator `v` at
-index `i`, the registry size. It appends the registration `⟨i, depositPqData d⟩` exactly when the
-deposit is XMSS, its key is unregistered, and `v` has at least `MIN_ACTIVATION_BALANCE`. -/
+/-- D1. A deposit to a key that no validator has changes nothing, or appends a validator at
+index `i`, the registry size. It appends the registration `⟨i, depositPqData d⟩` exactly when
+`depositRegisters`. The appended validator is the deposit's when it registers or an older
+registration names `i`; otherwise it exits at once. -/
 theorem applyPendingDeposit_newKey {checks : SignatureChecks} {b b' : BeaconState preset .pq}
     {d : PendingDeposit} (new : b.validators.data.findIdx? (·.pubkey == d.pubkey) = none)
     (h : applyPendingDeposit config checks b d = .ok b') :
     b' = b ∨
       ∃ i : ValidatorIndex, i.toNat = b.validators.data.size ∧
-        b'.validators.data = b.validators.data.push
-          (getValidatorFromDeposit preset .pq d.pubkey d.withdrawalCredentials d.amount) ∧
         registrationsOf b' = registrationsOf b ++
-          (if depositRegisters b d (getValidatorFromDeposit preset .pq d.pubkey
-              d.withdrawalCredentials d.amount).effectiveBalance
-            then #[⟨i, depositPqData d⟩] else #[]) := by
-  unfold applyPendingDeposit at h
-  simp only [new] at h
+          (if depositRegisters b d then #[⟨i, depositPqData d⟩] else #[]) ∧
+        ((depositRegisters b d || namedBefore b i) = true →
+          b'.validators.data = b.validators.data.push (depositValidator (preset := preset) d)) ∧
+        ((depositRegisters b d || namedBefore b i) = false →
+          ∃ withdrawable, addChecked (getCurrentEpoch b) config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY =
+              .ok withdrawable ∧
+            b'.validators.data = b.validators.data.push { depositValidator (preset := preset) d with
+              exitEpoch := getCurrentEpoch b, withdrawableEpoch := withdrawable }) := by
   by_cases bls : d.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0]
-  · simp only [show Fork.hegota ≤ Fork.pq from by decide, bls, and_self, ↓reduceIte, pure,
+  · unfold applyPendingDeposit at h
+    simp only [new, show Fork.hegota ≤ Fork.pq from by decide, bls, and_self, ↓reduceIte, pure,
       Except.pure, Except.ok.injEq] at h
     exact .inl h.symm
-  simp only [bls, and_false, ↓reduceIte, show Fork.pq ≤ Fork.pq from Nat.le_refl _,
-    ↓reduceDIte] at h
-  obtain ⟨created, -, h⟩ := bind_ok_iff.mp h
-  cases created
-  · simp only [Bool.false_eq_true, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at h
-    exact .inl h.symm
-  simp only [↓reduceIte] at h
-  cases indexOk : liftAccessor (getIndexForNewValidator b) with
-  | error _ => simp [indexOk, bind, Except.bind] at h
-  | ok index =>
-  cases addedOk : addValidatorToRegistry b d.pubkey d.withdrawalCredentials d.amount with
-  | error _ => simp [indexOk, addedOk, bind, Except.bind] at h
-  | ok added =>
-  cases vOk : liftAccessor (getValidator added index) with
-  | error _ => simp [indexOk, addedOk, vOk, bind, Except.bind] at h
-  | ok v =>
-  simp only [indexOk, addedOk, vOk, bind, Except.bind, pure, Except.pure] at h
-  simp only [liftAccessor_ok] at indexOk vOk
+  rcases applyPendingDeposit_new_pq (Nat.le_refl _) new (by simp [bls]) h with ⟨rfl, -⟩ |
+    ⟨-, added, addedOk, heze, index, idxOk, arm⟩
+  · exact .inl rfl
   have pushed := addValidatorToRegistry_validators_eq_push addedOk
   have regs := addValidatorToRegistry_registrations addedOk
-  have atEnd := (getIndexForNewValidator_ok_iff.mp indexOk).2
-  have vIs : v = getValidatorFromDeposit preset .pq d.pubkey d.withdrawalCredentials d.amount := by
-    rw [getValidator_eq_getValidatorAt, getValidatorAt_eq_ok_iff, pushed, atEnd,
-      Array.getElem?_push_size] at vOk
-    exact (Option.some.inj vOk).symm
-  subst vIs
-  refine .inr ⟨index, atEnd, ?_, ?_⟩
-  · split at h <;> cases h <;> exact pushed
-  · have same : depositRegisters b d (getValidatorFromDeposit preset .pq d.pubkey
-        d.withdrawalCredentials d.amount).effectiveBalance =
-        mayEnter added (by decide) d (getValidatorFromDeposit preset .pq d.pubkey
-          d.withdrawalCredentials d.amount).effectiveBalance := by
-      simp only [depositRegisters, mayEnter, isRegisteredXmssPubkey]
-      rw [show (added.validatorPqRegistrations (by decide)).data =
-        (b.validatorPqRegistrations (by decide)).data from regs]
-    rw [same]
-    split at h <;> rename_i registers <;> cases h
-    · simp [registers, registrationsOf, registerDepositIdentity, regs]
-    · simp [registers, regs]
+  have atEnd := (getIndexForNewValidator_ok_iff.mp idxOk).2
+  have enter : mayEnter added heze d = depositRegisters b d := by
+    simp only [mayEnter, depositRegisters, isRegisteredXmssPubkey]
+    rw [show (added.validatorPqRegistrations heze).data = registrationsOf added from rfl, regs]
+  have named : isRegisteredValidator added (Nat.le_refl _) index = namedBefore b index := by
+    simp only [isRegisteredValidator, namedBefore]
+    rw [show (added.validatorPqRegistrations _).data = registrationsOf added from rfl, regs]
+  refine .inr ⟨index, atEnd, ?_, ?_, ?_⟩
+  · rcases arm with ⟨m, rfl⟩ | ⟨m, -, rfl⟩ | ⟨m, -, val, wd, -, -, set⟩
+    · rw [enter] at m
+      simp [m, registrationsOf, registerDepositIdentity, regs]
+    · rw [enter] at m
+      simp [m, regs]
+    · rw [enter] at m
+      obtain ⟨_, rfl⟩ := setValidator_ok set
+      change registrationsOf added = _
+      simp [m, regs]
+  · intro yes
+    rcases arm with ⟨m, rfl⟩ | ⟨m, -, rfl⟩ | ⟨m, r, -⟩
+    · exact pushed
+    · exact pushed
+    · rw [enter] at m; rw [named] at r
+      simp [m, r] at yes
+  · intro no
+    rcases arm with ⟨m, -⟩ | ⟨m, r, -⟩ | ⟨-, -, val, wd, vOk, dOk, set⟩
+    · rw [enter] at m; simp [m] at no
+    · rw [enter] at m; rw [named] at r; simp [m, r] at no
+    · have vIs : val = depositValidator (preset := preset) d := by
+        rw [getValidator_eq_getValidatorAt, getValidatorAt_eq_ok_iff, pushed, atEnd,
+          Array.getElem?_push_size] at vOk
+        exact (Option.some.inj vOk).symm
+      subst vIs
+      obtain ⟨inside, rfl⟩ := setValidator_ok set
+      have slot : getCurrentEpoch added = getCurrentEpoch b :=
+        by rw [getCurrentEpoch, getCurrentEpoch, addValidatorToRegistry_slot addedOk]
+      refine ⟨wd, by rw [← slot]; exact dOk, ?_⟩
+      rw [← slot]
+      change added.validators.data.set index.toNat _ inside = _
+      rw [show ∀ x, added.validators.data.set index.toNat x inside =
+          added.validators.data.setIfInBounds index.toNat x from
+        fun x => by simp [Array.setIfInBounds_def, inside], pushed, atEnd,
+        Array.setIfInBounds_def]
+      simp [Array.set_push]
 
 /-- D2. A deposit to a known key changes no validator and no registration. -/
 theorem applyPendingDeposit_knownKey {checks : SignatureChecks} {b b' : BeaconState preset .pq}
@@ -180,85 +203,106 @@ theorem applyPendingDeposit_knownKey {checks : SignatureChecks} {b b' : BeaconSt
 
 /-! ## Candidacy -/
 
-/-- Candidacy unfolded: registered, present, active at `e`, not slashed, and with its eligibility
-epoch finalized. -/
-theorem mem_getAttestingCandidates_iff {s : RingState preset} {i : ValidatorIndex} {e : Epoch} :
-    i ∈ getAttestingCandidates s e ↔ i ∈ registeredIndices s ∧
+/-- D7. For an indexable registry, `i` is a candidate at `e` exactly when its validator is
+active at `e` and not slashed. -/
+theorem mem_getAttestingCandidates_iff {s : RingState preset} {i : ValidatorIndex} {e : Epoch}
+    (fits : s.beacon.validators.data.size ≤ 2 ^ 64) :
+    i ∈ getAttestingCandidates s e ↔
       ∃ v, s.beacon.validators.data[i.toNat]? = some v ∧ isActiveValidator v e = true ∧
-        v.slashed = false ∧ v.activationEligibilityEpoch ≤ s.beacon.finalizedCheckpoint.epoch := by
+        v.slashed = false := by
   unfold getAttestingCandidates
-  rw [List.mem_filter]
-  apply and_congr_right
-  intro _
-  unfold isAttestingCandidate hasFinalizedRegistration
-  cases h : s.beacon.validators.data[i.toNat]? with
-  | none => simp
-  | some v =>
-    cases active : isActiveValidator v e <;> cases slashed : v.slashed <;> simp [active, slashed]
+  constructor
+  · intro h
+    obtain ⟨⟨v, j⟩, at_j, out⟩ := List.mem_filterMap.mp h
+    have at_j := List.mem_zipIdx_iff_getElem?.mp at_j
+    simp only [Array.getElem?_toList] at at_j
+    simp only [Option.ite_none_right_eq_some, Option.some.injEq] at out
+    obtain ⟨cond, rfl⟩ := out
+    have lt := (Array.getElem?_eq_some_iff.mp at_j).1
+    have hj : j.toUInt64.toNat = j := Nat.mod_eq_of_lt (by omega)
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at cond
+    exact ⟨v, hj.symm ▸ at_j, cond.1, cond.2⟩
+  · rintro ⟨v, at_i, active, clean⟩
+    refine List.mem_filterMap.mpr ⟨(v, i.toNat), List.mem_zipIdx_iff_getElem?.mpr (by simp [at_i]),
+      ?_⟩
+    simp [active, clean]
 
-/-- A validator whose activation epoch is `FAR_FUTURE_EPOCH` is no candidate at any epoch. -/
-theorem not_candidate_of_unactivated {s : RingState preset} {i : ValidatorIndex} {v : Validator}
+/-- A validator whose exit epoch is at or before its activation epoch is active at no epoch, so
+it is never a candidate. A validator with activation epoch `FAR_FUTURE_EPOCH` is a case. -/
+theorem not_candidate_of_exit_le_activation {s : RingState preset} {i : ValidatorIndex}
+    {v : Validator} (fits : s.beacon.validators.data.size ≤ 2 ^ 64)
     (at_i : s.beacon.validators.data[i.toNat]? = some v)
-    (unactivated : v.activationEpoch = FAR_FUTURE_EPOCH) (e : Epoch) :
+    (never : v.exitEpoch ≤ v.activationEpoch) (e : Epoch) :
     i ∉ getAttestingCandidates s e := by
-  rw [mem_getAttestingCandidates_iff]
-  rintro ⟨-, w, at_i', active, -⟩
+  rw [mem_getAttestingCandidates_iff fits]
+  rintro ⟨w, at_i', active, -⟩
   rw [at_i] at at_i'
   cases at_i'
-  simp only [isActiveValidator, unactivated, Bool.and_eq_true, decide_eq_true_eq] at active
-  have := UInt64.le_iff_toNat_le.mp active.1
-  have := UInt64.lt_iff_toNat_lt.mp active.2
-  have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-  have := v.exitEpoch.toNat_lt
-  omega
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
+  exact absurd (UInt64.lt_of_le_of_lt (UInt64.le_trans never active.1) active.2) (UInt64.lt_irrefl _)
 
 /-- D3. After a deposit to a new key, the new index (the old registry size) is no candidate at any
-epoch: either no validator was added, or the added one has activation epoch `FAR_FUTURE_EPOCH`. -/
+epoch: no validator was added, or the added one has activation epoch `FAR_FUTURE_EPOCH`. -/
 theorem applyPendingDeposit_newKey_not_candidate {checks : SignatureChecks} {s : RingState preset}
     {b' : BeaconState preset .pq} {d : PendingDeposit}
     (new : s.beacon.validators.data.findIdx? (·.pubkey == d.pubkey) = none)
     (h : applyPendingDeposit config checks s.beacon d = .ok b') {i : ValidatorIndex}
     (fresh : i.toNat = s.beacon.validators.data.size) (e : Epoch) :
     i ∉ getAttestingCandidates { s with beacon := b' } e := by
-  rcases applyPendingDeposit_newKey new h with rfl | ⟨_, _, pushed, -⟩
-  · rw [mem_getAttestingCandidates_iff]
-    rintro ⟨-, v, at_i, -⟩
+  have small := i.toNat_lt
+  have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  show i ∉ getAttestingCandidates ⟨b', s.attestingSets, s.coreEntryBalance⟩ e
+  rcases applyPendingDeposit_newKey new h with rfl | ⟨_, _, -, kept, exited⟩
+  · rw [mem_getAttestingCandidates_iff (show s.beacon.validators.data.size ≤ 2 ^ 64 by omega)]
+    rintro ⟨v, at_i, -⟩
     simp [fresh] at at_i
-  · exact not_candidate_of_unactivated (v := getValidatorFromDeposit preset .pq d.pubkey
-      d.withdrawalCredentials d.amount) (by simp [pushed, fresh]) rfl e
+  · cases yes : (depositRegisters s.beacon d || namedBefore s.beacon _)
+    · obtain ⟨_, -, pushed⟩ := exited yes
+      refine not_candidate_of_exit_le_activation (s := ⟨b', s.attestingSets, s.coreEntryBalance⟩)
+        (by show b'.validators.data.size ≤ _; rw [pushed]; simp; omega)
+        (by show b'.validators.data[i.toNat]? = _; rw [pushed, fresh]; exact Array.getElem?_push_size) ?_ e
+      apply UInt64.le_iff_toNat_le.mpr
+      have := (getCurrentEpoch s.beacon).toNat_lt
+      simp only [getValidatorFromDeposit]
+      omega
+    · have pushed := kept yes
+      refine not_candidate_of_exit_le_activation (s := ⟨b', s.attestingSets, s.coreEntryBalance⟩)
+        (by show b'.validators.data.size ≤ _; rw [pushed]; simp; omega)
+        (by show b'.validators.data[i.toNat]? = _; rw [pushed, fresh]; exact Array.getElem?_push_size) ?_ e
+      exact UInt64.le_refl _
 
-/-- After a deposit, the registered indices still have no duplicates, if every registration
+/-- The validator indices that registrations name, in registration order. -/
+def registrationIndices (b : BeaconState preset .pq) : List ValidatorIndex :=
+  (registrationsOf b).toList.map (·.validatorIndex)
+
+/-- D1′. After a deposit, registration indices still have no duplicates, if every registration
 names a validator in the registry. That premise is a run invariant (L8's `RegistrationsAppend`). -/
-theorem applyPendingDeposit_registered_nodup {checks : SignatureChecks} {s : RingState preset}
-    {b' : BeaconState preset .pq} {d : PendingDeposit}
-    (registrationsInRegistry : ∀ r ∈ registrationsOf s.beacon,
-      r.validatorIndex.toNat < s.beacon.validators.data.size)
-    (nodup : (registeredIndices s).Nodup)
-    (h : applyPendingDeposit config checks s.beacon d = .ok b') :
-    (registeredIndices { s with beacon := b' }).Nodup := by
-  cases found : s.beacon.validators.data.findIdx? (·.pubkey == d.pubkey) with
+theorem applyPendingDeposit_registered_nodup {checks : SignatureChecks}
+    {b b' : BeaconState preset .pq} {d : PendingDeposit}
+    (registrationsInRegistry : ∀ r ∈ registrationsOf b,
+      r.validatorIndex.toNat < b.validators.data.size)
+    (nodup : (registrationIndices b).Nodup)
+    (h : applyPendingDeposit config checks b d = .ok b') :
+    (registrationIndices b').Nodup := by
+  cases found : b.validators.data.findIdx? (·.pubkey == d.pubkey) with
   | some _ =>
     obtain ⟨-, regs⟩ := applyPendingDeposit_knownKey found h
-    simp only [registeredIndices]
-    rw [show (b'.validatorPqRegistrations (by decide)).data = registrationsOf b' from rfl, regs]
-    exact nodup
+    simpa [registrationIndices, regs] using nodup
   | none =>
-    rcases applyPendingDeposit_newKey found h with rfl | ⟨i, fresh, -, regs⟩
+    rcases applyPendingDeposit_newKey found h with rfl | ⟨i, fresh, regs, -⟩
     · exact nodup
-    · have old : registeredIndices { s with beacon := b' } = registeredIndices s ++
-          (if depositRegisters s.beacon d (getValidatorFromDeposit preset .pq d.pubkey
-              d.withdrawalCredentials d.amount).effectiveBalance then [i] else []) := by
-        simp only [registeredIndices]
-        rw [show (b'.validatorPqRegistrations (by decide)).data = registrationsOf b' from rfl, regs]
-        split <;> simp [registrationsOf]
+    · have old : registrationIndices b' = registrationIndices b ++
+          (if depositRegisters b d then [i] else []) := by
+        simp only [registrationIndices, regs]
+        split <;> simp
       rw [old]
       split
       · refine List.nodup_append.mpr ⟨nodup, List.nodup_singleton _, ?_⟩
-        intro a ha b hb
-        simp only [List.mem_singleton] at hb
-        subst hb
+        intro a ha c hc
+        simp only [List.mem_singleton] at hc
+        subst hc
         rintro rfl
-        simp only [registeredIndices, List.mem_map, Array.mem_toList_iff] at ha
+        simp only [registrationIndices, List.mem_map, Array.mem_toList_iff] at ha
         obtain ⟨r, hr, rfl⟩ := ha
         have := registrationsInRegistry r hr
         omega
@@ -523,29 +567,6 @@ theorem processRegistryUpdates_activation_eligible {s t : RingState preset}
   rw [far] at le
   exact absurd (UInt64.lt_of_lt_of_le finalizedBelowFar le) (UInt64.lt_irrefl _)
 
-/-- D7. Once activated with its eligibility epoch finalized, a registered validator is a
-candidate exactly when it is active and not slashed. The premises are named for a run:
-`eligibleAtActivation` is what D5 gives at the activating pass; `finalizedMonotone` that the
-finalized epoch did not fall since; `noLateRegistration` that its eligibility epoch still
-equals that one (field equality; a late registration that rewrote it is R2's route). -/
-theorem candidate_iff_of_activated {t : RingState preset} {i : ValidatorIndex} {w : Validator}
-    {eligibility finalized₀ : Epoch} (at_i : t.beacon.validators.data[i.toNat]? = some w)
-    (eligibleAtActivation : eligibility ≤ finalized₀)
-    (noLateRegistration : w.activationEligibilityEpoch = eligibility)
-    (finalizedMonotone : finalized₀ ≤ t.beacon.finalizedCheckpoint.epoch) (e : Epoch) :
-    i ∈ getAttestingCandidates t e ↔
-      i ∈ registeredIndices t ∧ isActiveValidator w e = true ∧ w.slashed = false := by
-  rw [mem_getAttestingCandidates_iff]
-  constructor
-  · rintro ⟨registered, w', at_i', active, slashed, -⟩
-    rw [at_i] at at_i'
-    cases at_i'
-    exact ⟨registered, active, slashed⟩
-  · rintro ⟨registered, active, slashed⟩
-    refine ⟨registered, w, at_i, active, slashed, ?_⟩
-    rw [noLateRegistration]
-    exact UInt64.le_trans eligibleAtActivation finalizedMonotone
-
 /-! ## Preregistration bindings (EIP-8205) -/
 
 /-- A deposit request to an XMSS key that has a preregistration binding in state, with other
@@ -569,7 +590,89 @@ theorem processDepositRequest_drops_unbound {b b' : BeaconState preset .pq}
 
 namespace QControl
 
-open EnterCoreControl (s0)
+open Serialization.Ssz
+
+/-- An active, non-exiting validator with effective balance `b` Gwei and a fixed key byte. -/
+def validatorWith (key : UInt8) (b : Gwei) : Validator :=
+  ⟨⟨Vector.replicate 48 key⟩, Vector.replicate 32 2, b, false, 0, 0, FAR_FUTURE_EPOCH,
+    FAR_FUTURE_EPOCH⟩
+
+/-- A bid with no value, to fill the bid field of the state. -/
+def anyBid : ExecutionPayloadBid Preset.minimal .pq where
+  parentBlockHash := Vector.replicate 32 9
+  parentBlockRoot := Vector.replicate 32 4
+  blockHash := Vector.replicate 32 1
+  prevRandao := Vector.replicate 32 5
+  feeRecipient := Vector.replicate 20 0
+  gasLimit := 0
+  builderIndex := BUILDER_INDEX_SELF_BUILD
+  slot := 79
+  value := 0
+  executionPayment := 0
+  blobKzgCommitments := ⟨#[], Nat.zero_le _⟩
+  executionRequestsRoot := Vector.replicate 32 0
+
+/-- A PQ state at slot 80 with three registered validators (the fixture of
+`PqRing.EnterCoreControl`, on the ring mirror's state). -/
+def s0 : BeaconState Preset.minimal .pq where
+  genesisTime := 0
+  genesisValidatorsRoot := Vector.replicate 32 0
+  slot := 80
+  forkVersions := ⟨Vector.replicate 4 0, Vector.replicate 4 0, 0⟩
+  latestBlockHeader := ⟨70, 1, Vector.replicate 32 6, Vector.replicate 32 0,
+    Vector.replicate 32 8⟩
+  blockRoots := .ofVector (Vector.replicate _ (Vector.replicate 32 4))
+  stateRoots := .ofVector (Vector.replicate _ (Vector.replicate 32 0))
+  historicalRoots := ⟨#[], Nat.zero_le _⟩
+  eth1Data := fun h => absurd h (by decide)
+  eth1DataVotes := fun h => absurd h (by decide)
+  eth1DepositIndex := fun h => absurd h (by decide)
+  validators := .ofData #[validatorWith 7 32000000000, validatorWith 8 2048000000000,
+    validatorWith 9 64000000000] (fun h => absurd h (by decide))
+  balances := ⟨#[32000000000, 2048000000000, 64000000000], fun h => absurd h (by decide)⟩
+  randaoMixes := .ofVector (Vector.replicate _ (Vector.replicate 32 5))
+  slashings := .ofVector (Vector.replicate _ 0)
+  previousEpochAttestations := fun h => absurd h (by decide)
+  currentEpochAttestations := fun h => absurd h (by decide)
+  previousEpochParticipation := fun _ => ⟨#[0, 0, 0], fun h => absurd h (by decide)⟩
+  currentEpochParticipation := fun _ => ⟨#[0, 0, 0], fun h => absurd h (by decide)⟩
+  justificationBits := ⟨Vector.replicate _ false⟩
+  previousJustifiedCheckpoint := ⟨0, Vector.replicate 32 0⟩
+  currentJustifiedCheckpoint := ⟨0, Vector.replicate 32 0⟩
+  finalizedCheckpoint := ⟨8, Vector.replicate 32 0⟩
+  inactivityScores := fun _ => ⟨#[0, 0, 0], fun h => absurd h (by decide)⟩
+  currentSyncCommittee := fun h => absurd h.2 (by decide)
+  nextSyncCommittee := fun h => absurd h.2 (by decide)
+  latestExecutionPayloadHeader := fun h => absurd h.2 (by decide)
+  latestBlockHash := fun _ => Vector.replicate 32 9
+  nextWithdrawalIndex := fun _ => 0
+  nextWithdrawalValidatorIndex := fun _ => 0
+  historicalSummaries := fun _ => ⟨#[], Nat.zero_le _⟩
+  depositRequestsStartIndex := fun h => absurd h.2 (by decide)
+  depositBalanceToConsume := fun _ => 0
+  exitBalanceToConsume := fun _ => 0
+  earliestExitEpoch := fun _ => 0
+  consolidationBalanceToConsume := fun _ => 0
+  earliestConsolidationEpoch := fun _ => 0
+  pendingDeposits := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
+  pendingPartialWithdrawals := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
+  pendingConsolidations := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
+  proposerLookahead := fun _ => Vector.replicate _ 0
+  builders := fun _ => ⟨#[]⟩
+  nextWithdrawalBuilderIndex := fun _ => 0
+  executionPayloadAvailability := fun _ => ⟨Vector.replicate _ false⟩
+  builderPendingPayments := fun _ => .ofVector (Vector.replicate _ BuilderPendingPayment.empty)
+  builderPendingWithdrawals := fun _ => ⟨#[]⟩
+  latestExecutionPayloadBid := fun _ => anyBid
+  payloadExpectedWithdrawals := fun _ => ⟨#[], Nat.zero_le _⟩
+  ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
+  validatorPqRegistrations := fun _ =>
+    ⟨#[⟨0, Vector.replicate 64 1⟩, ⟨1, Vector.replicate 64 2⟩, ⟨2, Vector.replicate 64 3⟩]⟩
+  builderPqRegistrations := fun _ => ⟨#[]⟩
+  validatorPreregistrations := fun _ => ⟨#[]⟩
+  attestingSets := fun _ => Vector.replicate _ default
+  coreEntryBalance := fun _ => 0
+
 
 /-- A validator with eligibility and activation epochs `FAR_FUTURE_EPOCH` and 16 ETH, below
 `MIN_ACTIVATION_BALANCE`, so it may not join the activation queue. -/
@@ -589,7 +692,7 @@ def farFinal : RingState Preset.minimal :=
 /-- At finalized epoch `FAR_FUTURE_EPOCH` the pass activates `low`, whose eligibility epoch stays
 `FAR_FUTURE_EPOCH`: the activation test `FAR ≤ FAR` passes. -/
 theorem Q_fails_at_far_finality :
-    (match processRegistryUpdates ringMinimalConfig farFinal with
+    (match processRegistryUpdates Config.minimal farFinal with
       | .ok t => (t.beacon.validators.data[0]?.map fun w =>
           w.activationEpoch != FAR_FUTURE_EPOCH &&
             w.activationEligibilityEpoch == FAR_FUTURE_EPOCH).getD false
