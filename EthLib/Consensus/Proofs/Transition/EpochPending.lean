@@ -99,7 +99,8 @@ theorem depositTargetStatus_applyPendingDeposit {deposit : PendingDeposit}
       have : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
       omega
     have small := addValidatorToRegistry_size_lt added
-    simp only [depositTargetStatus, getValidator, pushed, Array.findIdx?_push]
+    simp only [depositTargetStatus, getValidator, PqDepositIdentity.registerDepositIdentity,
+      pushed, Array.findIdx?_push]
     cases found : state.validators.data.findIdx? (·.pubkey == pubkey) with
     | some position =>
       -- The validator found before keeps its position, below the new one.
@@ -860,6 +861,7 @@ theorem processPendingDeposits_getElem? {fork : Fork} {s t : BeaconState preset 
     have inside := (Array.getElem?_eq_some_iff.mp previous).1
     have pushed := addValidatorToRegistry_validators_eq_push added
     change _ = _ at pushed
+    try simp only [PqDepositIdentity.registerDepositIdentity]
     show (_ : BeaconState preset fork).validators.data[_]? = _
     rw [pushed, Array.getElem?_push]
     simp only [Nat.ne_of_lt inside, ↓reduceIte]
