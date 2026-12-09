@@ -33,9 +33,10 @@ one branch and key B on the other, while both share the finalized checkpoint at 
 slashing (53bf6bfad); fa80959a1's `has_finalized_registration` would also pass, with eligibility 0.
 
 The upgrade is EthLib's `upgradeToPq` at the ring mirror. Its success is proved from
-`upgradeToPq_exists_ok` (`Totality.UpgradeNext`): the attesting sets of epochs 10 and 11 read only
-the registry and the mixes (`computeUpgradeAttestingSet_eq`), which the kernel evaluates on the
-common state; the departure queues restart because the merged upgrade holds the set of its epoch
+`upgradeToPq_exists_ok` (`Totality.UpgradeNext`), which computes the attesting sets of epochs 10
+and 11 from `AttestingSetFits` on the minimal preset. `upgradeAttestingSets_ok` also shows them
+directly: they read only the registry and the mixes (`computeUpgradeAttestingSet_eq`), which the
+kernel evaluates on the common state. The departure queues restart because the merged upgrade holds the set of its epoch
 (`ringHolds_of_upgradeToPqMerged`, `restart_ok`).
 
 **The caveat this control supports (option (a), #13 r586).** Key agreement holds from the first
@@ -408,7 +409,7 @@ theorem upgrade_ok {key : Vector UInt8 64}
     (show heze.balances.data.size = heze.validators.data.size from rfl) (show heze.validators.data.size ≤ 2 ^ 64 by decide)
     inRegistry (show 2 * balanceSum heze < 2 ^ 64 by decide +kernel)
     (by rw [epoch]; decide) (by decide) (by rw [epoch]; decide) (by decide) (by rw [epoch]; decide)
-    ?_ ?_
+    (by rw [epoch]; decide) (by decide +kernel) (by decide) ?_ ?_
   · intro m mergeOk
     rw [merged, Except.ok.injEq] at mergeOk
     subst mergeOk
@@ -417,10 +418,7 @@ theorem upgrade_ok {key : Vector UInt8 64}
           payment.withdrawal.builderIndex.toNat < (heze.builders (by decide)).data.size by
         decide +kernel,
       exists_ok_of_isOk (show (getBuilderPaymentQuorumThreshold heze).isOk = true by
-        decide +kernel), ?_, ?_⟩
-    · intro delay out outOk post validators slot mixes _
-      exact upgradeAttestingSets_ok
-        (validators.trans (computeValidators_eq registered₀ registered₁ outOk)) mixes slot
+        decide +kernel), ?_⟩
     · intro delay out outOk post validators mixes _ offset within
       have registry : post.validators.data = heze.validators.data :=
         validators.trans (computeValidators_eq registered₀ registered₁ outOk)
