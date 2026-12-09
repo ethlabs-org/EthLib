@@ -829,10 +829,12 @@ theorem registryLifecycle_processParentExecutionPayload_atFork
       · exact .refl _
       · exact registryLifecycle_initiateValidatorExit exited) computed
 
-theorem registryLifecycle_processParentExecutionPayload (_beforePq : fork < .pq)
+theorem registryLifecycle_processParentExecutionPayload (beforePq : fork < .pq)
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     RegistryLifecycle state after :=
+  -- The premise stays, unused, so that named arguments of old readers still apply.
+  have _ := beforePq
   registryLifecycle_processParentExecutionPayload_atFork computed
 
 theorem registryLifecycle_processExecutionRequests {body : BeaconBlockBody preset fork}
