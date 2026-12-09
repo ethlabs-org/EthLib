@@ -31,6 +31,16 @@ open Base
 
 variable {preset : Preset} {fork : Fork}
 
+/-- Whether the total list counts the validator at a registry position as active.
+
+From PQ it reads the marks of the total active indices of the current epoch. -/
+def listActiveAt (state : BeaconState preset fork) (validator : Validator) (position : Nat) :
+    Bool :=
+  if .pq ≤ fork then
+    (markIndices state.validators.data.size
+      (getActiveValidatorIndices state (getCurrentEpoch state))).getD position false
+  else isActiveValidator validator (getCurrentEpoch state)
+
 /-- The index and effective balance of each unslashed validator active in the epoch of a state.
 
 **Not the spec function from PQ:** it reads the total `getActiveValidatorIndices`.
@@ -38,17 +48,31 @@ variable {preset : Preset} {fork : Fork}
 So it is defined where `unslashedActiveBalances` raises; where that read succeeds, the two agree.
 -/
 def unslashedActiveList (state : BeaconState preset fork) : List (ValidatorIndex × Gwei) :=
-  let epoch := getCurrentEpoch state
-  -- From PQ, the marks of the total active indices of the current epoch.
-  let attesting := if .pq ≤ fork then
-      some (markIndices state.validators.data.size (getActiveValidatorIndices state epoch))
-    else none
   state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
-    let active := match attesting with
-      | some marks => marks.getD index false
-      | none => isActiveValidator validator epoch
-    if active && !validator.slashed then some (index.toUInt64, validator.effectiveBalance)
+    if listActiveAt state validator index && !validator.slashed then
+      some (index.toUInt64, validator.effectiveBalance)
     else none
+
+/-- The activity test of the total list at a registry position is `isAttestingAtFork`.
+
+The position must fit 64 bits. -/
+theorem listActiveAt_eq {state : BeaconState preset fork} {validator : Validator}
+    {position : Nat} (inside : position < state.validators.data.size) (small : position < 2 ^ 64) :
+    listActiveAt state validator position =
+      isAttestingAtFork state position.toUInt64 validator (getCurrentEpoch state) := by
+  by_cases pq : Fork.pq ≤ fork
+  · simp only [listActiveAt, pq, ↓reduceIte, isAttestingAtFork, dite_true,
+      Array.getD_eq_getD_getElem?, getElem?_markIndices, inside, Option.getD_some]
+    rw [Bool.eq_iff_iff, List.any_eq_true, List.contains_iff_mem]
+    constructor
+    · rintro ⟨index, member, named⟩
+      have same : index = position.toUInt64 := by
+        rw [← beq_iff_eq.mp named, Nat.toUInt64_eq, UInt64.ofNat_toNat]
+      exact same ▸ member
+    · intro member
+      refine ⟨_, member, beq_iff_eq.mpr ?_⟩
+      rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' small]
+  · simp [listActiveAt, pq, isAttestingAtFork]
 
 /-- The read of the unslashed active validators succeeds when the current attesting set is held.
 
@@ -56,7 +80,7 @@ It is then the total list. -/
 theorem unslashedActiveBalances_ok {state : BeaconState preset fork}
     (held : AttestingSetHeld state (getCurrentEpoch state)) :
     unslashedActiveBalances state = .ok (unslashedActiveList state) := by
-  unfold unslashedActiveBalances unslashedActiveList
+  unfold unslashedActiveBalances unslashedActiveList listActiveAt
   by_cases pq : Fork.pq ≤ fork
   · have checked : getActiveValidatorIndicesChecked state (getCurrentEpoch state) =
         .ok (getActiveValidatorIndices state (getCurrentEpoch state)) :=
