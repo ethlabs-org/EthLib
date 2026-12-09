@@ -385,12 +385,19 @@ private theorem kept_block {fork : Fork} {a t : BeaconState preset fork}
   exact Run.withdrawableKept_of_same_epoch (Run.nil.snoc (Step.block engine signed due ok))
     (by simp only [getCurrentEpoch, frame.slot]) matched
 
-/-- A run keeps an assigned exit at its epoch and keeps a slashed key slashed.
+/-- A run that does not cross the upgrade to PQ keeps an assigned exit at its epoch and a slashed
+key slashed.
 
 The withdrawable epoch of a key with an assigned exit can only rise, and only for a slashed key.
 
-The state invariant holds at the start. The run ends before PQ or starts from PQ: the upgrade to
-PQ can lower an assigned exit to the PQ fork epoch. -/
+The state invariant holds at the start. The run ends before PQ or starts from PQ.
+
+A run that crosses the upgrade to PQ can fail two fields. The upgrade lowers an assigned exit after
+the PQ fork epoch to that epoch (`upgradePqValidator_lowers_exit`), which breaks `life`. For an
+unregistered, unslashed key with an assigned exit, it also sets the withdrawable epoch to the
+minimum of the old one and the fork epoch plus the delay (`upgradePqValidator_eq`), which breaks
+`withdrawable`. For example, with the fork at epoch 10 and a delay of 4, exit 20 and withdrawable
+24 become exit 10 and withdrawable 14. -/
 theorem Run.registryKept {x y : ForkedBeaconState preset}
     (holds : Invariant x.state) (tail : Run config checks x y)
     (sides : y.fork < .pq ∨ .pq ≤ x.fork) :

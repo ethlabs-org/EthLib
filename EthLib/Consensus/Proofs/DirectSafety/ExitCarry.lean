@@ -193,12 +193,20 @@ private theorem scheduled_charge {w x : ForkedBeaconState preset}
     (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH)
     (late : (getCurrentEpoch x.state).toNat < v.exitEpoch.toNat) :
     ∃ c ∈ suffix.departureCharges, c.index = i ∧ c.epoch = v.exitEpoch.toNat := by
+  -- Before PQ no exit is outside the queue.
+  have xEarly : x.fork < .pq := Nat.lt_trans early (by decide)
+  have queued {c : DepartureCharge} {u : Validator}
+      (epoch : c.epoch = u.exitEpoch.toNat ∨ .pq ≤ x.fork ∧ PqUnqueuedExit config u) :
+      c.epoch = u.exitEpoch.toNat :=
+    epoch.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt xEarly)
   cases initial : w.state.validators.data[i]? with
   | some old =>
     by_cases unset : old.exitEpoch = FAR_FUTURE_EPOCH
-    · exact suffix.departure_charge_of_assigned i old v initial found unset assigned
+    · obtain ⟨c, member, index, epoch⟩ :=
+        suffix.departure_charge_of_assigned i old v initial found unset assigned
+      exact ⟨c, member, index, queued epoch⟩
     · -- An exit assigned at `w` is kept, so it falls at or before the epoch of `x`.
-      obtain ⟨later, laterFound, kept⟩ := suffix.registryLifecycle.validators i old initial
+      obtain ⟨later, laterFound, kept⟩ := (suffix.registryLifecycle xEarly).validators i old initial
       have same : later = v := Option.some.inj (laterFound.symm.trans found)
       have exit := kept.exitEpoch unset
       have bound := settled i old initial unset
@@ -220,7 +228,7 @@ private theorem scheduled_charge {w x : ForkedBeaconState preset}
       (Nat.le_of_not_lt absent) read).2
     obtain ⟨c, member, index, epoch⟩ :=
       post.departure_charge_of_assigned i _ v read found pending assigned
-    refine ⟨c, ?_, index, epoch⟩
+    refine ⟨c, ?_, index, queued epoch⟩
     rw [Run.departureCharges_append]
     exact List.mem_append_right _ member
 
@@ -365,7 +373,8 @@ theorem exitCarryExcess_le_of_settled {g w x : ForkedBeaconState preset}
     exact consolidationRates step contained (forks siteElectra) rate (same rate computed)
   obtain ⟨exits, consolidations, -, matched, exitTrace, consolidationTrace, exitCalls,
     consolidationCalls, -⟩ :=
-    run_indexedTrace_sites_cap suffix electra xElectra consolidationCap exitCap
+    run_indexedTrace_sites_cap suffix electra xElectra (Nat.lt_trans early (by decide))
+      consolidationCap exitCap
       (fun {u _} _ contained =>
         let ⟨_, _, _, uEarly, _⟩ := Apriori.Internal.Run.contains_step_facts contained early
         BeaconState.RegistryWithinLimit.indexable (u.state.validators.bound uEarly))

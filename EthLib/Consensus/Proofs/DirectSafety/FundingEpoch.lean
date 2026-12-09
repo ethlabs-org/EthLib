@@ -353,6 +353,7 @@ private theorem funding_before {fork : Fork} {s t : BeaconState preset fork}
     (matched : BalancesMatch s) (ordered : ExitsOrdered s)
     (pending : PendingConsolidationInvariant config s)
     (signers : .pq ≤ fork → SignersWithinActive s)
+    (settled : .pq ≤ fork → ActiveNotWithdrawable s)
     (ok : epochBeforePayments config checks s = .ok t)
     (events : List (BalanceEvent preset))
     (replayed : epochBalanceReplay (config := config) (checks := checks) s = .ok (t, events)) :
@@ -370,7 +371,8 @@ private theorem funding_before {fork : Fork} {s t : BeaconState preset fork}
     (fun electra _ _ matched ordered pending ok =>
       funding_pending_balances electra gloas flag delay matched ordered pending ok)
     matched ordered pending ok events replayed
-    (epochBalanceReplay_eventsBounded matched indexable signers replayed)
+    (epochBalanceReplay_eventsBounded matched indexable signers
+      (fun pq => ⟨by omega, settled pq⟩) replayed)
 
 /-- The stages after the effective-balance update keep the funding and the deposit carry. -/
 private theorem funding_late_of {fork : Fork} {s t : BeaconState preset fork}
@@ -466,7 +468,11 @@ The churn is at most the deposit cap, whose flag must be set from Gloas on.
 
 From PQ the signers of each flag of the previous epoch must hold at most the active balance.
 
-That bounds the reserve rewards by their issuance. -/
+That bounds the reserve rewards by their issuance.
+
+From PQ no active, unslashed validator may withdraw in the next epoch.
+
+That bounds the pending consolidations by the sources they consume. -/
 theorem funding_epoch {fork : Fork} {s t middle : BeaconState preset fork}
     (gloas : Bool) (flag : gloas = false → fork < .glamsterdam)
     (indexable : s.RegistryIndexable)
@@ -474,6 +480,7 @@ theorem funding_epoch {fork : Fork} {s t middle : BeaconState preset fork}
     (matched : BalancesMatch s) (ordered : ExitsOrdered s)
     (pending : PendingConsolidationInvariant config s)
     (signers : .pq ≤ fork → SignersWithinActive s)
+    (settled : .pq ≤ fork → ActiveNotWithdrawable s)
     (ok : processEpoch config checks s = .ok t)
     (events : List (BalanceEvent preset))
     (replayed : epochBalanceReplay (config := config) (checks := checks) s = .ok (middle, events)) :
@@ -482,7 +489,7 @@ theorem funding_epoch {fork : Fork} {s t middle : BeaconState preset fork}
         (events.map fundingCredit).sum := by
   apply funding_epoch_of (fun a => fundedStake ⟨fork, a⟩) funding_stage
     (fun events ok replayed => funding_before gloas flag indexable delay matched ordered
-      pending signers ok events replayed)
+      pending signers settled ok events replayed)
     (fun {a b} _ updatedEdge => ?_) matched ok events replayed
   have sources : fundingSources b = fundingSources a := by
     unfold fundingSources
