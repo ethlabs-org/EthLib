@@ -3,7 +3,10 @@ module
 public import EthLib.Consensus.Proofs.Transition.EffectiveKept
 public import EthLib.Consensus.Proofs.Transition.FfgStake
 public import Mathlib.Algebra.Order.BigOperators.Group.Finset
+public import EthLib.Consensus.Proofs.Transition.Totality.ReservePotentialSteps
 import EthLib.Consensus.Proofs.Transition.Chain
+import EthLib.Consensus.Proofs.Transition.ChainRoots
+import EthLib.Consensus.Proofs.Transition.SlashedPersistence
 import EthLib.Consensus.Proofs.Transition.StateTransition
 
 /-!
@@ -138,11 +141,156 @@ theorem Run.balance_le_band_of_epochStart {e s : ForkedBeaconState preset} (pq :
     have up := (band v start atStart startRead).1 (by simpa only [pq, ↓reduceDIte] using below)
     omega
 
+/-- The number of block steps of a run whose block names a position as its proposer. -/
+def Run.proposedCount {x : ForkedBeaconState preset} (i : Nat) :
+    {y : ForkedBeaconState preset} → Run config checks x y → Nat
+  | _, .nil => 0
+  | _, .snoc pre (.slot _) => pre.proposedCount i
+  | _, .snoc pre (.block _ signed _ _) =>
+    pre.proposedCount i + if i = signed.message.proposerIndex.toNat then 1 else 0
+
+/-- The effective balances of the slashed validators of a state. -/
+def slashedEffectiveSum {fork : Fork} (state : BeaconState preset fork) : Nat :=
+  ∑ i ∈ Finset.range state.validators.data.size with
+      ((state.validators.data[i]?).map (·.slashed)).getD false, balanceAt state i
+
 /-- The whistleblower share of the slashed validators of a state: their effective balances over
 the whistleblower quotient of the fork. -/
 def whistleblowerShare {fork : Fork} (state : BeaconState preset fork) : Nat :=
-  (∑ i ∈ Finset.range state.validators.data.size with
-      ((state.validators.data[i]?).map (·.slashed)).getD false, balanceAt state i) /
-    (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat
+  slashedEffectiveSum state / (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat
+
+/-- A block raises the slashed effective balances by at least those of the validators it newly
+slashes. -/
+private theorem slashedEffectiveSum_block {fork : Fork} {a b : BeaconState preset fork}
+    (effective : EffectiveKept a b)
+    (persists : SlashedPersistence a b) :
+    slashedEffectiveSum a + ∑ j ∈ (Finset.range b.validators.data.size).filter (fun j =>
+        (a.validators.data[j]?).all (·.slashed = false) ∧
+          (b.validators.data[j]?).any (·.slashed = true)), effectiveAt ⟨fork, b⟩ j ≤
+      slashedEffectiveSum b := by
+  unfold slashedEffectiveSum
+  set old := (Finset.range a.validators.data.size).filter
+    (fun i => ((a.validators.data[i]?).map (·.slashed)).getD false)
+  set fresh := (Finset.range b.validators.data.size).filter (fun j =>
+    (a.validators.data[j]?).all (·.slashed = false) ∧
+      (b.validators.data[j]?).any (·.slashed = true))
+  set now := (Finset.range b.validators.data.size).filter
+    (fun i => ((b.validators.data[i]?).map (·.slashed)).getD false)
+  -- The old slashed validators keep their effective balances.
+  have same : ∑ i ∈ old, balanceAt a i = ∑ i ∈ old, balanceAt b i := by
+    refine Finset.sum_congr rfl fun i member => ?_
+    have inside := Finset.mem_range.mp (Finset.mem_filter.mp member).1
+    exact (effective i inside).symm
+  have disjoint : Disjoint old fresh := by
+    rw [Finset.disjoint_left]
+    intro i inOld inFresh
+    have flag := (Finset.mem_filter.mp inOld).2
+    have unflag := (Finset.mem_filter.mp inFresh).2.1
+    cases found : a.validators.data[i]? with
+    | none => simp [found] at flag
+    | some v => simp_all
+  have covered : old ∪ fresh ⊆ now := by
+    intro i member
+    rcases Finset.mem_union.mp member with inOld | inFresh
+    · obtain ⟨inside, flag⟩ := Finset.mem_filter.mp inOld
+      cases found : a.validators.data[i]? with
+      | none => simp [found] at flag
+      | some v =>
+        simp only [found, Option.map_some, Option.getD_some] at flag
+        obtain ⟨w, later, marked⟩ := persists i v found flag
+        exact Finset.mem_filter.mpr ⟨Finset.mem_range.mpr
+          (Array.getElem?_eq_some_iff.mp later).1, by simp [later, marked]⟩
+    · obtain ⟨inside, -, flag⟩ := Finset.mem_filter.mp inFresh
+      refine Finset.mem_filter.mpr ⟨inside, ?_⟩
+      cases found : b.validators.data[i]? with
+      | none => simp [found] at flag
+      | some w => simpa [found] using flag
+  calc ∑ i ∈ old, balanceAt a i + ∑ j ∈ fresh, effectiveAt ⟨fork, b⟩ j
+      = ∑ i ∈ old ∪ fresh, balanceAt b i := by
+        rw [same, Finset.sum_union disjoint]
+        rfl
+    _ ≤ ∑ i ∈ now, balanceAt b i :=
+        Finset.sum_le_sum_of_subset_of_nonneg covered fun _ _ _ => Nat.zero_le _
+
+/-- From PQ, within the epoch of its first state, a run from genesis raises a balance in its
+blocks by at most `c` for each block that the position proposes, plus the whistleblower share
+at the last state.
+
+`c` bounds the proposer credit of one block, as `bound` states for each block of the run. -/
+theorem Run.blockGain_le_of_blockBound (c : Nat)
+    (bound : ∀ {fork : Fork} {a b : BeaconState preset fork} {engine : ExecutionEngine preset fork}
+      {block : BeaconBlock preset fork}, .pq ≤ fork → BalancesMatch a →
+      processBlock config checks engine a block = .ok b → ∀ i, actualBalanceAt ⟨fork, b⟩ i ≤
+        actualBalanceAt ⟨fork, a⟩ i +
+          if i = block.proposerIndex.toNat then c + newlySlashedShare a b else 0)
+    {g e : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    (pre : Run config checks g e) (pq : .pq ≤ e.fork) (i : Nat) :
+    ∀ {s : ForkedBeaconState preset} (run : Run config checks e s),
+      getCurrentEpoch s.state = getCurrentEpoch e.state →
+      run.blockGain i ≤ run.proposedCount i * c + whistleblowerShare s.state := by
+  -- The whistleblower shares of the blocks sum to at most the share of their numerators.
+  suffices strong : ∀ {s : ForkedBeaconState preset} (run : Run config checks e s),
+      getCurrentEpoch s.state = getCurrentEpoch e.state →
+      ∃ fl numer : Nat, run.blockGain i ≤ run.proposedCount i * c + fl ∧
+        fl ≤ numer / (parameters preset s.fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat ∧
+        slashedEffectiveSum e.state + numer ≤ slashedEffectiveSum s.state ∧ s.fork = e.fork by
+    intro s run within
+    obtain ⟨fl, numer, gain, share, total, -⟩ := strong run within
+    have := Nat.div_le_div_right
+      (c := (parameters preset s.fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat) (show numer ≤ slashedEffectiveSum s.state by omega)
+    unfold whistleblowerShare
+    omega
+  intro s run
+  induction run with
+  | nil => exact fun _ => ⟨0, 0, by simp [Run.blockGain, Run.proposedCount], Nat.zero_le _,
+      by omega, rfl⟩
+  | @snoc middle last prior step ih =>
+    intro within
+    have before := currentEpoch_le_of_chainSteps prior.chainSteps
+    have after := step.chainStep.currentEpoch_le
+    have mid : getCurrentEpoch middle.state = getCurrentEpoch e.state :=
+      UInt64.le_antisymm (within ▸ after) before
+    obtain ⟨fl, numer, gain, share, total, forkMid⟩ := ih mid
+    have pqMid : .pq ≤ middle.fork := forkMid ▸ pq
+    cases step with
+    | slot ok =>
+      obtain ⟨validators, -⟩ := slot_keeps pqMid ok (within.trans mid.symm)
+      obtain ⟨advanced, -, upgraded⟩ := bind_ok_iff.mp ok
+      have forkEq := congrArg ForkedBeaconState.fork
+        (processUpgrades_eq_of_pq (forked := ⟨middle.fork, advanced⟩) pqMid upgraded)
+      have sumEq : slashedEffectiveSum last.state = slashedEffectiveSum middle.state := by
+        unfold slashedEffectiveSum balanceAt
+        rw [validators]
+      refine ⟨fl, numer, ?_, ?_, by omega, forkEq.trans forkMid⟩
+      · simpa only [Run.blockGain, Step.blockGain, Run.proposedCount, Nat.add_zero] using gain
+      · rw [forkEq]; exact share
+    | @block fork prev _ engine signed due ok =>
+      obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+      have matched := reachable_balancesMatch (pre.append prior) genesis
+      have rise := bound pqMid matched blockRun.processedOk i
+      have frame := frame_processBlock blockRun.processedOk
+      have grew := slashedEffectiveSum_block
+        (effectiveKept_processBlock blockRun.processedOk) (.of_frame frame)
+      -- The block adds its newly slashed validators to the numerator.
+      obtain ⟨fresh, shareEq, freshGrew⟩ : ∃ fresh, newlySlashedShare prev blockRun.processed =
+          fresh / (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat ∧
+          slashedEffectiveSum prev + fresh ≤ slashedEffectiveSum blockRun.processed :=
+        ⟨_, rfl, grew⟩
+      rw [shareEq] at rise
+      dsimp only at rise share total ⊢
+      have step : actualBalanceAt ⟨fork, blockRun.processed⟩ i -
+          actualBalanceAt ⟨fork, prev⟩ i ≤ if i = signed.message.proposerIndex.toNat then
+            c + fresh / (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat else 0 := by
+        split_ifs at rise ⊢ <;> omega
+      refine ⟨fl + fresh / (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat,
+        numer + fresh, ?_, Nat.le_trans (Nat.add_le_add_right share _)
+          Nat.div_add_div_le_add_div,
+          by change _ ≤ slashedEffectiveSum blockRun.processed; omega, forkMid⟩
+      simp only [Run.blockGain, Step.blockGain, Run.proposedCount, ApplySignedBlockRun.result]
+      by_cases proposer : i = signed.message.proposerIndex.toNat
+      · simp only [eq_true proposer, ↓reduceIte, Nat.add_mul, Nat.one_mul] at step ⊢
+        omega
+      · simp only [eq_false proposer, ↓reduceIte, Nat.add_zero] at step ⊢
+        omega
 
 end EthLib.Consensus
