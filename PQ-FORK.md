@@ -1509,7 +1509,7 @@ Registrations enter only through block operations, and `RunConditions` and `RunB
   Their sets are `justifyingSetOn` and `justifyingNextSetOn`, read at the justifying steps of the run; the weights and votes stay path-based.
   They take `separated : config.ForkEpochsSeparated` and `boundary`, the agreement at the epoch `e` with `e + 1 = PQ_FORK_EPOCH` only.
   `JustifyingSetsAgreeOnAt.of_genesis` discharges every other epoch through `JustifyingSetsAgreeOnAt.of_ne_upgrade`.
-  Before PQ both justifying states of a checkpoint are before PQ; from `PQ_FORK_EPOCH` on both are PQ states, by the schedule.
+  If `e + 1 < PQ_FORK_EPOCH`, both justifying states are before PQ; from `PQ_FORK_EPOCH` on both are PQ states, by the schedule.
   So `e = PQ_FORK_EPOCH - 1` is the one epoch where the crossing still costs coverage: there one justifying step can be Heze and the other PQ.
   The path-based theorems keep their statements, for readers with an `agree` of their own.
 - **Callers:** none yet.
