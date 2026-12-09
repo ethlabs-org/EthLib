@@ -248,6 +248,18 @@ theorem participating_le_of_within {s : RingState preset} (within : PrevSetStake
   rw [List.dedup_eq_self.mpr unique]
   exact (sum_le_of_subset _ distinct drawn).trans (within previous current previousOk currentOk)
 
+/-- A core and an orbit, each without duplicates and disjoint, list no index twice.
+
+This is the `unique` premise of `participating_le_of_within`. L8's M5
+(`processAttestingSetUpdate_orbit_nodup`, `computeUpgradeAttestingSet_orbit_nodup`, accepted by
+aea8 at dbf563e1d) gives the orbit half for the sets that the update and the upgrade write; lane
+E's M1/M2 give the core and the disjointness. -/
+theorem nodup_core_append_orbit {set : AttestingSet} (core : set.core.Nodup)
+    (orbit : set.orbit.Nodup) (apart : ∀ i ∈ set.core, i ∉ set.orbit) :
+    (set.core ++ set.orbit).Nodup :=
+  List.nodup_append.mpr ⟨core, orbit, fun i inCore _ inOrbit same =>
+    apart i inCore (same ▸ inOrbit)⟩
+
 /-- In whole increments: a balance at most five times another, floored at one increment, gives
 `P ≤ 5 · N + 4`. -/
 theorem increments_le {participating total increment : Nat} (positive : 0 < increment)
