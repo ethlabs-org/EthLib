@@ -147,7 +147,7 @@ def drawMax (preset : Preset) (fork : Base.Fork) : Gwei :=
 theorem drawMax_of_lt_pq (preset : Preset) {fork : Base.Fork} (early : fork < .pq) :
     drawMax preset fork = preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
   unfold drawMax
-  exact if_neg fun late => Nat.lt_irrefl _ (Nat.lt_of_lt_of_le early late)
+  exact ite_eq_right_iff.mpr fun late => absurd (Nat.lt_of_lt_of_le early late) (Nat.lt_irrefl _)
 
 /-- From Electra, the draw compares the two selected bytes as a little-endian natural number.
 
