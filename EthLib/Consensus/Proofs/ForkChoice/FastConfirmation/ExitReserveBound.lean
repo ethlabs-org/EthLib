@@ -305,34 +305,58 @@ theorem sum_le_list_sum {α : Type} [DecidableEq α] (S : Finset α) (l : List �
     · rw [Finset.sum_insert inside]
       omega
 
-/-- Every departure charge of a run from genesis is at most the largest effective balance. -/
+/-- The largest cap of a later fork is at least that of an earlier one. -/
+theorem capMaxAt_mono (caps : CapOrder preset) {f h : Fork} (le : f ≤ h) :
+    (capMaxAt preset f).toNat ≤ (capMaxAt preset h).toNat := by
+  have activation := UInt64.le_iff_toNat_le.mp caps.activation
+  have compounding := UInt64.le_iff_toNat_le.mp caps.compounding
+  have pq := UInt64.le_iff_toNat_le.mp caps.pq
+  unfold capMaxAt
+  by_cases hp : Fork.pq ≤ h <;> by_cases he : Fork.pectra ≤ h <;>
+    by_cases fp : Fork.pq ≤ f <;> by_cases fe : Fork.pectra ≤ f <;>
+    simp only [hp, he, fp, fe, ↓reduceIte] <;>
+    first
+      | omega
+      | exact absurd (Nat.le_trans fp le) hp
+      | exact absurd (Nat.le_trans fe le) he
+
+/-- From Electra, the largest cap of a fork is at least `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
+theorem electra_le_capMaxAt (caps : CapOrder preset) {f : Fork} (electra : .pectra ≤ f) :
+    preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ (capMaxAt preset f).toNat := by
+  have pq := UInt64.le_iff_toNat_le.mp caps.pq
+  unfold capMaxAt
+  by_cases hp : Fork.pq ≤ f <;> simp only [hp, electra, ↓reduceIte] <;> omega
+
+/-- A validator of a state reached from genesis has at most the largest cap of the state's fork. -/
+theorem effectiveBalance_le_capMaxAt {checks : SignatureChecks} {g y : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    (run : Run config checks g y) {v : Validator} (member : v ∈ y.state.validators.data) :
+    v.effectiveBalance.toNat ≤ (capMaxAt preset y.fork).toNat :=
+  UInt64.le_iff_toNat_le.mp (UInt64.le_trans (run.effectiveBalance_capped genesis caps v member)
+    (withdrawalMaxEffectiveBalance_le_capMaxAt caps y.fork v))
+
+/-- Every departure charge of a run from genesis is at most the largest cap of its last fork. -/
 theorem charge_amount_le {checks : SignatureChecks} {g y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
     (run : Run config checks g y) :
-    ∀ charge ∈ run.departureCharges,
-      charge.amount ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+    ∀ charge ∈ run.departureCharges, charge.amount ≤ (capMaxAt preset y.fork).toNat := by
   induction run with
   | nil => simp [Run.departureCharges]
   | @snoc middle last pre step ih =>
     intro charge member
+    have mono := capMaxAt_mono caps step.chainStep.fork_le
     rcases List.mem_append.mp member with earlier | latest
-    · exact ih charge earlier
+    · exact (ih charge earlier).trans mono
     · obtain ⟨⟨v, i⟩, entry, added⟩ := List.mem_filterMap.mp latest
       have present : v ∈ middle.state.validators.data := by
         have := (List.mem_zipIdx_iff_getElem?.mp entry)
         exact Array.mem_of_getElem? (by simpa only [Array.getElem?_toList] using this)
-      have capped := (EthLib.Consensus.Internal.CapStep.run pre caps).1.capped
-        genesis.effectiveBalance_capped v present
-      have largest := withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset middle.fork v
-      have compounding := UInt64.le_iff_toNat_le.mp caps.compounding
-      have activation := UInt64.le_iff_toNat_le.mp caps.activation
+      have capped := effectiveBalance_le_capMaxAt genesis caps pre present
       dsimp only at added
       split at added
       · cases added
       · split at added
         · cases Option.some.inj added
-          simp only [Preset.largestEffectiveBalance] at largest
-          have := UInt64.le_iff_toNat_le.mp capped
           dsimp only
           omega
         · cases added
@@ -675,10 +699,11 @@ private theorem Run.exit_charge_beforeElectra {g y : ForkedBeaconState preset}
         · refine List.mem_append_right _ (List.mem_filterMap.mpr ⟨(w, i), ?_, ?_⟩)
           · simpa only [List.mem_zipIdx_iff_getElem?, Array.getElem?_toList] using old
           · simp [found, far, assigned]
-        · have capped := pre.effectiveBalance_capped genesis caps w (Array.mem_of_getElem? old)
+        · have capped := effectiveBalance_le_capMaxAt genesis caps pre (Array.mem_of_getElem? old)
           have notElectra : ¬ .pectra ≤ middle.fork := Nat.not_le_of_lt middleEarly
-          simp only [withdrawalMaxEffectiveBalance, notElectra, ↓reduceIte] at capped
-          exact UInt64.le_iff_toNat_le.mp capped
+          have notPq : ¬ .pq ≤ middle.fork :=
+            Nat.not_le_of_lt (Nat.lt_trans middleEarly (by decide))
+          simpa only [capMaxAt, notPq, notElectra, ↓reduceIte] using capped
       · obtain ⟨c, member, index, amount⟩ :=
           ih (fun later contained => before later (.earlier contained _)) w old far
         exact ⟨c, List.mem_append_left _ member, index, amount⟩
@@ -1057,25 +1082,12 @@ private theorem handoverCharges_append {a b d : ForkedBeaconState preset}
   | nil => simp [Run.append, Run.handoverCharges]
   | snoc two step ih => simp only [Run.append, Run.handoverCharges, ih, List.append_assoc]
 
-/-- The effective balance of a validator of a state reached from genesis is at most the largest
-effective balance. -/
-theorem effectiveBalance_le_electra {g y : ForkedBeaconState preset}
-    (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
-    (run : Run config checks g y) {v : Validator} (member : v ∈ y.state.validators.data) :
-    v.effectiveBalance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
-  have capped := run.effectiveBalance_capped genesis caps v member
-  have largest := withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset y.fork v
-  have compounding := UInt64.le_iff_toNat_le.mp caps.compounding
-  have activation := UInt64.le_iff_toNat_le.mp caps.activation
-  simp only [Preset.largestEffectiveBalance] at largest
-  have := UInt64.le_iff_toNat_le.mp capped
-  omega
-
 /-- From Electra, the near exit reserve of a state reached from genesis fits
 `exitReserveBoundWithin` and two further terms.
 
 `exitReserveBoundWithin` already holds the churn of the window and one overshoot per queue, of at
-most `MAX_EFFECTIVE_BALANCE_ELECTRA` each. Its churn is that of a total `T` that bounds the total
+most `capMaxAt` of the source's fork each: `MAX_EFFECTIVE_BALANCE_ELECTRA` before PQ and
+`MAX_EFFECTIVE_BALANCE_PQ` from PQ. Its churn is that of a total `T` that bounds the total
 of every state of the run from Electra on. The bound is not the source's own total: an exit epoch
 takes its churn from the state that opened it, at least `MAX_SEED_LOOKAHEAD + 1` epochs earlier.
 If mass exits lower the total after that state, the stake that lands in the epoch can exceed the
@@ -1128,7 +1140,7 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
       balanceAt source handover.index ≤ handover.amount + R)
     -- The window ends before the far future epoch.
     (epochs : ℕ) (finite : (getCurrentEpoch source).toNat + epochs < FAR_FUTURE_EPOCH.toNat) :
-    exitReserveWithin source epochs ≤ exitReserveBoundWithin config preset T epochs +
+    exitReserveWithin source epochs ≤ exitReserveBoundWithin config preset fork T epochs +
       epochs * max 1 (cohortCap config source.validators.data.size) *
         preset.MAX_EFFECTIVE_BALANCE.toNat + R * exitCountWithin source epochs := by
   classical
@@ -1198,13 +1210,16 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
   -- Every step of the run starts within the cap of its effective balances.
   have stepCapped {a b : ForkedBeaconState preset} {step : Step config checks a b}
       (member : rest.Contains step) (j : ValidatorIndex) :
-      (effectiveAtIndex a.state j).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
-    obtain ⟨pre, -, -⟩ := input_split (restIn member)
+      (effectiveAtIndex a.state j).toNat ≤ (capMaxAt preset fork).toNat := by
+    obtain ⟨pre, post, -⟩ := input_split (restIn member)
+    have mono := capMaxAt_mono caps (fork_le_of_chainSteps post.chainSteps)
     unfold effectiveAtIndex
     cases read : a.state.validators.data[j.toNat]? with
     | none => simp
     | some w =>
-      simpa using effectiveBalance_le_electra genesis caps pre (Array.mem_of_getElem? read)
+      simpa using (effectiveBalance_le_capMaxAt genesis caps pre
+        (Array.mem_of_getElem? read)).trans mono
+  have electraLe := electra_le_capMaxAt caps electra
   have minLe := UInt64.le_iff_toNat_le.mp caps.compounding
   -- The validators assigned an exit by the first Electra state: the cohorts before Electra.
   have headBefore : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
@@ -1331,7 +1346,7 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
   have pick : ∀ v ∈ B, ∃ x ∈ exits ++ consolidations,
       x.index = some v.toNat ∧ c < x.call.epoch.toNat ∧ x.call.epoch.toNat ≤ c + epochs ∧
       balanceAt source v.toNat ≤ x.call.amount.toNat + R ∧
-      x.call.amount.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+      x.call.amount.toNat ≤ (capMaxAt preset fork).toNat := by
     intro v member
     obtain ⟨inW, unassigned⟩ := Finset.mem_filter.mp member
     obtain ⟨validator, found, activated, after, balanceEq, exitEq, due⟩ := window v inW
@@ -1384,7 +1399,7 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
       rw [index] at rose
       omega
   have partB : ∑ v ∈ B, balanceAt source v.toNat ≤
-      exitReserveBoundWithin config preset T epochs + R * B.card := by
+      exitReserveBoundWithin config preset fork T epochs + R * B.card := by
     by_cases emptyB : B = ∅
     · rw [emptyB]
       simp
@@ -1403,11 +1418,11 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
         (rates : ∀ x ∈ xs, x.call.rate.toNat ≤ cap) (carry : a0.toNat ≤ cap)
         (S : Finset ValidatorIndex) (sub : S ⊆ B) (inXs : ∀ v ∈ S, call v ∈ xs) :
         ∑ v ∈ S, (call v).call.amount.toNat ≤
-          preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + epochs * cap := by
+          (capMaxAt preset fork).toNat + epochs * cap := by
       rw [← Finset.sum_image (f := fun x : IndexedDepartureCall preset config =>
         x.call.amount.toNat) (fun a inA b inB same => injective a (sub inA) b (sub inB) same)]
       have bound := trace_window_selected_le (·.call) xs trace (fun x => decide (x ∈ S.image call))
-        c (c + epochs) cap preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat rates
+        c (c + epochs) cap (capMaxAt preset fork).toNat rates
         (fun x _ chosen => by
           obtain ⟨v, inS, rfl⟩ := Finset.mem_image.mp (of_decide_eq_true chosen)
           exact callAmount v (sub inS))
@@ -1531,7 +1546,7 @@ theorem Run.exitReserveWithin_le_of_runBounded {g : ForkedBeaconState preset} {f
       balanceAt source handover.index ≤ handover.amount + R)
     (epochs : ℕ) (finite : (getCurrentEpoch source).toNat + epochs < FAR_FUTURE_EPOCH.toNat) :
     exitReserveWithin source epochs ≤
-      exitReserveBoundWithin config preset
+      exitReserveBoundWithin config preset fork
           (UInt64.ofNat (runTotalBound preset start budget epochsMax)) epochs +
         epochs * max 1 (cohortCap config start.load) * preset.MAX_EFFECTIVE_BALANCE.toNat +
           R * start.load := by
