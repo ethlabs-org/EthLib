@@ -572,6 +572,16 @@ The switch proof uses `pqStored` and `pq` to read back the PQ maximum and prove 
 The retired fact itself holds on every preset, since the switch writes only credentials; this is a stronger premise, not a counterexample.
 `processBlock_validatorCap_mono` takes `CapOrder` for the same reason (r553).
 Their callers in `Apriori/Penalties` already have it.
+`Step.balanceEvents_sites`, `Apriori.Internal.slashing_step_count_le` and `Apriori.Internal.slashing_credits_le` take `caps : CapOrder preset` in place of `compounding` too, with conclusions unchanged (r611).
+They read `processConsolidationRequest_validatorCap_mono`, which needs the whole order, and before Gloas the bound is the cap.
+Their callers pass `caps` instead of `caps.compounding`.
+
+**The pin drift bound splits its cap readers at PQ (r671, r675).**
+From PQ a compounding key may keep `MAX_EFFECTIVE_BALANCE_ELECTRA` above its stored cap (r547), so `PinTerms.capAt`, which reads `withdrawalMaxEffectiveBalance`, can fall at the upgrade.
+`PinDrift.Internal.effective_le_cap_at` splits into `effective_le_capBound_at`, which bounds the effective balance by `capBoundAt` at every fork, and `effective_le_cap_at_of_lt_pq`, which keeps the `capAt` bound before PQ.
+`PinDrift.Internal.cap_le_cap_of_run` splits into `cap_le_cap_of_run_of_lt_pq` for a run that ends before PQ and `cap_le_cap_of_run_of_pq` for a run that starts from PQ, read from `Run.withdrawalMax_mono_of_pq`.
+Only a run across the upgrade is excluded.
+The callers in `BalanceBounds`, `ActiveRise`, `HeaderSupplies`, `PreviousEpochRise` and `CreditBudgets` take the pre-PQ forms, and `capCeil_path`, whose run keeps its fork, takes either form.
 
 ### The epoch limit before Altair reads the 8192 ETH cap
 
@@ -980,6 +990,22 @@ A validator of the window is active at the source.
 `mem_exitWindow` gives two ways for it to leave within the window.
 Either its own exit epoch is in the window, or, from PQ, its first attester record ends in the window.
 The first is a departure charge and the second a handover charge, so each window validator has one call.
+
+### A lost Heze registration is bounded at the upgrade's state with an exact ejection term
+
+`RegistrationsKeptHeze` bounds the stake of registrations lost before the upgrade (r595, r687, r688).
+At the last Heze run state `s`, `Run.lostStake_le` reads `Run.exitReserveWithin_le` with r489's excess `R`.
+At the state `pre` the upgrade reads, `Run.lostStake_pre_le` adds three exact terms weighed at `pre`.
+They are the rise of the keys lost at `s`, the keys deleted on the last Heze slot, and the keys that became active on it.
+One exit churn does not bound registration loss in a constructed Heze registry pass.
+The registry ejects every active key at or below `EJECTION_BALANCE` in one epoch, with no limit.
+`ejectedControl` is a registry-pass witness on a constructed mainnet Heze state, not an `advanceSlot` or a run from genesis (r696).
+The state holds 357 distinct registered active validator indices at `EJECTION_BALANCE`, with no exit and no key lost at it, so `E = 0`; `R = 0`.
+`processRegistryUpdates` succeeds on it, and each key ends active, unregistered and at 16 ETH: it is in `ejected` and in `lostRegistrations`.
+Their stake, 5712 ETH, exceeds `exitReserveBoundWithin` over one epoch at `T` = 35.2M ETH, 5707 ETH; `T` bounds the state's total of 5712 ETH.
+The 5707 ETH includes the consolidation churn, so it is an upper bound on r595's one-exit-churn right-hand side, not its exact value.
+`ejectedArithmetic` checks the same comparison on its own.
+`Run.ejectedStake_le` bounds the deleted keys by `EJECTION_BALANCE + R` each, with `R` the rise from the tested effective balance.
 
 ### Fast confirmation uses activity at the balance source's fork
 
@@ -1709,6 +1735,23 @@ Both cases need kernel controls before any statement changes; the five pre-PQ re
   `updateHysteresisAt_of_advanceSlot` and `_of_processSlots` also take `fork < .pq`, as the next section explains.
 - Branch `work/caspar/pq-effective-kept` `57500f4da`; independent GPT review pending.
 
+### A PQ re-switch raises the cap without a recorded conversion
+
+`Run.balanceCorrections_of_same_epoch` states two conclusions on the cap `withdrawalMaxEffectiveBalance`.
+The first says a validator whose cap changed was converted, so its balance ends within `MIN_ACTIVATION_BALANCE` above its later credits.
+The second says the cap stays off the debited validators.
+Both now take `y.fork < .pq`; the other conclusions keep every fork.
+
+The property lost at PQ: a switch of a compounding validator raises its cap, and the ledger records no conversion.
+`switchToCompoundingValidator` takes its PQ arm and stores `MAX_EFFECTIVE_BALANCE_PQ` in credential bytes 1 and 2.
+`ledger_processConsolidationRequest` records that arm with `conv = ∅`, because the compounding bit stays.
+The 9762 reviewer checked a counterexample in the kernel (#13/7561146429).
+A `processConsolidationRequest` self-request in a minimal PQ state moves the cap from 2048 to 8192 ETH.
+The compounding bit stays true, the balance stays 2048 ETH, and the ledger has `conv = ∅`.
+So neither equal caps nor equal credentials holds off the converted validators from PQ.
+
+The two readers are pre-PQ and pass their guard: `QuorumDriftBound` passes `early`, and `EffectiveRise` passes `earlyF`.
+
 ### Fork-aware totals in reward and churn readers
 
 These follow the executed spec and are unchanged before PQ.
@@ -1807,6 +1850,13 @@ Before PQ it needs no reserve charge; the old exit-cursor bound does not bound t
 Three `Invariants` theorems generic in a relation `R` take `pql : .pq ≤ fork → PqDepositLaws R`.
 The bundle asks `R` to hold across the two PQ deposit writes, the churn booking and the registration of a new deposit's XMSS key, in the pattern of `EpochFrameLaws`.
 It is proved for the mutator and block frames, so callers prove it for their relation rather than assume it on a run ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507819907)).
+
+### PotentialPqDeposits retires with `applyPendingDepositPq`
+
+The module `Totality.PotentialPqDeposits` and its two public theorems, `applyPendingDepositPq_potential` and `supplyPotential_processPendingDepositsPq`, are retired with `applyPendingDepositPq` (r642, r652).
+From b002504af the deposit pass applies the one `applyPendingDeposit` at every fork.
+The replacement is the fork-generic `sharedPotential_processPendingDeposits` in `Totality.PotentialEpochSteps`, which its only reader, `sharedPotential_edge`, now reads at every fork.
+The `.seats` arm of `sharedPotential_edge` is proof-only: bookings write records and activation epochs, and unseated entrants exit from no exit.
 
 ### Sync committee readers at PQ
 
@@ -2841,3 +2891,38 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
   - `refill` holds the first `min MAX_ACTIVE_VALIDATORS size` bookings;
   - `deposits` holds the rest, at most `MAX_PENDING_DEPOSITS_PER_EPOCH` of them, since the seat input has at most that many new validators.
 - Form: #13/7556148946, accepted at r557.
+
+## The reserved switch lemmas take the Electra path
+
+- **Declarations:** `switchToCompoundingValidator_lookup` and `endpointCover_switch` in `Proofs/DirectSafety/Apriori/Reserved/Operations`, `reservedReplay_switchToCompounding` and the private `reserveCut_switch` in `SlotReplay`, `endpointCover_processConsolidationRequest` (Operations) and `reservedReplay_consolidationRequest` (`Common`).
+- **Before:** each held at every fork from Electra.
+- **After:** the four switch lemmas take `electraPath : ∀ w, getValidator u index = .ok w → ¬(.pq ≤ fork ∧ hasCompoundingWithdrawalCredential w = true)`, the premise of `switchToCompoundingValidator_steps` (r459). The two consolidation-request lemmas take `early : fork < .pq`, and give `electraPath` to the switch inside the request.
+  Before PQ both premises hold, so the statements are the old ones.
+- **Reason:** from PQ a switch request from a compounding validator raises its stored cap to `MAX_EFFECTIVE_BALANCE_PQ` and queues no excess (b002504af pq/beacon-chain.md, `switch_to_compounding_validator`).
+  So `min(balance, cap)` rises with no balance event, and the last conjunct of `switchToCompoundingValidator_lookup` fails.
+  T-bdd057f0's `review/pq-b002-switch/SwitchRaiseControl.lean` (`work/caspar/pq-b002-switch-control` a9c92b69b) is the counterexample: cap 2048 ETH, balance 2100 ETH, and `min(balance, cap)` goes from 2048 to 2100 ETH.
+- **A narrowed lemma, not a headline cut (r480, r485):** the only reader outside Reserved, `guardedReplay_consolidationRequest` (BlockFold), takes `early : fork < .glamsterdam` and gives both premises. The Apriori headlines take `y.fork < .glamsterdam`, so none narrows. No PQ funding term goes in: the PQ switch jump is cut in these lemmas, not covered.
+- **With them, `pendingRaise_kept`** (Operations) bounds the raised effective balance by `withdrawalMaxEffectiveBalance preset fork w`, the cap that `increaseFrozenEffectiveBalance` now reads, in place of `getMaxEffectiveBalance preset w` (r461).
+
+## The effective-balance fall reads the largest cap and a clip to the cap at `T`
+
+- **Declarations:** `effectiveFall_le` (`Proofs/Transition/EffectiveFall`), `processOperations_floor` (`Proofs/Transition/BlockCredits`).
+- **New:** `effectiveFall_le_of_lt_pq`, which keeps the pre-PQ statement for its reader `QuorumDriftBound`.
+- **Before:** `maskCap` was `MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP × (MAX_EFFECTIVE_BALANCE_ELECTRA − MIN_ACTIVATION_BALANCE)` from Electra.
+  The fall of a voter was bounded by `fall v + credit term`.
+  `processOperations_floor` asked every validator's effective balance to be within its cap.
+- **After:** `maskCap` reads `capMaxAt preset P.fork` in place of `MAX_EFFECTIVE_BALANCE_ELECTRA` (r644).
+  So it is 0 before Electra, 16128 ETH from Electra and 65280 ETH from PQ on mainnet.
+  The fall bound adds `clip v`, which is the effective balance at `P` minus the cap of the validator read at `T`, and 0 when `T` has no such index.
+  `processOperations_floor` asks for the cap only for a validator without compounding credentials.
+  This strengthens it, since the old premise `val.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork val` implies the new one: the proof reads the cap only for a validator that the block converts to compounding credentials, and such a validator did not compound before the block (`ops.ledger.fresh`), so a compounding validator, whose effective balance can exceed its cap from PQ until the next update, needs no cap.
+  `effectiveFall_le_of_lt_pq` takes `early : P.fork < .pq`, drops `delays`, and concludes the old bound, with no clip and with `MAX_EFFECTIVE_BALANCE_ELECTRA` in `maskCap`.
+- **Reason:** from PQ the cap of a compounding validator is stored in its credentials (b002504af pq/beacon-chain.md, `get_max_effective_balance`), and the update pass lowers an effective balance above that cap to it.
+  The cap read at `T` does not fall later in the epoch (`Run.withdrawalMax_mono_of_pq`, 7ee9c97e9), so the clip at the end of the epoch is at most `clip v`.
+  The cap read at `y` does not bound the fall: an update clips 100 ETH to 64 ETH, and a later self-switch raises the cap to 8192 ETH, so a clip at `y` reads 0.
+  Before PQ an effective balance stays within its cap from genesis, so the clip is 0 and the old statement holds.
+  Whether the clip is 0 on every run from genesis across PQ is open; a proof would make it a corollary, not a premise.
+  The forms are on workbench#13 (7561539747), accepted by the GPT reviewer.
+- **Evidence:** `review/pq-b002-effective-fall/MaskCapControl.lean`, kernel-checked on mainnet values with a setter and a record update, not a run from genesis.
+  A validator whose switch stores the PQ maximum has cap 8192 ETH (`reswitched_cap`, `grown_capped`), so one queued partial pays it 8160 ETH, above the Electra band of 2016 ETH (`owed_exceeds`).
+  The sweep bound is 16128 ETH before PQ and 65280 ETH from PQ (`old_maskCap`, `new_maskCap`, `capMaxAt_hegota`).

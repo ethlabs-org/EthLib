@@ -132,8 +132,8 @@ private theorem epochSuffix_effective {fork : Fork} {consolidated z : BeaconStat
       (EpochStage.middleStages ++ EpochStage.tailStages) consolidated z) :
     ∃ after, processEffectiveBalanceUpdates consolidated = .ok after ∧
       z.validators = after.validators ∧ z.balances = consolidated.balances := by
-  change EpochTrace _ (EpochStage.stagesAfter .pendingConsolidations) _ _ at trace
-  -- The payments come right after the consolidations.
+  change EpochTrace _ (EpochStage.stagesAfter .seats) _ _ at trace
+  -- The payments come right after the seat pass.
   obtain ⟨_, paid, empty, payOk, trace⟩ := trace.cut_after (last := .payments) (by decide)
   change EpochTrace _ [] _ _ at empty
   cases empty
@@ -263,10 +263,21 @@ theorem reservedReplay_epochNext_lowered {fork : Fork}
   · simpa only [List.append_nil] using history.append (ReservedReplay.nil lower)
   · intro increment down before i
     -- The prefix keeps effective balances and caps up to the consolidation output.
-    have prefixOk := epoch.epochBeforePayments depositsOk consolidationsOk
+    --
+    -- Before PQ the seat pass keeps the state.
+    have seatsOk : EpochStage.Edge config checks .seats consolidated consolidated := by
+      simp only [EpochStage.Edge,
+        show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt (Nat.lt_trans early (by decide)), ↓reduceDIte]
+    have prefixOk := epoch.epochBeforePayments depositsOk consolidationsOk seatsOk
     have kept :=
       effectiveKept_epochBeforePayments_of_lt prefixOk (Nat.lt_trans early (by decide))
-    have capsC := capped_epochBeforePayments prefixOk caps
+    -- Before PQ the bound of the run is the cap.
+    have capsC : ∀ v ∈ consolidated.validators.data,
+        v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork v := fun v member =>
+      capBoundAt_of_lt_pq (Nat.lt_trans early (by decide)) v ▸
+        capped_epochBeforePayments prefixOk
+          (fun w inside => (capBoundAt_of_lt_pq (Nat.lt_trans early (by decide)) w).symm ▸
+            caps w inside) v member
     obtain ⟨q, updated, zValidators, zBalances⟩ := epochSuffix_effective early trace
     have lowered : final.original i ≤ owned.original i := history.counters_original.2.2.1 i
     have zEffective : effectiveAt ⟨fork, z⟩ i = effectiveAt ⟨fork, q⟩ i := by

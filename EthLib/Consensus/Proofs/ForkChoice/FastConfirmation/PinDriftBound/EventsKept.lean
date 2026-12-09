@@ -131,9 +131,9 @@ private theorem replay_stage {f : Fork} {k : EpochStage} (beforePq : f < .pq)
     (ok : epochReplayAction (config := config) (checks := checks) k p = .ok q) : Grew p q := by
   have sizeOf : ∀ {k' : EpochStage} (e : EpochStage.Edge config checks k' p.1 q.1),
       (k' ≠ .registry ∧ k' ≠ .pendingDeposits ∧ k' ≠ .effectiveBalances ∧
-        (.pq ≤ f → k' ≠ .pendingConsolidations)) →
-        q.1.validators.data.size = p.1.validators.data.size := fun e other =>
-    congrArg Array.size (congrArg (·.data) (e.validators_eq other))
+        (.pq ≤ f → k' ≠ .pendingConsolidations)) → k' ≠ .seats →
+        q.1.validators.data.size = p.1.validators.data.size := fun e other seats =>
+    congrArg Array.size (congrArg (·.data) (e.validators_eq other fun _ => seats))
   have ofEdge (edge : EpochStage.Edge config checks k p.1 q.1) (same : q.2 = p.2)
       (size : q.1.validators.data.size = p.1.validators.data.size) : Grew p q :=
     ⟨edge.registryKept, edge.slot_eq, size, fun e member => .inl (same ▸ member)⟩
@@ -142,14 +142,14 @@ private theorem replay_stage {f : Fork} {k : EpochStage} (beforePq : f < .pq)
   · simp only [epochReplayAction] at ok
     obtain ⟨action, same⟩ := PinDrift.Internal.carryBalance_cases ok
     exact ofEdge action same
-      (sizeOf (k' := .justification) action ⟨nofun, nofun, nofun, fun _ => nofun⟩)
+      (sizeOf (k' := .justification) action ⟨nofun, nofun, nofun, fun _ => nofun⟩ nofun)
   · simp only [epochReplayAction] at ok
     split at ok
     · obtain ⟨action, same⟩ := PinDrift.Internal.carryBalance_cases ok
       rename_i h
       have edge : EpochStage.Edge config checks .inactivity p.1 q.1 := by
         simp only [EpochStage.Edge, h, ↓reduceDIte]; exact action
-      exact ofEdge edge same (sizeOf edge ⟨nofun, nofun, nofun, fun _ => nofun⟩)
+      exact ofEdge edge same (sizeOf edge ⟨nofun, nofun, nofun, fun _ => nofun⟩ nofun)
     · simp only [pure, Except.pure, Except.ok.injEq] at ok
       subst ok
       exact Grew.refl _
@@ -168,7 +168,7 @@ private theorem replay_stage {f : Fork} {k : EpochStage} (beforePq : f < .pq)
     obtain ⟨_, _, _, action, events⟩ := recordBalance_single ok
     have edge : EpochStage.Edge config checks .slashings p.1 q.1 := action
     exact ⟨edge.registryKept, edge.slot_eq,
-      sizeOf edge ⟨nofun, nofun, nofun, fun _ => nofun⟩,
+      sizeOf edge ⟨nofun, nofun, nofun, fun _ => nofun⟩ nofun,
       fun e member => by
         rcases PinDrift.Internal.mem_or_source_of_append events rfl member with old | new
         · exact .inl old
@@ -181,7 +181,7 @@ private theorem replay_stage {f : Fork} {k : EpochStage} (beforePq : f < .pq)
       rename_i h
       have edge : EpochStage.Edge config checks .eth1Reset p.1 q.1 := by
         simp only [EpochStage.Edge, h, ↓reduceDIte]; exact action
-      exact ofEdge edge same (sizeOf edge ⟨nofun, nofun, nofun, fun _ => nofun⟩)
+      exact ofEdge edge same (sizeOf edge ⟨nofun, nofun, nofun, fun _ => nofun⟩ nofun)
     · simp only [pure, Except.pure, Except.ok.injEq] at ok
       subst ok
       exact Grew.refl _
@@ -243,7 +243,8 @@ theorem Step.deposit_input {u w : ForkedBeaconState preset}
   have cachedSlot : cached.slot = u.state.slot := (frame_processSlot cachedOk).slot
   have trace := epochBalanceReplay_trace recordOk
   change EpochTrace _ ([EpochStage.justification, .inactivity, .rewards, .reserveRewards,
-    .registry, .slashings, .eth1Reset] ++ [.pendingDeposits, .pendingConsolidations]) _ _ at trace
+    .registry, .slashings, .eth1Reset] ++ [.pendingDeposits, .pendingConsolidations, .seats]) _ _
+    at trace
   obtain ⟨six, head, rest⟩ := EpochTrace.append_iff.mp trace
   have beforePq : u.fork < .pq :=
     Nat.lt_trans (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le early) (by decide)
@@ -253,14 +254,21 @@ theorem Step.deposit_input {u w : ForkedBeaconState preset}
   | cons first rest =>
     cases rest with
     | cons second rest =>
+      cases rest with
+      | cons third rest =>
       cases rest
       simp only [epochReplayAction, electraU, ↓reduceDIte, bind_ok_iff, pure, Except.pure,
         Except.ok.injEq] at first second
       obtain ⟨deposited, depositOk, rfl⟩ := first
       rw [processPendingDepositsAtFork_of_before _ _ _ _ beforePq] at depositOk
-      obtain ⟨consolidated, consolidatedOk, same⟩ := second
-      simp only [Prod.mk.injEq] at same
-      obtain ⟨rfl, rfl⟩ := same
+      obtain ⟨consolidated, consolidatedOk, rfl⟩ := second
+      -- Before PQ the seat pass keeps the state and records nothing.
+      simp only [epochReplayAction] at third
+      obtain ⟨seatAction, seatEvents⟩ := PinDrift.Internal.carryBalance_cases third
+      have seatEdge := EpochStage.action_cases.mp seatAction
+      simp only [EpochStage.Edge, show ¬Fork.pq ≤ u.fork from Nat.not_le_of_lt beforePq,
+        ↓reduceDIte] at seatEdge
+      subst seatEdge seatEvents
       rcases List.mem_append.mp member with old | last
       · rcases List.mem_append.mp old with old | added
         · rcases grew.events e old with listed | other

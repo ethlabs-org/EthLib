@@ -173,9 +173,15 @@ private theorem appliedDeposits_balances {f : Fork} {s : BeaconState preset f} :
             simp [actualBalanceAt, others i (Ne.symm here)]
           omega
       | none =>
-        rcases applyPendingDeposit_new_cases known step with rfl | ⟨-, added⟩
+        rcases applyPendingDeposit_new_cases known step with rfl | ⟨-, pushed, added, written⟩
         · exact ⟨⟨grows, same⟩, Nat.le_add_right _ _⟩
-        · obtain ⟨validators, balances⟩ := addValidatorToRegistry_push added matched
+        · -- From PQ the deposit may also record its key, which keeps validators and balances.
+          obtain ⟨keptV, keptB⟩ : u1.validators = pushed.validators ∧
+              u1.balances = pushed.balances := by
+            rcases written with rfl | ⟨_, _, _, rfl⟩ <;> exact ⟨rfl, rfl⟩
+          obtain ⟨validators, balances⟩ := addValidatorToRegistry_push added matched
+          rw [← keptV] at validators
+          rw [← keptB] at balances
           have small : i < u.balances.data.size := by
             have := matched; unfold BalancesMatch at this; omega
           refine ⟨⟨by rw [validators, Array.size_push]; omega, fun j lt => ?_⟩, ?_⟩
@@ -550,7 +556,8 @@ private theorem rise_epoch {f : Fork} {c t : BeaconState preset f} (altair : .al
   match run with
   | { justified, justifiedOk := jA, scored, scoredOk := sA, rewarded, rewardedOk := rA,
       reserved, reservedOk := vA, registered, registeredOk := gA, slashed, slashedOk := lA, reset, resetOk := eA, deposited,
-      depositedOk := dA, consolidated := before, consolidatedOk := cA, paid, paidOk := pA,
+      depositedOk := dA, consolidated := before, consolidatedOk := cA, seated, seatedOk := tA,
+      paid, paidOk := pA,
       settled := ready, settledOk := between, updated := after, updatedOk := uA,
       laterOk := rest, .. } => ?_
   -- The update of the effective balances follows the payments, as the statement says.
@@ -568,6 +575,15 @@ private theorem rise_epoch {f : Fork} {c t : BeaconState preset f} (altair : .al
       exact absurd pq (Nat.not_le_of_lt early)
     · exact vE.symm
   subst reserved
+  -- Before PQ the seat pass keeps the state.
+  have seatedSame : seated = before := by
+    have tE := EpochStage.action_cases.mp tA
+    simp only [EpochStage.Edge] at tE
+    split at tE
+    · rename_i pq
+      exact absurd pq (Nat.not_le_of_lt early)
+    · exact tE.symm
+  subst seated
   have gE := EpochStage.action_cases.mp gA
   have lE := EpochStage.action_cases.mp lA
   have eE := EpochStage.action_cases.mp eA
@@ -1581,13 +1597,14 @@ theorem effectiveRise_le
   have capLe : ∀ v : Validator, (withdrawalMaxEffectiveBalance preset F v).toNat ≤ capMax := by
     intro v
     by_cases electra : .pectra ≤ F
-    · simp only [capMax, electra, ↓reduceIte, withdrawalMaxEffectiveBalance,
-        getMaxEffectiveBalance]
+    · simp only [capMax, electra, ↓reduceIte, withdrawalMaxEffectiveBalance, noPq, decide_false,
+        Bool.false_and, Bool.false_eq_true, getMaxEffectiveBalance]
       split
       · exact Nat.le_refl _
       · exact UInt64.le_iff_toNat_le.mp caps.compounding
-    · simp only [capMax, electra, ↓reduceIte, withdrawalMaxEffectiveBalance, Nat.le_refl]
-  have cappedR := history.effectiveBalance_capped genesis caps
+    · simp only [capMax, electra, ↓reduceIte, withdrawalMaxEffectiveBalance, noPq, decide_false,
+        Bool.false_and, Bool.false_eq_true, Nat.le_refl]
+  have cappedR := history.effectiveBalance_capped_of_lt_pq genesis caps earlyF
   -- The crossing of each validator.
   obtain ⟨cross, crossEq⟩ : ∃ f : ℕ → ℕ, ∀ i, f i = (if effective i < cap i then
       (if effective i + preset.upwardBand < actual i + slashBack i + syncP i + credit i then
@@ -1642,7 +1659,8 @@ theorem effectiveRise_le
         actualBalanceAt ⟨F, zs⟩ i ≤ preset.MIN_ACTIVATION_BALANCE.toNat + blocksZ * sync i +
           pc (UInt64.ofNat i) + dep (UInt64.ofNat i) := by
       intro differ
-      have := converted (UInt64.ofNat i) vR vZ (by rw [idx]; exact readR) (by rw [idx]; exact readZ)
+      have := converted earlyF (UInt64.ofNat i) vR vZ (by rw [idx]; exact readR)
+        (by rw [idx]; exact readZ)
         (fun same => differ (by rw [same]))
       rw [idx, syncZeq i inside] at this
       exact this
@@ -1654,11 +1672,12 @@ theorem effectiveRise_le
       -- Before Electra the largest effective balance is the same for every validator.
       by_cases electra : .pectra ≤ F
       swap
-      · simp only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte, ne_eq,
-          not_true_eq_false] at differ
+      · simp only [withdrawalMaxEffectiveBalance, noPq, decide_false, Bool.false_and,
+          Bool.false_eq_true, electra, ↓reduceIte, ne_eq, not_true_eq_false] at differ
       have low : preset.MIN_ACTIVATION_BALANCE.toNat ≤
           (withdrawalMaxEffectiveBalance preset F vR).toNat := by
-        simp only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte, getMaxEffectiveBalance]
+        simp only [withdrawalMaxEffectiveBalance, noPq, decide_false, Bool.false_and,
+          Bool.false_eq_true, electra, ↓reduceIte, getMaxEffectiveBalance]
         split
         · exact UInt64.le_iff_toNat_le.mp caps.compounding
         · exact Nat.le_refl _

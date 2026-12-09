@@ -1518,6 +1518,10 @@ structure CapStep (config : Config) {f h : Fork} (s : BeaconState preset f)
     ∀ v ∈ t.validators.data, v.effectiveBalance ≤ capBoundAt preset h v
   monotone : ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
     ∃ w, t.validators.data[i]? = some w ∧ capBoundAt preset f v ≤ capBoundAt preset h w
+  -- From PQ the cap itself does not fall: a compounding validator's stored maximum only rises.
+  stored : .pq ≤ f → ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
+    ∃ w, t.validators.data[i]? = some w ∧
+      withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset h w
   forward : getCurrentEpoch s ≤ getCurrentEpoch t
   forks : f ≤ h
   proposers : h < .glamsterdam → AssignedProposers s → AssignedProposers t
@@ -1557,7 +1561,8 @@ structure CapStep (config : Config) {f h : Fork} (s : BeaconState preset f)
         w.activationEpoch = FAR_FUTURE_EPOCH)
 
 theorem CapStep.refl {f : Fork} (s : BeaconState preset f) : CapStep config s s := by
-  refine ⟨id, fun _ v found => ⟨v, found, UInt64.le_refl _⟩, UInt64.le_refl _,
+  refine ⟨id, fun _ v found => ⟨v, found, UInt64.le_refl _⟩,
+    fun _ _ v found => ⟨v, found, UInt64.le_refl _⟩, UInt64.le_refl _,
     Nat.le_refl _, fun _ => id, fun _ => id, ?_, ?_, ?_, ?_, ?_⟩
   · intro _ i v w before after _ flag _
     obtain rfl := Option.some.inj (before.symm.trans after)
@@ -1584,6 +1589,10 @@ theorem CapStep.trans {f h k : Fork} {s : BeaconState preset f}
   monotone i v found := by
     obtain ⟨w, read, first⟩ := one.monotone i v found
     obtain ⟨z, read', second⟩ := two.monotone i w read
+    exact ⟨z, read', UInt64.le_trans first second⟩
+  stored pq i v found := by
+    obtain ⟨w, read, first⟩ := one.stored pq i v found
+    obtain ⟨z, read', second⟩ := two.stored (Nat.le_trans pq one.forks) i w read
     exact ⟨z, read', UInt64.le_trans first second⟩
   forward := UInt64.le_trans one.forward two.forward
   forks := Nat.le_trans one.forks two.forks
@@ -1663,6 +1672,8 @@ theorem CapStep.data {f : Fork} {s t : BeaconState preset f}
   · simpa only [same] using (id : (∀ v ∈ s.validators.data,
       v.effectiveBalance ≤ capBoundAt preset f v) → _)
   · intro i v found
+    exact ⟨v, same ▸ found, UInt64.le_refl _⟩
+  · intro _ i v found
     exact ⟨v, same ▸ found, UInt64.le_refl _⟩
   · rw [getCurrentEpoch, getCurrentEpoch, slot]
     exact UInt64.le_refl _
@@ -1768,6 +1779,7 @@ private theorem CapStep.setValidatorAt {f : Fork} {s t : BeaconState preset f}
   refine {
     capped := ?_
     monotone := ?_
+    stored := ?_
     forward := ?_
     forks := ?_
     proposers := ?_
@@ -1788,6 +1800,19 @@ private theorem CapStep.setValidatorAt {f : Fork} {s t : BeaconState preset f}
       subst old
       exact ⟨w, by simp [BeaconState.putValidator,
         Serialization.Ssz.RootedForkList.data_set], capBoundAt_mono monotone keeps⟩
+    · refine ⟨old, ?_, UInt64.le_refl _⟩
+      simpa [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+        Ne.symm eq] using located
+  · intro _
+    obtain ⟨inside, rfl⟩ := setValidatorAt_ok ok
+    have read := getValidatorAt_eq_ok_iff.mp found
+    intro j old located
+    by_cases eq : j = i
+    · subst j
+      rw [read, Option.some.injEq] at located
+      subst old
+      exact ⟨w, by simp [BeaconState.putValidator,
+        Serialization.Ssz.RootedForkList.data_set], monotone⟩
     · refine ⟨old, ?_, UInt64.le_refl _⟩
       simpa [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
         Ne.symm eq] using located
@@ -2422,6 +2447,7 @@ private theorem CapStep.add {f : Fork} {s t : BeaconState preset f}
   refine {
     capped := ?_
     monotone := ?_
+    stored := ?_
     forward := ?_
     forks := ?_
     proposers := ?_
@@ -2440,6 +2466,10 @@ private theorem CapStep.add {f : Fork} {s t : BeaconState preset f}
         (UInt64.le_iff_toNat_le.mpr (by rw [UInt64.toNat_min]; exact Nat.min_le_right _ _))
         (withdrawalMaxEffectiveBalance_le_capBoundAt _)
   · intro i v found
+    have inside := (Array.getElem?_eq_some_iff.mp found).1
+    refine ⟨v, ?_, UInt64.le_refl _⟩
+    simpa [data, Array.getElem?_push, Nat.ne_of_lt inside] using found
+  · intro _ i v found
     have inside := (Array.getElem?_eq_some_iff.mp found).1
     refine ⟨v, ?_, UInt64.le_refl _⟩
     simpa [data, Array.getElem?_push, Nat.ne_of_lt inside] using found
@@ -2890,6 +2920,7 @@ private theorem toCapStepR {f : Fork} {s t : BeaconState preset f} (pq : .pq ≤
   refine {
     capped := ?_
     monotone := ?_
+    stored := ?_
     forward := ?_
     forks := Nat.le_refl _
     proposers := fun early => (late early).elim
@@ -2912,6 +2943,9 @@ private theorem toCapStepR {f : Fork} {s t : BeaconState preset f} (pq : .pq ≤
     obtain ⟨w, read, _, credentials, _⟩ := each i v found
     exact ⟨w, read, UInt64.le_of_eq
       (capBoundAt_congr (cap v w credentials) (compounding_eq_of_credentials credentials)).symm⟩
+  · intro _ i v found
+    obtain ⟨w, read, _, credentials, _⟩ := each i v found
+    exact ⟨w, read, UInt64.le_of_eq (cap v w credentials).symm⟩
   · simp only [getCurrentEpoch, slot]
     exact UInt64.le_refl _
   · intro _ i v w before after _ flag _
@@ -4049,6 +4083,7 @@ private theorem CapStepR.block {f : Fork} {s t : BeaconState preset f}
     refine {
       capped := fun held v member => held v (data ▸ member)
       monotone := fun _ v found => ⟨v, data ▸ found, UInt64.le_refl _⟩
+      stored := fun _ _ v found => ⟨v, data ▸ found, UInt64.le_refl _⟩
       forward := by rw [getCurrentEpoch, getCurrentEpoch, frame.slot]; exact UInt64.le_refl _
       forks := Nat.le_refl _
       proposers := fun early held =>
@@ -5085,6 +5120,7 @@ private theorem CapStepR.slot {f : Fork} {s t : BeaconState preset f}
     refine ⟨{
       capped := step.capped
       monotone := step.monotone
+      stored := step.stored
       forward := later
       forks := step.forks
       proposers := step.proposers
@@ -5117,6 +5153,7 @@ private theorem CapStepR.slot {f : Fork} {s t : BeaconState preset f}
     exact ⟨{
       capped := id
       monotone := fun _ v found => ⟨v, found, UInt64.le_refl _⟩
+      stored := fun _ _ v found => ⟨v, found, UInt64.le_refl _⟩
       forward := later
       forks := Nat.le_refl _
       proposers := fun _ => id
@@ -5152,6 +5189,13 @@ private theorem CapStep.carry {f h : Fork} {s : BeaconState preset f}
   capped capped v member := UInt64.le_trans (capped v (same ▸ member))
     (capBoundAt_fork_mono caps forks rfl)
   monotone _i v found := ⟨v, same ▸ found, capBoundAt_fork_mono caps forks rfl⟩
+  -- PQ is the last fork, so a carry from PQ stays at PQ.
+  stored pq _i v found := by
+    have atF : f = .pq := by cases f <;> first | rfl | exact absurd pq (by decide)
+    have atH : h = .pq := by
+      cases h <;> first | rfl | exact absurd (Nat.le_trans pq forks) (by decide)
+    subst atF atH
+    exact ⟨v, same ▸ found, UInt64.le_refl _⟩
   forward := by
     rw [getCurrentEpoch, getCurrentEpoch, slot]
     exact UInt64.le_refl _
@@ -5197,6 +5241,7 @@ private theorem CapStep.preActivation {f : Fork} {s t : BeaconState preset f}
     exact {
       capped := changed.capped
       monotone := changed.monotone
+      stored := changed.stored
       forward := changed.forward
       forks := changed.forks
       proposers := changed.proposers
@@ -5436,6 +5481,7 @@ private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
   refine {
     capped := ?_
     monotone := ?_
+    stored := ?_
     forward := ?_
     forks := by decide
     proposers := fun early => absurd early (by decide)
@@ -5458,6 +5504,7 @@ private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
   · intro i v found
     obtain ⟨w, read, _, _, stepped⟩ := each i v found
     exact ⟨w, read, capBoundAt_fork_mono caps (by decide) (upgradePqValidator_epochs stepped).2.1⟩
+  · exact fun pq => absurd pq (by decide)
   · rw [getCurrentEpoch, getCurrentEpoch, slot]
     exact UInt64.le_refl _
   · intro _ i v w before after retiredExit flag withdrawn

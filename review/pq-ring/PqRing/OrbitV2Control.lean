@@ -1,0 +1,227 @@
+import PqRing.Registration
+
+/-!
+# Control: orbit-v2 admits a validator into the orbit candidates under two keys
+
+Ring lane R2 (#13 r551), the orbit-v2 row of `statements.md`. **This is a control against orbit-v2,
+not the ring:** the ring's `isAttestingCandidate` requires `hasFinalizedRegistration`, which
+refuses both branches here (the fifth field of `reads`).
+
+Spec: ethlabs-org/consensus-specs `pq-fast/gloas-min-orbit-v2` at f5eee2265,
+`specs/_features/pq/beacon-chain.md`. Its orbit candidates check only
+`activation_eligibility_epoch < epoch` (:1354).
+
+- `getOrbitCandidateIndices` translates `get_orbit_candidate_indices` (:1334–1356) line for line.
+- The registration is `Ring.processValidatorPqRegistrationRequestPq` (`PqRing.Registration`), the
+  spec's PQ form (:2757–2812). It forbids a rewrite; validator 1 is unregistered in `common`, so
+  each branch makes a first registration.
+
+The state `common` is a constructed minimal PQ state at slot 96, epoch `r = 12`, PQ from epoch 10,
+finalized epoch 10. It is not a run from genesis. Validator 1 is active from epoch 0, does not
+exit, has `0x01` credentials and no registration; validator 0 holds a core record.
+
+On one branch validator 1 late-registers key A, on the other key B (`late_keys_split`). Both
+requests succeed and set its eligibility epoch to `r + 1 = 13`. On both branches it is an orbit
+candidate of epoch `r + 2 = 14`, under different keys, while the finalized epoch stays 10. Its
+activation needed a finalized eligibility epoch long before; the late registration rewrites the
+epoch afterwards, so `is_active_validator` does not imply a finalized key.
+
+The candidate read is evaluated right after the request. That the rest of epoch 12 changes
+neither the registrations nor validator 1's activity, eligibility and records is argued from the
+spec (orbit-v2 writes eligibility only at :1957, from `FAR_FUTURE_EPOCH`, and at :2812), not
+checked here.
+
+The file has no `module` header, so the kernel reads the bodies of the definitions it evaluates.
+-/
+
+namespace EthLib.Consensus.OrbitV2Control
+
+open Base Uint64 Ring
+
+variable {preset : Preset}
+
+/-- `get_orbit_candidate_indices` (:1334–1356).
+
+`state.validators[index]` raises past the registry in Python; here such an index is no candidate.
+Registrations name validators of the registry, so the two agree on reachable states. -/
+def getOrbitCandidateIndices (state : BeaconState preset .pq) (epoch : Epoch) :
+    List ValidatorIndex :=
+  -- No validator attests before the upgrade
+  if epoch < state.forkVersions.epoch then [] else
+  let registered :=
+    (state.validatorPqRegistrations (by decide)).data.toList.map (·.validatorIndex)
+  let core := ((state.attesterRecords (by decide)).data.toList.filter fun record =>
+    record.attesterActivationEpoch ≤ epoch && epoch < record.attesterExitEpoch).map
+      (·.validatorIndex)
+  registered.filter fun index =>
+    match state.validators.data[index.toNat]? with
+    | some validator =>
+      isActiveValidator validator epoch
+        -- Registered by the epoch before last, so before the shuffling is fixed
+        && validator.activationEligibilityEpoch < epoch
+        && !core.contains index
+    | none => false
+
+
+/-- Credentials with prefix `0x01` that name the address `10…10`. -/
+def credentials : Bytes32 :=
+  Vector.ofFn fun i : Fin 32 => if i.val = 0 then 1 else if i.val < 12 then 0 else 10
+
+/-- The address of `credentials`. -/
+def address : ExecutionAddress := Vector.replicate 20 10
+
+/-- Validator 0: registered, in the core through its record. -/
+def coreValidator : Validator :=
+  ⟨⟨Vector.replicate 48 9⟩, credentials, 2048000000000, false, 0, 0, FAR_FUTURE_EPOCH,
+    FAR_FUTURE_EPOCH⟩
+
+/-- Validator 1: active from epoch 0 before the upgrade, not exiting, `0x01` credentials, not
+registered. -/
+def late : Validator :=
+  ⟨⟨Vector.replicate 48 8⟩, credentials, 32000000000, false, 0, 0, FAR_FUTURE_EPOCH,
+    FAR_FUTURE_EPOCH⟩
+
+/-- A bid with no value, to fill the bid field of the state. -/
+def anyBid : ExecutionPayloadBid Preset.minimal .pq where
+  parentBlockHash := Vector.replicate 32 9
+  parentBlockRoot := Vector.replicate 32 4
+  blockHash := Vector.replicate 32 1
+  prevRandao := Vector.replicate 32 5
+  feeRecipient := Vector.replicate 20 0
+  gasLimit := 0
+  builderIndex := BUILDER_INDEX_SELF_BUILD
+  slot := 95
+  value := 0
+  executionPayment := 0
+  blobKzgCommitments := ⟨#[], Nat.zero_le _⟩
+  executionRequestsRoot := Vector.replicate 32 0
+
+/-- The common state: PQ from epoch 10, at slot 96 (epoch 12), finalized epoch 10. -/
+def common : BeaconState Preset.minimal .pq where
+  genesisTime := 0
+  genesisValidatorsRoot := Vector.replicate 32 0
+  slot := 96
+  forkVersions := ⟨Vector.replicate 4 0, Vector.replicate 4 1, 10⟩
+  latestBlockHeader := ⟨95, 0, Vector.replicate 32 6, Vector.replicate 32 0,
+    Vector.replicate 32 8⟩
+  blockRoots := .ofVector (Vector.replicate _ (Vector.replicate 32 4))
+  stateRoots := .ofVector (Vector.replicate _ (Vector.replicate 32 0))
+  historicalRoots := ⟨#[], Nat.zero_le _⟩
+  eth1Data := fun h => absurd h (by decide)
+  eth1DataVotes := fun h => absurd h (by decide)
+  eth1DepositIndex := fun h => absurd h (by decide)
+  validators := .ofData #[coreValidator, late] (fun h => absurd h (by decide))
+  balances := ⟨#[2048000000000, 32000000000], fun h => absurd h (by decide)⟩
+  randaoMixes := .ofVector (Vector.replicate _ (Vector.replicate 32 5))
+  slashings := .ofVector (Vector.replicate _ 0)
+  previousEpochAttestations := fun h => absurd h (by decide)
+  currentEpochAttestations := fun h => absurd h (by decide)
+  previousEpochParticipation := fun _ => ⟨#[0, 0], fun h => absurd h (by decide)⟩
+  currentEpochParticipation := fun _ => ⟨#[0, 0], fun h => absurd h (by decide)⟩
+  justificationBits := ⟨Vector.replicate _ false⟩
+  previousJustifiedCheckpoint := ⟨10, Vector.replicate 32 3⟩
+  currentJustifiedCheckpoint := ⟨11, Vector.replicate 32 2⟩
+  finalizedCheckpoint := ⟨10, Vector.replicate 32 3⟩
+  inactivityScores := fun _ => ⟨#[0, 0], fun h => absurd h (by decide)⟩
+  currentSyncCommittee := fun h => absurd h.2 (by decide)
+  nextSyncCommittee := fun h => absurd h.2 (by decide)
+  latestExecutionPayloadHeader := fun h => absurd h.2 (by decide)
+  latestBlockHash := fun _ => Vector.replicate 32 9
+  nextWithdrawalIndex := fun _ => 0
+  nextWithdrawalValidatorIndex := fun _ => 0
+  historicalSummaries := fun _ => ⟨#[], Nat.zero_le _⟩
+  depositRequestsStartIndex := fun h => absurd h.2 (by decide)
+  depositBalanceToConsume := fun _ => 0
+  exitBalanceToConsume := fun _ => 0
+  earliestExitEpoch := fun _ => 0
+  consolidationBalanceToConsume := fun _ => 0
+  earliestConsolidationEpoch := fun _ => 0
+  pendingDeposits := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
+  pendingPartialWithdrawals := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
+  pendingConsolidations := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
+  proposerLookahead := fun _ => Vector.replicate _ 0
+  builders := fun _ => ⟨#[]⟩
+  nextWithdrawalBuilderIndex := fun _ => 0
+  executionPayloadAvailability := fun _ => ⟨Vector.replicate _ false⟩
+  builderPendingPayments := fun _ => .ofVector (Vector.replicate _ BuilderPendingPayment.empty)
+  builderPendingWithdrawals := fun _ => ⟨#[]⟩
+  latestExecutionPayloadBid := fun _ => anyBid
+  payloadExpectedWithdrawals := fun _ => ⟨#[], Nat.zero_le _⟩
+  ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
+  validatorPqRegistrations := fun _ => ⟨#[⟨0, Vector.replicate 64 7⟩]⟩
+  builderPqRegistrations := fun _ => ⟨#[]⟩
+  validatorPreregistrations := fun _ => ⟨#[]⟩
+  attesterRecords := fun _ => ⟨#[⟨0, 10, FAR_FUTURE_EPOCH⟩]⟩
+
+/-- Key A: PQ data that is not a consolidation entry. -/
+def keyA : Vector UInt8 64 := Vector.replicate 64 0xAA
+
+/-- Key B: other PQ data that is not a consolidation entry. -/
+def keyB : Vector UInt8 64 := Vector.replicate 64 0xBB
+
+/-- The late registration of validator 1, sent from its withdrawal address. -/
+def requestOf (key : Vector UInt8 64) : ValidatorPQRegistrationRequest :=
+  ⟨address, late.pubkey, key⟩
+
+/-- Branch A. -/
+def branchA : Except TransitionError (BeaconState Preset.minimal .pq) :=
+  processValidatorPqRegistrationRequestPq common (requestOf keyA)
+
+/-- Branch B. -/
+def branchB : Except TransitionError (BeaconState Preset.minimal .pq) :=
+  processValidatorPqRegistrationRequestPq common (requestOf keyB)
+
+/-- What the control reads of a branch at validator 1: its key, its eligibility epoch, the finalized
+epoch, whether it is an orbit candidate of epoch 14, and whether the ring's `has_finalized_registration` would
+accept it, `eligibility ≤ finalized`. -/
+def reads (result : Except TransitionError (BeaconState Preset.minimal .pq)) :
+    Option (Option (Vector UInt8 64) × Epoch × Checkpoint × Bool × Bool) :=
+  match result with
+  | .ok s => some (keyOf s 1, eligibilityOf s 1, s.finalizedCheckpoint,
+      (getOrbitCandidateIndices s 14).contains 1,
+      decide (eligibilityOf s 1 ≤ s.finalizedCheckpoint.epoch))
+  | .error _ => none
+
+/-- Validator 1 is unregistered and no orbit candidate of epoch 14 in the common state. -/
+theorem common_reads :
+    keyOf common 1 = none ∧ (getOrbitCandidateIndices common 14).contains 1 = false := by
+  decide +kernel
+
+/-- Branch A: key A, eligibility 13, finalized 10, a candidate of epoch 14, refused by the
+snapshot rule. -/
+theorem branchA_reads : reads branchA = some (some keyA, 13, common.finalizedCheckpoint, true, false) := by
+  decide +kernel
+
+/-- Branch B: key B, eligibility 13, finalized 10, a candidate of epoch 14, refused by the
+snapshot rule. -/
+theorem branchB_reads : reads branchB = some (some keyB, 13, common.finalizedCheckpoint, true, false) := by
+  decide +kernel
+
+/-- The control: from one state, validator 1 is an orbit candidate of epoch `r + 2 = 14` on both
+branches, under two different keys, and neither registration is finalized. -/
+theorem late_keys_split : ∃ a b,
+    branchA = .ok a ∧ branchB = .ok b ∧
+    1 ∈ getOrbitCandidateIndices a 14 ∧ 1 ∈ getOrbitCandidateIndices b 14 ∧
+    keyOf a 1 = some keyA ∧ keyOf b 1 = some keyB ∧ keyA ≠ keyB ∧
+    a.finalizedCheckpoint = common.finalizedCheckpoint ∧
+    b.finalizedCheckpoint = common.finalizedCheckpoint ∧
+    a.finalizedCheckpoint.epoch < eligibilityOf a 1 ∧
+    b.finalizedCheckpoint.epoch < eligibilityOf b 1 := by
+  have ra := branchA_reads
+  have rb := branchB_reads
+  unfold reads at ra rb
+  split at ra <;> rename_i a ha <;> simp at ra
+  split at rb <;> rename_i b hb <;> simp at rb
+  obtain ⟨ka, ea, fa, ca, sa⟩ := ra
+  obtain ⟨kb, eb, fb, cb, sb⟩ := rb
+  refine ⟨a, b, ha, hb, ca, cb, ka, kb,
+    by decide, fa, fb, ?_, ?_⟩
+  · rw [ea, fa]; decide
+  · rw [eb, fb]; decide
+
+#print axioms common_reads
+#print axioms branchA_reads
+#print axioms branchB_reads
+#print axioms late_keys_split
+
+end EthLib.Consensus.OrbitV2Control
