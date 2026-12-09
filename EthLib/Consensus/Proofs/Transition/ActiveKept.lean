@@ -1605,12 +1605,6 @@ theorem activeKept_advanceSlot (computed : advanceSlot config checks state = .ok
     ActiveKept (activityFixedEpoch state) state after :=
   (advanceSlot_kept computed).2
 
-/-- Before PQ, one slot keeps activity up to the current epoch plus `MAX_SEED_LOOKAHEAD`. -/
-theorem activeKept_advanceSlot_of_beforePq (_beforePq : fork < .pq)
-    (computed : advanceSlot config checks state = .ok after) :
-    ActiveKept (activityFixedEpoch state) state after :=
-  activeKept_advanceSlot computed
-
 /-- An upgrade that ends before PQ keeps activity in each epoch up to the current epoch plus
 `MAX_SEED_LOOKAHEAD`.
 
