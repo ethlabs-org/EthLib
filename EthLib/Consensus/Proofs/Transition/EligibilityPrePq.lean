@@ -592,8 +592,9 @@ theorem activatedEligible_upgradeNext {pre : ForkedBeaconState preset}
 
 From PQ on, the arbitrary-anchor step lemmas take over, with no premise.
 
-A PQ block keeps Q (`activatedEligible_processBlock`), and so does a PQ slot
-(`activatedEligible_advanceSlot_pq`). -/
+A PQ block keeps Q (`activatedEligible_processBlock`).
+
+So does a PQ slot (`activatedEligible_advanceSlot_pq`). -/
 
 /-- A step that starts at PQ or later ends at PQ or later. -/
 private theorem Step.pq_le {x y : ForkedBeaconState preset} (step : Step config checks x y)
@@ -683,8 +684,11 @@ theorem Step.activatedEligible_of_pq {x y : ForkedBeaconState preset}
 
 /-- Q holds in every state that a run from genesis reaches, at every fork, with no premise.
 
-Before PQ it is `Run.activatedEligible_prePq`; the step into PQ is
-`Run.activatedEligible_firstPq`, and each later step is `Step.activatedEligible_of_pq`. -/
+Before PQ it is `Run.activatedEligible_prePq`.
+
+The step into PQ is `Run.activatedEligible_firstPq`.
+
+Each later step is `Step.activatedEligible_of_pq`. -/
 theorem Run.activatedEligible {g x : ForkedBeaconState preset}
     (run : Run config checks g x) (genesis : Genesis config checks g) :
     ActivatedEligible x.state := by
