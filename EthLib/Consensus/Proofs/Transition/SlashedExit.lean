@@ -340,9 +340,8 @@ private theorem flagsLaws {f : Fork} :
   ptcWindow _ _ := FlagsKept.of_validators
   bookConsolidation _ _ _ _ _ _ _ _ _ := FlagsKept.of_validators
   -- From PQ, the attester record writes touch only the attester records.
-  recordsPush _ _ _ := FlagsKept.of_validators
-  recordsPrune _ _ _ _ := FlagsKept.of_validators
-  recordsSet _ _ _ _ := FlagsKept.of_validators
+  coreEntryBalance _ _ := FlagsKept.of_validators
+  attestingSets _ _ := FlagsKept.of_validators
   preregistrationExpiry _ _ := FlagsKept.of_validators
   registerDepositIdentity _ _ _ _ _ _ _ := FlagsKept.of_validators
 

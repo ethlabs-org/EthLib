@@ -1566,9 +1566,8 @@ private theorem partialsEpochFrameLaws : EpochFrameLaws (@PartialsSame preset fo
   registerDepositIdentity _ _ _ _ _ _ _ := fun _ => rfl
   bookConsolidation _ _ _ _ _ _ _ _ _ := fun _ => rfl
   -- From PQ, the attester record writes touch only the attester records.
-  recordsPush _ _ _ := fun _ => rfl
-  recordsPrune _ _ _ _ := fun _ => rfl
-  recordsSet _ _ _ _ := fun _ => rfl
+  coreEntryBalance _ _ := fun _ => rfl
+  attestingSets _ _ := fun _ => rfl
   eth1DataVotes _ _ := fun _ => rfl
   inactivityScores _ _ := fun _ => rfl
   slashings _ _ := fun _ => rfl

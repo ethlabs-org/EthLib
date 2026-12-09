@@ -91,9 +91,8 @@ private theorem slashFlags_epochLaws :
   -- From PQ, booking churn writes only the two consolidation fields.
   bookConsolidation _ _ _ _ _ _ _ _ _ := slashFlags_of_validators
   -- From PQ, the attester record writes touch only the attester records.
-  recordsPush _ _ _ := slashFlags_of_validators
-  recordsPrune _ _ _ _ := slashFlags_of_validators
-  recordsSet _ _ _ _ := slashFlags_of_validators
+  coreEntryBalance _ _ := slashFlags_of_validators
+  attestingSets _ _ := slashFlags_of_validators
   -- From PQ, the expiry writes only the preregistrations.
   preregistrationExpiry _ _ := slashFlags_of_validators
   -- From PQ, registering the key of a deposit writes only the PQ registrations.

@@ -1266,9 +1266,8 @@ private theorem earliestLaws : EpochFrameLaws (preset := preset) (fork := fork)
     · exact placed
   registerDepositIdentity _ _ _ _ _ _ _ _ := UInt64.le_refl _
   -- From PQ the attester record writes touch only the attester records.
-  recordsPush _ _ _ _ := UInt64.le_refl _
-  recordsPrune _ _ _ _ _ := UInt64.le_refl _
-  recordsSet _ _ _ _ _ := UInt64.le_refl _
+  coreEntryBalance _ _ _ := UInt64.le_refl _
+  attestingSets _ _ _ := UInt64.le_refl _
   eth1DataVotes _ _ _ := UInt64.le_refl _
   inactivityScores _ _ _ := UInt64.le_refl _
   slashings _ _ _ := UInt64.le_refl _

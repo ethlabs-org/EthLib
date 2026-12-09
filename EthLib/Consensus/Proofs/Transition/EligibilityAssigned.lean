@@ -204,9 +204,8 @@ theorem earliestLeLaws (electra : .pectra ≤ fork) :
   proposerLookahead _ _ := earliestLe_eq rfl
   ptcWindow _ _ := earliestLe_eq rfl
   preregistrationExpiry _ _ := earliestLe_eq rfl
-  recordsPush _ _ _ := earliestLe_eq rfl
-  recordsPrune _ _ _ _ := earliestLe_eq rfl
-  recordsSet _ _ _ _ := earliestLe_eq rfl
+  coreEntryBalance _ _ := earliestLe_eq rfl
+  attestingSets _ _ := earliestLe_eq rfl
 
 /-! ## The PQ registry stage keeps Q -/
 

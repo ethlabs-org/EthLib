@@ -457,9 +457,8 @@ private theorem stepLaws : EpochStepLaws (@RegistrationsAppend preset fork) wher
   initiateValidatorExit ok :=
     .of_eq (frame_initiateValidatorExit ok).registryGrows fun pq => regs_initiateValidatorExit pq ok
   bookConsolidation := by intros; exact .of_write
-  recordsPush _ _ _ := .of_write
-  recordsPrune _ _ _ _ := .of_write
-  recordsSet _ _ _ _ := .of_write
+  coreEntryBalance _ _ := .of_write
+  attestingSets _ _ := .of_write
   eth1DataVotes _ _ := .of_write
   inactivityScores _ _ := .of_write
   slashings _ _ := .of_write
