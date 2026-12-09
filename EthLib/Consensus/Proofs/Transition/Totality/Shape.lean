@@ -184,15 +184,6 @@ private theorem Sized.of_replaceAttestingValidator {pq : .pq ≤ fork}
     · cases rest
   · cases rest
 
-/-- From PQ, the replacement of the smallest attesting validator keeps the facts. -/
-private theorem Sized.of_replaceSmallest {pq : .pq ≤ fork} {s t : BeaconState preset fork}
-    {index : ValidatorIndex} {balance : Gwei} {won : Bool}
-    (ok : replaceSmallestAttestingValidator config s pq index balance = .ok (t, won))
-    (sized : Sized s) : Sized t := by
-  rcases replaceSmallestAttestingValidator_cases ok with ⟨-, rfl⟩ | ⟨-, _, replaced⟩
-  · exact sized
-  · exact sized.of_replaceAttestingValidator replaced
-
 /-- A new validator adds one entry to each list, and keeps the queue of consolidations. -/
 private theorem Sized.of_addValidatorToRegistry {s t : BeaconState preset fork}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
@@ -209,68 +200,26 @@ private theorem Sized.of_addValidatorToRegistry {s t : BeaconState preset fork}
   have held := sized.inside electra c member
   exact ⟨Nat.lt_of_lt_of_le held.1 grows, Nat.lt_of_lt_of_le held.2 grows⟩
 
-/-- From PQ, a pending deposit tops up, admits a new validator, or refunds it.
+/-- A pending deposit credits a balance, adds a validator, or adds one and records its key.
 
 Each of these keeps the facts other than the caps. -/
-private theorem Sized.of_applyPendingDepositPq {pq : .pq ≤ fork} {d : PendingDeposit}
-    {s t : BeaconState preset fork}
-    (run : applyPendingDepositPq config checks s pq d = .ok t) (sized : Sized s) : Sized t := by
-  unfold Consensus.applyPendingDepositPq at run
-  dsimp only at run
-  split at run
-  · -- A top-up credits the balance, and a refill candidate then bids for a seat.
-    simp only [bind_ok_iff, liftAccessor_ok] at run
-    obtain ⟨_, _, top⟩ := run
-    unfold applyTopUp at top
-    obtain ⟨u, raised, rest⟩ := bind_ok_iff.mp top
-    have one := sized.of_increaseBalance raised
-    simp only [pure, Except.pure] at rest
-    split at rest
-    · obtain ⟨_, -, ⟨_, _⟩, replacedOk, rest⟩ := bind_ok_iff.mp rest |>.imp fun _ h =>
-        h.imp_right bind_ok_iff.mp
-      cases rest
-      exact one.of_replaceSmallest replacedOk
-    · cases rest
-      exact one
-  · obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
-    cases creates
-    · cases rest
-      exact sized
-    simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-    obtain ⟨index, _, added, add, v, _, branch⟩ := rest
-    have one := sized.of_addValidatorToRegistry add
-    split at branch
-    · -- The registration of the key writes only the list of registrations.
-      simp only [pure, Except.pure, Except.ok.injEq] at branch
-      subst branch
-      exact one.of_eq
-    · -- Every other new validator exits at once.
-      simp only [bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff] at branch
-      obtain ⟨_, -, set⟩ := branch
-      exact one.of_setValidator set
+private theorem Sized.of_applyPendingDeposit {d : PendingDeposit} {s t : BeaconState preset fork}
+    (run : applyPendingDeposit config checks s d = .ok t) (sized : Sized s) : Sized t :=
+  applyPendingDeposit_of (fun s t => Sized s → Sized t) (fun _ => id)
+    (fun one two held => two (one held)) (fun raised held => held.of_increaseBalance raised)
+    (fun added held => held.of_addValidatorToRegistry added)
+    -- The registration of the key writes only the list of registrations.
+    (fun _ _ _ _ held => held.of_eq) run sized
 
-/-- The pending deposits keep the facts other than the caps, with the applicator of each fork.
--/
+/-- The pending deposits keep the facts other than the caps. -/
 private theorem Sized.of_processPendingDepositsAtFork {electra : .pectra ≤ fork}
     {s t : BeaconState preset fork}
     (computed : processPendingDepositsAtFork config checks s electra = .ok t) (sized : Sized s) :
     Sized t := by
   unfold processPendingDepositsAtFork at computed
-  split at computed
-  · rename_i pq
-    exact processPendingDeposits_of (applyOne := fun s => applyPendingDepositPq config checks s pq)
-      (fun s t => Sized s → Sized t) (fun _ => id) (fun one two held => two (one held))
-      (fun step held => held.of_applyPendingDepositPq step) (fun _ _ _ held => held.of_eq)
-      computed sized
-  · have frame := frame_processPendingDeposits computed
-    have flags := processPendingDeposits_matches computed sized.participationMatches
-      sized.inactivityScoresMatch
-    refine ⟨balancesMatch_processPendingDeposits computed sized.balancesMatch, flags.1, flags.2,
-      fun electra consolidation member => ?_⟩
-    rw [processPendingDeposits_pendingConsolidations computed] at member
-    have held := sized.inside electra consolidation member
-    exact ⟨Nat.lt_of_lt_of_le held.1 frame.registryGrows,
-      Nat.lt_of_lt_of_le held.2 frame.registryGrows⟩
+  exact processPendingDeposits_of (fun s t => Sized s → Sized t) (fun _ => id)
+    (fun one two held => two (one held)) (fun step held => held.of_applyPendingDeposit step)
+    (fun _ _ _ held => held.of_eq) computed sized
 
 /-- One stage of the epoch keeps the facts other than the caps. -/
 private theorem Sized.of_action {stage : EpochStage} {s t : BeaconState preset fork}
