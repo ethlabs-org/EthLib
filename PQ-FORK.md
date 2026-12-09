@@ -1253,7 +1253,7 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
   At the new epoch it is inactive, and a replaced attester exiting at the new epoch is not in the reserve at the old one.
   Such a validator is active at no later epoch, so `effectiveRise_le` never reads its band.
 - **Scope:** these lemmas cover slot steps that start and end at PQ.
-  Until the upgrade slot (`middle.fork < .pq ≤ last.fork`) has its own form, the QuorumDrift PQ forms start at the first PQ epoch boundary.
+  The upgrade slot (`middle.fork < .pq ≤ last.fork`) is covered by `updateHysteresisAt_of_run_slot`, which needs no exit premise: `upgradeToPq` keeps every effective balance, balance and credential (control `review/pq-unit3-upgrade-slot/UpgradeBandControl.lean`).
 
 ## The pending consolidations raise only reserve effective balances
 
