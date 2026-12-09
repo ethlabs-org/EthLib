@@ -123,6 +123,22 @@ Retired or changed by the port of the base reward total and the handover (r614, 
   `processReserveRewards_rel` is retired with `processReserveRewards`, which the ring removes; the orbit scaling inside `processRewardsAndPenalties` replaces the reserve's pay, and `processRewardsAndPenalties_altair_steps` states it.
 - `Transition.Requests` follows the consolidation pass of e181c0d1e, which has no freeze cap (retirement map §1, form [#13/7562321595](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7562321595)): a transfer is a debit and then a credit at every fork.
   `increaseFrozenEffectiveBalance_cases` retires. `passPendingConsolidations_of` drops its `frozen` callback, and its conclusion is unchanged. `PassRegistry` keeps its statement.
+- `Transition.Totality.EffectiveBalances` follows the update of ff6b25d3e, which is unchanged since e181c0d1e (r680): `effectiveBalanceUpdateCap` is `withdrawalMaxEffectiveBalance` at every fork, and `CapReads` drops `records`.
+  `processEffectiveBalanceUpdates_effectiveBalance_eq` and `processEffectiveBalanceUpdates_effectiveBalance` drop `fork < .pq` and hold at every fork, `updateEffectiveBalance_transplant` and `processEffectiveBalanceUpdates_congr` drop their slot-and-records premise, and `effectiveBalanceUpdateCap_congr` drops its `CapReads` premise and takes the two states explicitly.
+- `Transition.Totality.RegistryPq` follows the registry pass of ff6b25d3e (r681): `processRegistryUpdates_total_of_pq` is the Electra pass with the computed activation epoch, and `seatPass_total_of_pq` is retired with the seat pass.
+  `processRegistryUpdates_total_of_pq` drops its conjunct that attester records follow activation, since the ring has no records.
+  On the ring that role belongs to `AttestingSetsActive`: every attesting-set member is active at its epoch.
+  `AttestingSetsActive.of_processAttestingSetUpdate` keeps it across the attesting-set update, and `AttestingSetsActive.of_processRegistryUpdates` across the registry pass.
+  The latter assumes each held non-empty set is tagged before the current epoch plus one plus `MAX_SEED_LOOKAHEAD`: the pass starts no exit earlier, and it activates only validators that were active at no epoch.
+- `Totality.Consolidations` follows the same pass (form [#13/7562964299](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7562964299)): `passMoved` replays a debit and a credit at every fork, and `passPendingConsolidations_effectiveBalanceSum_le` keeps its type.
+  `processPendingConsolidations_total` drops its PQ premise `room`, which only the frozen raise read; its conclusion is unchanged.
+- `Transition.Totality.RegistryElectra` follows L7's attesting-set premises (r643 class b, r684): `initiateValidatorExit_total_of_electra`, `foldlM_updateRegistryEntryElectra_exits` and `foldlM_updateRegistryEntryElectra_total` take `inRange : AttestingSetsInRange state` and `held : AttestingSetHeld state (getCurrentEpoch state)` from PQ, since the exit churn reads the current attesting set.
+  Each has an `_of_lt` corollary with its old statement before PQ, and `processRegistryUpdates_total_of_electra` keeps its statement.
+  `RegistryPq.processRegistryUpdates_total_of_pq` takes the same two premises and drops `summed`, which `carried` implies.
+  On runs, `inRange` comes from the `inRange` field of `Run.attestingSetsWellFormed` (L7, still pending as WIP 9c51bb02a), and `held` for the current epoch from `RingHolds`, as for FfgStake; `AttestingSetsWellFormed` has no held field.
+  Until those land, the two premises are open on runs.
+  `processRegistryUpdates_total_of_pq` also drops `maximum`, which only the churn before Gloas reads, and the shared proof takes it as `fork < .glamsterdam → …`.
+  The readers EpochElectra:526, ChainBlock:1162 and EpochExits:1004, which must now supply the pair, are not verified.
 
 ## Summary for the gloas-min landing
 

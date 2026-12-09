@@ -87,9 +87,8 @@ theorem balances_present_of_altair {config : Config} (altair : .altair ≤ fork)
     (computed : processRewardsAndPenalties config state = .ok after) :
     ∀ j < state.validators.data.size, ∃ balance, state.balances.data[j]? = some balance := by
   intro j inside
-  simp only [processRewardsAndPenalties, later, altair, ↓reduceIte, ↓reduceDIte,
-    bind_ok_iff] at computed
-  obtain ⟨flagDeltas, _, inactivityDeltas, _, applied⟩ := computed
+  obtain ⟨-, flagDeltas, inactivityDeltas, -, -, -, -, applied⟩ :=
+    processRewardsAndPenalties_altair_steps altair later computed
   obtain ⟨⟨rewards, penalties⟩, rest, split⟩ :
       ∃ first rest, flagDeltas ++ [inactivityDeltas] = first :: rest := by
     cases flagDeltas with

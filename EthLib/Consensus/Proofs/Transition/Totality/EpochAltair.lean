@@ -39,7 +39,7 @@ private theorem processEffectiveBalanceUpdates_mem {after : BeaconState preset f
     (sameSizes_processEffectiveBalanceUpdates computed).1 ▸ inside
   have insideBalance : i < state.balances.data.size := matched ▸ insideOld
   obtain ⟨effectiveBalance, read, bound⟩ := processEffectiveBalanceUpdates_effectiveBalance
-    beforePq computed (Array.getElem?_eq_getElem insideOld)
+    computed (Array.getElem?_eq_getElem insideOld)
     (Array.getElem?_eq_getElem insideBalance)
   rw [Array.getElem?_eq_getElem inside, Option.some.injEq] at read
   rw [read]
