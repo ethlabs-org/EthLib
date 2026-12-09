@@ -42,7 +42,7 @@ theorem processParentExecutionPayload_of_empty_requests {body : BeaconBlockBody 
 
 /-- A parent payload step succeeds only when four lists of requests fit their limits.
 
-An empty parent takes no request, and a full parent checks the four counts. -/
+An empty parent takes no request, and the types of the lists bound the counts of a full parent. -/
 theorem processParentExecutionPayload_counts {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     (body.parentExecutionRequests gloas).withdrawals.data.size ≤
@@ -71,15 +71,13 @@ theorem processParentExecutionPayload_counts {body : BeaconBlockBody preset fork
       by simp [exits], fun heze => ?_⟩
     simp only [heze, ↓reduceDIte] at registrations
     split at registrations <;> omega
-  -- A full parent checks the root of its requests, then their counts.
-  · simp only [bind_ok_iff, ensure_ok_iff, applyParentExecutionPayload, checkCount] at computed
-    obtain ⟨_, -, _, -, _, withdrawals, _, consolidations, _, builderDeposits, _, exits, _,
-      registrations, -⟩ := computed
-    refine ⟨withdrawals, consolidations, builderDeposits, exits, fun heze => ?_⟩
-    simp only [ExecutionRequests.checkPqCounts, heze, ↓reduceDIte, bind_ok_iff, checkCount,
-      ensure_ok_iff] at registrations
-    obtain ⟨_, validators, _, builders, -⟩ := registrations
-    exact ⟨validators, builders⟩
+  -- For a full parent, the type of each list of requests bounds its count.
+  · exact ⟨(body.parentExecutionRequests gloas).withdrawals.bound,
+      (body.parentExecutionRequests gloas).consolidations.bound,
+      ((body.parentExecutionRequests gloas).builderDeposits gloas).bound,
+      ((body.parentExecutionRequests gloas).builderExits gloas).bound,
+      fun heze => ⟨((body.parentExecutionRequests gloas).validatorPqRegistrations heze).bound,
+        ((body.parentExecutionRequests gloas).builderPqRegistrations heze).bound⟩⟩
 
 /-- At PQ a pre-fork parent commits to Heze requests. Both PQ-only lists must be empty. -/
 theorem parentRequestsRoot_of_pq {parentBid : ExecutionPayloadBid preset fork}
@@ -156,7 +154,7 @@ theorem applyParentExecutionPayload_ok {requests : ExecutionRequests preset fork
   simp only [bind_ok_iff, applyParentExecutionPayload, processParentRequests, pure, Except.pure,
     Except.ok.injEq, ← Array.foldlM_toList, show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt early,
     ↓reduceDIte] at computed
-  obtain ⟨_, -, _, -, _, -, _, -, _, -, settled, settledOk, _, ⟨deposited, depositsOk,
+  obtain ⟨settled, settledOk, _, ⟨deposited, depositsOk,
     withdrawn, withdrawalsOk, consolidated, consolidationsOk, builderDeposited, buildersOk,
     exited, exitsOk, registered⟩, bits, written, rfl⟩ := computed
   obtain ⟨validatorRegistrations, builderRegistrations, rfl⟩ :=
@@ -198,7 +196,7 @@ theorem applyParentExecutionPayload_ok_of_pq {requests : ExecutionRequests prese
         latestBlockHash := fun _ => (state.latestExecutionPayloadBid gloas).blockHash } := by
   simp only [bind_ok_iff, applyParentExecutionPayload, processParentRequests, pure, Except.pure,
     Except.ok.injEq, ← Array.foldlM_toList, pq, ↓reduceDIte] at computed
-  obtain ⟨_, -, _, -, _, -, _, -, _, -, settled, settledOk, _, ⟨deposited, depositsOk,
+  obtain ⟨settled, settledOk, _, ⟨deposited, depositsOk,
     withdrawn, withdrawalsOk, consolidated, consolidationsOk, builderDeposited, buildersOk,
     exited, exitsOk, preregistered, preregisteredOk, requestedOk⟩, bits, written, rfl⟩ := computed
   exact ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, preregistered,
@@ -211,7 +209,7 @@ An empty parent takes no request and leaves the state as it is.
 
 A full parent settles the payment of its builder, then runs each list of its requests in order.
 
-The checks of the root and the counts of the requests come before, and are left out here. -/
+The check of the root of the requests comes before, and is left out here. -/
 theorem processParentExecutionPayload_ok {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     ((body.signedExecutionPayloadBid gloas).message.parentBlockHash ≠
@@ -283,7 +281,7 @@ theorem applyParentExecutionPayload_writes {requests : ExecutionRequests preset 
         latestBlockHash := fun _ => (state.latestExecutionPayloadBid gloas).blockHash } := by
   simp only [applyParentExecutionPayload, bind_ok_iff, pure, Except.pure, Except.ok.injEq]
     at computed
-  obtain ⟨_, -, _, -, _, -, _, -, _, -, settled, paid, requested, ran, bits, written, rfl⟩ :=
+  obtain ⟨settled, paid, requested, ran, bits, written, rfl⟩ :=
     computed
   exact ⟨settled, requested, bits, paid, ran, liftAccessor_ok.mp written, rfl⟩
 

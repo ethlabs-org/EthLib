@@ -121,7 +121,7 @@ theorem upgradeToPq_balances {config : Config} {pre : BeaconState preset .hegota
 
 /-- A successful upgrade to PQ keeps the builders, their payments and withdrawals, and the slots.
 
-It keeps the latest bid but for its blob commitments, whose list it carries to the PQ bound. -/
+It keeps the latest bid but for its blob commitments, whose list it carries to the PQ type. -/
 theorem upgradeToPq_builderFields {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     post.slot = pre.slot ∧ post.latestBlockHeader = pre.latestBlockHeader ∧
@@ -130,8 +130,8 @@ theorem upgradeToPq_builderFields {config : Config} {pre : BeaconState preset .h
       post.builderPendingWithdrawals (by decide) = pre.builderPendingWithdrawals (by decide) ∧
       post.latestExecutionPayloadBid (by decide) =
         { pre.latestExecutionPayloadBid (by decide) with
-          blobKzgCommitments := carryList (by decide)
-            (pre.latestExecutionPayloadBid (by decide)).blobKzgCommitments } := by
+          blobKzgCommitments :=
+            (pre.latestExecutionPayloadBid (by decide)).blobKzgCommitments.cast .pq } := by
   unfold upgradeToPq at ok
   rw [bind_ok_iff] at ok
   obtain ⟨validators, -, ok⟩ := ok
