@@ -239,7 +239,8 @@ theorem processEpoch_total_of_altair_of_lt_electra {config : Config} {checks : S
     rw [frame3, frame2]
     exact slashings1
   -- The slashing penalties only lower balances.
-  obtain ⟨slashed, slashedOk⟩ := processSlashings_total positive
+  obtain ⟨slashed, slashedOk⟩ :=
+    processSlashings_total_of_lt (Nat.lt_trans before (by decide)) positive
     (by unfold BeaconState.RegistryWithinLimit; rw [size4]; exact within) matched4
     (by rw [sum4]; have := fit.budget_lt; omega) below4
     (by unfold slashedBalanceSum; rw [slashings4, slashings3]; exact slashedFits)
