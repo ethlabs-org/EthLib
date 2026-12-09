@@ -1,4 +1,5 @@
 import PqRing.Model
+import PqRing.WellFormed
 
 namespace EthLib.Consensus.Ring
 
@@ -142,14 +143,16 @@ theorem computeCore_turnover {epoch prev : Epoch} {c final : List ValidatorIndex
       obtain ⟨rfl, rfl⟩ := ok
       obtain ⟨added, removed, ha, hrm, hw, hlim⟩ := admission_accounting a
       refine ⟨rate, hr, ?_, ?_⟩
-      · apply Nat.le_trans (Nat.add_le_add_right (weight_mono (List.Nodup.filter _ (List.nodup_dedup _)) ?_) _)
+      · apply Nat.le_trans (Nat.add_le_add_right
+          (weight_mono (List.Nodup.filter _ (List.nodup_dedup _)) ?_) _)
         · rw [← hb]; exact hlim
         · intro i hi
           simp at hi
           rcases ha i hi.1 with h | h
           · simp at h; exact (hi.2 h.1).elim
           · exact h
-      · apply Nat.le_trans (Nat.add_le_add_right (weight_mono (List.Nodup.filter _ (List.nodup_dedup _)) ?_) _)
+      · apply Nat.le_trans (Nat.add_le_add_right
+          (weight_mono (List.Nodup.filter _ (List.nodup_dedup _)) ?_) _)
         · rw [← hb]; exact Nat.le_trans (Nat.add_le_add_right hw _) hlim
         · intro i hi
           simp at hi
@@ -157,14 +160,14 @@ theorem computeCore_turnover {epoch prev : Epoch} {c final : List ValidatorIndex
 
 /-- A sequence of core computations. The preceding core and accumulator link successive
 calls; the beacon fields may change between calls. No assumption bounds those changes.
-The ring update passes exactly `candidates` to `computeCore`. -/
+For an arbitrary window, `previous` and `computed` are premises. `of_updates` discharges
+both from successful ring updates and the intervening field-preservation hypotheses. -/
 structure CoreWindow (preset : Preset) (config : Config) (k : Nat) where
   state : Nat → RingState preset
   core : Nat → List ValidatorIndex
   epoch : Nat → Epoch
   prev : Nat → Epoch
   pred : ∀ t < k, arith (subChecked (epoch t) 1) = .ok (prev t)
-  consecutive : ∀ t, t + 1 < k → prev (t + 1) = epoch t
   previous : ∀ t < k, ((state t).setAt (prev t)).core = core t
   computed : ∀ t < k, ∃ out,
     computeCore config (state t) (epoch t)
@@ -176,7 +179,8 @@ selection does not change either. -/
 theorem update_core {rc : RingConfig} {out : RingState preset}
     (ok : processAttestingSetUpdate config rc s = .ok out) :
     ∃ epoch mid,
-      arith (do addChecked (← addChecked (getCurrentEpoch s.beacon) preset.MIN_SEED_LOOKAHEAD) 1) = .ok epoch ∧
+      arith (do addChecked (← addChecked (getCurrentEpoch s.beacon) preset.MIN_SEED_LOOKAHEAD) 1) =
+        .ok epoch ∧
       computeCore config s epoch ((registeredIndices s).filter (isAttestingCandidate s · epoch)) =
         .ok (mid, (out.setAt epoch).core) ∧ mid.coreEntryBalance = out.coreEntryBalance := by
   unfold processAttestingSetUpdate at ok
@@ -192,6 +196,89 @@ theorem update_core {rc : RingConfig} {out : RingState preset}
   exact ⟨epoch, mid, he, by simpa [RingState.setAt, RingState.withSet] using hp, rfl⟩
 
 namespace CoreWindow
+
+/-- After the epoch advances, its lookahead slot reads the set just written. This needs
+preservation of the ring contents; equality of epoch tags alone would not prove it. -/
+private theorem previous_write {t u : RingState preset} {written : Epoch}
+    (sets : t.attestingSets = u.attestingSets)
+    (epoch : written.toNat = (getCurrentEpoch t.beacon).toNat + 1) :
+    t.setAt (getCurrentEpoch t.beacon + 1) = u.setAt written := by
+  have eq : getCurrentEpoch t.beacon + 1 = written := by
+    apply UInt64.toNat_inj.mp
+    rw [UInt64.toNat_add, UInt64.toNat_one, ← epoch, Nat.mod_eq_of_lt written.toNat_lt]
+  simp [eq, RingState.setAt, sets]
+
+/-- Build a tagged window from consecutive successful updates. Between updates the epoch
+advances by one, and other operations preserve the written ring, its carry, and the fork
+epoch. `Reachable` supplies the initial tag invariant, but does not itself preserve carry. -/
+theorem of_updates {k : Nat} {rc : RingConfig} (states outputs : Nat → RingState preset)
+    (look : preset.MIN_SEED_LOOKAHEAD = 1) (initial : Reachable config rc (states 0))
+    (updates : ∀ t < k, processAttestingSetUpdate config rc (states t) = .ok (outputs t))
+    (sets : ∀ t < k, (states (t+1)).attestingSets = (outputs t).attestingSets)
+    (carry : ∀ t < k, (states (t+1)).coreEntryBalance = (outputs t).coreEntryBalance)
+    (fork : ∀ t < k, (states (t+1)).beacon.forkVersions.epoch =
+      (states t).beacon.forkVersions.epoch)
+    (advance : ∀ t < k, (getCurrentEpoch (states (t+1)).beacon).toNat =
+      (getCurrentEpoch (states t).beacon).toNat + 1) :
+    ∃ w : CoreWindow preset config k, w.state = states ∧
+      w.core = (fun t => ((states t).setAt (getCurrentEpoch (states t).beacon + 1)).core) ∧
+      ∀ t < k, ((states t).setAt (w.prev t)).epoch = w.prev t := by
+  let prev := fun t => getCurrentEpoch (states t).beacon + 1
+  let epoch := fun t => prev t + 1
+  have step (t : Nat) (ht : t < k) := update_core (updates t ht)
+  have bounds (t : Nat) (ht : t < k) :
+      (prev t).toNat = (getCurrentEpoch (states t).beacon).toNat + 1 ∧
+      (epoch t).toNat = (prev t).toNat + 1 := by
+    obtain ⟨e, _, _, h, _⟩ := processAttestingSetUpdate_eq (updates t ht)
+    rw [look, UInt64.toNat_one] at h
+    have room := e.toNat_lt
+    simp only [epoch, prev, UInt64.toNat_add, UInt64.toNat_one]
+    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    exact ⟨rfl, rfl⟩
+  let cores := fun t => ((states t).setAt (prev t)).core
+  let w : CoreWindow preset config k := {
+    state := states, prev := prev, epoch := epoch, core := cores
+    previous := fun _ _ => rfl
+    pred := by
+      intro t ht
+      apply mapError_ok_iff.mpr
+      apply subChecked_ok_iff.mpr
+      have h := (bounds t ht).2
+      simp only [UInt64.toNat_one]; omega
+    computed := by
+      intro t ht
+      obtain ⟨e, mid, read, computed, saved⟩ := step t ht
+      rw [look] at read
+      have eq : epoch t = e := by
+        unfold arith at read
+        have h := mapError_ok_iff.mp read
+        cases h₁ : addChecked (getCurrentEpoch (states t).beacon) 1 with
+        | error err => simp [h₁, bind, Except.bind] at h
+        | ok v =>
+          simp only [h₁, bind, Except.bind] at h
+          obtain ⟨_, h₁⟩ := addChecked_ok_iff.mp h₁
+          obtain ⟨_, h₂⟩ := addChecked_ok_iff.mp h
+          have b := bounds t ht
+          apply UInt64.toNat_inj.mp
+          simp only [UInt64.toNat_one] at *; omega
+      subst e
+      have written := previous_write (sets t ht) (written := epoch t) (by
+        rw [advance t ht]; have b := bounds t ht; omega)
+      refine ⟨mid, ?_, saved.trans (carry t ht).symm⟩
+      simpa only [cores, prev, written] using computed }
+  refine ⟨w, rfl, rfl, ?_⟩
+  have reach (t : Nat) (ht : t ≤ k) : Reachable config rc (states t) := by
+    induction t with
+    | zero => exact initial
+    | succ t ih =>
+      have h : t < k := by omega
+      exact .epoch (ih (by omega)) (updates t h) (sets t h) (fork t h) (advance t h)
+  intro t ht
+  obtain ⟨hf, hold⟩ := (reach t (Nat.le_of_lt ht)).ringHolds look
+  have b := (bounds t ht).1
+  apply (hold (prev t) (UInt64.le_iff_toNat_le.mpr (by
+    have := UInt64.le_iff_toNat_le.mp hf; omega))).mpr
+  unfold inWindow; omega
 
 variable {k : Nat} (w : CoreWindow preset config k)
 
@@ -265,7 +352,8 @@ def rejectionWeights (t : Nat) (keys : List ValidatorIndex) : Nat × Nat × Nat 
 
 theorem rejection_split (t : Nat) (keys : List ValidatorIndex) :
     let (slashed, departed, other) := w.rejectionWeights t keys
-    coreWeight (w.state 0) ((w.rejected t).filter (keys.contains ·)) = slashed + departed + other := by
+    coreWeight (w.state 0) ((w.rejected t).filter (keys.contains ·)) =
+      slashed + departed + other := by
   unfold rejectionWeights
   dsimp only
   rw [Nat.add_assoc]
@@ -280,8 +368,8 @@ theorem candidate_iff (i : ValidatorIndex) (t : Nat) : i ∈ w.candidates t ↔
       v.activationEligibilityEpoch ≤ (w.state t).beacon.finalizedCheckpoint.epoch := by
   cases h : (w.state t).beacon.validators.data[i.toNat]? with
   | none => simp [candidates, isAttestingCandidate, h]
-  | some v => simp [candidates, isAttestingCandidate, hasFinalizedRegistration, isActiveValidator, h,
-      and_assoc]
+  | some v => simp [candidates, isAttestingCandidate, hasFinalizedRegistration,
+      isActiveValidator, h, and_assoc]
 
 private theorem tracked (keys : List ValidatorIndex) (nd : keys.Nodup) (n : Nat) :
     coreWeight (w.state 0) (keys.filter ((w.core 0).contains ·)) ≤
@@ -373,15 +461,15 @@ end CoreWindow
 /-!
 ## The six-day estimate measures slashability, not core membership
 
-At 33.7M ETH ring-active, the [pinned mainnet config](https://github.com/ethlabs-org/consensus-specs/blob/b002504af/configs/mainnet.yaml)
+At 33.7M ETH ring-active, the [pinned mainnet config][config]
 gives 1,028 ETH exit churn (quotient 32,768), 514 ETH consolidation churn (65,536),
 and at most 256 ETH activation churn per epoch. Entry gets half the consolidation churn:
 257 ETH/epoch, hence 346,950 ETH over 1,350 epochs (1.03%), plus opening credit. The
 validator count does not enter these rates. The budget reads core plus orbit; taking this
 total equal to core stake is the numerical approximation here.
 
-The [design table](https://github.com/ethlabs-org/pq-cl/blob/a28d10b/investigations/uniform-dynasties/orbit-structure.md)
-uses core stake T (33.7M, not the population's 43.8M ETH). In the [Gloas formula](https://github.com/ethlabs-org/consensus-specs/blob/b002504af/specs/gloas/weak-subjectivity.md),
+The table in [orbit-structure.md][design] uses core stake T (33.7M, not the population's 43.8M ETH).
+In the [Gloas formula][gloas],
 δ = ⅔ exit + ⅓ activation + consolidation. The design adds one entry budget to δ:
 ⅓ entrant + at most ⅔ displaced. With SAFETY_DECAY = 10 the period is 256 epochs of
 withdrawability delay plus floor(T / (20 δ)), with 225 epochs/day. The continuous approximation
@@ -395,11 +483,13 @@ cores still share; no ring safety argument requires that overlap.
 One branch's membership-turnover illustration is 1,350 × (1,028 + 514 + 257)
 = 2,428,650 ETH. Two branches cost 4,857,300 ETH (14.41%); 936 epochs (4.16 days) fit 10%
 before other debits. This illustration assumes that departures track their booking rates. It
-does not prove a 4.16-day period. Add opening admission and queue credit, already scheduled
+has no theorem that establishes a 936-epoch period: the model does not yet link settlement
+and reward credits to the state transitions. Add opening admission and queue credit, scheduled
 departures, pending settlements, post-booking rewards and initial raw-balance headroom,
 plus drift and the Byzantine allowance. The ring inherits the gap between booked and settled
 stake from Electra: a pending consolidation can credit a source after it books its own
-consolidation, so its next hop can move more than it booked. Even 64 bookings/epoch × 8,192 ETH × 1,350 epochs exceeds the entire core; this
+consolidation, so its next hop can move more than it booked. Even 64 bookings/epoch × 8,192 ETH
+× 1,350 epochs exceeds the entire core; this
 coarse capacity cannot certify a positive overlap, and excludes the opening backlog. These
 unmeasured terms do not appear in the design's δ. The two observables give different margins.
 
@@ -408,12 +498,18 @@ Consequently `rejection_split` retains the observed departure weight rather than
 booked churn as departing stake. Even the existing queue window lemma stops before Gloas.
 The bound on headroom needs the upward band at booking (or a fixed saturated cap); the
 post-PQ sketch does not establish that invariant. No cap on a rejection is a premise here.
+
+[config]: https://github.com/ethlabs-org/consensus-specs/blob/b002504af/configs/mainnet.yaml
+[design]: https://github.com/ethlabs-org/pq-cl/tree/a28d10b/investigations/uniform-dynasties
+[gloas]:
+  https://github.com/ethlabs-org/consensus-specs/blob/b002504af/specs/gloas/weak-subjectivity.md
 -/
 
 #print axioms admission_accounting
 #print axioms entry_budget_eq
 #print axioms computeCore_turnover
 #print axioms update_core
+#print axioms CoreWindow.of_updates
 #print axioms CoreWindow.candidate_iff
 #print axioms CoreWindow.rejection_split
 #print axioms CoreWindow.turnover

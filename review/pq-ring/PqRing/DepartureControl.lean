@@ -17,7 +17,9 @@ private def initial : BeaconState Preset.minimal .pq :=
     earliestExitEpoch := fun _ => 2000 }
 
 private def config : Config :=
-  { Config.minimal with CONSOLIDATION_CHURN_LIMIT_QUOTIENT := 1, MIN_VALIDATOR_WITHDRAWABILITY_DELAY := 4 }
+  { Config.minimal with
+    CONSOLIDATION_CHURN_LIMIT_QUOTIENT := 1
+    MIN_VALIDATOR_WITHDRAWABILITY_DELAY := 4 }
 
 /-- Book C→A while A is not exiting, then A→B while B is not exiting. Book B's exit at
 32 ETH. Settle the FIFO queue at the two sources' withdrawable epochs, with a balance update
