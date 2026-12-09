@@ -4,9 +4,11 @@
 
 This summary repeats, in short, what the entries below record; each item links to its entry.
 
-The ring inherits mainnet's one-increment floor on both FFG balance reads. A newly drawn PQ set is empty exactly when the drawing state has no active, unslashed candidate for its target epoch; weighing that empty current set can justify without votes.
+The ring inherits mainnet's one-increment floor on both FFG balance reads. With positive orbit capacity, a newly drawn PQ set is empty exactly when the drawing state has no active, unslashed candidate for its target epoch. Weighing that empty current set can justify without votes.
 
-The pre-fork epoch F−1 is empty by a different rule. Its 1 ETH previous target passes exactly when F's reported total is at most 1.5 ETH. A single member above 1.5 ETH rules this out. Mainnet's 32 ETH minimum for validator activation is well above that threshold, but an inactivity leak can reduce effective balance before F is weighed. Whether a chain from genesis can reach such a low total at fork activation remains open. PQ keeps the inherited comparison without a special guard. [Proofs and boundary controls](review/pq-ring/PqRing/EmptySet.lean).
+The pre-fork epoch F−1 is empty by a different rule. Its 1 ETH previous target passes the comparison exactly when F's reported total is at most 1.5 ETH. This comparison alone does not determine the resulting bit 1 (the step ORs it with the shifted bit), the winning justified checkpoint, or finalization.
+
+A single member above 1.5 ETH rules out a passing F−1 comparison. Mainnet's 32 ETH minimum for validator activation is well above that threshold, but an inactivity leak can reduce effective balance before F is weighed. Whether a chain from genesis can reach such a low total at fork activation remains open. PQ keeps the inherited comparison without a special guard. [Proofs and boundary controls](review/pq-ring/PqRing/EmptySet.lean).
 
 ### What unit 3 proves at PQ
 
