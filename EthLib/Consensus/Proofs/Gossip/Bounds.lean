@@ -31,13 +31,10 @@ theorem sizeLimit_of_lt_gloas (early : ¬ .glamsterdam ≤ fork) :
     topic.sizeLimit preset config fork = none := by
   cases topic <;> simp [GossipTopic.sizeLimit.eq_def, early]
 
-/-- Only the topics of four kinds of message have a size limit, from Gloas.
-
-They are aggregates, attester slashings, data column sidecars and bids. -/
+/-- Only the data column sidecar topics have a size limit, from Gloas. -/
 theorem sizeLimit_ne_none_iff :
     topic.sizeLimit preset config fork ≠ none ↔
-      .glamsterdam ≤ fork ∧ (topic = .beaconAggregateAndProof ∨ topic = .attesterSlashing ∨
-        (∃ subnet, topic = .dataColumnSidecar subnet) ∨ topic = .executionPayloadBid) := by
+      .glamsterdam ≤ fork ∧ ∃ subnet, topic = .dataColumnSidecar subnet := by
   cases topic <;> by_cases gloas : .glamsterdam ≤ fork <;>
     simp [GossipTopic.sizeLimit.eq_def, gloas]
 
@@ -93,15 +90,17 @@ private theorem topicBound_of_maxSize {shape other : Desc}
     | none => simp only [Option.getD_none]; omega
     | some m => rw [hm, Option.getD_some] at hle; simp only [Option.getD_some]; omega
 
-/-- From Electra, aggregates, attestations and attester slashings keep their bounds at Electra.
+/-- Before PQ, aggregates, attestations and attester slashings keep their bounds at Electra.
 
-Those are the bounds of their types at Electra.
+Those are the bounds of their types at Electra, which have the same largest sizes until PQ.
 
-From Gloas, the size limits of aggregates and attester slashings are their largest Electra sizes.
+From PQ an attester slashing carries XMSS signatures, so its bound grows.
+
+From PQ a subnet carries the XMSS single attestation.
 
 This holds for the mainnet and minimal presets. -/
 theorem topicBound_eq_pectra (named : preset = .mainnet ∨ preset = .minimal)
-    (electra : .pectra ≤ fork)
+    (electra : .pectra ≤ fork) (before : fork < .pq)
     (attesting : topic = .beaconAggregateAndProof ∨ (∃ subnet, topic = .beaconAttestation subnet) ∨
       topic = .attesterSlashing) :
     topicBound preset config fork topic =
@@ -122,21 +121,28 @@ theorem topicBound_eq_pectra (named : preset = .mainnet ∨ preset = .minimal)
     have atFork : topicDesc preset config fork topic = some (topic.messageDesc preset fork) := by
       simp [topicDesc, listed.mpr member]
     rw [atPectra, Option.map_some]
-    -- The bound depends on the cap only through the largest sizes, which are closed terms.
+    -- These topics have no size limit, so the bound depends only on the largest sizes.
+    --
+    -- Those are closed terms.
     apply topicBound_of_maxSize atFork
     rw [sizeLimit_eq]
     rcases attesting with rfl | ⟨subnet, rfl⟩ | rfl
     · rcases named with rfl | rfl <;> cases fork <;>
-        first | exact absurd electra (by decide) | decide +kernel
-    · -- From Electra, an attestation subnet carries a single attestation, with no size limit.
-      have single : ∀ fork, .pectra ≤ fork → (GossipTopic.beaconAttestation subnet).messageDesc
-          preset fork = SszType.desc SingleAttestation := fun _ later => ite_eq_left later
-      rw [single fork electra, single .pectra (by decide),
+        first | exact absurd electra (by decide) | exact absurd before (by decide) |
+          decide +kernel
+    · -- From Electra until PQ, a subnet carries a BLS single attestation, with no size limit.
+      have single : ∀ fork, .pectra ≤ fork → fork < .pq →
+          (GossipTopic.beaconAttestation subnet).messageDesc preset fork =
+            SszType.desc SingleAttestation := fun f later early => by
+        simp only [GossipTopic.messageDesc,
+          show ¬ Base.Fork.pq ≤ f from Nat.not_le_of_lt early, later, ↓reduceIte]
+      rw [single fork electra before, single .pectra (by decide) (by decide),
         show (GossipTopic.beaconAttestation subnet).sizeLimit preset Config.mainnet fork = none
           from rfl]
       exact beq_self_eq_true _
     · rcases named with rfl | rfl <;> cases fork <;>
-        first | exact absurd electra (by decide) | decide +kernel
+        first | exact absurd electra (by decide) | exact absurd before (by decide) |
+          decide +kernel
   · simp [topicBound, topicDesc, member, mt listed.mp member]
 
 /-- A payload that the gossip decoder accepts at its topic's bound is within the largest size. -/

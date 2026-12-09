@@ -401,6 +401,12 @@ theorem deserialize_limitedForkList_empty {α : Type} [SszType α] :
     simp [listSlices_empty, deserializeEach_nil, bind, Except.bind, pure, Except.pure,
       SszType.ofValue, SszType.ofElements, SszType.ofElementsOnto]
 
+/-- The empty limited list has empty SSZ bytes. -/
+theorem serialize_limitedForkList_empty {α : Type} [SszType α] [LawfulSszType α] :
+    SszType.serialize (⟨#[], Nat.zero_le _⟩ : LimitedForkList switch fork α limit) =
+      .ok .empty :=
+  SszType.serialize_deserialize deserialize_limitedForkList_empty
+
 /-- A limited list with SSZ bytes is empty exactly when its bytes are. -/
 theorem limitedForkList_size_eq_zero_iff {α : Type} [SszType α] [LawfulSszType α]
     {list : LimitedForkList switch fork α limit} {data : ByteArray}
