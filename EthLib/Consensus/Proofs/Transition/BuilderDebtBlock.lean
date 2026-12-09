@@ -175,10 +175,16 @@ private theorem builders_size_processParentExecutionPayload {gloas : .glamsterda
       buildersOk exitsOk
     exact grows
   -- From PQ the preregistrations and the voluntary exits keep the builders.
-  obtain ⟨_, _, _, _, _, exited, preregistered, requested, _, settledOk, depositsOk,
-    withdrawalsOk, consolidationsOk, buildersOk, exitsOk, preregisteredOk, requestedOk, -, rfl⟩ :=
-    applyParentExecutionPayload_ok_of_pq pq applied
-  have preregisteredSame : preregistered.builders = exited.builders :=
+  obtain ⟨_, _, _, _, _, exited, registered, preregistered, requested, _, settledOk, depositsOk,
+    withdrawalsOk, consolidationsOk, buildersOk, exitsOk, registeredOk, preregisteredOk,
+    requestedOk, -, rfl⟩ := applyParentExecutionPayload_ok_of_pq pq applied
+  -- A late registration writes one eligibility epoch and the registrations only.
+  have registeredSame : registered.builders = exited.builders :=
+    foldlM_ok_rel (fun (s t : BeaconState preset fork) => t.builders = s.builders) (fun _ => rfl)
+      (fun one two => two.trans one) (fun _ _ _ ok => by
+        rcases processValidatorPqRegistrationRequestPq_eq ok with rfl | ⟨_, _, _, _, -, -, -, rfl⟩
+        <;> rfl) registeredOk
+  have preregisteredSame : preregistered.builders = registered.builders :=
     foldlM_ok_rel (fun (s t : BeaconState preset fork) => t.builders = s.builders) (fun _ => rfl)
       (fun one two => two.trans one) (fun _ _ _ ok => by
         obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
@@ -190,7 +196,7 @@ private theorem builders_size_processParentExecutionPayload {gloas : .glamsterda
           (R := fun s t => t.builders = s.builders) fun _ _ => rfl) requestedOk
   have grows := builders_size_parentSteps settledOk depositsOk withdrawalsOk consolidationsOk
     buildersOk exitsOk
-  simpa only [requestedSame, preregisteredSame] using grows
+  simpa only [requestedSame, preregisteredSame, registeredSame] using grows
 
 /-- The sync aggregate keeps the builder fields, the slot and the slot of the latest block. -/
 private theorem builderFrame_processSyncAggregate {during : .altair ≤ fork ∧ fork < .pq}

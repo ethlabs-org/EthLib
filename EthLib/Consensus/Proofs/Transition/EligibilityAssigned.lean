@@ -935,15 +935,36 @@ theorem bookedKept_advanceSlot (pq : .pq ≤ fork)
 
 /-! ## A block and the PQ upgrade keep Q, with no premise -/
 
-/-- At every fork, a block keeps Q at every old index.
+/-- With more than one slot per epoch, the epoch after the current one is below FAR.
 
-A block keeps the activation and eligibility epochs of each validator it had. -/
+The current epoch is at most `(2^64 - 1) / 2`. -/
+theorem room_of_slotsPerEpoch (slots : 1 < preset.SLOTS_PER_EPOCH.toNat)
+    (s : BeaconState preset fork) :
+    (getCurrentEpoch s).toNat + 1 < FAR_FUTURE_EPOCH.toNat := by
+  have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  have slot := s.slot.toNat_lt
+  have half : s.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ s.slot.toNat / 2 :=
+    Nat.div_le_div_left slots (by decide)
+  simp only [getCurrentEpoch, computeEpochAtSlot, UInt64.toNat_div, far]
+  omega
+
+/-- At every fork, a block keeps Q at every old index, when the epoch after the current one is
+below FAR.
+
+A block keeps the activation epoch of each validator it had, and its eligibility epoch except
+from PQ for a late registration, which sets it to the epoch after the current one. Below FAR,
+that is an eligibility epoch. At the last epoch, with one slot per epoch, it is FAR. -/
 theorem eligibleKept_processBlock {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} {s t : BeaconState preset fork}
+    (room : (getCurrentEpoch s).toNat + 1 < FAR_FUTURE_EPOCH.toNat)
     (computed : processBlock config checks engine s block = .ok t) : EligibleKept s t := by
   intro i v read held
-  obtain ⟨w, later, activation, eligibility⟩ := marksKept_processBlock computed i v read
-  exact ⟨w, later, assignedEligible_of_marks activation eligibility held⟩
+  obtain ⟨w, later, activation, eligibility⟩ := marksKeptExcept_processBlock computed i v read
+  rcases eligibility with eligibility | ⟨-, -, late⟩
+  · exact ⟨w, later, assignedEligible_of_marks activation eligibility held⟩
+  · refine ⟨w, later, fun _ far => ?_⟩
+    rw [far] at late
+    omega
 
 /-- The upgrade to PQ keeps Q at every index, with no premise on either fork epoch.
 
