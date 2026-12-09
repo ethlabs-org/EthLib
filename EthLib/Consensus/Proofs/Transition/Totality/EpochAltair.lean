@@ -39,7 +39,7 @@ private theorem processEffectiveBalanceUpdates_mem {after : BeaconState preset f
     (sameSizes_processEffectiveBalanceUpdates computed).1 ▸ inside
   have insideBalance : i < state.balances.data.size := matched ▸ insideOld
   obtain ⟨effectiveBalance, read, bound⟩ := processEffectiveBalanceUpdates_effectiveBalance
-    beforePq computed (Array.getElem?_eq_getElem insideOld)
+    computed (Array.getElem?_eq_getElem insideOld)
     (Array.getElem?_eq_getElem insideBalance)
   rw [Array.getElem?_eq_getElem inside, Option.some.injEq] at read
   rw [read]
@@ -155,8 +155,10 @@ theorem processEpoch_total_of_altair_of_lt_electra {config : Config} {checks : S
     have := drawCapped validator member
     omega
   -- Justification and finalization change only the checkpoints and their bits.
-  obtain ⟨justified, justifiedOk⟩ := processJustificationAndFinalization_total roots last room
-    within ordered settled tripled sized (fun early => absurd altair (Nat.not_le_of_lt early))
+  obtain ⟨justified, justifiedOk⟩ :=
+    processJustificationAndFinalization_total_of_lt (Nat.lt_trans before (by decide)) roots last
+      room within ordered settled tripled sized
+      (fun early => absurd altair (Nat.not_le_of_lt early))
   obtain ⟨-, -, -, -, -, validators1, -, -, previous1, current1⟩ :=
     processJustificationAndFinalization_keeps justifiedOk
   have slot1 := processJustificationAndFinalization_slot justifiedOk
@@ -184,7 +186,8 @@ theorem processEpoch_total_of_altair_of_lt_electra {config : Config} {checks : S
   have finalized1 :=
     processJustificationAndFinalization_finalizedSettled ordered settled justifiedOk
   -- The update of the scores changes only the scores, each by at most the bias.
-  obtain ⟨inactive, inactiveOk⟩ := processInactivityUpdates_total config altair within1
+  obtain ⟨inactive, inactiveOk⟩ := processInactivityUpdates_total_of_lt
+    (Nat.lt_trans before (by decide)) config altair within1
     finalized1 scoresMatch1 sized1 (fun score member => by
       rw [scores1] at member
       have := scored score member
@@ -195,15 +198,14 @@ theorem processEpoch_total_of_altair_of_lt_electra {config : Config} {checks : S
   have validators2 : inactive.validators = state.validators := by rw [frame2]; exact validators1
   have slot2 : inactive.slot = state.slot := by rw [frame2]; exact slot1
   -- The rewards and penalties change only the balances, each to at most the ceiling.
-  obtain ⟨rewarded, rewardedOk, ceilinged⟩ := processRewardsAndPenalties_total altair positive
+  obtain ⟨rewarded, rewardedOk, ceilinged⟩ := processRewardsAndPenalties_total_of_lt
+    (Nat.lt_trans before (by decide)) altair positive
     configPositive fit (by rw [frame2]; exact within1) (by rw [frame2]; exact matched1)
     (by rw [validators2]; exact capped)
     (by unfold effectiveBalanceSum; rw [validators2]; exact summed)
     (by rw [frame2, balances1]; exact funded) scored2 (by rw [frame2]; exact finalized1)
     (fun altair => by rw [scoresSize2, frame2]; exact scoresMatch1 altair)
     (by rw [frame2]; exact sized1)
-    -- Before Electra the fork is before PQ, so the room at PQ is not needed.
-    (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans before (by decide))))
   have frame3 := processRewardsAndPenalties_frame rewardedOk
   have validators3 : rewarded.validators = state.validators := by rw [frame3]; exact validators2
   have slot3 : rewarded.slot = state.slot := by rw [frame3]; exact slot2
@@ -239,7 +241,8 @@ theorem processEpoch_total_of_altair_of_lt_electra {config : Config} {checks : S
     rw [frame3, frame2]
     exact slashings1
   -- The slashing penalties only lower balances.
-  obtain ⟨slashed, slashedOk⟩ := processSlashings_total positive
+  obtain ⟨slashed, slashedOk⟩ :=
+    processSlashings_total_of_lt (Nat.lt_trans before (by decide)) positive
     (by unfold BeaconState.RegistryWithinLimit; rw [size4]; exact within) matched4
     (by rw [sum4]; have := fit.budget_lt; omega) below4
     (by unfold slashedBalanceSum; rw [slashings4, slashings3]; exact slashedFits)

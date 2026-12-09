@@ -16,7 +16,6 @@ public import EthLib.Consensus.Proofs.Transition.ParticipationFrames
 import EthLib.Consensus.Proofs.Transition.Operations
 import EthLib.Consensus.Proofs.Transition.ParentPayload
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
-import EthLib.Consensus.Proofs.Transition.ReserveKept
 import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.Totality.EpochBeforeAltair
 import EthLib.Consensus.Proofs.Transition.Totality.Supply
@@ -657,14 +656,10 @@ private theorem rise_deposit {s t : BeaconState preset fork} {before : fork < .h
       unfold pendingDepositSum
       simp [early]
     have slashings : t.slashings = u.slashings := by
-      rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ |
-        ⟨_, _, added, same | ⟨_, _, -, same⟩⟩
+      rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ | ⟨_, added⟩
       · rfl
       · exact (increase_facts raised).1
-      -- A registration of the key writes only the registrations.
-      all_goals
-        rw [same]
-        exact (add_facts added).1
+      · exact (add_facts added).1
     refine Rise.of_le slashings ?_
     unfold supply
     simp only at balances
@@ -971,15 +966,10 @@ theorem flagsBelow_deposit {s t : BeaconState preset fork} {before : fork < .heg
   · exact kept (ParticipationKept.refl _) altair j inside
   · exact kept ⟨rfl, rfl⟩ altair j inside
   · exact added addedOk ⟨rfl, rfl⟩ altair j inside
-  · rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ |
-      ⟨_, _, addedOk, same | ⟨_, _, -, same⟩⟩
+  · rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ | ⟨_, addedOk⟩
     · exact kept (ParticipationKept.refl _) altair j inside
     · exact kept (flags_increase raised) altair j inside
-    · rw [same]
-      exact added addedOk (ParticipationKept.refl _) altair j inside
-    -- A registration of the key writes only the registrations.
-    · rw [same]
-      exact added addedOk ⟨rfl, rfl⟩ altair j inside
+    · exact added addedOk (ParticipationKept.refl _) altair j inside
 
 end Kept
 
@@ -1196,9 +1186,9 @@ private theorem based_of_block (altair : .altair ≤ fork) {first state : Beacon
       getBaseRewardTotal config s = .ok read →
       getBaseReward s read index = .ok base →
         base.toNat ≤ baseAt first (blockPerIncrement preset config state) index.toNat :=
-  fun _ _ _ _ validators slot records readOk ok =>
+  fun _ _ _ _ validators slot _records readOk ok =>
     baseAt_of_block altair validators
-      ((getBaseRewardTotal_congr validators (congrFun records)
+      ((getBaseRewardTotal_congr validators
         (by simp only [getCurrentEpoch, slot])).trans same)
       readOk ok
 

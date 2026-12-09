@@ -6,7 +6,6 @@ public import EthLib.Consensus.Proofs.Transition.Trace
 public import EthLib.Consensus.Proofs.Transition.FfgStake
 public import EthLib.Consensus.Proofs.Transition.Invariants
 public import EthLib.Consensus.Proofs.Transition.Operations
-public import EthLib.Consensus.Proofs.Transition.ReserveKept
 public import Mathlib.Algebra.Order.BigOperators.Group.Finset
 public import Mathlib.Algebra.BigOperators.Group.Finset.Piecewise
 public import Mathlib.Algebra.BigOperators.Ring.Finset
@@ -177,9 +176,8 @@ private theorem growsLaws : EpochFrameLaws (@FlagKeeps preset fork) where
   ptcWindow _ _ := FlagKeeps.of_flags (Nat.le_refl _) ⟨rfl, rfl⟩
   bookConsolidation _ _ _ _ _ _ _ _ _ := FlagKeeps.of_flags (Nat.le_refl _) ⟨rfl, rfl⟩
   -- From PQ, the attester record writes touch only the attester records.
-  recordsPush _ _ _ := FlagKeeps.of_flags (Nat.le_refl _) ⟨rfl, rfl⟩
-  recordsPrune _ _ _ _ := FlagKeeps.of_flags (Nat.le_refl _) ⟨rfl, rfl⟩
-  recordsSet _ _ _ _ := FlagKeeps.of_flags (Nat.le_refl _) ⟨rfl, rfl⟩
+  coreEntryBalance _ _ := FlagKeeps.of_flags (Nat.le_refl _) ⟨rfl, rfl⟩
+  attestingSets _ _ := FlagKeeps.of_flags (Nat.le_refl _) ⟨rfl, rfl⟩
   preregistrationExpiry _ _ := FlagKeeps.of_flags (Nat.le_refl _) ⟨rfl, rfl⟩
   registerDepositIdentity _ _ _ _ _ _ _ := FlagKeeps.of_flags (Nat.le_refl _) ⟨rfl, rfl⟩
 
@@ -1130,7 +1128,7 @@ theorem _root_.EthLib.Consensus.processOperations_floor {fork : Fork}
     have fresh := ops.ledger.fresh v converted val found
     have cap := UInt64.le_iff_toNat_le.mp capped
     simp only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte, getMaxEffectiveBalance,
-      fresh, Bool.and_false, Bool.false_eq_true] at cap
+      fresh, Bool.false_eq_true] at cap
     simp only [Pi.zero_apply, noSlash] at lowered
     omega
   · have down := ops.ledger.down v (Finset.notMem_empty v) converted

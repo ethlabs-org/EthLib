@@ -114,9 +114,14 @@ theorem getTotalBalance_ok_iff_stake {state : BeaconState preset fork}
 
 /-- A finite active stake supplies the checked total, without bounding inactive balances.
 
+From PQ the attesting set of the current epoch must be held.
+
+Its members must be positions of the registry.
+
 The other existence lemma asks instead for the sum over the whole registry below `2^64`. -/
 theorem getTotalActiveBalance_exists {state : BeaconState preset fork}
-    (within : state.RegistryWithinLimit)
+    (within : state.RegistryWithinLimit) (inRange : AttestingSetsInRange state)
+    (held : AttestingSetHeld state (getCurrentEpoch state))
     (bounded : stake (fun v => balanceAt state v.toNat)
       (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset < 2 ^ 64) :
     ∃ total, getTotalActiveBalance state = .ok total := by
@@ -126,10 +131,21 @@ theorem getTotalActiveBalance_exists {state : BeaconState preset fork}
   have fits : value < 2 ^ 64 := max_lt preset.EFFECTIVE_BALANCE_INCREMENT.toNat_lt bounded
   refine ⟨value.toUInt64, ?_⟩
   unfold getTotalActiveBalance
-  rw [getActiveValidatorIndicesChecked_of_within within]
+  rw [getActiveValidatorIndicesChecked_of_within within held]
   apply getTotalBalance_ok_iff_stake.mpr
   refine ⟨?_, bounded, UInt64.toNat_ofNat_of_lt' fits⟩
-  exact fun v member => lt_size_of_mem_getActiveValidatorIndices member
+  exact fun v member => lt_size_of_mem_getActiveValidatorIndices inRange member
+
+/-- Before PQ, a finite active stake supplies the checked total.
+
+This is `getTotalActiveBalance_exists` with no premise on the attesting sets. -/
+theorem getTotalActiveBalance_exists_of_lt (before : fork < .pq) {state : BeaconState preset fork}
+    (within : state.RegistryWithinLimit)
+    (bounded : stake (fun v => balanceAt state v.toNat)
+      (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset < 2 ^ 64) :
+    ∃ total, getTotalActiveBalance state = .ok total :=
+  getTotalActiveBalance_exists within (AttestingSetsInRange.of_lt before state)
+    (AttestingSetHeld.of_lt before state _) bounded
 
 /-- A successful total also bounds a subset, without bounding inactive balances. -/
 theorem getTotalBalance_exists_of_subset {state : BeaconState preset fork}

@@ -10,11 +10,11 @@ import Mathlib.Data.List.Dedup
 /-!
 # The PQ attesting-set ring (core + orbit), from the spec branch
 
-This file translates the ring of consensus-specs `pq-fast/gloas-min-ring` at [1dd41bfa6] line
+This file translates the ring of consensus-specs `pq-fast/gloas-min-ring` at [0272625d3] line
 for line, on the b002504af PQ state of this branch. It began as a sketch of pq-cl
 `investigations/uniform-dynasties/orbit-structure.md` at a28d10b. `beacon-chain.md`, `fork.md`,
 `fork-choice.md` and `weak-subjectivity.md` below are the files of `specs/_features/pq` at
-1dd41bfa6.
+0272625d3.
 
 Ring lanes state their properties against these names in their own files under
 `review/pq-ring/PqRing/` (#13 r554). A rename needs a ruling on #13. The code mirror of these
@@ -53,12 +53,17 @@ functions in `EthLib.Consensus` (R5, `work/fradamt/pq-ring`) uses the same names
 
 - The gossip check of `validate_beacon_attestation_gossip` (p2p-interface.md, afb73c398): its
   epoch checks now run before any committee is read, and the committees come from the head state
-  processed to the target epoch. The model has no gossip layer.
+  processed to the target epoch; a target two epochs before the head state's is ignored
+  (20877fe42). The model has no gossip layer.
+- The warning not to fast-confirm across the upgrade until the justified checkpoint is at or after
+  it (fork-choice.md and fork.md, 0272625d3): advice to implementations, not a rule.
+- `apply_pending_deposit` (838e0dff4: register a new key, else exit, in one branch): the ring
+  lanes read EthLib's `applyPendingDeposit` on the ring mirror.
 - The store-reading functions of fork-choice.md (`get_attestation_score`, `is_head_weak`,
   `get_node_support_between_slots`, `get_equivocation_score`): each keeps a validator only if it
   is in `getForkChoiceIndices`, which the model gives with the store's epoch as an argument.
 
-[1dd41bfa6]: https://github.com/ethlabs-org/consensus-specs/tree/1dd41bfa6/specs/_features/pq
+[0272625d3]: https://github.com/ethlabs-org/consensus-specs/tree/0272625d3/specs/_features/pq
 -/
 
 namespace EthLib.Consensus.Ring
@@ -193,11 +198,6 @@ def getActiveValidatorIndices (s : RingState preset) (epoch : Epoch) :
   let set ← getAttestingSet s epoch
   return (set.core ++ set.orbit).mergeSort (· ≤ ·)
 
-/-- `is_attesting_validator`: the validator is in the attesting set of `epoch`. -/
-def isAttestingValidator (s : RingState preset) (index : ValidatorIndex) (epoch : Epoch) :
-    Except RingError Bool := do
-  return (← getActiveValidatorIndices s epoch).contains index
-
 /-- `get_eligible_validator_indices` [Modified in PQ]: the previous epoch's attesting set, and
 the slashed validators not yet withdrawable, in registry order. -/
 def getEligibleValidatorIndices (s : RingState preset) :
@@ -254,19 +254,20 @@ def getConsolidationChurnLimit (config : Config) (s : RingState preset) :
   let total ← getTotalActiveBalance s
   return roundToIncrement preset (← arith (divChecked total config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT))
 
-/-- `get_core_entry_churn_limit`: the effective balance that may enter the core per epoch, half
-the consolidation churn. -/
+/-- `get_core_entry_churn_limit`: the effective balance that may enter the core per epoch by
+displacing its lowest-balance validators, half the consolidation churn. A seat freed by an exit or
+a slashing fills at no charge (ee145c6a8). -/
 def getCoreEntryChurnLimit (config : Config) (s : RingState preset) : Except RingError Gwei := do
   return (← getConsolidationChurnLimit config s) / 2
 
-/-- `compute_weak_subjectivity_period` [Modified in PQ] (weak-subjectivity.md): exit churn at
-2/3, activation churn at 1/3, consolidation churn and core entry churn at 1, over the attesting
-set's total. -/
+/-- `compute_weak_subjectivity_period` [Modified in PQ] (weak-subjectivity.md): exit churn at 1,
+since an exit also frees a core seat that refills at once (ee145c6a8), activation churn at 1/3,
+consolidation churn and core entry churn at 1, over the attesting set's total. -/
 def computeWeakSubjectivityPeriod (config : Config) (s : RingState preset) :
     Except RingError Epoch := do
   let t ← getTotalActiveBalance s
-  let exitPart := (← arith (mulChecked 2 (← getExitChurnLimit config s))) / 3
-  let delta ← arith (addChecked exitPart ((← getActivationChurnLimit config s) / 3))
+  let delta ← arith (addChecked (← getExitChurnLimit config s)
+    ((← getActivationChurnLimit config s) / 3))
   let delta ← arith (addChecked delta (← getConsolidationChurnLimit config s))
   let delta ← arith (addChecked delta (← getCoreEntryChurnLimit config s))
   arith (balanceChurnPeriod config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY t delta)
@@ -297,42 +298,44 @@ def getLowestBalanceCoreValidator (s : RingState preset) (core : List ValidatorI
   | [] => throw .emptyCore
   | first :: rest => return rest.foldl (fun best i => if ranksBelow s i best then i else best) first
 
-/-- `can_enter_core`: `core` has a free place, or its lowest-balance validator has a lower effective
-balance. The core validator wins a tie. -/
-def canEnterCore (rc : RingConfig) (s : RingState preset) (core : List ValidatorIndex)
+/-- `can_enter_core`: the validator can replace the lowest-balance validator of the full `core`,
+which has a lower effective balance. The core validator wins a tie. -/
+def canEnterCore (s : RingState preset) (core : List ValidatorIndex)
     (index : ValidatorIndex) : Except RingError Bool := do
-  if core.length < rc.CORE_SIZE.toNat then return true
   let lowest ← getLowestBalanceCoreValidator s core
   return effectiveBalanceOf s lowest < effectiveBalanceOf s index
 
-/-- `enter_core`: add `index`, replacing the lowest-balance validator if `core` is full. -/
-def enterCore (rc : RingConfig) (s : RingState preset) (core : List ValidatorIndex)
+/-- `enter_core`: add `index` to the full `core`, replacing its lowest-balance validator. -/
+def enterCore (s : RingState preset) (core : List ValidatorIndex)
     (index : ValidatorIndex) : Except RingError (List ValidatorIndex) := do
-  let core ← if rc.CORE_SIZE.toNat ≤ core.length then
-      pure (core.erase (← getLowestBalanceCoreValidator s core))
-    else pure core
+  let core := core.erase (← getLowestBalanceCoreValidator s core)
   return core.insert index
 
 /-- The loop of `update_core` over the entrants, from a core and a budget.
 
-It returns the core and, when an entrant waits for budget (`balance > budget`), the budget kept
-for it. It returns `none` when the entrants run out or one cannot enter the core (`break`). -/
+A free seat, left by an exit or a slashing, takes the next entrant at no charge (ee145c6a8).
+Otherwise an entrant displaces the lowest-balance core validator within the budget. It returns the
+core and, when an entrant waits for budget (`balance > budget`), the budget kept for it. It returns
+`none` when the entrants run out or one cannot enter the core (`break`). -/
 def admitEntrants (rc : RingConfig) (s : RingState preset) :
     List ValidatorIndex → List ValidatorIndex → Gwei →
       Except RingError (List ValidatorIndex × Option Gwei)
   | core, [], _ => return (core, none)
   | core, index :: rest, budget => do
-    if !(← canEnterCore rc s core index) then return (core, none)
+    -- A seat left by an exit or a slashing fills at no charge.
+    if core.length < rc.CORE_SIZE.toNat then
+      return ← admitEntrants rc s (core.insert index) rest budget
+    if !(← canEnterCore s core index) then return (core, none)
     let balance := effectiveBalanceOf s index
     -- Keep the budget for the entrant that waits.
     if budget < balance then return (core, some budget)
-    let core ← enterCore rc s core index
+    let core ← enterCore s core index
     -- `balance ≤ budget`, so the subtraction does not wrap.
     admitEntrants rc s core rest (budget - balance)
 
-/-- `update_core`: the previous core, less the validators that are no longer candidates, with the
-entrants of higher effective balance than the core validators they replace, within the entry
-budget. It writes `core_entry_balance`: the kept budget when an entrant waits, 0 otherwise.
+/-- `update_core`: the previous core, less the validators that are no longer candidates, with its
+free seats filled and the entrants of higher effective balance than the core validators they
+replace, within the entry budget. It writes `core_entry_balance`: the kept budget when an entrant waits, 0 otherwise.
 
 During an inactivity leak (9bc9e0553) no validator enters, and the budget is reset to 0; core
 validators still leave on exit and slashing. The core is sorted. -/
@@ -688,12 +691,10 @@ def upgradeAttestingSets (rc : RingConfig) (post : BeaconState preset .pq) :
 /-! ## Proposers (beacon-chain.md, Modified `get_beacon_proposer_indices`) -/
 
 /-- `get_beacon_proposer_indices` [Modified in PQ]: proposers drawn by effective balance from the
-validators active at `epoch` and not slashed, in the attesting set or not, in registry order. -/
+attesting candidates of `epoch`, in the attesting set or not (b471df7f2). -/
 def getBeaconProposerIndices (s : RingState preset) (epoch : Epoch) :
     Except RingError (Vector ValidatorIndex preset.SLOTS_PER_EPOCH.toNat) := do
-  let indices ← arith ((s.beacon.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
-    if isActiveValidator validator epoch && !validator.slashed then some index else none).mapM
-      ofNatChecked)
+  let indices := getAttestingCandidates s epoch
   let seed ← accessor (getSeed s.beacon epoch DOMAIN_BEACON_PROPOSER)
   accessor (computeProposerIndices s.beacon epoch seed indices.toArray)
 

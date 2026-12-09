@@ -61,21 +61,23 @@ The registry must stay within its limit, and an epoch must have a slot. -/
 theorem computeProposerScore_exists {config : Config} {cap : ℕ}
     (fits : config.ProposerScoreFits preset cap) (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     {state : BeaconState preset fork} (within : state.RegistryWithinLimit)
+    (inRange : AttestingSetsInRange state) (held : AttestingSetHeld state (getCurrentEpoch state))
     (bounded : stake (fun v => balanceAt state v.toNat)
       (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset ≤ cap) :
     ∃ score, computeProposerScore config state = .ok score := by
-  obtain ⟨active, activeOk⟩ := getTotalActiveBalance_exists within (by have := fits.total; omega)
+  obtain ⟨active, activeOk⟩ :=
+    getTotalActiveBalance_exists within inRange held (by have := fits.total; omega)
   -- Each unslashed active index is an active index of the registry.
-  have subset : ∀ v ∈ (unslashedActiveBalances state).map (·.1),
+  have subset : ∀ v ∈ (unslashedActiveList state).map (·.1),
       v ∈ getActiveValidatorIndices state (getCurrentEpoch state) := by
     intro v member
     obtain ⟨validator, found, isActive, -⟩ := (mem_unslashedActiveBalances_iff within).mp member
-    exact (mem_getActiveValidatorIndices within).mpr ⟨validator, found, isActive⟩
+    exact (mem_getActiveValidatorIndices within inRange).mpr ⟨validator, found, isActive⟩
   obtain ⟨total, totalOk⟩ :=
     getTotalBalance_exists_of_subset (getTotalActiveBalance_ok activeOk) subset
   obtain ⟨-, -, totalEq⟩ := getTotalBalance_ok_iff_stake.mp totalOk
   have stakeLe : stake (fun v => balanceAt state v.toNat)
-      ((unslashedActiveBalances state).map (·.1)).toFinset ≤ cap :=
+      ((unslashedActiveList state).map (·.1)).toFinset ≤ cap :=
     le_trans (stake_mono (w := fun v => balanceAt state v.toNat) fun v member =>
       List.mem_toFinset.mpr (subset v (List.mem_toFinset.mp member))) bounded
   have slotsNe : preset.SLOTS_PER_EPOCH ≠ 0 := by
@@ -94,7 +96,8 @@ theorem computeProposerScore_exists {config : Config} {cap : ℕ}
       divChecked total preset.SLOTS_PER_EPOCH = .ok (total / preset.SLOTS_PER_EPOCH) :=
     divChecked_ok_iff.mpr ⟨slotsNe, UInt64.toNat_div _ _⟩
   refine ⟨total / preset.SLOTS_PER_EPOCH * config.PROPOSER_SCORE_BOOST / 100, ?_⟩
-  simp only [computeProposerScore, calculateCommitteeFraction, totalOk, quotientOk,
+  simp only [computeProposerScore, calculateCommitteeFraction, unslashedActiveBalances_ok held,
+    totalOk, quotientOk,
     mulChecked_of_lt productFits,
     Except.mapError, bind, Except.bind, pure, Except.pure]
 
@@ -366,12 +369,14 @@ theorem isAncestor_iff {root : Root} {node : ForkChoiceNode} {block : BeaconBloc
 /-- Whether the validator at a position of the registry counts: it counts in the active stake and
 is not slashed.
 
-Before PQ it counts in the active stake when it is active, and from PQ when it attests, as
-`get_active_validator_indices` reads the attesting set. -/
+Before PQ it counts in the active stake when it is active.
+
+From PQ it counts when its position is in the attesting set of `get_active_validator_indices`.
+-/
 def counts (state : BeaconState preset fork) (index : ℕ) : Bool :=
   match state.validators.data[index]? with
   | some validator =>
-    isAttestingAtFork state index.toUInt64 validator (getCurrentEpoch state) && !validator.slashed
+    listActiveAt state validator index && !validator.slashed
   | none => false
 
 /-- The validators that count in a state, by their positions in the registry. -/
@@ -468,30 +473,31 @@ theorem getAttestationScore_eq_weight_of_reads {state : BeaconState preset fork}
   -- The votes are a sum of one term per validator that counts.
   let term : ValidatorIndex × Gwei → ℕ := fun entry =>
     if ∃ m, vote entry.1 = some m ∧ T.Ancestor target m then entry.2.toNat else 0
-  have total := store.getAttestationScore_toNat_eq_sum computed
-  have checked := store.getAttestationScore_checked computed
-  have terms : ((unslashedActiveBalances state).map fun entry =>
+  -- A computed score read the balances, and a successful read is the total list.
+  obtain ⟨balances, read⟩ := store.unslashedActiveBalances_ok_of_getAttestationScore computed
+  have listed := unslashedActiveBalances_eq_list read
+  subst listed
+  have total := store.getAttestationScore_toNat_eq_sum read computed
+  have checked := store.getAttestationScore_checked read computed
+  have terms : ((unslashedActiveList state).map fun entry =>
       if store.voteCountsFor node entry.1 then entry.2.toNat else 0) =
-        (unslashedActiveBalances state).map term :=
+        (unslashedActiveList state).map term :=
     List.map_congr_left fun entry mem => by
       simp only [term, voteCountsFor_iff reads (checked entry mem)]
   rw [total, terms]
   -- Both sides sum over the positions of the registry.
-  simp only [weight, Models.stake, supporters, voters, Finset.sum_filter, unslashedActiveBalances,
+  simp only [weight, Models.stake, supporters, voters, Finset.sum_filter, unslashedActiveList,
     List.map_filterMap, sum_filterMap_zipIdx, Array.length_toList]
   refine Finset.sum_congr rfl fun i mem => ?_
   rw [Array.getElem?_toList]
   cases validator : state.validators.data[i]? with
   | none => simp [counts, validator]
   | some v =>
-    by_cases active :
-        (isAttestingAtFork state i.toUInt64 v (getCurrentEpoch state) && !v.slashed) = true
-    · have active' : isAttestingAtFork state i.toUInt64 v (getCurrentEpoch state) = true ∧
-          v.slashed = false := by
+    by_cases active : (listActiveAt state v i && !v.slashed) = true
+    · have active' : listActiveAt state v i = true ∧ v.slashed = false := by
         simpa using active
       simp [counts, validator, active', term, balanceAt, latest]
-    · have active' : ¬(isAttestingAtFork state i.toUInt64 v (getCurrentEpoch state) = true ∧
-          v.slashed = false) := by
+    · have active' : ¬(listActiveAt state v i = true ∧ v.slashed = false) := by
         simpa using active
       simp [counts, validator, active']
 

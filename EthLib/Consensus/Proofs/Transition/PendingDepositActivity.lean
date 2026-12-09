@@ -7,7 +7,6 @@ import EthLib.Consensus.Proofs.Churn
 import EthLib.Consensus.Proofs.Mutators
 import EthLib.Consensus.Proofs.Time
 import EthLib.Consensus.Proofs.Transition.Operations
-import EthLib.Consensus.Proofs.Transition.PqSeatWrites
 
 /-!
 # Proofs: a PQ pending deposit keeps the active indices of the current epoch
@@ -90,6 +89,25 @@ theorem applyPendingDeposit_forkActiveAt {s t : BeaconState preset fork} {d : Pe
           active_false_of_far (fork := fork) rfl
         simp [newInactive]
       · simp [atEnd])
-    (fun _ _ _ _ => .of_validators rfl rfl) run
+    (fun _ _ _ _ => .of_validators rfl rfl)
+    (fun {r _ _ pk wc am _ _ _} _ added position read _ written => by
+      -- From PQ a new validator may exit at once; it still has no activation epoch.
+      have pushed := addValidatorToRegistry_validators_eq_push added
+      have exited := (exitAtOnce_spec added position read written).1
+      refine ⟨setValidator_slot written, fun p => ?_⟩
+      unfold isActiveAtFork
+      rw [exited, pushed, Array.getElem?_push, Array.getElem?_push]
+      by_cases atEnd : p = r.validators.data.size
+      · subst atEnd
+        have newInactive {epoch : Epoch} : isActiveValidator
+            (getValidatorFromDeposit preset fork pk wc am) epoch = false :=
+          active_false_of_far (fork := fork) rfl
+        have exitInactive {epoch exit withdrawable : Epoch} : isActiveValidator
+            { getValidatorFromDeposit preset fork pk wc am with
+              exitEpoch := exit, withdrawableEpoch := withdrawable } epoch = false :=
+          active_false_of_far (fork := fork) rfl
+        simp [newInactive, exitInactive]
+      · simp [atEnd])
+    run
 
 end EthLib.Consensus

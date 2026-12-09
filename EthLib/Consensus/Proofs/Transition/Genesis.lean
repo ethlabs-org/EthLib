@@ -48,7 +48,6 @@ theorem emptyGenesisState_invariant (before : fork < .altair) (genesisTime : UIn
   partialWithdrawalsInside electra :=
     absurd before (Nat.not_lt_of_le (Nat.le_trans (by decide) electra))
   registryIndexable := by simp [BeaconState.RegistryIndexable, emptyGenesisState]
-  records := RecordsKept.of_lt (Nat.lt_trans before (by decide))
 
 theorem EpochFrameLaws.genesisDeposit
     {R : BeaconState preset fork → BeaconState preset fork → Prop} (laws : EpochFrameLaws R)
@@ -96,7 +95,7 @@ private theorem Invariant.withGenesisValidatorsRoot {root : Root} (holds : Invar
     Invariant { state with genesisValidatorsRoot := root } :=
   ⟨holds.balancesMatch, holds.exitsOrdered, holds.ordered, holds.settled, holds.aligned,
     holds.sweepStartInside, holds.builderSweepStartInside, holds.partialWithdrawalsInside,
-    holds.registryIndexable, fun pq => (holds.records pq).of_same rfl (.of_data rfl)⟩
+    holds.registryIndexable⟩
 
 /-- The genesis state built from deposits, one stage at a time.
 
@@ -199,17 +198,26 @@ theorem initializeBeaconStateFromEth1_invariant {eth1BlockHash : Hash32} {eth1Ti
   --
   -- Its checkpoints all have the genesis epoch, so they are in order and settled.
   exact (frame.invariant (emptyGenesisState_invariant (lt_altair_of_phase0 phase0) _ _ _ _)
-    (RecordsKept.of_lt (Nat.lt_trans (lt_altair_of_phase0 phase0) (by decide)))
     ).withGenesisValidatorsRoot
 
 /-- A candidate state launches the chain exactly when it is late enough.
 
-It must also have enough validators active at the genesis epoch. -/
-theorem isValidGenesisState_iff :
-    isValidGenesisState config state = true ↔
+It must also have enough validators active at the genesis epoch.
+
+The registry must stay within its limit, and from PQ the attesting set of the genesis epoch must
+be held, so that the check reads the active validators without an error. -/
+theorem isValidGenesisState_iff (within : state.RegistryWithinLimit)
+    (held : AttestingSetHeld state GENESIS_EPOCH) :
+    isValidGenesisState config state = .ok true ↔
       config.MIN_GENESIS_TIME ≤ state.genesisTime ∧
         config.MIN_GENESIS_ACTIVE_VALIDATOR_COUNT.toNat ≤
           (getActiveValidatorIndices state GENESIS_EPOCH).length := by
-  simp [isValidGenesisState]
+  unfold isValidGenesisState
+  by_cases early : state.genesisTime < config.MIN_GENESIS_TIME
+  · simp only [early, ↓reduceIte, pure, Except.pure, Except.ok.injEq, Bool.false_eq_true,
+      false_iff, not_and]
+    exact fun late => absurd late (UInt64.not_le.mpr early)
+  · simp [early, getActiveValidatorIndicesChecked_of_within within held, bind, Except.bind,
+      pure, Except.pure, UInt64.not_lt.mp early]
 
 end EthLib.Consensus

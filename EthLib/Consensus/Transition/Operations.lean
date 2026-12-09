@@ -2,7 +2,7 @@ module
 
 public import EthLib.Consensus.Participation
 public import EthLib.Consensus.PayloadTimeliness
-public import EthLib.Consensus.Reserve
+public import EthLib.Consensus.AttestingSets
 public import EthLib.Consensus.Transition.Block
 public import EthLib.Consensus.Transition.BuilderRequests
 public import EthLib.Consensus.Transition.PqDepositIdentity
@@ -81,11 +81,29 @@ def recordPendingAttestation (state : BeaconState preset fork) (before : fork < 
   else .error (.tooManyPendingAttestations list.data.size
     (preset.MAX_ATTESTATIONS.toNat * preset.SLOTS_PER_EPOCH.toNat))
 
+/-- PQ `get_attester_base_reward`, at spec [0272625d3] (WIP mirror of pq-fast/gloas-min-ring
+0272625d3): the base reward of a validator for attesting at an epoch, multiplied for a validator of
+the orbit as its flag rewards are, `base_reward * orbit_candidate_count // len(orbit)`.
+
+A 64-bit overflow of the product is an error.
+
+[0272625d3]: https://github.com/ethlabs-org/consensus-specs/blob/0272625d3/specs/_features/pq/beacon-chain.md#new-get_attester_base_reward
+-/
+def getAttesterBaseReward (state : BeaconState preset fork) (pq : .pq ≤ fork) (total : Gwei)
+    (index : ValidatorIndex) (epoch : Epoch) : Except AccessorError Gwei := do
+  let baseReward ← getBaseReward state total index
+  let attestingSet ← getAttestingSet state pq epoch
+  if !attestingSet.orbit.data.contains index then return baseReward
+  liftArith do
+    divChecked (← mulChecked baseReward attestingSet.orbitCandidateCount)
+      (← ofNatChecked attestingSet.orbit.data.size)
+
 /-- From Altair: one flag of one attester, set if the attestation earns it and it is not yet set.
 
-A newly set flag adds the attester's base reward times the flag's weight to the numerator. -/
+A newly set flag adds the attester's base reward times the flag's weight to the numerator. From PQ
+the base reward is `get_attester_base_reward` at the target epoch (spec 0272625d3). -/
 def addFlagReward (state : BeaconState preset fork) (total : Gwei) (earned : List UInt64)
-    (index : ValidatorIndex) (step : ParticipationFlags × Gwei)
+    (target : Epoch) (index : ValidatorIndex) (step : ParticipationFlags × Gwei)
     (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length) :
     Except TransitionError (ParticipationFlags × Gwei) := do
   let (flags, numerator) := step
@@ -94,20 +112,22 @@ def addFlagReward (state : BeaconState preset fork) (total : Gwei) (earned : Lis
   --
   -- It adds `b * w` to the numerator, for the base reward `b` and the weight `w` of the flag.
   if flagIndex ∈ earned ∧ hasFlag flags flagIndex = false then
-    let reward ← liftAccessor (getBaseReward state total index)
+    let reward ← liftAccessor <|
+      if pq : .pq ≤ fork then getAttesterBaseReward state pq total index target
+      else getBaseReward state total index
     let weighted ← liftAccessor (liftArith (mulChecked reward PARTICIPATION_FLAG_WEIGHTS[flag]))
     return (addFlag flags flagIndex, ← liftAccessor (liftArith (addChecked numerator weighted)))
   else return (flags, numerator)
 
 /-- From Altair: the flags of the epoch with those of one attester set, and the numerator. -/
 def addAttesterFlags (state : BeaconState preset fork) (total : Gwei) (earned : List UInt64)
-    (step : EpochParticipation preset fork × Gwei) (index : ValidatorIndex) :
+    (target : Epoch) (step : EpochParticipation preset fork × Gwei) (index : ValidatorIndex) :
     Except TransitionError (EpochParticipation preset fork × Gwei) := do
   let (participation, numerator) := step
   if inside : index.toNat < participation.data.size then
     -- Each flag in order of index.
     let (flags, numerator) ← (List.finRange PARTICIPATION_FLAG_WEIGHTS.length).foldlM
-      (addFlagReward state total earned index) (participation.data[index.toNat], numerator)
+      (addFlagReward state total earned target index) (participation.data[index.toNat], numerator)
     return (⟨participation.data.set index.toNat flags inside,
       fun before => by simpa using participation.bound before⟩, numerator)
   else throw (.accessor (.indexOutOfRange index))
@@ -175,8 +195,8 @@ def attestationCommitteesSize (state : BeaconState preset fork) (data : Attestat
     let epoch := computeEpochAtSlot preset data.slot
     let (active, shuffled) ← liftAccessor (attesterShuffle state epoch)
     -- The walk checks the first index again, and that check never fails.
-    attestationCommitteesSizeOf preset data.slot bits count (getCommitteeCountPerSlot state epoch)
-      active shuffled (index :: rest) offset
+    attestationCommitteesSizeOf preset data.slot bits count
+      (← liftAccessor (getCommitteeCountPerSlotChecked state epoch)) active shuffled (index :: rest) offset
 
 /-- The check that an attestation has one bit for each member of its committees.
 
@@ -299,11 +319,12 @@ def processAttestationAltair (config : Config) (checks : SignatureChecks)
       else state.previousEpochParticipation altair
     -- Each attester gets the flags it earned, and the numerator `n` sums the rewards of new flags.
     --
-    -- From PQ the base rewards read the active and reserve balances together.
+    -- From PQ the base rewards read all active stake, `get_total_active_stake`, and an orbit
+    -- attester's is multiplied as its flag rewards are (`get_attester_base_reward`).
     let total ← liftAccessor (getBaseRewardTotal config state)
     let attesters ← liftAccessor (getAttestingIndices state attestation)
     let (updated, numerator) ←
-      attesters.foldlM (addAttesterFlags state total earned) (participation, 0)
+      attesters.foldlM (addAttesterFlags state total earned data.target.epoch) (participation, 0)
     let state := setEpochParticipation state current updated
     -- `d = floor((WEIGHT_DENOMINATOR - PROPOSER_WEIGHT) * WEIGHT_DENOMINATOR / PROPOSER_WEIGHT)`.
     --
@@ -470,12 +491,19 @@ def applyPendingDeposit (config : Config) (checks : SignatureChecks)
       let index ← liftAccessor (getIndexForNewValidator state)
       let added ← addValidatorToRegistry state deposit.pubkey deposit.withdrawalCredentials
         deposit.amount
-      let v ← liftAccessor (getValidator added index)
-      -- A new XMSS validator is registered, and the registry updates queue it.
-      if PqDepositIdentity.mayEnter added heze deposit v.effectiveBalance then
+      -- A new XMSS validator whose key no registration holds is registered whatever its balance,
+      -- and the registry updates queue it. Any other new validator, for which the deposit appends
+      -- no registration, exits at once and the sweep refunds it: one branch or the other, as
+      -- `apply_pending_deposit` at spec 0272625d3 says (838e0dff4, WIP mirror of
+      -- pq-fast/gloas-min-ring 0272625d3).
+      if PqDepositIdentity.mayEnter added heze deposit then
         return PqDepositIdentity.registerDepositIdentity added heze index deposit
-      -- Every other new validator stays unregistered; the next seat pass exits it.
-      return added
+      let epoch := getCurrentEpoch added
+      let withdrawableEpoch ←
+        liftAccessor (liftArith (addChecked epoch config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
+      let validator ← liftAccessor (getValidator added index)
+      liftAccessor
+        (added.setValidator index { validator with exitEpoch := epoch, withdrawableEpoch })
     else do
       -- A new key gets a new validator if the deposit carries its signature.
       --

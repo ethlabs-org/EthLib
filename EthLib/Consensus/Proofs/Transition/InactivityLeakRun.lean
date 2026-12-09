@@ -273,6 +273,9 @@ theorem twoThirds_of_leakRun (altair : .altair ≤ fork)
       Relation.ReflTransGen (QuietStep config checks j (keys j)) (slotted t) (states (t + 1)))
     -- The registry stays within its limit, up to the final state.
     (within : ∀ t ≤ epochs, (states t).RegistryWithinLimit)
+    -- From PQ the final active balance counts the attesting set: registered, active members.
+    (inRange : AttestingSetsInRange (states epochs))
+    (activeSets : AttestingSetsActive (states epochs))
     -- No pending deposit carries the key of one, and no pending consolidation targets one.
     (unnamed : ∀ j ∈ absents, ∀ t < epochs, ∀ electra : .pectra ≤ fork,
       ∀ deposit ∈ ((states t).pendingDeposits electra).data, deposit.pubkey ≠ keys j)
@@ -349,7 +352,8 @@ theorem twoThirds_of_leakRun (altair : .altair ≤ fork)
   have stalled : ∀ t < epochs,
       (slotted t).finalizedCheckpoint.epoch ≤ (states t).finalizedCheckpoint.epoch :=
     fun t during => (stopped t during).2
-  refine .inr (twoThirds_of_effectiveBalance_le (within epochs (Nat.le_refl _)) active voting
+  refine .inr (twoThirds_of_effectiveBalance_le (within epochs (Nat.le_refl _)) inRange activeSets
+    active voting
     covered (fun j member inside => ?_) strong)
   obtain ⟨validator, balance, found, keyed, held, startAligned, startAbove, bounded⟩ :=
     started j member
