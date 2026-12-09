@@ -24,17 +24,19 @@ variable {preset : Preset} {fork : Base.Fork}
 /-- The operations of an epoch, in specification order. -/
 inductive EpochStage where
   | justification | inactivity | rewards | reserveRewards | registry | slashings | eth1Reset
-  | pendingDeposits | pendingConsolidations | payments | effectiveBalances
+  | pendingDeposits | pendingConsolidations | seats | payments | effectiveBalances
   | slashingsReset | randaoReset | history | participation | syncCommittees
   | proposerLookahead | ptcWindow | preregistrationExpiry
   deriving DecidableEq
 
 namespace EpochStage
 
-/-- The operations before builder payments. -/
+/-- The operations before builder payments.
+
+From PQ the seat pass runs after the pending consolidations. -/
 def prefixStages : List EpochStage :=
   [.justification, .inactivity, .rewards, .reserveRewards, .registry, .slashings, .eth1Reset,
-    .pendingDeposits, .pendingConsolidations]
+    .pendingDeposits, .pendingConsolidations, .seats]
 
 /-- Payments and balance updates, followed by the resets and history update. -/
 def middleStages : List EpochStage :=
@@ -90,6 +92,13 @@ def action (config : Config) (checks : SignatureChecks) (stage : EpochStage)
     else pure state
   | .pendingConsolidations =>
     if electra : .pectra ≤ fork then processPendingConsolidations state electra else pure state
+  | .seats =>
+    -- From PQ the records that no longer attest go, the seats go out, and unseated entrants exit.
+    if pq : .pq ≤ fork then do
+      let state ← liftAccessor (pruneAttesterRecords state pq)
+      let state ← liftAccessor (processSeatUpdates config state pq)
+      liftAccessor (exitUnseatedEntrants config state pq)
+    else pure state
   | .payments =>
     if gloas : .glamsterdam ≤ fork then liftAccessor (processBuilderPendingPayments state gloas)
     else pure state
@@ -130,6 +139,12 @@ def Edge (config : Config) (checks : SignatureChecks) (stage : EpochStage)
     if h : .pectra ≤ fork then processPendingDepositsAtFork config checks s h = .ok t else s = t
   | .pendingConsolidations =>
     if h : .pectra ≤ fork then processPendingConsolidations s h = .ok t else s = t
+  | .seats =>
+    if h : .pq ≤ fork then
+      ∃ pruned seated, pruneAttesterRecords s h = .ok pruned ∧
+        processSeatUpdates config pruned h = .ok seated ∧
+        exitUnseatedEntrants config seated h = .ok t
+    else s = t
   | .payments =>
     if h : .glamsterdam ≤ fork then processBuilderPendingPayments s h = .ok t else s = t
   | .effectiveBalances => processEffectiveBalanceUpdates s = .ok t
@@ -162,7 +177,7 @@ def startsAt : EpochStage → Fork
   | .pendingDeposits | .pendingConsolidations => .pectra
   | .proposerLookahead => .fusaka
   | .payments | .ptcWindow => .glamsterdam
-  | .reserveRewards | .preregistrationExpiry => .pq
+  | .reserveRewards | .seats | .preregistrationExpiry => .pq
 
 /-- Before the fork at which it starts, a stage keeps the state. -/
 theorem action_of_lt_startsAt {config : Config} {checks : SignatureChecks} {stage : EpochStage}
@@ -179,6 +194,10 @@ theorem action_cases {config : Config} {checks : SignatureChecks} {stage : Epoch
     {s t : BeaconState preset fork} :
     action config checks stage s = .ok t ↔ Edge config checks stage s t := by
   cases stage <;> simp only [action, Edge]
+  case seats =>
+    split
+    · simp only [liftAccessor_ok, bind_ok_iff]
+    · simp only [pure, Except.pure, Except.ok.injEq]
   all_goals first
     | rfl
     | split <;> simp only [liftAccessor_ok, pure, Except.pure, Except.ok.injEq]
@@ -294,9 +313,14 @@ def epochBeforePayments (config : Config) (checks : SignatureChecks)
   let state ← processRegistryUpdates config state
   let state ← processSlashings state
   let state ← (if before : fork < .hegota then processEth1DataReset before state else pure state)
-  processPendingBalances config checks state
+  let state ← processPendingBalances config checks state
+  if pq : .pq ≤ fork then do
+    let state ← liftAccessor (pruneAttesterRecords state pq)
+    let state ← liftAccessor (processSeatUpdates config state pq)
+    liftAccessor (exitUnseatedEntrants config state pq)
+  else pure state
 
-/-- The payment prefix is the first nine stages, including its error results. -/
+/-- The payment prefix is the first ten stages, including its error results. -/
 theorem epochBeforePayments_eq_run (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) :
     epochBeforePayments config checks state = run (action config checks) prefixStages state := by
@@ -355,7 +379,7 @@ theorem processEpoch_trace {config : Config} {checks : SignatureChecks}
     EpochTrace (action config checks) epochStages state after :=
   run_ok_iff.mp ((processEpoch_eq_run config checks state).symm.trans computed)
 
-/-- The stages before the builder payments are the first nine stages of the schedule. -/
+/-- The stages before the builder payments are the first ten stages of the schedule. -/
 theorem stagesBefore_payments : stagesBefore .payments = prefixStages := rfl
 
 /-- Before a fork, a trace of stages that all start at that fork or later ends where it starts. -/
