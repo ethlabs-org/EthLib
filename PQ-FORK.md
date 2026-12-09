@@ -1376,6 +1376,22 @@ Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/wo
 - **Scope:** these lemmas cover slot steps that start and end at PQ.
   Until the upgrade slot (`middle.fork < .pq ≤ last.fork`) has its own form, the QuorumDrift PQ forms start at the first PQ epoch boundary.
 
+## Within a PQ epoch a balance stays within the band plus the block credits
+
+- **Declarations:** new in `Proofs/Transition/HysteresisBand`:
+  - `Step.blockGain`, `Run.blockGain`, `Run.proposedCount`, `slashedEffectiveSum` and `whistleblowerShare`;
+  - `Run.balance_le_band_of_epochStart`, `Run.blockGain_le_of_blockBound`, `Run.blockGain_le_creditBound` and `Run.balance_le_band_creditBound`.
+- **Statement:** a run from genesis that stays in the epoch of its first state `e`, from PQ, at a validator below its update cap at `e` and with `UpdateHysteresisAt` there.
+  At each later state its effective balance is unchanged, and its balance is at most the effective balance, plus `upwardBand`, plus `creditBound budget leavers` for each block it proposes, plus `whistleblowerShare` of the last state.
+- **Premises at each block of the run:** the base reward total `T'` reads, lies between one increment and `budget`, and the validators whose flags the block changes hold at most `2 T' + leavers` in increments (`processBlock_balance_le_creditBound`, `Totality/ReservePotentialSteps`).
+  There is no bound on `T` and no `ExitsOrdered` premise; `BalancesMatch` comes from genesis.
+- **Reason:** from PQ a block raises a balance only in these writes of spec dd4341ea7.
+  - `process_attestation` pays the proposer of the slot (gloas/beacon-chain.md:2474).
+  - `slash_validator` pays the proposer and the whistleblower, which is the proposer unless one is given (gloas/beacon-chain.md:1570–1576); no slashing operation of a block gives one.
+  - PQ `process_block` runs no sync aggregate (_features/pq/beacon-chain.md:2007–2025).
+  The per-block whistleblower shares add up to at most one share of the slashed effective balances at the last state: a block keeps the effective balances and the slashed flags, and a slot step within the epoch keeps the registry.
+- **Open:** `leavers` is a premise until the run corollary of `covered` lands; the mainnet figure per booking follows from it.
+
 ## The pending consolidations raise only reserve effective balances
 
 - **Declarations:** in `Proofs/Transition/EffectiveKept`:

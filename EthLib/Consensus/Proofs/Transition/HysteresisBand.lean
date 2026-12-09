@@ -212,19 +212,20 @@ private theorem slashedEffectiveSum_block {fork : Fork} {a b : BeaconState prese
     _ ≤ ∑ i ∈ now, balanceAt b i :=
         Finset.sum_le_sum_of_subset_of_nonneg covered fun _ _ _ => Nat.zero_le _
 
-/-- From PQ, within the epoch of its first state, a run from genesis raises a balance in its
-blocks by at most `c` for each block that the position proposes, plus the whistleblower share
-at the last state.
+/-- From PQ, within the epoch of its first state, a run raises a balance in its blocks by at
+most `c` for each block that the position proposes, plus the whistleblower share at the last
+state.
 
-`c` bounds the proposer credit of one block, as `bound` states for each block of the run. -/
-theorem Run.blockGain_le_of_blockBound (c : Nat)
+`c` bounds the proposer credit of one block, as `bound` states for each block that the run
+applies within the epoch. -/
+theorem Run.blockGain_le_of_blockBound (c : Nat) {e : ForkedBeaconState preset}
     (bound : ∀ {fork : Fork} {a b : BeaconState preset fork} {engine : ExecutionEngine preset fork}
-      {block : BeaconBlock preset fork}, .pq ≤ fork → BalancesMatch a →
+      {block : BeaconBlock preset fork}, Run config checks e ⟨fork, a⟩ →
+      getCurrentEpoch a = getCurrentEpoch e.state →
       processBlock config checks engine a block = .ok b → ∀ i, actualBalanceAt ⟨fork, b⟩ i ≤
         actualBalanceAt ⟨fork, a⟩ i +
           if i = block.proposerIndex.toNat then c + newlySlashedShare a b else 0)
-    {g e : ForkedBeaconState preset} (genesis : Genesis config checks g)
-    (pre : Run config checks g e) (pq : .pq ≤ e.fork) (i : Nat) :
+    (pq : .pq ≤ e.fork) (i : Nat) :
     ∀ {s : ForkedBeaconState preset} (run : Run config checks e s),
       getCurrentEpoch s.state = getCurrentEpoch e.state →
       run.blockGain i ≤ run.proposedCount i * c + whistleblowerShare s.state := by
@@ -237,7 +238,8 @@ theorem Run.blockGain_le_of_blockBound (c : Nat)
     intro s run within
     obtain ⟨fl, numer, gain, share, total, -⟩ := strong run within
     have := Nat.div_le_div_right
-      (c := (parameters preset s.fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat) (show numer ≤ slashedEffectiveSum s.state by omega)
+      (c := (parameters preset s.fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat)
+      (show numer ≤ slashedEffectiveSum s.state by omega)
     unfold whistleblowerShare
     omega
   intro s run
@@ -266,8 +268,7 @@ theorem Run.blockGain_le_of_blockBound (c : Nat)
       · rw [forkEq]; exact share
     | @block fork prev _ engine signed due ok =>
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-      have matched := reachable_balancesMatch (pre.append prior) genesis
-      have rise := bound pqMid matched blockRun.processedOk i
+      have rise := bound prior mid blockRun.processedOk i
       have frame := frame_processBlock blockRun.processedOk
       have grew := slashedEffectiveSum_block
         (effectiveKept_processBlock blockRun.processedOk) (.of_frame frame)
@@ -292,5 +293,71 @@ theorem Run.blockGain_le_of_blockBound (c : Nat)
         omega
       · simp only [eq_false proposer, ↓reduceIte, Nat.add_zero] at step ⊢
         omega
+
+/-- From PQ, within the epoch of its first state, a run from genesis raises a balance in its
+blocks by at most the credit bound for each block that the position proposes, plus the
+whistleblower share at the last state.
+
+`guards` holds at the state before each block that the run applies within the epoch: the base
+reward total `T'` reads, lies between one increment and `budget`, and the validators whose flags
+the block changes hold at most `2 T'` plus `leavers`, in increments. -/
+theorem Run.blockGain_le_creditBound {g e : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (pre : Run config checks g e) (pq : .pq ≤ e.fork)
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (positive : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat) {budget leavers : Nat}
+    (guards : ∀ {fork : Fork} {a b : BeaconState preset fork}
+      {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
+      (head : Run config checks e ⟨fork, a⟩), getCurrentEpoch a = getCurrentEpoch e.state →
+      processBlock config checks engine a block = .ok b →
+      ∃ total perIncrement : Gwei, getBaseRewardTotal config a = .ok total ∧
+        getBaseRewardPerIncrement preset total = .ok perIncrement ∧
+        preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ total.toNat ∧ total.toNat ≤ budget ∧
+        setterIncrements (Nat.le_trans (by decide) (Nat.le_trans pq
+            (fork_le_of_chainSteps head.chainSteps))) a b *
+          preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ 2 * total.toNat + leavers)
+    {s : ForkedBeaconState preset} (run : Run config checks e s)
+    (within : getCurrentEpoch s.state = getCurrentEpoch e.state) (i : Nat) :
+    run.blockGain i ≤
+      run.proposedCount i * preset.creditBound budget leavers + whistleblowerShare s.state := by
+  refine Run.blockGain_le_of_blockBound _ (fun head same ok => ?_) pq i run within
+  obtain ⟨_, _, totalOk, perOk, floor, funded, covered⟩ := guards head same ok
+  exact processBlock_balance_le_creditBound
+    (Nat.le_trans pq (fork_le_of_chainSteps head.chainSteps)) apart
+    (reachable_balancesMatch (pre.append head) genesis) ok positive totalOk perOk floor funded
+    covered
+
+/-- From PQ, within the epoch of its first state, a balance stays within the upward band of its
+effective balance, plus the credit bound for each block that the position proposes, plus the
+whistleblower share at the last state.
+
+The premises are those of `Run.balance_le_band_of_epochStart` and
+`Run.blockGain_le_creditBound`. -/
+theorem Run.balance_le_band_creditBound {g e : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (pre : Run config checks g e) (pq : .pq ≤ e.fork)
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (positive : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat) {budget leavers : Nat}
+    (guards : ∀ {fork : Fork} {a b : BeaconState preset fork}
+      {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
+      (head : Run config checks e ⟨fork, a⟩), getCurrentEpoch a = getCurrentEpoch e.state →
+      processBlock config checks engine a block = .ok b →
+      ∃ total perIncrement : Gwei, getBaseRewardTotal config a = .ok total ∧
+        getBaseRewardPerIncrement preset total = .ok perIncrement ∧
+        preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ total.toNat ∧ total.toNat ≤ budget ∧
+        setterIncrements (Nat.le_trans (by decide) (Nat.le_trans pq
+            (fork_le_of_chainSteps head.chainSteps))) a b *
+          preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ 2 * total.toNat + leavers)
+    {s : ForkedBeaconState preset} (run : Run config checks e s)
+    (within : getCurrentEpoch s.state = getCurrentEpoch e.state)
+    {i : Nat} {v w : Validator} {b : Gwei} (band : UpdateHysteresisAt e.state i)
+    (atStart : e.state.validators.data[i]? = some v)
+    (below : v.effectiveBalance < effectiveBalanceCapOf e.state pq i.toUInt64 v)
+    (found : s.state.validators.data[i]? = some w) (read : s.state.balances.data[i]? = some b) :
+    w.effectiveBalance = v.effectiveBalance ∧
+      b.toNat ≤ w.effectiveBalance.toNat + preset.upwardBand +
+        run.proposedCount i * preset.creditBound budget leavers + whistleblowerShare s.state := by
+  obtain ⟨same, held⟩ :=
+    run.balance_le_band_of_epochStart pq within band atStart below found read
+  have gain := Run.blockGain_le_creditBound genesis pre pq apart positive guards run within i
+  exact ⟨same, by omega⟩
 
 end EthLib.Consensus
