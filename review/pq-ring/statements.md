@@ -88,13 +88,15 @@ Each family keeps its statement. The column "Ring change" says what reads differ
 | **Upgrade burst.** The EB added to the core of F+2 over that of F+1 is at most one budget, not the whole top N. Only the added EB is bounded: incumbents that stop being candidates drop out free (a5f9, r570) | :65, :303 | the same plus `updateCore` | L8, U1–U6 (r558) |
 | **Window.** `getActiveValidatorIndices s e` reads only through `getAttestingSet`; the spec dropped the window assert (fa80959a1, r588), so an out-of-window read fails `staleAttestingSet`, R3's row above, which lane D cites for W3 | :69–78, :118–125 | `getActiveValidatorIndices`, `getAttestingSet` | lane D, W0–W2 (r564, r588) |
 | **Fast confirmation reads the slot's committees from the head's chain.** `get_slot_committee` reads them from the head's ancestor at the slot, processed to the start of the slot's epoch. The model gives the committee part, `getSlotCommitteeOf source slot`; that choice of `source` is a named hypothesis, which R5 discharges | :76–78 | `getSlotCommitteeOf`, `getBeaconCommittee`, `getCommitteeCountPerSlot` | lane D, FC1/FC2 (r564, r588) |
-| **Crossing safety, reusing M6g.** Port `withoutPq` and the IndexDrift chain, and restate the upgrade and PQ drift terms for the ring (crossing section 1) | :64–67 | ring drift bound (R4) | group 1, `work/caspar/pq-ring-g1`, held until R4's drift bound (r570) |
+| **Crossing safety, reusing M6g.** Port `withoutPq` and the IndexDrift chain, and restate the upgrade and PQ drift terms for the ring (crossing section 1) | :64–67 | ring drift bound (R4) | group 1, `work/caspar/pq-ring-g1`, held until R4's drift bound (r570); it reuses upstream `pq` bb2f08e0a, not cc6c41d9a |
 | **Ordering.** `process_attesting_set_update` runs after `process_proposer_lookahead` and before `process_ptc_window`, so the PTC of E+2 reads the set of E+2; the reserve, seat and freeze steps are gone (fa80959a1 `process_epoch`) | :74, :271–279 | to place in the epoch schedule (the model has no `process_epoch` yet) | lane D (r588) |
 | **Proposers are candidates.** `get_beacon_proposer_indices` draws from active, registered, unslashed validators with `has_finalized_registration`, the condition of `is_attesting_candidate`, in registry order | :38 | `isAttestingCandidate`; the proposer draw is not in the model | R2 (r588) |
 
-## Crossing safety: reusing Thomas's M6g (upstream `pq` cc6c41d9a)
+## Crossing safety: reusing Thomas's M6g (upstream `pq` bb2f08e0a)
 
 This section is read only and checks two questions. Sources: ethereum/EthLib `Consensus/Proofs/AccountablePq/*.lean` at cc6c41d9a, our pin, and b002504af.
+
+**Reuse bb2f08e0a, not cc6c41d9a.** At bb2f08e0a (ethereum/consensus-specs#5627, comment 7557843814) Thomas weakened M6g's second assumption: `Run.PqEntryDriftWithin` asks only for the a priori drift bound at the PQ state, `forkDrift t high ≤ bound`, without `forkGuardAt t high` (CrossingApriori.lean:229). His new lemmas `stake_unslashedAt_le_indexDriftOn` and `forkDrift_eq_stake_of_not_guard` (:242, :279) remove the guard. If the ring's safety reuses his crossing result, it takes this weaker form, and group 1's port starts from bb2f08e0a. Points 1 and 2 below were read at cc6c41d9a; the files they name are the same at bb2f08e0a, except for that assumption.
 
 ### 1. Reuse of the drift lemmas: the Heze leg yes, the upgrade and PQ terms no
 
@@ -122,7 +124,9 @@ This section is read only and checks two questions. Sources: ethereum/EthLib `Co
 - **At PQ the registration stays.** From PQ, `removeValidatorPqRegistration` keeps the list (Mutators.lean:169; spec b002504af :1546, :1575, r567). With the late-registration port, registrations are append-only up to exit initiation (r564). So a PQ-side arm, an index registered at a PQ state keeps its registration at every later state of the run, may follow from `RegistrationsAppend` alone. A ring crossing statement whose x is at or after F would then need no `RegistrationsKept` premise. **R2 states this PQ arm: a registration kept through exit (r568).**
 - **The churn term for the Heze arm, b306 (r568), hold lifted:** bound the stake that loses its registration in the window by the exit and consolidation churn booked in it, through our near exit reserve bound `Run.exitReserveWithin_le`. That turns the assumption into a churn term.
 
-**`PqEntryDriftWithin`: no, and in the ring it is replaced rather than discharged.** Its `forkDrift t high ≤ bound` is the wrong drift for the ring (point 1). The ring's PQ drift bound comes from the entry budget (R4) and the core/orbit well-formedness and orbit size (R3), not from finality. Its `forkGuardAt t high` half stays a run condition.
+**`PqEntryDriftWithin`: no, and it stays an explicit assumption.** We do not plan to discharge it. Thomas estimates that deriving the drift at t from x is work on the scale of DirectSafety, about 20 run invariants.
+- At bb2f08e0a it is only `forkDrift t high ≤ bound`, with no guard half.
+- In the ring the assumed quantity is the ring drift bound at the PQ state: the entry budget (R4) plus the core and orbit well-formedness and orbit size (R3). The churn-paced `forkDrift` is the wrong drift for the ring (point 1), and finality does not bound it.
 
 **The role of R2's finality lemma** is the key question, not the drift: it makes a counted index carry one key on both branches. The upstream port could then count by key again for PQ quorums, which `DriftBridge` already relates to the by-index count while keys are kept.
 
