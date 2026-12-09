@@ -7,16 +7,15 @@ import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Frames
 /-!
 # Seat bookings in the consolidation queue
 
-From PQ a validator joins the attesting set through `moveToAttestingSet`, which books its seat
-balance in the consolidation queue.
+From PQ a validator joins the attesting set through `moveToAttestingSet`.
 
-In a handover, `replaceAttestingValidator` also ends the first attester record of the replaced
-holder at the epoch of that booking.
+That move books its seat balance in the consolidation queue.
+
+In a handover, `replaceAttestingValidator` also ends the replaced holder's first record there.
 
 It is the only writer of an attester record's exit epoch.
 
-So a handover shows in the states as a first record whose exit epoch goes from the far future to
-a finite epoch, as a departure shows in the registry.
+So a handover shows as a first record whose exit goes from the far future to a finite epoch.
 -/
 
 @[expose] public section
@@ -36,8 +35,7 @@ structure HandoverCharge where
   /-- Its effective balance before the step, in Gwei. -/
   amount : Nat
 
-/-- The handover charges of one step: one per validator whose first attester record has exit
-epoch `FAR_FUTURE_EPOCH` before the step and a finite one after it.
+/-- The handover charges of one step: one per first attester record whose exit becomes finite.
 
 Both states are at PQ, or the step charges no handover.
 
@@ -67,7 +65,9 @@ def _root_.EthLib.Consensus.Run.handoverCharges {x : ForkedBeaconState preset} :
 /-- The departure calls of one step, in the PQ form.
 
 A departure is matched to its call, or its exit is at most the current epoch of the output.
+
 A handover is matched to its replacer's booking in the consolidation queue.
+
 Both queues are traced from the input to the output. -/
 private def SeatStep (exitCap cap : Nat) {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (electra : .pectra ≤ x.fork)
@@ -146,8 +146,9 @@ private theorem PqCoverage.append {f h k : Fork} {s : BeaconState preset f}
 
 /-- From PQ, a seat holder whose first record gains an exit has a booking of its replacer.
 
-Any change of a first record's exit to a finite epoch is a handover: the booking carries the
-replaced holder's index, the epoch it books, and an amount at least `effective` of the holder. -/
+Any change of a first record's exit to a finite epoch is a handover.
+
+Its booking carries the holder's index and the epoch, with an amount at least `effective` of it. -/
 private def HandoverCover {f h : Fork} (effective : ValidatorIndex → Gwei)
     (s : BeaconState preset f) (t : BeaconState preset h)
     (calls : List (IndexedDepartureCall preset config)) : Prop :=

@@ -1,19 +1,22 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.DepartureQueue.SeatCover
+public import EthLib.Consensus.Proofs.Transition.DepartureQueue.SeatRecords
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.SeatCover
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Frames
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Sites
 import all EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.SeatBlock
+import all EthLib.Consensus.Proofs.Transition.DepartureQueue.SeatEpoch
 
 /-!
 # The PQ trace of the departure queues
 
 From PQ the consolidation queue also books the seats of the attesting set.
 
-A run's departures and handovers are each matched to a call of the queues, and both queues are
-traced from the start of the run to its end.
+A run's departures and handovers are each matched to a call of the queues.
+
+Both queues are traced from the start of the run to its end.
 -/
 
 @[expose] public section
@@ -200,8 +203,7 @@ private theorem upgradeToPq_exitsLowered {pre : BeaconState preset .hegota}
     · exact .inl rfl
     · exact .inr (UInt64.le_iff_toNat_le.mp Std.min_le_right)
 
-/-- From Electra, the upgrades of a slot carry both queues, and keep or lower each exit to the
-current epoch.
+/-- From Electra, a slot's upgrades carry both queues, and keep or lower each exit to its epoch.
 
 Only the upgrade to PQ lowers an exit. -/
 private theorem upgrades_crossing {s t : ForkedBeaconState preset}
@@ -386,7 +388,7 @@ private theorem seatStep_slot_pq {x y : ForkedBeaconState preset}
     apply seatStep_of_covers step electra targetElectra cap exitCap (exits := [])
       (consolidations := [])
     · intro i old next before after _ assigned
-      change (({ run.epoched with slot := run.next } : BeaconState preset x.fork)).validators.data[i]?
+      change ({ run.epoched with slot := run.next } : BeaconState preset x.fork).validators.data[i]?
         = some next at after
       simp only [kept] at after
       rw [before] at after
@@ -494,5 +496,54 @@ private theorem run_seats_of_epochSeats {x y : ForkedBeaconState preset}
         (rates step contained uElectra)
   exact ⟨exits, consolidations, matched, handed, ⟨_, _, exitTrace⟩,
     ⟨_, _, consolidationTrace⟩, exitBelow, consolidationBelow⟩
+
+/-- The departure calls of a run from Electra, at every fork, with the seat bookings of PQ.
+
+A departure is matched to its call, or its exit is at most the current epoch of `y`.
+
+From PQ the upgrade, the unseated entrants and the created-exited deposits write such exits.
+
+A handover is matched to its replacer's booking, which is at least the holder's effective balance.
+
+The booking is at most the larger of the entrant's effective balance at a step input and its cap.
+
+The exit calls trace the exit queue of `x`, and the other calls trace its consolidation queue.
+
+Each step from PQ starts with well-formed attester records. -/
+theorem Run.departureCallTraces_seats {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (cap exitCap : Nat)
+    (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
+      tail.Contains step → u.state.RegistryIndexable)
+    (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
+      tail.Contains step → ∀ rate : Gwei,
+        exitChurnLimit config u.state = .ok rate → rate.toNat ≤ exitCap)
+    (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
+      tail.Contains step → .pectra ≤ u.fork → ∀ rate : Gwei,
+        getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap)
+    (records : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
+      tail.Contains step → ∀ pq : .pq ≤ u.fork, RecordsWellFormed config u.state pq) :
+    ∃ exits consolidations : List (IndexedDepartureCall preset config),
+      (∀ charge ∈ tail.departureCharges,
+        (∃ called ∈ exits ++ consolidations, called.index = some charge.index ∧
+          called.call.epoch.toNat = charge.epoch ∧ called.call.amount.toNat = charge.amount) ∨
+        charge.epoch ≤ (getCurrentEpoch y.state).toNat) ∧
+      (∀ handover ∈ tail.handoverCharges, ∃ called ∈ consolidations,
+        called.index = some handover.index ∧ called.call.epoch.toNat = handover.epoch ∧
+          handover.amount ≤ called.call.amount.toNat ∧
+          ∃ (u w : ForkedBeaconState preset) (step : Step config checks u w), tail.Contains step ∧
+            ∃ j : ValidatorIndex, called.call.amount.toNat ≤
+              max (effectiveAtIndex u.state j).toNat
+                (max preset.MIN_ACTIVATION_BALANCE.toNat
+                  preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)) ∧
+      (∃ epoch left, DepartureQueueTrace (x.state.earliestExitEpoch electra)
+        (x.state.exitBalanceToConsume electra) (exits.map (·.call)) epoch left) ∧
+      (∃ epoch left, DepartureQueueTrace (x.state.earliestConsolidationEpoch electra)
+        (x.state.consolidationBalanceToConsume electra) (consolidations.map (·.call)) epoch
+          left) ∧
+      (∀ called ∈ exits, called.call.rate.toNat ≤ exitCap) ∧
+      (∀ called ∈ consolidations, called.call.rate.toNat ≤ cap) :=
+  run_seats_of_epochSeats tail electra cap exitCap
+    (fun _ pq _ _ indexable wellFormed ok => epoch_seats_pq pq indexable wellFormed ok)
+    indexable records exitRates rates
 
 end EthLib.Consensus.DirectSafety

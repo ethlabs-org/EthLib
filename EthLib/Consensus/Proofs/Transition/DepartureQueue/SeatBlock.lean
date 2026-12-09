@@ -14,8 +14,7 @@ import EthLib.Consensus.Proofs.Transition.PqRegistrations
 /-!
 # The departure queues of a PQ block
 
-From PQ a block calls the exit queue in its slashings, its voluntary exits, and the withdrawal and
-voluntary exit requests of its parent payload.
+From PQ a block calls the exit queue for slashings, voluntary exits and requests of its parent.
 
 It calls the consolidation queue only in the consolidation requests of its parent payload.
 
