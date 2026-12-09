@@ -1,4 +1,5 @@
-import PqRing.Registration
+import PqRing.Keys
+import EthLib.Consensus.Transition.PqRegistrations
 
 /-!
 # Control: orbit-v2 admits a validator into the orbit candidates under two keys
@@ -12,8 +13,8 @@ Spec: ethlabs-org/consensus-specs `pq-fast/gloas-min-orbit-v2` at f5eee2265,
 `activation_eligibility_epoch < epoch` (:1354).
 
 - `getOrbitCandidateIndices` translates `get_orbit_candidate_indices` (:1334–1356) line for line.
-- The registration is `Ring.processValidatorPqRegistrationRequestPq` (`PqRing.Registration`), the
-  spec's PQ form (:2757–2812). It forbids a rewrite; validator 1 is unregistered in `common`, so
+- The registration is `processValidatorPqRegistrationRequestPq` below, the spec's PQ form
+  (:2757–2812); the ring removed it at ff6b25d3e. It forbids a rewrite; validator 1 is unregistered in `common`, so
   each branch makes a first registration.
 
 The state `common` is a constructed minimal PQ state at slot 96, epoch `r = 12`, PQ from epoch 10,
@@ -39,6 +40,65 @@ namespace EthLib.Consensus.OrbitV2Control
 open Base Uint64 Ring
 
 variable {preset : Preset}
+
+/-- `is_registered_validator` (f5eee2265 :1100–1111). -/
+def isRegisteredValidator (state : BeaconState preset .pq) (index : ValidatorIndex) : Bool :=
+  -- `index in [registration.validator_index for registration in ...]`
+  ((regsOf state).map (·.validatorIndex)).contains index
+
+/-- `get_validator_preregistration` (f5eee2265 :1614–1623): the first preregistration of the key. -/
+def getValidatorPreregistration (state : BeaconState preset .pq) (pubkey : Bytes32) :
+    Option ValidatorPreregistration :=
+  (state.validatorPreregistrations (by decide)).data.find? (·.pubkey == pubkey)
+
+/-! ## Writers -/
+
+/-- The two writes of a late registration (f5eee2265 :2804–2812): the registration joins the end, and the
+validator at `position` gets the eligibility epoch. -/
+def writeLateRegistration (state : BeaconState preset .pq)
+    (position : Fin state.validators.data.size) (eligibility : Epoch)
+    (registration : ValidatorPQRegistration) : BeaconState preset .pq :=
+  let registrations := (state.validatorPqRegistrations (by decide)).data
+  let state := state.putValidator position.val position.isLt
+    { state.validators.data[position] with activationEligibilityEpoch := eligibility }
+  -- `state.validator_pq_registrations.append(...)`
+  { state with validatorPqRegistrations := fun _ => ⟨registrations.push registration⟩ }
+
+/-- `process_validator_pq_registration_request` at PQ (f5eee2265 :2757–2812, byte-identical at b002504af and fa80959a1; removed at ff6b25d3e).
+
+The checked addition is the uint64 overflow of `current_epoch + 1`, which Python raises after the
+append; either way the request fails. -/
+def processValidatorPqRegistrationRequestPq (state : BeaconState preset .pq)
+    (request : ValidatorPQRegistrationRequest) :
+    Except TransitionError (BeaconState preset .pq) := do
+  let currentEpoch := getCurrentEpoch state
+  -- `if request.validator_pubkey not in validator_pubkeys: return`
+  let some position := findValidatorByPubkey state request.validatorPubkey | return state
+  let validatorIndex ← liftAccessor (liftArith (ofNatChecked position.val))
+  let validator := state.validators.data[position]
+  -- Verify the validator is active, not exiting and not registered
+  unless isActiveValidator validator currentEpoch do return state
+  unless validator.exitEpoch == FAR_FUTURE_EPOCH do return state
+  if isRegisteredValidator state validatorIndex then return state
+  -- Verify the validator has execution withdrawal credentials
+  unless hasExecutionWithdrawalCredential validator do return state
+  -- Verify the request comes from the validator's withdrawal address
+  unless credentialAddress validator.withdrawalCredentials == request.sourceAddress do
+    return state
+  -- Consolidation entries are processed only at the upgrade
+  if isPqConsolidation request.pqData then return state
+  -- Verify no validator, preregistration or pending deposit holds the key
+  let pubkey := pqKey request.pqData
+  let registrations := (state.validatorPqRegistrations (by decide)).data
+  if registrations.any (pqKey ·.pqData == pubkey) then return state
+  if (getValidatorPreregistration state pubkey).isSome then return state
+  let depositPubkey : Cryptography.Bls.BLSPubkey :=
+    ⟨PqDepositIdentity.XMSS_DEPOSIT_PREFIX ++ pubkey⟩
+  if state.validators.data.any (·.pubkey == depositPubkey) then return state
+  if (state.pendingDeposits (by decide)).data.any (·.pubkey == depositPubkey) then return state
+  -- `validator.activation_eligibility_epoch = current_epoch + 1`
+  let eligibility ← liftAccessor (liftArith (addChecked currentEpoch 1))
+  return writeLateRegistration state position eligibility ⟨validatorIndex, request.pqData⟩
 
 /-- `get_orbit_candidate_indices` (:1334–1356).
 
