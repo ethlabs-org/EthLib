@@ -321,7 +321,8 @@ Each reward is then at most the bound times the increments of the budget.
 
 Each penalty is then at most the bound. -/
 private theorem getAttestationComponentDeltas_exists_le {budget ceiling : Nat}
-    (within : state.RegistryWithinLimit) (summed : effectiveBalanceSum state ≤ budget)
+    (early : fork < .pq) (within : state.RegistryWithinLimit)
+    (summed : effectiveBalanceSum state ≤ budget)
     (budgetLt : budget < 2 ^ 64) (finalized : FinalizedSettled state) {total : Gwei}
     (totalOk : getTotalActiveBalance state = .ok total)
     (baseOk : ∀ index : ValidatorIndex, index.toNat < state.validators.data.size →
@@ -336,7 +337,7 @@ private theorem getAttestationComponentDeltas_exists_le {budget ceiling : Nat}
       ∀ j < state.validators.data.size,
         (rewards.getD j 0).toNat ≤ ceiling * preset.budgetIncrements budget ∧
           (penalties.getD j 0).toNat ≤ ceiling := by
-  obtain ⟨attesters, attestersOk, inside⟩ := getUnslashedAttestingIndices_exists_ok resolved
+  obtain ⟨attesters, attestersOk, inside⟩ := getUnslashedAttestingIndices_exists_ok early resolved
   obtain ⟨attestingBalance, balanceOk, balanceLe⟩ :=
     getTotalBalance_exists_ok inside (Nat.lt_of_le_of_lt summed budgetLt)
   -- A reward for a kind of vote multiplies the base reward by the increments that cast it.
@@ -532,6 +533,7 @@ private theorem getInclusionDelayDeltas_exists_le {budget : Nat} (before : fork 
     (f := getPendingAttestingIndices state) fun attestation member =>
       resolved before attestation (.inl (Array.mem_toList_iff.mp member))
   obtain ⟨attesters, attestersOk, inside⟩ := getUnslashedAttestingIndices_exists_ok
+    (Nat.lt_trans before (by decide))
     (attestations := (state.previousEpochAttestations before).data)
     fun attestation member => resolved before attestation (.inl member)
   have amongOk : unslashedAmong state signers = .ok attesters := by
@@ -714,7 +716,7 @@ private theorem getInactivityPenaltyDeltas_exists_le {config : Config} {ceiling 
   obtain ⟨target, targetOk, targetIn⟩ := getMatchingTargetAttestations_exists_ok before
     (.inl rfl) (getBlockRoot_exists_ok roots last room (.inl rfl))
   obtain ⟨attesters, attestersOk, -⟩ := getUnslashedAttestingIndices_exists_ok
-    fun attestation member =>
+    (Nat.lt_trans before (by decide)) fun attestation member =>
       resolved before attestation (mem_recent_of_mem_source (targetIn attestation member))
   obtain ⟨⟨rewards, penalties⟩, computed⟩ :
       ∃ out, getInactivityPenaltyDeltas config state = .ok out := by
@@ -885,14 +887,16 @@ theorem processRewardsAndPenalties_total_of_lt_altair {config : Config} {budget 
   obtain ⟨head, headOk, headIn⟩ :=
     getMatchingHeadAttestations_previous before roots last room genesis wellFormed
   obtain ⟨sourceRewards, sourcePenalties, sourceDeltas, sourceLe⟩ :=
-    getAttestationComponentDeltas_exists_le within summed budgetLt finalized totalOk baseOk one
-      productFits previousResolved
+    getAttestationComponentDeltas_exists_le (Nat.lt_trans before (by decide)) within summed
+      budgetLt finalized totalOk baseOk one productFits previousResolved
   obtain ⟨targetRewards, targetPenalties, targetDeltas, targetLe⟩ :=
-    getAttestationComponentDeltas_exists_le within summed budgetLt finalized totalOk baseOk one
-      productFits fun attestation member => previousResolved attestation (targetIn _ member)
+    getAttestationComponentDeltas_exists_le (Nat.lt_trans before (by decide)) within summed
+      budgetLt finalized totalOk baseOk one productFits fun attestation member =>
+        previousResolved attestation (targetIn _ member)
   obtain ⟨headRewards, headPenalties, headDeltas, headLe⟩ :=
-    getAttestationComponentDeltas_exists_le within summed budgetLt finalized totalOk baseOk one
-      productFits fun attestation member => previousResolved attestation (headIn _ member)
+    getAttestationComponentDeltas_exists_le (Nat.lt_trans before (by decide)) within summed
+      budgetLt finalized totalOk baseOk one productFits fun attestation member =>
+        previousResolved attestation (headIn _ member)
   obtain ⟨inclusionRewards, inclusionPenalties, inclusionOk, inclusionLe⟩ :=
     getInclusionDelayDeltas_exists_le before genesis summed (by omega) totalOk baseAt
       resolved wellFormed

@@ -113,6 +113,22 @@ def computeUpgradeAttestingSet (config : Config) (post : BeaconState preset .pq)
   let core := (← getCoreEntrants post [] candidates).take config.CORE_SIZE.toNat
   computeAttestingSet config post epoch core.mergeSort candidates
 
+/-- The state with the attesting set of one epoch written by the upgrade. -/
+def writeUpgradeAttestingSet (config : Config) (post : BeaconState preset .pq) (epoch : Epoch) :
+    Except AccessorError (BeaconState preset .pq) := do
+  let attestingSet ← computeUpgradeAttestingSet config post epoch
+  let attestingSets ← writeCircular (n := preset.ATTESTING_SET_EPOCHS)
+    (post.attestingSets (Nat.le_refl _)) epoch attestingSet
+  return { post with attestingSets := fun _ => attestingSets }
+
+/-- The upgraded state with the attesting sets of the upgrade epoch and the next, as
+`upgrade_to_pq` at spec ff6b25d3e writes them. Those of the two epochs before stay empty, so
+those epochs are left to Heze (WIP mirror of pq-fast/gloas-min-ring ff6b25d3e). -/
+def upgradeAttestingSets (config : Config) (post : BeaconState preset .pq) :
+    Except AccessorError (BeaconState preset .pq) := do
+  let epoch := getCurrentEpoch post
+  [epoch, ← liftArith (addChecked epoch 1)].foldlM (writeUpgradeAttestingSet config) post
+
 /-- Upgrade a Heze state whose consolidation entries are merged, applying the validator
 assignments in registry order.
 
@@ -192,15 +208,7 @@ def upgradeToPqMerged (config : Config) (pre : BeaconState preset .hegota) :
     -- The attesting sets are written below, on the upgraded state.
     attestingSets := fun _ => Vector.replicate _ default
     coreEntryBalance := fun _ => 0 }
-  -- The attesting sets of the upgrade epoch and the next. Those of the two epochs before stay
-  -- empty, so those epochs are left to Heze (WIP mirror of pq-fast/gloas-min-ring ff6b25d3e).
-  let epoch := getCurrentEpoch pre
-  let post ← liftAccessor <| [epoch, ← liftAccessor (liftArith (addChecked epoch 1))].foldlM
-    (init := post) fun post nextEpoch => do
-      let attestingSet ← computeUpgradeAttestingSet config post nextEpoch
-      let attestingSets ← writeCircular (n := preset.ATTESTING_SET_EPOCHS)
-        (post.attestingSets (Nat.le_refl _)) nextEpoch attestingSet
-      return { post with attestingSets := fun _ => attestingSets }
+  let post ← liftAccessor (upgradeAttestingSets config post)
   -- The proposers of the upgrade epoch and of the lookahead, with the seeds of the Heze state.
   let lookahead ← liftAccessor (initializeProposerLookahead post)
   return { post with proposerLookahead := fun _ => lookahead }

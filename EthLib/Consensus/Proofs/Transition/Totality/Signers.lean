@@ -119,7 +119,8 @@ theorem measure_le_of_head_of_signers {config : Config} {checks : SignatureCheck
     have matching := getMatchingSourceAttestations_eq_ok (state := state) before
       (Or.inl rfl)
     obtain ⟨attesters, listed, inside⟩ := getUnslashedAttestingIndices_exists_ok
-      fun attestation member => resolved before attestation (mem_recent_of_mem_source member)
+      (Nat.lt_trans before (by decide)) fun attestation member =>
+        resolved before attestation (mem_recent_of_mem_source member)
     obtain ⟨attestingBalance, weighed, _⟩ := getTotalBalance_exists_ok inside summed
     have raised := measure_le_of_head_of_lt_altair raise reads before within increment active
       matching listed weighed (beforeSigned before _ _ _ matching listed weighed) trace
@@ -180,7 +181,8 @@ theorem processEpoch_supply_le_of_signers {config : Config} {checks : SignatureC
     have matching := getMatchingSourceAttestations_eq_ok (state := state) before
       (Or.inl rfl)
     obtain ⟨attesters, listed, inside⟩ := getUnslashedAttestingIndices_exists_ok
-      fun attestation member => resolved before attestation (mem_recent_of_mem_source member)
+      (Nat.lt_trans before (by decide)) fun attestation member =>
+        resolved before attestation (mem_recent_of_mem_source member)
     obtain ⟨attestingBalance, weighed, _⟩ := getTotalBalance_exists_ok inside summed
     have raised := processEpoch_supply_le_of_lt_altair before within increment active matching
       listed weighed (beforeSigned before _ _ _ matching listed weighed) computed

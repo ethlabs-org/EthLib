@@ -454,10 +454,10 @@ The epoch needs at least as many active validators as slots, so that each slot h
 
 This shows that the assumption on the slots of an epoch can hold.
 
-From PQ the attesting sets must be well formed, so that each member is in the registry and active.
--/
+From PQ each member of an attesting set must be in the registry and active at its epoch. -/
 theorem PtcDrawable.full_of_active_atCap {state : BeaconState preset fork} {epoch : Epoch}
-    (wellFormed : AttestingSetsWellFormed state) (perEpoch : preset.SLOTS_PER_EPOCH ≠ 0)
+    (inRange : AttestingSetsInRange state) (activeSets : AttestingSetsActive state)
+    (perEpoch : preset.SLOTS_PER_EPOCH ≠ 0)
     (enough : preset.SLOTS_PER_EPOCH.toNat ≤ (getActiveValidatorIndices state epoch).length)
     (atCap : ∀ validator ∈ state.validators.data, isActiveValidator validator epoch = true →
       validator.effectiveBalance.toNat = drawCap preset fork) :
@@ -511,11 +511,11 @@ theorem PtcDrawable.full_of_active_atCap {state : BeaconState preset fork} {epoc
   have memberMem : members[0] ∈ members := Array.getElem_mem positive
   obtain ⟨_, _, committee, got, mem⟩ := (mem_slotCommitteeMembers found).mp memberMem
   obtain ⟨validator, read, active⟩ :=
-    (mem_iff_of_getActiveValidatorIndicesChecked_ok wellFormed.inRange checked).mp
+    (mem_iff_of_getActiveValidatorIndicesChecked_ok inRange checked).mp
       (mem_getActiveValidatorIndices_of_getBeaconCommittee got mem)
   exact ⟨members[0], memberMem, validator, by unfold getValidator; rw [read],
     atCap validator (Array.mem_of_getElem? read)
-      (isActiveValidator_of_isAttestingAtFork wellFormed.active read active)⟩
+      (isActiveValidator_of_isAttestingAtFork activeSets read active)⟩
 
 /-- The bounds on the registry size beside the `2^40` bound follow from it on mainnet and minimal.
 -/
