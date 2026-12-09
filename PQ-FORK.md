@@ -1732,6 +1732,8 @@ Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/wo
   Before PQ it holds by `JustifyingSetsAgree.of_beforePq`.
   From PQ it is a premise, and it is the first premise of the FFG theorems that binds a checkpoint root to a validator set.
   The multi-branch theorems retain `agree`; chain runs carry no Store collision evidence (workbench#13/7529897782).
+  It is a root-binding hypothesis over paths, recorded for history only (r415 item 3, #13/7546181580).
+  The three path-based theorems that take it, `SlackStepHypotheses.of_justifyingSet`, `slackJustifiedCheckpoints_justifyingSet_of_chainSteps` and `slackFinalized_justifyingSet_of_chainSteps`, stay public and say in their docstrings that the run-indexed `_on` forms supersede them.
 - **Crossing excluded: one chain across the upgrade breaks `agree`** (workbench#13/7530077835).
   The step at the end of the last Heze epoch reads every validator active then.
   The first PQ step reads the same epoch as its previous epoch, through the attester records, which `computeAttesterRecords` makes only for the selected registered validators.
