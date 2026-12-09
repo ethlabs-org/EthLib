@@ -3,21 +3,28 @@ import EthLib.Consensus.Proofs.Accessors
 /-!
 # From PQ the checked active-index read succeeds past `2^64`
 
-Arbitrary-state control for `getActiveValidatorIndicesChecked_eq_error` and
-`lt_of_getActiveValidatorIndicesChecked_ok`, which hold before PQ.
+Arbitrary-state control for two theorems that hold before PQ:
 
-From Gloas the registry has no size bound, so a PQ state can hold an active validator at
-position `2^64`. The state `big` holds `2^64 + 1` copies of one active validator, and one attester
-record, for index 0. It is not a run from genesis, and nothing evaluates the registry: every
-read of it goes through lemmas about `Array.replicate`.
+- `getActiveValidatorIndicesChecked_eq_error`;
+- `lt_of_getActiveValidatorIndicesChecked_ok`.
 
-- `big_large`: the premise `large` of `_eq_error` holds on `big` at epoch 10: the active position
-  `2^64` is not below `2^64`.
-- `big_checked`: the checked read returns `.ok [0]`, the record indices, since from PQ it converts
-  no position (Accessors.lean:213–214).
+From Gloas the registry has no size bound.
+
+So a PQ state can hold an active validator at position `2^64`.
+
+The state `big` holds `2^64 + 1` copies of one active validator, and one record, for index 0.
+
+It is not a run from genesis, and nothing evaluates the registry.
+
+Every read of it goes through lemmas about `Array.replicate`.
+
+- `big_large`: the premise `large` of `_eq_error` holds on `big` at epoch 10.
+  The active position `2^64` is not below `2^64`.
+- `big_checked`: the checked read returns `.ok [0]`, the record indices.
+  From PQ it converts no position (Accessors.lean:213–214).
 - `eq_error_fails`: so the conclusion of `_eq_error` fails on `big`.
-- `lt_ok_fails`: the premises of `lt_of_…_ok` hold on `big` at position `2^64`, and its
-  conclusion `2^64 < 2^64` fails.
+- `lt_ok_fails`: the premises of `lt_of_…_ok` hold on `big` at position `2^64`.
+  Its conclusion `2^64 < 2^64` fails.
 -/
 
 namespace EthLib.Consensus.ActiveIndexControl
@@ -148,8 +155,9 @@ theorem eq_error_fails : getActiveValidatorIndicesChecked big 10 ≠ .error (.ar
 
 #print axioms eq_error_fails
 
-/-- The premises of `lt_of_getActiveValidatorIndicesChecked_ok` hold on `big` at position `2^64`,
-and its conclusion fails there. -/
+/-- The premises of `lt_of_getActiveValidatorIndicesChecked_ok` hold on `big` at position `2^64`.
+
+Its conclusion fails there. -/
 theorem lt_ok_fails :
     getActiveValidatorIndicesChecked big 10 = .ok [0] ∧
       big.validators.data[2 ^ 64]? = some active ∧

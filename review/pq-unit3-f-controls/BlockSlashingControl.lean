@@ -9,32 +9,54 @@ import EthLib.Serialization.Proofs.Ssz.Typed.Root
 # From PQ a block slashing exits a registered validator and keeps its registration
 
 Constructed-state control for `processBlock_registeredEligible`, which holds before PQ.
+
 The file has no `module` header, so the kernel reads the bodies of the definitions it evaluates.
-The state `s0` is a closed PQ state at epoch 10 and `block0` a block at slot 80, on the minimal
-preset, under `SignatureChecks.acceptAll`. It is not a run from genesis, and nothing assumes that
-`processBlock` succeeds.
+
+The state `s0` is a closed PQ state at epoch 10, and `block0` a block at slot 80.
+
+Both are on the minimal preset, under `SignatureChecks.acceptAll`.
+
+It is not a run from genesis, and nothing assumes that `processBlock` succeeds.
 
 Every root that the block checks enters the state or the block as the term `rootOf x`.
+
 `hashTreeRoot_total` shows that the root of `x` exists, so `hashTreeRoot x = .ok (rootOf x)`.
-No SHA-256 or Keccak-256 value is evaluated. The route is that of the earlier whole-block
-control of the ordered queue.
 
-Validator 0 is registered, active, compounding and not exiting. Validator 1, also registered,
-proposes slot 80. The block carries one proposer slashing of validator 0: two headers of slot 72
-that differ in their body root. `slashValidator` calls `initiateValidatorExit`, which gives
-validator 0 a finite exit, and from PQ `removeValidatorPqRegistration` keeps the list
-(Mutators.lean:163–169). PQ blocks have no voluntary exits, so a slashing is the block path.
+No SHA-256 or Keccak-256 value is evaluated.
 
-`blockSlashing_not_registeredEligible` states the result: the registrations of `s0` are
-eligible, the block succeeds, the registrations stay the same, validator 0 has a finite exit,
-and the registrations of the result are not eligible.
+The route is that of the earlier whole-block control of the ordered queue.
+
+Validator 0 is registered, active, compounding and not exiting.
+
+Validator 1, also registered, proposes slot 80.
+
+The block carries one proposer slashing of validator 0.
+
+Its two headers are of slot 72 and differ in their body root.
+
+`slashValidator` calls `initiateValidatorExit`, which gives validator 0 a finite exit.
+
+From PQ `removeValidatorPqRegistration` keeps the list (Mutators.lean:163–169).
+
+PQ blocks have no voluntary exits, so a slashing is the block path.
+
+`blockSlashing_not_registeredEligible` states the result:
+
+- the registrations of `s0` are eligible;
+- the block succeeds, and the registrations stay the same;
+- validator 0 has a finite exit;
+- the registrations of the result are not eligible.
 -/
 
 namespace EthLib.Consensus.PqBlockSlashingControl
 
 open Base Uint64 Serialization.Ssz
 
-/-! ## 1. The roots, read from successful primitive steps -/
+/-!
+## 1.
+
+The roots, read from successful primitive steps
+-/
 /-- The root of a value, or 32 zero bytes when its root fails. -/
 def rootOf {α : Type} [SszType α] (a : α) : Root :=
   match SszType.hashTreeRoot a with
@@ -48,7 +70,11 @@ theorem rootOf_eq {α : Type} [SszType α] {a : α} {r : Root}
   rw [rooted]
 
 
-/-! ## 2. The configuration and the validators -/
+/-!
+## 2.
+
+The configuration and the validators
+-/
 
 /-- The minimal configuration, with PQ from epoch 9. -/
 def blockConfig : Config :=
@@ -77,7 +103,11 @@ def slashedHeader (bodyRoot : Root) : SignedBeaconBlockHeader .pq :=
 def slashing : ProposerSlashing .pq :=
   ⟨slashedHeader (Vector.replicate 32 1), slashedHeader (Vector.replicate 32 2)⟩
 
-/-! ## 3. The block -/
+/-!
+## 3.
+
+The block
+-/
 
 /-- The block hash of the parent payload. -/
 def parentHash : Hash32 := Vector.replicate 32 1
@@ -130,7 +160,11 @@ def blockBody : BeaconBlockBody Preset.minimal .pq where
 def theBlock (parentRoot : Root) : BeaconBlock Preset.minimal .pq :=
   ⟨80, 1, parentRoot, Vector.replicate 32 0, blockBody⟩
 
-/-! ## 4. The state -/
+/-!
+## 4.
+
+The state
+-/
 
 /-- The latest block header: slot 70, of an epoch with no pending payment. -/
 def parentHeader : BeaconBlockHeader :=
@@ -147,8 +181,11 @@ def parentBid (requestsRoot : Root) : ExecutionPayloadBid Preset.minimal .pq :=
 /-- PQ data whose second half is the given VRF root. -/
 def pqData (vrf : Root) : Vector UInt8 64 := Vector.replicate 32 (0 : UInt8) ++ vrf
 
-/-- A closed PQ state at epoch 10: validator 0 is the registered target, validator 1 the
-registered signer, who proposes slot 80. Its parent bid commits to `requestsRoot`. -/
+/-- A closed PQ state at epoch 10.
+
+Validator 0 is the registered target, and validator 1 the registered signer of slot 80.
+
+Its parent bid commits to `requestsRoot`. -/
 def blockState (requestsRoot vrf : Root) : BeaconState Preset.minimal .pq where
   genesisTime := 0
   genesisValidatorsRoot := Vector.replicate 32 0
@@ -204,14 +241,19 @@ def blockState (requestsRoot vrf : Root) : BeaconState Preset.minimal .pq where
   validatorPreregistrations := fun _ => ⟨#[]⟩
   attesterRecords := fun _ => ⟨#[]⟩
 
-/-- The control state: its parent bid commits to the root of the parent requests, and the
-registration of validator 1 carries the VRF root that the reveal opens. -/
+/-- The control state: its parent bid commits to the root of the parent requests.
+
+The registration of validator 1 carries the VRF root that the reveal opens. -/
 def s0 : BeaconState Preset.minimal .pq := blockState (rootOf parentRequests) vrfRoot
 
 /-- The control block: its parent root is the root of the latest block header. -/
 def block0 : BeaconBlock Preset.minimal .pq := theBlock (rootOf parentHeader)
 
-/-! ## 5. The roots exist -/
+/-!
+## 5.
+
+The roots exist
+-/
 
 -- The lawful SSZ type of a block body needs these sizes nonzero.
 instance : NeZero Preset.minimal.BYTES_PER_LOGS_BLOOM.toNat := ⟨by decide⟩
@@ -338,8 +380,7 @@ theorem vrfRoot_of {st : BeaconState Preset.minimal .pq} {vr : Root}
   rw [Vector.getElem_append_right (by omega) (by omega)]
   simp
 
-/-- From PQ the RANDAO reveal of validator 1 is valid when the reveal opens the VRF root of its
-registration. -/
+/-- From PQ the RANDAO reveal of validator 1 is valid when it opens the VRF root registered. -/
 theorem randaoValid {checks : SignatureChecks} {st : BeaconState Preset.minimal .pq}
     {body : BeaconBlockBody Preset.minimal .pq} {proposer : Validator} {vr : Root}
     (regs : (st.validatorPqRegistrations hezePq).data = #[⟨1, pqData vr⟩, ⟨0, pqData vr⟩])
@@ -531,8 +572,9 @@ def s5 : BeaconState Preset.minimal .pq :=
   | .ok randaoMixes => { s4 with randaoMixes }
   | .error _ => s4
 
-/-- Under `acceptAll`, a PQ header signature passes on every state: the domain and the signing
-root exist, and the leanXMSS check accepts. -/
+/-- Under `acceptAll`, a PQ header signature passes on every state.
+
+The domain and the signing root exist, and the leanXMSS check accepts. -/
 theorem headerChecked (st : BeaconState Preset.minimal .pq) (pubkey : Cryptography.Bls.BLSPubkey)
     (signed : SignedBeaconBlockHeader .pq) :
     checkHeaderSignature blockConfig SignatureChecks.acceptAll st pubkey signed = .ok () := by
@@ -548,14 +590,16 @@ theorem headerChecked (st : BeaconState Preset.minimal .pq) (pubkey : Cryptograp
   simp only [liftAccessor, domainOk, Except.mapError, liftSsz, rooted, bind, Except.bind]
   rfl
 
-/-- What the control reads of the state after the slashing: validator 0 has a finite exit, and
-the registrations are those of `s0`. -/
+/-- What the control reads of the state after the slashing.
+
+Validator 0 has a finite exit, and the registrations are those of `s0`. -/
 def slashedAndKept (t : BeaconState Preset.minimal .pq) : Bool :=
   (t.validators.data[0]?.any (·.exitEpoch != FAR_FUTURE_EPOCH)) &&
     (t.validatorPqRegistrations hezePq).data == (s0.validatorPqRegistrations hezePq).data
 
-/-- Constructed-state: the slashing of validator 0 on `s5` succeeds, gives it a finite exit, and
-keeps the registrations. -/
+/-- Constructed-state: the slashing of validator 0 on `s5` succeeds.
+
+It gives the validator a finite exit and keeps the registrations. -/
 theorem slashed : ∃ t, slashValidator blockConfig s5 0 = .ok t ∧ slashedAndKept t = true := by
   have key : (match slashValidator blockConfig s5 0 with
       | .ok t => slashedAndKept t
@@ -586,7 +630,11 @@ theorem slashingStep {t : BeaconState Preset.minimal .pq}
   change liftAccessor (slashValidator blockConfig s5 0) = _
   simp [liftAccessor, ok, Except.mapError]
 
-/-! ## 7. The block runs -/
+/-!
+## 7.
+
+The block runs
+-/
 
 /-- Constructed-state: the block succeeds on the state, with the state that the slashing gives. -/
 theorem blockRun (engine : ExecutionEngine Preset.minimal .pq) {t : BeaconState Preset.minimal .pq}
@@ -646,11 +694,17 @@ theorem blockRun (engine : ExecutionEngine Preset.minimal .pq) {t : BeaconState 
     rfl
   rfl
 
-/-! ## 8. The control -/
+/-!
+## 8.
 
-/-- Constructed-state: the registrations of `s0` are eligible; the block succeeds; the
-registrations stay the same, validator 0 has a finite exit, and the registrations of the result
-are not eligible. -/
+The control
+-/
+
+/-- Constructed-state: the registrations of `s0` are eligible, and the block succeeds.
+
+The registrations stay the same, and validator 0 has a finite exit.
+
+So the registrations of the result are not eligible. -/
 theorem blockSlashing_not_registeredEligible (engine : ExecutionEngine Preset.minimal .pq) :
     RegisteredValidatorsEligible s0 hezePq ∧
       ∃ t, processBlock blockConfig SignatureChecks.acceptAll engine s0 block0 = .ok t ∧
