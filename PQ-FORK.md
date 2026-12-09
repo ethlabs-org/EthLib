@@ -2486,7 +2486,7 @@ A flag reward reads the participating balance `P` on the previous epoch's set an
   - the reads of both sets succeed;
   - the participants are distinct and drawn from the previous set;
   - the current set has no duplicates (lane E's M1/M2, and L8's M5, which is a premise until L8 proves it).
-  Then `P ≤ 5 · N + 4` in whole increments. With duplicates the link fails: one 32 ETH index listed twice satisfies the assumption with P = 128 ETH and N = 32 ETH.
+  Then `P ≤ 5 · N + 4` in whole increments. With duplicates the link fails. Suppose the current set lists one 32 ETH index twice, so its raw stake is 64 ETH. A participating balance of P = 192 ETH then satisfies the assumption, since 192 ≤ 5 × 64. But the actual total is N = 32 ETH, and 192 > 5 × 32 + 4.
 - Under it a flag reward is below `2^36` on mainnet (`reward_lt_mainnet`), within the `2^38` that `C < 2^26` leaves.
 - PQ's run-level rewards totality stays cut (r488), so no headline gains it.
 - Ruled at r574 (#13/7557136901) and r589 (#13/7557832608).
