@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.Transition.ForkBoundary
 public import EthLib.Consensus.Proofs.Transition.Totality.Upgrades
 public import EthLib.Consensus.Proofs.Transition.UpgradePqTotality
 public import EthLib.Consensus.Proofs.Transition.UpgradeMergeTotal
+public import EthLib.Consensus.Proofs.Transition.UpgradePqRestart
 import Std.Data.TreeSet.Lemmas
 
 /-!
@@ -148,9 +149,7 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (slotRoom : ((getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64)
-    (merged : ∀ m, mergeConsolidationRegistrations pre = .ok m →
-      (∀ r ∈ (m.validatorPqRegistrations (by decide)).data,
-        r.validatorIndex.toNat < m.validators.data.size) ∧
+    (drawable : ∀ m, mergeConsolidationRegistrations pre = .ok m →
       ∀ delay out, computeValidators delay m = .ok out →
         ∀ post : BeaconState preset .pq, post.validators.data = out →
           post.randaoMixes.elements = m.randaoMixes.elements →
@@ -164,14 +163,80 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
   obtain ⟨m, mergeOk⟩ := mergeConsolidationRegistrations_exists_ok slots increment stored matched
     room inRegistry supply
   have epoch := mergeConsolidationRegistrations_epoch mergeOk
-  obtain ⟨registered, drawable⟩ := merged m mergeOk
+  -- The merge keeps the registry's size and keeps a subset of the registrations.
+  obtain ⟨size, kept, -⟩ := mergeConsolidationRegistrations_keeps mergeOk
+  have registered : ∀ r ∈ (m.validatorPqRegistrations (by decide)).data,
+      r.validatorIndex.toNat < m.validators.data.size := by
+    intro r member
+    rw [kept] at member
+    rw [size]
+    exact inRegistry r (Array.mem_filter.mp member).1
   obtain ⟨mid, upgraded⟩ := upgradeToPqMerged_exists_ok (pre := m) (by rw [epoch]; exact delayRoom)
     registered ptc (by rw [epoch]; exact seedRoom) lookahead (by rw [epoch]; exact slotRoom)
-    (by rw [epoch]; exact drawable)
+    (by rw [epoch]; exact drawable m mergeOk)
   obtain ⟨post, restarted⟩ := restart m mid mergeOk upgraded
   refine ⟨post, ?_⟩
   unfold upgradeToPq
   simp only [mergeOk, liftAccessor, Except.mapError, bind, Except.bind, upgraded, restarted]
+
+/-- The upgrade to PQ succeeds without a premise on the restart, for capped effective balances.
+
+The restart needs room for the first exit epoch after the upgrade epoch, nonzero churn quotients
+and a total active balance (`restartDepartureQueues_exists_ok`). With every effective balance of
+`pre` at most `MAX_EFFECTIVE_BALANCE_PQ`, the merge keeps that bound
+(`mergeConsolidationRegistrations_keeps`) and the upgrade keeps each effective balance, so the total
+is at most `MAX_ACTIVE_VALIDATORS` records of that bound. On mainnet that product is `2^14`
+records of 8,192 ETH, or 8,192 · 10^9 Gwei each: 134,217,728,000,000,000 Gwei, below `2^57`. -/
+theorem upgradeToPq_exists_ok_of_capped {pre : BeaconState preset .hegota}
+    (slots : preset.SLOTS_PER_EPOCH ≠ 0)
+    (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
+    (stored : preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16)
+    (matched : BalancesMatch pre) (room : pre.validators.data.size ≤ 2 ^ 64)
+    (inRegistry : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
+      r.validatorIndex.toNat < pre.validators.data.size)
+    (supply : 2 * balanceSum pre < 2 ^ 64)
+    (delayRoom : (getCurrentEpoch pre).toNat +
+      config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64)
+    (ptc : preset.PTC_SIZE_PQ.toNat ≤ preset.PTC_SIZE.toNat)
+    (seedRoom : (getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat +
+      preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (slotRoom : ((getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) *
+      preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64)
+    (drawable : ∀ m, mergeConsolidationRegistrations pre = .ok m →
+      ∀ delay out, computeValidators delay m = .ok out →
+        ∀ post : BeaconState preset .pq, post.validators.data = out →
+          post.randaoMixes.elements = m.randaoMixes.elements →
+          (post.validatorPqRegistrations (by decide)).data =
+            (m.validatorPqRegistrations (by decide)).data →
+          ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
+            ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64))
+    (capped : ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
+    (totalRoom : config.MAX_ACTIVE_VALIDATORS.toNat * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat <
+      2 ^ 64)
+    (exitRoom : (getCurrentEpoch pre).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat < 2 ^ 64)
+    (exitQuotient : config.CHURN_LIMIT_QUOTIENT_GLOAS ≠ 0)
+    (consolidationQuotient : config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT ≠ 0) :
+    ∃ post, upgradeToPq config pre = .ok post := by
+  refine upgradeToPq_exists_ok slots increment stored matched room inRegistry supply delayRoom ptc
+    seedRoom lookahead slotRoom drawable fun m mid mergeOk upgraded => ?_
+  obtain ⟨-, -, keepsCap⟩ := mergeConsolidationRegistrations_keeps mergeOk
+  have epoch : getCurrentEpoch mid = getCurrentEpoch pre := by
+    simp only [getCurrentEpoch, (upgradeToPqMerged_builderFields upgraded).1,
+      (mergeConsolidationRegistrations_frame mergeOk).1]
+  obtain ⟨midSize, each⟩ := computeValidators_spec (upgradeToPqMerged_validators upgraded)
+  apply restartDepartureQueues_exists_ok (by rw [epoch]; exact exitRoom) exitQuotient
+    consolidationQuotient
+  apply getTotalActiveBalance_exists_of_records (cap := preset.MAX_EFFECTIVE_BALANCE_PQ.toNat)
+  -- Each validator after the upgrade keeps the effective balance of the merged one.
+  · intro w member
+    obtain ⟨i, inside, rfl⟩ := Array.getElem_of_mem member
+    have before : i < m.validators.data.size := midSize ▸ inside
+    rw [(upgradePqValidator_bounds (each i before inside)).2.1]
+    exact UInt64.le_iff_toNat_le.mp (keepsCap capped _ (Array.getElem_mem before))
+  -- There are at most `MAX_ACTIVE_VALIDATORS` records.
+  · exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _
+      (computeAttesterRecords_spec (upgradeToPqMerged_attesterRecords upgraded)).1) totalRoom
 
 /-- A registered index of a Heze state is the index of one of its registrations. -/
 theorem mem_pqRegisteredIndices {pre : BeaconState preset .hegota} {index : Nat}
