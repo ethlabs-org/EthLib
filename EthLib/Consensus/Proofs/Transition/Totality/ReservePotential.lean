@@ -36,6 +36,55 @@ open Base
 
 variable {preset : Preset} {fork : Base.Fork} {state : BeaconState preset fork}
 
+/-! ## The room of the consolidation queue -/
+
+/-- A bound on the consolidation churn of an epoch whose active stake is at most the budget.
+
+Before Gloas the churn is at most the balance churn.
+
+From Gloas it is the share of the stake under `CONSOLIDATION_CHURN_LIMIT_QUOTIENT`. -/
+def consolidationChurnEnvelope (config : Config) (budget : Nat) : Nat :=
+  max
+    (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
+      (budget / config.CHURN_LIMIT_QUOTIENT.toNat))
+    (budget / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat)
+
+/-- The stake a queue can still land in the window from `low` to `high`, at a churn per epoch.
+
+A queue whose earliest open epoch is before the window opens a fresh churn at each of its epochs.
+
+One churn more covers a queue past the window. -/
+def queueRoom (earliest left churn low high : Nat) : Nat :=
+  if earliest < low then (high + 1 - low) * churn + churn
+  else if earliest ≤ high then left + (high - earliest) * churn + churn
+  else churn
+
+/-- The room of a queue is at most one churn for each epoch of the window, plus one and its rest.
+-/
+theorem queueRoom_le (earliest left churn low high : Nat) :
+    queueRoom earliest left churn low high ≤ (high + 1 - low) * churn + churn + left := by
+  unfold queueRoom
+  split
+  · omega
+  · split
+    · have : (high - earliest) * churn ≤ (high + 1 - low) * churn :=
+        Nat.mul_le_mul_right _ (by omega)
+      omega
+    · omega
+
+/-- From Electra, the room of the consolidation queue in the window through `high`.
+
+A booking spends it by the effective balance of its source, if that source exits in the window.
+
+Before Electra there is no queue. -/
+def consolidationRoom (config : Config) (budget high : Nat)
+    (state : BeaconState preset fork) : Nat :=
+  if electra : .pectra ≤ fork then
+    queueRoom (state.earliestConsolidationEpoch electra).toNat
+      (state.consolidationBalanceToConsume electra).toNat
+      (consolidationChurnEnvelope config budget) ((getCurrentEpoch state).toNat + 1) high
+  else 0
+
 /-! ## The charge -/
 
 /-- The larger of the balance and the effective balance of the validator at a position.
@@ -60,23 +109,50 @@ The pass moves the smaller of the balance and the effective balance of the sourc
 That effective balance is at most its cap.
 
 It is also at most the larger of the two at any earlier state, as hysteresis follows the balance.
--/
-def pendingLiftAt (state : BeaconState preset fork) (position : Nat) : Nat :=
+
+A source that exits after `high` lifts its target only after the window, and counts nothing. -/
+def pendingLiftAt (high : Nat) (state : BeaconState preset fork) (position : Nat) : Nat :=
   match state.validators.data[position]?, state.balances.data[position]? with
   | some v, some b =>
-    min (max v.effectiveBalance.toNat b.toNat) (getMaxEffectiveBalance preset v).toNat
+    if v.exitEpoch.toNat ≤ high then
+      min (max v.effectiveBalance.toNat b.toNat) (getMaxEffectiveBalance preset v).toNat
+    else 0
   | _, _ => 0
 
 /-- From Electra, the lifts of the pending consolidations, by their sources. -/
-def pendingLifts (state : BeaconState preset fork) : Nat :=
+def pendingLifts (high : Nat) (state : BeaconState preset fork) : Nat :=
   if electra : .pectra ≤ fork then
     ((state.pendingConsolidations electra).data.toList.map fun pending =>
-      pendingLiftAt state pending.sourceIndex.toNat).sum
+      pendingLiftAt high state pending.sourceIndex.toNat).sum
   else 0
 
-/-- The charge of a state: the stake that can still leave the curve. -/
-def reserveCharge (state : BeaconState preset fork) : Nat :=
-  liveStake state + pendingDepositSum state + pendingLifts state
+/-- The share of a whistleblower and a proposer in the slashing of the validator at a position.
+
+It is the larger of its balance and its effective balance over `WHISTLEBLOWER_REWARD_QUOTIENT`.
+
+It is zero for a validator slashed or exited.
+
+A slashing pays at most it, and an update of the effective balance does not change it. -/
+def slashShareAt (state : BeaconState preset fork) (position : Nat) : Nat :=
+  match state.validators.data[position]?, state.balances.data[position]? with
+  | some v, some b =>
+    if !v.slashed && (getCurrentEpoch state).toNat ≤ v.exitEpoch.toNat then
+      max v.effectiveBalance.toNat b.toNat / preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat
+    else 0
+  | _, _ => 0
+
+/-- The shares of the slashings that can still happen. -/
+def slashShares (state : BeaconState preset fork) : Nat :=
+  ((List.range state.validators.data.size).map (slashShareAt state)).sum
+
+/-- The charge of a state for the window through `high`.
+
+It is the stake that can still leave the curve and the shares of the slashings to come.
+
+It adds the room of the consolidation queue. -/
+def reserveCharge (config : Config) (budget high : Nat) (state : BeaconState preset fork) : Nat :=
+  liveStake state + pendingDepositSum state + pendingLifts high state + slashShares state +
+    consolidationRoom config budget high state
 
 /-! ## The potential -/
 
@@ -100,17 +176,26 @@ def Preset.blockIssuance (preset : Preset) (budget : Nat) : Nat :=
   preset.BASE_REWARD_FACTOR.toNat * (Nat.sqrt budget + 2) * 2 * (8 + 2) /
     (64 * preset.SLOTS_PER_EPOCH.toNat) + 1
 
+/-- A credit, with the share of a slashing that it adds to the charge. -/
+def Preset.withSlashShare (preset : Preset) (credit : Nat) : Nat :=
+  credit + credit / preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat + 1
+
 /-- The allowance of a run with a budget, from preset limits.
 
 The flag rewards of an epoch are at most the issuance bound of the curve.
 
 A pending source counts its rewards in its own stake and in its lift, so each counts twice.
 
-A consolidation booking adds at most the upward band of hysteresis to the lift of its source. -/
+Each credit also adds its share of a slashing.
+
+A consolidation booking adds at most the upward band of hysteresis to the lift of its source.
+
+It also adds the rewards its source gained in the epoch, at most one block's rewards a slot. -/
 def Preset.reserveAllowance (preset : Preset) (budget : Nat) : ReserveAllowance where
-  block := 2 * preset.blockIssuance budget +
-    preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat * preset.upwardBand
-  epoch := 2 * preset.epochIssuance budget
+  block := preset.withSlashShare (2 * preset.blockIssuance budget) +
+    preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat *
+      (preset.upwardBand + preset.SLOTS_PER_EPOCH.toNat * preset.blockIssuance budget)
+  epoch := preset.withSlashShare (2 * preset.epochIssuance budget)
   steady := preset.epochIssuance budget + preset.rateCeiling + 2
 
 /-- The numerator of the scale of the potential: the largest rate times the flag weights. -/
@@ -145,12 +230,13 @@ def blocksLeft (high : Nat) (state : BeaconState preset fork) : Nat :=
 It is the steady allowance of each epoch left, and the scaled charge with the credits left.
 
 Before PQ there is no reserve, and it is zero. -/
-def Preset.reservePotential (preset : Preset) (budget high : Nat)
+def Preset.reservePotential (preset : Preset) (config : Config) (budget high : Nat)
     (state : BeaconState preset fork) : Nat :=
   if .pq ≤ fork then
     (high + 1 - (getCurrentEpoch state).toNat) *
         preset.reserveSteady (preset.reserveAllowance budget) +
-      (reserveCharge state + blocksLeft high state * (preset.reserveAllowance budget).block +
+      (reserveCharge config budget high state +
+        blocksLeft high state * (preset.reserveAllowance budget).block +
         (high + 1 - (getCurrentEpoch state).toNat) * (preset.reserveAllowance budget).epoch) *
         preset.reserveScaleNum / preset.reserveScaleDen
   else 0
@@ -214,17 +300,17 @@ private theorem sum_nodup_le_range (f : Nat → Nat) (n : Nat) (past : ∀ i, n 
         simpa using member.2
 
 /-- With distinct sources, the pending lifts are at most the stake of all the validators. -/
-theorem pendingLifts_le_stakeSum
+theorem pendingLifts_le_stakeSum {high : Nat}
     (distinct : ∀ electra : .pectra ≤ fork,
       ((state.pendingConsolidations electra).data.toList.map (·.sourceIndex.toNat)).Nodup) :
-    pendingLifts state ≤ stakeSum state := by
+    pendingLifts high state ≤ stakeSum state := by
   unfold pendingLifts
   split
   · rename_i electra
     have mapped : ((state.pendingConsolidations electra).data.toList.map fun pending =>
-        pendingLiftAt state pending.sourceIndex.toNat) =
+        pendingLiftAt high state pending.sourceIndex.toNat) =
         (((state.pendingConsolidations electra).data.toList.map
-          (·.sourceIndex.toNat)).map (pendingLiftAt state)) := by
+          (·.sourceIndex.toNat)).map (pendingLiftAt high state)) := by
       rw [List.map_map]
       rfl
     rw [mapped]
@@ -241,32 +327,97 @@ theorem pendingLifts_le_stakeSum
       split
       · rename_i v b hv hb
         rw [hv, hb]
-        exact Nat.min_le_left _ _
+        dsimp only
+        split
+        · exact Nat.min_le_left _ _
+        · exact Nat.zero_le _
       · exact Nat.zero_le _
   · exact Nat.zero_le _
 
+/-- A sum of quotients is at most the quotient of the sum. -/
+private theorem sum_div_le (q : Nat) :
+    ∀ l : List Nat, (l.map (· / q)).sum ≤ l.sum / q
+  | [] => by simp
+  | x :: rest => by
+    have ih := sum_div_le q rest
+    simp only [List.map_cons, List.sum_cons]
+    exact (Nat.add_le_add_left ih _).trans (Nat.div_add_div_le_add_div (x := x) (y := rest.sum)
+      (z := q))
+
+/-- The shares of the slashings to come are at most the stake of all validators over the quotient.
+-/
+theorem slashShares_le_stakeSum :
+    slashShares state ≤ stakeSum state / preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat := by
+  unfold slashShares stakeSum
+  rw [sum_zipWith_eq_range, Array.length_toList]
+  refine Nat.le_trans ?_ (sum_div_le _ _)
+  rw [List.map_map]
+  apply List.sum_le_sum
+  intro i _
+  unfold slashShareAt
+  simp only [Array.getElem?_toList, Function.comp]
+  split
+  · rename_i v b hv hb
+    rw [hv, hb]
+    dsimp only
+    split
+    · exact Nat.le_refl _
+    · exact Nat.zero_le _
+  · exact Nat.zero_le _
+
 /-- The bound on the reserve potential of a state at epoch `cur` for a run through `high`. -/
-def Preset.reserveStart (preset : Preset) (budget high cur : Nat) : Nat :=
+def Preset.reserveStart (preset : Preset) (config : Config) (budget high cur : Nat) : Nat :=
   (high + 1 - cur) * preset.reserveSteady (preset.reserveAllowance budget) +
-    (2 * budget + ((high + 1) * preset.SLOTS_PER_EPOCH.toNat -
-        cur * preset.SLOTS_PER_EPOCH.toNat + 1) * (preset.reserveAllowance budget).block +
-      (high + 1 - cur) * (preset.reserveAllowance budget).epoch) *
+    (3 * budget + budget / preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat +
+        (high - cur + 1) * consolidationChurnEnvelope config budget +
+        ((high + 1) * preset.SLOTS_PER_EPOCH.toNat - cur * preset.SLOTS_PER_EPOCH.toNat + 1) *
+          (preset.reserveAllowance budget).block +
+        (high + 1 - cur) * (preset.reserveAllowance budget).epoch) *
       preset.reserveScaleNum / preset.reserveScaleDen
 
 /-- The reserve potential of a state funded by a budget is at most the start bound at its epoch.
 
-The pending consolidations must have distinct sources. -/
-theorem reservePotential_le_start {budget high : Nat}
+The pending consolidations must have distinct sources.
+
+The churn left in the consolidation queue must fit in the budget. -/
+theorem reservePotential_le_start {config : Config} {budget high : Nat}
     (funded : stakeSum state + pendingDepositSum state ≤ budget)
     (distinct : ∀ electra : .pectra ≤ fork,
-      ((state.pendingConsolidations electra).data.toList.map (·.sourceIndex.toNat)).Nodup) :
-    preset.reservePotential budget high state ≤
-      preset.reserveStart budget high (getCurrentEpoch state).toNat := by
+      ((state.pendingConsolidations electra).data.toList.map (·.sourceIndex.toNat)).Nodup)
+    (carried : ∀ electra : .pectra ≤ fork,
+      (state.consolidationBalanceToConsume electra).toNat ≤ budget) :
+    preset.reservePotential config budget high state ≤
+      preset.reserveStart config budget high (getCurrentEpoch state).toNat := by
   unfold Preset.reservePotential Preset.reserveStart
   split
   · have live := liveStake_le_stakeSum (state := state)
-    have lifts := pendingLifts_le_stakeSum distinct
-    have charge : reserveCharge state ≤ 2 * budget := by
+    have lifts := pendingLifts_le_stakeSum (high := high) distinct
+    have shares := slashShares_le_stakeSum (state := state)
+    have divided := Nat.div_le_div_right
+      (c := preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat)
+      (show stakeSum state ≤ budget by omega)
+    have room : consolidationRoom config budget high state ≤
+        (high - (getCurrentEpoch state).toNat + 1) * consolidationChurnEnvelope config budget +
+          budget := by
+      unfold consolidationRoom
+      split
+      · rename_i electra
+        have := queueRoom_le (state.earliestConsolidationEpoch electra).toNat
+          (state.consolidationBalanceToConsume electra).toNat
+          (consolidationChurnEnvelope config budget) ((getCurrentEpoch state).toNat + 1) high
+        have := carried electra
+        have width : (high + 1 - ((getCurrentEpoch state).toNat + 1)) *
+              consolidationChurnEnvelope config budget +
+            consolidationChurnEnvelope config budget ≤
+            (high - (getCurrentEpoch state).toNat + 1) *
+              consolidationChurnEnvelope config budget := by
+          rw [Nat.add_mul, Nat.one_mul]
+          exact Nat.add_le_add_right (Nat.mul_le_mul_right _ (by omega)) _
+        omega
+      · exact Nat.zero_le _
+    have charge : reserveCharge config budget high state ≤ 3 * budget +
+        budget / preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat +
+        (high - (getCurrentEpoch state).toNat + 1) * consolidationChurnEnvelope config budget := by
       unfold reserveCharge
       omega
     -- The slot is at least the first slot of its epoch.
