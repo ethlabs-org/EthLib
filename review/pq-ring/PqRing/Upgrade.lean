@@ -29,10 +29,13 @@ The statements, on `upgradeToPqRing config rc pre = .ok r`:
   the upgrade holds a key, and the keys and the owners are distinct (PQ-FORK.md:1664).
 - The base of K0: `upgradeToPqRing_exited`, `Exited F r.beacon` at the upgrade epoch `F`.
 - The base of K2: `upgradeToPqRing_inRange_of_ok`, `InRange r.beacon` from the upgrade's success,
-  since `compute_attester_records` reads the validator of every registration
-  (`upgradeToPqMerged_inRange`), as the spec does (ff6b25d3e beacon-chain.md:1041ff, 1205ff). The
-  portable form `upgradeToPqRing_inRange` takes `HezeInRange pre` instead, which the Heze writers
-  keep (`HezeInRange.processValidatorPqRegistrationRequest`, `.removeValidatorPqRegistration`).
+  since EthLib's `compute_attester_records` reads the validator of every registration
+  (`upgradeToPqMerged_inRange`). That range guard is an EthLib success condition. At ff6b25d3e the
+  spec also read the validator of every surviving registration (beacon-chain.md:1041ff, 1205ff);
+  at 1dd41bfa6 the candidate routine enumerates validators instead (:1192–1200), so the spec no
+  longer checks every surviving registration. For spec reasoning, use the portable form
+  `upgradeToPqRing_inRange`, which takes `HezeInRange pre` and which the Heze writers keep
+  (`HezeInRange.processValidatorPqRegistrationRequest`, `.removeValidatorPqRegistration`).
 - K1 `cohortKey_kept`: on a PQ segment from `r`, a validator registered at the upgrade keeps its
   Heze key.
 - The K0 and K2 headlines from the upgrade: `upgrade_registered_of_active` and
@@ -425,8 +428,10 @@ theorem mem_foldl_insert {α : Type} (key : α → Nat) :
     · exact mem_foldl_insert key items _ x rest
 
 /-- **A successful merged upgrade names only existing validators.** `compute_attester_records`
-reads the validator of every registration and fails past the registry
-(`UpgradePq.lean:83–91`), as the spec does at ff6b25d3e (beacon-chain.md:1041ff, 1205ff). -/
+reads the validator of every registration and fails past the registry (`UpgradePq.lean:83–91`).
+This is an EthLib success condition. The spec at ff6b25d3e also read those validators
+(beacon-chain.md:1041ff, 1205ff); at 1dd41bfa6 it enumerates validators (:1192–1200) and makes
+no such check on every surviving registration. -/
 theorem upgradeToPqMerged_inRange {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
     HezeInRange pre := by

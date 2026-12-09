@@ -27,6 +27,11 @@ The statements, over `KChain r s`, a PQ segment of stamped steps from the upgrad
   not claimed: a `KStep` may append the same bytes for a fresh index. It needs `InRange`, that registrations name only existing validators,
   which every step keeps (`KStep.inRange`); without it a deposit's new index can already be named
   by an older registration, whose key it then takes (r667).
+- **Proposers are covered by composition, not by a ring corollary proved here.** A drawn proposer
+  is in the draw's candidate list (EthLib `mem_of_computeProposerIndices`, Proofs/Proposers.lean:
+  36–48). The ring's `getBeaconProposerIndices` lists only validators active at the epoch and not
+  slashed (Model.lean:692–698). K0 on the stamped segment then makes a proposer drawn for an epoch
+  from `F` on registered. This gives neither a full-run nor a cross-branch result.
 - **K1** for the upgrade cohort is in `PqRing.Upgrade`, with the base of `Exited` and `InRange`
   and the headlines from the upgrade (`upgrade_registered_of_active`, `upgrade_depositKey`).
 
