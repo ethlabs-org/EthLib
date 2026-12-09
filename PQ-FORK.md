@@ -37,11 +37,11 @@ This summary repeats, in short, what the entries below record; each item links t
 
 ### Properties that break at PQ
 
-The [forced rows](#forced-rows-the-evidence-for-each-r394-audit) list 77 public theorems that take `fork < .pq`, each with its evidence and verdict.
+The [forced rows](#forced-rows-the-evidence-for-each-r394-audit) list 78 public theorems that take `fork < .pq`, each with its evidence and verdict.
 - Removed by the spec, BLS signatures and aggregates: 16 rows.
 - Removed by the spec, other objects (sync committee, light client, payload attestations in blocks, the BLS RANDAO reveal): 13 rows.
 - Broken, with a control or a checked witness: 15 rows.
-- Broken, with a cited reason and no kernel control yet: 16 rows, `isValidIndexedAttestation_lt_size` included.
+- Broken, with a cited reason and no kernel control yet: 17 rows, `isValidIndexedAttestation_lt_size` and `topicBound_eq_pectra` included.
 - Pre-PQ facts by design: 15 rows.
 - Not forced: `reservedReplay_upgrades`, being widened (r410), and `getSignedProposerPreferences_ok`, not translated at PQ.
 - `exists_honestBlock_gathersVotes` keeps `beforePq`: a PQ block cannot gather every vote of a long gap ([entry](#an-honest-pq-block-cannot-gather-every-vote-of-a-long-gap)); the BLS signer cut is [here](#the-signed-honest-block-holds-before-pq-a-temporary-cut).
@@ -1248,6 +1248,9 @@ The replacement for the FAR-activation suffix is recorded under "Fast confirmati
   `processPendingDepositsAtFork` is the pass over the queue at every fork, and `processPendingDepositsAtFork_of_before` holds by `rfl`.
 - **Changed exit helper:** `exitUnseatedEntrants` takes `pq`. It skips a validator already exiting first, then exits an entrant that never activated and holds no registration, or one eligible for activation; it reads the index through `ofNatChecked` only for the never-activated case.
 - **Order of the epoch:** from PQ `processRegistryUpdates` sets eligibility and ejects only. The seat pass (`pruneAttesterRecords`, `processSeatUpdates`, `exitUnseatedEntrants`) runs after the pending consolidations and before the builder payments and the effective-balance updates.
+- **Proof forms (r439, r500, r502):** `applyPendingDeposit_cases` and `applyPendingDeposit_new_cases` widen their third case to an XMSS deposit from PQ and to the registration that may follow; `_of_lt_pq` corollaries keep the old forms. `DepositDroppable` asks from PQ that the deposit is no XMSS deposit.
+  `applyPendingDepositPq_prefix_fields`, `_effectiveBalance_lt` and `_effectiveBalance_at` become `applyPendingDeposit_prefix_fields` (from Altair), `applyPendingDeposit_effectiveBalance_lt` and `applyPendingDeposit_effectiveBalance_at`; `applyPendingDepositPq_history` goes for `applyPendingDeposit_history`.
+  `processPendingDepositsPq_total` drops `consolidation`, `delay`, `start`, `order`, `reserve` and `rates` (r433): a deposit books no consolidation churn, so the pass is the Electra pass. Removed with the refill: `replaceSmallestAttestingValidator_total`, `applyTopUp_total_of_active`, `applyPendingDepositPq_total_of_bids`, `passPendingDepositsPq_total_of_bids` and their `_of_two` forms.
 - **Older entries:** where this file names the losing admission or a top-up booking, it describes the code before b002504af. The statements those entries cut keep their binders until their owners revisit them.
 
 ### Reserve and upgrade exits outside the queue
@@ -1584,10 +1587,21 @@ Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/wo
 
 ## Honest aggregates fit the attestation bits at every fork
 
-- `exists_constructAggregateOfSingleAttestations_eq_error_iff` and `aggregateAttestation_internal_iff_faults_of_electra` name the fault `maxAttesters preset fork < committee.size` at every fork; before, only `fork < .glamsterdam`.
-- `honestAttestation_exists_ok` and `honestSlotAggregate_exists_ok` take `fits` at every fork, without the `fork < .glamsterdam →` guard.
-- Reason: [43baf66f3](https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/beacon-chain.md#attestation) (upstream #5642) gives `aggregation_bits` its limit at every fork, so the constructors check the fit from Gloas too; form [#13/7549768393](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7549768393), accepted at r442.
-- Readers: `LivenessBlock` passes the fit it already proves without the guard.
+- **Type limit, every fork:** [43baf66f3](https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/beacon-chain.md#attestation) (upstream #5642) gives `aggregation_bits` the limit `MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT` at every fork, so the constructors check the fit from Gloas too.
+- **Helper scope, before PQ:** the honest aggregation helpers build BLS aggregates, so they apply from Electra (or Phase 0) to Heze only; from PQ they take `beforePq`.
+- `exists_constructAggregateOfSingleAttestations_eq_error_iff` and `aggregateAttestation_internal_iff_faults_of_electra` name the fault `maxAttesters preset fork < committee.size` without the old `fork < .glamsterdam` guard.
+- `honestAttestation_exists_ok` takes `fits` without that guard.
+- `honestSlotAggregate_exists_ok` takes `fits` over the committees with an honest member only, since only they contribute bits ([gloas/beacon-chain.md:193–199](https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/beacon-chain.md#L193-L199)).
+  `honestSlotAggregate_exists_ok_of_slot_fits` keeps the all-slot sum as a sufficient premise.
+- Forms: [#13/7549768393](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7549768393) (r442); `honestSlotAggregate_exists_ok` reworked per 8a4e at r453.
+- Readers: `LivenessBlock` uses the all-slot corollary, which it already proves.
+
+## The column builder bounds its rows from Gloas
+
+- `getDataColumnSidecars_exists_ok` and `getDataColumnSidecars_exists_ok_of_computed` take `within`: from Gloas, at most `MAX_BLOB_COMMITMENTS_PER_BLOCK` rows (or blobs).
+- Reason: [43baf66f3](https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/beacon-chain.md) (upstream #5642) gives the cells and proofs of a column that limit at every fork, so `getDataColumnSidecars` throws past it from Gloas (`DataAvailability/Column.lean:361`); before Gloas the bound follows from the commitment count.
+- Control: `review/pq-unit3-column-limit/ColumnLimitControl.lean`, kernel-checked: at Gloas with a limit of one, two full rows fail and one row builds.
+- Form accepted by the integrator; no outside readers.
 
 ## The base reward of a block reads the curve
 
@@ -2017,6 +2031,40 @@ Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/wo
   Deposits made during a run add 1,713 ETH per 1M ETH, with the shares they bring when they land.
 - **Callers:** none yet; the run wiring of group 1 replaces `reserveFree` with the potential.
 
+## Gossip count checks and size caps removed (#5642)
+
+Spec [43baf66f3](https://github.com/ethlabs-org/consensus-specs/tree/43baf66f35721c603706efe226dca56092f65ce4) carries upstream #5642 (2465d6cdb).
+Each progressive list has a LIMIT, enforced when SSZ decodes it, and the model holds that limit in the type of the list (715f4e75d).
+So gossip drops `verify_block_body_operation_limits`, `verify_execution_requests_limits` and the type-specific size presets (990f1a0be); the rows below follow.
+
+What the validators accept now:
+- **Block gossip rejects a PQ block with more than `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` attestation signatures.**
+  This check is restored: the old PQ spec made it inside `verify_block_body_operation_limits`, which the model did not check at gossip.
+- **The attester slashing and bid topics decode up to their type bounds, within `MAX_PAYLOAD_SIZE`** (10 MiB on mainnet).
+  Before PQ their types have the sizes of the removed caps, so nothing changes: 2097616 and 196932 bytes on mainnet, and 16829 for the aggregate topic.
+  From PQ an attester slashing carries one XMSS signature for each index, so its type allows 632291608 bytes on mainnet, and the decoder accepts up to `MAX_PAYLOAD_SIZE`.
+  The attester slashing topic still rejects a slashing whose two index lists hold more than `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` in total (`Gossip/Operations.lean:100`).
+  A PQ bid decodes up to its type size, 199240 bytes, where the model kept the Gloas cap of 196932.
+- **The aggregate topic has no PQ form in the spec.** pq/p2p-interface.md removes `beacon_aggregate_and_proof` at PQ, but the model still lists it at every fork (`Config.gossipTopics`).
+  So its PQ bound, 315113825 bytes for the type on mainnet, is model-only and states nothing about the spec.
+- **From PQ an attestation subnet carries the XMSS `SingleAttestation`** (pq/beacon-chain.md, `SingleAttestation`): `GossipTopic.messageDesc` now reads `SingleAttestationPq` from PQ, where it read the BLS `SingleAttestation` of Electra.
+- **The removed count checks accepted every decoded message**, since no list of a decoded message exceeds its limit.
+  An over-limit list now fails at decoding instead of at a REJECT, so the envelope and block topics accept no message that they rejected before.
+
+| Theorem | Change | Reason |
+|---|---|---|
+| `checkExecutionRequestsLimits_eq_accept` | removed | the spec removes `verify_execution_requests_limits`; the type bounds each list of requests |
+| `checkExecutionRequestsLimits_ne_ignore` | removed | as the row above |
+| `checkExecutionRequestsLimits_of_onBlock` | removed | as the row above |
+| `checkBlockBodyLimits_of_onBlock` | removed; `attestationSignatureCount_le_of_onBlock` states the one count check that remains | the spec removes `verify_block_body_operation_limits` |
+| `validateExecutionPayloadEnvelope_eq`, `validateExecutionPayloadEnvelope_eq_accept` | the request-count and withdrawal-count links leave the chain and the conjunction | the envelope topic checks neither count |
+| `validateGloasBeaconBlock_eq`, `validateGloasBeaconBlock_eq_accept` | the two count links become one: from PQ, at most `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` attestation signatures | pq/p2p-interface.md, `validate_beacon_block_gossip` |
+| `sizeLimit_ne_none_iff` | only the data column sidecar topics have a size limit | the four size presets are removed |
+| `topicBound_eq_pectra` | takes `before : fork < .pq` | from PQ the attester slashing type is larger than at Electra, and an attestation subnet carries the XMSS single attestation (above) |
+
+`validateExecutionPayloadEnvelope_ignored`, `isPayloadVerified_of_validateGloasBeaconBlock` and `validateGloasBeaconBlock_reject_of_onBlock` keep their statements.
+The type sizes come from `Desc.maxSize` evaluated with `lake env lean` at b40235f83, for the mainnet and minimal presets ([#13/7549218708](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7549218708)).
+
 ## Pre-PQ statements with no other entry, by file
 
 Each public theorem below takes `early`, `beforePq` or `before` of a `… < .pq` type and had no entry.
@@ -2289,4 +2337,5 @@ The review column links the verdict for each row.
 | `processEffectiveBalanceUpdates_effectiveBalance_eq` | broken: owner kernel check, 35 versus 32 ETH | `db6010b0e` | OpenAI ACCEPT |
 | `processEffectiveBalanceUpdates_effectiveBalance` | broken: the same kernel check | `db6010b0e` | OpenAI ACCEPT |
 | `processEpoch_earliestConsolidationEpoch` | broken: a newcomer taking a free seat books consolidation churn (`Transition/EpochUpdates.lean:144–169`, `Transition/PqDeposits.lean:40–51`), and the rest of the epoch cannot undo it; no kernel control yet | `9084ac0a5` | a5f9 ACCEPT-WITH-CHANGE, #13/7545641340 |
+| `topicBound_eq_pectra` | broken: without the removed size cap, a PQ attester slashing has a larger type, 632291608 bytes on mainnet against 2097616 at Electra, and a PQ subnet attestation is the XMSS `SingleAttestationPq` ([entry](#gossip-count-checks-and-size-caps-removed-5642)); evaluated, no kernel control yet | `work/caspar/pq-pin-gossip` | GPT pending |
 | `FlagsAttesting.of_lt_pq` | by design: vacuous before PQ | `2be4c338c` | aea8 ACCEPT (F), #13/7543806582 |
