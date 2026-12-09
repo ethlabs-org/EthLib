@@ -212,7 +212,9 @@ theorem writesRegistry_switchToCompoundingValidator {electra : .pectra ≤ fork}
     {index : ValidatorIndex}
     (computed : switchToCompoundingValidator state electra index = .ok after) :
     WritesRegistry state after := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps computed
+  rcases switchToCompoundingValidator_run_or_credentials computed with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr => exact writesRegistry_setValidator rWrite
   exact (writesRegistry_setValidator run.switchedOk).trans
     (writesRegistry_queueExcessActiveBalance run.queuedOk)
 
