@@ -305,11 +305,15 @@ theorem mergeConsolidationRegistrations_shape {pre merged : BeaconState preset .
 
 It writes the validators and the balances only, and keeps the size of the registry.
 
-It pairs each source with a target inside the registry. -/
+It pairs each source with a target inside the registry.
+
+Each target holds a registration. -/
 private def TargetsInside (start : BeaconState preset .hegota) (bt : BeaconState preset .hegota ×
     List (ValidatorIndex × ValidatorIndex)) : Prop :=
   MergeShape start bt.1 ∧ bt.1.validators.data.size = start.validators.data.size ∧
-    ∀ p ∈ bt.2, p.2.toNat < start.validators.data.size
+    (∀ p ∈ bt.2, p.2.toNat < start.validators.data.size) ∧
+    ∀ p ∈ bt.2, ∃ r ∈ (start.validatorPqRegistrations (by decide)).data.toList,
+      r.validatorIndex = p.2
 
 /-- The merge keeps each pending partial withdrawal and pending consolidation, or moves it.
 
@@ -331,7 +335,7 @@ theorem mergeConsolidationRegistrations_queues {pre merged : BeaconState preset 
   subst ok
   have one : TargetsInside pre (first, targetOf) := by
     refine foldlM_ok_invariant (TargetsInside pre) ?_ (b := (pre, []))
-      ⟨.refl pre, rfl, by simp⟩ firstFold
+      ⟨.refl pre, rfl, by simp, by simp⟩ firstFold
     intro ⟨b, t⟩ registration ⟨b', t'⟩ held step
     unfold mergeConsolidationEntry at step
     dsimp only [TargetsInside] at held step ⊢
@@ -347,16 +351,24 @@ theorem mergeConsolidationRegistrations_queues {pre merged : BeaconState preset 
       | (simp [throw, throwThe, MonadExceptOf.throw] at step; done)
       | skip
     all_goals
-      rename_i _ _ position _ target targetOk _ _ _ _ sv sourceOk _ _ _ _ inc _ zero set
+      rename_i _ _ position _ target targetOk key _ _ _ sv sourceOk _ _ _ _ inc _ zero set
       have size := (MergePositions.source_step (e := epoch) sourceOk inc zero set).1
       have value := (Uint64.ofNatChecked_ok_iff.mp (mapError_ok_iff.mp targetOk)).2
-      refine ⟨held.1.trans (.source_step inc zero set), size.trans held.2.1, fun p member => ?_⟩
-      rcases List.mem_append.mp member with kept | added
-      · exact held.2.2 p (List.mem_filter.mp kept).1
-      · obtain rfl := List.mem_singleton.mp added
-        dsimp only
-        rw [value, ← held.2.1]
-        exact position.isLt
+      refine ⟨held.1.trans (.source_step inc zero set), size.trans held.2.1, fun p member => ?_,
+        fun p member => ?_⟩
+      · rcases List.mem_append.mp member with kept | added
+        · exact held.2.2.1 p (List.mem_filter.mp kept).1
+        · obtain rfl := List.mem_singleton.mp added
+          dsimp only
+          rw [value, ← held.2.1]
+          exact position.isLt
+      · rcases List.mem_append.mp member with kept | added
+        · exact held.2.2.2 p (List.mem_filter.mp kept).1
+        · obtain rfl := List.mem_singleton.mp added
+          -- The target holds a key entry.
+          simp at key
+          obtain ⟨r, member, -, named⟩ := key
+          exact ⟨r, Array.mem_toList_iff.mpr member, named⟩
   -- The second fold writes the validators only.
   have two : MergeShape first second := by
     refine foldlM_ok_invariant (fun b => MergeShape first b) ?_ (.refl first) secondFold
@@ -376,7 +388,7 @@ theorem mergeConsolidationRegistrations_queues {pre merged : BeaconState preset 
         target.toNat < pre.validators.data.size := by
     intro index target lookup
     obtain ⟨p, hit, rfl⟩ := Option.map_eq_some_iff.mp lookup
-    exact one.2.2 p (List.mem_of_find?_eq_some hit)
+    exact one.2.2.1 p (List.mem_of_find?_eq_some hit)
   obtain ⟨vs, bs, rfl⟩ := one.1.trans two
   refine ⟨fun entry member => ?_, fun entry member => ?_⟩
   · dsimp only at member
@@ -389,6 +401,82 @@ theorem mergeConsolidationRegistrations_queues {pre merged : BeaconState preset 
     split
     · exact .inr (found _ _ (by assumption))
     · exact .inl inPre
+
+/-- The merge maps the pending consolidations in order, keeping each source.
+
+It keeps each target, or moves it to a validator of the registry that holds a registration. -/
+theorem mergeConsolidationRegistrations_consolidations {pre merged : BeaconState preset .hegota}
+    (ok : mergeConsolidationRegistrations pre = .ok merged) :
+    ∃ f : PendingConsolidation → PendingConsolidation,
+      (merged.pendingConsolidations (by decide)).data.toList =
+        (pre.pendingConsolidations (by decide)).data.toList.map f ∧
+      ∀ c, (f c).sourceIndex = c.sourceIndex ∧ ((f c).targetIndex = c.targetIndex ∨
+        ((f c).targetIndex.toNat < pre.validators.data.size ∧
+          ∃ r ∈ (pre.validatorPqRegistrations (by decide)).data.toList,
+            r.validatorIndex = (f c).targetIndex)) := by
+  unfold mergeConsolidationRegistrations at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨epoch, -, ok⟩ := ok
+  obtain ⟨⟨first, targetOf⟩, firstFold, ok⟩ := ok
+  obtain ⟨second, secondFold, ok⟩ := ok
+  simp only [pure, Except.pure, Except.ok.injEq] at ok
+  subst ok
+  have one : TargetsInside pre (first, targetOf) := by
+    refine foldlM_ok_invariant (TargetsInside pre) ?_ (b := (pre, []))
+      ⟨.refl pre, rfl, by simp, by simp⟩ firstFold
+    intro ⟨b, t⟩ registration ⟨b', t'⟩ held step
+    unfold mergeConsolidationEntry at step
+    dsimp only [TargetsInside] at held step ⊢
+    repeat' first
+      | (simp only [bind_ok_iff] at step)
+      | (split at step)
+      | (obtain ⟨_, _, step⟩ := step)
+    all_goals try
+      simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at step
+      obtain ⟨rfl, rfl⟩ := step
+    all_goals first
+      | exact held
+      | (simp [throw, throwThe, MonadExceptOf.throw] at step; done)
+      | skip
+    all_goals
+      rename_i _ _ position _ target targetOk key _ _ _ sv sourceOk _ _ _ _ inc _ zero set
+      have size := (MergePositions.source_step (e := epoch) sourceOk inc zero set).1
+      have value := (Uint64.ofNatChecked_ok_iff.mp (mapError_ok_iff.mp targetOk)).2
+      refine ⟨held.1.trans (.source_step inc zero set), size.trans held.2.1, fun p member => ?_,
+        fun p member => ?_⟩
+      · rcases List.mem_append.mp member with kept | added
+        · exact held.2.2.1 p (List.mem_filter.mp kept).1
+        · obtain rfl := List.mem_singleton.mp added
+          dsimp only
+          rw [value, ← held.2.1]
+          exact position.isLt
+      · rcases List.mem_append.mp member with kept | added
+        · exact held.2.2.2 p (List.mem_filter.mp kept).1
+        · obtain rfl := List.mem_singleton.mp added
+          simp at key
+          obtain ⟨r, member, -, named⟩ := key
+          exact ⟨r, Array.mem_toList_iff.mpr member, named⟩
+  have two : MergeShape first second := by
+    refine foldlM_ok_invariant (fun b => MergeShape first b) ?_ (.refl first) secondFold
+    intro b target b' held step
+    unfold setTargetEffectiveBalance at step
+    repeat' first
+      | (simp only [bind_ok_iff] at step)
+      | (split at step)
+      | (obtain ⟨_, _, step⟩ := step)
+    all_goals first
+      | (obtain ⟨_, rfl⟩ := setValidator_ok step
+         exact held.trans (.putValidator _ _ _ _))
+      | (simp [throw, throwThe, MonadExceptOf.throw] at step; done)
+  obtain ⟨vs, bs, rfl⟩ := one.1.trans two
+  refine ⟨_, Array.toList_map, fun c => ⟨?_, ?_⟩⟩
+  · split <;> rfl
+  · split
+    · rename_i target lookup
+      obtain ⟨p, hit, rfl⟩ := Option.map_eq_some_iff.mp lookup
+      have member := List.mem_of_find?_eq_some hit
+      exact .inr ⟨one.2.2.1 p member, one.2.2.2 p member⟩
+    · exact .inl rfl
 
 /-- The upgrade to PQ keeps the size of the registry. -/
 theorem upgradeToPq_validators_size {config : Config} {pre : BeaconState preset .hegota}
