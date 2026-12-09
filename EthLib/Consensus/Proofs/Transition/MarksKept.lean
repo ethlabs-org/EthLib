@@ -192,15 +192,14 @@ theorem marksKept_processConsolidationRequest {electra : .pectra ≤ fork}
   rcases consolidationRequest_cases computed with
     rfl | ⟨_, _, _, switched⟩ | ⟨_, source, _, _, accepted, queued⟩
   · exact MarksKept.refl _
-  · rcases switchToCompoundingValidator_cases switched with
-      ⟨run, rfl, -⟩ | ⟨-, validator, found, -, written⟩
-    · obtain ⟨_, queued⟩ := queueExcessActiveBalance_writes run.queuedOk
-      have queuedStep : MarksKept run.switched run.queued := by
-        rw [queued]
-        exact MarksKept.of_data
-      exact (MarksKept.setValidator run.validatorOk run.switchedOk rfl rfl).trans queuedStep
-    · -- From PQ a compounding validator only stores the PQ maximum in its credentials.
-      exact MarksKept.setValidator found written rfl rfl
+  · rcases switchToCompoundingValidator_run_or_credentials switched with
+        ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+    case inr => exact MarksKept.setValidator rRead rWrite rfl rfl
+    obtain ⟨_, queued⟩ := queueExcessActiveBalance_writes run.queuedOk
+    have queuedStep : MarksKept run.switched run.queued := by
+      rw [queued]
+      exact MarksKept.of_data
+    exact (MarksKept.setValidator run.validatorOk run.switchedOk rfl rfl).trans queuedStep
   · obtain ⟨run, rfl⟩ := queueConsolidation_steps queued
     exact (MarksKept.of_data : MarksKept state run.churn.result.1).trans <|
       (MarksKept.setValidator (state := run.churn.result.1) (old := source)

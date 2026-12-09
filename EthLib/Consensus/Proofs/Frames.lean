@@ -212,10 +212,10 @@ theorem writesRegistry_switchToCompoundingValidator {electra : .pectra ≤ fork}
     {index : ValidatorIndex}
     (computed : switchToCompoundingValidator state electra index = .ok after) :
     WritesRegistry state after := by
-  rcases switchToCompoundingValidator_cases computed with ⟨run, rfl, -⟩ | ⟨-, _, -, -, written⟩
-  · exact (writesRegistry_setValidator run.switchedOk).trans
-      (writesRegistry_queueExcessActiveBalance run.queuedOk)
-  · -- From PQ a compounding validator only stores the PQ maximum in its credentials.
-    exact writesRegistry_setValidator written
+  rcases switchToCompoundingValidator_run_or_credentials computed with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr => exact writesRegistry_setValidator rWrite
+  exact (writesRegistry_setValidator run.switchedOk).trans
+    (writesRegistry_queueExcessActiveBalance run.queuedOk)
 
 end EthLib.Consensus
