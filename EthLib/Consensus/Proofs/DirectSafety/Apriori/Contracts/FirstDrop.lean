@@ -899,7 +899,8 @@ private theorem FloorTrace.run_of_le_cap_with_potential
       have room : i.toNat < m.state.validators.data.size :=
         (Array.getElem?_eq_some_iff.mp middle).1
       have ebCap : effectiveAt m i.toNat ≤ (withdrawalMaxEffectiveBalance preset m.fork u).toNat :=
-        effectiveAt_le_withdrawalMax (shared.append pre) genesis caps middle
+        effectiveAt_le_withdrawalMax_of_lt_pq (shared.append pre) genesis caps middle
+          (Nat.lt_trans middleEarly (by decide))
       have capMono : (withdrawalMaxEffectiveBalance preset x.fork v).toNat ≤
           (withdrawalMaxEffectiveBalance preset m.fork u).toNat := by
         obtain ⟨z, located', mono⟩ := pre.validatorCap_mono caps
@@ -1443,8 +1444,10 @@ theorem FloorTrace.run
           c.balance = actualBalanceAt p i.toNat ∧ c.debt ≤ last.debt ∧
           (if c.slashedHigh.isSome then 1 else 0) ≤ (if w.slashed then 1 else 0) :=
   FloorTrace.run_of_le_cap shared tail genesis caps delay early high endEpoch i v initial unslashed
-    activated low base quotient (low_le.trans (effectiveAt_le_withdrawalMax shared genesis caps
-      initial)) positive
+    activated low base quotient (low_le.trans (effectiveAt_le_withdrawalMax_of_lt_pq shared
+      genesis caps initial
+        (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
+          (by decide)))) positive
     guards replayed
 
 theorem unslashed_floor_run
