@@ -450,7 +450,7 @@ private theorem rise_update {f : Fork} {s t : BeaconState preset f} (early : f <
         effectiveAt ⟨f, t⟩ i ≤ (withdrawalMaxEffectiveBalance preset f v).toNat) := by
   obtain ⟨balance, balanceRead⟩ := processEffectiveBalanceUpdates_owned ok found
   obtain ⟨next, read, updated⟩ :=
-    processEffectiveBalanceUpdates_effectiveBalance_eq early ok found balanceRead
+    processEffectiveBalanceUpdates_effectiveBalance_eq ok found balanceRead
   have balanceValue : balance.toNat = actualBalanceAt ⟨f, s⟩ i := by
     simp [actualBalanceAt, balanceRead]
   have eff : effectiveAt ⟨f, t⟩ i = next.toNat := by
