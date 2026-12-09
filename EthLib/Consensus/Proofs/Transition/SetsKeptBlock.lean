@@ -373,6 +373,12 @@ private theorem setsSame_processBlock {block : BeaconBlock preset fork}
     (setsSame_operationsInput started)))))
 
 
+/-- An attestation keeps every attesting-set read. -/
+theorem setsKept_processAttestation {parentSlot : Slot} {attestation : Attestation preset fork}
+    (computed : processAttestation config checks state parentSlot attestation = .ok after) :
+    SetsKept state after :=
+  (setsSame_processAttestation computed).setsKept
+
 /-- A block keeps every attesting-set read: no step of it writes the fork epoch or the sets. -/
 theorem setsKept_processBlock {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
