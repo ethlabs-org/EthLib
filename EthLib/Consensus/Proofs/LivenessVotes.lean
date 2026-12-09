@@ -672,7 +672,19 @@ private theorem of_processBlock {fork : Fork} {state after : BeaconState preset 
         (fun ok => by
           rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, initiated⟩
           · exact refl _
-          · exact laws.initiateValidatorExit initiated) ok)
+          · exact laws.initiateValidatorExit initiated)
+        -- A late registration writes only an eligibility epoch.
+        (fun ok => by
+          rcases processValidatorPqRegistrationRequestPq_eq ok with rfl |
+            ⟨position, inside, -, -, -, -, -, rfl⟩
+          · exact refl _
+          refine of_flags fun j => ?_
+          by_cases same : position = j
+          · subst same
+            simp [slashedFlagAt, writeLateRegistration, BeaconState.putValidator,
+              Serialization.Ssz.RootedForkList.data_set, Array.getElem?_eq_getElem inside]
+          · simp [slashedFlagAt, writeLateRegistration, BeaconState.putValidator,
+              Serialization.Ssz.RootedForkList.data_set, same]) ok)
       (fun ok => ?_)
       (fun _ ok => processBlockExecution_step_of _ refl (fun one two => one.trans two) keep
         (fun ok => laws.processWithdrawals keep ok) ok)
