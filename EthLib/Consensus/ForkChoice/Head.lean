@@ -52,14 +52,24 @@ variable {preset : Preset} {fork : Fork}
 
 /-- The index and effective balance of each validator active in the epoch of a state.
 
-A slashed validator is left out, and the indices increase. -/
-def unslashedActiveBalances (state : BeaconState preset fork) : List (ValidatorIndex × Gwei) :=
+A slashed validator is left out, and the indices increase.
+
+From PQ the active validators are the attesting set, as `get_active_validator_indices` at spec
+fa80959a1 says, and a state that does not hold the set of its epoch is an error. -/
+def unslashedActiveBalances (state : BeaconState preset fork) :
+    Except AccessorError (List (ValidatorIndex × Gwei)) := do
+  let epoch := getCurrentEpoch state
+  -- From PQ, the marks of the attesting set of the current epoch.
+  let attesting ← if .pq ≤ fork then
+      pure (some (markIndices state.validators.data.size
+        (← getActiveValidatorIndicesChecked state epoch)))
+    else pure none
   -- Each validator active in the current epoch and not slashed, with its effective balance.
-  state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
-    -- From PQ the active validators are the attesting set, as `get_active_validator_indices` says.
-    if isAttestingAtFork state index.toUInt64 validator (getCurrentEpoch state) &&
-        !validator.slashed then
-      some (index.toUInt64, validator.effectiveBalance)
+  return state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
+    let active := match attesting with
+      | some marks => marks.getD index false
+      | none => isActiveValidator validator epoch
+    if active && !validator.slashed then some (index.toUInt64, validator.effectiveBalance)
     else none
 
 /-- A share of the weight of one committee, in percent.
@@ -69,7 +79,8 @@ A committee weighs the total balance of the unslashed active validators, over th
 def calculateCommitteeFraction (state : BeaconState preset fork) (committeePercent : UInt64) :
     Except ForkChoiceError Gwei := do
   -- The total balance `T` of the unslashed active validators.
-  let total ← (getTotalBalance state ((unslashedActiveBalances state).map (·.1))).mapError .accessor
+  let balances ← (unslashedActiveBalances state).mapError .accessor
+  let total ← (getTotalBalance state (balances.map (·.1))).mapError .accessor
   -- `floor(floor(T / SLOTS_PER_EPOCH) * p / 100)`, for the percent `p`.
   let committeeWeight ← (divChecked total preset.SLOTS_PER_EPOCH).mapError .arith
   return (← (mulChecked committeeWeight committeePercent).mapError .arith) / 100
@@ -189,8 +200,12 @@ One pass over the validators sums the balances of the votes for each supported n
 No equivocator counts. -/
 def tallyVotes (state : BeaconState preset fork) : VoteTally :=
   -- One pass over the unslashed active validators of the state.
-  let (nodes, sums, failure) := store.groupVotes (unslashedActiveBalances state) [] ∅
-  { groups := nodes.map fun node => (node, sums.getD node 0), failure }
+  match unslashedActiveBalances state with
+  -- A state whose active validators cannot be read tallies no vote, and records the error.
+  | .error error => { groups := [], failure := some (.accessor error) }
+  | .ok balances =>
+    let (nodes, sums, failure) := store.groupVotes balances [] ∅
+    { groups := nodes.map fun node => (node, sums.getD node 0), failure }
 
 /-- The votes for a node from a tally of the store: the sums of the groups whose node descends.
 
@@ -244,7 +259,8 @@ def isHeadWeak (headRoot : Root) : Except ForkChoiceError Bool := do
   -- It adds the effective balance of each equivocator in the committees of the head's slot.
   --
   -- The committees come from the state after the head, and the balances from the justified state.
-  for index in List.range (getCommitteeCountPerSlot headState epoch).toNat do
+  let count ← (getCommitteeCountPerSlotChecked headState epoch).mapError .accessor
+  for index in List.range count.toNat do
     let committee ← (getBeaconCommittee headState headBlock.slot index.toUInt64).mapError .accessor
     for validator in committee do
       if store.equivocatingIndices.contains validator then

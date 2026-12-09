@@ -2,7 +2,6 @@ module
 
 public import EthLib.Consensus.Credentials
 public import EthLib.Consensus.Transition.BuilderRequests
-public import EthLib.Consensus.Transition.PqDeposits
 
 /-!
 # `Consensus.Transition.Withdrawals`
@@ -70,9 +69,10 @@ def isFullyWithdrawableValidator (fork : Base.Fork) (validator : Validator) (bal
   -- Its credentials name an address, it is withdrawable at the epoch, and its balance is positive.
   hasWithdrawalAddress fork validator && validator.withdrawableEpoch ≤ epoch && 0 < balance
 
-/-- The largest effective balance of a validator for the sweep at a fork, before PQ.
+/-- The largest effective balance of a validator for the sweep at a fork.
 
-From PQ the sweep reads the cap of `getEffectiveBalanceCap` instead. -/
+From PQ it is `get_max_effective_balance` again: spec fa80959a1 drops the PQ cap of the sweep
+(WIP mirror of pq-fast/gloas-min-ring fa80959a1). -/
 def sweepMaxEffectiveBalance (preset : Preset) (fork : Base.Fork) (validator : Validator) : Gwei :=
   withdrawalMaxEffectiveBalance preset fork validator
 
@@ -292,9 +292,8 @@ def getValidatorsSweepWithdrawals (state : BeaconState preset fork) (capella : .
           liftAccessor (getBalanceAfterWithdrawals state index (prior ++ withdrawals))
         -- The address in the last 20 bytes of the credentials.
         let address := credentialAddress validator.withdrawalCredentials
-        -- From PQ the cap `m` is that of spec 03c95d358, read before the withdrawal.
-        let cap ← if pq : .pq ≤ fork then liftAccessor (getEffectiveBalanceCap state pq index)
-          else pure (sweepMaxEffectiveBalance preset fork validator)
+        -- The cap `m` is the validator's maximum effective balance.
+        let cap := sweepMaxEffectiveBalance preset fork validator
         -- A fully withdrawable validator withdraws `b`.
         let (withdrawals, withdrawalIndex) ←
           if isFullyWithdrawableValidator fork validator balance epoch then

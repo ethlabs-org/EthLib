@@ -2,7 +2,7 @@ module
 
 public import EthLib.Consensus.Participation
 public import EthLib.Consensus.PayloadTimeliness
-public import EthLib.Consensus.Reserve
+public import EthLib.Consensus.AttestingSets
 public import EthLib.Consensus.Transition.Block
 public import EthLib.Consensus.Transition.BuilderRequests
 public import EthLib.Consensus.Transition.PqDepositIdentity
@@ -175,8 +175,8 @@ def attestationCommitteesSize (state : BeaconState preset fork) (data : Attestat
     let epoch := computeEpochAtSlot preset data.slot
     let (active, shuffled) ← liftAccessor (attesterShuffle state epoch)
     -- The walk checks the first index again, and that check never fails.
-    attestationCommitteesSizeOf preset data.slot bits count (getCommitteeCountPerSlot state epoch)
-      active shuffled (index :: rest) offset
+    attestationCommitteesSizeOf preset data.slot bits count
+      (← liftAccessor (getCommitteeCountPerSlotChecked state epoch)) active shuffled (index :: rest) offset
 
 /-- The check that an attestation has one bit for each member of its committees.
 
@@ -299,7 +299,7 @@ def processAttestationAltair (config : Config) (checks : SignatureChecks)
       else state.previousEpochParticipation altair
     -- Each attester gets the flags it earned, and the numerator `n` sums the rewards of new flags.
     --
-    -- From PQ the base rewards read the active and reserve balances together.
+    -- From PQ the base rewards read all active stake, `get_total_active_stake`.
     let total ← liftAccessor (getBaseRewardTotal config state)
     let attesters ← liftAccessor (getAttestingIndices state attestation)
     let (updated, numerator) ←

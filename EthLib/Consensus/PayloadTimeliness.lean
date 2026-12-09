@@ -142,7 +142,8 @@ def computePtc (state : BeaconState preset fork) (slot : Slot) :
   let epoch := computeEpochAtSlot preset slot
   let epochSeed ← getSeed state epoch DOMAIN_PTC_ATTESTER
   let (active, shuffled) ← attesterShuffle state epoch
-  computePtcOf state slot epochSeed (getCommitteeCountPerSlot state epoch) active shuffled
+  computePtcOf state slot epochSeed (← getCommitteeCountPerSlotChecked state epoch) active
+    shuffled
 
 /-- The position in the window of the committee of a slot.
 
@@ -274,7 +275,7 @@ def initializePtcWindow (state : BeaconState preset fork) :
     (Array.range (preset.MIN_SEED_LOOKAHEAD.toNat + 1)).map fun ahead => do
       -- This sum may wrap, but then the checked sum of each slot of that epoch fails first.
       let epoch := current + ahead.toUInt64
-      return (← getSeed state epoch DOMAIN_PTC_ATTESTER, getCommitteeCountPerSlot state epoch,
+      return (← getSeed state epoch DOMAIN_PTC_ATTESTER, ← getCommitteeCountPerSlotChecked state epoch,
         ← attesterShuffle state epoch)
   RootedVector.ofVector <$> (Vector.range _).mapM fun position => do
     -- The positions of the previous epoch hold committees whose every seat is validator 0.
@@ -300,7 +301,8 @@ def processPtcWindow (state : BeaconState preset fork) (gloas : .glamsterdam ≤
     addChecked (← addChecked (getCurrentEpoch state) preset.MIN_SEED_LOOKAHEAD) 1
   -- The new committees read the same two seeds, shuffle and count, so these are computed once.
   let inputs : Except AccessorError _ := do
-    return (← getSeed state nextEpoch DOMAIN_PTC_ATTESTER, getCommitteeCountPerSlot state nextEpoch,
+    return (← getSeed state nextEpoch DOMAIN_PTC_ATTESTER,
+      ← getCommitteeCountPerSlotChecked state nextEpoch,
       ← attesterShuffle state nextEpoch)
   -- The committees of each slot of that epoch.
   let fresh ← (Vector.range perEpoch).mapM fun offset => do

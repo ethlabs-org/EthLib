@@ -100,10 +100,10 @@ structure Config extends Networking.Gossip.SubnetParameters where
   PQ_FORK_EPOCH : Epoch
   /-- The withdrawal delay for an unregistered validator exited at the PQ upgrade. -/
   UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY : Epoch
-  /-- The maximum number of active validators from PQ. -/
+  /-- From PQ: the size of the core of the attesting set. -/
   MAX_ACTIVE_VALIDATORS : UInt64
-  /-- The reciprocal of the share deducted from a reserve validator's attestation reward. -/
-  RESERVE_REWARD_QUOTIENT : UInt64
+  /-- From PQ: the size of the orbit of the attesting set. -/
+  ORBIT_SIZE : UInt64
   /-- The length of a slot, in milliseconds. -/
   SLOT_DURATION_MS : UInt64
   /-- The expected time between two blocks of the deposit chain, in seconds. -/
@@ -268,8 +268,8 @@ def mainnet : Config where
   PQ_FORK_VERSION := #v[0xef, 0x00, 0x00, 0x00]
   PQ_FORK_EPOCH := FAR_FUTURE_EPOCH
   UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY := 2 ^ 14
-  MAX_ACTIVE_VALIDATORS := 2 ^ 14
-  RESERVE_REWARD_QUOTIENT := 10
+  MAX_ACTIVE_VALIDATORS := 6144
+  ORBIT_SIZE := 2 ^ 11
   SLOT_DURATION_MS := 12000
   SECONDS_PER_ETH1_BLOCK := 14
   MIN_VALIDATOR_WITHDRAWABILITY_DELAY := 2 ^ 8

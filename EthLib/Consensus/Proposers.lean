@@ -77,7 +77,8 @@ def proposerCandidates (state : BeaconState preset fork) (active : Array Validat
 
 /-- From PQ: the candidates to propose in an epoch, in registry order.
 
-A candidate is active, registered and unslashed, so it is in the attesting set or the reserve.
+A candidate is active, registered, unslashed and its registration is finalized, in the attesting
+set or not.
 
 This is the candidate list of PQ `get_beacon_proposer_indices` at spec [488ade24c].
 
@@ -91,8 +92,11 @@ def pqProposerCandidates (state : BeaconState preset fork) (pq : .pq ≤ fork) (
   let registered := (state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.foldl
     (fun (indices : Std.TreeSet Nat) r => indices.insert r.validatorIndex.toNat) {}
   let candidates := state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
-    -- Active at the epoch, with a registered key, and not slashed.
-    if isActiveValidator validator epoch && registered.contains index && !validator.slashed
+    -- Active at the epoch, with a registered key, not slashed, and with a finalized registration:
+    -- PQ `has_finalized_registration` at spec fa80959a1 (WIP mirror of pq-fast/gloas-min-ring
+    -- fa80959a1).
+    if isActiveValidator validator epoch && registered.contains index && !validator.slashed &&
+        hasFinalizedRegistration state validator
     then some index else none
   return (← liftArith (candidates.mapM ofNatChecked)).toArray
 

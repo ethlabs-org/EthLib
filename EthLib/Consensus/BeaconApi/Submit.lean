@@ -147,7 +147,10 @@ def voteSubnet (context : SubmitContext preset fork) (data : AttestationData)
   | .error _ => 0
   | .ok state =>
     -- The head state gives the number of committees per slot of the target epoch.
-    let committees := getCommitteeCountPerSlot state data.target.epoch
+    match getCommitteeCountPerSlotChecked state data.target.epoch with
+    -- Subnet 0 when the count cannot be computed either.
+    | .error _ => 0
+    | .ok committees =>
     -- The source: the appropriate subnet, that of the committee of the index at the slot.
     --
     -- Subnet 0 when it cannot be computed.

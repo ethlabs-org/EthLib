@@ -202,9 +202,9 @@ def runEpochStep {preset : Preset} {fork : Fork} (config : Config) (handler : St
     if altair : .altair ≤ fork then toResult none (processInactivityUpdates config state altair)
     else rejectArgument none s!"no epoch step inactivity_updates at {fork.name}"
   | "rewards_and_penalties" => toResult none (processRewardsAndPenalties config state)
-  | "reserve_rewards" =>
-    if pq : .pq ≤ fork then toResult none (processReserveRewards config state pq)
-    else rejectArgument none s!"no epoch step reserve_rewards at {fork.name}"
+  | "attesting_set_update" =>
+    if pq : .pq ≤ fork then toResult none (liftAccessor (processAttestingSetUpdate config state pq))
+    else rejectArgument none s!"no epoch step attesting_set_update at {fork.name}"
   | "registry_updates" => toResult none (processRegistryUpdates config state)
   | "slashings" => toResult none (processSlashings state)
   | "eth1_data_reset" =>
@@ -283,8 +283,8 @@ def processEpochOf
     (args : String × String × String × ByteArray × Option PyValue) :
     Result ByteArray := do
   let (name, fork, handler, pre, replacements) := args
-  -- PQ exposes the two reward steps and the transition that runs them in order.
-  let (preset, fork) ← if handler ∈ ["reserve_rewards", "rewards_and_penalties", "epoch"] ∧
+  -- PQ exposes the rewards, the attesting set update and the whole transition.
+  let (preset, fork) ← if handler ∈ ["attesting_set_update", "rewards_and_penalties", "epoch"] ∧
       fork = Fork.pq.name then
     pure (← presetOf (← nameOf name.toUTF8), .pq)
   else transitionPresetAndFork name.toUTF8 fork.toUTF8
