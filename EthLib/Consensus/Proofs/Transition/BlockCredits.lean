@@ -1129,7 +1129,7 @@ theorem _root_.EthLib.Consensus.processOperations_floor {fork : Fork}
     have fresh := ops.ledger.fresh v converted val found
     have cap := UInt64.le_iff_toNat_le.mp capped
     simp only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte, getMaxEffectiveBalance,
-      fresh, Bool.false_eq_true] at cap
+      fresh, Bool.and_false, Bool.false_eq_true] at cap
     simp only [Pi.zero_apply, noSlash] at lowered
     omega
   · have down := ops.ledger.down v (Finset.notMem_empty v) converted
