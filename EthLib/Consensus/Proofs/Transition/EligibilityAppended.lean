@@ -399,10 +399,10 @@ end BookedEligible
 
 Kept for compatibility: `eligibleAppended_processPendingDeposits` needs no premise. -/
 theorem bookedEligible_processPendingDeposits (pq : .pq ≤ fork)
-    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
+    (_live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
     (computed : processPendingDepositsAtFork config checks s (Nat.le_trans (by decide) pq) =
       .ok t) : BookedEligible (Nat.le_trans (by decide) pq) s t :=
-  ⟨(bookedKept_processPendingDeposits pq live computed).1,
+  ⟨(bookedKept_processPendingDeposits pq _live computed).1,
     fun _ => eligibleAppended_processPendingDeposits pq computed⟩
 
 /-- From PQ, an epoch is in the relation, given a PQ fork epoch below `FAR_FUTURE_EPOCH`.
@@ -425,14 +425,16 @@ theorem bookedEligible_advanceSlot (pq : .pq ≤ fork)
   ⟨(bookedKept_advanceSlot pq live computed).1,
     fun _ => eligibleAppended_advanceSlot pq computed⟩
 
+-- `live` and `booked` stay so that existing readers keep their arguments, named ones included.
+set_option linter.unusedVariables false in
 /-- From PQ, a slot keeps Q, given a PQ fork epoch and, after the slot, an end of the
 consolidation queue below `FAR_FUTURE_EPOCH`.
 
 Kept for compatibility: `activatedEligible_advanceSlot_pq` needs neither premise. -/
 theorem activatedEligible_advanceSlot (pq : .pq ≤ fork)
-    (_live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
+    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
     (computed : advanceSlot config checks s = .ok t)
-    (_booked : t.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≠ FAR_FUTURE_EPOCH) :
+    (booked : t.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≠ FAR_FUTURE_EPOCH) :
     ActivatedEligible s → ActivatedEligible t :=
   activatedEligible_advanceSlot_pq pq computed
 
