@@ -10,6 +10,7 @@ import EthLib.Consensus.Proofs.Transition.Committees
 import EthLib.Consensus.Proofs.Transition.EpochPending
 import EthLib.Consensus.Proofs.Transition.RegisteredEligible
 import EthLib.Consensus.Proofs.Transition.UpgradePq
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 import Std.Data.TreeSet.Lemmas
 
 /-!
@@ -2744,23 +2745,36 @@ theorem upgradeNext_pq_assigned {pre : ForkedBeaconState preset}
     PendingConsolidationsOrdered.upgradeNext_pq_cases ok pq
   rw [reached]
   change state.validators.data[i]? = some v at found
-  obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators crossed)
-  have inside := (Array.getElem?_eq_some_iff.mp found).1
+  have held := eligible (show Fork.hegota ≤ .hegota by decide) (show Fork.hegota < .pq by decide)
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged crossed
+  obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators crossed merge)
+  -- A registered validator has no exit, so the merge keeps this validator's epochs and flag.
+  obtain ⟨x, xFound, keep⟩ := (mergeConsolidationRegistrations_positions merge).2.2 i v found
+  obtain ⟨x', xFound', exits⟩ := mergeConsolidationRegistrations_exits merge held i v found
+  obtain rfl := Option.some.inj (xFound.symm.trans xFound')
+  have exitKept : x.exitEpoch = v.exitEpoch := by
+    rcases exits with ⟨exit, -⟩ | ⟨far, -, -⟩
+    · exact exit
+    · exact absurd far assigned
+  have inside := (Array.getElem?_eq_some_iff.mp xFound).1
   have outside : i < upgraded.validators.data.size := by rw [size]; exact inside
   -- A registered validator has no exit, so this validator is not registered.
-  have unregistered : (pqRegisteredIndices state).contains i = false := by
-    cases registered : (pqRegisteredIndices state).contains i
+  have unregistered : (pqRegisteredIndices merged).contains i = false := by
+    cases registered : (pqRegisteredIndices merged).contains i
     · rfl
     · obtain ⟨r, member, named⟩ := pqRegisteredIndices_named registered
-      obtain ⟨u, read, far, -⟩ := eligible (show Fork.hegota ≤ .hegota by decide)
-        (show Fork.hegota < .pq by decide) r member
+      obtain ⟨u, read, far, -⟩ :=
+        held r (mergeConsolidationRegistrations_registrations merge r member)
       rw [named, found] at read
       cases read
       exact absurd far assigned
   have computed := spec _ inside outside
-  rw [unregistered, (Array.getElem?_eq_some_iff.mp found).2] at computed
-  obtain ⟨activation, flag, exit, -, -⟩ := upgradePqValidator_assigned assigned computed
-  refine ⟨_, Array.getElem?_eq_getElem outside, activation, flag, fun far => ?_⟩
+  rw [unregistered, (Array.getElem?_eq_some_iff.mp xFound).2] at computed
+  obtain ⟨activation, flag, exit, -, -⟩ :=
+    upgradePqValidator_assigned (exitKept ▸ assigned) computed
+  rw [exitKept] at exit
+  refine ⟨_, Array.getElem?_eq_getElem outside, activation.trans keep.2.2.1,
+    flag.trans keep.2.1, fun far => ?_⟩
   -- The new exit is at most the old one, which is below the sentinel.
   have old : v.exitEpoch.toNat < FAR_FUTURE_EPOCH.toNat := by
     have := v.exitEpoch.toNat_lt
