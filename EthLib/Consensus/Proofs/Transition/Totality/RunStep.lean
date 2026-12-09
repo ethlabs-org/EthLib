@@ -500,12 +500,21 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
           have reserveRoom := conditions.headroomRoom
           have seats := Nat.min_le_left config.MAX_ACTIVE_VALIDATORS.toNat
             state.validators.data.size
-          unfold consolidationCursor epochConsolidationChargeAt bidCap at room
-          -- The charge books each seat and each deposit at the credential cap.
+          unfold consolidationCursor epochConsolidationChargeAt at room
+          -- The charge books each seat and each deposit at the largest cap of any fork.
           rw [Nat.add_mul] at room
           have seatLe := Nat.le_mul_of_pos_right config.MAX_ACTIVE_VALIDATORS.toNat
-            (Nat.succ_pos (max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
-              preset.MIN_ACTIVATION_BALANCE.toNat / (preset.MIN_ACTIVATION_BALANCE.toNat + 1)))
+            (Nat.succ_pos (bidCapAt preset .pq / (preset.MIN_ACTIVATION_BALANCE.toNat + 1)))
+          -- The headroom books each deposit at the Electra cap, which the PQ cap covers.
+          have capLe : max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+                preset.MIN_ACTIVATION_BALANCE.toNat / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) ≤
+              bidCapAt preset .pq / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) := by
+            refine Nat.div_le_div_right ?_
+            unfold bidCapAt bidCap
+            simp only [show Fork.pq ≤ Fork.pq from Nat.le_refl _, ↓reduceIte]
+            exact Nat.le_max_right _ _
+          have depositLe := Nat.mul_le_mul_left preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat
+            (Nat.add_le_add_right capLe 1)
           have maxLe : (max (state.earliestConsolidationEpoch electra) firstEpoch).toNat ≤
               max (state.earliestConsolidationEpoch electra).toNat firstEpoch.toNat := by
             rw [UInt64.max_def]
