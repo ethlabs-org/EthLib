@@ -648,7 +648,8 @@ It is at most the active stake now, plus the stake that stops being active.
 
 Each participant was active at the previous epoch, so it is active now or it leaves. -/
 theorem sumMarked_participating_le (indexable : state.RegistryIndexable)
-    (wellFormed : AttestingSetsWellFormed state) (altair : .altair ≤ fork) {flagIndex : UInt64} {indices : List ValidatorIndex}
+    (wellFormed : AttestingSetsWellFormed state) (altair : .altair ≤ fork) {flagIndex : UInt64}
+    {indices : List ValidatorIndex}
     (computed : getUnslashedParticipatingIndices state altair flagIndex (getPreviousEpoch state) =
       .ok indices) :
     sumMarked state.validators.data (markIndices state.validators.data.size indices) ≤
