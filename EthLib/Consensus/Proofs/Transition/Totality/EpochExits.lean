@@ -2516,10 +2516,10 @@ input.
 
 Before PQ no stage writes the field.
 
-The records must be kept and the registry indexable, as on every reached state. -/
+The records must be kept, as on every reached state. -/
 theorem processEpoch_consolidationBalanceToConsume_le {config : Config}
     {checks : SignatureChecks} (electra : .pectra ≤ fork)
-    (kept : ∀ pq : .pq ≤ fork, RecordsKept state pq) (indexable : state.RegistryIndexable)
+    (kept : ∀ pq : .pq ≤ fork, RecordsKept state pq)
     (computed : processEpoch config checks state = .ok after) :
     (after.consolidationBalanceToConsume electra).toNat ≤
       max (state.consolidationBalanceToConsume electra).toNat
@@ -2573,7 +2573,7 @@ theorem processEpoch_consolidationBalanceToConsume_le {config : Config}
   have peek := seatedOk
   unfold processSeatUpdates at peek
   obtain ⟨churn, churnOk, -⟩ := bind_ok_iff.mp peek
-  have total := EpochTrace.prune_totalActive_of_pq (kept pq) indexable head prunedOk
+  have total := EpochTrace.prune_totalActive_of_pq (kept pq) head prunedOk
   have sameChurn : getConsolidationChurnLimit config pruned =
       getConsolidationChurnLimit config state := by
     simp only [getConsolidationChurnLimit, getBalanceChurnLimit, getActivationExitChurnLimit,

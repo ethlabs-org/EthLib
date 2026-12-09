@@ -2482,9 +2482,7 @@ The review column links the verdict for each row.
 From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md) the seat pass runs as its own stage, after the pending deposits and consolidations. A pending deposit books no consolidation churn.
 - `EpochStage.Edge.earliestConsolidationEpoch_eq` and `EpochStage.Edge.consolidationBalanceToConsume_eq` (`Totality/EpochExits`) take the auto-param `seats : .pq ≤ fork → stage ≠ .seats`, because the seat bookings write both fields. Every concrete stage discharges it by `decide`.
 - `replaceSmallestAttestingValidator_consolidationCursor`, `applyPendingDepositPq_consolidationCursor` and `processPendingDepositsPq_consolidationCursor` are retired with their functions.
-- `processEpoch_consolidationBalanceToConsume_le` takes `indexable : state.RegistryIndexable`.
-  The seat bookings run at the churn of the state after the prune. That state's effective-balance sum can exceed the input's, so the bound goes through its total active balance, which the stages before keep (`EpochTrace.prune_totalActive_of_pq`, new in `ActiveTotal`). That lemma needs an indexable registry. RunBounds passes `within.indexable`.
 - `processEpoch_consolidationCursor_le` keeps its statement. The seat bookings fill both lists:
   - `refill` holds the first `min MAX_ACTIVE_VALIDATORS size` bookings;
   - `deposits` holds the rest, at most `MAX_PENDING_DEPOSITS_PER_EPOCH` of them, since the seat input has at most that many new validators.
-- Forms: #13/7556148946 and 7556562866, accepted at r557/r563.
+- Form: #13/7556148946, accepted at r557.
