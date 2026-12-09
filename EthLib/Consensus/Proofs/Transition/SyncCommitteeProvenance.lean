@@ -158,10 +158,17 @@ private theorem processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     (foldlM (fun _ _ _ ok => processBuilderDepositRequest ok) buildersOk).trans <|
     (foldlM (fun _ _ _ ok => processBuilderExitRequest ok) exitsOk).trans ?_
   split at last
-  · -- From PQ the preregistrations and the voluntary exit requests of the payload run last.
+  · -- From PQ the late registrations, the preregistrations and the voluntary exit requests of
+    -- the payload run last.
+    obtain ⟨_, registered, last⟩ := bind_ok_iff.mp last
     obtain ⟨_, preregistered, exited⟩ := bind_ok_iff.mp last
-    refine (foldlM (fun a _ b ok => ?_) preregistered).trans
+    refine (foldlM (fun a _ b ok => ?_) registered).trans <|
+      (foldlM (fun a _ b ok => ?_) preregistered).trans
       (foldlM (fun a _ b ok => ?_) exited)
+    · -- A late registration writes one eligibility epoch and the registrations.
+      rcases processValidatorPqRegistrationRequestPq_eq ok with rfl | ⟨_, _, _, _, -, -, -, rfl⟩
+      · exact .refl _
+      · exact ⟨rfl, rfl, rfl⟩
     · unfold processValidatorPreregistrationRequest at ok
       dsimp only at ok
       repeat' split at ok

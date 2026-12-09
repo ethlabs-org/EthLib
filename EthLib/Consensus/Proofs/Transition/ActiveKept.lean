@@ -1382,40 +1382,20 @@ theorem activeKept_processBlock {block : BeaconBlock preset fork}
     ActiveKept (activityFixedEpoch state) state after :=
   (stepKeeps_processBlock computed).2.2
 
-/-- Two states of one fork with the same activity up to an epoch, and the same activation epoch at
-each validator of the first, agree on the active indices up to it.
-
-The eligibility epochs may differ by a late registration, as `MarksKeptExcept` allows: the
-active-index test reads no eligibility epoch. -/
-theorem forkActiveKept_of_marksExcept {bound epoch : Epoch}
-    (active : ActiveKept bound state after) (marks : MarksKeptExcept epoch state after) :
+/-- Activity kept up to an epoch is membership in the active indices up to it, at every fork:
+the active-index test is the ordinary activity test. -/
+theorem forkActiveKept_of_activeKept {bound : Epoch} (kept : ActiveKept bound state after) :
     ForkActiveKept bound state after := by
   intro epoch le position
-  have same := active epoch le position
+  have same := kept epoch le position
   simp only [isActiveAt] at same
-  unfold isActiveAtFork
-  cases found : state.validators.data[position]? with
-  | none =>
-    rw [found] at same
-    cases later : after.validators.data[position]? with
-    | none => rfl
-    | some w =>
-      rw [later] at same
-      simp only [Option.map_some, Option.getD_some, Option.map_none, Option.getD_none] at same ⊢
-      simp [isActiveValidatorAtFork_eq, same]
-  | some v =>
-    obtain ⟨w, later, a, e⟩ := marks position v found
-    rw [found, later] at same
-    rw [later]
-    simp only [Option.map_some, Option.getD_some] at same ⊢
-    simpa [isActiveValidatorAtFork_eq] using same
+  simpa only [isActiveAtFork, isActiveValidatorAtFork] using same
 
-
-/-- Two states of one fork with the same activity up to an epoch, and the same activation and
-eligibility epochs at each validator of the first, agree on the active indices up to it. -/
+/-- Two states of one fork with the same activity up to an epoch agree on the active indices up to
+it. The marks are not read. -/
 theorem forkActiveKept_of_marks {bound : Epoch} (active : ActiveKept bound state after)
-    (marks : MarksKept state after) : ForkActiveKept bound state after :=
-  forkActiveKept_of_marksExcept (epoch := 0) active marks.toExcept
+    (_marks : MarksKept state after) : ForkActiveKept bound state after :=
+  forkActiveKept_of_activeKept active
 
 /-- At every fork, a block keeps membership in the active indices, in each epoch up to the current
 epoch plus `MAX_SEED_LOOKAHEAD`.
@@ -1425,8 +1405,7 @@ late registration writes an eligibility epoch, which the active-index test does 
 theorem forkActiveKept_processBlock {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
     ForkActiveKept (activityFixedEpoch state) state after :=
-  forkActiveKept_of_marksExcept (stepKeeps_processBlock computed).2.2
-    (marksKeptExcept_processBlock computed)
+  forkActiveKept_of_activeKept (stepKeeps_processBlock computed).2.2
 
 /-- A step of a block before its attestations.
 
@@ -1607,8 +1586,8 @@ theorem getAttestingIndices_attestationsStart
       (fun _ _ _ before ok => (attesterRecords_processAttesterSlashing ok).trans before)
       proposed slashings).trans (attesterRecords_operationsInput started)
   getAttestingIndices_eq_of_foldlM apart head.frame.slot
-    (forkActiveKept_of_marksExcept
-      (head.step.2.2.mono (getCurrentEpoch_le_activityFixedEpoch _)) head.marks) head.mixes (congrFun records) attested
+    (forkActiveKept_of_activeKept
+      (head.step.2.2.mono (getCurrentEpoch_le_activityFixedEpoch _))) head.mixes (congrFun records) attested
     attestation member
 
 /-- The steps of a block before its attestations keep the slot and activity at each fork.
@@ -1624,7 +1603,7 @@ theorem forkActiveKept_attestationsStart {engine : ExecutionEngine preset fork}
       (processAttesterSlashing config checks) proposersDone = .ok first) :
     first.slot = state.slot ∧ ForkActiveKept (activityFixedEpoch state) state first :=
   have votes := beforeVotes_attestationsStart started proposers slashings
-  ⟨votes.frame.slot, forkActiveKept_of_marksExcept votes.step.2.2 votes.marks⟩
+  ⟨votes.frame.slot, forkActiveKept_of_activeKept votes.step.2.2⟩
 
 /-- A block runs its attestations in order, between two block frames.
 
