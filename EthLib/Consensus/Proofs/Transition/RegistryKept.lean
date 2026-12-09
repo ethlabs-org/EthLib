@@ -13,8 +13,6 @@ import EthLib.Consensus.Proofs.Transition.ForkBoundary
 import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 import EthLib.Consensus.Proofs.Transition.StateTransition
 import EthLib.Consensus.Proofs.Transition.Totality.EffectiveBalances
--- The lifecycle of an epoch stage and of a block at every fork is private there.
-import all EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 
 /-!
 # Proofs: what a run keeps of the registry
