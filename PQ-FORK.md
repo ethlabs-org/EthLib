@@ -53,6 +53,12 @@ Six import a removed library module:
 - `Consensus.Proofs.Transition.PqSeatWrites` imports the removed `Consensus.Transition.PqDeposits`
 - `Consensus.Proofs.Transition.Totality.Reserve` imports the removed `Consensus.Reserve`
 
+The pending-attestation signers are in the registry only before PQ (r636, r640, forms [#13/7561015580](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7561015580)):
+
+- `getPendingAttestingIndices_lt` and `getUnslashedAttestingIndices_exists_ok` take `early : fork < .pq`.
+  From PQ a committee comes from an attesting set, which `AttestingSetsInRange` bounds; before PQ `AttestingSetsInRange.of_lt` gives it.
+  Pending attestations exist only before Altair, so each caller passes its `before : fork < .altair`.
+
 Retired or changed by the port of the base reward total and the handover (r614, r615, forms [#13/7559891757](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7559891757)):
 
 - `Totality.Reserve` reads `getTotalActiveStake`, the base reward total of fa80959a1, in place of the reserve sum.
