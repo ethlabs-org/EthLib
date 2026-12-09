@@ -113,58 +113,45 @@ theorem mem_signers_of_linkVote {block : Root → β} {votes : Set (Vote Validat
   refine ⟨active, contains ⟨(validator, data), cast, ?_⟩⟩
   simp [AttestationData.toFfgVote, source, target]
 
-/-- A validator active in the previous epoch and not in the current one exits at the current one.
+/-- A validator active in the previous epoch and not in the current one exits at the current one,
+or the fork is PQ.
 
-From PQ the active indices are the attesting set, so it can instead leave that set: its attester
-record ends at the current epoch.
+From PQ the active indices are the attesting set, which a validator can leave without exiting:
+an orbit is drawn anew each epoch, so an orbit validator of the previous epoch that is not drawn
+again is outside the current set with its exit epoch unchanged.
 
-The registry must stay below 2^64 validators, so that an index names one validator. -/
+The registry must stay below 2^64 validators, so that an index names one validator, and from PQ
+every member of a held attesting set must name a validator (`AttestingSetsInRange`). -/
 theorem exists_exitEpoch_eq_of_mem_sdiff_active (within : state.RegistryWithinLimit)
-    {index : ValidatorIndex}
+    (inRange : AttestingSetsInRange state) {index : ValidatorIndex}
     (member : index ∈ (getActiveValidatorIndices state (getPreviousEpoch state)).toFinset \
       (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset) :
     ∃ validator, state.validators.data[index.toNat]? = some validator ∧
-      (validator.exitEpoch = getCurrentEpoch state ∨
-        ∃ pq : .pq ≤ fork, ∃ record, getAttesterRecord? state pq index = some record ∧
-          record.attesterExitEpoch = getCurrentEpoch state) := by
-  simp only [Finset.mem_sdiff, List.mem_toFinset, mem_getActiveValidatorIndices within] at member
+      (validator.exitEpoch = getCurrentEpoch state ∨ .pq ≤ fork) := by
+  simp only [Finset.mem_sdiff, List.mem_toFinset, mem_getActiveValidatorIndices within inRange]
+    at member
   obtain ⟨⟨validator, found, attesting⟩, outside⟩ := member
   refine ⟨validator, found, ?_⟩
+  by_cases pq : Fork.pq ≤ fork
+  · exact .inr pq
+  left
   have previous := getPreviousEpoch_toNat state
-  have active := isActiveValidator_of_isAttestingAtFork found attesting
-  have notAttesting : isAttestingAtFork state index validator (getCurrentEpoch state) = false := by
-    cases now : isAttestingAtFork state index validator (getCurrentEpoch state)
-    · rfl
-    · exact absurd ⟨validator, found, now⟩ outside
-  -- An active validator that is not active a moment later has its exit epoch then.
-  have exits (inactive : isActiveValidator validator (getCurrentEpoch state) = false) :
-      validator.exitEpoch = getCurrentEpoch state := by
-    simp only [isActiveValidator, Bool.and_eq_true, Bool.and_eq_false_imp, decide_eq_true_eq,
-      decide_eq_false_iff_not, UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt, Nat.not_lt]
-      at active inactive
-    apply UInt64.toNat_inj.mp
-    have := inactive (by omega)
-    omega
-  unfold isAttestingAtFork at attesting notAttesting
-  split at attesting
-  · -- From PQ the record of the validator is read the same at both epochs.
-    rename_i pq
-    rw [dite_eq_left pq] at notAttesting
-    obtain ⟨record, w, recorded, read, -, from', upto⟩ :=
-      (isAttestingValidator_eq_true_iff pq).mp attesting
+  unfold isAttestingAtFork at attesting
+  rw [dite_eq_right pq] at attesting
+  have inactive : isActiveValidator validator (getCurrentEpoch state) = false := by
     cases now : isActiveValidator validator (getCurrentEpoch state)
-    · exact .inl (exits now)
-    · right
-      refine ⟨pq, record, recorded, UInt64.toNat_inj.mp ?_⟩
-      have still : ¬ (record.attesterActivationEpoch ≤ getCurrentEpoch state ∧
-          getCurrentEpoch state < record.attesterExitEpoch) := fun ⟨lo, hi⟩ =>
-        Bool.false_ne_true (notAttesting.symm.trans ((isAttestingValidator_eq_true_iff pq).mpr
-          ⟨record, validator, recorded, found, now, lo, hi⟩))
-      simp only [UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt] at from' upto still
-      omega
-  · rename_i pq
-    rw [dite_eq_right pq] at notAttesting
-    exact .inl (exits notAttesting)
+    · rfl
+    · refine absurd ⟨validator, found, ?_⟩ outside
+      unfold isAttestingAtFork
+      rw [dite_eq_right pq]
+      exact now
+  -- An active validator that is not active a moment later has its exit epoch then.
+  simp only [isActiveValidator, Bool.and_eq_true, Bool.and_eq_false_imp, decide_eq_true_eq,
+    decide_eq_false_iff_not, UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt, Nat.not_lt]
+    at attesting inactive
+  apply UInt64.toNat_inj.mp
+  have := inactive (by omega)
+  omega
 
 /-- Before PQ, a validator active in the previous epoch and not in the current one exits at the
 current one.
@@ -176,9 +163,9 @@ theorem exists_exitEpoch_eq_of_mem_sdiff_active_of_beforePq (within : state.Regi
       (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset) :
     ∃ validator, state.validators.data[index.toNat]? = some validator ∧
       validator.exitEpoch = getCurrentEpoch state := by
-  obtain ⟨validator, found, exits⟩ := exists_exitEpoch_eq_of_mem_sdiff_active within member
-  exact ⟨validator, found, exits.resolve_right fun ⟨pq, _⟩ =>
-    Nat.not_le_of_lt beforePq pq⟩
+  obtain ⟨validator, found, exits⟩ := exists_exitEpoch_eq_of_mem_sdiff_active within
+    (AttestingSetsInRange.of_lt beforePq state) member
+  exact ⟨validator, found, exits.resolve_right (Nat.not_le_of_lt beforePq)⟩
 
 /-- A passing test of justification bounds the stake of a target set by the stake of a vote set.
 

@@ -50,18 +50,19 @@ theorem computeAdversarialWeight_steps {head : Root} {balanceSource : BeaconStat
     (result : store.computeAdversarialWeight config head balanceSource startSlot endSlot =
       .ok adversary) :
     ∃ weight share equivocation,
-      store.computeCommitteeWeightBetweenSlots head balanceSource startSlot endSlot =
+      store.computeCommitteeWeightBetweenSlots config head balanceSource startSlot endSlot =
         .ok weight ∧
       mulChecked (weight / 100) config.CONFIRMATION_BYZANTINE_THRESHOLD = .ok share ∧
-      store.getEquivocationScore head balanceSource startSlot endSlot = .ok equivocation ∧
+      store.getEquivocationScore config head balanceSource startSlot endSlot = .ok equivocation ∧
       adversary = saturatingSub share equivocation := by
   simp only [computeAdversarialWeight, bind_ok_iff, mapError_ok_iff] at result
   obtain ⟨⟨weight, members⟩, pairOk, share, shareOk, rest⟩ := result
   -- The members come from the weight, or are read again when the weight did not need them.
   obtain ⟨participants, found, rest⟩ :
-      ∃ participants, store.getCommitteesBetweenSlots head startSlot endSlot = .ok participants ∧
+      ∃ participants, store.getCommitteesBetweenSlots config head startSlot endSlot =
+        .ok participants ∧
         ∃ equivocation,
-          store.getEquivocationScoreOf balanceSource participants = .ok equivocation ∧
+          store.getEquivocationScoreOf config balanceSource participants = .ok equivocation ∧
             adversary = saturatingSub share equivocation := by
     cases members with
     | none =>
@@ -91,10 +92,11 @@ The threshold is in percent.
 The share is then at most the adversary plus the stake of the equivocators. -/
 theorem computeAdversarialWeight_share {head : Root} {balanceSource : BeaconState preset fork}
     {startSlot endSlot : Slot} {weight equivocation adversary : Gwei}
-    (weightOk : store.computeCommitteeWeightBetweenSlots head balanceSource startSlot endSlot =
+    (weightOk :
+      store.computeCommitteeWeightBetweenSlots config head balanceSource startSlot endSlot =
       .ok weight)
     (equivocationOk :
-      store.getEquivocationScore head balanceSource startSlot endSlot = .ok equivocation)
+      store.getEquivocationScore config head balanceSource startSlot endSlot = .ok equivocation)
     (result : store.computeAdversarialWeight config head balanceSource startSlot endSlot =
       .ok adversary) :
     weight.toNat / 100 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤
@@ -155,7 +157,8 @@ theorem computeSafetyThreshold_of_steps {head root : Root}
     (boostOk : computeProposerScore config balanceSource = .ok proposerScore)
     (firstOk : addChecked parentBlock.slot 1 = .ok firstSlot)
     (lastOk : subChecked currentSlot 1 = .ok lastSlot)
-    (weightOk : store.computeCommitteeWeightBetweenSlots head balanceSource firstSlot lastSlot =
+    (weightOk :
+      store.computeCommitteeWeightBetweenSlots config head balanceSource firstSlot lastSlot =
       .ok maximumSupport)
     (discountOk :
       store.computeEmptySlotSupportDiscount config head balanceSource root = .ok discount)
@@ -194,7 +197,8 @@ theorem discount_le_of_computeSafetyThreshold {head root : Root}
     (boostOk : computeProposerScore config balanceSource = .ok proposerScore)
     (firstOk : addChecked parentBlock.slot 1 = .ok firstSlot)
     (lastOk : subChecked currentSlot 1 = .ok lastSlot)
-    (weightOk : store.computeCommitteeWeightBetweenSlots head balanceSource firstSlot lastSlot =
+    (weightOk :
+      store.computeCommitteeWeightBetweenSlots config head balanceSource firstSlot lastSlot =
       .ok maximumSupport)
     (discountOk :
       store.computeEmptySlotSupportDiscount config head balanceSource root = .ok discount)
@@ -222,7 +226,8 @@ theorem computeSafetyThreshold_bound {head root : Root} {balanceSource : BeaconS
     (boostOk : computeProposerScore config balanceSource = .ok proposerScore)
     (firstOk : addChecked parentBlock.slot 1 = .ok firstSlot)
     (lastOk : subChecked currentSlot 1 = .ok lastSlot)
-    (weightOk : store.computeCommitteeWeightBetweenSlots head balanceSource firstSlot lastSlot =
+    (weightOk :
+      store.computeCommitteeWeightBetweenSlots config head balanceSource firstSlot lastSlot =
       .ok maximumSupport)
     (discountOk :
       store.computeEmptySlotSupportDiscount config head balanceSource root = .ok discount)
@@ -264,7 +269,7 @@ theorem computeSafetyThreshold_eq_ok {head root : Root} {balanceSource : BeaconS
       store.block block.parentRoot = .ok parentBlock ∧
       computeProposerScore config balanceSource = .ok proposerScore ∧
       addChecked parentBlock.slot 1 = .ok firstSlot ∧ subChecked currentSlot 1 = .ok lastSlot ∧
-      store.computeCommitteeWeightBetweenSlots head balanceSource firstSlot lastSlot =
+      store.computeCommitteeWeightBetweenSlots config head balanceSource firstSlot lastSlot =
         .ok maximumSupport ∧
       store.computeEmptySlotSupportDiscount config head balanceSource root = .ok discount ∧
       store.getAdversarialWeight config head balanceSource root = .ok adversary := by
@@ -310,9 +315,10 @@ theorem computeAdversarialWeight_eq_ok {head : Root} {balanceSource : BeaconStat
     (result : store.computeAdversarialWeight config head balanceSource startSlot endSlot =
       .ok adversary) :
     ∃ weight equivocation,
-      store.computeCommitteeWeightBetweenSlots head balanceSource startSlot endSlot =
+      store.computeCommitteeWeightBetweenSlots config head balanceSource startSlot endSlot =
         .ok weight ∧
-      store.getEquivocationScore head balanceSource startSlot endSlot = .ok equivocation := by
+      store.getEquivocationScore config head balanceSource startSlot endSlot =
+        .ok equivocation := by
   obtain ⟨weight, -, equivocation, weightOk, -, equivocationOk, -⟩ :=
     computeAdversarialWeight_steps result
   exact ⟨weight, equivocation, weightOk, equivocationOk⟩
@@ -362,47 +368,50 @@ theorem stake_le_of_getTotalBalance {balanceSource : BeaconState preset fork}
   rw [total]
   exact le_max_of_le_right (stake_mono fun v member => List.mem_toFinset.mpr (among v member))
 
-/-- A validator that the source of balances holds, and that counts in its active stake, attests
-there by the filter of the store: active before PQ, attesting from PQ. -/
+/-- Before PQ, a validator that the source of balances holds and that is active there passes the
+filter `attestsIn`. From PQ the store filters by the voters of fork choice instead. -/
 theorem attestsIn_of_attesting {balanceSource : BeaconState preset fork} {v : ValidatorIndex}
-    {validator : Validator} {epoch : Epoch}
+    {validator : Validator} {epoch : Epoch} (before : fork < .pq)
     (found : balanceSource.validators.data[v.toNat]? = some validator)
     (attesting : isAttestingAtFork balanceSource v validator epoch = true) :
     attestsIn balanceSource v epoch = .ok true := by
-  unfold attestsIn
-  split
-  · rename_i pq
-    have counts : isAttestingValidator balanceSource pq v epoch = true := by
-      simpa [isAttestingAtFork, pq] using attesting
-    obtain ⟨record, -, recordFound, -⟩ := (isAttestingValidator_eq_true_iff pq).mp counts
-    simp [recordFound, validatorAt, getValidator, Except.mapError, found, counts, bind,
-      Except.bind, pure, Except.pure]
-  · rename_i pq
-    rw [isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)] at attesting
-    simp [validatorAt, getValidator, Except.mapError, found, attesting, bind, Except.bind, pure,
-      Except.pure]
+  have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
+  rw [isAttestingAtFork_of_lt before] at attesting
+  simp [attestsIn, notPq, validatorAt, getValidator, Except.mapError, found, attesting, bind,
+    Except.bind, pure, Except.pure]
 
-/-- A validator that the filter of the store passes is held by the source of balances, and counts
-in its active stake: active before PQ, attesting from PQ. -/
+/-- Before PQ, a validator that passes the filter `attestsIn` is held by the source of balances and
+active there. -/
 theorem exists_attesting_of_attestsIn {balanceSource : BeaconState preset fork}
-    {v : ValidatorIndex} {epoch : Epoch} (computed : attestsIn balanceSource v epoch = .ok true) :
+    {v : ValidatorIndex} {epoch : Epoch} (before : fork < .pq)
+    (computed : attestsIn balanceSource v epoch = .ok true) :
     ∃ validator, balanceSource.validators.data[v.toNat]? = some validator ∧
       isAttestingAtFork balanceSource v validator epoch = true := by
-  unfold attestsIn at computed
-  split at computed
-  · rename_i pq
-    split at computed
-    · simp [pure, Except.pure] at computed
-    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-      obtain ⟨validator, found, attesting⟩ := computed
-      exact ⟨validator, validatorAt_ok_iff.mp found,
-        by simpa [isAttestingAtFork, pq] using attesting⟩
-  · rename_i pq
-    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨validator, found, active⟩ := computed
-    refine ⟨validator, validatorAt_ok_iff.mp found, ?_⟩
-    rw [isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)]
-    simpa using active.symm
+  have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
+  simp only [attestsIn, notPq, ↓reduceIte, bind_ok_iff, pure, Except.pure,
+    Except.ok.injEq] at computed
+  obtain ⟨validator, found, active⟩ := computed
+  refine ⟨validator, validatorAt_ok_iff.mp found, ?_⟩
+  rw [isAttestingAtFork_of_lt before]
+  simpa using active.symm
+
+/-- From PQ every validator that attests in the epoch of a state is a voter of fork choice there.
+
+On time the voters are the attesting sets of the state's epoch and the next, so this holds; when
+the state is delayed only the core of its epoch votes, and an orbit member is not counted. Readers
+take it as a premise (r684). Before PQ it holds by `ForkChoiceVotersCover.of_lt`. -/
+def ForkChoiceVotersCover (config : Config) (store : Store preset fork)
+    (state : BeaconState preset fork) : Prop :=
+  ∀ (pq : .pq ≤ fork) (indices : List ValidatorIndex),
+    store.getForkChoiceIndices config state pq = .ok indices → ∀ v validator,
+      state.validators.data[v.toNat]? = some validator →
+        isAttestingAtFork state v validator (getCurrentEpoch state) = true → v ∈ indices
+
+/-- Before PQ no voter of fork choice is read, so the premise holds. -/
+theorem ForkChoiceVotersCover.of_lt {config : Config} {store : Store preset fork}
+    (before : fork < .pq) (state : BeaconState preset fork) :
+    ForkChoiceVotersCover config store state :=
+  fun pq => absurd pq (Nat.not_le_of_lt before)
 
 /-- A range with a whole epoch weighs at least the total stake of the active validators.
 
@@ -411,8 +420,9 @@ A validator weighs its effective balance in the source of balances.
 It is active when it is active in the current epoch of that source. -/
 theorem stake_le_computeCommitteeWeightBetweenSlots_of_covered {head : Root}
     {balanceSource : BeaconState preset fork} {startSlot endSlot : Slot} {weight : Gwei}
-    (covered : isFullValidatorSetCovered preset startSlot endSlot = .ok true)
-    (weightOk : store.computeCommitteeWeightBetweenSlots head balanceSource startSlot endSlot =
+    (before : fork < .pq) (covered : isFullValidatorSetCovered preset startSlot endSlot = .ok true)
+    (weightOk :
+      store.computeCommitteeWeightBetweenSlots config head balanceSource startSlot endSlot =
       .ok weight) :
     -- The store weighs such a range by the total active balance, not by its committees.
     --
@@ -420,7 +430,7 @@ theorem stake_le_computeCommitteeWeightBetweenSlots_of_covered {head : Root}
     stake (fun v => balanceAt balanceSource v.toNat)
         (getActiveValidatorIndices balanceSource (getCurrentEpoch balanceSource)).toFinset ≤
       weight.toNat := by
-  rw [computeCommitteeWeightBetweenSlots_of_covered covered, mapError_ok_iff] at weightOk
+  rw [computeCommitteeWeightBetweenSlots_of_covered before covered, mapError_ok_iff] at weightOk
   exact stake_le_of_getTotalBalance (getTotalActiveBalance_ok weightOk)
     fun v member => List.mem_toFinset.mp member
 
@@ -428,37 +438,53 @@ theorem stake_le_computeCommitteeWeightBetweenSlots_of_covered {head : Root}
 
 A member weighs its effective balance in the source of balances.
 
-It counts when that source holds it and it counts in the active stake there, in the epoch of that
-source: before PQ it is active, from PQ it attests.
+It counts when that source holds it and the store counts it: before PQ when it is active in the
+epoch of that source, from PQ when it is a voter of fork choice there.
 
 Each member of the set must be in every set of members that the store reads for the range. -/
 theorem stake_le_computeCommitteeWeightBetweenSlots_of_reads {head : Root}
     {balanceSource : BeaconState preset fork} {startSlot endSlot : Slot} {weight : Gwei}
     {W : Finset ValidatorIndex}
-    (weightOk : store.computeCommitteeWeightBetweenSlots head balanceSource startSlot endSlot =
+    (weightOk :
+      store.computeCommitteeWeightBetweenSlots config head balanceSource startSlot endSlot =
       .ok weight)
     (inside : ∀ v ∈ W, (∀ participants,
-      store.getCommitteesBetweenSlots head startSlot endSlot = .ok participants →
+      store.getCommitteesBetweenSlots config head startSlot endSlot = .ok participants →
         v ∈ participants) ∧ ∃ validator,
       balanceSource.validators.data[v.toNat]? = some validator ∧
-        isAttestingAtFork balanceSource v validator (getCurrentEpoch balanceSource) = true) :
+        (fork < .pq →
+          isAttestingAtFork balanceSource v validator (getCurrentEpoch balanceSource) = true) ∧
+        ∀ (pq : .pq ≤ fork) indices,
+          store.getForkChoiceIndices config balanceSource pq = .ok indices → v ∈ indices) :
     stake (fun v => balanceAt balanceSource v.toNat) W ≤ weight.toNat := by
   by_cases empty : endSlot < startSlot
   · have : W = ∅ := Finset.eq_empty_of_forall_notMem fun v member => by
       have := (inside v member).1 ∅ (getCommitteesBetweenSlots_of_gt empty)
       simp at this
     simp [this, stake_empty]
+  have notGt : ¬startSlot > endSlot := empty
+  by_cases pq : Fork.pq ≤ fork
+  · -- From PQ the members of the committees that are voters of fork choice weigh.
+    simp only [computeCommitteeWeightBetweenSlots, computeCommitteeWeightAndMembers, notGt,
+      ↓reduceIte, pq, ↓reduceDIte, bind_ok_iff, mapError_ok_iff, pure, Except.pure,
+      Except.ok.injEq] at weightOk
+    obtain ⟨_, ⟨found, foundOk, indices, indicesOk, total, totalOk, rfl⟩, rfl⟩ := weightOk
+    refine stake_le_of_getTotalBalance totalOk fun v member => ?_
+    obtain ⟨inParticipants, -, -, -, voter⟩ := inside v member
+    exact List.mem_filter.mpr ⟨Std.TreeSet.mem_toList.mpr (inParticipants found foundOk),
+      by simpa using voter pq indices indicesOk⟩
+  have before : fork < .pq := Nat.lt_of_not_le pq
   -- A whole epoch weighs the total active balance, which counts every active validator.
   by_cases whole : isFullValidatorSetCovered preset startSlot endSlot = .ok true
   · refine (stake_mono fun v member => List.mem_toFinset.mpr ?_).trans
-      (stake_le_computeCommitteeWeightBetweenSlots_of_covered whole weightOk)
-    obtain ⟨-, validator, atIndex, attesting⟩ := inside v member
-    exact mem_getActiveValidatorIndices_of_attesting atIndex attesting
-  have notGt : ¬startSlot > endSlot := empty
+      (stake_le_computeCommitteeWeightBetweenSlots_of_covered before whole weightOk)
+    obtain ⟨-, validator, atIndex, attesting, -⟩ := inside v member
+    exact mem_getActiveValidatorIndices_of_attesting atIndex (attesting before)
   simp only [computeCommitteeWeightBetweenSlots, bind_ok_iff, pure, Except.pure,
     Except.ok.injEq] at weightOk
   obtain ⟨⟨_, members⟩, weightOk, rfl⟩ := weightOk
-  simp only [computeCommitteeWeightAndMembers, notGt, ↓reduceIte, bind_ok_iff] at weightOk
+  simp only [computeCommitteeWeightAndMembers, notGt, ↓reduceIte, pq, ↓reduceDIte,
+    bind_ok_iff] at weightOk
   obtain ⟨covered, coveredOk, weightOk⟩ := weightOk
   cases covered
   · -- The members of the committees count once each, when active.
@@ -469,10 +495,10 @@ theorem stake_le_computeCommitteeWeightBetweenSlots_of_reads {head : Root}
     simp only [committeeWeightOf, bind_ok_iff, mapError_ok_iff] at weighed
     obtain ⟨active, activeOk, totalOk⟩ := weighed
     refine stake_le_of_getTotalBalance totalOk fun v member => ?_
-    obtain ⟨inParticipants, validator, atIndex, attesting⟩ := inside v member
+    obtain ⟨inParticipants, validator, atIndex, attesting, -⟩ := inside v member
     exact mem_filterM_ok_of_test activeOk
       (Std.TreeSet.mem_toList.mpr (inParticipants found foundOk))
-      (attestsIn_of_attesting atIndex attesting)
+      (attestsIn_of_attesting before atIndex (attesting before))
   · exact absurd coveredOk whole
 
 /-- The store's weight of the committees of a range covers the stake of their active members.
@@ -480,12 +506,16 @@ theorem stake_le_computeCommitteeWeightBetweenSlots_of_reads {head : Root}
 A member weighs its effective balance in the source of balances.
 
 It counts when that source holds it and it counts in the active stake there, in the epoch of that
-source: before PQ it is active, from PQ it attests. -/
+source: before PQ it is active, from PQ it attests. From PQ the store weighs only the voters of
+fork choice, which must cover those that attest (`ForkChoiceVotersCover`). -/
 theorem stake_le_computeCommitteeWeightBetweenSlots {head : Root}
     {balanceSource : BeaconState preset fork} {startSlot endSlot : Slot}
     {participants : Std.TreeSet ValidatorIndex} {weight : Gwei} {W : Finset ValidatorIndex}
-    (participantsOk : store.getCommitteesBetweenSlots head startSlot endSlot = .ok participants)
-    (weightOk : store.computeCommitteeWeightBetweenSlots head balanceSource startSlot endSlot =
+    (cover : store.ForkChoiceVotersCover config balanceSource)
+    (participantsOk :
+      store.getCommitteesBetweenSlots config head startSlot endSlot = .ok participants)
+    (weightOk :
+      store.computeCommitteeWeightBetweenSlots config head balanceSource startSlot endSlot =
       .ok weight)
     (inside : ∀ v ∈ W, v ∈ participants ∧ ∃ validator,
       balanceSource.validators.data[v.toNat]? = some validator ∧
@@ -495,7 +525,9 @@ theorem stake_le_computeCommitteeWeightBetweenSlots {head : Root}
     -- It reads the effective balances of their active members.
     stake (fun v => balanceAt balanceSource v.toNat) W ≤ weight.toNat := by
   refine stake_le_computeCommitteeWeightBetweenSlots_of_reads weightOk fun v member => ?_
-  refine ⟨fun read readOk => ?_, (inside v member).2⟩
+  obtain ⟨validator, atIndex, attesting⟩ := (inside v member).2
+  refine ⟨fun read readOk => ?_, validator, atIndex, fun _ => attesting,
+    fun pq indices indicesOk => cover pq indices indicesOk v validator atIndex attesting⟩
   rw [participantsOk, Except.ok.injEq] at readOk
   exact readOk ▸ (inside v member).1
 
@@ -506,19 +538,24 @@ theorem exists_stake_of_getNodeSupportBetweenSlots {head : Root}
     {balanceSource : BeaconState preset fork} {nodes : List ForkChoiceNode}
     {startSlot endSlot : Slot} {support : Gwei}
     (supportOk :
-      store.getNodeSupportBetweenSlots head balanceSource nodes startSlot endSlot = .ok support) :
+      store.getNodeSupportBetweenSlots config head balanceSource nodes startSlot endSlot =
+        .ok support) :
     -- The votes are the stake of the voters.
     --
     -- The voters are the members of those committees whose votes the store counts.
     ∃ (participants : Std.TreeSet ValidatorIndex) (voters : Finset ValidatorIndex),
-      store.getCommitteesBetweenSlots head startSlot endSlot = .ok participants ∧
+      store.getCommitteesBetweenSlots config head startSlot endSlot = .ok participants ∧
       (∀ v, v ∈ voters ↔ v ∈ participants ∧
-        -- The source of balances holds a voter, not slashed and counting in its active stake.
+        -- The source of balances holds a voter, not slashed, that the store counts there.
         --
-        -- Before PQ it is active in the epoch of that source, and from PQ it attests there.
+        -- Before PQ it is active in the epoch of that source, and from PQ it is a voter of fork
+        -- choice in that source.
         (∃ validator, balanceSource.validators.data[v.toNat]? = some validator ∧
           validator.slashed = false ∧
-          isAttestingAtFork balanceSource v validator (getCurrentEpoch balanceSource) = true) ∧
+          (fork < .pq →
+            isAttestingAtFork balanceSource v validator (getCurrentEpoch balanceSource) = true) ∧
+          ∀ (pq : .pq ≤ fork) indices,
+            store.getForkChoiceIndices config balanceSource pq = .ok indices → v ∈ indices) ∧
         -- The store does not know a voter to equivocate.
         v ∉ store.equivocatingIndices ∧
         -- The latest message of a voter supports one of the nodes, not a descendant of one.
@@ -527,29 +564,77 @@ theorem exists_stake_of_getNodeSupportBetweenSlots {head : Root}
       -- A validator weighs its effective balance in the source of balances.
       stake (fun v => balanceAt balanceSource v.toNat) voters = support.toNat := by
   classical
-  simp only [getNodeSupportBetweenSlots, bind_ok_iff] at supportOk
-  obtain ⟨participants, participantsOk, counted, countedOk, summed⟩ := supportOk
-  -- The filter keeps the members of the committees that the source holds, not slashed and active.
-  have kept : ∀ v, v ∈ counted ↔ v ∈ participants ∧
-      ∃ validator, balanceSource.validators.data[v.toNat]? = some validator ∧
-        validator.slashed = false ∧
-        isAttestingAtFork balanceSource v validator (getCurrentEpoch balanceSource) = true := by
-    intro v
-    constructor
-    · intro member
-      have passes := passes_of_mem_filterM_ok countedOk member
-      simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Bool.and_eq_true,
-        Bool.not_eq_true'] at passes
-      obtain ⟨validator, found, unslashed, attesting⟩ := passes
-      exact ⟨Std.TreeSet.mem_toList.mp (mem_of_filterM_ok countedOk member), validator,
-        validatorAt_ok_iff.mp found, unslashed, attesting⟩
-    · rintro ⟨inside, validator, found, unslashed, isActive⟩
-      refine mem_filterM_ok_of_test countedOk (Std.TreeSet.mem_toList.mpr inside) ?_
-      simp [validatorAt, getValidator, Except.mapError, found, unslashed, isActive, bind,
-        Except.bind, pure, Except.pure]
-  have distinct : counted.Nodup :=
-    (sublist_of_filterM_ok countedOk).nodup
-      (Std.TreeSet.distinct_toList.imp Std.ReflCmp.ne_of_cmp_ne_eq)
+  -- The filter keeps the members of the committees that the source holds, not slashed and counted:
+  -- active before PQ, and from PQ voters of fork choice.
+  obtain ⟨participants, counted, participantsOk, summed, kept, distinct⟩ :
+      ∃ (participants : Std.TreeSet ValidatorIndex) (counted : List ValidatorIndex),
+        store.getCommitteesBetweenSlots config head startSlot endSlot = .ok participants ∧
+        sumGwei counted (fun index => (do
+          match store.latestMessages[index]? with
+          | none => return 0
+          | some message =>
+            if (← store.getSupportedNode message) ∈ nodes ∧
+                index ∉ store.equivocatingIndices then
+              return (← validatorAt balanceSource index).effectiveBalance
+            else return 0 : Except ForkChoiceError Gwei)) = .ok support ∧
+        (∀ v, v ∈ counted ↔ v ∈ participants ∧
+          ∃ validator, balanceSource.validators.data[v.toNat]? = some validator ∧
+            validator.slashed = false ∧
+            (fork < .pq →
+              isAttestingAtFork balanceSource v validator (getCurrentEpoch balanceSource) = true) ∧
+            ∀ (pq : .pq ≤ fork) indices,
+              store.getForkChoiceIndices config balanceSource pq = .ok indices → v ∈ indices) ∧
+        counted.Nodup := by
+    by_cases pq : Fork.pq ≤ fork
+    · simp only [getNodeSupportBetweenSlots, pq, ↓reduceDIte, bind_ok_iff] at supportOk
+      obtain ⟨participants, participantsOk, indices, indicesOk, voters, votersEq, counted,
+        countedOk, summed⟩ := supportOk
+      simp only [pure, Except.pure, Except.ok.injEq] at votersEq
+      subst votersEq
+      refine ⟨participants, counted, participantsOk, summed, fun v => ⟨fun member => ?_, ?_⟩,
+        (sublist_of_filterM_ok countedOk).nodup
+          (Std.TreeSet.distinct_toList.imp Std.ReflCmp.ne_of_cmp_ne_eq)⟩
+      · have passes := passes_of_mem_filterM_ok countedOk member
+        simp only [bind_ok_iff, pure, Except.pure] at passes
+        obtain ⟨validator, found, passes⟩ := passes
+        split at passes
+        · simp at passes
+        rename_i unslashed
+        simp only [Except.ok.injEq, List.contains_iff_mem] at passes
+        refine ⟨Std.TreeSet.mem_toList.mp (mem_of_filterM_ok countedOk member), validator,
+          validatorAt_ok_iff.mp found, by simpa using unslashed,
+          fun before => absurd pq (Nat.not_le_of_lt before), fun _ read readOk => ?_⟩
+        rw [indicesOk, Except.ok.injEq] at readOk
+        exact readOk ▸ passes
+      · rintro ⟨inside, validator, found, unslashed, -, voter⟩
+        refine mem_filterM_ok_of_test countedOk (Std.TreeSet.mem_toList.mpr inside) ?_
+        simp [validatorAt, getValidator, Except.mapError, found, unslashed,
+          voter pq indices indicesOk, bind, Except.bind, pure, Except.pure]
+    · simp only [getNodeSupportBetweenSlots, pq, ↓reduceDIte, bind_ok_iff] at supportOk
+      obtain ⟨participants, participantsOk, voters, votersEq, counted, countedOk, summed⟩ :=
+        supportOk
+      simp only [pure, Except.pure, Except.ok.injEq] at votersEq
+      subst votersEq
+      refine ⟨participants, counted, participantsOk, summed, fun v => ⟨fun member => ?_, ?_⟩,
+        (sublist_of_filterM_ok countedOk).nodup
+          (Std.TreeSet.distinct_toList.imp Std.ReflCmp.ne_of_cmp_ne_eq)⟩
+      · have passes := passes_of_mem_filterM_ok countedOk member
+        simp only [bind_ok_iff, pure, Except.pure] at passes
+        obtain ⟨validator, found, passes⟩ := passes
+        split at passes
+        · simp at passes
+        rename_i unslashed
+        simp only [Except.ok.injEq] at passes
+        exact ⟨Std.TreeSet.mem_toList.mp (mem_of_filterM_ok countedOk member), validator,
+          validatorAt_ok_iff.mp found, by simpa using unslashed,
+          fun before => by rw [isAttestingAtFork_of_lt before]; simpa [isActiveValidatorAtFork,
+            pq] using passes.symm, fun pq' => absurd pq' pq⟩
+      · rintro ⟨inside, validator, found, unslashed, attesting, -⟩
+        refine mem_filterM_ok_of_test countedOk (Std.TreeSet.mem_toList.mpr inside) ?_
+        have active := attesting (Nat.lt_of_not_le pq)
+        rw [isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)] at active
+        simp [validatorAt, getValidator, Except.mapError, found, unslashed, active,
+          isActiveValidatorAtFork, bind, Except.bind, pure, Except.pure]
   -- The vote of a validator counts when it is no known equivocator and supports one of the nodes.
   refine ⟨participants, counted.toFinset.filter fun v => v ∉ store.equivocatingIndices ∧
     ∃ message supported, store.latestMessages[v]? = some message ∧
@@ -593,8 +678,10 @@ The weight may be that of a range from the same slot that ends later. -/
 theorem getNodeSupportBetweenSlots_le {head : Root} {balanceSource : BeaconState preset fork}
     {nodes : List ForkChoiceNode} {startSlot shortEnd endSlot : Slot} {support weight : Gwei}
     (supportOk :
-      store.getNodeSupportBetweenSlots head balanceSource nodes startSlot shortEnd = .ok support)
-    (weightOk : store.computeCommitteeWeightBetweenSlots head balanceSource startSlot endSlot =
+      store.getNodeSupportBetweenSlots config head balanceSource nodes startSlot shortEnd =
+        .ok support)
+    (weightOk :
+      store.computeCommitteeWeightBetweenSlots config head balanceSource startSlot endSlot =
       .ok weight)
     (le : shortEnd ≤ endSlot) : support.toNat ≤ weight.toNat := by
   -- The votes are the stake of voters that are active members of the committees.
@@ -602,9 +689,9 @@ theorem getNodeSupportBetweenSlots_le {head : Root} {balanceSource : BeaconState
     exists_stake_of_getNodeSupportBetweenSlots supportOk
   rw [← staked]
   refine stake_le_computeCommitteeWeightBetweenSlots_of_reads weightOk fun v member => ?_
-  obtain ⟨inside, ⟨validator, found, -, isActive⟩, -⟩ := (members v).mp member
+  obtain ⟨inside, ⟨validator, found, -, counted⟩, -⟩ := (members v).mp member
   exact ⟨fun long longOk => mem_getCommitteesBetweenSlots_of_le shortOk longOk le inside,
-    validator, found, isActive⟩
+    validator, found, counted⟩
 
 /-- The steps of a discount that the store computes, given the block and its parent.
 
@@ -631,7 +718,7 @@ theorem computeEmptySlotSupportDiscount_steps {head root : Root}
         --
         -- It runs from the slot after the parent to the slot before the block.
         subChecked block.slot 1 = .ok lastSlot ∧
-        store.getNodeSupportBetweenSlots head balanceSource parentNodes firstSlot lastSlot =
+        store.getNodeSupportBetweenSlots config head balanceSource parentNodes firstSlot lastSlot =
           .ok parentSupport ∧
         store.computeAdversarialWeight config head balanceSource firstSlot lastSlot =
           .ok adversary ∧
@@ -681,7 +768,8 @@ theorem computeEmptySlotSupportDiscount_le {head root : Root}
     (parentOk : store.block block.parentRoot = .ok parentBlock)
     (firstOk : addChecked parentBlock.slot 1 = .ok firstSlot)
     (lastOk : subChecked currentSlot 1 = .ok lastSlot)
-    (maximumOk : store.computeCommitteeWeightBetweenSlots head balanceSource firstSlot lastSlot =
+    (maximumOk :
+      store.computeCommitteeWeightBetweenSlots config head balanceSource firstSlot lastSlot =
       .ok maximumSupport)
     (discountOk :
       store.computeEmptySlotSupportDiscount config head balanceSource root = .ok discount)
@@ -711,7 +799,8 @@ theorem computeSafetyThreshold_of_le_currentSlot {head root : Root}
     (boostOk : computeProposerScore config balanceSource = .ok proposerScore)
     (firstOk : addChecked parentBlock.slot 1 = .ok firstSlot)
     (lastOk : subChecked currentSlot 1 = .ok lastSlot)
-    (weightOk : store.computeCommitteeWeightBetweenSlots head balanceSource firstSlot lastSlot =
+    (weightOk :
+      store.computeCommitteeWeightBetweenSlots config head balanceSource firstSlot lastSlot =
       .ok maximumSupport)
     (discountOk :
       store.computeEmptySlotSupportDiscount config head balanceSource root = .ok discount)
@@ -746,11 +835,12 @@ This supplies the Byzantine share in arXiv 2405.00549v4, Assumption 2 and Defini
 theorem threshold_mul_stake_le_of_computeAdversarialWeight {W : Finset ValidatorIndex}
     {head : Root} {balanceSource : BeaconState preset fork} {startSlot endSlot : Slot}
     {weight equivocation adversary : Gwei}
-    (weightOk : store.computeCommitteeWeightBetweenSlots head balanceSource startSlot endSlot =
+    (weightOk :
+      store.computeCommitteeWeightBetweenSlots config head balanceSource startSlot endSlot =
       .ok weight)
     -- The adversary and the equivocation score are those of that range.
     (equivocationOk :
-      store.getEquivocationScore head balanceSource startSlot endSlot = .ok equivocation)
+      store.getEquivocationScore config head balanceSource startSlot endSlot = .ok equivocation)
     (rangeOk : store.computeAdversarialWeight config head balanceSource startSlot endSlot =
       .ok adversary)
     -- The store's weight of the range of slots must cover the stake of the set.
@@ -799,7 +889,8 @@ theorem lt_two_mul_honest_support_of_isOneConfirmed {J : Set ValidatorIndex}
     (boostOk : computeProposerScore config balanceSource = .ok proposerScore)
     (firstOk : addChecked parentBlock.slot 1 = .ok firstSlot)
     (lastOk : subChecked currentSlot 1 = .ok lastSlot)
-    (maximumOk : store.computeCommitteeWeightBetweenSlots head balanceSource firstSlot lastSlot =
+    (maximumOk :
+      store.computeCommitteeWeightBetweenSlots config head balanceSource firstSlot lastSlot =
       .ok maximumSupport)
     (discountOk :
       store.computeEmptySlotSupportDiscount config head balanceSource root = .ok discount)
@@ -809,10 +900,11 @@ theorem lt_two_mul_honest_support_of_isOneConfirmed {J : Set ValidatorIndex}
     -- The range that the store uses for the block is one such range.
     (rangeOk : store.computeAdversarialWeight config head balanceSource startSlot lastSlot =
       .ok adversary)
-    (weightOk : store.computeCommitteeWeightBetweenSlots head balanceSource startSlot lastSlot =
+    (weightOk :
+      store.computeCommitteeWeightBetweenSlots config head balanceSource startSlot lastSlot =
       .ok weight)
     (equivocationOk :
-      store.getEquivocationScore head balanceSource startSlot lastSlot = .ok equivocation)
+      store.getEquivocationScore config head balanceSource startSlot lastSlot = .ok equivocation)
     (thresholdOk : store.computeSafetyThreshold config head root balanceSource = .ok threshold)
     (supportOk : store.scoreFromTally tally ⟨root, .pending⟩ = .ok support)
     (confirmed : store.isOneConfirmed config optimistic head balanceSource tally root = .ok true)
