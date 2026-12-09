@@ -328,31 +328,43 @@ private theorem FollowStep.of_activity {pq : .pq ≤ fork} {a b : BeaconState pr
   let ⟨u, h⟩ := step.follow unique held
   ⟨step.slot, step.kept, u, h⟩
 
-/-- From PQ, an epoch keeps the records unique and following activation, with no ceiling. -/
-theorem processEpoch_follow {config : Config} {checks : SignatureChecks}
-    {s t : BeaconState preset fork} (pq : .pq ≤ fork) (unique : Unique (records s pq))
-    (held : RecordsFollowActivation s pq) (indexable : s.RegistryIndexable)
-    (live : getCurrentEpoch s < FAR_FUTURE_EPOCH)
-    (computed : processEpoch config checks s = .ok t) :
-    Unique (records t pq) ∧ RecordsFollowActivation t pq ∧ ActivationKept s t ∧
-      t.slot = s.slot := by
-  obtain ⟨before, next, head, step, tail⟩ := processEpoch_cut .registry computed
+/-- The stages before the registry updates keep the records, the validators and the slot. -/
+private theorem keeps_before_registry {config : Config} {checks : SignatureChecks}
+    {ks : List EpochStage} {s t : BeaconState preset fork}
+    (inside : ∀ k ∈ ks, k ∈ EpochStage.stagesBefore .registry)
+    (head : EpochTrace (EpochStage.action config checks) ks s t) :
+    t.attesterRecords = s.attesterRecords ∧ t.validators = s.validators ∧ t.slot = s.slot := by
   have stagesBefore : EpochStage.stagesBefore .registry =
       [.justification, .inactivity, .rewards, .reserveRewards] := rfl
-  have headEq : before.attesterRecords = s.attesterRecords ∧ before.validators = s.validators ∧
-      before.slot = s.slot := by
-    refine head.transport
-      (fun a b => b.attesterRecords = a.attesterRecords ∧ b.validators = a.validators ∧
-        b.slot = a.slot)
-      (fun _ => ⟨rfl, rfl, rfl⟩)
-      (by
-        intro a b c one two
-        exact ⟨two.1.trans one.1, two.2.1.trans one.2.1, two.2.2.trans one.2.2⟩)
-      (fun k member a b ok =>
-        ((EpochStage.action_cases.mp ok).attesterRecords ?_).imp_right (·.imp_right (·.1)))
-    rw [stagesBefore] at member
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
-    rcases member with rfl | rfl | rfl | rfl <;> decide
+  refine head.transport
+    (fun a b => b.attesterRecords = a.attesterRecords ∧ b.validators = a.validators ∧
+      b.slot = a.slot)
+    (fun _ => ⟨rfl, rfl, rfl⟩)
+    (by
+      intro a b c one two
+      exact ⟨two.1.trans one.1, two.2.1.trans one.2.1, two.2.2.trans one.2.2⟩)
+    (fun k member a b ok =>
+      ((EpochStage.action_cases.mp ok).attesterRecords ?_).imp_right (·.imp_right (·.1)))
+  have listed := inside k member
+  rw [stagesBefore] at listed
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
+  rcases listed with rfl | rfl | rfl | rfl <;> decide
+
+/-- From PQ, the registry updates and the stages around them keep the records unique.
+
+The records also keep following activation. -/
+private theorem follow_through_registry {config : Config} {checks : SignatureChecks}
+    {rest : List EpochStage} {s before next t : BeaconState preset fork} (pq : .pq ≤ fork)
+    (unique : Unique (records s pq)) (held : RecordsFollowActivation s pq)
+    (indexable : s.RegistryIndexable) (live : getCurrentEpoch s < FAR_FUTURE_EPOCH)
+    (other : ∀ k ∈ rest, k ≠ .registry)
+    (head :
+      EpochTrace (EpochStage.action config checks) (EpochStage.stagesBefore .registry) s before)
+    (step : EpochStage.action config checks .registry before = .ok next)
+    (tail : EpochTrace (EpochStage.action config checks) rest next t) :
+    Unique (records t pq) ∧ RecordsFollowActivation t pq ∧ ActivationKept s t ∧
+      t.slot = s.slot := by
+  have headEq := keeps_before_registry (fun _ member => member) head
   have bRecords : records before pq = records s pq := by simp [records, headEq.1]
   have bKept : ActivationKept s before := .of_data (congrArg (·.data) headEq.2.1)
   have bEpoch : getCurrentEpoch before = getCurrentEpoch s := by
@@ -375,14 +387,59 @@ theorem processEpoch_follow {config : Config} {checks : SignatureChecks}
           let ⟨u, h, kept, slot⟩ := applyPendingDepositPq_follow unique held applied
           ⟨slot, kept, u, h⟩)
         (fun _ _ _ => FollowStep.of_activity ⟨rfl, rfl, .of_data rfl⟩) edge
-    · have registry : k ≠ .registry := by
-        rintro rfl
-        exact absurd member (by decide)
-      exact .of_activity (edge.activityStep ⟨registry, deposits⟩)
+    · exact .of_activity (edge.activityStep ⟨other k member, deposits⟩)
   have nEpoch : getCurrentEpoch next = getCurrentEpoch s := by
     simp only [getCurrentEpoch, nSlot, headEq.2.2]
   obtain ⟨tSlot, tKept, tUnique, tHeld⟩ := tailStep (nEpoch ▸ live) nUnique nHeld
   exact ⟨tUnique, tHeld, bKept.trans (nKept.trans tKept), tSlot.trans (nSlot.trans headEq.2.2)⟩
+
+/-- From PQ, an epoch keeps the records unique and following activation, with no ceiling. -/
+theorem processEpoch_follow {config : Config} {checks : SignatureChecks}
+    {s t : BeaconState preset fork} (pq : .pq ≤ fork) (unique : Unique (records s pq))
+    (held : RecordsFollowActivation s pq) (indexable : s.RegistryIndexable)
+    (live : getCurrentEpoch s < FAR_FUTURE_EPOCH)
+    (computed : processEpoch config checks s = .ok t) :
+    Unique (records t pq) ∧ RecordsFollowActivation t pq ∧ ActivationKept s t ∧
+      t.slot = s.slot := by
+  obtain ⟨before, next, head, step, tail⟩ := processEpoch_cut .registry computed
+  exact follow_through_registry pq unique held indexable live (by decide) head step tail
+
+/-- From PQ, each prefix of the epoch schedule keeps the records unique and following activation.
+
+The payload committees read the records after the prefix that ends with the proposer lookahead. -/
+theorem RecordsKept.of_prefix {config : Config} {checks : SignatureChecks}
+    {s t : BeaconState preset fork} (pq : .pq ≤ fork) (holds : RecordsKept s pq)
+    (indexable : s.RegistryIndexable) (live : getCurrentEpoch s < FAR_FUTURE_EPOCH)
+    {ks : List EpochStage} (leading : ks <+: EpochStage.epochStages)
+    (computed : EpochTrace.run (EpochStage.action config checks) ks s = .ok t) :
+    RecordsKept t pq := by
+  have taken := (List.prefix_iff_eq_take.mp leading).symm
+  generalize ks.length = n at taken
+  subst taken
+  have trace := EpochTrace.run_ok_iff.mp computed
+  have split : EpochStage.epochStages = EpochStage.stagesBefore .registry ++
+      .registry :: EpochStage.stagesAfter .registry := rfl
+  have before : (EpochStage.stagesBefore .registry).length = 4 := rfl
+  by_cases short : n ≤ 4
+  · -- The prefix ends before the registry updates, which keep the records.
+    have inside : ∀ k ∈ EpochStage.epochStages.take n, k ∈ EpochStage.stagesBefore .registry := by
+      intro k member
+      rw [split, List.take_append_of_le_length (by omega)] at member
+      exact List.mem_of_mem_take member
+    have kept := keeps_before_registry inside trace
+    exact holds.of_same kept.1 (.of_data (congrArg (·.data) kept.2.1))
+  · -- The prefix runs the registry updates, then a prefix of the later stages.
+    rw [split, List.take_append, List.take_of_length_le (by omega), before,
+      show n - 4 = (n - 5) + 1 by omega, List.take_succ_cons] at trace
+    obtain ⟨mid, head, rest⟩ := EpochTrace.append_iff.mp trace
+    cases rest with
+    | cons step tail =>
+      obtain ⟨u, h, -, -⟩ := follow_through_registry pq (holds.1 pq) holds.2 indexable live
+        (fun k member same => by
+          subst same
+          exact absurd (List.mem_of_mem_take member) (by decide))
+        head step tail
+      exact ⟨fun _ => u, h⟩
 
 /-! ## A slot -/
 

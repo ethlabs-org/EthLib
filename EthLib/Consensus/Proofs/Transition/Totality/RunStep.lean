@@ -512,7 +512,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
             split <;> omega
           rw [firstIs] at maxLe
           omega
-        exact processEpoch_total_of_pq pq conditions.positive conditions.configPositive
+        exact processEpoch_total_of_pq_records pq conditions.positive conditions.configPositive
           conditions.roots conditions.bands fitted conditions.half
           conditions.lookahead last room (by omega) (by omega)
           (loadLe.trans load.1) shaped.balancesMatch shaped.participationMatches
@@ -532,7 +532,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
             (Nat.mul_le_mul (by unfold ptcSize; split <;> omega) loadLe) loadRoom.2.1,
             Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ loadLe))
               loadRoom.2.2⟩)
-          draws.proposers draws.ptc draws.ptcUnique (invariant.records pq)
+          draws.proposers draws.ptc (invariant.records pq)
           conditions.electraCap quotients.reserve headroom
       have beforePq : fork < .pq := Nat.lt_of_not_le pq
       exact processEpoch_total_of_electra electra beforePq conditions.positive
