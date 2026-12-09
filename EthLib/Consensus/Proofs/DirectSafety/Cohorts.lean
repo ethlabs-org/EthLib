@@ -908,6 +908,13 @@ private theorem windowCount_add_exited {x : ForkedBeaconState preset} {s : Beaco
       · rw [read]
         simp [far, kept.activationEpoch far, inside, insideLater]
 
+/-- The registry positions whose validator is active in the current epoch.
+
+At every fork it counts the reserves as well as the attesting validators. -/
+def activePositionCount {fork : Fork} (s : BeaconState preset fork) : Nat :=
+  ((Finset.range s.validators.data.size).filter fun i =>
+    (s.validators.data[i]?).any (isActiveValidator · (getCurrentEpoch s))).card
+
 /-- The active validators are counted over the positions of the registry. -/
 private theorem activeCount_eq_card (beforePq : fork < .pq) (s : BeaconState preset fork) :
     activeCount s = ((Finset.range s.validators.data.size).filter fun i =>
@@ -931,12 +938,18 @@ private theorem activeCount_eq_card (beforePq : fork < .pq) (s : BeaconState pre
   rw [← mapped, countP_eq_card_range, Array.length_toList]
   simp only [Array.getElem?_toList]
 
-/-- At `x`, the window count is at most the active and the scheduled validators. -/
-private theorem windowCount_start (x : ForkedBeaconState preset) (beforePq : x.fork < .pq) :
-    windowCount x x.state ≤ activeCount x.state + x.state.validators.data.toList.countP fun v =>
-      decide (getCurrentEpoch x.state < v.activationEpoch) &&
-        v.activationEpoch != FAR_FUTURE_EPOCH := by
-  rw [windowCount, activeCount_eq_card beforePq, countP_eq_card_range, Array.length_toList]
+/-- Before PQ, the active validators are the active registry positions. -/
+theorem activeCount_eq_activePositionCount (beforePq : fork < .pq)
+    (s : BeaconState preset fork) : activeCount s = activePositionCount s :=
+  activeCount_eq_card beforePq s
+
+/-- At `x`, the window count is at most the active positions and the scheduled validators. -/
+private theorem windowCount_start_positions (x : ForkedBeaconState preset) :
+    windowCount x x.state ≤ activePositionCount x.state +
+      x.state.validators.data.toList.countP fun v =>
+        decide (getCurrentEpoch x.state < v.activationEpoch) &&
+          v.activationEpoch != FAR_FUTURE_EPOCH := by
+  rw [windowCount, activePositionCount, countP_eq_card_range, Array.length_toList]
   refine (Finset.card_le_card fun i member => ?_).trans (Finset.card_union_le _ _)
   simp only [Finset.mem_filter, Finset.mem_union, Finset.mem_range, Array.getElem?_toList,
     Bool.and_eq_true] at member ⊢
@@ -952,19 +965,28 @@ private theorem windowCount_start (x : ForkedBeaconState preset) (beforePq : x.f
       (Nat.lt_of_not_le fun below => reached (UInt64.le_iff_toNat_le.mpr below))
     exact .inr ⟨inside, by simp [later, assigned]⟩
 
+/-- At `x`, before PQ, the window count is at most the active and the scheduled validators. -/
+private theorem windowCount_start (x : ForkedBeaconState preset) (beforePq : x.fork < .pq) :
+    windowCount x x.state ≤ activeCount x.state + x.state.validators.data.toList.countP fun v =>
+      decide (getCurrentEpoch x.state < v.activationEpoch) &&
+        v.activationEpoch != FAR_FUTURE_EPOCH := by
+  rw [activeCount_eq_activePositionCount beforePq]
+  exact windowCount_start_positions x
+
 /-- Window assignments are initially active or scheduled, or newly assigned in the run.
 
-The run starts before PQ. From PQ the active count reads the attesting set, which leaves out the
-reserves. On the empty run at the first PQ state, a reserve key is a window assignment that none
-of the three terms counts. Coverage from a PQ start needs the active count replaced by the count
-of active registry positions. -/
+The initially active ones are counted over the registry positions, at every fork.
+
+From PQ the active count reads only the attesting set, which leaves out the reserves.
+
+Before PQ the two counts agree, by `activeCount_eq_activePositionCount`. -/
 theorem _root_.EthLib.Consensus.Run.windowAssignments_le_initial_add_new
-    {x u : ForkedBeaconState preset} (_run : Run config checks x u) (beforePq : x.fork < .pq) :
+    {x u : ForkedBeaconState preset} (_run : Run config checks x u) :
     ((Finset.range u.state.validators.data.size).filter fun i =>
       (u.state.validators.data[i]?).any (·.activationEpoch != FAR_FUTURE_EPOCH) &&
         (x.state.validators.data[i]?).all fun w => w.activationEpoch == FAR_FUTURE_EPOCH ||
           decide (getCurrentEpoch x.state < w.exitEpoch)).card ≤
-      activeCount x.state + x.state.validators.data.toList.countP (fun v =>
+      activePositionCount x.state + x.state.validators.data.toList.countP (fun v =>
         decide (getCurrentEpoch x.state < v.activationEpoch) &&
           v.activationEpoch != FAR_FUTURE_EPOCH) +
       ((Finset.range u.state.validators.data.size).filter fun i =>
@@ -978,7 +1000,7 @@ theorem _root_.EthLib.Consensus.Run.windowAssignments_le_initial_add_new
       (x.state.validators.data[i]?.map (·.activationEpoch)).getD FAR_FUTURE_EPOCH =
           FAR_FUTURE_EPOCH ∧
         (u.state.validators.data[i]?.map (·.activationEpoch)).getD FAR_FUTURE_EPOCH ≠
-          FAR_FUTURE_EPOCH).card) ?_ (Nat.add_le_add_right (windowCount_start x beforePq) _)
+          FAR_FUTURE_EPOCH).card) ?_ (Nat.add_le_add_right (windowCount_start_positions x) _)
   apply (Finset.card_le_card (t :=
     ((Finset.range x.state.validators.data.size).filter fun i =>
       (x.state.validators.data[i]?).any (·.activationEpoch != FAR_FUTURE_EPOCH) &&

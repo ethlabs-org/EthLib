@@ -1090,9 +1090,11 @@ Before PQ, `ActivationExitOrder` makes this the same value, so readers change by
 
 ### Window assignments at PQ
 
-`Run.windowAssignments_le_initial_add_new` takes `fork < .pq`.
-A replaced signer with activation 3, eligibility 5 and exit `FAR` is assigned in the window at epoch 10 but not counted by the fork-aware `activeCount`, so the bound would need 1 ≤ 0.
-A form counting fork-aware activity was tried and fails for the same reason; its only reader is `Ceiling` ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508608654); GPT review pending).
+`Run.windowAssignments_le_initial_add_new` holds at every fork.
+Its right side counts the initially active validators with the new `activePositionCount`: the registry positions whose validator is active in the current epoch.
+From PQ, `activeCount` reads only the attesting set and leaves out the reserves.
+The earlier form, with `activeCount` and `fork < .pq` on the start of the run, fails at PQ: in the control `WindowPqControl`, two reserves at epoch 10 with no attester record are window assignments on the empty run, while the old right side is 0 and the new one is 2.
+Before PQ the two counts agree by `activeCount_eq_activePositionCount`, so the only reader, `Ceiling.windowAssignments_le_budget`, keeps its statement.
 
 ### Epoch totality at PQ
 
