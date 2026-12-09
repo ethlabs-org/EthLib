@@ -117,7 +117,8 @@ private theorem addAttesterFlags_exists_ok {total base : Gwei} {earned : List UI
     (participation : EpochParticipation preset fork) (numerator : Gwei)
     (inside : index.toNat < participation.data.size)
     (fits : numerator.toNat + 64 * base.toNat < 2 ^ 64) :
-    ∃ updated numerator', addAttesterFlags state total earned target (participation, numerator) index =
+    ∃ updated numerator',
+      addAttesterFlags state total earned target (participation, numerator) index =
         .ok (updated, numerator') ∧ updated.data.size = participation.data.size ∧
       numerator'.toNat ≤ numerator.toNat + 64 * base.toNat := by
   have scaled := Nat.mul_le_mul_left base.toNat flagWeights_sum_le
@@ -733,7 +734,7 @@ From Gloas the step also reads the payload vote and weighs a payment of the buil
 
 Each attester then holds the timely target flag in the epoch of the target, when the root matches.
 -/
-theorem processAttestation_exists_ok {budget scoreBound : Nat}
+theorem processAttestation_exists_ok_of_inside {budget scoreBound : Nat}
     (altair : .altair ≤ fork)
     {attestation : Attestation preset fork} (parentSlot : Slot)
     -- The buffer of block roots must reach the previous epoch.
@@ -747,8 +748,9 @@ theorem processAttestation_exists_ok {budget scoreBound : Nat}
     (slotRoom : state.slot.toNat + preset.SLOTS_PER_HISTORICAL_ROOT.toNat < 2 ^ 64)
     -- The state is within a budget.
     (holds : WithinBudget budget scoreBound state)
-    -- From PQ the members of each attesting set are in the registry.
-    (inRange : AttestingSetsInRange state)
+    -- The attesters of the attestation are validators of the registry.
+    (attestersInside : ∀ attesters, getAttestingIndices state attestation = .ok attesters →
+      ∀ attester ∈ attesters, attester.toNat < state.validators.data.size)
     -- Each list of participation flags has one entry for each validator.
     (participation : ParticipationMatches state)
     -- Each attester's flag reward, read at the target, is at most a ceiling.
@@ -854,9 +856,7 @@ theorem processAttestation_exists_ok {budget scoreBound : Nat}
   obtain ⟨attesters, attestersOk, indices⟩ :=
     getAttestingIndices_of_getIndexedAttestation indexedOk
   -- The attesters are distinct validators of the registry, so there are at most that many.
-  have inside : ∀ attester ∈ attesters, attester.toNat < state.validators.data.size :=
-    fun _ member => lt_size_of_mem_getActiveValidatorIndices inRange
-      (mem_getActiveValidatorIndices_of_getAttestingIndices attestersOk member)
+  have inside := attestersInside attesters attestersOk
   have distinct := getAttestingIndices_nodup attestersOk
   have roomAt := room attesters attestersOk
   obtain ⟨proposerIndex, proposerOk, proposerInside⟩ := proposer
@@ -983,6 +983,81 @@ theorem processAttestation_exists_ok {budget scoreBound : Nat}
     rw [second] at flagged
     simp [flagged, target]
 
+
+/-- The form with every attesting set in the registry. -/
+theorem processAttestation_exists_ok {budget scoreBound : Nat}
+    (altair : .altair ≤ fork)
+    {attestation : Attestation preset fork} (parentSlot : Slot)
+    -- The buffer of block roots must reach the previous epoch.
+    (roots : preset.RootsReachPreviousEpoch)
+    -- From Gloas it must reach the slot before the first slot of the previous epoch.
+    --
+    -- The payload vote reads the root of the slot before that of the attestation.
+    (gloasRoots : .glamsterdam ≤ fork →
+      2 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat)
+    -- The slot plus the length of that buffer must fit.
+    (slotRoom : state.slot.toNat + preset.SLOTS_PER_HISTORICAL_ROOT.toNat < 2 ^ 64)
+    -- The state is within a budget.
+    (holds : WithinBudget budget scoreBound state)
+    -- From PQ the members of each attesting set are in the registry.
+    (inRange : AttestingSetsInRange state)
+    -- Each list of participation flags has one entry for each validator.
+    (participation : ParticipationMatches state)
+    -- Each attester's flag reward, read at the target, is at most a ceiling.
+    --
+    -- Before PQ it is the base reward; from PQ an orbit attester's is scaled by `C / K`.
+    (ceiling : Nat)
+    (rewards : ∀ total attesters, getBaseRewardTotal config state = .ok total →
+      getAttestingIndices state attestation = .ok attesters → ∀ attester ∈ attesters,
+        ∃ reward, attesterRewardAt state total attester attestation.data.target.epoch = .ok reward ∧
+          reward.toNat ≤ ceiling)
+    -- The budget plus 64 times the ceiling for each actual attester must fit in 64 bits.
+    (room : ∀ attesters, getAttestingIndices state attestation = .ok attesters →
+      budget + attesters.length * (64 * ceiling) < 2 ^ 64)
+    -- At PQ the reserve plus the floored active balance must fit the reward denominator.
+    (pqRoom : .pq ≤ fork → BaseRewardRoom state)
+    -- The target is the current or the previous epoch of the state.
+    (recent : attestation.data.target.epoch = getPreviousEpoch state ∨
+      attestation.data.target.epoch = getCurrentEpoch state)
+    -- The target is the epoch of the slot of the attestation.
+    (slotEpoch : attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot)
+    -- The attestation comes after its slot.
+    (past : attestation.data.slot.toNat < state.slot.toNat)
+    -- It comes at least the least inclusion delay after its slot.
+    (early : attestation.data.slot.toNat + preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat ≤
+      state.slot.toNat)
+    -- Before Deneb it also comes within one epoch of its slot.
+    (deadline : fork < .dencun →
+      state.slot.toNat ≤ attestation.data.slot.toNat + preset.SLOTS_PER_EPOCH.toNat)
+    -- The committee check is a hypothesis here: the bits fit the committees.
+    (committees : checkAttestationCommittees state attestation = .ok ())
+    -- The source is the justified checkpoint of the target epoch.
+    (source : attestation.data.source =
+      if attestation.data.target.epoch = getCurrentEpoch state then
+        state.currentJustifiedCheckpoint
+      else state.previousJustifiedCheckpoint)
+    -- From Gloas a vote for the block of its own slot has index 0.
+    (payloadIndex : .glamsterdam ≤ fork →
+      isAttestationSameSlot state attestation.data = .ok true → attestation.data.index = 0)
+    -- From Gloas each pending payment has room for the validators that may still weigh it.
+    (paid : PaymentRoom state)
+    -- The signature check is a hypothesis here: the indexed form passes it.
+    (valid : ∃ indexed, getIndexedAttestation state attestation = .ok indexed ∧
+      isValidIndexedAttestation config checks state indexed = .ok true)
+    -- The proposer of the slot is a validator of the registry.
+    (proposer : ∃ index, getBeaconProposerIndex state = .ok index ∧
+      index.toNat < state.validators.data.size) :
+    ∃ after, processAttestation config checks state parentSlot attestation = .ok after ∧
+      ∀ attesters, getAttestingIndices state attestation = .ok attesters →
+        -- The target root is the root that the state holds for the first slot of the target epoch.
+        getBlockRoot state attestation.data.target.epoch = .ok attestation.data.target.root →
+        ∀ attester ∈ attesters, TargetFlagAt (recentParticipation after altair
+          (attestation.data.target.epoch == getCurrentEpoch state)) attester.toNat :=
+  processAttestation_exists_ok_of_inside altair parentSlot roots gloasRoots slotRoom holds (fun
+    _ ok _ member => lt_size_of_mem_getActiveValidatorIndices inRange
+      (mem_getActiveValidatorIndices_of_getAttestingIndices ok member)) participation ceiling
+      rewards room pqRoom recent slotEpoch past early deadline committees source payloadIndex
+      paid valid proposer
 
 /-- Before PQ, the attestation step accepts an attestation that meets its checks.
 
@@ -1142,6 +1217,131 @@ theorem attesterRewardAt_le (pq : .pq ≤ fork) {total : Gwei} {index : Validato
     simp only [orbit, Bool.not_false, ↓reduceIte, pure, Except.pure]
     exact ⟨base, rfl, Nat.le_trans baseLe (Nat.le_max_left _ _)⟩
 
+theorem processAttestation_exists_ok_of_pq_inside {budget scoreBound : Nat}
+    (pq : .pq ≤ fork)
+    {attestation : Attestation preset fork} (parentSlot : Slot)
+    -- The buffer of block roots must reach the previous epoch.
+    (roots : preset.RootsReachPreviousEpoch)
+    -- From Gloas it must reach the slot before the first slot of the previous epoch.
+    --
+    -- The payload vote reads the root of the slot before that of the attestation.
+    (gloasRoots : .glamsterdam ≤ fork →
+      2 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat)
+    -- The slot plus the length of that buffer must fit.
+    (slotRoom : state.slot.toNat + preset.SLOTS_PER_HISTORICAL_ROOT.toNat < 2 ^ 64)
+    -- The increment of effective balance is positive.
+    (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
+    -- The product of that increment with the reward factor fits.
+    (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
+    -- The state is within a budget.
+    (holds : WithinBudget budget scoreBound state)
+    -- Each list of participation flags has one entry for each validator.
+    (participation : ParticipationMatches state)
+    -- The attesters of the attestation are validators of the registry.
+    (attestersInside : ∀ attesters, getAttestingIndices state attestation = .ok attesters →
+      ∀ attester ∈ attesters, attester.toNat < state.validators.data.size)
+    -- The reserve plus the floored active balance must fit the reward denominator.
+    (pqRoom : BaseRewardRoom state)
+    -- With the target's set `(C, K)` and `B = baseRewardCeiling`: if an attester is in the orbit,
+    -- `B * C` fits, as `get_attester_base_reward` multiplies before it divides.
+    (fits : ∀ attestingSet attesters,
+      getAttestingSet state pq attestation.data.target.epoch = .ok attestingSet →
+      getAttestingIndices state attestation = .ok attesters →
+      (∃ attester ∈ attesters, attestingSet.orbit.data.contains attester = true) →
+      preset.baseRewardCeiling * attestingSet.orbitCandidateCount.toNat < 2 ^ 64)
+    -- The budget plus 64 times `max B (B * C / K)` for each actual attester fits in 64 bits.
+    (room : ∀ attestingSet attesters,
+      getAttestingSet state pq attestation.data.target.epoch = .ok attestingSet →
+      getAttestingIndices state attestation = .ok attesters →
+      budget + attesters.length * (64 * max preset.baseRewardCeiling
+        (preset.baseRewardCeiling * attestingSet.orbitCandidateCount.toNat /
+          attestingSet.orbit.data.size)) < 2 ^ 64)
+    -- The target is the current or the previous epoch of the state.
+    (recent : attestation.data.target.epoch = getPreviousEpoch state ∨
+      attestation.data.target.epoch = getCurrentEpoch state)
+    -- The target is the epoch of the slot of the attestation.
+    (slotEpoch : attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot)
+    -- The attestation comes after its slot.
+    (past : attestation.data.slot.toNat < state.slot.toNat)
+    -- It comes at least the least inclusion delay after its slot.
+    (early : attestation.data.slot.toNat + preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat ≤
+      state.slot.toNat)
+    -- Before Deneb it also comes within one epoch of its slot.
+    (deadline : fork < .dencun →
+      state.slot.toNat ≤ attestation.data.slot.toNat + preset.SLOTS_PER_EPOCH.toNat)
+    -- The committee check is a hypothesis here: the bits fit the committees.
+    (committees : checkAttestationCommittees state attestation = .ok ())
+    -- The source is the justified checkpoint of the target epoch.
+    (source : attestation.data.source =
+      if attestation.data.target.epoch = getCurrentEpoch state then
+        state.currentJustifiedCheckpoint
+      else state.previousJustifiedCheckpoint)
+    -- From Gloas a vote for the block of its own slot has index 0.
+    (payloadIndex : .glamsterdam ≤ fork →
+      isAttestationSameSlot state attestation.data = .ok true → attestation.data.index = 0)
+    -- From Gloas each pending payment has room for the validators that may still weigh it.
+    (paid : PaymentRoom state)
+    -- The signature check is a hypothesis here: the indexed form passes it.
+    (valid : ∃ indexed, getIndexedAttestation state attestation = .ok indexed ∧
+      isValidIndexedAttestation config checks state indexed = .ok true)
+    -- The proposer of the slot is a validator of the registry.
+    (proposer : ∃ index, getBeaconProposerIndex state = .ok index ∧
+      index.toNat < state.validators.data.size) :
+    ∃ after, processAttestation config checks state parentSlot attestation = .ok after ∧
+      ∀ attesters, getAttestingIndices state attestation = .ok attesters →
+        -- The target root is the root that the state holds for the first slot of the target epoch.
+        getBlockRoot state attestation.data.target.epoch = .ok attestation.data.target.root →
+        ∀ attester ∈ attesters, TargetFlagAt
+          (recentParticipation after (Nat.le_trans (by decide) pq)
+            (attestation.data.target.epoch == getCurrentEpoch state)) attester.toNat := by
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+  obtain ⟨indexed, indexedOk, validOk⟩ := valid
+  obtain ⟨attesters, attestersOk, indices⟩ := getAttestingIndices_of_getIndexedAttestation indexedOk
+  have inside := attestersInside attesters attestersOk
+  -- A valid indexed attestation names an attester, so the target's set is held.
+  have nonempty : attesters ≠ [] := by
+    rintro rfl
+    unfold isValidIndexedAttestation at validOk
+    simp [indices, pure, Except.pure] at validOk
+  obtain ⟨first, firstMember⟩ := List.exists_mem_of_ne_nil _ nonempty
+  obtain ⟨set, held⟩ := getAttestingSet_of_getAttestingIndices pq attestersOk firstMember
+  rw [← slotEpoch] at held
+  have roomAt := room set attesters held attestersOk
+  -- Dropping the nonnegative charge, the budget fits.
+  have budgetFits : budget < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_add_right _ _) roomAt
+  have positive : 0 < attesters.length := List.length_pos_of_mem firstMember
+  -- Base rewards are at most the ceiling, as the total is at least one increment.
+  have baseOk : ∀ total, getBaseRewardTotal config state = .ok total → ∀ attester ∈ attesters,
+      ∃ base, getBaseReward state total attester = .ok base ∧
+        base.toNat ≤ preset.baseRewardCeiling := by
+    intro total totalOk attester member
+    have summed := Nat.lt_of_le_of_lt holds.effectiveBalanceSum_le budgetFits
+    obtain ⟨total', ok, low⟩ := (getBaseRewardTotal_ok_iff_room pq holds.within summed).mpr pqRoom
+    rw [ok, Except.ok.injEq] at totalOk
+    subst totalOk
+    have one : 64 * preset.baseRewardCeiling ≤ attesters.length * (64 * max preset.baseRewardCeiling
+        (preset.baseRewardCeiling * set.orbitCandidateCount.toNat / set.orbit.data.size)) :=
+      Nat.le_trans (Nat.mul_le_mul_left 64 (Nat.le_max_left _ _))
+        (Nat.le_mul_of_pos_left _ positive)
+    exact getBaseReward_exists_le altair holds increment scaled (by omega) low attester
+      (inside attester member)
+  refine processAttestation_exists_ok_of_inside altair parentSlot roots gloasRoots slotRoom holds
+    attestersInside
+    participation (max preset.baseRewardCeiling
+      (preset.baseRewardCeiling * set.orbitCandidateCount.toNat / set.orbit.data.size))
+    (fun total named totalOk namedOk attester member => ?_) (fun named namedOk => ?_)
+    (fun _ => pqRoom) recent slotEpoch past early deadline committees source payloadIndex paid
+    ⟨indexed, indexedOk, validOk⟩ proposer
+  · rw [attestersOk, Except.ok.injEq] at namedOk
+    subst namedOk
+    obtain ⟨base, based, baseLe⟩ := baseOk total totalOk attester member
+    exact attesterRewardAt_le pq held based baseLe
+      (fun orbit => fits set attesters held attestersOk ⟨attester, member, orbit⟩)
+  · rw [attestersOk, Except.ok.injEq] at namedOk
+    subst namedOk
+    exact roomAt
+
+/-- The form with every attesting set in the registry. -/
 theorem processAttestation_exists_ok_of_pq {budget scoreBound : Nat}
     (pq : .pq ≤ fork)
     {attestation : Attestation preset fork} (parentSlot : Slot)
@@ -1215,53 +1415,13 @@ theorem processAttestation_exists_ok_of_pq {budget scoreBound : Nat}
       ∀ attesters, getAttestingIndices state attestation = .ok attesters →
         -- The target root is the root that the state holds for the first slot of the target epoch.
         getBlockRoot state attestation.data.target.epoch = .ok attestation.data.target.root →
-        ∀ attester ∈ attesters, TargetFlagAt (recentParticipation after (Nat.le_trans (by decide) pq)
-          (attestation.data.target.epoch == getCurrentEpoch state)) attester.toNat := by
-  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
-  obtain ⟨indexed, indexedOk, validOk⟩ := valid
-  obtain ⟨attesters, attestersOk, indices⟩ := getAttestingIndices_of_getIndexedAttestation indexedOk
-  have inside : ∀ attester ∈ attesters, attester.toNat < state.validators.data.size :=
-    fun _ member => lt_size_of_mem_getActiveValidatorIndices inRange
-      (mem_getActiveValidatorIndices_of_getAttestingIndices attestersOk member)
-  -- A valid indexed attestation names an attester, so the target's set is held.
-  have nonempty : attesters ≠ [] := by
-    rintro rfl
-    unfold isValidIndexedAttestation at validOk
-    simp [indices, pure, Except.pure] at validOk
-  obtain ⟨first, firstMember⟩ := List.exists_mem_of_ne_nil _ nonempty
-  obtain ⟨set, held⟩ := getAttestingSet_of_getAttestingIndices pq attestersOk firstMember
-  rw [← slotEpoch] at held
-  have roomAt := room set attesters held attestersOk
-  -- Dropping the nonnegative charge, the budget fits.
-  have budgetFits : budget < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_add_right _ _) roomAt
-  have positive : 0 < attesters.length := List.length_pos_of_mem firstMember
-  -- Base rewards are at most the ceiling, as the total is at least one increment.
-  have baseOk : ∀ total, getBaseRewardTotal config state = .ok total → ∀ attester ∈ attesters,
-      ∃ base, getBaseReward state total attester = .ok base ∧
-        base.toNat ≤ preset.baseRewardCeiling := by
-    intro total totalOk attester member
-    have summed := Nat.lt_of_le_of_lt holds.effectiveBalanceSum_le budgetFits
-    obtain ⟨total', ok, low⟩ := (getBaseRewardTotal_ok_iff_room pq holds.within summed).mpr pqRoom
-    rw [ok, Except.ok.injEq] at totalOk
-    subst totalOk
-    have one : 64 * preset.baseRewardCeiling ≤ attesters.length * (64 * max preset.baseRewardCeiling
-        (preset.baseRewardCeiling * set.orbitCandidateCount.toNat / set.orbit.data.size)) :=
-      Nat.le_trans (Nat.mul_le_mul_left 64 (Nat.le_max_left _ _)) (Nat.le_mul_of_pos_left _ positive)
-    exact getBaseReward_exists_le altair holds increment scaled (by omega) low attester
-      (inside attester member)
-  refine processAttestation_exists_ok altair parentSlot roots gloasRoots slotRoom holds inRange
-    participation (max preset.baseRewardCeiling
-      (preset.baseRewardCeiling * set.orbitCandidateCount.toNat / set.orbit.data.size))
-    (fun total named totalOk namedOk attester member => ?_) (fun named namedOk => ?_)
-    (fun _ => pqRoom) recent slotEpoch past early deadline committees source payloadIndex paid
-    ⟨indexed, indexedOk, validOk⟩ proposer
-  · rw [attestersOk, Except.ok.injEq] at namedOk
-    subst namedOk
-    obtain ⟨base, based, baseLe⟩ := baseOk total totalOk attester member
-    exact attesterRewardAt_le pq held based baseLe
-      (fun orbit => fits set attesters held attestersOk ⟨attester, member, orbit⟩)
-  · rw [attestersOk, Except.ok.injEq] at namedOk
-    subst namedOk
-    exact roomAt
+        ∀ attester ∈ attesters, TargetFlagAt
+          (recentParticipation after (Nat.le_trans (by decide) pq)
+            (attestation.data.target.epoch == getCurrentEpoch state)) attester.toNat :=
+  processAttestation_exists_ok_of_pq_inside pq parentSlot roots gloasRoots slotRoom increment
+    scaled holds participation (fun _ ok _ member => lt_size_of_mem_getActiveValidatorIndices
+    inRange
+      (mem_getActiveValidatorIndices_of_getAttestingIndices ok member)) pqRoom fits room recent
+      slotEpoch past early deadline committees source payloadIndex paid valid proposer
 
 end EthLib.Consensus
