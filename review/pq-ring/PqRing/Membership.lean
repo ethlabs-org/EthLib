@@ -41,50 +41,76 @@ def candidatesAt (s : RingState preset) (epoch : Epoch) : List ValidatorIndex :=
 
 /-! ## Entry accounting -/
 
-/-- **Entry accounting, one loop.** The entrants admitted are a prefix of the entrant list, in
-order, and their effective balances sum to at most the budget. When an entrant waits, the budget
-kept is the budget less that sum, and the next entrant's effective balance exceeds it. -/
+/-- The admissions of the entry loop, in order: from `core`, each entrant of `entered` passes
+`canEnterCore` against the core so far and `enterCore` adds it, ending at `core'`. -/
+inductive AdmitChain (config : Config) (s : RingState preset) :
+    List ValidatorIndex → List ValidatorIndex → List ValidatorIndex → Prop where
+  | nil (core : List ValidatorIndex) : AdmitChain config s core [] core
+  | cons {core next core' : List ValidatorIndex} {index : ValidatorIndex}
+      {entered : List ValidatorIndex}
+      (admitted : canEnterCore config s core index = .ok true)
+      (added : enterCore config s core index = .ok next)
+      (rest : AdmitChain config s next entered core') :
+      AdmitChain config s core (index :: entered) core'
+
+/-- **Entry accounting, one loop.** The loop admits the entrants of a prefix `entered`, in order,
+by `canEnterCore` and `enterCore` from `core` to the core it returns, and their effective balances
+sum to at most the budget. It stops at the first entrant it does not admit:
+- when it keeps a budget, the next entrant passes `canEnterCore` but its effective balance exceeds
+  the budget kept, which is the budget less that sum;
+- otherwise the entrants ran out, or the next entrant fails `canEnterCore`.
+So `entered` is the loop's own admissions, the displaced included. -/
 theorem admitEntrants_spent {s : RingState preset}
     {core entrants core' : List ValidatorIndex} {budget : Gwei} {waiting : Option Gwei}
     (computed : admitEntrants config s core entrants budget = .ok (core', waiting)) :
-    ∃ entered rest, entrants = entered ++ rest ∧
+    ∃ entered rest, entrants = entered ++ rest ∧ AdmitChain config s core entered core' ∧
       (entered.map (effectiveBalanceOf s · |>.toNat)).sum ≤ budget.toNat ∧
-      ∀ kept, waiting = some kept →
+      (∀ kept, waiting = some kept →
         kept.toNat = budget.toNat - (entered.map (effectiveBalanceOf s · |>.toNat)).sum ∧
-        ∃ next later, rest = next :: later ∧ kept < effectiveBalanceOf s next := by
+        ∃ next later, rest = next :: later ∧ canEnterCore config s core' next = .ok true ∧
+          kept < effectiveBalanceOf s next) ∧
+      (waiting = none →
+        rest = [] ∨ ∃ next later, rest = next :: later ∧
+          canEnterCore config s core' next = .ok false) := by
   induction entrants generalizing core budget with
   | nil =>
     simp only [admitEntrants, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
-    obtain ⟨-, rfl⟩ := computed
-    exact ⟨[], [], rfl, by simp, nofun⟩
+    obtain ⟨rfl, rfl⟩ := computed
+    exact ⟨[], [], rfl, .nil _, by simp, nofun, fun _ => .inl rfl⟩
   | cons index rest ih =>
     simp only [admitEntrants, bind, Except.bind] at computed
     split at computed
     · cases computed
-    rename_i can _
+    rename_i can canOk
     split at computed
     · -- The entrant cannot outrank the core: the loop stops with nothing kept.
+      rename_i refused
       simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
-      obtain ⟨-, rfl⟩ := computed
-      exact ⟨[], index :: rest, rfl, by simp, nofun⟩
+      obtain ⟨rfl, rfl⟩ := computed
+      simp only [Bool.not_eq_eq_eq_not, Bool.not_true] at refused
+      exact ⟨[], index :: rest, rfl, .nil _, by simp, nofun,
+        fun _ => .inr ⟨index, rest, rfl, refused ▸ canOk⟩⟩
+    rename_i passes
+    simp only [Bool.not_eq_eq_eq_not, Bool.not_true, Bool.not_eq_false] at passes
     split at computed
     · -- The entrant waits: the whole budget is kept for it.
       rename_i waits
       simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
-      obtain ⟨-, rfl⟩ := computed
-      refine ⟨[], index :: rest, rfl, by simp, fun kept same => ?_⟩
+      obtain ⟨rfl, rfl⟩ := computed
+      refine ⟨[], index :: rest, rfl, .nil _, by simp, fun kept same => ?_, nofun⟩
       cases same
-      exact ⟨by simp, index, rest, rfl, waits⟩
+      exact ⟨by simp, index, rest, rfl, passes ▸ canOk, waits⟩
     rename_i fits
     split at computed
     · cases computed
-    rename_i entered _
-    obtain ⟨tail, later, split, spent, waiting⟩ := ih computed
+    rename_i entered enteredOk
+    obtain ⟨tail, later, split, chain, spent, waiting, stopped⟩ := ih computed
     have le : effectiveBalanceOf s index ≤ budget := UInt64.not_lt.mp fits
     have sub : (budget - effectiveBalanceOf s index).toNat =
         budget.toNat - (effectiveBalanceOf s index).toNat := UInt64.toNat_sub_of_le _ _ le
     have leNat := UInt64.le_iff_toNat_le.mp le
-    refine ⟨index :: tail, later, by rw [split]; rfl, ?_, fun kept same => ?_⟩
+    refine ⟨index :: tail, later, by rw [split]; rfl, .cons (passes ▸ canOk) enteredOk chain,
+      ?_, fun kept same => ?_, stopped⟩
     · simp only [List.map_cons, List.sum_cons]
       omega
     · obtain ⟨keptEq, rest'⟩ := waiting kept same
