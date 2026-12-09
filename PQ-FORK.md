@@ -897,7 +897,7 @@ The list, from the pinned specs:
 
 The export `getValidatorSignatureOf` does not reach PQ: `forkOf` accepts forks only up to Heze (`forkUpTo .hegota`), so it rejects `pq` as not yet specified.
 Once the export accepts `pq`, these duties return the library's `.noXmssSigner` error there.
-Each theorem about one of these signers that holds before PQ takes a `fork < .pq` guard, or a fork before PQ.
+The three generic request-root equalities and the private attestation signing equality require `fork < .pq`.
 
 ### Canonical PQ body wire and signature coverage
 
