@@ -1476,6 +1476,13 @@ Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/wo
 
 - `upgradeToPq_builderFields` (`Proofs/Transition/UpgradePq`) now states the commitments as `(pre.latestExecutionPayloadBid _).blobKzgCommitments.cast .pq`, not `carryList`, since [43baf66f3](https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/beacon-chain.md#executionpayloadbid) (upstream #5642) gives them a limit at every fork; same elements, form [#13/7549309424](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7549309424).
 
+## A PQ switch request can raise a compounding validator's stored cap
+
+- `SwitchAccepted` reads `isValidSwitchToCompoundingRequest`, which from PQ also accepts a compounding source whose maximum is below `MAX_EFFECTIVE_BALANCE_PQ` ([b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#L2608-L2618), pq/beacon-chain.md:2608–2618), so the switch disjunct of `consolidationRequest_cases` covers it unchanged.
+- `switchToCompoundingValidator_cases` is new: either the Electra path (a `0x01` validator, or any before PQ: the prefix becomes `0x02` and the excess balance is queued), or from PQ a compounding validator whose credentials change only in bytes 1 and 2 ([:1678–1687](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#L1678-L1687)).
+- `switchToCompoundingValidator_steps` and `switchToCompoundingValidator_eq_result` take the Electra path as a premise; `switchToCompoundingValidator_compounding` keeps its statement.
+- Ruled at [r457](https://github.com/ethlabs-org/workbench/issues/13), in place of a fourth disjunct.
+
 ## Honest aggregates fit the attestation bits at every fork
 
 - `exists_constructAggregateOfSingleAttestations_eq_error_iff` and `aggregateAttestation_internal_iff_faults_of_electra` name the fault `maxAttesters preset fork < committee.size` at every fork; before, only `fork < .glamsterdam`.
