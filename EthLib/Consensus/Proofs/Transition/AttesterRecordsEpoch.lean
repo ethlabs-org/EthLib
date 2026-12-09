@@ -10,6 +10,8 @@ import EthLib.Consensus.Proofs.Transition.EpochJustification
 import EthLib.Consensus.Proofs.Transition.BuilderPayments
 import EthLib.Consensus.Proofs.Transition.EpochPending
 import EthLib.Consensus.Proofs.Transition.StateTransition
+import EthLib.Consensus.Proofs.Transition.PqSeatWrites
+import EthLib.Consensus.Proofs.Transition.Requests
 public import EthLib.Consensus.Transition.ForkBoundary
 
 /-!
@@ -51,37 +53,24 @@ theorem ActivityStep.of_addValidatorToRegistry {s t : BeaconState preset fork}
   have inside := (Array.getElem?_eq_some_iff.mp found).1
   simp [Nat.ne_of_lt inside, found]
 
-/-- From PQ, a pending deposit keeps the records unique and following activation. -/
-theorem applyPendingDepositPq_follow {config : Config} {checks : SignatureChecks}
+/-- From PQ, a pending deposit keeps the records unique and following activation.
+
+It writes a balance, appends a validator or appends a registration, and no record. -/
+theorem applyPendingDeposit_follow {config : Config} {checks : SignatureChecks}
     {s t : BeaconState preset fork} {pq : .pq ≤ fork} {deposit : PendingDeposit}
     (unique : Unique (records s pq)) (held : RecordsFollowActivation s pq)
-    (computed : applyPendingDepositPq config checks s pq deposit = .ok t) :
+    (computed : applyPendingDeposit config checks s deposit = .ok t) :
     Unique (records t pq) ∧ RecordsFollowActivation t pq ∧ ActivationKept s t ∧
       t.slot = s.slot := by
-  unfold applyPendingDepositPq at computed
-  split at computed
-  · simp only [bind_ok_iff, liftAccessor_ok] at computed
-    obtain ⟨_, -, topUp⟩ := computed
-    exact applyTopUp_follow unique held topUp
-  obtain ⟨creates, -, computed⟩ := bind_ok_iff.mp computed
-  split at computed
-  rotate_left
-  · simp only [pure, Except.pure, Except.ok.injEq] at computed
-    subst computed
-    exact ⟨unique, held, .refl _, rfl⟩
-  simp only [bind_ok_iff, liftAccessor_ok] at computed
-  obtain ⟨index, -, added, addedOk, v, found, computed⟩ := computed
-  have step := ActivityStep.of_addValidatorToRegistry addedOk
-  have last : ActivityStep added t := by
-    split at computed
-    · simp only [pure, Except.pure, Except.ok.injEq] at computed
-      subst computed
-      exact ⟨rfl, rfl, .of_data rfl⟩
-    · obtain ⟨_, -, set⟩ := bind_ok_iff.mp computed
-      exact .of_setValidator (getValidator_eq_ok_iff.mp found) (by rfl) (liftAccessor_ok.mp set)
-  have both := step.trans last
-  obtain ⟨tUnique, tHeld⟩ := both.follow unique held
-  exact ⟨tUnique, tHeld, both.kept, both.slot⟩
+  have step : ActivityStep s t :=
+    applyPendingDeposit_of ActivityStep ActivityStep.refl (fun one two => one.trans two)
+      (fun raised => by
+        obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
+        exact ⟨rfl, rfl, .of_data rfl⟩)
+      (fun added => ActivityStep.of_addValidatorToRegistry added)
+      (fun _ _ _ _ => ⟨rfl, rfl, .of_data rfl⟩) computed
+  obtain ⟨tUnique, tHeld⟩ := step.follow unique held
+  exact ⟨tUnique, tHeld, step.kept, step.slot⟩
 
 /-! ## Balance writes -/
 
@@ -164,12 +153,14 @@ theorem ActivityStep.of_processPendingConsolidations {s t : BeaconState preset f
 
 /-! ## The stages of an epoch -/
 
-/-- Every epoch stage but four keeps the attester records, the registry and the slot. -/
+/-- Every epoch stage but five keeps the attester records, the registry and the slot.
+
+From PQ the seat pass writes records and activation epochs. -/
 theorem EpochStage.Edge.attesterRecords {config : Config} {checks : SignatureChecks}
     {stage : EpochStage} {s t : BeaconState preset fork}
     (edge : EpochStage.Edge config checks stage s t)
     (other : stage ≠ .registry ∧ stage ≠ .pendingDeposits ∧ stage ≠ .pendingConsolidations ∧
-      stage ≠ .effectiveBalances) :
+      stage ≠ .effectiveBalances) (seats : stage ≠ .seats := by decide) :
     t.attesterRecords = s.attesterRecords ∧ t.validators = s.validators ∧ t.slot = s.slot ∧
       t.earliestConsolidationEpoch = s.earliestConsolidationEpoch := by
   cases stage <;> simp only [EpochStage.Edge] at edge
@@ -262,6 +253,7 @@ theorem EpochStage.Edge.attesterRecords {config : Config} {checks : SignatureChe
       obtain ⟨_, _, _, _, rfl⟩ := edge
       exact ⟨rfl, rfl, rfl, rfl⟩
     · exact edge ▸ ⟨rfl, rfl, rfl, rfl⟩
+  case seats => exact absurd rfl seats
   case preregistrationExpiry =>
     split at edge
     · subst edge
@@ -283,11 +275,14 @@ private theorem activityStep_processEffectiveBalanceUpdates {s t : BeaconState p
         (liftAccessor_ok.mp set)))
     (.refl s) computed
 
-/-- Every epoch stage but two keeps the records, the slot and every activation epoch. -/
+/-- Every epoch stage but three keeps the records, the slot and every activation epoch.
+
+From PQ the seat pass writes records and activation epochs. -/
 theorem EpochStage.Edge.activityStep {config : Config} {checks : SignatureChecks}
     {stage : EpochStage} {s t : BeaconState preset fork}
     (edge : EpochStage.Edge config checks stage s t)
-    (other : stage ≠ .registry ∧ stage ≠ .pendingDeposits) : ActivityStep s t := by
+    (other : stage ≠ .registry ∧ stage ≠ .pendingDeposits) (seats : stage ≠ .seats := by decide) :
+    ActivityStep s t := by
   by_cases balances : stage = .effectiveBalances
   · subst balances
     simp only [EpochStage.Edge] at edge
@@ -299,34 +294,38 @@ theorem EpochStage.Edge.activityStep {config : Config} {checks : SignatureChecks
     · exact ActivityStep.of_processPendingConsolidations edge
     · exact edge ▸ .refl _
   obtain ⟨records, validators, slot, -⟩ :=
-    edge.attesterRecords ⟨other.1, other.2, consolidations, balances⟩
+    edge.attesterRecords ⟨other.1, other.2, consolidations, balances⟩ seats
   exact ⟨records, slot, .of_data (congrArg (·.data) validators)⟩
 
 /-! ## An epoch -/
 
-/-- What a stage after the registry updates keeps, from a state before the last epoch with
-unique records that follow activation: the slot, every activation epoch, and both properties. -/
+/-- What a stage after the registry updates keeps, from a state before the last epoch with an
+indexable registry and unique records that follow activation: the slot, every activation epoch,
+both properties and the indexable registry. -/
 private def FollowStep (pq : .pq ≤ fork) (a b : BeaconState preset fork) : Prop :=
-  getCurrentEpoch a < FAR_FUTURE_EPOCH → Unique (records a pq) →
-    RecordsFollowActivation a pq →
-      b.slot = a.slot ∧ ActivationKept a b ∧ Unique (records b pq) ∧ RecordsFollowActivation b pq
+  getCurrentEpoch a < FAR_FUTURE_EPOCH → a.validators.data.size ≤ 2 ^ 64 →
+    Unique (records a pq) → RecordsFollowActivation a pq →
+      b.slot = a.slot ∧ ActivationKept a b ∧ Unique (records b pq) ∧
+        RecordsFollowActivation b pq ∧ b.validators.data.size ≤ 2 ^ 64
 
 private theorem FollowStep.refl {pq : .pq ≤ fork} (a : BeaconState preset fork) :
     FollowStep pq a a :=
-  fun _ unique held => ⟨rfl, .refl a, unique, held⟩
+  fun _ size unique held => ⟨rfl, .refl a, unique, held, size⟩
 
 private theorem FollowStep.trans {pq : .pq ≤ fork} {a m b : BeaconState preset fork}
     (one : FollowStep pq a m) (two : FollowStep pq m b) : FollowStep pq a b := by
-  intro live unique held
-  obtain ⟨slot, kept, mUnique, mHeld⟩ := one live unique held
+  intro live size unique held
+  obtain ⟨slot, kept, mUnique, mHeld, mSize⟩ := one live size unique held
   have epoch : getCurrentEpoch m = getCurrentEpoch a := by simp only [getCurrentEpoch, slot]
-  obtain ⟨slot', kept', bUnique, bHeld⟩ := two (epoch ▸ live) mUnique mHeld
-  exact ⟨slot'.trans slot, kept.trans kept', bUnique, bHeld⟩
+  obtain ⟨slot', kept', bUnique, bHeld, bSize⟩ := two (epoch ▸ live) mSize mUnique mHeld
+  exact ⟨slot'.trans slot, kept.trans kept', bUnique, bHeld, bSize⟩
 
 private theorem FollowStep.of_activity {pq : .pq ≤ fork} {a b : BeaconState preset fork}
-    (step : ActivityStep a b) : FollowStep pq a b := fun _ unique held =>
+    (step : ActivityStep a b)
+    (size : a.validators.data.size ≤ 2 ^ 64 → b.validators.data.size ≤ 2 ^ 64) :
+    FollowStep pq a b := fun _ indexable unique held =>
   let ⟨u, h⟩ := step.follow unique held
-  ⟨step.slot, step.kept, u, h⟩
+  ⟨step.slot, step.kept, u, h, size indexable⟩
 
 /-- The stages before the registry updates keep the records, the validators and the slot. -/
 private theorem keeps_before_registry {config : Config} {checks : SignatureChecks}
@@ -344,11 +343,12 @@ private theorem keeps_before_registry {config : Config} {checks : SignatureCheck
       intro a b c one two
       exact ⟨two.1.trans one.1, two.2.1.trans one.2.1, two.2.2.trans one.2.2⟩)
     (fun k member a b ok =>
-      ((EpochStage.action_cases.mp ok).attesterRecords ?_).imp_right (·.imp_right (·.1)))
-  have listed := inside k member
-  rw [stagesBefore] at listed
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
-  rcases listed with rfl | rfl | rfl | rfl <;> decide
+      ((EpochStage.action_cases.mp ok).attesterRecords ?_ ?_).imp_right (·.imp_right (·.1)))
+  all_goals
+    have listed := inside k member
+    rw [stagesBefore] at listed
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
+    rcases listed with rfl | rfl | rfl | rfl <;> decide
 
 /-- From PQ, the registry updates and the stages around them keep the records unique.
 
@@ -373,24 +373,99 @@ private theorem follow_through_registry {config : Config} {checks : SignatureChe
     (bRecords ▸ unique) (held.of_kept bKept fun r member => bRecords ▸ member)
     (by unfold BeaconState.RegistryIndexable at indexable; rw [headEq.2.1]; exact indexable)
     (bEpoch ▸ live) (EpochStage.action_cases.mp step)
+  -- Each stage after the registry updates follows, the seat pass included.
   have tailStep : FollowStep pq next t := by
     refine tail.transport (FollowStep pq) FollowStep.refl (fun one two => one.trans two)
       (fun k member a b ok => ?_)
     have edge := EpochStage.action_cases.mp ok
+    have registry := other k member
     by_cases deposits : k = .pendingDeposits
     · subst deposits
       have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
-      simp only [EpochStage.Edge, electra, processPendingDepositsAtFork, pq, ↓reduceDIte] at edge
+      simp only [EpochStage.Edge, electra, processPendingDepositsAtFork, ↓reduceDIte] at edge
       exact processPendingDeposits_of (FollowStep pq) FollowStep.refl
         (fun one two => one.trans two)
-        (fun applied live unique held =>
-          let ⟨u, h, kept, slot⟩ := applyPendingDepositPq_follow unique held applied
-          ⟨slot, kept, u, h⟩)
-        (fun _ _ _ => FollowStep.of_activity ⟨rfl, rfl, .of_data rfl⟩) edge
-    · exact .of_activity (edge.activityStep ⟨other k member, deposits⟩)
+        (fun applied live size unique held =>
+          let ⟨u, h, kept, slot⟩ := applyPendingDeposit_follow unique held applied
+          ⟨slot, kept, u, h, applyPendingDeposit_of
+            (fun a b : BeaconState preset fork =>
+              a.validators.data.size ≤ 2 ^ 64 → b.validators.data.size ≤ 2 ^ 64)
+            (fun _ => id) (fun one two => two ∘ one)
+            (fun raised => by rw [increaseBalance_validators raised]; exact id)
+            (fun added _ => by
+              have lt := addValidatorToRegistry_size_lt added
+              rw [addValidatorToRegistry_validators_eq_push added, Array.size_push]
+              omega)
+            (fun _ _ _ _ => id) applied size⟩)
+        (fun _ _ _ => FollowStep.of_activity ⟨rfl, rfl, .of_data rfl⟩ id) edge
+    by_cases seats : k = .seats
+    · -- The prune keeps a sublist, the seat updates follow, and the exits write no record.
+      subst seats
+      intro live size unique held
+      simp only [EpochStage.Edge, pq, ↓reduceDIte] at edge
+      obtain ⟨pruned, seated, prunedOk, seatedOk, exited⟩ := edge
+      obtain ⟨sub, -, -, prunedSlot, prunedValidators⟩ := pruneAttesterRecords_records prunedOk
+      have pUnique : Unique (records pruned pq) := unique.sublist sub
+      have pHeld : RecordsFollowActivation pruned pq :=
+        held.of_kept (.of_data (congrArg (·.data) prunedValidators))
+          fun r member => sub.subset member
+      have pEpoch : getCurrentEpoch pruned = getCurrentEpoch a := by
+        simp only [getCurrentEpoch, prunedSlot]
+      obtain ⟨sUnique, sHeld, sKept, sSize, seatSlot⟩ := processSeatUpdates_follow pUnique pHeld
+        (by rw [prunedValidators]; exact size) (pEpoch ▸ live) seatedOk
+      have exitStep := ActivityStep.of_exitUnseatedEntrants exited
+      obtain ⟨tUnique, tHeld⟩ := exitStep.follow sUnique sHeld
+      refine ⟨by rw [exitStep.slot, seatSlot, prunedSlot],
+        (ActivationKept.of_data (congrArg (·.data) prunedValidators)).trans
+          (sKept.trans exitStep.kept), tUnique, tHeld, ?_⟩
+      rw [(exitUnseatedEntrants_unactivated exited).1, sSize, prunedValidators]
+      exact size
+    have step := edge.activityStep ⟨registry, deposits⟩ seats
+    refine .of_activity step ?_
+    by_cases consolidations : k = .pendingConsolidations
+    · subst consolidations
+      simp only [EpochStage.Edge] at edge
+      split at edge
+      · intro small
+        have each := (processPendingConsolidations_kept edge).1.2.2 (2 ^ 64)
+        refine Nat.le_of_not_lt fun inside => ?_
+        have outside : a.validators.data[2 ^ 64]? = none := Array.getElem?_eq_none (by omega)
+        rw [outside, Array.getElem?_eq_getElem inside] at each
+        simp at each
+      · subst edge
+        exact id
+    by_cases balances : k = .effectiveBalances
+    · subst balances
+      simp only [EpochStage.Edge] at edge
+      have same := processEffectiveBalanceUpdates_induction
+        (fun u : BeaconState preset fork => u.validators.data.size = a.validators.data.size)
+        (fun current index next held update => by
+          unfold updateEffectiveBalance at update
+          obtain ⟨v, found, update⟩ := bind_ok_iff.mp update
+          obtain ⟨_, -, update⟩ := bind_ok_iff.mp update
+          obtain ⟨_, -, set⟩ := bind_ok_iff.mp update
+          rw [(sameSizes_setValidatorAt (liftAccessor_ok.mp set)).1]
+          exact held)
+        rfl edge
+      rw [same]
+      exact id
+    obtain ⟨-, validators, -, -⟩ :=
+      edge.attesterRecords ⟨registry, deposits, consolidations, balances⟩ seats
+    rw [validators]
+    exact id
   have nEpoch : getCurrentEpoch next = getCurrentEpoch s := by
     simp only [getCurrentEpoch, nSlot, headEq.2.2]
-  obtain ⟨tSlot, tKept, tUnique, tHeld⟩ := tailStep (nEpoch ▸ live) nUnique nHeld
+  have nSize : next.validators.data.size ≤ 2 ^ 64 := by
+    have regEdge := EpochStage.action_cases.mp step
+    simp only [EpochStage.Edge, processRegistryUpdates, pq, ↓reduceIte] at regEdge
+    have same : next.validators.data.size = before.validators.data.size :=
+      foldlM_ok_rel
+        (fun a b : BeaconState preset fork => b.validators.data.size = a.validators.data.size)
+        (fun _ => rfl) (fun one two => two.trans one)
+        (fun _ _ _ ok => size_updateRegistryEntryElectra ok) regEdge
+    rw [same, headEq.2.1]
+    exact indexable
+  obtain ⟨tSlot, tKept, tUnique, tHeld, -⟩ := tailStep (nEpoch ▸ live) nSize nUnique nHeld
   exact ⟨tUnique, tHeld, bKept.trans (nKept.trans tKept), tSlot.trans (nSlot.trans headEq.2.2)⟩
 
 /-- From PQ, an epoch keeps the records unique and following activation, with no ceiling. -/

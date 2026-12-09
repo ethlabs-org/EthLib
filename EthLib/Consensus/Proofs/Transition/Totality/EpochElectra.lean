@@ -113,10 +113,10 @@ private theorem pendingDepositsStage_total {config : Config} {checks : Signature
     (fits : (getCurrentEpoch s).toNat + 1 < 2 ^ 64)
     (finalized : s.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     -- The first activation epoch plus the withdrawability delay is below `2^64 - 1`.
-    (exitRoom : (getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat +
+    (_exitRoom : (getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat +
       config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64 - 1)
     -- From PQ, the consolidation cursor leaves one booking of the larger cap per deposit read.
-    (reserve : ∀ pq : .pq ≤ fork, ∀ first,
+    (_reserve : ∀ pq : .pq ≤ fork, ∀ first,
       computeActivationExitEpoch preset (getCurrentEpoch s) = .ok first →
       (max (s.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first).toNat +
         preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
@@ -137,24 +137,10 @@ private theorem pendingDepositsStage_total {config : Config} {checks : Signature
         effectiveBalanceSum s + pendingDepositSum s := by
   by_cases pq : .pq ≤ fork
   · have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
-    obtain ⟨first, start⟩ : ∃ first,
-        computeActivationExitEpoch preset (getCurrentEpoch s) = .ok first :=
-      ⟨((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat).toUInt64,
-        computeActivationExitEpoch_ok_iff.mpr ⟨by omega, by
-          change (_ % 2 ^ 64) = _
-          exact Nat.mod_eq_of_lt (by omega)⟩⟩
+    -- From b002504af a deposit books no consolidation churn, so the cursor needs no room.
     obtain ⟨deposited, ok, loaded', matched', sized', scored', capped', frame, consolidations⟩ :=
       processPendingDepositsPq_total config checks s pq configPositive.churnGloas loaded matched
         sized scored capped (by omega) (by omega) churned fits finalized
-        configPositive.consolidationChurn (by omega) start (reserve pq first start)
-        (by
-          -- The churn of the active stake is at most the increment plus the effective balances.
-          have quotient := Nat.div_le_self (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-            (effectiveBalanceSum s)) config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat
-          have larger := max_le (Nat.le_add_right preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-            (effectiveBalanceSum s)) (Nat.le_add_left (effectiveBalanceSum s)
-            preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
-          omega)
     exact ⟨deposited, action_cases.mpr (by simp only [Edge, electra, ↓reduceDIte]; exact ok),
       loaded', matched', sized', scored', capped', frame, congrFun consolidations electra,
       fun old => processPendingDepositsPq_effectiveBalance_lt pq ok old (by omega),
