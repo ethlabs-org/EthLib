@@ -87,7 +87,9 @@ theorem processAttestation_collectedGroup {budget scoreBound : Nat} {config : Co
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
     (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
     (holds : WithinBudget budget scoreBound t)
-    (inRange : AttestingSetsInRange t)
+    -- The members name validators of the registry (PQ validation reads XMSS registrations, not
+    -- the registry, so the range is a premise).
+    (membersInside : ∀ m ∈ members, m.attesterIndex.toNat < t.validators.data.size)
     (participation : ParticipationMatches t)
     (pqRoom : BaseRewardRoom t)
     -- With the target's set `(C, K)` and `B = baseRewardCeiling`: `B * C` fits when an attester
@@ -126,8 +128,17 @@ theorem processAttestation_collectedGroup {budget scoreBound : Nat} {config : Co
     (group.transport kept).reads holds.within positions signatureBudget few slotEpoch
       payload
   subst sameData
-  obtain ⟨after, processed, flags⟩ := processAttestation_exists_ok_of_pq (by decide) parentSlot
-    roots (fun _ => gloasRoots) slotRoom increment scaled holds participation inRange pqRoom fits
+  -- The attesters are the members' indices, so they are validators of the registry.
+  have attestersInside : ∀ attesters, getAttestingIndices t a = .ok attesters →
+      ∀ attester ∈ attesters, attester.toNat < t.validators.data.size := by
+    intro attesters attestersOk attester member
+    rw [indicesOk, Except.ok.injEq] at attestersOk
+    subst attestersOk
+    obtain ⟨m, mIn, rfl⟩ := List.mem_map.mp member
+    exact membersInside m (List.mem_mergeSort.mp mIn)
+  obtain ⟨after, processed, flags⟩ := processAttestation_exists_ok_of_pq_inside (by decide)
+    parentSlot roots (fun _ => gloasRoots) slotRoom increment scaled holds participation
+    attestersInside pqRoom fits
     room recent slotEpoch past early (fun before => absurd before (by decide)) committeesOk source
     (fun _ same => payloadIndex same) paid valid proposer
   refine ⟨after, processed, indicesOk, fun rooted m mIn => ?_⟩

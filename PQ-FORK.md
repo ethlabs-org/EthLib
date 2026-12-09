@@ -125,6 +125,13 @@ Two transition laws change statement at PQ (R3, r728–r731, `work/fradamt/pq-ri
 - `Transition.AttestationAccepted`: from PQ the flag reward is `get_attester_base_reward`, which scales an orbit attester's base reward by `C / K`, multiplying before it divides. **The old `processAttestation_exists_ok` is false at PQ:** its `room` charges `registry × 64 × baseRewardCeiling`, while an orbit attester's reward reaches `baseRewardCeiling × C / K`. A registry-wide replacement bound with the scaled ceiling is unusable: at mainnet (1.1M validators, `C / K` ≈ 538, ceiling 1.66e10) it is 6.28e20 > 2^64 even with budget 0, so the charge is over the actual attesters instead. Also `B × (2^31 − 1) > 2^64`, so a `2^31` bound on `C` cannot make the product safe.
   The theorem now takes a reward `ceiling`, a `rewards` premise over the actual attesters, and `room` over the actual attesters. `processAttestation_exists_ok_of_lt` keeps its statement. `processAttestation_exists_ok_of_pq` derives the target set from the attestation's own indices (`getAttestingSet_of_getAttestingIndices`) and discharges `rewards` with the ceiling `max B (B * C / K)` (`attesterRewardAt_le`, Nat division). It requires `B * C < 2^64` only when an attester is in the orbit, and no premise for the budget: a valid attestation names an attester, so `room` at that list bounds it. For illustration only: 8,192 attesters × 64 × 538 × 1.66e10 = 4.68e18 < 2^64.
 
+Each attestation theorem has two forms. The `_of_inside` forms read only that the actual attesters are in the registry. The forms with `AttestingSetsInRange` are wrappers over them. `HonestBlockAttestationStep.processAttestation_collectedGroup` (at PQ) changes its premises (r738–r750). It drops the registry-wide `room` and takes, from `processAttestation_exists_ok_of_pq_inside`:
+- `fits`: `B * C < 2^64` when an attester is in the orbit of the target's set;
+- `room`: the charge `budget + |attesters| * 64 * max B (B * C / K)`, over the actual attesters;
+- `membersInside`: `∀ m ∈ members, m.attesterIndex.toNat < size`, the range of the group's own members.
+
+The range stays a premise because PQ validation reads XMSS registrations, not `getValidator`, so a valid aggregate does not bound its signers.
+
 Six import a removed library module:
 
 - `Consensus.Proofs.Reserve` imports the removed `Consensus.Reserve`
