@@ -99,9 +99,10 @@ theorem mem_of_computePtc {state : BeaconState preset fork} {slot : Slot}
     ∃ members, slotCommitteeMembers state slot = .ok members ∧
       ∀ index ∈ committee.toList, index ∈ members := by
   simp only [computePtc, computePtcOf, bind_ok_iff] at computed
-  obtain ⟨_, _, ⟨active, shuffled⟩, shuffleOk, members, found, selected⟩ := computed
+  obtain ⟨_, _, perSlot, perSlotOk, ⟨active, shuffled⟩, shuffleOk, members, found, selected⟩ :=
+    computed
   refine ⟨members, ?_, mem_of_computeBalanceWeightedSelection selected⟩
-  simp only [slotCommitteeMembers, shuffleOk, bind, Except.bind]
+  simp only [slotCommitteeMembers, shuffleOk, perSlotOk, bind, Except.bind]
   exact found
 
 /-- Each attester of a committee is a member of it. -/
@@ -361,8 +362,9 @@ theorem processPtcWindow_eq (state : BeaconState preset fork) (gloas : .glamster
   -- The slot is in the new epoch, so its committee reads the seeds and shuffle of that epoch.
   have epoch := computeEpochAtSlot_ptcWindowSlot (by omega) computed
   cases seedOk : getSeed state nextEpoch DOMAIN_PTC_ATTESTER <;>
+    cases countOk : getCommitteeCountPerSlotChecked state nextEpoch <;>
     cases shuffleOk : attesterShuffle state nextEpoch <;>
-    simp [computePtc, epoch, seedOk, shuffleOk, bind, Except.bind, pure, Except.pure]
+    simp [computePtc, epoch, seedOk, countOk, shuffleOk, bind, Except.bind, pure, Except.pure]
 
 /-- After the window is initialized, the state reads the computed committee of each slot it covers.
 
@@ -587,6 +589,7 @@ theorem initializePtcWindow_eq (state : BeaconState preset fork) :
     have epoch := computeEpochAtSlot_ptcWindowSlot_eq_add positive computed
     simp only [Array.getElem_map, Array.getElem_range, computePtc, ← epoch]
     cases getSeed state (computeEpochAtSlot preset slot) DOMAIN_PTC_ATTESTER <;>
+      cases getCommitteeCountPerSlotChecked state (computeEpochAtSlot preset slot) <;>
       cases attesterShuffle state (computeEpochAtSlot preset slot) <;> rfl
   -- The window ends with the last epoch of the lookahead, so every position finds its inputs.
   · rename_i found

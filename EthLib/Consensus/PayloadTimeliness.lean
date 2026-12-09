@@ -141,9 +141,10 @@ def computePtc (state : BeaconState preset fork) (slot : Slot) :
   -- The seed of the epoch of the slot for this duty, and its shuffle of attesters.
   let epoch := computeEpochAtSlot preset slot
   let epochSeed ← getSeed state epoch DOMAIN_PTC_ATTESTER
+  -- The count of committees comes before the committees, as `compute_ptc` reads it.
+  let perSlot ← getCommitteeCountPerSlotChecked state epoch
   let (active, shuffled) ← attesterShuffle state epoch
-  computePtcOf state slot epochSeed (← getCommitteeCountPerSlotChecked state epoch) active
-    shuffled
+  computePtcOf state slot epochSeed perSlot active shuffled
 
 /-- The position in the window of the committee of a slot.
 

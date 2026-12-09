@@ -1,7 +1,7 @@
 # Minimal PQ fork
 
-**Spec pin:** WIP mirror of pq-fast/gloas-min-ring [0ea9ee01d](https://github.com/ethlabs-org/consensus-specs/tree/0ea9ee01d/specs/_features/pq), three commits on fa80959a1, which is one commit on pq-fast/gloas-min `b002504af`.
-The executable library follows 0ea9ee01d; entries below that name attester records, seats, the reserve, the freeze or the handover describe `b002504af`, and the [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists what changed and which proofs it breaks.
+**Spec pin:** WIP mirror of pq-fast/gloas-min-ring [e181c0d1e](https://github.com/ethlabs-org/consensus-specs/tree/e181c0d1e/specs/_features/pq), seven commits on fa80959a1, which is one commit on pq-fast/gloas-min `b002504af`.
+The executable library follows e181c0d1e; entries below that name attester records, seats, the reserve, the freeze or the handover describe `b002504af`, and the [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists what changed and which proofs it breaks.
 
 ## WIP mirror of the core and orbit ring
 
@@ -12,6 +12,7 @@ The library mirrors it line for line; the proofs are not yet ported.
 
 - State: `attestingSets`, a vector of `ATTESTING_SET_EPOCHS = 4` (a preset value) `AttestingSet`s indexed by epoch, each with its `epoch`, and `coreEntryBalance`. The PQ state has 51 places.
 - 0ea9ee01d: `MAX_ACTIVE_VALIDATORS` is `CORE_SIZE`; the core and the orbit are `AttestingSetIndices`, bounded by the preset's `ATTESTING_SET_LIMIT = 2^14`, which `computeAttestingSet` checks as the SSZ container does (`listFull`); that is where the spec checks `CORE_SIZE + ORBIT_SIZE ≤ ATTESTING_SET_LIMIT`. A deposit registers a new XMSS key whatever its balance.
+- e181c0d1e: registration ends at the upgrade. `has_finalized_registration` and the late registration handler are gone: no registration request is processed from PQ. `is_attesting_candidate` is active and not slashed, and proposers are every active, unslashed validator. `compute_validators` exits every unregistered validator (exit at the upgrade epoch at the latest, withdrawable `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` later unless slashed), and nothing activates at the upgrade. A new validator that a deposit leaves without a key exits at once, withdrawable `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` later. The upgrade's departure queues restart (R1's `restartDepartureQueues`).
 - Ideal rewards: the endpoint reports the unscaled core ideal, the per-epoch expected ideal for every registered validator; a realized orbit epoch pays `C / K` times it, and an epoch outside the attesting set pays 0.
 - `getAttestingSet` raises `attestingSetNotHeld` where the spec's assertion fails. The executable spec reads the active indices, committee counts and churn limits through the checked forms, which raise there. The total `getActiveValidatorIndices`, `getCommitteeCountPerSlot` and `isAttestingAtFork` stay for proofs; each is documented as not the spec function, and no library code calls them.
 - `AttestingSets.lean`: `getTotalActiveStake`, `getCoreEntryChurnLimit`, `getCoreEntrants`, `getSmallestCoreValidatorIndex`, `canEnterCore`, `enterCore`, `updateCore`, `computeOrbit` and `computeAttestingSet`. `getBaseRewardTotal` is `getTotalActiveStake` at PQ.
@@ -66,6 +67,8 @@ Retired or changed by the port of the base reward total and the handover (r614, 
   New: `stakeEffectiveSum`, `stakeEffectiveSum_le` and `getTotalActiveStake_exists_ok`. `getBaseRewardTotal_le_sum` and `_le` keep their statements.
   `getBaseRewardTotal_congr` drops its `records` premise. `sumMarked_le_of_previous` bounds by `stakeEffectiveSum` at the current epoch plus `exitingStake`, in place of the active and reserve sums, whose sum on the pin it equals.
 - `FastConfirmation.HandoverBooking` keeps only `effectiveAtIndex`. Retired with the seat handover (no `moveToAttestingSet`, `replaceAttestingValidator` or `processSeatUpdates` at fa80959a1): `effectiveAtIndex_le_of_top`, `effectiveAtIndex_moveToAttestingSet`, `effectiveAtIndex_replaceAttestingValidator`, `processSeatUpdates_of_booked` and the private ranking lemmas.
+- `Totality.Bound` `Config.PqQuotientsFit` asks nothing: the ring reads no PQ quotient, and it no longer asks for a positive `RESERVE_REWARD_QUOTIENT`, which the ring removes (r625). `Run`, `RunStep`, `ChainHolds` and `ChainRun` keep their statements and their `quotients` premise.
+- `Transition.EpochDecomposition` follows the epoch of spec 0ea9ee01d (r628, r629): `EpochStage` drops `reserveRewards` and `seats` and adds `attestingSetUpdate` (`processAttestingSetUpdate`) after `proposerLookahead` and before `ptcWindow`, with `preregistrationExpiry` last. `prefixStages` has eight stages, so `EpochPrefix`, `EpochPaymentsRun`, `epochBeforePayments`, `EpochPrefix.epochBeforePayments`, `EpochTrace.through_effectiveBalances`, `processEpoch_registryCut` and `processEpoch_randaoCut` lose the reserve and seat states and their equations, and the last two name the attesting set update.
 
 ## Summary for the gloas-min landing
 
@@ -261,22 +264,29 @@ These revisions are not a single passing build.
 - `queueConsolidation_registeredEligible`: the same preservation conclusion for successful consolidation now requires `fork < .pq`.
   PQ can retain the source registration while assigning the source a finite exit epoch; `eligible_consolidationRequest` must distinguish the forks.
 
-### The upgrade merges consolidation entries first
+### The upgrade merges consolidation entries first and restarts the departure queues
 
-`upgradeToPq` now runs `mergeConsolidationRegistrations` (`Transition/UpgradeMerge.lean`) on the Heze state before anything else, as consensus-specs fa80959a1 fork.md:145–206 does.
-- **What the merge does:** each validator whose registration is a consolidation entry is consolidated into its target, with no churn, if the target holds a key registration, has compounding credentials and the same withdrawal address.
+`upgradeToPq` is now `mergeConsolidationRegistrations`, then `upgradeToPqMerged` (the former body), then `restartDepartureQueues`.
+- **The merge** (`Transition/UpgradeMerge.lean`, consensus-specs fa80959a1 fork.md:145–206): each validator whose registration is a consolidation entry is consolidated into its target, with no churn, if the target holds a key registration, has compounding credentials and the same withdrawal address.
   - The target takes the source's balance, its effective balance is set from that balance up to `MAX_EFFECTIVE_BALANCE_PQ`, and above `MAX_EFFECTIVE_BALANCE_ELECTRA` it stores `MAX_EFFECTIVE_BALANCE_PQ` as its maximum.
   - The source exits at the upgrade epoch with no balance and no effective balance.
   - Pending consolidations into a source and partial withdrawals of a source move to its target.
   - Every consolidation entry is removed, so each registration left holds a key.
-- **Where it fails:** where the specification fails on a generic preset: `SLOTS_PER_EPOCH = 0` (the epoch, read at entry), `EFFECTIVE_BALANCE_INCREMENT = 0` (only when a target is rounded), and a maximum whose count of increments needs more than 16 bits (only when a maximum is stored). Mainnet and minimal reach none of them.
-- **What breaks:** the upgrade lemmas of `Proofs/Transition/UpgradePq.lean` read the old shape, with no merge step: `upgradeToPq_validators` (:100), `upgradeToPq_balances` (:116), `upgradeToPq_builderFields` (:141) and `upgradeToPq_proposerLookahead` (:198) fail, and `upgradeToPq_validator_bounds`, `upgradeToPq_attesterRecords` and `upgradeToPq_records_activated` follow them.
-  - `upgradeToPq_validators` and `upgradeToPq_balances` change statement: their conclusions hold on the merged state, not on `pre`.
-  - `upgradeToPq_builderFields` and `upgradeToPq_proposerLookahead` read fields the merge keeps (slot, block header, builders and their payments, the bid, and the post state), so they need a proof change only.
-- **Readers:** the files that use those lemmas or unfold `upgradeToPq`. Those that unfold it are marked †.
+  - It fails where the specification fails on a generic preset: `SLOTS_PER_EPOCH = 0` (the epoch, read at entry), `EFFECTIVE_BALANCE_INCREMENT = 0` (only when a target is rounded), and a maximum whose count of increments needs more than 16 bits (only when a maximum is stored). Mainnet and minimal reach none of them.
+- **The restart** (b002504af fork.md:341–347 and :384–385): both earliest epochs become `compute_activation_exit_epoch` of the upgrade epoch, and the two balances to consume become the exit and consolidation churn limits of the PQ state. Before, the Heze values were copied.
+- **Changed statements** (Proofs/Transition/UpgradePq; each now takes `merged` with `mergeConsolidationRegistrations pre = .ok merged`, which `upgradeToPq_merged` provides):
+  - `upgradeToPq_validators`: `computeValidators … pre = .ok post.validators.data` becomes `computeValidators … merged = .ok post.validators.data`.
+  - `upgradeToPq_balances`: `post.balances.data = pre.balances.data` becomes `= merged.balances.data`.
+  - `upgradeToPq_validator_bounds`: the validator before is read in `merged`, not `pre`; the epoch bound still reads `getCurrentEpoch pre`.
+  - `upgradeToPq_attesterRecords`: `computeAttesterRecords … pre` becomes `computeAttesterRecords … merged`.
+  - `upgradeToPq_exists_ok` (Totality/UpgradeNext) adds three premises: `SLOTS_PER_EPOCH ≠ 0`, no consolidation entry (so the merge keeps the state, `mergeConsolidationRegistrations_eq_self`), and that the restart succeeds on the merged upgrade's result. The old statement is `upgradeToPqMerged_exists_ok`.
+  - `upgradeToPq_earliestConsolidationEpoch` (ConsolidationMono) no longer holds: the earliest consolidation epoch is reset, not copied. `upgradeToPq_departureQueues` states the new values.
+  - Unchanged statements, new proofs: `upgradeToPq_builderFields`, `upgradeToPq_proposerLookahead` (the lookahead does not read the queues, `initializeProposerLookahead_queues`), `upgradeToPq_records_activated`.
+- **Readers to port:** the files that use those lemmas or unfold `upgradeToPq`; those that unfold it are marked †.
   - DirectSafety: Apriori/Contracts/FirstDrop, Apriori/Ownership, FundingSlot †, IntervalFunding.
   - Transition: ActivationExitOrder, ActiveKept, AttesterRecords †, BuilderDebtBlock, ConsolidationMono †, DepartureQueue/Charges, DepartureQueue/SeatRecords, DepartureQueue/Seats †, DepositCarryCore †, EffectiveKept, EligibilityAppended, EligibilityAssigned, ForkBoundary †, ForkVersions †, PaymentFactsRun, PaymentReleaseInvariants, PaymentReleaseRun, PendingConsolidations †, ProposerLookahead, ReachedExitKept, RegistryLifecycle, RootLinks †, Upgrade, ValidatorStep.
-  - Totality: FlagsActive †, FlagsAttesting †, PotentialUpgrades †, Quiet †, RegistryLoadUpgrades †, RunUpgrades †, Shape †, UpgradeNext † (`upgradeToPq_exists_ok` also needs the merge to succeed).
+  - Totality: FlagsActive †, FlagsAttesting †, PotentialUpgrades †, Quiet †, RegistryLoadUpgrades †, RunUpgrades †, Shape †, UpgradeNext †.
+  - The departure queues across the upgrade are read by ConsolidationMono `upgradeToPq_earliestConsolidationEpoch` (and its reader ConsolidationSplit:136), PendingConsolidations' private `upgradeToPq_copied` (:2466) and `upgradeToPq_pendingConsolidations` (:1955, :3475; the merge also moves pending consolidation targets), and DepartureQueue/Seats' private `upgradeToPq_queues`.
 
 ### Epoch and deposit transitions
 

@@ -77,27 +77,21 @@ def proposerCandidates (state : BeaconState preset fork) (active : Array Validat
 
 /-- From PQ: the candidates to propose in an epoch, in registry order.
 
-A candidate is active, registered, unslashed and its registration is finalized, in the attesting
-set or not.
+A candidate is active and unslashed, in the attesting set or not. From spec e181c0d1e every
+validator left active is registered, so the list reads no registration (WIP mirror of
+pq-fast/gloas-min-ring e181c0d1e).
 
-This is the candidate list of PQ `get_beacon_proposer_indices` at spec [488ade24c].
+This is the candidate list of PQ `get_beacon_proposer_indices` at spec [e181c0d1e].
 
 A candidate position of `2^64` or more is an overflow.
 
-[488ade24c]: https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/beacon-chain.md#modified-get_beacon_proposer_indices
+[e181c0d1e]: https://github.com/ethlabs-org/consensus-specs/blob/e181c0d1e/specs/_features/pq/beacon-chain.md#modified-get_beacon_proposer_indices
 -/
-def pqProposerCandidates (state : BeaconState preset fork) (pq : .pq ≤ fork) (epoch : Epoch) :
+def pqProposerCandidates (state : BeaconState preset fork) (_pq : .pq ≤ fork) (epoch : Epoch) :
     Except AccessorError (Array ValidatorIndex) := do
-  -- The indices that a validator PQ registration names.
-  let registered := (state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.foldl
-    (fun (indices : Std.TreeSet Nat) r => indices.insert r.validatorIndex.toNat) {}
   let candidates := state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
-    -- Active at the epoch, with a registered key, not slashed, and with a finalized registration:
-    -- PQ `has_finalized_registration` at spec 0ea9ee01d (WIP mirror of pq-fast/gloas-min-ring
-    -- 0ea9ee01d).
-    if isActiveValidator validator epoch && registered.contains index && !validator.slashed &&
-        hasFinalizedRegistration state validator
-    then some index else none
+    -- Active at the epoch and not slashed.
+    if isActiveValidator validator epoch && !validator.slashed then some index else none
   return (← liftArith (candidates.mapM ofNatChecked)).toArray
 
 /-- The proposers of the slots of an epoch.

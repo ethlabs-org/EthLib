@@ -1231,7 +1231,17 @@ theorem switchToCompoundingValidator_cases {state after : BeaconState preset for
   obtain ⟨validator, validatorOk, rest⟩ := computed
   split at rest
   · rename_i raise
-    exact .inr ⟨raise.1, validator, validatorOk, raise.2, rest⟩
+    -- The checks on the increment fail only where the switch fails.
+    have written : state.setValidator index
+        (setMaxEffectiveBalance preset validator preset.MAX_EFFECTIVE_BALANCE_PQ) = .ok after := by
+      revert rest
+      split
+      · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
+      · split
+        · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
+        · intro rest
+          simpa [bind, Except.bind, pure, Except.pure] using rest
+    exact .inr ⟨raise.1, validator, validatorOk, raise.2, written⟩
   · rename_i electraPath
     simp only [bind_ok_iff] at rest
     obtain ⟨switched, switchedOk, queuedOk⟩ := rest
