@@ -2477,12 +2477,16 @@ The ring's `scaleOrbitDeltas` (`review/pq-ring/PqRing/OrbitScale`) is total when
 - Over the run horizon (2.25 · 10^6 epochs) from about 2.2 · 10^6 validators, `C ≤ 2.2 · 10^6 + 16 · 2.25 · 10^6 ≈ 3.8 · 10^7 < 2^26`. Then `d < 2^38` is enough (`fit_of_lt`).
 - A flag penalty is below `2^33` on mainnet with no hypothesis (`penalty_lt_mainnet`).
 
-## Orbit scaling: the named ring hypothesis `PrevSetStakeWithin`
+## Orbit scaling: the ring scenario assumption `PrevSetStakeWithin`
 
 A flag reward reads the participating balance `P` on the previous epoch's set and the total `N` on the current one, and the orbit is redrawn every epoch. So `P > N` can happen, and no state-only law bounds the reward.
-- `PrevSetStakeWithin s`: the previous set's stake is at most twice the current set's.
-- Under it a flag reward is below `2^35` on mainnet (`reward_lt_mainnet`), within the `2^38` that `C < 2^26` leaves.
-- The honest mainnet ratio is about 1.0001: the orbit is about 0.2% of counted stake at Hegotá, and departures are about 1.8k ETH per epoch against 33.7M ETH.
-- It is a named hypothesis until a ring lemma discharges it from R4's departure bound and the orbit size.
+- `PrevSetStakeWithin s`: the previous set's stake is at most **five** times the current set's (r589).
+- **It is a scenario assumption, not a law.** Honest departures from a thin set can break any fixed ratio: a set of 160 ETH followed by one of 32 ETH defeats 2× (a5f9). About 1.0001 is an estimate for a large set, not a bound. That estimate takes the orbit as about 0.2% of counted stake at Hegotá, and departures as about 1.8k ETH per epoch against 33.7M ETH.
+- **The bridge** (`participating_le_of_within`, `increments_le`):
+  - the reads of both sets succeed;
+  - the participants are distinct and drawn from the previous set;
+  - the current set has no duplicates (lane E's M1/M2, and L8's M5, which is a premise until L8 proves it).
+  Then `P ≤ 5 · N + 4` in whole increments. With duplicates the link fails: one 32 ETH index listed twice satisfies the assumption with P = 128 ETH and N = 32 ETH.
+- Under it a flag reward is below `2^36` on mainnet (`reward_lt_mainnet`), within the `2^38` that `C < 2^26` leaves.
 - PQ's run-level rewards totality stays cut (r488), so no headline gains it.
-- Ruled at r574 (#13/7557136901).
+- Ruled at r574 (#13/7557136901) and r589 (#13/7557832608).

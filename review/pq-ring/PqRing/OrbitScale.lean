@@ -19,8 +19,9 @@ Forms: #13/7557060474, ruled at r574 (#13/7557136901).
   `C` is at most the registry size. The registry grows only through `process_pending_deposits`,
   at most `MAX_PENDING_DEPOSITS_PER_EPOCH` per epoch (r574 gap A).
 - `penalty_lt_mainnet`: a flag penalty is below `2^33` on mainnet, with no hypothesis.
-- `PrevSetStakeWithin`, the named ring hypothesis of r574 gap B, and `reward_lt_mainnet`: under it
-  a flag reward is below `2^35`.
+- `PrevSetStakeWithin`, the named ring scenario assumption of r574 gap B (ratio 5, r589), the
+  bridge `participating_le_of_within` and `increments_le` to `P ≤ 5 · N + 4`, and
+  `reward_lt_mainnet`: under it a flag reward is below `2^36`.
 
 The ring model has no flag-delta function yet, so the delta bounds are stated on the spec's
 formulas: `⌊b · w / 64⌋` for a penalty and `⌊b · w · P / (N · 64)⌋` for a reward, with
@@ -180,46 +181,104 @@ theorem penalty_lt_mainnet {eb total w : Nat} (cap : eb ≤ 8192 * 10 ^ 9)
       ≤ 8192 * (10 ^ 9 * 64 / 31622) * 26 / 64 := Nat.div_le_div_right product
     _ < 2 ^ 33 := by norm_num
 
-/-- A flag reward `⌊b · w · P / (N · 64)⌋` with `P ≤ 2 · N + 1` and `N ≥ 1` is at most
-`3 · b · w / 64`. -/
-theorem reward_le_of_ratio {bw p n : Nat} (positive : 0 < n) (ratio : p ≤ 2 * n + 1) :
-    bw * p / (n * 64) ≤ 3 * bw / 64 := by
-  rw [Nat.div_le_iff_le_mul_add_pred (by positivity)]
-  have lower : 3 * bw ≤ 3 * bw / 64 * 64 + 63 := by omega
-  generalize 3 * bw / 64 = q at lower ⊢
-  have scaled : bw * p ≤ 3 * bw * n := by
-    calc bw * p ≤ bw * (2 * n + 1) := Nat.mul_le_mul_left _ ratio
-      _ ≤ bw * (3 * n) := Nat.mul_le_mul_left _ (by omega)
-      _ = 3 * bw * n := by ring
-  have widened : 3 * bw * n ≤ (q * 64 + 63) * n := Nat.mul_le_mul_right _ lower
-  have tail : 63 * n ≤ n * 64 - 1 := by omega
-  nlinarith
+/-- A flag reward `⌊b · w · P / (N · 64)⌋` with `P ≤ k · N + c` and `N ≥ 1` is at most
+`(k + c) · b · w / 64`. -/
+theorem reward_le_of_ratio {bw p n k c : Nat} (positive : 0 < n) (ratio : p ≤ k * n + c) :
+    bw * p / (n * 64) ≤ (k + c) * bw / 64 := by
+  have wide : p ≤ (k + c) * n := by
+    have : c ≤ c * n := Nat.le_mul_of_pos_right c positive
+    rw [Nat.add_mul]
+    omega
+  calc bw * p / (n * 64) ≤ (k + c) * bw * n / (64 * n) := by
+        rw [Nat.mul_comm n 64]
+        apply Nat.div_le_div_right
+        calc bw * p ≤ bw * ((k + c) * n) := Nat.mul_le_mul_left _ wide
+          _ = (k + c) * bw * n := by ring
+    _ = (k + c) * bw / 64 := Nat.mul_div_mul_right _ _ positive
 
-/-- The stake of an attesting set: the effective balances of its core and its orbit. -/
+/-- The stake of an attesting set: the effective balances of its core and its orbit, summed over
+the lists as they stand, duplicates included. -/
 def AttestingSet.stake (s : RingState preset) (set : AttestingSet) : Nat :=
   ((set.core ++ set.orbit).map fun i => (effectiveBalanceOf s i).toNat).sum
 
-/-- **Named ring hypothesis (r574).** The previous epoch's set holds at most twice the stake of the
-current epoch's.
+/-- **Named ring scenario assumption (r574, ratio 5 at r589).** The previous epoch's set holds at
+most five times the stake of the current epoch's.
 
-The rewards of an epoch read the participating balance `P` on the previous set and the total `N`
-on the current one, so this bounds `P ≤ 2 · N`, in increments up to one. On mainnet the honest
-ratio is about 1.0001 (orbit about 0.2% of counted stake, departures about 1.8k ETH per epoch
-against 33.7M). R4's departure bound, with the orbit size, is to discharge it. -/
+It is a scenario assumption, not a law: honest departures from a thin set can break any fixed
+ratio (a5f9: a set of 160 ETH followed by one of 32 ETH defeats 2×). About 1.0001 is an estimate
+for a large set (orbit about 0.2% of counted stake, departures about 1.8k ETH per epoch against
+33.7M), not a bound. R4's departure bound, with the orbit size, is to discharge it where it
+holds. -/
 def PrevSetStakeWithin (s : RingState preset) : Prop :=
   ∀ previous current : AttestingSet,
     getAttestingSet s (getPreviousEpoch s.beacon) = .ok previous →
     getAttestingSet s (getCurrentEpoch s.beacon) = .ok current →
-    previous.stake s ≤ 2 * current.stake s
+    previous.stake s ≤ 5 * current.stake s
 
-/-- On mainnet, under `PrevSetStakeWithin` in increments (`P ≤ 2 · N + 1`), a flag reward is
-below `2^35`, and a penalty below `2^33`. Both are below the `2^38` that `C < 2^26` leaves. -/
+/-- Distinct entries drawn from a list sum to at most the list's sum. -/
+theorem sum_le_of_subset {l m : List ValidatorIndex} (f : ValidatorIndex → Nat) (nodup : l.Nodup)
+    (sub : l ⊆ m) : (l.map f).sum ≤ (m.map f).sum := by
+  obtain ⟨l', perm, sublist⟩ := nodup.subperm sub
+  rw [← (perm.map f).sum_eq]
+  exact (sublist.map f).sum_le_sum fun _ _ => Nat.zero_le _
+
+/-- **The bridge (r589 change 1).** Under `PrevSetStakeWithin` and successful reads of the two
+sets, a participating balance drawn without duplicates from the previous set is at most five
+times the current set's balance, summed without duplicates.
+
+The current set has no duplicates: lane E's M1/M2 for the core and core/orbit disjointness, and
+L8's M5 for the orbit, which is a premise here until L8 proves it. A duplicate index would let
+`stake` count a validator twice, so without it the link fails. -/
+theorem participating_le_of_within {s : RingState preset} (within : PrevSetStakeWithin s)
+    {previous current : AttestingSet}
+    (previousOk : getAttestingSet s (getPreviousEpoch s.beacon) = .ok previous)
+    (currentOk : getAttestingSet s (getCurrentEpoch s.beacon) = .ok current)
+    {participants : List ValidatorIndex} (distinct : participants.Nodup)
+    (drawn : participants ⊆ previous.core ++ previous.orbit)
+    (unique : (current.core ++ current.orbit).Nodup) :
+    (participants.map fun i => (effectiveBalanceOf s i).toNat).sum ≤
+      5 * ((current.core ++ current.orbit).dedup.map
+        fun i => (effectiveBalanceOf s i).toNat).sum := by
+  rw [List.dedup_eq_self.mpr unique]
+  exact (sum_le_of_subset _ distinct drawn).trans (within previous current previousOk currentOk)
+
+/-- In whole increments: a balance at most five times another, floored at one increment, gives
+`P ≤ 5 · N + 4`. -/
+theorem increments_le {participating total increment : Nat} (positive : 0 < increment)
+    (ratio : participating ≤ 5 * total) :
+    participating / increment ≤ 5 * (max increment total / increment) + 4 := by
+  have floor : participating / increment ≤ 5 * max increment total / increment :=
+    Nat.div_le_div_right (Nat.le_trans ratio (Nat.mul_le_mul_left 5 (Nat.le_max_right _ _)))
+  have split : 5 * max increment total / increment ≤
+      5 * (max increment total / increment) + 4 := by
+    rw [Nat.div_le_iff_le_mul_add_pred positive]
+    have eq := (Nat.div_add_mod (max increment total) increment).symm
+    have lt := Nat.mod_lt (max increment total) positive
+    generalize max increment total / increment = q at eq ⊢
+    generalize max increment total % increment = r at eq lt
+    rw [eq, show increment * (5 * q + 4) = 5 * (increment * q) + 4 * increment by ring]
+    generalize increment * q = t
+    omega
+  exact floor.trans split
+
+/-- On mainnet, under `PrevSetStakeWithin` through the bridge (`P ≤ 5 · N + 4` in increments), a
+flag reward is below `2^36`, within the `2^38` that `C < 2^26` leaves. A penalty is below `2^33`
+with no hypothesis. -/
 theorem reward_lt_mainnet {eb total w p n : Nat} (cap : eb ≤ 8192 * 10 ^ 9)
-    (floor : 10 ^ 9 ≤ total) (weight : w ≤ 26) (positive : 0 < n) (ratio : p ≤ 2 * n + 1) :
-    eb / 10 ^ 9 * (10 ^ 9 * 64 / total.sqrt) * w * p / (n * 64) < 2 ^ 35 := by
-  have single := penalty_lt_mainnet cap floor weight
-  have three := reward_le_of_ratio
-    (bw := eb / 10 ^ 9 * (10 ^ 9 * 64 / total.sqrt) * w) positive ratio
-  omega
+    (floor : 10 ^ 9 ≤ total) (weight : w ≤ 26) (positive : 0 < n) (ratio : p ≤ 5 * n + 4) :
+    eb / 10 ^ 9 * (10 ^ 9 * 64 / total.sqrt) * w * p / (n * 64) < 2 ^ 36 := by
+  have root : 31622 ≤ total.sqrt := Nat.le_sqrt.mpr (by omega)
+  have increments : eb / 10 ^ 9 ≤ 8192 := by omega
+  have perIncrement : 10 ^ 9 * 64 / total.sqrt ≤ 10 ^ 9 * 64 / 31622 :=
+    Nat.div_le_div_left root (by norm_num)
+  have product : eb / 10 ^ 9 * (10 ^ 9 * 64 / total.sqrt) * w ≤
+      8192 * (10 ^ 9 * 64 / 31622) * 26 :=
+    Nat.mul_le_mul (Nat.mul_le_mul increments perIncrement) weight
+  calc eb / 10 ^ 9 * (10 ^ 9 * 64 / total.sqrt) * w * p / (n * 64)
+      ≤ (5 + 4) * (eb / 10 ^ 9 * (10 ^ 9 * 64 / total.sqrt) * w) / 64 :=
+        reward_le_of_ratio positive ratio
+    _ ≤ (5 + 4) * (8192 * (10 ^ 9 * 64 / 31622) * 26) / 64 :=
+        Nat.div_le_div_right (Nat.mul_le_mul_left _ product)
+    _ < 2 ^ 36 := by norm_num
 
 end EthLib.Consensus.Ring
