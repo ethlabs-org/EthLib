@@ -200,6 +200,10 @@ The upgrade copies Heze's bits.
 
 The slots and blocks of F keep them, each as a `Frame` (`frame_processSlot`, `frame_processBlock`).
 
+So `carried` is discharged per step and chained by `Frame.trans`.
+
+It is not chained over a run here, since no slot advance of EthLib within an epoch has a `Frame`.
+
 The other premises are those of `processJustification_previous_of_ring`. -/
 theorem processJustification_previous_of_heze {config : Config}
     {pre : BeaconState preset .hegota} {post : BeaconState preset .pq} {s : RingState preset}
