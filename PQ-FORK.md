@@ -323,7 +323,7 @@ The cap floor (671d9d0e1) would close it, since stored caps would then never be 
 ShapeBlock's `processBlock_shaped` does so since r580.
 `processBlock_retired_validator`'s premise was `MIN_ACTIVATION_BALANCE ≤ MAX_EFFECTIVE_BALANCE_ELECTRA`; it is now `caps : CapOrder preset`, and the conclusion is unchanged.
 It reads the retired fact from `CapStep.block`, which needs the whole order since r527.
-At PQ the compounding switch keeps the bound only if `MAX_EFFECTIVE_BALANCE_PQ` is stored and read back (`pqStored`) and is at least the Electra cap (`pq`).
+The switch proof uses `pqStored` and `pq` to read back the PQ maximum and prove the cap does not fall.
 The retired fact itself holds on every preset, since the switch writes only credentials; this is a stronger premise, not a counterexample.
 `processBlock_validatorCap_mono` takes `CapOrder` for the same reason (r553).
 Their callers in `Apriori/Penalties` already have it.
