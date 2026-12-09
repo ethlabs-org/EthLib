@@ -332,6 +332,10 @@ The switch proof uses `pqStored` and `pq` to read back the PQ maximum and prove 
 The retired fact itself holds on every preset, since the switch writes only credentials; this is a stronger premise, not a counterexample.
 `processBlock_validatorCap_mono` takes `CapOrder` for the same reason (r553).
 Their callers in `Apriori/Penalties` already have it.
+`Step.balanceEvents_sites`, `Apriori.Internal.slashing_step_count_le` and `Apriori.Internal.slashing_credits_le` take `caps : CapOrder preset` in place of `compounding` too, with conclusions unchanged (r611).
+They read `processConsolidationRequest_validatorCap_mono`, which needs the whole order, and before Gloas the bound is the cap.
+Their callers pass `caps` instead of `caps.compounding`.
+The pre-PQ cut of `Apriori.Internal.effectiveAt_le_withdrawalMax` belongs to its split into `effectiveAt_le_capBoundAt` and `effectiveAt_le_withdrawalMax_of_lt_pq` (r626).
 
 ### The epoch limit before Altair reads the 8192 ETH cap
 
@@ -2608,3 +2612,15 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
   - `refill` holds the first `min MAX_ACTIVE_VALIDATORS size` bookings;
   - `deposits` holds the rest, at most `MAX_PENDING_DEPOSITS_PER_EPOCH` of them, since the seat input has at most that many new validators.
 - Form: #13/7556148946, accepted at r557.
+
+## The reserved switch lemmas take the Electra path
+
+- **Declarations:** `switchToCompoundingValidator_lookup` and `endpointCover_switch` in `Proofs/DirectSafety/Apriori/Reserved/Operations`, `reservedReplay_switchToCompounding` and the private `reserveCut_switch` in `SlotReplay`, `endpointCover_processConsolidationRequest` (Operations) and `reservedReplay_consolidationRequest` (`Common`).
+- **Before:** each held at every fork from Electra.
+- **After:** the four switch lemmas take `electraPath : ∀ w, getValidator u index = .ok w → ¬(.pq ≤ fork ∧ hasCompoundingWithdrawalCredential w = true)`, the premise of `switchToCompoundingValidator_steps` (r459). The two consolidation-request lemmas take `early : fork < .pq`, and give `electraPath` to the switch inside the request.
+  Before PQ both premises hold, so the statements are the old ones.
+- **Reason:** from PQ a switch request from a compounding validator raises its stored cap to `MAX_EFFECTIVE_BALANCE_PQ` and queues no excess (b002504af pq/beacon-chain.md, `switch_to_compounding_validator`).
+  So `min(balance, cap)` rises with no balance event, and the last conjunct of `switchToCompoundingValidator_lookup` fails.
+  T-bdd057f0's `review/pq-b002-switch/SwitchRaiseControl.lean` (`work/caspar/pq-b002-switch-control` a9c92b69b) is the counterexample: cap 2048 ETH, balance 2100 ETH, and `min(balance, cap)` goes from 2048 to 2100 ETH.
+- **A narrowed lemma, not a headline cut (r480, r485):** the only reader outside Reserved, `guardedReplay_consolidationRequest` (BlockFold), takes `early : fork < .glamsterdam` and gives both premises. The Apriori headlines take `y.fork < .glamsterdam`, so none narrows. No PQ funding term goes in: the PQ switch jump is cut in these lemmas, not covered.
+- **With them, `pendingRaise_kept`** (Operations) bounds the raised effective balance by `withdrawalMaxEffectiveBalance preset fork w`, the cap that `increaseFrozenEffectiveBalance` now reads, in place of `getMaxEffectiveBalance preset w` (r461).
