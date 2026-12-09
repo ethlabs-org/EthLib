@@ -34,7 +34,7 @@ At the first PQ state it is at most the start bound, by `reservePotential_le_sta
 That bound reads the size, funding, pending queue and churn of the state reached.
 
 The start bound also holds the proposer rewards of the upgrade's unqueued exits. -/
-theorem reservePotential_processUpgrades {budget active high : Nat} {chained : Bool}
+theorem reservePotential_processUpgrades {budget registry high : Nat} {chained : Bool}
     {x y : ForkedBeaconState preset} (_ok : processUpgrades config checks x = .ok y)
     (within : y.state.RegistryWithinLimit)
     (funded : stakeSum y.state + pendingDepositSum y.state ≤ 2 * budget)
@@ -45,9 +45,9 @@ theorem reservePotential_processUpgrades {budget active high : Nat} {chained : B
     (queued : ∀ electra : .pectra ≤ y.fork,
       (y.state.pendingConsolidations electra).data.size ≤
         preset.PENDING_CONSOLIDATIONS_LIMIT.toNat) :
-    preset.reservePotential config budget active high chained y.state ≤
-      preset.reservePotential config budget active high chained x.state +
-        preset.reserveStart config budget active high chained (getCurrentEpoch y.state).toNat :=
+    preset.reservePotential config budget registry high chained y.state ≤
+      preset.reservePotential config budget registry high chained x.state +
+        preset.reserveStart config budget registry high chained (getCurrentEpoch y.state).toNat :=
   (reservePotential_le_start within funded distinct carried queued).trans (Nat.le_add_left _ _)
 
 
@@ -499,8 +499,8 @@ theorem liveStake_le_of_gains {fork : Fork} {s t : BeaconState preset fork} (gai
 
 
 /-- With the leavers' bound of the run, the credit bound is the block issuance. -/
-theorem creditBound_leaverBound (config : Config) (budget active : Nat) :
-    preset.creditBound budget (Preset.leaverBound preset config budget active) =
-      preset.blockIssuance config budget active := rfl
+theorem creditBound_leaverBound (config : Config) (budget registry : Nat) :
+    preset.creditBound budget (Preset.leaverBound preset config budget registry) =
+      preset.blockIssuance config budget registry := rfl
 
 end EthLib.Consensus
