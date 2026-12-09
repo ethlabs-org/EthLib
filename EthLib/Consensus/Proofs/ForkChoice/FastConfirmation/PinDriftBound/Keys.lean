@@ -2949,7 +2949,13 @@ private theorem parentPayload_size {f : Fork} {s t : BeaconState preset f}
     (fun _ => rfl) (fun one two => two.trans one) (fun _ same => by rw [same])
     (fun ok => (sameSizes_processWithdrawalRequest ok).1)
     (fun ok => (sameSizes_processConsolidationRequest ok).1)
-    (fun ok => (sameSizes_processVoluntaryExitRequest ok).1) computed
+    (fun ok => (sameSizes_processVoluntaryExitRequest ok).1)
+    -- From PQ a late registration writes one validator in place.
+    (fun ok => by
+      rcases processValidatorPqRegistrationRequestPq_eq ok with rfl | ⟨_, _, -, -, -, -, -, rfl⟩
+      · rfl
+      · simp [writeLateRegistration, BeaconState.putValidator,
+          Serialization.Ssz.RootedForkList.data_set]) computed
 
 /-- The steps of a block before its operations keep the size of the registry, at every fork. -/
 private theorem OperationsInput.size_eq {f : Fork} {engine : ExecutionEngine preset f}
