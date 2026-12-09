@@ -59,24 +59,22 @@ private theorem sortedSet_singleton (index : ValidatorIndex) : sortedSet [index]
 
 /-- An indexed attestation of one validator, signed by it, is valid.
 
-From Gloas the limit of attesters must be at least one. -/
+The type of the indices bounds their count, so `_bounded` is not read. -/
 private theorem isValidIndexedAttestation_single {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset fork} {attestation : IndexedAttestation preset fork}
     {index : ValidatorIndex} {validator : Validator}
     (single : attestation.attestingIndices.data.toList = [index])
-    (bounded : .glamsterdam ≤ fork → 1 ≤ maxAttesters preset fork)
+    (_bounded : .glamsterdam ≤ fork → 1 ≤ maxAttesters preset fork)
     (found : getValidator state index = .ok validator)
     (signs : SignsAttestationAt config checks state index validator.pubkey attestation.data
       attestation.signature) :
     isValidIndexedAttestation config checks state attestation = .ok true := by
   obtain ⟨domain, root, domained, rooted, verifies⟩ := signs
-  have passes : ¬ ([index] = [] ∨ [index] ≠ sortedSet [index] ∨
-      (.glamsterdam ≤ fork ∧ maxAttesters preset fork < [index].length)) := by
+  have passes : ¬ ([index] = [] ∨ [index] ≠ sortedSet [index]) := by
     rw [sortedSet_singleton]
-    rintro (empty | unsorted | ⟨gloas, over⟩)
+    rintro (empty | unsorted)
     · exact List.cons_ne_nil _ _ empty
     · exact unsorted rfl
-    · exact Nat.not_lt_of_ge (bounded gloas) over
   simp only [isValidIndexedAttestation, single]
   rw [ite_eq_right passes]
   by_cases pq : .pq ≤ fork

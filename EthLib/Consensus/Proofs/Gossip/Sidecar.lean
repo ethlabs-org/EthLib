@@ -915,7 +915,7 @@ theorem partialCountsOutcome_header_only (before : fork < .glamsterdam) :
 theorem partialCountsOutcome_bit_without_cell :
     partialCountsOutcome
         { (emptyPartialSidecar : PartialDataColumnSidecar Preset.minimal fork) with
-          cellsPresentBitmap := ⟨#[true], fun _ => by decide⟩ } =
+          cellsPresentBitmap := ⟨#[true], by decide⟩ } =
       .reject "number of cells does not match number of set bits" :=
   partialCountsOutcome_eq_cells.mpr (by simp [emptyPartialSidecar])
 

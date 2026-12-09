@@ -2010,8 +2010,8 @@ theorem getIndexedAttestation_eq_error_iff {state : BeaconState preset fork}
     split
     · simp [pure, Except.pure]
     · rename_i over
-      exact absurd (fun before => Nat.le_trans (length_getAttestingIndices_le attestersOk)
-        (attestation.aggregationBits.bound before)) over
+      exact absurd (Nat.le_trans (length_getAttestingIndices_le attestersOk)
+        attestation.aggregationBits.bound) over
 
 /-- The signers of an indexed attestation that has a value are the signers of the attestation. -/
 theorem getAttestingIndices_of_getIndexedAttestation {state : BeaconState preset fork}
@@ -2048,8 +2048,8 @@ theorem getIndexedAttestation_of_getAttestingIndices {state : BeaconState preset
   split
   · exact ⟨_, rfl, rfl, rfl, rfl⟩
   · rename_i over
-    exact absurd (fun before => Nat.le_trans (length_getAttestingIndices_le computed)
-      (attestation.aggregationBits.bound before)) over
+    exact absurd (Nat.le_trans (length_getAttestingIndices_le computed)
+      attestation.aggregationBits.bound) over
 
 /-- The proposer search returns one of the indices, when each position of the order is in range. -/
 theorem mem_of_proposerSearch {preset : Preset} {fork : Base.Fork}

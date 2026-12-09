@@ -1276,7 +1276,7 @@ Preregistrations write only the preregistration list, so they pass through the e
 ### Registrations and deposit keys at PQ
 
 At PQ, `removeValidatorPqRegistration` leaves the list unchanged, so an exiting registered validator keeps its registration.
-So `RegisteredValidatorsEligible` (registered implies unexited and compounding) is carried only before PQ: `Run.registeredEligible` and its step lemmas take `fork < .pq`.
+So `RegisteredValidatorsEligible` (registered implies unexited, with execution credentials) is carried only before PQ: `Run.registeredEligible` and its step lemmas take `fork < .pq`.
 These include `advanceSlot_registeredEligible`, whose epoch runs the registry stage of the `processRegistryUpdates_registeredEligible` counterexample, and `upgradeNext_registeredEligible`, which has no premise on the state before the upgrade.
 From PQ, `exitUnseatedEntrants` also exits registered entrants that win no seat, and keeps their registrations.
 `ChainHolds` and `RunHolds` gain the field `registrations : ∀ heze, fork < .pq → RegisteredValidatorsEligible state heze`, which the Heze to PQ upgrade reads.
@@ -1445,6 +1445,32 @@ Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/wo
   `#print axioms` gives only `propext`, `Classical.choice` and `Quot.sound` for each public theorem.
   The proofs read the lifecycle of the registry only before PQ; from PQ the guard has no proof.
 - **Review:** 9762 ACCEPT of all ten guards, since PQ removes the fields (beacon-chain.md:220–222 at `71f90794f`); ACCEPT-WITH-CHANGE of the wording, applied here ([#13/7546585822](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7546585822)).
+
+## Registration requires execution credentials; compounding is optional
+
+- **Declarations:** in `Proofs/Transition/PqRegistrations`, `RegisteredValidatorsEligible`; in `Proofs/Transition/RegisteredValidators`, `Run.registeredValidator` and `Run.registeredValidator_afterSlot`; in `Proofs/Transition/PqRanking`, `Run.pqSigner_afterSlot`.
+- **Before:** each registration names an unexited validator with compounding credentials, and the three theorems conclude `hasCompoundingWithdrawalCredential v = true`.
+- **After:** each concludes `hasExecutionWithdrawalCredential v = true`, for `0x01` or `0x02` credentials.
+  `Run.registeredValidator_afterSlot` and `Run.pqSigner_afterSlot` also conclude the exact cap, `v.effectiveBalance ≤ getMaxEffectiveBalance preset v`: `MIN_ACTIVATION_BALANCE` with `0x01` credentials and `MAX_EFFECTIVE_BALANCE_ELECTRA` with compounding ones.
+  They keep `v.effectiveBalance ≤ MAX_EFFECTIVE_BALANCE_ELECTRA`, which follows from `CapOrder`.
+  The step lemmas of `RegisteredEligible` and the readers of `RegisteredValidatorsEligible` keep their statements.
+  `effectiveBalanceCapOf` and `withdrawalMaxEffectiveBalance` do not change.
+- **Reason:** spec [43baf66f3](https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/heze/beacon-chain.md#new-process_validator_pq_registration_request) (upstream #5975), heze/beacon-chain.md:622–624: a validator with any execution credentials can register.
+  The invariant still holds along a run: registration needs execution credentials, a switch to compounding keeps them, and a BLS change applies only to `0x00` credentials.
+- **Evidence:** arbitrary-state control `review/pq-unit3-registered-execution/RegisteredExecutionControl.lean`, kernel-checked on a constructed minimal Heze state that is not a run from genesis.
+  Its one validator is active, unexited and has `0x01` credentials.
+  `compoundingForm_fails`: its registration request succeeds, and after it the compounding form fails.
+  `registered_eligible`: after any success the execution form holds.
+
+## A validator's registration request keeps distinct keys only with distinct owners
+
+- **Declaration:** `processValidatorPqRegistrationRequest_keys_nodup` in `Proofs/Transition/PqRegistrations`.
+- **Before:** it took only that the registered keys are distinct.
+- **After:** it also takes `indices`: the validator indices of the registrations are distinct.
+  Its one reader, `processParentPqRegistrations_distinct`, has that premise from `PqRegistrationsDistinct`, and its statement does not change.
+- **Reason:** spec 43baf66f3 (upstream #5956), heze/beacon-chain.md:630–641: the key check skips the entries of the requesting validator, which then overwrites its first entry.
+  With two entries of one owner, `[(7, K1), (7, K2)]`, the request of validator 7 with `K2` leaves `[(7, K2), (7, K2)]` (T-ad0a20d1, #13/7548452404, checked by kernel reduction on a copy of the list logic).
+- The builder request still compares the data against every builder entry, its own included (heze/beacon-chain.md:677–680), so the builder lemmas do not change.
 
 ## The base reward of a block reads the curve
 

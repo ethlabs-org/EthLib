@@ -116,8 +116,9 @@ theorem collision_of_extractColumnHeaders {preset : Preset} {fork : Fork}
     cases hclimbs
     by_cases sameLeaf : firstLeaf = secondLeaf
     · -- One root of two different lists is one answer to two different messages.
-      rw [eq_ok_of_bind_toChunk hfirstLeaf, desc_forkList beforeGloas] at hfirst
-      rw [eq_ok_of_bind_toChunk hsecondLeaf, desc_forkList beforeGloas, ← sameLeaf] at hsecond
+      rw [eq_ok_of_bind_toChunk hfirstLeaf, desc_limitedForkList beforeGloas] at hfirst
+      rw [eq_ok_of_bind_toChunk hsecondLeaf, desc_limitedForkList beforeGloas, ← sameLeaf]
+        at hsecond
       -- A list of commitments is its array, since the bound on its size is a proof.
       --
       -- A commitment is its bytes, so two different lists have different lists of bytes.
@@ -205,7 +206,7 @@ theorem extractColumnHeaders_queryBound (preset : Preset) {fork : Fork}
         2 ^ depthFor preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat) +
         2 * preset.KZG_COMMITMENTS_INCLUSION_PROOF_DEPTH.toNat) := by
   unfold extractColumnHeaders
-  rw [desc_forkList beforeGloas]
+  rw [desc_limitedForkList beforeGloas]
   -- A commitment is rooted as its bytes.
   --
   -- The root of a list makes one call per commitment, and at most one per inner node.

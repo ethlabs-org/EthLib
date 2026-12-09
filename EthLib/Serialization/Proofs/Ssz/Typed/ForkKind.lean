@@ -380,6 +380,35 @@ instance : LawfulSszType (LimitedForkBitlist switch fork limit) where
     · cases fits with
       | bitList within => simp [ofValue, within] at made
 
+/-- A limited list with the same elements has the same bytes after the switch as before it. -/
+theorem serialize_limitedForkList_across {α : Type} [SszType α] {earlier later : Fork}
+    (after : switch ≤ later) (before : earlier < switch) {a : LimitedForkList switch later α limit}
+    {b : LimitedForkList switch earlier α limit} (same : a.data = b.data) :
+    SszType.serialize a = SszType.serialize b := by
+  simp only [SszType.serialize, SszType.encode, after, not_switch_of_lt before, ite_true,
+    ite_false, same]
+  simp [Serialization.Ssz.serialize, boundCheck, a.bound, ← same]
+  rfl
+
+/-- The empty bytes decode to the empty limited list, before and after the switch. -/
+theorem deserialize_limitedForkList_empty {α : Type} [SszType α] :
+    SszType.deserialize (LimitedForkList switch fork α limit) ByteArray.empty =
+      .ok ⟨#[], Nat.zero_le _⟩ := by
+  unfold SszType.deserialize SszType.decode
+  show (do SszType.ofValue (← Ssz.deserialize _ .empty)) = _
+  split <;>
+  · rw [Ssz.deserialize]
+    simp [listSlices_empty, deserializeEach_nil, bind, Except.bind, pure, Except.pure,
+      SszType.ofValue, SszType.ofElements, SszType.ofElementsOnto]
+
+/-- A limited list with SSZ bytes is empty exactly when its bytes are. -/
+theorem limitedForkList_size_eq_zero_iff {α : Type} [SszType α] [LawfulSszType α]
+    {list : LimitedForkList switch fork α limit} {data : ByteArray}
+    (wrote : SszType.serialize list = .ok data) : list.data.size = 0 ↔ data.size = 0 := by
+  rw [SszType.size_eq_zero_iff_of_deserialize_empty deserialize_limitedForkList_empty wrote]
+  cases list
+  simp [Array.size_eq_zero_iff]
+
 end Limited
 
 /-- A fork-chosen container is lawful when its kind at the fork is.
