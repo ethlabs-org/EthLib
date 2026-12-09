@@ -241,6 +241,11 @@ def switchToCompoundingValidator (state : BeaconState preset fork) (electra : .p
   let validator ← getValidator state index
   -- From PQ, compounding credentials keep their prefix and store the largest maximum.
   if .pq ≤ fork ∧ hasCompoundingWithdrawalCredential validator then
+    -- `set_max_effective_balance` divides by the increment and converts the count to `Uint16`,
+    -- which fails for a zero increment and from `2^16` on (beacon-chain.md, b002504af).
+    if preset.EFFECTIVE_BALANCE_INCREMENT = 0 then throw (.arith .divisionByZero)
+    if 2 ^ 16 ≤ preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT then
+      throw (.arith .overflow)
     return ← state.setValidator index
       (setMaxEffectiveBalance preset validator preset.MAX_EFFECTIVE_BALANCE_PQ)
   -- Byte 0 of its credentials becomes `0x02`, the compounding prefix, and the rest stays.
