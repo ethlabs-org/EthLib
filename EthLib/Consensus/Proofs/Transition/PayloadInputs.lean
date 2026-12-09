@@ -124,7 +124,7 @@ theorem payloadInputsLaws : EpochFrameBaseLaws (@PayloadInputs preset fork) wher
   decreaseBalance := payloadInputs_decreaseBalance
   initiateValidatorExit := payloadInputs_initiateValidatorExit
   bookConsolidation _ _ _ _ _ _ _ _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  -- From PQ, the attester record writes touch only the attester records.
+  -- From PQ, the attesting set writes touch only the entry balance and the attesting sets.
   coreEntryBalance _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   attestingSets _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   registerDepositIdentity _ _ _ _ _ _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
@@ -162,14 +162,6 @@ theorem EpochStage.Edge.payloadInputs {config : Config} {checks : SignatureCheck
   case rewards => exact payloadInputsLaws.processRewardsAndPenalties edge
   case registry => exact payloadInputsLaws.processRegistryUpdates edge
   case slashings => exact payloadInputsLaws.processSlashings edge
-  case seats =>
-    -- From PQ the prune, the seat updates and the exits of unseated entrants.
-    split at edge
-    · obtain ⟨_, _, pruned, seated, exited⟩ := edge
-      exact (payloadInputsLaws.pruneAttesterRecords pruned).trans
-        ((payloadInputsLaws.processSeatUpdates seated).trans
-          (payloadInputsLaws.exitUnseatedEntrants exited))
-    · exact edge ▸ PayloadInputs.refl _
   case effectiveBalances => exact payloadInputsLaws.processEffectiveBalanceUpdates edge
   case slashingsReset => exact payloadInputsLaws.processSlashingsReset edge
   case payments =>
@@ -197,9 +189,8 @@ theorem EpochStage.Edge.payloadInputs {config : Config} {checks : SignatureCheck
         | exact payloadInputsLaws.processPtcWindow edge
         -- From PQ the expiry of preregistrations writes only that list.
         | (subst edge; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
-        -- From PQ the reserve rewards only raise balances.
-        | exact processReserveRewards_rel PayloadInputs PayloadInputs.refl
-            (fun one two => one.trans two) payloadInputs_increaseBalance edge
+        -- From PQ the attesting set update writes the entry balance and the attesting sets.
+        | exact payloadInputsLaws.processAttestingSetUpdate edge
     · exact edge ▸ PayloadInputs.refl _
 
 /-- The stages of an epoch before the RANDAO reset keep the inputs of a payload. -/
