@@ -753,7 +753,7 @@ private theorem registryLifecycle_requestPartialWithdrawal {electra : .pectra â‰
     exact .refl _
 
 /-- A withdrawal request keeps the lifecycle, at every fork. -/
-private theorem registryLifecycle_processWithdrawalRequest_atFork
+theorem registryLifecycle_processWithdrawalRequest_atFork
     {electra : .pectra â‰¤ fork} {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config state electra request = .ok after) :
     RegistryLifecycle state after := by

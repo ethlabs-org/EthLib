@@ -396,7 +396,7 @@ private theorem activationCohort_processRegistryUpdates (early : fork < .pectra)
   have sizes := foldlM_ok_rel SameSizes SameSizes.refl SameSizes.trans
     (fun _ _ _ step => sameSizes_updateRegistryEntry step) pass
   exact validatorChurnLimit_le_cohortCap (config := config) updated limitOk _
-    (Nat.le_of_eq sizes.1)
+    (Nat.le_of_eq sizes.1) fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))
 
 /-- The activation pass fills an empty future cohort; its count cap needs no positivity. -/
 private theorem activationCohortBound_registry_count (early : fork < .pectra)
