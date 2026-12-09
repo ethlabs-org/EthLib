@@ -36,6 +36,8 @@ The library mirrors it line for line; the proofs are not yet ported.
     - `upgradeToPqMerged_attesterRecords` and `upgradeToPq_attesterRecords`: analogue, U3 `upgradeAttestingSets_shape` gives only the epoch tags (F and F + 1) and the empty slots. Proved: `upgradeToPqMerged_steps` and `upgradeAttestingSets_frame`. **Open:** that a successful post-state read is the computed set. It needs the two computations and writes exposed by `upgradeToPqMerged_steps` and carried through the restart, and distinct write positions (the ring-size law: a one-slot ring aliases F and F + 1). It is separate from the totality of the upgrade sets, which has no EthLib row yet and comes with the `Totality.UpgradeNext` port.
     - `upgradePqValidator_activation_le`: proved replacement, `upgradePqValidator_activationEpoch` (the activation epoch is unchanged), a corollary of `upgradePqValidator_eq`. U5 with R2's row is not a replacement: that row quantified over every validator.
     - `upgradeToPqMerged_records_activated` and `upgradeToPq_records_activated`: **open**. The successor is "a member of the post-upgrade ring is active at the set's epoch, so its activation epoch is not `FAR_FUTURE_EPOCH`", by L7's `eaff43a28` route (UpgradeAttestingSets), with no key premise. It lands when that branch is merged.
+- Previous-epoch reads precede the set update: with three slots, the update at `E` writes `E + 2` over the slot of `E - 1`, so after it the previous epoch's `getAttestingSet` fails with `staleAttestingSet` (R3 `getAttestingSet_previousEpoch_after_update`). `process_epoch` runs rewards and eligibility before `process_attesting_set_update`.
+- A registered validator below `MIN_ACTIVATION_BALANCE` waits at eligibility `FAR_FUTURE_EPOCH`: since e181c0d1e a new XMSS key registers whatever its balance, but the activation queue guard still needs the minimum, so the validator is queued only after a top-up (R3 `applyPendingDeposit_newKey`, `processRegistryUpdates_queue`).
 - Ideal rewards: the endpoint reports the unscaled core ideal, the per-epoch expected ideal for every registered validator; a realized orbit epoch pays `C / K` times it, and an epoch outside the attesting set pays 0.
 - `getAttestingSet` raises `attestingSetNotHeld` where the spec's assertion fails. The executable spec reads the active indices, committee counts and churn limits through the checked forms, which raise there. The total `getActiveValidatorIndices`, `getCommitteeCountPerSlot` and `isAttestingAtFork` stay for proofs; each is documented as not the spec function, and no library code calls them.
 - `AttestingSets.lean`: `getTotalActiveStake`, `getCoreEntryChurnLimit`, `getCoreEntrants`, `getSmallestCoreValidatorIndex`, `canEnterCore`, `enterCore`, `updateCore`, `computeOrbit` and `computeAttestingSet`. `getBaseRewardTotal` is `getTotalActiveStake` at PQ.
@@ -1223,6 +1225,14 @@ The list, from the pinned specs:
 - **`get_execution_payload_envelope_signature`** ([builder.md:55–67](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/builder.md#constructing-the-signedexecutionpayloadenvelope)).
   Today: errors at PQ.
   `getExecutionPayloadEnvelopeSignature` in `HonestBuilder.lean` signs with BLS before PQ, and throws `BuilderSigningError.noXmssSigner` from PQ.
+
+`merge_consolidation_registrations` (fork.md:145–206, since d296c473b) is not translated: `upgradeToPq` copies the Heze registrations verbatim, consolidation entries included (UpgradePq.lean:161).
+Owner: R1 (T-01a25b67-b759), as the first row after the b002504af gate; the ring model and R5's mirror reuse it.
+Until then the line at :1698 ("that lemma lands with the merge") is open.
+
+`upgrade_to_pq` resets the departure queues (fork.md:341–347, :384–385): earliest_exit_epoch and earliest_consolidation_epoch become compute_activation_exit_epoch(epoch), and exit/consolidation_balance_to_consume are initialized from the upgraded state's churn limits.
+`upgradeToPq` copies the four Heze values instead (UpgradePq.lean:143–146).
+Owner: R1, in the same post-gate upgrade row as the merge.
 
 The export `getValidatorSignatureOf` does not reach PQ: `forkOf` accepts forks only up to Heze (`forkUpTo .hegota`), so it rejects `pq` as not yet specified.
 Once the export accepts `pq`, these duties return the library's `.noXmssSigner` error there.

@@ -3,12 +3,12 @@ import PqRing.Model
 /-!
 # Control: a full core swaps its smallest validator for a higher-ranked entrant
 
-Kernel-checked control for `enterCore` and the loop of `compute_core` (`admitEntrants`), against
-pq-cl orbit-structure.md at a28d10b, :184–191 and :213–222. It guards the fix in b2679e563:
+Kernel-checked control for `enter_core` and the loop of `update_core` (`admitEntrants`), against
+consensus-specs 0ea9ee01d pq/beacon-chain.md (`enter_core`, `update_core`). It guards the fix in b2679e563:
 before it, the full-core branch of `enterCore` returned the shortened core without the entrant.
 
 One constructed PQ state on the minimal preset, not a run from genesis. The configuration is
-minimal with `MAX_ACTIVE_VALIDATORS = 2`, so a core of two is full. Validators 0 and 1 hold the
+minimal with `CORE_SIZE = 2`, so a core of two is full. Validators 0 and 1 hold the
 core with 32 and 2048 ETH; validator 2 is the entrant with 64 ETH.
 
 - `enterCore_swaps`: entering 2 into the full core `[0, 1]` gives a core with 2 and without 0, of
@@ -100,13 +100,14 @@ def s0 : BeaconState Preset.minimal .pq where
     ⟨#[⟨0, Vector.replicate 64 1⟩, ⟨1, Vector.replicate 64 2⟩, ⟨2, Vector.replicate 64 3⟩]⟩
   builderPqRegistrations := fun _ => ⟨#[]⟩
   validatorPreregistrations := fun _ => ⟨#[]⟩
-  attesterRecords := fun _ => ⟨#[]⟩
+  attestingSets := fun _ => Vector.replicate _ default
+  coreEntryBalance := fun _ => 0
 
 /-- The ring over `s0`: every set empty, no accumulated budget. -/
 def ring : RingState Preset.minimal := initialRingState s0
 
-/-- The minimal configuration with a core of two seats. -/
-def config : Config := { Config.minimal with MAX_ACTIVE_VALIDATORS := 2 }
+/-- A ring configuration with a core of two seats. -/
+def config : RingConfig := ⟨2, 2 ^ 11⟩
 
 /-- Entering 2 into the full core `[0, 1]`: 2 is in, 0 is out, the size stays 2, and
 `canEnterCore` admits 2. -/
