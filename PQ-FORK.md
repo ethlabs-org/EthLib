@@ -1249,6 +1249,8 @@ The replacement for the FAR-activation suffix is recorded under "Fast confirmati
 - **Changed exit helper:** `exitUnseatedEntrants` takes `pq`. It skips a validator already exiting first, then exits an entrant that never activated and holds no registration, or one eligible for activation; it reads the index through `ofNatChecked` only for the never-activated case.
 - **Order of the epoch:** from PQ `processRegistryUpdates` sets eligibility and ejects only. The seat pass (`pruneAttesterRecords`, `processSeatUpdates`, `exitUnseatedEntrants`) runs after the pending consolidations and before the builder payments and the effective-balance updates.
 - **Older entries:** where this file names the losing admission or a top-up booking, it describes the code before b002504af. The statements those entries cut keep their binders until their owners revisit them.
+- **Retired with their functions (r475):** `replaceSmallest_follow` and `applyTopUp_follow` in `Proofs/Transition/AttesterRecords` read `replaceSmallestAttestingValidator` and `applyTopUp`, so they are removed with them (b002504af :1840; #13/7552280074, r497).
+  In the same file `ActivityStep.of_exitUnseatedEntrants` takes `pq`, and `processRegistryUpdates_follow` reads the registry pass alone, its index and epoch premises now unused (`_indexable`, `_live`; :1852).
 
 ### Reserve and upgrade exits outside the queue
 
