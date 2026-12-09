@@ -73,9 +73,8 @@ def computeUpgradeAttestingSet (config : Config) (post : BeaconState preset .pq)
   let core := (← getCoreEntrants post [] candidates).take config.MAX_ACTIVE_VALIDATORS.toNat
   computeAttestingSet config post epoch core.mergeSort candidates
 
-/-- Upgrade a Heze state at the PQ boundary, applying the validator assignments in registry order.
-
-It first merges the consolidation entries into their targets (`mergeConsolidationRegistrations`).
+/-- Upgrade a Heze state at the PQ boundary, applying the validator assignments in registry order,
+after merging the consolidation entries into their targets (`mergeConsolidationRegistrations`).
 
 The proposers of the upgrade epoch and of the lookahead are drawn again on the upgraded state.
 
