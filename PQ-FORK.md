@@ -1480,6 +1480,23 @@ Both cases need kernel controls before any statement changes; the five pre-PQ re
   `updateHysteresisAt_of_advanceSlot` and `_of_processSlots` also take `fork < .pq`, as the next section explains.
 - Branch `work/caspar/pq-effective-kept` `57500f4da`; independent GPT review pending.
 
+### A PQ re-switch raises the cap without a recorded conversion
+
+`Run.balanceCorrections_of_same_epoch` states two conclusions on the cap `withdrawalMaxEffectiveBalance`.
+The first says a validator whose cap changed was converted, so its balance ends within `MIN_ACTIVATION_BALANCE` above its later credits.
+The second says the cap stays off the debited validators.
+Both now take `y.fork < .pq`; the other conclusions keep every fork.
+
+The property lost at PQ: a switch of a compounding validator raises its cap, and the ledger records no conversion.
+`switchToCompoundingValidator` takes its PQ arm and stores `MAX_EFFECTIVE_BALANCE_PQ` in credential bytes 1 and 2.
+`ledger_processConsolidationRequest` records that arm with `conv = ∅`, because the compounding bit stays.
+The 9762 reviewer checked a counterexample in the kernel (#13/7561146429).
+A `processConsolidationRequest` self-request in a minimal PQ state moves the cap from 2048 to 8192 ETH.
+The compounding bit stays true, the balance stays 2048 ETH, and the ledger has `conv = ∅`.
+So neither equal caps nor equal credentials holds off the converted validators from PQ.
+
+The two readers are pre-PQ and pass their guard: `QuorumDriftBound` passes `early`, and `EffectiveRise` passes `earlyF`.
+
 ### Fork-aware totals in reward and churn readers
 
 These follow the executed spec and are unchanged before PQ.
