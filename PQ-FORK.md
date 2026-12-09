@@ -1506,7 +1506,7 @@ Collection lemmas over arbitrary states (`groupSeats_nodup`, `computeBlockAttest
 
 ### Unit 3 integration head is green
 
-At `work/fradamt/pq-unit3-exec` 3831054a3 the full `lake build --wfail` passes from a fresh tree with no stubs (12307 jobs, 0 errors, 0 warnings), `lake exe check-decls` reports 151328 declarations with 0 findings, and `scripts/soundness_facts.py --check` passes ([gate](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7545253364)).
+At `work/fradamt/pq-unit3-exec` 000c30803 the full `lake build --wfail` passes from a fresh tree with no stubs (12317 jobs, 0 errors, 0 warnings), `lake exe check-decls` reports 151481 declarations with 0 findings, and `scripts/soundness_facts.py --check` passes ([gate](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7545871067)).
 The attester-record structure `QuietStep` in `AttesterRecordsWellFormed` is renamed `RecordsQuietStep`, so it no longer clashes with the upstream inductive `QuietStep` in `InactivityLeakBetween`.
 The temporary cuts recorded above remain open; each names the row that removes it.
 
