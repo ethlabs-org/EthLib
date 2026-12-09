@@ -118,6 +118,8 @@ Retired or changed by the port of the base reward total and the handover (r614, 
   On the ring that role belongs to `AttestingSetsActive`: every attesting-set member is active at its epoch.
   `AttestingSetsActive.of_processAttestingSetUpdate` keeps it across the attesting-set update, and `AttestingSetsActive.of_processRegistryUpdates` across the registry pass.
   The latter assumes each held non-empty set is tagged before the current epoch plus one plus `MAX_SEED_LOOKAHEAD`: the pass starts no exit earlier, and it activates only validators that were active at no epoch.
+- `Totality.Consolidations` follows the same pass (form [#13/7562964299](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7562964299)): `passMoved` replays a debit and a credit at every fork, and `passPendingConsolidations_effectiveBalanceSum_le` keeps its type.
+  `processPendingConsolidations_total` drops its PQ premise `room`, which only the frozen raise read; its conclusion is unchanged.
 
 ## Summary for the gloas-min landing
 
