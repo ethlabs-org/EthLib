@@ -50,9 +50,10 @@ def exitReserveWithin (source : BeaconState preset fork) (epochs : ℕ) : ℕ :=
 from Gloas.
 
 From PQ the handovers that the source already scheduled add to it.
-From Electra and before PQ, `Run.exitReserveWithin_le` bounds the reserve by it plus three further
-terms: an overshoot per queue, the exits queued before Electra, and a rise `R` per exiting
-validator. From PQ the bound is open. -/
+It holds the churn of the window and one overshoot per queue.
+From Electra and before PQ, `Run.exitReserveWithin_le` bounds the reserve by it plus two further
+terms: the exits assigned before Electra, and a rise `R` per exiting validator.
+From PQ the bound is open. -/
 def exitReserveBoundWithin (config : Config) (p : Preset) (total : Gwei) (epochs : ℕ) : ℕ :=
   -- Each epoch adds the exit churn and the consolidation churn of that balance.
   --

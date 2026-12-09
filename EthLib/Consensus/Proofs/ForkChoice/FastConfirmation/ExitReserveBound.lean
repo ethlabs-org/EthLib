@@ -411,21 +411,187 @@ private theorem exit_kept {x y : ForkedBeaconState preset} (tail : Run config ch
     · exact same.symm
     · exact absurd pq (Nat.not_le_of_lt early)
 
-/-- Before PQ and from Electra, the near exit reserve of a state reached from genesis fits the
-churn of its window and three further terms.
+/-! ## Exits assigned before Electra -/
 
-The churn is that of a total `T` that bounds the total of every state of the run from Electra on.
-The bound is not the source's own total: an exit epoch takes its churn from the state that opened
-it, at least `MAX_SEED_LOOKAHEAD + 1` epochs earlier. If mass exits lower the total after that
-state, the stake that lands in the epoch can exceed the source's own churn. That case is reasoned
-from the specification, not checked.
+/-- No validator of a state has an exit epoch assigned, read by position. -/
+private def NoExits {f : Fork} (s : BeaconState preset f) : Prop :=
+  ∀ (i : ℕ) (v : Validator), s.validators.data[i]? = some v → v.exitEpoch = FAR_FUTURE_EPOCH
+
+/-- A genesis state built from deposits has no exit epoch assigned.
+
+Each deposit appends a validator with no exit, and the activation at genesis keeps the exits. -/
+private theorem genesis_noExits {g : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g) : NoExits g.state := by
+  obtain ⟨hash, time, deposits, phase0, ok⟩ := genesis
+  obtain ⟨_, _, deposited, activated, root, depositedOk, activatedOk, equal⟩ :=
+    initializeBeaconStateFromEth1_ok ok
+  have early : g.fork < .pectra := by rw [phase0]; decide
+  have one : NoExits deposited := by
+    refine foldlM_ok_invariant (fun s => NoExits s) (fun a _ b before computed => ?_)
+      (by intro i v found; simp [emptyGenesisState] at found) depositedOk
+    simp only [genesisDeposit, bind_ok_iff] at computed
+    obtain ⟨_, _, processed⟩ := computed
+    obtain ⟨-, -, _, -, applied⟩ := processDeposit_ok processed
+    rcases applyDeposit_cases applied with same | ⟨electra, -⟩ | ⟨-, pending⟩
+    · intro i v found
+      rw [same] at found
+      exact before i v found
+    · exact absurd electra (Nat.not_le_of_lt early)
+    · rcases applyPendingDeposit_cases pending with same | ⟨_, raised⟩ | ⟨_, added⟩
+      · intro i v found
+        rw [same] at found
+        exact before i v found
+      · intro i v found
+        rw [increaseBalance_validators raised] at found
+        exact before i v found
+      · intro i v found
+        rw [addValidatorToRegistry_validators_eq_push added, Array.getElem?_push] at found
+        split at found
+        · cases found
+          rfl
+        · exact before i v found
+  have two : NoExits activated := by
+    refine foldlM_ok_invariant (fun s => NoExits s) (fun a _ b before computed => ?_) one
+      activatedOk
+    simp only [activateAtGenesis, bind_ok_iff, liftAccessor_ok] at computed
+    obtain ⟨validator, found, _, _, set⟩ := computed
+    obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
+    intro i w read
+    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      Array.getElem?_set] at read
+    split at read
+    · rename_i place
+      subst place
+      have old := before _ validator (getValidatorAt_eq_ok_iff.mp found)
+      cases read
+      split <;> exact old
+    · exact before i w read
+  intro i v found
+  rw [equal] at found
+  exact two i v found
+
+/-- Before Electra the epoch step keeps the size of the registry.
+
+Only the pending deposits append validators, and they start at Electra. -/
+private theorem processEpoch_size_beforeElectra {f : Fork} {s t : BeaconState preset f}
+    (early : f < .pectra) (ok : processEpoch config checks s = .ok t) :
+    t.validators.data.size = s.validators.data.size := by
+  refine EpochTrace.transport
+    (R := fun a b : BeaconState preset f => b.validators.data.size = a.validators.data.size)
+    (fun _ => rfl) (fun one two => two.trans one) ?_ (processEpoch_trace ok)
+  intro k _ a b computed
+  have edge := EpochStage.action_cases.mp computed
+  have notPq : ¬ Fork.pq ≤ f := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
+  cases k
+  case registry => exact (sameSizes_processRegistryUpdates edge).1
+  case effectiveBalances => exact (sameSizes_processEffectiveBalanceUpdates edge).1
+  case pendingDeposits =>
+    have noElectra : ¬ Fork.pectra ≤ f := Nat.not_le_of_lt early
+    simp only [EpochStage.Edge, noElectra, ↓reduceDIte] at edge
+    rw [edge]
+  all_goals
+    exact congrArg (·.data.size) (edge.validators_eq ⟨nofun, nofun, nofun,
+      fun pq => absurd pq notPq⟩)
+
+/-- A step from before Electra to before PQ appends no validator with an exit epoch.
+
+A slot keeps the size of the registry. A block appends validators only in its operations, with
+no epoch assigned. -/
+private theorem Step.new_exits_unassigned_beforeElectra {m n : ForkedBeaconState preset}
+    (step : Step config checks m n) (early : m.fork < .pectra) :
+    ∀ (i : ℕ) (w : Validator), m.state.validators.data.size ≤ i →
+      n.state.validators.data[i]? = some w → w.exitEpoch = FAR_FUTURE_EPOCH := by
+  cases step with
+  | slot ok =>
+    obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
+    obtain ⟨run, rfl⟩ := advanceSlot_steps slotOk
+    obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
+    have epoched : run.epoched.validators.data.size = m.state.validators.data.size := by
+      obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+      · rw [processEpoch_size_beforeElectra early epochedOk, cachedEq]
+      · rw [same, cachedEq]
+    have upgraded : n.state.validators.data.size = m.state.validators.data.size :=
+      (processUpgrades_induction (config := config) (checks := checks)
+        (forked := ⟨m.fork, run.result⟩) (after := n)
+        (property := fun post => post.state.validators.data.size = m.state.validators.data.size)
+        (fun {_ _} held next => (upgradeNext_validators_size_eq next).trans held)
+        epoched upgrades)
+    intro i w large found
+    have := (Array.getElem?_eq_some_iff.mp found).1
+    omega
+  | @block _ before after engine signed validate ok =>
+    obtain ⟨blockRun, done⟩ := applySignedBlock_steps ok
+    have blockOk : processBlock config checks engine before signed.message = .ok after :=
+      done ▸ blockRun.processedOk
+    obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput blockOk
+    have same := congrArg (·.data.size)
+      (started.validators_eq (Nat.lt_trans early (by decide)))
+    have fresh := processOperations_new_validator_epochs_unassigned operated
+    intro i v large found
+    have lastFound : last.validators.data[i]? = some v := by
+      split at synced
+      · obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
+        exact found
+      · cases synced
+        exact found
+    exact (fresh i v (by simp only at same; rw [same]; exact large) lastFound).2
+
+/-- Along a run from genesis whose steps all start before Electra, each assigned exit has a
+charge of its validator, at most `MAX_EFFECTIVE_BALANCE`.
+
+The validator exists with no exit at the input of the step that assigns it, so the step charges
+the effective balance there, which the pre-Electra cap bounds. -/
+private theorem Run.exit_charge_beforeElectra {g y : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    (run : Run config checks g y)
+    (before : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
+      run.Contains step → u.fork < .pectra)
+    (i : ℕ) (v : Validator) (found : y.state.validators.data[i]? = some v)
+    (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    ∃ c ∈ run.departureCharges, c.index = i ∧
+      c.amount ≤ preset.MAX_EFFECTIVE_BALANCE.toNat := by
+  induction run generalizing v with
+  | nil => exact absurd (genesis_noExits genesis i v found) assigned
+  | @snoc middle last pre step ih =>
+    have middleEarly := before step (.last _ _)
+    cases old : middle.state.validators.data[i]? with
+    | none =>
+      have large : middle.state.validators.data.size ≤ i :=
+        Nat.not_lt.mp fun inside => by simp [Array.getElem?_eq_getElem inside] at old
+      exact absurd (Step.new_exits_unassigned_beforeElectra step middleEarly i v large found)
+        assigned
+    | some w =>
+      by_cases far : w.exitEpoch = FAR_FUTURE_EPOCH
+      · -- The step assigns the exit, so it charges the effective balance at its input.
+        refine ⟨⟨i, v.exitEpoch.toNat, w.effectiveBalance.toNat⟩, ?_, rfl, ?_⟩
+        · refine List.mem_append_right _ (List.mem_filterMap.mpr ⟨(w, i), ?_, ?_⟩)
+          · simpa only [List.mem_zipIdx_iff_getElem?, Array.getElem?_toList] using old
+          · simp [found, far, assigned]
+        · have capped := pre.effectiveBalance_capped genesis caps w (Array.mem_of_getElem? old)
+          have notElectra : ¬ .pectra ≤ middle.fork := Nat.not_le_of_lt middleEarly
+          simp only [withdrawalMaxEffectiveBalance, notElectra, ↓reduceIte] at capped
+          exact UInt64.le_iff_toNat_le.mp capped
+      · obtain ⟨c, member, index, amount⟩ :=
+          ih (fun later contained => before later (.earlier contained _)) w old far
+        exact ⟨c, List.mem_append_left _ member, index, amount⟩
+
+/-- Before PQ and from Electra, the near exit reserve of a state reached from genesis fits
+`exitReserveBoundWithin` and two further terms.
+
+`exitReserveBoundWithin` already holds the churn of the window and one overshoot per queue, of at
+most `MAX_EFFECTIVE_BALANCE_ELECTRA` each. Its churn is that of a total `T` that bounds the total
+of every state of the run from Electra on. The bound is not the source's own total: an exit epoch
+takes its churn from the state that opened it, at least `MAX_SEED_LOOKAHEAD + 1` epochs earlier.
+If mass exits lower the total after that state, the stake that lands in the epoch can exceed the
+source's own churn. That case is reasoned from the specification, not checked.
 
 The further terms:
-- One departure per queue, at most `MAX_EFFECTIVE_BALANCE_ELECTRA`, may overshoot into the window.
-- Exits queued before Electra land at most `max 1 (cohortCap size)` per epoch, each at most
-  `MAX_EFFECTIVE_BALANCE`. This term is loose only while a pre-Electra queue drains. On mainnet
-  three epochs add about 3 × 15 × 32 ETH ≈ 1440 ETH, beside 8929 ETH of
-  `exitReserveBoundWithin` at a total of 35.2M ETH.
+- Exits assigned before Electra land at most `max 1 (cohortCap size)` per epoch, where `size` is
+  the length of the source's registry. Each is charged at most `MAX_EFFECTIVE_BALANCE` when its
+  exit is assigned. This term is loose only while a pre-Electra queue drains. On mainnet
+  `cohortCap size` is 15 for a registry of 983040 to 1048575 validators, so three epochs add
+  about 3 × 15 × 32 ETH = 1440 ETH. Separately, `exitReserveBoundWithin` over three epochs is
+  8929 ETH at a total `T` of 35.2M ETH.
 - Each exiting validator may have risen by `R` since its charge. `R` is an open input, not a
   proved law: an exiting validator still earns rewards, and a slashed member of the sync
   committee still earns sync rewards at Gloas, so the premise covers slashed exits too. The term
@@ -446,11 +612,6 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
     -- An exiting validator's effective balance at the source is at most its charge plus `R`.
     (R : ℕ)
     (rises : ∀ charge ∈ run.departureCharges, balanceAt source charge.index ≤ charge.amount + R)
-    -- An exit set before Electra is at most `MAX_EFFECTIVE_BALANCE` plus `R` at the source.
-    (risesBefore : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
-      run.Contains step → u.fork < .pectra → ∀ (i : ℕ) (validator : Validator),
-        w.state.validators.data[i]? = some validator → validator.exitEpoch ≠ FAR_FUTURE_EPOCH →
-          balanceAt source i ≤ preset.MAX_EFFECTIVE_BALANCE.toNat + R)
     -- The window ends before the far future epoch.
     (epochs : ℕ) (finite : (getCurrentEpoch source).toNat + epochs < FAR_FUTURE_EPOCH.toNat) :
     exitReserveWithin source epochs ≤ exitReserveBoundWithin config preset T epochs +
@@ -490,6 +651,15 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
     refine ⟨validator, found, after, within, fun far => ?_, balance, by simp [exitAt, found]⟩
     rw [far] at within
     omega
+  -- Every step up to the first Electra state starts before Electra.
+  have headBefore : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
+      (head.snoc crossing).Contains step → a.fork < .pectra := by
+    intro a b step member
+    cases member with
+    | last => exact uBefore
+    | earlier member =>
+      obtain ⟨-, post, -⟩ := input_split member
+      exact Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) uBefore
   -- The validators assigned an exit by the first Electra state: the cohorts before Electra.
   have partA : ∑ v ∈ W with assignedAt v, balanceAt source v.toNat ≤
       epochs * max 1 (cohortCap config source.validators.data.size) *
@@ -498,7 +668,16 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
         balanceAt source v.toNat ≤ preset.MAX_EFFECTIVE_BALANCE.toNat + R := by
       intro v member
       obtain ⟨-, w, found, assigned⟩ := Finset.mem_filter.mp member
-      exact risesBefore crossing crossingIn uBefore v.toNat w found assigned
+      -- The exit was assigned before Electra, by a charge of at most `MAX_EFFECTIVE_BALANCE`.
+      obtain ⟨charge, charged, index, amount⟩ :=
+        Run.exit_charge_beforeElectra genesis caps (head.snoc crossing) headBefore v.toNat w
+          found assigned
+      have inRun : charge ∈ run.departureCharges := by
+        rw [← split, Run.departureCharges_append]
+        exact List.mem_append_left _ charged
+      have rose := rises charge inRun
+      rw [index] at rose
+      omega
     -- Each epoch of the window holds at most a cohort of them.
     have cohorts : ∀ e ∈ Finset.Ioc c (c + epochs),
         ((W.filter assignedAt).filter fun v => exitAt source v.toNat = e).card ≤
@@ -530,12 +709,7 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
           finiteE)
       · obtain ⟨w, found, same, -⟩ := fiber v member
         exact ⟨w, found, same⟩
-      · intro a b step member
-        cases member with
-        | last => exact uBefore
-        | earlier member =>
-          obtain ⟨-, post, -⟩ := input_split member
-          exact Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) uBefore
+      · exact headBefore
       · intro a b step member
         have inRun : run.Contains step := by
           rw [← split]; exact (Run.contains_append _ _ _).mpr (.inl member)
@@ -700,15 +874,58 @@ theorem cohortCap_mono {small large : ℕ} (le : small ≤ large) :
     cohortCap config small ≤ cohortCap config large :=
   max_le_max_left _ (Nat.div_le_div_right le)
 
+/-- A bound on every total of a run that keeps its bounds up to `epochsMax` epochs.
+
+A total is at least one increment, and otherwise at most the sum of the effective balances. That
+sum keeps its start, or the hysteresis ratio of the bound on the supply at `epochsMax`. -/
+def runTotalBound (p : Preset) (start : RunStart) (budget epochsMax : ℕ) : ℕ :=
+  max p.EFFECTIVE_BALANCE_INCREMENT.toNat (max start.effective
+    ((start.supply + epochsMax * p.epochIssuanceBeforeAltair budget) * p.HYSTERESIS_QUOTIENT.toNat /
+      (p.HYSTERESIS_QUOTIENT.toNat - p.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat)))
+
+/-- The total bound of a run fits its budget, or one increment. -/
+theorem runTotalBound_le {start : RunStart} {budget epochsMax lastEpoch : ℕ}
+    (conditions : RunConditions preset config start budget epochsMax lastEpoch) :
+    runTotalBound preset start budget epochsMax ≤
+      max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget := by
+  have gap :
+      0 < preset.HYSTERESIS_QUOTIENT.toNat - preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat := by
+    have := conditions.hysteresis
+    omega
+  have ratio := Nat.div_le_of_le_mul (Nat.mul_comm budget _ ▸ conditions.supplyRatio)
+  have startLe := (le_max_right _ _).trans conditions.effectiveStart
+  unfold runTotalBound
+  exact max_le_max_left _ (max_le startLe ratio)
+
+/-- A state that keeps the bounds of a run up to `epochsMax` has its total within the bound. -/
+theorem runBounded_total_le {fork : Fork} {state : BeaconState preset fork}
+    {start : RunStart} {budget elapsed epochsMax lastEpoch : ℕ}
+    (conditions : RunConditions preset config start budget epochsMax lastEpoch)
+    (holds : RunBounded config start budget elapsed state) (le : elapsed ≤ epochsMax)
+    {total : Gwei} (computed : getTotalActiveBalance state = .ok total) :
+    total.toNat ≤ runTotalBound preset start budget epochsMax := by
+  have gap :
+      0 < preset.HYSTERESIS_QUOTIENT.toNat - preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat := by
+    have := conditions.hysteresis
+    omega
+  have read := (getTotalActiveBalance_bounds computed).2
+  have sum : effectiveBalanceSum state ≤ max start.effective
+      ((start.supply + epochsMax * preset.epochIssuanceBeforeAltair budget) *
+        preset.HYSTERESIS_QUOTIENT.toNat /
+        (preset.HYSTERESIS_QUOTIENT.toNat - preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat)) := by
+    rcases holds.effective with low | ratio
+    · exact low.trans (le_max_left _ _)
+    · refine (Nat.le_div_iff_mul_le gap).mpr (ratio.trans ?_) |>.trans (le_max_right _ _)
+      exact Nat.mul_le_mul_right _ (Nat.add_le_add_left (Nat.mul_le_mul_right _ le) _)
+  unfold runTotalBound
+  exact read.trans (max_le_max_left _ sum)
+
 /-- The bound on the near exit reserve, read from the bounds of a run from its start.
 
-`T` is the budget, which bounds the sum of the effective balances, so every total, at every state
-of the run. The registry is at most the bound on its load, which also bounds the validators of the
-window. So only the rise `R` stays an input.
-
-On mainnet, `exitReserveBoundWithin` over three epochs is 8929 ETH at a total of 35.2M ETH, and
-23887 ETH at the `2^57` budget: per epoch 4398 ETH of exits and 2199 ETH of consolidations, plus
-4096 ETH of overshoot. -/
+`T` is `runTotalBound` at `epochsMax`: the largest of one increment, the start of the effective
+balances, and the hysteresis ratio of the bound on the supply at `epochsMax`. It bounds every
+total of the run from Electra on. The registry is at most the bound on its load, which also
+bounds the validators of the window. So only the rise `R` stays an input. -/
 theorem Run.exitReserveWithin_le_of_runBounded {g : ForkedBeaconState preset} {fork : Fork}
     {source : BeaconState preset fork}
     (genesis : Genesis (config := config) (checks := checks) g)
@@ -722,27 +939,27 @@ theorem Run.exitReserveWithin_le_of_runBounded {g : ForkedBeaconState preset} {f
         ∃ elapsed ≤ epochsMax, RunBounded config start budget elapsed x.state)
     (R : ℕ)
     (rises : ∀ charge ∈ run.departureCharges, balanceAt source charge.index ≤ charge.amount + R)
-    (risesBefore : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
-      run.Contains step → u.fork < .pectra → ∀ (i : ℕ) (validator : Validator),
-        w.state.validators.data[i]? = some validator → validator.exitEpoch ≠ FAR_FUTURE_EPOCH →
-          balanceAt source i ≤ preset.MAX_EFFECTIVE_BALANCE.toNat + R)
     (epochs : ℕ) (finite : (getCurrentEpoch source).toNat + epochs < FAR_FUTURE_EPOCH.toNat) :
     exitReserveWithin source epochs ≤
-      exitReserveBoundWithin config preset (UInt64.ofNat budget) epochs +
+      exitReserveBoundWithin config preset
+          (UInt64.ofNat (runTotalBound preset start budget epochsMax)) epochs +
         epochs * max 1 (cohortCap config start.load) * preset.MAX_EFFECTIVE_BALANCE.toNat +
           R * start.load := by
-  have fits : budget < 2 ^ 64 := by have := conditions.tripled; omega
-  have budgetNat : (UInt64.ofNat budget).toNat = budget := UInt64.toNat_ofNat_of_lt' fits
+  have fits : runTotalBound preset start budget epochsMax < 2 ^ 64 := by
+    have := runTotalBound_le conditions
+    have := conditions.tripled
+    have := le_max_left preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget
+    have := le_max_right preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget
+    omega
+  have boundNat : (UInt64.ofNat (runTotalBound preset start budget epochsMax)).toNat =
+      runTotalBound preset start budget epochsMax := UInt64.toNat_ofNat_of_lt' fits
   have main := Run.exitReserveWithin_le genesis run electra early conditions.caps order
-    (T := UInt64.ofNat budget)
+    (T := UInt64.ofNat (runTotalBound preset start budget epochsMax))
     (fun pre post same forkLe total computed => by
       obtain ⟨elapsed, le, holds⟩ := bounded pre post same forkLe
-      have sum := holds.effective_le conditions le
-      have start := conditions.effectiveStart
-      have read := (getTotalActiveBalance_bounds computed).2
-      rw [budgetNat]
-      omega)
-    R rises risesBefore epochs finite
+      rw [boundNat]
+      exact runBounded_total_le conditions holds le computed)
+    R rises epochs finite
   obtain ⟨elapsed, le, holds⟩ := bounded run .nil rfl electra
   have size : source.validators.data.size ≤ start.load := holds.size_le
   have cohort := Nat.mul_le_mul_right preset.MAX_EFFECTIVE_BALANCE.toNat
