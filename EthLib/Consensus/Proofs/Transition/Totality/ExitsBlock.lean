@@ -865,15 +865,10 @@ private theorem Plain.deposit {a b : BeaconState preset fork} {before : fork < .
   · exact Plain.refl _
   · exact Plain.of_validators
   · exact (Plain.add added).trans Plain.of_validators
-  · rcases applyPendingDeposit_cases pending with rfl | ⟨_, raised⟩ |
-      ⟨_, _, added, same | ⟨_, _, -, same⟩⟩
+  · rcases applyPendingDeposit_cases pending with rfl | ⟨_, raised⟩ | ⟨_, added⟩
     · exact Plain.refl _
     · exact Plain.increase raised
-    · rw [same]
-      exact Plain.add added
-    -- A registration of the key writes only the registrations.
-    · rw [same]
-      exact (Plain.add added).trans Plain.of_validators
+    · exact Plain.add added
 
 private theorem Plain.depositRequest {a b : BeaconState preset fork} {electra : .pectra ≤ fork}
     {request : DepositRequest} (ok : processDepositRequest a electra request = .ok b) :

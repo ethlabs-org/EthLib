@@ -173,7 +173,7 @@ def processParentRequests (config : Config) (checks : SignatureChecks)
   let state ←
     (requests.builderExits gloas).data.foldlM (processBuilderExitRequest config · gloas ·) state
   -- From PQ no registration request is processed: validators register only by deposit, and
-  -- builders no longer register (spec e181c0d1e, WIP mirror of pq-fast/gloas-min-ring e181c0d1e).
+  -- builders no longer register (spec 1dd41bfa6, WIP mirror of pq-fast/gloas-min-ring 1dd41bfa6).
   if pq : .pq ≤ fork then
     let state ← (requests.validatorPreregistrations pq).data.foldlM
       (processValidatorPreregistrationRequest · pq ·) state

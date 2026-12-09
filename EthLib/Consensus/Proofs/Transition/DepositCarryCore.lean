@@ -94,9 +94,8 @@ theorem depositCarryLaws : EpochStepLaws (fork := fork) (preset := preset)
   -- From PQ, booking churn writes only the two consolidation fields.
   bookConsolidation _ _ _ _ _ _ _ _ _ := rfl
   -- From PQ, the attester record writes touch only the attester records.
-  recordsPush _ _ _ := rfl
-  recordsPrune _ _ _ _ := rfl
-  recordsSet _ _ _ _ := rfl
+  coreEntryBalance _ _ := rfl
+  attestingSets _ _ := rfl
   -- From PQ, the expiry writes only the preregistrations.
   preregistrationExpiry _ _ := rfl
 

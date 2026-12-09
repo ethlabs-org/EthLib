@@ -238,8 +238,7 @@ private theorem funding_block_deposit {fork : Fork} {s t : BeaconState preset fo
     exact funding_registration (fundingSources s ++ extra) siteMatched added
   have notElectra : ¬ .pectra ≤ fork := Nat.not_le_of_lt early
   simp only [notElectra, ↓reduceIte]
-  rcases applyPendingDeposit_cases applied with rfl | ⟨index, raised⟩ |
-    ⟨_, _, added, rfl | ⟨_, _, pq, -⟩⟩
+  rcases applyPendingDeposit_cases applied with rfl | ⟨index, raised⟩ | ⟨_, added⟩
   · exact Nat.le_add_right _ _
   · have registry := increaseBalance_validators raised
     exact funding_block_kept (.increaseBalance raised) (congrArg (·.data.size) registry)
@@ -266,8 +265,6 @@ private theorem funding_block_deposit {fork : Fork} {s t : BeaconState preset fo
       _ ≤ _ := Finset.single_le_sum
         (f := fun i => actualBalanceAt ⟨fork, t⟩ i - actualBalanceAt ⟨fork, site⟩ i)
         (fun _ _ => Nat.zero_le _) (Finset.mem_range.mpr size)
-  -- No deposit registers before PQ.
-  · exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))
 
 private def funding_block_cost (event : BalanceEvent preset) : Nat :=
   if (event.source = .deposits ∧ .pectra ≤ event.before.fork) ∨ event.source = .consolidations

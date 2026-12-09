@@ -222,7 +222,7 @@ def DOMAIN_BUILDER_DEPOSIT : DomainType := #v[0x0E, 0x00, 0x00, 0x00]
 
 /-- From PQ: the domain type of the seed that draws the orbit of an attesting set.
 
-WIP mirror of pq-fast/gloas-min-ring e181c0d1e (pq/beacon-chain.md, Domain types). -/
+WIP mirror of pq-fast/gloas-min-ring 1dd41bfa6 (pq/beacon-chain.md, Domain types). -/
 def DOMAIN_ORBIT : DomainType := #v[0x12, 0x00, 0x00, 0x00]
 
 /-- From Gloas: the builder index of a payload that the proposer built itself, `2^64 - 1`.

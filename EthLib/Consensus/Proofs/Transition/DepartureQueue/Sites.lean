@@ -728,7 +728,7 @@ private theorem epoch_indexedTrace {fork : Fork} {s t : BeaconState preset fork}
   obtain ⟨rewarded, registered, entriesOk, slot, same, cut⟩ :=
     epoch_registry_cut electra early ok
   obtain ⟨activation, computed, entries⟩ :=
-    processRegistryUpdates_ok_of_electra electra early entriesOk
+    processRegistryUpdates_ok_of_electra electra entriesOk
   have exactEpoch := (computeActivationExitEpoch_ok_iff.mp computed).2
   have later : (getCurrentEpoch rewarded).toNat + preset.MAX_SEED_LOOKAHEAD.toNat <
       activation.toNat := by omega

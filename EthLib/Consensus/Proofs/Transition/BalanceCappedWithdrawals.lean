@@ -132,18 +132,14 @@ theorem getPendingPartialWithdrawals_taken {state : BeaconState preset fork}
 
 /-- The loop of the sweep keeps a validator that may not yet withdraw above a floor.
 
-What the withdrawals take from it, plus a floor at most its cap, stays within its balance.
-
-From PQ the cap is the effective balance of an active validator without a seat. -/
+What the withdrawals take from it, plus a floor at most its cap, stays within its balance. -/
 private theorem getValidatorsSweepWithdrawals_loop_floor {state : BeaconState preset fork}
     {prior : Array Withdrawal} {epoch : Epoch} {count limit : Nat} {index : ValidatorIndex}
     {validator : Validator} {balance : Gwei} {floor : Nat}
     (found : state.validators.data[index.toNat]? = some validator)
     (held : state.balances.data[index.toNat]? = some balance)
     (unwithdrawable : epoch < validator.withdrawableEpoch)
-    (capped : floor ≤ (sweepMaxEffectiveBalance preset fork validator).toNat)
-    (frozen : ∀ pq : .pq ≤ fork, isActiveValidator validator (getCurrentEpoch state) = true →
-      hasSeat state pq index = false → floor ≤ validator.effectiveBalance.toNat) :
+    (capped : floor ≤ (sweepMaxEffectiveBalance preset fork validator).toNat) :
     ∀ (visits : Nat) (withdrawals : Array Withdrawal) (next : WithdrawalIndex)
       (target : ValidatorIndex) (processed : Nat)
       {result : Array Withdrawal × WithdrawalIndex × Nat},
@@ -169,72 +165,51 @@ private theorem getValidatorsSweepWithdrawals_loop_floor {state : BeaconState pr
       rintro rfl
       simp only [liftAccessor_ok, getValidator, found] at visitedOk
       exact (Except.ok.inj visitedOk).symm
-    -- The cap that the sweep reads at the tracked index is at least the floor.
+    -- The cap that the sweep reads at the tracked index, its largest effective balance, is at least
+    -- the floor.
+    have capLe : target = index → floor ≤ (sweepMaxEffectiveBalance preset fork visited).toNat :=
+      fun named => by rw [same named]; exact capped
+    generalize sweepMaxEffectiveBalance preset fork visited = cap at capLe computed
     split at computed
-    all_goals simp only [bind_ok_iff, pure_bind] at computed
-    -- From PQ the cap is read from the state.
-    all_goals try (
-      have pq : Fork.pq ≤ fork := by assumption
-      obtain ⟨cap, capOk, computed⟩ := computed
-      have capLe : target = index → floor ≤ cap.toNat := by
-        rintro rfl
-        have read := liftAccessor_ok.mp capOk
-        simp only [getEffectiveBalanceCap, effectiveBalanceCapOf, found, pure, Except.pure] at read
-        split at read
-        · rename_i frozenCase
-          cases read
-          simp only [Bool.and_eq_true, Bool.not_eq_true'] at frozenCase
-          exact frozen pq frozenCase.1 frozenCase.2
-        · cases read
-          have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
-          simpa [sweepMaxEffectiveBalance, withdrawalMaxEffectiveBalance, electra] using capped)
-    -- Before PQ it is the largest effective balance.
-    all_goals try (
-      have _ : ¬ Fork.pq ≤ fork := by assumption
-      have capLe : target = index → floor ≤ (sweepMaxEffectiveBalance preset fork visited).toNat :=
-        fun named => by rw [same named]; exact capped
-      generalize sweepMaxEffectiveBalance preset fork visited = cap at capLe computed)
-    all_goals
-      split at computed
-      · rename_i full
-        simp only [bind_ok_iff, liftAccessor_ok] at computed
-        obtain ⟨⟨appended, following⟩, appendedOk, _, _, rest⟩ := computed
-        refine getValidatorsSweepWithdrawals_loop_floor found held unwithdrawable capped frozen
-          visits _ _ _ _ ?_ rest
-        rw [appendWithdrawal_withdrawnFrom_eq appendedOk]
-        split
-        · rename_i named
-          rw [same named] at full
-          simp only [isFullyWithdrawableValidator, Bool.and_eq_true, decide_eq_true_eq] at full
-          exact absurd full.1.2 (UInt64.not_le.mpr unwithdrawable)
-        · simpa using bounded
-      split at computed
-      · rename_i excess
-        simp only [Bool.and_eq_true, decide_eq_true_eq] at excess
-        simp only [bind_ok_iff, liftAccessor_ok] at computed
-        obtain ⟨⟨appended, following⟩, appendedOk, _, _, rest⟩ := computed
-        refine getValidatorsSweepWithdrawals_loop_floor found held unwithdrawable capped frozen
-          visits _ _ _ _ ?_ rest
-        rw [appendWithdrawal_withdrawnFrom_eq appendedOk]
-        split
-        · rename_i named
-          have floorLe := capLe named
-          subst named
-          have above := excess.2
-          -- The sweep reads the balance left after the withdrawals before it.
-          --
-          -- So a second visit takes nothing more.
-          obtain ⟨read, readAt, sum⟩ := getBalanceAfterWithdrawals_ok leftOk
-          rw [held, Option.some.injEq] at readAt
-          subst readAt
-          have lt := UInt64.lt_iff_toNat_lt.mp above
-          rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt above)]
-          omega
-        · simpa using bounded
-      · simp only [bind_ok_iff] at computed
-        obtain ⟨_, _, rest⟩ := computed
-        exact getValidatorsSweepWithdrawals_loop_floor found held unwithdrawable capped frozen
-          visits _ _ _ _ bounded rest
+    · rename_i full
+      simp only [bind_ok_iff, liftAccessor_ok] at computed
+      obtain ⟨⟨appended, following⟩, appendedOk, _, _, rest⟩ := computed
+      refine getValidatorsSweepWithdrawals_loop_floor found held unwithdrawable capped
+        visits _ _ _ _ ?_ rest
+      rw [appendWithdrawal_withdrawnFrom_eq appendedOk]
+      split
+      · rename_i named
+        rw [same named] at full
+        simp only [isFullyWithdrawableValidator, Bool.and_eq_true, decide_eq_true_eq] at full
+        exact absurd full.1.2 (UInt64.not_le.mpr unwithdrawable)
+      · simpa using bounded
+    split at computed
+    · rename_i excess
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at excess
+      simp only [bind_ok_iff, liftAccessor_ok] at computed
+      obtain ⟨⟨appended, following⟩, appendedOk, _, _, rest⟩ := computed
+      refine getValidatorsSweepWithdrawals_loop_floor found held unwithdrawable capped
+        visits _ _ _ _ ?_ rest
+      rw [appendWithdrawal_withdrawnFrom_eq appendedOk]
+      split
+      · rename_i named
+        have floorLe := capLe named
+        subst named
+        have above := excess.2
+        -- The sweep reads the balance left after the withdrawals before it.
+        --
+        -- So a second visit takes nothing more.
+        obtain ⟨read, readAt, sum⟩ := getBalanceAfterWithdrawals_ok leftOk
+        rw [held, Option.some.injEq] at readAt
+        subst readAt
+        have lt := UInt64.lt_iff_toNat_lt.mp above
+        rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt above)]
+        omega
+      · simpa using bounded
+    · simp only [bind_ok_iff, pure_bind] at computed
+      obtain ⟨_, _, rest⟩ := computed
+      exact getValidatorsSweepWithdrawals_loop_floor found held unwithdrawable capped
+        visits _ _ _ _ bounded rest
 
 /-- The loop of the sweep leaves a validator that may not yet withdraw its capped balance.
 
@@ -246,11 +221,7 @@ theorem getValidatorsSweepWithdrawals_loop_capped {state : BeaconState preset fo
     (held : state.balances.data[index.toNat]? = some balance)
     (unwithdrawable : getCurrentEpoch state < validator.withdrawableEpoch)
     -- The cap is at most the largest effective balance.
-    --
-    -- From PQ it is also at most the effective balance of an active validator without a seat.
-    {cap : Gwei} (below : cap ≤ sweepMaxEffectiveBalance preset fork validator)
-    (frozen : ∀ pq : .pq ≤ fork, isActiveValidator validator (getCurrentEpoch state) = true →
-      hasSeat state pq index = false → cap ≤ validator.effectiveBalance) :
+    {cap : Gwei} (below : cap ≤ sweepMaxEffectiveBalance preset fork validator) :
     ∀ (visits : Nat) (withdrawals : Array Withdrawal) (next : WithdrawalIndex)
       (target : ValidatorIndex) (processed : Nat)
       {result : Array Withdrawal × WithdrawalIndex × Nat},
@@ -260,8 +231,6 @@ theorem getValidatorsSweepWithdrawals_loop_capped {state : BeaconState preset fo
     withdrawnFrom (prior ++ result.1) index + min balance.toNat cap.toNat ≤ balance.toNat :=
   getValidatorsSweepWithdrawals_loop_floor found held unwithdrawable
     (Nat.le_trans (Nat.min_le_right _ _) (UInt64.le_iff_toNat_le.mp below))
-    fun pq active seat =>
-      Nat.le_trans (Nat.min_le_right _ _) (UInt64.le_iff_toNat_le.mp (frozen pq active seat))
 
 /-- Before Gloas, the sweep leaves a validator that is not yet withdrawable at least a floor.
 
@@ -297,8 +266,7 @@ theorem getExpectedWithdrawals_sweep_floor {state : BeaconState preset fork}
   obtain ⟨_, _, loopOk⟩ := sweepOk
   simp only [Array.empty_append, Array.append_empty, withdrawnFrom_append] at total ⊢
   have floor := getValidatorsSweepWithdrawals_loop_floor found held alive
-    (floor := min (balance.toNat - withdrawnFrom partials index) _) (Nat.min_le_right _ _)
-    (fun pq => absurd (Nat.lt_of_lt_of_le before (by decide)) (Nat.not_lt_of_le pq)) _ _ _ _ _
+    (floor := min (balance.toNat - withdrawnFrom partials index) _) (Nat.min_le_right _ _) _ _ _ _ _
     (by simp only [Array.empty_append, Array.append_empty]; omega) loopOk
   simp only [Array.empty_append, Array.append_empty, withdrawnFrom_append] at floor
   omega
@@ -320,11 +288,7 @@ theorem getExpectedWithdrawals_capped {state : BeaconState preset fork}
       ∀ pending ∈ (state.pendingPartialWithdrawals electra).data,
         pending.validatorIndex ≠ index)
     -- The cap is at most the largest effective balance.
-    --
-    -- From PQ it is also at most the effective balance of an active validator without a seat.
-    {cap : Gwei} (below : cap ≤ sweepMaxEffectiveBalance preset fork validator)
-    (frozen : ∀ pq : .pq ≤ fork, isActiveValidator validator (getCurrentEpoch state) = true →
-      hasSeat state pq index = false → cap ≤ validator.effectiveBalance) :
+    {cap : Gwei} (below : cap ≤ sweepMaxEffectiveBalance preset fork validator) :
     withdrawnFrom expected.withdrawals index + min balance.toNat cap.toNat ≤ balance.toNat := by
   unfold getExpectedWithdrawals at computed
   simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
@@ -357,7 +321,7 @@ theorem getExpectedWithdrawals_capped {state : BeaconState preset fork}
     unfold getValidatorsSweepWithdrawals at sweepOk
     simp only [bind_ok_iff, ensure_ok_iff] at sweepOk
     obtain ⟨_, _, loopOk⟩ := sweepOk
-    exact getValidatorsSweepWithdrawals_loop_capped found held unwithdrawable below frozen
+    exact getValidatorsSweepWithdrawals_loop_capped found held unwithdrawable below
       _ _ _ _ _ (by simpa [zero] using Nat.min_le_left _ _) loopOk
   by_cases gloas : .glamsterdam ≤ fork
   · -- From Gloas the withdrawals of builders take nothing from the validator.
@@ -421,11 +385,7 @@ theorem processWithdrawals_capped {state after : BeaconState preset fork}
       ∀ pending ∈ (state.pendingPartialWithdrawals electra).data,
         pending.validatorIndex.toNat ≠ index)
     -- The cap is at most the largest effective balance.
-    --
-    -- From PQ it is also at most the effective balance of an active validator without a seat.
-    {cap : Gwei} (below : cap ≤ sweepMaxEffectiveBalance preset fork validator)
-    (frozen : ∀ pq : .pq ≤ fork, isActiveValidator validator (getCurrentEpoch state) = true →
-      hasSeat state pq index.toUInt64 = false → cap ≤ validator.effectiveBalance) :
+    {cap : Gwei} (below : cap ≤ sweepMaxEffectiveBalance preset fork validator) :
     ∀ earlier, state.balances.data[index]? = some earlier →
       ∃ later, after.balances.data[index]? = some later ∧
         min earlier cap ≤
@@ -463,7 +423,7 @@ theorem processWithdrawals_capped {state after : BeaconState preset fork}
       rw [← same] at found atEarlier
       have bound := getExpectedWithdrawals_capped named expectedOk found atEarlier
         unwithdrawable (fun electra pending member equal =>
-          unqueued electra pending member (by rw [equal, same])) below frozen
+          unqueued electra pending member (by rw [equal, same])) below
       have lowered := applyWithdrawals_balance named _ _ _ _ appliedOk atEarlier
         (by simp only [Array.toArray_toList]; omega)
       rw [same] at lowered

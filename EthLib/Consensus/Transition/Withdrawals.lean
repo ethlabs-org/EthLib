@@ -71,8 +71,8 @@ def isFullyWithdrawableValidator (fork : Base.Fork) (validator : Validator) (bal
 
 /-- The largest effective balance of a validator for the sweep at a fork.
 
-From PQ it is `get_max_effective_balance` again: spec e181c0d1e drops the PQ cap of the sweep
-(WIP mirror of pq-fast/gloas-min-ring e181c0d1e). -/
+From PQ it is `get_max_effective_balance` again: spec 1dd41bfa6 drops the PQ cap of the sweep
+(WIP mirror of pq-fast/gloas-min-ring 1dd41bfa6). -/
 def sweepMaxEffectiveBalance (preset : Preset) (fork : Base.Fork) (validator : Validator) : Gwei :=
   withdrawalMaxEffectiveBalance preset fork validator
 

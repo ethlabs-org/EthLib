@@ -96,7 +96,7 @@ def isParentStrong (root : Root) : Except ForkChoiceError Bool := do
     calculateCommitteeFraction justifiedState config.REORG_PARENT_WEIGHT_THRESHOLD
   let parentRoot := (← store.block root).parentRoot
   -- The weight of the pending node of the parent exceeds the threshold.
-  let parentWeight ← store.getAttestationScore ⟨parentRoot, .pending⟩ justifiedState
+  let parentWeight ← store.getAttestationScore config ⟨parentRoot, .pending⟩ justifiedState
   return parentThreshold < parentWeight
 
 /-- Whether the proposer of a block proposed another known block in the same slot. -/

@@ -207,13 +207,10 @@ private theorem cohorts_deposit (early : fork < .pectra) {before : fork < .hegot
   rcases applyDeposit_cases applied with rfl | ⟨electra, _⟩ | ⟨_, applied⟩
   · exact .refl _
   · exact absurd electra (Nat.not_le_of_lt early)
-  rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ |
-    ⟨_, _, added, rfl | ⟨_, _, pq, -⟩⟩
+  rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ | ⟨_, added⟩
   · exact .refl _
   · exact .increaseBalance raised
   · exact cohorts_admit added
-  -- No deposit registers before PQ.
-  · exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))
 
 private theorem cohorts_attestation {parentSlot : Slot} {attestation : Attestation preset fork}
     (ok : processAttestation config checks state parentSlot attestation = .ok after) :
@@ -1169,7 +1166,8 @@ theorem effectiveWeight_le_cap {g x : ForkedBeaconState preset}
     have bound := capped v (by simpa using member)
     have noElectra : ¬ Fork.pectra ≤ x.fork := Nat.not_le_of_lt early
     have noPq : ¬ Fork.pq ≤ x.fork := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
-    simpa [capMaxAt, noElectra, noPq] using (UInt64.le_iff_toNat_le.mp bound)
+    simpa [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, noElectra, noPq] using
+      (UInt64.le_iff_toNat_le.mp bound)
 
 private theorem count_epoch_window (vs : List Validator) (field : Validator → Epoch)
     (lo hi cap : Nat)

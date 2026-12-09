@@ -198,6 +198,8 @@ def objectEventOf : GossipMessage preset fork → Except Err (Option (ObjectEven
   | .beaconAttestation early attestation _ => return some (.attestation early attestation)
   | .singleAttestation electra attestation _ =>
     return some (.singleAttestation electra attestation)
+  -- The event carries the BLS single attestation; the API defines no event for the XMSS one.
+  | .singleAttestationPq _ _ _ => return none
   | .voluntaryExit signed => return some (.voluntaryExit signed)
   | .blsToExecutionChange capella signed => return some (.blsToExecutionChange capella signed)
   | .proposerSlashing slashing => return some (.proposerSlashing slashing)
