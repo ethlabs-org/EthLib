@@ -512,7 +512,8 @@ theorem processAttestation_honestAttestation {budget scoreBound : Nat}
       have sized : attestation.aggregationBits.bits.size = committee.size := by simp [bits]
       -- The count and the committee are replaced by their values before any step is unfolded.
       rw [getCommitteeCountPerSlotChecked_of_within holds.within
-        (state.attesterRecordsUnique_of_lt beforePq), committeeOk]
+        (fun pq => absurd pq (Nat.not_le_of_lt beforePq)) (AttestingSetsInRange.of_lt beforePq state)
+        (AttestingSetHeld.of_lt beforePq state _), committeeOk]
       by_cases gloas : .glamsterdam ≤ fork
       · -- From Gloas the index is the payload vote, below 2.
         have indexBelow : data.index < 2 := by
@@ -528,8 +529,8 @@ theorem processAttestation_honestAttestation {budget scoreBound : Nat}
           attestersOk, attestationCommitteesSize_nil, sized, gloas, ne_eq, someAttester,
           not_false_eq_true, Nat.zero_add]
     subst sameData
-    obtain ⟨after, processed, flags⟩ := processAttestation_exists_ok altair parentSlot roots
-      gloasRoots slotRoom increment scaled holds participation room
+    obtain ⟨after, processed, flags⟩ := processAttestation_exists_ok_of_lt altair beforePq
+      parentSlot roots gloasRoots slotRoom increment scaled holds participation room
       (fun pq => absurd beforePq (Nat.not_lt_of_le pq)) recent slotEpoch past early
       deadline committees source payloadIndex paid valid proposer
     refine ⟨after, processed, fun rooted index member honestMember =>
@@ -566,11 +567,12 @@ theorem processAttestation_honestAttestation {budget scoreBound : Nat}
       rw [dite_eq_right electra, sameData]
       -- The count and the committee are replaced by their values before any step is unfolded.
       rw [getCommitteeCountPerSlotChecked_of_within holds.within
-        (state.attesterRecordsUnique_of_lt beforePq), indexEq, committeeOk]
+        (fun pq => absurd pq (Nat.not_le_of_lt beforePq)) (AttestingSetsInRange.of_lt beforePq state)
+        (AttestingSetHeld.of_lt beforePq state _), indexEq, committeeOk]
       simp only [liftAccessor, mapError_ok_bind, ensure, below, ↓reduceIte, ok_bind, sized]
     subst sameData
-    obtain ⟨after, processed, flags⟩ := processAttestation_exists_ok altair parentSlot roots
-      gloasRoots slotRoom increment scaled holds participation room
+    obtain ⟨after, processed, flags⟩ := processAttestation_exists_ok_of_lt altair beforePq
+      parentSlot roots gloasRoots slotRoom increment scaled holds participation room
       (fun pq => absurd beforePq (Nat.not_lt_of_le pq)) recent slotEpoch past early
       deadline committees source payloadIndex paid valid proposer
     refine ⟨after, processed, fun rooted index member honestMember =>
