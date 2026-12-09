@@ -438,6 +438,66 @@ theorem EpochTrace.totalActive_eq_of_pq {pq : .pq ≤ fork} {stages : List Epoch
     · rw [not_attesting_far live, not_attesting_far live]
     · exact absurd attesting (by rw [not_attesting_far live]; decide)
 
+/-- From PQ, the prune that opens the seat pass keeps what `Kept` keeps.
+
+It drops only the records of validators that exited before the previous epoch. -/
+private theorem prune_kept (pq : .pq ≤ fork) {s t : BeaconState preset fork}
+    (prunedOk : pruneAttesterRecords s pq = .ok t) : Kept pq s t := by
+  intro holds indexable _
+  obtain ⟨sub, -, -, slot, validators⟩ := pruneAttesterRecords_records prunedOk
+  have active : ∀ p, isActiveAt t (getCurrentEpoch s) p = isActiveAt s (getCurrentEpoch s) p := by
+    intro p
+    simp only [isActiveAt, validators]
+  have unique : AttesterRecords.Unique (records t pq) :=
+    (show AttesterRecords.Unique (records s pq) from holds.1 pq).sublist sub
+  refine ⟨slot, fun i => ?_, fun i _ => by simp only [balanceAt, validators], active,
+    ⟨fun _ => unique, holds.2.of_kept (.of_data (congrArg (·.data) validators))
+      fun r member => sub.subset member⟩, ?_⟩
+  · apply Bool.eq_iff_iff.mpr
+    rw [isAttestingValidator_iff, isAttestingValidator_iff, active]
+    by_cases act : isActiveAt s (getCurrentEpoch s) i.toNat = true
+    case neg => simp [act]
+    simp only [act, and_true]
+    obtain ⟨v, read, activeV⟩ := isActiveAt_eq_true_iff.mp act
+    have exits : getCurrentEpoch s < v.exitEpoch := by
+      simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at activeV
+      exact activeV.2
+    exact prune_recordAt holds.1 prunedOk (getPreviousEpoch_le s) read exits
+  · unfold BeaconState.RegistryIndexable at indexable ⊢
+    rw [validators]
+    exact indexable
+
+/-- From PQ, the prune that opens the seat pass has the total active balance of the epoch start.
+
+The stages before the seat pass keep it, and so does the prune.
+
+The records must be kept, and every position must fit 64 bits. -/
+theorem EpochTrace.prune_totalActive_of_pq {pq : .pq ≤ fork}
+    {s seatIn pruned : BeaconState preset fork}
+    (holds : RecordsKept s pq) (indexable : s.RegistryIndexable)
+    (head : EpochTrace (EpochStage.action config checks) (EpochStage.stagesBefore .seats) s
+      seatIn)
+    (prunedOk : pruneAttesterRecords seatIn pq = .ok pruned) :
+    getTotalActiveBalance pruned = getTotalActiveBalance s := by
+  obtain ⟨-, -, -, prunedSlot, -⟩ := pruneAttesterRecords_records prunedOk
+  have before : EpochStage.stagesBefore .seats <+: EpochStage.stagesBefore .effectiveBalances :=
+    ⟨[.seats, .payments], rfl⟩
+  by_cases live : getCurrentEpoch s < FAR_FUTURE_EPOCH
+  · have kept := (head.transport (Kept pq) Kept.refl (fun one two => one.trans two)
+      fun k member _ _ computed =>
+        edge_kept pq (EpochStage.action_cases.mp computed) (before.subset member)).trans
+      (prune_kept pq prunedOk)
+    obtain ⟨slot, attesting, effective, -, -, -⟩ := kept holds indexable live
+    exact getTotalActiveBalance_eq_of_attesting pq slot attesting effective
+  · -- Every stage and the prune keep the slot, so the epoch stays the far future.
+    have slot : pruned.slot = s.slot := prunedSlot.trans (EpochTrace.transport
+      (R := fun a b : BeaconState preset fork => b.slot = a.slot) (fun _ => rfl)
+      (fun one two => two.trans one)
+      (fun _ _ _ _ computed => (EpochStage.action_cases.mp computed).slot_eq) head)
+    refine getTotalActiveBalance_eq_of_attesting pq slot (fun i => ?_) (fun i attesting => ?_)
+    · rw [not_attesting_far live, not_attesting_far live]
+    · exact absurd attesting (by rw [not_attesting_far live]; decide)
+
 /-- From PQ, an epoch reaches its effective-balance updates with the total of its start. -/
 theorem processEpoch_totalActive_before_updates {pq : .pq ≤ fork} {s t : BeaconState preset fork}
     (holds : RecordsKept s pq) (indexable : s.RegistryIndexable)

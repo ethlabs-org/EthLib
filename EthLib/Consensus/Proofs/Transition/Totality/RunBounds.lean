@@ -296,7 +296,7 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
   refine ⟨?_, ?_, ?_, ?_, exits.2, fun electra => (exits.1 electra).1.1, fun electra => ?_, ?_,
     ?_, ?_, fun electra => (exits.1 electra).2,
     fun electra => (processEpoch_consolidationBalanceToConsume_le electra invariant.records
-      computed).trans (max_le (holds.consolidationChurn electra)
+      within.indexable computed).trans (max_le (holds.consolidationChurn electra)
         ((consolidationChurnCeiling_le_bound budgetLe).trans (le_max_right _ _))),
     QueueCapped.processEpoch holds.consolidationQueue computed, slashedLe.trans holds.slashed⟩
   · exact supplyAfter
