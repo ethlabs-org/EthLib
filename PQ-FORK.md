@@ -1965,8 +1965,8 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   Across the upgrade the cap can fall, so a run that crosses it keeps only the path-min form.
   Before PQ a compounding validator's cap is 2048 ETH, whatever bytes 1 and 2 hold.
   The upgrade keeps the credentials (`computeValidators_kept`; `_features/pq/fork.md`:188–197 rewrites only consolidation targets above 2048 ETH), and from PQ the cap reads those bytes.
-  Control: `review/pq-unit3-receiver/CrossingFloorControl.lean` on `work/fradamt/pq-unit3-target-exit-control` at 2ec65505f, where `heze_cap` gives 2048 ETH and `pq_lowers` gives 64 ETH after the upgrade.
-  Its states are constructed, not a run from genesis.
+  Control: `review/pq-unit3-receiver/CrossingFloorControl.lean` on `work/fradamt/pq-unit3-target-exit-control` at 2ec65505f, where `heze_cap` gives 2048 ETH and `pq_lowers` gives 64 ETH in the constructed PQ state with the computed registry and seat.
+  Its states are constructed, not a run from genesis; it does not show that `upgradeToPq` succeeds or exhibit a crossing run.
 - **Seat pass (r540):** `balanceDrift_epoch_cut` is public, and also gives the traces to the input of the update and from its output.
   Between the pending consolidations and the update it reads the seat pass, which keeps each effective balance, each credential and the balances.
 - **Callers:** not ported, and no reader is claimed green.
