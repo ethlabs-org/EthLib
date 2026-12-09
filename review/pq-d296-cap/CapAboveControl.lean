@@ -72,7 +72,7 @@ def isEntry (r : ValidatorPQRegistration) : Bool :=
   (List.finRange 16).all fun i => r.pqData[i.val]'(by omega) == 0
 
 /-- The BLS public key of the target, in the last 48 bytes of a consolidation entry. -/
-def entryTarget (r : ValidatorPQRegistration) : BLSPubkey :=
+def entryTarget (r : ValidatorPQRegistration) : Cryptography.Bls.BLSPubkey :=
   ⟨Vector.ofFn fun i : Fin 48 => r.pqData[16 + i.val]'(by omega)⟩
 
 /-- `merge_consolidation_registrations` at d296c473b, at `epoch`, on the registry, the balances and
@@ -210,7 +210,7 @@ def hezeWith (vs : Array Validator) (bs : Array Gwei) (regs : Array ValidatorPQR
   builderPendingPayments := fun _ => .ofVector (Vector.replicate _ BuilderPendingPayment.empty)
   builderPendingWithdrawals := fun _ => ⟨#[]⟩
   latestExecutionPayloadBid := fun _ => hezeBid
-  payloadExpectedWithdrawals := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
+  payloadExpectedWithdrawals := fun _ => ⟨#[], Nat.zero_le _⟩
   ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
   validatorPqRegistrations := fun _ => ⟨regs⟩
   builderPqRegistrations := fun _ => ⟨#[]⟩
@@ -269,7 +269,7 @@ def pqWith (vs : Array Validator) (bs : Array Gwei) (records : Array AttesterRec
   builderPendingPayments := fun _ => .ofVector (Vector.replicate _ BuilderPendingPayment.empty)
   builderPendingWithdrawals := fun _ => ⟨#[]⟩
   latestExecutionPayloadBid := fun _ => pqBid
-  payloadExpectedWithdrawals := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
+  payloadExpectedWithdrawals := fun _ => ⟨#[], Nat.zero_le _⟩
   ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
   validatorPqRegistrations := fun _ => ⟨regs⟩
   builderPqRegistrations := fun _ => ⟨#[]⟩
@@ -301,7 +301,12 @@ theorem crossing_heze_capped :
 /-- The upgrade keeps `capped` as it is. -/
 theorem crossing_computeValidators :
     computeValidators (2 ^ 14) crossingPre = .ok #[capped] := by
-  decide +kernel
+  -- `Except` here has no `DecidableEq`, so the kernel decides the `ok` value instead.
+  have h : (match computeValidators (2 ^ 14) crossingPre with
+      | .ok x => decide (x = #[capped]) | .error _ => false) = true := by
+    decide +kernel
+  revert h
+  cases computeValidators (2 ^ 14) crossingPre <;> simp
 
 #print axioms crossing_computeValidators
 
@@ -310,7 +315,7 @@ theorem crossing_computeAttesterRecords : computeAttesterRecords 1 crossingPre =
   -- The kernel does not reduce `mergeSort`; the one candidate is already in order.
   simp only [computeAttesterRecords, pqSignerIndices]
   rw [List.mergeSort_of_pairwise]
-  all_goals decide +kernel
+  all_goals first | decide +kernel | rfl
 
 #print axioms crossing_computeAttesterRecords
 
@@ -332,14 +337,21 @@ theorem crossing_above_cap :
 theorem crossing_effective_kept :
     (processEffectiveBalanceUpdates crossingPost).map
         (·.validators.data.map (·.effectiveBalance)) = .ok #[2000000000000] := by
-  decide +kernel
+  -- `Except` here has no `DecidableEq`, so the kernel decides the `ok` value instead.
+  have h : (match (processEffectiveBalanceUpdates crossingPost).map
+        (·.validators.data.map (·.effectiveBalance)) with
+      | .ok x => decide (x = #[2000000000000]) | .error _ => false) = true := by
+    decide +kernel
+  revert h
+  cases (processEffectiveBalanceUpdates crossingPost).map
+        (·.validators.data.map (·.effectiveBalance)) <;> simp
 
 #print axioms crossing_effective_kept
 
 /-- The sweep of the model withdraws nothing. -/
 theorem crossing_sweep_none :
     (getValidatorsSweepWithdrawals crossingPost (by decide) 0 #[]).map (·.1.size) = .ok 0 := by
-  decide +kernel
+  rfl
 
 #print axioms crossing_sweep_none
 
@@ -384,7 +396,12 @@ def mergedPre : BeaconState Preset.minimal .hegota :=
 /-- The rest of the upgrade keeps the target as the merge left it. -/
 theorem merged_computeValidators :
     (computeValidators (2 ^ 14) mergedPre).map (·[0]?) = .ok (some mergedTarget) := by
-  decide +kernel
+  -- `Except` here has no `DecidableEq`, so the kernel decides the `ok` value instead.
+  have h : (match (computeValidators (2 ^ 14) mergedPre).map (·[0]?) with
+      | .ok x => decide (x = some mergedTarget) | .error _ => false) = true := by
+    decide +kernel
+  revert h
+  cases (computeValidators (2 ^ 14) mergedPre).map (·[0]?) <;> simp
 
 #print axioms merged_computeValidators
 
@@ -392,7 +409,7 @@ theorem merged_computeValidators :
 theorem merged_computeAttesterRecords : computeAttesterRecords 1 mergedPre = .ok seat0 := by
   simp only [computeAttesterRecords, pqSignerIndices]
   rw [List.mergeSort_of_pairwise]
-  all_goals decide +kernel
+  all_goals first | decide +kernel | rfl
 
 #print axioms merged_computeAttesterRecords
 
@@ -414,7 +431,7 @@ theorem merged_above_cap :
 theorem merged_effective_kept :
     (processEffectiveBalanceUpdates mergedPost).map
         (·.validators.data[0]?.map (·.effectiveBalance)) = .ok (some 1000000000000) := by
-  decide +kernel
+  rfl
 
 #print axioms merged_effective_kept
 
@@ -422,7 +439,7 @@ theorem merged_effective_kept :
 theorem merged_sweep_none :
     (getValidatorsSweepWithdrawals mergedPost (by decide) 0 #[]).map
         (·.1.toList.filter (·.validatorIndex == 0) |>.length) = .ok 0 := by
-  decide +kernel
+  rfl
 
 #print axioms merged_sweep_none
 
