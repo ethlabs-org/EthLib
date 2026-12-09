@@ -8,20 +8,24 @@ import EthLib.Base.Proofs.MapM
 /-!
 # Proofs: a replaced seat holder weighs at most its replacer's booking
 
-From PQ a handover moves a validator into the attesting set and ends the record of a seat holder
-at the epoch that the move books in the consolidation queue. The move books the seat balance of
-the entering validator.
+From PQ a handover moves a validator into the attesting set.
 
-In both paths that replace a holder, the replaced holder's effective balance, read in the state
-that runs the replacement, is at most that booked seat balance:
+It ends the record of a seat holder at the epoch that the move books in the consolidation queue.
 
-- In the seat updates of an epoch, the replaced holder is outside the top seat candidates and
-  the entering one is inside them. The ranking orders by effective balance from the largest, and
-  a holder that is not a candidate is below `MIN_ACTIVATION_BALANCE`, which every candidate
-  reaches. The seat balance is at least the effective balance.
-- In a top-up, `replaceSmallestAttestingValidator` replaces only a holder whose effective balance
-  is below the booked seat balance. Its `smallestBalance` is that holder's effective balance in the
-  state after the top-up is credited, which equals the effective balance before the credit.
+The move books the seat balance of the entering validator.
+
+In both replacing paths, the replaced holder's effective balance is at most the booked seat balance.
+
+That balance is read in the state that runs the replacement.
+
+- In the seat updates of an epoch, the replaced holder is outside the top seat candidates.
+  The entering one is inside them.
+  The ranking orders by effective balance from the largest.
+  A holder that is not a candidate is below `MIN_ACTIVATION_BALANCE`, which every candidate reaches.
+  The seat balance is at least the effective balance.
+- In a top-up, `replaceSmallestAttestingValidator` replaces only a holder below the seat balance.
+  Its `smallestBalance` is that holder's effective balance after the top-up is credited.
+  That equals the effective balance before the credit.
 -/
 
 @[expose] public section
@@ -38,8 +42,10 @@ def effectiveAtIndex (state : BeaconState preset fork) (index : ValidatorIndex) 
 
 /-! ## The ranking of the seat candidates -/
 
-/-- The comparison of the ranking: by effective balance from the largest, then holders first, then
-the lowest index first. -/
+/-- The comparison of the ranking.
+
+It orders by effective balance from the largest, then holders first, then the lowest index first.
+-/
 private def rankLe (effective : ValidatorIndex → Gwei) (holder : ValidatorIndex → Bool)
     (i j : ValidatorIndex) : Bool :=
   if effective i != effective j then effective j < effective i
@@ -67,7 +73,8 @@ private theorem rankLe_trans {effective : ValidatorIndex → Gwei} {holder : Val
       true_and, and_true, false_or, or_false] at one two ⊢ <;> omega
 
 private theorem rankLe_total {effective : ValidatorIndex → Gwei} {holder : ValidatorIndex → Bool}
-    (a b : ValidatorIndex) : (rankLe effective holder a b || rankLe effective holder b a) = true := by
+    (a b : ValidatorIndex) :
+    (rankLe effective holder a b || rankLe effective holder b a) = true := by
   rw [Bool.or_eq_true, rankLe_iff, rankLe_iff]
   cases ha : holder a <;> cases hb : holder b <;> simp <;> omega
 
@@ -79,8 +86,7 @@ private theorem getTopSeatCandidates_eq {pq : .pq ≤ fork} (state : BeaconState
           (rankLe (effectiveAtIndex state) (getSeatHolders state pq).contains)).take seats :=
   ⟨_, rfl⟩
 
-/-- A seat candidate outside the top set has at most the effective balance of each member of the
-top set. -/
+/-- A seat candidate outside the top set has at most the effective balance of each top member. -/
 theorem effectiveAtIndex_le_of_top {pq : .pq ≤ fork} {state : BeaconState preset fork}
     {a b : ValidatorIndex} (top : a ∈ getTopSeatCandidates config state pq)
     (inside : b.toNat < state.validators.data.size)
@@ -135,9 +141,12 @@ theorem effectiveAtIndex_replaceAttestingValidator {pq : .pq ≤ fork}
 
 /-! ## The handovers of the seat updates -/
 
-/-- A relation holds across the seat updates when it holds across each move to the attesting set
-and each replacement whose replaced holder's effective balance is at most the booked seat
-balance. -/
+/-- A relation holds across the seat updates when it holds across each handover.
+
+It must hold across each move to the attesting set.
+
+It must also hold across each replacement whose replaced holder weighs at most the booked balance.
+-/
 theorem processSeatUpdates_of_booked
     (R : BeaconState preset fork → BeaconState preset fork → Prop)
     (refl : ∀ s, R s s) (trans : ∀ {s m t}, R s m → R m t → R s t)
@@ -225,12 +234,13 @@ theorem processSeatUpdates_of_booked
 
 /-! ## The handover of a top-up -/
 
-/-- A top-up keeps the credited state, or replaces a holder whose effective balance is below the
-booked seat balance.
+/-- A top-up keeps the credited state, or replaces a holder below the booked seat balance.
 
-The bound reads the replaced holder's effective balance in the credited state, which
-`replaceSmallestAttestingValidator` compares as `smallestBalance`. The credit leaves the
-effective balances of the state before it. -/
+The bound reads the replaced holder's effective balance in the credited state.
+
+`replaceSmallestAttestingValidator` compares it as `smallestBalance`.
+
+The credit leaves the effective balances of the state before it. -/
 theorem applyTopUp_booked {pq : .pq ≤ fork} {state after : BeaconState preset fork}
     {index : ValidatorIndex} {amount : Gwei}
     (computed : applyTopUp config state pq index amount = .ok after) :

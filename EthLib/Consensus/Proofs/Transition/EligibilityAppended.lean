@@ -242,8 +242,7 @@ theorem appendedEligible_applyPendingDepositPq {pq : .pq ≤ fork} {s t : Beacon
 
 Every stage keeps Q at old indices, and only the deposit stage appends.
 
-`BookedEligible` and the forms with a PQ fork epoch and an end of the queue below FAR are
-kept for compatibility, as corollaries. -/
+The forms with the FAR premises, such as `BookedEligible`, stay as corollaries. -/
 
 /-- Q kept at old indices and met at appended ones composes. -/
 private theorem eligibleAppended_trans {middle last : Base.Fork} {s : BeaconState preset fork}
@@ -350,8 +349,7 @@ theorem activatedEligible_processRegistryUpdates_pq (pq : .pq ≤ fork)
 /-- The end of the queue moves on, and Q holds at every old and appended index, when the end of
 the queue after the step is below `FAR_FUTURE_EPOCH`.
 
-Kept for compatibility: from PQ, `eligibleAppended_processEpoch` and
-`eligibleAppended_advanceSlot` give the second part with no premise. -/
+Kept for compatibility; from PQ the second part holds with no premise. -/
 def BookedEligible (electra : .pectra ≤ fork) (s t : BeaconState preset fork) : Prop :=
   EarliestLe electra s t ∧
     (t.earliestConsolidationEpoch electra ≠ FAR_FUTURE_EPOCH →
@@ -388,8 +386,7 @@ theorem of_booked {electra : .pectra ≤ fork} {s t : BeaconState preset fork}
 
 /-- The relation gives Q after the step from Q before it.
 
-Kept for compatibility: from PQ, `activatedEligible_advanceSlot_pq` and
-`activatedEligible_processEpoch_pq` need no premise. -/
+Kept for compatibility; from PQ, `activatedEligible_advanceSlot_pq` needs no premise. -/
 theorem activatedEligible {electra : .pectra ≤ fork} {s t : BeaconState preset fork}
     (booked : BookedEligible electra s t)
     (below : t.earliestConsolidationEpoch electra ≠ FAR_FUTURE_EPOCH)
