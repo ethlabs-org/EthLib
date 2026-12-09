@@ -2098,8 +2098,8 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 
 ## The reserve potential pays the reserve issuance of a run
 
-- **Declarations:** new in `Proofs/Transition/Totality/ReservePotential`: `reserveCharge`, `pendingDepositCharge`, `chainRises`, `ReserveAllowance`, `Preset.reserveAllowance`, `Preset.leaverBound`, `Preset.blockIssuance`, `Preset.upgradeExitRewards`, `blocksLeft`, `Preset.reservePotential`, `Preset.reserveStart` and `reservePotential_le_start`; in `Totality/ReserveCredits`: `Preset.reserveWave` and `reserveIssuanceAt_le_wave`; in `Totality/Reserve`: `reserveDepartingSum`.
-- **Reason:** [ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7541231536) and its follow-ups r364, r376, r379, r380, r393, r395, r403, r407, r408, r409 and r413.
+- **Declarations:** new in `Proofs/Transition/Totality/ReservePotential`: `reserveCharge`, `pendingDepositCharge`, `chainRises`, `ReserveAllowance`, `Preset.reserveAllowance`, `Preset.leaverBound`, `Preset.blockIssuance`, `blocksLeft`, `Preset.reservePotential`, `Preset.reserveStart` and `reservePotential_le_start`; in `Totality/ReserveCredits`: `Preset.reserveWave` and `reserveIssuanceAt_le_wave`; in `Totality/Reserve`: `reserveDepartingSum`.
+- **Reason:** [ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7541231536) and its follow-ups r364, r376, r379, r380, r393, r395, r403, r407, r408, r409, r413, r444 and r454.
   From PQ the reserve issuance of an epoch is at most the steady bound of its curve plus a wave, the issuance at the largest rate of the reserve that leaves the curve.
   The potential pays both, one state at a time, with the issuance rate κ of departing stake scaled by `1 / (1 − κ)`.
   On mainnet κ is about 0.0017077.
@@ -2108,20 +2108,26 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   The main bound (`chained = true`) charges each such booking up to the largest effective balance.
   The proposed corollary (`chained = false`) assumes no booking whose source has a consolidation pending into it.
   That premise is a behaviour assumption, not a fact of the protocol.
-- **Headline (static start bound only; the per-step payment is unproved until the slot, block and upgrade steps exist):** at a budget of `2^58`, one year costs 25.10M ETH (8.7% of the budget) with chains, and 6.67M ETH (2.3%) under the proposed no-chain corollary.
-  Over 12 years at `2^57` the bound with chains is 249.5M ETH, above the budget of 144M ETH, so it is vacuous there; under the proposed corollary it is 28.29M ETH (19.6%).
+- **Headline (static start bound only; the per-step payment is unproved until the slot, block and upgrade steps exist):** at a budget of `2^58`, one year costs 83.19M ETH (28.9% of the budget) with chains, and 9.45M ETH (3.3%) under the proposed no-chain corollary.
+  Over 12 years at `2^57` the bound with chains is 916M ETH, above the budget of 144M ETH, so it is vacuous there; under the proposed corollary it is 31.37M ETH (21.8%).
   Most of the bound without chains is the steady curve term.
   The figures take `registry = budget / 32 ETH`, a bound on the size of the registry along the run.
   It enters the cohort term of `Preset.leaverBound` and the rounding of the epoch rewards.
   The run supplies it from its load bound, and a larger bound raises the figures.
-  At `registry = 2^24` the corollary costs 6.68M ETH for one year at `2^58`, and 28.61M ETH (19.9%) for 12 years at `2^57`.
+  At the mainnet load, `registry = 2^22`, the corollary costs 9.44M ETH for one year at `2^58`, and 31.36M ETH (21.8%) for 12 years at `2^57`.
   At `VALIDATOR_REGISTRY_LIMIT` the bound is vacuous.
   The start reads the stake and pending deposits at twice the budget, from the supply law of the run.
   That costs about 0.99M ETH once at `2^58`, and 0.49M ETH at `2^57`.
   The leavers of a boundary read their churn at booking, from a total of at most the budget, not from the curve now.
   So `Preset.blockIssuance` divides the budget over each churn quotient by the square root of one increment.
-  Chains already pending at the start of a run cost at most `PENDING_CONSOLIDATIONS_LIMIT` times the largest cap, about 0.92M ETH after κ.
-  The upgrade's exits outside the queue cost 32,743 ETH once.
+  Chains already pending at the start of a run cost at most `PENDING_CONSOLIDATIONS_LIMIT` times the largest cap, about 3.68M ETH after κ.
+- **Cap (spec d296c473b, r444):** from PQ a compounding validator stores its cap, up to `MAX_EFFECTIVE_BALANCE_PQ`, 8192 ETH.
+  So the pending lift and the chain rise read `withdrawalMaxEffectiveBalance`, and the allowance reads `capMaxAt preset .pq` for the booking share and the chained term.
+  The potential is zero before PQ, so its sources are always at PQ, and a source pending from Heze arrives with its stored cap.
+  Control (a) of `review/pq-b002-cap/CapAboveControl.lean` reaches a PQ validator with an effective balance of 8192 ETH, above `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+  The cap raises the chained term about fourfold, and the chains pending at the start from 0.92M to 3.68M ETH after κ.
+- **No upgrade term (spec 0c2ecc651, r454):** the attesting set starts at the upgrade epoch, so the votes of the epoch before it are neither included nor paid after the upgrade.
+  So the upgrade adds no flag reward for the validators it exits, and the start bound has no term for it.
   Deposits made during a run add 1,713 ETH per 1M ETH, with the shares they bring when they land.
 - **Callers:** none yet; the run wiring of group 1 replaces `reserveFree` with the potential.
 
@@ -2343,26 +2349,6 @@ The 9762 table names `activatedEligible_processRegistryUpdates_prePq` and `activ
 
 The siblings `stepKeeps_processRegistryUpdates_of_pq`, `registryLifecycle_processBlock_atFork` and `registryLifecycle_advanceSlot_atFork` are public from this audit (r382).
 
-## The reserve potential pays the reserve issuance of a run
-
-- **Declarations:** new in `Proofs/Transition/Totality/ReservePotential`: `reserveCharge`, `chainRises`, `ReserveAllowance`, `Preset.reserveAllowance`, `Preset.blockIssuance`, `Preset.upgradeExitRewards`, `blocksLeft`, `Preset.reservePotential`, `Preset.reserveStart` and `reservePotential_le_start`; in `Totality/ReserveCredits`: `Preset.reserveWave` and `reserveIssuanceAt_le_wave`; in `Totality/Reserve`: `reserveDepartingSum`.
-- **Reason:** [ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7541231536) and its follow-ups r364, r376, r379, r380, r393, r395 and r403.
-  From PQ the reserve issuance of an epoch is at most the steady bound of its curve plus a wave, the issuance at the largest rate of the reserve that leaves the curve.
-  The potential pays both, one state at a time, with the issuance rate κ of departing stake scaled by `1 / (1 − κ)`.
-  On mainnet κ is about 0.0017077.
-- **Protocol property: chained consolidations.** A validator that is the target of a pending consolidation can book its own consolidation before the first one is processed.
-  The stake that arrives later departs again with it, so chained consolidations let stake depart faster than the consolidation churn suggests.
-  The main bound (`chained = true`) charges each such booking up to the largest effective balance.
-  The proposed corollary (`chained = false`) assumes no booking whose source has a consolidation pending into it.
-  That premise is a behaviour assumption, not a fact of the protocol.
-- **Headline (static start bound only; the per-step payment is unproved until the slot, block and upgrade steps exist):** at a budget of `2^58`, one year costs 24.04M ETH (8.3% of the budget) with chains, and 5.61M ETH (1.9%) under the proposed no-chain corollary.
-  Over 12 years at `2^57` the bound with chains is 248.5M ETH, above the budget of 144M ETH, so it is vacuous there; under the proposed corollary it is 27.36M ETH (19.0%).
-  Most of the bound without chains is the steady curve term.
-  The figures take `active = budget / 32 ETH` for the cohort term of `Preset.blockIssuance`.
-  Chains already pending at the start of a run cost at most `PENDING_CONSOLIDATIONS_LIMIT` times the largest cap, about 0.92M ETH after κ.
-  The upgrade's exits outside the queue cost 32,743 ETH once.
-  Deposits made during a run add 1,711 ETH per 1M ETH.
-- **Callers:** none yet; the run wiring of group 1 replaces `reserveFree` with the potential.
 
 ## Forced rows: the evidence for each (r394 audit)
 
