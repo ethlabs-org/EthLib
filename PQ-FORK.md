@@ -1504,4 +1504,12 @@ Registrations enter only through block operations, and `RunConditions` and `RunB
   Before PQ it is `JustifyingSetsAgree.of_beforePq`.
   From a PQ start the two justifying steps are ordered on the run, and `RunKept.activeIndices` keeps the set of the checkpoint's epoch between them.
   A path-based form is not a corollary: one run orders its own steps; the model supplies no ordering or root-binding evidence across different paths.
+- **Run-indexed core, the form readers use** (workbench#13 r374).
+  On one run from the Phase 0 genesis, readers use `slackJustifiedCheckpoints_justifyingSet_on` and `slackFinalized_justifyingSet_on`.
+  Their sets are `justifyingSetOn` and `justifyingNextSetOn`, read at the justifying steps of the run; the weights and votes stay path-based.
+  They take `separated : config.ForkEpochsSeparated` and `boundary`, the agreement at the epoch `e` with `e + 1 = PQ_FORK_EPOCH` only.
+  `JustifyingSetsAgreeOnAt.of_genesis` discharges every other epoch through `JustifyingSetsAgreeOnAt.of_ne_upgrade`.
+  If `e + 1 < PQ_FORK_EPOCH`, both justifying states are before PQ; from `PQ_FORK_EPOCH` on both are PQ states, by the schedule.
+  So `e = PQ_FORK_EPOCH - 1` is the one epoch where the crossing still costs coverage: there one justifying step can be Heze and the other PQ.
+  The path-based theorems keep their statements, for readers with an `agree` of their own.
 - **Callers:** none yet.
