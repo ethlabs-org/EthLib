@@ -648,7 +648,7 @@ It is at most the active stake now, plus the stake that stops being active.
 
 Each participant was active at the previous epoch, so it is active now or it leaves. -/
 theorem sumMarked_participating_le (indexable : state.RegistryIndexable)
-    (altair : .altair ≤ fork) {flagIndex : UInt64} {indices : List ValidatorIndex}
+    (wellFormed : AttestingSetsWellFormed state) (altair : .altair ≤ fork) {flagIndex : UInt64} {indices : List ValidatorIndex}
     (computed : getUnslashedParticipatingIndices state altair flagIndex (getPreviousEpoch state) =
       .ok indices) :
     sumMarked state.validators.data (markIndices state.validators.data.size indices) ≤
@@ -660,12 +660,12 @@ theorem sumMarked_participating_le (indexable : state.RegistryIndexable)
   have at_ : index.toNat = j := by simpa using named
   have activeIndex := (mem_getUnslashedParticipatingIndices computed index member).1
   obtain ⟨validator, found, attesting⟩ :=
-    (mem_getActiveValidatorIndices_of_indexable indexable).mp activeIndex
+    (mem_getActiveValidatorIndices_of_indexable indexable wellFormed.inRange).mp activeIndex
   have same : state.validators.data[j] = validator := by
     subst at_
     exact Option.some.inj ((Array.getElem?_eq_getElem inside).symm.trans found)
   rw [same]
-  exact isActiveValidator_of_isAttestingAtFork found attesting
+  exact isActiveValidator_of_isAttestingAtFork wellFormed.active found attesting
 
 /-- From PQ, a flag's participating balance at the previous epoch is bounded by the curve total.
 
@@ -674,6 +674,7 @@ It is at most the total that the base reward reads, plus the stake that stops be
 That total is the active stake, floored at one increment. -/
 theorem participating_le_baseTotal_add_exitingStake {config : Config} (pq : .pq ≤ fork)
     (altair : .altair ≤ fork) (within : state.RegistryWithinLimit)
+    (wellFormed : AttestingSetsWellFormed state)
     (summed : effectiveBalanceSum state < 2 ^ 64) {flagIndex : UInt64}
     {indices : List ValidatorIndex}
     (computed : getUnslashedParticipatingIndices state altair flagIndex (getPreviousEpoch state) =
@@ -681,7 +682,7 @@ theorem participating_le_baseTotal_add_exitingStake {config : Config} (pq : .pq 
     {participating : Gwei} (participatingOk : getTotalBalance state indices = .ok participating)
     {baseTotal : Gwei} (baseTotalOk : getBaseRewardTotal config state = .ok baseTotal) :
     participating.toNat ≤ baseTotal.toNat + exitingStake state := by
-  have marked := sumMarked_participating_le within.indexable altair computed
+  have marked := sumMarked_participating_le within.indexable wellFormed altair computed
   obtain ⟨-, fits, rfl⟩ := getTotalBalance_ok_iff.mp participatingOk
   obtain ⟨stake, stakeOk, -, value⟩ := getTotalActiveStake_exists_ok within summed
   simp only [getBaseRewardTotal, pq, ↓reduceIte, stakeOk, Except.ok.injEq] at baseTotalOk
@@ -987,6 +988,9 @@ theorem processRewardsAndPenalties_total {config : Config} {cap budget scoreBoun
     (fit : RewardsFit preset config cap budget scoreBound)
     -- The registry must stay within its limit, with one balance for each validator.
     (within : state.RegistryWithinLimit) (matched : BalancesMatch state)
+    -- From PQ the attesting sets must be well formed, and that of the current epoch held.
+    (wellFormed : AttestingSetsWellFormed state)
+    (held : AttestingSetHeld state (getCurrentEpoch state))
     -- Each effective balance must be at most the largest cap, as the cap of its validator is.
     (capped : ∀ validator ∈ state.validators.data,
       validator.effectiveBalance.toNat ≤ cap)
@@ -1016,6 +1020,7 @@ theorem processRewardsAndPenalties_total {config : Config} {cap budget scoreBoun
   have budgetLt : budget < 2 ^ 64 := fit.budget_lt
   obtain ⟨total, totalOk, low, highCases⟩ :=
     getTotalActiveBalance_exists_ok within (Nat.lt_of_le_of_lt summed budgetLt)
+      wellFormed.inRange held
   have high : total.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget := by
     rcases highCases with same | le
     · rw [same]
