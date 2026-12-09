@@ -87,7 +87,8 @@ def specMerge (epoch : Epoch) (vs : Array Validator) (bs : Array Gwei)
       let effective := min (balance - balance % Preset.minimal.EFFECTIVE_BALANCE_INCREMENT)
         Preset.minimal.MAX_EFFECTIVE_BALANCE_PQ
       let v := { vs[t]! with effectiveBalance := effective }
-      vs.set! t (if Preset.minimal.MAX_EFFECTIVE_BALANCE_ELECTRA < effective then setMaxEffectiveBalance Preset.minimal v Preset.minimal.MAX_EFFECTIVE_BALANCE_PQ
+      vs.set! t (if Preset.minimal.MAX_EFFECTIVE_BALANCE_ELECTRA < effective then
+          setMaxEffectiveBalance Preset.minimal v Preset.minimal.MAX_EFFECTIVE_BALANCE_PQ
         else v)) vs
   (vs, bs, regs.filter (!isEntry ·))
 
@@ -429,7 +430,8 @@ def mergedPost : BeaconState Preset.minimal .pq :=
 theorem merged_above_cap :
     hasSeat mergedPost (by decide) 0 = true ∧
       withdrawalMaxEffectiveBalance Preset.minimal .pq mergedTarget = 100000000000 ∧
-      withdrawalMaxEffectiveBalance Preset.minimal .pq mergedTarget < mergedTarget.effectiveBalance := by
+      withdrawalMaxEffectiveBalance Preset.minimal .pq mergedTarget <
+        mergedTarget.effectiveBalance := by
   decide +kernel
 
 #print axioms merged_above_cap
