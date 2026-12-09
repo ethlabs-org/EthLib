@@ -174,6 +174,17 @@ lean_lib «KernelVectors» where
   srcDir := "tests/kernel"
   globs := #[.submodules `KernelVectors]
 
+/-- SKETCH: the PQ attesting-set ring and the properties stated against it, until the
+consensus-specs ring branch lands (#13 r551, r554).
+
+No default target imports it. `lake build PqRing` builds every file under `review/pq-ring/PqRing`.
+
+The files have no `module` header, so a control can evaluate the bodies of the definitions. -/
+lean_lib «PqRing» where
+  srcDir := "review/pq-ring"
+  globs := #[.submodules `PqRing]
+  allowNonModules := true
+
 /-- Writes the binding contract from the Lean docstrings and error codes.
 
 Run it after `lake build Exports` with `lake exe gen-bindings`.
