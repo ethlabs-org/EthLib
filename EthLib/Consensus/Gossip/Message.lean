@@ -45,6 +45,8 @@ inductive GossipMessage (preset : Preset) (fork : Fork) where
   /-- From Electra: a single attestation, on an attestation subnet. -/
   | singleAttestation (electra : .pectra ≤ fork) (attestation : SingleAttestation)
     (subnetId : UInt64)
+  /-- From PQ: an XMSS single attestation, on an attestation subnet. -/
+  | singleAttestationPq (pq : .pq ≤ fork) (attestation : SingleAttestationPq) (subnetId : UInt64)
   /-- A signed aggregate of attestations, with the proof that its sender aggregates. -/
   | aggregateAndProof (signed : SignedAggregateAndProof preset fork)
   /-- From Altair: a sync committee message, on a sync committee subnet. -/
@@ -97,6 +99,9 @@ def validate (config : Config) (checks : SignatureChecks) (setup : TrustedSetup)
   | .singleAttestation electra attestation subnetId =>
     validateSingleAttestation config checks seen store statuses electra attestation currentTimeMs
       subnetId
+  | .singleAttestationPq pq attestation subnetId =>
+    validateSingleAttestationPq config checks seen store statuses pq attestation currentTimeMs
+      subnetId
   | .aggregateAndProof signed =>
     validateAggregateAndProof config checks seen store statuses signed currentTimeMs
   | .syncCommitteeMessage altair message subnetId =>
@@ -140,6 +145,8 @@ def record (config : Config) (checks : SignatureChecks) (store : Store preset fo
     return seen.recordAttestation attestation.data.target.epoch attester
   | .singleAttestation _ attestation _ =>
     -- From Electra the key names the attester index that the attestation carries.
+    return seen.recordAttestation attestation.data.target.epoch attestation.attesterIndex
+  | .singleAttestationPq _ attestation _ =>
     return seen.recordAttestation attestation.data.target.epoch attestation.attesterIndex
   | .aggregateAndProof signed => do
     -- The key of an aggregate holds the hash tree root of its data.
