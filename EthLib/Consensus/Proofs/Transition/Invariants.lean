@@ -2864,19 +2864,20 @@ theorem processAttestingSetUpdate {pq : .pq ≤ fork}
   obtain ⟨_, _, rest⟩ := bind_ok_iff.mp rest
   simp only [pure, Except.pure, Except.ok.injEq] at rest
   subst rest
-  -- `update_core` writes only the core entry balance, in a leak and out of one.
-  unfold updateCore at cored
-  obtain ⟨_, _, cored⟩ := bind_ok_iff.mp cored
-  obtain ⟨_, _, cored⟩ := bind_ok_iff.mp cored
-  obtain ⟨leak, _, cored⟩ := bind_ok_iff.mp cored
-  cases leak
-  · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok_iff, pure, Except.pure,
-      Except.ok.injEq, Prod.mk.injEq] at cored
-    obtain ⟨_, _, _, _, _, _, ⟨_, _⟩, _, rfl, _⟩ := cored
-    exact laws.trans (laws.coreEntryBalance _ _) (laws.attestingSets _ _)
-  · simp only [↓reduceIte, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at cored
-    obtain ⟨rfl, _⟩ := cored
-    exact laws.trans (laws.coreEntryBalance _ _) (laws.attestingSets _ _)
+  -- `update_core` writes only the core entry balance, in a leak (spec 1dd41bfa6) or not.
+  obtain ⟨_, rfl⟩ : ∃ balance, updated = { state with coreEntryBalance := fun _ => balance } := by
+    unfold updateCore at cored
+    obtain ⟨_, _, cored⟩ := bind_ok_iff.mp cored
+    obtain ⟨_, _, cored⟩ := bind_ok_iff.mp cored
+    dsimp only at cored
+    obtain ⟨_, _, cored⟩ := bind_ok_iff.mp cored
+    split at cored
+    · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at cored
+      exact ⟨_, cored.1.symm⟩
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at cored
+      obtain ⟨_, _, _, _, _, _, ⟨_, _⟩, _, rfl, _⟩ := cored
+      exact ⟨_, rfl⟩
+  exact laws.trans (laws.coreEntryBalance _ _) (laws.attestingSets _ _)
 
 theorem processPtcWindow {gloas : .glamsterdam ≤ fork}
     (computed : Consensus.processPtcWindow state gloas = .ok after) : R state after := by
