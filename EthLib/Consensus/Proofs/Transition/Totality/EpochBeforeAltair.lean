@@ -147,11 +147,11 @@ private theorem getPendingAttestingIndices_eq_of_eq {other : BeaconState preset 
     (attestation : PendingAttestation preset) :
     getPendingAttestingIndices other attestation =
       getPendingAttestingIndices state attestation := by
-  unfold getPendingAttestingIndices getBeaconCommittee attesterShuffle getCommitteeCountPerSlot
-    getActiveValidatorIndices getActiveValidatorIndicesChecked getSeed getRandaoMix
+  unfold getPendingAttestingIndices getBeaconCommittee attesterShuffle
+    getCommitteeCountPerSlotChecked getActiveValidatorIndicesChecked getSeed getRandaoMix
   -- Before PQ the active indices read the registry, not the attester records.
   have early : ¬Fork.pq ≤ fork := fun pq => absurd (Nat.lt_of_le_of_lt pq before) (by decide)
-  simp only [validators, mixes, early, ↓reduceDIte, ↓reduceIte]
+  simp only [validators, mixes, early, ↓reduceDIte]
 
 /-- Before Altair, the epoch transition succeeds under bounds.
 
