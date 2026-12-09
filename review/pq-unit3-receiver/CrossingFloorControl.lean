@@ -238,7 +238,8 @@ theorem pq_lowers :
   -- `Except` here has no `DecidableEq`, so the kernel decides the `ok` value instead.
   have h : (match (processEffectiveBalanceUpdates post).map
         (fun s => (s.validators.data.map (·.effectiveBalance), s.balances.data)) with
-      | .ok x => decide (x = (#[64000000000], #[102000000000])) | .error _ => false) = true := by
+      | .ok x => decide (x = (#[64000000000], #[102000000000]))
+      | .error _ => false) = true := by
     decide +kernel
   revert h
   cases (processEffectiveBalanceUpdates post).map
