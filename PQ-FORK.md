@@ -1,7 +1,7 @@
 # Minimal PQ fork
 
-**Spec pin:** WIP mirror of pq-fast/gloas-min-ring [0ea9ee01d](https://github.com/ethlabs-org/consensus-specs/tree/0ea9ee01d/specs/_features/pq), three commits on fa80959a1, which is one commit on pq-fast/gloas-min `b002504af`.
-The executable library follows 0ea9ee01d; entries below that name attester records, seats, the reserve, the freeze or the handover describe `b002504af`, and the [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists what changed and which proofs it breaks.
+**Spec pin:** WIP mirror of pq-fast/gloas-min-ring [e181c0d1e](https://github.com/ethlabs-org/consensus-specs/tree/e181c0d1e/specs/_features/pq), seven commits on fa80959a1, which is one commit on pq-fast/gloas-min `b002504af`.
+The executable library follows e181c0d1e; entries below that name attester records, seats, the reserve, the freeze or the handover describe `b002504af`, and the [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists what changed and which proofs it breaks.
 
 ## WIP mirror of the core and orbit ring
 
@@ -12,6 +12,7 @@ The library mirrors it line for line; the proofs are not yet ported.
 
 - State: `attestingSets`, a vector of `ATTESTING_SET_EPOCHS = 4` (a preset value) `AttestingSet`s indexed by epoch, each with its `epoch`, and `coreEntryBalance`. The PQ state has 51 places.
 - 0ea9ee01d: `MAX_ACTIVE_VALIDATORS` is `CORE_SIZE`; the core and the orbit are `AttestingSetIndices`, bounded by the preset's `ATTESTING_SET_LIMIT = 2^14`, which `computeAttestingSet` checks as the SSZ container does (`listFull`); that is where the spec checks `CORE_SIZE + ORBIT_SIZE ≤ ATTESTING_SET_LIMIT`. A deposit registers a new XMSS key whatever its balance.
+- e181c0d1e: registration ends at the upgrade. `has_finalized_registration` and the late registration handler are gone: no registration request is processed from PQ. `is_attesting_candidate` is active and not slashed, and proposers are every active, unslashed validator. `compute_validators` exits every unregistered validator (exit at the upgrade epoch at the latest, withdrawable `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` later unless slashed), and nothing activates at the upgrade. A new validator that a deposit leaves without a key exits at once, withdrawable `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` later. The upgrade's departure queues restart (R1's `restartDepartureQueues`).
 - Ideal rewards: the endpoint reports the unscaled core ideal, the per-epoch expected ideal for every registered validator; a realized orbit epoch pays `C / K` times it, and an epoch outside the attesting set pays 0.
 - `getAttestingSet` raises `attestingSetNotHeld` where the spec's assertion fails. The executable spec reads the active indices, committee counts and churn limits through the checked forms, which raise there. The total `getActiveValidatorIndices`, `getCommitteeCountPerSlot` and `isAttestingAtFork` stay for proofs; each is documented as not the spec function, and no library code calls them.
 - `AttestingSets.lean`: `getTotalActiveStake`, `getCoreEntryChurnLimit`, `getCoreEntrants`, `getSmallestCoreValidatorIndex`, `canEnterCore`, `enterCore`, `updateCore`, `computeOrbit` and `computeAttestingSet`. `getBaseRewardTotal` is `getTotalActiveStake` at PQ.
