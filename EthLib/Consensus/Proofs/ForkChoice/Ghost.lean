@@ -61,10 +61,12 @@ The registry must stay within its limit, and an epoch must have a slot. -/
 theorem computeProposerScore_exists {config : Config} {cap : ℕ}
     (fits : config.ProposerScoreFits preset cap) (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     {state : BeaconState preset fork} (within : state.RegistryWithinLimit)
+    (inRange : AttestingSetsInRange state) (held : AttestingSetHeld state (getCurrentEpoch state))
     (bounded : stake (fun v => balanceAt state v.toNat)
       (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset ≤ cap) :
     ∃ score, computeProposerScore config state = .ok score := by
-  obtain ⟨active, activeOk⟩ := getTotalActiveBalance_exists within (by have := fits.total; omega)
+  obtain ⟨active, activeOk⟩ :=
+    getTotalActiveBalance_exists within inRange held (by have := fits.total; omega)
   -- Each unslashed active index is an active index of the registry.
   have subset : ∀ v ∈ (unslashedActiveList state).map (·.1),
       v ∈ getActiveValidatorIndices state (getCurrentEpoch state) := by

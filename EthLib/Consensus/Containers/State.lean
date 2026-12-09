@@ -214,7 +214,7 @@ structure BeaconState (preset : Preset) (fork : Fork) where
   validatorPreregistrations : Since .pq fork (ProgressiveList ValidatorPreregistration)
   /-- From PQ: the attesting sets of the epochs from two before the current one to the next, at
   the position of the epoch modulo `ATTESTING_SET_EPOCHS` (WIP mirror of pq-fast/gloas-min-ring
-  e181c0d1e). -/
+  ff6b25d3e). -/
   attestingSets : Since .pq fork (Vector (AttestingSet preset) preset.ATTESTING_SET_EPOCHS.toNat)
   /-- From PQ: the effective balance that waiting core entrants have accumulated. -/
   coreEntryBalance : Since .pq fork Gwei
