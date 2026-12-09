@@ -67,9 +67,11 @@ private theorem upgradeToPq_carried {config : Config} {pre : BeaconState preset 
   split at ok
   · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure,
       Except.ok.injEq] at ok
-    obtain ⟨_, -, _, -, rfl⟩ := ok
+    obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  · simp [liftSsz, Except.mapError, bind, Except.bind] at ok
+  · revert ok
+    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
+      simp [liftSsz, Except.mapError, bind, Except.bind]
 
 /-- Replacing a validator changes the sum of the effective balances by the difference. -/
 private theorem effectiveBalanceSum_putValidator {fork : Fork} {state : BeaconState preset fork}

@@ -866,7 +866,7 @@ theorem Execution.honestHeadsExist_or_evidence_of_gloas {Δ : ℕ} (sync : e.Syn
     (UInt64.le_of_eq anchorSlot) anchorBoundary fit.seeds history hw k (absent w hw k inTime)
     stateOk
   exact Store.getHead_exists_of_gloas gloas forward (UInt64.le_of_eq anchorSlot)
-    (absent w hw k inTime) fit scoreFits weights tree stateOk (within state stateOk) held
+    (absent w hw k inTime) fit scoreFits weights tree stateOk (within state stateOk) held sound
     (heads w hw k state inTime stateOk) (registered w hw k state inTime stateOk)
 
 /-- An up-to-date honest store up to `last` has a head, at every fork.
