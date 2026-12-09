@@ -132,6 +132,28 @@ Retired or changed by the port of the base reward total and the handover (r614, 
 - `Transition.BalanceNotRaised` follows the ring epoch (r628, r629): `seatPass_kept` and `seatPass_fields` retire with the seat pass, and `processAttestingSetUpdate_kept` and `processAttestingSetUpdate_fields` give the same conclusions for the attesting set update.
   `balanceNotRaised_processEpochAltair` loses the reserve state and its edge, which retire with the reserve rewards; its balance bound starts at the rewards.
 
+## The upgrade band through the consolidation merge needs three conditions
+
+- **Declaration:** `Hysteresis.upgrade` (`Proofs/Transition/Upgrade`). Its conclusion `HysteresisUnraised after.state` is unchanged.
+- **New:** `OwnersDistinct` and `Run.validatorPqOwnersDistinct` (`Proofs/Transition/RegistrationOwners`): from Heze until PQ, each validator of a run from genesis holds at most one registration, with no premise.
+- **Before:** it took `holds`, `electraFloor`, `electraCap` and `capped`.
+- **After:** it also takes three conditions, and its reader (`hysteresisUnraised_of_run_slot`, EffectiveKept) has each:
+  - `pqCap : MAX_EFFECTIVE_BALANCE_ELECTRA ≤ MAX_EFFECTIVE_BALANCE_PQ`, which is `CapOrder.pq` of the reader's `caps`;
+  - `bands : preset.IncrementWithinUpwardBand`, which the reader already carries;
+  - `owners`: at a Heze start state, the owners of the validator registrations are distinct. `Run.validatorPqOwnersDistinct` gives it on runs.
+- **Reason:** spec [fa80959a1](https://github.com/ethlabs-org/consensus-specs/blob/fa80959a1/specs/_features/pq/fork.md#new-merge_consolidation_registrations) (fork.md :145–206) runs `merge_consolidation_registrations` before `compute_validators`.
+  The merge gives each target the sources' balances and recounts the target's effective balance once, as `min(b − b % inc, MAX_EFFECTIVE_BALANCE_PQ)`, and stores the PQ cap only when that is above the Electra cap.
+  Every other position keeps its validator and balance, or ends with neither (a source).
+  - Without `pqCap` the PQ cap clips a target below the Electra cap, so its cap does not rise and the band reads the Electra cap.
+  - Without `bands` the recounted effective balance can be up to `inc − 1` below the balance, above the upward band.
+  - Without `owners` a source with two consolidation entries moves its balance to the first target and then replaces that pair in `target_of` (the spec's dict overwrite), so the first target is never recounted. Heze keeps the owners distinct (`processParentPqRegistrations_distinct`), so this is not a spec defect.
+  The proof does not read `set_max_effective_balance` back: above the Electra cap, the up band does not apply whatever the stored cap.
+  The forms are on workbench#13 (r645, r651); ported to the ring unchanged.
+- **Evidence:** arbitrary-state controls under `review/pq-upgrade-readers-l8/` on main-line ec70d82fd (`work/caspar/pq-upgrade-readers-l8`), not copied to the ring, kernel-checked on constructed Heze states at slot 80 that are not runs from genesis. Each shows `Hysteresis pre` and that every `upgradeToPq` result from `pre` fails `HysteresisUnraised`; that the upgrade succeeds is not checked there.
+  - `ClippedCapControl`: minimal with `MAX_EFFECTIVE_BALANCE_PQ = 64 ETH` (GPT reviewer 9762's case). A 64 ETH target and a 32 ETH source end at 96 ETH of balance on 64 ETH of effective balance under a 2048 ETH cap.
+  - `IncrementBandControl`: minimal with upward multiplier 1. A 1000 ETH target and a 32.999999999 ETH source end at 1032.999999999 ETH on 1032 ETH.
+  - `MergeBandControl`: minimal. A 32 ETH source with entries naming two 1000 ETH targets leaves the first at 1032 ETH of balance on 1000 ETH.
+
 ## Summary for the gloas-min landing
 
 This summary repeats, in short, what the entries below record; each item links to its entry.
