@@ -183,7 +183,7 @@ theorem applyPendingDeposit_prefix_fields {config : Config} {checks : SignatureC
     t.slot = s.slot := by
   change Credit s t d.amount
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
-    ⟨-, added, add, same | ⟨_, _, -, same⟩⟩
+    ⟨-, added, add, same | ⟨_, _, -, same⟩ | ⟨_, _, _, -, -, read, -, written⟩⟩
   · exact ⟨matched, sized, scored, capped, Nat.le_refl _, Nat.le_succ _, Nat.le_add_right _ _,
       Nat.le_add_right _ _, fun _ => rfl, rfl⟩
   · have sum := balanceSum_increaseBalance raised
@@ -192,6 +192,10 @@ theorem applyPendingDeposit_prefix_fields {config : Config} {checks : SignatureC
     exact ⟨m, sized, scored, capped, Nat.le_refl _, Nat.le_succ _, Nat.le_of_eq sum,
       Nat.le_add_right _ _, fun _ => rfl, rfl⟩
   -- A registration writes only the registrations, so it keeps the credit of the validator added.
+  rotate_left 2
+  -- An exit at once writes only epochs, which the credit does not read.
+  · exact (credit_add (d := d) altair add matched sized scored capped).of_fields
+      (set_fields read written rfl)
   all_goals
     subst same
     have credit := credit_add (d := d) altair add matched sized scored capped
@@ -202,11 +206,14 @@ private theorem applyPendingDeposit_kin {config : Config} {checks : SignatureChe
     {s t : BeaconState preset fork} {d : PendingDeposit}
     (ok : applyPendingDeposit config checks s d = .ok t) : Kin s t d.amount := by
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
-    ⟨-, added, add, same | ⟨_, _, -, same⟩⟩
+    ⟨-, added, add, same | ⟨_, _, -, same⟩ | ⟨_, _, _, -, -, read, -, written⟩⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, fun v mem => Or.inl ⟨v, mem, rfl⟩, fun p w h => ⟨w, h, rfl⟩⟩
   · obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
     exact ⟨⟨rfl, rfl, rfl⟩, fun v mem => Or.inl ⟨v, mem, rfl⟩, fun p w h => ⟨w, h, rfl⟩⟩
   -- A registration writes only the registrations, so it keeps what the validator added keeps.
+  rotate_left 2
+  -- An exit at once writes only epochs, which the kin does not read.
+  · exact (kin_add (d := d) add).of_fields (set_fields read written rfl)
   all_goals
     subst same
     have kin := kin_add (d := d) add
