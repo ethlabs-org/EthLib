@@ -450,7 +450,7 @@ private theorem exact_epoch {fork : Fork} {s : BeaconState preset fork}
     (fun _ => id) (fun one two held => two (one held)) ?_ (fun _ member => by cases member)
   intro k member pre after step held
   cases k <;> simp only [epochReplayAction] at step
-  case justification | registry => exact exact_carry held step
+  case justification | registry | seats => exact exact_carry held step
   case inactivity | eth1Reset =>
     split at step
     · exact exact_carry held step
