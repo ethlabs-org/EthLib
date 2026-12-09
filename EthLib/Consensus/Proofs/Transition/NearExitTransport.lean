@@ -3,8 +3,7 @@ module
 public import EthLib.Consensus.Proofs.Transition.Committees
 import EthLib.Consensus.Proofs.Mutators
 import EthLib.Consensus.Proofs.Transition.Block
--- The registry proof reads `updateRegistryEntryElectra_other` and
--- `seatWritten_processSeatUpdates`, private theorems of this module.
+-- The registry proof reads `updateRegistryEntryElectra_other`, a private theorem of this module.
 import all EthLib.Consensus.Proofs.Transition.EligibilityAssigned
 import Batteries.Data.UInt
 
@@ -48,7 +47,7 @@ theorem processRegistryUpdates_queues (pq : .pq ≤ fork)
     after.slot = state.slot ∧ ∃ w, after.validators.data[position]? = some w ∧
       w.activationEpoch = v.activationEpoch ∧ w.exitEpoch = v.exitEpoch ∧
       w.activationEligibilityEpoch.toNat = (getCurrentEpoch state).toNat + 1 := by
-  have pass := processRegistryUpdates_ok_of_pq pq computed
+  obtain ⟨_, -, pass⟩ := processRegistryUpdates_ok_of_pq pq computed
   have inside : position < state.validators.data.size :=
     (Array.getElem?_eq_some_iff.mp read).1
   obtain ⟨pre, post, split⟩ := List.append_of_mem (List.mem_range.mpr inside)

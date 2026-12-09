@@ -15,6 +15,7 @@ public import EthLib.Consensus.Proofs.Transition.StateTransition
 public import EthLib.Consensus.Proofs.Transition.SyncAggregate
 public import EthLib.Consensus.Proofs.Transition.MarksKept
 import EthLib.Base.Proofs.FilterM
+import EthLib.Consensus.Proofs.AttestingSetUpdate
 
 /-!
 # Proofs: invariants of the state transition
@@ -2875,19 +2876,8 @@ theorem processAttestingSetUpdate {pq : .pq ≤ fork}
   obtain ⟨_, _, rest⟩ := bind_ok_iff.mp rest
   simp only [pure, Except.pure, Except.ok.injEq] at rest
   subst rest
-  -- `update_core` writes only the core entry balance, in a leak (spec 1dd41bfa6) or not.
-  obtain ⟨_, rfl⟩ : ∃ balance, updated = { state with coreEntryBalance := fun _ => balance } := by
-    unfold updateCore at cored
-    obtain ⟨_, _, cored⟩ := bind_ok_iff.mp cored
-    obtain ⟨_, _, cored⟩ := bind_ok_iff.mp cored
-    dsimp only at cored
-    obtain ⟨_, _, cored⟩ := bind_ok_iff.mp cored
-    split at cored
-    · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at cored
-      exact ⟨_, cored.1.symm⟩
-    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at cored
-      obtain ⟨_, _, _, _, _, _, ⟨_, _⟩, _, rfl, _⟩ := cored
-      exact ⟨_, rfl⟩
+  -- `update_core` writes only the core entry balance, in a leak or not (spec b46f3d41e).
+  obtain ⟨⟨_, rfl⟩, -, -⟩ := updateCore_spec cored
   exact laws.trans (laws.coreEntryBalance _ _) (laws.attestingSets _ _)
 
 end EpochBaseLaws
