@@ -552,7 +552,8 @@ private theorem reservedReplay_slot_last {g x : ForkedBeaconState preset} {fork 
       (Nat.lt_trans earlyX (by decide)) epoch depositsOk consolidationsOk
       suffixTrace cachedReserve assignment cachedErasure prior cachedRetired cachedCover
       cachedFuture startLife (UInt64.lt_of_le_of_lt startCurrent finite) startCurrent ordered
-      exits finite delayed delayTwo activationOrder nextOk twoSlots capped unique apart sources
+      exits finite delayed delayTwo (fun v member => .inl (activationOrder v member)) nextOk
+      twoSlots capped unique apart sources
       initialZero slashedSpan horizon
       (Run.pendingConsolidationsOrdered shared genesis delay
         fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans earlyX (by decide))))
