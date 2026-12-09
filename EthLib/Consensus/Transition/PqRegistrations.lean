@@ -27,6 +27,16 @@ def pqKey (pqData : Vector UInt8 64) : Bytes32 :=
   -- Byte `i` of the key is byte `i` of the data.
   Vector.ofFn fun i => pqData[i.val]
 
+/-- From Heze: whether PQ data asks to consolidate into another validator at the PQ fork.
+
+Its first 16 bytes are `PQ_CONSOLIDATION_PREFIX`. -/
+def isPqConsolidation (pqData : Vector UInt8 64) : Bool :=
+  (Vector.ofFn fun i : Fin 16 => pqData[i.val]) == PQ_CONSOLIDATION_PREFIX
+
+/-- From Heze: the BLS public key that consolidation PQ data names, its last 48 bytes. -/
+def pqConsolidationTarget (pqData : Vector UInt8 64) : Cryptography.Bls.BLSPubkey :=
+  ⟨Vector.ofFn fun i : Fin 48 => pqData[16 + i.val]⟩
+
 /-- From Heze: the state after a validator PQ registration request.
 
 The validator must not have started to exit, and must have execution credentials, `0x01` or `0x02`.
@@ -35,9 +45,15 @@ The request comes from the address of those credentials.
 
 Its key is not registered by another validator, so a validator can rewrite its own entry.
 
-Upstream commits bfc0d92d6 and 5b3e78751 set these two conditions; [43baf66f3] carries both.
+Consolidation PQ data skips that check.
 
-[43baf66f3]: https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/heze/beacon-chain.md#new-process_validator_pq_registration_request -/
+Instead it must name a validator whose registration is not itself a consolidation.
+
+Upstream commits bfc0d92d6 and 5b3e78751 set the first two conditions.
+
+Commit 5efe1da49 adds consolidation PQ data, as [d296c473b] specifies.
+
+[d296c473b]: https://github.com/ethlabs-org/consensus-specs/blob/d296c473bcb44b6fff8602c6c92525db9d1bf926/specs/heze/beacon-chain.md#new-process_validator_pq_registration_request -/
 def processValidatorPqRegistrationRequest (state : BeaconState preset fork)
     (heze : .hegota ≤ fork) (request : ValidatorPQRegistrationRequest) :
     Except TransitionError (BeaconState preset fork) := do
@@ -53,8 +69,13 @@ def processValidatorPqRegistrationRequest (state : BeaconState preset fork)
   unless credentialAddress validator.withdrawalCredentials == request.sourceAddress do
     return state
   let registrations := (state.validatorPqRegistrations heze).data
-  -- No registration of another validator has the same first 32 bytes of PQ data.
-  if registrations.any fun r =>
+  if isPqConsolidation request.pqData then
+    -- The validator to consolidate into has registered PQ data that is not a consolidation.
+    let registeredPubkeys ← (registrations.filter (!isPqConsolidation ·.pqData)).mapM fun r =>
+      return (← liftAccessor (getValidator state r.validatorIndex)).pubkey
+    unless registeredPubkeys.contains (pqConsolidationTarget request.pqData) do return state
+  -- Otherwise no registration of another validator has the same first 32 bytes of PQ data.
+  else if registrations.any fun r =>
       r.validatorIndex != validatorIndex && pqKey r.pqData == pqKey request.pqData then
     return state
   let registration : ValidatorPQRegistration := ⟨validatorIndex, request.pqData⟩
