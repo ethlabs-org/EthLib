@@ -1,7 +1,7 @@
 # Minimal PQ fork
 
-**Spec pin:** WIP mirror of pq-fast/gloas-min-ring [e181c0d1e](https://github.com/ethlabs-org/consensus-specs/tree/e181c0d1e/specs/_features/pq), seven commits on fa80959a1, which is one commit on pq-fast/gloas-min `b002504af`.
-The executable library follows e181c0d1e; entries below that name attester records, seats, the reserve, the freeze or the handover describe `b002504af`, and the [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists what changed and which proofs it breaks.
+**Spec pin:** WIP mirror of pq-fast/gloas-min-ring [ff6b25d3e](https://github.com/ethlabs-org/consensus-specs/tree/ff6b25d3e/specs/_features/pq), eight commits on fa80959a1, which is one commit on pq-fast/gloas-min `b002504af`.
+The executable library follows ff6b25d3e; entries below that name attester records, seats, the reserve, the freeze or the handover describe `b002504af`, and the [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists what changed and which proofs it breaks.
 
 ## WIP mirror of the core and orbit ring
 
@@ -12,12 +12,19 @@ The library mirrors it line for line; the proofs are not yet ported.
 
 - State: `attestingSets`, a vector of `ATTESTING_SET_EPOCHS = 4` (a preset value) `AttestingSet`s indexed by epoch, each with its `epoch`, and `coreEntryBalance`. The PQ state has 51 places.
 - 0ea9ee01d: `MAX_ACTIVE_VALIDATORS` is `CORE_SIZE`; the core and the orbit are `AttestingSetIndices`, bounded by the preset's `ATTESTING_SET_LIMIT = 2^14`, which `computeAttestingSet` checks as the SSZ container does (`listFull`); that is where the spec checks `CORE_SIZE + ORBIT_SIZE ≤ ATTESTING_SET_LIMIT`. A deposit registers a new XMSS key whatever its balance.
-- e181c0d1e: registration ends at the upgrade. `has_finalized_registration` and the late registration handler are gone: no registration request is processed from PQ. `is_attesting_candidate` is active and not slashed, and proposers are every active, unslashed validator. `compute_validators` exits every unregistered validator (exit at the upgrade epoch at the latest, withdrawable `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` later unless slashed), and nothing activates at the upgrade. A new validator that a deposit leaves without a key exits at once, withdrawable `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` later. The upgrade's departure queues restart (R1's `restartDepartureQueues`).
+- e181c0d1e: registration by request ends at the upgrade, so **late registration does not exist** at this pin (a new-key deposit still appends a registration, pq/beacon-chain.md:1787): L8's port (`processValidatorPqRegistrationRequestPq`, `e2684c6b3`) and its proofs in `Proofs.Transition.ParentPayload`, `RegistrationsAppend` and `Invariants` (`f34128b9c`) are retired, back to their pre-L8 form. `has_finalized_registration` and the late registration handler are gone: no registration request is processed from PQ. `is_attesting_candidate` is active and not slashed, and proposers are every active, unslashed validator. `compute_validators` exits every unregistered validator (exit at the upgrade epoch at the latest, withdrawable `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` later unless slashed), and nothing activates at the upgrade. A new validator that no registration names after the deposit (`is_registered_validator` on its index, read after the optional registration) exits at once, withdrawable `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` later; a registration that already names the new index keeps it. The upgrade's departure queues restart (R1's `restartDepartureQueues`).
+- ff6b25d3e: the upgrade exits each builder that did not register, as EIP-8530 does: `computeBuilders` makes it withdrawable at the upgrade epoch at the latest. `computeBuilderPendingPayments` clears its nonzero pending payments, and `computeBuilderPendingWithdrawals` appends, in payment order, the withdrawal of each that reached the quorum of the Heze state. A nonzero payment that names a builder outside the registry is an error, where the spec fails.
+- PTC window proofs read the attesting sets: `PtcDrawable` holds `nodup`, `inRange` and the `held` set of its epoch in place of `AttesterRecordsUnique` (a stale tag makes the draw fail, so `held` stays a premise). Only `computePtc_ok` takes `held`; `size_slotCommitteeMembers_le` and `PtcDrawsEnd.of_atCap` take `nodup` and `inRange`; `PtcDrawable.full_of_active_atCap` takes `AttestingSetsInRange` and `AttestingSetsActive`. The transports `slotCommitteeMembers_eq_of_eq`, `PtcDrawsEnd.of_eq` and `PtcDrawable.of_eq` ask that the fork epoch and the attesting sets agree, in place of the attester records.
+- Duty answers: `dutiesResponse_attester_error` and `dutiesResponse_attester_error_code` take `AttestingSetsNodup`, `AttestingSetsInRange` and `AttestingSetHeld state epoch` in place of `AttesterRecordsUnique`; `getCommitteeAssignment_unique` takes `AttestingSetsNodup` and `getCommitteeAssignment_exists` takes the three.
+- Upgrade proofs (`Proofs.Transition.UpgradePq`, on R1's merge/split/frame/restart structure at `27bf35a12`):
+  - Restated for the ring rule of e181c0d1e: `upgradePqValidator_eq` (registered unchanged; unregistered exits at the upgrade epoch at the latest, withdrawable `delay` later unless slashed; no activation), `computeValidators_spec` and `upgradePqValidator_bounds` without the `finalized` argument, with unchanged conclusions for the bounds.
+  - Restated for ff6b25d3e: `upgradeToPqMerged_builderFields` and `upgradeToPq_builderFields` give `computeBuilders` and the results of `computeBuilderPendingPayments` and `computeBuilderPendingWithdrawals`, on the merged state, in place of the carried builder fields.
+  - New: `upgradeToPqMerged_steps`, `upgradeAttestingSets_frame` (the upgrade's sets change only `attestingSets`).
+  - Retired, each with its ring replacement in R1's model: `pqSignerIndices_of_upgradeToHeze` and `pqSignerIndices_spec` → L8's U1 `computeUpgradeAttestingSet_core` (the core is the first `CORE_SIZE` entrants, sorted) and U5 `computeUpgradeAttestingSet_members` (every member is a registered candidate: active at the epoch and unslashed), at `dbf563e1d`; `computeAttesterRecords_ok`, `_spec`, `_unslashed`, `upgradeToPqMerged_attesterRecords` and `upgradeToPq_attesterRecords` → U1, U2 `computeUpgradeAttestingSet_orbit`, U3 `upgradeAttestingSets_shape` (F and F + 1 only) and U5; `upgradePqValidator_activation_le`, `upgradeToPqMerged_records_activated` and `upgradeToPq_records_activated` → U5 with R2's row that every validator active from F holds its upgrade-time key. The upgrade sets' totality has no EthLib row yet; it comes with the `Totality.UpgradeNext` port.
 - Ideal rewards: the endpoint reports the unscaled core ideal, the per-epoch expected ideal for every registered validator; a realized orbit epoch pays `C / K` times it, and an epoch outside the attesting set pays 0.
 - `getAttestingSet` raises `attestingSetNotHeld` where the spec's assertion fails. The executable spec reads the active indices, committee counts and churn limits through the checked forms, which raise there. The total `getActiveValidatorIndices`, `getCommitteeCountPerSlot` and `isAttestingAtFork` stay for proofs; each is documented as not the spec function, and no library code calls them.
 - `AttestingSets.lean`: `getTotalActiveStake`, `getCoreEntryChurnLimit`, `getCoreEntrants`, `getSmallestCoreValidatorIndex`, `canEnterCore`, `enterCore`, `updateCore`, `computeOrbit` and `computeAttestingSet`. `getBaseRewardTotal` is `getTotalActiveStake` at PQ.
 - Epoch: `processAttestingSetUpdate` runs after the proposer lookahead and before the PTC window. `scaleOrbitDeltas` scales the flag deltas of the previous epoch's orbit; the inactivity penalties are not scaled. Reserve rewards, pruning, seat updates and `exit_unseated_entrants` are gone. Registry updates activate as Electra does. The effective balance updates and the sweep use the plain maximum effective balance. Consolidations no longer raise a frozen effective balance.
-- Proposers need `has_finalized_registration`. Late registrations (L8, `e2684c6b3`) are merged in.
 - Upgrade: `mergeConsolidationRegistrations` (R1, `023306374`) runs first, and `computeUpgradeAttestingSet` writes the sets of the upgrade epoch and the next.
 - Fork choice: `getSlotCommittee` reads a slot's committees from the head's ancestor at the slot, processed to the start of the slot's epoch.
 - Weak subjectivity: the weighted churn adds `getCoreEntryChurnLimit` at weight 1.
@@ -26,7 +33,7 @@ The library mirrors it line for line; the proofs are not yet ported.
 
 - The walk to the ancestor starts at `⟨head, .pending⟩`, which gives the same root as `get_ancestor(store, get_head(store), slot)`.
 - `processSlots` in `getSlotCommittee` uses `SignatureChecks.bls`, the real verifiers, as `getPulledUpHeadState` does.
-- `min` of an empty core (`MAX_ACTIVE_VALIDATORS = 0`) is `AccessorError.emptyCore`.
+- `min` of an empty core (`CORE_SIZE = 0`) is `AccessorError.emptyCore`.
 - A registration that names no validator raises in `getAttestingCandidates`, as the spec's `state.validators[index]` does.
 
 ### Proofs that the ring breaks
@@ -43,6 +50,9 @@ Five modules fail in elaboration, each at its first error:
   The new `unslashedActiveBalances_ok_of_getAttestationScore` gives `balancesOk` from a computed score, so a reader with a score carries no open premise.
 - `Consensus.Proofs.Gossip.Message` :92, the gossip committee count is now the checked form, one more bind.
   Ported in the same branch, proof-only; `record_of_accept` keeps its statement.
+- `Consensus.Proofs.Transition.FfgStake` :132, `getTotalActiveBalance_exists` gains `inRange : AttestingSetsInRange state` and `held : AttestingSetHeld state (getCurrentEpoch state)` (#13 r637).
+  From PQ the active indices are the attesting set's members, and `getTotalBalance` raises at a member outside the registry, so the existence claim needs both; `AttestingSetHeld` alone says only that the set is returned.
+  `getTotalActiveBalance_exists_of_lt` keeps the old statement before PQ. Its reader `Ghost.computeProposerScore_exists` takes the same two premises. On runs, inRange comes from `Run.attestingSetsWellFormed`, and the current-epoch held from `RingHolds`.
 - `Consensus.Proofs.Transition.UpgradePq` :26, `pqSignerIndices` is gone.
 
 Six import a removed library module:
@@ -54,6 +64,12 @@ Six import a removed library module:
 - `Consensus.Proofs.Transition.PqSeatWrites` imports the removed `Consensus.Transition.PqDeposits`
 - `Consensus.Proofs.Transition.Totality.Reserve` imports the removed `Consensus.Reserve`
 
+The pending-attestation signers are in the registry only before PQ (r636, r640, forms [#13/7561015580](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7561015580)):
+
+- `getPendingAttestingIndices_lt` and `getUnslashedAttestingIndices_exists_ok` take `early : fork < .pq`.
+  From PQ a committee comes from an attesting set, which `AttestingSetsInRange` bounds; before PQ `AttestingSetsInRange.of_lt` gives it.
+  Pending attestations exist only before Altair, so each caller passes its `before : fork < .altair`.
+
 Retired or changed by the port of the base reward total and the handover (r614, r615, forms [#13/7559891757](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7559891757)):
 
 - `Totality.Reserve` reads `getTotalActiveStake`, the base reward total of fa80959a1, in place of the reserve sum.
@@ -63,6 +79,17 @@ Retired or changed by the port of the base reward total and the handover (r614, 
 - `FastConfirmation.HandoverBooking` keeps only `effectiveAtIndex`. Retired with the seat handover (no `moveToAttestingSet`, `replaceAttestingValidator` or `processSeatUpdates` at fa80959a1): `effectiveAtIndex_le_of_top`, `effectiveAtIndex_moveToAttestingSet`, `effectiveAtIndex_replaceAttestingValidator`, `processSeatUpdates_of_booked` and the private ranking lemmas.
 - `Totality.Bound` `Config.PqQuotientsFit` asks nothing: the ring reads no PQ quotient, and it no longer asks for a positive `RESERVE_REWARD_QUOTIENT`, which the ring removes (r625). `Run`, `RunStep`, `ChainHolds` and `ChainRun` keep their statements and their `quotients` premise.
 - `Transition.EpochDecomposition` follows the epoch of spec 0ea9ee01d (r628, r629): `EpochStage` drops `reserveRewards` and `seats` and adds `attestingSetUpdate` (`processAttestingSetUpdate`) after `proposerLookahead` and before `ptcWindow`, with `preregistrationExpiry` last. `prefixStages` has eight stages, so `EpochPrefix`, `EpochPaymentsRun`, `epochBeforePayments`, `EpochPrefix.epochBeforePayments`, `EpochTrace.through_effectiveBalances`, `processEpoch_registryCut` and `processEpoch_randaoCut` lose the reserve and seat states and their equations, and the last two name the attesting set update.
+- `Transition.Operations` follows the new-validator arm of `apply_pending_deposit` (spec e181c0d1e, beacon-chain.md :1775–1795; r653, r667; forms [#13/7561420072](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7561420072) and [#13/7561551023](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7561551023)).
+  From PQ a new validator that may not enter is added, and it exits at once unless a registration already names its index (`is_registered_validator`, mirrored in b791d58e4 after a5f9's separator in r667).
+  The exit write sets its exit epoch to the current epoch and its withdrawable epoch `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` later, by `addChecked`.
+  `applyPendingDeposit_new_pq` now gives the index from `getIndexForNewValidator` and three arms: registration when it may enter, the added state unchanged when a registration already names the index, or the exit write.
+  `applyPendingDeposit_new_arms`, `_new_cases` and `_cases` gain a third tail, the exit write at the index of the added validator, under `.pq ≤ fork`; the unchanged arm is their existing `after = added`.
+  `applyPendingDeposit_new_valid` states that the validator pushed is the deposit's validator, or from PQ that validator with exit epoch `getCurrentEpoch state` and the withdrawable epoch that `addChecked` gives for the delay.
+  `applyPendingDeposit_of` takes an `exitAtOnce` premise for that write only: it holds from PQ, at the position the deposit appends, with the validator read there and the checked delay.
+  `_new_cases_of_lt_pq` and `_cases_of_lt_pq` keep their statements. The new `exitAtOnce_spec` gives the registry and balances after the write.
+- `Transition.WithdrawalAmounts` and `Transition.BalanceCappedWithdrawals` follow the sweep of e181c0d1e (r650, r652): the sweep reads `sweepMaxEffectiveBalance` at every fork, with no freeze cap.
+  `SweepCap` is that cap at every fork, with its signature unchanged.
+  `getValidatorsSweepWithdrawals_loop_capped`, `getExpectedWithdrawals_capped` and `processWithdrawals_capped` drop their `frozen` premise on active validators without a seat, so each statement is stronger; `below : cap ≤ sweepMaxEffectiveBalance` suffices.
 
 ## Summary for the gloas-min landing
 
@@ -273,7 +300,10 @@ These revisions are not a single passing build.
   - `upgradeToPq_balances`: `post.balances.data = pre.balances.data` becomes `= merged.balances.data`.
   - `upgradeToPq_validator_bounds`: the validator before is read in `merged`, not `pre`; the epoch bound still reads `getCurrentEpoch pre`.
   - `upgradeToPq_attesterRecords`: `computeAttesterRecords … pre` becomes `computeAttesterRecords … merged`.
-  - `upgradeToPq_exists_ok` (Totality/UpgradeNext) adds three premises: `SLOTS_PER_EPOCH ≠ 0`, no consolidation entry (so the merge keeps the state, `mergeConsolidationRegistrations_eq_self`), and that the restart succeeds on the merged upgrade's result. The old statement is `upgradeToPqMerged_exists_ok`.
+  - `upgradeToPq_exists_ok` (Totality/UpgradeNext): the old statement is now `upgradeToPqMerged_exists_ok`. The new one adds the premises of the merge and reads two registry premises on the merged state:
+    - the merge succeeds where the specification does (`mergeConsolidationRegistrations_exists_ok`, `Proofs/Transition/UpgradeMergeTotal`): `SLOTS_PER_EPOCH ≠ 0`, a nonzero increment, `MAX_EFFECTIVE_BALANCE_PQ / EFFECTIVE_BALANCE_INCREMENT < 2^16`, balances and registry of one size of at most `2^64`, registrations inside the registry, and twice the sum of the balances below `2^64` (a move never raises the sum, so no moved balance overflows, even for a source that is its own target);
+    - the registrations inside the registry and the drawable proposers are read on the merged state; the epoch premises stay on `pre`, since the merge keeps the slot;
+    - the restart of the departure queues is a premise. On mainnet it cannot fail: the epoch would need to reach `2^64 − 5`, the churn quotients are `2^15` and `2^16`, and the attesting total is at most `2^14` records of 8,192 ETH, about `1.34 · 10^17` Gwei, below `2^64`.
   - `upgradeToPq_earliestConsolidationEpoch` (ConsolidationMono) no longer holds: the earliest consolidation epoch is reset, not copied. `upgradeToPq_departureQueues` states the new values.
   - Unchanged statements, new proofs: `upgradeToPq_builderFields`, `upgradeToPq_proposerLookahead` (the lookahead does not read the queues, `initializeProposerLookahead_queues`), `upgradeToPq_records_activated`.
 - **Readers to port:** the files that use those lemmas or unfold `upgradeToPq`; those that unfold it are marked †.
@@ -1794,7 +1824,8 @@ Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/wo
 ## A PQ switch request can raise a compounding validator's stored cap
 
 - `SwitchAccepted` reads `isValidSwitchToCompoundingRequest`, which from PQ also accepts a compounding source whose maximum is below `MAX_EFFECTIVE_BALANCE_PQ` ([b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#L2608-L2618), pq/beacon-chain.md:2608–2618), so the switch disjunct of `consolidationRequest_cases` covers it unchanged.
-- `switchToCompoundingValidator_cases` is new: either the Electra path (a `0x01` validator, or any before PQ: the prefix becomes `0x02` and the excess balance is queued), or from PQ a compounding validator whose credentials change only in bytes 1 and 2 ([:1678–1687](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#L1678-L1687)).
+- `switchToCompoundingValidator_cases` is new: either the Electra path (any non-compounding validator at PQ, or any before PQ: the prefix becomes `0x02` and the excess balance is queued), or from PQ a compounding validator whose credentials change only in bytes 1 and 2 ([:1678–1687](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#L1678-L1687)).
+- The switch fails, in order: at the lookup of the validator; then, on the PQ compounding branch, with `divisionByZero` for a zero `EFFECTIVE_BALANCE_INCREMENT`, and with `overflow` when `MAX_EFFECTIVE_BALANCE_PQ / EFFECTIVE_BALANCE_INCREMENT` is 65,536 or more, where the spec's `Uint16` conversion fails. Mainnet and minimal reach neither; `switchToCompoundingValidator_cases` reads only successful switches, so its statement is unchanged.
 - `switchToCompoundingValidator_steps` and `switchToCompoundingValidator_eq_result` take the Electra path as a premise; `switchToCompoundingValidator_compounding` keeps its statement.
 - Ruled at [r457](https://github.com/ethlabs-org/workbench/issues/13), in place of a fourth disjunct.
 

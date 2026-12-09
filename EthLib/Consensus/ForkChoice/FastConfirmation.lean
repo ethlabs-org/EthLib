@@ -106,8 +106,8 @@ def validatorAt (state : BeaconState preset fork) (index : ValidatorIndex) :
 Before PQ it is read from the registry, and counts when it is active.
 
 From PQ it counts when it is in the attesting set of the epoch, as PQ `is_attesting_validator` at
-spec e181c0d1e says, and the registry is not read (WIP mirror of pq-fast/gloas-min-ring
-e181c0d1e). A source that does not hold the attesting set of the epoch is an error. -/
+spec ff6b25d3e says, and the registry is not read (WIP mirror of pq-fast/gloas-min-ring
+ff6b25d3e). A source that does not hold the attesting set of the epoch is an error. -/
 def attestsIn (balanceSource : BeaconState preset fork) (index : ValidatorIndex) (epoch : Epoch) :
     Except ForkChoiceError Bool :=
   if .pq ≤ fork then (isAttestingValidator balanceSource index epoch).mapError .accessor
@@ -176,7 +176,7 @@ decreasing_by
 /-- The members of every committee of a slot, shuffled as in the state of the head.
 
 From PQ the shuffle comes from the state of the slot's epoch on the head's chain, as PQ
-`get_slot_committee` at spec [e181c0d1e] says (WIP mirror of pq-fast/gloas-min-ring e181c0d1e):
+`get_slot_committee` at spec [ff6b25d3e] says (WIP mirror of pq-fast/gloas-min-ring ff6b25d3e):
 the state of the head's ancestor at the slot, with its slots processed to the start of the slot's
 epoch if it is from an earlier one (pq/fork-choice.md:346-361).
 
@@ -188,7 +188,7 @@ status it starts from, and only that root is read.
 `xmss_verify`), as `getPulledUpHeadState` does. Committees read no signature; the one check that
 epoch processing makes is the deposit signature of a new BLS key in `apply_pending_deposit`.
 
-[e181c0d1e]: https://github.com/ethlabs-org/consensus-specs/blob/e181c0d1e/specs/_features/pq/fork-choice.md#modified-get_slot_committee
+[ff6b25d3e]: https://github.com/ethlabs-org/consensus-specs/blob/ff6b25d3e/specs/_features/pq/fork-choice.md#modified-get_slot_committee
 -/
 def getSlotCommittee (head : Root) (slot : Slot) :
     Except ForkChoiceError (Std.TreeSet ValidatorIndex) := do
@@ -269,7 +269,7 @@ def getNodeSupportBetweenSlots (head : Root) (balanceSource : BeaconState preset
   let epoch := getCurrentEpoch balanceSource
   let counted ← participants.toList.filterM fun index => do
     let validator ← validatorAt balanceSource index
-    -- From PQ it must attest there, as PQ `get_node_support_between_slots` at spec e181c0d1e says.
+    -- From PQ it must attest there, as PQ `get_node_support_between_slots` at spec ff6b25d3e says.
     if validator.slashed then return false
     if .pq ≤ fork then attestsIn balanceSource index epoch
     else return isActiveValidatorAtFork fork validator epoch
