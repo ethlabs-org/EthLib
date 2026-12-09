@@ -431,8 +431,8 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
       have totalBudget : total.toNat ≤ budget := by
         rcases totalLe with rfl | totalLe <;> omega
       choose indices listed inside using fun flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length =>
-        getUnslashedParticipatingIndices_exists_ok within altair flagIndex.val.toUInt64
-          (Or.inl rfl) shaped.participationMatches
+        getUnslashedParticipatingIndices_exists_ok_of_lt early within altair
+          flagIndex.val.toUInt64 (Or.inl rfl) shaped.participationMatches
       choose participatingBalance weighed _ using fun flagIndex =>
         getTotalBalance_exists_ok (inside flagIndex) (by omega)
       have supply : balanceSum state + pendingDepositSum state +
