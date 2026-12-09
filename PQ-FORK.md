@@ -209,7 +209,10 @@ These revisions are not a single passing build.
   - `upgradeToPq_balances`: `post.balances.data = pre.balances.data` becomes `= merged.balances.data`.
   - `upgradeToPq_validator_bounds`: the validator before is read in `merged`, not `pre`; the epoch bound still reads `getCurrentEpoch pre`.
   - `upgradeToPq_attesterRecords`: `computeAttesterRecords … pre` becomes `computeAttesterRecords … merged`.
-  - `upgradeToPq_exists_ok` (Totality/UpgradeNext) adds three premises: `SLOTS_PER_EPOCH ≠ 0`, no consolidation entry (so the merge keeps the state, `mergeConsolidationRegistrations_eq_self`), and that the restart succeeds on the merged upgrade's result. The old statement is `upgradeToPqMerged_exists_ok`.
+  - `upgradeToPq_exists_ok` (Totality/UpgradeNext): the old statement is now `upgradeToPqMerged_exists_ok`. The new one adds the premises of the merge and reads two registry premises on the merged state:
+    - the merge succeeds where the specification does (`mergeConsolidationRegistrations_exists_ok`, `Proofs/Transition/UpgradeMergeTotal`): `SLOTS_PER_EPOCH ≠ 0`, a nonzero increment, `MAX_EFFECTIVE_BALANCE_PQ / EFFECTIVE_BALANCE_INCREMENT < 2^16`, balances and registry of one size of at most `2^64`, registrations inside the registry, and twice the sum of the balances below `2^64` (a move never raises the sum, so no moved balance overflows, even for a source that is its own target);
+    - the registrations inside the registry and the drawable proposers are read on the merged state; the epoch premises stay on `pre`, since the merge keeps the slot;
+    - the restart of the departure queues is a premise. On mainnet it cannot fail: the epoch would need to reach `2^64 − 5`, the churn quotients are `2^15` and `2^16`, and the attesting total is at most `2^14` records of 8,192 ETH, about `1.34 · 10^17` Gwei, below `2^64`.
   - `upgradeToPq_earliestConsolidationEpoch` (ConsolidationMono) no longer holds: the earliest consolidation epoch is reset, not copied. `upgradeToPq_departureQueues` states the new values.
   - Unchanged statements, new proofs: `upgradeToPq_builderFields`, `upgradeToPq_proposerLookahead` (the lookahead does not read the queues, `initializeProposerLookahead_queues`), `upgradeToPq_records_activated`.
 - **Readers to port:** the files that use those lemmas or unfold `upgradeToPq`; those that unfold it are marked †.

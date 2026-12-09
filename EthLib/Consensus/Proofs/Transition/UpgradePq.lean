@@ -486,6 +486,7 @@ theorem mergeConsolidationRegistrations_frame {pre merged : BeaconState preset .
       (fun (bt : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) =>
         MergeFrame bt.1 pre) ?_ (b := (pre, [])) ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ firstFold
     intro ⟨b, t⟩ registration ⟨b', t'⟩ frame step
+    unfold mergeConsolidationEntry at step
     dsimp only at frame step ⊢
     repeat' first
       | (simp only [bind_ok_iff] at step)
@@ -500,6 +501,7 @@ theorem mergeConsolidationRegistrations_frame {pre merged : BeaconState preset .
     refine foldlM_ok_invariant (fun b => MergeFrame b first) ?_
       (⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ : MergeFrame first first) secondFold
     intro b target b' frame step
+    unfold setTargetEffectiveBalance at step
     repeat' first
       | (simp only [bind_ok_iff] at step)
       | (split at step)
@@ -661,7 +663,7 @@ theorem mergeConsolidationRegistrations_eq_self {pre : BeaconState preset .hegot
   unfold mergeConsolidationRegistrations
   simp only [liftArith, divChecked, slots, ite_false, Except.mapError, bind, Except.bind]
   rw [foldlM_ok_self (fun r member => by
-    simp [keys r (Array.mem_toList_iff.mp member), pure, Except.pure])]
+    simp [mergeConsolidationEntry, keys r (Array.mem_toList_iff.mp member), pure, Except.pure])]
   simp only [List.map_nil, List.eraseDups_nil, List.foldlM_nil, pure, Except.pure]
   -- No source has a target, so no pending entry moves.
   simp only [List.find?_nil, Option.map_none, Array.map_id_fun', id_eq]
