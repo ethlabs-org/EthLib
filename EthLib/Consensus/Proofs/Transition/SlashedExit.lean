@@ -775,7 +775,8 @@ theorem Step.slashed_activated {a b : ForkedBeaconState preset} (step : Step con
       (b.state.validators.data[i]?.map (·.slashed)).getD false) = true) :
     ∃ v, a.state.validators.data[i]? = some v ∧ v.activationEpoch ≠ FAR_FUTURE_EPOCH ∧
       v.activationEpoch.toNat ≤ (getCurrentEpoch a.state).toNat := by
-  have capped := (CapStep.run (Run.nil.snoc step) caps).1
+  have capped :=
+    (CapStep.run_of_lt_pq (Run.nil.snoc step) caps (Nat.lt_trans early (by decide))).1
   have chain := step.chainStep
   obtain ⟨before, after⟩ : (a.state.validators.data[i]?.map (·.slashed)).getD false = false ∧
       (b.state.validators.data[i]?.map (·.slashed)).getD false = true := by
