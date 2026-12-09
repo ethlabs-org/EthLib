@@ -106,8 +106,8 @@ def validatorAt (state : BeaconState preset fork) (index : ValidatorIndex) :
 Before PQ it is read from the registry, and counts when it is active.
 
 From PQ it counts when it is in the attesting set of the epoch, as PQ `is_attesting_validator` at
-spec 1dd41bfa6 says, and the registry is not read (WIP mirror of pq-fast/gloas-min-ring
-1dd41bfa6). A source that does not hold the attesting set of the epoch is an error.
+spec 0272625d3 says, and the registry is not read (WIP mirror of pq-fast/gloas-min-ring
+0272625d3). A source that does not hold the attesting set of the epoch is an error.
 
 No PQ path of the executable spec reaches the PQ branch since 7f27e3d9f: fast confirmation filters
 by `getForkChoiceIndices` from PQ. The branch stays while five fast-confirmation proof modules
@@ -182,7 +182,7 @@ decreasing_by
 /-- The members of every committee of a slot, shuffled as in the state of the head.
 
 From PQ the shuffle comes from the state of the slot's epoch on the head's chain, as PQ
-`get_slot_committee` at spec [1dd41bfa6] says (WIP mirror of pq-fast/gloas-min-ring 1dd41bfa6):
+`get_slot_committee` at spec [0272625d3] says (WIP mirror of pq-fast/gloas-min-ring 0272625d3):
 the state of the head's ancestor at the slot, with its slots processed to the start of the slot's
 epoch if it is from an earlier one (pq/fork-choice.md:346-361).
 
@@ -194,7 +194,7 @@ status it starts from, and only that root is read.
 `xmss_verify`), as `getPulledUpHeadState` does. Committees read no signature; the one check that
 epoch processing makes is the deposit signature of a new BLS key in `apply_pending_deposit`.
 
-[1dd41bfa6]: https://github.com/ethlabs-org/consensus-specs/blob/1dd41bfa6/specs/_features/pq/fork-choice.md#modified-get_slot_committee
+[0272625d3]: https://github.com/ethlabs-org/consensus-specs/blob/0272625d3/specs/_features/pq/fork-choice.md#modified-get_slot_committee
 -/
 def getSlotCommittee (head : Root) (slot : Slot) :
     Except ForkChoiceError (Std.TreeSet ValidatorIndex) := do
@@ -233,7 +233,7 @@ def computeCommitteeWeightAndMembers (head : Root) (balanceSource : BeaconState 
   -- A range that starts after it ends weighs nothing.
   if startSlot > endSlot then return (0, none)
   -- From PQ there is no shortcut for a whole epoch, and only the members whose votes fork choice
-  -- counts weigh, as PQ `compute_committee_weight_between_slots` at spec 1dd41bfa6 says.
+  -- counts weigh, as PQ `compute_committee_weight_between_slots` at spec 0272625d3 says.
   if pq : .pq ≤ fork then
     let participants ← store.getCommitteesBetweenSlots config head startSlot endSlot
     let voters ← store.getForkChoiceIndices config balanceSource pq
@@ -281,7 +281,7 @@ def getNodeSupportBetweenSlots (head : Root) (balanceSource : BeaconState preset
   -- Those not slashed and active in the current epoch of the source of balances.
   let epoch := getCurrentEpoch balanceSource
   -- From PQ, those whose votes fork choice counts, as PQ `get_node_support_between_slots` at spec
-  -- 1dd41bfa6 says.
+  -- 0272625d3 says.
   let voters ← if pq : .pq ≤ fork then
       pure (some (← store.getForkChoiceIndices config balanceSource pq))
     else pure none
@@ -311,7 +311,7 @@ def getEquivocationScoreOf (balanceSource : BeaconState preset fork)
   let epoch := getCurrentEpoch balanceSource
   let equivocators := participants.toList.filter (· ∈ store.equivocatingIndices)
   -- From PQ, those whose votes fork choice counts, as PQ `get_equivocation_score` at spec
-  -- 1dd41bfa6 says.
+  -- 0272625d3 says.
   let active ← if pq : .pq ≤ fork then do
       let voters ← store.getForkChoiceIndices config balanceSource pq
       pure (equivocators.filter (voters.contains ·))

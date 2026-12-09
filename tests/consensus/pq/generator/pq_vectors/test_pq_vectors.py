@@ -11,7 +11,6 @@ from eth_consensus_specs.test.context import spec_state_test, with_phases
 from eth_consensus_specs.test.helpers.constants import PQ
 from eth_consensus_specs.test.helpers.execution_payload import build_empty_execution_payload
 from eth_consensus_specs.test.helpers.keys import builder_privkeys, privkeys, xmss_pubkeys
-from eth_consensus_specs.test.helpers.pq.reserve import move_to_reserve, set_attester_record
 from eth_consensus_specs.test.helpers.signatures import get_xmss_privkey
 from eth_consensus_specs.utils import xmss
 
@@ -59,33 +58,6 @@ def test_xmss_verify_reserved_leaves(spec, state):
     assert not output
     name = f"verify_leaf_{first_unreserved}_wrong_message"
     _write_verify_case(name, pubkey, other, signature, output)
-
-
-@with_phases([PQ])
-@spec_state_test
-def test_consolidation_into_handing_over_target(spec, state):
-    """The pending consolidations into a target that hands its seat over and still attests.
-
-    The state is that of `test_consolidation_into_handing_over_target_is_swept` in
-    `test/pq/unittests/test_reserve.py`, before `process_pending_consolidations`.
-    The target keeps its effective balance, since it is not in the reserve.
-    """
-    increment = spec.EFFECTIVE_BALANCE_INCREMENT
-    for index in (1, 2):
-        move_to_reserve(spec, state, index)
-    current_epoch = spec.get_current_epoch(state)
-    set_attester_record(spec, state, 2, spec.GENESIS_EPOCH, current_epoch + 1)
-    assert spec.is_attesting_validator(state, 2, current_epoch)
-    assert not spec.has_seat(state, 2)
-    state.validators[1].exit_epoch = current_epoch
-    state.validators[1].withdrawable_epoch = current_epoch
-    state.pending_consolidations.append(spec.PendingConsolidation(source_index=1, target_index=2))
-    case = OUT / "minimal/pq/epoch_processing/pending_consolidations/handing_over_target"
-    _write(case, "pre.ssz", state.encode_bytes())
-    spec.process_pending_consolidations(state)
-    _write(case, "post.ssz", state.encode_bytes())
-    assert state.validators[2].effective_balance == 32 * increment
-    assert state.balances[2] == 64 * increment
 
 
 def _write_signed_case(kind, name, state, signed, output):

@@ -147,11 +147,11 @@ private theorem getPendingAttestingIndices_eq_of_eq {other : BeaconState preset 
     (attestation : PendingAttestation preset) :
     getPendingAttestingIndices other attestation =
       getPendingAttestingIndices state attestation := by
-  unfold getPendingAttestingIndices getBeaconCommittee attesterShuffle getCommitteeCountPerSlot
-    getActiveValidatorIndices getActiveValidatorIndicesChecked getSeed getRandaoMix
+  unfold getPendingAttestingIndices getBeaconCommittee attesterShuffle
+    getCommitteeCountPerSlotChecked getActiveValidatorIndicesChecked getSeed getRandaoMix
   -- Before PQ the active indices read the registry, not the attester records.
   have early : ¬Fork.pq ≤ fork := fun pq => absurd (Nat.lt_of_le_of_lt pq before) (by decide)
-  simp only [validators, mixes, early, ↓reduceDIte, ↓reduceIte]
+  simp only [validators, mixes, early, ↓reduceDIte]
 
 /-- Before Altair, the epoch transition succeeds under bounds.
 
@@ -238,8 +238,9 @@ theorem processEpoch_total_of_lt_altair {config : Config} {checks : SignatureChe
     unfold Preset.rewardsCeilingBeforeAltair
     omega
   -- Justification and finalization change only the checkpoints and their bits.
-  obtain ⟨justified, justifiedOk⟩ := processJustificationAndFinalization_total roots last room
-    within ordered settled tripled (fun altair => absurd altair notAltair) resolved
+  obtain ⟨justified, justifiedOk⟩ :=
+    processJustificationAndFinalization_total_of_lt (Nat.lt_trans before (by decide)) roots last
+      room within ordered settled tripled (fun altair => absurd altair notAltair) resolved
   have kept1 : justified.slot = state.slot ∧ justified.validators = state.validators ∧
       justified.balances = state.balances ∧ justified.randaoMixes = state.randaoMixes ∧
       justified.slashings = state.slashings ∧ justified.historicalRoots = state.historicalRoots ∧
@@ -321,7 +322,8 @@ theorem processEpoch_total_of_lt_altair {config : Config} {checks : SignatureChe
   -- So the bounds on the effective balances, the slashed balances and the history carry over.
   --
   -- The balances stay at most the ceiling of the rewards.
-  obtain ⟨slashed, slashedOk⟩ := processSlashings_total positive
+  obtain ⟨slashed, slashedOk⟩ :=
+    processSlashings_total_of_lt (Nat.lt_trans before (by decide)) positive
     (by unfold BeaconState.RegistryWithinLimit; rw [size3]; exact within) matched3
     (by rw [sum3]; have := fit.budget_lt; omega) below3
     (by unfold slashedBalanceSum; rw [slashings3, slashings2]; exact slashedFits)

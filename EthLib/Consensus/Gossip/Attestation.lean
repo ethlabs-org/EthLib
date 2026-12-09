@@ -287,28 +287,34 @@ def validateSingleAttestation (config : Config) (checks : SignatureChecks) (seen
   -- The checks of the target and of the finalized checkpoint, then from Gloas of the payload.
   voteOutcome store statuses data
 
-/-- PQ: the state that the attestation gossip checks read committees from, as
-`validate_beacon_attestation_gossip` at spec [1dd41bfa6] (afb73c398) reads it: the head state,
-processed to the start of the target epoch when it is earlier.
+/-- PQ: the head state that the attestation gossip checks start from, as
+`validate_beacon_attestation_gossip` at spec [0272625d3] reads it: the state of the head.
 
-The pending deposits of an epoch check the signatures of new keys with the given checks.
-
-[1dd41bfa6]: https://github.com/ethlabs-org/consensus-specs/blob/1dd41bfa6/specs/_features/pq/p2p-interface.md#modified-beacon_attestation_subnet_id
+[0272625d3]: https://github.com/ethlabs-org/consensus-specs/blob/0272625d3/specs/_features/pq/p2p-interface.md#modified-beacon_attestation_subnet_id
 -/
-def gossipHeadStateAtEpoch (config : Config) (checks : SignatureChecks) (store : Store preset fork)
-    (target : Epoch) : Except ForkChoiceError (BeaconState preset fork) := do
-  let state ← store.blockState (← store.getHead config).root
+def gossipHeadState (config : Config) (store : Store preset fork) :
+    Except ForkChoiceError (BeaconState preset fork) := do
+  store.blockState (← store.getHead config).root
+
+/-- PQ: the head state processed to the start of the target epoch when it is earlier, which the
+attestation gossip checks read committees from (spec 0272625d3).
+
+The pending deposits of an epoch check the signatures of new keys with the given checks. -/
+def gossipStateAtEpoch (config : Config) (checks : SignatureChecks)
+    (state : BeaconState preset fork) (target : Epoch) :
+    Except ForkChoiceError (BeaconState preset fork) := do
   if getCurrentEpoch state < target then
     let start ← (computeStartSlotAtEpoch preset target).mapError .arith
     (processSlots config checks state start).mapError .transition
   else return state
 
 /-- PQ: the checks of an XMSS single attestation on a subnet, at a time in milliseconds, as
-`validate_beacon_attestation_gossip` at spec 1dd41bfa6 (WIP mirror of pq-fast/gloas-min-ring
-1dd41bfa6).
+`validate_beacon_attestation_gossip` at spec 0272625d3 (WIP mirror of pq-fast/gloas-min-ring
+0272625d3).
 
 The epoch checks come before any committee is read (afb73c398), and the committees are read from
-the head state processed to the target epoch, not from the voted block's state as before PQ. The
+the head state processed to the target epoch, not from the voted block's state as before PQ. A
+target two epochs before the head state's is ignored first (20877fe42). The
 attester's leanXMSS signature is checked against `get_validator_xmss_pubkey`. -/
 def validateSingleAttestationPq (config : Config) (checks : SignatureChecks) (seen : Seen)
     (store : Store preset fork) (statuses : PayloadStatuses) (pq : .pq ≤ fork)
@@ -332,7 +338,15 @@ def validateSingleAttestationPq (config : Config) (checks : SignatureChecks) (se
   (rejectUnless (data.target.epoch == computeEpochAtSlot preset data.slot)
     "attestation epoch does not match target epoch").andThenM fun _ => do
   -- The committees of the target epoch, from the head state processed to it.
-  let state ← gossipHeadStateAtEpoch config checks store data.target.epoch
+  let head ← gossipHeadState config store
+  -- IGNORE when the head state does not hold the attesting set of the target epoch: the clock
+  -- disparity admits a target two epochs before the head state's (spec 0272625d3, 20877fe42).
+  --
+  -- `target_epoch + 1` is a `uint64`, so its overflow is an error.
+  let next ← (addChecked data.target.epoch 1).mapError .arith
+  (ignoreUnless (!(next < getCurrentEpoch head))
+    "attestation epoch is older than the head state's previous epoch").andThenM fun _ => do
+  let state ← gossipStateAtEpoch config checks head data.target.epoch
   -- REJECT unless the committee index is below the committee count per slot of the target epoch.
   let committees ← (getCommitteeCountPerSlotChecked state data.target.epoch).mapError .accessor
   (rejectUnless (index < committees) "committee index out of range").andThenM fun _ => do

@@ -81,13 +81,13 @@ def recordPendingAttestation (state : BeaconState preset fork) (before : fork < 
   else .error (.tooManyPendingAttestations list.data.size
     (preset.MAX_ATTESTATIONS.toNat * preset.SLOTS_PER_EPOCH.toNat))
 
-/-- PQ `get_attester_base_reward`, at spec [1dd41bfa6] (WIP mirror of pq-fast/gloas-min-ring
-1dd41bfa6): the base reward of a validator for attesting at an epoch, multiplied for a validator of
+/-- PQ `get_attester_base_reward`, at spec [0272625d3] (WIP mirror of pq-fast/gloas-min-ring
+0272625d3): the base reward of a validator for attesting at an epoch, multiplied for a validator of
 the orbit as its flag rewards are, `base_reward * orbit_candidate_count // len(orbit)`.
 
 A 64-bit overflow of the product is an error.
 
-[1dd41bfa6]: https://github.com/ethlabs-org/consensus-specs/blob/1dd41bfa6/specs/_features/pq/beacon-chain.md#new-get_attester_base_reward
+[0272625d3]: https://github.com/ethlabs-org/consensus-specs/blob/0272625d3/specs/_features/pq/beacon-chain.md#new-get_attester_base_reward
 -/
 def getAttesterBaseReward (state : BeaconState preset fork) (pq : .pq ≤ fork) (total : Gwei)
     (index : ValidatorIndex) (epoch : Epoch) : Except AccessorError Gwei := do
@@ -101,7 +101,7 @@ def getAttesterBaseReward (state : BeaconState preset fork) (pq : .pq ≤ fork) 
 /-- From Altair: one flag of one attester, set if the attestation earns it and it is not yet set.
 
 A newly set flag adds the attester's base reward times the flag's weight to the numerator. From PQ
-the base reward is `get_attester_base_reward` at the target epoch (spec 1dd41bfa6). -/
+the base reward is `get_attester_base_reward` at the target epoch (spec 0272625d3). -/
 def addFlagReward (state : BeaconState preset fork) (total : Gwei) (earned : List UInt64)
     (target : Epoch) (index : ValidatorIndex) (step : ParticipationFlags × Gwei)
     (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length) :
@@ -491,21 +491,19 @@ def applyPendingDeposit (config : Config) (checks : SignatureChecks)
       let index ← liftAccessor (getIndexForNewValidator state)
       let added ← addValidatorToRegistry state deposit.pubkey deposit.withdrawalCredentials
         deposit.amount
-      -- A new XMSS validator is registered whatever its balance, and the registry updates queue
-      -- it.
-      let added := if PqDepositIdentity.mayEnter added heze deposit then
-          PqDepositIdentity.registerDepositIdentity added heze index deposit
-        else added
-      -- `if not is_registered_validator(state, index)`: a new validator that no registration
-      -- names has no key, so it exits at once and the sweep refunds it, as
-      -- `apply_pending_deposit` at spec 1dd41bfa6 says (WIP mirror of pq-fast/gloas-min-ring
-      -- 1dd41bfa6). A registration may already name the new index.
-      if isRegisteredValidator added pq index then return added
+      -- A new XMSS validator whose key no registration holds is registered whatever its balance,
+      -- and the registry updates queue it. Any other new validator, for which the deposit appends
+      -- no registration, exits at once and the sweep refunds it: one branch or the other, as
+      -- `apply_pending_deposit` at spec 0272625d3 says (838e0dff4, WIP mirror of
+      -- pq-fast/gloas-min-ring 0272625d3).
+      if PqDepositIdentity.mayEnter added heze deposit then
+        return PqDepositIdentity.registerDepositIdentity added heze index deposit
       let epoch := getCurrentEpoch added
       let withdrawableEpoch ←
         liftAccessor (liftArith (addChecked epoch config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
       let validator ← liftAccessor (getValidator added index)
-      liftAccessor (added.setValidator index { validator with exitEpoch := epoch, withdrawableEpoch })
+      liftAccessor
+        (added.setValidator index { validator with exitEpoch := epoch, withdrawableEpoch })
     else do
       -- A new key gets a new validator if the deposit carries its signature.
       --
