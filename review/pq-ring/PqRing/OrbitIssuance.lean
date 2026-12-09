@@ -4,13 +4,13 @@ import EthLib.Base.Proofs.MapM
 import EthLib.Base.Proofs.Uint64
 
 /-!
-# Ring: deterministic orbit issuance (L6, #13 r554, r559, r564, r574, r589, r591)
+# Ring: deterministic orbit issuance (L6, #13 r554, r559, r564, r574, r589, r591, r599)
 
 For one flag, the orbit's scaled rewards sum to at most `C · r`, for every draw of the orbit.
 
-The scaling is `scaleOrbitDeltas`, from `process_rewards_and_penalties` of [a28d10b] :282–300.
+The scaling is `scaleOrbitDeltas`, the spec's `scale_orbit_deltas` at [fa80959a1].
 
-[a28d10b]: https://github.com/ethlabs-org/pq-cl/blob/a28d10b/investigations/uniform-dynasties/orbit-structure.md
+[fa80959a1]: https://github.com/ethlabs-org/consensus-specs/blob/fa80959a1/specs/_features/pq/beacon-chain.md
 -/
 
 -- `C` is `orbit_candidate_count` and `K` is `len(orbit)`.
@@ -284,8 +284,9 @@ Each orbit effective balance is at most `bMax`.
 
 The ratio `participating ≤ k · active` is an arithmetic premise; the factor of the bound is `k`.
 
-Its bridge from `PrevSetStakeWithin` (r589) is group 1's (aa6657bd7), which gives `P ≤ 5N + 4`.
--/
+Its bridge from `PrevSetStakeWithin` (r589) is group 1's (aa6657bd7): `P ≤ 5N + 4`.
+
+That gives `k = 9` for every `N ≥ 1`, and `k = 6` once `N ≥ 4`. -/
 theorem orbitIssuance_le_baseReward {s : RingState preset} {set : AttestingSet}
     {rewards penalties rewards' penalties' : List Gwei}
     {effective : ValidatorIndex → Nat} {bMax increment weight participating active k : Nat}
