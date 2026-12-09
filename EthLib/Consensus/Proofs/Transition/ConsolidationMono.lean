@@ -1038,44 +1038,44 @@ theorem horizonCeiling_far_of_anchor {epochCharge horizon blocks : Nat}
 
 /-! ## Capped charges
 
-When every effective balance is within its credential cap, a booking amount is at most `bidCap`.
+When every effective balance is within its credential cap, a booking amount is at most
+`bidCapAt` of its fork, and so at most `bidCapAt preset .pq`, since from PQ a stored cap reaches
+`MAX_EFFECTIVE_BALANCE_PQ`.
 
-A request then charges at most `requestChargeCapped`, 64 epochs on mainnet.
+A request then charges at most `requestChargeCapped`, 256 epochs on mainnet.
 
-A block charges at most `blockChargeCapped`, 128 epochs on mainnet.
+A block charges at most `blockChargeCapped`, 512 epochs on mainnet.
 
-The epoch side is `epochConsolidationChargeCapped`, 1,049,600 epochs on mainnet.
+The epoch side is `epochConsolidationChargeCapped`, 4,198,400 epochs on mainnet.
 
-An epoch of 32 blocks then charges the queue at most 1,053,696 epochs.
+An epoch of 32 blocks then charges the queue at most 4,214,784 epochs.
 
-From a low anchor, `FAR_FUTURE_EPOCH` is then about `1.75e13` epochs away, about `2e8` years.
+From a low anchor, `FAR_FUTURE_EPOCH` is then about `4.4e12` epochs away, about `5e7` years.
 
 Every state that a run from genesis reaches has capped effective balances and kept records. -/
 
-/-- The charge of one consolidation booking of an amount at most `bidCap`. -/
+/-- The charge of one consolidation booking of an amount at most `bidCapAt preset .pq`. -/
 def requestChargeCapped (preset : Preset) : Nat :=
-  bookingCharge (bidCap preset) (preset.MIN_ACTIVATION_BALANCE.toNat + 1)
+  bookingCharge (bidCapAt preset .pq) (preset.MIN_ACTIVATION_BALANCE.toNat + 1)
 
 /-- The most that one block can charge the end of the queue, with capped effective balances. -/
 def blockChargeCapped (preset : Preset) : Nat :=
   preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat * requestChargeCapped preset
 
-/-- On mainnet a block charges the queue at most 128 epochs with capped balances. -/
-theorem blockChargeCapped_mainnet : blockChargeCapped Preset.mainnet = 128 := by decide
+/-- On mainnet a block charges the queue at most 512 epochs with capped balances. -/
+theorem blockChargeCapped_mainnet : blockChargeCapped Preset.mainnet = 512 := by decide
 
-/-- On mainnet an epoch charges the queue at most 1,049,600 epochs with capped balances. -/
+/-- On mainnet an epoch charges the queue at most 4,198,400 epochs with capped balances. -/
 theorem epochConsolidationChargeCapped_mainnet :
-    epochConsolidationChargeCapped Preset.mainnet Config.mainnet = 1049600 := by decide
+    epochConsolidationChargeCapped Preset.mainnet Config.mainnet = 4198400 := by decide
 
-/-- From Electra, an effective balance within its credential cap is at most `bidCap`. -/
-private theorem effectiveBalance_le_bidCap {s : BeaconState preset fork} (electra : .pectra ≤ fork)
+/-- From Electra, an effective balance within its credential cap is at most `bidCapAt .pq`. -/
+private theorem effectiveBalance_le_bidCapAt {s : BeaconState preset fork}
+    (electra : .pectra ≤ fork)
     (capped : EffectiveBalancesCapped s) {v : Validator} (member : v ∈ s.validators.data) :
-    v.effectiveBalance.toNat ≤ bidCap preset := by
-  have cap := UInt64.le_iff_toNat_le.mp (capped v member)
-  simp only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte] at cap
-  unfold getMaxEffectiveBalance at cap
-  unfold bidCap
-  split at cap <;> omega
+    v.effectiveBalance.toNat ≤ bidCapAt preset .pq :=
+  Nat.le_trans (UInt64.le_iff_toNat_le.mp (capped v member))
+    (Nat.le_trans (withdrawalMaxEffectiveBalance_le_bidCapAt electra v) (bidCapAt_le_largest fork))
 
 /-- A consolidation request on capped effective balances keeps the end of the queue, or books once.
 
@@ -1101,7 +1101,7 @@ theorem consolidationCharged_processConsolidationRequest_capped {electra : .pect
     obtain ⟨_, set⟩ := setValidator_ok run.switchedOk
     rw [SwitchToCompoundingValidatorRun.result, queued, set]
     rfl
-  have small := effectiveBalance_le_bidCap electra capped
+  have small := effectiveBalance_le_bidCapAt electra capped
     (Array.mem_of_getElem? accepted.sourceAt)
   obtain ⟨run, rfl⟩ := queueConsolidation_steps queued
   obtain ⟨rate, rateOk, above⟩ := accepted.churn
@@ -1117,9 +1117,9 @@ theorem consolidationCharged_processConsolidationRequest_capped {electra : .pect
     obtain ⟨_, written⟩ := setValidator_ok run.writtenOk
     rw [ConsolidationRun.result, written]
     rfl
-  -- The amount is at most `bidCap`, and the rate is above `MIN_ACTIVATION_BALANCE`.
+  -- The amount is at most `bidCapAt .pq`, and the rate is above `MIN_ACTIVATION_BALANCE`.
   have share : source.effectiveBalance.toNat / run.churn.perEpochChurn.toNat ≤
-      bidCap preset / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) := by
+      bidCapAt preset .pq / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) := by
     have rateLow := UInt64.lt_iff_toNat_lt.mp above
     rw [← sameRate] at rateLow
     exact Nat.div_le_div small (by omega) (by omega)
