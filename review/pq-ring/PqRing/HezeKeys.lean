@@ -7,8 +7,9 @@ Ring lane R2 (#13, the Heze-run lift). Two Heze-side facts that the ring's upgra
 
 - `HezeInRange.of_registeredEligible`: EthLib's `RegisteredValidatorsEligible`, which
   `Run.registeredEligible` proves on every Heze state of a run from the Phase 0 genesis, gives
-  `HezeInRange`, the premise of the portable `upgradeToPqRing_inRange`. K0–K2 no longer need it:
-  a successful upgrade already names only existing validators (`upgradeToPqRing_inRange_of_ok`).
+  `HezeInRange`, the premise of `upgradeToPqRing_inRange` and so of the K2 headline
+  `upgrade_depositKey`; a successful upgrade does not give it at pq-ring 8924c5249
+  (#13/7568658659). K0 does not need it.
   Composing it with `Run.registeredEligible` waits for EthLib's `AttesterRecords`, which
   `ActiveKept` imports.
 - The port of upstream ethereum/EthLib #5852 (registration payload provenance) to our Heze rule,
