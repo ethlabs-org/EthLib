@@ -137,7 +137,8 @@ private theorem coreEntryTail_eq_ok_iff {config : Config} {state : BeaconState p
     {consolidation sum churn : Gwei}
     (hco : getConsolidationChurnLimit config state = .ok consolidation) :
     (if .pq ≤ fork then do
-        let coreEntry ← (getCoreEntryChurnLimit config state).mapError WeakSubjectivityError.accessor
+        let coreEntry ←
+          (getCoreEntryChurnLimit config state).mapError WeakSubjectivityError.accessor
         (addChecked sum coreEntry).mapError WeakSubjectivityError.arith
       else (pure sum : Except WeakSubjectivityError Gwei)) = .ok churn ↔
       sum.toNat + coreEntryTerm fork consolidation < 2 ^ 64 ∧

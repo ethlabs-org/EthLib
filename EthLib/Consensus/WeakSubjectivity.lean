@@ -191,7 +191,7 @@ def gloasWeightedChurn (config : Config) (state : BeaconState preset fork) :
   let sum ← (addChecked exitPart (activation / 3)).mapError .arith
   let sum ← (addChecked sum consolidation).mapError .arith
   -- From PQ the core entry churn adds at weight 1, as PQ `compute_weak_subjectivity_period` at
-  -- spec e181c0d1e says (WIP mirror of pq-fast/gloas-min-ring e181c0d1e).
+  -- spec ff6b25d3e says (WIP mirror of pq-fast/gloas-min-ring ff6b25d3e).
   if .pq ≤ fork then
     let coreEntry ← (getCoreEntryChurnLimit config state).mapError .accessor
     (addChecked sum coreEntry).mapError .arith
