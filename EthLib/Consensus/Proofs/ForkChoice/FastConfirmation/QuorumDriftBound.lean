@@ -260,7 +260,7 @@ theorem quorumDrift_le_quorumReserve
           (Nat.add_le_add_left (Nat.mul_le_mul_right _ blocksLe) _)
         simp only [altair, early, and_self, syncSeats, ↓reduceDIte] at gain ⊢
         exact gain)
-      capsKept
+      (capsKept early)
   have split : ∑ i ∈ positions with upcoming i = true, effectiveAt ⟨fork, state⟩ i ≤
       ∑ i ∈ positions with upcoming i = true, effective i +
         ∑ i ∈ positions with upcoming i = true, (effectiveAt ⟨fork, state⟩ i - effective i) := by
