@@ -92,14 +92,13 @@ def replaceSmallestAttestingValidator (config : Config) (state : BeaconState pre
   if effectiveBalance ≤ smallestBalance then return (state, false)
   return (← replaceAttestingValidator config state pq smallest index effectiveBalance, true)
 
-/-- PQ `apply_pending_deposit` for a known key, at spec 488ade24c: the top-up is credited, and a
-refill candidate replaces the smallest attesting validator if its seat balance is larger. -/
-def applyTopUp (config : Config) (state : BeaconState preset fork) (pq : .pq ≤ fork)
-    (index : ValidatorIndex) (amount : Gwei) : Except AccessorError (BeaconState preset fork) := do
-  let state ← increaseBalance state index amount
-  unless isRefillCandidate state pq index do return state
-  let seatBalance ← getSeatEffectiveBalance state index
-  return (← replaceSmallestAttestingValidator config state pq index seatBalance).1
+/-- PQ `apply_pending_deposit` for a known key, at spec b002504af: the top-up is credited.
+
+A top-up to a validator of the reserve counts in the next seat update, which ranks by seat balance.
+-/
+def applyTopUp (_config : Config) (state : BeaconState preset fork) (_pq : .pq ≤ fork)
+    (index : ValidatorIndex) (amount : Gwei) : Except AccessorError (BeaconState preset fork) :=
+  increaseBalance state index amount
 
 /-- PQ `increase_frozen_effective_balance`, at spec [dd4341ea7]: the state in which the effective
 balance of a reserve validator without a seat rises by an amount, in whole increments, up to its

@@ -168,14 +168,21 @@ def processSeatUpdates (config : Config) (state : BeaconState preset fork) (pq :
     let seatBalance ← getSeatEffectiveBalance state index
     replaceAttestingValidator config state pq replaced index seatBalance
 
-/-- PQ `exit_unseated_entrants`, at spec 488ade24c: the validators eligible for activation that won
-no seat exit, without exit churn, so the sweep refunds them. -/
-def exitUnseatedEntrants (config : Config) (state : BeaconState preset fork) :
+/-- PQ `exit_unseated_entrants`, at spec b002504af: unseated entrants exit, without exit churn.
+
+These are the validators eligible for activation that won no seat, and the sweep refunds them.
+
+So does a validator that entered by deposit and did not register, which can never take a seat. -/
+def exitUnseatedEntrants (config : Config) (state : BeaconState preset fork) (pq : .pq ≤ fork) :
     Except AccessorError (BeaconState preset fork) := do
   let epoch := getCurrentEpoch state
   (List.range state.validators.data.size).foldlM (init := state) fun state position => do
     let validator ← getValidatorAt state position
-    if validator.exitEpoch == FAR_FUTURE_EPOCH && isEligibleForActivation state validator then
+    -- An entrant that never activated and holds no registration.
+    let unregistered := validator.activationEpoch == FAR_FUTURE_EPOCH &&
+      !isRegisteredValidator state pq position.toUInt64
+    if validator.exitEpoch == FAR_FUTURE_EPOCH &&
+        (unregistered || isEligibleForActivation state validator) then
       let withdrawableEpoch ←
         liftArith (addChecked epoch config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY)
       state.setValidatorAt position { validator with exitEpoch := epoch, withdrawableEpoch }
@@ -203,7 +210,7 @@ def processRegistryUpdates (config : Config) (state : BeaconState preset fork) :
     let updated ← (List.range state.validators.data.size).foldlM (updateRegistryEntryElectra config 0) state
     -- Then the seats go to the top seat candidates, and unseated entrants exit.
     let seated ← liftAccessor (processSeatUpdates config updated pq)
-    liftAccessor (exitUnseatedEntrants config seated)
+    liftAccessor (exitUnseatedEntrants config seated pq)
   else if .pectra ≤ fork then do
     -- They are activated at the first epoch an activation may take.
     let activationEpoch ←
