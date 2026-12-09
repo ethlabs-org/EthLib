@@ -1441,7 +1441,8 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
   This is a guard of the proof, not a spec issue: `K` never activates or gets a seat, since refill and seat candidates need `exitEpoch = FAR_FUTURE_EPOCH` (`Reserve:67–91`).
   Every reader of an effective balance reads an active set, and before PQ an exited, withdrawable validator's top-up behaves the same way.
   `review/pq-unit3-reserved/CreatedExitedControl.lean` checks each stage of the witness: the created key (`createdExited_written`, `createdExited_order`), the unfunded top-up (`fundingDeposit_withdrawn`) and the raise (`raise_unfunded`).
-  Only these stage witnesses are kernel-checked; the chain from a run to the failing bound is not.
+  Only these stage witnesses are kernel-checked: the branch-conditional writes and their order, the zero-funding calculation and one scalar update of the effective balance.
+  The control does not cover a joined pass, nor a run from genesis to the failing bound.
 - **Callers:** applied in this row: `futureCover_records`, `futureCover_of_kept`, `futureCover_credit`, `initialOwnership_futureCover` (Operations), `futureCover_transfer` and the next-epoch cut (Epoch), `futureCover_queueConsolidation` (Common), and two SlotReplay readers.
 
 ## The pending-consolidation pass reads the frozen raise
@@ -1459,6 +1460,6 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
   The raise adds at most the moved amount to the target's effective balance, and `OwnedTransfer` gives the target that many held and endpoint tokens.
   Each clause that reads an effective balance is a private lemma: `reserveCut_transfer_reference`, `_scheduled`, `_idle`, `_activePending` and `_endpoint`.
   The endpoint cover reads no effective balance, and the future cover guards no active key, so `endpointCover_pendingRaise` and `futureCover_pendingRaise` carry them across the raise.
-  The cut on `processPendingConsolidations_reserved` stays: its registry equality between the step and the pass reads `processPendingConsolidations_kept` before PQ.
-  Owner: bc0d. End state: that equality is restated through `withoutEffective`, per index, as `pass_shape` states it, and the cut goes.
+  The private `processPendingConsolidations_reserved` and `reservedEvent_consolidations` no longer take `beforePq`.
+  The step writes only the remaining queue after its pass (`Requests:229–241`), so its registry equals the pass's at every fork, raises included; the proof reads this from the step's definition, as `PotentialEpochSteps:583–605` does.
 - **Callers:** applied in this row: `TaggedPass.unique` (Common) and `ReservedPayments.paired_rounds` and `paired_releases` (Ownership) take the new field; `SlotReplay` reads the payment's withdrawal epoch through the `withoutEffective` view; Epoch's erasure reads only the `dropWhile` part of `suffix_drop`.

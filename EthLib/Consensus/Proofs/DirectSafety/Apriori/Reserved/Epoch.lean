@@ -632,7 +632,6 @@ Its end state has the step's validators and balances.
 Its suffix erases the step's queue. -/
 private theorem processPendingConsolidations_reserved {x : ForkedBeaconState preset} {high : Nat}
     {rounding : Nat → Nat} {fork : Fork} {next : Epoch} {eventPosition position : Nat}
-    (beforePq : fork < .pq)
     {s t : BeaconState preset fork} {electra : .pectra ≤ fork} {queue : List TaggedEntry}
     {before : Ownership}
     (ok : processPendingConsolidations s electra = .ok t)
@@ -690,9 +689,24 @@ private theorem processPendingConsolidations_reserved {x : ForkedBeaconState pre
     TaggedPass.reserved_of_pass (eventPosition := eventPosition) passOk reserve assignment
       counters nextOk finite twoSlots exits activationOrder delay caps unique apart initialZero
       cover future retired sources
-  have validators : t.validators = result.1.validators :=
-    ((processPendingConsolidations_kept ok).1.1 beforePq).trans
-      ((passPendingConsolidations_kept passOk).1.1 beforePq).symm
+  -- The step writes only the remaining queue after its pass, so it keeps the pass's registry.
+  have validators : t.validators = result.1.validators := by
+    obtain ⟨other, passedOther, same⟩ : ∃ other, passPendingConsolidations next s
+        (queue.map (·.entry)) = .ok other ∧ t.validators = other.1.validators := by
+      simp only [processPendingConsolidations, bind, Except.bind, pure, Except.pure] at ok
+      split at ok
+      · cases ok
+      rename_i nextOkStep
+      have added := liftAccessor_ok.mp nextOkStep
+      rw [liftArith, mapError_ok_iff] at added
+      cases added.symm.trans nextOk
+      split at ok
+      · cases ok
+      rename_i passedNext
+      cases ok
+      exact ⟨_, by rw [actual]; exact passedNext, rfl⟩
+    obtain rfl := Except.ok.inj (passOk.symm.trans passedOther)
+    exact same
   exact ⟨result.1, suffix, consumed, payments, allocations, after, tagged, validators, balances,
     processPendingConsolidations_erasure ok tagged nextOk incoming, history, cut, assigned,
     counted, covered, activated, owned, baselines, slot, future'⟩
@@ -719,7 +733,6 @@ They are the actual tagged pass, its end state with the step's records, and the 
 They also include the event's ownership, cuts and covers. -/
 private theorem reservedEvent_consolidations {x : ForkedBeaconState preset} {high : Nat}
     {rounding : Nat → Nat} {fork : Fork} {next : Epoch} {eventPosition position : Nat}
-    (beforePq : fork < .pq)
     {s t : BeaconState preset fork} {queue : List TaggedEntry} {before : Ownership}
     (electra : .pectra ≤ fork)
     (ok : processPendingConsolidations s electra = .ok t)
@@ -758,7 +771,7 @@ private theorem reservedEvent_consolidations {x : ForkedBeaconState preset} {hig
   obtain ⟨u, suffix, consumed, payments, allocations, after, pass, validators, balances,
       outgoing, history, cut, assigned, counted, covered, activated, owned, baselines, slot,
       finalFuture⟩ :=
-    processPendingConsolidations_reserved beforePq (eventPosition := eventPosition) ok incoming
+    processPendingConsolidations_reserved (eventPosition := eventPosition) ok incoming
       reserve assignment counters nextOk (nextEpoch_lt_farFuture twoSlots nextOk) twoSlots exits
       activationOrder delay caps unique apart initialZero cover future retired sources
   have slotEq : t.slot = u.slot := (frame_processPendingConsolidations ok).slot.trans slot.symm
@@ -1287,7 +1300,7 @@ private theorem reservedEvent_consolidations_suffix_retired {x : ForkedBeaconSta
   -- The suffix then keeps the frame and both covers at `after`.
   obtain ⟨u, suffix, consumed, payments, allocations, after, pass, validators, balances, outgoing,
       event, counted, cut, covered, retiredT, futureT⟩ :=
-    reservedEvent_consolidations beforePq (eventPosition := eventPosition) (position := position)
+    reservedEvent_consolidations (eventPosition := eventPosition) (position := position)
       electra ok
       incoming reserve
       assignment counters nextOk twoSlots exits activationOrder delay caps unique apart
