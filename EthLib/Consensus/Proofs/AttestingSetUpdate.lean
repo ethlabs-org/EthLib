@@ -271,6 +271,210 @@ theorem updateCore_spec {state after : BeaconState preset fork} {pq : .pq ≤ fo
     exact ⟨⟨kept', rfl⟩, (List.mergeSort_perm _ _).nodup_iff.mpr (nodup_eraseDups _),
       fun index member => kept index ((List.mergeSort_perm _ _).mem_iff.mp member)⟩
 
+/-! ## The entry budget
+
+At spec b46f3d41e every entrant is charged to the entry budget.
+
+That holds for an entrant into a free seat and for one in place of the lowest-balance validator.
+
+What enters in one update, plus the budget it keeps, is at most the budget it starts with.
+
+The budget it starts with is `core_entry_balance`, plus the churn, plus what the leavers held.
+
+During an inactivity leak nothing enters, and `core_entry_balance` gains exactly what left.
+
+That gain has no cap.
+
+The bound over a window of updates, and the weak subjectivity period it gives, are R4's (r716).
+-/
+
+/-- The sum of the second components of a list of pairs, on natural numbers. -/
+def coreBalanceSum (entered : List (ValidatorIndex × Gwei)) : Nat :=
+  (entered.map (·.2.toNat)).sum
+
+/-- What the entry loop admits, plus the budget it keeps, is at most its budget.
+
+Each admitted entrant is listed with its effective balance, in `entered`.
+
+The loop keeps 0, or a budget below the effective balance of an entrant that waits. -/
+theorem admitEntrants_budget {state : BeaconState preset fork} :
+    ∀ {core entrants core' : List ValidatorIndex} {budget kept : Gwei},
+      admitEntrants config state core entrants budget = .ok (core', kept) →
+      ∃ entered : List (ValidatorIndex × Gwei),
+        (∀ p ∈ entered, p.1 ∈ entrants ∧ effectiveBalanceAt state p.1 = .ok p.2) ∧
+        (∀ index ∈ core', index ∈ core ∨ ∃ p ∈ entered, p.1 = index) ∧
+        kept.toNat + coreBalanceSum entered ≤ budget.toNat ∧
+        (kept = 0 ∨ ∃ index ∈ entrants, ∃ balance,
+          effectiveBalanceAt state index = .ok balance ∧ kept.toNat < balance.toNat)
+  | core, [], core', budget, kept, computed => by
+    simp only [admitEntrants, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+    obtain ⟨rfl, rfl⟩ := computed
+    exact ⟨[], by simp, fun index member => .inl member, by simp [coreBalanceSum], .inl rfl⟩
+  | core, index :: rest, core', budget, kept, computed => by
+    simp only [admitEntrants, bind, Except.bind] at computed
+    split at computed
+    · cases computed
+    split at computed
+    · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+      obtain ⟨rfl, rfl⟩ := computed
+      exact ⟨[], by simp, fun index member => .inl member, by simp [coreBalanceSum], .inl rfl⟩
+    split at computed
+    · cases computed
+    rename_i balance balanceOk
+    split at computed
+    · -- The entrant waits, and the loop keeps the budget, which is below its balance.
+      rename_i waits
+      simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+      obtain ⟨rfl, rfl⟩ := computed
+      exact ⟨[], by simp, fun index member => .inl member, by simp [coreBalanceSum],
+        .inr ⟨index, List.mem_cons_self .., balance, balanceOk, UInt64.lt_iff_toNat_lt.mp waits⟩⟩
+    rename_i fits
+    split at computed
+    · cases computed
+    rename_i entered enteredOk
+    -- The entrant enters, and the rest of the loop runs on what is left of the budget.
+    have le : balance.toNat ≤ budget.toNat :=
+      Nat.le_of_not_lt fun lt => fits (UInt64.lt_iff_toNat_lt.mpr lt)
+    obtain ⟨more, moreValid, moreCore, moreSum, moreKept⟩ := admitEntrants_budget computed
+    refine ⟨(index, balance) :: more, fun p member => ?_, fun i member => ?_, ?_, ?_⟩
+    · rcases List.mem_cons.mp member with rfl | member
+      · exact ⟨List.mem_cons_self .., balanceOk⟩
+      · exact ⟨List.mem_cons_of_mem _ (moreValid p member).1, (moreValid p member).2⟩
+    · rcases moreCore i member with old | ⟨p, inMore, rfl⟩
+      · obtain ⟨lowest, rfl | rfl⟩ := enterCore_eq enteredOk
+        · rcases List.mem_insert_iff.mp old with rfl | old
+          · exact .inr ⟨(i, balance), List.mem_cons_self .., rfl⟩
+          · exact .inl old
+        · rcases List.mem_insert_iff.mp old with rfl | old
+          · exact .inr ⟨(i, balance), List.mem_cons_self .., rfl⟩
+          · exact .inl (List.mem_of_mem_erase old)
+      · exact .inr ⟨p, List.mem_cons_of_mem _ inMore, rfl⟩
+    · have sub : (budget - balance).toNat = budget.toNat - balance.toNat :=
+        UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr le)
+      simp only [coreBalanceSum, List.map_cons, List.sum_cons] at moreSum ⊢
+      omega
+    · rcases moreKept with zero | ⟨i, member, rest⟩
+      · exact .inl zero
+      · exact .inr ⟨i, List.mem_cons_of_mem _ member, rest⟩
+
+/-- The checked sum of the effective balances of a list, from a start, lists each balance. -/
+theorem foldlM_effectiveBalance_ok {state : BeaconState preset fork} :
+    ∀ {indices : List ValidatorIndex} {start total : Gwei},
+      indices.foldlM (fun sum index => do
+          liftArith (addChecked sum (← effectiveBalanceAt state index))) start = .ok total →
+      ∃ balances : List (ValidatorIndex × Gwei),
+        balances.map (·.1) = indices ∧
+        (∀ p ∈ balances, effectiveBalanceAt state p.1 = .ok p.2) ∧
+        total.toNat = start.toNat + coreBalanceSum balances
+  | [], start, total, computed => by
+    simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at computed
+    exact ⟨[], rfl, by simp, by simp [coreBalanceSum, computed]⟩
+  | index :: rest, start, total, computed => by
+    simp only [List.foldlM_cons, bind, Except.bind] at computed
+    split at computed
+    · cases computed
+    rename_i next nextOk
+    split at nextOk
+    · cases nextOk
+    rename_i balance balanceOk
+    unfold liftArith Except.mapError at nextOk
+    split at nextOk
+    · cases nextOk
+    rename_i value valueOk
+    cases nextOk
+    obtain ⟨balances, names, valid, sum⟩ := foldlM_effectiveBalance_ok computed
+    have step := addChecked_ok_iff.mp valueOk
+    refine ⟨(index, balance) :: balances, by simp [names], fun p member => ?_, ?_⟩
+    · rcases List.mem_cons.mp member with rfl | member
+      · exact balanceOk
+      · exact valid p member
+    · simp only [coreBalanceSum, List.map_cons, List.sum_cons] at sum ⊢
+      omega
+
+/-- One `updateCore` admits at most the entry budget, and keeps the rest.
+
+The budget is the old `coreEntryBalance`, plus the churn out of a leak, plus `departed`.
+
+`departed` sums what the previous core validators that are no longer candidates held.
+
+During a leak nothing enters, and `coreEntryBalance` becomes the old one plus `departed`.
+
+Out of a leak the kept budget is 0, or below the effective balance of an entrant that waits. -/
+theorem updateCore_budget {state after : BeaconState preset fork} {pq : .pq ≤ fork}
+    {epoch : Epoch} {candidates core : List ValidatorIndex}
+    (computed : updateCore config state pq epoch candidates = .ok (after, core)) :
+    ∃ (previous : List ValidatorIndex) (left entered : List (ValidatorIndex × Gwei)),
+      (left.map (·.1) = (previous.filter (!((previous.filter (candidates.contains ·)).eraseDups
+        ).contains ·)).eraseDups) ∧
+      (∀ p ∈ left, effectiveBalanceAt state p.1 = .ok p.2) ∧
+      (∀ p ∈ entered, effectiveBalanceAt state p.1 = .ok p.2) ∧
+      (∀ index ∈ core, index ∈ previous ∨ ∃ p ∈ entered, p.1 = index) ∧
+      ((entered = [] ∧ (after.coreEntryBalance pq).toNat =
+          (state.coreEntryBalance pq).toNat + coreBalanceSum left) ∨
+        ∃ churn, getCoreEntryChurnLimit config state = .ok churn ∧
+          (after.coreEntryBalance pq).toNat + coreBalanceSum entered ≤
+            (state.coreEntryBalance pq).toNat + churn.toNat + coreBalanceSum left ∧
+          (after.coreEntryBalance pq = 0 ∨ ∃ index ∈ candidates, ∃ balance,
+            effectiveBalanceAt state index = .ok balance ∧
+              (after.coreEntryBalance pq).toNat < balance.toNat)) := by
+  unfold updateCore at computed
+  obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨set, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨departed, departedOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨left, names, leftValid, departedSum⟩ := foldlM_effectiveBalance_ok departedOk
+  simp only [Nat.zero_add, show (0 : Gwei).toNat = 0 from rfl] at departedSum
+  obtain ⟨leak, -, computed⟩ := bind_ok_iff.mp computed
+  cases leak
+  · -- Out of a leak the entrants are charged to the whole budget.
+    simp only [Bool.false_eq_true, ↓reduceIte] at computed
+    obtain ⟨churn, churnOk, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨withChurn, partialOk, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨budget, budgetOk, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨entrants, entrantsOk, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨⟨admitted, kept⟩, pairOk, computed⟩ := bind_ok_iff.mp computed
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+    obtain ⟨rfl, rfl⟩ := computed
+    obtain ⟨entered, enteredValid, enteredCore, enteredSum, enteredKept⟩ :=
+      admitEntrants_budget pairOk
+    unfold liftArith Except.mapError at partialOk budgetOk
+    split at partialOk
+    · cases partialOk
+    rename_i partialValue partialValueOk
+    cases partialOk
+    split at budgetOk
+    · cases budgetOk
+    rename_i budgetValue budgetValueOk
+    cases budgetOk
+    have first := (addChecked_ok_iff.mp partialValueOk).2
+    have second := (addChecked_ok_iff.mp budgetValueOk).2
+    refine ⟨set.core.data.toList, left, entered, names, leftValid,
+      fun p member => (enteredValid p member).2, fun index member => ?_,
+      .inr ⟨churn, churnOk, by simp only; omega, ?_⟩⟩
+    · rcases enteredCore index ((List.mergeSort_perm _ _).mem_iff.mp member) with old | new
+      · exact .inl (List.mem_filter.mp (List.mem_eraseDups.mp old)).1
+      · exact .inr new
+    · rcases enteredKept with zero | ⟨index, member, balance, balanceOk, below⟩
+      · exact .inl zero
+      · exact .inr ⟨index, mem_of_getCoreEntrants entrantsOk index member, balance, balanceOk,
+          below⟩
+  · -- During a leak nothing enters, and the budget gains what left.
+    simp only [↓reduceIte] at computed
+    obtain ⟨kept, keptOk, computed⟩ := bind_ok_iff.mp computed
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+    obtain ⟨rfl, rfl⟩ := computed
+    unfold liftArith Except.mapError at keptOk
+    split at keptOk
+    · cases keptOk
+    rename_i value valueOk
+    cases keptOk
+    refine ⟨set.core.data.toList, left, [], names, leftValid, by simp, fun index member => ?_,
+      .inl ⟨rfl, ?_⟩⟩
+    · exact .inl (List.mem_filter.mp (List.mem_eraseDups.mp
+        ((List.mergeSort_perm _ _).mem_iff.mp member))).1
+    · simp only
+      have := (addChecked_ok_iff.mp valueOk).2
+      omega
+
 /-! ## The orbit -/
 
 /-- A draw of the orbit reads the pool at the shuffled position of its number. -/
