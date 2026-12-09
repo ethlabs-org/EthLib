@@ -1,4 +1,6 @@
 import EthLib.Consensus.Transition.Requests
+import EthLib.Consensus.Transition.EpochPending
+import EthLib.Consensus.Transition.EpochUpdates
 
 /-!
 # From PQ a consolidation raises a seatless handover holder from 32 ETH to 8192 ETH
@@ -153,5 +155,77 @@ theorem handover_raised_to_8192 :
   cases (processPendingConsolidations p0 (by decide)).map holderEffective <;> simp
 
 #print axioms handover_raised_to_8192
+
+/-! ## A withdrawn holder rises through a deposit
+
+The guard `c < handover.epoch` alone does not make `risesHandover` hold with `R = 0`.
+
+A handed-over holder still attests until its record ends, so it may exit voluntarily before then.
+If the consolidation epoch that ends its record is far enough away, it can be withdrawn before that
+epoch. A deposit to a withdrawn validator is credited outside the churn. The holder is then not
+active, so its update cap is its maximum and not its effective balance.
+
+`q0` is that last epoch: a PQ state at epoch 10 in which W, validator 0, exited at epoch 5 and is
+withdrawn from epoch 9. The sweep has already taken its balance, so W has 0 ETH balance and
+effective balance. Pruning has removed its record. A pending deposit of 2048 ETH names W's key.
+Validator 1, A, is a seated attester that keeps the active total above 0.
+
+`withdrawn_holder_rises` runs the pending deposits, then the effective balance update. W ends
+with 2048 ETH of effective balance while it is not active. A run whose handover of W books its
+charge at 32 ETH, with the end of W's record after epoch 10, breaks the guarded premise with
+`R = 0`. That run is reasoned from the rules; this control checks only its last epoch.
+-/
+
+/-- Compounding credentials with no stored maximum, so the maximum is 2048 ETH. -/
+def plainCompounding : Bytes32 := (Vector.replicate 32 (0 : UInt8)).set 0 2
+
+/-- The withdrawn holder W: exit epoch 5, withdrawable epoch 9, no balance. -/
+def withdrawn : Validator :=
+  ⟨⟨Vector.replicate 48 1⟩, plainCompounding, 0, false, 0, 0, 5, 9⟩
+
+/-- A seated attester with 32 ETH. -/
+def attester : Validator :=
+  ⟨⟨Vector.replicate 48 3⟩, plainCompounding, 32000000000, false, 0, 0, FAR_FUTURE_EPOCH,
+    FAR_FUTURE_EPOCH⟩
+
+/-- A deposit of 2048 ETH to W's key, from the genesis slot. -/
+def topUp : PendingDeposit :=
+  ⟨⟨Vector.replicate 48 1⟩, plainCompounding, 2048000000000, Vector.replicate 96 0, 0⟩
+
+/-- The PQ state at slot 80 with W, A, A's seat and the deposit to W, with epoch 10 finalized. -/
+def q0 : BeaconState Preset.minimal .pq :=
+  { p0 with
+    validators := .ofData #[withdrawn, attester] (fun h => absurd h (by decide))
+    balances := ⟨#[0, 32000000000], fun h => absurd h (by decide)⟩
+    finalizedCheckpoint := ⟨10, Vector.replicate 32 0⟩
+    pendingDeposits := fun _ => ⟨#[topUp], fun h => absurd h (by decide)⟩
+    pendingConsolidations := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
+    attesterRecords := fun _ => ⟨#[⟨1, 0, FAR_FUTURE_EPOCH⟩]⟩ }
+
+/-- What the control reads of W: its balance, its effective balance, and whether it is active at
+epoch 10. -/
+def readWithdrawn (state : BeaconState Preset.minimal .pq) : Option (Gwei × Gwei × Bool) := do
+  let validator ← state.validators.data[0]?
+  return (← state.balances.data[0]?, validator.effectiveBalance, isActiveValidator validator 10)
+
+/-- W starts at 0 ETH, the deposit credits 2048 ETH, and the update raises W's effective balance
+to 2048 ETH while W is not active. -/
+theorem withdrawn_holder_rises :
+    readWithdrawn q0 = some (0, 0, false) ∧
+      (processPendingDeposits Config.minimal .bls q0 (by decide) >>=
+          processEffectiveBalanceUpdates).map readWithdrawn =
+        .ok (some (2048000000000, 2048000000000, false)) := by
+  refine ⟨by decide +kernel, ?_⟩
+  -- `Except` here has no `DecidableEq`, so the kernel decides the `ok` value instead.
+  have h : (match (processPendingDeposits Config.minimal .bls q0 (by decide) >>=
+        processEffectiveBalanceUpdates).map readWithdrawn with
+      | .ok x => decide (x = some (2048000000000, 2048000000000, false))
+      | .error _ => false) = true := by
+    decide +kernel
+  revert h
+  cases (processPendingDeposits Config.minimal .bls q0 (by decide) >>=
+      processEffectiveBalanceUpdates).map readWithdrawn <;> simp
+
+#print axioms withdrawn_holder_rises
 
 end EthLib.Consensus.HandoverRaiseControl
