@@ -1462,6 +1462,20 @@ Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/wo
   `compoundingForm_fails`: its registration request succeeds, and after it the compounding form fails.
   `registered_eligible`: after any success the execution form holds.
 
+## In Heze, registration keys are distinct only over entries that hold a key
+
+- **Declarations:** in `Proofs/Transition/PqRegistrations`, new `validatorPqKeys`, the keys of the validator registrations that are not consolidation entries; `PqRegistrationsDistinct` and `processValidatorPqRegistrationRequest_keys_nodup` read it.
+- **Before:** the first 32 bytes of every validator registration were distinct.
+- **After:** they are distinct over the entries whose data does not open with `PQ_CONSOLIDATION_PREFIX`; the owners stay distinct over every entry.
+  `processParentPqRegistrations_distinct` keeps its statement over the new definition.
+- **Reason:** spec [d296c473b](https://github.com/ethlabs-org/consensus-specs/blob/d296c473bcb44b6fff8602c6c92525db9d1bf926/specs/heze/beacon-chain.md#new-process_validator_pq_registration_request), heze/beacon-chain.md:646–661: consolidation PQ data skips the key check, since many validators may consolidate into one (:617–622).
+- **Evidence:** arbitrary-state control `review/pq-b002-registration-keys/RegistrationKeysControl.lean`, kernel-checked on a constructed minimal Heze state that is not a run from genesis.
+  `target` has compounding credentials and a key registration; two validators with `0x01` credentials and `target`'s address each register consolidation data naming it.
+  `keys_repeat`: both requests succeed and their entries repeat a key, so the old form fails.
+  `distinct_before` and `distinct_after`: the new form holds before and after.
+- **Reachability, argued and not checked:** each of the three validators is an ordinary deposit with execution credentials, and `target` registers a key by an ordinary request; nothing on a run stops two validators from sharing a withdrawal address.
+- From PQ the upgrade's merge removes every consolidation entry, so every key is distinct again; that lemma lands with the merge.
+
 ## A validator's registration request keeps distinct keys only with distinct owners
 
 - **Declaration:** `processValidatorPqRegistrationRequest_keys_nodup` in `Proofs/Transition/PqRegistrations`.
