@@ -11,8 +11,6 @@ public import EthLib.Consensus.Proofs.Gossip.SyncCommittee
 public import EthLib.Consensus.Proofs.Time
 public import EthLib.Consensus.Transition.Block
 public import EthLib.Cryptography.Proofs.Bls.SignaturesCorrect
-public import EthLib.Cryptography.Proofs.Xmss.Serialization
-public import EthLib.Cryptography.Proofs.Xmss.Sign
 import EthLib.Consensus.Proofs.PayloadTimeliness
 import EthLib.Consensus.Proofs.Transition.Block
 
@@ -127,46 +125,6 @@ theorem verifyBlockSignature_of_honestXmss {config : Config} {state : BeaconStat
   unfold verifyBlockSignature
   simp only [liftAccessor, liftSsz, domained, rooted, Except.mapError, bind, Except.bind, pure,
     Except.pure, pq, ↓reduceDIte, SignatureChecks.bls, verifies]
-
-/-- From PQ, the leanXMSS block signature of an honest proposer verifies.
-
-This discharges `HonestXmssBlockSignature` for a block that `getXmssBlockSignature` signs.
-
-The state must register the encoding of the signer's public key for the proposer.
-
-The leaf must not be reserved, and the slot of the block must be in the epoch of the state. -/
-theorem honestXmssBlockSignature_of_getXmssBlockSignature {config : Config}
-    {state : BeaconState preset fork} {block : BeaconBlock preset fork}
-    {key : Cryptography.Xmss.SecretKey} {leaf : Cryptography.Xmss.LeafIndex}
-    {signature : XMSSSignature} (pq : .pq ≤ fork)
-    (registered : packBytes (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq)
-      block.proposerIndex) = Cryptography.Xmss.encodePublicKey (Cryptography.Xmss.keyGen key))
-    (unreserved : XMSS_RESERVED_LEAVES.toNat ≤ leaf.toNat)
-    (current : computeEpochAtSlot preset block.slot = getCurrentEpoch state)
-    (signed : getXmssBlockSignature config state block key leaf = .ok signature) :
-    HonestXmssBlockSignature config state pq block signature := by
-  unfold getXmssBlockSignature at signed
-  obtain ⟨domain, domained, signed⟩ := bind_ok_iff.mp signed
-  obtain ⟨root, rooted, signed⟩ := bind_ok_iff.mp signed
-  rw [mapError_ok_iff] at domained rooted
-  split at signed
-  · rename_i sig signs
-    simp only [pure, Except.pure, Except.ok.injEq] at signed
-    subst signed
-    refine ⟨domain, root, ?_, rooted, ?_⟩
-    · -- The epoch of the slot is the epoch of the state, which the check reads.
-      rw [current] at domained
-      exact domained
-    -- The signer leaves the leaf index in its signature.
-    have leafIs : sig.leafIndex = leaf := Cryptography.Xmss.sign_leafIndex key leaf _ signs
-    -- The key and the signature decode to what the signer made, at a leaf that is not reserved.
-    unfold leanXmssVerify
-    rw [registered, Cryptography.Xmss.decodePublicKey_encodePublicKey, Base.packBytes_mk_data,
-      Cryptography.Xmss.decodeSignature_encodeSignature]
-    dsimp only
-    rw [leafIs, ite_eq_right_of_eq_false _ _ (eq_false (by omega))]
-    exact Cryptography.Xmss.verify_sign key leaf _ signs
-  · cases signed
 
 /-- Before PQ, the BLS RANDAO reveal of the proposer passes the RANDAO check of its block.
 

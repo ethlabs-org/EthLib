@@ -4,23 +4,27 @@ public import EthLib.Cryptography.Xmss.Tree
 public import EthLib.Cryptography.Xmss.Verify
 
 /-!
-# The leanXMSS signer
+# A model of the honest leanXMSS signer
 
 `KeyGen` and `Sign` of leanXMSS, the signer that `Verify` checks.
 
-A secret key is the public parameter and the scheme's seed, from which the signer derives every
-chain start and every randomizer base.
+It is a model, so it lives in the proof library and no specification imports it.
 
-How the public parameter is derived from the seed is not modelled here.
+Its key form is the model's own: a secret key is the public parameter and the scheme's seed, from
+which the signer derives every chain start and every randomizer base.
+
+How the public parameter is derived from the seed, and the spec's `Bytes32` key, are not modelled.
+
+Its leaf index is the 32-bit `LeafIndex` of `Verify`.
 
 Source: the leanXMSS specification draft, sections "Key generation" and "Signing".
 -/
 
 @[expose] public section
 
-namespace EthLib.Cryptography.Xmss
+namespace EthLib.Cryptography.Xmss.HonestSigner
 
-open EthLib.Cryptography.Xmss.Constants
+open EthLib.Cryptography.Xmss EthLib.Cryptography.Xmss.Constants
 
 /-- What a signer keeps: the public parameter and the scheme's seed `S`. -/
 structure SecretKey where
@@ -75,4 +79,4 @@ def keyGen (sk : SecretKey) : PublicKey :=
 def sign (sk : SecretKey) (idx : LeafIndex) (msg : Message) : Option Signature :=
   (signWith hashId sk idx msg).run
 
-end EthLib.Cryptography.Xmss
+end EthLib.Cryptography.Xmss.HonestSigner

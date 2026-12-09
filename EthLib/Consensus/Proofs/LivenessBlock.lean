@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.HonestBlock
+public import EthLib.Consensus.Proofs.HonestXmssSigner
 public import EthLib.Consensus.Proofs.LivenessContinuation
 
 /-!
@@ -263,14 +264,14 @@ private theorem exists_signed_of_processBlock [LawfulSszType (BeaconState preset
     -- From PQ the proposer holds the key that the state registers for it, at an unreserved leaf.
     --
     -- Its leanXMSS signature of the block, with any state root, is found.
-    (xmssSigns : ∀ pq : .pq ≤ fork, ∃ (xmssKey : Cryptography.Xmss.SecretKey)
+    (xmssSigns : ∀ pq : .pq ≤ fork, ∃ (xmssKey : Cryptography.Xmss.HonestSigner.SecretKey)
       (leaf : Cryptography.Xmss.LeafIndex),
       packBytes (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq)
         block.proposerIndex) =
-          Cryptography.Xmss.encodePublicKey (Cryptography.Xmss.keyGen xmssKey) ∧
+          Cryptography.Xmss.encodePublicKey (Cryptography.Xmss.HonestSigner.keyGen xmssKey) ∧
       XMSS_RESERVED_LEAVES.toNat ≤ leaf.toNat ∧
-      ∀ root, ∃ signature, getXmssBlockSignature config state { block with stateRoot := root }
-        xmssKey leaf = .ok signature)
+      ∀ root, ∃ signature, honestSignerBlockSignature config state
+        { block with stateRoot := root } xmssKey leaf = some signature)
     (notDue : upgradeDue config ⟨fork, state⟩ = false)
     (processed : processBlock config .bls engine state block = .ok after)
     (sized : .glamsterdam ≤ fork → Sized after)
@@ -295,7 +296,7 @@ private theorem exists_signed_of_processBlock [LawfulSszType (BeaconState preset
       applySignedBlock_of_processBlock_pq pq processed (sized (Nat.le_trans (by decide) pq))
         fun root _ => by
           obtain ⟨signature, signed⟩ := found root
-          exact ⟨signature, honestXmssBlockSignature_of_getXmssBlockSignature pq registered
+          exact ⟨signature, honestXmssBlockSignature_of_honestSigner pq registered
             unreserved (by rw [honestBlock.slot]; rfl) signed⟩
     exact ⟨after, engine, _, notDue, applied, ⟨honestProposer, signedHonest root, votes⟩,
       gathers⟩
