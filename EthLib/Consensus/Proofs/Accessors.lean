@@ -284,9 +284,15 @@ theorem getActiveValidatorIndicesChecked_ok {state : BeaconState preset fork} {e
     (computed : getActiveValidatorIndicesChecked state epoch = .ok indices) :
     indices = getActiveValidatorIndices state epoch := by
   by_cases pq : Fork.pq ≤ fork
-  · simp only [getActiveValidatorIndicesChecked, pq, ↓reduceIte, Except.ok.injEq] at computed
-    exact computed.symm
-  rw [getActiveValidatorIndicesChecked, ite_eq_right pq, liftArith, mapError_ok_iff,
+  · -- From PQ the checked read returns the members of the set that `getAttestingSet` returns.
+    rw [getActiveValidatorIndicesChecked, dif_pos pq] at computed
+    rw [getActiveValidatorIndices, dif_pos pq]
+    cases read : getAttestingSet state pq epoch with
+    | error e => simp [read, bind, Except.bind] at computed
+    | ok attestingSet =>
+      simp only [read, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at computed
+      exact computed.symm
+  rw [getActiveValidatorIndicesChecked, dif_neg pq, liftArith, mapError_ok_iff,
     mapM_ofNatChecked_eq_ok_iff, map_activePositions pq] at computed
   exact computed.2
 
@@ -1054,6 +1060,24 @@ theorem attesterShuffle_ok {state : BeaconState preset fork} {epoch : Epoch}
   subst same
   exact ⟨seed, seedOk, shuffleOk, activeEq.symm⟩
 
+/-- Once the shuffle of an epoch has a value, its checked committee count is the pure count.
+
+The shuffle has read the checked active indices and converted their count. -/
+theorem getCommitteeCountPerSlotChecked_of_attesterShuffle {state : BeaconState preset fork}
+    {epoch : Epoch} {pair : Array ValidatorIndex × Array UInt64}
+    (computed : attesterShuffle state epoch = .ok pair) :
+    getCommitteeCountPerSlotChecked state epoch = .ok (getCommitteeCountPerSlot state epoch) := by
+  simp only [attesterShuffle, bind_ok_iff] at computed
+  obtain ⟨_, _, indices, indicesOk, rest⟩ := computed
+  simp only [liftArith, mapError_ok_iff, bind_ok_iff] at rest
+  obtain ⟨count, countOk, -⟩ := rest
+  have same := getActiveValidatorIndicesChecked_ok indicesOk
+  subst same
+  have lt := (ofNatChecked_ok_iff.mp countOk).1
+  simp only [List.size_toArray] at lt
+  simp [getCommitteeCountPerSlotChecked, getCommitteeCountPerSlot, indicesOk, liftArith,
+    ofNatChecked_of_lt lt, Except.mapError, bind, Except.bind, pure, Except.pure]
+
 /-- A successful shuffle has checked every active registry position. -/
 theorem getActiveValidatorIndicesChecked_of_attesterShuffle
     {state : BeaconState preset fork} {epoch : Epoch}
@@ -1132,6 +1156,9 @@ theorem getBeaconCommittee_ok {state : BeaconState preset fork} {slot : Slot}
   simp only [getBeaconCommittee, bind_ok_iff] at computed
   obtain ⟨⟨active, shuffled⟩, shuffledOk, rest⟩ := computed
   obtain ⟨seed, seedOk, shuffleOk, rfl⟩ := attesterShuffle_ok shuffledOk
+  -- The checked count of the epoch is its pure count.
+  obtain ⟨perSlot, perSlotOk, rest⟩ := rest
+  obtain rfl := getCommitteeCountPerSlotChecked_ok perSlotOk
   simp only [beaconCommitteeOf, bind_ok_iff, liftArith, mapError_ok_iff,
     Base.Uint64.mulChecked_ok_iff, Base.Uint64.addChecked_ok_iff] at rest
   obtain ⟨position, ⟨product, ⟨_, productEq⟩, _, positionEq⟩,
@@ -1535,9 +1562,15 @@ theorem exists_mem_getBeaconCommittee {state : BeaconState preset fork} {epoch :
       .ok (UInt64.ofNat (getActiveValidatorIndices state epoch).toArray.size) := by
     rw [ofNatChecked_of_lt (Nat.lt_of_le_of_lt (by simpa using small) (by decide)),
       Nat.toUInt64_eq]
+  -- The checked committee count reads the same indices, whose count fits.
+  have perSlotOk : getCommitteeCountPerSlotChecked state epoch =
+      .ok (getCommitteeCountPerSlot state epoch) := by
+    simp only [List.size_toArray] at lengthOk
+    simp [getCommitteeCountPerSlotChecked, getCommitteeCountPerSlot, indicesFit, liftArith,
+      lengthOk, Except.mapError, bind, Except.bind, pure, Except.pure]
   simp only [getBeaconCommittee, attesterShuffle, beaconCommitteeOf, epochEq, seedOk, indicesFit,
     lengthOk, shuffleOk, activeSize, liftArith, productOk, sumOk, countOk, bind, Except.bind,
-    Except.mapError, pure, Except.pure, positionEq]
+    Except.mapError, pure, Except.pure, positionEq, perSlotOk]
   rw [computed]
 
 /-- A beacon committee is cut from the shuffle of the epoch of its slot.
@@ -1548,8 +1581,13 @@ theorem getBeaconCommittee_eq (state : BeaconState preset fork) (slot : Slot)
     getBeaconCommittee state slot index = (do
       let (active, shuffled) ← attesterShuffle state (computeEpochAtSlot preset slot)
       beaconCommitteeOf preset slot index
-        (getCommitteeCountPerSlot state (computeEpochAtSlot preset slot)) active shuffled) :=
-  rfl
+        (getCommitteeCountPerSlot state (computeEpochAtSlot preset slot)) active shuffled) := by
+  unfold getBeaconCommittee
+  cases shuffledOk : attesterShuffle state (computeEpochAtSlot preset slot) with
+  | error e => simp [shuffledOk, bind, Except.bind]
+  | ok pair =>
+    simp [shuffledOk, getCommitteeCountPerSlotChecked_of_attesterShuffle shuffledOk, bind,
+      Except.bind]
 
 /-- The members of the committees of a slot are those of each committee, one after the other.
 
@@ -1570,10 +1608,13 @@ theorem slotCommitteeMembers_eq (state : BeaconState preset fork) (slot : Slot) 
     rw [count, List.range_succ_eq_map, List.foldlM_cons]
     simp [getBeaconCommittee, shuffledOk, bind, Except.bind]
   | ok pair =>
-    simp only [shuffledOk, bind, Except.bind]
+    simp only [shuffledOk, getCommitteeCountPerSlotChecked_of_attesterShuffle shuffledOk, bind,
+      Except.bind]
     congr 1
     funext members index
-    simp [getBeaconCommittee, shuffledOk, bind, Except.bind, pure, Except.pure]
+    simp [getBeaconCommittee, shuffledOk,
+      getCommitteeCountPerSlotChecked_of_attesterShuffle shuffledOk, bind, Except.bind, pure,
+      Except.pure]
 
 /-- A validator is among the members of a slot exactly when a beacon committee of it holds it. -/
 theorem mem_slotCommitteeMembers {state : BeaconState preset fork} {slot : Slot}
@@ -1768,7 +1809,8 @@ theorem getAttestingIndices_of_attesterShuffle {state : BeaconState preset fork}
     obtain ⟨electra, empty⟩ := unnamed
     simp [attestingIndicesOf, electra, empty, committeesAttestersOf, sortedSet, Functor.map,
       Except.map]
-  · simp only [shuffleOk, bind, Except.bind]
+  · simp only [shuffleOk, getCommitteeCountPerSlotChecked_of_attesterShuffle shuffleOk, bind,
+      Except.bind]
 
 /-- Before Electra, the signers of an attestation are those of its one committee, as a set.
 
@@ -1786,7 +1828,9 @@ theorem getAttestingIndices_of_lt_electra (before : fork < .pectra)
   rw [getBeaconCommittee_eq]
   cases shuffleOk : attesterShuffle state (computeEpochAtSlot preset attestation.data.slot) with
   | error e => simp only [shuffleOk, bind, Except.bind]
-  | ok pair => simp only [shuffleOk, bind, Except.bind]
+  | ok pair =>
+    simp only [shuffleOk, getCommitteeCountPerSlotChecked_of_attesterShuffle shuffleOk, bind,
+      Except.bind]
 
 /-- The signers of an attestation are none, or are cut from a shuffle of its epoch with a value.
 
