@@ -76,6 +76,13 @@ Retired or changed by the port of the base reward total and the handover (r614, 
 - `Transition.WithdrawalAmounts` and `Transition.BalanceCappedWithdrawals` follow the sweep of e181c0d1e (r650, r652): the sweep reads `sweepMaxEffectiveBalance` at every fork, with no freeze cap.
   `SweepCap` is that cap at every fork, with its signature unchanged.
   `getValidatorsSweepWithdrawals_loop_capped`, `getExpectedWithdrawals_capped` and `processWithdrawals_capped` drop their `frozen` premise on active validators without a seat, so each statement is stronger; `below : cap ≤ sweepMaxEffectiveBalance` suffices.
+- `Transition.Operations` follows the new-validator arm of spec e181c0d1e (r653, forms [#13/7561420072](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7561420072) and [#13/7561551023](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7561551023)).
+  From PQ a new validator that may not enter is added and then exits at once: `setValidator` writes its exit epoch as the current epoch and its withdrawable epoch `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` later.
+  `applyPendingDeposit_new_pq` now gives the index from `getIndexForNewValidator` and two arms: registration when it may enter, or the exit write when it may not.
+  `applyPendingDeposit_new_arms`, `_new_cases` and `_cases` gain a third tail, the exit write at the index of the added validator, under `.pq ≤ fork`.
+  `applyPendingDeposit_new_valid` states that the validator pushed is the deposit's validator, or from PQ that validator with other exit and withdrawable epochs.
+  `applyPendingDeposit_of` takes an `exitAtOnce` premise for that write.
+  `_new_cases_of_lt_pq` and `_cases_of_lt_pq` keep their statements. The new `exitAtOnce_spec` gives the registry and balances after the write.
 
 ## Summary for the gloas-min landing
 
