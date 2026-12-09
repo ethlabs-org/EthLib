@@ -411,7 +411,10 @@ private theorem active_stake_le_window_of_prefix {g x a y : ForkedBeaconState pr
       have activation := UInt64.le_iff_toNat_le.mp caps.activation
       have compounding := UInt64.le_iff_toNat_le.mp caps.compounding
       rw [UInt64.le_iff_toNat_le] at bound
-      unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance at bound
+      -- Before PQ the cap does not read the stored bytes.
+      have noPq : ¬ Fork.pq ≤ a.fork := Nat.not_le_of_lt (Nat.lt_trans earlyA (by decide))
+      simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, noPq, decide_false,
+        Bool.false_and, Bool.false_eq_true, ↓reduceIte] at bound
       split at bound
       · split at bound <;> omega
       · omega
@@ -1476,8 +1479,9 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
         (edge : EpochStage.Edge config checks k a b)
         (other : k ≠ .registry ∧ k ≠ .pendingDeposits ∧ k ≠ .effectiveBalances ∧
           (.pq ≤ fork → k ≠ .pendingConsolidations))
-        (frame : Frame a b) : intervalLoss_SiteStep (config := config) ⟨fork, a⟩ ⟨fork, b⟩ :=
-      .of_frame (.of_data (congrArg (·.data) (edge.validators_eq other))) frame
+        (frame : Frame a b) (seats : k ≠ .seats := by decide) :
+        intervalLoss_SiteStep (config := config) ⟨fork, a⟩ ⟨fork, b⟩ :=
+      .of_frame (.of_data (congrArg (·.data) (edge.validators_eq other fun _ => seats))) frame
     -- A pending stage appends one event between its input and its output.
     have appended {a b : BeaconState preset fork} {events : List (BalanceEvent preset)}
         (prior : intervalLoss_ReplaySites (config := config) (checks := checks) ⟨fork, s⟩
@@ -1587,6 +1591,12 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
             ⟨nofun, nofun, fun _ => ⟨_, _, _, electra, rfl, rfl, consolidationOk⟩, nofun⟩,
             by simp, fun h => by cases h⟩
       · cases step; exact held
+    case seats =>
+      exact carried (fun _ _ (ok : EpochStage.action config checks .seats _ = .ok _) =>
+        .of_frame_pre (fun _ => (EpochStage.action_cases.mp ok).registryLifecycle_atFork)
+        ((EpochStage.action_cases.mp ok).registryLifecycle_atFork.lifecycleTo _)
+        (mutatorEpochFrameLaws.toEpochStepLaws.epochEdge (stage := .seats)
+          ⟨nofun, nofun, nofun, nofun⟩ ok).toFrame) step
     all_goals simp [EpochStage.prefixStages] at member
   refine ⟨base.1, base.2, fun electra => ?_⟩
   have lateHeld := heldLate electra
@@ -1594,8 +1604,10 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
   have keptLate {k : EpochStage} {a b : BeaconState preset fork}
       (edge : EpochStage.Edge config checks k a b)
       (other : k ≠ .registry ∧ k ≠ .pendingDeposits ∧ k ≠ .effectiveBalances ∧
-          (.pq ≤ fork → k ≠ .pendingConsolidations)) {bound : Nat} :
-      intervalLoss_Late bound a b := .of_data (congrArg (·.data) (edge.validators_eq other))
+          (.pq ≤ fork → k ≠ .pendingConsolidations)) {bound : Nat}
+      (seats : k ≠ .seats := by decide) :
+      intervalLoss_Late bound a b :=
+    .of_data (congrArg (·.data) (edge.validators_eq other fun _ => seats))
   cases k <;> simp only [epochReplayAction] at step
   case justification =>
     exact lateHeld.carry (fun t ok => by
@@ -1656,6 +1668,18 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
       obtain ⟨consolidated, consolidationOk, rfl⟩ := step
       exact lateHeld.appended (.of_pass (processPendingConsolidations_kept consolidationOk).1) rfl
     · exact absurd electra ‹_›
+  -- From PQ the seat pass may write exits; before PQ it keeps the state.
+  case seats =>
+    exact lateHeld.carry (fun t ok i v found => by
+      have edge := EpochStage.action_cases.mp ok
+      by_cases pq : .pq ≤ fork
+      · have inside : i < t.validators.data.size := by
+          rw [edge.seats_sameSizes.1]
+          exact (Array.getElem?_eq_some_iff.mp found).1
+        exact ⟨_, Array.getElem?_eq_getElem inside, .inr (.inr pq)⟩
+      · simp only [EpochStage.Edge, pq, ↓reduceDIte] at edge
+        subst edge
+        exact ⟨v, found, .inl rfl⟩) step
   all_goals simp [EpochStage.prefixStages] at member
 
 /-- The balance replay of an epoch records no withdrawals. -/
@@ -3852,8 +3876,8 @@ private theorem intervalLoss_effective_loss {g x y : ForkedBeaconState preset}
     have nothing : effectiveAt x i = 0 := by simp [effectiveAt, found, first]
     rw [nothing, Nat.zero_sub]
     exact Nat.zero_le _
-  have bound := effective_loss_from_floor shared tail genesis caps increment i v found
-    activated _ covered
+  have bound := effective_loss_from_floor_of_lt_pq shared tail genesis caps increment i v found
+    activated _ covered early
   have rounded := intervalLoss_rounding (effectiveAt x i) (effectiveAt y i)
     (effectiveAt x i + referenceDrop i events - actualBalanceAt x i) _ increment
     (by simpa [effectiveAt, found] using first) (by simpa [effectiveAt, located] using last)
@@ -4941,7 +4965,8 @@ private theorem consolidationPool_step_invariant {x y : ForkedBeaconState preset
     rcases split with ⟨-, rfl⟩ |
       ⟨middle, -, recorded, recordOk, -, -, -, rfl, -, -, -, -, cutOk⟩
     · exact fun e member source => absurd source (crossed e member)
-    obtain ⟨reset, deposited, epoch, depositedOk, -, equal⟩ := funding_epoch_site cutOk recordOk
+    obtain ⟨reset, deposited, epoch, depositedOk, -, equal⟩ :=
+      funding_epoch_site (Nat.lt_trans before (by decide)) cutOk recordOk
     -- The slot processing writes only roots, so the queue and its sources are those of the step.
     have cachedHolds : PendingConsolidationInvariant config cached := by
       obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
@@ -5259,7 +5284,9 @@ private theorem intervalGain_active_path {g x y : ForkedBeaconState preset}
   have cap : effectiveAt y i.toNat ≤ preset.MAX_EFFECTIVE_BALANCE.toNat := by
     have bound := capped w (Array.mem_of_getElem? after)
     have notElectra : ¬ Fork.pectra ≤ y.fork := Nat.not_le_of_lt early
-    simp only [withdrawalMaxEffectiveBalance, notElectra, ↓reduceIte] at bound
+    have notPq : ¬ Fork.pq ≤ y.fork := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
+    simp only [withdrawalMaxEffectiveBalance, notElectra, notPq, decide_false, Bool.false_and,
+      Bool.false_eq_true, ↓reduceIte] at bound
     simpa only [effectiveAt, after, Option.map_some, Option.getD_some] using
       UInt64.le_iff_toNat_le.mp bound
   simp only [before, Option.map_some, Option.getD_some]

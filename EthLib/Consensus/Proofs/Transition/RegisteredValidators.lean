@@ -53,9 +53,13 @@ theorem Run.heze_compounding_balance_le {g : ForkedBeaconState preset}
     (caps : CapOrder preset) {v : Validator} (mem : v ∈ pre.validators.data)
     (compound : hasCompoundingWithdrawalCredential v = true) :
     v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
-  have bound := (Internal.CapStep.run run caps).1.capped genesis.effectiveBalance_capped v mem
+  -- Genesis caps each balance, so it is within its bound; before PQ the bound is the cap.
+  have bound := (Internal.CapStep.run run caps).1.capped
+    (fun u member => UInt64.le_trans (genesis.effectiveBalance_capped u member)
+      (withdrawalMaxEffectiveBalance_le_capBoundAt u)) v mem
+  rw [capBoundAt_of_lt_pq (show Fork.hegota < .pq by decide)] at bound
   simpa [withdrawalMaxEffectiveBalance, show Fork.pectra ≤ .hegota by decide,
-    getMaxEffectiveBalance, compound] using bound
+    show ¬Fork.pq ≤ .hegota by decide, getMaxEffectiveBalance, compound] using bound
 
 /-- Registrations retain their validator guarantees between the slot advance and fork upgrade. -/
 theorem Run.registeredValidator_afterSlot {g : ForkedBeaconState preset}
@@ -71,12 +75,16 @@ theorem Run.registeredValidator_afterSlot {g : ForkedBeaconState preset}
   obtain ⟨v, found, stays, compound⟩ := advanceSlot_registeredEligible (by decide) slot
     (run.registeredEligible genesis (Nat.le_refl _) (show Fork.hegota < .pq by decide)) r mem
   have kept := (Internal.CapStep.run run caps).1.trans (Internal.CapStep.slot slot).1
-  have bound := kept.capped genesis.effectiveBalance_capped v (Array.mem_of_getElem? found)
+  have bound := kept.capped
+    (fun u member => UInt64.le_trans (genesis.effectiveBalance_capped u member)
+      (withdrawalMaxEffectiveBalance_le_capBoundAt u)) v (Array.mem_of_getElem? found)
+  rw [capBoundAt_of_lt_pq (show Fork.hegota < .pq by decide)] at bound
   -- With compounding credentials the cap is `MAX_EFFECTIVE_BALANCE_ELECTRA`.
   --
   -- With `0x01` credentials it is `MIN_ACTIVATION_BALANCE`, which is at most that.
   have exact : v.effectiveBalance ≤ getMaxEffectiveBalance preset v := by
-    simpa [withdrawalMaxEffectiveBalance, show Fork.pectra ≤ .hegota by decide] using bound
+    simpa [withdrawalMaxEffectiveBalance, show Fork.pectra ≤ .hegota by decide,
+      show ¬Fork.pq ≤ .hegota by decide] using bound
   refine ⟨v, found, stays, ?_, compound, exact, ?_⟩
   · cases flag : v.slashed with
     | false => rfl

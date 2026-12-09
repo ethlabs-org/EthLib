@@ -364,13 +364,16 @@ private theorem CountCohortStep.add {f : Fork} {s t : BeaconState preset f}
     exact .inl (congrArg Validator.exitEpoch (Option.some.inj (after.symm.trans kept)))
 
 private theorem CountCohortStep.deposit {f : Fork} {s t : BeaconState preset f}
-    (bound : Nat) {deposit : PendingDeposit}
+    (early : f < .pectra) (bound : Nat) {deposit : PendingDeposit}
     (ok : applyPendingDeposit config checks s deposit = .ok t) :
     CountCohortStep config bound s t := by
-  rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
+    ⟨-, _, added, rfl | ⟨_, _, pq, -⟩⟩
   · exact .refl _ bound
   · exact .increase bound raised
   · exact .add bound added
+  -- A PQ registration cannot happen before Electra.
+  · exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))
 
 private theorem CountCohortStep.processDeposit {f : Fork} {s t : BeaconState preset f}
     (early : f < .pectra) (bound : Nat) {before : f < .hegota} {deposit : Deposit}
@@ -380,7 +383,7 @@ private theorem CountCohortStep.processDeposit {f : Fork} {s t : BeaconState pre
   have notElectra : ¬ .pectra ≤ f := Nat.not_le_of_lt early
   simp only [applyDeposit, notElectra, ↓reduceDIte] at credited
   exact (CountCohortStep.data bound (s := s)
-    (t := { s with eth1DepositIndex := fun _ => next })).trans (.deposit bound credited)
+    (t := { s with eth1DepositIndex := fun _ => next })).trans (.deposit early bound credited)
 
 private theorem CountedStep.registryEntry {f : Fork} {s t : BeaconState preset f}
     (early : f < .pectra) (bound : Nat) {index : Nat}
@@ -679,10 +682,12 @@ private theorem pre_electra_charge_step_bounds {g x y : ForkedBeaconState preset
     · rename_i assigned
       cases Option.some.inj added
       have lower := departureCharges_epoch_ge_beforeElectra step early targetEarly _ member
-      have capped := shared.effectiveBalance_capped genesis caps
-        old (Array.mem_of_getElem? found)
+      have capped := shared.effectiveBalance_capped_of_lt_pq genesis caps
+        (Nat.lt_trans early (by decide)) old (Array.mem_of_getElem? found)
       have notElectra : ¬ .pectra ≤ x.fork := Nat.not_le_of_lt early
-      simp only [withdrawalMaxEffectiveBalance, notElectra, ↓reduceIte] at capped
+      have notPq : ¬ .pq ≤ x.fork := fun pq => notElectra (Nat.le_trans (by decide) pq)
+      simp only [withdrawalMaxEffectiveBalance, notPq, decide_false, Bool.false_and,
+        Bool.false_eq_true, notElectra, ↓reduceIte] at capped
       exact ⟨lower, UInt64.le_iff_toNat_le.mp capped⟩
     · cases added
 

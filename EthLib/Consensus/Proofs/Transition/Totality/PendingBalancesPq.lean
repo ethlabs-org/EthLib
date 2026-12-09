@@ -49,7 +49,8 @@ theorem capped_increaseFrozenEffectiveBalance (electra : .pectra ≤ fork)
   simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set] at member
   rcases Array.mem_or_eq_of_mem_set member with old | rfl
   · exact capped validator old
-  · simp only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte]
+  · refine UInt64.le_trans ?_ (withdrawalMaxEffectiveBalance_le_capBoundAt _)
+    simp only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte]
     exact Std.min_le_right
 
 /-- From Electra, the pending consolidations keep each effective balance within its largest one.
@@ -169,8 +170,8 @@ theorem processPendingBalances_total (config : Config) (checks : SignatureChecks
     (loaded : registryLoad state ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat)
     (matched : BalancesMatch state) (sized : ParticipationMatches state)
     (scored : InactivityScoresMatch state)
-    (capped : ∀ validator ∈ state.validators.data,
-      validator.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork validator)
+    -- Each effective balance is within the cap law of its validator.
+    (capped : EffectiveBalancesCapped state)
     (funded : balanceSum state + pendingDepositSum state < 2 ^ 64)
     (summed : effectiveBalanceSum state < 2 ^ 64)
     (churned : ∀ electra : .pectra ≤ fork,
@@ -193,9 +194,8 @@ theorem processPendingBalances_total (config : Config) (checks : SignatureChecks
       -- The churn carried to the next epoch is at most the churn carried before plus the cap.
       (∀ electra : .pectra ≤ fork, (after.depositBalanceToConsume electra).toNat ≤
         (state.depositBalanceToConsume electra).toNat + depositChurnCap config fork) ∧
-      -- Each effective balance stays at most the largest one of its validator.
-      ∀ validator ∈ after.validators.data,
-        validator.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork validator := by
+      -- Each effective balance stays within the cap law of its validator.
+      EffectiveBalancesCapped after := by
   by_cases pq : .pq ≤ fork
   · have inputs := pqInputs pq
     have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
@@ -232,11 +232,11 @@ theorem processPendingBalances_total (config : Config) (checks : SignatureChecks
       (by rw [epoch]; exact fits)
       (fun _ validator member => by
         refine ⟨capped' validator member, ?_⟩
-        -- From PQ each cap is at most the PQ one, below `2^63`.
-        have maxLe : (withdrawalMaxEffectiveBalance preset fork validator).toNat ≤
+        -- From PQ each bound is at most the PQ cap, below `2^63`.
+        have maxLe : (capBoundAt preset fork validator).toNat ≤
             (capMaxAt preset .pq).toNat := by
           have := UInt64.le_iff_toNat_le.mp
-            (withdrawalMaxEffectiveBalance_le_capMaxAt inputs.constants.order fork validator)
+            (capBoundAt_le_capMaxAt inputs.constants.order fork validator)
           have self : Fork.pq ≤ Fork.pq := by decide
           simpa only [capMaxAt, pq, self, ↓reduceIte] using this
         have := inputs.constants.raiseRoom
@@ -265,7 +265,16 @@ theorem processPendingBalances_total (config : Config) (checks : SignatureChecks
     · intro _
       rw [churn]
       exact carried
-  · exact processPendingBalances_total_of_beforePq config checks state (Nat.lt_of_not_le pq)
-      quotient loaded matched sized scored capped funded summed churned inside fits finalized
+  · -- Before PQ the cap law is the cap, by `capBoundAt_of_lt_pq`.
+    have before := Nat.lt_of_not_le pq
+    obtain ⟨after, ok, loaded', matched', sized', scored', sums, carried, bounded⟩ :=
+      processPendingBalances_total_of_beforePq config checks state before quotient loaded
+        matched sized scored (fun validator member => by
+          rw [← capBoundAt_of_lt_pq before]
+          exact capped validator member) funded summed churned inside fits finalized
+    refine ⟨after, ok, loaded', matched', sized', scored', sums, carried,
+      fun validator member => ?_⟩
+    rw [capBoundAt_of_lt_pq before]
+    exact bounded validator member
 
 end EthLib.Consensus

@@ -1262,12 +1262,6 @@ theorem activeKept_processEpoch (computed : processEpoch config checks state = .
     exact (stepKeeps_processEpochAltair computed).2.2
   · exact activeKept_processEpoch_of_lt_altair (Nat.lt_of_not_le altair) computed
 
-/-- Before PQ, the epoch step keeps activity up to the current epoch plus `MAX_SEED_LOOKAHEAD`. -/
-theorem activeKept_processEpoch_of_beforePq (_beforePq : fork < .pq)
-    (computed : processEpoch config checks state = .ok after) :
-    ActiveKept (activityFixedEpoch state) state after :=
-  activeKept_processEpoch computed
-
 /-- The epoch step never shrinks the registry. -/
 private theorem processEpoch_registryGrows
     (computed : processEpoch config checks state = .ok after) :
@@ -1604,12 +1598,6 @@ theorem processBlock_attestationSplit
 theorem activeKept_advanceSlot (computed : advanceSlot config checks state = .ok after) :
     ActiveKept (activityFixedEpoch state) state after :=
   (advanceSlot_kept computed).2
-
-/-- Before PQ, one slot keeps activity up to the current epoch plus `MAX_SEED_LOOKAHEAD`. -/
-theorem activeKept_advanceSlot_of_beforePq (_beforePq : fork < .pq)
-    (computed : advanceSlot config checks state = .ok after) :
-    ActiveKept (activityFixedEpoch state) state after :=
-  activeKept_advanceSlot computed
 
 /-- An upgrade that ends before PQ keeps activity in each epoch up to the current epoch plus
 `MAX_SEED_LOOKAHEAD`.

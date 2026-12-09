@@ -112,18 +112,27 @@ private theorem NoSync.record {fork : Fork} {source : BalanceSource}
   · rw [new]
     exact notSync
 
-/-- The effective balance of a key at a state of a run from genesis is at most the largest cap. -/
+/-- Before PQ, the top cap of a fork is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
+theorem capMaxAt_le_electra {fork : Fork} (caps : CapOrder preset) (early : fork < .pq) :
+    (capMaxAt preset fork).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+  have after : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt early
+  have activation := UInt64.le_iff_toNat_le.mp caps.activation
+  have compounding := UInt64.le_iff_toNat_le.mp caps.compounding
+  unfold capMaxAt
+  split
+  · exact absurd ‹_› after
+  · split <;> omega
+
+/-- The effective balance of a key at a run state from genesis is at most its fork's top cap. -/
 theorem effectiveAt_le_capMax {g m : ForkedBeaconState preset}
     (run : Run config checks g m) (genesis : Genesis (config := config) (checks := checks) g)
     (caps : CapOrder preset) (v : ℕ) :
-    effectiveAt m v ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+    effectiveAt m v ≤ (capMaxAt preset m.fork).toNat := by
   cases found : m.state.validators.data[v]? with
   | none => simp [effectiveAt, found]
   | some w =>
     exact (DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax run genesis caps
-      found).trans ((withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset m.fork w).trans
-        (max_le (UInt64.le_iff_toNat_le.mp (UInt64.le_trans caps.activation caps.compounding))
-          (max_le (UInt64.le_iff_toNat_le.mp caps.compounding) le_rfl)))
+      found).trans (UInt64.le_iff_toNat_le.mp (withdrawalMaxEffectiveBalance_le_capMaxAt caps _ w))
 
 /-- The replay of a block from Altair ends with its one sync pass, after events of other sources.
 
