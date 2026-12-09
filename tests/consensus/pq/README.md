@@ -44,7 +44,7 @@ The consolidation case builds the state of `test_consolidation_into_handing_over
 
 - Repository: [`ethlabs-org/consensus-specs`](https://github.com/ethlabs-org/consensus-specs)
 - Branch: `pq-fast/gloas-min`
-- Commit: `71f90794f23ba80499581aa84d1abddc34ea5c39`
+- Commit: `43baf66f35721c603706efe226dca56092f65ce4`
 
 In a checkout of that commit, link the generator in as a test package, build the specification and run the tests.
 Below, `$ETHLIB` is the root of an EthLib checkout and `$OUT` an empty directory.
