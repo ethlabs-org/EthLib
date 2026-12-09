@@ -1,7 +1,6 @@
 import PqRing.Model
 import EthLib.Consensus.Proofs.Transition.EpochJustification
 import EthLib.Consensus.Proofs.Transition.ForkBoundary
-import EthLib.Consensus.Proofs.Transition.Invariants
 
 /-!
 # The FFG boundary link at F − 1: no PQ vote counts toward an epoch before the fork
@@ -14,9 +13,9 @@ The upgrade's ring keeps the upgraded beacon state, so this holds right after th
 
 The PQ step at the end of F weighs F − 1 by a total balance of the empty set, one increment.
 
-So it sets no justification bit for F − 1 and justifies no checkpoint of F − 1.
+So, when the total of F exceeds one and a half increments, it adds no justification of F − 1.
 
-Bit 1 after it is bit 0 before it: the bit Heze's step set for F − 1 at the end of F − 1.
+Bit 1 after it is bit 0 before it, which the upgrade carried from Heze's step at the end of F − 1.
 
 EthLib's justification still reads the record-based active set, not the ring.
 
@@ -194,21 +193,18 @@ theorem upgradeToPq_justificationBits {config : Config} {pre : BeaconState prese
     simp [upgradeNext, upgraded]
   exact (upgradeFrame_upgradeNext next).justificationBits
 
-/-- The bit of F − 1 after the PQ step at the end of F is the bit Heze's step set for it.
+/-- The bit of F − 1 after the PQ step at the end of F is the one carried from Heze.
 
-The upgrade copies Heze's bits.
+The upgrade copies Heze's bits, and `carried` asks that bit 0 is the same at the step.
 
-The slots and blocks of F keep them, each as a `Frame` (`frame_processSlot`, `frame_processBlock`).
-
-So `carried` is discharged per step and chained by `Frame.trans`.
-
-It is not chained over a run here, since no slot advance of EthLib within an epoch has a `Frame`.
+It is not chained over the slots of F here.
 
 The other premises are those of `processJustification_previous_of_ring`. -/
 theorem processJustification_previous_of_heze {config : Config}
     {pre : BeaconState preset .hegota} {post : BeaconState preset .pq} {s : RingState preset}
     {after : BeaconState preset .pq}
-    (upgraded : upgradeToPq config pre = .ok post) (carried : Frame post s.beacon)
+    (upgraded : upgradeToPq config pre = .ok post)
+    (carried : s.beacon.justificationBits.bits[0] = post.justificationBits.bits[0])
     (computed : processJustificationAndFinalizationAltair s.beacon (by decide) = .ok after)
     (late : 1 < (getCurrentEpoch s.beacon).toNat)
     (before : getPreviousEpoch s.beacon < s.beacon.forkVersions.epoch)
@@ -222,6 +218,6 @@ theorem processJustification_previous_of_heze {config : Config}
       3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 * total.toNat) :
     after.justificationBits.bits[1] = pre.justificationBits.bits[0] := by
   rw [(processJustification_previous_of_ring computed late before participants totalRead
-    core).1, carried.justificationBits, upgradeToPq_justificationBits upgraded]
+    core).1, carried, upgradeToPq_justificationBits upgraded]
 
 end EthLib.Consensus.Ring
