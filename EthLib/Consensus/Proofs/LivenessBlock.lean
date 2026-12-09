@@ -562,7 +562,7 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
         List.ne_nil_of_mem (List.mem_flatMap.mpr ⟨members,
           mem_of_mapM_getBeaconCommittee listedOk (UInt64.lt_iff_toNat_lt.mp below)
             committeeOk, mem_honestSigners.mpr ⟨seated, honestIndex⟩⟩)
-      refine honestSlotAggregate_exists_ok electra beforePq committeesPositive
+      refine honestSlotAggregate_exists_ok_of_slot_fits electra beforePq committeesPositive
         (committees := committees)
         (by rw [voteDataEq]; dsimp only; rw [sameEpoch]; exact listedOk) ?_
         ⟨members, mem_of_mapM_getBeaconCommittee listedOk (UInt64.lt_iff_toNat_lt.mp below)

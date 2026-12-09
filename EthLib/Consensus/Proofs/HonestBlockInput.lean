@@ -347,18 +347,17 @@ private theorem processParentExecutionPayload_honest (gloas : .glamsterdam ≤ f
     by_cases pq : .pq ≤ fork
     · -- From PQ the preregistrations and the exits run, both on empty lists.
       have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
-      obtain ⟨validators, builders, later⟩ := pqEmpty heze
+      obtain ⟨-, -, later⟩ := pqEmpty heze
       obtain ⟨exitRequests, preregistrations⟩ := later pq
-      simp [full, honest.parentRequestsRoot gloas full, ExecutionRequests.checkPqCounts,
-        heze, pq, validators, builders, exitRequests, preregistrations,
-        ensure, deposits, withdrawals, consolidations, builderDeposits, exits, checkCount,
-        settledOk, liftAccessor, writeCircular, sphr, ↓reduceDIte, Except.mapError, bind,
-        Except.bind, pure, Except.pure]
+      simp [full, honest.parentRequestsRoot gloas full, pq, exitRequests, preregistrations,
+        ensure, deposits, withdrawals, consolidations, builderDeposits, exits, settledOk,
+        liftAccessor, writeCircular, sphr, ↓reduceDIte, Except.mapError, bind, Except.bind, pure,
+        Except.pure]
     · by_cases heze : .hegota ≤ fork <;>
-        simp [full, honest.parentRequestsRoot gloas full, ExecutionRequests.checkPqCounts,
+        simp [full, honest.parentRequestsRoot gloas full,
           processParentPqRegistrations, heze, pq, (fun h => (pqEmpty h).1),
           (fun h => (pqEmpty h).2.1), ensure, deposits, withdrawals, consolidations,
-          builderDeposits, exits, checkCount, settledOk, liftAccessor, writeCircular, sphr,
+          builderDeposits, exits, settledOk, liftAccessor, writeCircular, sphr,
           ↓reduceDIte, Except.mapError, bind, Except.bind, pure, Except.pure]
   · show keptOf settled = keptOf state
     rw [settledEq]
