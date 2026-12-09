@@ -155,8 +155,10 @@ theorem processEpoch_total_of_altair_of_lt_electra {config : Config} {checks : S
     have := drawCapped validator member
     omega
   -- Justification and finalization change only the checkpoints and their bits.
-  obtain ⟨justified, justifiedOk⟩ := processJustificationAndFinalization_total roots last room
-    within ordered settled tripled sized (fun early => absurd altair (Nat.not_le_of_lt early))
+  obtain ⟨justified, justifiedOk⟩ :=
+    processJustificationAndFinalization_total_of_lt (Nat.lt_trans before (by decide)) roots last
+      room within ordered settled tripled sized
+      (fun early => absurd altair (Nat.not_le_of_lt early))
   obtain ⟨-, -, -, -, -, validators1, -, -, previous1, current1⟩ :=
     processJustificationAndFinalization_keeps justifiedOk
   have slot1 := processJustificationAndFinalization_slot justifiedOk
@@ -239,7 +241,8 @@ theorem processEpoch_total_of_altair_of_lt_electra {config : Config} {checks : S
     rw [frame3, frame2]
     exact slashings1
   -- The slashing penalties only lower balances.
-  obtain ⟨slashed, slashedOk⟩ := processSlashings_total positive
+  obtain ⟨slashed, slashedOk⟩ :=
+    processSlashings_total_of_lt (Nat.lt_trans before (by decide)) positive
     (by unfold BeaconState.RegistryWithinLimit; rw [size4]; exact within) matched4
     (by rw [sum4]; have := fit.budget_lt; omega) below4
     (by unfold slashedBalanceSum; rw [slashings4, slashings3]; exact slashedFits)

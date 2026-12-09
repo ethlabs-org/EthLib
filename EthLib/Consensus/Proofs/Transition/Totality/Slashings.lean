@@ -171,6 +171,11 @@ theorem processSlashings_total (divisors : preset.DivisorsPositive)
     (within : state.RegistryWithinLimit) (matched : BalancesMatch state)
     -- The sum of the effective balances must be below 2^64 Gwei.
     (summed : effectiveBalanceSum state < 2 ^ 64)
+    -- From PQ the active indices are the members of the current attesting set.
+    --
+    -- That set must be held, and its members must be registry positions.
+    (inRange : AttestingSetsInRange state)
+    (held : AttestingSetHeld state (getCurrentEpoch state))
     -- Each effective balance must be below 2^63 Gwei.
     --
     -- The theorem asks for this bound at every fork, though only the step from Electra uses it.
@@ -200,6 +205,7 @@ theorem processSlashings_total (divisors : preset.DivisorsPositive)
     ∃ after, processSlashings state = .ok after := by
   -- The step also sums the active effective balances.
   obtain ⟨total, totalOk, incLe, totalCases⟩ := getTotalActiveBalance_exists_ok within summed
+    inRange held
   obtain ⟨sum, sumOk, sumVal⟩ := foldlM_addChecked_exists_ok state.slashings.elements.toList 0
     (by simpa [slashedBalanceSum] using fits)
   have sumOk' : slashingsSum state = .ok sum := by
@@ -327,5 +333,24 @@ theorem processSlashings_total (divisors : preset.DivisorsPositive)
       have := effective validator member
       have := Nat.mul_le_mul_right preset.EFFECTIVE_BALANCE_INCREMENT.toNat share
       omega
+
+/-- Before PQ the slashing penalties succeed under the premises of `processSlashings_total`.
+
+No attesting set is read, so its two premises on that set hold. -/
+theorem processSlashings_total_of_lt (before : fork < .pq) (divisors : preset.DivisorsPositive)
+    (within : state.RegistryWithinLimit) (matched : BalancesMatch state)
+    (summed : effectiveBalanceSum state < 2 ^ 64)
+    (effective : ∀ validator ∈ state.validators.data, validator.effectiveBalance.toNat < 2 ^ 63)
+    (fits : slashedBalanceSum state < 2 ^ 64)
+    (slashed : slashedBalanceSum state *
+      (parameters preset fork).PROPORTIONAL_SLASHING_MULTIPLIER.toNat < 2 ^ 64)
+    (halfway : (getCurrentEpoch state).toNat + (preset.EPOCHS_PER_SLASHINGS_VECTOR / 2).toNat <
+      2 ^ 64)
+    (product : fork < .pectra → ∀ validator ∈ state.validators.data,
+      (validator.effectiveBalance / preset.EFFECTIVE_BALANCE_INCREMENT).toNat *
+        effectiveBalanceSum state < 2 ^ 64) :
+    ∃ after, processSlashings state = .ok after :=
+  processSlashings_total divisors within matched summed (AttestingSetsInRange.of_lt before state)
+    (AttestingSetHeld.of_lt before state _) effective fits slashed halfway product
 
 end EthLib.Consensus
