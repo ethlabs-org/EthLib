@@ -762,7 +762,40 @@ The integrator accepts the [HonestBlock form](https://github.com/ethlabs-org/wor
 - **VRF leaf:** The two block theorems take `inTree` from PQ: the slot is below `2^VRF_TREE_DEPTH`.
   That is the domain of the honest VRF tree: below it the honest reveal opens a committed leaf.
   It is not a range check of the header or of the verifier.
-- **Removal:** Lift the cut and the liveness `beforePq` when an honest XMSS block signer is modelled, with the witness that the previous section describes.
+- **Removal:** `applySignedBlock_of_processBlock_pq` now covers PQ under the assumption of the next section, and `exists_signed_of_processBlock` no longer takes `beforePq`.
+  The BLS theorem keeps its cut, and `exists_honestBlock_gathersVotes` keeps `beforePq` for the votes.
+
+### The honest proposer's XMSS block signature verifies: an assumption
+
+Model B of the honest XMSS block signer ([model](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7541193759), [ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7541219457), [correction](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7541401371), [forms](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7541456985)).
+This is an assumption, not a proof, like the honest XMSS votes above.
+
+- **Premise:** `HonestXmssBlockSignature config state pq block signature`, in `Proofs/HonestValidator`.
+  The proposer domain of the current epoch and the signing root of the block exist.
+  `leanXmssVerify` accepts the signature under `getValidatorXmssPubkey state _ block.proposerIndex` on that root.
+- **Use:** `verifyBlockSignature_of_honestXmss` turns it into the PQ check of `verifyBlockSignature`.
+  `applySignedBlock_of_processBlock_pq` and the PQ arm of `exists_signed_of_processBlock` take it, guarded by `.pq ≤ fork`.
+  Before PQ nothing changes: the BLS signer still signs.
+- **Against the spec:** `get_block_signature` ([validator.md:515–527](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#signature)) computes `get_domain(state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(block.slot))`, then `compute_signing_root(block, domain)`, then `xmss_sign(privkey, leaf_index, signing_root)`.
+  Each clause of the premise follows from that, as below.
+- **Domain:** the premise reads the domain of the current epoch of the state, as the verifier does.
+  The honest signer reads the epoch of the block's slot.
+  The block is applied to the state after `process_slots` to its slot, so the two epochs agree.
+- **Signing root:** the premise signs `{ block with stateRoot := root }`, where `root` is the root of the state after the block.
+  The honest proposer sets that state root before it signs, as the guide's proposal steps do, so it signs the same message that the verifier hashes.
+- **Key:** the verifier reads the key of the proposer's first registration in `validator_pq_registrations`.
+  An honest validator registers its own XMSS public key (EIP-8483, proof of possession at leaf 0).
+  The PQ upgrade copies the Heze registrations unchanged (`upgradeToPq`, `validatorPqRegistrations := pre…`), so a key registered before the upgrade is the key that the state the upgrade produces reads.
+  With no matching registration the lookup returns zero.
+  The premise requires verification under the returned key; interpreting it as an honest signature assumes the first match contains the proposer's own key.
+- **Leaf:** `leanXmssVerify` rejects leaves below `XMSS_RESERVED_LEAVES`.
+  The guide's protection rules (validator.md, *Protection best practices*) require every message the beacon chain verifies to use a leaf at or above it, so the honest signer's leaf passes that test.
+- **Cryptography:** that `xmss_sign` at an unreserved leaf yields a signature that leanXMSS verifies under the matching public key is assumed here.
+  Model A, which T-f50e1680 owns as a follow-up, would prove it with a concrete signer and `getXmssBlockSignature` in `HonestValidator.lean`.
+- **Not claimed:** leaf reuse.
+  The guide forbids it, but consensus never checks it, so verification does not depend on it.
+- **Scope:** only the block-signature cuts move.
+  `exists_honestBlock_gathersVotes` keeps `beforePq`, because from PQ no honest XMSS attestation or aggregate is modelled.
 
 ### Canonical PQ body wire and signature coverage
 
