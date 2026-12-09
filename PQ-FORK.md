@@ -1718,6 +1718,17 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 - The funding proofs charge it with `capRiseExcess` (r479), and the Apriori reserved replay is cut for the PQ switch (r485).
 - Control: `SwitchRaiseControl.lean` (a9c92b69b).
 
+## The consolidation charges book up to the PQ stored cap
+
+- From PQ a compounding validator's cap reaches `MAX_EFFECTIVE_BALANCE_PQ` (8192 ETH), so a seat, deposit or request booking can be up to it ([b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#modified-get_max_effective_balance), spec commit 8a8cf639f).
+- `processEpoch_consolidationCursor_envelope` and `consolidationEnvelope_le_epochConsolidationCharge` (`Totality/EpochExits`) charge each booking at `bidCapAt preset fork`, in place of `bidCap preset`; before PQ the two agree.
+- `epochConsolidationChargeAt`, `epochConsolidationChargeCapped` and `requestChargeCapped` (`ConsolidationMono`) have no fork, so they charge at `bidCapAt preset .pq`, the largest bid at any fork.
+- On mainnet a booking then charges 256 epochs, not 64.
+  `blockChargeCapped_mainnet` is 512, not 128, and `epochConsolidationChargeCapped_mainnet` is 4,198,400, not 1,049,600.
+  `epochConsolidationChargeAt` at a budget of 2^57 Gwei is 8,701,999, still below `exitStep` 148,309,493, so `consolidationFits_mainnet` keeps its statement.
+- Control (a) on `work/caspar/pq-b002-cap-controls` at 81f8fc855 ([#13/7550501933](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7550501933)) raises a seated validator to 8192 ETH, which refutes the old 2048 ETH bound at PQ.
+- Ruled at r444 ([#13/7549927172](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7549927172)).
+
 ## Honest aggregates fit the attestation bits at every fork
 
 - **Type limit, every fork:** `maxAttesters preset fork` (`Containers/Attestation.lean:41–44`) is `MAX_VALIDATORS_PER_COMMITTEE` before Electra ([phase0/beacon-chain.md:204–210](https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/phase0/beacon-chain.md#L204-L210)) and `MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT` from Electra ([electra/beacon-chain.md:147–153](https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/electra/beacon-chain.md#L147-L153)); [43baf66f3](https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/beacon-chain.md#attestation) (upstream #5642) keeps that limit from Gloas too, so the constructors check the fit at every fork.
@@ -2506,3 +2517,13 @@ The review column links the verdict for each row.
 | `processEpoch_earliestConsolidationEpoch` | broken: a newcomer taking a free seat books consolidation churn (`Transition/EpochUpdates.lean:144–169`, `Transition/PqDeposits.lean:40–51`), and the rest of the epoch cannot undo it; no kernel control yet | `9084ac0a5` | a5f9 ACCEPT-WITH-CHANGE, #13/7545641340 |
 | `topicBound_eq_pectra` | broken: without the removed size cap, a PQ attester slashing has a larger type, 632291608 bytes on mainnet against 2097616 at Electra, and a PQ subnet attestation is the XMSS `SingleAttestationPq` ([entry](#gossip-count-checks-and-size-caps-removed-5642)); evaluated, no kernel control yet | `work/caspar/pq-pin-gossip` | GPT pending |
 | `FlagsAttesting.of_lt_pq` | by design: vacuous before PQ | `2be4c338c` | aea8 ACCEPT (F), #13/7543806582 |
+
+## The consolidation bounds of an epoch read the seat pass at `.seats`
+
+From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md) the seat pass runs as its own stage, after the pending deposits and consolidations. A pending deposit books no consolidation churn.
+- `EpochStage.Edge.earliestConsolidationEpoch_eq` and `EpochStage.Edge.consolidationBalanceToConsume_eq` (`Totality/EpochExits`) take the auto-param `seats : .pq ≤ fork → stage ≠ .seats`, because the seat bookings write both fields. Every concrete stage discharges it by `decide`.
+- `replaceSmallestAttestingValidator_consolidationCursor`, `applyPendingDepositPq_consolidationCursor` and `processPendingDepositsPq_consolidationCursor` are retired with their functions.
+- `processEpoch_consolidationCursor_le` keeps its statement. The seat bookings fill both lists:
+  - `refill` holds the first `min MAX_ACTIVE_VALIDATORS size` bookings;
+  - `deposits` holds the rest, at most `MAX_PENDING_DEPOSITS_PER_EPOCH` of them, since the seat input has at most that many new validators.
+- Form: #13/7556148946, accepted at r557.
