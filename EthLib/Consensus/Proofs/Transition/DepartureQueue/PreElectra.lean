@@ -469,7 +469,8 @@ private theorem CountedStep.epoch {f : Fork} {s t : BeaconState preset f}
     exact ⟨activeStep_processEffectiveBalanceUpdates edge, fun _ => .effective bound edge⟩
   all_goals
     exact .of_validators bound (edge.validators_eq ⟨nofun, nofun, nofun,
-      fun pq => absurd (Nat.lt_trans early (by decide)) (Nat.not_lt_of_le pq)⟩) (edge.slot_eq)
+      fun pq => absurd (Nat.lt_trans early (by decide)) (Nat.not_lt_of_le pq)⟩
+      fun pq => absurd (Nat.lt_trans early (by decide)) (Nat.not_lt_of_le pq)) (edge.slot_eq)
 
 private theorem CountedStep.block {f : Fork} {s t : BeaconState preset f}
     (early : f < .pectra) (bound : Nat) {engine : ExecutionEngine preset f}
