@@ -2661,9 +2661,13 @@ theorem consolidationSite_rate_beforePq {x y : ForkedBeaconState preset}
           simp only [getConsolidationChurnLimit, getActivationExitChurnLimit,
             getBalanceChurnLimit, total]
 
-/-- A consolidation site reads the consolidation churn of the input state of a step of the run. -/
+-- `early` stays so that existing readers keep their arguments, named ones included.
+set_option linter.unusedVariables false in
+/-- A consolidation site reads the consolidation churn of the input state of a step of the run.
+
+It holds at every fork. -/
 theorem consolidationSite_rate {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (_early : y.fork < .glamsterdam)
+    (tail : Run config checks x y) (early : y.fork < .glamsterdam)
     (site : ForkedBeaconState preset) (member : site ∈ tail.consolidationSites) :
     ∃ (u w : ForkedBeaconState preset) (step : Step config checks u w), tail.Contains step ∧
       (.pectra ≤ site.fork → .pectra ≤ u.fork) ∧
