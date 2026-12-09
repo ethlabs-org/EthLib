@@ -33,7 +33,7 @@ This summary repeats, in short, what the entries below record; each item links t
 | `rises` and `risesHandover` | a departing or replaced validator's effective balance rises by at most `R` ([entry](#the-near-exit-reserve-bound-holds-from-electra-with-one-fork-schedule-cut)) | open; documented as open in its entry | `risesHandover`: aea8 ACCEPT of F2's receiver bound (#13/7544104925) |
 | `PqUpgradeReady` | the spec asks for a registered validator at the upgrade (fork.md:78–79) ([entry](#run-bounds-across-pq)) | a premise; no Heze invariant gives it | form and ruling linked in the entry |
 | `ProposersDrawEnd` at the upgrade | a hypothesis, as at the other upgrades ([entry](#run-bounds-across-pq)) | `UpgradeDraws` from a registered validator at the cap | 8a4e ACCEPT-WITH-CHANGE (#13/7543438316), re-review ACCEPT at `74b444a16` (#13/7543749440) |
-| `ptcPq`, `pqDelayRoom` | mainnet: 128 ≤ 512; a last epoch up to `2^40 + 2.25e6` ([entry](#run-bounds-across-pq)) | fields of `RunConditions`, which a run supplies | not in the reviewed L7 (B) diff; review to be routed |
+| `ptcPq`, `pqDelayRoom` | mainnet: 128 ≤ 512; a last epoch up to `2^40 + 2.25e6` ([entry](#run-bounds-across-pq)) | fields of `RunConditions`, which a run supplies | 8a4e ACCEPT-WITH-CHANGE on L7's (B) branch at `5e4337928` (#13/7543438316) |
 
 ### Properties that break at PQ
 
@@ -53,8 +53,8 @@ Every PQ function that signs with `xmss_sign` is missing at PQ or errors there, 
 ### Mainnet figures
 
 - Reserve start bound at L5's landing head `871121181`, without / with chained consolidations ([entry](#the-reserve-potential-pays-the-reserve-issuance-of-a-run); a5f9 ACCEPT and evaluation, #13/7546139084):
-  - one year at a budget of `2^58`: 6,666,268.82 / 25,101,140.70 ETH;
-  - twelve years at `2^57`: 28,290,527.28 / 249,509,585.70 ETH, 19.63% / 173.13% of the budget, so the bound with chains is vacuous there.
+  - one year at a budget of `2^58`: 6.67M / 25.10M ETH;
+  - twelve years at `2^57`: 28.29M / 249.5M ETH, 19.63% / 173.13% of the budget, so the bound with chains is vacuous there.
 - Caveat: the figures take `registry = budget / 32 ETH`; a run supplies `registry` from its load, `2^22` on mainnet, which is below that, so they are upper bounds for the mainnet run (r417).
 - The steady reserve run charge is about 832,603 ETH a year at 35.2M ETH active ([entry](#run-bounds-across-pq)).
 
