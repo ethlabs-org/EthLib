@@ -101,32 +101,6 @@ open Base Uint64 PqDeposits
 
 variable {preset : Preset} {fork : Base.Fork}
 
-/-- A PQ credit adds no validator to the active set of the current epoch.
-
-It keeps activity at every position, and the effective balance at every position of the registry.
--/
-theorem applyPendingDepositPq_activeDominated {config : Config} {checks : SignatureChecks}
-    {s t : BeaconState preset fork} {pq : .pq ≤ fork} {d : PendingDeposit}
-    (ok : applyPendingDepositPq config checks s pq d = .ok t) :
-    ActiveDominated (getCurrentEpoch s) s t := by
-  intro i v found active
-  have same := (applyPendingDepositPq_forkActiveAt ok).2 i
-  have activeAfter : isActiveAtFork t (getCurrentEpoch s) i = true := by
-    simp only [isActiveAtFork, found, Option.map_some, Option.getD_some]
-    exact active
-  rw [same] at activeAfter
-  obtain ⟨w, foundBefore, activeBefore⟩ : ∃ w, s.validators.data[i]? = some w ∧
-      isActiveValidatorAtFork fork w (getCurrentEpoch s) = true := by
-    cases h : s.validators.data[i]? with
-    | none => simp [isActiveAtFork, h] at activeAfter
-    | some w =>
-      simp only [isActiveAtFork, h, Option.map_some, Option.getD_some] at activeAfter
-      exact ⟨w, rfl, activeAfter⟩
-  obtain ⟨v', foundAfter, eff⟩ := applyPendingDeposit_effectiveBalance_at ok i w foundBefore
-  rw [found] at foundAfter
-  cases foundAfter
-  exact ⟨w, foundBefore, activeBefore, Nat.le_of_eq (congrArg UInt64.toNat eff)⟩
-
 /-- The active total after a new validator is at most the input's sum of effective balances.
 
 The active set of the state before it must be dominated by the input. -/
