@@ -732,6 +732,23 @@ The construction still has to prove `verifyBlockSignature` and `applySignedBlock
 This proposal-success assumption is not evidence for signed safety or a new `Step.Honest` field.
 The caller has not yet been checked on a combined build.
 
+### The signed honest block holds before PQ, a temporary cut
+
+The integrator accepts the [HonestBlock form](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7533037107) and the [LivenessBlock form](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7533273704) ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7536036041)).
+
+- **Cut:** `applySignedBlock_of_processBlock` takes `before : fork < .pq`.
+  Its conclusion signs the block with `getBlockSignature`, which is BLS.
+- **Obstruction (arbitrary state):** From PQ `verifyBlockSignature` reads only `xmssSignature`, and the model has no honest leanXMSS signer.
+- **Control:** The kernel-checked `pqBlockSignature_ignores_bls` is in the HonestBlock form.
+  At fork `.pq`, for any checks, state and message, two BLS fields give the same `verifyBlockSignature` result.
+- **Liveness callers:** `exists_signed_of_processBlock` and `exists_honestBlock_gathersVotes` take `beforePq`.
+  From PQ the honest BLS attestations and slot aggregates also refuse, so no vote is gathered there.
+  `PlausibleLiveness` discharges the bound from `conditions.beforeGloas` and keeps its statements.
+- **Sync window:** `processBlock_honestBlock`, `processBlock_honestBlock_honestSlotAggregate` and `ProposalConditions.syncKeys` ask for the sync keys only when `.altair ≤ fork ∧ fork < .pq`.
+  That is where a sync committee exists, so the guard weakens each premise.
+- **VRF leaf:** The two block theorems take `inTree` from PQ, as the section on the VRF tree describes; both keep PQ coverage.
+- **Removal:** Lift the cut and the liveness `beforePq` when an honest XMSS block signer is modelled, with the witness that the previous section describes.
+
 ### Canonical PQ body wire and signature coverage
 
 The [independent wire review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7497376996) compares `e0a80393e` with pyspec `01c5c8943`.
