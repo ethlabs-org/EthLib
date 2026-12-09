@@ -6,30 +6,20 @@ import EthLib.Base.Proofs.Uint64
 /-!
 # Ring: deterministic orbit issuance (L6, #13 r554, r559, r564, r574)
 
-`process_rewards_and_penalties` multiplies each orbit validator's flag reward and penalty by
-`orbit_candidate_count` and floor-divides by `len(orbit)` (`scaleOrbitDeltas`, [a28d10b]
-:282–300).
-Here `C` is `orbit_candidate_count` and `K` is `len(orbit)`.
+For one flag, the orbit's scaled rewards sum to at most `C · r`, for every draw of the orbit.
 
-- `scaleOrbitDeltas_eq`: a successful scaling pass writes `d · C / K` at each orbit position and
-  keeps every other position, when the orbit has no duplicates.
-- `scaledDeltas_of_not_mem`: a position outside the orbit, such as a core validator's, is not
-  scaled.
-- `orbitIssuance_le`: for one flag, the orbit's scaled rewards sum to at most `C · r`, where `r`
-  bounds each unscaled orbit reward. This holds for every draw: the seed only picks which `K`
-  validators are scaled.
-- `orbitIssuance_le_baseReward`: in the spec's terms, at most
-  `C · 2 · base_reward(b_max) · weight / WEIGHT_DENOMINATOR`, where `b_max` bounds the orbit's
-  effective balances.
-  The factor 2 comes from `PrevSetStakeWithin` (r574): the previous set's stake is at most twice
-  the current set's.
-
-Not stated here, by rule (r551): expected values and the spread of the draw.
-Inactivity penalties are not scaled; they are not an input of `scaleOrbitDeltas`.
-The totality of the scaling pass is group 1's row (r571, r574).
+The scaling is `scaleOrbitDeltas`, from `process_rewards_and_penalties` of [a28d10b] :282–300.
 
 [a28d10b]: https://github.com/ethlabs-org/pq-cl/blob/a28d10b/investigations/uniform-dynasties/orbit-structure.md
 -/
+
+-- `C` is `orbit_candidate_count` and `K` is `len(orbit)`.
+--
+-- Expected values and the spread of the draw are not stated, by rule (r551).
+--
+-- Inactivity penalties are not an input of `scaleOrbitDeltas`, so they are not scaled.
+--
+-- The totality of the scaling pass is group 1's row (r571, r574).
 
 namespace EthLib.Consensus.Ring
 
@@ -61,7 +51,8 @@ theorem scaleOrbitDeltas_eq_foldlM (set : AttestingSet) (rewards penalties : Lis
 theorem scaleOne_ok {set : AttestingSet} {deltas after : List Gwei} {index : ValidatorIndex}
     (short : set.orbit.length < 2 ^ 64) (ok : scaleOne set deltas index = .ok after) :
     ∃ inside : index.toNat < deltas.length, after = deltas.set index.toNat
-      ((deltas[index.toNat].toNat * set.orbitCandidateCount.toNat / set.orbit.length).toUInt64) := by
+      ((deltas[index.toNat].toNat * set.orbitCandidateCount.toNat /
+        set.orbit.length).toUInt64) := by
   unfold scaleOne at ok
   split at ok
   swap
@@ -182,8 +173,9 @@ theorem scaledDeltas_orbit_le {orbit : List ValidatorIndex} {count length r : Na
     exact Nat.le_trans (Nat.mod_le _ _)
       (Nat.div_le_div_right (Nat.mul_le_mul_right _ bounded))
 
-/-- **Orbit issuance for one flag.** The orbit's scaled deltas sum to at most `C · r`, where `r`
-bounds each unscaled orbit delta. It holds for every draw of the orbit. -/
+/-- **Orbit issuance for one flag.** The orbit's scaled deltas sum to at most `C · r`.
+
+Here `r` bounds each unscaled orbit delta; the bound holds for every draw of the orbit. -/
 theorem orbitIssuance_le {orbit : List ValidatorIndex} {count r : Nat} {deltas : List Gwei}
     (bounded : ∀ index ∈ orbit, (deltas[index.toNat]?.getD 0).toNat ≤ r) :
     (orbit.map fun index =>
@@ -197,8 +189,9 @@ theorem orbitIssuance_le {orbit : List ValidatorIndex} {count r : Nat} {deltas :
     _ ≤ r * count := Nat.mul_div_le _ _
     _ = count * r := Nat.mul_comm _ _
 
-/-- **Orbit issuance after a successful pass.** The orbit's scaled rewards for one flag sum to at
-most `orbit_candidate_count · r`, where `r` bounds each unscaled orbit reward. -/
+/-- **Orbit issuance after a successful pass.** For one flag it is at most `C · r`.
+
+Here `r` bounds each unscaled orbit reward. -/
 theorem scaleOrbitDeltas_issuance_le {set : AttestingSet}
     {rewards penalties rewards' penalties' : List Gwei} {r : Nat}
     (nodup : set.orbit.Nodup) (short : set.orbit.length < 2 ^ 64)
@@ -221,9 +214,12 @@ theorem scaleOrbitDeltas_of_not_mem {set : AttestingSet}
 
 /-! ## The bound in the spec's terms -/
 
-/-- The flag reward of `addFlagDelta`: `base · weight · participating / (active · denominator)`,
-in increments. Under `PrevSetStakeWithin` the participating increments are at most twice the
-active ones, so it is at most `2 · base · weight / denominator`. -/
+/-- Under `PrevSetStakeWithin`, the flag reward of `addFlagDelta` is at most `2 · b · w / D`.
+
+The reward is `b · w · participating / (active · D)`, counting increments.
+
+`PrevSetStakeWithin` (r574) gives at most twice as many participating increments as active ones.
+-/
 theorem flagReward_le {base weight participating active denominator : Nat}
     (ratio : participating ≤ 2 * active) :
     base * weight * participating / (active * denominator) ≤ 2 * base * weight / denominator := by
@@ -237,14 +233,15 @@ theorem flagReward_le {base weight participating active denominator : Nat}
             simp only [Nat.mul_comm, Nat.mul_left_comm, Nat.mul_assoc],
           Nat.mul_div_mul_left _ _ positive]
 
-/-- **Orbit issuance in the spec's terms.** Take one flag of weight `weight`.
-Each orbit reward is the flag reward of `addFlagDelta`, with base reward
-`effective_balance / INCREMENT · per_increment`, and each orbit effective balance is at most
-`bMax`. Under `PrevSetStakeWithin`'s ratio, the orbit's scaled rewards sum to at most
-`C · 2 · (bMax / INCREMENT · per_increment) · weight / WEIGHT_DENOMINATOR`. -/
+/-- **Orbit issuance in the spec's terms:** `C · 2 · base_reward(bMax) · weight / D` for one flag.
+
+Each orbit reward is the flag reward of `addFlagDelta`, with base reward `EB / INC · per_increment`.
+
+Each orbit effective balance is at most `bMax`, and `PrevSetStakeWithin`'s ratio holds. -/
 theorem orbitIssuance_le_baseReward {set : AttestingSet}
     {rewards penalties rewards' penalties' : List Gwei}
-    {effective : ValidatorIndex → Nat} {bMax increment perIncrement weight participating active : Nat}
+    {effective : ValidatorIndex → Nat}
+    {bMax increment perIncrement weight participating active : Nat}
     (nodup : set.orbit.Nodup) (short : set.orbit.length < 2 ^ 64)
     (ok : scaleOrbitDeltas set rewards penalties = .ok (rewards', penalties'))
     (reward : ∀ index ∈ set.orbit, (rewards[index.toNat]?.getD 0).toNat =
