@@ -333,8 +333,9 @@ theorem effectiveBalance_le_capMaxAt {checks : SignatureChecks} {g y : ForkedBea
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
     (run : Run config checks g y) {v : Validator} (member : v ∈ y.state.validators.data) :
     v.effectiveBalance.toNat ≤ (capMaxAt preset y.fork).toNat :=
-  UInt64.le_iff_toNat_le.mp (UInt64.le_trans (run.effectiveBalance_capped genesis caps v member)
-    (withdrawalMaxEffectiveBalance_le_capMaxAt caps y.fork v))
+  UInt64.le_iff_toNat_le.mp
+    (UInt64.le_trans (run.effectiveBalance_le_capBoundAt genesis caps v member)
+      (capBoundAt_le_capMaxAt caps y.fork v))
 
 /-- Every departure charge of a run from genesis is at most the largest cap of its last fork. -/
 theorem charge_amount_le {checks : SignatureChecks} {g y : ForkedBeaconState preset}
@@ -1336,7 +1337,7 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
     exact totals pre post same (Nat.le_trans xElectra (fork_le_of_chainSteps preRest.chainSteps))
   obtain ⟨exits, consolidations, matched, handed, ⟨_, _, exitTrace⟩,
       ⟨_, _, consolidationTrace⟩, exitRates, consolidationRates⟩ :=
-    DirectSafety.Run.departureCallTraces_seats rest xElectra
+    DirectSafety.Run.departureCallTraces_seats rest xElectra caps
       (consolidationCapAt config preset T) (exitCapAt config preset T)
       (fun _ member => by
         obtain ⟨pre, -, -⟩ := input_split (restIn member)
@@ -1413,6 +1414,10 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
       obtain ⟨x, xIn, xIndex, xEpoch, xAmount, a, b, step, contained, j, cap⟩ :=
         handed handover handedIn
       have capped := stepCapped contained j
+      -- The step's fork comes before the last, whose top cap is at least as large.
+      have topCapped : (capMaxAt preset a.fork).toNat ≤ (capMaxAt preset fork).toNat := by
+        obtain ⟨-, post, -⟩ := input_split (restIn contained)
+        exact UInt64.le_iff_toNat_le.mp (capMaxAt_mono caps (fork_le_of_chainSteps post.chainSteps))
       refine ⟨x, List.mem_append_right _ xIn, by rw [xIndex, index], by omega, by omega, ?_,
         by omega⟩
       -- The holder is in the window, so it is active at the source.
