@@ -324,6 +324,15 @@ They are unchanged before PQ (`capBoundAt_of_lt_pq`).
 At PQ a compounding effective balance up to 2048 ETH can exceed the stored cap (`CapCrossingControl`), so the old form had no premise to give.
 The new overflow term `capBoundAt + balanceSum < 2^64` comes from `capBoundAt_le_capMaxAt`, `raiseRoom` and the supply bound below `2^63`.
 
+**Block-level cap readers (`RetiredValidator`, `ShapeBlock`) take `CapOrder` in place of the single order field; conclusions unchanged (r566, r580, r585).**
+ShapeBlock's `processBlock_shaped` does so since r580.
+`processBlock_retired_validator`'s premise was `MIN_ACTIVATION_BALANCE ≤ MAX_EFFECTIVE_BALANCE_ELECTRA`; it is now `caps : CapOrder preset`, and the conclusion is unchanged.
+It reads the retired fact from `CapStep.block`, which needs the whole order since r527.
+At PQ the compounding switch keeps the bound only if `MAX_EFFECTIVE_BALANCE_PQ` is stored and read back (`pqStored`) and is at least the Electra cap (`pq`).
+The retired fact itself holds on every preset, since the switch writes only credentials; this is a stronger premise, not a counterexample.
+`processBlock_validatorCap_mono` takes `CapOrder` for the same reason (r553).
+Their callers in `Apriori/Penalties` already have it.
+
 ### Registry totality for generic configurations
 
 `processRegistryUpdates_total_of_electra` gains `fork < .pq` after its Electra lower bound; its success and post-state conclusions stay unchanged.
