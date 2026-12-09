@@ -581,6 +581,26 @@ theorem effectiveKept_voluntaryExitRequest {f : Fork} {s t : BeaconState preset 
   · exact ⟨EffectiveKept.refl _, rfl⟩
   · exact ⟨effectiveKept_exit exited, (sameSizes_initiateValidatorExit exited).1⟩
 
+/-- From PQ, a late registration keeps every effective balance and the size of the registry.
+
+It writes only the eligibility epoch of one validator. -/
+private theorem effectiveKept_lateRegistration {f : Fork} {s t : BeaconState preset f}
+    {pq : .pq ≤ f} {request : ValidatorPQRegistrationRequest}
+    (ok : processValidatorPqRegistrationRequestPq s pq request = .ok t) :
+    EffectiveKept s t ∧ t.validators.data.size = s.validators.data.size := by
+  rcases processValidatorPqRegistrationRequestPq_eq ok with rfl |
+    ⟨position, inside, -, eligibility, -, -, -, rfl⟩
+  · exact ⟨EffectiveKept.refl _, rfl⟩
+  refine ⟨fun i _ => ?_, by
+    simp [writeLateRegistration, BeaconState.putValidator,
+      Serialization.Ssz.RootedForkList.data_set]⟩
+  by_cases eq : i = position
+  · subst i
+    simp [effectiveAt, writeLateRegistration, BeaconState.putValidator,
+      Serialization.Ssz.RootedForkList.data_set, inside]
+  · simp [effectiveAt, writeLateRegistration, BeaconState.putValidator,
+      Serialization.Ssz.RootedForkList.data_set, Ne.symm eq]
+
 /-- The payload of the parent keeps the size of the registry and each effective balance in it. -/
 theorem effectiveKept_parentPayload {f : Fork} {s t : BeaconState preset f}
     {gloas : .glamsterdam ≤ f} {body : BeaconBlockBody preset f}
@@ -596,7 +616,8 @@ theorem effectiveKept_parentPayload {f : Fork} {s t : BeaconState preset f}
       (sameSizes_processWithdrawalRequest requested).1⟩)
     (fun requested => ⟨effectiveKept_consolidationRequest requested,
       (sameSizes_processConsolidationRequest requested).1⟩)
-    (fun requested => effectiveKept_voluntaryExitRequest requested) ok
+    (fun requested => effectiveKept_voluntaryExitRequest requested)
+    (fun requested => effectiveKept_lateRegistration requested) ok
 
 theorem effectiveKept_depositRequest {f : Fork} {s t : BeaconState preset f}
     {electra : .pectra ≤ f} {request : DepositRequest}
