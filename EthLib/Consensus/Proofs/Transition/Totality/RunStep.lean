@@ -228,30 +228,18 @@ private theorem RunBounded.funded (holds : RunBounded config start budget elapse
 /-- Each effective balance of a shaped state is at most the largest cap. -/
 private theorem Shaped.le_largest (shaped : Shaped state) :
     ∀ validator ∈ state.validators.data,
-      validator.effectiveBalance.toNat ≤ preset.largestEffectiveBalance := by
-  intro validator member
-  refine (UInt64.le_iff_toNat_le.mp (shaped.capped validator member)).trans ?_
-  have within := withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork validator
-  -- From PQ a compounding bound also covers `MAX_EFFECTIVE_BALANCE_ELECTRA`, within the largest.
-  have electra : preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ preset.largestEffectiveBalance := by
-    unfold Preset.largestEffectiveBalance
-    omega
-  unfold capBoundAt
-  split
-  · simp only [max]
-    split <;> assumption
-  · exact within
+      validator.effectiveBalance.toNat ≤ preset.largestEffectiveBalance := fun validator member =>
+  (UInt64.le_iff_toNat_le.mp (shaped.capped validator member)).trans
+    (withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork validator)
 
 /-- Before Electra, each effective balance of a shaped state is at most the cap of the draw. -/
 private theorem Shaped.le_drawCap_of_lt_electra (shaped : Shaped state) (before : fork < .pectra) :
     ∀ validator ∈ state.validators.data,
       validator.effectiveBalance.toNat ≤ drawCap preset fork := by
   intro validator member
+  have := UInt64.le_iff_toNat_le.mp (shaped.capped validator member)
   have electra : ¬ Fork.pectra ≤ fork := Nat.not_le_of_lt before
   have notPq : ¬Fork.pq ≤ fork := fun pq => electra (Nat.le_trans (by decide) pq)
-  -- Before PQ the bound is the cap.
-  have := UInt64.le_iff_toNat_le.mp (capBoundAt_of_lt_pq (Nat.lt_of_not_le notPq) validator ▸
-    shaped.capped validator member)
   simpa only [withdrawalMaxEffectiveBalance, drawCap, notPq, decide_false, Bool.false_and,
     Bool.false_eq_true, electra, ↓reduceIte] using this
 
@@ -331,9 +319,7 @@ private theorem Shaped.le_drawCap_of_electra (shaped : Shaped state) (electra : 
     ∀ validator ∈ state.validators.data,
       validator.effectiveBalance.toNat ≤ drawCap preset fork := by
   intro validator member
-  -- Before PQ the bound is the cap.
-  have := UInt64.le_iff_toNat_le.mp (capBoundAt_of_lt_pq early validator ▸
-    shaped.capped validator member)
+  have := UInt64.le_iff_toNat_le.mp (shaped.capped validator member)
   have ordered := UInt64.le_iff_toNat_le.mp compounding
   have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt early
   simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, notPq, decide_false,
@@ -396,10 +382,6 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
           epochConsolidationChargeAt preset config budget ≤
         start.ceilingAt preset budget (elapsed + 1)) :
     ∃ after, processEpoch config checks state = .ok after := by
-  -- The PQ premises go unread while the run covers only the epochs before PQ (`early`).
-  have _ := reserveFree
-  have _ := quotients
-  have _ := consolidationRoom
   have le := Nat.le_of_lt counted
   have summedLe := holds.effective_le conditions le
   have budgetLt := conditions.budget_lt
@@ -503,9 +485,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
           (withdrawalMaxEffectiveBalance_le_capMaxAt conditions.caps fork validator))
         conditions.lookahead conditions.members last room (by omega) (by omega)
         (loadLe.trans load.1) shaped.balancesMatch shaped.participationMatches
-        shaped.inactivityScoresMatch
-        (fun validator member => capBoundAt_of_lt_pq early validator ▸
-          shaped.capped validator member) summedLe tripled funded (holds.scores _)
+        shaped.inactivityScoresMatch shaped.capped summedLe tripled funded (holds.scores _)
         scoreRoom active (fun flagIndex => ⟨indices flagIndex, listed flagIndex, weighed flagIndex⟩)
         (fun flagIndex => (signers total active).2 altair flagIndex _ _ (listed flagIndex)
           (weighed flagIndex))
@@ -515,7 +495,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
         (by omega) conditions.minimum conditions.maximum exitCarried depositCarried
         (shaped.inside electra) slashedFits slashedProduct halfway
         (by have := holds.summaries capella; omega) (fun _ => conditions.slots)
-        conditions.caps (loadLe.trans load.2.2)
+        conditions.caps.compounding (loadLe.trans load.2.2)
         (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ loadLe) loadRoom.1)
         (fun _ => ⟨Nat.lt_of_le_of_lt
           (Nat.mul_le_mul (by unfold ptcSize; split <;> omega) loadLe) loadRoom.2.1,
@@ -778,8 +758,8 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
       have rises : drawCap preset .hegota ≤ drawCap preset .pq := by
         have hegota : Fork.pectra ≤ Fork.hegota := by decide
         have pq : Fork.pectra ≤ Fork.pq := by decide
-        simp only [drawCap, hegota, pq, ↓reduceIte, drawMax,
-          (show Fork.pq ≤ Fork.pq from Nat.le_refl _)]
+        simp only [drawCap, hegota, pq, ↓reduceIte, drawMax, Nat.not_le_of_lt
+          (show Fork.hegota < Fork.pq by decide), (show Fork.pq ≤ Fork.pq from Nat.le_refl _)]
         exact UInt64.le_iff_toNat_le.mp conditions.caps.pq
       omega
     have few : out.size ≤ 2 ^ 40 := by rw [size]; exact sizeLe.trans load.2.2

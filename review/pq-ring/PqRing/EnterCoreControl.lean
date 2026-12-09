@@ -4,17 +4,19 @@ import PqRing.Model
 # Control: a full core swaps its smallest validator for a higher-ranked entrant
 
 Kernel-checked control for `enter_core` and the loop of `update_core` (`admitEntrants`), against
-consensus-specs fa80959a1 pq/beacon-chain.md :1473–1527. It guards the fix in b2679e563:
+consensus-specs 0ea9ee01d pq/beacon-chain.md (`enter_core`, `update_core`). It guards the fix in b2679e563:
 before it, the full-core branch of `enterCore` returned the shortened core without the entrant.
 
 One constructed PQ state on the minimal preset, not a run from genesis. The configuration is
-minimal with `MAX_ACTIVE_VALIDATORS = 2`, so a core of two is full. Validators 0 and 1 hold the
+minimal with `CORE_SIZE = 2`, so a core of two is full. Validators 0 and 1 hold the
 core with 32 and 2048 ETH; validator 2 is the entrant with 64 ETH.
 
 - `enterCore_swaps`: entering 2 into the full core `[0, 1]` gives a core with 2 and without 0, of
   size 2, and `canEnterCore` admits 2.
 - `admitEntrants_swaps`: with a budget of 100 ETH, the loop admits 2 in place of 0 and keeps
   nothing (`none`, so `core_entry_balance` is reset to 0).
+- `admitEntrants_freeSeat`: with a core of one, a free seat, 2 enters with no budget at all
+  (7d9ddc33e: a seat freed by an exit or a slashing fills at no charge).
 - `admitEntrants_waits`: with a budget of 10 ETH, 2 waits, the core is unchanged, and the budget
   is kept for it.
 -/
@@ -100,20 +102,21 @@ def s0 : BeaconState Preset.minimal .pq where
     ⟨#[⟨0, Vector.replicate 64 1⟩, ⟨1, Vector.replicate 64 2⟩, ⟨2, Vector.replicate 64 3⟩]⟩
   builderPqRegistrations := fun _ => ⟨#[]⟩
   validatorPreregistrations := fun _ => ⟨#[]⟩
-  attesterRecords := fun _ => ⟨#[]⟩
+  attestingSets := fun _ => Vector.replicate _ default
+  coreEntryBalance := fun _ => 0
 
 /-- The ring over `s0`: every set empty, no accumulated budget. -/
 def ring : RingState Preset.minimal := initialRingState s0
 
-/-- The minimal configuration with a core of two seats. -/
-def config : Config := { Config.minimal with MAX_ACTIVE_VALIDATORS := 2 }
+/-- A ring configuration with a core of two seats. -/
+def config : RingConfig := ⟨2, 2 ^ 11⟩
 
 /-- Entering 2 into the full core `[0, 1]`: 2 is in, 0 is out, the size stays 2, and
 `canEnterCore` admits 2. -/
 theorem enterCore_swaps :
     (do
-      let admitted ← canEnterCore config ring [0, 1] 2
-      let core ← enterCore config ring [0, 1] 2
+      let admitted ← canEnterCore ring [0, 1] 2
+      let core ← enterCore ring [0, 1] 2
       return (admitted, core.contains 2, core.contains 0, core.length)).toOption =
       some (true, true, false, 2) := by
   decide +kernel
@@ -123,6 +126,14 @@ theorem admitEntrants_swaps :
     (admitEntrants config ring [0, 1] [2] 100000000000).toOption.map
         (fun (core, waiting) => (core.contains 2, core.contains 0, core.length, waiting)) =
       some (true, false, 2, none) := by
+  decide +kernel
+
+/-- A free seat: with the core `[0]` of one validator, 2 enters at no charge, even with no budget,
+and the budget stays 0 (spec 7d9ddc33e, ee145c6a8). -/
+theorem admitEntrants_freeSeat :
+    (admitEntrants config ring [0] [2] 0).toOption.map
+        (fun (core, waiting) => (core.contains 2, core.contains 0, core.length, waiting)) =
+      some (true, true, 2, none) := by
   decide +kernel
 
 /-- The loop with a budget of 10 ETH keeps the core and the budget for the waiting entrant. -/

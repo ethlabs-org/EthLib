@@ -1,9 +1,6 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.DepartureQueue.SeatCover
-public import EthLib.Consensus.Proofs.Transition.AttesterRecords
-import EthLib.Consensus.Proofs.Transition.AttesterRecordsEpoch
-import EthLib.Consensus.Proofs.Transition.AttesterRecordsWellFormed
 import EthLib.Consensus.Proofs.Transition.UpgradePq
 import EthLib.Consensus.Proofs.Transition.Invariants
 

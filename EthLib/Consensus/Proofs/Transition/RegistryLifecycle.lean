@@ -1263,7 +1263,7 @@ theorem registryLifecycle_processRegistryUpdates (beforePq : fork < .pq)
     (computed : processRegistryUpdates config state = .ok after) :
     RegistryLifecycle state after := by
   by_cases electra : .pectra ≤ fork
-  · exact processRegistryUpdates_invariant_of_electra electra beforePq (RegistryLifecycle state)
+  · exact processRegistryUpdates_invariant_of_electra electra (RegistryLifecycle state)
       (fun _ _ _ _ _ before ok => before.trans (registryLifecycle_updateRegistryEntryElectra ok))
       (.refl state) computed
   obtain ⟨updated, _, updatedOk, _, activated⟩ :=

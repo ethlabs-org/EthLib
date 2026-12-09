@@ -1866,7 +1866,7 @@ private theorem effective_update_decrease_at
         amount v.effectiveBalance = .ok effective ∧
       effective < v.effectiveBalance ∧ v.effectiveBalance.toNat = effectiveAt ⟨fork, s⟩ i := by
   obtain ⟨effective, after, computed⟩ :=
-    processEffectiveBalanceUpdates_effectiveBalance_eq early update found balance
+    processEffectiveBalanceUpdates_effectiveBalance_eq update found balance
   have before := kept i inside
   simp only [effectiveAt, found, Option.map_some, Option.getD_some] at before
   have lower : effective.toNat < v.effectiveBalance.toNat := by

@@ -3181,7 +3181,7 @@ private theorem CapStepR.registry {f : Fork} {s t : BeaconState preset f}
         fun _ finite funded held => (CapStep.registryElectra edge).2.2.2.2
           (by rw [previous.2.2.2.2.1]; exact finite) funded held⟩
   by_cases electra : .pectra ≤ f
-  · exact processRegistryUpdates_invariant_of_electra electra early (R s)
+  · exact processRegistryUpdates_invariant_of_electra electra (R s)
       (fun _ _ _ _ _ previous edge => entry previous edge) (refl s) ok
   · obtain ⟨middle, _, updated, _, activated⟩ :=
       processRegistryUpdates_ok_of_lt_electra (Nat.lt_of_not_le electra) ok

@@ -6,7 +6,6 @@ public import EthLib.Consensus.Proofs.Transition.Genesis
 public import EthLib.Consensus.Proofs.Transition.PqUnqueuedExit
 public import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.EpochPending
-import EthLib.Consensus.Proofs.Transition.PqSeatWrites
 import EthLib.Consensus.Proofs.Churn
 import EthLib.Consensus.Proofs.Time
 import Batteries.Data.UInt
@@ -1123,7 +1122,7 @@ private theorem processRegistryUpdates
   · exact foldlM (fun _ _ _ ok => updateRegistryEntryElectra ok)
       (processRegistryUpdates_ok_of_pq pq ok)
   by_cases electra : .pectra ≤ fork
-  · exact processRegistryUpdates_invariant_of_electra electra (Nat.lt_of_not_le pq)
+  · exact processRegistryUpdates_invariant_of_electra electra
       (Kept config state) (fun _ _ _ _ _ before ok => before.trans (updateRegistryEntryElectra ok))
       (refl state) ok
   obtain ⟨updated, _, first, _, activated⟩ :=

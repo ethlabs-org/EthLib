@@ -1,6 +1,5 @@
 module
 
-public import EthLib.Consensus.Proofs.Transition.AttesterRecords
 public import EthLib.Consensus.Proofs.Transition.AttestingKept
 public import EthLib.Consensus.Proofs.Transition.MixesKept
 import EthLib.Consensus.Proofs.Transition.Invariants

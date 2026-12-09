@@ -100,7 +100,7 @@ private theorem effective_drop_balance_lt {fork : Fork} {s t : BeaconState prese
     | none => simp [effectiveAt, found] at drop
     | some v =>
       obtain ⟨e, after, updated⟩ :=
-        processEffectiveBalanceUpdates_effectiveBalance_eq beforePq ok found read
+        processEffectiveBalanceUpdates_effectiveBalance_eq ok found read
       have cap := UInt64.le_iff_toNat_le.mp (caps v (Array.mem_of_getElem? found))
       simp only [effectiveAt, after, found, Option.map_some, Option.getD_some] at drop ⊢
       simp only [actualBalanceAt, read, Option.map_some, Option.getD_some]

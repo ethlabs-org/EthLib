@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.ForkChoice.Head
+public import EthLib.Consensus.Proofs.Accessors
 import EthLib.Base.Proofs.MapM
 import Std.Data.TreeMap.Lemmas
 
@@ -14,6 +15,12 @@ The count over the tally checks each group once, in the order of its first vote.
 It agrees with a count over the validators in order.
 
 The results agree in every case: the same sum, the same overflow and the same first error.
+
+From PQ the spec read of the unslashed active validators can raise.
+
+`unslashedActiveList` is the same list read through the total active indices, for proofs.
+
+A successful read is that list, and the read succeeds when the current attesting set is held.
 -/
 
 @[expose] public section
@@ -23,6 +30,81 @@ namespace EthLib.Consensus
 open Base
 
 variable {preset : Preset} {fork : Fork}
+
+/-- Whether the total list counts the validator at a registry position as active.
+
+From PQ it reads the marks of the total active indices of the current epoch. -/
+def listActiveAt (state : BeaconState preset fork) (validator : Validator) (position : Nat) :
+    Bool :=
+  if .pq ≤ fork then
+    (markIndices state.validators.data.size
+      (getActiveValidatorIndices state (getCurrentEpoch state))).getD position false
+  else isActiveValidator validator (getCurrentEpoch state)
+
+/-- The index and effective balance of each unslashed validator active in the epoch of a state.
+
+**Not the spec function from PQ:** it reads the total `getActiveValidatorIndices`.
+
+So it is defined where `unslashedActiveBalances` raises; where that read succeeds, the two agree.
+-/
+def unslashedActiveList (state : BeaconState preset fork) : List (ValidatorIndex × Gwei) :=
+  state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
+    if listActiveAt state validator index && !validator.slashed then
+      some (index.toUInt64, validator.effectiveBalance)
+    else none
+
+/-- The activity test of the total list at a registry position is `isAttestingAtFork`.
+
+The position must fit 64 bits. -/
+theorem listActiveAt_eq {state : BeaconState preset fork} {validator : Validator}
+    {position : Nat} (inside : position < state.validators.data.size) (small : position < 2 ^ 64) :
+    listActiveAt state validator position =
+      isAttestingAtFork state position.toUInt64 validator (getCurrentEpoch state) := by
+  by_cases pq : Fork.pq ≤ fork
+  · simp only [listActiveAt, pq, ↓reduceIte, isAttestingAtFork, dite_true,
+      Array.getD_eq_getD_getElem?, getElem?_markIndices, inside, Option.getD_some]
+    rw [Bool.eq_iff_iff, List.any_eq_true, List.contains_iff_mem]
+    constructor
+    · rintro ⟨index, member, named⟩
+      have same : index = position.toUInt64 := by
+        rw [← beq_iff_eq.mp named, Nat.toUInt64_eq, UInt64.ofNat_toNat]
+      exact same ▸ member
+    · intro member
+      refine ⟨_, member, beq_iff_eq.mpr ?_⟩
+      rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' small]
+  · simp [listActiveAt, pq, isAttestingAtFork]
+
+/-- The read of the unslashed active validators succeeds when the current attesting set is held.
+
+It is then the total list. -/
+theorem unslashedActiveBalances_ok {state : BeaconState preset fork}
+    (held : AttestingSetHeld state (getCurrentEpoch state)) :
+    unslashedActiveBalances state = .ok (unslashedActiveList state) := by
+  unfold unslashedActiveBalances unslashedActiveList listActiveAt
+  by_cases pq : Fork.pq ≤ fork
+  · have checked : getActiveValidatorIndicesChecked state (getCurrentEpoch state) =
+        .ok (getActiveValidatorIndices state (getCurrentEpoch state)) :=
+      getActiveValidatorIndicesChecked_eq_ok_iff.mpr (.inl ⟨pq, held⟩)
+    simp only [pq, ↓reduceIte, checked, bind, Except.bind, pure, Except.pure]
+  · simp only [pq, ↓reduceIte, bind, Except.bind, pure, Except.pure]
+
+/-- A successful read of the unslashed active validators is the total list. -/
+theorem unslashedActiveBalances_eq_list {state : BeaconState preset fork}
+    {balances : List (ValidatorIndex × Gwei)}
+    (read : unslashedActiveBalances state = .ok balances) :
+    balances = unslashedActiveList state := by
+  -- A successful read held the attesting set, from PQ.
+  have held : AttestingSetHeld state (getCurrentEpoch state) := by
+    intro pq
+    unfold unslashedActiveBalances at read
+    simp only [pq, ↓reduceIte, bind, Except.bind] at read
+    unfold getActiveValidatorIndicesChecked at read
+    simp only [dite_eq_left pq, bind, Except.bind] at read
+    cases attesting : getAttestingSet state pq (getCurrentEpoch state) with
+    | error e => simp [attesting] at read
+    | ok attestingSet => exact ⟨attestingSet, rfl⟩
+  rw [unslashedActiveBalances_ok held, Except.ok.injEq] at read
+  exact read.symm
 
 namespace Store
 
@@ -286,14 +368,17 @@ private theorem fold_eq_scoreFromTally (node : ForkChoiceNode)
 
 /-- The votes of a node from the tally are the count over the validators, one vote at a time.
 
-The count reads the validators in order, and checks for each counted vote that its node descends.
+The read of the unslashed active validators comes first; its error is the score's error.
+
+The count reads them in order, and checks for each counted vote that its node descends.
 
 It returns the first error, from finding the node of a vote or from checking that it descends.
 
 It returns an overflow when the sum leaves 64 bits. -/
 theorem getAttestationScore_eq_fold (node : ForkChoiceNode) (state : BeaconState preset fork) :
     store.getAttestationScore node state = (do
-      let total ← (unslashedActiveBalances state).foldlM (init := 0)
+      let balances ← (unslashedActiveBalances state).mapError .accessor
+      let total ← balances.foldlM (init := 0)
           fun (total : Nat) (index, balance) =>
             match store.latestMessages[index]? with
             | none => pure total
@@ -305,10 +390,26 @@ theorem getAttestationScore_eq_fold (node : ForkChoiceNode) (state : BeaconState
       if 2 ^ 64 ≤ total then throw (.arith .overflow)
       return total.toUInt64 : Except ForkChoiceError Gwei) := by
   rw [getAttestationScore, tallyVotes]
-  rcases group : store.groupVotes (unslashedActiveBalances state) [] ∅ with
-    ⟨nodes, grouped, failure⟩
-  exact (fold_eq_scoreFromTally store node _ [] ∅ 0 (by simp) (by simp) (by simp) List.nodup_nil
-    group).symm
+  cases read : unslashedActiveBalances state with
+  | error e =>
+    -- A failed read tallies no vote, and its error is the score's.
+    simp [scoreFromTally, Except.mapError, bind, Except.bind, throw, throwThe,
+      MonadExceptOf.throw, pure, Except.pure]
+  | ok balances =>
+    simp only [Except.mapError, bind, Except.bind]
+    rcases group : store.groupVotes balances [] ∅ with ⟨nodes, grouped, failure⟩
+    exact (fold_eq_scoreFromTally store node _ [] ∅ 0 (by simp) (by simp) (by simp)
+      List.nodup_nil group).symm
+
+/-- A computed score read the unslashed active validators of the state. -/
+theorem unslashedActiveBalances_ok_of_getAttestationScore {node : ForkChoiceNode}
+    {state : BeaconState preset fork} {score : Gwei}
+    (computed : store.getAttestationScore node state = .ok score) :
+    ∃ balances, unslashedActiveBalances state = .ok balances := by
+  rw [getAttestationScore_eq_fold] at computed
+  cases read : unslashedActiveBalances state with
+  | error e => simp [read, Except.mapError, bind, Except.bind] at computed
+  | ok balances => exact ⟨balances, rfl⟩
 
 /-- Whether the latest vote of a validator counts for a node.
 
@@ -372,13 +473,15 @@ The check that the node of each such vote descends from the node passes too.
 
 A validator without a message, or an equivocator, has no such vote. -/
 theorem getAttestationScore_checked {node : ForkChoiceNode} {state : BeaconState preset fork}
-    {score : Gwei} (computed : store.getAttestationScore node state = .ok score) :
-    ∀ entry ∈ unslashedActiveBalances state, ∀ message,
+    {score : Gwei} {balances : List (ValidatorIndex × Gwei)}
+    (balancesOk : unslashedActiveBalances state = .ok balances)
+    (computed : store.getAttestationScore node state = .ok score) :
+    ∀ entry ∈ balances, ∀ message,
       store.latestMessages[entry.1]? = some message →
       store.equivocatingIndices.contains entry.1 = false →
       ∃ descends,
         (store.getSupportedNode message >>= (store.isAncestor · node)) = .ok descends := by
-  rw [getAttestationScore_eq_fold, bind_ok_iff] at computed
+  rw [getAttestationScore_eq_fold, balancesOk, mapError_ok_bind, bind_ok_iff] at computed
   obtain ⟨total, fold, -⟩ := computed
   refine foldlM_forall_of_ok (P := fun (entry : ValidatorIndex × Gwei) =>
       ∀ message, store.latestMessages[entry.1]? = some message →
@@ -400,17 +503,19 @@ It is the sum of the balances whose vote counts, or an overflow.
 
 The validators are those active and not slashed in the given state. -/
 theorem getAttestationScore_eq_of_checked {node : ForkChoiceNode}
-    {state : BeaconState preset fork}
-    (checked : ∀ entry ∈ unslashedActiveBalances state, ∀ message,
+    {state : BeaconState preset fork} {balances : List (ValidatorIndex × Gwei)}
+    (balancesOk : unslashedActiveBalances state = .ok balances)
+    (checked : ∀ entry ∈ balances, ∀ message,
       store.latestMessages[entry.1]? = some message →
       store.equivocatingIndices.contains entry.1 = false →
       ∃ descends, (store.getSupportedNode message >>= (store.isAncestor · node)) = .ok descends) :
     store.getAttestationScore node state =
-      let total := ((unslashedActiveBalances state).map fun entry =>
+      let total := (balances.map fun entry =>
         if store.voteCountsFor node entry.1 then entry.2.toNat else 0).sum
       if 2 ^ 64 ≤ total then .error (.arith .overflow) else .ok total.toUInt64 := by
   -- Each step adds the balance exactly when the vote counts.
-  rw [getAttestationScore_eq_fold, foldlM_eq_ok_foldl (L := unslashedActiveBalances state)
+  rw [getAttestationScore_eq_fold, balancesOk, mapError_ok_bind,
+    foldlM_eq_ok_foldl (L := balances)
     (step := fun (total : Nat) (entry : ValidatorIndex × Gwei) =>
       total + if store.voteCountsFor node entry.1 then entry.2.toNat else 0) ?steps 0]
   case steps =>
@@ -451,12 +556,13 @@ theorem getAttestationScore_eq_of_checked {node : ForkChoiceNode}
 
 The validators are those active and not slashed in the given state. -/
 theorem getAttestationScore_toNat_eq_sum {node : ForkChoiceNode}
-    {state : BeaconState preset fork} {score : Gwei}
+    {state : BeaconState preset fork} {score : Gwei} {balances : List (ValidatorIndex × Gwei)}
+    (balancesOk : unslashedActiveBalances state = .ok balances)
     (computed : store.getAttestationScore node state = .ok score) :
-    score.toNat = ((unslashedActiveBalances state).map fun entry =>
+    score.toNat = (balances.map fun entry =>
       if store.voteCountsFor node entry.1 then entry.2.toNat else 0).sum := by
-  rw [store.getAttestationScore_eq_of_checked (store.getAttestationScore_checked computed)]
-    at computed
+  rw [store.getAttestationScore_eq_of_checked balancesOk
+    (store.getAttestationScore_checked balancesOk computed)] at computed
   dsimp only at computed
   split at computed
   · cases computed

@@ -764,7 +764,7 @@ private theorem registry_updates_exit_rates
         n ≤ called.call.epoch.toNat → called.call.rate.toNat ≤
           exitEnvelope (n - (getCurrentEpoch x.state).toNat) := by
   obtain ⟨activation, computed, entries⟩ := processRegistryUpdates_ok_of_electra electra
-    (Nat.lt_trans early (by decide)) ok
+    ok
   have exactEpoch := (computeActivationExitEpoch_ok_iff.mp computed).2
   have later : (getCurrentEpoch s).toNat + preset.MAX_SEED_LOOKAHEAD.toNat <
       activation.toNat := by omega

@@ -160,7 +160,7 @@ private theorem upgradeToPq_consolidations {s : BeaconState preset .hegota}
     obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
     rfl
   · revert ok
-    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS s <;>
+    cases computeAttesterRecords config.CORE_SIZE s <;>
       simp [liftSsz, Except.mapError, bind, Except.bind]
 
 /-- The upgrade to PQ keeps the balances and effective balances, and only brings exits forward.

@@ -10,7 +10,6 @@ public import EthLib.Consensus.Proofs.ForkSchedule
 import Mathlib.Algebra.Order.BigOperators.Group.List
 import Batteries.Data.UInt
 import EthLib.Consensus.Proofs.Transition.ValidatorStep
-import EthLib.Consensus.Proofs.Transition.PqSeatWrites
 import EthLib.Consensus.Proofs.Transition.Totality.Rewards
 
 /-!

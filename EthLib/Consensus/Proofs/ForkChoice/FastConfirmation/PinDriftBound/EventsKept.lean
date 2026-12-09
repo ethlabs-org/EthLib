@@ -288,7 +288,7 @@ theorem Step.deposit_input {u w : ForkedBeaconState preset}
           have updates : PinDrift.Internal.ExitsStay consolidated updated := fun i v found => by
             obtain ⟨balance, owned⟩ := processEffectiveBalanceUpdates_owned updatedOk found
             obtain ⟨_, read, -⟩ :=
-              processEffectiveBalanceUpdates_effectiveBalance_eq beforePq updatedOk found owned
+              processEffectiveBalanceUpdates_effectiveBalance_eq updatedOk found owned
             exact ⟨_, read, rfl, rfl⟩
           have upgraded : PinDrift.Internal.ExitsStay updated w.state :=
             PinDrift.Internal.ExitsStay.of_data

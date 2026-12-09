@@ -5,6 +5,7 @@ public import EthLib.Base.Proofs.MapM
 public import EthLib.Base.Proofs.Uint64
 public import EthLib.Consensus.ForkChoice.ProposerHead
 public import EthLib.Consensus.Proofs.ForkChoice.Handlers
+import EthLib.Consensus.Proofs.Accessors
 
 /-!
 # Proofs: the head on which a proposer builds
@@ -346,7 +347,9 @@ theorem isHeadWeak_ok_iff {root : Root} {weak : Bool} :
     blockState_ok_iff, block_ok_iff]
   constructor
   · rintro ⟨justified, known, threshold, computed, state, stateKnown, block, blockKnown, votes,
-      score, weight, walk, rfl⟩
+      score, count, counted, weight, walk, rfl⟩
+    -- The checked count of the committees is the pure count.
+    obtain rfl := getCommitteeCountPerSlotChecked_ok (mapError_ok_iff.mp counted)
     obtain ⟨committees, mapped, each, value, fits⟩ :=
       (forIn_committees_ok_iff votes.toNat_lt).mp walk
     subst value
@@ -354,8 +357,14 @@ theorem isHeadWeak_ok_iff {root : Root} {weak : Bool} :
       blockKnown, score, mapped, each, fits, rfl⟩
   · rintro ⟨justified, threshold, state, block, votes, committees, known, computed, stateKnown,
       blockKnown, score, mapped, each, fits, rfl⟩
+    -- The slot has a first committee, so its shuffle has a value, and the checked count with it.
+    obtain ⟨first, firstOk⟩ := mapM_ok_of_mem mapped 0
+      (List.mem_range.mpr (UInt64.le_iff_toNat_le.mp
+        (one_le_getCommitteeCountPerSlot state (computeEpochAtSlot preset block.slot))))
+    obtain ⟨active, shuffled, shuffleOk⟩ := attesterShuffle_ok_of_getBeaconCommittee firstOk
+    have counted := getCommitteeCountPerSlotChecked_of_attesterShuffle shuffleOk
     exact ⟨justified, known, threshold, computed, state, stateKnown, block, blockKnown, votes,
-      score, _, (forIn_committees_ok_iff votes.toNat_lt).mpr
+      score, _, by rw [counted]; rfl, _, (forIn_committees_ok_iff votes.toNat_lt).mpr
         ⟨committees, mapped, each, rfl, fits⟩, rfl⟩
 
 /-- The checked sum of a slot and one answers exactly when the sum fits in 64 bits. -/

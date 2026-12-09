@@ -1451,7 +1451,7 @@ theorem cap_values_aligned (aligned : MaxEffectiveBalancesAligned preset) :
     preset.MIN_ACTIVATION_BALANCE.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 ∧
     preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 :=
   ⟨by simpa [UInt64.toNat_mod] using congrArg UInt64.toNat aligned.2.1,
-    by simpa [UInt64.toNat_mod] using congrArg UInt64.toNat aligned.2.2⟩
+    by simpa [UInt64.toNat_mod] using congrArg UInt64.toNat aligned.2.2.1⟩
 
 /-- A key's cap is a whole number of increments. -/
 theorem capAt_aligned (aligned : MaxEffectiveBalancesAligned preset)

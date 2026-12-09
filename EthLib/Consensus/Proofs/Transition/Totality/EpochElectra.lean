@@ -199,7 +199,7 @@ def SeatsReady (config : Config) (checks : SignatureChecks) (state : BeaconState
       (max (consolidated.earliestConsolidationEpoch (Nat.le_trans (by decide) pq))
         first).toNat + (effectiveBalanceSum consolidated + balanceSum consolidated) /
           (preset.MIN_ACTIVATION_BALANCE.toNat + 1) +
-        min config.MAX_ACTIVE_VALIDATORS.toNat consolidated.validators.data.size < 2 ^ 64
+        min config.CORE_SIZE.toNat consolidated.validators.data.size < 2 ^ 64
 
 /-- From Electra, the epoch transition succeeds under bounds on the state and, from PQ, a reserve.
 

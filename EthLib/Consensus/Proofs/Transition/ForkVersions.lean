@@ -159,7 +159,7 @@ theorem upgradeNext_forkVersions {pre : ForkedBeaconState preset}
       obtain ⟨_, _, _, _, _, _, rfl⟩ := upgraded
       rfl
     · revert upgraded
-      cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS state <;>
+      cases computeAttesterRecords config.CORE_SIZE state <;>
         simp [liftSsz, Except.mapError, bind, Except.bind]
   all_goals
     simp only [upgradeNext] at computed
