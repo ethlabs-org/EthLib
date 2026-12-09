@@ -109,6 +109,8 @@ Retired or changed by the port of the base reward total and the handover (r614, 
   `le_getBaseRewardTotal` gains `activeSets`: from PQ the active balance sums the attesting set and the base reward total sums every active validator, so the members must be active. `getFlagIndexDeltas_rewards_le` gains `inRange` and `activeSets` for these two readers.
   `processRewardsAndPenalties_measure_le`, `_balanceSum_le`, `_measure_le_of_participating_le` and `_balanceSum_le_of_participating_le` gain `before : fork < .pq`, with their conclusions unchanged. From PQ an orbit reward is `C / K` times the raw one, and `C / K` can exceed one, so the raw bound fails. The PQ bound is T-bdd057f0's orbit-scaling form (r658, r659; `OrbitScale`, `work/caspar/pq-ring-port-orbit-scale`) and is **open** in this module.
   `processReserveRewards_rel` is retired with `processReserveRewards`, which the ring removes; the orbit scaling inside `processRewardsAndPenalties` replaces the reserve's pay, and `processRewardsAndPenalties_altair_steps` states it.
+- `Transition.Requests` follows the consolidation pass of e181c0d1e, which has no freeze cap (retirement map §1, form [#13/7562321595](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7562321595)): a transfer is a debit and then a credit at every fork.
+  `increaseFrozenEffectiveBalance_cases` retires. `passPendingConsolidations_of` drops its `frozen` callback, and its conclusion is unchanged. `PassRegistry` keeps its statement.
 
 ## Summary for the gloas-min landing
 
