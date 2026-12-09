@@ -209,7 +209,8 @@ def getCommitteeAssignment (state : BeaconState preset fork) (epoch : Epoch)
       let (active, shuffled) ← (attesterShuffle state epoch).mapError .accessor
       -- The first committee of `e` that holds the validator, slot by slot and index by index.
       findCommitteeOf preset validatorIndex
-        (← (getCommitteeCountPerSlotChecked state epoch).mapError .accessor) active shuffled positions
+        (← (getCommitteeCountPerSlotChecked state epoch).mapError .accessor) active shuffled
+        positions
   -- An epoch after `n` is an error.
   else throw (.epochTooFar epoch nextEpoch)
 
