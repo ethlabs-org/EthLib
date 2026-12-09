@@ -767,8 +767,9 @@ private theorem applyPendingDeposit_exits {f : Fork} {s t : BeaconState preset f
       exact .inr ⟨by omega, by simp [getValidatorFromDeposit]⟩
     · exact .inl ⟨w, read, rfl⟩
 
-/-- From PQ, the pending deposits of an epoch keep every exit, and append validators with no
-exit. -/
+/-- From PQ, the pending deposits of an epoch keep every exit.
+
+They append validators with no exit. -/
 private theorem pendingDepositsPq_exits {f : Fork} {s t : BeaconState preset f}
     (pq : .pq ≤ f)
     (ok : processPendingDeposits config checks s (Nat.le_trans (by decide) pq) = .ok t)
@@ -897,8 +898,9 @@ private theorem processEpoch_exits_pq {f : Fork} {s t : BeaconState preset f}
       rw [found] at same
       simp only [Option.map_some, Option.some.injEq] at same
       exact ⟨v, rfl, by simpa using congrArg Validator.exitEpoch same⟩
-  -- The seat pass: the prune and the seat updates keep every exit, and an unseated entrant exits
-  -- at the current epoch.
+  -- The seat pass: the prune and the seat updates keep every exit.
+  --
+  -- An unseated entrant exits at the current epoch.
   have atSeated : AppendedExits s.validators.data.size (getCurrentEpoch s) seated := by
     have edge := EpochStage.action_cases.mp seatedOk
     simp only [EpochStage.Edge, pq, ↓reduceDIte] at edge
@@ -1102,19 +1104,35 @@ private theorem handoverCharges_append {a b d : ForkedBeaconState preset}
 /-- From Electra, the near exit reserve of a state reached from genesis fits
 `exitReserveBoundWithin` and two further terms.
 
-`exitReserveBoundWithin` already holds the churn of the window and one overshoot per queue, of at
-most `capMaxAt` of the source's fork each: `MAX_EFFECTIVE_BALANCE_ELECTRA` before PQ and
-`MAX_EFFECTIVE_BALANCE_PQ` from PQ. Its churn is that of a total `T` that bounds the total
-of every state of the run from Electra on. The bound is not the source's own total: an exit epoch
-takes its churn from the state that opened it, at least `MAX_SEED_LOOKAHEAD + 1` epochs earlier.
-If mass exits lower the total after that state, the stake that lands in the epoch can exceed the
-source's own churn. That case is reasoned from the specification, not checked.
+`exitReserveBoundWithin` already holds the churn of the window and one overshoot per queue.
 
-From PQ the window also holds the seat holders whose first attester record ends in it. Each
-leaves at the epoch its replacer books in the consolidation queue, and weighs at most that
-booking, so the consolidation churn of `exitReserveBoundWithin` covers it. The exits that PQ
-writes without the queue, by the upgrade and to unseated entrants, are at most the current epoch,
-so they are never in the window.
+Each overshoot is at most `capMaxAt` of the source's fork.
+
+That cap is `MAX_EFFECTIVE_BALANCE_ELECTRA` before PQ and `MAX_EFFECTIVE_BALANCE_PQ` from PQ.
+
+Its churn is that of a total `T` that bounds the total of every state of the run from Electra on.
+
+The bound is not the source's own total.
+
+An exit epoch takes its churn from the state that opened it.
+
+That state is at least `MAX_SEED_LOOKAHEAD + 1` epochs earlier.
+
+Mass exits can lower the total after that state.
+
+Then the stake that lands in the epoch can exceed the source's own churn.
+
+That case is reasoned from the specification, not checked.
+
+From PQ the window also holds the seat holders whose first attester record ends in it.
+
+Each leaves at the epoch its replacer books in the consolidation queue.
+
+Each weighs at most that booking, so the consolidation churn of `exitReserveBoundWithin` covers it.
+
+PQ writes some exits without the queue: by the upgrade and to unseated entrants.
+
+Those exits are at most the current epoch, so they are never in the window.
 
 `ForkEpochsSeparated` keeps the crossing into Electra before PQ. A slot that upgrades to both
 Electra and PQ is cut: the order of the fork epochs allows it, but no planned network does it.
@@ -1149,9 +1167,11 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
         x.state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≠ FAR_FUTURE_EPOCH)
     -- A validator's effective balance at the source is at most its charge or handover plus `R`.
     --
-    -- `risesHandover` is the handover form: a replaced seat holder that is active at the source,
-    -- and whose first record ends after the source's current epoch, has an effective balance at
-    -- the source of at most its effective balance at the handover plus `R`.
+    -- `risesHandover` is the handover form, for a replaced seat holder active at the source.
+    --
+    -- The premise applies when the holder's first record ends after the source's current epoch.
+    --
+    -- Its effective balance at the source is then at most the one at the handover plus `R`.
     (R : ℕ)
     (rises : ∀ charge ∈ run.departureCharges, balanceAt source charge.index ≤ charge.amount + R)
     (risesHandover : ∀ handover ∈ run.handoverCharges,

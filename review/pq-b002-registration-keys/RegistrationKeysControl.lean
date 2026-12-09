@@ -12,14 +12,15 @@ It holds three active validators with no exit, whose credentials name one addres
 - validator 0, `target`, has compounding credentials and a key registration;
 - validators 1 and 2, `sourceA` and `sourceB`, have `0x01` credentials and no registration.
 
-Each source sends a registration request whose PQ data is `PQ_CONSOLIDATION_PREFIX` followed by
-the public key of `target` (heze/beacon-chain.md:646–661 at d296c473b).
+Each source sends a registration request (heze/beacon-chain.md:646–661 at d296c473b).
+
+Its PQ data is `PQ_CONSOLIDATION_PREFIX` followed by the public key of `target`.
 
 - `requests_register`: both requests succeed, and the registrations are of 0, 1 and 2.
-- `keys_repeat`: the two new entries have the same first 32 bytes, so the old form of
-  `PqRegistrationsDistinct`, with every key distinct, fails after them.
-- `distinct_before` and `distinct_after`: the restated form, keys distinct over the entries that
-  hold a key and owners distinct, holds before and after.
+- `keys_repeat`: the two new entries have the same first 32 bytes.
+  So the old form of `PqRegistrationsDistinct`, with every key distinct, fails after them.
+- `distinct_before` and `distinct_after`: the restated form holds before and after.
+  It requires keys distinct over the entries that hold a key, and owners distinct.
 
 The file has no `module` header, so the kernel reads the bodies of the definitions it evaluates.
 -/

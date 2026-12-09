@@ -1039,8 +1039,11 @@ theorem stepKeeps_processRegistryUpdates_of_pq (pq : .pq ≤ fork)
 
 /-- From PQ, the seat pass keeps the slot and activity through the fixed epoch.
 
-The pruning writes only the records. The seat updates book activations after the fixed epoch, from
-the far future, and the unseated entrants that exit were never activated. -/
+The pruning writes only the records.
+
+The seat updates book activations after the fixed epoch, from the far future.
+
+The unseated entrants that exit were never activated. -/
 theorem stepKeeps_seatPass (pq : .pq ≤ fork) {pruned seated : BeaconState preset fork}
     (pruneOk : pruneAttesterRecords state pq = .ok pruned)
     (seatOk : processSeatUpdates config pruned pq = .ok seated)

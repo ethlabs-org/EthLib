@@ -11,8 +11,9 @@ It is not a run from genesis; it checks the cap reads that the bound rests on.
 - `reswitched`: a switch request from PQ stores `MAX_EFFECTIVE_BALANCE_PQ` in bytes 1 and 2.
 - `reswitched_cap`: its cap from PQ is then 8192 ETH, the largest cap of PQ (`capMaxAt`).
 - `grown_capped`: at effective balance 8192 ETH it is within its cap and its cap law.
-- `owed_exceeds`: one queued partial of 8160 ETH, capped at the effective balance above
-  `MIN_ACTIVATION_BALANCE`, exceeds `MAX_EFFECTIVE_BALANCE_ELECTRA - MIN_ACTIVATION_BALANCE`.
+- `owed_exceeds`: one queued partial of 8160 ETH exceeds the Electra band.
+  The partial is capped at the effective balance above `MIN_ACTIVATION_BALANCE`.
+  The band is `MAX_EFFECTIVE_BALANCE_ELECTRA - MIN_ACTIVATION_BALANCE`.
 - `old_maskCap` and `new_maskCap`: the sweep bound is 16128 ETH before PQ and 65280 ETH from PQ.
 -/
 
@@ -51,8 +52,9 @@ theorem grown_capped :
       grown.effectiveBalance ≤ capBoundAt Preset.mainnet .pq grown := by
   decide
 
-/-- A queued partial of 8160 ETH, capped at the effective balance above the activation balance,
-exceeds the Electra band of one owed validator. -/
+/-- A queued partial of 8160 ETH exceeds the Electra band of one owed validator.
+
+The partial is capped at the effective balance above the activation balance. -/
 theorem owed_exceeds :
     min 8160000000000 (8192000000000 - Preset.mainnet.MIN_ACTIVATION_BALANCE.toNat) >
       Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat -

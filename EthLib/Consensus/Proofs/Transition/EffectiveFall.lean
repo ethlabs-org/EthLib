@@ -119,6 +119,7 @@ private theorem updatedEffectiveBalance_fall {largest balance effective result :
 /-- From PQ an update of an effective balance above its cap lowers it to at least the cap.
 
 The fall below the cap is the one allowed below a balance read before, no higher than the update's.
+
 The update's largest is the cap, or the effective balance itself when it is frozen. -/
 private theorem updatedEffectiveBalance_clip {largest balance effective result : Gwei}
     {cap old read : ℕ} (bands : preset.IncrementWithinUpwardBand)
@@ -715,7 +716,8 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
     have := fallGap_raise rise fundRaised lowDeposited fall
     omega
   · -- From PQ, above its cap, the update keeps at least the cap less the allowed fall.
-    have clip := updatedEffectiveBalance_clip (cap := (withdrawalMaxEffectiveBalance preset f old).toNat)
+    have clip := updatedEffectiveBalance_clip
+      (cap := (withdrawalMaxEffectiveBalance preset f old).toNat)
       (old := old.effectiveBalance.toNat) bands (by omega) (by omega)
       (by rcases capAt with largest | frozen
           · exact largest

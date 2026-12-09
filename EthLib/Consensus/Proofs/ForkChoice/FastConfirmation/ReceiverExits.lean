@@ -47,15 +47,21 @@ def exitReserveWithin (source : BeaconState preset fork) (epochs : ℕ) : ℕ :=
         record.attesterExitEpoch.toNat ≤ (getCurrentEpoch source).toNat + epochs
       else false}
 
-/-- The base value of a bound on the reserve over `epochs` epochs, at a total active balance,
-from Gloas, for a source at `fork`.
+/-- The base value of a bound on the reserve over `epochs` epochs, from Gloas.
 
-It holds the churn of the window and one overshoot per queue. An overshoot is one departure, of at
-most the largest effective balance at the fork, `capMaxAt`: `MAX_EFFECTIVE_BALANCE_ELECTRA`
-before PQ, and `MAX_EFFECTIVE_BALANCE_PQ` from PQ.
-From Electra, `Run.exitReserveWithin_le` bounds the reserve by it plus two further terms: the
-exits assigned before Electra, and a rise `R` per validator of the window. From PQ the handovers
-fall in the consolidation churn. -/
+It is taken at a total active balance, for a source at `fork`.
+
+It holds the churn of the window and one overshoot per queue.
+
+An overshoot is one departure, of at most the largest effective balance at the fork, `capMaxAt`.
+
+That is `MAX_EFFECTIVE_BALANCE_ELECTRA` before PQ, and `MAX_EFFECTIVE_BALANCE_PQ` from PQ.
+
+From Electra, `Run.exitReserveWithin_le` bounds the reserve by it plus two further terms.
+
+They are the exits assigned before Electra, and a rise `R` per validator of the window.
+
+From PQ the handovers fall in the consolidation churn. -/
 def exitReserveBoundWithin (config : Config) (p : Preset) (fork : Fork) (total : Gwei)
     (epochs : ℕ) : ℕ :=
   -- Each epoch adds the exit churn and the consolidation churn of that balance.
@@ -66,8 +72,7 @@ def exitReserveBoundWithin (config : Config) (p : Preset) (fork : Fork) (total :
     (roundToIncrement p (total / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)).toNat) +
   2 * (capMaxAt p fork).toNat
 
-/-- On mainnet before PQ, with 16384 seats of 2048 ETH, the base value over three epochs is
-8704 ETH.
+/-- On mainnet before PQ with 16384 seats of 2048 ETH, the base value over three epochs is 8704 ETH.
 
 That is three epochs of 1024 ETH of exit churn and 512 ETH of consolidation churn, then 4096 ETH.
 It is a known answer for the formula, not a proved cap on the reserve. -/

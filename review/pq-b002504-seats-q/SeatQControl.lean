@@ -4,20 +4,41 @@ import Mathlib.Data.List.Sort
 /-!
 # From the D order, the PQ seat pass can activate a validator with no eligibility epoch
 
-Arbitrary-state control for the `.seats` stage of the b002504af epoch order (#13 r483), on the
-minimal preset and config. One constructed PQ state `s0` at epoch 10. It is not a run from
-genesis. The file has no `module` header, so the kernel reads the bodies of the definitions it
-evaluates, and the sorts are rewritten to insertion sorts, which the kernel reduces.
+Arbitrary-state control for the `.seats` stage of the b002504af epoch order (#13 r483).
 
-Validator 0 is registered and funded (32 ETH) and has neither an eligibility nor an activation
-epoch, as a validator that a deposit of the epoch creates and registers. Validators 1 and 2 hold
-seats, with 32 and 2048 ETH, so the churn is 65 ETH. They exit at epoch 100, so they keep their
-seats and are no candidates, and validator 0 is the only candidate, which keeps the sort trivial.
+It uses the minimal preset and config.
+
+It constructs one PQ state `s0` at epoch 10.
+
+It is not a run from genesis.
+
+The file has no `module` header, so the kernel reads the bodies of the definitions it evaluates.
+
+The sorts are rewritten to insertion sorts, which the kernel reduces.
+
+Validator 0 is registered and funded (32 ETH).
+
+It has neither an eligibility nor an activation epoch.
+
+This is a validator that a deposit of the epoch creates and registers.
+
+Validators 1 and 2 hold seats, with 32 and 2048 ETH, so the churn is 65 ETH.
+
+They exit at epoch 100, so they keep their seats and are no candidates.
+
+Validator 0 is the only candidate, which keeps the sort trivial.
+
 The finalized epoch is `FAR_FUTURE_EPOCH`.
 
-`seats_breaks_q`: Q holds at `s0`, and after the seat pass validator 0 has an activation epoch
-below FAR with its eligibility epoch still FAR, so Q fails. `seats_keeps_q_of_finalized`: with
-the finalized epoch 0, validator 0 is no candidate, and the same pass keeps Q.
+`seats_breaks_q`: Q holds at `s0`.
+
+After the seat pass, validator 0 has an activation epoch below FAR.
+
+Its eligibility epoch is still FAR, so Q fails.
+
+`seats_keeps_q_of_finalized`: with the finalized epoch 0, validator 0 is no candidate.
+
+Then the same pass keeps Q.
 -/
 
 namespace EthLib.Consensus.SeatQControl
@@ -37,8 +58,9 @@ def entrant : Validator :=
   ⟨⟨Vector.replicate 48 7⟩, Vector.replicate 32 2, 32000000000, false, FAR_FUTURE_EPOCH,
     FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH⟩
 
-/-- A seated validator with 32 ETH, exiting at epoch 100, so it keeps its seat but is no
-candidate. -/
+/-- A seated validator with 32 ETH, exiting at epoch 100.
+
+It keeps its seat but is no candidate. -/
 def small : Validator :=
   ⟨⟨Vector.replicate 48 8⟩, Vector.replicate 32 2, 32000000000, false, 0, 0, 100, 356⟩
 
@@ -147,8 +169,11 @@ theorem prune_s0 : pruneAttesterRecords s0 (by decide) = .ok s0 := by
 theorem candidates_s0 : ((List.range s0.validators.data.size).map (·.toUInt64)).filter
     (isSeatCandidate s0 (by decide)) = [0] := by decide +kernel
 
-/-- Q holds at `s0`, its finalized epoch is FAR, and the seat pass seats validator 0 with an
-activation epoch below FAR and no eligibility epoch, so Q fails after it. -/
+/-- Q holds at `s0`, and its finalized epoch is FAR.
+
+The seat pass seats validator 0 with an activation epoch below FAR and no eligibility epoch.
+
+So Q fails after it. -/
 theorem seats_breaks_q :
     activatedEligible s0 = true ∧ s0.finalizedCheckpoint.epoch = FAR_FUTURE_EPOCH ∧
       seatedWithoutEligibility (seats s0) = true ∧ qAfter (seats s0) = false := by

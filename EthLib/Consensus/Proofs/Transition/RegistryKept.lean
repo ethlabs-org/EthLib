@@ -181,8 +181,9 @@ theorem EpochStage.Edge.registryKept {fork : Fork} {k : EpochStage} {s t : Beaco
     have slashed : SlashedPersistence s t := .of_frame (edge.frame (by decide))
     simp only [EpochStage.Edge] at edge
     split at edge
-    -- From PQ an unseated entrant exits only when it has no exit, so an assigned exit keeps its
-    -- withdrawable epoch.
+    -- From PQ an unseated entrant exits only when it has no exit.
+    --
+    -- So an assigned exit keeps its withdrawable epoch.
     · obtain ⟨_, _, prunedOk, seatedOk, exited⟩ := edge
       refine ⟨life, slashed, fun i v w found read assigned => ?_⟩
       obtain ⟨w', read', le, same⟩ :=

@@ -513,8 +513,9 @@ private theorem eligibility_le_finalized {pq : .pq ≤ fork} {u : BeaconState pr
 
 A seat goes to a holder or to a candidate whose eligibility epoch is at most the finalized epoch.
 
-With the finalized epoch `FAR_FUTURE_EPOCH`, `review/pq-b002504-seats-q` seats a validator with
-no eligibility epoch. -/
+`review/pq-b002504-seats-q` shows the case with the finalized epoch `FAR_FUTURE_EPOCH`.
+
+There the pass seats a validator with no eligibility epoch. -/
 theorem eligibleKept_seatPass (pq : .pq ≤ fork) {s pruned seated t : BeaconState preset fork}
     (finalized : s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
     (prunedOk : pruneAttesterRecords s pq = .ok pruned)
@@ -769,11 +770,15 @@ private theorem finalized_stage {k : EpochStage} (other : k ≠ .justification)
     · rw [edge]
   all_goals exact absurd ⟨nofun, nofun, nofun⟩ ordinary
 
-/-- A relation holds across an epoch when it holds across each stage, given old checkpoints below
-`FAR_FUTURE_EPOCH`.
+/-- A relation holds across an epoch when it holds across each stage.
 
-Each stage may assume, for the seat pass, a finalized epoch below FAR: justification finalizes
-only an old checkpoint, and no later stage writes the finalized checkpoint. -/
+This needs old checkpoints below `FAR_FUTURE_EPOCH`.
+
+Each stage may assume, for the seat pass, a finalized epoch below FAR.
+
+Justification finalizes only an old checkpoint.
+
+No later stage writes the finalized checkpoint. -/
 theorem processEpoch_of_stages_finalized
     (R : BeaconState preset fork → BeaconState preset fork → Prop)
     (refl : ∀ s, R s s) (trans : ∀ {a b c}, R a b → R b c → R a c)
@@ -844,8 +849,9 @@ theorem bookedKept_processEpoch (pq : .pq ≤ fork)
 
 /-- A slot keeps the old checkpoints below `FAR_FUTURE_EPOCH`.
 
-The slot has a successor, so its epoch and the one before are below FAR; justification moves the
-checkpoints only among the old ones and these two epochs. -/
+The slot has a successor, so its epoch and the one before are below FAR.
+
+Justification moves the checkpoints only among the old ones and these two epochs. -/
 theorem checkpoints_advanceSlot {s t : BeaconState preset fork}
     (checkpoints : s.previousJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
       s.currentJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧

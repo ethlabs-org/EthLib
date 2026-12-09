@@ -215,8 +215,9 @@ private theorem sizeLeLaws :
 
 /-- A pending deposit meets Q at every appended index, with no premise.
 
-It appends at most the new validator, and neither a registration nor a top-up writes an
-activation epoch. -/
+It appends at most the new validator.
+
+Neither a registration nor a top-up writes an activation epoch. -/
 theorem appendedEligible_applyPendingDeposit {s t : BeaconState preset fork} {d : PendingDeposit}
     (run : applyPendingDeposit config checks s d = .ok t) : AppendedEligible s t :=
   (applyPendingDeposit_of (fun s t => EligibleKept s t ∧ AppendedEligible s t)
@@ -229,8 +230,9 @@ theorem appendedEligible_applyPendingDeposit {s t : BeaconState preset fork} {d 
 
 /-! ## A PQ epoch and a PQ slot keep Q, given old checkpoints below FAR
 
-Every stage keeps Q at old indices, and only the deposit stage appends. The seat pass needs a
-finalized epoch below FAR (`eligibleKept_seatPass`).
+Every stage keeps Q at old indices, and only the deposit stage appends.
+
+The seat pass needs a finalized epoch below FAR (`eligibleKept_seatPass`).
 
 The forms with the FAR premises, such as `BookedEligible`, stay as corollaries. -/
 
@@ -285,8 +287,9 @@ private theorem eligibleAppended_stage (pq : .pq ≤ fork) {k : EpochStage}
   case participation => subst t; exact Nat.le_refl _
   all_goals exact absurd ⟨nofun, nofun, nofun⟩ ordinary
 
-/-- From PQ, an epoch keeps Q at old indices and meets it at appended ones, given old checkpoints
-below `FAR_FUTURE_EPOCH`. -/
+/-- From PQ, an epoch keeps Q at old indices and meets it at appended ones.
+
+This needs old checkpoints below `FAR_FUTURE_EPOCH`. -/
 theorem eligibleAppended_processEpoch (pq : .pq ≤ fork) {s t : BeaconState preset fork}
     (checkpoints : s.previousJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
       s.currentJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
@@ -308,8 +311,9 @@ theorem activatedEligible_processEpoch_pq (pq : .pq ≤ fork) {s t : BeaconState
   held.of_kept (eligibleAppended_processEpoch pq checkpoints computed).1
     (eligibleAppended_processEpoch pq checkpoints computed).2
 
-/-- From PQ, a slot keeps Q at old indices and meets it at appended ones, given old checkpoints
-below `FAR_FUTURE_EPOCH`. -/
+/-- From PQ, a slot keeps Q at old indices and meets it at appended ones.
+
+This needs old checkpoints below `FAR_FUTURE_EPOCH`. -/
 theorem eligibleAppended_advanceSlot (pq : .pq ≤ fork) {s t : BeaconState preset fork}
     (checkpoints : s.previousJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
       s.currentJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧

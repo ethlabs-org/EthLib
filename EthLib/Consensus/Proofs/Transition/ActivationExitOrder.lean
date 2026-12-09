@@ -1101,8 +1101,9 @@ private theorem exitUnseatedEntrants (pq : .pq ≤ fork)
 
 /-- From PQ, the seat pass keeps the properties.
 
-The records that no longer attest go first, then the seat updates, and the unseated entrants
-exit. -/
+The records that no longer attest go first, then the seat updates.
+
+The unseated entrants exit last. -/
 private theorem seatPass (pq : .pq ≤ fork) {pruned seated : BeaconState preset fork}
     (prunedOk : pruneAttesterRecords state pq = .ok pruned)
     (seatedOk : Consensus.processSeatUpdates config pruned pq = .ok seated)
