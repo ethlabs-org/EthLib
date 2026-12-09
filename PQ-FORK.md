@@ -1289,16 +1289,20 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
 - `Kept.eligible` and `Run.eligibility_le_finalized` become `eligibility ≤ finalized ∨ (.pq ≤ fork ∧ PqScheduled v)`.
   `PqScheduled` holds for a replaced signer, whose eligibility marks the handover, and for an entrant scheduled through churn, whose activation is at least its eligibility plus `MAX_SEED_LOOKAHEAD`.
   Control: `eligible_obstruction`: a winning admission at epoch 10 with finalized 0 writes eligibility 11 and activation 15, and the replaced signer gets eligibility 15.
-- `CapStep.frozen`: `old exit = new exit ∨ (.pq ≤ f ∧ PqUnqueuedExit config new)`.
-  Both arms of `CapStep.withdrawal` take only the activation part of the exception: `.pq ≤ h ∧ w.activationEpoch = FAR`.
-  The first concludes `w.withdrawableEpoch = v.withdrawableEpoch ∨ …` for a slashed validator with an assigned exit.
-  The second concludes the slashings-vector bound `∨ …` for a newly slashed one.
-  `CapStep.unqueued` gains a third conjunct, which `trans` reads: from PQ, a validator with an assigned exit and activation `FAR` keeps activation `FAR`.
+- `CapStep.frozen`: `old exit = new exit ∨ (.pq ≤ h ∧ new exit = PQ_FORK_EPOCH)`, where `h` is the destination fork, for the exit that the upgrade lowers.
+  Control: `upgrade_lowers_assigned_exit` (`8fd8e28e0`).
+  `CapStep.withdrawal` has no PQ exception (workbench#13 r409).
+  A slashed validator with an assigned exit keeps its withdrawable epoch, and a newly slashed one gets the slashings-vector bound, at every fork.
+  Both arms once excused an activation of `FAR`, for the reserve exit that unit 3 removed; no PQ step builds that case.
+  `CapStep.unqueued` keeps its conjuncts on `PqUnqueuedExit` and on an activation of `FAR`.
+  The `withdrawal` and `frozen` proofs no longer need them to propagate an exception; `trans` still composes them to prove `unqueued` itself.
   `CapStep.run` and `Run.validatorCap_mono` keep their statements.
-  Control: `reserveExit_breaks_capStep` (`44e608fbb`): a slashed reserve validator goes from 14/14 to 11/11.
 - `SlashedActivated state` states that every slashed validator has an exit and an activation other than `FAR`.
-  `Run.newly_slashed_withdrawableEpoch`, `Run.slashed_withdrawableEpoch_mono_epoch` and `Run.slashed_withdrawable_eq` take `start : SlashedActivated x.state ∧ ∀ heze, x.fork < .pq → RegisteredValidatorsEligible x.state heze` and exclude the exception with it.
-  The latter two drop their premise that the queried validator has an assigned exit, since `start` supplies it.
+  `Run.newly_slashed_withdrawableEpoch`, `Run.slashed_withdrawableEpoch_mono_epoch` and `Run.slashed_withdrawable_eq` take `start : SlashedActivated x.state ∧ ∀ heze, x.fork < .pq → RegisteredValidatorsEligible x.state heze`.
+  Since `CapStep.withdrawal` has no PQ exception, each has a primary form without `start`, on a run from any state (workbench#13 r413).
+  They are `Run.newly_slashed_withdrawableEpoch_of_caps`, `Run.slashed_withdrawableEpoch_mono_epoch_of_assigned` and `Run.slashed_withdrawable_eq_of_assigned`.
+  The latter two take the premise that the queried validator has an assigned exit.
+  The forms with `start` stay as corollaries, so their callers keep their arguments; `start` supplies the exit there.
   `Run.slashedActivated_of` carries `start` along a run, and `Run.slashedActivated` proves `SlashedActivated` from genesis.
   Both need `CapOrder` and a positive `MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, because a slashing assigns an exit only then.
   `upgradeNext_pq_assigned` states that the PQ upgrade keeps the activation of a validator with an assigned exit when the Heze registrations are eligible.
@@ -1311,8 +1315,11 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
   The last case states that the validator before the reserve exit was never activated; proving the exception about the validator after the block needs a frame over the later block steps, which is open.
 - The `CapStep` companions `AssignedPartials`, `UnassignedEligibleBalance` and `ScheduledFree` take `f < .pq`; every reader is before Gloas.
   The pre-key charge conjunct of `CapStep.registry` takes `f < .pq`.
-  Control: `booking_raises_preKeyCharge`: at a `FAR` booking the charge of a replaced signer rises from 32 to 64 ETH.
-  Controls: `booking_unassigns_partial`, `booking_unassigns_underfunded` (both with a `FAR` consolidation cursor) and `booking_schedules_underfunded` (an ordinary cursor).
+  `UnassignedEligibleBalance` is forced, by `registry_exits_unseated` and `refund_breaks_unassignedEligibleBalance` (`review/pq-validator-caps/UnseatedRefundControl.lean`).
+  There the registry stage exits an unseated entrant with no activation, and at its withdrawable epoch the sweep withdraws its whole balance.
+  The old controls of the other three cuts ran `moveToActiveValidator`, which unit 3 removed.
+  `moveToAttestingSet` writes an activation only when it is `FAR`.
+  So the pre-key charge conjunct, `AssignedPartials` and `ScheduledFree` are not known to be forced on the current mechanism (workbench#13/7545323330, reasoned and not kernel-checked).
 - `processUpgrades_validators_of_electra` and `processUpgrades_retained_data` take `post.fork < .pq`, as `upgradeNext_validators_of_electra` does.
 - `advanceSlotAcross_consolidationQueue`, `departure_charges_le_window_electra_cap` and `queueCarry_le_of_tail` take `fork < .pq`.
   At PQ, admissions book consolidation churn, and the losing admission, the unseated entrants and the upgrade lowering assign exits without spending exit churn.
