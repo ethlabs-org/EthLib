@@ -1262,7 +1262,7 @@ The replacement for the FAR-activation suffix is recorded under "Fast confirmati
 - **Older entries:** where this file names the losing admission or a top-up booking, it describes the code before b002504af. The statements those entries cut keep their binders until their owners revisit them.
 - **Retired with their functions (r475):** `replaceSmallest_follow` and `applyTopUp_follow` in `Proofs/Transition/AttesterRecords` read `replaceSmallestAttestingValidator` and `applyTopUp`, so they are removed with them (b002504af :1840; #13/7552280074, r497).
   In the same file `ActivityStep.of_exitUnseatedEntrants` takes `pq`, and `processRegistryUpdates_follow` reads the registry pass alone, its index and epoch premises now unused (`_indexable`, `_live`; :1852).
-- **Removed pre-PQ wrapper (r546, r550):** `activeKept_advanceSlot` holds at every fork (0a45fc50f), so `activeKept_advanceSlot_of_beforePq`, whose `fork < .pq` premise was unused, is removed. `RunKept` reads `activeKept_advanceSlot`.
+- **Removed pre-PQ wrappers (r546, r550):** `activeKept_advanceSlot` and `activeKept_processEpoch` hold at every fork (0a45fc50f), so `activeKept_advanceSlot_of_beforePq` and `activeKept_processEpoch_of_beforePq`, whose `fork < .pq` premises were unused, are removed. `RunKept` and `EffectiveRise` read the all-fork lemmas.
 
 ### Q across the seat pass needs a finalized epoch below FAR
 
