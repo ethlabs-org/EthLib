@@ -782,8 +782,9 @@ This is an assumption, not a proof, like the honest XMSS votes above.
   The premise requires verification under the returned key; interpreting it as an honest signature assumes the first match contains the proposer's own key.
 - **Leaf:** `leanXmssVerify` rejects leaves below `XMSS_RESERVED_LEAVES`.
   The guide's protection rules (validator.md, *Protection best practices*) require every message the beacon chain verifies to use a leaf at or above it, so the honest signer's leaf passes that test.
-- **Cryptography:** that `xmss_sign` at an unreserved leaf yields a signature that leanXMSS verifies under the matching public key is assumed here.
-  Model A, which T-f50e1680 owns as a follow-up, would prove it with a concrete signer and `getXmssBlockSignature` in `HonestValidator.lean`.
+- **Cryptography:** that `xmss_sign` at an unreserved leaf yields a signature that leanXMSS verifies under the matching public key is assumed by the premise itself.
+  Model A proves it for the signer `Cryptography.Xmss.sign` (`verify_sign`), and `honestXmssBlockSignature_of_getXmssBlockSignature` discharges the premise for a block that `getXmssBlockSignature` signs.
+  That theorem still takes the registered key, the unreserved leaf and the block's epoch as premises, and the signer fails when a randomizer search finds no codeword.
 - **Not claimed:** leaf reuse.
   The guide forbids it, but consensus never checks it, so verification does not depend on it.
 - **Scope:** only the block-signature cuts move.

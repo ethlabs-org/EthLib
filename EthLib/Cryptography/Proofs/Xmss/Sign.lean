@@ -89,6 +89,30 @@ theorem verifyWith_signWith (sk : SecretKey) (idx : LeafIndex) (msg : Message)
   rw [Id.run_pure, root]
   exact decide_eq_true rfl
 
+/-- A signature that the signer makes carries the leaf index it was made at. -/
+theorem signWith_leafIndex (sk : SecretKey) (idx : LeafIndex) (msg : Message)
+    {signature : Signature} (signed : (signWith H sk idx msg).run = some signature) :
+    signature.leafIndex = idx := by
+  unfold signWith at signed
+  rw [Id.run_bind] at signed
+  generalize (layerSign H sk.publicParam (seedPrf H sk.seed) .bottom idx.toNat
+    msg.toArray).run = bottom at signed
+  rcases bottom with _ | bottom
+  · simp at signed
+  simp only [Id.run_bind] at signed
+  generalize (layerSign H sk.publicParam (seedPrf H sk.seed) .top (bottomTree idx)
+    (node H sk.publicParam (seedPrf H sk.seed) .bottom LAYER_HEIGHT (bottomTree idx)).run.toArray
+    ).run = top at signed
+  rcases top with _ | top
+  · simp at signed
+  simp only [Id.run_pure, Option.some.injEq] at signed
+  rw [← signed]
+
+/-- A signature that `sign` makes carries the leaf index it was made at. -/
+theorem sign_leafIndex (sk : SecretKey) (idx : LeafIndex) (msg : Message) {signature : Signature}
+    (signed : sign sk idx msg = some signature) : signature.leafIndex = idx :=
+  signWith_leafIndex hashId sk idx msg signed
+
 /-- Correctness of leanXMSS: a signature that `sign` makes verifies under `keyGen`. -/
 theorem verify_sign (sk : SecretKey) (idx : LeafIndex) (msg : Message) {signature : Signature}
     (signed : sign sk idx msg = some signature) :

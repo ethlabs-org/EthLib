@@ -93,8 +93,10 @@ inductive ValidatorDutyError where
   | pendingPayloadStatus (slot headSlot : Slot)
   /-- The aggregate signature is the point at infinity, so the aggregate is not broadcast. -/
   | aggregateAtInfinity
-  /-- From PQ the message needs a leanXMSS signature, and EthLib has no XMSS signer. -/
+  /-- From PQ the message needs a leanXMSS signature, which a BLS key does not make. -/
   | noXmssSigner
+  /-- From PQ, no randomizer of a leanXMSS signature search gives a codeword. -/
+  | noCodeword
 
 /-- The code of an error at the C boundary, one for each constructor. -/
 def ValidatorDutyError.code : ValidatorDutyError → UInt32
@@ -113,6 +115,7 @@ def ValidatorDutyError.code : ValidatorDutyError → UInt32
   | .pendingPayloadStatus .. => 13
   | .aggregateAtInfinity => 14
   | .noXmssSigner => 15
+  | .noCodeword => 16
 
 /-- The message of an error, with the values that its check compared. -/
 instance : ToString ValidatorDutyError where
@@ -140,6 +143,7 @@ instance : ToString ValidatorDutyError where
         "has a pending payload status"
     | .aggregateAtInfinity => "the aggregate signature is the point at infinity"
     | .noXmssSigner => "no XMSS signer: from PQ the message needs a leanXMSS signature"
+    | .noCodeword => "no randomizer of the leanXMSS signature search gives a codeword"
 
 /-! ## Assignments -/
 
@@ -359,6 +363,34 @@ def getBlockSignature (config : Config) (state : BeaconState preset fork)
     Except ValidatorDutyError BLSSignature :=
   -- The signature of the block under the proposer domain at the epoch of its slot.
   signAtEpoch config state DOMAIN_BEACON_PROPOSER (computeEpochAtSlot preset block.slot) block key
+
+/-- From PQ, `get_block_signature` at spec [71f90794f]: the leanXMSS signature of a block at a
+leaf, under the proposer domain at the epoch of its slot.
+
+The key holds the public parameter and the seed; the spec derives the parameter from its seed.
+
+The caller must sign each message at a new leaf, at or above `XMSS_RESERVED_LEAVES`.
+
+[71f90794f]: https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#signature
+-/
+def getXmssBlockSignature (config : Config) (state : BeaconState preset fork)
+    (block : BeaconBlock preset fork) (key : Cryptography.Xmss.SecretKey)
+    (leafIndex : Cryptography.Xmss.LeafIndex) : Except ValidatorDutyError XMSSSignature := do
+  -- The domain of proposers at the epoch of the slot, and the signing root of the block.
+  let domain ← (getDomain config state DOMAIN_BEACON_PROPOSER
+    (some (computeEpochAtSlot preset block.slot))).mapError .accessor
+  let signingRoot ← (computeSigningRoot block domain).mapError .ssz
+  -- `xmss_sign(privkey, leaf_index, signing_root)`, which fails when no randomizer gives a
+  -- codeword.
+  let some signature := Cryptography.Xmss.sign key leafIndex
+      (Cryptography.Hash.Keccak.Lanes4.read (packBytes signingRoot) 0)
+    | throw .noCodeword
+  -- Every signature encodes to `XMSS_SIGNATURE_SIZE` bytes.
+  return ⟨(Cryptography.Xmss.encodeSignature signature).data, by
+    simp only [Cryptography.Xmss.encodeSignature, Cryptography.Xmss.encodeLayerSignature,
+      Cryptography.Xmss.packDigests, Base.packBytes, ByteArray.data_append, Array.size_append,
+      Vector.size_toArray]
+    rfl⟩
 
 /-- The signature of attestation data, in its target epoch. -/
 def getAttestationSignature (config : Config) (state : BeaconState preset fork)
