@@ -121,7 +121,7 @@ These revisions are not a single passing build.
 - `processBlock_registeredEligible`: the draft adds the same bound; a successful PQ block with a self-build bid and a voluntary exit for validator 0 assigned exit epoch 70 and retained the registration.
   That witness no longer applies: the PQ block body carries no voluntary exits (`voluntaryExits : Until .pq fork …`, `Containers/Block.lean:120`).
   The cut is still forced through a slashing in the block: from PQ `removeValidatorPqRegistration` keeps the list (`Mutators.lean:163–169`), so `slashValidator` reaches `initiateValidatorExit`, which assigns a finite exit and keeps the registration.
-  The kernel control for the block slashing is T-bdd057f0's (#13 r399); this entry cites it once it lands.
+  Kernel control: `blockSlashing_not_registeredEligible` (`review/pq-unit3-f-controls/BlockSlashingControl.lean`, `work/caspar/pq-unit3-f-controls` at `3bbb83988`): a whole PQ block at slot 80 with one proposer slashing of registered validator 0 succeeds, gives it a finite exit and keeps the registrations.
   The theorem permits the witness's `acceptAll` signature checks and constant-true engine; this is not a claim about a BLS-valid block.
 - `processRegistryUpdates_registeredEligible`: the draft adds the same bound; the complete registry update ejected validator 0 at epoch 70 and retained the registration.
   Each transition was evaluated separately on the same minimal PQ input at `263eb5fe`: one active registered compounding validator, 16 ETH effective, exit initially `FAR`.
@@ -264,7 +264,7 @@ From PQ, `getActiveValidatorIndicesChecked` returns `.ok` of the record-based in
   From PQ the read never fails, so the overflow conclusion is false whenever an active position reaches `2^64`.
 - `lt_of_getActiveValidatorIndicesChecked_ok`: a successful read bounds every active position by `2^64` only before PQ.
   From PQ the read succeeds without converting any position, so success bounds none.
-  The kernel control for the PQ read is T-bdd057f0's (#13 r399); this entry cites it once it lands.
+  Kernel controls: `big_checked`, `eq_error_fails` and `lt_ok_fails` (`review/pq-unit3-f-controls/ActiveIndexControl.lean`, at `3bbb83988`): a PQ state with `2^64 + 1` registry entries and one record reads `.ok [0]`.
 - `mem_iff_of_getActiveValidatorIndicesChecked_ok`: membership is equivalent to an indexed validator satisfying fork-aware activity.
 - `mem_getActiveValidatorIndices_of_indexable`: the membership characterization under indexability uses fork-aware activity.
 - `mem_getActiveValidatorIndices`: the membership characterization under the registry size bound uses fork-aware activity.
@@ -1711,8 +1711,8 @@ The review column records what is on file; the r402 batch assigns the rest.
 
 | Theorem | Evidence | Landed | Review |
 |---|---|---|---|
-| `getActiveValidatorIndicesChecked_eq_error` | broken: from PQ the checked read returns the record indices unconverted (`Accessors.lean:213–214`), so it never overflows; control by T-bdd057f0 pending | `75c7db9d2` | pending |
-| `lt_of_getActiveValidatorIndicesChecked_ok` | broken: as the row above; success bounds no position; control by T-bdd057f0 pending | `75c7db9d2` | pending |
+| `getActiveValidatorIndicesChecked_eq_error` | broken: from PQ the checked read returns the record indices unconverted (`Accessors.lean:213–214`), so it never overflows; control `eq_error_fails` (`3bbb83988`) | `75c7db9d2` | pending |
+| `lt_of_getActiveValidatorIndicesChecked_ok` | broken: as the row above; success bounds no position; control `lt_ok_fails` (`3bbb83988`) | `75c7db9d2` | pending |
 | `dutiesResponse_sync_unknown` | removed: no sync committees (beacon-chain.md:220) | `d47bd19c4` | pending |
 | `bootstrapFor_ok_of_reachable` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | pending |
 | `bootstrapFor_error_iff_of_reachable` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | pending |
@@ -1780,7 +1780,7 @@ The review column records what is on file; the r402 batch assigns the rest.
 | `initiateValidatorExit_registeredEligible` | broken: the `slashValidator` witness at `263eb5fe` runs through it | `8f8d23e78` | reviewed, family not stated |
 | `queueConsolidation_registeredEligible` | broken: the source keeps its registration with a finite exit; no kernel control yet | `b72c4bbb6` | pending |
 | `slashValidator_registeredEligible` | broken: executable witness at `263eb5fe` | `b72c4bbb6` | reviewed, family not stated |
-| `processBlock_registeredEligible` | broken: a block slashing, as `slashValidator`; control by T-bdd057f0 pending | `b72c4bbb6` | reviewed, family not stated |
+| `processBlock_registeredEligible` | broken: a block slashing; control `blockSlashing_not_registeredEligible` (`3bbb83988`) | `b72c4bbb6` | reviewed, family not stated |
 | `processRegistryUpdates_registeredEligible` | broken: executable witness at `263eb5fe` | `b72c4bbb6` | reviewed, family not stated |
 | `registryLifecycle_upgradeNext` | broken: the upgrade lowers exits; control `upgrade_lowers_assigned_exit` (`8fd8e28e0`) | `b72c4bbb6` | pending |
 | `writesRegistry_processDepositRequest` | broken: the slot-7 request, checked by Lean reduction | `20ca840a8` | OpenAI ACCEPT, `3dc3d9cbd` |
