@@ -1075,7 +1075,7 @@ private theorem effectiveBalance_le_bidCapAt {s : BeaconState preset fork}
     (capped : EffectiveBalancesCapped s) {v : Validator} (member : v ∈ s.validators.data) :
     v.effectiveBalance.toNat ≤ bidCapAt preset .pq :=
   Nat.le_trans (UInt64.le_iff_toNat_le.mp (capped v member))
-    (Nat.le_trans (withdrawalMaxEffectiveBalance_le_bidCapAt electra v) (bidCapAt_le_largest fork))
+    (Nat.le_trans (capBoundAt_le_bidCapAt electra v) (bidCapAt_le_largest fork))
 
 /-- A consolidation request on capped effective balances keeps the end of the queue, or books once.
 
@@ -1154,7 +1154,7 @@ theorem consolidationCharged_foldlM_capped {electra : .pectra ≤ fork} (caps : 
       unfold getCurrentEpoch
       rw [(frame_processConsolidationRequest first).slot]
     have cappedM : EffectiveBalancesCapped m :=
-      (Internal.CapStep.consolidationRequest caps.compounding first).1.capped capped
+      (Internal.CapStep.consolidationRequest caps first).1.capped capped
     have tail := consolidationCharged_foldlM_capped caps cappedM later
     rw [epoch] at tail
     have := (consolidationCharged_processConsolidationRequest_capped capped first).trans tail
@@ -1505,12 +1505,12 @@ theorem Run.runChargedCapped {epochCharge : Nat}
   | _, .snoc pre (.slot ok) => by
     have head := Run.runChargedCapped law caps shared genesis pq pre
     have held := Run.invariant genesis.invariant (shared.append pre)
-    have capped := Run.effectiveBalance_capped (shared.append pre) genesis caps
+    have capped := Run.effectiveBalance_le_capBoundAt (shared.append pre) genesis caps
     simpa [Run.blocks] using
       head.trans (runChargedCapped_advanceSlotAcross law head.pq held.records capped ok)
   | _, .snoc pre (.block _ _ _ ok) => by
     have head := Run.runChargedCapped law caps shared genesis pq pre
-    have capped := Run.effectiveBalance_capped (shared.append pre) genesis caps
+    have capped := Run.effectiveBalance_le_capBoundAt (shared.append pre) genesis caps
     simpa [Run.blocks] using head.trans (runChargedCapped_block head.pq caps capped ok)
 
 /-- The ceiling of a run with capped charges.
