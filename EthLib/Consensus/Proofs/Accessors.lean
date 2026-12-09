@@ -118,6 +118,30 @@ theorem AttestingSetsTagged.of_kept {state after : BeaconState preset fork}
   have := tagged pq epoch attestingSet (same ▸ readOk) nonempty
   omega
 
+/-- A step keeps every read of an attesting set: the fork epoch and the ring are the same. -/
+def SetsKept (state after : BeaconState preset fork) : Prop :=
+  after.forkVersions.epoch = state.forkVersions.epoch ∧ after.attestingSets = state.attestingSets
+
+theorem SetsKept.refl (state : BeaconState preset fork) : SetsKept state state :=
+  ⟨rfl, rfl⟩
+
+theorem SetsKept.trans {first second third : BeaconState preset fork}
+    (one : SetsKept first second) (two : SetsKept second third) : SetsKept first third :=
+  ⟨two.1.trans one.1, two.2.trans one.2⟩
+
+/-- A step that writes neither the fork versions nor the ring keeps them. -/
+theorem SetsKept.of_eq {state after : BeaconState preset fork}
+    (versions : after.forkVersions = state.forkVersions := by rfl)
+    (ring : after.attestingSets = state.attestingSets := by rfl) : SetsKept state after :=
+  ⟨congrArg (·.epoch) versions, ring⟩
+
+/-- A step that keeps the sets keeps each read of them. -/
+theorem SetsKept.getAttestingSet_eq {state after : BeaconState preset fork}
+    (kept : SetsKept state after) (pq : .pq ≤ fork) (epoch : Epoch) :
+    getAttestingSet after pq epoch = getAttestingSet state pq epoch := by
+  unfold getAttestingSet
+  rw [kept.1, kept.2]
+
 /-- The attesting sets of a state are well formed: the bundle that a run proves.
 
 Every set that `getAttestingSet` returns has no repeated member.
