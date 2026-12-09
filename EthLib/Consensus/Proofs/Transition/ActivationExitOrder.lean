@@ -1916,6 +1916,13 @@ theorem Run.withdrawable_eq_exit_delay {first last : ForkedBeaconState preset}
       · exact .inr (.inr unq)
     · exact .inr (.inr unq)
 
+/-- From PQ, the current epoch of a state reached from genesis has reached the PQ fork epoch. -/
+theorem Run.pqForkEpoch_le {first last : ForkedBeaconState preset}
+    (run : Run config checks first last)
+    (genesis : Genesis (config := config) (checks := checks) first) :
+    .pq ≤ last.fork → config.PQ_FORK_EPOCH ≤ getCurrentEpoch last.state :=
+  (run.activationExitDelay genesis).2.2.2.2.2.2
+
 /-- From genesis, every validator exits no later than it can withdraw. -/
 theorem Run.exitWithdrawableOrder {first last : ForkedBeaconState preset}
     (run : Run config checks first last)

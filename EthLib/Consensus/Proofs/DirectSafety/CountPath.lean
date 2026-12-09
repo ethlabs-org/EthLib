@@ -57,13 +57,15 @@ theorem countPath_monotone (config : Config) (start : Nat) :
 theorem activeCount_le_refCount {g x : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g) :
     activeCount x.state ≤ referenceCount x := by
-  have indexable := (run_justified_separated shared genesis).1.registryIndexable
+  have holds := (run_justified_separated shared genesis).1
+  have indexable := holds.registryIndexable
   have inside : ∀ i ∈ getActiveValidatorIndices x.state (getCurrentEpoch x.state),
       i.toNat < x.state.validators.data.size := fun i member => by
     obtain ⟨v, found, _⟩ := (mem_getActiveValidatorIndices_of_indexable indexable).mp member
     exact (Array.getElem?_eq_some_iff.mp found).1
   have nodup : (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).Nodup :=
-    (getActiveValidatorIndices_sorted_of_indexable indexable _).imp
+    (getActiveValidatorIndices_sorted_of_indexable indexable
+      (fun pq => (holds.records pq).1 pq) _).imp
       fun {a b} less (same : a = b) => by
       subst same; exact UInt64.lt_irrefl _ less
   rw [activeCount, referenceCount, activeKeys, Finset.card_eq_sum_ones,
@@ -104,10 +106,12 @@ theorem activeCount_le_countPath {g x z : ForkedBeaconState preset}
   have within := z.state.validators.bound (Nat.lt_trans early (by decide))
   have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
   have later := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps tail.chainSteps)
-  have life := tail.registryLifecycle
+  have life := tail.registryLifecycle (Nat.lt_trans early (by decide))
   refine Nat.le_trans ?_ (windowActivations_le_countPath shared genesis tail early)
   have nodup : (getActiveValidatorIndices z.state (getCurrentEpoch z.state)).Nodup :=
-    (getActiveValidatorIndices_sorted within _).imp fun {a b} less (same : a = b) => by
+    (getActiveValidatorIndices_sorted within
+      (BeaconState.attesterRecordsUnique_of_lt (Nat.lt_trans early (by decide)) _) _).imp
+      fun {a b} less (same : a = b) => by
       subst same; exact UInt64.lt_irrefl _ less
   rw [activeCount, ← List.toFinset_card_of_nodup nodup,
     ← Finset.card_image_of_injective _ (fun a b same => UInt64.toNat_inj.mp same)]
@@ -115,6 +119,8 @@ theorem activeCount_le_countPath {g x z : ForkedBeaconState preset}
   obtain ⟨j, chosen, rfl⟩ := Finset.mem_image.mp member
   obtain ⟨v, found, active⟩ := (mem_getActiveValidatorIndices within).mp
     (List.mem_toFinset.mp chosen)
+  -- Before PQ an index counts when its validator is active.
+  replace active := isActiveValidator_of_isAttestingAtFork found active
   have activated := Consensus.Internal.assigned_of_active active
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq,
     UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt] at active
@@ -202,7 +208,7 @@ theorem active_recent_window_keys {g x y : ForkedBeaconState preset}
     change current.toNat ≠ 18446744073709551615 at different
     omega
   have later := currentEpoch_le_of_chainSteps tail.chainSteps
-  have life := tail.registryLifecycle
+  have life := tail.registryLifecycle (Nat.lt_trans early (by decide))
   have subset : activeKeys x.state ∪ (recentKeys y.state \
       (keysAt x.state (getActiveValidatorIndices x.state (getPreviousEpoch x.state)) \
         activeKeys x.state)) ⊆ indices.image key := by

@@ -2019,7 +2019,7 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
     (parent_above baseHeld walked hm blockOk) historicalBelow
   have membership := Execution.votersInHeadWindow_of_newlyActive ctx.anchored ctx.start
     (UInt64.le_of_eq ctx.anchorSlot) ctx.positive ctx.minLookahead maxLookahead ctx.ring
-    (fun w hw k low high => newlyActive w hw k low (high.trans hT))
+    (fun w hw k low high => newlyActive w hw k low (high.trans hT)) ctx.sound
   -- The member is viable at each time up to `T`, since every member is covered up to it.
   have viableAt : ∀ T', (e.world n).time ≤ T' → T' ≤ T →
       HonestHeadsCover (e := e) m (e.world n).time T' →

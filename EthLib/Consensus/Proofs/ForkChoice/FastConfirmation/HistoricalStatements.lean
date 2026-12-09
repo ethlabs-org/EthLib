@@ -166,15 +166,22 @@ def VotersInHeadWindow (parentRoot : Root) (first last : Nat) : Prop :=
 
 /-- The voters activated at the target of a vote two epochs after the parent are in the window.
 
+From PQ, so are the voters whose attester record starts at the target.
+
 Every other voter below the parent lies in the window by a proof. -/
 def NewlyActiveVotersInHeadWindow (parentRoot : Root) (first last : Nat) : Prop :=
   ∀ w ∈ J, ∀ k, first ≤ (e.world k).time → (e.world k).time ≤ last →
-    ∀ parent members v attestation (targetState : BeaconState preset fork) (voter : Validator),
+    ∀ parent members v attestation (targetState : BeaconState preset fork),
     VoteInHeadWindow config ((e.world k).state w) parentRoot parent members v attestation →
     (computeEpochAtSlot preset parent.slot).toNat + 2 = attestation.data.target.epoch.toNat →
     ((e.world k).state w).checkpointStates[attestation.data.target]? = some targetState →
-    targetState.validators.data[v.toNat]? = some voter →
-    voter.activationEpoch = attestation.data.target.epoch →
+    -- The voter is activated at the target in the target state.
+    ((∃ voter : Validator, targetState.validators.data[v.toNat]? = some voter ∧
+        voter.activationEpoch = attestation.data.target.epoch) ∨
+      -- Or, from PQ, its attester record there starts at the target.
+      ∃ (pq : .pq ≤ fork) (record : AttesterRecord),
+        getAttesterRecord? targetState pq v = some record ∧
+          record.attesterActivationEpoch = attestation.data.target.epoch) →
     v ∈ members
 
 /-- Honest stores do not hold the parent of the anchor before the deadline. -/
