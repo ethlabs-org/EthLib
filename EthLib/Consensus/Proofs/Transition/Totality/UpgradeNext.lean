@@ -148,9 +148,7 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (slotRoom : ((getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64)
-    (merged : ∀ m, mergeConsolidationRegistrations pre = .ok m →
-      (∀ r ∈ (m.validatorPqRegistrations (by decide)).data,
-        r.validatorIndex.toNat < m.validators.data.size) ∧
+    (drawable : ∀ m, mergeConsolidationRegistrations pre = .ok m →
       ∀ delay out, computeValidators delay m = .ok out →
         ∀ post : BeaconState preset .pq, post.validators.data = out →
           post.randaoMixes.elements = m.randaoMixes.elements →
@@ -164,10 +162,17 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
   obtain ⟨m, mergeOk⟩ := mergeConsolidationRegistrations_exists_ok slots increment stored matched
     room inRegistry supply
   have epoch := mergeConsolidationRegistrations_epoch mergeOk
-  obtain ⟨registered, drawable⟩ := merged m mergeOk
+  -- The merge keeps the registry's size and keeps a subset of the registrations.
+  obtain ⟨size, kept, -⟩ := mergeConsolidationRegistrations_keeps mergeOk
+  have registered : ∀ r ∈ (m.validatorPqRegistrations (by decide)).data,
+      r.validatorIndex.toNat < m.validators.data.size := by
+    intro r member
+    rw [kept] at member
+    rw [size]
+    exact inRegistry r (Array.mem_filter.mp member).1
   obtain ⟨mid, upgraded⟩ := upgradeToPqMerged_exists_ok (pre := m) (by rw [epoch]; exact delayRoom)
     registered ptc (by rw [epoch]; exact seedRoom) lookahead (by rw [epoch]; exact slotRoom)
-    (by rw [epoch]; exact drawable)
+    (by rw [epoch]; exact drawable m mergeOk)
   obtain ⟨post, restarted⟩ := restart m mid mergeOk upgraded
   refine ⟨post, ?_⟩
   unfold upgradeToPq
