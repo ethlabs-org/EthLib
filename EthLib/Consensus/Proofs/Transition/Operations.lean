@@ -1943,29 +1943,49 @@ theorem processOperationsGloas_steps {body : BeaconBlockBody preset fork}
     {gloas : .glamsterdam ≤ fork}
     (computed : processOperationsGloas config checks state body gloas parentSlot = .ok after) :
     ∃ run : OperationsGloasRun config checks state body gloas parentSlot, after = run.result := by
-  unfold processOperationsGloas at computed
-  simp only [bind_unit_ok_iff, checkCount, ensure_ok_iff] at computed
-  obtain ⟨deposit, proposers, attesters, attestations, tail⟩ := computed
-  have noDeposit (before : fork < .hegota) : (body.deposits before).data.size = 0 := by
-    simpa only [before, ↓reduceDIte, ensure_ok_iff] using deposit
   have capella : .shapella ≤ fork := Nat.le_trans (by decide) gloas
+  -- The types of the lists bound their counts, so only the PQ signature cap is checked.
+  have noDeposit (before : fork < .hegota) : (body.deposits before).data.size = 0 := by
+    simpa [gloas] using (body.deposits before).bound
+  have exits : body.exits.size ≤ preset.MAX_VOLUNTARY_EXITS.toNat := by
+    unfold BeaconBlockBody.exits
+    split
+    · exact (body.voluntaryExits _).bound
+    · exact Nat.zero_le _
+  have changes : body.credentialChanges.size ≤ preset.MAX_BLS_TO_EXECUTION_CHANGES.toNat := by
+    unfold BeaconBlockBody.credentialChanges
+    split
+    · exact (body.blsToExecutionChanges _).bound
+    · exact Nat.zero_le _
+  have attesters : body.attesterSlashings.data.size ≤ preset.MAX_ATTESTER_SLASHINGS_ELECTRA.toNat :=
+    by simpa [parameters, show Fork.pectra ≤ fork from Nat.le_trans (by decide) gloas] using
+      body.attesterSlashings.bound
+  have attestations : body.attestations.data.size ≤ preset.MAX_ATTESTATIONS_ELECTRA.toNat := by
+    simpa [parameters, show Fork.pectra ≤ fork from Nat.le_trans (by decide) gloas] using
+      body.attestations.bound
+  have payloads : body.payloadVotes.size ≤ preset.MAX_PAYLOAD_ATTESTATIONS.toNat := by
+    unfold BeaconBlockBody.payloadVotes
+    split
+    · exact (body.payloadAttestations _).bound
+    · exact Nat.zero_le _
+  unfold processOperationsGloas at computed
   by_cases before : fork < .pq
   · have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
-    simp only [before, notPq, ↓reduceIte, ↓reduceDIte, bind_unit_ok_iff, ensure_ok_iff,
-      ← Array.foldlM_toList] at tail
-    obtain ⟨exits, changes, payloads, folds⟩ := tail
-    simp only [bind_ok_iff] at folds
-    obtain ⟨p, hp, s, hs, a, ha, e, he, c, hc, hv⟩ := folds
-    refine ⟨⟨p, s, a, e, c, after, noDeposit, proposers, attesters, attestations,
-      fun pq => absurd pq (Nat.not_le_of_lt before), ?_, ?_, ?_, hp, hs, ha, ?_, ?_, ?_⟩, rfl⟩ <;>
+    simp only [notPq, ↓reduceIte, before, ↓reduceDIte, bind_ok_iff,
+      ← Array.foldlM_toList] at computed
+    obtain ⟨p, hp, s, hs, a, ha, e, he, c, hc, hv⟩ := computed
+    refine ⟨⟨p, s, a, e, c, after, noDeposit, body.proposerSlashings.bound,
+      attesters, attestations, fun pq => absurd pq notPq, exits,
+      changes, payloads, hp, hs, ha, ?_, ?_, ?_⟩, rfl⟩ <;>
       simp only [BeaconBlockBody.exits, BeaconBlockBody.credentialChanges,
         BeaconBlockBody.payloadVotes, before, capella, gloas, and_self, ↓reduceDIte] <;> assumption
   · have pq : .pq ≤ fork := Nat.le_of_not_gt before
-    simp only [pq, before, ↓reduceIte, ↓reduceDIte, ensure_ok_iff, bind_ok_iff,
-      ← Array.foldlM_toList, pure, Except.pure, Except.ok.injEq] at tail
-    obtain ⟨_, budget, p, hp, s, hs, a, ha, rfl⟩ := tail
-    refine ⟨⟨p, s, a, a, a, a, noDeposit, proposers, attesters, attestations, fun _ => budget,
-      ?_, ?_, ?_, hp, hs, ha, ?_, ?_, ?_⟩, rfl⟩ <;>
+    simp only [pq, ↓reduceIte, before, ↓reduceDIte, checkCount, ensure_ok_iff,
+      bind_ok_iff, ← Array.foldlM_toList, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, budget, p, hp, s, hs, a, ha, rfl⟩ := computed
+    refine ⟨⟨p, s, a, a, a, a, noDeposit, body.proposerSlashings.bound,
+      attesters, attestations, fun _ => budget, exits, changes,
+      payloads, hp, hs, ha, ?_, ?_, ?_⟩, rfl⟩ <;>
       simp [BeaconBlockBody.exits, BeaconBlockBody.credentialChanges, BeaconBlockBody.payloadVotes,
         before, pure, Except.pure]
 
@@ -1988,17 +2008,14 @@ theorem processOperationsGloas_eq_result {body : BeaconBlockBody preset fork}
       List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at exits changes payloads he hc hv
   · have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
     unfold processOperationsGloas
-    split <;> simp [*, run.noDeposit, checkCount, ensure, run.proposerSlashingsBounded,
-      run.attesterSlashingsBounded, run.attestationsBounded, ← Array.foldlM_toList,
-      run.proposerSlashedOk, run.attesterSlashedOk, run.attestedOk, OperationsGloasRun.result,
-      bind, Except.bind, pure, Except.pure]
+    simp [↓reduceIte, *, ← Array.foldlM_toList, run.proposerSlashedOk, run.attesterSlashedOk,
+      run.attestedOk, OperationsGloasRun.result, bind, Except.bind]
   · have pq : .pq ≤ fork := Nat.le_of_not_gt before
     have budget := run.signaturesBounded pq
     unfold processOperationsGloas
-    split <;> simp [*, run.noDeposit, checkCount, ensure, run.proposerSlashingsBounded,
-      run.attesterSlashingsBounded, run.attestationsBounded, ← Array.foldlM_toList,
-      run.proposerSlashedOk, run.attesterSlashedOk, run.attestedOk, OperationsGloasRun.result,
-      bind, Except.bind, pure, Except.pure]
+    simp [↓reduceIte, *, checkCount, ensure, ← Array.foldlM_toList, run.proposerSlashedOk,
+      run.attesterSlashedOk, run.attestedOk, OperationsGloasRun.result, bind, Except.bind, pure,
+      Except.pure]
 
 /-- From Gloas, a successful step of the operations of a block is a run of the operations of Gloas.
 
