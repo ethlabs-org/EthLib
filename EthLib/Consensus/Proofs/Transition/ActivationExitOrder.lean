@@ -117,8 +117,8 @@ private def Reached (epoch : Epoch) (v : Validator) : Prop :=
 private def Activated (config : Config) (s : BeaconState preset fork) : Prop :=
   ∀ v ∈ s.validators.data, Reached (getCurrentEpoch s) v ∨ Unq config fork v
 
-/-- From PQ, a late registration gave an activated validator an eligibility epoch after its
-activation (spec b002504af, pq/beacon-chain.md:2713). The activation is at most the epoch. -/
+/-- From PQ, an eligibility epoch after the activation, as a late registration's write leaves it
+(spec b002504af, pq/beacon-chain.md:2713). The activation is at most the epoch. -/
 private abbrev LateElig (f : Base.Fork) (epoch : Epoch) (v : Validator) : Prop :=
   .pq ≤ f ∧ v.activationEpoch < v.activationEligibilityEpoch ∧ v.activationEpoch ≤ epoch
 
@@ -1890,10 +1890,11 @@ theorem Run.exit_activated {first last : ForkedBeaconState preset}
     ((run.activationExitDelay genesis).2.2.2.2.2.1 v (Array.mem_of_getElem? found))
 
 /-- From genesis, a validator with an assigned activation was eligible by the finalized epoch, or,
-from PQ, late-registered: its eligibility epoch then comes after its activation.
+from PQ, its eligibility epoch comes after its activation.
 
-This holds at every fork. A late registration sets the eligibility epoch of an active validator
-to the epoch after the current one (spec b002504af, pq/beacon-chain.md:2713). -/
+This holds at every fork. The strict inequality is a consequence of a late write: a late
+registration sets the eligibility epoch of an active validator to the epoch after the current one
+(spec b002504af, pq/beacon-chain.md:2713), above the finalized epoch until finality reaches it. -/
 theorem Run.eligibility_le_finalized {first last : ForkedBeaconState preset}
     (run : Run config checks first last)
     (genesis : Genesis (config := config) (checks := checks) first) :
