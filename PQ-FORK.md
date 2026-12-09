@@ -2841,3 +2841,10 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
   - `refill` holds the first `min MAX_ACTIVE_VALIDATORS size` bookings;
   - `deposits` holds the rest, at most `MAX_PENDING_DEPOSITS_PER_EPOCH` of them, since the seat input has at most that many new validators.
 - Form: #13/7556148946, accepted at r557.
+
+## The two-thirds leak bound reads the counted indices
+
+- **Why the statement changes:** from PQ the active balance counts the attesting set, not every active validator of the registry. So `covered` now quantifies over the indices that the active balance reads. The old form quantified over registry positions whose validator is active.
+- **The four statements** (`twoThirds_of_effectiveBalance_le` and `twoThirds_of_leak` in InactivityLeakStake, `twoThirds_of_leakRun` in InactivityLeakRun, `twoThirds_of_leakRun_start` in InactivityLeakVoterRun) take `covered : ∀ i ∈ getActiveValidatorIndices state (getCurrentEpoch state), i ∈ voters ∨ i.toNat ∈ absents`, read in the final state. Before, it was `∀ j < size, isActiveValidator validators[j] (getCurrentEpoch state) → j.toUInt64 ∈ voters ∨ j ∈ absents`. Their conclusions are unchanged.
+- **No ring premise (a5f9, r703):** each counted index is a position of the registry by the first conjunct of `getTotalBalance_ok_iff_stake`, applied to `getTotalActiveBalance_ok active`. So the statements take neither `AttestingSetsInRange` nor `AttestingSetsActive`.
+- **Before PQ** the counted indices are the active positions, so the new `covered` says what the old one said.

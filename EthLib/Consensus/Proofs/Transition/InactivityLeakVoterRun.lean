@@ -407,9 +407,6 @@ theorem twoThirds_of_leakRun_start (altair : .altair ≤ fork)
     (quiet : ∀ j ∈ absents, ∀ t < epochs,
       Relation.ReflTransGen (QuietStep config checks j (keys j)) (slotted t) (states (t + 1)))
     (within : ∀ t ≤ epochs, (states t).RegistryWithinLimit)
-    -- From PQ the final active balance counts the attesting set: registered, active members.
-    (inRange : AttestingSetsInRange (states epochs))
-    (activeSets : AttestingSetsActive (states epochs))
     (unnamed : ∀ j ∈ absents, ∀ t < epochs, ∀ electra : .pectra ≤ fork,
       ∀ deposit ∈ ((states t).pendingDeposits electra).data, deposit.pubkey ≠ keys j)
     (untargeted : ∀ t < epochs, ∀ electra : .pectra ≤ fork,
@@ -474,12 +471,11 @@ theorem twoThirds_of_leakRun_start (altair : .altair ≤ fork)
     -- In the final state, these two only name the totals.
     (active : getTotalActiveBalance (states epochs) = .ok total)
     (voting : getTotalBalance (states epochs) voters = .ok voterTotal)
-    -- In the final state, each active validator is a voter or an absent validator.
+    -- In the final state, each index that the active balance counts is a voter or absent.
     --
     -- That is the only assumption on the final state.
-    (covered : ∀ j (inside : j < (states epochs).validators.data.size),
-      isActiveValidator (states epochs).validators.data[j] (getCurrentEpoch (states epochs)) =
-        true → j.toUInt64 ∈ voters ∨ j ∈ absents)
+    (covered : ∀ i ∈ getActiveValidatorIndices (states epochs) (getCurrentEpoch (states epochs)),
+      i ∈ voters ∨ i.toNat ∈ absents)
     -- The run lasts at least the number of epochs of the trace bound.
     --
     -- That number depends only on the threshold, the starting absent balances and the constants.
@@ -523,7 +519,6 @@ theorem twoThirds_of_leakRun_start (altair : .altair ≤ fork)
     rw [totalEq, Models.stake, List.sum_toFinset _ distinct]
     exact Nat.le_trans (List.sum_le_sum each) (Nat.le_max_right _ _)
   exact twoThirds_of_leakRun altair apart bands biasPos quotientPos ends epochSlot quiet within
-    inRange activeSets
     unnamed untargeted capped absent started largestAligned thresholdAligned wide active voting
     covered (Nat.le_trans strong summed) long
 

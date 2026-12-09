@@ -273,9 +273,6 @@ theorem twoThirds_of_leakRun (altair : .altair ≤ fork)
       Relation.ReflTransGen (QuietStep config checks j (keys j)) (slotted t) (states (t + 1)))
     -- The registry stays within its limit, up to the final state.
     (within : ∀ t ≤ epochs, (states t).RegistryWithinLimit)
-    -- From PQ the final active balance counts the attesting set: registered, active members.
-    (inRange : AttestingSetsInRange (states epochs))
-    (activeSets : AttestingSetsActive (states epochs))
     -- No pending deposit carries the key of one, and no pending consolidation targets one.
     (unnamed : ∀ j ∈ absents, ∀ t < epochs, ∀ electra : .pectra ≤ fork,
       ∀ deposit ∈ ((states t).pendingDeposits electra).data, deposit.pubkey ≠ keys j)
@@ -320,10 +317,9 @@ theorem twoThirds_of_leakRun (altair : .altair ≤ fork)
     --
     -- The voters need not be active, so their balance may count inactive validators.
     (voting : getTotalBalance (states epochs) voters = .ok voterTotal)
-    -- In the final state, each active validator is a voter or an absent validator.
-    (covered : ∀ j (inside : j < (states epochs).validators.data.size),
-      isActiveValidator (states epochs).validators.data[j] (getCurrentEpoch (states epochs)) =
-        true → j.toUInt64 ∈ voters ∨ j ∈ absents)
+    -- In the final state, each index that the active balance counts is a voter or absent.
+    (covered : ∀ i ∈ getActiveValidatorIndices (states epochs) (getCurrentEpoch (states epochs)),
+      i ∈ voters ∨ i.toNat ∈ absents)
     -- Twice the number of absent validators times the threshold is at most the voters' balance.
     --
     -- That balance is read in the final state.
@@ -352,8 +348,7 @@ theorem twoThirds_of_leakRun (altair : .altair ≤ fork)
   have stalled : ∀ t < epochs,
       (slotted t).finalizedCheckpoint.epoch ≤ (states t).finalizedCheckpoint.epoch :=
     fun t during => (stopped t during).2
-  refine .inr (twoThirds_of_effectiveBalance_le (within epochs (Nat.le_refl _)) inRange activeSets
-    active voting
+  refine .inr (twoThirds_of_effectiveBalance_le (within epochs (Nat.le_refl _)) active voting
     covered (fun j member inside => ?_) strong)
   obtain ⟨validator, balance, found, keyed, held, startAligned, startAbove, bounded⟩ :=
     started j member
