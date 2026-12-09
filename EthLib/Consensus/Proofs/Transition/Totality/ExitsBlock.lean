@@ -255,6 +255,23 @@ private theorem Plain.of_validators {a b : BeaconState preset fork}
   ⟨slot, ⟨[], by simp [keys, validators], by simp⟩, exitQueue, consolidationQueue, churn,
     consolidationChurn⟩
 
+/-- From PQ a late registration writes one eligibility epoch, which no key reads. -/
+private theorem Plain.of_lateRegistration {a b : BeaconState preset fork} {pq : .pq ≤ fork}
+    {request : ValidatorPQRegistrationRequest}
+    (ok : processValidatorPqRegistrationRequestPq a pq request = .ok b) : Plain a b := by
+  rcases processValidatorPqRegistrationRequestPq_eq ok with rfl | ⟨position, inside, _, _, -, -, -,
+    rfl⟩
+  · exact Plain.refl _
+  · refine ⟨rfl, ⟨[], ?_, by simp⟩, rfl, rfl, rfl, rfl⟩
+    simp only [keys, writeLateRegistration, BeaconState.putValidator, List.append_nil,
+      Serialization.Ssz.RootedForkList.data_set, Array.toList_set, List.map_set]
+    have at_position : (List.map (fun v : Validator => (v.exitEpoch, v.effectiveBalance))
+        a.validators.data.toList)[position]'(by simpa using inside) =
+        (a.validators.data[position].exitEpoch, a.validators.data[position].effectiveBalance) := by
+      simp
+    rw [← at_position]
+    exact List.set_getElem_self _
+
 /-- A plain step keeps the bounds for free. -/
 private theorem Plain.moves {a b : BeaconState preset fork} (plain : Plain a b) :
     Moves config start ceiling 0 a b := fun r u holds => by
@@ -1041,10 +1058,13 @@ private theorem moves_parentPayload (rates : Rates preset config)
       exact Plain.of_validators
     exact ((common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk).trans
       last.moves).mono (by omega)
-  · obtain ⟨_, _, _, _, _, exited, preregistered, requested, _, settledOk, depositsOk,
-      withdrawalsOk, consolidationsOk, buildersOk, exitsOk, preregisteredOk, requestedOk, -,
-      recorded⟩ := applyParentExecutionPayload_ok_of_pq pq applied
-    -- From PQ a preregistration writes its own list, and an exit request spends nothing.
+  · obtain ⟨_, _, _, _, _, exited, registered, preregistered, requested, _, settledOk,
+      depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, registeredOk,
+      preregisteredOk, requestedOk, -, recorded⟩ := applyParentExecutionPayload_ok_of_pq pq applied
+    -- From PQ a late registration writes one eligibility epoch, which no key reads.
+    have registeredPlain := foldlM_ok_rel Plain Plain.refl Plain.trans
+      (fun _ _ _ ok => Plain.of_lateRegistration ok) registeredOk
+    -- A preregistration writes its own list, and an exit request spends nothing.
     have preregisteredPlain := foldlM_ok_rel Plain Plain.refl Plain.trans (fun _ _ _ ok => by
         obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
         exact Plain.of_validators) preregisteredOk
@@ -1054,7 +1074,8 @@ private theorem moves_parentPayload (rates : Rates preset config)
       rw [recorded]
       exact Plain.of_validators
     exact ((common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk).trans
-      (preregisteredPlain.moves.trans (requestedMoves.trans last.moves))).mono (by simp)
+      ((registeredPlain.trans preregisteredPlain).moves.trans
+        (requestedMoves.trans last.moves))).mono (by simp)
 
 /-- The proposer slashings of a body, then attester slashings, keep the bounds and spend nothing. -/
 private theorem moves_slashings (rates : Rates preset config) {body : BeaconBlockBody preset fork}
