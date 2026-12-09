@@ -1268,7 +1268,10 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
         rw [← split] at sIn
         obtain ⟨v, voter, rfl⟩ := singleOf s sIn
         exact ⟨_, eligible v voter⟩)
-      sameData signatureBudget committeesFit))
+      sameData signatureBudget fun _ looped _ data members gIn =>
+        committeesFit data members fun m mIn =>
+          let facts := collected_group_members looped sameData gIn m mIn
+          ⟨facts.1, facts.2.1, _, facts.2.2⟩))
     conditions.holds.within unique committeeRoom signaturesFit groupsFit sameData
   set out := Classical.choose (computeBlockAttestations_ok (config := config) (checks := .bls)
       (state := state) (singles := singles.take cap ++ singles.drop cap)
@@ -1276,7 +1279,10 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
         rw [← split] at sIn
         obtain ⟨v, voter, rfl⟩ := singleOf s sIn
         exact ⟨_, eligible v voter⟩)
-      sameData signatureBudget committeesFit) with outEq
+      sameData signatureBudget fun _ looped _ data members gIn =>
+        committeesFit data members fun m mIn =>
+          let facts := collected_group_members looped sameData gIn m mIn
+          ⟨facts.1, facts.2.1, _, facts.2.2⟩) with outEq
   -- Each group holds the data of a slot of the gap.
   have groupSlot : ∀ g ∈ groups, ∃ slot ∈ window, g.1 = voteData slot := by
     intro g gIn

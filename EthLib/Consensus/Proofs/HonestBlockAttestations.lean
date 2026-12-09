@@ -1119,26 +1119,43 @@ theorem computeBlockAttestations_groups {config : Config} {checks : SignatureChe
     computed within unique room (by simp [demandPairs]) (by simp [demandPairs]) sameData
   exact ⟨groups, collected⟩
 
+/-- A group of a successful collector loop holds eligible singles of the input with its data. -/
+theorem collected_group_members {config : Config} {checks : SignatureChecks}
+    {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
+    {st : Array CollectorGroup × Nat}
+    (looped : forIn singles ((#[] : Array CollectorGroup), 0) (collectBody config checks state) =
+      .ok st)
+    (sameData : SameDataAtRoot config checks state singles)
+    {key : Root} {data : AttestationData} {members : List SingleAttestationPq}
+    (gIn : (key, data, members) ∈ st.1.toList) :
+    ∀ m ∈ members, m ∈ singles ∧ m.data = data ∧
+      collectCheck config checks state m = .ok (some key) := by
+  obtain ⟨⟨read, readPrefix, inv⟩, -⟩ := collect_loop (pre := []) (suf := singles) looped
+    (by simp [demandPairs]) (by simp [demandPairs])
+  obtain ⟨-, ⟨w, wIn, wData⟩, eligible⟩ := inv.group _ gIn
+  intro m mIn
+  exact ⟨readPrefix.subset (eligible m mIn).1,
+    (sameData m (readPrefix.subset (eligible m mIn).1) w (readPrefix.subset (eligible w wIn).1)
+      key (eligible m mIn).2 (eligible w wIn).2).trans wData, (eligible m mIn).2⟩
+
 /-- The collector succeeds when every read of its checks succeeds.
 
 Eligible singles with one data root must have one data.
 
 The signature cap must fit the signatures of an attestation.
 
-The committees of each group must fit the bits of an attestation.
+The committees of each group that the collector loop forms must fit the bits of an attestation.
 
-The emission checks that (`HonestProposer.lean:353–368`).
-
-A group is eligible singles of the input that share one data. -/
+The emission checks that (`HonestProposer.lean:353–368`). -/
 theorem computeBlockAttestations_ok {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
     (reads : ∀ s ∈ singles, ∃ result, collectCheck config checks state s = .ok result)
     (sameData : SameDataAtRoot config checks state singles)
     (budget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
       preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
-    (committeesFit : ∀ (data : AttestationData) (members : List SingleAttestationPq),
-      (∀ m ∈ members, m ∈ singles ∧ m.data = data ∧
-        ∃ key, collectCheck config checks state m = .ok (some key)) →
+    (committeesFit : ∀ st, forIn singles ((#[] : Array CollectorGroup), 0)
+        (collectBody config checks state) = .ok st →
+      ∀ key data members, (key, data, members) ∈ st.1.toList →
       ∀ committees, List.Forall₂ (fun i c => getBeaconCommittee state data.slot i = .ok c)
         (sortedSet (members.map (·.committeeIndex))) committees →
       (committees.map Array.size).sum ≤ maxAttesters preset .pq) :
@@ -1166,8 +1183,7 @@ theorem computeBlockAttestations_ok {config : Config} {checks : SignatureChecks}
     -- The bits are the seats of the group's committees, which fit.
     obtain ⟨committees, committeesRead, bitsEq⟩ := committees_loop loopOk
     have bitsFit : bits.size ≤ maxAttesters preset .pq := by
-      have sum := committeesFit data members (fun m mIn => ⟨readPrefix.subset (eligible m mIn).1,
-        memberData m mIn, _, (eligible m mIn).2⟩) committees committeesRead
+      have sum := committeesFit st looped key data members gIn' committees committeesRead
       rw [bitsEq]
       simpa [groupSeats, List.length_flatMap] using sum
     -- The members number at most the pairs held, so at most the signature cap.
