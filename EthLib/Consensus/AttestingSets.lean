@@ -154,6 +154,25 @@ def computeOrbit (config : Config) (state : BeaconState preset fork) (epoch : Ep
     | none => throw (.indexOutOfRange position)
   return drawn.mergeSort
 
+/-- The parameter invariant `CORE_SIZE + ORBIT_SIZE ≤ ATTESTING_SET_LIMIT`: a full core and a full
+orbit fit the SSZ bound of their lists.
+
+The spec states it only in a note of its preset table (pq/beacon-chain.md, Misc, at 0ea9ee01d) and
+in its configuration tests; no spec function asserts it. `computeAttestingSet` checks each list
+against the limit as the SSZ container does. -/
+def AttestingSetFits (preset : Preset) (config : Config) : Prop :=
+  config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat ≤ preset.ATTESTING_SET_LIMIT.toNat
+
+instance (preset : Preset) (config : Config) : Decidable (AttestingSetFits preset config) := by
+  unfold AttestingSetFits
+  infer_instance
+
+/-- The mainnet parameters fit: `6144 + 2048 ≤ 16384`. -/
+theorem attestingSetFits_mainnet : AttestingSetFits Preset.mainnet Config.mainnet := by decide
+
+/-- The minimal parameters fit: `6144 + 2048 ≤ 16384`. -/
+theorem attestingSetFits_minimal : AttestingSetFits Preset.minimal Config.minimal := by decide
+
 /-- A list of validator indices as `AttestingSetIndices`, or `listFull` past
 `ATTESTING_SET_LIMIT`, where SSZ raises. -/
 def toAttestingSetIndices (indices : List ValidatorIndex) :
