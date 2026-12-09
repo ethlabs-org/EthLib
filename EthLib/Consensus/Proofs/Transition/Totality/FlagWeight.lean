@@ -244,8 +244,6 @@ theorem advanceSlot_flagsKept {state after : BeaconState preset fork}
     rw [show getBaseRewardTotal config _ = getBaseRewardTotal config state from by
       apply getBaseRewardTotal_congr
       · rfl
-      · intro _
-        rfl
       · simp only [getCurrentEpoch, epoch]]
 
 /-- An empty slot that does not end an epoch keeps the bound on the weight of the flags. -/

@@ -3115,8 +3115,7 @@ theorem effectiveFall_le
       -- The justified state reads the registry and the epoch of `z`.
       have totalJ : getBaseRewardTotal config justified = getBaseRewardTotal config state := by
         have same : getBaseRewardTotal config justified = getBaseRewardTotal config z.state :=
-          getBaseRewardTotal_congr Jvalidators
-            (fun pq => by rw [justifiedSame.2.2.2.2, cachedEq]) (JEpoch.trans zEpochR.symm)
+          getBaseRewardTotal_congr Jvalidators (JEpoch.trans zEpochR.symm)
         rw [same, baseTotalAt (boundary.append toZ) zEpochR,
           ← baseTotalAt (boundary.append tailP) callEpoch]
       have baseRead : ∀ t reward, getBaseRewardTotal config justified = .ok t →
