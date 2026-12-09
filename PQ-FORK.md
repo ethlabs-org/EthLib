@@ -332,6 +332,10 @@ The switch proof uses `pqStored` and `pq` to read back the PQ maximum and prove 
 The retired fact itself holds on every preset, since the switch writes only credentials; this is a stronger premise, not a counterexample.
 `processBlock_validatorCap_mono` takes `CapOrder` for the same reason (r553).
 Their callers in `Apriori/Penalties` already have it.
+`Step.balanceEvents_sites`, `Apriori.Internal.slashing_step_count_le` and `Apriori.Internal.slashing_credits_le` take `caps : CapOrder preset` in place of `compounding` too, with conclusions unchanged (r611).
+They read `processConsolidationRequest_validatorCap_mono`, which needs the whole order, and before Gloas the bound is the cap.
+Their callers pass `caps` instead of `caps.compounding`.
+The pre-PQ cut of `Apriori.Internal.effectiveAt_le_withdrawalMax` belongs to its split into `effectiveAt_le_capBoundAt` and `effectiveAt_le_withdrawalMax_of_lt_pq` (r626).
 
 ### The epoch limit before Altair reads the 8192 ETH cap
 
