@@ -127,7 +127,7 @@ theorem ProposersDrawEnd.of_atCap {state : BeaconState preset fork} {epoch : Epo
       obtain ⟨r, member, read⟩ := registered pq
       refine ⟨r.validatorIndex, ?_, validator, by unfold getValidator; rw [read], atCap⟩
       have listed := mem_pqProposerCandidates pq candidatesOk read active
-        (unslashed (Nat.le_trans (by decide) pq)) ⟨r, member, rfl⟩
+        (unslashed (Nat.le_trans (by decide) pq))
       simpa using listed
     have size : candidates.size ≤ 2 ^ 40 := by
       obtain ⟨read, readOk, le⟩ := pqProposerCandidates_ok (state := state) pq epoch (by omega)
