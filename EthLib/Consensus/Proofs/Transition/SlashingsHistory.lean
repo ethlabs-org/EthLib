@@ -25,15 +25,6 @@ private def HistoryKept (s t : BeaconState preset fork) : Prop :=
   t.slashings = s.slashings ∧ t.historicalRoots = s.historicalRoots ∧
     t.historicalSummaries = s.historicalSummaries
 
-private theorem HistoryKept.trans {s m t : BeaconState preset fork} (one : HistoryKept s m)
-    (two : HistoryKept m t) : HistoryKept s t :=
-  ⟨two.1.trans one.1, two.2.1.trans one.2.1, two.2.2.trans one.2.2⟩
-
-private theorem historyKept_increaseBalance {s t : BeaconState preset fork} {i : ValidatorIndex}
-    {amount : Gwei} (ok : increaseBalance s i amount = .ok t) : HistoryKept s t := by
-  obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp ok
-  exact ⟨rfl, rfl, rfl⟩
-
 /-- The pending deposits keep the three fields, with the applicator of each fork. -/
 private theorem processPendingDepositsAtFork_history {electra : .pectra ≤ fork}
     {s t : BeaconState preset fork}
@@ -64,19 +55,13 @@ theorem EpochStage.Edge.slashingsHistory {stage : EpochStage} {s t : BeaconState
   case rewards =>
     rw [processRewardsAndPenalties_frame edge]
     exact ⟨rfl, rfl, rfl⟩
-  case reserveRewards =>
-    split at edge
-    · exact processReserveRewards_rel HistoryKept (fun _ => ⟨rfl, rfl, rfl⟩)
-        (fun one two => one.trans two) historyKept_increaseBalance edge
-    · subst edge
-      exact ⟨rfl, rfl, rfl⟩
   case registry =>
     obtain ⟨slashings, -, -, -, roots, summaries, -⟩ := processRegistryUpdates_fields edge
     exact ⟨slashings, roots, summaries⟩
-  case seats =>
+  -- From PQ the attesting set update writes the sets and the core, not these fields.
+  case attestingSetUpdate =>
     split at edge
-    · obtain ⟨_, _, prunedOk, seatedOk, exited⟩ := edge
-      obtain ⟨slashings, -, -, -, roots, summaries, -⟩ := seatPass_fields prunedOk seatedOk exited
+    · obtain ⟨slashings, -, -, -, roots, summaries, -⟩ := processAttestingSetUpdate_fields edge
       exact ⟨slashings, roots, summaries⟩
     · subst edge
       exact ⟨rfl, rfl, rfl⟩
