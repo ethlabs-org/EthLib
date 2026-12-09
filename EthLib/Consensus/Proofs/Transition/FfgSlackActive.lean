@@ -413,9 +413,11 @@ theorem JustifyingSetsAgree.of_beforePq {first last : ForkedBeaconState preset}
 
 `JustifyingSetsAgree` reads every path of chain steps from the first state to the last one.
 
-The model supplies no ordering or root-binding evidence across such paths.
+One run orders its own steps.
 
-The run-indexed form reads only the steps of one run, which are ordered. -/
+The model supplies no ordering or root-binding evidence across different paths.
+
+The run-indexed form reads only the steps of one run. -/
 
 /-- A step of the run `tail` that may justify a checkpoint, read at its previous or current epoch.
 

@@ -1492,8 +1492,8 @@ Registrations enter only through block operations, and `RunConditions` and `RunB
 - **First root-binding assumption: `agree : JustifyingSetsAgree`.** The justifying steps of one checkpoint read one set.
   Before PQ it holds by `JustifyingSetsAgree.of_beforePq`.
   From PQ it is a premise, and it is the first premise of the FFG theorems that binds a checkpoint root to a validator set.
-  It stays a named premise on the core theorems (workbench#13/7529897782): the collision pattern lives in fork-choice stores, and chain runs do not go through one.
-- **Excluded: one chain across the upgrade breaks `agree`** (workbench#13/7530077835).
+  The multi-branch theorems retain `agree`; chain runs carry no Store collision evidence (workbench#13/7529897782).
+- **Crossing excluded: one chain across the upgrade breaks `agree`** (workbench#13/7530077835).
   The step at the end of the last Heze epoch reads every validator active then.
   The first PQ step reads the same epoch as its previous epoch, through the attester records, which `computeAttesterRecords` makes only for the selected registered validators.
   So the two reads differ when a validator active at that epoch is not selected.
@@ -1503,5 +1503,5 @@ Registrations enter only through block operations, and `RunConditions` and `RunB
   It holds from `Invariant first.state` on a run that does not cross the upgrade: `sides : last.fork < .pq ∨ .pq ≤ first.fork`.
   Before PQ it is `JustifyingSetsAgree.of_beforePq`.
   From a PQ start the two justifying steps are ordered on the run, and `RunKept.activeIndices` keeps the set of the checkpoint's epoch between them.
-  A path-based form is not a corollary: the model supplies no ordering or root-binding evidence across paths of chain steps to one last state.
+  A path-based form is not a corollary: one run orders its own steps; the model supplies no ordering or root-binding evidence across different paths.
 - **Callers:** none yet.
