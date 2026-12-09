@@ -388,13 +388,18 @@ withdrawability delay plus floor(T / (20 δ)), with 225 epochs/day. The continuo
 gives 6.97 days without the swap term and 6.00 with it. With 33,700,000 ETH and integer Gwei
 the latter gives 1,348 epochs; 2 × 1,092 × δ costs about 3,367,000 ETH against 3,370,000 allowed.
 
-Membership changes immediately. One branch's rate illustration is 1,350 × (1,028 + 514 + 257)
+The ring's safety argument relies on slashability. An unslashed validator that leaves the core
+remains slashable until its withdrawable epoch. Core overlap measures how much stake the two
+cores still share; no ring safety argument requires that overlap.
+
+One branch's membership-turnover illustration is 1,350 × (1,028 + 514 + 257)
 = 2,428,650 ETH. Two branches cost 4,857,300 ETH (14.41%); 936 epochs (4.16 days) fit 10%
 before other debits. This illustration assumes that departures track their booking rates. It
 does not prove a 4.16-day period. Add opening admission and queue credit, already scheduled
 departures, pending settlements, post-booking rewards and initial raw-balance headroom,
-plus drift and the Byzantine allowance. Chained hops add the excess moved above a source's
-booking. Even 64 bookings/epoch × 8,192 ETH × 1,350 epochs exceeds the entire core; this
+plus drift and the Byzantine allowance. The ring inherits the gap between booked and settled
+stake from Electra: a pending consolidation can credit a source after it books its own
+consolidation, so its next hop can move more than it booked. Even 64 bookings/epoch × 8,192 ETH × 1,350 epochs exceeds the entire core; this
 coarse capacity cannot certify a positive overlap, and excludes the opening backlog. These
 unmeasured terms do not appear in the design's δ. The two observables give different margins.
 
