@@ -89,14 +89,6 @@ def processPendingDepositsAtFork (config : Config) (checks : SignatureChecks)
       (fun s => applyPendingDepositPq config checks s pq)
   else processPendingDeposits config checks state electra
 
-/-- Before PQ the pending deposit stage uses the original applicator. -/
-theorem processPendingDepositsAtFork_of_before (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset fork) (electra : .pectra ≤ fork) (before : fork < .pq) :
-    processPendingDepositsAtFork config checks state electra =
-      processPendingDeposits config checks state electra := by
-  have off : ¬ .pq ≤ fork := Nat.not_le_of_lt before
-  simp only [processPendingDepositsAtFork, off, ↓reduceDIte]
-
 /-- From Electra: the state after the pending deposits, then the pending consolidations.
 
 The two queues are those of [EIP-7251].
