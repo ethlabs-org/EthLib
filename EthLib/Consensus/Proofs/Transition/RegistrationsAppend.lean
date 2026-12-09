@@ -61,7 +61,8 @@ theorem trans {s m t : BeaconState preset fork} (one : RegistrationsAppend s m)
   · rcases secondFresh r late with past | unregistered
     · exact .inl (Nat.le_trans one.1 past)
     · -- The registrations of `s` are among those of `m`.
-      exact .inr fun q member => unregistered q (by rw [firstEq]; exact List.mem_append_left _ member)
+      exact .inr fun q member =>
+        unregistered q (by rw [firstEq]; exact List.mem_append_left _ member)
 
 /-- A step that keeps the registrations from PQ, and does not shrink the registry. -/
 theorem of_eq {s t : BeaconState preset fork}
