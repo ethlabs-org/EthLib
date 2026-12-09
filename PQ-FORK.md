@@ -160,7 +160,7 @@ These revisions are not a single passing build.
   For an unregistered, unslashed key with an assigned exit, the upgrade also sets the withdrawable epoch to the minimum of the old one and the fork epoch plus the delay, which breaks `withdrawable` (`upgradePqValidator_eq`).
   For example, with the fork at epoch 10 and a delay of 4, exit 20 and withdrawable 24 become exit 10 and withdrawable 14.
   This example is about one validator; it is not a run witness.
-  From PQ the stage form reads the at-fork stage lifecycle and the fact that `applyPendingDepositPq` keeps the withdrawable epoch at each existing position.
+  From PQ the stage form reads the at-fork stage lifecycle and the fact that `applyPendingDeposit` keeps the withdrawable epoch at each existing position.
 - `Run.lookaheadActive`: retain `LookaheadActive x.state` for every fork; do not introduce a PQ exception for the upgrade.
   At `01c5c8943` the specification draws the upgrade lookahead from the post-upgrade signers with the same seeds instead of copying the Heze lookahead.
   This requires a nonempty signer draw and does not change the PTC window rule.
@@ -1213,11 +1213,11 @@ Neither a whole successful epoch nor a reached-run counterexample was checked.
 The legacy applicator preserves `ExitFarFrom`; the PQ dispatcher need not.
 A fresh losing applicant exits at the current epoch.
 `Run.charge_of_exit` takes `y.fork < .pq`, for two writes from PQ.
-The losing admission (`EpochPending.lean:63–69`) creates a validator already exited, which no departure charge records.
+Before b002504af the losing admission created a validator already exited, which no departure charge records; from b002504af the upgrade lowering alone breaks it.
 The upgrade lowering rewrites an existing finite exit to a different finite epoch, and records no new charge at the new epoch (`upgrade_lowers_assigned_exit`, `review/pq-departure-queue/Controls.lean:35`); this needs a run that begins before the first assignment, as `unset` asks.
 The unseated entrants do not break it: their move from `FAR` to a finite exit on an existing validator is a departure charge, even without queue churn; its readers end before Gloas.
 For generic invariant transport, prove preservation for the selected applicator on successful calls.
-The PQ case must cover booking, insertion, refund and identity registration; it cannot assume arbitrary writes preserve the relation.
+The PQ case must cover insertion and identity registration; it cannot assume arbitrary writes preserve the relation.
 
 In `PendingTail`, `epochPrefix_kept` covers justification, inactivity, ordinary rewards and reserve rewards.
 Reserve credits change balances only, so the prefix still preserves validators and the slot.
@@ -1226,13 +1226,24 @@ The private epoch stage and trace proofs carry `finalized ≤ epoch`; they have 
 A winning fresh PQ admission can schedule a newly appended validator.
 The replacement for the FAR-activation suffix is recorded under "Fast confirmation registry transport is bounded at PQ".
 
+### The PQ deposit port of b002504af
+
+- **Spec:** `apply_pending_deposit` (beacon-chain.md:2001–2039), `exit_unseated_entrants` (:1971–1984) and the order of `process_epoch` (:1766–1783), at ethlabs consensus-specs b002504af.
+- **Deposits:** one `applyPendingDeposit` serves every fork. From PQ a new key needs no signature when it is an XMSS deposit, and its validator registers when `mayEnter` holds. A known key is credited at every fork.
+  A new validator that does not register is no longer exited by the deposit.
+- **Removed, as the spec removes them:** `applyPendingDepositPq`, `applyTopUp`, `replaceSmallestAttestingValidator` and `getReplaceableValidatorIndices`. A top-up no longer books a refill.
+  `processPendingDepositsAtFork` is the pass over the queue at every fork, and `processPendingDepositsAtFork_of_before` holds by `rfl`.
+- **Changed exit helper:** `exitUnseatedEntrants` takes `pq`. It skips a validator already exiting first, then exits an entrant that never activated and holds no registration, or one eligible for activation; it reads the index through `ofNatChecked` only for the never-activated case.
+- **Order of the epoch:** from PQ `processRegistryUpdates` sets eligibility and ejects only. The seat pass (`pruneAttesterRecords`, `processSeatUpdates`, `exitUnseatedEntrants`) runs after the pending consolidations and before the builder payments and the effective-balance updates.
+- **Older entries:** where this file names the losing admission or a top-up booking, it describes the code before b002504af. The statements those entries cut keep their binders until their owners revisit them.
+
 ### Reserve and upgrade exits outside the queue
 
-Three PQ writes set an exit epoch without the exit queue.
-A new deposit that may not enter is exited at once: exit at the current epoch and withdrawable `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` later, with activation `FAR` (`applyPendingDepositPq`, `EpochPending.lean:63–69`).
-`exitUnseatedEntrants` exits each validator eligible for activation that won no seat in the same way, also with activation `FAR` (`EpochUpdates.lean:173–182`).
+Two PQ writes set an exit epoch without the exit queue.
+`exitUnseatedEntrants` exits each validator eligible for activation that won no seat: exit at the current epoch and withdrawable `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` later, with activation `FAR` (`EpochUpdates.lean`, spec b002504af :1971–1984).
+From b002504af it also exits a validator that entered by deposit and did not register, again with activation `FAR`; the deposit itself no longer exits it.
 `upgradePqValidator` lowers a non-signer's exit to the fork epoch `E`, also on validators not yet activated (`UpgradePq.lean:52–64`).
-Unit 3 removed the earlier reserve exit, `initiateReserveExit` (`86d9cd5fd`); the facts below fail through these three writes.
+Unit 3 removed the earlier reserve exit, `initiateReserveExit` (`86d9cd5fd`), and b002504af removed the exit of a new deposit; the facts below fail through these two writes.
 They break facts that every queued exit satisfies, so one exception covers them:
 
 ```text
@@ -1775,7 +1786,7 @@ Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/wo
   Before PQ the cuts leave each statement as it was.
   `start` is a new premise at every fork: it holds on a run from genesis, by `Run.slashedActivated` and `Run.registeredEligible`, but not on an arbitrary state before PQ.
 - **Reason:** three PQ stages of the epoch are not ported to the reserved replay.
-  - The pending deposits run `applyPendingDepositPq`: a top-up may move a key to the attesting set, XMSS keys register, and other new keys are created exited. The deposit frame of `Reserved/Operations` reads the pre-PQ applicator only.
+  - The pending deposits run the PQ arm of `applyPendingDeposit`: XMSS keys register, and other new keys stay unregistered until the seat pass exits them. The deposit frame of `Reserved/Operations` reads the pre-PQ arm only.
   - The pending consolidations raise the frozen effective balance of a seatless reserve target (`Requests:218–223`, `PqDeposits:113–123`). A successful raise adds at most the moved amount, rounded down to whole increments and capped at the largest effective balance. The pass facts of `Reserved/Epoch` read an unchanged registry.
     The raise does not break the reserve cut or the covers: `review/pq-unit3-epoch/FrozenRaiseCoverControl.lean` shows that it adds at most the moved amount, and the payment gives the target that many tokens at the endpoint.
   - The effective-balance updates cap a seatless active key at its own effective balance.

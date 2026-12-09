@@ -168,14 +168,28 @@ def processSeatUpdates (config : Config) (state : BeaconState preset fork) (pq :
     let seatBalance ← getSeatEffectiveBalance state index
     replaceAttestingValidator config state pq replaced index seatBalance
 
-/-- PQ `exit_unseated_entrants`, at spec 488ade24c: the validators eligible for activation that won
-no seat exit, without exit churn, so the sweep refunds them. -/
-def exitUnseatedEntrants (config : Config) (state : BeaconState preset fork) :
+/-- PQ `exit_unseated_entrants`, at spec b002504af (:1971-1984): unseated entrants exit.
+
+They exit without exit churn.
+
+These are the validators eligible for activation that won no seat, and the sweep refunds them.
+
+So does a validator that entered by deposit and did not register, which can never take a seat. -/
+def exitUnseatedEntrants (config : Config) (state : BeaconState preset fork) (pq : .pq ≤ fork) :
     Except AccessorError (BeaconState preset fork) := do
   let epoch := getCurrentEpoch state
   (List.range state.validators.data.size).foldlM (init := state) fun state position => do
     let validator ← getValidatorAt state position
-    if validator.exitEpoch == FAR_FUTURE_EPOCH && isEligibleForActivation state validator then
+    -- A validator already exiting stays as it is (spec :1977-1978).
+    if validator.exitEpoch != FAR_FUTURE_EPOCH then return state
+    -- An entrant that never activated and holds no registration (spec :1979-1981).
+    --
+    -- Only that branch reads the index, which must fit in 64 bits.
+    let unregistered ← if validator.activationEpoch == FAR_FUTURE_EPOCH then do
+        let index ← liftArith (ofNatChecked position)
+        pure !(isRegisteredValidator state pq index)
+      else pure false
+    if unregistered || isEligibleForActivation state validator then
       let withdrawableEpoch ←
         liftArith (addChecked epoch config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY)
       state.setValidatorAt position { validator with exitEpoch := epoch, withdrawableEpoch }
@@ -197,13 +211,11 @@ def processRegistryUpdates (config : Config) (state : BeaconState preset fork) :
   -- From Electra one pass over the validators also activates the eligible ones, with no limit.
   --
   -- That pass is the rule of EIP-7251.
-  if pq : .pq ≤ fork then do
-    -- From PQ the records that no longer attest go first, before any seat is written.
-    let state ← liftAccessor (pruneAttesterRecords state pq)
-    let updated ← (List.range state.validators.data.size).foldlM (updateRegistryEntryElectra config 0) state
-    -- Then the seats go to the top seat candidates, and unseated entrants exit.
-    let seated ← liftAccessor (processSeatUpdates config updated pq)
-    liftAccessor (exitUnseatedEntrants config seated)
+  if .pq ≤ fork then
+    -- From PQ the pass sets eligibility and ejects, with no activations (spec b002504af :1852).
+    --
+    -- The seat pass that replaces them runs after the pending consolidations.
+    (List.range state.validators.data.size).foldlM (updateRegistryEntryElectra config 0) state
   else if .pectra ≤ fork then do
     -- They are activated at the first epoch an activation may take.
     let activationEpoch ←
