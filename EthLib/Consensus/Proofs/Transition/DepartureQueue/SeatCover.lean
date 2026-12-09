@@ -81,7 +81,7 @@ private def SeatStep (exitCap cap : Nat) {x y : ForkedBeaconState preset}
       called.index = some handover.index ∧ called.call.epoch.toNat = handover.epoch ∧
         handover.amount ≤ called.call.amount.toNat ∧
         ∃ j : ValidatorIndex, called.call.amount.toNat ≤ max (effectiveAtIndex x.state j).toNat
-          (max preset.MIN_ACTIVATION_BALANCE.toNat preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)) ∧
+          (capMaxAt preset x.fork).toNat) ∧
     DepartureQueueTrace (x.state.earliestExitEpoch electra)
       (x.state.exitBalanceToConsume electra) (exits.map (·.call))
       (y.state.earliestExitEpoch targetElectra) (y.state.exitBalanceToConsume targetElectra) ∧
@@ -157,9 +157,9 @@ private def HandoverCover {f h : Fork} (effective : ValidatorIndex → Gwei)
     (getAttesterRecord? s sPq v).map (·.attesterExitEpoch) ≠ some next.attesterExitEpoch →
     ∃ called ∈ calls, called.index = some v.toNat ∧
       called.call.epoch = next.attesterExitEpoch ∧ effective v ≤ called.call.amount ∧
-      -- The booking is the entrant's seat balance, at most its effective balance or its cap.
+      -- The booking is the entrant's seat balance, at most its effective balance or the fork's cap.
       ∃ j : ValidatorIndex, called.call.amount.toNat ≤ max (effective j).toNat
-        (max preset.MIN_ACTIVATION_BALANCE.toNat preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+        (capMaxAt preset f).toNat
 
 private theorem HandoverCover.of_records {f h : Fork} {s : BeaconState preset f}
     {t : BeaconState preset h} (effective : ValidatorIndex → Gwei)

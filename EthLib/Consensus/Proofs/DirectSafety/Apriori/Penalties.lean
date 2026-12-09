@@ -2309,7 +2309,7 @@ private theorem floor_bound_of_guards {g x y : ForkedBeaconState preset}
             else 0 := by
         cases hc : c.slashedHigh.isSome <;> cases hw : w.slashed <;> simp_all
       rw [balance] at lower
-      omega)
+      omega) (Nat.lt_trans early (by decide))
   rw [debt] at bound
   unfold base at bound
   omega
