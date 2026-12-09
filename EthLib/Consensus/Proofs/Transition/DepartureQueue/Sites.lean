@@ -2576,8 +2576,9 @@ private theorem consolidationRequestsSites_records {fork : Fork}
     · obtain ⟨u, same, kept⟩ := ih replayed tail
       exact ⟨u, same, kept.trans (attesterRecords_processConsolidationRequest stepped)⟩
 
-/-- From Gloas each consolidation site of a block keeps the attester records of the block's input:
-the sites lie in the parent payload, whose requests write no record. -/
+/-- From Gloas each consolidation site of a block keeps the attester records of the block's input.
+
+The sites lie in the parent payload, whose requests write no record. -/
 private theorem blockConsolidationSites_records {fork : Fork}
     {engine : ExecutionEngine preset fork} {s : BeaconState preset fork}
     {block : BeaconBlock preset fork} {sites : List (ForkedBeaconState preset)}
@@ -2612,8 +2613,11 @@ private theorem blockConsolidationSites_records {fork : Fork}
 
 /-- A consolidation site reads the consolidation churn of the input state of a step of the run.
 
-It holds at every fork: from Gloas the churn still reads only the total active balance, and from
-PQ the active indices read the attester records, which the requests before a site keep. -/
+It holds at every fork.
+
+From Gloas the churn still reads only the total active balance.
+
+From PQ the active indices read the attester records, which the requests before a site keep. -/
 theorem consolidationSite_rate_beforePq {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
     (site : ForkedBeaconState preset) (member : site ∈ tail.consolidationSites) :

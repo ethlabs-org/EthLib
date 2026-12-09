@@ -1227,8 +1227,7 @@ theorem processBlock_honestBlock_honestSlotAggregate [LawfulSszType (BeaconBlock
       (marked data member rooted committeeIndex committee below committeeOk index inside
         honestIndex)⟩
 
-/-- Before PQ, a block at the slot of a state that passes its steps also passes them with both
-checks.
+/-- Before PQ, a block at the slot of a state that passes its steps passes them with both checks.
 
 The proposer sets its state root to the root of the state after it, then signs it.
 
@@ -1240,7 +1239,9 @@ The encoding of a beacon state must be lawful, so that the state after the block
 
 From Gloas that state must also be sized.
 
-From PQ the proposer signs its block with leanXMSS instead. -/
+From PQ the proposer signs its block with leanXMSS instead.
+
+See `applySignedBlock_of_processBlock_pq`. -/
 theorem applySignedBlock_of_processBlock [LawfulSszType (BeaconState preset fork)]
     {state after : BeaconState preset fork} {key : Signatures.SecretKey}
     {block : BeaconBlock preset fork} {engine : ExecutionEngine preset fork}
@@ -1295,5 +1296,42 @@ theorem applySignedBlock_of_processBlock [LawfulSszType (BeaconState preset fork
   exact applySignedBlock_eq_result
     { signatureOk := fun _ => verified, processed := after, processedOk := same.trans processed,
       rootOk := fun _ => rooted }
+
+/-- From PQ, a block at the slot of a state that passes its steps passes them with both checks.
+
+This holds when its proposer signs it with leanXMSS.
+
+The proposer sets its state root to the root of the state after it, then signs it.
+
+That its signature verifies is an assumption about the honest signer, not a proof.
+
+The encoding of a beacon state must be lawful, and the state after the block must be sized. -/
+theorem applySignedBlock_of_processBlock_pq [LawfulSszType (BeaconState preset fork)]
+    {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
+    {engine : ExecutionEngine preset fork} (pq : .pq ≤ fork)
+    (processed : processBlock config .bls engine state block = .ok after)
+    (sized : Sized after)
+    (signs : ∀ root, hashTreeRoot after = .ok root → ∃ signature,
+      HonestXmssBlockSignature config state pq { block with stateRoot := root } signature) :
+    ∃ root signature, hashTreeRoot after = .ok root ∧
+      HonestXmssBlockSignature config state pq { block with stateRoot := root } signature ∧
+      applySignedBlock config .bls engine state
+        { message := { block with stateRoot := root }
+          signature := fun before => absurd pq (Nat.not_le_of_lt before)
+          xmssSignature := fun _ => signature } true = .ok after := by
+  obtain ⟨root, rooted⟩ := hashTreeRoot_total sized
+  obtain ⟨signature, honest⟩ := signs root rooted
+  -- The block steps never read the state root of the block.
+  have same : processBlock config .bls engine state { block with stateRoot := root } =
+      processBlock config .bls engine state block := rfl
+  refine ⟨root, signature, rooted, honest, ?_⟩
+  -- The signature verifies, the block runs, and the state after it has the root of the block.
+  let run : ApplySignedBlockRun config .bls engine state
+      { message := { block with stateRoot := root }
+        signature := fun before => absurd pq (Nat.not_le_of_lt before)
+        xmssSignature := fun _ => signature } true :=
+    { signatureOk := fun _ => verifyBlockSignature_of_honestXmss pq honest, processed := after,
+      processedOk := same.trans processed, rootOk := fun _ => rooted }
+  exact applySignedBlock_eq_result run
 
 end EthLib.Consensus

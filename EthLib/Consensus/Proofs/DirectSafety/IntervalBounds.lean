@@ -2432,8 +2432,9 @@ The lifecycle does not hold across the upgrade to PQ.
 
 There `compute_validators` can lower an exit already assigned after the fork epoch to it.
 
-So at every fork the event inherits the lifecycle up to the PQ fork epoch: each assigned epoch is
-kept, or lowered to that epoch from after it. -/
+So at every fork the event inherits the lifecycle up to the PQ fork epoch.
+
+Each assigned epoch is kept, or lowered to that epoch from after it. -/
 theorem replay_event_provenance_any_fork {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y)
     (genesis : Genesis (config := config) (checks := checks) g) (high : Nat)
