@@ -133,9 +133,9 @@ theorem topicBound_eq_pectra (named : preset = .mainnet ∨ preset = .minimal)
     · -- From Electra until PQ, a subnet carries a BLS single attestation, with no size limit.
       have single : ∀ fork, .pectra ≤ fork → fork < .pq →
           (GossipTopic.beaconAttestation subnet).messageDesc preset fork =
-            SszType.desc SingleAttestation := fun _ later early => by
-        simp only [GossipTopic.messageDesc, show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt early,
-          later, ↓reduceIte]
+            SszType.desc SingleAttestation := fun f later early => by
+        simp only [GossipTopic.messageDesc,
+          show ¬ Base.Fork.pq ≤ f from Nat.not_le_of_lt early, later, ↓reduceIte]
       rw [single fork electra before, single .pectra (by decide) (by decide),
         show (GossipTopic.beaconAttestation subnet).sizeLimit preset Config.mainnet fork = none
           from rfl]
