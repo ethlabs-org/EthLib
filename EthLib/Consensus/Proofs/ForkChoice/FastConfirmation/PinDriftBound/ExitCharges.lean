@@ -3304,7 +3304,7 @@ theorem slashing_charge (h : Setting config checks g split fin pulled anc counte
           env i / (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat else cr i) := by
   classical
   obtain ⟨shared⟩ := h.toFin
-  refine slashing_credits_le (shared.append fromFin) tailC h.genesis h.early h.caps.compounding
+  refine slashing_credits_le (shared.append fromFin) tailC h.genesis h.early h.caps
     highC endEpochC _ _ ?_ replayedC
   intro a b step member i inside flag
   obtain ⟨pre, post, -, -, -⟩ :=

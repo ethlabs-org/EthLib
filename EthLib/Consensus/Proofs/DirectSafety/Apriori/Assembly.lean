@@ -1314,7 +1314,12 @@ private theorem upgrades_reserved_facts {x u v : ForkedBeaconState preset} {high
   have cap : ∀ w : Validator, withdrawalMaxEffectiveBalance preset g w =
       withdrawalMaxEffectiveBalance preset f w := by
     intro w
-    simp only [withdrawalMaxEffectiveBalance, electra, target, ↓reduceIte]
+    -- Both sides are before PQ, where the cap reads no stored bytes.
+    have gNot : ¬ Fork.pq ≤ g := Nat.not_le_of_lt beforePq
+    have fNot : ¬ Fork.pq ≤ f :=
+      Nat.not_le_of_lt (Nat.lt_of_le_of_lt (processUpgrades_fork_le ok) beforePq)
+    simp only [withdrawalMaxEffectiveBalance, electra, target, gNot, fNot, decide_false,
+      Bool.false_and, Bool.false_eq_true, ↓reduceIte]
   have queueSame : pendingQueue (⟨g, t⟩ : ForkedBeaconState preset) = pendingQueue ⟨f, s⟩ := by
     simp only [pendingQueue, electra, target, ↓reduceDIte, pending]
   refine ⟨epoch, ?_, queueSame ▸ erasure, ?_, ?_, ?_⟩

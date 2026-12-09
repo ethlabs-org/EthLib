@@ -397,7 +397,8 @@ private theorem active_stake_le_window_of_prefix {g x a y : ForkedBeaconState pr
   -- With a shorter delay every registry entry counts with the largest effective balance.
   · have unique := (validatorKeys_prefix_and_distinct_of_genesis_chainSteps initialized
       (shared.append pre).chainSteps).2
-    have capped := (shared.append pre).effectiveBalance_capped genesis caps
+    have capped := (shared.append pre).effectiveBalance_capped_of_lt_pq genesis caps
+      (Nat.lt_trans earlyA (by decide))
     have prefixIndexable := ((shared.append pre).invariant genesis.invariant).registryIndexable
     have inside (i : ValidatorIndex)
         (member : i ∈ getActiveValidatorIndices a.state (getCurrentEpoch a.state)) :
@@ -1009,10 +1010,9 @@ private theorem intervalLoss_count_record {a b : ForkedBeaconState preset}
 
 /-- A step keeps the effective balances, and with ordered caps it lowers no cap. -/
 private def intervalLoss_KeepStep {fork : Fork} (a b : BeaconState preset fork) : Prop :=
-  EffectiveKept a b ∧ (preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA →
+  EffectiveKept a b ∧ (CapOrder preset →
     ∀ (i : Nat) (v : Validator), a.validators.data[i]? = some v →
-      ∃ w, b.validators.data[i]? = some w ∧
-        withdrawalMaxEffectiveBalance preset fork v ≤ withdrawalMaxEffectiveBalance preset fork w)
+      ∃ w, b.validators.data[i]? = some w ∧ capBoundAt preset fork v ≤ capBoundAt preset fork w)
 
 private theorem intervalLoss_KeepStep.of_data {fork : Fork} {a b : BeaconState preset fork}
     (same : b.validators.data = a.validators.data) : intervalLoss_KeepStep a b :=
@@ -1021,9 +1021,9 @@ private theorem intervalLoss_KeepStep.of_data {fork : Fork} {a b : BeaconState p
 private theorem intervalLoss_KeepStep.trans {fork : Fork} {a b c : BeaconState preset fork}
     (one : intervalLoss_KeepStep a b) (two : intervalLoss_KeepStep b c)
     (grows : a.validators.data.size ≤ b.validators.data.size) : intervalLoss_KeepStep a c := by
-  refine ⟨EffectiveKept.trans one.1 two.1 grows, fun compounding i v found => ?_⟩
-  obtain ⟨w, read, first⟩ := one.2 compounding i v found
-  obtain ⟨z, read', second⟩ := two.2 compounding i w read
+  refine ⟨EffectiveKept.trans one.1 two.1 grows, fun caps i v found => ?_⟩
+  obtain ⟨w, read, first⟩ := one.2 caps i v found
+  obtain ⟨z, read', second⟩ := two.2 caps i w read
   exact ⟨z, read', UInt64.le_trans first second⟩
 
 /-- An event that lowers no balance of the registry at its start. -/
@@ -1842,7 +1842,7 @@ private theorem intervalLoss_sites_block {fork : Fork} {s : BeaconState preset f
           (registryLifecycle_processConsolidationRequest ok)
           (frame_processConsolidationRequest ok).toFrame)
           (fun _ _ ok => ⟨effectiveKept_consolidationRequest ok,
-            fun compounding => processConsolidationRequest_validatorCap_mono compounding ok⟩)
+            fun caps => processConsolidationRequest_validatorCap_mono caps ok⟩)
           (fun _ _ _ _ _ _ h => by cases h) h
           (fun _ ok => by exact ⟨nofun, fun _ => ⟨electra, request, ok⟩,
             fun _ _ => ⟨nofun, nofun, nofun, nofun⟩⟩) ok
@@ -1901,7 +1901,7 @@ private theorem intervalLoss_parent_step {fork : Fork} {s t : BeaconState preset
       (sameSizes_processWithdrawalRequest ok).1⟩)
     (fun ok => ⟨⟨.of_frame (registryLifecycle_processConsolidationRequest ok)
       (frame_processConsolidationRequest ok).toFrame, effectiveKept_consolidationRequest ok,
-      fun compounding => processConsolidationRequest_validatorCap_mono compounding ok⟩,
+      fun caps => processConsolidationRequest_validatorCap_mono caps ok⟩,
       (sameSizes_processConsolidationRequest ok).1⟩)
     -- From PQ an exit request keeps the state or starts an exit.
     (fun ok => ⟨intervalLoss_exitRequest_step ok,
@@ -1958,7 +1958,7 @@ private theorem intervalLoss_sites_parent {fork : Fork} {start : BeaconState pre
       (registryLifecycle_processConsolidationRequest ok)
       (frame_processConsolidationRequest ok).toFrame)
       (fun _ _ ok => ⟨effectiveKept_consolidationRequest ok,
-        fun compounding => processConsolidationRequest_validatorCap_mono compounding ok⟩)
+        fun caps => processConsolidationRequest_validatorCap_mono caps ok⟩)
       (fun _ _ _ _ _ _ h => by cases h) h
       (fun _ ok => by exact ⟨nofun, fun _ => ⟨_, request, ok⟩,
         fun _ _ => ⟨nofun, nofun, nofun, nofun⟩⟩) ok
@@ -3586,7 +3586,7 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_withdrawals_any_fork
 /-- The balance events of a step, read per key, before Gloas. -/
 theorem _root_.EthLib.Consensus.Step.balanceEvents_sites {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (early : y.fork < .glamsterdam) (holds : Invariant x.state)
-    (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
+    (caps : CapOrder preset)
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
     ∀ e ∈ events,
       -- A slashing event lowers a key unslashed at its start only if it slashes that key.
@@ -3764,9 +3764,12 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_sites {x y : ForkedBeaconStat
       rcases consolidationRequest_balance ok i with same | ⟨capped, v, found, eth1⟩
       · exact .inl same
       · refine .inr ⟨capped, fun w located => ?_⟩
-        obtain ⟨z, read, mono⟩ := keep.2 compounding i w located
+        obtain ⟨z, read, mono⟩ := keep.2 caps i w located
         rw [found, Option.some.injEq] at read
         subst z
+        -- Before PQ the bound is the cap.
+        rw [capBoundAt_of_lt_pq (Nat.lt_trans before (by decide)),
+          capBoundAt_of_lt_pq (Nat.lt_trans before (by decide))] at mono
         have plain : hasCompoundingWithdrawalCredential v = false := by
           simp only [hasEth1WithdrawalCredential, beq_iff_eq] at eth1
           simp [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, eth1,
@@ -5260,7 +5263,8 @@ private theorem intervalGain_active_path {g x y : ForkedBeaconState preset}
       shared.chainSteps).2
   have uniqueY := (validatorKeys_prefix_and_distinct_of_genesis_chainSteps initialized
       (shared.append tail).chainSteps).2
-  have capped := (shared.append tail).effectiveBalance_capped genesis caps
+  have capped := (shared.append tail).effectiveBalance_capped_of_lt_pq genesis caps
+    (Nat.lt_trans early (by decide))
   have allKeys : gaining x y ≤ ∑ k ∈ activeKeys x.state,
       (effectiveWeight y.state k - effectiveWeight x.state k) := by
     apply Finset.sum_le_sum_of_subset

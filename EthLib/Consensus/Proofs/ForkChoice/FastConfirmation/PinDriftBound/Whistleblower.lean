@@ -1016,7 +1016,7 @@ theorem prefix_deposits_clean (h : Setting config checks g split fin pulled anc 
       Nat.lt_of_le_of_lt (fork_le_of_chainSteps p2.chainSteps) aEarly
     have holds := Run.invariant h.genesis.invariant ((toFin.append fromFin).append p1)
     obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, one, two, -⟩ :=
-      (Step.balanceEvents_sites (Step.slot ok) wEarly holds h.caps.compounding replayedEs) e inEs
+      (Step.balanceEvents_sites (Step.slot ok) wEarly holds h.caps replayedEs) e inEs
     obtain ⟨x, found, flagged⟩ : ∃ x, e.before.state.validators.data[v.toNat]? = some x ∧
         x.slashed = true := by
       unfold slashedFlagAt at slashed

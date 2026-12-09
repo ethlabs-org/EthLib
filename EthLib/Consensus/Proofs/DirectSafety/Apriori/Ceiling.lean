@@ -1194,7 +1194,7 @@ private theorem epoch_delayed_slashing_nondebit {x m n : ForkedBeaconState prese
     (config := config) (checks := checks) (stage := .slashings) slashOk
     ⟨nofun, nofun, nofun, fun _ => nofun⟩)⟩
   have sites :=
-    step.balanceEvents_sites early holds caps.compounding replayed recordedSlash (included member)
+    step.balanceEvents_sites early holds caps replayed recordedSlash (included member)
   cases slashed : u.slashed with
   | true =>
     rcases start with ⟨unslashed, short⟩ | ⟨vslashed, wait⟩
@@ -1317,14 +1317,14 @@ def floorSlash (i : Nat) (event : BalanceEvent preset) : Bool :=
 theorem slashing_step_count_le {config : Config} {checks : SignatureChecks}
     {x y : ForkedBeaconState preset} (step : Step config checks x y)
     (early : y.fork < .glamsterdam) (holds : Invariant x.state)
-    (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
+    (caps : CapOrder preset)
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) (i : Nat) :
     (events.countP fun e =>
       !(e.before.state.validators.data[i]?.map (·.slashed)).getD true &&
         (e.after.state.validators.data[i]?.map (·.slashed)).getD false) ≤
       if !(x.state.validators.data[i]?.map (·.slashed)).getD false &&
           (y.state.validators.data[i]?.map (·.slashed)).getD false then 1 else 0 := by
-  have sites := step.balanceEvents_sites early holds compounding replayed
+  have sites := step.balanceEvents_sites early holds caps replayed
   by_cases active : (!(x.state.validators.data[i]?.map (·.slashed)).getD false &&
       (y.state.validators.data[i]?.map (·.slashed)).getD false) = true
   · rw [ite_eq_left active]
@@ -1372,7 +1372,7 @@ theorem floorSlash_step_bound {x y : ForkedBeaconState preset}
       simp only [floorSlash, Bool.and_eq_true] at marked
       simp only [Bool.and_eq_true]
       exact ⟨marked.1.2, marked.2⟩)
-  have counted := filtered.trans (slashing_step_count_le step early holds caps.compounding
+  have counted := filtered.trans (slashing_step_count_le step early holds caps
     replayed i)
   simp only [initial, final, Option.map_some, Option.getD_some] at counted
   cases first : v.slashed with
@@ -1548,7 +1548,7 @@ theorem FloorTrace.excess {x y : ForkedBeaconState preset}
     (capped : max low b.high ≤ (withdrawalMaxEffectiveBalance preset x.fork v).toNat) :
     FloorTrace low base quotient a { b with balance := actualBalanceAt event.after i } := by
   obtain ⟨_, _, excess, _⟩ :=
-    step.balanceEvents_sites early holds caps.compounding replayed event member
+    step.balanceEvents_sites early holds caps replayed event member
   rcases excess source i with unchanged | ⟨paid, cap⟩
   · exact trace.credit (by omega)
   · have upper := UInt64.le_iff_toNat_le.mp (cap v found)
@@ -1583,7 +1583,7 @@ private theorem withdrawal_site_floor {x y : ForkedBeaconState preset}
         (withdrawalMaxEffectiveBalance preset event.before.fork u).toNat ≤
           actualBalanceAt event.after i.toNat := by
   obtain ⟨_, withdrawals, _, _, _, _, _, ordered, beforeLife, during, suffix, _⟩ :=
-    step.balanceEvents_sites early holds caps.compounding replayed event member
+    step.balanceEvents_sites early holds caps replayed event member
   obtain ⟨u, found, _⟩ := beforeLife.validators i.toNat v initial
   have startSame : u = v := by
     obtain ⟨block, s, before, header, _⟩ := withdrawals source
@@ -1670,7 +1670,7 @@ theorem FloorTrace.event {x y : ForkedBeaconState preset}
     FloorTrace low base quotient a
       ⟨actualBalanceAt e.after i.toNat,
         b.debt + floorPenaltyDebit i.toNat e + floorPartialDebit i e, b.high, b.slashedHigh⟩ := by
-  have sites := step.balanceEvents_sites early holds caps.compounding replayed e member
+  have sites := step.balanceEvents_sites early holds caps replayed e member
   have inside := (Array.getElem?_eq_some_iff.mp initial).1
   have rise (paid : actualBalanceAt e.before i.toNat ≤ actualBalanceAt e.after i.toNat) :
       FloorTrace low base quotient a { b with balance := actualBalanceAt e.after i.toNat } :=
@@ -1827,7 +1827,7 @@ private theorem FloorTrace.block_slashing {fork : Fork} {s t : BeaconState prese
     {events : List (BalanceEvent preset)}
     (replayed : (Step.block engine signed due ok).balanceEvents = .ok events)
     (event : BalanceEvent preset) (member : event ∈ events) (source : event.source = .slashings)
-    (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
+    (caps : CapOrder preset)
     (i : ValidatorIndex) (v : Validator) (found : event.before.state.validators.data[i.toNat]? =
       some v) (inside : i.toNat < s.validators.data.size)
     {low base quotient : Nat} {a b : FloorAccount} (trace : FloorTrace low base quotient a b)
@@ -1845,7 +1845,7 @@ private theorem FloorTrace.block_slashing {fork : Fork} {s t : BeaconState prese
         then some b.high else b.slashedHigh := by
   have beforeFlag : slashedFlag event.before.state i = .ok v.slashed := by
     simp [slashedFlag, getValidator, found, Except.map]
-  have sites := (Step.block engine signed due ok).balanceEvents_sites early holds compounding
+  have sites := (Step.block engine signed due ok).balanceEvents_sites early holds caps
     replayed event member
   have facts := sites
   obtain ⟨_, _, _, _, _, _, _, _, _, during, _, _, markedAfter, _⟩ :=
@@ -1907,7 +1907,7 @@ private theorem FloorTrace.block_event {fork : Fork} {s t : BeaconState preset f
       last.debt = b.debt + floorPenaltyDebit i.toNat event + floorPartialDebit i event ∧
       last.high = b.high ∧ last.slashedHigh =
         if floorSlash i.toNat event then some b.high else b.slashedHigh := by
-  have sites := (Step.block engine signed due ok).balanceEvents_sites early holds caps.compounding
+  have sites := (Step.block engine signed due ok).balanceEvents_sites early holds caps
     replayed event member
   obtain ⟨u, found, _⟩ := sites.2.2.2.2.2.2.2.2.1.validators i.toNat v initial
   obtain ⟨w, located, _⟩ := sites.2.2.2.2.2.2.2.2.2.1.validators i.toNat u found
@@ -1915,7 +1915,7 @@ private theorem FloorTrace.block_event {fork : Fork} {s t : BeaconState preset f
       decide (u.slashed = false ∧ slashedFlag event.after.state i = .ok true) := by
     simp [floorSlash, source, found, slashedFlag, getValidator, located, Except.map]
   obtain ⟨last, done, balance, debt, high, marked⟩ := trace.block_slashing early holds replayed
-    event member source caps.compounding i u found (Array.getElem?_eq_some_iff.mp initial).1
+    event member source caps i u found (Array.getElem?_eq_some_iff.mp initial).1
     balance (fun unmarked marked => first (by simp [flag, unmarked, marked])) high positive
     quotient_le
   refine ⟨last, done, balance, ?_, high, ?_⟩
@@ -1980,7 +1980,7 @@ private theorem FloorTrace.block_step {fork : Fork} {s t : BeaconState preset fo
       actualBalanceAt ⟨fork, t⟩ i.toNat = actualBalanceAt ⟨fork, s⟩ i.toNat := by
     rw [nil, List.nil_eq_append_iff] at split
     exact (empty' split.2 i.toNat).trans (empty split.1 i.toNat)
-  have facts := step.balanceEvents_sites early holds caps.compounding replayed
+  have facts := step.balanceEvents_sites early holds caps replayed
   obtain ⟨last, done, nil, finish, debt, kept, used, marks⟩ :=
     trace.step_events_general step caps early holds
     replayed i v w initial final high
@@ -2060,9 +2060,11 @@ private theorem FloorTrace.slot_transport {g x y : ForkedBeaconState preset}
   have tail : Run config checks x y := Run.nil.snoc (.slot ok)
   obtain ⟨z, located, mono⟩ := tail.validatorCap_mono caps
     i v initial
+  -- Before PQ the bound is the cap.
+  rw [capBoundAt_of_lt_pq early, capBoundAt_of_lt_pq endEarly] at mono
   have equal := Option.some.inj (located.symm.trans final)
   subst z
-  have endpoint := (shared.append tail).effectiveBalance_capped genesis caps w
+  have endpoint := (shared.append tail).effectiveBalance_capped_of_lt_pq genesis caps endEarly w
       (Array.mem_of_getElem? final)
   have old := capped.trans (UInt64.le_iff_toNat_le.mp mono)
   have current : effectiveAt y i ≤ (withdrawalMaxEffectiveBalance preset y.fork w).toNat := by
@@ -2140,7 +2142,7 @@ private theorem FloorTrace.slot_step {g x m y : ForkedBeaconState preset}
   subst second
   simp only [List.append_nil] at split
   subst first
-  have sites := step.balanceEvents_sites early holds caps.compounding replayed
+  have sites := step.balanceEvents_sites early holds caps replayed
   have slash := slot_delayed_slashing_nondebit_general pre ok caps early holds delay replayed
     i v u initial middle (shared.slashedActivated genesis caps delay) window
   obtain ⟨before, folded, nil, finish, debt, kept, used, marks⟩ :=
@@ -2238,7 +2240,7 @@ theorem FloorTrace.step_general_of_route {g x m y : ForkedBeaconState preset}
   have count := floorSlash_step_bound step caps early holds replayed i.toNat u w middle final
   have noNew : u.slashed = true → events.countP (floorSlash i.toNat) = 0 := fun slashed =>
     List.countP_eq_zero.mpr fun e member => by
-      have sites := step.balanceEvents_sites early holds caps.compounding replayed e member
+      have sites := step.balanceEvents_sites early holds caps replayed e member
       obtain ⟨_, _, _, _, _, _, _, _, _, _, _, first, _⟩ := sites
       obtain ⟨z, atEvent, was⟩ := first i.toNat u middle slashed
       simp [floorSlash, atEvent, was]
@@ -2255,6 +2257,9 @@ theorem FloorTrace.step_general_of_route {g x m y : ForkedBeaconState preset}
     have tail : Run config checks ⟨fork, s⟩ ⟨fork, t⟩ := .snoc .nil (.block engine signed due ok)
     obtain ⟨z, located, mono⟩ := tail.validatorCap_mono caps
       i.toNat u middle
+    -- Before PQ the bound is the cap.
+    rw [capBoundAt_of_lt_pq (Nat.lt_trans early (by decide)),
+      capBoundAt_of_lt_pq (Nat.lt_trans early (by decide))] at mono
     have same := Option.some.inj (located.symm.trans final)
     subst z
     refine ⟨last, done, balance', debt, ?_, ?_, by omega, ?_, ?_, marks, ?_⟩
