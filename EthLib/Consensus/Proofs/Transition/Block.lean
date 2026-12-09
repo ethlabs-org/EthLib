@@ -361,9 +361,11 @@ theorem isValidIndexedAttestation_indices {config : Config} {checks : SignatureC
   split at valid
   · simp [pure, Except.pure] at valid
   · rename_i accepted
-    simp only [not_or, not_and, Nat.not_lt, Decidable.not_not] at accepted
-    obtain ⟨nonempty, sorted, bounded⟩ := accepted
-    exact ⟨nonempty, sorted ▸ sortedSet_sorted _, bounded⟩
+    simp only [not_or, Decidable.not_not] at accepted
+    obtain ⟨nonempty, sorted⟩ := accepted
+    -- The type of the indices bounds their count at every fork.
+    exact ⟨nonempty, sorted ▸ sortedSet_sorted _,
+      fun _ => by simpa using attestation.attestingIndices.bound⟩
 
 /-- Before PQ, a valid indexed attestation carries the aggregate signature of its validators.
 

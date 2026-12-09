@@ -170,6 +170,7 @@ theorem ExecutionRequests.size_pos_of_mem_typedLists {preset : Preset} {fork : F
   unfold ExecutionRequests.typedLists at mem
   have forkList := @Serialization.Ssz.forkList_size_eq_zero_iff
   have progressive := @Serialization.Ssz.progressiveList_size_eq_zero_iff
+  have limitedFork := @Serialization.Ssz.limitedForkList_size_eq_zero_iff
   split at mem <;> split at mem <;> split at mem <;>
     simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at mem
   -- Each list is a list of SSZ, whose bytes are empty exactly when it has no request.
@@ -179,6 +180,7 @@ theorem ExecutionRequests.size_pos_of_mem_typedLists {preset : Preset} {fork : F
     first
       | exact Nat.pos_of_ne_zero fun zero => count ((forkList bytes).mpr zero)
       | exact Nat.pos_of_ne_zero fun zero => count ((progressive bytes).mpr zero)
+      | exact Nat.pos_of_ne_zero fun zero => count ((limitedFork bytes).mpr zero)
 
 /-- Each entry of the request lists has its type byte and at least one byte of data. -/
 theorem getExecutionRequestsList_size_gt_one {preset : Preset} {fork : Fork}
@@ -318,8 +320,8 @@ theorem getExecutionRequestsList_glamsterdam {preset : Preset}
   unfold getExecutionRequestsList ExecutionRequests.typedLists
   simp [deposits, withdrawals, consolidations, noBuilderDeposits, noBuilderExits,
     serialize_forkList_across (by decide) (by decide) deposits,
-    serialize_forkList_across (by decide) (by decide) withdrawals,
-    serialize_forkList_across (by decide) (by decide) consolidations, List.filter_cons,
+    serialize_limitedForkList_across (by decide) (by decide) withdrawals,
+    serialize_limitedForkList_across (by decide) (by decide) consolidations, List.filter_cons,
     (by decide : ¬Fork.glamsterdam ≤ Fork.pectra), (by decide : ¬Fork.hegota ≤ Fork.glamsterdam),
     (by decide : ¬Fork.hegota ≤ Fork.pectra), (by decide : ¬Fork.pq ≤ Fork.glamsterdam),
     (by decide : ¬Fork.pq ≤ Fork.pectra)]
