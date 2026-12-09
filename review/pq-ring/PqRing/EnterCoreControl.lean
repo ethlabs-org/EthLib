@@ -100,7 +100,8 @@ def s0 : BeaconState Preset.minimal .pq where
     ⟨#[⟨0, Vector.replicate 64 1⟩, ⟨1, Vector.replicate 64 2⟩, ⟨2, Vector.replicate 64 3⟩]⟩
   builderPqRegistrations := fun _ => ⟨#[]⟩
   validatorPreregistrations := fun _ => ⟨#[]⟩
-  attesterRecords := fun _ => ⟨#[]⟩
+  attestingSets := fun _ => Vector.replicate _ default
+  coreEntryBalance := fun _ => 0
 
 /-- The ring over `s0`: every set empty, no accumulated budget. -/
 def ring : RingState Preset.minimal := initialRingState s0
