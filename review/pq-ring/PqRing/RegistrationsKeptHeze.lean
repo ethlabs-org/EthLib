@@ -1,5 +1,5 @@
 import PqRing.Model
-import PqRing.Finality
+import PqRing.Keys
 import EthLib.Consensus.Proofs.Transition.RegisteredEligible
 import EthLib.Consensus.Proofs.Transition.FfgStake
 import EthLib.Consensus.Proofs.Transition.ChainRoots
@@ -1608,14 +1608,14 @@ Otherwise its index is not active at that state.
 
 The upgrade copies the registrations (`upgradeToPq_validatorPqRegistrations`).
 
-From PQ R2's `RegChain.registrationsKept` keeps them to the end of the segment.
+From PQ R2's `KChain.registrationsKept` keeps them to the end of the segment.
 
 So a registration missing at the end is in `lostRegistrations x pre`, which H1 bounds.
 
 Otherwise it belongs to an index inactive when the upgrade runs. -/
 theorem registration_crossing {f : Fork} {x : BeaconState preset f}
     {pre : BeaconState preset .hegota} {t z : BeaconState preset .pq}
-    (upgraded : upgradeToPq config pre = .ok t) (segment : RegChain t z)
+    (upgraded : upgradeToPq config pre = .ok t) (segment : KChain t z)
     {i : ValidatorIndex} (registered : RegisteredAt x i) :
     (keyOf z i).isSome ∨ i ∈ lostRegistrations x pre ∨
       i ∉ (Consensus.getActiveValidatorIndices pre (getCurrentEpoch pre)).toFinset := by
