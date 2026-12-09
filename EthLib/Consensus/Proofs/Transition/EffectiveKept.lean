@@ -3648,4 +3648,17 @@ theorem Run.effective_origin_of_lt {x y : ForkedBeaconState preset}
           effectiveAt m i ≤ actualBalanceAt m i :=
   tail.effective_origin_outside stable i inside (tail.outsideAll_of_lt early i)
 
+/-- A slot step of a run from genesis, from before PQ to an epoch's first slot, ends within the
+band of the update cap at every position.
+
+This covers the slot that crosses into PQ: `upgradeToPq` keeps the effective balances, the
+balances and the credentials, so the bands of hysteresis carry over it. -/
+theorem updateHysteresisAt_of_run_slot {g middle last : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (bands : preset.IncrementWithinUpwardBand)
+    (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
+    (run : Run config checks g middle) (ok : advanceSlotAcross config checks middle = .ok last)
+    (first : last.state.slot % preset.SLOTS_PER_EPOCH = 0) (early : middle.fork < .pq) :
+    ∀ i, UpdateHysteresisAt last.state i :=
+  (hysteresis_of_run_slot genesis bands caps activation run ok first early).updateHysteresisAt_any
+
 end EthLib.Consensus

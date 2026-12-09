@@ -1097,7 +1097,7 @@ theorem stepKeeps_processRegistryUpdates_of_beforePq (beforePq : fork < .pq)
 The pruning writes only the records, and the pass over the entries activates nobody. The seat pass
 books activations after the fixed epoch, from the far future, and the unseated entrants that exit
 were never activated. -/
-private theorem stepKeeps_processRegistryUpdates_of_pq (pq : .pq ≤ fork)
+theorem stepKeeps_processRegistryUpdates_of_pq (pq : .pq ≤ fork)
     (computed : processRegistryUpdates config state = .ok after) : StepKeeps state after := by
   unfold processRegistryUpdates at computed
   simp only [pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok] at computed
