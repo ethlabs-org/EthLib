@@ -113,13 +113,19 @@ structure PendingBalancesPqConstants (preset : Preset) (config : Config) : Prop 
 
 /-- The mainnet preset and configuration have the PQ constants of the pending balances. -/
 theorem PendingBalancesPqConstants.mainnet :
-    PendingBalancesPqConstants Preset.mainnet Config.mainnet :=
-  ⟨by decide, by decide, by decide, ⟨by decide, by decide, by decide⟩⟩
+    PendingBalancesPqConstants Preset.mainnet Config.mainnet where
+  consolidation := by decide
+  lookahead := by decide
+  raiseRoom := by decide
+  order := CapOrder.mainnet
 
 /-- The minimal preset and configuration have the PQ constants of the pending balances. -/
 theorem PendingBalancesPqConstants.minimal :
-    PendingBalancesPqConstants Preset.minimal Config.minimal :=
-  ⟨by decide, by decide, by decide, ⟨by decide, by decide, by decide⟩⟩
+    PendingBalancesPqConstants Preset.minimal Config.minimal where
+  consolidation := by decide
+  lookahead := by decide
+  raiseRoom := by decide
+  order := CapOrder.minimal
 
 /-- The bounds that the pending balances need from PQ, beside those they need before PQ.
 
@@ -143,7 +149,8 @@ theorem PendingBalancesPqInputs.ofState {config : Config} {state : BeaconState p
     (funded : balanceSum state + pendingDepositSum state < 2 ^ 63)
     (summed : effectiveBalanceSum state + pendingDepositSum state < 2 ^ 64)
     (constants : PendingBalancesPqConstants preset config :=
-      by exact ⟨by decide, by decide, by decide, ⟨by decide, by decide, by decide⟩⟩) :
+      -- `constructor` reads the fields of `CapOrder`, so new fields need no change here.
+      by exact ⟨by decide, by decide, by decide, by constructor <;> decide⟩) :
     PendingBalancesPqInputs config state :=
   ⟨constants, funded, summed⟩
 

@@ -957,7 +957,11 @@ theorem verifyDataColumnSidecarKzgProofs_of_size_ne {preset : Preset} {fork : Fo
 
 /-- The column builder succeeds on full rows, with one row per commitment before Gloas.
 
-From Gloas there are at most `MAX_BLOB_COMMITMENTS_PER_BLOCK` rows, the limit of the column. -/
+From Gloas, with at least one column, there are at most `MAX_BLOB_COMMITMENTS_PER_BLOCK` rows.
+
+That is the limit of a column (gloas/p2p-interface.md:84–101).
+
+With no column no sidecar is built, so the bound is not needed. -/
 theorem getDataColumnSidecars_exists_ok {preset : Preset} {fork : Fork}
     {header : Until .glamsterdam fork (SignedBeaconBlockHeader fork)}
     {commitments : Until .glamsterdam fork (BlobKZGCommitments preset fork)}
@@ -971,16 +975,18 @@ theorem getDataColumnSidecars_exists_ok {preset : Preset} {fork : Fork}
     -- Before Gloas, there are as many rows as commitments.
     (counted : ∀ beforeGloas : fork < .glamsterdam,
       rows.length = (commitments beforeGloas).data.size)
-    -- From Gloas, there are at most as many rows as the column holds.
-    (within : .glamsterdam ≤ fork → rows.length ≤ preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat) :
+    -- From Gloas, with at least one column, there are at most as many rows as a column holds.
+    (within : .glamsterdam ≤ fork → preset.NUMBER_OF_COLUMNS.toNat ≠ 0 →
+      rows.length ≤ preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat) :
     ∃ sidecars, getDataColumnSidecars preset header commitments branch root slot rows =
       .ok sidecars := by
-  -- At every fork the rows fit the limit of the column.
-  have rowsBound : rows.length ≤ preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat := by
+  -- With at least one column, the rows fit the limit of a column at every fork.
+  have rowsBound : preset.NUMBER_OF_COLUMNS.toNat ≠ 0 →
+      rows.length ≤ preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat := fun columns => by
     by_cases before : fork < .glamsterdam
     · rw [counted before]
       exact (commitments before).bound
-    · exact within (Nat.le_of_not_gt before)
+    · exact within (Nat.le_of_not_gt before) columns
   cases built : getDataColumnSidecars preset header commitments branch root slot rows with
   | ok sidecars => exact ⟨sidecars, rfl⟩
   | error e =>
@@ -1017,12 +1023,15 @@ theorem getDataColumnSidecars_exists_ok {preset : Preset} {fork : Fork}
           have : preset.NUMBER_OF_COLUMNS.toNat ≤ ps.size := (full _ rowMember).2
           omega
       -- The column has one cell and one proof per row, within the limit.
+      --
+      -- A column was built, so there is at least one.
+      have columns : preset.NUMBER_OF_COLUMNS.toNat ≠ 0 := by omega
       have cellsBound : cells.toArray.size ≤ preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat := by
         rw [List.size_toArray, mapM_ok_length picked]
-        exact rowsBound
+        exact rowsBound columns
       have proofsBound : proofs.toArray.size ≤ preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat := by
         rw [List.size_toArray, mapM_ok_length proved]
-        exact rowsBound
+        exact rowsBound columns
       repeat' split at failed
       all_goals cases failed
 
@@ -1030,7 +1039,7 @@ theorem getDataColumnSidecars_exists_ok {preset : Preset} {fork : Fork}
 
 Before Gloas, there must also be one blob per commitment.
 
-From Gloas, there are at most `MAX_BLOB_COMMITMENTS_PER_BLOCK` blobs. -/
+From Gloas, with at least one column, there are at most `MAX_BLOB_COMMITMENTS_PER_BLOCK` blobs. -/
 theorem getDataColumnSidecars_exists_ok_of_computed {preset : Preset} {fork : Fork}
     {setup : TrustedSetup}
     {header : Until .glamsterdam fork (SignedBeaconBlockHeader fork)}
@@ -1046,13 +1055,14 @@ theorem getDataColumnSidecars_exists_ok_of_computed {preset : Preset} {fork : Fo
     -- Before Gloas, there are as many blobs as commitments.
     (counted : ∀ beforeGloas : fork < .glamsterdam,
       blobs.length = (commitments beforeGloas).data.size)
-    -- From Gloas, there are at most as many blobs as the column holds.
-    (within : .glamsterdam ≤ fork → blobs.length ≤ preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat) :
+    -- From Gloas, with at least one column, there are at most as many blobs as a column holds.
+    (within : .glamsterdam ≤ fork → preset.NUMBER_OF_COLUMNS.toNat ≠ 0 →
+      blobs.length ≤ preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat) :
     ∃ sidecars, getDataColumnSidecars preset header commitments branch root slot rows =
       .ok sidecars := by
   refine getDataColumnSidecars_exists_ok (fun row member => ?_)
     (fun before => (mapM_ok_length computed).trans (counted before))
-    (fun gloas => (mapM_ok_length computed).trans_le (within gloas))
+    (fun gloas columns => (mapM_ok_length computed).trans_le (within gloas columns))
   -- Each row is computed from a blob, so it has a cell and a proof for each of the 128 cells.
   obtain ⟨blob, -, rowOk⟩ := mapM_ok_mem computed row member
   obtain ⟨cellsSize, proofsSize⟩ := size_computeCellsAndKzgProofs rowOk

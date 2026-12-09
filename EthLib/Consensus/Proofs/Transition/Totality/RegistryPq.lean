@@ -729,11 +729,13 @@ private theorem pruneAttesterRecords_total {s : BeaconState preset fork} {pq : .
     held.of_kept (.of_data (congrArg (·.data) validators)) fun r member => sub.subset member⟩
 
 /-- The exits of the unseated entrants succeed when the current epoch plus the withdrawability
-delay fits. They keep the slot, the balances, the effective balances and the cursor. -/
+delay fits and every position fits 64 bits. They keep the slot, the balances, the effective
+balances and the cursor. -/
 private theorem exitUnseatedEntrants_total {config : Config} {s : BeaconState preset fork}
+    {pq : .pq ≤ fork} (within : s.RegistryWithinLimit)
     (delay : (getCurrentEpoch s).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat <
       2 ^ 64) :
-    ∃ t, exitUnseatedEntrants config s = .ok t ∧ t.slot = s.slot ∧ t.balances = s.balances ∧
+    ∃ t, exitUnseatedEntrants config s pq = .ok t ∧ t.slot = s.slot ∧ t.balances = s.balances ∧
       t.validators.data.map (·.effectiveBalance) =
         s.validators.data.map (·.effectiveBalance) ∧
       t.earliestConsolidationEpoch = s.earliestConsolidationEpoch := by
@@ -743,64 +745,78 @@ private theorem exitUnseatedEntrants_total {config : Config} {s : BeaconState pr
     b.validators.data.size = a.validators.data.size
   have sum : addChecked (getCurrentEpoch s) config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY =
       .ok (getCurrentEpoch s + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY) := addChecked_of_lt delay
+  have small : s.validators.data.size < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt within preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt
+  -- A fold whose every step keeps `Keep` and the size keeps them.
+  have all : ∀ (f : BeaconState preset fork → Nat → Except AccessorError (BeaconState preset fork)),
+      (∀ a n, Keep s a → n < a.validators.data.size → ∃ t, f a n = .ok t ∧ Keep s t) →
+      ∀ (L : List Nat) (a : BeaconState preset fork), Keep s a →
+        (∀ n ∈ L, n < a.validators.data.size) → ∃ t, L.foldlM f a = .ok t ∧ Keep s t := by
+    intro f step L
+    induction L with
+    | nil => exact fun a keep _ => ⟨a, rfl, keep⟩
+    | cons n L ih =>
+      intro a keep inside
+      obtain ⟨b, ok, keepB⟩ := step a n keep (inside n List.mem_cons_self)
+      have sizeB : b.validators.data.size = a.validators.data.size :=
+        keepB.2.2.2.2.trans keep.2.2.2.2.symm
+      obtain ⟨t, ok', keepT⟩ := ih b keepB (fun m mm => by
+        rw [sizeB]; exact inside m (List.mem_cons_of_mem _ mm))
+      exact ⟨t, by rw [List.foldlM_cons, ok]; exact ok', keepT⟩
   unfold exitUnseatedEntrants
-  suffices all : ∀ (L : List Nat) (a : BeaconState preset fork), Keep s a →
-      (∀ n ∈ L, n < a.validators.data.size) →
-      ∃ t, L.foldlM (init := a) (fun state position => do
-        let validator ← getValidatorAt state position
-        if (validator.exitEpoch == FAR_FUTURE_EPOCH && isEligibleForActivation state validator) then
-          let withdrawableEpoch ← liftArith
-            (addChecked (getCurrentEpoch s) config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY)
-          state.setValidatorAt position
-            { validator with exitEpoch := getCurrentEpoch s, withdrawableEpoch }
-        else return state) = .ok t ∧ Keep s t by
-    obtain ⟨t, ok, keep⟩ := all _ s ⟨rfl, rfl, rfl, rfl, rfl⟩
-      (fun n m => List.mem_range.mp m)
-    exact ⟨t, ok, keep.1, keep.2.1, keep.2.2.1, keep.2.2.2.1⟩
-  intro L
-  induction L with
-  | nil => exact fun a keep _ => ⟨a, rfl, keep⟩
-  | cons n L ih =>
-    intro a keep inside
-    have nIn := inside n List.mem_cons_self
-    obtain ⟨v, read⟩ : ∃ v, getValidatorAt a n = .ok v :=
-      ⟨_, getValidatorAt_eq_ok_iff.mpr (Array.getElem?_eq_getElem nIn)⟩
-    have at_ := getValidatorAt_eq_ok_iff.mp read
-    rw [List.foldlM_cons]
-    by_cases cond : (v.exitEpoch == FAR_FUTURE_EPOCH && isEligibleForActivation a v) = true
-    · let e := getCurrentEpoch s
-      let d := config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
-      let w : Validator := { v with exitEpoch := e, withdrawableEpoch := e + d }
-      have set : a.setValidatorAt n w = .ok (a.putValidator n nIn w) := by
-        simp [BeaconState.setValidatorAt, nIn]
-      have keep' : Keep s (a.putValidator n nIn w) := by
-        obtain ⟨k1, k2, k3, k4, k5⟩ := keep
-        refine ⟨k1, k2, ?_, k4, by simp [BeaconState.putValidator, k5]⟩
-        rw [← k3]
-        simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set]
-        apply Array.ext (by simp)
-        intro j h1 h2
-        simp only [Array.getElem_map, Array.getElem_set]
-        split
-        · subst_vars
-          rw [Array.getElem?_eq_getElem nIn, Option.some.injEq] at at_
-          rw [at_]
-        · rfl
-      obtain ⟨t, ok, keepT⟩ := ih _ keep' (fun m mm => by
-        simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
-          Array.size_set]
-        exact inside m (List.mem_cons_of_mem _ mm))
-      refine ⟨t, ?_, keepT⟩
-      have set' := set
-      simp only [w, e, d] at set'
-      simp only [read, cond, ↓reduceIte, liftArith, sum, Except.mapError, bind, Except.bind,
-        set'] at ok ⊢
-      exact ok
-    · obtain ⟨t, ok, keepT⟩ := ih a keep (fun m mm => inside m (List.mem_cons_of_mem _ mm))
-      refine ⟨t, ?_, keepT⟩
-      simp only [read, cond, bind, Except.bind, Bool.false_eq_true, ↓reduceIte, pure,
-        Except.pure, liftArith, sum, Except.mapError] at ok ⊢
-      exact ok
+  refine (all (fun state position => do
+      let validator ← getValidatorAt state position
+      if validator.exitEpoch != FAR_FUTURE_EPOCH then return state
+      let unregistered ← if validator.activationEpoch == FAR_FUTURE_EPOCH then do
+          let index ← liftArith (ofNatChecked position)
+          pure !(isRegisteredValidator state pq index)
+        else pure false
+      if unregistered || isEligibleForActivation state validator then
+        let withdrawableEpoch ← liftArith
+          (addChecked (getCurrentEpoch s) config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY)
+        state.setValidatorAt position
+          { validator with exitEpoch := getCurrentEpoch s, withdrawableEpoch }
+      else return state) ?_ _ s ⟨rfl, rfl, rfl, rfl, rfl⟩ (fun n m => List.mem_range.mp m)).elim
+    fun t ⟨ok, keep⟩ => ⟨t, ok, keep.1, keep.2.1, keep.2.2.1, keep.2.2.2.1⟩
+  intro a n keep nIn
+  have nSmall : n < 2 ^ 64 := by
+    have := keep.2.2.2.2
+    omega
+  have index : ofNatChecked n = .ok n.toUInt64 := by
+    have some : Base.Uint64.ofNat? n = some n.toUInt64 :=
+      Base.Uint64.ofNat?_eq_some_iff.mpr (by simp; exact (Nat.mod_eq_of_lt nSmall).symm)
+    simp [ofNatChecked, some]
+  obtain ⟨v, read⟩ : ∃ v, getValidatorAt a n = .ok v :=
+    ⟨_, getValidatorAt_eq_ok_iff.mpr (Array.getElem?_eq_getElem nIn)⟩
+  have at_ := getValidatorAt_eq_ok_iff.mp read
+  -- The step either keeps the state or writes the exit of the validator at `n`.
+  let e := getCurrentEpoch s
+  let d := config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+  let w : Validator := { v with exitEpoch := e, withdrawableEpoch := e + d }
+  have set : a.setValidatorAt n w = .ok (a.putValidator n nIn w) := by
+    simp [BeaconState.setValidatorAt, nIn]
+  have keep' : Keep s (a.putValidator n nIn w) := by
+    obtain ⟨k1, k2, k3, k4, k5⟩ := keep
+    refine ⟨k1, k2, ?_, k4, by simp [BeaconState.putValidator, k5]⟩
+    rw [← k3]
+    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set]
+    apply Array.ext (by simp)
+    intro j h1 h2
+    simp only [Array.getElem_map, Array.getElem_set]
+    split
+    · subst_vars
+      rw [Array.getElem?_eq_getElem nIn, Option.some.injEq] at at_
+      rw [at_]
+    · rfl
+  have set' := set
+  simp only [w, e, d] at set'
+  simp only [read, bind, Except.bind, pure, Except.pure, liftArith, Except.mapError, index, sum]
+  split
+  · exact ⟨a, rfl, keep⟩
+  split <;> split
+  all_goals first
+    | exact ⟨_, set', keep'⟩
+    | exact ⟨a, rfl, keep⟩
 
 /-- A sum over distinct positions below `n` is at most the sum over all of them. -/
 private theorem sum_le_range_of_nodup {g : Nat → Nat} {L : List Nat} {n : Nat} (nodup : L.Nodup)
@@ -838,7 +854,7 @@ private theorem getSeatEffectiveBalance_le {s : BeaconState preset fork} {i : Va
     exact Nat.sub_le _ _
   have low := UInt64.le_iff_toNat_le.mp (Std.min_le_left
     (a := balance - balance % preset.EFFECTIVE_BALANCE_INCREMENT)
-    (b := getMaxEffectiveBalance preset v))
+    (b := withdrawalMaxEffectiveBalance preset fork v))
   rw [UInt64.toNat_max]
   omega
 
@@ -882,16 +898,16 @@ private theorem updateRegistryEntryElectra_cursor {config : Config} {activationE
   · simp only [pure, Except.pure, Except.ok.injEq] at computed
     exact computed ▸ rfl
 
-/-- From PQ, the registry updates succeed under the bounds of the Electra pass and a headroom.
+/-- From PQ, the registry updates succeed under the bounds of the Electra pass.
 
-The records follow activation, so the prune reads only validators of the registry and the
-newcomers have no record. Each seat books its seat balance, at most the effective balance plus
-the balance, and the headroom of the consolidation cursor covers those bids and a reserve. -/
+They are that pass alone, with the activation epoch 0; the seat pass is the `.seats` stage.
+
+They keep the slot, the balances, the effective balances and the consolidation cursor, and the
+records follow activation after them when they did before. -/
 theorem processRegistryUpdates_total_of_pq {config : Config}
     (state : BeaconState preset fork) (pq : .pq ≤ fork)
-    -- The churn quotients of exits and of consolidations are not 0.
+    -- The churn quotient of exits is not 0.
     (quotient : config.CHURN_LIMIT_QUOTIENT_GLOAS ≠ 0)
-    (consolidation : config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT ≠ 0)
     -- The bounds of the Electra pass.
     (within : state.RegistryWithinLimit)
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT)
@@ -907,8 +923,52 @@ theorem processRegistryUpdates_total_of_pq {config : Config}
       2 ^ 64 - 1)
     (carried : (state.exitBalanceToConsume (Nat.le_trans (by decide) pq)).toNat +
       3 * exitChurnCeiling config state < 2 ^ 64)
+    -- The effective balances fit in 64 bits.
+    (summed : effectiveBalanceSum state < 2 ^ 64) :
+    ∃ after, processRegistryUpdates config state = .ok after ∧
+      after.slot = state.slot ∧ after.balances = state.balances ∧
+      after.validators.data.map (·.effectiveBalance) =
+        state.validators.data.map (·.effectiveBalance) ∧
+      after.earliestConsolidationEpoch = state.earliestConsolidationEpoch ∧
+      (RecordsFollowActivation state pq → RecordsFollowActivation after pq) := by
+  have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
+  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
+  obtain ⟨after, pass, -, -, -, slot, balances, effective⟩ :=
+    foldlM_updateRegistryEntryElectra_total state electra 0
+      (by simp only [gloas, ↓reduceIte]; exact quotient) within summed increment minimum maximum
+      ceiling first queued exits room carried
+  have passStep : ActivityStep state after :=
+    foldlM_ok_rel ActivityStep ActivityStep.refl (fun one two => one.trans two)
+      (fun _ _ _ ok => .of_updateRegistryEntryElectra pq ok) pass
+  have cursor : after.earliestConsolidationEpoch = state.earliestConsolidationEpoch :=
+    foldlM_ok_rel (fun a b : BeaconState preset fork =>
+        b.earliestConsolidationEpoch = a.earliestConsolidationEpoch)
+      (fun _ => rfl) (fun one two => two.trans one)
+      (fun _ _ _ ok => updateRegistryEntryElectra_cursor ok) pass
+  refine ⟨after, ?_, slot, balances, effective, cursor, fun held =>
+    held.of_kept passStep.kept fun r member => by
+      simpa [Consensus.records, passStep.records] using member⟩
+  simpa only [processRegistryUpdates, pq, ↓reduceIte] using pass
+
+/-- From PQ, the seat pass succeeds under a headroom of the consolidation cursor.
+
+It is the `.seats` stage: the prune, the seat updates, then the exits of unseated entrants.
+
+The records follow activation, so the prune reads only validators of the registry and the
+newcomers have no record. Each seat books its seat balance, at most the effective balance plus
+the balance, and the headroom of the consolidation cursor covers those bids and a reserve. -/
+theorem seatPass_total_of_pq {config : Config}
+    (state : BeaconState preset fork) (pq : .pq ≤ fork)
+    -- The churn quotient of consolidations is not 0.
+    (consolidation : config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT ≠ 0)
+    (within : state.RegistryWithinLimit)
     -- The effective balances plus one increment, times three, fit in 64 bits.
     (tripled : 3 * (preset.EFFECTIVE_BALANCE_INCREMENT.toNat + effectiveBalanceSum state) < 2 ^ 64)
+    -- The current epoch plus the withdrawability delay fits in 64 bits.
+    (delay : (getCurrentEpoch state).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat <
+      2 ^ 64)
+    -- The current epoch is before the far future.
+    (live : getCurrentEpoch state < FAR_FUTURE_EPOCH)
     -- Each attester record names a validator, and follows its activation.
     (held : RecordsFollowActivation state pq)
     -- Each validator has a balance, and the balances sum to less than `2^63`.
@@ -923,7 +983,9 @@ theorem processRegistryUpdates_total_of_pq {config : Config}
         (preset.MIN_ACTIVATION_BALANCE.toNat + 1) +
         min config.MAX_ACTIVE_VALIDATORS.toNat state.validators.data.size + remaining <
           2 ^ 64) :
-    ∃ after, processRegistryUpdates config state = .ok after ∧
+    ∃ pruned seated after, pruneAttesterRecords state pq = .ok pruned ∧
+      processSeatUpdates config pruned pq = .ok seated ∧
+      exitUnseatedEntrants config seated pq = .ok after ∧
       after.slot = state.slot ∧ after.balances = state.balances ∧
       after.validators.data.map (·.effectiveBalance) =
         state.validators.data.map (·.effectiveBalance) ∧
@@ -931,26 +993,18 @@ theorem processRegistryUpdates_total_of_pq {config : Config}
       (max (after.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) firstEpoch).toNat +
         remaining < 2 ^ 64 := by
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
-  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
   have summed : effectiveBalanceSum state < 2 ^ 64 := by omega
   replace headroom : (max (state.earliestConsolidationEpoch electra) firstEpoch).toNat +
       (effectiveBalanceSum state + balanceSum state) / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) +
         min config.MAX_ACTIVE_VALIDATORS.toNat state.validators.data.size + remaining < 2 ^ 64 :=
     headroom
   -- The prune writes only the records.
-  obtain ⟨pruned, prunedOk, -, earliestP, validatorsP, heldP⟩ := pruneAttesterRecords_total held
-  obtain ⟨records, rfl⟩ := pruneAttesterRecords_eq prunedOk
-  -- The Electra pass, with activation epoch 0, keeps the effective balances and the cursor.
-  obtain ⟨updated, pass, -, -, -, slot1, balances1, effective1⟩ :=
-    foldlM_updateRegistryEntryElectra_total { state with attesterRecords := records } electra 0
-      (by simp only [gloas, ↓reduceIte]; exact quotient) within summed increment minimum maximum
-      ceiling first queued exits room carried
-  have passStep : ActivityStep { state with attesterRecords := records } updated :=
-    foldlM_ok_rel ActivityStep ActivityStep.refl (fun one two => one.trans two)
-      (fun _ _ _ ok => .of_updateRegistryEntryElectra pq ok) pass
-  have heldU : RecordsFollowActivation updated pq :=
-    heldP.of_kept passStep.kept fun r member => by
-      simpa [Consensus.records, passStep.records] using member
+  obtain ⟨updated, prunedOk, -, cursor1, validatorsP, heldU⟩ := pruneAttesterRecords_total held
+  obtain ⟨records, hupd⟩ := pruneAttesterRecords_eq prunedOk
+  have slot1 : updated.slot = state.slot := by rw [hupd]
+  have balances1 : updated.balances = state.balances := by rw [hupd]
+  have effective1 : updated.validators.data.map (·.effectiveBalance) =
+      state.validators.data.map (·.effectiveBalance) := by rw [validatorsP]
   have sum1 : effectiveBalanceSum updated = effectiveBalanceSum state := by
     unfold effectiveBalanceSum
     have := congrArg (fun data => (data.toList.map UInt64.toNat).sum) effective1
@@ -961,15 +1015,6 @@ theorem processRegistryUpdates_total_of_pq {config : Config}
     simpa using congrArg Array.size effective1
   have matched1 : BalancesMatch updated := by
     unfold BalancesMatch at matched ⊢; rw [balances1, size1]; exact matched
-  have cursor1 : updated.earliestConsolidationEpoch =
-      ({ state with attesterRecords := records } :
-        BeaconState preset fork).earliestConsolidationEpoch :=
-    foldlM_ok_rel (fun a b : BeaconState preset fork =>
-        b.earliestConsolidationEpoch = a.earliestConsolidationEpoch)
-      (fun _ => rfl) (fun one two => two.trans one)
-      (fun _ _ _ ok => updateRegistryEntryElectra_cursor ok) pass
-  replace cursor1 : updated.earliestConsolidationEpoch = state.earliestConsolidationEpoch :=
-    cursor1
   have epoch1 : getCurrentEpoch updated = getCurrentEpoch state := by
     simp only [getCurrentEpoch, slot1]
   have within1 : updated.RegistryWithinLimit := by
@@ -1014,13 +1059,13 @@ theorem processRegistryUpdates_total_of_pq {config : Config}
         (max updated.validators.data[i.toNat].effectiveBalance
           (min (updated.balances.data[i.toNat] -
             updated.balances.data[i.toNat] % preset.EFFECTIVE_BALANCE_INCREMENT)
-            (getMaxEffectiveBalance preset updated.validators.data[i.toNat]))) := by
+            (withdrawalMaxEffectiveBalance preset fork updated.validators.data[i.toNat]))) := by
       simp [getSeatEffectiveBalance, getValidator, getBalance, inside, bal, bind, Except.bind,
         pure, Except.pure]
     have value : seat i = max updated.validators.data[i.toNat].effectiveBalance
         (min (updated.balances.data[i.toNat] -
           updated.balances.data[i.toNat] % preset.EFFECTIVE_BALANCE_INCREMENT)
-          (getMaxEffectiveBalance preset updated.validators.data[i.toNat])) := by
+          (withdrawalMaxEffectiveBalance preset fork updated.validators.data[i.toNat])) := by
       simp only [seat, computed]; rfl
     refine ⟨value ▸ computed, ?_, ?_⟩
     · obtain ⟨v, b, read, readB, le⟩ := getSeatEffectiveBalance_le (value ▸ computed)
@@ -1079,9 +1124,9 @@ theorem processRegistryUpdates_total_of_pq {config : Config}
         exact List.mem_range.mpr (inside i mi))).length_le
       simpa using this
   -- The seat updates, the exits of unseated entrants, and the frames.
-  have live : getCurrentEpoch updated < FAR_FUTURE_EPOCH := by
+  replace live : getCurrentEpoch updated < FAR_FUTURE_EPOCH := by
     rw [epoch1]
-    exact UInt64.lt_iff_toNat_lt.mpr (by simp [FAR_FUTURE_EPOCH]; omega)
+    exact live
   obtain ⟨seated, seatedOk, seatedRoom, seatedStep⟩ := processSeatUpdates_total pq
     (electra := electra) (remaining := remaining) heldU (by
       unfold BeaconState.RegistryWithinLimit at within1
@@ -1099,17 +1144,19 @@ theorem processRegistryUpdates_total_of_pq {config : Config}
         (c := preset.MIN_ACTIVATION_BALANCE.toNat + 1) bidsLe
       rw [cursor1]
       omega)
-  have delay : (getCurrentEpoch seated).toNat +
+  have withinSeated : seated.RegistryWithinLimit := by
+    unfold BeaconState.RegistryWithinLimit at within1 ⊢
+    rw [seatedStep.size]
+    exact within1
+  have delaySeated : (getCurrentEpoch seated).toNat +
       config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64 := by
     have : getCurrentEpoch seated = getCurrentEpoch state := by
       simp only [getCurrentEpoch, seatedStep.slot, slot1]
-    rw [this]; omega
+    rw [this]; exact delay
   obtain ⟨after, exitedOk, slot3, balances3, effective3, cursor3⟩ :=
-    exitUnseatedEntrants_total (config := config) delay
-  refine ⟨after, ?_, by rw [slot3, seatedStep.slot, slot1],
-    by rw [balances3, seatedStep.balances, balances1],
+    exitUnseatedEntrants_total (config := config) (pq := pq) withinSeated delaySeated
+  exact ⟨updated, seated, after, prunedOk, seatedOk, exitedOk,
+    by rw [slot3, seatedStep.slot, slot1], by rw [balances3, seatedStep.balances, balances1],
     by rw [effective3, seatedStep.effective, effective1], by rw [cursor3]; exact seatedRoom⟩
-  simp only [processRegistryUpdates, pq, ↓reduceDIte, liftAccessor, Except.mapError, bind,
-    Except.bind, prunedOk, pass, seatedOk, exitedOk]
 
 end EthLib.Consensus
