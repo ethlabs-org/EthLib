@@ -389,4 +389,58 @@ theorem mergeConsolidationRegistrations_queues {pre merged : BeaconState preset 
     · exact .inr (found _ _ (by assumption))
     · exact .inl inPre
 
+/-- The upgrade to PQ keeps the size of the registry. -/
+theorem upgradeToPq_validators_size {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    post.validators.data.size = pre.validators.data.size := by
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
+  exact (computeValidators_spec (upgradeToPq_validators ok merge)).1.trans
+    (mergeConsolidationRegistrations_positions merge).1
+
+/-- The far future is the latest epoch, so the earlier of it and an epoch is that epoch. -/
+private theorem min_far (e : Epoch) : min FAR_FUTURE_EPOCH e = e := by
+  rw [UInt64.min_def]
+  split
+  · rename_i high
+    apply UInt64.toNat_inj.mp
+    have low := e.toNat_lt
+    have := UInt64.le_iff_toNat_le.mp high
+    change 18446744073709551615 ≤ _ at this
+    change 18446744073709551615 = _
+    omega
+  · rfl
+
+/-- The upgrade of one validator keeps its exit, or lowers it to the upgrade epoch. -/
+private theorem upgradePqValidator_exit {v w : Validator} {epoch finalized delay : Epoch}
+    {registered : Bool} (ok : upgradePqValidator epoch finalized delay registered v = .ok w) :
+    w.exitEpoch = v.exitEpoch ∨ w.exitEpoch = min v.exitEpoch epoch := by
+  rw [upgradePqValidator_eq ok]
+  split
+  · split <;> exact .inl rfl
+  split
+  · exact .inl rfl
+  · exact .inr rfl
+
+/-- At the upgrade to PQ, a validator with no exit gets none, or exits at the upgrade epoch.
+
+A consolidation source exits at the upgrade epoch in the merge. -/
+theorem upgradeToPq_exit_of_far {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i : Nat}
+    {u w : Validator} (before : pre.validators.data[i]? = some u)
+    (later : post.validators.data[i]? = some w) (far : u.exitEpoch = FAR_FUTURE_EPOCH) :
+    w.exitEpoch = FAR_FUTURE_EPOCH ∨ w.exitEpoch = getCurrentEpoch pre := by
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
+  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators ok merge)
+  obtain ⟨x, found, keep⟩ := (mergeConsolidationRegistrations_positions merge).2.2 i u before
+  obtain ⟨inMerged, rfl⟩ := Array.getElem?_eq_some_iff.mp found
+  obtain ⟨inPost, rfl⟩ := Array.getElem?_eq_some_iff.mp later
+  have role := each i inMerged inPost
+  rw [mergeConsolidationRegistrations_epoch merge] at role
+  have exit := upgradePqValidator_exit role
+  rcases keep.2.2.2.2.2.1 with ⟨kept, -⟩ | ⟨source, -⟩
+  · rw [kept, far, min_far] at exit
+    exact exit
+  · rw [source, Std.min_self] at exit
+    exact .inr (exit.elim id id)
+
 end EthLib.Consensus
