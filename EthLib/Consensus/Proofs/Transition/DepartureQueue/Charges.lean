@@ -598,6 +598,22 @@ private theorem pqKeep_processVoluntaryExitRequest {f : Fork} {s t : BeaconState
   · exact .refl _
   · exact pqKeep_initiateValidatorExit exited
 
+/-- From PQ, a late registration writes only the eligibility epoch of one validator, so it keeps
+each exit and its fields. -/
+private theorem pqKeep_lateRegistration {f : Fork} {pq : .pq ≤ f} {s t : BeaconState preset f}
+    {request : ValidatorPQRegistrationRequest}
+    (computed : processValidatorPqRegistrationRequestPq s pq request = .ok t) :
+    PqKeep config s t := by
+  rcases processValidatorPqRegistrationRequestPq_eq computed with rfl |
+    ⟨position, inside, -, eligibility, -, -, -, rfl⟩
+  · exact .refl _
+  have kept := PqKeep.put (config := config) (s := s) (inside := inside)
+    (r := { s.validators.data[position] with activationEligibilityEpoch := eligibility })
+    fun v found assigned => by
+      obtain rfl : s.validators.data[position] = v := by simpa [inside] using found
+      exact ⟨assigned, .inl ⟨rfl, fun far => ⟨far, rfl⟩⟩⟩
+  exact ⟨kept.size_le, kept.validators⟩
+
 private theorem pqKeep_processParentExecutionPayload {f : Fork} {gloas : .glamsterdam ≤ f}
     {s t : BeaconState preset f} {body : BeaconBlockBody preset f}
     (computed : processParentExecutionPayload config checks s gloas body = .ok t) :
@@ -606,7 +622,8 @@ private theorem pqKeep_processParentExecutionPayload {f : Fork} {gloas : .glamst
     (fun one two => one.trans two) (fun _ same => .of_data (congrArg (·.data) same))
     (fun ok => pqKeep_processWithdrawalRequest ok)
     (fun ok => pqKeep_processConsolidationRequest ok)
-    (fun ok => pqKeep_processVoluntaryExitRequest ok) computed
+    (fun ok => pqKeep_processVoluntaryExitRequest ok)
+    (fun ok => pqKeep_lateRegistration ok) computed
 
 /-- From PQ, every block operation keeps each assigned exit. -/
 private theorem pqKeepBlockLaws {f : Fork} (pq : .pq ≤ f) :
