@@ -4,11 +4,15 @@ import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Mathlib.Algebra.BigOperators.Group.Finset.Piecewise
 
 /-!
-# Accountable safety on the ring
+# A conditional quorum lemma on the ring
 
 Row "Byzantine orbit stake is a hypothesis; accountable safety" of `statements.md`.
 
 It was claimed in #13 r568, and its forms were ruled in r611.
+
+r627 accepts it as a conditional quorum lemma.
+
+It is not accountable safety for FFG finality: the bridge to real finality is open (below).
 
 The statements are deterministic.
 
@@ -28,11 +32,13 @@ No orbit member is assumed honest.
   The update also displaces at most that budget of old members that are still candidates.
 
   Both bounds are R4's `updateCore_turnover`.
-- **A3, `accountable_safety`.** It takes two finalizations, each a supermajority of its set.
+- **A3, `accountable_safety`.** It takes two vote certificates, each a supermajority of its set.
 
-  Each set is the counted set of its epoch, read through `getAttestingSet`.
+  Each set is the counted set of a ring epoch, read through `getAttestingSet`.
 
-  Each common signer then has one key on both branches, and signed a slashable pair.
+  Let every common signer's two votes be a slashable pair.
+
+  Each such signer then has one key on both branches.
 
   Their weight bounds the first set's weight, less the stake the two sets do not share.
 
@@ -41,21 +47,48 @@ No orbit member is assumed honest.
   It is the two orbits, the old members that are no longer candidates, and entry budgets.
 - **A4, `no_conflict_of_byzantine`.** It is the contrapositive with a Byzantine set.
 
-  Below the bound, two such finalizations cannot both hold.
+  Below the bound, every common signer cannot have voted a slashable pair.
 
-## What is a premise
+## What the certificate is, and what is a premise
 
-- **Conflicting finalization.** The ring model has no FFG composition yet (r611 (a)).
+- **A conditional vote certificate.** `Finalization` is a supermajority of a ring epoch's set.
 
-  So the slashable pair of each common signer is a premise.
+  Each signer has one vote, whose target is the certificate's checkpoint.
 
-  `double_vote` proves it for two different checkpoints of one epoch.
+  The ring epoch need not equal the target epoch.
+
+  The votes are not authenticated, and no FFG finalization is derived.
+- **Slashable pairs, not conflicting checkpoints.** `conflict` assumes the votes' slashability.
+
+  Every overlapping pair of votes is slashable by that premise.
+
+  It does not require the checkpoints to conflict.
+
+  No signed target is a finalized checkpoint here.
+
+  `double_vote` proves that premise for two different checkpoints of one epoch.
 - **The span.** The two counted sets are of one epoch or of consecutive epochs (r611 (b)).
-- **Keys.** Both branches' PQ segments run from one PQ state `X`, through R2's `keys_agree`.
+- **Keys.** Both branches' PQ segments run from one common PQ state `X` (R2's `keys_agree`).
 
-  `X` is the state of their shared finalized checkpoint.
+  `X` is a common PQ state, not a finalized checkpoint.
 
-  As `X` is a PQ state, that checkpoint is at or after `PQ_FORK_EPOCH` (form (ii), r611 (d)).
+  A finalized checkpoint that `X` stands for is at or after `PQ_FORK_EPOCH` (r611 (d), form (ii)).
+
+## The bridge to FFG finality is open (r627)
+
+The spec tests both the previous and the current target against the current active total.
+
+That is Altair beacon-chain.md :735–745.
+
+Phase0 beacon-chain.md :1974–2002 finalizes older checkpoints through the justification bits.
+
+So the certificate's supermajority of its own set is not the spec's test.
+
+GPT 8a4e's separation: a previous target of 60, a previous total of 120 and a current total of 90.
+
+It passes the spec and fails the certificate.
+
+Deriving certificates from FFG finality is a separate open row.
 
 ## The Heze tail (r601)
 
@@ -68,9 +101,9 @@ checkpoint is before `PQ_FORK_EPOCH`, and nothing else ends that exclusion.
 
 `PqRing.HezeKeyControl.heze_keys_split` is the control: finalized 5, fork 10, keys A and B.
 
-The statements here take the shared checkpoint at or after `PQ_FORK_EPOCH`.
+The statements here take a common PQ state, so the shared checkpoint is at or after the fork.
 
-So they do not cover that stake.
+So they do not cover those conflicts.
 -/
 
 namespace EthLib.Consensus.Ring.AccountableSafety
@@ -139,13 +172,15 @@ theorem core_turnover {s out : RingState preset} {epoch prev : Epoch} {set : Att
 
 /-! ## A3: two conflicting finalizations make their common signers slashable -/
 
-/-- A finalization at `epoch`, read at a ring state.
+/-- A conditional vote certificate at a ring epoch, read at a ring state.
 
-Its signers are a supermajority of the epoch's counted set under `w`.
+Its signers are a supermajority of the counted set of `epoch` under `w`.
 
 The set is read through `getAttestingSet`.
 
-Each signer cast `vote` for the checkpoint.
+Each signer's `vote` targets `checkpoint`; the ring epoch need not equal the target epoch.
+
+The votes are not authenticated, and no FFG finalization is derived from the certificate.
 
 The signers are registered candidates at the state.
 
@@ -161,7 +196,7 @@ structure Finalization (s : RingState preset) (epoch : Epoch) (w : ValidatorInde
   target : ∀ i ∈ signers, (vote i).target = checkpoint
   candidate : ∀ i ∈ signers, i ∈ registeredIndices s ∧ isAttestingCandidate s i epoch = true
 
-/-- The counted set of a finalization: its set's core and orbit. -/
+/-- The counted set of a certificate: its set's core and orbit. -/
 abbrev Finalization.stake {s : RingState preset} {epoch : Epoch} {w : ValidatorIndex → ℕ}
     (f : Finalization s epoch w) : Finset ValidatorIndex :=
   (f.set.core ++ f.set.orbit).toFinset
@@ -170,7 +205,7 @@ abbrev Finalization.stake {s : RingState preset} {epoch : Epoch} {w : ValidatorI
 def SlashablePair (a b : AttestationData) : Prop :=
   isSlashableAttestationData a b = true ∨ isSlashableAttestationData b a = true
 
-/-- Two finalizations of different checkpoints of one epoch make a double vote.
+/-- Two certificates for different checkpoints of one epoch make a double vote.
 
 Each common signer voted for two targets of that epoch. -/
 theorem double_vote {s₁ s₂ : RingState preset} {e₁ e₂ : Epoch} {w : ValidatorIndex → ℕ}
@@ -187,17 +222,19 @@ theorem double_vote {s₁ s₂ : RingState preset} {e₁ e₂ : Epoch} {w : Vali
   left
   simp [isSlashableAttestationData, apart, t₁, t₂, sameEpoch]
 
-/-- A3: accountable safety for two finalizations whose common signers voted a slashable pair.
+/-- A3: the conditional quorum lemma for two vote certificates.
 
-Both branches' PQ segments run from one PQ state `X`.
+`conflict` assumes that every overlapping pair of votes is slashable.
 
-So their shared finalized checkpoint is at or after `PQ_FORK_EPOCH`.
+It does not require the two checkpoints to conflict.
 
-Each branch reads its finalization at a state finalized no later than `X`.
+Both branches' PQ segments run from one common PQ state `X`, not a finalized checkpoint.
+
+Each branch reads its certificate at a state finalized no later than the epoch of `X`.
 
 Each common signer then has one key on both branches, its key in `X`.
 
-It signed a slashable pair under that key.
+Its two votes are a slashable pair.
 
 Three times their weight bounds the first set's weight, less the stake the sets do not share.
 
@@ -209,7 +246,7 @@ theorem accountable_safety {x : BeaconState preset .pq} {s₁ s₂ : RingState p
     (branch₁ : RegChain x s₁.beacon) (branch₂ : RegChain x s₂.beacon)
     (checkpoint₁ : s₁.beacon.finalizedCheckpoint.epoch.toNat ≤ (getCurrentEpoch x).toNat)
     (checkpoint₂ : s₂.beacon.finalizedCheckpoint.epoch.toNat ≤ (getCurrentEpoch x).toNat)
-    -- Conflicting finalization, a premise while the model has no FFG composition (r611 (a)).
+    -- Every overlapping pair is slashable; the model has no FFG composition (r611 (a), r627).
     (conflict : ∀ i ∈ f₁.signers ∩ f₂.signers, SlashablePair (f₁.vote i) (f₂.vote i)) :
     (∀ i ∈ f₁.signers ∩ f₂.signers, keyOf s₁.beacon i = keyOf s₂.beacon i ∧
       keyOf s₁.beacon i = keyOf x i ∧ (keyOf x i).isSome ∧
@@ -251,7 +288,7 @@ private theorem stake_sdiff_le (w : ValidatorIndex → ℕ) (a b : AttestingSet)
         · exact .inl orbit
     _ ≤ _ := sum_union_le _ _ _
 
-/-- A3 over one update, weighed at the state that holds the first set.
+/-- The conditional quorum lemma over one update, weighed at the state that holds the first set.
 
 The second set's core is the core that `updateCore` computed from that state.
 
@@ -304,7 +341,7 @@ theorem accountable_safety_next {x : BeaconState preset .pq} {s s₂ out : RingS
 
 /-! ## A4: Byzantine stake as a premise -/
 
-/-- A4: two such finalizations cannot both hold when the Byzantine stake is below A3's bound.
+/-- A4: below A3's bound, not every common signer of two certificates votes a slashable pair.
 
 Every validator outside the Byzantine set never signs a slashable pair.
 
