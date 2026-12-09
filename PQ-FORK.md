@@ -126,6 +126,11 @@ Retired or changed by the port of the base reward total and the handover (r614, 
 - `Transition.Totality.RegistryPq` follows the registry pass of ff6b25d3e (r681): `processRegistryUpdates_total_of_pq` is the Electra pass with the computed activation epoch, and `seatPass_total_of_pq` is retired with the seat pass.
   `processRegistryUpdates_total_of_pq` drops its conjunct that attester records follow activation, since the ring has no records.
   On the ring that role belongs to `AttestingSetsActive`: every attesting-set member is active at its epoch. `AttestingSetsActive.of_processAttestingSetUpdate` keeps it across the attesting-set update; that the registry pass keeps it is open.
+- `Transition.Genesis` follows the checked genesis test of the ring: `isValidGenesisState` returns `Except AccessorError Bool`, since it reads the checked active indices (form [#13/7563598942](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7563598942)).
+  `isValidGenesisState_iff` states `= .ok true` and takes `within : state.RegistryWithinLimit` and `held : AttestingSetHeld state GENESIS_EPOCH`; its right side is unchanged.
+- `Transition.Upgrade` `UpgradeFrame.invariant` drops its `records` premise with the retired `RecordsKept`; the upgrade invariants keep their statements.
+- `Transition.BalanceNotRaised` follows the ring epoch (r628, r629): `seatPass_kept` and `seatPass_fields` retire with the seat pass, and `processAttestingSetUpdate_kept` and `processAttestingSetUpdate_fields` give the same conclusions for the attesting set update.
+  `balanceNotRaised_processEpochAltair` loses the reserve state and its edge, which retire with the reserve rewards; its balance bound starts at the rewards.
 
 ## Summary for the gloas-min landing
 
