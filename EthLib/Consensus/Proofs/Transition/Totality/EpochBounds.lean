@@ -75,11 +75,16 @@ private theorem ScoresAtMost.of_applyPendingDeposit {altair : .altair ≤ fork} 
     {config : Config} {checks : SignatureChecks} {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after)
     (scored : ScoresAtMost altair bound state) : ScoresAtMost altair bound after := by
-  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
+    ⟨_, added, addedOk, same | ⟨_, _, -, same⟩⟩
   · exact scored
   · obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
     exact scored
-  · exact scored.of_addValidator added
+  -- A registration writes only the registrations, so it keeps the scores of the validator added.
+  all_goals
+    rw [same]
+    have kept := scored.of_addValidator addedOk
+    exact kept
 
 /-- A step that keeps the size of the registry and the scores. -/
 private def SizeScoresKept (s t : BeaconState preset fork) : Prop :=
@@ -138,69 +143,6 @@ private theorem SizeScoresKept.of_replaceAttestingValidator {config : Config} {p
     · cases rest
   · cases rest
 
-/-- From PQ, the replacement of the smallest attesting validator keeps the size and the scores.
--/
-private theorem SizeScoresKept.replaceSmallest {config : Config} {pq : .pq ≤ fork}
-    {s t : BeaconState preset fork} {index : ValidatorIndex} {balance : Gwei} {won : Bool}
-    (ok : replaceSmallestAttestingValidator config s pq index balance = .ok (t, won)) :
-    SizeScoresKept s t := by
-  rcases replaceSmallestAttestingValidator_cases ok with ⟨-, rfl⟩ | ⟨-, _, replaced⟩
-  · exact ⟨rfl, rfl⟩
-  · exact SizeScoresKept.of_replaceAttestingValidator replaced
-
-/-- From PQ, a pending deposit adds at most one validator and keeps the bound on the scores.
-
-It tops up a validator, admits a new one, or refunds it. -/
-private theorem applyPendingDepositPq_grows {config : Config} {checks : SignatureChecks}
-    {pq : .pq ≤ fork} {d : PendingDeposit}
-    (run : applyPendingDepositPq config checks state pq d = .ok after) :
-    after.validators.data.size ≤ state.validators.data.size + 1 ∧
-      ∀ {altair : .altair ≤ fork} {bound : Nat},
-        ScoresAtMost altair bound state → ScoresAtMost altair bound after := by
-  have ofKept {s t : BeaconState preset fork} (kept : SizeScoresKept s t) :
-      t.validators.data.size ≤ s.validators.data.size + 1 ∧
-        ∀ {altair : .altair ≤ fork} {bound : Nat},
-          ScoresAtMost altair bound s → ScoresAtMost altair bound t :=
-    ⟨Nat.le_succ_of_le (Nat.le_of_eq kept.1), fun scored => scored.of_eq kept.2⟩
-  unfold Consensus.applyPendingDepositPq at run
-  dsimp only at run
-  split at run
-  · -- A top-up credits the balance, and a refill candidate then bids for a seat.
-    simp only [bind_ok_iff, liftAccessor_ok] at run
-    obtain ⟨_, _, top⟩ := run
-    unfold applyTopUp at top
-    obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp top
-    have one : SizeScoresKept state credited := by
-      obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp credit
-      exact ⟨rfl, rfl⟩
-    simp only [pure, Except.pure] at rest
-    split at rest
-    · obtain ⟨_, -, ⟨_, _⟩, replacedOk, rest⟩ := bind_ok_iff.mp rest |>.imp fun _ h =>
-        h.imp_right bind_ok_iff.mp
-      cases rest
-      exact ofKept (one.trans (SizeScoresKept.replaceSmallest replacedOk))
-    · cases rest
-      exact ofKept one
-  obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
-  cases creates
-  · cases rest; exact ofKept ⟨rfl, rfl⟩
-  simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-  obtain ⟨index, _, added, add, v, _, branch⟩ := rest
-  -- A new key adds one validator, and the steps after it keep the size and the scores.
-  have later : SizeScoresKept added after := by
-    split at branch
-    · -- The registration of the key writes only the list of registrations.
-      simp only [pure, Except.pure, Except.ok.injEq] at branch
-      subst branch
-      exact ⟨rfl, rfl⟩
-    · -- Every other new validator exits at once.
-      simp only [bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff] at branch
-      obtain ⟨_, -, set⟩ := branch
-      exact SizeScoresKept.setValidator set
-  have pushed : added.validators.data.size = state.validators.data.size + 1 := by
-    rw [addValidatorToRegistry_validators_eq_push add, Array.size_push]
-  exact ⟨by rw [later.1, pushed], fun scored => (scored.of_addValidator add).of_eq later.2⟩
-
 /-- From Altair, the stages between two updates keep the bound on the scores.
 
 The updates are those of the scores and of the effective balances. -/
@@ -214,6 +156,12 @@ private theorem ScoresAtMost.of_action {altair : .altair ≤ fork} {bound : Nat}
   case rewards => exact scored.of_eq (by rw [processRewardsAndPenalties_frame edge])
   case registry => exact scored.of_eq (processRegistryUpdates_fields edge).2.2.2.1
   case slashings => exact scored.of_eq (by rw [processSlashings_frame edge])
+  case seats =>
+    split at edge
+    · obtain ⟨_, _, prunedOk, seatedOk, exited⟩ := edge
+      exact scored.of_eq (seatPass_fields prunedOk seatedOk exited).2.2.2.1
+    · subst edge
+      exact scored
   case eth1Reset =>
     split at edge
     · exact scored.of_eq (by rw [processEth1DataReset_frame edge])
@@ -221,19 +169,13 @@ private theorem ScoresAtMost.of_action {altair : .altair ≤ fork} {bound : Nat}
       exact scored
   case pendingDeposits =>
     split at edge
-    · unfold processPendingDepositsAtFork at edge
-      split at edge
-      · rename_i pq
-        obtain ⟨run, rfl⟩ := processPendingDeposits_applied edge
-        have kept := foldlM_ok_invariant (g := fun s => applyPendingDepositPq config checks s pq)
-          (ScoresAtMost altair bound) (fun _ _ _ prior step => (applyPendingDepositPq_grows step).2
-            prior) scored run.applies
-        exact kept.of_eq rfl
-      · obtain ⟨run, rfl⟩ := processPendingDeposits_applied edge
-        have kept := foldlM_ok_invariant (g := applyPendingDeposit config checks)
-          (ScoresAtMost altair bound) (fun _ _ _ prior step => prior.of_applyPendingDeposit step)
-          scored run.applies
-        exact kept.of_eq rfl
+    · -- From PQ the stage applies the same `applyPendingDeposit` as before it.
+      unfold processPendingDepositsAtFork at edge
+      obtain ⟨run, rfl⟩ := processPendingDeposits_applied edge
+      have kept := foldlM_ok_invariant (g := applyPendingDeposit config checks)
+        (ScoresAtMost altair bound) (fun _ _ _ prior step => prior.of_applyPendingDeposit step)
+        scored run.applies
+      exact kept.of_eq rfl
     · subst edge
       exact scored
   case reserveRewards =>
@@ -431,10 +373,8 @@ private theorem processPendingDepositsAtFork_carry_le {config : Config}
     (after.depositBalanceToConsume electra).toNat ≤
       (state.depositBalanceToConsume electra).toNat + depositChurnCap config fork := by
   unfold processPendingDepositsAtFork at computed
-  -- Both applicators reach the same carry: the churn left, or none.
-  have carry {applyOne : BeaconState preset fork → PendingDeposit →
-      Except TransitionError (BeaconState preset fork)}
-      (ran : processPendingDeposits config checks state electra applyOne = .ok after) :
+  -- The carry is the churn left, or none.
+  have carry (ran : processPendingDeposits config checks state electra = .ok after) :
       (after.depositBalanceToConsume electra).toNat ≤
         (state.depositBalanceToConsume electra).toNat + depositChurnCap config fork := by
     unfold processPendingDeposits at ran
@@ -452,9 +392,7 @@ private theorem processPendingDepositsAtFork_carry_le {config : Config}
       cases zero
       cases written
       simp
-  split at computed
-  · exact carry computed
-  · exact carry computed
+  exact carry computed
 
 /-- From Electra, one epoch raises the churn carried for deposits by at most the cap of its fork.
 
@@ -627,11 +565,8 @@ private theorem processEpoch_validators_size_le {fork : Base.Fork} {s t : Beacon
     simp only [EpochStage.Edge] at edge
     split at edge
     · unfold processPendingDepositsAtFork at edge
-      split at edge
-      · exact processPendingDeposits_validators_size_le
-          (fun _ _ _ step => (applyPendingDepositPq_grows step).1) edge
-      · exact processPendingDeposits_validators_size_le
-          (fun _ _ _ step => (applyPendingDeposit_validators_size_le_and_mem step).1) edge
+      exact processPendingDeposits_validators_size_le
+        (fun _ _ _ step => (applyPendingDeposit_validators_size_le_and_mem step).1) edge
     · subst edge
       omega
   omega
