@@ -1922,15 +1922,23 @@ private theorem QueueAppend.trans_same {fork : Fork} {s t u : BeaconState preset
   ⟨added, by rw [two electra]; exact appended, late⟩
 
 /-- From PQ, the preregistrations and the exit requests of a parent keep the queue. -/
-private theorem partialsSame_parentPq {fork : Fork} {exited preregistered requested :
+private theorem partialsSame_parentPq {fork : Fork} {exited registered preregistered requested :
     BeaconState preset fork} {pq : .pq ≤ fork} {requests : ExecutionRequests preset fork}
+    (registeredOk :
+      (requests.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.toList.foldlM
+        (processValidatorPqRegistrationRequestPq · pq ·) exited = .ok registered)
     (preregisteredOk : (requests.validatorPreregistrations pq).data.toList.foldlM
-      (processValidatorPreregistrationRequest · pq ·) exited = .ok preregistered)
+      (processValidatorPreregistrationRequest · pq ·) registered = .ok preregistered)
     (requestedOk : (requests.voluntaryExits pq).data.toList.foldlM
       (processVoluntaryExitRequest config · pq ·) preregistered = .ok requested) :
     PartialsSame exited requested := by
-  have first : PartialsSame exited preregistered :=
+  -- A late registration writes one eligibility epoch and the registrations.
+  have late : PartialsSame exited registered :=
     PartialsSame.foldlM (fun _ _ _ called => by
+      rcases processValidatorPqRegistrationRequestPq_eq called with rfl |
+        ⟨_, _, _, _, -, -, -, rfl⟩ <;> exact PartialsSame.refl _) registeredOk
+  have first : PartialsSame exited preregistered :=
+    late.trans <| PartialsSame.foldlM (fun _ _ _ called => by
       obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq called
       exact PartialsSame.refl _) preregisteredOk
   refine first.trans (PartialsSame.foldlM (fun _ _ _ called => ?_) requestedOk)
@@ -2006,15 +2014,9 @@ private theorem parent_queueAppend {fork : Fork} {s t : BeaconState preset fork}
       preregistered, requested, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
       buildersOk, exitsOk, registeredOk, preregisteredOk, requestedOk, -, rfl⟩ :=
       applyParentExecutionPayload_ok_of_pq pq applied
-    have late : PartialsSame exited registered :=
-      PartialsSame.foldlM (fun _ _ _ called => by
-        rcases processValidatorPqRegistrationRequestPq_eq called with rfl |
-          ⟨_, _, _, _, _, _, _, rfl⟩
-        · exact PartialsSame.refl _
-        · exact fun _ => rfl) registeredOk
     exact (parent_queueAppend_requests settledOk depositsOk withdrawalsOk consolidationsOk
       buildersOk exitsOk).trans_same
-      ((late.trans (partialsSame_parentPq preregisteredOk requestedOk)).trans fun _ => rfl)
+      ((partialsSame_parentPq registeredOk preregisteredOk requestedOk).trans fun _ => rfl)
 
 /-- From Electra, the queue of a block over the state that its withdrawals start from.
 
