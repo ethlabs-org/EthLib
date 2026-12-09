@@ -37,7 +37,7 @@ The start bound also holds the proposer rewards of the upgrade's unqueued exits.
 theorem reservePotential_processUpgrades {budget active high : Nat} {chained : Bool}
     {x y : ForkedBeaconState preset} (_ok : processUpgrades config checks x = .ok y)
     (within : y.state.RegistryWithinLimit)
-    (funded : stakeSum y.state + pendingDepositSum y.state ≤ budget)
+    (funded : stakeSum y.state + pendingDepositSum y.state ≤ 2 * budget)
     (distinct : ∀ electra : .pectra ≤ y.fork,
       ((y.state.pendingConsolidations electra).data.toList.map (·.sourceIndex.toNat)).Nodup)
     (carried : ∀ electra : .pectra ≤ y.fork,
@@ -496,5 +496,11 @@ theorem liveStake_le_of_gains {fork : Fork} {s t : BeaconState preset fork} (gai
       rw [sameEB]
       omega
     · exact Nat.zero_le _
+
+
+/-- With the leavers' bound of the run, the credit bound is the block issuance. -/
+theorem creditBound_leaverBound (config : Config) (budget active : Nat) :
+    preset.creditBound budget (Preset.leaverBound preset config budget active) =
+      preset.blockIssuance config budget active := rfl
 
 end EthLib.Consensus
