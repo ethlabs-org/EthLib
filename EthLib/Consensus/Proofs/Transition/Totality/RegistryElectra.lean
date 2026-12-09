@@ -192,7 +192,8 @@ private theorem exitChurnLimit_exists_ok {config : Config} {state : BeaconState 
     (within : state.RegistryWithinLimit) (summed : effectiveBalanceSum state < 2 ^ 64)
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT)
     (minimum : preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA)
-    (maximum :
+    -- Before Gloas the shared churn caps the exit churn, so it must be at least one increment.
+    (maximum : fork < .glamsterdam →
       preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT)
     -- From PQ the total reads the attesting set of the current epoch.
     (inRange : AttestingSetsInRange state) (held : AttestingSetHeld state (getCurrentEpoch state)) :
@@ -216,7 +217,7 @@ private theorem exitChurnLimit_exists_ok {config : Config} {state : BeaconState 
       liftArith, divChecked, quotient, ↓reduceIte, Except.mapError, bind,
       Except.bind, pure, Except.pure]; rfl, ?_⟩
     rw [UInt64.toNat_min]
-    have maximum := UInt64.le_iff_toNat_le.mp maximum
+    have maximum := UInt64.le_iff_toNat_le.mp (maximum (Nat.lt_of_not_le gloas))
     omega
 
 /-- The bounds that hold along the pass, from a start state, below a ceiling on the exit epochs.
@@ -297,7 +298,8 @@ private theorem computeExitEpochAndUpdateChurn_kept {config : Config} {electra :
     (within : start.RegistryWithinLimit) (summed : effectiveBalanceSum start < 2 ^ 64)
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT)
     (minimum : preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA)
-    (maximum :
+    -- Before Gloas the shared churn caps the exit churn, so it must be at least one increment.
+    (maximum : fork < .glamsterdam →
       preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT)
     (first : (getCurrentEpoch start).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ bound)
     (carried : (start.exitBalanceToConsume electra).toNat + 3 * exitChurnCeiling config start <
@@ -459,7 +461,8 @@ private theorem initiateValidatorExit_kept {config : Config} {electra : .pectra 
     (within : start.RegistryWithinLimit) (summed : effectiveBalanceSum start < 2 ^ 64)
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT)
     (minimum : preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA)
-    (maximum :
+    -- Before Gloas the shared churn caps the exit churn, so it must be at least one increment.
+    (maximum : fork < .glamsterdam →
       preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT)
     (first : (getCurrentEpoch start).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ bound)
     (carried : (start.exitBalanceToConsume electra).toNat + 3 * exitChurnCeiling config start <
@@ -543,7 +546,8 @@ private theorem updateRegistryEntryElectra_kept {config : Config} {electra : .pe
     (within : start.RegistryWithinLimit) (summed : effectiveBalanceSum start < 2 ^ 64)
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT)
     (minimum : preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA)
-    (maximum :
+    -- Before Gloas the shared churn caps the exit churn, so it must be at least one increment.
+    (maximum : fork < .glamsterdam →
       preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT)
     (first : (getCurrentEpoch start).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ bound)
     (carried : (start.exitBalanceToConsume electra).toNat + 3 * exitChurnCeiling config start <
@@ -685,7 +689,8 @@ private theorem foldlM_updateRegistryEntryElectra_kept {config : Config}
     (within : start.RegistryWithinLimit) (summed : effectiveBalanceSum start < 2 ^ 64)
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT)
     (minimum : preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA)
-    (maximum :
+    -- Before Gloas the shared churn caps the exit churn, so it must be at least one increment.
+    (maximum : fork < .glamsterdam →
       preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT)
     (carried : (start.exitBalanceToConsume electra).toNat + 3 * exitChurnCeiling config start <
       2 ^ 64)
@@ -793,7 +798,8 @@ theorem processRegistryUpdates_total_of_electra {config : Config}
   -- So the end of the queue plus the cost still owed does not grow, nor does each exit epoch.
   obtain ⟨after, folded, later, afterKept, potential⟩ :=
     foldlM_updateRegistryEntryElectra_kept (activationEpoch := activationEpoch)
-      List.nodup_range quotient within summed increment minimum maximum carried inRange held
+      List.nodup_range quotient within summed increment minimum (fun _ => maximum) carried
+      inRange held
       (List.range state.validators.data.size) state ceiling
       (fun _ member => ⟨List.mem_range.mp member, member⟩) first kept room
   have size := afterKept.size
@@ -855,7 +861,8 @@ theorem foldlM_updateRegistryEntryElectra_exits {config : Config}
   -- The pass may activate at any epoch, so it is also the PQ registry pass.
   obtain ⟨result, run, later, afterKept, potential⟩ :=
     foldlM_updateRegistryEntryElectra_kept (activationEpoch := activationEpoch)
-      List.nodup_range quotient within summed increment minimum maximum carried inRange held
+      List.nodup_range quotient within summed increment minimum (fun _ => maximum) carried
+      inRange held
       (List.range state.validators.data.size) state ceiling
       (fun _ member => ⟨List.mem_range.mp member, member⟩) first kept room
   rw [Except.ok.inj (run.symm.trans folded)] at afterKept potential
@@ -905,7 +912,8 @@ theorem initiateValidatorExit_total_of_electra {config : Config}
     exact exitCostAt_single_le (List.mem_range.mpr inside)
   obtain ⟨after, ok, -⟩ := initiateValidatorExit_kept (start := state) quotient within summed
     increment
-    minimum maximum first carried ⟨rfl, rfl, rfl, queue, exits, Nat.le_max_left _ _, fun _ _ => rfl⟩
+    minimum (fun _ => maximum) first carried
+    ⟨rfl, rfl, rfl, queue, exits, Nat.le_max_left _ _, fun _ _ => rfl⟩
     inRange held inside
     (by omega)
   exact ⟨after, ok⟩
@@ -923,7 +931,8 @@ theorem foldlM_updateRegistryEntryElectra_total {config : Config}
     (within : state.RegistryWithinLimit) (summed : effectiveBalanceSum state < 2 ^ 64)
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT)
     (minimum : preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA)
-    (maximum :
+    -- Before Gloas the shared churn caps the exit churn, so it must be at least one increment.
+    (maximum : fork < .glamsterdam →
       preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT)
     (ceiling : Nat)
     (first : (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ ceiling)
@@ -1068,7 +1077,7 @@ theorem foldlM_updateRegistryEntryElectra_total_of_lt {config : Config}
       after.validators.data.map (·.effectiveBalance) =
         state.validators.data.map (·.effectiveBalance) :=
   foldlM_updateRegistryEntryElectra_total state electra activationEpoch quotient within summed
-    increment minimum maximum ceiling first queued exits room carried
+    increment minimum (fun _ => maximum) ceiling first queued exits room carried
     (inRange := AttestingSetsInRange.of_lt before state)
     (held := AttestingSetHeld.of_lt before state _)
 

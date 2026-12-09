@@ -123,7 +123,10 @@ Retired or changed by the port of the base reward total and the handover (r614, 
 - `Transition.Totality.RegistryElectra` follows L7's attesting-set premises (r643 class b, r684): `initiateValidatorExit_total_of_electra`, `foldlM_updateRegistryEntryElectra_exits` and `foldlM_updateRegistryEntryElectra_total` take `inRange : AttestingSetsInRange state` and `held : AttestingSetHeld state (getCurrentEpoch state)` from PQ, since the exit churn reads the current attesting set.
   Each has an `_of_lt` corollary with its old statement before PQ, and `processRegistryUpdates_total_of_electra` keeps its statement.
   `RegistryPq.processRegistryUpdates_total_of_pq` takes the same two premises and drops `summed`, which `carried` implies.
-  The run-level discharge comes from L7's `Run.attestingSetsWellFormed`, still pending (WIP 9c51bb02a); until it lands these PQ premises are open on runs.
+  On runs, `inRange` comes from the `inRange` field of `Run.attestingSetsWellFormed` (L7, still pending as WIP 9c51bb02a), and `held` for the current epoch from `RingHolds`, as for FfgStake; `AttestingSetsWellFormed` has no held field.
+  Until those land, the two premises are open on runs.
+  `processRegistryUpdates_total_of_pq` also drops `maximum`, which only the churn before Gloas reads, and the shared proof takes it as `fork < .glamsterdam → …`.
+  The readers EpochElectra:526, ChainBlock:1162 and EpochExits:1004, which must now supply the pair, are not verified.
 
 ## Summary for the gloas-min landing
 

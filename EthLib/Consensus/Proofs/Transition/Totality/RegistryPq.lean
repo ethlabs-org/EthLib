@@ -62,8 +62,6 @@ theorem processRegistryUpdates_total_of_pq {config : Config}
     (within : state.RegistryWithinLimit)
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT)
     (minimum : preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA)
-    (maximum :
-      preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT)
     (ceiling : Nat)
     (first : (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ ceiling)
     (queued : (state.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat ≤ ceiling)
@@ -93,8 +91,9 @@ theorem processRegistryUpdates_total_of_pq {config : Config}
       exact Nat.mod_eq_of_lt (by omega)⟩
   obtain ⟨after, pass, -, -, -, slot, balances, effective⟩ :=
     foldlM_updateRegistryEntryElectra_total state electra activationEpoch
-      (by simp only [gloas, ↓reduceIte]; exact quotient) within summed increment minimum maximum
-      ceiling first queued exits room carried inRange held
+      (by simp only [gloas, ↓reduceIte]; exact quotient) within summed increment minimum
+      (fun early => absurd early (Nat.not_lt_of_le gloas)) ceiling first queued exits room carried
+      inRange held
   have cursor : after.earliestConsolidationEpoch = state.earliestConsolidationEpoch :=
     foldlM_ok_rel (fun a b : BeaconState preset fork =>
         b.earliestConsolidationEpoch = a.earliestConsolidationEpoch)
