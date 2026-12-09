@@ -147,6 +147,8 @@ def epochReplayAction {fork : Fork} (stage : EpochStage) (pre : BalanceReplay pr
       return (consolidated, pre.2 ++
         [⟨.consolidations, ⟨fork, pre.1⟩, ⟨fork, consolidated⟩, moved, moved⟩])
     else pure pre
+  -- From PQ the seat pass keeps every balance, so it records nothing.
+  | .seats => carryBalance (EpochStage.action config checks .seats) pre
   -- A stage that is absent at the fork, or that runs after the payments, leaves the pair unchanged.
   | _ => pure pre
 
@@ -871,6 +873,7 @@ private theorem epochReplayAction_of_action {fork : Fork} {k : EpochStage}
   cases k
   case justification | inactivity | registry | eth1Reset =>
     exact ⟨events, epochReplayAction_carried (by simp) edge events⟩
+  case seats => exact ⟨events, carryBalance_result ok events⟩
   all_goals simp only [EpochStage.Edge] at edge
   all_goals simp only [epochReplayAction]
   case rewards => exact replayRewards_result s t events edge
@@ -1775,6 +1778,28 @@ private theorem reserveRewards_event_bounds {fork : Fork} {pq : .pq ≤ fork}
     rw [← reserveIssuanceAt_eq pq curved rate] at issued
     omega
 
+/-- The seat pass keeps the sizes of the registry and the balances, and so the match. -/
+theorem _root_.EthLib.Consensus.EpochStage.Edge.seats_sameSizes {fork : Fork}
+    {s t : BeaconState preset fork}
+    (edge : EpochStage.Edge config checks .seats s t) : SameSizes s t := by
+  simp only [EpochStage.Edge] at edge
+  split at edge
+  · obtain ⟨_, _, prunedOk, seatedOk, exitedOk⟩ := edge
+    exact sameSizes_seatPass prunedOk seatedOk exitedOk
+  · subst edge
+    exact ⟨rfl, rfl⟩
+
+/-- The seat pass keeps the balances. -/
+theorem _root_.EthLib.Consensus.EpochStage.Edge.seats_balances {fork : Fork}
+    {s t : BeaconState preset fork}
+    (edge : EpochStage.Edge config checks .seats s t) : t.balances = s.balances := by
+  simp only [EpochStage.Edge] at edge
+  split at edge
+  · obtain ⟨_, _, prunedOk, seatedOk, exitedOk⟩ := edge
+    exact (seatPass_kept prunedOk seatedOk exitedOk).2.1
+  · subst edge
+    rfl
+
 /-- Every event of an epoch replay is bounded by its recorded limits.
 
 The trace carries the bounds, the equal balance sizes and the 64-bit registry fit, step by step. -/
@@ -1836,7 +1861,7 @@ private theorem epochBalanceReplay_bounded {fork : Fork} {s : BeaconState preset
     simp only [EpochStage.prefixStages, List.suffix_cons_iff, List.cons.injEq,
       List.suffix_nil, reduceCtorEq, or_false] at tail
     rcases tail with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
-      ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+      ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
       simp only [List.mem_cons, List.not_mem_nil, reduceCtorEq, or_false, or_self] at later <;>
       simp only [epochReplayAction] at step
     · simp only [carryBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
@@ -1876,8 +1901,10 @@ private theorem epochBalanceReplay_bounded {fork : Fork} {s : BeaconState preset
         (edge : EpochStage.Edge config checks k a b)
         (other : k ≠ .registry ∧ k ≠ .pendingDeposits ∧ k ≠ .effectiveBalances ∧
           (.pq ≤ fork → k ≠ .pendingConsolidations))
-        (held : ActiveNotWithdrawable a) : ActiveNotWithdrawable b :=
-      ActiveNotWithdrawable.of_validators (edge.validators_eq other) edge.slot_eq held
+        (held : ActiveNotWithdrawable a) (seats : k ≠ .seats := by decide) :
+        ActiveNotWithdrawable b :=
+      ActiveNotWithdrawable.of_validators (edge.validators_eq other fun _ => seats) edge.slot_eq
+        held
     cases k <;> simp only [epochReplayAction] at step
     case justification =>
       simp only [carryBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
@@ -1933,8 +1960,8 @@ private theorem epochBalanceReplay_bounded {fork : Fork} {s : BeaconState preset
         obtain ⟨deposited, depositedOk, rfl⟩ := step
         exact (activeNotWithdrawable_processPendingDepositsAtFork pq depositedOk).2 prior
       · cases step; exact prior
-    case pendingConsolidations =>
-      -- The pending consolidations are the last stage, so none follows them.
+    case pendingConsolidations | seats =>
+      -- Only the seat pass follows the pending consolidations, and nothing follows it.
       simp [EpochStage.prefixStages, List.suffix_cons_iff] at tail
       subst tail
       simp at later
@@ -2017,6 +2044,14 @@ private theorem epochBalanceReplay_bounded {fork : Fork} {s : BeaconState preset
         eventsBounded_append held.2.1 (single _ bounds.1 bounds.2),
         (frame_processPendingConsolidations consolidatedOk).registryIndexable held.2.2⟩
     · cases step; exact held
+  case seats =>
+    -- The seat pass keeps the sizes and records nothing.
+    exact carry (fun _ _ ok => balancesMatch_of_sameSizes
+        (EpochStage.Edge.seats_sameSizes (EpochStage.action_cases.mp ok)))
+      (fun _ _ ok fit => by
+        unfold BeaconState.RegistryIndexable at fit ⊢
+        rw [(EpochStage.Edge.seats_sameSizes (EpochStage.action_cases.mp ok)).1]
+        exact fit) held step
   all_goals simp [EpochStage.prefixStages] at member
 
 private theorem deposit_bounds {fork : Fork} {s t : BeaconState preset fork}
@@ -3371,6 +3406,9 @@ private theorem coverage_epoch {fork : Fork} {s : BeaconState preset fork}
         ⟨fork, consolidated⟩, consumedConsolidations pre.1 consolidated electra,
         consumedConsolidations pre.1 consolidated electra⟩)
     · cases step; exact held
+  case seats =>
+    exact balanceChain_carry (fun _ _ ok =>
+      EpochStage.Edge.seats_balances (EpochStage.action_cases.mp ok)) held step
   all_goals simp [EpochStage.prefixStages] at member
 
 /-- A voluntary exit keeps the balances. -/
@@ -4571,7 +4609,7 @@ private theorem funding_frozen_raise {fork : Fork} {pq : .pq ≤ fork} {u t : Be
         rw [UInt64.le_iff_toNat_le, UInt64.toNat_mod]
         omega
       have minLe : (min (sum - amount % preset.EFFECTIVE_BALANCE_INCREMENT)
-          (getMaxEffectiveBalance preset x)).toNat ≤
+          (withdrawalMaxEffectiveBalance preset fork x)).toNat ≤
           (sum - amount % preset.EFFECTIVE_BALANCE_INCREMENT).toNat :=
         UInt64.le_iff_toNat_le.mp Std.min_le_left
       simp only [effectiveAt, BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
@@ -6483,6 +6521,7 @@ private theorem noReserve_epoch {fork : Fork} {s : BeaconState preset fork}
       · obtain rfl := List.mem_singleton.mp new
         nofun
     · cases step; exact held
+  case seats => exact noReserve_carry held step
   all_goals cases step; exact held
 
 /-- A step that starts before PQ records no reserve event.
@@ -6613,6 +6652,7 @@ private theorem funding_epoch_early {fork : Fork} {s : BeaconState preset fork}
       · exact funding_record_events held (by intro _ _ _ eq; cases eq) step
       · cases step; exact held
     case pendingDeposits | pendingConsolidations => cases step; exact held
+    case seats => exact funding_carry_events held step
     all_goals simp [EpochStage.prefixStages] at member
   exact funding_no_deposit_credit
     (epochBalanceReplay_bounded matched (BeaconState.RegistryWithinLimit.indexable
@@ -6627,36 +6667,43 @@ The replay records the rewards and the slashings.
 
 From Electra it then records the pending deposits and the pending consolidations.
 
+From PQ the seat pass follows them and records nothing.
+
 The slashings event carries the limit the replay computes before the slashings. -/
-theorem funding_epoch_site {fork : Fork} {s t : BeaconState preset fork}
+theorem funding_epoch_site_seats {fork : Fork} {s t : BeaconState preset fork}
     (ok : epochBeforePayments config checks s = .ok t)
     {events : List (BalanceEvent preset)}
     (replayed : epochBalanceReplay (config := config) (checks := checks) s = .ok (t, events)) :
-    ∃ (reset deposited : BeaconState preset fork) (epoch : ReplayedPrefix config checks s reset),
+    ∃ (reset deposited consolidated : BeaconState preset fork)
+      (epoch : ReplayedPrefix config checks s reset),
       EpochStage.Edge config checks .pendingDeposits reset deposited ∧
-      EpochStage.Edge config checks .pendingConsolidations deposited t ∧
+      EpochStage.Edge config checks .pendingConsolidations deposited consolidated ∧
+      EpochStage.Edge config checks .seats consolidated t ∧
       events = epoch.reserveRecorded ++
         [⟨.slashings, ⟨fork, epoch.registered⟩, ⟨fork, epoch.slashed⟩, 0, epoch.limit⟩] ++
         if electra : .pectra ≤ fork then
           [⟨.deposits, ⟨fork, reset⟩, ⟨fork, deposited⟩,
             consumedDeposits reset deposited electra, 0⟩,
-          ⟨.consolidations, ⟨fork, deposited⟩, ⟨fork, t⟩,
-            consumedConsolidations deposited t electra,
-            consumedConsolidations deposited t electra⟩]
+          ⟨.consolidations, ⟨fork, deposited⟩, ⟨fork, consolidated⟩,
+            consumedConsolidations deposited consolidated electra,
+            consumedConsolidations deposited consolidated electra⟩]
         else [] := by
   have trace :=
     EpochTrace.run_ok_iff.mp ((epochBeforePayments_eq_run config checks s).symm.trans ok)
   change EpochTrace _ ([.justification, .inactivity, .rewards, .reserveRewards, .registry,
-    .slashings, .eth1Reset] ++ [.pendingDeposits, .pendingConsolidations]) s t at trace
+    .slashings, .eth1Reset] ++ [.pendingDeposits, .pendingConsolidations, .seats]) s t at trace
   obtain ⟨reset, head, tail⟩ := EpochTrace.append_iff.mp trace
   obtain ⟨stages⟩ := EpochPrefix.of_trace head
   obtain ⟨epoch⟩ := stages.replayed
   cases tail; rename_i deposited depositedOk tail
-  cases tail; rename_i consolidatedOk tail
+  cases tail; rename_i consolidated consolidatedOk tail
+  cases tail; rename_i seatedOk tail
   cases tail
+  have seatedAction := seatedOk
   replace depositedOk := EpochStage.action_cases.mp depositedOk
   replace consolidatedOk := EpochStage.action_cases.mp consolidatedOk
-  refine ⟨reset, deposited, epoch, depositedOk, consolidatedOk, ?_⟩
+  replace seatedOk := EpochStage.action_cases.mp seatedOk
+  refine ⟨reset, deposited, consolidated, epoch, depositedOk, consolidatedOk, seatedOk, ?_⟩
   have slashReplay : epochReplayAction (config := config) (checks := checks) .slashings
       (epoch.registered, epoch.reserveRecorded) = .ok
         (epoch.slashed, epoch.reserveRecorded ++
@@ -6673,15 +6720,44 @@ theorem funding_epoch_site {fork : Fork} {s t : BeaconState preset fork}
   simp only [EpochStage.Edge] at depositedOk consolidatedOk
   by_cases electra : .pectra ≤ fork
   · simp only [electra, ↓reduceDIte] at depositedOk consolidatedOk ⊢
-    simp only [epochReplayAction, electra, ↓reduceDIte, depositedOk, consolidatedOk, bind,
-      Except.bind, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at replayed
+    simp only [epochReplayAction, electra, ↓reduceDIte, depositedOk, consolidatedOk,
+      carryBalance, seatedAction, bind, Except.bind, pure, Except.pure, Except.ok.injEq,
+      Prod.mk.injEq] at replayed
     rw [← replayed.2]
     simp
   · simp only [electra, ↓reduceDIte] at depositedOk consolidatedOk ⊢
     subst depositedOk consolidatedOk
-    simp only [epochReplayAction, electra, ↓reduceDIte, pure, Except.pure, Except.ok.injEq,
-      Prod.mk.injEq] at replayed
+    simp only [epochReplayAction, electra, ↓reduceDIte, carryBalance, seatedAction, bind,
+      Except.bind, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at replayed
     simp [← replayed.2]
+
+/-- Before PQ, the stages before the payments end with the pending consolidations.
+
+So the replay's consolidations event reads the state after the stages. -/
+theorem funding_epoch_site {fork : Fork} {s t : BeaconState preset fork}
+    (early : fork < .pq)
+    (ok : epochBeforePayments config checks s = .ok t)
+    {events : List (BalanceEvent preset)}
+    (replayed : epochBalanceReplay (config := config) (checks := checks) s = .ok (t, events)) :
+    ∃ (reset deposited : BeaconState preset fork) (epoch : ReplayedPrefix config checks s reset),
+      EpochStage.Edge config checks .pendingDeposits reset deposited ∧
+      EpochStage.Edge config checks .pendingConsolidations deposited t ∧
+      events = epoch.reserveRecorded ++
+        [⟨.slashings, ⟨fork, epoch.registered⟩, ⟨fork, epoch.slashed⟩, 0, epoch.limit⟩] ++
+        if electra : .pectra ≤ fork then
+          [⟨.deposits, ⟨fork, reset⟩, ⟨fork, deposited⟩,
+            consumedDeposits reset deposited electra, 0⟩,
+          ⟨.consolidations, ⟨fork, deposited⟩, ⟨fork, t⟩,
+            consumedConsolidations deposited t electra,
+            consumedConsolidations deposited t electra⟩]
+        else [] := by
+  obtain ⟨reset, deposited, consolidated, epoch, depositedOk, consolidatedOk, seatedOk, equal⟩ :=
+    funding_epoch_site_seats ok replayed
+  -- Before PQ the seat pass keeps the state.
+  have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt early
+  simp only [EpochStage.Edge, notPq, ↓reduceDIte] at seatedOk
+  subst seatedOk
+  exact ⟨reset, deposited, epoch, depositedOk, consolidatedOk, equal⟩
 
 /-- From Electra, the six stages before the pending deposits keep the deposit carry.
 
@@ -6744,8 +6820,10 @@ private theorem funding_epoch_capacity_le {fork : Fork} {s t : BeaconState prese
       depositChurnLimit config reset = .ok churn → churn.toNat ≤ cap) :
     (events.map funding_deposit_credit).sum + (t.depositBalanceToConsume electra).toNat ≤
       (s.depositBalanceToConsume electra).toNat + cap := by
-  obtain ⟨reset, deposited, epoch, depositedOk, consolidatedOk, equal⟩ :=
-    funding_epoch_site ok replayed
+  obtain ⟨reset, deposited, consolidated, epoch, depositedOk, consolidatedOk, seatedOk, equal⟩ :=
+    funding_epoch_site_seats ok replayed
+  -- The seat pass keeps the deposit carry.
+  have seatedCarry := seatedOk.depositCarry nofun
   obtain ⟨carry, -, resetMatch⟩ := funding_epoch_prefix electra epoch.toEpochPrefix matched
   simp only [EpochStage.Edge, electra, ↓reduceDIte] at depositedOk consolidatedOk
   have rewardsZero := funding_rewards_events (by simp [funding_no_deposits]) epoch.replay
@@ -6766,7 +6844,7 @@ private theorem funding_epoch_capacity_le {fork : Fork} {s t : BeaconState prese
   simp only [List.map_append, List.sum_append, reserveSum, List.map_cons, List.map_nil,
     List.sum_cons, List.sum_nil, funding_deposit_credit, electra, ↓reduceDIte, reduceCtorEq,
     false_and, and_self, ↓reduceIte, Nat.zero_add, Nat.add_zero]
-  rw [depositCarryLaws.processPendingConsolidations consolidatedOk]
+  rw [seatedCarry, depositCarryLaws.processPendingConsolidations consolidatedOk]
   rw [carry] at bound
   exact bound
 
@@ -7279,6 +7357,7 @@ theorem depositChurn_le_activationExitChurn {a : ForkedBeaconState preset}
       exact ⟨keeps.2, effectiveKept_registry edge, keeps.1⟩
     · have same := edge.validators_eq ⟨registry, by rintro rfl; simp at member,
         by rintro rfl; simp at member, fun _ => by rintro rfl; simp at member⟩
+        fun _ => by rintro rfl; simp at member
       exact ⟨ActiveStep.of_validators (congrArg (·.data) same) (edge.slot_eq),
         effectiveKept_data (congrArg (·.data) same),
         Nat.le_of_eq (congrArg (·.data.size) same).symm⟩

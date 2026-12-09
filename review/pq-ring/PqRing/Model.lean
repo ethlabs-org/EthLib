@@ -378,6 +378,58 @@ def scaleOrbitDeltas (s : RingState preset) (rewards penalties : List Gwei) :
   set.orbit.foldlM (init := (rewards, penalties)) fun (rewards, penalties) index => do
     return (← scale rewards index, ← scale penalties index)
 
+/-! ## Exits and registry updates
+
+fa80959a1 drops the PQ modification of `process_registry_updates` (b002504af :1843–1870, "no
+activations"), so the ring runs Electra's pass. Its exit books churn of the attesting set's total
+(Gloas `compute_exit_epoch_and_update_churn` over `getExitChurnLimit`), and at PQ an exit keeps the
+registration (beacon-chain.md :1396–1423). `EthLib.Consensus.processRegistryUpdates` does not
+serve: at `.pq` it takes the b002504af branch with no activations, and its exits read the
+record-based total. -/
+
+/-- `compute_exit_epoch_and_update_churn` (Gloas, EIP-8061), with the churn of exits over the
+attesting set's total. -/
+def computeExitEpochAndUpdateChurn (config : Config) (s : RingState preset) (exitBalance : Gwei) :
+    Except RingError (RingState preset × Epoch) := do
+  let firstEpoch ← arith (computeActivationExitEpoch preset (getCurrentEpoch s.beacon))
+  let perEpochChurn ← getExitChurnLimit config s
+  let (epoch, left) ← arith (churnQueue (s.beacon.earliestExitEpoch (by decide)) firstEpoch
+    perEpochChurn (s.beacon.exitBalanceToConsume (by decide)) exitBalance)
+  return ({ s with beacon := { s.beacon with
+    exitBalanceToConsume := fun _ => left, earliestExitEpoch := fun _ => epoch } }, epoch)
+
+/-- `initiate_validator_exit` [Modified in PQ]: the exit, if not started, at the epoch of the exit
+queue; the registration stays. -/
+def initiateValidatorExit (config : Config) (s : RingState preset) (index : ValidatorIndex) :
+    Except RingError (RingState preset) := do
+  let validator ← accessor (getValidator s.beacon index)
+  if validator.exitEpoch != FAR_FUTURE_EPOCH then return s
+  let (s, exitEpoch) ← computeExitEpochAndUpdateChurn config s validator.effectiveBalance
+  let withdrawableEpoch ← arith (addChecked exitEpoch config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY)
+  let beacon ← accessor (s.beacon.setValidator index { validator with exitEpoch, withdrawableEpoch })
+  return { s with beacon }
+
+/-- `process_registry_updates` (Electra, unmodified at PQ in fa80959a1): one pass over the
+registry that queues, ejects and activates. The attesting sets and `core_entry_balance` stay. -/
+def processRegistryUpdates (config : Config) (s : RingState preset) :
+    Except RingError (RingState preset) := do
+  let currentEpoch := getCurrentEpoch s.beacon
+  let activationEpoch ← arith (computeActivationExitEpoch preset currentEpoch)
+  (List.range s.beacon.validators.data.size).foldlM (init := s) fun s position => do
+    let validator ← accessor (getValidatorAt s.beacon position)
+    if isEligibleForActivationQueue preset .pq validator then
+      let activationEligibilityEpoch ← arith (addChecked currentEpoch 1)
+      let beacon ← accessor (s.beacon.setValidatorAt position
+        { validator with activationEligibilityEpoch })
+      return { s with beacon }
+    else if isActiveValidator validator currentEpoch &&
+        validator.effectiveBalance ≤ config.EJECTION_BALANCE then
+      initiateValidatorExit config s (← arith (ofNatChecked position))
+    else if isEligibleForActivation s.beacon validator then
+      let beacon ← accessor (s.beacon.setValidatorAt position { validator with activationEpoch })
+      return { s with beacon }
+    else return s
+
 /-! ## Committees and fast confirmation (fork-choice.md, Modified `get_slot_committee`) -/
 
 /-- `get_committee_count_per_slot`, over the attesting set of `epoch`. -/
