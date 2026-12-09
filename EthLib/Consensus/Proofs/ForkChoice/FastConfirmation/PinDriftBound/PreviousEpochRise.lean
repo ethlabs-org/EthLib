@@ -360,7 +360,7 @@ private theorem charge_flip (h : Setting config checks g split fin pulled anc co
         step := by
     cases step with
     | slot ok =>
-      exact absurd rfl (Internal.step_flip_not_slot (Step.slot ok) h.electra i
+      exact absurd rfl (Internal.step_flip_not_slot (Step.slot ok) h.electra h.beforePq i
         (Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps pre.chainSteps))
         (by omega) largeN ok)
     | block engine signed due ok =>
@@ -437,12 +437,13 @@ private theorem rise_fold (i high : ℕ) {x m : ForkedBeaconState preset}
 Compounding needs an unset exit, so the run cannot switch the key to it. -/
 private theorem capAt_le_of_exit {x z : ForkedBeaconState preset} (r : Run config checks x z)
     (caps : CapOrder preset) (electraX : .pectra ≤ x.fork) (electraZ : .pectra ≤ z.fork)
-    (i : ℕ) {w : Validator}
+    (early : z.fork < .pq) (i : ℕ) {w : Validator}
     (found : x.state.validators.data[i]? = some w) (assigned : w.exitEpoch ≠ FAR_FUTURE_EPOCH) :
     PinTerms.capAt z i ≤ PinTerms.capAt x i := by
   obtain ⟨wz, foundZ, kept⟩ := r.compounding_of_exit_assigned caps
     i w found assigned
-  rw [Internal.capAt_of_found electraZ foundZ, Internal.capAt_of_found electraX found]
+  rw [Internal.capAt_of_found electraZ early foundZ, Internal.capAt_of_found electraX
+    (Nat.lt_of_le_of_lt (fork_le_of_chainSteps r.chainSteps) early) found]
   have order := UInt64.le_iff_toNat_le.mp caps.compounding
   cases hz : hasCompoundingWithdrawalCredential wz <;>
     cases hb : hasCompoundingWithdrawalCredential w <;> simp_all
@@ -512,7 +513,7 @@ private theorem charge_rise_fold (h : Setting config checks g split fin pulled a
     obtain ⟨r1, r2, -⟩ := splitPost z hz
     have zFork : z.fork = fork := Internal.fork_eq_of_run ((pre.snoc step).append r1) r2 yBack
     exact capAt_le_of_exit r1 h.caps (by rw [bFork]; exact h.electra)
-      (by rw [zFork]; exact h.electra) i
+      (by rw [zFork]; exact h.electra) (by rw [zFork]; exact h.beforePq) i
       foundB assigned
   -- the fold from `b`, through the charged prefix
   have seen : (Internal.riseScan i highC (pre.snoc step)).1 = true := by
@@ -821,15 +822,15 @@ private theorem charge_effective_bound_of
         v.toNat
       obtain ⟨capAmin, large⟩ : PinTerms.capAt a v.toNat = preset.MIN_ACTIVATION_BALANCE.toNat ∧
           preset.MIN_ACTIVATION_BALANCE.toNat < PinTerms.capAt b v.toNat := by
-        have ca := Internal.capAt_of_found (aFork ▸ electra) foundA
-        have cb := Internal.capAt_of_found (bFork ▸ electra) foundB
+        have ca := Internal.capAt_of_found (aFork ▸ electra) (aFork ▸ h.beforePq) foundA
+        have cb := Internal.capAt_of_found (bFork ▸ electra) (bFork ▸ h.beforePq) foundB
         have order := UInt64.le_iff_toNat_le.mp h.caps.compounding
         split at ca <;> split at cb <;> omega
       have flat : ¬preset.MIN_ACTIVATION_BALANCE.toNat < PinTerms.capAt a v.toNat := by omega
       have epochEq := Internal.step_flip_epoch step (bFork ▸ h.early) (aFork ▸ h.electra)
         v.toNat hin flat large
       have creditsFlip := creditsStep (Internal.step_flip_not_slot step
-        (aFork ▸ h.electra) v.toNat hin flat large)
+        (aFork ▸ h.electra) (bFork ▸ h.beforePq) v.toNat hin flat large)
       have effB := run_same_epoch_effective (Run.nil.snoc step : Run config checks a b)
         (UInt64.toNat_inj.mp (by omega)) v.toNat hin
       have bound := Internal.step_flip_min step (bFork ▸ h.early) (aFork ▸ h.electra)
@@ -2658,8 +2659,8 @@ private theorem beyond_keys (h : Setting config checks g split fin pulled anc co
     obtain ⟨shared⟩ := h.toFin
     have capped (v : ValidatorIndex) : countedBalance counted v ≤
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
-      Internal.effectiveAt_le_capMax (shared.append (fromFin.append tailC)) h.genesis h.caps
-        v.toNat
+      (Internal.effectiveAt_le_capMax (shared.append (fromFin.append tailC)) h.genesis h.caps
+        v.toNat).trans (Internal.capMaxAt_le_electra h.caps h.beforePq)
     have highGain : (pinTerms config pulled anc fin).gainHigh = true :=
       gainHigh_eq_true_iff.mpr low
     have total := Finset.sum_le_card_nsmul
