@@ -362,12 +362,11 @@ theorem getExpectedWithdrawals_bounds {capella : .shapella ≤ fork}
 
 /-! ## What the sweep pays each validator -/
 
-/-- The cap that the sweep reads for a validator at an index: from PQ the cap of
-`getEffectiveBalanceCap`, before PQ the largest effective balance of the fork. -/
-def SweepCap (state : BeaconState preset fork) (index : ValidatorIndex) (validator : Validator)
+/-- The cap that the sweep reads for a validator at an index: its largest effective balance of the
+fork, at every fork. -/
+def SweepCap (_state : BeaconState preset fork) (_index : ValidatorIndex) (validator : Validator)
     (cap : Gwei) : Prop :=
-  if pq : .pq ≤ fork then getEffectiveBalanceCap state pq index = .ok cap
-  else cap = sweepMaxEffectiveBalance preset fork validator
+  cap = sweepMaxEffectiveBalance preset fork validator
 
 /-- What the sweep pays one validator, after the withdrawals of the payload before it.
 
@@ -420,7 +419,7 @@ private theorem getValidatorsSweepWithdrawals_loop_step {prior : Array Withdrawa
   simp only [getValidatorsSweepWithdrawals.loop, room, ↓reduceIte] at computed
   obtain ⟨validator, validatorOk, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨left, leftOk, computed⟩ := bind_ok_iff.mp computed
-  -- The cap: from PQ the one `getEffectiveBalanceCap` reads, before PQ the largest one.
+  -- The cap is the largest effective balance.
   obtain ⟨cap, capIs, computed⟩ : ∃ cap, SweepCap state index validator cap ∧
       (if isFullyWithdrawableValidator fork validator left epoch then do
           let paid ← liftAccessor (appendWithdrawal withdrawals next index
@@ -441,16 +440,7 @@ private theorem getValidatorsSweepWithdrawals_loop_step {prior : Array Withdrawa
           let following ← liftAccessor (liftArith (addChecked index 1))
           getValidatorsSweepWithdrawals.loop state prior epoch count limit visits paid.1 paid.2
             (following.toNat % count).toUInt64 (processed + 1)) = .ok result := by
-    split at computed
-    · rename_i pq
-      obtain ⟨cap, capOk, computed⟩ := bind_ok_iff.mp computed
-      exact ⟨cap, by simpa [SweepCap, pq] using liftAccessor_ok.mp capOk, computed⟩
-    · rename_i early
-      first
-        | obtain ⟨cap, capOk, computed⟩ := bind_ok_iff.mp computed
-          simp only [pure, Except.pure, Except.ok.injEq] at capOk
-          exact ⟨cap, by simp [SweepCap, early, capOk], computed⟩
-        | exact ⟨_, by simp [SweepCap, early], computed⟩
+    exact ⟨_, rfl, computed⟩
   refine ⟨validator, left, cap, ?_⟩
   split at computed
   · rename_i full
