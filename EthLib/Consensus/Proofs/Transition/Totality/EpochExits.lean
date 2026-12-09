@@ -991,7 +991,8 @@ theorem processEpoch_exits_of_electra {config : Config} {checks : SignatureCheck
       have queue := edge.exitQueue (by rintro rfl; simp at member)
       refine ⟨edge.validators_eq ⟨by rintro rfl; simp at member,
         by rintro rfl; simp at member, by rintro rfl; simp at member,
-        fun _ => by rintro rfl; simp at member⟩, ?_, queue.1, queue.2⟩
+        fun _ => by rintro rfl; simp at member⟩
+        (fun _ => by rintro rfl; simp at member), ?_, queue.1, queue.2⟩
       -- Every epoch stage keeps the slot, the reserve rewards included.
       exact edge.slot_eq
   -- The pending deposits after the registry updates succeed.
@@ -1159,7 +1160,8 @@ theorem processEpoch_exits_of_lt_electra {config : Config} {checks : SignatureCh
       have edge := action_cases.mp ok
       refine ⟨edge.validators_eq ⟨by rintro rfl; simp at member,
         by rintro rfl; simp at member, by rintro rfl; simp at member,
-        fun _ => by rintro rfl; simp at member⟩, ?_⟩
+        fun _ => by rintro rfl; simp at member⟩
+        (fun _ => by rintro rfl; simp at member), ?_⟩
       -- Every epoch stage keeps the slot, the reserve rewards included.
       exact edge.slot_eq
   have sizeSame : middle.validators.data.size = state.validators.data.size := by

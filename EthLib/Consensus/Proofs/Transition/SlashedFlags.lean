@@ -123,6 +123,9 @@ private theorem slashFlags_processEpoch {config : Config} {checks : SignatureChe
     split at edge
     · exact slashFlags_epochLaws.processPendingConsolidations edge
     · exact edge ▸ fun _ => rfl
+  -- From PQ the seat pass writes activation and exit epochs, never a flag.
+  case seats =>
+    exact slashFlags_epochLaws.epochEdge (stage := .seats) ⟨nofun, nofun, nofun, nofun⟩ ok
   all_goals
     exact slashFlags_of_validators
       (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩))

@@ -496,7 +496,7 @@ private theorem farWrites_processSeatUpdates {f : Fork} {s t : BeaconState prese
 
 /-- The exits of the unseated entrants write only validators with no exit. -/
 private theorem pqKeep_exitUnseatedEntrants {f : Fork} {s t : BeaconState preset f}
-    (computed : exitUnseatedEntrants config s = .ok t) : PqKeep config s t :=
+    {pq : .pq ≤ f} (computed : exitUnseatedEntrants config s pq = .ok t) : PqKeep config s t :=
   exitUnseatedEntrants_of (PqKeep config) PqKeep.refl (fun one two => one.trans two)
     (fun found far _ _ set => .setValidatorAt set fun v read assigned => by
       obtain rfl := Option.some.inj (read.symm.trans (getValidatorAt_eq_ok_iff.mp found))
@@ -529,14 +529,16 @@ private theorem pqKeep_epochStage {f : Fork} {k : EpochStage} {s t : BeaconState
     (pq : .pq ≤ f) (edge : EpochStage.Edge config checks k s t) : PqKeep config s t := by
   cases k
   case registry =>
-    obtain ⟨pruned, updated, seated, prunedOk, pass, seatedOk, exited⟩ :=
-      processRegistryUpdates_ok_of_pq pq edge
+    exact foldlM_ok_invariant (PqKeep config s)
+      (fun _ _ _ held ok => held.trans (pqKeep_updateRegistryEntryElectra pq ok)) (.refl _)
+      (processRegistryUpdates_ok_of_pq pq edge)
+  case seats =>
+    simp only [EpochStage.Edge, pq, ↓reduceDIte] at edge
+    obtain ⟨pruned, seated, prunedOk, seatedOk, exited⟩ := edge
     have prunedKept : PqKeep config s pruned := by
       obtain ⟨_, rfl⟩ := pruneAttesterRecords_eq prunedOk
       exact .of_data rfl
-    exact ((foldlM_ok_invariant (PqKeep config s)
-      (fun _ _ _ held ok => held.trans (pqKeep_updateRegistryEntryElectra pq ok)) prunedKept
-      pass).trans (farWrites_processSeatUpdates seatedOk).pqKeep).trans
+    exact (prunedKept.trans (farWrites_processSeatUpdates seatedOk).pqKeep).trans
       (pqKeep_exitUnseatedEntrants exited)
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
