@@ -673,7 +673,8 @@ private theorem epoch_registry_cut {fork : Fork} {s t : BeaconState preset fork}
     have edge := EpochStage.action_cases.mp computed
     have other : k ≠ .registry := by rintro rfl; simp at member
     exact ⟨edge.slot_eq, edge.validators_eq ⟨other, by rintro rfl; simp at member,
-      by rintro rfl; simp at member, fun _ => by rintro rfl; simp at member⟩,
+      by rintro rfl; simp at member, fun _ => by rintro rfl; simp at member⟩
+      fun _ => by rintro rfl; simp at member,
       epochStage_departureQueues electra early edge other⟩
   -- The stages after it keep both queues and assign no exit.
   have tailKept : departureQueues electra t = departureQueues electra registered ∧

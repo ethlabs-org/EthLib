@@ -538,11 +538,15 @@ private theorem processVoluntaryExit {signed : SignedVoluntaryExit}
 private theorem applyPendingDeposit {deposit : PendingDeposit}
     (ok : Consensus.applyPendingDeposit config checks state deposit = .ok after) :
     Kept config state after := by
-  rcases applyPendingDeposit_cases ok with rfl | ⟨_, ok⟩ | ⟨_, ok⟩
+  rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
+    ⟨-, _, added, rfl | ⟨_, _, -, rfl⟩⟩
   · exact refl _
-  · exact increaseBalance ok
-  · exact append (addValidatorToRegistry_validators_eq_push ok) rfl rfl
-      (addValidator_keeps ok).2 (addValidator_keeps ok).1
+  · exact increaseBalance raised
+  · exact append (addValidatorToRegistry_validators_eq_push added) rfl rfl
+      (addValidator_keeps added).2 (addValidator_keeps added).1
+  · -- From PQ, registering the new key writes only the PQ registrations.
+    exact (append (addValidatorToRegistry_validators_eq_push added) rfl rfl
+      (addValidator_keeps added).2 (addValidator_keeps added).1).trans of_data
 
 private theorem applyDeposit {pubkey : BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     {signature : BLSSignature}
@@ -923,66 +927,6 @@ private theorem replaceAttestingValidator {replaced index : ValidatorIndex} {amo
     · simp only [throw, throwThe, MonadExceptOf.throw, reduceCtorEq] at ok
   · simp only [throw, throwThe, MonadExceptOf.throw, reduceCtorEq] at ok
 
-/-- From PQ, a validator may replace the smallest replaceable attesting validator. -/
-private theorem replaceSmallestAttestingValidator {index : ValidatorIndex} {amount : Gwei}
-    {won : Bool} (pq : .pq ≤ fork)
-    (entrant : ∀ v, getValidator state index = .ok v → v.activationEpoch = FAR_FUTURE_EPOCH →
-      v.exitEpoch = FAR_FUTURE_EPOCH ∧
-        v.activationEligibilityEpoch ≤ state.finalizedCheckpoint.epoch)
-    (ok : Consensus.replaceSmallestAttestingValidator config state pq index amount =
-      .ok (after, won)) :
-    Kept config state after := by
-  unfold Consensus.replaceSmallestAttestingValidator at ok
-  simp only [bind_ok_iff, pure, Except.pure] at ok
-  obtain ⟨_, _, ok⟩ := ok
-  split at ok
-  · simp only [Except.ok.injEq, Prod.mk.injEq] at ok
-    obtain ⟨rfl, -⟩ := ok
-    exact refl _
-  simp only [bind_ok_iff] at ok
-  obtain ⟨_, _, ok⟩ := ok
-  split at ok
-  · split at ok
-    · simp only [Except.ok.injEq, Prod.mk.injEq] at ok
-      obtain ⟨rfl, -⟩ := ok
-      exact refl _
-    · simp only [bind_ok_iff, Except.ok.injEq, Prod.mk.injEq] at ok
-      obtain ⟨_, replacedOk, rfl, -⟩ := ok
-      exact replaceAttestingValidator pq entrant replacedOk
-  · simp only [Except.ok.injEq, Prod.mk.injEq] at ok
-    obtain ⟨rfl, -⟩ := ok
-    exact refl _
-
-/-- From PQ, a top-up credits the balance, and a refill candidate may replace a smaller signer.
-
-A refill candidate is active, so the replacement activates no one. -/
-private theorem applyTopUp {index : ValidatorIndex} {amount : Gwei} (pq : .pq ≤ fork)
-    (ok : Consensus.applyTopUp config state pq index amount = .ok after) :
-    Kept config state after := by
-  unfold Consensus.applyTopUp at ok
-  obtain ⟨credited, creditedOk, ok⟩ := bind_ok_iff.mp ok
-  have first := increaseBalance (config := config) creditedOk
-  by_cases candidate : isRefillCandidate credited pq index = true
-  · simp only [candidate, ↓reduceIte] at ok
-    obtain ⟨_, _, ok⟩ := bind_ok_iff.mp ok
-    obtain ⟨⟨result, won⟩, replaced, ok⟩ := bind_ok_iff.mp ok
-    cases ok
-    refine first.trans (replaceSmallestAttestingValidator pq (fun v found far => ?_) replaced)
-    exfalso
-    unfold isRefillCandidate at candidate
-    rw [getValidator_eq_ok_iff.mp found] at candidate
-    simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at candidate
-    have active := candidate.2
-    have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-    have le := UInt64.le_iff_toNat_le.mp active.1
-    have lt := UInt64.lt_iff_toNat_lt.mp active.2
-    rw [far, farNat] at le
-    have := v.exitEpoch.toNat_lt
-    omega
-  · simp only [candidate, Bool.false_eq_true, ↓reduceIte, pure, Except.pure,
-      Except.ok.injEq] at ok
-    exact ok ▸ first
-
 /-- A seat write leaves each validator with no activation as it found it.
 
 It had no activation before, with the same exit and eligibility. -/
@@ -1135,53 +1079,49 @@ private theorem processSeatUpdates (pq : .pq ≤ fork)
 
 /-- From PQ, an unseated entrant exits at once with no activation, an exit outside the queue. -/
 private theorem exitUnseatedEntrants (pq : .pq ≤ fork)
-    (ok : Consensus.exitUnseatedEntrants config state = .ok after) :
+    (ok : Consensus.exitUnseatedEntrants config state pq = .ok after) :
+    Kept config state after :=
+  exitUnseatedEntrants_of (Kept config) refl (fun one two => one.trans two)
+    (fun {_ _ _ v w} found _ never sum set => by
+      have sumNat := (Uint64.addChecked_ok_iff.mp sum).2
+      have unq : Unq config fork
+          { v with exitEpoch := getCurrentEpoch state, withdrawableEpoch := w } :=
+        ⟨pq, .inl never⟩
+      refine setValidatorAt found set (fun _ => .inr unq) (fun _ => .inr unq)
+        (fun _ => .inr unq) (fun _ assigned => absurd never assigned) ?_
+        (fun _ _ => .inr unq)
+      refine fun _ => ⟨fun far => ?_, fun _ _ => .inr unq⟩
+      -- An exit at the largest epoch leaves no room for a delay, so the withdrawable is it too.
+      have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+      have := w.toNat_lt
+      have epochFar : (getCurrentEpoch state).toNat = 2 ^ 64 - 1 := by
+        rw [← farNat]; exact congrArg UInt64.toNat far
+      show w = FAR_FUTURE_EPOCH
+      exact UInt64.toNat_inj.mp (by rw [farNat]; omega)) ok
+
+/-- From PQ, the seat pass keeps the properties.
+
+The records that no longer attest go first, then the seat updates, and the unseated entrants
+exit. -/
+private theorem seatPass (pq : .pq ≤ fork) {pruned seated : BeaconState preset fork}
+    (prunedOk : pruneAttesterRecords state pq = .ok pruned)
+    (seatedOk : Consensus.processSeatUpdates config pruned pq = .ok seated)
+    (exited : Consensus.exitUnseatedEntrants config seated pq = .ok after) :
     Kept config state after := by
-  unfold Consensus.exitUnseatedEntrants at ok
-  dsimp only at ok
-  refine foldlM (fun mid position next step => ?_) ok
-  obtain ⟨v, found, step⟩ := bind_ok_iff.mp step
-  split at step
-  · rename_i chosen
-    simp only [Bool.and_eq_true, beq_iff_eq, isEligibleForActivation, decide_eq_true_eq] at chosen
-    obtain ⟨w, sum, set⟩ := bind_ok_iff.mp step
-    have sumNat := (Uint64.addChecked_ok_iff.mp (mapError_ok_iff.mp sum)).2
-    have unq : Unq config fork
-        { v with exitEpoch := getCurrentEpoch state, withdrawableEpoch := w } :=
-      ⟨pq, .inl chosen.2.2⟩
-    refine setValidatorAt found set (fun _ => .inr unq) (fun _ => .inr unq)
-      (fun _ => .inr unq) (fun _ assigned => absurd chosen.2.2 assigned) ?_
-      (fun _ _ => .inr unq)
-    refine fun _ => ⟨fun far => ?_, fun _ _ => .inr unq⟩
-    -- An exit at the largest epoch leaves no room for a delay, so the withdrawable is it too.
-    have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-    have := w.toNat_lt
-    have epochFar : (getCurrentEpoch state).toNat = 2 ^ 64 - 1 := by
-      rw [← farNat]; exact congrArg UInt64.toNat far
-    show w = FAR_FUTURE_EPOCH
-    exact UInt64.toNat_inj.mp (by rw [farNat]; omega)
-  · cases step
-    exact refl _
+  have prune : Kept config state pruned := by
+    obtain ⟨_, rfl⟩ := pruneAttesterRecords_eq prunedOk
+    exact of_data
+  exact prune.trans ((processSeatUpdates pq seatedOk).trans (exitUnseatedEntrants pq exited))
 
 /-- The registry updates keep the properties.
 
-From PQ the records that no longer attest go first, then one pass with no activation.
-
-Then come the seat updates, and the unseated entrants exit. -/
+From PQ they are one pass with no activation. -/
 private theorem processRegistryUpdates
     (ok : Consensus.processRegistryUpdates config state = .ok after) :
     Kept config state after := by
   by_cases pq : .pq ≤ fork
-  · simp only [Consensus.processRegistryUpdates, pq, ↓reduceDIte, bind_ok_iff,
-      liftAccessor_ok] at ok
-    obtain ⟨pruned, prunedOk, updated, pass, seated, seatedOk, exited⟩ := ok
-    have prune : Kept config state pruned := by
-      unfold pruneAttesterRecords at prunedOk
-      obtain ⟨_, _, prunedOk⟩ := bind_ok_iff.mp prunedOk
-      cases prunedOk
-      exact of_data
-    exact prune.trans <| (foldlM (fun _ _ _ ok => updateRegistryEntryElectra ok) pass).trans <|
-      (processSeatUpdates pq seatedOk).trans (exitUnseatedEntrants pq exited)
+  · exact foldlM (fun _ _ _ ok => updateRegistryEntryElectra ok)
+      (processRegistryUpdates_ok_of_pq pq ok)
   by_cases electra : .pectra ≤ fork
   · exact processRegistryUpdates_invariant_of_electra electra (Nat.lt_of_not_le pq)
       (Kept config state) (fun _ _ _ _ _ before ok => before.trans (updateRegistryEntryElectra ok))
@@ -1206,65 +1146,6 @@ private theorem processRegistryUpdates
     have bound : position < UInt64.size := by change position < 2 ^ 64; omega
     rw [← equal, Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' bound]
   simp [getValidator, exact, found]
-
-/-- From PQ, a pending deposit tops up a validator, or adds one that is registered or exits.
-
-A registered validator waits for a seat with no activation.
-
-Otherwise it exits at the current epoch with no activation, an exit outside the exit queue. -/
-private theorem applyPendingDepositPq {deposit : PendingDeposit} (pq : .pq ≤ fork)
-    (ok : Consensus.applyPendingDepositPq config checks state pq deposit = .ok after) :
-    Kept config state after := by
-  unfold Consensus.applyPendingDepositPq at ok
-  split at ok
-  · dsimp only at ok
-    simp only [liftAccessor_ok, bind_ok_iff] at ok
-    obtain ⟨_, _, topped⟩ := ok
-    exact applyTopUp pq topped
-  obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp ok
-  cases creates
-  · cases rest; exact refl _
-  simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-  obtain ⟨index, indexOk, added, add, newV, readNew, branch⟩ := rest
-  have pushed := addValidatorToRegistry_validators_eq_push add
-  have appended : Kept config state added :=
-    append pushed rfl rfl (addValidator_keeps add).2 (addValidator_keeps add).1
-  have readAt : added.validators.data[index.toNat]? = some newV :=
-    getValidator_eq_ok_iff.mp readNew
-  rw [pushed, (getIndexForNewValidator_ok_iff.mp indexOk).2, Array.getElem?_push_size] at readAt
-  cases Option.some.inj readAt
-  -- The losing new validator exits at once, with no activation: an exit outside the queue.
-  have exits {t : BeaconState preset fork} (exit : (do
-      let w ← liftAccessor (liftArith (addChecked (getCurrentEpoch state)
-        config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
-      liftAccessor (added.setValidator index
-        { getValidatorFromDeposit preset fork deposit.pubkey deposit.withdrawalCredentials
-            deposit.amount with
-          exitEpoch := getCurrentEpoch state, withdrawableEpoch := w })) = .ok t) :
-      Kept config state t := by
-    simp only [bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff] at exit
-    obtain ⟨w, sum, set⟩ := exit
-    have sumNat := (Uint64.addChecked_ok_iff.mp sum).2
-    have unq : Unq config fork { getValidatorFromDeposit preset fork deposit.pubkey
-        deposit.withdrawalCredentials deposit.amount with
-        exitEpoch := getCurrentEpoch state, withdrawableEpoch := w } := ⟨pq, .inl rfl⟩
-    refine appended.trans (setValidator readNew set (fun _ => .inr unq) (fun _ => .inr unq)
-      (fun _ => .inr unq) (fun _ assigned => absurd rfl assigned) ?_
-      (fun _ _ => .inr unq))
-    refine fun _ => ⟨fun far => ?_, fun _ _ => .inr unq⟩
-    -- An exit at the largest epoch leaves no room for a delay, so the withdrawable is it too.
-    have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-    have := w.toNat_lt
-    have epochFar : (getCurrentEpoch state).toNat = 2 ^ 64 - 1 := by
-      rw [← farNat]; exact congrArg UInt64.toNat far
-    show w = FAR_FUTURE_EPOCH
-    exact UInt64.toNat_inj.mp (by rw [farNat]; omega)
-  split at branch
-  · -- A registered validator waits for a seat with no activation.
-    simp only [pure, Except.pure, Except.ok.injEq] at branch
-    subst branch
-    exact appended.trans of_data
-  · exact exits branch
 
 private theorem processPendingDeposits {electra : .pectra ≤ fork}
     (ok : Consensus.processPendingDeposits config checks state electra = .ok after) :
@@ -1592,14 +1473,14 @@ private theorem edge {stage : EpochStage} (later : stage ≠ .justification)
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · rename_i electra
-      by_cases beforePq : fork < .pq
-      · rw [processPendingDepositsAtFork_of_before _ _ _ electra beforePq] at edge
-        exact processPendingDeposits edge
-      · have pq : .pq ≤ fork := Nat.le_of_not_lt beforePq
-        simp only [processPendingDepositsAtFork, pq, ↓reduceDIte] at edge
-        exact processPendingDeposits_of (Kept config) refl (fun one two => one.trans two)
-          (fun ok => applyPendingDepositPq pq ok) (fun _ _ _ => of_data) edge
+    · exact processPendingDeposits edge
+    · exact edge ▸ refl _
+  case seats =>
+    simp only [EpochStage.Edge] at edge
+    split at edge
+    · rename_i pq
+      obtain ⟨_, _, prunedOk, seatedOk, exited⟩ := edge
+      exact seatPass pq prunedOk seatedOk exited
     · exact edge ▸ refl _
   case effectiveBalances => exact processEffectiveBalanceUpdates edge
   case justification => exact absurd rfl later
@@ -1828,12 +1709,15 @@ It credits a balance or adds a validator with no activation and no exit. -/
 theorem applyPendingDeposit {deposit : PendingDeposit} (holds : ActivationExitOrder state)
     (ok : Consensus.applyPendingDeposit config checks state deposit = .ok after) :
     ActivationExitOrder after := by
-  rcases applyPendingDeposit_cases ok with rfl | ⟨_, ok⟩ | ⟨_, ok⟩
+  rcases applyPendingDeposit_cases ok with rfl | ⟨_, ok⟩ | ⟨-, added, ok, registered⟩
   · exact holds
   · intro v member
     exact holds v (by rwa [increaseBalance_validators ok] at member)
   · intro v member
-    rw [addValidatorToRegistry_validators_eq_push ok] at member
+    -- From PQ, registering the new key keeps the registry.
+    have same : after.validators = added.validators := by
+      rcases registered with rfl | ⟨_, _, -, rfl⟩ <;> rfl
+    rw [same, addValidatorToRegistry_validators_eq_push ok] at member
     rcases Array.mem_push.mp member with member | rfl
     · exact holds v member
     · exact UInt64.le_refl FAR_FUTURE_EPOCH
