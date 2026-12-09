@@ -4,7 +4,7 @@ import PqRing.Membership
 # The ring's core entry rows (lane E, #13 r576)
 
 How `updateCore` moves the core from one epoch to the next, against `PqRing.Model` (spec
-ff6b25d3e) and pq-cl `investigations/uniform-dynasties/orbit-structure.md` at [a28d10b]. The
+1dd41bfa6) and pq-cl `investigations/uniform-dynasties/orbit-structure.md` at [a28d10b]. The
 previous core is the one `getAttestingSet` returns for the epoch before: the empty set before the
 fork, otherwise the ring slot, which must hold that epoch.
 
@@ -41,13 +41,13 @@ private theorem ranksBelow_trans {s : RingState preset} {a b c : ValidatorIndex}
   · exact .inr ⟨eq1.trans eq2, by omega⟩
 
 /-- The smallest core validator ranks lowest: no core member ranks below it. -/
-private theorem getSmallestCoreValidatorIndex_least {s : RingState preset}
+private theorem getLowestBalanceCoreValidator_least {s : RingState preset}
     {core : List ValidatorIndex} {x : ValidatorIndex}
-    (computed : getSmallestCoreValidatorIndex s core = .ok x) :
+    (computed : getLowestBalanceCoreValidator s core = .ok x) :
     ∀ y ∈ core, ranksBelow s y x = false := by
   match core, computed with
   | first :: rest, computed =>
-    simp only [getSmallestCoreValidatorIndex, pure, Except.pure, Except.ok.injEq] at computed
+    simp only [getLowestBalanceCoreValidator, pure, Except.pure, Except.ok.injEq] at computed
     subst computed
     -- The fold keeps the best so far below none of the members seen.
     have irrefl : ∀ a, ranksBelow s a a = false := fun a => by simp [ranksBelow]
@@ -101,8 +101,8 @@ theorem enterCore_displaces {s : RingState preset} {core core' : List ValidatorI
     have notFree : ¬ core.length < rc.CORE_SIZE.toNat := Nat.not_lt.mpr full
     simp only [canEnterCore, notFree, ↓reduceIte, bind, Except.bind, xOk, pure, Except.pure,
       Except.ok.injEq, decide_eq_true_eq] at admitted
-    exact .inr ⟨full, x, getSmallestCoreValidatorIndex_mem xOk, computed.symm, admitted,
-      getSmallestCoreValidatorIndex_least xOk⟩
+    exact .inr ⟨full, x, getLowestBalanceCoreValidator_mem xOk, computed.symm, admitted,
+      getLowestBalanceCoreValidator_least xOk⟩
   · rename_i free
     simp only [pure, Except.pure, Except.ok.injEq] at computed
     exact .inl ⟨Nat.lt_of_not_le free, computed.symm⟩
@@ -166,7 +166,8 @@ theorem admitEntrants_members {s : RingState preset}
 
 /-- **K3, core monotone in candidacy.** The new core holds the previous core's members that are
 still candidates, less those displaced, plus entrants. A previous member that is still a candidate
-and leaves was outranked by an entrant with strictly more effective balance. -/
+and leaves was outranked by an entrant with strictly more effective balance. During an inactivity
+leak no entrant is admitted, so the new core is exactly the kept members. -/
 theorem updateCore_members {s s' : RingState preset} {epoch : Epoch}
     {candidates core : List ValidatorIndex}
     (computed : updateCore config rc s epoch candidates = .ok (s', core)) :
@@ -176,8 +177,14 @@ theorem updateCore_members {s s' : RingState preset} {epoch : Epoch}
       ∀ i ∈ previous.core, i ∈ candidates → i ∉ core →
         ∃ j ∈ getCoreEntrants s (keptCore previous candidates) candidates,
           effectiveBalanceOf s i < effectiveBalanceOf s j := by
-  obtain ⟨-, -, before, previous, churn, budget, admitted, waiting, subOk, previousOk, -, -,
-    admittedOk, -, rfl⟩ := updateCore_coreEntryBalance computed
+  obtain ⟨before, previous, admitted, subOk, previousOk, rfl,
+    kept | ⟨budget, waiting, admittedOk⟩⟩ := updateCore_reaches computed
+  · -- During a leak every kept member stays, so no candidate of the previous core leaves.
+    subst kept
+    refine ⟨before, previous, subOk, previousOk,
+      fun i member => .inl ((List.mergeSort_perm _ _).mem_iff.mp member),
+      fun i member candidate out => absurd ((List.mergeSort_perm _ _).mem_iff.mpr ?_) out⟩
+    exact List.mem_dedup.mpr (List.mem_filter.mpr ⟨member, by simpa using candidate⟩)
   obtain ⟨from_, displaced⟩ := admitEntrants_members admittedOk
   refine ⟨before, previous, subOk, previousOk,
     fun i member => from_ i ((List.mergeSort_perm _ _).mem_iff.mp member),
