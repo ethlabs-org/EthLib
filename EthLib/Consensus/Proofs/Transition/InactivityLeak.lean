@@ -166,7 +166,7 @@ theorem orbitScaleAt_of_not_mem {pq : .pq ≤ fork} {set : AttestingSet preset} 
   rw [none]
   rfl
 
-/-- When the orbit is no larger than its candidate count, its scaling raises no delta. -/
+/-- When the orbit is no larger than its candidate count, its scaling never decreases a delta. -/
 theorem le_orbitScaleAt {pq : .pq ≤ fork} {set : AttestingSet preset}
     (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
     (fits : set.orbit.data.size ≤ set.orbitCandidateCount.toNat) (j x : Nat) :
@@ -180,7 +180,7 @@ theorem le_orbitScaleAt {pq : .pq ≤ fork} {set : AttestingSet preset}
       List.eq_nil_of_length_eq_zero (by rw [Array.length_toList]; exact empty)
     simp only [nil, List.countP_nil]
     exact Nat.le_refl _
-  -- Each step `y ↦ y * C / K` raises `y`, since `K ≤ C` and `K > 0`.
+  -- Each step `y ↦ y * C / K` never lowers `y`, since `K ≤ C` and `K > 0`.
   have step : ∀ y, y ≤ y * set.orbitCandidateCount.toNat / set.orbit.data.size := fun y =>
     (Nat.le_div_iff_mul_le (Nat.pos_of_ne_zero empty)).mpr (Nat.mul_le_mul_left y fits)
   generalize set.orbit.data.toList.countP (·.toNat == j) = n
