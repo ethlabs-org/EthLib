@@ -266,11 +266,15 @@ theorem processRegistryUpdates_registeredEligible (before : fork < .pq)
     exact prior
 
 private theorem eligible_pendingDeposit {checks : SignatureChecks} {d : PendingDeposit}
-    (ok : applyPendingDeposit config checks state d = .ok after)
+    (before : fork < .pq) (ok : applyPendingDeposit config checks state d = .ok after)
     (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
-  rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
+    ⟨-, _, added, rfl | ⟨_, _, pq, -⟩⟩
   · exact held
   · rw [increaseBalance_frame raised]; exact held
+  -- A PQ registration cannot happen before PQ.
+  rotate_left
+  · exact absurd pq (Nat.not_le_of_lt before)
   have pushed := addValidatorToRegistry_validators_eq_push added
   have altair : .altair ≤ fork := Nat.le_trans (by decide) heze
   simp only [addValidatorToRegistry, altair, ↓reduceDIte, addValidatorToRegistryAltair,
@@ -331,10 +335,16 @@ private theorem eligible_epoch {checks : SignatureChecks} (before : fork < .pq)
     · rename_i pq
       exact absurd pq (Nat.not_le_of_lt before)
     · exact edge ▸ h
+  -- The seat pass runs only from PQ.
+  case seats =>
+    split at edge
+    · rename_i pq
+      exact absurd pq (Nat.not_le_of_lt before)
+    · exact edge ▸ h
   case pendingDeposits =>
     rw [processPendingDepositsAtFork_of_before _ _ _ _ before] at edge
     exact processPendingDeposits_of R (fun _ => id) (fun a b => b ∘ a)
-      (fun step => eligible_pendingDeposit step) (fun _ _ _ => id) edge h
+      (fun step => eligible_pendingDeposit before step) (fun _ _ _ => id) edge h
   case pendingConsolidations => exact eligible_pendingConsolidations before edge h
   case payments => rw [processBuilderPendingPayments_eq edge]; exact h
   case effectiveBalances =>
