@@ -127,6 +127,16 @@ def UpgradeDraws (forked : ForkedBeaconState preset) : Prop :=
       ∀ members, slotCommitteeMembers pre slot = .ok members →
         ∃ index ∈ members, ∃ validator, getValidator pre index = .ok validator ∧
           validator.effectiveBalance.toNat = drawCap preset .fusaka
+  -- The upgrade to PQ draws the proposers of its epoch and the lookahead on the upgraded state.
+  --
+  -- In each such epoch a registered, unslashed validator at the cap must be active.
+  | ⟨.hegota, pre⟩ =>
+    ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat, ∃ (i : Nat) (v : Validator),
+      pre.validators.data[i]? = some v ∧ (pqRegisteredIndices pre).contains i = true ∧
+        v.slashed = false ∧
+        isActiveValidator (computeRegisteredValidator pre v)
+          (getCurrentEpoch pre + offset.toUInt64) = true ∧
+        v.effectiveBalance.toNat = drawCap preset .pq
   | _ => True
 
 /-- The states that the upgrades due at a slot pass through, from a given state.
@@ -262,6 +272,30 @@ def UpgradeDrawsEnd (forked : ForkedBeaconState preset) : Prop :=
       pre.validators.data.size ≤ 2 ^ 40 →
       preset.PTC_SIZE.toNat * pre.validators.data.size < 2 ^ 64 →
       PtcDrawsEnd pre (getCurrentEpoch pre + offset.toUInt64)
+  -- The upgrade to PQ draws the proposers of its epoch and the lookahead on the upgraded state.
+  --
+  -- It needs a registered validator in each of these epochs, as fork.md:79 states.
+  --
+  -- Given one, the draws on the upgraded registry end.
+  | ⟨.hegota, pre⟩ =>
+    PqUpgradeReady pre ∧
+      ∀ delay out, computeValidators delay pre = .ok out →
+        ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
+          -- A registered, unslashed validator is active in the epoch, as the upgrade leaves it.
+          (∃ (i : Nat) (v : Validator), pre.validators.data[i]? = some v ∧
+            (pqRegisteredIndices pre).contains i = true ∧ v.slashed = false ∧
+            isActiveValidator (computeRegisteredValidator pre v)
+              (getCurrentEpoch pre + offset.toUInt64) = true) →
+          -- No effective balance is above the cap of the draw.
+          --
+          -- The registry holds at most `2^40` validators.
+          (∀ validator ∈ out, validator.effectiveBalance.toNat ≤ drawCap preset .pq) →
+          out.size ≤ 2 ^ 40 →
+          ∀ post : BeaconState preset .pq, post.validators.data = out →
+            post.randaoMixes.elements = pre.randaoMixes.elements →
+            (post.validatorPqRegistrations (by decide)).data =
+              (pre.validatorPqRegistrations (by decide)).data →
+            ProposersDrawEnd post (getCurrentEpoch pre + offset.toUInt64)
   | _ => True
 
 /-- The draws of a run of slots end, at each state they read.
@@ -376,6 +410,26 @@ theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
         simpa [ptcSize, early] using room)
         (BeaconState.attesterRecordsUnique_of_lt (by decide) pre)
   | glamsterdam => exact draws
+  | hegota =>
+    refine ⟨fun offset le => ?_, fun delay out outOk offset le _ capped few post validators mixes
+      registrations => ?_⟩
+    · obtain ⟨i, v, found, registered, unslashed, active, -⟩ := draws offset le
+      exact ⟨i, v, found, registered, unslashed, active⟩
+    -- The validator at the cap stays registered, unslashed, active and at the cap.
+    obtain ⟨i, v, found, registered, unslashed, active, atCap⟩ := draws offset le
+    have upgraded := computeValidators_registered outOk found registered
+    obtain ⟨r, member, named⟩ := mem_pqRegisteredIndices registered
+    have read : post.validators.data[i]? = some (computeRegisteredValidator pre v) := by
+      rw [validators]; exact upgraded
+    -- The upgrade changes at most the activation epoch.
+    have slashed : (computeRegisteredValidator pre v).slashed = v.slashed := by
+      unfold computeRegisteredValidator; split <;> rfl
+    have effective : (computeRegisteredValidator pre v).effectiveBalance = v.effectiveBalance := by
+      unfold computeRegisteredValidator; split <;> rfl
+    exact ProposersDrawEnd.of_atCap (fits _) (validators ▸ capped)
+      ⟨_, Array.mem_of_getElem? read, active, fun _ => slashed.trans unslashed,
+        fun _ => ⟨r, registrations ▸ member, named ▸ read⟩, effective ▸ atCap⟩
+      (validators ▸ few)
   | _ => trivial
 
 /-- The draws of a run end when each meets a validator at the cap of its fork.

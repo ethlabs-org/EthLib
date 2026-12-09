@@ -811,18 +811,33 @@ theorem registryLifecycle_processConsolidationRequest {electra : .pectra ≤ for
 
 /-- From Gloas, successful parent payload processing preserves each existing validator's index.
 
+This holds at every fork.
+
 It also preserves any assigned activation and exit epochs of each existing validator.
 
-Only withdrawal and consolidation requests can change validator records. -/
-theorem registryLifecycle_processParentExecutionPayload (beforePq : fork < .pq)
+Only withdrawal, consolidation and, from PQ, voluntary exit requests can change validator records.
+
+An exit request only assigns an exit to a validator without one. -/
+theorem registryLifecycle_processParentExecutionPayload_atFork
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     RegistryLifecycle state after :=
   processParentExecutionPayload_step_of RegistryLifecycle .refl (fun one two => one.trans two)
     (fun _ same => .of_data (by rw [same]))
-    (fun ok => registryLifecycle_processWithdrawalRequest beforePq ok)
+    (fun ok => registryLifecycle_processWithdrawalRequest_atFork ok)
     (fun ok => registryLifecycle_processConsolidationRequest ok)
-    (fun {_ _ pq} _ => absurd pq (Nat.not_le_of_lt beforePq)) computed
+    (fun ok => by
+      rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
+      · exact .refl _
+      · exact registryLifecycle_initiateValidatorExit exited) computed
+
+theorem registryLifecycle_processParentExecutionPayload (beforePq : fork < .pq)
+    {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
+    (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
+    RegistryLifecycle state after :=
+  -- The premise stays, unused, so that named arguments of old readers still apply.
+  have _ := beforePq
+  registryLifecycle_processParentExecutionPayload_atFork computed
 
 theorem registryLifecycle_processExecutionRequests {body : BeaconBlockBody preset fork}
     {electra : .pectra ≤ fork ∧ fork < .glamsterdam}
@@ -1569,7 +1584,7 @@ private theorem registryLifecycle_processVoluntaryExitRequest {pq : .pq ≤ fork
   · exact registryLifecycle_initiateValidatorExit exited
 
 /-- A block keeps the lifecycle, at every fork. -/
-private theorem registryLifecycle_processBlock_atFork {block : BeaconBlock preset fork}
+theorem registryLifecycle_processBlock_atFork {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
     RegistryLifecycle state after :=
   registryLifecycleBlockLaws.processBlock
@@ -1591,7 +1606,7 @@ private theorem registryLifecycle_processBlock_atFork {block : BeaconBlock prese
       exact .of_data rfl) computed
 
 /-- A slot keeps the lifecycle, at every fork. -/
-private theorem registryLifecycle_advanceSlot_atFork
+theorem registryLifecycle_advanceSlot_atFork
     (computed : advanceSlot config checks state = .ok after) :
     RegistryLifecycle state after := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed

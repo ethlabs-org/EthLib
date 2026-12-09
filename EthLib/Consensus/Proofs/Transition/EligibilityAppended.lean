@@ -7,10 +7,11 @@ import EthLib.Consensus.Proofs.Transition.Block
 import EthLib.Consensus.Proofs.Transition.Committees
 import EthLib.Consensus.Proofs.Transition.EpochPending
 import EthLib.Consensus.Proofs.Transition.EpochDecomposition
+import EthLib.Consensus.Proofs.Transition.EpochUpdates
 import EthLib.Consensus.Proofs.Transition.BuilderPayments
 import EthLib.Consensus.Proofs.Transition.Genesis
 import EthLib.Consensus.Proofs.Transition.Withdrawals
--- The epoch proof reads `bookedKept_stage` and `EligibleKept.push`, private theorems of
+-- The epoch proof reads `eligibleKept_stage` and `EligibleKept.push`, private theorems of
 -- this module.
 import all EthLib.Consensus.Proofs.Transition.EligibilityAssigned
 -- The deposit stage reads `EpochFrameBaseLaws.applyPendingDepositPq`, a private theorem there.
@@ -22,8 +23,8 @@ import Batteries.Data.UInt
 
 `EligibleKept` carries Q at old indices only, and says nothing of appended ones or genesis.
 
-This module checks Q at each appended index, composes it into Q for a PQ slot and a PQ block,
-and gives Q at genesis. At PQ only a pending deposit appends, and needs no premise there.
+This module checks Q at each appended index, composes it into Q for a PQ epoch, slot and
+block, and gives Q at genesis. At PQ only a pending deposit appends, and needs no premise there.
 -/
 
 @[expose] public section
@@ -237,13 +238,118 @@ theorem appendedEligible_applyPendingDepositPq {pq : .pq ≤ fork} {s t : Beacon
     exact first.trans (.setValidator found set (assignedEligible_of_marks rfl rfl))
       (.of_size (Nat.le_of_eq (sameSizes_setValidator set).1))
 
-/-! ## A PQ epoch and a PQ slot keep Q, under the premises of `BookedKept`
+/-! ## A PQ epoch and a PQ slot keep Q, with no premise
 
-The premises are a PQ fork epoch below FAR and, after the step, an end of the consolidation
-queue below FAR. They stay on the step; nothing here adds them per booking. -/
+Every stage keeps Q at old indices, and only the deposit stage appends.
+
+The forms with the FAR premises, such as `BookedEligible`, stay as corollaries. -/
+
+/-- Q kept at old indices and met at appended ones composes. -/
+private theorem eligibleAppended_trans {middle last : Base.Fork} {s : BeaconState preset fork}
+    {m : BeaconState preset middle} {t : BeaconState preset last}
+    (one : EligibleKept s m ∧ AppendedEligible s m)
+    (two : EligibleKept m t ∧ AppendedEligible m t) :
+    EligibleKept s t ∧ AppendedEligible s t :=
+  ⟨one.1.trans two.1, one.2.trans two.1 two.2⟩
+
+/-- A step that keeps Q at old indices and appends nothing keeps Q at old and appended ones. -/
+private theorem eligibleAppended_of_kept {s t : BeaconState preset fork} (kept : EligibleKept s t)
+    (size : t.validators.data.size ≤ s.validators.data.size) :
+    EligibleKept s t ∧ AppendedEligible s t :=
+  ⟨kept, .of_size size⟩
+
+/-- From PQ, the deposit stage keeps Q at old indices and meets it at appended ones. -/
+theorem eligibleAppended_processPendingDeposits (pq : .pq ≤ fork) {s t : BeaconState preset fork}
+    (computed : processPendingDepositsAtFork config checks s (Nat.le_trans (by decide) pq) =
+      .ok t) : EligibleKept s t ∧ AppendedEligible s t := by
+  simp only [processPendingDepositsAtFork, pq, ↓reduceDIte] at computed
+  exact processPendingDeposits_of (fun s t => EligibleKept s t ∧ AppendedEligible s t)
+    (fun _ => eligibleAppended_of_kept (.refl _) (Nat.le_refl _)) eligibleAppended_trans
+    (fun ok => ⟨eligibleKept_applyPendingDepositPq ok, appendedEligible_applyPendingDepositPq ok⟩)
+    (fun _ _ _ => eligibleAppended_of_kept (.of_data rfl) (Nat.le_refl _)) computed
+
+/-- From PQ, each stage of an epoch keeps Q at old indices and meets it at appended ones.
+
+Only the deposit stage appends validators. -/
+private theorem eligibleAppended_stage (pq : .pq ≤ fork) {k : EpochStage}
+    {s t : BeaconState preset fork} (action : EpochStage.action config checks k s = .ok t) :
+    EligibleKept s t ∧ AppendedEligible s t := by
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+  have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
+  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
+  have edge := EpochStage.action_cases.mp action
+  by_cases deposits : k = .pendingDeposits
+  · subst deposits
+    simp only [EpochStage.Edge, electra, ↓reduceDIte] at edge
+    exact eligibleAppended_processPendingDeposits pq edge
+  refine eligibleAppended_of_kept (eligibleKept_stage pq deposits action) ?_
+  by_cases ordinary : k ≠ .justification ∧ k ≠ .payments ∧ k ≠ .participation
+  · exact sizeLeLaws.epochEdge ⟨ordinary.1, ordinary.2.1, ordinary.2.2, deposits⟩ action
+  cases k <;> simp only [EpochStage.Edge, gloas, altair, ↓reduceDIte] at edge
+  case justification =>
+    exact Nat.le_of_eq
+      (congrArg (·.data.size) (processJustificationAndFinalization_keeps edge).2.2.2.2.2.1)
+  case payments => rw [processBuilderPendingPayments_eq edge]; exact Nat.le_refl _
+  case participation => subst t; exact Nat.le_refl _
+  all_goals exact absurd ⟨nofun, nofun, nofun⟩ ordinary
+
+/-- From PQ, an epoch keeps Q at old indices and meets it at appended ones, with no premise. -/
+theorem eligibleAppended_processEpoch (pq : .pq ≤ fork) {s t : BeaconState preset fork}
+    (computed : processEpoch config checks s = .ok t) :
+    EligibleKept s t ∧ AppendedEligible s t :=
+  (processEpoch_trace computed).transport (fun s t => EligibleKept s t ∧ AppendedEligible s t)
+    (fun _ => eligibleAppended_of_kept (.refl _) (Nat.le_refl _)) eligibleAppended_trans
+    fun _ _ _ _ action => eligibleAppended_stage pq action
+
+/-- From PQ, an epoch keeps Q, with no premise. -/
+theorem activatedEligible_processEpoch_pq (pq : .pq ≤ fork) {s t : BeaconState preset fork}
+    (computed : processEpoch config checks s = .ok t) :
+    ActivatedEligible s → ActivatedEligible t := fun held =>
+  held.of_kept (eligibleAppended_processEpoch pq computed).1
+    (eligibleAppended_processEpoch pq computed).2
+
+/-- From PQ, a slot keeps Q at old indices and meets it at appended ones, with no premise. -/
+theorem eligibleAppended_advanceSlot (pq : .pq ≤ fork) {s t : BeaconState preset fork}
+    (computed : advanceSlot config checks s = .ok t) :
+    EligibleKept s t ∧ AppendedEligible s t := by
+  obtain ⟨run, rfl⟩ := advanceSlot_steps computed
+  obtain ⟨_, cached⟩ := processSlot_ok run.cachedOk
+  have first : EligibleKept s run.cached ∧ AppendedEligible s run.cached :=
+    eligibleAppended_of_kept (.of_data (by rw [cached]))
+      (Nat.le_of_eq (congrArg Array.size
+        (show run.cached.validators.data = s.validators.data by rw [cached])))
+  have second : EligibleKept run.cached run.epoched ∧ AppendedEligible run.cached run.epoched := by
+    obtain ⟨_, crossed⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    · exact eligibleAppended_processEpoch pq crossed
+    · rw [same]
+      exact eligibleAppended_of_kept (.refl _) (Nat.le_refl _)
+  exact eligibleAppended_trans first (eligibleAppended_trans second
+    (eligibleAppended_of_kept (.of_data rfl) (Nat.le_refl _)))
+
+/-- From PQ, a slot keeps Q, with no premise.
+
+Q holds at the old indices and at each validator that the slot appends. -/
+theorem activatedEligible_advanceSlot_pq (pq : .pq ≤ fork) {s t : BeaconState preset fork}
+    (computed : advanceSlot config checks s = .ok t) :
+    ActivatedEligible s → ActivatedEligible t := fun held =>
+  held.of_kept (eligibleAppended_advanceSlot pq computed).1
+    (eligibleAppended_advanceSlot pq computed).2
+
+/-- At PQ, the registry stage keeps Q, with no premise.
+
+It keeps Q at old indices and the size of the registry. -/
+theorem activatedEligible_processRegistryUpdates_pq (pq : .pq ≤ fork)
+    {s t : BeaconState preset fork} (computed : processRegistryUpdates config s = .ok t) :
+    ActivatedEligible s → ActivatedEligible t := fun held =>
+  held.of_kept (eligibleKept_processRegistryUpdates pq computed)
+    (.of_size (Nat.le_of_eq (sameSizes_processRegistryUpdates computed).1))
+
+/-! ### Forms with the FAR premises, kept for compatibility -/
 
 /-- The end of the queue moves on, and Q holds at every old and appended index, when the end of
-the queue after the step is below `FAR_FUTURE_EPOCH`. -/
+the queue after the step is below `FAR_FUTURE_EPOCH`.
+
+Kept for compatibility; from PQ the second part holds with no premise. -/
 def BookedEligible (electra : .pectra ≤ fork) (s t : BeaconState preset fork) : Prop :=
   EarliestLe electra s t ∧
     (t.earliestConsolidationEpoch electra ≠ FAR_FUTURE_EPOCH →
@@ -278,7 +384,9 @@ theorem of_booked {electra : .pectra ≤ fork} {s t : BeaconState preset fork}
     (size : t.validators.data.size ≤ s.validators.data.size) : BookedEligible electra s t :=
   ⟨booked.1, fun below => ⟨booked.2 below, .of_size size⟩⟩
 
-/-- The relation gives Q after the step from Q before it. -/
+/-- The relation gives Q after the step from Q before it.
+
+Kept for compatibility; from PQ, `activatedEligible_advanceSlot_pq` needs no premise. -/
 theorem activatedEligible {electra : .pectra ≤ fork} {s t : BeaconState preset fork}
     (booked : BookedEligible electra s t)
     (below : t.earliestConsolidationEpoch electra ≠ FAR_FUTURE_EPOCH)
@@ -287,84 +395,48 @@ theorem activatedEligible {electra : .pectra ≤ fork} {s t : BeaconState preset
 
 end BookedEligible
 
-/-- From PQ, the deposit stage is in the relation, given a PQ fork epoch below FAR. -/
+/-- From PQ, the deposit stage is in the relation, given a PQ fork epoch below FAR.
+
+Kept for compatibility: `eligibleAppended_processPendingDeposits` needs no premise. -/
 theorem bookedEligible_processPendingDeposits (pq : .pq ≤ fork)
     (_live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
     (computed : processPendingDepositsAtFork config checks s (Nat.le_trans (by decide) pq) =
-      .ok t) : BookedEligible (Nat.le_trans (by decide) pq) s t := by
-  simp only [processPendingDepositsAtFork, pq, ↓reduceDIte] at computed
-  exact processPendingDeposits_of (BookedEligible _) BookedEligible.refl
-    (fun one two => one.trans two)
-    (fun ok => ⟨(earliestLeLaws _).applyPendingDepositPq ok, fun _ =>
-      ⟨eligibleKept_applyPendingDepositPq ok,
-        appendedEligible_applyPendingDepositPq ok⟩⟩)
-    (fun _ _ _ => .of_booked (.of_kept (UInt64.le_refl _) (.of_data rfl)) (Nat.le_refl _))
-    computed
+      .ok t) : BookedEligible (Nat.le_trans (by decide) pq) s t :=
+  ⟨(bookedKept_processPendingDeposits pq _live computed).1,
+    fun _ => eligibleAppended_processPendingDeposits pq computed⟩
 
-/-- From PQ, each stage of an epoch is in the relation, given a PQ fork epoch below FAR.
+/-- From PQ, an epoch is in the relation, given a PQ fork epoch below `FAR_FUTURE_EPOCH`.
 
-Only the deposit stage appends validators. -/
-private theorem bookedEligible_stage (pq : .pq ≤ fork)
-    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {k : EpochStage}
-    {s t : BeaconState preset fork} (action : EpochStage.action config checks k s = .ok t) :
-    BookedEligible (Nat.le_trans (by decide) pq) s t := by
-  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
-  have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
-  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
-  have edge := EpochStage.action_cases.mp action
-  by_cases deposits : k = .pendingDeposits
-  · subst deposits
-    simp only [EpochStage.Edge, electra, ↓reduceDIte] at edge
-    exact bookedEligible_processPendingDeposits pq live edge
-  refine .of_booked (bookedKept_stage pq live action) ?_
-  by_cases ordinary : k ≠ .justification ∧ k ≠ .payments ∧ k ≠ .participation
-  · exact sizeLeLaws.epochEdge ⟨ordinary.1, ordinary.2.1, ordinary.2.2, deposits⟩ action
-  cases k <;> simp only [EpochStage.Edge, gloas, altair, ↓reduceDIte] at edge
-  case justification =>
-    exact Nat.le_of_eq
-      (congrArg (·.data.size) (processJustificationAndFinalization_keeps edge).2.2.2.2.2.1)
-  case payments => rw [processBuilderPendingPayments_eq edge]; exact Nat.le_refl _
-  case participation => subst t; exact Nat.le_refl _
-  all_goals exact absurd ⟨nofun, nofun, nofun⟩ ordinary
-
-/-- From PQ, an epoch is in the relation, given a PQ fork epoch below `FAR_FUTURE_EPOCH`. -/
+Kept for compatibility: `eligibleAppended_processEpoch` needs no premise. -/
 theorem bookedEligible_processEpoch (pq : .pq ≤ fork)
     (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
     (computed : processEpoch config checks s = .ok t) :
     BookedEligible (Nat.le_trans (by decide) pq) s t :=
-  (processEpoch_trace computed).transport (BookedEligible _) BookedEligible.refl
-    (fun one two => one.trans two) fun _ _ _ _ action => bookedEligible_stage pq live action
+  ⟨(bookedKept_processEpoch pq live computed).1,
+    fun _ => eligibleAppended_processEpoch pq computed⟩
 
-/-- From PQ, a slot is in the relation, given a PQ fork epoch below `FAR_FUTURE_EPOCH`. -/
+/-- From PQ, a slot is in the relation, given a PQ fork epoch below `FAR_FUTURE_EPOCH`.
+
+Kept for compatibility: `eligibleAppended_advanceSlot` needs no premise. -/
 theorem bookedEligible_advanceSlot (pq : .pq ≤ fork)
     (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
     (computed : advanceSlot config checks s = .ok t) :
-    BookedEligible (Nat.le_trans (by decide) pq) s t := by
-  obtain ⟨run, rfl⟩ := advanceSlot_steps computed
-  obtain ⟨_, cached⟩ := processSlot_ok run.cachedOk
-  have first : BookedEligible (Nat.le_trans (by decide) pq) s run.cached :=
-    .of_booked (.of_kept (by unfold EarliestLe; rw [cached]; exact UInt64.le_refl _)
-      (.of_data (by rw [cached])))
-      (Nat.le_of_eq (congrArg Array.size
-        (show run.cached.validators.data = s.validators.data by rw [cached])))
-  have second : BookedEligible (Nat.le_trans (by decide) pq) run.cached run.epoched := by
-    obtain ⟨_, crossed⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
-    · exact bookedEligible_processEpoch pq live crossed
-    · rw [same]
-      exact .refl _
-  exact first.trans (second.trans
-    (.of_booked (.of_kept (UInt64.le_refl _) (.of_data rfl)) (Nat.le_refl _)))
+    BookedEligible (Nat.le_trans (by decide) pq) s t :=
+  ⟨(bookedKept_advanceSlot pq live computed).1,
+    fun _ => eligibleAppended_advanceSlot pq computed⟩
 
+-- `live` and `booked` stay so that existing readers keep their arguments, named ones included.
+set_option linter.unusedVariables false in
 /-- From PQ, a slot keeps Q, given a PQ fork epoch and, after the slot, an end of the
 consolidation queue below `FAR_FUTURE_EPOCH`.
 
-Q holds at the old indices and at each validator that the slot appends. -/
+Kept for compatibility: `activatedEligible_advanceSlot_pq` needs neither premise. -/
 theorem activatedEligible_advanceSlot (pq : .pq ≤ fork)
     (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
     (computed : advanceSlot config checks s = .ok t)
     (booked : t.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≠ FAR_FUTURE_EPOCH) :
     ActivatedEligible s → ActivatedEligible t :=
-  (bookedEligible_advanceSlot pq live computed).activatedEligible booked
+  activatedEligible_advanceSlot_pq pq computed
 
 /-! ## A PQ block appends no validator, and keeps Q with no premise -/
 

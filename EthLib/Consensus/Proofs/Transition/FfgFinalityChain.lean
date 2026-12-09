@@ -292,4 +292,64 @@ theorem slackFinalized_justifyingSet_of_chainSteps
     fun forked after reach step rest =>
       .of_justifyingSet agree reach step rest (meets forked after reach step rest)
 
+/-- Along one run from genesis, the finalized checkpoint is slack-finalized, at every fork.
+
+The validator sets are those that the justifying steps of the run read.
+
+They agree at each epoch but the one before PQ, by `JustifyingSetsAgreeOnAt.of_genesis`.
+
+`boundary` gives the agreement at that epoch, and the specification forces it to be a premise.
+
+There the Heze step reads every validator active at the epoch.
+
+The PQ step reads the attester records, which the upgrade gives only to its signers (UpgradePq:82).
+
+An unregistered active validator with execution credentials stays in the reserve (fork.md:42-44).
+
+It does not exit, and it has no record.
+
+So on a run with such a validator the two sets differ (workbench#13/7529897782).
+
+The control `boundary_sets_differ` checks that split on a constructed state.
+
+The weights and the votes are those of `slackFinalized_activeSetAt_of_chainSteps`. -/
+theorem slackFinalized_justifyingSet_on
+    -- An epoch must have at least one slot, and the buffer of roots must cover three epochs.
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    (window : 3 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat)
+    -- The seed lookahead must leave room in the buffer of RANDAO mixes.
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    {fork : Fork} {state : BeaconState preset fork} {eth1BlockHash : Hash32}
+    {eth1Timestamp : UInt64} {deposits : Array Deposit}
+    -- The genesis state built from deposits exists only at Phase 0.
+    {phase0 : fork = .phase0}
+    (computed :
+      initializeBeaconStateFromEth1 config checks eth1BlockHash eth1Timestamp deposits phase0 =
+        .ok state)
+    (separated : config.ForkEpochsSeparated) {last : ForkedBeaconState preset}
+    (tail : Run config checks ⟨fork, state⟩ last)
+    -- The justifying steps of a checkpoint of the epoch before PQ read one set.
+    (boundary : ∀ e, e + 1 = config.PQ_FORK_EPOCH.toNat → JustifyingSetsAgreeOnAt block tail e)
+    -- Each step of the run must meet the bounds on the stake and the blocks.
+    (meets : ∀ {u v : ForkedBeaconState preset} (step : Step config checks u v),
+      tail.Contains step → SlackStepBounds block u v) :
+    SlackFinalized (justifyingSetOn block tail) (justifyingNextSetOn block tail)
+      (justifyingBalances config checks block ⟨fork, state⟩ last) (block (Vector.replicate 32 0))
+      (ffgVotes block (runVotes config checks ⟨fork, state⟩ last))
+      (last.state.finalizedCheckpoint.toFfg block) := by
+  have chain := tail.slackSteps fun step contained =>
+    .of_justifyingSetOn (JustifyingSetsAgreeOnAt.of_genesis computed separated tail boundary)
+      step contained (meets step contained)
+  -- The sets, weights and votes are fixed along the chain.
+  generalize justifyingSetOn block tail = V at chain ⊢
+  generalize justifyingNextSetOn block tail = U at chain ⊢
+  generalize justifyingBalances config checks block ⟨fork, state⟩ last = W at chain ⊢
+  generalize runVotes config checks ⟨fork, state⟩ last = attested at chain ⊢
+  clear meets boundary tail
+  suffices holds : SlackFinalityInvariant V U W (block (Vector.replicate 32 0)) attested block
+      last from holds.finalized
+  induction chain with
+  | refl => exact initializeBeaconStateFromEth1_slackFinalityInvariant computed
+  | tail _ step ih => exact ih.of_chainStep positive window apart step.2 step.1
+
 end EthLib.Consensus

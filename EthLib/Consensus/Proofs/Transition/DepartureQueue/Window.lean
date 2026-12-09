@@ -353,7 +353,7 @@ theorem Run.departureCallTraces_ofStepRates {x y : ForkedBeaconState preset}
   Run.departureCallTraces tail electra early cap exitCap indexable exitRates
     fun site member siteElectra rate computed => by
       obtain ⟨_, _, step, contained, forks, same⟩ :=
-        consolidationSite_rate_beforePq tail early site member
+        consolidationSite_rate_beforePq tail site member
       exact rates step contained (forks siteElectra) rate (same rate computed)
 
 /-- Post-Electra departures spend only carry-in capacity and eligible epochs in the window. -/
