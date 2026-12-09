@@ -337,7 +337,8 @@ Their callers in `Apriori/Penalties` already have it.
 
 `Preset.epochLimitBeforeAltair` divides by `largestEffectiveBalance`, which now includes `MAX_EFFECTIVE_BALANCE_PQ` (8192 ETH).
 So `epochLimitBeforeAltair_mainnet` states `2 * 10^6 ≤` instead of `9 * 10^6 ≤` (r599).
-`epochLimitBeforeAltairAt` reads `largestEffectiveBalanceAt`, the largest cap that a fork can reach, as `capBoundAt` reads the fork.
+`epochLimitBeforeAltairAt` reads `largestEffectiveBalanceAt`: before PQ use master's maximum over all pre-PQ forks; from PQ use the current all-fork maximum.
+It is not the cap of the fork itself: Phase 0 reads 2048 ETH, though its cap is 32 ETH (`capMaxAt`).
 From PQ it is the old limit (`epochLimitBeforeAltairAt_of_pq`).
 Before PQ `epochLimitBeforeAltairAt_mainnet_of_lt_pq` keeps the old statement, `9 * 10^6 ≤`.
 The run readers (RunStep, Run, ChainRun, ChainHolds) still read the fork-free limit.
