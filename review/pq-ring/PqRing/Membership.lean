@@ -68,79 +68,55 @@ def keptCore (previous : AttestingSet) (candidates : List ValidatorIndex) : List
 
 /-! ## Entry accounting -/
 
-/-- The admissions of the entry loop, in order (7d9ddc33e). From `core`, each entrant of `entered`
-either takes a free seat, when the core so far is not full, at no charge, or the core is full, the
-entrant passes `canEnterCore` and `enterCore` swaps it in. The entrants that displace a member are
-`paid`, a sublist of `entered`; the loop ends at `core'`. -/
+/-- The admissions of the entry loop, in order: from `core`, each entrant of `entered` passes
+`canEnterCore` against the core so far and `enterCore` adds it, ending at `core'`. -/
 inductive AdmitChain (rc : RingConfig) (s : RingState preset) :
-    List ValidatorIndex → List ValidatorIndex → List ValidatorIndex → List ValidatorIndex →
-      Prop where
-  | nil (core : List ValidatorIndex) : AdmitChain rc s core [] [] core
-  | free {core core' : List ValidatorIndex} {index : ValidatorIndex}
-      {entered paid : List ValidatorIndex}
-      (fits : core.length < rc.CORE_SIZE.toNat)
-      (rest : AdmitChain rc s (core.insert index) entered paid core') :
-      AdmitChain rc s core (index :: entered) paid core'
+    List ValidatorIndex → List ValidatorIndex → List ValidatorIndex → Prop where
+  | nil (core : List ValidatorIndex) : AdmitChain rc s core [] core
   | cons {core next core' : List ValidatorIndex} {index : ValidatorIndex}
-      {entered paid : List ValidatorIndex}
-      (full : rc.CORE_SIZE.toNat ≤ core.length)
-      (admitted : canEnterCore s core index = .ok true)
-      (added : enterCore s core index = .ok next)
-      (rest : AdmitChain rc s next entered paid core') :
-      AdmitChain rc s core (index :: entered) (index :: paid) core'
-
-/-- A free seat takes the next entrant at no charge. -/
-theorem admitEntrants_free {s : RingState preset} {core rest : List ValidatorIndex}
-    {index : ValidatorIndex} {budget : Gwei} (fits : core.length < rc.CORE_SIZE.toNat) :
-    admitEntrants rc s core (index :: rest) budget =
-      admitEntrants rc s (core.insert index) rest budget := by
-  simp only [admitEntrants, fits, ↓reduceIte]
+      {entered : List ValidatorIndex}
+      (admitted : canEnterCore rc s core index = .ok true)
+      (added : enterCore rc s core index = .ok next)
+      (rest : AdmitChain rc s next entered core') :
+      AdmitChain rc s core (index :: entered) core'
 
 /-- **Entry accounting, one loop.** The loop admits the entrants of a prefix `entered`, in order,
-from `core` to the core it returns. Free seats take entrants at no charge; the entrants that
-displace a member, `paid`, have effective balances that sum to at most the budget. It stops at the
-first entrant it does not admit, with the core full:
+by `canEnterCore` and `enterCore` from `core` to the core it returns, and their effective balances
+sum to at most the budget. It stops at the first entrant it does not admit:
 - when it keeps a budget, the next entrant passes `canEnterCore` but its effective balance exceeds
-  the budget kept, which is the budget less the paid sum;
-- otherwise the entrants ran out, or the next entrant fails `canEnterCore` against a full core. -/
+  the budget kept, which is the budget less that sum;
+- otherwise the entrants ran out, or the next entrant fails `canEnterCore`.
+So `entered` is the loop's own admissions, the displaced included. -/
 theorem admitEntrants_spent {s : RingState preset}
     {core entrants core' : List ValidatorIndex} {budget : Gwei} {waiting : Option Gwei}
     (computed : admitEntrants rc s core entrants budget = .ok (core', waiting)) :
-    ∃ entered paid rest, entrants = entered ++ rest ∧ AdmitChain rc s core entered paid core' ∧
-      paid.Sublist entered ∧
-      (paid.map (effectiveBalanceOf s · |>.toNat)).sum ≤ budget.toNat ∧
+    ∃ entered rest, entrants = entered ++ rest ∧ AdmitChain rc s core entered core' ∧
+      (entered.map (effectiveBalanceOf s · |>.toNat)).sum ≤ budget.toNat ∧
       (∀ kept, waiting = some kept →
-        kept.toNat = budget.toNat - (paid.map (effectiveBalanceOf s · |>.toNat)).sum ∧
-        ∃ next later, rest = next :: later ∧ rc.CORE_SIZE.toNat ≤ core'.length ∧
-          canEnterCore s core' next = .ok true ∧ kept < effectiveBalanceOf s next) ∧
+        kept.toNat = budget.toNat - (entered.map (effectiveBalanceOf s · |>.toNat)).sum ∧
+        ∃ next later, rest = next :: later ∧ canEnterCore rc s core' next = .ok true ∧
+          kept < effectiveBalanceOf s next) ∧
       (waiting = none →
-        rest = [] ∨ ∃ next later, rest = next :: later ∧ rc.CORE_SIZE.toNat ≤ core'.length ∧
-          canEnterCore s core' next = .ok false) := by
+        rest = [] ∨ ∃ next later, rest = next :: later ∧
+          canEnterCore rc s core' next = .ok false) := by
   induction entrants generalizing core budget with
   | nil =>
     simp only [admitEntrants, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
     obtain ⟨rfl, rfl⟩ := computed
-    exact ⟨[], [], [], rfl, .nil _, .slnil, by simp, nofun, fun _ => .inl rfl⟩
+    exact ⟨[], [], rfl, .nil _, by simp, nofun, fun _ => .inl rfl⟩
   | cons index rest ih =>
-    by_cases fits : core.length < rc.CORE_SIZE.toNat
-    · -- A free seat: the entrant enters at no charge.
-      rw [admitEntrants_free fits] at computed
-      obtain ⟨tail, paid, later, split, chain, sub, spent, waits, stopped⟩ := ih computed
-      exact ⟨index :: tail, paid, later, by rw [split]; rfl, .free fits chain, sub.cons _, spent,
-        waits, stopped⟩
-    have full : rc.CORE_SIZE.toNat ≤ core.length := Nat.le_of_not_lt fits
-    simp only [admitEntrants, fits, ↓reduceIte, bind, Except.bind] at computed
+    simp only [admitEntrants, bind, Except.bind] at computed
     split at computed
     · cases computed
     rename_i can canOk
     split at computed
-    · -- The entrant cannot outrank the full core: the loop stops with nothing kept.
+    · -- The entrant cannot outrank the core: the loop stops with nothing kept.
       rename_i refused
       simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
       obtain ⟨rfl, rfl⟩ := computed
       simp only [Bool.not_eq_eq_eq_not, Bool.not_true] at refused
-      exact ⟨[], [], index :: rest, rfl, .nil _, .slnil, by simp, nofun,
-        fun _ => .inr ⟨index, rest, rfl, full, refused ▸ canOk⟩⟩
+      exact ⟨[], index :: rest, rfl, .nil _, by simp, nofun,
+        fun _ => .inr ⟨index, rest, rfl, refused ▸ canOk⟩⟩
     rename_i passes
     simp only [Bool.not_eq_eq_eq_not, Bool.not_true, Bool.not_eq_false] at passes
     split at computed
@@ -148,20 +124,20 @@ theorem admitEntrants_spent {s : RingState preset}
       rename_i waits
       simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
       obtain ⟨rfl, rfl⟩ := computed
-      refine ⟨[], [], index :: rest, rfl, .nil _, .slnil, by simp, fun kept same => ?_, nofun⟩
+      refine ⟨[], index :: rest, rfl, .nil _, by simp, fun kept same => ?_, nofun⟩
       cases same
-      exact ⟨by simp, index, rest, rfl, full, passes ▸ canOk, waits⟩
-    rename_i affords
+      exact ⟨by simp, index, rest, rfl, passes ▸ canOk, waits⟩
+    rename_i fits
     split at computed
     · cases computed
     rename_i entered enteredOk
-    obtain ⟨tail, paid, later, split, chain, sub, spent, waiting, stopped⟩ := ih computed
-    have le : effectiveBalanceOf s index ≤ budget := UInt64.not_lt.mp affords
-    have subEq : (budget - effectiveBalanceOf s index).toNat =
+    obtain ⟨tail, later, split, chain, spent, waiting, stopped⟩ := ih computed
+    have le : effectiveBalanceOf s index ≤ budget := UInt64.not_lt.mp fits
+    have sub : (budget - effectiveBalanceOf s index).toNat =
         budget.toNat - (effectiveBalanceOf s index).toNat := UInt64.toNat_sub_of_le _ _ le
     have leNat := UInt64.le_iff_toNat_le.mp le
-    refine ⟨index :: tail, index :: paid, later, by rw [split]; rfl,
-      .cons full (passes ▸ canOk) enteredOk chain, sub.cons_cons _, ?_, fun kept same => ?_, stopped⟩
+    refine ⟨index :: tail, later, by rw [split]; rfl, .cons (passes ▸ canOk) enteredOk chain,
+      ?_, fun kept same => ?_, stopped⟩
     · simp only [List.map_cons, List.sum_cons]
       omega
     · obtain ⟨keptEq, rest'⟩ := waiting kept same
@@ -169,24 +145,27 @@ theorem admitEntrants_spent {s : RingState preset}
       simp only [List.map_cons, List.sum_cons]
       omega
 
-/-- **`coreEntryBalance` matches the admitted entrants.** `updateCore` changes the ring only in
-`coreEntryBalance`. It reads the previous set with `getAttestingSet` at the epoch before and keeps
-its core's members that remain candidates. During an inactivity leak (9bc9e0553) it admits no
-entrant and resets the budget to 0. Otherwise it runs the entry loop on its entrants with the
-entry budget `coreEntryBalance + getCoreEntryChurnLimit`, and keeps what the loop returns for a
-waiting entrant, or 0. With `admitEntrants_spent`, that is the budget less the effective balances
-of the admitted entrants, exactly when the next entrant waits for more. -/
+/-- **`coreEntryBalance` matches the admitted entrants** (b46f3d41e). `updateCore` changes the ring
+only in `coreEntryBalance`. It reads the previous set with `getAttestingSet` at the epoch before,
+keeps its core's members that remain candidates, and sums the effective balance of the members that
+left as `departed`. During an inactivity leak it admits no entrant, and `coreEntryBalance` gains
+`departed`. Otherwise it runs the entry loop on its entrants with the budget
+`coreEntryBalance + getCoreEntryChurnLimit + departed`, charging every entrant, free seat included,
+and keeps what the loop returns for a waiting entrant, or 0. -/
 theorem updateCore_coreEntryBalance {s s' : RingState preset} {epoch : Epoch}
     {candidates core : List ValidatorIndex}
     (computed : updateCore config rc s epoch candidates = .ok (s', core)) :
     s'.beacon = s.beacon ∧ s'.attestingSets = s.attestingSets ∧
-      ∃ before previous, subChecked epoch 1 = .ok before ∧
+      ∃ before previous departed, subChecked epoch 1 = .ok before ∧
         getAttestingSet s before = .ok previous ∧
-        ((isInInactivityLeak s.beacon = .ok true ∧ s'.coreEntryBalance = 0 ∧
+        departedBalance s previous.core (keptCore previous candidates) = .ok departed ∧
+        ((isInInactivityLeak s.beacon = .ok true ∧
+            addChecked s.coreEntryBalance departed = .ok s'.coreEntryBalance ∧
             core = (keptCore previous candidates).mergeSort (· ≤ ·)) ∨
-          (isInInactivityLeak s.beacon = .ok false ∧ ∃ churn budget admitted waiting,
+          (isInInactivityLeak s.beacon = .ok false ∧ ∃ churn funded budget admitted waiting,
             getCoreEntryChurnLimit config s = .ok churn ∧
-            addChecked s.coreEntryBalance churn = .ok budget ∧
+            addChecked s.coreEntryBalance churn = .ok funded ∧
+            addChecked funded departed = .ok budget ∧
             admitEntrants rc s (keptCore previous candidates)
                 (getCoreEntrants s (keptCore previous candidates) candidates) budget =
               .ok (admitted, waiting) ∧
@@ -200,6 +179,12 @@ theorem updateCore_coreEntryBalance {s s' : RingState preset} {epoch : Epoch}
   | error => simp only [previousOk] at computed; cases computed
   | ok previous =>
   simp only [previousOk] at computed
+  cases departedOk : departedBalance s previous.core (keptCore previous candidates) with
+  | error =>
+    simp only [keptCore] at departedOk; simp only [departedOk] at computed; cases computed
+  | ok departed =>
+  simp only [keptCore] at departedOk
+  simp only [departedOk] at computed
   cases leakOk : isInInactivityLeak s.beacon with
   | error => simp only [leakOk] at computed; cases computed
   | ok leak =>
@@ -209,10 +194,14 @@ theorem updateCore_coreEntryBalance {s s' : RingState preset} {epoch : Epoch}
     | error => simp only [churnOk] at computed; cases computed
     | ok churn =>
     simp only [churnOk] at computed
-    cases addOk : addChecked s.coreEntryBalance churn with
-    | error => simp only [addOk] at computed; cases computed
+    cases fundedOk : addChecked s.coreEntryBalance churn with
+    | error => simp only [fundedOk] at computed; cases computed
+    | ok funded =>
+    simp only [fundedOk] at computed
+    cases budgetOk : addChecked funded departed with
+    | error => simp only [budgetOk] at computed; cases computed
     | ok budget =>
-    simp only [addOk] at computed
+    simp only [budgetOk] at computed
     cases admittedOk : admitEntrants rc s (keptCore previous candidates)
         (getCoreEntrants s (keptCore previous candidates) candidates) budget with
     | error =>
@@ -222,12 +211,17 @@ theorem updateCore_coreEntryBalance {s s' : RingState preset} {epoch : Epoch}
     simp only [keptCore] at admittedOk
     simp only [admittedOk, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
     obtain ⟨rfl, rfl⟩ := computed
-    exact ⟨rfl, rfl, before, previous, rfl, previousOk,
-      .inr ⟨rfl, churn, budget, admitted, waiting, rfl, addOk, admittedOk, rfl, rfl⟩⟩
-  · simp only [leakOk, ↓reduceIte, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq]
-      at computed
+    exact ⟨rfl, rfl, before, previous, departed, rfl, previousOk, departedOk,
+      .inr ⟨rfl, churn, funded, budget, admitted, waiting, rfl, fundedOk, budgetOk, admittedOk,
+        rfl, rfl⟩⟩
+  · simp only [leakOk, ↓reduceIte] at computed
+    cases keptOk : addChecked s.coreEntryBalance departed with
+    | error => simp only [keptOk] at computed; cases computed
+    | ok kept =>
+    simp only [keptOk, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
     obtain ⟨rfl, rfl⟩ := computed
-    exact ⟨rfl, rfl, before, previous, rfl, previousOk, .inl ⟨rfl, rfl, rfl⟩⟩
+    exact ⟨rfl, rfl, before, previous, departed, rfl, previousOk, departedOk,
+      .inl ⟨rfl, keptOk, rfl⟩⟩
 
 /-- The core that `updateCore` returns is a list it reaches from the kept core: the kept core
 itself during a leak, or what the entry loop returns from it, sorted. -/
@@ -240,8 +234,8 @@ theorem updateCore_reaches {s s' : RingState preset} {epoch : Epoch}
         admitEntrants rc s (keptCore previous candidates)
           (getCoreEntrants s (keptCore previous candidates) candidates) budget =
             .ok (reached, waiting)) := by
-  obtain ⟨-, -, before, previous, subOk, previousOk, ⟨-, -, rfl⟩ |
-    ⟨-, -, budget, admitted, waiting, -, -, admittedOk, -, rfl⟩⟩ :=
+  obtain ⟨-, -, before, previous, -, subOk, previousOk, -, ⟨-, -, rfl⟩ |
+    ⟨-, -, -, budget, admitted, waiting, -, -, -, admittedOk, -, rfl⟩⟩ :=
     updateCore_coreEntryBalance computed
   · exact ⟨before, previous, _, subOk, previousOk, rfl, .inl rfl⟩
   · exact ⟨before, previous, admitted, subOk, previousOk, rfl, .inr ⟨budget, waiting, admittedOk⟩⟩
@@ -381,25 +375,30 @@ theorem getLowestBalanceCoreValidator_mem {s : RingState preset}
         · exact fun j member => inside j (List.mem_cons_of_mem _ member)
     exact keep rest first (List.mem_cons_self ..) fun i member => List.mem_cons_of_mem _ member
 
-/-- `enterCore` swaps the entrant in for a member of the core. -/
+/-- `enterCore` adds the entrant to the core, after removing a core member when the core is
+full. -/
 private theorem enterCore_eq {s : RingState preset} {core core' : List ValidatorIndex}
-    {index : ValidatorIndex} (computed : enterCore s core index = .ok core') :
-    ∃ x ∈ core, core' = (core.erase x).insert index := by
+    {index : ValidatorIndex} (computed : enterCore rc s core index = .ok core') :
+    (core' = core.insert index ∧ core.length < rc.CORE_SIZE.toNat) ∨
+      (rc.CORE_SIZE.toNat ≤ core.length ∧
+        ∃ x ∈ core, core' = (core.erase x).insert index) := by
   simp only [enterCore, bind, Except.bind] at computed
   split at computed
-  · cases computed
-  rename_i x xOk
-  simp only [pure, Except.pure, Except.ok.injEq] at computed
-  exact ⟨x, getLowestBalanceCoreValidator_mem xOk, computed.symm⟩
+  · rename_i free
+    simp only [pure, Except.pure, Except.ok.injEq] at computed
+    exact .inl ⟨computed.symm, free⟩
+  · rename_i full
+    split at computed
+    · cases computed
+    rename_i x xOk
+    simp only [pure, Except.pure, Except.ok.injEq] at computed
+    exact .inr ⟨Nat.le_of_not_lt full, x, getLowestBalanceCoreValidator_mem xOk, computed.symm⟩
 
-/-- A property of cores that each admission keeps, by a free seat or by a swap, holds of the core
-the entry loop returns. -/
+/-- A property of cores that each admission keeps holds of the core the entry loop returns. -/
 private theorem admitEntrants_of {s : RingState preset} (P : ValidatorIndex → Prop)
     (Q : List ValidatorIndex → Prop)
-    (fill : ∀ {core : List ValidatorIndex} {index : ValidatorIndex}, P index → Q core →
-      core.length < rc.CORE_SIZE.toNat → Q (core.insert index))
     (step : ∀ {core core' : List ValidatorIndex} {index : ValidatorIndex}, P index → Q core →
-      enterCore s core index = .ok core' → Q core') :
+      enterCore rc s core index = .ok core' → Q core') :
     ∀ {core entrants core' : List ValidatorIndex} {budget : Gwei} {waiting : Option Gwei},
       Q core → (∀ i ∈ entrants, P i) →
       admitEntrants rc s core entrants budget = .ok (core', waiting) → Q core'
@@ -407,11 +406,7 @@ private theorem admitEntrants_of {s : RingState preset} (P : ValidatorIndex → 
     simp only [admitEntrants, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
     exact computed.1 ▸ held
   | core, index :: rest, core', budget, waiting, held, inside, computed => by
-    by_cases fits : core.length < rc.CORE_SIZE.toNat
-    · rw [admitEntrants_free fits] at computed
-      exact admitEntrants_of P Q fill step (fill (inside index (List.mem_cons_self ..)) held fits)
-        (fun i member => inside i (List.mem_cons_of_mem _ member)) computed
-    simp only [admitEntrants, fits, ↓reduceIte, bind, Except.bind] at computed
+    simp only [admitEntrants, bind, Except.bind] at computed
     split at computed
     · cases computed
     split at computed
@@ -423,8 +418,7 @@ private theorem admitEntrants_of {s : RingState preset} (P : ValidatorIndex → 
     split at computed
     · cases computed
     rename_i entered enteredOk
-    exact admitEntrants_of P Q fill step
-      (step (inside index (List.mem_cons_self ..)) held enteredOk)
+    exact admitEntrants_of P Q step (step (inside index (List.mem_cons_self ..)) held enteredOk)
       (fun i member => inside i (List.mem_cons_of_mem _ member)) computed
 
 /-- The entrants of a core are candidates. -/
@@ -446,16 +440,16 @@ private theorem updateCore_core {s s' : RingState preset} {epoch : Epoch}
         fun h => by simpa using h⟩
   have held := admitEntrants_of (· ∈ candidates)
     (fun core => core.Nodup ∧ ∀ i ∈ core, i ∈ candidates)
-    (fun {core index} entrant ⟨nodup, inside⟩ _ => ⟨nodup.insert, fun i member => by
-      rcases List.mem_insert_iff.mp member with rfl | old
-      · exact entrant
-      · exact inside i old⟩)
     (fun {core core' index} entrant ⟨nodup, inside⟩ entered => by
-      obtain ⟨x, -, rfl⟩ := enterCore_eq entered
-      exact ⟨(nodup.erase x).insert, fun i member => by
-        rcases List.mem_insert_iff.mp member with rfl | old
-        · exact entrant
-        · exact inside i (List.mem_of_mem_erase old)⟩)
+      rcases enterCore_eq entered with ⟨rfl, -⟩ | ⟨-, x, -, rfl⟩
+      · exact ⟨nodup.insert, fun i member => by
+          rcases List.mem_insert_iff.mp member with rfl | old
+          · exact entrant
+          · exact inside i old⟩
+      · exact ⟨(nodup.erase x).insert, fun i member => by
+          rcases List.mem_insert_iff.mp member with rfl | old
+          · exact entrant
+          · exact inside i (List.mem_of_mem_erase old)⟩)
     ⟨List.nodup_dedup _, fun i member =>
       List.of_mem_filter (List.mem_dedup.mp member) |> fun h => by simpa using h⟩
     (fun i member => mem_getCoreEntrants member) admittedOk
@@ -569,15 +563,14 @@ theorem updateCore_length {s s' : RingState preset} {epoch : Epoch}
     · simp [List.insert_of_not_mem mem]
   exact admitEntrants_of (fun _ => True)
     (fun core => core.length ≤ max rc.CORE_SIZE.toNat previous.core.length)
-    (fun {core index} _ _ free => by
-      have := insertLe core index
-      omega)
     (fun {core core' index} _ held entered => by
-      obtain ⟨x, mem, rfl⟩ := enterCore_eq entered
-      have := insertLe (core.erase x) index
-      have erased := List.length_erase_of_mem mem
-      have pos := List.length_pos_of_mem mem
-      omega)
+      rcases enterCore_eq entered with ⟨rfl, free⟩ | ⟨full, x, mem, rfl⟩
+      · have := insertLe core index
+        omega
+      · have := insertLe (core.erase x) index
+        have erased := List.length_erase_of_mem mem
+        have pos := List.length_pos_of_mem mem
+        omega)
     (Nat.le_trans (Nat.le_trans (List.dedup_sublist _).length_le (List.filter_sublist).length_le)
       (Nat.le_max_right _ _))
     (fun _ _ => trivial) admittedOk
