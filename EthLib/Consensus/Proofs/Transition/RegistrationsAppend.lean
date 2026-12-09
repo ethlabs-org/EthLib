@@ -182,7 +182,9 @@ private theorem regs_processConsolidationRequest (pq : .pq ≤ fork) {electra : 
     t.validatorPqRegistrations = s.validatorPqRegistrations := by
   rcases consolidationRequest_cases ok with rfl | ⟨_, _, _, switch⟩ | ⟨_, _, _, _, _, queue⟩
   · rfl
-  · obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps switch
+  · rcases switchToCompoundingValidator_run_or_credentials switch with
+        ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+    case inr => exact regs_setValidator rWrite
     obtain ⟨_, written⟩ := queueExcessActiveBalance_writes run.queuedOk
     have switched := regs_setValidator run.switchedOk
     change run.queued.validatorPqRegistrations = _
@@ -389,21 +391,27 @@ private theorem stepLaws : EpochStepLaws (@RegistrationsAppend preset fork) wher
 /-- From PQ, a pending deposit registers only the validator that it adds.
 
 That validator is at the first index past the registry of the state before it. -/
-private theorem registrationsAppend_applyPendingDepositPq (pq : .pq ≤ fork)
+private theorem registrationsAppend_applyPendingDeposit (pq : .pq ≤ fork)
     {s t : BeaconState preset fork} {d : PendingDeposit}
-    (run : applyPendingDepositPq config checks s pq d = .ok t) : RegistrationsAppend s t := by
-  unfold applyPendingDepositPq at run
-  dsimp only at run
+    (run : applyPendingDeposit config checks s d = .ok t) : RegistrationsAppend s t := by
+  unfold applyPendingDeposit at run
   split at run
-  · simp only [bind_ok_iff, liftAccessor_ok] at run
-    obtain ⟨_, _, top⟩ := run
-    exact stepLaws.toEpochBaseLaws.applyTopUp top
+  rotate_left
+  · -- A known key raises the balance of its validator.
+    simp only [liftAccessor_ok, bind_ok_iff] at run
+    obtain ⟨_, _, raised⟩ := run
+    exact stepLaws.toEpochBaseLaws.increaseBalance raised
+  split at run
+  · simp only [pure, Except.pure, Except.ok.injEq] at run
+    subst run
+    exact .refl _
+  dsimp only at run
   obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
   cases creates
   · cases rest
     exact .refl _
   simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-  obtain ⟨index, indexOk, added, add, v, found, branch⟩ := rest
+  obtain ⟨index, indexOk, added, add, v, -, branch⟩ := rest
   have indexNat := (getIndexForNewValidator_ok_iff.mp indexOk).2
   have pushed := addValidatorToRegistry_validators_eq_push add
   -- Adding the validator writes no registration.
@@ -416,7 +424,6 @@ private theorem registrationsAppend_applyPendingDepositPq (pq : .pq ≤ fork)
   have grows : s.validators.data.size ≤ added.validators.data.size := by
     rw [pushed, Array.size_push]
     omega
-  have first : RegistrationsAppend s added := .of_eq grows fun _ => addedRegs
   split at branch
   · -- The registration of the new validator joins the end of the list.
     simp only [pure, Except.pure, Except.ok.injEq] at branch
@@ -427,10 +434,10 @@ private theorem registrationsAppend_applyPendingDepositPq (pq : .pq ≤ fork)
       rw [List.mem_singleton] at mem
       subst mem
       exact Nat.le_of_eq indexNat.symm
-  · simp only [bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff] at branch
-    obtain ⟨_, _, set⟩ := branch
-    exact first.trans (.of_eq (Nat.le_of_eq (size_setValidator set).symm)
-      fun _ => regs_setValidator set)
+  · -- Any other new validator stays unregistered.
+    simp only [pure, Except.pure, Except.ok.injEq] at branch
+    subst branch
+    exact .of_eq grows fun _ => addedRegs
 
 /-- From PQ, each stage of an epoch is in the relation. -/
 private theorem registrationsAppend_stage (pq : .pq ≤ fork) {k : EpochStage}
@@ -442,9 +449,9 @@ private theorem registrationsAppend_stage (pq : .pq ≤ fork) {k : EpochStage}
   have edge := EpochStage.action_cases.mp action
   by_cases deposits : k = .pendingDeposits
   · subst deposits
-    simp only [EpochStage.Edge, electra, ↓reduceDIte, processPendingDepositsAtFork, pq] at edge
+    simp only [EpochStage.Edge, electra, ↓reduceDIte, processPendingDepositsAtFork] at edge
     exact processPendingDeposits_of RegistrationsAppend .refl (fun one two => one.trans two)
-      (fun ok => registrationsAppend_applyPendingDepositPq pq ok) (fun _ _ _ => .of_write) edge
+      (fun ok => registrationsAppend_applyPendingDeposit pq ok) (fun _ _ _ => .of_write) edge
   by_cases ordinary : k ≠ .justification ∧ k ≠ .payments ∧ k ≠ .participation
   · exact stepLaws.epochEdge ⟨ordinary.1, ordinary.2.1, ordinary.2.2, deposits⟩ action
   cases k <;> simp only [EpochStage.Edge, gloas, altair, ↓reduceDIte] at edge

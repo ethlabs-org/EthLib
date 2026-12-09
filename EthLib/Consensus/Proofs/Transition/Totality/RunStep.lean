@@ -82,12 +82,16 @@ structure RunConditions (preset : Preset) (config : Config) (start : RunStart)
   /-- Before Electra, the cap in increments, times the budget, fits in 64 bits. -/
   product :
     preset.MAX_EFFECTIVE_BALANCE.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * budget < 2 ^ 64
-  /-- From Altair, the rewards fit for the budget, at the bound on the scores at the start. -/
-  fit : RewardsFit preset config budget start.scores
-  /-- The run crosses at most as many epochs as the horizon of its scores. -/
-  horizon : epochs ≤ preset.horizon config start.scores
-  /-- From Altair, the ceiling on the balances after the rewards is below `2^63`. -/
-  half : preset.rewardsCeiling budget < 2 ^ 63
+  /-- From Altair until PQ, the rewards fit for the budget at the largest cap of the fork.
+
+  The scores are at most their bound at the start.
+
+  From PQ the run does not cover the rewards; PQ-FORK records the cut. -/
+  fit : ∀ f, f < .pq → RewardsFit preset config (capMaxAt preset f).toNat budget start.scores
+  /-- Before PQ, the run crosses at most as many epochs as the horizon of its scores. -/
+  horizon : ∀ f, f < .pq → epochs ≤ preset.horizon config start.scores (capMaxAt preset f).toNat
+  /-- Before PQ, the ceiling on the balances after the rewards is below `2^63`. -/
+  half : ∀ f, f < .pq → preset.rewardsCeiling budget (capMaxAt preset f).toNat < 2 ^ 63
   /-- Before Altair, the rewards fit for the budget up to the epoch limit. -/
   fitBefore : RewardsFitBeforeAltair preset budget preset.epochLimitBeforeAltair
   /-- Before Altair, the ceiling on the balances after the rewards is below `2^63`. -/
@@ -135,8 +139,8 @@ structure RunConditions (preset : Preset) (config : Config) (start : RunStart)
 
   The upgrade to PQ exits each unregistered validator outside the reserve with that delay. -/
   pqDelayRoom : lastEpoch + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64
-  /-- The largest cap from PQ fits in 63 bits. -/
-  capRoom : (capMaxAt preset .pq).toNat < 2 ^ 63
+  /-- The cap of a compounding validator fits in 63 bits. -/
+  electraCap : preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 63
   /-- From PQ, the exit ceiling at the last epoch, one more step, and the bookings of `2^63` Gwei
   at the least balance to activate fit in 64 bits. -/
   headroomRoom : start.ceilingAt preset budget epochs + start.exitStep preset budget +
@@ -175,7 +179,7 @@ theorem RunConditions.supply_le_budget
 private theorem RunConditions.budget_lt
     (conditions : RunConditions preset config start budget epochs lastEpoch) :
     budget < 2 ^ 63 :=
-  Nat.lt_of_le_of_lt (Nat.le_add_right _ _) conditions.half
+  Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (conditions.half .phase0 (by decide))
 
 /-- Up to the last epoch, the balances plus the pending deposits are within the bound at its end. -/
 private theorem RunBounded.supply_le_of_le (holds : RunBounded config start budget elapsed state)
@@ -235,9 +239,9 @@ private theorem Shaped.le_drawCap_of_lt_electra (shaped : Shaped state) (before 
   intro validator member
   have := UInt64.le_iff_toNat_le.mp (shaped.capped validator member)
   have electra : ¬ Fork.pectra ≤ fork := Nat.not_le_of_lt before
-  have pq : ¬ Fork.pq ≤ fork := fun pq => electra (Nat.le_trans (by decide) pq)
-  rw [drawCap_eq_capMaxAt]
-  simpa [withdrawalMaxEffectiveBalance, capMaxAt, electra, pq] using this
+  have notPq : ¬Fork.pq ≤ fork := fun pq => electra (Nat.le_trans (by decide) pq)
+  simpa only [withdrawalMaxEffectiveBalance, drawCap, notPq, decide_false, Bool.false_and,
+    Bool.false_eq_true, electra, ↓reduceIte] using this
 
 /-- Before Electra, each effective balance in increments, times their sum, fits in 64 bits. -/
 private theorem RunBounded.product (holds : RunBounded config start budget elapsed state)
@@ -279,8 +283,8 @@ private theorem RunStart.ceilingAt_succ_le (start : RunStart) (le : elapsed < ep
   omega
 
 /-- Within the horizon, the scores one epoch on still fit in 64 bits. -/
-private theorem scores_lt_of_lt_horizon {scoreStart : Nat}
-    (within : elapsed < preset.horizon config scoreStart) :
+private theorem scores_lt_of_lt_horizon {scoreStart cap : Nat}
+    (within : elapsed < preset.horizon config scoreStart cap) :
     scoreStart + config.INACTIVITY_SCORE_BIAS.toNat * elapsed +
       config.INACTIVITY_SCORE_BIAS.toNat < 2 ^ 64 := by
   unfold Preset.horizon at within
@@ -291,7 +295,7 @@ private theorem scores_lt_of_lt_horizon {scoreStart : Nat}
     · exact positive
   have grown := (Nat.le_div_iff_mul_le bias).mp (Nat.succ_le_of_lt within)
   rw [Nat.succ_mul] at grown
-  have := Nat.div_le_self (2 ^ 64 - 1) preset.largestEffectiveBalance
+  have := Nat.div_le_self (2 ^ 64 - 1) cap
   rw [Nat.mul_comm] at grown
   omega
 
@@ -306,16 +310,22 @@ private theorem slot_lt_of_epoch (positive : preset.DivisorsPositive) :
   rw [getCurrentEpoch_toNat, Nat.succ_mul]
   exact Nat.lt_div_mul_add spe
 
-/-- Each effective balance of a shaped state is at most the cap of the draw.
+/-- From Electra until PQ, each effective balance of a shaped state is at most the cap of the draw.
 
-The caps of the preset must be ordered. -/
-private theorem Shaped.le_drawCap (shaped : Shaped state) (caps : CapOrder preset) :
+The activation balance must be at most the cap of a compounding validator. -/
+private theorem Shaped.le_drawCap_of_electra (shaped : Shaped state) (electra : .pectra ≤ fork)
+    (early : fork < .pq)
+    (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA) :
     ∀ validator ∈ state.validators.data,
       validator.effectiveBalance.toNat ≤ drawCap preset fork := by
   intro validator member
-  rw [drawCap_eq_capMaxAt]
-  exact (UInt64.le_iff_toNat_le.mp (shaped.capped validator member)).trans
-    (UInt64.le_iff_toNat_le.mp (withdrawalMaxEffectiveBalance_le_capMaxAt caps fork validator))
+  have := UInt64.le_iff_toNat_le.mp (shaped.capped validator member)
+  have ordered := UInt64.le_iff_toNat_le.mp compounding
+  have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt early
+  simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, notPq, decide_false,
+    Bool.false_and, Bool.false_eq_true, electra, ↓reduceIte] at this
+  simp only [drawCap, electra, ↓reduceIte, drawMax_of_lt_pq preset early]
+  split at this <;> omega
 
 /-- The increment is positive. -/
 theorem increment_pos (positive : preset.DivisorsPositive) :
@@ -360,6 +370,10 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
     --
     -- This is a placeholder for the reserve charge of the run, false whenever the reserve earns.
     (reserveFree : .pq ≤ fork → preset.reserveIssuanceAt config state = 0)
+    -- The run covers the rewards only before PQ: the cut of PQ-FORK.
+    --
+    -- From PQ no proved bound keeps them within 64 bits at the budget.
+    (early : fork < .pq)
     -- The quotients that PQ reads fit.
     (quotients : config.PqQuotientsFit)
     -- From PQ the consolidation cursor plus the charge of an epoch must fit the next ceiling.
@@ -404,8 +418,9 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
   have rootsLe := holds.roots
   by_cases altair : Fork.altair ≤ fork
   · -- From Altair, the rewards fit at the bound on the scores one epoch on.
-    have short := Nat.lt_of_lt_of_le counted conditions.horizon
-    have fitted := RewardsFit.of_lt_horizon conditions.fit conditions.fit.scorePenalty short
+    have short := Nat.lt_of_lt_of_le counted (conditions.horizon fork early)
+    have fitted := RewardsFit.of_lt_horizon (conditions.fit fork early)
+      (conditions.fit fork early).scorePenalty short
     have scoreRoom := scores_lt_of_lt_horizon short
     by_cases electra : Fork.pectra ≤ fork
     · have capella : Fork.shapella ≤ fork := Nat.le_trans (by decide) electra
@@ -460,88 +475,14 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
         Nat.mul_le_mul_right _ (by omega)
       have loadRoom := conditions.loadRoom
       by_cases pq : Fork.pq ≤ fork
-      · -- From PQ the reserve issuance is zero, so the supply bound is the one before PQ.
-        have supply : balanceSum state + pendingDepositSum state +
-            preset.epochIssuance total.toNat + preset.reserveIssuanceAt config state < 2 ^ 63 := by
-          rw [reserveFree pq, Nat.add_zero]
-          exact supply
-        -- The run charge of the consolidation queue leaves room for the bookings of the epoch.
-        have headroom : ∀ firstEpoch,
-            computeActivationExitEpoch preset (getCurrentEpoch state) = .ok firstEpoch →
-            (max (state.earliestConsolidationEpoch electra) firstEpoch).toNat +
-              (effectiveBalanceSum state + 2 ^ 63) / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) +
-              min config.MAX_ACTIVE_VALIDATORS.toNat state.validators.data.size +
-              preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
-                (max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
-                  preset.MIN_ACTIVATION_BALANCE.toNat /
-                  (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) < 2 ^ 64 := by
-          intro firstEpoch firstOk
-          have room := consolidationRoom pq
-          have succ : start.ceilingAt preset budget (elapsed + 1) =
-              start.ceilingAt preset budget elapsed + start.exitStep preset budget := by
-            simp only [RunStart.ceilingAt, Nat.add_mul, Nat.one_mul, Nat.add_assoc]
-          have firstIs := (computeActivationExitEpoch_ok_iff.mp firstOk).2
-          have divLe := Nat.div_le_div_right
-            (c := preset.MIN_ACTIVATION_BALANCE.toNat + 1) summedLe
-          -- The reserve of `2^63` Gwei costs its own bookings, within the room of the conditions.
-          have splitDiv : (effectiveBalanceSum state + 2 ^ 63) /
-              (preset.MIN_ACTIVATION_BALANCE.toNat + 1) ≤
-              effectiveBalanceSum state / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) +
-                2 ^ 63 / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1 := by
-            have split (a b c : Nat) (positive : 0 < c) : (a + b) / c ≤ a / c + b / c + 1 := by
-              rw [Nat.add_div positive]
-              split <;> omega
-            exact split _ _ _ (Nat.succ_pos _)
-          have grown : start.ceilingAt preset budget (elapsed + 1) ≤
-              start.ceilingAt preset budget epochs := by
-            unfold RunStart.ceilingAt
-            exact Nat.add_le_add_left (Nat.mul_le_mul_right _ counted) _
-          have reserveRoom := conditions.headroomRoom
-          have seats := Nat.min_le_left config.MAX_ACTIVE_VALIDATORS.toNat
-            state.validators.data.size
-          unfold consolidationCursor epochConsolidationChargeAt bidCap at room
-          -- The charge books each seat and each deposit at the credential cap.
-          rw [Nat.add_mul] at room
-          have seatLe := Nat.le_mul_of_pos_right config.MAX_ACTIVE_VALIDATORS.toNat
-            (Nat.succ_pos (max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
-              preset.MIN_ACTIVATION_BALANCE.toNat / (preset.MIN_ACTIVATION_BALANCE.toNat + 1)))
-          have maxLe : (max (state.earliestConsolidationEpoch electra) firstEpoch).toNat ≤
-              max (state.earliestConsolidationEpoch electra).toNat firstEpoch.toNat := by
-            rw [UInt64.max_def]
-            split <;> omega
-          rw [firstIs] at maxLe
-          omega
-        exact processEpoch_total_of_pq_records pq conditions.positive conditions.configPositive
-          conditions.roots conditions.bands fitted conditions.half
-          conditions.lookahead last room (by omega) (by omega)
-          (loadLe.trans load.1) shaped.balancesMatch shaped.participationMatches
-          shaped.inactivityScoresMatch shaped.capped summedLe tripled funded (holds.scores _)
-          scoreRoom active
-          (fun flagIndex => ⟨indices flagIndex, listed flagIndex, weighed flagIndex⟩)
-          (fun flagIndex => (signers total active).2 altair flagIndex _ _ (listed flagIndex)
-            (weighed flagIndex))
-          supply invariant.ordered invariant.settled
-          (ceiling := start.ceilingAt preset budget elapsed + 1) (by omega) (holds.queue electra)
-          (fun validator member set => (holds.exits validator member set).trans (Nat.le_succ _))
-          (by omega) conditions.minimum conditions.maximum exitCarried depositCarried
-          (shaped.inside electra) slashedFits slashedProduct halfway
-          (by have := holds.summaries capella; omega) (fun _ => conditions.slots)
-          conditions.caps.compounding (loadLe.trans load.2.2)
-          (fun _ => ⟨Nat.lt_of_le_of_lt
-            (Nat.mul_le_mul (by unfold ptcSize; split <;> omega) loadLe) loadRoom.2.1,
-            Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ loadLe))
-              loadRoom.2.2⟩)
-          draws.proposers draws.ptc (invariant.records pq)
-          (by
-            have room := conditions.capRoom
-            have := UInt64.le_iff_toNat_le.mp conditions.caps.pq
-            simp only [capMaxAt, show Fork.pq ≤ Fork.pq from by decide, ↓reduceIte] at room
-            omega)
-          quotients.reserve headroom
+      · -- The run covers the rewards only before PQ: the cut of PQ-FORK.
+        exact absurd pq (Nat.not_le_of_lt early)
       have beforePq : fork < .pq := Nat.lt_of_not_le pq
       exact processEpoch_total_of_electra electra beforePq conditions.positive
         conditions.configPositive
-        conditions.roots conditions.bands fitted conditions.half
+        conditions.roots conditions.bands fitted (conditions.half fork early)
+        (fun validator => UInt64.le_iff_toNat_le.mp
+          (withdrawalMaxEffectiveBalance_le_capMaxAt conditions.caps fork validator))
         conditions.lookahead conditions.members last room (by omega) (by omega)
         (loadLe.trans load.1) shaped.balancesMatch shaped.participationMatches
         shaped.inactivityScoresMatch shaped.capped summedLe tripled funded (holds.scores _)
@@ -567,7 +508,8 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
       have product := holds.product conditions shaped before le
       have loadRoom := conditions.loadRoom
       exact processEpoch_total_of_altair_of_lt_electra altair before conditions.positive
-        conditions.configPositive conditions.roots conditions.bands fitted conditions.half
+        conditions.configPositive conditions.roots conditions.bands fitted
+        (conditions.half fork early) (capMaxAt_ge conditions.caps fork)
         conditions.lookahead conditions.members last room (by omega)
         within shaped.balancesMatch shaped.participationMatches shaped.inactivityScoresMatch
         drawCapped summedLe tripled funded (holds.scores altair) scoreRoom invariant.ordered
@@ -614,7 +556,7 @@ theorem RunBounded.of_processEpoch_of_run {start : RunStart}
   have exitRoom := conditions.exitRoom
   exact holds.of_processEpoch invariant conditions.aligned
     (holds.size_le.trans conditions.load.1) (increment_pos conditions.positive)
-    conditions.fit.perIncrement (by omega)
+    (conditions.fit .phase0 (by decide)).perIncrement (by omega)
     (max_le ((le_max_left _ _).trans conditions.effectiveStart) summedLe)
     shaped.participationMatches resolved signers reserveFree (fun _ => shaped.capped)
     consolidationRoom first
@@ -778,7 +720,7 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
   | pectra =>
     exact ⟨by omega, conditions.lookahead, by omega,
       fun offset within => ⟨sizeLe.trans load.2.2, draws offset within
-        (shaped.le_drawCap conditions.caps)
+        (shaped.le_drawCap_of_electra (by decide) (by decide) conditions.caps.compounding)
         (sizeLe.trans load.2.2)⟩⟩
   | fusaka =>
     have pending : pendingDepositSum pre =
@@ -786,7 +728,7 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
       simp only [pendingDepositSum, (by decide : Fork.pectra ≤ .fusaka), ↓reduceDIte]
     refine ⟨by omega, conditions.lookahead, by omega, conditions.positive.slotsPerEpoch,
       fun offset within => ⟨draws offset within
-        (shaped.le_drawCap conditions.caps)
+        (shaped.le_drawCap_of_electra (by decide) (by decide) conditions.caps.compounding)
         (sizeLe.trans load.2.2)
         (Nat.lt_of_le_of_lt (Nat.mul_le_mul (Nat.le_max_left _ _) sizeLe) loadRoom.2.1),
         -- At Fulu the state holds no attester records.
@@ -810,11 +752,16 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
       have hi : i < pre.validators.data.size := size ▸ ho
       have kept := (computeValidators_kept outOk i hi ho).2.2.1
       rw [kept]
-      have := shaped.le_drawCap conditions.caps
+      have := shaped.le_drawCap_of_electra (by decide) (by decide) conditions.caps.compounding
         pre.validators.data[i] (Array.getElem_mem hi)
-      have hegota : Fork.pectra ≤ Fork.hegota := by decide
-      have pq : Fork.pectra ≤ Fork.pq := by decide
-      simpa only [drawCap, hegota, pq, ↓reduceIte] using this
+      -- The cap of the draw only rises at the upgrade.
+      have rises : drawCap preset .hegota ≤ drawCap preset .pq := by
+        have hegota : Fork.pectra ≤ Fork.hegota := by decide
+        have pq : Fork.pectra ≤ Fork.pq := by decide
+        simp only [drawCap, hegota, pq, ↓reduceIte, drawMax, Nat.not_le_of_lt
+          (show Fork.hegota < Fork.pq by decide), (show Fork.pq ≤ Fork.pq from Nat.le_refl _)]
+        exact UInt64.le_iff_toNat_le.mp conditions.caps.pq
+      omega
     have few : out.size ≤ 2 ^ 40 := by rw [size]; exact sizeLe.trans load.2.2
     exact ⟨validators ▸ few, drawn delay out outOk offset within (live offset within) capped few
       post validators mixes registrations⟩
@@ -883,9 +830,11 @@ theorem runConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40)
       decide
     tripled := by decide
     product := by decide
-    fit := rewardsFit_mainnet.of_scoreBound (by dsimp only [RunStart.mainnet]; decide)
-    horizon := Preset.horizon_mainnet
-    half := rewardsCeiling_mainnet
+    fit := fun _ early => (rewardsFit_mainnet early).of_scoreBound
+      (Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (capMaxAt_le_electra CapOrder.mainnet early))
+        (by dsimp only [RunStart.mainnet]; decide))
+    horizon := fun _ early => Preset.horizon_mainnet early
+    half := fun _ early => rewardsCeiling_mainnet early
     fitBefore := ⟨fitBefore.product, fitBefore.rewards,
       Preset.penalties_lt_of_le_epochLimitBeforeAltair le_rfl
         (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) fitBefore.penalties)⟩
@@ -937,7 +886,7 @@ theorem runConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40)
         decide
       rw [delay]
       omega
-    capRoom := by decide
+    electraCap := by decide
     headroomRoom := by
       have step : (RunStart.mainnet startEpoch).exitStep Preset.mainnet (2 ^ 57) = 148309493 :=
         by dsimp only [RunStart.exitStep, RunStart.mainnet]; decide

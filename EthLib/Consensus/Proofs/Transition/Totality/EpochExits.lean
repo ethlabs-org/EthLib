@@ -1479,7 +1479,7 @@ private theorem churn_applyPendingDepositPq {config : Config} {checks : Signatur
     intro i attestingI
     obtain ⟨-, active'⟩ := AttestingKept.isAttestingValidator_iff.mp attestingI
     obtain ⟨w, read, -⟩ := isActiveAt_eq_true_iff.mp active'
-    obtain ⟨v, read', same⟩ := applyPendingDepositPq_effectiveBalance_at run i.toNat w read
+    obtain ⟨v, read', same⟩ := applyPendingDeposit_effectiveBalance_at run i.toNat w read
     simp [balanceAt, read, read', same]
   have total := getTotalActiveBalance_eq_of_attesting pq slot attesting effective
   simp only [getConsolidationChurnLimit, getBalanceChurnLimit, getActivationExitChurnLimit, total]

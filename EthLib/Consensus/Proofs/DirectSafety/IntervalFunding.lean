@@ -2341,7 +2341,11 @@ private theorem consolidation_request_bounds {fork : Fork} {s t : BeaconState pr
     ⟨_, _, _, _, _, queued⟩
   · exact unchanged rfl
   · obtain ⟨i, found, value⟩ := Option.map_eq_some_iff.mp switch.first
-    obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps ok
+    rcases switchToCompoundingValidator_run_or_credentials ok with
+        ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+    case inr =>
+      obtain ⟨_, switched⟩ := setValidator_ok rWrite
+      exact unchanged (by rw [switched]; rfl)
     obtain ⟨queue, _⟩ := queueExcessActiveBalance_steps run.queuedOk
     have bounds := excess_queue_debit run.switched run.result electra index queue.balance
       queue.balanceOk run.queuedOk

@@ -296,7 +296,7 @@ private theorem edge_kept (pq : .pq ≤ fork) {stage : EpochStage} {s t : Beacon
         (fun a b : BeaconState preset fork => ∀ (p : Nat) w, a.validators.data[p]? = some w →
           ∃ v, b.validators.data[p]? = some v ∧ v.effectiveBalance = w.effectiveBalance)
         (fun _ _ w found => ⟨w, found, rfl⟩) (fun one two p w found => ?_)
-        (fun step => applyPendingDepositPq_effectiveBalance_at step)
+        (fun step => applyPendingDeposit_effectiveBalance_at step)
         (fun _ _ _ _ w found => ⟨w, found, rfl⟩) unfolded
       obtain ⟨u, read, same⟩ := one p w found
       obtain ⟨v, read', same'⟩ := two p u read

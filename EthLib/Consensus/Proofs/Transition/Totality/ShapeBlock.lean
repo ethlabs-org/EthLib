@@ -212,7 +212,9 @@ private theorem Kept.excess {electra : .pectra ≤ fork} {index : ValidatorIndex
 
 private theorem Kept.compounding {electra : .pectra ≤ fork} {index : ValidatorIndex}
     (ok : switchToCompoundingValidator s electra index = .ok t) : Kept s t := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps ok
+  rcases switchToCompoundingValidator_run_or_credentials ok with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr => exact Kept.setValidator rWrite
   exact (Kept.setValidator run.switchedOk).trans (Kept.excess run.queuedOk)
 
 private theorem Kept.withdrawals {capella : .shapella ≤ fork}

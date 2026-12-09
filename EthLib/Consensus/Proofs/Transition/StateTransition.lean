@@ -679,10 +679,10 @@ theorem stateTransition_ok {signed : SignedBeaconBlock preset fork} {validateRes
 
 /-- Before PQ the pending deposit stage uses the original applicator. -/
 theorem processPendingDepositsAtFork_of_before (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset fork) (electra : .pectra ≤ fork) (before : fork < .pq) :
+    (state : BeaconState preset fork) (electra : .pectra ≤ fork) (_before : fork < .pq) :
     processPendingDepositsAtFork config checks state electra =
-      processPendingDeposits config checks state electra := by
-  have off : ¬ .pq ≤ fork := Nat.not_le_of_lt before
-  simp only [processPendingDepositsAtFork, off, ↓reduceDIte]
+      processPendingDeposits config checks state electra :=
+  -- From the deposit port one applicator serves every fork, so the stage is the pass itself.
+  rfl
 
 end EthLib.Consensus

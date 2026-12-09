@@ -45,8 +45,10 @@ open Base Serialization.Ssz
 def GossipTopic.messageDesc (preset : Preset) (fork : Fork) : GossipTopic → Desc
   | .beaconBlock => SszType.desc (SignedBeaconBlock preset fork)
   | .beaconAggregateAndProof => SszType.desc (SignedAggregateAndProof preset fork)
+  -- From PQ a subnet vote carries one XMSS signature (pq/beacon-chain.md, `SingleAttestation`).
   | .beaconAttestation _ =>
-    if .pectra ≤ fork then SszType.desc SingleAttestation
+    if .pq ≤ fork then SszType.desc SingleAttestationPq
+    else if .pectra ≤ fork then SszType.desc SingleAttestation
     else SszType.desc (Attestation preset fork)
   | .voluntaryExit => SszType.desc SignedVoluntaryExit
   | .proposerSlashing => SszType.desc (ProposerSlashing fork)

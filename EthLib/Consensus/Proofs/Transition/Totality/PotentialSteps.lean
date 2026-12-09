@@ -766,7 +766,28 @@ theorem switchToCompounding_potential {s t : BeaconState preset fork} {electra :
     (small : validator.effectiveBalance.toNat ≤ preset.MIN_ACTIVATION_BALANCE.toNat)
     (ok : switchToCompoundingValidator s electra index = .ok t) (epoch : Nat) :
     t.slashings = s.slashings ∧ supplyPotential t epoch ≤ supplyPotential s epoch := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps ok
+  rcases switchToCompoundingValidator_run_or_credentials ok with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr =>
+    -- Only the credentials change, and no share reads them.
+    obtain ⟨inside, switched⟩ := setValidator_ok rWrite
+    have read := getValidator_eq_ok_iff.mp rRead
+    subst switched
+    refine ⟨rfl, Nat.le_of_eq ?_⟩
+    have shares : potentialShareAt
+        (s.putValidator index.toNat inside { rv with withdrawalCredentials := rc }) epoch =
+          potentialShareAt s epoch := by
+      funext j
+      unfold potentialShareAt
+      by_cases same : j = index.toNat
+      · subst same
+        simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set, read,
+          potentialShare]
+      · simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+          Array.getElem?_set_ne, Ne.symm same]
+    rw [supplyPotential_eq, supplyPotential_eq, shares]
+    simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      slashedBalanceSum, pendingDepositSum]
   obtain ⟨inside, stored⟩ :=
     Array.getElem?_eq_some_iff.mp (getValidator_eq_ok_iff.mp run.validatorOk)
   have same : run.validator = validator := by
