@@ -131,7 +131,8 @@ private theorem exists_epochStage
       conditions.propose proposed fresh'
     have altairW : .altair ≤ fork :=
       Nat.le_trans altair (fork_le_of_chainSteps (pre.append run).chainSteps)
-    exact exists_honestBlock_gathersVotes altairW parameters.lookahead periodFits roots
+    exact exists_honestBlock_gathersVotes altairW
+      (Nat.lt_trans conditions.beforeGloas (by decide)) parameters.lookahead periodFits roots
       (fun gloas => absurd gloas (Nat.not_le_of_lt conditions.beforeGloas)) increment scaled
       incrementLe inclusion committeesPositive
       proposerOk honestProposer fresh' (run.notDue_of_fresh notDue fresh') proposal
@@ -366,7 +367,8 @@ theorem plausible_liveness_beacon
       omega
     · exact ⟨(honest3.vote_fresh invariantX (votesOf new).1).2.1,
         (honestTail.vote_fresh invariant1 (votesOf new).2).2.2⟩
-    · exact honest3.vote_eq parameters.lookahead room (votesOf one).1 (votesOf two).1 same
+    · exact honest3.vote_eq invariantX parameters.lookahead room (votesOf one).1 (votesOf two).1
+        same
     · exact honest3.source_le invariantX (votesOf one).1 (votesOf two).1 before
 
 end EthLib.Consensus

@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.DirectSafety.Apriori.Baseline
 import Batteries.Data.UInt
+import EthLib.Consensus.Proofs.Transition.RegisteredEligible
 
 /-!
 # The replay of a slot
@@ -80,8 +81,9 @@ theorem operationReplay_blsChanges (x : ForkedBeaconState preset) (high : Nat)
       (foldlM_framePath _ _ folded fun _ _ _ _ eq => .credentials eq)
       (foldlM_step (QuietStep electra) (fun _ => .refl) .trans (·.1.2.2.2.2.2.2) (·.1.2.2.2.1) _
         (fun _ _ _ step ordered _ => QuietStep.blsChange step ordered) _ folded)
-  · rename_i before
-    exact absurd (Nat.le_trans (by decide) electra) before
+  · -- Outside Capella to PQ the block carries no change, and the state stays.
+    cases ok
+    exact operationReplay_quiet .nil fun ordered _ => .refl ordered
 
 /-- The run facts of one block step.
 
@@ -97,7 +99,7 @@ theorem runFacts_of_frame {x : ForkedBeaconState preset} {fork : Fork}
     ⟨frame.balancesMatch matched, frame.exitsOrdered ordered, start.trans life⟩⟩
 
 theorem runFacts_proposerSlashing {x : ForkedBeaconState preset} {fork : Fork}
-    {a b : BeaconState preset fork} {slashing : ProposerSlashing}
+    {a b : BeaconState preset fork} {slashing : ProposerSlashing fork}
     (ok : processProposerSlashing config checks a slashing = .ok b) :
     getCurrentEpoch b = getCurrentEpoch a ∧
     (BalancesMatch a → ExitsOrdered a → RegistryLifecycle x.state a →
@@ -132,7 +134,8 @@ theorem runFacts_withdrawalRequests {x : ForkedBeaconState preset} {fork : Fork}
       BalancesMatch b ∧ ExitsOrdered b ∧ RegistryLifecycle x.state b) := by
   exact runFacts_of_frame
       (BlockFrame.foldlM (fun _ _ _ one => frame_processWithdrawalRequest one) ok)
-    (RegistryLifecycle.foldlM (fun _ _ _ one => registryLifecycle_processWithdrawalRequest one) ok)
+    (RegistryLifecycle.foldlM
+      (fun _ _ _ one => registryLifecycle_processWithdrawalRequest_atFork one) ok)
 
 theorem runFacts_blsChanges {x : ForkedBeaconState preset} {fork : Fork}
     {a b : BeaconState preset fork} {body : BeaconBlockBody preset fork}
@@ -253,7 +256,8 @@ private theorem selectedInputs_of_history {g x y : ForkedBeaconState preset}
     have lifecycle : ∀ e ∈ events, RegistryLifecycle x.state e.before.state := fun e member =>
       (replay_event_provenance shared tail genesis early high endEpoch events replayed e
         member).1
-    have notInitial := history.fresh_not_initial shared genesis electra delay lifecycle
+    have notInitial := history.fresh_not_initial shared genesis electra delay
+      (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans xEarly (by decide)))) lifecycle
     have covered := history.actual_payment_coverage electra notInitial
     rw [show (((payments.zip allocations).filter fun pair =>
         pair.1.1.tag.isFresh).map
@@ -277,6 +281,7 @@ private theorem epochInput_facts {g x u : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (beforePq : u.fork < .pq)
     (cached : processSlot u.state = .ok s) :
     BalancesMatch s ∧ ExitsOrdered s ∧
       PendingConsolidationsOrdered config (getCurrentEpoch s).toNat s ∧
@@ -297,12 +302,14 @@ private theorem epochInput_facts {g x u : ForkedBeaconState preset}
   have bounded := getCurrentEpoch_succ_lt_farFuture twoSlots u.state
   obtain ⟨_, rfl⟩ := processSlot_ok cached
   exact ⟨invariant.balancesMatch, invariant.exitsOrdered,
-    run.pendingConsolidationsOrdered genesis delay,
-    run.exit_withdrawable_delay genesis,
-    run.activationExitOrder genesis,
+    run.pendingConsolidationsOrdered genesis delay
+      (fun pq => absurd pq (Nat.not_le_of_lt beforePq)),
+    run.exit_withdrawable_delay_of_lt_pq genesis beforePq,
+    fun v member => (run.activationExitOrder genesis v member).resolve_right
+      fun pq => absurd pq.1 (Nat.not_le_of_lt beforePq),
     run.effectiveBalance_capped genesis caps,
     run.pendingConsolidations_apart genesis delay,
-    pre.registryLifecycle.trans (.of_data rfl), start,
+    (pre.registryLifecycle beforePq).trans (.of_data rfl), start,
     UInt64.lt_iff_toNat_lt.mpr (by
       change (getCurrentEpoch u.state).toNat < FAR_FUTURE_EPOCH.toNat
       omega)⟩
@@ -455,7 +462,8 @@ private theorem reservedReplay_slot_last {g x : ForkedBeaconState preset} {fork 
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps pre.chainSteps) early
   obtain ⟨matched, exits, ordered, delayed, activationOrder, capped, apartAll, startLife,
     startCurrent, finite⟩ :=
-    epochInput_facts (u := ⟨fork, s⟩) shared pre genesis caps delay twoSlots cachedOk
+    epochInput_facts (u := ⟨fork, s⟩) shared pre genesis caps delay twoSlots
+      (Nat.lt_trans early (by decide)) cachedOk
   -- The cache keeps the registry, the balances, the slot and the queue.
   obtain ⟨_, cachedEq⟩ := processSlot_ok cachedOk
   have sameEpoch : getCurrentEpoch cached = getCurrentEpoch s := by
@@ -468,6 +476,14 @@ private theorem reservedReplay_slot_last {g x : ForkedBeaconState preset} {fork 
   -- The stages before the payments, as the replay records them.
   obtain ⟨reset, deposited, epoch, depositsOk, consolidationsOk, recordedEq⟩ :=
     funding_epoch_site middleOk recordOk
+  -- Before PQ the reserve stage records nothing.
+  have reserveSame : epoch.reserveRecorded = epoch.recorded := by
+    have replay := epoch.reserveReplay
+    have off : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
+    simp only [epochReplayAction, off, ↓reduceDIte, pure, Except.pure, Except.ok.injEq,
+      Prod.mk.injEq] at replay
+    exact replay.2.symm
+  rw [reserveSame] at recordedEq
   -- The epoch's own trace runs the same prefix, so its suffix starts at `middle`.
   have suffixTrace : EpochTrace (EpochStage.action config checks)
       (EpochStage.middleStages ++ EpochStage.tailStages) middle epoched := by
@@ -519,7 +535,9 @@ private theorem reservedReplay_slot_last {g x : ForkedBeaconState preset} {fork 
     refine ⟨w, found, fun far' => ?_⟩
     rw [far'] at activated
     exact absurd (UInt64.lt_of_le_of_lt activated finite) (UInt64.lt_irrefl _)
+  -- The run gives the start fact: slashed keys are activated, and registered keys are eligible.
   have slashedSpan := epochPrefix_slashedSpan pre caps
+    ⟨shared.slashedActivated genesis caps delay, shared.registeredEligible genesis⟩
     cachedOk epoch.toEpochPrefix depositsOk
   have horizon : next.toNat ≤ horizonEnd x high := by
     have epochs : (getCurrentEpoch cached).toNat = (getCurrentEpoch s).toNat := by
@@ -530,22 +548,28 @@ private theorem reservedReplay_slot_last {g x : ForkedBeaconState preset} {fork 
     retiredEnd, coverEnd, futureEnd, effectiveBound⟩ :=
     reservedReplay_epochNext_lowered (x := x) (high := high) (rounding := rounding)
       (eventPosition := eventPosition) (paymentPosition := paymentPosition)
-      (callPosition := callPosition) electra early matched epoch depositsOk consolidationsOk
+      (callPosition := callPosition) electra early matched
+      (Nat.lt_trans earlyX (by decide)) epoch depositsOk consolidationsOk
       suffixTrace cachedReserve assignment cachedErasure prior cachedRetired cachedCover
       cachedFuture startLife (UInt64.lt_of_le_of_lt startCurrent finite) startCurrent ordered
-      exits finite delayed delayTwo activationOrder nextOk twoSlots capped unique apart sources
-      initialZero slashedSpan horizon (Run.pendingConsolidationsOrdered shared genesis delay)
+      exits finite delayed delayTwo (fun v member => .inl (activationOrder v member)) nextOk
+      twoSlots capped unique apart sources
+      initialZero slashedSpan horizon
+      (Run.pendingConsolidationsOrdered shared genesis delay
+        fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans earlyX (by decide))))
       (run_slashed_exit_assigned shared genesis caps delay)
       provenance
   -- The pass keeps a sublist of the queue, and pays from states with the pass input's registry.
   have shape := pass.pass_shape
   -- The prefix facts at the pass input: its registry lifecycle and the withdrawal delay.
   have deposits : processPendingDeposits config checks reset electra = .ok deposited := by
-    simpa only [EpochStage.Edge, electra, ↓reduceDIte] using depositsOk
+    have edge := depositsOk
+    simp only [EpochStage.Edge, electra, ↓reduceDIte] at edge
+    rwa [processPendingDepositsAtFork_of_before _ _ _ _ (Nat.lt_trans early (by decide))] at edge
   obtain ⟨_, _, _, _, _, _, _, _, _, _, depositedLife, _, depositedDelay, _⟩ :=
     reservedReplay_epochPrefixDeposits_facts (x := x) (high := high) (rounding := rounding)
       (eventPosition := eventPosition) (paymentPosition := paymentPosition)
-      (callPosition := callPosition) electra
+      (callPosition := callPosition) (Nat.lt_trans early (by decide)) electra
       ((frame_processSlot cachedOk).registryIndexable
         (run_justified_separated (shared.append pre) genesis).1.registryIndexable)
       matched epoch deposits cachedReserve assignment
@@ -561,12 +585,21 @@ private theorem reservedReplay_slot_last {g x : ForkedBeaconState preset} {fork 
     intro pair member n tagged
     obtain ⟨inQueue, sourceEq, _, _, w, beforeEq, sameRegistry⟩ := shape.2.2.2.2.1 pair member
     obtain ⟨v, found, epochEq, assigned⟩ := freshDeposited pair.1 inQueue n tagged
-    refine ⟨v, ?_, ?_⟩
-    · rw [beforeEq, sourceEq]
-      change w.validators.data[_]? = some v
-      rw [sameRegistry]; exact found
-    · have := depositedDelay _ v found assigned
-      omega
+    -- The payment's state keeps each validator up to its effective balance.
+    have erased := sameRegistry pair.1.entry.sourceIndex.toNat
+    rw [found] at erased
+    cases located : w.validators.data[pair.1.entry.sourceIndex.toNat]? with
+    | none => simp [located] at erased
+    | some v' =>
+      simp only [located, Option.map_some, Option.some.injEq] at erased
+      have withdrawable : v'.withdrawableEpoch = v.withdrawableEpoch :=
+        congrArg (·.withdrawableEpoch) erased
+      refine ⟨v', ?_, ?_⟩
+      · rw [beforeEq, sourceEq]
+        exact located
+      · have := depositedDelay _ v found assigned
+        rw [withdrawable]
+        omega
   -- Only the last recorded event moves pending consolidations, from the pass input.
   have orderedDeposited : PendingConsolidationsOrdered config
       (getCurrentEpoch deposited).toNat deposited :=
@@ -670,7 +703,8 @@ private theorem reservedReplay_slotStep :
     genesis caps twoSlots delayTwo _ electra early endEpoch ok events replayed reserve assignment
     erasure prior retired cover future fresh provenance initialZero
   obtain ⟨fork, s⟩ := u
-  have life : RegistryLifecycle s v.state := RegistryLifecycle.chainStep (Step.slot ok).chainStep
+  have life : RegistryLifecycle s v.state :=
+    RegistryLifecycle.chainStep (Step.slot ok).chainStep (Nat.lt_trans early (by decide))
   have startEarly : fork < .glamsterdam :=
     Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le early
   -- The slot step keeps the consolidation queue, across its epoch and its upgrades.
@@ -681,7 +715,7 @@ private theorem reservedReplay_slotStep :
         (v.state.consolidationBalanceToConsume target) := by
     intro target
     obtain ⟨epochEq, balanceEq⟩ := advanceSlotAcross_consolidationQueue (config := config)
-      (checks := checks) (u := ⟨fork, s⟩) electra target ok
+      (checks := checks) (u := ⟨fork, s⟩) electra target (Nat.lt_trans early (by decide)) ok
     rw [epochEq, balanceEq]
     exact .nil _ _
   obtain ⟨advanced, advanceOk, upgrades⟩ := bind_ok_iff.mp ok
@@ -714,7 +748,8 @@ private theorem reservedReplay_slotStep :
     obtain ⟨_, _, upgraded, upgradeReplay, _, upgradeRetired, upgradeCover, upgradeFuture⟩ :=
       reservedReplay_upgrades (eventPosition := eventPosition + events.length)
         (paymentPosition := paymentPosition + payments.length) (callPosition := callPosition)
-        upgrades electra crossingOk epochFrame epochRetired epochCover
+        upgrades electra (Nat.lt_trans early (by decide)) crossingOk epochFrame epochRetired
+        epochCover
         epochFuture
     cases upgradeReplay with
     | nil upgradeFrame =>
@@ -733,7 +768,7 @@ private theorem reservedReplay_slotStep :
       · -- The upgrades keep the registry and only lower the originals.
         have upgradesData := processUpgrades_validators_of_electra (config := config)
           (checks := checks) (s := ⟨fork, run.result⟩) (t := v) electra
-          upgrades
+          upgrades (Nat.lt_trans early (by decide))
         have sameV : effectiveAt v i = effectiveAt ⟨fork, run.result⟩ i := by
           simp only [effectiveAt, upgradesData]
         have lowered := upgradeOwned.2.2.2.2.2.2 i
@@ -880,11 +915,13 @@ theorem reservedReplay_switchToCompounding {fork : Fork} {s t : BeaconState pres
     erasureT
   have futureT : FutureEffectiveCover x ⟨fork, t⟩ owned := by
     apply futureCover_mono (u := ⟨fork, s⟩) ?_ (fun _ => Nat.le_refl _) future
-    intro i w found later clean notExited
+    intro i w found later current clean notExited
     obtain ⟨w₀, _, found₀, rfl, _⟩ := lookup i w found
-    refine ⟨w₀, found₀, ?_, clean, notExited, rfl, (effective i).le⟩
-    rw [← epoch]
-    exact later
+    refine ⟨w₀, found₀, ?_, ?_, clean, notExited, rfl, (effective i).le⟩
+    · rw [← epoch]
+      exact later
+    · rw [← epoch]
+      exact current
   refine ⟨?_, frameT, retired.lifecycle (registryLifecycle_switchToCompoundingValidator ok),
     endpointCover_switch compounding ok cover, futureT⟩
   obtain ⟨source, eventBefore, eventAfter, credit, debit⟩ := e
@@ -959,9 +996,13 @@ private theorem reservedReplay_run {g x y : ForkedBeaconState preset}
     exact increment
   -- The replay starts at `x` with the initial ownership and its initial reserved frame.
   obtain ⟨initialOwned, initial, frame, cover, future⟩ :=
-    reservedFrame_initial shared genesis high electraX rounding
+    reservedFrame_initial shared genesis high electraX rounding fun pq => absurd
+      (Nat.lt_of_le_of_lt (Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps)) early)
+      (by decide)
   -- The sources of the queue at `x` have their exits assigned there.
-  have initialSources := (shared.pendingConsolidation_invariant genesis electraX delay).2
+  have initialSources := (shared.pendingConsolidation_invariant genesis electraX delay
+    fun pq => absurd (Nat.lt_of_le_of_lt (Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps))
+      early) (by decide)).2
   revert early endEpoch roundingAt
   -- A slot step extends the replay by the replay of a slot step.
   --
@@ -1083,7 +1124,7 @@ private theorem reservedReplay_run {g x y : ForkedBeaconState preset}
             (roundingAt pre (Step.block engine signed due ok) .nil rfl))
           reserve assignment erasure counted
           retired coverM futureM invariant.balancesMatch invariant.exitsOrdered
-          pre.registryLifecycle
+          (pre.registryLifecycle (Nat.lt_trans middleEarly (by decide)))
           (currentEpoch_le_of_chainSteps pre.chainSteps) finite slashedExit fresh
       have counted' := replay.counters counted
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
@@ -1294,14 +1335,15 @@ theorem operationReplay_deposit {x : ForkedBeaconState preset} {high : Nat}
     · obtain ⟨_, _, _, balance⟩ := appended i v (Nat.le_of_not_lt inside) found
       rw [balance, Nat.zero_min]
       exact Nat.zero_le _
-  · intro i v found later clean notExited
+  · intro i v found later current clean notExited
     by_cases inside : i < a.validators.data.size
     · have effective : effectiveAt (⟨fork, b⟩ : ForkedBeaconState preset) i =
           effectiveAt ⟨fork, a⟩ i := by
         simp only [effectiveAt, keptValidator i inside]
       rw [keptValidator i inside] at found
       rw [effective]
-      exact future i v found (by rw [← epoch]; exact later) clean notExited
+      exact future i v found (by rw [← epoch]; exact later) (by rw [← epoch]; exact current) clean
+        notExited
     · obtain ⟨zero, _, _, _⟩ := appended i v (Nat.le_of_not_lt inside) found
       simp [effectiveAt, found, zero]
   · intro i v found flag

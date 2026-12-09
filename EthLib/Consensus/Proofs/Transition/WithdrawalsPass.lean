@@ -355,33 +355,46 @@ private theorem getValidatorsSweepWithdrawals_loop_ok {prior : Array Withdrawal}
     obtain ⟨left, leftOk⟩ := getBalanceAfterWithdrawals_exists found (covered _ _ found)
     rw [liftAccessor_ok.mpr validatorOk, ok_bind, liftAccessor_ok.mpr leftOk, ok_bind]
     have wrapped := toNat_mod_toUInt64 (n := (index + 1).toNat) (by omega) validatorsFit
-    by_cases full : isFullyWithdrawableValidator fork validator left epoch = true
-    · rw [ite_eq_left full]
-      have appended := appendWithdrawal_eq (withdrawals := withdrawals) (next := next)
-        (index := index) (address := credentialAddress validator.withdrawalCredentials)
-        (amount := left) (by omega)
-      rw [liftAccessor_ok.mpr appended, ok_bind, addChecked_one_ok (by omega), ok_bind]
+    -- From PQ the cap is read from the registry, and before PQ it is the sweep maximum.
+    by_cases pq : .pq ≤ fork
+    rotate_left
+    rw [dite_eq_right pq, pure_bind]
+    generalize sweepMaxEffectiveBalance preset fork validator = cap
+    rotate_left
+    have capOk : liftAccessor (getEffectiveBalanceCap state pq index) =
+        .ok (effectiveBalanceCapOf state pq index validator) := by
+      simp [getEffectiveBalanceCap, read, liftAccessor, Except.mapError, pure, Except.pure]
+    rw [dite_eq_left pq, capOk, ok_bind]
+    generalize effectiveBalanceCapOf state pq index validator = cap
+    all_goals
+      by_cases full : isFullyWithdrawableValidator fork validator left epoch = true
+      · rw [ite_eq_left full]
+        have appended := appendWithdrawal_eq (withdrawals := withdrawals) (next := next)
+          (index := index) (address := credentialAddress validator.withdrawalCredentials)
+          (amount := left) (by omega)
+        rw [liftAccessor_ok.mpr appended, ok_bind, addChecked_one_ok (by omega), ok_bind]
+        exact getValidatorsSweepWithdrawals_loop_ok balancesMatch validatorsFit visits _ _ _ _
+          (.inr wrapped) (by simp; omega) (fun other balance otherFound =>
+            appendWithdrawal_withdrawnFrom otherFound (covered other balance otherFound) leftOk
+              (Nat.le_refl _) appended) (push_inside named inside)
+      rw [ite_eq_right full]
+      by_cases excess : (hasWithdrawalAddress fork validator &&
+          validator.effectiveBalance == cap && decide (cap < left)) = true
+      · rw [ite_eq_left excess]
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at excess
+        have appended := appendWithdrawal_eq (withdrawals := withdrawals) (next := next)
+          (index := index) (address := credentialAddress validator.withdrawalCredentials)
+          (amount := left - cap) (by omega)
+        rw [liftAccessor_ok.mpr appended, ok_bind, addChecked_one_ok (by omega), ok_bind]
+        exact getValidatorsSweepWithdrawals_loop_ok balancesMatch validatorsFit visits _ _ _ _
+          (.inr wrapped) (by simp; omega) (fun other balance otherFound =>
+            appendWithdrawal_withdrawnFrom otherFound (covered other balance otherFound) leftOk
+              (toNat_sub_le_self (UInt64.le_of_lt excess.2)) appended) (push_inside named inside)
+      rw [ite_eq_right excess]
+      simp only [pure, Except.pure]
+      rw [ok_bind, addChecked_one_ok (by omega), ok_bind]
       exact getValidatorsSweepWithdrawals_loop_ok balancesMatch validatorsFit visits _ _ _ _
-        (.inr wrapped) (by simp; omega) (fun other balance otherFound =>
-          appendWithdrawal_withdrawnFrom otherFound (covered other balance otherFound) leftOk
-            (Nat.le_refl _) appended) (push_inside named inside)
-    rw [ite_eq_right full]
-    by_cases excess : isPartiallyWithdrawableValidator preset fork validator left = true
-    · rw [ite_eq_left excess]
-      simp only [isPartiallyWithdrawableValidator, Bool.and_eq_true, decide_eq_true_eq] at excess
-      have appended := appendWithdrawal_eq (withdrawals := withdrawals) (next := next)
-        (index := index) (address := credentialAddress validator.withdrawalCredentials)
-        (amount := left - sweepMaxEffectiveBalance preset fork validator) (by omega)
-      rw [liftAccessor_ok.mpr appended, ok_bind, addChecked_one_ok (by omega), ok_bind]
-      exact getValidatorsSweepWithdrawals_loop_ok balancesMatch validatorsFit visits _ _ _ _
-        (.inr wrapped) (by simp; omega) (fun other balance otherFound =>
-          appendWithdrawal_withdrawnFrom otherFound (covered other balance otherFound) leftOk
-            (toNat_sub_le_self (UInt64.le_of_lt excess.2)) appended) (push_inside named inside)
-    rw [ite_eq_right excess]
-    simp only [pure, Except.pure]
-    rw [ok_bind, addChecked_one_ok (by omega), ok_bind]
-    exact getValidatorsSweepWithdrawals_loop_ok balancesMatch validatorsFit visits _ _ _ _
-      (.inr wrapped) room covered named
+        (.inr wrapped) room covered named
 
 /-- A check that holds passes. -/
 private theorem ensure_of {ε : Type} {condition : Prop} [Decidable condition] {error : ε}

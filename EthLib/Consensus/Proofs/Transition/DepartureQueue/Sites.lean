@@ -565,7 +565,7 @@ private theorem registry_fold_exit_sites {fork : Fork} {s t : BeaconState preset
     · exact (sameSizes_updateRegistryEntryElectra computed).1.trans_le bound.2
 
 private theorem withdrawal_request_exit_site {fork : Fork} {s t : BeaconState preset fork}
-    (electra : .pectra ≤ fork) (early : fork < .pq) (indexable : s.RegistryIndexable)
+    (electra : .pectra ≤ fork) (indexable : s.RegistryIndexable)
     {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) :
     ∃ calls : List (IndexedDepartureCall preset config),
@@ -574,11 +574,10 @@ private theorem withdrawal_request_exit_site {fork : Fork} {s t : BeaconState pr
       DepartureCoverage s t calls ∧ PartialsAppended electra s t calls ∧
       ∀ called ∈ calls, exitChurnLimit config s = .ok called.call.rate ∧
         computeActivationExitEpoch preset (getCurrentEpoch s) = .ok called.call.first := by
-  rcases withdrawalRequest_cases ok with same | ⟨pq, _⟩ | ⟨index, _, _, exited⟩ |
+  rcases withdrawalRequest_cases ok with same | ⟨index, _, _, exited⟩ |
     ⟨index, v, owed, _, withdrawn⟩
   · subst t
     exact ⟨[], .nil _ _, .of_data rfl, .of_kept rfl, by simp⟩
-  · exact absurd pq (Nat.not_le_of_lt early)
   · obtain ⟨calls, trace, appended, sites, covered⟩ := initiate_exit_site electra exited
     exact ⟨calls, trace, DepartureCoverage.of_accessor indexable covered, appended, sites⟩
   · obtain ⟨registry, calls, trace, appended, sites⟩ := partial_exit_site electra withdrawn
@@ -601,7 +600,7 @@ private theorem withdrawal_fold_exit_sites {fork : Fork} {s t : BeaconState pres
         exitChurnLimit config site = .ok called.call.rate ∧
         computeActivationExitEpoch preset (getCurrentEpoch site) = .ok called.call.first := by
   apply exit_sites_fold electra BeaconState.RegistryIndexable
-    (fun _ _ _ computed bound => withdrawal_request_exit_site electra early bound computed)
+    (fun _ _ _ computed bound => withdrawal_request_exit_site electra bound computed)
     (fun _ _ _ computed => registryLifecycle_processWithdrawalRequest early computed) ?_ ok
     indexable
   intro a request b computed bound
@@ -674,7 +673,8 @@ private theorem epoch_registry_cut {fork : Fork} {s t : BeaconState preset fork}
     have edge := EpochStage.action_cases.mp computed
     have other : k ≠ .registry := by rintro rfl; simp at member
     exact ⟨edge.slot_eq, edge.validators_eq ⟨other, by rintro rfl; simp at member,
-      by rintro rfl; simp at member⟩, epochStage_departureQueues electra early edge other⟩
+      by rintro rfl; simp at member, fun _ => by rintro rfl; simp at member⟩,
+      epochStage_departureQueues electra early edge other⟩
   -- The stages after it keep both queues and assign no exit.
   have tailKept : departureQueues electra t = departureQueues electra registered ∧
       DepartureCoverage (config := config) registered t [] ∧ RegistryLifecycle registered t := by
@@ -979,7 +979,6 @@ private theorem withdrawalRequests_sitePrefix {fork : Fork} {s t : BeaconState p
 
 /-- Each request fold keeps the queues it does not use. -/
 private theorem executionRequests_queueFrames {fork : Fork} (electra : .pectra ≤ fork)
-    (early : fork < .pq)
     {s deposited withdrawn t : BeaconState preset fork}
     {deposits : List DepositRequest} {withdrawals : List WithdrawalRequest}
     {consolidations : List ConsolidationRequest}
@@ -1001,7 +1000,7 @@ private theorem executionRequests_queueFrames {fork : Fork} (electra : .pectra �
       ((departureQueues electra a).2.2.1, (departureQueues electra a).2.2.2.1)
     exact foldlM_ok_rel (fun a b => queue b = queue a)
       (fun _ => rfl) (fun one two => two.trans one)
-      (fun _ _ _ ok => withdrawalRequest_consolidationFrame electra early ok) withdrawnOk
+      (fun _ _ _ ok => withdrawalRequest_consolidationFrame electra ok) withdrawnOk
   · let queue (a : BeaconState preset fork) :=
       (a.earliestExitEpoch electra, a.exitBalanceToConsume electra)
     have kept : queue t = queue withdrawn := foldlM_ok_rel (fun a b => queue b = queue a)
@@ -1502,7 +1501,7 @@ private theorem parentPayload_sites {fork : Fork} (electra : .pectra ≤ fork)
     executionRequests_sites electra early settledIndexable depositedOk withdrawnOk consolidatedOk
       replayed
   obtain ⟨depositedFrame, withdrawnFrame, consolidatedEpoch, consolidatedBalance⟩ :=
-    executionRequests_queueFrames electra early depositedOk withdrawnOk consolidatedOk
+    executionRequests_queueFrames electra depositedOk withdrawnOk consolidatedOk
   -- The builder requests and the record of the payload keep the registry and both queues.
   have builders : departureQueues electra exited = departureQueues electra consolidated ∧
       exited.validators = consolidated.validators := by
@@ -1821,7 +1820,7 @@ private theorem block_departure_sites_early {fork : Fork} (electra : .pectra ≤
     executionRequests_sites electra (Nat.lt_trans early (by decide)) prefixSites.2 requestedOk
       withdrawnOk consolidatedOk replayed
   obtain ⟨requestedFrame, withdrawnFrame, operatedFrame⟩ :=
-    executionRequests_queueFrames electra (Nat.lt_trans early (by decide)) requestedOk
+    executionRequests_queueFrames electra requestedOk
       withdrawnOk consolidatedOk
   obtain ⟨planned, plannedOk, executedFrame⟩ :=
     ((blockExecution_departureQueues electra executedOk).resolve_right
@@ -2121,7 +2120,7 @@ theorem consolidationQueue_dispatch {fork : Fork} (electra : .pectra ≤ fork)
     have frame := blockHead_departureQueues electra headedOk executedFrame run.revealedOk votedOk
     refine ⟨(congrArg (fun q => q.2.2.1) frame).trans ?_,
       (congrArg (fun q => q.2.2.2.1) frame).trans ?_⟩ <;> rfl
-  · have frame := withdrawalRequest_consolidationFrame electra (Nat.lt_trans early (by decide)) ok
+  · have frame := withdrawalRequest_consolidationFrame electra ok
     exact ⟨congrArg Prod.fst frame, congrArg Prod.snd frame⟩
   · obtain ⟨_, rfl⟩ := processSyncAggregate_eq ok
     exact ⟨rfl, rfl⟩
@@ -2559,9 +2558,11 @@ theorem consolidationSite_epoch_total {x y : ForkedBeaconState preset}
               (Nat.lt_trans middleEarly (by decide))
             exact second.trans first
 
-/-- A consolidation site reads the consolidation churn of the input state of a step of the run. -/
-theorem consolidationSite_rate {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (early : y.fork < .glamsterdam)
+/-- A consolidation site reads the consolidation churn of the input state of a step of the run.
+
+It holds up to PQ: from Gloas the churn still reads only the total active balance. -/
+theorem consolidationSite_rate_beforePq {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (early : y.fork < .pq)
     (site : ForkedBeaconState preset) (member : site ∈ tail.consolidationSites) :
     ∃ (u w : ForkedBeaconState preset) (step : Step config checks u w), tail.Contains step ∧
       (.pectra ≤ site.fork → .pectra ≤ u.fork) ∧
@@ -2587,14 +2588,23 @@ theorem consolidationSite_rate {x y : ForkedBeaconState preset}
             simp only [getCurrentEpoch, kept.active.1]
           have total := total_active_congr
             (kept.active.2.mono (getCurrentEpoch_le_activityFixedEpoch before)) epoch
-            kept.effective (Nat.lt_trans middleEarly (by decide))
-            (Nat.lt_trans middleEarly (by decide))
+            kept.effective middleEarly middleEarly
           refine ⟨_, _, _, .last pre (.block engine signed due applied), id, ?_⟩
           intro rate computed
-          have notGloas : ¬ .glamsterdam ≤ fork := Nat.not_le_of_lt middleEarly
+          -- The churn reads only the fork and the total active balance, at Gloas too.
           rw [← computed]
-          simp only [getConsolidationChurnLimit, notGloas, ↓reduceIte,
-            getActivationExitChurnLimit, getBalanceChurnLimit, total]
+          simp only [getConsolidationChurnLimit, getActivationExitChurnLimit,
+            getBalanceChurnLimit, total]
+
+/-- A consolidation site reads the consolidation churn of the input state of a step of the run. -/
+theorem consolidationSite_rate {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (early : y.fork < .glamsterdam)
+    (site : ForkedBeaconState preset) (member : site ∈ tail.consolidationSites) :
+    ∃ (u w : ForkedBeaconState preset) (step : Step config checks u w), tail.Contains step ∧
+      (.pectra ≤ site.fork → .pectra ≤ u.fork) ∧
+      ∀ rate : Gwei, getConsolidationChurnLimit config site.state = .ok rate →
+        getConsolidationChurnLimit config u.state = .ok rate :=
+  consolidationSite_rate_beforePq tail (Nat.lt_trans early (by decide)) site member
 
 private theorem exit_site_total_eq {fork : Fork} {s site : BeaconState preset fork}
     (early : fork < .pq) (kept : SitePrefix s site) :

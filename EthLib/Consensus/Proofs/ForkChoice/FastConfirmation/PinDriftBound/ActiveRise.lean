@@ -189,7 +189,7 @@ private theorem exited_credit_ceiling
     have := congrArg UInt64.toNat far
     omega
   have kept := Run.registryKept (shared.invariant h.genesis.invariant)
-    (fromFin.append pre)
+    (fromFin.append pre) (.inl (Nat.lt_trans h.early (by decide)))
   obtain ⟨vA', foundA', -⟩ := kept.life.validators i u foundFin
   obtain rfl := Option.some.inj (foundA'.symm.trans foundA)
   have constant : vA'.withdrawableEpoch = u.withdrawableEpoch :=
@@ -1174,15 +1174,16 @@ private theorem voter_not_withdrawn (h : Setting config checks g split fin pulle
   have far := getCurrentEpoch_succ_lt_farFuture h.twoSlots pulled
   have beyond : (getCurrentEpoch pulled).toNat + 1 < wP.withdrawableEpoch.toNat := by
     by_cases slashedP : wP.slashed = true
-    · have newly := (tail.newly_slashed_withdrawableEpoch h.caps
-        (Internal.Setting.delay h) v.toNat uS wP foundS foundP cleanS slashedP).2
+    · have newly := (tail.newly_slashed_withdrawableEpoch h.caps (Internal.Setting.delay h)
+        (slashedStart (shared.append fromFin) h.genesis h.caps (Internal.Setting.delay h)) v.toNat
+        uS wP foundS foundP cleanS slashedP).2
       have newly' : (getCurrentEpoch split).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat ≤
           wP.withdrawableEpoch.toNat := newly
       omega
     · have cleanP : wP.slashed = false := by simpa using slashedP
       have late := late wP foundP cleanP
-      rcases Run.withdrawable_eq_exit_delay (shared.append (fromFin.append tail)) h.genesis
-        v.toNat wP foundP cleanP with ⟨-, withdrawFar⟩ | eq
+      rcases Run.withdrawable_eq_exit_delay_of_lt_pq (shared.append (fromFin.append tail)) h.genesis
+        h.beforePq v.toNat wP foundP cleanP with ⟨-, withdrawFar⟩ | eq
       · have := congrArg UInt64.toNat withdrawFar
         omega
       · omega
@@ -1820,8 +1821,8 @@ private theorem key_core_frozen_from (h : Setting config checks g split fin pull
       simpa [foundS] using unslashed
   have clean : ∀ u, c.validators.data[v.toNat]? = some u → u.slashed = false :=
     fun u foundU => Internal.unslashed_of_run fromC foundU cleanSplit
-  have slashedLate := Internal.slashed_withdrawable_of_clean h tail v cleanSplit splitSize
-    h.finalized
+  have slashedLate := Internal.slashed_withdrawable_of_clean h
+    (h.toFin.some.append h.fromFin.some) tail v cleanSplit splitSize h.finalized
   have envAll := Internal.envelope_of_voter h fromFin tail replayedF replayed v toC (fromC.append
     tail)
     cutRest clean slashedLate inside start late
@@ -2582,7 +2583,8 @@ theorem budget_syncLeak (h : Setting config checks g split fin pulled anc counte
             simpa using unslashed
           exact Internal.envelope_of_clean_fin h fromFin tail replayedF' replayed' v (by omega)
             (fun u foundU => Internal.unslashed_of_run fromFin foundU cleanSplit)
-            (fun splitSize => Internal.slashed_withdrawable_of_clean h tail v cleanSplit splitSize
+            (fun splitSize => Internal.slashed_withdrawable_of_clean h
+              (h.toFin.some.append h.fromFin.some) tail v cleanSplit splitSize
               h.finalized) late z inPath
       · have createdV : fin.validators.data.size ≤ v.toNat := by omega
         have slashedLate : v.toNat < split.validators.data.size →
@@ -2601,9 +2603,10 @@ theorem budget_syncLeak (h : Setting config checks g split fin pulled anc counte
                 joinedKeys pulled counted ∪ newlySlashed pulled counted split :=
               (Finset.mem_union.mp member).resolve_right inKc
             have unslashed := notKcUnslashed v notKc
-            exact Internal.slashed_withdrawable_of_clean h tail v (fun u foundU => by
-              rw [foundU] at unslashed
-              simpa using unslashed) splitSize h.finalized
+            exact Internal.slashed_withdrawable_of_clean h
+              (h.toFin.some.append h.fromFin.some) tail v (fun u foundU => by
+                rw [foundU] at unslashed
+                simpa using unslashed) splitSize h.finalized
         exact Internal.envelope_of_clean_fin h fromFin tail replayedF' replayed' v (by omega)
           (fun u foundU => by
             rw [Array.getElem?_eq_none createdV] at foundU

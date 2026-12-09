@@ -4466,14 +4466,15 @@ The tally of the source still counts the votes of validators that have left the 
 The paper assumes a static set of validators, Assumption 1.
 `StaticPair` (`Consensus/Proofs/ForkChoice/StaticValidators.lean`) states the part of it that the proofs use.
 It relates a reference state to each state that a store holds.
-No effective balance is above that of the reference, and each honest validator is active and not slashed in both states, with one effective balance.
-A Byzantine validator that is active and not slashed in the state is so in the reference too.
+No effective balance is above that of the reference, and each honest validator counts in the active stake and is not slashed in both states, with one effective balance.
+A validator counts when it is active before PQ, and when it attests from PQ.
+A Byzantine validator that counts and is not slashed in the state does so in the reference too.
 `Models.Network.Execution.Static` asks it of every block state and checkpoint state of each honest store.
 No safety theorem takes it as a hypothesis yet.
 Under it the honest supporters of a node weigh the same in any two states that a store holds, such as those of the head and of the rule.
 The supporters of a node in such a state weigh at most its supporters in the reference.
 Both results need the registries of the states to stay within the limit of the preset.
-`StaticPair` does not cover the pulled-up state of the head, which the store does not hold, and it gives only an inclusion of the active Byzantine validators.
+`StaticPair` does not cover the pulled-up state of the head, which the store does not hold, and it gives only an inclusion of the unslashed Byzantine validators counted in the active stake.
 So the agreement of shufflings and the total active balance need more than it.
 The honest support of the target of the current epoch takes the total active balance less the weight of the committees so far as the weight still to vote.
 No theorem proves that, which rests on the shuffling of the head and its pulled-up state agreeing on the active validators of the epoch.
@@ -8933,7 +8934,7 @@ Points that remain open:
 - The execution block hash is zero before Bellatrix, where a block has no payload.
 - The fork choice answer fails with code 500 when the store lacks a state after a block, the justified checkpoint state, or another input of the weights of the head computation.
   Before Gloas, on a store that the handlers build, only the justified checkpoint state can be missing, under the bounds of the head computation (`forkChoiceResponse_exists_ok`).
-  From Gloas, `forkChoiceResponse_exists_ok_of_gloas` also assumes that the committee windows and the head reads fit, every weight of the weak-head test at most the cap, the registries of the held states within the limit, every active equivocator registered in the justified state, and an optimistic store with the blocks of the store.
+  From Gloas, `forkChoiceResponse_exists_ok_of_gloas` also assumes that the committee windows and the head reads fit, every weight of the weak-head test at most the cap, the registries of the held states within the limit, every active equivocator registered in the justified state, an anchor state that keeps the transition invariant, and an optimistic store with the blocks of the store.
   The heads answer fails only when the optimistic store cannot read the payload chain of a block; the exports build that store from the blocks of the store.
 - The store holds the blocks of one fork, so a store at the Gloas transition, with a full node for each block before Gloas, is out of reach.
 - The extra data "may differ between clients"; EthLib gives an empty object.
