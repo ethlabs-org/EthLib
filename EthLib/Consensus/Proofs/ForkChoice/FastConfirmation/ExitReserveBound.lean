@@ -370,8 +370,12 @@ theorem active_of_attestingAtFork {fork : Fork} {state : BeaconState preset fork
     exact foundW ▸ active
   · rwa [isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)] at attesting
 
-/-- A validator of the window is active at the source. It exits within the window, or from PQ
-its first attester record ends within it, after the source's epoch. -/
+/-- A validator of the window is active at the source, and leaves within the window in one of two
+ways.
+
+Either its exit epoch is at most the window's end, or, from PQ, its first attester record ends
+after the source's epoch and at most at the window's end. The first is read as a departure
+charge, and the second as a handover charge. -/
 theorem mem_exitWindow {fork : Fork} {source : BeaconState preset fork} {epochs : ℕ}
     (indexable : source.RegistryIndexable) {v : ValidatorIndex}
     (member : v ∈ exitWindow source epochs) :
@@ -1115,6 +1119,9 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
       (post : Run config checks x ⟨fork, source⟩), pre.append post = run → ∀ pq : .pq ≤ x.fork,
         x.state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≠ FAR_FUTURE_EPOCH)
     -- A validator's effective balance at the source is at most its charge or handover plus `R`.
+    --
+    -- `risesHandover` is the handover form: a replaced seat holder's effective balance at the
+    -- source is at most its effective balance at the handover plus `R`.
     (R : ℕ)
     (rises : ∀ charge ∈ run.departureCharges, balanceAt source charge.index ≤ charge.amount + R)
     (risesHandover : ∀ handover ∈ run.handoverCharges,
