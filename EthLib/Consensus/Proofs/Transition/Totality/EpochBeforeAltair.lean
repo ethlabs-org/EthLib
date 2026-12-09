@@ -238,8 +238,9 @@ theorem processEpoch_total_of_lt_altair {config : Config} {checks : SignatureChe
     unfold Preset.rewardsCeilingBeforeAltair
     omega
   -- Justification and finalization change only the checkpoints and their bits.
-  obtain ⟨justified, justifiedOk⟩ := processJustificationAndFinalization_total roots last room
-    within ordered settled tripled (fun altair => absurd altair notAltair) resolved
+  obtain ⟨justified, justifiedOk⟩ :=
+    processJustificationAndFinalization_total_of_lt (Nat.lt_trans before (by decide)) roots last
+      room within ordered settled tripled (fun altair => absurd altair notAltair) resolved
   have kept1 : justified.slot = state.slot ∧ justified.validators = state.validators ∧
       justified.balances = state.balances ∧ justified.randaoMixes = state.randaoMixes ∧
       justified.slashings = state.slashings ∧ justified.historicalRoots = state.historicalRoots ∧
