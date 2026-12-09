@@ -1227,8 +1227,7 @@ theorem processBlock_honestBlock_honestSlotAggregate [LawfulSszType (BeaconBlock
       (marked data member rooted committeeIndex committee below committeeOk index inside
         honestIndex)⟩
 
-/-- Before PQ, a block at the slot of a state that passes its steps also passes them with both
-checks.
+/-- Before PQ, a block at the slot of a state that passes its steps passes them with both checks.
 
 The proposer sets its state root to the root of the state after it, then signs it.
 
@@ -1240,8 +1239,9 @@ The encoding of a beacon state must be lawful, so that the state after the block
 
 From Gloas that state must also be sized.
 
-From PQ the proposer signs its block with leanXMSS instead; see
-`applySignedBlock_of_processBlock_pq`. -/
+From PQ the proposer signs its block with leanXMSS instead.
+
+See `applySignedBlock_of_processBlock_pq`. -/
 theorem applySignedBlock_of_processBlock [LawfulSszType (BeaconState preset fork)]
     {state after : BeaconState preset fork} {key : Signatures.SecretKey}
     {block : BeaconBlock preset fork} {engine : ExecutionEngine preset fork}
@@ -1297,8 +1297,9 @@ theorem applySignedBlock_of_processBlock [LawfulSszType (BeaconState preset fork
     { signatureOk := fun _ => verified, processed := after, processedOk := same.trans processed,
       rootOk := fun _ => rooted }
 
-/-- From PQ, a block at the slot of a state that passes its steps also passes them with both
-checks, when its proposer signs it with leanXMSS.
+/-- From PQ, a block at the slot of a state that passes its steps passes them with both checks.
+
+This holds when its proposer signs it with leanXMSS.
 
 The proposer sets its state root to the root of the state after it, then signs it.
 
