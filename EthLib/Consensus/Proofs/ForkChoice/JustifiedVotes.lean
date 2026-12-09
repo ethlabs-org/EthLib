@@ -448,25 +448,20 @@ theorem Store.ForwardReachableWith.counted_history {store : Store preset fork}
 
 /-- Slots keep the public keys as a prefix, the fork versions and the genesis validators root.
 
-From PQ each validator of the first state also keeps its XMSS key. -/
+From PQ they keep the registrations, then append late ones (`RegistrationsAppend`). So each
+validator registered in the first state keeps its XMSS key; one that registers late does not. -/
 private def KeysKept (state after : BeaconState preset fork) : Prop :=
   validatorKeys state <+: validatorKeys after ∧ after.forkVersions = state.forkVersions ∧
     after.genesisValidatorsRoot = state.genesisValidatorsRoot ∧
-    ∀ pq : .pq ≤ fork, ∀ index : ValidatorIndex, index.toNat < state.validators.data.size →
-      getValidatorXmssPubkey after (Nat.le_trans (by decide) pq) index =
-        getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) index
+    (.pq ≤ fork → RegistrationsAppend state after)
 
 private theorem KeysKept.refl (state : BeaconState preset fork) : KeysKept state state :=
-  ⟨List.prefix_refl _, rfl, rfl, fun _ _ _ => rfl⟩
+  ⟨List.prefix_refl _, rfl, rfl, fun _ => .refl _⟩
 
 private theorem KeysKept.trans {first second third : BeaconState preset fork}
-    (one : KeysKept first second) (two : KeysKept second third) : KeysKept first third := by
-  -- The keys of the first state are a prefix, so its registry is no larger than the second's.
-  have grows : first.validators.data.size ≤ second.validators.data.size := by
-    simpa [validatorKeys] using one.1.length_le
-  exact ⟨one.1.trans two.1, two.2.1.trans one.2.1, two.2.2.1.trans one.2.2.1,
-    fun pq index inside =>
-      (two.2.2.2 pq index (Nat.lt_of_lt_of_le inside grows)).trans (one.2.2.2 pq index inside)⟩
+    (one : KeysKept first second) (two : KeysKept second third) : KeysKept first third :=
+  ⟨one.1.trans two.1, two.2.1.trans one.2.1, two.2.2.1.trans one.2.2.1,
+    fun pq => (one.2.2.2 pq).trans (two.2.2.2 pq)⟩
 
 /-- A block keeps the keys, the fork versions and the genesis validators root.
 
@@ -477,8 +472,8 @@ private theorem keysKept_processBlock {state after : BeaconState preset fork}
     (computed : processBlock config checks' engine state block = .ok after) :
     KeysKept state after :=
   have frame := frame_processBlock computed
-  ⟨frame.pubkeysPrefix, frame.forkVersions, frame.genesisValidatorsRoot, fun pq _ inside =>
-    (registrationsAppend_processBlock computed).xmssPubkey_eq pq inside⟩
+  ⟨frame.pubkeysPrefix, frame.forkVersions, frame.genesisValidatorsRoot, fun _ =>
+    registrationsAppend_processBlock computed⟩
 
 /-- Slots keep the keys, the fork versions and the genesis validators root. -/
 private theorem keysKept_processSlots {state after : BeaconState preset fork} {slot : Slot}
@@ -500,8 +495,8 @@ private theorem keysKept_processSlots {state after : BeaconState preset fork} {s
       simp only [advanceSlots, bind_ok_iff] at ok
       obtain ⟨next, nextOk, rest⟩ := ok
       obtain ⟨forkVersions, root, -⟩ := advanceSlot_kept nextOk
-      exact KeysKept.trans ⟨(keys_advanceSlot nextOk).1, forkVersions, root, fun pq _ inside =>
-        (registrationsAppend_advanceSlot pq nextOk).xmssPubkey_eq pq inside⟩ (ih rest)
+      exact KeysKept.trans ⟨(keys_advanceSlot nextOk).1, forkVersions, root, fun pq =>
+        registrationsAppend_advanceSlot pq nextOk⟩ (ih rest)
   exact steps _ advanced
 
 /-- A block keeps the keys, the fork versions and the genesis validators root. -/
@@ -782,11 +777,12 @@ theorem Execution.exists_sent_of_votesBelow {anchor : Store preset fork}
       (keys.1.trans frame.pubkeysPrefix) (keys.2.1.symm.trans frame.forkVersions.symm)
       (keys.2.2.1.symm.trans frame.genesisValidatorsRoot.symm) inBoundary
       (fun pq index inside => by
-        have bound := inBoundary index inside
-        have grows : boundary.validators.data.size ≤ advanced.validators.data.size := by
-          simpa [validatorKeys] using keys.1.length_le
-        exact ((registrations.xmssPubkey_eq pq (Nat.lt_of_lt_of_le bound grows)).trans
-          (keys.2.2.2 pq index bound)).symm)
+        -- WIP (r620 option (a)): every signer is an attester of the target state, so it is
+        -- registered there by L8's `Run.attestersRegistered`, not yet on this branch.
+        have registered : ∃ q ∈ (boundary.validatorPqRegistrations
+            (Nat.le_trans (by decide) pq)).data.toList, q.validatorIndex = index := by
+          sorry
+        exact (((keys.2.2.2 pq).trans registrations).xmssPubkey_eq pq registered).symm)
   -- The store reads the attestation in that state, with a valid signature.
   have computed : ((e.world k).state w).computeCheckpointState config checks
       attestation.data.target = .ok boundary := by
