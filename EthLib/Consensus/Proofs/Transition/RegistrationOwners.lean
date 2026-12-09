@@ -240,10 +240,10 @@ theorem processBlock_ownersDistinct {engine : ExecutionEngine preset fork} (befo
   exact preserved
 
 /-- Ejection removes the registration; the other registry writes keep them. -/
-theorem processRegistryUpdates_ownersDistinct (before : fork < .pq)
+theorem processRegistryUpdates_ownersDistinct (_before : fork < .pq)
     (ok : processRegistryUpdates config state = .ok after)
     (held : OwnersDistinct state heze) : OwnersDistinct after heze := by
-  refine processRegistryUpdates_invariant_of_electra (Nat.le_trans (by decide) heze) before
+  refine processRegistryUpdates_invariant_of_electra (Nat.le_trans (by decide) heze)
     (OwnersDistinct · heze) ?_ held ok
   intro epoch _ current i next prior step
   simp only [updateRegistryEntryElectra, bind_ok_iff, liftAccessor_ok] at step
@@ -266,10 +266,11 @@ private theorem owners_pendingDeposit {checks : SignatureChecks} {d : PendingDep
     (before : fork < .pq) (ok : applyPendingDeposit config checks state d = .ok after)
     (held : OwnersDistinct state heze) : OwnersDistinct after heze := by
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
-    ⟨-, _, added, rfl | ⟨_, _, pq, -⟩⟩
+    ⟨-, _, added, rfl | ⟨_, _, pq, -⟩ | ⟨_, _, _, pq, -⟩⟩
   · exact held
   · rw [increaseBalance_frame raised]; exact held
   rotate_left
+  · exact absurd pq (Nat.not_le_of_lt before)
   · exact absurd pq (Nat.not_le_of_lt before)
   have altair : .altair ≤ fork := Nat.le_trans (by decide) heze
   simp only [addValidatorToRegistry, altair, ↓reduceDIte, addValidatorToRegistryAltair,
@@ -277,7 +278,7 @@ private theorem owners_pendingDeposit {checks : SignatureChecks} {d : PendingDep
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := added
   exact held
 
-private theorem owners_pendingConsolidations {electra : .pectra ≤ fork} (before : fork < .pq)
+private theorem owners_pendingConsolidations {electra : .pectra ≤ fork}
     (ok : processPendingConsolidations state electra = .ok after)
     (held : OwnersDistinct state heze) : OwnersDistinct after heze := by
   simp only [processPendingConsolidations, bind_ok_iff, pure, Except.pure] at ok
@@ -289,7 +290,7 @@ private theorem owners_pendingConsolidations {electra : .pectra ≤ fork} (befor
       rw [increaseBalance_frame raised]
       obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp lowered
       exact id)
-    (fun pq _ _ => absurd before (Nat.not_lt_of_ge pq)) (fun _ _ => trivial) passed).2 held
+    (fun _ _ => trivial) passed).2 held
 
 private theorem owners_epoch {checks : SignatureChecks} (before : fork < .pq)
     (ok : processEpoch config checks state = .ok after)
@@ -312,17 +313,12 @@ private theorem owners_epoch {checks : SignatureChecks} (before : fork < .pq)
   case registry => exact processRegistryUpdates_ownersDistinct before edge h
   case slashings => rw [processSlashings_frame edge]; exact h
   case eth1Reset => exact edge ▸ h
-  case reserveRewards =>
-    split at edge
-    · rename_i pq
-      exact absurd pq (Nat.not_le_of_lt before)
-    · exact edge ▸ h
   case preregistrationExpiry =>
     split at edge
     · rename_i pq
       exact absurd pq (Nat.not_le_of_lt before)
     · exact edge ▸ h
-  case seats =>
+  case attestingSetUpdate =>
     split at edge
     · rename_i pq
       exact absurd pq (Nat.not_le_of_lt before)
@@ -331,7 +327,7 @@ private theorem owners_epoch {checks : SignatureChecks} (before : fork < .pq)
     rw [processPendingDepositsAtFork_of_before _ _ _ _ before] at edge
     exact processPendingDeposits_of R (fun _ => id) (fun a b => b ∘ a)
       (fun step => owners_pendingDeposit before step) (fun _ _ _ => id) edge h
-  case pendingConsolidations => exact owners_pendingConsolidations before edge h
+  case pendingConsolidations => exact owners_pendingConsolidations edge h
   case payments => rw [processBuilderPendingPayments_eq edge]; exact h
   case effectiveBalances =>
     refine processEffectiveBalanceUpdates_induction (OwnersDistinct · heze) ?_ h edge

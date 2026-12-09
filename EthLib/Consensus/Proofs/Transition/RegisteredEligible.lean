@@ -269,11 +269,12 @@ private theorem eligible_pendingDeposit {checks : SignatureChecks} {d : PendingD
     (before : fork < .pq) (ok : applyPendingDeposit config checks state d = .ok after)
     (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
-    ⟨-, _, added, rfl | ⟨_, _, pq, -⟩⟩
+    ⟨-, _, added, rfl | ⟨_, _, pq, -⟩ | ⟨_, _, _, pq, -⟩⟩
   · exact held
   · rw [increaseBalance_frame raised]; exact held
-  -- A PQ registration cannot happen before PQ.
+  -- A PQ registration or an exit at once cannot happen before PQ.
   rotate_left
+  · exact absurd pq (Nat.not_le_of_lt before)
   · exact absurd pq (Nat.not_le_of_lt before)
   have pushed := addValidatorToRegistry_validators_eq_push added
   have altair : .altair ≤ fork := Nat.le_trans (by decide) heze
@@ -287,7 +288,7 @@ private theorem eligible_pendingDeposit {checks : SignatureChecks} {d : PendingD
   rw [pushed, Array.getElem?_push, ite_eq_right (Nat.ne_of_lt inside)]
   exact found
 
-private theorem eligible_pendingConsolidations {electra : .pectra ≤ fork} (before : fork < .pq)
+private theorem eligible_pendingConsolidations {electra : .pectra ≤ fork} (_before : fork < .pq)
     (ok : processPendingConsolidations state electra = .ok after)
     (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
   simp only [processPendingConsolidations, bind_ok_iff, pure, Except.pure] at ok
@@ -299,9 +300,7 @@ private theorem eligible_pendingConsolidations {electra : .pectra ≤ fork} (bef
     (fun _ _ _ lowered raised => by
       rw [increaseBalance_frame raised]
       obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp lowered
-      exact id)
-    -- Before PQ no consolidation raises a frozen effective balance.
-    (fun pq _ _ => absurd before (Nat.not_lt_of_ge pq)) (fun _ _ => trivial) passed).2 held
+      exact id) (fun _ _ => trivial) passed).2 held
 
 private theorem eligible_epoch {checks : SignatureChecks} (before : fork < .pq)
     (ok : processEpoch config checks state = .ok after)
@@ -325,18 +324,13 @@ private theorem eligible_epoch {checks : SignatureChecks} (before : fork < .pq)
   case registry => exact processRegistryUpdates_registeredEligible before edge h
   case slashings => rw [processSlashings_frame edge]; exact h
   case eth1Reset => exact edge ▸ h
-  case reserveRewards =>
-    split at edge
-    · rename_i pq
-      exact absurd pq (Nat.not_le_of_lt before)
-    · exact edge ▸ h
   case preregistrationExpiry =>
     split at edge
     · rename_i pq
       exact absurd pq (Nat.not_le_of_lt before)
     · exact edge ▸ h
-  -- The seat pass runs only from PQ.
-  case seats =>
+  -- The attesting set update runs only from PQ.
+  case attestingSetUpdate =>
     split at edge
     · rename_i pq
       exact absurd pq (Nat.not_le_of_lt before)
