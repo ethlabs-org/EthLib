@@ -632,18 +632,18 @@ end Steps
 
 /-- A block keeps the shape of the state.
 
-The activation balance must be at most the cap of compounding credentials.
+The preset caps must be in order (`CapOrder`).
 
 Then a switch to compounding credentials never lowers a cap. -/
 theorem processBlock_shaped {fork : Fork} {engine : ExecutionEngine preset fork}
     {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
-    (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
+    (caps : CapOrder preset)
     (computed : processBlock config checks engine state block = .ok after)
     (shaped : Shaped state) : Shaped after := by
   have listed := processBlock_listed computed
     ⟨shaped.participationMatches, shaped.inactivityScoresMatch, shaped.inside⟩
   exact ⟨(frame_processBlock computed).balancesMatch shaped.balancesMatch, listed.1, listed.2.1,
-    processBlock_capped compounding computed shaped.capped, listed.2.2⟩
+    processBlock_capped caps computed shaped.capped, listed.2.2⟩
 
 /-- A run of slots across the forks keeps the shape, with the upgrades on the way. -/
 private theorem advanceSlotsAcross_shaped
@@ -680,7 +680,7 @@ theorem stateTransitionAcross_shaped {fork : Fork} {engine : ExecutionEngine pre
   simp only [processSlotsAcross, bind_ok_iff, ensure_ok_iff] at slotsOk
   obtain ⟨_, _, advancedOk⟩ := slotsOk
   obtain ⟨run, rfl⟩ := applySignedBlock_steps applied
-  exact processBlock_shaped caps.compounding run.processedOk
+  exact processBlock_shaped caps run.processedOk
     (advanceSlotsAcross_shaped caps advancedOk shaped)
 
 end EthLib.Consensus
