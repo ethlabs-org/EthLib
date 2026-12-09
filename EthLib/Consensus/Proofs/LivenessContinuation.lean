@@ -147,6 +147,32 @@ def GathersVotes (honest : Finset ValidatorIndex) (gap : Nat) {fork : Fork}
       ∀ member ∈ members, member ∈ honest →
         TargetFlagAt (after.currentEpochParticipation altair) member.toNat
 
+open Classical in
+/-- From PQ, the honest members of the committees of the slots of a gap before a state.
+
+The slots are those of the current epoch before the slot of the state, by at most the gap. -/
+noncomputable def gapVoters (honest : Finset ValidatorIndex) (gap : Nat) {fork : Fork}
+    (state : BeaconState preset fork) : Finset ValidatorIndex :=
+  honest.filter fun member => ∃ (slot : Slot) (index : CommitteeIndex)
+    (members : Array ValidatorIndex),
+    computeEpochAtSlot preset slot = getCurrentEpoch state ∧ slot < state.slot ∧
+    state.slot.toNat ≤ slot.toNat + gap ∧
+    index < getCommitteeCountPerSlot state (getCurrentEpoch state) ∧
+    getBeaconCommittee state slot index = .ok members ∧ member ∈ members
+
+open Classical in
+/-- From PQ, the flags that a step from a state gives to the voters of a gap before it.
+
+One block carries at most `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signers.
+
+So at least that many voters of the gap, or all of them, hold the timely target flag after it. -/
+def GathersVotesPq (honest : Finset ValidatorIndex) (gap : Nat) {fork : Fork}
+    (state after : BeaconState preset fork) : Prop :=
+  ∀ altair : .altair ≤ fork,
+    min preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat (gapVoters honest gap state).card ≤
+      ((gapVoters honest gap state).filter fun member =>
+        TargetFlagAt (after.currentEpochParticipation altair) member.toNat).card
+
 /-- The flags of every slot of the current epoch but the last, at a state.
 
 Each honest member of each committee of such a slot holds the timely target flag.

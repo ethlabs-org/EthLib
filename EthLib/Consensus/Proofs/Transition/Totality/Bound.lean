@@ -4,6 +4,7 @@ public import EthLib.Base.Proofs.List
 public import EthLib.Base.Proofs.Uint64
 public import EthLib.Consensus.Config
 public import EthLib.Consensus.Proofs.Accessors
+public import EthLib.Consensus.Proofs.Accessors.DrawBounds
 public import EthLib.Consensus.Proofs.Transition.Operations
 public import Mathlib.Algebra.Order.BigOperators.Group.List
 public import Mathlib.Algebra.Order.Group.Nat
@@ -164,6 +165,16 @@ def capMaxAt (preset : Preset) (fork : Base.Fork) : Gwei :=
   else if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA
   else preset.MAX_EFFECTIVE_BALANCE
 
+/-- The cap of the draw of a fork is the largest cap of that fork. -/
+theorem drawCap_eq_capMaxAt (preset : Preset) (fork : Base.Fork) :
+    drawCap preset fork = (capMaxAt preset fork).toNat := by
+  unfold drawCap drawMax capMaxAt
+  by_cases pq : Fork.pq ≤ fork
+  · have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
+    simp only [electra, pq, ↓reduceIte]
+  · simp only [pq, ↓reduceIte]
+    split <;> rfl
+
 /-- The cap of a validator at a fork is at most the largest cap of that fork. -/
 theorem withdrawalMaxEffectiveBalance_le_capMaxAt {preset : Preset} (caps : CapOrder preset)
     (fork : Base.Fork) (validator : Validator) :
@@ -175,8 +186,8 @@ theorem withdrawalMaxEffectiveBalance_le_capMaxAt {preset : Preset} (caps : CapO
   by_cases after : Fork.pq ≤ fork
   · have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) after
     by_cases compounding : hasCompoundingWithdrawalCredential validator <;>
-      simp only [after, electra, compounding, decide_true, decide_false, Bool.true_and,
-        Bool.false_and, Bool.and_true, ↓reduceIte, Bool.false_eq_true]
+      simp only [after, electra, compounding, decide_true, Bool.true_and, Bool.and_true,
+        ↓reduceIte, Bool.false_eq_true]
     · split
       · rename_i within
         have fits := Nat.lt_of_le_of_lt within.2 (UInt64.toNat_lt _)

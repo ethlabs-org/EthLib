@@ -125,20 +125,20 @@ theorem prEvent_drawAccepts_uniform_of_before_pectra (preset : Preset) (fork : B
 
 /-- From Electra, the draw accepts with probability `(⌊e * (2^16 - 1) / M⌋ + 1) / 2^16`.
 
-The digest is uniform, `e` is the balance and `M` the largest effective balance of the preset.
+The digest is uniform, `e` is the balance and `M` is `drawMax` of the fork.
 
 It needs `0 < M`, `e ≤ M`, and `M * (2^16 - 1) < 2^64`. -/
 theorem prEvent_drawAccepts_uniform_of_pectra (preset : Preset) (fork : Base.Fork)
     (electra : .pectra ≤ fork) (i : Nat) (e : Gwei)
-    (positive : 0 < preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
-    (balance : e.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
-    (fits : preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat * (2 ^ 16 - 1) < 2 ^ 64) :
+    (positive : 0 < (drawMax preset fork).toNat)
+    (balance : e.toNat ≤ (drawMax preset fork).toNat)
+    (fits : (drawMax preset fork).toNat * (2 ^ 16 - 1) < 2 ^ 64) :
     Pr{let random ← $ᵗ Bytes32}[drawAccepts preset fork random i e = .ok true] =
-      ((e.toNat * (2 ^ 16 - 1) / preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + 1 : Nat) : ℝ≥0∞) /
+      ((e.toNat * (2 ^ 16 - 1) / (drawMax preset fork).toNat + 1 : Nat) : ℝ≥0∞) /
         2 ^ 16 := by
   have small : i % 16 * 2 + 1 < 32 := by have := Nat.mod_lt i (by decide : 0 < 16); omega
   have same : (fun random : Bytes32 => drawAccepts preset fork random i e = .ok true) =
-      (fun random => preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat *
+      (fun random => (drawMax preset fork).toNat *
         ((random[i % 16 * 2]'(by omega)).toNat +
           256 * random[i % 16 * 2 + 1].toNat) ≤ e.toNat * (2 ^ 16 - 1)) := by
     funext random
@@ -150,12 +150,12 @@ theorem prEvent_drawAccepts_uniform_of_pectra (preset : Preset) (fork : Base.For
       intro same
       have impossible : i % 16 * 2 = i % 16 * 2 + 1 := congrArg Fin.val same
       omega)).prEvent_eq
-    (fun pair => preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat *
+    (fun pair => (drawMax preset fork).toNat *
       (pair.1.toNat + 256 * pair.2.toNat) ≤ e.toNat * (2 ^ 16 - 1))
   rw [prEvent_map] at selected
   rw [selected]
   rw [SampleableType.prEvent_uniformSample,
-    card_filter_byte_pairs (fun pair => preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat *
+    card_filter_byte_pairs (fun pair => (drawMax preset fork).toNat *
       (pair.1 + 256 * pair.2) ≤ e.toNat * (2 ^ 16 - 1)),
     card_draw_byte_pairs _ _ positive balance]
   rw [Fintype.card_prod]

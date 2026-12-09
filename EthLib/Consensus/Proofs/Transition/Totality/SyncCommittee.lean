@@ -38,8 +38,8 @@ variable {preset : Preset} {fork : Base.Fork}
 /-- The products of the draw fit in 64 bits for the mainnet and minimal presets, at every fork. -/
 theorem drawFits_presets (fork : Base.Fork) :
     DrawFits Preset.mainnet fork ∧ DrawFits Preset.minimal fork := by
-  unfold DrawFits
-  constructor <;> split <;> decide
+  unfold DrawFits drawMax
+  constructor <;> split <;> (try split) <;> decide
 
 /-- The seed lookahead is shorter than the history of mixes for the mainnet and minimal presets. -/
 theorem seedLookahead_lt_presets :
@@ -212,18 +212,18 @@ theorem computeBalanceWeightedSelection_ok {state : BeaconState preset fork}
 
 /-- A draw reads the same bytes and compares the same products at two forks.
 
-The two forks must be on the same side of Electra. -/
+The two forks must be on the same side of Electra and of PQ. -/
 theorem proposerDraw_eq_of_electra_iff {fork' : Base.Fork}
-    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) :
+    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (pq : .pq ≤ fork' ↔ .pq ≤ fork) :
     proposerDraw preset fork' = proposerDraw preset fork := by
   funext seed i balance
-  simp only [proposerDraw, drawHash, drawsPerHash, drawAccepts, electra]
+  simp only [proposerDraw, drawHash, drawsPerHash, drawAccepts, electra, pq]
 
 /-- The search of a balance-weighted selection is the same at two forks.
 
-The two forks must be on the same side of Electra. -/
+The two forks must be on the same side of Electra and of PQ. -/
 private theorem balanceWeightedSearch_eq_of_electra_iff {fork' : Base.Fork}
-    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (indices : Array ValidatorIndex)
+    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (pq : .pq ≤ fork' ↔ .pq ≤ fork) (indices : Array ValidatorIndex)
     (balances : Array Gwei) (order : Nat → Nat) (seed : Bytes32) (size : Nat) :
     ∀ left, ∀ {selected : Array ValidatorIndex} {bound : selected.size ≤ size} {i : Nat}
       (random' : { random // random = drawHash fork' seed i })
@@ -237,7 +237,7 @@ private theorem balanceWeightedSearch_eq_of_electra_iff {fork' : Base.Fork}
     simp only [drawHash, drawsPerHash, electra]
   have accepts : drawAccepts preset fork' = drawAccepts preset fork := by
     funext random i balance
-    simp only [drawAccepts, electra]
+    simp only [drawAccepts, electra, pq]
   intro left
   induction left using Nat.strongRecOn with
   | _ left ih =>
@@ -263,12 +263,12 @@ private theorem balanceWeightedSearch_eq_of_electra_iff {fork' : Base.Fork}
 
 /-- A balance-weighted selection is the same on two states with the same validators.
 
-The two forks must be on the same side of Electra. -/
+The two forks must be on the same side of Electra and of PQ. -/
 theorem computeBalanceWeightedSelection_eq_of_eq {fork' : Base.Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'}
     (validators : other.validators.data = state.validators.data)
-    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (indices : Array ValidatorIndex)
-    (seed : Bytes32) (size : UInt64) (shuffleIndices : Bool) :
+    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (pq : .pq ≤ fork' ↔ .pq ≤ fork)
+    (indices : Array ValidatorIndex) (seed : Bytes32) (size : UInt64) (shuffleIndices : Bool) :
     computeBalanceWeightedSelection other indices seed size shuffleIndices =
       computeBalanceWeightedSelection state indices seed size shuffleIndices := by
   have search : ∀ (balances : Array Gwei) (order : Nat → Nat),
@@ -276,7 +276,7 @@ theorem computeBalanceWeightedSelection_eq_of_eq {fork' : Base.Fork}
           (Nat.zero_le _) 0 ⟨drawHash fork' seed 0, rfl⟩ =
         balanceWeightedSearch preset fork indices balances order seed size.toNat #[]
           (Nat.zero_le _) 0 ⟨drawHash fork seed 0, rfl⟩ := fun balances order =>
-    balanceWeightedSearch_eq_of_electra_iff electra indices balances order seed _ _ _ _ rfl
+    balanceWeightedSearch_eq_of_electra_iff electra pq indices balances order seed _ _ _ _ rfl
   unfold computeBalanceWeightedSelection
   simp only [getValidator, validators, search]
 
@@ -383,7 +383,7 @@ theorem SyncDrawEnds.of_eq {fork' : Base.Fork}
   intro seed seedOk
   rw [getSeed_eq_of_eq mixes] at seedOk
   rw [getActiveValidatorIndices_eq_of_eq validators pq records,
-    computeBalanceWeightedSelection_eq_of_eq validators electra]
+    computeBalanceWeightedSelection_eq_of_eq validators electra pq]
   exact ends seed seedOk
 
 /-- The indices of the next sync committee are drawn under the bounds of the update.

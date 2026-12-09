@@ -311,9 +311,9 @@ theorem validateGloasBeaconBlock_eq
         (ignoreUnless (!future) "block is from a future slot").andThen fun _ =>
         (ignoreUnless (decide (finalizedSlot < signed.message.slot))
           "block is not from a slot greater than the latest finalized slot").andThen fun _ =>
-        (checkBlockBodyLimits gloas signed.message.body).andThen fun _ =>
-        (checkExecutionRequestsLimits gloas
-          (signed.message.body.parentExecutionRequests gloas)).andThen fun _ =>
+        (rejectUnless (decide (fork < .pq ∨ getAttestationSignatureCount signed.message.body ≤
+            preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat))
+          "too many attestation signatures").andThen fun _ =>
         (rejectUnless valid "invalid proposer signature").andThen fun _ =>
         (ignoreUnless (!(Store.parentPayloadStatus signed.message parent == .full) ||
             store.isPayloadVerified gloas signed.message.parentRoot)
@@ -337,10 +337,6 @@ theorem validateGloasBeaconBlock_eq
     proposerOf, bidOf, bind, Except.bind, pure, Except.pure, Except.mapError, ignoreUnless_andThenM,
     ignoreUnless_andThen, rejectUnless_andThenM, rejectUnless_andThen,
     apply_ite (Except.ok (ε := ForkChoiceError))]
-  cases checkBlockBodyLimits gloas signed.message.body <;>
-    cases checkExecutionRequestsLimits gloas (signed.message.body.parentExecutionRequests gloas) <;>
-    simp only [ValidationResult.andThenM, ValidationResult.andThen, pure, Except.pure,
-      apply_ite (Except.ok (ε := ForkChoiceError))]
 
 /-- From Gloas a block is valid exactly when every check passes, once its inputs are computed. -/
 theorem validateGloasBeaconBlock_eq_accept
@@ -361,9 +357,8 @@ theorem validateGloasBeaconBlock_eq_accept
     validateGloasBeaconBlock config checks seen store gloas signed currentTimeMs = .ok accept ↔
       (signed.message.slot, signed.message.proposerIndex) ∉ seen.proposerSlots ∧
         future = false ∧ finalizedSlot < signed.message.slot ∧
-        checkBlockBodyLimits gloas signed.message.body = accept ∧
-        checkExecutionRequestsLimits gloas
-          (signed.message.body.parentExecutionRequests gloas) = accept ∧
+        (.pq ≤ fork → getAttestationSignatureCount signed.message.body ≤
+          preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat) ∧
         valid = true ∧
         (Store.parentPayloadStatus signed.message parent = .full →
           store.isPayloadVerified gloas signed.message.parentRoot = true) ∧
@@ -377,7 +372,15 @@ theorem validateGloasBeaconBlock_eq_accept
           bid.parentBlockHash = advanced.latestBlockHash gloas) := by
   rw [validateGloasBeaconBlock_eq clock start known parentKnown head found signature checkpoint
     slots proposerOf bidOf]
-  simp only [Except.ok.injEq, andThen_eq_accept, ignoreUnless_eq_accept, rejectUnless_eq_accept]
+  -- The signature check passes before PQ, and from PQ when the count is within the cap.
+  have cap : (fork < .pq ∨ getAttestationSignatureCount signed.message.body ≤
+      preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat) ↔ (.pq ≤ fork →
+        getAttestationSignatureCount signed.message.body ≤
+          preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat) :=
+    ⟨fun passed pq => passed.resolve_left (Nat.not_lt_of_le pq),
+      fun within => (Nat.lt_or_ge fork.ctorIdx Fork.pq.ctorIdx).imp_right within⟩
+  simp only [Except.ok.injEq, andThen_eq_accept, ignoreUnless_eq_accept, rejectUnless_eq_accept,
+    decide_eq_true_eq, cap]
   simp
   grind
 
@@ -394,11 +397,8 @@ theorem isPayloadVerified_of_validateGloasBeaconBlock
   · unfold validateGloasBeaconBlock at accepted
     simp only [known, full, verified, beq_self_eq_true, Bool.not_true, Bool.false_or,
       ignoreUnless_andThenM, rejectUnless_andThenM, bind, Except.bind] at accepted
-    revert accepted
-    generalize checkExecutionRequestsLimits gloas _ = requestLimits
-    cases checkBlockBodyLimits gloas signed.message.body <;> cases requestLimits <;>
-      simp only [ValidationResult.andThenM] <;>
-      repeat' (first | split | intro)
+    simp only [Bool.false_eq_true, ↓reduceIte] at accepted
+    repeat' split at accepted
     all_goals simp_all [pure, Except.pure, Except.mapError]
   · rfl
 

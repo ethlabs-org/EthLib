@@ -24,7 +24,7 @@ variable {preset : Preset} {fork : Base.Fork}
 /-- The operations of an epoch, in specification order. -/
 inductive EpochStage where
   | justification | inactivity | rewards | reserveRewards | registry | slashings | eth1Reset
-  | pendingDeposits | pendingConsolidations | payments | effectiveBalances
+  | pendingDeposits | pendingConsolidations | seats | payments | effectiveBalances
   | slashingsReset | randaoReset | history | participation | syncCommittees
   | proposerLookahead | ptcWindow | preregistrationExpiry
   deriving DecidableEq
@@ -34,7 +34,7 @@ namespace EpochStage
 /-- The operations before builder payments. -/
 def prefixStages : List EpochStage :=
   [.justification, .inactivity, .rewards, .reserveRewards, .registry, .slashings, .eth1Reset,
-    .pendingDeposits, .pendingConsolidations]
+    .pendingDeposits, .pendingConsolidations, .seats]
 
 /-- Payments and balance updates, followed by the resets and history update. -/
 def middleStages : List EpochStage :=
@@ -90,6 +90,12 @@ def action (config : Config) (checks : SignatureChecks) (stage : EpochStage)
     else pure state
   | .pendingConsolidations =>
     if electra : .pectra ≤ fork then processPendingConsolidations state electra else pure state
+  | .seats =>
+    if pq : .pq ≤ fork then do
+      let state ← liftAccessor (pruneAttesterRecords state pq)
+      let state ← liftAccessor (processSeatUpdates config state pq)
+      liftAccessor (exitUnseatedEntrants config state pq)
+    else pure state
   | .payments =>
     if gloas : .glamsterdam ≤ fork then liftAccessor (processBuilderPendingPayments state gloas)
     else pure state
@@ -130,6 +136,12 @@ def Edge (config : Config) (checks : SignatureChecks) (stage : EpochStage)
     if h : .pectra ≤ fork then processPendingDepositsAtFork config checks s h = .ok t else s = t
   | .pendingConsolidations =>
     if h : .pectra ≤ fork then processPendingConsolidations s h = .ok t else s = t
+  -- From PQ the seat pass: the prune, the seat updates, then the exits of unseated entrants.
+  | .seats =>
+    if h : .pq ≤ fork then ∃ pruned seated, pruneAttesterRecords s h = .ok pruned ∧
+      processSeatUpdates config pruned h = .ok seated ∧
+      exitUnseatedEntrants config seated h = .ok t
+    else s = t
   | .payments =>
     if h : .glamsterdam ≤ fork then processBuilderPendingPayments s h = .ok t else s = t
   | .effectiveBalances => processEffectiveBalanceUpdates s = .ok t
@@ -162,7 +174,7 @@ def startsAt : EpochStage → Fork
   | .pendingDeposits | .pendingConsolidations => .pectra
   | .proposerLookahead => .fusaka
   | .payments | .ptcWindow => .glamsterdam
-  | .reserveRewards | .preregistrationExpiry => .pq
+  | .reserveRewards | .seats | .preregistrationExpiry => .pq
 
 /-- Before the fork at which it starts, a stage keeps the state. -/
 theorem action_of_lt_startsAt {config : Config} {checks : SignatureChecks} {stage : EpochStage}
@@ -181,7 +193,8 @@ theorem action_cases {config : Config} {checks : SignatureChecks} {stage : Epoch
   cases stage <;> simp only [action, Edge]
   all_goals first
     | rfl
-    | split <;> simp only [liftAccessor_ok, pure, Except.pure, Except.ok.injEq]
+    | split <;> simp only [liftAccessor_ok, pure, Except.pure, Except.ok.injEq, bind_ok_iff,
+        exists_and_left]
 
 end EpochStage
 
@@ -294,9 +307,15 @@ def epochBeforePayments (config : Config) (checks : SignatureChecks)
   let state ← processRegistryUpdates config state
   let state ← processSlashings state
   let state ← (if before : fork < .hegota then processEth1DataReset before state else pure state)
-  processPendingBalances config checks state
+  let state ← processPendingBalances config checks state
+  -- From PQ the seat pass follows the pending consolidations.
+  if pq : .pq ≤ fork then do
+    let state ← liftAccessor (pruneAttesterRecords state pq)
+    let state ← liftAccessor (processSeatUpdates config state pq)
+    liftAccessor (exitUnseatedEntrants config state pq)
+  else pure state
 
-/-- The payment prefix is the first nine stages, including its error results. -/
+/-- The payment prefix is the first ten stages, including its error results. -/
 theorem epochBeforePayments_eq_run (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) :
     epochBeforePayments config checks state = run (action config checks) prefixStages state := by
@@ -355,7 +374,7 @@ theorem processEpoch_trace {config : Config} {checks : SignatureChecks}
     EpochTrace (action config checks) epochStages state after :=
   run_ok_iff.mp ((processEpoch_eq_run config checks state).symm.trans computed)
 
-/-- The stages before the builder payments are the first nine stages of the schedule. -/
+/-- The stages before the builder payments are the first ten stages of the schedule. -/
 theorem stagesBefore_payments : stagesBefore .payments = prefixStages := rfl
 
 /-- Before a fork, a trace of stages that all start at that fork or later ends where it starts. -/
@@ -454,19 +473,20 @@ theorem EpochPrefix.depositTrace {config : Config} {checks : SignatureChecks}
     .slashings, .eth1Reset]) (ys := [.pendingDeposits])).mpr
     ⟨reset, epoch.trace, .cons (action_cases.mpr depositsOk) .nil⟩
 
-/-- The seven stages, then the pending deposits and consolidations, reach the payments. -/
+/-- The seven stages, the pending deposits and consolidations and the seats reach the payments. -/
 theorem EpochPrefix.epochBeforePayments {config : Config} {checks : SignatureChecks}
-    {s reset deposited consolidated : BeaconState preset fork}
+    {s reset deposited consolidated seated : BeaconState preset fork}
     (epoch : EpochPrefix config checks s reset)
     (depositsOk : Edge config checks .pendingDeposits reset deposited)
-    (consolidationsOk : Edge config checks .pendingConsolidations deposited consolidated) :
-    epochBeforePayments config checks s = .ok consolidated := by
+    (consolidationsOk : Edge config checks .pendingConsolidations deposited consolidated)
+    (seatsOk : Edge config checks .seats consolidated seated) :
+    epochBeforePayments config checks s = .ok seated := by
   rw [epochBeforePayments_eq_run]
   exact run_ok_iff.mpr ((append_iff (xs := [.justification, .inactivity, .rewards,
     .reserveRewards, .registry, .slashings, .eth1Reset, .pendingDeposits])
-    (ys := [.pendingConsolidations])).mpr
+    (ys := [.pendingConsolidations, .seats])).mpr
     ⟨deposited, epoch.depositTrace depositsOk,
-      .cons (action_cases.mpr consolidationsOk) .nil⟩)
+      .cons (action_cases.mpr consolidationsOk) (.cons (action_cases.mpr seatsOk) .nil)⟩)
 
 /-- A trace of the seven stages of an epoch before the pending deposits names its states. -/
 theorem EpochPrefix.of_trace {config : Config} {checks : SignatureChecks}
@@ -490,14 +510,14 @@ theorem EpochPrefix.of_trace {config : Config} {checks : SignatureChecks}
 
 /-- Split an epoch trace after the effective balance updates.
 
-It names the state after each of the first eleven stages, with the equation of each stage.
+It names the state after each of the first twelve stages, with the equation of each stage.
 
 The trace of the eight later stages follows. -/
 theorem EpochTrace.through_effectiveBalances {config : Config} {checks : SignatureChecks}
     {state after : BeaconState preset fork}
     (trace : EpochTrace (action config checks) epochStages state after) :
-    ∃ justified scored rewarded reserved registered slashed reset deposited consolidated settled
-        updated,
+    ∃ justified scored rewarded reserved registered slashed reset deposited consolidated seated
+        settled updated,
       action config checks .justification state = .ok justified ∧
       action config checks .inactivity justified = .ok scored ∧
       action config checks .rewards scored = .ok rewarded ∧
@@ -507,14 +527,15 @@ theorem EpochTrace.through_effectiveBalances {config : Config} {checks : Signatu
       action config checks .eth1Reset slashed = .ok reset ∧
       action config checks .pendingDeposits reset = .ok deposited ∧
       action config checks .pendingConsolidations deposited = .ok consolidated ∧
-      action config checks .payments consolidated = .ok settled ∧
+      action config checks .seats consolidated = .ok seated ∧
+      action config checks .payments seated = .ok settled ∧
       action config checks .effectiveBalances settled = .ok updated ∧
       EpochTrace (action config checks)
         [.slashingsReset, .randaoReset, .history, .participation, .syncCommittees,
           .proposerLookahead, .ptcWindow, .preregistrationExpiry] updated after := by
   change EpochTrace _ (.justification :: .inactivity :: .rewards :: .reserveRewards :: .registry ::
-    .slashings :: .eth1Reset :: .pendingDeposits :: .pendingConsolidations :: .payments ::
-    .effectiveBalances :: [.slashingsReset, .randaoReset, .history, .participation,
+    .slashings :: .eth1Reset :: .pendingDeposits :: .pendingConsolidations :: .seats ::
+    .payments :: .effectiveBalances :: [.slashingsReset, .randaoReset, .history, .participation,
       .syncCommittees, .proposerLookahead, .ptcWindow, .preregistrationExpiry]) _ _ at trace
   obtain _ | ⟨justifiedOk, trace⟩ := trace
   obtain _ | ⟨scoredOk, trace⟩ := trace
@@ -525,14 +546,16 @@ theorem EpochTrace.through_effectiveBalances {config : Config} {checks : Signatu
   obtain _ | ⟨resetOk, trace⟩ := trace
   obtain _ | ⟨depositedOk, trace⟩ := trace
   obtain _ | ⟨consolidatedOk, trace⟩ := trace
+  obtain _ | ⟨seatedOk, trace⟩ := trace
   obtain _ | ⟨settledOk, trace⟩ := trace
   obtain _ | ⟨updatedOk, trace⟩ := trace
-  exact ⟨_, _, _, _, _, _, _, _, _, _, _, justifiedOk, scoredOk, rewardedOk, reservedOk,
-    registeredOk, slashedOk, resetOk, depositedOk, consolidatedOk, settledOk, updatedOk, trace⟩
+  exact ⟨_, _, _, _, _, _, _, _, _, _, _, _, justifiedOk, scoredOk, rewardedOk, reservedOk,
+    registeredOk, slashedOk, resetOk, depositedOk, consolidatedOk, seatedOk, settledOk, updatedOk,
+    trace⟩
 
 /-- The stages of an epoch from one state to another, cut after the builder payments.
 
-It names the state after each of the first ten stages, with the equation of each stage.
+It names the state after each of the first eleven stages, with the equation of each stage.
 
 Then come the stages between the payments and the effective balance updates, as a trace.
 
@@ -575,10 +598,14 @@ structure EpochPaymentsRun (config : Config) (checks : SignatureChecks)
   consolidated : BeaconState preset fork
   /-- The pending consolidations lead from the state after the deposits. -/
   consolidatedOk : action config checks .pendingConsolidations deposited = .ok consolidated
+  /-- The state after the seat pass, from PQ. -/
+  seated : BeaconState preset fork
+  /-- The seat pass leads from the state after the consolidations. -/
+  seatedOk : action config checks .seats consolidated = .ok seated
   /-- The state after the builder payments. -/
   paid : BeaconState preset fork
-  /-- The builder payments lead from the state after the consolidations. -/
-  paidOk : action config checks .payments consolidated = .ok paid
+  /-- The builder payments lead from the state after the seat pass. -/
+  paidOk : action config checks .payments seated = .ok paid
   /-- The state before the effective balance updates. -/
   settled : BeaconState preset fork
   /-- A trace of the stages between the payments and the effective balance updates. -/
@@ -597,12 +624,12 @@ theorem EpochTrace.through_payments {config : Config} {checks : SignatureChecks}
     (trace : EpochTrace (action config checks) epochStages state after) :
     Nonempty (EpochPaymentsRun config checks state after) := by
   rw [epochStages_eq_cut .payments] at trace
-  obtain ⟨consolidated, paid, head, paidOk, tail⟩ := EpochTrace.cut.mp trace
+  obtain ⟨seated, paid, head, paidOk, tail⟩ := EpochTrace.cut.mp trace
   obtain ⟨settled, updated, between, updatedOk, tail⟩ :=
     tail.cut_after (last := .effectiveBalances) (by decide)
-  -- The stages before the payments are the first nine stages of the schedule.
+  -- The stages before the payments are the first ten stages of the schedule.
   change EpochTrace _ [.justification, .inactivity, .rewards, .reserveRewards, .registry,
-    .slashings, .eth1Reset, .pendingDeposits, .pendingConsolidations] _ _ at head
+    .slashings, .eth1Reset, .pendingDeposits, .pendingConsolidations, .seats] _ _ at head
   obtain _ | ⟨justifiedOk, head⟩ := head
   obtain _ | ⟨scoredOk, head⟩ := head
   obtain _ | ⟨rewardedOk, head⟩ := head
@@ -612,10 +639,11 @@ theorem EpochTrace.through_payments {config : Config} {checks : SignatureChecks}
   obtain _ | ⟨resetOk, head⟩ := head
   obtain _ | ⟨depositedOk, head⟩ := head
   obtain _ | ⟨consolidatedOk, head⟩ := head
+  obtain _ | ⟨seatedOk, head⟩ := head
   cases head
   exact ⟨⟨_, justifiedOk, _, scoredOk, _, rewardedOk, _, reservedOk, _, registeredOk, _,
-    slashedOk, _, resetOk, _, depositedOk, _, consolidatedOk, paid, paidOk, settled, between,
-    updated, updatedOk, tail⟩⟩
+    slashedOk, _, resetOk, _, depositedOk, _, consolidatedOk, _, seatedOk, paid, paidOk, settled,
+    between, updated, updatedOk, tail⟩⟩
 
 /-- An epoch splits at its registry updates.
 
@@ -628,11 +656,11 @@ theorem processEpoch_registryCut {config : Config} {checks : SignatureChecks}
         state ready ∧
       processRegistryUpdates config ready = .ok registered ∧
       EpochTrace (action config checks)
-        ([.slashings, .eth1Reset, .pendingDeposits, .pendingConsolidations] ++
+        ([.slashings, .eth1Reset, .pendingDeposits, .pendingConsolidations, .seats] ++
           middleStages ++ tailStages) registered after := by
   have trace := processEpoch_trace computed
   change EpochTrace _ ([.justification, .inactivity, .rewards, .reserveRewards] ++
-    (.registry :: ([.slashings, .eth1Reset, .pendingDeposits, .pendingConsolidations] ++
+    (.registry :: ([.slashings, .eth1Reset, .pendingDeposits, .pendingConsolidations, .seats] ++
       middleStages ++ tailStages))) state after at trace
   obtain ⟨ready, before, rest⟩ := append_iff.mp trace
   cases rest with
