@@ -1063,9 +1063,9 @@ private theorem frame_of_action {f : Fork} (electra : .pectra ≤ f) (pq : .pq �
     {stage : EpochStage} {a b : BeaconState preset f}
     (computed : EpochStage.action config checks stage a = .ok b)
     (other : stage ≠ .registry ∧ stage ≠ .pendingDeposits ∧ stage ≠ .pendingConsolidations ∧
-      stage ≠ .effectiveBalances) : Frame electra a b := by
+      stage ≠ .effectiveBalances) (seats : stage ≠ .seats := by decide) : Frame electra a b := by
   have edge := EpochStage.action_cases.mp computed
-  obtain ⟨records', validators, slot, -⟩ := edge.attesterRecords other
+  obtain ⟨records', validators, slot, -⟩ := edge.attesterRecords other seats
   exact ⟨records', validators, slot, queues_epochStage electra pq edge ⟨other.1, other.2.1⟩⟩
 
 /-- A frame keeps the total active balance. -/
