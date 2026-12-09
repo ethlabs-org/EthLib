@@ -67,8 +67,8 @@ Each family keeps its statement. The column "Ring change" says what reads differ
 | Statement, informally | Sketch | Model name | Owner |
 | --- | --- | --- | --- |
 | **Membership** (`PqRing.Membership` M1–M4, `work/caspar/pq-ring-membership` off 36e2ed433). The core ⊆ registered attesting candidates, with no duplicates; `orbit ⊆ pool = candidates \ core`, so `core ∩ orbit = ∅`; `orbit.length = min(ORBIT_SIZE, pool.length)` ≤ `ORBIT_SIZE`; `orbitCandidateCount = pool.length` | :10–14, :228–243, :330 | `computeCore`, `computeOrbit`, `processAttestingSetUpdate` | lane E (membership); R3 (slots and windows) |
-| **Orbit has no duplicates.** It needs `compute_shuffled_index` to be a permutation (the lemma L8 reuses for U2, r564) and the registered indices to be unique | :260–268 | `computeOrbit`, `registeredIndices` | unclaimed |
-| **Core size and order.** `core.length ≤ MAX_ACTIVE_VALIDATORS` after an update, given it before; the core and the orbit are sorted | :178–191, :225, :266 | `enterCore`, `computeCore`, `computeOrbit` | unclaimed |
+| **Orbit has no duplicates.** It needs `compute_shuffled_index` to be a permutation (the lemma L8 reuses for U2, r564) and the registered indices to be unique | :260–268 | `computeOrbit`, `registeredIndices` | L8, M5, with a run-level Nodup discharge from `RegistrationsAppend` (r570) |
+| **Core size and order.** `core.length ≤ MAX_ACTIVE_VALIDATORS` after an update, given it before; the core and the orbit are sorted | :178–191, :225, :266 | `enterCore`, `computeCore`, `computeOrbit` | lane E (r570) |
 | **Accumulator matches the admitted entrants.** `coreEntryBalance` after an update is the budget left when an entrant waits, and 0 otherwise | :202–225 | `admitEntrants`, `computeCore` | lane E (membership, M1–M4); R3 (slots and windows) |
 | **Core monotone in candidacy.** The core of e+1 is the core of e less non-candidates, plus entrants, less displaced members. A displaced member has the smallest EB, the highest index on a tie, and the entrant's EB is strictly larger. Kernel control: `PqRing.EnterCoreControl` | :173–191, :210–211 | `canEnterCore`, `enterCore`, `getSmallestCoreValidatorIndex` | lane E |
 | **No exiting entrant.** Every validator that enters the core has `exit_epoch = FAR_FUTURE_EPOCH` | :61, :149–160 | `getCoreEntrants` | lane E |
@@ -85,9 +85,10 @@ Each family keeps its statement. The column "Ring change" says what reads differ
 | **Unscaled outside the orbit.** Core rewards, and inactivity penalties everywhere, are not scaled | :296–300 | `scaleOrbitDeltas` | L6 (r559) |
 | **Byzantine orbit stake is a hypothesis; accountable safety.** Safety statements take a bound on Byzantine stake in the orbit as a premise, and orbit membership is never assumed honest. ≥ ⅓ of counted stake is slashable, less the orbit weight and less one epoch's entrants (:64–67) | :64–67 | statement premise | bc0d (r568). L6 keeps orbit issuance and the unscaled row; group 1 keeps the crossing port |
 | **Upgrade sets.** `upgradeAttestingSets` writes F and F+1: the core is the top `MAX_ACTIVE_VALIDATORS` entrants with no budget, the orbit is drawn from the rest, F−2 and F−1 are empty, and `coreEntryBalance = 0` | :82, :303–313 | `upgradeAttestingSets`, `upgradeAttestingSet`, `initialRingState` | L8, U1–U6 (r558) |
-| **Upgrade burst.** The core of F+2 differs from that of F+1 by at most one budget, not the whole top N | :65, :303 | the same plus `computeCore` | L8, U1–U6 (r558) |
+| **Upgrade burst.** The EB added to the core of F+2 over that of F+1 is at most one budget, not the whole top N. Only the added EB is bounded: incumbents that stop being candidates drop out free (a5f9, r570) | :65, :303 | the same plus `computeCore` | L8, U1–U6 (r558) |
 | **Window.** `getActiveValidatorIndices s e` is defined for `current − 2 ≤ e ≤ current + MIN_SEED_LOOKAHEAD + 1`; a read outside fails the epoch assert (`epochOutsideRing`) | :69–78, :118–125 | `getActiveValidatorIndices` | lane D, W0–W3 (r564); `staleAttestingSet` is R3's row above |
 | **Fast confirmation reads the pulled-up head state** (`get_slot_committee`), so it never asks a ring outside its window | :76–78 | not in the model yet; waits for the spec's fork-choice override | lane D, FC1/FC2 (r564) |
+| **Crossing safety, reusing M6g.** Port `withoutPq` and the IndexDrift chain, and restate the upgrade and PQ drift terms for the ring (crossing section 1) | :64–67 | ring drift bound (R4) | group 1, `work/caspar/pq-ring-g1`, held until R4's drift bound (r570) |
 | **Ordering.** `process_attesting_set_update` runs after the EB updates and before `process_ptc_window`, so the PTC of E+2 reads the set of E+2 | :74, :271–279 | to place in the epoch schedule when the spec lands | waits for the spec branch |
 | **Proposers are candidates.** A proposer at PQ has a finalized registration, as the core and the orbit do | :38 | waits for the spec's proposer rule | waits for the spec branch |
 
@@ -108,7 +109,7 @@ This section is read only and checks two questions. Sources: ethereum/EthLib `Co
 - upstream `getActiveValidatorIndices` is every active validator at every fork, and its PQ state has preregistrations and an aggregation-committee window;
 - ours has Heze `validatorPqRegistrations`, and attester records at PQ, which become the ring.
 
-**On hold (r556)** until R3/R4's ring drift bound exists, which it plugs into. **The port is roughly:** `withoutPq` plus IndexDrift, QuorumIndices, IndexSafety, EvidenceAt, DriftBridge and IndexApriori, reused as they are. UpgradeDrift and the second half of CrossingApriori would then be rewritten for the ring's upgrade and PQ drift.
+**Group 1 claims it (r570), on `work/caspar/pq-ring-g1`, held** until R4's ring drift bound exists, which it plugs into. **The port is roughly:** `withoutPq` plus IndexDrift, QuorumIndices, IndexSafety, EvidenceAt, DriftBridge and IndexApriori, reused as they are. UpgradeDrift and the second half of CrossingApriori would then be rewritten for the ring's upgrade and PQ drift.
 
 **The model difference that blocks plain reuse:** the counted set at PQ is a selection, not the active set.
 
