@@ -662,8 +662,9 @@ flags, 54, times the increments of the budget, over 64.
 
 The flags of the previous epoch can be set by more increments than are active, so the bound counts
 the increments of the budget. -/
-def Preset.reserveCreditCeiling (preset : Preset) (budget : Nat) : Nat :=
-  preset.baseRewardCeiling * 54 * preset.budgetIncrements budget / 64
+def Preset.reserveCreditCeiling (preset : Preset) (budget : Nat)
+    (cap : Nat := preset.largestEffectiveBalance) : Nat :=
+  preset.baseRewardCeiling cap * 54 * preset.budgetIncrements budget / 64
 
 /-- A sum of flag rewards succeeds when each product fits, and is at most its weights in the base
 reward times a bound on the increments, over 64. -/
@@ -790,32 +791,33 @@ Each balance before the stage must be at most a ceiling that leaves room for one
 Each reserve validator is credited once, so each balance after the stage is at most the ceiling
 plus that credit. -/
 theorem processReserveRewards_total {config : Config} {pq : .pq ≤ fork}
-    {budget scoreBound ceiling : Nat}
+    {cap budget scoreBound ceiling : Nat}
     -- The divisors must be positive, and the bounds of the rewards must fit.
-    (positive : preset.DivisorsPositive) (fit : RewardsFit preset config budget scoreBound)
+    (positive : preset.DivisorsPositive)
+    (fit : RewardsFit preset config cap budget scoreBound)
     (quotient : config.RESERVE_REWARD_QUOTIENT ≠ 0)
     -- The registry must stay within its limit, with one balance for each validator.
     (within : state.RegistryWithinLimit) (matched : BalancesMatch state)
     -- Each effective balance must be at most the largest cap.
     (capped : ∀ validator ∈ state.validators.data,
-      validator.effectiveBalance.toNat ≤ preset.largestEffectiveBalance)
+      validator.effectiveBalance.toNat ≤ cap)
     -- The sum of the effective balances must be at most the budget.
     (summed : effectiveBalanceSum state ≤ budget)
     -- Each balance must be at most the ceiling, with room for one credit.
     (funded : ∀ balance ∈ state.balances.data, balance.toNat ≤ ceiling)
-    (room : ceiling + preset.reserveCreditCeiling budget < 2 ^ 64)
+    (room : ceiling + preset.reserveCreditCeiling budget cap < 2 ^ 64)
     -- The test for a leak must succeed, and each list of flags must match the registry.
     (finalized : FinalizedSettled state) (sized : ParticipationMatches state)
     -- The curve of the base reward must fit.
     (curveRoom : BaseRewardRoom state) :
     ∃ after, processReserveRewards config state pq = .ok after ∧
       ∀ balance ∈ after.balances.data,
-        balance.toNat ≤ ceiling + preset.reserveCreditCeiling budget := by
+        balance.toNat ≤ ceiling + preset.reserveCreditCeiling budget cap := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
   have okBind {α β ε : Type} (a : α) (f : α → Except ε β) : (Except.ok a >>= f) = f a := rfl
   have liftOk {α : Type} (a : α) : liftAccessor (.ok a : Except AccessorError α) = .ok a := rfl
   have widen : ∀ balance ∈ state.balances.data,
-      balance.toNat ≤ ceiling + preset.reserveCreditCeiling budget :=
+      balance.toNat ≤ ceiling + preset.reserveCreditCeiling budget cap :=
     fun balance member => Nat.le_trans (funded balance member) (Nat.le_add_right _ _)
   unfold processReserveRewards
   split
@@ -872,7 +874,8 @@ theorem processReserveRewards_total {config : Config} {pq : .pq ≤ fork}
           ∀ balance, s.balances.data[x.toNat]? = some balance → balance.toNat ≤ ceiling)
       (fun s => s.validators = state.validators ∧
         s.balances.data.size = state.balances.data.size ∧
-        ∀ balance ∈ s.balances.data, balance.toNat ≤ ceiling + preset.reserveCreditCeiling budget)
+        ∀ balance ∈ s.balances.data,
+          balance.toNat ≤ ceiling + preset.reserveCreditCeiling budget cap)
       ?_ indices state distinct
       (fun x member => ⟨(inside x member).1,
         fun balance read => funded balance (Array.mem_of_getElem? read)⟩) ⟨rfl, rfl, widen⟩)
@@ -885,7 +888,7 @@ theorem processReserveRewards_total {config : Config} {pq : .pq ≤ fork}
   split
   · exact ⟨s, rfl, ⟨validators, sizes, bounded⟩, fun _ _ held => held⟩
   -- The base reward fits under its bound.
-  have ceilingLt : preset.baseRewardCeiling < 2 ^ 64 := by
+  have ceilingLt : preset.baseRewardCeiling cap < 2 ^ 64 := by
     have numerator := fit.flagNumerator _ (List.getElem_mem (l := PARTICIPATION_FLAG_WEIGHTS)
       (n := 0) (by decide))
     have weight : 0 < PARTICIPATION_FLAG_WEIGHTS[0].toNat := by decide
@@ -914,7 +917,7 @@ theorem processReserveRewards_total {config : Config} {pq : .pq ≤ fork}
     rw [UInt64.le_iff_toNat_le, UInt64.toNat_div]
     exact Nat.div_le_self _ _
   have creditLe : (reward - reward / config.RESERVE_REWARD_QUOTIENT).toNat ≤
-      preset.reserveCreditCeiling budget := by
+      preset.reserveCreditCeiling budget cap := by
     rw [UInt64.toNat_sub_of_le _ _ shareLe]
     unfold Preset.reserveCreditCeiling
     have scaled := Nat.mul_le_mul_right (preset.budgetIncrements budget)
