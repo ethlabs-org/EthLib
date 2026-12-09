@@ -324,7 +324,7 @@ private theorem Shaped.le_drawCap_of_electra (shaped : Shaped state) (electra : 
   have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt early
   simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, notPq, decide_false,
     Bool.false_and, Bool.false_eq_true, electra, ↓reduceIte] at this
-  simp only [drawCap, electra, ↓reduceIte]
+  simp only [drawCap, electra, ↓reduceIte, drawMax_of_lt_pq preset early]
   split at this <;> omega
 
 /-- The increment is positive. -/
@@ -754,9 +754,14 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
       rw [kept]
       have := shaped.le_drawCap_of_electra (by decide) (by decide) conditions.caps.compounding
         pre.validators.data[i] (Array.getElem_mem hi)
-      have hegota : Fork.pectra ≤ Fork.hegota := by decide
-      have pq : Fork.pectra ≤ Fork.pq := by decide
-      simpa only [drawCap, hegota, pq, ↓reduceIte] using this
+      -- The cap of the draw only rises at the upgrade.
+      have rises : drawCap preset .hegota ≤ drawCap preset .pq := by
+        have hegota : Fork.pectra ≤ Fork.hegota := by decide
+        have pq : Fork.pectra ≤ Fork.pq := by decide
+        simp only [drawCap, hegota, pq, ↓reduceIte, drawMax, Nat.not_le_of_lt
+          (show Fork.hegota < Fork.pq by decide), (show Fork.pq ≤ Fork.pq from Nat.le_refl _)]
+        exact UInt64.le_iff_toNat_le.mp conditions.caps.pq
+      omega
     have few : out.size ≤ 2 ^ 40 := by rw [size]; exact sizeLe.trans load.2.2
     exact ⟨validators ▸ few, drawn delay out outOk offset within (live offset within) capped few
       post validators mixes registrations⟩

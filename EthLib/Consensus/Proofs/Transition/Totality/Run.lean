@@ -606,6 +606,13 @@ theorem processSlotsAcross_exists_ok_emptyGenesisState {slot : Slot} (later : 0 
         omega) reachedOk
       rw [phase0] at pq
       exact absurd pq (by decide))
+    (fun steps short reached reachedOk _ => by
+      have phase0 := advanceSlotsAcross_phase0 steps (by
+        rw [slot0, Nat.zero_add]
+        change steps / 32 < 74240
+        omega) reachedOk
+      rw [phase0]
+      decide)
   exact ⟨after, computed⟩
 
 end EthLib.Consensus

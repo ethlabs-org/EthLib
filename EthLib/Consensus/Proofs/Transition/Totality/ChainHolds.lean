@@ -1136,12 +1136,13 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
         budget := max_le ((le_max_left _ _).trans run.effectiveStart) effectiveLe
     have tripled := run.tripled
     have within := (RunBounded.size_le cachedBounded).trans run.load.1
+    have perIncrement := (run.fit .phase0 (by decide)).perIncrement
     have supplied := processEpoch_supply_le_of_signers within (increment_pos run.positive)
-      run.fit.perIncrement (by omega) budgeted cachedHolds.shaped.participationMatches
+      perIncrement (by omega) budgeted cachedHolds.shaped.participationMatches
       cachedHolds.resolved (signers boundaryNat slotRun.cached slotRun.cachedOk) epochedOk
     rw [reserveZero, Nat.add_zero] at supplied
     have potential := processEpoch_supplyPotential_le within (increment_pos run.positive)
-      run.fit.perIncrement (by omega) budgeted cachedHolds.invariant.balancesMatch
+      perIncrement (by omega) budgeted cachedHolds.invariant.balancesMatch
       cachedHolds.queued.invariant cachedHolds.shaped.participationMatches
       cachedHolds.resolved (signers boundaryNat slotRun.cached slotRun.cachedOk) epochedOk
     have slashedLe := processEpoch_slashedBalanceSum_le epochedOk
