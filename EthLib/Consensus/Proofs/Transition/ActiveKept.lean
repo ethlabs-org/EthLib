@@ -336,83 +336,61 @@ theorem replaceAttestingValidator_of {pq : .pq ≤ fork}
        subst rest
        exact records _ _)
 
-/-- From PQ, a relation holds across a top-up when it holds across a balance increase, a move into
-the attesting set and a write of the attester records. -/
-theorem applyTopUp_of {pq : .pq ≤ fork}
+/-- A relation holds across a pending deposit when it holds across its three writes.
+
+They are a balance increase, an appended validator and, from PQ, a registration of its PQ data.
+
+Every other path of the deposit keeps the state. -/
+theorem applyPendingDeposit_of
     (R : BeaconState preset fork → BeaconState preset fork → Prop)
     (refl : ∀ s, R s s) (trans : ∀ {a b c}, R a b → R b c → R a c)
     (increase : ∀ {s t : BeaconState preset fork} {index : ValidatorIndex} {amount : Gwei},
       increaseBalance s index amount = .ok t → R s t)
-    (move : ∀ {s t : BeaconState preset fork} {index : ValidatorIndex} {balance : Gwei}
-      {epoch : Epoch}, moveToAttestingSet config s pq index balance = .ok (t, epoch) → R s t)
-    (records : ∀ (s : BeaconState preset fork) records,
-      R s { s with attesterRecords := records })
-    {index : ValidatorIndex} {amount : Gwei}
-    (computed : applyTopUp config state pq index amount = .ok after) : R state after := by
-  -- A refill candidate may replace the smallest holder that may be replaced.
-  have smallest {s t : BeaconState preset fork} {index : ValidatorIndex} {balance : Gwei}
-      {won : Bool}
-      (ok : replaceSmallestAttestingValidator config s pq index balance = .ok (t, won)) :
-      R s t := by
-    unfold replaceSmallestAttestingValidator at ok
-    simp only [bind, Except.bind, pure, Except.pure] at ok
-    repeat' split at ok
-    all_goals first
-      | (cases ok; done)
-      | (cases ok; exact refl _)
-      | (rename_i replacedOk
-         obtain ⟨⟩ := ok
-         exact replaceAttestingValidator_of R trans move records replacedOk)
-  unfold applyTopUp at computed
-  obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp computed
-  refine trans (increase credit) ?_
-  simp only [bind, Except.bind, pure, Except.pure] at rest
-  repeat' split at rest
-  all_goals first
-    | (cases rest; done)
-    | (cases rest; exact refl _)
-    | (rename_i replaced
-       cases rest
-       exact smallest replaced)
-
-/-- From PQ, a pending deposit keeps the slot and activity.
-
-A new validator that may not enter exits at once, never activated. -/
-private theorem stepKeeps_applyPendingDepositPq {pq : .pq ≤ fork} {deposit : PendingDeposit}
-    (computed : applyPendingDepositPq config checks state pq deposit = .ok after) :
-    StepKeeps state after := by
-  unfold applyPendingDepositPq at computed
-  dsimp only at computed
+    (add : ∀ {s t : BeaconState preset fork} {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32}
+      {amount : Gwei}, addValidatorToRegistry s pubkey credentials amount = .ok t → R s t)
+    (register : ∀ (s : BeaconState preset fork) (heze : .hegota ≤ fork) (index : ValidatorIndex)
+      (deposit : PendingDeposit),
+      R s (PqDepositIdentity.registerDepositIdentity s heze index deposit))
+    {deposit : PendingDeposit}
+    (computed : applyPendingDeposit config checks state deposit = .ok after) : R state after := by
+  unfold applyPendingDeposit at computed
   split at computed
-  · simp only [bind_ok_iff, liftAccessor_ok] at computed
-    obtain ⟨_, _, top⟩ := computed
-    exact applyTopUp_of StepKeeps StepKeeps.refl (fun a b => a.trans b)
-      (fun h => stepKeeps_increaseBalance h) (fun h => stepKeeps_moveToAttestingSet h)
-      (fun _ _ => StepKeeps.of_validators) top
-  obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp computed
-  cases creates
-  · cases rest
-    exact StepKeeps.refl _
-  simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-  obtain ⟨index, indexOk, added, add, v, found, branch⟩ := rest
-  refine (stepKeeps_addValidatorToRegistry add).trans ?_
-  split at branch
-  · simp only [pure, Except.pure, Except.ok.injEq] at branch
-    subst branch
-    exact StepKeeps.of_validators
-  -- The new validator has no activation epoch.
-  have far : v.activationEpoch = FAR_FUTURE_EPOCH := by
-    have read := getValidator_eq_ok_iff.mp found
-    rw [addValidatorToRegistry_validators_eq_push add,
-      (getIndexForNewValidator_ok_iff.mp indexOk).2] at read
-    simp only [Array.getElem?_push_size, Option.some.injEq] at read
-    rw [← read]
-    rfl
-  simp only [bind_ok_iff, liftAccessor_ok] at branch
-  obtain ⟨_, _, set⟩ := branch
-  exact stepKeeps_setValidator found (fun epoch _ => by
-    rw [isActiveValidator_of_far far]
-    exact isActiveValidator_of_far (by exact far) _) set
+  · split at computed
+    · cases computed
+      exact refl _
+    split at computed
+    · -- From PQ: the validator is created, then registered when it may enter.
+      obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp computed
+      cases creates
+      · cases rest
+        exact refl _
+      simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
+      obtain ⟨_, _, added, addOk, _, _, branch⟩ := rest
+      refine trans (add addOk) ?_
+      split at branch
+      · cases branch
+        exact register _ _ _ _
+      · cases branch
+        exact refl _
+    · -- Before PQ: the validator is created when the signature is valid.
+      obtain ⟨valid, _, rest⟩ := bind_ok_iff.mp computed
+      cases valid
+      · cases rest
+        exact refl _
+      exact add rest
+  · simp only [liftAccessor_ok, bind_ok_iff] at computed
+    obtain ⟨_, _, raised⟩ := computed
+    exact increase raised
+
+/-- A pending deposit keeps the slot and activity.
+
+A new validator has no activation epoch, so it is not active. -/
+private theorem stepKeeps_applyPendingDeposit {deposit : PendingDeposit}
+    (computed : applyPendingDeposit config checks state deposit = .ok after) :
+    StepKeeps state after :=
+  applyPendingDeposit_of StepKeeps StepKeeps.refl (fun a b => a.trans b)
+    (fun h => stepKeeps_increaseBalance h) (fun h => stepKeeps_addValidatorToRegistry h)
+    (fun _ _ _ _ => StepKeeps.of_validators) computed
 
 private theorem ExitsStart.setValidatorAt {index : Nat} {validator old : Validator}
     (found : getValidatorAt state index = .ok old)
@@ -1282,10 +1260,8 @@ private theorem stepKeeps_processEpochAltair {altair : .altair ≤ fork}
     exact StepKeeps.of_step (frame_processSlashings edge).registryGrows
       (activeStep_processSlashings edge)
   case pendingDeposits =>
-    simp only [processPendingDepositsAtFork, pq, ↓reduceDIte] at edge
-    exact processPendingDeposits_of (applyOne := fun s => applyPendingDepositPq config checks s pq)
-      StepKeeps StepKeeps.refl (fun a b => a.trans b)
-      (fun h => stepKeeps_applyPendingDepositPq h) (fun _ _ _ => StepKeeps.of_validators) edge
+    exact processPendingDeposits_of StepKeeps StepKeeps.refl (fun a b => a.trans b)
+      (fun h => stepKeeps_applyPendingDeposit h) (fun _ _ _ => StepKeeps.of_validators) edge
   case effectiveBalances => exact (blockKeeps_processEffectiveBalanceUpdates edge).1
   all_goals first
     | exact edge ▸ StepKeeps.refl _
@@ -2032,40 +2008,20 @@ private theorem oldExits_moveToAttestingSet {pq : .pq ≤ fork} {index : Validat
   obtain ⟨w, later, rest, -⟩ := each i v read
   exact ⟨w, later, by rw [← rest]⟩
 
-/-- From PQ, a pending deposit keeps the exit epochs of the validators it had.
+/-- A pending deposit keeps the exit epochs of the validators it had.
 
-A new validator that may not enter exits at once, at a new index. -/
-private theorem oldExits_applyPendingDepositPq {pq : .pq ≤ fork} {d : PendingDeposit}
-    (run : applyPendingDepositPq config checks state pq d = .ok after) :
-    OldExitsKept state after := by
-  unfold applyPendingDepositPq at run
-  dsimp only at run
-  split at run
-  · simp only [bind_ok_iff, liftAccessor_ok] at run
-    obtain ⟨_, _, top⟩ := run
-    exact applyTopUp_of OldExitsKept (fun _ => .of_data) (fun a b => a.trans b)
-      (fun h => .of_data (congrArg (·.data) (increaseBalance_validators h)))
-      (fun h => oldExits_moveToAttestingSet h) (fun _ _ => .of_data) top
-  obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
-  cases creates
-  · cases rest
-    exact .of_data
-  simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-  obtain ⟨index, indexOk, added, add, _, _, branch⟩ := rest
-  intro i v read
-  have lt := (Array.getElem?_eq_some_iff.mp read).1
-  have atAdded : added.validators.data[i]? = some v := by
-    rw [addValidatorToRegistry_validators_eq_push add, Array.getElem?_push_lt lt, ← read,
-      Array.getElem?_eq_getElem lt]
-  have noHit : index.toNat ≠ i := by rw [(getIndexForNewValidator_ok_iff.mp indexOk).2]; omega
-  split at branch
-  · simp only [pure, Except.pure, Except.ok.injEq] at branch
-    subst branch
-    exact ⟨v, atAdded, rfl⟩
-  · simp only [bind_ok_iff, liftAccessor_ok] at branch
-    obtain ⟨_, _, set⟩ := branch
-    obtain ⟨_, rfl⟩ := setValidator_ok set
-    exact ⟨v, by simpa [BeaconState.putValidator, noHit] using atAdded, rfl⟩
+A new validator joins at a new index. -/
+private theorem oldExits_applyPendingDeposit {d : PendingDeposit}
+    (run : applyPendingDeposit config checks state d = .ok after) :
+    OldExitsKept state after :=
+  applyPendingDeposit_of OldExitsKept (fun _ => .of_data) (fun a b => a.trans b)
+    (fun h => .of_data (congrArg (·.data) (increaseBalance_validators h)))
+    (fun h => by
+      intro i v read
+      have lt := (Array.getElem?_eq_some_iff.mp read).1
+      exact ⟨v, by rw [addValidatorToRegistry_validators_eq_push h, Array.getElem?_push_lt lt,
+        ← read, Array.getElem?_eq_getElem lt], rfl⟩)
+    (fun _ _ _ _ => .of_data) run
 
 /-- From Electra, an epoch assigns an exit only to a validator activated by its start.
 
@@ -2146,11 +2102,8 @@ private theorem exitsOr_processEpochAltair {altair : .altair ≤ fork} (electra 
       late, and_false, ↓reduceDIte] at edge
     case slashings => exact .of_data (congrArg (·.validators.data) (processSlashings_frame edge))
     case pendingDeposits =>
-      simp only [processPendingDepositsAtFork, pq, ↓reduceDIte] at edge
-      exact processPendingDeposits_of
-        (applyOne := fun s => applyPendingDepositPq config checks s pq) OldExitsKept
-        (fun _ => .of_data) (fun a b => a.trans b)
-        (fun h => oldExits_applyPendingDepositPq h) (fun _ _ _ => .of_data) edge
+      exact processPendingDeposits_of OldExitsKept (fun _ => .of_data) (fun a b => a.trans b)
+        (fun h => oldExits_applyPendingDeposit h) (fun _ _ _ => .of_data) edge
     case pendingConsolidations =>
       -- From PQ the pass may raise an effective balance, and it keeps every exit.
       intro i v read

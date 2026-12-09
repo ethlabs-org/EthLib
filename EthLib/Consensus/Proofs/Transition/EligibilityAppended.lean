@@ -11,10 +11,10 @@ import EthLib.Consensus.Proofs.Transition.EpochUpdates
 import EthLib.Consensus.Proofs.Transition.BuilderPayments
 import EthLib.Consensus.Proofs.Transition.Genesis
 import EthLib.Consensus.Proofs.Transition.Withdrawals
+import EthLib.Consensus.Proofs.Transition.ActiveKept
+import EthLib.Consensus.Proofs.Transition.Invariants
 -- The epoch proof reads `eligibleKept_stage` and `EligibleKept.push`, private theorems there.
 import all EthLib.Consensus.Proofs.Transition.EligibilityAssigned
--- The deposit stage reads `EpochFrameBaseLaws.applyPendingDepositPq`, a private theorem there.
-import all EthLib.Consensus.Proofs.Transition.Invariants
 import Batteries.Data.UInt
 
 /-!
@@ -209,36 +209,19 @@ private theorem sizeLeLaws :
   proposerLookahead _ _ := Nat.le_refl _
   preregistrationExpiry _ _ := Nat.le_refl _
 
-/-- At PQ, a pending deposit meets Q at every appended index, with no premise.
+/-- A pending deposit meets Q at every appended index, with no premise.
 
-It appends at most the new validator, which is registered or exits, and neither writes its
-activation epoch. A top-up appends nothing. -/
-theorem appendedEligible_applyPendingDepositPq {pq : .pq ≤ fork} {s t : BeaconState preset fork}
-    {d : PendingDeposit} (run : applyPendingDepositPq config checks s pq d = .ok t) :
-    AppendedEligible s t := by
-  unfold applyPendingDepositPq at run
-  dsimp only at run
-  split at run
-  · simp only [bind_ok_iff, liftAccessor_ok] at run
-    obtain ⟨_, _, top⟩ := run
-    exact .of_size (sizeLeLaws.toEpochBaseLaws.applyTopUp top)
-  obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
-  cases creates
-  · cases rest
-    exact .of_size (Nat.le_refl _)
-  simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-  obtain ⟨index, _, added, add, v, found, branch⟩ := rest
-  have first := (appendedEligible_addValidatorToRegistry add).2
-  split at branch
-  · -- A registered entrant only gains a registration.
-    simp only [pure, Except.pure, Except.ok.injEq] at branch
-    subst branch
-    exact first.trans (.of_data rfl) (.of_size (Nat.le_refl _))
-  · -- The exit of the new validator writes only its exit and withdrawable epochs.
-    simp only [bind_ok_iff, liftAccessor_ok] at branch
-    obtain ⟨_, _, set⟩ := branch
-    exact first.trans (.setValidator found set (assignedEligible_of_marks rfl rfl))
-      (.of_size (Nat.le_of_eq (sameSizes_setValidator set).1))
+It appends at most the new validator, and neither a registration nor a top-up writes an
+activation epoch. -/
+theorem appendedEligible_applyPendingDeposit {s t : BeaconState preset fork} {d : PendingDeposit}
+    (run : applyPendingDeposit config checks s d = .ok t) : AppendedEligible s t :=
+  (applyPendingDeposit_of (fun s t => EligibleKept s t ∧ AppendedEligible s t)
+    (fun _ => ⟨.refl _, .of_size (Nat.le_refl _)⟩)
+    (fun one two => ⟨one.1.trans two.1, one.2.trans two.1 two.2⟩)
+    (fun h => have same := congrArg (·.data) (increaseBalance_validators h)
+      ⟨.of_data same, .of_size (Nat.le_of_eq (congrArg Array.size same))⟩)
+    (fun h => appendedEligible_addValidatorToRegistry h)
+    (fun _ _ _ _ => ⟨.of_data rfl, .of_size (Nat.le_refl _)⟩) run).2
 
 /-! ## A PQ epoch and a PQ slot keep Q, with no premise
 
@@ -264,10 +247,10 @@ private theorem eligibleAppended_of_kept {s t : BeaconState preset fork} (kept :
 theorem eligibleAppended_processPendingDeposits (pq : .pq ≤ fork) {s t : BeaconState preset fork}
     (computed : processPendingDepositsAtFork config checks s (Nat.le_trans (by decide) pq) =
       .ok t) : EligibleKept s t ∧ AppendedEligible s t := by
-  simp only [processPendingDepositsAtFork, pq, ↓reduceDIte] at computed
+  simp only [processPendingDepositsAtFork] at computed
   exact processPendingDeposits_of (fun s t => EligibleKept s t ∧ AppendedEligible s t)
     (fun _ => eligibleAppended_of_kept (.refl _) (Nat.le_refl _)) eligibleAppended_trans
-    (fun ok => ⟨eligibleKept_applyPendingDepositPq ok, appendedEligible_applyPendingDepositPq ok⟩)
+    (fun ok => ⟨eligibleKept_applyPendingDeposit ok, appendedEligible_applyPendingDeposit ok⟩)
     (fun _ _ _ => eligibleAppended_of_kept (.of_data rfl) (Nat.le_refl _)) computed
 
 /-- From PQ, each stage of an epoch keeps Q at old indices and meets it at appended ones.

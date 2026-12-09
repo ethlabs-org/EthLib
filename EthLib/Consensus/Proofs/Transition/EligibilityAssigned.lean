@@ -13,8 +13,7 @@ import EthLib.Consensus.Proofs.Transition.BuilderPayments
 import EthLib.Consensus.Proofs.Transition.PqSeatWrites
 -- The block proof reads `marksKept_processBlock`, a private theorem of this module.
 import all EthLib.Consensus.Proofs.Transition.ActiveKept
--- The deposit stage reads `EpochFrameBaseLaws.applyPendingDepositPq`, a private theorem there.
-import all EthLib.Consensus.Proofs.Transition.Invariants
+import EthLib.Consensus.Proofs.Transition.Invariants
 import Batteries.Data.UInt
 
 /-!
@@ -463,22 +462,6 @@ private theorem seatWritten_moveToAttestingSet {pq : .pq ≤ fork} {u s t : Beac
   · exact .inl same
   · exact .inr ⟨far, ⟨index, rfl, candidate⟩, booked⟩
 
-/-- A move to the attesting set keeps Q when its index has an activation epoch, or an
-eligibility epoch. -/
-private theorem eligibleKept_moveToAttestingSet {pq : .pq ≤ fork} {s t : BeaconState preset fork}
-    {index : ValidatorIndex} {effectiveBalance : Gwei} {epoch : Epoch}
-    (ready : ∀ v, s.validators.data[index.toNat]? = some v →
-      v.activationEpoch = FAR_FUTURE_EPOCH → v.activationEligibilityEpoch ≠ FAR_FUTURE_EPOCH)
-    (computed : moveToAttestingSet config s pq index effectiveBalance = .ok (t, epoch)) :
-    EligibleKept s t := by
-  intro i v read held
-  obtain ⟨w, later, wv, change⟩ := (moveToAttestingSet_written computed).2 i v read
-  have elig : w.activationEligibilityEpoch = v.activationEligibilityEpoch := by rw [← wv]
-  refine ⟨w, later, fun assigned => ?_⟩
-  rcases change with same | ⟨far, rfl, _⟩
-  · exact elig ▸ held (same ▸ assigned)
-  · exact elig ▸ ready v read far
-
 /-- A top seat candidate of `u` is a seat candidate of `u`. -/
 private theorem candidate_of_top {pq : .pq ≤ fork} {u : BeaconState preset fork}
     {index : ValidatorIndex} (member : index ∈ getTopSeatCandidates config u pq) :
@@ -592,98 +575,9 @@ theorem eligibleKept_processRegistryUpdates (pq : .pq ≤ fork) {s t : BeaconSta
       exact held assigned
   exact zero.trans (first.trans (second.trans third))
 
-/-! ## A PQ deposit keeps Q
+/-! ## A pending deposit keeps Q
 
-A top-up books only a refill candidate, which is active, so it writes no activation epoch.
-
-A new validator is registered or exits at once, and neither writes an activation epoch. -/
-
-/-- From PQ, a replacement keeps Q when its entering index has an activation epoch, or an
-eligibility epoch. -/
-private theorem eligibleKept_replaceAttestingValidator {pq : .pq ≤ fork}
-    {s t : BeaconState preset fork} {replaced index : ValidatorIndex} {effectiveBalance : Gwei}
-    (ready : ∀ v, s.validators.data[index.toNat]? = some v →
-      v.activationEpoch = FAR_FUTURE_EPOCH → v.activationEligibilityEpoch ≠ FAR_FUTURE_EPOCH)
-    (computed : replaceAttestingValidator config s pq replaced index effectiveBalance = .ok t) :
-    EligibleKept s t := by
-  unfold replaceAttestingValidator at computed
-  obtain ⟨⟨moved, _⟩, movedOk, rest⟩ := bind_ok_iff.mp computed
-  have first := eligibleKept_moveToAttestingSet ready movedOk
-  dsimp only at rest
-  split at rest
-  · split at rest
-    · simp only [pure, Except.pure, Except.ok.injEq] at rest
-      subst rest
-      exact first.trans (.of_data rfl)
-    · cases rest
-  · cases rest
-
-/-- From PQ, a replacement of the smallest holder keeps Q under the same condition. -/
-private theorem eligibleKept_replaceSmallestAttestingValidator {pq : .pq ≤ fork}
-    {s t : BeaconState preset fork} {index : ValidatorIndex} {effectiveBalance : Gwei}
-    {won : Bool}
-    (ready : ∀ v, s.validators.data[index.toNat]? = some v →
-      v.activationEpoch = FAR_FUTURE_EPOCH → v.activationEligibilityEpoch ≠ FAR_FUTURE_EPOCH)
-    (computed : replaceSmallestAttestingValidator config s pq index effectiveBalance =
-      .ok (t, won)) : EligibleKept s t := by
-  unfold replaceSmallestAttestingValidator at computed
-  obtain ⟨_, _, computed⟩ := bind_ok_iff.mp computed
-  -- Each early return keeps the state; otherwise a replacement runs.
-  have early : ∀ {u : BeaconState preset fork} {b : Bool},
-      (pure (s, false) : Except AccessorError _) = .ok (u, b) → EligibleKept s u := by
-    intro u b same
-    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at same
-    rw [← same.1]
-    exact .refl _
-  split at computed
-  · exact early computed
-  obtain ⟨_, _, computed⟩ := bind_ok_iff.mp computed
-  split at computed
-  all_goals first
-    | exact early computed
-    | (split at computed
-       all_goals first
-         | exact early computed
-         | (obtain ⟨_, replacedOk, done⟩ := bind_ok_iff.mp computed
-            simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at done
-            rw [← done.1]
-            exact eligibleKept_replaceAttestingValidator ready replacedOk))
-
-/-- From PQ, a top-up keeps Q at every old index, with no premise.
-
-It books only a refill candidate, which is active, so it has an activation epoch. -/
-theorem eligibleKept_applyTopUp {pq : .pq ≤ fork} {s t : BeaconState preset fork}
-    {index : ValidatorIndex} {amount : Gwei}
-    (ok : applyTopUp config s pq index amount = .ok t) : EligibleKept s t := by
-  unfold applyTopUp at ok
-  obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp ok
-  have first : EligibleKept s credited :=
-    .of_data (congrArg (·.data) (increaseBalance_validators credit))
-  split at rest
-  rotate_left
-  · simp only [pure, Except.pure, Except.ok.injEq] at rest
-    subst rest
-    exact first
-  rename_i candidate
-  obtain ⟨_, _, rest⟩ := bind_ok_iff.mp rest
-  obtain ⟨⟨replaced, won⟩, replacedOk, done⟩ := bind_ok_iff.mp rest
-  simp only [pure, Except.pure, Except.ok.injEq] at done
-  subst done
-  refine first.trans (eligibleKept_replaceSmallestAttestingValidator (fun v read far => ?_)
-    replacedOk)
-  -- A refill candidate is active, so its activation epoch is below `FAR_FUTURE_EPOCH`.
-  exfalso
-  unfold isRefillCandidate at candidate
-  rw [read] at candidate
-  simp only [Bool.and_eq_true, isActiveValidator, decide_eq_true_eq] at candidate
-  have act := candidate.2.1
-  have exit := candidate.2.2
-  rw [far] at act
-  have := v.exitEpoch.toNat_lt
-  have value : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-  rw [UInt64.le_iff_toNat_le, value] at act
-  rw [UInt64.lt_iff_toNat_lt] at exit
-  omega
+A top-up writes only a balance, and a new validator joins at a new index. -/
 
 /-- An appended validator leaves Q at every old index. -/
 private theorem EligibleKept.push {s t : BeaconState preset fork} {x : Validator}
@@ -694,38 +588,13 @@ private theorem EligibleKept.push {s t : BeaconState preset fork} {x : Validator
   have inside := (Array.getElem?_eq_some_iff.mp read).1
   simp [Nat.ne_of_lt inside, read]
 
-/-- A PQ pending deposit keeps Q at every old index, with no premise. -/
-theorem eligibleKept_applyPendingDepositPq {pq : .pq ≤ fork} {s t : BeaconState preset fork}
-    {d : PendingDeposit} (run : applyPendingDepositPq config checks s pq d = .ok t) :
-    EligibleKept s t := by
-  unfold applyPendingDepositPq at run
-  dsimp only at run
-  split at run
-  · simp only [bind_ok_iff, liftAccessor_ok] at run
-    obtain ⟨_, _, top⟩ := run
-    exact eligibleKept_applyTopUp top
-  obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
-  cases creates
-  · cases rest; exact .refl _
-  simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-  obtain ⟨index, _, added, add, v, found, branch⟩ := rest
-  have first : EligibleKept s added := .push (addValidatorToRegistry_validators_eq_push add)
-  -- The exit of the new validator writes only its exit and withdrawable epochs.
-  have exitKept {u : BeaconState preset fork} (exit : (do
-      let w ← liftAccessor (liftArith (addChecked (getCurrentEpoch s)
-        config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
-      liftAccessor (added.setValidator index
-        { v with exitEpoch := getCurrentEpoch s, withdrawableEpoch := w })) = .ok u) :
-      EligibleKept s u := by
-    simp only [bind_ok_iff, liftAccessor_ok] at exit
-    obtain ⟨_, _, set⟩ := exit
-    exact first.trans (.setValidator found set (assignedEligible_of_marks rfl rfl))
-  split at branch
-  · -- A registered entrant only gains a registration.
-    simp only [pure, Except.pure, Except.ok.injEq] at branch
-    subst branch
-    exact first.trans (.of_data rfl)
-  · exact exitKept branch
+/-- A pending deposit keeps Q at every old index, with no premise. -/
+theorem eligibleKept_applyPendingDeposit {s t : BeaconState preset fork} {d : PendingDeposit}
+    (run : applyPendingDeposit config checks s d = .ok t) : EligibleKept s t :=
+  applyPendingDeposit_of EligibleKept EligibleKept.refl (fun one two => one.trans two)
+    (fun h => .of_data (congrArg (·.data) (increaseBalance_validators h)))
+    (fun h => .push (addValidatorToRegistry_validators_eq_push h)) (fun _ _ _ _ => .of_data rfl)
+    run
 
 /-- The end of the consolidation queue moves on, and Q holds at every old index below FAR.
 
@@ -764,10 +633,10 @@ theorem bookedKept_processPendingDeposits_of_pq (pq : .pq ≤ fork)
     {s t : BeaconState preset fork}
     (computed : processPendingDepositsAtFork config checks s (Nat.le_trans (by decide) pq) =
       .ok t) : BookedKept (Nat.le_trans (by decide) pq) s t := by
-  simp only [processPendingDepositsAtFork, pq, ↓reduceDIte] at computed
+  simp only [processPendingDepositsAtFork] at computed
   exact processPendingDeposits_of (BookedKept _) BookedKept.refl (fun one two => one.trans two)
-    (fun ok => ⟨(earliestLeLaws _).applyPendingDepositPq ok,
-      fun _ => eligibleKept_applyPendingDepositPq ok⟩)
+    (fun ok => ⟨(earliestLeLaws _).applyPendingDeposit ok,
+      fun _ => eligibleKept_applyPendingDeposit ok⟩)
     (fun _ _ _ => .of_kept (UInt64.le_refl _) (.of_data rfl)) computed
 
 /-- From PQ, the deposit stage is in the relation, given a PQ fork epoch below `FAR_FUTURE_EPOCH`.

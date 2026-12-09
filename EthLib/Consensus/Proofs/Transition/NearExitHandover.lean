@@ -12,8 +12,7 @@ import EthLib.Consensus.Proofs.Transition.BuilderPayments
 -- The steps read `StepKeeps` lemmas and `processEpoch_registryGrows`, private theorems of this
 -- module.
 import all EthLib.Consensus.Proofs.Transition.ActiveKept
--- The deposit steps read `EpochFrameBaseLaws.applyPendingDepositPq`, a private theorem there.
-import all EthLib.Consensus.Proofs.Transition.Invariants
+import EthLib.Consensus.Proofs.Transition.Invariants
 import Batteries.Data.UInt
 
 /-!
@@ -254,25 +253,12 @@ theorem nearExitKept_initiateValidatorExit {electra : .pectra ≤ fork}
   rw [fixedEq] at le
   exact isActiveValidator_eq_of_exit rfl far (activityFixedEpoch_lt_of_toNat_lt later) le
 
-/-- From PQ, a top-up is in the relation, with no premise.
-
-A refill candidate that takes a seat is booked past the fixed epoch. -/
-theorem nearExitKept_applyTopUp {pq : .pq ≤ fork} {s t : BeaconState preset fork}
-    {index : ValidatorIndex} {amount : Gwei}
-    (ok : applyTopUp config s pq index amount = .ok t) :
-    NearExitKept (Nat.le_trans (by decide) pq) s t :=
-  .of_stepKeeps
-    (applyTopUp_of StepKeeps StepKeeps.refl (fun one two => one.trans two)
-      stepKeeps_increaseBalance stepKeeps_moveToAttestingSet
-      (fun _ _ => .of_validators rfl rfl) ok)
-    ((earliestLeLaws _).applyTopUp ok) fun _ => eligibleKept_applyTopUp ok
-
-/-- A PQ pending deposit is in the relation, with no premise. -/
-theorem nearExitKept_applyPendingDepositPq {pq : .pq ≤ fork} {s t : BeaconState preset fork}
-    {d : PendingDeposit} (run : applyPendingDepositPq config checks s pq d = .ok t) :
-    NearExitKept (Nat.le_trans (by decide) pq) s t :=
-  .of_stepKeeps (stepKeeps_applyPendingDepositPq run)
-    ((earliestLeLaws _).applyPendingDepositPq run) fun _ => eligibleKept_applyPendingDepositPq run
+/-- A pending deposit is in the relation, with no premise. -/
+theorem nearExitKept_applyPendingDeposit {electra : .pectra ≤ fork}
+    {s t : BeaconState preset fork} {d : PendingDeposit}
+    (run : applyPendingDeposit config checks s d = .ok t) : NearExitKept electra s t :=
+  .of_stepKeeps (stepKeeps_applyPendingDeposit run)
+    ((earliestLeLaws _).applyPendingDeposit run) fun _ => eligibleKept_applyPendingDeposit run
 
 /-- At PQ, a visit of the registry pass is in the relation.
 
@@ -317,9 +303,9 @@ theorem nearExitKept_processRegistryUpdates (pq : .pq ≤ fork) {electra : .pect
 theorem nearExitKept_processPendingDeposits (pq : .pq ≤ fork) {s t : BeaconState preset fork}
     (computed : processPendingDepositsAtFork config checks s (Nat.le_trans (by decide) pq) =
       .ok t) : NearExitKept (Nat.le_trans (by decide) pq) s t := by
-  simp only [processPendingDepositsAtFork, pq, ↓reduceDIte] at computed
+  simp only [processPendingDepositsAtFork] at computed
   exact processPendingDeposits_of (NearExitKept _) NearExitKept.refl
-    (fun one two => one.trans two) (fun ok => nearExitKept_applyPendingDepositPq ok)
+    (fun one two => one.trans two) (fun ok => nearExitKept_applyPendingDeposit ok)
     (fun _ _ _ => .of_validators rfl rfl rfl) computed
 
 /-- From PQ, an epoch is in the relation, given a PQ fork epoch below FAR. -/
