@@ -1,4 +1,4 @@
-import PqRing.Finality
+import PqRing.Upgrade
 import EthLib.Consensus.Proofs.Transition.Totality.UpgradeNext
 import EthLib.Consensus.Proofs.Transition.Totality.ProposerLookahead
 import EthLib.Consensus.Proofs.Transition.Totality.SyncCommittee
@@ -170,25 +170,6 @@ theorem branchA_eq :
 theorem branchB_eq :
     processValidatorPqRegistrationRequest heze (by decide) (requestOf keyB) = .ok (hezeWith keyB) := by
   with_unfolding_all rfl
-
-/-- A successful upgrade to PQ carries the validator registrations and the finalized checkpoint. -/
-theorem upgradeToPq_carries {config : Config} {pre : BeaconState Preset.minimal .hegota}
-    {post : BeaconState Preset.minimal .pq} (ok : upgradeToPq config pre = .ok post) :
-    (post.validatorPqRegistrations (by decide)).data =
-        (pre.validatorPqRegistrations (by decide)).data ∧
-      post.finalizedCheckpoint = pre.finalizedCheckpoint := by
-  unfold upgradeToPq at ok
-  rw [bind_ok_iff] at ok
-  obtain ⟨validators, -, ok⟩ := ok
-  dsimp only at ok
-  split at ok
-  · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure,
-      Except.ok.injEq] at ok
-    obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
-    exact ⟨rfl, rfl⟩
-  · revert ok
-    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
-      simp [liftSsz, Except.mapError, bind, Except.bind]
 
 /-- The upgrade from `hezeWith key` succeeds.
 
