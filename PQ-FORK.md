@@ -120,6 +120,10 @@ Retired or changed by the port of the base reward total and the handover (r614, 
   The latter assumes each held non-empty set is tagged before the current epoch plus one plus `MAX_SEED_LOOKAHEAD`: the pass starts no exit earlier, and it activates only validators that were active at no epoch.
 - `Totality.Consolidations` follows the same pass (form [#13/7562964299](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7562964299)): `passMoved` replays a debit and a credit at every fork, and `passPendingConsolidations_effectiveBalanceSum_le` keeps its type.
   `processPendingConsolidations_total` drops its PQ premise `room`, which only the frozen raise read; its conclusion is unchanged.
+- `Transition.Totality.RegistryElectra` follows L7's attesting-set premises (r643 class b, r684): `initiateValidatorExit_total_of_electra`, `foldlM_updateRegistryEntryElectra_exits` and `foldlM_updateRegistryEntryElectra_total` take `inRange : AttestingSetsInRange state` and `held : AttestingSetHeld state (getCurrentEpoch state)` from PQ, since the exit churn reads the current attesting set.
+  Each has an `_of_lt` corollary with its old statement before PQ, and `processRegistryUpdates_total_of_electra` keeps its statement.
+  `RegistryPq.processRegistryUpdates_total_of_pq` takes the same two premises and drops `summed`, which `carried` implies.
+  The run-level discharge comes from L7's `Run.attestingSetsWellFormed`, still pending (WIP 9c51bb02a); until it lands these PQ premises are open on runs.
 
 ## Summary for the gloas-min landing
 

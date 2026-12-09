@@ -1,7 +1,6 @@
 module
 
-public import EthLib.Consensus.Proofs.Transition.Totality.PqDepositQueue
-import EthLib.Consensus.Proofs.Transition.Totality.RegistryElectra
+public import EthLib.Consensus.Proofs.Transition.Totality.RegistryElectra
 import Batteries.Data.UInt
 import EthLib.Base.Proofs.FilterM
 import Mathlib.Data.List.Basic
@@ -53,6 +52,9 @@ private theorem updateRegistryEntryElectra_cursor {config : Config} {activationE
 
 They are that pass, with the first epoch an activation may take, as before PQ.
 
+The exit churn reads the attesting set of the current epoch, which must be held with its members
+in the registry.
+
 They keep the slot, the balances, the effective balances and the consolidation cursor. -/
 theorem processRegistryUpdates_total_of_pq {config : Config}
     (state : BeaconState preset fork) (pq : .pq ≤ fork)
@@ -71,7 +73,8 @@ theorem processRegistryUpdates_total_of_pq {config : Config}
       2 ^ 64 - 1)
     (carried : (state.exitBalanceToConsume (Nat.le_trans (by decide) pq)).toNat +
       3 * exitChurnCeiling config state < 2 ^ 64)
-    (summed : effectiveBalanceSum state < 2 ^ 64) :
+    -- The exit churn reads the attesting set of the current epoch.
+    (inRange : AttestingSetsInRange state) (held : AttestingSetHeld state (getCurrentEpoch state)) :
     ∃ after, processRegistryUpdates config state = .ok after ∧
       after.slot = state.slot ∧ after.balances = state.balances ∧
       after.validators.data.map (·.effectiveBalance) =
@@ -79,6 +82,8 @@ theorem processRegistryUpdates_total_of_pq {config : Config}
       after.earliestConsolidationEpoch = state.earliestConsolidationEpoch := by
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
   have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
+  -- The churn carried bounds the sum of the effective balances.
+  have summed : effectiveBalanceSum state < 2 ^ 64 := by unfold exitChurnCeiling at carried; omega
   let activationEpoch :=
     ((getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat).toUInt64
   have activationOk :
@@ -89,7 +94,7 @@ theorem processRegistryUpdates_total_of_pq {config : Config}
   obtain ⟨after, pass, -, -, -, slot, balances, effective⟩ :=
     foldlM_updateRegistryEntryElectra_total state electra activationEpoch
       (by simp only [gloas, ↓reduceIte]; exact quotient) within summed increment minimum maximum
-      ceiling first queued exits room carried
+      ceiling first queued exits room carried inRange held
   have cursor : after.earliestConsolidationEpoch = state.earliestConsolidationEpoch :=
     foldlM_ok_rel (fun a b : BeaconState preset fork =>
         b.earliestConsolidationEpoch = a.earliestConsolidationEpoch)
