@@ -728,6 +728,46 @@ private theorem voluntaryExitRequest_cases_atFork {pq : .pq ≤ fork}
   exact .inr ⟨_, _, liftAccessor_ok.mp ‹liftAccessor (getValidator _ _) = _›,
     ‹canRequest _ _ _ = _›, liftAccessor_ok.mp computed⟩
 
+/-- From PQ, a late registration keeps the state, or writes one validator with only its
+eligibility epoch changed and then appends a registration, which writes no validator. -/
+private theorem lateRegistration_setValidatorAt {pq : .pq ≤ fork}
+    {request : ValidatorPQRegistrationRequest}
+    (computed : processValidatorPqRegistrationRequestPq state pq request = .ok after) :
+    after = state ∨ ∃ (position : Nat) (old : Validator) (mid : BeaconState preset fork)
+      (eligibility : Epoch), getValidatorAt state position = .ok old ∧
+      state.setValidatorAt position { old with activationEligibilityEpoch := eligibility } =
+        .ok mid ∧ after.validators = mid.validators ∧ after.slot = mid.slot := by
+  rcases processValidatorPqRegistrationRequestPq_eq computed with rfl |
+    ⟨position, inside, -, eligibility, -, -, -, rfl⟩
+  · exact .inl rfl
+  refine .inr ⟨position, state.validators.data[position],
+    state.putValidator position inside
+      { state.validators.data[position] with activationEligibilityEpoch := eligibility },
+    eligibility, getValidatorAt_eq_ok_iff.mpr (by simp [inside]),
+    by simp [BeaconState.setValidatorAt, inside], rfl, rfl⟩
+
+/-- From PQ, a late registration keeps activity: the active-index test reads no eligibility
+epoch. -/
+private theorem stepKeeps_lateRegistration {pq : .pq ≤ fork}
+    {request : ValidatorPQRegistrationRequest}
+    (computed : processValidatorPqRegistrationRequestPq state pq request = .ok after) :
+    StepKeeps state after := by
+  rcases lateRegistration_setValidatorAt computed with rfl | ⟨_, _, _, _, found, set, same, slot⟩
+  · exact StepKeeps.refl _
+  · exact (stepKeeps_setValidatorAt found (by intros; rfl) set).trans
+      (StepKeeps.of_validators (congrArg (·.data) same) slot)
+
+/-- From PQ, a late registration keeps activity and starts no exit. -/
+private theorem blockKeeps_lateRegistration {pq : .pq ≤ fork}
+    {request : ValidatorPQRegistrationRequest}
+    (computed : processValidatorPqRegistrationRequestPq state pq request = .ok after) :
+    BlockKeeps state after := by
+  rcases lateRegistration_setValidatorAt computed with rfl | ⟨_, _, _, _, found, set, same, slot⟩
+  · exact BlockKeeps.refl _
+  · exact (blockKeeps_setValidatorAt found set (by intros; rfl)
+      (fun far notFar => absurd far notFar)).trans
+      (BlockKeeps.of_validators (congrArg (·.data) same) slot)
+
 /-- A step of the payload of a parent keeps activity, at every fork. -/
 private theorem stepKeeps_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
@@ -740,7 +780,8 @@ private theorem stepKeeps_processParentExecutionPayload {gloas : .glamsterdam �
     (fun ok => by
       rcases voluntaryExitRequest_cases_atFork ok with rfl | ⟨_, _, _, _, exited⟩
       · exact StepKeeps.refl _
-      · exact stepKeeps_initiateValidatorExit exited) computed
+      · exact stepKeeps_initiateValidatorExit exited)
+    (fun ok => stepKeeps_lateRegistration ok) computed
 
 private theorem blockKeeps_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
@@ -756,7 +797,8 @@ private theorem blockKeeps_processParentExecutionPayload {gloas : .glamsterdam �
       · refine blockKeeps_initiateValidatorExit (fun v found _ => ?_) exited
         obtain rfl := Except.ok.inj (found.symm.trans read)
         -- An ordinary exit needs a request, so `SHARD_COMMITTEE_PERIOD` epochs of activation.
-        exact activationLe_of_canRequest allowed) computed
+        exact activationLe_of_canRequest allowed)
+    (fun ok => blockKeeps_lateRegistration ok) computed
 
 private theorem blockKeeps_processBlockExecution {body : BeaconBlockBody preset fork}
     {bellatrix : .bellatrix ≤ fork}
@@ -1340,10 +1382,14 @@ theorem activeKept_processBlock {block : BeaconBlock preset fork}
     ActiveKept (activityFixedEpoch state) state after :=
   (stepKeeps_processBlock computed).2.2
 
-/-- Two states of one fork with the same activity up to an epoch, and the same activation and
-eligibility epochs at each validator of the first, agree on the active indices up to it. -/
-theorem forkActiveKept_of_marks {bound : Epoch} (active : ActiveKept bound state after)
-    (marks : MarksKept state after) : ForkActiveKept bound state after := by
+/-- Two states of one fork with the same activity up to an epoch, and the same activation epoch at
+each validator of the first, agree on the active indices up to it.
+
+The eligibility epochs may differ by a late registration, as `MarksKeptExcept` allows: the
+active-index test reads no eligibility epoch. -/
+theorem forkActiveKept_of_marksExcept {bound epoch : Epoch}
+    (active : ActiveKept bound state after) (marks : MarksKeptExcept epoch state after) :
+    ForkActiveKept bound state after := by
   intro epoch le position
   have same := active epoch le position
   simp only [isActiveAt] at same
@@ -1365,15 +1411,22 @@ theorem forkActiveKept_of_marks {bound : Epoch} (active : ActiveKept bound state
     simpa [isActiveValidatorAtFork_eq] using same
 
 
+/-- Two states of one fork with the same activity up to an epoch, and the same activation and
+eligibility epochs at each validator of the first, agree on the active indices up to it. -/
+theorem forkActiveKept_of_marks {bound : Epoch} (active : ActiveKept bound state after)
+    (marks : MarksKept state after) : ForkActiveKept bound state after :=
+  forkActiveKept_of_marksExcept (epoch := 0) active marks.toExcept
+
 /-- At every fork, a block keeps membership in the active indices, in each epoch up to the current
 epoch plus `MAX_SEED_LOOKAHEAD`.
 
-A block keeps the activation and eligibility epochs of each validator it had, and its ordinary
-activity. -/
+A block keeps the activation epoch of each validator it had, and its ordinary activity. From PQ a
+late registration writes an eligibility epoch, which the active-index test does not read. -/
 theorem forkActiveKept_processBlock {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
     ForkActiveKept (activityFixedEpoch state) state after :=
-  forkActiveKept_of_marks (stepKeeps_processBlock computed).2.2 (marksKept_processBlock computed)
+  forkActiveKept_of_marksExcept (stepKeeps_processBlock computed).2.2
+    (marksKeptExcept_processBlock computed)
 
 /-- A step of a block before its attestations.
 
@@ -1386,11 +1439,11 @@ private structure BeforeVotes (state after : BeaconState preset fork) : Prop whe
   frame : BlockFrame state after
   step : StepKeeps state after
   mixes : MixesKeptBut (getCurrentEpoch state) state after
-  marks : MarksKept state after
+  marks : MarksKeptExcept (getCurrentEpoch state) state after
 
 /-- Every state is a step before votes to itself. -/
 private theorem BeforeVotes.refl (state : BeaconState preset fork) : BeforeVotes state state :=
-  ⟨BlockFrame.refl state, StepKeeps.refl state, fun _ _ => rfl, MarksKept.refl state⟩
+  ⟨BlockFrame.refl state, StepKeeps.refl state, fun _ _ => rfl, .refl _ state⟩
 
 /-- Two steps before votes in a row are one. -/
 private theorem BeforeVotes.trans {first second third : BeaconState preset fork}
@@ -1400,14 +1453,14 @@ private theorem BeforeVotes.trans {first second third : BeaconState preset fork}
     simp only [getCurrentEpoch, one.frame.slot]
   exact ⟨one.frame.trans two.frame, one.step.trans two.step,
     fun other apart => (two.mixes other (epoch ▸ apart)).trans (one.mixes other apart),
-    one.marks.trans two.marks⟩
+    one.marks.trans (epoch ▸ two.marks)⟩
 
 /-- A block frame that never shrinks the registry, and keeps the mixes and the activation and
 eligibility epochs, is a step before votes. -/
 private theorem BeforeVotes.of_mixes (frame : BlockFrame state after)
     (step : StepKeeps state after) (mixes : after.randaoMixes = state.randaoMixes)
     (marks : MarksKept state after) : BeforeVotes state after :=
-  ⟨frame, step, fun _ _ => by rw [mixes], marks⟩
+  ⟨frame, step, fun _ _ => by rw [mixes], marks.toExcept⟩
 
 /-- A proposer slashing is a step before votes. -/
 private theorem beforeVotes_processProposerSlashing {slashing : ProposerSlashing fork}
@@ -1440,7 +1493,7 @@ private theorem beforeVotes_processRandao {body : BeaconBlockBody preset fork}
     (computed : processRandao config checks state body = .ok after) : BeforeVotes state after :=
   ⟨frame_processRandao computed, (blockKeeps_processRandao computed).1,
     mixesKeptBut_processRandao computed,
-    by obtain ⟨_, rfl⟩ := processRandao_eq computed; exact MarksKept.of_data⟩
+    by obtain ⟨_, rfl⟩ := processRandao_eq computed; exact (MarksKept.of_data).toExcept⟩
 
 /-- The vote on the deposit contract is a step before votes. -/
 private theorem beforeVotes_processEth1Data {before : fork < .hegota}
@@ -1507,10 +1560,10 @@ private theorem beforeVotes_attestationsStart {engine : ExecutionEngine preset f
       (processAttesterSlashing config checks) proposersDone = .ok first) :
     BeforeVotes state first :=
   (started.step_of BeforeVotes BeforeVotes.refl BeforeVotes.trans
-    (fun _ ok => BeforeVotes.of_mixes (frame_processParentExecutionPayload ok)
-      (stepKeeps_processParentExecutionPayload ok)
-      (payloadInputs_processParentExecutionPayload ok).randaoMixes
-      (marksKept_processParentExecutionPayload ok))
+    (fun _ ok => ⟨frame_processParentExecutionPayload ok,
+      stepKeeps_processParentExecutionPayload ok,
+      fun _ _ => by rw [(payloadInputs_processParentExecutionPayload ok).randaoMixes],
+      marksKeptExcept_processParentExecutionPayload ok⟩)
     beforeVotes_processBlockHeader
     (fun _ ok => BeforeVotes.of_mixes (frame_processBlockExecution ok)
       (stepKeeps_processBlockExecution ok) (randaoMixes_processBlockExecution ok)
@@ -1554,8 +1607,8 @@ theorem getAttestingIndices_attestationsStart
       (fun _ _ _ before ok => (attesterRecords_processAttesterSlashing ok).trans before)
       proposed slashings).trans (attesterRecords_operationsInput started)
   getAttestingIndices_eq_of_foldlM apart head.frame.slot
-    (forkActiveKept_of_marks (head.step.2.2.mono (getCurrentEpoch_le_activityFixedEpoch _))
-      head.marks) head.mixes (congrFun records) attested
+    (forkActiveKept_of_marksExcept
+      (head.step.2.2.mono (getCurrentEpoch_le_activityFixedEpoch _)) head.marks) head.mixes (congrFun records) attested
     attestation member
 
 /-- The steps of a block before its attestations keep the slot and activity at each fork.
@@ -1571,7 +1624,7 @@ theorem forkActiveKept_attestationsStart {engine : ExecutionEngine preset fork}
       (processAttesterSlashing config checks) proposersDone = .ok first) :
     first.slot = state.slot ∧ ForkActiveKept (activityFixedEpoch state) state first :=
   have votes := beforeVotes_attestationsStart started proposers slashings
-  ⟨votes.frame.slot, forkActiveKept_of_marks votes.step.2.2 votes.marks⟩
+  ⟨votes.frame.slot, forkActiveKept_of_marksExcept votes.step.2.2 votes.marks⟩
 
 /-- A block runs its attestations in order, between two block frames.
 
@@ -2198,17 +2251,19 @@ theorem upgradeNext_validators_of_electra {pre : ForkedBeaconState preset}
 states. -/
 private structure BlockExits (state after : BeaconState preset fork) : Prop where
   slot : after.slot = state.slot
-  marks : MarksKept state after
+  marks : MarksKeptExcept (getCurrentEpoch state) state after
   exits : ExitsOr state after
 
 private theorem BlockExits.refl (state : BeaconState preset fork) : BlockExits state state :=
-  ⟨rfl, MarksKept.refl state, fun _ _ _ found read far assigned => by
+  ⟨rfl, .refl _ state, fun _ _ _ found read far assigned => by
     obtain rfl := Option.some.inj (found.symm.trans read)
     exact absurd far assigned⟩
 
 private theorem BlockExits.trans {first second third : BeaconState preset fork}
     (one : BlockExits first second) (two : BlockExits second third) : BlockExits first third := by
-  refine ⟨two.slot.trans one.slot, one.marks.trans two.marks,
+  have epoch' : getCurrentEpoch second = getCurrentEpoch first := by
+    simp only [getCurrentEpoch, one.slot]
+  refine ⟨two.slot.trans one.slot, one.marks.trans (epoch' ▸ two.marks),
     fun i v w found read far assigned => ?_⟩
   obtain ⟨z, middle, activation, -⟩ := one.marks i v found
   by_cases still : z.exitEpoch = FAR_FUTURE_EPOCH
@@ -2231,7 +2286,7 @@ private theorem BlockExits.foldlM {α ε : Type} {step : BeaconState preset fork
 exits as `ExitsOr` states. -/
 private theorem BlockExits.of_blockKeeps (electra : .pectra ≤ fork) (keeps : BlockKeeps state after)
     (marks : MarksKept state after) : BlockExits state after :=
-  ⟨keeps.1.2.1, marks, fun i v w found read far assigned =>
+  ⟨keeps.1.2.1, marks.toExcept, fun i v w found read far assigned =>
     .inl (keeps.2 electra i v w found read far assigned)⟩
 
 private theorem blockExits_processWithdrawalRequest {electra : .pectra ≤ fork}
@@ -2269,7 +2324,7 @@ private theorem blockExits_processParentExecutionPayload {gloas : .glamsterdam �
     BlockExits state after :=
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) gloas
   processParentExecutionPayload_step_of BlockExits BlockExits.refl (fun one two => one.trans two)
-    (fun frame same => ⟨frame.slot, MarksKept.of_data (by rw [same]),
+    (fun frame same => ⟨frame.slot, (MarksKept.of_data (by rw [same])).toExcept,
       fun _ _ _ found read far assigned => by
         rw [same] at read
         obtain rfl := Option.some.inj (found.symm.trans read)
@@ -2277,7 +2332,12 @@ private theorem blockExits_processParentExecutionPayload {gloas : .glamsterdam �
     (fun ok => blockExits_processWithdrawalRequest ok)
     (fun ok => BlockExits.of_blockKeeps electra (blockKeeps_processConsolidationRequest ok)
       (marksKept_processConsolidationRequest ok))
-    (fun ok => blockExits_processVoluntaryExitRequest ok) computed
+    (fun ok => blockExits_processVoluntaryExitRequest ok)
+    (fun ok => ⟨(marksKeptExcept_processValidatorPqRegistrationRequestPq ok).2,
+      (marksKeptExcept_processValidatorPqRegistrationRequestPq ok).1,
+      fun i v w found read far assigned =>
+        .inl ((blockKeeps_lateRegistration ok).2 electra i v w found read far assigned)⟩)
+    computed
 
 /-- From Electra, a block assigns exits as `ExitsOr` states, at every fork. -/
 private theorem blockExits_processBlock (electra : .pectra ≤ fork) {block : BeaconBlock preset fork}

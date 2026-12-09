@@ -501,12 +501,15 @@ theorem appendedEligible_processBlock (pq : .pq ≤ fork) {engine : ExecutionEng
     (computed : processBlock config checks engine s block = .ok t) : AppendedEligible s t :=
   .of_size (Nat.le_of_eq (processBlock_validators_size pq computed))
 
-/-- From PQ, a block keeps Q, with no premise. -/
+/-- From PQ, a block keeps Q, when the epoch after the current one is below FAR.
+
+A late registration sets an eligibility epoch to the epoch after the current one. -/
 theorem activatedEligible_processBlock (pq : .pq ≤ fork) {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} {s t : BeaconState preset fork}
+    (room : (getCurrentEpoch s).toNat + 1 < FAR_FUTURE_EPOCH.toNat)
     (computed : processBlock config checks engine s block = .ok t) :
     ActivatedEligible s → ActivatedEligible t :=
-  fun held => held.of_kept (eligibleKept_processBlock computed)
+  fun held => held.of_kept (eligibleKept_processBlock room computed)
     (appendedEligible_processBlock pq computed)
 
 /-! ## The interfaces: the upgrade to PQ and genesis -/
