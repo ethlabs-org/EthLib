@@ -664,6 +664,22 @@ Both theorems also take `risesHandover`, a new assumption.
 It says that a replaced seat holder's effective balance at the source is at most its effective balance at the handover plus `R`.
 It extends `rises` from departure charges to handover charges and is open, like `rises`.
 
+From PQ the overshoot of each queue is `capMaxAt preset fork`, read at the source's fork.
+Spec [d296c473b](https://github.com/ethlabs-org/consensus-specs/blob/d296c473bcb44b6fff8602c6c92525db9d1bf926/specs/heze/beacon-chain.md) lets a compounding validator store a maximum of up to `MAX_EFFECTIVE_BALANCE_PQ`, 8192 ETH, so one charge can reach it.
+So `exitReserveBoundWithin` takes the fork, and its overshoot is `2 * capMaxAt`.
+Before PQ `capMaxAt` is `MAX_EFFECTIVE_BALANCE_ELECTRA`, and the bound is unchanged.
+On mainnet, over three epochs at a total of 16384 × 2048 ETH, `exitReserveBoundWithin_mainnet_pq` gives 20992 ETH, and `exitReserveBoundWithin_mainnet` at `.glamsterdam` still gives 8704 ETH.
+`charge_amount_le` bounds a charge by `capMaxAt` of the run's last fork.
+
+`rises` is an open law, not a premise that a run discharges, and it fails on a reachable shape.
+A consolidation target that has booked its exit at 32 ETH can receive 2016 ETH before its exit epoch.
+`process_pending_consolidations` reads only the source, so the move happens when the source's withdrawable epoch ≤ the settling epoch < the target's exit epoch.
+The effective balance update then raises the target to 2048 ETH while it is still active.
+The kernel control is `review/pq-unit3-receiver/TargetExitControl.lean` (`target_books_32`, `source_settles_before_exit`, `target_active_at_2048`), on a Heze state with the Electra rules.
+From PQ `increaseFrozenEffectiveBalance` also raises a reserve consolidation target without a seat, up to its maximum.
+`review/pq-unit3-receiver/HandoverRaiseControl.lean` (`holder_reserve_seatless`, `handover_raised_to_8192`) raises a handed-over holder from 32 ETH to 8192 ETH in one pass, so `risesHandover` as stated needs `R ≥ 8160 ETH` for it.
+That holder's first record ended at the current epoch, so it is not in the window.
+
 A validator of the window is active at the source.
 `mem_exitWindow` gives two ways for it to leave within the window.
 Either its own exit epoch is in the window, or, from PQ, its first attester record ends in the window.
