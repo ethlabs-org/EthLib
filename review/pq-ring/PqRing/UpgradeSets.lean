@@ -11,7 +11,7 @@ pq-cl `investigations/uniform-dynasties/orbit-structure.md` at a28d10b (":N" is 
 **This file states the rows for review (GPT a5f9, r568, r570, r585).** U1, U2, U3 and U5 are
 proved; the burst and M5 are still `sorry`.
 
-- U1, U2, U5: the sets that `upgradeAttestingSet` writes for one epoch (:303–313).
+- U1, U2, U5: the set that `computeUpgradeAttestingSet` returns for one epoch.
 - U3: the slots of F+2 and F+3, which hold F−2 and F−1, stay empty (:82).
 - Burst: the first update after the upgrade adds at most one entry budget to the core, and each
   removal is a validator that left the candidates or was displaced (:65, r570 item 2).
@@ -24,10 +24,6 @@ namespace EthLib.Consensus.Ring.UpgradeSets
 open Base
 
 variable {preset : Preset}
-
-/-- The candidates of an epoch: the registered validators that are attesting candidates there. -/
-def candidates (s : RingState preset) (e : Epoch) : List ValidatorIndex :=
-  (registeredIndices s).filter (isAttestingCandidate s · e)
 
 /-- `j` ranks after `i` in `(−EB, index)`: smaller EB, or equal EB and a higher index. -/
 def ranksAfter (s : RingState preset) (i j : ValidatorIndex) : Prop :=
@@ -45,26 +41,6 @@ theorem setAt_withSet_of_ne (s : RingState preset) {e e' : Epoch} (set : Attesti
   simp only [RingState.setAt, RingState.withSet, Fin.getElem_fin]
   rw [Vector.getElem_set_ne]
   exact fun same => apart (Fin.ext same.symm)
-
-/-- What `upgradeAttestingSet` writes: the set of `e`, with the sketch's core, and nothing else. -/
-theorem upgradeAttestingSet_spec {config : Config} {rc : RingConfig} {s s' : RingState preset}
-    {e : Epoch} (ok : upgradeAttestingSet config rc s e = .ok s') :
-    let core := ((getCoreEntrants s [] (candidates s e)).take
-      config.MAX_ACTIVE_VALIDATORS.toNat).mergeSort (· ≤ ·)
-    let pool := (candidates s e).filter (!core.contains ·)
-    ∃ orbit count, computeOrbit rc s e pool = .ok orbit ∧
-      arith (Uint64.ofNatChecked pool.length) = .ok count ∧
-      s' = s.withSet e ⟨core, orbit, count, e⟩ := by
-  unfold upgradeAttestingSet at ok
-  simp only [bind, Except.bind] at ok
-  split at ok
-  · cases ok
-  rename_i orbit orbitOk
-  split at ok
-  · cases ok
-  rename_i count countOk
-  simp only [pure, Except.pure, Except.ok.injEq] at ok
-  exact ⟨orbit, count, orbitOk, countOk, ok.symm⟩
 
 /-- The orbit draws each of its members from the pool, `min ORBIT_SIZE` of them. -/
 theorem computeOrbit_spec {rc : RingConfig} {s : RingState preset} {e : Epoch}
@@ -91,50 +67,70 @@ theorem computeOrbit_spec {rc : RingConfig} {s : RingState preset} {e : Epoch}
     · cases made
   · rw [List.length_mergeSort, Base.mapM_ok_length drawnOk, List.length_range]
 
+/-- What `computeAttestingSet` returns: the given core, and an orbit drawn from the candidates
+outside it, with their count. -/
+theorem computeAttestingSet_spec {rc : RingConfig} {s : RingState preset} {e : Epoch}
+    {core candidates : List ValidatorIndex} {set : AttestingSet}
+    (ok : computeAttestingSet rc s e core candidates = .ok set) :
+    let pool := candidates.filter (!core.contains ·)
+    ∃ orbit count, computeOrbit rc s e pool = .ok orbit ∧
+      arith (Uint64.ofNatChecked pool.length) = .ok count ∧ set = ⟨e, core, orbit, count⟩ := by
+  unfold computeAttestingSet at ok
+  simp only [bind, Except.bind] at ok
+  split at ok
+  · cases ok
+  rename_i orbit orbitOk
+  split at ok
+  · cases ok
+  rename_i count countOk
+  simp only [pure, Except.pure, Except.ok.injEq] at ok
+  exact ⟨orbit, count, orbitOk, countOk, ok.symm⟩
+
 /-! ## One epoch of the upgrade (U1, U2, U5) -/
 
-/-- U1: the core that the upgrade writes for `e` is exactly the sketch's: the first
+/-- U1: the core of the upgrade's set of `e` is exactly the sketch's: the first
 `MAX_ACTIVE_VALIDATORS` of the non-exiting candidates by `(−EB, index)`, with no entry budget,
 sorted by index (r585). -/
-theorem upgradeAttestingSet_core {config : Config} {rc : RingConfig} {s s' : RingState preset}
-    {e : Epoch} (ok : upgradeAttestingSet config rc s e = .ok s') :
-    (s'.setAt e).core = ((getCoreEntrants s [] (candidates s e)).take
+theorem computeUpgradeAttestingSet_core {config : Config} {rc : RingConfig}
+    {s : RingState preset} {e : Epoch} {set : AttestingSet}
+    (ok : computeUpgradeAttestingSet config rc s e = .ok set) :
+    set.core = ((getCoreEntrants s [] (getAttestingCandidates s e)).take
       config.MAX_ACTIVE_VALIDATORS.toNat).mergeSort (· ≤ ·) := by
-  obtain ⟨_, _, -, -, rfl⟩ := upgradeAttestingSet_spec ok
-  rw [setAt_withSet_self]
+  obtain ⟨_, _, -, -, rfl⟩ := computeAttestingSet_spec ok
+  rfl
 
-/-- U2: the orbit that the upgrade writes for `e` is drawn from the candidates outside the core,
+/-- U2: the orbit of the upgrade's set of `e` is drawn from the candidates outside the core,
 `min ORBIT_SIZE` of them, and the count is the size of that pool. -/
-theorem upgradeAttestingSet_orbit {config : Config} {rc : RingConfig} {s s' : RingState preset}
-    {e : Epoch} (ok : upgradeAttestingSet config rc s e = .ok s') :
-    let set := s'.setAt e
-    let pool := (candidates s e).filter (!set.core.contains ·)
+theorem computeUpgradeAttestingSet_orbit {config : Config} {rc : RingConfig}
+    {s : RingState preset} {e : Epoch} {set : AttestingSet}
+    (ok : computeUpgradeAttestingSet config rc s e = .ok set) :
+    let pool := (getAttestingCandidates s e).filter (!set.core.contains ·)
     (∀ i ∈ set.orbit, i ∈ pool) ∧ (∀ i ∈ set.orbit, i ∉ set.core) ∧
       set.orbit.length = min rc.ORBIT_SIZE.toNat pool.length ∧
       set.orbitCandidateCount.toNat = pool.length ∧ set.epoch = e := by
-  obtain ⟨orbit, count, orbitOk, countOk, rfl⟩ := upgradeAttestingSet_spec ok
-  simp only [setAt_withSet_self]
+  obtain ⟨orbit, count, orbitOk, countOk, rfl⟩ := computeAttestingSet_spec ok
   obtain ⟨inPool, length⟩ := computeOrbit_spec orbitOk
   have counted := (Uint64.ofNatChecked_ok_iff.mp (Base.mapError_ok_iff.mp countOk)).2
-  refine ⟨inPool, fun i member inCore => ?_, length, counted, trivial⟩
+  refine ⟨inPool, fun i member inCore => ?_, length, counted, rfl⟩
   have := (List.mem_filter.mp (inPool i member)).2
   simp [inCore] at this
 
-/-- U5, the upgrade case for R2: every member of the core or the orbit that the upgrade writes
-for `e` is registered and an attesting candidate at `e`, so its registration is finalized. -/
-theorem upgradeAttestingSet_members {config : Config} {rc : RingConfig}
-    {s s' : RingState preset} {e : Epoch} (ok : upgradeAttestingSet config rc s e = .ok s')
-    {i : ValidatorIndex} (member : i ∈ (s'.setAt e).core ∨ i ∈ (s'.setAt e).orbit) :
+/-- U5, the upgrade case for R2: every member of the core or the orbit of the upgrade's set of
+`e` is registered and an attesting candidate at `e`, so its registration is finalized. -/
+theorem computeUpgradeAttestingSet_members {config : Config} {rc : RingConfig}
+    {s : RingState preset} {e : Epoch} {set : AttestingSet}
+    (ok : computeUpgradeAttestingSet config rc s e = .ok set)
+    {i : ValidatorIndex} (member : i ∈ set.core ∨ i ∈ set.orbit) :
     i ∈ registeredIndices s ∧ isAttestingCandidate s i e = true ∧
       hasFinalizedRegistration s i = true := by
   -- Every member is a candidate: the core is taken from the entrants, the orbit from the pool.
-  have candidate : i ∈ candidates s e := by
+  have candidate : i ∈ getAttestingCandidates s e := by
     rcases member with inCore | inOrbit
-    · rw [upgradeAttestingSet_core ok] at inCore
+    · rw [computeUpgradeAttestingSet_core ok] at inCore
       have taken := List.mem_of_mem_take (List.mem_mergeSort.mp inCore)
       unfold getCoreEntrants at taken
       exact (List.mem_filter.mp (List.mem_mergeSort.mp taken)).1
-    · exact (List.mem_filter.mp ((upgradeAttestingSet_orbit ok).1 i inOrbit)).1
+    · exact (List.mem_filter.mp ((computeUpgradeAttestingSet_orbit ok).1 i inOrbit)).1
   obtain ⟨registered, chosen⟩ := List.mem_filter.mp candidate
   refine ⟨registered, chosen, ?_⟩
   unfold isAttestingCandidate at chosen
@@ -146,12 +142,16 @@ theorem upgradeAttestingSet_members {config : Config} {rc : RingConfig}
 
 /-! ## Both epochs (U3) -/
 
+/-- The upgrade's set of an epoch reads only the beacon state, so it does not depend on the
+ring's sets or budget. -/
+theorem computeUpgradeAttestingSet_withSet {config : Config} {rc : RingConfig}
+    (s : RingState preset) (e e' : Epoch) (set : AttestingSet) :
+    computeUpgradeAttestingSet config rc (s.withSet e' set) e =
+      computeUpgradeAttestingSet config rc s e := rfl
+
 /-- U3: the upgrade writes the sets of `F` and `F + 1` only. It keeps the beacon state, leaves
 no entry budget, and the slots of `F + 2` and `F + 3`, which hold `F − 2` and `F − 1`, keep the
-empty set of epoch 0.
-
-With `forkVersions.epoch = F` and `2 ≤ F` (r570 item 3), the active indices of `F − 2` and
-`F − 1` are empty, from the first branch of `getAttestingSet`. -/
+empty set of epoch 0. -/
 theorem upgradeAttestingSets_shape {config : Config} {rc : RingConfig}
     {post : BeaconState preset .pq} {s' : RingState preset}
     (ok : upgradeAttestingSets config rc post = .ok s') :
@@ -164,12 +164,28 @@ theorem upgradeAttestingSets_shape {config : Config} {rc : RingConfig}
   simp only [bind, Except.bind] at ok
   split at ok
   · cases ok
-  rename_i first firstOk
+  rename_i next nextOk
+  simp only [List.foldlM_cons, List.foldlM_nil, bind, Except.bind, pure, Except.pure] at ok
   split at ok
   · cases ok
-  rename_i next nextOk
-  obtain ⟨_, _, -, -, rfl⟩ := upgradeAttestingSet_spec firstOk
-  obtain ⟨_, _, -, -, rfl⟩ := upgradeAttestingSet_spec ok
+  rename_i first firstOk
+  split at firstOk
+  · cases firstOk
+  rename_i firstSet firstSetOk
+  simp only [Except.ok.injEq] at firstOk
+  subst firstOk
+  split at ok
+  · cases ok
+  rename_i second secondOk
+  simp only [Except.ok.injEq] at ok
+  subst ok
+  split at secondOk
+  · cases secondOk
+  rename_i secondSet secondSetOk
+  simp only [Except.ok.injEq] at secondOk
+  subst secondOk
+  have firstEpoch := (computeUpgradeAttestingSet_orbit firstSetOk).2.2.2.2
+  have secondEpoch := (computeUpgradeAttestingSet_orbit secondSetOk).2.2.2.2
   have nextEq : next = F + 1 := by
     show next = getCurrentEpoch post + 1
     have := (Uint64.addChecked_ok_iff.mp (Base.mapError_ok_iff.mp nextOk)).2
@@ -198,7 +214,9 @@ theorem upgradeAttestingSets_shape {config : Config} {rc : RingConfig}
     rwa [zero] at h
   refine ⟨rfl, rfl, ?_, ?_, ?_, ?_⟩
   · rw [setAt_withSet_of_ne _ _ (position 1 (by decide) (by decide)).symm, setAt_withSet_self]
+    exact firstEpoch
   · rw [setAt_withSet_self]
+    exact secondEpoch
   · rw [setAt_withSet_of_ne _ _ (apart 2 1 (by decide) (by decide) (by decide)),
       setAt_withSet_of_ne _ _ (position 2 (by decide) (by decide))]
     simp [RingState.setAt, initialRingState]
@@ -216,7 +234,8 @@ theorem upgradeAttestingSets_before_fork {config : Config} {rc : RingConfig}
     getActiveValidatorIndices s' e = .ok [] := by
   have beacon := (upgradeAttestingSets_shape ok).1
   have before : e < s'.beacon.forkVersions.epoch := by rw [beacon, forkEpoch]; exact early
-  simp [getActiveValidatorIndices, before, pure, Except.pure]
+  simp [getActiveValidatorIndices, getAttestingSet, before, AttestingSet.empty, bind,
+    Except.bind, pure, Except.pure]
 
 /-! ## The first update after the upgrade (burst, r570 item 2) -/
 
@@ -225,19 +244,22 @@ theorem upgradeAttestingSets_before_fork {config : Config} {rc : RingConfig}
 member it removes left the candidates of `F + 2` or was displaced by an entrant with more
 effective balance.
 
+The budget is `core_entry_balance` plus the core entry churn limit, as `updateCore` reads it.
 `MIN_SEED_LOOKAHEAD = 1` makes the update at epoch `F` fix `F + 2`. -/
 theorem first_update_burst {config : Config} {rc : RingConfig} {s s' : RingState preset}
     (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
-    (ok : processAttestingSetUpdate config rc s = .ok s') {budget : Gwei}
-    (budgetOk : getCoreEntryBudget config s = .ok budget) :
+    (ok : processAttestingSetUpdate config rc s = .ok s') {churn : Gwei}
+    (churnOk : getCoreEntryChurnLimit config s = .ok churn)
+    {before : AttestingSet}
+    (beforeOk : getAttestingSet s (getCurrentEpoch s.beacon + 1) = .ok before) :
     let e := getCurrentEpoch s.beacon + 2
-    let before := (s.setAt (e - 1)).core
     let after := (s'.setAt e).core
-    ((after.filter (!before.contains ·)).map (fun i => (effectiveBalanceOf s i).toNat)).sum ≤
-        budget.toNat ∧
-      ∀ i ∈ before, i ∉ after →
+    ((after.filter (!before.core.contains ·)).map
+        (fun i => (effectiveBalanceOf s i).toNat)).sum ≤
+        s.coreEntryBalance.toNat + churn.toNat ∧
+      ∀ i ∈ before.core, i ∉ after →
         isAttestingCandidate s i e = false ∨ i ∉ registeredIndices s ∨
-          ∃ j ∈ after, j ∉ before ∧ effectiveBalanceOf s i < effectiveBalanceOf s j := by
+          ∃ j ∈ after, j ∉ before.core ∧ effectiveBalanceOf s i < effectiveBalanceOf s j := by
   sorry
 
 /-! ## No duplicates in the orbit (M5) -/
@@ -250,9 +272,10 @@ theorem processAttestingSetUpdate_orbit_nodup {config : Config} {rc : RingConfig
   sorry
 
 /-- M5 at the upgrade. -/
-theorem upgradeAttestingSet_orbit_nodup {config : Config} {rc : RingConfig}
-    {s s' : RingState preset} {e : Epoch} (ok : upgradeAttestingSet config rc s e = .ok s')
-    (distinct : (registeredIndices s).Nodup) : (s'.setAt e).orbit.Nodup := by
+theorem computeUpgradeAttestingSet_orbit_nodup {config : Config} {rc : RingConfig}
+    {s : RingState preset} {e : Epoch} {set : AttestingSet}
+    (ok : computeUpgradeAttestingSet config rc s e = .ok set)
+    (distinct : (registeredIndices s).Nodup) : set.orbit.Nodup := by
   sorry
 
 end EthLib.Consensus.Ring.UpgradeSets
