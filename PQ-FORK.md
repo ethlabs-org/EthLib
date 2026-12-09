@@ -1986,8 +1986,9 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   Control: `review/pq-unit3-receiver/FloorCapControl.lean` on `work/fradamt/pq-unit3-target-exit-control` at f8471421a (`floor_breaks`: 64 ETH against a 100 ETH reference with a 102 ETH balance).
   It runs the update and the switch directly on an arbitrary state whose stored maximum of 64 ETH is already below the reference, so it fails the old starting-cap premise and is not a run.
   In the same state, a cap read only at the last state does not bound the effective balance either: `cap_rises_after` raises the stored maximum to 8192 ETH after the update, and the effective balance stays at 64 ETH.
-  FirstDrop and IntervalBounds read the `_of_lt_pq` forms (r604, temporary cut for the gate): `effective_loss_le_of_floor` and `effective_loss_le_of_unslashed_traces` in `Apriori/Contracts/FirstDrop` take `early : y.fork < .pq`, and their readers in FirstDrop, Cohorts and Penalties pass it from their Glamsterdam bound.
-  The path-min restatement of the two FirstDrop theorems at every fork follows after the gate.
+  In `Apriori/Contracts/FirstDrop`, `effective_loss_le_of_floor` and `effective_loss_le_of_unslashed_traces` hold at every fork in the path-min form (r614): the old bound, or the effective balance ends at least a cap on the balance path.
+  They no longer take the genesis run, the preset caps or `early`.
+  The old statements, with `early : y.fork < .pq`, stay as `effective_loss_le_of_floor_of_lt_pq` and `effective_loss_le_of_unslashed_traces_of_lt_pq`; their readers in FirstDrop, Cohorts and Penalties read them and pass `early` from their Glamsterdam bound.
 - **Seat pass (r540):** `balanceDrift_epoch_cut` is public, and also gives the traces to the input of the update and from its output.
   Between the pending consolidations and the update it reads the seat pass, which keeps each effective balance, each credential and the balances.
 - **Callers:** not ported, and no reader is claimed green.

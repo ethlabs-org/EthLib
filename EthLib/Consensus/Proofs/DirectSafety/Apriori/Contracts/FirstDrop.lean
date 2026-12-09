@@ -1971,8 +1971,36 @@ theorem noEarlier_of_localized_decrease
 
 That bound is the smaller of the key's effective balance and balance at `x`.
 
-Then its effective balance drops by at most its slack, the debt and one increment. -/
-theorem effective_loss_le_of_floor
+Then its effective balance drops by at most its slack, the debt and one increment.
+Otherwise it ends at least a cap on the balance path, at any fork. -/
+theorem effective_loss_le_of_floor (tail : Run config checks x y)
+    (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    (v : Validator) (found : x.state.validators.data[i]? = some v)
+    (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH) (debt : Nat)
+    (floor : ∀ p ∈ tail.balancePath,
+      min (effectiveAt x i) (actualBalanceAt x i) ≤ actualBalanceAt p i + debt) :
+    effectiveAt x i ≤ effectiveAt y i + (effectiveAt x i - actualBalanceAt x i) + debt +
+        (if FirstDown tail i then preset.EFFECTIVE_BALANCE_INCREMENT.toNat else 0) ∨
+      ∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i := by
+  by_cases drop : FirstDown tail i
+  · -- The drop from the balance at `x` adds the headroom above the effective balance.
+    rcases effective_loss_from_floor tail increment i v found activated
+        (debt + (actualBalanceAt x i - min (effectiveAt x i) (actualBalanceAt x i)))
+        (fun p member => by have := floor p member; omega) with bound | capped
+    · left
+      simp only [drop, ↓reduceIte]
+      omega
+    · exact .inr capped
+  · have bound := effectiveAt_le_of_not_firstDown tail drop
+    left
+    simp only [drop, ↓reduceIte]
+    omega
+/-- Before PQ, the effective balance of the key drops by at most its slack, the debt and one
+increment.
+
+Take a key whose balance minus a debt stays above the smaller of its effective balance and its
+balance at `x`. -/
+theorem effective_loss_le_of_floor_of_lt_pq
     (shared : Run config checks g x) (tail : Run config checks x y)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
@@ -1991,7 +2019,30 @@ theorem effective_loss_le_of_floor
   · have bound := effectiveAt_le_of_not_firstDown tail drop
     simp only [drop, ↓reduceIte]
     omega
-theorem effective_loss_le_of_unslashed_traces
+/-- Take a key whose unslashed floor traces cover the balance path, with debt at most `debt`.
+
+Then its effective balance drops by at most its slack, the debt and one increment.
+Otherwise it ends at least a cap on the balance path, at any fork. -/
+theorem effective_loss_le_of_unslashed_traces (tail : Run config checks x y)
+    (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    (v : Validator) (found : x.state.validators.data[i]? = some v)
+    (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH) (debt base quotient : Nat)
+    (traces : ∀ p ∈ tail.balancePath, ∃ c,
+      FloorTrace (min (effectiveAt x i) (actualBalanceAt x i)) base quotient
+        ⟨actualBalanceAt x i, 0, effectiveAt x i, none⟩ c ∧
+      c.balance = actualBalanceAt p i ∧ c.debt ≤ debt ∧ c.slashedHigh = none) :
+    effectiveAt x i ≤ effectiveAt y i + (effectiveAt x i - actualBalanceAt x i) + debt +
+        (if FirstDown tail i then preset.EFFECTIVE_BALANCE_INCREMENT.toNat else 0) ∨
+      ∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i :=
+  effective_loss_le_of_floor tail increment v found activated debt
+    (fun p member => by
+      obtain ⟨c, trace, balance, used, clean⟩ := traces p member
+      have lower := FloorTrace.unslashed_balance_floor trace (by dsimp only; omega) clean
+      rw [balance] at lower
+      omega)
+/-- Before PQ, a key whose unslashed floor traces cover the balance path loses at most its
+slack, the debt and one increment of effective balance. -/
+theorem effective_loss_le_of_unslashed_traces_of_lt_pq
     (shared : Run config checks g x) (tail : Run config checks x y)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
@@ -2004,7 +2055,7 @@ theorem effective_loss_le_of_unslashed_traces
     (early : y.fork < .pq) :
     effectiveAt x i ≤ effectiveAt y i + (effectiveAt x i - actualBalanceAt x i) + debt +
       (if FirstDown tail i then preset.EFFECTIVE_BALANCE_INCREMENT.toNat else 0) :=
-  effective_loss_le_of_floor shared tail genesis caps increment v found activated debt
+  effective_loss_le_of_floor_of_lt_pq shared tail genesis caps increment v found activated debt
     (fun p member => by
       obtain ⟨c, trace, balance, used, clean⟩ := traces p member
       have lower := FloorTrace.unslashed_balance_floor trace (by dsimp only; omega) clean
@@ -2063,7 +2114,7 @@ private theorem Stop.selected_effective_loss
     genesis caps delay early (getCurrentEpoch stop.state.state).toNat (by omega)
     i v initial unslashed activated (min (effectiveAt x i.toNat) (actualBalanceAt x i.toNat))
     base quotient (Nat.min_le_left _ _) positive localGuards localReplay
-  apply effective_loss_le_of_unslashed_traces shared stop.pre genesis caps increment
+  apply effective_loss_le_of_unslashed_traces_of_lt_pq shared stop.pre genesis caps increment
     v initial activated _ base quotient _ (Nat.lt_trans early (by decide))
   simpa only [debt] using path
 theorem Stop.clean_read_of_endpoint
