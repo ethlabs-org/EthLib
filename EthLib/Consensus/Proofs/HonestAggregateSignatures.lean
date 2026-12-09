@@ -35,6 +35,8 @@ private theorem attestation_signing_root {config : Config} {state : BeaconState 
       getDomain config state DOMAIN_BEACON_ATTESTER (some data.target.epoch) = .ok domain ∧
       computeSigningRoot data domain = .ok root := by
   unfold getAttestationSignature signAtEpoch at signed
+  split at signed
+  · simp [throw, throwThe, MonadExceptOf.throw] at signed
   obtain ⟨domain, domained, signed⟩ := bind_ok_iff.mp signed
   obtain ⟨root, rooted, _⟩ := bind_ok_iff.mp signed
   exact ⟨domain, root, mapError_ok_iff.mp domained, mapError_ok_iff.mp rooted⟩
@@ -49,6 +51,8 @@ theorem sign_of_getAttestationSignature {config : Config} {state : BeaconState p
     (signed : getAttestationSignature config state data key = .ok signature) :
     Signatures.sign key (Base.packBytes root) = .ok signature := by
   unfold getAttestationSignature signAtEpoch at signed
+  split at signed
+  · simp [throw, throwThe, MonadExceptOf.throw] at signed
   obtain ⟨domain', domained', signed⟩ := bind_ok_iff.mp signed
   rw [mapError_ok_iff, domained, Except.ok.injEq] at domained'
   subst domained'

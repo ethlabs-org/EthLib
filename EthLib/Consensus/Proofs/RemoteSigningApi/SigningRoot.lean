@@ -81,13 +81,14 @@ theorem getAggregateAndProofSignature_eq_of_requestSigningRoot_v2 {version : Con
       (Signatures.sign key (packBytes root)).mapError .bls :=
   signAtEpoch_eq_of_forkInfoDomain forked rooted
 
-/-- The root of attestation data is the root of its attestation signature. -/
+/-- Before PQ, the root of attestation data is the root of its attestation signature. -/
 theorem getAttestationSignature_eq_of_requestSigningRoot {body : AttestationData}
-    (forked : signing.forkInfo = .ofState state)
+    (before : fork < .pq) (forked : signing.forkInfo = .ofState state)
     (rooted : requestSigningRoot (preset := preset) config (.attestation signing body) = .ok root) :
     getAttestationSignature config state body key =
-      (Signatures.sign key (packBytes root)).mapError .bls :=
-  signAtEpoch_eq_of_forkInfoDomain forked rooted
+      (Signatures.sign key (packBytes root)).mapError .bls := by
+  simp only [getAttestationSignature, show ¬Fork.pq ≤ fork from Nat.not_le_of_lt before, ↓reduceIte]
+  exact signAtEpoch_eq_of_forkInfoDomain forked rooted
 
 /-- The root of a Phase 0 block is the root of its block signature. -/
 theorem getBlockSignature_eq_of_requestSigningRoot {state : BeaconState preset .phase0}
@@ -115,13 +116,13 @@ theorem getBlockSignature_eq_of_requestSigningRoot_altair {state : BeaconState p
       (Signatures.sign key (packBytes root)).mapError .bls :=
   signAtEpoch_eq_of_forkInfoDomain forked rooted
 
-/-- The root of the header of a block is the root of the block signature.
+/-- Before PQ, the root of the header of a block is the root of the block signature.
 
 The header holds the root of the body of the block, so it has the root of the block.
 
 So a signer that sees only the header signs the root that the proposer's block needs. -/
 theorem getBlockSignature_eq_of_requestSigningRoot_header {block : BeaconBlock preset fork}
-    {bodyRoot : Root} {version : { v : ConsensusVersion // .bellatrix ≤ v }}
+    {bodyRoot : Root} {version : { v : ConsensusVersion // .bellatrix ≤ v }} (before : fork < .pq)
     (bodied : SszType.hashTreeRoot block.body = .ok bodyRoot)
     (forked : signing.forkInfo = .ofState state)
     (rooted : requestSigningRoot (preset := preset) config (.blockV2 signing (.header version
@@ -134,6 +135,7 @@ theorem getBlockSignature_eq_of_requestSigningRoot_header {block : BeaconBlock p
         bodyRoot) domain = computeSigningRoot block domain := by
     intro domain
     simp only [computeSigningRoot, BeaconBlock.hashTreeRoot_header bodied]
+  simp only [getBlockSignature, show ¬Fork.pq ≤ fork from Nat.not_le_of_lt before, ↓reduceIte]
   refine signAtEpoch_eq_of_forkInfoDomain forked ?_
   simp only [requestSigningRoot, same] at rooted
   exact rooted
@@ -329,16 +331,20 @@ theorem getExecutionPayloadEnvelopeSignature_eq_of_requestSigningRoot
       Except.bind, Except.mapError]
   -- Rewrite the root before the signing call, so the kernel never evaluates the call.
   unfold getExecutionPayloadEnvelopeSignature
+  simp only [show ¬Fork.pq ≤ Fork.glamsterdam by decide, ↓reduceIte]
   rw [built, mapError_ok_bind]
 
-/-- The root of the data of a payload attestation is the root its member signs. -/
+/-- Before PQ, the root of the data of a payload attestation is the root its member signs. -/
 theorem getPayloadAttestationMessageSignature_eq_of_requestSigningRoot
-    {message : PayloadAttestationMessage fork} (forked : signing.forkInfo = .ofState state)
+    {message : PayloadAttestationMessage fork} (before : fork < .pq)
+    (forked : signing.forkInfo = .ofState state)
     (rooted : requestSigningRoot (preset := preset) config
       (.payloadAttestationMessage signing message.data) = .ok root) :
     getPayloadAttestationMessageSignature config state message key =
-      (Signatures.sign key (packBytes root)).mapError .bls :=
-  signAtEpoch_eq_of_forkInfoDomain forked rooted
+      (Signatures.sign key (packBytes root)).mapError .bls := by
+  simp only [getPayloadAttestationMessageSignature,
+    show ¬Fork.pq ≤ fork from Nat.not_le_of_lt before, ↓reduceIte]
+  exact signAtEpoch_eq_of_forkInfoDomain forked rooted
 
 /-- The root of proposer preferences is the root that the proposer signs for them.
 

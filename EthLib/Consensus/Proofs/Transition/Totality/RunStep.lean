@@ -834,8 +834,18 @@ def RunStart.mainnet (startEpoch : Nat) : RunStart :=
     --
     -- The carried deposit churn is at most 36 million ETH.
     ceiling := startEpoch + 2 ^ 20, history := 2 ^ 20, depositChurn := 36 * 10 ^ 15,
-    -- The carried exit churn and the slashed balances are each at most 36 million ETH.
-    exitChurn := 36 * 10 ^ 15, slashed := 36 * 10 ^ 15 }
+    -- The carried exit and consolidation churns and the slashed balances are each bounded.
+    --
+    -- Each is at most 36 million ETH.
+    exitChurn := 36 * 10 ^ 15, consolidationChurn := 36 * 10 ^ 15, slashed := 36 * 10 ^ 15 }
+
+/-- On mainnet, a run from the mainnet start carries at most `2^57` Gwei of consolidation churn. -/
+theorem RunBounded.consolidationChurn_le_mainnet {startEpoch elapsed : Nat}
+    {state : BeaconState Preset.mainnet fork}
+    (holds : RunBounded Config.mainnet (RunStart.mainnet startEpoch) (2 ^ 57) elapsed state)
+    (electra : .pectra ≤ fork) :
+    (state.consolidationBalanceToConsume electra).toNat ≤ 2 ^ 57 :=
+  holds.consolidationChurn_le_budget (by simp [RunStart.mainnet]) (by decide) (by decide) electra
 
 /-- On mainnet the conditions hold for a supply of 36 million ETH and a budget of `2^57` Gwei.
 
