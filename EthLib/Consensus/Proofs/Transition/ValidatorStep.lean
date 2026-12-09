@@ -2958,35 +2958,44 @@ So every field that a cap step constrains for an assigned exit holds vacuously f
 With a positive withdrawability delay the current epoch is below `FAR_FUTURE_EPOCH` when one exits.
 -/
 private theorem CapStepR.exitUnseatedEntrants {f : Fork} {s t : BeaconState preset f}
-    (pq : .pq ≤ f) (ok : Consensus.exitUnseatedEntrants config s = .ok t) :
+    (pq : .pq ≤ f) (ok : Consensus.exitUnseatedEntrants config s pq = .ok t) :
     CapStepR config s t := by
   unfold Consensus.exitUnseatedEntrants at ok
   refine (foldlM_ok_invariant (fun a => CapStepR config s a ∧ a.slot = s.slot)
     (fun a position b held step => ?_) ⟨CapStepR.refl s, rfl⟩ ok).1
   obtain ⟨v, found, step⟩ := bind_ok_iff.mp step
+  -- A validator already exiting stays.
   split at step
-  · rename_i chosen
-    simp only [Bool.and_eq_true, beq_iff_eq] at chosen
-    obtain ⟨withdrawable, sum, set⟩ := bind_ok_iff.mp step
-    have far := chosen.1
-    -- With a positive delay the sum fits, so the current epoch is below `FAR_FUTURE_EPOCH`.
-    have below (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
-        getCurrentEpoch a < FAR_FUTURE_EPOCH := by
-      have fits := (Uint64.addChecked_ok_iff.mp (mapError_ok_iff.mp sum)).1
-      have bound : (getCurrentEpoch s).toNat < 2 ^ 64 - 1 := by omega
-      rw [getCurrentEpoch, held.2]
-      exact UInt64.lt_iff_toNat_lt.mpr bound
-    have kept : CapStepR config a b := CapStep.setValidatorAt
-      (w := { v with exitEpoch := getCurrentEpoch s, withdrawableEpoch := withdrawable })
-      found (UInt64.le_refl _) id set
-      (fun _ assigned => absurd far assigned)
-      (retired := fun delay before => absurd (far ▸ before) (UInt64.not_le.mpr (below (delay pq))))
-      (frozen := fun assigned => absurd far assigned)
-      (unqueued := fun assigned => absurd far assigned)
-    obtain ⟨_, rfl⟩ := setValidatorAt_ok set
-    exact ⟨held.1.trans kept, held.2⟩
   · cases step
     exact held
+  rename_i unexiting
+  have far : v.exitEpoch = FAR_FUTURE_EPOCH := by simpa using unexiting
+  -- An entrant that never activated reads its registration first.
+  dsimp only at step
+  split at step
+  all_goals
+    obtain ⟨_, _, step⟩ := bind_ok_iff.mp step
+    try simp only [pure_bind] at step
+    split at step
+    · obtain ⟨withdrawable, sum, set⟩ := bind_ok_iff.mp step
+      -- With a positive delay the sum fits, so the current epoch is below `FAR_FUTURE_EPOCH`.
+      have below (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
+          getCurrentEpoch a < FAR_FUTURE_EPOCH := by
+        have fits := (Uint64.addChecked_ok_iff.mp (mapError_ok_iff.mp sum)).1
+        have bound : (getCurrentEpoch s).toNat < 2 ^ 64 - 1 := by omega
+        rw [getCurrentEpoch, held.2]
+        exact UInt64.lt_iff_toNat_lt.mpr bound
+      have kept : CapStepR config a b := CapStep.setValidatorAt
+        (w := { v with exitEpoch := getCurrentEpoch s, withdrawableEpoch := withdrawable })
+        found (UInt64.le_refl _) id set
+        (fun _ assigned => absurd far assigned)
+        (retired := fun delay before => absurd (far ▸ before) (UInt64.not_le.mpr (below (delay pq))))
+        (frozen := fun assigned => absurd far assigned)
+        (unqueued := fun assigned => absurd far assigned)
+      obtain ⟨_, rfl⟩ := setValidatorAt_ok set
+      exact ⟨held.1.trans kept, held.2⟩
+    · cases step
+      exact held
 
 private theorem CapStepR.registry {f : Fork} {s t : BeaconState preset f}
     (ok : processRegistryUpdates config s = .ok t) :
@@ -3000,24 +3009,14 @@ private theorem CapStepR.registry {f : Fork} {s t : BeaconState preset f}
       (f < .pq → preset.MAX_EFFECTIVE_BALANCE ≤ preset.MIN_ACTIVATION_BALANCE →
         s.finalizedCheckpoint.epoch < FAR_FUTURE_EPOCH →
         UnassignedEligibleBalance s → ScheduledFree s → ScheduledFree t) := by
-  -- From PQ the seat updates book and exit validators outside the activation queue.
+  -- From PQ the pass sets eligibility and ejects; the seat pass is its own stage, `.seats`.
   --
-  -- So these facts are stated only before PQ.
+  -- The other facts are stated only before PQ.
   by_cases pq : .pq ≤ f
-  · obtain ⟨pruned, updated, seated, prunedOk, pass, seatedOk, exited⟩ :=
-      processRegistryUpdates_ok_of_pq pq ok
-    -- The pruning writes only the attester records.
-    have pruning : CapStepR config s pruned := by
-      unfold pruneAttesterRecords at prunedOk
-      obtain ⟨_, _, rest⟩ := bind_ok_iff.mp prunedOk
-      simp only [pure, Except.pure, Except.ok.injEq] at rest
-      subst rest
-      exact CapStepR.data
-    have first : CapStepR config pruned updated := foldlM_ok_invariant (CapStepR config pruned)
-      (fun _ _ _ previous edge => previous.trans (CapStep.registryElectra edge).1)
-      (CapStepR.refl pruned) pass
-    exact ⟨(pruning.trans first).trans (((EpochsOnly.processSeatUpdates seatedOk).toCapStepR
-        pq).trans (CapStepR.exitUnseatedEntrants pq exited)),
+  · have pass := processRegistryUpdates_ok_of_pq pq ok
+    exact ⟨foldlM_ok_invariant (CapStepR config s)
+        (fun _ _ _ previous edge => previous.trans (CapStep.registryElectra edge).1)
+        (CapStepR.refl s) pass,
       fun early => absurd pq (Nat.not_le_of_lt early),
       fun early => absurd pq (Nat.not_le_of_lt early),
       fun _ early => absurd pq (Nat.not_le_of_lt early),
@@ -4611,6 +4610,22 @@ private theorem CapStep.epochEdge {f : Fork} {a b : BeaconState preset f} {k : E
       obtain ⟨_, _, _, _, rfl⟩ := edge
       exact ⟨{ CapStepR.data (s := a) (t := a) with
         proposers := fun _ => assigned }, fun _ _ => id⟩
+    · exact edge ▸ ⟨CapStepR.refl _, fun _ _ => id⟩
+  case seats =>
+    -- From PQ the seat pass prunes the records, books the seats and exits unseated entrants.
+    simp only [EpochStage.Edge] at edge
+    split at edge
+    · rename_i pq
+      obtain ⟨pruned, seated, prunedOk, seatOk, exitOk⟩ := edge
+      -- The pruning writes only the attester records.
+      have pruning : CapStepR config a pruned := by
+        unfold pruneAttesterRecords at prunedOk
+        obtain ⟨_, _, rest⟩ := bind_ok_iff.mp prunedOk
+        simp only [pure, Except.pure, Except.ok.injEq] at rest
+        subst rest
+        exact CapStepR.data
+      exact ⟨(pruning.trans ((EpochsOnly.processSeatUpdates seatOk).toCapStepR pq)).trans
+        (CapStepR.exitUnseatedEntrants pq exitOk), fun early => absurd pq (Nat.not_le_of_lt early)⟩
     · exact edge ▸ ⟨CapStepR.refl _, fun _ _ => id⟩
   all_goals
     suffices fields : b.proposerLookahead = a.proposerLookahead ∧
