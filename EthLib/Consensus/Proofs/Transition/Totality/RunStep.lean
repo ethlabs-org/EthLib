@@ -127,10 +127,14 @@ structure RunConditions (preset : Preset) (config : Config) (start : RunStart)
   /-- The last epoch plus the lookahead and the buffers of mixes and slashings fits in 64 bits. -/
   epochRoom : lastEpoch + preset.MIN_SEED_LOOKAHEAD.toNat + 1 +
     preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat < 2 ^ 64
-  /-- The run ends before the PQ fork epoch.
+  /-- The payload committee from PQ is at most the one before.
 
-  Here no upgrade from Heze is specified, so a run must not reach PQ. -/
-  beforePq : lastEpoch < config.PQ_FORK_EPOCH.toNat
+  So the upgrade to PQ keeps a prefix of each committee. -/
+  ptcPq : preset.PTC_SIZE_PQ.toNat ≤ preset.PTC_SIZE.toNat
+  /-- The last epoch plus the delay of an unregistered validator fits in 64 bits.
+
+  The upgrade to PQ exits each unregistered validator outside the reserve with that delay. -/
+  pqDelayRoom : lastEpoch + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64
   /-- The cap of a compounding validator fits in 63 bits. -/
   electraCap : preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 63
   /-- From PQ, the exit ceiling at the last epoch, one more step, and the bookings of `2^63` Gwei
@@ -693,7 +697,10 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
     -- Before Altair, each pending attestation has the target, slot and source its block checked.
     {votes : Set (ValidatorIndex × AttestationData)} (voted : PendingVoted votes forked.state)
     -- Before Altair, the slot of the state must not be zero.
-    (started : forked.fork < .altair → forked.state.slot ≠ 0) :
+    (started : forked.fork < .altair → forked.state.slot ≠ 0)
+    -- At Heze, each registration names a validator of the registry that does not exit.
+    (registered : ∀ heze : .hegota ≤ forked.fork, forked.fork < .pq →
+      RegisteredValidatorsEligible forked.state heze) :
     UpgradeReady forked := by
   have summedLe := holds.effective_le conditions counted
   have budgetLt := conditions.budget_lt
@@ -785,12 +792,28 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
           loadRoom.2.2⟩, by omega⟩
   | glamsterdam => exact draws
   | hegota =>
-    -- The upgrade from Heze is due only at the PQ fork epoch, after the last epoch of the run.
-    have beforePq := conditions.beforePq
-    simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true, beq_iff_eq] at due
-    have epochNat := congrArg UInt64.toNat due.2
-    change (getCurrentEpoch pre).toNat = _ at epochNat
-    omega
+    -- The upgrade to PQ reads the registrations, the room and the draws on the upgraded state.
+    obtain ⟨live, drawn⟩ := draws
+    refine ⟨fun r member => ?_, conditions.ptcPq, by omega, conditions.lookahead, by omega,
+      fun delay out outOk post validators mixes registrations offset within => ?_⟩
+    · obtain ⟨v, found, -⟩ := registered (by decide) (by decide) r member
+      exact (Array.getElem?_eq_some_iff.mp found).1
+    have size := (computeValidators_spec outOk).1
+    -- The upgrade keeps each effective balance, so the cap of the draw carries.
+    have capped : ∀ validator ∈ out, validator.effectiveBalance.toNat ≤ drawCap preset .pq := by
+      intro validator member
+      obtain ⟨i, ho, rfl⟩ := Array.getElem_of_mem member
+      have hi : i < pre.validators.data.size := size ▸ ho
+      have kept := (computeValidators_kept outOk i hi ho).2.2.1
+      rw [kept]
+      have := shaped.le_drawCap_of_electra (by decide) conditions.caps.compounding
+        pre.validators.data[i] (Array.getElem_mem hi)
+      have hegota : Fork.pectra ≤ Fork.hegota := by decide
+      have pq : Fork.pectra ≤ Fork.pq := by decide
+      simpa only [drawCap, hegota, pq, ↓reduceIte] using this
+    have few : out.size ≤ 2 ^ 40 := by rw [size]; exact sizeLe.trans load.2.2
+    exact ⟨validators ▸ few, drawn delay out outOk offset within (live offset within) capped few
+      post validators mixes registrations⟩
   | _ => simp [upgradeDue, Config.nextFork] at due
 
 /-- The bounds at the start of a run on mainnet, from a given epoch. -/
@@ -894,9 +917,11 @@ theorem runConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40)
           Preset.mainnet.EPOCHS_PER_SLASHINGS_VECTOR.toNat < 2 ^ 64
       rw [a, d, e]
       omega
-    beforePq := by
-      have far : Config.mainnet.PQ_FORK_EPOCH.toNat = 2 ^ 64 - 1 := by decide
-      rw [far]
+    ptcPq := by decide
+    pqDelayRoom := by
+      have delay : Config.mainnet.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat = 16384 := by
+        decide
+      rw [delay]
       omega
     electraCap := by decide
     headroomRoom := by
