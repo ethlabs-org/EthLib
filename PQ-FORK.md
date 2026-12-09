@@ -1161,10 +1161,18 @@ The cursor input waits on `blockChargeAt`: with the uncapped block charge, the l
 The witness theorems discharge both from their runs' fork bound ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508223658)).
 The light client layout theorems take `HEZE_FORK_EPOCH ≤ PQ_FORK_EPOCH`, the last conjunct of `Config.ForkEpochsOrdered`; with PQ at epoch 0 the finalized-root gindex is 105, not 735.
 
-**Temporary cut.** On this branch `upgradeNext` from Heze still fails, because the Heze to PQ upgrade has not landed.
-So `RunConditions` takes `beforePq : lastEpoch < PQ_FORK_EPOCH`, and every run and chain theorem through it covers only runs before PQ.
+**Forced by the specification without a registration assumption.** `RunConditions` takes `beforePq : lastEpoch < PQ_FORK_EPOCH`, so every run and chain theorem through it covers only runs before PQ.
 The mainnet instance holds it while `PQ_FORK_EPOCH` is `FAR`.
-The unit that lands the upgrade removes the field and gives `UpgradeReady` its PQ arm ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507619678)).
+The Heze to PQ upgrade has landed, but it fails on a state with no validator PQ registration.
+`upgradeToPq` draws the proposers of the upgrade epoch and the lookahead on the upgraded state, and from PQ a candidate must be active, unslashed and registered.
+The specification states this requirement ([fork.md:79 at `488ade24c`](https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/fork.md#L79)): "The upgrade needs at least one registered validator, as every later epoch does."
+Registrations enter only through block operations, and `RunConditions` and `RunBounded` say nothing about them, so `UpgradeReady.of_run` cannot give a PQ arm from the run bounds.
+- **Control (arbitrary state):** `upgradeToPq_fails_unregistered` and `upgradeNext_fails_unregistered` in `review/pq-unit3-upgrade-ready/UpgradePqControl.lean`, on `work/caspar/pq-unit3-upgrade-ready-control` at `721c237ac`, are kernel-checked outside the library build.
+  For every config with a slot per epoch, a Heze state with no validator PQ registration cannot upgrade.
+  A reached run whose blocks carry no registration gives such a state; that run is not kernel-checked.
+- **Removal:** a guarded registration premise on `UpgradeReady.of_run`, threaded through ChainHolds, together with an audit of the RunStep laws at PQ, would lift the field.
+  That premise is a liveness assumption: enough validators register PQ keys before the fork.
+- [Ruling (A)](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7541262108); [obstruction](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7541224286).
 [Ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507072996).
 - **Declarations:** `processOperations_currentSyncCommittee`, `processOperations_syncCommittee_activation_assigned`, `processBlockExecution_currentSyncCommittee`, `processParentExecutionPayload_currentSyncCommittee`, `processBlock_currentSyncCommittee`, `Run.syncCommittee_activation_bounded`, `Run.syncCommittee_activation_assigned`, `Run.syncCommittee_keys`, `Run.currentSyncCommittee_eq_of_same_period` and `Run.currentSyncCommittee_eq_nextSyncCommittee_of_next_period`, in `Proofs/Transition/SyncCommitteeProvenance`.
 - **Before:** each took `.altair ≤ fork`, or `.altair ≤ x.fork` and `.altair ≤ y.fork` for a run.
