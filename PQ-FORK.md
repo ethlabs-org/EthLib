@@ -1505,3 +1505,9 @@ From PQ an indexed attestation carries one XMSS signature, so `SignsAttestationA
 The block-turn theorem `processAttesterSlashing_single_slashed_or_accepted_at` stays BLS and pre-PQ; there is no PQ sibling of it yet, and the PQ equality does not show that the slashing succeeds.
 Collection lemmas over arbitrary states (`groupSeats_nodup`, `computeBlockAttestations_covers`, `_groups`) take `unique : AttesterRecordsUnique`; run-level callers supply it.
 `slashValidator_total_of_block` and the `ChainHolds` slot lemmas take `delays : .pq ≤ fork → config.UpgradeDelayFits`, which run theorems pass from the config law they already take and Includable discharges before PQ; no public run or headline theorem gains it ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7536956509); GPT review 8a4e).
+
+### Unit 3 integration head is green
+
+At `work/fradamt/pq-unit3-exec` 8a211f887 the full `lake build --wfail` passes from a fresh tree with no stubs (12297 jobs, 0 errors, 0 warnings), `lake exe check-decls` reports 150539 declarations with 0 findings, and `scripts/soundness_facts.py --check` passes ([gate](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7537750965)).
+The attester-record structure `QuietStep` in `AttesterRecordsWellFormed` is renamed `RecordsQuietStep`, so it no longer clashes with the upstream inductive `QuietStep` in `InactivityLeakBetween`.
+The temporary cuts recorded above remain open; each names the row that removes it.
