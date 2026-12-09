@@ -25,11 +25,13 @@ import all EthLib.Consensus.Proofs.Transition.ActiveKept
 import Batteries.Data.UInt
 
 /-!
-# Proofs: Q from genesis through Heze, up to the first PQ state
+# Proofs: Q from genesis through Heze and into PQ
 
 Q holds at genesis, and each step before PQ keeps it, so every state of a run before PQ has it.
 
 The upgrade to PQ keeps Q, so the first PQ state has it too, with no premise on the run.
+
+Each PQ step keeps Q, so every state of a run from genesis has it (`Run.activatedEligible`).
 -/
 
 @[expose] public section
@@ -588,13 +590,11 @@ theorem activatedEligible_upgradeNext {pre : ForkedBeaconState preset}
 
 /-! ## A run from genesis: Q up to the first PQ state, with no premise
 
-From PQ on, the arbitrary-anchor step lemmas take over.
+From PQ on, the arbitrary-anchor step lemmas take over, with no premise.
 
-A PQ block keeps Q with no premise (`activatedEligible_processBlock`).
+A PQ block keeps Q (`activatedEligible_processBlock`).
 
-A PQ slot keeps Q given a PQ fork epoch below FAR and, after the slot, an end of the
-consolidation queue below FAR (`activatedEligible_advanceSlot`). That end of the queue is the
-only place where a finite cursor bound enters. -/
+So does a PQ slot (`activatedEligible_advanceSlot_pq`). -/
 
 /-- A step that starts at PQ or later ends at PQ or later. -/
 private theorem Step.pq_le {x y : ForkedBeaconState preset} (step : Step config checks x y)
@@ -666,6 +666,40 @@ theorem Run.activatedEligible_firstPq {g x y : ForkedBeaconState preset}
     (before : x.fork < .pq) (step : Step config checks x y) : ActivatedEligible y.state :=
   step.activatedEligible_of_prePq before (run.invariant_activatedEligible genesis).1
     (run.activatedEligible_prePq genesis before)
+
+/-- From PQ, a step keeps Q, with no premise.
+
+No upgrade is due from PQ, so a slot step is one slot. -/
+theorem Step.activatedEligible_of_pq {x y : ForkedBeaconState preset}
+    (step : Step config checks x y) (pq : .pq ≤ x.fork) (held : ActivatedEligible x.state) :
+    ActivatedEligible y.state := by
+  cases step with
+  | slot ok =>
+    obtain ⟨advanced, slot, upgrades⟩ := bind_ok_iff.mp ok
+    obtain rfl := processUpgrades_eq_of_pq (forked := ⟨_, advanced⟩) pq upgrades
+    exact activatedEligible_advanceSlot_pq pq slot held
+  | block _ _ _ applied =>
+    obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps applied
+    exact activatedEligible_processBlock pq blockRun.processedOk held
+
+/-- Q holds in every state that a run from genesis reaches, at every fork, with no premise.
+
+Before PQ it is `Run.activatedEligible_prePq`.
+
+The step into PQ is `Run.activatedEligible_firstPq`.
+
+Each later step is `Step.activatedEligible_of_pq`. -/
+theorem Run.activatedEligible {g x : ForkedBeaconState preset}
+    (run : Run config checks g x) (genesis : Genesis config checks g) :
+    ActivatedEligible x.state := by
+  induction run with
+  | nil =>
+    obtain ⟨_, _, _, _, ok⟩ := genesis
+    exact activatedEligible_initializeBeaconStateFromEth1 ok
+  | @snoc middle _ pre step ih =>
+    by_cases before : middle.fork < .pq
+    · exact pre.activatedEligible_firstPq genesis before step
+    · exact step.activatedEligible_of_pq (Nat.le_of_not_lt before) ih
 
 /-! ## Control -/
 

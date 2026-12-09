@@ -484,7 +484,7 @@ theorem chainConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 4
       loadRoom := ?_
       slotRoom := ?_
       epochRoom := ?_
-      beforePq := ?_
+      pqDelayRoom := ?_
       headroomRoom := ?_ }
     · simp only [increment]
       decide
@@ -516,8 +516,9 @@ theorem chainConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 4
       omega
     · rw [seed, mixes, slashings]
       omega
-    · have far : Config.mainnet.PQ_FORK_EPOCH.toNat = 2 ^ 64 - 1 := by decide
-      rw [far]
+    · have delay : Config.mainnet.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat = 16384 := by
+        decide
+      rw [delay]
       omega
     · have reserve : 2 ^ 63 / (Preset.mainnet.MIN_ACTIVATION_BALANCE.toNat + 1) ≤ 2 ^ 29 := by
         decide

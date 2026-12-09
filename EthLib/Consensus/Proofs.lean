@@ -198,6 +198,7 @@ public import EthLib.Consensus.Proofs.HonestAggregateSignatures
 public import EthLib.Consensus.Proofs.HonestAttestationList
 public import EthLib.Consensus.Proofs.HonestAttestations
 public import EthLib.Consensus.Proofs.HonestBlock
+public import EthLib.Consensus.Proofs.HonestBlockAttestationCap
 public import EthLib.Consensus.Proofs.HonestBlockAttestations
 public import EthLib.Consensus.Proofs.HonestBlockAttestationStep
 public import EthLib.Consensus.Proofs.HonestBlockDeposits
@@ -205,6 +206,7 @@ public import EthLib.Consensus.Proofs.HonestBlockInput
 public import EthLib.Consensus.Proofs.HonestContributionSignatures
 public import EthLib.Consensus.Proofs.HonestSlotAggregate
 public import EthLib.Consensus.Proofs.HonestValidator
+public import EthLib.Consensus.Proofs.HonestXmssSigner
 public import EthLib.Consensus.Proofs.HonestVrf
 public import EthLib.Consensus.Proofs.HonestProposer
 public import EthLib.Consensus.Proofs.LightClient.Accountable
