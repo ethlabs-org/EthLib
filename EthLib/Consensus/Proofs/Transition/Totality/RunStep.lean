@@ -127,8 +127,9 @@ structure RunConditions (preset : Preset) (config : Config) (start : RunStart)
   /-- The last epoch plus the lookahead and the buffers of mixes and slashings fits in 64 bits. -/
   epochRoom : lastEpoch + preset.MIN_SEED_LOOKAHEAD.toNat + 1 +
     preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat < 2 ^ 64
-  /-- The payload committee from PQ is at most the one before, so the upgrade to PQ keeps a prefix
-  of each committee. -/
+  /-- The payload committee from PQ is at most the one before.
+
+  So the upgrade to PQ keeps a prefix of each committee. -/
   ptcPq : preset.PTC_SIZE_PQ.toNat ≤ preset.PTC_SIZE.toNat
   /-- The last epoch plus the delay of an unregistered validator fits in 64 bits.
 

@@ -49,8 +49,8 @@ private theorem forIn_yield_ok {ε : Type} {xs : List Nat} {p : Nat → Prop} [D
     simp only [List.forIn_cons, all x List.mem_cons_self, ↓reduceIte]
     exact ih fun y member => all y (List.mem_cons_of_mem _ member)
 
-/-- The attester records of the upgrade to PQ are computed when every registration names a
-validator. -/
+/-- The attester records of the PQ upgrade are computed when each registration names a validator.
+-/
 theorem computeAttesterRecords_exists_ok {maxActive : UInt64} {pre : BeaconState preset .hegota}
     (registered : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
       r.validatorIndex.toNat < pre.validators.data.size) :
@@ -73,8 +73,9 @@ theorem computeAttesterRecords_exists_ok {maxActive : UInt64} {pre : BeaconState
 
 The forced exits add the unregistered delay to the current epoch.
 
-Every registration names a validator of the registry, and the PQ payload committee is at most the
-one before.
+Every registration names a validator of the registry.
+
+The PQ payload committee is at most the one before.
 
 The proposers of the upgrade epoch and of the lookahead are drawable on the upgraded registry. -/
 theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
@@ -102,8 +103,9 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
     computeAttesterRecords_exists_ok (maxActive := config.MAX_ACTIVE_VALIDATORS) registered
   unfold upgradeToPq
   simp only [outOk, recordsOk, bind, Except.bind, ptc, ↓reduceDIte, pure, Except.pure]
-  -- The lookahead is drawn on the upgraded state, which keeps the slot, the mixes and the
-  -- registrations.
+  -- The lookahead is drawn on the upgraded state.
+  --
+  -- That state keeps the slot, the mixes and the registrations.
   have drawn : ∀ post : BeaconState preset .pq, post.slot = pre.slot →
       post.validators.data = out → post.randaoMixes.elements = pre.randaoMixes.elements →
       (post.validatorPqRegistrations (by decide)).data =
@@ -157,13 +159,15 @@ theorem computeValidators_registered {delay : Epoch} {pre : BeaconState preset .
       exact ⟨UInt64.le_trans Std.min_le_left active.1, active.2⟩
     · exact active
 
-/-- PQ liveness at the upgrade: in each epoch that the upgrade draws proposers for, some
-registered, unslashed validator of the Heze state is active.
+/-- PQ liveness at the upgrade: a registered, unslashed validator of the Heze state is active.
+
+It is active in each epoch that the upgrade draws proposers for.
 
 The upgrade draws the epochs from its own to `MIN_SEED_LOOKAHEAD` after it.
 
-The specification requires it: "The upgrade needs at least one registered validator, as every later
-epoch does" (PQ fork.md:79 at spec 488ade24c). -/
+PQ fork.md:79 at spec 488ade24c requires it.
+
+"The upgrade needs at least one registered validator, as every later epoch does." -/
 def PqUpgradeReady (pre : BeaconState preset .hegota) : Prop :=
   ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat, ∃ (i : Nat) (v : Validator),
     pre.validators.data[i]? = some v ∧ (pqRegisteredIndices pre).contains i = true ∧
