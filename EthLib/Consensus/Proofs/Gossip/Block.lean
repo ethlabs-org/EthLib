@@ -397,6 +397,7 @@ theorem isPayloadVerified_of_validateGloasBeaconBlock
   · unfold validateGloasBeaconBlock at accepted
     simp only [known, full, verified, beq_self_eq_true, Bool.not_true, Bool.false_or,
       ignoreUnless_andThenM, rejectUnless_andThenM, bind, Except.bind] at accepted
+    simp only [Bool.false_eq_true, ↓reduceIte] at accepted
     repeat' split at accepted
     all_goals simp_all [pure, Except.pure, Except.mapError]
   · rfl
