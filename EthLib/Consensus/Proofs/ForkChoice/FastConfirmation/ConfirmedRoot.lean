@@ -209,7 +209,7 @@ private theorem findLatestConfirmedDescendant_walk {fcr : FastConfirmationStore}
         store.checkpointState fcr.currentEpochObservedJustifiedCheckpoint = .ok balanceSource ∧
         store.getAncestorRoots head start = .ok (chain ++ root :: later) ∧
         ∀ member ∈ chain ++ [root], store.isOneConfirmed config optimistic head balanceSource
-          (store.tallyVotes balanceSource) member = .ok true) ∧
+          (store.tallyVotes config balanceSource) member = .ok true) ∧
       ((∀ epoch startEpoch, store.getCurrentStoreEpoch config = .ok epoch →
         store.getBlockEpoch start = .ok startEpoch → epoch.toNat ≤ startEpoch.toNat + 1) →
         store.FastConfirmationChecked config fcr head start root) := by
@@ -222,7 +222,8 @@ private theorem findLatestConfirmedDescendant_walk {fcr : FastConfirmationStore}
   obtain ⟨atStart, atStartOk, found⟩ := found
   extract_lets arith recentCheck source tally confirmedRoot finish current previous at found
   let good (root : Root) : Prop := ∃ state, source = .ok state ∧
-    store.isOneConfirmed config optimistic head state (store.tallyVotes state) root = .ok true
+    store.isOneConfirmed config optimistic head state (store.tallyVotes config state) root =
+      .ok true
   let chainTo (root : Root) : Prop := root = start ∨ ∃ chain later,
     store.getAncestorRoots head start = .ok (chain ++ root :: later) ∧
     ∀ member ∈ chain ++ [root], good member
@@ -249,7 +250,7 @@ private theorem findLatestConfirmedDescendant_walk {fcr : FastConfirmationStore}
       r = .done s ∨ r = .yield x ∧ good x := by
     simp only [bind_ok_iff] at stepped
     obtain ⟨state, stateOk, votes, votesOk, confirmed, confirmedOk, stepped⟩ := stepped
-    change source.map store.tallyVotes = .ok votes at votesOk
+    change source.map (store.tallyVotes config) = .ok votes at votesOk
     rw [stateOk] at votesOk
     simp only [Except.map, Except.ok.injEq] at votesOk
     subst votes
@@ -576,7 +577,7 @@ theorem findLatestConfirmedDescendant_eq_or {fcr : FastConfirmationStore}
       store.getAncestorRoots head start = .ok (chain ++ root :: later) ∧
       -- Each root of the walk before it is one-confirmed too.
       ∀ member ∈ chain ++ [root], store.isOneConfirmed config optimistic head balanceSource
-        (store.tallyVotes balanceSource) member = .ok true := by
+        (store.tallyVotes config balanceSource) member = .ok true := by
   exact (findLatestConfirmedDescendant_walk found).imp id And.left
 
 /-- The latest confirmed block comes from a start that passed the checks deciding it.
@@ -592,7 +593,7 @@ private theorem getLatestConfirmed_walk {fcr : FastConfirmationStore} {head root
           store.checkpointState fcr.currentEpochObservedJustifiedCheckpoint = .ok balanceSource ∧
           store.getAncestorRoots head start = .ok (chain ++ root :: later) ∧
           ∀ member ∈ chain ++ [root], store.isOneConfirmed config optimistic head balanceSource
-            (store.tallyVotes balanceSource) member = .ok true) := by
+            (store.tallyVotes config balanceSource) member = .ok true) := by
   unfold getLatestConfirmed at latest
   rw [bind_ok_iff] at latest
   obtain ⟨currentEpoch, epochFound, latest⟩ := latest
@@ -781,7 +782,7 @@ theorem onFastConfirmation_checked {fcr after : FastConfirmationStore}
             .ok balanceSource ∧
           store.getAncestorRoots head.root start = .ok (chain ++ after.confirmedRoot :: later) ∧
           ∀ member ∈ chain ++ [after.confirmedRoot], store.isOneConfirmed config optimistic
-            head.root balanceSource (store.tallyVotes balanceSource) member = .ok true) := by
+            head.root balanceSource (store.tallyVotes config balanceSource) member = .ok true) := by
   unfold onFastConfirmation at confirmed
   simp only [bind_ok_iff] at confirmed
   obtain ⟨head, headOk, updated, updateOk, root, latest, confirmed⟩ := confirmed
@@ -839,7 +840,7 @@ theorem onFastConfirmation_confirmedRoot {fcr after : FastConfirmationStore}
         store.getAncestorRoots head.root start = .ok (chain ++ after.confirmedRoot :: later) ∧
         -- That block and each root before it in the walk are one-confirmed.
         ∀ member ∈ chain ++ [after.confirmedRoot], store.isOneConfirmed config optimistic head.root
-          balanceSource (store.tallyVotes balanceSource) member = .ok true) := by
+          balanceSource (store.tallyVotes config balanceSource) member = .ok true) := by
   obtain ⟨head, slot, start, headOk, slotOk, startCase, result⟩ :=
     onFastConfirmation_checked confirmed
   exact ⟨head, slot, start, headOk, slotOk, startCase.eq_or, result.imp id (fun h => h.2.2)⟩
