@@ -781,11 +781,15 @@ private theorem applyPendingDeposit_frame {s s' : BeaconState preset fork}
   | none =>
     refine ⟨DirectSafety.Apriori.Internal.applyPendingDeposit_absent_balances altair hf computed
       inside, ?_⟩
-    rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+    rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨_, pushed, added, written⟩
     · exact ⟨[], by simp⟩
     · exact ⟨[], by rw [increaseBalance_validators raised, List.append_nil]⟩
-    · exact ⟨[getValidatorFromDeposit preset fork deposit.pubkey deposit.withdrawalCredentials
-        deposit.amount], by rw [addValidatorToRegistry_validators_eq_push added, Array.toList_push]⟩
+    · -- From PQ the deposit may also record its key, which keeps the validators.
+      have kept : s'.validators = pushed.validators := by
+        rcases written with rfl | ⟨_, _, _, rfl⟩ <;> rfl
+      exact ⟨[getValidatorFromDeposit preset fork deposit.pubkey deposit.withdrawalCredentials
+        deposit.amount], by
+          rw [kept, addValidatorToRegistry_validators_eq_push added, Array.toList_push]⟩
 
 /-- From Electra, the pending deposits of an epoch leave a key's balance alone.
 
