@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.ActiveKept
 public import EthLib.Consensus.Proofs.Transition.SetsKeptBlock
 public import EthLib.Consensus.Proofs.Transition.SetsKeptEpoch
 public import EthLib.Consensus.Proofs.UpgradeAttestingSets
+public import EthLib.Consensus.Proofs.Transition.Trace
 
 /-!
 # Proofs: a run keeps its attesting sets well formed
@@ -14,11 +15,11 @@ The upgrade to PQ writes well formed sets.
 
 From PQ only the attesting set update writes a set, and it writes a well formed one.
 
-Every other step keeps each read of a set, grows the registry and keeps the current epoch from
-falling.
+Every other step keeps each read of a set, grows the registry and does not lower the epoch.
 
-It also keeps activity up to `MAX_SEED_LOOKAHEAD` epochs ahead, and every set with a member is at
-most `MIN_SEED_LOOKAHEAD + 1` epochs ahead.
+It also keeps activity up to `MAX_SEED_LOOKAHEAD` epochs ahead.
+
+Every set with a member is at most `MIN_SEED_LOOKAHEAD + 1` epochs ahead.
 
 So each member stays active at the epoch of its set when `MIN_SEED_LOOKAHEAD < MAX_SEED_LOOKAHEAD`.
 -/
@@ -33,8 +34,9 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 
 /-- A step that keeps every set read keeps the sets well formed, given three facts.
 
-It grows the registry, does not lower the current epoch, and keeps activity up to the fixed
-epoch. -/
+It grows the registry and does not lower the current epoch.
+
+It keeps activity up to the fixed epoch. -/
 theorem AttestingSetsWellFormed.of_kept
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {state after : BeaconState preset fork} (sets : SetsKept state after)
@@ -73,8 +75,9 @@ theorem AttestingSetsWellFormed.of_kept
 
 /-- From PQ, an epoch keeps the attesting sets well formed.
 
-The stages before the update keep every set read, the update writes a well formed set, and the
-stages after keep every set read again. -/
+The stages before the update keep every set read.
+
+The update writes a well formed set, and the stages after keep every set read again. -/
 theorem AttestingSetsWellFormed.of_processEpoch
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (pq : .pq ≤ fork) {state after : BeaconState preset fork}
@@ -138,5 +141,61 @@ theorem AttestingSetsWellFormed.of_advanceSlot
   show run.epoched.slot.toNat / _ ≤ run.next.toNat / _
   rw [epoched.2, slot, next]
   exact Nat.div_le_div_right (Nat.le_succ _)
+
+/-- One step of a run keeps the attesting sets well formed.
+
+Before PQ no set is read, and the upgrade to PQ writes well formed sets.
+
+From PQ each slot and block keeps them. -/
+theorem Step.attestingSetsWellFormed
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {x y : ForkedBeaconState preset} (step : Step config checks x y)
+    (held : AttestingSetsWellFormed x.state) : AttestingSetsWellFormed y.state := by
+  by_cases late : Fork.pq ≤ y.fork
+  case neg => exact .of_lt (Nat.lt_of_not_le late) _
+  by_cases early : Fork.pq ≤ x.fork
+  · cases step with
+    | slot computed =>
+      -- From PQ no upgrade is due, so the step is one slot.
+      obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
+      obtain rfl := processUpgrades_eq_of_pq (forked := ⟨x.fork, advanced⟩) early upgraded
+      exact held.of_advanceSlot lookahead early advancedOk
+    | block engine signed due computed =>
+      -- A block keeps every set read, the registry, the epoch order and activity.
+      have chain := Step.chainStep (.block engine signed due computed)
+      obtain ⟨blockRun, same⟩ := applySignedBlock_steps computed
+      have sets : SetsKept _ _ := setsKept_processBlock blockRun.processedOk
+      rw [show blockRun.processed = _ from same.symm] at sets
+      exact held.of_kept lookahead sets chain.registryGrows chain.currentEpoch_le
+        (chain.activeKept_of_pq early)
+  · cases step with
+    | slot computed =>
+      -- The upgrades of the slot cross into PQ through `upgradeToPq`.
+      obtain ⟨advanced, -, upgraded⟩ := bind_ok_iff.mp computed
+      have reached := processUpgrades_induction
+        (property := fun u : ForkedBeaconState preset =>
+          u.fork < .pq ∨ AttestingSetsWellFormed u.state)
+        (fun {pre post} _ stepOk => by
+          by_cases crossed : Fork.pq ≤ post.val.fork
+          · obtain ⟨_, upgraded, -, reached, ok⟩ := upgradeNext_toPq stepOk crossed
+            rw [reached]
+            exact .inr (upgradeToPq_attestingSetsWellFormed ok)
+          · exact .inl (Nat.lt_of_not_le crossed))
+        (forked := ⟨x.fork, advanced⟩) (.inl (Nat.lt_of_not_le early)) upgraded
+      rcases reached with before | wellFormed
+      · exact absurd late (Nat.not_le_of_lt before)
+      · exact wellFormed
+    | block => exact absurd late early
+
+/-- A run keeps its attesting sets well formed.
+
+It needs `MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD`, which holds on mainnet and minimal. -/
+theorem Run.attestingSetsWellFormed
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {first last : ForkedBeaconState preset} (run : Run config checks first last)
+    (start : AttestingSetsWellFormed first.state) : AttestingSetsWellFormed last.state := by
+  induction run with
+  | nil => exact start
+  | snoc _ step held => exact step.attestingSetsWellFormed lookahead held
 
 end EthLib.Consensus
