@@ -292,7 +292,14 @@ private theorem Kept.switchToCompoundingValidator {electra : .pectra ≤ fork}
     {index : ValidatorIndex} {state after : BeaconState preset fork}
     (computed : switchToCompoundingValidator state electra index = .ok after) :
     Kept config checks inputs state after := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps computed
+  rcases switchToCompoundingValidator_run_or_credentials computed with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr =>
+    have queue : after.pendingDeposits = state.pendingDeposits := by
+      obtain ⟨_, switched⟩ := setValidator_ok rWrite
+      rw [switched]
+      rfl
+    exact Kept.of_same (validatorKeys_setValidator rWrite rRead rfl) queue
   have queue : run.switched.pendingDeposits = state.pendingDeposits := by
     obtain ⟨_, switched⟩ := setValidator_ok run.switchedOk
     rw [switched]

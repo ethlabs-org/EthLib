@@ -1237,6 +1237,24 @@ theorem switchToCompoundingValidator_cases {state after : BeaconState preset for
     obtain ⟨switched, switchedOk, queuedOk⟩ := rest
     exact .inl ⟨⟨validator, validatorOk, switched, switchedOk, after, queuedOk⟩, rfl, electraPath⟩
 
+/-- From Electra: a successful switch takes the Electra run, or writes only credentials.
+
+The second case is the PQ raise of a compounding validator's stored maximum.
+
+It writes the validator back with new credentials, and every other field and the rest of the
+state stay. -/
+theorem switchToCompoundingValidator_run_or_credentials {state after : BeaconState preset fork}
+    {electra : .pectra ≤ fork} {index : ValidatorIndex}
+    (computed : switchToCompoundingValidator state electra index = .ok after) :
+    (∃ run : SwitchToCompoundingValidatorRun state electra index, after = run.result) ∨
+      ∃ validator credentials, getValidator state index = .ok validator ∧
+        state.setValidator index { validator with withdrawalCredentials := credentials } =
+          .ok after := by
+  rcases switchToCompoundingValidator_cases computed with ⟨run, rfl, -⟩ |
+    ⟨-, validator, found, -, written⟩
+  · exact .inl ⟨run, rfl⟩
+  · exact .inr ⟨validator, _, found, written⟩
+
 /-- From Electra: a successful switch of a validator that takes the Electra path has a run.
 
 It reads the record, writes the new credentials and queues the excess balance.

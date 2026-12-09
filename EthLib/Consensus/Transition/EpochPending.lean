@@ -38,34 +38,6 @@ open Base Uint64 Cryptography.Bls
 
 variable {preset : Preset} {fork : Base.Fork}
 
-/-- PQ `apply_pending_deposit`, at spec [488ade24c]: credit a known key, or create a validator
-that is registered or exits.
-
-[488ade24c]: https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/beacon-chain.md#modified-apply_pending_deposit
--/
-def applyPendingDepositPq (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset fork) (pq : .pq ≤ fork) (deposit : PendingDeposit) :
-    Except TransitionError (BeaconState preset fork) := do
-  have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
-  if let some position := state.validators.data.findIdx? (·.pubkey == deposit.pubkey) then
-    return ← liftAccessor do
-      let index ← liftArith (ofNatChecked position)
-      applyTopUp config state pq index deposit.amount
-  unless ← PqDepositIdentity.createsValidator config checks deposit do return state
-  let index ← liftAccessor (getIndexForNewValidator state)
-  let added ← addValidatorToRegistry state deposit.pubkey deposit.withdrawalCredentials
-    deposit.amount
-  let v ← liftAccessor (getValidator added index)
-  -- A new XMSS validator is registered, and the registry updates queue it as before the upgrade.
-  if PqDepositIdentity.mayEnter added heze deposit v.effectiveBalance then
-    return PqDepositIdentity.registerDepositIdentity added heze index deposit
-  -- Every other new validator is exited at once.
-  let epoch := getCurrentEpoch state
-  let withdrawable ← liftAccessor (liftArith
-    (addChecked epoch config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
-  liftAccessor (added.setValidator index
-    { v with exitEpoch := epoch, withdrawableEpoch := withdrawable })
-
 /-- From Electra: where a pass over the pending deposits stopped. -/
 structure PendingDepositsPass (preset : Preset) (fork : Base.Fork) where
   /-- The state with the deposits credited so far. -/

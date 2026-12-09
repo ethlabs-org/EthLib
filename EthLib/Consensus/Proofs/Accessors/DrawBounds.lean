@@ -14,9 +14,9 @@ variable {preset : Preset} {fork : Base.Fork}
 
 /-- The largest effective balance that the draw of a fork compares against.
 
-From Electra it is the cap of a compounding validator. -/
+From Electra it is `drawMax`: the cap of a compounding validator, and from PQ the PQ maximum. -/
 def drawCap (preset : Preset) (fork : Base.Fork) : Nat :=
-  if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+  if .pectra ≤ fork then (drawMax preset fork).toNat
   else preset.MAX_EFFECTIVE_BALANCE.toNat
 
 /-- The products of the draw fit in 64 bits.
@@ -25,7 +25,7 @@ The draw compares the cap times a random value with a balance times the largest 
 
 The value takes two bytes from Electra, and one before. -/
 def DrawFits (preset : Preset) (fork : Base.Fork) : Prop :=
-  if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat * (2 ^ 16 - 1) < 2 ^ 64
+  if .pectra ≤ fork then (drawMax preset fork).toNat * (2 ^ 16 - 1) < 2 ^ 64
   else preset.MAX_EFFECTIVE_BALANCE.toNat * (2 ^ 8 - 1) < 2 ^ 64
 
 /-- A draw of a balance at most the cap succeeds, and accepts a balance at the cap. -/

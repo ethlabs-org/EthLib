@@ -361,7 +361,11 @@ private theorem switchToCompoundingValidator_registryLoad_le {electra : .pectra 
     {index : ValidatorIndex}
     (computed : switchToCompoundingValidator state electra index = .ok after) :
     registryLoad after ≤ registryLoad state + 1 := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps computed
+  rcases switchToCompoundingValidator_run_or_credentials computed with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr =>
+    have one := (loadKept_setValidator rWrite).registryLoad_eq
+    omega
   have one := (loadKept_setValidator run.switchedOk).registryLoad_eq
   have two : registryLoad run.result ≤ registryLoad run.switched + 1 :=
     queueExcessActiveBalance_registryLoad_le run.queuedOk

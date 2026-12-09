@@ -556,7 +556,9 @@ private theorem registryLifecycle_withdrawalRequest {electra : .pectra ≤ fork}
 private theorem lives_switchToCompoundingValidator {electra : .pectra ≤ fork}
     {index : ValidatorIndex}
     (computed : switchToCompoundingValidator s electra index = .ok t) : Lives s t := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps computed
+  rcases switchToCompoundingValidator_run_or_credentials computed with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr => exact Lives.setValidator rRead rWrite ⟨rfl, fun _ => ⟨UInt64.le_refl _, .inr rfl⟩⟩
   exact (Lives.setValidator run.validatorOk run.switchedOk
     ⟨rfl, fun _ => ⟨UInt64.le_refl _, .inr rfl⟩⟩).of_data_right
     (congrArg (·.data) (queueExcessActiveBalance_validators run.queuedOk))
@@ -739,7 +741,8 @@ private theorem applyExpectedWithdrawals_validators {capella : .shapella ≤ for
     t.validators = s.validators := by
   unfold applyExpectedWithdrawals at computed
   simp only [bind_ok_iff] at computed
-  obtain ⟨applied, appliedOk, indexed, indexedOk, finished, sweptOk, last⟩ := computed
+  obtain ⟨applied, appliedOk, indexed, indexedOk, recorded, recordedOk, finished, sweptOk, last⟩ :=
+    computed
   have one : applied.validators = s.validators := by
     unfold applyWithdrawals at appliedOk
     rw [← Array.foldlM_toList] at appliedOk
@@ -770,18 +773,20 @@ private theorem applyExpectedWithdrawals_validators {capella : .shapella ≤ for
     · cases ok
       rfl
   have three := swept _ sweptOk
+  -- From Gloas the record of the next payload's withdrawals keeps the registry.
+  have recordedKept : recorded.validators = indexed.validators := by
+    split at recordedOk
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at recordedOk
+      obtain ⟨_, written, rfl⟩ := recordedOk
+      obtain ⟨_, rfl⟩ := updatePayloadExpectedWithdrawals_ok written
+      rfl
+    · simp only [pure, Except.pure, Except.ok.injEq] at recordedOk
+      rw [recordedOk]
   have queued : (if electra : .pectra ≤ fork then
-      updatePendingPartialWithdrawals (if gloas : .glamsterdam ≤ fork then
-        updateBuilderPendingWithdrawals
-          (updatePayloadExpectedWithdrawals indexed gloas expected.withdrawals) gloas
-          expected.processedBuilderWithdrawalsCount
-      else indexed) electra expected.processedPartialWithdrawalsCount
-    else if gloas : .glamsterdam ≤ fork then
-        updateBuilderPendingWithdrawals
-          (updatePayloadExpectedWithdrawals indexed gloas expected.withdrawals) gloas
-          expected.processedBuilderWithdrawalsCount
-      else indexed).validators = indexed.validators := by
-    split <;> split <;> rfl
+      updatePendingPartialWithdrawals recorded electra expected.processedPartialWithdrawalsCount
+    else recorded).validators = indexed.validators := by
+    rw [← recordedKept]
+    split <;> rfl
   have four : t.validators = finished.validators := by
     unfold updateNextWithdrawalValidatorIndex at last
     simp only [bind_ok_iff] at last
@@ -1427,6 +1432,11 @@ private theorem Ledger.switch {electra : .pectra ≤ fork} {i : ValidatorIndex}
     (fresh : hasCompoundingWithdrawalCredential validator = false)
     (computed : switchToCompoundingValidator s electra i = .ok t) : Ledger s t ∅ {i} 0 0 0 := by
   obtain ⟨run, after⟩ := switchToCompoundingValidator_steps computed
+    fun v read path => by
+      rw [getValidator_eq_ok_iff, found, Option.some.injEq] at read
+      subst read
+      rw [fresh] at path
+      exact Bool.false_ne_true path.2
   have read := run.validatorOk
   rw [getValidator_eq_ok_iff, found, Option.some.injEq] at read
   obtain ⟨inside, switched⟩ := setValidator_ok run.switchedOk
@@ -1571,7 +1581,7 @@ theorem ledger_processExecutionRequests {body : BeaconBlockBody preset fork}
   simp only [processExecutionRequests, bind_ok_iff, ← Array.foldlM_toList] at computed
   obtain ⟨deposited, deposits, withdrawn, withdrawals, consolidations⟩ := computed
   obtain ⟨conv, ledger, card⟩ := ledger_requests deposits withdrawals consolidations
-  have bound := (body.executionRequests electra).consolidations.bound electra.2
+  have bound := (body.executionRequests electra).consolidations.bound
   refine ⟨conv, ledger, ?_⟩
   simp only [Array.length_toList] at card
   omega
