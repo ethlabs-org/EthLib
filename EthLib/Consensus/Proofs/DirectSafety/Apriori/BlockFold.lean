@@ -558,9 +558,11 @@ private theorem guardedReplay_consolidationRequest {x : ForkedBeaconState preset
       freshTags, grow⟩ :=
     reservedReplay_consolidationRequest (eventPosition := eventPosition)
       (paymentPosition := paymentPosition) (callPosition := callPosition) frame retired cover
-      future life electra ok compounding slashed assigned delay callOf
+      future life electra ok (Nat.lt_trans early (by decide)) compounding slashed assigned delay
+      callOf
       (fun _ switch e before after notTransfer => reservedReplay_switchToCompounding electra
-        switch frame retired cover future compounding e before after notTransfer)
+        switch (fun _ _ pq => absurd pq.1 (Nat.not_le_of_lt (Nat.lt_trans early (by decide))))
+        frame retired cover future compounding e before after notTransfer)
   obtain ⟨_, _, _, _, assignmentT, _, erasureT, _, reserveT⟩ := frameT
   refine ⟨queue', calls', owned', replay, reserveT, assignmentT, erasureT, retiredT, coverT,
     futureT, processConsolidationRequest_slashed_exit_assigned ok slashed, ?_,
