@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.EpochParticipation
+import EthLib.Base.Proofs.Nat
 
 /-!
 # Proofs: one epoch of an inactivity leak, from Altair
@@ -112,6 +113,145 @@ theorem getCurrentEpoch_ne_genesis_of_leak (leak : isInInactivityLeak state = .o
   subst zero
   exact absurd lt (by simp [UInt64.lt_iff_toNat_lt])
 
+/-- From PQ: what the orbit of the previous epoch does to a flag delta `x` at position `j`.
+
+Each occurrence of `j` in the orbit maps `x` to `x * C / K`, rounded down.
+
+`C` is the orbit's candidate count and `K` its size, as in `scaleOrbitDeltas`.
+
+Before PQ, or when the attesting set of the previous epoch cannot be read, `x` stays. -/
+def orbitScaleAt (state : BeaconState preset fork) (j x : Nat) : Nat :=
+  if pq : .pq ≤ fork then
+    match getAttestingSet state pq (getPreviousEpoch state) with
+    | .ok set =>
+      Nat.repeat (fun y => y * set.orbitCandidateCount.toNat / set.orbit.data.size)
+        (set.orbit.data.toList.countP (·.toNat == j)) x
+    | .error _ => x
+  else x
+
+/-- Before PQ the orbit scales nothing. -/
+theorem orbitScaleAt_of_lt (before : fork < .pq) (j x : Nat) : orbitScaleAt state j x = x := by
+  unfold orbitScaleAt
+  split
+  · rename_i pq
+    exact absurd pq (Nat.not_le_of_lt before)
+  · rfl
+
+/-- The orbit scaling keeps zero. -/
+theorem orbitScaleAt_zero (j : Nat) : orbitScaleAt state j 0 = 0 := by
+  unfold orbitScaleAt
+  by_cases pq : .pq ≤ fork
+  · rw [dite_eq_left_of_eq_true (eq_true pq)]
+    cases getAttestingSet state pq (getPreviousEpoch state) with
+    | error => rfl
+    | ok set =>
+      dsimp only
+      generalize set.orbit.data.toList.countP (·.toNat == j) = n
+      induction n with
+      | zero => rfl
+      | succ n ih => simp only [Nat.repeat, ih, Nat.zero_mul, Nat.zero_div]
+  · rw [dite_eq_right_of_eq_false (eq_false pq)]
+
+/-- A position that the orbit does not name keeps its delta. -/
+theorem orbitScaleAt_of_not_mem {pq : .pq ≤ fork} {set : AttestingSet preset} {j : Nat}
+    (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
+    (absent : ∀ index ∈ set.orbit.data, index.toNat ≠ j) (x : Nat) :
+    orbitScaleAt state j x = x := by
+  have none : set.orbit.data.toList.countP (·.toNat == j) = 0 :=
+    List.countP_eq_zero.mpr fun index member => by
+      simpa using absent index (Array.mem_toList_iff.mp member)
+  unfold orbitScaleAt
+  rw [dite_eq_left_of_eq_true (eq_true pq), read]
+  dsimp only
+  rw [none]
+  rfl
+
+/-- When the orbit is no larger than its candidate count, its scaling raises no delta. -/
+theorem le_orbitScaleAt {pq : .pq ≤ fork} {set : AttestingSet preset}
+    (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
+    (fits : set.orbit.data.size ≤ set.orbitCandidateCount.toNat) (j x : Nat) :
+    x ≤ orbitScaleAt state j x := by
+  unfold orbitScaleAt
+  rw [dite_eq_left_of_eq_true (eq_true pq), read]
+  dsimp only
+  by_cases empty : set.orbit.data.size = 0
+  · -- An empty orbit names no position.
+    have nil : set.orbit.data.toList = [] :=
+      List.eq_nil_of_length_eq_zero (by rw [Array.length_toList]; exact empty)
+    simp only [nil, List.countP_nil]
+    exact Nat.le_refl _
+  -- Each step `y ↦ y * C / K` raises `y`, since `K ≤ C` and `K > 0`.
+  have step : ∀ y, y ≤ y * set.orbitCandidateCount.toNat / set.orbit.data.size := fun y =>
+    (Nat.le_div_iff_mul_le (Nat.pos_of_ne_zero empty)).mpr (Nat.mul_le_mul_left y fits)
+  generalize set.orbit.data.toList.countP (·.toNat == j) = n
+  induction n with
+  | zero => exact Nat.le_refl _
+  | succ n ih => exact Nat.le_trans ih (step _)
+
+/-- One scaling of `scaleOrbitDeltas` changes only the named position, to `y * C / K`. -/
+private theorem scaleOrbit_one {values out : Array Gwei} {index : ValidatorIndex} {C : UInt64}
+    {K : Nat}
+    (ok : (if inside : index.toNat < values.size then do
+        let scaled ← liftAccessor (liftArith do
+          divChecked (← mulChecked values[index.toNat] C) (← ofNatChecked K))
+        return values.set index.toNat scaled inside
+      else (throw (.accessor (.indexOutOfRange index)) :
+        Except TransitionError (Array Gwei))) = .ok out) :
+    out.size = values.size ∧ ∀ j, (out.getD j 0).toNat =
+      if index.toNat = j then (values.getD j 0).toNat * C.toNat / K
+      else (values.getD j 0).toNat := by
+  split at ok
+  · rename_i inside
+    simp only [bind_ok_iff, liftAccessor, liftArith, mapError_ok_iff, pure,
+      Except.pure, Except.ok.injEq] at ok
+    obtain ⟨scaled, computed, rfl⟩ := ok
+    obtain ⟨product, multiplied, size, sized, divided⟩ := computed
+    obtain ⟨-, productEq⟩ := mulChecked_ok_iff.mp multiplied
+    obtain ⟨-, sizeEq⟩ := ofNatChecked_ok_iff.mp sized
+    obtain ⟨-, scaledEq⟩ := divChecked_ok_iff.mp divided
+    refine ⟨Array.size_set .., fun j => ?_⟩
+    by_cases same : index.toNat = j
+    · subst same
+      simp [Array.getD_eq_getD_getElem?, inside, scaledEq, productEq, sizeEq]
+    · simp [Array.getD_eq_getD_getElem?, same]
+  · cases ok
+
+/-- `scaleOrbitDeltas` applies `y ↦ y * C / K` to each position once for each of its occurrences
+in the orbit, to the rewards and to the penalties. -/
+private theorem scaleOrbitDeltas_getD {pq : .pq ≤ fork} {deltas scaled : Array Gwei × Array Gwei}
+    (ok : scaleOrbitDeltas state pq deltas = .ok scaled) (j : Nat) :
+    (scaled.1.getD j 0).toNat = orbitScaleAt state j (deltas.1.getD j 0).toNat ∧
+      (scaled.2.getD j 0).toNat = orbitScaleAt state j (deltas.2.getD j 0).toNat := by
+  unfold scaleOrbitDeltas at ok
+  obtain ⟨set, read, folded⟩ := bind_ok_iff.mp ok
+  clear ok
+  have readOk : getAttestingSet state pq (getPreviousEpoch state) = .ok set := by
+    simpa [liftAccessor, mapError_ok_iff] using read
+  simp only [orbitScaleAt, pq, ↓reduceDIte, readOk]
+  rw [← Array.foldlM_toList] at folded
+  generalize set.orbitCandidateCount = C at folded ⊢
+  generalize set.orbit.data.size = K at folded ⊢
+  generalize set.orbit.data.toList = orbit at folded ⊢
+  induction orbit generalizing deltas with
+  | nil =>
+    simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at folded
+    subst folded
+    exact ⟨rfl, rfl⟩
+  | cons index rest ih =>
+    simp only [List.foldlM_cons, bind_ok_iff] at folded
+    obtain ⟨middle, first, folded⟩ := folded
+    obtain ⟨rewards, rewardsOk, penalties, penaltiesOk, first⟩ := first
+    simp only [pure, Except.pure, Except.ok.injEq] at first
+    subst first
+    obtain ⟨-, rewardsAt⟩ := scaleOrbit_one rewardsOk
+    obtain ⟨-, penaltiesAt⟩ := scaleOrbit_one penaltiesOk
+    obtain ⟨one, two⟩ := ih folded
+    rw [one, two, rewardsAt j, penaltiesAt j, List.countP_cons]
+    by_cases same : index.toNat = j
+    · simp only [same, ↓reduceIte, beq_self_eq_true, Nat.add_comm, Base.repeat_apply_eq_repeat_succ,
+        and_self]
+    · simp [same]
+
 /-- One epoch of a leak from Altair: the update of the scores, then the rewards and penalties.
 
 This holds when both steps succeed, for a registry within its limit.
@@ -127,6 +267,8 @@ No eligible validator earns a reward.
 It pays the weight of the source flag in its base reward if it did not set that flag.
 
 It pays the weight of the target flag in its base reward if it did not set that flag.
+
+From PQ the orbit of the previous epoch scales those two weights (`orbitScaleAt`).
 
 In that case it also pays its effective balance times its new score.
 
@@ -174,21 +316,25 @@ theorem processRewardsAndPenalties_of_leak {config : Config} (altair : .altair �
           -- That product is divided by the score bias times the penalty quotient of the fork.
           --
           -- Each quotient rounds down, and the balance stops at zero.
+          --
+          -- From PQ the orbit of the previous epoch scales the two flag weights
+          -- (`orbitScaleAt`), and not the inactivity penalty.
           balance'.toNat = balance.toNat -
-            ((if j.toUInt64 ∈ source then 0
+            (orbitScaleAt state j (if j.toUInt64 ∈ source then 0
                 else base.toNat * TIMELY_SOURCE_WEIGHT.toNat / WEIGHT_DENOMINATOR.toNat) +
-              (if j.toUInt64 ∈ target then 0
-                else base.toNat * TIMELY_TARGET_WEIGHT.toNat / WEIGHT_DENOMINATOR.toNat +
-                  state.validators.data[j].effectiveBalance.toNat * score'.toNat /
+              (orbitScaleAt state j (if j.toUInt64 ∈ target then 0
+                  else base.toNat * TIMELY_TARGET_WEIGHT.toNat / WEIGHT_DENOMINATOR.toNat) +
+                (if j.toUInt64 ∈ target then 0
+                  else state.validators.data[j].effectiveBalance.toNat * score'.toNat /
                     (config.INACTIVITY_SCORE_BIAS.toNat *
-                      (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat)))) := by
+                      (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat))))) := by
   -- Each step of the rule changes one field: the scores, then the balances.
   have later := getCurrentEpoch_ne_genesis_of_leak leak
   have scoresOf := processInactivityUpdates_scores later updated
   unfold processInactivityUpdates at updated
   simp only [later, ↓reduceIte, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at updated
   obtain ⟨_, _, scores, _, rfl⟩ := updated
-  obtain ⟨flagDeltas, inactivityDeltas, flagged, penalized, balances⟩ :=
+  obtain ⟨raw, flagDeltas, inactivityDeltas, flagged, scaledOk, unscaled, penalized, balances⟩ :=
     processRewardsAndPenalties_balances_of_altair altair (by exact later) computed
   have finRange : List.finRange PARTICIPATION_FLAG_WEIGHTS.length =
       [⟨0, by decide⟩, ⟨1, by decide⟩, ⟨2, by decide⟩] := rfl
@@ -197,6 +343,26 @@ theorem processRewardsAndPenalties_of_leak {config : Config} (altair : .altair �
     Except.ok.injEq] at flagged
   obtain ⟨⟨sourceRewards, sourcePenalties⟩, sourceOk, _, ⟨⟨targetRewards, targetPenalties⟩,
     targetOk, _, ⟨⟨headRewards, headPenalties⟩, headOk, _, rfl, rfl⟩, rfl⟩, rfl⟩ := flagged
+  -- From PQ each flag's deltas are scaled for the orbit, once per occurrence; before, they stay.
+  obtain ⟨sourceScaled, targetScaled, headScaled, rfl, sourceAt, targetAt, headAt⟩ :
+      ∃ a b c : Array Gwei × Array Gwei, flagDeltas = [a, b, c] ∧
+        (∀ j, (a.1.getD j 0).toNat = orbitScaleAt state j (sourceRewards.getD j 0).toNat ∧
+          (a.2.getD j 0).toNat = orbitScaleAt state j (sourcePenalties.getD j 0).toNat) ∧
+        (∀ j, (b.1.getD j 0).toNat = orbitScaleAt state j (targetRewards.getD j 0).toNat ∧
+          (b.2.getD j 0).toNat = orbitScaleAt state j (targetPenalties.getD j 0).toNat) ∧
+        (∀ j, (c.1.getD j 0).toNat = orbitScaleAt state j (headRewards.getD j 0).toNat ∧
+          (c.2.getD j 0).toNat = orbitScaleAt state j (headPenalties.getD j 0).toNat) := by
+    by_cases pq : .pq ≤ fork
+    · have mapped := scaledOk pq
+      simp only [List.mapM_cons, List.mapM_nil, bind_ok_iff, pure, Except.pure,
+        Except.ok.injEq] at mapped
+      obtain ⟨a, aOk, _, ⟨b, bOk, _, ⟨c, cOk, _, rfl, rfl⟩, rfl⟩, rfl⟩ := mapped
+      exact ⟨a, b, c, rfl, scaleOrbitDeltas_getD aOk, scaleOrbitDeltas_getD bOk,
+        scaleOrbitDeltas_getD cOk⟩
+    · rw [unscaled pq]
+      have same := orbitScaleAt_of_lt (state := state) (Nat.lt_of_not_le pq)
+      exact ⟨_, _, _, rfl, fun j => by simp [same], fun j => by simp [same],
+        fun j => by simp [same]⟩
   obtain ⟨inactivityRewards, inactivityPenalties⟩ := inactivityDeltas
   have keptScores := congrFun (congrArg (fun s => s.inactivityScores)
     (processRewardsAndPenalties_frame computed)) altair
@@ -236,6 +402,11 @@ theorem processRewardsAndPenalties_of_leak {config : Config} (altair : .altair �
   simp only [List.cons_append, List.nil_append, List.foldl_cons, List.foldl_nil,
     Option.map_some] at after_j
   have small := toNat_toUInt64_of_lt within inside
+  -- A delta of zero stays zero when the orbit scales it.
+  have stays : ∀ {x y : Array Gwei}, x.getD j 0 = 0 →
+      (y.getD j 0).toNat = orbitScaleAt state j (x.getD j 0).toNat → y.getD j 0 = 0 :=
+    fun zero scaledEq => UInt64.toNat_inj.mp (by
+      rw [scaledEq, zero, UInt64.toNat_zero, orbitScaleAt_zero])
   have scoresAfter : after.inactivityScores altair = scores := keptScores
   refine ⟨eligible, eligibleState, fun no => ?_, fun yes => ?_⟩
   · -- A validator that is not eligible has no delta, and no index of the score update names it.
@@ -243,10 +414,16 @@ theorem processRewardsAndPenalties_of_leak {config : Config} (altair : .altair �
     obtain ⟨targetReward, targetPenalty⟩ := targetNo no
     obtain ⟨headReward, headPenalty⟩ := headNo no
     have inactivityPenalty := inactivityExempt (.inl no)
+    have sourceReward' := stays sourceReward (sourceAt j).1
+    have sourcePenalty' := stays sourcePenalty (sourceAt j).2
+    have targetReward' := stays targetReward (targetAt j).1
+    have targetPenalty' := stays targetPenalty (targetAt j).2
+    have headReward' := stays headReward (headAt j).1
+    have headPenalty' := stays headPenalty (headAt j).2
     refine ⟨?_, ?_⟩
     · rw [after_j, show state.balances.data[j]? = some balance from found]
-      simp [sourceReward, sourcePenalty, targetReward, targetPenalty, headReward, headPenalty,
-        inactivityReward, inactivityPenalty]
+      simp [sourceReward', sourcePenalty', targetReward', targetPenalty', headReward',
+        headPenalty', inactivityReward, inactivityPenalty]
       apply UInt64.toNat_inj.mp
       simp [toNat_saturatingSub]
     · rw [scoresAfter]
@@ -313,10 +490,13 @@ theorem processRewardsAndPenalties_of_leak {config : Config} (altair : .altair �
         rw [penalty, ite_eq_right mem]
     refine ⟨base, balance, _, score, score', by exact baseOk, by exact found, after_j,
       scoreBefore, by rw [scoresAfter]; exact scoreNext, scoreEq, ?_⟩
-    rw [sourceDelta.1, targetDelta.1, headDelta.1, inactivityReward]
+    -- The orbit scales each flag delta, keeps zero, and leaves the inactivity penalty.
+    rw [stays sourceDelta.1 (sourceAt j).1, stays targetDelta.1 (targetAt j).1,
+      stays headDelta.1 (headAt j).1, inactivityReward]
     simp only [UInt64.add_zero, toNat_saturatingSub]
-    rw [sourceDelta.2, targetDelta.2, headDelta.2, inactivityDelta]
-    split <;> split <;> omega
+    rw [(sourceAt j).2, (targetAt j).2, (headAt j).2, sourceDelta.2, targetDelta.2,
+      headDelta.2, inactivityDelta, orbitScaleAt_zero]
+    split <;> omega
 
 /-- In a leak epoch from Altair, a validator with the source and target flags keeps its balance.
 
@@ -345,7 +525,7 @@ theorem processRewardsAndPenalties_of_leak_voter {config : Config} (altair : .al
   | true =>
     obtain ⟨base, balance, balance', score, score', _, before, later, _, _, _, paid⟩ :=
       isEligible rfl
-    simp only [voted, hit, ↓reduceIte] at paid
+    simp only [voted, hit, ↓reduceIte, orbitScaleAt_zero] at paid
     rw [before, later]
     exact congrArg some (UInt64.toNat_inj.mp (by omega))
 
