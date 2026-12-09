@@ -3,8 +3,8 @@ import PqRing.Model
 /-!
 # Control: a full core swaps its smallest validator for a higher-ranked entrant
 
-Kernel-checked control for `enterCore` and the loop of `compute_core` (`admitEntrants`), against
-pq-cl orbit-structure.md at a28d10b, :184–191 and :213–222. It guards the fix in b2679e563:
+Kernel-checked control for `enter_core` and the loop of `update_core` (`admitEntrants`), against
+consensus-specs fa80959a1 pq/beacon-chain.md :1473–1527. It guards the fix in b2679e563:
 before it, the full-core branch of `enterCore` returned the shortened core without the entrant.
 
 One constructed PQ state on the minimal preset, not a run from genesis. The configuration is
