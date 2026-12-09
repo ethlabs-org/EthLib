@@ -259,7 +259,11 @@ every fork.
 
 The validator sets are those that the justifying steps read, which must agree for each checkpoint.
 
-The weights and the votes are those of `slackFinalized_activeSetAt_of_chainSteps`. -/
+The weights and the votes are those of `slackFinalized_activeSetAt_of_chainSteps`.
+
+Superseded by the run-indexed `slackFinalized_justifyingSet_on`, which readers use.
+
+`JustifyingSetsAgree` is a root-binding hypothesis over paths, kept for history only. -/
 theorem slackFinalized_justifyingSet_of_chainSteps
     -- An epoch must have at least one slot, and the buffer of roots must cover three epochs.
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
