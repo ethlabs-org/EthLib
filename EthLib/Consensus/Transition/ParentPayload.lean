@@ -139,6 +139,71 @@ def settleParentPayment (state : BeaconState preset fork) (gloas : .glamsterdam 
       .ok { state with builderPendingWithdrawals := fun _ => ⟨withdrawals⟩ }
     else .ok state
 
+/-- From PQ: whether a late registration of a validator is accepted, by the checks of spec
+[b002504af] in order.
+
+An active validator that is not exiting and holds no registration registers, from its
+withdrawal address, a key that no registration, preregistration, validator or pending deposit
+holds. Consolidation data is ignored, since it is processed only at the upgrade.
+
+[b002504af]: https://github.com/ethlabs-org/consensus-specs/blob/b002504af/specs/_features/pq/beacon-chain.md#modified-process_validator_pq_registration_request -/
+def lateRegistrationAccepted (state : BeaconState preset fork) (pq : .pq ≤ fork)
+    (validator : Validator) (validatorIndex : ValidatorIndex)
+    (request : ValidatorPQRegistrationRequest) : Bool :=
+  have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
+  have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
+  let pubkey := pqKey request.pqData
+  let depositPubkey : Cryptography.Bls.BLSPubkey :=
+    ⟨PqDepositIdentity.XMSS_DEPOSIT_PREFIX ++ pubkey⟩
+  -- The validator is active, not exiting and not registered.
+  isActiveValidator validator (getCurrentEpoch state) &&
+    validator.exitEpoch == FAR_FUTURE_EPOCH &&
+    !isRegisteredValidator state pq validatorIndex &&
+    -- Its credentials are execution credentials, and name the source address.
+    hasExecutionWithdrawalCredential validator &&
+    credentialAddress validator.withdrawalCredentials == request.sourceAddress &&
+    -- Consolidation data is processed only at the upgrade.
+    !isPqConsolidation request.pqData &&
+    -- No registration, preregistration, validator or pending deposit holds the key.
+    !(state.validatorPqRegistrations heze).data.any (pqKey ·.pqData == pubkey) &&
+    !((state.validatorPreregistrations pq).data.find? (·.pubkey == pubkey)).isSome &&
+    !state.validators.data.any (·.pubkey == depositPubkey) &&
+    !(state.pendingDeposits electra).data.any (·.pubkey == depositPubkey)
+
+/-- From PQ: the state with the eligibility epoch of the validator at a position written, and
+a registration of it appended. -/
+def writeLateRegistration (state : BeaconState preset fork) (pq : .pq ≤ fork) (position : Nat)
+    (inside : position < state.validators.data.size) (index : ValidatorIndex)
+    (eligibility : Epoch) (pqData : Vector UInt8 64) : BeaconState preset fork :=
+  have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
+  let state' := state.putValidator position inside
+    { state.validators.data[position] with activationEligibilityEpoch := eligibility }
+  { state' with validatorPqRegistrations := fun _ =>
+    ⟨(state.validatorPqRegistrations heze).data.push ⟨index, pqData⟩⟩ }
+
+/-- From PQ: the state after a late validator PQ registration request, as spec
+[b002504af] specifies.
+
+`lateRegistrationAccepted` gathers the checks of the spec, each of which returns the state
+unchanged when it fails.
+
+Its eligibility epoch becomes the next epoch, so it takes a seat or proposes only once its
+registration is finalized.
+
+[b002504af]: https://github.com/ethlabs-org/consensus-specs/blob/b002504af/specs/_features/pq/beacon-chain.md#modified-process_validator_pq_registration_request -/
+def processValidatorPqRegistrationRequestPq (state : BeaconState preset fork) (pq : .pq ≤ fork)
+    (request : ValidatorPQRegistrationRequest) :
+    Except TransitionError (BeaconState preset fork) := do
+  -- The key is that of a validator.
+  let some position := findValidatorByPubkey state request.validatorPubkey | return state
+  let validatorIndex ← liftAccessor (liftArith (Uint64.ofNatChecked position.val))
+  let validator := state.validators.data[position]
+  unless lateRegistrationAccepted state pq validator validatorIndex request do return state
+  -- The eligibility epoch is the next epoch, and the registration joins the end of the list.
+  let eligibility ← liftAccessor (liftArith (Uint64.addChecked (getCurrentEpoch state) 1))
+  return writeLateRegistration state pq position.val position.isLt validatorIndex eligibility
+    request.pqData
+
 /-- From Heze: the state after the PQ registration requests of a payload.
 
 The registrations of validators run first, then those of builders.
@@ -172,8 +237,11 @@ def processParentRequests (config : Config) (checks : SignatureChecks)
     (processBuilderDepositRequest config checks · gloas ·) state
   let state ←
     (requests.builderExits gloas).data.foldlM (processBuilderExitRequest config · gloas ·) state
-  -- PQ keeps the Heze lists in the commitment, but processes neither registration handler.
+  -- From PQ the validator registrations run as late registrations, and builders no longer
+  -- register (spec b002504af :2301–2303).
   if pq : .pq ≤ fork then
+    let state ← (requests.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.foldlM
+      (processValidatorPqRegistrationRequestPq · pq ·) state
     let state ← (requests.validatorPreregistrations pq).data.foldlM
       (processValidatorPreregistrationRequest · pq ·) state
     return ← (requests.voluntaryExits pq).data.foldlM (processVoluntaryExitRequest config · pq ·) state
