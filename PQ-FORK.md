@@ -856,7 +856,29 @@ This is an assumption, not a proof, like the honest XMSS votes above.
 - **No state-level control:** a counterexample on a concrete `BeaconState` would need committees from `get_beacon_committee`, whose shuffle does not reduce in the kernel.
   So the evidence is the cap lemma and the arithmetic, not a state.
 - **Scope:** `exists_honestBlock_gathersVotes` keeps `beforePq` and its statement.
-  The PQ form, which gathers only what the caps allow, is the row of [#13 r404](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544255577), with its form in [7544482616](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544482616).
+- **PQ arm:** `exists_honestBlock_gathersVotesPq` in `Proofs/LivenessBlock`.
+  It concludes the honest step with `GathersVotesPq`: after the block at least `min(MAX_ATTESTATION_SIGNATURES_PER_BLOCK, |gapVoters|)` honest voters of the gap hold the timely target flag.
+  The row is [#13 r404](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544255577), with its form in [7544482616](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544482616) and the rulings in r407, r413 and r415.
+- **Or a hash collision, as a disjunct of the conclusion, not a premise.**
+  The other disjunct gives two slots of the current epoch before the state, with honest vote data (`IsVoteData`) that differ but have one `hash_tree_root`.
+  The collector groups singles by data root (validator.md:281–347), so such a collision would merge two slots under one data.
+  The library assumes no injectivity of `hash_tree_root`, so the theorem returns the collision instead of excluding it.
+- **Not covered: a gap of more than `MAX_ATTESTATIONS_ELECTRA` slots.**
+  The arm holds only when the gap is at most `MAX_ATTESTATIONS_ELECTRA` (8) slots, which `ProposalConditions.capacity` states at PQ.
+  Then every data group fits, and any order of the singles admits them up to the signature cap.
+  Over a longer gap the guide's own sentence applies, "the single attestations of several slots wait for one block and can exceed these limits" (validator.md:345–347).
+  Which votes a block keeps then depends on its priority order (validator.md:348–361), which lane E's arm encodes.
+- **Premises discharged by a named law:**
+  - `committeeRoom`: `committeeRoom_of_within`, from `RegistryWithinLimit` and `mainnet_limitRoom` or `minimal_limitRoom`.
+  - `signatureBudget`: `mainnet_signatureBudget` or `minimal_signatureBudget`.
+  - `unique`: `Run.attesterRecordsUnique`, on every state of a run from a state that meets `Invariant`.
+  - `pqRoom`: `BaseRewardRoom.of_deficit`, from a bound on the sum of the effective balances.
+- **Premises assumed:**
+  - `inTree`: the slot is below `2^VRF_TREE_DEPTH`, the bound that `processBlock_honestBlock` also takes, since the honest reveal of a later slot opens no leaf.
+  - `xmssSigns` (Model A): the proposer holds the key that the state registers for it, at an unreserved leaf.
+    The honest-signer model finds its signature of each honest block.
+    `honestXmssBlockSignature_of_honestSigner` proves that the found signature verifies.
+  - `xmssVotes`: the leanXMSS signature of each honest voter of the gap on its vote root verifies under its registered key, the attester analogue of Model B.
 
 ### Spec functions not yet translated at PQ
 
