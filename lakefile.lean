@@ -182,7 +182,7 @@ No default target imports it. `lake build PqRing` builds every file under `revie
 The files have no `module` header, so a control can evaluate the bodies of the definitions. -/
 lean_lib «PqRing» where
   srcDir := "review/pq-ring"
-  globs := #[.andSubmodules `PqRing]
+  globs := #[.submodules `PqRing]
   allowNonModules := true
 
 /-- Writes the binding contract from the Lean docstrings and error codes.
