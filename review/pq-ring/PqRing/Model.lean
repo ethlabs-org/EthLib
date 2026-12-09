@@ -2,6 +2,10 @@ import EthLib.Consensus.Churn
 import EthLib.Consensus.Shuffle
 import EthLib.Consensus.Participation
 import EthLib.Consensus.WeakSubjectivity
+import EthLib.Consensus.Transition.EpochRewards
+import EthLib.Consensus.Transition.UpgradePq
+import EthLib.Consensus.Transition.PqRegistrations
+import EthLib.Consensus.Transition.BuilderRequests
 import Mathlib.Data.List.Dedup
 
 /-!
@@ -102,6 +106,8 @@ structure RingState (preset : Preset) where
 inductive RingError where
   | accessor (error : AccessorError)
   | arith (error : ArithError)
+  /-- An error of an EthLib transition step that the model reuses. -/
+  | transition (error : TransitionError)
   /-- The `assert` of `get_attesting_set`: the ring slot of `epoch` holds the set of `stored`. -/
   | staleAttestingSet (epoch stored : Epoch)
   /-- `min` over an empty core. -/
@@ -378,6 +384,87 @@ def scaleOrbitDeltas (s : RingState preset) (rewards penalties : List Gwei) :
   set.orbit.foldlM (init := (rewards, penalties)) fun (rewards, penalties) index => do
     return (← scale rewards index, ← scale penalties index)
 
+/-! ## Rewards and penalties (altair and bellatrix beacon-chain.md, unmodified at PQ)
+
+`get_flag_index_deltas` and `get_inactivity_penalty_deltas` are those of Altair and Bellatrix;
+at PQ they read the ring through `get_active_validator_indices` (participation),
+`get_eligible_validator_indices`, `get_total_active_balance` (the attesting set) and
+`get_base_reward` (all active stake). The per-validator steps are EthLib's `addFlagDelta` and
+`addInactivityScorePenalty`, which take those inputs as arguments. -/
+
+/-- A transition error as a ring error. -/
+def transition {α : Type} (result : Except TransitionError α) : Except RingError α :=
+  result.mapError .transition
+
+/-- `get_unslashed_participating_indices`: the attesting set of `epoch` with the flag set and
+not slashed. `epoch` is the previous or the current epoch. -/
+def getUnslashedParticipatingIndices (s : RingState preset) (flagIndex : UInt64) (epoch : Epoch) :
+    Except RingError (List ValidatorIndex) := do
+  let current := getCurrentEpoch s.beacon
+  let previous := getPreviousEpoch s.beacon
+  unless epoch = previous ∨ epoch = current do
+    throw (.accessor (.epochNotRecent epoch previous current))
+  let participation :=
+    if epoch = current then (s.beacon.currentEpochParticipation (by decide)).data
+    else (s.beacon.previousEpochParticipation (by decide)).data
+  let active ← getActiveValidatorIndices s epoch
+  let participating ← active.filterM fun index => do
+    let some flags := participation[index.toNat]? | throw (.accessor (.indexOutOfRange index))
+    return hasFlag flags flagIndex
+  participating.filterM fun index => do
+    return !(← accessor (getValidator s.beacon index)).slashed
+
+/-- `get_flag_index_deltas`: the rewards and penalties of one flag for the previous epoch, before
+the orbit scaling. Base rewards read all active stake; the reward's denominator counts the
+attesting set. -/
+def getFlagIndexDeltas (s : RingState preset) (flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length) :
+    Except RingError (Array Gwei × Array Gwei) := do
+  let size := s.beacon.validators.data.size
+  let participating ← getUnslashedParticipatingIndices s flagIndex.val.toUInt64
+    (getPreviousEpoch s.beacon)
+  let participatingBalance ← accessor (getTotalBalance s.beacon participating)
+  let increment := preset.EFFECTIVE_BALANCE_INCREMENT
+  let activeIncrements := (← getTotalActiveBalance s) / increment
+  let stake ← getTotalActiveStake s
+  let zeros : Array Gwei := Array.replicate size 0
+  let eligible ← getEligibleValidatorIndices s
+  transition (eligible.foldlM (addFlagDelta s.beacon flagIndex (markIndices size participating) stake
+    (participatingBalance / increment) activeIncrements) (zeros, zeros))
+
+/-- `get_inactivity_penalty_deltas` (Bellatrix): the penalty of each eligible validator that
+missed the timely target, by its inactivity score. There are no rewards, and no orbit scaling. -/
+def getInactivityPenaltyDeltas (config : Config) (s : RingState preset) :
+    Except RingError (Array Gwei × Array Gwei) := do
+  let size := s.beacon.validators.data.size
+  let matching ← getUnslashedParticipatingIndices s TIMELY_TARGET_FLAG_INDEX
+    (getPreviousEpoch s.beacon)
+  let eligible ← getEligibleValidatorIndices s
+  let penalties ← transition (eligible.foldlM
+    (addInactivityScorePenalty config s.beacon (by decide) (markIndices size matching))
+    (Array.replicate size 0))
+  return (Array.replicate size 0, penalties)
+
+/-- The deltas `process_rewards_and_penalties` applies, in its order: each flag's deltas with the
+orbit scaled, by flag index, then the inactivity deltas, unscaled. -/
+def getRewardsAndPenaltiesDeltas (config : Config) (s : RingState preset) :
+    Except RingError (List (List Gwei × List Gwei)) := do
+  let flagDeltas ← (List.finRange PARTICIPATION_FLAG_WEIGHTS.length).mapM fun flagIndex => do
+    let (rewards, penalties) ← getFlagIndexDeltas s flagIndex
+    scaleOrbitDeltas s rewards.toList penalties.toList
+  let (rewards, penalties) ← getInactivityPenaltyDeltas config s
+  return flagDeltas ++ [(rewards.toList, penalties.toList)]
+
+/-- `process_rewards_and_penalties` [Modified in PQ]: nothing at the genesis epoch; otherwise
+each list of deltas in turn, each validator by increasing index, reward then penalty. -/
+def processRewardsAndPenalties (config : Config) (s : RingState preset) :
+    Except RingError (RingState preset) := do
+  if getCurrentEpoch s.beacon = GENESIS_EPOCH then return s
+  let deltas ← getRewardsAndPenaltiesDeltas config s
+  let beacon ← transition (deltas.foldlM
+    (fun beacon (rewards, penalties) => applyAllDeltas beacon (rewards.toArray, penalties.toArray))
+    s.beacon)
+  return { s with beacon }
+
 /-! ## Exits and registry updates
 
 fa80959a1 drops the PQ modification of `process_registry_updates` (b002504af :1843–1870, "no
@@ -475,6 +562,69 @@ def computeUpgradeAttestingSet (config : Config) (rc : RingConfig) (post : RingS
   let core := (getCoreEntrants post [] candidates).take config.MAX_ACTIVE_VALIDATORS.toNat
   computeAttestingSet rc post epoch (core.mergeSort (· ≤ ·)) candidates
 
+/-- `merge_consolidation_registrations` (fork.md :145–206): consolidate each validator that
+registered a consolidation entry into its target, and remove every consolidation entry.
+
+A target qualifies if it holds a key registration, has compounding credentials and the source's
+withdrawal address. The target takes the source's balance; the source is exited at the upgrade
+epoch with no balance and no effective balance. Each target's effective balance is then set from
+its balance, up to `MAX_EFFECTIVE_BALANCE_PQ`, and a target above `MAX_EFFECTIVE_BALANCE_ELECTRA`
+stores `MAX_EFFECTIVE_BALANCE_PQ` as its maximum. Pending consolidations into a source and partial
+withdrawals of a source move to its target. `target_of` is a list of (source, target) pairs; a
+later entry for a source replaces the earlier one, as a dict assignment does. -/
+def mergeConsolidationRegistrations (pre : BeaconState preset .hegota) :
+    Except RingError (BeaconState preset .hegota) := do
+  let epoch := getCurrentEpoch pre
+  let registrations := (pre.validatorPqRegistrations (by decide)).data.toList
+  let keyHolders := (registrations.filter (!isPqConsolidation ·.pqData)).map (·.validatorIndex)
+  let (pre, targetOf) ← registrations.foldlM
+      (init := (pre, ([] : List (ValidatorIndex × ValidatorIndex))))
+      fun (pre, targetOf) registration => do
+    if !isPqConsolidation registration.pqData then return (pre, targetOf)
+    -- `validator_pubkeys.index(target_pubkey)`; the merge changes no public key.
+    let some position := findValidatorByPubkey pre (pqConsolidationTarget registration.pqData)
+      | return (pre, targetOf)
+    let target ← arith (ofNatChecked position.val)
+    let source := registration.validatorIndex
+    let targetValidator ← accessor (getValidator pre target)
+    let sourceValidator ← accessor (getValidator pre source)
+    if !keyHolders.contains target then return (pre, targetOf)
+    if !hasCompoundingWithdrawalCredential targetValidator then return (pre, targetOf)
+    if credentialAddress targetValidator.withdrawalCredentials !=
+        credentialAddress sourceValidator.withdrawalCredentials then return (pre, targetOf)
+    let pre ← accessor (increaseBalance pre target (← accessor (getBalance pre source)))
+    let pre ← accessor (pre.setBalance source 0)
+    let pre ← accessor (pre.setValidator source
+      { sourceValidator with effectiveBalance := 0, exitEpoch := epoch, withdrawableEpoch := epoch })
+    return (pre, targetOf.filter (·.1 != source) ++ [(source, target)])
+  -- `for target in set(target_of.values())`: each target once; the order does not matter.
+  let pre ← (targetOf.map (·.2)).dedup.foldlM (init := pre) fun pre target => do
+    let balance ← accessor (getBalance pre target)
+    let targetValidator ← accessor (getValidator pre target)
+    let effectiveBalance := min (balance - balance % preset.EFFECTIVE_BALANCE_INCREMENT)
+      preset.MAX_EFFECTIVE_BALANCE_PQ
+    let targetValidator := { targetValidator with effectiveBalance }
+    -- A target consolidated above the default cap keeps its effective balance.
+    let targetValidator := if effectiveBalance > preset.MAX_EFFECTIVE_BALANCE_ELECTRA then
+        setMaxEffectiveBalance preset targetValidator preset.MAX_EFFECTIVE_BALANCE_PQ
+      else targetValidator
+    accessor (pre.setValidator target targetValidator)
+  let lookup (index : ValidatorIndex) : Option ValidatorIndex :=
+    (targetOf.find? (·.1 == index)).map (·.2)
+  let kept := (pre.validatorPqRegistrations (by decide)).data.filter (!isPqConsolidation ·.pqData)
+  let consolidations := (pre.pendingConsolidations (by decide)).data.map fun consolidation =>
+    match lookup consolidation.targetIndex with
+    | some target => { consolidation with targetIndex := target }
+    | none => consolidation
+  let withdrawals := (pre.pendingPartialWithdrawals (by decide)).data.map fun withdrawal =>
+    match lookup withdrawal.validatorIndex with
+    | some target => { withdrawal with validatorIndex := target }
+    | none => withdrawal
+  return { pre with
+    validatorPqRegistrations := fun _ => ⟨kept⟩
+    pendingConsolidations := fun _ => ⟨consolidations, fun h => absurd h (by decide)⟩
+    pendingPartialWithdrawals := fun _ => ⟨withdrawals, fun h => absurd h (by decide)⟩ }
+
 /-- The ring's part of `upgrade_to_pq`: the sets of the upgrade epoch and the next. Those of the
 two epochs before stay the SSZ default, so those epochs are left to Heze. -/
 def upgradeAttestingSets (config : Config) (rc : RingConfig) (post : BeaconState preset .pq) :
@@ -484,5 +634,15 @@ def upgradeAttestingSets (config : Config) (rc : RingConfig) (post : BeaconState
   let next ← arith (addChecked epoch 1)
   [epoch, next].foldlM (init := s) fun s nextEpoch => do
     return s.withSet nextEpoch (← computeUpgradeAttestingSet config rc s nextEpoch)
+
+/-- `upgrade_to_pq` for the ring: `merge_consolidation_registrations` on the Heze state, EthLib's
+`upgradeToPq` for the rest of the PQ state, then the attesting sets of the upgrade epoch and the
+next. EthLib's `upgradeToPq` does not merge (UpgradePq.lean:161); the code mirror (R5) adds it. Its
+attester records stay in the wrapped state, and nothing here reads them. -/
+def upgradeToPqRing (config : Config) (rc : RingConfig) (pre : BeaconState preset .hegota) :
+    Except RingError (RingState preset) := do
+  let pre ← mergeConsolidationRegistrations pre
+  let post ← transition (upgradeToPq config pre)
+  upgradeAttestingSets config rc post
 
 end EthLib.Consensus.Ring
