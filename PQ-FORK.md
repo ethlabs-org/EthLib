@@ -2659,6 +2659,7 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
   So it is 0 before Electra, 16128 ETH from Electra and 65280 ETH from PQ on mainnet.
   The fall bound adds `clip v`, which is the effective balance at `P` minus the cap of the validator read at `T`, and 0 when `T` has no such index.
   `processOperations_floor` asks for the cap only for a validator without compounding credentials.
+  This strengthens it, since the old premise `val.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork val` implies the new one: the proof reads the cap only for a validator that the block converts to compounding credentials, and such a validator did not compound before the block (`ops.ledger.fresh`), so a compounding validator, whose effective balance can exceed its cap from PQ until the next update, needs no cap.
   `effectiveFall_le_of_lt_pq` takes `early : P.fork < .pq`, drops `delays`, and concludes the old bound, with no clip and with `MAX_EFFECTIVE_BALANCE_ELECTRA` in `maskCap`.
 - **Reason:** from PQ the cap of a compounding validator is stored in its credentials (b002504af pq/beacon-chain.md, `get_max_effective_balance`), and the update pass lowers an effective balance above that cap to it.
   The cap read at `T` does not fall later in the epoch (`Run.withdrawalMax_mono_of_pq`, 7ee9c97e9), so the clip at the end of the epoch is at most `clip v`.
