@@ -182,7 +182,9 @@ private theorem regs_processConsolidationRequest (pq : .pq ≤ fork) {electra : 
     t.validatorPqRegistrations = s.validatorPqRegistrations := by
   rcases consolidationRequest_cases ok with rfl | ⟨_, _, _, switch⟩ | ⟨_, _, _, _, _, queue⟩
   · rfl
-  · obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps switch
+  · rcases switchToCompoundingValidator_run_or_credentials switch with
+        ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+    case inr => exact regs_setValidator rWrite
     obtain ⟨_, written⟩ := queueExcessActiveBalance_writes run.queuedOk
     have switched := regs_setValidator run.switchedOk
     change run.queued.validatorPqRegistrations = _

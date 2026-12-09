@@ -161,7 +161,13 @@ private theorem exitsLater_processConsolidationRequest {config : Config}
   rcases consolidationRequest_cases computed with rfl | ⟨_, _, _, switched⟩ |
     ⟨_, source, _, _, accepted, queued⟩
   · exact .refl _
-  · obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps switched
+  · rcases switchToCompoundingValidator_run_or_credentials switched with
+        ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+    case inr =>
+      have read := getValidator_eq_ok_iff.mp rRead
+      exact ExitsLater.setValidator rWrite fun v found => by
+        obtain rfl := Option.some.inj (found.symm.trans read)
+        exact .inl rfl
     have read := getValidator_eq_ok_iff.mp run.validatorOk
     refine (ExitsLater.setValidator run.switchedOk fun v found => ?_).trans ?_
     · obtain rfl := Option.some.inj (found.symm.trans read)

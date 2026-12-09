@@ -579,7 +579,9 @@ private theorem queueExcessActiveBalance {electra : .pectra ≤ fork} {index : V
 private theorem switchToCompoundingValidator {electra : .pectra ≤ fork} {index : ValidatorIndex}
     (ok : Consensus.switchToCompoundingValidator state electra index = .ok after) :
     Kept config state after := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps ok
+  rcases switchToCompoundingValidator_run_or_credentials ok with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr => exact setValidator (config := config) rRead rWrite id id id (fun held => held)
   exact (setValidator (config := config) run.validatorOk run.switchedOk id id id
     (fun held => held)).trans (queueExcessActiveBalance run.queuedOk)
 
