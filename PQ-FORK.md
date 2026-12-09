@@ -56,6 +56,7 @@ Retired or changed by the port of the base reward total and the handover (r614, 
   New: `stakeEffectiveSum`, `stakeEffectiveSum_le` and `getTotalActiveStake_exists_ok`. `getBaseRewardTotal_le_sum` and `_le` keep their statements.
   `getBaseRewardTotal_congr` drops its `records` premise. `sumMarked_le_of_previous` bounds by `stakeEffectiveSum` at the current epoch plus `exitingStake`, in place of the active and reserve sums, whose sum on the pin it equals.
 - `FastConfirmation.HandoverBooking` keeps only `effectiveAtIndex`. Retired with the seat handover (no `moveToAttestingSet`, `replaceAttestingValidator` or `processSeatUpdates` at fa80959a1): `effectiveAtIndex_le_of_top`, `effectiveAtIndex_moveToAttestingSet`, `effectiveAtIndex_replaceAttestingValidator`, `processSeatUpdates_of_booked` and the private ranking lemmas.
+- `Totality.Bound` `Config.PqQuotientsFit` asks nothing: the ring reads no PQ quotient, and it no longer asks for a positive `RESERVE_REWARD_QUOTIENT`, which the ring removes (r625). `Run`, `RunStep`, `ChainHolds` and `ChainRun` keep their statements and their `quotients` premise.
 
 ## Summary for the gloas-min landing
 
