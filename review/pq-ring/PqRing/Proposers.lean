@@ -9,9 +9,8 @@ draw, so this file translates it from consensus-specs `pq-fast/gloas-min-ring` a
 `specs/_features/pq/beacon-chain.md`, `get_beacon_proposer_indices`.
 
 - `getProposerCandidates`: the `indices` list, in registry order. A validator is in it when it is
-  active at the epoch, registered, not slashed, and `has_finalized_registration`. The checked
-  index conversion is the one EthLib's `pqProposerCandidates` uses; it fails only for a registry
-  of `2^64` or more.
+  active at the epoch, registered, not slashed, and `has_finalized_registration`. As in the spec,
+  the index conversion runs on the active positions only, before the membership test.
 - `getBeaconProposerIndices` draws with the seed of `DOMAIN_BEACON_PROPOSER` through EthLib's
   `computeProposerIndices`.
 
@@ -35,18 +34,29 @@ open Base Uint64
 
 variable {preset : Preset}
 
-/-- The `indices` of `get_beacon_proposer_indices` (fa80959a1): the validators active at `epoch`,
-registered, not slashed, and with a finalized registration, in registry order. -/
+/-- The `indices` of `get_beacon_proposer_indices` (fa80959a1:1250–1267): the validators active
+at `epoch`, registered, not slashed, and with a finalized registration, in registry order.
+
+The spec tests activity first and converts the position to a `ValidatorIndex` only for an active
+validator, before it tests membership. So the checked conversion runs on the active positions,
+and fails only when one of them is `2^64` or more; the other tests read the validator again at the
+converted index, which is its position. -/
 def getProposerCandidates (s : RingState preset) (epoch : Epoch) :
     Except RingError (List ValidatorIndex) := do
   -- `registered = {registration.validator_index for registration in ...}`
   let registered := registeredIndices s
-  let candidates := s.beacon.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
-    if isActiveValidator validator epoch && registered.contains index.toUInt64 &&
-        !validator.slashed && hasFinalizedRegistration s index.toUInt64
-    then some index else none
+  -- `is_active_validator(validator, epoch)`
+  let active := (s.beacon.validators.data.toList.zipIdx.filter fun (validator, _) =>
+    isActiveValidator validator epoch).map (·.2)
   -- `ValidatorIndex(index)`
-  arith (candidates.mapM ofNatChecked)
+  let indices ← arith (active.mapM ofNatChecked)
+  -- `ValidatorIndex(index) in registered and not validator.slashed and has_finalized_registration`
+  return indices.filter fun index =>
+    registered.contains index &&
+      (match s.beacon.validators.data[index.toNat]? with
+        | some validator => !validator.slashed
+        | none => false) &&
+      hasFinalizedRegistration s index
 
 /-- `get_beacon_proposer_indices` [Modified in PQ] (fa80959a1). -/
 def getBeaconProposerIndices (s : RingState preset) (epoch : Epoch) :
@@ -60,40 +70,45 @@ theorem mem_getProposerCandidates {s : RingState preset} {epoch : Epoch}
     {candidates : List ValidatorIndex} (ok : getProposerCandidates s epoch = .ok candidates)
     (i : ValidatorIndex) :
     i ∈ candidates ↔ i ∈ registeredIndices s ∧ isAttestingCandidate s i epoch := by
-  unfold getProposerCandidates arith at ok
-  simp only [mapError_ok_iff] at ok
-  obtain ⟨small, rfl⟩ := mapM_ofNatChecked_eq_ok_iff.mp ok
+  unfold getProposerCandidates at ok
+  simp only [bind, Except.bind, pure, Except.pure] at ok
+  split at ok
+  · rcases ok with ⟨⟩
+  next indices converted =>
+  rcases ok with ⟨⟩
+  unfold arith at converted
+  rw [mapError_ok_iff] at converted
+  obtain ⟨small, rfl⟩ := mapM_ofNatChecked_eq_ok_iff.mp converted
+  rw [List.mem_filter, List.mem_map]
   constructor
-  · intro member
-    obtain ⟨n, listed, rfl⟩ := List.mem_map.mp member
+  · rintro ⟨⟨n, listed, rfl⟩, tests⟩
     have back : n.toUInt64.toNat = n := UInt64.toNat_ofNat_of_lt' (small n listed)
-    obtain ⟨⟨validator, position⟩, zipped, named⟩ := List.mem_filterMap.mp listed
+    obtain ⟨⟨validator, position⟩, zipped, named⟩ := List.mem_map.mp listed
+    obtain ⟨zipped, active⟩ := List.mem_filter.mp zipped
+    dsimp only at named active
+    subst named
     have found := List.mem_zipIdx_iff_getElem?.mp zipped
     simp only [Array.getElem?_toList] at found
-    dsimp only at named
-    split at named
-    · next holds =>
-      cases named
-      simp only [Bool.and_eq_true, Bool.not_eq_true'] at holds
-      obtain ⟨⟨⟨active, registered⟩, unslashed⟩, finalized⟩ := holds
-      refine ⟨List.contains_iff_mem.mp registered, ?_⟩
-      unfold isAttestingCandidate
-      rw [back, found]
-      simp [active, unslashed, finalized]
-    · cases named
+    simp only [Bool.and_eq_true] at tests
+    obtain ⟨⟨registered, unslashed⟩, finalized⟩ := tests
+    rw [back, found] at unslashed
+    refine ⟨List.contains_iff_mem.mp registered, ?_⟩
+    unfold isAttestingCandidate
+    rw [back, found]
+    simp only [Bool.not_eq_true'] at unslashed
+    simp [active, unslashed, finalized]
   · rintro ⟨registered, candidate⟩
     unfold isAttestingCandidate at candidate
     split at candidate
     · next validator found =>
-      have inside := (Array.getElem?_eq_some_iff.mp found).1
-      refine List.mem_map.mpr ⟨i.toNat, List.mem_filterMap.mpr
-        ⟨(validator, i.toNat), List.mem_zipIdx_iff_getElem?.mpr (by simpa using found), ?_⟩,
-        by simp⟩
       split at candidate
       · exact absurd candidate (by simp)
       · next pass =>
         simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_true] at pass
-        simp [pass.1, pass.2, registered, candidate]
+        refine ⟨⟨i.toNat, List.mem_map.mpr ⟨(validator, i.toNat), List.mem_filter.mpr
+          ⟨List.mem_zipIdx_iff_getElem?.mpr (by simpa using found), by simpa using pass.1⟩, rfl⟩,
+          by simp⟩, ?_⟩
+        simp [found, pass.2, registered, candidate]
     · exact absurd candidate (by simp)
 
 /-- **Every drawn proposer is a registered attesting candidate** at the epoch of the draw. -/
