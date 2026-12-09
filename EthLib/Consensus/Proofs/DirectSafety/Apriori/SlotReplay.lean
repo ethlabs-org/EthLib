@@ -475,7 +475,7 @@ private theorem reservedReplay_slot_last {g x : ForkedBeaconState preset} {fork 
   obtain ⟨_, _, _, _, _, _, cachedErasure, _, cachedReserve⟩ := id cacheFrame
   -- The stages before the payments, as the replay records them.
   obtain ⟨reset, deposited, epoch, depositsOk, consolidationsOk, recordedEq⟩ :=
-    funding_epoch_site middleOk recordOk
+    funding_epoch_site (Nat.lt_trans early (by decide)) middleOk recordOk
   -- Before PQ the reserve stage records nothing.
   have reserveSame : epoch.reserveRecorded = epoch.recorded := by
     have replay := epoch.reserveReplay
