@@ -99,6 +99,14 @@ Retired or changed by the port of the base reward total and the handover (r614, 
 - `Transition.EpochUpdates` follows the update and the registry pass of e181c0d1e (r650, r664): `UpdateHysteresisAt` reads `withdrawalMaxEffectiveBalance` at every fork, `processRegistryUpdates_ok_of_pq` gives the Electra pass with the computed activation epoch, and `sameSizes_seatPass` is retired with the seat pass.
   `hysteresis_of_updateHysteresisAt` and `processEffectiveBalanceUpdates_hysteresis` drop their premise `fork < .pq` and hold at every fork.
   `processRegistryUpdates_ok_of_electra` and `processRegistryUpdates_invariant_of_electra` drop it too and hold from Electra onward, including PQ.
+- `Transition.EpochRewards` follows the rewards of ff6b25d3e (r676): from PQ the flag deltas of the previous epoch's orbit are scaled by `scaleOrbitDeltas`, the inactivity deltas are not, and the base reward total is `getTotalActiveStake`.
+  New: `processRewardsAndPenalties_altair_steps` gives the raw flag deltas, the applied ones (the raw ones scaled from PQ, the raw ones before) and the inactivity deltas; `_sameSizes` and `_frame` read it and keep their statements.
+  `processRewardsAndPenalties_balances_of_altair` gains the raw deltas and the scaling relation: it states the balances over the applied deltas, which are the raw ones only before PQ.
+  `getFlagIndexDeltas_reward` gains `inRange : AttestingSetsInRange state`, since from PQ an active index is a member of the attesting set.
+  `eligibleAtPosition_active_or_slashed` gains `activeSets : AttestingSetsActive state`: from PQ an attesting index is active only by that invariant.
+  `le_getBaseRewardTotal` gains `activeSets`: from PQ the active balance sums the attesting set and the base reward total sums every active validator, so the members must be active. `getFlagIndexDeltas_rewards_le` gains `inRange` and `activeSets` for these two readers.
+  `processRewardsAndPenalties_measure_le`, `_balanceSum_le`, `_measure_le_of_participating_le` and `_balanceSum_le_of_participating_le` gain `before : fork < .pq`, with their conclusions unchanged. From PQ an orbit reward is `C / K` times the raw one, and `C / K` can exceed one, so the raw bound fails. The PQ bound is T-bdd057f0's orbit-scaling form (r658, r659; `OrbitScale`, `work/caspar/pq-ring-port-orbit-scale`) and is **open** in this module.
+  `processReserveRewards_rel` is retired with `processReserveRewards`, which the ring removes; the orbit scaling inside `processRewardsAndPenalties` replaces the reserve's pay, and `processRewardsAndPenalties_altair_steps` states it.
 
 ## Summary for the gloas-min landing
 

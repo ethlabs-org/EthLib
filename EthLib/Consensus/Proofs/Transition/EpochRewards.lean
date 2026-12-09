@@ -399,6 +399,9 @@ private theorem getEligibleValidatorIndices_steps {eligible : List ValidatorInde
     exact ⟨by rw [← same, Nat.toUInt64_eq, UInt64.ofNat_toNat], small⟩
   split at computed
   · rename_i pq
+    -- The attesting set is read through the checked active indices, the pure list once read.
+    obtain ⟨active, activeOk, computed⟩ := bind_ok_iff.mp computed
+    obtain rfl := getActiveValidatorIndicesChecked_ok (liftAccessor_ok.mp activeOk)
     refine ⟨_, computed, fun ⟨validator, position⟩ image step => ?_⟩
     dsimp only at step ⊢
     -- The previous epoch is at most `2^64 - 2`, so one past it does not overflow.
@@ -639,11 +642,11 @@ theorem eligibleAtPosition_eq {index : ValidatorIndex} {validator : Validator}
     -- The mark at the position is set exactly when the index is among the attesting ones.
     have marked : (markIndices state.validators.data.size
         (getActiveValidatorIndices state (getPreviousEpoch state))).getD index.toNat false =
-        isAttestingValidator state pq index (getPreviousEpoch state) := by
+        (getActiveValidatorIndices state (getPreviousEpoch state)).contains index := by
       rw [Array.getD_eq_getD_getElem?, getElem?_markIndices]
       simp only [inside, ↓reduceIte, Option.getD_some]
       apply Bool.eq_iff_iff.mpr
-      rw [← mem_getActiveValidatorIndices_pq pq, List.any_eq_true]
+      rw [List.contains_iff_mem, List.any_eq_true]
       constructor
       · rintro ⟨other, member, same⟩
         rwa [UInt64.toNat_inj.mp (beq_iff_eq.mp same)] at member
@@ -656,8 +659,9 @@ theorem eligibleAtPosition_eq {index : ValidatorIndex} {validator : Validator}
 /-- A validator eligible at its position is active in the previous epoch, or slashed and not yet
 withdrawable in the epoch that follows.
 
-From PQ an attesting validator is active, so this holds at every fork. -/
-theorem eligibleAtPosition_active_or_slashed {validator : Validator} {position : Nat}
+From PQ a member of an attesting set is active at its epoch, so this holds at every fork. -/
+theorem eligibleAtPosition_active_or_slashed (activeSets : AttestingSetsActive state)
+    {validator : Validator} {position : Nat}
     (found : state.validators.data[position]? = some validator)
     (eligible : eligibleAtPosition state validator position = true) :
     isActiveValidator validator (getPreviousEpoch state) = true ∨
@@ -673,11 +677,8 @@ theorem eligibleAtPosition_active_or_slashed {validator : Validator} {position :
       rw [Array.getD_eq_getD_getElem?, getElem?_markIndices] at marked
       simp only [inside, ↓reduceIte, Option.getD_some, List.any_eq_true, beq_iff_eq] at marked
       obtain ⟨index, member, same⟩ := marked
-      obtain ⟨_, held, _, read, active, -⟩ :=
-        (isAttestingValidator_eq_true_iff pq).mp ((mem_getActiveValidatorIndices_pq pq).mp member)
-      rw [same, found, Option.some.injEq] at read
-      subst read
-      exact .inl active
+      obtain ⟨attestingSet, read, listed⟩ := (mem_getActiveValidatorIndices_pq pq).mp member
+      exact .inl (activeSets pq _ attestingSet read index listed validator (same ▸ found))
     · exact .inr slashed
   · have eligible' := eligible
     rw [eligibleAtPosition_of_lt (Nat.lt_of_not_le pq), isEligibleValidator_getPreviousEpoch]
@@ -737,10 +738,11 @@ theorem mem_getEligibleValidatorIndices_of_attesting {eligible : List ValidatorI
 
 It earns nothing for the flag in a leak.
 
-That needs each position of the registry to fit 64 bits. -/
+That needs each position of the registry to fit 64 bits, and from PQ each member of an attesting
+set to be in the registry. -/
 theorem getFlagIndexDeltas_reward {altair : .altair ≤ fork}
     {flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length} {rewards penalties : Array Gwei}
-    (indexable : state.RegistryIndexable)
+    (indexable : state.RegistryIndexable) (inRange : AttestingSetsInRange state)
     (computed : getFlagIndexDeltas config state altair flagIndex = .ok (rewards, penalties))
     {participating : List ValidatorIndex}
     (flagged : getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
@@ -749,7 +751,7 @@ theorem getFlagIndexDeltas_reward {altair : .altair ≤ fork}
     (weighed : getTotalBalance state participating = .ok participatingBalance)
     (active : getTotalActiveBalance state = .ok total)
     {index : ValidatorIndex} (present : index ∈ participating) :
-    -- From PQ the base reward reads the active and reserve balances together.
+    -- From PQ the base reward total is the total active stake.
     ∃ baseTotal base leak, getBaseRewardTotal config state = .ok baseTotal ∧
       getBaseReward state baseTotal index = .ok base ∧
       isInInactivityLeak state = .ok leak ∧
@@ -769,7 +771,7 @@ theorem getFlagIndexDeltas_reward {altair : .altair ≤ fork}
   -- The validator is active in the previous epoch, so the fold reaches it once.
   obtain ⟨activeBefore, -, -⟩ := mem_getUnslashedParticipatingIndices flagged index present
   obtain ⟨validator, read, isActive⟩ :=
-    (mem_getActiveValidatorIndices_of_indexable indexable).mp activeBefore
+    (mem_getActiveValidatorIndices_of_indexable indexable inRange).mp activeBefore
   have inside : index.toNat < state.validators.data.size := (Array.getElem?_eq_some_iff.mp read).1
   have sorted := getEligibleValidatorIndices_sorted listed
   obtain ⟨first, last, rfl⟩ :=
@@ -881,19 +883,47 @@ theorem sameSizes_applyAllDeltas {deltas : Array Gwei × Array Gwei}
   foldlM_ok_rel SameSizes SameSizes.refl SameSizes.trans (fun _ _ _ ok => sameSizes_applyDeltas ok)
     computed
 
+/-- From Altair, the rewards step after genesis: the flag deltas, scaled for the orbit from PQ,
+then the inactivity deltas, applied in turn. -/
+theorem processRewardsAndPenalties_altair_steps {config : Config} (altair : .altair ≤ fork)
+    (later : getCurrentEpoch state ≠ GENESIS_EPOCH)
+    (computed : processRewardsAndPenalties config state = .ok after) :
+    ∃ raw flagDeltas inactivityDeltas,
+      (List.finRange PARTICIPATION_FLAG_WEIGHTS.length).mapM
+        (getFlagIndexDeltas config state altair) = .ok raw ∧
+      (∀ pq : .pq ≤ fork, raw.mapM (scaleOrbitDeltas state pq) = .ok flagDeltas) ∧
+      (¬.pq ≤ fork → flagDeltas = raw) ∧
+      getInactivityPenaltyDeltas config state = .ok inactivityDeltas ∧
+      (flagDeltas ++ [inactivityDeltas]).foldlM applyAllDeltas state = .ok after := by
+  simp only [processRewardsAndPenalties, later, altair, ↓reduceIte, ↓reduceDIte] at computed
+  obtain ⟨raw, flagged, computed⟩ := bind_ok_iff.mp computed
+  split at computed
+  · rename_i pq
+    obtain ⟨flagDeltas, scaled, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨inactivityDeltas, penalized, applied⟩ := bind_ok_iff.mp computed
+    exact ⟨raw, flagDeltas, inactivityDeltas, flagged, fun _ => scaled,
+      fun notPq => absurd pq notPq, penalized, applied⟩
+  · rename_i notPq
+    obtain ⟨flagDeltas, scaled, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨inactivityDeltas, penalized, applied⟩ := bind_ok_iff.mp computed
+    simp only [pure, Except.pure, Except.ok.injEq] at scaled
+    exact ⟨raw, flagDeltas, inactivityDeltas, flagged, fun pq => absurd pq notPq,
+      fun _ => scaled.symm, penalized, applied⟩
+
 /-- Rewards and penalties keep the sizes, at every fork. -/
 theorem processRewardsAndPenalties_sameSizes {config : Config}
     (computed : processRewardsAndPenalties config state = .ok after) : SameSizes state after := by
-  unfold processRewardsAndPenalties at computed
-  split at computed
-  · simp only [pure, Except.pure, Except.ok.injEq] at computed
+  by_cases genesis : getCurrentEpoch state = GENESIS_EPOCH
+  · simp only [processRewardsAndPenalties, genesis, ↓reduceIte, pure, Except.pure,
+      Except.ok.injEq] at computed
     exact computed ▸ SameSizes.refl _
-  split at computed
-  · simp only [bind_ok_iff] at computed
-    obtain ⟨_, _, _, _, applied⟩ := computed
+  by_cases altair : Fork.altair ≤ fork
+  · obtain ⟨_, _, _, -, -, -, -, applied⟩ :=
+      processRewardsAndPenalties_altair_steps altair genesis computed
     exact foldlM_ok_rel SameSizes SameSizes.refl SameSizes.trans
       (fun _ _ _ ok => sameSizes_applyAllDeltas ok) applied
-  · simp only [bind_ok_iff] at computed
+  · simp only [processRewardsAndPenalties, genesis, altair, ↓reduceIte, ↓reduceDIte,
+      bind_ok_iff] at computed
     obtain ⟨_, _, applied⟩ := computed
     exact sameSizes_applyAllDeltas applied
 
@@ -1020,18 +1050,19 @@ theorem applyAllDeltas_frame {deltas : Array Gwei × Array Gwei}
 theorem processRewardsAndPenalties_frame {config : Config}
     (computed : processRewardsAndPenalties config state = .ok after) :
     after = { state with balances := after.balances } := by
-  unfold processRewardsAndPenalties at computed
-  split at computed
-  · simp only [pure, Except.pure, Except.ok.injEq] at computed
+  by_cases genesis : getCurrentEpoch state = GENESIS_EPOCH
+  · simp only [processRewardsAndPenalties, genesis, ↓reduceIte, pure, Except.pure,
+      Except.ok.injEq] at computed
     subst computed
     rfl
-  split at computed
-  · simp only [bind_ok_iff] at computed
-    obtain ⟨_, _, _, _, applied⟩ := computed
+  by_cases altair : Fork.altair ≤ fork
+  · obtain ⟨_, _, _, -, -, -, -, applied⟩ :=
+      processRewardsAndPenalties_altair_steps altair genesis computed
     exact foldlM_ok_rel (fun a b : BeaconState preset fork => b = { a with balances := b.balances })
       (fun _ => rfl) (fun one two => by rw [two, one]) (fun _ _ _ ok => applyAllDeltas_frame ok)
       applied
-  · simp only [bind_ok_iff] at computed
+  · simp only [processRewardsAndPenalties, genesis, altair, ↓reduceIte, ↓reduceDIte,
+      bind_ok_iff] at computed
     obtain ⟨_, _, applied⟩ := computed
     exact applyAllDeltas_frame applied
 
@@ -1196,10 +1227,12 @@ This holds when the step succeeds. -/
 theorem processRewardsAndPenalties_balances_of_altair {config : Config}
     (altair : .altair ≤ fork) (later : getCurrentEpoch state ≠ GENESIS_EPOCH)
     (computed : processRewardsAndPenalties config state = .ok after) :
-    ∃ flagDeltas inactivityDeltas,
+    ∃ raw flagDeltas inactivityDeltas,
       (List.finRange PARTICIPATION_FLAG_WEIGHTS.length).mapM
-        (getFlagIndexDeltas config state altair) =
-        .ok flagDeltas ∧
+        (getFlagIndexDeltas config state altair) = .ok raw ∧
+      -- From PQ the applied flag deltas are the raw ones scaled for the orbit; before, the raw.
+      (∀ pq : .pq ≤ fork, raw.mapM (scaleOrbitDeltas state pq) = .ok flagDeltas) ∧
+      (¬.pq ≤ fork → flagDeltas = raw) ∧
       getInactivityPenaltyDeltas config state = .ok inactivityDeltas ∧
       -- Each set of deltas adds a validator's reward to its balance, then subtracts its penalty.
       --
@@ -1217,10 +1250,9 @@ theorem processRewardsAndPenalties_balances_of_altair {config : Config}
             saturatingSub (balance + delta.1.getD i 0) (delta.2.getD i 0)) balance)) ∧
       -- The balances past the registry stay.
       (state.validators.data.size ≤ i → after.balances.data[i]? = state.balances.data[i]?) := by
-  simp only [processRewardsAndPenalties, later, altair, ↓reduceIte, ↓reduceDIte,
-    bind_ok_iff] at computed
-  obtain ⟨flagDeltas, flagged, inactivityDeltas, penalized, applied⟩ := computed
-  exact ⟨flagDeltas, inactivityDeltas, flagged, penalized,
+  obtain ⟨raw, flagDeltas, inactivityDeltas, flagged, scaled, unscaled, penalized, applied⟩ :=
+    processRewardsAndPenalties_altair_steps altair later computed
+  exact ⟨raw, flagDeltas, inactivityDeltas, flagged, scaled, unscaled, penalized,
     foldlM_applyAllDeltas_balances applied⟩
 
 /-! ## A bound on what the step adds -/
@@ -1234,20 +1266,75 @@ private theorem sum_map_mul_le {n scale factor divisor : Nat} {f g : Nat → Nat
   rw [sum_map_mul_left]
   exact Nat.mul_le_mul_left _ (sum_map_div_le _ _ _)
 
-/-- The total that the base reward reads is at least the total active balance. -/
+/-- The total that the base reward reads is at least the total active balance.
+
+From PQ the active balance sums the attesting set and the base reward total sums every active
+validator, so this needs each member of an attesting set to be active at its epoch. -/
 theorem le_getBaseRewardTotal {config : Config} {total baseTotal : Gwei}
+    (activeSets : AttestingSetsActive state)
     (active : getTotalActiveBalance state = .ok total)
     (based : getBaseRewardTotal config state = .ok baseTotal) : total.toNat ≤ baseTotal.toNat := by
   unfold getBaseRewardTotal at based
-  rw [bind_ok_iff] at based
-  obtain ⟨active', activeOk, based⟩ := based
-  obtain rfl : active' = total := Except.ok.inj (activeOk.symm.trans active)
+  unfold getTotalActiveBalance at active
+  obtain ⟨members, membersOk, summed⟩ := bind_ok_iff.mp active
   split at based
-  · -- From PQ the reserve is added without overflow.
-    obtain ⟨reserve, -, sum⟩ := bind_ok_iff.mp based
-    obtain ⟨-, value⟩ := addChecked_ok_iff.mp (mapError_ok_iff.mp sum)
-    omega
-  · cases based
+  · rename_i pq
+    -- The stake marks every active position; the active balance marks only the set's members.
+    unfold getTotalActiveStake at based
+    obtain ⟨stakeIndices, listed, staked⟩ := bind_ok_iff.mp based
+    rw [liftArith, mapError_ok_iff, mapM_ofNatChecked_eq_ok_iff] at listed
+    obtain ⟨fits, rfl⟩ := listed
+    obtain ⟨-, -, rfl⟩ := getTotalBalance_ok_iff.mp summed
+    obtain ⟨-, -, rfl⟩ := getTotalBalance_ok_iff.mp staked
+    have marks := (getTotalBalance_ok_iff.mp staked).2.1
+    have smaller : sumMarked state.validators.data
+          (markIndices state.validators.data.size members) ≤
+        sumMarked state.validators.data (markIndices state.validators.data.size
+          ((state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
+            if isActiveValidator validator (getCurrentEpoch state) then some index
+            else none).map Nat.toUInt64)) := by
+      rw [sumMarked_eq_sum, sumMarked_eq_sum]
+      refine sum_map_le_sum_map fun j range => ?_
+      have lt := List.mem_range.mp range
+      have read : state.validators.data[j]? = some state.validators.data[j] :=
+        Array.getElem?_eq_getElem lt
+      simp only [getElem?_markIndices, lt, ↓reduceIte, Option.getD_some, read, Option.map_some]
+      split
+      · rename_i marked
+        simp only [List.any_eq_true, beq_iff_eq] at marked
+        obtain ⟨index, member, same⟩ := marked
+        -- From PQ the checked active indices are the members of the attesting set.
+        simp only [getActiveValidatorIndicesChecked, pq, ↓reduceDIte, bind_ok_iff, pure,
+          Except.pure, Except.ok.injEq] at membersOk
+        obtain ⟨attestingSet, setRead, rfl⟩ := membersOk
+        have isActive := activeSets pq _ attestingSet setRead index member
+          state.validators.data[j] (by rw [same]; exact read)
+        have chosen : j ∈ state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
+            if isActiveValidator validator (getCurrentEpoch state) then some index else none :=
+          List.mem_filterMap.mpr ⟨(state.validators.data[j], j),
+            List.mem_zipIdx_iff_getElem?.mpr (by simp [read]), by simp [isActive]⟩
+        have small := fits j chosen
+        have listed : ((state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
+              if isActiveValidator validator (getCurrentEpoch state) then some index
+              else none).map Nat.toUInt64).any (·.toNat == j) = true := by
+          simp only [List.any_eq_true, List.mem_map, beq_iff_eq]
+          exact ⟨j.toUInt64, ⟨j, chosen, rfl⟩, by
+            rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' small]⟩
+        simp [listed]
+      · exact Nat.zero_le _
+    have fit := (getTotalBalance_ok_iff.mp summed).2.1
+    have floored : ∀ small large : Nat, small < 2 ^ 64 → large < 2 ^ 64 → small ≤ large →
+        (max preset.EFFECTIVE_BALANCE_INCREMENT small.toUInt64).toNat ≤
+          (max preset.EFFECTIVE_BALANCE_INCREMENT large.toUInt64).toNat := by
+      intro small large smallFit largeFit le
+      rw [UInt64.toNat_max, UInt64.toNat_max, Nat.toUInt64_eq, Nat.toUInt64_eq,
+        UInt64.toNat_ofNat_of_lt' smallFit, UInt64.toNat_ofNat_of_lt' largeFit]
+      simp only [Nat.max_def]
+      split <;> split <;> omega
+    exact floored _ _ fit marks smaller
+  · unfold getTotalActiveBalance at based
+    rw [membersOk] at based
+    obtain rfl := Except.ok.inj (summed.symm.trans based)
     exact Nat.le_refl _
 
 /-- A larger total gives a base reward per increment, at most the one of the smaller total. -/
@@ -1279,10 +1366,12 @@ theorem getBaseRewardPerIncrement_le_of_le {small large perIncrement : Gwei}
 
 In all they are at most the weight of the flag in the base reward per increment.
 
-That needs each position of the registry to fit 64 bits. -/
+That needs each position of the registry to fit 64 bits, and from PQ each member of an attesting
+set to be in the registry and active at its epoch. -/
 theorem getFlagIndexDeltas_rewards_le {altair : .altair ≤ fork}
     {flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length} {rewards penalties : Array Gwei}
-    (indexable : state.RegistryIndexable)
+    (indexable : state.RegistryIndexable) (inRange : AttestingSetsInRange state)
+    (activeSets : AttestingSetsActive state)
     (computed : getFlagIndexDeltas config state altair flagIndex = .ok (rewards, penalties))
     {participating : List ValidatorIndex}
     (flagged : getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
@@ -1316,10 +1405,11 @@ theorem getFlagIndexDeltas_rewards_le {altair : .altair ≤ fork}
     by_cases present : ∃ participant ∈ participating, participant.toNat = j
     · obtain ⟨participant, member, rfl⟩ := present
       obtain ⟨baseTotal, base, leak, baseTotalOk, based, -, reward⟩ :=
-        getFlagIndexDeltas_reward indexable computed flagged weighed active member
+        getFlagIndexDeltas_reward indexable inRange computed flagged weighed active member
       -- The base reward reads a total at least the active one, so its rate is at most `per`.
       obtain ⟨perBase, perBaseOk, perLe⟩ :=
-        getBaseRewardPerIncrement_le_of_le (le_getBaseRewardTotal active baseTotalOk) per
+        getBaseRewardPerIncrement_le_of_le (le_getBaseRewardTotal activeSets active baseTotalOk)
+          per
       obtain ⟨validator, found, value⟩ := getBaseReward_eq_mul_of_altair altair perBaseOk based
       have mark :
           ((markIndices state.validators.data.size participating)[participant.toNat]?).getD false =
@@ -1439,10 +1529,11 @@ private theorem DeltasRaise.foldlM_applyAllDeltas_le {measure : BeaconState pres
 
 Each bound is the weight of its flag in the base reward per increment.
 
-That needs each position of the registry to fit 64 bits. -/
+That needs each position of the registry to fit 64 bits. It holds before PQ: from PQ the orbit's
+flag deltas are scaled by `C / K`, which can exceed one. -/
 theorem processRewardsAndPenalties_measure_le {config : Config}
     {measure : BeaconState preset fork → Nat} (raise : DeltasRaise measure)
-    (altair : .altair ≤ fork) (indexable : state.RegistryIndexable)
+    (altair : .altair ≤ fork) (before : fork < .pq) (indexable : state.RegistryIndexable)
     (computed : processRewardsAndPenalties config state = .ok after)
     {total perIncrement : Gwei} (active : getTotalActiveBalance state = .ok total)
     (per : getBaseRewardPerIncrement preset total = .ok perIncrement)
@@ -1467,10 +1558,9 @@ theorem processRewardsAndPenalties_measure_le {config : Config}
   · rw [processRewardsAndPenalties_genesis config genesis] at computed
     cases computed
     exact Nat.le_add_right _ _
-  simp only [processRewardsAndPenalties, genesis, altair, ↓reduceIte, ↓reduceDIte,
-    bind_ok_iff] at computed
-  obtain ⟨flagDeltas, flagged, ⟨inactivityRewards, inactivityPenalties⟩, penalized, applied⟩ :=
-    computed
+  obtain ⟨raw, flagDeltas, ⟨inactivityRewards, inactivityPenalties⟩, flagged, -, unscaled,
+    penalized, applied⟩ := processRewardsAndPenalties_altair_steps altair genesis computed
+  obtain rfl := unscaled (Nat.not_le_of_lt before)
   have raised := raise.foldlM_applyAllDeltas_le applied
   -- The inactivity deltas hold no reward.
   simp only [List.map_append, List.map_cons, List.map_nil, List.sum_append, List.sum_cons,
@@ -1487,7 +1577,8 @@ theorem processRewardsAndPenalties_measure_le {config : Config}
     refine sum_map_le_sum_map_of_mapM_ok ?_ flagged
     rintro flagIndex ⟨rewards, penalties⟩ step
     obtain ⟨indices, listed, weighs⟩ := weighed flagIndex
-    exact getFlagIndexDeltas_rewards_le indexable step listed weighs active per
+    exact getFlagIndexDeltas_rewards_le indexable (.of_lt before state)
+      (fun pq => absurd pq (Nat.not_le_of_lt before)) step listed weighs active per
   have scaled := Nat.mul_le_mul_right
     (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * WEIGHT_DENOMINATOR.toNat) raised
   rw [Nat.add_mul, ← sum_map_mul_right _ _ flagDeltas] at scaled
@@ -1499,7 +1590,7 @@ Each bound is the weight of its flag in the base reward per increment.
 
 That needs each position of the registry to fit 64 bits. -/
 theorem processRewardsAndPenalties_balanceSum_le {config : Config}
-    (altair : .altair ≤ fork) (indexable : state.RegistryIndexable)
+    (altair : .altair ≤ fork) (before : fork < .pq) (indexable : state.RegistryIndexable)
     (computed : processRewardsAndPenalties config state = .ok after)
     {total perIncrement : Gwei} (active : getTotalActiveBalance state = .ok total)
     (per : getBaseRewardPerIncrement preset total = .ok perIncrement)
@@ -1520,8 +1611,8 @@ theorem processRewardsAndPenalties_balanceSum_le {config : Config}
           PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat * perIncrement.toNat *
             ((participatingBalance flagIndex).toNat /
               preset.EFFECTIVE_BALANCE_INCREMENT.toNat) ^ 2).sum :=
-  processRewardsAndPenalties_measure_le deltasRaise_balanceSum altair indexable computed active
-    per weighed
+  processRewardsAndPenalties_measure_le deltasRaise_balanceSum altair before indexable computed
+    active per weighed
 
 /-- The weights of the three flags add up to 54. -/
 private theorem sum_flag_weights :
@@ -1540,7 +1631,7 @@ It counts once for each active increment.
 That needs each position of the registry to fit 64 bits, and an increment above zero. -/
 theorem processRewardsAndPenalties_measure_le_of_participating_le {config : Config}
     {measure : BeaconState preset fork → Nat} (raise : DeltasRaise measure)
-    (altair : .altair ≤ fork) (indexable : state.RegistryIndexable)
+    (altair : .altair ≤ fork) (before : fork < .pq) (indexable : state.RegistryIndexable)
     (computed : processRewardsAndPenalties config state = .ok after)
     {total perIncrement : Gwei} (active : getTotalActiveBalance state = .ok total)
     (per : getBaseRewardPerIncrement preset total = .ok perIncrement)
@@ -1554,7 +1645,7 @@ theorem processRewardsAndPenalties_measure_le_of_participating_le {config : Conf
     measure after ≤ measure state +
       total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * perIncrement.toNat * 54 / 64 := by
   have bound :=
-    processRewardsAndPenalties_measure_le raise altair indexable computed active per weighed
+    processRewardsAndPenalties_measure_le raise altair before indexable computed active per weighed
   have denominator : WEIGHT_DENOMINATOR.toNat = 64 := by decide
   rw [denominator] at bound
   have positive : 0 < total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
@@ -1601,7 +1692,7 @@ It counts once for each active increment.
 
 That needs each position of the registry to fit 64 bits, and an increment above zero. -/
 theorem processRewardsAndPenalties_balanceSum_le_of_participating_le {config : Config}
-    (altair : .altair ≤ fork) (indexable : state.RegistryIndexable)
+    (altair : .altair ≤ fork) (before : fork < .pq) (indexable : state.RegistryIndexable)
     (computed : processRewardsAndPenalties config state = .ok after)
     {total perIncrement : Gwei} (active : getTotalActiveBalance state = .ok total)
     (per : getBaseRewardPerIncrement preset total = .ok perIncrement)
@@ -1614,43 +1705,7 @@ theorem processRewardsAndPenalties_balanceSum_le_of_participating_le {config : C
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat) :
     balanceSum after ≤ balanceSum state +
       total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * perIncrement.toNat * 54 / 64 :=
-  processRewardsAndPenalties_measure_le_of_participating_le deltasRaise_balanceSum altair
+  processRewardsAndPenalties_measure_le_of_participating_le deltasRaise_balanceSum altair before
     indexable computed active per weighed kept increment
-
-/-- From PQ, the rewards of the reserve keep any reflexive, transitive relation that each
-successful balance increase keeps.
-
-The genesis epoch and a leak return the state, a slashed reserve validator is skipped, and each
-other reserve validator gets one balance increase, in order. -/
-theorem processReserveRewards_rel {config : Config} {pq : .pq ≤ fork}
-    (R : BeaconState preset fork → BeaconState preset fork → Prop) (refl : ∀ s, R s s)
-    (trans : ∀ {a b c}, R a b → R b c → R a c)
-    (increase : ∀ {s t : BeaconState preset fork} {index : ValidatorIndex} {amount : Gwei},
-      increaseBalance s index amount = .ok t → R s t)
-    (computed : processReserveRewards config state pq = .ok after) : R state after := by
-  unfold processReserveRewards at computed
-  -- The genesis epoch returns the state.
-  split at computed
-  · simp only [pure, Except.pure, Except.ok.injEq] at computed
-    exact computed ▸ refl _
-  rw [bind_ok_iff] at computed
-  obtain ⟨leak, -, computed⟩ := computed
-  -- A leak returns the state.
-  split at computed
-  · simp only [pure, Except.pure, Except.ok.injEq] at computed
-    exact computed ▸ refl _
-  simp only [bind_ok_iff] at computed
-  obtain ⟨_, -, _, -, _, -, indices, -, fold⟩ := computed
-  -- Each step of the fold over the reserve keeps the state or increases one balance.
-  refine Base.foldlM_ok_invariant (fun s => R state s) ?_ (refl state) fold
-  intro s index t holds stepped
-  simp only [bind_ok_iff] at stepped
-  obtain ⟨validator, -, stepped⟩ := stepped
-  split at stepped
-  · simp only [pure, Except.pure, Except.ok.injEq] at stepped
-    exact stepped ▸ holds
-  simp only [bind_ok_iff] at stepped
-  obtain ⟨_, -, _, -, _, -, raised⟩ := stepped
-  exact trans holds (increase (liftAccessor_ok.mp raised))
 
 end EthLib.Consensus
