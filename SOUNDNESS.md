@@ -4474,7 +4474,7 @@ No safety theorem takes it as a hypothesis yet.
 Under it the honest supporters of a node weigh the same in any two states that a store holds, such as those of the head and of the rule.
 The supporters of a node in such a state weigh at most its supporters in the reference.
 Both results need the registries of the states to stay within the limit of the preset.
-`StaticPair` does not cover the pulled-up state of the head, which the store does not hold, and it gives only an inclusion of the active Byzantine validators.
+`StaticPair` does not cover the pulled-up state of the head, which the store does not hold, and it gives only an inclusion of the unslashed Byzantine validators counted in the active stake.
 So the agreement of shufflings and the total active balance need more than it.
 The honest support of the target of the current epoch takes the total active balance less the weight of the committees so far as the weight still to vote.
 No theorem proves that, which rests on the shuffling of the head and its pulled-up state agreeing on the active validators of the epoch.
