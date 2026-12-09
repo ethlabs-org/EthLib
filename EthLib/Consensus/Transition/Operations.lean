@@ -81,11 +81,29 @@ def recordPendingAttestation (state : BeaconState preset fork) (before : fork < 
   else .error (.tooManyPendingAttestations list.data.size
     (preset.MAX_ATTESTATIONS.toNat * preset.SLOTS_PER_EPOCH.toNat))
 
+/-- PQ `get_attester_base_reward`, at spec [7d9ddc33e] (WIP mirror of pq-fast/gloas-min-ring
+7d9ddc33e): the base reward of a validator for attesting at an epoch, multiplied for a validator of
+the orbit as its flag rewards are, `base_reward * orbit_candidate_count // len(orbit)`.
+
+A 64-bit overflow of the product is an error.
+
+[7d9ddc33e]: https://github.com/ethlabs-org/consensus-specs/blob/7d9ddc33e/specs/_features/pq/beacon-chain.md#new-get_attester_base_reward
+-/
+def getAttesterBaseReward (state : BeaconState preset fork) (pq : .pq ≤ fork) (total : Gwei)
+    (index : ValidatorIndex) (epoch : Epoch) : Except AccessorError Gwei := do
+  let baseReward ← getBaseReward state total index
+  let attestingSet ← getAttestingSet state pq epoch
+  if !attestingSet.orbit.data.contains index then return baseReward
+  liftArith do
+    divChecked (← mulChecked baseReward attestingSet.orbitCandidateCount)
+      (← ofNatChecked attestingSet.orbit.data.size)
+
 /-- From Altair: one flag of one attester, set if the attestation earns it and it is not yet set.
 
-A newly set flag adds the attester's base reward times the flag's weight to the numerator. -/
+A newly set flag adds the attester's base reward times the flag's weight to the numerator. From PQ
+the base reward is `get_attester_base_reward` at the target epoch (spec 7d9ddc33e). -/
 def addFlagReward (state : BeaconState preset fork) (total : Gwei) (earned : List UInt64)
-    (index : ValidatorIndex) (step : ParticipationFlags × Gwei)
+    (target : Epoch) (index : ValidatorIndex) (step : ParticipationFlags × Gwei)
     (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length) :
     Except TransitionError (ParticipationFlags × Gwei) := do
   let (flags, numerator) := step
@@ -94,20 +112,22 @@ def addFlagReward (state : BeaconState preset fork) (total : Gwei) (earned : Lis
   --
   -- It adds `b * w` to the numerator, for the base reward `b` and the weight `w` of the flag.
   if flagIndex ∈ earned ∧ hasFlag flags flagIndex = false then
-    let reward ← liftAccessor (getBaseReward state total index)
+    let reward ← liftAccessor <|
+      if pq : .pq ≤ fork then getAttesterBaseReward state pq total index target
+      else getBaseReward state total index
     let weighted ← liftAccessor (liftArith (mulChecked reward PARTICIPATION_FLAG_WEIGHTS[flag]))
     return (addFlag flags flagIndex, ← liftAccessor (liftArith (addChecked numerator weighted)))
   else return (flags, numerator)
 
 /-- From Altair: the flags of the epoch with those of one attester set, and the numerator. -/
 def addAttesterFlags (state : BeaconState preset fork) (total : Gwei) (earned : List UInt64)
-    (step : EpochParticipation preset fork × Gwei) (index : ValidatorIndex) :
+    (target : Epoch) (step : EpochParticipation preset fork × Gwei) (index : ValidatorIndex) :
     Except TransitionError (EpochParticipation preset fork × Gwei) := do
   let (participation, numerator) := step
   if inside : index.toNat < participation.data.size then
     -- Each flag in order of index.
     let (flags, numerator) ← (List.finRange PARTICIPATION_FLAG_WEIGHTS.length).foldlM
-      (addFlagReward state total earned index) (participation.data[index.toNat], numerator)
+      (addFlagReward state total earned target index) (participation.data[index.toNat], numerator)
     return (⟨participation.data.set index.toNat flags inside,
       fun before => by simpa using participation.bound before⟩, numerator)
   else throw (.accessor (.indexOutOfRange index))
@@ -299,11 +319,12 @@ def processAttestationAltair (config : Config) (checks : SignatureChecks)
       else state.previousEpochParticipation altair
     -- Each attester gets the flags it earned, and the numerator `n` sums the rewards of new flags.
     --
-    -- From PQ the base rewards read all active stake, `get_total_active_stake`.
+    -- From PQ the base rewards read all active stake, `get_total_active_stake`, and an orbit
+    -- attester's is multiplied as its flag rewards are (`get_attester_base_reward`).
     let total ← liftAccessor (getBaseRewardTotal config state)
     let attesters ← liftAccessor (getAttestingIndices state attestation)
     let (updated, numerator) ←
-      attesters.foldlM (addAttesterFlags state total earned) (participation, 0)
+      attesters.foldlM (addAttesterFlags state total earned data.target.epoch) (participation, 0)
     let state := setEpochParticipation state current updated
     -- `d = floor((WEIGHT_DENOMINATOR - PROPOSER_WEIGHT) * WEIGHT_DENOMINATOR / PROPOSER_WEIGHT)`.
     --
@@ -477,8 +498,8 @@ def applyPendingDeposit (config : Config) (checks : SignatureChecks)
         else added
       -- `if not is_registered_validator(state, index)`: a new validator that no registration
       -- names has no key, so it exits at once and the sweep refunds it, as
-      -- `apply_pending_deposit` at spec ff6b25d3e says (WIP mirror of pq-fast/gloas-min-ring
-      -- ff6b25d3e). A registration may already name the new index.
+      -- `apply_pending_deposit` at spec 7d9ddc33e says (WIP mirror of pq-fast/gloas-min-ring
+      -- 7d9ddc33e). A registration may already name the new index.
       if isRegisteredValidator added pq index then return added
       let epoch := getCurrentEpoch added
       let withdrawableEpoch ←

@@ -177,7 +177,7 @@ def attestationRewards (config : Config) (state : BeaconState preset fork)
     let flags ← (List.finRange PARTICIPATION_FLAG_WEIGHTS.length).mapM
       (getFlagIndexDeltas config state altair)
     -- From PQ the flag deltas of the previous epoch's orbit are scaled, as the transition scales
-    -- them; the inactivity deltas are not (WIP mirror of pq-fast/gloas-min-ring ff6b25d3e).
+    -- them; the inactivity deltas are not (WIP mirror of pq-fast/gloas-min-ring 7d9ddc33e).
     let flags ← if pq : .pq ≤ fork then flags.mapM (scaleOrbitDeltas state pq) else pure flags
     -- Each part is the reward minus the penalty of its flag.
     let flag (flagIndex : UInt64) (position : Nat) :=

@@ -38,6 +38,14 @@ open Base Uint64 Serialization.Ssz
 
 variable {preset : Preset} {fork : Base.Fork} {state after : BeaconState preset fork}
 
+/-- `update_core` reads the leak through `inInactivityLeak`, the same test as `isInInactivityLeak`
+with an accessor error: one succeeds with a value exactly when the other does. -/
+theorem inInactivityLeak_eq_ok_iff {leak : Bool} :
+    inInactivityLeak state = .ok leak ↔ isInInactivityLeak state = .ok leak := by
+  unfold inInactivityLeak isInInactivityLeak getFinalityDelay
+  cases subChecked (getPreviousEpoch state) state.finalizedCheckpoint.epoch <;>
+    simp [liftAccessor, liftArith, Except.mapError, bind, Except.bind, pure, Except.pure]
+
 /-- Adding a delta keeps the entries at the other indices. -/
 theorem addDelta_getD_of_ne {deltas result : Array Gwei} {index : ValidatorIndex}
     {amount : Gwei} (computed : addDelta deltas index amount = .ok result) {j : Nat}

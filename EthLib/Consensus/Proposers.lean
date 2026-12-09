@@ -77,15 +77,15 @@ def proposerCandidates (state : BeaconState preset fork) (active : Array Validat
 
 /-- From PQ: the candidates to propose in an epoch, in registry order.
 
-A candidate is active and unslashed, in the attesting set or not. From spec ff6b25d3e every
+A candidate is active and unslashed, in the attesting set or not. From spec 7d9ddc33e every
 validator left active is registered, so the list reads no registration (WIP mirror of
-pq-fast/gloas-min-ring ff6b25d3e).
+pq-fast/gloas-min-ring 7d9ddc33e).
 
-This is the candidate list of PQ `get_beacon_proposer_indices` at spec [ff6b25d3e].
+This is the candidate list of PQ `get_beacon_proposer_indices` at spec [7d9ddc33e].
 
 A candidate position of `2^64` or more is an overflow.
 
-[ff6b25d3e]: https://github.com/ethlabs-org/consensus-specs/blob/ff6b25d3e/specs/_features/pq/beacon-chain.md#modified-get_beacon_proposer_indices
+[7d9ddc33e]: https://github.com/ethlabs-org/consensus-specs/blob/7d9ddc33e/specs/_features/pq/beacon-chain.md#modified-get_beacon_proposer_indices
 -/
 def pqProposerCandidates (state : BeaconState preset fork) (_pq : .pq ≤ fork) (epoch : Epoch) :
     Except AccessorError (Array ValidatorIndex) := do

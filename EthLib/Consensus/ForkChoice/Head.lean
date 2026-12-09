@@ -50,36 +50,53 @@ open Base Uint64
 
 variable {preset : Preset} {fork : Fork}
 
+/-- The index and effective balance of each unslashed validator of a state that a set of voters
+names, or, without one, that is active in the epoch of the state. The indices increase.
+
+A voter outside the registry is left out. -/
+def unslashedBalancesOf (state : BeaconState preset fork) (voters : Option (List ValidatorIndex)) :
+    List (ValidatorIndex × Gwei) :=
+  let epoch := getCurrentEpoch state
+  let marks := voters.map (markIndices state.validators.data.size ·)
+  state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
+    let counted := match marks with
+      | some marks => marks.getD index false
+      | none => isActiveValidator validator epoch
+    if counted && !validator.slashed then some (index.toUInt64, validator.effectiveBalance)
+    else none
+
 /-- The index and effective balance of each validator active in the epoch of a state.
 
 A slashed validator is left out, and the indices increase.
 
 From PQ the active validators are the attesting set, as `get_active_validator_indices` at spec
-ff6b25d3e says, and a state that does not hold the set of its epoch is an error. -/
+7d9ddc33e says, and a state that does not hold the set of its epoch is an error. -/
 def unslashedActiveBalances (state : BeaconState preset fork) :
     Except AccessorError (List (ValidatorIndex × Gwei)) := do
-  let epoch := getCurrentEpoch state
-  -- From PQ, the marks of the attesting set of the current epoch.
+  -- From PQ, the attesting set of the current epoch.
   let attesting ← if .pq ≤ fork then
-      pure (some (markIndices state.validators.data.size
-        (← getActiveValidatorIndicesChecked state epoch)))
+      pure (some (← getActiveValidatorIndicesChecked state (getCurrentEpoch state)))
     else pure none
-  -- Each validator active in the current epoch and not slashed, with its effective balance.
-  return state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
-    let active := match attesting with
-      | some marks => marks.getD index false
-      | none => isActiveValidator validator epoch
-    if active && !validator.slashed then some (index.toUInt64, validator.effectiveBalance)
-    else none
+  return unslashedBalancesOf state attesting
 
 /-- A share of the weight of one committee, in percent.
 
 A committee weighs the total balance of the unslashed active validators, over the epoch's slots.
+
+From PQ, as `calculate_committee_fraction` at spec [7d9ddc33e] (WIP mirror of
+pq-fast/gloas-min-ring 7d9ddc33e), they are those of the attesting set of the epoch after that of
+the state, whose overflow is an error.
+
+[7d9ddc33e]: https://github.com/ethlabs-org/consensus-specs/blob/7d9ddc33e/specs/_features/pq/fork-choice.md#modified-calculate_committee_fraction
 -/
 def calculateCommitteeFraction (state : BeaconState preset fork) (committeePercent : UInt64) :
     Except ForkChoiceError Gwei := do
   -- The total balance `T` of the unslashed active validators.
-  let balances ← (unslashedActiveBalances state).mapError .accessor
+  let balances ← if .pq ≤ fork then do
+      let next ← (addChecked (getCurrentEpoch state) 1).mapError .arith
+      let members ← (getActiveValidatorIndicesChecked state next).mapError .accessor
+      pure (unslashedBalancesOf state (some members))
+    else (unslashedActiveBalances state).mapError .accessor
   let total ← (getTotalBalance state (balances.map (·.1))).mapError .accessor
   -- `floor(floor(T / SLOTS_PER_EPOCH) * p / 100)`, for the percent `p`.
   let committeeWeight ← (divChecked total preset.SLOTS_PER_EPOCH).mapError .arith
@@ -193,16 +210,48 @@ def groupVotes : List (ValidatorIndex × Gwei) → List ForkChoiceNode →
           groupVotes rest (if sums.contains node then nodes else node :: nodes)
             (sums.insert node (sums.getD node 0 + balance.toNat))
 
-/-- The votes that count in a state, from the validators active and not slashed there.
+/-- PQ `get_fork_choice_indices`, at spec [7d9ddc33e] (WIP mirror of pq-fast/gloas-min-ring
+7d9ddc33e): the validators whose latest messages fork choice counts, by the attesting sets that a
+state holds.
+
+When the state is at most one epoch behind the store they are the attesting sets of the state's
+epoch and of the next, in increasing order; further behind, the core of the state's epoch only.
+The next epoch is computed first, and its overflow is an error.
+
+[7d9ddc33e]: https://github.com/ethlabs-org/consensus-specs/blob/7d9ddc33e/specs/_features/pq/fork-choice.md#new-get_fork_choice_indices
+-/
+def getForkChoiceIndices (state : BeaconState preset fork) (pq : .pq ≤ fork) :
+    Except ForkChoiceError (List ValidatorIndex) := do
+  let epoch := getCurrentEpoch state
+  -- `Epoch(epoch + 1)` is a `uint64`, so the successor is checked once, before the comparison.
+  let nextEpoch ← (addChecked epoch 1).mapError .arith
+  if nextEpoch < (← store.getCurrentStoreEpoch config) then
+    return (← (getAttestingSet state pq epoch).mapError .accessor).core.data.toList
+  let current ← (getActiveValidatorIndicesChecked state epoch).mapError .accessor
+  let next ← (getActiveValidatorIndicesChecked state nextEpoch).mapError .accessor
+  -- `set(...) | set(...)`, as a list without repeats.
+  return (current ++ next).mergeSort.eraseDups
+
+/-- The index and effective balance of each validator whose vote counts in a state: before PQ the
+unslashed active validators; from PQ the unslashed validators of `get_fork_choice_indices`, as
+`get_attestation_score` at spec 7d9ddc33e reads them. -/
+def forkChoiceBalances (state : BeaconState preset fork) :
+    Except ForkChoiceError (List (ValidatorIndex × Gwei)) :=
+  if pq : .pq ≤ fork then
+    return unslashedBalancesOf state (some (← store.getForkChoiceIndices config state pq))
+  else (unslashedActiveBalances state).mapError .accessor
+
+/-- The votes that count in a state, from the validators active and not slashed there; from PQ,
+from those of `get_fork_choice_indices`.
 
 One pass over the validators sums the balances of the votes for each supported node.
 
 No equivocator counts. -/
 def tallyVotes (state : BeaconState preset fork) : VoteTally :=
-  -- One pass over the unslashed active validators of the state.
-  match unslashedActiveBalances state with
-  -- A state whose active validators cannot be read tallies no vote, and records the error.
-  | .error error => { groups := [], failure := some (.accessor error) }
+  -- One pass over the unslashed validators whose votes count.
+  match store.forkChoiceBalances config state with
+  -- A state whose voters cannot be read tallies no vote, and records the error.
+  | .error error => { groups := [], failure := some error }
   | .ok balances =>
     let (nodes, sums, failure) := store.groupVotes balances [] ∅
     { groups := nodes.map fun node => (node, sums.getD node 0), failure }
@@ -225,18 +274,20 @@ def scoreFromTally (tally : VoteTally) (node : ForkChoiceNode) : Except ForkChoi
 
 /-- The votes for a node: the effective balance of the validators that vote in its subtree.
 
-Only the validators active and not slashed in the given state count, and no equivocator does. -/
+Only the validators active and not slashed in the given state count, and no equivocator does; from
+PQ, the unslashed validators of `get_fork_choice_indices`, as `get_attestation_score` at spec
+7d9ddc33e. -/
 def getAttestationScore (node : ForkChoiceNode) (state : BeaconState preset fork) :
     Except ForkChoiceError Gwei :=
   -- The tally of the state, read for the node.
-  store.scoreFromTally (store.tallyVotes state) node
+  store.scoreFromTally (store.tallyVotes config state) node
 
 /-- The votes that count in the justified state, or an error when the store holds no such state.
 
 The head computation builds it once, and every weight it compares reads it. -/
 def justifiedTally : Except ForkChoiceError VoteTally :=
   -- The tally of the state of the justified checkpoint.
-  return store.tallyVotes (← store.checkpointState store.justifiedCheckpoint)
+  return store.tallyVotes config (← store.checkpointState store.justifiedCheckpoint)
 
 /-- The boost of a timely block, from the state of the justified checkpoint. -/
 def getProposerScore : Except ForkChoiceError Gwei := do
@@ -245,7 +296,8 @@ def getProposerScore : Except ForkChoiceError Gwei := do
 
 /-- Whether a head holds less weight than a share of a committee.
 
-Its weight counts its votes in the justified state, and every equivocator of its committees. -/
+Its weight counts its votes in the justified state, and every equivocator of its committees; from
+PQ, every such equivocator whose votes fork choice counts, as `is_head_weak` at spec 7d9ddc33e. -/
 def isHeadWeak (headRoot : Root) : Except ForkChoiceError Bool := do
   -- The threshold is `REORG_HEAD_WEIGHT_THRESHOLD` percent of a committee, in the justified state.
   let justifiedState ← store.checkpointState store.justifiedCheckpoint
@@ -254,8 +306,12 @@ def isHeadWeak (headRoot : Root) : Except ForkChoiceError Bool := do
   let headBlock ← store.block headRoot
   let epoch := computeEpochAtSlot preset headBlock.slot
   -- The weight of the head starts at the votes for its pending node in the justified state.
-  let votes ← store.getAttestationScore ⟨headRoot, .pending⟩ justifiedState
+  let votes ← store.getAttestationScore config ⟨headRoot, .pending⟩ justifiedState
   let mut headWeight : Nat := votes.toNat
+  -- From PQ only the equivocators whose votes fork choice counts (spec 7d9ddc33e).
+  let voters ← if pq : .pq ≤ fork then
+      pure (some (← store.getForkChoiceIndices config justifiedState pq))
+    else pure none
   -- It adds the effective balance of each equivocator in the committees of the head's slot.
   --
   -- The committees come from the state after the head, and the balances from the justified state.
@@ -263,7 +319,7 @@ def isHeadWeak (headRoot : Root) : Except ForkChoiceError Bool := do
   for index in List.range count.toNat do
     let committee ← (getBeaconCommittee headState headBlock.slot index.toUInt64).mapError .accessor
     for validator in committee do
-      if store.equivocatingIndices.contains validator then
+      if store.equivocatingIndices.contains validator && (voters.all (·.contains validator)) then
         let known ← (getValidator justifiedState validator).mapError .accessor
         headWeight := headWeight + known.effectiveBalance.toNat
     if 2 ^ 64 ≤ headWeight then throw (.arith .overflow)
@@ -469,7 +525,8 @@ def getHead : Except ForkChoiceError ForkChoiceNode := do
   --
   -- Each weight counts every vote, as `w(G, B, M)` does, where Gasper restricts it to `G'`.
   else
-    store.getHeadFrom config store.justifiedTally nodes ⟨store.justifiedCheckpoint.root, .pending⟩
+    store.getHeadFrom config (store.justifiedTally config) nodes
+      ⟨store.justifiedCheckpoint.root, .pending⟩
 
 end Store
 
