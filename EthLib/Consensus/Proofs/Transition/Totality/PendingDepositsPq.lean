@@ -44,7 +44,18 @@ theorem processPendingDepositsPq_total (config : Config) (checks : SignatureChec
     -- The current epoch plus one must fit in 64 bits.
     (fits : (getCurrentEpoch state).toNat + 1 < 2 ^ 64)
     -- The first slot of the finalized epoch must fit in 64 bits.
-    (finalized : state.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64) :
+    (finalized : state.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
+    -- The churn reads the total active balance once, at the current epoch.
+    --
+    -- That attesting set must be held, with each member a registry position.
+    (active : ∀ i ∈ getActiveValidatorIndices state (getCurrentEpoch state),
+      i.toNat < state.validators.data.size)
+    (held : AttestingSetHeld state (getCurrentEpoch state))
+    -- A new validator that the deposit does not register exits at once.
+    --
+    -- Its withdrawable epoch must then fit in 64 bits.
+    (exitRoom :
+      (getCurrentEpoch state).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64) :
     ∃ after, processPendingDepositsAtFork config checks state (Nat.le_trans (by decide) pq) =
         .ok after ∧
       registryLoad after ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat ∧
@@ -58,7 +69,7 @@ theorem processPendingDepositsPq_total (config : Config) (checks : SignatureChec
   obtain ⟨after, computed, loaded', matched', -, -, consolidations, -, sized', scored', -,
     capped'⟩ := processPendingDeposits_total config checks state electra
       (by simp only [gloas, ↓reduceIte]; exact quotient) loaded matched sized scored capped
-      (by omega) (by omega) churned fits finalized
+      (by omega) (by omega) churned fits finalized active held (fun _ => exitRoom)
   have frame := mutatorEpochFrameLaws.toEpochFrameBaseLaws.processPendingDepositsAtFork
     (electra := electra) computed
   exact ⟨after, computed, loaded', matched', sized', scored', capped', frame,
