@@ -67,7 +67,9 @@ No orbit member is assumed honest.
   No signed target is a finalized checkpoint here.
 
   `double_vote` proves that premise for two different checkpoints of one epoch.
-- **The span.** The two counted sets are of one epoch or of consecutive epochs (r611 (b)).
+- **The span.** The intended application is one epoch or two consecutive epochs (r611 (b)).
+
+  A3's two epochs are not restricted.
 - **Keys.** Both branches' PQ segments run from one common PQ state `X` (R2's `keys_agree`).
 
   `X` is a common PQ state, not a finalized checkpoint.
@@ -101,9 +103,11 @@ checkpoint is before `PQ_FORK_EPOCH`, and nothing else ends that exclusion.
 
 `PqRing.HezeKeyControl.heze_keys_split` is the control: finalized 5, fork 10, keys A and B.
 
-The statements here take a common PQ state, so the shared checkpoint is at or after the fork.
+Form (ii) applies when the last shared finalized checkpoint is at or after the fork.
 
-So they do not cover those conflicts.
+A common PQ state alone does not establish that.
+
+So the statements here do not cover those conflicts.
 -/
 
 namespace EthLib.Consensus.Ring.AccountableSafety
@@ -170,7 +174,7 @@ theorem core_turnover {s out : RingState preset} {epoch prev : Epoch} {set : Att
   · rw [← missing_toFinset, ← coreWeight_eq_sum (missing_nodup _ _)]
     omega
 
-/-! ## A3: two conflicting finalizations make their common signers slashable -/
+/-! ## A3: common keys and quorum overlap under a slashable-pair premise -/
 
 /-- A conditional vote certificate at a ring epoch, read at a ring state.
 
