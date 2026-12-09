@@ -406,8 +406,9 @@ def scaleOrbitDeltas (state : BeaconState preset fork) (pq : .pq ≤ fork)
   let count := attestingSet.orbitCandidateCount
   let scale (values : Array Gwei) (index : ValidatorIndex) : Except TransitionError (Array Gwei) :=
     if inside : index.toNat < values.size then do
+      -- Only an orbit validator is scaled, so the orbit is not empty here.
       let scaled ← liftAccessor (liftArith do
-        divChecked (← mulChecked values[index.toNat] count) orbit.size.toUInt64)
+        divChecked (← mulChecked values[index.toNat] count) (← ofNatChecked orbit.size))
       return values.set index.toNat scaled inside
     else throw (.accessor (.indexOutOfRange index))
   orbit.foldlM (init := deltas) fun (rewards, penalties) index => do
