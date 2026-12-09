@@ -1568,7 +1568,7 @@ private theorem syncAggregate_member_balance {config : Config} {checks : Signatu
           (reward.toNat * PROPOSER_WEIGHT.toNat /
             (WEIGHT_DENOMINATOR.toNat - PROPOSER_WEIGHT.toNat)) else 0 : Nat) := by
   obtain ⟨computed, proposerReward, members, chosen, computedOk, shareEq, membersOk, chosenOk,
-    folded⟩ := processSyncAggregate_balance (during := altair) applied
+    folded⟩ := processSyncAggregate_balance applied
   rw [rewarded, Except.ok.injEq] at computedOk
   subst computedOk
   unfold syncRewardSeats at seated
