@@ -180,15 +180,16 @@ private theorem futureCover_pendingTransfer {x : ForkedBeaconState preset} {fork
 
 /-- The effective-balance updates change only effective balances.
 
-Each new value is the old value, or at most the balance and the largest effective balance. -/
+Each new value is at most the old value, or at most the balance and the largest effective balance.
+
+From PQ a seatless active key is capped at its own effective balance, so it does not rise. -/
 private theorem processEffectiveBalanceUpdates_lookup {fork : Fork}
-    (beforePq : fork < .pq)
     {u v : BeaconState preset fork} (ok : processEffectiveBalanceUpdates u = .ok v)
     (matched : BalancesMatch u) :
     ∀ (i : Nat) (w : Validator), v.validators.data[i]? = some w → ∃ w₀ balance effective,
       u.validators.data[i]? = some w₀ ∧ u.balances.data[i]? = some balance ∧
         w = { w₀ with effectiveBalance := effective } ∧
-        (effective = w₀.effectiveBalance ∨
+        (effective ≤ w₀.effectiveBalance ∨
           effective ≤ balance ∧ effective ≤ withdrawalMaxEffectiveBalance preset fork w₀) := by
   have sizes := (sameSizes_processEffectiveBalanceUpdates ok).1
   intro i w found
@@ -199,16 +200,20 @@ private theorem processEffectiveBalanceUpdates_lookup {fork : Fork}
     unfold BalancesMatch at matched
     omega
   have owned := Array.getElem?_eq_getElem insideB
-  obtain ⟨effective, updated, cases⟩ :=
-    processEffectiveBalanceUpdates_effectiveBalance beforePq ok foundU owned
+  obtain ⟨_, effective, capCases, _, updated, computed⟩ :=
+    processEffectiveBalanceUpdates_effectiveBalance_eq_cap ok foundU owned
   rw [found, Option.some.injEq] at updated
-  exact ⟨_, _, _, foundU, owned, updated, cases⟩
+  refine ⟨_, _, _, foundU, owned, updated, ?_⟩
+  rcases updatedEffectiveBalance_eq_or_le computed with same | ⟨below, capped⟩
+  · exact .inl (same ▸ UInt64.le_refl _)
+  rcases capCases with rfl | rfl
+  · exact .inl capped
+  · exact .inr ⟨below, capped⟩
 
 /-- The effective-balance updates keep the endpoint cover.
 
 They keep the balances, the slot and every field the cover reads. -/
 private theorem endpointCover_effective {x : ForkedBeaconState preset} {fork : Fork}
-    (beforePq : fork < .pq)
     {u v : BeaconState preset fork} {o : Ownership}
     (ok : processEffectiveBalanceUpdates u = .ok v) (matched : BalancesMatch u)
     (cover : EndpointCoverAll x ⟨fork, u⟩ o) : EndpointCoverAll x ⟨fork, v⟩ o := by
@@ -220,7 +225,7 @@ private theorem endpointCover_effective {x : ForkedBeaconState preset} {fork : F
   apply endpointCover_mono (u := ⟨fork, u⟩) ?_ (fun _ => Nat.le_refl _) cover
   intro i w found clean notExited current
   obtain ⟨w₀, _, e, foundU, _, rfl, _⟩ :=
-    processEffectiveBalanceUpdates_lookup beforePq ok matched i w found
+    processEffectiveBalanceUpdates_lookup ok matched i w found
   refine ⟨w₀, foundU, clean, notExited, epoch ▸ current, rfl, ?_⟩
   have balanceEq : actualBalanceAt (⟨fork, v⟩ : ForkedBeaconState preset) i =
       actualBalanceAt ⟨fork, u⟩ i := by
@@ -233,7 +238,6 @@ private theorem endpointCover_effective {x : ForkedBeaconState preset} {fork : F
 
 /-- The effective-balance updates keep the future cover, given the endpoint cover before them. -/
 private theorem futureCover_effective {x : ForkedBeaconState preset} {fork : Fork}
-    (beforePq : fork < .pq)
     {u v : BeaconState preset fork} {o : Ownership}
     (ok : processEffectiveBalanceUpdates u = .ok v) (matched : BalancesMatch u)
     -- A validator still to activate has not reached its exit.
@@ -252,7 +256,7 @@ private theorem futureCover_effective {x : ForkedBeaconState preset} {fork : For
     rfl
   intro i w found later clean notExited
   obtain ⟨w₀, balance, e, foundU, owned, rfl, cases⟩ :=
-    processEffectiveBalanceUpdates_lookup beforePq ok matched i w found
+    processEffectiveBalanceUpdates_lookup ok matched i w found
   have effective : effectiveAt (⟨fork, v⟩ : ForkedBeaconState preset) i = e.toNat := by
     simp [effectiveAt, found]
   have laterU : getCurrentEpoch u < w₀.activationEpoch := epoch ▸ later
@@ -261,7 +265,7 @@ private theorem futureCover_effective {x : ForkedBeaconState preset} {fork : For
   · have was := cover i w₀ foundU laterU clean notExited
     have old : effectiveAt (⟨fork, u⟩ : ForkedBeaconState preset) i =
         w₀.effectiveBalance.toNat := by simp [effectiveAt, foundU]
-    rw [same]
+    have lowered := UInt64.le_iff_toNat_le.mp same
     dsimp only
     omega
   · have current : getCurrentEpoch u ≤ w₀.exitEpoch := UInt64.le_of_lt
@@ -808,7 +812,6 @@ private theorem reservedFrame_records_stage {x : ForkedBeaconState preset} {high
 
 Then the effective-balance update keeps the reserve cut. -/
 private theorem reserveCut_effective {x : ForkedBeaconState preset} {high : Nat} {fork : Fork}
-    (beforePq : fork < .pq)
     {s t : BeaconState preset fork} {epoch : Epoch} {suffix : List PendingConsolidation}
     {owned : Ownership} (ok : processEffectiveBalanceUpdates s = .ok t)
     -- The endpoint clause bounds only the effective balance, so this hypothesis covers a raise.
@@ -835,22 +838,30 @@ private theorem reserveCut_effective {x : ForkedBeaconState preset} {high : Nat}
   -- That balance is the old one or at most the capped balance.
   have lookup : ∀ i w, t.validators.data[i]? = some w → ∃ v e,
       s.validators.data[i]? = some v ∧ w = { v with effectiveBalance := e } ∧
-      (e.toNat = v.effectiveBalance.toNat ∨
+      (e.toNat ≤ v.effectiveBalance.toNat ∨
         e.toNat ≤ min (actualBalanceAt ⟨fork, s⟩ i)
           (withdrawalMaxEffectiveBalance preset fork v).toNat) := by
     intro i w found
     have inside : i < s.validators.data.size :=
       (sameSizes_processEffectiveBalanceUpdates ok).1 ▸ (Array.getElem?_eq_some_iff.mp found).1
     obtain ⟨v, amount, foundS, owned⟩ := effective_update_input_reads ok inside
-    obtain ⟨e, read, bound⟩ :=
-      processEffectiveBalanceUpdates_effectiveBalance beforePq ok foundS owned
+    obtain ⟨cap, e, capCases, _, read, computed⟩ :=
+      processEffectiveBalanceUpdates_effectiveBalance_eq_cap ok foundS owned
     rw [read] at found
     cases found
     refine ⟨v, e, foundS, rfl, ?_⟩
+    -- From PQ a seatless active key is capped at its own effective balance, so it does not rise.
+    have bound : e ≤ v.effectiveBalance ∨
+        e ≤ amount ∧ e ≤ withdrawalMaxEffectiveBalance preset fork v := by
+      rcases updatedEffectiveBalance_eq_or_le computed with same | ⟨below, capped⟩
+      · exact .inl (same ▸ UInt64.le_refl _)
+      rcases capCases with rfl | rfl
+      · exact .inl capped
+      · exact .inr ⟨below, capped⟩
     have amountAt : actualBalanceAt (⟨fork, s⟩ : ForkedBeaconState preset) i = amount.toNat := by
       simp [actualBalanceAt, owned]
     rcases bound with same | ⟨below, capped⟩
-    · exact Or.inl (by rw [same])
+    · exact Or.inl (UInt64.le_iff_toNat_le.mp same)
     · right
       rw [amountAt]
       exact Nat.le_min.mpr ⟨UInt64.le_iff_toNat_le.mp below, UInt64.le_iff_toNat_le.mp capped⟩
@@ -944,7 +955,6 @@ private theorem endpointCover_records {x : ForkedBeaconState preset} {fork : For
 /-- The effective-balance stage is a reserved frame under the endpoint balance cover. -/
 private theorem reservedFrame_effective {x : ForkedBeaconState preset} {high : Nat}
     {rounding : Nat → Nat} {fork : Fork} {s t : BeaconState preset fork} {epoch : Epoch}
-    (beforePq : fork < .pq)
     {queue : List TaggedEntry} {owned : Ownership}
     (ok : EpochStage.action config checks .effectiveBalances s = .ok t)
     (endpointBalance : ∀ i v, s.validators.data[i]? = some v → SupportedAt epoch v →
@@ -963,7 +973,7 @@ private theorem reservedFrame_effective {x : ForkedBeaconState preset} {high : N
     simp only [pendingQueue, show t.pendingConsolidations = s.pendingConsolidations from sameQueue]
   exact ⟨.cons (.epoch .effectiveBalances ok) .nil, UInt64.le_refl _, OwnedFrame.refl reserve.1,
     assignment, assignment, erasure, queueEq ▸ erasure, reserve,
-    reserveCut_effective beforePq (show processEffectiveBalanceUpdates s = .ok t from edge)
+    reserveCut_effective (show processEffectiveBalanceUpdates s = .ok t from edge)
       endpointBalance reserve⟩
 
 /-- A records-only epoch stage keeps the endpoint cover and the future cover.
@@ -1032,7 +1042,7 @@ private theorem reservedFrame_epochSuffix_lifecycle {x : ForkedBeaconState prese
   -- The payments stage keeps the validators and the balances, so the cover still holds.
   obtain ⟨validators, balances, _, _, _⟩ :=
     (EpochStage.action_cases.mp paid).records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
-  have two := reservedFrame_effective beforePq (config := config) (checks := checks) updated
+  have two := reservedFrame_effective (config := config) (checks := checks) updated
     (endpointCover_records validators balances endpointBalance)
     one.2.2.2.2.2.2.2.2 one.2.2.2.2.1 one.2.2.2.2.2.2.1
   -- Each stage after the update keeps the frame from the start, both covers and the lifecycle.
@@ -1075,8 +1085,8 @@ private theorem reservedFrame_epochSuffix_lifecycle {x : ForkedBeaconState prese
   refine ⟨later.1 (one.trans two), fun matched endpoint => ?_,
     fun matched activation endpoint future => ?_, life⟩
   · exact later.2.1
-      (endpointCover_effective beforePq updatedOk (matchedPaid matched) (c0.1 endpoint))
-  · exact later.2.2.1 (futureCover_effective beforePq updatedOk (matchedPaid matched)
+      (endpointCover_effective updatedOk (matchedPaid matched) (c0.1 endpoint))
+  · exact later.2.2.1 (futureCover_effective updatedOk (matchedPaid matched)
       (fun v member => activation v (by rw [← validators]; exact member)) (c0.1 endpoint)
       (c0.2 future))
 
