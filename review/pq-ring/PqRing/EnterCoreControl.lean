@@ -15,6 +15,8 @@ core with 32 and 2048 ETH; validator 2 is the entrant with 64 ETH.
   size 2, and `canEnterCore` admits 2.
 - `admitEntrants_swaps`: with a budget of 100 ETH, the loop admits 2 in place of 0 and keeps
   nothing (`none`, so `core_entry_balance` is reset to 0).
+- `admitEntrants_freeSeat`: with a core of one, a free seat, 2 enters with no budget at all
+  (7d9ddc33e: a seat freed by an exit or a slashing fills at no charge).
 - `admitEntrants_waits`: with a budget of 10 ETH, 2 waits, the core is unchanged, and the budget
   is kept for it.
 -/
@@ -113,8 +115,8 @@ def config : RingConfig := ⟨2, 2 ^ 11⟩
 `canEnterCore` admits 2. -/
 theorem enterCore_swaps :
     (do
-      let admitted ← canEnterCore config ring [0, 1] 2
-      let core ← enterCore config ring [0, 1] 2
+      let admitted ← canEnterCore ring [0, 1] 2
+      let core ← enterCore ring [0, 1] 2
       return (admitted, core.contains 2, core.contains 0, core.length)).toOption =
       some (true, true, false, 2) := by
   decide +kernel
@@ -124,6 +126,14 @@ theorem admitEntrants_swaps :
     (admitEntrants config ring [0, 1] [2] 100000000000).toOption.map
         (fun (core, waiting) => (core.contains 2, core.contains 0, core.length, waiting)) =
       some (true, false, 2, none) := by
+  decide +kernel
+
+/-- A free seat: with the core `[0]` of one validator, 2 enters at no charge, even with no budget,
+and the budget stays 0 (spec 7d9ddc33e, ee145c6a8). -/
+theorem admitEntrants_freeSeat :
+    (admitEntrants config ring [0] [2] 0).toOption.map
+        (fun (core, waiting) => (core.contains 2, core.contains 0, core.length, waiting)) =
+      some (true, true, 2, none) := by
   decide +kernel
 
 /-- The loop with a budget of 10 ETH keeps the core and the budget for the waiting entrant. -/
