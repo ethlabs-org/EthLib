@@ -1097,6 +1097,26 @@ The earlier form took `fork < .pq` on the start of the run; it was true, only na
 Dropping `fork < .pq` while keeping `activeCount` would make the bound false: in the kernel-checked control `WindowPqControl` (branch `work/caspar/pq-unit3-window-assignments-control`, 401532a34, a constructed state and not a run from genesis), two reserves at epoch 10 with no attester record are window assignments on the empty run, while the old right side is 0 and the new one is 2.
 Before PQ the two counts agree by `activeCount_eq_activePositionCount`, so the only reader, `Ceiling.windowAssignments_le_budget`, keeps its statement.
 
+### Departure queues with the seat bookings at PQ
+
+`Run.departureCallTraces_seats` traces both departure queues of a run from Electra at every fork.
+It is an addition: `Run.departureCallTraces_ofStepRates` keeps `y.fork < .pq` and its statement.
+
+- **Seat bookings:** From PQ, `moveToAttestingSet` books each new seat in the consolidation queue.
+  A handover ends the replaced holder's first attester record at that booking's epoch.
+  `Run.handoverCharges` reads each handover from the states, as `Run.departureCharges` reads an exit.
+  Each handover is matched to its booking, which is at least the holder's effective balance.
+  The booking is at most the larger of the entrant's effective balance at a step input and its cap.
+- **Unqueued exits:** A departure is matched to a call, or its exit is at most the current epoch at the end.
+  The upgrade, the unseated entrants and the created-exited deposits write such exits.
+- **Records premise:** Each step from PQ takes `RecordsWellFormed` at its input.
+  `Run.recordsWellFormed` discharges it on runs from genesis.
+  Without unique records, the epoch prune could drop a validator's first record and expose a second one with a finite exit.
+  That would be a handover with no booking, and the active set would grow before the bookings read the churn.
+  This failure comes from reading the code of the prune and of `replaceAttestingValidator`, not from a built state.
+- **Endpoint records:** `Run.handover_charge_of_finite` charges a handover for each finite first-record exit at a PQ endpoint of a run from before PQ.
+- **Callers:** none yet; F2's PQ receiver bound reads both.
+
 ### Epoch totality at PQ
 
 `processEpoch_total_of_electra` takes `fork < .pq`; at PQ its premises leave no room for the deposit cursor.
