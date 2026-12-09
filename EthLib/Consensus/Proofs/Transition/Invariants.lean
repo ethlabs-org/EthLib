@@ -1513,7 +1513,11 @@ theorem queueExcessActiveBalance {electra : .pectra ≤ fork} {index : Validator
 theorem switchToCompoundingValidator {electra : .pectra ≤ fork} {index : ValidatorIndex}
     (computed : Consensus.switchToCompoundingValidator state electra index = .ok after) :
     R state after := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps computed
+  rcases switchToCompoundingValidator_run_or_credentials computed with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr =>
+    exact laws.setValidator_of_sameBalance rWrite rRead rfl rfl
+      fun ordered => ordered rv (mem_of_getValidator rRead)
   exact laws.trans (laws.setValidator_of_sameBalance run.switchedOk run.validatorOk rfl rfl
     fun ordered => ordered run.validator (mem_of_getValidator run.validatorOk))
     (laws.queueExcessActiveBalance keep run.queuedOk)
@@ -2701,7 +2705,9 @@ private theorem records_processConsolidationRequest {electra : .pectra ≤ fork}
   rcases consolidationRequest_cases computed with rfl | ⟨_, _, _, switched⟩ |
     ⟨_, _, _, _, _, queued⟩
   · rfl
-  · obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps switched
+  · rcases switchToCompoundingValidator_run_or_credentials switched with
+        ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+    case inr => exact records_setValidator rWrite
     exact (records_queueExcessActiveBalance run.queuedOk).trans
       (records_setValidator run.switchedOk)
   · obtain ⟨run, rfl⟩ := queueConsolidation_steps queued

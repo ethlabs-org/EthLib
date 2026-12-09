@@ -793,7 +793,13 @@ private theorem switchToCompounding_coverage {fork : Fork} {s t : BeaconState pr
     (electra : .pectra ≤ fork) {index : ValidatorIndex}
     (ok : switchToCompoundingValidator s electra index = .ok t) :
     DepartureCoverage (config := config) s t [] := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps ok
+  rcases switchToCompoundingValidator_run_or_credentials ok with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr =>
+    have setAt := rWrite
+    rw [setValidator_eq_setValidatorAt] at setAt
+    exact DepartureCoverage.setValidatorAt (config := config)
+      (by rwa [← getValidator_eq_getValidatorAt] : getValidatorAt s index.toNat = .ok rv) setAt rfl
   have found := run.validatorOk
   have setAt := run.switchedOk
   rw [setValidator_eq_setValidatorAt] at setAt
@@ -812,7 +818,12 @@ private theorem switchToCompounding_pendingConsolidations {fork : Fork}
     {s t : BeaconState preset fork} (electra : .pectra ≤ fork) {index : ValidatorIndex}
     (ok : switchToCompoundingValidator s electra index = .ok t) :
     (t.pendingConsolidations electra).data = (s.pendingConsolidations electra).data := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps ok
+  rcases switchToCompoundingValidator_run_or_credentials ok with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr =>
+    obtain ⟨_, switched⟩ := setValidator_ok rWrite
+    rw [switched]
+    rfl
   obtain ⟨_, switched⟩ := setValidator_ok run.switchedOk
   obtain ⟨_, queued⟩ := queueExcessActiveBalance_writes run.queuedOk
   rw [SwitchToCompoundingValidatorRun.result, queued, switched]

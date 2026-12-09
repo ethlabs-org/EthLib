@@ -133,7 +133,9 @@ private theorem same_excess {s t : BeaconState preset fork}
 private theorem same_compounding {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {index : ValidatorIndex}
     (ok : switchToCompoundingValidator s electra index = .ok t) : t.slashings = s.slashings := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps ok
+  rcases switchToCompoundingValidator_run_or_credentials ok with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr => exact same_setValidator rWrite
   exact (same_excess run.queuedOk).trans (same_setValidator run.switchedOk)
 
 private theorem same_queueConsolidation {s t : BeaconState preset fork} {electra : .pectra ≤ fork}

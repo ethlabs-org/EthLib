@@ -173,7 +173,11 @@ theorem consolidationRequest_balance {fork : Fork}
     have eth1 : hasEth1WithdrawalCredential v = true := by
       simp only [isValidSwitchToCompoundingRequest, Bool.and_eq_true] at valid
       exact valid.1.1.2
-    obtain ⟨run, after⟩ := switchToCompoundingValidator_steps switched
+    rcases switchToCompoundingValidator_run_or_credentials switched with
+        ⟨run, after⟩ | ⟨rv, rc, rRead, rWrite⟩
+    case inr =>
+      obtain ⟨_, setOk⟩ := setValidator_ok rWrite
+      exact .inl (by rw [setOk]; rfl)
     obtain ⟨queue, queued⟩ := queueExcessActiveBalance_steps run.queuedOk
     obtain ⟨_, setOk⟩ := setValidator_ok run.switchedOk
     -- The new credentials keep the balances.

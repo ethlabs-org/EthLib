@@ -476,7 +476,12 @@ theorem switchToCompounding_departureQueues {fork : Fork} {s t : BeaconState pre
     (electra : .pectra ≤ fork) {index : ValidatorIndex}
     (ok : switchToCompoundingValidator s electra index = .ok t) :
     departureQueues electra t = departureQueues electra s := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps ok
+  rcases switchToCompoundingValidator_run_or_credentials ok with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr =>
+    obtain ⟨_, switched⟩ := setValidator_ok rWrite
+    rw [switched]
+    rfl
   rw [SwitchToCompoundingValidatorRun.result, queueExcess_departureQueues electra run.queuedOk]
   obtain ⟨_, switched⟩ := setValidator_ok run.switchedOk
   rw [switched]

@@ -556,7 +556,9 @@ private theorem registryLifecycle_withdrawalRequest {electra : .pectra ≤ fork}
 private theorem lives_switchToCompoundingValidator {electra : .pectra ≤ fork}
     {index : ValidatorIndex}
     (computed : switchToCompoundingValidator s electra index = .ok t) : Lives s t := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps computed
+  rcases switchToCompoundingValidator_run_or_credentials computed with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr => exact Lives.setValidator rRead rWrite ⟨rfl, fun _ => ⟨UInt64.le_refl _, .inr rfl⟩⟩
   exact (Lives.setValidator run.validatorOk run.switchedOk
     ⟨rfl, fun _ => ⟨UInt64.le_refl _, .inr rfl⟩⟩).of_data_right
     (congrArg (·.data) (queueExcessActiveBalance_validators run.queuedOk))
@@ -1427,6 +1429,11 @@ private theorem Ledger.switch {electra : .pectra ≤ fork} {i : ValidatorIndex}
     (fresh : hasCompoundingWithdrawalCredential validator = false)
     (computed : switchToCompoundingValidator s electra i = .ok t) : Ledger s t ∅ {i} 0 0 0 := by
   obtain ⟨run, after⟩ := switchToCompoundingValidator_steps computed
+    fun v read path => by
+      rw [getValidator_eq_ok_iff, found, Option.some.injEq] at read
+      subst read
+      rw [fresh] at path
+      exact Bool.false_ne_true path.2
   have read := run.validatorOk
   rw [getValidator_eq_ok_iff, found, Option.some.injEq] at read
   obtain ⟨inside, switched⟩ := setValidator_ok run.switchedOk

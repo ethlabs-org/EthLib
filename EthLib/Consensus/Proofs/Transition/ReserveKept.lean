@@ -201,7 +201,9 @@ private theorem reserveStep_switchToCompoundingValidator {electra : .pectra ≤ 
     {index : ValidatorIndex}
     (computed : switchToCompoundingValidator state electra index = .ok after) :
     ReserveStep state after := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps computed
+  rcases switchToCompoundingValidator_run_or_credentials computed with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr => exact ReserveStep.setValidator rRead rWrite ⟨rfl, fun _ => Iff.rfl⟩
   refine (ReserveStep.setValidator run.validatorOk run.switchedOk
     ⟨rfl, fun _ => Iff.rfl⟩).trans ?_
   obtain ⟨_, queued⟩ := queueExcessActiveBalance_writes run.queuedOk
