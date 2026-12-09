@@ -47,7 +47,7 @@ private theorem seatStep_of_lt {x y : ForkedBeaconState preset}
     step_indexedTrace_sites_cap step electra indexable targetElectra targetEarly cap exitCap
       exitRates (fun site member _ rate computed => by
         obtain ⟨u, w, found, contained, -, same⟩ :=
-          consolidationSite_rate_beforePq (Run.nil.snoc step) targetEarly site
+          consolidationSite_rate_beforePq (Run.nil.snoc step) site
             (by simpa [Run.consolidationSites] using member)
         cases contained with
         | last => exact rates rate (same rate computed)
