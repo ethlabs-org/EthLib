@@ -29,9 +29,15 @@ def pqKey (pqData : Vector UInt8 64) : Bytes32 :=
 
 /-- From Heze: the state after a validator PQ registration request.
 
-The validator must not have started to exit, and must have compounding credentials.
+The validator must not have started to exit, and must have execution credentials, `0x01` or `0x02`.
 
-The request comes from the address of those credentials, and its key is not yet registered. -/
+The request comes from the address of those credentials.
+
+Its key is not registered by another validator, so a validator can rewrite its own entry.
+
+Upstream commits bfc0d92d6 and 5b3e78751 set these two conditions; [43baf66f3] carries both.
+
+[43baf66f3]: https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/heze/beacon-chain.md#new-process_validator_pq_registration_request -/
 def processValidatorPqRegistrationRequest (state : BeaconState preset fork)
     (heze : .hegota ≤ fork) (request : ValidatorPQRegistrationRequest) :
     Except TransitionError (BeaconState preset fork) := do
@@ -41,14 +47,16 @@ def processValidatorPqRegistrationRequest (state : BeaconState preset fork)
   let validator := state.validators.data[position]
   -- The validator has not started to exit.
   unless validator.exitEpoch == FAR_FUTURE_EPOCH do return state
-  -- Its credentials are compounding.
-  unless hasCompoundingWithdrawalCredential validator do return state
+  -- Its credentials are execution credentials, `0x01` or `0x02`.
+  unless hasExecutionWithdrawalCredential validator do return state
   -- Their last 20 bytes are the source address of the request.
   unless credentialAddress validator.withdrawalCredentials == request.sourceAddress do
     return state
   let registrations := (state.validatorPqRegistrations heze).data
-  -- No registration has the same first 32 bytes of PQ data.
-  if registrations.any (pqKey ·.pqData == pqKey request.pqData) then return state
+  -- No registration of another validator has the same first 32 bytes of PQ data.
+  if registrations.any fun r =>
+      r.validatorIndex != validatorIndex && pqKey r.pqData == pqKey request.pqData then
+    return state
   let registration : ValidatorPQRegistration := ⟨validatorIndex, request.pqData⟩
   -- A registration of the validator takes the new data, and otherwise a new one joins the end.
   let registrations :=
