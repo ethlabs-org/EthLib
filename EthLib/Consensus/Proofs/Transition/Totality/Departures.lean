@@ -235,37 +235,30 @@ private theorem sum_filter_le {α : Type} (before after : α → Bool) (value : 
 
 /-- The active balance at the previous epoch is at most the current one plus those who leave.
 
-Each of them counts at the largest cap on an effective balance. -/
+Each of them counts at the largest effective balance read at the fork. -/
 theorem activeBalanceAt_previous_le {state : BeaconState preset fork}
     (capped : EffectiveBalancesCapped state) :
     activeBalanceAt state (getPreviousEpoch state) ≤
       activeBalanceAt state (getCurrentEpoch state) +
-        departingAt state (getCurrentEpoch state).toNat * preset.largestEffectiveBalance := by
+        departingAt state (getCurrentEpoch state).toNat *
+          preset.largestEffectiveBalanceAt fork := by
   rw [departingAt_eq_length]
   unfold activeBalanceAt
   refine sum_filter_le _ _ _ _ fun v member => ?_
-  -- The bound is the cap, or from PQ at most `MAX_EFFECTIVE_BALANCE_ELECTRA` above it.
-  have cap := withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork v
-  have electra : preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ preset.largestEffectiveBalance := by
-    unfold Preset.largestEffectiveBalance
-    omega
-  have bound : (capBoundAt preset fork v).toNat ≤ preset.largestEffectiveBalance := by
-    unfold capBoundAt
-    split
-    · simp only [max]
-      split <;> assumption
-    · exact cap
-  exact (UInt64.le_iff_toNat_le.mp (capped v (Array.mem_toList_iff.mp member))).trans bound
+  exact (UInt64.le_iff_toNat_le.mp (capped v (Array.mem_toList_iff.mp member))).trans
+    (capBoundAt_le_largestEffectiveBalanceAt preset fork v)
 
-/-- The weight of the flags for one validator that leaves the active set.
+/-- The weight of the flags for one validator that leaves the active set, at a fork.
 
-It counts the largest cap in whole increments, rounded up as a margin.
+It counts the largest effective balance read at the fork in whole increments.
+
+It rounds up, as a margin.
 
 Each increment counts at the largest base reward of one.
 
 The factor 54 is the sum of the weights of the three flags. -/
-def Preset.departureWeight (preset : Preset) : Nat :=
-  (preset.largestEffectiveBalance + preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1) /
+def Preset.departureWeightAt (preset : Preset) (fork : Fork) : Nat :=
+  (preset.largestEffectiveBalanceAt fork + preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1) /
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.largestPerIncrement * 54
 
 /-- Before PQ, the plain active balance in the current epoch is at most the active total. -/
@@ -599,13 +592,13 @@ theorem flagRewardWeight_le_departing {config : Config} {state : BeaconState pre
     (budgeted : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) ≤ budget) :
     flagRewardWeight preset (blockPerIncrement preset config state) state ≤
       attestationWeightBound preset budget +
-        preset.departureWeight * departingAt state (getCurrentEpoch state).toNat := by
+        preset.departureWeightAt fork * departingAt state (getCurrentEpoch state).toNat := by
   have weight := FlagsWithinActive.of_flagsActive (config := config) flags
   unfold FlagsWithinActive at weight
   have previous := activeBalanceAt_previous_le capped
   have current := div_mul_blockPerIncrement_le (config := config) budgeted
   have perLe := blockPerIncrement_le (config := config) state
-  unfold attestationWeightBound Preset.departureWeight
+  unfold attestationWeightBound Preset.departureWeightAt
   rw [Nat.mul_comm _ (departingAt _ _)]
   exact weight_arith weight previous current perLe
 

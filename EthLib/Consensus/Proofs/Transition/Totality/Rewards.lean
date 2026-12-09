@@ -50,6 +50,52 @@ theorem withdrawalMaxEffectiveBalance_le_largestEffectiveBalance (preset : Prese
     · split <;> omega
     · omega
 
+/-- The largest effective balance read at a fork.
+
+Before PQ use master's maximum over all pre-PQ forks; from PQ use the current all-fork maximum.
+
+It is not the cap of the fork itself: Phase 0 reads 2048 ETH, though its cap is 32 ETH. -/
+def Preset.largestEffectiveBalanceAt (preset : Preset) (fork : Base.Fork) : Nat :=
+  if .pq ≤ fork then preset.largestEffectiveBalance
+  else max preset.MAX_EFFECTIVE_BALANCE.toNat
+    (max preset.MIN_ACTIVATION_BALANCE.toNat preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+
+/-- The bound on the effective balance of a validator is at most the largest read at its fork.
+
+Before PQ the bound is the cap of the fork; from PQ it is at most the largest of every fork. -/
+theorem capBoundAt_le_largestEffectiveBalanceAt (preset : Preset) (fork : Base.Fork)
+    (validator : Validator) :
+    (capBoundAt preset fork validator).toNat ≤ preset.largestEffectiveBalanceAt fork := by
+  have cap := withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork validator
+  by_cases pq : .pq ≤ fork
+  · -- From PQ a compounding bound also covers `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+    have electra : preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ preset.largestEffectiveBalance := by
+      unfold Preset.largestEffectiveBalance
+      omega
+    simp only [Preset.largestEffectiveBalanceAt, pq, ↓reduceIte]
+    unfold capBoundAt
+    split
+    · simp only [max]
+      split <;> assumption
+    · exact cap
+  · simp only [capBoundAt, pq, false_and, ↓reduceIte, withdrawalMaxEffectiveBalance,
+      getMaxEffectiveBalance, Preset.largestEffectiveBalanceAt, decide_false, Bool.false_and,
+      Bool.false_eq_true]
+    split <;> (try split) <;> omega
+
+/-- The largest effective balance read at a fork is at most the one read at a later regime.
+
+A fork reads at most what `top` reads when, if `top` is before PQ, the fork is too. -/
+theorem Preset.largestEffectiveBalanceAt_le_of_regime (preset : Preset) {fork top : Base.Fork}
+    (regime : top < .pq → fork < .pq) :
+    preset.largestEffectiveBalanceAt fork ≤ preset.largestEffectiveBalanceAt top := by
+  unfold Preset.largestEffectiveBalanceAt Preset.largestEffectiveBalance
+  by_cases late : .pq ≤ top
+  · simp only [late, ↓reduceIte]
+    split <;> omega
+  · have early : ¬.pq ≤ fork := Nat.not_le_of_lt (regime (Nat.lt_of_not_le late))
+    simp only [late, early, ↓reduceIte, Nat.le_refl]
+
 /-- From Altair, a bound on the base reward of a validator.
 
 It counts the whole increments of the largest cap.

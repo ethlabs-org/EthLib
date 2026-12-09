@@ -506,16 +506,6 @@ theorem Preset.epochLimitBeforeAltair_mainnet :
   simp only [Preset.epochLimitBeforeAltair, Preset.baseRewardBoundBeforeAltair, root]
   decide
 
-/-- The largest effective balance that the limit before Altair reads at a fork.
-
-Before PQ use master's maximum over all pre-PQ forks; from PQ use the current all-fork maximum.
-
-It is not the cap of the fork itself: Phase 0 reads 2048 ETH, though its cap is 32 ETH. -/
-def Preset.largestEffectiveBalanceAt (preset : Preset) (fork : Base.Fork) : Nat :=
-  if .pq ≤ fork then preset.largestEffectiveBalance
-  else max preset.MAX_EFFECTIVE_BALANCE.toNat
-    (max preset.MIN_ACTIVATION_BALANCE.toNat preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
-
 /-- The limit before Altair, read at `largestEffectiveBalanceAt`.
 
 Before PQ it reads master's maximum over all pre-PQ forks; from PQ, the current all-fork maximum.
