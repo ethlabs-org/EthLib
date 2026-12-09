@@ -358,6 +358,19 @@ An independent OpenAI reviewer approved the three Anthropic-authored statements 
 On the local merge `8184e211b` with the real `PayloadInputs` at `68f4a718`, the author built `Invariants`, `PayloadInputs`, `Reachable` and `PayloadReveal` with `--wfail`.
 All five public `PayloadReveal` theorems used only the three standard axioms.
 The independent reviewer reproduced the four-module build on tree `b973d03b4` and replayed the concrete store on that tree and `482d3152c`.
+The same three statements are carried by `work/caspar/pq-unit3-forkchoice-reds` at `3690e9e7b`, built with `--wfail` on the integration head `8e9fda1dc`.
+
+### The static validator set counts the active stake
+
+`StaticPair`, `staticPair_self` and `staticStore_getForkchoiceStore` read `isAttestingAtFork` where they read `isActiveValidator`.
+So each validator it names counts in the active stake at the state's epoch.
+It is active before PQ, and attesting from PQ.
+The supporters of a node read `unslashedActiveBalances`, which from PQ keeps only the attesting set.
+A static set stated by activity then no longer matches the supporters that `stake_honest_supportersOf_eq_of_staticPair` and `stake_supportersOf_le_of_staticPair` compare.
+A validator of the PQ reserve is active and not attesting, so it satisfies the old activity condition but is never a supporter.
+Before PQ `isAttestingAtFork_of_lt` makes the new condition plain activity, so the statements are unchanged there.
+Nothing in the tree calls these declarations; `Models.Network.Execution.Static` is stated through `StaticStore` and is unchanged in form.
+`work/caspar/pq-unit3-forkchoice-reds` at `3690e9e7b` builds `StaticValidators` with `--wfail` on `8e9fda1dc`.
 
 ### Properties retained and limits of the checks
 
@@ -731,6 +744,27 @@ The construction still has to prove `verifyBlockSignature` and `applySignedBlock
 `exists_signed_of_processBlock` consumes the result; before PQ keep the BLS corollary, and at its pre-Gloas caller discharge the PQ condition by fork order.
 This proposal-success assumption is not evidence for signed safety or a new `Step.Honest` field.
 The caller has not yet been checked on a combined build.
+
+### The signed honest block holds before PQ, a temporary cut
+
+The integrator accepts the [HonestBlock form](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7533037107) and the [LivenessBlock form](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7533273704) ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7536036041)).
+
+- **Cut:** `applySignedBlock_of_processBlock` takes `before : fork < .pq`.
+  Its conclusion signs the block with `getBlockSignature`, which is BLS.
+- **Obstruction (arbitrary state):** From PQ `verifyBlockSignature` reads only `xmssSignature`, and the model has no honest leanXMSS signer.
+- **Scope of the cut:** The cut is justified for the existing premise, which gives the proposer only a BLS key.
+  A different PQ theorem that takes a valid XMSS signature as a witness may still hold.
+- **Control:** `pqBlockSignature_ignores_bls` in `review/pq-unit3-honest-block/BlockSignatureControl.lean` is kernel-checked, outside the library build.
+  At fork `.pq`, for any checks, state and message, two BLS fields give the same `verifyBlockSignature` result.
+- **Liveness callers:** `exists_signed_of_processBlock` and `exists_honestBlock_gathersVotes` take `beforePq`.
+  From PQ the honest BLS attestations and slot aggregates also refuse, so no vote is gathered there.
+  `PlausibleLiveness` discharges the bound from `conditions.beforeGloas` and keeps its statements.
+- **Sync window:** `processBlock_honestBlock`, `processBlock_honestBlock_honestSlotAggregate` and `ProposalConditions.syncKeys` ask for the sync keys only when `.altair ≤ fork ∧ fork < .pq`.
+  That is where a sync committee exists, so the guard weakens each premise.
+- **VRF leaf:** The two block theorems take `inTree` from PQ: the slot is below `2^VRF_TREE_DEPTH`.
+  That is the domain of the honest VRF tree: below it the honest reveal opens a committed leaf.
+  It is not a range check of the header or of the verifier.
+- **Removal:** Lift the cut and the liveness `beforePq` when an honest XMSS block signer is modelled, with the witness that the previous section describes.
 
 ### Canonical PQ body wire and signature coverage
 

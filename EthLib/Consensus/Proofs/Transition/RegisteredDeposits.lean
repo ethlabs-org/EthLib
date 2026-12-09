@@ -344,25 +344,6 @@ private theorem Kept.processExecutionRequests {body : BeaconBlockBody preset for
     (Kept.foldlM (fun _ _ _ _ ok => .processWithdrawalRequest ok) withdrawalsOk).trans
       (Kept.foldlM (fun _ _ _ _ ok => .processConsolidationRequest ok) consolidationsOk)
 
-/-- From PQ, a fast exit of a reserve validator keeps the keys and the queue. -/
-private theorem Kept.initiateReserveExit {forkEpoch : Epoch} {index : ValidatorIndex}
-    {exited : Bool} {state after : BeaconState preset fork}
-    (computed : PqDeposits.initiateReserveExit forkEpoch state index = .ok (after, exited)) :
-    Kept config checks inputs state after := by
-  unfold PqDeposits.initiateReserveExit at computed
-  rw [bind_ok_iff] at computed
-  obtain ⟨v, found, computed⟩ := computed
-  dsimp only at computed
-  split at computed
-  · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
-    obtain ⟨_, -, _, set, rfl, -⟩ := computed
-    have keys := validatorKeys_setValidator set found rfl
-    obtain ⟨_, rfl⟩ := setValidator_ok set
-    exact .of_same keys rfl
-  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
-    obtain ⟨rfl, -⟩ := computed
-    exact .refl _
-
 /-- From PQ, an exit that a payload requests by an XMSS key keeps the keys and the queue. -/
 private theorem Kept.processVoluntaryExitRequest {pq : .pq ≤ fork}
     {request : VoluntaryExitRequest} {state after : BeaconState preset fork}
@@ -376,8 +357,6 @@ private theorem Kept.processVoluntaryExitRequest {pq : .pq ≤ fork}
     | (cases computed; exact .refl _)
     | (have kept := keptLaws.initiateValidatorExit (liftAccessor_ok.mp computed)
        exact .of_frame ⟨kept.1.toFrame, kept.2⟩)
-    | (obtain rfl := Except.ok.inj computed
-       exact Kept.initiateReserveExit (exited := _) (liftAccessor_ok.mp (by assumption)))
 
 /-- From PQ, a preregistration that a payload requests writes only the preregistrations. -/
 private theorem Kept.processValidatorPreregistrationRequest {pq : .pq ≤ fork}
@@ -536,19 +515,9 @@ private theorem Kept.applyPendingDepositPq {pq : .pq ≤ fork}
   · -- A known key: the balance rises, then a replacement may book its validator.
     simp only [bind_ok_iff, liftAccessor_ok] at computed
     obtain ⟨_, _, top⟩ := computed
-    unfold PqDeposits.applyTopUp at top
-    obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp top
-    obtain ⟨_, _, rest⟩ := bind_ok_iff.mp rest
-    have raised := ofLaws (keptLaws.increaseBalance credit)
-    dsimp only at rest
-    split at rest
-    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
-      obtain ⟨_, _, _, _, ⟨_, _⟩, replace, rfl⟩ := rest
-      have booked :=
-        compose raised (ofLaws (keptLaws.toEpochBaseLaws.pqReplace (pq := pq) replace).1)
-      exact ⟨booked.1, fun _ => booked.2⟩
-    · cases rest
-      exact ⟨raised.1, fun _ => raised.2⟩
+    -- The top-up credits the balance and may then book a replacement, as the laws cover.
+    have raised := ofLaws (keptLaws.toEpochBaseLaws.applyTopUp top)
+    exact ⟨raised.1, fun _ => raised.2⟩
   · -- No validator has the key, so the source of the deposit is its data among the inputs.
     rename_i absent
     have fresh : deposit.pubkey ∉ validatorKeys state := by
@@ -585,17 +554,14 @@ private theorem Kept.applyPendingDepositPq {pq : .pq ≤ fork}
       have keys := validatorKeys_setValidator set found rfl
       obtain ⟨_, rfl⟩ := setValidator_ok set
       exact ⟨rfl, .of_same keys rfl⟩
-    -- After the new validator: a seat and the registration of its XMSS key, or a fast exit.
+    -- After the new validator: the registration of its XMSS key, or a fast exit.
     have tail : after.pendingDeposits = added.pendingDeposits ∧
         Kept config checks inputs added after := by
       split at branch
-      · simp only [bind_ok_iff, liftAccessor_ok] at branch
-        obtain ⟨_, _, ⟨scheduled, won⟩, replace, finish⟩ := branch
-        cases won
-        · exact fastExit finish
-        cases finish
-        exact compose (ofLaws (keptLaws.toEpochBaseLaws.pqReplace (pq := pq) replace).1)
-          ⟨rfl, .of_validators⟩
+      · -- The registration writes only the registrations.
+        simp only [pure, Except.pure, Except.ok.injEq] at branch
+        subst branch
+        exact ⟨rfl, .of_validators⟩
       · exact fastExit branch
     exact ⟨tail.1.trans (addValidatorToRegistry_pendingDeposits add), fun source =>
       (Kept.addValidator add ⟨deposit.depositData, source.resolve_right fresh, rfl,
