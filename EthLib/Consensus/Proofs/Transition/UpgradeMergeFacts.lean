@@ -296,15 +296,17 @@ theorem mergeConsolidationRegistrations_shape {pre merged : BeaconState preset .
   obtain ⟨vs, bs, rfl⟩ := one.trans two
   exact ⟨vs, bs, _, _, _, rfl⟩
 
-/-- The first fold of the merge writes the validators and the balances only, keeps the size of the
-registry, and pairs each source with a target inside it. -/
+/-- What the first fold of the merge keeps.
+
+It writes the validators and the balances only, and keeps the size of the registry.
+
+It pairs each source with a target inside the registry. -/
 private def TargetsInside (start : BeaconState preset .hegota) (bt : BeaconState preset .hegota ×
     List (ValidatorIndex × ValidatorIndex)) : Prop :=
   MergeShape start bt.1 ∧ bt.1.validators.data.size = start.validators.data.size ∧
     ∀ p ∈ bt.2, p.2.toNat < start.validators.data.size
 
-/-- The merge moves each pending partial withdrawal and each pending consolidation inside the
-registry, or keeps it.
+/-- The merge keeps each pending partial withdrawal and pending consolidation, or moves it.
 
 A moved entry names the target of its source, and each target is a validator of the registry. -/
 theorem mergeConsolidationRegistrations_queues {pre merged : BeaconState preset .hegota}
