@@ -34,10 +34,14 @@ balance, up to `MAX_EFFECTIVE_BALANCE_PQ`. A target above `MAX_EFFECTIVE_BALANCE
 `MAX_EFFECTIVE_BALANCE_PQ` as its maximum. Pending consolidations into a source and partial
 withdrawals of a source move to its target.
 
-An index outside the registry, where the specification fails, is an error. -/
+An index outside the registry, where the specification fails, is an error. So are, on a generic
+preset, the three operations where the specification fails: a current epoch with
+`SLOTS_PER_EPOCH = 0`, rounding a target with `EFFECTIVE_BALANCE_INCREMENT = 0`, and storing a
+maximum whose count of increments does not fit the spec's `Uint16`. -/
 def mergeConsolidationRegistrations (pre : BeaconState preset .hegota) :
     Except AccessorError (BeaconState preset .hegota) := do
-  let epoch := getCurrentEpoch pre
+  -- `heze.get_current_epoch(pre)`, which fails for `SLOTS_PER_EPOCH = 0`.
+  let epoch ← liftArith (divChecked pre.slot preset.SLOTS_PER_EPOCH)
   let registrations := (pre.validatorPqRegistrations (by decide)).data.toList
   -- The validators whose registration holds a key.
   let keyHolders := (registrations.filter (!isPqConsolidation ·.pqData)).map (·.validatorIndex)
@@ -68,15 +72,21 @@ def mergeConsolidationRegistrations (pre : BeaconState preset .hegota) :
   let pre ← (targetOf.map (·.2)).eraseDups.foldlM (init := pre) fun pre target => do
     let balance ← getBalance pre target
     let targetValidator ← getValidator pre target
+    -- `balance % EFFECTIVE_BALANCE_INCREMENT` fails for a zero increment.
+    if preset.EFFECTIVE_BALANCE_INCREMENT = 0 then throw (.arith .divisionByZero)
     -- The effective balance is the balance in whole increments, up to `MAX_EFFECTIVE_BALANCE_PQ`.
     let effectiveBalance := min (balance - balance % preset.EFFECTIVE_BALANCE_INCREMENT)
       preset.MAX_EFFECTIVE_BALANCE_PQ
     let targetValidator := { targetValidator with effectiveBalance }
     -- A target consolidated above the default cap keeps its effective balance.
-    let targetValidator := if effectiveBalance > preset.MAX_EFFECTIVE_BALANCE_ELECTRA then
-        setMaxEffectiveBalance preset targetValidator preset.MAX_EFFECTIVE_BALANCE_PQ
-      else targetValidator
-    pre.setValidator target targetValidator
+    if effectiveBalance > preset.MAX_EFFECTIVE_BALANCE_ELECTRA then
+      -- `set_max_effective_balance` converts the count of increments to `Uint16`, which fails
+      -- from `2^16` on (beacon-chain.md :1582); the increment is not zero here.
+      if 2 ^ 16 ≤ preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT then
+        throw (.arith .overflow)
+      pre.setValidator target
+        (setMaxEffectiveBalance preset targetValidator preset.MAX_EFFECTIVE_BALANCE_PQ)
+    else pre.setValidator target targetValidator
   let lookup (index : ValidatorIndex) : Option ValidatorIndex :=
     (targetOf.find? (·.1 == index)).map (·.2)
   -- Every consolidation entry goes; key entries keep their bytes.
