@@ -1285,6 +1285,11 @@ The replacement for the FAR-activation suffix is recorded under "Fast confirmati
 - **Older entries:** where this file names the losing admission or a top-up booking, it describes the code before b002504af. The statements those entries cut keep their binders until their owners revisit them.
 - **Retired with their functions (r475):** `replaceSmallest_follow` and `applyTopUp_follow` in `Proofs/Transition/AttesterRecords` read `replaceSmallestAttestingValidator` and `applyTopUp`, so they are removed with them (b002504af :1840; #13/7552280074, r497).
   In the same file `ActivityStep.of_exitUnseatedEntrants` takes `pq`, and `processRegistryUpdates_follow` reads the registry pass alone, its index and epoch premises now unused (`_indexable`, `_live`; :1852).
+- **Who attests across the epoch (`Proofs/Transition/AttestingKept`, r542, forms [#13/7555178457](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7555178457)):** `processEpoch_attesting` and `processEpoch_attesting_of` keep their statements.
+  - `registry_recordAt` splits in two, since the registry stage no longer prunes: `registry_marks` (the pass keeps the records, the slot and each activation epoch) and `seatPass_recordAt` (from the prune state, the seat pass keeps each first record up to the fixed epoch).
+  - `processEpoch_recordAt` names the seat pass input `m`. It drops `m.validators = state.validators`, which fails once a deposit appends or the registry pass ejects. In its place, a validator that exits after the epoch is still at its index in `m`, with its activation epoch, and still exits after the epoch. That clause is proved: before `.seats` an exit is assigned only through the exit queue, after the current epoch plus `MAX_SEED_LOOKAHEAD`.
+  - `pendingStep_applyPendingDepositPq` becomes `pendingStep_applyPendingDeposit`, and `pendingDeposits_agree` keeps its form with `_far` now unused. `marks_exitUnseatedEntrants` takes `pq`. `EpochStage.Edge.attesterRecords` takes `seats : stage ≠ .seats`.
+  - Removed with their functions: `agree_replaceSmallestAttestingValidator`, `agree_applyTopUp` and the private `mem_of_smallest`.
 
 ### Q across the seat pass needs a finalized epoch below FAR
 
@@ -1671,6 +1676,10 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 - The bound needs F2's open law `R` (the rise of an exiting validator's effective balance after its exit is booked), a floor on the effective balance an exit is booked at, or a floor on the curve total.
 - With it, the fit at PQ becomes a decided preset fact, `RunConditions.fit` covers every fork, and `early` and `EpochsBeforePq` drop.
 - Until then `R` is an open law, not a premise. Ruled at r486 and r488.
+- Restoring the PQ arm also needs RunStep to discharge `seatsReady` (r544, r548), which reads the state after the consolidations, mid-epoch:
+  - (a) a stage lemma: across `stagesBefore .seats`, `effectiveBalanceSum` rises at most by the pending deposits and the balances of the epoch start, since a new validator's effective balance is at most its deposit and the frozen raise at most the moved stake;
+  - (b) `RunConditions.tripled` widened from `3 · (EFFECTIVE_BALANCE_INCREMENT + budget) < 2^64` to `3 · (EFFECTIVE_BALANCE_INCREMENT + 3 · budget) < 2^64`, which `decide` still closes on mainnet.
+  Until then RunStep discharges `seatsReady` by `early` ([#13/7555404159](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7555404159)).
 
 ## The rewards fit reads the largest cap of the step's fork
 

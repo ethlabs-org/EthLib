@@ -41,9 +41,10 @@ Its traversal uses helpers in the namespace `AttestingKept`, which are public to
 - `marks_setValidatorAt`, `marks_setValidator`, `marks_initiateValidatorExit`.
 - `marks_updateRegistryEntryElectra`, `marks_exitUnseatedEntrants`.
 - `Marks.follow` and `Marks.recordAt`.
-- `prune_recordAt_of`, `prune_recordAt` and `registry_recordAt`, for the registry updates.
-- `agree_replaceSmallestAttestingValidator`, `addValidatorToRegistry_records`, `agree_applyTopUp`.
-- `PendingStep` and its laws, `pendingStep_applyPendingDepositPq` and `pendingDeposits_agree`.
+- `prune_recordAt_of` and `prune_recordAt`, for the prune.
+- `registry_marks`, for the registry updates, and `seatPass_recordAt`, for the seat pass.
+- `addValidatorToRegistry_records`, for the pending deposits.
+- `PendingStep` and its laws, `pendingStep_applyPendingDeposit` and `pendingDeposits_agree`.
 - `passPendingConsolidations_records`, for the pending consolidations.
 - `EpochStage.Edge.attesterRecords` and `EpochStage.Edge.beforeRegistry`, for each stage.
 -/
@@ -587,17 +588,35 @@ theorem marks_updateRegistryEntryElectra (pq : .pq ≤ fork) {s t : BeaconState 
     exact .refl _
 
 /-- The exits of unseated entrants keep the records and the activation epochs. -/
-theorem marks_exitUnseatedEntrants {s t : BeaconState preset fork}
-    (computed : exitUnseatedEntrants config s = .ok t) : Marks s t := by
+theorem marks_exitUnseatedEntrants {s t : BeaconState preset fork} {pq : .pq ≤ fork}
+    (computed : exitUnseatedEntrants config s pq = .ok t) : Marks s t := by
   unfold exitUnseatedEntrants at computed
   refine foldlM_ok_invariant (Marks s) (fun u position v held step => ?_) (.refl s) computed
   obtain ⟨w, found, step⟩ := bind_ok_iff.mp step
   have read := getValidatorAt_eq_ok_iff.mp found
+  -- A validator already exiting is kept.
   split at step
-  · obtain ⟨_, -, set⟩ := bind_ok_iff.mp step
-    exact held.trans (marks_setValidatorAt read set rfl)
   · cases step
     exact held
+  -- The test for an unregistered entrant reads the state and writes nothing.
+  have exitOrKeep : ∀ unregistered : Bool,
+      (if (unregistered || isEligibleForActivation u w) = true then do
+          let withdrawableEpoch ←
+            liftArith (Uint64.addChecked (getCurrentEpoch s)
+              config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY)
+          u.setValidatorAt position { w with exitEpoch := getCurrentEpoch s, withdrawableEpoch }
+        else pure u) = .ok v → Marks s v := by
+    intro unregistered computed
+    split at computed
+    · obtain ⟨_, -, set⟩ := bind_ok_iff.mp computed
+      exact held.trans (marks_setValidatorAt read set rfl)
+    · cases computed
+      exact held
+  dsimp only at step
+  split at step
+  · obtain ⟨_, -, step⟩ := bind_ok_iff.mp step
+    exact exitOrKeep _ step
+  · exact exitOrKeep _ step
 
 /-- The marks keep the records' following of activation. -/
 theorem Marks.follow {s t : BeaconState preset fork} {pq : .pq ≤ fork} (marks : Marks s t)
@@ -734,113 +753,39 @@ theorem Marks.recordAt {s t : BeaconState preset fork} {pq : .pq ≤ fork} (mark
   have same : records t pq = records s pq := by simp [records, marks.1]
   simp only [RecordAt, same]
 
-/-- From PQ, after the prune, the registry updates keep each validator's first record.
+/-- From PQ, the registry updates keep the records, the slot and the activation epochs.
+
+From PQ the registry stage is the pass over the validators alone. -/
+theorem registry_marks (pq : .pq ≤ fork) {s t : BeaconState preset fork}
+    (computed : processRegistryUpdates config s = .ok t) : Marks s t :=
+  foldlM_ok_invariant (Marks s) (fun _ _ _ held step =>
+    held.trans (marks_updateRegistryEntryElectra pq step)) (.refl _)
+    (processRegistryUpdates_ok_of_pq pq computed)
+
+/-- From PQ, the seat pass keeps each validator's first record of the state after its prune.
 
 That holds at each epoch up to the fixed epoch. -/
-theorem registry_recordAt (pq : .pq ≤ fork) {s t : BeaconState preset fork}
-    (computed : processRegistryUpdates config s = .ok t) (follow : RecordsFollowActivation s pq)
-    {epoch : Epoch}
+theorem seatPass_recordAt {pq : .pq ≤ fork} {s pruned seated t : BeaconState preset fork}
+    (follow : RecordsFollowActivation s pq) {epoch : Epoch}
     (fixed : epoch.toNat ≤ (getCurrentEpoch s).toNat + preset.MAX_SEED_LOOKAHEAD.toNat)
-    (far : epoch < FAR_FUTURE_EPOCH) :
-    ∃ pruned, pruneAttesterRecords s pq = .ok pruned ∧ t.slot = s.slot ∧
-      ∀ index, RecordAt t pq index epoch ↔ RecordAt pruned pq index epoch := by
-  unfold processRegistryUpdates at computed
-  rw [dite_eq_left pq] at computed
-  obtain ⟨pruned, prunedOk, computed⟩ := bind_ok_iff.mp computed
-  have prunedOk := liftAccessor_ok.mp prunedOk
-  obtain ⟨updated, updatedOk, computed⟩ := bind_ok_iff.mp computed
-  obtain ⟨seated, seatedOk, exitedOk⟩ := bind_ok_iff.mp computed
-  have seatedOk := liftAccessor_ok.mp seatedOk
-  have exitedOk := liftAccessor_ok.mp exitedOk
+    (far : epoch < FAR_FUTURE_EPOCH) (prunedOk : pruneAttesterRecords s pq = .ok pruned)
+    (seatedOk : processSeatUpdates config pruned pq = .ok seated)
+    (exited : exitUnseatedEntrants config seated pq = .ok t) :
+    t.slot = s.slot ∧ ∀ index, RecordAt t pq index epoch ↔ RecordAt pruned pq index epoch := by
   obtain ⟨sub, -, -, prunedSlot, prunedValidators⟩ := pruneAttesterRecords_records prunedOk
   have followPruned : RecordsFollowActivation pruned pq := fun r member => by
     rw [prunedValidators]
     exact follow r (sub.subset member)
-  have entries : Marks pruned updated :=
-    foldlM_ok_invariant (Marks pruned) (fun _ _ _ held step =>
-      held.trans (marks_updateRegistryEntryElectra pq step)) (.refl _) updatedOk
-  have exits := marks_exitUnseatedEntrants exitedOk
-  have epochOf : getCurrentEpoch updated = getCurrentEpoch s := by
-    simp only [getCurrentEpoch, entries.2.1, prunedSlot]
+  have exits := marks_exitUnseatedEntrants exited
+  have epochOf : getCurrentEpoch pruned = getCurrentEpoch s := by
+    simp only [getCurrentEpoch, prunedSlot]
   obtain ⟨seatedSlot, agree⟩ := agree_processSeatUpdates (by rw [epochOf]; exact fixed) far
-    (entries.follow followPruned) seatedOk
-  exact ⟨pruned, prunedOk, exits.2.1.trans (seatedSlot.trans (entries.2.1.trans prunedSlot)),
-    fun index => exits.recordAt.trans ((agree.covers_iff index).symm.trans entries.recordAt)⟩
+    followPruned seatedOk
+  exact ⟨exits.2.1.trans (seatedSlot.trans prunedSlot),
+    fun index => exits.recordAt.trans (agree.covers_iff index).symm⟩
 
 
 /-! ## The pending deposits -/
-
-/-- The smallest replaceable entry that the fold picks is one of the entries. -/
-private theorem mem_of_smallest {entries : List (ValidatorIndex × Gwei)}
-    {init : Option (ValidatorIndex × Gwei)} {best' : ValidatorIndex × Gwei}
-    (picked : entries.foldl (fun best entry => match best with
-      | none => some entry
-      | some old =>
-        if entry.2 < old.2 || (entry.2 == old.2 && old.1 < entry.1) then some entry else best)
-        init = some best') :
-    best' ∈ entries ∨ init = some best' := by
-  induction entries generalizing init with
-  | nil => exact .inr picked
-  | cons entry rest ih =>
-    rcases ih picked with member | first
-    · exact .inl (List.mem_cons_of_mem _ member)
-    · cases init with
-      | none =>
-        simp only at first
-        cases first
-        exact .inl List.mem_cons_self
-      | some old =>
-        simp only at first
-        split at first
-        · cases first
-          exact .inl List.mem_cons_self
-        · exact .inr first
-
-/-- A replacement of the smallest holder keeps the agreement.
-
-The entrant's records must start after the epoch.
-
-The smallest holder holds a seat, so its first record has no attester exit. -/
-theorem agree_replaceSmallestAttestingValidator {s t : BeaconState preset fork}
-    {pq : .pq ≤ fork} {index : ValidatorIndex} {balance : Gwei} {won : Bool} {epoch : Epoch}
-    (fixed : epoch.toNat ≤ (getCurrentEpoch s).toNat + preset.MAX_SEED_LOOKAHEAD.toNat)
-    (far : epoch < FAR_FUTURE_EPOCH)
-    (entrant : ∀ r ∈ records s pq, r.validatorIndex = index → epoch < r.attesterActivationEpoch)
-    (computed : replaceSmallestAttestingValidator config s pq index balance = .ok (t, won)) :
-    t.slot = s.slot ∧ Agree epoch (records s pq) (records t pq) := by
-  unfold replaceSmallestAttestingValidator at computed
-  obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
-  split at computed
-  · cases computed
-    exact ⟨rfl, .refl _ _⟩
-  obtain ⟨replaceable, replaceableOk, computed⟩ := bind_ok_iff.mp computed
-  split at computed
-  · rename_i smallest smallestBalance picked
-    split at computed
-    · cases computed
-      exact ⟨rfl, .refl _ _⟩
-    obtain ⟨_, replaced, done⟩ := bind_ok_iff.mp computed
-    cases done
-    -- The smallest holder holds a seat.
-    have member : (smallest, smallestBalance) ∈ replaceable := by
-      rcases mem_of_smallest picked with member | none
-      · exact member
-      · cases none
-    obtain ⟨holder, listed, read⟩ := mapM_ok_mem replaceableOk _ member
-    obtain ⟨_, -, read⟩ := bind_ok_iff.mp read
-    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at read
-    rw [read.1] at listed
-    have seat : hasSeat s pq smallest = true :=
-      (Bool.and_eq_true_iff.mp (List.mem_filter.mp listed).2).1
-    obtain ⟨r, found, noExit⟩ := find?_of_hasSeat seat
-    exact agree_replaceAttestingValidator fixed entrant (fun k h position => by
-      obtain ⟨k', h', position', late⟩ := (Agree.refl epoch (records s pq)).ends found
-        (by rw [noExit]; exact far)
-      rw [position] at position'
-      cases position'
-      exact late) replaced
-  · cases computed
-    exact ⟨rfl, .refl _ _⟩
 
 /-- A new validator writes no record and keeps the slot. -/
 theorem addValidatorToRegistry_records {s t : BeaconState preset fork}
@@ -857,48 +802,6 @@ theorem addValidatorToRegistry_records {s t : BeaconState preset fork}
     · cases computed
       exact ⟨rfl, rfl⟩
     · cases computed
-
-/-- From PQ, a top-up keeps the agreement.
-
-A refill candidate has no record, so all of its records start after any epoch. -/
-theorem agree_applyTopUp {s t : BeaconState preset fork} {pq : .pq ≤ fork}
-    {index : ValidatorIndex} {amount : Gwei} {epoch : Epoch}
-    (fixed : epoch.toNat ≤ (getCurrentEpoch s).toNat + preset.MAX_SEED_LOOKAHEAD.toNat)
-    (far : epoch < FAR_FUTURE_EPOCH)
-    (computed : applyTopUp config s pq index amount = .ok t) :
-    t.slot = s.slot ∧ Agree epoch (records s pq) (records t pq) := by
-  unfold applyTopUp at computed
-  obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp computed
-  obtain ⟨balance', set⟩ := increaseBalance_ok credit
-  obtain ⟨inside, rfl⟩ := setBalance_ok set
-  split at rest
-  case isFalse =>
-    cases rest
-    exact ⟨rfl, .refl _ _⟩
-  rename_i refill
-  obtain ⟨_, -, rest⟩ := bind_ok_iff.mp rest
-  obtain ⟨⟨_, _⟩, replaced, rest⟩ := bind_ok_iff.mp rest
-  cases rest
-  -- The credit writes only a balance.
-  have same : records (s.putBalance index.toNat inside balance') pq = records s pq := rfl
-  have epochSame : getCurrentEpoch (s.putBalance index.toNat inside balance') = getCurrentEpoch s :=
-    rfl
-  -- A refill candidate has no record.
-  have entrant : ∀ r ∈ records (s.putBalance index.toNat inside balance') pq,
-      r.validatorIndex = index → epoch < r.attesterActivationEpoch := by
-    intro r member named
-    unfold isRefillCandidate at refill
-    split at refill
-    · cases refill
-    have absent := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp
-      (Bool.and_eq_true_iff.mp refill).1).1).2
-    have listed : index ∈ getAttesterIndices (s.putBalance index.toNat inside balance') pq :=
-      List.mem_map.mpr ⟨r, by simpa [records] using member, named⟩
-    simp [listed] at absent
-  obtain ⟨slot, agree⟩ := agree_replaceSmallestAttestingValidator
-    (by rw [epochSame]; exact fixed) far entrant replaced
-  rw [same] at agree
-  exact ⟨slot, agree⟩
 
 /-- A step that keeps the slot.
 
@@ -925,47 +828,33 @@ theorem PendingStep.of_eq {pq : .pq ≤ fork} {epoch : Epoch} {s t : BeaconState
   have same : records t pq = records s pq := by simp [records, records']
   exact ⟨slot, fun _ => same ▸ .refl _ _⟩
 
-/-- From PQ, a pending deposit is a pending step. -/
-theorem pendingStep_applyPendingDepositPq {pq : .pq ≤ fork} {epoch : Epoch}
-    (far : epoch < FAR_FUTURE_EPOCH) {s t : BeaconState preset fork} {d : PendingDeposit}
-    (run : applyPendingDepositPq config checks s pq d = .ok t) : PendingStep pq epoch s t := by
-  unfold applyPendingDepositPq at run
-  dsimp only at run
-  split at run
-  · simp only [bind_ok_iff, liftAccessor_ok] at run
-    obtain ⟨_, _, top⟩ := run
-    -- The slot of a top-up does not depend on the epoch it is read at.
-    have slot : t.slot = s.slot :=
-      (agree_applyTopUp (epoch := 0) (by simp) (UInt64.lt_iff_toNat_lt.mpr (by decide)) top).1
-    exact ⟨slot, fun fixed => (agree_applyTopUp fixed far top).2⟩
-  · obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
-    cases creates
-    · cases rest
-      exact .refl _
-    simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-    obtain ⟨index, _, added, add, v, found, branch⟩ := rest
+/-- A pending deposit is a pending step.
+
+It writes no record: it raises a balance, or adds a validator that it may register. -/
+theorem pendingStep_applyPendingDeposit {pq : .pq ≤ fork} {epoch : Epoch}
+    {s t : BeaconState preset fork} {d : PendingDeposit}
+    (run : applyPendingDeposit config checks s d = .ok t) : PendingStep pq epoch s t := by
+  rcases applyPendingDeposit_cases run with rfl | ⟨_, raised⟩ | ⟨-, added, add, rfl | registered⟩
+  · exact .refl _
+  · obtain ⟨_, set⟩ := increaseBalance_ok raised
+    obtain ⟨_, rfl⟩ := setBalance_ok set
+    exact .of_eq rfl rfl
+  · obtain ⟨addRecords, addSlot⟩ := addValidatorToRegistry_records add
+    exact .of_eq addRecords addSlot
+  · obtain ⟨_, _, _, rfl⟩ := registered
     obtain ⟨addRecords, addSlot⟩ := addValidatorToRegistry_records add
-    refine (PendingStep.of_eq addRecords addSlot).trans ?_
-    split at branch
-    · simp only [pure, Except.pure, Except.ok.injEq] at branch
-      subst branch
-      exact .of_eq rfl rfl
-    · simp only [bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff] at branch
-      obtain ⟨_, -, set⟩ := branch
-      obtain ⟨_, rfl⟩ := setValidator_ok set
-      exact .of_eq rfl rfl
+    exact .of_eq addRecords addSlot
 
 /-- From PQ, the pending deposits of an epoch keep the slot.
 
 They also keep the agreement at an epoch up to the fixed epoch. -/
 theorem pendingDeposits_agree (pq : .pq ≤ fork) {electra : .pectra ≤ fork}
-    {s t : BeaconState preset fork} {epoch : Epoch} (far : epoch < FAR_FUTURE_EPOCH)
+    {s t : BeaconState preset fork} {epoch : Epoch} (_far : epoch < FAR_FUTURE_EPOCH)
     (computed : processPendingDepositsAtFork config checks s electra = .ok t) :
     PendingStep pq epoch s t := by
   unfold processPendingDepositsAtFork at computed
-  rw [dite_eq_left pq] at computed
   exact processPendingDeposits_of (PendingStep pq epoch) PendingStep.refl
-    (fun one two => one.trans two) (fun ok => pendingStep_applyPendingDepositPq far ok)
+    (fun one two => one.trans two) (fun ok => pendingStep_applyPendingDeposit ok)
     (fun _ _ _ => .of_eq rfl rfl) computed
 
 /-! ## The other stages write no record -/
@@ -1028,17 +917,17 @@ theorem passPendingConsolidations_records {nextEpoch : Epoch} :
       refine finish ?_ computed
       exact ⟨rfl, rfl⟩
 
-/-- An epoch stage other than the registry and the pending deposits writes no record.
+/-- An epoch stage writes no record, unless it is the registry, the deposits or the seat pass.
 
 It also keeps the slot. -/
 theorem EpochStage.Edge.attesterRecords {stage : EpochStage} {s t : BeaconState preset fork}
     (edge : EpochStage.Edge config checks stage s t)
-    (other : stage ≠ .registry ∧ stage ≠ .pendingDeposits) :
+    (other : stage ≠ .registry ∧ stage ≠ .pendingDeposits) (seats : stage ≠ .seats := by decide) :
     t.attesterRecords = s.attesterRecords ∧ t.slot = s.slot := by
   by_cases plain : stage ≠ .rewards ∧ stage ≠ .reserveRewards ∧ stage ≠ .slashings ∧
       stage ≠ .pendingConsolidations ∧ stage ≠ .effectiveBalances
   · exact plainEdge edge ⟨plain.1, plain.2.1, other.1, plain.2.2.1, other.2, plain.2.2.2.1,
-      plain.2.2.2.2⟩
+      plain.2.2.2.2, seats⟩
   cases stage <;> simp only [EpochStage.Edge] at edge
   case rewards =>
     rw [processRewardsAndPenalties_frame edge]
@@ -1077,7 +966,7 @@ where
       (edge : EpochStage.Edge config checks stage s t)
       (other : stage ≠ .rewards ∧ stage ≠ .reserveRewards ∧ stage ≠ .registry ∧
         stage ≠ .slashings ∧ stage ≠ .pendingDeposits ∧ stage ≠ .pendingConsolidations ∧
-        stage ≠ .effectiveBalances) :
+        stage ≠ .effectiveBalances ∧ stage ≠ .seats) :
       t.attesterRecords = s.attesterRecords ∧ t.slot = s.slot := by
     cases stage <;> simp only [EpochStage.Edge] at edge
     case justification =>
@@ -1164,6 +1053,7 @@ theorem EpochStage.Edge.beforeRegistry {stage : EpochStage} {s t : BeaconState p
     t.validators = s.validators ∧ t.attesterRecords = s.attesterRecords ∧ t.slot = s.slot := by
   obtain ⟨records', slot⟩ := AttestingKept.EpochStage.Edge.attesterRecords edge
     ⟨by rintro rfl; exact absurd member (by decide), by rintro rfl; exact absurd member (by decide)⟩
+    (by rintro rfl; exact absurd member (by decide))
   refine ⟨?_, records', slot⟩
   cases stage <;> try exact absurd member (by decide)
   case justification | inactivity =>
@@ -1183,78 +1073,227 @@ theorem EpochStage.Edge.beforeRegistry {stage : EpochStage} {s t : BeaconState p
           rfl) edge
     · exact edge ▸ rfl
 
+/-! ## The stages before the seat pass -/
+
+/-- From PQ, a step before the seat pass keeps the records, the slot and each activation epoch.
+
+It keeps each exit epoch, or assigns one after the current epoch plus `MAX_SEED_LOOKAHEAD`. -/
+private def BeforeSeats (s t : BeaconState preset fork) : Prop :=
+  t.attesterRecords = s.attesterRecords ∧ t.slot = s.slot ∧
+    ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v → ∃ w,
+      t.validators.data[i]? = some w ∧ w.activationEpoch = v.activationEpoch ∧
+        (w.exitEpoch = v.exitEpoch ∨
+          (getCurrentEpoch s).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < w.exitEpoch.toNat)
+
+private theorem BeforeSeats.refl (s : BeaconState preset fork) : BeforeSeats s s :=
+  ⟨rfl, rfl, fun _ v found => ⟨v, found, rfl, .inl rfl⟩⟩
+
+private theorem BeforeSeats.trans {s m t : BeaconState preset fork} (one : BeforeSeats s m)
+    (two : BeforeSeats m t) : BeforeSeats s t := by
+  refine ⟨two.1.trans one.1, two.2.1.trans one.2.1, fun i v found => ?_⟩
+  obtain ⟨u, mid, activation, exit⟩ := one.2.2 i v found
+  obtain ⟨w, last, activation', exit'⟩ := two.2.2 i u mid
+  have epoch : getCurrentEpoch m = getCurrentEpoch s := by
+    simp only [getCurrentEpoch, one.2.1]
+  rw [epoch] at exit'
+  refine ⟨w, last, activation'.trans activation, ?_⟩
+  rcases exit' with same | late
+  · rw [same]
+    exact exit
+  · exact .inr late
+
+/-- A step that keeps the records, the slot and each validator keeps the rest. -/
+private theorem BeforeSeats.of_data {s t : BeaconState preset fork}
+    (records' : t.attesterRecords = s.attesterRecords) (slot : t.slot = s.slot)
+    (kept : ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
+      t.validators.data[i]? = some v) : BeforeSeats s t :=
+  ⟨records', slot, fun i v found => ⟨v, kept i v found, rfl, .inl rfl⟩⟩
+
+/-- A write of a validator that keeps its activation epoch, and its exit epoch or sets it late. -/
+private theorem beforeSeats_setValidatorAt {s t : BeaconState preset fork} {position : Nat}
+    {old new : Validator} (read : s.validators.data[position]? = some old)
+    (set : s.setValidatorAt position new = .ok t)
+    (activation : new.activationEpoch = old.activationEpoch)
+    (exit : new.exitEpoch = old.exitEpoch ∨
+      (getCurrentEpoch s).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < new.exitEpoch.toNat) :
+    BeforeSeats s t := by
+  obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
+  refine ⟨rfl, rfl, fun i v found => ?_⟩
+  simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set]
+  by_cases here : i = position
+  · subst here
+    rw [read, Option.some.injEq] at found
+    subst found
+    exact ⟨new, by simp [inside], activation, exit⟩
+  · exact ⟨v, by rw [Array.getElem?_set_ne inside (Ne.symm here)]; exact found, rfl, .inl rfl⟩
+
+/-- An exit takes its epoch from the exit queue.
+
+That epoch is after the current epoch plus `MAX_SEED_LOOKAHEAD`. -/
+private theorem beforeSeats_initiateValidatorExit {s t : BeaconState preset fork}
+    {index : ValidatorIndex} (computed : initiateValidatorExit config s index = .ok t) :
+    BeforeSeats s t := by
+  obtain ⟨v, found, ⟨-, rfl⟩ | ⟨-, queued, exitEpoch, _, queue, -, set⟩⟩ :=
+    initiateValidatorExit_ok computed
+  · exact .refl _
+  -- The exit queue reads the state without the registration, which has the same epoch.
+  have late : (getCurrentEpoch s).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < exitEpoch.toNat := by
+    have := exitQueue_lt queue
+    exact this
+  obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+  rw [setValidator_eq_setValidatorAt] at set
+  have read : s.validators.data[index.toNat]? = some v := getValidator_eq_ok_iff.mp found
+  have step := beforeSeats_setValidatorAt (old := v) (by exact read) set rfl (.inr late)
+  exact (BeforeSeats.of_data rfl rfl fun _ _ found => found).trans step
+
+/-- From PQ, a registry entry update sets eligibility or starts an exit. -/
+private theorem beforeSeats_updateRegistryEntryElectra (pq : .pq ≤ fork)
+    {s t : BeaconState preset fork} {activation : Epoch} {position : Nat}
+    (computed : updateRegistryEntryElectra config activation s position = .ok t) :
+    BeforeSeats s t := by
+  unfold updateRegistryEntryElectra at computed
+  obtain ⟨v, found, computed⟩ := bind_ok_iff.mp computed
+  have read := getValidatorAt_eq_ok_iff.mp (liftAccessor_ok.mp found)
+  dsimp only at computed
+  split at computed
+  · obtain ⟨_, -, set⟩ := bind_ok_iff.mp computed
+    exact beforeSeats_setValidatorAt read (liftAccessor_ok.mp set) rfl (.inl rfl)
+  split at computed
+  · obtain ⟨_, -, exited⟩ := bind_ok_iff.mp computed
+    exact beforeSeats_initiateValidatorExit (liftAccessor_ok.mp exited)
+  split at computed
+  · rename_i early
+    exact absurd (of_decide_eq_true (Bool.and_eq_true_iff.mp early).1) (Nat.not_lt_of_le pq)
+  · cases computed
+    exact .refl _
+
+/-- A pending deposit raises a balance, or appends a validator that it may register. -/
+private theorem beforeSeats_applyPendingDeposit {s t : BeaconState preset fork}
+    {d : PendingDeposit} (run : applyPendingDeposit config checks s d = .ok t) :
+    BeforeSeats s t := by
+  rcases applyPendingDeposit_cases run with rfl | ⟨_, raised⟩ | ⟨-, added, add, rfl | registered⟩
+  · exact .refl _
+  · obtain ⟨_, set⟩ := increaseBalance_ok raised
+    obtain ⟨_, rfl⟩ := setBalance_ok set
+    exact .of_data rfl rfl fun _ _ found => found
+  all_goals
+    obtain ⟨addRecords, addSlot⟩ := addValidatorToRegistry_records add
+    have pushed := addValidatorToRegistry_validators_eq_push add
+  · exact .of_data addRecords addSlot fun i v found => by
+      have inside := (Array.getElem?_eq_some_iff.mp found).1
+      simpa [pushed, Array.getElem?_push, Nat.ne_of_lt inside] using found
+  · obtain ⟨_, _, _, rfl⟩ := registered
+    exact .of_data addRecords addSlot fun i v found => by
+      change added.validators.data[i]? = some v
+      have inside := (Array.getElem?_eq_some_iff.mp found).1
+      simpa [pushed, Array.getElem?_push, Nat.ne_of_lt inside] using found
+
+/-- From PQ, each stage before the seat pass is a step before the seat pass. -/
+private theorem EpochStage.Edge.beforeSeats (pq : .pq ≤ fork) {stage : EpochStage}
+    {s t : BeaconState preset fork} (edge : EpochStage.Edge config checks stage s t)
+    (member : stage ∈ EpochStage.stagesBefore .seats) : BeforeSeats s t := by
+  have notSeats : stage ≠ .seats := by rintro rfl; exact absurd member (by decide)
+  by_cases registry : stage = .registry
+  · subst registry
+    simp only [EpochStage.Edge] at edge
+    exact foldlM_ok_invariant (BeforeSeats s) (fun _ _ _ held step =>
+      held.trans (beforeSeats_updateRegistryEntryElectra pq step)) (.refl _)
+      (processRegistryUpdates_ok_of_pq pq edge)
+  by_cases deposits : stage = .pendingDeposits
+  · subst deposits
+    have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
+    simp only [EpochStage.Edge, electra, ↓reduceDIte, processPendingDepositsAtFork] at edge
+    exact processPendingDeposits_of BeforeSeats BeforeSeats.refl (fun one two => one.trans two)
+      (fun ok => beforeSeats_applyPendingDeposit ok)
+      (fun _ _ _ => .of_data rfl rfl fun _ _ found => found) edge
+  obtain ⟨records', slot⟩ := AttestingKept.EpochStage.Edge.attesterRecords edge
+    ⟨registry, deposits⟩ notSeats
+  by_cases consolidations : stage = .pendingConsolidations
+  · subst consolidations
+    simp only [EpochStage.Edge] at edge
+    split at edge
+    · have kept := (processPendingConsolidations_kept edge).1
+      refine ⟨records', slot, fun i v found => ?_⟩
+      obtain ⟨w, read, same⟩ := kept.lookup found
+      exact ⟨w, read, congrArg (·.activationEpoch) same, .inl (congrArg (·.exitEpoch) same)⟩
+    · subst edge
+      exact .refl _
+  have balances : stage ≠ .effectiveBalances := by rintro rfl; exact absurd member (by decide)
+  have validators := edge.validators_eq ⟨registry, deposits, balances, fun _ => consolidations⟩
+    (fun _ => notSeats)
+  exact .of_data records' slot fun _ _ found => by rw [validators]; exact found
+
 end AttestingKept
 
 /-! ## The epoch transition -/
 
 open AttestingKept EpochStage EpochTrace in
-/-- From PQ, the epoch transition keeps each first record of the state after its prune.
+/-- From PQ, the epoch transition keeps each first record of the pruned seat pass input.
 
 That holds at each epoch up to the fixed epoch.
 
-The stages before the registry updates keep the registry, the records and the slot. -/
+The stages before the seat pass keep the records and the slot.
+
+They keep each validator that exits after the epoch, with its activation epoch.
+
+It still exits after the epoch, since a new exit comes from the exit queue. -/
 theorem processEpoch_recordAt (pq : .pq ≤ fork)
     (computed : processEpoch config checks state = .ok after)
     (follow : RecordsFollowActivation state pq) {epoch : Epoch}
     (fixed : epoch.toNat ≤ (getCurrentEpoch state).toNat + preset.MAX_SEED_LOOKAHEAD.toNat)
     (far : epoch < FAR_FUTURE_EPOCH) :
-    ∃ m pruned, m.validators = state.validators ∧ m.attesterRecords = state.attesterRecords ∧
-      m.slot = state.slot ∧ pruneAttesterRecords m pq = .ok pruned ∧
+    ∃ m pruned : BeaconState preset fork, m.attesterRecords = state.attesterRecords ∧
+      m.slot = state.slot ∧
+      (∀ (i : Nat) (v : Validator), state.validators.data[i]? = some v → epoch < v.exitEpoch →
+        ∃ w, m.validators.data[i]? = some w ∧ epoch < w.exitEpoch ∧
+          w.activationEpoch = v.activationEpoch) ∧
+      pruneAttesterRecords m pq = .ok pruned ∧
       ∀ index, RecordAt after pq index epoch ↔ RecordAt pruned pq index epoch := by
-  -- The schedule is cut at the registry and at the pending deposits.
+  -- The schedule is cut at the seat pass.
   --
-  -- Every other stage writes no record.
+  -- Every later stage writes no record.
   have trace := processEpoch_trace computed
-  rw [epochStages_eq_cut .registry] at trace
-  obtain ⟨m₁, m₂, head, registryOk, tail⟩ := EpochTrace.cut.mp trace
-  rw [stagesAfter_eq_cut (first := .registry) (last := .pendingDeposits) (by decide)] at tail
-  obtain ⟨m₃, m₄, middle, pendingOk, rest⟩ := EpochTrace.cut.mp tail
-  have headKept := head.transport (fun a b : BeaconState preset fork =>
-      b.validators = a.validators ∧ b.attesterRecords = a.attesterRecords ∧ b.slot = a.slot)
-    (fun _ => ⟨rfl, rfl, rfl⟩)
-    (fun one two => ⟨two.1.trans one.1, two.2.1.trans one.2.1, two.2.2.trans one.2.2⟩)
+  rw [epochStages_eq_cut .seats] at trace
+  obtain ⟨m, m₂, head, seatsOk, rest⟩ := EpochTrace.cut.mp trace
+  have before := head.transport BeforeSeats BeforeSeats.refl (fun one two => one.trans two)
     (fun _ member _ _ step =>
-      AttestingKept.EpochStage.Edge.beforeRegistry (action_cases.mp step) member)
-  have plain {stages : List EpochStage} {a b : BeaconState preset fork}
-      (outside : ∀ k ∈ stages, k ≠ .registry ∧ k ≠ .pendingDeposits)
-      (trace : EpochTrace (action config checks) stages a b) :
-      b.attesterRecords = a.attesterRecords ∧ b.slot = a.slot :=
-    trace.transport (fun a b : BeaconState preset fork =>
-        b.attesterRecords = a.attesterRecords ∧ b.slot = a.slot)
-      (fun _ => ⟨rfl, rfl⟩) (fun one two => ⟨two.1.trans one.1, two.2.trans one.2⟩)
-      (fun k member _ _ step =>
-        AttestingKept.EpochStage.Edge.attesterRecords (action_cases.mp step) (outside k member))
-  have middleKept := plain (fun k member => ⟨by rintro rfl; exact absurd member (by decide),
-    by rintro rfl; exact absurd member (by decide)⟩) middle
-  have restKept := plain (fun k member => ⟨by rintro rfl; exact absurd member (by decide),
-    by rintro rfl; exact absurd member (by decide)⟩) rest
-  -- Each state up to the pending deposits has the epoch of the state before.
-  have epoch₁ : getCurrentEpoch m₁ = getCurrentEpoch state := by
-    simp only [getCurrentEpoch, headKept.2.2]
-  have registry := action_cases.mp registryOk
-  simp only [Edge] at registry
-  have records₁ : records m₁ pq = records state pq := by simp [records, headKept.2.1]
-  obtain ⟨pruned, prunedOk, slot₂, registryCovers⟩ := registry_recordAt pq registry
-    (fun r member => by
-      rw [records₁] at member
-      rw [headKept.1]
-      exact follow r member)
-    (by rw [epoch₁]; exact fixed) far
-  have pending := action_cases.mp pendingOk
-  have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
-  simp only [Edge, electra, ↓reduceDIte] at pending
-  have epoch₃ : getCurrentEpoch m₃ = getCurrentEpoch state := by
-    simp only [getCurrentEpoch, middleKept.2, slot₂, headKept.2.2]
-  have agree := (pendingDeposits_agree pq (epoch := epoch) far pending).2
-    (by rw [epoch₃]; exact fixed)
+      AttestingKept.EpochStage.Edge.beforeSeats pq (action_cases.mp step) member)
+  have restKept := rest.transport (fun a b : BeaconState preset fork =>
+      b.attesterRecords = a.attesterRecords ∧ b.slot = a.slot)
+    (fun _ => ⟨rfl, rfl⟩) (fun one two => ⟨two.1.trans one.1, two.2.trans one.2⟩)
+    (fun k member _ _ step =>
+      AttestingKept.EpochStage.Edge.attesterRecords (action_cases.mp step)
+        ⟨by rintro rfl; exact absurd member (by decide),
+          by rintro rfl; exact absurd member (by decide)⟩
+        (by rintro rfl; exact absurd member (by decide)))
+  have epochM : getCurrentEpoch m = getCurrentEpoch state := by
+    simp only [getCurrentEpoch, before.2.1]
+  -- The records still follow activation at the seat pass.
+  have followM : RecordsFollowActivation m pq := fun r member => by
+    have same : records m pq = records state pq := by simp [records, before.1]
+    rw [same] at member
+    obtain ⟨v, found, follows⟩ := follow r member
+    obtain ⟨w, read, activation, -⟩ := before.2.2 _ v found
+    exact ⟨w, read, fun farW => follows (activation ▸ farW)⟩
+  have seats := action_cases.mp seatsOk
+  simp only [Edge, pq, ↓reduceDIte] at seats
+  obtain ⟨pruned, seated, prunedOk, seatedOk, exited⟩ := seats
+  obtain ⟨-, covers⟩ :=
+    seatPass_recordAt followM (by rw [epochM]; exact fixed) far prunedOk seatedOk exited
   have same {a b : BeaconState preset fork} (records' : b.attesterRecords = a.attesterRecords)
       (index : ValidatorIndex) :
       RecordAt b pq index epoch ↔ RecordAt a pq index epoch := by
     have : records b pq = records a pq := by simp [records, records']
     simp only [RecordAt, this]
-  exact ⟨m₁, pruned, headKept.1, headKept.2.1, headKept.2.2, prunedOk, fun index =>
-    (same restKept.1 index).trans ((agree.covers_iff index).symm.trans
-      ((same middleKept.1 index).trans (registryCovers index)))⟩
+  refine ⟨m, pruned, before.1, before.2.1, fun i v found live => ?_, prunedOk,
+    fun index => (same restKept.1 index).trans (covers index)⟩
+  -- An exit epoch that a stage assigned is after the fixed epoch.
+  obtain ⟨w, read, activation, exit⟩ := before.2.2 i v found
+  refine ⟨w, read, ?_, activation⟩
+  rcases exit with kept | late
+  · rw [kept]
+    exact live
+  · exact UInt64.lt_iff_toNat_lt.mpr (by omega)
 
 /-- The facts that an active validator gives about an epoch up to the fixed epoch. -/
 private theorem active_facts {epoch : Epoch} {v : Validator}
@@ -1299,11 +1338,12 @@ theorem processEpoch_attesting (pq : .pq ≤ fork)
   simp only [act, and_true]
   obtain ⟨v, read, activeV⟩ := isActiveAt_eq_true_iff.mp act
   obtain ⟨exits, far, fixedNat⟩ := active_facts activeV fixed
-  obtain ⟨m, pruned, validators, records', slot, prunedOk, covers⟩ :=
+  obtain ⟨m, pruned, records', slot, kept, prunedOk, covers⟩ :=
     processEpoch_recordAt pq computed follow fixedNat far
+  obtain ⟨w, readM, exitsM, -⟩ := kept _ v read exits
   have recordsM : records m pq = records state pq := by simp [records, records']
   refine (covers index).trans ((prune_recordAt (fun pq' => ?_) prunedOk ?_
-    (by rw [validators]; exact read) exits).trans ?_)
+    readM exitsM).trans ?_)
   · simpa [getAttesterIndices, records'] using unique pq'
   · apply UInt64.le_iff_toNat_le.mpr
     rw [getPreviousEpoch_toNat, show getCurrentEpoch m = getCurrentEpoch state by
@@ -1330,11 +1370,11 @@ theorem processEpoch_attesting_of (pq : .pq ≤ fork)
   refine ⟨?_, attesting.2⟩
   obtain ⟨v, read, activeV⟩ := isActiveAt_eq_true_iff.mp attesting.2
   obtain ⟨exits, far, fixedNat⟩ := active_facts activeV fixed
-  obtain ⟨m, pruned, validators, records', slot, prunedOk, covers⟩ :=
+  obtain ⟨m, pruned, records', slot, kept, prunedOk, covers⟩ :=
     processEpoch_recordAt pq computed follow fixedNat far
+  obtain ⟨w, readM, exitsM, -⟩ := kept _ v read exits
   have recordsM : records m pq = records state pq := by simp [records, records']
-  refine (covers index).mpr (prune_recordAt_of prunedOk ?_ (by rw [validators]; exact read)
-    exits ?_)
+  refine (covers index).mpr (prune_recordAt_of prunedOk ?_ readM exitsM ?_)
   · apply UInt64.le_iff_toNat_le.mpr
     rw [getPreviousEpoch_toNat, show getCurrentEpoch m = getCurrentEpoch state by
       simp only [getCurrentEpoch, slot]]
