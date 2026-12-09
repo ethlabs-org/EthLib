@@ -192,7 +192,9 @@ theorem marksKept_processConsolidationRequest {electra : .pectra ≤ fork}
   rcases consolidationRequest_cases computed with
     rfl | ⟨_, _, _, switched⟩ | ⟨_, source, _, _, accepted, queued⟩
   · exact MarksKept.refl _
-  · obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps switched
+  · rcases switchToCompoundingValidator_run_or_credentials switched with
+        ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+    case inr => exact MarksKept.setValidator rRead rWrite rfl rfl
     obtain ⟨_, queued⟩ := queueExcessActiveBalance_writes run.queuedOk
     have queuedStep : MarksKept run.switched run.queued := by
       rw [queued]

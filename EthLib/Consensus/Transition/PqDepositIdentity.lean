@@ -65,7 +65,7 @@ def createsValidator (config : Config) (checks : SignatureChecks) (deposit : Pen
 
 A registered validator competes for a seat once its eligibility epoch is finalized.
 
-Any other new validator exits at once. -/
+Any other new validator stays unregistered, and the next seat pass exits it. -/
 def mayEnter (state : BeaconState preset fork) (heze : .hegota ≤ fork) (deposit : PendingDeposit)
     (effectiveBalance : Gwei) : Bool :=
   -- The deposit names an XMSS public key.

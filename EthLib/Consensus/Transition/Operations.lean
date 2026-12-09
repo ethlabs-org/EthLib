@@ -448,6 +448,10 @@ From Heze a deposit to a new key with BLS withdrawal credentials changes nothing
 
 It is not refunded, as [EIP-8365] specifies.
 
+From PQ a new key follows `apply_pending_deposit` at spec [b002504af] (beacon-chain.md:2001-2039).
+
+[b002504af]: https://github.com/ethlabs-org/consensus-specs/blob/b002504af/specs/_features/pq/beacon-chain.md#modified-apply_pending_deposit
+
 [EIP-8365]: https://eips.ethereum.org/EIPS/eip-8365#deposit-processing
 -/
 def applyPendingDeposit (config : Config) (checks : SignatureChecks)
@@ -459,6 +463,19 @@ def applyPendingDeposit (config : Config) (checks : SignatureChecks)
     -- From Heze a new key with BLS withdrawal credentials changes nothing, as EIP-8365 specifies.
     if .hegota ≤ fork ∧ deposit.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0] then
       pure state
+    -- From PQ an XMSS deposit needs no signature, and its validator may register.
+    else if pq : .pq ≤ fork then do
+      have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
+      unless ← PqDepositIdentity.createsValidator config checks deposit do return state
+      let index ← liftAccessor (getIndexForNewValidator state)
+      let added ← addValidatorToRegistry state deposit.pubkey deposit.withdrawalCredentials
+        deposit.amount
+      let v ← liftAccessor (getValidator added index)
+      -- A new XMSS validator is registered, and the registry updates queue it.
+      if PqDepositIdentity.mayEnter added heze deposit v.effectiveBalance then
+        return PqDepositIdentity.registerDepositIdentity added heze index deposit
+      -- Every other new validator stays unregistered; the next seat pass exits it.
+      return added
     else do
       -- A new key gets a new validator if the deposit carries its signature.
       --

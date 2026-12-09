@@ -199,6 +199,7 @@ public import EthLib.Consensus.Proofs.HonestAttestationList
 public import EthLib.Consensus.Proofs.HonestAttestations
 public import EthLib.Consensus.Proofs.HonestBlock
 public import EthLib.Consensus.Proofs.HonestBlockAttestationCap
+public import EthLib.Consensus.Proofs.HonestBlockAttestationOrder
 public import EthLib.Consensus.Proofs.HonestBlockAttestations
 public import EthLib.Consensus.Proofs.HonestBlockAttestationStep
 public import EthLib.Consensus.Proofs.HonestBlockDeposits
