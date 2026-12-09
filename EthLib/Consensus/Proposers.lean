@@ -93,8 +93,8 @@ def pqProposerCandidates (state : BeaconState preset fork) (pq : .pq ≤ fork) (
     (fun (indices : Std.TreeSet Nat) r => indices.insert r.validatorIndex.toNat) {}
   let candidates := state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
     -- Active at the epoch, with a registered key, not slashed, and with a finalized registration:
-    -- PQ `has_finalized_registration` at spec fa80959a1 (WIP mirror of pq-fast/gloas-min-ring
-    -- fa80959a1).
+    -- PQ `has_finalized_registration` at spec 0ea9ee01d (WIP mirror of pq-fast/gloas-min-ring
+    -- 0ea9ee01d).
     if isActiveValidator validator epoch && registered.contains index && !validator.slashed &&
         hasFinalizedRegistration state validator
     then some index else none

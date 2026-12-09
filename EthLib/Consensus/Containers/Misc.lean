@@ -87,33 +87,39 @@ instance : SszType Validator :=
       ⟨pubkey, withdrawalCredentials, effectiveBalance, slashed, activationEligibilityEpoch,
         activationEpoch, exitEpoch, withdrawableEpoch⟩)
 
+/-- From PQ: `AttestingSetIndices`, the indices of the validators of the core or of the orbit of an
+attesting set, at most `ATTESTING_SET_LIMIT` (WIP mirror of pq-fast/gloas-min-ring 0ea9ee01d). -/
+abbrev AttestingSetIndices (preset : Preset) :=
+  LimitedProgressiveList ValidatorIndex preset.ATTESTING_SET_LIMIT.toNat
+
 /-- From PQ: the attesting set of an epoch, as PQ `AttestingSet` defines it.
 
-WIP mirror of pq-fast/gloas-min-ring [fa80959a1].
+WIP mirror of pq-fast/gloas-min-ring [0ea9ee01d].
 
 It holds the validators of the core and of the orbit, each in the order of their indices, and the
 number of candidates the orbit was drawn from, which scales its rewards.
 
-[fa80959a1]: https://github.com/ethlabs-org/consensus-specs/blob/fa80959a1/specs/_features/pq/beacon-chain.md#attestingset
+[0ea9ee01d]: https://github.com/ethlabs-org/consensus-specs/blob/0ea9ee01d/specs/_features/pq/beacon-chain.md#attestingset
 -/
-structure AttestingSet where
+structure AttestingSet (preset : Preset) where
   /-- The epoch of the set. -/
   epoch : Epoch
   /-- The validators of the core, in the order of their indices. -/
-  core : ProgressiveList ValidatorIndex
+  core : AttestingSetIndices preset
   /-- The validators of the orbit, in the order of their indices. -/
-  orbit : ProgressiveList ValidatorIndex
+  orbit : AttestingSetIndices preset
   /-- The number of candidates the orbit was drawn from. -/
   orbitCandidateCount : UInt64
   deriving DecidableEq
 
 /-- `AttestingSet(epoch=epoch)`: the attesting set of an epoch with no validator. -/
-def AttestingSet.empty (epoch : Epoch) : AttestingSet := ⟨epoch, ⟨#[]⟩, ⟨#[]⟩, 0⟩
+def AttestingSet.empty {preset : Preset} (epoch : Epoch) : AttestingSet preset :=
+  ⟨epoch, ⟨#[], Nat.zero_le _⟩, ⟨#[], Nat.zero_le _⟩, 0⟩
 
 /-- The SSZ default: the empty attesting set of epoch 0. -/
-instance : Inhabited AttestingSet := ⟨.empty 0⟩
+instance {preset : Preset} : Inhabited (AttestingSet preset) := ⟨.empty 0⟩
 
-instance : SszType AttestingSet :=
+instance {preset : Preset} : SszType (AttestingSet preset) :=
   .container ["epoch", "core", "orbit", "orbit_candidate_count"]
     (fun s => (s.epoch, s.core, s.orbit, s.orbitCandidateCount))
     (fun (epoch, core, orbit, orbitCandidateCount) => ⟨epoch, core, orbit, orbitCandidateCount⟩)

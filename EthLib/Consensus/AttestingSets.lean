@@ -5,9 +5,9 @@ public import EthLib.Consensus.Mutators
 /-!
 # PQ attesting sets: the core and the orbit
 
-WIP mirror of pq-fast/gloas-min-ring [fa80959a1].
+WIP mirror of pq-fast/gloas-min-ring [0ea9ee01d].
 
-The attesting set of an epoch is its core and its orbit. The core is the `MAX_ACTIVE_VALIDATORS`
+The attesting set of an epoch is its core and its orbit. The core is the `CORE_SIZE`
 candidates with the largest effective balances: those of the previous core that are still
 candidates keep their place, and a candidate that outranks the smallest of them takes it, as long
 as the effective balance entering the core stays within the entry budget. The orbit is
@@ -15,7 +15,7 @@ as the effective balance entering the core stays within the entry budget. The or
 
 Only the base reward counts all active stake, through `getTotalActiveStake`.
 
-[fa80959a1]: https://github.com/ethlabs-org/consensus-specs/blob/fa80959a1/specs/_features/pq/beacon-chain.md#new-update_core
+[0ea9ee01d]: https://github.com/ethlabs-org/consensus-specs/blob/0ea9ee01d/specs/_features/pq/beacon-chain.md#new-update_core
 -/
 
 @[expose] public section
@@ -26,8 +26,8 @@ open Base Uint64
 
 variable {preset : Preset} {fork : Base.Fork}
 
-/-- PQ `get_total_active_stake`, at spec fa80959a1 (WIP mirror of pq-fast/gloas-min-ring
-fa80959a1): the total effective balance of every validator active in the current epoch, in the
+/-- PQ `get_total_active_stake`, at spec 0ea9ee01d (WIP mirror of pq-fast/gloas-min-ring
+0ea9ee01d): the total effective balance of every validator active in the current epoch, in the
 attesting set or not, and at least one increment.
 
 An active position of `2^64` or more is an overflow. -/
@@ -38,7 +38,7 @@ def getTotalActiveStake (state : BeaconState preset fork) : Except AccessorError
   getTotalBalance state active
 
 /-- The total that the base reward curve reads: from PQ every active validator's stake, as PQ
-`get_base_reward_per_increment` at spec fa80959a1 reads `get_total_active_stake`; before PQ the
+`get_base_reward_per_increment` at spec 0ea9ee01d reads `get_total_active_stake`; before PQ the
 total active balance.
 
 The configuration is not read. -/
@@ -46,7 +46,7 @@ def getBaseRewardTotal (_config : Config) (state : BeaconState preset fork) :
     Except AccessorError Gwei :=
   if .pq ≤ fork then getTotalActiveStake state else getTotalActiveBalance state
 
-/-- PQ `get_core_entry_churn_limit`, at spec fa80959a1: the effective balance that may enter the
+/-- PQ `get_core_entry_churn_limit`, at spec 0ea9ee01d: the effective balance that may enter the
 core per epoch, half the consolidation churn. -/
 def getCoreEntryChurnLimit (config : Config) (state : BeaconState preset fork) :
     Except AccessorError Gwei := do
@@ -57,7 +57,7 @@ def effectiveBalanceAt (state : BeaconState preset fork) (index : ValidatorIndex
     Except AccessorError Gwei := do
   return (← getValidator state index).effectiveBalance
 
-/-- PQ `get_core_entrants`, at spec fa80959a1: the candidates outside the core that are not
+/-- PQ `get_core_entrants`, at spec 0ea9ee01d: the candidates outside the core that are not
 exiting, largest effective balance first, the lowest index first on a tie. -/
 def getCoreEntrants (state : BeaconState preset fork) (core candidates : List ValidatorIndex) :
     Except AccessorError (List ValidatorIndex) := do
@@ -69,7 +69,7 @@ def getCoreEntrants (state : BeaconState preset fork) (core candidates : List Va
   -- `key=lambda index: (-effective_balance, index)`.
   return (entrants.mergeSort fun (b, i) (c, j) => c < b || (b == c && i ≤ j)).map (·.2)
 
-/-- PQ `get_smallest_core_validator_index`, at spec fa80959a1: the core validator with the
+/-- PQ `get_smallest_core_validator_index`, at spec 0ea9ee01d: the core validator with the
 smallest effective balance, the highest index first on a tie.
 
 Python's `min` of an empty core raises; here it is an error. -/
@@ -83,21 +83,21 @@ def getSmallestCoreValidatorIndex (state : BeaconState preset fork) (core : List
     return (rest.foldl (fun (b, i) (c, j) => if c < b || (c == b && i < j) then (c, j) else (b, i))
       first).2
 
-/-- PQ `can_enter_core`, at spec fa80959a1: the validator takes a free place in the core, or
+/-- PQ `can_enter_core`, at spec 0ea9ee01d: the validator takes a free place in the core, or
 outranks its smallest validator. The core validator wins a tie. -/
 def canEnterCore (config : Config) (state : BeaconState preset fork) (core : List ValidatorIndex)
     (index : ValidatorIndex) : Except AccessorError Bool := do
-  if core.length < config.MAX_ACTIVE_VALIDATORS.toNat then return true
+  if core.length < config.CORE_SIZE.toNat then return true
   let smallest ← getSmallestCoreValidatorIndex state core
   return (← effectiveBalanceAt state smallest) < (← effectiveBalanceAt state index)
 
-/-- PQ `enter_core`, at spec fa80959a1: the core with the validator added, in place of its
+/-- PQ `enter_core`, at spec 0ea9ee01d: the core with the validator added, in place of its
 smallest validator if it is full.
 
 The core is a list without repeats, standing for the spec's set. -/
 def enterCore (config : Config) (state : BeaconState preset fork) (core : List ValidatorIndex)
     (index : ValidatorIndex) : Except AccessorError (List ValidatorIndex) := do
-  let core ← if config.MAX_ACTIVE_VALIDATORS.toNat ≤ core.length then
+  let core ← if config.CORE_SIZE.toNat ≤ core.length then
       pure (core.erase (← getSmallestCoreValidatorIndex state core))
     else pure core
   return core.insert index
@@ -120,7 +120,7 @@ def admitEntrants (config : Config) (state : BeaconState preset fork) :
     -- `balance ≤ budget`, so the subtraction does not wrap.
     admitEntrants config state core rest (budget - balance)
 
-/-- PQ `update_core`, at spec fa80959a1 (WIP mirror of pq-fast/gloas-min-ring fa80959a1): the
+/-- PQ `update_core`, at spec 0ea9ee01d (WIP mirror of pq-fast/gloas-min-ring 0ea9ee01d): the
 core of an epoch, sorted, and the state with `core_entry_balance` written.
 
 The core is that of the epoch before, less those that are no longer candidates, with the entrants
@@ -138,7 +138,7 @@ def updateCore (config : Config) (state : BeaconState preset fork) (pq : .pq ≤
   let (core, kept) ← admitEntrants config state core entrants budget
   return ({ state with coreEntryBalance := fun _ => kept }, core.mergeSort)
 
-/-- PQ `compute_orbit`, at spec fa80959a1 (WIP mirror of pq-fast/gloas-min-ring fa80959a1):
+/-- PQ `compute_orbit`, at spec 0ea9ee01d (WIP mirror of pq-fast/gloas-min-ring 0ea9ee01d):
 `ORBIT_SIZE` validators of the pool, drawn uniformly without replacement, sorted.
 
 Draw `i` is `pool[compute_shuffled_index(i, len(pool), seed)]`, with the seed of `DOMAIN_ORBIT`. -/
@@ -154,14 +154,27 @@ def computeOrbit (config : Config) (state : BeaconState preset fork) (epoch : Ep
     | none => throw (.indexOutOfRange position)
   return drawn.mergeSort
 
-/-- PQ `compute_attesting_set`, at spec fa80959a1 (WIP mirror of pq-fast/gloas-min-ring
-fa80959a1): the attesting set of an epoch with a core, and an orbit drawn from the other
-candidates, whose number it records. -/
+/-- A list of validator indices as `AttestingSetIndices`, or `listFull` past
+`ATTESTING_SET_LIMIT`, where SSZ raises. -/
+def toAttestingSetIndices (indices : List ValidatorIndex) :
+    Except AccessorError (AttestingSetIndices preset) :=
+  if bound : indices.toArray.size ≤ preset.ATTESTING_SET_LIMIT.toNat then .ok ⟨indices.toArray, bound⟩
+  else .error (.listFull preset.ATTESTING_SET_LIMIT.toNat)
+
+/-- PQ `compute_attesting_set`, at spec 0ea9ee01d (WIP mirror of pq-fast/gloas-min-ring
+0ea9ee01d): the attesting set of an epoch with a core, and an orbit drawn from the other
+candidates, whose number it records.
+
+The orbit is drawn first. The container then checks its fields in order: the core and the orbit
+against `ATTESTING_SET_LIMIT`, which is where the spec checks `CORE_SIZE + ORBIT_SIZE ≤
+ATTESTING_SET_LIMIT`, then the count of the pool as a `Uint64`. -/
 def computeAttestingSet (config : Config) (state : BeaconState preset fork) (epoch : Epoch)
-    (core candidates : List ValidatorIndex) : Except AccessorError AttestingSet := do
+    (core candidates : List ValidatorIndex) : Except AccessorError (AttestingSet preset) := do
   let pool := candidates.filter (!core.contains ·)
   let orbit ← computeOrbit config state epoch pool
+  let core ← toAttestingSetIndices core
+  let orbit ← toAttestingSetIndices orbit
   let count ← liftArith (ofNatChecked pool.length)
-  return ⟨epoch, ⟨core.toArray⟩, ⟨orbit.toArray⟩, count⟩
+  return ⟨epoch, core, orbit, count⟩
 
 end EthLib.Consensus

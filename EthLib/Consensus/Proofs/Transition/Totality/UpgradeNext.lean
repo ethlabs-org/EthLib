@@ -100,7 +100,7 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
   obtain ⟨out, outOk⟩ := computeValidators_exists_ok_of_lt (delay :=
     config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY) delayRoom
   obtain ⟨records, recordsOk⟩ :=
-    computeAttesterRecords_exists_ok (maxActive := config.MAX_ACTIVE_VALIDATORS) registered
+    computeAttesterRecords_exists_ok (maxActive := config.CORE_SIZE) registered
   unfold upgradeToPq
   simp only [outOk, recordsOk, bind, Except.bind, ptc, ↓reduceDIte, pure, Except.pure]
   -- The lookahead is drawn on the upgraded state.

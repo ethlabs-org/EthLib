@@ -625,8 +625,8 @@ private theorem processSeatUpdates_total {config : Config} {u : BeaconState pres
   rw [outsideOk']
   dsimp only
   obtain ⟨nodup, inside⟩ := newcomers_nodup (config := config) (pq := pq) indexable
-  let free := config.MAX_ACTIVE_VALIDATORS.toNat -
-    min (getSeatHolders u pq).length config.MAX_ACTIVE_VALIDATORS.toNat
+  let free := config.CORE_SIZE.toNat -
+    min (getSeatHolders u pq).length config.CORE_SIZE.toNat
   let displaced := (outside.mergeSort fun x y =>
     decide (x.1 < y.1) || x.1 == y.1 && decide (y.2 ≤ x.2)).map (·.2)
   let pairs := ((newcomers config u pq).drop free).zip displaced
@@ -979,7 +979,7 @@ theorem seatPass_total_of_pq {config : Config}
     (headroom : (max (state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq))
       firstEpoch).toNat + (effectiveBalanceSum state + balanceSum state) /
         (preset.MIN_ACTIVATION_BALANCE.toNat + 1) +
-        min config.MAX_ACTIVE_VALIDATORS.toNat state.validators.data.size + remaining <
+        min config.CORE_SIZE.toNat state.validators.data.size + remaining <
           2 ^ 64) :
     ∃ pruned seated after, pruneAttesterRecords state pq = .ok pruned ∧
       processSeatUpdates config pruned pq = .ok seated ∧
@@ -994,7 +994,7 @@ theorem seatPass_total_of_pq {config : Config}
   have summed : effectiveBalanceSum state < 2 ^ 64 := by omega
   replace headroom : (max (state.earliestConsolidationEpoch electra) firstEpoch).toNat +
       (effectiveBalanceSum state + balanceSum state) / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) +
-        min config.MAX_ACTIVE_VALIDATORS.toNat state.validators.data.size + remaining < 2 ^ 64 :=
+        min config.CORE_SIZE.toNat state.validators.data.size + remaining < 2 ^ 64 :=
     headroom
   -- The prune writes only the records.
   obtain ⟨updated, prunedOk, -, cursor1, validatorsP, heldU⟩ := pruneAttesterRecords_total held
@@ -1111,7 +1111,7 @@ theorem seatPass_total_of_pq {config : Config}
       obtain ⟨i, mi, rfl⟩ := List.mem_map.mp m
       exact inside i mi))
   have countLe : (newcomers config updated pq).length ≤
-      min config.MAX_ACTIVE_VALIDATORS.toNat state.validators.data.size := by
+      min config.CORE_SIZE.toNat state.validators.data.size := by
     refine Nat.le_min.mpr ⟨?_, ?_⟩
     · unfold newcomers getTopSeatCandidates
       dsimp only
