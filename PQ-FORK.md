@@ -483,11 +483,13 @@ Its `ptcRoom` uses the actual count times `registryLoad state`, which bounds the
 These are sufficient bounds on the number of draws, not necessary conditions for termination.
 Neither `EpochDraws.drawsEnd` nor `DrawsAtCap.drawsEnd` needs the draft `ptcSmall` premise or `ptcSize_le_presets`.
 
-`RunConditions.loadRoom` replaces `preset.PTC_SIZE.toNat * start.load < 2 ^ 64` with `∀ fork, (ptcSize preset fork).toNat * start.load < 2 ^ 64`.
+`RunConditions.loadRoom` replaces `preset.PTC_SIZE.toNat * start.load < 2 ^ 64` with `(max preset.PTC_SIZE preset.PTC_SIZE_PQ).toNat * start.load < 2 ^ 64` (`Totality/RunStep.lean:115–133`).
 Its sync and geometry conditions do not change.
-This certificate covers every fork, so it strengthens the old generic starting condition even for a run that ends before PQ.
-Mainnet and minimal recover it from the registry load bound of `2^40`.
-For a PQ count of `2^63`, load 2 exhausts the arithmetic room despite the old bound; load 1 fits even when `ptcSmall` fails.
+The same bundle requires `ptcPq : PTC_SIZE_PQ ≤ PTC_SIZE`, so the max equals the old `PTC_SIZE` for every admissible `RunConditions`.
+A PQ size of `2^63` with load 2 separates only the isolated products; it violates `ptcPq`, so it does not separate the full bundles.
+The field gives enough arithmetic room; it is not necessary for a particular draw to end.
+On mainnet the product is `512 · 2^22 = 2^31`, far below `2^64`; at the general load cap of `2^40` it is at most `2^49` on mainnet and `2^44` on minimal.
+Review: 9762 ACCEPT of the arithmetic, ACCEPT-WITH-CHANGE of this wording, applied here ([#13/7546585822](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7546585822)).
 
 An independent OpenAI reviewer approved the Anthropic-authored contracts at `d58c6f455` and checked the arithmetic controls at `3b5c3a08`.
 The changes affect `RunStep`, `ChainHolds` and their mainnet instances; `Run`, `AltairWitness` and the two `Upgrades` transports need proof changes only.
@@ -1386,7 +1388,7 @@ From cursor-a, `processEpoch_consolidation_charged` reads `RecordsKept` at the s
 `Run.runCharged`, `Run.earliestConsolidationEpoch_ne_far`, `Run.horizon` and `Run.horizon_ne_far` take `Invariant` at the anchor and read the records along the run.
 `Run.split_ne_far` reads the invariant from genesis, so its statement is unchanged; `NearExitKept.transport_of_pqRun` takes `Invariant` at its PQ anchor.
 
-`RunConditions.loadRoom` bounds the committee load with `max PTC_SIZE PTC_SIZE_PQ`, so it covers the PQ committee size; mainnet and minimal are unchanged, checked by `decide` ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508087068); GPT review pending).
+`RunConditions.loadRoom` bounds the committee load with `max PTC_SIZE PTC_SIZE_PQ`, so it covers the PQ committee size; mainnet and minimal are unchanged, checked by `decide` ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508087068); 9762 ACCEPT, [#13/7546585822](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7546585822)).
 
 The ChainHolds route to PQ takes per-epoch inputs, `ChainEpochInputs`, vacuous before PQ.
 The reserve input charges `reserveIssuanceAt` against lane B's stake-based charge in `potentialTop` and `ChainCharge`; an equality to zero was rejected, because the reserve earns at PQ.
@@ -1431,15 +1433,17 @@ Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/wo
 - **Declarations:** `processOperations_currentSyncCommittee`, `processOperations_syncCommittee_activation_assigned`, `processBlockExecution_currentSyncCommittee`, `processParentExecutionPayload_currentSyncCommittee`, `processBlock_currentSyncCommittee`, `Run.syncCommittee_activation_bounded`, `Run.syncCommittee_activation_assigned`, `Run.syncCommittee_keys`, `Run.currentSyncCommittee_eq_of_same_period` and `Run.currentSyncCommittee_eq_nextSyncCommittee_of_next_period`, in `Proofs/Transition/SyncCommitteeProvenance`.
 - **Before:** each took `.altair ≤ fork`, or `.altair ≤ x.fork` and `.altair ≤ y.fork` for a run.
 - **After:** each takes the guard of the sync committee fields, `.altair ≤ fork ∧ fork < .pq`, for every state it reads; the conclusions are unchanged.
+  For the two run comparisons the guards at the two endpoints are not independent: fork monotonicity gives the inner halves from `.altair ≤ x.fork` and `y.fork < .pq`.
 - **Reason:** the sync committee fields exist only from Altair to before PQ, so the old statements no longer type-check.
   Kernel-checked controls: the guard holds at Altair and Heze and has no proof at PQ; every lookup on a PQ state refuses with code 400; at Heze the epoch of the state selects the current committee.
-- **Callers:** `SyncCommitteesReachable:34` passes the narrowed guard, and `syncCommitteesResponse_error_code_of_run` keeps its statement.
-  Readers to migrate are in `EffectiveKept`, `ValidatorStep`, `HonestBlock`, `BranchLedger`, `EpochReads` and the fast-confirmation `PinDriftBound` files.
+- **Callers:** `SyncCommitteesReachable:34` passes the narrowed guard inside its keys callback, and `syncCommitteesResponse_error_code_of_run` keeps its all-fork statement.
+  The code 400 is the implementation's lookup behaviour, not a status code that the PQ spec prescribes.
+  Readers include `EffectiveKept`, `ValidatorStep`, `HonestBlock`, `BranchLedger`, `EpochReads` and the fast-confirmation `PinDriftBound` files; current callers already pass the guard.
 - **Checks:** on `d7fc7e88c`, `lake build --wfail` passes for both modules with their real imports.
   `lake exe check-decls` on both reports 0 findings.
   `#print axioms` gives only `propext`, `Classical.choice` and `Quot.sound` for each public theorem.
   The proofs read the lifecycle of the registry only before PQ; from PQ the guard has no proof.
-- **Review:** pending an independent review.
+- **Review:** 9762 ACCEPT of all ten guards, since PQ removes the fields (beacon-chain.md:220–222 at `71f90794f`); ACCEPT-WITH-CHANGE of the wording, applied here ([#13/7546585822](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7546585822)).
 
 ## The base reward of a block reads the curve
 
