@@ -649,6 +649,131 @@ theorem BaseRewardRoom.of_deficit
   unfold BaseRewardRoom
   omega
 
+/-- From Altair, a flag's participating balance at the previous epoch is bounded by the epoch now.
+
+It is at most the plain active and reserve sums now, plus the stake that stops being active.
+
+Each participant was active at the previous epoch, so it is active now or it leaves. -/
+theorem sumMarked_participating_le (indexable : state.RegistryIndexable)
+    (altair : .altair ≤ fork) {flagIndex : UInt64} {indices : List ValidatorIndex}
+    (computed : getUnslashedParticipatingIndices state altair flagIndex (getPreviousEpoch state) =
+      .ok indices) :
+    sumMarked state.validators.data (markIndices state.validators.data.size indices) ≤
+      activeEffectiveSum state (getCurrentEpoch state) +
+        reserveEffectiveSum state (getCurrentEpoch state) + exitingStake state := by
+  refine sumMarked_le_of_previous _ fun j inside marked => ?_
+  simp only [getElem?_markIndices, inside, ↓reduceIte, Option.getD_some,
+    List.any_eq_true] at marked
+  obtain ⟨index, member, named⟩ := marked
+  have at_ : index.toNat = j := by simpa using named
+  have activeIndex := (mem_getUnslashedParticipatingIndices computed index member).1
+  obtain ⟨validator, found, attesting⟩ :=
+    (mem_getActiveValidatorIndices_of_indexable indexable).mp activeIndex
+  have same : state.validators.data[j] = validator := by
+    subst at_
+    exact Option.some.inj ((Array.getElem?_eq_getElem inside).symm.trans found)
+  rw [same]
+  exact isActiveValidator_of_isAttestingAtFork found attesting
+
+/-- From PQ, a flag's participating balance at the previous epoch is bounded by the curve total.
+
+It is at most the total that the base reward reads, plus the stake that stops being active.
+
+That total is the active total, floored at one increment, plus the reserve. -/
+theorem participating_le_baseTotal_add_exitingStake {config : Config} (pq : .pq ≤ fork)
+    (altair : .altair ≤ fork) (within : state.RegistryWithinLimit)
+    (summed : effectiveBalanceSum state < 2 ^ 64) {flagIndex : UInt64}
+    {indices : List ValidatorIndex}
+    (computed : getUnslashedParticipatingIndices state altair flagIndex (getPreviousEpoch state) =
+      .ok indices)
+    {participating : Gwei} (participatingOk : getTotalBalance state indices = .ok participating)
+    {baseTotal : Gwei} (baseTotalOk : getBaseRewardTotal config state = .ok baseTotal) :
+    participating.toNat ≤ baseTotal.toNat + exitingStake state := by
+  have marked := sumMarked_participating_le within.indexable altair computed
+  obtain ⟨-, fits, rfl⟩ := getTotalBalance_ok_iff.mp participatingOk
+  obtain ⟨active, activeOk, -, -⟩ := getTotalActiveBalance_exists_ok within summed
+  have activeValue := getTotalActiveBalance_eq_activeEffectiveSum activeOk
+  obtain ⟨reserve, reserveOk, reserveValue⟩ := getTotalReserveBalance_eq within summed
+  simp only [getBaseRewardTotal, activeOk, pq, ↓reduceIte, reserveOk, liftArith,
+    Except.mapError, bind, Except.bind] at baseTotalOk
+  split at baseTotalOk
+  · cases baseTotalOk
+  · rename_i sum added
+    obtain ⟨-, value⟩ := addChecked_ok_iff.mp added
+    cases baseTotalOk
+    rw [value, activeValue, reserveValue, UInt64.max_def]
+    split
+    · rw [Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt fits]
+      omega
+    · omega
+
+/-- On mainnet, a flag's numerator fits at 8192 ETH and a budget of 2^57 Gwei.
+
+The stake that stops being active must be at most 2 * 10^16 Gwei.
+
+The participating increments are at most the total plus that stake, and a weight is at most 26. -/
+theorem flagNumerator_mainnet_pq {total exiting perIncrement participating weight : Nat}
+    (low : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ total) (high : total ≤ 2 ^ 57)
+    (slack : exiting ≤ 2 * 10 ^ 16)
+    (per : perIncrement ≤ Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat *
+      Preset.mainnet.BASE_REWARD_FACTOR.toNat / total.sqrt)
+    (part : participating * Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ total + exiting)
+    (heavy : weight ≤ 26) :
+    Preset.mainnet.MAX_EFFECTIVE_BALANCE_PQ.toNat /
+        Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat * perIncrement * weight *
+      participating < 2 ^ 64 := by
+  -- The base reward is the whole increments of 8192 ETH, times the reward of one increment.
+  --
+  -- That reward times the square root of the total is at most the increment times 64.
+  have inc : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat = 10 ^ 9 := by decide
+  have factor : Preset.mainnet.BASE_REWARD_FACTOR.toNat = 64 := by decide
+  have cap : Preset.mainnet.MAX_EFFECTIVE_BALANCE_PQ.toNat / 10 ^ 9 = 8192 := by decide
+  rw [inc] at low per part
+  rw [factor] at per
+  rw [inc, cap]
+  -- The square root of the total lies between those of one increment and of the budget.
+  have rootLow : 31622 ≤ total.sqrt := by
+    have := Nat.sqrt_le_sqrt low
+    have root : (10 ^ 9 : Nat).sqrt = 31622 := (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+    omega
+  have rootHigh : total.sqrt ≤ 379625062 := by
+    have := Nat.sqrt_le_sqrt high
+    have root : (2 ^ 57 : Nat).sqrt = 379625062 := (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+    omega
+  have below : total < (total.sqrt + 1) * (total.sqrt + 1) := Nat.lt_succ_sqrt total
+  set r := total.sqrt
+  have perRoot : perIncrement * r ≤ 10 ^ 9 * 64 :=
+    Nat.le_trans (Nat.mul_le_mul_right _ per) (Nat.div_mul_le_self _ _)
+  -- So the reward of one increment times the participating increments times the root is bounded.
+  have product : perIncrement * participating * r * 10 ^ 9 ≤
+      10 ^ 9 * 64 * ((r + 1) * (r + 1) + 2 * 10 ^ 16) := by
+    calc perIncrement * participating * r * 10 ^ 9
+        = (perIncrement * r) * (participating * 10 ^ 9) := by
+          rw [Nat.mul_assoc, Nat.mul_assoc, Nat.mul_assoc, Nat.mul_left_comm participating]
+      _ ≤ (10 ^ 9 * 64) * (total + exiting) := Nat.mul_le_mul perRoot part
+      _ ≤ 10 ^ 9 * 64 * ((r + 1) * (r + 1) + 2 * 10 ^ 16) := by
+        apply Nat.mul_le_mul_left; omega
+  have reduced : perIncrement * participating * r ≤ 64 * ((r + 1) * (r + 1) + 2 * 10 ^ 16) := by
+    have := Nat.le_of_mul_le_mul_right
+      (by calc perIncrement * participating * r * 10 ^ 9 ≤ _ := product
+            _ = 64 * ((r + 1) * (r + 1) + 2 * 10 ^ 16) * 10 ^ 9 := by
+              rw [Nat.mul_comm (10 ^ 9) 64, Nat.mul_assoc, Nat.mul_comm (10 ^ 9),
+                Nat.mul_assoc]) (by decide)
+    exact this
+  have small : perIncrement * participating ≤ 41 * 10 ^ 12 := by
+    refine Nat.le_of_not_lt fun over => ?_
+    have grown : (41 * 10 ^ 12 + 1) * r ≤ perIncrement * participating * r :=
+      Nat.mul_le_mul_right _ over
+    have square : (r + 1) * (r + 1) ≤ (r + 1) * 379625063 := Nat.mul_le_mul_left _ (by omega)
+    omega
+  calc 8192 * perIncrement * weight * participating
+      = 8192 * weight * (perIncrement * participating) := by
+        rw [Nat.mul_assoc 8192 weight, Nat.mul_assoc 8192 perIncrement, Nat.mul_assoc,
+          Nat.mul_assoc, Nat.mul_left_comm weight]
+    _ ≤ 8192 * 26 * (41 * 10 ^ 12) :=
+        Nat.mul_le_mul (Nat.mul_le_mul_left _ heavy) small
+    _ < 2 ^ 64 := by decide
+
 /-- From Altair, the deltas of a flag succeed under bounds.
 
 The total active balance must be at least one increment and at most the budget or one increment.
