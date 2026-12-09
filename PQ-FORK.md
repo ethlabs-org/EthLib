@@ -56,6 +56,14 @@ The library mirrors it line for line; the proofs are not yet ported.
 - **Epoch arithmetic in `get_fork_choice_indices`.** `Epoch` is a `uint64`, so `epoch + 1` is range-checked. `getForkChoiceIndices` computes the successor once with `addChecked`, before the comparison, then compares it with the store epoch and reuses it as `next_epoch` (r693). As in the old tally, a set member outside the registry is dropped from `forkChoiceBalances`, where the spec's `state.validators[index]` raises.
 - **Dead PQ branches.** Since 7f27e3d9f no PQ path of the executable spec reaches the PQ branches of `attestsIn` and `committeeWeightOf`: fast confirmation filters by `getForkChoiceIndices` from PQ. They stay because five fast-confirmation proof modules (Basic, Indicators, MarginDrift, SourceWindowMargin, HistoricalTransport) still state their PQ lemmas through them. Removing them now would change definitions that lane D is porting. They go when lane D moves those proofs to the voter set; their doc comments say so.
 
+### Open mirror gaps
+
+Each gap is **open, owner R5** (r693).
+
+- (a) The PQ attestation has no Beacon API event: `objectEventOf` returns none for `GossipMessage.singleAttestationPq`, since `ObjectEvent.singleAttestation` carries the BLS `SingleAttestation`.
+- (b) The Beacon API submit path is still BLS at PQ: `PoolRequest.singleAttestations` decodes and publishes the BLS `SingleAttestation`. It is fixed when the API layer is in scope.
+- (c) `validateSingleAttestationPq` has no proofs. They will take the shape of the gossip lemmas before PQ: the result once its inputs are computed, accept exactly when the checks of p2p-interface.md:548–604 pass, and the reject and ignore reasons.
+
 ### Proofs that the ring breaks
 
 `lake build Proofs` at the head of this mirror stops in 368 proof modules. Eleven fail on their own; the other 357 import one of them and are not checked. Of the 368, 119 name a removed object, such as `AttesterRecord`, `hasSeat` or `processSeatUpdates`.
