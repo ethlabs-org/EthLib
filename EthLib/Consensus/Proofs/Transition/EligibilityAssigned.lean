@@ -1,7 +1,6 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.Committees
-public import EthLib.Consensus.Proofs.Transition.PqDeposits
 public import EthLib.Consensus.Transition.UpgradePq
 import EthLib.Consensus.Proofs.Mutators
 import EthLib.Consensus.Proofs.Churn
@@ -10,7 +9,6 @@ import EthLib.Consensus.Proofs.Transition.Block
 import EthLib.Consensus.Proofs.Transition.EpochPending
 import EthLib.Consensus.Proofs.Transition.EpochDecomposition
 import EthLib.Consensus.Proofs.Transition.BuilderPayments
-import EthLib.Consensus.Proofs.Transition.PqSeatWrites
 import EthLib.Consensus.Proofs.Transition.Operations
 -- The block proof reads `marksKept_processBlock`, a private theorem of this module.
 import all EthLib.Consensus.Proofs.Transition.ActiveKept

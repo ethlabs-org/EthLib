@@ -78,7 +78,7 @@ Every registration names a validator of the registry.
 The PQ payload committee is at most the one before.
 
 The proposers of the upgrade epoch and of the lookahead are drawable on the upgraded registry. -/
-theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
+theorem upgradeToPqMerged_exists_ok {pre : BeaconState preset .hegota}
     (delayRoom : (getCurrentEpoch pre).toNat +
       config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64)
     (registered : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
@@ -96,12 +96,12 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
           (pre.validatorPqRegistrations (by decide)).data →
         ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
           ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)) :
-    ∃ post, upgradeToPq config pre = .ok post := by
+    ∃ post, upgradeToPqMerged config pre = .ok post := by
   obtain ⟨out, outOk⟩ := computeValidators_exists_ok_of_lt (delay :=
     config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY) delayRoom
   obtain ⟨records, recordsOk⟩ :=
-    computeAttesterRecords_exists_ok (maxActive := config.MAX_ACTIVE_VALIDATORS) registered
-  unfold upgradeToPq
+    computeAttesterRecords_exists_ok (maxActive := config.CORE_SIZE) registered
+  unfold upgradeToPqMerged
   simp only [outOk, recordsOk, bind, Except.bind, ptc, ↓reduceDIte, pure, Except.pure]
   -- The lookahead is drawn on the upgraded state.
   --
@@ -123,6 +123,43 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
     refine ⟨{ post with proposerLookahead := fun _ => l }, ?_⟩
     simp only [liftAccessor, Except.mapError, ok, bind, Except.bind, pure, Except.pure]
   exact drawn _ rfl rfl rfl rfl
+
+/-- The upgrade to PQ succeeds on a Heze state with no consolidation entry.
+
+The merge then keeps the state (`mergeConsolidationRegistrations_eq_self`), the merged upgrade
+succeeds as `upgradeToPqMerged_exists_ok` says, and the restart of the departure queues is assumed
+to succeed on its result. -/
+theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
+    (slots : preset.SLOTS_PER_EPOCH ≠ 0)
+    (keys : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
+      isPqConsolidation r.pqData = false)
+    (delayRoom : (getCurrentEpoch pre).toNat +
+      config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64)
+    (registered : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
+      r.validatorIndex.toNat < pre.validators.data.size)
+    (ptc : preset.PTC_SIZE_PQ.toNat ≤ preset.PTC_SIZE.toNat)
+    (seedRoom : (getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat +
+      preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (slotRoom : ((getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) *
+      preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64)
+    (drawable : ∀ delay out, computeValidators delay pre = .ok out →
+      ∀ post : BeaconState preset .pq, post.validators.data = out →
+        post.randaoMixes.elements = pre.randaoMixes.elements →
+        (post.validatorPqRegistrations (by decide)).data =
+          (pre.validatorPqRegistrations (by decide)).data →
+        ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
+          ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64))
+    (restart : ∀ mid, upgradeToPqMerged config pre = .ok mid →
+      ∃ post, restartDepartureQueues config mid = .ok post) :
+    ∃ post, upgradeToPq config pre = .ok post := by
+  obtain ⟨mid, upgraded⟩ := upgradeToPqMerged_exists_ok delayRoom registered ptc seedRoom
+    lookahead slotRoom drawable
+  obtain ⟨post, restarted⟩ := restart mid upgraded
+  refine ⟨post, ?_⟩
+  unfold upgradeToPq
+  simp only [mergeConsolidationRegistrations_eq_self slots keys, liftAccessor, Except.mapError,
+    bind, Except.bind, upgraded, restarted]
 
 /-- A registered index of a Heze state is the index of one of its registrations. -/
 theorem mem_pqRegisteredIndices {pre : BeaconState preset .hegota} {index : Nat}

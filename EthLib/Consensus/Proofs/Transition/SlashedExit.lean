@@ -8,7 +8,6 @@ import EthLib.Consensus.Proofs.Mutators
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.BlockStep
 import EthLib.Consensus.Proofs.Transition.Committees
-import EthLib.Consensus.Proofs.Transition.PqReserveExit
 import EthLib.Consensus.Proofs.Transition.RegisteredEligible
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.StateTransition

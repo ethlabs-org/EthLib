@@ -3,7 +3,6 @@ module
 public import EthLib.Consensus.Proofs.Transition.Committees
 import EthLib.Consensus.Proofs.Mutators
 import EthLib.Consensus.Proofs.Transition.Block
-import EthLib.Consensus.Proofs.Transition.PqSeatWrites
 -- The registry proof reads `updateRegistryEntryElectra_other` and
 -- `seatWritten_processSeatUpdates`, private theorems of this module.
 import all EthLib.Consensus.Proofs.Transition.EligibilityAssigned

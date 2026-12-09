@@ -1379,8 +1379,8 @@ theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody prese
         ⟨collected.1, collected.2.1, forall₂_imp_of_mem collected.2.2
           fun g _ member group => group.transport (readsI g member)⟩
       have pqRoomI : BaseRewardRoom input := by
-        unfold BaseRewardRoom activeEffectiveSum reserveEffectiveSum reserveEntry
-        rw [currentI, activeI, validatorsI]
+        unfold BaseRewardRoom stakeEffectiveSum
+        rw [currentI, validatorsI]
         exact pqRoom
       have participationI : ParticipationMatches input := fun altair => by
         rw [kept.previousParticipation, kept.currentParticipation, validatorsI]

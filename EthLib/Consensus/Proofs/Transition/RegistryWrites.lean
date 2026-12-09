@@ -2,7 +2,6 @@ module
 
 public import EthLib.Consensus.Proofs.Frames
 public import EthLib.Consensus.Proofs.Transition.Requests
-import EthLib.Consensus.Proofs.Transition.PqReserveExit
 
 /-!
 # Proofs: the deposits and the requests write only the registry fields

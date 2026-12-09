@@ -172,7 +172,8 @@ def processParentRequests (config : Config) (checks : SignatureChecks)
     (processBuilderDepositRequest config checks · gloas ·) state
   let state ←
     (requests.builderExits gloas).data.foldlM (processBuilderExitRequest config · gloas ·) state
-  -- PQ keeps the Heze lists in the commitment, but processes neither registration handler.
+  -- From PQ no registration request is processed: validators register only by deposit, and
+  -- builders no longer register (spec e181c0d1e, WIP mirror of pq-fast/gloas-min-ring e181c0d1e).
   if pq : .pq ≤ fork then
     let state ← (requests.validatorPreregistrations pq).data.foldlM
       (processValidatorPreregistrationRequest · pq ·) state

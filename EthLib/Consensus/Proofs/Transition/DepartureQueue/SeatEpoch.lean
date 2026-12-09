@@ -7,7 +7,6 @@ import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Sites
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Charges
 import all EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.ActiveTotal
-import EthLib.Consensus.Proofs.Transition.AttesterRecordsWellFormed
 import EthLib.Consensus.Proofs.Transition.PendingDepositActivity
 import EthLib.Consensus.Proofs.Transition.Totality.PqDepositCreditFrame
 
@@ -302,7 +301,7 @@ private theorem replace_step {f : Fork} {electra : .pectra ≤ f} {pq : .pq ≤ 
         getCurrentEpoch u < (records u pq)[k].attesterExitEpoch)
     (bound : ref replaced ≤ balance)
     (entrant : balance.toNat ≤ max (ref index).toNat
-      (max preset.MIN_ACTIVATION_BALANCE.toNat preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat))
+      (capMaxAt preset f).toNat)
     (replace : replaceAttestingValidator config u pq replaced index balance = .ok t) :
     ∃ called : IndexedDepartureCall preset config,
       called.index = some replaced.toNat ∧ SeatRun ref electra pq u t [called] := by
@@ -355,21 +354,18 @@ private theorem replace_step {f : Fork} {electra : .pectra ≤ f} {pq : .pq ≤ 
       subst last
       exact absurd rfl finite
 
-/-- A seat balance is at most the effective balance or the larger cap. -/
+/-- A seat balance is at most the effective balance or the largest cap of its fork. -/
 private theorem seat_le {f : Fork} {u : BeaconState preset f} {index : ValidatorIndex}
-    {seat : Gwei} (computed : getSeatEffectiveBalance u index = .ok seat) :
-    seat.toNat ≤ max (effectiveAtIndex u index).toNat
-      (max preset.MIN_ACTIVATION_BALANCE.toNat preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) := by
+    (caps : CapOrder preset) {seat : Gwei}
+    (computed : getSeatEffectiveBalance u index = .ok seat) :
+    seat.toNat ≤ max (effectiveAtIndex u index).toNat (capMaxAt preset f).toNat := by
   simp only [getSeatEffectiveBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq]
     at computed
   obtain ⟨v, found, _, _, rfl⟩ := computed
   have read := getValidator_eq_ok_iff.mp found
   have effective : effectiveAtIndex u index = v.effectiveBalance := by
     simp [effectiveAtIndex, read]
-  have cap : (getMaxEffectiveBalance preset v).toNat ≤
-      max preset.MIN_ACTIVATION_BALANCE.toNat preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
-    unfold getMaxEffectiveBalance
-    split <;> omega
+  have cap := UInt64.le_iff_toNat_le.mp (withdrawalMaxEffectiveBalance_le_capMaxAt caps f v)
   rw [effective, UInt64.toNat_max, UInt64.toNat_min]
   omega
 
@@ -424,7 +420,7 @@ private theorem replaces_run {f : Fork} {electra : .pectra ≤ f} {pq : .pq ≤ 
       (∀ p ∈ ps, ∀ (x : BeaconState preset f) (seat : Gwei), Keep w x →
         getSeatEffectiveBalance x p.1 = .ok seat → ref p.2 ≤ seat ∧
           seat.toNat ≤ max (ref p.1).toNat
-            (max preset.MIN_ACTIVATION_BALANCE.toNat preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)) →
+            (capMaxAt preset f).toNat) →
       ps.foldlM (init := u) (fun state (index, replaced) => do
           let seatBalance ← getSeatEffectiveBalance state index
           replaceAttestingValidator config state pq replaced index seatBalance) = .ok t →
@@ -501,13 +497,16 @@ private theorem holder_le_top {f : Fork} {pq : .pq ≤ f} {w : BeaconState prese
 
 A newcomer has no record, since every record names an activated validator. -/
 private theorem seats_run {f : Fork} {electra : .pectra ≤ f} {pq : .pq ≤ f}
-    {w t : BeaconState preset f}
+    {w t : BeaconState preset f} (caps : CapOrder preset) (ref : ValidatorIndex → Gwei)
+    -- A holder's reference is at most its effective balance at the pass.
+    (low : ∀ x, hasSeat w pq x = true → ref x ≤ effectiveAtIndex w x)
+    -- Every effective balance at the pass is at most its reference or the fork's top cap.
+    (high : ∀ j, (effectiveAtIndex w j).toNat ≤ max (ref j).toNat (capMaxAt preset f).toNat)
     (activated : ∀ r ∈ records w pq, ∃ v, w.validators.data[r.validatorIndex.toNat]? = some v ∧
       v.activationEpoch ≠ FAR_FUTURE_EPOCH)
     (indexable : w.validators.data.size ≤ 2 ^ 64)
     (computed : processSeatUpdates config w pq = .ok t) :
-    ∃ calls : List (IndexedDepartureCall preset config),
-      SeatRun (effectiveAtIndex w) electra pq w t calls := by
+    ∃ calls : List (IndexedDepartureCall preset config), SeatRun ref electra pq w t calls := by
   unfold processSeatUpdates at computed
   obtain ⟨churn, -, computed⟩ := bind_ok_iff.mp computed
   split at computed
@@ -596,8 +595,9 @@ private theorem seats_run {f : Fork} {electra : .pectra ≤ f} {pq : .pq ≤ f}
         · cases candidate
         · exact ⟨_, ‹_›⟩
       have same := keep.effectiveAtIndex uFound
-      refine ⟨UInt64.le_trans (holder_le_top top notTop ((holderIff _).mp heldIn).2 found far)
-        ?_, same ▸ seat_le seatOk⟩
+      refine ⟨UInt64.le_trans (low _ ((holderIff _).mp heldIn).2)
+        (UInt64.le_trans (holder_le_top top notTop ((holderIff _).mp heldIn).2 found far) ?_),
+        (same ▸ seat_le caps seatOk).trans (max_le (high p.1) (Nat.le_max_right _ _))⟩
       obtain ⟨wv, wOk, wLe⟩ := effectiveBalance_le_getSeatEffectiveBalance seatOk
       have atW : effectiveAtIndex x p.1 = wv.effectiveBalance := by
         simp [effectiveAtIndex, getValidator_eq_ok_iff.mp wOk]
@@ -627,10 +627,9 @@ private theorem addValidator_quiet {f : Fork} (electra : .pectra ≤ f)
     · cases computed
 
 /-- A pending deposit keeps the exit and effective balance of each validator. -/
-private theorem keep_of_deposit {f : Fork} {pq : .pq ≤ f} {a b : BeaconState preset f}
-    {d : PendingDeposit} (run : applyPendingDepositPq config checks a pq d = .ok b) :
-    Keep a b := fun p v found => by
-  obtain ⟨w, read, exit, -, -⟩ := (farWrites_applyPendingDepositPq run).validators p v found
+private theorem keep_of_deposit {f : Fork} {a b : BeaconState preset f} {d : PendingDeposit}
+    (run : applyPendingDeposit config checks a d = .ok b) : Keep a b := fun p v found => by
+  obtain ⟨w, read, exit, -, -⟩ := (farWrites_applyPendingDeposit run).validators p v found
   obtain ⟨w', read', effective⟩ := applyPendingDeposit_effectiveBalance_at run p v found
   obtain rfl := Option.some.inj (read.symm.trans read')
   exact ⟨w, read, exit, effective⟩
@@ -653,129 +652,45 @@ private theorem ActiveRef.of_run {f : Fork} {ref other : ValidatorIndex → Gwei
   rw [run.keep.effectiveAtIndex read]
   exact held j active
 
-/-- A top-up books one call when its validator replaces a holder, and else nothing. -/
-private theorem topUp_run {f : Fork} {electra : .pectra ≤ f} {pq : .pq ≤ f}
-    {ref : ValidatorIndex → Gwei} {a b : BeaconState preset f} {index : ValidatorIndex}
-    {amount : Gwei} (held : ActiveRef ref a)
-    (computed : applyTopUp config a pq index amount = .ok b) :
-    ∃ calls : List (IndexedDepartureCall preset config), SeatRun ref electra pq a b calls := by
-  unfold applyTopUp at computed
-  obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp computed
-  obtain ⟨inside, -, same⟩ := increaseBalance_eq_ok_iff.mp credit
-  have first : SeatRun (config := config) ref electra pq a credited [] := by
-    rw [same]
-    exact .of_quiet ref rfl rfl (fun _ => rfl) (.of_data rfl) rfl
-  have heldC : ActiveRef ref credited := by
-    rw [same]
-    exact held
-  split at rest
-  case isFalse =>
-    cases rest
-    exact ⟨[], first⟩
-  rename_i refill
-  obtain ⟨seat, seatOk, rest⟩ := bind_ok_iff.mp rest
-  obtain ⟨⟨t', won⟩, replaced, rest⟩ := bind_ok_iff.mp rest
-  cases rest
-  rcases replaceSmallestAttestingValidator_cases replaced with ⟨-, rfl⟩ | ⟨rfl, -⟩
-  · exact ⟨[], first⟩
-  obtain ⟨-, holder, v, -, -, member, vOk, lt, -, replaceOk⟩ :=
-    replaceSmallestAttestingValidator_best replaced
-  -- The refill candidate has no record and is active.
-  unfold isRefillCandidate at refill
-  split at refill
-  · cases refill
-  rename_i entrant entrantFound
-  simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at refill
-  have fresh : index ∉ (records credited pq).map (·.validatorIndex) := by
-    intro listed
-    have absent := refill.1.1.2
-    rw [show getAttesterIndices credited pq = (records credited pq).map (·.validatorIndex)
-      from rfl] at absent
-    simp [listed] at absent
-  have entrantActive : isActiveAt credited (getCurrentEpoch credited) index.toNat = true := by
-    simp only [isActiveAt, entrantFound, Option.map_some, Option.getD_some]
-    exact refill.2
-  -- The replaced holder holds a seat and attests.
-  simp only [getReplaceableValidatorIndices, List.mem_filter, Bool.and_eq_true] at member
-  obtain ⟨attesting, seated, -⟩ := member
-  have attesting := (mem_getActiveValidatorIndices_pq pq).mp attesting
-  have holderActive := (isAttestingValidator_iff.mp attesting).2
-  obtain ⟨r, found, far⟩ := find?_of_hasSeat seated
-  have effective : ref holder = v.effectiveBalance := by
-    rw [← heldC holder holderActive]
-    simp [effectiveAtIndex, getValidator_eq_ok_iff.mp vOk]
-  obtain ⟨called, -, replaceRun⟩ := replace_step (electra := electra) (ref := ref) fresh
-    (agree_mem (.refl 0 _) found)
-    (fun live k h position => by
-      obtain ⟨k', h', position', late⟩ := (Agree.refl _ _).ends found (by rw [far]; exact live)
-      rw [position] at position'
-      cases position'
-      exact late)
-    (effective ▸ UInt64.le_of_lt lt) (heldC index entrantActive ▸ seat_le seatOk) replaceOk
-  exact ⟨[] ++ [called], first.trans replaceRun⟩
+/-- From PQ, a pending deposit books no call: it keeps the records and both queues.
 
-/-- From PQ, a pending deposit books a call only for a top-up that replaces a holder. -/
+A new validator takes a seat only in the seat pass. -/
 private theorem deposit_run {f : Fork} {electra : .pectra ≤ f} {pq : .pq ≤ f}
     {ref : ValidatorIndex → Gwei} {a b : BeaconState preset f} {d : PendingDeposit}
-    (held : ActiveRef ref a) (computed : applyPendingDepositPq config checks a pq d = .ok b) :
-    ∃ calls : List (IndexedDepartureCall preset config), SeatRun ref electra pq a b calls := by
-  have slot := (applyPendingDepositPq_forkActiveAt computed).1
-  have active := (stepKeeps_applyPendingDepositPq computed).2.2 (getCurrentEpoch a)
+    (computed : applyPendingDeposit config checks a d = .ok b) :
+    SeatRun (config := config) ref electra pq a b [] := by
+  have slot := (applyPendingDeposit_forkActiveAt computed).1
+  have active := (stepKeeps_applyPendingDeposit computed).2.2 (getCurrentEpoch a)
     (getCurrentEpoch_le_activityFixedEpoch a)
-  have keep := keep_of_deposit computed
-  unfold applyPendingDepositPq at computed
-  dsimp only at computed
-  split at computed
-  · simp only [bind_ok_iff, liftAccessor_ok] at computed
-    obtain ⟨_, _, top⟩ := computed
-    exact topUp_run held top
-  obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp computed
-  cases creates
-  · cases rest
-    exact ⟨[], .refl _ _ _ _⟩
-  simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-  obtain ⟨index, _, added, add, v, found, branch⟩ := rest
-  obtain ⟨addRecords, addQueues⟩ := addValidator_quiet electra add
-  refine ⟨[], .of_quiet ref ?_ slot active keep ?_⟩
-  all_goals
-    split at branch
-    · simp only [pure, Except.pure, Except.ok.injEq] at branch
-      subst branch
-      first | exact addRecords | exact addQueues
-    · simp only [bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff] at branch
-      obtain ⟨_, -, set⟩ := branch
-      obtain ⟨_, rfl⟩ := setValidator_ok set
-      first | exact addRecords | exact addQueues
+  have queues : departureQueues electra b = departureQueues electra a :=
+    applyPendingDeposit_of (fun s t => departureQueues electra t = departureQueues electra s)
+      (fun _ => rfl) (fun one two => two.trans one)
+      (fun raised => by obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised; rfl)
+      (fun added => (addValidator_quiet electra added).2) (fun _ _ _ _ => rfl) computed
+  exact .of_quiet ref (RecordsQuietStep.of_applyPendingDeposit computed).records slot active
+    (keep_of_deposit computed) queues
 
-/-- From PQ, the pending deposits book one call for each holder that a top-up replaces. -/
+/-- From PQ, the pending deposits book no call. -/
 private theorem deposits_run {f : Fork} {electra : .pectra ≤ f} (pq : .pq ≤ f)
     {w t : BeaconState preset f}
     (computed : processPendingDepositsAtFork config checks w electra = .ok t) :
     ∃ calls : List (IndexedDepartureCall preset config),
       SeatRun (effectiveAtIndex w) electra pq w t calls := by
   unfold processPendingDepositsAtFork at computed
-  rw [dite_eq_left pq] at computed
-  refine (processPendingDeposits_of (fun a b => ActiveRef (effectiveAtIndex w) a →
-      ActiveRef (effectiveAtIndex w) b ∧ ∃ calls : List (IndexedDepartureCall preset config),
-        SeatRun (effectiveAtIndex w) electra pq a b calls)
-    (fun _ held => ⟨held, [], .refl _ _ _ _⟩)
-    (fun one two held => ?_) (fun step held => ?_)
-    (fun _ _ _ held => ⟨held, [], .of_quiet _ rfl rfl (fun _ => rfl) (.of_data rfl) rfl⟩)
-    computed (fun _ _ => rfl)).2
-  · obtain ⟨middle, first, firstRun⟩ := one held
-    obtain ⟨last, second, secondRun⟩ := two middle
-    exact ⟨last, _, firstRun.trans secondRun⟩
-  · obtain ⟨calls, run⟩ := deposit_run held step
-    exact ⟨held.of_run run, calls, run⟩
+  exact processPendingDeposits_of (fun a b => ∃ calls : List (IndexedDepartureCall preset config),
+      SeatRun (effectiveAtIndex w) electra pq a b calls)
+    (fun _ => ⟨[], .refl _ _ _ _⟩) (fun ⟨_, one⟩ ⟨_, two⟩ => ⟨_, one.trans two⟩)
+    (fun step => ⟨[], deposit_run step⟩)
+    (fun _ _ _ => ⟨[], .of_quiet _ rfl rfl (fun _ => rfl) (.of_data rfl) rfl⟩) computed
 
 /-! ## The other stages of the epoch -/
 
 /-- From PQ, every epoch stage keeps both departure queues.
 
-The registry updates and the pending deposits are the exceptions. -/
+The registry updates, the pending deposits and the seat pass are the exceptions. -/
 private theorem queues_epochStage {f : Fork} {stage : EpochStage} {s t : BeaconState preset f}
     (electra : .pectra ≤ f) (pq : .pq ≤ f) (edge : EpochStage.Edge config checks stage s t)
-    (other : stage ≠ .registry ∧ stage ≠ .pendingDeposits) :
+    (other : stage ≠ .registry ∧ stage ≠ .pendingDeposits) (seats : stage ≠ .seats := by decide) :
     departureQueues electra t = departureQueues electra s := by
   have capella : .shapella ≤ f := Nat.le_trans (by decide) electra
   have altair : .altair ≤ f := Nat.le_trans (by decide) electra
@@ -783,6 +698,7 @@ private theorem queues_epochStage {f : Fork} {stage : EpochStage} {s t : BeaconS
     ↓reduceDIte] at edge
   case registry => exact absurd rfl other.1
   case pendingDeposits => exact absurd rfl other.2
+  case seats => exact absurd rfl seats
   case justification => exact justification_departureQueues electra edge
   case inactivity => exact inactivity_departureQueues electra edge
   case rewards => exact rewards_departureQueues electra edge
@@ -898,8 +814,8 @@ private theorem PqCoverage.of_exitStep {f : Fork} {bound : Nat} {s t u : BeaconS
 /-- The exits of the unseated entrants write only validators with no exit, at the epoch.
 
 They keep the records, the slot, both departure queues and each effective balance. -/
-private theorem unseated_frame {f : Fork} (electra : .pectra ≤ f) {s t : BeaconState preset f}
-    (computed : exitUnseatedEntrants config s = .ok t) :
+private theorem unseated_frame {f : Fork} (electra : .pectra ≤ f) {pq : .pq ≤ f}
+    {s t : BeaconState preset f} (computed : exitUnseatedEntrants config s pq = .ok t) :
     t.attesterRecords = s.attesterRecords ∧ t.slot = s.slot ∧
       departureQueues electra t = departureQueues electra s ∧
       effectiveAtIndex t = effectiveAtIndex s ∧ ExitStep (getCurrentEpoch s).toNat s t := by
@@ -1068,7 +984,7 @@ private theorem frame_of_action {f : Fork} (electra : .pectra ≤ f) (pq : .pq �
       stage ≠ .effectiveBalances) (seats : stage ≠ .seats := by decide) : Frame electra a b := by
   have edge := EpochStage.action_cases.mp computed
   obtain ⟨records', validators, slot, -⟩ := edge.attesterRecords other seats
-  exact ⟨records', validators, slot, queues_epochStage electra pq edge ⟨other.1, other.2.1⟩⟩
+  exact ⟨records', validators, slot, queues_epochStage electra pq edge ⟨other.1, other.2.1⟩ seats⟩
 
 /-- A frame keeps the total active balance. -/
 private theorem Frame.total {f : Fork} {electra : .pectra ≤ f} (pq : .pq ≤ f)
@@ -1145,6 +1061,175 @@ private theorem prune_cover {f : Fork} {pq : .pq ≤ f} {a b : BeaconState prese
   rw [kept] at different
   exact absurd rfl different
 
+/-! ## Effective balances before the seat pass -/
+
+/-- A seat reads the records, the slot and the exit epoch of each validator. -/
+private theorem hasSeat_congr {f : Fork} {pq : .pq ≤ f} {a b : BeaconState preset f}
+    (records : b.attesterRecords = a.attesterRecords) (slot : b.slot = a.slot)
+    (exits : ∀ j : Nat, (b.validators.data[j]?).map (fun v : Validator => v.exitEpoch) =
+      (a.validators.data[j]?).map (fun v : Validator => v.exitEpoch)) (x : ValidatorIndex) :
+    hasSeat b pq x = hasSeat a pq x := by
+  have e := exits x.toNat
+  unfold hasSeat getAttesterRecord?
+  simp only [records, getCurrentEpoch, slot]
+  cases hr : (a.attesterRecords pq).data.find? (·.validatorIndex == x) <;>
+    cases hb : b.validators.data[x.toNat]? <;> cases ha : a.validators.data[x.toNat]? <;>
+    simp_all
+  rfl
+
+/-- With unique records, a seat after the prune is a seat before it. -/
+private theorem prune_hasSeat {f : Fork} {pq : .pq ≤ f} {a b : BeaconState preset f}
+    (unique : a.AttesterRecordsUnique) (pruned : pruneAttesterRecords a pq = .ok b)
+    {x : ValidatorIndex} (seat : hasSeat b pq x = true) : hasSeat a pq x = true := by
+  obtain ⟨sub, -, -, slot, validators⟩ := pruneAttesterRecords_records pruned
+  unfold hasSeat at seat ⊢
+  rw [getAttesterRecord?_eq_find] at seat ⊢
+  cases found : (records b pq).find? (·.validatorIndex == x) with
+  | none => simp [found] at seat
+  | some r =>
+    have named : r.validatorIndex = x := by simpa using List.find?_some found
+    subst named
+    have kept : (records a pq).find? (·.validatorIndex == r.validatorIndex) = some r :=
+      find?_of_unique (unique pq) (sub.subset (List.mem_of_find?_eq_some found))
+    have read : b.validators.data[r.validatorIndex.toNat]? =
+        a.validators.data[r.validatorIndex.toNat]? := by rw [validators]
+    have epoch : getCurrentEpoch b = getCurrentEpoch a := by simp only [getCurrentEpoch, slot]
+    rw [found, read, epoch] at seat
+    rw [kept]
+    exact seat
+
+/-- Each effective balance is kept, or for a validator with no seat is at most the top cap.
+
+Each seat is kept. -/
+private def EffWithin {f : Fork} (pq : .pq ≤ f) (a b : BeaconState preset f) : Prop :=
+  (∀ x, hasSeat b pq x = hasSeat a pq x) ∧ ∀ j, effectiveAtIndex b j = effectiveAtIndex a j ∨
+    (hasSeat a pq j = false ∧ (effectiveAtIndex b j).toNat ≤ (capMaxAt preset f).toNat)
+
+private theorem EffWithin.refl {f : Fork} {pq : .pq ≤ f} (a : BeaconState preset f) :
+    EffWithin pq a a :=
+  ⟨fun _ => rfl, fun _ => .inl rfl⟩
+
+private theorem EffWithin.trans {f : Fork} {pq : .pq ≤ f} {a b c : BeaconState preset f}
+    (one : EffWithin pq a b) (two : EffWithin pq b c) : EffWithin pq a c := by
+  refine ⟨fun x => (two.1 x).trans (one.1 x), fun j => ?_⟩
+  rcases two.2 j with same | ⟨free, le⟩
+  · rcases one.2 j with same' | ⟨free', le'⟩
+    · exact .inl (same.trans same')
+    · exact .inr ⟨free', same ▸ le'⟩
+  · exact .inr ⟨by rw [← one.1 j]; exact free, le⟩
+
+/-- A step that keeps the records, the registry and the slot keeps the effective balances. -/
+private theorem EffWithin.of_data {f : Fork} {pq : .pq ≤ f} {a b : BeaconState preset f}
+    (records : b.attesterRecords = a.attesterRecords) (validators : b.validators = a.validators)
+    (slot : b.slot = a.slot) : EffWithin pq a b :=
+  ⟨hasSeat_congr records slot fun j => by rw [validators],
+    fun _ => .inl (congrFun (effectiveAtIndex_of_validators validators) _)⟩
+
+/-- A frozen raise writes a validator with no seat, up to its cap. -/
+private theorem EffWithin.frozen {f : Fork} {pq : .pq ≤ f} (caps : CapOrder preset)
+    {a b : BeaconState preset f} {index : ValidatorIndex} {amount : Gwei}
+    (computed : increaseFrozenEffectiveBalance a pq index amount = .ok b) : EffWithin pq a b := by
+  unfold increaseFrozenEffectiveBalance at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  split at computed
+  · cases computed
+  rename_i v found
+  split at computed
+  · cases computed
+    exact .refl _
+  split at computed
+  · cases computed
+    exact .refl _
+  rename_i unseated
+  split at computed
+  · cases computed
+  have read := getValidator_eq_ok_iff.mp found
+  obtain ⟨inside, rfl⟩ := setValidator_ok computed
+  have at_ (x : Validator) (j : Nat) : (a.putValidator index.toNat inside x).validators.data[j]? =
+      if index.toNat = j then some x else a.validators.data[j]? := by
+    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      Array.getElem?_set]
+  refine ⟨hasSeat_congr rfl rfl fun j => ?_, fun j => ?_⟩
+  · rw [at_ _ j]
+    split
+    · rename_i same
+      subst same
+      simp [read]
+    · rfl
+  · by_cases same : index = j
+    · subst same
+      refine .inr ⟨by simpa using unseated, ?_⟩
+      unfold EthLib.Consensus.effectiveAtIndex
+      rw [at_]
+      simp only [↓reduceIte, Option.map_some, Option.getD_some]
+      exact (UInt64.le_iff_toNat_le.mp Std.min_le_right).trans
+        (UInt64.le_iff_toNat_le.mp (withdrawalMaxEffectiveBalance_le_capMaxAt caps f v))
+    · refine .inl ?_
+      unfold EthLib.Consensus.effectiveAtIndex
+      rw [at_]
+      have : index.toNat ≠ j.toNat := fun h => same (UInt64.toNat_inj.mp h)
+      simp only [this, ↓reduceIte]
+
+/-- From PQ, the pending consolidations move balances.
+
+They raise the effective balances of validators with no seat, up to their caps. -/
+private theorem EffWithin.consolidations {f : Fork} {electra : .pectra ≤ f} {pq : .pq ≤ f}
+    (caps : CapOrder preset) {a b : BeaconState preset f}
+    (computed : processPendingConsolidations a electra = .ok b) : EffWithin pq a b := by
+  simp only [processPendingConsolidations, bind, Except.bind, pure, Except.pure] at computed
+  split at computed
+  · cases computed
+  split at computed
+  · cases computed
+  rename_i passed
+  cases computed
+  have kept := (passPendingConsolidations_of (EffWithin pq) EffWithin.refl
+    (fun one two => one.trans two) (fun _ => True)
+    (fun _ _ _ lowered raised => by
+      obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
+      obtain ⟨_, _, rfl⟩ := decreaseBalance_eq_ok_iff.mp lowered
+      exact .of_data rfl rfl rfl)
+    (fun _ _ frozen => .frozen caps frozen) (fun _ _ => trivial) passed).2
+  exact kept.trans (.of_data rfl rfl rfl)
+
+/-- A validator from a deposit has an effective balance at most its cap. -/
+private theorem getValidatorFromDeposit_le_cap (pubkey : Cryptography.Bls.BLSPubkey)
+    (credentials : Bytes32) (amount : Gwei) {f : Fork} :
+    (getValidatorFromDeposit preset f pubkey credentials amount).effectiveBalance ≤
+      withdrawalMaxEffectiveBalance preset f
+        (getValidatorFromDeposit preset f pubkey credentials amount) := by
+  simp only [getValidatorFromDeposit, withdrawalMaxEffectiveBalance, getMaxEffectiveBalance,
+    hasCompoundingWithdrawalCredential]
+  exact Std.min_le_right
+
+/-- A pending deposit keeps each effective balance, or adds a validator within the top cap. -/
+private theorem deposit_effective {f : Fork} (caps : CapOrder preset) {a b : BeaconState preset f}
+    {d : PendingDeposit} (run : applyPendingDeposit config checks a d = .ok b)
+    (j : ValidatorIndex) :
+    effectiveAtIndex b j = effectiveAtIndex a j ∨
+      (effectiveAtIndex b j).toNat ≤ (capMaxAt preset f).toNat := by
+  refine applyPendingDeposit_of (fun a b => ∀ j, effectiveAtIndex b j = effectiveAtIndex a j ∨
+      (effectiveAtIndex b j).toNat ≤ (capMaxAt preset f).toNat)
+    (fun _ _ => .inl rfl) (fun one two j => ?_)
+    (fun raised j => .inl (congrFun (effectiveAtIndex_of_validators
+      (increaseBalance_validators raised)) j))
+    (fun added j => ?_) (fun _ _ _ _ _ => .inl rfl) run j
+  · rcases two j with same | le
+    · rcases one j with same' | le'
+      · exact .inl (same.trans same')
+      · exact .inr (same ▸ le')
+    · exact .inr le
+  · rename_i s t pubkey credentials amount
+    have pushed := addValidatorToRegistry_validators_eq_push added
+    unfold EthLib.Consensus.effectiveAtIndex
+    rw [pushed, Array.getElem?_push]
+    split
+    · refine .inr ?_
+      simp only [Option.map_some, Option.getD_some]
+      exact (UInt64.le_iff_toNat_le.mp (getValidatorFromDeposit_le_cap _ _ _)).trans
+        (UInt64.le_iff_toNat_le.mp (withdrawalMaxEffectiveBalance_le_capMaxAt caps f _))
+    · exact .inl rfl
+
 /-! ## The epoch -/
 
 /-- From PQ, an epoch's exits and handovers each have their call, at the churn of its input.
@@ -1155,7 +1240,8 @@ Seat updates and top-ups book the consolidation queue, and cover each handover.
 
 Every other exit is at the current epoch. -/
 private theorem epoch_seats_pq {fork : Fork} {s t : BeaconState preset fork} (pq : .pq ≤ fork)
-    (indexable : s.RegistryIndexable) (wellFormed : RecordsWellFormed config s pq)
+    (caps : CapOrder preset) (indexable : s.RegistryIndexable)
+    (wellFormed : RecordsWellFormed config s pq)
     (ok : processEpoch config checks s = .ok t) :
     ∃ exits consolidations : List (IndexedDepartureCall preset config),
       PqCoverage (getCurrentEpoch s).toNat s t (exits ++ consolidations) ∧
@@ -1173,9 +1259,9 @@ private theorem epoch_seats_pq {fork : Fork} {s t : BeaconState preset fork} (pq
       (∀ called ∈ consolidations, getConsolidationChurnLimit config s = .ok called.call.rate) := by
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
   obtain ⟨justified, scored, rewarded, reserved, registered, slashed, reset, deposited,
-    consolidated, settled, balanced, justifiedOk, scoredOk, rewardedOk, reservedOk, registeredOk,
-    slashedOk, resetOk, depositedOk, consolidatedOk, settledOk, balancedOk, rest⟩ :=
-    (processEpoch_trace ok).through_effectiveBalances
+    consolidated, seated, settled, balanced, justifiedOk, scoredOk, rewardedOk, reservedOk,
+    registeredOk, slashedOk, resetOk, depositedOk, consolidatedOk, seatedOk, settledOk,
+    balancedOk, rest⟩ := (processEpoch_trace ok).through_effectiveBalances
   -- The four stages before the registry updates, and the two after them, are frames.
   have head : Frame electra s reserved :=
     (((frame_of_action electra pq justifiedOk (by decide)).trans
@@ -1185,86 +1271,85 @@ private theorem epoch_seats_pq {fork : Fork} {s t : BeaconState preset fork} (pq
   have middle : Frame electra registered reset :=
     (frame_of_action electra pq slashedOk (by decide)).trans
       (frame_of_action electra pq resetOk (by decide))
-  -- The stages after the pending deposits keep the records, the exits and both queues.
-  have tail : RecordsQuietStep deposited t ∧
-      departureQueues electra t = departureQueues electra deposited := by
+  -- The pending deposits and consolidations keep the records, the slot and both queues.
+  have dQuiet := (EpochStage.action_cases.mp depositedOk).quiet_pendingDeposits pq
+  have consolidationsEdge := EpochStage.action_cases.mp consolidatedOk
+  have cQuiet := consolidationsEdge.quietStep ⟨by decide, by decide⟩ (by decide)
+  have cQueues := queues_epochStage electra pq consolidationsEdge ⟨by decide, by decide⟩
+  have consolidationsOk : processPendingConsolidations deposited electra = .ok consolidated := by
+    simpa only [EpochStage.Edge, electra, ↓reduceDIte] using consolidationsEdge
+  -- The stages after the seat pass keep the records and both queues.
+  have tail : RecordsQuietStep seated t ∧
+      departureQueues electra t = departureQueues electra seated := by
     have step : ∀ (k : EpochStage) {a b : BeaconState preset fork}, k ≠ .registry →
-        k ≠ .pendingDeposits → EpochStage.action config checks k a = .ok b →
+        k ≠ .pendingDeposits → k ≠ .seats → EpochStage.action config checks k a = .ok b →
         RecordsQuietStep a b ∧ departureQueues electra b = departureQueues electra a :=
-      fun k {_ _} one two computed => by
+      fun k {_ _} one two three computed => by
         have edge := EpochStage.action_cases.mp computed
-        exact ⟨edge.quietStep ⟨one, two⟩, queues_epochStage electra pq edge ⟨one, two⟩⟩
+        exact ⟨edge.quietStep ⟨one, two⟩ three, queues_epochStage electra pq edge ⟨one, two⟩ three⟩
     have last := rest.transport (fun a b => RecordsQuietStep a b ∧
         departureQueues electra b = departureQueues electra a) (fun a => ⟨.refl a, rfl⟩)
       (fun one two => ⟨one.1.trans two.1, two.2.trans one.2⟩)
       (fun k member _ _ computed => step k (by rintro rfl; simp at member)
-        (by rintro rfl; simp at member) computed)
-    have one := step _ (by decide) (by decide) consolidatedOk
-    have two := step _ (by decide) (by decide) settledOk
-    have three := step _ (by decide) (by decide) balancedOk
-    exact ⟨one.1.trans (two.1.trans (three.1.trans last.1)),
-      last.2.trans (three.2.trans (two.2.trans one.2))⟩
-  -- The registry updates: the prune, the ejections, the seats and the unseated entrants.
-  obtain ⟨pruned, ejected, seated, pruneOk, passOk, seatOk, exitOk⟩ :=
-    processRegistryUpdates_ok_of_pq pq (EpochStage.action_cases.mp registeredOk)
-  obtain ⟨sub, -, -, prunedSlot, prunedValidators⟩ := pruneAttesterRecords_records pruneOk
-  have prunedQueues : departureQueues electra pruned = departureQueues electra reserved := by
-    obtain ⟨_, prunedEq⟩ := pruneAttesterRecords_eq pruneOk
-    rw [prunedEq]
-    rfl
-  have uniqueReserved : reserved.AttesterRecordsUnique := fun pq' => by
-    unfold getAttesterIndices
-    rw [head.1]
-    exact wellFormed.unique pq'
-  have prunedData : pruned.validators.data = s.validators.data := by
-    rw [prunedValidators, head.2.1]
+        (by rintro rfl; simp at member) (by rintro rfl; simp at member) computed)
+    have two := step _ (by decide) (by decide) (by decide) settledOk
+    have three := step _ (by decide) (by decide) (by decide) balancedOk
+    exact ⟨two.1.trans (three.1.trans last.1), last.2.trans (three.2.trans two.2)⟩
+  -- The registry updates are the ejections.
+  have reservedData : reserved.validators.data = s.validators.data := by rw [head.2.1]
   obtain ⟨exits, eject⟩ := ejects_run (electra := electra) pq
-    (by unfold BeaconState.RegistryIndexable; rw [prunedData]; exact indexable) passOk
-  have sizeEq : ejected.validators.data.size = s.validators.data.size := by
-    rw [eject.size, prunedData]
-  -- Every record names an activated validator, so a newcomer has no record.
-  have activated : ∀ r ∈ records ejected pq, ∃ v,
-      ejected.validators.data[r.validatorIndex.toNat]? = some v ∧
-        v.activationEpoch ≠ FAR_FUTURE_EPOCH := by
-    intro r member
-    have member : r ∈ records pruned pq := by
-      rwa [show records ejected pq = records pruned pq by simp only [records, eject.marks.1]]
-        at member
-    have member : r ∈ records s pq := by
-      have := sub.subset member
-      rwa [show records reserved pq = records s pq by simp only [records, head.1]] at this
-    obtain ⟨v, read, notFar⟩ := wellFormed.activated r member
-    obtain ⟨x, read', same⟩ := eject.marks.2.2 _ v (by rw [prunedData]; exact read)
-    exact ⟨x, read', same ▸ notFar⟩
-  obtain ⟨seats, seatRun⟩ := seats_run (electra := electra) activated
-    (by rw [sizeEq]; exact indexable) seatOk
-  obtain ⟨uRecords, uSlot, uQueues, uEffective, uExit⟩ := unseated_frame electra exitOk
-  -- The pending deposits.
+    (by unfold BeaconState.RegistryIndexable; rw [reservedData]; exact indexable)
+    (processRegistryUpdates_ok_of_pq pq (EpochStage.action_cases.mp registeredOk))
+  have sizeEq : registered.validators.data.size = s.validators.data.size := by
+    rw [eject.size, reservedData]
+  -- The pending deposits book no call.
   have depositsOk : processPendingDepositsAtFork config checks reset electra = .ok deposited := by
     simpa only [EpochStage.Edge, electra, ↓reduceDIte] using
       EpochStage.action_cases.mp depositedOk
   obtain ⟨tops, depositRun⟩ := deposits_run pq depositsOk
-  -- The totals at the call sites are the total of the epoch's input.
-  have totalPruned : getTotalActiveBalance pruned = getTotalActiveBalance s :=
-    (prune_total uniqueReserved pruneOk).trans (head.total pq)
-  have totalEjected : getTotalActiveBalance ejected = getTotalActiveBalance s :=
-    (eject.total pq).trans totalPruned
-  have totalReset : getTotalActiveBalance reset = getTotalActiveBalance s :=
-    EpochTrace.totalActive_eq_of_pq (pq := pq)
-      ⟨wellFormed.unique, fun r member => by
-        obtain ⟨v, read, notFar⟩ := wellFormed.activated r member
-        exact ⟨v, read, fun far => absurd far notFar⟩⟩ indexable
-      ⟨[.pendingDeposits, .pendingConsolidations, .payments], rfl⟩
-      (.cons justifiedOk (.cons scoredOk (.cons rewardedOk (.cons reservedOk
-        (.cons registeredOk (.cons slashedOk (.cons resetOk .nil)))))))
-  -- The effective balances at the seat writes are those of the epoch's input.
-  have effectiveEjected : effectiveAtIndex ejected = effectiveAtIndex s := by
-    rw [← effectiveAtIndex_of_validators (prunedValidators.trans head.2.1)]
+  -- The seat pass: the prune, the seat updates and the exits of unseated entrants.
+  have seatsEdge := EpochStage.action_cases.mp seatedOk
+  simp only [EpochStage.Edge, pq, ↓reduceDIte] at seatsEdge
+  obtain ⟨pruned, placed, pruneOk, seatOk, exitOk⟩ := seatsEdge
+  obtain ⟨sub, -, -, prunedSlot, prunedValidators⟩ := pruneAttesterRecords_records pruneOk
+  have prunedQueues : departureQueues electra pruned = departureQueues electra consolidated := by
+    obtain ⟨_, prunedEq⟩ := pruneAttesterRecords_eq pruneOk
+    rw [prunedEq]
+    rfl
+  have recordsCons : consolidated.attesterRecords = s.attesterRecords :=
+    cQuiet.records.trans (dQuiet.records.trans (middle.1.trans (eject.marks.1.trans head.1)))
+  have uniqueCons : consolidated.AttesterRecordsUnique := fun pq' => by
+    unfold getAttesterIndices
+    rw [recordsCons]
+    exact wellFormed.unique pq'
+  -- A validator of the epoch's input keeps its activation up to the seat pass.
+  have carried : ∀ (p : Nat) (v : Validator), s.validators.data[p]? = some v →
+      ∃ x, pruned.validators.data[p]? = some x ∧ x.activationEpoch = v.activationEpoch := by
+    intro p v read
+    obtain ⟨x, readR, sameR⟩ := eject.marks.2.2 _ v (by rw [reservedData]; exact read)
+    have readSet : reset.validators.data[p]? = some x := by rw [middle.2.1]; exact readR
+    obtain ⟨y, readD, sameD, -⟩ := dQuiet.validators p x readSet
+    obtain ⟨z, readC, sameC, -⟩ := cQuiet.validators p y readD
+    exact ⟨z, by rw [prunedValidators]; exact readC, sameC.trans (sameD.trans sameR)⟩
+  -- Every record names an activated validator, so a newcomer has no record.
+  have activated : ∀ r ∈ records pruned pq, ∃ v,
+      pruned.validators.data[r.validatorIndex.toNat]? = some v ∧
+        v.activationEpoch ≠ FAR_FUTURE_EPOCH := by
+    intro r member
+    have member : r ∈ records s pq := by
+      have := sub.subset member
+      rwa [show records consolidated pq = records s pq by simp only [records, recordsCons]] at this
+    obtain ⟨v, read, notFar⟩ := wellFormed.activated r member
+    obtain ⟨x, read', same⟩ := carried _ v read
+    exact ⟨x, read', same ▸ notFar⟩
+  -- The effective balances up to the deposits are those of the epoch's input.
+  have effectiveRegistered : effectiveAtIndex registered = effectiveAtIndex s := by
+    rw [← effectiveAtIndex_of_validators head.2.1]
     funext j
     unfold EthLib.Consensus.effectiveAtIndex
-    cases found : pruned.validators.data[j.toNat]? with
+    cases found : reserved.validators.data[j.toNat]? with
     | none =>
-      have none : ejected.validators.data[j.toNat]? = none := by
+      have none : registered.validators.data[j.toNat]? = none := by
         apply Array.getElem?_eq_none_iff.mpr
         rw [eject.size]
         exact Array.getElem?_eq_none_iff.mp found
@@ -1273,65 +1358,151 @@ private theorem epoch_seats_pq {fork : Fork} {s t : BeaconState preset fork} (pq
       obtain ⟨x, read, same⟩ := eject.read _ v found
       rw [read]
       simp only [Option.map_some, Option.getD_some, same]
-  have effectiveSeated : effectiveAtIndex seated = effectiveAtIndex ejected :=
-    processSeatUpdates_of_booked (fun a b => effectiveAtIndex b = effectiveAtIndex a)
-      (fun _ => rfl) (fun one two => two.trans one)
-      (fun moved => effectiveAtIndex_moveToAttestingSet moved)
-      (fun _ replace => effectiveAtIndex_replaceAttestingValidator replace) seatOk
   have effectiveReset : effectiveAtIndex reset = effectiveAtIndex s :=
-    (effectiveAtIndex_of_validators middle.2.1).trans
-      (uEffective.trans (effectiveSeated.trans effectiveEjected))
-  have epochSeated : getCurrentEpoch seated = getCurrentEpoch s := by
-    simp only [getCurrentEpoch, seatRun.slot, eject.marks.2.1, prunedSlot, head.2.2.1]
+    (effectiveAtIndex_of_validators middle.2.1).trans effectiveRegistered
+  -- The pending deposits keep each effective balance or add one within the top cap.
+  have depositsEffective : ∀ j, effectiveAtIndex deposited j = effectiveAtIndex reset j ∨
+      (effectiveAtIndex deposited j).toNat ≤ (capMaxAt preset fork).toNat := by
+    unfold processPendingDepositsAtFork at depositsOk
+    exact processPendingDeposits_of (fun a b => ∀ j, effectiveAtIndex b j = effectiveAtIndex a j ∨
+        (effectiveAtIndex b j).toNat ≤ (capMaxAt preset fork).toNat)
+      (fun _ _ => .inl rfl)
+      (fun one two j => by
+        rcases two j with same | le
+        · rcases one j with same' | le'
+          · exact .inl (same.trans same')
+          · exact .inr (same ▸ le')
+        · exact .inr le)
+      (fun step j => deposit_effective caps step j) (fun _ _ _ _ => .inl rfl) depositsOk
+  have within := EffWithin.consolidations (pq := pq) caps consolidationsOk
+  have effectivePruned : effectiveAtIndex pruned = effectiveAtIndex consolidated :=
+    effectiveAtIndex_of_validators prunedValidators
+  -- The registry only grows in the epoch, and its end still fits a 64-bit index.
+  have uSize : seated.validators.data.size = placed.validators.data.size :=
+    exitUnseatedEntrants_of (fun a b => b.validators.data.size = a.validators.data.size)
+      (fun _ => rfl) (fun one two => two.trans one)
+      (fun _ _ _ _ set => by
+        obtain ⟨_, rfl⟩ := setValidatorAt_ok set
+        simp [BeaconState.putValidator]) exitOk
+  have prunedIndexable : pruned.validators.data.size ≤ 2 ^ 64 :=
+    calc pruned.validators.data.size ≤ placed.validators.data.size :=
+          (farWrites_processSeatUpdates seatOk).size_le
+      _ = seated.validators.data.size := uSize.symm
+      _ ≤ t.validators.data.size := tail.1.grows
+      _ ≤ 2 ^ 64 := processEpoch_registryIndexable indexable ok
+  obtain ⟨seats, seatRun⟩ := seats_run (electra := electra) caps (effectiveAtIndex s)
+    (fun x seat => by
+      -- A holder has a seat at the deposits too, which the frozen raise skips.
+      have seatC := prune_hasSeat uniqueCons pruneOk seat
+      have seatD : hasSeat deposited pq x = true := by rw [← within.1 x]; exact seatC
+      have keptC : effectiveAtIndex consolidated x = effectiveAtIndex deposited x := by
+        rcases within.2 x with same | ⟨free, -⟩
+        · exact same
+        · rw [seatD] at free
+          cases free
+      -- It has a record, so it is a validator of the epoch's input.
+      obtain ⟨r, found, -⟩ := find?_of_hasSeat seatD
+      have member : r ∈ records s pq := by
+        have := List.mem_of_find?_eq_some found
+        rwa [show records deposited pq = records s pq by
+          simp only [records, dQuiet.records, middle.1, eject.marks.1, head.1]] at this
+      have named : r.validatorIndex = x := by simpa using List.find?_some found
+      obtain ⟨v, read, -⟩ := wellFormed.activated r member
+      rw [named] at read
+      obtain ⟨x', readR, -⟩ := eject.marks.2.2 _ v (by rw [reservedData]; exact read)
+      have readSet : reset.validators.data[x.toNat]? = some x' := by rw [middle.2.1]; exact readR
+      rw [effectivePruned, keptC, depositRun.keep.effectiveAtIndex readSet,
+        congrFun effectiveReset x]
+      exact UInt64.le_refl _)
+    (fun j => by
+      rw [effectivePruned]
+      rcases within.2 j with same | ⟨-, le⟩
+      · rw [same]
+        rcases depositsEffective j with same' | le'
+        · rw [same', congrFun effectiveReset j]
+          exact Nat.le_max_left _ _
+        · exact le'.trans (Nat.le_max_right _ _)
+      · exact le.trans (Nat.le_max_right _ _))
+    activated prunedIndexable seatOk
+  obtain ⟨uRecords, uSlot, uQueues, uEffective, uExit⟩ := unseated_frame electra exitOk
+  -- The totals at the call sites are the total of the epoch's input.
+  have keptInput : RecordsKept s pq := ⟨wellFormed.unique, fun r member => by
+    obtain ⟨v, read, notFar⟩ := wellFormed.activated r member
+    exact ⟨v, read, fun far => absurd far notFar⟩⟩
+  have totalReserved : getTotalActiveBalance reserved = getTotalActiveBalance s := head.total pq
+  have totalReset : getTotalActiveBalance reset = getTotalActiveBalance s :=
+    EpochTrace.totalActive_eq_of_pq (pq := pq) keptInput indexable
+      ⟨[.pendingDeposits, .pendingConsolidations, .seats, .payments], rfl⟩
+      (.cons justifiedOk (.cons scoredOk (.cons rewardedOk (.cons reservedOk
+        (.cons registeredOk (.cons slashedOk (.cons resetOk .nil)))))))
+  have totalPruned : getTotalActiveBalance pruned = getTotalActiveBalance s :=
+    (prune_total uniqueCons pruneOk).trans (EpochTrace.totalActive_eq_of_pq (pq := pq) keptInput
+      indexable ⟨[.seats, .payments], rfl⟩
+      (.cons justifiedOk (.cons scoredOk (.cons rewardedOk (.cons reservedOk
+        (.cons registeredOk (.cons slashedOk (.cons resetOk (.cons depositedOk
+          (.cons consolidatedOk .nil))))))))))
+  have epochPlaced : getCurrentEpoch placed = getCurrentEpoch s := by
+    simp only [getCurrentEpoch, seatRun.slot, prunedSlot, cQuiet.slot, dQuiet.slot, middle.2.2.1,
+      eject.marks.2.1, head.2.2.1]
   -- The queues between the call sites.
-  have start := queue_fields (prunedQueues.trans head.2.2.2)
-  have consolidationsEjected := eject.consolidations
-  have startEpoch : ejected.earliestConsolidationEpoch electra =
-      s.earliestConsolidationEpoch electra :=
-    (congrArg Prod.fst consolidationsEjected).trans start.2.2.1
-  have startBalance : ejected.consolidationBalanceToConsume electra =
-      s.consolidationBalanceToConsume electra :=
-    (congrArg (fun q => q.2.1) consolidationsEjected).trans start.2.2.2
-  have unseated := queue_fields uQueues
+  have start := queue_fields head.2.2.2
   have between := queue_fields middle.2.2.2
+  have afterConsolidations := queue_fields cQueues
+  have afterPrune := queue_fields prunedQueues
+  have unseated := queue_fields uQueues
   have last := queue_fields tail.2
-  refine ⟨exits, seats ++ tops, ?_, ?_, ?_, ?_, fun called member => ?_, fun called member => ?_⟩
+  refine ⟨exits, tops ++ seats, ?_, ?_, ?_, ?_, fun called member => ?_, fun called member => ?_⟩
   · -- Coverage: the ejections have their calls, and later exits are at the epoch.
-    have covered : DepartureCoverage s ejected exits := fun i old next before =>
-      eject.covered i old next (by rw [prunedData]; exact before)
+    have covered : DepartureCoverage s registered exits := fun i old next before =>
+      eject.covered i old next (by rw [reservedData]; exact before)
     have unseatedExits := uExit
-    rw [epochSeated] at unseatedExits
-    have exitSteps : ExitStep (getCurrentEpoch s).toNat ejected t :=
-      seatRun.keep.exitStep.trans (unseatedExits.trans
-        ((ExitStep.of_exits fun p v found => ⟨v, by rw [middle.2.1]; exact found, rfl⟩).trans
-        (depositRun.keep.exitStep.trans (ExitStep.of_exits fun p v found => by
-          obtain ⟨w, read, -, exit⟩ := tail.1.validators p v found
-          exact ⟨w, read, exit⟩))))
+    rw [epochPlaced] at unseatedExits
+    have exitSteps : ExitStep (getCurrentEpoch s).toNat registered t :=
+      (ExitStep.of_exits fun p v found => ⟨v, by rw [middle.2.1]; exact found, rfl⟩).trans
+        (depositRun.keep.exitStep.trans
+        ((ExitStep.of_exits fun p v found => by
+          obtain ⟨w, read, -, exit⟩ := cQuiet.validators p v found
+          exact ⟨w, read, exit⟩).trans
+        ((ExitStep.of_exits fun p v found =>
+          ⟨v, by rw [prunedValidators]; exact found, rfl⟩).trans
+        (seatRun.keep.exitStep.trans (unseatedExits.trans
+          (ExitStep.of_exits fun p v found => by
+            obtain ⟨w, read, -, exit⟩ := tail.1.validators p v found
+            exact ⟨w, read, exit⟩))))))
     exact (PqCoverage.of_exitStep covered (by rw [sizeEq]) exitSteps).mono (Nat.le_refl _)
       (List.subset_append_left _ _)
   · -- Handovers: only the seat writes end a first record.
-    have handed := (((((((cover_of_records (config := config) (effectiveAtIndex s) head.1).append
-      (prune_cover _ uniqueReserved pruneOk)).append (cover_of_records _ eject.marks.1)).append
-      (seatRun.cover.mono (fun v => (congrFun effectiveEjected v).symm)
-        (List.Subset.refl _))).append (cover_of_records _ uRecords)).append
+    have handed := ((((((((cover_of_records (config := config) (effectiveAtIndex s)
+      head.1).append (cover_of_records _ eject.marks.1)).append
       (cover_of_records _ middle.1)).append
       (depositRun.cover.mono (fun v => (congrFun effectiveReset v).symm)
-        (List.Subset.refl _))).append (cover_of_records _ tail.1.records)
+        (List.Subset.refl _))).append (cover_of_records _ cQuiet.records)).append
+      (prune_cover _ uniqueCons pruneOk)).append seatRun.cover).append
+      (cover_of_records _ uRecords)).append (cover_of_records _ tail.1.records)
     exact handed.mono (fun _ => rfl) fun called member => by simpa using member
   · have trace := eject.trace
     rw [start.1, start.2.1] at trace
-    rw [last.1, depositRun.exitEpoch, between.1, unseated.1, seatRun.exitEpoch, last.2.1,
-      depositRun.exitBalance, between.2.1, unseated.2.1, seatRun.exitBalance]
+    rw [last.1, unseated.1, seatRun.exitEpoch, afterPrune.1, afterConsolidations.1,
+      depositRun.exitEpoch, between.1, last.2.1, unseated.2.1, seatRun.exitBalance,
+      afterPrune.2.1, afterConsolidations.2.1, depositRun.exitBalance, between.2.1]
     exact trace
-  · have second := depositRun.trace
-    rw [between.2.2.1, unseated.2.2.1, between.2.2.2, unseated.2.2.2] at second
-    have trace := seatRun.trace.append second
+  · have registeredQueue := eject.consolidations
+    have startEpoch : reset.earliestConsolidationEpoch electra =
+        s.earliestConsolidationEpoch electra :=
+      between.2.2.1.trans ((congrArg Prod.fst registeredQueue).trans start.2.2.1)
+    have startBalance : reset.consolidationBalanceToConsume electra =
+        s.consolidationBalanceToConsume electra :=
+      between.2.2.2.trans ((congrArg (fun q => q.2.1) registeredQueue).trans start.2.2.2)
+    have second := seatRun.trace
+    rw [afterPrune.2.2.1, afterConsolidations.2.2.1, afterPrune.2.2.2,
+      afterConsolidations.2.2.2] at second
+    have trace := depositRun.trace.append second
     rw [startEpoch, startBalance, ← List.map_append] at trace
-    rw [last.2.2.1, last.2.2.2]
+    rw [last.2.2.1, unseated.2.2.1, last.2.2.2, unseated.2.2.2]
     exact trace
-  · exact (exitChurn_congr totalPruned).symm.trans (eject.rates called member)
+  · exact (exitChurn_congr totalReserved).symm.trans (eject.rates called member)
   · rcases List.mem_append.mp member with early | late
-    · exact (consolidationChurn_congr totalEjected).symm.trans (seatRun.rates called early)
-    · exact (consolidationChurn_congr totalReset).symm.trans (depositRun.rates called late)
+    · exact (consolidationChurn_congr totalReset).symm.trans (depositRun.rates called early)
+    · exact (consolidationChurn_congr totalPruned).symm.trans (seatRun.rates called late)
 
 end EthLib.Consensus.DirectSafety

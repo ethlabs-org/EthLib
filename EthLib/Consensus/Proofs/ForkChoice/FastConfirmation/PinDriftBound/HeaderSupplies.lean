@@ -934,8 +934,9 @@ private theorem cut_balance_core (h : Setting config checks g split fin pulled a
   have cappedC : balanceAt split v.toNat ≤
       (pinTerms config pulled anc fin).capFor v.toNat :=
     Nat.le_trans (Internal.effective_le_cap_pulled h fromFin tail v.toNat)
-      (Internal.capAt_le_capFor config pulled anc fin v.toNat (Internal.capAt_le_capMax h.caps
-        electra v.toNat))
+      (Internal.capAt_le_capFor config pulled anc fin v.toNat
+        ((Internal.capAt_le_capMax (z := ⟨fork, pulled⟩) h.caps electra v.toNat).trans
+          (Internal.capMaxAt_le_electra h.caps h.beforePq)))
   have incPos : 1 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
     have := h.facts.incrementSize
     omega
@@ -1039,10 +1040,11 @@ private theorem cut_balance_core (h : Setting config checks g split fin pulled a
       omega
   · have headroom := Internal.rise_of_notKept h v.toNat kept
     have capped : balanceAt split v.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
-      Internal.effectiveAt_le_capMax (toFin.append fromFin) h.genesis h.caps v.toNat
+      (Internal.effectiveAt_le_capMax (toFin.append fromFin) h.genesis h.caps v.toNat).trans
+        (Internal.capMaxAt_le_electra h.caps h.beforePq)
     have cappedR : balanceAt pulled v.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
-      Internal.effectiveAt_le_capMax (toFin.append (fromFin.append tail)) h.genesis h.caps
-        v.toNat
+      (Internal.effectiveAt_le_capMax (toFin.append (fromFin.append tail)) h.genesis h.caps
+        v.toNat).trans (Internal.capMaxAt_le_electra h.caps h.beforePq)
     omega
 
 /-- A key that the shared run slashes is bounded by its finalized balance or by R's balance.
@@ -2468,7 +2470,9 @@ theorem earlier_charge (h : Setting config checks g split fin pulled anc counted
     rw [← cut', h2, Run.append_assoc]
     rfl
   have aElectra : .pectra ≤ a.fork := Nat.le_trans electra (fork_le_of_chainSteps pre.chainSteps)
-  have capEnd := Internal.capAt_le_capMax h.caps aElectra i
+  have aPq : a.fork < .pq := Nat.lt_of_le_of_lt aFork h.beforePq
+  have capEnd := (Internal.capAt_le_capMax h.caps aElectra i).trans
+    (Internal.capMaxAt_le_electra h.caps aPq)
   have toCC : Run config checks ⟨fork, split⟩ cc := pre0.snoc (Step.slot ok)
   have cFork : fork ≤ cc.fork := fork_le_of_chainSteps toCC.chainSteps
   have startEff : effectiveAt cc i ≤ PinTerms.capAt cc i :=
@@ -2508,7 +2512,8 @@ theorem earlier_charge (h : Setting config checks g split fin pulled anc counted
     obtain ⟨notBelow, capNe⟩ := flipCase
     have electraC : .pectra ≤ cc.fork := Nat.le_trans electra cFork
     have capCCmin : PinTerms.capAt cc i = preset.MIN_ACTIVATION_BALANCE.toNat := by
-      have eqn := Internal.capAt_of_found electraC foundC
+      have eqn := Internal.capAt_of_found electraC
+        (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail2.chainSteps) aPq) foundC
       split at eqn <;> omega
     obtain ⟨s, s', pre1, step1, post1, eq1, capS, capS', balS', epochAt⟩ :=
       Internal.Run.flip_split tail2 aEarly (Nat.le_trans h.electra cFork)
@@ -2556,8 +2561,9 @@ theorem earlier_charge (h : Setting config checks g split fin pulled anc counted
         (fork_le_of_chainSteps (toCC.append (pre1.snoc step1)).chainSteps)) i)
     -- the credits of the three parts are at most the sources of C's run
     have notSlot := Internal.step_flip_not_slot step1
-      (Nat.le_trans (Nat.le_trans h.electra cFork) (fork_le_of_chainSteps pre1.chainSteps)) i
-      insideS (by omega) capS'
+      (Nat.le_trans (Nat.le_trans h.electra cFork) (fork_le_of_chainSteps pre1.chainSteps))
+      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps post1.chainSteps) aPq) i insideS (by omega)
+      capS'
     obtain ⟨eT, replayedT⟩ := tail2.balanceEvents_ok aEarly highC
     have eqC' : tailC = (pre0.snoc (Step.slot ok)).append
         (tail2.append ((Run.nil.snoc step).append post)) := by

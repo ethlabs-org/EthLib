@@ -333,7 +333,8 @@ def computeBlockAttestations (config : Config) (checks : SignatureChecks)
   for s in singles do
     if count == preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat then break
     let epoch := computeEpochAtSlot preset s.data.slot
-    if s.committeeIndex ≥ getCommitteeCountPerSlot state epoch then continue
+    if s.committeeIndex ≥ (← (getCommitteeCountPerSlotChecked state epoch).mapError .accessor) then
+      continue
     let committee ← (getBeaconCommittee state s.data.slot s.committeeIndex).mapError .accessor
     if !committee.contains s.attesterIndex then continue
     let domain ← (getDomain config state DOMAIN_BEACON_ATTESTER (some s.data.target.epoch)).mapError

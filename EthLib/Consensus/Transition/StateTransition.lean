@@ -121,8 +121,6 @@ def processEpochAltair (config : Config) (checks : SignatureChecks)
   -- Then the inactivity scores, then the rewards and penalties of the participation flags.
   let state ← processInactivityUpdates config state altair
   let state ← processRewardsAndPenalties config state
-  -- From PQ, the rewards of the reserve.
-  let state ← if pq : .pq ≤ fork then processReserveRewards config state pq else pure state
   -- Then the registry updates and the slashings.
   let state ← processRegistryUpdates config state
   let state ← processSlashings state
@@ -130,16 +128,6 @@ def processEpochAltair (config : Config) (checks : SignatureChecks)
   let state ← (if before : fork < .hegota then processEth1DataReset before state else pure state)
   -- From Electra, the pending deposits and the pending consolidations.
   let state ← processPendingBalances config checks state
-  -- From PQ the seat pass follows, as spec b002504af :1776-1781 orders it.
-  --
-  -- The records that no longer attest go first, then the seats go to the top seat candidates.
-  --
-  -- Then the unseated entrants exit.
-  let state ← if pq : .pq ≤ fork then do
-      let state ← liftAccessor (pruneAttesterRecords state pq)
-      let state ← liftAccessor (processSeatUpdates config state pq)
-      liftAccessor (exitUnseatedEntrants config state pq)
-    else pure state
   -- From Gloas, the builder payments settle, as EIP-7732 specifies.
   let state ← (if gloas : .glamsterdam ≤ fork then
       liftAccessor (processBuilderPendingPayments state gloas)
@@ -158,6 +146,10 @@ def processEpochAltair (config : Config) (checks : SignatureChecks)
   -- From Fulu, the lookahead of proposers moves on, as EIP-7917 specifies.
   let state ← (if fulu : .fusaka ≤ fork then liftAccessor (processProposerLookahead state fulu)
     else pure state)
+  -- From PQ, the attesting set of the epoch after next is fixed, before the window of payload
+  -- committees reads it (WIP mirror of pq-fast/gloas-min-ring e181c0d1e).
+  let state ← if pq : .pq ≤ fork then liftAccessor (processAttestingSetUpdate config state pq)
+    else pure state
   -- From Gloas, the window of payload committees moves on, as EIP-7732 specifies.
   let state ← if gloas : .glamsterdam ≤ fork then liftAccessor (processPtcWindow state gloas)
     else pure state

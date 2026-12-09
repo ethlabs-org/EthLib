@@ -92,7 +92,6 @@ public import EthLib.Consensus.Proofs.Frames
 public import EthLib.Consensus.Proofs.Mutators
 public import EthLib.Consensus.Proofs.Participation
 public import EthLib.Consensus.Proofs.PayloadTimeliness
-public import EthLib.Consensus.Proofs.Reserve
 public import EthLib.Consensus.Proofs.PlausibleLiveness
 public import EthLib.Consensus.Proofs.PlausibleLivenessSteps
 public import EthLib.Consensus.Proofs.PqGroupCount
@@ -287,13 +286,8 @@ public import EthLib.Consensus.Proofs.Transition.EffectiveRise
 public import EthLib.Consensus.Proofs.Transition.EligibilityAssigned
 public import EthLib.Consensus.Proofs.Transition.EligibilityPrePq
 public import EthLib.Consensus.Proofs.Transition.EligibilityAppended
-public import EthLib.Consensus.Proofs.Transition.AttesterRecords
 public import EthLib.Consensus.Proofs.Transition.ActiveTotal
 public import EthLib.Consensus.Proofs.Transition.AttestingKept
-public import EthLib.Consensus.Proofs.Transition.AttesterRecordsEpoch
-public import EthLib.Consensus.Proofs.Transition.AttesterRecordsRun
-public import EthLib.Consensus.Proofs.Transition.AttesterRecordsWellFormed
-public import EthLib.Consensus.Proofs.Transition.AttesterRecordsCeiling
 public import EthLib.Consensus.Proofs.Transition.EpochJustification
 public import EthLib.Consensus.Proofs.Transition.EpochParticipation
 public import EthLib.Consensus.Proofs.Transition.EpochPending
@@ -351,13 +345,9 @@ public import EthLib.Consensus.Proofs.Transition.PaymentReleaseWithdrawals
 public import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 public import EthLib.Consensus.Proofs.Transition.PendingDepositActivity
 public import EthLib.Consensus.Proofs.Transition.PendingTail
-public import EthLib.Consensus.Proofs.Transition.PqDeposits
 public import EthLib.Consensus.Proofs.Transition.PqExitRequests
 public import EthLib.Consensus.Proofs.Transition.PqRanking
 public import EthLib.Consensus.Proofs.Transition.PqRegistrations
-public import EthLib.Consensus.Proofs.Transition.PqRegistryWithdrawable
-public import EthLib.Consensus.Proofs.Transition.PqReserveExit
-public import EthLib.Consensus.Proofs.Transition.PqSeatWrites
 public import EthLib.Consensus.Proofs.Transition.PqUnqueuedExit
 public import EthLib.Consensus.Proofs.Transition.ProposerBalance
 public import EthLib.Consensus.Proofs.Transition.ProposerLookahead
@@ -367,8 +357,6 @@ public import EthLib.Consensus.Proofs.Transition.RegisteredValidators
 public import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 public import EthLib.Consensus.Proofs.Transition.RegistryWrites
 public import EthLib.Consensus.Proofs.Transition.Requests
-public import EthLib.Consensus.Proofs.Transition.ReserveFrame
-public import EthLib.Consensus.Proofs.Transition.ReserveKept
 public import EthLib.Consensus.Proofs.Transition.RetiredValidator
 public import EthLib.Consensus.Proofs.Transition.RewardDeltas
 public import EthLib.Consensus.Proofs.Transition.RootLinks
@@ -432,8 +420,6 @@ public import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoad
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoadBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoadChain
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoadUpgrades
-public import EthLib.Consensus.Proofs.Transition.Totality.ReservePotential
-public import EthLib.Consensus.Proofs.Transition.Totality.ReservePotentialSteps
 public import EthLib.Consensus.Proofs.Transition.Totality.Rewards
 public import EthLib.Consensus.Proofs.Transition.Totality.RewardsBeforeAltair
 public import EthLib.Consensus.Proofs.Transition.Totality.Run

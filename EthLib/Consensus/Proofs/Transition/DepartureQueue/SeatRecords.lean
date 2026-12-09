@@ -1,9 +1,6 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.DepartureQueue.SeatCover
-public import EthLib.Consensus.Proofs.Transition.AttesterRecords
-import EthLib.Consensus.Proofs.Transition.AttesterRecordsEpoch
-import EthLib.Consensus.Proofs.Transition.AttesterRecordsWellFormed
 import EthLib.Consensus.Proofs.Transition.UpgradePq
 import EthLib.Consensus.Proofs.Transition.Invariants
 
@@ -311,120 +308,29 @@ private theorem StageTraced.seatUpdates {pq : .pq ≤ fork} {e : Epoch}
   obtain ⟨traced, kept⟩ := StageTraced.replace replace aHeld.1 (same ▸ aHeld.2 x inSorted)
   exact ⟨traced, fun y inside => kept _ (aHeld.2 y inside)⟩
 
-/-- The registry updates keep the trace from their input, whose records are unique. -/
-private theorem registry_traced {pq : .pq ≤ fork} {s t : BeaconState preset fork}
-    (unique : Unique (records s pq)) (computed : processRegistryUpdates config s = .ok t) :
+/-- The seat pass keeps the trace from its input, whose records are unique.
+
+It prunes the records, gives the seats and exits the unseated entrants. -/
+private theorem seats_traced {pq : .pq ≤ fork} {s t : BeaconState preset fork}
+    (unique : Unique (records s pq)) (edge : EpochStage.Edge config checks .seats s t) :
     StageTraced pq (getCurrentEpoch s) (records s pq) t := by
-  simp only [processRegistryUpdates, pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok] at computed
-  obtain ⟨pruned, prunedOk, updated, pass, seated, seatedOk, exited⟩ := computed
+  simp only [EpochStage.Edge, pq, ↓reduceDIte] at edge
+  obtain ⟨pruned, seated, prunedOk, seatedOk, exited⟩ := edge
   obtain ⟨sub, -, -, prunedSlot, -⟩ := pruneAttesterRecords_records prunedOk
   -- With unique records, the prune exposes no other record.
   have pHeld : StageTraced pq (getCurrentEpoch s) (records s pq) pruned :=
     ⟨by simp only [getCurrentEpoch, prunedSlot], Traced.of_sublist unique sub⟩
-  have passStep : ActivityStep pruned updated :=
-    foldlM_ok_rel ActivityStep ActivityStep.refl (fun one two => one.trans two)
-      (fun _ _ _ ok => .of_updateRegistryEntryElectra pq ok) pass
-  have sHeld := StageTraced.seatUpdates seatedOk
-    (StageTraced.of_same passStep.records passStep.slot pHeld)
+  have sHeld := StageTraced.seatUpdates seatedOk pHeld
   have exitStep := ActivityStep.of_exitUnseatedEntrants exited
   exact StageTraced.of_same exitStep.records exitStep.slot sHeld
 
-/-- A replacement of the smallest replaceable holder keeps the trace: that holder attests. -/
-private theorem StageTraced.replaceSmallest {pq : .pq ≤ fork} {e : Epoch}
-    {l0 : List AttesterRecord} {s t : BeaconState preset fork} {index : ValidatorIndex}
-    {balance : Gwei} {won : Bool}
-    (ok : replaceSmallestAttestingValidator config s pq index balance = .ok (t, won))
-    (held : StageTraced pq e l0 s) : StageTraced pq e l0 t := by
-  unfold replaceSmallestAttestingValidator at ok
-  obtain ⟨churn, -, ok⟩ := bind_ok_iff.mp ok
-  split at ok
-  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
-    obtain ⟨rfl, -⟩ := ok
-    exact held
-  obtain ⟨replaceable, mapped, ok⟩ := bind_ok_iff.mp ok
-  split at ok
-  rotate_left
-  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
-    obtain ⟨rfl, -⟩ := ok
-    exact held
-  rename_i smallest smallestBalance best
-  split at ok
-  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
-    obtain ⟨rfl, -⟩ := ok
-    exact held
-  obtain ⟨t', replace, last⟩ := bind_ok_iff.mp ok
-  simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at last
-  obtain ⟨rfl, -⟩ := last
-  have inList : (smallest, smallestBalance) ∈ replaceable :=
-    (foldl_keep_or_take _ (fun b x => by
-      split
-      · exact .inl rfl
-      · split <;> simp) replaceable none _ best).resolve_left (by simp)
-  obtain ⟨holder, member, made⟩ := mapM_ok_mem mapped _ inList
-  obtain ⟨_, -, made⟩ := bind_ok_iff.mp made
-  simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at made
-  obtain ⟨rfl, -⟩ := made
-  -- A replaceable holder has a seat and attests at the current epoch.
-  obtain ⟨active, seated, -⟩ := mem_getReplaceableValidatorIndices member
-  have attesting := (mem_getActiveValidatorIndices_pq pq).mp active
-  exact (held.replace replace (handed_of_attesting held seated attesting)).1
+/-- From PQ an epoch traces its records from its input, whose records are unique.
 
-/-- A top-up keeps the trace, with its replacement. -/
-private theorem StageTraced.topUp {pq : .pq ≤ fork} {e : Epoch} {l0 : List AttesterRecord}
-    {s t : BeaconState preset fork} {index : ValidatorIndex} {amount : Gwei}
-    (ok : applyTopUp config s pq index amount = .ok t) (held : StageTraced pq e l0 s) :
-    StageTraced pq e l0 t := by
-  unfold applyTopUp at ok
-  obtain ⟨raised, raisedOk, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨_, _, raisedEq⟩ := increaseBalance_eq_ok_iff.mp raisedOk
-  have rHeld : StageTraced pq e l0 raised :=
-    StageTraced.of_same (by rw [raisedEq]; rfl) (by rw [raisedEq]; rfl) held
-  split at ok
-  rotate_left
-  · simp only [pure, Except.pure, Except.ok.injEq] at ok
-    subst ok
-    exact rHeld
-  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨⟨t', won⟩, replaced, last⟩ := bind_ok_iff.mp ok
-  simp only [pure, Except.pure, Except.ok.injEq] at last
-  subst last
-  exact rHeld.replaceSmallest replaced
-
-/-- A pending deposit keeps the trace: a new validator writes no record. -/
-private theorem StageTraced.pendingDeposit {pq : .pq ≤ fork} {e : Epoch}
-    {l0 : List AttesterRecord} {s t : BeaconState preset fork} {deposit : PendingDeposit}
-    (computed : applyPendingDepositPq config checks s pq deposit = .ok t)
-    (held : StageTraced pq e l0 s) : StageTraced pq e l0 t := by
-  unfold applyPendingDepositPq at computed
-  split at computed
-  · simp only [bind_ok_iff, liftAccessor_ok] at computed
-    obtain ⟨_, -, topUp⟩ := computed
-    exact held.topUp topUp
-  obtain ⟨creates, -, computed⟩ := bind_ok_iff.mp computed
-  split at computed
-  rotate_left
-  · simp only [pure, Except.pure, Except.ok.injEq] at computed
-    subst computed
-    exact held
-  simp only [bind_ok_iff, liftAccessor_ok] at computed
-  obtain ⟨index, -, added, addedOk, v, -, computed⟩ := computed
-  have step := RecordsQuietStep.of_addValidatorToRegistry addedOk
-  have aHeld := StageTraced.of_same step.records step.slot held
-  split at computed
-  · simp only [pure, Except.pure, Except.ok.injEq] at computed
-    subst computed
-    exact StageTraced.of_same rfl rfl aHeld
-  · obtain ⟨_, -, set⟩ := bind_ok_iff.mp computed
-    obtain ⟨-, rfl⟩ := setValidator_ok (liftAccessor_ok.mp set)
-    exact StageTraced.of_same rfl rfl aHeld
-
-/-- From PQ an epoch traces its records from its input, whose records are unique. -/
+Only the seat pass writes records; every other stage keeps them and the slot. -/
 private theorem processEpoch_traced {pq : .pq ≤ fork} {s t : BeaconState preset fork}
     (unique : Unique (records s pq)) (computed : processEpoch config checks s = .ok t) :
     Traced (getCurrentEpoch s) (records s pq) (records t pq) := by
-  obtain ⟨before, next, head, step, tail⟩ := processEpoch_cut .registry computed
-  have stagesBefore : EpochStage.stagesBefore .registry =
-      [.justification, .inactivity, .rewards, .reserveRewards] := rfl
+  obtain ⟨before, next, head, step, tail⟩ := processEpoch_cut .seats computed
   have headEq : before.attesterRecords = s.attesterRecords ∧ before.slot = s.slot := by
     refine head.transport
       (fun a b => b.attesterRecords = a.attesterRecords ∧ b.slot = a.slot)
@@ -433,37 +339,37 @@ private theorem processEpoch_traced {pq : .pq ≤ fork} {s t : BeaconState prese
         intro a b c one two
         exact ⟨two.1.trans one.1, two.2.trans one.2⟩)
       (fun k member a b ok => ?_)
-    have other : (k ≠ .registry ∧ k ≠ .pendingDeposits) ∧ k ≠ .seats := by
-      rw [stagesBefore] at member
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at member
-      rcases member with rfl | rfl | rfl | rfl <;> decide
-    have quiet := (EpochStage.action_cases.mp ok).quietStep other.1 other.2
+    -- From PQ the registry updates are one pass over the validators, and keep the records.
+    by_cases registry : k = .registry
+    · subst registry
+      have pass := processRegistryUpdates_ok_of_pq pq (EpochStage.action_cases.mp ok)
+      have step : ActivityStep a b :=
+        foldlM_ok_rel ActivityStep ActivityStep.refl (fun one two => one.trans two)
+          (fun _ _ _ ok => .of_updateRegistryEntryElectra pq ok) pass
+      exact ⟨step.records, step.slot⟩
+    -- From PQ the pending deposits write no record.
+    by_cases deposits : k = .pendingDeposits
+    · subst deposits
+      have quiet := (EpochStage.action_cases.mp ok).quiet_pendingDeposits pq
+      exact ⟨quiet.records, quiet.slot⟩
+    have other : k ≠ .seats := by
+      rintro rfl
+      exact absurd member (by decide)
+    have quiet := (EpochStage.action_cases.mp ok).quietStep ⟨registry, deposits⟩ other
     exact ⟨quiet.records, quiet.slot⟩
   have bRecords : records before pq = records s pq := by simp [records, headEq.1]
   have bEpoch : getCurrentEpoch before = getCurrentEpoch s := by
     simp only [getCurrentEpoch, headEq.2]
-  have nHeld := registry_traced (bRecords ▸ unique) (EpochStage.action_cases.mp step)
+  have nHeld := seats_traced (bRecords ▸ unique) (EpochStage.action_cases.mp step)
   rw [bRecords, bEpoch] at nHeld
   refine (tail.transport
     (fun a b => StageTraced pq (getCurrentEpoch s) (records s pq) a →
       StageTraced pq (getCurrentEpoch s) (records s pq) b)
     (fun _ h => h) (fun one two h => two (one h)) (fun k member a b ok => ?_) nHeld).2
-  have edge := EpochStage.action_cases.mp ok
-  by_cases deposits : k = .pendingDeposits
-  · subst deposits
-    have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
-    simp only [EpochStage.Edge, electra, processPendingDepositsAtFork, pq, ↓reduceDIte] at edge
-    exact processPendingDeposits_of
-      (fun a b => StageTraced pq (getCurrentEpoch s) (records s pq) a →
-        StageTraced pq (getCurrentEpoch s) (records s pq) b)
-      (fun _ h => h) (fun one two h => two (one h))
-      (fun applied h => StageTraced.pendingDeposit applied h)
-      (fun _ _ _ h => StageTraced.of_same rfl rfl h) edge
-  · have registry : k ≠ .registry := by
-      rintro rfl
-      exact absurd member (by decide)
-    have quiet := edge.quietStep ⟨registry, deposits⟩
-    exact StageTraced.of_same quiet.records quiet.slot
+  have other : (k ≠ .registry ∧ k ≠ .pendingDeposits) ∧ k ≠ .seats := by
+    refine ⟨⟨?_, ?_⟩, ?_⟩ <;> rintro rfl <;> exact absurd member (by decide)
+  have quiet := (EpochStage.action_cases.mp ok).quietStep other.1 other.2
+  exact StageTraced.of_same quiet.records quiet.slot
 
 /-- From PQ a slot traces its records from its input, whose records are unique. -/
 private theorem advanceSlot_traced {pq : .pq ≤ fork} {s t : BeaconState preset fork}

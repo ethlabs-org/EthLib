@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Accessors
+public import EthLib.Consensus.AttestingSets
 public import EthLib.Consensus.BeaconApi.Blocks
 public import EthLib.Consensus.BeaconApi.ChainEvents
 public import EthLib.Consensus.BeaconApi.Committees
@@ -125,7 +126,6 @@ public import EthLib.Consensus.ReqResp.Messages
 public import EthLib.Consensus.ReqResp.ResponseBounds
 public import EthLib.Consensus.ReqResp.Serving
 public import EthLib.Consensus.ReqResp.Validity
-public import EthLib.Consensus.Reserve
 public import EthLib.Consensus.Shuffle
 public import EthLib.Consensus.Slasher
 public import EthLib.Consensus.SlashingProtection
@@ -148,12 +148,12 @@ public import EthLib.Consensus.Transition.Operations
 public import EthLib.Consensus.Transition.ParentPayload
 public import EthLib.Consensus.Transition.Payload
 public import EthLib.Consensus.Transition.PqDepositIdentity
-public import EthLib.Consensus.Transition.PqDeposits
 public import EthLib.Consensus.Transition.PqRegistrations
 public import EthLib.Consensus.Transition.Requests
 public import EthLib.Consensus.Transition.StateTransition
 public import EthLib.Consensus.Transition.SyncAggregate
 public import EthLib.Consensus.Transition.Upgrade
+public import EthLib.Consensus.Transition.UpgradeMerge
 public import EthLib.Consensus.Transition.UpgradePq
 public import EthLib.Consensus.Transition.Withdrawals
 public import EthLib.Consensus.Types

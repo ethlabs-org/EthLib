@@ -173,7 +173,8 @@ def attesterDuty (state : BeaconState preset fork) (epoch : Epoch) (index : Vali
       validatorIndex := index
       committeeIndex
       committeeLength := committee.size.toUInt64
-      committeesAtSlot := getCommitteeCountPerSlot state epoch
+      committeesAtSlot :=
+        ← (getCommitteeCountPerSlotChecked state epoch).mapError (dutyError epoch ∘ .accessor)
       validatorCommitteeIndex := (committee.idxOf index).toUInt64
       slot }
 

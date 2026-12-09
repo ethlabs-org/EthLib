@@ -153,7 +153,8 @@ def emptyGenesisState (config : Config) (before : fork < .altair) (genesisTime :
     (not_since_of_before_altair before (by decide) since).elim
   builderPqRegistrations := fun since => (not_since_of_before_altair before (by decide) since).elim
   validatorPreregistrations := fun since => (not_since_of_before_altair before (by decide) since).elim
-  attesterRecords := fun since => (not_since_of_before_altair before (by decide) since).elim
+  attestingSets := fun since => (not_since_of_before_altair before (by decide) since).elim
+  coreEntryBalance := fun since => (not_since_of_before_altair before (by decide) since).elim
 
 /-- The largest number of deposits that the deposit contract holds: two to the depth of its tree.
 -/
@@ -231,13 +232,16 @@ def initializeBeaconStateFromEth1 (config : Config) (checks : SignatureChecks)
   let genesisValidatorsRoot ← liftSsz (hashTreeRoot state.validators)
   return { state with genesisValidatorsRoot }
 
-/-- Whether a candidate state launches the chain. -/
-def isValidGenesisState (config : Config) (state : BeaconState preset fork) : Bool :=
+/-- Whether a candidate state launches the chain.
+
+The active validators are read only when the genesis time passes, as the spec's `and` reads them;
+an active position of `2^64` or more is an error. -/
+def isValidGenesisState (config : Config) (state : BeaconState preset fork) :
+    Except AccessorError Bool := do
   -- Its genesis time is at least `MIN_GENESIS_TIME`.
-  --
+  if state.genesisTime < config.MIN_GENESIS_TIME then return false
   -- At least `MIN_GENESIS_ACTIVE_VALIDATOR_COUNT` validators are active at `GENESIS_EPOCH`.
-  config.MIN_GENESIS_TIME ≤ state.genesisTime &&
-    config.MIN_GENESIS_ACTIVE_VALIDATOR_COUNT.toNat ≤
-      (getActiveValidatorIndices state GENESIS_EPOCH).length
+  return config.MIN_GENESIS_ACTIVE_VALIDATOR_COUNT.toNat ≤
+    (← getActiveValidatorIndicesChecked state GENESIS_EPOCH).length
 
 end EthLib.Consensus

@@ -176,6 +176,9 @@ def attestationRewards (config : Config) (state : BeaconState preset fork)
     -- From Altair: the deltas of the three flags, in the order the transition applies them.
     let flags ← (List.finRange PARTICIPATION_FLAG_WEIGHTS.length).mapM
       (getFlagIndexDeltas config state altair)
+    -- From PQ the flag deltas of the previous epoch's orbit are scaled, as the transition scales
+    -- them; the inactivity deltas are not (WIP mirror of pq-fast/gloas-min-ring e181c0d1e).
+    let flags ← if pq : .pq ≤ fork then flags.mapM (scaleOrbitDeltas state pq) else pure flags
     -- Each part is the reward minus the penalty of its flag.
     let flag (flagIndex : UInt64) (position : Nat) :=
       netDelta (flags.getD flagIndex.toNat (#[], #[])) position
@@ -224,7 +227,12 @@ def attestingBalance (state : BeaconState preset fork)
 
 /-- From Altair: the reward of one flag for an eligible validator that set it.
 
-It is what the transition gives a validator that set it, at the participation of the epoch. -/
+It is what the transition gives a validator that set it, at the participation of the epoch.
+
+From PQ it is the per-epoch expected ideal for every registered validator of that effective
+balance, the reward of a core validator, unscaled. A candidate is in the orbit with probability
+`K / C` and earns `C / K` times it there, so a realized orbit epoch pays `C / K` times it, and an
+epoch outside the attesting set pays 0 (orbit thread, #13 r620). -/
 def idealFlagReward (config : Config) (state : BeaconState preset fork) (altair : .altair ≤ fork)
     (flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length) (index : ValidatorIndex) :
     Except TransitionError Gwei := do
@@ -234,7 +242,7 @@ def idealFlagReward (config : Config) (state : BeaconState preset fork) (altair 
     flagIndex.val.toUInt64 (getPreviousEpoch state))
   let participatingBalance ← liftAccessor (getTotalBalance state participating)
   let total ← liftAccessor (getTotalActiveBalance state)
-  -- From PQ the base reward reads the active and reserve balances together, as the transition.
+  -- From PQ the base reward reads all active stake, `get_total_active_stake`, as the transition.
   let baseTotal ← liftAccessor (getBaseRewardTotal config state)
   let increment := preset.EFFECTIVE_BALANCE_INCREMENT
   let zeros : Array Gwei := Array.replicate size 0

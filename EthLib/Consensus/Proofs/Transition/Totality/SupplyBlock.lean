@@ -16,7 +16,6 @@ public import EthLib.Consensus.Proofs.Transition.ParticipationFrames
 import EthLib.Consensus.Proofs.Transition.Operations
 import EthLib.Consensus.Proofs.Transition.ParentPayload
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
-import EthLib.Consensus.Proofs.Transition.ReserveKept
 import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.Totality.EpochBeforeAltair
 import EthLib.Consensus.Proofs.Transition.Totality.Supply
@@ -1187,9 +1186,9 @@ private theorem based_of_block (altair : .altair ≤ fork) {first state : Beacon
       getBaseRewardTotal config s = .ok read →
       getBaseReward s read index = .ok base →
         base.toNat ≤ baseAt first (blockPerIncrement preset config state) index.toNat :=
-  fun _ _ _ _ validators slot records readOk ok =>
+  fun _ _ _ _ validators slot _records readOk ok =>
     baseAt_of_block altair validators
-      ((getBaseRewardTotal_congr validators (congrFun records)
+      ((getBaseRewardTotal_congr validators
         (by simp only [getCurrentEpoch, slot])).trans same)
       readOk ok
 

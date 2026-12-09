@@ -191,7 +191,7 @@ def validateBeaconAttestation (config : Config) (checks : SignatureChecks) (seen
   -- So the committee is the committee of the vote's epoch on its branch, not the head's.
   let state ← store.blockStateAtEpoch config checks data.beaconBlockRoot data.target.epoch
   -- REJECT unless the committee index is below the committee count per slot of the target epoch.
-  let committees := getCommitteeCountPerSlot state data.target.epoch
+  let committees ← (getCommitteeCountPerSlotChecked state data.target.epoch).mapError .accessor
   (rejectUnless (data.index < committees) "committee index out of range").andThenM fun _ => do
   -- REJECT unless the subnet of the topic is that of the committee at the slot of the vote.
   let subnet ← (computeSubnetForAttestation preset config committees data.slot data.index).mapError
@@ -269,7 +269,7 @@ def validateSingleAttestation (config : Config) (checks : SignatureChecks) (seen
   -- So the committee is the committee of the vote's epoch on its branch, not the head's.
   let state ← store.blockStateAtEpoch config checks data.beaconBlockRoot data.target.epoch
   -- REJECT unless the committee index is below the committee count per slot of the target epoch.
-  let committees := getCommitteeCountPerSlot state data.target.epoch
+  let committees ← (getCommitteeCountPerSlotChecked state data.target.epoch).mapError .accessor
   (rejectUnless (index < committees) "committee index out of range").andThenM fun _ => do
   -- REJECT unless the subnet of the topic is that of the committee at the slot of the vote.
   let subnet ← (computeSubnetForAttestation preset config committees data.slot index).mapError
@@ -340,14 +340,15 @@ def validateAggregateInCommittee (config : Config) (checks : SignatureChecks) (s
   -- So the committee is the committee of the vote's epoch on its branch, not the head's.
   let state ← store.blockStateAtEpoch config checks data.beaconBlockRoot data.target.epoch
   -- REJECT unless the committee index is below the committee count per slot of the target epoch.
-  (rejectUnless (index < getCommitteeCountPerSlot state data.target.epoch)
+  let committees ← (getCommitteeCountPerSlotChecked state data.target.epoch).mapError .accessor
+  (rejectUnless (index < committees)
     "committee index out of range").andThenM fun _ => do
   let epoch := computeEpochAtSlot preset data.slot
   -- The active validators and the shuffle of the epoch of the slot.
   --
   -- The committee alone would read this shuffle first, so sharing it changes no error.
   let (active, shuffled) ← (attesterShuffle state epoch).mapError .accessor
-  let perSlot := getCommitteeCountPerSlot state epoch
+  let perSlot ← (getCommitteeCountPerSlotChecked state epoch).mapError .accessor
   -- REJECT unless there is one bit for each member of the committee at the slot.
   let committee ← (beaconCommitteeOf preset data.slot index perSlot active shuffled).mapError
     .accessor
