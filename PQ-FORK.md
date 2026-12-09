@@ -1881,6 +1881,8 @@ At PQ the pending deposits read one attesting set and may exit a new validator a
   A new validator that the deposit does not register exits at once, even when a registration already names its index (838e0dff4); that exit computes its withdrawable epoch with a checked add.
   Fitting `epoch + 1` does not bound the epoch plus an arbitrary configured delay.
 - Before PQ every caller discharges all three: `active` and `held` from `AttestingSetsInRange.of_lt` and `AttestingSetHeld.of_lt`, `exitRoom` by `absurd`.
+- `PendingBalancesPqInputs` carries the same three, at the input state, into `processPendingDepositsPq_total`; `processPendingBalances_total` keeps its text, since its PQ bounds come through `pqInputs`.
+  The ring retired `increaseFrozenEffectiveBalance`, so `capped_increaseFrozenEffectiveBalance` and the `raiseRoom` and `order` fields of `PendingBalancesPqConstants` are retired with it.
 
 ### Sync committee readers at PQ
 
