@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.AttestingSets
 public import EthLib.Consensus.Transition.Upgrade
+public import EthLib.Consensus.Transition.UpgradeMerge
 import Std.Data.TreeSet
 
 /-!
@@ -74,12 +75,16 @@ def computeUpgradeAttestingSet (config : Config) (post : BeaconState preset .pq)
 
 /-- Upgrade a Heze state at the PQ boundary, applying the validator assignments in registry order.
 
+It first merges the consolidation entries into their targets (`mergeConsolidationRegistrations`).
+
 The proposers of the upgrade epoch and of the lookahead are drawn again on the upgraded state.
 
 So each of them is registered and active, and the upgrade fails when no registered validator is
 active. -/
 def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
     Except TransitionError (BeaconState preset .pq) := do
+  -- From spec fa80959a1 (fork.md :145–206) the consolidation entries merge first.
+  let pre ← liftAccessor (mergeConsolidationRegistrations pre)
   let validators ← computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre
   let bid := pre.latestExecutionPayloadBid (by decide)
   let window := pre.ptcWindow (by decide)
