@@ -358,6 +358,19 @@ An independent OpenAI reviewer approved the three Anthropic-authored statements 
 On the local merge `8184e211b` with the real `PayloadInputs` at `68f4a718`, the author built `Invariants`, `PayloadInputs`, `Reachable` and `PayloadReveal` with `--wfail`.
 All five public `PayloadReveal` theorems used only the three standard axioms.
 The independent reviewer reproduced the four-module build on tree `b973d03b4` and replayed the concrete store on that tree and `482d3152c`.
+The same three statements are carried by `work/caspar/pq-unit3-forkchoice-reds` at `3690e9e7b`, built with `--wfail` on the integration head `8e9fda1dc`.
+
+### The static validator set counts the active stake
+
+`StaticPair`, `staticPair_self` and `staticStore_getForkchoiceStore` read `isAttestingAtFork` where they read `isActiveValidator`.
+So each validator it names counts in the active stake at the state's epoch.
+It is active before PQ, and attesting from PQ.
+The supporters of a node read `unslashedActiveBalances`, which from PQ keeps only the attesting set.
+A static set stated by activity then no longer matches the supporters that `stake_honest_supportersOf_eq_of_staticPair` and `stake_supportersOf_le_of_staticPair` compare.
+A validator of the PQ reserve is active and not attesting, so it satisfies the old activity condition but is never a supporter.
+Before PQ `isAttestingAtFork_of_lt` makes the new condition plain activity, so the statements are unchanged there.
+Nothing in the tree calls these declarations; `Models.Network.Execution.Static` is stated through `StaticStore` and is unchanged in form.
+`work/caspar/pq-unit3-forkchoice-reds` at `3690e9e7b` builds `StaticValidators` with `--wfail` on `8e9fda1dc`.
 
 ### Properties retained and limits of the checks
 
