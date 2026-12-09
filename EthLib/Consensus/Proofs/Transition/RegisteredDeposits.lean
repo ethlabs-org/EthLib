@@ -213,6 +213,29 @@ private theorem Kept.push {state after : BeaconState preset fork} {deposit : Pen
     · exact held.queued early queued old
     · exact source
 
+/-- From PQ, a late registration writes one eligibility epoch and the registrations.
+
+So it keeps every key and the queue. -/
+private theorem Kept.lateRegistration {pq : .pq ≤ fork} {state after : BeaconState preset fork}
+    {request : ValidatorPQRegistrationRequest}
+    (computed : processValidatorPqRegistrationRequestPq state pq request = .ok after) :
+    Kept config checks inputs state after := by
+  rcases processValidatorPqRegistrationRequestPq_eq computed with rfl |
+    ⟨position, inside, _, _, -, -, -, rfl⟩
+  · exact .refl _
+  refine .of_same ?_ rfl
+  unfold validatorKeys
+  simp only [writeLateRegistration, BeaconState.putValidator,
+    Serialization.Ssz.RootedForkList.data_set, Array.toList_set, List.map_set]
+  -- The new record keeps the key of the old one.
+  have within : position < (state.validators.data.toList.map (·.pubkey)).length := by
+    simpa using inside
+  have key : state.validators.data[position].pubkey =
+      (state.validators.data.toList.map (·.pubkey))[position] := by
+    simp
+  rw [key]
+  exact List.set_getElem_self within
+
 /-! ## Deposits -/
 
 /-- A pending deposit among the inputs, or for a key of the registry. -/
@@ -419,7 +442,9 @@ private theorem Kept.processParentExecutionPayload {gloas : .glamsterdam ≤ for
   have six : Kept config checks inputs exited requested := by
     split at rest
     · simp only [bind_ok_iff] at rest
-      obtain ⟨_, preregisteredOk, exitedOk⟩ := rest
+      obtain ⟨_, registeredOk, _, preregisteredOk, exitedOk⟩ := rest
+      refine (Kept.foldlM (fun _ _ _ _ ok => .lateRegistration ok)
+        (by simpa only [← Array.foldlM_toList] using registeredOk)).trans ?_
       exact (Kept.foldlM (fun _ _ _ _ ok => .processValidatorPreregistrationRequest ok)
         (by simpa only [← Array.foldlM_toList] using preregisteredOk)).trans
         (Kept.foldlM (fun _ _ _ _ ok => .processVoluntaryExitRequest ok)

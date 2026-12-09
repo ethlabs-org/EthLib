@@ -1136,10 +1136,19 @@ private theorem fixedZ_processParentExecutionPayload {gloas : .glamsterdam ≤ f
   · obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
     exact ⟨BalanceDown.of_balances rfl, FixedZ.of_eq⟩
   split at last
-  · obtain ⟨_, pre, exits⟩ := bind_ok_iff.mp last
-    exact (DownZ.foldlM (fun _ _ _ ok => downZ_processValidatorPreregistrationRequest ok)
+  · obtain ⟨_, registered, rest⟩ := bind_ok_iff.mp last
+    obtain ⟨_, pre, exits⟩ := bind_ok_iff.mp rest
+    -- From PQ a late registration writes one eligibility epoch and the registrations.
+    refine (DownZ.foldlM (fun _ _ _ ok => ?_) registered).trans <|
+      (DownZ.foldlM (fun _ _ _ ok => downZ_processValidatorPreregistrationRequest ok)
       pre).trans
       (DownZ.foldlM (fun _ _ _ ok => downZ_processVoluntaryExitRequest ok) exits)
+    rcases processValidatorPqRegistrationRequestPq_eq ok with rfl |
+      ⟨_, _, _, _, -, -, -, rfl⟩
+    · exact DownZ.refl _ _
+    · exact ⟨BalanceDown.of_balances rfl, FixedZ.of_eq (grows := by
+        simp [writeLateRegistration, BeaconState.putValidator,
+          Serialization.Ssz.RootedForkList.data_set])⟩
   · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
     exact ⟨BalanceDown.of_balances rfl, FixedZ.of_eq⟩
 
