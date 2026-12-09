@@ -773,15 +773,14 @@ theorem bookedKept_processPendingDeposits (pq : .pq ≤ fork)
 
 /-! ## A PQ epoch and a PQ slot -/
 
-/-- From PQ, each stage of an epoch is in the relation, given a PQ fork epoch below FAR.
+/-- From PQ, each stage of an epoch other than the deposit stage keeps Q at old indices.
 
-Only the registry and deposit stages write epochs of a validator.
+Only the registry stage writes epochs of a validator.
 
 The effective balance stage writes only effective balances. -/
-private theorem bookedKept_stage (pq : .pq ≤ fork)
-    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {k : EpochStage}
-    {s t : BeaconState preset fork} (action : EpochStage.action config checks k s = .ok t) :
-    BookedKept (Nat.le_trans (by decide) pq) s t := by
+private theorem eligibleKept_stage (pq : .pq ≤ fork) {k : EpochStage}
+    (deposits : k ≠ .pendingDeposits) {s t : BeaconState preset fork}
+    (action : EpochStage.action config checks k s = .ok t) : EligibleKept s t := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
   have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
@@ -789,28 +788,7 @@ private theorem bookedKept_stage (pq : .pq ≤ fork)
   have capella : .shapella ≤ fork := Nat.le_trans (by decide) pq
   have early : ¬ fork < .pq := Nat.not_lt_of_ge pq
   have late : ¬ fork < .hegota := Nat.not_lt_of_ge (Nat.le_trans (by decide) pq)
-  have laws := (earliestLeLaws (preset := preset) (Nat.le_trans (by decide) pq)).toEpochStepLaws
   have edge := EpochStage.action_cases.mp action
-  -- The deposit stage carries its own premise.
-  by_cases deposits : k = .pendingDeposits
-  · subst deposits
-    simp only [EpochStage.Edge, electra, ↓reduceDIte] at edge
-    exact bookedKept_processPendingDeposits pq live edge
-  -- The other stages keep the end of the queue or move it on, and keep Q.
-  have earliest : EarliestLe (Nat.le_trans (by decide) pq) s t := by
-    by_cases ordinary : k ≠ .justification ∧ k ≠ .payments ∧ k ≠ .participation
-    · exact laws.epochEdge ⟨ordinary.1, ordinary.2.1, ordinary.2.2, deposits⟩ action
-    cases k <;> simp only [EpochStage.Edge, gloas, altair, ↓reduceDIte] at edge
-    case justification =>
-      obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok edge
-      · exact UInt64.le_refl _
-      · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
-        apply earliestLe_eq
-        rw [← rest]
-    case payments => exact earliestLe_eq (by rw [processBuilderPendingPayments_eq edge])
-    case participation => exact earliestLe_eq (by rw [← edge]; rfl)
-    all_goals exact absurd ⟨nofun, nofun, nofun⟩ ordinary
-  refine .of_kept earliest ?_
   cases k <;> simp only [EpochStage.Edge, pq, electra, altair, capella, gloas, fulu, early,
     late, and_false, ↓reduceDIte] at edge
   case justification =>
@@ -863,6 +841,41 @@ private theorem bookedKept_stage (pq : .pq ≤ fork)
     simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at edge
     obtain ⟨_, _, _, _, rfl⟩ := edge; exact .of_data rfl
   all_goals subst t; exact .of_data rfl
+
+/-- From PQ, each stage of an epoch is in the relation, given a PQ fork epoch below FAR.
+
+Only the registry and deposit stages write epochs of a validator.
+
+The effective balance stage writes only effective balances. -/
+private theorem bookedKept_stage (pq : .pq ≤ fork)
+    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {k : EpochStage}
+    {s t : BeaconState preset fork} (action : EpochStage.action config checks k s = .ok t) :
+    BookedKept (Nat.le_trans (by decide) pq) s t := by
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+  have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
+  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
+  have laws := (earliestLeLaws (preset := preset) (Nat.le_trans (by decide) pq)).toEpochStepLaws
+  have edge := EpochStage.action_cases.mp action
+  -- The deposit stage carries its own premise.
+  by_cases deposits : k = .pendingDeposits
+  · subst deposits
+    simp only [EpochStage.Edge, electra, ↓reduceDIte] at edge
+    exact bookedKept_processPendingDeposits pq live edge
+  -- The other stages keep the end of the queue or move it on, and keep Q.
+  have earliest : EarliestLe (Nat.le_trans (by decide) pq) s t := by
+    by_cases ordinary : k ≠ .justification ∧ k ≠ .payments ∧ k ≠ .participation
+    · exact laws.epochEdge ⟨ordinary.1, ordinary.2.1, ordinary.2.2, deposits⟩ action
+    cases k <;> simp only [EpochStage.Edge, gloas, altair, ↓reduceDIte] at edge
+    case justification =>
+      obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok edge
+      · exact UInt64.le_refl _
+      · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+        apply earliestLe_eq
+        rw [← rest]
+    case payments => exact earliestLe_eq (by rw [processBuilderPendingPayments_eq edge])
+    case participation => exact earliestLe_eq (by rw [← edge]; rfl)
+    all_goals exact absurd ⟨nofun, nofun, nofun⟩ ordinary
+  exact .of_kept earliest (eligibleKept_stage pq deposits action)
 
 /-- From PQ, an epoch is in the relation, given a PQ fork epoch below `FAR_FUTURE_EPOCH`.
 
