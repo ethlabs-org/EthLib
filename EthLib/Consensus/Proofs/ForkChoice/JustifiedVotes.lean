@@ -880,8 +880,8 @@ theorem Execution.exists_sent_of_votesBelow {anchor : Store preset fork}
 
 /-- A vote of a held block is a statement of a sent message, for an anchor reached from genesis.
 
-A run from genesis keeps every attester registered (`Run.attestersRegistered`), so this form needs
-no premise on the registrations of the anchor state. -/
+A run from genesis keeps the invariant and every attester registered (`Run.invariant`,
+`Run.attestersRegistered`), so this form needs no premise on the anchor state. -/
 theorem Execution.exists_sent_of_votesBelow_of_run {anchor : Store preset fork}
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pre : Run config checks g ⟨fork, anchorState⟩)
@@ -895,11 +895,10 @@ theorem Execution.exists_sent_of_votesBelow_of_run {anchor : Store preset fork}
     (cast : vote ∈ ((e.world k).state w).votesBelow config checks root)
     (target : ((e.world k).state w).getCheckpointBlock root vote.2.target.epoch =
       .ok vote.2.target.root)
-    (slotOk : ((e.world k).state w).getCurrentSlot config = .ok slot)
-    (sound : Invariant anchorState) :
+    (slotOk : ((e.world k).state w).getCurrentSlot config = .ok slot) :
     ∃ m ∈ (e.world k).sent, vote ∈ statements config checks anchorState anchorBlock m ∧
       vote.2.slot < slot :=
   e.exists_sent_of_votesBelow anchored start anchorSlot slots positive apart delay honest absent
-    cast target slotOk sound (pre.attestersRegistered genesis)
+    cast target slotOk (pre.invariant genesis.invariant) (pre.attestersRegistered genesis)
 
 end EthLib.Consensus.Models.Network
