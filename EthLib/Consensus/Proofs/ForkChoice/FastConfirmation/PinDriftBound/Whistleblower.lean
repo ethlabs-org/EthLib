@@ -3690,7 +3690,7 @@ theorem budget_fall (h : Setting config checks g split fin pulled anc counted V)
 theorem budget_joining : (pinTerms config pulled anc fin).joining ≤
     (pinTerms config pulled anc fin).quorum := by
   dsimp only [pinTerms, quorumReserve]
-  exact (show ∀ a b c : ℕ, a ≤ 2 * (a + b) + 3 * c by intros; omega) _ _ _
+  exact (show ∀ a s b c : ℕ, a ≤ 2 * (a + s + b) + 3 * c by intros; omega) _ _ _ _
 
 /-- The weighted gains fit the low-rate flow budget, the slashing budget and the credits. -/
 theorem flow_close (I WD FP D D2 m OC Wr Wc Wo Ws n df L : ℕ)

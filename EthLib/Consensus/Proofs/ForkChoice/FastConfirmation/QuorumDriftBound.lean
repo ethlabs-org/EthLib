@@ -212,8 +212,8 @@ theorem quorumDrift_le_quorumReserve
     depositChurn score delay inactivity credit penalty syncProposer proposerCredit
     whistleblower depositCredit due dueStake proposers depositRecipients recipients nP debited
     transfers depositGain slashBack syncP blockDeposits creditedP creditMax joining crossing
-    headroom gain partials fall syncPMax whistleblowerP maskBudget loss
-  have gainEq : gain = joining + min headroom (crossing + (recipients + debited) *
+    headroom seating gain partials fall syncPMax whistleblowerP maskBudget loss
+  have gainEq : gain = joining + seating + min headroom (crossing + (recipients + debited) *
       preset.upwardBand + debited * creditMax + transfers + depositGain) := rfl
   have lossEq : loss = ∑ i ∈ positions with current i = true, fall i +
       creditedP * (inc + 2 * preset.downwardBand + syncPMax) + maskBudget := rfl

@@ -141,9 +141,16 @@ def quorumReserve (config : Config) (state ancestor : BeaconState preset fork) :
        if effective i + preset.upwardBand < top then top - effective i else 0)
     else (if preset.upwardBand < credit i then credit i else 0)
   let headroom := ∑ i ∈ positions with upcoming i, (capMax - effective i)
+  -- From PQ the total reads the attesting set.
+  --
+  -- A validator already active whose seat starts at the next epoch enters it.
+  let seating := if pq : .pq ≤ fork then
+      ∑ i ∈ positions with current i ∧ (getAttesterRecord? state pq (UInt64.ofNat i)).any
+        (·.attesterActivationEpoch == epoch + 1), effective i
+    else 0
   -- The gain counts validators that join the active set, and the band-crossing rises of the others.
-  let gain := joining + min headroom (crossing + (recipients + debited) * preset.upwardBand +
-    debited * creditMax + transfers + depositGain)
+  let gain := joining + seating + min headroom (crossing + (recipients + debited) *
+    preset.upwardBand + debited * creditMax + transfers + depositGain)
   let partials (i : ℕ) := if electra : .pectra ≤ fork then
       (((ancestor.pendingPartialWithdrawals electra).data.toList.filter fun w =>
         w.validatorIndex.toNat = i ∧ w.withdrawableEpoch ≤ epoch).map (·.amount.toNat)).sum
