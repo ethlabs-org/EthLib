@@ -113,6 +113,8 @@ Retired or changed by the port of the base reward total and the handover (r614, 
   `increaseFrozenEffectiveBalance_cases` retires. `passPendingConsolidations_of` drops its `frozen` callback, and its conclusion is unchanged. `PassRegistry` keeps its statement.
 - `Totality.Consolidations` follows the same pass (form [#13/7562964299](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7562964299)): `passMoved` replays a debit and a credit at every fork, and `passPendingConsolidations_effectiveBalanceSum_le` keeps its type.
   `processPendingConsolidations_total` drops its PQ premise `room`, which only the frozen raise read; its conclusion is unchanged.
+- `Transition.Totality.EffectiveBalances` follows the update of ff6b25d3e, which is unchanged since e181c0d1e (r680): `effectiveBalanceUpdateCap` is `withdrawalMaxEffectiveBalance` at every fork, and `CapReads` drops `records`.
+  `processEffectiveBalanceUpdates_effectiveBalance_eq` and `processEffectiveBalanceUpdates_effectiveBalance` drop `fork < .pq` and hold at every fork, and `updateEffectiveBalance_transplant` and `processEffectiveBalanceUpdates_congr` drop their slot-and-records premise.
 
 ## Summary for the gloas-min landing
 

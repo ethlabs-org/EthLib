@@ -942,25 +942,11 @@ theorem epochBalanceReplay_result_before {fork : Fork} (s t : BeaconState preset
     betweenSame.1.trans (paidEdge.balances_eq ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩)
   have updatedEdge := EpochStage.action_cases.mp updatedOk
   change processEffectiveBalanceUpdates ready = .ok updated at updatedEdge
-  -- From PQ the update also reads the slot and the attester records, which the payments keep.
-  have reads : ready.slot = middle.slot ∧ ready.attesterRecords = middle.attesterRecords := by
-    have betweenReads : ready.slot = paid.slot ∧ ready.attesterRecords = paid.attesterRecords :=
-      between.transport (fun (a b : BeaconState preset fork) =>
-          b.slot = a.slot ∧ b.attesterRecords = a.attesterRecords)
-        (fun _ => ⟨rfl, rfl⟩) (fun one two => ⟨two.1.trans one.1, two.2.trans one.2⟩)
-        fun k member _ _ _ => by cases k <;> exact absurd member (by decide)
-    have paidRecords : paid.attesterRecords = middle.attesterRecords := by
-      have edge := paidEdge
-      simp only [EpochStage.Edge] at edge
-      split at edge
-      · rw [processBuilderPendingPayments_eq edge]
-      · cases edge; rfl
-    exact ⟨betweenReads.1.trans paidEdge.slot_eq, betweenReads.2.trans paidRecords⟩
-  -- The update reads only these, the registry and the balances.
+  -- The update reads only the registry and the balances.
   --
   -- So it runs alike from the replay end.
   have resultOk := processEffectiveBalanceUpdates_congr validators.symm balances.symm
-    (fun _ => ⟨reads.1.symm, reads.2.symm⟩) updatedEdge
+    updatedEdge
   have kept := balanceDrift_late rest
   exact ⟨middle, _, events, EpochTrace.run_ok_iff.mpr replay, resultOk, kept.1.symm,
     (balances.symm.trans (processEffectiveBalanceUpdates_balances updatedEdge).symm).trans
