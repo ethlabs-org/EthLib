@@ -389,9 +389,10 @@ private theorem DeltasRaise.applyAll_le {fork : Base.Fork} {measure : BeaconStat
 
 /-- From PQ, the rewards raise a measure by at most the raw bounds plus `C * r` per flag.
 
-The raw bounds are those of `getFlagIndexDeltas_rewards_le`, times 64 per active increment. The
-orbit's scaled rewards of a flag add at most `C * r` when each raw reward is at most `r`
-(`scaleOrbitDeltas_issuance_le`). -/
+The raw bounds are those of `getFlagIndexDeltas_rewards_le`, times 64 per active increment.
+
+The orbit's scaled rewards of a flag add at most `C * r`, for raw rewards at most `r`.
+-/
 theorem processRewardsAndPenalties_measure_le_pq {config : Config} {fork : Base.Fork}
     {state after : BeaconState preset fork}
     {measure : BeaconState preset fork → Nat} (raise : DeltasRaise measure)
