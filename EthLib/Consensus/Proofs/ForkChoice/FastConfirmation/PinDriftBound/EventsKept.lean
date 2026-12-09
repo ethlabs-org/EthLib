@@ -136,7 +136,7 @@ private theorem replay_stage {f : Fork} {k : EpochStage} (beforePq : f < .pq)
     congrArg Array.size (congrArg (·.data) (e.validators_eq other))
   have ofEdge (edge : EpochStage.Edge config checks k p.1 q.1) (same : q.2 = p.2)
       (size : q.1.validators.data.size = p.1.validators.data.size) : Grew p q :=
-    ⟨edge.registryKept beforePq, edge.slot_eq, size, fun e member => .inl (same ▸ member)⟩
+    ⟨edge.registryKept, edge.slot_eq, size, fun e member => .inl (same ▸ member)⟩
   simp only [List.mem_cons, List.not_mem_nil, or_false] at member
   rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · simp only [epochReplayAction] at ok
@@ -167,7 +167,7 @@ private theorem replay_stage {f : Fork} {k : EpochStage} (beforePq : f < .pq)
   · simp only [epochReplayAction] at ok
     obtain ⟨_, _, _, action, events⟩ := recordBalance_single ok
     have edge : EpochStage.Edge config checks .slashings p.1 q.1 := action
-    exact ⟨edge.registryKept beforePq, edge.slot_eq,
+    exact ⟨edge.registryKept, edge.slot_eq,
       sizeOf edge ⟨nofun, nofun, nofun, fun _ => nofun⟩,
       fun e member => by
         rcases PinDrift.Internal.mem_or_source_of_append events rfl member with old | new
