@@ -140,9 +140,8 @@ private theorem consolidationLaws (beforePq : fork < .pq) :
   registerDepositIdentity _ _ _ _ _ _ _ := rfl
   preregistrationExpiry _ _ := rfl
   bookConsolidation _ pq := absurd pq (Nat.not_le_of_lt beforePq)
-  recordsPush _ _ _ := rfl
-  recordsPrune _ _ _ _ := rfl
-  recordsSet _ _ _ _ := rfl
+  coreEntryBalance _ _ := rfl
+  attestingSets _ _ := rfl
 
 /-- Before PQ, no step of an epoch moves the end of the consolidation queue.
 
@@ -412,9 +411,8 @@ private theorem carryLaws (beforePq : fork < .pq) :
   registerDepositIdentity _ _ _ _ _ _ _ := rfl
   preregistrationExpiry _ _ := rfl
   bookConsolidation _ pq := absurd pq (Nat.not_le_of_lt beforePq)
-  recordsPush _ _ _ := rfl
-  recordsPrune _ _ _ _ := rfl
-  recordsSet _ _ _ _ := rfl
+  coreEntryBalance _ _ := rfl
+  attestingSets _ _ := rfl
 
 /-- Before PQ, no step of an epoch moves the consolidation churn carried.
 
@@ -1899,9 +1897,8 @@ private theorem consolidationRaisedLaws : EpochFrameLaws (fork := fork) (preset 
   ptcWindow _ _ _ := UInt64.le_refl _
   preregistrationExpiry _ _ _ := UInt64.le_refl _
   pendingDeposits _ _ _ _ := UInt64.le_refl _
-  recordsPush _ _ _ _ := UInt64.le_refl _
-  recordsPrune _ _ _ _ _ := UInt64.le_refl _
-  recordsSet _ _ _ _ _ := UInt64.le_refl _
+  coreEntryBalance _ _ _ := UInt64.le_refl _
+  attestingSets _ _ _ := UInt64.le_refl _
 
 /-- No step of an epoch lowers the end of the consolidation queue, at every fork. -/
 theorem processEpoch_earliestConsolidationEpoch_le {config : Config} {checks : SignatureChecks}

@@ -403,12 +403,14 @@ theorem marksKept_processDeposit {before : fork < .hegota} {deposit : Deposit}
     · obtain ⟨_, rfl⟩ := addPendingDeposit_eq (liftAccessor_ok.mp applied)
       exact MarksKept.of_data
   · rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ |
-      ⟨-, _, added, rfl | ⟨_, _, -, rfl⟩⟩
+      ⟨-, _, added, rfl | ⟨_, _, -, rfl⟩ | ⟨_, _, _, pq, -⟩⟩
     · exact MarksKept.refl _
     · exact marksKept_increaseBalance raised
     · exact marksKept_addValidatorToRegistry added
     -- From PQ the new validator may then register its PQ data, which no mark reads.
     · exact (marksKept_addValidatorToRegistry added).trans MarksKept.of_data
+    -- The immediate exit of a validator that may not enter is a PQ step; this deposit is Electra's.
+    · exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans before (by decide)))
 
 /-- The execution requests of a block keep the marks. -/
 theorem marksKept_processExecutionRequests {body : BeaconBlockBody preset fork}
