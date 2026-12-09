@@ -1460,4 +1460,5 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
   Each clause that reads an effective balance is a private lemma: `reserveCut_transfer_reference`, `_scheduled`, `_idle`, `_activePending` and `_endpoint`.
   The endpoint cover reads no effective balance, and the future cover guards no active key, so `endpointCover_pendingRaise` and `futureCover_pendingRaise` carry them across the raise.
   The cut on `processPendingConsolidations_reserved` stays: its registry equality between the step and the pass reads `processPendingConsolidations_kept` before PQ.
+  Owner: bc0d. End state: that equality is restated through `withoutEffective`, per index, as `pass_shape` states it, and the cut goes.
 - **Callers:** applied in this row: `TaggedPass.unique` (Common) and `ReservedPayments.paired_rounds` and `paired_releases` (Ownership) take the new field; `SlotReplay` reads the payment's withdrawal epoch through the `withoutEffective` view; Epoch's erasure reads only the `dropWhile` part of `suffix_drop`.
