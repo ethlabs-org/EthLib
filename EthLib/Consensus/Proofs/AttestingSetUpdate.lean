@@ -179,14 +179,19 @@ theorem mem_of_getCoreEntrants {state : BeaconState preset fork}
     exact inside
   · cases step
 
-/-- `enterCore` adds the entrant to the full core less its lowest-balance validator. -/
+/-- `enterCore` adds the entrant to the core.
+
+When the core is full, it first removes the lowest-balance validator. -/
 theorem enterCore_eq {state : BeaconState preset fork} {core core' : List ValidatorIndex}
-    {index : ValidatorIndex} (computed : enterCore state core index = .ok core') :
-    ∃ lowest, core' = (core.erase lowest).insert index := by
+    {index : ValidatorIndex} (computed : enterCore config state core index = .ok core') :
+    ∃ lowest, core' = core.insert index ∨ core' = (core.erase lowest).insert index := by
   unfold enterCore at computed
+  split at computed
+  · simp only [pure, Except.pure, Except.ok.injEq] at computed
+    exact ⟨index, .inl computed.symm⟩
   obtain ⟨lowest, -, computed⟩ := bind_ok_iff.mp computed
   simp only [pure, Except.pure, Except.ok.injEq] at computed
-  exact ⟨lowest, computed.symm⟩
+  exact ⟨lowest, .inr computed.symm⟩
 
 /-- A core with no repeat, of candidates, stays so through the entry loop over candidates. -/
 theorem admitEntrants_core {state : BeaconState preset fork} {candidates : List ValidatorIndex} :
@@ -202,12 +207,6 @@ theorem admitEntrants_core {state : BeaconState preset fork} {candidates : List 
     have candidate := entrants index (List.mem_cons_self ..)
     have rest := fun i member => entrants i (List.mem_cons_of_mem _ member)
     simp only [admitEntrants] at computed
-    split at computed
-    · -- A free seat takes the entrant at no charge.
-      refine admitEntrants_core nodup.insert (fun i member => ?_) rest computed
-      rcases List.mem_insert_iff.mp member with rfl | old
-      · exact candidate
-      · exact inside i old
     simp only [bind, Except.bind] at computed
     split at computed
     · cases computed
@@ -222,11 +221,17 @@ theorem admitEntrants_core {state : BeaconState preset fork} {candidates : List 
     split at computed
     · cases computed
     rename_i entered enteredOk
-    obtain ⟨lowest, rfl⟩ := enterCore_eq enteredOk
-    refine admitEntrants_core (nodup.erase lowest).insert (fun i member => ?_) rest computed
-    rcases List.mem_insert_iff.mp member with rfl | old
-    · exact candidate
-    · exact inside i (List.mem_of_mem_erase old)
+    obtain ⟨lowest, rfl | rfl⟩ := enterCore_eq enteredOk
+    · -- A free seat takes the entrant.
+      refine admitEntrants_core nodup.insert (fun i member => ?_) rest computed
+      rcases List.mem_insert_iff.mp member with rfl | old
+      · exact candidate
+      · exact inside i old
+    · -- The entrant replaces the lowest-balance validator.
+      refine admitEntrants_core (nodup.erase lowest).insert (fun i member => ?_) rest computed
+      rcases List.mem_insert_iff.mp member with rfl | old
+      · exact candidate
+      · exact inside i (List.mem_of_mem_erase old)
 
 /-- `updateCore` writes only `coreEntryBalance`, and returns a core of candidates with no repeat.
 -/
@@ -238,6 +243,7 @@ theorem updateCore_spec {state after : BeaconState preset fork} {pq : .pq ≤ fo
   unfold updateCore at computed
   obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨previous, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨departed, -, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨leak, -, computed⟩ := bind_ok_iff.mp computed
   -- The previous core, cut to the candidates, without repeats.
   have kept : ∀ index ∈ (previous.core.data.toList.filter (candidates.contains ·)).eraseDups,
@@ -248,6 +254,7 @@ theorem updateCore_spec {state after : BeaconState preset fork} {pq : .pq ≤ fo
     simp only [Bool.false_eq_true, ↓reduceIte] at computed
     obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
     obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
     obtain ⟨entrants, entrantsOk, computed⟩ := bind_ok_iff.mp computed
     obtain ⟨⟨admitted, kept'⟩, pairOk, computed⟩ := bind_ok_iff.mp computed
     simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
@@ -256,10 +263,12 @@ theorem updateCore_spec {state after : BeaconState preset fork} {pq : .pq ≤ fo
       (mem_of_getCoreEntrants entrantsOk) pairOk
     exact ⟨⟨kept', rfl⟩, (List.mergeSort_perm _ _).nodup_iff.mpr nodup,
       fun index member => inside index ((List.mergeSort_perm _ _).mem_iff.mp member)⟩
-  · -- During a leak no validator enters, and the budget resets.
-    simp only [↓reduceIte, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+  · -- During a leak no validator enters, and the budget gains the departed balance.
+    simp only [↓reduceIte] at computed
+    obtain ⟨kept', -, computed⟩ := bind_ok_iff.mp computed
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
     obtain ⟨rfl, rfl⟩ := computed
-    exact ⟨⟨0, rfl⟩, (List.mergeSort_perm _ _).nodup_iff.mpr (nodup_eraseDups _),
+    exact ⟨⟨kept', rfl⟩, (List.mergeSort_perm _ _).nodup_iff.mpr (nodup_eraseDups _),
       fun index member => kept index ((List.mergeSort_perm _ _).mem_iff.mp member)⟩
 
 /-! ## The orbit -/
