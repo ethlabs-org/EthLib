@@ -227,7 +227,7 @@ theorem runKept_advanceSlot (computed : advanceSlot config checks state = .ok af
   exact ⟨later, advanceSlot_registryGrows computed,
     fun epoch apart => mixesKeptBut_advanceSlot computed epoch fun same =>
       apart _ later (UInt64.le_refl _) same.symm,
-    fun early => (activeKept_advanceSlot_of_beforePq early computed).toForkActiveKept early early,
+    fun early => (activeKept_advanceSlot computed).toForkActiveKept early early,
     fun _ kept => kept.advanceSlot computed,
     fun pq kept _ fixed recent => attesting_advanceSlot pq kept.1 computed fixed recent,
     fun same => by

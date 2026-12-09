@@ -27,40 +27,6 @@ open Base Uint64
 
 variable {preset : Preset} {fork : Base.Fork} {config : Config}
 
-/-- The exits of unseated entrants keep the slot, and every validator with an exit epoch or an
-activation epoch. -/
-private theorem exitUnseatedEntrants_keeps {s t : BeaconState preset fork}
-    (computed : exitUnseatedEntrants config s = .ok t) {position : Nat} {v : Validator}
-    (read : s.validators.data[position]? = some v)
-    (kept : v.activationEpoch ≠ FAR_FUTURE_EPOCH ∨ v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
-    t.slot = s.slot ∧ t.validators.data[position]? = some v := by
-  unfold exitUnseatedEntrants at computed
-  refine foldlM_ok_invariant
-    (fun u => u.slot = s.slot ∧ u.validators.data[position]? = some v)
-    (fun u p next held step => ?_) ⟨rfl, read⟩ computed
-  obtain ⟨w, found, step⟩ := bind_ok_iff.mp step
-  have at_ := getValidatorAt_eq_ok_iff.mp found
-  split at step
-  · rename_i chosen
-    simp only [Bool.and_eq_true, beq_iff_eq, isEligibleForActivation, decide_eq_true_eq]
-      at chosen
-    obtain ⟨_, _, set⟩ := bind_ok_iff.mp step
-    obtain ⟨_, rfl⟩ := setValidatorAt_ok set
-    by_cases same : p = position
-    · subst same
-      rw [held.2] at at_
-      cases at_
-      rcases kept with activated | exited
-      · exact absurd chosen.2.2 activated
-      · exact absurd chosen.1 exited
-    · refine ⟨held.1, ?_⟩
-      simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
-        Array.getElem?_set, same, ↓reduceIte]
-      exact held.2
-  · simp only [pure, Except.pure, Except.ok.injEq] at step
-    subst step
-    exact held
-
 /-- The position holds `v` with the next epoch as its eligibility epoch. -/
 private def Queued (state : BeaconState preset fork) (position : Nat) (v : Validator)
     (t : BeaconState preset fork) : Prop :=
@@ -72,35 +38,22 @@ private def Queued (state : BeaconState preset fork) (position : Nat) (v : Valid
 
 Its eligibility epoch becomes the next epoch, whether or not it is active.
 
-The refill skips it, since it is activated by the current epoch or has an exit epoch. -/
+From spec b002504af the stage runs no seat pass, so the last premise is no longer read. -/
 theorem processRegistryUpdates_queues (pq : .pq ≤ fork)
     {state after : BeaconState preset fork} {position : Nat} {v : Validator}
     (computed : processRegistryUpdates config state = .ok after)
     (read : state.validators.data[position]? = some v)
     (unqueued : v.activationEligibilityEpoch = FAR_FUTURE_EPOCH)
     (funded : preset.MIN_ACTIVATION_BALANCE ≤ v.effectiveBalance)
-    (notCandidate : v.activationEpoch ≤ getCurrentEpoch state ∨ v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    (_notCandidate : v.activationEpoch ≤ getCurrentEpoch state ∨ v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
     after.slot = state.slot ∧ ∃ w, after.validators.data[position]? = some w ∧
       w.activationEpoch = v.activationEpoch ∧ w.exitEpoch = v.exitEpoch ∧
       w.activationEligibilityEpoch.toNat = (getCurrentEpoch state).toNat + 1 := by
-  obtain ⟨pruned, updated, seated, prunedOk, pass, seatedOk, exited⟩ :=
-    processRegistryUpdates_ok_of_pq pq computed
-  -- The prune writes only the attester records.
-  have pruneSame : pruned.validators = state.validators ∧ pruned.slot = state.slot := by
-    unfold pruneAttesterRecords at prunedOk
-    obtain ⟨_, _, done⟩ := bind_ok_iff.mp prunedOk
-    simp only [pure, Except.pure, Except.ok.injEq] at done
-    subst done
-    exact ⟨rfl, rfl⟩
-  have prunedEpoch : getCurrentEpoch pruned = getCurrentEpoch state := by
-    simp only [getCurrentEpoch, pruneSame.2]
-  replace read : pruned.validators.data[position]? = some v := by
-    rw [pruneSame.1]
-    exact read
-  have inside : position < pruned.validators.data.size :=
+  have pass := processRegistryUpdates_ok_of_pq pq computed
+  have inside : position < state.validators.data.size :=
     (Array.getElem?_eq_some_iff.mp read).1
   obtain ⟨pre, post, split⟩ := List.append_of_mem (List.mem_range.mpr inside)
-  have distinct := List.nodup_range (n := pruned.validators.data.size)
+  have distinct := List.nodup_range (n := state.validators.data.size)
   rw [split, List.nodup_append] at distinct
   have notPost : position ∉ post := (List.nodup_cons.mp distinct.2.1).1
   have notPre : position ∉ pre := fun member => distinct.2.2 position member position
@@ -110,9 +63,9 @@ theorem processRegistryUpdates_queues (pq : .pq ≤ fork)
   rw [List.foldlM_cons, bind_ok_iff] at rest
   obtain ⟨mid, written, postOk⟩ := rest
   -- Before the visit of the position, the validator there is unchanged.
-  have unchanged : before.slot = pruned.slot ∧ before.validators.data[position]? = some v := by
+  have unchanged : before.slot = state.slot ∧ before.validators.data[position]? = some v := by
     refine foldlM_ok_invariant_of_visits
-      (fun t => t.slot = pruned.slot ∧ t.validators.data[position]? = some v) ?_ ⟨rfl, read⟩
+      (fun t => t.slot = state.slot ∧ t.validators.data[position]? = some v) ?_ ⟨rfl, read⟩
       preOk
     intro t x t' visit held step
     obtain ⟨_, _, order, _⟩ := visit
@@ -121,8 +74,8 @@ theorem processRegistryUpdates_queues (pq : .pq ≤ fork)
       fun (same : position = x) => notPre (same ▸ member)
     exact ⟨other.1.trans held.1, other.2.trans held.2⟩
   -- The visit writes the eligibility epoch.
-  have queued : Queued pruned position v mid := by
-    have epochEq : getCurrentEpoch before = getCurrentEpoch pruned := by
+  have queued : Queued state position v mid := by
+    have epochEq : getCurrentEpoch before = getCurrentEpoch state := by
       simp only [getCurrentEpoch, unchanged.1]
     have found : getValidatorAt before position = .ok v :=
       getValidatorAt_eq_ok_iff.mpr unchanged.2
@@ -139,44 +92,15 @@ theorem processRegistryUpdates_queues (pq : .pq ≤ fork)
     exact (addChecked_ok_iff.mp added).2
   -- The later visits write other positions.
   obtain ⟨updatedSlot, w, atUpdated, activation, exit, eligibility⟩ :
-      Queued pruned position v updated := by
-    refine foldlM_ok_invariant_of_visits (Queued pruned position v) ?_ queued postOk
+      Queued state position v after := by
+    refine foldlM_ok_invariant_of_visits (Queued state position v) ?_ queued postOk
     intro t x t' visit held step
     obtain ⟨_, _, order, _⟩ := visit
     have member : x ∈ post := by simp [order]
     have other := updateRegistryEntryElectra_other pq step
       fun (same : position = x) => notPost (same ▸ member)
     exact ⟨other.1.trans held.1, by rw [other.2]; exact held.2⟩
-  -- The validator is no seat candidate: it is activated, or it has an exit epoch.
-  have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-  have settled : w.activationEpoch ≠ FAR_FUTURE_EPOCH ∨ w.exitEpoch ≠ FAR_FUTURE_EPOCH := by
-    rcases notCandidate with activated | exited
-    · left
-      intro far
-      have := w.activationEligibilityEpoch.toNat_lt
-      rw [← activation, far, UInt64.le_iff_toNat_le, farNat] at activated
-      rw [← prunedEpoch] at activated
-      omega
-    · exact .inr (exit ▸ exited)
-  obtain ⟨seatedSlot, each⟩ := seatWritten_processSeatUpdates seatedOk
-  obtain ⟨x, atSeated, xw, change⟩ := each position w atUpdated
-  have same : x.activationEpoch = w.activationEpoch := by
-    rcases change with same | ⟨far, ⟨index, named, candidate⟩, _⟩
-    · exact same
-    · unfold isSeatCandidate at candidate
-      rw [named, atUpdated] at candidate
-      simp only [Bool.and_eq_true, beq_iff_eq] at candidate
-      rcases settled with activated | exited
-      · exact absurd far activated
-      · exact absurd candidate.1.1 exited
-  have xEq : x = w := by
-    rw [← xw, ← same]
-  subst xEq
-  -- The exits of unseated entrants pass it by.
-  obtain ⟨exitSlot, atAfter⟩ := exitUnseatedEntrants_keeps exited atSeated settled
-  refine ⟨exitSlot.trans (seatedSlot.trans (updatedSlot.trans pruneSame.2)), x, atAfter,
-    activation, exit, ?_⟩
-  rw [eligibility, prunedEpoch]
+  exact ⟨updatedSlot, w, atUpdated, activation, exit, eligibility⟩
 
 /-- Control for A2 on an arbitrary PQ state: a queued active validator stays active.
 
