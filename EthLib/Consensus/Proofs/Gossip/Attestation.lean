@@ -297,14 +297,30 @@ theorem validateSingleAttestation_eq
           "attester is not a member of the committee").andThen fun _ =>
         (rejectUnless valid "invalid attestation signature").andThen fun _ =>
         ancestry) := by
+  -- The committee read the shuffle of the slot's epoch, so its checked count is the pure count.
+  obtain ⟨pair, shuffleOk, -⟩ := bind_ok_iff.mp committeeOf
+  have countOk := getCommitteeCountPerSlotChecked_of_attesterShuffle shuffleOk
   unfold validateSingleAttestation
-  simp only [dataIndexOutcome, head, subnetOf, clock, committeeOf, getValidator, found, signature,
-    ancestryOf, bind, Except.bind, pure, Except.pure, Except.mapError, ignoreUnless_andThenM,
-    ignoreUnless_andThen, rejectUnless_andThenM, rejectUnless_andThen,
-    apply_ite (Except.ok (ε := ForkChoiceError))]
-  cases votedBlockOutcome store attestation.data.beaconBlockRoot <;> cases time <;>
-    simp only [ValidationResult.andThenM, ValidationResult.andThen, pure, Except.pure,
+  -- The count is read only once the target epoch is the slot's epoch.
+  by_cases same : attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot
+  · rw [← same] at countOk
+    simp only [dataIndexOutcome, head, subnetOf, clock, committeeOf, getValidator, found,
+      signature, ancestryOf, countOk, bind, Except.bind, pure, Except.pure, Except.mapError,
+      ignoreUnless_andThenM, ignoreUnless_andThen, rejectUnless_andThenM, rejectUnless_andThen,
       apply_ite (Except.ok (ε := ForkChoiceError))]
+    cases votedBlockOutcome store attestation.data.beaconBlockRoot <;> cases time <;>
+      simp only [ValidationResult.andThenM, ValidationResult.andThen, pure, Except.pure,
+        apply_ite (Except.ok (ε := ForkChoiceError))]
+  · have differ : (attestation.data.target.epoch ==
+        computeEpochAtSlot preset attestation.data.slot) = false := by simpa using same
+    simp only [dataIndexOutcome, head, clock, committeeOf, getValidator, found,
+      signature, ancestryOf, differ, Bool.false_eq_true, ↓reduceIte, bind, Except.bind, pure,
+      Except.pure, Except.mapError,
+      ignoreUnless_andThenM, ignoreUnless_andThen, rejectUnless_andThenM, rejectUnless_andThen,
+      apply_ite (Except.ok (ε := ForkChoiceError))]
+    cases votedBlockOutcome store attestation.data.beaconBlockRoot <;> cases time <;>
+      simp only [ValidationResult.andThenM, ValidationResult.andThen, pure, Except.pure,
+        apply_ite (Except.ok (ε := ForkChoiceError))]
 
 /-- A single attestation is valid exactly when every check passes.
 
